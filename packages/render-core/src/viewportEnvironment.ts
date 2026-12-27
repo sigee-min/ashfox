@@ -227,11 +227,14 @@ const withDiffuseStandIns = (root: THREE.Object3D, exposure: number, run: () => 
       side: THREE.DoubleSide,
       shadowSide: THREE.DoubleSide,
     });
-    // A probe inside a solid sees only back faces, and a back face gives no light.
+    // Where blocks touch, the dark back face of the enclosing block must win the
+    // depth tie with the lit front face of its neighbour, regardless of draw order.
     created.onBeforeCompile = (shader) => {
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <dithering_fragment>',
-        '#include <dithering_fragment>\ngl_FragColor.rgb *= float(gl_FrontFacing);',
+        `#include <dithering_fragment>
+        gl_FragColor.rgb *= float(gl_FrontFacing);
+        gl_FragDepth = gl_FragCoord.z - (gl_FrontFacing ? 0.0 : EPSILON);`,
       );
     };
     standIns.set(source, created);
