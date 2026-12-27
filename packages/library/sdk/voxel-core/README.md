@@ -63,12 +63,10 @@ layer use the same canonical construction when a foreign state is needed.
    A full shared table alone never forces refusal. Reject an unrepresentable compact
    brick at build time or before committing an edit. Keep the previous revision.
 
-For each mesh call include the fractions needed by the six touching halo planes in
-the local rank dictionary. Where dictionaries differ, the caller stages just the
-facing layer of each neighbour in that dictionary, transforming cuboids and face
-order into the target frame. The core rejects mismatched dictionaries. Different
-bricks can use different ranks for the same physical coordinate. Use the exact same
-f32 value for a shared endpoint. Water sheets remain in the water section and leave
+Use one sorted, deduplicated fraction table per structure archetype. Every brick
+in the section carries that entire table, including unused ranks. Every terrain
+leaf uses the fixed table [0.5] so neighbours across tiles agree. The core rejects
+mismatched dictionaries. Water sheets remain in the water section and leave
 the terrain surface exposed. Voxel leaves and cutout blocks use rule one. Instanced
 flora and anchored models remain outside the brick grid.
 

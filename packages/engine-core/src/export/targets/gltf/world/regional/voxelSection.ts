@@ -33,27 +33,15 @@ interface Grid {
   cells: CellState[];
 }
 
-function fractionsOf(grid: Grid, grids: Map<string, Grid>) {
+function fractionsOf(grids: Iterable<Grid>) {
   const values = new Set<number>();
   const seen = new Set<CellState>();
-  function add(state: CellState | undefined) {
-    if (!state || seen.has(state)) return;
+  function add(state: CellState) {
+    if (seen.has(state)) return;
     seen.add(state);
     for (const { low, high } of state.boxes) for (const n of [...low, ...high]) values.add(n);
   }
-  grid.cells.forEach(add);
-  for (const axis of [0, 1, 2] as const) {
-    const stride = [1, 256, 16][axis]!;
-    for (const delta of [-1, 1]) {
-      const at = [...grid.at];
-      at[axis] = grid.at[axis] + delta;
-      const other = grids.get(at.join());
-      if (!other) continue;
-      other.cells.forEach((cell, i) => {
-        if (((i / stride) & 15) === (delta === 1 ? 0 : 15)) add(cell);
-      });
-    }
-  }
+  for (const grid of grids) grid.cells.forEach(add);
   values.delete(0);
   values.delete(1);
   return [...values].sort((a, b) => a - b);
@@ -166,9 +154,9 @@ export function voxelSection(place: string) {
   function finish(
     metadata: Pick<Directory, 'anchors' | 'originY' | 'size' | 'placements' | 'supportLoss'>,
   ) {
+    // All ground leaves share the world tick lattice, even across unloaded borders.
+    const fractions = metadata.placements ? [0.5] : fractionsOf(grids.values());
     const bricks = Array.from(grids.values(), (grid) => {
-      // Ground and its unloaded neighbours share the world tick lattice.
-      const fractions = metadata.placements ? [0.5] : fractionsOf(grid, grids);
       const { palette, bytes } = encodeGrid(grid, fractions, place);
       return { at: grid.at, palette: slice(palette), grid: slice(bytes) };
     });

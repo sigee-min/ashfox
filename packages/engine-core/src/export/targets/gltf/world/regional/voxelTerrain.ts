@@ -67,6 +67,7 @@ export function voxelTerrain(view: Columns, input: LeafInput, context: RegionalC
     for (let x = 0; x < side; x++) {
       const i = columnAt(view, x, z);
       const height = view.ground[i]!;
+      if (height <= floor) continue;
       const layer = (tick: number) =>
         tick >= height - 2
           ? view.lip[i]!

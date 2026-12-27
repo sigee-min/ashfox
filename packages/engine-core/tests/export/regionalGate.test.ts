@@ -13,6 +13,7 @@ import { normalizeTerrain } from '../../src/compiler/world/regions';
 import { sampleBaseTicks } from '../../src/compiler/world/regions/catchment';
 import { encodeGlbContainer, parseGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import { checkRegionalGround } from '../../src/export/targets/gltf/world/regional/check';
+import { cutLeaf } from '../../src/export/targets/gltf/world/regional/leafInput';
 import { exteriorOf } from '../../src/export/targets/gltf/world/regional/exterior';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { decodePrimitive, parseGlb, readAccessor } from '../support/glb';
@@ -96,7 +97,17 @@ const limits = async (published: string, root: string): Promise<void> => {
     };
   const rows: readonly (readonly [RegExp, string, string, Edit])[] = [
     [/invalid bricks/, tile, 'bricks', (bytes) => bytes.subarray(0, -1)],
-    [/invalid bricks/, fileOf('kit.hall', 'bricks.bin'), '', (bytes) => bytes.fill(0, 0, 4)],
+    [
+      /bricks.bin has invalid bricks/,
+      fileOf('kit.hall', 'bricks.bin'),
+      '',
+      (bytes) => {
+        // A valid, strictly increasing table on its own, different from the next brick.
+        const first = 4 + bytes.readUInt32LE() + 1;
+        bytes.writeFloatLE(bytes.readFloatLE(first) / 2, first);
+        return bytes;
+      },
+    ],
     [
       /wall|level faces|without a top/,
       tile,
@@ -202,6 +213,19 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
   const terrain = normalizeTerrain(plan.terrain);
   const [side, cell, bm] = [terrain.tileBlocks, 2 ** 9, terrain.blockMeters];
   const ring = exteriorOf(plan, context, 2 * side * cell);
+  const around = Array.from({ length: 9 }, (_, i) =>
+    ring.slice(3 + (i % 3), 3 + Math.floor(i / 3)),
+  );
+  const input = { ...cutLeaf(around, context, new Set()), bare: false };
+  const floorTick = context.floorTick | 1;
+  const { ground, pad } = input.columns;
+  ground[pad * (side + 2 * pad) + pad] = floorTick;
+  const leaf = delivery.runRegionalJob({ kind: 'leaf', input }, { ...context, floorTick });
+  const data = Buffer.from(leaf.sidecars.find((s) => s.role === 'bricks')!.bytes);
+  const cut: spec.RegionalVoxelDirectory = JSON.parse(
+    data.toString('utf8', 4, 4 + data.readUInt32LE()),
+  );
+  assert.ok(cut.collisions.every((c) => c.boxes.every((b) => b.from[1] < b.to[1])));
   const { glb } = delivery.runRegionalJob(ring.jobOf(9, 1, 1), context);
   const header = { archetypes: [] } as unknown as spec.RegionalHeader;
   const tile = { pack: { path: 'wide' }, sections: { mesh: { offset: 0, length: glb.length } } };

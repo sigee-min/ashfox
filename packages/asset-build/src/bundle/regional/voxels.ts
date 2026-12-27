@@ -26,10 +26,12 @@ function paletteStates(data: DataView, tables: Directory) {
   };
   const fractions = byte();
   check(fractions <= 63);
+  const ranks: number[] = [];
   let last = 0;
   for (let i = 0; i < fractions; i++) {
     const n = data.getFloat32(p, true);
     check(last < n && n < 1);
+    ranks.push(n);
     last = n;
     p += 4;
   }
@@ -57,7 +59,7 @@ function paletteStates(data: DataView, tables: Directory) {
     }
   }
   check(p === data.byteLength);
-  return states;
+  return { states, ranks };
 }
 
 function checkTables(d: Directory, layers: number) {
@@ -125,11 +127,14 @@ function decode(bytes: Uint8Array, layers: number, tile?: Tile) {
     used.add(id);
     return data[id]!;
   };
+  let shared = tile ? [0.5] : undefined;
   const locations = new Set<string>();
   for (const { at, palette, grid } of directory.bricks) {
     check(vector(at) && !locations.has(at.join()));
     locations.add(at.join());
-    const states = paletteStates(slice(palette), directory);
+    const { states, ranks } = paletteStates(slice(palette), directory);
+    shared ??= ranks;
+    check(shared.length === ranks.length && shared.every((n, i) => n === ranks[i]));
     const cells = slice(grid);
     checkGrid(cells, states, at, tile, directory.size);
   }
