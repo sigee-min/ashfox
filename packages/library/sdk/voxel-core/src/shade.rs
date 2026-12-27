@@ -82,7 +82,10 @@ impl World<'_> {
             let (key, j) = p.address();
             if let Some(t) = self.lookup(key)? {
                 let page = if pending { self.page(t) } else { &self.live[t] };
-                flags[k] = self.flags(page.ids[j]);
+                let id = page.ids[j];
+                if id != 0 {
+                    flags[k] = self.flags(id) | 128;
+                }
                 sky[k] = page.sky[j];
             }
         }
@@ -99,7 +102,7 @@ impl World<'_> {
                 let i = 343 + (j % 16 + 18 * (j / 16 % 16) + 324 * (j / 256)) as i32;
                 let state = flags[i as usize];
                 let p = i + normal;
-                *sample = if state & 64 != 0 {
+                *sample = if state == 0 || state & 64 != 0 {
                     [255, 0]
                 } else {
                     [

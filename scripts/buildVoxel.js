@@ -57,12 +57,12 @@ function instantiate(bytes, arena) {
   assert(api.memory instanceof WebAssembly.Memory);
   const arity = {
     reserve: 1,
-    palette: 1,
+    palette: 2,
     summary: 0,
     grid: 7,
     placement: 0,
-    block: 7,
-    tile: 4,
+    block: 11,
+    tile: 8,
     open: 6,
     support: 4,
     begin: 0,
@@ -147,15 +147,15 @@ function replay(bytes, [palette, ...steps]) {
     new Uint8Array(api.memory.buffer, offset, data.length).set(data);
   }
   input(palette);
-  assert.equal(api.palette(0), 0);
+  assert.equal(api.palette(0, -1), 0);
   input(Buffer.from('wall'));
-  assert.equal(api.block(0, 1, 1, 4, 255, 0, 0), 1);
+  assert.equal(api.block(0, 1, 1, 4, 255, 0, 0, 0, 0, 0, 0), 1);
   const tile = Buffer.alloc(21 + 512 + 4096 * 2 + 2);
   tile[21] = tile[21 + 512] = tile[tile.length - 2] = 1;
   tile[12] = 17;
   tile[20] = 1;
   input(tile);
-  assert.equal(api.tile(0, 0, 0, 0), 0);
+  assert.equal(api.tile(0, 0, 0, 0, 0, 0, 0, 0), 0);
   input(Buffer.from('wd'));
   const result = api.open(1, 1, 1, 4096 * 12, 2, 4096);
   assert(result > 0);

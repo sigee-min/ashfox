@@ -2,10 +2,23 @@ use super::*;
 
 // Expose only validated external references. No host walks a palette's wire layout.
 #[unsafe(no_mangle)]
-pub extern "C" fn palette(base: u32) -> i32 {
+pub extern "C" fn palette(base: u32, first: i32) -> i32 {
     run(|s| {
         s.building()?;
         let mut p = Palette::decode(&s.input)?;
+        // A terrain section always uses the shared half-tick dictionary.
+        if first == -2 && p.fractions() != [0.5] {
+            return Err(Error::Palette);
+        }
+        if first >= 0
+            && s.palettes
+                .get(first as usize)
+                .ok_or(Error::Palette)?
+                .fractions()
+                != p.fractions()
+        {
+            return Err(Error::Palette);
+        }
         let out = &mut s.summary;
         out.clear();
         out.extend([p.faces().len() as u32, 0]);

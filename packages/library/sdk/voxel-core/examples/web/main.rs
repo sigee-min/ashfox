@@ -4,6 +4,7 @@
 use ashfox_voxel_core::*;
 use std::{cell::RefCell, sync::Arc};
 
+mod lattice;
 mod query;
 mod records;
 
@@ -18,6 +19,8 @@ unsafe extern "C" {
         faces: *const [u32; 3],
         rows: usize,
         light: *const u8,
+        shade: *const u8,
+        bytes: usize,
     ) -> bool;
     fn anchor(id: u32, visible: bool);
     fn ready() -> bool;
@@ -37,6 +40,8 @@ struct Runtime {
     delta: Vec<DeltaCell<'static>>,
     bounds: Vec<Bounds>,
     faces: Vec<[u32; 3]>,
+    shade: Vec<[u8; 2]>,
+    terrain: Vec<[u8; 4]>,
     seen: Vec<u64>,
     visits: Vec<Visit>,
     output: [f64; 16],
@@ -108,6 +113,10 @@ pub extern "C" fn block(
     loss: u8,
     openings: u8,
     navigation: u8,
+    flags: u8,
+    r: f32,
+    g: f32,
+    b: f32,
 ) -> i32 {
     run(|s| {
         s.building()?;
@@ -120,6 +129,10 @@ pub extern "C" fn block(
             mask,
             Light { emission, loss },
             [openings, navigation],
+            Surface {
+                flags,
+                albedo: [r, g, b],
+            },
         )?;
         s.blocks.push(linked);
         s.names.push(name);
@@ -128,11 +141,33 @@ pub extern "C" fn block(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn tile(x: i32, y: i32, z: i32, index: i32) -> i32 {
+pub extern "C" fn tile(
+    x: i32,
+    y: i32,
+    z: i32,
+    index: i32,
+    length: usize,
+    w: i32,
+    h: i32,
+    d: i32,
+) -> i32 {
     run(|s| {
         s.building()?;
         let (transform, tail) = s.input.split_at_checked(21).ok_or(Error::Length)?;
         let placement = Placement::decode(transform)?;
+        let (tail, page) = tail
+            .split_at_checked(tail.len().checked_sub(length).ok_or(Error::Length)?)
+            .ok_or(Error::Length)?;
+        let lighting = if length == 0 {
+            Lighting::Unlit
+        } else if w == 0 {
+            Lighting::Ground(page.to_vec().leak())
+        } else {
+            Lighting::Structure {
+                sky: page.to_vec().leak(),
+                size: [w, h, d],
+            }
+        };
         let base = if index < 0 {
             if !tail.is_empty() {
                 return Err(Error::Length);
@@ -159,6 +194,7 @@ pub extern "C" fn tile(x: i32, y: i32, z: i32, index: i32) -> i32 {
             key: [x, y, z],
             placement,
             base,
+            lighting,
         });
         Ok(s.tiles.len() - 1)
     })
@@ -168,6 +204,7 @@ fn upload(
     tile: usize,
     geometry: Option<(&Brick, &[Quad])>,
     light: &[u8],
+    shade: &[u8],
     faces: &mut Vec<[u32; 3]>,
 ) -> Result<(), Error> {
     let (quads, ranks): (&[Quad], &[f32]) = if let Some((b, q)) = geometry {
@@ -194,6 +231,12 @@ fn upload(
             faces.as_ptr(),
             faces.len(),
             light.as_ptr(),
+            if shade.is_empty() {
+                std::ptr::null()
+            } else {
+                shade.as_ptr()
+            },
+            shade.len(),
         )
     } {
         Ok(())
@@ -244,6 +287,7 @@ pub extern "C" fn open(
             budget,
         )?;
         s.faces.reserve(2048);
+        s.shade.resize(6 * CELLS, [0; 2]);
         s.seen.resize(s.tiles.len() * 64, 0);
         s.visits.resize(steps, Visit::default());
         s.edits.reserve(edits);
@@ -252,7 +296,24 @@ pub extern "C" fn open(
             if t.base.is_none() {
                 continue;
             }
-            upload(i, w.geometry(i), w.light_page(i).unwrap(), &mut s.faces)?;
+            let shade = if matches!(t.lighting, Lighting::Structure { .. }) {
+                w.shade(i, &mut s.shade)?;
+                s.shade.as_flattened()
+            } else if matches!(t.lighting, Lighting::Ground(_)) {
+                lattice::ground(&mut s.terrain, w.geometry(i).unwrap().1, |at, face| {
+                    w.corner(i, at, face)
+                })?
+                .as_flattened()
+            } else {
+                &[]
+            };
+            upload(
+                i,
+                w.geometry(i),
+                w.light_page(i).unwrap(),
+                shade,
+                &mut s.faces,
+            )?;
         }
         s.world = Some(w);
         Ok(s.output.as_mut_ptr() as usize)
@@ -351,6 +412,19 @@ pub extern "C" fn apply(revision: f64, cut: f64) -> i32 {
         };
         let count = pending.dirty().len();
         for (slot, d) in pending.dirty().iter().enumerate() {
+            let shade = if matches!(s.tiles[d.tile].lighting, Lighting::Structure { .. }) {
+                pending.shade(slot, &mut s.shade)?;
+                s.shade.as_flattened()
+            } else if matches!(s.tiles[d.tile].lighting, Lighting::Ground(_)) {
+                lattice::ground(
+                    &mut s.terrain,
+                    pending.geometry(slot).unwrap().1,
+                    |at, face| pending.corner(slot, at, face),
+                )?
+                .as_flattened()
+            } else {
+                &[]
+            };
             upload(
                 d.tile,
                 if d.geometry {
@@ -359,6 +433,7 @@ pub extern "C" fn apply(revision: f64, cut: f64) -> i32 {
                     None
                 },
                 pending.light(slot).unwrap(),
+                shade,
                 &mut s.faces,
             )?;
         }

@@ -84,7 +84,8 @@ function readVoxelRecords(
   const palettes = new Map<number, ReturnType<typeof voxelPalette>>();
   const checked = new Set<number>();
   const edge = (n: number) => Math.min(16, Math.max(0, n));
-  let first = -1;
+  // A ground section starts with the fixed world half-tick table.
+  let first = tile ? -2 : -1;
   for (const { at, palette, grid } of d.bricks) {
     let row = palettes.get(palette);
     if (!row) {
