@@ -35,7 +35,7 @@ import * as THREE from 'three';
 import { POST_QUALITY_TIERS, TEMPORAL_CAMERA_TIERS } from '../../../library/sdk/spec/post';
 import { renderSky, skyModes } from './skypixels';
 import { ThreeWaterSnapshotPool } from '../../../library/sdk/three/core/depthSurface';
-import { AshfoxPostGraph, createWorldLighting, createWorldWeatherController, withRenderState } from '../../../library/sdk/three/adapters/v185';
+import { AshfoxPostGraph, createCrowdGroup, createWorldLighting, createWorldWeatherController, withRenderState } from '../../../library/sdk/three/adapters/v185';
 import { createWorldPointShadows } from '../../../library/sdk/three/core/worldPointShadows';
 import { WetnessController } from '../../../library/sdk/spec/wetness';
 import { PostGbufferPass } from '../../../library/sdk/three/core/postGbuffer';
@@ -106,6 +106,29 @@ export async function run() {
     return p[3] === 255 && p[0]! > 240;
   };
   const restoreOk = drawOk();
+  {
+    const sky = new THREE.Scene(), model = new THREE.Group(), geometry = box.geometry.clone();
+    const weights = new Float32Array(geometry.attributes.position.count * 4);
+    geometry.setAttribute('skinIndex', new THREE.Float32BufferAttribute(weights, 4));
+    for (let i = 0; i < weights.length; i += 4) weights[i] = 1;
+    geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
+    model.add(new THREE.Mesh(geometry, box.material));
+    const rows = [-1, 3].flatMap(x => [0.125,0,0,x, 0,0.125,0,0, 0,0,0.125,0]);
+    const crowd = createCrowdGroup('box', { scene: model, animations: [] }, {
+      texture: 'box.bin', schemaVersion: 2, boneCount: 1, texelsPerBone: 3,
+      width: 3, height: 2, fps: 1, format: 'rgba16f',
+      clips: { move: { id: 0, clipId: 'move', startRow: 0, frameCount: 2, durationSeconds: 1, loop: 'loop' } }
+    }, Uint16Array.from(rows, THREE.DataUtils.toHalfFloat), 1, sky);
+    const row = new Uint8Array(32 * 4);
+    for (const phase of [0, 0.5]) {
+      crowd.play(0, 'move', { phase }); crowd.commit();
+      pGraph.render(sky, cam, { debugView: 'depth' });
+      gl.readPixels(0, 12, 32, 1, gl.RGBA, gl.UNSIGNED_BYTE, row);
+      if (!row[(phase ? 24 : 8) * 4] || row[16 * 4] || row[(phase ? 8 : 24) * 4])
+        throw new Error('Animated depth must follow the box and leave sky clear');
+    }
+    crowd.dispose(); geometry.dispose();
+  }
   cam.fov = 70; cam.updateProjectionMatrix();
   const fovOk = drawOk();
   pGraph.setTier('balanced');
