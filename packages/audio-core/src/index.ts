@@ -1,6 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { parseSoundDocument, parseSoundUnit } from './source';
-import { sharedBanks } from './banks';
+import { readBank, sharedBanks } from './banks';
 import { SoundError, fail } from './validate';
 export { SoundError };
 export { isSoundDecimal } from './scalar';
@@ -15,7 +15,7 @@ import {
   type SoundProduct,
   type SoundRecipe,
   type SoundVariant,
-  type SpacePreset,
+  type RoomResponse,
 } from './contract';
 import { renderSpaceImpulsePcm } from './space';
 export { applySoundDefaults, resolveParamValue } from './soundParams';
@@ -43,7 +43,9 @@ export { AUDIO_POLICY } from './random';
 export { SOUND_SOURCE_KINDS } from './readSource';
 export { MIN_BAKED_LOOP_FRAMES, readBakedPlayback } from './contract';
 export {
+  bindRoomResponse,
   bindVoiceBank,
+  voiceBankReferences,
   findBank,
   localBanks,
   readBank,
@@ -205,17 +207,18 @@ export const compileSoundSource = (
 };
 
 /** Renders a canonical deterministic stereo reverb IR WAV from `audio-core/src/space.ts`. */
-export const renderSpaceImpulseResponse = (preset: SpacePreset): SoundProduct => {
+export const renderSpaceImpulseResponse = (id: string, response: RoomResponse): SoundProduct => {
   const sampleRate = 48000;
   const channels = 2 as const;
-  const pcm = renderSpaceImpulsePcm(preset, sampleRate);
+  const pcm = renderSpaceImpulsePcm(readBank('room_ir', response, id), sampleRate);
   const wav = encodeWav(pcm, sampleRate, channels);
   const { pcm: decoded, frames } = decodeCanonicalPcm16Samples(wav);
   const stats = measure(decoded, channels);
   const playback = readBakedPlayback({ kind: 'oneshot' }, frames);
-  if (!playback) return fail('space.preset', 'Invalid impulse response playback metadata');
+  if (!playback || frames > sampleRate * 3 || !Number.isFinite(stats.rms))
+    return fail(id, 'Invalid impulse response playback metadata');
   return Object.freeze({
-    id: `reverb_${preset}`,
+    id,
     profile: 'reverb',
     unscored: 'a reverb impulse response is not scored',
     variant: 'base',

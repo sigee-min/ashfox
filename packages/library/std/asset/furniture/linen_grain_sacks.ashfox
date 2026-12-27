@@ -1,27 +1,69 @@
 ashfox 1
 model linen_grain_sacks {
   import "std/model/rig/rigid" as rigid;
-  import "std/asset/furniture/work_finishes" as finishes;
+  import "std/core/material/wood" as wood;
+  import "std/asset/furniture/frame" as frame;
+  import "std/core/material/fabric" as cloth;
 
   traits { tags = [grain_sacks, pantry]; access = [north]; activities = [gather]; contact = wood; }
   anchor use_point : std.station { at = (0u, 10u, 0u); facing = north; station_kind = "gather"; }
+  surface Finish {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; crease = cloth.FabricParams.linen_shadow; }
+      stamp pleat { size = (9px, 8px); rect seam { at = (0px, 0px); size = (1px, 6px); fill = crease; } rect tuck { at = (7px, 2px); size = (2px, 6px); fill = crease; } }
+      chart left : cloth.linen {
+        pattern gradient { to = fill.light; axis = y; space = model; soft = 0.5; }
+        pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+        face north { stamp pleat { at = (2px, 0px); protect = true; } }
+      }
+      chart right : cloth.linen {
+        pattern gradient { to = fill.light; axis = y; space = model; soft = 0.5; }
+        pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+        face north { stamp pleat { at = (3px, 0px); flip = x; } }
+      }
+      chart shoulder : cloth.linen {
+        pattern gradient { to = fill.light; axis = y; space = model; soft = 0.5; }
+        pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+      }
+      chart fold : cloth.linen {
+        pattern gradient { to = fill.light; axis = y; space = model; soft = 0.5; }
+        pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+      }
+      chart tie : frame.hide {}
+      chart ruff : cloth.linen {
+        pattern gradient { to = fill.light; axis = y; space = model; soft = 0.5; }
+        pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+      }
+      chart ruffRight : cloth.linen {
+        pattern gradient { to = fill.light; axis = y; space = model; soft = 0.5; }
+        pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+      }
+      chart knot : frame.hide {}
+      chart bow : frame.hide {}
+    }
+  }
   component LinenGrainSacks {
     requires rig rigging : rigid.RigidRig;
-    requires surface skin : finishes.LinenGrainSacksFinish;
+    requires surface skin : Finish;
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube sack0 { at = (-7u, 0u, -4u); size = (7u, 10u, 8u); surface = skin.linen1; }
-        cube sack1 { at = (0u, 0u, -4u); size = (7u, 10u, 8u); surface = skin.linen1; }
-        cube tie { at = (-5u, 10u, -2u); size = (3u, 2u, 4u); surface = skin.hide1; }
-        cube cord { at = (2u, 10u, -2u); size = (3u, 2u, 4u); surface = skin.oak1; }
-        cube seamLeft { at = (-5u, 0u, -5u); size = (1u, 10u, 1u); surface = skin.hide2; }
-        cube seamRight { at = (3u, 0u, -5u); size = (1u, 10u, 1u); surface = skin.hide2; }
-        cube patch { at = (1u, 3u, -5u); size = (2u, 3u, 1u); surface = skin.linen2; }
+        cube left { at = (-7u, 0u, -5u); size = (7u, 6u, 8u); surface = skin.left; }
+        cube right { at = (0u, 0u, -4u); size = (7u, 5u, 8u); surface = skin.right; }
+        cube shoulder { at = (-6u, 6u, -4u); size = (6u, 3u, 6u); surface = skin.shoulder; }
+        cube fold { at = (0u, 5u, -3u); size = (6u, 2u, 6u); surface = skin.fold; }
+        cube tie { at = (-4u, 9u, -2u); size = (2u, 1u, 2u); surface = skin.tie; }
+        cube cord { at = (2u, 7u, -1u); size = (2u, 1u, 2u); surface = skin.tie; }
+        cube ruff { at = (-5u, 10u, -2u); size = (4u, 2u, 2u); surface = skin.ruff; }
+        cube ruffRight { at = (1u, 8u, -1u); size = (4u, 1u, 2u); surface = skin.ruffRight; }
+        cube knot { at = (-4u, 9u, -3u); size = (1u, 1u, 1u); surface = skin.knot; }
+        cube bow { at = (3u, 7u, -2u); size = (1u, 1u, 1u); surface = skin.bow; }
       }
     }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : LinenGrainSacks { rigging = rigid.RigidRig; skin = finishes.LinenGrainSacksFinish; }
+  use body : LinenGrainSacks { rigging = rigid.RigidRig; skin = Finish; }
 }

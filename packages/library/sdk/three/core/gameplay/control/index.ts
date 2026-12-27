@@ -394,6 +394,18 @@ export class CapsuleMotor {
     this.control = new CapsuleControl(config, instance.id);
   }
 
+  /** Restore the persistent forces of a free motor on an unpublished root. */
+  resumeMotion(position: SpatialPoint, velocity: SpatialPoint, yaw: number) {
+    this.move.reset();
+    const s = this.state;
+    for (const i of [0, 1, 2] as const) {
+      s.position[i] = position[i];
+      s.velocity[i] = velocity[i];
+    }
+    s.yawRadians = yaw;
+    this.active = true;
+  }
+
   get motion(): CapsuleState | undefined {
     return this.active ? this.state : undefined;
   }

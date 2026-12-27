@@ -32,7 +32,7 @@ pub struct BlockPlacement {
     pub placement: String,
     /// Replacement geometry and rooms.
     pub design: RegionalArchetype,
-    /// File data in design order.
+    /// File data in design order. Empty entries reuse the exact authored file.
     pub files: Vec<Vec<u8>>,
 }
 
@@ -232,7 +232,15 @@ impl AshfoxRegionalState {
                 .stage(ticket, &columns, records, completed)
                 .map_err(|e| e.to_string())?;
             if let Some(change) = &change {
-                verify_placements(&source, &overlay, &ranges, &active, &change.placements).await?;
+                verify_placements(
+                    &source,
+                    &overlay,
+                    &ranges,
+                    &active,
+                    &change.placements,
+                    index.header.root_level,
+                )
+                .await?;
             }
             let names = &wanted_sections(draw);
             let header = &index.header;
@@ -245,15 +253,22 @@ impl AshfoxRegionalState {
                         let before = overlay.tile(&range.key).unwrap();
                         let key = before.key();
                         let (record, bytes) = overlay.staged(key).unwrap();
-                        if before == record {
+                        let unchanged = |&name: &&str| {
+                            range.before.get(name).map(|s| &s.sha256)
+                                == range.after.get(name).map(|s| &s.sha256)
+                        };
+                        // Publish the verified overlay even when only sections
+                        // outside this native consumer changed (e.g. a GI halo).
+                        if before.closing == record.closing
+                            && before.terrain_layers == record.terrain_layers
+                            && before.placements == record.placements
+                            && names.iter().all(unchanged)
+                        {
                             continue;
                         }
                         dirty.push(key);
                         #[cfg(feature = "render")]
-                        if ["placements", "decoration"].iter().all(|&name| {
-                            range.before.get(name).map(|s| &s.sha256)
-                                == range.after.get(name).map(|s| &s.sha256)
-                        }) {
+                        if ["placements", "decoration"].iter().all(unchanged) {
                             same_models.insert(key);
                         }
                         scope.spawn(async move {
@@ -450,8 +465,13 @@ fn install(
             roles.insert("interior.glb");
         }
         for (file, data) in design.files.iter().zip(entry.files.drain(..)) {
-            if !roles.remove(file.role.as_str())
-                || file.bytes != data.len() as u64
+            if !roles.remove(file.role.as_str()) {
+                return Err("unexpected placement file".into());
+            }
+            if data.is_empty() && kinds[entry.source].files.contains(file) {
+                continue;
+            }
+            if file.bytes != data.len() as u64
                 || file.path != format!("edits/{}/{slot}/{}", ticket.revision, file.role)
             {
                 return Err("invalid placement file".into());
@@ -488,6 +508,7 @@ async fn verify_placements(
     ranges: &[ashfox_bevy_foundation::regional::RegionalDirty],
     active: &HashMap<String, usize>,
     edits: &[BlockPlacement],
+    root_level: u32,
 ) -> Result<(), String> {
     use super::tile::read_list;
     use ashfox_bevy_foundation::regional::RegionalPlacement;
@@ -520,16 +541,14 @@ async fn verify_placements(
                     return Err("wrong placement source".into());
                 }
                 was.archetype = change.slot;
-                if record.level == 0 {
-                    found.insert(&change.placement);
-                }
+                found.insert((record.level, &change.placement));
             }
             if was != now {
                 return Err("mismatched placement".into());
             }
         }
     }
-    if found.len() != edits.len() {
+    if found.len() != edits.len() * (root_level as usize + 1) {
         return Err("missing placement owner".into());
     }
     Ok(())

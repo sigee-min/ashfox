@@ -178,6 +178,137 @@ impl Default for Combat {
     }
 }
 impl Combat {
+    /// Capture after contact publication, mapping runtime targets back to stable IDs.
+    pub fn settled(
+        &self,
+        end: f64,
+        bindings: &crate::DeltaBindings,
+    ) -> Option<Vec<crate::DeltaWindow>> {
+        use crate::{DeltaKind, DeltaProjectile, DeltaWindow};
+        if self.through != end && (!self.windows.is_empty() || self.through.is_finite()) {
+            return None;
+        }
+        let ids: std::collections::BTreeMap<_, _> = bindings
+            .actors
+            .iter()
+            .map(|(id, a)| (a.owner, id))
+            .collect();
+        let mut rows = Vec::new();
+        for w in &self.windows {
+            if w.stopped || w.cue.time > end || w.end <= end {
+                return None;
+            }
+            let kind = match w.cue.semantic {
+                CueSemantic::HitWindow => DeltaKind::HitWindow,
+                CueSemantic::IFrame => DeltaKind::IFrame,
+                CueSemantic::ProjectileRelease => DeltaKind::ProjectileRelease,
+                _ => return None,
+            };
+            let projectile = match w.shot {
+                Some(CombatShot::Ballistic(o, v, g, radius, lifetime)) => Some(DeltaProjectile {
+                    origin: o.into(),
+                    velocity: v.into(),
+                    gravity: g.into(),
+                    radius,
+                    lifetime,
+                }),
+                Some(CombatShot::Ray(..)) => return None,
+                None => None,
+            };
+            let mut targets = Vec::new();
+            let mut features = Vec::new();
+            for hit in &w.seen {
+                match hit {
+                    Ok(owner) => {
+                        if let Some(id) = ids.get(owner) {
+                            targets.push(id.to_string())
+                        }
+                    }
+                    Err(name) => features.push(name.to_string()),
+                }
+            }
+            rows.push(DeltaWindow {
+                id: w.cue.instance.key.to_string(),
+                event: w.cue.event_id.to_string(),
+                cycle: w.cue.cycle,
+                kind,
+                start: w.cue.time,
+                repeat: w.repeat,
+                targets,
+                features,
+                projectile,
+            });
+        }
+        Some(rows)
+    }
+
+    /// Restore open intervals and prior contacts without replaying releases.
+    pub fn hydrate(
+        &mut self,
+        doc: &crate::DeltaDocument,
+        bindings: &crate::DeltaBindings,
+    ) -> Option<()> {
+        use crate::DeltaKind;
+        if !self.windows.is_empty() || self.through.is_finite() {
+            return None;
+        }
+        let end = doc.tick as f64 * doc.period;
+        for w in &doc.windows {
+            let shot = w.projectile.as_ref().map(|p| {
+                CombatShot::Ballistic(
+                    p.origin.into(),
+                    p.velocity.into(),
+                    p.gravity.into(),
+                    p.radius,
+                    p.lifetime,
+                )
+            });
+            let semantic = match w.kind {
+                DeltaKind::HitWindow => CueSemantic::HitWindow,
+                DeltaKind::IFrame => CueSemantic::IFrame,
+                DeltaKind::ProjectileRelease => CueSemantic::ProjectileRelease,
+            };
+            let cue = CombatCue {
+                instance: bindings.actors.get(&w.id)?.clone(),
+                generation: if shot.is_some() {
+                    0
+                } else {
+                    *bindings.plays.get(&w.id)?
+                },
+                cycle: w.cycle,
+                event_id: w.event.as_str().into(),
+                semantic,
+                edge: if shot.is_some() {
+                    CueEdge::Point
+                } else {
+                    CueEdge::Open
+                },
+                time: w.start,
+                end_seconds: end,
+            };
+            let mut seen: HashSet<_> = w
+                .features
+                .iter()
+                .map(|s| Err(Arc::from(s.as_str())))
+                .collect();
+            for id in &w.targets {
+                seen.insert(Ok(bindings.actors.get(id)?.owner));
+            }
+            self.windows.push(Window {
+                cue,
+                end: w
+                    .projectile
+                    .as_ref()
+                    .map_or(f64::INFINITY, |p| w.start + p.lifetime),
+                shot,
+                repeat: w.repeat,
+                seen,
+                stopped: false,
+            });
+        }
+        self.through = end;
+        Some(())
+    }
     /// Pass a shot only at release. Repeat permits one contact per target per tick.
     pub fn cue(&mut self, c: CombatCue, shot: Option<CombatShot>, repeat: bool) {
         if c.end_seconds <= self.through {

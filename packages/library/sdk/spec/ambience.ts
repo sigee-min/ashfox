@@ -17,18 +17,49 @@ export type AmbiencePresetId = string;
 export const AMBIENCE_EMITTER_SHAPES = ['point', 'box', 'polyline'] as const;
 export type AmbienceEmitterShape = (typeof AMBIENCE_EMITTER_SHAPES)[number];
 
-/** Acoustic space tags shared with compiled structure rooms and `audio-core/src/space.ts`. */
-export const AMBIENCE_ACOUSTIC_SPACES = [
-  'stone_hall',
-  'timber_room',
-  'small_chamber',
-  'outdoor',
-] as const;
-export type AmbienceAcousticSpace = (typeof AMBIENCE_ACOUSTIC_SPACES)[number];
-
-/** Indoor acoustic spaces that emit a compiled reverb impulse response asset. */
-export const AMBIENCE_REVERB_SPACES = ['stone_hall', 'timber_room', 'small_chamber'] as const;
-export type AmbienceReverbSpace = (typeof AMBIENCE_REVERB_SPACES)[number];
+export type AmbienceAcousticSpace = string;
+export interface AcousticProfile {
+  readonly impulse: string;
+  readonly send?: number;
+  readonly rt60?: number;
+  readonly damping?: number;
+}
+export interface RoomProgram {
+  readonly profiles: Readonly<Record<string, AcousticProfile>>;
+  readonly surfaces: Readonly<
+    Record<
+      string,
+      {
+        readonly absorption: readonly number[];
+        readonly reflection: readonly number[];
+        readonly profile?: string;
+      }
+    >
+  >;
+  readonly zones: readonly {
+    readonly id: string;
+    readonly min: readonly number[];
+    readonly max: readonly number[];
+    readonly priority: number;
+    readonly fade: number;
+    readonly profile: string;
+  }[];
+  readonly impulses: Readonly<
+    Record<
+      string,
+      {
+        readonly mix: number;
+        readonly decay: number;
+        readonly size: number;
+        readonly width: number;
+        readonly preDelayMs: number;
+        readonly damping: number;
+        readonly erGain: number;
+        readonly fdnGain: number;
+      }
+    >
+  >;
+}
 
 export type AmbienceVec3 = readonly [number, number, number];
 
@@ -136,7 +167,7 @@ export interface WorldAmbienceWire {
   readonly enclosures: readonly WorldAmbienceEnclosure[];
   readonly beds: readonly WorldAmbienceBed[];
   readonly presets: Readonly<Record<AmbiencePresetId, WorldAmbiencePresetWire>>;
-  readonly reverb?: Readonly<Partial<Record<AmbienceReverbSpace, string>>>;
+  readonly acoustics?: RoomProgram;
 }
 
 /** Tier-invariant mixer constants shared by every runtime and verified by golden vectors. */

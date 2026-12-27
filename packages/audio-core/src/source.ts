@@ -19,6 +19,7 @@ import {
 import { MAX_SOUND_SEQUENCES, list, SoundSyntaxError, SOUND_DOCS_HINT } from './validate';
 import { readRecipe } from './read';
 import {
+  bindRoomResponse,
   bindVoiceBank,
   findBank,
   localBanks,
@@ -51,6 +52,7 @@ export interface SoundImportDecl {
   readonly params?: Readonly<Record<string, SoundParameter>>;
 }
 export interface SoundNamedDecl {
+  readonly ambience?: string;
   readonly exported: boolean;
   readonly id: string;
   readonly value: Readonly<Record<string, unknown>>;
@@ -117,6 +119,33 @@ const checkExport = (cursor: SoundParser, unit: 'sound' | 'module', exported: bo
   if (unit === 'module' && !exported) cursor.fail('module declarations must be exported');
 };
 
+// Reuse native recipe fields and sequences. The input names the voice slot supplied by a layer.
+const parseAmbience = (cursor: SoundParser): SoundBankDecl => {
+  const id = cursor.name();
+  const body: Record<string, unknown> = {};
+  let input: string | undefined;
+  let sequence: Record<string, unknown> | undefined;
+  cursor.take('{');
+  cursor.statements(() => {
+    const at = cursor.index;
+    const key = cursor.name();
+    if (key === 'input') {
+      if (input) cursor.fail('duplicate input');
+      cursor.take('=');
+      input = cursor.name();
+      cursor.take(';');
+    } else if (key === 'seq') {
+      if (sequence) cursor.fail('duplicate seq');
+      sequence = parseSeqDecl(cursor, id, 'recipe.sequences[0]');
+    } else if (['profile', 'duration', 'master', 'loop'].includes(key))
+      parseSoundBodyStmt(cursor, key, at, [], [], body);
+    else cursor.fail('unknown ambience field ' + key);
+  });
+  cursor.take('}');
+  if (!input || !sequence) return cursor.fail('ambience requires input and seq');
+  return { kind: 'ambience', id, value: { input, sequence, body } };
+};
+
 const parseBankItem = (
   cursor: SoundParser,
   unitKind: 'sound' | 'module',
@@ -125,7 +154,7 @@ const parseBankItem = (
   banks: SoundBankDecl[],
 ): void => {
   checkExport(cursor, unitKind, exported);
-  const bank = parseBank(cursor, kind);
+  const bank = kind === 'ambience' ? parseAmbience(cursor) : parseBank(cursor, kind);
   if (findBank(banks, kind, bank.id)) cursor.fail(`duplicate ${kind} ${bank.id}`);
   banks.push(bank);
 };
@@ -155,7 +184,13 @@ const parseNamedItem = (
     if (voiceNames.has(id)) cursor.fail(`duplicate voice ${id}`);
     voiceNames.add(id);
     cursor.markAfter(`recipe.voices[${voices.length}]`);
+    let ambience: string | undefined;
+    if (exported && cursor.word === 'using') {
+      cursor.name();
+      ambience = cursor.dotted();
+    }
     voices.push({
+      ...(ambience && { ambience }),
       exported,
       id,
       value: parseVoiceBlock(cursor, `voice.${id}`, sourceKind, voices.length),
@@ -349,7 +384,10 @@ const readHookReferences = (cursor: SoundParser, aliases: Set<string>) => {
 const readSoundCursor = (
   source: string,
   file: string,
-): { readonly cursor: SoundParser; readonly tokens: ReturnType<typeof scanProgram>['tokens'] } => {
+): {
+  readonly cursor: SoundParser;
+  readonly tokens: ReturnType<typeof scanProgram>['tokens'];
+} => {
   if (exceedsUtf8ByteLimit(source, MAX_SOUND_SOURCE_BYTES))
     throw new SoundSyntaxError(
       file,
@@ -447,7 +485,8 @@ export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSour
     const keyword = exported ? cursor.name() : first;
     if (keyword === 'voice' || keyword === 'seq')
       parseNamedItem(cursor, kind, keyword, exported, voices, voiceNames, sequences, sequenceNames);
-    else if (isBankKind(keyword)) parseBankItem(cursor, kind, keyword, exported, banks);
+    else if (keyword === 'ambience' || isBankKind(keyword))
+      parseBankItem(cursor, kind, keyword, exported, banks);
     else if (exported) parseExported(cursor, kind, keyword, pendingDesigns, hookAliases);
     else if (keyword === 'params') parseParamBlock(cursor, params);
     else if (HOOK_PASS_KINDS.has(keyword)) readHookReferences(cursor, hookAliases);
@@ -511,7 +550,12 @@ export const parseSoundDocument = (source: string, file = 'sound.ashfox', shared
     const { raw } = input;
     const bound = (raw.voices as Record<string, unknown>[]).map((v) => bindVoiceBank(v, lookup));
     const scoring = lookup('scoring', String(raw.profile));
-    const recipe = readRecipe({ ...raw, voices: bound, ...(scoring && { scoring }) });
+    const recipe = readRecipe({
+      ...raw,
+      ...(raw.space ? { space: bindRoomResponse(raw.space, lookup) } : {}),
+      voices: bound,
+      ...(scoring && { scoring }),
+    });
     return { recipe, report: unit.report };
   } catch (error) {
     return unit.report(error);

@@ -1,3 +1,4 @@
+import type { EvaluatedGrid } from '../contract';
 import type { ChimneyShaft } from '../roof/roofDeck';
 import { type FrameTransform } from './transform';
 import {
@@ -568,7 +569,7 @@ export const finalizeEvaluatedGrid = (
   rooms: readonly StructureRoomMeta[],
   openings: readonly StructureOpeningMeta[],
   interiors?: StructureGrid['interiors'],
-): StructureGrid => ({
+): EvaluatedGrid => ({
   id: root.id,
   dataVersion: root.dataVersion,
   density: root.density,

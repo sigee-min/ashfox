@@ -12,7 +12,7 @@ model notice_board {
   surface masonry : NoticeSkin {
     material = opaque;
     texture t {
-      density = 1; atlas = (128px, 64px);
+      density = 1; atlas = (128px, 128px);
       background = base; background_alpha = 255; surface_role = prop_wood_plank;
       palette { base = #483124; timber = (#483124, #855535, #c99659); }
       chart post { layout = box; fill = timber; }

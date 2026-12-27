@@ -103,6 +103,45 @@ export interface ScoringData {
 }
 
 export interface BankData {
+  readonly ambience: {
+    readonly input: string;
+    readonly sequence: Readonly<Record<string, unknown>>;
+    readonly body: Readonly<Record<string, unknown>>;
+  };
+  readonly vowel: {
+    readonly formants: readonly number[];
+    readonly bandwidths: readonly number[];
+  };
+  readonly instrument: {
+    readonly damping: number;
+    readonly stiffness: number;
+    readonly brightness: number;
+    readonly burstMs?: number;
+    readonly coupling?: number;
+    readonly pressure?: number;
+    readonly friction?: number;
+    readonly jetDelay?: number;
+  };
+  readonly room_ir: RoomResponse;
+  readonly room: {
+    readonly impulse: string;
+    readonly send?: number;
+    readonly rt60?: number;
+    readonly damping?: number;
+  };
+  readonly boundary: {
+    readonly absorption: readonly number[];
+    readonly reflection: readonly number[];
+    readonly profile?: string;
+    readonly surfaces: readonly string[];
+  };
+  readonly zone: {
+    readonly min: readonly number[];
+    readonly max: readonly number[];
+    readonly profile: string;
+    readonly priority: number;
+    readonly fade: number;
+  };
   readonly modal: ModalBankData;
   readonly grain: GrainBankData;
   readonly impulse: ImpulseBankData;
@@ -110,24 +149,16 @@ export interface BankData {
 }
 export type BankKind = keyof BankData;
 
-export type SpacePreset =
-  | 'dry_close'
-  | 'timber_room'
-  | 'stone_hall'
-  | 'small_chamber'
-  | 'courtyard'
-  | 'cavern'
-  | 'ethereal';
-
-export const SPACE_PRESETS: readonly SpacePreset[] = Object.freeze([
-  'dry_close',
-  'timber_room',
-  'stone_hall',
-  'small_chamber',
-  'courtyard',
-  'cavern',
-  'ethereal',
-]);
+export interface RoomResponse {
+  readonly mix: number;
+  readonly decay: number;
+  readonly damping: number;
+  readonly size: number;
+  readonly preDelayMs: number;
+  readonly width: number;
+  readonly erGain: number;
+  readonly fdnGain: number;
+}
 
 export interface NoiseSource {
   readonly kind: 'noise';
@@ -184,7 +215,7 @@ export interface FmSource {
 export interface VocalSource {
   readonly kind: 'vocal';
   readonly pitch: Control;
-  readonly vowels?: string;
+  readonly vowels?: readonly BankData['vowel'][];
   readonly formants?: readonly Control[];
   readonly bandwidths?: readonly number[];
   readonly breath?: number;
@@ -217,11 +248,9 @@ export interface WhooshSource {
   readonly noiseTone?: number;
 }
 
-type WaveguideModel = 'string' | 'blade' | 'creak' | 'pipe';
-
 export interface WaveguideSource {
   readonly kind: 'waveguide';
-  readonly model: WaveguideModel;
+  readonly model: BankData['instrument'];
   readonly pitch: Control;
   readonly damping?: number;
   readonly stiffness?: number;
@@ -329,7 +358,7 @@ export interface VoiceDriftSpec {
 }
 
 export interface SpaceSpec {
-  readonly preset?: SpacePreset;
+  readonly preset?: RoomResponse;
   readonly mix?: number;
   readonly decay?: number;
   readonly damping?: number;

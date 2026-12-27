@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { impactVariant } from '../../spec/impact';
+import { liveRoom } from './roomReturn';
+import type { RoomReader } from '../../spec/acoustics';
 import {
   WORLD_AMBIENCE_TUNING,
   type WorldAmbienceWire,
@@ -26,52 +27,15 @@ function fadeAmbience(param: AudioParam, value: number, now: number, end = now +
   param.linearRampToValueAtTime(value, Math.max(now, end));
 }
 
-function ambienceReverb(
-  listener: THREE.AudioListener,
-  wire: WorldAmbienceWire,
-  clips: AmbienceClips,
-  reverbs: Map<string, ConvolverNode>,
-) {
-  return function connectRoom(bus: number, gain: GainNode) {
-    const space = wire.enclosures[bus]?.space;
-    if (!space || space === 'outdoor') return;
-    const ir = wire.reverb?.[space];
-    const variants = ir && clips.get(ir);
-    if (!ir || !variants) return;
-    const selected = impactVariant(
-      variants.map((c) => c.variant.id),
-      bus,
-    );
-    const clip = variants.find((c) => c.variant.id === selected.last);
-    if (!clip) return;
-    let node = reverbs.get(ir);
-    if (!node) {
-      node = listener.context.createConvolver();
-      node.buffer = clip.buffer;
-      node.connect(listener.getInput());
-      reverbs.set(ir, node);
-    }
-    gain.connect(node);
-    return ir;
-  };
-}
-
 type AmbienceBus = {
   filter: BiquadFilterNode;
   gain: GainNode;
   cutoff: number;
-  ir?: string;
 };
 
-function ambienceBuses(
-  listener: THREE.AudioListener,
-  wire: WorldAmbienceWire,
-  clips: AmbienceClips,
-) {
+function ambienceBuses(listener: THREE.AudioListener, wire: WorldAmbienceWire) {
   const context = listener.context;
   const buses = new Map<number, AmbienceBus>();
-  const reverbs = new Map<string, ConvolverNode>();
-  const connectRoom = ambienceReverb(listener, wire, clips, reverbs);
   let room = -1;
   function input(bus: number) {
     let entry = buses.get(bus);
@@ -86,26 +50,17 @@ function ambienceBuses(
       gain.gain.value = occlusion.gain;
       filter.connect(gain);
       gain.connect(listener.getInput());
-      entry = { filter, gain, cutoff: lowPassHz, ir: connectRoom(bus, gain) };
+      entry = { filter, gain, cutoff: lowPassHz };
       buses.set(bus, entry);
     }
     return entry.filter;
   }
   function prune(connected: (target: AudioNode) => boolean) {
-    const spaces = new Set<string>();
     for (const [id, b] of buses) {
-      if (connected(b.filter)) {
-        if (b.ir) spaces.add(b.ir);
-        continue;
-      }
+      if (connected(b.filter)) continue;
       b.filter.disconnect();
       b.gain.disconnect();
       buses.delete(id);
-    }
-    for (const [id, node] of reverbs) {
-      if (spaces.has(id)) continue;
-      node.disconnect();
-      reverbs.delete(id);
     }
   }
   function transition(current: number) {
@@ -181,9 +136,13 @@ function ambienceVoices(
   clips: AmbienceClips,
   limit: number,
   roomAt: (p: AmbienceVec3) => number,
+  room?: ReturnType<typeof liveRoom>,
 ) {
-  const buses = ambienceBuses(pool.listener, wire, clips);
-  const leave = pool.enter((p) => buses.input(roomAt([p.x, p.y, p.z])));
+  const buses = ambienceBuses(pool.listener, wire);
+  const leave = pool.enter({
+    direct: (p) => (room ? pool.listener.getInput() : buses.input(roomAt([p.x, p.y, p.z]))),
+    room,
+  });
   const voices = new Map<number, AmbienceVoice>();
   const nextShot = new Map<number, number>();
   const pending: AmbienceChoice[] = [];
@@ -257,25 +216,32 @@ export async function createWorldAmbience(
   tier: LookQualityTier,
   holds?: Parameters<typeof createAmbienceMixer>[1],
   inside?: (point: THREE.Vector3) => boolean,
+  spatial?: RoomReader,
 ) {
   if (!pool || !wire) return;
-  const ids = new Set<string>(Object.values(wire.reverb ?? {}));
-  for (const preset of Object.values(wire.presets)) {
-    for (const layer of preset.layers) ids.add(layer.sound);
-  }
-
+  const ids = new Set(Object.values(wire.presets).flatMap((p) => p.layers.map((l) => l.sound)));
   const clips = await pool.prepare(ids);
   if (!pool.live()) return;
   const rank = createAmbienceMixer(wire, holds);
   // Regional worlds supply shelter classification instead of authored enclosure volumes.
   const probe = new THREE.Vector3();
   const roomAt = inside ? (p: AmbienceVec3) => (inside(probe.set(...p)) ? 0 : -1) : rank.roomAt;
+  const room =
+    spatial && wire.acoustics
+      ? liveRoom(
+          pool.listener,
+          wire.acoustics,
+          spatial,
+          async (id) => (await pool.prepare(new Set([id]), true)).get(id)?.[0]?.buffer,
+        )
+      : undefined;
   const voices = ambienceVoices(
     pool,
     wire,
     clips,
     LOOK_QUALITY_TIERS[tier].ambientVoicesMax,
     roomAt,
+    room,
   );
   const { listener } = pool;
   const position = new THREE.Vector3();
@@ -295,6 +261,7 @@ export async function createWorldAmbience(
     listener.getWorldPosition(position);
     const point: AmbienceVec3 = [position.x, position.y, position.z];
     const now = listener.context.currentTime;
+    room?.update(point, now);
     voices.transition(roomAt(point));
     voices.advance(now);
     if (now >= next) {
@@ -306,6 +273,7 @@ export async function createWorldAmbience(
   function dispose() {
     disposed = true;
     voices.dispose();
+    room?.dispose();
     clips.clear();
     if (listener.parent === attached) listener.removeFromParent();
   }

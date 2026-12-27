@@ -32,7 +32,10 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     assert!(ok && a.is_plugin_added::<Rt>() && a.is_plugin_added::<St>());
     assert!(a.is_plugin_added::<An>());
     a.add_observer(|e: On<AshfoxChangeDispatched>, mut t: ResMut<Log>| t.1.push(e.label.clone()));
-    a.add_observer(|e: On<AshfoxAnimationCue>, mut t: ResMut<Log>| t.1.push(e.name.clone()));
+    use foundation::assets::game::{GameSoundPlayback, parse_game_manifest};
+    let pack = parse_game_manifest(br#"{"format":"ashfox-game-assets","version":1,"assets":[
+      {"kind":"sound","id":"step","codec":"wav","files":[{"path":"step.wav","byteLength":4844,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"}],
+      "variants":[{"id":"left","file":"step.wav","frames":2400,"channels":1,"sampleRate":48000,"durationSeconds":0.05,"stream":true,"playback":{"kind":"loop","startFrame":0,"endFrame":2400}}]}]}"#, &"manifest.json".into()).unwrap();
     let st = [AssetSync, OriginShift, StreamDiff, SpawnBudget];
     let s2 = [LookBind, AnimationSync, SocketSync];
     for (i, s) in st.into_iter().chain(s2).enumerate() {
@@ -73,6 +76,33 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     mv(a, 2500., 1);
     let tx = a.world().get::<Transform>(obs).unwrap().translation.x.abs();
     assert!(rs::<OriginAnchor>(a).shift_count >= 1 && tx <= 1024.);
+    #[cfg(feature = "audio")]
+    {
+        let handle = a
+            .world_mut()
+            .resource_mut::<Assets<AshfoxGameManifest>>()
+            .add(pack.clone());
+        a.insert_resource(audio::AshfoxSounds::new(handle));
+    }
+    a.add_observer(move |e: On<AshfoxAnimationCue>, mut t: ResMut<Log>| {
+        if e.kind == CueKind::Sound && e.semantic == CueSemantic::SoundCue {
+            let [asset] = pack.assets.as_slice() else {
+                unreachable!()
+            };
+            assert_eq!(asset.id().as_str(), e.name);
+            let v = asset.sound_variant(0).unwrap();
+            assert_eq!((v.id, v.stream), ("left", true));
+            let GameSoundPlayback::Loop {
+                start_frame,
+                end_frame,
+            } = v.playback
+            else {
+                panic!("expected loop")
+            };
+            assert_eq!((start_frame, end_frame), (0, 2400));
+        }
+        t.1.push(e.name.clone());
+    });
     let mut cl = AnimationClip::default();
     use bevy::animation::{AnimatedBy, AnimationTargetId, animated_field};
     let target = AnimationTargetId::from_iter(["p"]);
@@ -139,6 +169,18 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     a.update();
     let ok = rs::<Log>(a).1 == vec!["p", "step"] && rs::<Log>(a).2 >= 1;
     assert!(ok && rs::<Gc>(a).get(&gk).unwrap().ref_count() == 128);
+    #[cfg(feature = "audio")]
+    {
+        let mut sounds = a.world_mut().resource_mut::<audio::AshfoxSounds>();
+        let [voice] = sounds.pool.voices() else {
+            panic!("expected one voice for one cue")
+        };
+        let id = voice.id;
+        sounds.cancel(host);
+        a.update();
+        assert!(a.world().get_entity(id).is_err());
+        a.world_mut().remove_resource::<audio::AshfoxSounds>();
+    }
     use gameplay::entities::{EntityCommand::*, *};
     use gameplay::feedback::*;
     a.update();
@@ -313,12 +355,22 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
 #[cfg(feature = "client")]
 #[test]
 fn client_gltf_label_helper_and_exit_cleanup() {
-    use bevy::asset::io::AssetSourceId::Default as Def;
+    use bevy::asset::io::{AssetSourceBuilder, AssetSourceId::Default as Def, memory::*};
+    use bevy::mesh::MeshPlugin as Mp;
+    use bevy::world_serialization::{WorldAsset, WorldAssetRoot as War};
     use bevy::{camera::CameraPlugin as Cp, gltf::GltfPlugin as Gp, image::ImagePlugin as Ip};
-    use bevy::{mesh::MeshPlugin as Mp, world_serialization::WorldAssetRoot as War};
     use std::path::Path;
     let k = |s: &str| AssetKey::new(s).unwrap();
     let (mut a, root) = (App::new(), std::env::var("ASHFOX_REAL_EXPORT_DIR").ok());
+    let dir = Dir::default();
+    for hands in [1, 2] {
+        let scene = serde_json::json!({"asset":{"version":"2.0"},
+            "scenes":[{"nodes":[0],"extras":{"ashfox":{"rig":{"contract":"item"}}}}],
+            "nodes":[{"extras":{"ashfox":{"weapon":{"hands":hands}}}}]});
+        dir.insert_asset_text(Path::new(&format!("{hands}.gltf")), &scene.to_string());
+    }
+    let reader = move || Box::new(MemoryAssetReader { root: dir.clone() }) as _;
+    a.register_asset_source("items", AssetSourceBuilder::new(reader));
     let (mut ap, ip, gp) = (AssetPlugin::default(), Ip::default(), Gp::default());
     if let Some(d) = &root {
         register_ashfox_glb_source(&mut a, Def, d, GlbDecodeLimits::default());
@@ -334,6 +386,17 @@ fn client_gltf_label_helper_and_exit_cleanup() {
             spawn_gltf_instance(&mut w.commands(), &srv, &mut m, k(x), x.to_owned(), 0)
         })
     };
+    for hands in [1, 2] {
+        let h = srv.load::<WorldAsset>(format!("items://{hands}.gltf#Scene0"));
+        let end = std::time::Instant::now() + Duration::from_secs(5);
+        while !srv.is_loaded_with_dependencies(&h) {
+            assert!(std::time::Instant::now() < end);
+            tk(a, 1);
+        }
+        let scene = rs::<Assets<WorldAsset>>(a).get(&h).unwrap();
+        let rig = animation::gltf::CrowdRig::from_world(&scene.world);
+        assert_eq!(rig.is_some(), hands == 1);
+    }
     let e = sp(a, "m.glb");
     a.world_mut().flush();
     a.world_mut().run_schedule(FixedUpdate);
@@ -376,7 +439,6 @@ fn client_gltf_label_helper_and_exit_cleanup() {
         use bevy::{
             animation::AnimatedBy,
             gltf::{GltfExtras, GltfSceneExtras},
-            world_serialization::WorldAsset,
         };
         let action = "shield_guard";
         for (_, scene) in w.resource::<Assets<WorldAsset>>().iter() {

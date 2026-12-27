@@ -59,6 +59,16 @@ export interface CrowdSkinBinding {
   readonly normScale: THREE.Vector3;
 }
 
+export const crowdSkins = new WeakMap<THREE.Mesh, CrowdSkinBinding>();
+
+export function bindCrowdSkin(
+  uniforms: Record<string, THREE.IUniform>,
+  binding: CrowdSkinBinding,
+): void {
+  uniforms.uBatTex = { value: binding.batTex };
+  uniforms.uBatNormalScale = { value: binding.normScale };
+}
+
 export function createCrowdBinding(
   id: string,
   crowd: AshfoxCrowdMeta,

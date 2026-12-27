@@ -10,10 +10,6 @@ import { compareText } from '@ashfox/internal-contracts';
 import { layerMetadata, resolveLayer } from '../../../../compiler/surface/layer';
 export { surfaceOf };
 
-import { MAX_SURFACE_TILE_PX } from '../../../../../../../packages/library/sdk/spec/surface';
-import type { TerrainTilePx } from '../../../../settings';
-import { terrainAtlasSpec } from './worldAtlasSpec';
-
 type Surface = WorldSurface;
 const projectMetadata = (records: readonly Surface[], indices: ReadonlyMap<string, number>) => {
   const layers = Object.freeze(
@@ -93,20 +89,6 @@ const buildSourceTable = (world: SurfaceCatalog) => {
   }
   return {
     records,
-    // Draft source-slot grid only needs cols/rows; packed atlases still enforce MAX_SURFACE_ATLAS_PX.
-    draftSpec: (() => {
-      const { cols, rows } = terrainAtlasSpec(16, records.length);
-      const tilePx = MAX_SURFACE_TILE_PX;
-      return {
-        tilePx,
-        gutterPx: 0,
-        slotPx: tilePx,
-        cols,
-        rows,
-        width: cols * tilePx,
-        height: rows * tilePx,
-      };
-    })(),
     ...projectMetadata(records, indices),
     index: (id: string) => indices.get(id) ?? resolveLayer(indices, surfaceOf(world, id).id),
     id: (slot: number) => records[slot]!.id,
@@ -126,11 +108,7 @@ export const sourceTable = (world: SurfaceCatalog) => {
   return table;
 };
 
-export const buildSurfaceRegistry = (
-  world: SurfaceCatalog,
-  used: Iterable<string>,
-  tilePx: TerrainTilePx,
-) => {
+export const buildSurfaceRegistry = (world: SurfaceCatalog, used: Iterable<string>) => {
   const table = sourceTable(world);
   const recordFor = (id: string) => table.records[table.index(id)]!;
   const names = new Set([...used].map((id) => recordFor(id).id));
@@ -153,14 +131,10 @@ export const buildSurfaceRegistry = (
     for (const tile of record.value.tiles) indices.set(tile, index);
   }
 
-  const spec = terrainAtlasSpec(tilePx, ids.length);
   return {
     records,
     remap: (slot: number) => resolveLayer(indices, table.id(slot)),
     metadata: {
-      cols: spec.cols,
-      rows: spec.rows,
-      tilePx,
       layerCount: ids.length,
       ...projectMetadata(records, indices),
     },

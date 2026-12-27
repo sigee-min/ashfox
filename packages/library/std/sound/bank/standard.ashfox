@@ -1,5 +1,151 @@
 ashfox 1
 module standard {
+  export vowel oo {
+    formants = [300hz, 870hz, 2240hz, 3200hz];
+    bandwidths = [60hz, 85hz, 110hz, 150hz];
+  }
+  export vowel ah {
+    formants = [730hz, 1090hz, 2440hz, 3400hz];
+    bandwidths = [85hz, 95hz, 120hz, 160hz];
+  }
+  export vowel aa {
+    formants = [660hz, 1720hz, 2410hz, 3300hz];
+    bandwidths = [80hz, 105hz, 125hz, 160hz];
+  }
+  export vowel eh {
+    formants = [530hz, 1840hz, 2480hz, 3400hz];
+    bandwidths = [70hz, 100hz, 125hz, 160hz];
+  }
+  export vowel ee {
+    formants = [270hz, 2290hz, 3010hz, 3550hz];
+    bandwidths = [55hz, 100hz, 130hz, 165hz];
+  }
+  export vowel ih {
+    formants = [390hz, 1990hz, 2550hz, 3450hz];
+    bandwidths = [60hz, 95hz, 125hz, 160hz];
+  }
+  export vowel oh {
+    formants = [450hz, 800hz, 2350hz, 3250hz];
+    bandwidths = [70hz, 85hz, 115hz, 155hz];
+  }
+  export vowel uh {
+    formants = [640hz, 1190hz, 2390hz, 3350hz];
+    bandwidths = [75hz, 95hz, 120hz, 160hz];
+  }
+  export vowel aw {
+    formants = [570hz, 840hz, 2410hz, 3300hz];
+    bandwidths = [75hz, 85hz, 120hz, 155hz];
+  }
+  export vowel er {
+    formants = [490hz, 1350hz, 1690hz, 3300hz];
+    bandwidths = [70hz, 90hz, 110hz, 155hz];
+  }
+  export instrument string {
+    damping = 0.25; stiffness = 0.2; brightness = 0.65;
+    burst_ms = 3.5ms;
+  }
+  export instrument blade {
+    damping = 0.18; stiffness = 0.65; brightness = 0.75;
+    burst_ms = 2.5ms; coupling = 0.18;
+  }
+  export instrument creak {
+    damping = 0.32; stiffness = 0.35; brightness = 0.55;
+    friction = 0.55; pressure = 0.6;
+  }
+  export instrument pipe {
+    damping = 0.22; stiffness = 0; brightness = 0.6;
+    jet_delay = 0.45; pressure = 0.6;
+  }
+
+  export room_ir dry_close {
+    mix = 0.045;
+    decay = 0.06s;
+    damping = 9500hz;
+    size = 0.25;
+    pre_delay_ms = 1ms;
+    width = 0.5;
+    er_gain = 0.85;
+    fdn_gain = 0.15;
+  }
+  export room_ir timber_room {
+    mix = 0.22;
+    decay = 0.38s;
+    damping = 4500hz;
+    size = 0.65;
+    pre_delay_ms = 8ms;
+    width = 0.9;
+    er_gain = 0.55;
+    fdn_gain = 0.55;
+  }
+  export room_ir stone_hall {
+    mix = 0.34;
+    decay = 1.15s;
+    damping = 5500hz;
+    size = 1.25;
+    pre_delay_ms = 18ms;
+    width = 1.1;
+    er_gain = 0.45;
+    fdn_gain = 0.72;
+  }
+  export room_ir small_chamber {
+    mix = 0.25;
+    decay = 0.52s;
+    damping = 6200hz;
+    size = 0.55;
+    pre_delay_ms = 6ms;
+    width = 0.85;
+    er_gain = 0.58;
+    fdn_gain = 0.58;
+  }
+  export room_ir courtyard {
+    mix = 0.2;
+    decay = 0.65s;
+    damping = 7200hz;
+    size = 1.45;
+    pre_delay_ms = 24ms;
+    width = 1.15;
+    er_gain = 0.6;
+    fdn_gain = 0.45;
+  }
+  export room_ir cavern {
+    mix = 0.42;
+    decay = 1.45s;
+    damping = 3200hz;
+    size = 1.65;
+    pre_delay_ms = 28ms;
+    width = 1.2;
+    er_gain = 0.42;
+    fdn_gain = 0.78;
+  }
+  export room_ir ethereal {
+    mix = 0.48;
+    decay = 1.5s;
+    damping = 9500hz;
+    size = 1.5;
+    pre_delay_ms = 22ms;
+    width = 1.35;
+    er_gain = 0.35;
+    fdn_gain = 0.82;
+  }
+  export room timber { impulse = timber_room; }
+  export room masonry { impulse = stone_hall; }
+  export boundary wood {
+    surfaces = ["wood"];
+    absorption = [0.26, 0.36, 0.72]; reflection = [0.65, 0.54, 0.19]; profile = timber;
+  }
+  export boundary rock {
+    surfaces = ["stone","cobble","brick"];
+    absorption = [0.06, 0.08, 0.13]; reflection = [0.91, 0.89, 0.84]; profile = masonry;
+  }
+  export boundary transparent_wall {
+    surfaces = ["glass"]; absorption = [0.22, 0.08, 0.04]; reflection = [0.69, 0.88, 0.9];
+  }
+  export boundary hard_wall {
+    surfaces = ["metal"]; absorption = [0.06, 0.07, 0.08]; reflection = [0.92, 0.91, 0.89];
+  }
+  export boundary soft_wall {
+    surfaces = ["foliage", "cloth"]; absorption = [0.36, 0.71, 0.9]; reflection = [0.24, 0.15, 0.05];
+  }
   // Struck and scraped bodies.
   export modal steel {
     ratios = [1, 2.756, 5.404, 8.933, 13.344, 15.12, 18.64, 21.8, 25.4, 29.1, 33.2, 37.5];

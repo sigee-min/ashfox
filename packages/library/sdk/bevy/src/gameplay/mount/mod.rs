@@ -373,6 +373,87 @@ pub struct MountRequest {
     pub tick: u64,
 }
 impl Mounts {
+    /// Enumerate only committed links. Pending reservations make the cut busy.
+    pub fn settled(&self, h: &impl MountHost) -> Option<BTreeMap<String, crate::DeltaLink>> {
+        if !self.pending.is_empty() {
+            return None;
+        }
+        self.rides
+            .iter()
+            .map(|(id, r)| {
+                r.claim.live(h)?;
+                Some((
+                    id.clone(),
+                    crate::DeltaLink {
+                        parent: r.claim.carrier.key.to_string(),
+                        socket: r.claim.id.clone(),
+                        role: match r.claim.body.role {
+                            SpaceRole::Seat => crate::DeltaRole::Seat,
+                            SpaceRole::Cargo => crate::DeltaRole::Cargo,
+                        },
+                        velocity: r.last.velocity.into(),
+                    },
+                ))
+            })
+            .collect()
+    }
+
+    /// Check final occupancy on an isolated world without replaying the approach.
+    pub fn restore_ride(
+        &mut self,
+        h: &mut impl MountHost,
+        w: &mut SpatialReader<'_>,
+        body: MountBody,
+        carrier: AshfoxInstance,
+        link: &crate::DeltaLink,
+        tick: u64,
+    ) -> Option<Frame> {
+        let c = Claim {
+            body,
+            carrier,
+            id: link.socket.clone(),
+        };
+        let p = c.live(h)?;
+        let seat = matches!(c.body.role, SpaceRole::Seat);
+        let role = if seat {
+            crate::DeltaRole::Seat
+        } else {
+            crate::DeltaRole::Cargo
+        };
+        if c.carrier.key.as_str() != link.parent
+            || link.role != role
+            || self.ride(&c.body.instance).is_some()
+            || !self.available(&p, &c)
+        {
+            return None;
+        }
+        let socket = p.socket();
+        let support = c.body.support(w, socket, &c.carrier)?;
+        let frame = MountPort::root(socket, &c.body);
+        if !c.body.sweep(w, frame, frame, Some(&support.id)) {
+            return None;
+        }
+        let driver = seat && p.driver;
+        if driver {
+            h.control(&c.body.instance, Some(&c.carrier))
+        }
+        let last = MountRelease {
+            frame,
+            velocity: link.velocity.into(),
+            support: None,
+            water: false,
+        };
+        self.rides.insert(
+            c.body.instance.key.to_string(),
+            Ride {
+                claim: c,
+                driver,
+                last,
+                tick,
+            },
+        );
+        Some(frame)
+    }
     /// Inspect a port in this generation.
     pub fn query(
         &self,

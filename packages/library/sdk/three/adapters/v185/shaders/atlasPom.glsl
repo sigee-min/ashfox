@@ -104,7 +104,7 @@ float ashfoxPomFetch(vec2 uv, float layer) {
 }
 #else
 float ashfoxPomFetch(vec2 uv, float layer) {
-  ivec2 size = textureSize(uAshfoxTerrainOrmhArr, 0).xy;
+  ivec2 size = ivec2(vec2(textureSize(uAshfoxTerrainOrmhArr, 0).xy) * ashfoxPatternScale);
   ivec2 coord = clamp(ivec2(uv * vec2(size)), ivec2(0), size - ivec2(1));
   return texelFetch(uAshfoxTerrainOrmhArr, ivec3(coord, int(layer)), 0).a;
 }
@@ -112,8 +112,8 @@ float ashfoxPomFetch(vec2 uv, float layer) {
 // Mask-zero layers keep the baseline level-zero march and implicit texture filtering.
 float ashfoxTerrainHeight(vec2 uv, float layer, vec2 gradX, vec2 gradY, bool varied) {
   return 1.0 - (varied
-    ? textureGrad(uAshfoxTerrainOrmhArr, vec3(uv, layer), gradX, gradY).a
-    : textureLod(uAshfoxTerrainOrmhArr, vec3(uv, layer), 0.0).a);
+    ? ashfoxLayerSample(uAshfoxTerrainOrmhArr, vec3(uv, layer), gradX, gradY).a
+    : textureLod(uAshfoxTerrainOrmhArr, vec3(uv * ashfoxPatternScale, layer), 0.0).a);
 }
 
 #endif

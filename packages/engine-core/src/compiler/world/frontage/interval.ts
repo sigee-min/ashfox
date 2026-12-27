@@ -84,8 +84,8 @@ export const finishLot = (
     from: Math.min(...stations),
     to: Math.max(...stations),
   };
-  const doors = walked.map(({ target, ...door }) => {
-    const cell = now(target.id);
+  const doors = walked.map(({ targetId, ...door }) => {
+    const cell = now(targetId);
     const { station } = line.at(cell);
     return { ...door, targetId: cell.id, station, climb: door.threshold.y - cell.y };
   });

@@ -36,6 +36,8 @@ const renderModuleRecipe = (
   const unitSrc = fs.readFileSync(path.join(STD_SOUND_DIR, rel), 'utf8').trimEnd();
   assert.ok(unitSrc.endsWith('}'), `Expected closing brace in ${rel}`);
   const modVoices = unitSrc
+    .replace(/\s*import "[^"]+" as \w+;/gu, '')
+    .replace(/ using \w+\.\w+/gu, '')
     .replace(
       /^ashfox 1\s+module\s+\w+\s*\{/,
       `ashfox 1\nsound test_${mod.id} {\n  profile = ${profile};\n  duration = ${duration};\n  channels = 2;\n  seed = 77;\n  ${loopCfg ? 'space { preset = courtyard; mix = 20%; }' : 'space { preset = dry_close; mix = 4%; }'}`,

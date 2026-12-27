@@ -162,14 +162,15 @@ const audit = (spec: string) => {
   const quality = evaluateAssetQuality(product);
   const failures = quality.hardGates.filter((g) => !g.passed).map((g) => name + ' ' + g.message);
   if (props.includes(spec)) return failures;
+  if (furniture.includes(spec) && !quality.passed && failures.length === 0)
+    failures.push(name + ' ' + quality.score + '/' + quality.threshold);
   const profile = product.assetProfile;
   assert.ok(profile?.sockets.length, name);
   assert.ok(profile.tags.length, name);
-  if (name === 'empty_basket' || name === 'spruce_chest') {
+  if (['empty_basket', 'spruce_chest', 'open_crate', 'open_barrel'].includes(name)) {
     const bay = product.telemetry?.spaces?.find((s) => s.role === 'cargo');
     assert.deepEqual(bay?.load, [4 / 16, 3 / 16, 4 / 16], name);
     if (name === 'spruce_chest') {
-      assert.ok(quality.passed, name + ' ' + quality.score + '/' + quality.threshold);
       assert.deepEqual([bay?.clip, bay?.time], ['lid_open', 0.5]);
     }
   }
@@ -278,7 +279,14 @@ export const checkLibrary = (full: boolean) => {
   for (const spec of full ? buildings : buildings.slice(0, 1)) checkBuilding(spec);
   const models = full
     ? [...furniture]
-    : [furniture[0]!, 'std/asset/furniture/spruce_chest', furniture.at(-1)!];
+    : [
+        furniture[0]!,
+        'std/asset/furniture/spruce_chest',
+        'std/asset/furniture/open_crate',
+        'std/asset/furniture/open_barrel',
+        'std/asset/furniture/linen_grain_sacks',
+        furniture.at(-1)!,
+      ];
   for (const name of controls.keys()) models.push('std/asset/prop/' + name);
   models.push(...props);
   assert.ok(new Set(models).size >= 2);

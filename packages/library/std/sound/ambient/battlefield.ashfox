@@ -1,6 +1,8 @@
 ashfox 1
 // Distant battle bed: low rumble, far gunfire and volleys, steel clashes, and crowd shouts for any war scene
 module battlefield {
+  import "std/sound/ambient/continuous" as bed;
+  import "std/sound/ambient/intermittent" as event;
   params {
     rumble_peak = 120hz;
     crack_cutoff = 1400hz;
@@ -8,7 +10,7 @@ module battlefield {
     shout_pitch = 190hz;
   }
 
-  export voice distant_rumble : noise {
+  export voice distant_rumble : noise using bed.continuous {
     color = brown;
     filter : lowpass { cutoff = log(0: 90hz -> 0.4: rumble_peak -> 0.8: 100hz -> 1: 90hz); q = 0.8; }
     highpass = 28hz;
@@ -17,7 +19,7 @@ module battlefield {
     gain = smooth(0: 0.52 -> 0.4: 0.7 -> 0.8: 0.5 -> 1: 0.52);
   }
 
-  export voice far_report : noise {
+  export voice far_report : noise using event.intermittent {
     color = pink;
     filter : bandpass { cutoff = log(0: 2200hz -> 0.2: crack_cutoff -> 1: 380hz); q = 0.8; }
     highpass = 90hz;
@@ -26,7 +28,7 @@ module battlefield {
     gain { env = ad; attack = 3ms; peak = 0.62; curve = exp; }
   }
 
-  export voice steel_clash : material {
+  export voice steel_clash : material using event.intermittent {
     material = steel;
     pitch = clash_pitch;
     size = 0.7;
@@ -42,7 +44,7 @@ module battlefield {
     gain { env = ad; attack = 2ms; peak = 0.46; curve = exp; }
   }
 
-  export voice crowd_shout : vocal {
+  export voice crowd_shout : vocal using event.intermittent {
     pitch = log(0: shout_pitch -> 0.35: 240hz -> 1: 170hz);
     vowels = aa -> oh -> er;
     breath = 0.5;

@@ -214,9 +214,14 @@ module finishes {
     texture atlas {
       density = 2; background = base; background_alpha = 255;
       palette { base = wood.WoodParams.oak_shadow; }
-      chart oak1 : oak {}
-      chart spruce1 : spruce {}
-      chart plank : oak {}
+      chart skid : spruce {}
+      chart bottom : oak { pattern stripe { paint = fill.shadow; axis = u; period = 6px; width = 1px; } }
+      chart post : spruce {}
+      chart low : oak {}
+      chart mid : oak {}
+      chart lowEnd : spruce {}
+      chart midEnd : spruce {}
+      chart strap : worn_steel { pattern border { paint = fill.light; width = 1px; edges = top; } }
     }
   }
   // The moving lid and latch use colour grain without tangent-space relief.
@@ -251,11 +256,13 @@ module finishes {
     texture atlas {
       density = 2; background = base; background_alpha = 255;
       palette { base = wood.WoodParams.oak_shadow; }
-      chart oak1 : oak {}
-      chart worn_steel1 : worn_steel {}
-      chart side : oak {}
-      chart band : worn_steel {}
-      chart bandEnd : worn_steel {}
+      chart foot : oak { pattern stripe { paint = fill.shadow; axis = u; period = 6px; width = 1px; } }
+      chart stave : oak { pattern stripe { paint = fill.shadow; axis = u; period = 6px; width = 1px; } }
+      chart side : oak { pattern stripe { paint = fill.shadow; axis = u; period = 6px; width = 1px; } }
+      chart lower : worn_steel { pattern border { paint = fill.light; width = 1px; edges = top; } }
+      chart lowerEnd : worn_steel { pattern border { paint = fill.light; width = 1px; edges = top; } }
+      chart lip : spruce {}
+      chart lipEnd : spruce {}
     }
   }
   export surface BarrelRackFinish {

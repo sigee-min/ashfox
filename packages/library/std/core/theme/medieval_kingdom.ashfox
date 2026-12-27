@@ -4,6 +4,5 @@ module medieval_kingdom {
   export design ThemeArch {
     roof_style: string = "gable";
     trim_profile: string = "medieval";
-    acoustic_space: string = "timber_room";
   }
 }

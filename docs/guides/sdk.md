@@ -149,6 +149,33 @@ Drain the player input once per fixed step. Only the focused layer handles each 
 
 For a second skin, copy the sprite sources referenced in `art` into a user pack with the same spruce chest model. Prefix every sprite ID with `tide_`, recolour the material ramps and rebuild the nearest-filtered pack as `ux`. Change the `art` values in your scenario to match, keeping the state suffixes (for example `tide_slot#focused`). Change `title` to try a long translated heading. The input bindings and session code stay the same.
 
+## Save and restore a play session
+
+Use the same verified regional index in both engines. Bind `base` to the world ID, index digest and expected edit revision from the host. Supply the initial actor map and pure checks for cells, assets, action cues, socket capacity and interaction targets. Keep storage in the game.
+
+Call `blocks.begin()` before preparing edits. Pass only successful receipts to `blocks.committed` and release rejected attempts with `blocks.cancelled()`. Capture after fixed dispatch. Retry a busy cut after pending commands, reservations and leaf motion settle.
+
+```ts
+const session = new DeltaSession(game, (g) =>
+  captureDelta(base, g.blocks, {
+    ...g,
+    tick: g.sim.tick,
+    period: g.sim.period,
+    entities: g.sim.settled(g.assetFor, g.motors),
+  }),
+);
+const bytes = DeltaSession.serialize(session.snapshot(base));
+await storage.put(slot, bytes);
+const saved = await storage.get(slot);
+DeltaSession.validate(saved, base);
+const previous = await session.restore(saved, base, openIsolatedGame);
+previous.dispose();
+```
+
+`openIsolatedGame` opens a fresh instance of that base. Its candidate publishes each batch through the regional edit API, loads the actors, then resolves equipment, seats and cargo. Finish by hydrating interactions and combat with the new handles and seeding `new DeltaBlocks(world.revision, document)`. Dispose of failed candidates in `discard`. Read `session.current` after the swap.
+
+In Bevy implement `DeltaCandidate` on the session owner. Use `DeltaDocument::capture` from `read`, `DeltaBindings` for new roots and sockets, and `BlockTransaction::stage` for the isolated world. Call `snapshot(&base)?.serialize()?` after dispatch and `restore(&bytes, &base, open_isolated_game)?` at an exclusive boundary. The previous session is returned on success.
+
 ## Shoot and cast on the move
 
 Select models from `std/asset/folk/arcana/` in a [game pack](game-assets.md).

@@ -7,7 +7,8 @@ import objectMotionGlsl from '../../adapters/v185/shaders/objectMotion.glsl';
 import { parseGlslSections } from '../glslSections';
 import { isFoliage } from '../worldFlora';
 import { isWorldWaterMesh } from '../worldWaterMount';
-import { withRenderState } from '../adapter';
+import { bindCrowdSkin, crowdSkins } from '../crowdUpdates';
+import { threeAdapter, withRenderState } from '../adapter';
 
 const ID_MODULUS = 16777215; // 2^24 - 1 (0 is reserved for sky/clear).
 const MOTION_LAYER_BIT = 1 << 29;
@@ -210,6 +211,12 @@ const syncInstancedBuffers = (
   }
   const srcArr = mesh.instanceMatrix.array as Float32Array;
   rec.currInstData!.set(srcArr.subarray(0, Math.min(srcArr.length, rec.currInstData!.length)));
+  if (crowdSkins.has(mesh)) {
+    // The affine matrix's first column ends in zero. Carry the rendered BAT frame
+    // there in the history copy only, alongside its matching instance transform.
+    const frame = mesh.geometry.getAttribute('aBatFrame');
+    for (let i = 0; i < mesh.count; i++) rec.currInstData![16 * i + 3] = frame.getX(i);
+  }
   if (resized || reset || !rec.hasPose || rec.lastInstanceCount !== mesh.count) {
     rec.prevInstData!.set(rec.currInstData!);
     rec.prevInstTex!.needsUpdate = true;
@@ -632,6 +639,14 @@ export class PostMotionPass {
     });
     const iTag = `ashfox_obj_id_v1_${isSkinned}_${isInst}`;
     idMat.customProgramCacheKey = () => iTag;
+    const skin = crowdSkins.get(mesh);
+    if (skin) {
+      for (const proxy of [motionMat, idMat]) {
+        proxy.defines.ASHFOX_BAT = 1;
+        proxy.vertexShader = threeAdapter().shaders.crowdSkin + '\n' + proxy.vertexShader;
+        bindCrowdSkin(proxy.uniforms, skin);
+      }
+    }
     clusterIds.get(mesh)?.bind(idMat);
     idMat.onBeforeRender = (_renderer, _scene, _camera, _geometry, object) => {
       const binding = this.idBindings.get(object);

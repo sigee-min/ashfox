@@ -3,6 +3,7 @@
 //! Positions are blocks in X and Z and half-block ticks in Y. A host decides which tiles to show
 //! and when to load them, never what a tile holds. This module needs no renderer.
 
+pub mod acoustics;
 mod arrays;
 mod index;
 mod movement;

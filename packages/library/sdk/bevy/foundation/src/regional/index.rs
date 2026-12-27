@@ -472,7 +472,7 @@ pub struct RoomSupport {
 pub struct StructureRoomRecord {
     /// Stable source identifier.
     pub id: String,
-    /// Acoustic preset.
+    /// Boundary material identity or an explicit outdoor volume.
     pub acoustic_space: String,
     /// Inner volume.
     pub clear: Box16,
@@ -616,10 +616,7 @@ impl StructureRoomRecord {
         let mut seen = HashSet::new();
         let mut flight = Vec::new();
         !self.id.is_empty()
-            && matches!(
-                self.acoustic_space.as_str(),
-                "stone_hall" | "timber_room" | "small_chamber" | "outdoor"
-            )
+            && !self.acoustic_space.is_empty()
             && valid_box(&self.clear)
             && self.slab.owner == self.id
             && valid_box(&self.slab.bounds)
@@ -1329,7 +1326,7 @@ pub struct RegionalCompletion {
     pub ticket: RegionalRevision,
     /// World-scoped chunk.
     pub key: String,
-    /// Complete immutable pack after transfer.
+    /// First pack or changed sections in pack order. Empty retains an identical record.
     pub bytes: Vec<u8>,
 }
 
@@ -1360,6 +1357,44 @@ pub struct RegionalEdits {
 struct Prepared {
     revision: RegionalRevision,
     packs: Packs,
+}
+
+fn restore_pack(
+    record: &RegionalTileRecord,
+    bytes: Vec<u8>,
+    previous: Option<&(RegionalTileRecord, Vec<u8>)>,
+) -> Result<Vec<u8>, RegionalError> {
+    if bytes.len() as u64 == record.pack.bytes {
+        return Ok(bytes);
+    }
+    let Some((old, verified)) = previous.filter(|_| !bytes.is_empty()) else {
+        return fail("missing pack");
+    };
+    let mut pack = Vec::new();
+    let mut input = bytes.as_slice();
+    for name in REGIONAL_SECTION_ORDER {
+        let Some(range) = record.sections.get(name) else {
+            continue;
+        };
+        if let Some(prior) = old
+            .sections
+            .get(name)
+            .filter(|r| r.sha256 == range.sha256 && r.length == range.length)
+        {
+            pack.extend_from_slice(
+                &verified[prior.offset as usize..(prior.offset + prior.length) as usize],
+            );
+        } else if let Some((section, rest)) = input.split_at_checked(range.length as usize) {
+            pack.extend_from_slice(section);
+            input = rest;
+        } else {
+            return fail("short section");
+        }
+    }
+    if !input.is_empty() {
+        return fail("excess sections");
+    }
+    Ok(pack)
 }
 
 fn verify_pack(
@@ -1572,6 +1607,8 @@ impl RegionalEdits {
             pending.insert(result.key, result.bytes);
         }
         let mut next = HashMap::new();
+        let mut retained = std::collections::HashSet::new();
+        let mut staged = self.bytes as u64;
         for record in records {
             let key = record.key();
             let Some(old) = self.base.tiles.get(&key) else {
@@ -1580,6 +1617,10 @@ impl RegionalEdits {
             let Some(bytes) = pending.remove(&key.chunk_key(&ticket.world)) else {
                 return fail("missing completion");
             };
+            if bytes.is_empty() && self.record(key) == Some(&record) {
+                retained.insert(key);
+                continue;
+            }
             if old.pack.path != record.pack.path
                 || old.children != record.children
                 || old.neighbours != record.neighbours
@@ -1587,6 +1628,11 @@ impl RegionalEdits {
                 return fail("changed topology");
             }
             check_tile(&record)?;
+            let Some(left) = staged.checked_sub(record.pack.bytes) else {
+                return fail("oversized packs");
+            };
+            staged = left;
+            let bytes = restore_pack(&record, bytes, self.changes.get(&key))?;
             verify_pack(&self.base.header, &record, &bytes)?;
             next.insert(key, (record, bytes));
         }
@@ -1603,15 +1649,18 @@ impl RegionalEdits {
                 return fail("missing tile");
             };
             let k = before.key();
-            let Some((after, bytes)) = next.get(&k) else {
-                return fail("missing dependency");
-            };
-            check_children(after, |child| {
+            check_children(next.get(&k).map_or(before, |entry| &entry.0), |child| {
                 next.get(&child)
                     .or_else(|| self.changes.get(&child))
                     .map(|e| &e.0)
                     .or_else(|| self.base.tiles.get(&child))
             })?;
+            if retained.contains(&k) {
+                continue;
+            }
+            let Some((after, bytes)) = next.get(&k) else {
+                return fail("missing dependency");
+            };
             held -= usize::from(self.changes.contains_key(&k));
             if after != &self.base.tiles[&k] {
                 held += 1;

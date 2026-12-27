@@ -6,6 +6,7 @@ import type {
   RegionalPropPage,
 } from '../../../../../../../library/sdk/spec/regionalIndex';
 import { sha256ByteDigest } from '../../../../../provenance/digest';
+import { repeatPattern } from '../worldAtlasSpec';
 import type { ArrayLayers, RegionalImage } from './arrays';
 import type { ExternalModel } from './maps';
 
@@ -21,29 +22,28 @@ interface Page {
 
 const pixels = (pattern: Pattern, slot: RegionalImage['slot'], size: number): Uint8Array => {
   const image = pattern[slot];
-  const out = new Uint8Array(size * size * 4);
   if (!image) {
+    const out = new Uint8Array(size * size * 4);
     const neutral = slot === 'normal' ? [128, 128, 255, 0] : [255, 255, 255, 0];
     for (let i = 0; i < out.length; i += 4) out.set(neutral, i);
     return out;
   }
   const { width, height, layers } = image;
-  if (width === size && height === size && slot !== 'normal') return layers[0]!;
-  for (let y = 0; y < size; y++) {
-    const from = (y % height) * width * 4;
-    const row = layers[0]!.subarray(from, from + width * 4);
-    for (let x = 0; x < size; x += width) out.set(row, (y * size + x) * 4);
-  }
+  const data = repeatPattern(layers[0]!, width, height, size);
+  if (slot !== 'normal') return data;
+  const out = data === layers[0] ? data.slice() : data;
   // Model normal alpha has no height semantics. Only baked voxel layers carry depressions.
-  if (slot === 'normal') for (let i = 3; i < out.length; i += 4) out[i] = 0;
+  for (let i = 3; i < out.length; i += 4) out[i] = 0;
   return out;
 };
 
-/** Small images stay in small pages. A larger layer is never resampled or
- * placed beside a different material in the same mip chain. */
+/** A page grows with its largest actual pattern across the generation. Power-of-two
+ * dimensions guarantee whole repeats in both axes without any resampling. */
 export class PropPages {
-  private readonly pages: Page[] = [];
-  private readonly stored = new Map<string, RegionalPropLayer>();
+  private readonly stored = new Map<
+    string,
+    { pattern: Pattern; target: { page: number; layer: number; width: number; height: number } }
+  >();
 
   add({ images, maps }: ExternalModel): RegionalPropLayer[] | undefined {
     const patterns = maps.map(({ base, mr, normal }) => ({
@@ -76,19 +76,37 @@ export class PropPages {
       ...[base, mr, normal].map((m) => m && sha256ByteDigest(m.layers[0]!)),
     ]);
     const held = this.stored.get(key);
-    if (held) return held;
-    const size = Math.max(256, width, height);
-    let page = this.pages.findIndex((p) => p.size === size && p.patterns.length < 255);
-    if (page < 0) page = this.pages.push({ size, patterns: [] }) - 1;
-    const layer = this.pages[page]!.patterns.push(pattern) - 1;
-    const result = { page, layer, width, height };
-    this.stored.set(key, result);
-    return result;
+    if (held) return held.target;
+    const target = { page: 0, layer: 0, width, height };
+    this.stored.set(key, { pattern, target });
+    return target;
+  }
+
+  private layout(): Page[] {
+    const entries = [...this.stored.values()];
+    const side = ({ width, height }: RegionalPropLayer) => Math.max(width, height);
+    // Separate above-average storage costs. A large chart must not make every
+    // repeating pattern pay its footprint. Square power-of-two pages have the
+    // same mip overhead per layer, so comparing base areas gives the same split.
+    const area = entries.reduce((sum, { target }) => sum + side(target) ** 2, 0);
+    const common = entries.reduce((size, { target }) => {
+      const n = side(target);
+      return n * n * entries.length <= area ? Math.max(n, size) : size;
+    }, 0);
+    const pages: Page[] = [];
+    for (const { target, pattern } of entries) {
+      const size = Math.max(common, side(target));
+      let page = pages.findIndex((p) => p.size === size && p.patterns.length < 255);
+      if (page < 0) page = pages.push({ size, patterns: [] }) - 1;
+      target.page = page;
+      target.layer = pages[page]!.patterns.push(pattern) - 1;
+    }
+    return pages;
   }
 
   async *write(store: ArrayLayers): AsyncGenerator<RegionalOutput, RegionalPropPage[]> {
     const pages: RegionalPropPage[] = [];
-    for (const { size, patterns } of this.pages) {
+    for (const { size, patterns } of this.layout()) {
       const refs = [];
       for (const slot of ['base', 'mr', 'normal'] as const) {
         refs.push(

@@ -64,6 +64,7 @@ pub(crate) struct RegionalTerrain {
     #[sampler(102)]
     base: Handle<Image>,
     #[texture(103, dimension = "2d_array")]
+    #[sampler(106)]
     mr: Handle<Image>,
     #[texture(104, dimension = "2d_array")]
     normal: Handle<Image>,

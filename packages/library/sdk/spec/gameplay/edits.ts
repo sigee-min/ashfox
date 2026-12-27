@@ -23,7 +23,7 @@ export interface BlockCommand {
 }
 
 /** A placement-local design includes the rebuilt interior and openings.
- * File bytes follow design.files order, including spatial.json. */
+ * File bytes follow design.files order, including spatial.json. Empty entries reuse the exact authored file. */
 export interface BlockPlacement {
   readonly ticket: RegionalRevision;
   readonly commandId: string;

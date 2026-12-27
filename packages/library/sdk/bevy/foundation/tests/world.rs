@@ -328,6 +328,20 @@ fn regional_vectors_select_and_walk_alike() {
                 assert!(world.publish(ticket.prepare(items)));
             }
         }
+        if row["name"] == "ray" || row["name"] == "seam" {
+            let mut probe = acoustics::RoomProbe::new(&world);
+            let ear = q.origin.into();
+            let state = probe.measure(&world, &mut credit, ear, &Default::default(), None);
+            let known = row["name"] == "ray";
+            assert_eq!(state.confidence, if known { 1. } else { 0. });
+            if known {
+                assert_eq!(state.reflections[0], 2. / 343.);
+            }
+            assert_eq!(
+                probe.obstructed(&world, &mut credit, ear, DVec3::new(1.5, 0.5, 0.5)),
+                known.then_some(true)
+            );
+        }
         let before = credit.remaining();
         let answer = world.query(&q, &mut scratch, &mut credit);
         let cost = before - credit.remaining();
@@ -550,10 +564,19 @@ fn sprite_atlas() {
         |path: &str, b: &[u8]| json!({"path":path,"sha256":sha256_hex(b),"byteLength":b.len()});
     let load = |doc: &Value| {
         let bytes = serde_json::to_vec(doc).unwrap();
-        let game = json!({"format":"ashfox-game-assets","version":1,
+        let mut game = json!({"format":"ashfox-game-assets","version":1,
         "spriteAtlas":{"manifest":file("sprites/atlas.json",&bytes),"image":file("sprites/atlas.png",png)},
         "assets":[{"kind":"sprite","id":"s","width":7,"height":5,"pixelsPerUnit":4,"filter":"nearest",
         "image":"s.png","files":[file("s.png",png)]}]});
+        for density in [8., 4.] {
+            game["assets"][0]["pixelsPerUnit"] = json!(density);
+            let manifest =
+                parse_game_manifest(game.to_string().as_bytes(), &"manifest.json".into()).unwrap();
+            assert_eq!(
+                manifest.assets[0].sprite_world_size(),
+                Some([7. / density, 5. / density])
+            );
+        }
         parse_game_manifest(game.to_string().as_bytes(), &"manifest.json".into())
             .unwrap()
             .read_sprite_atlas(&bytes, png.to_vec())

@@ -1,6 +1,5 @@
 import { actorRotationVector } from './actorPose';
 import * as THREE from 'three';
-import { OFFHAND_IK_GRIP_ANCHOR } from '../../spec/runtime';
 import type { AshfoxActor } from './types';
 
 interface ArmGrip {
@@ -9,12 +8,23 @@ interface ArmGrip {
   readonly hand: THREE.Object3D;
 }
 
-type HandGrips = Partial<Record<'left' | 'right', ArmGrip>>;
+interface HandGrips {
+  left?: ArmGrip;
+  right?: ArmGrip;
+  support?: THREE.Object3D;
+}
 
 export function collectHandGrips(anchors: Record<string, THREE.Object3D>): HandGrips {
   const grips: HandGrips = {};
   for (const [socket, mount] of Object.entries(anchors)) {
-    if (mount.userData.ashfox?.hook?.props?.role !== 'grip') continue;
+    const hook = mount.userData.ashfox?.hook;
+    if (hook?.schema !== 'rig.socket') continue;
+    if (hook.props?.role === 'support') {
+      if (grips.support) throw new Error('Multiple support anchors');
+      grips.support = mount;
+      continue;
+    }
+    if (hook.props?.role !== 'grip') continue;
     for (let hand = mount.parent; hand; hand = hand.parent) {
       const joint = hand.userData.ashfox;
       if (joint?.role !== 'end_limb' || joint.limb !== 'arm') continue;
@@ -131,34 +141,35 @@ function supportArm(free: ArmGrip | undefined, side: string) {
     upper.quaternion.copy(upperQ);
     lower.quaternion.copy(lowerQ);
   };
-  return { socket: free.socket, solve };
+  return solve;
 }
 
-export function createOffhandIk(anchors: Record<string, THREE.Object3D>) {
+export function createOffhandIk(
+  anchors: Record<string, THREE.Object3D>,
+  required: boolean,
+  supportOf: (child: AshfoxActor) => THREE.Object3D | undefined,
+) {
   const grips = collectHandGrips(anchors);
+  if (required && !grips.support) throw new Error('Missing required support anchor');
   const left = supportArm(grips.left, 'left'),
     right = supportArm(grips.right, 'right');
-  const chains = new WeakMap<
-    AshfoxActor,
-    { arm: NonNullable<typeof left>; target: THREE.Object3D }
-  >();
+  const opposite = (socket: string) =>
+    grips.right?.socket === socket ? left : grips.left?.socket === socket ? right : undefined;
   return {
+    support: grips.support,
     bind(socket: string, child: AshfoxActor) {
-      const target = child.anchors[OFFHAND_IK_GRIP_ANCHOR];
-      if (!target) return;
-      const arm =
-        grips.right?.socket === socket ? left : grips.left?.socket === socket ? right : undefined;
-      if (!arm)
+      if (supportOf(child) && !opposite(socket))
         throw new Error(
           `Socket "${socket}" requires an opposite arm with upper_limb, lower_limb, end_limb and grip for "${child.id}".`,
         );
-      chains.set(child, { arm, target });
     },
     apply(equipped: ReadonlyMap<string, AshfoxActor>) {
-      for (const child of equipped.values()) {
-        const chain = chains.get(child);
-        if (chain && !equipped.has(chain.arm.socket)) chain.arm.solve(chain.target);
-      }
+      const main = grips.right && equipped.get(grips.right.socket);
+      const other = grips.left && equipped.get(grips.left.socket);
+      if (main && other) return;
+      const child = main ?? other;
+      const target = child && supportOf(child);
+      if (target) (main ? left : right)?.(target);
     },
   };
 }

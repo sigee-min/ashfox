@@ -115,7 +115,7 @@ const compileBakedVoxelMesh = (
       foliage ? batch.uv1 : undefined,
       undefined,
       faces?.exposure,
-      ctx.sampleLight(batch),
+      foliage ? undefined : ctx.sampleLight(batch),
       pomBounds,
       faces?.faceEdge,
       faces?.faceSt,

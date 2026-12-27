@@ -33,7 +33,7 @@ import type { AmbientPresetId, WorldAmbientPresetMap } from './ambient.ts';
 import type { ResolvedCamera } from './camera.ts';
 import type { WorldTimeStage } from './timeStages.ts';
 import {
-  AMBIENCE_ACOUSTIC_SPACES,
+  type RoomProgram,
   type AmbienceAcousticSpace,
   type WorldAmbiencePresetWire,
 } from './ambience.ts';
@@ -202,6 +202,9 @@ export interface RegionalLayer extends SurfaceResponse {
   readonly triplanar: boolean;
   readonly variation: SurfaceVariation;
   readonly surfaceClass: SurfaceClassId;
+  readonly translucency?: number;
+  /** Fraction of the array side occupied by one complete native pattern. */
+  readonly patternScale?: number;
   /** Layer of the same array that frames this one, -1 for none. */
   readonly borderLayer: number;
   readonly connectClass: number;
@@ -350,7 +353,14 @@ export interface RegionalEmitter {
 export interface RegionalDesign {
   readonly interior?: Pick<RegionalInterior, 'origin' | 'rooms'>;
   /** The fields of the actor design; `flightClearance` in half-block ticks for a flyer. */
-  readonly behaviour?: Readonly<Record<string, unknown>> & { readonly actor: string };
+  readonly behaviour?: {
+    readonly actor: 'animal' | 'resident' | 'vehicle';
+    readonly speed: number;
+    readonly dwell?: number;
+    readonly daylight?: boolean;
+    readonly flightClearance?: number;
+    readonly actions?: Readonly<Record<string, string>>;
+  };
   readonly lights?: readonly RegionalLight[];
   readonly emitters?: readonly RegionalEmitter[];
 }
@@ -434,6 +444,7 @@ export interface RegionalScene {
     readonly life: { readonly ambientPresets: WorldAmbientPresetMap };
   };
   readonly soundscape: {
+    readonly acoustics: RoomProgram;
     readonly rules: readonly RegionalSoundRule[];
     readonly presets: Readonly<
       Record<string, WorldAmbiencePresetWire & { readonly stageMask: number }>
@@ -729,6 +740,8 @@ const LAYER_WIRE: WireTable = {
   triplanar: wireRequired('flag'),
   variation: wireRequired('enum', Object.keys(SURFACE_VARIATION_MASK)),
   surfaceClass: wireRequired('enum', SURFACE_CLASS_IDS),
+  translucency: wireOptional('nonneg'),
+  patternScale: wireOptional('nonneg'),
   borderLayer: wireRequired('finite'),
   connectClass: wireRequired('index'),
   porosity: wireRequired('nonneg'),
@@ -808,7 +821,18 @@ const checkArray = (value: unknown, extra: WireTable, label: string): void => {
   if (array.layers.length > 255) fail(`${label} has more than 255 layers`);
   array.layers.forEach((value, at) => {
     const name = `${label} layer ${at}`;
-    const { borderLayer, emissive } = checked<RegionalLayer>(value, LAYER_WIRE, name);
+    const { borderLayer, emissive, translucency, patternScale } = checked<RegionalLayer>(
+      value,
+      LAYER_WIRE,
+      name,
+    );
+    if (
+      patternScale !== undefined &&
+      (!(patternScale * array.tilePx >= 1 && patternScale <= 1) ||
+        !Number.isInteger(Math.log2(patternScale)))
+    )
+      fail(`${name}.patternScale is not a whole power-of-two repeat`);
+    if (translucency !== undefined && translucency > 1) fail(`${name}.translucency exceeds one`);
     if (!Number.isInteger(borderLayer) || borderLayer < -1 || borderLayer >= array.layers.length)
       fail(`${name}.borderLayer names no layer`);
     if (emissive) checked(emissive, EMISSIVE_WIRE, `${name}.emissive`);
@@ -997,7 +1021,7 @@ const checkRoomShape = (room: StructureRoomRecord, label: string) => {
     room,
     {
       id: wireRequired('text'),
-      acousticSpace: wireRequired('enum', AMBIENCE_ACOUSTIC_SPACES),
+      acousticSpace: wireRequired('text'),
       clear: wireRequired('list'),
       slab: wireRequired('record'),
       ceiling: wireRequired('list'),
@@ -1893,7 +1917,9 @@ export interface RegionalDirty {
   readonly after: RegionalTileRecord['sections'];
 }
 
-/** Target epoch and revision travel with every asynchronous result. */
+/** Target epoch and revision travel with every asynchronous result.
+ * With a committed overlay, send only differing sections in pack order.
+ * Empty bytes attest that the full record matches the committed dependency. */
 export interface RegionalCompletion {
   readonly ticket: RegionalRevision;
   readonly key: string;
@@ -1931,6 +1957,37 @@ const pendingPacks = (
   }
   return pending;
 };
+
+function* replacementSections(record: RegionalTileRecord, previous: RegionalReplacement) {
+  for (const name of REGIONAL_SECTION_ORDER) {
+    const range = record.sections[name];
+    if (!range) continue;
+    const old = previous.record.sections[name];
+    yield {
+      range,
+      reuse: old?.sha256 === range.sha256 && old.length === range.length ? old : undefined,
+    };
+  }
+}
+
+function restorePack(
+  record: RegionalTileRecord,
+  bytes: Uint8Array,
+  previous?: RegionalReplacement,
+) {
+  if (bytes.length === record.pack.bytes) return new Uint8Array(bytes);
+  if (!previous || !bytes.length) return fail('missing pack');
+  const pack = new Uint8Array(record.pack.bytes);
+  let at = 0;
+  for (const { range, reuse } of replacementSections(record, previous)) {
+    const start = reuse?.offset ?? at;
+    const source = reuse ? previous.bytes : bytes;
+    pack.set(source.subarray(start, start + range.length), range.offset);
+    if (!reuse) at += range.length;
+  }
+  if (at !== bytes.length) fail('wrong section size');
+  return pack;
+}
 
 const checkReplacement = async ({ record, bytes }: RegionalReplacement) => {
   if ('sha256:' + (await digestHex(bytes)) !== record.pack.sha256) fail('corrupt tile');
@@ -1996,6 +2053,27 @@ export class RegionalEdits {
     return this.#changes.get(key)?.bytes.slice();
   }
 
+  /** First touch supplies a full pack. Later tickets can borrow verified sections. */
+  changedBytes(record: RegionalTileRecord, bytes: Uint8Array) {
+    const previous = this.#changes.get(regionalChunkKey(this.#revision.world, record));
+    if (!previous) return bytes;
+    let at = 0;
+    const parts = [];
+    for (const { range, reuse } of replacementSections(record, previous)) {
+      if (reuse) continue;
+      parts.push(bytes.subarray(range.offset, range.offset + range.length));
+      at += range.length;
+    }
+    if (!at || at === bytes.length) return bytes;
+    const changed = new Uint8Array(at);
+    at = 0;
+    for (const part of parts) {
+      changed.set(part, at);
+      at += part.length;
+    }
+    return changed;
+  }
+
   #include(keys: Set<string>, x: number, z: number, owner: boolean) {
     for (let level = 0; level <= this.#base.header.rootLevel; level++) {
       const key = regionalChunkKey(this.#revision.world, { level, x, z });
@@ -2026,6 +2104,13 @@ export class RegionalEdits {
     return [...keys].sort();
   }
 
+  #checkRetained(next: ReadonlyMap<string, RegionalReplacement>) {
+    if (next.size > this.#tiles) fail('too many retained chunks');
+    let held = 0;
+    for (const { bytes } of next.values())
+      if ((held += bytes.length) > this.#bytes) fail('too many retained bytes');
+  }
+
   /** Validate against the planner's records, independently of completion order. The
    * returned function is the only mutation. Invoke it once at the frame boundary. */
   async prepare(
@@ -2044,47 +2129,56 @@ export class RegionalEdits {
     const pending = pendingPacks(revision, completed, this.#bytes);
     const next = new Map(this.#changes);
     const dirty = new Map<string, RegionalDirty>();
-    const checks: RegionalReplacement[] = [];
+    const checks = new Map<string, RegionalReplacement>();
+    let remaining = this.#bytes;
+    const retained = new Set<string>();
     for (const input of records) {
       const record = readTile(structuredClone(input));
       const key = regionalChunkKey(revision.world, record);
       const old = this.#original(key) ?? fail('unknown chunk');
       const bytes = pending.get(key) ?? fail('missing completion');
       pending.delete(key);
+      const current = this.#changes.get(key)?.record ?? old;
+      if (!bytes.length && JSON.stringify(current) === JSON.stringify(record)) {
+        retained.add(key);
+        continue;
+      }
       if (
         old.pack.path !== record.pack.path ||
         old.children !== record.children ||
         old.neighbours !== record.neighbours ||
-        bytes.length !== record.pack.bytes
+        (remaining -= record.pack.bytes) < 0
       )
         fail('changed topology or size');
       checkRegionalSections(record, this.#base.header.bounds);
-      const current = this.#changes.get(key)?.record ?? old;
       dirty.set(key, { key, before: current.sections, after: record.sections });
-      const entry = { record, bytes: new Uint8Array(bytes) };
-      checks.push(entry);
+      const entry = { record, bytes: restorePack(record, bytes, this.#changes.get(key)) };
+      checks.set(key, entry);
       if (JSON.stringify(record) === JSON.stringify(old)) next.delete(key);
       else next.set(key, entry);
     }
-    if (next.size > this.#tiles) fail('too many retained chunks');
-    let held = 0;
-    for (const { bytes } of next.values())
-      if ((held += bytes.length) > this.#bytes) fail('too many retained bytes');
-    const ranges = keys.map((key) => dirty.get(key) ?? fail('missing dependency'));
-    for (const entry of checks) {
+    this.#checkRetained(next);
+    const ranges = keys
+      .filter((key) => !retained.has(key))
+      .map((key) => dirty.get(key) ?? fail('missing dependency'));
+    for (const key of keys) {
       checkRegionalChildren(
-        entry.record,
+        next.get(key)?.record ?? this.#original(key)!,
         (k) => next.get(revision.world + '/' + k)?.record ?? this.#base.tiles.get(k),
       );
-      await checkReplacement(entry);
     }
+    for (const entry of checks.values()) await checkReplacement(entry);
     const result = structuredClone(ranges);
-    return () => {
+    const publish = () => {
       if (this.#revision !== previous) fail('stale frame');
       this.#changes = next;
       this.#revision = revision;
       return result;
     };
+    return Object.assign(publish, {
+      staged: () =>
+        new Map(Array.from(checks, ([key, entry]) => [key, entry.bytes.slice()] as const)),
+    });
   }
 
   /** Stream one ordinary generation in original postorder. Capture once before any I/O. */

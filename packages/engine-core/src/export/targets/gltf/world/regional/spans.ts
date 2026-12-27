@@ -50,15 +50,15 @@ interface Grid {
   readonly size: readonly [number, number, number];
   /** Layers below it are under the ground. */
   readonly ground: number;
-  readonly voxels: Int32Array;
+  readonly voxels: ArrayLike<number>;
 }
 
 /** By layer and line along one axis, the first and the last filled cell. */
 const reachOf = ({ size: [width, height, depth], voxels }: Grid) => {
   const rows = Array.from({ length: height * depth }, () => [width, -1] as [number, number]);
   const lanes = Array.from({ length: height * width }, () => [depth, -1] as [number, number]);
-  voxels.forEach((state, index) => {
-    if (state <= 0) return;
+  for (let index = 0; index < voxels.length; index++) {
+    if (voxels[index]! <= 0) continue;
     const [x, z] = [index % width, Math.floor(index / width) % depth];
     const y = Math.floor(index / (width * depth));
     for (const [range, at] of [
@@ -68,7 +68,7 @@ const reachOf = ({ size: [width, height, depth], voxels }: Grid) => {
       range[0] = Math.min(range[0], at);
       range[1] = Math.max(range[1], at);
     }
-  });
+  }
   const between = ([first, last]: [number, number], at: number) => first < at && at < last;
   return (x: number, y: number, z: number) =>
     between(rows[y * depth + z]!, x) && between(lanes[y * width + x]!, z);
@@ -79,11 +79,24 @@ const reachOf = ({ size: [width, height, depth], voxels }: Grid) => {
  * and on all four sides is inside and counts as filled; air under a crown, an eave or a deck does
  * not.
  */
-export const gridStacks = (grid: Grid): Stack[] => {
+export const gridStacks = (
+  grid: Grid,
+  original?: readonly Stack[],
+  changes?: ReadonlyMap<number, number>,
+): Stack[] => {
   const [width, height, depth] = grid.size;
+  // Enclosure can change anywhere along a patched row or lane, never beyond it.
+  const rows = new Set<number>(),
+    lanes = new Set<number>();
+  if (changes)
+    for (const at of changes.keys()) {
+      rows.add(Math.floor(at / width) % depth);
+      lanes.add(at % width);
+    }
   const inside = reachOf(grid);
   return Array.from({ length: width * depth }, (_, column) => {
     const [x, z] = [column % width, Math.floor(column / width)];
+    if (original && !rows.has(z) && !lanes.has(x)) return original[column]!;
     const found: Span[] = [];
     for (let y = height - 1; y >= grid.ground; y -= 1) {
       const last = found[found.length - 1];

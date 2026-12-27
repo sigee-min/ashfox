@@ -5,6 +5,7 @@ import {
 } from '../../../spec/regionalIndex';
 import {
   SpatialSweep,
+  spatialRooms,
   type SpatialQuery,
   type SpatialInstance,
   type SpatialResult,
@@ -23,7 +24,13 @@ import {
 
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
 type ContactSlot = Writable<SpatialHit>;
-type Leaf = { x: number; z: number; tree?: SpatialTree; doors: Map<string, SpatialTree> };
+type Leaf = {
+  rooms: Map<string, SpatialInstance>;
+  x: number;
+  z: number;
+  tree?: SpatialTree;
+  doors: Map<string, SpatialTree>;
+};
 export interface SpatialBudget {
   /** Units cover filters, cells, BVH nodes and exact contact work. Aligned boxes
    * cost four units, other hulls the square of their expanded vertex count.
@@ -177,7 +184,17 @@ export class SpatialWorld {
       this.clip,
       doors,
     );
-    return { x, z, tree, doors };
+    const rooms = new Map<string, SpatialInstance>();
+    for (const e of instances) if (e.interior?.rooms.length) rooms.set(e.id, e);
+    return { x, z, tree, doors, rooms };
+  }
+
+  acousticSpace(point: SpatialQuery['origin'], entity: string) {
+    const leaf = this.rows
+      .get(Math.floor(point[2] / this.side))
+      ?.get(Math.floor(point[0] / this.side));
+    const placement = leaf?.rooms.get(entity);
+    return placement && spatialRooms(placement, point, this.blockMeters)[0]?.acousticSpace;
   }
 
   publish(x: number, z: number, instances: readonly SpatialInstance[]) {

@@ -35,7 +35,7 @@ module ${id} {
   export structure annex = "./house.ashfox" { plinth = 0b; vines = []; }
   export prop light = "./gull.ashfox"; export prop prop = light; export prop maple = trees.maple_autumn;
   export design flyer : animal {
-    model = gull; habitat = dock; herd = 3; dwell = 2; speed = 1; flight_clearance = 4b; }
+    model = gull; speed = 1; flight_clearance = 4b; }
   export look look { preset = sunlit_voxel; }  export audio audio { rule shore { preset = beds.OceanSurf;
     near_water = 12m; above = -2m; below = 30m; stages = [dusk, night]; space = outside; } }
   export curve bands { distance = [0b, 40b]; cover = [1, 0.3]; between = step; }
@@ -90,6 +90,9 @@ const PACK_BAD: [string, string, string][] = [
   ['patch = 5b', 'patch = 65b', 'world.out-of-range'],
   ['= 4b', '= 4s', 'world.invalid-flight-clearance'],
   ['= 4b', '= 0m', 'world.invalid-flight-clearance'],
+  ['flight_clearance = 4b;', '', 'world.invalid-flight-behaviour'],
+  ['speed = 1;', 'speed = 1; dwell = 2;', 'world.invalid-flight-behaviour'],
+  ['speed = 1;', 'speed = 1; daylight = true;', 'world.invalid-flight-behaviour'],
   ['= flora.moss', '= surface', 'world.wrong-export-kind'],
   ['= flora.moss', '= o', 'world.pack-cyclic-export'],
   ['solids.block_dirt;', 'solids.block_nothing;', 'world.pack-missing-export'],

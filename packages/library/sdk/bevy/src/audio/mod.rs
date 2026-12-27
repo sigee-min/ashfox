@@ -10,6 +10,8 @@ mod graph;
 #[cfg(feature = "audio")]
 mod playback;
 #[cfg(feature = "audio")]
+mod room;
+#[cfg(feature = "audio")]
 pub use graph::SoundSource;
 #[cfg(feature = "audio")]
 pub use playback::*;

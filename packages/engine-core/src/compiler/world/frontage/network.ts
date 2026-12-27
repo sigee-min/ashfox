@@ -37,6 +37,7 @@ import {
 } from './grid';
 import {
   createRouterWorkspace,
+  distanceFrom,
   routeTerrain,
   overlong,
   routeSegment,
@@ -224,6 +225,7 @@ const restamp = (ctx: Ctx): void => {
   for (const s of ctx.streets) for (const piece of s.pieces) stampStreet(ctx.ws, piece, s.width);
   ctx.ground = { ...ctx.ground, ws: ctx.ws };
   ctx.routes.clear();
+  ctx.previous = undefined;
   recount(ctx);
 };
 
@@ -429,8 +431,15 @@ const closest = (free: readonly Cell2[], from: Cell2): Cell2[] => {
   return places;
 };
 
-const nearestTo = (cells: readonly Cell2[], from: Cell2): number =>
-  cells.reduce((least, cell) => Math.min(least, span(cell, from)), Infinity);
+/** Distance to the current free sites. Rebuild when either the claims or the
+ * requested house changes, before comparing any starts or destinations. */
+const distanceToSites = (grid: UsableGrid, free: readonly Cell2[]) => {
+  if (!free.length) return () => Infinity;
+  const sites = new Uint8Array(grid.usable.length);
+  for (const { x, z } of free) sites[gridIndex(grid, x, z)] = 1;
+  const distance = distanceFrom(grid, sites);
+  return ({ x, z }: Cell2) => distance[gridIndex(grid, x, z)]!;
+};
 
 const sameCell = (a: Cell2, b: Cell2): boolean => a.x === b.x && a.z === b.z;
 
@@ -487,17 +496,22 @@ const tried = (ctx: Ctx, path: PathInput, from: WalkCell, to: Cell2): readonly W
 const scoresFor = (ctx: Ctx, path: PathInput) => {
   const { previous, claims } = ctx;
   const scores = new Map<string, Worth>();
-  const sameDemand =
-    previous?.path === path &&
-    previous.claims.missing === claims.missing &&
-    claims.wanted.every((count, i) => previous.claims.wanted[i] === count);
+  // If neither round can run out of a changed house type, the same openings
+  // win in the same order. A new or exhausted type can change every later choice.
+  let reusable = Infinity;
+  if (previous?.path === path && previous.claims.missing === claims.missing) {
+    claims.wanted.forEach((count, i) => {
+      const before = previous.claims.wanted[i]!;
+      if (count !== before) reusable = Math.min(reusable, before - 1, count);
+    });
+  } else reusable = -1;
   const unchanged =
-    sameDemand &&
+    reusable >= 0 &&
     unchangedAlong(
       ctx.input.grid,
       ctx.places.houses,
       path.street,
-      previous.claims.held,
+      previous!.claims.held,
       claims.held,
     );
   ctx.previous = { path, scores, claims: { ...claims, held: claims.held.slice() } };
@@ -505,8 +519,11 @@ const scoresFor = (ctx: Ctx, path: PathInput) => {
     const id = key + '/' + from.y;
     const known = scores.get(id);
     if (known) return known;
-    const old = unchanged && previous.scores.get(id);
-    const worth = old && unchanged(from, end) ? old : worthOf(ctx, path, straightCells(from, end));
+    const old = unchanged && previous!.scores.get(id);
+    const worth =
+      old && old.lots <= reusable && unchanged(from, end)
+        ? old
+        : worthOf(ctx, path, straightCells(from, end));
     scores.set(id, worth);
     return worth;
   };
@@ -562,10 +579,11 @@ const bestStretch = (
 ): Stretch | null => {
   const { street } = path;
   const free = placesFor(ctx, street);
-  const gap = declared ? 0 : Math.min(...starts.map((from) => nearestTo(free, from)));
+  const nearest = declared ? undefined : distanceToSites(ctx.input.grid, free);
+  const gap = nearest ? Math.min(...starts.map(nearest)) : 0;
   // A way that opens no house counts only as a way to a place for one, unless it is declared.
   const useless = (worth: Worth, end: Cell2) =>
-    worth.lots === 0 && !declared && nearestTo(free, end) >= gap;
+    worth.lots === 0 && nearest !== undefined && nearest(end) >= gap;
   const ends = endsOf(ctx, path, starts, length, free, useless, facing);
   ends.sort((a, b) => worthier(a, b) || a.near - b.near || compareText(a.key, b.key));
   let best: (Stretch & Worth) | null = null;

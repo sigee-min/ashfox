@@ -281,6 +281,82 @@ pub struct Interactions {
     sequences: BTreeMap<Key, u64>,
 }
 impl Interactions {
+    /// Read settled target state and per-actor replay watermarks.
+    pub fn settled<'a>(
+        &self,
+        actors: impl Iterator<Item = &'a AshfoxInstance>,
+    ) -> Option<(Vec<crate::DeltaInteraction>, Vec<crate::DeltaSequence>)> {
+        let mut states = Vec::new();
+        for ((id, _), s) in &self.slots {
+            if s.moving {
+                return None;
+            }
+            if s.revision > 0 {
+                states.push(crate::DeltaInteraction {
+                    id: id.to_string(),
+                    revision: s.revision,
+                    active: s.active,
+                    blocked: s.blocked,
+                    value: s.value,
+                })
+            }
+        }
+        let seq = actors
+            .filter_map(|a| {
+                Some(crate::DeltaSequence {
+                    id: a.key.to_string(),
+                    sequence: *self.sequences.get(&key(a))?,
+                })
+            })
+            .collect();
+        Some((states, seq))
+    }
+
+    /// Rebuild leaf bindings on an isolated spatial world, without granting use.
+    pub fn hydrate(
+        &mut self,
+        world: &mut SpatialWorld,
+        scratch: &mut SpatialScratch,
+        allowance: &mut SpatialAllowance,
+        targets: &[Interactable],
+        actors: &BTreeMap<String, AshfoxInstance>,
+        doc: &crate::DeltaDocument,
+    ) -> Option<()> {
+        if self.tick != 0 || !self.slots.is_empty() {
+            return None;
+        }
+        let by_id: BTreeMap<_, _> = targets.iter().map(|t| (t.target.key.as_str(), t)).collect();
+        for row in &doc.interactions {
+            if let Some(l) = &by_id.get(row.id.as_str())?.leaf {
+                world.pose_leaf(StructurePose {
+                    placement: &l.placement,
+                    leaf: &l.id,
+                    value: row.value,
+                    expected_revision: world.leaf_revision(&l.placement)?,
+                    generation: world.revision().generation,
+                })?;
+            }
+        }
+        self.sync(world, targets);
+        for row in &doc.interactions {
+            let item = by_id.get(row.id.as_str())?;
+            let s = self.slots.get_mut(&key(&item.target))?;
+            s.revision = row.revision;
+            s.active = row.active;
+            s.blocked = row.blocked;
+            s.value = row.value;
+            s.traversable = item
+                .passage
+                .as_ref()
+                .is_some_and(|p| world.query(p, scratch, allowance).status == "miss");
+        }
+        for seq in &doc.sequences {
+            self.sequences
+                .insert(key(actors.get(&seq.id)?), seq.sequence);
+        }
+        self.tick = doc.tick;
+        Some(())
+    }
     /// Read the final sample after the placement and clearance updates.
     pub fn state(&self, target: &AshfoxInstance) -> Option<InteractionState> {
         self.slots.get(&key(target)).copied()

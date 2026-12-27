@@ -9,7 +9,7 @@ model signal_charge {
     material = double;
     texture enamel {
       density = 2;
-      atlas = (64px, 64px);
+      atlas = (128px, 128px);
       background = steel;
       background_alpha = 255;
       palette {

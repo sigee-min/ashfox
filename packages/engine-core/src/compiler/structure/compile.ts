@@ -1,3 +1,4 @@
+import type { EvaluatedGrid } from './contract';
 import { mergeInteriorHooks } from './interior/hooksBridge';
 import { buildStructureLodLevels } from './mesh/lod';
 import type { HooksDocument } from '../../hooks/contract';
@@ -116,12 +117,12 @@ const assertExitCellValid = (
 };
 
 const attachGridExtras = (
-  baseGrid: StructureGrid,
+  baseGrid: EvaluatedGrid,
   stairs: readonly StructureStairMeta[],
   state: EvalState,
   originY: number,
   root: ResolvedStructureUnit,
-): StructureGrid => ({
+): EvaluatedGrid => ({
   ...baseGrid,
   ...(state.nbtSuspensions.length ? { nbtSuspensions: state.nbtSuspensions } : {}),
   ...(originY < 0 ? { originY } : {}),

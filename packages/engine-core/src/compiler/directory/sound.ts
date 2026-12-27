@@ -12,7 +12,9 @@ import { countNonEmptySourceLines, readUnit } from './units';
 import { defaultPaths, INDEX_PATH } from '../../project/stdlib/defaults';
 import {
   applySoundDefaults,
+  bindRoomResponse,
   bindVoiceBank,
+  voiceBankReferences,
   checkSoundSequenceCount,
   localBanks,
   sharedBanks,
@@ -79,11 +81,11 @@ const visitSoundUnit = (state: SoundGraphState, filePath: string): void => {
     state.units.set(filePath, unit);
     if (!state.indexes.has(filePath)) state.indexes.set(filePath, indexSoundUnit(unit));
     // A bank any declared voice names keeps its import, whether or not this entry plays it.
-    for (const { value } of unit.voices) {
-      const source = value.source as { readonly material?: unknown; readonly texture?: unknown };
-      const name = source.material ?? source.texture;
-      if (typeof name === 'string' && name.includes('.'))
-        recordImportUse(state.usedImports, filePath, name.split('.')[0]!);
+    for (const { value, ambience } of unit.voices) {
+      const names = voiceBankReferences(value)?.names ?? [];
+      for (const name of [ambience, ...names])
+        if (typeof name === 'string' && name.includes('.'))
+          recordImportUse(state.usedImports, filePath, name.split('.')[0]!);
     }
   });
 };
@@ -268,6 +270,7 @@ const resolveVoiceRef = (
 const resolveSequenceSteps = (
   state: SoundGraphState,
   decl: ResolvedSoundDecl,
+  input?: { name: string; voice: string },
 ): Record<string, unknown> => {
   const { owner: ownerPath, params: ownerParams, id: sourceId } = decl;
   const designResolvedSeq = resolveDesignRefsInSound(state, ownerPath, decl.value);
@@ -275,9 +278,14 @@ const resolveSequenceSteps = (
     throw new Error(`${ownerPath}: ${msg}`);
   }) as Record<string, unknown>;
   if (!Array.isArray(resolvedSeq.steps)) return resolvedSeq;
+  let supplied = false;
   const steps = resolvedSeq.steps.map((rawStep, index) => {
     if (!rawStep || typeof rawStep !== 'object' || Array.isArray(rawStep)) return rawStep;
     const step = { ...(rawStep as Record<string, unknown>) };
+    if (input && step.voice === input.name) {
+      supplied = true;
+      return { ...step, voice: input.voice };
+    }
     step.voice = resolveVoiceRef(
       state,
       decl,
@@ -286,6 +294,7 @@ const resolveSequenceSteps = (
     );
     return step;
   });
+  if (input && !supplied) throw new Error(ownerPath + ': unused ambience input ' + input.name);
   return { ...resolvedSeq, steps };
 };
 
@@ -310,7 +319,54 @@ const resolveDesignRefsInSound = (
     { isLeafObject: (v) => isRefValue(v) || isSoundDecimal(v) },
   );
 
-const resolveRecipeGraph = (state: SoundGraphState) => {
+interface LayerProgram {
+  readonly voice: string;
+  readonly loop: boolean;
+  readonly seed: number;
+  readonly id: string;
+}
+
+// Shared banks retain their declaration identity. Resolve nested voices there, never at the use site.
+const definingScope = (state: SoundGraphState, program: object): SoundScope => {
+  for (const [owner, unit] of state.units)
+    if (unit.banks.some((bank) => bank.value === program))
+      return { owner, scopeKey: '', alias: null, params: unit.params };
+  throw new Error('Missing ambience declaration');
+};
+
+const resolveLayerProgram = (state: SoundGraphState, scope: SoundScope, layer: LayerProgram) => {
+  const { owner } = scope;
+  const name = state.indexes.get(owner)!.voice.get(layer.voice)?.ambience;
+  const program = name && bankLookup(state, owner)('ambience', name);
+  if (!program || (program.body.playback !== undefined) !== layer.loop)
+    throw new Error(owner + ': missing or incompatible ambience program for ' + layer.voice);
+  const imp = name.includes('.') && state.indexes.get(owner)!.imports.get(name.split('.')[0]!);
+  const programScope = imp
+    ? importScope(state, scope, imp, relativePath(owner, imp, state.files))
+    : definingScope(state, program);
+  const decl = { ...programScope, id: name, value: program.sequence };
+  const voice = resolveVoiceRef(state, scope, layer.voice, name);
+  const sequence = resolveSequenceSteps(state, decl, {
+    name: program.input,
+    voice,
+  });
+  const seed = layer.seed;
+  const base = (seed % 900) + 17;
+  return {
+    owner: programScope,
+    body: {
+      ...program.body,
+      seed,
+      variants: [
+        { id: 'base', seed: base },
+        { id: 'alternate', seed: base + 1 },
+      ],
+    },
+    sequences: [{ ...sequence, id: 'main' }],
+  };
+};
+
+const resolveRecipeGraph = (state: SoundGraphState, layer?: LayerProgram) => {
   const root = state.units.get(state.entryPath)!;
   const scope: SoundScope = {
     owner: state.entryPath,
@@ -318,8 +374,15 @@ const resolveRecipeGraph = (state: SoundGraphState) => {
     alias: null,
     params: root.params,
   };
+  const { owner, body, sequences } = layer
+    ? resolveLayerProgram(state, scope, layer)
+    : { owner: scope, body: root.body, sequences: resolveSequences(state, root, scope) };
+  return finishRecipe(state, layer?.id ?? root.id, body, sequences, owner);
+};
+
+const resolveSequences = (state: SoundGraphState, root: SoundSourceUnit, scope: SoundScope) => {
   const resolved = new Map<string, Record<string, unknown>>();
-  const sequences = root.sequences.map((seq) => {
+  return root.sequences.map((seq) => {
     state.usedDecls.add(`${state.entryPath}\u0000sequence\u0000${seq.id}`);
     const ref = seq.value.$seq;
     if (typeof ref !== 'string') {
@@ -340,28 +403,37 @@ const resolveRecipeGraph = (state: SoundGraphState) => {
     }
     return { ...sequence, id: seq.id };
   });
-  const resolvedBody = resolveDesignRefsInSound(state, state.entryPath, root.body) as Record<
-    string,
-    unknown
-  >;
+};
+
+const finishRecipe = (
+  state: SoundGraphState,
+  id: string,
+  body: SoundSourceUnit['body'],
+  sequences: readonly Record<string, unknown>[],
+  { owner, params }: SoundScope,
+) => {
+  const resolvedBody = resolveDesignRefsInSound(state, owner, body) as Record<string, unknown>;
   const fail = (msg: string): never => {
-    throw new Error(`${state.entryPath}: ${msg}`);
+    throw new Error(`${owner}: ${msg}`);
   };
-  const profile = resolveParamValue(resolvedBody.profile, root.params, fail);
+  const profile = resolveParamValue(resolvedBody.profile, params, fail);
   const scoring =
     typeof profile === 'string'
-      ? (bankLookup(state, state.entryPath)('scoring', profile) ??
+      ? (bankLookup(state, owner)('scoring', profile) ??
         fail(`sound.unknown-scoring: Unknown scoring bank "${profile}"`))
       : undefined;
   return applySoundDefaults(
     {
       ...resolvedBody,
+      ...(resolvedBody.space
+        ? { space: bindRoomResponse(resolvedBody.space, bankLookup(state, state.entryPath)) }
+        : {}),
       ...(scoring && { scoring }),
-      id: root.id,
+      id,
       voices: [...state.collectedVoices.values()],
       sequences,
     },
-    root.params,
+    params,
     fail,
   );
 };
@@ -387,13 +459,13 @@ const checkSoundHygiene = (state: SoundGraphState): void => {
     throw new Error(`${dead.path}: sound.unused-import: Unused import "${dead.alias}"`);
   }
   for (const [filePath, unit] of state.units) {
-    const isRoot = filePath === state.entryPath;
+    const isRoot = unit.kind === 'sound';
     checkNamedUsage(state.usedDecls, filePath, 'voice', isRoot, unit.voices);
     checkNamedUsage(state.usedDecls, filePath, 'sequence', isRoot, unit.sequences);
   }
   const rootUnit = state.units.get(state.entryPath)!;
   const declCount = rootUnit.voices.length + rootUnit.sequences.length;
-  if (rootUnit.imports.length > 0 || declCount < 4) return;
+  if (rootUnit.kind === 'module' || rootUnit.imports.length > 0 || declCount < 4) return;
   const nonEmptyLines = countNonEmptySourceLines(state.files.get(state.entryPath)!.source);
   if (nonEmptyLines > 140) {
     throw new Error(
@@ -406,6 +478,7 @@ export const prepareDirectorySound = (
   files: SoundGraphState['files'],
   entryPath: string,
   cache?: SoundModuleCache,
+  layer?: LayerProgram,
 ) => {
   const state: SoundGraphState = {
     files,
@@ -439,8 +512,9 @@ export const prepareDirectorySound = (
     },
   );
   const root = state.units.get(entryPath)!;
-  if (root.kind !== 'sound') throw new Error(`${entryPath}: Expected sound entry`);
-  const input = resolveRecipeGraph(state);
+  if (root.kind !== (layer ? 'module' : 'sound'))
+    throw new Error(`${entryPath}: Expected sound entry`);
+  const input = resolveRecipeGraph(state, layer);
   checkSoundHygiene(state);
   const recipe = prepareSoundRecipe(input.raw);
   const resolvedRecipe = input.forWorker();

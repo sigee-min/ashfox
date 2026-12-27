@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
 import { ASUB_WIRE } from '../../../library/sdk/spec/worldWire';
 import * as regional from '../../src/compiler/world/regional';
-import { decodePrimitive, parseGlb, readAccessor } from './glb';
+import { decodePrimitive, parseGlb } from './glb';
 import { built, ready } from './regionaldelivery';
 
 // Each axis is queried on several borders. Keep its extent and the first corner.
@@ -31,11 +31,6 @@ const addGround = (set: Set<string>, faces: Face[], wide: number) => {
       for (let v = start(z.low); v < z.high; v += step) set.add(`${u}/${v}/${y.first}`);
   }
 };
-/** The half-metre cells of an upright face across `axis`, by their place in the world. */
-const cellsOf = (face: Face, axis: number): string[] => {
-  const at = `${axis}/${face[axis]!.first}`;
-  return range(face, 2 - axis).flatMap((u) => range(face, 1).map((y) => `${at}/${u}/${y}`));
-};
 /**
  * Each planned thing is delivered once; borders are closed once and split at the neighbour.
  * Read the water of each wet tile by the indices of its vertices.
@@ -49,8 +44,8 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
   const { minTx, minTz, maxTx, maxTz } = header.bounds;
   const delivered: string[] = [];
   const byTile = new Map<string, spec.RegionalPlacement[]>();
-  /** Each cell of a finest border plane: for each tile that walls it, whether it holds it back. */
-  const cells = new Map<string, boolean[]>();
+  // On a shared border, each half-metre cell is exposed once or held back on both sides.
+  const cells = new Map<string, Map<number, number>>();
   /** Half-metre squares of the finest level faces, `x/z/y`. */
   const level = new Set<string>();
   const halls: spec.RegionalPlacement[] = [];
@@ -81,18 +76,17 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
     const water = primitives.filter((p) => doc.materials![p.material!]!.extras?.ashfoxWater);
     assert.ok(water.length <= 1 && primitives.length - water.length <= 1, `${key}: draws`);
     for (const primitive of water) {
-      const { attributes, material, indices: order } = primitive;
+      const { material } = primitive;
       assert.equal(doc.materials![material!]!.extras!.ashfoxWater!.bodyIndex, undefined);
-      const uv1 = readAccessor(doc, bin, attributes.TEXCOORD_1!);
-      const named = [...readAccessor(doc, bin, order!)].map((vertex) =>
-        Math.floor(uv1[vertex * 2 + 1]! * spec.REGIONAL_WATER_BODY_SCALE + 0.5),
+      const mesh = decodePrimitive(doc, bin, doc.nodes[0]!, primitives.indexOf(primitive));
+      const named = [...mesh.indices].map((vertex) =>
+        Math.floor(mesh.uv1![vertex * 2 + 1]! * spec.REGIONAL_WATER_BODY_SCALE + 0.5),
       );
       assert.ok(
         named.every((body, i) => body === named[i - (i % 3)]),
         `${key}: a face of two bodies`,
       );
       // The coast states sea = 4m: no tile, fine or coarse, draws the sea above it.
-      const mesh = decodePrimitive(doc, bin, doc.nodes[0]!, primitives.indexOf(primitive));
       const risen = mesh.indices.filter(
         (vertex, i) =>
           scene.water[named[i]!]!.kind === 'ocean' && mesh.positions[vertex * 3 + 1]! > 4.25,
@@ -202,19 +196,28 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
       // Beside a coarser tile the wall of one side shows alone.
       for (const wall of !tile.level && tiles.has(`0/${beyond.join('/')}`) ? walls : []) {
         const holds = held.includes(wall);
-        for (const at of cellsOf(wall, axis)) cells.set(at, [...(cells.get(at) ?? []), holds]);
+        for (const u of range(wall, 2 - axis)) {
+          const at = `${axis}/${wall[axis]!.first}/${u}`;
+          const column = cells.get(at) ?? new Map<number, number>();
+          cells.set(at, column);
+          for (let y = wall[1]!.low; y < wall[1]!.high; y++) {
+            const previous = column.get(y);
+            if (previous !== undefined) assert.ok(holds && previous === 1, `${at}/${y} overlaps`);
+            column.set(y, holds ? (previous ?? 0) + 1 : 0);
+          }
+        }
       }
     });
     assert.equal(drawn, indices.length, 'the closing walls end the index list');
   }
-  for (const [at, held] of cells) {
-    assert.deepEqual(
-      held,
-      held.length > 1 ? [true, true] : [false],
-      `${at} is not cut as it should`,
-    );
+  let closed = false;
+  for (const [at, column] of cells) {
+    for (const [y, holds] of column) {
+      assert.notEqual(holds, 1, `${at}/${y} is not cut as it should`);
+      if (holds === 2) closed = true;
+    }
   }
-  assert.ok([...cells.values()].flat().includes(true), 'no closing wall');
+  assert.ok(closed, 'no closing wall');
   // A parent holds every placement of its children.
   for (const [key, { level, x, z }] of [...tiles].filter(([, tile]) => tile.level)) {
     const under = [0, 1, 2, 3].flatMap((c) => {
@@ -248,7 +251,7 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
     assert.ok(own, `no cellar under the hall at ${p.x},${p.y / 2},${p.z}`);
   }
   checkWater(wet, scene);
-  return { header, tiles };
+  return { header, tiles, halls, text };
 };
 
 const checkWater = (wet: Map<string, string>, scene: spec.RegionalScene) => {
@@ -291,9 +294,11 @@ const checkWater = (wet: Map<string, string>, scene: spec.RegionalScene) => {
   });
   assert.deepEqual(wet, expected);
 };
-export const insides = (directory: string): readonly spec.RegionalArchetype[] => {
-  const text = readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8');
-  const { header } = spec.readRegionalIndex(text);
+export const insides = (
+  directory: string,
+  text = readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8'),
+  header = spec.readRegionalIndex(text).header,
+): readonly spec.RegionalArchetype[] => {
   const hall = header.archetypes.find(({ id }) => id === 'kit.hall')!;
   const roles = hall.files.map(({ role }) => role);
   assert.deepEqual(roles, ['exterior.glb', 'interior.glb', 'spatial.json']);

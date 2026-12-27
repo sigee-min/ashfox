@@ -1,3 +1,4 @@
+import { filterRelief } from '../procedural/relief';
 import { clamp01 } from '@ashfox/internal-contracts';
 import {
   MAX_PBR_MAP_BYTES,
@@ -922,6 +923,7 @@ export const bakePbrSurfaceTile = (
     }
   }
   const ao = bakePeriodicCavityAo(height01, size, reliefDepthM, 1);
+  filterRelief(height01, size);
   const basinPotential = bakeBasinPotential(height01, reliefDepthM);
   for (let i = 0; i < count; i += 1) height01[i] = height01[i]! * reliefDepthM;
   return {

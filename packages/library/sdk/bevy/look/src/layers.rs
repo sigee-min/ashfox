@@ -33,8 +33,9 @@ impl From<&[RegionalLayer]> for SurfaceTable {
     fn from(layers: &[RegionalLayer]) -> Self {
         let mut table = Self::default();
         for (rows, l) in table.rows.as_chunks_mut::<3>().0.iter_mut().zip(layers) {
+            let scale = l.pattern_scale.unwrap_or(1.);
             rows[0] = Vec4::new(
-                l.relief_depth_m,
+                l.relief_depth_m * scale,
                 l.relief_steps as f32,
                 l.relief_fade_start_m,
                 l.relief_fade_end_m,
@@ -45,7 +46,12 @@ impl From<&[RegionalLayer]> for SurfaceTable {
                 l.wet_darkening,
                 l.wet_roughness_floor,
             );
-            rows[2] = Vec4::new(l.wall_coating, l.porosity, f32::from(l.wet), 1.);
+            // Dry foliage uses the coating slot for transmission. Zero w denotes an unbound layer.
+            rows[2] = if l.surface_class == "foliage" {
+                Vec4::new(l.translucency, 0., 0., -scale)
+            } else {
+                Vec4::new(l.wall_coating, l.porosity, f32::from(l.wet), scale)
+            };
         }
         table
     }

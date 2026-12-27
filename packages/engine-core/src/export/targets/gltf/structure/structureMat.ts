@@ -88,7 +88,11 @@ export const getFoliageMaterialIndex = (reg: MaterialRegistry, tex: TextureAsset
   dedupGltfMaterial(
     reg.materials,
     reg.cache,
-    buildTreeLeafBlockMaterial(reg.texIndexById.get(tex.id)!, reg.mrTexIndexById.get(tex.id)),
+    buildTreeLeafBlockMaterial(
+      reg.texIndexById.get(tex.id)!,
+      reg.mrTexIndexById.get(tex.id),
+      tex.surfaceTiles,
+    ),
   );
 
 /** Material index for a custom prop texture, which follows the plain texture policy. */

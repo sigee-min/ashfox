@@ -1,7 +1,7 @@
 import type {
   AmbienceCompiledSound,
   AmbiencePresetId,
-  AmbienceReverbSpace,
+  RoomProgram,
   WorldAmbiencePresetWire,
   WorldAmbienceWire,
 } from '@ashfox/engine-core';
@@ -42,7 +42,7 @@ const EMPTY_BYTES = new Uint8Array(0);
 const mergeWorldAmbience = (
   ambience: WorldAmbienceWire,
   presets: Record<AmbiencePresetId, WorldAmbiencePresetWire>,
-  reverb: Partial<Record<AmbienceReverbSpace, string>>,
+  reverb: Record<string, RoomProgram['impulses'][string]>,
 ): boolean => {
   let merged = false;
   for (const [id, preset] of Object.entries(ambience.presets)) {
@@ -54,13 +54,12 @@ const mergeWorldAmbience = (
     presets[id as AmbiencePresetId] = preset;
     merged = true;
   }
-  for (const [space, assetId] of Object.entries(ambience.reverb ?? {})) {
-    if (!assetId) continue;
-    const previous = reverb[space as AmbienceReverbSpace];
-    if (previous && previous !== assetId) {
-      throw new BuildFailure('pack.ambience-source', `Conflicting world ambience reverb: ${space}`);
+  for (const [id, response] of Object.entries(ambience.acoustics?.impulses ?? {})) {
+    const previous = reverb[id];
+    if (previous && json(previous) !== json(response)) {
+      throw new BuildFailure('pack.ambience-source', `Conflicting world ambience reverb: ${id}`);
     }
-    reverb[space as AmbienceReverbSpace] = assetId;
+    reverb[id] = response;
     merged = true;
   }
   return merged;
@@ -84,19 +83,27 @@ const collectMergedWorldAmbience = (
   builder: PackBuilder,
 ): WorldAmbienceWire | null => {
   const presets: Record<AmbiencePresetId, WorldAmbiencePresetWire> = {};
-  const reverb: Partial<Record<AmbienceReverbSpace, string>> = {};
+  const reverb: Record<string, RoomProgram['impulses'][string]> = {};
   let hasAny = false;
   for (const binding of bindings) {
     if (builder.asset(binding.source).kind !== 'world') continue;
     const metaPath = builder.sourceFiles(binding.source).worldMetaPath;
     if (!metaPath) continue;
-    const { presets: played } = soundscapeOf(metaPath, builder);
-    const ambience = { emitters: [], enclosures: [], beds: [], presets: played };
+    const { presets: played, acoustics } = soundscapeOf(metaPath, builder);
+    const ambience = { emitters: [], enclosures: [], beds: [], acoustics, presets: played };
     if (mergeWorldAmbience(ambience, presets, reverb)) hasAny = true;
   }
   if (!hasAny) return null;
   const hasReverb = Object.keys(reverb).length > 0;
-  return { emitters: [], enclosures: [], beds: [], presets, ...(hasReverb ? { reverb } : {}) };
+  return {
+    emitters: [],
+    enclosures: [],
+    beds: [],
+    presets,
+    ...(hasReverb
+      ? { acoustics: { profiles: {}, zones: [], surfaces: {}, impulses: reverb } }
+      : {}),
+  };
 };
 
 const prepareAmbienceVariant = (
@@ -152,7 +159,7 @@ const assertAmbienceIdsAvailable = (
   for (const preset of Object.values(ambience.presets)) {
     for (const layer of preset.layers) ids.add(layer.sound.toLowerCase());
   }
-  for (const id of Object.values(ambience.reverb ?? {})) {
+  for (const id of Object.keys(ambience.acoustics?.impulses ?? {})) {
     if (ids.has(id.toLowerCase())) {
       throw new BuildFailure(
         'pack.ambience-collision',

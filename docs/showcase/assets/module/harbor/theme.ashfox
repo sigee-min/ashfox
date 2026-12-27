@@ -151,10 +151,10 @@ module harbor {
   export prop orchard = "../../structures/harbor/harbor_orchard_tree.ashfox";
   export prop maple = "../../structures/harbor/harbor_blossom_maple.ashfox";
 
-  export design sailor : resident { model = port_sailor; trade = villager; carry = night; }
-  export design patrol : resident { model = port_sailor; trade = guard; speed = 1.05; route = patrol; carry = dusk; }
+  export design sailor : resident { model = port_sailor; }
+  export design patrol : resident { model = port_sailor; speed = 1.05; }
 
-  export design gull : animal { model = harbor_gull; habitat = shore; herd = 5; dwell = 6; speed = 3; flight_clearance = 4b; }
+  export design gull : animal { model = harbor_gull; speed = 3; flight_clearance = 4b; }
 
   export look sky {
     preset = sunlit_voxel; sun_elevation = 12deg; sun_azimuth = 42deg;

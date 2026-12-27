@@ -128,7 +128,7 @@ class RegionalActors {
     if (!asset || count === 0) return herd.crowd;
     if (herd.crowd && herd.crowd.capacity >= count) return herd.crowd;
     this.drop(herd);
-    const actions = this.header.archetypes[archetype]!.behaviour?.actions as Record<string, string>;
+    const actions = this.header.archetypes[archetype]!.behaviour!.actions!;
     for (const [action, id] of Object.entries(actions)) {
       if (asset.meta.clips[action]?.clipId !== id)
         throw new Error('Incorrect BAT binding for ' + action);
@@ -151,23 +151,10 @@ class RegionalActors {
   /** Puts everyone of a herd where they are now. */
   private move(archetype: number, herd: Herd, stage: string): void {
     const design = this.header.archetypes[archetype]!;
-    const {
-      speed = 0,
-      dwell = 0,
-      daylight = false,
-    } = (design.behaviour ?? {}) as {
-      readonly speed?: number;
-      readonly dwell?: number;
-      readonly daylight?: boolean;
-    };
+    const { speed, dwell = 0, daylight, actor } = design.behaviour!;
     let slot = 0;
     for (const placement of daylight && stage === 'night' ? [] : herd.placed) {
-      const { at, action } = this.poseOf(
-        placement,
-        speed,
-        dwell,
-        design.behaviour?.actor === 'animal',
-      );
+      const { at, action } = this.poseOf(placement, speed, dwell, actor === 'animal');
       this.matrix.copy(regionalPlacementMatrix(this.header, design, at, this.turned));
       this.put(herd, slot, action, lifeHash(placement.id, 7) * 4);
       slot += 1;

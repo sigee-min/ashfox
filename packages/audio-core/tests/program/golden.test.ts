@@ -7,7 +7,7 @@ import {
   parseSoundUnit,
   render,
 } from '../../src';
-import { SPACE_PRESETS, type SoundVoice } from '../../src/contract';
+import type { SoundVoice } from '../../src/contract';
 import { envelope, fixture, native, STD_BANKS } from './fixture';
 
 const cases: readonly object[] = [
@@ -48,6 +48,8 @@ const cases: readonly object[] = [
     stiffness: 0.2,
     brightness: 0.7,
   },
+  { kind: 'waveguide', model: 'blade', pitch: 320 },
+  { kind: 'waveguide', model: 'creak', pitch: 220 },
   { kind: 'waveguide', model: 'pipe', pitch: 330, damping: 0.2, stiffness: 0.1, brightness: 0.6 },
   {
     kind: 'shockwave',
@@ -90,6 +92,34 @@ for (const source of cases) {
       () => compileSoundSource(timed.replace('28ms', '0ms'), 'shock', STD_BANKS),
       /tailMs/,
     );
+  }
+  if ('vowels' in source || 'model' in source) {
+    const names = 'vowels' in source ? String(source.vowels).split(' -> ') : [String(source.model)];
+    const rename = (text: string) =>
+      names.reduce(
+        (t, n, i) => t.replace(new RegExp('\\b' + n + '\\b', 'gu'), 'custom_' + i),
+        text,
+      );
+    const custom = STD_BANKS.map((b) => ({ ...b, source: rename(b.source) }));
+    assert.deepEqual(compileSoundSource(rename(src), 'renamed', custom)[0]!.wav, first.wav);
+    assert.ok(first.rms > 0 && first.peak < 1);
+    if ('model' in source && source.model === 'blade') {
+      const changed = custom.map((b) => ({
+        ...b,
+        source: b.source.replace('coupling = 0.18;', 'coupling = 0.6;'),
+      }));
+      assert.notDeepEqual(compileSoundSource(rename(src), 'changed', changed)[0]!.wav, first.wav);
+    }
+    if ('vowels' in source) {
+      const explicit = src.replace(
+        /vowels = [^;]+/u,
+        'formants = [300hz,870hz,2240hz,3200hz]; bandwidths = [60hz,85hz,110hz,150hz]',
+      );
+      assert.deepEqual(
+        compileSoundSource(explicit, 'explicit')[0]!.wav,
+        compileSoundSource(src.replace(String(source.vowels), 'oo'), 'stop', STD_BANKS)[0]!.wav,
+      );
+    }
   }
   assert.equal(first.channels, 2);
   assert.equal(first.frames, 37440);
@@ -141,7 +171,9 @@ for (const burst of [32, 128, 145]) {
   assert.ok(pcm.slice(340, 400).every((x) => x === 0));
 }
 for (const { kind, id, value } of banks) {
-  if (kind === 'scoring') continue;
+  if (kind === 'room_ir')
+    assert.ok(compileSoundRecipe({ ...short, space: { preset: value, mix: 0.3 } })[0]!.rms > 0, id);
+  if (kind !== 'modal' && kind !== 'grain' && kind !== 'impulse') continue;
   const source =
     kind === 'modal'
       ? { kind: 'material', material: value, pitch: 320 }
@@ -150,9 +182,6 @@ for (const { kind, id, value } of banks) {
         : { kind: 'particles', texture: value, density: 400, pitch: 2400 };
   const voices = [{ ...short.voices[0]!, source }];
   assert.ok(compileSoundRecipe({ ...short, voices })[0]!.rms > 0, `${kind} ${id}`);
-}
-for (const preset of SPACE_PRESETS) {
-  assert.ok(compileSoundRecipe({ ...short, space: { preset, mix: 0.3 } })[0]!.rms > 0, preset);
 }
 
 {
