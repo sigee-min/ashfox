@@ -237,7 +237,7 @@ export class InputFocus {
    * restores the absolute cursor. Dispose via update({kind:'dispose'}). */
   attach(input: PlayerInput, canvas: HTMLElement) {
     if (this.lock || this.disposed) throw new Error('Input focus already attached or disposed');
-    input.attach(canvas);
+    input.attach(canvas, () => !!this.pointer);
     const doc = canvas.ownerDocument;
     const win = doc.defaultView!;
     const listeners = new AbortController();

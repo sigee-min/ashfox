@@ -96,7 +96,7 @@ export class PlayerInput {
     pad.buttons.forEach((b, i) => this.sample('Pad' + playerPadButtons[i], b.value));
     pad.axes.forEach((a, i) => this.sample('Pad' + playerPadAxes[i], i % 2 ? -a : a));
   }
-  attach(canvas: HTMLElement) {
+  attach(canvas: HTMLElement, keepGesture?: () => boolean) {
     this.dispose();
     this.listeners = new AbortController();
     const opts = { signal: this.listeners.signal };
@@ -111,7 +111,7 @@ export class PlayerInput {
     doc.addEventListener(
       'pointerlockchange',
       () => {
-        if (doc.pointerLockElement !== canvas) reset();
+        if (doc.pointerLockElement !== canvas && !keepGesture?.()) reset();
       },
       opts,
     );

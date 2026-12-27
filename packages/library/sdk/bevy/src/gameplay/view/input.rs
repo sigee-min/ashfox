@@ -120,7 +120,7 @@ mod devices {
             keyboard::KeyboardInput,
             mouse::{MouseButtonInput, MouseMotion, MouseWheel},
         },
-        window::{CursorGrabMode, CursorOptions, WindowFocused},
+        window::WindowFocused,
     };
     /// Add after InputPlugin and WindowPlugin. Games provide the controller backend
     /// (for example bevy/bevy_gilrs). Set CursorOptions.grab_mode
@@ -179,17 +179,12 @@ mod devices {
             }
         }
     }
-    fn reset(
-        mut input: ResMut<PlayerInput>,
-        mut focus: MessageReader<WindowFocused>,
-        cursor: Query<&CursorOptions>,
-        mut locked: Local<bool>,
-    ) {
-        let active = cursor.iter().any(|c| c.grab_mode != CursorGrabMode::None);
-        if focus.read().any(|e| !e.focused) || (*locked && !active) {
+    // Releasing the grab can start a held cursor gesture. Keep its release
+    // edge in the physical lane. InputFocus fences gameplay on transitions.
+    fn reset(mut input: ResMut<PlayerInput>, mut focus: MessageReader<WindowFocused>) {
+        if focus.read().any(|e| !e.focused) {
             input.clear();
         }
-        *locked = active;
     }
 }
 #[cfg(feature = "client")]
