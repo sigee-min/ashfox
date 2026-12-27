@@ -1609,4 +1609,33 @@ fn capsule_travel() {
         assert_eq!(r.ground_id.as_deref().unwrap(), format!(r#"["e",{id}]"#));
         assert_eq!(r.status, if dx == 100. { "unknown" } else { "ok" });
     }
+    use impact::{Contact, ImpactPlayback, Impacts, PlayImpact, play_impact};
+    let matrix: ImpactMatrix = serde_json::from_str(r#"{"budgets":{},"bindings":[{"weapon":"blade","surface":"stone","bands":[{"speed":4,"sounds":null,"effect":null,"flash":null,"hitstopTicks":2,"shake":{"amplitude":0.02,"ticks":3}}]}]}"#).unwrap();
+    w.resource_mut::<Impacts>().matrix = w.resource_mut::<Assets<ImpactMatrix>>().add(matrix);
+    let tick = w.resource::<gameplay::entities::EntityTick>().0;
+    let strike = PlayImpact {
+        emitter: root,
+        event_id: "tip".into(),
+        occurrence: 0,
+        cue: None,
+        tick,
+        point: Vec3::ZERO,
+        normal: Vec3::Y,
+        target: None,
+        contact: Contact {
+            weapon: "blade".into(),
+            surface: "stone".into(),
+            speed: 4.,
+            intensity: 1.,
+            seed: 7,
+            slack: 2,
+        },
+    };
+    let id = play_impact(w, strike).unwrap();
+    w.run_schedule(Update);
+    let hit = w.get::<ImpactPlayback>(id).unwrap();
+    let sample = |dt, reduced| sample_impact(hit, tick as f64 + dt, true, 1., reduced);
+    assert_eq!(sample(0., true), (0., Vec2::ZERO));
+    assert!(sample(0., false).1.length() > 0.);
+    assert_eq!(sample(3., false), (1., Vec2::ZERO));
 }
