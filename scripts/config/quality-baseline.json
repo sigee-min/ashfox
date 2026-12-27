@@ -423,7 +423,7 @@
       "cognitive": 50
     },
     "packages/library/sdk/three/core/worldLights.ts::createWorldLighting": {
-      "lines": 231,
+      "lines": 226,
       "cognitive": 106
     },
     "packages/library/sdk/three/core/worldParticles.ts::createWorldParticlesController": {
