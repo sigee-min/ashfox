@@ -25,6 +25,7 @@ interface VoxelMount {
   /** Rechecks residency, permission and the occupant snapshot at publication. */
   current(): boolean;
   material(terrain: boolean, pane: boolean): THREE.Material;
+  layers(name: 'terrain' | 'archetype', indices: readonly number[]): Promise<void>;
   prepare(mesh: THREE.Mesh): void;
   rootFor(at: VoxelPoint): THREE.Object3D;
   anchor(placement: bigint, prop: number): (shown: boolean) => void;

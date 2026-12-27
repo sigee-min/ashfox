@@ -196,6 +196,8 @@ async function openVoxelRegion(
   let runtime: VoxelRuntime | undefined;
   try {
     runtime = new VoxelRuntime(module, generation, arena);
+    const terrain = new Set<number>(),
+      archetype = new Set<number>();
     for (const input of [...residents].sort(voxelSectionOrder)) {
       const section = readVoxelRecords(
         runtime.abi,
@@ -204,6 +206,8 @@ async function openVoxelRegion(
         input.tile,
         faces.length,
       );
+      const layers = input.tile ? terrain : archetype;
+      for (const { layer } of section.directory.materials) if (layer != null) layers.add(layer);
       voxelCatalog(section, faces, blocks, mapping);
       const trim = input.tile
         ? undefined
@@ -229,6 +233,11 @@ async function openVoxelRegion(
       );
       arena.add(brick);
     }
+    // The static entry cover can finish later or omit layers used by editable pages.
+    await Promise.all([
+      mount.layers('terrain', [...terrain]),
+      mount.layers('archetype', [...archetype]),
+    ]);
     runtime.open();
     linkVoxelAnchors(runtime, arena, bricks);
     return { runtime, arena, bricks, blocks };

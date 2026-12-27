@@ -576,6 +576,7 @@ class RegionalWorld {
           options.fetchFn ?? fetch,
           this.life.signal,
           this.hiddenProps,
+          (name, indices) => this.textures.layers(name, indices, this.life.signal),
           (mesh) => {
             bindWorldRootPom(
               mesh,

@@ -10,6 +10,7 @@ import type { regionalGeometry } from '../regionalGeometry';
 import type { RegionalSpatial } from '../spatial/regional';
 import { VoxelContacts } from './contacts';
 import { VoxelOperations } from './operations';
+import type { VoxelMount } from './arena';
 import type { VoxelModels } from './trim';
 
 let voxelModuleUrl = 'ashfox-voxel.wasm';
@@ -101,7 +102,8 @@ async function loadRegionalVoxels(
   fetchFn: typeof fetch,
   signal: AbortSignal,
   hidden: Set<string>,
-  prepare: (mesh: THREE.Mesh) => void,
+  layers: VoxelMount['layers'],
+  prepare: VoxelMount['prepare'],
 ) {
   const response = await fetchFn(voxelModuleUrl, { signal });
   if (!response.ok) throw new Error('Cannot load ' + voxelModuleUrl + ' (' + response.status + ')');
@@ -116,6 +118,7 @@ async function loadRegionalVoxels(
     {
       root,
       sources,
+      layers,
       prepare,
       renderer,
       meters,
