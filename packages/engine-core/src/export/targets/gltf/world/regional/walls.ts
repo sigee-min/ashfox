@@ -105,10 +105,10 @@ const coverOf = (columns: Columns, at: number): Range | null => {
 };
 
 /** The upright surface of a column from the floor up: rock, soil and lip, then what covers it. */
-const bandsOf = (mesh: TileMesh, columns: Columns, at: number): Band[] => {
+const bandsOf = (mesh: TileMesh, columns: Columns, at: number, steps: boolean): Band[] => {
   const { floorTick, soilDepthTicks, cell } = mesh.spec;
   const ground = columns.ground[at]!;
-  const lip = ground - LIP_TICKS;
+  const lip = ground - (steps ? cell : LIP_TICKS);
   const soil = lip - soilDepthTicks;
   const bands: Band[] = [
     { low: floorTick, high: Math.min(ground, soil), layer: columns.rock[at]! },
@@ -116,8 +116,8 @@ const bandsOf = (mesh: TileMesh, columns: Columns, at: number): Band[] => {
     {
       low: Math.max(floorTick, lip),
       high: ground,
-      layer: columns.lip[at]!,
-      top: Number.isInteger((ground * mesh.spec.blockMeters) / 2) ? undefined : ground,
+      layer: steps ? columns.surface[at]! : columns.lip[at]!,
+      top: steps || Number.isInteger((ground * mesh.spec.blockMeters) / 2) ? undefined : ground,
     },
   ];
   const cover = coverOf(columns, at);
@@ -157,7 +157,15 @@ const sideOf = (mesh: TileMesh, columns: Columns, x: number, z: number, side: Si
   }
   const shown: number[] = [];
   const under: number[] = [];
-  for (const band of bandsOf(mesh, columns, at)) {
+  // One walkable rise per block can collapse into a single drop. Keep an isolated
+  // half-step's lip, and never stretch the surface through a real cliff.
+  const steps =
+    inside &&
+    !contact &&
+    columns.surface[at] !== columns.lip[at] &&
+    !((columns.flags[at]! | columns.flags[next]!) & (COLUMN_FLAG.steep | COLUMN_FLAG.paved)) &&
+    columns.ground[at]! - foot > 1;
+  for (const band of bandsOf(mesh, columns, at, steps)) {
     const seen = uncovered(band, beside);
     for (const { low, high } of seen) {
       shown.push(spanKey(low, high, band.layer, contact && low === foot, band.top));

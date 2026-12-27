@@ -105,6 +105,8 @@ export const NO_WATER = -32768;
 /** `empty`: a column of a parent outside the world. */
 export const COLUMN_FLAG = {
   paved: 1,
+  /** Some adjacent ground differs by more than one half-block per block. */
+  steep: 2,
   bridge: 4,
   empty: 8,
   way: 16,

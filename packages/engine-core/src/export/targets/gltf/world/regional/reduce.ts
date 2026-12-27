@@ -81,7 +81,7 @@ const reduceGround = (cells: readonly Cell[], out: Columns, at: number): number 
   for (const skin of ['surface', 'lip', 'soil', 'rock'] as const) {
     out[skin][at] = mostCommon(pick.map((cell) => cell.from[skin][cell.at]!));
   }
-  out.flags[at] = flags;
+  out.flags[at] = flags | (flagged(cells, COLUMN_FLAG.steep).length ? COLUMN_FLAG.steep : 0);
   if (wet.length > 0) {
     out.water[at] = Math.max(...wet.map((cell) => cell.from.water[cell.at]!));
     out.waterKind[at] = Math.max(...wet.map((cell) => cell.from.waterKind[cell.at]!));

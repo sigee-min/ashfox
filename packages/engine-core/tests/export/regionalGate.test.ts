@@ -234,6 +234,30 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
     data.toString('utf8', 4, 4 + data.readUInt32LE()),
   );
   assert.deepEqual(cut.bricks, []);
+  // The same grass covers half-steps down to a cliff. Only the cliff exposes subsoil.
+  for (let i = 0; i < ground.length; i++) {
+    const x = (i % (side + 2 * pad)) - pad;
+    ground[i] = x < 10 ? 30 - x : 10;
+  }
+  input.columns.rock.fill(context.layers.bridge);
+  const slope = delivery.runRegionalJob({ kind: 'leaf', input }, context);
+  const parent = delivery.runRegionalJob(
+    { kind: 'parent', level: 1, x: 0, z: 0, children: Array(4).fill(slope) },
+    context,
+  );
+  const parsed = parseGlb(parent.glb);
+  const mesh = decodePrimitive(parsed.doc, parsed.bin, parsed.doc.nodes[0]!, 0);
+  const layers = (x: number) =>
+    new Set(
+      Array.from(mesh.indices).flatMap((i) =>
+        mesh.positions[3 * i] === x && mesh.normals[3 * i] === 1
+          ? [Math.round(mesh.uv1[2 * i + 1]! * 255)]
+          : [],
+      ),
+    );
+  const start = pad * (side + 2 * pad) + pad;
+  assert.deepEqual(layers(4), new Set([input.columns.surface[start + 3]]));
+  assert.deepEqual(layers(10), new Set([input.columns.lip[start + 9], context.layers.bridge]));
   // A deep floor also puts the border walls beyond one integer UV span.
   const { glb } = delivery.runRegionalJob(ring.jobOf(9, 1, 1), {
     ...context,

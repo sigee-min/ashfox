@@ -89,8 +89,20 @@ export const copyRun = (
 /** The tile without its padding. */
 export const coreOf = (columns: Columns): Columns => {
   const core = createColumns(columns.side, 0);
-  for (let z = 0; z < columns.side; z += 1) {
-    copyRun(columns, columnAt(columns, 0, z), core, columnAt(core, 0, z), columns.side);
+  // Read across tile edges before dropping the padding, including any terrain edits.
+  const { side, ground } = columns;
+  const stride = side + 2 * columns.pad;
+  const offsets = [-1, 1, -stride, stride];
+  for (let z = 0; z < side; z += 1) {
+    const row = columnAt(columns, 0, z);
+    copyRun(columns, row, core, z * side, side);
+    for (let x = 0; x < side; x += 1) {
+      const at = row + x;
+      if (offsets.some((d) => Math.abs(ground[at]! - ground[at + d]!) > 1)) {
+        const i = z * side + x;
+        core.flags[i] = core.flags[i]! | COLUMN_FLAG.steep;
+      }
+    }
   }
   return core;
 };
