@@ -969,11 +969,11 @@ function crossingCheckpoint(
         ],
       };
       bytes = DeltaSession.serialize(doc);
-      sessionStorage.setItem(storageKey, JSON.stringify([...bytes]));
+      localStorage.setItem(storageKey, JSON.stringify([...bytes]));
       return true;
     },
     restore() {
-      const stored = sessionStorage.getItem(storageKey);
+      const stored = localStorage.getItem(storageKey);
       if (!bytes && stored) bytes = Uint8Array.from(JSON.parse(stored));
       if (!bytes) return;
       let doc: DeltaDocument;
@@ -1015,6 +1015,7 @@ class CrossingGame {
   pending = false;
   aim = false;
   loaded = false;
+  impact?: CombatContact;
   walking = false;
   enabled = false;
   last?: EntityFrame;
@@ -1279,6 +1280,13 @@ class CrossingGame {
       this.held?.play(this.c.draw);
     } else if (!this.ride.riding && !this.walking) this.player.stop();
   }
+  onContact(h: CombatContact) {
+    if (h.target?.id === crossingTarget.id) {
+      this.impact = h;
+      this.target.play(this.c.aim);
+    }
+    this.message = h.region + ' @ ' + h.point.map((n) => n.toFixed(2)).join(', ');
+  }
   fight() {
     const start = (this.tick - 1) / rate,
       end = this.tick / rate;
@@ -1348,6 +1356,10 @@ class CrossingGame {
         },
       );
     }
+    if (this.impact && start >= this.impact.time + 0.4) {
+      this.target.stop();
+      this.impact = undefined;
+    }
     let hit: CombatContact | undefined;
     this.combat.step(
       start,
@@ -1359,13 +1371,14 @@ class CrossingGame {
       this.space,
       (h) => {
         hit = h;
-        this.message = h.region + ' @ ' + h.point.map((n) => n.toFixed(2)).join(', ');
+        this.onContact(h);
         return false;
       },
     );
     if (!this.enabled) return;
+    hit ??= this.impact;
     const ride = this.ride,
-      viewAim = this.aim,
+      viewAim = this.aim && this.loaded,
       config = this.c,
       wall = this.wallSamples();
     const support = !ride.riding && this.motion.groundId;

@@ -47,6 +47,7 @@ struct Route {
     walking: bool,
     aiming: bool,
     loaded: bool,
+    impact: Option<(u64, V, V)>,
     inspect: bool,
     previous: Option<Frame>,
     ride: Option<Driver>,
@@ -119,6 +120,7 @@ pub(super) fn install(app: &mut App, data: Harbor) {
             walking: false,
             aiming: false,
             loaded: false,
+            impact: None,
             inspect: false,
             previous: None,
             ride: None,
@@ -867,13 +869,28 @@ impl Route {
                 false,
             );
         }
+        if self.impact.is_some_and(|(until, ..)| self.tick >= until) {
+            command(w, &ids[2], EntityCommand::Cancel);
+            self.impact = None;
+        }
         let mut hit = None;
+        let mut struck = false;
         w.resource_mut::<Combat>()
             .step(start, end, &bodies, Some(reader), |h| {
                 info!("Hit {} at {:?}", h.region, h.point);
+                struck = h
+                    .target
+                    .as_ref()
+                    .is_some_and(|target| target.key == ids[2].key && target.owner == ids[2].owner);
                 hit = Some((h.region.clone(), h.point, h.normal));
                 false
             });
+        if struck && let Some((_, point, normal)) = &hit {
+            command(w, &ids[2], EntityCommand::Play(EntityAction::new(&c.aim)));
+            self.impact = Some((self.tick + 20, *point, *normal));
+        } else if let Some((_, point, normal)) = self.impact {
+            hit.get_or_insert((hurt.region.clone(), point, normal));
+        }
         if !self.inspect {
             self.debug.dispose(w);
             return;
@@ -980,7 +997,7 @@ impl Route {
             if let Some(s) = attack {
                 out.push((&c.muzzle, GameplaySample::Socket(s.current)));
                 out.push((&c.release, GameplaySample::Attack(s)));
-                if aim {
+                if aim && self.loaded {
                     out.push((&c.release, GameplaySample::Sweep(&cast)))
                 }
             }
