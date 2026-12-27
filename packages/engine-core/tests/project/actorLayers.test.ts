@@ -133,11 +133,7 @@ for (const sequence of [...frames, ...[30, 60, 120, 144].map((hz) => Array(hz).f
     interaction: () => true,
     window: () => false,
   };
-  const entities = [a, b].map((instance) => ({
-    id: instance.id,
-    asset: model.id,
-    frame: sim.state(instance)!.current,
-  }));
+  const entities = sim.settled(() => model.id)!;
   const cut: DeltaDocument = {
     ...head,
     period,
@@ -152,7 +148,16 @@ for (const sequence of [...frames, ...[30, 60, 120, 144].map((hz) => Array(hz).f
   const bytes = DeltaSession.serialize(cut);
   const validate = (doc: DeltaDocument) => DeltaSession.validate(DeltaSession.serialize(doc), base);
   assert.deepEqual(DeltaSession.serialize({ ...cut, entities: [...entities].reverse() }), bytes);
-  assert.equal(DeltaSession.validate(bytes, base).tick, sim.tick);
+  const saved = DeltaSession.validate(bytes, base),
+    restored = new EntitySimulation(period),
+    trace: string[] = [];
+  for (const { id } of saved.entities)
+    restored.ready(restored.spawn(id), { actor: spawn(root.clone()) });
+  restored.onCue(({ eventId, edge }) => trace.push(eventId + ':' + edge));
+  assert.ok(restored.hydrate(saved.entities, saved.tick));
+  restored.advance(2 * period);
+  assert.deepEqual([restored.tick, ...trace], [sim.tick + 2, 'a:close', 'b:open', 'p:point']);
+  restored.dispose();
   assert.throws(() => DeltaSession.validate(bytes.slice(0, -1), base));
   assert.throws(() => new DeltaSession(sim, () => undefined).snapshot(base), /busy/);
   const linked = (parent: string) => ({
@@ -164,7 +169,7 @@ for (const sequence of [...frames, ...[30, 60, 120, 144].map((hz) => Array(hz).f
     { baseDigest: 'b'.repeat(64) },
     { entities: [...entities, entities[0]!] },
     { entities: [linked('missing')] },
-    { entities: [linked(a.id)] },
+    { entities: [linked(entities[0]!.id)] },
     { period: NaN },
   ])
     assert.throws(() => validate({ ...cut, ...bad }));

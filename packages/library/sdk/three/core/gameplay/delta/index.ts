@@ -11,7 +11,7 @@ import type { Mounts } from '../mount';
 import type { Combat } from '../combat';
 import type { BlockCommand, BlockEdit } from '../../../../spec/gameplay/edits';
 import type { RegionalRevision } from '../../../../spec/regionalIndex';
-import { deltaRequire, encodeDelta, decodeDelta, sameDeltaEntity } from './codec';
+import { deltaRequire, encodeDelta, decodeDelta, sameDeltaEntity, copyDelta } from './codec';
 
 function deltaCompare(a: string, b: string) {
   for (let i = 0; i < a.length && i < b.length;) {
@@ -43,11 +43,22 @@ function deltaCanonical(doc: DeltaDocument, sort: boolean) {
     deltaOrder(w.features, deltaCompare, sort);
   }
 }
+function deltaFrameValid({
+  frame: {
+    basis: [x, y, z],
+  },
+}: DeltaEntity) {
+  const d =
+    x[0] * (y[1] * z[2] - y[2] * z[1]) -
+    y[0] * (x[1] * z[2] - x[2] * z[1]) +
+    z[0] * (x[1] * y[2] - x[2] * y[1]);
+  return Number.isFinite(Math.fround(d)) && Math.fround(d) !== 0;
+}
 function deltaResolve(actors: Map<string, DeltaEntity>, base: DeltaBase) {
   const ordered: DeltaEntity[] = [],
     done = new Set<string>(),
     ports = new Set<string>();
-  for (const row of actors.values()) {
+  for (const row of [...actors.values()].sort(deltaById)) {
     const chain: DeltaEntity[] = [];
     let node: DeltaEntity | undefined = row;
     while (node && !done.has(node.id)) {
@@ -61,7 +72,7 @@ function deltaResolve(actors: Map<string, DeltaEntity>, base: DeltaBase) {
         ports.add(key);
         if (link.role === 'equipment') deltaRequire(link.velocity.every((x) => x === 0));
       }
-      deltaRequire(base.entity(node, parent));
+      deltaRequire(deltaFrameValid(node) && base.entity(node, parent));
       node = parent;
     }
     if (node) deltaRequire(!chain.includes(node));
@@ -218,7 +229,7 @@ export function captureDelta(
     baseDigest,
     revision,
     tick,
-    period,
+    period: Math.round(period * 1e9) / 1e9,
     cells: blocks.cells(),
     removed,
     entities: changed,
@@ -250,13 +261,13 @@ export class DeltaSession<T> {
     deltaRequire(!this.restoring, 'busy');
     const cut = this.read(this.live);
     deltaRequire(cut, 'busy');
-    const doc = decodeDelta(encodeDelta(cut));
+    const doc = copyDelta(cut);
     deltaCanonical(doc, true);
     deltaCheck(doc, base);
     return doc;
   }
   static serialize(document: DeltaDocument) {
-    const doc = decodeDelta(encodeDelta(document));
+    const doc = copyDelta(document);
     deltaCanonical(doc, true);
     return encodeDelta(doc);
   }

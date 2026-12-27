@@ -210,6 +210,12 @@ const deltaRow = deltaRecord<DeltaDocument>({
   ),
 });
 const deltaMagic = 0x44584641;
+/** A bounded owned copy in field order. Reuse the writer's checked traversal. */
+export function copyDelta(doc: DeltaDocument) {
+  const s = new DeltaStream();
+  s.take(5);
+  return deltaRow(s, doc);
+}
 export function encodeDelta(doc: DeltaDocument) {
   const s = new DeltaStream();
   s.number(4, deltaMagic);

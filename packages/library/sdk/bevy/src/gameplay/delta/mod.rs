@@ -77,6 +77,14 @@ impl DeltaDocument {
                     .bytes()
                     .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
         )?;
+        self.check_order()?;
+        require(self.revision > 0 || self.cells.is_empty())?;
+        for c in &self.cells {
+            require(c.before != c.after && base.cell(c))?;
+        }
+        self.resolve(base, end)
+    }
+    fn check_order(&self) -> Check<()> {
         ordered(&self.cells, |c| &c.cell)?;
         ordered(&self.removed, |s| s)?;
         ordered(&self.entities, |e| &e.id)?;
@@ -87,10 +95,13 @@ impl DeltaDocument {
                 .windows(2)
                 .all(|w| window_order(&w[0], &w[1]).is_lt()),
         )?;
-        require(self.revision > 0 || self.cells.is_empty())?;
-        for c in &self.cells {
-            require(c.before != c.after && base.cell(c))?;
+        for w in &self.windows {
+            ordered(&w.targets, |s| s)?;
+            ordered(&w.features, |s| s)?;
         }
+        Ok(())
+    }
+    fn resolve<'a>(&'a self, base: &'a impl DeltaBase, end: f64) -> Check<Vec<&'a DeltaEntity>> {
         let mut actors: BTreeMap<_, _> = base.entities().iter().collect();
         for id in &self.removed {
             require(actors.remove(id).is_some())?;
@@ -111,8 +122,6 @@ impl DeltaDocument {
             require(s.sequence > 0 && actors.contains_key(&s.id))?;
         }
         for w in &self.windows {
-            ordered(&w.targets, |s| s)?;
-            ordered(&w.features, |s| s)?;
             let owner = actors.get(&w.id).ok_or(DeltaError::Invalid)?;
             require(w.start >= 0. && w.start <= end && base.window(w, owner))?;
             require(w.targets.iter().all(|id| actors.contains_key(id)))?;
@@ -143,7 +152,9 @@ impl DeltaDocument {
                 } else {
                     None
                 };
-                require(base.entity(node, parent))?;
+                let determinant =
+                    bevy::math::DMat3::from_cols_array_2d(&node.frame.basis).determinant() as f32;
+                require(determinant.is_finite() && determinant != 0. && base.entity(node, parent))?;
                 let Some(p) = parent else { break };
                 require(!done.contains(&p.id) || !path.iter().any(|e| e.id == p.id))?;
                 node = p;
@@ -156,6 +167,7 @@ impl DeltaDocument {
     pub fn serialize(&self) -> Check<Vec<u8>> {
         let mut doc = codec::decode(&codec::encode(self)?)?;
         doc.canonical();
+        doc.check_order()?;
         codec::encode(&doc)
     }
     /// Reject noncanonical bytes before any native publication.
