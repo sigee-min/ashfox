@@ -146,7 +146,8 @@ struct MaterialExtras {
     ashfox_backing_room: Option<String>,
     ashfox_water: Option<WaterInput>,
     ashfox_array: Option<String>,
-    ashfox_flora: Option<serde::de::IgnoredAny>,
+    #[serde(flatten)]
+    flora: crate::layers::Flora,
     ashfox_emission_only: Option<EmissionOnly>,
 }
 
@@ -159,7 +160,7 @@ struct WaterInput {
 enum Surface<'a> {
     Water(Option<usize>),
     Glass,
-    Layered(&'a AshfoxLayerArrays),
+    Layered(&'a AshfoxLayerArrays, bevy::math::Vec4),
     WetSolid(Option<EmissionOnly>),
     Standard,
 }
@@ -178,9 +179,9 @@ impl MaterialExtras {
         } else if let Some(arrays) =
             arrays.filter(|_| self.ashfox_array.as_deref() == Some("archetype"))
         {
-            Surface::Layered(arrays)
+            Surface::Layered(arrays, self.flora.params())
         } else if !vegetation
-            && self.ashfox_flora.is_none()
+            && !self.flora.present()
             && self.ashfox_array.is_none()
             && matches!(alpha, AlphaMode::Opaque | AlphaMode::Mask(_))
         {
@@ -841,6 +842,10 @@ pub(crate) fn finish_render_plugin(app: &mut App) {
             (&GLASS_EXT_SHADER_HANDLE, build_glass_extension_shader),
             (&WET_EXT_SHADER_HANDLE, build_wet_extension_shader),
             (
+                &crate::wet_material::FLORA_VERTEX,
+                crate::wet_material::build_flora_vertex,
+            ),
+            (
                 &crate::wet_material::WET_PREPASS_SHADER_HANDLE,
                 crate::wet_material::build_wet_prepass_shader,
             ),
@@ -1355,15 +1360,17 @@ fn on_world_instance_ready(
             None => mat_comp_opt.and_then(|m| std_materials.get(&m.0).cloned()),
         };
         match extras.surface(alpha, vegetation, arrays) {
-            Surface::Layered(arrays) => {
+            Surface::Layered(arrays, flora) => {
                 if let Some(base) = build() {
-                    let ck =
-                        MaterialCacheKey::Layered(root.key.clone(), layered_look(&base, arrays));
+                    let ck = MaterialCacheKey::Layered(
+                        root.key.clone(),
+                        layered_look(&base, arrays, flora),
+                    );
                     let handle =
                         cache.get_or_insert_layered(ck, &mut wet_materials, &mut stats, || {
                             let mut params = AshfoxWetParams::default();
                             params.apply_state(plan, wet, 0.0);
-                            layered_material(base, arrays, params, plan.emissive.stage_gain)
+                            layered_material(base, arrays, params, plan.emissive.stage_gain, flora)
                         });
                     commands
                         .entity(entity)

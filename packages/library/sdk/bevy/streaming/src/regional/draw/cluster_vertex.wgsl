@@ -1,6 +1,6 @@
 // Each native mesh instance addresses a block of up to 128 clusters of 32 quads.
 // The mesh tag survives CPU batching, GPU compaction and shadow-view culling.
-import bevy_pbr::render::{mesh_functions, view_transformations::position_world_to_clip};
+import bevy_pbr::render::{mesh_functions, mesh_view_bindings::globals, view_transformations::position_world_to_clip};
 @if(PREPASS_PIPELINE)
 import bevy_pbr::prepass::io::VertexOutput;
 @else
@@ -39,11 +39,12 @@ fn vertex(@builtin(instance_index) instance: u32, @location(0) ordinal: vec3<f32
     var model = mesh_functions::get_world_from_local(instance);
     model[3] += origin;
     let local = vec4<f32>(rotation * v.position.xyz + row.at.xyz, 1.0);
-    out.world_position = mesh_functions::mesh_position_local_to_world(model, local);
+    let sway = abs(v.tangent.w) - 1.0;
+    out.world_position = flora_position(model, local, sway, globals.time);
     out.position = position_world_to_clip(out.world_position.xyz);
     @if(!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS) {
         out.world_normal = mesh_functions::mesh_normal_local_to_world(rotation * v.normal.xyz, instance);
-        out.world_tangent = mesh_functions::mesh_tangent_local_to_world(model, vec4<f32>(rotation * v.tangent.xyz, v.tangent.w), instance);
+        out.world_tangent = mesh_functions::mesh_tangent_local_to_world(model, vec4<f32>(rotation * v.tangent.xyz, sign(v.tangent.w)), instance);
     }
     out.uv = vec2<f32>(v.position.w, v.normal.w);
     out.color = v.color;
@@ -55,7 +56,7 @@ fn vertex(@builtin(instance_index) instance: u32, @location(0) ordinal: vec3<f32
     @if(PREPASS_PIPELINE && MOTION_VECTOR_PREPASS) {
         var previous = mesh_functions::get_previous_world_from_local(instance);
         previous[3] += origin;
-        out.previous_world_position = mesh_functions::mesh_position_local_to_world(previous, local);
+        out.previous_world_position = flora_position(previous, local, sway, globals.time - globals.delta_time);
     }
     @if(VERTEX_OUTPUT_INSTANCE_INDEX)
     out.instance_index = instance;

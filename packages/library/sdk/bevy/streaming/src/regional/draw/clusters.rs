@@ -41,7 +41,7 @@ const SHADER: Handle<Shader> = uuid_handle!("bc9982c1-d423-48c9-bfb1-f797103eda2
 
 pub(super) fn install(app: &mut App) {
     let source = Shader::from_wesl(
-        include_str!("cluster_vertex.wgsl"),
+        ashfox_bevy_look::wet_material::flora_vertex_shader(include_str!("cluster_vertex.wgsl")),
         "ashfox_regional_cluster.wesl",
     );
     app.world_mut()
@@ -155,6 +155,7 @@ fn material(
             uv_scale: arrays.uv_scale,
             glow_from: arrays.glow_from,
             glow_gain: 1.,
+            flora: surface.flora.map(f32::from_bits).into(),
             surfaces: arrays.surfaces,
             ..default()
         },
