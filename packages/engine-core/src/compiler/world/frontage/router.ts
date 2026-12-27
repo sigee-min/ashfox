@@ -77,6 +77,7 @@ export interface RouterWorkspace {
   readonly offStreet: Int32Array;
   /** Cells made public since. */
   readonly opened: number[];
+  approach?: Approach;
   readonly marks: Uint8Array; // a bit per lie a street runs along here, and CENTRE
   readonly maxCutFill: number;
   /** Clear cells between two streets that run side by side. */
@@ -108,6 +109,7 @@ interface Seg {
   /** Most that the ways to a cell from both ends may come to, straight. */
   readonly longest: number;
   readonly banned: Set<number>;
+  field?: Approach;
   budget: number;
   clipped: boolean;
 }
@@ -152,6 +154,8 @@ const searchSpace = (grid: UsableGrid, bend: number) => {
     steps: new Map<number, StepCache>(),
     stamp: new Uint32Array(count),
     checked: new Uint32Array(total),
+    settled: new Uint32Array(total),
+    costToGoal: new Int32Array(total),
     estimate: new Int32Array(total),
     remaining: new Int32Array(total),
     barred: new Uint8Array(total),
@@ -363,10 +367,12 @@ export const stampStreet = (
       grid.water.map((wet, i) => (pubState[i] ? wet : 0)),
     );
   for (const c of line) marks[gridIndex(grid, c.x, c.z)]! |= CENTRE;
+  ws.approach = undefined;
   markRuns(ws, line, width);
   return true;
 };
 export const stampPlaza = (ws: RouterWorkspace, bounds: Bounds2, y: number): void => {
+  ws.approach = undefined;
   for (let z = bounds.minZ; z <= bounds.maxZ; z += 1) {
     for (let x = bounds.minX; x <= bounds.maxX; x += 1) publish(ws, x, z, 2, y);
   }
@@ -377,9 +383,16 @@ const checkEntry = (s: Seg, i: number, x: number, z: number) => {
   const cell = { x, z };
   ws.search.checked[i] = ws.search.curStamp;
   ws.search.banks[i] = 0;
-  ws.search.estimate[i] = leastCost(s, cell, i);
-  ws.search.remaining[i] = remainingCost(s, cell, i);
-  if (s.banned.has(i) || distance(s.start, cell) + distance(cell, s.goal) > s.longest) {
+  if (s.field) {
+    ws.search.estimate[i] = leastCost(s, cell, i);
+    const bound = ws.search.settled[i] === s.field.stamp ? ws.search.costToGoal[i]! : s.field.floor;
+    ws.search.remaining[i] = Math.max(remainingCost(s, cell, i), bound);
+    if (bound === Infinity || distance(s.start, cell) + distance(cell, s.goal) > s.longest) {
+      ws.search.barred[i] = 15;
+      return;
+    }
+  }
+  if (s.banned.has(i)) {
     ws.search.barred[i] = 15;
     return;
   }
@@ -863,20 +876,119 @@ const remainingCost = (s: Seg, from: Cell2, i: number): number => {
   return Math.min(8 * major + 3 * minor, 4 * (major + off) + 2 * minor);
 };
 
-/**
- * Whether any step may end on the goal: asked first, because a search for one that cannot is over
- * only when all the ground has been tried.
- */
-const enterable = (s: Seg): boolean => {
-  const { ws, cache, goal, goalIdx, goalY } = s;
-  checkEntry(s, goalIdx, goal.x, goal.z);
-  return HEADINGS.some((_, nd) => {
-    const lie = lieOf(nd);
-    const at = ensureStep(ws, cache, goal.x, goal.z, lie);
-    if (cache.state[at] !== STEP_OK || ws.search.barred[goalIdx]! & (1 << lie)) return false;
-    if (goalY !== undefined && (cache.lo[at]! > goalY || cache.hi[at]! < goalY)) return false;
-    return !bankBlocks(s, goalIdx, goal.x, goal.z, nd);
-  });
+/** One reverse field per workspace. A new stamp or a rollback discards it.
+ * The reverse search ignores the detour ellipse. Reuse only when the
+ * new start cannot open a previously barred entry in the settled field. */
+interface Approach {
+  readonly goal: number;
+  readonly height: number | undefined;
+  readonly street: StreetClass;
+  readonly start: Cell2;
+  readonly stamp: number;
+  floor: number;
+}
+
+const compatible = (s: Seg, field: Approach): boolean => {
+  if (s.goalIdx !== field.goal || s.street !== field.street || s.goalY !== field.height)
+    return false;
+  if (s.start === field.start) return true;
+  const { start, width, ws } = s;
+  for (let z = start.z - width + 1; z < start.z + width; z += 1) {
+    for (let x = start.x - width + 1; x < start.x + width; x += 1) {
+      if (!inGrid(ws.grid, x, z)) continue;
+      const i = gridIndex(ws.grid, x, z);
+      if (ws.marks[i]! & CENTRE && ws.search.settled[i] === field.stamp) return false;
+    }
+  }
+  return true;
+};
+
+/** Keep the incoming heading but allow turns without a minimum run.
+ * Adjacent cross sections need only admit some pair one tick apart.
+ * Price entry into the forward destination, using its cheapest possible deck
+ * and the minimum rise between the two intervals. */
+const predecessors = (s: Seg, state: number, cost: number): void => {
+  const { ws, cache, goalIdx, goalY } = s;
+  const i = Math.floor(state / 8);
+  const d = state % 8;
+  const { x, z } = cellAt(ws.grid, i);
+  const { dx, dz } = HEADINGS[d]!;
+  if (!inGrid(ws.grid, x - dx, z - dz)) return;
+  const at = allowedStep(s, i, x, z, d, false, state);
+  if (at < 0) return;
+  const lo = cache.lo[at]!;
+  const hi = cache.hi[at]!;
+  if (i === goalIdx && goalY !== undefined && (lo > goalY || hi < goalY)) return;
+  const prev = gridIndex(ws.grid, x - dx, z - dz);
+  const bridge = cache.state[at] === STEP_BRIDGE;
+  const deck = bridge ? lo : Math.max(lo, Math.min(hi, ws.grid.heightTicks[i]!));
+  const approach = (heading: number) => {
+    const from = ensureStep(ws, cache, x - dx, z - dz, lieOf(heading));
+    if (cache.state[from] === STEP_BAD) return;
+    const rise = Math.max(0, lo - cache.hi[from]!, cache.lo[from]! - hi);
+    if (rise > 1) return;
+    const length = d % 2 === 0 ? 1 : DIAGONAL;
+    const bed = bridge ? cache.bed[at]! : undefined;
+    const g = cost + stepCost(s, i, length, deck, rise, heading === d ? 0 : 1, bed);
+    const st = prev * 8 + heading;
+    const { search } = ws;
+    if (search.stamp[st] === search.curStamp && g >= search.bestDist[st]!) return;
+    search.stamp[st] = search.curStamp;
+    search.bestDist[st] = g;
+    push(ws, st, 0, 0, 0);
+  };
+  if (!bridge && cache.state[ensureStep(ws, cache, x - dx, z - dz, TURN)] === STEP_OK) {
+    approach((d + 1) % 8);
+    approach((d + 7) % 8);
+  }
+  approach(d);
+};
+
+/** Dijkstra settles the cheapest arrival over all headings first. Unsettled
+ * cells cost at least the frontier minimum, infinity only on exhaustion.
+ * Reuse the forward heap and stamps before the first widening pass. */
+const approaches = (s: Seg, origin: number): Approach => {
+  const { ws, street, goalIdx: goal, goalY: height } = s;
+  const { search, approach } = ws;
+  if (!s.banned.size && approach && compatible(s, approach)) return approach;
+  search.curStamp += 1;
+  const field: Approach = {
+    start: s.start,
+    goal,
+    height,
+    street,
+    stamp: search.curStamp,
+    floor: Infinity,
+  };
+  ws.approach = s.banned.size ? undefined : field;
+  const span = Math.max(Math.abs(s.start.x - s.goal.x), Math.abs(s.start.z - s.goal.z));
+  // Two headings per cell of the endpoint square, plus the eight neighbours
+  // in every heading. This caps preprocessing only, never the legal search.
+  const limit = Math.min(ws.marks.length * 2, 2 * span * span + 64);
+  search.heapSize = 0;
+  for (let d = 0; d < 8; d += 1) {
+    const st = goal * 8 + d;
+    search.stamp[st] = search.curStamp;
+    search.bestDist[st] = 0;
+    push(ws, st, 0, 0, 0);
+  }
+  for (let count = 0; search.heapSize; count += 1) {
+    const cost = search.heapData[1]!;
+    const state = search.heapData[2]!;
+    const i = Math.floor(state / 8);
+    if (i === origin || count === limit) {
+      field.floor = cost;
+      break;
+    }
+    hPop(ws);
+    if (cost !== search.bestDist[state]) continue;
+    if (search.settled[i] !== field.stamp) {
+      search.settled[i] = field.stamp;
+      search.costToGoal[i] = cost;
+    }
+    predecessors(s, state, cost);
+  }
+  return field;
 };
 
 /** Widen the cost corridor from a few bends to a detour, then the full legal grid.
@@ -885,7 +997,11 @@ const search = (s: Seg, startY?: number): number => {
   const { ws, start, street } = s;
   ws.spent.routes += 1;
   settle(ws);
-  const lower = remainingCost(s, start, gridIndex(ws.grid, start.x, start.z));
+  const origin = gridIndex(ws.grid, start.x, start.z);
+  s.field = undefined;
+  s.field = approaches(s, origin);
+  if (ws.search.settled[origin] !== s.field.stamp && s.field.floor === Infinity) return -1;
+  const lower = remainingCost(s, start, origin);
   const turns = BLOCK * (street.turnCost + 2);
   for (const extra of [turns, 4 * turns + Math.ceil(lower / 8), Infinity]) {
     s.budget = lower + extra;
@@ -900,7 +1016,6 @@ const searchWithin = (s: Seg, startY?: number): number => {
   ws.search.curStamp += 1;
   ws.search.heapSize = 0;
   const sIdx = gridIndex(ws.grid, start.x, start.z);
-  if (sIdx !== s.goalIdx && !enterable(s)) return -1;
   checkEntry(s, sIdx, start.x, start.z);
   const h0 = ws.search.estimate[sIdx]!;
   for (let d = 0; d < 8; d += 1) {

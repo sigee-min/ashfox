@@ -31,11 +31,19 @@ const run = async (): Promise<void> => {
   checkTown(4);
   // A way that has to cross water needs the pier its path permits; the deck shows that surface.
   const far = TOWN.slice(TOWN.indexOf('  zone w')).replace('at = (-55b, 40b)', 'at = (0b, 0b)');
-  const piered = regional.planRegionalWorld(
-    inputOf(1, far.replace('to = b;', 'to = b; pier = k.coped;'), 'k.lane', 'strait'),
-  );
+  const crossing = () =>
+    regional.planRegionalWorld(
+      inputOf(1, far.replace('to = b;', 'to = b; pier = k.coped;'), 'k.lane', 'strait'),
+    );
+  const piered = crossing();
   assert.ok(piered.ok);
   const laidOver = tilesOf(piered.plan).flatMap((tile) => tile.ground);
+  const replay = crossing();
+  assert.ok(replay.ok);
+  assert.deepEqual(
+    tilesOf(replay.plan).flatMap((tile) => tile.ground),
+    laidOver,
+  );
   const deck = laidOver.filter((cell) => cell.surface === 'bridge');
   assert.ok(deck.length > 0 && deck.every((cell) => cell.paving?.endsWith('coped')), 'no deck');
   // What a street and a square carry stands beside them, and a run ends in a post.

@@ -445,6 +445,12 @@ const cases: Case[] = [
     of('medium', town),
     (r) => r.effort.expansions < wide.usable.length,
   ],
+  [
+    'a cliff isolates the edge without a search across the plain',
+    g((x, z) => [1, Math.abs(x) > 20 && Math.abs(z) < 4 ? 12 : 0]),
+    of('medium', town),
+    (r) => r.effort.expansions < g0.usable.length && r.edges[0]!.centerline.at(-1)!.x === 6,
+  ],
   ['no parallel way', g0, of('medium', way), (r) => reach(r, 'l') >= 8],
   [
     'no room',
