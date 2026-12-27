@@ -349,7 +349,9 @@ fn regional_vectors_take_memory_in_one_order() {
         l.0.push((e.key.x, e.key.z));
     });
     a.world_mut().resource_mut::<NextState<_>>().set(Ph::Active);
-    let _eye = a.world_mut().spawn(Fo).id();
+    let eye = a.world_mut().spawn(Fo).id();
+    // Hold back refinement until collision has failed.
+    a.world_mut().resource_mut::<AshfoxRegionalConfig>().reach = 0;
     let key = AssetKey::new("w").unwrap();
     let mut world = AshfoxRegionalWorld {
         key: key.clone(),
@@ -373,15 +375,20 @@ fn regional_vectors_take_memory_in_one_order() {
             rs::<AshfoxRegionalState>(a).error()
         );
     };
+    let expect_failure = |a: &mut App, reason: &str| {
+        until(a, &|a| rs::<AshfoxRegionalState>(a).error().is_some());
+        let error = rs::<AshfoxRegionalState>(a).error().unwrap();
+        assert!(error.contains(reason), "{error}");
+    };
+    expect_failure(&mut a, "spatial");
+    assert!(rs::<Log>(&a).0.is_empty());
+    a.world_mut().resource_mut::<AshfoxRegionalConfig>().reach = 6;
     until(&mut a, &|a| !rs::<Log>(a).0.is_empty());
     assert_eq!(rs::<AshfoxRegionalState>(&a).shown_tiles().len(), 2);
-    until(&mut a, &|a| rs::<AshfoxRegionalState>(a).error().is_some());
-    assert!(
-        rs::<AshfoxRegionalState>(&a)
-            .error()
-            .unwrap()
-            .contains("spatial")
-    );
+    // Outside the bounds, refinement can fail before collision starts.
+    a.world_mut()
+        .entity_mut(eye)
+        .insert(CellLocalOffset(-bevy::math::DVec3::X));
     publish("second", &header, &lines);
     let server = rs::<AssetServer>(&a).clone();
     a.world_mut().resource_mut::<Tr>().reload(&server, &key);
@@ -393,9 +400,16 @@ fn regional_vectors_take_memory_in_one_order() {
         );
         revision(a).as_deref() == Some("second")
     });
+    assert_eq!(rs::<AshfoxRegionalState>(&a).error(), None);
+    a.world_mut().resource_mut::<Log>().0.clear();
+    until(&mut a, &|a| !rs::<Log>(a).0.is_empty());
+    a.world_mut()
+        .entity_mut(eye)
+        .insert(CellLocalOffset(bevy::math::DVec3::ZERO));
+    expect_failure(&mut a, "spatial");
     world.sha256 = Some(scene.clone());
     a.insert_resource(world.clone());
-    until(&mut a, &|a| rs::<AshfoxRegionalState>(a).error().is_some());
+    expect_failure(&mut a, "manifest");
     assert_eq!(revision(&a).as_deref(), Some("second"));
     let held = a.world_mut().query::<&AshfoxTile>().iter(a.world()).count();
     assert_eq!(held, 2);
@@ -519,7 +533,7 @@ fn regional_vectors_take_memory_in_one_order() {
             far: 18.,
             ..Default::default()
         };
-        a.world_mut().entity_mut(_eye).insert((
+        a.world_mut().entity_mut(eye).insert((
             bevy::camera::Projection::Perspective(lens),
             CellLocalOffset(bevy::math::DVec3::new(2.5, 0., 31.)),
         ));

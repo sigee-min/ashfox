@@ -354,6 +354,7 @@ fn follow_request(
                 return;
             }
             state.drop_next(&mut commands);
+            state.error = None;
             let shown = state.open.as_ref();
             if shown.is_some_and(|o| o.source.is(current, &found.name)) {
                 return;
@@ -530,11 +531,13 @@ fn drive_regional_world(
         commands.trigger(AshfoxTileShown { key });
     }
     if let Some(why) = &open.failure {
-        if state.error.as_ref() != Some(why) {
-            state.error = Some(why.clone());
-            commands.trigger(AshfoxRegionalWorldFailed {
-                message: why.clone(),
-            });
+        // The retained cover cannot answer a pending or failed replacement request.
+        if state.error.is_none()
+            && state.next.is_none()
+            && state.load.as_ref().is_some_and(|load| load.taken != 0)
+        {
+            let message = why.clone();
+            state.fail(&mut commands, message);
         }
         return;
     }
