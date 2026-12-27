@@ -1,4 +1,4 @@
-/** The level faces of a tile, merged into rectangles of equal faces: ground, roofs and water. */
+/** Level ground and roofs merge into rectangles. Water shares the displaced grid. */
 import { CLASSES } from './bake';
 import { columnAt } from './columns';
 import { lightClass, maxRunOf, solidFace, headingOf, waterSlot } from './faces';
@@ -7,7 +7,7 @@ import { flagsAt, type LocalVolume } from './volume';
 import { packWaterDepth } from '../worldBuffer';
 import { WATER_OCEAN } from '../../../../../compiler/world/regions';
 import { CELL_FLAG, COLUMN_FLAG, NO_WATER } from './types';
-import type { Columns } from './types';
+import type { Columns, WaterRim } from './types';
 
 const NONE = -1;
 /** Light lost per neighbour that touches a corner. */
@@ -155,28 +155,26 @@ const emitCovers = (mesh: TileMesh, columns: Columns, facing: Facing): void => {
 
 /** Sample the four incident columns, including the neighbour tile. Only a lower wet
  * column draws a current. */
-const waterCorner = (columns: Columns, x: number, z: number, level: number) => {
-  const { pad, side } = columns;
+const waterCorner = (columns: Columns, x: number, z: number, level: number, rim?: WaterRim) => {
+  const { side } = columns;
+  const edge = rim && (x === 0 || z === 0 || x === side || z === side) ? rim : undefined;
+  const pad = edge ? 1 : columns.pad;
   let depth = 0,
-    count = 0,
     dx = 0,
     dz = 0;
   for (const [sx, sz] of CORNERS) {
     const u = x + (sx - 1) / 2,
       v = z + (sz - 1) / 2;
-    if (u < -pad || v < -pad || u >= side + pad || v >= side + pad) continue;
-    const i = columnAt(columns, u, v);
-    const water = columns.water[i]!;
-    const bed = columns.ground[i]!;
-    if (water === level) {
-      depth += level - bed;
-      count++;
-    } else if (water !== NO_WATER && water < level) {
+    const i = (v + pad) * (side + 2 * pad) + u + pad;
+    const water = (edge ? edge.waterLevels : columns.water)[i]!;
+    const bed = (edge ? edge.heights : columns.ground)[i]!;
+    depth += Math.max(0, level - bed);
+    if (water > bed && water < level) {
       dx += sx * (level - water);
       dz += sz * (level - water);
     }
   }
-  return { ticks: depth / count, heading: headingOf(dx, dz) };
+  return { ticks: depth / CORNERS.length, heading: headingOf(dx, dz) };
 };
 
 /** Distance to the nearest solid at the surface, bounded by the bed and the
@@ -209,7 +207,7 @@ const emitWater = (mesh: TileMesh, columns: Columns, volume?: LocalVolume): void
     if (known !== undefined) return known;
     const index = water.positions.length / 3;
     vertices.set(key, index);
-    const { ticks, heading } = waterCorner(columns, x, z, level);
+    const { ticks, heading } = waterCorner(columns, x, z, level, spec.rim);
     const depth = (ticks * spec.blockMeters) / 2;
     water.positions.push(
       (x - side / 2) * step,

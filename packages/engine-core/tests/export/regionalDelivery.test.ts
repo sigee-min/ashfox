@@ -1737,7 +1737,7 @@ const run = async (root: string): Promise<void> => {
   );
   assert.ok(extent.max[1] > rootTick * 0.5 * header.blockMeters, 'the roots set the top');
   const [terrain, far] = [normalizeTerrain(plan.terrain), 4096];
-  const sample = exteriorSampler(terrain, plan.summary, 2 * far);
+  const { ground: sample } = exteriorSampler(terrain, plan.summary, 2 * far);
   const at = (n: number, g = sample(far, far, Math.ceil(2 ** n / 2), 0, 2 ** n)) =>
     g.heights.filter((_, i) => !g.waterKind[i]);
   const own = (_: number, i: number) =>

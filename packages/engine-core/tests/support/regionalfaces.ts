@@ -99,14 +99,14 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
         named.every((body, i) => body === named[i - (i % 3)]),
         `${key}: a face of two bodies`,
       );
-      if (!tile.level) {
+      {
         const field = (id: number) => readAccessor(doc, bin, id, new Map());
         const depth = field(primitive.attributes._WATER_DEPTH!);
         const cascade = field(primitive.attributes._WATER_CASCADE!);
         mesh.indices.forEach((v, i) => {
           if (mesh.normals[v * 3 + 1]! <= 0) return;
           const point = [...mesh.positions.slice(v * 3, v * 3 + 3)].map((n) => Math.round(n * 2));
-          const id = [named[i], ...point].join();
+          const id = [tile.level, named[i], ...point].join();
           const values = [
             depth[v]!,
             mesh.uv1![v * 2]!,
@@ -119,7 +119,7 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
           for (const axis of [0, 2]) {
             const step = mesh.positions[3 * v + axis]! - mesh.positions[3 * next + axis]!;
             assert.ok(
-              Math.abs(step) <= header.blockMeters + 0.001,
+              Math.abs(step) <= header.blockMeters * 2 ** tile.level + 0.001,
               `${key}: unsupported wave edge ${step}`,
             );
           }

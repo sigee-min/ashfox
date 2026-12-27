@@ -137,6 +137,9 @@ float waveFade(float meters) {
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vec3 wn = normalize(mat3(modelMatrix) * ashfoxNormal(normal));
+  vUv = _water_cascade.y > 0.0
+    ? vec2(dot(wp.xz, vec2(wn.z, -wn.x)), uv.x + uv.y / 64.0)
+    : uv / 64.0;
   vWaterBody = int(floor(uv1.y * 255.0 + 0.5));
   float heading = uv1.x * 6.2831853;
   vec2 flow = uv1.x > 0.0 ? vec2(cos(heading), sin(heading)) : vec2(0.0);
@@ -155,7 +158,6 @@ void main() {
   }
   vWorldPos = wp.xyz;
   vWorldNormal = wn;
-  vUv = uv / 64.0;
   vFlow = flow;
   vDepth = floor(_water_depth) / 64.0;
   vMarine = fract(_water_depth);

@@ -26,6 +26,7 @@ import {
   type RegionalContext,
   type Solid,
 } from './types';
+import type { Exterior } from './exterior';
 import type { WalkedTile } from './walk';
 
 /** Host-owned build inputs. Keep the four sibling reductions along each editable
@@ -33,6 +34,7 @@ import type { WalkedTile } from './walk';
 export interface BlockTileSource {
   readonly header: RegionalHeader;
   readonly context: RegionalContext;
+  readonly rimOf: Exterior['rimOf'];
   readonly cut: (tile: readonly [number, number]) => LeafInput;
   readonly layersFor: EditablePlacement['layersFor'];
 }
@@ -268,7 +270,7 @@ function buildChange(
         .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
       const built = buildParent(
-        { kind: 'parent', level, x, z, children: below },
+        { kind: 'parent', level, x, z, children: below, rim: source.rimOf(level, x, z) },
         context,
         parent(key),
       );

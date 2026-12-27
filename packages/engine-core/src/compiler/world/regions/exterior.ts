@@ -203,13 +203,13 @@ const contourOf = (
 export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary, reach: number) => {
   const rivers = riversBeyond(terrain, s, reach);
   const side = terrain.tileBlocks;
-  return (
+  const paddedAtScale = (
     minX: number,
     minZ: number,
     stride: number,
     shoreBlocks: number,
     column: number,
-  ): RegionGround => {
+  ) => {
     const span = side * stride;
     const tile = { tx: minX / span, tz: minZ / span };
     const [x0, z0] = [minX + (stride >> 1), minZ + (stride >> 1)];
@@ -238,6 +238,22 @@ export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary,
     });
     const local = { ...terrain, landforms };
     const padded = evalPadded(s, local, [], square, buffer, banks, contourOf(local, s, stride));
+    return { tile, x0, z0, margin, band, padded };
+  };
+  const ground = (
+    minX: number,
+    minZ: number,
+    stride: number,
+    shoreBlocks: number,
+    column: number,
+  ): RegionGround => {
+    const { tile, x0, z0, margin, band, padded } = paddedAtScale(
+      minX,
+      minZ,
+      stride,
+      shoreBlocks,
+      column,
+    );
     const cells = side * side;
     const [heights, waterLevelTicks] = [new Int32Array(cells), new Int32Array(cells)];
     const [waterKind, slope] = [new Uint8Array(cells), new Uint16Array(cells)];
@@ -273,4 +289,5 @@ export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary,
       slope,
     };
   };
+  return { ground, paddedAtScale };
 };

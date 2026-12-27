@@ -300,6 +300,7 @@ export const buildParent = (
     soilDepthTicks: context.ground.soilDepthTicks,
     layers: context.layers,
     contact: false,
+    rim: job.rim,
     waterKinds: context.waterKinds,
   };
   const mesh = parentTerrain(`tile_${level}_${x}_${z}`, spec, columns, lights, context, edit);

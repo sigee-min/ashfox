@@ -21,7 +21,7 @@ import { WATER_OCEAN } from '../../../../../compiler/world/regions';
 import type { GreedyMeshBuffers, TerrainMeshBuffers } from '../worldBuffer';
 import { aoQuadUv1 } from '../worldTerrainAo';
 import type { Bake } from './bake';
-import type { RegionalLayers } from './types';
+import type { WaterRim, RegionalLayers } from './types';
 
 export interface MeshSpec {
   /** Blocks per column. */
@@ -35,6 +35,7 @@ export interface MeshSpec {
   readonly layers: RegionalLayers;
   /** Corner contact shade, which needs columns around the tile. */
   readonly contact: boolean;
+  readonly rim?: WaterRim;
   readonly waterKinds: readonly number[];
 }
 
@@ -200,12 +201,12 @@ export const waterFace = (mesh: TileMesh, face: Face, depth: number, kind: numbe
   const normal = NORMALS[face.facing];
   const heading = headingOf(normal[0], normal[2]);
   const slot = waterSlot(mesh, kind);
-  pushQuadFlat(
-    mesh.water,
-    corners,
-    normal,
-    uvs.map((value) => Math.round(value * 64)),
+  // Do not let an arbitrarily wide cascade renormalize the whole tile's
+  // contact distances. Its horizontal texture axis comes from world position.
+  const fallUv = uvs.flatMap((v, i) =>
+    i % 2 ? [Math.floor(v), Math.round(fraction(v) * 64)] : [],
   );
+  pushQuadFlat(mesh.water, corners, normal, fallUv);
   for (let vertex = 0; vertex < 4; vertex += 1) {
     mesh.water.uv1!.push(heading, slot);
     const crest = Number(vertex >= 2);

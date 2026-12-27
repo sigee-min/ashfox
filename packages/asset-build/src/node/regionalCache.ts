@@ -98,6 +98,7 @@ export const cachedTiles = (
               job.level,
               job.x,
               job.z,
+              job.rim,
               job.children.map((child) => identities.get(child.columns) ?? child),
             ],
       ]);

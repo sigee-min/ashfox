@@ -58,7 +58,11 @@ export const exteriorOf = (plan: RegionalPlan, context: RegionalContext, reach: 
     [-1, 0],
     [0, 0],
   ];
-  const sample = exteriorSampler(terrain, plan.summary, 2 ** rootLevel * tileBlocks);
+  const { ground: sample, paddedAtScale } = exteriorSampler(
+    terrain,
+    plan.summary,
+    2 ** rootLevel * tileBlocks,
+  );
 
   /** Whether the tile has four children: every tile nearer to the bounds than half its side. */
   const split = (level: number, x: number, z: number): boolean => {
@@ -81,15 +85,25 @@ export const exteriorOf = (plan: RegionalPlan, context: RegionalContext, reach: 
     const seen = level ? seenFrom(plan, column) : plan;
     return { ...sliceOf(exteriorTile(seen, ground), context), bare: true };
   };
+  // A parent has no neighbouring reductions. Sample the same world-space terrain
+  // for both tiles, including the four columns incident on each boundary vertex.
+  const rimOf = (level: number, x: number, z: number) => {
+    const step = 2 ** level;
+    const span = step * tileBlocks;
+    const {
+      padded: { heights, waterLevels },
+    } = paddedAtScale(x * span, z * span, step, 0, step);
+    return { heights, waterLevels };
+  };
   /** The job of a coarse ring tile, from its four quarters. */
   const jobOf = (level: number, x: number, z: number): RegionalJob => {
     const children = [0, 1, 2, 3].map((at) => {
       const { columns } = slice(2 * x + (at & 1), 2 * z + (at >> 1), level);
       return { columns, lights: [], errorTicks: 0 };
     });
-    return { kind: 'parent', level, x, z, children };
+    return { kind: 'parent', level, x, z, children, rim: rimOf(level, x, z) };
   };
-  return { rootLevel, roots, split, holds, slice, jobOf };
+  return { rootLevel, roots, split, holds, slice, jobOf, rimOf };
 };
 
 export type Exterior = ReturnType<typeof exteriorOf>;
