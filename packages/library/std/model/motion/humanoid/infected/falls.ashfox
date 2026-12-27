@@ -127,7 +127,7 @@ module falls {
       at 1s pose ready linear;
     }
     cue 0.3s event "ground" at pelvis as impact;
-    cue 0.566667s..0.766667s event "recover" as cancel_window;
+    cue 0.566666s..0.766666s event "recover" as cancel_window;
     travel = flight((0,0,0,0,0), (0.1,0,0,0,0), (0.3,0,0,12u,0), (1,0,0,12u,0));
     ik leg_l { foot_lock = 0s..0.1s; foot_lock = 0.3s..1s; }
     ik leg_r { foot_lock = 0s..0.1s; foot_lock = 0.3s..1s; }

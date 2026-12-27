@@ -79,8 +79,8 @@ module horde {
       at 0.766667s pose fold linear;
       at 1s pose ready linear;
     }
-    cue 0.5s..0.566667s event "bash" at right_hand as hit_window;
-    cue 0.766667s..0.966667s event "recover" as cancel_window;
+    cue 0.5s..0.566666s event "bash" at right_hand as hit_window;
+    cue 0.766666s..0.966666s event "recover" as cancel_window;
     cue 0.4s sound "shove_whoosh" at right_hand;
     expression face { at 0s = angry; }
   }
@@ -161,8 +161,8 @@ module horde {
       at 0.533333s pose hang linear;
       at 0.8s pose ready linear;
     }
-    cue 0.3s..0.366667s event "rake" at right_hand as hit_window;
-    cue 0.533333s..0.766667s event "recover" as cancel_window;
+    cue 0.3s..0.366666s event "rake" at right_hand as hit_window;
+    cue 0.533333s..0.766666s event "recover" as cancel_window;
     cue 0.233333s sound "melee_whoosh" at right_hand;
     expression face { at 0s = angry; }
   }
@@ -254,8 +254,8 @@ module horde {
       at 0.633333s pose sink linear;
       at 0.833333s pose ready linear;
     }
-    cue 0.266667s..0.333333s event "hook" at left_hand as hit_window;
-    cue 0.566667s..0.8s event "recover" as cancel_window;
+    cue 0.266666s..0.333333s event "hook" at left_hand as hit_window;
+    cue 0.566666s..0.8s event "recover" as cancel_window;
     cue 0.2s sound "melee_whoosh" at left_hand;
     expression face { at 0s = angry; }
   }
@@ -326,8 +326,8 @@ module horde {
       at 0.566667s pose wrench linear;
       at 0.8s pose ready linear;
     }
-    cue 0.333333s..0.466667s event "snap" at head as hit_window;
-    cue 0.6s..0.766667s event "recover" as cancel_window;
+    cue 0.333333s..0.466666s event "snap" at head as hit_window;
+    cue 0.6s..0.766666s event "recover" as cancel_window;
     cue 0.333333s sound "bite_snap" at head;
     expression face { at 0s = angry; }
   }

@@ -63,7 +63,7 @@ module bounds {
       at 0.3s pose sink linear;
       at 0.433333s pose coil linear;
     }
-    cue 0.066667s..0.4s event "abort" as cancel_window;
+    cue 0.066666s..0.4s event "abort" as cancel_window;
     ik leg_l { foot_lock = 0s..0.433333s; }
     ik leg_r { foot_lock = 0s..0.433333s; }
     cue 0.133333s sound "zombie_groan" at head;
@@ -252,7 +252,7 @@ module bounds {
     }
     cue 0.5s..0.633333s event "pounce_hit" at right_hand as hit_window;
     cue 0.6s event "ground" at pelvis as impact;
-    cue 0.8s..0.966667s event "recover" as cancel_window;
+    cue 0.8s..0.966666s event "recover" as cancel_window;
     travel = flight((0,0,0,0,0), (0.1,0,0,0,0), (0.6,0,0,-32u,0), (1,0,0,-32u,0));
     ik leg_l { foot_lock = 0s..0.1s; foot_lock = 0.6s..1s; }
     ik leg_r { foot_lock = 0s..0.1s; foot_lock = 0.6s..1s; }
@@ -423,8 +423,8 @@ module bounds {
       at 0.833333s pose fold linear;
       at 1s pose ready linear;
     }
-    cue 0.366667s..0.6s event "ram" at right_arm as hit_window;
-    cue 0.733333s..0.966667s event "recover" as cancel_window;
+    cue 0.366666s..0.6s event "ram" at right_arm as hit_window;
+    cue 0.733333s..0.966666s event "recover" as cancel_window;
     travel = flight((0,0,0,0,0), (0.3,0,0,0,0), (0.6,0,0,-24u,0), (1,0,0,-24u,0));
     ik leg_l { foot_lock = 0s..0.3s; foot_lock = 0.6s..1s; }
     ik leg_r { foot_lock = 0s..0.3s; foot_lock = 0.6s..1s; }

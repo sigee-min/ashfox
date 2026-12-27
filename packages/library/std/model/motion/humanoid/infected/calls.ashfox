@@ -105,10 +105,10 @@ module calls {
       at 1.166667s pose ready linear;
     }
     cue 0.5s event "spit" at head as projectile_release;
-    cue 0.866667s..1.133333s event "recover" as cancel_window;
+    cue 0.866666s..1.133333s event "recover" as cancel_window;
     ik leg_l { foot_lock = 0s..1.166667s; }
     ik leg_r { foot_lock = 0s..1.166667s; }
-    cue 0.166667s sound "zombie_groan" at head;
+    cue 0.166666s sound "zombie_groan" at head;
     cue 0.5s sound "throw_whoosh" at head;
     expression face { at 0s = angry; }
   }
@@ -227,8 +227,8 @@ module calls {
       at 1.033333s pose spent linear;
       at 1.4s pose ready linear;
     }
-    cue 0.533333s..0.866667s event "alarm" at head as hit_window;
-    cue 1.066667s..1.366667s event "recover" as cancel_window;
+    cue 0.533333s..0.866666s event "alarm" at head as hit_window;
+    cue 1.066666s..1.366666s event "recover" as cancel_window;
     ik leg_l { foot_lock = 0s..1.4s; }
     ik leg_r { foot_lock = 0s..1.4s; }
     cue 0.533333s sound "zombie_roar" at head;
