@@ -363,6 +363,10 @@ float ashfoxSampleCloudTransmittanceField(
     }
     return 1.0;
   }
+#ifdef ASHFOX_CSM_PCSS
+  // The sun pass bakes the field before opaque draws whenever clouds attenuate sunlight.
+  return 1.0;
+#else
   return ashfoxCloudTransmittance(
     worldPos,
     sunDir,
@@ -376,4 +380,5 @@ float ashfoxSampleCloudTransmittanceField(
     windSpeed,
     4
   );
+#endif
 }
