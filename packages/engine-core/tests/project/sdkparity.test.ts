@@ -922,6 +922,25 @@ registerTest(
             () => { throw new Error('Missing spawn pack accepted'); },
             error => { if (!String(error).includes('0_0_0.pack')) throw error; });
           broken.dispose();
+          const compile = renderer.compile;
+          renderer.compile = function (root, camera, target) {
+            root.traverse(object => {
+              if (object instanceof THREE.InstancedMesh && (!object.count || !object.visible))
+                throw new Error('Empty instance batch compiled before first play');
+            });
+            return compile.call(this, root, camera, target);
+          };
+          let doors;
+          try { doors = await rt.loadWorld('current.json', options); }
+          finally { renderer.compile = compile; }
+          doors.update(0, cam); doors.render(cam);
+          const hall = cam.clone(), links = renderer.info.programs!.length;
+          if (doors.poseLeaf({ placement: 'lot:3:w:3:w/place:homes:-29:-50', leaf: 'door/8/4/10',
+            generation: doors.spatial.revision.generation, expectedRevision: 0, value: 75 }) !== 1) throw Error('Hall door did not open');
+          hall.position.set(-12.5, 7.5, -36.5); hall.lookAt(-12.5, 7.5, -37.5); hall.updateMatrixWorld(true);
+          doors.update(1/60, hall); doors.render(hall);
+          if (renderer.info.programs!.length > links) throw Error('First doorway linked a program: ' + renderer.info.programs!.slice(links).map(p => p.name));
+          doors.dispose();
           const world = await rt.loadWorld('current.json', options);
           const { spatial } = world;
           const origin = [48.5, 30, 60.5];

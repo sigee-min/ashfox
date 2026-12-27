@@ -15,9 +15,9 @@ type LeafShader = Pick<THREE.WebGLProgramParametersWithUniforms, 'vertexShader' 
 function patchLeafVertex(
   shader: LeafShader,
   texture: { value: THREE.DataTexture },
-  count: number,
-  fixed: number,
+  layout: THREE.Vector2,
 ) {
+  shader.uniforms.ashfoxLeafLayout = { value: layout };
   if (shader.uniforms.ashfoxLeafMatrices) {
     shader.uniforms.ashfoxLeafMatrices = texture;
     return;
@@ -27,6 +27,7 @@ function patchLeafVertex(
     `
  attribute vec4 skinIndex;
  uniform highp sampler2D ashfoxLeafMatrices;
+ uniform ivec2 ashfoxLeafLayout;
  mat4 leafMatrix(int slot,mat4 rest){
    rest[0].w=0.0;
    if(slot<0)return rest;
@@ -43,7 +44,8 @@ function patchLeafVertex(
           `
  int leafRow=instanceMatrix[0].w>0.0?int(instanceMatrix[0].w)-1:gl_InstanceID;
  int joint=int(skinIndex.x);
- int leafSlot=joint==${fixed}? -1 : leafRow*${count}+joint-(joint>${fixed}?1:0);
+ int fixedJoint=ashfoxLeafLayout.y;
+ int leafSlot=joint==fixedJoint? -1 : leafRow*ashfoxLeafLayout.x+joint-(joint>fixedJoint?1:0);
  mat4 leafInstance=leafMatrix(leafSlot,instanceMatrix);
  #define instanceMatrix leafInstance
  `,
@@ -60,7 +62,7 @@ export function bindLeafPalette(
   const fixed = [...ids, ''].indexOf('');
   const moving = ids.filter(Boolean);
   const count = moving.length;
-  const suffix = '|leaves' + count + '/' + fixed;
+  const layout = new THREE.Vector2(count, fixed);
   const rows = mesh.instanceMatrix.count * count;
   const data = new Float32Array(rows * 16);
   const texture = new THREE.DataTexture(data, 4, rows, THREE.RGBAFormat, THREE.FloatType);
@@ -86,17 +88,17 @@ export function bindLeafPalette(
     if (leafTextures.has(material)) continue;
     const previous = hooks.read(material);
     hooks.install(material, {
-      cacheKey: () => previous.cacheKey?.call(material) + suffix,
+      cacheKey: () => previous.cacheKey?.call(material) + '|leaves',
       compile(shader, renderer) {
         previous.compile?.call(material, shader, renderer);
-        patchLeafVertex(shader, uniform, count, fixed);
+        patchLeafVertex(shader, uniform, layout);
       },
     });
   }
   const bind = (proxy: THREE.ShaderMaterial) => {
-    patchLeafVertex(proxy, uniform, count, fixed);
+    patchLeafVertex(proxy, uniform, layout);
     const key = proxy.customProgramCacheKey();
-    proxy.customProgramCacheKey = () => key + suffix;
+    proxy.customProgramCacheKey = () => key + '|leaves';
   };
   leafTextures.set(surface, uniform);
   bindGbufferProgram(surface, bind);
