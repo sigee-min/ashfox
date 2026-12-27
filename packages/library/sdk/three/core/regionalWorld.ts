@@ -449,6 +449,7 @@ class RegionalWorld {
     const { min, max } = this.extent;
     const sound = createRegionalSound(options.ambiencePool, world, quality, {
       bounds: { min, max },
+      spatial: this.spatial,
       water: water.meshes,
       inside: ({ x, y, z }) => this.wetExposureAt(x, y, z) <= 0,
     }).then((ambience) => {

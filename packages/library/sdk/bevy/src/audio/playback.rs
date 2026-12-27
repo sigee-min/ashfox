@@ -1,6 +1,16 @@
-use super::{graph::Controls, *};
+use super::{
+    graph::{Controls, Cycles},
+    room::{ReturnBus, RoomReturn},
+    *,
+};
+use crate::foundation::regional::{
+    RegionalRevision,
+    acoustics::{RoomProbe, RoomProgram, RoomState},
+    spatial::{SpatialAllowance, SpatialWorld},
+};
 use crate::{AshfoxAnimationCue, AshfoxGameManifest, CueKind};
 use ashfox_bevy_foundation::{GameAssetEntry, resolve_manifest_relative};
+use bevy::math::DVec3;
 use bevy::{
     asset::LoadState,
     audio::{AddAudioSource, AudioPlugin, DefaultSpatialScale},
@@ -13,7 +23,8 @@ pub struct AshfoxAudioPlugin;
 impl Plugin for AshfoxAudioPlugin {
     fn build(&self, app: &mut App) {
         if app.is_plugin_added::<AudioPlugin>() {
-            app.add_audio_source::<SoundSource>();
+            app.add_audio_source::<SoundSource>()
+                .add_audio_source::<RoomReturn>();
         }
         app.add_systems(
             OnExit(crate::AshfoxWorldPhase::Active),
@@ -38,7 +49,7 @@ impl Plugin for AshfoxAudioPlugin {
             },
         );
         app.add_observer(cue)
-            .add_systems(Last, (advance, admit, mix).chain());
+            .add_systems(Last, (advance, admit, sample_room, mix).chain());
     }
 }
 
@@ -92,6 +103,7 @@ pub struct AshfoxSounds {
     /// Initial seed for animation occurrences.
     pub seed: u32,
     queue: Vec<Sound>,
+    room: ListenerRoom,
 }
 
 impl AshfoxSounds {
@@ -104,6 +116,7 @@ impl AshfoxSounds {
             tick: 0,
             seed: 0,
             queue: default(),
+            room: default(),
         }
     }
     /// Queue in crossing order. Admission precedes the asynchronous audio load.
@@ -192,6 +205,7 @@ struct Playing {
     remaining: f32,
     loading: Option<Handle<AudioSource>>,
     controls: Arc<Controls>,
+    blocked: Option<(bool, f64)>,
 }
 
 fn position(point: Vec3, target: Option<Entity>, transforms: &Query<&GlobalTransform>) -> Vec3 {
@@ -339,6 +353,7 @@ fn admit(
                     remaining: frames as f32 / 48000. / speed,
                     loading,
                     controls: default(),
+                    blocked: None,
                 },
             ));
             voice = Some(id);
@@ -405,16 +420,27 @@ struct Output<'w> {
 }
 
 impl Output<'_> {
-    fn start(&mut self, state: &mut Playing, spatial: bool, mut entity: EntityCommands) -> bool {
+    fn start(
+        &mut self,
+        state: &mut Playing,
+        spatial: bool,
+        room: &mut ListenerRoom,
+        mut entity: EntityCommands,
+    ) -> bool {
         let Some(handle) = &state.loading else {
             return true;
         };
         let Some(input) = self.assets.as_ref().and_then(|a| a.get(handle)) else {
             return !matches!(self.server.load_state(handle.id()), LoadState::Failed(_));
         };
-        let Some(source) =
-            SoundSource::new(input, state.frames, state.repeat, state.controls.clone())
-        else {
+        let Some(source) = SoundSource::new(
+            input,
+            state.frames,
+            state.repeat,
+            state.controls.clone(),
+            room.bus.clone(),
+            &mut room.cycles,
+        ) else {
             return false;
         };
         let handle = self.sources.as_mut().unwrap().add(source);
@@ -431,6 +457,178 @@ impl Output<'_> {
     }
 }
 
+#[derive(Default)]
+struct ListenerRoom {
+    cycles: Cycles,
+    bus: Arc<ReturnBus>,
+    probe: Option<RoomProbe>,
+    revision: Option<RegionalRevision>,
+    program: RoomProgram,
+    state: RoomState,
+    previous: Option<DVec3>,
+    last: f64,
+    valid: Option<f64>,
+    cursor: usize,
+}
+impl ListenerRoom {
+    fn sample(
+        &mut self,
+        world: &SpatialWorld,
+        credit: &mut SpatialAllowance,
+        ear: DVec3,
+        now: f64,
+        regional: Option<&crate::AshfoxRegionalState>,
+    ) -> bool {
+        let revision = world.revision();
+        let replaced = self.revision.as_ref().is_none_or(|r| {
+            r.generation != revision.generation
+                || r.world != revision.world
+                || r.base_digest != revision.base_digest
+        });
+        if replaced {
+            self.program = regional
+                .and_then(|r| r.scene())
+                .and_then(|bytes| RoomProgram::read(bytes).ok())
+                .unwrap_or_default();
+            self.probe = Some(RoomProbe::new(world));
+            self.previous = None;
+        }
+        let jump = self.previous.is_none_or(|p| p.distance(ear) > 8.);
+        let dt = now - self.last;
+        if !jump && dt < 0.1 {
+            return false;
+        }
+        if jump {
+            self.valid = None;
+        }
+        if self.previous.is_none_or(|p| p.distance(ear) >= 0.15) {
+            self.previous = Some(ear);
+        }
+        self.last = now;
+        if self.revision.as_ref() != Some(revision) {
+            self.revision = Some(revision.clone());
+        }
+        let mut state = self.probe.as_mut().unwrap().measure(
+            world,
+            credit,
+            ear,
+            &self.program,
+            regional.and_then(|r| r.index()).map(|i| &i.header),
+        );
+        if state.confidence == 1. {
+            self.valid = Some(now);
+        } else if self.valid.is_some_and(|t| now - t <= 0.25) {
+            self.state.confidence = state.confidence;
+            return true;
+        } else {
+            state.send = 0.;
+        }
+        if !jump {
+            state.smooth(&self.state, dt);
+        }
+        self.bus.set(&state);
+        self.state = state;
+        true
+    }
+}
+#[derive(bevy::ecs::system::SystemParam)]
+struct RoomWorld<'w, 's> {
+    regional: Option<Res<'w, crate::AshfoxRegionalState>>,
+    spatial: Option<Res<'w, SpatialWorld>>,
+    credit: Option<ResMut<'w, SpatialAllowance>>,
+    returns: Option<ResMut<'w, Assets<RoomReturn>>>,
+    outputs: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static AudioPlayer<RoomReturn>,
+            Option<&'static AudioSink>,
+        ),
+    >,
+}
+fn sample_room(
+    scene: Option<ResMut<AshfoxSounds>>,
+    space: Space,
+    time: Res<Time<Virtual>>,
+    mut env: RoomWorld,
+    mut playing: Query<&mut Playing>,
+    mut commands: Commands,
+) {
+    let mut output = false;
+    for (id, handle, sink) in &env.outputs {
+        if scene
+            .as_ref()
+            .zip(env.returns.as_ref())
+            .is_some_and(|(s, assets)| {
+                assets
+                    .get(&handle.0)
+                    .is_some_and(|r| Arc::ptr_eq(&r.0, &s.room.bus))
+            })
+        {
+            output = true;
+            if let Some(sink) = sink
+                && sink.is_paused() != time.is_paused()
+            {
+                if time.is_paused() {
+                    sink.pause()
+                } else {
+                    sink.play()
+                }
+            }
+        } else {
+            commands.entity(id).try_despawn();
+        }
+    }
+    let Some(scene) = scene else { return };
+    let AshfoxSounds { room, pool, .. } = scene.into_inner();
+    if !output && let Some(assets) = env.returns.as_mut() {
+        commands.spawn((
+            AudioPlayer(assets.add(RoomReturn(room.bus.clone()))),
+            PlaybackSettings::DESPAWN,
+        ));
+    }
+    let (Some(world), Some(credit), Some(listener)) = (
+        env.spatial.as_deref(),
+        env.credit.as_deref_mut(),
+        space.listeners.iter().next(),
+    ) else {
+        room.state.send = 0.;
+        room.previous = None;
+        return;
+    };
+    let ear = world.world_point(listener.translation().as_dvec3());
+    let now = time.elapsed_secs_f64();
+    if !room.sample(world, credit, ear, now, env.regional.as_deref()) {
+        return;
+    }
+    let mut remaining = 8;
+    for _ in 0..pool.active.len() {
+        room.cursor = (room.cursor + 1) % pool.active.len();
+        let voice = &pool.active[room.cursor];
+        if voice.layer.category == Bus::UI {
+            continue;
+        }
+        let Ok(mut source) = playing.get_mut(voice.id) else {
+            continue;
+        };
+        let p =
+            world.world_point(position(source.point, source.target, &space.transforms).as_dvec3());
+        if let Some(blocked) = room
+            .probe
+            .as_mut()
+            .unwrap()
+            .obstructed(world, credit, ear, p)
+        {
+            source.blocked = Some((blocked, now));
+        }
+        remaining -= 1;
+        if remaining == 0 {
+            break;
+        }
+    }
+}
+
 fn mix(
     scene: Option<ResMut<AshfoxSounds>>,
     time: Res<Time<Virtual>>,
@@ -439,9 +637,10 @@ fn mix(
     acoustics: Query<&Acoustics>,
     mut commands: Commands,
 ) {
-    let Some(mut scene) = scene else { return };
+    let Some(scene) = scene else { return };
     let scene_tick = scene.tick;
-    let pool = &mut scene.pool;
+    let send = scene.room.state.send as f32;
+    let AshfoxSounds { room, pool, .. } = scene.into_inner();
     let impact = pool.active.iter().any(|v| {
         v.layer.category == Bus::Impact
             && playing.get(v.id).is_ok_and(|(s, ..)| s.loading.is_none())
@@ -455,7 +654,20 @@ fn mix(
         if voice.layer.category == Bus::UI {
             state.controls.dry(level);
         } else {
-            let env = acoustics.get(voice.emitter).copied().unwrap_or_default();
+            let env = acoustics
+                .get(voice.emitter)
+                .copied()
+                .unwrap_or_else(|_| Acoustics {
+                    occlusion: if state
+                        .blocked
+                        .is_some_and(|(b, t)| b && time.elapsed_secs_f64() - t <= 0.25)
+                    {
+                        1.
+                    } else {
+                        0.
+                    },
+                    room: send,
+                });
             state
                 .controls
                 .update(level, voice.distance, env.occlusion, env.room);
@@ -473,6 +685,7 @@ fn mix(
             && !output.start(
                 &mut state,
                 voice.layer.category != Bus::UI,
+                room,
                 commands.entity(voice.id),
             )
         {

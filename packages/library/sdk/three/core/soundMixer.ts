@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { liveRoom } from './roomReturn';
 import {
   IMPACT_VOICE_LIMITS,
   impactAdmission,
@@ -18,7 +19,7 @@ interface SoundHistory {
   bag: ImpactBag;
   ids: ReadonlySet<string>;
 }
-type SoundRoom = (position: THREE.Vector3) => AudioNode;
+type SoundRoom = { direct(position: THREE.Vector3): AudioNode; room?: ReturnType<typeof liveRoom> };
 interface SoundTicket extends ImpactVoice {
   distance: number;
   owner: object;
@@ -35,6 +36,9 @@ class SoundSlot extends THREE.Object3D {
   readonly gain: GainNode;
   readonly filter: BiquadFilterNode;
   readonly panner: PannerNode;
+  private readonly direct: GainNode;
+  private readonly send: GainNode;
+  private detachSend?: () => void;
   private readonly point = new THREE.Vector3();
   private readonly ear = new THREE.Vector3();
   private destination?: AudioNode;
@@ -49,6 +53,8 @@ class SoundSlot extends THREE.Object3D {
     super();
     const ctx = listener.context;
     this.gain = ctx.createGain();
+    this.direct = ctx.createGain();
+    this.send = ctx.createGain();
     this.filter = ctx.createBiquadFilter();
     this.filter.Q.value = -3;
     this.panner = ctx.createPanner();
@@ -66,7 +72,12 @@ class SoundSlot extends THREE.Object3D {
     this.panner.rolloffFactor = bus ? 0 : 1;
     this.panner.panningModel = bus ? 'equalpower' : 'HRTF';
     this.gain.connect(this.filter);
-    this.filter.connect(this.panner);
+    this.filter.connect(this.direct);
+    this.direct.connect(this.panner);
+    if (!bus && voice.room?.room) {
+      this.gain.connect(this.send);
+      this.detachSend = this.route(this.category, voice.room.room.input, this.send);
+    }
     if (bus) this.connectBus(bus, this.panner);
     anchor?.add(this);
     this.updateWorldMatrix(true, false);
@@ -93,17 +104,34 @@ class SoundSlot extends THREE.Object3D {
     const distance = p.distanceTo(ear);
     if (this.ticket) this.ticket.distance = distance;
     const tuning = WORLD_AMBIENCE_TUNING;
-    const cutoff = this.blocked?.(ear, p)
+    const room = this.panner.rolloffFactor ? this.ticket?.room?.room : undefined;
+    const blocked = room ? room.obstruction(p, now) : this.blocked?.(ear, p);
+    const level = blocked ? 0.25 : 1;
+    const send = 1 / Math.max(1, distance);
+    if (this.destination) {
+      this.direct.gain.setTargetAtTime(level, now, 0.03);
+      this.send.gain.setTargetAtTime(send, now, 0.03);
+    } else {
+      this.direct.gain.value = level;
+      this.send.gain.value = send;
+    }
+    const cutoff = blocked
       ? tuning.crossEnclosureLpfHz
       : tuning.unoccludedLpfHz / (1 + distance / 24);
     if (this.destination) this.filter.frequency.setTargetAtTime(cutoff, now, 0.01);
     else this.filter.frequency.value = cutoff;
     if (this.panner.rolloffFactor)
-      this.connectBus(this.ticket?.room?.(p) ?? this.listener.getInput(), this.panner);
+      this.connectBus(this.ticket?.room?.direct(p) ?? this.listener.getInput(), this.panner);
   }
   reset() {
     this.detach?.();
     this.detach = undefined;
+    this.ticket?.room?.room?.release(this.point);
+    this.detachSend?.();
+    this.detachSend = undefined;
+    this.direct.disconnect();
+    this.direct.gain.cancelScheduledValues(0);
+    this.send.gain.cancelScheduledValues(0);
     this.ticket = undefined;
     this.destination = undefined;
     this.gain.disconnect();

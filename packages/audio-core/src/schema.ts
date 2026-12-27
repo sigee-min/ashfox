@@ -194,7 +194,41 @@ export const shareSchema = block('share', 'The energy share of a group of bands.
 });
 
 /** The declarations a pack writes; a field name is the camel form of the authored name. */
+const bands = { kind: 'list', of: num('ratio', 0, 1), maxItems: 3 } as const;
+const coordinate = { kind: 'list', of: num('plain', -1e7, 1e7), maxItems: 3 } as const;
 export const bankSchemas = Object.freeze({
+  room_ir: block('room_ir', 'Wet stereo impulse program.', {
+    mix: need(num('ratio', 0, 0.7), 'Baked mix.'),
+    decay: need(num('second', 0.06, 2), 'Decay to -60 dB.'),
+    damping: need(num('hertz', 800, 16000), 'Feedback low-pass cutoff.'),
+    size: need(num('plain', 0.2, 3), 'Delay scale.'),
+    preDelayMs: need(num('millisecond', 0, 80), 'First delay.'),
+    width: need(num('ratio', 0, 1.5), 'Stereo side gain.'),
+    erGain: need(num('ratio', 0, 1), 'Reflection gain.'),
+    fdnGain: need(num('ratio', 0, 1), 'Diffuse gain.'),
+  }),
+  room: block('room', 'Overrides for a measured room.', {
+    impulse: need({ kind: 'tag' }, 'Response bank.'),
+    send: may(num('ratio', 0, 0.7), 'Return level.'),
+    rt60: may(num('second', 0.06, 2), 'Decay to -60 dB.'),
+    damping: may(num('hertz', 800, 16000), 'High frequency cutoff.'),
+  }),
+  boundary: block('boundary', 'Energy fractions by low, middle and high band.', {
+    surfaces: need(
+      { kind: 'list', of: { kind: 'string' }, maxItems: 128 },
+      'Spatial surface identities.',
+    ),
+    absorption: need(bands, 'Absorbed energy.'),
+    reflection: need(bands, 'Reflected energy.'),
+    profile: may({ kind: 'tag' }, 'Room bank.'),
+  }),
+  zone: block('zone', 'World box in metres.', {
+    min: need(coordinate, 'Lower corner.'),
+    max: need(coordinate, 'Upper corner.'),
+    profile: need({ kind: 'tag' }, 'Room bank.'),
+    priority: may(num('plain', -1000, 1000), 'Higher wins.', 0),
+    fade: may(num('plain', 0.01, 24), 'Boundary depth in metres.', 1),
+  }),
   modal: block('modal', 'A struck or scraped body as a set of resonating partials.', {
     ratios: need(
       { kind: 'list', of: num('ratio', 0.1, 64), maxItems: 32 },

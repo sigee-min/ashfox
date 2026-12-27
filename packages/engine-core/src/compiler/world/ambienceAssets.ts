@@ -1,9 +1,7 @@
 import { renderSpaceImpulseResponse, type SoundProduct } from '@ashfox/audio-core';
 import { compareText, fnv1a32 } from '@ashfox/internal-contracts';
 import {
-  AMBIENCE_REVERB_SPACES,
   type AmbiencePresetId,
-  type AmbienceReverbSpace,
   type WorldAmbienceWire,
 } from '../../../../../packages/library/sdk/spec/ambience';
 import type { DirectoryFile } from '../../project/directory/contract';
@@ -23,9 +21,6 @@ interface LayerSoundTarget {
   readonly voice: string;
   readonly loop: boolean;
 }
-
-const isReverbSpace = (value: string): value is AmbienceReverbSpace =>
-  (AMBIENCE_REVERB_SPACES as readonly string[]).includes(value);
 
 const collectLayerTargets = (
   ambience: WorldAmbienceWire,
@@ -82,7 +77,6 @@ const synthAmbienceSoundSource = (target: LayerSoundTarget): string => {
     `  duration = ${duration};`,
     '  channels = 2;',
     `  seed = ${seed};`,
-    '  space { preset = courtyard; mix = 14%; }',
     '  voice env_body : noise {',
     '    color = pink;',
     '    highpass = 75hz;',
@@ -128,7 +122,7 @@ const compileLayerSound = (
 
 /**
  * Compiles every std sound module voice referenced by `ambience.presets` and every reverb IR
- * referenced by `ambience.reverb` deterministically through `@ashfox/audio-core`.
+ * referenced by `ambience.acoustics` deterministically through `@ashfox/audio-core`.
  */
 export const compileAmbienceSoundAssets = (
   ambience: WorldAmbienceWire,
@@ -139,13 +133,8 @@ export const compileAmbienceSoundAssets = (
   const out: AmbienceCompiledSound[] = collectLayerTargets(ambience, resolved).map((target) =>
     compileLayerSound(target, files),
   );
-  for (const [space, assetId] of Object.entries(ambience.reverb ?? {}).sort(([a], [b]) =>
-    compareText(a, b),
-  )) {
-    if (!assetId || !isReverbSpace(space)) continue;
-    out.push(
-      Object.freeze({ id: assetId, sounds: Object.freeze([renderSpaceImpulseResponse(space)]) }),
-    );
+  for (const [id, response] of Object.entries(ambience.acoustics?.impulses ?? {})) {
+    out.push({ id, sounds: [renderSpaceImpulseResponse(id, response)] });
   }
   out.sort((a, b) => compareText(a.id, b.id));
   return Object.freeze(out);

@@ -7,7 +7,7 @@ import {
   parseSoundUnit,
   render,
 } from '../../src';
-import { SPACE_PRESETS, type SoundVoice } from '../../src/contract';
+import type { SoundVoice } from '../../src/contract';
 import { envelope, fixture, native, STD_BANKS } from './fixture';
 
 const cases: readonly object[] = [
@@ -141,7 +141,9 @@ for (const burst of [32, 128, 145]) {
   assert.ok(pcm.slice(340, 400).every((x) => x === 0));
 }
 for (const { kind, id, value } of banks) {
-  if (kind === 'scoring') continue;
+  if (kind === 'room_ir')
+    assert.ok(compileSoundRecipe({ ...short, space: { preset: value, mix: 0.3 } })[0]!.rms > 0, id);
+  if (kind !== 'modal' && kind !== 'grain' && kind !== 'impulse') continue;
   const source =
     kind === 'modal'
       ? { kind: 'material', material: value, pitch: 320 }
@@ -150,9 +152,6 @@ for (const { kind, id, value } of banks) {
         : { kind: 'particles', texture: value, density: 400, pitch: 2400 };
   const voices = [{ ...short.voices[0]!, source }];
   assert.ok(compileSoundRecipe({ ...short, voices })[0]!.rms > 0, `${kind} ${id}`);
-}
-for (const preset of SPACE_PRESETS) {
-  assert.ok(compileSoundRecipe({ ...short, space: { preset, mix: 0.3 } })[0]!.rms > 0, preset);
 }
 
 {

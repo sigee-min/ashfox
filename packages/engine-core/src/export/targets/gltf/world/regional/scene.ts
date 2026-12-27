@@ -101,7 +101,7 @@ const soundscapeOf = (input: RegionalInput, plan: RegionalPlan, sources: Regiona
       return [id, { layers, stageMask: preset.stageMask }];
     }),
   );
-  return { rules, presets, weather };
+  return { rules, presets, weather, acoustics: ambience.acoustics };
 };
 
 /** The look and the camera resolver that the named cameras of a world are resolved with. */

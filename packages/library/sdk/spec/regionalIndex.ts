@@ -33,7 +33,7 @@ import type { AmbientPresetId, WorldAmbientPresetMap } from './ambient.ts';
 import type { ResolvedCamera } from './camera.ts';
 import type { WorldTimeStage } from './timeStages.ts';
 import {
-  AMBIENCE_ACOUSTIC_SPACES,
+  type RoomProgram,
   type AmbienceAcousticSpace,
   type WorldAmbiencePresetWire,
 } from './ambience.ts';
@@ -434,6 +434,7 @@ export interface RegionalScene {
     readonly life: { readonly ambientPresets: WorldAmbientPresetMap };
   };
   readonly soundscape: {
+    readonly acoustics: RoomProgram;
     readonly rules: readonly RegionalSoundRule[];
     readonly presets: Readonly<
       Record<string, WorldAmbiencePresetWire & { readonly stageMask: number }>
@@ -997,7 +998,7 @@ const checkRoomShape = (room: StructureRoomRecord, label: string) => {
     room,
     {
       id: wireRequired('text'),
-      acousticSpace: wireRequired('enum', AMBIENCE_ACOUSTIC_SPACES),
+      acousticSpace: wireRequired('text'),
       clear: wireRequired('list'),
       slab: wireRequired('record'),
       ceiling: wireRequired('list'),

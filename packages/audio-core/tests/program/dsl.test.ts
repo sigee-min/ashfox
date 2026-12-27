@@ -9,7 +9,8 @@ import {
 const dsl = `ashfox 1
 sound dsl_demo {
   profile = foley; duration = 450ms; seed = 777;
-  space { preset = timber_room; mix = 22%; decay = 320ms; damping = 5.5khz; }
+  room_ir local_room { mix = 0.2; decay = 0.38s; damping = 4500hz; size = 0.65; pre_delay_ms = 8ms; width = 0.9; er_gain = 0.55; fdn_gain = 0.55; }
+  space { preset = local_room; mix = 22%; decay = 320ms; damping = 5.5khz; }
   voice body : waveguide {
     model = blade; pitch = log(0: 480hz -> 1: 620hz); damping = 0.3; stiffness = 0.65; brightness = 0.8;
     highpass = 80hz; eq { low = (140hz, 2db); mid = (1.4khz, -1.5db, 1.2); high = (6khz, 1.5db); }

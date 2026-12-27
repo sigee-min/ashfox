@@ -472,7 +472,7 @@ pub struct RoomSupport {
 pub struct StructureRoomRecord {
     /// Stable source identifier.
     pub id: String,
-    /// Acoustic preset.
+    /// Boundary material identity or an explicit outdoor volume.
     pub acoustic_space: String,
     /// Inner volume.
     pub clear: Box16,
@@ -616,10 +616,7 @@ impl StructureRoomRecord {
         let mut seen = HashSet::new();
         let mut flight = Vec::new();
         !self.id.is_empty()
-            && matches!(
-                self.acoustic_space.as_str(),
-                "stone_hall" | "timber_room" | "small_chamber" | "outdoor"
-            )
+            && !self.acoustic_space.is_empty()
             && valid_box(&self.clear)
             && self.slab.owner == self.id
             && valid_box(&self.slab.bounds)

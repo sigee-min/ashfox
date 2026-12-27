@@ -16,6 +16,7 @@ import {
 } from '../../../library/sdk/spec/voxelGi';
 import { answerRegionalCase } from '../../../library/sdk/spec/regionalMovement';
 import { querySpatial, readSpatial, type SpatialInstance } from '../../../library/sdk/spec/spatial';
+import { measureAcousticRoom, roomObstruction } from '../../../library/sdk/spec/acoustics';
 import vectors from '../../../library/sdk/spec/regionalVectors.json';
 import { createRegionalBricks } from '../../../library/sdk/three/core/regionalBricks';
 import { createRegionalInteriors } from '../../../library/sdk/three/core/regionalInteriors';
@@ -954,6 +955,19 @@ const run = async (root: string): Promise<void> => {
         const data = chunk(spec.regionalChunkKey(revision.world, { level: 0, x, z }));
         if (data) native.publish(x, z, data);
       }
+    if (row.name === 'ray' || row.name === 'seam') {
+      const room = measureAcousticRoom(
+        native,
+        { profiles: {}, surfaces: {}, zones: [], impulses: {} },
+        query.origin,
+      );
+      assert.equal(room.confidence, row.name === 'ray' ? 1 : 0);
+      if (room.confidence) assert.equal(room.reflections[0], 2 / 343);
+      assert.equal(
+        roomObstruction(native, query.origin, [1.5, 0.5, 0.5]),
+        room.confidence ? 1 : undefined,
+      );
+    }
     const got = native.query(query);
     assert.equal(result.status, row.status, row.name);
     assert.equal(got.status, result.status, row.name);
