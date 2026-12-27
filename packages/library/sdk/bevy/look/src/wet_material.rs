@@ -35,7 +35,7 @@ pub struct AshfoxWetnessState {
     pub rain_intensity: f32,
     /// Macro puddle coverage factor in `[0, 1]`.
     pub puddle_coverage: f32,
-    /// Raindrop ripple animation rate multiplier.
+    /// Raindrop ripple frequency in Hz.
     pub ripple_rate: f32,
 }
 
@@ -71,7 +71,7 @@ pub struct AshfoxWetParams {
     pub rain_intensity: f32,
     /// Macro puddle coverage factor in `[0, 1]`.
     pub puddle_coverage: f32,
-    /// Ripple animation time in seconds.
+    /// Ripple phase in cycles.
     pub ripple_time: f32,
     /// Linear horizon sky radiance (cd/m², scaled by daylight).
     pub env_horizon: Vec3,
@@ -89,6 +89,8 @@ pub struct AshfoxWetParams {
     pub response: bevy::math::Vec4,
     /// Cloud deck coverage in `[0, 1]`.
     pub cloud_cover: f32,
+    /// Rain impact frequency in Hz.
+    pub ripple_rate: f32,
 }
 
 impl Default for AshfoxWetParams {
@@ -106,6 +108,7 @@ impl Default for AshfoxWetParams {
             wall_coating: 0.48,
             response: bevy::math::Vec4::new(0., 0., 1., 0.04),
             cloud_cover: 0.0,
+            ripple_rate: 0.0,
         }
     }
 }
@@ -116,7 +119,8 @@ impl AshfoxWetParams {
         self.surface_wetness = wet.surface_wetness.clamp(0.0, 1.0);
         self.rain_intensity = wet.rain_intensity.clamp(0.0, 1.0);
         self.puddle_coverage = wet.puddle_coverage.clamp(0.0, 1.0);
-        self.ripple_time = time_s * wet.ripple_rate.max(0.0);
+        self.ripple_rate = wet.ripple_rate;
+        self.ripple_time = time_s * self.ripple_rate;
         self.daylight = plan.sky.daylight;
         [self.env_horizon, self.env_zenith] = plan.sky_reflection.map(Vec3::from_array);
         self.storm = self.rain_intensity;

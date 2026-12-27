@@ -3,9 +3,7 @@
 
 use super::super::plugin::AshfoxRegionalState;
 use ashfox_bevy_foundation::AssetKey;
-use ashfox_bevy_look::{
-    AshfoxLookRegistry, EnvironmentEnergySource, LookManifestSection, LookStage, plan_world_look,
-};
+use ashfox_bevy_look::{AshfoxLookRegistry, EnvironmentEnergySource, LookStage, plan_world_look};
 use bevy::ecs::change_detection::DetectChanges;
 use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Local, Res, ResMut};
@@ -49,27 +47,26 @@ pub(crate) fn bind_look(
     if open == *planned && !look.is_changed() {
         return;
     }
-    if let Some((_, old)) = planned.take()
-        && open.as_ref().is_none_or(|(_, key)| *key != old)
+    if let Some((_, old)) = planned.as_ref()
+        && open.as_ref().is_none_or(|(_, key)| key != old)
     {
-        registry.remove(&old);
+        registry.remove(old);
     }
-    if let (Some((_, key)), Some(scene)) = (&open, state.scene()) {
+    if let (Some((_, key)), Some(scene)) = (&open, state.open.as_ref().map(|o| &o.look)) {
         let source = EnvironmentEnergySource::default();
-        if let Err(e) = LookManifestSection::from_world_json(scene)
-            .and_then(|mut section| {
-                if look.fraction != 0. {
-                    section.sample_time(
-                        look.stage
-                            .or(section.world_state.default_stage)
-                            .unwrap_or_default(),
-                        look.fraction,
-                    )?;
-                }
-                plan_world_look(key.clone(), &section, look.stage, source)
-            })
-            .and_then(|plan| registry.set(plan))
-        {
+        let plan = if look.fraction == 0. {
+            plan_world_look(key.clone(), scene, look.stage, source)
+        } else {
+            let mut section = scene.clone();
+            let stage = look
+                .stage
+                .or(section.world_state.default_stage)
+                .unwrap_or_default();
+            section
+                .sample_time(stage, look.fraction)
+                .and_then(|()| plan_world_look(key.clone(), &section, look.stage, source))
+        };
+        if let Err(e) = plan.and_then(|plan| registry.set(plan)) {
             error!("[ashfox-bevy] the scene file has no look: {e}");
         }
     }

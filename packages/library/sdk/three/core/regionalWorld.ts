@@ -16,6 +16,7 @@ import {
   type RegionalEdits,
   regionalTopTick,
   type RegionalScene,
+  readRegionalScene,
   type RegionalTileRecord,
 } from '../../spec/regionalIndex';
 import type { LookQualityTier } from '../../spec/look';
@@ -888,7 +889,12 @@ class RegionalWorld {
 
   private syncWaterAtmo(wetOnly = false): void {
     const wet = this.wetness.getState();
-    this.water.syncWetness(wet.rainIntensity, wet.surfaceWetness, this.wetness.getRippleTime());
+    this.water.syncWetness(
+      wet.rainIntensity,
+      wet.surfaceWetness,
+      this.wetness.getRippleTime(),
+      this.wetness.getRippleRate(),
+    );
     this.syncRayState();
     const { atmosphere } = this;
     if (wetOnly || !atmosphere) return;
@@ -1714,7 +1720,7 @@ export async function loadRegionalWorld(
       residentBytes: RESIDENT_MB[quality] << 20,
     });
     const sceneFile = await source.file(source.index.header.scene, signal);
-    const world = JSON.parse(new TextDecoder().decode(sceneFile)) as RegionalScene;
+    const world = readRegionalScene(sceneFile);
     signal?.throwIfAborted();
     const regional = new RegionalWorld({ ...options, signal }, quality, source, world, life, stop);
     signal?.addEventListener('abort', stop, { once: true });

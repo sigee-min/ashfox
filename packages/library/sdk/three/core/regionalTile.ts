@@ -97,13 +97,58 @@ export const geometryBytes = (geometry: THREE.BufferGeometry): number => {
 
 /** Refuses water that names a body the scene does not have. */
 const checkWaterBodies = (mesh: THREE.Mesh, bodies: number, tile: string): void => {
-  if ((mesh.material as THREE.Material).name !== 'world_water') return;
-  const index = mesh.geometry.getAttribute('uv1');
-  for (let vertex = 0; vertex < index.count; vertex += 1) {
-    const body = Math.floor(index.getY(vertex) * 255 + 0.5);
-    if (body >= bodies) {
+  const extras = (mesh.material as THREE.Material).userData;
+  if (extras.ashfoxArray === 'terrain') return;
+  const geometry = mesh.geometry;
+  const count = geometry.getAttribute('position')?.count;
+  const fail = () => new Error('Regional ' + tile + ': incomplete water attributes');
+  if (
+    !extras.ashfoxWater ||
+    !count ||
+    geometry.getAttribute('normal')?.count !== count ||
+    geometry.getAttribute('uv')?.count !== count ||
+    !geometry.index ||
+    !geometry.index.count ||
+    geometry.index.count % 3
+  )
+    throw fail();
+  const read = (name: string, size: number) => {
+    const attr = geometry.getAttribute(name);
+    if (
+      !attr ||
+      attr.count !== count ||
+      attr.itemSize !== size ||
+      !(attr.array instanceof Float32Array) ||
+      attr.normalized
+    )
+      throw fail();
+    return attr;
+  };
+  const index = read('uv1', 2),
+    depth = read('_water_depth', 1),
+    cascade = read('_water_cascade', 3);
+  for (let i = 0; i < count; i++) {
+    const raw = index.getY(i) * 255,
+      body = Math.round(raw);
+    if (!Number.isFinite(raw) || raw < 0 || Math.abs(body - raw) > 0.0001 || body >= bodies)
       throw new Error(`Regional ${tile}: water body ${body}, the scene has ${bodies}.`);
-    }
+    const packed = depth.getX(i);
+    if (
+      !Number.isFinite(packed) ||
+      packed < 0 ||
+      ![index.getX(i), cascade.getX(i), cascade.getY(i), cascade.getZ(i)].every(
+        (v) => v >= 0 && v <= 1,
+      )
+    )
+      throw fail();
+  }
+  let first = 0;
+  for (let i = 0; i < geometry.index.count; i++) {
+    const vertex = geometry.index.getX(i);
+    if (!Number.isInteger(vertex) || vertex < 0 || vertex >= count) throw fail();
+    const slot = index.getY(vertex);
+    if (i % 3 === 0) first = slot;
+    else if (slot !== first) throw fail();
   }
 };
 
@@ -190,6 +235,7 @@ export const createRegionalTileReader = (source: RegionalSource, waterBodies: nu
     const root = new THREE.Group();
     root.name = `tile_${tile.level}_${tile.x}_${tile.z}`;
     let bytes = 0;
+    for (const part of meshes) checkWaterBodies(part, waterBodies, root.name);
     for (const part of meshes) {
       part.matrix.copy(part.matrixWorld);
       part.matrixAutoUpdate = false;
@@ -197,11 +243,16 @@ export const createRegionalTileReader = (source: RegionalSource, waterBodies: nu
       // The loader hands out per-file copies of a material; every tile draws with the first one.
       if (!materials.has(material.name)) materials.set(material.name, material);
       part.material = materials.get(material.name)!;
-      checkWaterBodies(part, waterBodies, root.name);
+
       bytes += geometryBytes(part.geometry);
       root.add(part);
     }
-    return { root, meshes, closeSides: closingWalls(meshes[0]!, tile.closing), bytes };
+    return {
+      root,
+      meshes,
+      closeSides: closingWalls(meshes[0]!, tile.closing),
+      bytes,
+    };
   };
   const decode = async (
     tile: RegionalTileRecord,

@@ -213,6 +213,7 @@ impl AshfoxRegionalState {
             .collect();
         let limits = open.edit_limits;
         let draw = !open.stream.query_only;
+        let bodies = open.water_count(draw);
         let columns = columns.to_vec();
         open.edit_error = None;
         let cancelled = change.as_ref().map(|c| c.cancelled.clone());
@@ -272,7 +273,7 @@ impl AshfoxRegionalState {
                         }
                         scope.spawn(async move {
                             let sections = RegionalSections::committed(record, bytes, names);
-                            decode(header, record, sections, draw).map(|tile| (key, tile))
+                            decode(header, record, sections, bodies).map(|tile| (key, tile))
                         });
                     }
                 })

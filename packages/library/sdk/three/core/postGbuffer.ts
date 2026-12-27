@@ -1,3 +1,4 @@
+import { WATER_BODY_CAPACITY } from './worldWater';
 import * as THREE from 'three';
 import { packSurfaceResponse } from './worldSurface';
 import type { SurfaceResponse } from '../../spec/surface';
@@ -321,6 +322,16 @@ const LAYER_MODE_DEFINE: Record<number, string> = {
   4: 'ASHFOX_GBUF_ARRAY_LAYER',
 };
 
+const waterProxyUniforms = (
+  source: THREE.Material,
+  defines: Record<string, number>,
+): Record<string, THREE.IUniform> => {
+  if (!(source instanceof THREE.ShaderMaterial) || !source.uniforms.uBodyMotion) return {};
+  defines.ASHFOX_WATER_BODIES = WATER_BODY_CAPACITY;
+  const { uBodyMotion, uBodyWaves, uBodyFoamColor } = source.uniforms;
+  return { uBodyMotion, uBodyWaves: uBodyWaves!, uBodyFoamColor: uBodyFoamColor! };
+};
+
 const buildProxyDefines = (
   isWater: boolean,
   wetMode: number,
@@ -384,7 +395,7 @@ const syncProxyWetness = (
   const rain = readUniformFloat(src, 'uAshfoxRainIntensity', rainIntensity);
   // Without a bound ORMH atlas, keep uncrushed dielectric base roughness for wet/puddle parity.
   const baseRough = isWater
-    ? Math.min(rough, 0.06)
+    ? rough
     : hasPackedAtlas && !ormhTex
       ? Math.max(rough, 0.82)
       : Math.max(0.04, Math.min(1, rough));
@@ -422,7 +433,7 @@ const syncProxyNormals = (
 ): void => {
   const waveAmplitude = Math.max(0, readUniformFloat(src, 'uWaveAmplitude', 0));
   const ripple = Math.max(0, readUniformFloat(src, 'uRippleSlope', 0));
-  const rippleGain = isWater ? Math.min(0.45, Math.max(0.08, ripple * (0.42 / 0.065))) : 0;
+  const rippleGain = isWater ? Math.min(0.45, ripple * (0.42 / 0.065)) : 0;
   (u.uRippleParams!.value as THREE.Vector3).set(rippleGain, 0, 0);
   const matWaveTime = readUniformFloat(src, 'uTime', waveTime);
   u.uWaveAmplitude!.value = waveAmplitude;
@@ -573,6 +584,7 @@ export class PostGbufferPass {
       blending: THREE.NoBlending,
       toneMapped: false,
       uniforms: {
+        ...(isWater ? waterProxyUniforms(source, defines) : {}),
         ...(sources.surface
           ? {
               uSurfaceBase: { value: sources.surface.base },

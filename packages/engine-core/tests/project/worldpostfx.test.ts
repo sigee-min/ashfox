@@ -40,6 +40,7 @@ import { AshfoxPostGraph, createCrowdGroup, createWorldWeatherController, withRe
 import { createWorldPointShadows } from '../../../library/sdk/three/core/worldPointShadows';
 import { WetnessController } from '../../../library/sdk/spec/wetness';
 import { PostGbufferPass } from '../../../library/sdk/three/core/postGbuffer';
+import { WATER_BODY_KINDS } from '../../../library/sdk/spec/water';
 import {
   createPhase2FrameController,
   type Phase2VoxelGiBrick,
@@ -682,8 +683,9 @@ export async function run(atmosphere) {
   const bOwnerMat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, userData: { ashfoxTerrainArray: bMeta } });
   const bRoot = new THREE.Group(); bRoot.userData.__ashfoxArrCache = new Map([['terrain_normal|2|2|2|0', bArrN], ['terrain_ormh|2|2|2|0', bArrO]]);
   const bArr = bReadMat(new THREE.Mesh(bGeo(0, 1), bOwnerMat), 0.9, 0.9, bRoot);
-  const bWatMat = new THREE.ShaderMaterial({ uniforms: { uWaveAmplitude: { value: 0.2 } }, vertexShader: 'void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'void main(){gl_FragColor=vec4(0.);}' });
-  const bWatM = new THREE.Mesh(new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2), bWatMat); bWatM.userData.ashfoxRole = 'water';
+  const bSlots = (v: THREE.Vector4) => ({ value: WATER_BODY_KINDS.map((_, i) => i === 1 ? v : new THREE.Vector4()) });
+  const bWatMat = new THREE.ShaderMaterial({ uniforms: { uBodyWaves: bSlots(new THREE.Vector4(10, 0.2, 0, 0)), uBodyMotion: bSlots(new THREE.Vector4(1, 0, 0.065, 0)), uBodyFoamColor: bSlots(new THREE.Vector4(1, 1, 1, 0.06)) }, vertexShader: 'void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'void main(){gl_FragColor=vec4(0.);}' });
+  const bWatM = new THREE.Mesh(bGeo(1, 1), bWatMat); bWatM.userData.ashfoxRole = 'water';
   const bWat = bReadMat(bWatM, 0.9, 0.9)[0]!;
   const bOrd = bReadMat(new THREE.Mesh(new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ roughness: 0.9, normalMap: bNorm })), 0.9, 0)[0]!;
   // N3: film grade luminance chroma, two-world isolation, wet floor via shared bPass/bRt.

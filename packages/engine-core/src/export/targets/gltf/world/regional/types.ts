@@ -224,6 +224,12 @@ export interface Sidecar {
   readonly bytes: Uint8Array;
 }
 
+/** Terrain samples on both sides of a reduced tile edge, one column beyond its core. */
+export interface WaterRim {
+  readonly heights: Int32Array;
+  readonly waterLevels: Int32Array;
+}
+
 /** What one worker builds: a finest tile from its input, or a parent from its four children. */
 export type RegionalJob =
   | { readonly kind: 'leaf'; readonly input: LeafInput }
@@ -233,6 +239,7 @@ export type RegionalJob =
       readonly x: number;
       readonly z: number;
       readonly children: readonly ChildTile[];
+      readonly rim: WaterRim;
     };
 
 export type ChildTile = Pick<BuiltTile, 'columns' | 'lights' | 'errorTicks'>;

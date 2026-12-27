@@ -387,12 +387,23 @@ fn follow_request(
             let server = AssetServer::clone(&server);
             let source =
                 RegionalSource::new(config.budget, server, current.clone(), found.name.clone());
+            #[cfg(feature = "render")]
+            let look = match ashfox_bevy_look::LookManifestSection::from_regional_json(&found.scene)
+            {
+                Ok(section) => section,
+                Err(error) => {
+                    state.fail(&mut commands, error.to_string());
+                    return;
+                }
+            };
             state.serial += 1;
             let new = OpenWorld::new(
                 state.serial,
                 world.key.as_str().to_owned(),
                 source,
                 found,
+                #[cfg(feature = "render")]
+                look,
                 &config,
             );
             if state.open.as_ref().is_some_and(OpenWorld::covers) {

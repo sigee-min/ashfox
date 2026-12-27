@@ -300,7 +300,7 @@ impl MaterialCacheKey {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct WaterCacheKey {
     world: AssetKey,
-    body_index: usize,
+    body_id: String,
     /// Surface sheets are double sided, cascades are single sided.
     surface: bool,
 }
@@ -423,15 +423,8 @@ impl AshfoxMaterialCache {
         build: impl FnOnce() -> Option<StandardMaterial>,
     ) {
         let world = mesh.world;
-        let found = mesh
-            .body_index
-            .map(|body_index| WaterCacheKey {
-                world: world.clone(),
-                body_index,
-                surface: mesh.surface,
-            })
-            .and_then(|key| Some((plan.water.get(key.body_index)?, key)));
-        let Some((body, cache_key)) = found else {
+        let Some((index, body)) = mesh.body_index.and_then(|i| Some((i, plan.water.get(i)?)))
+        else {
             mesh.entity.remove::<MeshMaterial3d<StandardMaterial>>();
             diagnostics.push_once(LookDiagnostic::MissingWaterInput {
                 key: world.clone(),
@@ -440,6 +433,11 @@ impl AshfoxMaterialCache {
                 missing_body: true,
             });
             return;
+        };
+        let cache_key = WaterCacheKey {
+            world: world.clone(),
+            body_id: body.id.clone(),
+            surface: mesh.surface,
         };
         let handle = if let Some(handle) = self.water_materials.get(&cache_key) {
             stats.materials_reused += 1;
@@ -457,7 +455,7 @@ impl AshfoxMaterialCache {
             };
             let mut params = AshfoxWaterParams::default();
             params.apply_plan(plan, 0.0, 0.0);
-            params.apply_body(body);
+            params.body_index = index as u32;
             let handle = water_materials.add(AshfoxWaterExtension::material(base, params));
             self.water_materials.insert(cache_key, handle.clone());
             stats.materials_created += 1;
@@ -1157,16 +1155,30 @@ fn sync_water_materials(
     cache: Res<AshfoxMaterialCache>,
 ) {
     let t = time.map_or(0.0, |t| t.elapsed_secs());
-    let rain = wetness.map_or(0.0, |w| w.rain_intensity);
+
     for (ck, handle) in &cache.water_materials {
         let Some(plan) = registry.get(&ck.world) else {
             continue;
         };
+        let Some((index, body)) = plan
+            .water
+            .iter()
+            .enumerate()
+            .find(|(_, body)| body.id == ck.body_id)
+        else {
+            continue;
+        };
         if let Some(mut mat) = water_materials.get_mut(handle) {
-            mat.extension.params.apply_plan(plan, t, rain);
-            if let Some(body) = plan.water.get(ck.body_index) {
-                mat.extension.params.apply_body(body);
-            }
+            let wet = wetness
+                .as_deref()
+                .copied()
+                .unwrap_or_else(|| AshfoxWetnessState::from_plan(plan));
+            let params = &mut mat.extension.params;
+            params.body_index = index as u32;
+            params.apply_plan(plan, t, wet.rain_intensity);
+            params.ripple_rate = wet.ripple_rate;
+            params.ripple_phase = t * wet.ripple_rate;
+            mat.base.perceptual_roughness = body.ggx_roughness;
         }
     }
 }

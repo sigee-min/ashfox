@@ -38,7 +38,7 @@ import {
   type WorldAmbiencePresetWire,
 } from './ambience.ts';
 import type { ResolvedWater } from './waterWire.ts';
-import { WATER_BODY_KINDS } from './water.ts';
+import { WATER_BODY_KINDS, WATER_FOAM_STYLES } from './water.ts';
 import {
   SURFACE_CLASS_IDS,
   SURFACE_VARIATION_MASK,
@@ -443,9 +443,12 @@ export const regionalSoundHolds = (
 
 /**
  * A wet tile has one water primitive, with one material that names no body. `TEXCOORD_1` of a
- * vertex is `(0, index / REGIONAL_WATER_BODY_SCALE)`, the index of its body in
+ * vertex is `(heading, index / REGIONAL_WATER_BODY_SCALE)`. Heading is the current in turns
+ * from +X toward +Z in (0, 1], or zero for no current. The index names its body in
  * `RegionalScene.water`, read as `floor(y * 255 + 0.5)` and taken flat: the vertices of a face
- * agree. A reader refuses an index outside the records by name.
+ * agree. A reader refuses an index outside the records by name. TEXCOORD_0.x gives contact
+ * distance in 1/64 m for level water. Falling sheets use the pair for the vertical
+ * texture coordinate in whole metres and residual 1/64 m. The other axis is world aligned.
  */
 export const REGIONAL_WATER_BODY_SCALE = 255;
 /** A scene has at most one body of each water kind. */
@@ -455,6 +458,110 @@ export const REGIONAL_WATER_BODY_CAPACITY = WATER_BODY_KINDS.length;
 export interface RegionalWater extends ResolvedWater {
   /** Factor on the time of the waves; absent means 1, and 0 leaves them still. */
   readonly waveClock?: number;
+}
+
+const REGIONAL_WATER_WIRE = {
+  id: wireRequired('text'),
+  kind: wireRequired('enum', WATER_BODY_KINDS),
+  preset: wireRequired('text'),
+  extinctionPerMeter: wireRequired('vec3'),
+  shoreExtinctionPerMeter: wireRequired('vec3'),
+  scatterAlbedo: wireRequired('vec3'),
+  minSurfaceAlpha: wireRequired('nonneg'),
+  ggxRoughness: wireRequired('nonneg'),
+  toksvigDistMeters: wireRequired('nonneg'),
+  toksvigRoughnessGain: wireRequired('nonneg'),
+  refractionStrength: wireRequired('nonneg'),
+  causticStrength: wireRequired('nonneg'),
+  foamStyle: wireRequired('enum', WATER_FOAM_STYLES),
+  foamStrength: wireRequired('nonneg'),
+  foamBandWidthM: wireRequired('nonneg'),
+  foamPersistenceS: wireRequired('nonneg'),
+  waveLengthM: wireRequired('nonneg'),
+  waveAmplitudeM: wireRequired('nonneg'),
+  waveSteepness: wireRequired('nonneg'),
+  rippleSlope: wireRequired('nonneg'),
+  flowSpeedMps: wireRequired('nonneg'),
+  clarity: wireRequired('nonneg'),
+  godRayStrength: wireRequired('nonneg'),
+  underwaterClarity: wireRequired('nonneg'),
+  foamColor: wireRequired('vec3'),
+  waveClock: wireOptional('nonneg'),
+} satisfies Record<keyof RegionalWater, WireTable[string]>;
+
+const REGIONAL_SCENE_WIRE = {
+  id: wireRequired('text'),
+  atmosphere: wireRequired('record'),
+  seaLevel: wireRequired('finite'),
+  water: wireRequired('list'),
+  previews: wireRequired('list'),
+  start: wireRequired('record'),
+  worldState: wireRequired('record'),
+  soundscape: wireRequired('record'),
+} satisfies Record<keyof RegionalScene, WireTable[string]>;
+
+/** Validate the full scene before any tile can address its immutable body table. */
+export function readRegionalScene(bytes: Uint8Array): RegionalScene {
+  const scene: RegionalScene = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  const check = (input: unknown, wire: WireTable, name: string) => {
+    const error = wireRecordError(input, wire, name, true);
+    if (error) throw new Error(error);
+  };
+  check(scene, REGIONAL_SCENE_WIRE, 'regional scene');
+  check(
+    scene.worldState,
+    {
+      urbanStageLighting: wireRequired('flag'),
+      defaultStage: wireRequired('text'),
+      timeStages: wireRequired('list'),
+      weatherPresets: wireRequired('list'),
+      life: wireRequired('record'),
+    },
+    'worldState',
+  );
+  check(
+    scene.start,
+    {
+      position: wireRequired('vec3'),
+      target: wireRequired('vec3'),
+      camera: wireRequired('record'),
+    },
+    'start',
+  );
+  check(
+    scene.soundscape,
+    {
+      acoustics: wireRequired('record'),
+      rules: wireRequired('list'),
+      presets: wireRequired('record'),
+      weather: wireRequired('record'),
+    },
+    'soundscape',
+  );
+  check(scene.worldState.life, { ambientPresets: wireRequired('record') }, 'life');
+  for (const view of scene.previews)
+    check(view, { name: wireRequired('text'), camera: wireRequired('record') }, 'preview');
+  const ids = new Set<string>(),
+    kinds = new Set<string>();
+  for (const body of scene.water) {
+    check(body, REGIONAL_WATER_WIRE, 'water');
+    if (
+      !body.id.trim() ||
+      !body.preset.trim() ||
+      ids.has(body.id) ||
+      kinds.has(body.kind) ||
+      [body.minSurfaceAlpha, body.ggxRoughness, body.clarity, body.underwaterClarity].some(
+        (v) => v > 1,
+      ) ||
+      Object.values(body)
+        .flat()
+        .some((v) => typeof v === 'number' && (v < 0 || !Number.isFinite(Math.fround(v))))
+    )
+      throw new Error('Invalid regional water body ' + body.id);
+    ids.add(body.id);
+    kinds.add(body.kind);
+  }
+  return scene;
 }
 
 /** A named view of the world. */

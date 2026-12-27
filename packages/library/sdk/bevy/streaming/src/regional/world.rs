@@ -123,6 +123,8 @@ pub(crate) struct OpenWorld {
     pub(crate) source: RegionalSource,
     pub(crate) index: Arc<RegionalIndex>,
     pub(crate) scene: Arc<[u8]>,
+    #[cfg(feature = "render")]
+    pub(crate) look: ashfox_bevy_look::LookManifestSection,
     pub(crate) stream: RegionalStream,
     pub(crate) prospective: Option<Eye>,
     pub(crate) reach: u32,
@@ -155,15 +157,15 @@ pub(super) fn decode(
     header: &RegionalHeader,
     record: &RegionalTileRecord,
     sections: RegionalSections,
-    draw: bool,
+    bodies: Option<usize>,
 ) -> Result<RegionalTile, String> {
     let tile = read_tile(header, record, &sections)?;
     #[cfg(feature = "render")]
-    if draw {
-        return super::draw::with_picture(header, record, &sections, tile);
+    if let Some(count) = bodies {
+        return super::draw::with_picture(header, record, &sections, tile, count);
     }
     #[cfg(not(feature = "render"))]
-    let _ = draw;
+    let _ = bodies;
     Ok(tile)
 }
 
@@ -173,6 +175,7 @@ impl OpenWorld {
         world: String,
         source: RegionalSource,
         generation: &AshfoxRegionalGeneration,
+        #[cfg(feature = "render")] look: ashfox_bevy_look::LookManifestSection,
         config: &super::plugin::AshfoxRegionalConfig,
     ) -> Self {
         let since = Instant::now();
@@ -197,6 +200,8 @@ impl OpenWorld {
             source,
             index: generation.index.clone(),
             scene: generation.scene.clone(),
+            #[cfg(feature = "render")]
+            look,
             stream: RegionalStream::new(generation.index.clone(), config.budget),
             prospective: None,
             reach: 0,
@@ -217,9 +222,19 @@ impl OpenWorld {
         self.stream.shown().next().is_some()
     }
 
+    pub(super) fn water_count(&self, draw: bool) -> Option<usize> {
+        #[cfg(feature = "render")]
+        if draw {
+            return Some(self.look.water.len());
+        }
+        #[cfg(not(feature = "render"))]
+        let _ = draw;
+        None
+    }
     fn read(&self, key: TileKey, draw: bool) -> Task<Result<RegionalTile, String>> {
         let (source, index) = (self.source.clone(), self.index.clone());
         let names = wanted_sections(draw);
+        let bodies = self.water_count(draw);
         let changed = self.stream.edits.as_ref().and_then(|edits| {
             let bytes = edits.payload(&key.chunk_key(&self.base.world))?;
             let record = self.stream.record(key);
@@ -239,7 +254,7 @@ impl OpenWorld {
                         &index.header,
                         record.as_ref().unwrap_or_else(|| &index.tiles[&key]),
                         sections,
-                        draw,
+                        bodies,
                     )
                 })
                 .await

@@ -21,7 +21,7 @@ import { WATER_OCEAN } from '../../../../../compiler/world/regions';
 import type { GreedyMeshBuffers, TerrainMeshBuffers } from '../worldBuffer';
 import { aoQuadUv1 } from '../worldTerrainAo';
 import type { Bake } from './bake';
-import type { RegionalLayers } from './types';
+import type { WaterRim, RegionalLayers } from './types';
 
 export interface MeshSpec {
   /** Blocks per column. */
@@ -35,6 +35,7 @@ export interface MeshSpec {
   readonly layers: RegionalLayers;
   /** Corner contact shade, which needs columns around the tile. */
   readonly contact: boolean;
+  readonly rim?: WaterRim;
   readonly waterKinds: readonly number[];
 }
 
@@ -72,6 +73,7 @@ export const createTileMesh = (spec: MeshSpec, side: number, bake: Bake): TileMe
     uvs: [],
     uv1: [],
     depth: [],
+    cascade: [],
     colors: [],
     skipColors: true,
     indices: [],
@@ -181,15 +183,35 @@ export const solidFace = (
   pushTerrainQuad(terrain, corners, normal, uvs, uv1, flip, sky, rain);
 };
 
-/** A face of water `depth` metres deep; its vertices name the body of its kind. */
-export const waterFace = (mesh: TileMesh, face: Face, depth: number, kind: number): void => {
+export const waterSlot = (mesh: TileMesh, kind: number): number => {
   const body = mesh.spec.waterKinds.indexOf(kind);
   if (body < 0) throw new Error(`Water of kind ${kind} has no body in the scene.`);
+  return body / REGIONAL_WATER_BODY_SCALE;
+};
+
+export const headingOf = (dx: number, dz: number): number => {
+  const turns = Math.atan2(dz, dx) / (2 * Math.PI);
+  return dx || dz ? (turns > 0 ? turns : turns + 1) : 0;
+};
+
+/** A vertical sheet falls along its outward normal, from crest to impact. */
+export const waterFace = (mesh: TileMesh, face: Face, depth: number, kind: number): void => {
   const { corners, uvs } = quadOf(mesh, face);
   const packed = packWaterDepth(depth, Number(kind === WATER_OCEAN));
-  const v = body / REGIONAL_WATER_BODY_SCALE;
-  pushQuadFlat(mesh.water, corners, NORMALS[face.facing], uvs);
-  mesh.water.uv1!.push(0, v, 0, v, 0, v, 0, v);
+  const normal = NORMALS[face.facing];
+  const heading = headingOf(normal[0], normal[2]);
+  const slot = waterSlot(mesh, kind);
+  // Do not let an arbitrarily wide cascade renormalize the whole tile's
+  // contact distances. Its horizontal texture axis comes from world position.
+  const fallUv = uvs.flatMap((v, i) =>
+    i % 2 ? [Math.floor(v), Math.round(fraction(v) * 64)] : [],
+  );
+  pushQuadFlat(mesh.water, corners, normal, fallUv);
+  for (let vertex = 0; vertex < 4; vertex += 1) {
+    mesh.water.uv1!.push(heading, slot);
+    const crest = Number(vertex >= 2);
+    mesh.water.cascade!.push(crest, 1, 1 - crest);
+  }
   pushQuadDepth(mesh.water, packed, packed, packed, packed);
 };
 

@@ -65,6 +65,7 @@ uniform float uCloudFieldReady;
 uniform float uRainIntensity;
 uniform float uWetness;
 uniform float uAshfoxRippleTime;
+uniform float uAshfoxRippleRate;
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
 varying vec2 vUv;
@@ -416,7 +417,7 @@ vec3 ashfoxWetRippleNormal(vec2 worldXZ, float time, float rainIntensity, vec2 f
     return vec3(0.0, 1.0, 0.0);
   }
   float scale = clamp(frequencySpeed.x * 0.16, 0.45, 2.2);
-  float speed = frequencySpeed.y * 0.65;
+  float speed = frequencySpeed.y;
   vec2 grad = ashfoxWetRingLayerGrad(worldXZ, time, scale, speed, 34.0) * 0.68
     + ashfoxWetRingLayerGrad(worldXZ + vec2(3.71, 5.19), time + 0.37, scale * 1.55, speed * 1.27, 40.0) * 0.32;
   float amp = rain * 0.22;
@@ -800,7 +801,7 @@ void main() {
   float slopeAmp = max(uRippleSlope, 0.0) * (1.0 - fallMask * 0.35);
   vec2 drift = vFlow * max(uFlowSpeed, 0.0);
   float waveVar = 0.0;
-  vec3 tangN = evalWorldRippleNormal(samplePosM, drift, t, slopeAmp, footprint, waveVar);
+  vec3 tangN = evalWorldRippleNormal(samplePosM - drift * uTime, vec2(0.0), t, slopeAmp, footprint, waveVar);
 
   vec3 N = surfN;
   if (fallBlend < 0.5) {
@@ -815,9 +816,9 @@ void main() {
   }
 
   float rainMask = distNormFade * fineFade * ashfoxWetSkyMask(vSkyExposure, uRainIntensity, ASHFOX_WET_DRY_CUTOFF) * (1.0 - fallMask) * (1.0 - isVert);
-  if (rainMask > 0.001) {
-    float ripT = uAshfoxRippleTime > 0.0 ? uAshfoxRippleTime : uTime;
-    vec3 rainRipN = ashfoxWetRippleNormal(worldXZ, ripT, uRainIntensity, vec2(ASHFOX_WET_RIPPLE_FREQ, ASHFOX_WET_RIPPLE_SPEED));
+  if (rainMask > 0.001 && uAshfoxRippleRate > 0.0) {
+    float ripT = uAshfoxRippleTime;
+    vec3 rainRipN = ashfoxWetRippleNormal(worldXZ, ripT, uRainIntensity, vec2(ASHFOX_WET_RIPPLE_FREQ, uAshfoxRippleRate));
     N = normalize(mix(N, rainRipN, rainMask));
   }
 
@@ -864,7 +865,7 @@ void main() {
   float cosView = max(abs(V.y), 0.08);
   float cosViewWater = sqrt(max(1.0 - max(1.0 - cosView * cosView, 0.0) * 0.5627813, 0.08));
   float viewPathM = uHasSceneDepth > 0.5 ? opticalDepths.x : vertDepthM / cosViewWater;
-  float clarity = clamp(uClarity, 0.05, 0.99);
+  float clarity = clamp(uClarity, 0.0, 1.0);
 
   float marine = clamp(vMarine, 0.0, 1.0);
   float skyAccess = clamp(vSkyAccess, 0.0, 1.0);
@@ -977,25 +978,26 @@ void main() {
     spec = max(dot(N, L), 0.0) * variance / (2.0 * d * sqrt(d));
     fresnel = ashfoxSchlickFresnel(max(dot(V, H), 0.0), ASHFOX_WATER_F0);
   } else {
-    float effRough = clamp(sqrt(sqrt(waterR2 * waterR2 + waveVar)), uWaterRoughness, 0.42);
+    float effRough = clamp(sqrt(sqrt(waterR2 * waterR2 + waveVar)), uWaterRoughness, max(uWaterRoughness, 0.42));
     spec = ashfoxGgxToksvigSpec(N, V, L, effRough, dist, vec2(uToksvigDistM, uToksvigRoughnessGain));
   }
   float sunGlintGate = clamp(clearSkyGate * (1.0 - wState.y), 0.0, 1.0);
   col += sunIrrad * sunGlintGate * (spec * fresnel);
 
-  float foamBandM = max(uFoamBandWidthM > 0.001 ? uFoamBandWidthM : ASHFOX_CONTACT_FOAM_DEPTH_M, 0.02);
+  float foamBandM = uFoamBandWidthM;
   vec2 flowUv = mix(
-    worldXZ - drift * t,
+    worldXZ - drift * uTime,
     vec2(vUv.x * ASHFOX_WATER_UV_METRES * 1.35, fallUvY / (0.85 + 0.25 * gravStretch) - t * 2.15),
     fallMask
   );
   float foamCrest = clamp(max(crestMask, max(fallMask * 0.75, impactMask)), 0.0, 1.0);
-  float foam = ashfoxWaterFoam(vertDepthM, flowUv, t, foamCrest, uFoamStyle, uFoamStrength, foamBandM, uFoamPersistenceS) * (0.35 + 0.65 * distNormFade);
+  // Contact belongs to the waterline, independent of which submerged wall a ray hits.
+  float foam = ashfoxWaterFoam(mix(vUv.x, vertDepthM, vCascade.y), flowUv, t, foamCrest, uFoamStyle, uFoamStrength, foamBandM, uFoamPersistenceS) * (0.35 + 0.65 * distNormFade);
   float foamMix = clamp(foam * 0.68, 0.0, 0.68);
   vec3 foamCol = uFoamColor * ashfoxWaterIrradiance(ambientIrrad, sunIrrad, max(dot(surfN, L), L.y * fallMask));
   col = mix(col, foamCol, foamMix);
   float cascadeSheetAlpha = clamp(mix(ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX, foam), ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX);
-  float alpha = ashfoxWaterCompositeAlpha(mix(max(surfaceAlpha, foam * 0.52), cascadeSheetAlpha, fallMask), uHasSceneDepth);
+  float alpha = ashfoxWaterCompositeAlpha(mix(max(max(surfaceAlpha, uBodyShallow[vWaterBody].w), foam * 0.52), cascadeSheetAlpha, fallMask), uHasSceneDepth);
 
   vec4 vAshfoxAerial = worldFog(vWorldPos, vSkyAccess);
   col = mix(col, vAshfoxAerial.rgb, vAshfoxAerial.a);
@@ -1008,7 +1010,7 @@ void main() {
     float godRayGain = uGodRayStrength / ASHFOX_DEFAULT_GOD_RAY_STRENGTH;
     float uwRays = uDaylight > 0.002 ? waterUnderwaterRays(worldXZ, t, L.y, clearSkyGate * (1.0 - fallMask), godRayGain) : 0.0;
     vec3 uwSurfCol = mix(tirCol, winSky, winMask) + vec3(ASHFOX_UW_TINT_RGB) * sunIrrad * uwRays * (0.35 + 0.65 * winMask);
-    vec3 uwAtten = exp(-dist * vec3(ASHFOX_UW_EXT_RGB) * mix(1.4, 0.6, clamp(uUnderwaterClarity, 0.05, 0.99)));
+    vec3 uwAtten = exp(-dist * vec3(ASHFOX_UW_EXT_RGB) * mix(1.4, 0.6, clamp(uUnderwaterClarity, 0.0, 1.0)));
     vec3 uwFinal = mix(vec3(ASHFOX_UW_TINT_RGB), uwSurfCol, uwAtten);
     col = mix(col, uwFinal, uIsUnderwater);
     alpha = mix(alpha, mix(0.94, 0.52, winMask), uIsUnderwater);

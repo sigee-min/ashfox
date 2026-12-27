@@ -463,6 +463,7 @@ function syncWaterEnvUniforms(
   syncWaterCloudUniforms(u, env);
   if (typeof env.rainIntensity === 'number') u.uRainIntensity!.value = env.rainIntensity;
   if (typeof env.wetness === 'number') u.uWetness!.value = env.wetness;
+  if (typeof env.rippleRate === 'number') u.uAshfoxRippleRate!.value = env.rippleRate;
   if (typeof env.rippleTime === 'number') u.uAshfoxRippleTime!.value = env.rippleTime;
   if ('envMap' in env) applyWaterEnvMap(u, env.envMap);
   syncEnvMapValidity(u, sig);
@@ -541,8 +542,13 @@ const createWaterEnvState = (current: () => WaterEntry | undefined, cam: CameraT
       syncWaterEnvUniforms(entry.surface, hasEnv ? lastEnv : undefined, entry.envSig, entry.aerial);
       syncAttachCloud(lastEnv, cloudField, entry, readCloudEnv);
     },
-    syncWetness: (rainIntensity: number, wetness: number, rippleTime: number): void => {
-      syncEnv({ rainIntensity, wetness, rippleTime });
+    syncWetness: (
+      rainIntensity: number,
+      wetness: number,
+      rippleTime: number,
+      rippleRate: number,
+    ): void => {
+      syncEnv({ rainIntensity, wetness, rippleTime, rippleRate });
       syncCloud(current(), lastEnv, cloudField, readCloudEnv?.());
     },
     clear(): void {
@@ -619,7 +625,14 @@ const createWaterSurface = (
   const { bodies, worldFlowSpeed } = opts;
   const ensure = (meshes: Set<THREE.Mesh>, cfg?: AshfoxExportedWaterConfig) => {
     if (!entry) {
-      entry = createEntry(meshes, cfg, { resolved: bodies[0], quality, worldFlowSpeed });
+      entry = createEntry(meshes, cfg, {
+        quality,
+        worldFlowSpeed,
+      });
+      const { uniforms } = entry.surface;
+      bodies.forEach((body, slot) =>
+        applyWaterUniformConfig(uniforms, cfg, body, worldFlowSpeed, slot),
+      );
       envState.attach(entry);
     }
     return entry;
@@ -638,9 +651,7 @@ const createWaterSurface = (
     ): THREE.ShaderMaterial[] {
       const drawn = ensure(meshes, cfg);
       const { uniforms } = drawn.surface;
-      bodies.forEach((body, slot) =>
-        applyWaterUniformConfig(uniforms, cfg, body, worldFlowSpeed, slot),
-      );
+
       uniforms.uTime!.value = time;
       return [...meshes].map((mesh) => dressMesh(mesh, drawn));
     },
@@ -726,7 +737,7 @@ export function createWaterSurfaceRegistry(opts: {
     exportedCfg = cfg;
   };
   const clarityOf = (body: number): number =>
-    (bodies[body] ?? bodies[0])?.underwaterClarity ??
+    bodies[body]?.underwaterClarity ??
     exportedCfg?.underwaterClarity ??
     WORLD_WATER_DEFAULT_SETTINGS.underwaterClarity;
 

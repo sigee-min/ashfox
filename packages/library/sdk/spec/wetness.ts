@@ -153,6 +153,9 @@ export const normalizeWetnessState = (
     rainIntensity: toUnit(partial.rainIntensity, base.rainIntensity),
     surfaceWetness: toUnit(partial.surfaceWetness, base.surfaceWetness),
     puddleCoverage: toUnit(partial.puddleCoverage, base.puddleCoverage),
+    ...(partial.rippleRate !== undefined || base.rippleRate !== undefined
+      ? { rippleRate: toNonNeg(partial.rippleRate, base.rippleRate ?? 0) }
+      : {}),
   });
 };
 
@@ -212,6 +215,7 @@ export const stepWetnessState = (
     if (targetPuddle === undefined) puddles = advancePuddles(puddles, w0, wetness, h, t);
   }
   return Object.freeze({
+    ...current,
     rainIntensity: rainAt(dt),
     surfaceWetness: Math.min(1, Math.max(0, wetness)),
     puddleCoverage: Math.min(1, Math.max(0, puddles)),
@@ -234,7 +238,7 @@ export class WetnessController {
   private targetSnow = 0;
   private ashIntensity = 0;
   private rippleTime = 0;
-  private rippleRate = 0;
+
   private readonly dynamics: WetnessDynamicsSpec;
 
   constructor(
@@ -243,12 +247,6 @@ export class WetnessController {
   ) {
     this.state = normalizeWetnessState(initial);
     this.drops = this.targetDrops = this.targetRain = this.state.rainIntensity;
-    this.rippleRate =
-      initial.rippleRate !== undefined
-        ? toNonNeg(initial.rippleRate, 0)
-        : this.state.rainIntensity > 0
-          ? WETNESS_TUNING.rippleSpeed
-          : 0;
     this.dynamics = dynamics;
   }
 
@@ -262,7 +260,7 @@ export class WetnessController {
     return this.rippleTime;
   }
   getRippleRate(): number {
-    return this.rippleRate;
+    return this.state.rippleRate ?? (this.targetDrops > 0 ? WETNESS_TUNING.rippleSpeed : 0);
   }
   getDropIntensity(): number {
     return this.drops;
@@ -276,14 +274,7 @@ export class WetnessController {
         : row.precipKind === 'rain'
           ? toUnit(row.precipIntensity, 1)
           : 0;
-    this.rippleRate =
-      row.response &&
-      Object.hasOwn(row.response, 'rippleRate') &&
-      row.response.rippleRate !== undefined
-        ? toNonNeg(row.response.rippleRate, 0)
-        : rainTarget > 0
-          ? WETNESS_TUNING.rippleSpeed
-          : 0;
+    this.state = normalizeWetnessState({ ...this.state, rippleRate: row.response?.rippleRate });
     const puddle =
       row.response && Object.hasOwn(row.response, 'puddleLevel')
         ? row.response.puddleLevel
@@ -323,14 +314,6 @@ export class WetnessController {
     if (typeof partial.rainIntensity === 'number' && Number.isFinite(partial.rainIntensity)) {
       this.drops = this.targetDrops = this.targetRain = this.state.rainIntensity;
     }
-    if (Object.hasOwn(partial, 'rippleRate') && partial.rippleRate !== undefined) {
-      this.rippleRate = toNonNeg(partial.rippleRate, this.rippleRate);
-    } else if (
-      typeof partial.rainIntensity === 'number' &&
-      Number.isFinite(partial.rainIntensity)
-    ) {
-      this.rippleRate = this.state.rainIntensity > 0 ? WETNESS_TUNING.rippleSpeed : 0;
-    }
     return this.state;
   }
 
@@ -351,7 +334,8 @@ export class WetnessController {
         this.snowIntensity = this.targetSnow;
       }
     }
-    if (this.rippleRate > 0 && (this.state.rainIntensity > 0 || this.state.surfaceWetness > 0)) {
+    const rate = this.getRippleRate();
+    if (rate > 0 && (this.state.rainIntensity > 0 || this.state.surfaceWetness > 0)) {
       this.rippleTime = (this.rippleTime + dt) % WETNESS_RIPPLE_WRAP_SEC;
     }
     return this.state;

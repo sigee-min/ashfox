@@ -4,14 +4,38 @@
 const ASHFOX_WATER_IOR: f32 = 1.333;
 const ASHFOX_WATER_F0: f32 = 0.0203732; // ((1.333 - 1.0) / (1.333 + 1.0))^2
 
-struct AshfoxWaterParams {
+struct AshfoxWaterOptics {
     extinction_rgb: vec3<f32>,
-    time: f32,
+    roughness: f32,
     shore_extinction_rgb: vec3<f32>,
     ripple_slope: f32,
     scatter_albedo: vec3<f32>,
-    roughness: f32,
-    flow: vec2<f32>,
+    flow_speed_mps: f32,
+    foam_color: vec3<f32>,
+    wave_clock: f32,
+    min_surface_alpha: f32,
+    toksvig_dist_meters: f32,
+    toksvig_roughness_gain: f32,
+    refraction_strength: f32,
+    caustic_strength: f32,
+    foam_style: f32,
+    foam_strength: f32,
+    foam_band_width_m: f32,
+    foam_persistence_s: f32,
+    wave_length_m: f32,
+    wave_amplitude_m: f32,
+    wave_steepness: f32,
+    clarity: f32,
+    god_ray_strength: f32,
+    underwater_clarity: f32,
+}
+
+struct AshfoxWaterParams {
+    bodies: array<AshfoxWaterOptics, 8>,
+    body_index: u32,
+    time:f32,
+    ripple_phase:f32,
+    ripple_rate:f32,
     daylight: f32,
     rain_intensity: f32,
     sun_dir: vec3<f32>,
