@@ -429,15 +429,16 @@ fn fragment(
             if traits.w < 0.0 {
                 // The layer owns transmission. Shape its backlit lobe with the
                 // delivered power, leaving Bevy to light and shadow both sides.
-                var transmission = traits.x;
+                var transmission = traits.x * layers.flora.w;
                 if lights.n_directional_lights > 0u {
                     let sun = lights.directional_lights[0].direction_to_light;
                     let half_dir = normalize(sun + pbr_input.N * 0.35);
                     let back = pow(max(dot(pbr_input.V,-half_dir),0.00001), layers.flora.z);
                     let wrap = saturate(0.42 - 0.58 * dot(pbr_input.N,sun));
-                    transmission *= saturate(back + 0.38 * wrap);
+                    // Redistribute only the remaining diffuse energy.
+                    transmission += transmission * (1.0 - transmission) * saturate(back + 0.38 * wrap);
                 }
-                pbr_input.material.diffuse_transmission = transmission * layers.flora.w;
+                pbr_input.material.diffuse_transmission = transmission;
             } else if traits.w > 0.0 {
                 basin = packed.a;
                 here.response = layers.surfaces[layer * 3u + 1u];
