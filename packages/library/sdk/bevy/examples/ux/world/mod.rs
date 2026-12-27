@@ -1,11 +1,9 @@
 //! Per-view world HUD. Feed one committed interaction snapshot and the active camera.
-mod projection;
 use super::focus::InputFocus;
 use crate::{
     AshfoxInstance, InteractionAction, InteractionCommand, InteractionFocus, InteractionPhase,
     InteractionStatus, InteractionStep, Interactions,
 };
-pub use projection::*;
 
 /// Host assessment of support, footprint and collision for this pose.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -27,23 +25,6 @@ pub struct WorldPlacement {
     /// Current authoritative assessment.
     pub verdict: PlacementVerdict,
 }
-/// Spawn the real mesh in block units with a shared translucent material
-/// for the verdict. No spatial instance, gameplay handle or shadow pass.
-pub fn placement_ghost(
-    mesh: bevy::prelude::Handle<bevy::prelude::Mesh>,
-    material: bevy::prelude::Handle<bevy::prelude::StandardMaterial>,
-    proposal: WorldPlacement,
-    block_meters: f32,
-) -> impl bevy::prelude::Bundle {
-    use bevy::prelude::*;
-    (
-        Mesh3d(mesh),
-        MeshMaterial3d(material),
-        placement_pose(proposal, block_meters),
-        bevy::light::NotShadowCaster,
-    )
-}
-
 /// Align a model root to the same grid pivot as a single-mesh preview.
 pub fn placement_pose(proposal: WorldPlacement, block_meters: f32) -> bevy::prelude::Transform {
     use bevy::prelude::*;

@@ -17,20 +17,6 @@ export interface WorldPlacement {
   readonly verdict: 'valid' | 'denied' | 'pending';
 }
 
-/** Render-only mesh. Supply the actual geometry in block units relative to
- * the pivot. Reuse one translucent material per verdict. Pair with a check,
- * cross or hourglass sprite so the decision survives monochrome display. */
-export function placementGhost(
-  geometry: THREE.BufferGeometry,
-  material: THREE.Material,
-  proposal: WorldPlacement,
-  blockMeters: number,
-) {
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.raycast = () => {};
-  return placementPose(mesh, proposal, blockMeters);
-}
-
 /** Align a model root to the same grid pivot as a single-mesh preview. */
 export function placementPose<T extends THREE.Object3D>(
   mesh: T,
@@ -44,7 +30,7 @@ export function placementPose<T extends THREE.Object3D>(
   return mesh;
 }
 
-export interface WorldAction {
+interface WorldAction {
   /** Current binding and localized short verb from the host. */
   readonly glyph: string;
   readonly verb: string;

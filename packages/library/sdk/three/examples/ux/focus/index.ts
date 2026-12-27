@@ -2,7 +2,7 @@ import type { UxEvent } from '../../spec/ux/contract';
 import type { PlayerInput } from '../../gameplay/view/input';
 
 const focusRanks = { hud: 1, modal: 2, radial: 3, text: 4, pause: 5 };
-export interface InputLayer {
+interface InputLayer {
   readonly kind: keyof typeof focusRanks;
   /** Stable layer identity and initial focus target. */
   readonly control: string;

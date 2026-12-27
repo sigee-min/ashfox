@@ -1,6 +1,6 @@
 import type { FocusRoute, InputFocus } from '../focus';
 
-export interface TextIntent {
+interface TextIntent {
   readonly kind: 'chat' | 'command';
   readonly text: string;
 }

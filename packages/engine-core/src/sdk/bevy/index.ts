@@ -45,7 +45,6 @@ export const BEVY_WORKSPACE_FILES: readonly string[] = Object.freeze([
   'examples/ux/mod.rs',
   'examples/ux/workflows/mod.rs',
   'examples/ux/world/mod.rs',
-  'examples/ux/world/projection.rs',
   'examples/view/input.rs',
   'examples/view/mod.rs',
   'examples/world.rs',

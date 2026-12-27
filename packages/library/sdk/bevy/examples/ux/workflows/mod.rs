@@ -302,26 +302,6 @@ impl CraftQueue {
     }
 }
 
-/// Stable search and category projection before laying out the two panes.
-/// Supply host-localized search keys and ranks. Equal ranks retain host order.
-pub fn visible_slots<'a>(
-    slots: &'a [Slot],
-    describe: impl Fn(&Slot) -> (&str, &str, i64),
-    search: &str,
-    category: Option<&str>,
-) -> Vec<&'a Slot> {
-    let term = search.to_lowercase();
-    let mut rows = slots
-        .iter()
-        .filter_map(|s| {
-            let (name, group, rank) = describe(s);
-            (category.is_none_or(|c| c == group) && name.to_lowercase().contains(&term))
-                .then_some((rank, s))
-        })
-        .collect::<Vec<_>>();
-    rows.sort_by_key(|r| r.0);
-    rows.into_iter().map(|(_, s)| s).collect()
-}
 /// Storage identity independent of its revision.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ContainerId {

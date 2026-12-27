@@ -1,13 +1,13 @@
 import type { UxViewport } from '../../spec/ux/contract';
 
-export interface FeedbackStatus {
+interface FeedbackStatus {
   readonly id: string;
   readonly stack: number;
   readonly priority: number;
   /** Exclusive host tick. Omit for persistent survival slots. */
   readonly expires?: number;
 }
-export interface FeedbackFrame {
+interface FeedbackFrame {
   readonly viewport: UxViewport;
   readonly tick: number;
   /** Current camera yaw in radians, zero facing -Z. */

@@ -4,7 +4,7 @@ import type { InputFocus, FocusRoute } from '../focus';
 import { createUxSession, stepUxSession, uxMutation } from '../../spec/ux/session';
 import type { UxResource, UxResult, UxSession, UxEndpoint } from '../../spec/ux/contract';
 
-export interface RadialSector {
+interface RadialSector {
   readonly action: string;
   readonly enabled: boolean;
 }
@@ -64,7 +64,7 @@ export class HoldSelector {
   }
 }
 
-export interface CraftRecipe {
+interface CraftRecipe {
   readonly id: string;
   /** Host-authorized batch sizes, including station and inventory constraints. */
   readonly counts: readonly number[];
@@ -75,14 +75,14 @@ export interface CraftRecipe {
     reserved: number;
   }[];
 }
-export interface CraftJob {
+interface CraftJob {
   readonly id: string;
   readonly recipe: string;
   readonly start: number;
   readonly finish: number;
   readonly cancellable: boolean;
 }
-export interface Workstation {
+interface Workstation {
   readonly endpoint: UxEndpoint & { slot: string };
   readonly recipes: readonly CraftRecipe[];
   /** Host order. Omit completed jobs only after an authoritative update. */
@@ -154,26 +154,8 @@ export class CraftQueue {
   }
 }
 
-/** Filter before laying out cells. Supply host-localized search keys and sort
- * order. Equal ranks preserve the original route order. */
-export function visibleSlots(
-  slots: readonly GridSlot[],
-  describe: (s: GridSlot) => { name: string; category: string; rank: number },
-  search: string,
-  category?: string,
-) {
-  const term = search.toLowerCase();
-  return slots
-    .map((slot) => ({ slot, ...describe(slot) }))
-    .filter(
-      (s) =>
-        (category === undefined || s.category === category) && s.name.toLowerCase().includes(term),
-    )
-    .sort((a, b) => a.rank - b.rank)
-    .map((s) => s.slot);
-}
 type PairSlot = Pick<GridSlot, 'id' | 'stack' | 'endpoint' | 'quantity'>;
-export interface TakeOutcome {
+interface TakeOutcome {
   id: string;
   moved: number;
   remaining: number;

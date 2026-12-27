@@ -71,7 +71,7 @@ export function captureDelta(
 
 /** A private fresh base. Publish batches through prepareBlocks, then create all
  * identities before linking. Discard the whole candidate on any failure. */
-export interface DeltaCandidate<T> {
+interface DeltaCandidate<T> {
   value: T;
   publish(changes: BlockEdit[]): Promise<void>;
   spawn(entity: DeltaEntity): Promise<void>;
