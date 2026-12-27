@@ -72,14 +72,38 @@ function sameTerrainSamples(old: LeafProducts, edit: LeafEdit, bake: Bake, meter
     right = (Math.max(...xs) + radius + 1) * meters;
   const front = (Math.min(...zs) - radius) * meters,
     back = (Math.max(...zs) + radius + 1) * meters;
+  return sameProbes(old.probes, bake, left, right, front, back);
+}
+
+function sameProbes(
+  p: Float64Array,
+  bake: Bake,
+  left = -Infinity,
+  right = Infinity,
+  front = -Infinity,
+  back = Infinity,
+) {
   // Three triples per probe: position, normal, and packed light/sky/rain.
-  const p = old.probes;
   for (let i = 0; i < p.length; i += 9) {
     if (p[i]! < left || p[i]! > right || p[i + 2]! < front || p[i + 2]! > back) continue;
     const next = bake.corner(p, i, [p[i + 3]!, p[i + 4]!, p[i + 5]!]);
     if (next.light !== p[i + 6] || next.sky !== p[i + 7] || next.rain !== p[i + 8]) return false;
   }
   return true;
+}
+
+function trackBake(bake: Bake, track: boolean, size?: number) {
+  const probes = new GrowableFloat64(size);
+  const tracked = track
+    ? createBake((corners, at, normal) => {
+        const sample = bake.corner(corners, at, normal);
+        probes.push3(corners[at]!, corners[at + 1]!, corners[at + 2]!);
+        probes.push3(...normal);
+        probes.push3(sample.light, sample.sky, sample.rain);
+        return sample;
+      })
+    : bake;
+  return { tracked, probes };
 }
 
 // Record both merge decisions and emitted vertices. An unchanged set of
@@ -96,16 +120,7 @@ function terrainProduct(
   const same = old && sameCover(old.view, view);
   if (same && sameTerrainSamples(old, edit, bake, context.blockMeters))
     return { mesh: old.built, probes: old.probes, same };
-  const probes = new GrowableFloat64(old?.probes.length);
-  const tracked = edit
-    ? createBake((corners, at, normal) => {
-        const sample = bake.corner(corners, at, normal);
-        probes.push3(corners[at]!, corners[at + 1]!, corners[at + 2]!);
-        probes.push3(...normal);
-        probes.push3(sample.light, sample.sky, sample.rain);
-        return sample;
-      })
-    : bake;
+  const { tracked, probes } = trackBake(bake, !!edit, old?.probes.length);
   const mesh = meshColumns(spec, view, tracked);
   return {
     mesh: tileGlb(`tile_0_${input.tx}_${input.tz}`, mesh, context),
@@ -178,14 +193,64 @@ const decksOf = ({ cover, flags, ...columns }: Columns): Columns => ({
   cover: cover.map((share, at) => (flags[at]! & COLUMN_FLAG.bridge ? share : 0)),
 });
 
-type ReuseMesh = (
+export interface ParentProduct {
+  readonly columns: Columns;
+  readonly probes: Float64Array;
+  readonly mesh: ReturnType<typeof tileGlb>;
+}
+
+interface ParentEdit {
+  readonly previous: readonly ParentProduct[];
+  retain: (product: ParentProduct) => void;
+}
+
+// Non-bridge cover influences only reduced lighting, never the visible decks.
+function sameDecks(a: Columns, b: Columns) {
+  for (const key of [
+    'ground',
+    'surface',
+    'lip',
+    'soil',
+    'rock',
+    'water',
+    'waterKind',
+    'flags',
+  ] as const)
+    if (a[key].some((v, i) => v !== b[key][i])) return false;
+  for (const key of ['cover', 'base', 'top', 'roof', 'wall'] as const)
+    if (a[key].some((v, i) => !!(a.flags[i]! & COLUMN_FLAG.bridge) && v !== b[key][i]))
+      return false;
+  return true;
+}
+
+function parentTerrain(
+  name: string,
+  spec: MeshSpec,
   columns: Columns,
-) => Pick<BuiltTile, 'glb' | 'closing' | 'triangles' | 'terrainLayers'> | undefined;
+  lights: readonly Light[],
+  context: RegionalContext,
+  edit?: ParentEdit,
+) {
+  const bake = reducedBake(spec, columns, lights);
+  for (const old of edit?.previous ?? []) {
+    if (
+      sameCover(old.columns, columns) ||
+      (sameDecks(old.columns, columns) && sameProbes(old.probes, bake))
+    ) {
+      edit!.retain(old);
+      return old.mesh;
+    }
+  }
+  const { tracked, probes } = trackBake(bake, !!edit);
+  const mesh = tileGlb(name, meshColumns(spec, decksOf(columns), tracked), context);
+  edit?.retain({ columns, mesh, probes: probes.subarray() });
+  return mesh;
+}
 
 export const buildParent = (
   job: Extract<RegionalJob, { readonly kind: 'parent' }>,
   context: RegionalContext,
-  reuse?: ReuseMesh,
+  edit?: ParentEdit,
 ): BuiltTile => {
   const { level, x, z, children } = job;
   const cell = 2 ** level;
@@ -209,13 +274,7 @@ export const buildParent = (
     contact: false,
     waterKinds: context.waterKinds,
   };
-  const mesh =
-    reuse?.(columns) ??
-    tileGlb(
-      `tile_${level}_${x}_${z}`,
-      meshColumns(spec, decksOf(columns), reducedBake(spec, columns, lights)),
-      context,
-    );
+  const mesh = parentTerrain(`tile_${level}_${x}_${z}`, spec, columns, lights, context, edit);
   const below = Math.max(...children.map((child) => child.errorTicks));
   return {
     columns,

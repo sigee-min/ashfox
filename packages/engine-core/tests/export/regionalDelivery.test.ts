@@ -1479,6 +1479,7 @@ const run = async (root: string): Promise<void> => {
       for (const { key, bytes } of product.completed) {
         const record = product.records.find((r) => spec.regionalChunkKey('w', r) === key)!;
         const prior = overlay.tile(key)!;
+        assert.equal(record.sections.placements?.sha256, prior.sections.placements?.sha256);
         // Restoring the second column must reproduce the first cut across the
         // seam, including light in leaves that do not own this placement.
         if (n === 0) firstCut.set(key, record.pack.sha256);
@@ -1486,8 +1487,7 @@ const run = async (root: string): Promise<void> => {
         if (n === 3) {
           const authored = kept.get(spec.regionalTileKey(record.level, record.x, record.z))!;
           for (const [role, section] of Object.entries(authored.sections))
-            if (role !== 'placements')
-              assert.equal(record.sections[role]?.sha256, section.sha256, role);
+            assert.equal(record.sections[role]?.sha256, section.sha256, role);
         }
         assert.equal(bytes.length === 0, JSON.stringify(prior) === JSON.stringify(record));
         if (bytes.length && overlay.payload(key)) {
@@ -1511,10 +1511,8 @@ const run = async (root: string): Promise<void> => {
       ])
         assert.deepEqual((await prepare({ ...product, ...invalid }))(), { failure: 'unavailable' });
       if (!n) {
-        const records = product.records.map((r, i) =>
-          r.level ? overlay.tile(product.completed[i]!.key)! : r,
-        );
-        const completed = product.completed.map((c, i) => (records[i]!.level ? empty[i]! : c));
+        const completed = product.completed.filter((_, i) => !product.records[i]!.level);
+        const records = product.records.filter((r) => !r.level);
         assert.deepEqual((await prepare({ ...product, records, completed }))(), {
           failure: 'unavailable',
         });
@@ -1543,7 +1541,10 @@ const run = async (root: string): Promise<void> => {
       assert.equal(restored, n === 3);
       const payload = product.placements[0]!.files;
       assert.ok(payload.at(-1)!.length);
-      assert.equal(payload.slice(0, -1).every((f) => !f.length), restored);
+      assert.equal(
+        payload.slice(0, -1).every((f) => !f.length),
+        restored,
+      );
       const holes = design.interior!.rooms.flatMap((r) => r.openings);
       assert.equal(
         holes.some((o) => o.id === 'north_arch_4_4_2'),

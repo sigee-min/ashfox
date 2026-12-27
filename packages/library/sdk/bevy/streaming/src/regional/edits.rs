@@ -207,7 +207,6 @@ impl AshfoxRegionalState {
             .snapshot();
         let mut index = open.index.clone();
         let mut source = open.source.clone();
-        let active = source.active.clone();
         let tickets = records
             .iter()
             .map(|r| (r.key(), open.stream.ticket(r.key())))
@@ -236,8 +235,7 @@ impl AshfoxRegionalState {
                 verify_placements(
                     &source,
                     &overlay,
-                    &ranges,
-                    &active,
+                    &columns,
                     &change.placements,
                     index.header.root_level,
                 )
@@ -269,9 +267,7 @@ impl AshfoxRegionalState {
                         }
                         dirty.push(key);
                         #[cfg(feature = "render")]
-                        if unchanged(&"decoration")
-                            && (change.is_some() || unchanged(&"placements"))
-                        {
+                        if ["placements", "decoration"].iter().all(unchanged) {
                             same_models.insert(key);
                         }
                         scope.spawn(async move {
@@ -522,8 +518,7 @@ fn install(
 async fn verify_placements(
     source: &RegionalSource,
     overlay: &RegionalEdits,
-    ranges: &[ashfox_bevy_foundation::regional::RegionalDirty],
-    active: &HashMap<String, usize>,
+    columns: &[[i32; 2]],
     edits: &[BlockPlacement],
     root_level: u32,
 ) -> Result<(), String> {
@@ -532,36 +527,33 @@ async fn verify_placements(
     let planned: HashMap<_, _> = edits.iter().map(|e| (e.placement.as_str(), e)).collect();
     let mut found = HashSet::new();
     let names = &["placements"];
-    for range in ranges {
-        let before = overlay.tile(&range.key).ok_or("missing original")?;
-        let (record, bytes) = overlay.staged(before.key()).ok_or("missing replacement")?;
-        if record.placements != before.placements {
-            return Err("changed placement count".into());
+    for key in overlay.dependencies(columns).map_err(|e| e.to_string())? {
+        let before = overlay.tile(&key).ok_or("missing original")?;
+        if let Some((record, _)) = overlay.staged(before.key())
+            && (record.placements != before.placements
+                || record.sections.get("placements").map(|s| &s.sha256)
+                    != before.sections.get("placements").map(|s| &s.sha256))
+        {
+            return Err("changed placement list".into());
         }
-        if record.placements == 0 {
+        if edits.is_empty() || before.placements == 0 {
             continue;
         }
-        let original = if let Some(bytes) = overlay.payload(&range.key) {
+        let original = if let Some(bytes) = overlay.payload(&key) {
             RegionalSections::committed(before, bytes, names)
         } else {
             source.sections(before, names).await?
         };
-        let old = read_list::<RegionalPlacement>(original.get("placements"))?;
-        let next = RegionalSections::committed(record, bytes, names);
-        let rows = read_list::<RegionalPlacement>(next.get("placements"))?;
-        if rows.len() != old.len() || rows.len() != record.placements as usize {
-            return Err("missing placement".into());
+        let rows = read_list::<RegionalPlacement>(original.get("placements"))?;
+        if rows.len() != before.placements as usize {
+            return Err("invalid owner count".into());
         }
-        for (mut was, now) in old.into_iter().zip(rows) {
-            if let Some(change) = planned.get(now.id.as_str()) {
-                if was.archetype != active.get(&now.id).copied().unwrap_or(change.source) {
+        for p in rows {
+            if let Some(change) = planned.get(p.id.as_str()) {
+                if p.archetype != change.source {
                     return Err("wrong placement source".into());
                 }
-                was.archetype = change.slot;
-                found.insert((record.level, &change.placement));
-            }
-            if was != now {
-                return Err("mismatched placement".into());
+                found.insert((before.level, &change.placement));
             }
         }
     }

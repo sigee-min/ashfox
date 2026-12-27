@@ -129,7 +129,6 @@ async function contents(
     bytes,
   }: Pick<RegionalTileData, 'root' | 'meshes' | 'closeSides' | 'bytes'>,
   old: RegionalTileData | undefined,
-  same: (name: string) => boolean,
   owned?: RegionalPlacement[],
 ): Promise<RegionalTileData> {
   const height = sections.get('height')?.slice();
@@ -159,7 +158,7 @@ async function contents(
     ...(heights ? { height: heights } : {}),
     ...(nav ? { nav } : {}),
     ...(sub ? { sub: decodeAshfoxSubSpans(sub) } : {}),
-    placements: old && same('placements') ? old.placements : placements(old?.placements, values),
+    placements: placements(old?.placements, values),
     plants: placements(old?.plants, layer.rows),
     bytes: bytes + (heights?.length ?? 0) + (nav?.length ?? 0) + (sub?.length ?? 0),
   };
@@ -211,6 +210,8 @@ export const createRegionalTileReader = (source: RegionalSource, waterBodies: nu
     old?: RegionalTileData,
     owned?: RegionalPlacement[],
   ): Promise<RegionalTileData> => {
+    if (old && !sections.size && owned)
+      return { ...old, tile, placements: placements(old.placements, owned) };
     const same = (name: string) => old?.tile.sections[name]?.sha256 === tile.sections[name]?.sha256;
     const shared =
       old && same('mesh') && JSON.stringify(old.tile.closing) === JSON.stringify(tile.closing);
@@ -224,7 +225,6 @@ export const createRegionalTileReader = (source: RegionalSource, waterBodies: nu
       sections,
       { root, meshes, closeSides, bytes },
       old,
-      same,
       owned,
     );
   };

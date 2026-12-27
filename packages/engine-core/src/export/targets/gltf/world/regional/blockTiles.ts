@@ -10,14 +10,13 @@ import {
   type RegionalEdits,
   type RegionalHeader,
   type RegionalPlacement,
-  type RegionalTileRecord,
 } from '../../../../../../../library/sdk/spec/regionalIndex';
 import { columnAt, sameCover, sameStack, turned } from './columns';
 import { digOf } from './context';
 import { compileBlockPlacement, type EditablePlacement } from './edits';
 import { packTile } from './pack';
 import { gridStacks } from './spans';
-import { buildParent, buildLeaf, type LeafProducts } from './tile';
+import { buildParent, buildLeaf, type LeafProducts, type ParentProduct } from './tile';
 import { createVoxelScratch } from '../../../../../lighting/voxelBounce';
 import {
   COLUMN_FLAG,
@@ -49,6 +48,7 @@ interface GroundPatch {
 }
 interface InstancePatch {
   readonly slot: number;
+  readonly source: number;
   readonly solid: Solid;
   readonly patch: ReadonlyMap<number, number>;
 }
@@ -104,20 +104,12 @@ function editedLeaf(input: LeafInput, state: BlockStateSnapshot) {
   return { ...input, placements };
 }
 
-function placementsChanged(
-  placements: readonly Placement[],
-  state: BlockStateSnapshot,
-  previous: BlockStateSnapshot,
-) {
-  return placements.some(({ id }) => state.instances.get(id) !== previous.instances.get(id));
-}
-
 function editContext(source: BlockTileSource, state: BlockStateSnapshot) {
   const solids = new Map(source.context.solids);
   const numbers = new Map(source.header.archetypes.map((a, i) => [a.id, i]));
   for (const [id, instance] of state.instances) {
     solids.set('edit/' + id, instance.solid);
-    numbers.set('edit/' + id, instance.slot);
+    numbers.set('edit/' + id, instance.source);
   }
   const context = { ...source.context, solids };
   const archetypeOf = (id: string) => {
@@ -151,18 +143,25 @@ function includeCover(
   });
 }
 
-function parentMesh(tiles: RegionalEdits, record: RegionalTileRecord, previousTile?: ChildTile) {
-  return (columns: ChildTile['columns']) => {
-    if (!previousTile || !sameCover(previousTile.columns, columns)) return;
-    const data = tiles.payload(regionalChunkKey(tiles.revision.world, record));
-    const mesh = record.sections.mesh!;
-    if (data)
-      return {
-        glb: data.subarray(mesh.offset, mesh.offset + mesh.length),
-        triangles: record.triangles,
-        terrainLayers: record.terrainLayers ?? [],
-        closing: record.closing,
-      };
+type Parents = Map<string, readonly ParentProduct[]>;
+const recentParents = new WeakMap<BlockStateSnapshot['children'], Parents>();
+function parentProducts(
+  state: BlockStateSnapshot,
+  children: BlockStateSnapshot['children'],
+  levels: number,
+) {
+  const last = recentParents.get(state.children);
+  const held: Parents = new Map();
+  recentParents.set(children, held);
+  return (key: string) => {
+    const previous = last?.get(key) ?? [];
+    return {
+      previous,
+      retain(product: ParentProduct) {
+        if (held.size < 4 * levels)
+          held.set(key, [product, ...previous.filter((p) => p !== product).slice(0, 1)]);
+      },
+    };
   };
 }
 
@@ -231,10 +230,10 @@ function buildChange(
   tiles: RegionalEdits,
   keys: string[],
   edits: readonly BlockEdit[],
-  previous: BlockStateSnapshot,
 ) {
   const { context, archetypeOf } = editContext(source, state);
   const children = new Map(state.children);
+  const parent = parentProducts(state, children, source.header.rootLevel);
   const leaf = editLeaves(state, children, context, edits);
   const rows = keys.map((key) => tiles.tile(key)!).sort((a, b) => a.level - b.level);
   const changed = new Set<string>();
@@ -267,8 +266,12 @@ function buildChange(
       const placements = below
         .flatMap((c) => c.placements)
         .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-      const reuse = parentMesh(tiles, record, children.get(key));
-      const built = buildParent({ kind: 'parent', level, x, z, children: below }, context, reuse);
+
+      const built = buildParent(
+        { kind: 'parent', level, x, z, children: below },
+        context,
+        parent(key),
+      );
       tile = {
         level,
         x,
@@ -283,12 +286,7 @@ function buildChange(
     const { columns, lights, errorTicks } = tile.built;
     // A padded leaf may change its GI without changing any reduction input.
     const old = children.get(key);
-    if (
-      !old ||
-      old.errorTicks !== errorTicks ||
-      placementsChanged(tile.placements, state, previous) ||
-      !sameCover(old.columns, tile.built.columns)
-    ) {
+    if (!old || old.errorTicks !== errorTicks || !sameCover(old.columns, tile.built.columns)) {
       changed.add(regionalTileKey(level + 1, Math.floor(x / 2), Math.floor(z / 2)));
     }
     children.set(key, {
@@ -380,6 +378,7 @@ export async function compileBlockEdits(
     includeCover(columns, header.tileBlocks, p, instances.get(id)?.solid ?? base, solid);
     instances.set(id, {
       slot: input.slot,
+      source: p.archetype,
       patch,
       solid,
     });
@@ -392,7 +391,6 @@ export async function compileBlockEdits(
     tiles,
     tiles.dependencies(footprint),
     command.changes,
-    committed,
   );
   const product: BlockProduct = {
     ticket,

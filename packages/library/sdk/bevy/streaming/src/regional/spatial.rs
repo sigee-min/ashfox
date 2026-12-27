@@ -224,7 +224,12 @@ impl OpenWorld {
                         Ok::<_, String>((list, sections))
                     })
                     .await?;
-                let (list, sections) = list;
+                let (mut list, sections) = list;
+                for placement in &mut list {
+                    if let Some(&slot) = source.active.get(&placement.id) {
+                        placement.archetype = slot;
+                    }
+                }
                 if key == tile {
                     let (sha, size) = digest.ok_or("missing spatial range")?;
                     terrain = Some(

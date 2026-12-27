@@ -34,6 +34,8 @@ import { resolveRelUrl } from './helpers';
 
 type Bytes = Uint8Array<ArrayBuffer>;
 
+export const activeDesigns = new WeakMap<RegionalHeader, ReadonlyMap<string, number>>();
+
 export interface RegionalSource {
   readonly residency: RegionalResidency;
   readonly edits: (
@@ -336,6 +338,7 @@ const editable = (
     index: { header, tiles },
     publishCatalog(next, staged) {
       catalog = next;
+      activeDesigns.set(header, activeDesigns.get(staged)!);
       Object.assign(header, { archetypes: staged.archetypes });
     },
     file: async (ref, scope) => catalog.get(ref.path) ?? files.file(ref, scope),
@@ -559,5 +562,8 @@ export async function regionalPlacements(
     },
   );
   if (rows.length !== tile.placements) throw new Error('Incomplete placement range');
-  return rows;
+  const active = activeDesigns.get(source.index.header);
+  return active?.size
+    ? rows.map((p) => (active.has(p.id) ? { ...p, archetype: active.get(p.id)! } : p))
+    : rows;
 }

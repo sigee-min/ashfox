@@ -15,6 +15,7 @@ import {
   type RegionalLeaf,
   type Box16,
   regionalChunkKey,
+  type RegionalTileRecord,
   regionalTileKey,
   type RegionalDirty,
   type RegionalEdits,
@@ -415,14 +416,17 @@ export class RegionalSpatial extends SpatialWorld {
     }
   }
 
-  private changedLeaves(dependencies: BlockProduct['records']) {
+  private changedLeaves(
+    dependencies: BlockProduct['records'],
+    touched: ReadonlySet<RegionalTileRecord>,
+  ) {
     // Each collision leaf uses the terrain at its own address and the
     // placements of all nine owners, including retained neighbour packs.
     const changed = (tile: (typeof dependencies)[number], section: string) => {
       const before = this.source.index.tiles.get(regionalTileKey(tile.level, tile.x, tile.z));
       return before?.sections[section]?.sha256 !== tile.sections[section]?.sha256;
     };
-    const owners = dependencies.filter((t) => !t.level && changed(t, 'placements'));
+    const owners = dependencies.filter((t) => !t.level && touched.has(t));
     return dependencies.filter(
       (t) =>
         !t.level &&
@@ -454,27 +458,28 @@ export class RegionalSpatial extends SpatialWorld {
     else signal?.addEventListener('abort', cancel, { once: true, signal: edit.signal });
     try {
       scope.throwIfAborted();
-      const leaves = this.changedLeaves(dependencies);
-      const valid = leaves.map((t) => {
-        const key = regionalTileKey(0, t.x, t.z),
-          pin = this.pins.get(key);
-        return () => this.pins.get(key) === pin;
-      });
+      const valid = dependencies
+        .filter((t) => !t.level)
+        .map((t) => {
+          const key = regionalTileKey(0, t.x, t.z),
+            pin = this.pins.get(key);
+          return () => this.pins.get(key) === pin;
+        });
       const edits = await source.edits(revision.world, revision.generation, limit, scope);
       const swap = await edits.prepare(ticket, columns, dependencies, completed);
       scope.throwIfAborted();
       const packs = swap.staged();
-      const records = dependencies.filter((t) => packs.has(regionalChunkKey(ticket.world, t)));
-      const { staged, next } = await this.catalog.stage(
+      const { staged, next, owners, records } = await this.catalog.stage(
         source,
         ticket,
         tx?.command.commandId ?? '',
         copies,
-        records,
+        dependencies,
         packs,
         limit,
         scope,
       );
+      const leaves = this.changedLeaves(dependencies, owners);
       const states = new Map<string, RegionalLeafState>();
       const installs: (() => void)[] = [];
       for (const { x, z } of leaves) {

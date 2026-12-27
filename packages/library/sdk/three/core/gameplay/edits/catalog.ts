@@ -1,6 +1,7 @@
 import { LIVE_QUADS, type BlockPlacement } from '../../../../spec/gameplay/edits';
 import {
   checkRegionalDesign,
+  regionalChunkKey,
   regionalTileKey,
   type RegionalHeader,
   type RegionalRevision,
@@ -8,6 +9,7 @@ import {
 } from '../../../../spec/regionalIndex';
 import { readSpatial } from '../../../../spec/spatial';
 import {
+  activeDesigns,
   verifiedRegionalFile,
   regionalPlacements,
   regionalSections,
@@ -265,6 +267,7 @@ export class BlockCatalog {
     if (kinds.length - this.base > next.active.size * 2) throw new Error('Too many edit slots');
     for (const { slot } of changes) checkRegionalDesign(stagedHeader, kinds[slot]!, true);
     const replacements = new Map(records.map((t) => [regionalTileKey(t.level, t.x, t.z), t]));
+    activeDesigns.set(stagedHeader, next.active);
     const staged: RegionalSource = {
       ...source,
       index: { header: stagedHeader, tiles: new Map([...tiles, ...replacements]) },
@@ -274,43 +277,48 @@ export class BlockCatalog {
         return bytes ? regionalSections(tile, bytes, names) : source.sections(tile, names, scope);
       },
     };
-    await this.verify(source, staged, replacements, planned, signal);
-    return { staged, next };
+    const owners = await this.verify(source, replacements, planned, signal);
+    return {
+      staged,
+      next,
+      owners,
+      records: records.filter((t) => owners.has(t) || packs.has(regionalChunkKey(ticket.world, t))),
+    };
   }
   private async verify(
     source: RegionalSource,
-    staged: RegionalSource,
     replacements: ReadonlyMap<string, RegionalTileRecord>,
     planned: ReadonlyMap<string, BlockPlacement>,
     signal: AbortSignal,
   ) {
     const { tiles } = source.index;
     const found = new Set<string>();
+    const owners = new Set<RegionalTileRecord>();
     for (const [key, tile] of replacements) {
       const old = tiles.get(key);
-      if (!old) throw new Error('Missing original tile');
-      if (!old.placements && !tile.placements) continue;
-      const before = await regionalPlacements(source, old, signal);
-      const after = await regionalPlacements(staged, tile, signal);
-      if (before.length !== after.length) throw new Error('Changed placement count');
-      for (const [i, p] of after.entries()) {
-        const b = before[i]!,
-          change = planned.get(p.id);
-        if (
-          p.id !== b.id ||
-          p.x !== b.x ||
-          p.z !== b.z ||
-          p.y !== b.y ||
-          p.turn !== b.turn ||
-          p.archetype !== (change?.slot ?? b.archetype) ||
-          (change && b.archetype !== (this.active.get(p.id) ?? change.source))
-        )
-          throw new Error('Mismatched placement');
-        if (change) found.add(tile.level + '/' + p.id);
+      if (
+        !old ||
+        tile.placements !== old.placements ||
+        tile.sections.placements?.sha256 !== old.sections.placements?.sha256
+      )
+        throw new Error('Changed placement list');
+      if (!planned.size || !tile.placements) continue;
+      for (const p of await regionalPlacements(source, old, signal)) {
+        const change = planned.get(p.id);
+        if (!change) continue;
+        const prior = this.active.get(p.id);
+        const authored =
+          prior === undefined
+            ? p.archetype
+            : livePlacements.get(source.index.header.archetypes[prior]!)!.source;
+        if (authored !== change.source) throw new Error('Mismatched placement');
+        found.add(tile.level + '/' + p.id);
+        owners.add(tile);
       }
     }
     // Each placement has a single owner at every level, including the root.
     if (found.size !== planned.size * (source.index.header.rootLevel + 1))
       throw new Error('Missing placement owner');
+    return owners;
   }
 }
