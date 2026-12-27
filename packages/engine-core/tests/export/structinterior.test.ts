@@ -82,6 +82,8 @@ const DRAPERY_CHOICES = ['windows', 'doors', 'ceiling_span', 'wall', 'shelf'] as
 const FACING_CHOICES = ['north', 'south', 'east', 'west'] as const;
 
 const ATELIER = `ashfox 1 module atelier {
+  export design stacked : arrangement { anchor = { query = { all = [rack]; }; };
+    items = [{query = { all = [rack]; }; at = above; facing = outward;}]; }
   export design lattice : interior_profile { layer = floor_pattern; parts = [{u = (1, 15); y = (0, 1); v = (1, 15); tile = primary;}]; }
   export design sliding_shoji : interior_profile { layer = partition; parts = [{u_at = (0, 1); y_at = (0, 1); v = (0, 2); tile = timber;}]; }
   export design ledge : interior_profile { layer = wainscot; parts = [{u = (0, 16); y = (0, 2); v = (0, 6); tile = primary;}]; }
@@ -345,6 +347,13 @@ const testInteriorTargetValidation = (): void => {
       [8, 'iron_flue'],
     ]);
   }
+  const badProfile = compileFiles(
+    named
+      .replace('as atelier;', 'as atelier; import "./studio.ashfox" as studio;')
+      .replace('atelier.lattice', 'studio.lattice'),
+    studio.replace('layer = floor_pattern;', 'layer = floor_pattern; open = true;'),
+  );
+  assert.equal(badProfile.ok ? '' : badProfile.diagnostics[0]!.code, 'structure.invalid-profile');
   const spare = compileFiles(named.replace('as atelier;', `as atelier; import "${RACK}" as x;`));
   assert.equal(spare.ok ? '' : spare.diagnostics[0]!.code, 'structure.unused-import');
 };
@@ -382,6 +391,11 @@ const LOADS: readonly (readonly [string, string, string?, string?])[] = [
   ['', INTRUSION, 'structure.wall-intrusion', INTRUSION],
   ['', `${UPPER} ${BLOCKER}`, 'structure.stair-blocked', BLOCKER],
   ['place shelf { asset = stove; at = (4, 3, 4); }', '', 'structure.interior-prop-collision'],
+  [
+    STOVE.replace('asset = stove;', 'asset = stove; group = atelier.stacked;'),
+    '',
+    'structure.invalid-facing',
+  ],
   [STOVE, FLUE],
   [STOVE, '', 'structure.blocked-exhaust'],
   [STOVE, CUT.replaceAll('4b, 4b, 3b', '4b, 5b, 2b')],

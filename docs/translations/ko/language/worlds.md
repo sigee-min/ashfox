@@ -196,8 +196,12 @@ surface는 `patch` 블록 크기의 얼룩으로 layer를 섞습니다.
 
 ### actor
 
-design은 모델에 행동을 줍니다. `resident`, `animal`, `vehicle`이 있습니다.
-`flight_clearance`가 있으면 actor가 납니다.
+`resident`와 `animal`은 초당 `speed`미터를 걷습니다. 지상 동물은 먹이를 먹는 시간인
+`dwell`을 초 단위로 지정해야 합니다. 밤에 숨기려면 `daylight = true`를 설정합니다.
+위치와 수는 `populate`에서 정합니다.
+
+장애물 위로 날게 하려면 `flight_clearance`에 블록이나 미터 단위의 양수 높이를 지정합니다.
+`vehicle`에는 이 높이가 필수입니다. 비행할 때는 `dwell`과 `daylight`를 생략합니다.
 
 ### look과 audio
 

@@ -318,7 +318,7 @@ module materials {
   }
   export design warm_hearth : interior_mood {
     fixture_tint = #ff9d3b; strip = #ffbe6b; fire_tint = #ff5a14; ember_core = #ffe680;
-    sun_dir = (0.35, -0.72, 0.6); intensity = 0.42; shaft_length_b = 5.5; contact_ao = 0.45;
+    sun_dir = (0.35, -0.72, 0.6); intensity = 0.42; shaft_length_b = 5.5;
   }
   export design RusticInterior : structure_style {
     architecture = rustic; trim_profile = rustic;
@@ -333,13 +333,12 @@ module materials {
     wall_tile = spruce_planks;
     plinth_tile = stone_bricks;
     ceiling_tile = dark_oak_planks;
-    bellows_tile = oak_planks;
     timber = timber_trim;
     truss = a_frame;
     mood = warm_hearth;
     organic = 0.75;
     default_interior = true;
-    furnishings = { wood = oak_planks; dark_wood = spruce_planks; trim = timber_trim; metal = iron_flue; stone = cobblestone; fabric = carpet_red; highlight_tile = gold_block; art = carpet_red; utility_tag = wall_shelf; display_tile = terracotta; };
+    furnishings = { wood = oak_planks; dark_wood = spruce_planks; trim = timber_trim; metal = iron_flue; stone = cobblestone; fabric = carpet_red; highlight_tile = gold_block; art = carpet_red; display_tile = terracotta; };
   }
   export design RusticSection : trim_profile {
     arch = rustic; family = medieval; primary_tile = timber_trim; bracket_tile = iron_flue; corbel_tile = timber_trim; arch_tile = stone_bricks;

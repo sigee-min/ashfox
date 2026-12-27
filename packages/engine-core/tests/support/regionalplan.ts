@@ -103,13 +103,13 @@ put(
   export prop tree = "./tree.ashfox"; export prop lowtree = "./lowtree.ashfox";
   export prop arm = "./arm.ashfox"; export prop rail = "./rail.ashfox";
   export prop stone = "./stone.ashfox";
-  export design cats : animal { model = cat; habitat = settlement; herd = 1; dwell = 2; speed = 1; }
+  export design cats : animal { model = cat; dwell = 2; speed = 1; }
   export audio calm {
     rule shore { preset = beds.OceanSurf; near_water = 12m; space = outside; }
     rule hearth { preset = beds.OceanSurf; space = inside; }
     rule shelf { preset = beds.OceanSurf; above = 5m; below = 5m; } }
   export design gulls : animal {
-    model = gull; habitat = sea; herd = 3; dwell = 2; speed = 1; flight_clearance = 4b; } }`,
+    model = gull; speed = 1; flight_clearance = 4b; } }`,
 );
 const compile = (path: string) =>
   compileDirectoryStructure(files, path, evaluateStructureQuality, packages).structure.grid;

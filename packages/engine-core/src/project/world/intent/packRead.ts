@@ -800,10 +800,25 @@ const readFileExport = <G extends WorldSolvedStructure>(
 /** An actor design flies when it states a positive length; anything else written there fails. */
 const readFlight = <G extends WorldSolvedStructure>(
   state: ReadState<G>,
-  { value }: WorldActorBehaviour,
+  actor: WorldActorBehaviour,
   span: SourceSpan,
 ): ParsedWorldNumber | null | undefined => {
-  const expr = value.flight_clearance as AshfoxExpr | undefined;
+  const expr = actor.value.flight_clearance as AshfoxExpr | undefined;
+  if (actor.schema === 'animal') {
+    const { dwell, daylight } = actor.value;
+    if (expr ? dwell !== undefined || daylight !== undefined : dwell === undefined) {
+      const msg = expr
+        ? 'Flying animals cannot use dwell or daylight.'
+        : 'Ground animals need dwell for feeding.';
+      state.fail(
+        'world.invalid-flight-behaviour',
+        msg,
+        span,
+        expr ? 'Remove dwell and daylight.' : 'Write dwell = 6;',
+      );
+      return null;
+    }
+  }
   if (expr === undefined) return undefined;
   if (expr.kind === 'number' && (expr.unit === 'block' || expr.unit === 'metre')) {
     const { numerator, denominator, unit, rawUnit } = expr;

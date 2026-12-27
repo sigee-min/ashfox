@@ -43,8 +43,6 @@ export interface AshfoxWorldLifeMeta {
   readonly ambientEmitters: readonly WorldAmbientEmitter[];
   readonly residents: readonly {
     readonly id: string;
-    readonly trade: string;
-    readonly carry: 'none' | 'night' | 'dusk';
     readonly speedMps: number;
     /** Resolved humanoid model, listed in `residentModels`. */
     readonly model: string;
@@ -55,7 +53,6 @@ export interface AshfoxWorldLifeMeta {
   readonly animals: readonly {
     readonly id: string;
     readonly species: string;
-    readonly scale: number;
     readonly speedMps: number;
     readonly loops: readonly AshfoxWorldLifeLoop[];
   }[];

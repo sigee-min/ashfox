@@ -1,5 +1,5 @@
 import type { RegisteredSchema } from '@ashfox/internal-contracts';
-import { assetQuery, tagQueryFields } from '../program/syntax/tagQuery';
+import { assetQuery } from '../program/syntax/tagQuery';
 import {
   T_BOOL,
   T_COLOR,
@@ -43,7 +43,7 @@ export const roomSchemas = {
   structure_style: modSchema(
     'structure_style',
     'Design defaults',
-    'architecture = example; trim_profile = example; floor_pattern = plank; baseboard = trim; wainscot = paneled; molding = timber_cornice; ceiling = open_truss; primary_floor = birch_planks; alternate_floor = spruce_planks; edge_tile = timber_trim; wall_tile = birch_planks; plinth_tile = stone_bricks; ceiling_tile = birch_planks; timber = spruce_planks; truss = a_frame; mood = minimal_bright; organic = 0.25; furnishings = { wood = birch_planks; dark_wood = oak_planks; trim = plaster_white; metal = iron_flue; stone = stone_bricks; fabric = carpet_blue; highlight_tile = plaster_cream; art = carpet_red; utility_tag = wall_shelf; display_tile = terracotta; };',
+    'architecture = example; trim_profile = example; floor_pattern = plank; baseboard = trim; wainscot = paneled; molding = timber_cornice; ceiling = open_truss; primary_floor = birch_planks; alternate_floor = spruce_planks; edge_tile = timber_trim; wall_tile = birch_planks; plinth_tile = stone_bricks; ceiling_tile = birch_planks; timber = spruce_planks; truss = a_frame; mood = minimal_bright; organic = 0.25; furnishings = { wood = birch_planks; dark_wood = oak_planks; trim = plaster_white; metal = iron_flue; stone = stone_bricks; fabric = carpet_blue; highlight_tile = plaster_cream; art = carpet_red; display_tile = terracotta; };',
     {
       architecture: tile('Architecture key.'),
       trim_profile: tile('Facade section key.'),
@@ -58,7 +58,6 @@ export const roomSchemas = {
       molding: tile('Upper wall profile, or none.'),
       ceiling: tile('Ceiling profile, or none.'),
       truss: tile('Roof support profile.'),
-      bellows_tile: opt(T_TAG, 'Bellows cap material.'),
       timber: tile('Structural material.'),
       sliding_doors: flag('Slide door panels along the opening.'),
       strip_light_color: opt(T_COLOR, 'Default strip color.'),
@@ -137,7 +136,7 @@ export const roomSchemas = {
   interior_mood: modSchema(
     'interior_mood',
     'Indoor lighting',
-    'fixture_tint = #ffaa77; strip = #ffffff; fire_tint = #ff8800; ember_core = #ffdd00; sun_dir = (0.3,-0.7,0.5); intensity = 0.4; shaft_length_b = 6; contact_ao = 0.4;',
+    'fixture_tint = #ffaa77; strip = #ffffff; fire_tint = #ff8800; ember_core = #ffdd00; sun_dir = (0.3,-0.7,0.5); intensity = 0.4; shaft_length_b = 6;',
     {
       fixture_tint: req(T_COLOR, 'Lamp tint.'),
       strip: req(T_COLOR, 'Strip tint.'),
@@ -146,13 +145,12 @@ export const roomSchemas = {
       sun_dir: req(T_VEC3, 'Default sunlight direction.'),
       intensity: req(T_RATIO, 'Shaft brightness.'),
       shaft_length_b: distance('Shaft length in blocks.'),
-      contact_ao: req(T_RATIO, 'Contact shadow strength.'),
     },
   ),
   furniture_palette: modSchema(
     'furniture_palette',
     'Interior surfaces',
-    'wood = birch_planks; dark_wood = oak_planks; trim = plaster_white; metal = iron_flue; stone = stone_bricks; fabric = carpet_blue; highlight_tile = plaster_cream; art = carpet_red; utility_tag = wall_shelf; display_tile = terracotta;',
+    'wood = birch_planks; dark_wood = oak_planks; trim = plaster_white; metal = iron_flue; stone = stone_bricks; fabric = carpet_blue; highlight_tile = plaster_cream; art = carpet_red; display_tile = terracotta;',
     {
       wood: tile('Primary wood.'),
       dark_wood: tile('Dark wood.'),
@@ -162,7 +160,6 @@ export const roomSchemas = {
       fabric: tile('Fabric.'),
       highlight_tile: tile('Highlights.'),
       art: tile('Wall art.'),
-      utility_tag: tile('Semantic tag for wall storage.'),
       display_tile: tile('Shelf ornament.'),
     },
   ),
@@ -220,7 +217,10 @@ export const roomSchemas = {
         ['around', 'on_top', 'beside', 'under', 'along_wall', 'above', 'in_opening'],
         'Relative placement.',
       ),
-      facing: choice(['anchor', 'outward', 'parallel'], 'Orientation relative to the anchor.'),
+      facing: choice(
+        ['anchor', 'outward', 'parallel'],
+        'Orientation for around or beside placements.',
+      ),
     },
   ),
   arrangement: modSchema(
@@ -232,18 +232,15 @@ export const roomSchemas = {
       items: req(lst(rec('arrangement_item'), 64), 'Relative placements.'),
     },
   ),
-  room_slot: modSchema('room_slot', 'Furniture use', 'activity = sit; query = { all = [seat]; };', {
-    activity: tile('Activity tag.'),
+  room_slot: modSchema('room_slot', 'Furniture use', 'query = { all = [seat]; };', {
     ...selection,
     group: opt(T_TAG, 'Arrangement reference.'),
     required: flag('Require coverage.'),
   }),
-  opening_style: modSchema('opening_style', 'Window dressing', 'sill_detail = true;', {
+  opening_style: modSchema('opening_style', 'Window dressing', 'plinth_trim = true;', {
     plinth_trim: optFlag('Use the plinth surface for opening trim.'),
-    sill_detail: optFlag('Dress the window ledge.'),
   }),
   wall_decor: modSchema('wall_decor', 'Wall fixtures', 'wall_hooks = true;', {
-    bellows: optFlag('Fit bellows and a fuel bunker in the hearth recess.'),
     loft_access: optFlag('Provide a ladder on the north wall.'),
     wall_hooks: optFlag('Fit utility hooks on free walls.'),
     hanging_rail: optFlag('Mount a rail on free walls.'),
@@ -265,10 +262,14 @@ export const roomSchemas = {
     level: req(num(0), 'Target light level.'),
     warmth: req(T_RATIO, 'Warm light fraction.'),
   }),
-  room_program: modSchema('room_program', 'Room activities', 'tags = [public]; slots = [];', {
-    tags: { ...tagQueryFields.all, doc: 'Room tags.' },
-    slots: def(lst(rec('room_slot'), 64), [] as const, 'Activity slots.'),
-    finish: opt(rec('room_finish'), 'Surface finish.'),
-    light: opt(rec('room_light'), 'Lighting targets.'),
-  }),
+  room_program: modSchema(
+    'room_program',
+    'Room furnishings',
+    'slots = [{ query = { all = [seat]; }; }];',
+    {
+      slots: def(lst(rec('room_slot'), 64), [] as const, 'Furniture slots.'),
+      finish: opt(rec('room_finish'), 'Surface finish.'),
+      light: opt(rec('room_light'), 'Lighting targets.'),
+    },
+  ),
 } as const satisfies Record<string, RegisteredSchema>;

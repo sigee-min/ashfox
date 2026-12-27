@@ -6,7 +6,6 @@ import { clamp01 } from '@ashfox/internal-contracts';
 import {
   type InteriorSubVoxelIR,
   type StructureLightingField,
-  type StyleDnaMood,
   SUBVOXEL_UNITS_PER_BLOCK,
   type SubVoxelBoxIR,
 } from '../contract';
@@ -20,20 +19,12 @@ import {
   type OrientedOccluderBox,
 } from '../mesh/lighting';
 import { cavityLightScale, DIRS6 } from '../spatial';
-import { type StructureCatalog } from '../tiles';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
 const INV_U = 1 / U;
 
 /** Reach of the physical contact occlusion field in 1/16 sub-voxel units (`referenceScaleM`). */
 const OCCLUSION_RADIUS_16 = CONTACT_VISIBILITY_REACH_M * U;
-
-/** Default contact AO strength when `lighting { contact_ao_strength }` is absent. */
-export const resolveContactAoStrength = (
-  _catalog: StructureCatalog,
-  _mood: StyleDnaMood,
-  override?: number,
-): number => override ?? 1;
 
 interface CasterEntry {
   readonly box: SubVoxelBoxIR;
