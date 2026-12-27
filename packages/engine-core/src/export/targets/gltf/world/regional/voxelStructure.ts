@@ -4,7 +4,7 @@ import {
   structureTileTextureId,
 } from '../../../../../compiler/structure/mesh/atlasSheet';
 import { surfaceOf } from '../../../../../compiler/surface/surfaceLookup';
-import { baseTileId } from '../../../../../textures/surface/materials/shared';
+import { baseTileId, masonryCapTileId } from '../../../../../textures/surface/materials/shared';
 import {
   cacheBlockState,
   isPillarSideRotated,
@@ -35,6 +35,25 @@ function paneTint(model: StructureArchetype, mode: 'opaque' | 'cutout' | 'emissi
   return tint;
 }
 
+// The static atlas contains only exposed layers. Use the matching end or
+// side when both exist, and the sole baked layer for a newly exposed face.
+function faceLayer(
+  tiles: StructureArchetype['tiles'],
+  surface: string,
+  glow: boolean,
+  cap: boolean,
+) {
+  const end = masonryCapTileId(surface);
+  const preferred = cap ? end : surface;
+  let only = -1;
+  for (const [i, t] of tiles.entries()) {
+    if (t.glows !== glow) continue;
+    if (t.surface === preferred) return i;
+    if (t.surface === surface || t.surface === end) only = i;
+  }
+  return only;
+}
+
 function boxOf(
   id: string,
   model: StructureArchetype,
@@ -57,7 +76,13 @@ function boxOf(
       const surface = surfaceOf({ id, surfaces }, baseTileId(tile)).id;
       const tint = paneTint(model, mode, tile);
       const glow = mode === 'emissive';
-      const index = tiles.findIndex((t) => t.surface === surface && t.glows === glow);
+      const index = faceLayer(
+        tiles,
+        surface,
+        glow,
+        (dir === 'up' || dir === 'down') &&
+          (desc.shape === 'full' || desc.shape === 'stair' || desc.shape === 'slab'),
+      );
       const layer = tint ? null : layers[index];
       if (layer === undefined)
         throw new Error(id + ' missing voxel layer for ' + tile + ' at ' + [x, y, z]);
