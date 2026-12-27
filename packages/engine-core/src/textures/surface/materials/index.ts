@@ -16,7 +16,7 @@ import {
   sampleStratifiedRock,
 } from './rock';
 import { classifyMaterialSymmetry, type MaterialContext, type MaterialSample } from './shared';
-import { sampleWoodPlanks } from './wood';
+import { buildWoodPlanks } from './wood';
 
 interface StructuredLayerInput {
   readonly kernel: string;
@@ -67,7 +67,7 @@ const buildPlankSampler = (layer: StructuredLayerInput, ctx: MaterialContext): S
     jointDepth: layer.joint_depth,
     nails: layer.nails !== false,
   };
-  return (u, v) => sampleWoodPlanks(u, v, params, ctx);
+  return buildWoodPlanks(params, ctx);
 };
 
 const compileComposite = (

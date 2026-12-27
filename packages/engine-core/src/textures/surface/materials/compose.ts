@@ -1,6 +1,7 @@
 import { clamp01, lerp, smoothstep } from '@ashfox/internal-contracts';
 import {
   DRY_ROUGHNESS_MAX,
+  DRY_ROUGHNESS_MIN,
   calibrateMicroRoughness,
   finalizeRgb,
   getRampMeta,
@@ -23,6 +24,8 @@ export interface Geometry {
   readonly unit?: number;
   readonly grain?: number;
   readonly edge?: number;
+  readonly metal?: number;
+  readonly texture?: number;
   readonly bevel?: number;
 }
 
@@ -80,6 +83,7 @@ export const compose = (
       colors,
       clamp01(
         0.5 +
+          (g.texture ?? 0) +
           (slope - 0.5) * response.rise * 0.45 +
           unit * response.variation +
           aggregate * 0.1 +
@@ -91,10 +95,11 @@ export const compose = (
     const value = 1 + unit * 0.07 + aggregate * 0.04 + wear * 0.03 + micro * 0.02 + rim * 0.05;
     const rgb = shiftRgbWarmth(tone, (g.grain ?? 0) * 0.14, value);
     const grout = (1 - face) * response.joint;
+    const metal = g.metal ?? 0;
     const color = finalizeRgb(
-      lerp(rgb[0], joint[0], grout),
-      lerp(rgb[1], joint[1], grout),
-      lerp(rgb[2], joint[2], grout),
+      lerp(lerp(rgb[0], joint[0], grout), 0.075, metal),
+      lerp(lerp(rgb[1], joint[1], grout), 0.08, metal),
+      lerp(lerp(rgb[2], joint[2], grout), 0.09, metal),
       meta.isNeutralMultiplier,
       quantizeSteps,
     );
@@ -103,6 +108,10 @@ export const compose = (
       micro,
       -unit * 0.028 - wear * 0.02 + (0.25 - rim) * 0.025,
     );
-    return { height, rgb: color, roughness: lerp(rough, DRY_ROUGHNESS_MAX, 1 - face) };
+    return {
+      height,
+      rgb: color,
+      roughness: lerp(lerp(rough, DRY_ROUGHNESS_MAX, 1 - face), DRY_ROUGHNESS_MIN, metal),
+    };
   };
 };
