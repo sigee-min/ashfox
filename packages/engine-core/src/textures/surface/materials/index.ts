@@ -1,4 +1,3 @@
-import { clamp01 } from '@ashfox/internal-contracts';
 import {
   sampleFrame,
   sampleBarkPlates,
@@ -6,17 +5,18 @@ import {
   sampleRoofTiles,
   sampleSandRipples,
 } from './architectural';
-import { sampleDenseGrass, sampleStructuredSoil } from './grass';
+import { sampleDenseGrass } from './grass';
 import { compose, masonry, natural } from './compose';
 import { buildMasonry, sampleCoursedUnit } from './masonry';
 import {
   sampleFracturedRock,
-  sampleIsotropicSoil,
+  sampleSoil,
   sampleMineralSurface,
   sampleStratifiedRock,
 } from './rock';
 import {
   getRampMeta,
+  rgbLuma,
   classifyMaterialSymmetry,
   type MaterialContext,
   type MaterialSample,
@@ -25,6 +25,7 @@ import { buildWoodPlanks } from './wood';
 
 interface StructuredLayerInput {
   readonly kernel: string;
+  readonly octaves: number;
   readonly scale: number;
   readonly rows?: number;
   readonly stagger?: number;
@@ -124,26 +125,24 @@ const PRIMARY_BUILDERS: Readonly<Record<string, PrimaryBuilder>> = {
   turf: (p, idx, layers, ctx) =>
     compileResult(layers, (u, v) => sampleDenseGrass(u, v, p.scale, p.phase, ctx), new Set([idx])),
   strata: (p, idx, layers, ctx) =>
-    compileResult(layers, (u, v) => sampleStratifiedRock(u, v, p.scale, ctx), new Set([idx])),
-  voronoi: (p, idx, layers, ctx) => {
-    const cracksIdx = findLayerIndex(layers, 'cracks');
-    const consumed = new Set([idx]);
-    if (cracksIdx >= 0) consumed.add(cracksIdx);
-    const boost = cracksIdx >= 0 ? layers[cracksIdx]!.amount * 3 : 0.25;
-    return compileResult(
+    compileResult(
       layers,
-      (u, v) => sampleFracturedRock(u, v, p.scale, boost, ctx),
-      consumed,
-    );
-  },
-  cracks: (p, idx, layers, ctx) => {
-    const boost = p.amount * 3 + 0.1;
-    return compileResult(
-      layers,
-      (u, v) => sampleFracturedRock(u, v, p.scale, boost, ctx),
+      compose(
+        ctx,
+        false,
+        { ...masonry, rise: 0.36, aggregate: 0.8, wear: 0.6, joint: 0.5 },
+        (u, v) => sampleStratifiedRock(u, v, p.scale, ctx),
+      ),
       new Set([idx]),
-    );
-  },
+    ),
+  voronoi: (p, idx, layers, ctx) =>
+    compileResult(
+      layers,
+      compose(ctx, true, { ...masonry, rise: 0.26, variation: 0.12, joint: 0.55 }, (u, v) =>
+        sampleFracturedRock(u, v, p.scale, ctx),
+      ),
+      new Set([idx]),
+    ),
   tiles: (p, idx, layers, ctx) => {
     const n = Math.max(1, Math.round(p.scale));
     const grid = {
@@ -182,15 +181,15 @@ const PRIMARY_BUILDERS: Readonly<Record<string, PrimaryBuilder>> = {
       compose(ctx, false, natural, (u, v) => sampleFiberBundles(u, v, p.scale, ctx)),
       new Set([idx]),
     ),
-  speckle: (p, idx, layers, ctx) =>
-    compileResult(
+  speckle: (p, idx, layers, ctx) => {
+    const c4 = classifyMaterialSymmetry(layers, ctx.surfaceMaterial) !== 'directional';
+    const bright = rgbLuma(ctx.colors[Math.floor(ctx.colors.length / 2)]!) > 0.42;
+    return compileResult(
       layers,
-      (u, v) =>
-        classifyMaterialSymmetry(layers, ctx.surfaceMaterial) === 'directional'
-          ? sampleStructuredSoil(u, v, p.scale, ctx)
-          : sampleIsotropicSoil(u, v, p.scale, ctx),
+      compose(ctx, c4, natural, (u, v) => sampleSoil(c4, bright, u, v, p.scale, ctx)),
       new Set([idx]),
-    ),
+    );
+  },
   planks: (p, idx, layers, ctx) =>
     p.joint_depth > 0
       ? compileResult(layers, buildPlankSampler(p, ctx), new Set([idx]))
@@ -236,10 +235,11 @@ export const compileStructuredMaterial = (
     primary.kernel === 'fbm' &&
     layers.every((l) => l.kernel === 'fbm' || l.kernel === 'blotch')
   ) {
-    const scale = clamp01(primary.scale / 20) * 8 + 4;
     return compileResult(
       layers,
-      (u, v) => sampleMineralSurface(u, v, scale, ctx),
+      compose(ctx, true, natural, (u, v) =>
+        sampleMineralSurface(u, v, primary.scale, primary.octaves, ctx),
+      ),
       new Set([primaryIdx]),
     );
   }
