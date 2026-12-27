@@ -1,9 +1,7 @@
 //! Portable fixed-step cuts. Storage and the isolated base factory belong to the host.
 mod codec;
-mod native;
-use crate::{BlockAction, BlockCommand, BlockEdit, foundation::regional::RegionalRevision};
+use crate::{BlockAction, BlockCommand, foundation::regional::RegionalRevision};
 pub use codec::*;
-pub use native::DeltaBindings;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A failed operation never replaces the live session.
@@ -61,7 +59,8 @@ impl DeltaDocument {
             w.features.sort();
         }
     }
-    fn check<'a>(&'a self, base: &'a impl DeltaBase) -> Check<Vec<&'a DeltaEntity>> {
+    /// Validate a canonical document and return actors in parent-first order.
+    pub fn check<'a>(&'a self, base: &'a impl DeltaBase) -> Check<Vec<&'a DeltaEntity>> {
         let r = base.revision();
         if self.world != r.world || self.base_digest != r.base_digest || self.revision != r.revision
         {
@@ -251,85 +250,16 @@ impl DeltaBlocks {
         self.pending = false;
         Ok(())
     }
+    /// Current runtime revision and logical cut, once all receipts are settled.
+    pub fn settled(&self) -> Check<(&RegionalRevision, u64)> {
+        if self.pending {
+            Err(DeltaError::Busy)
+        } else {
+            Ok((&self.revision, self.cut))
+        }
+    }
     /// Absolute patch at the last accepted receipt.
     pub fn cells(&self) -> Vec<DeltaCell> {
         self.patch.values().cloned().collect()
-    }
-}
-
-/// An isolated native session. Drop cleans up a rejected candidate.
-pub trait DeltaCandidate: Sized {
-    /// Read after fixed dispatch, returning Busy during any pending change.
-    fn read(&self) -> Check<DeltaDocument>;
-    /// Rebuild through ordinary BlockTransaction publication and wait for its receipt.
-    fn publish(&mut self, batch: Vec<BlockEdit>) -> Check<()>;
-    /// Bind a fresh identity, absolute frame and silent action.
-    fn spawn(&mut self, entity: &DeltaEntity) -> Check<()>;
-    /// Resolve a socket after all identities have been created.
-    fn attach(&mut self, entity: &DeltaEntity) -> Check<()>;
-    /// Publish remaining gameplay owners and check the resulting cut.
-    fn finish(&mut self, document: &DeltaDocument) -> Check<()>;
-    /// Capture one settled, owned cut.
-    fn snapshot(&self, base: &impl DeltaBase) -> Check<DeltaDocument> {
-        let mut doc = self.read()?;
-        codec::encode(&doc)?;
-        doc.canonical();
-        doc.check(base)?;
-        Ok(doc)
-    }
-    /// Build a private native session, then exchange ownership once.
-    fn restore(
-        &mut self,
-        bytes: &[u8],
-        base: &impl DeltaBase,
-        open: impl FnOnce() -> Check<Self>,
-    ) -> Check<Self> {
-        let doc = codec::decode(bytes)?;
-        let actors = doc.check(base)?;
-        let old = self.read()?;
-        if old.world != doc.world || old.base_digest != doc.base_digest {
-            return Err(DeltaError::Stale);
-        }
-        let mut next = open()?;
-        for action in [BlockAction::Break, BlockAction::Place] {
-            let batch: Vec<_> = doc
-                .cells
-                .iter()
-                .filter_map(|c| {
-                    let material = if action == BlockAction::Break {
-                        &c.before
-                    } else {
-                        &c.after
-                    };
-                    Some(BlockEdit {
-                        cell: c.cell,
-                        action,
-                        material: material.clone()?,
-                    })
-                })
-                .collect();
-            if !batch.is_empty() {
-                next.publish(batch)?;
-            }
-        }
-        for row in &actors {
-            next.spawn(row)?;
-        }
-        for row in actors {
-            if row.link.is_some() {
-                next.attach(row)?;
-            }
-        }
-        next.finish(&doc)?;
-        let built = next.read()?;
-        if built.world != doc.world
-            || built.base_digest != doc.base_digest
-            || built.revision != doc.revision
-            || built.tick != doc.tick
-            || built.period != doc.period
-        {
-            return Err(DeltaError::Stale);
-        }
-        Ok(std::mem::replace(self, next))
     }
 }

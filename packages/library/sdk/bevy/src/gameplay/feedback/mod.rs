@@ -199,14 +199,7 @@ struct FootContacts<'w, 's> {
     world: Option<Res<'w, SpatialWorld>>,
     allowance: Option<ResMut<'w, SpatialAllowance>>,
     scratch: Local<'s, SpatialScratch>,
-    roots: Query<
-        'w,
-        's,
-        (
-            &'static super::entities::EntityPose,
-            Option<&'static crate::CapsuleMotor>,
-        ),
-    >,
+    roots: Query<'w, 's, &'static super::entities::EntityPose>,
     matrices: Res<'w, Assets<crate::ImpactMatrix>>,
 }
 impl FootContacts<'_, '_> {
@@ -224,16 +217,7 @@ impl FootContacts<'_, '_> {
             .ok_or(Unbound)?;
         let world = self.world.as_ref().ok_or(Unknown)?;
         let allowance = self.allowance.as_mut().ok_or(Unknown)?;
-        let (root, motor) = self.roots.get(cue.event.instance).map_err(|_| Unknown)?;
-        if let Some(motor) = motor {
-            let state = motor.motion().ok_or(Unknown)?;
-            if state.status != "ok" {
-                return Err(Unknown);
-            }
-            if state.mode != "grounded" {
-                return Err(Airborne);
-            }
-        }
+        let root = self.roots.get(cue.event.instance).map_err(|_| Unknown)?;
         cue.event.anchor.as_ref().ok_or(Unknown)?;
         let mut origin = cue.transform.pos;
         origin[1] += policy.reach;
@@ -368,7 +352,7 @@ fn dispatch(
 #[derive(bevy::ecs::system::SystemParam)]
 struct FeedbackVisuals<'w, 's> {
     effects: Option<Res<'w, crate::AshfoxEffects>>,
-    impacts: Query<'w, 's, &'static crate::impact::ImpactControls>,
+    impacts: Query<'w, 's, &'static crate::impact::ImpactPlayback>,
     fixed: Res<'w, Time<Fixed>>,
     cameras: Query<
         'w,

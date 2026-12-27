@@ -210,7 +210,7 @@ npx --no-install ashfox world host assets/worlds/village.ashfox --epoch 1
 ```
 
 In Node, the same operations are available directly. For example, given a loaded
-Three.js world, its authority and navigation, and absolute block coordinates:
+Three.js world, its authority, and absolute block coordinates:
 
 ```js
 const { openBlockHost } = require('@ashfox/cli');
@@ -222,7 +222,7 @@ try {
   const command = { expected: world.revision, commandId: 'cut-1',
     changes: [{ action: 'break', cell: [x, y, z], material: 'bricks' }] };
   const product = await host.prepare(command);
-  const publish = await world.prepareBlocks(command, product, authority, navigation);
+  const publish = await world.prepareBlocks(command, product, authority);
   const result = publish(); // Invoke once at the simulation boundary.
   if ('failure' in result) host.discard(command, 'rejected');
   else host.confirm(result);
@@ -230,6 +230,8 @@ try {
   host.close();
 }
 ```
+
+In the navigation example, call `navigation.advance(world.spatial, 0)` immediately after publishing changes, before querying routes or moving in the same fixed step. This invalidates stale routes.
 
 Check the initial world and index digest against the player before editing.
 `--generation` (`expectedGeneration`) checks the computed index digest. Set

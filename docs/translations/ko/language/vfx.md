@@ -103,7 +103,7 @@ Three.js에서는 `await runtime.loadImpacts()`로 표를 읽습니다. Bevy에�
 속도는 접촉 지점의 받침면을 기준으로 한 루트의 초당 이동량입니다. 시드에 고정 틱을 더합니다.
 
 Three.js의 `runtime.impacts.onFootstep`은 `contact`, `silent`, `airborne`, `unbound`, `unknown`을
-보고합니다. Bevy에서는 확인된 접촉은 `Add<PlayImpact>`로 관찰하고 재생 시 `ImpactControls.silent`로 무음 여부를 확인합니다. 공중에 뜬 발,
+보고합니다. Bevy에서는 확인된 접촉은 `Add<PlayImpact>`로 관찰하고 재생 시 `ImpactPlayback.silent`로 무음 여부를 확인합니다. 공중에 뜬 발,
 누락된 행, 불완전한 충돌 데이터는 `FootstepMiss`로 관찰합니다. 별도 사운드 바인딩은 필요 없습니다.
 
 ### 한 번의 타격 재생하기
@@ -129,13 +129,13 @@ Three.js에서는 조명을 위해 불러온 월드를 전달합니다. 조준�
 Bevy에서는 같은 매니페스트로 `AshfoxEffects`와 선택 사항인 `audio::AshfoxSounds`를
 등록합니다. 룩 카메라에 `AshfoxImpactLights`를 추가하고 불러온 핸들을
 `Impacts.matrix`에 지정합니다. 고정 스텝의 디스패치 단계에 타격을 제출하고
-Update에서 전달이 끝나면 `ImpactControls`를 읽습니다. 반환된 엔티티를 제거하면 취소됩니다.
+Update에서 전달이 끝나면 `ImpactPlayback`를 읽습니다. 반환된 엔티티를 제거하면 취소됩니다.
 늦게 도착한 레이어는 `ImpactExpired`로 확인합니다.
 
 {{source-code:2}}
 
 포즈 기반 타격은 `Impacts.bindings`의 `(CueKind::Sound, "contact".into())`에
-등록합니다. `controls.sample(tick as f64, true, 0.7, reduced_motion)`으로 참여자의
+등록합니다. `examples/combat/mod.rs`의 `sample_impact(playback, tick as f64, true, 0.7, reduced_motion)`으로 참여자의
 시간 배율과 카메라 로컬 XY 오프셋(m)을 구합니다. 오프셋을 카메라 방향으로 회전해
 새로 계산한 뷰 위치에 더합니다. 충격이 겹치면 가장 강한 값만 한 번 적용합니다.
 투영, 조준, 오디오, 이펙트, 네트워크, 고정 시계는 그대로 유지합니다.

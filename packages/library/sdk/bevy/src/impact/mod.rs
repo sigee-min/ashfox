@@ -1,5 +1,5 @@
 //! One occurrence per emitter generation. Spawn with [play_impact], despawn
-//! the returned entity to cancel. The host alone samples [ImpactControls].
+//! the returned entity to cancel. The host alone samples [ImpactPlayback].
 use crate::{
     CueKind, ImpactMatrix,
     foundation::assets::game::impact::{Band, Flash},
@@ -153,47 +153,25 @@ fn row<'a>(matrix: &'a ImpactMatrix, c: &Contact) -> Option<&'a [Band]> {
         .find(|r| r.weapon == c.weapon && r.surface == c.surface)
         .map(|r| r.bands.as_slice())
 }
-/// Sample after gameplay aiming. Offset is camera-local metres, scale is for
-/// the two participants only. Overlaps use the strongest, never a sum.
+/// Timing and authored response metadata for the active impact.
 #[derive(Component)]
-pub struct ImpactControls {
+pub struct ImpactPlayback {
     /// Both contributing speed knots intentionally omit audio.
     pub silent: bool,
-    tick: u64,
-    hz: f64,
-    intensity: f64,
-    seed: u32,
-    stop: f64,
-    shake: Option<(f64, f64)>,
+    /// Start tick.
+    pub tick: u64,
+    /// Ticks per second.
+    pub hz: f64,
+    /// Contact intensity.
+    pub intensity: f64,
+    /// Variation seed.
+    pub seed: u32,
+    /// Authored hitstop in ticks.
+    pub stop: f64,
+    /// Shake amplitude and duration in ticks.
+    pub shake: Option<(f64, f64)>,
     #[cfg(feature = "client")]
     pub(crate) deadline: u64,
-}
-impl ImpactControls {
-    /// Opt in with hitstop and a user shake gain in [0,1]. Pass fixed tick plus overstep.
-    pub fn sample(&self, now: f64, hitstop: bool, shake: f64, reduced_motion: bool) -> (f32, Vec2) {
-        let age = (now - self.tick as f64) / self.hz;
-        let scale = if hitstop && self.intensity > 0. && (0. ..self.stop).contains(&age) {
-            0.
-        } else {
-            1.
-        };
-        let mut offset = Vec2::ZERO;
-        if let Some((amplitude, duration)) = self.shake
-            && !reduced_motion
-            && shake.is_finite()
-            && (0. ..duration).contains(&age)
-        {
-            let t = age / duration;
-            let power =
-                amplitude.min(0.035) * self.intensity * shake.clamp(0., 1.) * (1. - t).powi(2);
-            let sign = if self.seed & 1 == 1 { 1. } else { -1. };
-            offset = Vec2::new(
-                (sign * (t * 11.).cos() * power) as f32,
-                ((t * 16.).cos() * power * 0.55) as f32,
-            );
-        }
-        (scale, offset)
-    }
 }
 #[cfg(feature = "audio")]
 fn bus(category: crate::foundation::assets::game::impact::Category) -> crate::audio::Bus {
@@ -319,7 +297,7 @@ pub(crate) fn deliver(
         }
         handle
             .remove::<(PlayImpact, Submitted)>()
-            .insert(ImpactControls {
+            .insert(ImpactPlayback {
                 silent: (mix == 1. || lo.sounds.is_none()) && (mix == 0. || hi.sounds.is_none()),
                 tick: hit.tick,
                 hz,
@@ -327,11 +305,8 @@ pub(crate) fn deliver(
                 deadline,
                 seed: c.seed,
                 intensity: c.intensity,
-                stop: (band.hitstop_ticks as f64 / hz).min(0.09),
-                shake: band
-                    .shake
-                    .as_ref()
-                    .map(|s| (s.amplitude, (s.ticks as f64 / hz).min(0.2))),
+                stop: band.hitstop_ticks as f64,
+                shake: band.shake.as_ref().map(|s| (s.amplitude, s.ticks as f64)),
             });
         handle.insert(Feedback {
             pose: Transform::from_translation(hit.point)

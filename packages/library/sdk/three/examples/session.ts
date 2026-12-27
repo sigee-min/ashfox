@@ -1,27 +1,18 @@
+import { Interactions } from './gameplay/interact';
+import type { InteractionStep } from './spec/gameplay/interact';
+import { WorldPrompt, placementPose, type WorldUse, type WorldPlacement } from './ux/world';
+import { TextEntry } from './ux/feedback/entry';
+import { InputFocus, type FocusRoute } from './ux/focus';
+import { type GridFrame, type GridSlot, type GridCommand } from './ux/grid';
+import { PlayerInput } from './gameplay/view/input';
+import { Feedback } from './ux/feedback';
+import { ContainerPair, CraftQueue, HoldSelector, type CraftCommand } from './ux/workflows';
 // Harbor trading post. Serve the exported world and UX pack under one root.
 import * as THREE from 'three';
 import {
-  ContainerPair,
-  CraftQueue,
-  Feedback,
-  HoldSelector,
-  InputFocus,
-  Interactions,
-  PlayerInput,
-  TextEntry,
-  WorldPrompt,
   createAshfoxRuntime,
-  placementPose,
   type AshfoxRegionalWorldHandle,
   type AshfoxSpriteAtlas,
-  type GridFrame,
-  type GridSlot,
-  type GridCommand,
-  type CraftCommand,
-  type FocusRoute,
-  type WorldUse,
-  type WorldPlacement,
-  type InteractionStep,
 } from '../adapters/v185';
 type Point = [number, number, number];
 interface Harbor {

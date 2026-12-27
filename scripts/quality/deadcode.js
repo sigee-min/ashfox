@@ -87,6 +87,11 @@ const threeSdkEntryFiles = (root) =>
   [
     'packages/library/sdk/three/adapters/v185/index.ts',
     'packages/library/sdk/three/examples/session.ts',
+    'packages/library/sdk/three/examples/gameplay/view/index.ts',
+    'packages/library/sdk/three/examples/gameplay/navigation/index.ts',
+    'packages/library/sdk/three/examples/gameplay/combat/index.ts',
+    'packages/library/sdk/three/examples/gameplay/delta.ts',
+    'packages/library/sdk/three/examples/gameplay/mount/index.ts',
     'packages/library/sdk/three/core/runtime.ts',
     'packages/library/sdk/three/core/types.ts',
     'packages/library/sdk/three/core/worldTypes.ts',

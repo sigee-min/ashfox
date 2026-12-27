@@ -1,3 +1,13 @@
+import { GameplayView } from '../../../library/sdk/three/examples/gameplay/view';
+import { InputFocus } from '../../../library/sdk/three/examples/ux/focus';
+import { type GridFrame } from '../../../library/sdk/three/examples/ux/grid';
+import { PlayerInput } from '../../../library/sdk/three/examples/gameplay/view/input';
+import { Feedback } from '../../../library/sdk/three/examples/ux/feedback';
+import {
+  ContainerPair,
+  CraftQueue,
+  HoldSelector,
+} from '../../../library/sdk/three/examples/ux/workflows';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { getEventListeners } from 'node:events';
@@ -25,26 +35,16 @@ import { createRegionalBricks } from '../../../library/sdk/three/core/regionalBr
 import { createRegionalInteriors } from '../../../library/sdk/three/core/regionalInteriors';
 import { createRegionalDraw } from '../../../library/sdk/three/core/regionalDraw';
 import { createRegionalShore } from '../../../library/sdk/three/core/regionalShore';
+import { EntitySimulation } from '../../../library/sdk/three/adapters/v185';
+import { CapsuleMotor, CapsuleMotion } from '../../../library/sdk/three/examples/gameplay/control';
+import { Combat } from '../../../library/sdk/three/examples/gameplay/combat';
 import {
-  CapsuleMotor,
-  Combat,
-  EntitySimulation,
-  GameplayView,
-  Interactions,
   Navigation,
   NavigationCrowd,
-  CapsuleMotion,
-  Mounts,
-  type MountBody,
-  type MountPort,
-  PlayerInput,
-  InputFocus,
-  HoldSelector,
-  ContainerPair,
-  type GridFrame,
-  CraftQueue,
-  Feedback,
-} from '../../../library/sdk/three/adapters/v185';
+} from '../../../library/sdk/three/examples/gameplay/navigation';
+import { Mounts } from '../../../library/sdk/three/examples/gameplay/mount';
+import type { MountBody, MountPort } from '../../../library/sdk/three/examples/spec/gameplay/mount';
+import { Interactions } from '../../../library/sdk/three/examples/gameplay/interact';
 import { SpatialWorld } from '../../../library/sdk/three/core/spatial/world';
 import { RegionalSpatial } from '../../../library/sdk/three/core/spatial/regional';
 import {
@@ -1475,7 +1475,7 @@ const run = async (root: string): Promise<void> => {
       const product = await editor.prepare(command);
       assert.throws(() => editor.discard({ ...command, commandId: 'other' }, 'rejected'));
       await assert.rejects(editor.prepare(command));
-      const prepare = (reply = product) => blocks.prepareBlocks(command, reply, host, nav, budget);
+      const prepare = (reply = product) => blocks.prepareBlocks(command, reply, host, budget);
       if (!n) {
         for (const file of base.files.filter((f) => f.role.endsWith('.glb')))
           captureQuads(base, readFileSync(join(first.directory, file.path)));
@@ -1537,6 +1537,7 @@ const run = async (root: string): Promise<void> => {
       assert.deepEqual((await prepare())(), { failure: 'unavailable' });
       assert.equal(blocks.query(wall).status, n === 0 ? 'hit' : 'miss');
       const receipt = commit();
+      nav.advance(blocks, 0);
       assert.deepEqual(receipt, { command, revision: product.ticket });
       assert.ok('revision' in receipt);
       assert.throws(() => editor.confirm({ command, revision: command.expected }));

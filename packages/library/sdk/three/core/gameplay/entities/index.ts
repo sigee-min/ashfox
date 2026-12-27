@@ -1,4 +1,3 @@
-import type { CapsuleMotor } from '../control';
 import type { DeltaAction, DeltaEntity } from '../../../../spec/gameplay/delta';
 import * as THREE from 'three';
 import type {
@@ -11,7 +10,6 @@ import type {
   EntityState,
   InstanceId,
 } from '../../../../spec/gameplay/entities';
-import type { CapsuleState } from '../../../../spec/gameplay/control';
 import type { SpatialInstance } from '../../../../spec/spatial';
 import {
   actorEngines,
@@ -30,8 +28,6 @@ export interface EntityBinding {
   readonly move?: ((input: EntityMovement<SpatialWorld | undefined>) => EntityFrame | void) & {
     /** Drop per-generation motion on removal or cancellation. */
     reset?: () => void;
-    /** Optional resolved motor state for checking ground contact at a crossing. */
-    motion?: () => CapsuleState | undefined;
   };
 }
 type Reservation = { kind: 'spawn'; instance: InstanceId; release?: () => void };
@@ -266,7 +262,7 @@ export class EntitySimulation {
     if (!Number.isFinite(period) || period <= 0) throw new RangeError('Invalid fixed period');
   }
   /** Capture after dispatch. Keep asset lookup with the game that supplied the binding. */
-  settled(asset: (actor: InstanceId) => string, motors?: ReadonlyMap<string, CapsuleMotor>) {
+  settled(asset: (actor: InstanceId) => string) {
     if (this.stepping || this.closed || this.pending.length) return;
     const rows: DeltaEntity[] = [];
     for (const slot of this.order) {
@@ -276,10 +272,6 @@ export class EntitySimulation {
         asset: asset(slot.instance),
         frame: structuredClone(slot.current),
       };
-      const motor = motors?.get(row.id);
-      if (motor?.jump || motor?.impulse || motor?.support) return;
-      if (motor?.motion)
-        row.motion = { velocity: [...motor.motion.velocity], yaw: motor.motion.yawRadians };
       if (slot.parent)
         row.link = {
           parent: slot.parent.instance.id,
@@ -306,7 +298,7 @@ export class EntitySimulation {
     return rows;
   }
   /** Only for an unpublished, freshly bound simulation, before registering callbacks. */
-  hydrate(rows: readonly DeltaEntity[], tick: number, motors?: ReadonlyMap<string, CapsuleMotor>) {
+  hydrate(rows: readonly DeltaEntity[], tick: number) {
     if (this.steps || this.stepping || this.closed || this.slots.size) return;
     for (const command of this.pending) {
       if (command.kind !== 'spawn' && command.kind !== 'ready') return;
@@ -321,11 +313,6 @@ export class EntitySimulation {
       if (slot?.status !== 'active') return;
       handles.set(row.id, slot.instance);
       slot.place(row.frame);
-      if (row.motion) {
-        const motor = motors?.get(row.id);
-        if (!motor) return;
-        motor.resumeMotion(row.frame.pos, row.motion.velocity, row.motion.yaw);
-      }
       if (row.action) {
         const generation = slot.resume(row.action);
         if (generation === undefined) return;
@@ -625,7 +612,6 @@ export class EntitySimulation {
               slot.actor,
               this.period,
               slot,
-              slot.move?.motion?.(),
               revision === this.world?.revision ? this.world : undefined,
             );
         }

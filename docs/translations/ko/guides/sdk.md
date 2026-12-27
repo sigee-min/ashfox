@@ -16,8 +16,8 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 
 | 타겟    | 생성 파일                                                                                                                                         | 런타임 역할                                                                                                                                  |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `three` | `ashfox-three.ts`, `session.ts`, `harbor.json`, `basis_transcoder.js`, `basis_transcoder.wasm`, `THIRD_PARTY_NOTICES.basis-transcoder.md`                                      | `GLTFLoader` + `MeshoptDecoder`, LOD, 훅, 큐, 풀링된 3D 오디오·VFX, GPU-BAT 군중, 스트리밍 월드, 대기·후처리 파이프라인, `getStats()` |
-| `bevy`  | `bevy/` 워크스페이스(`Cargo.toml`, `Cargo.lock`, `src/lib.rs`, `src/hooks.rs`, `foundation/`, `streaming/`, `look/`, `animation/`, `examples/*.rs`) | Bevy `=0.20.1`용 `AshfoxPlugins`, 기본 헤드리스 서버 프로필, GLB 정규화와 네이티브 룩 바인딩을 포함하는 선택적 `client` 기능                 |
+| `three` | `ashfox-three.ts`, `examples/`, `basis_transcoder.js`, `basis_transcoder.wasm`, `THIRD_PARTY_NOTICES.basis-transcoder.md`                                      | `GLTFLoader` + `MeshoptDecoder`, LOD, 훅, 큐, 풀링된 3D 오디오·VFX, GPU-BAT 군중, 스트리밍 월드, 대기·후처리 파이프라인, `getStats()` |
+| `bevy`  | `bevy/` 워크스페이스(`Cargo.toml`, `Cargo.lock`, `src/lib.rs`, `src/hooks.rs`, `foundation/`, `streaming/`, `look/`, `animation/`, `examples/`) | Bevy `=0.20.1`용 `AshfoxPlugins`, 기본 헤드리스 서버 프로필, GLB 정규화와 네이티브 룩 바인딩을 포함하는 선택적 `client` 기능                 |
 
 ### Three.js
 
@@ -71,10 +71,12 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 
 ## 항구 세션 실행하기
 
+게임에서 스프라이트, 나인슬라이스, 스킨, 토큰과 애니메이션을 직접 사용하세요. 입력, HUD, 이동, 전투와 저장 규칙은 선택 사항인 `examples/`에 있습니다. Three.js 앱은 `ashfox-three.ts`만 가져오고, Bevy 앱은 `bevy/`에 의존합니다. 창과 게임패드 설정은 `bevy/examples/Cargo.toml`에 있습니다.
+
 `fantasy_harbor`를 내보내세요. `current.json`, `generations/`와 같은 위치에 [부두 화면 빌드](sprites.md#play-the-quay-screen)의 `dist/game` 디렉터리를 `ux`라는 이름으로 복사하세요. `ux/manifest.json`, `ux/sprites/`, `ux/models/spruce_chest/`를 함께 두세요. 두 예제는 같은 `harbor.json` 시나리오를 읽습니다.
 
-- **Three.js** — 생성된 `session.ts`에서 `playHarbor`를 가져오세요. 비어 있는 요소에 `position: relative`를 지정하고 CSS 픽셀 기준으로 320 × 180 이상 확보하세요. 디렉터리 URL 끝에 슬래시를 붙여 `const stop = await playHarbor(element, new URL('/harbor/', location.href), new URL('./harbor.json', import.meta.url))`를 호출하세요. 클릭하면 포인터가 잠깁니다. 메뉴를 닫거나 창으로 돌아왔을 때 잠금이 풀려 있으면 다시 클릭하세요.
-- **Bevy** — 생성된 `bevy/` 디렉터리에서 `ASHFOX_REAL_EXPORT_DIR=/absolute/harbor cargo run --locked --features session --example session`을 실행하세요. 다른 시나리오 파일은 `ASHFOX_SCENARIO`로 지정합니다. 밤 장면을 보려면 `ASHFOX_STAGE=night`를 설정하거나 브라우저에서 네 번째 인수로 `'night'`를 전달하세요. Linux에서는 게임에서 Bevy의 `bevy_gilrs` 기능을 켜고 libudev 개발 패키지를 설치하거나 다른 백엔드로 Bevy 게임패드 이벤트를 보내세요. 화면에 쓸 언어를 지원하는 시스템 글꼴이 필요합니다.
+- **Three.js** — 생성된 `examples/session.ts`에서 `playHarbor`를 가져오세요. 비어 있는 요소에 `position: relative`를 지정하고 CSS 픽셀 기준으로 320 × 180 이상 확보하세요. 디렉터리 URL 끝에 슬래시를 붙여 `const stop = await playHarbor(element, new URL('/harbor/', location.href), new URL('./examples/harbor.json', import.meta.url))`를 호출하세요. 클릭하면 포인터가 잠깁니다. 메뉴를 닫거나 창으로 돌아왔을 때 잠금이 풀려 있으면 다시 클릭하세요.
+- **Bevy** — 생성된 `bevy/` 디렉터리에서 `ASHFOX_REAL_EXPORT_DIR=/absolute/harbor cargo run --locked --manifest-path examples/Cargo.toml`을 실행하세요. 다른 시나리오 파일은 `ASHFOX_SCENARIO`로 지정합니다. 밤 장면을 보려면 `ASHFOX_STAGE=night`를 설정하거나 브라우저에서 네 번째 인수로 `'night'`를 전달하세요. Linux에서는 게임에서 Bevy의 `bevy_gilrs` 기능을 켜고 libudev 개발 패키지를 설치하거나 다른 백엔드로 Bevy 게임패드 이벤트를 보내세요. 화면에 쓸 언어를 지원하는 시스템 글꼴이 필요합니다.
 
 1. 마우스나 오른쪽 스틱으로 문을 조준하고 E나 게임패드의 아래쪽 버튼으로 창고를 여세요. 재료를 모으기 전에 C를 눌러 제작 거절을 확인하세요.
 2. 동전 위에서 F나 게임패드의 위쪽 버튼을 눌러 절반을 집으세요. 오른쪽으로 이동해 스페이스바나 게임패드의 왼쪽 버튼으로 내려놓으세요. 왼쪽으로 돌아가 Q나 오른쪽 범퍼로 나머지를 옮기세요. 열쇠와 손 칸을 차례로 클릭해 장착하세요. C나 왼쪽 범퍼를 누르면 동전 여섯 개로 제작합니다.
@@ -91,25 +93,28 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 편집을 준비하기 전에 `blocks.begin()`을 호출합니다. 성공한 결과만 `blocks.committed`에 넘기고 거절된 요청은 `blocks.cancelled()`로 마칩니다. 고정 스텝의 이벤트 전달이 끝난 뒤 저장합니다. 처리 중이면 명령과 예약, 문짝 이동이 끝난 뒤 다시 시도합니다.
 
 ```ts
+import { serializeDelta, validateDelta } from './ashfox-three';
+import { captureDelta, DeltaSession } from './examples/gameplay/delta';
+
 const session = new DeltaSession(game, (g) =>
   captureDelta(base, g.blocks, {
     ...g,
     tick: g.sim.tick,
     period: g.sim.period,
-    entities: g.sim.settled(g.assetFor, g.motors),
+    entities: g.sim.settled(g.assetFor),
   }),
 );
-const bytes = DeltaSession.serialize(session.snapshot(base));
+const bytes = serializeDelta(session.snapshot(base));
 await storage.put(slot, bytes);
 const saved = await storage.get(slot);
-DeltaSession.validate(saved, base);
+validateDelta(saved, base);
 const previous = await session.restore(saved, base, openIsolatedGame);
 previous.dispose();
 ```
 
 `openIsolatedGame`은 같은 원본에서 별도 인스턴스를 엽니다. 지역 편집 API로 각 변경 묶음을 반영하고 액터를 불러온 다음 장비, 좌석, 화물 연결을 복원합니다. 새 핸들로 상호작용과 전투 상태를 복원하고 `new DeltaBlocks(world.revision, document)`로 편집 상태를 초기화합니다. 실패한 인스턴스는 `discard`에서 정리합니다. 교체 후에는 `session.current`를 사용합니다.
 
-Bevy에서는 세션 소유자에 `DeltaCandidate`를 구현합니다. `read`에서 `DeltaDocument::capture`를 호출하고 새 루트와 소켓에는 `DeltaBindings`를, 별도 월드의 편집에는 `BlockTransaction::stage`를 사용합니다. 이벤트 전달 후 `snapshot(&base)?.serialize()?`를 호출하고 세션을 단독으로 제어할 때 `restore(&bytes, &base, open_isolated_game)?`를 호출합니다. 성공하면 이전 세션이 반환됩니다.
+Bevy에서는 `examples/delta.rs`를 참고해 세션 소유자에 `DeltaCandidate`를 구현합니다. `read`에서 `DeltaBindings::capture`를 호출하고 새 루트와 소켓에는 `DeltaBindings`를, 별도 월드의 편집에는 `BlockTransaction::stage`를 사용합니다. 이벤트 전달 후 `snapshot(&base)?.serialize()?`를 호출하고 세션을 단독으로 제어할 때 `restore(&bytes, &base, open_isolated_game)?`를 호출합니다. 성공하면 이전 세션이 반환됩니다.
 
 ## 이동 중 활쏘기와 주문 시전
 

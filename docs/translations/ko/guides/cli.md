@@ -141,7 +141,7 @@ npx --no-install ashfox world host assets/worlds/village.ashfox --epoch 1
 ```
 
 Node에서는 같은 작업을 직접 호출할 수 있습니다. 다음 예시는 로드한 Three.js 월드와
-권한 검사, 길 찾기 객체, 절대 블록 좌표를 사용합니다.
+권한 검사, 절대 블록 좌표를 사용합니다.
 
 ```js
 const { openBlockHost } = require('@ashfox/cli');
@@ -153,7 +153,7 @@ try {
   const command = { expected: world.revision, commandId: 'cut-1',
     changes: [{ action: 'break', cell: [x, y, z], material: 'bricks' }] };
   const product = await host.prepare(command);
-  const publish = await world.prepareBlocks(command, product, authority, navigation);
+  const publish = await world.prepareBlocks(command, product, authority);
   const result = publish(); // 시뮬레이션 경계에서 한 번만 호출합니다.
   if ('failure' in result) host.discard(command, 'rejected');
   else host.confirm(result);
@@ -161,6 +161,8 @@ try {
   host.close();
 }
 ```
+
+길 찾기 예제에서는 블록 변경을 반영한 직후 같은 고정 스텝에서 경로를 조회하거나 이동하기 전에 `navigation.advance(world.spatial, 0)`을 호출하세요. 변경된 공간의 이전 경로가 무효화됩니다.
 
 편집 전에 초기 월드와 인덱스 해시가 플레이어와 일치하는지 확인하세요.
 `--generation`(`expectedGeneration`)으로 계산한 인덱스 해시를 검증합니다.

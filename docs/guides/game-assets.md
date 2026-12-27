@@ -165,7 +165,7 @@ rotate by XYZ degrees, translate by `origin`, then apply the bone transform.
 
 ### Parallel Bevy spatial queries
 
-`SpatialWorld::new` returns the world and its initial `SpatialAllowance`. Insert the world on the client or headless server. The SDK's `SpatialPlugin` replaces the allowance resource in `First`. All fixed steps in that frame share it. A serial system takes `Res<SpatialWorld>`, `Local<SpatialScratch>` and `ResMut<SpatialAllowance>`. Pass these borrows as a `gameplay::SpatialReader` to movement, mounts, combat and the camera.
+`SpatialWorld::new` returns the world and its initial `SpatialAllowance`. Insert the world on the client or headless server. The SDK's `SpatialPlugin` replaces the allowance resource in `First`. All fixed steps in that frame share it. A serial system takes `Res<SpatialWorld>`, `Local<SpatialScratch>` and `ResMut<SpatialAllowance>`. Pass these borrows as a `gameplay::SpatialReader` to the movement, mounting, combat and camera examples.
 
 For parallel reads, order batches by stable game ID and queries by simulation order. Preallocate one `world.scratch()` per simultaneous reader. Reserve credit before dispatch, independently of the pool size. For example, two equally weighted batches can share the remaining work as follows.
 

@@ -1,3 +1,4 @@
+import { impactControls } from '../../../library/sdk/three/examples/gameplay/combat';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { generateRuntimeSdk } from '../../src';
@@ -177,13 +178,13 @@ const checkManifestCase = async ({
         assert.equal(once.status, 'wait');
         assert.equal(runtime.playImpact(hit).status, 'duplicate');
         runtime.impacts.advance(10);
-        assert.ok('sample' in once);
+        assert.ok('event' in once);
         const settings = { hitstop: true, shake: 1 };
-        assert.equal(once.sample(settings).simulationScale, 0);
-        assert.ok(once.sample(settings).offset.length() > 0);
-        assert.equal(once.sample({ ...settings, reducedMotion: true }).offset.length(), 0);
+        assert.equal(impactControls(once, settings).simulationScale, 0);
+        assert.ok(impactControls(once, settings).offset.length() > 0);
+        assert.equal(impactControls(once, { ...settings, reducedMotion: true }).offset.length(), 0);
         once.stop();
-        assert.equal(once.sample(settings).simulationScale, 1);
+        assert.equal(impactControls(once, settings).simulationScale, 1);
         runtime.impacts.advance(13);
         assert.equal(runtime.playImpact({ ...hit, occurrence: 1 }).status, 'expired');
         for (const [surface, speed, gain] of [

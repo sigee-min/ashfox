@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { createAshfoxRuntime, PlayerInput } from '#ashfox-three';
+import { createAshfoxRuntime } from '#ashfox-three';
+import { PlayerInput } from '#ashfox-examples/gameplay/view/input';
 import { createQuay } from './screen';
 import trace from './trace.json';
 
