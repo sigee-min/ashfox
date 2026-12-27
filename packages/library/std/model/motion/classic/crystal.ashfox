@@ -1,0 +1,141 @@
+ashfox 1
+module crystal {
+  import "std/model/rig/slime" as slime;
+
+  // The base stays at the origin. X * Y * Z = 1 at every authored pose.
+  export motion compress : slime.SlimeRig {
+    purpose = action;
+    duration = 0.4s; fps = 30; loop = hold_on_last_frame;
+    track root.scale {
+      key 0s = (1, 1, 1) linear;
+      key 0.1s = (0.97, 1.062812, 0.97) linear;
+      key 0.133333s = (1.026202, 0.9495856, 1.026202) linear;
+      key 0.166667s = (1.085661, 0.8484217, 1.085661) linear;
+      key 0.2s = (1.148564, 0.7580352, 1.148564) linear;
+      key 0.233333s = (1.215113, 0.677278, 1.215113) linear;
+      key 0.266667s = (1.285517, 0.6051243, 1.285517) linear;
+      key 0.3s = (1.36, 0.5406574, 1.36) linear;
+      key 0.4s = (1.3, 0.591716, 1.3) linear;
+    }
+    cue 0s..0.4s event "release" as cancel_window;
+  }
+
+  export motion jump : slime.SlimeRig {
+    purpose = action;
+    duration = 0.6s; fps = 30; loop = hold_on_last_frame;
+    travel = flight((0,0,0,0,0), (1/6,0,0,0,0), (1/4,0,3.6u,-1.6u,0), (1/3,0,6.4u,-3.2u,0), (1/2,0,9.6u,-6.4u,0), (7/12,0,10u,-8u,0), (2/3,0,9.6u,-9.6u,0), (5/6,0,6.4u,-12.8u,0), (11/12,0,3.6u,-14.4u,0), (1,0,0,-16u,0));
+    track root.scale {
+      key 0s = (1.3, 0.591716, 1.3) linear;
+      key 0.0111111s = (1.230009, 0.6609728, 1.230009) linear;
+      key 0.0222222s = (1.163786, 0.7383357, 1.163786) linear;
+      key 0.0333333s = (1.101128, 0.8247534, 1.101128) linear;
+      key 0.0444444s = (1.041844, 0.9212859, 1.041844) linear;
+      key 0.0555556s = (0.985752, 1.029117, 0.985752) linear;
+      key 0.0666667s = (0.9326797, 1.149569, 0.9326797) linear;
+      key 0.0777778s = (0.8824648, 1.284119, 0.8824648) linear;
+      key 0.0888889s = (0.8349534, 1.434417, 0.8349534) linear;
+      key 0.1s = (0.79, 1.602307, 0.79) linear;
+      key 0.15s = (0.8358515, 1.431337, 0.8358515) linear;
+      key 0.2s = (0.8843642, 1.278609, 0.8843642) linear;
+      key 0.25s = (0.9356925, 1.142178, 0.9356925) linear;
+      key 0.3s = (0.99, 1.020304, 0.99) linear;
+      key 0.4s = (1.02, 0.9611688, 1.02) linear;
+      key 0.466667s = (0.9636062, 1.076963, 0.9636062) linear;
+      key 0.533333s = (0.9103304, 1.206707, 0.9103304) linear;
+      key 0.6s = (0.86, 1.352082, 0.86) linear;
+    }
+    cue 0.1s event "launch" at sole;
+    cue 0.6s event "touchdown" at sole as impact;
+  }
+
+  export motion land : slime.SlimeRig {
+    purpose = action;
+    duration = 0.6s; fps = 30; loop = once;
+    track root.scale {
+      key 0s = (0.86, 1.352082, 0.86) linear;
+      key 0.0111111s = (0.9071246, 1.215251, 0.9071246) linear;
+      key 0.0222222s = (0.9568314, 1.092268, 0.9568314) linear;
+      key 0.0333333s = (1.009262, 0.9817303, 1.009262) linear;
+      key 0.0444444s = (1.064565, 0.8823791, 1.064565) linear;
+      key 0.0555556s = (1.122899, 0.7930823, 1.122899) linear;
+      key 0.0666667s = (1.18443, 0.7128223, 1.18443) linear;
+      key 0.0777778s = (1.249332, 0.6406847, 1.249332) linear;
+      key 0.0888889s = (1.31779, 0.5758473, 1.31779) linear;
+      key 0.1s = (1.39, 0.5175716, 1.39) linear;
+      key 0.16s = (1.33, 0.5653231, 1.33) linear;
+      key 0.184286s = (1.264704, 0.625205, 1.264704) linear;
+      key 0.208571s = (1.202613, 0.6914299, 1.202613) linear;
+      key 0.232857s = (1.143571, 0.7646697, 1.143571) linear;
+      key 0.257143s = (1.087427, 0.8456674, 1.087427) linear;
+      key 0.281429s = (1.03404, 0.9352449, 1.03404) linear;
+      key 0.305714s = (0.9832738, 1.034311, 0.9832738) linear;
+      key 0.33s = (0.935, 1.14387, 0.935) linear;
+      key 0.395s = (0.9837301, 1.033351, 0.9837301) linear;
+      key 0.46s = (1.035, 0.9335107, 1.035) linear;
+      key 0.6s = (1, 1, 1) linear;
+    }
+    cue 0.333333s..0.6s event "recover" as cancel_window;
+  }
+
+  export motion charge : slime.SlimeRig {
+    purpose = action;
+    duration = 1s; fps = 30; loop = once;
+    travel = flight((0,0,0,0,0), (0.3,0,0,0,0), (0.4,0,0,-7u,0), (0.6,0,0,-27u,0), (0.7,0,0,-30u,0), (1,0,0,-30u,0));
+    track root.scale {
+      key 0s = (1, 1, 1) linear;
+      key 0.0666667s = (1.118689, 0.975275, 0.9165656) linear;
+      key 0.133333s = (1.251465, 0.9511613, 0.8400926) linear;
+      key 0.2s = (1.4, 0.9276438, 0.77) linear;
+      key 0.3s = (1.48, 0.9384384, 0.72) linear;
+      key 0.3125s = (1.380881, 0.9088419, 0.796811) linear;
+      key 0.325s = (1.288401, 0.8801787, 0.8818163) linear;
+      key 0.3375s = (1.202114, 0.8524195, 0.9758902) linear;
+      key 0.35s = (1.121606, 0.8255358, 1.08) linear;
+      key 0.3625s = (1.04649, 0.7995, 1.195216) linear;
+      key 0.375s = (0.9764042, 0.7742853, 1.322724) linear;
+      key 0.3875s = (0.9110124, 0.7498658, 1.463835) linear;
+      key 0.4s = (0.85, 0.7262164, 1.62) linear;
+      key 0.6s = (0.84, 0.7680492, 1.55) linear;
+      key 0.62s = (0.9236133, 0.7770271, 1.393393) linear;
+      key 0.64s = (1.015549, 0.78611, 1.252609) linear;
+      key 0.66s = (1.116637, 0.7952991, 1.12605) linear;
+      key 0.68s = (1.227787, 0.8045956, 1.012277) linear;
+      key 0.7s = (1.35, 0.8140008, 0.91) linear;
+      key 0.8s = (1.22, 0.8628128, 0.95) linear;
+      key 0.9s = (1.104536, 0.9288772, 0.9746794) linear;
+      key 1s = (1, 1, 1) linear;
+    }
+    cue 0s..0.2s event "cancel" as cancel_window;
+    cue 0.366667s..0.666667s event "ram" at leading_edge as hit_window;
+  }
+
+  export motion split : slime.SlimeRig {
+    purpose = action;
+    duration = 0.8s; fps = 30; loop = hold_on_last_frame;
+    track root.scale {
+      key 0s = (1, 1, 1) linear;
+      key 0.05s = (0.9336915, 1.108962, 0.9657836) linear;
+      key 0.1s = (0.8717798, 1.229797, 0.9327379) linear;
+      key 0.15s = (0.8139734, 1.363799, 0.9008229) linear;
+      key 0.2s = (0.76, 1.512402, 0.87) linear;
+      key 0.3s = (0.73, 1.592864, 0.86) linear;
+      key 0.32s = (0.8033318, 1.439258, 0.8649011) linear;
+      key 0.34s = (0.8840301, 1.300464, 0.8698302) linear;
+      key 0.36s = (0.9728349, 1.175055, 0.8747873) linear;
+      key 0.38s = (1.070561, 1.06174, 0.8797727) linear;
+      key 0.4s = (1.178103, 0.9593524, 0.8847865) linear;
+      key 0.42s = (1.296449, 0.8668382, 0.8898289) linear;
+      key 0.44s = (1.426683, 0.7832456, 0.8949) linear;
+      key 0.46s = (1.57, 0.7077141, 0.9) linear;
+      key 0.51s = (1.461232, 0.7440387, 0.9197826) linear;
+      key 0.56s = (1.36, 0.7822278, 0.94) linear;
+      key 0.595s = (1.486294, 0.7452071, 0.9028558) linear;
+      key 0.63s = (1.624315, 0.7099386, 0.8671793) linear;
+      key 0.665s = (1.775154, 0.6763391, 0.8329126) linear;
+      key 0.7s = (1.94, 0.6443299, 0.8) linear;
+      key 0.8s = (2, 0.6410256, 0.78) linear;
+    }
+    cue 0s..0.3s event "cancel" as cancel_window;
+    cue 0.7s event "separate" at sole;
+  }
+}
