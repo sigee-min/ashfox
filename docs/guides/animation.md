@@ -384,6 +384,52 @@ Export a model from the standard library and pass an action from its `motions` l
 
 To build a smaller set, import only the motion modules you need in a model with a compatible rig. Bind the required actions in `motions`. The exporter writes one track per selected motion, even when two actions share it.
 
+### Ground a slime, a mushroom and four-footed creatures
+
+Select `creature/timber_wolf` and the four models under `creature/classic/` below from `std/asset/`. Use the file stems as game pack IDs. They need no equipment. With Three.js imported as `THREE`, a runtime and a world, step this example on a clear floor. The bear's paw pads start 0.1 units above its model origin. The host sets that floor offset once. In a game, resolve each step against obstacles and let the runtime tick once per frame.
+
+```js
+const inputs = [
+  ['shard_slime', ['compress', 'jump', 'land', 'charge', 'split']],
+  ['dusk_cap', ['shake', 'spores', 'burrow', 'emerge']],
+  ['timber_wolf', ['gallop', 'pounce', 'bite']],
+  ['frost_bear', ['gallop', 'pounce', 'bite', 'swipe']],
+  ['bay_courser', ['gallop', 'pounce']],
+];
+const trace = [];
+for (const [id, actions] of inputs) {
+  const actor = await runtime.spawn(id, { world });
+  if (id === 'frost_bear') actor.root.position.y = -0.1 / 16;
+  actor.onCue('*', ({ name, time, cue, reason, worldPosition }) => {
+    trace.push({ id, name, time, edge: cue.edge, reason, worldPosition });
+    if (name === 'hide' || name === 'show') actor.root.visible = name === 'show';
+  });
+  for (const action of actions) {
+    const timeScale = id === 'frost_bear' ? 0.8 : id === 'bay_courser' ? 1.1 : 1;
+    const travel = ['jump', 'charge', 'gallop', 'pounce'].includes(action)
+      ? {
+          mode: 'extract',
+          consume({ translation }) {
+            const step = new THREE.Vector3(...translation);
+            actor.root.position.add(step.applyQuaternion(actor.root.quaternion));
+          },
+        }
+      : undefined;
+    const playing = actor.play(action, { layer: 'full', transitionDuration: 0, timeScale, travel });
+    const duration = (action === 'gallop' ? 0.5 : playing.getClip().duration) / timeScale;
+    const frames = Math.ceil(duration * 60);
+    for (let i = 0; i < frames; i++) actor.update(duration / frames);
+  }
+  actor.dispose();
+}
+```
+
+Read times in clip seconds. Face the target before moving. Let each full-body action finish unless its `cancel_window` admits input. On a forced stop, close any active attack or emission on the interrupt edge. The host owns damage, contact sounds and spawning.
+
+- **Shard slime** — Hold `compress` to its final pose. Play `jump` from that pose, then `land` at `touchdown` (0.60 s, one metre forward). Keep the actor at its accepted position. Test `ram` against the moving front edge during `charge`. On `separate` at 0.70 s in `split`, replace the parent with two children on opposite sides of the reported base.
+- **Dusk cap** — Shake until `vent_ready`, then emit at the moving `cap_apex` while `spores` is open (0.40–0.667 s). Burrowing reports `dig` and then `hide` as the vent goes underground. Keep ticking the hidden actor. Emergence reports `show` at 0.10 s and `plant` at 0.633 s.
+- **Wolf, bear and horse** — The gallop plants rear left, rear right, front left and front right. Use the extracted stride for each build. The shared leap (`pounce`) lifts at 0.30 s and plants all four feet at 0.90 s after 1.5 m. Sweep the nose during `fangs` for the wolf and bear, and the right forepaw during the bear's `rake`. The horse has neither attack. The gait carries the `pawstep` scuff. The leap and jaw carry `pounce_leap` and `bite_snap` even on a miss.
+
 ### Chain a cut or catch a parry
 
 Choose models under `std/asset/folk/melee/` as game pack entries. Use each file stem as its asset ID in the examples. Bind a smaller list in `motions` to ship a subset. A standing action pairs an upper clip with its weight shift on the base layer. When moving, keep the gait on the base layer and check reach again. Start a full-body action on its own.
