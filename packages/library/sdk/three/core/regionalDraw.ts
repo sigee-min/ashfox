@@ -566,7 +566,7 @@ const readModel = async (
 const uploadInTurns = async (
   { parts, crowd }: Pick<RegionalArchetypeModel, 'parts' | 'crowd'>,
   signal: AbortSignal,
-  upload: (texture: THREE.Texture) => void | Promise<void>,
+  upload: (texture: THREE.Texture, signal: AbortSignal) => void | Promise<void>,
 ): Promise<void> => {
   const made = crowd ? meshesOf(crowd.scene).flatMap((mesh) => mesh.material) : [];
   const held = [...parts.map((part) => part.material), ...made].flatMap(texturesOf);
@@ -574,7 +574,7 @@ const uploadInTurns = async (
     if (surface) held.push(surface.page.base, surface.page.mr, surface.page.normal);
   for (const texture of new Set(held)) {
     signal.throwIfAborted();
-    await upload(texture);
+    await upload(texture, signal);
   }
 };
 
@@ -626,7 +626,7 @@ export const createRegionalModels = (
   textures: RegionalTextures,
   onError: (archetype: RegionalArchetype, error: unknown) => void,
   signal: AbortSignal,
-  upload: (texture: THREE.Texture) => void | Promise<void>,
+  upload: (texture: THREE.Texture, signal: AbortSignal) => void | Promise<void>,
   /** Readies a model before anything can stand it; it arrives once that resolves. */
   arrive: (
     key: number,
