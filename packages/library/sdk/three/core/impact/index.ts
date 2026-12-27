@@ -37,15 +37,32 @@ export class AshfoxImpacts {
   private readonly streams = new Map<string, ImpactStream>();
   private readonly active = new Map<
     string,
-    { stream: ImpactStream; owner?: ImpactOwner; handle: FeedbackHandle; start(): void }
+    {
+      stream: ImpactStream;
+      owner?: object;
+      world?: AshfoxEntityWorld;
+      handle: FeedbackHandle;
+      start(): void;
+    }
   >();
   private tick = 0;
   private paused = false;
   private hz = 120;
   private matrix?: ImpactMatrix;
-  constructor(private readonly dispatch: ImpactDispatch) {}
+  private disposed = false;
+  dispose() {
+    this.disposed = true;
+    this.mount();
+  }
+  constructor(
+    private readonly dispatch: ImpactDispatch,
+    private readonly ownership: (source?: ImpactOwner) => {
+      owner?: object;
+      world?: AshfoxEntityWorld;
+    },
+  ) {}
   mount(matrix?: ImpactMatrix) {
-    if (matrix === this.matrix) return;
+    if (matrix === this.matrix || (matrix && this.disposed)) return;
     for (const item of this.active.values()) item.handle.stop();
     this.streams.clear();
     this.matrix = matrix;
@@ -53,6 +70,7 @@ export class AshfoxImpacts {
   advance(tick: number, hz = 120, paused = false) {
     if (!Number.isSafeInteger(tick) || tick < 0 || !(Number.isFinite(hz) && hz > 0))
       throw new RangeError('Invalid impact clock');
+    if (tick < this.tick) for (const item of this.active.values()) item.handle.stop();
     this.tick = tick;
     this.hz = hz;
     this.paused = paused;
@@ -64,7 +82,12 @@ export class AshfoxImpacts {
     for (const item of this.active.values()) if (item.stream === stream) item.handle.stop();
     this.streams.delete(instance);
   }
+  cancel(owner: object) {
+    for (const item of this.active.values())
+      if (item.owner === owner || item.world === owner) item.handle.stop();
+  }
   retire(owner?: ImpactOwner) {
+    if (owner) this.cancel(owner);
     for (const [id, s] of this.streams)
       if (!owner || s.owner === owner) this.release(id, s.generation);
   }
@@ -134,13 +157,17 @@ export class AshfoxImpacts {
       );
     }
     let status: 'wait' | 'play' | 'expired' | 'cancelled' = 'wait';
+    let late = false;
     let playback: FeedbackHandle | undefined;
     let hz = this.hz;
     const end = () => {
-      this.active.delete(key);
+      if (this.active.get(key)?.handle === handle) this.active.delete(key);
       status = 'cancelled';
     };
     const handle = {
+      get late() {
+        return late;
+      },
       get status() {
         return status;
       },
@@ -156,9 +183,10 @@ export class AshfoxImpacts {
         return impactControls(response, age, hz, intensity, seed, settings);
       },
     };
-    const ready = () =>
-      status === 'play' &&
-      impactDelivery(event, this.tick, this.paused ? 'paused' : 'ready') === 'play';
+    const ready = () => {
+      late = impactDelivery(event, this.tick, this.paused ? 'paused' : 'ready') !== 'play';
+      return status === 'play' && !late;
+    };
     const start = () => {
       if (status !== 'wait') return;
       status = impactDelivery(
@@ -184,7 +212,7 @@ export class AshfoxImpacts {
         { hit, emitter: stream, budgets: matrix.budgets, ready, end },
       );
     };
-    this.active.set(key, { stream, owner, handle, start });
+    this.active.set(key, { stream, ...this.ownership(owner), handle, start });
     start();
     return handle;
   }

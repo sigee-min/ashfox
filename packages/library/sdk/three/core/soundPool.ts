@@ -289,14 +289,19 @@ export function createSoundService(
     const room = mixer.room;
     const requested = mixer.generation;
     const manifest = await getManifest();
-    if (disposed || requested !== mixer.generation || room !== mixer.room) return;
+    if (
+      disposed ||
+      requested !== mixer.generation ||
+      room !== mixer.room ||
+      !soundDue(options.scope, live(owner))
+    )
+      return;
     const asset = manifest.assets.find((a) => a.id === id || a.id === `sfx.${id}`);
     if (!asset?.variants?.length) {
       mixer.counts.failed++;
       return;
     }
     const { scope, ...policy } = options;
-    if (!soundDue(scope, live(owner))) return;
     const layer = soundLayer(asset.id, policy);
     // A cue already sent to the host still reports its metadata after owner retirement.
     // It cannot reserve or steal a voice in a new generation.

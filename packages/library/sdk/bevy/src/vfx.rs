@@ -490,20 +490,27 @@ fn load(
                 }
                 return Err("No effect manifest mounted".into());
             };
-            let Some(source) = pending else {
-                if let Some(mut source) = resolve(&request.name, catalog, &manifests, &server)? {
-                    if stroke.and_then(|s| s.receiver.as_ref()).is_none() {
-                        source.mark_start = 0.;
-                    }
-                    commands.entity(entity).insert(source);
+            let mut resolved;
+            let source = if let Some(source) = pending {
+                source
+            } else {
+                let Some(source) = resolve(&request.name, catalog, &manifests, &server)? else {
+                    return Ok(());
+                };
+                resolved = source;
+                if stroke.and_then(|s| s.receiver.as_ref()).is_none() {
+                    resolved.mark_start = 0.;
                 }
-                return Ok(());
+                &resolved
             };
             if source.catalog != catalog.0.id() {
                 commands.entity(entity).despawn();
                 return Ok(());
             }
             if !ready(&server, &source.model)? {
+                if pending.is_none() {
+                    commands.entity(entity).insert(source.clone());
+                }
                 return Ok(());
             }
             if source.repeat && stroke.is_some() {

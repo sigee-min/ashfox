@@ -33,6 +33,7 @@ export function registerFeedback(
       playback.retireOwner(owner);
     },
     dispose() {
+      feedback.impacts.dispose();
       feedback.stop();
       playback.dispose();
     },
@@ -51,7 +52,7 @@ type LiveFeedback = FeedbackHandle & {
  * shot.stop();
  */
 class ActorFeedback {
-  readonly impacts = new AshfoxImpacts(this.play.bind(this));
+  readonly impacts = new AshfoxImpacts(this.play.bind(this), this.ownership.bind(this));
   readonly bindings = new Map<string, FeedbackRequest>();
   opaqueBounds?: (anchor: THREE.Object3D, world: AshfoxEntityWorld) => readonly THREE.Box3[];
   onPlay?: (cue: EntityCue, handle: FeedbackHandle) => void;
@@ -231,6 +232,7 @@ class ActorFeedback {
   }
 
   retire(owner: object, stop = false) {
+    this.impacts.cancel(owner);
     for (const handle of this.active) {
       if (handle.owner !== owner) continue;
       if (stop) handle.stop();
