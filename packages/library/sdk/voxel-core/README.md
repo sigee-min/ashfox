@@ -40,6 +40,38 @@ Distinct rows never merge. Material, UV, collision and transmission index extern
 immutable tables. The GPU arena supplies per-placement room light and corner light
 and occlusion grids sampled by cell within merged faces.
 
+## Palette ownership and foreign edits
+
+A palette belongs to a brick. Identical palettes and grids may share storage across
+placements. A region or house can use many palettes. The producer and transaction
+layer use the same canonical construction when a foreign state is needed.
+
+1. Resolve the saved logical block and orientation against the generation's immutable
+   catalogue. Resolve face rows by (material, UV, rule). State equality includes
+   collision, transmission, and the ordered cuboids with their physical coordinates
+   and resolved faces. Never persist a transient palette index as an edit identity.
+2. For a resident state, use `Brick::set`. For a missing state, build the final grid
+   in scratch from the immutable base plus the logical edits. Traverse cells by
+   ascending index, cuboids by lexicographic bounds and faces in wire order.
+   Intern equal states and face rows on first use, omitting dead entries. Sort and
+   deduplicate the used fractions numerically. Use this same order when serializing
+   a revision so undo, replay and different edit orders yield identical bytes.
+3. Decode that private palette and stage the remapped grid with `Brick::empty` and
+   `set`. This touches 4096 indices and the used rows. A detached grid takes
+   9216 bytes plus reference counts. The palette wire cost is
+   `5 + 4*fractions + 12*faces + 9*states + 18*cuboids` bytes.
+   A full shared table alone never forces refusal. Reject an unrepresentable compact
+   brick at build time or before committing an edit. Keep the previous revision.
+
+For each mesh call include the fractions needed by the six touching halo planes in
+the local rank dictionary. Where dictionaries differ, the caller stages just the
+facing layer of each neighbour in that dictionary, transforming cuboids and face
+order into the target frame. The core rejects mismatched dictionaries. Different
+bricks can use different ranks for the same physical coordinate. Use the exact same
+f32 value for a shared endpoint. Water sheets remain in the water section and leave
+the terrain surface exposed. Voxel leaves and cutout blocks use rule one. Instanced
+flora and anchored models remain outside the brick grid.
+
 ## Placement and seams
 
 Cell identity is the placement ID plus signed local xyz. Divide by 16 with floor
@@ -50,6 +82,13 @@ Pass neighbours in the same frame with the same fraction table. Each may use its
 own state and face indices. An absent neighbour exposes the boundary. Remesh both
 sides upon arrival or eviction. Simulation must distinguish unknown space from
 known exterior air before authorizing edits.
+
+Spans end at the brick boundary. A T vertex on an adjacent span lies on the same
+axis-aligned edge. For rotated placements permute and reflect the integer cell and
+fractional endpoint before projection. Normalize a high endpoint to the next cell
+at rank zero. Both sides must use the same camera-relative integer origin before
+adding the shared fraction, avoiding unrelated float transforms at large coordinates.
+This specifies geometric continuity. GPU raster precision is verified in the adapters.
 
 ## Quad stream
 
