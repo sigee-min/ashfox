@@ -156,7 +156,7 @@ pub struct AshfoxWetExtension {
     pub layer_base: Option<Handle<Image>>,
     /// Occlusion, roughness, metal and height of each layer.
     #[texture(103, dimension = "2d_array")]
-    #[sampler(108)]
+    #[sampler(110)]
     pub layer_mr: Option<Handle<Image>>,
     /// Tangent normals of each layer.
     #[texture(104, dimension = "2d_array")]
@@ -265,7 +265,7 @@ struct AshfoxLayerParams {
 @group(3) @binding(101) var layer_base: texture_2d_array<f32>;
 @group(3) @binding(102) var layer_sampler: sampler;
 @group(3) @binding(103) var layer_mr: texture_2d_array<f32>;
-@group(3) @binding(108) var surface_sampler: sampler;
+@group(3) @binding(110) var surface_sampler: sampler;
 @group(3) @binding(104) var layer_normal: texture_2d_array<f32>;
 @group(3) @binding(105) var<uniform> layers: AshfoxLayerParams;
 // One shared texture per look. A room starts with its clear bounds and the
