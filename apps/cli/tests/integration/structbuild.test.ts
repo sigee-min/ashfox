@@ -408,6 +408,7 @@ const testStructureBlockSettingsCli = async (temp: string): Promise<void> => {
 
   writeCfg(overrideBlocks);
   const ovrWs = await runBuild([]);
+  writeCfg();
   assert.equal(sha256(ovrWs.house), sha256(ovrCliWarm.house), 'house workspace vs CLI --set');
   assert.equal(sha256(ovrWs.tree), sha256(ovrCliWarm.tree), 'tree workspace vs CLI --set');
 
