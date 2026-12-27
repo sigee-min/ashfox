@@ -1367,15 +1367,7 @@ class CrossingGame {
     const ride = this.ride,
       viewAim = this.aim,
       config = this.c,
-      receipt = this.receipt,
-      route = this.nav.route(this.path);
-    const [x, y, z] = config.wall[0]!;
-    const wall = this.space.query({
-      origin: [x + 0.5, y + 0.5, z + 1.5],
-      probe: { kind: 'point' },
-      path: { kind: 'cast', direction: [0, 0, -1], travel: 1.5 },
-      limit: 1,
-    }).hits[0];
+      wall = this.wallSamples();
     const support = !ride.riding && this.motion.groundId;
     const { position, groundNormal } = this.motion;
     this.debug.update(
@@ -1398,7 +1390,7 @@ class CrossingGame {
         revision: this.space.revision,
       },
       function* (): Generator<GameplaySample> {
-        if (wall) yield { layer: 'contacts', id: wall.id, hit: wall };
+        yield* wall;
         if (support)
           yield {
             layer: 'contacts',
@@ -1412,25 +1404,56 @@ class CrossingGame {
           if (viewAim) yield { layer: 'sweeps', id: config.release, query };
         }
         yield { layer: 'hurt', id: zone.region, sphere: zone };
-        if (receipt)
-          for (const index of receipt.command.changes.keys())
-            yield {
-              layer: 'dirty',
-              receipt,
-              index,
-              blockMeters: 1,
-              id: receipt.command.commandId,
-            };
-        for (let i = 1; i < route.points.length; i++)
-          yield {
-            layer: 'links',
-            id: 'wall',
-            from: route.points[i - 1]!,
-            to: route.points[i]!,
-          };
         yield* ride.samples();
       },
     );
+  }
+  *wallSamples(): Generator<GameplaySample> {
+    const { receipt } = this,
+      route = this.nav.route(this.path);
+    const [x, y, z] = this.c.wall[0]!;
+    const wall = this.space.query({
+      origin: [x + 0.5, y + 0.5, z + 1.5],
+      probe: { kind: 'point' },
+      path: { kind: 'cast', direction: [0, 0, -1], travel: 1.5 },
+      limit: 1,
+    }).hits[0];
+    if (wall) yield { layer: 'contacts', id: wall.id, hit: wall };
+    if (receipt)
+      for (const index of receipt.command.changes.keys())
+        yield {
+          layer: 'dirty',
+          receipt,
+          index,
+          blockMeters: 1,
+          id: receipt.command.commandId,
+        };
+    for (let i = 1; i < route.points.length; i++)
+      yield {
+        layer: 'links',
+        id: 'wall',
+        from: route.points[i - 1]!,
+        to: route.points[i]!,
+      };
+  }
+  restore() {
+    this.replay = false;
+    try {
+      const saved = this.checkpoint.restore();
+      if (saved === 'replay') {
+        this.replay = true;
+        void this.edit();
+      } else if (saved) {
+        this.motion = saved.motion;
+        this.logic = saved.logic;
+        this.player.root.position.fromArray(this.motion.position);
+        this.player.root.rotation.y = this.motion.yawRadians;
+        this.last = undefined;
+        this.message = 'Restored';
+      }
+    } catch (error) {
+      this.message = String(error);
+    }
   }
   step() {
     this.tick++;
@@ -1457,25 +1480,7 @@ class CrossingGame {
         this.message = this.checkpoint.save(this.tick, this.player, this.motion, this.logic)
           ? 'Saved'
           : 'Wait for door';
-      if (this.press.has('KeyL') || this.replay) {
-        this.replay = false;
-        try {
-          const saved = this.checkpoint.restore();
-          if (saved === 'replay') {
-            this.replay = true;
-            void this.edit();
-          } else if (saved) {
-            this.motion = saved.motion;
-            this.logic = saved.logic;
-            this.player.root.position.fromArray(this.motion.position);
-            this.player.root.rotation.y = this.motion.yawRadians;
-            this.last = undefined;
-            this.message = 'Restored';
-          }
-        } catch (error) {
-          this.message = String(error);
-        }
-      }
+      if (this.press.has('KeyL') || this.replay) this.restore();
     }
     this.fight();
     this.press.clear();
