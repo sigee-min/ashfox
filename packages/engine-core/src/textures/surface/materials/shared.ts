@@ -1,3 +1,4 @@
+import { reliefLimit } from '../../procedural/relief';
 import { clamp01 } from '@ashfox/internal-contracts';
 import {
   ART_DIRECTION_BOUNDS,
@@ -348,10 +349,9 @@ export const physicalCyclesPerTile = (
   freqCyclesPerM: number,
   size: number,
   repeatExtentM = TILE_REPEAT_EXTENT_M,
-  maxNyquistRatio = 0.42,
 ): number => {
   if (freqCyclesPerM <= 0 || size < 4) return 0;
-  const maxCycles = Math.max(1, Math.floor(size * maxNyquistRatio));
+  const maxCycles = reliefLimit(size);
   return Math.max(1, Math.min(maxCycles, Math.round(freqCyclesPerM * repeatExtentM)));
 };
 
@@ -467,13 +467,11 @@ export const sampleMicroRelief = (
     relief.freqUCyclesPerM * LAPLACIAN_PEAK_MULTIPLIER,
     size,
     repeatExtentM,
-    0.44,
   );
   const fy = physicalCyclesPerTile(
     relief.freqVCyclesPerM * LAPLACIAN_PEAK_MULTIPLIER,
     size,
     repeatExtentM,
-    0.44,
   );
   if (fx <= 0 || fy <= 0) return 0;
   const raw = evalMicroReliefGrid(
