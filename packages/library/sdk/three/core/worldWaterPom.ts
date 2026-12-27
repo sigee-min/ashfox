@@ -821,7 +821,7 @@ function patchTerrainProgram(
       frag,
       bundle.emissiveSampling,
       'uAshfoxTerrainBaseArr',
-      'textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxSampleUv, ashfoxArrLayer), ashfoxUvDx, ashfoxUvDy).rgb',
+      'ashfoxLayerSample(uAshfoxTerrainBaseArr, vec3(ashfoxSampleUv, ashfoxArrLayer), ashfoxUvDx, ashfoxUvDy).rgb',
     );
     vert = applied.vert;
     frag = applied.frag;

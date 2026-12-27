@@ -25,6 +25,7 @@ export interface PostUniformValue {
 }
 
 interface TerrainLayerWetEntry extends Partial<SurfaceResponse> {
+  readonly patternScale?: number;
   readonly wet?: boolean;
   readonly triplanar?: boolean;
   readonly porosity?: number;
@@ -220,6 +221,7 @@ const buildLayerWetTex = (meta: TerrainArrayMeta): THREE.DataTexture => {
     const triplanarBit = entry.triplanar === true ? 4 : 0;
     data[i * 4] = (wetBit | triplanarBit) / 255;
     data[i * 4 + 1] = entry.porosity ?? 0;
+    data[i * 4 + 2] = entry.patternScale ?? 1;
   }
   const tex = new THREE.DataTexture(data, 256, 3, THREE.RGBAFormat, THREE.FloatType);
   tex.minFilter = THREE.NearestFilter;

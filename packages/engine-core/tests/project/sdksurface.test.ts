@@ -24,7 +24,6 @@ import {
 } from '../../src/textures/surface/materials/shared';
 import { srgbChannelToLinear, srgbFromHex, toLinear } from '../../src/textures/colorSpace';
 import { writeSobelNormal } from '../../src/textures/procedural/noise';
-import { testLayer } from '../support/atlas';
 import {
   emitGlslCore,
   gf,
@@ -35,7 +34,7 @@ import {
 import { testSurfaceCatalog } from '../support/look';
 import { registerTest } from '../support/pending';
 
-const testLayers = sourceTable(testSurfaceCatalog).layers;
+const { layers: testLayers, index: testLayer } = sourceTable(testSurfaceCatalog);
 
 // 1. Layer budget boundary (<= 255 layers) and pre-change surface contract table.
 const full = Array.from({ length: 255 }, (_, index) => ({
@@ -89,13 +88,13 @@ for (const [variation, mask] of Object.entries(expectedMasks) as [
             variation,
             surfaceClass: 'metal',
             borderLayer: wet ? 3 : Number.NaN,
-            connectClass: snow ? 7 : Number.POSITIVE_INFINITY,
+            patternScale: snow ? 0.25 : 1,
           },
         ]);
         const expectedFlags = mask | (wet ? 0 : 8) | (snow ? 0 : 16) | (triplanar ? 32 : 0);
         assert.deepEqual(
           [packed!.x, packed!.y, packed!.z, packed!.w],
-          [expectedFlags, 5, wet ? 3 : -1, snow ? 7 : 0],
+          [expectedFlags, 5, wet ? 3 : -1, snow ? 0.25 : 1],
         );
         assert.deepEqual([pad!.x, pad!.y, pad!.z, pad!.w], [0, 0, -1, 0]);
       }
@@ -937,10 +936,8 @@ for (const rows of [8, 12, 5]) {
   }
 }
 
-// #3276: draftSpec decouples >64 catalog slots, packed atlases keep 4096 cap, and fallback recipes honor 512px.
+// Packed atlases keep the 4096 cap and custom recipes can bake at 512px.
 {
-  const fullGrid = sourceTable(testSurfaceCatalog).draftSpec;
-  assert.ok(fullGrid.cols * fullGrid.rows >= testSurfaceCatalog.surfaces.length);
   assert.equal(terrainAtlasSpec(512, 67).height, 4608);
   assert.throws(() => terrainAtlasSpec(512, 73), /4608/);
   const birch = structRecipes.get('arch_birch_log_texture')!;

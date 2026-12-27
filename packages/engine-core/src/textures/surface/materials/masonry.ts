@@ -69,7 +69,7 @@ const sampleCobbleTile = (
   const wEdge = Math.max(
     0.036,
     Math.min(0.2, (0.95 * cells) / size),
-    Math.min(0.075, (p.widthPx * cells) / (256 * 1.08)),
+    Math.min(0.2, (p.widthPx * cells) / (size * 1.08)),
   );
   const aa = Math.max(0.006, 1.1 * (cells / size));
   // Softly round Voronoi corners so worn cobbles read as cushions rather than sharp polygons (ref1).
@@ -148,7 +148,7 @@ const sampleCoursedUnit = (
   const edgeY = 0.5 - Math.abs(fract(yShift) - 0.5);
 
   // Consistent physical mortar width in metres with sharp centered AA (zero warp/blobs).
-  const mortarHalfM = Math.max(0.95 / size, Math.min(0.012, (p.widthPx / 256) * 0.42));
+  const mortarHalfM = Math.min(0.45 / Math.max(cols, rows), (p.widthPx * 0.5) / size);
   const wx = mortarHalfM * cols;
   const wy = mortarHalfM * rows;
   const aaX = Math.max(1e-4, (0.9 * cols) / size);

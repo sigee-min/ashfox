@@ -755,7 +755,8 @@ void main() {
     if (a < uAlphaTest) discard;
   }
   #ifdef ASHFOX_GBUF_SURFACE
-  vec4 surfaceBase = texture(uSurfaceBase, vec3(vTileUv, vAtlasLayer));
+  float patternScale = uHasLayerWetTex > 0.5 ? texelFetch(uLayerWetTex, ivec2(int(vAtlasLayer), 0), 0).b : 1.0;
+  vec4 surfaceBase = texture(uSurfaceBase, vec3(vTileUv * patternScale, vAtlasLayer));
   if (uAlphaTest > 0.0 && surfaceBase.a < uAlphaTest) discard;
   #endif
   vec3 n = normalize(vViewNormal);
@@ -825,6 +826,9 @@ void main() {
       tileDy = vec2(dot(wpDy, vT), dot(wpDy, vB));
     }
     {
+      tileUv *= lp.b;
+      tileDx *= lp.b;
+      tileDy *= lp.b;
       lpPorosity = lp.g;
       int row = lIdx * 2;
       wallCoating = texelFetch(uLayerWetTex, ivec2(row % 256, 1 + row / 256), 0).w;

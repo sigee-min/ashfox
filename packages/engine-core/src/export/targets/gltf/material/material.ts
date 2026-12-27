@@ -157,11 +157,12 @@ const foliageMotion = (swayAmplitude: number, swayFrequency: number) => ({
 /**
  * Canonical `world_leaf_block` alpha-cutout voxel leaf-block PBR material shared by streamed
  * chunks and standalone structures. Omits `normalTexture` so porous 1 m leaf blocks shade via
- * smooth canopy volume normals, occlusion, and backlit transmission without tangent streams.
+ * geometric normals, canopy occlusion and backlit transmission without tangent streams.
  */
 export const buildTreeLeafBlockMaterial = (
   leafBaseTexIdx: number,
   mrTexIdx?: number,
+  tiles?: TextureAsset['surfaceTiles'],
 ): GltfMaterial => ({
   name: 'world_leaf_block',
   pbrMetallicRoughness: {
@@ -170,12 +171,16 @@ export const buildTreeLeafBlockMaterial = (
     metallicFactor: 0,
     roughnessFactor: mrTexIdx !== undefined ? 1 : 0.86,
   },
-  ...(mrTexIdx !== undefined ? { occlusionTexture: { index: mrTexIdx, strength: 1 } } : {}),
   alphaMode: 'MASK',
   alphaCutoff: FOLIAGE_CUTOFF,
   doubleSided: true,
   extras: {
     ashfoxFlora: foliageMotion(0.032, 1.05),
-    ashfoxSss: { power: 2.2 },
+    ashfoxSss: {
+      power: 2.2,
+      ...(tiles?.[0]?.layer.translucency !== undefined
+        ? { strength: tiles[0].layer.translucency }
+        : {}),
+    },
   },
 });

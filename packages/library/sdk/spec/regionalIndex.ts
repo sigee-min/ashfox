@@ -202,6 +202,9 @@ export interface RegionalLayer extends SurfaceResponse {
   readonly triplanar: boolean;
   readonly variation: SurfaceVariation;
   readonly surfaceClass: SurfaceClassId;
+  readonly translucency?: number;
+  /** Fraction of the array side occupied by one complete native pattern. */
+  readonly patternScale?: number;
   /** Layer of the same array that frames this one, -1 for none. */
   readonly borderLayer: number;
   readonly connectClass: number;
@@ -729,6 +732,8 @@ const LAYER_WIRE: WireTable = {
   triplanar: wireRequired('flag'),
   variation: wireRequired('enum', Object.keys(SURFACE_VARIATION_MASK)),
   surfaceClass: wireRequired('enum', SURFACE_CLASS_IDS),
+  translucency: wireOptional('nonneg'),
+  patternScale: wireOptional('nonneg'),
   borderLayer: wireRequired('finite'),
   connectClass: wireRequired('index'),
   porosity: wireRequired('nonneg'),
@@ -808,7 +813,18 @@ const checkArray = (value: unknown, extra: WireTable, label: string): void => {
   if (array.layers.length > 255) fail(`${label} has more than 255 layers`);
   array.layers.forEach((value, at) => {
     const name = `${label} layer ${at}`;
-    const { borderLayer, emissive } = checked<RegionalLayer>(value, LAYER_WIRE, name);
+    const { borderLayer, emissive, translucency, patternScale } = checked<RegionalLayer>(
+      value,
+      LAYER_WIRE,
+      name,
+    );
+    if (
+      patternScale !== undefined &&
+      (!(patternScale * array.tilePx >= 1 && patternScale <= 1) ||
+        !Number.isInteger(Math.log2(patternScale)))
+    )
+      fail(`${name}.patternScale is not a whole power-of-two repeat`);
+    if (translucency !== undefined && translucency > 1) fail(`${name}.translucency exceeds one`);
     if (!Number.isInteger(borderLayer) || borderLayer < -1 || borderLayer >= array.layers.length)
       fail(`${name}.borderLayer names no layer`);
     if (emissive) checked(emissive, EMISSIVE_WIRE, `${name}.emissive`);

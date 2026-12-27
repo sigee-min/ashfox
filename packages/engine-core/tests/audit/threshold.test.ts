@@ -8,10 +8,9 @@ import {
   evaluateSpriteQuality,
   parseSpriteSource,
 } from '../../src';
-import { terrainAtlasSpec } from '../../src/export/targets/gltf/world/worldAtlasSpec';
+import { packSurfaceAtlas } from '../../src/export/targets/gltf/world/worldAtlasCustom';
 import { makeDirectoryConfig } from '../project/harness';
 import { loadStdLibsCached } from '../support/stdlibs';
-import { testAtlas, testLayer } from '../support/atlas';
 import { testSurfaceCatalog } from '../support/look';
 import { compileDirModel, minimalRootRig } from './harness';
 
@@ -81,24 +80,16 @@ for (const size of [16, 24, 32, 48, 64]) {
     false,
   );
 }
-// Full 168-slot std catalog exceeds 4096px at the 512 default; pin 256 explicitly for blocks checks.
-const defPng = testAtlas(undefined, 256).baseColorPng.bytes;
-assert.equal(Buffer.compare(defPng, testAtlas(DEFAULT_ASHFOX_SETTINGS, 256).baseColorPng.bytes), 0);
+// Terracotta uses only noise, so zero strength must produce a single colour.
+const tiles = [testSurfaceCatalog.surfaces.find((e) => e.value.tiles.includes('terracotta'))!];
+const defPng = packSurfaceAtlas(tiles).baseColorPng.bytes;
+assert.deepEqual(defPng, packSurfaceAtlas(tiles, DEFAULT_ASHFOX_SETTINGS).baseColorPng.bytes);
 const decoded = decodePngBytesRgba(
-  testAtlas({ blocks: { noiseStrength: 0 } }, 256).baseColorPng.bytes,
-);
-assert.ok(decoded);
-// terracotta is noise-only (fbm + fbm); grass_top now uses the structural turf kernel.
-const spec256 = terrainAtlasSpec(256, testSurfaceCatalog.surfaces.length);
-const slot = testLayer('terracotta');
-const x0 = (slot % spec256.cols) * spec256.slotPx + spec256.gutterPx;
-const y0 = Math.floor(slot / spec256.cols) * spec256.slotPx + spec256.gutterPx;
+  packSurfaceAtlas(tiles, { blocks: { noiseStrength: 0 } }).baseColorPng.bytes,
+)!;
 const colors = new Set<number>();
-for (let y = y0; y < y0 + spec256.tilePx; y += 1) {
-  for (let x = x0; x < x0 + spec256.tilePx; x += 1) {
-    const i = (y * decoded.width + x) * 4;
-    colors.add((decoded.rgba[i]! << 16) | (decoded.rgba[i + 1]! << 8) | decoded.rgba[i + 2]!);
-  }
+for (let i = 0; i < decoded.rgba.length; i += 4) {
+  colors.add((decoded.rgba[i]! << 16) | (decoded.rgba[i + 1]! << 8) | decoded.rgba[i + 2]!);
 }
 assert.equal(colors.size, 1);
 

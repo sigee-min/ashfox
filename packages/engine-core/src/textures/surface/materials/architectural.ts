@@ -136,7 +136,7 @@ export const sampleSquarePanelTile = (
   const row = wrapIdx(Math.floor(fy), n);
   const ex = edgeDist(fx);
   const ey = edgeDist(fy);
-  const w = Math.max(0.95 / size, Math.min(0.014, (widthPx / 256) * 0.42)) * n;
+  const w = Math.min(0.45, (widthPx * 0.5 * n) / size);
   const aa = Math.max(1e-4, (0.9 * n) / size);
   const mask = Math.min(
     smoothstep(w - aa * 0.5, w + aa * 0.5, ex),

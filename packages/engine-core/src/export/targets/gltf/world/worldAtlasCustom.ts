@@ -6,7 +6,6 @@ import {
   resolveSettings,
   type AshfoxSettingsOverride,
 } from '../../../../settings';
-import { MAX_SURFACE_TILE_PX } from '../../../../../../../packages/library/sdk/spec/surface';
 import { assertSurfaceTilePx } from '../../../../textures/surface/pbrPack';
 import { baseTileId, isMasonryCapTile } from '../../../../textures/surface/materials/shared';
 import { tileSurfaceNormals, type TileSurface } from '../../../../textures/surface/normals';
@@ -153,8 +152,8 @@ const writeSlotDirect = (
 ): void => {
   const { surface, heightScale, normals } = source;
   const { size: n, rgba, ao, basinPotential, roughness, height } = surface;
-  const tx = (slotIdx % spec.cols) * spec.slotPx;
-  const ty = Math.floor(slotIdx / spec.cols) * spec.slotPx;
+  const tx = (slotIdx % spec.cols) * spec.slotPx + spec.gutterPx;
+  const ty = Math.floor(slotIdx / spec.cols) * spec.slotPx + spec.gutterPx;
   const roughByte = props.roughness === undefined ? -1 : rough255(props.roughness);
   const metallicByte = props.metallic === undefined ? source.metallicByte : byte255(props.metallic);
   const metallicBytes = props.metallic === undefined ? source.metallicBytes : undefined;
@@ -182,46 +181,18 @@ const writeSlotDirect = (
   }
 };
 
-const writeSlotMapped = (
-  spec: TerrainAtlasSpec,
-  slotIdx: number,
-  source: AtlasSource,
-  xMap: Int32Array,
-  props: { readonly roughness?: number; readonly metallic?: number },
-  baseRgba: Uint8Array,
-  mrRgba: Uint8Array,
-  normRgba: Uint8Array,
-): void => {
-  const { surface, heightScale, normals } = source;
-  const { size: n, rgba, ao, basinPotential, roughness, height } = surface;
-  const tx = (slotIdx % spec.cols) * spec.slotPx;
-  const ty = Math.floor(slotIdx / spec.cols) * spec.slotPx;
-  const roughByte =
-    props.roughness === undefined
-      ? undefined
-      : Math.round(Math.max(0.04, Math.min(1, props.roughness)) * 255);
-  const metallicByte =
-    props.metallic === undefined ? source.metallicByte : Math.round(clamp01(props.metallic) * 255);
-  const metallicBytes = props.metallic === undefined ? source.metallicBytes : undefined;
-  for (let sy = 0; sy < spec.slotPx; sy += 1) {
-    const rowSrc = wrapIndex(Math.floor(((sy - spec.gutterPx) * n) / spec.tilePx), n) * n;
-    let dst = ((ty + sy) * spec.width + tx) * 4;
-    for (let sx = 0; sx < spec.slotPx; sx += 1, dst += 4) {
-      const p = rowSrc + xMap[sx]!;
-      const src4 = p * 4;
-      const p3 = p * 3;
-      baseRgba[dst] = rgba[src4]!;
-      baseRgba[dst + 1] = rgba[src4 + 1]!;
-      baseRgba[dst + 2] = rgba[src4 + 2]!;
-      baseRgba[dst + 3] = rgba[src4 + 3]!;
-      mrRgba[dst] = Math.round(clamp01(ao[p]!) * 255);
-      mrRgba[dst + 1] = roughByte ?? Math.round(Math.max(0.04, Math.min(1, roughness[p]!)) * 255);
-      mrRgba[dst + 2] = metallicBytes ? metallicBytes[p]! : metallicByte;
-      mrRgba[dst + 3] = Math.round(clamp01(height[p]! * heightScale) * 255);
-      normRgba[dst] = packUnit(normals[p3]!);
-      normRgba[dst + 1] = packUnit(normals[p3 + 1]!);
-      normRgba[dst + 2] = packUnit(normals[p3 + 2]!);
-      normRgba[dst + 3] = basinPotential ? Math.round(clamp01(basinPotential[p]!) * 255) : 0;
+/** Copy whole native periods and wrap the gutter without changing the texel grid. */
+const fillSlot = (sheet: Uint8Array, spec: TerrainAtlasSpec, slot: number, n: number) => {
+  const { slotPx, gutterPx, width, cols } = spec;
+  const left = (slot % cols) * slotPx;
+  const top = Math.floor(slot / cols) * slotPx;
+  for (let y = 0; y < slotPx; y++) {
+    const from = ((top + gutterPx + wrapIndex(y - gutterPx, n)) * width + left + gutterPx) * 4;
+    for (let x = 0; x < slotPx;) {
+      const u = wrapIndex(x - gutterPx, n);
+      const count = Math.min(n - u, slotPx - x);
+      sheet.copyWithin(((top + y) * width + left + x) * 4, from + u * 4, from + (u + count) * 4);
+      x += count;
     }
   }
 };
@@ -237,22 +208,6 @@ const tileKeyOf = (
     : `proc\u0000${value.material === undefined ? '' : `mat:${value.material}`}`;
   const capTag = isMasonryCapTile(record.id) ? 'cap' : 'wall';
   return `${recipe.file}#${baseTileId(recipe.id)}\u0000${capTag}\u0000${desc.reliefDepthM}\u0000${desc.legacyHeightScale}\u0000${tilePx}\u0000${mapSig}`;
-};
-
-const getOrBuildXMap = (
-  xMaps: Map<number, Int32Array>,
-  spec: TerrainAtlasSpec,
-  n: number,
-): Int32Array => {
-  let xMap = xMaps.get(n);
-  if (!xMap) {
-    xMap = new Int32Array(spec.slotPx);
-    for (let sx = 0; sx < spec.slotPx; sx += 1) {
-      xMap[sx] = wrapIndex(Math.floor(((sx - spec.gutterPx) * n) / spec.tilePx), n);
-    }
-    xMaps.set(n, xMap);
-  }
-  return xMap;
 };
 
 const releaseAtlasSource = (
@@ -273,23 +228,19 @@ const rasterAtlas = (
   records: readonly WorldSurface[],
   settings: AshfoxSettingsOverride | undefined,
   gutterPx: number,
-  maxTilePx: number,
 ) => {
   const { blocks } = resolveSettings(settings);
-  const tilePx = assertSurfaceTilePx(maxTilePx);
+  // Only a mixed custom pack needs a common container larger than a recipe.
+  const sizes = records.map(({ recipe }) => assertSurfaceTilePx(recipe.value.size));
+  const tilePx = assertSurfaceTilePx(Math.max(...sizes));
   const spec = terrainAtlasSpec(tilePx, records.length, gutterPx);
   const normalStrength = blocks.normalStrength / DEFAULT_ASHFOX_SETTINGS.blocks.normalStrength;
   const descs = records.map(resolveSurfaceDescriptor);
-  // Built surfaces keep the pack's texel size (never finer than the slot), like their structures.
-  const sizes = records.map(({ recipe, value }) =>
-    assertSurfaceTilePx(value.flags.architecture ? Math.min(recipe.value.size, tilePx) : tilePx),
-  );
   const keys = records.map((record, i) => tileKeyOf(record, descs[i]!, sizes[i]!));
   const remaining = new Map<string, number>();
   for (const key of keys) remaining.set(key, (remaining.get(key) ?? 0) + 1);
   const sources = new Map<string, AtlasSource>();
   const singleSurface = new Map<string, TileSurface>();
-  const xMaps = new Map<number, Int32Array>();
   const byteLen = spec.width * spec.height * 4;
   const baseRgba = new Uint8Array(byteLen);
   const mrRgba = new Uint8Array(byteLen);
@@ -319,17 +270,13 @@ const rasterAtlas = (
       };
       if ((remaining.get(tile) ?? 0) > 1) sources.set(tile, source);
     }
+    writeSlotDirect(spec, i, source, record.value, baseRgba, mrRgba, normRgba);
     const n = source.surface.size;
-    if (spec.gutterPx === 0 && n === spec.tilePx) {
-      writeSlotDirect(spec, i, source, record.value, baseRgba, mrRgba, normRgba);
-    } else {
-      const xMap = getOrBuildXMap(xMaps, spec, n);
-      writeSlotMapped(spec, i, source, xMap, record.value, baseRgba, mrRgba, normRgba);
-    }
+    if (spec.slotPx !== n)
+      for (const sheet of [baseRgba, mrRgba, normRgba]) fillSlot(sheet, spec, i, n);
     releaseAtlasSource(remaining, sources, tile);
   });
   sources.clear();
-  xMaps.clear();
   return { spec, base: baseRgba, mr: mrRgba, normal: normRgba };
 };
 
@@ -337,9 +284,8 @@ const packAtlasWithGutter = (
   records: readonly WorldSurface[],
   settings: AshfoxSettingsOverride | undefined,
   gutterPx: number,
-  tilePx: number = MAX_SURFACE_TILE_PX,
 ): TerrainPbrAtlas => {
-  const sheets = rasterAtlas(records, settings, gutterPx, tilePx);
+  const sheets = rasterAtlas(records, settings, gutterPx);
   const { width, height } = sheets.spec;
   // Each sheet is let go once it is encoded: all three of a large atlas do not fit beside a PNG.
   const encode = (slot: 'base' | 'mr' | 'normal'): WorldAtlasPng => {
@@ -358,18 +304,16 @@ const packAtlasWithGutter = (
 export const rasterSurfaceAtlas = (
   records: readonly WorldSurface[],
   settings?: AshfoxSettingsOverride,
-) => rasterAtlas(records, settings, 0, MAX_SURFACE_TILE_PX);
+) => rasterAtlas(records, settings, 0);
 
 export const packSurfaceAtlas = (
   records: readonly WorldSurface[],
   settings?: AshfoxSettingsOverride,
-  tilePx?: number,
-): TerrainPbrAtlas => packAtlasWithGutter(records, settings, 0, tilePx);
+): TerrainPbrAtlas => packAtlasWithGutter(records, settings, 0);
 
 /** Packs both procedural and PBR-map surfaces into a mip-safe periodic-guttered 2D atlas. */
 export const packGutteredSurfaceAtlas = (
   records: readonly WorldSurface[],
   settings?: AshfoxSettingsOverride,
   gutterPx = 4,
-  tilePx?: number,
-): TerrainPbrAtlas => packAtlasWithGutter(records, settings, gutterPx, tilePx);
+): TerrainPbrAtlas => packAtlasWithGutter(records, settings, gutterPx);

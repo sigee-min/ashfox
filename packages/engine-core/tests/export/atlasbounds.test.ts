@@ -36,7 +36,6 @@ import { bakeSurfaceTexture } from '../../src/textures/surface/kernel';
 import { tileSurfaceNormals, type TileSurface } from '../../src/textures/surface/normals';
 import { wrapIdx } from '../../src/textures/surface/materials/shared';
 import { surfaceSampler } from '../../src/textures/surface/surfaceField';
-import { testAtlas, testLayer } from '../support/atlas';
 import {
   checkTerrainAtlasGrid,
   sliceAtlasToArrayBuffer,
@@ -190,21 +189,18 @@ const makeTestTile = (size: number, height: Float32Array, normals?: Float32Array
     authored,
   );
   // Real packSurfaceAtlas contract: distinct X/Y sampling, roughness floor, and baked normal.a basin potential.
-  const atlas = testAtlas(undefined, 16);
+  const brickRecord = testSurfaceCatalog.surfaces.find((e) => e.value.tiles.includes('bricks'))!;
+  const atlas = packSurfaceAtlas([brickRecord]);
   const basePng = decodePngBytesRgba(atlas.baseColorPng.bytes)!;
   const mrPng = decodePngBytesRgba(atlas.metallicRoughnessPng.bytes)!;
   const normPng = decodePngBytesRgba(atlas.normalPng.bytes)!;
-  const spec16 = terrainAtlasSpec(16, testSurfaceCatalog.surfaces.length);
-  const slot = testLayer('bricks');
-  const sx0 = (slot % spec16.cols) * spec16.slotPx;
-  const sy0 = Math.floor(slot / spec16.cols) * spec16.slotPx;
   const colSet = new Set<number>();
   const rowSet = new Set<number>();
-  const brickRecord = testSurfaceCatalog.surfaces.find((e) => e.value.tiles.includes('bricks'))!;
-  const brickBasin = bakeSurfaceTexture(brickRecord.recipe.value, 16).basinPotential;
-  for (let i = 0; i < 16; i++) {
-    const ci = (sy0 * basePng.width + sx0 + i) * 4;
-    const ri = ((sy0 + i) * basePng.width + sx0) * 4;
+  const brickBasin = bakeSurfaceTexture(brickRecord.recipe.value, 128).basinPotential;
+  assert.deepEqual([basePng.width, basePng.height], [128, 128]);
+  for (let i = 0; i < basePng.width; i++) {
+    const ci = i * 4;
+    const ri = i * basePng.width * 4;
     colSet.add((basePng.rgba[ci]! << 16) | (basePng.rgba[ci + 1]! << 8) | basePng.rgba[ci + 2]!);
     rowSet.add((basePng.rgba[ri]! << 16) | (basePng.rgba[ri + 1]! << 8) | basePng.rgba[ri + 2]!);
     assert.equal(normPng.rgba[ci + 3], Math.round(brickBasin[i]! * 255));
@@ -412,19 +408,11 @@ const makeTestTile = (size: number, height: Float32Array, normals?: Float32Array
   // Real packSurfaceAtlas preserves authored bricks roughness in ORMH G channel.
   const brickRecipe = findRecipe('block_bricks');
   assert.ok(brickRecipe.roughness.base > 0.6);
-  const atlas128 = testAtlas(undefined, 16);
-  const mr128 = decodePngBytesRgba(atlas128.metallicRoughnessPng.bytes)!;
-  const spec16 = terrainAtlasSpec(16, testSurfaceCatalog.surfaces.length);
-  const bSlot = testLayer('bricks');
-  const bx0 = (bSlot % spec16.cols) * spec16.slotPx + spec16.gutterPx;
-  const by0 = Math.floor(bSlot / spec16.cols) * spec16.slotPx + spec16.gutterPx;
+  const brick = testSurfaceCatalog.surfaces.find((e) => e.value.tiles.includes('bricks'))!;
+  const mr128 = decodePngBytesRgba(packSurfaceAtlas([brick]).metallicRoughnessPng.bytes)!;
   let minBrickR = 1;
-  for (let y = 0; y < 16; y++) {
-    for (let x = 0; x < 16; x++) {
-      const r = mr128.rgba[((by0 + y) * mr128.width + (bx0 + x)) * 4 + 1]! / 255;
-      if (r < minBrickR) minBrickR = r;
-    }
-  }
+  for (let i = 1; i < mr128.rgba.length; i += 4)
+    minBrickR = Math.min(minBrickR, mr128.rgba[i]! / 255);
   assert.ok(minBrickR >= 0.45, `bricks atlas roughness dropped to ${minBrickR}`);
 
   // Paired effective-relief contract: shared recipe bindings with zero/fractional/full/omitted height.
@@ -433,7 +421,7 @@ const makeTestTile = (size: number, height: Float32Array, normals?: Float32Array
     assert.ok(base && !('shape' in base.recipe.value));
     const recipe = base.recipe.value;
     const recipeSnapshot = structuredClone(recipe);
-    const tilePx = 32 as const; // grass_top_texture.size
+    const tilePx = 128 as const;
     const blocks = DEFAULT_ASHFOX_SETTINGS.blocks;
     const packUnit = (v: number) => Math.round((v * 0.5 + 0.5) * 255);
     const withHeight = (h: number | undefined, tile: string) => ({
@@ -502,11 +490,7 @@ const makeTestTile = (size: number, height: Float32Array, normals?: Float32Array
 
     const spec = terrainAtlasSpec(tilePx, records.length);
     const checkAtlasOrder = (order: readonly number[]) => {
-      const atlas = packSurfaceAtlas(
-        order.map((idx) => records[idx]!),
-        undefined,
-        tilePx,
-      );
+      const atlas = packSurfaceAtlas(order.map((idx) => records[idx]!));
       const basePng = decodePngBytesRgba(atlas.baseColorPng.bytes)!;
       const mrPng = decodePngBytesRgba(atlas.metallicRoughnessPng.bytes)!;
       const normPng = decodePngBytesRgba(atlas.normalPng.bytes)!;
@@ -706,7 +690,15 @@ registerTest(
     gSpec,
   );
   assert.equal(measureMipBleed(sheet, gSpec, colors, 2), 0, 'guttered mip bleed must be 0');
-  const baseRec = testSurfaceCatalog.surfaces.find((e) => e.value.tiles.includes('cobble_road'))!;
+  const standard = testSurfaceCatalog.surfaces.find((e) => e.value.tiles.includes('cobble_road'))!;
+  assert.ok(standard.recipe.schema === 'surface_texture');
+  const baseRec = {
+    ...standard,
+    recipe: {
+      ...standard.recipe,
+      value: { ...standard.recipe.value, size: 16 as const },
+    },
+  };
   const pbrRec = {
     ...baseRec,
     id: 'pbr_test',
@@ -717,8 +709,8 @@ registerTest(
       digests: { albedo: '1', normal: '2', height: '3', orm: '4' },
     },
   };
-  const a1 = packGutteredSurfaceAtlas([baseRec, pbrRec], undefined, 4, 16);
-  const a2 = packGutteredSurfaceAtlas([baseRec, pbrRec], undefined, 4, 16);
+  const a1 = packGutteredSurfaceAtlas([baseRec, pbrRec], undefined, 4);
+  const a2 = packGutteredSurfaceAtlas([baseRec, pbrRec], undefined, 4);
   assert.deepEqual(a1.baseColorPng.bytes, a2.baseColorPng.bytes, 'deterministic guttered pack');
   const s2 = terrainAtlasSpec(16, 2, 4);
   const pbrMr = decodePngBytesRgba(a1.metallicRoughnessPng.bytes)!;
@@ -772,7 +764,6 @@ registerTest(
     [mkS('sa', sA), mkS('sb', sB), mkS('s0', sA, 0), mkS('sH', sA, 0.5)],
     undefined,
     4,
-    16,
   );
   const [mMr, mN, mB] = [mAt.metallicRoughnessPng, mAt.normalPng, mAt.baseColorPng].map((p) =>
     decodePngBytesRgba(p.bytes)!,
@@ -803,7 +794,15 @@ registerTest(
   assert.deepEqual(mB!.rgba.subarray(p0, p0 + 4), mB!.rgba.subarray(p1, p1 + 4));
   assert.deepEqual(mN!.rgba.subarray(p0, p0 + 4), mN!.rgba.subarray(p1, p1 + 4));
   const rs = decodePngBytesRgba(
-    packSurfaceAtlas([mkS('rs', sA)], undefined, 32).metallicRoughnessPng.bytes,
+    packSurfaceAtlas([
+      {
+        ...mkS('rs', sA),
+        recipe: {
+          ...baseRec.recipe,
+          value: { ...baseRec.recipe.value, size: 32 as const },
+        },
+      },
+    ]).metallicRoughnessPng.bytes,
   )!;
   assert.deepEqual(
     [rs.rgba[(16 * rs.width + 8) * 4 + 2], rs.rgba[(16 * rs.width + 24) * 4 + 2]],
@@ -811,6 +810,13 @@ registerTest(
   );
   assert.ok(
     rs.rgba[(16 * rs.width + 15) * 4 + 2]! > 0 && rs.rgba[(16 * rs.width + 15) * 4 + 2]! < 255,
+  );
+  const mixed = decodePngBytesRgba(
+    packGutteredSurfaceAtlas([mkS('stripe', sA), standard]).metallicRoughnessPng.bytes,
+  )!;
+  assert.deepEqual(
+    [0, 4, 12, 20, 28, 132].map((x) => mixed.rgba[(mixed.width * 4 + x) * 4 + 2]),
+    [255, 0, 255, 0, 255, 0],
   );
   assert.equal(b256.metallicMap, undefined);
   // Shared tile-key reuse retains source across slots until last write; wrapIdx boundaries; unique PNG round-trip.
@@ -834,9 +840,7 @@ registerTest(
       pbrMaps: { ...pbrRec.pbrMaps, bytes: { ...maps, orm: sA } },
     },
   ];
-  const shMr = decodePngBytesRgba(
-    packSurfaceAtlas(shared, undefined, 16).metallicRoughnessPng.bytes,
-  )!;
+  const shMr = decodePngBytesRgba(packSurfaceAtlas(shared).metallicRoughnessPng.bytes)!;
   const shS = terrainAtlasSpec(16, 3);
   assert.equal(shMr.rgba[(6 * shMr.width + 12) * 4 + 2], 0);
   const sh1Row = Math.floor(1 / shS.cols) * shS.slotPx + 6;
@@ -856,10 +860,16 @@ registerTest(
   const leafEntries = (['crown_oak', 'crown_sakura'] as const).map((id) => {
     const entry = testSurfaceCatalog.surfaces.find((e) => e.recipe.id === id);
     assert.ok(entry && entry.recipe.schema === 'leaf_cluster', `missing ${id}`);
-    return entry;
+    return {
+      ...entry,
+      recipe: {
+        ...entry.recipe,
+        value: { ...entry.recipe.value, size: 512 as const },
+      },
+    };
   });
   const lSpec = terrainAtlasSpec(512, leafEntries.length, 4);
-  const lAtlas = packGutteredSurfaceAtlas(leafEntries, undefined, 4, 512);
+  const lAtlas = packGutteredSurfaceAtlas(leafEntries, undefined, 4);
   const lPng = decodePngBytesRgba(lAtlas.baseColorPng.bytes)!;
   assert.deepEqual([lPng.width, lPng.height], [lSpec.width, lSpec.height]);
   leafEntries.forEach((entry, slot) => {
@@ -923,7 +933,7 @@ registerTest(
     (e) => e.recipe.id === 'arch_deepslate_tile_texture',
   )!;
   assert.ok(tBase && tBase.recipe.schema === 'surface_texture');
-  const tPx = 32 as const; // arch_deepslate_tile_texture.size
+  const tPx = 128 as const;
   const tRec = tBase.recipe.value;
   const mkT = (id: string, material: string, over?: { roughness?: number; metallic?: number }) => ({
     ...tBase,
@@ -969,10 +979,7 @@ registerTest(
       [stn, cer],
       [cer, cer, cerOv, stn],
     ]) {
-      const at =
-        g === 0
-          ? packSurfaceAtlas(recs, undefined, tPx)
-          : packGutteredSurfaceAtlas(recs, undefined, g, tPx);
+      const at = g === 0 ? packSurfaceAtlas(recs) : packGutteredSurfaceAtlas(recs, undefined, g);
       const spec = terrainAtlasSpec(tPx, recs.length, g);
       const imgs = [at.baseColorPng, at.metallicRoughnessPng, at.normalPng].map((p) =>
         decodePngBytesRgba(p.bytes)!,
@@ -996,30 +1003,21 @@ registerTest(
       });
     }
   }
-  // One recipe in a natural and a built layer: each keeps its own bake size, in either order.
-  for (const run of [0, 1, 2, 3]) {
-    const [first, g] = [run % 2 === 1, run < 2 ? 0 : 4];
-    const recs = [first, !first].map((architecture) => {
-      return { ...stn, value: { ...stn.value, flags: { ...stn.value.flags, architecture } } };
-    });
-    const at = packGutteredSurfaceAtlas(recs, undefined, g, 64);
-    const img = decodePngBytesRgba(at.baseColorPng.bytes)!;
-    const { cols, slotPx } = terrainAtlasSpec(64, 2, g);
-    recs.forEach(({ value }, slot) => {
-      const [ox, oy] = [(slot % cols) * slotPx + g, Math.floor(slot / cols) * slotPx + g];
-      let fine = 0;
-      for (let p = 0; p < 1024; p += 1) {
-        const d = ((oy + Math.floor(p / 32) * 2) * img.width + ox + (p % 32) * 2) * 4;
-        if (img.rgba[d] !== img.rgba[d + 4]) fine += 1;
-      }
-      assert.equal(fine === 0, value.flags.architecture, `slot ${slot}: ${fine}`);
-    });
+  // Both bindings bake at the recipe grid. All three delivered channels align.
+  const pair = [
+    stn,
+    { ...stn, value: { ...stn.value, flags: { ...stn.value.flags, architecture: false } } },
+  ];
+  for (const png of Object.values(packSurfaceAtlas(pair))) {
+    const { width, height, rgba } = decodePngBytesRgba(png.bytes)!;
+    assert.deepEqual([width, height], [128, 256]);
+    assert.deepEqual(rgba.subarray(0, rgba.length / 2), rgba.subarray(rgba.length / 2));
   }
   const pmCer = { ...pbrRec, id: 'pm_cer', value: { ...pbrRec.value, material: 'ceramic_tile' } };
   const pmStn = { ...pbrRec, id: 'pm_stn', value: { ...pbrRec.value, material: 'stone' } };
   assert.deepEqual(
-    packSurfaceAtlas([pmCer, pmStn], undefined, tPx),
-    packSurfaceAtlas([pmCer, { ...pmCer, id: 'pm_cer2' }], undefined, tPx),
+    packSurfaceAtlas([pmCer, pmStn]),
+    packSurfaceAtlas([pmCer, { ...pmCer, id: 'pm_cer2' }]),
   );
   // #3415: single and packed structure atlases honor metric relief_depth over recipe relief/height.
   const rdRows = [
@@ -1097,10 +1095,7 @@ registerTest(
   }
   for (const g of [0, 4]) {
     const pair = [rdRecs[0]!, rdRecs[1]!];
-    const at =
-      g === 0
-        ? packSurfaceAtlas(pair, undefined, tPx)
-        : packGutteredSurfaceAtlas(pair, undefined, g, tPx);
+    const at = g === 0 ? packSurfaceAtlas(pair) : packGutteredSurfaceAtlas(pair, undefined, g);
     const sp2 = terrainAtlasSpec(tPx, 2, g);
     const [mr, nr] = [at.metallicRoughnessPng, at.normalPng].map((p) =>
       decodePngBytesRgba(p.bytes)!,
@@ -1144,7 +1139,7 @@ registerTest(
   const [s3, p3] = [buildStructureTileTextures, buildPackedStructureAtlases];
   const k3 = [{ layer: 'opaque' as const, tileId: 'pm_3428' }];
   for (const r of [...r3, ...[...r3].reverse()]) {
-    const [cat, ref] = [c3(r), resolvePbrMapPack(r.pbrMaps.bytes, tPx, 0.04, 1)];
+    const [cat, ref] = [c3(r), resolvePbrMapPack(r.pbrMaps.bytes, r.recipe.value.size, 0.04, 1)];
     const rB = u8((r.value.roughness ?? ref.roughness[0]!) * 255);
     const mB = r.value.metallic !== undefined ? u8(r.value.metallic * 255) : ref.metallicMap![0]!;
     const mn = tileMeanSrgb('pm_3428', cat, rdB)!;
@@ -1152,7 +1147,7 @@ registerTest(
     const [sA, pk] = [s3(k3, cat, rdB)['struct_opaque_pm_3428']!.pbr!, p3(k3, cat, rdB)];
     const [pA, pR] = [pk.textures['struct_atlas_opaque']!, pk.rects.get('opaque:pm_3428')!];
     const pO = (Math.round(pR.v0 * pA.height) * pA.width + Math.round(pR.u0 * pA.width)) * 4;
-    const g = packGutteredSurfaceAtlas([r], undefined, 4, tPx);
+    const g = packGutteredSurfaceAtlas([r], undefined, 4);
     const gB = decodePngBytesRgba(g.baseColorPng.bytes)!.rgba;
     const gM = decodePngBytesRgba(g.metallicRoughnessPng.bytes)!.rgba;
     const gN = decodePngBytesRgba(g.normalPng.bytes)!.rgba;
@@ -1161,7 +1156,7 @@ registerTest(
     for (const [bc, mr, nr, o] of [
       [sA.baseColor!.rgba, sA.metallicRoughness!.rgba, sA.normal!.rgba, 0],
       [pA.pbr!.baseColor!.rgba, pA.pbr!.metallicRoughness!.rgba, pA.pbr!.normal!.rgba, pO],
-      [gB, gM, gN, (4 * (tPx + 8) + 4) * 4],
+      [gB, gM, gN, (4 * (r.recipe.value.size + 8) + 4) * 4],
     ] as const) {
       const a = [...bc.subarray(o, o + 3), mr[o], mr[o + 1], mr[o + 2], ...nr.subarray(o, o + 3)];
       assert.deepEqual(a, w);
@@ -1186,7 +1181,7 @@ registerTest(
   const lQ = lr.map(([tileId]) => ({ layer: 'cutout' as const, tileId }));
   const [lS, lP] = [s3(lQ, lC, rdB), p3(lQ, lC, rdB)];
   const lA = lP.textures['struct_atlas_cutout']!;
-  const gP = packGutteredSurfaceAtlas(lR, undefined, 4, tPx).metallicRoughnessPng.bytes;
+  const gP = packGutteredSurfaceAtlas(lR, undefined, 4).metallicRoughnessPng.bytes;
   const lG = decodePngBytesRgba(gP)!;
   assert.equal(lA.pbr!.pomDepthM, oR * 2);
   const dL = sortN(lA.surfaceTiles!.map((x) => x.layer.reliefDepthM!));

@@ -221,7 +221,6 @@ const isActiveBatch = (b: StructureProduct['bakedMesh']['batches'][number], foli
 const buildStructLodFoliage = (
   product: StructureProduct,
   st: StructureLodState,
-  sampleLight: StructureBatchLight,
   batches: readonly StructureProduct['bakedMesh']['batches'][number][],
   textures: Readonly<Record<string, TextureAsset>>,
   tier: 1 | 2,
@@ -243,9 +242,6 @@ const buildStructLodFoliage = (
       optionalLinearVertexColors(b.colors, 3),
       hasNormalTex(st),
       b.uv1,
-      undefined,
-      undefined,
-      sampleLight(b),
     ),
   );
   return {
@@ -281,7 +277,6 @@ const buildStructLod2Combined = (
   const texture = resolveLod1Texture(product, st, textures, leafBatch.textureId);
   const leafVerts = leafBatch.positions.length / 3;
   const leafColors = optionalLinearVertexColors(leafBatch.colors, 3);
-  const leafLight = sampleLight(leafBatch);
   const positions = [...leafBatch.positions];
   const normals = [...leafBatch.normals];
   const uvs = [...leafBatch.uvs];
@@ -289,7 +284,7 @@ const buildStructLod2Combined = (
   const colors = leafColors
     ? Array.from(leafColors.values)
     : new Array<number>(leafVerts * 3).fill(1);
-  const lightBake = leafLight ? [...leafLight] : undefined;
+  const lightBake = b2 ? new Array<number>(leafVerts * 4).fill(0) : undefined;
   const indices = [...leafBatch.indices];
   if (b2 && b2.indices.length > 0 && b2.positions.length > 0) {
     const [su, sv] = texture ? [1 - 64 / texture.width, 1 - 64 / texture.height] : [0.75, 0.75];
@@ -301,7 +296,7 @@ const buildStructLod2Combined = (
       uv1.push(0, 0);
     }
     pushOrFill(colors, optionalLinearVertexColors(b2.colors, 3)?.values, verts * 3, 1);
-    if (lightBake) pushOrFill(lightBake, sampleLight(b2), verts, 1);
+    if (lightBake) pushOrFill(lightBake, sampleLight(b2), verts * 4, 0);
     for (let i = 0; i < b2.indices.length; i += 1) indices.push(b2.indices[i]! + leafVerts);
   }
   const bounds = computePositionsBounds([positions]);
@@ -464,14 +459,7 @@ export const attachStructureLods = (
   const propRes = emitLod1PropNodes(st.nodes, st.meshes, st.writer, product, options.customBounds);
   if (propRes.usesGpuInstancing) st.usesGpuInstancing = true;
   const l1Kids = [...propRes.props];
-  const l1Leaves = buildStructLodFoliage(
-    product,
-    st,
-    sampleLight,
-    lods.lod1.batches,
-    lods.lod1.textures,
-    1,
-  );
+  const l1Leaves = buildStructLodFoliage(product, st, lods.lod1.batches, lods.lod1.textures, 1);
   if (l1Leaves) {
     l1Kids.unshift(
       st.nodes.push({

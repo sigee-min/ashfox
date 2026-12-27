@@ -15,7 +15,6 @@ interface LeafCanvas {
   readonly height: Float32Array;
   readonly ao: Float32Array;
   readonly roughness: Float32Array;
-  readonly normals: Float32Array;
   readonly zBuf: Float32Array;
 }
 
@@ -76,11 +75,7 @@ const writeTexelRgb = (
   depth: number,
   ao: number,
   rough: number,
-  nx: number,
-  ny: number,
-  nz: number,
 ): void => {
-  const len = Math.hypot(nx, ny, nz) || 1;
   const o4 = idx * 4;
   c.rgba[o4] = encodeSrgbByte(clampNonmetal(r));
   c.rgba[o4 + 1] = encodeSrgbByte(clampNonmetal(g));
@@ -90,20 +85,6 @@ const writeTexelRgb = (
   c.height[idx] = depth;
   c.ao[idx] = ao < 0 ? 0 : ao > 1 ? 1 : ao;
   c.roughness[idx] = clampDryRough(rough);
-  const o3 = idx * 3;
-  const nxx = nx / len;
-  const nyy = ny / len;
-  const nzz = nz / len;
-  if (nzz >= 0.35) {
-    c.normals[o3] = nxx;
-    c.normals[o3 + 1] = nyy;
-    c.normals[o3 + 2] = nzz;
-  } else {
-    const renorm = Math.hypot(nxx, nyy, 0.35) || 1;
-    c.normals[o3] = nxx / renorm;
-    c.normals[o3 + 1] = nyy / renorm;
-    c.normals[o3 + 2] = 0.35 / renorm;
-  }
 };
 
 const writeTexel = (
@@ -113,10 +94,7 @@ const writeTexel = (
   depth: number,
   ao: number,
   rough: number,
-  nx: number,
-  ny: number,
-  nz: number,
-): void => writeTexelRgb(c, idx, rgb[0], rgb[1], rgb[2], depth, ao, rough, nx, ny, nz);
+): void => writeTexelRgb(c, idx, rgb[0], rgb[1], rgb[2], depth, ao, rough);
 
 const BLADE_DIMS: Readonly<Record<string, readonly [number, number]>> = {
   ovate: [1.05, 0.72],
@@ -133,7 +111,7 @@ const BLADE_DIMS: Readonly<Record<string, readonly [number, number]>> = {
   fan: [1.08, 1.06],
 };
 
-// Base blade counts calibrated for full-tile seamless Fancy Leaves (20-35% open cutout pores).
+// Blade counts balance the different silhouettes at a common authored density.
 const BLADE_COUNTS: Readonly<Record<string, number>> = {
   frond: 54,
   lanceolate: 82,
@@ -183,8 +161,10 @@ const buildBranchShoots = (
 };
 
 const paintTwigs = (c: LeafCanvas, cluster: LeafCluster, shoots: readonly ShootSeg[]): void => {
-  const twigRgb = toLinearHex(cluster.twig_color ?? '#433324');
-  const rad = Math.max(0.9, c.size * 0.0085);
+  const bark = toLinearHex(cluster.twig_color ?? '#433324');
+  const shadow = toLinearHex(cluster.ramp[0]!);
+  const twigRgb = bark.map((channel, i) => channel * 0.35 + shadow[i]! * 0.65);
+  const rad = Math.max(0.5, c.size * 0.0055);
   const { size } = c;
   for (let i = 0; i < shoots.length; i += 1) {
     const s = shoots[i]!;
@@ -212,13 +192,10 @@ const paintTwigs = (c: LeafCanvas, cluster: LeafCluster, shoots: readonly ShootS
         writeTexel(
           c,
           idx,
-          [twigRgb[0] * shade, twigRgb[1] * shade, twigRgb[2] * shade],
+          [twigRgb[0]! * shade, twigRgb[1]! * shade, twigRgb[2]! * shade],
           depth,
           0.46 + 0.16 * t,
           0.92,
-          (x - px) * 0.35,
-          -(y - py) * 0.35,
-          0.88,
         );
       }
     }
@@ -237,8 +214,6 @@ const paintBladeRaster = (
   width: number,
   depth: number,
   shade: number,
-  tiltX: number,
-  tiltY: number,
 ): void => {
   const { size } = c;
   const { shape } = cluster;
@@ -257,7 +232,7 @@ const paintBladeRaster = (
   const rampMax = ramp.length - 1;
   const rampLoMax = ramp.length - 2;
   // Keep canopy value groups restrained; interior occlusion lives in baked AO.
-  const shadeBase = 0.5 + shade * 0.2;
+  const shadeBase = 0.42 + shade * 0.32;
   const hit = { inside: false, edge: 0, cross: 0, along: 0, vein: 0 };
   for (let y = minY; y <= maxY; y += 1) {
     const dy = y - cy;
@@ -276,7 +251,7 @@ const paintBladeRaster = (
       const t =
         clamp01(shadeBase + hit.along * 0.12 + hit.vein * 0.08 + localDepth * 0.08) * rampMax;
       const lo = Math.min(Math.floor(t), rampLoMax);
-      const f = t - lo;
+      const f = Math.round((t - lo) * 4) / 4;
       const ra = ramp[lo]!;
       const rb = ramp[lo + 1]!;
       let r = ra[0] + (rb[0] - ra[0]) * f;
@@ -289,8 +264,6 @@ const paintBladeRaster = (
         g += (acc[1] - g) * edgeMix;
         b += (acc[2] - b) * edgeMix;
       }
-      const cupX = hit.cross * 0.48;
-      const cupY = (hit.along - 0.5) * 0.24 + hit.vein * 0.22;
       writeTexelRgb(
         c,
         idx,
@@ -300,9 +273,6 @@ const paintBladeRaster = (
         localDepth,
         0.46 + 0.54 * localDepth - (prevZ >= 0 ? 0.08 : 0),
         rBase + rFromH * localDepth + hit.vein * 0.04,
-        tiltX + cupX * -sin + cupY * cos,
-        -(tiltY + cupX * cos + cupY * sin),
-        0.84,
       );
     }
   }
@@ -337,14 +307,14 @@ const paintBlades = (
 ): void => {
   const { size } = c;
   const { shape } = cluster;
-  const base = size * 0.165 * cluster.leaf_scale;
+  const base = size * 0.228 * cluster.leaf_scale;
   const [lm, wm] = BLADE_DIMS[shape] ?? [1.04, 0.78];
   const baseLen = base * lm;
   const baseWid = base * wm;
-  const densityGain = 0.55 + cluster.density * 0.78;
+  const densityGain = 0.48 + cluster.density * 0.71;
   const count = Math.max(16, Math.round((BLADE_COUNTS[shape] ?? 112) * densityGain));
-  // Stratified toroidal cells eliminate clumping gaps and blank square corners while keeping
-  // organic 20-35% see-through cutout pores distributed across every face.
+  // Stratify blade centres across the wrap so the silhouette has a few open gaps
+  // without a regular row of holes along the voxel edges.
   const gridN = Math.max(3, Math.ceil(Math.sqrt(count)));
   const cell = size / gridN;
   const perm = Array.from({ length: gridN * gridN }, (_, i) => i);
@@ -377,8 +347,6 @@ const paintBlades = (
       baseWid * sizeVar,
       0.1 + tier * 0.84,
       clamp01(0.2 + tier * 0.76 + (nextRand(rng) - 0.5) * 0.2),
-      (nextRand(rng) - 0.5) * 0.48,
-      (nextRand(rng) - 0.5) * 0.48,
     );
   }
 };
@@ -400,17 +368,7 @@ const paintBerry = (
       if (d2 > 1) continue;
       const nz = Math.sqrt(Math.max(0.05, 1 - d2));
       const rgb = sampleRamp(ramp, clamp01(0.28 + nz * 0.55 - dy * 0.25 - dx * 0.15));
-      writeTexel(
-        c,
-        wy * n + wrapCoord(x, n),
-        rgb,
-        0.98,
-        0.78 + 0.22 * nz,
-        0.36,
-        dx * 0.72,
-        -dy * 0.72,
-        nz,
-      );
+      writeTexel(c, wy * n + wrapCoord(x, n), rgb, 0.98, 0.78 + 0.22 * nz, 0.36);
     }
   }
 };
@@ -458,9 +416,6 @@ const paintAccents = (
         Math.min(1, depth + 0.04),
         0.92,
         0.64,
-        0,
-        0.25,
-        0.96,
       );
     }
   }
@@ -468,7 +423,7 @@ const paintAccents = (
 
 /**
  * Deterministically bakes a species-specific 128px (or requested SurfaceTilePx) botanical leaf
- * cluster texture with albedo, binary cutout alpha, analytic tangent-space normals, cavity AO,
+ * cluster texture with albedo, binary cutout alpha, neutral tangent-space normals, cavity AO,
  * and per-texel roughness. All channels are dilated across transparent pixels for clean mips.
  */
 export const bakeLeafCluster = (cluster: LeafCluster, size: SurfaceTilePx, heightScale = 1) => {
@@ -484,7 +439,6 @@ export const bakeLeafCluster = (cluster: LeafCluster, size: SurfaceTilePx, heigh
     height: new Float32Array(n),
     ao: new Float32Array(n).fill(1),
     roughness: new Float32Array(n).fill(0.82),
-    normals,
     zBuf: new Float32Array(n).fill(-1),
   };
   const shoots = buildBranchShoots(size, cluster.shape, rng);
@@ -501,9 +455,6 @@ export const bakeLeafCluster = (cluster: LeafCluster, size: SurfaceTilePx, heigh
       c.ao[i] = c.ao[nearest]!;
       c.roughness[i] = c.roughness[nearest]!;
       c.height[i] = c.height[nearest]!;
-      c.normals[i * 3] = c.normals[nearest * 3]!;
-      c.normals[i * 3 + 1] = c.normals[nearest * 3 + 1]!;
-      c.normals[i * 3 + 2] = c.normals[nearest * 3 + 2]!;
     },
   );
   if (!any) c.rgba.fill(0);
@@ -516,7 +467,7 @@ export const bakeLeafCluster = (cluster: LeafCluster, size: SurfaceTilePx, heigh
     roughness: c.roughness,
     ao: c.ao,
     basinPotential: new Float32Array(n),
-    normals: c.normals,
+    normals,
     metallic: cluster.metallic,
     reliefDepthM,
     regions: new Array<string>(n).fill('leaf'),
