@@ -56,9 +56,8 @@ module watershed {
     landform tarn_rib { kind = ridge; at = (42m, -202m); radius = 18m; delta = 12m; }
     landform fall_sill { kind = ridge; at = (35m, -193m); radius = 12m; delta = 6m; }
     landform shelf { kind = ridge; at = (-42m, -216m); radius = 28m; delta = 19m; }
-    landform spillway { kind = basin; at = (0m, -211m); radius = 57m; delta = 17m; }
+    landform spillway { kind = basin; at = (0m, -174m); radius = 46m; delta = 25m; }
     landform ledge { kind = ridge; at = (-54m, -176m); radius = 70m; delta = 13m; }
-    landform gorge { kind = basin; at = (6m, -152m); radius = 53m; delta = 12m; }
     landform foot { kind = basin; at = (12m, -104m); radius = 57m; delta = 8m; }
     landform strand { kind = basin; at = (25m, -49m); radius = 65m; delta = 6m; }
     landform elbow { kind = basin; at = (28m, 7m); radius = 60m; delta = 4m; }

@@ -90,7 +90,7 @@ world watershed_frontier {
     camera { fov = 60; } stage = golden_hour; weather = clear; size = (1440, 900);
   }
   preview upstream {
-    camera = perspective; at = (10m, 40m, -119m); target = (-2m, 40m, -185m);
+    camera = perspective; at = (6m, 34m, -108m); target = (14m, 35m, -134m);
     camera { fov = 60; } stage = noon; weather = clear; size = (1280, 720);
   }
 }
