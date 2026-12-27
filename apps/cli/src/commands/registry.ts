@@ -5,6 +5,7 @@ import { runDocsCommand } from '../docs/cli';
 import { runLibraryCommand } from '../library/cli';
 import { runMediaCommand } from '../observe/cli';
 import { isHelpOrVersion, runOnboarding } from '../onboarding/cli';
+import { runWorldCommand } from './world';
 import { runBuildCommand } from './build';
 import { runCheckCommand } from './check';
 import { CLI_VERBS, formatVerbHelp, isCliVerb, type CliVerb } from './usage';
@@ -27,13 +28,14 @@ const CLI_COMMANDS: Readonly<Record<CliVerb, CliCommandHandler>> = Object.freeze
   },
   check: ({ args, executable, signal }) => runCheckCommand(args, executable, signal),
   render: ({ args, executable, signal }) => runMediaCommand(args, executable, signal),
+  world: ({ args, signal }) => runWorldCommand(args, signal),
   build: ({ args, executable, signal }) => runBuildCommand(args, executable, signal),
   dev: ({ args, executable, signal }) => runDevCommand(args, executable, signal),
   library: ({ args }) => runLibraryCommand(args),
   docs: ({ args }) => runDocsCommand(args),
 });
 
-/** Routes parsed CLI invocation to help/version onboarding or the closed 8-verb command table. */
+/** Routes parsed CLI invocation to help/version onboarding or the closed command table. */
 export const dispatchCliCommand = async (context: CliCommandContext): Promise<void> => {
   if (isHelpOrVersion(context.command)) {
     runOnboarding(context.args);

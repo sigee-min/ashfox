@@ -2,7 +2,8 @@
  * Single authority for verb usage: per-verb `--help`, the top-level command list, doctor's
  * `usage` string, and the docs/guides/cli.md command table (checked by the docs test).
  */
-export type CliVerb = 'init' | 'doctor' | 'check' | 'render' | 'build' | 'dev' | 'library' | 'docs';
+export type CliVerb =
+  'init' | 'doctor' | 'check' | 'render' | 'world' | 'build' | 'dev' | 'library' | 'docs';
 
 interface VerbOption {
   readonly flag: string;
@@ -177,6 +178,15 @@ export const CLI_USAGE: Readonly<Record<CliVerb, VerbUsage>> = Object.freeze({
           'One view: new file instead of stdout; several views: required directory of <view>.png files',
       },
       ...SINGLE_ASSET,
+    ],
+  },
+  world: {
+    synopsis: 'world host <file> [--generation <digest>] [--epoch <n>] [--bytes <n>]',
+    summary: 'Prepare regional block edits for one authored world over stdin and stdout',
+    options: [
+      { flag: '--generation <digest>', description: 'Require the loaded world index digest' },
+      { flag: '--epoch <n>', description: 'Player generation counter (default 1)' },
+      { flag: '--bytes <n>', description: 'Edit byte budget (default 67108864)' },
     ],
   },
   build: {

@@ -65,6 +65,7 @@ export { runJob, WORKER_JOB_TIMEOUT_SECONDS } from './node/job';
 export { executeWorkerTask, startPoolWorker } from './node/workerTask';
 export {
   buildRegionalWorld,
+  openBlockHost,
   regionalSourceOf,
   worldGenerationFiles,
   type RegionalBuildResult,

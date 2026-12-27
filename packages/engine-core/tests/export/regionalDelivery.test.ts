@@ -1434,14 +1434,12 @@ const run = async (root: string): Promise<void> => {
   assert.match(refusal({ eye_above: undefined }, 1e-4)!, /haze never hides the ground/);
   // The reader states a length in millimetres.
   assert.match(refusal({ eye_above: 4000 })!, /Preview "gate" stands .* over eye_above = 4m/);
-  let editable!: compiler.BlockTileSource;
-  const children = new Map<string, compiler.BlockReduction>();
-  const hooks = {
-    begin: (s: compiler.BlockTileSource) => (editable = s),
-    retain: children.set.bind(children),
-  };
-  const outputs = delivery.writeRegional({ ...world, archetypeOf, edits: hooks });
-  const first = await publishRegional(root, outputs);
+  const build = compiler.buildBlockHost({ ...world, archetypeOf }, () => ({
+    kind: 'structure',
+    product: kilnStructure.structure,
+    modelSources: kilnStructure.modelSources,
+  }));
+  const first = await publishRegional(root, build.outputs);
   const { header, tiles: kept, halls, text } = checkDelivery(first.directory, plan);
   const edits = await spec.RegionalEdits.open('w', 1, text, kept.size, first.writtenBytes);
   {
@@ -1452,15 +1450,9 @@ const run = async (root: string): Promise<void> => {
     const signal = new AbortController().signal;
     const budget = first.writtenBytes;
     const overlay = await live.edits('w', blocks.revision.generation, budget, signal);
-    let snapshot: compiler.BlockStateSnapshot = {
-      ground: new Map(),
-      instances: new Map(),
-      children,
-    };
+    const editor = await build.open('w', blocks.revision.generation, budget);
     const at = plan.zones[0]!.structures[1]!;
     const placement = halls.find((p) => p.id === at.id)!;
-    const { structure, modelSources } = kilnStructure;
-    const sourceGrid = { kind: 'structure', product: structure, modelSources } as const;
     const base = live.index.header.archetypes[placement.archetype]!;
     const { x, y, z } = at.origin;
     await blocks.load(Math.floor(x / header.tileBlocks), Math.floor(z / header.tileBlocks));
@@ -1477,14 +1469,10 @@ const run = async (root: string): Promise<void> => {
       const changes = [{ cell, action, material: 'bricks' }];
       const command = { expected: blocks.revision, commandId: String(n), changes };
       const slot = header.archetypes.length + (n % 2);
-      const locate = () => ({ placement, source: sourceGrid, slot, records: scope.records });
-      if (!n) {
-        const input = { ...editable, ...locate(), committed: new Map() };
-        const { grid } = await compiler.compileBlockPlacement(input, command);
-        assert.deepEqual(grid.openings, sourceGrid.product.grid.openings);
-      }
-      const compile = compiler.compileBlockEdits;
-      const { state, product } = await compile(editable, overlay, snapshot, command, locate);
+      if (!n) await assert.rejects(editor.prepare(command, AbortSignal.abort()));
+      const product = await editor.prepare(command);
+      assert.throws(() => editor.discard({ ...command, commandId: 'other' }, 'rejected'));
+      await assert.rejects(editor.prepare(command));
       const prepare = (reply = product) => blocks.prepareBlocks(command, reply, host, nav, budget);
       const wrong = { ...product.placements[0]!, placement: at.id + '-other' };
       for (const { key, bytes } of product.completed) {
@@ -1516,7 +1504,19 @@ const run = async (root: string): Promise<void> => {
       const commit = await prepare();
       assert.deepEqual((await prepare())(), { failure: 'unavailable' });
       assert.equal(blocks.query(wall).status, n === 0 ? 'hit' : 'miss');
-      assert.deepEqual(commit(), { command, revision: product.ticket });
+      const receipt = commit();
+      assert.deepEqual(receipt, { command, revision: product.ticket });
+      assert.ok('revision' in receipt);
+      assert.throws(() => editor.confirm({ command, revision: command.expected }));
+      if (!n) {
+        editor.discard(command, 'uncertain');
+        await assert.rejects(editor.prepare(command));
+        assert.throws(() => editor.confirm(receipt));
+        editor.resynchronise(receipt);
+      } else editor.confirm(receipt);
+      assert.deepEqual(editor.state.revision, blocks.revision);
+      assert.throws(() => editor.confirm(receipt));
+      await assert.rejects(editor.prepare({ ...command, commandId: 'old' }));
       assert.deepEqual(commit(), { failure: 'stale' });
       assert.equal(blocks.query(wall).status, n === 3 ? 'hit' : 'miss');
       assert.equal(live.index.header.archetypes[placement.archetype], base);
@@ -1532,8 +1532,8 @@ const run = async (root: string): Promise<void> => {
         holes.some((o) => o.id === 'north_arch_4_4_2'),
         n !== 3,
       );
-      snapshot = state;
     }
+    editor.close();
     blocks.dispose();
     live.residency.dispose();
   }

@@ -11,6 +11,7 @@ After [installation](install.md), use `ashfox` in the consuming project. All exa
 | `doctor [--json]`                                                                                                                                                                        | None                                                                                                                                                            | Runtime readiness and machine-readable contract                                                                                                                                                                                                 |
 | `check <input> [--json] [--no-cache] [--stdin] [--input-json] [--name <name>]`                                                                                                           | `.ashfox` entry, `.ashfoxworkspace`, `.ashfoxworkspace.mjs`, or build folder                                                                                    | Source validation, inspection, quality audit, or build integrity check                                                                                                                                                                          |
 | `render <input> [--view <name> ...] [--camera <preset>] [--camera-set key=value] [--look <preset>] [--quality <tier>] [--output <file-or-dir>] [--stdin] [--input-json] [--name <name>]` | `.ashfox` source (`--stdin` / `--input-json` supported)                                                                                                         | PNG still image, animated GIF, or `<view>.png` directory rendered from declared `preview [name]` blocks                                                                                                                                         |
+| `world host <file> [--generation <digest>] [--epoch <n>] [--bytes <n>]` | Authored world file | Prepare block edits over stdin and stdout |
 | `build <input> [--json] [--no-cache] [--strict] [--sdk three\|bevy] [--set <key=value>]`                                                                                                | `.ashfox` entry, `.ashfoxworkspace`, `.ashfoxworkspace.mjs`                                                                                                     | Compiled outputs declared via `outputs { ... }` or workspace configuration, `<target>.hooks.json`, and optional runtime SDK + hook schemas                                                                                                      |
 | `dev <input> [--port 4173] [--no-open]`                                                                                                                                                  | `.ashfox` entry, `.ashfoxworkspace`, or `.ashfoxworkspace.mjs`                                                                                                  | Live watch server + Three.js viewer: pick any workspace entry (`?entry=package/entry`), play model clips, VFX and sound variants, SSE reload and click-to-inspect source refs; each save recompiles only changed entries, off the server thread |
 | `library <command> [args] [--json]`                                                                                                                                                      | `list`, `[ns] search <query> [--domain <d>] [--kind <k>] [--limit <n>]`, `<ns> list [prefix]`, `<ns> show <module>`, `<ns> eject <module> [--to dir] [--force]` | Browse, search, inspect, or eject embedded standard-library modules (`std/*`) into `assets/module/`                                                                                                                                             |
@@ -194,3 +195,78 @@ tree.
 ```sh
 ASHFOX_WATER_CLARITY=0.85 npx --no-install ashfox build .ashfoxworkspace --set blocks.maxColors=8 --set blocks.normalStrength=0.8 --set world.floraDensity=0.5
 ```
+
+## Local block edits
+
+Start one host for an authored world. Keep the same process for successive commands.
+The compiler reads the workspace once and keeps its grids, placement sources, tile
+reductions and committed patches in memory. It does not change project files or publish
+sources to a game pack. Your application owns the bridge and the player’s authority checks.
+
+```sh
+npx --no-install ashfox world host assets/worlds/village.ashfox --epoch 1
+```
+
+In Node, the same operations are available directly. For example, given a loaded
+Three.js world, its authority and navigation, and absolute block coordinates:
+
+```js
+const { openBlockHost } = require('@ashfox/cli');
+const host = await openBlockHost(file, {
+  expectedGeneration: world.revision.baseDigest,
+  epoch: world.revision.generation,
+});
+try {
+  const command = { expected: world.revision, commandId: 'cut-1',
+    changes: [{ action: 'break', cell: [x, y, z], material: 'bricks' }] };
+  const product = await host.prepare(command);
+  const publish = await world.prepareBlocks(command, product, authority, navigation);
+  const result = publish(); // Invoke once at the simulation boundary.
+  if ('failure' in result) host.discard(command, 'rejected');
+  else host.confirm(result);
+} finally {
+  host.close();
+}
+```
+
+Check the initial world and index digest against the player before editing.
+`--generation` (`expectedGeneration`) checks the computed index digest. Set
+`--epoch` (`epoch`, default 1) to the player’s session generation counter.
+`--bytes` (`bytes`, default 67108864) bounds the binary product and the regional
+overlay. A command needs a unique ID, the entire current revision and a nonempty
+batch of distinct integer cells. A break names the current material. A place requires air.
+
+The command writes one ready response, then one response per request, in order.
+Write one UTF-8 JSON object followed by LF, up to 1 MiB before LF. Read one JSON
+header of at most 16 MiB including LF, then exactly `bytes` raw bytes before reading
+another header. Each header has `ok`, `state` and `bytes`, plus `error` on failure or
+`product` on successful preparation. For every `completed[].bytes` and
+`placements[].files[]`, read `{offset,length}` from the header. Check nonnegative
+safe integers, total against budget and each range against total. Sorted nonempty
+ranges must cover the block once without gaps. Slice each range into a Uint8Array
+or `Vec<u8>`. An empty range preserves the SDK’s reuse marker. Bevy consumers map
+the camelCase fields to `BlockProduct`, stage a `BlockTransaction` and poll its receipt.
+
+| Request | Effect |
+| --- | --- |
+| `{"op":"state"}` | Read `status`, committed `revision` and any `pending` command. In Node read `host.state`. |
+| `{"op":"prepare","command":…}` | Stage one candidate. Sending it leaves the committed revision unchanged. |
+| `{"op":"confirm","receipt":{"command":…,"revision":…}}` | Commit once on the matching successful player receipt. |
+| `{"op":"discard","command":…,"reason":"rejected"}` | Drop a definite refusal. Use `cancelled` only after stopping publication. |
+| `{"op":"discard","command":…,"reason":"uncertain"}` | Block further edits after possible publication. |
+| `{"op":"resynchronise","receipt":{"command":…,"revision":…}}` | Resolve uncertainty using the verified player command and committed revision. |
+| `{"op":"close"}` | Return final state and release the host. |
+
+Wrong identities, stale revisions and duplicate confirmations leave state unchanged.
+If an answer is lost, read state first. Fence outstanding publication and verify the
+player’s committed command and ticket before resynchronising. The original revision
+is valid only if publication definitely did not happen. Never repeat an uncertain edit.
+If you cannot establish the outcome, or EOF, interruption or a broken pipe ends a
+prepared session, treat it as uncertain. Start a fresh host and isolated player from
+the same immutable base and verified player save. Use the [SDK save callbacks](sdk.md)
+to prepare and confirm each logical break and place batch, then swap the restored
+session. Do not replay past effects or use the save cut as the runtime epoch.
+
+Invalid requests return an error and current state. Framing and startup failures
+terminate with diagnostics on stderr. To cancel compilation, pass an AbortSignal as
+the second argument of `prepare` or terminate the process. Keep stdout binary-safe.

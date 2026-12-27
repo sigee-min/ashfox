@@ -11,6 +11,7 @@
 | `doctor [--json]`                                                                                                                                                                        | 없음                                                                                                                                                            | 실행 환경 준비 상태·기계 판독 계약                                                                                                                                                                                 |
 | `check <input> [--json] [--no-cache] [--stdin] [--input-json] [--name <name>]`                                                                                                           | `.ashfox` 진입점, `.ashfoxworkspace`, `.ashfoxworkspace.mjs` 또는 빌드 디렉터리                                                                                 | 원본 검증·선언 검사·품질 감사 또는 빌드 무결성 검사                                                                                                                                                                |
 | `render <input> [--view <name> ...] [--camera <preset>] [--camera-set key=value] [--look <preset>] [--quality <tier>] [--output <file-or-dir>] [--stdin] [--input-json] [--name <name>]` | `.ashfox` 원본 (`--stdin` / `--input-json` 지원)                                                                                                                | 선언된 `preview [name]` 블록에서 렌더링한 PNG·GIF 또는 `<view>.png` 디렉터리                                                                                                                                       |
+| `world host <file> [--generation <digest>] [--epoch <n>] [--bytes <n>]` | 월드 원본 파일 | 표준 입력과 출력으로 블록 편집 준비 |
 | `build <input> [--json] [--no-cache] [--strict] [--sdk three\|bevy] [--set <key=value>]`                                                                                                | `.ashfox` 진입점, `.ashfoxworkspace` 또는 `.ashfoxworkspace.mjs`                                                                                                | `outputs { ... }` 선언 또는 워크스페이스 출력, `<target>.hooks.json` 및 선택적 런타임 SDK·훅 스키마 빌드                                                                                                           |
 | `dev <input> [--port 4173] [--no-open]`                                                                                                                                                  | `.ashfox` 진입점, `.ashfoxworkspace` 또는 `.ashfoxworkspace.mjs`                                                                                                | 감시 서버와 Three.js 뷰어 실행: 워크스페이스의 모든 진입점 선택(`?entry=package/entry`), 모델 클립·VFX·사운드 변형 재생, SSE 자동 새로고침과 클릭 검사. 저장할 때마다 바뀐 진입점만 서버 스레드 밖에서 다시 컴파일 |
 | `library <command> [args] [--json]`                                                                                                                                                      | `list`, `[ns] search <query> [--domain <d>] [--kind <k>] [--limit <n>]`, `<ns> list [prefix]`, `<ns> show <module>`, `<ns> eject <module> [--to dir] [--force]` | 내장 표준 라이브러리(`std/*`) 검색·목록 조회·원문 확인·`assets/module/`로 꺼내기(eject)                                                                                                                            |
@@ -125,3 +126,75 @@ Three.js 월드 지형에서 `balanced`, `high`, `ultra` 등급은 모서리 하
 `water.*` 값을 명시하면 모든 수역의 해당 필드를 덮어쓰며, `water.flowSpeed`는 프리셋 유속에 곱하는 계수입니다. 명시하지 않은 값은 프리셋을 그대로 둡니다. `world.floraDensity`는 팩의 지면 식물 배치 확률에 곱하며 최대 1입니다. 개수, 간격, 나무는 바꾸지 않습니다.
 
 {{source-code:3}}
+
+## 로컬 블록 편집
+
+작성한 월드 하나에 호스트 하나를 열고 여러 명령에 같은 프로세스를 사용합니다.
+컴파일러는 워크스페이스를 읽고 격자, 배치 원본, 타일 축약 정보와 확정한 변경 사항을
+메모리에 보관합니다. 프로젝트 파일을 바꾸거나 게임 팩에 원본을 넣지 않습니다.
+프로세스 연결과 플레이어 권한 검사는 애플리케이션이 담당합니다.
+
+```sh
+npx --no-install ashfox world host assets/worlds/village.ashfox --epoch 1
+```
+
+Node에서는 같은 작업을 직접 호출할 수 있습니다. 다음 예시는 로드한 Three.js 월드와
+권한 검사, 길 찾기 객체, 절대 블록 좌표를 사용합니다.
+
+```js
+const { openBlockHost } = require('@ashfox/cli');
+const host = await openBlockHost(file, {
+  expectedGeneration: world.revision.baseDigest,
+  epoch: world.revision.generation,
+});
+try {
+  const command = { expected: world.revision, commandId: 'cut-1',
+    changes: [{ action: 'break', cell: [x, y, z], material: 'bricks' }] };
+  const product = await host.prepare(command);
+  const publish = await world.prepareBlocks(command, product, authority, navigation);
+  const result = publish(); // 시뮬레이션 경계에서 한 번만 호출합니다.
+  if ('failure' in result) host.discard(command, 'rejected');
+  else host.confirm(result);
+} finally {
+  host.close();
+}
+```
+
+편집 전에 초기 월드와 인덱스 해시가 플레이어와 일치하는지 확인하세요.
+`--generation`(`expectedGeneration`)으로 계산한 인덱스 해시를 검증합니다.
+`--epoch`(`epoch`, 기본값 1)은 플레이어 세션의 세대 번호입니다.
+`--bytes`(`bytes`, 기본값 67108864)는 바이너리 결과와 지역 오버레이의 용량 상한입니다.
+명령마다 고유 ID와 현재 리비전 전체, 서로 다른 정수 좌표의 비어 있지 않은 변경 목록이 필요합니다.
+제거할 때는 현재 재료를 지정하고 배치할 때는 빈 셀을 사용합니다.
+
+시작 응답 하나를 읽은 뒤 요청마다 순서대로 응답 하나를 읽습니다. 요청은 LF 전까지
+최대 1 MiB인 UTF-8 JSON 객체 한 줄입니다. 응답은 LF 포함 최대 16 MiB의 JSON 헤더와
+바로 뒤따르는 정확히 `bytes`바이트의 원시 데이터입니다. 헤더에는 `ok`, `state`, `bytes`가
+있고 실패 시 `error`, 준비 성공 시 `product`가 있습니다. 각 `completed[].bytes`와
+`placements[].files[]`의 `{offset,length}`는 데이터 블록 안의 위치와 길이입니다.
+모든 값이 음수가 아닌 안전한 정수이고 총량이 예산 이내이며 각 범위가 총량 이내인지
+확인하세요. 길이가 양수인 범위를 정렬하면 빈틈이나 중복 없이 블록 전체를 덮어야 합니다.
+각 범위를 Uint8Array 또는 `Vec<u8>`로 읽습니다. 빈 범위는 SDK의 재사용 표시입니다.
+Bevy에서는 camelCase 필드를 `BlockProduct`에 매핑하고 `BlockTransaction`을 준비한 뒤 결과를 확인합니다.
+
+| 요청 | 동작 |
+| --- | --- |
+| `{"op":"state"}` | `status`, 확정된 `revision`과 대기 중인 `pending` 명령을 읽습니다. Node에서는 `host.state`를 사용합니다. |
+| `{"op":"prepare","command":…}` | 후보 하나를 준비합니다. 전송만으로 리비전이 바뀌지 않습니다. |
+| `{"op":"confirm","receipt":{"command":…,"revision":…}}` | 일치하는 플레이어 성공 결과를 한 번만 확정합니다. |
+| `{"op":"discard","command":…,"reason":"rejected"}` | 거부가 확실하면 버립니다. 적용을 중단한 뒤에만 `cancelled`를 사용합니다. |
+| `{"op":"discard","command":…,"reason":"uncertain"}` | 적용 여부가 불분명하면 편집을 차단합니다. |
+| `{"op":"resynchronise","receipt":{"command":…,"revision":…}}` | 검증한 플레이어 명령과 확정 리비전으로 상태를 맞춥니다. |
+| `{"op":"close"}` | 마지막 상태를 반환하고 자원을 해제합니다. |
+
+잘못된 ID, 오래된 리비전, 중복 확인은 상태를 바꾸지 않습니다. 답을 잃으면 먼저 상태를 읽으세요.
+진행 중인 적용을 막고 플레이어가 확정한 명령과 티켓을 검증한 뒤 동기화합니다. 이전 리비전은
+적용하지 않았음이 확실할 때만 유효합니다. 불확실한 명령을 반복하지 마세요. 결과를 확인할 수
+없거나 준비 중 EOF, 중단, 파이프 단절이 발생하면 불확실한 상태로 취급합니다. 같은 불변 원본과
+플레이어가 검증한 저장본에서 새 호스트와 격리된 플레이어를 엽니다. [SDK 저장 콜백](sdk.md)에서
+논리적 제거와 배치 묶음을 차례로 준비하고 확정한 다음 복원한 세션으로 교체합니다. 과거 효과를
+재생하거나 저장 시점 번호를 런타임 세대로 사용하지 마세요.
+
+잘못된 요청에는 오류와 현재 상태를 반환합니다. 프레임 형식 또는 시작 오류는 stderr에 기록하고
+종료합니다. 컴파일을 취소하려면 `prepare`의 두 번째 인수에 AbortSignal을 전달하거나 프로세스를
+종료합니다. stdout은 바이너리로 읽으세요.

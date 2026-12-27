@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const ts = require('typescript');
 const { repositoryUrl } = require('./repository');
 const { readJson } = require('../shared');
 const { isStrictSemVer } = require('./validate');
@@ -27,6 +28,25 @@ const packageCli = (root, out) => {
       ['LICENSE', 'LICENSE'],
     ])
       fs.copyFileSync(path.join(root, source), path.join(stage, target));
+    const types = ts.createProgram(
+      [path.join(root, 'packages/engine-core/src/exports/blockHost.ts')],
+      {
+        declaration: true,
+        emitDeclarationOnly: true,
+        allowImportingTsExtensions: true,
+        skipLibCheck: true,
+        strict: true,
+        types: [],
+        target: ts.ScriptTarget.ES2022,
+        rootDir: path.join(root, 'packages'),
+        outDir: path.join(stage, 'types'),
+      },
+    );
+    if (types.emit().emitSkipped) throw new Error('Cannot emit block host declarations');
+    fs.appendFileSync(
+      path.join(stage, 'language.d.ts'),
+      "export * from './types/engine-core/src/exports/blockHost';\n",
+    );
     fs.chmodSync(path.join(stage, 'dist/ashfox.cjs'), 0o755);
     fs.writeFileSync(
       path.join(stage, 'package.json'),
@@ -40,7 +60,7 @@ const packageCli = (root, out) => {
           main: 'dist/ashfox.cjs',
           types: 'language.d.ts',
           bin: { ashfox: 'dist/ashfox.cjs' },
-          files: ['dist/ashfox.cjs', 'language.d.ts', 'README.md', 'LICENSE'],
+          files: ['dist/ashfox.cjs', 'language.d.ts', 'types', 'README.md', 'LICENSE'],
           repository: { type: 'git', url: `${repositoryUrl}.git` },
         },
         null,

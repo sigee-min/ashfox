@@ -220,8 +220,17 @@ function buildChange(
   return { packs, children };
 }
 
-/** The game supplies the source of each addressed instance and the last committed
- * reductions. Discard the returned state unless the player commits the same ticket. */
+function validEdit({ cell, action, material }: BlockEdit) {
+  return (
+    Array.isArray(cell) &&
+    cell.length === 3 &&
+    cell.every((n: number) => (n | 0) === n) &&
+    (action === 'place' || action === 'break') &&
+    typeof material === 'string' &&
+    material.trim()
+  );
+}
+
 export async function compileBlockEdits(
   source: BlockTileSource,
   tiles: RegionalEdits,
@@ -232,14 +241,6 @@ export async function compileBlockEdits(
   ) => Omit<EditablePlacement, 'committed' | 'header' | 'layersFor'> | undefined,
 ) {
   const expected = tiles.revision;
-  if (
-    command.expected.world !== expected.world ||
-    command.expected.baseDigest !== expected.baseDigest ||
-    command.expected.generation !== expected.generation ||
-    command.expected.revision !== expected.revision ||
-    !command.changes.length
-  )
-    throw new Error('Stale or empty command');
   const ticket = { ...expected, revision: expected.revision + 1 };
   const { header, layersFor } = source;
   const columns: [number, number][] = [];
@@ -251,9 +252,8 @@ export async function compileBlockEdits(
   const instances = new Map(committed.instances);
   const seen = new Set<string>();
   for (const edit of command.changes) {
+    if (!validEdit(edit) || seen.has(edit.cell.join())) throw new Error('Invalid cell');
     const [x, , z] = edit.cell;
-    if (!edit.cell.every((n) => (n | 0) === n) || seen.has(edit.cell.join()))
-      throw new Error('Invalid cell');
     seen.add(edit.cell.join());
     columns.push([x, z]);
     const input = locate(edit);

@@ -5,6 +5,8 @@ import { dispatchCliCommand } from './commands/registry';
 import { handleCliFailure } from './diagnostics';
 import { executeWorker, isPoolWorker } from './workerEntry';
 
+export type { BlockHost, BlockHostOptions } from '@ashfox/engine-core/exports/regional';
+export { openBlockHost } from '@ashfox/asset-build';
 export { describeLanguage, type LanguageDescription } from '@ashfox/engine-core';
 
 const run = (): void => {
