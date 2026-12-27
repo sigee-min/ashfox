@@ -14,7 +14,7 @@ import {
   type RegionalModel,
   type RegionalTarget,
 } from '@ashfox/engine-core/exports/regional';
-import { regionalDigest, type RegionalCache } from './regionalCache';
+import type { RegionalCache } from './regionalCache';
 import { modelDeliveryStrategy, openModelProject } from '../bundle/delivery/model';
 import { assertStructureGate } from '../bundle/delivery/structure';
 
@@ -29,7 +29,7 @@ const MODEL_ROLES: Readonly<Record<string, string>> = {
 };
 
 export const regionalModel = async (
-  { reuse }: RegionalCache,
+  { reuse, identify }: RegionalCache,
   object: CompiledObject,
   delivered: boolean,
   actions?: Readonly<Record<string, string>>,
@@ -38,7 +38,7 @@ export const regionalModel = async (
     const { product, modelSources } = object;
     if (delivered) assertStructureGate(product.id, product);
     const structure = structureArchetype(product, modelSources);
-    const key = regionalDigest(object);
+    const key = identify?.(object);
     const part =
       (role: 'glb' | 'interior'): typeof structure.glb =>
       async (layers, targets) => {
