@@ -41,7 +41,7 @@ mat4 propMatrix(int index) {
 }
 `;
 
-const fetchVertex = `
+const fetchPosition = `
 #ifndef USE_INSTANCING
 #define USE_INSTANCING
 #endif
@@ -52,20 +52,24 @@ mat4 instanceMatrix=propMatrix(propRow.z);
 uvec4 propPoint=propWord(propVertex);
 vec3 position=uintBitsToFloat(propPoint.xyz);
 uint ashfoxLayer=propPoint.w;
-vec4 propNormal=propAttribute(propVertex+1);
-vec3 normal=propNormal.xyz;
-vec4 tangent=propAttribute(propVertex+2);
-vec4 propUV=propAttribute(propVertex+3);
+`;
+const fetchUv = `vec4 propUV=propAttribute(propVertex+3);
 vec2 uv=propUV.xy;
 vec2 uv1=propUV.zw;
-vec3 color=propAttribute(propVertex+4).rgb;
+`;
+
+const fetchCaster = fetchPosition + fetchUv;
+const fetchVertex = `${fetchPosition}vec4 propNormal=propAttribute(propVertex+1);
+vec3 normal=propNormal.xyz;
+vec4 tangent=propAttribute(propVertex+2);
+${fetchUv}vec3 color=propAttribute(propVertex+4).rgb;
 vec4 _sky_edge=propAttribute(propVertex+5);
 vec4 _light_st=propAttribute(propVertex+6);
 vec4 _pom_bounds=propAttribute(propVertex+7);
 vec4 propFactors=propAttribute(propVertex+8);
 `;
 
-const vertex = (program: Program, tables: ClusterTables) => {
+const vertex = (program: Program, tables: ClusterTables, fetch = fetchVertex) => {
   const { points, indices, rows, poses, visible } = tables;
   Object.assign(program.uniforms, {
     propPoints: { value: points },
@@ -76,12 +80,27 @@ const vertex = (program: Program, tables: ClusterTables) => {
   });
   program.vertexShader =
     declarations +
-    program.vertexShader.replace(/void main\s*\(\s*\)\s*\{/, (match) => match + fetchVertex);
+    program.vertexShader.replace(/void main\s*\(\s*\)\s*\{/, (match) => match + fetch);
 };
 
 const maps = (program: Program, page: PropTextures, shadow: boolean) => {
+  program.uniforms.propBase = { value: page.base };
+  if (shadow) {
+    program.vertexShader =
+      'varying vec3 propST;\n' +
+      program.vertexShader.replace(
+        '#include <uv_vertex>',
+        '#include <uv_vertex>\npropST=vec3(uv,float(ashfoxLayer));',
+      );
+    program.fragmentShader =
+      'uniform highp sampler2DArray propBase; varying vec3 propST;\n' +
+      program.fragmentShader.replace(
+        '#include <map_fragment>',
+        'diffuseColor.a*=texture(propBase,propST).a;',
+      );
+    return;
+  }
   Object.assign(program.uniforms, {
-    propBase: { value: page.base },
     propPacked: { value: page.mr },
     propNormalMap: { value: page.normal },
   });
@@ -108,7 +127,6 @@ const maps = (program: Program, page: PropTextures, shadow: boolean) => {
     diffuseColor*=propColor;
   `,
     );
-  if (shadow) return;
   // A page can mix meshes with and without tangents. Three normalizes both
   // axes in normal_vertex, so keep absent frames out of that path.
   program.vertexShader = program.vertexShader.replace(
@@ -170,7 +188,15 @@ const install = (
     cacheKey: () => previous.cacheKey?.call(material) + '|regional-cluster:' + Number(!!page),
     compile(shader, renderer) {
       previous.compile?.call(material, shader, renderer);
-      vertex(shader, tables);
+      if (shadow) {
+        // Pulled poses already provide the instance transform. These casters
+        // have no Three batching, morph targets, skeleton or displacement map.
+        shader.vertexShader = shader.vertexShader.replace(
+          /#include <(?:batching|morph|skin|displacementmap)\w*>/g,
+          '',
+        );
+      }
+      vertex(shader, tables, shadow ? fetchCaster : fetchVertex);
       if (page) maps(shader, page, shadow);
     },
   });

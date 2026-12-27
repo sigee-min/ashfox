@@ -159,13 +159,18 @@ const run = async (): Promise<void> => {
 
           requested = false;
           const draw = renderer.renderBufferDirect;
-          let overlap = false;
+          let overlap = false, conversionQueued = false;
           renderer.renderBufferDirect = function (...args) {
-            if (args[3].name === 'world_sky_lut_bake') overlap ||= requested;
+            if (args[3].name === 'world_sky_lut_bake') {
+              overlap ||= requested;
+              conversionQueued ||= ['CubemapToCubeUV', 'PMREMGGXConvolution'].every(name =>
+                renderer.info.programs!.some(p => p.name === name));
+            }
             draw.apply(this, args);
           };
           const attached = await mount({ quality: 'high' }).finally(() => { renderer.renderBufferDirect = draw; });
           ok(overlap, 'entry pack reads start before the sky bake');
+          ok(conversionQueued, 'cube conversion queued before sky capture');
           attached.update(0.016, lens);
           const f1 = readFrame(rtScene, lens);
           for (const [tier, atmoOn] of [['high', true], ['mobile', true], ['high', false], ['mobile', false]] as const) {

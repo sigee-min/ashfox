@@ -22,7 +22,6 @@ varying vec2 vCorner;
 varying vec3 vColor;
 varying float vAlpha;
 varying float vPhase;
-varying float vMode;
 
 #include <fog_pars_vertex>
 
@@ -133,7 +132,6 @@ void collapseWeatherVertex() {
   vColor = vec3(0.0);
   vAlpha = 0.0;
   vPhase = 0.0;
-  vMode = uMode;
   gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }
 
@@ -193,7 +191,6 @@ void main() {
     vColor = uColor;
     vAlpha = uAlpha * env.y * camFade * clamp(uIntensity, 0.0, 1.0) * 0.72;
     vPhase = samp.z;
-    vMode = uMode;
     gl_Position = projectionMatrix * mvPosition;
     #include <fog_vertex>
     return;
@@ -279,7 +276,6 @@ void main() {
   float baseAlpha = uMode < 0.5 ? uAlpha * (0.58 + lampBoost * 0.55) : uAlpha;
   vAlpha = clamp(baseAlpha, 0.0, 0.92) * edgeFade * camFade * clamp(uIntensity, 0.0, 1.0);
   vPhase = seed.w;
-  vMode = uMode;
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
 }

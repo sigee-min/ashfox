@@ -98,11 +98,11 @@ class PaneMaterial extends THREE.MeshStandardMaterial {
   }
 
   override onBeforeCompile(shader: THREE.WebGLProgramParametersWithUniforms): void {
-    // After all direct, probe and room light, before native transmission.
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <transmission_fragment>',
-      'totalDiffuse = vec3(0.0);\n#include <transmission_fragment>',
-    );
+    // Standard panes transmit through fixed-function blending. Neither the
+    // physical refraction sampler nor its volume helpers participate.
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <transmission_pars_fragment>', '')
+      .replace('#include <transmission_fragment>', 'totalDiffuse = vec3(0.0);');
   }
 }
 
@@ -557,51 +557,63 @@ function createCsm(params: ConstructorParameters<typeof CSM>[0]): CSM {
   return csm;
 }
 
-type PmremWithPingPong = THREE.PMREMGenerator & {
-  readonly _pingPongRenderTarget?: THREE.WebGLRenderTarget | null;
-};
+// r185 compiles conversion against an empty geometry. Its program key then
+// lacks the position attribute of every real PMREM draw. Use the native LOD
+// meshes and the very atlas that will receive the first bake.
+class SkyPmrem extends THREE.PMREMGenerator implements ThreeSkyEnvironmentBaker {
+  declare readonly _renderer: THREE.WebGLRenderer;
+  declare readonly _pingPongRenderTarget: THREE.WebGLRenderTarget | null;
+  declare readonly _lodMeshes: THREE.Mesh[];
+  declare readonly _ggxMaterial: THREE.ShaderMaterial;
+  declare readonly _cubemapMaterial: THREE.ShaderMaterial;
+  declare _setSize: (size: number) => void;
+  declare _allocateTargets: () => THREE.WebGLRenderTarget;
 
-/**
- * Capture the sky at the same 256px angular resolution as PMREM.fromScene.
- * The sky has no overlapping geometry, so neither the capture nor the final
- * filtered atlas needs a depth attachment. Release the 3 MiB cubemap and
- * 6 MiB PMREM ping-pong FBOs after each bake while keeping the generator's
- * compiled filter materials warm until the pool owner disposes it.
- */
-function createSkyEnvironmentBaker(renderer: THREE.WebGLRenderer): ThreeSkyEnvironmentBaker {
-  let cube: THREE.WebGLCubeRenderTarget | null = null;
-  let camera: THREE.CubeCamera | null = null;
-  let pmrem: THREE.PMREMGenerator | null = null;
-  return {
-    bake(scene: THREE.Scene): THREE.WebGLRenderTarget {
-      if (!cube || !camera || !pmrem) {
-        cube = new THREE.WebGLCubeRenderTarget(256, {
-          type: THREE.HalfFloatType,
-          colorSpace: THREE.LinearSRGBColorSpace,
-          depthBuffer: false,
-          minFilter: THREE.LinearFilter,
-          magFilter: THREE.LinearFilter,
-          generateMipmaps: false,
-        });
-        camera = new THREE.CubeCamera(0.1, 100, cube);
-        pmrem = new THREE.PMREMGenerator(renderer);
-      }
-      try {
-        camera.update(renderer, scene);
-        return pmrem.fromCubemap(cube.texture);
-      } finally {
-        cube.dispose();
-        (pmrem as PmremWithPingPong)._pingPongRenderTarget?.dispose();
-      }
-    },
-    dispose(): void {
-      pmrem?.dispose();
-      pmrem = null;
-      cube?.dispose();
-      cube = null;
-      camera = null;
-    },
-  };
+  private readonly cube = new THREE.WebGLCubeRenderTarget(256, {
+    type: THREE.HalfFloatType,
+    colorSpace: THREE.LinearSRGBColorSpace,
+    depthBuffer: false,
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+    generateMipmaps: false,
+  });
+  private readonly camera = new THREE.CubeCamera(0.1, 100, this.cube);
+  private atlas?: THREE.WebGLRenderTarget;
+
+  _compileMaterial(material: THREE.ShaderMaterial) {
+    const mesh = this._lodMeshes[0]!;
+    mesh.material = material;
+    this._renderer.compile(mesh, new THREE.OrthographicCamera());
+  }
+
+  prepare() {
+    if (!this._ggxMaterial) {
+      this._setSize(this.cube.width);
+      this.atlas = this._allocateTargets();
+      this.compileCubemapShader();
+      this._compileMaterial(this._ggxMaterial);
+    }
+    return [this._cubemapMaterial, this._ggxMaterial];
+  }
+
+  bake(scene: THREE.Scene) {
+    try {
+      this.camera.update(this._renderer, scene);
+      const result = this.fromCubemap(this.cube.texture, this.atlas);
+      this.atlas = undefined;
+      return result;
+    } finally {
+      // Retain the filter programs, release both scratch framebuffers.
+      this.cube.dispose();
+      this._pingPongRenderTarget?.dispose();
+    }
+  }
+
+  override dispose() {
+    this.atlas?.dispose();
+    this.cube.dispose();
+    super.dispose();
+  }
 }
 
 /** r185 `onBeforeCompile` / `customProgramCacheKey` chaining, PMREM, CSM and array textures. */
@@ -615,7 +627,7 @@ export const THREE_V185_MATERIAL_HOOKS: ThreeMaterialHookBridge = Object.freeze(
     cacheKey: THREE.Material.prototype.customProgramCacheKey,
   }),
   install: installProgramHook,
-  createSkyEnvironmentBaker,
+  createSkyEnvironmentBaker: (renderer: THREE.WebGLRenderer) => new SkyPmrem(renderer),
   createCsm,
   createArrayTexture,
 });

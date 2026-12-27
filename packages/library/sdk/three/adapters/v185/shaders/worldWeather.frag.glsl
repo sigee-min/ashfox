@@ -5,7 +5,6 @@ varying vec2 vCorner;
 varying vec3 vColor;
 varying float vAlpha;
 varying float vPhase;
-varying float vMode;
 
 #include <fog_pars_fragment>
 
@@ -44,7 +43,7 @@ void main() {
     // Preserve warm lantern-scattered vColor without washing it out with sky tint.
     float sat = length(vColor - vec3(dot(vColor, vec3(0.2126, 0.7152, 0.0722))));
     color = mix(mix(vColor, silver, 0.42) * litTint, vColor * 1.25, clamp(sat * 2.2, 0.0, 1.0)) * ashfoxWeatherGain(vCorner.y);
-  } else if (uMode >= 1.5 || vMode >= 1.5) {
+  } else if (uMode >= 1.5) {
     // Delicate ground-lying micro ripple ring (no thick cartoon donut).
     float r = length(vCorner);
     float ringPos = mix(0.25, 0.88, vPhase);

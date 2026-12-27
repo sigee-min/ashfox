@@ -26,6 +26,10 @@ type Surface = THREE.Material & {
   alphaMap?: THREE.Texture | null;
 };
 
+// Only entry requests a first draw. The pooled ID proxies can be reused
+// before link completion, so retain the original buffers through the mesh.
+export const entryIdDraws = new WeakMap<THREE.Object3D, Map<THREE.Material, THREE.Mesh>>();
+
 export class RegionalLinkError extends Error {}
 
 type RegionalProgram = {
@@ -121,7 +125,7 @@ function regionalPrimeScene(scene: THREE.Scene, shadow: THREE.WebGLRenderTarget)
 }
 
 /** Link completion need not mean that the driver has built a pipeline. Submit
- * one triangle with the real vertex buffers and the opaque pass's HDR/depth layout.
+ * one triangle with the real vertex buffers and the pass's color and depth formats.
  * Keep the host scene, shadow updates and temporal passes out of this draw. */
 function primeRegionalSurface(
   renderer: THREE.WebGLRenderer,
@@ -129,9 +133,10 @@ function primeRegionalSurface(
   camera: THREE.Camera,
   mesh: THREE.Mesh,
   target: THREE.WebGLRenderTarget,
+  material: THREE.Material,
 ) {
   stage.children.push(mesh);
-  const { geometry, frustumCulled } = mesh;
+  const { geometry, frustumCulled, material: original } = mesh;
   const { start, count } = geometry.drawRange;
   const instances = mesh instanceof THREE.InstancedMesh ? mesh : undefined;
   const size = instances?.count;
@@ -142,6 +147,7 @@ function primeRegionalSurface(
       renderer.setRenderTarget(target);
       geometry.setDrawRange(start, 3);
       if (instances) instances.count = 1;
+      mesh.material = material;
       mesh.frustumCulled = false;
       renderer.render(stage, camera);
     } finally {
@@ -149,6 +155,7 @@ function primeRegionalSurface(
       renderer.shadowMap.needsUpdate = needsUpdate;
       geometry.setDrawRange(start, count);
       if (instances) instances.count = size!;
+      mesh.material = original;
       mesh.frustumCulled = frustumCulled;
       stage.children.pop();
     }
@@ -161,7 +168,7 @@ class RegionalPrograms {
   private readonly target = new THREE.WebGLRenderTarget(1, 1);
   private batch = new Set<RegionalProgram>();
   private readonly firstDraw = new Map<RegionalProgram, () => void>();
-  private opaque?: THREE.WebGLRenderTarget;
+  private hdr?: THREE.WebGLRenderTarget;
   private shadow?: THREE.WebGLRenderTarget;
 
   prime(holder: THREE.Object3D, camera: THREE.Camera): void {
@@ -174,22 +181,47 @@ class RegionalPrograms {
       renderer.initRenderTarget(this.shadow);
     }
     const stage = regionalPrimeScene(scene, this.shadow);
-    holder.traverseVisible((mesh) => {
-      if (!(mesh instanceof THREE.Mesh)) return;
-      const { material } = mesh;
-      if (!(material instanceof THREE.MeshStandardMaterial) || material.transparent) return;
-      const { currentProgram } = renderer.properties.get(material) as {
-        currentProgram?: RegionalProgram;
-      };
-      if (!currentProgram || this.firstDraw.has(currentProgram)) return;
-      this.firstDraw.set(currentProgram, () => {
-        this.opaque ??= new THREE.WebGLRenderTarget(1, 1, {
-          type: THREE.HalfFloatType,
-          depthTexture: new THREE.DepthTexture(1, 1),
-        });
-        primeRegionalSurface(renderer, stage, camera, mesh, this.opaque);
-      });
+    this.hdr ??= new THREE.WebGLRenderTarget(1, 1, {
+      type: THREE.HalfFloatType,
+      depthTexture: new THREE.DepthTexture(1, 1),
     });
+    const shadowStage = regionalPrimeScene(scene, this.shadow);
+    shadowStage.fog = null;
+    entryIdDraws.set(holder, new Map());
+    holder.traverseVisible((mesh) => {
+      if (!(mesh instanceof THREE.Mesh) || Array.isArray(mesh.material)) return;
+      const { material } = mesh;
+      if (material instanceof THREE.MeshStandardMaterial)
+        this.schedule(stage, camera, mesh, material, this.hdr!);
+      if (renderer.shadowMap.enabled && mesh.castShadow && material.visible)
+        this.schedule(shadowStage, camera, mesh, this.depthOf(mesh, material), this.shadow!);
+    });
+  }
+
+  primeIds(holder: THREE.Object3D, camera: THREE.Camera) {
+    const draws = entryIdDraws.get(holder);
+    if (!draws) return;
+    entryIdDraws.delete(holder);
+    const stage = new THREE.Scene();
+    stage.matrixWorldAutoUpdate = false;
+    for (const [material, mesh] of draws)
+      this.schedule(stage, camera, mesh, material, this.shadow!);
+  }
+
+  private schedule(
+    stage: THREE.Scene,
+    camera: THREE.Camera,
+    mesh: THREE.Mesh,
+    material: THREE.Material,
+    target: THREE.WebGLRenderTarget,
+  ) {
+    const { currentProgram } = this.renderer.properties.get(material) as {
+      currentProgram?: RegionalProgram;
+    };
+    if (!currentProgram || this.firstDraw.has(currentProgram)) return;
+    this.firstDraw.set(currentProgram, () =>
+      primeRegionalSurface(this.renderer, stage, camera, mesh, target, material),
+    );
   }
 
   constructor(
@@ -305,7 +337,7 @@ class RegionalPrograms {
     for (const depth of this.depths.values()) depth.dispose();
     this.firstDraw.clear();
     this.shadow?.dispose();
-    this.opaque?.dispose();
+    this.hdr?.dispose();
     this.target.dispose();
   }
 

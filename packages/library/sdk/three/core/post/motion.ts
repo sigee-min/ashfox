@@ -2,6 +2,7 @@
  * Per-object, instanced, and skinned motion tracking plus object-ID disocclusion resolution.
  */
 import * as THREE from 'three';
+import { entryIdDraws } from '../regionalPrograms';
 import { regionalNormal } from '../regionalNormal';
 import objectMotionGlsl from '../../adapters/v185/shaders/objectMotion.glsl';
 import { parseGlslSections } from '../glslSections';
@@ -682,11 +683,13 @@ export class PostMotionPass {
       skins = 0;
     children.length = 0;
     try {
+      const draws = entryIdDraws.get(holder);
       holder.traverse((mesh) => {
         if (!(mesh instanceof THREE.Mesh)) return;
         const src = this.primaryMaterial(mesh);
         if (!src) return;
         const { idMat } = this.getOrCreateProxy(mesh, src);
+        draws?.set(idMat, mesh);
         const next = this.acquireIdProxy(mesh, idMat, rigid, instances, skins);
         rigid = next.rigidIdx;
         instances = next.instIdx;
