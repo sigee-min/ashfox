@@ -363,7 +363,7 @@ pub(super) fn action(world: &mut World, id: Entity, next: Option<EntityAction>) 
             };
             actor.play(&a.clip, options, &cache, &mut player)
         } else {
-            actor.stop_layer(ActorLayer::Full, 0., &mut player)
+            actor.stop_layer(ActorLayer::FULL, 0., &mut player)
         };
         if result.is_ok() {
             pose.action = next;

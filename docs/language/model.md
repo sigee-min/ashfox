@@ -300,13 +300,17 @@ Declare what each joint does with `role`. Use `role = hips;` for the pelvis and
 `upper_limb`, `lower_limb` or `end_limb` for limb segments. Set `limb` to `arm`,
 `leg`, `wing` or `tentacle` and supply `side = left;` or `side = right;`. For
 four-legged rigs, distinguish the two pairs with `pair = front;` or `pair = back;`.
-On the root, `locomotion = biped;` enables proportion retargeting and
-`locomotion = quadruped;` enables quadruped gait checks. A held joint uses
+To retarget proportions, write `skeleton Short : Rig from Reference { ... }`.
+Both skeletons implement the same contract. The reference supplies the original
+hip height and arm and leg chain lengths. Each skeleton still binds its own joints.
+On the root, `locomotion = quadruped;` enables quadruped gait checks. A held joint uses
 `role = prop; attachment = held;`.
 
 Use `role = grip;` or `role = armor;` for equipment. Use `role = effect;` for
-an effect origin and `role = support;` for the moving `offhand_grip` socket of a
-two-handed item. Only equipment sockets accept attachments. Armour metadata
+an effect origin and `role = support;` for the moving target socket of a
+two-handed item. On a grip socket, `chain = arm_r; assist = off_hand;` names the
+ordered chain and the grip socket that follows the equipped item. Bind the other
+socket to its own chain, for example `chain = arm_l;`. Only equipment sockets accept attachments. Armour metadata
 names a slot declared by the host rig. For a standalone item, place a
 `WeaponGripAnchor` from `std/core/hook/combat` at the main grip. Its nonzero
 `normal` points along local +Z, opposite the forward direction. Mark the solid

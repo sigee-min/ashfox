@@ -25,6 +25,9 @@ import {
 import {
   evaluateStructureQuality,
   openRegionalWorld,
+  buildBlockHost,
+  type RegionalWrite,
+  type OpenBlockHost,
   writeRegional,
   type RegionalContext,
   type RegionalPool,
@@ -60,7 +63,7 @@ import {
   type RegionalTileReply,
   type RegionalTileTask,
 } from './regionalTileTask';
-import { assertSnapshot } from './snapshot';
+import { assertSnapshot, readSnapshot } from './snapshot';
 import { loadLibraryCatalog } from './stdlib';
 import {
   assertNotAborted,
@@ -145,11 +148,9 @@ interface Publication {
   readonly check?: (warnings: Warnings) => void;
 }
 
-/** Lays a world out and publishes it under `root`. */
-const publishWorld = async (
-  root: string,
+const prepareWorld = async (
   world: RegionalWorld,
-  { delivered, cache, jobs, signal, check }: Publication,
+  { delivered, cache, jobs, signal }: Publication,
 ) => {
   await waitForMeshoptEncoder();
   assertNotAborted(signal);
@@ -175,7 +176,7 @@ const publishWorld = async (
     if (!model) built.set(key, (model = regionalModel(work, object, delivered.has(file), actions)));
     return model;
   };
-  const outputs = writeRegional({
+  const write: RegionalWrite = {
     input,
     plan,
     surfaces,
@@ -190,7 +191,44 @@ const publishWorld = async (
     poolOf: (context, inline) =>
       cachedTiles(work, context, jobs > 1 ? tilePool(jobs, signal)(context) : inline),
     signal,
+  };
+  return { write, objectOf, encoder, work };
+};
+
+export const openBlockHost: typeof OpenBlockHost = async (file, options = {}) => {
+  if (!file.endsWith('.ashfox')) throw new Error('Select one authored world file');
+  const { epoch = 1, bytes = 64 * 1024 * 1024, signal, expectedGeneration } = options;
+  if (![epoch, bytes].every((n) => Number.isSafeInteger(n) && n > 0))
+    throw new Error('Invalid host bounds');
+  const snapshot = readSnapshot(file);
+  const { world } = snapshotWorld(snapshot);
+  const cache = createDiskCache(snapshot.root, 'memory', { noCache: true });
+  const { write, objectOf, encoder } = await prepareWorld(world, {
+    delivered: new Set(),
+    cache,
+    jobs: 1,
+    signal,
   });
+  try {
+    const build = buildBlockHost(write, (id) => objectOf(id).object);
+    for await (const _output of build.outputs) signal?.throwIfAborted();
+    assertSnapshot(snapshot);
+    const host = await build.open(world.name, epoch, bytes);
+    if (expectedGeneration !== undefined && host.state.revision.baseDigest !== expectedGeneration)
+      throw new Error('Unexpected world generation');
+    signal?.throwIfAborted();
+    return host;
+  } finally {
+    await encoder.close();
+  }
+};
+
+/** Lays a world out and publishes it under `root`. */
+const publishWorld = async (root: string, world: RegionalWorld, options: Publication) => {
+  const { cache, jobs, signal, check } = options;
+  const { write, encoder, work } = await prepareWorld(world, options);
+  const { plan } = write;
+  const outputs = writeRegional(write);
   let report: RegionalReport | undefined;
   const checked = async function* () {
     report = yield* outputs;
@@ -275,6 +313,11 @@ export const regionalSourceOf = (
   evaluateStructureAudit: evaluateStructureQuality,
 });
 
+const snapshotWorld = (snapshot: Snapshot, settings?: NodeBuildOptions['settings']) => {
+  const entryPath = path.relative(snapshot.root, snapshot.input).split(path.sep).join('/');
+  return { entryPath, world: openRegionalWorld(regionalSourceOf(snapshot, entryPath, settings)) };
+};
+
 export const buildRegionalWorld = async (
   snapshot: Snapshot,
   toolchain: string,
@@ -283,8 +326,7 @@ export const buildRegionalWorld = async (
   /** Refuses the build for what its plan warns of, before the generation is named. */
   accept?: (warnings: Warnings) => void,
 ): Promise<RegionalBuildResult> => {
-  const entryPath = path.relative(snapshot.root, snapshot.input).split(path.sep).join('/');
-  const world = openRegionalWorld(regionalSourceOf(snapshot, entryPath, options?.settings));
+  const { entryPath, world } = snapshotWorld(snapshot, options?.settings);
   const { name } = world;
   const output = `${snapshot.config.build.directory}/worlds/${name}`;
   const root = contained(snapshot.root, output);

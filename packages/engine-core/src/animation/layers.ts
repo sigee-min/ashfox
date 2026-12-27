@@ -157,6 +157,7 @@ export const deriveGaitRigMetrics = (rig: RigSpec) => {
   }
   const restWorld = computeWorldTransforms(rigIndex, restPose);
   let sumLen = 0;
+  let reference = 0;
   let sumHipX = 0;
   let sumHipH = 0;
   let minTotal = Infinity;
@@ -170,6 +171,7 @@ export const deriveGaitRigMetrics = (rig: RigSpec) => {
     const lLen = length3(end.restPosition);
     const total = uLen + lLen;
     sumLen += total;
+    reference += ik.referenceLength ?? total;
     minTotal = Math.min(minTotal, total);
     maxDiff = Math.max(maxDiff, Math.abs(uLen - lLen));
     const upperPos = restWorld.get(upper.id)?.pos;
@@ -180,6 +182,7 @@ export const deriveGaitRigMetrics = (rig: RigSpec) => {
   if (!Number.isFinite(minTotal)) return undefined;
   return {
     legLength: sumLen / legs.length,
+    legScale: sumLen / reference,
     hipHalfWidth: sumHipX / legs.length,
     maxReach: minTotal,
     minReach: maxDiff,
@@ -190,9 +193,9 @@ export const deriveGaitRigMetrics = (rig: RigSpec) => {
 const resolveOptionalGaitMetrics = (clip: ClipSpec) =>
   clip.layers.some((l) => l.gait) ? deriveGaitRigMetrics(clip.rig) : undefined;
 
-// Look a quarter-cycle into a turn, split across the torso and head.
+// Look a quarter-cycle into a turn, on the torso and authored look joints.
 const turnLook = (gait: LayerSpec['gait'], joint: RigJoint) => {
-  if (!gait?.turn || (joint.id !== gait.joints.torso && joint.role !== 'head')) return;
+  if (!gait?.turn || (joint.id !== gait.joints.torso && !joint.lookWeight)) return;
   return quatFromAxisAngle([0, 1, 0], (gait.turn * Math.PI) / 180 / 8);
 };
 
@@ -284,7 +287,7 @@ export const resolveLimbConstraints = (
       weight: layer.weight,
       windows,
       bodyId:
-        layer.spec.gait?.kind === 'indexed'
+        layer.spec.gait?.profile.operation === 'indexed'
           ? (layer.spec.gait.joints.pelvis ?? undefined)
           : undefined,
       trajectory: layer.gait.trajectory,

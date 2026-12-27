@@ -65,7 +65,6 @@ export {
   ANIM_CULL_DISTANCE,
   DEFAULT_LOD_DISTANCES,
   EQUIP_ALIGNMENT_ANCHORS,
-  OFFHAND_IK_GRIP_ANCHOR,
   type AshfoxActorHost,
   type AshfoxAtmosphereHost,
   type AshfoxLodPolicy,

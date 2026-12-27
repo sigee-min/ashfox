@@ -30,12 +30,12 @@ pub mod gameplay;
 /// Synchronized direct and posed impact playback.
 pub mod impact;
 pub use gameplay::SpatialReader;
-pub use gameplay::control::*;
 pub use gameplay::combat::*;
+pub use gameplay::control::*;
 pub use gameplay::delta::*;
 pub use gameplay::edits::*;
-pub use gameplay::mount::*;
 pub use gameplay::interact::*;
+pub use gameplay::mount::*;
 pub use gameplay::navigation::*;
 pub use gameplay::view::*;
 
@@ -56,8 +56,8 @@ pub use ashfox_bevy_animation::{
     ActorLayer, ActorLifecycleState, AshfoxAnimationActor, AshfoxAnimationCue,
     AshfoxAnimationPlugin, AshfoxGraphCache, AshfoxSocketAttachment, AshfoxSocketMap, ClipSpec,
     CueAuthority, CueEdge, CueKind, CuePayload, CuePosition, CueReason, CueRecord, CueSemantic,
-    CueValue, GraphCacheKey, JointDef, JointRole, LimbKind, MotionPurpose, PlayOptions,
-    SharedActorGraph, SkeletonSchema, shared_actor_graph_handle,
+    CueValue, GraphCacheKey, JointDef, JointRole, LimbKind, MotionPurpose, PlayOptions, PoseBlend,
+    PoseMask, SharedActorGraph, SkeletonSchema, shared_actor_graph_handle,
 };
 #[cfg(feature = "client")]
 pub use ashfox_bevy_streaming::regional::AshfoxRegionalLook;

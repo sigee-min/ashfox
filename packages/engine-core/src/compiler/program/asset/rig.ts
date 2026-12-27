@@ -28,12 +28,12 @@ import {
 import { IkConstraintError } from '../../../animation/ik';
 import { buildRigJointIndex, computeWorldTransforms } from '../../../animation/rigIndex';
 import { evaluateFootLockGates, type FootLockGateSpec } from '../../../audit/model/motionGates';
-import { retargetHumanoidClip } from '../../../animation/retarget';
+import { bindRetarget } from '../../../animation/retarget';
 import { MotionBakeBudgetError } from '../../../animation/schedule';
 import { MotionTimingError } from '../../../animation/timing';
 import { deepFreeze, freeze } from '../../../immutable';
 import type { EntityId, Vec3 } from '../../../model/identity';
-import { jointBinding, jointLayer } from '../../../model/joint';
+import { jointBinding } from '../../../model/joint';
 import {
   TRANSFORM_CHANNELS,
   type AnimationClip,
@@ -50,6 +50,7 @@ import {
   ASSET_BUDGET,
   compareDiagnostics,
   exactCompare,
+  fractionToFloat,
   lowerAssetFrameToBoneTransform,
   nullRecord,
   type AssetExactFrame,
@@ -85,6 +86,7 @@ const MOTION_FPS_BOUNDARY: CanonicalBoundary = freeze({
 const CHANNEL_UNITS = { position: 'unit', rotation: 'degree', scale: 'ratio' } as const;
 
 interface RigMotionCtx {
+  readonly retarget?: ReturnType<typeof bindRetarget>;
   readonly rig: TypedRigContract;
   readonly seenIds: Map<string, string>;
   readonly diagnostics: AssetDiagnostic[];
@@ -306,8 +308,8 @@ const lowerBones = (
       id: id as EntityId,
       kind: 'bone',
       ...jointBinding(joint),
-      layer: jointLayer(joint),
-      ...(joint.limits && (joint.aimWeight || joint.limb === 'arm') && { limits: joint.limits }),
+      ...(parentId === null && rig.masks.length && { masks: rig.masks }),
+      ...(joint.limits && { limits: joint.limits }),
       name: id,
       parentId: parentId as EntityId | null,
       transform,
@@ -566,6 +568,7 @@ const buildRigSpec = (
     .filter((ik) => candidates.has(ik.id))
     .map((ik) => ({
       id: ik.id,
+      referenceLength: rig.referenceLengths?.[ik.id],
       chain: ik.chain,
       endEffectorId: ik.endEffector,
       pole: ik.pole,
@@ -787,9 +790,7 @@ const finalizeMotionClip = (
 ): AnimationClip | null => {
   try {
     const hasGait = motion.layers.some((l) => l.gait !== null && l.weight > 0);
-    const finalClip = retargetHumanoidClip(clip, bones, {
-      skipPelvis: motion.iks.length > 0 || hasGait,
-    });
+    const finalClip = c.retarget?.(clip, motion.iks.length > 0 || hasGait) ?? clip;
     verifyFinalFootLockGates(c, bones, motion, finalClip);
     return c.diagnostics.length === initialDiagnostics ? finalClip : null;
   } catch (error) {
@@ -1009,6 +1010,45 @@ export const lowerAssetRigAndMotions = (
   const rigPath = hir.modules[rig.symbol.modulePath]?.path ?? hir.rootPath;
   try {
     const plan = lowerBones(rig, skeleton, ir.boneLayouts, rigPath, diagnostics);
+    const reference = skeleton.reference && hir.skeletons[skeleton.reference.key];
+    const offset = (frame: AssetExactFrame): Vec3 => [
+      fractionToFloat(frame.origin[0]),
+      fractionToFloat(frame.origin[1]),
+      fractionToFloat(frame.origin[2]),
+    ];
+    if (
+      reference &&
+      (reference.rig.symbol.key !== rig.symbol.key ||
+        reference.reference ||
+        plan.bones.some((b) => !reference.binds[b.id]))
+    )
+      throw new Error(
+        'Retargeting requires an independent reference skeleton covering the same rig.',
+      );
+    const retarget =
+      reference &&
+      bindRetarget(
+        plan.bones.map(({ id, limb, role }) => ({
+          id,
+          limb,
+          role,
+          offset: offset(skeleton.binds[id]!),
+          reference: offset(reference.binds[id]!),
+        })),
+        Object.values(rig.chains).map((chain) => chain.joints),
+      );
+    const boundRig = reference
+      ? {
+          ...rig,
+          referenceLengths: Object.fromEntries(
+            Object.values(rig.ikLimbs).map((ik) => [
+              ik.id,
+              Math.hypot(...offset(reference.binds[ik.chain[1]]!)) +
+                Math.hypot(...offset(reference.binds[ik.endEffector]!)),
+            ]),
+          ),
+        }
+      : rig;
     const seenIds = new Map<string, string>();
     const clips: AnimationClip[] = [];
     const byClip = nullRecord<string[]>();
@@ -1018,7 +1058,8 @@ export const lowerAssetRigAndMotions = (
     for (const motion of [...ir.motions].sort((a, b) => compareText(a.symbol.key, b.symbol.key))) {
       const clip = lowerSingleMotion(
         {
-          rig,
+          rig: boundRig,
+          retarget,
           seenIds,
           diagnostics,
           loc: { path: motion.sourcePath, span: motion.span },

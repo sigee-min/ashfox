@@ -32,7 +32,6 @@ import { encodeAtlasPng } from '../../src/export/targets/gltf/material/atlasPack
 import { crc32 } from '@ashfox/internal-contracts';
 import { DEFAULT_ASHFOX_SETTINGS } from '../../src/settings';
 import { bakeProceduralSurface } from '../../src/textures/procedural/noise';
-import { bakeSurfaceTexture } from '../../src/textures/surface/kernel';
 import { tileSurfaceNormals, type TileSurface } from '../../src/textures/surface/normals';
 import { wrapIdx } from '../../src/textures/surface/materials/shared';
 import { surfaceSampler } from '../../src/textures/surface/surfaceField';
@@ -196,7 +195,7 @@ const makeTestTile = (size: number, height: Float32Array, normals?: Float32Array
   const normPng = decodePngBytesRgba(atlas.normalPng.bytes)!;
   const colSet = new Set<number>();
   const rowSet = new Set<number>();
-  const brickBasin = bakeSurfaceTexture(brickRecord.recipe.value, 128).basinPotential;
+  const brickBasin = bakePbrSurfaceTile(brickRecord.recipe.value, 128).basinPotential;
   assert.deepEqual([basePng.width, basePng.height], [128, 128]);
   for (let i = 0; i < basePng.width; i++) {
     const ci = i * 4;
@@ -219,7 +218,7 @@ const makeTestTile = (size: number, height: Float32Array, normals?: Float32Array
   const checkAuthoredRoughness = (id: string) => {
     const recipe = findRecipe(id);
     const raw = surfaceSampler(recipe, DEFAULT_ASHFOX_SETTINGS.blocks, 128);
-    const baked = bakeSurfaceTexture(recipe, 128);
+    const baked = bakePbrSurfaceTile(recipe, 128);
     let maxErr = 0;
     let minR = 1;
     let maxR = 0;

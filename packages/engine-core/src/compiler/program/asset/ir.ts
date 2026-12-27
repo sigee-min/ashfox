@@ -433,6 +433,8 @@ export type TypedSocketContract = Readonly<{
   span: SourceSpan;
 }>;
 export type TypedRigSocket = Readonly<{
+  chain?: string;
+  assist?: string;
   contract: AssetSymbolId;
   joint: string;
   capacity: 'one' | 'many';
@@ -440,6 +442,9 @@ export type TypedRigSocket = Readonly<{
   span: SourceSpan;
 }>;
 export type TypedRigContract = Readonly<{
+  profiles: Readonly<Record<string, GaitSpec['profile']>>;
+  referenceLengths?: Readonly<Record<string, number>>;
+  masks: NonNullable<JointBinding['masks']>;
   symbol: AssetSymbolId;
   frame: TypedFrame;
   handedness: 'right' | 'left';
@@ -466,6 +471,7 @@ export type TypedRigContract = Readonly<{
   span: SourceSpan;
 }>;
 export type TypedSkeleton = Readonly<{
+  reference?: AssetSymbolId;
   symbol: AssetSymbolId;
   rig: TypedRigContract;
   binds: Readonly<Record<string, TypedFrame>>;

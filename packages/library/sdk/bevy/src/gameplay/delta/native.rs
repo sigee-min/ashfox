@@ -25,7 +25,7 @@ fn read_entity(world: &World, id: Entity, asset: String) -> Check<DeltaEntity> {
         Some(DeltaAction {
             clip: a.clip.clone(),
             priority: a.priority,
-            looping: actor.layer_state(ActorLayer::Full).looping,
+            looping: actor.layer_state(ActorLayer::FULL).looping,
             extract_travel: a.extract_travel,
             interruptible: a.interruptible,
             time,
@@ -229,7 +229,7 @@ impl DeltaBindings {
                 .query::<(&mut AshfoxAnimationActor, &mut AnimationPlayer)>()
                 .get_mut(world, id)
                 .map_err(|_| Invalid)?;
-            require(actor.layer_state(ActorLayer::Full).clip.as_ref() == Some(&a.clip))?;
+            require(actor.layer_state(ActorLayer::FULL).clip.as_ref() == Some(&a.clip))?;
             let generation = actor
                 .resume_position(
                     (a.time, a.cycle, a.consumed.try_into().map_err(|_| Invalid)?),

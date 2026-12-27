@@ -80,6 +80,8 @@ export interface AssetSocketContractDecl {
 }
 
 export interface AssetSocketDecl {
+  readonly chain?: string;
+  readonly assist?: string;
   readonly kind: 'socket';
   readonly id: string;
   readonly contract: AssetQualifiedName;
@@ -90,6 +92,15 @@ export interface AssetSocketDecl {
 }
 
 export interface AssetRigContractDecl {
+  readonly profiles: readonly {
+    id: string;
+    source: string;
+    properties: readonly AssetPropertyDecl[];
+    span: SourceSpan;
+  }[];
+  readonly masks: readonly (import('../../../../../library/sdk/language/poseBindings').PoseMask & {
+    readonly span: SourceSpan;
+  })[];
   readonly kind: 'rig-contract';
   readonly exported: boolean;
   readonly id: string;
@@ -116,6 +127,7 @@ export interface AssetSkeletonDecl {
   readonly exported: boolean;
   readonly id: string;
   readonly implements: AssetQualifiedName;
+  readonly reference?: AssetQualifiedName;
   readonly binds: readonly AssetBindDecl[];
   readonly span: SourceSpan;
 }

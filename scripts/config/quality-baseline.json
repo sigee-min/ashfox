@@ -58,9 +58,6 @@
     "packages/engine-core/src/animation/deathSprawl.ts::computeLiftRotation": {
       "cognitive": 31
     },
-    "packages/engine-core/src/animation/gait.ts::compileGait": {
-      "cognitive": 26
-    },
     "packages/engine-core/src/animation/layerSample.ts::prepareJointTrackSamplers": {
       "cognitive": 31
     },
@@ -368,8 +365,8 @@
       "cognitive": 28
     },
     "packages/library/sdk/three/core/actor.ts::createActorInstance": {
-      "lines": 430,
-      "cognitive": 166
+      "lines": 422,
+      "cognitive": 162
     },
     "packages/library/sdk/three/core/assets.ts::createTemplateCache": {
       "cognitive": 30

@@ -113,11 +113,7 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     cl.add_curve_to_target(target, curve);
     let handle = a.world_mut().resource_mut::<Assets<_>>().add(cl);
     let j = J::new;
-    let jts = vec![
-        j("r", Root, None, ActorLayer::Base),
-        j("p", Hips, None, ActorLayer::Base),
-        j("l", U, Some(Leg), ActorLayer::Base),
-    ];
+    let jts = vec![j("r", Root, None), j("p", Hips, None), j("l", U, Some(Leg))];
     let mut c = ClipSpec {
         travel: None,
         id: "track".into(),

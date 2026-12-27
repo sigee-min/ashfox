@@ -131,7 +131,7 @@ let entity = spawn_gltf_instance(
 
 - `spawn_gltf_instance` loads `GltfAssetLabel::Scene(index).from_asset(path)` into `WorldAssetRoot`, tracks `AssetKey -> Entity` in `AshfoxInstanceMap`, and emits `AshfoxInstanceReady`.
 - Replacing an existing `AssetKey` despawns the previous entity safely using monotonic owner tokens.
-- `AshfoxAnimationPlugin` shares `AnimationGraph` handles through `AshfoxGraphCache`, supports `ActorLayer::{Base, Upper, Full}`, emits `AshfoxAnimationCue`, and syncs sockets in `AshfoxSet::SocketSync`.
+- `AshfoxAnimationPlugin` shares `AnimationGraph` handles through `AshfoxGraphCache`, supports `SkeletonSchema::layer`, emits `AshfoxAnimationCue`, and syncs sockets in `AshfoxSet::SocketSync`.
 - `AshfoxChangeQueue` deduplicates `(generation, key, label)` changes and emits `AshfoxChangeDispatched` once in `AshfoxSet::SpawnBudget`.
 
 ## Play the Harbor session

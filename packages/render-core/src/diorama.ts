@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-import { bakeSurfaceTexture, type StructureProduct } from '@ashfox/engine-core';
+import { rasterSurfaceAtlas, type StructureProduct } from '@ashfox/engine-core';
 import type { SurfaceClassId } from '../../../packages/library/sdk/spec/surface';
 import { bindWorldRootPom } from '../../../packages/library/sdk/three/adapters/v185';
 
@@ -11,73 +11,6 @@ const FACING_DELTA: Readonly<Record<CardinalFacing, readonly [number, number]>> 
   south: [0, 1],
   east: [1, 0],
   west: [-1, 0],
-};
-
-const toByte = (value: number): number => Math.max(0, Math.min(255, Math.round(value * 255)));
-
-const configureSurfaceTexture = (
-  texture: THREE.DataTexture,
-  colorSpace: THREE.ColorSpace,
-): THREE.DataTexture => {
-  texture.colorSpace = colorSpace;
-  texture.generateMipmaps = true;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.anisotropy = 4;
-  texture.needsUpdate = true;
-  return texture;
-};
-
-const buildOrmhBytes = (surface: ReturnType<typeof bakeSurfaceTexture>): Uint8Array => {
-  const count = surface.size * surface.size;
-  if (surface.roughness.length !== count) {
-    throw new Error('Diorama surface roughness length mismatch');
-  }
-  const ormh = new Uint8Array(count * 4);
-  const metalByte = toByte(surface.metallic);
-  const invRelief = surface.reliefDepthM > 0 ? 1 / surface.reliefDepthM : 0;
-  for (let i = 0; i < count; i += 1) {
-    const rough = surface.roughness[i];
-    if (rough === undefined || !Number.isFinite(rough)) {
-      throw new Error(`Diorama surface roughness missing at texel ${i}`);
-    }
-    ormh[i * 4] = toByte(surface.ao[i] ?? 1);
-    ormh[i * 4 + 1] = toByte(rough);
-    ormh[i * 4 + 2] = metalByte;
-    ormh[i * 4 + 3] = toByte(invRelief > 0 ? (surface.height[i] ?? 0) * invRelief : 0.5);
-  }
-  return ormh;
-};
-
-const buildSobelNormalBytes = (surface: ReturnType<typeof bakeSurfaceTexture>): Uint8Array => {
-  const size = surface.size;
-  const norms = new Uint8Array(size * size * 4);
-  const h = surface.height;
-  const at = (x: number, y: number): number =>
-    h[(((y % size) + size) % size) * size + (((x % size) + size) % size)] ?? 0;
-  const scale = size;
-  for (let y = 0; y < size; y += 1) {
-    for (let x = 0; x < size; x += 1) {
-      const hUL = at(x - 1, y - 1);
-      const hU = at(x, y - 1);
-      const hUR = at(x + 1, y - 1);
-      const hL = at(x - 1, y);
-      const hR = at(x + 1, y);
-      const hDL = at(x - 1, y + 1);
-      const hD = at(x, y + 1);
-      const hDR = at(x + 1, y + 1);
-      const nx = (-(hUR + 2 * hR + hDR - hUL - 2 * hL - hDL) / 8) * scale;
-      const ny = ((hDL + 2 * hD + hDR - hUL - 2 * hU - hUR) / 8) * scale;
-      const len = Math.hypot(nx, ny, 1);
-      const idx = (y * size + x) * 4;
-      norms[idx] = toByte((nx / len) * 0.5 + 0.5);
-      norms[idx + 1] = toByte((ny / len) * 0.5 + 0.5);
-      norms[idx + 2] = toByte((1 / len) * 0.5 + 0.5);
-      norms[idx + 3] = 255;
-    }
-  }
-  return norms;
 };
 
 const resolveDioramaSurfaceClass = (
@@ -97,34 +30,33 @@ const createSurfaceMaterial = (
 ): THREE.MeshStandardMaterial => {
   const record = surfaces.find((r) => r.value.tiles.includes(tileName));
   if (!record) throw new Error('Missing diorama surface ' + tileName);
-  const surface = bakeSurfaceTexture(record.recipe.value, 128);
-  const map = configureSurfaceTexture(
-    new THREE.DataTexture(surface.rgba, surface.size, surface.size, THREE.RGBAFormat),
-    THREE.SRGBColorSpace,
-  );
-  const roughnessMap = configureSurfaceTexture(
-    new THREE.DataTexture(buildOrmhBytes(surface), surface.size, surface.size, THREE.RGBAFormat),
-    THREE.NoColorSpace,
-  );
-  const normalMap = configureSurfaceTexture(
-    new THREE.DataTexture(
-      buildSobelNormalBytes(surface),
-      surface.size,
-      surface.size,
-      THREE.RGBAFormat,
-    ),
-    THREE.NoColorSpace,
-  );
-  const mat = new THREE.MeshStandardMaterial({
+  // One gutterless page per tile keeps the repeating metre UVs identical across all planes.
+  const { spec, base, mr, normal } = rasterSurfaceAtlas([record]);
+  const upload = (bytes: Uint8Array, colorSpace: THREE.ColorSpace = THREE.NoColorSpace) => {
+    const texture = new THREE.DataTexture(bytes, spec.width, spec.height);
+    texture.colorSpace = colorSpace;
+    texture.generateMipmaps = true;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.anisotropy = 4;
+    texture.needsUpdate = true;
+    disposables.push(() => texture.dispose());
+    return texture;
+  };
+  const ormh = upload(mr);
+  const mat = new THREE.MeshPhysicalMaterial({
     color: tint,
-    map,
-    roughnessMap,
-    normalMap,
-    roughness: 1,
-    metalness: 0.02,
+    map: upload(base, THREE.SRGBColorSpace),
+    roughnessMap: ormh,
+    metalnessMap: ormh,
+    aoMap: ormh,
+    metalness: 1,
+    normalMap: upload(normal),
+    // Match the shared material's OpenGL +Y convention on meshes without tangents.
+    normalScale: new THREE.Vector2(1, -1),
   });
-  const pomDepthM = Math.min(0.05, Math.max(0.001, surface.reliefDepthM));
-  mat.userData.pomDepthM = pomDepthM;
+  mat.userData.pomDepthM = record.value.relief_depth ?? record.recipe.value.relief;
   mat.userData.ashfoxTerrainArray = {
     layers: [
       {
@@ -137,12 +69,7 @@ const createSurfaceMaterial = (
     ],
     rects: [[0, 0, 1, 1]],
   };
-  disposables.push(() => {
-    map.dispose();
-    roughnessMap.dispose();
-    normalMap.dispose();
-    mat.dispose();
-  });
+  disposables.push(() => mat.dispose());
   return mat;
 };
 

@@ -100,6 +100,7 @@ const readJoint = (reader: AssetReader): AssetJointDecl => {
     locomotion,
     attachment,
     aim_weight: aimWeight,
+    look_weight: lookWeight,
   } = readFields(reader, schemas.joint, values, id.span);
   const mirrorValue = propertyValue(values, 'mirror');
   return Object.freeze({
@@ -115,6 +116,7 @@ const readJoint = (reader: AssetReader): AssetJointDecl => {
     locomotion,
     attachment,
     aimWeight,
+    lookWeight,
     frame,
     channels,
     mirror: optionalTarget(mirrorValue, id.span),
@@ -140,12 +142,12 @@ const readSocket = (reader: AssetReader): AssetSocketDecl => {
   reader.expect(':', 'Expected : and a socket contract.');
   const contract = reader.qualified('Expected socket contract name.');
   const { values, frame, close } = framedBlock(reader, 'rig contract socket');
-  const { joint: jointName, capacity = 'one' } = readFields(
-    reader,
-    schemas.socket,
-    values,
-    id.span,
-  );
+  const {
+    joint: jointName,
+    chain,
+    assist,
+    capacity = 'one',
+  } = readFields(reader, schemas.socket, values, id.span);
   const joint = qualifiedFromName(
     jointName ?? null,
     propertyValue(values, 'joint')?.span ?? id.span,
@@ -155,6 +157,8 @@ const readSocket = (reader: AssetReader): AssetSocketDecl => {
     id: id.value,
     contract,
     joint,
+    chain,
+    assist,
     capacity,
     frame,
     span: join(start.span, close.span),
@@ -237,7 +241,42 @@ const readAnchor = (reader: AssetReader): AssetAnchorDecl => {
   });
 };
 
+const readMask = (reader: AssetReader) => {
+  const start = reader.take();
+  const id = reader.id('Expected mask ID.');
+  const props = readProperties(reader, 'rig mask');
+  const {
+    joints = [],
+    priority = 0,
+    weight = 1,
+    mode = 'override',
+  } = readFields(reader, schemas.poseMask, props, id.span);
+  return {
+    id: id.value,
+    joints,
+    priority,
+    weight,
+    mode,
+    span: join(start.span, reader.prevSpan()),
+  };
+};
+const readProfile = (reader: AssetReader) => {
+  const start = reader.take();
+  const id = reader.id('Expected gait profile name.');
+  reader.expect(':', 'Expected profile source.');
+  const source = reader.id('Expected a gait profile.');
+  const properties = readProperties(reader, 'gait profile');
+  readFields(reader, schemas.gaitProfile, properties, id.span);
+  return {
+    id: id.value,
+    source: source.value,
+    properties,
+    span: join(start.span, reader.prevSpan()),
+  };
+};
 interface RigContractState {
+  readonly profiles: ReturnType<typeof readProfile>[];
+  readonly masks: ReturnType<typeof readMask>[];
   frame: AssetFrameDecl | null;
   readonly properties: AssetPropertyDecl[];
   readonly joints: AssetJointDecl[];
@@ -253,6 +292,8 @@ const readRigEntry = (reader: AssetReader, state: RigContractState): void => {
   else if (reader.checkWord('joint') || reader.checkWord('optional'))
     state.joints.push(readJoint(reader));
   else if (reader.checkWord('socket')) state.sockets.push(readSocket(reader));
+  else if (reader.checkWord('profile')) state.profiles.push(readProfile(reader));
+  else if (reader.checkWord('mask')) state.masks.push(readMask(reader));
   else if (reader.checkWord('chain')) state.chains.push(readChain(reader));
   else if (reader.checkWord('ik_limb')) state.ikLimbs.push(readIkLimb(reader));
   else if (reader.checkWord('anchor')) state.anchors.push(readAnchor(reader));
@@ -315,6 +356,8 @@ export const parseRigContract = (reader: AssetReader, exported: boolean): AssetR
   const state: RigContractState = {
     frame: null,
     properties: [],
+    profiles: [],
+    masks: [],
     joints: [],
     sockets: [],
     chains: [],
@@ -336,6 +379,8 @@ export const parseRigContract = (reader: AssetReader, exported: boolean): AssetR
         'duplicate-handedness',
       ).handedness ?? 'right',
     frame: state.frame,
+    profiles: state.profiles,
+    masks: state.masks,
     joints: Object.freeze(state.joints),
     sockets: Object.freeze(state.sockets),
     chains: Object.freeze(state.chains),
@@ -350,6 +395,11 @@ export const parseSkeleton = (reader: AssetReader, exported: boolean): AssetSkel
   const id = reader.id('Expected a skeleton name.');
   reader.expect(':', 'Skeletons require : <rig-contract>.');
   const implementsName = reader.qualified('Expected rig contract name.');
+  let reference: AssetQualifiedName | undefined;
+  if (reader.checkWord('from')) {
+    reader.take();
+    reference = reader.qualified('Expected a reference skeleton.');
+  }
   const binds: AssetBindDecl[] = [];
   const close = readBraced(reader, 'a skeleton', () => {
     if (reader.checkWord('bind')) binds.push(readBind(reader));
@@ -360,6 +410,7 @@ export const parseSkeleton = (reader: AssetReader, exported: boolean): AssetSkel
     exported,
     id: id.value,
     implements: implementsName,
+    reference,
     binds: Object.freeze(binds),
     span: join(start.span, close.span),
   });

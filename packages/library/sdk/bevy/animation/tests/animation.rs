@@ -1,5 +1,5 @@
 //! Bevy 0.20.1 masked layers, cue parity, sockets, and handle-sharing contract test.
-use ashfox_bevy_animation::{ActorLayer::*, JointRole::*, LimbKind::*, *};
+use ashfox_bevy_animation::{JointRole::*, LimbKind::*, *};
 use ashfox_bevy_foundation::{AssetKey, SocketId};
 use bevy::animation::{
     AnimatedBy, AnimationClip, AnimationPlayer, AnimationTargetId, animated_field,
@@ -81,35 +81,48 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
     let mut app = App::new();
     app.init_resource::<Time>().init_resource::<Log>();
     app.add_plugins((AssetPlugin::default(), AshfoxAnimationPlugin));
-    app.add_observer(|e: On<AshfoxAnimationCue>, mut l: ResMut<Log>| {
-        if e.cue.clip.as_ref() == "track_timeline" {
-            assert!(e.generation > 0 && e.instance != Entity::PLACEHOLDER);
-            let reason = e.reason.map(|r| format!(":{r:?}")).unwrap_or_default();
-            l.0.push(
-                format!("{}:{}:{:?}{reason}", e.cue.cycle, e.event_id, e.cue.edge).to_lowercase(),
-            );
-            return;
-        }
-        let s = ["base", "upper", "full"][e.layer as usize];
-        l.0.push(format!("{s}:{}:{}@{}", e.cue.cycle, e.name, e.time));
-    });
+    app.add_observer(
+        |e: On<AshfoxAnimationCue>,
+         mut l: ResMut<Log>,
+         q: Query<&A>,
+         graphs: Res<AshfoxGraphCache>| {
+            if e.cue.clip.as_ref() == "track_timeline" {
+                assert!(e.generation > 0 && e.instance != Entity::PLACEHOLDER);
+                let reason = e.reason.map(|r| format!(":{r:?}")).unwrap_or_default();
+                l.0.push(
+                    format!("{}:{}:{:?}{reason}", e.cue.cycle, e.event_id, e.cue.edge)
+                        .to_lowercase(),
+                );
+                return;
+            }
+            let s = graphs
+                .get(q.get(e.instance).unwrap().graph_key())
+                .unwrap()
+                .schema
+                .layer_name(e.layer)
+                .unwrap();
+            l.0.push(format!("{s}:{}:{}@{}", e.cue.cycle, e.name, e.time));
+        },
+    );
+    let mut root = JointDef::new("root", Root, None);
+    root.binding.masks = vec![
+        PoseMask::new("base", &["root", "pelvis", "left_leg"]),
+        PoseMask::new("upper", &["chest", "right_arm", "weapon", "fin"]),
+    ];
     let bi = SkeletonSchema::new(vec![
-        JointDef::new("root", Root, None, Base),
-        JointDef::new("pelvis", Hips, None, Base),
-        JointDef::new("left_leg", UpperLimb, Some(Leg), Base),
-        JointDef::new("chest", Chest, None, Upper),
-        JointDef::new("right_arm", UpperLimb, Some(Arm), Upper),
-        JointDef::new("weapon", Prop, None, Upper),
-        JointDef::new("fin", JointRole::Wing, None, Upper),
-        JointDef::new("tip", EndLimb, Some(Tentacle), Full),
+        root,
+        JointDef::new("pelvis", Hips, None),
+        JointDef::new("left_leg", UpperLimb, Some(Leg)),
+        JointDef::new("chest", Chest, None),
+        JointDef::new("right_arm", UpperLimb, Some(Arm)),
+        JointDef::new("weapon", Prop, None),
+        JointDef::new("fin", JointRole::Wing, None),
+        JointDef::new("tip", EndLimb, Some(Tentacle)),
     ])
     .unwrap();
-    assert!(bi.role_mask(Upper).contains("fin"));
-    assert!(
-        bi.validate_clip_targets("curl", &["tip".into()], Upper, None)
-            .is_err()
-    );
-    assert!(bi.role_mask(Full).contains("tip"));
+    let base = bi.layer("base").unwrap();
+    let upper = bi.layer("upper").unwrap();
+    let full = ActorLayer::FULL;
     // Shared rows (mirrored in packages/engine-core/tests/project/actorLayers.test.ts).
     let rows = "cut|1|0|action|pelvis|one@0.01,two@0.02;walk|1|1|stride|pelvis,left_leg|footstep_l@0.4,footstep_r@0.9;run|0.8|1|symmetric_stride|pelvis,left_leg|footstep_l@0.32,footstep_r@0.72;slash|0.7|0|action|chest,right_arm,weapon|hitstop@0.42,melee_slash@0.42;finish|0.6|0|collapse|pelvis,chest|collapse_end@0.5;bad_upper|0.5|0|action|left_leg|;timeline|1|1|stride|pelvis|;rep|0.7|0|action|chest|impact@0.42,impact@0.42;full_a|1|1|action|pelvis,chest|;full_b|1|1|action|pelvis,chest|";
     let fixture: Trace = serde_json::from_str(include_str!("../../../spec/timeline.json")).unwrap();
@@ -171,7 +184,7 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
             })
             .unwrap()
     };
-    let st = |w: &App| w.world().get::<A>(a).unwrap().layer_state(Base);
+    let st = |w: &App| w.world().get::<A>(a).unwrap().layer_state(base);
     let pl = |w: &mut App, n: &str, l, td, pm, wt| {
         let (nm, lp) = (n.trim_end_matches('+').to_owned(), n.ends_with('+'));
         let o = PlayOptions {
@@ -201,11 +214,11 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
         };
         w.world_mut().run_system_once(sys).unwrap()
     };
-    pl(&mut app, "cut", Full, 0., false, 1.).unwrap();
+    pl(&mut app, "cut", full, 0., false, 1.).unwrap();
     assert_eq!(step(&mut app, 0.01), "full:0:one@0.01");
     let cut = app.world().get::<A>(a).unwrap().action_position().unwrap();
     stop(&mut app);
-    pl(&mut app, "cut", Full, 0., false, 1.).unwrap();
+    pl(&mut app, "cut", full, 0., false, 1.).unwrap();
     app.world_mut()
         .run_system_once(move |mut q: AQ| {
             let (mut actor, mut player) = q.get_mut(a).unwrap();
@@ -214,13 +227,13 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
         .unwrap();
     assert_eq!(step(&mut app, 0.01), "full:0:two@0.02");
     stop(&mut app);
-    pl(&mut app, "walk", Base, 0.0, true, 1.0).unwrap();
+    pl(&mut app, "walk", base, 0.0, true, 1.0).unwrap();
     assert_eq!(step(&mut app, 0.5), "base:0:footstep_l@0.4");
     assert_eq!(
         app.world().get::<ChildOf>(bl).map(ChildOf::parent),
         Some(bone)
     );
-    pl(&mut app, "slash", Upper, 0.0, true, 1.0).unwrap();
+    pl(&mut app, "slash", upper, 0.0, true, 1.0).unwrap();
     assert!(
         app.world_mut()
             .get_mut::<A>(a)
@@ -237,15 +250,15 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
             && st(&app).cycle == 1
             && (st(&app).time - 0.05).abs() < 1e-4
     );
-    pl(&mut app, "run", Base, 0.2, true, 1.0).unwrap();
+    pl(&mut app, "run", base, 0.2, true, 1.0).unwrap();
     assert!((st(&app).time - 0.04).abs() < 1e-4 && step(&mut app, 0.1).is_empty());
     assert!(st(&app).outgoing_clip.as_deref() == Some("walk") && step(&mut app, 0.1).is_empty());
     let l7 = "base:0:footstep_l@0.32,base:0:footstep_r@0.72,base:1:footstep_l@0.32,base:1:footstep_r@0.72,base:2:footstep_l@0.32,base:2:footstep_r@0.72,base:3:footstep_l@0.32";
     assert!(st(&app).outgoing_clip.is_none() && step(&mut app, 2.5) == l7);
-    pl(&mut app, "walk", Base, 0.0, false, 1.0).unwrap();
+    pl(&mut app, "walk", base, 0.0, false, 1.0).unwrap();
     assert_eq!(st(&app).time, 0.0);
     stop(&mut app);
-    pl(&mut app, "timeline", Base, 0., false, 1.).unwrap();
+    pl(&mut app, "timeline", base, 0., false, 1.).unwrap();
     assert_eq!(step(&mut app, 0.25), "0:start:point,0:a:open");
     let mut motion = app
         .world_mut()
@@ -266,7 +279,7 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
             .join(" "),
         fixture.steps[2].2
     );
-    pl(&mut app, "timeline", Base, 0., false, 1.).unwrap();
+    pl(&mut app, "timeline", base, 0., false, 1.).unwrap();
     app.world_mut()
         .run_system_once(move |mut q: AQ| {
             let (mut actor, mut player) = q.get_mut(a).unwrap();
@@ -275,10 +288,10 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
         .unwrap();
     stop(&mut app);
     assert_eq!(step(&mut app, 0.), "2:b:close:interrupt");
-    pl(&mut app, "timeline", Base, 0., false, 1.).unwrap();
+    pl(&mut app, "timeline", base, 0., false, 1.).unwrap();
     for (op, value, expected) in fixture.steps {
         match op.as_str() {
-            "seek" => pl(&mut app, "seek", Base, value, false, 1.).unwrap(),
+            "seek" => pl(&mut app, "seek", base, value, false, 1.).unwrap(),
             "stop" => stop(&mut app),
             _ => {}
         }
@@ -292,7 +305,7 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
         assert!(actor.take_travel().is_none());
     }
     stop(&mut app);
-    pl(&mut app, "walk", Base, 0.0, false, 1.0).unwrap();
+    pl(&mut app, "walk", base, 0.0, false, 1.0).unwrap();
     assert_eq!(
         step(&mut app, 1.0),
         "base:0:footstep_l@0.4,base:0:footstep_r@0.9"
@@ -304,7 +317,7 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
         .crowd_cursor("walk")
         .unwrap();
     stop(&mut app);
-    pl(&mut app, "walk", Base, 0., false, 1.).unwrap();
+    pl(&mut app, "walk", base, 0., false, 1.).unwrap();
     app.world_mut()
         .run_system_once(move |mut q: AQ| {
             let (mut actor, mut player) = q.get_mut(a).unwrap();
@@ -320,7 +333,7 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
                 if e.cue.edge == CueEdge::Open {
                     let (mut actor, mut player) = q.get_mut(e.instance).unwrap();
                     let options = PlayOptions {
-                        layer: Base,
+                        layer: base,
                         phase_match: false,
                         ..Default::default()
                     };
@@ -329,7 +342,7 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
             },
         )
         .id();
-    pl(&mut app, "timeline", Base, 0., false, 1.).unwrap();
+    pl(&mut app, "timeline", base, 0., false, 1.).unwrap();
     assert_eq!(
         step(&mut app, 1.),
         "0:start:point,0:a:open,0:a:close:interrupt"
@@ -340,7 +353,7 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
     app.world_mut()
         .entity_mut(bl)
         .remove::<AshfoxSocketAttachment>();
-    pl(&mut app, "slash", Upper, 0., false, 1.).unwrap();
+    pl(&mut app, "slash", upper, 0., false, 1.).unwrap();
     assert_eq!(
         step(&mut app, 0.95),
         "base:0:footstep_l@0.4,upper:0:hitstop@0.42,upper:0:melee_slash@0.42,base:0:footstep_r@0.9"
@@ -350,7 +363,7 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
     for row in "slash|0|h;slash|1|h;slash+|1|h;rep|1|e".split(';') {
         let f: Vec<&str> = row.split('|').collect();
         stop(&mut app);
-        pl(&mut app, f[0], Upper, 0.0, false, 1.0).unwrap();
+        pl(&mut app, f[0], upper, 0.0, false, 1.0).unwrap();
         let (d1, d2) = [(0.43, 0.0), (pf, 0.43 - pf)][f[1].parse::<usize>().unwrap()];
         let exp = match f[2] {
             "e" => "upper:0:impact@0.42,upper:0:impact@0.42",
@@ -360,7 +373,7 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
     }
     let keep = st(&app);
     for dt in [0.0, -0.1, f32::NAN, f32::INFINITY, f32::MAX] {
-        pl(&mut app, "", Upper, dt, true, 1.0).unwrap();
+        pl(&mut app, "", upper, dt, true, 1.0).unwrap();
         assert_eq!(st(&app), keep);
     }
     let ew = |w: &App| {
@@ -371,26 +384,26 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
             wd.get::<AnimationPlayer>(a).unwrap(),
         );
         let b = |s| {
-            p.animation(g.node_index(Base, "walk", s).unwrap())
+            p.animation(g.node_index(base, "walk", s).unwrap())
                 .map_or(0.0, |v| v.weight())
         };
-        x.layer_state(Base).effective_weight + x.layer_state(Upper).effective_weight + b(0) + b(1)
+        x.layer_state(base).effective_weight + x.layer_state(upper).effective_weight + b(0) + b(1)
     };
-    pl(&mut app, "walk", Base, 0.0, true, 1.0).unwrap();
-    pl(&mut app, "slash", Upper, 0.0, true, 1.0).unwrap();
-    pl(&mut app, "full_a", Full, 0.0, true, 0.4).unwrap();
+    pl(&mut app, "walk", base, 0.0, true, 1.0).unwrap();
+    pl(&mut app, "slash", upper, 0.0, true, 1.0).unwrap();
+    pl(&mut app, "full_a", full, 0.0, true, 0.4).unwrap();
     assert!((ew(&app) - 1.8).abs() < 1e-6);
-    pl(&mut app, "full_a", Full, 0.0, true, 1.0).unwrap();
+    pl(&mut app, "full_a", full, 0.0, true, 1.0).unwrap();
     let bt0 = st(&app).time;
     for n in ["full_b", "full_a", ""] {
         if !n.is_empty() {
-            pl(&mut app, n, Full, 0.4, true, 1.0).unwrap();
+            pl(&mut app, n, full, 0.4, true, 1.0).unwrap();
         }
         assert!(ew(&app) == 0.0 && (step(&mut app, 0.2), ew(&app) == 0.0).1);
     }
     assert!(
         st(&app).time > bt0
-            && pl(&mut app, "", Full, -9.5, true, 1.0).is_ok()
+            && pl(&mut app, "", full, -9.5, true, 1.0).is_ok()
             && (ew(&app) - 3.0).abs() < 1e-6
     );
     let fw = |w: &App, n: &str, l: ActorLayer| -> f32 {
@@ -401,34 +414,34 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
             .sum()
     };
     stop(&mut app);
-    pl(&mut app, "walk", Base, 0.0, true, 1.0).unwrap();
-    pl(&mut app, "full_a", Full, 0.0, true, 1.0).unwrap();
+    pl(&mut app, "walk", base, 0.0, true, 1.0).unwrap();
+    pl(&mut app, "full_a", full, 0.0, true, 1.0).unwrap();
     step(&mut app, 0.01);
     for r in "full_b|0.2|1,0.6,0.2;full_a|1|0.2,0.6,1;full_a|1|1,1,1;full_b|0.2|1,0.6;full_a|0.8|0.6,0.7,0.8".split(';') {
         let f: Vec<&str> = r.split('|').collect();
         let pts: Vec<f32> = f[2].split(',').map(|s| s.parse().unwrap()).collect();
-        pl(&mut app, f[0], Full, 0.4, true, f[1].parse().unwrap()).unwrap();
+        pl(&mut app, f[0], full, 0.4, true, f[1].parse().unwrap()).unwrap();
         for (i, &tot) in pts.iter().enumerate() {
             if i > 0 { step(&mut app, 0.2); }
-            let ft = fw(&app, "full_a", Full) + fw(&app, "full_b", Full);
-            assert!((ft - tot).abs() < 1e-5 && (fw(&app, "walk", Base) - (1.0 - tot)).abs() < 1e-5);
+            let ft = fw(&app, "full_a", full) + fw(&app, "full_b", full);
+            assert!((ft - tot).abs() < 1e-5 && (fw(&app, "walk", base) - (1.0 - tot)).abs() < 1e-5);
             if pts.len() == 3 && i == 2 {
                 assert_eq!(app.world().get::<AnimationPlayer>(a).unwrap().playing_animations().count(), 2);
-                assert!(app.world().get::<A>(a).unwrap().layer_state(Full).outgoing_clip.is_none());
+                assert!(app.world().get::<A>(a).unwrap().layer_state(full).outgoing_clip.is_none());
             }
             if r.starts_with("full_b|0.2|1,0.6,0.2") && i == 1 {
                 assert!((app.world().get::<Transform>(pelvis).unwrap().translation.x - 0.7).abs() < 1e-4);
             }
         }
     }
-    let fs = |w: &App| w.world().get::<A>(a).unwrap().layer_state(Full);
+    let fs = |w: &App| w.world().get::<A>(a).unwrap().layer_state(full);
     // p:play, s:stop_layer, w:set_layer_weight, t:step, c:check(a,b,eff,px)
     let ops = "p|full_a|0|1;t|0.01;p|full_b|0.4|1;s|0.1;c|1|0|0|;t|0.05;c|0.4375|0.0625|0.0625|0.5625;t|0.049;c|0.007525|0.002475|0.002475|0.012475;t|0.002;c|0|0|0|0;z|0;p|full_a|0|1;t|0.01;p|full_b|1|1;w|0|0;c|0|0|0|;o|full_a;w|1|0;c|1|0|0|;w|0|0.1;t|0.05;c|0.475|0.025|0.025|0.525;t|0.05;c|0|0|0|0;o|full_a;w|1|0;c|0.9|0.1|0.1|;s|0;c|0|0|0|;p|full_a|0|1;t|0.01;p|full_b|0.4|0.2;t|0.2;s|0.1;t|0.05;c|0.1875|0.0625|0.0625|0.3125;p|full_a|0.4|0.8;c|0|0.25|0|;t|0.4;c|0.8|0|0.8|0.8";
     for op in ops.split(';') {
         let f: Vec<&str> = op.split('|').collect();
         let n = |i: usize| f[i].parse::<f32>().unwrap();
         match f[0] {
-            "p" => pl(&mut app, f[1], Full, n(2), true, n(3)).unwrap(),
+            "p" => pl(&mut app, f[1], full, n(2), true, n(3)).unwrap(),
             "t" => {
                 step(&mut app, n(1));
             }
@@ -444,9 +457,9 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
                     .run_system_once(move |mut q: AQ| {
                         let (mut x, mut p) = q.get_mut(a).unwrap();
                         (if st {
-                            x.stop_layer(Full, td, &mut p)
+                            x.stop_layer(full, td, &mut p)
                         } else {
-                            x.set_layer_weight(Full, wt, td, &mut p)
+                            x.set_layer_weight(full, wt, td, &mut p)
                         })
                         .unwrap();
                     })
@@ -455,11 +468,11 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
             _ => {
                 let (ea, eb, ei) = (n(1), n(2), n(3));
                 assert!(
-                    (fw(&app, "full_a", Full) - ea).abs() < 1e-5
-                        && (fw(&app, "full_b", Full) - eb).abs() < 1e-5
+                    (fw(&app, "full_a", full) - ea).abs() < 1e-5
+                        && (fw(&app, "full_b", full) - eb).abs() < 1e-5
                 );
                 assert!(
-                    (fw(&app, "walk", Base) - (1.0 - ea - eb)).abs() < 1e-5
+                    (fw(&app, "walk", base) - (1.0 - ea - eb)).abs() < 1e-5
                         && (fs(&app).effective_weight - ei).abs() < 1e-5
                 );
                 if !f[4].is_empty() {
@@ -472,18 +485,18 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
         }
     }
     stop(&mut app);
-    pl(&mut app, "walk", Base, 0.0, false, 1.0).unwrap();
+    pl(&mut app, "walk", base, 0.0, false, 1.0).unwrap();
     step(&mut app, 0.31);
-    pl(&mut app, "full_a", Full, 0.0, true, 1.0).unwrap();
+    pl(&mut app, "full_a", full, 0.0, true, 1.0).unwrap();
     step(&mut app, 0.01);
-    pl(&mut app, "full_b", Full, 0.4, true, 0.0).unwrap();
+    pl(&mut app, "full_b", full, 0.4, true, 0.0).unwrap();
     assert_eq!(step(&mut app, 0.1), "base:0:footstep_l@0.4");
-    assert!((fw(&app, "full_a", Full) - 0.75).abs() < 1e-5 && fw(&app, "full_b", Full) == 0.0);
+    assert!((fw(&app, "full_a", full) - 0.75).abs() < 1e-5 && fw(&app, "full_b", full) == 0.0);
     let keep = st(&app);
     for r in "nope|0|0|1;bad_upper|1|0|1;walk|0|-0.1|1;walk|0|NaN|1;walk|0|0|1.5".split(';') {
         let f: Vec<&str> = r.split('|').collect();
         let (l, td, wt) = (
-            if f[1] == "1" { Upper } else { Base },
+            if f[1] == "1" { upper } else { base },
             f[2].parse().unwrap(),
             f[3].parse().unwrap(),
         );

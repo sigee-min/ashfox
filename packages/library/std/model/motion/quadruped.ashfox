@@ -7,7 +7,7 @@ duration=1.12s;
 fps=24;
 loop=loop;
 rest_relative=true;
-layer legs : indexed{
+layer legs : paw_stride{
 pairs=[(front_left,front_right),(back_left,back_right)];
 groups=[(0,back_left),(0.25,front_left),(0.5,back_right),(0.75,front_right)];
 stance_duty=0.64;stride=4.4u;lift=1.45u;footstep_sound=pawstep;
@@ -31,7 +31,7 @@ duration=0.76s;
 fps=24;
 loop=loop;
 rest_relative=true;
-layer legs : indexed{
+layer legs : paw_stride{
 pairs=[(front_left,front_right),(back_left,back_right)];
 groups=[(0,front_left,back_right),(0.5,front_right,back_left)];
 stance_duty=0.52;stride=5.4u;lift=1.9u;footstep_sound=pawstep;
@@ -54,7 +54,7 @@ duration=0.6s;
 fps=30;
 loop=loop;
 rest_relative=true;
-layer legs : indexed{
+layer legs : paw_stride{
 pairs=[(front_left,front_right),(back_left,back_right)];
 groups=[(0,back_right),(0.3,back_left,front_right),(0.37/0.6,front_left)];
 stance_duty=0.32;stride=5.4u;lift=2.6u;footstep_sound=pawstep;
@@ -69,7 +69,7 @@ duration=0.52s;
 fps=30;
 loop=loop;
 rest_relative=true;
-layer legs : indexed{
+layer legs : paw_stride{
 pairs=[(front_left,front_right),(back_left,back_right)];
 groups=[(0,back_left),(0.06/0.52,back_right),(0.25/0.52,front_left),(0.31/0.52,front_right)];
 stance_duty=0.28;stride=5.8u;lift=2.8u;footstep_sound=pawstep;
