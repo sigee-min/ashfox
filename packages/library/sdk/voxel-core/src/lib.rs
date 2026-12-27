@@ -4,10 +4,24 @@
 
 extern crate alloc;
 
+mod compact;
+mod delta;
+mod light;
 mod mesh;
+mod navigation;
+mod projection;
+mod query;
+mod transaction;
 mod wire;
+
 use alloc::sync::Arc;
+pub use delta::*;
+pub use light::Light;
 pub use mesh::{Mesher, Quad};
+pub use navigation::*;
+pub use projection::Cell;
+pub use query::*;
+pub use transaction::*;
 pub use wire::{Cuboid, Face, Palette, Placement, State};
 
 pub const SIDE: usize = 16;
@@ -23,6 +37,11 @@ pub enum Error {
     Occupancy,
     Coordinate,
     Capacity,
+    Stale,
+    Invalid,
+    Unavailable,
+    Obstructed,
+    Cancelled,
 }
 
 #[derive(Clone)]

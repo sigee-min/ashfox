@@ -2,7 +2,7 @@ use ashfox_voxel_core::*;
 use std::sync::Arc;
 
 #[cfg_attr(test, test)]
-fn main() {
+fn main() -> Result<(), Error> {
     let mut bytes = vec![1, 0, 0, 0, 63, 4, 0];
     for (id, rule) in [0u32, 0, 2, 1].into_iter().enumerate() {
         bytes.extend([id as u32, 0, rule].map(u32::to_le_bytes).concat());
@@ -70,6 +70,52 @@ fn main() {
         }
     }
     assert_eq!(empty.cells()[0], 0);
+    let light = Light {
+        emission: 4,
+        loss: 255,
+    };
+    let blocks = [Block::link("wall", &pal, 1, &[1], &[light], [0, 0])?];
+    let tiles = [Tile {
+        key: [0; 3],
+        placement: raised,
+        base: Some(empty.cells()),
+    }];
+    let budget = Budget {
+        pages: 1,
+        quads: out.len(),
+        edits: 2,
+        steps: CELLS,
+    };
+    let mut expected = Revision {
+        world: "w",
+        digest: "d",
+        generation: 1,
+        revision: 0,
+    };
+    let mut w = World::new(expected, &blocks, &tiles, budget)?;
+    let cell = Cell(raised.id, [15; 3]);
+    for (sequence, before, after) in [(1, 0, 1), (2, 1, 0), (3, 0, 1)] {
+        let cmd = Command { expected, sequence };
+        let e = Edit {
+            cell,
+            before,
+            after,
+        };
+        let run = &mut || false;
+        assert!(w.stage(cmd, &[e, e], &[], run).is_err());
+        assert!(w.stage(cmd, &[e], &[], run)?.commit(0, &[]).is_err());
+        assert_eq!(w.cell(cell)?, before);
+        expected = w.stage(cmd, &[e], &[], run)?.commit(1, &[])?;
+        assert!(w.stage(cmd, &[e], &[], run).is_err());
+        let (brick, quads) = w.geometry(0).unwrap();
+        assert_eq!(brick.cells()[CELLS - 1], after);
+        compare(brick, false, quads);
+        assert_eq!(w.light(Cell(raised.id, [14, 15, 15]))?, 3 * after as u8);
+        assert_eq!(w.links(cell, Network::Navigation)? == 0, after == 1);
+        let hit = w.ray([-15.5, 23.75, 14.5], [0., 0., 2.], 1)?;
+        assert_eq!(hit.map(|h| h.time), (after == 1).then_some(0.25));
+    }
+    Ok(())
 }
 
 // Expand both sides independently onto the fixture's half-block lattice.

@@ -153,6 +153,18 @@ impl Mesher {
         neighbors: [Option<&Brick>; 6],
         out: &mut [Quad],
     ) -> Result<usize, Error> {
+        let quads = self.build(brick, neighbors)?;
+        out.get_mut(..quads.len())
+            .ok_or(Error::Capacity)?
+            .copy_from_slice(quads);
+        Ok(quads.len())
+    }
+
+    pub(super) fn build(
+        &mut self,
+        brick: &Brick,
+        neighbors: [Option<&Brick>; 6],
+    ) -> Result<&[Quad], Error> {
         if neighbors
             .iter()
             .flatten()
@@ -164,11 +176,7 @@ impl Mesher {
         for (face, halo) in neighbors.into_iter().enumerate() {
             self.direction(brick, halo, Direction::new(face))?;
         }
-        let n = self.staged.len();
-        out.get_mut(..n)
-            .ok_or(Error::Capacity)?
-            .copy_from_slice(&self.staged);
-        Ok(n)
+        Ok(&self.staged)
     }
 
     fn emit(&mut self, q: Quad) -> Result<(), Error> {

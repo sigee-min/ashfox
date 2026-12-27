@@ -72,14 +72,14 @@ impl Placement {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Face {
     pub material: u32,
     pub uv: u32,
     pub rule: u32,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cuboid {
     pub low: [u8; 3],
     pub high: [u8; 3],
@@ -154,7 +154,7 @@ impl State {
 pub struct Palette {
     pub(crate) fractions: Vec<f32>,
     pub(crate) faces: Vec<Face>,
-    states: Vec<State>,
+    pub(crate) states: Vec<State>,
 }
 
 impl Palette {
