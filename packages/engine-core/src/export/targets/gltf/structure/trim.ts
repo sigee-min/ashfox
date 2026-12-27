@@ -79,7 +79,8 @@ export function packedTrim(
     for (const [primitive, p] of m.primitives.entries()) {
       const owners = p[TRIANGLE_OWNERS];
       if (!owners?.some((o) => o?.trim)) continue;
-      if (owners.length * 3 !== doc.accessors?.[p.indices!]!.count)
+      const triangles = doc.accessors![p.indices!]!.count / 3;
+      if (!Number.isInteger(triangles) || owners.length > triangles)
         throw new Error(grid.id + ' invalid trim range');
       const runs: number[] = [];
       let previous = 0,
@@ -90,7 +91,9 @@ export function packedTrim(
         word(runs, previous);
         length = 0;
       }
-      for (const owner of owners) {
+      // Meshopt leaves the owner stream sparse after the last labelled triangle.
+      for (let t = 0; t < triangles; t++) {
+        const owner = owners[t];
         const id = owner?.trim ? index(owner.trim) : 0;
         if (id !== previous || length === 65535) end();
         previous = id;
