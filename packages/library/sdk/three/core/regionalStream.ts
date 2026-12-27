@@ -302,7 +302,7 @@ class RegionalStream<Loaded, Mounted> {
     this.forget(keys);
     this.upload(keys, flush);
     this.swap();
-    this.ask();
+    this.ask(flush);
   }
 
   /** Steps until nothing more can happen without time passing or the eye moving. */
@@ -670,13 +670,7 @@ class RegionalStream<Loaded, Mounted> {
       if (!upload.node.loaded) continue;
       // Offscreen swaps also publish cluster buffers and materials. Keep one
       // speculative mount per frame so that publication has its own headroom.
-      if (
-        !flush &&
-        this.uploads &&
-        this.unseen.has(upload.node.key) &&
-        !this.inView?.(upload.node.tile)
-      )
-        break;
+      if (!flush && this.uploads && this.prefetch(upload.node)) break;
       const full = this.uploads >= this.budget.uploads || bytes >= this.budget.uploadBytes;
       if (!flush && (full || this.host.available?.() === false)) break;
       const mounted = this.mount(upload, keys, order.slice(at + 1));
@@ -742,7 +736,7 @@ class RegionalStream<Loaded, Mounted> {
   ): number | null {
     const loaded = node.loaded!.value;
     const bytes = this.host.residentBytes(loaded);
-    const prefetch = this.unseen.has(node.key) && !this.inView?.(node.tile);
+    const prefetch = this.prefetch(node);
     const limit = this.budget.residentBytes * (refines || prefetch ? REFINE_SHARE : 1);
     while (this.resident + bytes > limit) {
       if (this.evict(keep, behind)) continue;
@@ -797,13 +791,19 @@ class RegionalStream<Loaded, Mounted> {
     return node.age >= this.budget.requests * 2 ? node.age : 0;
   }
 
+  private prefetch(node: Node<Loaded, Mounted>) {
+    return this.unseen.has(node.key) && !this.inView?.(node.tile);
+  }
+
   /** Starts the reads that the bounds allow: the most wanted tiles first, then what waits. */
-  private ask(): void {
+  private ask(flush: boolean): void {
     let admitted = 0;
     for (const node of this.wanted) {
       if (node.abort || node.loaded || node.mounted || this.now() < node.retryAt) continue;
       const size = this.host.requestBytes(node.tile);
-      if (!this.admits(size)) {
+      // Model reads can initiate GPU work before mount. Keep speculative
+      // admission at the publication rate, leaving the other lanes for the view.
+      if ((!flush && admitted && this.prefetch(node)) || !this.admits(size)) {
         node.age += admitted;
         continue;
       }
