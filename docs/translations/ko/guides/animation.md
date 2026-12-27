@@ -266,6 +266,55 @@ for (const [id, actions] of inputs) {
 - **황혼 버섯** — `vent_ready`까지 갓을 흔든 후 `spores` 구간(0.40~0.667초)에 움직이는 `cap_apex`에서 포자를 방출합니다. 땅을 팔 때 `dig`가 오고 갓 꼭대기가 땅속으로 들어가면 `hide`가 옵니다. 숨어 있는 동안에도 계속 갱신합니다. 솟아오를 때는 0.10초에 `show`, 0.633초에 `plant`가 옵니다.
 - **늑대, 곰, 말** — 질주할 때 왼쪽 뒷발, 오른쪽 뒷발, 왼쪽 앞발, 오른쪽 앞발 순으로 착지합니다. 체형별로 추출된 보폭을 사용합니다. 공통 도약 동작(`pounce`)은 0.30초에 뛰어올라 1.5미터 이동한 후 0.90초에 네 발로 착지합니다. 늑대와 곰은 `fangs` 구간에 코가 지나간 범위를, 곰은 `rake` 구간에 오른쪽 앞발이 지나간 범위를 판정합니다. 말은 두 공격 모두 사용하지 않습니다. 질주에는 지면을 스치는 `pawstep` 소리가 있습니다. 공격이 빗나가도 뛰어오를 때 `pounce_leap`, 턱을 닫을 때 `bite_snap`이 재생됩니다.
 
+### 비행과 브레스, 조수 우상의 공격 피하기
+
+게임 팩에 `std/asset/creature/classic/`의 `ember_kite`, `reef_drake`, `tide_idol`을 선택하고 확장자를 뺀 파일 이름을 ID로 사용하세요. 두 비행 생물은 머리에 `mouth` 효과 소켓이 있습니다. 입과 소켓 위치가 맞는 머리에만 `breath`를 선택하세요. 우상은 무기 없이 싸웁니다.
+
+Three.js를 `THREE`로 가져온 뒤 장애물이 없는 평지에서 다음 순서를 실행하세요. 한 번에 한 개체씩 진행하며 방출 중에는 매 프레임 시작점을 기록합니다. 실제 게임에서는 각 개체를 프레임당 한 번만 갱신하고 이동 요청에 월드 충돌을 적용하세요.
+
+```js
+const runs = [
+  ['ember_kite', ['takeoff', 'hover', 'glide', 'breath', 'land']],
+  ['reef_drake', ['takeoff', 'glide', 'hover', 'breath', 'land']],
+  ['tide_idol', ['watch', 'sweep', 'slam']],
+];
+const trace = [];
+for (const [id, actions] of runs) {
+  const actor = await runtime.spawn(id, { world });
+  let emitting = false;
+  actor.onCue('*', ({ name, cue, time, reason, worldPosition }) => {
+    trace.push({ id, name, edge: cue.edge, time, reason, worldPosition });
+    if (name === 'exhale') emitting = cue.edge === 'open';
+  });
+  for (const action of actions) {
+    const travel = ['takeoff', 'glide', 'land'].includes(action)
+      ? {
+          mode: 'extract',
+          consume({ translation }) {
+            const delta = new THREE.Vector3(...translation);
+            actor.root.position.add(delta.applyQuaternion(actor.root.quaternion));
+          },
+        }
+      : undefined;
+    const playing = actor.play(action, { layer: 'full', transitionDuration: 0, travel });
+    const seconds = playing.getClip().duration;
+    const steps = Math.ceil(seconds * 60);
+    for (let i = 0; i < steps; i++) {
+      actor.update(seconds / steps);
+      if (emitting) {
+        const origin = actor.anchors.mouth.getWorldPosition(new THREE.Vector3());
+        trace.push({ id, origin });
+      }
+    }
+  }
+  actor.dispose();
+}
+```
+
+- **비행** — 날개를 접은 상태에서 시작합니다. `liftoff`(0.4초)에 발이 떨어지고 날개를 내리치며 1m 상승합니다. 주기가 끝날 때 `hover`, `glide`, `breath`를 전환하세요. 활공은 한 주기에 3m 전진합니다. 빈 착지 지점 1m 위에서 `land`를 시작하고 `touchdown`(0.6초)에 이동을 멈추세요. 발이 닿은 뒤에는 루트를 고정한 채 회복 동작에서 날개를 접습니다. `ready` 구간에 다음 입력을 받으세요.
+- **브레스** — 준비 동작 전에 조준하세요. `exhale`이 열린 동안(0.6~1.5초)만 입의 로컬 −Z 방향으로 방출합니다. 머리가 돌아갈 때 소켓을 따라가세요. `break_off` 구간에는 자발적으로 중단할 수 있습니다. 강제 중단을 포함해 닫힘 이벤트를 받는 즉시 방출을 멈추세요.
+- **우상** — 한 주기가 끝날 때 `watch`에서 빠져나옵니다. `lash`(0.633~0.867초) 동안 왼쪽 촉수 끝의 이동 경로를 검사하세요. `warning`(0.067초)에 내려찍을 네 지점을 표시합니다. 모델 단위로 앞쪽은 (±13, 0, −9), 뒤쪽은 (±12, 0, 9)입니다. −X가 왼쪽입니다. `crush_hand_l`, `crush_hand_r`, `crush_rear_r`, `crush_rear_l` 구간은 각각 1초, 1.1초, 1.2초, 1.3초에 열리고 0.1초간 유지됩니다. 각 촉수의 이벤트 앵커에서 구간별로 대상당 한 번씩 판정하세요. `ready` 구간에 다음 입력을 받습니다. 피해, 접촉음, 중단 시 정리는 호스트가 담당합니다.
+
 ### 베기를 잇고 받아치기
 
 `std/asset/folk/melee/` 아래의 모델을 게임 팩 항목으로 고르세요. 예제의 애셋 ID는 각 파일 이름입니다. 일부 동작만 배포하려면 `motions`에 더 짧은 목록을 지정하세요. 서서 하는 동작은 상체 클립과 체중을 옮기는 기본 레이어 클립을 함께 재생합니다. 이동 중에는 기본 레이어에 걸음을 그대로 두고 사거리를 다시 확인하세요. 전신 동작은 단독으로 시작합니다.

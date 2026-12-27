@@ -24,6 +24,8 @@ joint tail{parent=pelvis;role=tail;channels=rotation;}
 chain manipulator_l=[arm_upper_l,arm_lower_l];
 chain manipulator_r=[arm_upper_r,arm_lower_r];
 chain spine=[pelvis,torso,head];
+anchor rear_l{joint=sub_arm_l;offset=(0,-14u,0);}
+anchor rear_r{joint=sub_arm_r;offset=(0,-14u,0);}
 anchor slam_origin{joint=root;offset=(0,0,-20u);}
 anchor core_aura{joint=chest_core;offset=(0,0,-6u);}
 anchor hand_l{joint=arm_lower_l;offset=(0,-12u,0);}
@@ -65,5 +67,22 @@ bind tail{parent_origin=(0,0,6u);}
     bind leg_l { parent_origin = (-2u, 0u, 0u); }
     bind leg_r { parent_origin = (2u, 0u, 0u); }
     bind tail { parent_origin = (0u, 0u, 2u); }
+  }
+
+  export skeleton TideFrame : BossMultiRig {
+    bind root { parent_origin = (0, 0, 0); }
+    bind pelvis { parent_origin = (0, 10u, 0); }
+    bind torso { parent_origin = (0, 2u, 0); }
+    bind chest_core { parent_origin = (0, 6u, -9u); }
+    bind head { parent_origin = (0, 14u, 0); }
+    bind arm_upper_l { parent_origin = (-13u, 12u, -9u); }
+    bind arm_lower_l { parent_origin = (0, -12u, 0); }
+    bind arm_upper_r { parent_origin = (13u, 12u, -9u); }
+    bind arm_lower_r { parent_origin = (0, -12u, 0); }
+    bind sub_arm_l { parent_origin = (-12u, 2u, 9u); }
+    bind sub_arm_r { parent_origin = (12u, 2u, 9u); }
+    bind leg_l { parent_origin = (-5u, 0, 0); }
+    bind leg_r { parent_origin = (5u, 0, 0); }
+    bind tail { parent_origin = (0, 0, 7u); }
   }
 }

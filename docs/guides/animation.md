@@ -430,6 +430,55 @@ Read times in clip seconds. Face the target before moving. Let each full-body ac
 - **Dusk cap** — Shake until `vent_ready`, then emit at the moving `cap_apex` while `spores` is open (0.40–0.667 s). Burrowing reports `dig` and then `hide` as the vent goes underground. Keep ticking the hidden actor. Emergence reports `show` at 0.10 s and `plant` at 0.633 s.
 - **Wolf, bear and horse** — The gallop plants rear left, rear right, front left and front right. Use the extracted stride for each build. The shared leap (`pounce`) lifts at 0.30 s and plants all four feet at 0.90 s after 1.5 m. Sweep the nose during `fangs` for the wolf and bear, and the right forepaw during the bear's `rake`. The horse has neither attack. The gait carries the `pawstep` scuff. The leap and jaw carry `pounce_leap` and `bite_snap` even on a miss.
 
+### Fly, breathe and dodge the tide idol
+
+Select `ember_kite`, `reef_drake` and `tide_idol` from `std/asset/creature/classic/` as game pack entries. Use each file stem as its ID. Both flyers carry a built-in `mouth` effect socket. Only select `breath` for a head with a matching outlet. The idol fights unarmed.
+
+With Three.js imported as `THREE`, run this sequence on a clear floor. It steps one actor at a time and records the emission origin on every active frame. In live play, update each actor once per frame and resolve requested travel against the world.
+
+```js
+const runs = [
+  ['ember_kite', ['takeoff', 'hover', 'glide', 'breath', 'land']],
+  ['reef_drake', ['takeoff', 'glide', 'hover', 'breath', 'land']],
+  ['tide_idol', ['watch', 'sweep', 'slam']],
+];
+const trace = [];
+for (const [id, actions] of runs) {
+  const actor = await runtime.spawn(id, { world });
+  let emitting = false;
+  actor.onCue('*', ({ name, cue, time, reason, worldPosition }) => {
+    trace.push({ id, name, edge: cue.edge, time, reason, worldPosition });
+    if (name === 'exhale') emitting = cue.edge === 'open';
+  });
+  for (const action of actions) {
+    const travel = ['takeoff', 'glide', 'land'].includes(action)
+      ? {
+          mode: 'extract',
+          consume({ translation }) {
+            const delta = new THREE.Vector3(...translation);
+            actor.root.position.add(delta.applyQuaternion(actor.root.quaternion));
+          },
+        }
+      : undefined;
+    const playing = actor.play(action, { layer: 'full', transitionDuration: 0, travel });
+    const seconds = playing.getClip().duration;
+    const steps = Math.ceil(seconds * 60);
+    for (let i = 0; i < steps; i++) {
+      actor.update(seconds / steps);
+      if (emitting) {
+        const origin = actor.anchors.mouth.getWorldPosition(new THREE.Vector3());
+        trace.push({ id, origin });
+      }
+    }
+  }
+  actor.dispose();
+}
+```
+
+- **Flight** — Start folded. At `liftoff` (0.4 s), the feet release and the downstroke lifts the actor one metre. Switch between `hover`, `glide` and `breath` at cycle boundaries. Glide advances three metres per cycle. Start `land` one metre above a clear surface, stop at `touchdown` (0.6 s) and let the wings fold through recovery. Keep the planted root still. The `ready` window admits another input.
+- **Breath** — Aim before the wind-up. Emit along the mouth's local negative Z only while `exhale` is open (0.6–1.5 s). Follow the socket through the head sweep. Accept a voluntary stop during `break_off`. On any close, including an interruption, stop emitting immediately.
+- **Idol** — Leave `watch` at a cycle boundary. Sweep the left club through `lash` (0.633–0.867 s). On `warning` (0.067 s), show the four slam targets. In model units they are (±13, 0, −9) in front and (±12, 0, 9) behind. Negative X is left. The 0.1 s windows `crush_hand_l`, `crush_hand_r`, `crush_rear_r` and `crush_rear_l` open at 1, 1.1, 1.2 and 1.3 s respectively. Test each club at its reported anchor, once per victim per window. Allow a new input during `ready`. The host owns damage, contact sounds and cleanup on interruption.
+
 ### Chain a cut or catch a parry
 
 Choose models under `std/asset/folk/melee/` as game pack entries. Use each file stem as its asset ID in the examples. Bind a smaller list in `motions` to ship a subset. A standing action pairs an upper clip with its weight shift on the base layer. When moving, keep the gait on the base layer and check reach again. Start a full-body action on its own.

@@ -1,5 +1,6 @@
 ashfox 1
 module winged{
+  export resource BreathPort : socket_contract { role = effect; }
 export resource WingedRig : rig_contract{
 joint root{parent=none;role=root;channels=(rotation,scale);}
 joint torso{parent=root;role=chest;channels=(position,rotation);}
@@ -18,6 +19,10 @@ chain reach=[neck,head,bill];
 chain tail_chain=[tail,tail_tip];
 chain span_l=[left_wing,left_wing_tip];
 chain span_r=[right_wing,right_wing_tip];
+  socket mouth : BreathPort {
+    joint = head; capacity = many;
+    frame { at = (0, -1u, -7u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+  }
 }
 export skeleton WingedSkeleton : WingedRig{
 bind root{parent_origin=(0,0,0);}

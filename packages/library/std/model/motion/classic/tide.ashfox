@@ -1,0 +1,229 @@
+ashfox 1
+module tide {
+  import "std/model/rig/boss_multi" as rig;
+
+  export motion watch : rig.BossMultiRig {
+    purpose = action; duration = 2.4s; fps = 30; loop = loop;
+    track head.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.6s = (4deg, 24deg, 0) smooth;
+      key 1.4s = (-7deg, -18deg, 0) smooth;
+      key 1.966667s = (3deg, -12deg, 0) smooth;
+      key 2.4s = (0, 0, 0) smooth;
+    }
+    track chest_core.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 1s = (0, 0, 25deg) smooth;
+      key 1.8s = (0, 0, -12deg) smooth;
+      key 2.4s = (0, 0, 0) smooth;
+    }
+    track arm_upper_l.rotation {
+      key 0s = (8deg, 0, -24deg) smooth;
+      key 0.433333s = (22deg, 0, -42deg) smooth;
+      key 1.166667s = (2deg, 0, -17deg) smooth;
+      key 1.766667s = (11deg, 0, -31deg) smooth;
+      key 2.4s = (8deg, 0, -24deg) smooth;
+    }
+    track arm_lower_l.rotation {
+      key 0s = (31deg, 0, -4deg) smooth;
+      key 0.6s = (55deg, 0, -11deg) smooth;
+      key 1.3s = (22deg, 0, -5deg) smooth;
+      key 1.866667s = (37deg, 0, -9deg) smooth;
+      key 2.4s = (31deg, 0, -4deg) smooth;
+    }
+    track sub_arm_l.rotation {
+      key 0s = (-18deg, 0, -34deg) smooth;
+      key 0.3s = (-39deg, 0, -54deg) smooth;
+      key 0.966667s = (-7deg, 0, -26deg) smooth;
+      key 1.5s = (-32deg, 0, -41deg) smooth;
+      key 2.4s = (-18deg, 0, -34deg) smooth;
+    }
+    track arm_upper_r.rotation {
+      key 0s = (8deg, 0, 24deg) smooth;
+      key 0.833333s = (22deg, 0, 42deg) smooth;
+      key 1.566667s = (2deg, 0, 17deg) smooth;
+      key 2.166667s = (11deg, 0, 31deg) smooth;
+      key 2.4s = (8deg, 0, 24deg) smooth;
+    }
+    track arm_lower_r.rotation {
+      key 0s = (31deg, 0, 4deg) smooth;
+      key 1s = (55deg, 0, 11deg) smooth;
+      key 1.7s = (22deg, 0, 5deg) smooth;
+      key 2.266667s = (37deg, 0, 9deg) smooth;
+      key 2.4s = (31deg, 0, 4deg) smooth;
+    }
+    track sub_arm_r.rotation {
+      key 0s = (-18deg, 0, 34deg) smooth;
+      key 1.1s = (-39deg, 0, 54deg) smooth;
+      key 1.766667s = (-7deg, 0, 26deg) smooth;
+      key 2.3s = (-32deg, 0, 41deg) smooth;
+      key 2.4s = (-18deg, 0, 34deg) smooth;
+    }
+  }
+
+  export motion sweep : rig.BossMultiRig {
+    purpose = action; duration = 1.7s; fps = 30; loop = hold_on_last_frame;
+    cue 0.533333s sound "melee_whoosh" at hand_l;
+    cue 0.633333s..0.866667s event "lash" at hand_l as hit_window;
+    cue 1.3s..1.6s event "ready" as cancel_window;
+    track torso.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.333333s = (0, 26deg, 0) smooth;
+      key 0.533333s = (0, 33deg, 0) smooth;
+      key 0.7s = (0, -8deg, 0) smooth;
+      key 0.866667s = (0, -53deg, 0) smooth;
+      key 1.033333s = (0, -56deg, 0) smooth;
+      key 1.433333s = (0, 7deg, 0) smooth;
+      key 1.7s = (0, 0, 0) smooth;
+    }
+    track head.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.466667s = (-9deg, -29deg, 0) smooth;
+      key 0.833333s = (-12deg, 24deg, 0) smooth;
+      key 1.133333s = (-5deg, 34deg, 0) smooth;
+      key 1.7s = (0, 0, 0) smooth;
+    }
+    track arm_upper_l.rotation {
+      key 0s = (8deg, 0, -24deg) smooth;
+      key 0.333333s = (28deg, 0, -69deg) smooth;
+      key 0.533333s = (46deg, 0, -84deg) smooth;
+      key 0.633333s = (58deg, 0, -48deg) smooth;
+      key 0.766667s = (62deg, 0, 2deg) smooth;
+      key 0.866667s = (55deg, 0, 24deg) smooth;
+      key 1s = (42deg, 0, 27deg) smooth;
+      key 1.333333s = (19deg, 0, -5deg) smooth;
+      key 1.7s = (8deg, 0, -24deg) smooth;
+    }
+    track arm_lower_l.rotation {
+      key 0s = (31deg, 0, -4deg) smooth;
+      key 0.433333s = (61deg, 0, -23deg) smooth;
+      key 0.566667s = (39deg, 0, -28deg) smooth;
+      key 0.7s = (8deg, 0, -6deg) smooth;
+      key 0.833333s = (1deg, 0, 18deg) smooth;
+      key 1s = (32deg, 0, 32deg) smooth;
+      key 1.266667s = (59deg, 0, 6deg) smooth;
+      key 1.7s = (31deg, 0, -4deg) smooth;
+    }
+    track sub_arm_l.rotation {
+      key 0s = (-18deg, 0, -34deg) smooth;
+      key 0.366667s = (-29deg, 0, -28deg) smooth;
+      key 0.766667s = (-12deg, 0, -35deg) smooth;
+      key 1.033333s = (-38deg, 0, -39deg) smooth;
+      key 1.7s = (-18deg, 0, -34deg) smooth;
+    }
+    track arm_upper_r.rotation {
+      key 0s = (8deg, 0, 24deg) smooth;
+      key 0.5s = (31deg, 0, 16deg) smooth;
+      key 0.866667s = (-22deg, 0, 61deg) smooth;
+      key 1.266667s = (8deg, 0, 39deg) smooth;
+      key 1.7s = (8deg, 0, 24deg) smooth;
+    }
+    track arm_lower_r.rotation {
+      key 0s = (31deg, 0, 4deg) smooth;
+      key 0.566667s = (53deg, 0, 8deg) smooth;
+      key 0.966667s = (17deg, 0, 13deg) smooth;
+      key 1.4s = (39deg, 0, 8deg) smooth;
+      key 1.7s = (31deg, 0, 4deg) smooth;
+    }
+    track sub_arm_r.rotation {
+      key 0s = (-18deg, 0, 34deg) smooth;
+      key 0.366667s = (-29deg, 0, 28deg) smooth;
+      key 0.766667s = (-12deg, 0, 69deg) smooth;
+      key 1.033333s = (-38deg, 0, 39deg) smooth;
+      key 1.7s = (-18deg, 0, 34deg) smooth;
+    }
+  }
+
+  export motion slam : rig.BossMultiRig {
+    purpose = action; duration = 2.3s; fps = 30; loop = hold_on_last_frame;
+    cue 0.066667s event "warning" at core_aura;
+    cue 0.866667s sound "heavy_whoosh";
+    cue 1s..1.1s event "crush_hand_l" at hand_l as hit_window;
+    cue 1.1s..1.2s event "crush_hand_r" at hand_r as hit_window;
+    cue 1.2s..1.3s event "crush_rear_r" at rear_r as hit_window;
+    cue 1.3s..1.4s event "crush_rear_l" at rear_l as hit_window;
+    cue 1.9s..2.2s event "ready" as cancel_window;
+    track head.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.3s = (-12deg, 0, 0) smooth;
+      key 0.766667s = (24deg, 0, 0) smooth;
+      key 0.933333s = (22deg, 0, 0) smooth;
+      key 1.1s = (-20deg, 0, 0) smooth;
+      key 1.4s = (-16deg, 0, 0) smooth;
+      key 1.8s = (9deg, 0, 0) smooth;
+      key 2.3s = (0, 0, 0) smooth;
+    }
+    track chest_core.rotation {
+      key 0s = (0, 0, 0) smooth;
+      key 0.4s = (0, 0, -12deg) smooth;
+      key 0.833333s = (0, 0, 45deg) smooth;
+      key 1.066667s = (0, 0, 82deg) smooth;
+      key 1.433333s = (0, 0, 96deg) smooth;
+      key 2.3s = (0, 0, 0) smooth;
+    }
+    track arm_upper_l.rotation {
+      key 0s = (8deg, 0, -24deg) smooth;
+      key 0.233333s = (4deg, 0, -36deg) smooth;
+      key 0.633333s = (108deg, 0, -44deg) smooth;
+      key 0.833333s = (121deg, 0, -31deg) linear;
+      key 1s = (0, 0, 0) linear;
+      key 1.166667s = (0, 0, 0) linear;
+      key 1.433333s = (7deg, 0, -12deg) linear;
+      key 1.8s = (17deg, 0, -31deg) smooth;
+      key 2.3s = (8deg, 0, -24deg) smooth;
+    }
+    track arm_lower_l.rotation {
+      key 0s = (31deg, 0, -4deg) smooth;
+      key 0.333333s = (51deg, 0, -17deg) smooth;
+      key 0.733333s = (42deg, 0, -4deg) smooth;
+      key 0.866667s = (17deg, 0, -8deg) linear;
+      key 1s = (0, 0, 0) linear;
+      key 1.2s = (0, 0, 0) linear;
+      key 1.5s = (18deg, 0, -3deg) linear;
+      key 1.766667s = (43deg, 0, -5deg) smooth;
+      key 2.3s = (31deg, 0, -4deg) smooth;
+    }
+    track sub_arm_l.rotation {
+      key 0s = (-18deg, 0, -34deg) smooth;
+      key 0.366667s = (-8deg, 0, -46deg) smooth;
+      key 0.9s = (-96deg, 0, -46deg) smooth;
+      key 1.133333s = (-119deg, 0, -35deg) linear;
+      key 1.3s = (0, 0, 0) linear;
+      key 1.433333s = (0, 0, 0) linear;
+      key 1.733333s = (-26deg, 0, -47deg) linear;
+      key 2.3s = (-18deg, 0, -34deg) smooth;
+    }
+    track arm_upper_r.rotation {
+      key 0s = (8deg, 0, 24deg) smooth;
+      key 0.233333s = (4deg, 0, 36deg) smooth;
+      key 0.733333s = (108deg, 0, 44deg) smooth;
+      key 0.933333s = (121deg, 0, 31deg) linear;
+      key 1.1s = (0, 0, 0) linear;
+      key 1.266667s = (0, 0, 0) linear;
+      key 1.533333s = (7deg, 0, 12deg) linear;
+      key 1.9s = (17deg, 0, 31deg) smooth;
+      key 2.3s = (8deg, 0, 24deg) smooth;
+    }
+    track arm_lower_r.rotation {
+      key 0s = (31deg, 0, 4deg) smooth;
+      key 0.333333s = (51deg, 0, 17deg) smooth;
+      key 0.833333s = (42deg, 0, 4deg) smooth;
+      key 0.966667s = (17deg, 0, 8deg) linear;
+      key 1.1s = (0, 0, 0) linear;
+      key 1.3s = (0, 0, 0) linear;
+      key 1.6s = (18deg, 0, 3deg) linear;
+      key 1.866667s = (43deg, 0, 5deg) smooth;
+      key 2.3s = (31deg, 0, 4deg) smooth;
+    }
+    track sub_arm_r.rotation {
+      key 0s = (-18deg, 0, 34deg) smooth;
+      key 0.366667s = (-8deg, 0, 46deg) smooth;
+      key 0.8s = (-96deg, 0, 46deg) smooth;
+      key 1.033333s = (-119deg, 0, 35deg) linear;
+      key 1.2s = (0, 0, 0) linear;
+      key 1.333333s = (0, 0, 0) linear;
+      key 1.633333s = (-26deg, 0, 47deg) linear;
+      key 2.3s = (-18deg, 0, 34deg) smooth;
+    }
+  }
+}
