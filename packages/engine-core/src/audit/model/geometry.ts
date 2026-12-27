@@ -7,11 +7,6 @@ import {
   type TransformLink,
 } from '../../math/obb';
 import { add3, cross3, dot3, length3, scale3, sub3 } from '../../math/vec3';
-import {
-  expressionSlotPlacement,
-  isExpressionVariantNode,
-  type ExpressionPlacement,
-} from '../../model/expression';
 import type { Vec3 } from '../../model/identity';
 import { planeCorner } from '../../model/planeCorner';
 import {
@@ -158,8 +153,6 @@ const buildObbFromBasisPoints = (
   solidPlane: boolean,
   opaque: boolean,
   primKind?: AuditObb['primKind'],
-  isExpression?: boolean,
-  expressionPlacement?: ExpressionPlacement,
 ): AuditObb => ({
   nodeId,
   parentId,
@@ -169,8 +162,6 @@ const buildObbFromBasisPoints = (
   isPlane,
   solidPlane,
   opaque,
-  ...(isExpression ? { isExpression } : {}),
-  ...(expressionPlacement ? { expressionPlacement } : {}),
 });
 
 const solidLocalBounds = (
@@ -196,7 +187,6 @@ const buildNodeObb = (
   if (node.kind === 'plane') {
     const mapPt = (u: 0 | 1, v: 0 | 1, n: number): Vec3 =>
       transformPointByChain(planeCorner(node, u, v, n), links);
-    const expr = isExpressionVariantNode(node);
     return buildObbFromBasisPoints(
       node.id,
       node.parentId,
@@ -206,11 +196,9 @@ const buildNodeObb = (
       mapPt(0, 0, 0.05),
       true,
       true,
-      !expr && !coverage(node.faces.front).cutout,
+      !coverage(node.faces.front).cutout,
       false,
       'plane',
-      expr,
-      expr ? expressionSlotPlacement(node) : undefined,
     );
   }
   const [f, t] = solidLocalBounds(node);
@@ -341,9 +329,7 @@ const boneStats = (nodes: readonly SceneNode[], parents: ReadonlyMap<string, str
 };
 
 const isActiveGeomNode = (node: SceneNode): node is GeomNode =>
-  node.kind !== 'bone' &&
-  node.kind !== 'locator' &&
-  !(isExpressionVariantNode(node) && node.transform.scale.some((s) => Math.abs(s) <= 1e-6));
+  node.kind !== 'bone' && node.kind !== 'locator';
 
 export const analyzeSceneGeometry = (
   scene: SceneGraph,

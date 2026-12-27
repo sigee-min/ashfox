@@ -1,7 +1,7 @@
 ashfox 1
 module lifecycle {
  import "std/model/rig/biped" as biped;
- import "std/model/face/expressions" as lids;
+
 
  export motion biped_hit_light : biped.BipedRig {
   purpose=action;
@@ -183,7 +183,6 @@ module lifecycle {
   }
   expression face {
    at 0s=hurt;
-   at 0.68s..0.8s=blink via (lowered,half,slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
   }
  }
 

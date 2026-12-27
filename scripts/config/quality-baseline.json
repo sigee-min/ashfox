@@ -94,9 +94,6 @@
     "packages/engine-core/src/compiler/program/asset/compile.ts::walkAst": {
       "cognitive": 31
     },
-    "packages/engine-core/src/compiler/program/asset/geometry.ts::emitNodes": {
-      "cognitive": 31
-    },
     "packages/engine-core/src/compiler/program/asset/geometry.ts::finalizeCompiledModel": {
       "cognitive": 27
     },
@@ -133,9 +130,6 @@
     "packages/engine-core/src/compiler/program/asset/hir/scope.ts::resolveDesignRefExpr": {
       "cognitive": 27
     },
-    "packages/engine-core/src/compiler/program/asset/hir/scope.ts::transformDesignValue": {
-      "cognitive": 29
-    },
     "packages/engine-core/src/compiler/program/asset/hir/surface.ts::buildComponent": {
       "cognitive": 35
     },
@@ -145,12 +139,6 @@
     "packages/engine-core/src/compiler/program/asset/hir/surface.ts::buildSurface": {
       "cognitive": 28
     },
-    "packages/engine-core/src/compiler/program/asset/hir/surface.ts::compileGeomBlock": {
-      "cognitive": 29
-    },
-    "packages/engine-core/src/compiler/program/asset/hir/surface.ts::compileGeomProperty": {
-      "cognitive": 30
-    },
     "packages/engine-core/src/compiler/program/asset/hir/surface.ts::resolveStyles": {
       "cognitive": 30
     },
@@ -158,7 +146,7 @@
       "cognitive": 33
     },
     "packages/engine-core/src/compiler/program/asset/instantiate.ts::instantiateBlock": {
-      "cognitive": 34
+      "cognitive": 26
     },
     "packages/engine-core/src/compiler/program/asset/instantiate.ts::mirrorNode": {
       "cognitive": 31
@@ -199,9 +187,6 @@
     "packages/engine-core/src/compiler/program/asset/textureRaster.ts::prepareStamps": {
       "cognitive": 26
     },
-    "packages/engine-core/src/compiler/program/asset/textureRaster.ts::stampUse": {
-      "cognitive": 34
-    },
     "packages/engine-core/src/compiler/program/asset/textureScene.ts::applyAoPattern": {
       "cognitive": 27
     },
@@ -210,9 +195,6 @@
     },
     "packages/engine-core/src/compiler/program/asset/textureTelemetry.ts::snapshotChartPreGrain": {
       "cognitive": 29
-    },
-    "packages/engine-core/src/compiler/program/asset/textureUsage.ts::walkGeometryUsages": {
-      "cognitive": 32
     },
     "packages/engine-core/src/compiler/program/asset/value.ts::expectedChildren": {
       "cognitive": 35
@@ -344,7 +326,7 @@
       "cognitive": 29
     },
     "packages/engine-core/src/validation/document/scene.ts::validateSceneNode": {
-      "cognitive": 30
+      "cognitive": 28
     },
     "packages/engine-core/src/validation/document/textures.ts::validateTexture": {
       "cognitive": 33

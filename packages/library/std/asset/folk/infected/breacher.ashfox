@@ -11,7 +11,7 @@ model breacher {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [
+  motions = [ambient = human.rest_lids,
     sprint_frenzy = move.sprint_frenzy,
     pounce_ready = air.pounce_ready,
     pounce = air.pounce,
@@ -22,5 +22,5 @@ model breacher {
     death_side = fall.death_side,
     stagger = life.biped_hit_heavy
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
 }

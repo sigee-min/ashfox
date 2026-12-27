@@ -166,19 +166,18 @@ export component CreatureBody {
 
 Geometry nodes may be nested as follows:
 
-| Node                 | Required properties                                                                                      | Useful optional properties                                                                                                                                  |
-| -------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bone`               | none                                                                                                     | `at`, `rotate`, `pivot`, `visible`                                                                                                                  |
-| `cube`               | `at`, `size`, one surface chart                                                                      | `offset`, `rotate`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x`                                                                                 |
-| `plane`              | `at`, `size`, `u_axis`, `v_axis`, one surface chart                                                  | `rotate`, `pivot`, `visible`, `mirror_x`                                                                                                      |
-| `taper`              | `at`, `size`, `top_scale`, one surface chart                                                         | `axis` (`x\|y\|z`, default `y`), `offset`, `rotate`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x`                                                |
-| `wedge`              | `at`, `size`, one surface chart                                                                      | `slope` (`north\|south\|east\|west`, default `north`), `offset`, `rotate`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x`                          |
-| `cylinder`           | `at`, `radius`, `height`, one surface chart                                                          | `sides` (`6\|8\|12`, default `8`), `axis` (`x\|y\|z`, default `y`), `radius_top` (default `radius`), `offset`, `rotate`, `pivot`, `visible`, `mirror_x` |
-| `expression_slot`    | `at`, `size`, `u_axis`, `v_axis`, named variant flat charts (rest is `neutral` or the first variant) | `rotate`, `pivot`, `visible`                                                                                                                  |
-| `locator`            | none                                                                                                     | `at`, `rotate`, `visible`                                                                                                                           |
-| `face` inside a cube | none                                                                                                     | `enabled`, `rotate`                                                                                                                                       |
+| Node                 | Required properties                                 | Useful optional properties                                                                                                                              |
+| -------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bone`               | none                                                | `at`, `rotate`, `pivot`, `visible`                                                                                                                      |
+| `cube`               | `at`, `size`, one surface chart                     | `offset`, `rotate`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x`                                                                                 |
+| `plane`              | `at`, `size`, `u_axis`, `v_axis`, one surface chart | `rotate`, `pivot`, `visible`, `mirror_x`                                                                                                                |
+| `taper`              | `at`, `size`, `top_scale`, one surface chart        | `axis` (`x\|y\|z`, default `y`), `offset`, `rotate`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x`                                                |
+| `wedge`              | `at`, `size`, one surface chart                     | `slope` (`north\|south\|east\|west`, default `north`), `offset`, `rotate`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x`                          |
+| `cylinder`           | `at`, `radius`, `height`, one surface chart         | `sides` (`6\|8\|12`, default `8`), `axis` (`x\|y\|z`, default `y`), `radius_top` (default `radius`), `offset`, `rotate`, `pivot`, `visible`, `mirror_x` |
+| `locator`            | none                                                | `at`, `rotate`, `visible`                                                                                                                               |
+| `face` inside a cube | none                                                | `enabled`, `rotate`                                                                                                                                     |
 
-Bones can contain bones, cubes, planes, tapers, wedges, cylinders, expression slots, and locators. Cubes can contain face
+Bones can contain bones, cubes, planes, tapers, wedges, cylinders, and locators. Cubes can contain face
 blocks named `north`, `south`, `east`, `west`, `up`, or `down`. A face rotation
 is one of `0`, `90`, `180`, or `270`. Giving a `cube`, `plane`, `taper`, `wedge`, or `cylinder` `mirror_x = <id>;`
 synthesizes a sibling mirrored across `x = 0` with flipped `rotate.y`/`rotate.z`,
@@ -188,11 +187,72 @@ slope swaps, and a plane keeps its front face on the reflected side. A cylinder 
 mirrors its geometry and reuses its chart unmirrored. `mirror = true` on a cube, taper,
 or wedge mirrors that node's face UVs in place.
 `taper`, `wedge`, and `cylinder` export cleanly to glTF/GLB (`LOD0`/`LOD1`/`LOD2`) and fail closed on Minecraft block/actor targets (`java_block`/`bedrock`/`geckolib5`).
-Eyes and `expression_slot` planes are optional. When an `expression_slot` is authored, keep all four corners supported within `0.5u` of its owning solid geometry and clear of occluding cubes in front of it.
 
 The compiler and model audit reject outward cube faces sharing any coplanar area, even across joints or rotations. Trim the intersection or split the pieces at the seam. Opposite internal faces and edge contacts are valid.
 
-An `expression_slot` lowers variant quads at a `0.02u` surface offset sharing the single atlas (0 extra draw calls) and switches via `motion` `expression <slot> { at 0.00s = neutral; at 1.45s..1.49s = shut via (lowered, half, slit) close 0.084s reopen 0.156s stagger 0.009s; }` tracks baked into glTF `STEP` `scale` keyframes.
+### Painting a box face
+
+Use a `patch` inside the cube. Look straight at the chosen local face from outside the box.
+The first cell at `(0px, 0px)` is the top left. Columns run right and rows run down.
+Each character names one native texel in the bound surface palette. A dot leaves the
+underlying paint intact. Rotate the box after choosing these coordinates. The
+compiler paints the chart before it extends the edge pixels into atlas gutters.
+
+Use nonempty rows of equal width. The rectangle must fit on the face, with no
+overlap even at transparent cells. For a changing patch, leave room in the atlas for each alternative. Give all variants the same dimensions and choose one as
+`initial`. Use `expression` with the patch name in a motion. To delay the second
+side of a lateral pair, give both patches the same name and variant keys, then
+add `paired = second;` to the second patch and set `stagger` on the sweep.
+
+**Complete source** showing a static mark, a timed signal and a raised stud.
+Save as `mark.ashfox` and run `ashfox build mark.ashfox`. Remove the
+`ambient` binding and the unused motion to keep the signal lit.
+
+```ashfox
+ashfox 1
+model mark {
+  resource R : rig_contract {
+    joint root { parent = none; role = root; channels = rotation; }
+  }
+  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); } }
+  surface Ink {
+    material = opaque;
+    texture sheet {
+      density = 1; atlas = (128px, 128px); background = b; background_alpha = 255;
+      palette { b = ramp(#355473, cool); a = #ffc43b; w = ramp(#fdfbf0, warm); }
+      chart shell { layout = box; fill = b; surface_role = prop_cloth; pattern ao { strength = 0.36; radius = 0.7u; } pattern gradient { to = w; axis = y; soft = 0.2; } }
+      chart stud { layout = box; fill = w; surface_role = prop_metal; pattern border { paint = b; width = 1px; edges = bottom; } }
+    }
+  }
+  component Badge {
+    requires rig rig : R;
+    requires surface ink : Ink;
+    bind bone root to rig.root;
+    geometry {
+      bone root {
+        cube box {
+          at = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = ink.shell;
+          patch mark { face = north; at = (1px, 2px); rows = ["a..", "aaw"]; }
+          patch signal {
+            face = north; at = (1px, 5px); initial = lit;
+            variant lit { rows = ["www"]; }
+            variant dark { rows = ["a.."]; }
+          }
+        }
+        cube stud { at = (-3u, 4u, -5u); size = (2u, 2u, 1u); surface = ink.stud; }
+      }
+    }
+  }
+  motion pulse : R {
+    purpose = action; loop = loop; duration = 2s; fps = 20;
+    expression signal { at 0s = lit; at 1s..1.2s = dark; }
+  }
+  settings { density = 16; forward = north; profile = block; }
+  skeleton = S;
+  motions = [ambient = pulse];
+  use badge : Badge { rig = R; ink = Ink; }
+}
+```
 
 `cube` sizes and `plane` sizes must be positive. A plane's `size` is a two
 component unit vector and its `u_axis` and `v_axis` are distinct signed unit

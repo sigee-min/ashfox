@@ -1,7 +1,7 @@
 ashfox 1
 module bow {
   import "std/model/rig/biped" as biped;
-  import "std/model/face/expressions" as lids;
+
 
   export motion biped_bow_idle : biped.BipedRig {
     purpose = rest; duration = 2s; fps = 60; loop = loop; rest_relative = true;
@@ -35,7 +35,6 @@ module bow {
       at 1s pose inhale smooth;
       at 2s pose ready smooth;
     }
-    expression face { at 0s = neutral; at 1.36s..1.46s = blink via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s; }
   }
 
   export motion biped_bow_nock : biped.BipedRig {

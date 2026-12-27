@@ -59,11 +59,13 @@ Ashfox는 **`+X` 오른쪽**, **`+Y` 위**, **`-Z` 북쪽(앞)**(`+Z` 뒤)의 �
 
 `wave`를 정의하려면 `breath(...)`, `flap(...)`, `simplex(...)` 중 하나를 호출해야 합니다. 호출 결과에 배율을 나타내는 식을 곱할 수 있습니다. 숫자나 산술식만으로는 파동을 정의할 수 없습니다.
 
-`ik <limb>`는 리그의 `ik_limb` 하나를 IK 계산에 참여시킵니다. `foot_lock` 구간은 `0s..duration` 안의 클립 초 단위이며, 구간 밖에서는 작성한 다리 회전을 그대로 유지합니다. `layer`는 `mode = base | override | additive;`, `weight`(`0..1`), `mask = [관절, ...]`(리그 관절), `mirror = antiphase | sync;`를 받으며, `base`와 `override` 레이어는 자신이 애니메이션하는 관절 채널만 대체합니다. 레이어마다 보행 유형을 한 번만 선언하세요. 헤더(`layer walk : biped_walk { ... }`), 블록(`gait biped_walk { ... }`), 대입문(`gait = biped_walk;`) 중 하나를 사용하세요. `gait` 레이어는 `pelvis`, `torso`, `thigh_l`, `shin_l`, `thigh_r`, `shin_r`, `arm_l`, `arm_r`로 역할을 리그 관절에 연결하고(`= none`이면 끔), `foot_l` / `foot_r`로 발을 리그 `ik_limb`에 연결합니다. 큐 시간은 클립 안에 있어야 하고 `시작..끝` 범위는 순서대로여야 합니다. 이름 있는 `pose` / `at <t> pose <name>` 키, 표정 스왑 `expression <slot> { at 0.00s = neutral; at 1.45s..1.49s = shut via (lowered, half, slit) close 0.084s reopen 0.156s stagger 0.009s; }` (`expression_slot`과 결합해 추가 드로우 콜 없이 베이크), 전투 타이밍 연산(`squash`, `smear`, `hitstop`, `recoil`), 그리고 `gltf.animations[i].extras.ashfoxCues`로 출력되는 타임라인 `cue`(`sound`, `vfx`, `event`)를 활용할 수 있습니다. Bedrock과 GeckoLib 출력은 `sound`와 `vfx` 큐를 `sound_effects`와 `particle_effects`로 내보내며, `event` 큐와 담을 수 없는 큐 앵커는 출력 조정으로 보고합니다.
+`ik <limb>`는 리그의 `ik_limb` 하나를 IK 계산에 참여시킵니다. `foot_lock` 구간은 `0s..duration` 안의 클립 초 단위이며, 구간 밖에서는 작성한 다리 회전을 그대로 유지합니다. `layer`는 `mode = base | override | additive;`, `weight`(`0..1`), `mask = [관절, ...]`(리그 관절), `mirror = antiphase | sync;`를 받으며, `base`와 `override` 레이어는 자신이 애니메이션하는 관절 채널만 대체합니다. 레이어마다 보행 유형을 한 번만 선언하세요. 헤더(`layer walk : biped_walk { ... }`), 블록(`gait biped_walk { ... }`), 대입문(`gait = biped_walk;`) 중 하나를 사용하세요. `gait` 레이어는 `pelvis`, `torso`, `thigh_l`, `shin_l`, `thigh_r`, `shin_r`, `arm_l`, `arm_r`로 역할을 리그 관절에 연결하고(`= none`이면 끔), `foot_l` / `foot_r`로 발을 리그 `ik_limb`에 연결합니다. 큐 시간은 클립 안에 있어야 하고 `시작..끝` 범위는 순서대로여야 합니다. 이름 있는 `pose` / `at <t> pose <name>` 키, 표정 스왑 `expression <slot> { at 0.00s = neutral; at 1.45s..1.49s = shut via (lowered, half, slit) close 0.084s reopen 0.156s stagger 0.009s; }` (큐브 `patch`와 결합해 추가 드로우 콜 없이 베이크), 전투 타이밍 연산(`squash`, `smear`, `hitstop`, `recoil`), 그리고 `gltf.animations[i].extras.ashfoxCues`로 출력되는 타임라인 `cue`(`sound`, `vfx`, `event`)를 활용할 수 있습니다. Bedrock과 GeckoLib 출력은 `sound`와 `vfx` 큐를 `sound_effects`와 `particle_effects`로 내보내며, `event` 큐와 담을 수 없는 큐 앵커는 출력 조정으로 보고합니다.
 
-눈 깜박임을 만들려면 크기가 같은 차트 다섯 개를 모두 한 슬롯에 연결하세요. 각 차트에서 동공은 같은 텍셀에 고정합니다. 위 눈꺼풀이 한 줄, 두 줄을 차례로 덮도록 그린 다음 아래 눈꺼풀을 한 줄 올리세요. 마지막 차트에서는 홍채를 완전히 가리고 두 눈꺼풀이 맞닿는 선을 그리세요. 높이가 4픽셀인 홍채에는 `std/model/face/expressions`의 `lid_row`, `lid_half`, `lid_contact` 스탬프를 사용할 수 있습니다. 이 모듈을 `lids`로 가져오면 `lids.QuickLids.close`와 `lids.QuickLids.reopen`을 쓸 수 있습니다. 더 느리게 움직이려면 `SoftLids`를 사용하세요.
+모션을 `ambient`에 연결하면 각 인스턴스가 서로 다른 위상에서 패치 트랙을 자동 재생합니다. 명시적으로 재생한 클립이 슬롯을 사용하는 동안에는 해당 클립의 변형이 우선합니다. 그동안에도 기본 모션의 시간은 흐르며 이후 현재 위상부터 다시 표시합니다. 자동 전환을 끄려면 바인딩을 생략하세요. 표준 몸체는 해부 모듈의 `rest_lids`를 사용합니다. 간격을 바꾸려면 이 모션을 교체하세요.
 
-`via` 뒤에는 눈을 감는 순서대로 중간 표정을 나열하세요. 지정한 시간 구간은 눈을 완전히 감고 있는 동안입니다. 구간 시작보다 `close`초 먼저 눈을 감기 시작하고 구간이 끝나면 역순으로 눈을 떠서 `reopen`초 뒤에 완전히 엽니다. 이때 코사인 곡선으로 속도를 조절합니다. `close`와 `reopen`은 양수여야 합니다. 패널이 한 쌍이면 0 이상의 `stagger` 값으로 두 번째 패널의 동작을 늦출 수 있습니다. 정면 패널에는 `0s`를 사용하세요. 지연 시간을 포함한 전체 동작이 클립 안에 들어가고 다른 항목과 겹치지 않아야 합니다. 반복 재생의 끝과 시작이 이어지는 지점 앞뒤에는 눈을 뜨고 있는 시간을 두세요. 눈을 완전히 감는 구간 사이의 간격을 달리하면 불규칙하게 깜박입니다. `via`를 생략하면 표정이 즉시 바뀝니다. [도마뱀이 눈을 두 번 깜박이는 예시](../showcase/assets/models/climbing_gecko.ashfox)를 참고하세요.
+눈 깜박임을 만들 때는 같은 크기의 변형마다 동공 위치를 고정하고 위 눈꺼풀을 한 줄씩 내려 마지막에 가는 선으로 닫습니다. `std/model/face/expressions`를 `lids`로 가져와 `lids.QuickLids.close`와 `lids.QuickLids.reopen`을 사용하거나 더 느린 `SoftLids`를 선택합니다.
+
+`via` 뒤에는 눈을 감는 순서대로 중간 표정을 나열하세요. 지정한 시간 구간은 눈을 완전히 감고 있는 동안입니다. 구간 시작보다 `close`초 먼저 눈을 감기 시작하고 구간이 끝나면 역순으로 눈을 떠서 `reopen`초 뒤에 완전히 엽니다. 이때 코사인 곡선으로 속도를 조절합니다. `close`와 `reopen`은 양수여야 합니다. 패치이 한 쌍이면 0 이상의 `stagger` 값으로 두 번째 패치의 동작을 늦출 수 있습니다. 정면 패치에는 `0s`를 사용하세요. 지연 시간을 포함한 전체 동작이 클립 안에 들어가고 다른 항목과 겹치지 않아야 합니다. 반복 재생의 끝과 시작이 이어지는 지점 앞뒤에는 눈을 뜨고 있는 시간을 두세요. 눈을 완전히 감는 구간 사이의 간격을 달리하면 불규칙하게 깜박입니다. `via`를 생략하면 표정이 즉시 바뀝니다. [도마뱀이 눈을 두 번 깜박이는 예시](../showcase/assets/models/climbing_gecko.ashfox)를 참고하세요.
 
 한 모션에서 같은 슬롯의 모든 `at` 항목은 하나의 `expression` 블록에 작성하세요. 시간 범위가 겹치지 않아도 같은 슬롯의 블록을 두 번 선언하면 컴파일에 실패합니다.
 
@@ -442,13 +444,13 @@ worker.play('mining', { layer: 'upper', transitionDuration: 0 });
 
 `std/asset/folk/shooter/` 아래의 파일명에서 확장자를 뺀 값을 게임 팩 ID로 쓰세요. 한 행을 골라 두 항목을 모두 포함합니다. 캐릭터의 동작을 기준으로 같은 입력에서 장비의 기계 동작을 시작하세요. 탄약, 연사 간격, 발사체, 충돌, 치료는 호스트가 담당합니다.
 
-| 캐릭터와 장비 | 호스트 입력과 예상 결과 |
-| --- | --- |
-| `ranger`와 권총 `kestrel` 또는 소총 `osprey` | `ads`에서 `fire`, `hip_ready`에서 `hip_fire`를 시작하고 장비에서 `cycle`을 시작하세요. 1프레임에 `muzzle`, 2프레임에 장비의 `port`에서 `eject`가 발생합니다. 탄약이 바닥나면 양쪽에서 `reload` 다음 `chamber`를 재생하세요. |
-| `breacher`와 펌프식 산탄총 `breaker` | 한 번 쏜 뒤 양쪽에서 `pump`를 재생하세요. 9프레임에 `eject`, 14프레임에 `chambered`가 발생합니다. 허용된 입력마다 `insert_shell`을 한 번 재생합니다. 12프레임에 `shell`이 한 번 발생합니다. 현재 한 발을 넣고 멈추거나 넣기 전에 취소하세요. |
-| `marksman`과 정밀 소총 `spire` | 한 번 쏜 뒤 양쪽에서 `bolt_cycle`을 재생하세요. 13프레임에 `eject`, 20프레임에 `chambered`가 발생합니다. 탄창 교체에는 `reload`를 사용하세요. |
-| `responder`와 `signal_charge` | 손에 장착한 장비의 루트 Y를 −1.5/16 m로 설정하세요. `pull_pin`에서 `pin`을 받고 손이 제자리에 오면 `hold`를 반복하세요. 버튼을 놓으면 `lunge` 위에 `throw`를 시작하세요. 11프레임의 `release`에서 장비를 분리하고 `main_hand`에 발사체를 생성합니다. |
-| 빈손인 `responder` 또는 키가 작은 `sapper` | `self_care`를 재생하거나 가까운 동료를 향해 `aid_ally`를 재생하세요. 각각 21 또는 24프레임의 `care`에서 대상을 다시 확인하고 이동으로 돌아갑니다. |
+| 캐릭터와 장비                                | 호스트 입력과 예상 결과                                                                                                                                                                                                                              |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ranger`와 권총 `kestrel` 또는 소총 `osprey` | `ads`에서 `fire`, `hip_ready`에서 `hip_fire`를 시작하고 장비에서 `cycle`을 시작하세요. 1프레임에 `muzzle`, 2프레임에 장비의 `port`에서 `eject`가 발생합니다. 탄약이 바닥나면 양쪽에서 `reload` 다음 `chamber`를 재생하세요.                          |
+| `breacher`와 펌프식 산탄총 `breaker`         | 한 번 쏜 뒤 양쪽에서 `pump`를 재생하세요. 9프레임에 `eject`, 14프레임에 `chambered`가 발생합니다. 허용된 입력마다 `insert_shell`을 한 번 재생합니다. 12프레임에 `shell`이 한 번 발생합니다. 현재 한 발을 넣고 멈추거나 넣기 전에 취소하세요.         |
+| `marksman`과 정밀 소총 `spire`               | 한 번 쏜 뒤 양쪽에서 `bolt_cycle`을 재생하세요. 13프레임에 `eject`, 20프레임에 `chambered`가 발생합니다. 탄창 교체에는 `reload`를 사용하세요.                                                                                                        |
+| `responder`와 `signal_charge`                | 손에 장착한 장비의 루트 Y를 −1.5/16 m로 설정하세요. `pull_pin`에서 `pin`을 받고 손이 제자리에 오면 `hold`를 반복하세요. 버튼을 놓으면 `lunge` 위에 `throw`를 시작하세요. 11프레임의 `release`에서 장비를 분리하고 `main_hand`에 발사체를 생성합니다. |
+| 빈손인 `responder` 또는 키가 작은 `sapper`   | `self_care`를 재생하거나 가까운 동료를 향해 `aid_ally`를 재생하세요. 각각 21 또는 24프레임의 `care`에서 대상을 다시 확인하고 이동으로 돌아갑니다.                                                                                                    |
 
 다음 Three.js 예제는 이동 중 재장전을 시작합니다. 프레임마다 `runtime.update(dt, camera)`를 한 번 호출하세요. 보조 손은 비워 둡니다. 자동 배출 이벤트는 장비에서, 수동 배출 이벤트는 캐릭터에서 받으세요. 선택한 큐에 맞는 사운드 에셋도 팩에 넣으세요.
 
@@ -504,12 +506,12 @@ function pulse(secondsSinceShot: number) {
 
 `std/asset/creature/` 아래에서 모델을 고르고 확장자를 뺀 파일 이름을 게임 팩 ID로 씁니다. 모델의 `motions` 목록에서 동작을 선택하고 각 계열의 리그에서 관절을 가져옵니다. 별도의 장비는 필요 없습니다.
 
-| 모델 | 입력과 반응 |
-| --- | --- |
-| `gastropod/snail`, `gastropod/slug` | base에서 `crawl`, upper에서 `explore`를 반복합니다. 더듬이를 접으려면 탐색을 `flinch`로 바꿉니다. 껍데기가 있는 달팽이만 `ram`, `withdraw`, `emerge`를 씁니다. |
+| 모델                                     | 입력과 반응                                                                                                                                                                          |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `gastropod/snail`, `gastropod/slug`      | base에서 `crawl`, upper에서 `explore`를 반복합니다. 더듬이를 접으려면 탐색을 `flinch`로 바꿉니다. 껍데기가 있는 달팽이만 `ram`, `withdraw`, `emerge`를 씁니다.                       |
 | `arthropod/scorpion`, `arthropod/spider` | `guard`로 시작하고 `walk`, `turn`, 옆걸음인 `scuttle` 중 하나를 고릅니다. base에서 걸으면서 upper에서 `bite`를 재생합니다. `lunge`와 전갈의 꼬리 공격 `sting`은 full에서 재생합니다. |
-| `serpentine/snake`, `serpentine/worm` | `watch`와 `crawl`을 전환하고 멈춰서 `strike`를 씁니다. 뱀은 `coil`로 몸을 감고 `extend`로 폅니다. 지렁이는 몸통 마디 네 개, 뱀은 여섯 개를 연결합니다. |
-| `serpentine/tentacle` | `watch`로 시작합니다. 밑동을 고정한 채 `sweep`을 재생합니다. `coil` 뒤에 `extend`를 씁니다. 촉수에는 이동용 `crawl`이나 무는 턱이 없습니다. |
+| `serpentine/snake`, `serpentine/worm`    | `watch`와 `crawl`을 전환하고 멈춰서 `strike`를 씁니다. 뱀은 `coil`로 몸을 감고 `extend`로 폅니다. 지렁이는 몸통 마디 네 개, 뱀은 여섯 개를 연결합니다.                               |
+| `serpentine/tentacle`                    | `watch`로 시작합니다. 밑동을 고정한 채 `sweep`을 재생합니다. `coil` 뒤에 `extend`를 씁니다. 촉수에는 이동용 `crawl`이나 무는 턱이 없습니다.                                          |
 
 아래 Three.js 예제는 월드와 런타임이 준비된 상태에서 직접 시간을 진행합니다. 게임에서는 런타임이 프레임마다 액터를 한 번씩 갱신하도록 합니다. 예제에서는 평지에서 `strike`로 7u 앞으로 뛰는 변위를 추출합니다.
 
@@ -549,14 +551,14 @@ for (let i = 0; i < 120; i++) snake.update(1 / 120);
 
 0.60초에 `sheltered`가 발생합니다. 껍데기 안에 들어간 자세를 유지하다가 나오기 시작하면 0.60초 뒤에 `exposed`가 발생합니다. 몸을 감을 때도 `coiled`를 기다렸다가 펼치고 `extended`를 받은 뒤 공격합니다. 두 상태 전환은 각각 1초 걸립니다. 아래 시간은 각 동작이 시작한 시점부터 잰 초 단위입니다. 타격 이벤트에서 현재 자세의 앵커 위치를 읽습니다. `recover` 구간에 공격을 멈추거나 바꿀 수 있습니다. 그대로 두면 기본 자세로 돌아갑니다. 강제로 멈춘 경우에도 닫힘 이벤트에서 접촉을 해제합니다.
 
-| 공격 | 타격 구간 | 타격 시점 | 취소 구간 |
-| --- | --- | --- | --- |
-| `ram` | 0.55–0.68 | `mouth` 0.60 | 0.80–1.00 |
-| `bite` | 0.34–0.48 | `bite` 0.36 | 0.60–0.80 |
-| `lunge` | 0.36–0.49 | `bite` 0.40 | 0.65–1.00 |
-| `sting` | 0.56–0.65 | `venom` 0.60 | 0.82–1.00 |
-| `strike` | 0.54–0.66 | `fang` 0.60 | 0.76–1.00 |
-| `sweep` | 0.47–0.59 | `fang` 0.52 | 0.78–1.00 |
+| 공격     | 타격 구간 | 타격 시점    | 취소 구간 |
+| -------- | --------- | ------------ | --------- |
+| `ram`    | 0.55–0.68 | `mouth` 0.60 | 0.80–1.00 |
+| `bite`   | 0.34–0.48 | `bite` 0.36  | 0.60–0.80 |
+| `lunge`  | 0.36–0.49 | `bite` 0.40  | 0.65–1.00 |
+| `sting`  | 0.56–0.65 | `venom` 0.60 | 0.82–1.00 |
+| `strike` | 0.54–0.66 | `fang` 0.60  | 0.76–1.00 |
+| `sweep`  | 0.47–0.59 | `fang` 0.52  | 0.78–1.00 |
 
 이동하려면 이동 동작을 재생하는 base 또는 full에서 변위를 추출합니다. 각 로컬 변위를 현재 방향으로 회전해 한 번 적용한 뒤 회전량을 더합니다. Bevy에서는 `EntityStep::Movement`에서 `EntityPose.travel`을 소비합니다. 몸통의 파동과 꼬리 찌르기는 full에서 재생합니다. 충돌, 피해, 중단 여부는 호스트가 결정합니다. 이동음은 클립에 맞춰 재생됩니다.
 

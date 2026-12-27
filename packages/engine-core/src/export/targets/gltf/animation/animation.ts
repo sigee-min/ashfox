@@ -459,6 +459,9 @@ const emittedRestValue = (
 };
 
 const isPrunableChannel = (prepared: PreparedChannel, context: ClipContext): boolean => {
+  // An explicit choice of the initial tile still owns the slot.
+  const node = context.nodes[prepared.channel.targetNodeId];
+  if (node?.kind === 'locator' && node.patch) return false;
   const rest = emittedRestValue(prepared.channel, context);
   return rest !== undefined && isRestStatic(prepared.channel.property, prepared.samples, rest);
 };

@@ -1,3 +1,4 @@
+import { remapUvsByRect } from './material/atlasPack';
 import { compareText } from '@ashfox/internal-contracts';
 import type { ProjectDocument, SceneNode, Vec3 } from '../../../model';
 import {
@@ -5,7 +6,6 @@ import {
   collectAnimatedNodeIds,
   cubeGeometryPivot,
   isCanonicalBoneFrame,
-  isExpressionVariantNode,
 } from '../../../model';
 import { jointBinding } from '../../../model/joint';
 import { effectivelyVisibleSceneNodeIds } from '../../../sceneVisibility';
@@ -171,7 +171,6 @@ export const buildRestMaps = (
   orderedNodes: readonly SceneNode[],
   document: ProjectDocument,
   unitScale: number,
-  preserveZeroExprScale = false,
 ) => {
   const restTranslationById = new Map<string, [number, number, number]>();
   const restRotationById = new Map<string, [number, number, number]>();
@@ -180,11 +179,12 @@ export const buildRestMaps = (
     assertValidCanonicalBone(node);
     restTranslationById.set(node.id, restTranslation(document, node, unitScale));
     restRotationById.set(node.id, [...gltfNodeGeometryRotation(node)]);
-    const zeroExprScale =
-      !preserveZeroExprScale &&
-      isExpressionVariantNode(node) &&
-      node.transform.scale.some((s) => Math.abs(s) <= 1e-8);
-    restScaleById.set(node.id, zeroExprScale ? [1, 1, 1] : [...node.transform.scale]);
+    // STEP carrier values are absolute. Composing against a dormant
+    // locator's zero scale would erase its entire activation window.
+    restScaleById.set(
+      node.id,
+      node.kind === 'locator' && node.patch ? [1, 1, 1] : [...node.transform.scale],
+    );
   }
   return { restTranslationById, restRotationById, restScaleById };
 };
@@ -193,15 +193,63 @@ export const computeRestWorldMatrices = (
   orderedNodes: readonly SceneNode[],
   document: ProjectDocument,
   unitScale: number,
-  preserveZeroExprScale = true,
 ): Map<string, Mat4> => {
   const { restTranslationById, restRotationById, restScaleById } = buildRestMaps(
     orderedNodes,
     document,
     unitScale,
-    preserveZeroExprScale,
   );
   return computeWorldMatrices(orderedNodes, restTranslationById, restRotationById, restScaleById);
+};
+
+const groupPatchNodes = (nodes: readonly SceneNode[]) => {
+  const groups = new Map<string, Extract<SceneNode, { kind: 'locator' }>[]>();
+  for (const node of nodes)
+    if (node.kind === 'locator' && node.patch) {
+      const group = groups.get(node.patch.slot) ?? [];
+      group.push(node);
+      groups.set(node.patch.slot, group);
+    }
+  return groups;
+};
+
+// Each slot owns disjoint bits in one instance word. Zero always selects
+// the original face. Materials share the immutable atlas mapping.
+const compilePaintChoices = (nodes: readonly SceneNode[], options: GltfSceneCompileOptions) => {
+  const groups = groupPatchNodes(nodes);
+  const result = new Map<string, { mask: number; value: number }>();
+  let shift = 0;
+  for (const group of groups.values()) {
+    const bits = Math.ceil(Math.log2(group.length));
+    if (shift + bits > 32)
+      throw new RangeError('Tracked patches exceed one 32-bit instance selector.');
+    const mask = (2 ** bits - 1) * 2 ** shift;
+    let index = 0;
+    for (const node of group) {
+      const { texture, rect, offset } = node.patch!;
+      const value = node.transform.scale[0] === 1 ? 0 : ++index * 2 ** shift;
+      result.set(node.id, { mask, value });
+      if (!value || !options.materials) continue;
+      const atlas = options.uvRectByTextureId?.get(texture);
+      const tile = {
+        mask,
+        value,
+        rect: remapUvsByRect(rect, atlas)!,
+        offset: atlas ? [offset[0] * atlas.uSpan, offset[1] * atlas.vSpan] : offset,
+      };
+      for (const id of new Set([
+        options.materialByTextureId.get(texture),
+        options.singleSidedMaterialByTextureId.get(texture),
+      ])) {
+        if (id === undefined) continue;
+        const material = options.materials[id]!;
+        const extras = (material.extras ??= {});
+        (extras.ashfoxPatches ??= []).push(tile);
+      }
+    }
+    shift += bits;
+  }
+  return result;
 };
 
 const buildKeptGltfNodes = (
@@ -223,10 +271,13 @@ const buildKeptGltfNodes = (
   const keptNodes = orderedNodes.filter((n) => keptSet.has(n.id));
   const nodes: GltfNode[] = [];
   const nodeIndexById = new Map<string, number>();
+  const choices = compilePaintChoices(keptNodes, options);
   const compactExtras = !options.preservePartNodes;
   for (const node of keptNodes) {
     nodeIndexById.set(node.id, nodes.length);
     const gltf = createGltfNode(node, restTranslationById.get(node.id)!, compactExtras);
+    const patch = choices.get(node.id);
+    if (patch) gltf.extras!.ashfoxPatch = patch;
     if (options.leaves?.has(node.id)) gltf.extras!.ashfoxRole = 'structure_leaf';
     nodes.push(gltf);
   }

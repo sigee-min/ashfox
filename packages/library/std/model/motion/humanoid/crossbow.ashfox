@@ -1,7 +1,7 @@
 ashfox 1
 module crossbow {
   import "std/model/rig/biped" as biped;
-  import "std/model/face/expressions" as lids;
+
 
   export motion biped_crossbow_idle : biped.BipedRig {
     purpose = aim_rest;
@@ -34,10 +34,6 @@ module crossbow {
       at 0s pose hold_rest smooth;
       at 1.08s pose hold_inhale ease_in_out;
       at 2.0s pose hold_rest smooth;
-    }
-    expression face {
-      at 0s = neutral;
-      at 1.4s..1.5s = blink via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
     }
   }
 

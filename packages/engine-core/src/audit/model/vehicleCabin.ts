@@ -6,7 +6,12 @@ import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import { pointInsideObb } from './anatomy';
-import { boneIsOrDescendsFrom, boneOwnedByAny, closestPointOnObb, nearestObb } from './exprAudit';
+import {
+  boneIsOrDescendsFrom,
+  boneOwnedByAny,
+  closestPointOnObb,
+  nearestObb,
+} from './solidDistance';
 import type { AuditGateId, AuditGateResult, AuditSuggestedFix } from '../contract';
 import type { AuditObb, AuditSceneGeometry } from './geometry';
 import {

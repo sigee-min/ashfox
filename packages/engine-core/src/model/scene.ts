@@ -99,6 +99,14 @@ export const boneTransformMatchesCanonicalFrame = (bone: BoneNode): boolean => {
 };
 
 export interface LocatorNode extends NodeBase {
+  readonly patch?: {
+    readonly slot: string;
+    readonly key: string;
+    readonly second: boolean;
+    readonly texture: string;
+    readonly rect: UvRect;
+    readonly offset: Vec2;
+  };
   kind: 'locator';
   ignoreInheritedScale?: boolean;
 }

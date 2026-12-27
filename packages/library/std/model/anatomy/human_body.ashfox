@@ -1,17 +1,7 @@
 ashfox 1
 module human_body{
+import "std/model/face/expressions" as lids;
 import "std/model/rig/biped" as biped;
-export resource HumanFaceSurface : surface_contract{
-chart neutral { layout = flat;coverage=binary;}
-chart lowered { layout = flat;coverage=binary;}
-chart half { layout = flat;coverage=binary;}
-chart slit { layout = flat;coverage=binary;}
-chart blink { layout = flat;coverage=binary;}
-chart happy { layout = flat;coverage=binary;}
-chart angry { layout = flat;coverage=binary;}
-chart hurt { layout = flat;coverage=binary;}
-material=cutout;
-}
 export resource HumanBodySurface : surface_contract{
 chart pelvis { layout = box;}
 chart belt { layout = box;}
@@ -38,7 +28,6 @@ material=double;
 export component HumanBody { param build_width:ratio=1.0; param leg_ratio:ratio=1.0; param head_scale:ratio=1.0;
 requires rig skeleton:biped.BipedRig;
 requires surface skin:HumanBodySurface;
-requires surface face_surf:HumanFaceSurface;
 provides socket head_wear:biped.HeadMount capacity=one;
 provides socket back_cape:biped.CapeMount capacity=one;
 provides socket main_hand:biped.HandGrip capacity=one;
@@ -136,6 +125,18 @@ cube skull{
 at=(-4u*head_scale,24.4u,-4u*head_scale);
 size=(8u*head_scale,8u*head_scale,8u*head_scale);
 surface=skin.head;
+
+patch face {
+  face = north; at = (2px, 7px); initial = neutral;
+  variant neutral { rows = ["kk........kk", "kwk......kwk", "kik......kik", ".kk......kk."]; }
+  variant lowered { rows = ["............", "kkk......kkk", "kwk......kwk", ".kk......kk."]; }
+  variant half { rows = ["............", "............", "kkk......kkk", ".ik......ki."]; }
+  variant slit { rows = ["............", "............", ".kk......kk.", "..k......k.."]; }
+  variant blink { rows = ["............", "............", "k..........k", ".kk......kk."]; }
+  variant happy { rows = ["............", ".k........k.", "k.k......k.k", "............"]; }
+  variant angry { rows = ["kk........kk", "..k......k..", "kwk......kwk", ".kk......kk."]; }
+  variant hurt { rows = ["k.k......k.k", ".k........k.", "k.k......k.k", "............"]; }
+}
 }
 taper jaw{
 at=(-3u*head_scale,23.4u,-3.2u*head_scale);
@@ -160,20 +161,6 @@ pivot=(-4.2u*head_scale,27.6u,0.2u*head_scale);
 rotate=(0,14deg,0);
 mirror_x=ear_r;
 surface=skin.ear;
-}
-expression_slot face{
-at=(3u*head_scale,25.5u,-4.06u*head_scale);
-size=(6u*head_scale,4u*head_scale);
-u_axis=(-1u,0,0);
-v_axis=(0,1u,0);
-neutral=face_surf.neutral;
-lowered=face_surf.lowered;
-half=face_surf.half;
-slit=face_surf.slit;
-blink=face_surf.blink;
-happy=face_surf.happy;
-angry=face_surf.angry;
-hurt=face_surf.hurt;
 }
 }
 }
@@ -333,5 +320,15 @@ surface=skin.sole;
 }
 }
 }
+}
+export motion rest_lids : biped.BipedRig {
+  purpose = action; loop = loop; duration = 13s; fps = 20;
+  expression face {
+    at 0s = neutral;
+    at 2.14s..2.20s = blink via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
+    at 5.89s..5.95s = blink via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
+    at 6.31s..6.37s = blink via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
+    at 10.74s..10.80s = blink via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
+  }
 }
 }

@@ -385,7 +385,7 @@ pub(crate) fn move_actors(
                 &mut commands,
                 actor.root,
                 &mut actor.crowd,
-                [frame, last],
+                [frame.to_bits(), last.to_bits(), cursor.paint_word()],
                 now.shelter,
             );
             for cue in cues.drain(..) {

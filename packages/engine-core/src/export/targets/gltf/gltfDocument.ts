@@ -68,6 +68,7 @@ export const buildGltf = (
   });
   const scene = compileGltfScene(document, {
     writer,
+    materials: compiledTex.materials,
     materialByTextureId: compiledTex.materialByTextureId,
     singleSidedMaterialByTextureId: compiledTex.singleSidedMaterialByTextureId,
     normalMaterialIndices,

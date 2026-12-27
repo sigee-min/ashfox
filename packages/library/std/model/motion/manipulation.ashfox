@@ -5,9 +5,6 @@ module manipulation {
 
   export motion harvest : rig.BossMultiRig { purpose = action;
    duration=2s;fps=24;loop=loop;
-   expression gaze {
-     at 0.76s..0.802s = shut via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
-   }
    track torso.rotation{
     key 0s=(0,0,0)linear;
     key 0.5s=(-5deg,12deg,0)linear;
@@ -48,9 +45,6 @@ module manipulation {
   export motion survey : rig.BossMultiRig {
    purpose=rest;
    duration=3s;fps=24;loop=loop;
-   expression gaze {
-     at 1.62s..1.665s = shut via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
-   }
    track torso.rotation{
     key 0s=(0,0,0)linear;
     key 1.5s=(-2deg,4deg,0)linear;
@@ -76,5 +70,14 @@ module manipulation {
     key 1.5s=(-5deg,0,4deg)linear;
     key 3s=(0,0,0)linear;
    }
+  }
+  export motion rest_gaze : rig.BossMultiRig {
+    purpose = action; loop = loop; duration = 13s; fps = 20;
+    expression gaze {
+      at 2.14s..2.20s = shut via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
+      at 5.89s..5.95s = shut via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
+      at 6.31s..6.37s = shut via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
+      at 10.74s..10.80s = shut via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
+    }
   }
 }

@@ -28,6 +28,7 @@ const BOX_SHAPE_KINDS = new Set(['cube', 'taper', 'wedge']);
 const SURFACE_NODE_KINDS = new Set(['cube', 'plane', 'taper', 'wedge', 'cylinder']);
 
 export interface CollectedUsage {
+  readonly paint?: Pick<InstantiatedGeometryNode, 'id' | 'patches'>;
   readonly surfaceKey: string;
   readonly path: string;
   readonly chart: string;
@@ -156,6 +157,7 @@ const collectSurfaceNodeUsage = (
     surfaceKey: node.surface!.surface.key,
     path,
     chart: node.surface!.chart,
+    ...(node.patches ? { paint: { id: node.id, patches: node.patches } } : {}),
     shape: isBox
       ? { kind: 'box', size: [numbers[0]!, numbers[1]!, numbers[2]!] }
       : { kind: 'flat', size: [numbers[0]!, numbers[1]!] },
@@ -171,29 +173,7 @@ const walkGeometryUsages = (
 ): boolean => {
   for (const node of nodes) {
     if (diagnostics.length >= ASSET_BUDGET.diagnostics) return false;
-    if (node.kind === 'expression_slot') {
-      const sizeProp = node.properties.find((p) => p.name === 'size');
-      const values = sizeProp ? unitVector(sizeProp.value, 2) : null;
-      const nums =
-        sizeProp && values
-          ? readUnitSizeVec(values, node.sourcePath, sizeProp.span, issue)
-          : (issue(
-              node.sourcePath,
-              node.span,
-              'asset.texture.geometry-size',
-              'expression_slot requires a vec2<unit> size.',
-            ),
-            null);
-      if (nums)
-        for (const variant of node.expressionVariants ?? [])
-          usages.push({
-            surfaceKey: variant.surface.surface.key,
-            chart: variant.surface.chart,
-            shape: { kind: 'flat', size: [nums[0]!, nums[1]!] },
-            span: variant.span,
-            path: node.sourcePath,
-          });
-    } else if (SURFACE_NODE_KINDS.has(node.kind)) {
+    if (SURFACE_NODE_KINDS.has(node.kind)) {
       if (!node.surface)
         issue(
           node.sourcePath,

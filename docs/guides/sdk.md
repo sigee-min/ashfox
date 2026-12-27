@@ -329,7 +329,7 @@ Quality-tier budgets are defined once in `LOOK_QUALITY_TIERS`:
 | `balanced` | 2            | 16               | 1                     | 2                        | 16,384            | 4,096             |
 | `mobile`   | 1            | 8                | 0                     | 0                        | 4,096             | 1,024             |
 
-- Rebuild crowd assets and SDKs together. BAT schema version 2 stores panel switches in a base-256 directory; version 1 assets must be re-exported.
+- Build crowd assets and SDKs together. The BAT stores joint transforms. GLB STEP tracks select baked atlas coordinates per instance.
 - An unresolved `spawnVfx(id, anchor)` ID is reported through `onDiagnostic` (or thrown when no handler is set) and draws nothing.
 - World terrain edge highlights, connected borders, and contact weathering run on `balanced`, `high`, and `ultra`; `mobile` skips them.
 

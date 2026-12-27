@@ -8,7 +8,7 @@ import type {
   AssetSurfaceDecl,
   AssetValueType,
 } from '../../../../project/program/asset/contract';
-import { geometryKinds, isSlotVariant } from '../../../../project/program/asset/geometryKinds';
+import { geometryKinds } from '../../../../project/program/asset/geometryKinds';
 import type {
   ChartBody,
   ProgramChartStatement,
@@ -37,7 +37,6 @@ import {
 } from '../ir';
 import {
   checkAssetExpression,
-  dottedExprName,
   exprChildren,
   type AssetExpressionTypeEnvironment,
   type AssetValue,
@@ -486,8 +485,8 @@ interface GeometryCompileContext {
 const FACE_DIRECTIONS = new Set(['north', 'south', 'east', 'west', 'up', 'down']);
 const CHILD_RULES: Readonly<Record<string, readonly [ReadonlySet<string>, string]>> = {
   bone: [
-    new Set(['bone', 'cube', 'plane', 'taper', 'wedge', 'cylinder', 'expression_slot', 'locator']),
-    'Bones may contain only bone, cube, plane, taper, wedge, cylinder, expression_slot, or locator children.',
+    new Set(['bone', 'cube', 'plane', 'taper', 'wedge', 'cylinder', 'locator']),
+    'Bones may contain only bone, cube, plane, taper, wedge, cylinder, or locator children.',
   ],
   cube: [new Set(['face']), 'Cubes may contain only direct face children.'],
 };
@@ -515,7 +514,7 @@ const compileGeomProperty = (
   prop: AssetGeometryProperty,
   ctx: GeometryCompileContext,
   typed: TypedGeometryStatement[],
-): boolean => {
+): void => {
   const { fields, role, option } = geometryKinds[stmt.keyword];
   if (prop.name === 'mirror_x') {
     if (role !== 'primitive')
@@ -531,7 +530,7 @@ const compileGeomProperty = (
         'mirror_x must name a distinct sibling geometry node identifier.',
       );
     else typed.push({ kind: 'typed-geometry-mirror', targetId: prop.value.value, span: prop.span });
-    return false;
+    return;
   }
   if (option?.name === prop.name) {
     if (prop.value.kind !== 'name' || !option.allowed.includes(prop.value.value))
@@ -549,32 +548,7 @@ const compileGeomProperty = (
         value: prop.value.value,
         span: prop.span,
       });
-    return false;
-  }
-  if (role === 'slot' && isSlotVariant(prop.name)) {
-    const val = prop.value;
-    const raw = dottedExprName(val)?.split('.') ?? null;
-    if (!raw || raw.length !== 2 || !raw[0] || !raw[1])
-      return (
-        ctx.badBind(val.span, `Expression variant "${prop.name}" requires <surface_port>.<chart>.`),
-        false
-      );
-    if (!ctx.surfaceChart(raw[0], raw[1]))
-      return (
-        ctx.badBind(
-          val.span,
-          `Expression variant "${prop.name}" references unknown surface chart "${raw[0]}.${raw[1]}".`,
-        ),
-        false
-      );
-    typed.push({
-      kind: 'typed-geometry-expr-variant',
-      variant: prop.name,
-      surfacePort: raw[0],
-      chart: raw[1],
-      span: prop.span,
-    });
-    return true;
+    return;
   }
   const expected = Object.hasOwn(fields, prop.name) ? fields[prop.name] : undefined;
   if (expected === undefined) {
@@ -590,7 +564,7 @@ const compileGeomProperty = (
       docsHint('model'),
       choices(prop.name, allowed),
     );
-    return false;
+    return;
   }
   const res = checkAssetExpression(prop.value, ctx.environment, expected);
   if (res.ok)
@@ -602,7 +576,6 @@ const compileGeomProperty = (
       span: prop.span,
     });
   else reportValueDiags(res.diagnostics, ctx.s.path, ctx.s.context.issue);
-  return false;
 };
 
 const compileGeomBlock = (
@@ -613,7 +586,6 @@ const compileGeomBlock = (
   const surfaces: AssetGeometrySurfaceBind[] = [];
   const children: AssetGeometryBlock[] = [];
   const names = new Set<string>();
-  let variantCount = 0;
   for (const child of statement.statements) {
     if (child.kind === 'geometry-surface-bind') surfaces.push(child);
     else if (child.kind === 'geometry-block') children.push(child);
@@ -625,16 +597,10 @@ const compileGeomBlock = (
         'asset.duplicate-geometry-property',
         'Geometry property',
       );
-      if (compileGeomProperty(statement, child, ctx, typed)) variantCount += 1;
+      compileGeomProperty(statement, child, ctx, typed);
     }
   }
   const spec = geometryKinds[statement.keyword];
-  if (spec.role === 'slot' && variantCount === 0)
-    ctx.s.issue(
-      statement.span,
-      'asset.missing-geometry-property',
-      'expression_slot requires at least one variant = surface.chart assignment.',
-    );
   for (const req of spec.required)
     if (!names.has(req))
       ctx.s.issue(
@@ -689,6 +655,7 @@ const compileGeomBlock = (
   }
   return {
     kind: 'typed-geometry-block',
+    ...(statement.patches ? { patches: statement.patches } : {}),
     keyword: statement.keyword,
     id: statement.id,
     statements: typed,

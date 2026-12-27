@@ -4,8 +4,6 @@ export const MODEL_AUDIT_GATES = [
   'ground_contact',
   'no_disconnected_floating_parts',
   'no_buried_hidden_cubes',
-  'no_overhanging_expression_slots',
-  'no_occluded_expression_slots',
   'handheld_grip_alignment',
   'seat_cavity_clearance',
   'door_hinge_flush',

@@ -5,15 +5,13 @@ import type { ExpressionPlan } from '../../../model/expression';
 import type { CompiledHitZone } from '../../../model/hitzone';
 import { firstSurfaceIssue } from '../../../model/measurement/coplanar';
 import type { AnimationClip } from '../../../model/motion';
-import type { CubeNode, SceneNode, TaperNode, WedgeNode } from '../../../model/scene';
+import type { SceneNode } from '../../../model/scene';
 import type { WorkspaceDiagnostic } from '../../../project/workspace/diagnostic';
 import { sha256Digest } from '../../../provenance/digest';
 import {
   lowerGeometryNode,
   nodeReader,
-  solidNodeBounds,
   type GeometryContext,
-  type ParentSolidBounds,
   type PrimitiveState,
 } from './geometryPrimitives';
 import {
@@ -127,14 +125,9 @@ const resolveLayout = (start: string, idx: GeometryIndex): Layout | null =>
 interface EmitState extends PrimitiveState {
   readonly idx: GeometryIndex;
   readonly output: SceneNode[];
-  readonly loweredSolids: Map<string, CubeNode | TaperNode | WedgeNode>;
 }
 
-const lowerAndRecord = (
-  node: InstantiatedGeometryNode,
-  state: EmitState,
-  parentBounds?: ParentSolidBounds,
-): void => {
+const lowerAndRecord = (node: InstantiatedGeometryNode, state: EmitState): void => {
   const { idx } = state;
   const parentId = resolveNodeParent(node, idx);
   if (parentId === null) return;
@@ -164,13 +157,12 @@ const lowerAndRecord = (
     state,
     connFrame,
     conn?.span ?? null,
-    parentBounds,
   )) {
     state.output.push(
-      item.kind === 'locator' ? lowerSpace(idx.context, node, item, idx.rig, idx.spaces) : item,
+      item.kind === 'locator' && !item.patch
+        ? lowerSpace(idx.context, node, item, idx.rig, idx.spaces)
+        : item,
     );
-    if (item.kind === 'cube' || item.kind === 'taper' || item.kind === 'wedge')
-      state.loweredSolids.set(item.id, item);
   }
 };
 
@@ -186,37 +178,9 @@ const emitNodes = (
     if (list) list.push(b);
     else surfaces.set(b.surface.key, [b]);
   }
-  const preferred = new Map<string, { id: string; kind: InstantiatedGeometryNode['kind'] }>();
-  for (const node of nodes) {
-    if (node.kind !== 'cube' && node.kind !== 'taper' && node.kind !== 'wedge') continue;
-    const pid = resolveNodeParent(node, idx);
-    if (pid === null) continue;
-    const cur = preferred.get(pid);
-    if (!cur || (cur.kind === 'cube' && node.kind !== 'cube'))
-      preferred.set(pid, { id: node.id, kind: node.kind });
-  }
   const nonFace = nodes.filter((n) => n.kind !== 'face').sort((l, r) => compareText(l.id, r.id));
-  const state: EmitState = {
-    forward: ir.settings.forward,
-    idx,
-    surfaces,
-    planMap,
-    context: idx.context,
-    output: [],
-    loweredSolids: new Map(),
-  };
-  for (const node of nonFace) if (node.kind !== 'expression_slot') lowerAndRecord(node, state);
-  const boundsCache = new Map<string, ParentSolidBounds | undefined>();
-  for (const slot of nonFace) {
-    if (slot.kind !== 'expression_slot') continue;
-    const pid = resolveNodeParent(slot, idx);
-    if (pid !== null && !boundsCache.has(pid)) {
-      const solid = preferred.get(pid);
-      const lowered = solid ? state.loweredSolids.get(solid.id) : undefined;
-      boundsCache.set(pid, lowered ? solidNodeBounds(lowered) : undefined);
-    }
-    lowerAndRecord(slot, state, pid === null ? undefined : boundsCache.get(pid));
-  }
+  const state: EmitState = { idx, surfaces, planMap, context: idx.context, output: [] };
+  for (const node of nonFace) lowerAndRecord(node, state);
   return state.output;
 };
 

@@ -91,25 +91,84 @@ component는 재사용 형상 트리를 소유합니다. 보통 rig contract·su
 
 형상 노드는 다음처럼 중첩합니다.
 
-| 노드              | 필수 속성                                                            | 유용한 선택 속성                                                                                                                                         |
-| ----------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bone`            | 없음                                                                 | `at`, `rotate`, `pivot`, `visible`                                                                                                               |
-| `cube`            | `at`, `size`, surface chart 하나                                 | `offset`, `rotate`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x`                                                                              |
-| `plane`           | `at`, `size`, `u_axis`, `v_axis`, surface chart 하나             | `rotate`, `pivot`, `visible`, `mirror_x`                                                                                                   |
-| `taper`           | `at`, `size`, `top_scale`, surface chart 하나                    | `axis` (`x\|y\|z`, 기본값 `y`), `offset`, `rotate`, `pivot`, `visible`, `mirror_x`                                                                   |
-| `wedge`           | `at`, `size`, surface chart 하나                                 | `slope` (`north\|south\|east\|west`, 기본값 `north`), `offset`, `rotate`, `pivot`, `visible`, `mirror_x`                                             |
-| `cylinder`        | `at`, `radius`, `height`, surface chart 하나                     | `sides` (`6\|8\|12`, 기본값 `8`), `axis` (`x\|y\|z`, 기본값 `y`), `radius_top` (기본값 `radius`), `offset`, `rotate`, `pivot`, `visible`, `mirror_x` |
-| `expression_slot` | `at`, `size`, `u_axis`, `v_axis`, 이름이 지정된 표정별 평면 차트 | `rotate`, `pivot`, `visible`                                                                                                               |
-| `locator`         | 없음                                                                 | `at`, `rotate`, `visible`                                                                                                                        |
-| cube 안 `face`    | 없음                                                                 | `enabled`, `rotate`                                                                                                                                    |
-
-눈과 `expression_slot` 평면은 선택 사항입니다. `expression_slot`을 작성할 때는 네 모서리가 모두 소유 고체 형상에서 `0.5u` 이내에 지지되고 앞쪽 큐브에 가려지지 않도록 배치하세요.
+| 노드           | 필수 속성                                            | 유용한 선택 속성                                                                                                                                     |
+| -------------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bone`         | 없음                                                 | `at`, `rotate`, `pivot`, `visible`                                                                                                                   |
+| `cube`         | `at`, `size`, surface chart 하나                     | `offset`, `rotate`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x`                                                                              |
+| `plane`        | `at`, `size`, `u_axis`, `v_axis`, surface chart 하나 | `rotate`, `pivot`, `visible`, `mirror_x`                                                                                                             |
+| `taper`        | `at`, `size`, `top_scale`, surface chart 하나        | `axis` (`x\|y\|z`, 기본값 `y`), `offset`, `rotate`, `pivot`, `visible`, `mirror_x`                                                                   |
+| `wedge`        | `at`, `size`, surface chart 하나                     | `slope` (`north\|south\|east\|west`, 기본값 `north`), `offset`, `rotate`, `pivot`, `visible`, `mirror_x`                                             |
+| `cylinder`     | `at`, `radius`, `height`, surface chart 하나         | `sides` (`6\|8\|12`, 기본값 `8`), `axis` (`x\|y\|z`, 기본값 `y`), `radius_top` (기본값 `radius`), `offset`, `rotate`, `pivot`, `visible`, `mirror_x` |
+| `locator`      | 없음                                                 | `at`, `rotate`, `visible`                                                                                                                            |
+| cube 안 `face` | 없음                                                 | `enabled`, `rotate`                                                                                                                                  |
 
 큐브의 바깥쪽 면이 같은 평면에서 조금이라도 겹치면 관절이나 회전 각도가 달라도 컴파일과 모델 감사에서 오류가 발생합니다. 겹친 부분을 잘라 내거나 이음매를 따라 부품을 나누세요. 서로 반대 방향을 향하는 내부 면이 맞닿거나 모서리끼리만 닿는 경우는 허용됩니다.
 
-bone에는 bone·cube·plane·taper·wedge·cylinder·expression_slot·locator가 들어갑니다. cube에는 `north`, `south`, `east`, `west`, `up`, `down` face가 들어가며 면 회전은 `0`, `90`, `180`, `270`입니다. `cube`, `plane`, `taper`, `wedge`, `cylinder`에 `mirror_x = <id>;`를 주면 `x = 0` 대칭 형제 노드를 합성하고 `rotate.y`와 `rotate.z`의 부호를 반전합니다. `taper`, `wedge`, `cylinder`는 glTF/GLB(`LOD0`/`LOD1`/`LOD2`)로 내보낼 수 있으며 Minecraft 블록/액터 대상(`java_block`/`bedrock`/`geckolib5`)에서는 명시적으로 실패합니다.
+bone에는 bone·cube·plane·taper·wedge·cylinder·locator가 들어갑니다. cube에는 `north`, `south`, `east`, `west`, `up`, `down` face가 들어가며 면 회전은 `0`, `90`, `180`, `270`입니다. `cube`, `plane`, `taper`, `wedge`, `cylinder`에 `mirror_x = <id>;`를 주면 `x = 0` 대칭 형제 노드를 합성하고 `rotate.y`와 `rotate.z`의 부호를 반전합니다. `taper`, `wedge`, `cylinder`는 glTF/GLB(`LOD0`/`LOD1`/`LOD2`)로 내보낼 수 있으며 Minecraft 블록/액터 대상(`java_block`/`bedrock`/`geckolib5`)에서는 명시적으로 실패합니다.
 
-`expression_slot`의 기본 표정은 `neutral`입니다. `neutral`이 없으면 첫 번째 표정을 사용합니다. `expression_slot`은 단일 아틀라스를 공유하는 `0.02u` 오프셋 평면(추가 드로우 콜 0)을 생성하며 `motion` 안의 `expression <slot> { at 0.00s = neutral; at 1.45s..1.49s = shut via (lowered, half, slit) close 0.084s reopen 0.156s stagger 0.009s; }` 트랙이 glTF `STEP` `scale` 키프레임으로 베이크됩니다.
+### 상자 면에 그리기
+
+큐브 안에 `patch`를 작성합니다. 상자 바깥에서 선택한 로컬 면을 정면으로 볼 때
+왼쪽 위가 `(0px, 0px)`입니다. 열은 오른쪽으로, 행은 아래로 늘어납니다.
+문자 하나는 연결한 표면 팔레트의 키이며 원본 텍셀 하나를 칠합니다. 점은 바탕색을
+그대로 둡니다. 좌표를 정한 뒤 상자를 회전하세요. 컴파일러는 차트를 칠한 뒤
+가장자리 픽셀을 아틀라스 여백까지 확장합니다.
+
+빈 행은 허용하지 않으며 모든 행의 폭이 같아야 합니다. 사각형은 면 안에 들어가야
+하며 투명한 칸도 다른 패치와 겹칠 수 없습니다. 모양을 바꾸려면 아틀라스에 변형을 넣을 여유 공간을 두고 크기가 같은 변형 중 하나를 `initial`로 선택합니다.
+모션의 `expression`에 패치 이름을 씁니다. 양옆의 패치가 시차를 두고 바뀌게 하려면
+두 패치에 같은 이름과 변형 키를 쓰고 두 번째 패치에 `paired = second;`를 넣은 뒤
+전환 구간에 `stagger`를 설정합니다.
+
+**전체 소스**에 고정 무늬와 시간에 따라 바뀌는 신호, 돌출된 장식이 있습니다.
+`mark.ashfox`로 저장하고 `ashfox build mark.ashfox`를 실행하세요. 신호를 계속
+켜 두려면 `ambient` 바인딩과 사용하지 않는 모션을 제거합니다.
+
+```ashfox
+ashfox 1
+model mark {
+  resource R : rig_contract {
+    joint root { parent = none; role = root; channels = rotation; }
+  }
+  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); } }
+  surface Ink {
+    material = opaque;
+    texture sheet {
+      density = 1; atlas = (128px, 128px); background = b; background_alpha = 255;
+      palette { b = ramp(#355473, cool); a = #ffc43b; w = ramp(#fdfbf0, warm); }
+      chart shell { layout = box; fill = b; surface_role = prop_cloth; pattern ao { strength = 0.36; radius = 0.7u; } pattern gradient { to = w; axis = y; soft = 0.2; } }
+      chart stud { layout = box; fill = w; surface_role = prop_metal; pattern border { paint = b; width = 1px; edges = bottom; } }
+    }
+  }
+  component Badge {
+    requires rig rig : R;
+    requires surface ink : Ink;
+    bind bone root to rig.root;
+    geometry {
+      bone root {
+        cube box {
+          at = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = ink.shell;
+          patch mark { face = north; at = (1px, 2px); rows = ["a..", "aaw"]; }
+          patch signal {
+            face = north; at = (1px, 5px); initial = lit;
+            variant lit { rows = ["www"]; }
+            variant dark { rows = ["a.."]; }
+          }
+        }
+        cube stud { at = (-3u, 4u, -5u); size = (2u, 2u, 1u); surface = ink.stud; }
+      }
+    }
+  }
+  motion pulse : R {
+    purpose = action; loop = loop; duration = 2s; fps = 20;
+    expression signal { at 0s = lit; at 1s..1.2s = dark; }
+  }
+  settings { density = 16; forward = north; profile = block; }
+  skeleton = S;
+  motions = [ambient = pulse];
+  use badge : Badge { rig = R; ink = Ink; }
+}
+```
 
 cube·plane 크기는 양수여야 합니다. plane의 size는 unit 두 성분이고 `u_axis`·`v_axis`는 서로 다른 부호 있는 단위 축입니다. 바인딩된 본은 이미 rig에서 배치를 받으므로 충돌하는 `at`·`rotate`·`pivot`을 추가하지 마세요.
 

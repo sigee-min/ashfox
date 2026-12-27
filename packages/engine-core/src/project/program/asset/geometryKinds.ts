@@ -1,11 +1,11 @@
 import type { AssetValueType } from './baseTypes';
-type OptionName = 'axis' | 'slope' | 'placement';
+type OptionName = 'axis' | 'slope';
 export interface GeometryOption {
   readonly name: OptionName;
   readonly allowed: readonly string[];
 }
 interface Descriptor {
-  readonly role: 'primitive' | 'node' | 'slot';
+  readonly role: 'primitive' | 'node';
   readonly fields: Readonly<Record<string, AssetValueType>>;
   readonly required: readonly string[];
   readonly option: GeometryOption | null;
@@ -96,26 +96,6 @@ const descriptors = {
     required: ['at', 'radius', 'height'],
     option: axis,
   },
-  expression_slot: {
-    role: 'slot',
-    fields: { ...planar, offset: 'vec3<unit>' },
-    required: ['size'],
-    option: {
-      name: 'placement',
-      allowed: ['front', 'lateral_pair', 'corner_wrap'],
-    },
-  },
 } satisfies Record<string, Descriptor>;
 export const geometryKinds: Readonly<Record<keyof typeof descriptors, Descriptor>> =
   Object.freeze(descriptors);
-
-const reservedOptions = new Set<string>(
-  Object.values(geometryKinds).flatMap(({ option }) => (option ? [option.name] : [])),
-);
-
-export const isSlotField = (name: string): boolean =>
-  Object.hasOwn(geometryKinds.expression_slot.fields, name) ||
-  geometryKinds.expression_slot.option?.name === name;
-
-export const isSlotVariant = (name: string): boolean =>
-  !isSlotField(name) && name !== 'mirror_x' && !reservedOptions.has(name);

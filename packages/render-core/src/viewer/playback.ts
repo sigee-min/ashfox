@@ -2,15 +2,10 @@ import * as THREE from 'three';
 import {
   animationActions,
   applyAshfoxLoop,
+  previewPaint,
   bindEffect,
   isAshfoxLoopClip,
 } from '../../../../packages/library/sdk/three/adapters/v185';
-import {
-  clipAnimatedScaleNodeNames,
-  collectGltfExpressionVariants,
-  resetGltfExpressionVariants,
-  resetUnanimatedExpressionVariants,
-} from '../expressionPose';
 import { captureNodeRests, restoreNodeRests } from '../glbLoad';
 import type { ReducedMotionLike } from './orbit';
 
@@ -35,8 +30,7 @@ class PlaybackControllerImpl {
   private activeClip: string | null = null;
   private playback: PlaybackMode = 'idle';
   private speed = 1;
-  private variants: ReturnType<typeof collectGltfExpressionVariants> = [];
-  private scaleNames: ReadonlySet<string> = new Set();
+  private paint?: ReturnType<typeof previewPaint>;
   private readonly tracked = new Set<THREE.AnimationAction>();
 
   constructor(private readonly reducedQuery: ReducedMotionLike) {}
@@ -50,7 +44,7 @@ class PlaybackControllerImpl {
     if (!this.mixer || !this.action) return;
     this.mixer.update(delta);
     this.effect?.pose(this.action.time);
-    resetUnanimatedExpressionVariants(this.variants, this.scaleNames);
+    this.paint?.(this.action.getClip(), this.action.time);
   }
 
   private isFinished(): boolean {
@@ -61,17 +55,12 @@ class PlaybackControllerImpl {
     );
   }
 
-  private hasExpr(names: ReadonlySet<string>): boolean {
-    return this.variants.some((e) => e.matchNames.some((n) => names.has(n)));
-  }
-
   private clearToRest(): null {
     this.mixer?.stopAllAction();
     if (this.rests) restoreNodeRests(this.rests);
-    resetGltfExpressionVariants(this.variants);
+    this.paint?.(null, 0);
     this.effect?.pose(0);
     this.action = this.activeClip = null;
-    this.scaleNames = new Set();
     this.playback = 'idle';
     return null;
   }
@@ -88,20 +77,16 @@ class PlaybackControllerImpl {
     const clip = this.actions.get(name);
     if (!clip || !this.mixer) return null;
     const next = this.mixer.clipAction(clip);
-    const nextNames = clipAnimatedScaleNodeNames(clip);
-    const expr = this.hasExpr(this.scaleNames) || this.hasExpr(nextNames);
     const fade = Boolean(
       this.action &&
       this.action !== next &&
       !instant &&
       !this.reducedQuery.matches &&
-      isPlaying(nextMode) &&
-      !expr,
+      isPlaying(nextMode),
     );
     this.swapAction(next, fade);
     this.tracked.add(next);
-    this.scaleNames = nextNames;
-    resetGltfExpressionVariants(this.variants);
+    this.paint?.(null, 0);
     this.action = next;
     applyAshfoxLoop(next, isAshfoxLoopClip(clip));
     next.reset();
@@ -123,7 +108,7 @@ class PlaybackControllerImpl {
     this.effect = effect;
     effect.pose(0);
     this.rests = captureNodeRests(root);
-    this.variants = collectGltfExpressionVariants(root);
+    this.paint = previewPaint(root, animations ?? []);
     this.mixer = new THREE.AnimationMixer(root);
     const clips = effect.clips(Array.isArray(animations) ? [...animations] : []);
     this.actions = animationActions(clips);
@@ -217,16 +202,6 @@ class PlaybackControllerImpl {
     if (this.isFinished()) this.setMode('finished');
   }
 
-  getExpressionVariantScales = () =>
-    this.variants.map(({ object, isNeutral }) => {
-      const ud = object.userData as { ashfoxId?: string; name?: string } | undefined;
-      return {
-        id: ud?.ashfoxId || ud?.name || object.name,
-        isNeutral,
-        scale: object.scale.toArray(),
-      };
-    });
-
   getState() {
     const duration = this.action?.getClip().duration ?? 0;
     const time =
@@ -256,8 +231,7 @@ class PlaybackControllerImpl {
     this.effect?.dispose();
     this.effect = this.rests = this.action = this.activeClip = null;
     this.tracked.clear();
-    this.variants = [];
-    this.scaleNames = new Set();
+    this.paint = undefined;
     this.actions.clear();
     this.playback = 'idle';
   }

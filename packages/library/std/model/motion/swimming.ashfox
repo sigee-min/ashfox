@@ -5,9 +5,6 @@ module swimming {
 
   export motion fin_glide : rig.WingedRig { purpose = action;
    duration=2s;fps=24;loop=loop;
-   expression gaze {
-     at 1.12s..1.18s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.018s;
-   }
    track left_wing.rotation{
     key 0s=(0,0,0)linear;
     key 0.5s=(0,0,-18deg)linear;
@@ -55,9 +52,6 @@ module swimming {
   export motion hover : rig.WingedRig {
    purpose=rest;
    duration=3s;fps=24;loop=loop;
-   expression gaze {
-     at 2.04s..2.1s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.018s;
-   }
    track left_wing.rotation{
     key 0s=(0,0,0)linear;
     key 1.5s=(0,0,-6deg)linear;
@@ -88,5 +82,14 @@ module swimming {
     key 1.5s=(-4deg,4deg,0)linear;
     key 3s=(0,0,0)linear;
    }
+  }
+  export motion rest_gaze : rig.WingedRig {
+    purpose = action; loop = loop; duration = 13s; fps = 20;
+    expression gaze {
+      at 2.14s..2.20s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.018s;
+      at 5.89s..5.95s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.018s;
+      at 6.31s..6.37s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.018s;
+      at 10.74s..10.80s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.018s;
+    }
   }
 }

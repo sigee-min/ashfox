@@ -12,7 +12,7 @@ model clutcher {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [
+  motions = [ambient = human.rest_lids,
     swipe_right = attack.swipe_right,
     swipe_left = attack.swipe_left,
     bite = attack.bite,
@@ -32,5 +32,5 @@ model clutcher {
     death_front = life.biped_death_front,
     death_back = life.biped_death_back
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
 }

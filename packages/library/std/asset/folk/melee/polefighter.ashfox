@@ -10,7 +10,7 @@ model polefighter {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [
+  motions = [ambient = human.rest_lids,
     walk = travel.biped_walk,
     lunge = stance.lunge,
     driving_pivot = stance.driving_pivot,
@@ -26,5 +26,5 @@ model polefighter {
     axe_chop = shaft.axe_chop,
     hammer_slam = shaft.hammer_slam
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
 }

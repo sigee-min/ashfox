@@ -10,6 +10,9 @@ model tideline_heron {
    texture atlas{
     density = 2;background=ink;background_alpha=255;
     palette{
+   l=ramp(#f1ede0,warm);
+   i=ramp(#24364b,cool);
+   a=#c28b55;
      ink=ramp(#24364b,cool);
      coat=ramp(#82adc5,organic);
      light=ramp(#f1ede0,warm);
@@ -18,39 +21,11 @@ model tideline_heron {
      signal=ramp(#dcb660,vivid);
      shade=ramp(#405d80,stone);
     }
-    stamp glance{
-     size=(6px,4px);
-     rect iris{at=(1px, 0px);size=(4px, 4px);fill=amber;}
-     rect pupil{at=(1px, 1px);size=(3px, 2px);fill=ink;}
-     rect glint{at=(3px, 1px);size=(1px, 1px);fill=light;}
-    }
-    stamp glance_lowered{
-     size=(6px,4px);
-     rect iris{at=(1px, 0px);size=(4px, 4px);fill=amber;}
-     rect pupil{at=(1px, 1px);size=(3px, 2px);fill=ink;}
-     rect glint{at=(3px, 1px);size=(1px, 1px);fill=light;}
-     rect lid_top{at=(1px, 0px);size=(4px, 1px);fill=light;}
-    }
-    stamp glance_half{
-     size=(6px,4px);
-     rect iris{at=(1px, 0px);size=(4px, 4px);fill=amber;}
-     rect pupil{at=(1px, 1px);size=(3px, 2px);fill=ink;}
-     rect glint{at=(3px, 1px);size=(1px, 1px);fill=light;}
-     rect lid_top{at=(1px, 0px);size=(4px, 2px);fill=light;}
-    }
-    stamp glance_slit{
-     size=(6px,4px);
-     rect iris{at=(1px, 0px);size=(4px, 4px);fill=amber;}
-     rect pupil{at=(1px, 1px);size=(3px, 2px);fill=ink;}
-     rect glint{at=(3px, 1px);size=(1px, 1px);fill=light;}
-     rect lid_top{at=(1px, 0px);size=(4px, 2px);fill=light;}
-     rect lid_bot{at=(1px, 3px);size=(4px, 1px);fill=light;}
-    }
-    stamp glance_shut{
-     size=(6px,4px);
-     rect cover{at=(1px, 0px);size=(4px, 4px);fill=light;}
-     rect seam{at=(1px, 2px);size=(4px, 1px);fill=ink;}
-    }
+
+
+
+
+
     chart shank:natural_trim{paint_key=hero_paint_bf4650437ee2__shank;}
     chart heel:natural_shade{paint_key=hero_paint_bf4650437ee2__heel;}
     chart toe:natural_trim{paint_key=hero_paint_bf4650437ee2__toe;}
@@ -65,11 +40,6 @@ model tideline_heron {
     chart skull:natural_light{paint_key=hero_paint_bf4650437ee2__skull;}
     chart crown:natural_ink{paint_key=hero_paint_bf4650437ee2__crown;}
     chart crest:natural_shade{paint_key=hero_paint_bf4650437ee2__crest;}
-    chart gaze { layout = flat;paint_key=hero_paint_bf4650437ee2__gaze;fill=ink;stamp glance{at=(0px,0px);protect=true;}}
-    chart lowered { layout = flat;paint_key=hero_paint_bf4650437ee2__lowered;fill=ink;stamp glance_lowered{at=(0px,0px);protect=true;}}
-    chart half { layout = flat;paint_key=hero_paint_bf4650437ee2__half;fill=ink;stamp glance_half{at=(0px,0px);protect=true;}}
-    chart slit { layout = flat;paint_key=hero_paint_bf4650437ee2__slit;fill=ink;stamp glance_slit{at=(0px,0px);protect=true;}}
-    chart shut { layout = flat;paint_key=hero_paint_bf4650437ee2__shut;fill=ink;stamp glance_shut{at=(0px,0px);protect=true;}}
     chart beak:natural_trim{paint_key=hero_paint_bf4650437ee2__beak;}
     chart point:natural_signal{paint_key=hero_paint_bf4650437ee2__point;}
     grain grains.soft{seed=43;}
@@ -110,10 +80,26 @@ model tideline_heron {
           cube bend { at = (-2u, 18u, -5u); size = (4u, 3u, 4u); surface = finish.bend; pivot = (0u, 19.5u, -3u); rotate = (12deg, 0deg, 0deg); }
           cube throat { at = (-1u, 20u, -4u); size = (2u, 5u, 3u); surface = finish.throat; pivot = (0.0u, 22.5u, -2.5u); rotate = (-12deg, 0deg, 0deg); }
           bone head {
-            cube skull { at = (-2u, 24u, -7u); size = (4u, 4u, 6u); surface = finish.skull; }
+            cube skull { at = (-2u, 24u, -7u); size = (4u, 4u, 6u); surface = finish.skull;
+patch gaze {
+  face = east; at = (5px, 2px); initial = neutral;
+  variant neutral { rows = [".aaaa.", ".iila.", ".iiia.", ".aaaa."]; }
+  variant lowered { rows = [".llll.", ".iila.", ".iiia.", ".aaaa."]; }
+  variant half { rows = [".llll.", ".llll.", ".iiia.", ".aaaa."]; }
+  variant slit { rows = [".llll.", ".llll.", ".iiia.", ".llll."]; }
+  variant shut { rows = [".llll.", ".llll.", ".iiii.", ".llll."]; }
+}
+patch gaze {
+  face = west; at = (1px, 2px); initial = neutral; paired = second;
+  variant neutral { rows = [".aaaa.", ".iila.", ".iiia.", ".aaaa."]; }
+  variant lowered { rows = [".llll.", ".iila.", ".iiia.", ".aaaa."]; }
+  variant half { rows = [".llll.", ".llll.", ".iiia.", ".aaaa."]; }
+  variant slit { rows = [".llll.", ".llll.", ".iiia.", ".llll."]; }
+  variant shut { rows = [".llll.", ".llll.", ".iiii.", ".llll."]; }
+}
+}
             cube crown { at = (-2.5u, 28u, -6u); size = (5u, 1u, 7u); surface = finish.crown; pivot = (0u, 28.5u, -2.5u); rotate = (-7deg, 0deg, 0deg); }
             cube crest { at = (-1u, 28.5u, 0u); size = (2u, 1u, 5u); surface = finish.crest; pivot = (0.0u, 29u, 2.5u); rotate = (-15deg, 0deg, 0deg); }
-            expression_slot gaze { at = (2u, 25u, -6.5u); size = (3u, 2u); placement = lateral_pair; neutral = finish.gaze; lowered = finish.lowered; half = finish.half; slit = finish.slit; shut = finish.shut; }
             bone bill {
               cube beak { at = (-1u, 24u, -13u); size = (2u, 2u, 6u); surface = finish.beak; }
               cube point { at = (-0.5u, 25u, -17u); size = (1u, 1u, 4u); surface = finish.point; }
@@ -128,7 +114,7 @@ model tideline_heron {
 
   settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 60; }
   skeleton = rig.Wader;
-  motions = [idle = moves.watch, fish = moves.fish];
+  motions = [ambient = moves.rest_gaze, idle = moves.watch, fish = moves.fish];
   use body : HeroForm { rigging = rig.WingedRig; finish = hero_paint; }
   preview portrait { clip = "fish"; time = 0.5; azimuth = 36; elevation = 18; }
   preview movement { kind = gif; clip = "fish"; }

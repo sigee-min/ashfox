@@ -7,6 +7,11 @@ export surface hero_paint{
  texture atlas{
   density=2;background=ink;background_alpha=255;
   palette{
+   s=ramp(#304c74,stone);
+   c=ramp(#3f7399,organic);
+   l=ramp(#c1e1da,warm);
+   i=ramp(#243451,cool);
+   t=ramp(#77bdb5,organic);
    ink=ramp(#243451,cool);
    coat=ramp(#3f7399,organic);
    light=ramp(#c1e1da,warm);
@@ -14,48 +19,14 @@ export surface hero_paint{
    signal=ramp(#d8a462,vivid);
    shade=ramp(#304c74,stone);
   }
-  stamp glance{
-   size=(6px,4px);
-   rect iris{at=(1px, 0px);size=(4px, 4px);fill=trim;}
-   rect pupil{at=(1px, 1px);size=(4px, 2px);fill=ink;}
-   rect glint{at=(3px, 1px);size=(1px, 1px);fill=light;}
-  }
-  stamp glance_lowered{
-   size=(6px,4px);
-   rect iris{at=(1px, 0px);size=(4px, 4px);fill=trim;}
-   rect pupil{at=(1px, 1px);size=(4px, 2px);fill=ink;}
-   rect glint{at=(3px, 1px);size=(1px, 1px);fill=light;}
-   rect lid_top{at=(1px, 0px);size=(4px, 1px);fill=coat;}
-  }
-  stamp glance_half{
-   size=(6px,4px);
-   rect iris{at=(1px, 0px);size=(4px, 4px);fill=trim;}
-   rect pupil{at=(1px, 1px);size=(4px, 2px);fill=ink;}
-   rect glint{at=(3px, 1px);size=(1px, 1px);fill=light;}
-   rect lid_top{at=(1px, 0px);size=(4px, 1px);fill=coat;}
-   rect lid_bot{at=(1px, 3px);size=(4px, 1px);fill=coat;}
-  }
-  stamp glance_slit{
-   size=(6px,4px);
-   rect iris{at=(1px, 0px);size=(4px, 4px);fill=trim;}
-   rect pupil{at=(1px, 1px);size=(4px, 2px);fill=ink;}
-   rect glint{at=(3px, 1px);size=(1px, 1px);fill=light;}
-   rect lid_top{at=(1px, 0px);size=(4px, 2px);fill=coat;}
-   rect lid_bot{at=(1px, 3px);size=(4px, 1px);fill=coat;}
-  }
-  stamp glance_shut{
-   size=(6px,4px);
-   rect cover{at=(1px, 0px);size=(4px, 4px);fill=coat;}
-   rect seam{at=(1px, 2px);size=(4px, 1px);fill=shade;}
-  }
+
+
+
+
+
   chart keel:natural_light{paint_key=hero_paint_45743fad5169__keel;}
   chart mantle:natural_coat{paint_key=hero_paint_45743fad5169__mantle;}
   chart ridge:natural_shade{paint_key=hero_paint_45743fad5169__ridge;}
-  chart gaze { layout = flat;paint_key=hero_paint_45743fad5169__gaze;fill=ink;stamp glance{at=(0px,0px);protect=true;}}
-  chart lowered { layout = flat;paint_key=hero_paint_45743fad5169__lowered;fill=ink;stamp glance_lowered{at=(0px,0px);protect=true;}}
-  chart half { layout = flat;paint_key=hero_paint_45743fad5169__half;fill=ink;stamp glance_half{at=(0px,0px);protect=true;}}
-  chart slit { layout = flat;paint_key=hero_paint_45743fad5169__slit;fill=ink;stamp glance_slit{at=(0px,0px);protect=true;}}
-  chart shut { layout = flat;paint_key=hero_paint_45743fad5169__shut;fill=ink;stamp glance_shut{at=(0px,0px);protect=true;}}
   chart lobe:natural_trim{paint_key=hero_paint_45743fad5169__lobe;}
   chart gill:natural_shade{paint_key=hero_paint_45743fad5169__gill;}
   chart port_web:natural_coat{paint_key=hero_paint_45743fad5169__port_web;}

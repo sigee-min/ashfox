@@ -41,15 +41,16 @@ cube chest_mane{at=(-2u,9.5u,-9.9u);size=(4u,3u,1u);surface=skin.accent;}
 bone neck{
 cube neck_block{at=(-1.5u,11u,-10.2u);size=(3u,5u,4u);pivot=(0,12.2u,-7.6u);rotate=(-14deg,0,0);surface=skin.neck;}
 bone head{
-cube head_block{at=(-3u,13.2u,-12.6u);size=(6u,5u,5u);surface=skin.head;}
-expression_slot face{
-at=(3u,14.8u,-12.65u);
-size=(6u,3u);
-u_axis=(-1u,0,0);
-v_axis=(0,1u,0);
-neutral=skin.face_neutral;
-blink=skin.face_blink;
-alert=skin.face_alert;
+cube head_block{at=(-3u,13.2u,-12.6u);size=(6u,5u,5u);surface=skin.head;
+patch face {
+  face = north; at = (1px, 2px); initial = neutral;
+  variant neutral { rows = ["kwa....awk", "kaa....aak", "kkk....kkk"]; }
+  variant lowered { rows = ["kkk....kkk", "kwa....awk", "kkk....kkk"]; }
+  variant half { rows = ["..........", "kkk....kkk", "kaa....aak"]; }
+  variant slit { rows = ["..........", "..........", ".kk....kk."]; }
+  variant blink { rows = ["..........", "..........", "kkk....kkk"]; }
+  variant alert { rows = ["kkk....kkk", "awa....awa", "kkk....kkk"]; }
+}
 }
 cube snout{at=(-1.5u,13.4u,-14.6u);size=(3u,1u,2u);surface=skin.muzzle;}
 cube nose_tip{at=(-0.5u,14.1u,-14.4u);size=(1u,1u,1u);surface=skin.nose;}

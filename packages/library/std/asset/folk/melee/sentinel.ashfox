@@ -9,7 +9,7 @@ model sentinel {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [
+  motions = [ambient = human.rest_lids,
     idle = move.biped_idle,
     walk = move.biped_walk,
     run = move.biped_run,
@@ -33,5 +33,5 @@ model sentinel {
     death_front = life.biped_death_front,
     death_back = life.biped_death_back
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
 }

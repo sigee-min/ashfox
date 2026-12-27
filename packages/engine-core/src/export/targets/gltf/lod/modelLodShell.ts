@@ -4,7 +4,6 @@ import {
   CUBE_FACE_DIRECTIONS,
   PLANE_FACE_DIRECTIONS,
   cubeGeometryPivot,
-  isExpressionVariantNode,
   cubeUnrotatedBounds,
   type CubeNode,
   type CylinderNode,
@@ -35,8 +34,6 @@ interface ModelPartSize {
   readonly kind: 'cube' | 'plane' | 'taper' | 'wedge' | 'cylinder';
   readonly volume: number;
   readonly triCount: number;
-  /** Expression variant planes: always retained, their scale channels drive the face. */
-  readonly pinned?: boolean;
   /** Collapsed to zero scale at rest, so a static (unskinned) proxy never shows it. */
   readonly restHidden?: boolean;
 }
@@ -204,8 +201,7 @@ const measurePlaneNode = (ctx: BoundsCtx, node: PlaneNode, world: Mat4): void =>
     area = length3(cross3(u, v)) / SCALE ** 2;
   }
   const volume = area ** 1.5;
-  const pinned = isExpressionVariantNode(node);
-  ctx.parts.set(node.id, { id: node.id, kind: 'plane', volume, triCount, pinned, restHidden });
+  ctx.parts.set(node.id, { id: node.id, kind: 'plane', volume, triCount, restHidden });
   ctx.vol += volume;
   ctx.tris += triCount;
 };
@@ -261,23 +257,17 @@ export const computeModelBoundsAndPartSizes = (document: ProjectDocument): Model
   };
 };
 
-/**
- * Selects retained LOD parts (volumetric and plane) up to a triangle budget. Pinned
- * expression planes are always kept. `staticPose` (the unskinned LOD2 proxy) drops
- * parts collapsed to zero scale at rest, such as inactive expression variants.
- */
+/** Select parts within the triangle budget, omitting collapsed parts in a static pose. */
 export const selectCubes = (
   a: ModelBoundsAnalysis,
   maxTris = a.lod0TriCount * LOD1_TRIS,
   staticPose = false,
 ): ReadonlySet<string> => {
-  const parts = [...a.parts.values()].filter((p) => !(staticPose && p.restHidden));
-  const pinned = parts.filter((p) => p.pinned);
-  const free = parts.filter((p) => !p.pinned);
+  const free = [...a.parts.values()].filter((p) => !(staticPose && p.restHidden));
   const kept = free.filter((p) => p.volume >= a.totalPartVolume * SMALL_VOL);
   const work = kept.length > 0 ? kept : free;
-  const retained = new Set(pinned.map((p) => p.id));
-  let tris = [...pinned, ...work].reduce((s, p) => s + p.triCount, 0);
+  const retained = new Set<string>();
+  let tris = work.reduce((s, p) => s + p.triCount, 0);
   if (tris <= maxTris || work.length <= 2) {
     for (const p of work) retained.add(p.id);
     return retained;

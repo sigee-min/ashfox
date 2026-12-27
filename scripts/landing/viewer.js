@@ -397,7 +397,6 @@ const createStudioController = (host, initialOptions = {}) => {
       return viewer.playback.getState().clips;
     },
     getPose: () => viewer.getPose(),
-    getExpressionVariantScales: () => viewer.playback.getExpressionVariantScales(),
     getState,
     stop: () => viewer.stop(),
     release: () => {
@@ -494,7 +493,6 @@ const mountScene = async (host, src, options = {}) => {
 
 window.ashfoxViewer = {
   disposeWorldSessions,
-  getExpressionVariantScales: () => activeMount?.getExpressionVariantScales() ?? [],
   getLifecycleStats: () => ({
     ...getViewportLifecycleStats(),
     worlds: getWorldAcquisitionStats(),

@@ -27,8 +27,16 @@ export component HeroForm{
     cube band{at=(-6u,11u,3u);size=(12u,1u,6u);surface=finish.band;}
     cube apple{at=(-4u,12u,4u);size=(3u,2u,3u);surface=finish.apple;mirror_x=other_apple;pivot=(-2.5u,13u,5.5u);rotate=(12deg,14deg,0);}
     bone dome{
-     cube hood{at=(-4u,15u,-3u);size=(8u,6u,6u);surface=finish.hood;}
-     expression_slot gaze{at=(3u,16.5u,-3u);size=(6u,3u);u_axis=(-1u,0,0);v_axis=(0,1u,0);neutral=finish.gaze; lowered = finish.lowered; half = finish.half; slit = finish.slit; shut = finish.shut;}
+     cube hood{at=(-4u,15u,-3u);size=(8u,6u,6u);surface=finish.hood;
+patch gaze {
+  face = north; at = (2px, 3px); initial = neutral;
+  variant neutral { rows = ["............", ".aaaa..aaaa.", ".alla..alla.", ".alla..alla.", ".aaaa..aaaa.", "............"]; }
+  variant lowered { rows = ["............", ".cccc..cccc.", ".alla..alla.", ".alla..alla.", ".aaaa..aaaa.", "............"]; }
+  variant half { rows = ["............", ".cccc..cccc.", ".cccc..alla.", ".alla..alla.", ".aaaa..cccc.", "............"]; }
+  variant slit { rows = ["............", ".cccc..cccc.", ".cccc..cccc.", ".alla..alla.", ".cccc..cccc.", "............"]; }
+  variant shut { rows = ["............", ".cccc..cccc.", ".cccc..cccc.", ".iiii..iiii.", ".cccc..cccc.", "............"]; }
+}
+}
      cube stalk{at=(0,21u,0);size=(1u,4u,1u);surface=finish.stalk;pivot=(0.5u,22.5u,0.5u);rotate=(-16deg,0,0);}
      cube leaf{at=(-4u,22u,-1u);size=(5u,1u,3u);surface=finish.leaf;pivot=(-1.5u,22.5u,0.5u);rotate=(24deg,32deg,0);}
     }
@@ -52,7 +60,7 @@ export component HeroForm{
 }
   settings { density = 16; forward = north; profile = prop; crowd = true; crowd_fps = 60; }
 skeleton=rig.Picker;
-motions = [idle = moves.survey, harvest = moves.harvest];
+motions = [ambient = moves.rest_gaze, idle = moves.survey, harvest = moves.harvest];
 use body : HeroForm{rigging=rig.BossMultiRig;finish=inks.hero_paint;}
 preview portrait{clip="harvest";time=0.5;azimuth=36;elevation=18;}
 preview movement{kind=gif;clip="harvest";}

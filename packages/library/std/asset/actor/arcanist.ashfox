@@ -34,13 +34,13 @@ model arcanist {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [
+  motions = [ambient = human.rest_lids,
     walk = travel.biped_walk,
     staff_idle = staff.staff_idle,
     staff_cast = staff.staff_cast,
     channel_loop = staff.channel_loop,
     area_burst = staff.area_burst
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
   use item : Equipment { frame = rig.BipedRig; skin = Gear; }
 }

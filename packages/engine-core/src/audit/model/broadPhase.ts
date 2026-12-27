@@ -1,4 +1,3 @@
-import type { ExpressionPlacement } from '../../model/expression';
 import type { Vec3 } from '../../model/identity';
 import type { JointBinding } from '../../model/joint';
 
@@ -22,8 +21,6 @@ export interface AuditObb {
   readonly opaque: boolean;
   readonly solidOccluder?: boolean;
   readonly primRotation?: Vec3;
-  readonly isExpression?: boolean;
-  readonly expressionPlacement?: ExpressionPlacement;
 }
 
 interface AxisProjection {

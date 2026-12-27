@@ -53,7 +53,6 @@ module staff {
       key 1.066667s = (68deg, -7deg, 0) smooth;
       key 2.4s = (64deg, -5deg, 0) smooth;
     }
-    expression face { at 0s = neutral; at 1.66s..1.78s = blink; }
   }
 
   export motion staff_windup : biped.BipedRig {

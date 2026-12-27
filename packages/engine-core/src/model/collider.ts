@@ -4,7 +4,6 @@ import { effectivelyVisibleGraphNodeIds } from '../sceneVisibility';
 import { compareText } from '@ashfox/internal-contracts';
 import type { GameSolid, GameSpace } from '../../../library/sdk/spec/gameNested';
 import type { CompiledModel } from './compiled';
-import { isExpressionVariantNode } from './expression';
 import {
   evaluateModelHitZones,
   type CompiledHitZone,
@@ -125,9 +124,6 @@ export const measureModelParts = (scene: SceneGraph): readonly MeasuredPart[] =>
   const ordered = Object.values(scene.nodes).sort((a, b) => compareText(a.id, b.id));
   for (const node of ordered) {
     if (node.kind === 'bone' || node.kind === 'locator') continue;
-    if (isExpressionVariantNode(node) && node.transform.scale.some((s) => Math.abs(s) <= 1e-6)) {
-      continue;
-    }
     if (!visible.has(node.id)) continue;
     const part = measurePart(node, scene.nodes, MODEL_UNIT_METERS);
     if (part) partEntries.push(part);

@@ -15,10 +15,6 @@ shin_l=none;
 thigh_r=none;
 shin_r=none;
 }
-expression face{
-at 0s=neutral;
-at 1.60s..1.72s=blink;
-}
 }
 export motion biped_walk : biped.BipedRig{
 purpose=stride;
@@ -81,10 +77,6 @@ thigh_l=none;
 shin_l=none;
 thigh_r=none;
 shin_r=none;
-}
-expression face{
-at 0s=neutral;
-at 1.34s..1.44s=blink;
 }
 }
 export motion biped_crouch_walk : biped.BipedRig{

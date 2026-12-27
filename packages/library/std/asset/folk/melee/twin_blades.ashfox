@@ -49,12 +49,12 @@ model twin_blades {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [
+  motions = [ambient = human.rest_lids,
     walk = travel.biped_walk,
     alternating_flurry = blades.alternating_flurry,
     cross_cut = blades.cross_cut,
     cut_pivot = stance.cut_pivot
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
   use blades_kit : Blades { frame = rig.BipedRig; skin = Knives; }
 }

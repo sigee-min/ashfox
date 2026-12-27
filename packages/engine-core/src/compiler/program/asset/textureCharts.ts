@@ -1,3 +1,4 @@
+import { chartPaints } from './texturePatch';
 import { compareText } from '@ashfox/internal-contracts';
 import type {
   ProgramProperty,
@@ -7,7 +8,7 @@ import type {
 import { CHART_PROPERTY_KEYS } from '../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../project/source/contract';
 import { AUTO_ATLAS_GUTTER_PX } from '../../../textures/atlas/contract';
-import { packMaxRectsAtlas } from '../../../textures/atlas/maxRects';
+import { extendPaddedAtlas, packMaxRectsAtlas } from '../../../textures/atlas/maxRects';
 import { TEXTURE_MAX_RESOLUTION } from '../../../textures/limits';
 import { sampleMask } from '../../../textures/shape/mask';
 import { groupBy } from '../../rasterKernel';
@@ -36,16 +37,47 @@ export const packChartRects = (
   report: TextureReporter,
 ): Readonly<{ atlas: readonly [number, number]; charts: readonly PreparedChart[] }> | null => {
   const pad = Math.max(0, Math.ceil(AUTO_ATLAS_GUTTER_PX / 2));
-  const packed = packMaxRectsAtlas(
-    charts.map((c) => ({ id: c.paintKey, width: c.abiWidth, height: c.abiHeight })),
-    {
-      gutterPx: pad * 2,
-      borderMarginPx: pad,
-      minDim: 16,
-      maxDim: TEXTURE_MAX_RESOLUTION,
-      explicitSize: explicitAtlas,
-    },
-  );
+  const pinned = charts.filter((c) => !c.autoPacked && !c.copy);
+  const items = charts.flatMap((c) => [
+    ...(c.autoPacked || c.copy ? [{ id: c.paintKey, width: c.abiWidth, height: c.abiHeight }] : []),
+    ...(c.paints ?? []).flatMap((p) =>
+      p.alternatives.map((a) => ({
+        id: `${c.paintKey}/${p.stamp.id}/${p.second}/${a.key}`,
+        width: a.stamp.width,
+        height: a.stamp.height,
+      })),
+    ),
+  ]);
+  const packAroundOrigins = () => {
+    const prefix = pinned.map((c) => ({
+      x: c.origin[0],
+      y: c.origin[1],
+      width: c.abiWidth,
+      height: c.abiHeight,
+    }));
+    const extra = extendPaddedAtlas(prefix, items, pad, explicitAtlas ?? TEXTURE_MAX_RESOLUTION);
+    if (extra.length !== items.length) return null;
+    const rects = [...prefix, ...extra];
+    const extent = (axis: 'x' | 'y', dim: 'width' | 'height') =>
+      2 **
+      Math.ceil(
+        Math.log2(Math.max(16, ...rects.map((r) => r[axis] + r[dim] + ('id' in r ? pad : 0)))),
+      );
+    return {
+      placements: new Map(extra.map((p) => [p.id, p])),
+      width: explicitAtlas?.[0] ?? extent('x', 'width'),
+      height: explicitAtlas?.[1] ?? extent('y', 'height'),
+    };
+  };
+  const packed = pinned.length
+    ? packAroundOrigins()
+    : packMaxRectsAtlas(items, {
+        gutterPx: pad * 2,
+        borderMarginPx: pad,
+        minDim: 16,
+        maxDim: TEXTURE_MAX_RESOLUTION,
+        explicitSize: explicitAtlas,
+      });
   if (!packed)
     return report.fail(
       payloadSpan,
@@ -55,8 +87,17 @@ export const packChartRects = (
   return {
     atlas: [packed.width, packed.height] as const,
     charts: charts.map((c) => {
-      const p = packed.placements.get(c.paintKey)!;
-      return { ...c, origin: [p.x, p.y] as const };
+      const p = packed.placements.get(c.paintKey);
+      const paints = c.paints?.map((paint) => ({
+        ...paint,
+        alternatives: paint.alternatives.map((a) => {
+          const rect = packed.placements.get(
+            `${c.paintKey}/${paint.stamp.id}/${paint.second}/${a.key}`,
+          )!;
+          return { ...a, origin: [rect.x, rect.y] as const };
+        }),
+      }));
+      return { ...c, autoPacked: !!p, origin: p ? ([p.x, p.y] as const) : c.origin, paints };
     }),
   };
 };
@@ -328,8 +369,9 @@ const finalizeChartPlacement = (
     while (s < v && s < TEXTURE_MAX_RESOLUTION) s *= 2;
     return s;
   };
-  const maxRight = Math.max(...sorted.map((c) => c.origin[0] + c.abiWidth), 16);
-  const maxBottom = Math.max(...sorted.map((c) => c.origin[1] + c.abiHeight), 16);
+  const originals = sorted.filter((c) => !c.copy);
+  const maxRight = Math.max(...originals.map((c) => c.origin[0] + c.abiWidth), 16);
+  const maxBottom = Math.max(...originals.map((c) => c.origin[1] + c.abiHeight), 16);
   const atlas: readonly [number, number] =
     explicitAtlas ?? ([pow2(maxRight), pow2(maxBottom)] as const);
   if (
@@ -350,7 +392,9 @@ const finalizeChartPlacement = (
         'Chart lies outside the permitted texture atlas.',
       );
   }
-  reportChartOverlaps(sorted, report);
+  reportChartOverlaps(originals, report);
+  if (sorted.some((c) => c.copy || c.paints?.some((p) => p.alternatives.length)))
+    return packChartRects(sorted, explicitAtlas, payloadSpan, report);
   return { atlas, charts: sorted };
 };
 
@@ -390,7 +434,10 @@ export const prepareCharts = (
       env,
       originSpans,
     );
-    if (chart !== null) charts.push(chart);
+    if (chart === null) return null;
+    const placed = chartPaints(chart, usagesByChart.get(id) ?? [], env.palette, env.context);
+    if (!placed.length) return null;
+    charts.push(...placed);
   }
   for (const chart of sources)
     if (contract.charts[chart.id] === undefined)
@@ -399,7 +446,7 @@ export const prepareCharts = (
         'asset.texture.unknown-chart',
         'Texture chart is not declared by the surface contract.',
       );
-  return charts.length !== entries.length
+  return charts.length < entries.length
     ? null
     : finalizeChartPlacement(charts, originSpans, explicitAtlas, payload.span, env.context.report);
 };
