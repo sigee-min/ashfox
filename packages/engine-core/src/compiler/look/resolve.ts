@@ -365,6 +365,12 @@ const buildResolvedLook = (
 const inspectionLight: ResolvedLook = deepFreeze(
   readResolvedLook({
     preset: 'inspection',
+    photometry: [
+      { sunLux: 1800, moonLux: 0, skyCdM2: 180, ev100: 9, minEv100: 4, maxEv100: 12 },
+      { sunLux: 100000, moonLux: 0, skyCdM2: 5500, ev100: 13.5, minEv100: 8, maxEv100: 16 },
+      { sunLux: 38300, moonLux: 0, skyCdM2: 2504, ev100: 13, minEv100: 5, maxEv100: 13 },
+      { sunLux: 0, moonLux: 0.25, skyCdM2: 0.006, ev100: -2, minEv100: -4, maxEv100: 6 },
+    ],
     sky: {
       zenithRgb: [53, 96, 163],
       horizonRgb: [216, 226, 236],
