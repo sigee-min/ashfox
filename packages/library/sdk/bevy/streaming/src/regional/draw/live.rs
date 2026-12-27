@@ -6,6 +6,7 @@ use crate::regional::{
     quads::{LiveModel, Run, width},
 };
 use bevy::{
+    camera::primitives::{Aabb, MeshAabb},
     gltf::{Gltf, GltfMesh},
     mesh::{Indices, VertexAttributeValues as Values},
     prelude::*,
@@ -142,7 +143,7 @@ fn semantic(id: bevy::mesh::MeshVertexAttributeId) -> Result<&'static str, Strin
     Err("unexpected live attribute".into())
 }
 
-fn vertices(base: &Mesh, run: &Run, live: &LiveModel) -> Result<Vec<u8>, String> {
+fn vertices(base: &Mesh, run: &Run, live: &LiveModel) -> Result<(Vec<u8>, Aabb), String> {
     let mut offsets = HashMap::new();
     let mut stride = 0;
     for name in &run.layout {
@@ -151,8 +152,16 @@ fn vertices(base: &Mesh, run: &Run, live: &LiveModel) -> Result<Vec<u8>, String>
     }
     let first = run.offset + run.indices as usize * 4;
     let raw = &live.bytes[first..first + run.vertices as usize * 4];
+    let bounds = base.get_aabb().ok_or("missing placement bounds")?;
+    let (mut min, mut max) = (Vec3::from(bounds.min()), Vec3::from(bounds.max()));
     let mut data = Vec::with_capacity(raw.len());
     for row in raw.chunks_exact(stride) {
+        // POSITION is first in the validated stream, in the authored node frame.
+        let point = Vec3::from_array(std::array::from_fn(|i| {
+            f32::from_le_bytes(row[i * 4..i * 4 + 4].try_into().unwrap())
+        }));
+        min = min.min(point);
+        max = max.max(point);
         for (attr, _) in base.attributes() {
             let name = semantic(attr.id)?;
             if name == "TEXCOORD_1" && !offsets.contains_key(name) {
@@ -177,7 +186,7 @@ fn vertices(base: &Mesh, run: &Run, live: &LiveModel) -> Result<Vec<u8>, String>
     if data.len() != raw.len() / stride * base.get_vertex_size() as usize {
         return Err("invalid live vertex layout".into());
     }
-    Ok(data)
+    Ok((data, Aabb::from_min_max(min, max)))
 }
 
 impl Part {
@@ -196,7 +205,7 @@ impl Part {
         if original.len() != run.count as usize {
             return Err("wrong authored index count".into());
         }
-        let data = vertices(base, run, live)?;
+        let (data, bounds) = vertices(base, run, live)?;
         let stride = base.get_vertex_size();
         let extra = data.len() / stride as usize;
         let tail = run.indices as usize;
@@ -204,6 +213,12 @@ impl Part {
             Some(p) if p.vertices >= extra && p.indices >= tail => p,
             _ => reserve(base, extra, tail, &original, assets)?,
         };
+        // Swapping Mesh3d refreshes culling. A tracked asset write would also
+        // re-upload the entire CPU mesh over the queued GPU ranges.
+        assets
+            .get_mut_untracked(&page.mesh)
+            .ok_or("missing live page")?
+            .final_aabb = Some(bounds.into());
         let mut indices = Vec::new();
         for pair in page.removed.chunks_exact(2) {
             let start = pair[0] as usize;
@@ -394,9 +409,6 @@ pub(super) fn update(
                     commands.entity(child).insert(Original(base.clone()));
                 }
                 mesh.0 = next;
-                commands
-                    .entity(child)
-                    .remove::<bevy::camera::primitives::Aabb>();
             }
             if !bound {
                 continue;
