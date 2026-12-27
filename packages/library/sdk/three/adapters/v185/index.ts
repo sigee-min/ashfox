@@ -85,4 +85,6 @@ export * from '../../core/ux/feedback/entry';
 export * from '../../core/ux/focus';
 export * from '../../core/ux/workflows';
 export * from '../../../spec/gameplay/interact';
+export * from '../../../spec/gameplay/navigation';
 export * from '../../core/gameplay/interact';
+export * from '../../core/gameplay/navigation';

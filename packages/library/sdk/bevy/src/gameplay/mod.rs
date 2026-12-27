@@ -3,6 +3,7 @@ pub mod combat;
 pub mod control;
 pub mod entities;
 pub mod interact;
+pub mod navigation;
 pub mod mount;
 pub mod view;
 
