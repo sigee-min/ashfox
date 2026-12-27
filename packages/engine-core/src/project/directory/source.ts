@@ -1,5 +1,4 @@
-import { defaultImportsByKind, INDEX_PATH } from '../stdlib/defaults';
-import { implicitStdModules, sourceEdges, isStdLibraryLogicalPath } from '../stdlib/resolve';
+import { sourceEdges } from '../stdlib/resolve';
 import { parseSoundUnit } from '@ashfox/audio-core';
 import type { ClosureMetadata } from './closure';
 import { type RawDeclaredOutput } from './declarations';
@@ -141,9 +140,7 @@ const inspectFixedKind = (
   if (kind === 'world') {
     const { draft, diagnostics } = parseWorldIntent(input.source, input.file);
     if (!draft || diagnostics.length) throw parseFailureError(input.file, diagnostics);
-    const implicit = implicitStdModules('world').map((path) => ({ path }));
-    const imports = [...draft.imports, ...implicit];
-    return freezeMeta('world', { id: draft.name, imports, outputs: [] });
+    return freezeMeta('world', { id: draft.name, imports: draft.imports, outputs: [] });
   }
   return null;
 };
@@ -179,20 +176,11 @@ export const inspectNativeSource = (
   cache?: NativeSourceCache,
 ): NativeSourceMetadata => {
   const meta = inspectLayoutSource(source, file, cache);
-  if (file === INDEX_PATH)
-    return Object.freeze({ ...meta, defaultImports: defaultImportsByKind(source) });
-  if (meta.kind === 'module' && isStdLibraryLogicalPath(file)) {
+  if (meta.kind === 'module') {
     const { surfaceImports } = sourceEdges(source);
     if (surfaceImports) return Object.freeze({ ...meta, surfaceImports });
   }
-  if (meta.kind === 'world') return meta;
-  const implicit = implicitStdModules(meta.kind);
-  if (!implicit.length) return meta;
-  return Object.freeze({
-    ...meta,
-    ...(meta.kind === 'structure' && sourceEdges(source).needsStructureDesigns
-      ? { needsStructureDesigns: true }
-      : {}),
-    imports: Object.freeze([...meta.imports, ...implicit]),
-  });
+  return meta.kind === 'structure' && sourceEdges(source).needsStructureDesigns
+    ? Object.freeze({ ...meta, needsStructureDesigns: true })
+    : meta;
 };

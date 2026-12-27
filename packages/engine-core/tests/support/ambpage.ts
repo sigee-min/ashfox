@@ -4,7 +4,7 @@ import {
   resolveWorldAmbience,
 } from '../../src/compiler/world/ambienceDesign';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
-import { STD_LOOK_LIBRARY } from './look';
+import { repoSource, STD_LOOK_LIBRARY } from './look';
 import type { WorldAmbienceWire } from '../../../../packages/library/sdk/spec/ambience';
 
 export function renderFixture() {
@@ -14,7 +14,9 @@ export function renderFixture() {
       return [path, { path, source }] as const;
     }),
   );
-  const { ambience } = resolveWorldAmbience('render.ashfox', (p) => files.get(p)?.source);
+  const read = repoSource();
+  Object.assign(files, { packages: read.packages });
+  const { ambience } = resolveWorldAmbience('render.ashfox', read);
   const presets: WorldAmbienceWire['presets'] = Object.fromEntries(
     (['river_flow', 'plaza_crowd', 'wind_open', 'tavern_murmur'] as const).map((id) => [
       id,

@@ -48,6 +48,7 @@ const copySources = (root: string) => {
     fs.writeFileSync(dest, model);
     const file = 'assets/' + name + '.ashfox';
     const { configJson } = buildStandaloneWorkspace({
+      libraries: [{ name: 'std' }],
       entries: [{ name, path: file }],
       filePaths: [file],
     });
@@ -128,6 +129,7 @@ const copySources = (root: string) => {
 };
 
 const configuration = (sources: ReturnType<typeof copySources>) => ({
+  libraries: [{ name: 'std' }],
   format: 'ashfox-workspace',
   version: 1,
   name: 'game-wire-conformance',

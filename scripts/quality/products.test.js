@@ -32,7 +32,16 @@ const {
   DOMAIN_BUILD_ENTRIES,
   FULL_PUBLIC_BUILD_ENTRY,
 } = require('@ashfox/asset-build/entries/table');
-const { resolveStdLibraryFiles } = require('../../packages/asset-build/src/node/stdlib');
+const { loadLibraryCatalog } = require('../../packages/asset-build/src/node/stdlib');
+const libraries = [{ name: 'std' }];
+const libraryFiles = (files) => {
+  const { mergeVirtualLibraryFiles } = require('@ashfox/engine-core/exports/nonWorld');
+  const config = {
+    libraries,
+    packages: [{ name: 'project', root: '', manifest: { dependencies: [] } }],
+  };
+  return mergeVirtualLibraryFiles(config, files, loadLibraryCatalog(config)).files;
+};
 
 // 1. Canonical serialization, report diffing, receipt classification & digest fail-closed.
 assert.equal(JSON.stringify(canonical({ b: 1, a: 2 })), '{"a":2,"b":1}');
@@ -72,6 +81,7 @@ const sound = 'leaf_steps';
 const soundPath = `assets/sounds/${sound}.ashfox`;
 const fixture = {
   config: {
+    libraries,
     packages: SHOWCASE_DOMAINS.filter((name) => name !== 'packs').map((name) => ({
       name,
       root: `assets/${name}`,
@@ -83,7 +93,7 @@ const fixture = {
     exports: [{ name: sound, entry: { packageName: 'sounds', entryName: sound } }],
     packs: [{ name: 'audio', assets: [{ source: sound }] }],
   },
-  files: resolveStdLibraryFiles([{ path: soundPath, source: 'ashfox 1\nsound leaf_steps {}' }]),
+  files: libraryFiles([{ path: soundPath, source: 'ashfox 1\nsound leaf_steps {}' }]),
 };
 
 const main = async () => {
@@ -250,6 +260,7 @@ const main = async () => {
       ...JSON.parse(
         '{"format":"ashfox-workspace","version":1,"name":"t","include":["assets/**/*.ashfox"],"ignore":[],"build":{"directory":"dist"},"exports":[]}',
       ),
+      libraries,
       packages,
     });
     const pkg = (name, entries = [], modules = []) => ({
@@ -274,9 +285,7 @@ const main = async () => {
     const wEntry = planWorkspaceExecution(
       {
         configuration: JSON.stringify(ws([worldPkg])),
-        files: resolveStdLibraryFiles(
-          Object.entries(worldFiles).map(([path, source]) => ({ path, source })),
-        ),
+        files: libraryFiles(Object.entries(worldFiles).map(([path, source]) => ({ path, source }))),
       },
       cache,
     ).entries[0];
@@ -296,7 +305,7 @@ const main = async () => {
       configuration: JSON.stringify(
         ws([pkg('sounds', [{ name: sound, path: `${sound}.ashfox` }])]),
       ),
-      files: resolveStdLibraryFiles([{ path: soundPath, source: soundSrc }]),
+      files: libraryFiles([{ path: soundPath, source: soundSrc }]),
     };
     for (const jobs of ['2', '1']) {
       process.env.ASHFOX_JOBS = jobs;

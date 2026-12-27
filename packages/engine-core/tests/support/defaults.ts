@@ -1,13 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { INDEX_PATH, standardSpecifier } from '../../src/project/stdlib/defaults';
-export { INDEX_PATH };
-export { STD_INDEX } from '../../src/project/stdlib/resolve';
-export const INDEX_SOURCE = readFileSync(
-  resolve(__dirname, '../../../..', 'packages', INDEX_PATH),
-  'utf8',
-);
-const fromIndex = (alias: string) => standardSpecifier(() => INDEX_SOURCE, alias);
-export const cameraSpec = fromIndex('camera');
-export const lookSpec = fromIndex('look');
-export const ambientSpec = fromIndex('ambient');
+import { providers } from '../../src/project/stdlib/providers';
+const { name, manifest } = providers[0];
+export const cameraSpec = name + manifest.defaults.camera.slice(1);
+export const lookSpec = name + manifest.defaults.look.slice(1);
+export const ambientSpec = name + manifest.defaults.ambient.slice(1);

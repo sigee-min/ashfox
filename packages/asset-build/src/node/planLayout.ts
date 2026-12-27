@@ -1,5 +1,6 @@
 import {
   collectEntryClosure,
+  libraryPackages,
   hasSettingsOverride,
   mergeSettingsOverrides,
   validateSettingsLayer,
@@ -28,7 +29,7 @@ import { failureFromDiagnostics, toBuildFailure } from '../bundle/failure';
 import { digest, json } from '../shared/digest';
 import { cacheJson } from './cacheSchema';
 import { createDiskCache, readCacheJson, writeCacheJson, type NodeBuildOptions } from './diskCache';
-import { loadBundledStdLibrary } from './stdlib';
+import { loadLibraryCatalog } from './stdlib';
 
 export { joinPackagePath, type DeclaredAssetKind as AssetEntryKind, type NativeSourceMetadata };
 
@@ -114,9 +115,9 @@ export const assertWorkspaceLayout = (
 export const validateDeclaredSnapshotFiles = (
   config: DirectoryWorkspace,
   files: readonly DirectoryFile[],
-): ReadonlyMap<string, DirectoryFile> => {
+): ReturnType<typeof declaredFiles> => {
   try {
-    return declaredFiles(config, files, undefined, loadBundledStdLibrary());
+    return declaredFiles(config, files, undefined, loadLibraryCatalog(config));
   } catch (error) {
     const failure = toBuildFailure(error);
     // A workspace-wide budget diagnostic has no file in the Node report.
@@ -250,10 +251,14 @@ export const validateModelEntryGraph = (
 
 export const requireEntryClosure = (
   entryPath: string,
-  packages: DirectoryWorkspace['packages'],
+  config: DirectoryWorkspace,
   metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
 ) => {
-  const closure = collectEntryClosure(entryPath, packages, metaByPath);
+  const closure = collectEntryClosure(
+    entryPath,
+    libraryPackages(config, metaByPath.keys()),
+    metaByPath,
+  );
   if (!closure.ok) {
     const { code, file, message } = closure.failure;
     throw failureFromDiagnostics([{ code, file, message }]);
@@ -285,7 +290,7 @@ export const narrowSnapshotToEntries = (
       throw failureFromDiagnostics([
         { code: 'source.entry', file: rel, message: `Undeclared entry: ${rel}` },
       ]);
-    const closure = requireEntryClosure(rel, snapshot.config.packages, metaByPath);
+    const closure = requireEntryClosure(rel, snapshot.config, metaByPath);
     keepEntryPaths.add(rel);
     for (const p of closure.paths) usedPaths.add(p);
   }

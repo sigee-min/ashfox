@@ -199,6 +199,7 @@ export const writeWorkspace = (dir: string, spec: WorkspaceSpec): string => {
   }
   if (spec.files) writeFiles(dir, spec.files);
   const config: Record<string, unknown> = {
+    libraries: [{ name: 'std' }],
     format: 'ashfox-workspace',
     version: 1,
     name: spec.name,

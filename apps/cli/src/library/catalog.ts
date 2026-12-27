@@ -13,7 +13,6 @@ import { compareText } from '@ashfox/internal-contracts';
 import {
   describeVirtualModule,
   inspectNativeSource,
-  isStdLibraryLogicalPath,
   joinPackagePath,
   listVirtualLibraries,
   virtualLibrarySpecifierFromPath,
@@ -80,7 +79,7 @@ const recordWorkspaceUsage = (
   );
   const closures = wsEntries.map((item) => ({
     ...item,
-    closure: requireEntryClosure(item.entryLogical, snapshot.config.packages, metaByPath).paths,
+    closure: requireEntryClosure(item.entryLogical, snapshot.config, metaByPath).paths,
   }));
   const reachable = new Set<string>();
   for (const item of closures) for (const p of item.closure) reachable.add(p);
@@ -111,17 +110,20 @@ const recordWorkspaceUsage = (
     const key = `${snapshot.input}\u0000${canonicalSourcePath}\u0000${ref.packageName}\u0000${ref.entryName}`;
     const record: UsedByRecord = { ref, canonicalWorkspace: snapshot.input, canonicalSourcePath };
     for (const logicalPath of item.closure) {
-      if (!isStdLibraryLogicalPath(logicalPath)) continue;
-      const stdSpec = virtualLibrarySpecifierFromPath(logicalPath);
-      if (!stdSpec) continue;
-      const refs = usedByMap.get(stdSpec) ?? new Map<string, UsedByRecord>();
+      const specifier = virtualLibrarySpecifierFromPath(logicalPath);
+      if (
+        !specifier ||
+        snapshot.config.packages.some((pkg) => specifier.startsWith(pkg.name + '/'))
+      )
+        continue;
+      const refs = usedByMap.get(specifier) ?? new Map<string, UsedByRecord>();
       refs.set(key, record);
-      usedByMap.set(stdSpec, refs);
+      usedByMap.set(specifier, refs);
     }
   }
 };
 
-/** Builds the complete standard-library catalog and optional workspace `usedBy` graph in one pass. */
+/** Builds the complete library catalog and optional workspace `usedBy` graph in one pass. */
 export const buildLibraryCatalog = (
   entries: ReadonlyMap<string, string>,
   workspaces: readonly string[],

@@ -336,7 +336,7 @@ const runAudioChecks = async (): Promise<void> => {
     fs.existsSync(path.resolve(__dirname, '../../../library/sdk/content/environment.ts')),
     false,
   );
-  assert.deepEqual(environment, projectSdkEnvironment(repoSource()));
+  assert.deepEqual(environment, projectSdkEnvironment(repoSource(), [{ name: 'std' }]));
   console.log('sdkambience: pure mixer, weather rules + 48kHz OfflineAudioContext verified');
 };
 

@@ -1,6 +1,7 @@
-import { loadBundledStdLibrary } from '@ashfox/asset-build';
+import { loadLibraryCatalog } from '@ashfox/asset-build';
 import { virtualLibrarySpecifierFromPath } from '@ashfox/engine-core/exports/std';
-import { standardPath } from '../../../../packages/engine-core/src/project/stdlib/defaults';
+import { catalogReader } from '../../../../packages/engine-core/src/project/workspace/graph/libraries';
+import { capabilityPath } from '../../../../packages/engine-core/src/project/stdlib/defaults';
 import { createCameraResolver } from '../../../../packages/engine-core/src/compiler/camera/views';
 import { createPresetLookResolver } from '../../../../packages/engine-core/src/compiler/look/resolve';
 import type { ResolvedLook } from '../../../../packages/library/sdk/spec/look';
@@ -10,17 +11,21 @@ import {
   type ViewOptions,
 } from '@ashfox/render-core/observation/contract';
 
-const readStandard = (path: string) => {
-  const spec = virtualLibrarySpecifierFromPath(path);
-  return spec ? loadBundledStdLibrary().get(spec) : undefined;
-};
+let catalog: ReturnType<typeof loadLibraryCatalog> | undefined;
+const readStandard = catalogReader(
+  (path: string) => {
+    const spec = virtualLibrarySpecifierFromPath(path);
+    return spec ? (catalog ??= loadLibraryCatalog()).get(spec) : undefined;
+  },
+  [{ name: 'std' }],
+);
 
 export const presetLook = createPresetLookResolver('preview.ashfox', readStandard);
 
 export const validateStudioPresets = (look?: string, camera?: string) => {
   if (look) presetLook(look);
   if (camera) {
-    const file = standardPath(readStandard, 'camera');
+    const file = capabilityPath(readStandard, 'camera', 'preview.ashfox');
     createCameraResolver(readStandard(file), file).resolve('model', 0, { preset: camera });
   }
 };

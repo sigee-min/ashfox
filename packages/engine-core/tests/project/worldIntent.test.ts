@@ -6,7 +6,7 @@ import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import * as wi from '../../src/project/world/intent';
 import { fieldsForBlock } from '../../src/project/world/intent/schema';
 import { registerTest } from '../support/pending';
-import { loadStdLibsCached } from '../support/stdlibs';
+import { loadStdLibsCached, standardFixture } from '../support/stdlibs';
 
 const kit = (id: string) => `ashfox 1
 module ${id} {
@@ -58,6 +58,7 @@ module ${id} {
 const files = new Map<string, { path: string; source: string }>();
 const put = (path: string, source: string) => files.set(path, { path, source });
 for (const [spec, source] of loadStdLibsCached()) put(virtualLibraryLogicalPath(spec), source);
+const { packages, read, resolve } = standardFixture(files);
 const inn = '../../../../docs/showcase/assets/structures/harbor/harbor_inn.ashfox';
 put('house.ashfox', readFileSync(require.resolve(inn), 'utf8').replace('(1b, 2b)', '(2b, 2b)'));
 for (const name of ['gull', 'lamp', 'shrub']) put(`${name}.ashfox`, `ashfox 1 model ${name} {}`);
@@ -69,11 +70,11 @@ put(
 );
 const solved = new Map<string, wi.WorldSolvedStructure>();
 const solveStructure = (path: string) => {
-  const built = () => compileDirectoryStructure(files, path, evaluateStructureQuality, []);
+  const built = () => compileDirectoryStructure(files, path, evaluateStructureQuality, packages);
   return solved.get(path) ?? solved.set(path, built().structure.grid).get(path)!;
 };
 const load = (path: string, source: string) =>
-  wi.readWorldPack(source, path, { read: (file) => files.get(file)?.source, solveStructure });
+  wi.readWorldPack(source, path, { read, resolve, solveStructure });
 const pack = (path: string, source: string) => load(path, source).pack!.module;
 const changed = (from: string, to: string) => pack('kit.ashfox', kit('s').replace(from, to));
 const forward = (path: string, to: string, body = 'export structure unit = f.unit;') =>
@@ -156,7 +157,7 @@ const LK = new Set('symbol on in front along from to civic'.split(' '));
 const DK = new Set('span fieldSpans name alias packPath id'.split(' '));
 const go = (src: string, ps: readonly wi.WorldPackModule[], path = 't.ashfox') => {
   const { draft, diagnostics } = wi.parseWorldIntent(src, path);
-  return draft ? wi.resolveWorldIntent(draft, ps) : { intent: null, diagnostics };
+  return draft ? wi.resolveWorldIntent(draft, ps, resolve) : { intent: null, diagnostics };
 };
 const norm = (w: wi.WorldIntent) => {
   const m = new Map<string, string>();

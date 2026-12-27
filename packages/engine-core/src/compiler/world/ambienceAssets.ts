@@ -129,7 +129,7 @@ export const compileAmbienceSoundAssets = (
   resolved: ResolvedWorldAmbience,
   sourceFiles: DirectoryFileIndex,
 ): readonly AmbienceCompiledSound[] => {
-  const files = new Map(sourceFiles);
+  const files = Object.assign(new Map(sourceFiles), { packages: sourceFiles.packages });
   const out: AmbienceCompiledSound[] = collectLayerTargets(ambience, resolved).map((target) =>
     compileLayerSound(target, files),
   );

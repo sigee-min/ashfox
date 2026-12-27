@@ -27,7 +27,7 @@ import {
   type SourceFailure,
 } from '../../project/source/failure';
 import { parseAssetSource } from '../../project/program/asset/parse';
-import { isStdLibraryLogicalPath } from '../../project/stdlib/resolve';
+import { isLibraryLogicalPath } from '../../project/stdlib/resolve';
 import type { AuthoredAssetWorkspace, WorkspaceEntrySelector } from '../../project/workspace';
 import {
   prepareCompilationSnapshot,
@@ -39,13 +39,14 @@ import type { ResolvedLook } from '../../../../../packages/library/sdk/spec/look
 import { assetProfileId, buildAssetProfile, FootprintBudget } from '../assets/assetProfile';
 import type { AssetProfile } from '../assets/contract';
 import { attachPreviewCameras, resolveCameraViews } from '../camera/views';
+import { libraryPackages } from '../../project/workspace/graph/libraries';
+import { sourceReader } from '../../project/stdlib/defaults';
 import { createLookDesignReader, createPresetLookResolver, resolveLook } from '../look/resolve';
 import { compileWorkspaceCandidate } from '../program/asset/compile';
 import { previewCamera, type ModelResources } from './cameraLookup';
 import {
   readTopKind,
   readUnit,
-  buildModuleAliasMap,
   type PreparedAssetModules,
   type StructureCache,
   collectHookModuleClosure,
@@ -64,10 +65,10 @@ const resolvePlacement = (
   virtualPath: string,
   sourcePath: string,
   files: FilesByPath,
-  aliases: ReadonlyMap<string, string>,
+  packages: DirectoryWorkspace['packages'],
 ) => {
   const bones = buildHooksBoneContext(model.scene.nodes);
-  const resolved = resolveDirectoryHooks(virtualPath, files, undefined, bones, aliases);
+  const resolved = resolveDirectoryHooks(virtualPath, files, undefined, bones, packages);
   if (resolved.failure) return { failure: resolved.failure };
   const frames: CompiledAnchor[] = [];
   const mk = (
@@ -332,16 +333,17 @@ const prepareModelWorkspace = (
       modelReachable.has(f.path) ||
       (!output.nonModelPaths.has(f.path) &&
         !output.structureCustomPaths.has(f.path) &&
-        !isStdLibraryLogicalPath(f.path)),
+        !isLibraryLogicalPath(f.path)),
   );
   const expanded = expandVariantModels(config, sources, filesByPath, output.modelEntries);
   const packages = sliceWorkspacePackages(expanded.config.packages, {
     keepEntryPaths: new Set(expanded.modelEntries.map((e) => e.path)),
     keepModulePaths: new Set(expanded.files.map((f) => f.path)),
+    dropEmptyPackages: true,
   });
   return {
     expanded,
-    moduleAliases: buildModuleAliasMap(config),
+    packages: config.packages,
     workspace: { files: expanded.files, manifest: workspaceManifest(packages) },
   };
 };
@@ -364,7 +366,13 @@ export const prepareDirectoryModelGraph = (
   entryPaths: ReadonlySet<string>,
 ) => {
   const { workspace } = prepareModelWorkspace(
-    config,
+    {
+      ...config,
+      packages: libraryPackages(
+        config,
+        files.map((f) => f.path),
+      ),
+    },
     files,
     new Map(files.map((file) => [file.path, file])),
     {
@@ -396,12 +404,12 @@ export const compileModels = (
       (f) =>
         !output.nonModelPaths.has(f.path) &&
         !output.structureCustomPaths.has(f.path) &&
-        !isStdLibraryLogicalPath(f.path),
+        !isLibraryLogicalPath(f.path),
     );
     if (orphan) throw new Error('Every declared module must be reachable');
     return null;
   }
-  const { expanded, moduleAliases, workspace } = prepareModelWorkspace(
+  const { expanded, packages, workspace } = prepareModelWorkspace(
     config,
     files,
     filesByPath,
@@ -414,11 +422,14 @@ export const compileModels = (
   const { filesByPath: expFiles, originPaths, damageStates } = expanded;
   const modelSources = new Map(expanded.modelEntries.map((e) => [entryKey(e.entry), e.path]));
   const readLookDesign = createLookDesignReader(
-    (owner, spec) => resolveCachedImport(expanded.config.packages, owner, spec, true),
+    (owner, spec) => resolveCachedImport(expanded.config.packages, owner, spec),
     resources.cache?.recordModules,
   );
-  const readLook = (p: string) => expFiles.get(p)?.source;
-  const sources = { filesByPath: expFiles, packages: expanded.config.packages };
+  const readLook = sourceReader(expFiles, expanded.config.packages);
+  const sources = {
+    filesByPath: Object.assign(expFiles, { packages: expanded.config.packages }),
+    packages: expanded.config.packages,
+  };
   const budget = new FootprintBudget();
   for (const result of checked.products) {
     const { entry, traits } = result;
@@ -433,7 +444,7 @@ export const compileModels = (
       virtualPath,
       sourcePath,
       expFiles,
-      moduleAliases,
+      packages,
     );
     if (placement.failure) return placement.failure;
     const { parts, hooks, telemetry } = placement;

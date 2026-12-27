@@ -1,6 +1,7 @@
 import { resolveStructureCatalog } from '../../src/compiler/structure/tiles';
 import { createRecordScope } from '../../src/project/stdlib/records';
-import { STD_INDEX } from './defaults';
+import { catalogReader } from '../../src/project/workspace/graph/libraries';
+import { providers } from '../../src/project/stdlib/providers';
 import { loadStdLibsCached } from './stdlibs';
 import { resolveAmbientEffects } from '../../src/compiler/world/ambientEffects';
 import { resolveWorldWaterModule } from '../../src/compiler/world/waterLibrary';
@@ -14,18 +15,22 @@ import {
 const standard = loadStdLibsCached();
 
 /** Reads `packages/library/std/**` from the repository; `extra` workspace sources win. */
-export const repoSource =
-  (extra?: ReadonlyMap<string, string>) =>
-  (logicalPath: string): string | undefined => {
-    const own = extra?.get(logicalPath);
-    if (own !== undefined) return own;
-    const spec = virtualLibrarySpecifierFromPath(logicalPath);
-    return spec ? standard.get(spec) : undefined;
-  };
+export const repoSource = (extra?: ReadonlyMap<string, string>) =>
+  catalogReader(
+    (logicalPath: string): string | undefined => {
+      const own = extra?.get(logicalPath);
+      if (own !== undefined) return own;
+      const spec = virtualLibrarySpecifierFromPath(logicalPath);
+      return spec ? standard.get(spec) : undefined;
+    },
+    [{ name: 'std' }],
+  );
 
 const buildStdLookLibrary = (): ReadonlyMap<string, string> => {
   const map = new Map<string, string>();
-  const queue = [STD_INDEX];
+  const queue = Object.values(providers[0].manifest.defaults).map(
+    (subpath) => 'std' + subpath.slice(1),
+  );
   while (queue.length > 0) {
     const spec = queue.pop()!;
     if (map.has(spec)) continue;

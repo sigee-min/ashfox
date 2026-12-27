@@ -230,7 +230,6 @@ const isDesignImport = (tokens: readonly ProgramToken[], idx: number) =>
 
 export const projectSourceImports = (
   tokens: readonly ProgramToken[],
-  implicitImports: (kind: string) => readonly string[],
   isLibrary: (spec: string) => boolean,
 ) => {
   const header = parseModuleHeader(tokens);
@@ -247,14 +246,13 @@ export const projectSourceImports = (
       if (isDesignImport(tokens, idx)) designImports.add(spec);
       idx = readStmtEnd(tokens, idx, header.bodyEnd) + 1;
     } else {
-      // The std file that a pack export names: `export prop oak = "std/…";`.
+      // A pack export can refer to a provider asset.
       const target = tok.value === 'export' && tokens[idx + 3]?.value === '=' && tokens[idx + 4];
       if (target && target.kind === 'string' && isLibrary(target.value)) offered.push(target.value);
       hasDeclarations = true;
       idx = isSymbol(tok, '{') ? matchBrace(tokens, idx) + 1 : idx + 1;
     }
   }
-  imports.push(...implicitImports(header.unitKind));
   return {
     kind: header.unitKind,
     surfaceImports: designImports.size

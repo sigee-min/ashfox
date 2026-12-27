@@ -1,3 +1,6 @@
+import { libraryPackages } from '../../src/project/workspace/graph/libraries';
+import { resolveWorkspaceImport } from '../../src/project/directory/closure';
+import { sourceReader } from '../../src/project/stdlib/defaults';
 import fs from 'node:fs';
 import path from 'node:path';
 import { virtualLibrarySpecifierFromPath } from '../../src/project/stdlib/resolve';
@@ -28,4 +31,31 @@ export const loadStdLibsCached = (): ReadonlyMap<string, string> => {
   collectStdLibs(path.join(root, 'packages/library/std'), '', out);
   cachedStdLibs = out;
   return out;
+};
+
+export const standardFixture = (files: ReadonlyMap<string, { source: string }>) => {
+  const packages = libraryPackages(
+    {
+      libraries: [{ name: 'std' }],
+      packages: [
+        {
+          name: 'fixture',
+          root: '',
+          manifest: {
+            format: 'ashfox-package',
+            version: 1,
+            modules: [],
+            entries: [],
+            dependencies: [],
+          },
+        },
+      ],
+    },
+    files.keys(),
+  );
+  return {
+    packages,
+    read: sourceReader(files, packages),
+    resolve: (owner: string, spec: string) => resolveWorkspaceImport(packages, owner, spec),
+  };
 };

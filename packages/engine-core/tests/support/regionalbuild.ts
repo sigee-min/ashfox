@@ -48,7 +48,14 @@ export const workspace = (check: 'inputs' | 'files' | 'reuse') =>
       const entries = [{ name: 'w', path: 'w.ashfox' }, ...(delivered ? [own] : [])];
       const manifest = { format: 'ashfox-package', version: 1, dependencies: [], entries, modules };
       const packages = [{ name: 'p', root: 'a', manifest }];
-      const head = { format: 'ashfox-workspace', version: 1, name: 'p', packages, exports: [] };
+      const head = {
+        libraries: [{ name: 'std' }],
+        format: 'ashfox-workspace',
+        version: 1,
+        name: 'p',
+        packages,
+        exports: [],
+      };
       const rest = { include: ['a/*.ashfox'], ignore: [], build: { directory: 'dist' } };
       write('.ashfoxworkspace', JSON.stringify({ ...head, ...rest }));
     };

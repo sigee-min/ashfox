@@ -168,7 +168,7 @@ function impactScopes(root: string, files: FilesByPath, packages: DirectoryWorks
       const top = parseAshfoxTop(source, file, ['module'], fail);
       for (const s of top.block.statements) {
         if (s.kind === 'import') {
-          const path = resolveWorkspaceImport(packages, file, s.path, true);
+          const path = resolveWorkspaceImport(packages, file, s.path);
           if (!path || !files.has(path))
             return failDecl(file, 'Missing impact import ' + s.path, s.pathSpan);
           if (scope.imports.has(s.alias))
@@ -258,7 +258,7 @@ export function compileImpactModule(
   catalog: Parameters<typeof readImpactMatrix>[1],
 ) {
   const root =
-    resolveWorkspaceImport(packages, '.ashfoxworkspace', specifier, true) ??
+    resolveWorkspaceImport(packages, '.ashfoxworkspace', specifier) ??
     failDecl('.ashfoxworkspace', 'Unknown impact module ' + specifier);
   const { lookup, rows, budget, footsteps, paths } = impactScopes(root, files, packages);
   const sites = new Map<unknown, Site>();

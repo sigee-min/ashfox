@@ -1,4 +1,5 @@
 import type { DirectoryWorkspace } from './contract';
+import { libraryPackages } from '../workspace/graph/libraries';
 import { resolveWorkspaceImport } from './closure';
 import {
   type LayoutSource,
@@ -34,7 +35,6 @@ const collectEntryModuleImporters = (
   importersByModule: Map<string, Set<string>>,
   packages: DirectoryWorkspace['packages'],
 ): void => {
-  const allowPackage = metaByPath.get(entryPath)?.kind === 'model';
   const queue = [entryPath];
   const seen = new Set<string>();
   while (queue.length > 0) {
@@ -44,7 +44,7 @@ const collectEntryModuleImporters = (
     for (const spec of meta.imports) {
       recordEntryModuleImport(
         entryPath,
-        resolveWorkspaceImport(packages, cur, spec, allowPackage),
+        resolveWorkspaceImport(packages, cur, spec),
         seen,
         queue,
         metaByPath,
@@ -63,7 +63,7 @@ export const validateWorkspaceLayout = (
   if (config.name === 'standalone') return null;
   return (
     validateLayoutFiles(metaByPath, (meta) => meta) ??
-    validateLayoutGraph(metaByPath, entryPaths, config.packages)
+    validateLayoutGraph(metaByPath, entryPaths, libraryPackages(config, metaByPath.keys()))
   );
 };
 

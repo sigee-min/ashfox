@@ -1,10 +1,11 @@
+import type { Bindings } from '../../project/stdlib/defaults';
 import type { DirectoryFile } from '../../project/directory/contract';
 import { resolveWorkspaceImport } from '../../project/directory/closure';
 import type { SourceImport } from '../../project/program/syntax/blockAst';
 import type { SourceInputError } from '../../project/source/failure';
 import { copySourceSpans } from '../../project/source/spans';
 
-export type DirectoryFileIndex = ReadonlyMap<string, DirectoryFile>;
+export type DirectoryFileIndex = ReadonlyMap<string, DirectoryFile> & Bindings;
 
 // Graph discovery has the original token. Design evaluation revisits validated specifiers.
 export const assetImportResolver =
@@ -16,13 +17,14 @@ export const assetImportResolver =
   ) =>
   (owner: string, target: SourceImport | string, files?: DirectoryFileIndex): string => {
     const path = typeof target === 'string' ? target : target.path;
-    const resolved = resolveWorkspaceImport([], owner, path, false);
+    const resolved = resolveWorkspaceImport(files?.packages ?? [], owner, path);
     if (resolved !== null && (!files || files.has(resolved))) return resolved;
     throw new ErrorType({
       code: resolved === null ? code : missingCode,
       file: owner,
       pointer: 'import',
-      expected: resolved === null ? 'relative .ashfox path or virtual std module' : expectedFile,
+      expected:
+        resolved === null ? 'relative .ashfox path or declared library export' : expectedFile,
       actual: resolved === null ? path : `Missing or ignored source: ${resolved}`,
       ...(typeof target === 'string' ? {} : { span: target.pathSpan }),
     });

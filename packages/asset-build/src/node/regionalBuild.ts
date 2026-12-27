@@ -61,7 +61,7 @@ import {
   type RegionalTileTask,
 } from './regionalTileTask';
 import { assertSnapshot } from './snapshot';
-import { loadBundledStdLibrary } from './stdlib';
+import { loadLibraryCatalog } from './stdlib';
 import {
   assertNotAborted,
   createWorkerPool,
@@ -270,7 +270,7 @@ export const regionalSourceOf = (
   settings,
   configuration: snapshot.configuration,
   files: snapshot.files,
-  virtualLibraries: loadBundledStdLibrary(),
+  virtualLibraries: loadLibraryCatalog(snapshot.config),
   entryPath,
   evaluateStructureAudit: evaluateStructureQuality,
 });

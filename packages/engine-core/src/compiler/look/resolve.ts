@@ -14,7 +14,7 @@ import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/desi
 import { readLookFields } from '../../project/program/syntax/lookFields';
 import type { SourceSpan } from '../../project/source/contract';
 import { SourceFailureError } from '../../project/source/failure';
-import { standardSpecifier } from '../../project/stdlib/defaults';
+import { capabilityPath } from '../../project/stdlib/defaults';
 import {
   readRecordModule,
   singleModuleRecords,
@@ -23,6 +23,8 @@ import {
   type RecordModuleCache,
 } from '../../project/stdlib/records';
 import { readProvenanceEntry } from '../../project/source/cache';
+import { resolveWorkspaceImport } from '../../project/directory/closure';
+import type { SourceReader } from '../../project/stdlib/defaults';
 import { resolveImportPath } from '../../project/stdlib/resolve';
 import { failWorld, failWorldImport, WorldInputError } from '../../project/world/failure';
 import { ImportDepth } from '../directory/imports';
@@ -353,16 +355,22 @@ const buildResolvedLook = (
 export const resolveLook = (
   specOrPreset: LookBlockSpec | LookPresetId,
   entryPath: string,
-  readSource: (path: string) => string | undefined,
-  readLookDesign = createLookDesignReader(),
+  readSource: SourceReader,
+  readLookDesign = createLookDesignReader(
+    readSource.packages
+      ? (owner, spec) => resolveWorkspaceImport(readSource.packages!, owner, spec)
+      : resolveImportPath,
+  ),
 ): { readonly look: ResolvedLook; readonly paths: readonly string[] } => {
   const spec: LookBlockSpec =
     typeof specOrPreset === 'string'
-      ? { preset: { kind: 'std', id: specOrPreset }, span: ZERO_SPAN }
+      ? { preset: { kind: 'default', id: specOrPreset }, span: ZERO_SPAN }
       : specOrPreset;
   const ref = spec.preset;
-  const specifier = ref.kind === 'std' ? standardSpecifier(readSource, 'look') : ref.path;
-  const modulePath = readLookDesign.resolve(entryPath, specifier);
+  const specifier =
+    ref.kind === 'default' ? capabilityPath(readSource, 'look', entryPath) : ref.path;
+  const modulePath =
+    ref.kind === 'default' ? specifier : readLookDesign.resolve(entryPath, specifier);
   const source = modulePath === null ? undefined : readSource(modulePath);
   if (modulePath === null || source === undefined) {
     return failWorldImport(entryPath, spec.span, 'workspace look module', specifier);
@@ -376,7 +384,7 @@ export const resolveLook = (
         ? undefined
         : presetDesignName(ref.id);
   if (
-    ref.kind === 'std' &&
+    ref.kind === 'default' &&
     ref.id !== undefined &&
     designName !== undefined &&
     presetLabel(designName) !== ref.id
@@ -388,7 +396,8 @@ export const resolveLook = (
   if (!Number.isFinite(ev) || ev < -126 || ev > 127) {
     fail('exposure_ev in [-126, 127]', String(ev));
   }
-  const preset = ref.kind === 'std' ? presetLabel(design.designName) : `${ref.alias}.${ref.design}`;
+  const preset =
+    ref.kind === 'default' ? presetLabel(design.designName) : `${ref.alias}.${ref.design}`;
   return {
     look: readResolvedLook(buildResolvedLook(preset, design, spec)),
     paths: design.paths,
@@ -396,11 +405,12 @@ export const resolveLook = (
 };
 
 /** Share standard designs within one source snapshot, keeping authored overrides separate. */
-export const createPresetLookResolver = (
-  entryPath: string,
-  readSource: (path: string) => string | undefined,
-) => {
-  const reader = createLookDesignReader();
+export const createPresetLookResolver = (entryPath: string, readSource: SourceReader) => {
+  const reader = createLookDesignReader(
+    readSource.packages
+      ? (owner, spec) => resolveWorkspaceImport(readSource.packages!, owner, spec)
+      : resolveImportPath,
+  );
   const presets = new Map<LookPresetId, ResolvedLook>();
   return (id: LookPresetId): ResolvedLook => {
     const cached = presets.get(id);

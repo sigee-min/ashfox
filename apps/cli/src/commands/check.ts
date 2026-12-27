@@ -40,17 +40,13 @@ export const runCheckCommand = async (
     writeCliResult('check', true, verifyCurrent(checkArgs.target));
     return;
   }
-  if (
-    checkArgs.mode === 'memory' ||
-    (checkArgs.target.endsWith('.ashfox') &&
-      !findAncestorWorkspaceConfig(path.dirname(fs.realpathSync(checkArgs.target))))
-  ) {
+  const snapshot = checkArgs.mode === 'memory' ? undefined : readSnapshot(checkArgs.target);
+  if (checkArgs.mode === 'memory' || !snapshot || snapshot.outputSource) {
     const input = checkArgs.mode === 'memory' ? checkArgs.input : { file: checkArgs.target };
     const { value, warnings } = await runAssetCheck(input, executable, signal, settings);
     writeCliResult('check', true, value, warnings);
     return;
   }
-  const snapshot = readSnapshot(checkArgs.target);
   const checked = await checkNodeSnapshot(snapshot, signal, {
     noCache: checkArgs.noCache,
     ...(settings ? { settings } : {}),

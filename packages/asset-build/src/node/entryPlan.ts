@@ -10,7 +10,7 @@ import {
   resolveSettings,
   type AshfoxSettings,
   type AshfoxSettingsOverride,
-  isStdLibraryLogicalPath,
+  isLibraryLogicalPath,
   summarizeSourceModularity,
   supportsDeliveryFormat,
   workspaceEntryDeclarations,
@@ -68,11 +68,11 @@ const checkModularityIncremental = (
     }
     nextIndex[fileKey] = summary;
     if (summary.inlineSchema) potentialError = true;
-    const fileIsStd = isStdLibraryLogicalPath(file.path);
+    const fileIsStd = isLibraryLogicalPath(file.path);
     for (const block of summary.blocks) {
       const prev = seenBlocks.get(block);
       if (!prev) seenBlocks.set(block, file.path);
-      else if (prev !== file.path && (!fileIsStd || !isStdLibraryLogicalPath(prev)))
+      else if (prev !== file.path && (!fileIsStd || !isLibraryLogicalPath(prev)))
         potentialError = true;
     }
   }
@@ -234,7 +234,7 @@ const resolvePlannedEntry = (
   caches: PlanningCaches,
   soundBudget: SoundBudgetState,
 ): PlannedEntry => {
-  const { kind, paths: closurePaths } = requireEntryClosure(item.path, config.packages, metaByPath);
+  const { kind, paths: closurePaths } = requireEntryClosure(item.path, config, metaByPath);
   const subConfigJson = buildSubConfigJson(config, item.entry, item.path, new Set(closurePaths));
   const files = closurePaths.map((p) => filesByPath.get(p)!);
   const fileHashes = closurePaths.map((p) => fileHashByPath.get(p)!);
@@ -445,7 +445,7 @@ export const planWorkspaceExecution = (
       { severity: 'error', code: 'source.entry', message: 'Workspace must declare an entry' },
     ]);
   }
-  const modules = createBuildModuleGraph(filesByPath, config.packages);
+  const modules = createBuildModuleGraph(filesByPath, filesByPath.packages!);
   const metaByPath = loadSourceMetadata(files, cache, modules.inspect);
   assertWorkspaceLayout(
     config,
@@ -463,7 +463,12 @@ export const planWorkspaceExecution = (
   );
 
   const byEntry = new Map(resolved.planned.map((e) => [entrySelectorKey(e.entry), e]));
-  const impacts = planPackBindings(config, byEntry, filesByPath, resolved.reachable);
+  const impacts = planPackBindings(
+    { ...config, packages: filesByPath.packages! },
+    byEntry,
+    filesByPath,
+    resolved.reachable,
+  );
   assertAllSourcesReachable(files, resolved.reachable);
   const hookSchemas = sdk.length > 0 ? hooks.collectSchemas() : [];
   const identity = resolveBuildIdentityCached(

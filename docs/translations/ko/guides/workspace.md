@@ -2,13 +2,19 @@
 
 [저장소 컨벤션](repository-layout.md)은 표준 `assets/{models,sprites,sounds,structures,vfx,worlds,module}/` → 루트 `build/` 배치를 정의합니다. 현재 소스에서는 같은 버전 1 객체를 내보내는 코드형 `.ashfoxworkspace.mjs`도 지원하며 다음 CLI 릴리스에 포함됩니다. 루트마다 설정 형식 하나만 사용하세요.
 
-네이티브 `.ashfox` 파일이 영속적인 에셋 원본입니다. 워크스페이스는 선택 사항입니다. 공통 소스 선택·패키지·제외·빌드·출력 규칙이 필요할 때만 루트 `.ashfoxworkspace`를 사용하세요. 설정만 담으며 원본이나 컴파일 상태는 담지 않습니다. 모델·스프라이트·사운드 파일은 워크스페이스 없이 직접 컴파일할 수 있습니다.
+네이티브 `.ashfox` 파일이 영속적인 에셋 원본입니다. 워크스페이스는 선택 사항입니다. 공통 소스 선택·패키지·제외·빌드·출력 규칙이 필요할 때만 루트 `.ashfoxworkspace`를 사용하세요. 설정만 담으며 원본이나 컴파일 상태는 담지 않습니다. 외부 의존성이 없는 파일은 워크스페이스 없이 직접 컴파일할 수 있습니다.
 
 {{source-code:0}}
 
 상위 설정이 없으면 CLI는 진입점과 파싱한 상대 import 의존성만 읽고, 진입점 옆의 `dist/<asset-id>/build`와 `dist/<asset-id>/exports`에 출력합니다. 워크스페이스 파일을 만들지 않습니다. 모듈은 빌드 진입점이 아닌 의존성입니다. import는 진입점 폴더 아래에 있어야 하며 패키지 import에는 설정된 프로젝트가 필요합니다. 관련 없는 파일은 스캔하지 않습니다.
 
-CLI는 가장 가까운 `.ashfoxworkspace`를 위로 탐색하며 Git 루트나 파일시스템 루트에서 멈춥니다. 설정을 찾으면 직접 설정 파일을 넘겼을 때처럼 전체 프로젝트 규칙을 적용하고 프로젝트를 원자적으로 빌드합니다. 잘못된 설정을 무시하고 독립 파일 기본값으로 전환하지 않습니다.
+CLI는 가장 가까운 `.ashfoxworkspace`를 위로 탐색하며 Git 루트나 파일시스템 루트에서 멈춥니다. 진입점을 선택하기 전에 전체 설정을 검증합니다. `exports`와 `packs`가 모두 비어 있을 때 등록된 모델·스프라이트·사운드 파일을 `build`에 전달하면 해당 진입점과 의존성만 처리하고 일반 단일 파일과 같은 위치와 이름으로 출력합니다. 같은 파일을 `check`로 검사하면 `result.kind`를 반환하고 제품 파일을 쓰지 않습니다. 모든 진입점을 검사하려면 `check`에 워크스페이스 파일을 전달하세요. 출력이나 팩을 하나라도 선언하면 프로젝트 단위로 빌드합니다. 월드 파일을 직접 빌드하면 기존처럼 지역별 데이터를 게시합니다.
+
+## 라이브러리 선택
+
+`libraries`를 생략하면 공급자를 선택하지 않습니다. 표준 모듈과 프리셋을 사용하려면 워크스페이스에 `"libraries": [{"name":"std"}]`를 추가하고 원본을 진입점으로 등록한 뒤 워크스페이스를 빌드하세요. 직접 카메라를 제공하려면 `camera-pack` 패키지를 선언하고 `modules`에서 `./camera/presets`를 공개한 뒤 패키지 매니페스트에 `"defaults": {"camera":"./camera/presets"}`를 추가하세요. `"libraries": [{"name":"std"},{"name":"camera-pack","as":"studio"}]`로 두 공급자를 선택합니다. 명시적으로 가져올 때는 `import "studio/camera/presets" as views;`를 사용하세요.
+
+여러 공급자가 같은 기능을 제공하면 워크스페이스 루트에 `"defaults": {"camera":"studio"}`처럼 표시 이름으로 공급자를 선택하세요. 패키지 의존성에도 `as` 별칭을 지정할 수 있습니다. 요청한 기능에만 공급자가 필요합니다. 사용할 수 있는 키는 `camera`, `look`, `sound`, `vfx_textures`, `terrain_surfaces`, `structure_surfaces`, `fixtures`, `ambient`, `ambience`, `water`입니다.
 
 {{source-code:1}}
 

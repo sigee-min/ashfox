@@ -5,13 +5,11 @@
 import { SOUND_UNIT_SOURCE } from '@ashfox/audio-core';
 import { diagnosticDetails, utf8ContractByteLength } from '@ashfox/internal-contracts';
 import type { HookDiagnostic, HooksDocument, HookTransformContext } from '../../hooks/contract';
-import { normalizeWorkspacePath } from '../../hooks/modularityScan';
 import { compileHooksForWorkspaceFile, hasHooksContent } from '../../hooks/resolve';
 import type { CompiledModel } from '../../model/compiled';
 import type { TextureAsset } from '../../model/texture';
 import { joinPackagePath, resolveWorkspaceImport } from '../../project/directory/closure';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
-import { isDirectorySource } from '../../project/directory/read';
 import type { AssetSourceParseResult } from '../../project/program/asset/contract';
 import { programTopKind } from '../../project/program/syntax/lex';
 import { readProvenanceEntry, writeProvenanceEntry } from '../../project/source/cache';
@@ -20,14 +18,11 @@ import {
   SourceFailureError,
   type SourceFailure,
 } from '../../project/source/failure';
-import { defaultImports, INDEX_PATH } from '../../project/stdlib/defaults';
+import { defaultPaths, type Bindings } from '../../project/stdlib/defaults';
 import type { RecordModuleCache } from '../../project/stdlib/records';
+import { libraryPackages } from '../../project/workspace/graph/libraries';
 import { mergeVirtualLibraryFiles } from '../../project/stdlib/imports';
-import {
-  extractSourceImports,
-  isStdLibraryLogicalPath,
-  virtualLibrarySpecifierFromPath,
-} from '../../project/stdlib/resolve';
+import { sourceEdges, virtualLibrarySpecifierFromPath } from '../../project/stdlib/resolve';
 import type { StructureSourceUnit } from '../../project/structure';
 import type { WorkspaceEntrySelector } from '../../project/workspace';
 import { isSourcePath } from '../../project/workspace/path';
@@ -35,7 +30,7 @@ import { createPropMeasure } from '../assets/assetProfile';
 import type { AssetProfile } from '../assets/contract';
 import type { EvaluatedStructureResult } from '../structure/contract';
 
-export type FilesByPath = ReadonlyMap<string, DirectoryFile>;
+export type FilesByPath = ReadonlyMap<string, DirectoryFile> & Bindings;
 export type DirectoryEntry = { readonly entry: WorkspaceEntrySelector; readonly path: string };
 
 export interface DirectoryFailure {
@@ -92,11 +87,6 @@ const edgeCacheByPackages = new WeakMap<
   DirectoryWorkspace['packages'],
   Map<string, string | null>
 >();
-const aliasCacheByPackages = new WeakMap<
-  DirectoryWorkspace['packages'],
-  ReadonlyMap<string, string>
->();
-
 export const readUnit = <T extends object>(
   units: Map<string, T> | undefined,
   parse: (source: string, path: string) => T,
@@ -138,17 +128,16 @@ export const resolveCachedImport = (
   packages: DirectoryWorkspace['packages'],
   owner: string,
   specifier: string,
-  allowPackage: boolean,
 ): string | null => {
   let edges = edgeCacheByPackages.get(packages);
   if (!edges) {
     edges = new Map();
     edgeCacheByPackages.set(packages, edges);
   }
-  const key = `${allowPackage ? '1' : '0'}\u0000${owner}\u0000${specifier}`;
+  const key = `${owner}\u0000${specifier}`;
   const hit = edges.get(key);
   if (hit !== undefined) return hit;
-  const resolved = resolveWorkspaceImport(packages, owner, specifier, allowPackage);
+  const resolved = resolveWorkspaceImport(packages, owner, specifier);
   edges.set(key, resolved);
   return resolved;
 };
@@ -172,34 +161,18 @@ const walkFileClosure = (
   return seen;
 };
 
-export const buildModuleAliasMap = (
-  config: Pick<DirectoryWorkspace, 'packages'>,
-): ReadonlyMap<string, string> => {
-  const cached = aliasCacheByPackages.get(config.packages);
-  if (cached) return cached;
-  const aliases = new Map<string, string>();
-  for (const pkg of config.packages) {
-    for (const mod of pkg.manifest.modules) {
-      const subpath = mod.subpath.replace(/^\.\//u, '');
-      const fullPath = normalizeWorkspacePath(joinPackagePath(pkg.root, mod.path));
-      aliases.set(`${pkg.name}/${subpath}`, fullPath);
-    }
-  }
-  aliasCacheByPackages.set(config.packages, aliases);
-  return aliases;
-};
-
 export const collectHookModuleClosure = (
   entryPaths: readonly string[],
   filesByPath: FilesByPath,
   packages: DirectoryWorkspace['packages'],
 ): ReadonlySet<string> =>
-  walkFileClosure(filesByPath, entryPaths, (cur, file) =>
-    (cur === INDEX_PATH
-      ? defaultImports(file.source, 'model')
-      : extractSourceImports(file.source)
-    ).map((spec) => resolveCachedImport(packages, cur, spec, true)),
-  );
+  walkFileClosure(filesByPath, entryPaths, (cur, file) => {
+    const { kind, imports } = sourceEdges(file.source);
+    return [
+      ...defaultPaths(packages, kind, cur),
+      ...imports.map((spec) => resolveCachedImport(packages, cur, spec)),
+    ];
+  });
 
 export const hookSourceFailure = (d: HookDiagnostic): SourceFailure => {
   const location = sourceLocation(d.file, d.span);
@@ -218,9 +191,9 @@ export const resolveDirectoryHooks = (
   filesByPath: FilesByPath,
   nonModelPaths?: Set<string>,
   context?: HookTransformContext,
-  moduleAliases?: ReadonlyMap<string, string>,
+  packages?: Bindings['packages'],
 ): { readonly hooks?: HooksDocument; readonly failure?: DirectoryFailure } => {
-  const res = compileHooksForWorkspaceFile(entryPath, filesByPath, context, moduleAliases);
+  const res = compileHooksForWorkspaceFile(entryPath, filesByPath, context, packages);
   for (const p of res.referencedPaths) nonModelPaths?.add(p);
   if (!res.ok) {
     return { failure: { ok: false, diagnostics: res.diagnostics.map(hookSourceFailure) } };
@@ -242,7 +215,8 @@ export const MAX_WORKSPACE_SOURCE_BYTES = 8 * 1024 * 1024;
 export const assertSourceBudget = (
   files: readonly DirectoryFile[],
   bundledLibraries?: ReadonlyMap<string, string>,
-): ((bundledSource: string) => void) => {
+  config?: DirectoryWorkspace,
+): void => {
   const fail = (): never => {
     throw new SourceFailureError([
       {
@@ -262,12 +236,19 @@ export const assertSourceBudget = (
     remainingFiles[budget] -= 1;
     remainingBytes -= bytes;
   };
+  const trusted = new Set(
+    config?.libraries
+      ?.filter((dep) => !config.packages.some((pkg) => pkg.name === dep.name))
+      .map((dep) => dep.name),
+  );
   for (const file of files) {
     const spec = virtualLibrarySpecifierFromPath(file.path);
-    const bundled = spec === null ? undefined : bundledLibraries?.get(spec);
+    const bundled =
+      spec && bundledLibraries?.has(spec) && [...trusted].some((id) => spec.startsWith(id + '/'))
+        ? bundledLibraries.get(spec)
+        : undefined;
     consume(file.source, file.source === bundled ? 'stdlib' : 'workspace');
   }
-  return (bundledSource) => consume(bundledSource, 'stdlib');
 };
 
 export const declaredFiles = (
@@ -276,13 +257,17 @@ export const declaredFiles = (
   virtualLibraries?: ReadonlyMap<string, string>,
   bundledLibraries: ReadonlyMap<string, string> | undefined = virtualLibraries,
 ): FilesByPath => {
-  const consumeBundled = assertSourceBudget(files, bundledLibraries);
-  const effectiveFiles = mergeVirtualLibraryFiles(files, virtualLibraries, (path, source) => {
-    consumeBundled(source);
-    return { path, source };
-  });
+  assertSourceBudget(files, bundledLibraries, config);
+  const selected = mergeVirtualLibraryFiles(config, files, virtualLibraries);
+  const effectiveFiles = selected.files;
+  config = selected.config;
+  const packages = libraryPackages(
+    config,
+    effectiveFiles.map((f) => f.path),
+  );
+  assertSourceBudget(effectiveFiles, bundledLibraries, config);
   const declared = new Set(
-    config.packages.flatMap((p) =>
+    packages.flatMap((p) =>
       [...p.manifest.entries, ...p.manifest.modules].map((e) => joinPackagePath(p.root, e.path)),
     ),
   );
@@ -290,11 +275,7 @@ export const declaredFiles = (
   const filesByPath = new Map<string, DirectoryFile>();
   for (const f of effectiveFiles) {
     const folded = f.path.toLowerCase();
-    const accepted =
-      isSourcePath(f.path) &&
-      !seen.has(folded) &&
-      (isStdLibraryLogicalPath(f.path) ||
-        (declared.has(f.path) && isDirectorySource(config, f.path)));
+    const accepted = isSourcePath(f.path) && !seen.has(folded) && declared.has(f.path);
     if (!accepted) {
       throw new SourceFailureError([
         {
@@ -314,5 +295,5 @@ export const declaredFiles = (
       ]);
     }
   }
-  return filesByPath;
+  return Object.assign(filesByPath, { packages });
 };

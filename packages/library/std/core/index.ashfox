@@ -1,18 +1,5 @@
 ashfox 1
 module index {
-  // Each imported namespace contributes its exported records to the default registry.
-  import "std/core/look/presets" as look;
-  import "std/core/vfx/ambient" as ambient;
-  import "std/core/camera/presets" as camera;
-  import "std/core/water/presets" as water;
-  import "std/core/ambience/presets" as ambience;
-  import "std/vfx/textures" as vfx_textures;
-
-  import "std/world/dressing/fixtures" as fixtures;
-  import "std/world/surface/terrain" as terrain_surfaces;
-  import "std/world/surface/structure" as structure_surfaces;
-  import "std/sound/bank/standard" as sound;
-
   export design SearchTerms : search_terms {
     groups = [
       [audio, sound, sfx, voice],

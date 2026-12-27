@@ -121,7 +121,7 @@ const compileModuleBlock = (block, engine, stdFiles, library, inspected) => {
     return { ok: true, kind: inspected.kind, id: inspected.id };
   }
   const compiled = engine.compileDirectoryWorkspace(
-    config,
+    withLibraries(config),
     [
       { path: MODULE_PROBE_ENTRY.path, source: probe },
       { path: MODULE_PROBE_PATH, source: block.source },
@@ -143,7 +143,7 @@ const compileBlock = (block, engine, stdFiles, library) => {
     const entryPath = `assets/${bucket}/entry.ashfox`;
     const config = singleEntryConfig(inspected.id, entryPath);
     const compiled = engine.compileDirectoryWorkspace(
-      config,
+      withLibraries(config),
       [{ path: entryPath, source: block.source }, ...stdFiles],
       library,
     );
@@ -156,6 +156,9 @@ const compileBlock = (block, engine, stdFiles, library) => {
     };
   }
 };
+
+const withLibraries = (config) =>
+  JSON.stringify({ ...JSON.parse(config), libraries: [{ name: 'std' }] });
 
 const verifyBlocks = (blocks, engine, stdFiles = []) => {
   // Named as the bundled library, these files count against its own budget.

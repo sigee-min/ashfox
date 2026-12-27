@@ -59,7 +59,7 @@ export {
   validateModelEntryGraph,
 } from './node/planLayout';
 export { readSingleSnapshot } from './node/snapshot';
-export { loadBundledStdLibrary } from './node/stdlib';
+export { loadLibraryCatalog } from './node/stdlib';
 
 export { runJob, WORKER_JOB_TIMEOUT_SECONDS } from './node/job';
 export { executeWorkerTask, startPoolWorker } from './node/workerTask';

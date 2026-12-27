@@ -9,13 +9,15 @@ import {
   isSourcePath,
   canonicalSourceNewlines,
   isDirectorySource,
-  isStdLibraryLogicalPath,
+  mergeVirtualLibraryFiles,
+  virtualLibrarySpecifierFromPath,
   MAX_STD_FILES,
   MAX_WORKSPACE_FILES,
   MAX_WORKSPACE_SOURCE_BYTES,
   readDirectoryWorkspace,
 } from '@ashfox/engine-core/exports/nonWorld';
 import { BuildFailure, type Snapshot } from '../bundle/contract';
+import { toBuildFailure } from '../bundle/failure';
 import { digest, json } from '../shared/digest';
 import {
   WORKSPACE_CONFIG_FILES,
@@ -26,14 +28,8 @@ import {
 } from '../shared/exclusions';
 import './nodeHash';
 import { contained, noLinks } from './paths';
-import { readStandalone } from './standalone';
-import {
-  LOCAL_STD_ROOT,
-  collectLocalStdOverrides,
-  loadBundledStdLibrary,
-  resolveStdLibraryFiles,
-  type LocalStdOverrides,
-} from './stdlib';
+import { readStandalone, selectFileScope } from './standalone';
+import { loadLibraryCatalog } from './stdlib';
 
 const evaluateConfiguration = (file: string): string => {
   const script = `
@@ -184,7 +180,7 @@ interface WorkspaceScanState {
   readonly config: Snapshot['config'];
   readonly exclusions: WorkspaceExclusions;
   readonly files: { path: string; source: string }[];
-  localOverrides: LocalStdOverrides | null;
+  readonly catalog: ReadonlyMap<string, string>;
   visited: number;
   workspaceFiles: number;
   total: number;
@@ -193,7 +189,7 @@ interface WorkspaceScanState {
 const appendWorkspaceSource = (state: WorkspaceScanState, next: string, source: string): void => {
   const remaining = MAX_WORKSPACE_SOURCE_BYTES - state.total;
   state.total += utf8ContractByteLength(source, remaining);
-  if (!isStdLibraryLogicalPath(next)) state.workspaceFiles += 1;
+  state.workspaceFiles += 1;
   if (
     state.total > MAX_WORKSPACE_SOURCE_BYTES ||
     state.workspaceFiles > MAX_WORKSPACE_FILES ||
@@ -226,25 +222,6 @@ const includeWorkspaceEntry = (
   return true;
 };
 
-// The stdlib reader owns this subtree. Observe the same walk for workspace
-// scan budgets and explicitly included files, without reopening overrides.
-const visitWorkspaceStdDirectory = (state: WorkspaceScanState): void => {
-  let excluded: string | undefined;
-  state.localOverrides = collectLocalStdOverrides(state.root, (next, entry) => {
-    if (excluded && next.startsWith(excluded + '/')) return;
-    excluded = undefined;
-    if (!includeWorkspaceEntry(state, next, entry)) {
-      if (entry.isDirectory()) excluded = next;
-      return;
-    }
-    if (entry.isDirectory() || !isDirectorySource(state.config, next)) return;
-    if (entry.isFile() && isStdLibraryLogicalPath(next)) {
-      return (source) => appendWorkspaceSource(state, next, source);
-    }
-    appendWorkspaceSourceFile(state, next);
-  });
-};
-
 const visitWorkspaceEntry = (
   state: WorkspaceScanState,
   relative: string,
@@ -252,8 +229,9 @@ const visitWorkspaceEntry = (
 ): void => {
   const next = relative ? `${relative}/${entry.name}` : entry.name;
   if (!includeWorkspaceEntry(state, next, entry)) return;
-  if (next === LOCAL_STD_ROOT && entry.isDirectory()) visitWorkspaceStdDirectory(state);
-  else if (entry.isDirectory()) visitWorkspaceDirectory(state, next);
+  if (entry.isDirectory()) return visitWorkspaceDirectory(state, next);
+  const spec = virtualLibrarySpecifierFromPath(next);
+  if (spec && state.catalog.has(spec)) appendWorkspaceSourceFile(state, next);
   else if (isDirectorySource(state.config, next)) appendWorkspaceSourceFile(state, next);
 };
 
@@ -283,31 +261,29 @@ export const readSnapshot = (input: string): Snapshot => {
     config,
     exclusions,
     files: [],
-    localOverrides: null,
+    catalog: loadLibraryCatalog(config),
     visited: 0,
     workspaceFiles: 0,
     total: 0,
   };
   visitWorkspaceDirectory(state, '');
-  const localOverrides = state.localOverrides ?? collectLocalStdOverrides(root);
-  const files = resolveStdLibraryFiles(state.files, undefined, localOverrides);
-  const bundledLibraries = loadBundledStdLibrary();
+  let selected;
   try {
-    assertSourceBudget(files, bundledLibraries);
+    selected = mergeVirtualLibraryFiles(config, state.files, state.catalog);
+    assertSourceBudget(selected.files, state.catalog, config);
   } catch (error) {
-    throw new BuildFailure(
-      'source.budget',
-      error instanceof Error ? error.message : 'Source budget exceeded',
-    );
+    throw toBuildFailure(error);
   }
-  return {
+  const files = selected.files;
+  const source = config === selected.config ? configuration : JSON.stringify(selected.config);
+  return selectFileScope({
     input: selectedFile,
     root,
-    configuration,
-    config,
+    configuration: source,
+    config: selected.config,
     files,
-    hash: digest(json({ configuration, files })),
-  };
+    hash: digest(json({ configuration: source, files })),
+  });
 };
 export const assertSnapshot = (snapshot: Snapshot): void => {
   if (readSnapshot(snapshot.input).hash !== snapshot.hash) {

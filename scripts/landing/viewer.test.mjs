@@ -311,6 +311,32 @@ try {
   // A world of one plaza, built by the CLI: small, and with a start view of its own.
   const worldRoot = await mkdtemp(path.join(tmpdir(), 'ashfox-viewer-world-'));
   await writeFile(
+    path.join(worldRoot, '.ashfoxworkspace'),
+    JSON.stringify({
+      format: 'ashfox-workspace',
+      version: 1,
+      name: 'standalone',
+      libraries: [{ name: 'std' }],
+      packages: [
+        {
+          name: 'hamlet',
+          root: '',
+          manifest: {
+            format: 'ashfox-package',
+            version: 1,
+            entries: [{ name: 'hamlet', path: 'w.ashfox' }],
+            modules: [],
+            dependencies: [],
+          },
+        },
+      ],
+      include: ['*.ashfox'],
+      ignore: [],
+      build: { directory: 'dist/hamlet/build' },
+      exports: [],
+    }),
+  );
+  await writeFile(
     path.join(worldRoot, 'w.ashfox'),
     `ashfox 1 world hamlet {
       import "std/world/terrain/landscapes" as land; import "std/world/surface/paths" as paths;

@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { worldGenerationFiles } from '../../../asset-build/src/node/regionalBuild';
-import { loadBundledStdLibrary } from '../../../asset-build/src/node/stdlib';
+import { loadLibraryCatalog } from '../../../asset-build/src/node/stdlib';
 import { environment } from '../../../library/sdk/spec/ambient';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { openRegionalWorld } from '../../src/export/targets/gltf/world/regional/open';
@@ -22,7 +22,7 @@ const BASIS = join(__dirname, '../../../../node_modules/three/examples/jsm/libs/
 // Every std preset has one underwater clarity; the lake's own shows which body the eye is in.
 const library = (): ReadonlyMap<string, string> =>
   new Map(
-    [...loadBundledStdLibrary()].map(([path, text]) => [
+    [...loadLibraryCatalog()].map(([path, text]) => [
       path,
       text.replace(/(design ClearLake [\s\S]*?underwater_clarity = )0\.75/, '$10.5'),
     ]),
@@ -71,6 +71,7 @@ export const regionalSource = (
     modules,
   };
   const configuration = JSON.stringify({
+    libraries: [{ name: 'std' }],
     format: 'ashfox-workspace',
     version: 1,
     name: 'p',

@@ -1,7 +1,7 @@
 import { compareText, suggestionText } from '@ashfox/internal-contracts';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { BuildFailure, loadBundledStdLibrary } from '@ashfox/asset-build';
+import { BuildFailure, loadLibraryCatalog } from '@ashfox/asset-build';
 import {
   describeVirtualModule,
   filterVirtualLibraries,
@@ -29,7 +29,7 @@ import { buildLibraryCatalog } from './catalog';
 
 const DEFAULT_EJECT_DIR = 'assets/module';
 const DEFAULT_SEARCH_LIMIT = 20;
-const LIBRARY_NAMESPACE = 'std';
+
 const USAGE = `Usage: ${Object.values(LIBRARY_ACTIONS)
   .map((spec) => spec.usage)
   .join(' | ')}`;
@@ -180,25 +180,30 @@ const publishEjectedSource = (destination: string, source: string, force: boolea
 
 export const runLibraryCommand = (args: readonly string[]): void => {
   const parsed = parseLibraryArgs(args);
-  if (parsed.namespace !== undefined && parsed.namespace !== LIBRARY_NAMESPACE) {
+  const entries = loadLibraryCatalog();
+  const names = [...new Set([...entries.keys()].map((spec) => spec.split('/')[0]!))].sort(
+    compareText,
+  );
+  if (parsed.namespace !== undefined && !names.includes(parsed.namespace)) {
     throw new BuildFailure(
       'library.unknown-namespace',
-      `Unknown library namespace "${parsed.namespace}".${suggestionText(parsed.namespace, [LIBRARY_NAMESPACE])}`,
+      `Unknown library namespace "${parsed.namespace}".${suggestionText(parsed.namespace, names)}`,
       2,
       undefined,
       "Hint: run 'ashfox library std list'",
     );
   }
-  const entries = loadBundledStdLibrary();
+
   if (parsed.action === 'namespaces') {
     const descriptors = listVirtualLibraries(entries);
-    const namespaces = [
-      {
-        namespace: LIBRARY_NAMESPACE,
-        moduleCount: descriptors.length,
-        domains: [...new Set(descriptors.map((d) => d.domain))].sort(compareText),
-      },
-    ];
+    const namespaces = names.map((namespace) => {
+      const selected = descriptors.filter((d) => d.specifier.startsWith(namespace + '/'));
+      return {
+        namespace,
+        moduleCount: selected.length,
+        domains: [...new Set(selected.map((d) => d.domain))].sort(compareText),
+      };
+    });
     return emit(parsed.json, { namespaces }, formatNamespacesText(namespaces));
   }
   if (parsed.action === 'search') {
@@ -226,9 +231,12 @@ export const runLibraryCommand = (args: readonly string[]): void => {
   const namespace = parsed.namespace!;
   if (parsed.action === 'list') {
     const cleanPrefix = parsed.target ? parsed.target.replace(/^\/+|\/+$/gu, '') : undefined;
-    const modules = filterVirtualLibraries(entries, cleanPrefix).map((d) =>
-      toModuleSummary(describeVirtualModule(d.specifier, entries.get(d.specifier)!)),
-    );
+    const modules = filterVirtualLibraries(
+      entries,
+      cleanPrefix?.startsWith(namespace + '/')
+        ? cleanPrefix
+        : [namespace, cleanPrefix].filter(Boolean).join('/'),
+    ).map((d) => toModuleSummary(describeVirtualModule(d.specifier, entries.get(d.specifier)!)));
     return emit(
       parsed.json,
       { namespace, prefix: cleanPrefix ?? null, modules },

@@ -5,11 +5,7 @@ import { measureFurniture } from '../structure/interior/opening';
 import { deepFreeze } from '../../immutable';
 import type { CompiledModel } from '../../model/compiled';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
-import {
-  selectCustomEntry,
-  withStandardAssets,
-  workspaceManifest,
-} from '../../project/directory/slice';
+import { selectCustomEntry, workspaceManifest } from '../../project/directory/slice';
 import type { AssetSourceParseResult } from '../../project/program/asset/contract';
 import { parseAssetSource } from '../../project/program/asset/parse';
 import type { SourceImport } from '../../project/program/syntax/blockAst';
@@ -23,7 +19,12 @@ import {
   SourceFailureError,
   workspaceFailures,
 } from '../../project/source/failure';
-import { defaultPaths, INDEX_PATH, standardPath } from '../../project/stdlib/defaults';
+import {
+  defaultPaths,
+  sourceReader,
+  optionalDefault,
+  capabilityPath,
+} from '../../project/stdlib/defaults';
 import { createRecordScope } from '../../project/stdlib/records';
 import {
   parseStructureSource,
@@ -49,7 +50,6 @@ import { qualifyCustomAssetKey, type StructureGrid } from '../structure/contract
 import { resolveStructureCatalog } from '../structure/tiles';
 import { assetImportResolver, ImportDepth } from './imports';
 import {
-  buildModuleAliasMap,
   collectHookModuleClosure,
   countNonEmptySourceLines,
   hookSourceFailure,
@@ -62,7 +62,7 @@ import {
   type StructureCache,
 } from './units';
 
-const resolveStructureImportPath = assetImportResolver('structure.import', StructureInputError);
+const importPath = assetImportResolver('structure.import', StructureInputError);
 
 const packagesKeyCache = new WeakMap<DirectoryWorkspace['packages'], string>();
 
@@ -103,7 +103,7 @@ const compileImportedModel = (
       throw parseFailureError(cur, parsed.diagnostics);
     closure.set(cur, { path: cur, source });
     for (const imp of parsed.unit.imports) {
-      const target = resolveCachedImport(packages, cur, imp.path, true);
+      const target = resolveCachedImport(packages, cur, imp.path);
       if (target && !closure.has(target)) stack.push(target);
     }
   }
@@ -115,12 +115,7 @@ const compileImportedModel = (
     closure.get(modelPath)!.source,
     modelPath,
   ).unit!;
-  const selected = selectCustomEntry(
-    withStandardAssets(packages, closurePaths),
-    modelPath,
-    entryUnit.id,
-    closurePaths,
-  );
+  const selected = selectCustomEntry(packages, modelPath, entryUnit.id, closurePaths);
   const entry = { packageName: selected.packageName, entryName: selected.entryName };
   const snapshot = prepareCompilationSnapshot(
     { manifest: workspaceManifest(selected.packages), files: [...closure.values()] },
@@ -138,7 +133,7 @@ const compileImportedModel = (
     closure,
     undefined,
     buildHooksBoneContext(compiled.model.scene.nodes),
-    buildModuleAliasMap({ packages }),
+    packages,
   );
   if (resolved.failure) throw new SourceFailureError(resolved.failure.diagnostics);
   const { parts, furniture } = measureFurniture(compiled.model);
@@ -199,7 +194,11 @@ const collectStructureGraph = (
       units.set(filePath, unit);
       if (filePath !== entryPath) options.visitedPaths?.add(filePath);
       for (const dep of unit.imports) {
-        visitPath(resolveStructureImportPath(filePath, dep), dep, filePath);
+        visitPath(
+          resolveCachedImport(packages, filePath, dep.path) ?? importPath(filePath, dep),
+          dep,
+          filePath,
+        );
       }
     });
   };
@@ -241,8 +240,7 @@ const collectStructureGraph = (
         options.cache?.structureUnits,
         (src, path) => {
           const parsed = parseStructureSource(src, path);
-          const index = readSource(INDEX_PATH);
-          return index !== undefined && path === standardPath(() => index, 'structure_surfaces')
+          return path === optionalDefault(packages, 'structure_surfaces', entryPath)
             ? { ...parsed, imports: [] }
             : parsed;
         },
@@ -290,7 +288,7 @@ export const compileDirectoryStructure = (
     for (const fl of grid.floors) floors[fl.name] = { id: fl.name, y: fl.y, height: fl.height };
     const rooms: Record<string, HookRoomBounds> = {};
     for (const r of grid.rooms) rooms[r.name] = { id: r.name, min: r.from, max: r.to };
-    const res = compileHooksForWorkspaceFile(entryPath, filesByPath, { floors, rooms });
+    const res = compileHooksForWorkspaceFile(entryPath, filesByPath, { floors, rooms }, packages);
     if (!res.ok) {
       throw new SourceFailureError(
         res.diagnostics.filter((d) => d.severity === 'error').map(hookSourceFailure),
@@ -299,23 +297,24 @@ export const compileDirectoryStructure = (
     hookPaths = [...res.referencedPaths];
     return res.document;
   };
-  const defaults = filesByPath.has(INDEX_PATH)
-    ? defaultPaths((path) => filesByPath.get(path)?.source, 'structure')
-    : [];
+  const defaults = defaultPaths(packages, 'structure', entryPath);
   const catPaths = collectHookModuleClosure([entryPath, ...defaults], filesByPath, packages);
+  const { records } = createRecordScope(
+    catPaths,
+    sourceReader(filesByPath, packages),
+    undefined,
+    cache?.recordModules,
+    units,
+  );
+  if (!records.all('block').length) capabilityPath({ packages }, 'structure_surfaces', entryPath);
   const catalog = {
-    ...resolveStructureCatalog(
-      createRecordScope(
-        catPaths,
-        (p) => filesByPath.get(p)?.source,
-        undefined,
-        cache?.recordModules,
-        units,
-      ).records,
-    ),
+    ...resolveStructureCatalog(records),
     profiles,
   };
   const measureProp = cache?.measureProp ?? createPropMeasure();
+  const resolveStructureImportPath = (owner: string, dep: SourceImport | string) =>
+    resolveCachedImport(packages, owner, typeof dep === 'string' ? dep : dep.path) ??
+    importPath(owner, dep);
   const structure: StructureProduct = compileStructureUnits(
     catalog,
     entryPath,

@@ -48,11 +48,28 @@ export interface ModuleDeclaration {
   readonly path: string;
 }
 
+export const CAPABILITIES = [
+  'camera',
+  'look',
+  'sound',
+  'vfx_textures',
+  'structure_surfaces',
+  'terrain_surfaces',
+  'ambient',
+  'ambience',
+  'water',
+  'fixtures',
+] as const;
+export type Capability = (typeof CAPABILITIES)[number];
+export type Defaults = Partial<Record<Capability, string>>;
+
 export interface PackageDependency {
+  readonly as?: string;
   readonly name: string;
 }
 
 export interface PackageManifest {
+  readonly defaults?: Defaults;
   readonly format: typeof ASHFOX_PACKAGE_FORMAT;
   readonly version: typeof ASHFOX_PACKAGE_VERSION;
   readonly entries: readonly AssetEntry[];
@@ -197,6 +214,30 @@ const moduleDeclaration = (value: unknown): ModuleDeclaration => {
   return { subpath, path: sourcePath(path) };
 };
 
+export const readDefaults = (value: unknown): Defaults => {
+  if (!isClosedContractRecord(value))
+    throw new InputError('workspace.defaults', 'Expected a defaults map');
+  const defaults: Defaults = {};
+  for (const key of Object.keys(value).sort(compareText)) {
+    const capability = CAPABILITIES.find((c) => c === key);
+    const spec = value[key];
+    if (!capability || typeof spec !== 'string' || !spec)
+      throw new InputError('workspace.defaults', 'Invalid default capability ' + key);
+    defaults[capability] = spec;
+  }
+  return defaults;
+};
+
+export const readDependencies = (value: unknown, limits: WorkspaceLimits) => {
+  const dependencies = list(value, 'dependencies', limits.maxDependencies, limits).map((d) => {
+    const alias = isClosedContractRecord(d) && 'as' in d;
+    const item = record(d, 'name', ...(alias ? ['as'] : []));
+    return { name: packageName(item.name), ...(alias ? { as: packageName(item.as) } : {}) };
+  });
+  ordered(dependencies, (d) => d.as ?? d.name, 'alias');
+  return ordered(dependencies, (d) => d.name, 'dependency');
+};
+
 /** Both directory configuration and compiler inputs use the same closed declarations. */
 export const workspacePackages = (value: unknown, limits: WorkspaceLimits) => {
   let entriesLeft = limits.maxEntries;
@@ -208,7 +249,16 @@ export const workspacePackages = (value: unknown, limits: WorkspaceLimits) => {
       if (typeof pkg.root !== 'string')
         throw new InputError('workspace.contract.path', 'Expected a package root.');
       const root = normalizePackageRoot(pkg.root);
-      const m = record(pkg.manifest, 'format', 'version', 'entries', 'modules', 'dependencies');
+      const hasDefaults = isClosedContractRecord(pkg.manifest) && 'defaults' in pkg.manifest;
+      const m = record(
+        pkg.manifest,
+        'format',
+        'version',
+        'entries',
+        'modules',
+        'dependencies',
+        ...(hasDefaults ? ['defaults'] : []),
+      );
       if (m.format !== ASHFOX_PACKAGE_FORMAT || m.version !== ASHFOX_PACKAGE_VERSION)
         throw new InputError(
           'workspace.contract.package_manifest',
@@ -226,17 +276,18 @@ export const workspacePackages = (value: unknown, limits: WorkspaceLimits) => {
         'module',
       );
       modulesLeft -= modules.length;
-      const dependencies = ordered(
-        list(m.dependencies, 'dependencies', limits.maxDependencies, limits).map((d) => ({
-          name: packageName(record(d, 'name').name),
-        })),
-        (d) => d.name,
-        'dependency',
-      );
+      const dependencies = readDependencies(m.dependencies, limits);
       return {
         name,
         root,
-        manifest: { format: m.format, version: m.version, entries, modules, dependencies },
+        manifest: {
+          format: m.format,
+          version: m.version,
+          entries,
+          modules,
+          dependencies,
+          ...(hasDefaults ? { defaults: readDefaults(m.defaults) } : {}),
+        },
       };
     },
   );
@@ -246,7 +297,11 @@ export const workspacePackages = (value: unknown, limits: WorkspaceLimits) => {
 
 const overlappingRoots = (pkg: WorkspacePackage, other: WorkspacePackage): boolean => {
   if (pkg === other) return false;
-  if ((pkg.name === 'std' || other.name === 'std') && (!pkg.root || !other.root)) return false;
+  if (
+    (!pkg.root && other.root && !other.manifest.entries.length) ||
+    (!other.root && pkg.root && !pkg.manifest.entries.length)
+  )
+    return false;
   const root = pkg.root.toLowerCase();
   const candidate = other.root.toLowerCase();
   return !root || root === candidate || candidate.startsWith(root + '/');
@@ -257,7 +312,16 @@ const declaredPaths = (packages: readonly WorkspacePackage[]) => {
   const paths = new Set<string>();
   const folded = new Set<string>();
   for (const pkg of packages) {
+    for (const [key, target] of Object.entries(pkg.manifest.defaults ?? {})) {
+      if (!pkg.manifest.modules.some((m) => m.subpath === target))
+        throw new InputError(
+          'workspace.defaults',
+          'Unexported ' + key + ' default ' + target + ' of ' + pkg.name,
+        );
+    }
     for (const dep of pkg.manifest.dependencies) {
+      if ((dep.as ?? dep.name) === pkg.name && dep.name !== pkg.name)
+        throw new InputError('workspace.package.alias', 'Ambiguous alias ' + pkg.name);
       if (!names.has(dep.name))
         throw new InputError(
           'workspace.package.dependency_missing',

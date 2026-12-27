@@ -1,24 +1,28 @@
 /** The camera presets a directory compile reads, and the previews that name their own. */
 import type { DirectoryWorkspace } from '../../project/directory/contract';
 import { previewCameraAliases, type RawDeclaredPreview } from '../../project/directory/previewDecl';
-import { standardPath } from '../../project/stdlib/defaults';
+import { capabilityPath } from '../../project/stdlib/defaults';
 import { createRecordScope, type RecordRegistry } from '../../project/stdlib/records';
 import { createCameraResolver, type CameraResolver } from '../camera/views';
 import { resolveCachedImport, type FilesByPath, type StructureCache } from './units';
 
 export interface ModelResources {
-  readonly cameraFor: (files: FilesByPath, records?: RecordRegistry) => CameraResolver;
+  readonly cameraFor: (
+    files: FilesByPath,
+    requester: string,
+    records?: RecordRegistry,
+  ) => CameraResolver;
   readonly cache?: Pick<StructureCache, 'recordModules' | 'assetUnits'>;
   readonly virtualLibraries?: ReadonlyMap<string, string>;
 }
 
-export const cameraPath = (files: FilesByPath) =>
-  standardPath((path) => files.get(path)?.source, 'camera');
+export const cameraPath = (files: FilesByPath, requester: string) =>
+  capabilityPath(files, 'camera', requester);
 
 export const createCameraLookup = (): ModelResources['cameraFor'] => {
   const resolvers = new Map<string, CameraResolver>();
-  return (files, records) => {
-    const file = cameraPath(files);
+  return (files, requester, records) => {
+    const file = cameraPath(files, requester);
     const source = files.get(file)?.source;
     if (records) {
       return createCameraResolver(source, file, records);
@@ -43,13 +47,13 @@ export const previewCamera = (
   },
 ) => {
   const aliases = previewCameraAliases(unit.previews);
-  if (!aliases.size) return cameraFor(filesByPath);
+  if (!aliases.size) return cameraFor(filesByPath, file);
   const imports = unit.imports.flatMap(({ alias, path }) => {
     if (!aliases.has(alias)) return [];
-    const target = resolveCachedImport(packages, file, path, true);
+    const target = resolveCachedImport(packages, file, path);
     return target ? [{ alias, path, target }] : [];
   });
-  const paths = [cameraPath(filesByPath), ...imports.map((i) => i.target)];
+  const paths = [cameraPath(filesByPath, file), ...imports.map((i) => i.target)];
   const scope = createRecordScope(
     paths,
     (path) => filesByPath.get(path)?.source,
@@ -57,5 +61,5 @@ export const previewCamera = (
     cache?.recordModules,
     new Map([[file, { imports }]]),
   );
-  return cameraFor(filesByPath, scope.records);
+  return cameraFor(filesByPath, file, scope.records);
 };

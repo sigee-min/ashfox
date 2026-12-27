@@ -63,6 +63,7 @@ import type {
 } from './types';
 
 interface WorldPackHost<G extends WorldSolvedStructure> {
+  readonly resolve?: typeof resolveImportPath;
   /** Source of a logical path, or undefined; the caller supplies the closure. */
   readonly read: (path: string) => string | undefined;
   /** Evaluates a structure file to its voxel grid; compiler code supplies it. */
@@ -291,11 +292,16 @@ const readTarget = <G extends WorldSolvedStructure>(
   kinds: readonly string[],
   span: SourceSpan,
 ): string | null => {
-  const target = resolveImportPath(state.path, specifier);
+  const target = (state.host.resolve ?? resolveImportPath)(state.path, specifier);
   const source = target === null ? undefined : state.host.read(target);
   if (target === null || source === undefined) {
     const msg = `Pack "${state.path}" names "${specifier}", which is not a loaded source.`;
-    state.fail('world.pack-missing', msg, span, 'Use a relative .ashfox path or a std module.');
+    state.fail(
+      'world.pack-missing',
+      msg,
+      span,
+      'Use a relative .ashfox path or a declared library export.',
+    );
     return null;
   }
   const top = programTopKind(source);
@@ -359,10 +365,14 @@ const terrainPreset = <G extends WorldSolvedStructure>(
     }),
   }) as WorldTerrainPreset;
 
-const importsOf = (path: string, { block }: AshfoxTopDecl): Record<string, string> =>
+const importsOf = (
+  path: string,
+  { block }: AshfoxTopDecl,
+  resolve = resolveImportPath,
+): Record<string, string> =>
   Object.fromEntries(
     block.statements.flatMap((stmt) => {
-      const target = stmt.kind === 'import' ? resolveImportPath(path, stmt.path) : null;
+      const target = stmt.kind === 'import' ? resolve(path, stmt.path) : null;
       return stmt.kind === 'import' && target !== null ? [[stmt.alias, target]] : [];
     }),
   );
@@ -513,15 +523,27 @@ const followExport = <G extends WorldSolvedStructure>(
     state.fail('world.wrong-export-kind', msg, span, `Name a ${kinds.join(' or ')} export.`);
   } else if (entry?.ref === undefined) {
     return { path, name, file: entry?.file };
-  } else if (kind === 'prop' && fileDesign(state, importsOf(path, top), entry.ref, span)) {
-    return { path, name, object: fileDesign(state, importsOf(path, top), entry.ref, span)! };
+  } else if (
+    kind === 'prop' &&
+    fileDesign(state, importsOf(path, top, state.host.resolve), entry.ref, span)
+  ) {
+    return {
+      path,
+      name,
+      object: fileDesign(state, importsOf(path, top, state.host.resolve), entry.ref, span)!,
+    };
   } else if (seen.has(`${path} ${name}`)) {
     const msg = `"${written}" forwards back to itself in a cycle.`;
     state.fail('world.pack-cyclic-export', msg, span, `Point "${name}" to a concrete export.`);
   } else {
     seen.add(`${path} ${name}`);
     const next = { parts: entry.ref.split('.'), span };
-    return followExport({ ...state, path, imports: importsOf(path, top) }, next, kinds, seen);
+    return followExport(
+      { ...state, path, imports: importsOf(path, top, state.host.resolve) },
+      next,
+      kinds,
+      seen,
+    );
   }
   return null;
 };
@@ -861,7 +883,7 @@ export const readWorldPack = <G extends WorldSolvedStructure>(
     path,
     module: top.name,
     host: { ...host, read: (file) => (file === path ? source : host.read(file)) },
-    imports: importsOf(path, top),
+    imports: importsOf(path, top, host.resolve),
     specifiers: [],
     exports: [],
     content: {},
@@ -873,8 +895,13 @@ export const readWorldPack = <G extends WorldSolvedStructure>(
   for (const stmt of top.block.statements) {
     if (stmt.kind !== 'import') continue;
     if (!Object.hasOwn(state.imports, stmt.alias)) {
-      const msg = `Import "${stmt.path}" is not a relative .ashfox path or a std module.`;
-      fail('world.invalid-import', msg, stmt.pathSpan, 'Import a std module or a relative file.');
+      const msg = `Import "${stmt.path}" is not a relative .ashfox path or a declared library export.`;
+      fail(
+        'world.invalid-import',
+        msg,
+        stmt.pathSpan,
+        'Import a declared library export or a relative file.',
+      );
       continue;
     }
     state.specifiers.push({ alias: stmt.alias, path: stmt.path });

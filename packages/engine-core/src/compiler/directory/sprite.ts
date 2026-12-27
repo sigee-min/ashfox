@@ -80,7 +80,7 @@ const visitSpriteUnit = (graph: SpriteGraph, path: string): void => {
       const sym = graph.spriteSymbols;
       const lookup: SpriteModuleLookup = {
         importTargets: new Map(
-          unit.imports.map((imp) => [imp.alias, spriteRelative(path, imp.path)]),
+          unit.imports.map((imp) => [imp.alias, spriteRelative(path, imp.path, graph.files)]),
         ),
         declIds: {
           masks: new Set(unit.masks.map((d) => String(d.id))),
@@ -204,7 +204,7 @@ const resolveSpriteGraph = (
   visitSpriteUnit(graph, entry);
   const resolvedAst = resolveCrossModuleDesignGraph(
     graph.units,
-    spriteRelative,
+    (owner, spec) => spriteRelative(owner, spec, files),
     (ownerPath, alias) => recordImportUse(graph.usedImports, ownerPath, alias),
     (filePath, design, check) => {
       throw spriteSyntaxError(

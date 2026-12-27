@@ -5,7 +5,8 @@
  * This module reaches no world compiler, so that a domain without worlds reads an orphan pack
  * module without one in its build.
  */
-import { withStandardAssets } from '../../project/directory/slice';
+import { resolveWorkspaceImport } from '../../project/directory/closure';
+import { sourceReader } from '../../project/stdlib/defaults';
 import { joinPackagePath } from '../../project/directory/closure';
 import type { DirectoryFile } from '../../project/directory/contract';
 import { readDirectoryWorkspace } from '../../project/directory/read';
@@ -57,15 +58,18 @@ export const reject = (file: string, diagnostics: readonly WorldIntentDiagnostic
   );
 };
 
-const compilerOf = (source: WorkspaceModuleSource, filesByPath: FilesByPath) => {
-  const config = readDirectoryWorkspace(source.configuration);
-  const packages = withStandardAssets(config.packages, filesByPath.keys());
+const compilerOf = (
+  source: WorkspaceModuleSource,
+  filesByPath: FilesByPath,
+  config: ReturnType<typeof readDirectoryWorkspace>,
+) => {
+  const packages = filesByPath.packages!;
   const { blocks } = resolveSettings(config.settings, source.settings);
   const cache = createStructureCache(source.assetModules);
   const kindOf = (path: string) =>
     readTopKind(path, filesByPath.get(path)?.source ?? '', cache.topKinds);
   const modules = new Map<string, PropModule>();
-  for (const pkg of config.packages) {
+  for (const pkg of packages) {
     for (const declared of [...pkg.manifest.entries, ...pkg.manifest.modules]) {
       const path = joinPackagePath(pkg.root, declared.path);
       if (kindOf(path) !== 'model') continue;
@@ -77,7 +81,7 @@ const compilerOf = (source: WorkspaceModuleSource, filesByPath: FilesByPath) => 
   }
   const { virtualLibraries } = source;
   const resources = { cameraFor: createCameraLookup(), cache, virtualLibraries };
-  const loadModel = createPropLoader(config, filesByPath, modules, resources);
+  const loadModel = createPropLoader({ ...config, packages }, filesByPath, modules, resources);
   const compiled = new Map<string, CompiledObject>();
   /** `key` is a file, or `file#design` for a named design of a structure file. */
   const compile = (key: string): CompiledObject => {
@@ -93,7 +97,7 @@ const compilerOf = (source: WorkspaceModuleSource, filesByPath: FilesByPath) => 
         filesByPath,
         path,
         source.evaluateStructureAudit,
-        config.packages,
+        packages,
         cache,
         path,
         blocks,
@@ -111,15 +115,19 @@ const compilerOf = (source: WorkspaceModuleSource, filesByPath: FilesByPath) => 
 export const openWorkspace = (source: WorkspaceModuleSource) => {
   const config = readDirectoryWorkspace(source.configuration);
   const filesByPath = declaredFiles(config, source.files, source.virtualLibraries);
-  const read = (path: string) => filesByPath.get(path)?.source;
-  const compiler = compilerOf(source, filesByPath);
+  const read = sourceReader(filesByPath);
+  const compiler = compilerOf(source, filesByPath, config);
   const gridOf = (path: string) => {
     const object = compiler.compile(path);
     if (object.kind !== 'structure') throw new Error(`Not a structure: ${path}`);
     return object.product.grid;
   };
   const loadPack = (text: string, path: string): RegionalPack => {
-    const loaded = readWorldPack(text, path, { read, solveStructure: gridOf });
+    const loaded = readWorldPack(text, path, {
+      read,
+      solveStructure: gridOf,
+      resolve: (owner, spec) => resolveWorkspaceImport(compiler.packages, owner, spec),
+    });
     return loaded.pack ?? reject(path, loaded.diagnostics);
   };
   return { ...compiler, config, filesByPath, read, gridOf, loadPack };

@@ -47,6 +47,7 @@ import {
   type DirectoryWarning,
   type EntryProductBase,
 } from './workspace';
+import { sourceReader } from '../../project/stdlib/defaults';
 import { cameraPath, previewCamera } from './cameraLookup';
 import { entryKey, type DirectoryEntry } from './units';
 import {
@@ -122,7 +123,7 @@ export const validateEntryDeclarations = (
     outputs,
     previews,
     entry.path,
-    createPresetLookResolver(entry.path, (p) => filesByPath.get(p)?.source),
+    createPresetLookResolver(entry.path, sourceReader(filesByPath)),
   );
 };
 
@@ -134,7 +135,7 @@ const checkEntryRecords = (
 ) =>
   createRecordScope(
     collectHookModuleClosure([entry.path], files, packages),
-    (p) => files.get(p)?.source,
+    sourceReader(files),
     undefined,
     cache?.recordModules,
   );
@@ -193,7 +194,7 @@ const compileNonModelProduct = <TW extends EntryProductBase & { readonly kind: '
     const { look, paths: lookPaths } = resolveLook(
       result.rootUnit.look!,
       entry.path,
-      (p) => filesByPath.get(p)?.source,
+      sourceReader(filesByPath),
     );
     const cameraViews = resolveCameraViews(
       previewCamera(prep, { filesByPath, packages: config.packages }, entry.path, result.rootUnit),
@@ -217,7 +218,7 @@ const compileNonModelProduct = <TW extends EntryProductBase & { readonly kind: '
     const closureFiles = [
       ...new Set([
         entry.path,
-        cameraPath(filesByPath),
+        cameraPath(filesByPath, entry.path),
         ...lookPaths,
         ...result.structurePaths,
         ...result.customPaths,
@@ -305,7 +306,7 @@ const unreachedPacks = (
   prep: ReturnType<typeof prepareWorkspaceInputs>,
   reached: ReadonlySet<string>,
 ) =>
-  prep.config.packages.flatMap(({ name, root, manifest }) =>
+  prep.authored.packages.flatMap(({ name, root, manifest }) =>
     manifest.modules.flatMap(({ subpath, path }) => {
       const file = joinPackagePath(root, path);
       const source = prep.filesByPath.get(file)?.source;

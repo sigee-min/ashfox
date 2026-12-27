@@ -142,6 +142,7 @@ async function run(): Promise<void> {
     fs.writeFileSync(
       path.join(temp, 'cfg/.ashfoxworkspace'),
       JSON.stringify({
+        libraries: [{ name: 'std' }],
         format: 'ashfox-workspace',
         version: 1,
         name: 'cfg_world_render',

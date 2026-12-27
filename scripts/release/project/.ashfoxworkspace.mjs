@@ -44,6 +44,7 @@ export default {
   format: 'ashfox-workspace',
   version: 1,
   name: 'game-assets',
+  libraries: [{ name: 'std' }],
   packages: groups.map((group) => ({
     name: group.name,
     root: group.root,

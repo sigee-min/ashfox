@@ -7,11 +7,10 @@ ignore, package, build, pack, and export rules when needed; it is not required t
 author or compile an asset. Generated products and receipts are rebuildable outputs.
 See [Directory workspace](../guides/workspace.md).
 
-The compiler discovers defaults through `std/core/index`. Its imports name the namespaces
-used by each domain. Model and structure builds follow the camera and look imports, including
-when compiling world sidecars. A workspace source at the same logical path replaces a bundled
-source. Each entry collects schema-bound exports from its own dependencies. Two files in that
-closure cannot export the same ID for the same schema.
+A workspace selects its providers in `libraries`. Package manifests declare exports,
+dependency aliases and typed defaults. Workspace defaults disambiguate competing providers.
+The graph binds imports and defaults before slicing each entry. Only content matching the
+host catalog of a selected provider counts toward the library budget.
 
 Standard models and structures live under `packages/library/std/asset/`. Import a model such as
 `std/asset/notice_board` directly for a world scatter or a structure palette, including

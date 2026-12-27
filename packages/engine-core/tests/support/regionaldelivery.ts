@@ -22,7 +22,7 @@ import { createRecordScope } from '../../src/project/stdlib/records';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import * as wi from '../../src/project/world/intent';
 import { glbDecoderReady } from './glb';
-import { loadStdLibsCached } from './stdlibs';
+import { loadStdLibsCached, standardFixture } from './stdlibs';
 import type {
   RegionalPlacement,
   RegionalTileRecord,
@@ -83,12 +83,13 @@ export const WORLD = `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; b
   place homes { in = core; use = k.hall; count = 4; front = main; }
   populate lamps { along = main; use = k.post; spacing = 10b; }
   preview gate { at = (48m, 30m, 60m); target = (0m, 10m, 0m); } }`;
+const { packages, read, resolve } = standardFixture(files);
 const hallPath = 'a/kiln.ashfox';
 const structures = new Map<string, ReturnType<typeof compileDirectoryStructure>>();
 const compiled = (path: string) => {
   const found = structures.get(path);
   if (found) return found;
-  const product = compileDirectoryStructure(files, path, evaluateStructureQuality, []);
+  const product = compileDirectoryStructure(files, path, evaluateStructureQuality, packages);
   structures.set(path, product);
   return product;
 };
@@ -99,7 +100,7 @@ export const structureOf = (path: string) => {
   const { structure, modelSources } = compiled(path);
   return delivery.structureArchetype(structure, modelSources);
 };
-export const access = { read: (path: string) => files.get(path)?.source, solveStructure };
+export const access = { read, resolve, solveStructure };
 export const ground = virtualLibraryLogicalPath('std/world/surface/terrain');
 export const load = (
   path: string,
@@ -215,7 +216,7 @@ export const deliveryWorld = (
 ) => {
   const pack = load('a/kit.ashfox', kit).pack!;
   const { draft } = wi.parseWorldIntent(source, 'a/world.ashfox');
-  const { intent } = wi.resolveWorldIntent(draft!, [pack.module]);
+  const { intent } = wi.resolveWorldIntent(draft!, [pack.module], access.resolve);
   const input = { intent: intent!, packs: [pack, load(ground).pack!], objectOf };
   const planned = regional.planRegionalWorld(input);
   assert.ok(planned.ok, planned.ok ? '' : planned.error.message);

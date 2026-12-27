@@ -12,8 +12,8 @@ import {
   writeCacheBinary,
   writeCacheJson,
 } from '../../../../packages/asset-build/src/node/diskCache';
-import { resolveEffectiveStdLibraries } from '../../../../packages/asset-build/src/node/stdlib';
-import { withTempDir, writeFiles } from './support/workspace';
+import { readSnapshot } from '@ashfox/asset-build';
+import { withTempDir, writeFiles, workspaceConfig, writeWorkspace } from './support/workspace';
 
 withTempDir('ashfox-read-budget-', (temp) => {
   // 1. Bounded regular-file reader: exact limit succeeds, +1 byte fails closed, symlink & directory fail closed.
@@ -58,7 +58,29 @@ withTempDir('ashfox-read-budget-', (temp) => {
     'library/std/test/b.ashfox': half + 'x',
   });
   assert.throws(
-    () => resolveEffectiveStdLibraries(new Map(), [ws]),
+    () =>
+      readSnapshot(
+        writeWorkspace(
+          ws,
+          workspaceConfig(
+            'test',
+            [
+              {
+                name: 'test',
+                root: 'assets/models',
+                manifest: {
+                  format: 'ashfox-package',
+                  version: 1,
+                  entries: [{ name: 'a', path: 'a.ashfox' }],
+                  modules: [],
+                  dependencies: [],
+                },
+              },
+            ],
+            { include: ['**/*.ashfox'] },
+          ),
+        ),
+      ),
     (err: unknown) => err instanceof BuildFailure && err.code === 'source.budget',
   );
 

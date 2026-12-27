@@ -1,6 +1,8 @@
 import { extractExportedDesignData } from '../program/syntax/designExtract';
 import type { SourceSpan } from '../source/contract';
-import { INDEX_PATH } from './defaults';
+import { defaultPaths, type SourceReader } from './defaults';
+import { resolveWorkspaceImport } from '../directory/closure';
+import { defaultPath } from '../workspace/graph/libraries';
 import { resolveImportPath } from './resolve';
 import { choices, compareText, suggestionText } from '@ashfox/internal-contracts';
 import type { TypedDesign } from '../program/syntax/schemas';
@@ -73,6 +75,7 @@ export const readRecordModule = (
   reject: Reject = rejectRecord,
   context?: { unitKey: string },
   lexical = lexProgramSource(source),
+  resolve = resolveImportPath,
 ) => {
   const parsed = parseLexedProgram(withoutForwards(lexical), source, file);
   if (parsed.diagnostics.length) throw parseFailureError(file, parsed.diagnostics);
@@ -90,7 +93,7 @@ export const readRecordModule = (
     if (stmt.kind === 'export' && stmt.declaration.typedDesign)
       spans.set(stmt.declaration.name!, stmt.span);
     if (stmt.kind !== 'import') continue;
-    const path = resolveImportPath(file, stmt.path);
+    const path = resolve(file, stmt.path);
     if (aliases.has(stmt.alias)) reject(file, stmt.span, 'unique import alias', stmt.alias);
     if (path) aliases.set(stmt.alias, path);
   }
@@ -107,7 +110,7 @@ export type RecordModuleCache = Map<string, RecordModule | null>;
 
 const readRecords = (
   file: string,
-  read: (path: string) => string | undefined,
+  read: SourceReader,
   reject: Reject,
   cache?: RecordModuleCache,
 ) => {
@@ -120,8 +123,17 @@ const readRecords = (
   if (cached.hit) return cached.value;
   const lexical = source === undefined ? undefined : lexProgramSource(source);
   const unit =
-    source !== undefined && lexical && (file === INDEX_PATH || declaresRecords(lexical))
-      ? readRecordModule(file, source, reject, { unitKey: file }, lexical)
+    source !== undefined && lexical && declaresRecords(lexical)
+      ? readRecordModule(
+          file,
+          source,
+          reject,
+          { unitKey: file },
+          lexical,
+          read.packages
+            ? (owner, spec) => resolveWorkspaceImport(read.packages!, owner, spec)
+            : resolveImportPath,
+        )
       : null;
   return writeProvenanceEntry(cache, file, unit, source);
 };
@@ -129,7 +141,7 @@ const readRecords = (
 /** One closed entry, with its effective index dependencies and deduplicated source paths. */
 export const createRecordScope = (
   paths: Iterable<string>,
-  read: (path: string) => string | undefined,
+  read: SourceReader,
   reject: Reject = rejectRecord,
   cache?: RecordModuleCache,
   programs?: ReadonlyMap<
@@ -144,10 +156,14 @@ export const createRecordScope = (
     if (!unit) continue;
     modules.set(file, unit);
   }
-  const index = modules.get(INDEX_PATH) ?? readRecords(INDEX_PATH, read, reject, cache);
-  const defaults = new Set(index?.aliases.values());
-  // The structure namespace declares its material and optional design packs directly.
-  const structure = index?.aliases.get('structure_surfaces');
+  const packages = read.packages ?? [];
+  const defaults = new Set([
+    ...defaultPaths(packages, 'world', 'records'),
+    ...defaultPaths(packages, 'vfx', 'records'),
+  ]);
+  const structure = packages.some((p) => p.manifest.defaults?.structure_surfaces)
+    ? defaultPath(packages, 'structure_surfaces', 'records')
+    : undefined;
   if (structure)
     for (const [alias, file] of modules.get(structure)?.aliases ?? []) {
       if (alias === 'materials' || alias.startsWith('design_')) defaults.add(file);
@@ -156,7 +172,13 @@ export const createRecordScope = (
   for (const [file, unit] of modules) aliases.set(file, unit.aliases);
   for (const [file, unit] of programs ?? []) {
     const imports = new Map<string, string>();
-    for (const { alias, path, target = resolveImportPath(file, path) } of unit.imports)
+    for (const {
+      alias,
+      path,
+      target = read.packages
+        ? resolveWorkspaceImport(read.packages, file, path)
+        : resolveImportPath(file, path),
+    } of unit.imports)
       if (target) imports.set(alias, target);
     aliases.set(file, imports);
   }

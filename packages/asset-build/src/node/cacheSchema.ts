@@ -52,17 +52,12 @@ const {
   boolean,
 } = cacheShape;
 
-const recordOf =
-  <T>(check: Guard<T>): Guard<Readonly<Record<string, T>>> =>
-  (value): value is Readonly<Record<string, T>> =>
-    cacheShape.object(value) && Object.values(value).every(check);
-
 const sourceMetadata = record({
   kind: union(cacheShape.kind, literal('module')),
   id: text,
   imports: array(text),
   outputs: array(cacheShape.output),
-  defaultImports: optional(recordOf(array(text))),
+
   surfaceImports: optional(array(text)),
   fixtureIds: optional(array(text)),
   growthRecords: optional(

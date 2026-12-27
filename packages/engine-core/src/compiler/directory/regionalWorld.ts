@@ -9,7 +9,7 @@ import { compareText } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../../canonicalJson';
 import { resolveWorkspaceImport } from '../../project/directory/closure';
 import { createRecordScope } from '../../project/stdlib/records';
-import { isStdLibraryLogicalPath } from '../../project/stdlib/resolve';
+import { defaultPaths } from '../../project/stdlib/defaults';
 import { SourceFailureError, sourceLocation } from '../../project/source/failure';
 import { parseWorldIntent, resolveWorldIntent } from '../../project/world/intent';
 import { sha256Digest } from '../../provenance/digest';
@@ -57,7 +57,7 @@ export const readRegionalWorld = (source: RegionalWorldSource) => {
   const draft = parsed.draft!;
   const packs = new Map<string, RegionalPack>();
   const queue = draft.imports.flatMap(
-    ({ path }) => resolveWorkspaceImport(packages, entryPath, path, true) ?? [],
+    ({ path }) => resolveWorkspaceImport(packages, entryPath, path) ?? [],
   );
   // The queue grows while it is walked.
   for (const path of queue) {
@@ -71,6 +71,7 @@ export const readRegionalWorld = (source: RegionalWorldSource) => {
   const resolved = resolveWorldIntent(
     draft,
     loaded.map((pack) => pack.module),
+    (owner, spec) => resolveWorkspaceImport(packages, owner, spec),
   );
   const intent = resolved.intent ?? reject(entryPath, resolved.diagnostics);
   const dependencies = collectWorldDependencies({
@@ -103,20 +104,19 @@ export const readRegionalWorld = (source: RegionalWorldSource) => {
     const result = planRegionalWorld(input);
     return result.ok ? result.plan : refuse(result.error);
   };
-  const records = () => {
-    const named = collectHookModuleClosure(recordModulesOf(loaded), filesByPath, packages);
-    const std = [...filesByPath.keys()].filter(isStdLibraryLogicalPath);
-    return createRecordScope(new Set([...std, ...named]), read, undefined, cache.recordModules);
-  };
-  // The revision leaves out previews and the std modules; a kept result must see both.
-  const whole = [...filesByPath.keys()].filter(
-    (path) => path === entryPath || isStdLibraryLogicalPath(path),
+  const whole = collectHookModuleClosure(
+    [entryPath, ...recordModulesOf(loaded), ...defaultPaths(packages, 'world', entryPath)],
+    filesByPath,
+    packages,
   );
+  const records = () => createRecordScope(whole, read, undefined, cache.recordModules);
   const inputDigest = sha256Digest(
     canonicalJsonString([
       dependencies.digest,
       settings,
-      whole.sort(compareText).map((path) => [path, sha256Digest(read(path)!)]),
+      config.libraries ?? [],
+      config.defaults ?? {},
+      [...whole].sort(compareText).map((path) => [path, sha256Digest(read(path)!)]),
     ]),
   );
   const laid = { layOut, records, refuse };

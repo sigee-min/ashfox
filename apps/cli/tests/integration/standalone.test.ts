@@ -9,12 +9,7 @@ import {
   writeFiles,
   writeWorkspace,
 } from './support/observecheck';
-import {
-  BuildFailure,
-  narrowSnapshotToEntries,
-  readSingleSnapshot,
-  readSnapshot,
-} from '@ashfox/asset-build';
+import { BuildFailure, readSingleSnapshot, readSnapshot } from '@ashfox/asset-build';
 import { settingsBuild } from './support/standalone';
 import { readObservationFileSnapshot } from '../../src/observe/prepare';
 
@@ -99,10 +94,12 @@ withTempDir('ashfox-standalone-', async (temp) => {
     ],
   });
   const pkgOkEntry = path.join(pkgOkDir, 'assets/main/entry.ashfox');
-  const expectedNarrowed = narrowSnapshotToEntries(readSnapshot(pkgOkEntry), [
-    'assets/main/entry.ashfox',
-  ]);
-  assert.equal(readObservationFileSnapshot(pkgOkEntry).hash, expectedNarrowed.hash);
+  const selected = readSnapshot(pkgOkEntry);
+  assert.deepEqual(
+    selected.files.filter((f) => f.path.startsWith('assets/')).map((f) => f.path),
+    ['assets/main/entry.ashfox', 'assets/other/library.ashfox'],
+  );
+  assert.equal(readObservationFileSnapshot(pkgOkEntry).hash, selected.hash);
 
   // A std pack module that a one-file world imports may export structure files.
   const loneDir = path.join(temp, 'lone');
@@ -110,7 +107,13 @@ withTempDir('ashfox-standalone-', async (temp) => {
     'assets/worlds/lone.ashfox':
       'ashfox 1 world lone { import "std/world/prop/countryside" as plants; }',
   });
-  readObservationFileSnapshot(path.join(loneDir, 'assets/worlds/lone.ashfox'));
+  const lone = path.join(loneDir, 'assets/worlds/lone.ashfox');
+  assert.throws(() => readSnapshot(lone), /std\/world\/prop\/countryside.*libraries/);
+  writeWorkspace(loneDir, {
+    name: 'lone',
+    packages: [pkgSpec({ name: 'worlds', root: 'assets/worlds', entries: ['lone'] })],
+  });
+  readObservationFileSnapshot(lone);
 
   const { writeWs, cliBuild } = settingsBuild(temp);
   // Layered audit precedence: workspace (fail) < env (pass) < --set (fail).

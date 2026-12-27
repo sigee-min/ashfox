@@ -1,3 +1,4 @@
+import { libraryPackages, readDirectoryWorkspace } from '@ashfox/engine-core/exports/nonWorld';
 import type {
   DirectoryExport,
   DirectoryFile,
@@ -175,7 +176,9 @@ const collectWorldSourceFiles = (
   for (const world of worlds) {
     for (const file of world.files) sources.set(file.path, file);
   }
-  return sources;
+  if (!worlds.length) return sources;
+  const config = readDirectoryWorkspace(worlds[0]!.subConfigJson);
+  return Object.assign(sources, { packages: libraryPackages(config, sources.keys()) });
 };
 
 const readCachedPack = (

@@ -3,7 +3,6 @@ import * as path from 'node:path';
 import {
   BuildFailure,
   narrowSnapshotToEntries,
-  readSingleSnapshot,
   readSnapshot,
   readStandalone,
   checkSnapshot,
@@ -127,31 +126,15 @@ export const singleWorldEntry = (snapshot: Snapshot) => {
   return file && inspectNativeSource(file.source, entry.path).kind === 'world' ? entry : undefined;
 };
 
-const selectWorkspaceEntry = (file: string, standalone?: Snapshot): Snapshot => {
-  const workspace = readSnapshot(file);
-  if (workspace.hash === standalone?.hash) return standalone;
-  return narrowSnapshotToEntries(workspace, [workspaceRelativePath(workspace, file)]);
-};
-
 export const readObservationFileSnapshot = (file: string): Snapshot => {
   const requested = path.resolve(file);
   const resolved = path.join(fs.realpathSync(path.dirname(requested)), path.basename(requested));
   if (!resolved.endsWith('.ashfox'))
     throw new BuildFailure('observe.input', 'Expected a single .ashfox source file', 2);
-  let standalone: Snapshot;
-  try {
-    standalone = readSingleSnapshot(resolved);
-  } catch (error) {
-    if (!(error instanceof BuildFailure) || error.code !== 'source.import') throw error;
-    return selectWorkspaceEntry(resolved);
-  }
-  if (!singleWorldEntry(standalone)) return standalone;
-  try {
-    return selectWorkspaceEntry(resolved, standalone);
-  } catch (error) {
-    if (error instanceof BuildFailure && error.code === 'source.entry') return standalone;
-    throw error;
-  }
+  const workspace = readSnapshot(resolved);
+  return workspace.outputSource
+    ? workspace
+    : narrowSnapshotToEntries(workspace, [workspaceRelativePath(workspace, resolved)]);
 };
 
 export const sealObservation = (input: SourceInput): Snapshot => {

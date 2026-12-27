@@ -38,7 +38,7 @@ export interface LookValleyMistSpec {
 
 /** `look { preset = ... }` target: a std `presets` design id or an imported user design. */
 export type LookPresetRef =
-  | { readonly kind: 'std'; readonly id?: LookPresetId }
+  | { readonly kind: 'default'; readonly id?: LookPresetId }
   | {
       readonly kind: 'design';
       readonly alias: string;
@@ -64,7 +64,7 @@ export interface LookBlockSpec {
 
 /** Look preset reference before a unit's imports bind a design alias to its module. */
 export type ParsedLookPresetRef =
-  | { readonly kind: 'std'; readonly id?: LookPresetId }
+  | { readonly kind: 'default'; readonly id?: LookPresetId }
   | { readonly kind: 'design'; readonly alias: string; readonly design: string };
 
 /** Parsed `look` block before import alias binding. */
@@ -162,7 +162,7 @@ const collectLookProps = (
 
 /** The look of a source without a `look` block: the default std preset, no overrides. */
 export const defaultLookBlock = (span: SourceSpan): LookBlockSpec => ({
-  preset: { kind: 'std' },
+  preset: { kind: 'default' },
   span,
 });
 
@@ -285,7 +285,7 @@ export const parseLookBlock = (
     presetExpr.kind === 'path' && presetExpr.segments.length === 2
       ? { kind: 'design', alias: presetExpr.segments[0]!, design: presetExpr.segments[1]! }
       : presetExpr.kind === 'path' || presetExpr.kind === 'string'
-        ? { kind: 'std', id: presetExpr.value }
+        ? { kind: 'default', id: presetExpr.value }
         : fail(file, presetExpr.span, 'look preset', presetExpr.kind);
   return {
     preset,
@@ -374,7 +374,7 @@ export const bindLookBlock = (
 ): LookBlockSpec => {
   const block = parsed ?? defaultLookBlock(headerSpan);
   const ref = block.preset;
-  if (ref.kind === 'std') return { ...block, preset: ref };
+  if (ref.kind === 'default') return { ...block, preset: ref };
   const imp = imports.find((i) => i.alias === ref.alias);
   if (!imp) {
     return fail(

@@ -29,6 +29,7 @@ export const createWaterFixture = (temp: string) => {
     fs.writeFileSync(
       waterCfgPath,
       JSON.stringify({
+        libraries: [{ name: 'std' }],
         format: 'ashfox-workspace',
         version: 1,
         name: 'water_settings_cli',
