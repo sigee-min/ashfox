@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { regionalVoxelSection } from '../../../spec/regionalVoxels';
-import { regionalTileKey, type RegionalTileRecord } from '../../../spec/regionalIndex';
+import {
+  regionalTileKey,
+  type RegionalTileRecord,
+  type RegionalLight,
+} from '../../../spec/regionalIndex';
 import { regionalPlacements, type RegionalSource } from '../regionalSource';
 import type { regionalGeometry } from '../regionalGeometry';
 import type { RegionalSpatial } from '../spatial/regional';
-import { bindWorldRootPom } from '../worldWaterPom';
 import { VoxelContacts } from './contacts';
 import { VoxelOperations } from './operations';
 import type { VoxelModels } from './trim';
@@ -18,6 +21,7 @@ async function voxelResidents(source: RegionalSource, reader: VoxelReader, signa
   const residents: Parameters<VoxelReader['openVoxels']>[3][number][] = [];
   const models = new Map<number, DataView[]>(),
     names = new Map<bigint, string>();
+  const sources = new Map<bigint, { id: string; lights: readonly RegionalLight[] }>();
   const leaves = [...tiles.values()].filter((t) => t.sections.bricks);
   let next = 0;
   async function readLeaf() {
@@ -35,7 +39,10 @@ async function voxelResidents(source: RegionalSource, reader: VoxelReader, signa
       for (const { id, transform } of directory.placements ?? []) {
         const { archetype } = owned.find((p) => p.id === id)!;
         const view = slice(transform);
-        names.set(view.getBigUint64(0, true), id);
+        const key = view.getBigUint64(0, true);
+        names.set(key, id);
+        const { lights } = header.archetypes[archetype]!;
+        if (lights) sources.set(key, { id, lights });
         const list = models.get(archetype) ?? [];
         list.push(view);
         models.set(archetype, list);
@@ -69,7 +76,7 @@ async function voxelResidents(source: RegionalSource, reader: VoxelReader, signa
       bytes: await read('bricks.bin'),
     });
   }
-  return { residents, wall, pane, names };
+  return { residents, wall, pane, names, sources };
 }
 
 async function loadRegionalVoxels(
@@ -81,11 +88,12 @@ async function loadRegionalVoxels(
   fetchFn: typeof fetch,
   signal: AbortSignal,
   hidden: Set<string>,
+  prepare: (mesh: THREE.Mesh) => void,
 ) {
   const response = await fetchFn(voxelModuleUrl, { signal });
   if (!response.ok) throw new Error('Cannot load ' + voxelModuleUrl + ' (' + response.status + ')');
   const module = await response.arrayBuffer();
-  const { residents, wall, pane, names } = await voxelResidents(source, reader, signal);
+  const { residents, wall, pane, names, sources } = await voxelResidents(source, reader, signal);
   const { world, baseDigest: digest, generation } = spatial.revision;
   const { blockMeters: meters, tileBlocks } = source.index.header;
   const groups = new Map<string, THREE.Group>();
@@ -96,6 +104,8 @@ async function loadRegionalVoxels(
     { world, digest, generation, pages: 32, quads: 4096, edits: 4096, steps: 65536 },
     {
       root,
+      sources,
+      prepare,
       renderer,
       meters,
       current: () => !signal.aborted,
@@ -117,9 +127,7 @@ async function loadRegionalVoxels(
       material(ground, glass) {
         const m = (ground ? terrain : glass ? (pane ?? wall!) : wall!).clone();
         m.vertexColors = false;
-        const mesh = new THREE.Mesh(new THREE.BufferGeometry(), m);
-        bindWorldRootPom(mesh, root, undefined, [mesh]);
-        return mesh.material;
+        return m;
       },
       anchor(id, index) {
         const key = JSON.stringify([names.get(id)!, index]);

@@ -6,6 +6,7 @@
  * programs linked, what is drawn covers it exactly once from then on, and dispose releases
  * everything it made.
  */
+import { bindWorldRootPom } from './worldWaterPom';
 import { loadRegionalVoxels } from './voxel/load';
 import * as THREE from 'three';
 import { spawnRing } from '../../spec/streaming/index';
@@ -575,6 +576,15 @@ class RegionalWorld {
           options.fetchFn ?? fetch,
           this.life.signal,
           this.hiddenProps,
+          (mesh) => {
+            bindWorldRootPom(
+              mesh,
+              root,
+              { quality: this.quality, sunElevation: this.sunElevation },
+              [mesh],
+            );
+            this.atmosphere?.prepareRoot(mesh, [mesh]);
+          },
         ),
         this.queueEntry(),
         skyLinks,

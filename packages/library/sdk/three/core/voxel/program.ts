@@ -1,5 +1,7 @@
 /** Compact quad vertex pulling is identical in depth, distance, ID, G-buffer and lit passes. */
 import * as THREE from 'three';
+import type { RegionalLight } from '../../../spec/regionalIndex';
+import { pointSources } from '../regionalCasters';
 import { threeAdapter } from '../adapter';
 import { getArraySurface, getArrayCutout, patchArrayCutout } from '../arraySurface';
 import { bindGbufferProgram } from '../postGbuffer';
@@ -94,6 +96,8 @@ if(gl_InstanceID>=voxelCount){
   uint hidden=voxelHidden[id>>7][(id>>5)&3] & (1u<<uint(id&31));
   position=(hidden!=0u||((stId.w>0.)!=VOXEL_PANE))?vec3(0.):pos.xyz;
   normal=norm.xyz;
+  voxelLocal=pos.xyz;
+  voxelOutward=norm.xyz;
   tangent=voxelVertexData(k+2);
   ashfoxLayer=uint(pos.w);
   uv=stId.xy;
@@ -126,10 +130,49 @@ float voxelVisibility(){
     (shade.x+shade.z-shade.y-shade.w)*min(st.x,st.y);
 }
 `;
-function bindVoxelProgram(mesh: THREE.Mesh, tables: VoxelTables, pane: boolean, terrain: boolean) {
+// Point shadows exclude only the generating cells of this placement's light.
+// A greedy quad can cross the edge of the mask, so test the fragment, not the vertex.
+function voxelShadowMask(
+  mesh: THREE.Mesh,
+  at: readonly number[],
+  owner: { id: string; lights: readonly RegionalLight[] },
+) {
+  const masks = new Map<string, Uint32Array<ArrayBuffer>>();
+  for (const light of owner.lights) {
+    for (const member of light.members) {
+      if (member.prop !== undefined || !member.id.startsWith('light_')) continue;
+      const cell = member.id
+        .slice(6)
+        .split('_')
+        .map((n, i) => Number(n) - at[i]! * 16);
+      if (cell.some((n) => n < 0 || n >= 16)) continue;
+      const key = owner.id + '/' + light.id;
+      const bits = masks.get(key) ?? new Uint32Array(128);
+      const i = cell[0]! + 16 * cell[2]! + 256 * cell[1]!;
+      bits[i >> 5]! |= 1 << (i & 31);
+      masks.set(key, bits);
+    }
+  }
+  if (!masks.size) return;
+  const empty = new Uint32Array(128),
+    mask = { value: empty };
+  mesh.onBeforeShadow = (_r, _o, _c, camera) => {
+    mask.value = masks.get(pointSources.get(camera)!) ?? empty;
+  };
+  return mask;
+}
+function bindVoxelProgram(
+  mesh: THREE.Mesh,
+  tables: VoxelTables,
+  pane: boolean,
+  terrain: boolean,
+  at: readonly number[],
+  owner?: { id: string; lights: readonly RegionalLight[] },
+) {
+  const excluded = !pane && owner ? voxelShadowMask(mesh, at, owner) : undefined;
   const material = mesh.material as THREE.Material;
   const mask = (tables.voxelHidden?.value.length ?? 0) / 4;
-  const key = '|voxel:' + Number(pane) + Number(terrain) + ':' + mask;
+  const key = '|voxel:' + Number(pane) + Number(terrain) + ':' + mask + ':' + Number(!!excluded);
   const voxelUvScale = { value: getArraySurface(material)?.uvScale ?? 1 };
   const bridge = threeAdapter().materialHooks;
   function vertex(
@@ -157,6 +200,27 @@ function bindVoxelProgram(mesh: THREE.Mesh, tables: VoxelTables, pane: boolean, 
         const cut = getArrayCutout(material);
         if (shadow && cut) patchArrayCutout(shader, cut);
         vertex(shader);
+        if (excluded && target === mesh.customDistanceMaterial) {
+          shader.uniforms.voxelExcluded = excluded;
+          shader.fragmentShader =
+            `
+            in vec3 voxelLocal;
+            flat in vec3 voxelOutward;
+            uniform highp uvec4 voxelExcluded[32];
+          ` +
+            shader.fragmentShader.replace(
+              /void main\s*\(\s*\)\s*\{/,
+              (m) =>
+                m +
+                `
+            ivec3 c=ivec3(floor(voxelLocal-voxelOutward*.0001));
+            if(all(greaterThanEqual(c,ivec3(0)))&&all(lessThan(c,ivec3(16)))){
+              int i=c.x+16*c.z+256*c.y;
+              if((voxelExcluded[i>>7][(i>>5)&3] & (1u<<uint(i&31)))!=0u)discard;
+            }
+          `,
+            );
+        }
         if (shadow) return;
         shader.fragmentShader =
           voxelLighting +

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { RegionalLight } from '../../../spec/regionalIndex';
 import { VoxelTrimPlacement, type VoxelTrimSource } from './trim';
 
 import { bindVoxelProgram, type VoxelTables } from './program';
@@ -11,7 +12,7 @@ interface VoxelFace {
 }
 interface VoxelDraw {
   at: VoxelPoint;
-  frame: { x: number; y: number; z: number; yaw: number };
+  frame: { id: bigint; x: number; y: number; z: number; yaw: number };
   terrain: boolean;
   panes: boolean;
   trim?: VoxelTrimPlacement;
@@ -19,10 +20,12 @@ interface VoxelDraw {
 interface VoxelMount {
   renderer: THREE.WebGLRenderer;
   root: THREE.Object3D;
+  sources: ReadonlyMap<bigint, { id: string; lights: readonly RegionalLight[] }>;
   meters: number;
   /** Rechecks residency, permission and the occupant snapshot at publication. */
   current(): boolean;
   material(terrain: boolean, pane: boolean): THREE.Material;
+  prepare(mesh: THREE.Mesh): void;
   rootFor(at: VoxelPoint): THREE.Object3D;
   anchor(placement: bigint, prop: number): (shown: boolean) => void;
 }
@@ -186,7 +189,8 @@ class VoxelSlot {
       mesh.scale.setScalar(mount.meters);
       mesh.castShadow = !pane;
       mesh.receiveShadow = true;
-      bindVoxelProgram(mesh, this.tables, pane, draw.terrain);
+      mount.prepare(mesh);
+      bindVoxelProgram(mesh, this.tables, pane, draw.terrain, draw.at, mount.sources.get(frame.id));
       this.meshes.push(mesh);
     }
   }
