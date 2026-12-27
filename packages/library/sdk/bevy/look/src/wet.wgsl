@@ -20,6 +20,7 @@ struct AshfoxWetParams {
     wall_coating: f32,
     response: vec4<f32>,
     cloud_cover: f32,
+    ripple_rate: f32,
 }
 
 fn ashfox_wet_smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
@@ -133,7 +134,7 @@ fn ashfox_wet_pool_normal(world_xz: vec2<f32>, ripple_time: f32, rain_intensity:
     }
     let cell = floor(world_xz * 0.9);
     let local = fract(world_xz * 0.9) - vec2<f32>(0.5);
-    let phase = fract(ashfox_wet_hash21(cell) + ripple_time * 0.85);
+    let phase = fract(ashfox_wet_hash21(cell) + ripple_time);
     let d = length(local);
     let ring = sin((d - phase * 0.45) * 42.0)
         * exp(-abs(d - phase * 0.45) * 14.0)
@@ -188,7 +189,7 @@ fn ashfox_eval_wet_surface(
     let film_r = mix(dry_roughness, min(dry_roughness, max(ASHFOX_WET_FILM_ROUGHNESS, wet.response.w)), absorb_wet);
     res.perceptual_roughness = mix(film_r, wet.response.w, pool_mask);
     var n = shading_normal;
-    if (pool_mask > 0.001) {
+    if (pool_mask > 0.001 && wet.ripple_rate > 0.0) {
         let pn = ashfox_wet_pool_normal(world_pos.xz, wet.ripple_time, wet.rain_intensity);
         n = normalize(mix(n, pn, pool_mask));
     }

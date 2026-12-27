@@ -531,27 +531,149 @@ pub struct LookManifestSection {
 }
 
 /// Authored optics of one `water[]` body: the value its water material takes as input.
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AshfoxWaterBody {
-    /// Total extinction of open water per metre, linear RGB.
+    /// Resolved id of the source body.
+    pub id: String,
+    /// Resolved kind of the source body.
+    pub kind: String,
+    /// Resolved preset of the source body.
+    pub preset: String,
+    /// Resolved extinctionPerMeter of the source body.
     pub extinction_per_meter: [f32; 3],
-    /// Total extinction near the shore per metre, linear RGB.
+    /// Resolved shoreExtinctionPerMeter of the source body.
     pub shore_extinction_per_meter: [f32; 3],
-    /// Single-scattering albedo: scattering divided by extinction, linear RGB.
+    /// Resolved scatterAlbedo of the source body.
     pub scatter_albedo: [f32; 3],
-    /// Slope of the small ripples.
+    /// Resolved minSurfaceAlpha of the source body.
+    pub min_surface_alpha: f32,
+    /// Resolved ggxRoughness of the source body.
+    pub ggx_roughness: f32,
+    /// Resolved toksvigDistMeters of the source body.
+    pub toksvig_dist_meters: f32,
+    /// Resolved toksvigRoughnessGain of the source body.
+    pub toksvig_roughness_gain: f32,
+    /// Resolved refractionStrength of the source body.
+    pub refraction_strength: f32,
+    /// Resolved causticStrength of the source body.
+    pub caustic_strength: f32,
+    /// Resolved foamStyle of the source body.
+    pub foam_style: String,
+    /// Resolved foamStrength of the source body.
+    pub foam_strength: f32,
+    /// Resolved foamBandWidthM of the source body.
+    pub foam_band_width_m: f32,
+    /// Resolved foamPersistenceS of the source body.
+    pub foam_persistence_s: f32,
+    /// Resolved waveLengthM of the source body.
+    pub wave_length_m: f32,
+    /// Resolved waveAmplitudeM of the source body.
+    pub wave_amplitude_m: f32,
+    /// Resolved waveSteepness of the source body.
+    pub wave_steepness: f32,
+    /// Resolved rippleSlope of the source body.
     pub ripple_slope: f32,
-    /// Drift of the surface along the current, metres per second.
+    /// Resolved flowSpeedMps of the source body.
     pub flow_speed_mps: f32,
+    /// Resolved clarity of the source body.
+    pub clarity: f32,
+    /// Resolved godRayStrength of the source body.
+    pub god_ray_strength: f32,
+    /// Resolved underwaterClarity of the source body.
+    pub underwater_clarity: f32,
+    /// Resolved foamColor of the source body.
+    pub foam_color: [f32; 3],
+    /// Resolved waveClock of the source body.
+    #[serde(default = "unit_wave_clock")]
+    pub wave_clock: f32,
+}
+
+fn validate_water(water: &[AshfoxWaterBody]) -> Result<(), LookError> {
+    let mut ids = std::collections::HashSet::new();
+    let mut kinds = std::collections::HashSet::new();
+    for body in water {
+        if body.id.trim().is_empty()
+            || body.preset.trim().is_empty()
+            || !ids.insert(&body.id)
+            || !kinds.insert(&body.kind)
+            || !matches!(
+                body.kind.as_str(),
+                "river" | "stream" | "lake" | "pond" | "ocean" | "waterfall" | "fountain" | "canal"
+            )
+            || !matches!(
+                body.foam_style.as_str(),
+                "none" | "contact" | "surf" | "rapids"
+            )
+        {
+            return Err(LookError::InvalidType {
+                field: "water",
+                expected: "unique water bodies with a known kind and foam style",
+            });
+        }
+        for (rgb, field) in [
+            (body.extinction_per_meter, "water.extinctionPerMeter"),
+            (
+                body.shore_extinction_per_meter,
+                "water.shoreExtinctionPerMeter",
+            ),
+            (body.scatter_albedo, "water.scatterAlbedo"),
+            (body.foam_color, "water.foamColor"),
+        ] {
+            check_vec3_nonneg(rgb.map(f64::from), field)?;
+        }
+        for (value, field) in [
+            (body.min_surface_alpha, "water.minSurfaceAlpha"),
+            (body.ggx_roughness, "water.ggxRoughness"),
+            (body.toksvig_dist_meters, "water.toksvigDistMeters"),
+            (body.toksvig_roughness_gain, "water.toksvigRoughnessGain"),
+            (body.refraction_strength, "water.refractionStrength"),
+            (body.caustic_strength, "water.causticStrength"),
+            (body.foam_strength, "water.foamStrength"),
+            (body.foam_band_width_m, "water.foamBandWidthM"),
+            (body.foam_persistence_s, "water.foamPersistenceS"),
+            (body.wave_length_m, "water.waveLengthM"),
+            (body.wave_amplitude_m, "water.waveAmplitudeM"),
+            (body.wave_steepness, "water.waveSteepness"),
+            (body.ripple_slope, "water.rippleSlope"),
+            (body.flow_speed_mps, "water.flowSpeedMps"),
+            (body.clarity, "water.clarity"),
+            (body.god_ray_strength, "water.godRayStrength"),
+            (body.underwater_clarity, "water.underwaterClarity"),
+            (body.wave_clock, "water.waveClock"),
+        ] {
+            check_nonneg(value.into(), field)?;
+        }
+        for value in [
+            body.ggx_roughness,
+            body.min_surface_alpha,
+            body.clarity,
+            body.underwater_clarity,
+        ] {
+            check_range(value.into(), 0., 1., "water")?;
+        }
+    }
+    Ok(())
+}
+
+fn unit_wave_clock() -> f32 {
+    1.0
+}
+type Profile = serde_json::Map<String, serde_json::Value>;
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RegionalLife {
+    ambient_presets: Profile,
 }
 
 #[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct RawWorldState {
+    weather_presets: Option<Vec<Profile>>,
+    life: Option<RegionalLife>,
     default_stage: Option<String>,
     #[serde(default)]
-    urban_stage_lighting: bool,
+    urban_stage_lighting: Option<bool>,
     #[serde(default)]
     time_stages: Vec<LookTimeStageInput>,
     #[serde(default)]
@@ -561,22 +683,97 @@ struct RawWorldState {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields)]
+struct RegionalView {
+    name: String,
+    camera: Profile,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RegionalStart {
+    position: [f64; 3],
+    target: [f64; 3],
+    camera: StartCamera,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RegionalSound {
+    #[serde(rename = "acoustics")]
+    _acoustics: ashfox_bevy_foundation::regional::acoustics::RoomProgram,
+    rules: Vec<Profile>,
+    presets: Profile,
+    weather: std::collections::HashMap<String, String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct RawWorldLook {
-    start: Option<LookStart>,
+    id: Option<String>,
+    sea_level: Option<f64>,
+    previews: Option<Vec<RegionalView>>,
+    start: Option<RegionalStart>,
+    soundscape: Option<RegionalSound>,
     atmosphere: Option<LookAtmosphereInput>,
     #[serde(default)]
     art_direction: Option<ArtDirectionContract>,
     #[serde(default)]
     world_state: RawWorldState,
-    #[serde(default)]
-    water: Vec<AshfoxWaterBody>,
+    water: Option<Vec<AshfoxWaterBody>>,
 }
 
-#[derive(Deserialize)]
-struct LookStart {
-    camera: Option<StartCamera>,
+impl RawWorldLook {
+    fn validate_region(&self) -> Result<(), LookError> {
+        let incomplete = || LookError::InvalidType {
+            field: "regional scene",
+            expected: "complete regional metadata",
+        };
+        let Self {
+            id: Some(id),
+            sea_level: Some(_),
+            previews: Some(views),
+            start: Some(start),
+            soundscape: Some(sound),
+            atmosphere: Some(_),
+            water: Some(_),
+            world_state: ws,
+            ..
+        } = self
+        else {
+            return Err(incomplete());
+        };
+        let (Some(weather), Some(life)) = (&ws.weather_presets, &ws.life) else {
+            return Err(incomplete());
+        };
+        if id.trim().is_empty()
+            || ws.urban_stage_lighting.is_none()
+            || ws.default_stage.is_none()
+            || ws.time_stages.is_empty()
+            || start.position == start.target
+            || views
+                .iter()
+                .any(|v| v.name.is_empty() || v.camera.is_empty())
+            || weather.iter().any(|p| {
+                p.get("preset")
+                    .and_then(|v| v.as_str())
+                    .is_none_or(str::is_empty)
+            })
+            || life.ambient_presets.keys().any(String::is_empty)
+            || sound
+                .weather
+                .values()
+                .any(|preset| !sound.presets.contains_key(preset))
+            || sound.rules.iter().any(|r| {
+                r.get("preset")
+                    .and_then(|s| s.as_str())
+                    .is_none_or(|key| !sound.presets.contains_key(key))
+            })
+        {
+            return Err(incomplete());
+        }
+        Ok(())
+    }
 }
+
 #[derive(Deserialize)]
 struct StartCamera {
     exposure: Option<StartExposure>,
@@ -650,17 +847,37 @@ impl LookManifestSection {
     /// Parses and validates `atmosphere`, `artDirection`, `worldState`, and `water` from
     /// Regional scene bytes.
     ///
-    /// Non-look top-level keys are ignored; `atmosphere`, `artDirection`, and `timeStages` use closed schemas.
+    /// Regional metadata is checked before projecting a look.
     pub fn from_world_json(bytes: &[u8]) -> Result<Self, LookError> {
+        Self::read(bytes, false)
+    }
+
+    /// Read the full envelope before a regional generation can become visible.
+    pub fn from_regional_json(bytes: &[u8]) -> Result<Self, LookError> {
+        Self::read(bytes, true)
+    }
+
+    fn read(bytes: &[u8], regional: bool) -> Result<Self, LookError> {
         let mut raw: RawWorldLook = serde_json::from_slice(bytes)?;
-        if let Some(camera) = raw.start.and_then(|s| s.camera).and_then(|c| c.exposure)
+        if regional
+            || raw.id.is_some()
+            || raw.start.is_some()
+            || raw.sea_level.is_some()
+            || raw.soundscape.is_some()
+            || raw.previews.is_some()
+            || raw.world_state.life.is_some()
+            || raw.world_state.weather_presets.is_some()
+        {
+            raw.validate_region()?;
+        }
+        if let Some(camera) = raw.start.and_then(|s| s.camera.exposure)
             && let Some(a) = &mut raw.atmosphere
         {
             a.exposure_ev = camera.target_ev;
         }
         let ws = raw.world_state;
         let section = Self {
-            water: raw.water,
+            water: raw.water.unwrap_or_default(),
             atmosphere: raw.atmosphere,
             art_direction: raw.art_direction,
             world_state: LookWorldStateInput {
@@ -669,7 +886,7 @@ impl LookManifestSection {
                     .as_deref()
                     .map(LookStage::parse)
                     .transpose()?,
-                urban_stage_lighting: ws.urban_stage_lighting,
+                urban_stage_lighting: ws.urban_stage_lighting.unwrap_or_default(),
                 time_stages: ws.time_stages,
                 night_lights: ws.night_lights,
                 interior_lights: ws.interior_lights,
@@ -682,22 +899,7 @@ impl LookManifestSection {
     /// Runs strict semantic validation across `atmosphere`, `art_direction`, `world_state`,
     /// and `water`.
     pub fn validate(&self) -> Result<(), LookError> {
-        for body in &self.water {
-            for (rgb, field) in [
-                (body.extinction_per_meter, "water.extinctionPerMeter"),
-                (
-                    body.shore_extinction_per_meter,
-                    "water.shoreExtinctionPerMeter",
-                ),
-                (body.scatter_albedo, "water.scatterAlbedo"),
-            ] {
-                check_vec3_nonneg(rgb.map(f64::from), field)?;
-            }
-            check_vec3_nonneg(
-                [body.ripple_slope, body.flow_speed_mps, 0.0].map(f64::from),
-                "water.rippleSlope and water.flowSpeedMps",
-            )?;
-        }
+        validate_water(&self.water)?;
         if let Some(ref contract) = self.art_direction {
             validate_art_direction_contract(contract)?;
         }
@@ -1268,6 +1470,7 @@ impl AshfoxLookRegistry {
     /// Inserts or updates a plan, bumping its monotonic revision for change-only binding.
     /// Invalid lights leave the registered plan and revision unchanged.
     pub fn set(&mut self, mut plan: AshfoxLookPlan) -> Result<u64, LookError> {
+        validate_water(&plan.water)?;
         let rooms = sealed_rooms(&plan.lights)?;
         self.next_revision = self.next_revision.wrapping_add(1).max(1);
         plan.revision = self.next_revision;

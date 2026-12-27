@@ -476,7 +476,16 @@ uniform mat4 uPrevViewProj;
 uniform float uWindTime;
 uniform float uWindPrevTime;
 uniform float uWindAmp;
+#ifdef ASHFOX_WATER_BODIES
+attribute vec2 uv1;
+uniform vec4 uBodyMotion[ASHFOX_WATER_BODIES];
+uniform vec4 uBodyWaves[ASHFOX_WATER_BODIES];
+uniform vec4 uBodyFoamColor[ASHFOX_WATER_BODIES];
+flat out vec3 vWaterSurface;
+#define uWaveAmplitude uBodyWaves[int(floor(uv1.y * 255.0 + 0.5))].y
+#else
 uniform float uWaveAmplitude;
+#endif
 uniform float uWaveTime;
 uniform float uWavePrevTime;
 uniform float uIsWater;
@@ -525,6 +534,9 @@ vec3 ashfoxDeformOffset(vec3 localPos, vec2 uvCoord, float windTime, float waveT
   }
   if (uIsWater > 0.5 && uWaveAmplitude > 0.0001) {
     float wp = localPos.x * 0.45 + localPos.z * 0.37;
+    #ifdef ASHFOX_WATER_BODIES
+    waveTime *= vWaterSurface.x;
+    #endif
     d.y += sin(waveTime * 1.6 + wp) * uWaveAmplitude;
   }
   return d;
@@ -533,6 +545,10 @@ vec3 ashfoxDeformOffset(vec3 localPos, vec2 uvCoord, float windTime, float waveT
 void main() {
   vUv = uv;
   vec4 baseLocalPos = vec4(position, 1.0);
+  #ifdef ASHFOX_WATER_BODIES
+  int body = int(floor(uv1.y * 255.0 + 0.5));
+  vWaterSurface = vec3(uBodyMotion[body].xz, uBodyFoamColor[body].w);
+  #endif
   vec4 localPos = vec4(position + ashfoxDeformOffset(position, uv, uWindTime, uWaveTime), 1.0);
   vec4 prevLocalPos = vec4(
     position + ashfoxDeformOffset(position, uv, uWindPrevTime, uWavePrevTime),
@@ -659,6 +675,9 @@ in vec2 vTileUv;
 in float vWorldUp;
 in float vSkyExposure;
 flat in float vAtlasLayer;
+#ifdef ASHFOX_WATER_BODIES
+flat in vec3 vWaterSurface;
+#endif
 in vec4 vCurrClip;
 in vec4 vPrevClip;
 in vec3 vCurrViewDir;
@@ -719,13 +738,21 @@ void main() {
   if (uAlphaTest > 0.0 && surfaceBase.a < uAlphaTest) discard;
   #endif
   vec3 n = normalize(vViewNormal);
-  if (uRippleParams.x > 0.002 && uFoliage < 0.5) {
+  #ifdef ASHFOX_WATER_BODIES
+  float rippleGain = min(0.45, vWaterSurface.y * (0.42 / 0.065));
+  #else
+  float rippleGain = uRippleParams.x;
+  #endif
+  if (rippleGain > 0.002 && uFoliage < 0.5) {
     vec3 surfN = normalize(vWorldNormal);
     float distM = max(-vViewPos.z, 0.001);
     float fade = 1.0 - smoothstep(45.0, 160.0, distM);
-    float gain = clamp(uRippleParams.x * 0.14, 0.0, 0.18) * fade;
+    float gain = clamp(rippleGain * 0.14, 0.0, 0.18) * fade;
     if (gain > 0.002) {
       float t = uRippleTime;
+      #ifdef ASHFOX_WATER_BODIES
+      t *= vWaterSurface.x;
+      #endif
       vec2 baseUv = vWorldPos.xz / 4.5;
       mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
       vec3 nA = gbufSampleRipple(baseUv * turn * 1.45 + vec2(t * 0.015, -t * 0.011), gain);
@@ -830,7 +857,9 @@ void main() {
     puddle = 0.0;
     reflectMask = 0.0;
   } else if (uIsWater > 0.5) {
-    rough = min(rough, 0.06);
+    #ifdef ASHFOX_WATER_BODIES
+    rough = vWaterSurface.z;
+    #endif
     puddle = 0.0;
     reflectMask = 1.0;
   } else {

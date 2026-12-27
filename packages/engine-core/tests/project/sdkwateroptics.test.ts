@@ -198,12 +198,16 @@ vec4 ashfoxTestWaveSurface() {
         renderer.debug.onShaderError = (gl, p, v, f) => { throw new Error((gl.getProgramInfoLog(p) || '') + '\\n' + (gl.getShaderInfoLog(v) || '') + '\\n' + (gl.getShaderInfoLog(f) || '')); };
         const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
         cam.position.set(0, 3, 4); cam.lookAt(0, 0, 0);
+        // Regional UV.x stores shore distance in 1/64 m units, independent of optical depth.
+        const shore = (g: THREE.BufferGeometry, meters: number) => {
+          const uv = g.getAttribute('uv');
+          for (let i = 0; i < uv.count; i++) uv.setXY(i, meters * 64, 0);
+        };
         const geo = new THREE.PlaneGeometry(8, 8).rotateX(-Math.PI / 2);
+        shore(geo, 2.5);
         geo.setAttribute('_sky_edge', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 4).fill(1), 4));
         const mesh = new THREE.Mesh(geo);
         const mat = createAshfoxWaterMaterial(new Set([mesh]));
-        // A preceding draw leaves a generic vertex value where regional water has no motion stream.
-        mat.defaultAttributeValues._water_motion = [1, 1, 1, 1];
         mesh.material = mat; scene.add(mesh);
         const rt = new THREE.WebGLRenderTarget(32, 32, { type: THREE.FloatType });
         const readCenter = (s = scene, c = cam) => {
@@ -351,6 +355,7 @@ vec4 ashfoxTestWaveSurface() {
           return [sum[0] / 1024, sum[1] / 1024, sum[2] / 1024];
         };
         const bedGeo = geo.clone(); bedGeo.setAttribute('_water_depth', new THREE.BufferAttribute(new Float32Array(bedGeo.attributes.position.count).fill(0.5), 1));
+        shore(bedGeo, 0);
         const cwR = new THREE.Group(), cwS = new THREE.Scene(), cwM = new THREE.Mesh(bedGeo, new THREE.MeshStandardMaterial({ name: 'world_water' }));
         cwR.add(cwM); cwS.add(cwR); const cw = mountWater(cwR);
         const skyCam = new THREE.PerspectiveCamera(50, 1, 0.1, 100); skyCam.position.set(0, 0.65, 3.5); skyCam.lookAt(0, 0, -1.5);
@@ -455,6 +460,7 @@ vec4 ashfoxTestWaveSurface() {
         const oScene = new THREE.Scene(), oCam = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
         oCam.position.set(0, 0.85, 3.5); oCam.lookAt(0, 0, -1.5);
         const oGeo = geo.clone(); oGeo.setAttribute('_water_depth', new THREE.BufferAttribute(new Float32Array(oGeo.attributes.position.count).fill(8), 1));
+        shore(oGeo, 0.125);
         const oMesh = new THREE.Mesh(oGeo), oVariants = new Map<string, THREE.ShaderMaterial>();
         oMesh.material = waterMaterialForGeometry(mat, oVariants, oMesh, false); oScene.add(oMesh);
         mat.uniforms.uSunDir.value.set(0, 0.168, -0.986).normalize(); mat.uniforms.uSunColor.value.set(3.2, 2.8, 2.2); mat.uniforms.uCloudCoverage.value = 0;

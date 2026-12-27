@@ -179,7 +179,14 @@ const askParent = (
     // The walk may have ended or been cancelled while the children were built.
     signal?.throwIfAborted();
     if (asking.over) throw new Error('The walk has ended');
-    return pool.run({ kind: 'parent', level, x, z, children });
+    return pool.run({
+      kind: 'parent',
+      level,
+      x,
+      z,
+      children,
+      rim: asking.input.exterior.rimOf(level, x, z),
+    });
   });
   const tile = { level, x, z, children: 15, placements, decorations: [] };
   return ask(asking, tile, job, below);

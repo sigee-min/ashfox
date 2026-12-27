@@ -574,7 +574,13 @@ export async function* writeRegional(
   let tiles = 0;
   try {
     const walk = { plan, context, pool, bounds, exterior, signal, marks };
-    write.edits?.begin({ header, context, cut: leafCutter(walk), layersFor });
+    write.edits?.begin({
+      header,
+      context,
+      cut: leafCutter(walk),
+      rimOf: exterior.rimOf,
+      layersFor,
+    });
     for await (const walked of walkTiles(walk, rootLevel, roots)) {
       const { level, x, z } = walked;
       if (write.edits) {

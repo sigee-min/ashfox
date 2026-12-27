@@ -125,7 +125,7 @@ assert.equal(m1!.rawTicks.length, m2!.rawTicks.length);
 m1!.rawTicks.forEach((v, i) => assert.ok(Math.abs(v * 0.5 - m2!.rawTicks[i]! * 0.25) <= 0.5));
 // The nearest stream runs just outside this dry exterior tile, within its shore and bank halo.
 const coast = R.normalizeTerrain(bs);
-const bank = R.exteriorSampler(coast, R.buildCatchmentSummary(17, coast, []), 2048)(
+const bank = R.exteriorSampler(coast, R.buildCatchmentSummary(17, coast, []), 2048).ground(
   -256,
   -448,
   1,

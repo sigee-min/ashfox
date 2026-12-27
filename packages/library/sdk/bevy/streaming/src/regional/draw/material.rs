@@ -224,10 +224,8 @@ pub(crate) fn sync_surfaces(
         && let Some(mut material) = materials.get_mut(&surfaces.water)
     {
         let params = &mut material.extension.params;
-        // A regional world has one water body, and every tile's water is of it.
-        if let Some(body) = plan.water.first() {
-            params.apply_body(body);
-        }
+        params.ripple_rate = weather.ripple_rate;
+        params.ripple_phase = seconds * weather.ripple_rate;
         params.apply_plan(plan, seconds, weather.rain_intensity);
     }
 }
@@ -258,7 +256,10 @@ fn regional_water_transmits_the_bed_once_from_either_face() {
     (p.sky_color, p.horizon_color, p.sun_color) = default();
     p.sun_dir = Vec3::Y;
     let mut water = clear.clone();
-    let (k, p) = (Vec3::new(0.62, 0.28, 0.24), &mut water.extension.params);
+    let (k, p) = (
+        Vec3::new(0.62, 0.28, 0.24),
+        &mut water.extension.params.bodies[0],
+    );
     (p.extinction_rgb, p.shore_extinction_rgb) = (k, k);
     let [water, clear]: [Handle<Water>; 2] = [water, clear].map(|m| w.add_asset(m));
     let plane = w.add_asset(Mesh::from(Plane3d::new(Vec3::Y, Vec2::splat(9.0))));

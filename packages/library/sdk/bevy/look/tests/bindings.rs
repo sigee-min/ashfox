@@ -314,8 +314,27 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         .init_state::<AshfoxWorldPhase>();
     a.world_mut().resource_mut::<NextState<_>>().set(Active);
     a.update();
-    const TWO: &str = r#"{"water":[{"extinctionPerMeter":[#,#,#],"shoreExtinctionPerMeter":[#,#,#],"scatterAlbedo":[#,#,#],"rippleSlope":#,"flowSpeedMps":#},{"extinctionPerMeter":[$,$,$],"shoreExtinctionPerMeter":[$,$,$],"scatterAlbedo":[$,$,$],"rippleSlope":$,"flowSpeedMps":$}],"#;
-    let bodies = |p, q| TWO.replace('#', p).replace('$', q) + &ATMO[1..];
+    let bodies = |p: &str, q: &str| {
+        let body = |kind: &str, n: &str| {
+            r#"{"id":"K","kind":"K","preset":"local","extinctionPerMeter":[@,@,@],"shoreExtinctionPerMeter":[@,@,@],"scatterAlbedo":[@,@,@],"rippleSlope":@,"flowSpeedMps":@,"waveClock":@,"ggxRoughness":@,"minSurfaceAlpha":0,"toksvigDistMeters":38,"toksvigRoughnessGain":0,"refractionStrength":0,"causticStrength":0,"foamStyle":"none","foamStrength":0,"foamBandWidthM":0,"foamPersistenceS":0,"waveLengthM":0,"waveAmplitudeM":0,"waveSteepness":0,"clarity":0,"godRayStrength":0,"underwaterClarity":0,"foamColor":[0,0,0]}"#.replace('K',kind).replace('@',n)
+        };
+        format!(
+            r#"{{"water":[{},{}],{}"#,
+            body("lake", p),
+            body("river", q),
+            &ATMO[1..]
+        )
+    };
+    let valid = bodies("0", "0.4");
+    for invalid in [
+        valid.replace("river", "lake"),
+        valid.replace("waveClock", "extra"),
+        valid.replace("flowSpeedMps", "extra"),
+        valid.replace("worldState", "extra"),
+        valid.replace("defaultStage", "extra"),
+    ] {
+        assert!(pr("harbor", invalid.as_bytes(), None).is_err());
+    }
     let set = |x: &mut App, s, e| {
         let json = bodies("0.1", "0.4");
         let p = plan_world_look_from_json(hk.clone(), json.as_bytes(), Some(s), e).unwrap();
@@ -649,10 +668,16 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     };
     p0.apply_state(&pr("harbor", no_w.as_bytes(), Some(Noon)).unwrap(), ov, 2.0);
     assert!(f(&p0) == [0.6, 0.2, 0.4, 0.2, 6.0]);
-    let plan = pr("harbor", bodies("0.4", "0.1").as_bytes(), Some(Noon)).unwrap();
+    let plan = pr("harbor", bodies("0.4", "0").as_bytes(), Some(Noon)).unwrap();
     let w = a.world_mut();
-    w.resource_mut::<AshfoxLookRegistry>().set(plan).unwrap();
+    let mut registry = w.resource_mut::<AshfoxLookRegistry>();
+    let mut invalid = plan.clone();
+    let revision = registry.set(plan).unwrap();
+    invalid.water[0].ripple_slope = f32::NAN;
+    assert!(registry.set(invalid).is_err());
+    assert_eq!(registry.get(&hk).unwrap().revision, revision);
     w.insert_resource(AshfoxWetnessState {
+        ripple_rate: 0.0,
         rain_intensity: 1.0,
         ..Default::default()
     });
@@ -662,11 +687,14 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     let bound = wet.map(|e| {
         let h = &w.get::<Mm<AshfoxWaterMaterial>>(e).unwrap().0;
         let m = mats.get(h).unwrap().extension.params;
+        assert_eq!(m.ripple_rate, 0.0);
+        let rain = m.rain_intensity;
+        let m = m.bodies[m.body_index as usize];
         let o = [m.extinction_rgb, m.shore_extinction_rgb, m.scatter_albedo];
-        let drift = (m.flow.length() * 1e4).round() / 1e4;
-        (o, [m.ripple_slope, drift], m.rain_intensity)
+        let drift = m.flow_speed_mps;
+        (o, [m.ripple_slope, drift, m.roughness, m.wave_clock], rain)
     });
-    assert!(bound == [0.1, 0.4, 0.4].map(|c| ([bevy::math::Vec3::splat(c); 3], [c; 2], 1.0)));
+    assert!(bound == [0., 0.4, 0.4].map(|c| ([bevy::math::Vec3::splat(c); 3], [c; 4], 1.0)));
     let mut bare = a.world_mut().entity_mut(cam2);
     bare.remove::<(Sst, DepthPrepass)>();
     a.update();
@@ -741,33 +769,49 @@ fn water_attenuates_the_bed_once_per_channel() {
     let p = &mut clear.extension.params;
     (p.sky_color, p.horizon_color, p.sun_color) = default();
     let mut water = clear.clone();
-    let (k, p) = (Vec3::new(0.62, 0.28, 0.24), &mut water.extension.params);
+    let (k, p) = (
+        Vec3::new(0.62, 0.28, 0.24),
+        &mut water.extension.params.bodies[1],
+    );
     (p.extinction_rgb, p.shore_extinction_rgb) = (k, k);
     let [water, clear]: [Handle<Water>; 2] = [water, clear].map(|m| w.add_asset(m));
     let plane = w.add_asset(Mesh::from(Plane3d::new(Vec3::Y, Vec2::splat(9.0))));
     let below = Transform::from_xyz(0.0, -1.0, 0.0);
     w.spawn((Mesh3d(plane.clone()), MeshMaterial3d(bed), below));
-    let top = w.spawn((Mesh3d(plane), MeshMaterial3d(water))).id();
+    let half = |x: f32, heading: f32, body: f32, depth: f32| {
+        Mesh::from(Plane3d::new(Vec3::Y, Vec2::splat(4.0)))
+            .translated_by(Vec3::X * x)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, vec![[heading, body]; 4])
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[depth, 0., 0., 0.]; 4])
+    };
+    let mut both = half(4.0, 0.5, 0., 16.);
+    both.merge(&half(-4.0, 1., 1., 256.)).unwrap();
+    let water_mesh = w.add_asset(both);
+    let top = w.spawn((Mesh3d(water_mesh), MeshMaterial3d(water))).id();
     let shot = |a: &mut App| {
         (0..8).for_each(|_| a.update());
         let (tx, rx) = std::sync::mpsc::channel();
         let mut shot = a.world_mut().spawn(Screenshot::image(image.clone()));
         shot.observe(move |s: On<ScreenshotCaptured>| {
-            let _ = tx.send(s.image.get_color_at(2, 2).unwrap().to_linear().to_vec3());
+            let _ =
+                tx.send([1, 2].map(|x| s.image.get_color_at(x, 2).unwrap().to_linear().to_vec3()));
         });
         let mut frames = std::iter::repeat_with(|| a.update());
         frames.find_map(|_| rx.try_recv().ok()).unwrap()
     };
-    let c = shot(&mut a);
-    assert!(c.x < 0.7 * c.y && c.y < c.z, "{c}");
+    let [shallow, c] = shot(&mut a);
+    assert!(c.x < 0.7 * c.y && c.y < c.z, "{shallow} {c}");
     a.world_mut().entity_mut(top).insert(MeshMaterial3d(clear));
-    let clear = shot(&mut a);
+    let [left, clear] = shot(&mut a);
+    assert_eq!(left, shallow);
     a.world_mut().entity_mut(eye).remove::<Sst>();
-    let no_input = shot(&mut a);
+    let no_input = shot(&mut a)[1];
     a.world_mut().entity_mut(top).insert(Visibility::Hidden);
-    let dry = shot(&mut a);
+    let dry = shot(&mut a)[1];
     assert!((clear - dry * 0.98).abs().max_element() < 0.01 && no_input == dry);
 
+    a.world_mut().entity_mut(top).insert(Mesh3d(plane));
+    let shot = |a: &mut App| shot(a)[1];
     // Same offscreen eye and linear readback. An unshadowed street point must
     // not illuminate a sealed floor, even when no local shadow slot is free.
     use ashfox_bevy_look::{interiors::RoomLighting, render::AshfoxLookSceneRoot};
