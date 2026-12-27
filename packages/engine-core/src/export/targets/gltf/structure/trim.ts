@@ -1,7 +1,7 @@
 import type { StructureGrid } from '../../../../compiler/structure/contract';
 import { nativeVoxelAt } from '../../../../compiler/structure/spatial';
 import { sha256ByteDigest } from '../../../../provenance/digest';
-import { TRIANGLE_OWNERS, type GltfDocument } from '../contract';
+import { TRIANGLE_OWNERS, type GltfDocument, type TriangleOwners } from '../contract';
 
 type Cell = readonly [number, number, number];
 export type TrimTables = Partial<Record<'exterior' | 'interior', Uint8Array>>;
@@ -82,24 +82,7 @@ export function packedTrim(
       const triangles = doc.accessors![p.indices!]!.count / 3;
       if (!Number.isInteger(triangles) || owners.length > triangles)
         throw new Error(grid.id + ' invalid trim range');
-      const runs: number[] = [];
-      let previous = 0,
-        length = 0;
-      function end() {
-        if (!length) return;
-        word(runs, length);
-        word(runs, previous);
-        length = 0;
-      }
-      // Meshopt leaves the owner stream sparse after the last labelled triangle.
-      for (let t = 0; t < triangles; t++) {
-        const owner = owners[t];
-        const id = owner?.trim ? index(owner.trim) : 0;
-        if (id !== previous || length === 65535) end();
-        previous = id;
-        length++;
-      }
-      end();
+      const runs = encodeRuns(owners, triangles, index);
       word(groups, mesh);
       word(groups, primitive);
       wide(groups, runs.length / 4);
@@ -113,4 +96,30 @@ export function packedTrim(
   const first = doc.meshes![0]!;
   first.extras = { ...first.extras, ashfoxTrim: sha256ByteDigest(bytes).slice(7) };
   tables[role] = bytes;
+}
+
+function encodeRuns(
+  owners: TriangleOwners,
+  triangles: number,
+  index: (points: readonly Cell[]) => number,
+) {
+  const runs: number[] = [];
+  let previous = 0,
+    length = 0;
+  function end() {
+    if (!length) return;
+    word(runs, length);
+    word(runs, previous);
+    length = 0;
+  }
+  // Meshopt leaves the owner stream sparse after the last labelled triangle.
+  for (let t = 0; t < triangles; t++) {
+    const owner = owners[t];
+    const id = owner?.trim ? index(owner.trim) : 0;
+    if (id !== previous || length === 65535) end();
+    previous = id;
+    length++;
+  }
+  end();
+  return runs;
 }
