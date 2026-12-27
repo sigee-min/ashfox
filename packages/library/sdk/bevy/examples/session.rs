@@ -638,7 +638,7 @@ fn start(
         &server,
         &mut instances,
         AssetKey::new("crate").unwrap(),
-        "ux/models/spruce_chest/spruce_chest.glb",
+        "quay://ux/models/spruce_chest/spruce_chest.glb",
         0,
     );
     commands
@@ -872,12 +872,7 @@ fn main() {
     };
     let mut app = App::new();
     let root = env::var("ASHFOX_REAL_EXPORT_DIR").unwrap();
-    register_ashfox_glb_source(
-        &mut app,
-        bevy::asset::io::AssetSourceId::Default,
-        &root,
-        GlbDecodeLimits::default(),
-    );
+    register_ashfox_glb_source(&mut app, "quay", &root, GlbDecodeLimits::default());
     app.add_plugins(
         DefaultPlugins
             .set(AssetPlugin {
