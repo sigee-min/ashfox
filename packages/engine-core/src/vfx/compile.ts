@@ -61,6 +61,7 @@ const EMITTER_KEYS = new Set([
   'shapeParams',
   'particle',
   'frameSize',
+  'secondary',
   'texture',
   'speedMin',
   'speedMax',
@@ -130,6 +131,20 @@ const isEmitterArray = (value: unknown): value is readonly VfxRecipe['emitters']
     const em = value[i];
     if (!isRecord(em)) throw new TypeError(`VFX emitters[${i}] must be an object.`);
     assertClosedVfxKeys(em, EMITTER_KEYS, `emitters[${i}]`);
+    if (em.secondary !== undefined) {
+      const child = em.secondary;
+      if (!isRecord(child)) throw new TypeError('Expected secondary burst');
+      assertClosedVfxKeys(child, new Set(['trigger', 'count']), 'secondary');
+      if (
+        !(child.trigger === 'death' || (child.trigger === 'collision' && em.ground)) ||
+        typeof child.count !== 'number' ||
+        !Number.isInteger(child.count) ||
+        child.count < 1 ||
+        child.count > 8 ||
+        !isFragment(em.particle as VfxEmitterSpec['particle'])
+      )
+        throw new RangeError('Expected 1..8 secondary fragments on death or ground collision');
+    }
   }
   return true;
 };
@@ -202,6 +217,8 @@ const readVfxRecipe = (input: unknown): VfxRecipe => {
   if (!isElementArray(input.elements) || !isEmitterArray(input.emitters)) {
     throw new TypeError('VFX elements and emitters must be arrays.');
   }
+  if (input.loop === 'loop' && input.emitters.some((em) => em.secondary))
+    throw new RangeError('Secondary bursts require a one-shot effect');
   const timing = findVfxEmitterTimingIssue(input.emitters, input.durationSeconds, input.loop);
   if (timing) {
     throw new RangeError(`VFX ${timing.pointer} must be ${timing.expected}, got ${timing.actual}.`);
@@ -232,11 +249,15 @@ const compileElement = (el: VfxElementSpec, palette: VfxPalette): CompiledVfxEle
     Number.isFinite(Math.fround(el.endTime))
   ))
     throw new RangeError('Expected an ordered element lifetime.');
+  const ring = el.primitive.kind === 'ring' ? el.primitive : undefined;
+  if (ring?.refraction !== undefined && !(ring.refraction > 0 && ring.refraction <= 8))
+    throw new RangeError('Ring refraction must be positive and at most eight screen pixels');
   const mesh = buildVfxPrimitive(el.primitive);
   const texture = synthesizeVfxTexture(el.texture, palette);
   return Object.freeze({
     id: el.id,
     emission: emissionStops(el),
+    ...(ring?.refraction ? { wave: [ring.outerRadius, ring.refraction] as const } : {}),
     startTime: el.startTime,
     endTime: el.endTime,
     blendMode: el.blendMode,

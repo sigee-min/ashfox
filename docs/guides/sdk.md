@@ -77,6 +77,8 @@ runtime.update(dt);
 - `actor.lod` exposes the `THREE.LOD` group when canonical `ashfoxTier` tiers (`0`, `1`, `2`) are present.
 - `runtime.update(dt, cameraOrPos?)` advances animation mixers with distance-based LOD throttling while always advancing cue timers on true `dt`.
 - `runtime.createCrowd(id, maxCount, { world })` renders baked `<name>.bat.bin` + `<name>.bat.json` crowds (`settings { crowd = true; }`) in one GPU-instanced batch per mesh with `play(index, clip, ...)` and `setInstanceColor(index, r, g, b)`.
+- For a one-shot sword trail pass `blade: { tip, heel, color, cut: 0 }` in the third argument of `spawnVfx`. Use the two live socket objects and a linear Three.js color. Increment `cut` on each seek, pose cut or teleport. Bevy reads `AshfoxEffect.blade = Some((tip, heel))`, `blade_color` and `cut` after transform propagation. The last tenth of a second follows the blade even off camera.
+- For an impact mark use world attachment, a contact anchor, the outward axis normal and `receiver: { object, min, max }` (Bevy `Some((entity, min, max))`). Supply the struck solid box in world coordinates, confined to its exposed face. Invalidate the owner when replacing the face. The mark clips to complete sixteenth-block pixels and retires with the effect. Use a ring layer for an expanding, depth-tested wave.
 - `runtime.spawnVfx(id, anchor)` resolves a `kind: "vfx"` entry and returns a handle with `stop()`.
 
 ### Bevy 0.20.1

@@ -22,6 +22,7 @@ struct Varyings {
     @location(5) normal: vec3f,
     @location(3) hue: f32,
     @if(FLIPBOOK) @location(6) next_uv: vec2f,
+    @if(BLEND_PREMULTIPLIED_ALPHA) @location(7) @interpolate(flat) copies: f32,
 }
 
 fn fraction(t: f32, start: f32, end: f32) -> f32 {
@@ -100,6 +101,10 @@ fn vertex(input: Vertex) -> Varyings {
     let stops = u32(header.z);
     let gains = u32(keys[1].w);
     var out: Varyings;
+    @if(BLEND_PREMULTIPLIED_ALPHA) {
+        if state.w == 0.0 { return out; }
+        out.copies = state.w;
+    }
     out.hue = state.z;
     if header.w == 0.0 {
         if t < header.x || t > header.y { return out; }
@@ -281,6 +286,6 @@ fn fragment(v: Varyings) -> @location(0) vec4f {
     else { color = vec4f(mix(color.gbr,color.rgb,h-2.0),color.a); }
     @if(TONEMAP_IN_SHADER) { color = tone_mapping(color,view.color_grading); }
     // Bevy routes Add through its premultiplied pipeline. Blend takes straight RGBA.
-    @if(BLEND_PREMULTIPLIED_ALPHA) { color = vec4f(color.rgb*color.a,0.0); }
+    @if(BLEND_PREMULTIPLIED_ALPHA) { color = vec4f(color.rgb*color.a*v.copies,0.0); }
     return color;
 }

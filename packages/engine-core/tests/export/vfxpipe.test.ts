@@ -141,7 +141,7 @@ assert.deepEqual(delivered, [product.vfx.elements[0]!.texture.rgba.byteLength, s
 assert.equal(product.vfx.stats.textureBytes, delivered[0]! + sprite);
 
 const body = `{ time = 0s..0.5s; scale = 1; alpha = 1 -> 0; texture solid { size = (256, 256); } }`;
-const pair = `element wave : ring ${body} element shell : dome ${body}`;
+const pair = `element wave : ring ${body.replace('{', '{ radius = 8u..16u; refraction = 4;')} element shell : dome ${body}`;
 const boundary =
   vfxSource.slice(0, vfxSource.indexOf('element')) +
   `resource solid : texture { color = core; alpha = 1; } ${pair}`;
@@ -165,6 +165,28 @@ for (const size of [64, 128]) {
   const faces = doc.accessors![indices]!.count / 3;
   const drawn = vfx.stats.triangles - vfx.elements[0]!.mesh.triangleCount;
   assert.equal(drawn, faces * vfx.stats.particleCount);
+}
+for (const trigger of ['collision', 'death']) {
+  const source = vfxSource
+    .replace('shard;', `voxel_cube; secondary = ${trigger}(2);`)
+    .replace('0.13s..0.62s', '0s..0s')
+    .replace('18u..34u', '1u..2u')
+    .replace('0.25s..0.55s', '0.3s..0.3s')
+    .replace('curl(1.8, 7u)', 'curl(1.8, 0u)');
+  const result = probe(source);
+  assert.ok(result.ok && result.products[0]?.kind === 'vfx');
+  const { glb, vfx } = result.products[0];
+  const tracks = vfx.particleBursts[0]!.tracks;
+  assert.equal(tracks.length, 72);
+  assert.ok(
+    tracks
+      .slice(24)
+      .every((t) =>
+        trigger === 'death' ? t.birthTime === 0.3 : t.birthTime > 0 && t.birthTime < 0.3,
+      ),
+  );
+  assert.deepEqual(emitVfxGlb(vfx), glb);
+  assert.ok(!probe(source.replace('(2);', '(200);')).ok);
 }
 const chips = probe(
   vfxSource.replace('shard;', 'chip; spin_speed = 530deg; texture timber_grain {}'),
@@ -206,6 +228,11 @@ assert.notDeepEqual(core.glb, varied.glb);
 assert.deepEqual(core.vfx.elements[0]!.texture.rgba, varied.vfx.elements[0]!.texture.rgba);
 const exact = probe(boundary + '}');
 assert.ok(exact.ok && exact.products[0]?.kind === 'vfx');
+assert.partialDeepStrictEqual(
+  parseGlb(exact.products[0].glb).doc.materials![0]!.extras!.ashfoxEffect,
+  { wave: [1, 4] },
+);
+assert.ok(!probe(boundary.replace('refraction = 4;', 'refraction = 9;') + '}').ok);
 const recipe = exact.products[0].recipe;
 const limit = exact.products[0].vfx.stats.textureBytes;
 assert.equal(compileVfxRecipe(recipe).stats.textureBytes, limit);

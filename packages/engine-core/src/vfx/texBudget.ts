@@ -23,7 +23,7 @@ export const preflightVfxBudget = (
   for (const emitter of emitters) {
     const { side } = burstLayout(emitter);
     bytes += side * side * 4;
-    particles += bakedParticleCount(emitter);
+    particles += bakedParticleCount(emitter) * (1 + (emitter.secondary?.count ?? 0));
   }
   if (!Number.isSafeInteger(particles) || particles > tier.ambientParticlesMax)
     throw new VfxBudgetError(`particleCount ${particles} exceeds max ${tier.ambientParticlesMax}`);

@@ -16,6 +16,7 @@ import postGlsl from '../../adapters/v185/shaders/post.glsl';
 import ddaGlsl from '../../adapters/v185/shaders/voxelDda.glsl';
 import { parseGlslSections } from '../glslSections';
 import type { PostUniformValue } from '../postGbuffer';
+import { bindShockWaves } from '../vfx';
 import { PostGbufferPass } from '../postGbuffer';
 import { PostTargetPool } from '../postTargets';
 import {
@@ -800,6 +801,13 @@ export class PostPipeline {
     cu.uCameraFar!.value = camera.far;
     cu.uUseShafts!.value = shaft.active ? 1 : 0;
     cu.uUseTaa!.value = useTaa ? 1 : 0;
+    const refract = bindShockWaves(
+      scene,
+      camera,
+      this.mats.composite,
+      this.targets.scene!.depthTexture,
+      this.renderer.capabilities.reversedDepthBuffer,
+    );
     let passes = 1;
     if (useTaa) {
       for (const k of TAA_SHARED_KEYS) tu[k]!.value = cu[k]!.value;
@@ -807,7 +815,14 @@ export class PostPipeline {
       tu.uTaaHistoryTex!.value = readTaa.texture;
       tu.uHistoryValid!.value = taaReset ? 0 : 1;
       tu.uBaseAlpha!.value = camSpec.taaBaseAlpha;
-      this.drawQuad(this.mats.taa, writeTaa);
+      // Both TAA colors share the current scene depth. Preserve it for refraction.
+      const clearDepth = this.renderer.autoClearDepth;
+      try {
+        if (refract) this.renderer.autoClearDepth = false;
+        this.drawQuad(this.mats.taa, writeTaa);
+      } finally {
+        this.renderer.autoClearDepth = clearDepth;
+      }
       this.taaHistoryRead = 1 - this.taaHistoryRead;
       this.targets.scene = readTaa;
       this.taaHistoryHasData = true;

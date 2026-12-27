@@ -152,6 +152,12 @@ interface LifeSample {
   readonly vel: Vec3;
 }
 
+interface SpawnHit {
+  readonly index: number;
+  readonly t: number;
+  readonly pos: Vec3;
+}
+
 interface Keys<T> {
   readonly times: number[];
   readonly values: T[];
@@ -177,6 +183,7 @@ const simulateLife = (
   birthTime: number,
   life: number,
   endTime: number,
+  children?: SpawnHit[],
 ): LifeSample[] => {
   const steps = Math.max(2, Math.ceil(life * SIM_HZ));
   const dt = life / steps;
@@ -194,6 +201,8 @@ const simulateLife = (
     pos = next.pos;
     vel = next.vel;
     if (spec.ground && pos[1] === spec.ground.y && vel[1] >= 0) {
+      if (!bounced && spec.secondary?.trigger === 'collision')
+        children?.push({ index: particleIndex, t: t + dt, pos });
       if (bounced || !spec.ground.bounce) {
         vel = [0, 0, 0];
         rest = t + dt;
@@ -384,6 +393,7 @@ const simulateOneParticle = (
   spec: VfxEmitterSpec,
   clip: VfxParticleClip,
   rng: () => number,
+  children?: SpawnHit[],
 ): VfxParticleTrack => {
   const duration = clip.durationSeconds;
   const birthTime = Math.min(duration, emitterBirthTime(spec, particleIndex, count, rng()));
@@ -392,7 +402,9 @@ const simulateOneParticle = (
   const spawn = sampleSpawn(spec, rng);
   const spinVel = ((spec.spinSpeedDeg ?? 0) * (rng() > 0.5 ? 1 : -1) * Math.PI) / 180;
   const { spans, endTime } = resolveParticleClipWindow(birthTime, deathTime, clip);
-  const samples = simulateLife(particleIndex, spec, spawn, birthTime, life, endTime);
+  const samples = simulateLife(particleIndex, spec, spawn, birthTime, life, endTime, children);
+  if (spec.secondary?.trigger === 'death')
+    children?.push({ index: particleIndex, t: deathTime, pos: samples.at(-1)!.pos });
   // An independent stream keeps the launch sequence identical across particle shapes.
   const axis = isFragment(spec.particle)
     ? randomUnitVec3(createMulberry32((spec.seed ^ Math.imul(particleIndex + 1, 0x9e3779b9)) >>> 0))
@@ -467,7 +479,7 @@ const computeBurstBounds = (tracks: readonly VfxParticleTrack[]): { min: Vec3; m
   };
 };
 
-/** Particles one emitter bakes: the single count authority for GLB, preview and Bedrock. */
+/** Parent count before secondary contacts are known. */
 export const bakedParticleCount = (spec: Pick<VfxEmitterSpec, 'count'>): number =>
   Math.max(1, Math.round(spec.count));
 
@@ -483,9 +495,28 @@ export const simulateVoxelBurst = (
   const rng = createMulberry32(spec.seed >>> 0 || 1);
   const count = bakedParticleCount(spec);
   const tracks: VfxParticleTrack[] = [];
-  for (let i = 0; i < count; i += 1) {
-    tracks.push(simulateOneParticle(i, count, spec, clip, rng));
-  }
+  const children: SpawnHit[] = [];
+  for (let i = 0; i < count; i++)
+    tracks.push(simulateOneParticle(i, count, spec, clip, rng, children));
+  if (spec.secondary)
+    for (const hit of children) {
+      if (hit.t >= clip.durationSeconds - PAD_EPS) continue;
+      const seed = (spec.seed ^ Math.imul(hit.index + 1, 0x85ebca6b)) >>> 0;
+      const child: VfxEmitterSpec = {
+        ...spec,
+        seed,
+        startTime: hit.t,
+        endTime: hit.t,
+        shape: 'cone',
+        shapeParams: { offset: hit.pos, radius: 0, angleDeg: 72 },
+        lifeMin: spec.lifeMin * 0.5,
+        lifeMax: spec.lifeMax * 0.5,
+        sizeOverLife: spec.sizeOverLife.map((s) => ({ ...s, value: s.value * 0.5 })),
+      };
+      const stream = createMulberry32(seed);
+      for (let j = 0; j < spec.secondary.count; j++)
+        tracks.push(simulateOneParticle(tracks.length, spec.secondary.count, child, clip, stream));
+    }
   const rampColors = paletteRampStops(palette, spec.colorOverLife).map((stop) => stop.hex);
   const bounds = computeBurstBounds(tracks);
   return Object.freeze({
@@ -495,7 +526,7 @@ export const simulateVoxelBurst = (
     emission: emissionStops(spec),
     blendMode: spec.blendMode ?? 'additive',
     paletteColors: Object.freeze(rampColors),
-    particleCount: count,
+    particleCount: tracks.length,
     drawCalls: 1,
     tracks: Object.freeze(tracks),
     boundsMin: bounds.min,

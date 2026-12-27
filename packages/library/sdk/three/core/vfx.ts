@@ -169,6 +169,69 @@ function effectBatch(
   return { members, mesh, keys, container };
 }
 
+const activeRings = new WeakMap<THREE.Scene, Map<Activation, EffectLayer>>();
+
+function registerRing(scene: THREE.Scene | undefined, activation: Activation, effect: EffectLayer) {
+  if (scene && effect.wave) {
+    let rings = activeRings.get(scene);
+    if (!rings) {
+      rings = new Map();
+      activeRings.set(scene, rings);
+    }
+    rings.set(activation, effect);
+  }
+}
+export function bindShockWaves(
+  scene: THREE.Scene,
+  camera: THREE.Camera,
+  material: THREE.ShaderMaterial,
+  depth: THREE.DepthTexture | null,
+  reversed: boolean,
+) {
+  const rings = activeRings.get(scene);
+  let used = 0;
+  if (rings?.size && depth) {
+    (material.uniforms.uShockDepth ??= { value: null }).value = depth;
+    (material.uniforms.uShockReversed ??= { value: false }).value = reversed;
+    const rows = (material.uniforms.uShockRows ??= { value: new Float32Array(32) });
+    const m = new THREE.Matrix4();
+    rows.value.fill(0);
+    for (const [{ group, clock, radiance }, layer] of rings) {
+      const [start, end] = layer.pixels;
+      if (clock.value < start! || clock.value >= end! || !visibleIn(group, scene)) continue;
+      m.multiplyMatrices(camera.matrixWorldInverse, group.parent!.matrixWorld);
+      const [radius, strength] = layer.wave!;
+      const scale = m.getMaxScaleOnAxis();
+      if (!(scale > 0)) continue;
+      const p = m.elements;
+      rows.value.set(
+        [
+          p[12],
+          p[13],
+          p[14],
+          radius * scale,
+          p[4] / scale,
+          p[5] / scale,
+          p[6] / scale,
+          (Math.min(8, strength * radiance.x) * (end! - clock.value)) / (end! - start!),
+        ],
+        used,
+      );
+      used += 8;
+      if (used === 32) break;
+    }
+  }
+  const enabled = used > 0;
+  if (Boolean(material.defines.ASHFOX_SHOCKS) === enabled) return enabled;
+  if (used) material.defines.ASHFOX_SHOCKS = 1;
+  else {
+    delete material.defines.ASHFOX_SHOCKS;
+    material.uniforms.uShockDepth!.value = null;
+  }
+  material.needsUpdate = true;
+  return enabled;
+}
+
 function effectCapacity(scene?: THREE.Scene) {
   const programs = new Map<THREE.Side, THREE.ShaderMaterial>();
   const limits = LOOK_QUALITY_TIERS.mobile;
@@ -180,15 +243,18 @@ function effectCapacity(scene?: THREE.Scene) {
       for (const material of programs.values()) material.dispose();
       programs.clear();
     },
-    reserve(layers: EffectLayer[]) {
+    reserve(layers: EffectLayer[], extra = 0) {
       const count = layers.reduce((n, l) => n + (l.count || 1), 0);
       const upload = layers.reduce((n, l) => n + (shared.has(l) ? 0 : l.pixels.length * 4), 0);
       if (
-        instances + count > limits.ambientParticlesMax ||
+        instances + extra + count > limits.ambientParticlesMax ||
         bytes + upload > effectAtlasBytes(limits)
       )
         throw new Error('Effect capacity exceeded');
-      instances += count;
+      instances += count + extra;
+    },
+    releaseStroke(count: number) {
+      instances -= count;
     },
 
     acquire(source: EffectSource, activation: Activation, onMissingDepth?: () => void) {
@@ -200,10 +266,12 @@ function effectCapacity(scene?: THREE.Scene) {
         shared.set(effect, batch);
       }
       batch.members.add(activation);
+      registerRing(scene, activation, effect);
     },
     release(effect: EffectLayer, activation: Activation) {
       const batch = shared.get(effect)!;
       batch.members.delete(activation);
+      if (scene) activeRings.get(scene)?.delete(activation);
       instances -= effect.count || 1;
       if (batch.members.size) return;
       shared.delete(effect);
@@ -224,6 +292,7 @@ export function bindEffect(
   root: THREE.Object3D,
   onMissingDepth?: () => void,
   capacity = effectCapacity(),
+  extra = 0,
 ) {
   const layers: EffectSource[] = [];
   root.traverse((obj) => {
@@ -233,7 +302,10 @@ export function bindEffect(
       layers.push(mesh);
     }
   });
-  capacity.reserve(layers.map((l) => l.material.userData.ashfoxEffect));
+  capacity.reserve(
+    layers.map((l) => l.material.userData.ashfoxEffect),
+    extra,
+  );
   const radiance = new THREE.Vector2(1, 0);
   const clock = { value: 0 };
   const bindings = layers.map((source) => {
@@ -276,7 +348,256 @@ export function bindEffect(
   };
 }
 
+type BladePose = { t: number; tip: THREE.Vector3; heel: THREE.Vector3 };
+const trailSteps = 16;
+const scarPixels = [
+  [0, 0],
+  [-1, 0],
+  [1, 0],
+  [0, -1],
+  [0, 1],
+  [-1, 1],
+  [1, -1],
+  [-2, 1],
+  [2, -1],
+] as const;
+
+function impactSurface(point: THREE.Vector3, spawn: AshfoxVfxSpawn) {
+  const face = spawn.receiver;
+  if (!face) return;
+  if (spawn.attach !== 'world') throw new Error('Decals need world placement');
+  const normal = (spawn.normal?.clone() ?? new THREE.Vector3(0, 1, 0)).normalize();
+  const axis = [0, 1, 2].find((i) => Math.abs(normal.getComponent(i)) === 1);
+  if (axis === undefined) return;
+  const { object, min, max } = face;
+  const u = (axis + 1) % 3,
+    v = (axis + 2) % 3;
+  const plane = (normal.getComponent(axis) > 0 ? max : min).getComponent(axis);
+  if (
+    Math.abs(point.getComponent(axis) - plane) > 1e-5 ||
+    !new THREE.Box3(min.clone(), max.clone()).expandByScalar(1e-5).containsPoint(point)
+  )
+    return;
+  const center = point.clone().multiplyScalar(16).floor();
+  const pixels: THREE.Vector3[][] = [];
+  for (const [x, y] of scarPixels) {
+    const a = center
+      .clone()
+      .setComponent(u, center.getComponent(u) + x)
+      .setComponent(v, center.getComponent(v) + y)
+      .multiplyScalar(1 / 16)
+      .setComponent(axis, plane);
+    const c = a
+      .clone()
+      .setComponent(u, a.getComponent(u) + 1 / 16)
+      .setComponent(v, a.getComponent(v) + 1 / 16);
+    if (
+      a.getComponent(u) < min.getComponent(u) ||
+      c.getComponent(u) > max.getComponent(u) ||
+      a.getComponent(v) < min.getComponent(v) ||
+      c.getComponent(v) > max.getComponent(v)
+    )
+      continue;
+    pixels.push([
+      a,
+      a.clone().setComponent(u, c.getComponent(u)),
+      c,
+      a.clone().setComponent(v, c.getComponent(v)),
+    ]);
+  }
+  object.updateWorldMatrix(true, false);
+  return { object, matrix: object.matrixWorld.clone(), pixels };
+}
+
+function bladeHistory(scene: THREE.Scene, blade: NonNullable<AshfoxVfxSpawn['blade']>) {
+  const poses: BladePose[] = [];
+  let cut = blade.cut;
+
+  function sample(t: number) {
+    const { tip, heel } = blade;
+    if (!attached(scene, tip) || !attached(scene, heel)) {
+      poses.length = 0;
+      return;
+    }
+    const p = {
+      t,
+      tip: tip.getWorldPosition(new THREE.Vector3()),
+      heel: heel.getWorldPosition(new THREE.Vector3()),
+    };
+    const prev = poses.at(-1);
+    if (
+      prev &&
+      (t < prev.t ||
+        t - prev.t > 0.1 ||
+        cut !== blade.cut ||
+        prev.tip.distanceToSquared(p.tip) > 4 ||
+        prev.heel.distanceToSquared(p.heel) > 4)
+    )
+      poses.length = 0;
+    cut = blade.cut;
+    if (poses.at(-1)?.t === t) poses.pop();
+    poses.push(p);
+    while (poses.length > trailSteps + 1 || (poses.length > 1 && poses[1]!.t <= t - 0.1))
+      poses.shift();
+  }
+  return { poses, sample };
+}
+
+function bladeSweep(
+  scene: THREE.Scene,
+  blade: NonNullable<AshfoxVfxSpawn['blade']>,
+  intensity: number,
+) {
+  const { poses, sample } = bladeHistory(scene, blade);
+  const color = blade.color.clone().multiplyScalar(intensity);
+  const tipStart = new THREE.Vector3(),
+    heelStart = new THREE.Vector3(),
+    heelMotion = new THREE.Vector3(),
+    turn = new THREE.Vector3();
+  function draw(t: number, fade: number, quad: ReturnType<typeof impactBatch>['quad']) {
+    sample(t);
+    const latest = poses.at(-1);
+    if (!latest) return;
+    const alpha = (s: number) => fade * 0.58 * Math.max(0, 1 - (t - s) * 10);
+    // Subtract translation before testing for a pivot inside the blade.
+    // A rotating sweep shares one heel across the entire fan, even in depth.
+    const fan = poses.some((pose, i) => {
+      if (!i) return false;
+      const prev = poses[i - 1]!;
+      heelMotion.subVectors(pose.heel, prev.heel);
+      turn.subVectors(pose.tip, prev.tip).sub(heelMotion);
+      const along = turn.dot(heelMotion);
+      return along < 0 && along + turn.lengthSq() > 0;
+    });
+    for (let i = 1; i < poses.length; i++) {
+      const a = poses[i - 1]!,
+        b = poses[i]!;
+      const k = (t - 0.1 - a.t) / (b.t - a.t);
+      quad(
+        k > 0 ? tipStart.lerpVectors(a.tip, b.tip, k) : a.tip,
+        fan ? latest.heel : k > 0 ? heelStart.lerpVectors(a.heel, b.heel, k) : a.heel,
+        fan ? latest.heel : b.heel,
+        b.tip,
+        color,
+        alpha(a.t),
+        alpha(b.t),
+        fan ? alpha(latest.t) : undefined,
+      );
+    }
+  }
+  return { sample, draw };
+}
+
+function impactStroke(scene: THREE.Scene, point: THREE.Vector3, spawn: AshfoxVfxSpawn) {
+  const face = impactSurface(point, spawn);
+  const blade = spawn.blade;
+  if (!face && !blade) return;
+  const sweep = blade && bladeSweep(scene, blade, spawn.intensity ?? 1);
+  return {
+    cost: (blade ? trailSteps : 0) + (face?.pixels.length ?? 0),
+    draw(t: number, duration: number, quad: ReturnType<typeof impactBatch>['quad']) {
+      const fade = Math.min(1, 3 * (1 - t / duration));
+      if (face) {
+        face.object.updateWorldMatrix(true, false);
+        if (!attached(scene, face.object) || !face.matrix.equals(face.object.matrixWorld))
+          face.pixels.length = 0;
+        for (const [i, p] of face.pixels.entries())
+          quad(
+            p[0]!,
+            p[1]!,
+            p[2]!,
+            p[3]!,
+            scarTint,
+            fade * (i < 5 ? 0.88 : 0.62),
+            fade * (i < 5 ? 0.88 : 0.62),
+          );
+      }
+      sweep?.draw(t, fade, quad);
+    },
+    sample: sweep?.sample,
+  };
+}
+
+const scarTint = new THREE.Color(0x231710);
+function impactBatch(scene: THREE.Scene) {
+  const geometry = new THREE.BufferGeometry();
+  const count = LOOK_QUALITY_TIERS.mobile.ambientParticlesMax;
+  const position = new THREE.BufferAttribute(new Float32Array(count * 12), 3).setUsage(
+    THREE.DynamicDrawUsage,
+  );
+  const color = new THREE.BufferAttribute(new Float32Array(count * 16), 4).setUsage(
+    THREE.DynamicDrawUsage,
+  );
+  const indices = new Uint16Array(count * 6);
+  for (let i = 0; i < count; i++) {
+    const a = i * 4;
+    indices.set([a, a + 1, a + 2, a, a + 2, a + 3], i * 6);
+  }
+  geometry
+    .setAttribute('position', position)
+    .setAttribute('color', color)
+    .setIndex(new THREE.BufferAttribute(indices, 1));
+  const material = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  material.forceSinglePass = true;
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = 'Ashfox impact surfaces';
+  mesh.raycast = () => {};
+  mesh.frustumCulled = false;
+  mesh.matrixAutoUpdate = false;
+  let n = 0;
+  function vertex(v: THREE.Vector3, c: THREE.Color, a: number) {
+    position.setXYZ(n, v.x, v.y, v.z);
+    color.setXYZW(n++, c.r, c.g, c.b, a);
+  }
+  return {
+    quad(
+      a: THREE.Vector3,
+      b: THREE.Vector3,
+      c: THREE.Vector3,
+      d: THREE.Vector3,
+      tint: THREE.Color,
+      start: number,
+      end: number,
+      pivot?: number,
+    ) {
+      vertex(a, tint, start);
+      vertex(b, tint, pivot ?? start);
+      vertex(c, tint, pivot ?? end);
+      vertex(d, tint, end);
+    },
+    publish() {
+      geometry.setDrawRange(0, n * 1.5);
+      if (n) {
+        scene.updateWorldMatrix(true, false);
+        mesh.matrix.copy(scene.matrixWorld).invert();
+        mesh.matrixWorldNeedsUpdate = true;
+        if (!mesh.parent) scene.add(mesh);
+        for (const attr of [position, color]) {
+          attr.clearUpdateRanges();
+          attr.addUpdateRange(0, n * attr.itemSize);
+          attr.needsUpdate = true;
+        }
+      } else mesh.removeFromParent();
+      n = 0;
+    },
+    dispose() {
+      mesh.removeFromParent();
+      geometry.dispose();
+      material.dispose();
+    },
+  };
+}
+
 interface VfxInstance {
+  stroke: ReturnType<typeof impactStroke>;
   effect: ReturnType<typeof bindEffect>;
   root: THREE.Object3D;
   mixer: THREE.AnimationMixer;
@@ -375,6 +696,65 @@ const resolveVfx = (
   return asset;
 };
 
+async function createVfxInstance(
+  templates: AshfoxTemplateCache,
+  capacity: ReturnType<typeof effectCapacity>,
+  missingDepth: () => void,
+  gen: number,
+  id: string,
+  asset: AshfoxManifestAsset,
+  baseUrl: string | undefined,
+  stroke: VfxInstance['stroke'],
+): Promise<VfxInstance> {
+  const { template, root } = await templates.instantiate(resolveRelUrl(asset.model!, baseUrl));
+  let effect: ReturnType<typeof bindEffect>;
+  try {
+    effect = bindEffect(root, missingDepth, capacity, stroke?.cost);
+  } catch (error) {
+    templates.release(template);
+    throw error;
+  }
+  const mixer = new THREE.AnimationMixer(root);
+  const clip = template.animations[0];
+  const loop = asset.loop === 'loop';
+  const action = clip ? mixer.clipAction(clip) : null;
+  if (action) {
+    action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
+    action.clampWhenFinished = !loop;
+  }
+  return {
+    root,
+    mixer,
+    effect,
+    action,
+    stroke,
+    elapsed: 0,
+    duration: asset.durationSeconds!,
+    loop,
+    stopped: false,
+    activation: 0,
+    owner: null,
+    anchor: null,
+    id,
+    generation: gen,
+    template,
+  };
+}
+
+function advanceEffect(inst: VfxInstance, dt: number, scene: THREE.Scene) {
+  inst.elapsed += dt;
+  if (
+    inst.stopped ||
+    (inst.anchor && !attached(scene, inst.anchor)) ||
+    (!inst.loop && inst.elapsed >= inst.duration)
+  )
+    return false;
+  inst.elapsed %= inst.duration;
+  if (inst.action) inst.mixer.setTime(inst.elapsed);
+  inst.effect.pose(inst.elapsed);
+  return true;
+}
+
 function createVfxService(
   opts: AshfoxRuntimeOptions,
   getManifest: () => Promise<AshfoxManifest>,
@@ -387,49 +767,12 @@ function createVfxService(
   let nextActivation = 0;
   const missingDepth = flashDepthReporter(opts);
   const capacity = effectCapacity(opts.scene);
+  let surfaces: ReturnType<typeof impactBatch> | undefined;
   const releaseVfxInst = (inst: VfxInstance): void => {
+    capacity.releaseStroke(inst.stroke?.cost ?? 0);
     inst.effect.dispose();
     inst.mixer.stopAllAction();
     templates.release(inst.template);
-  };
-  const createInstance = async (
-    id: string,
-    asset: AshfoxManifestAsset,
-    baseUrl: string | undefined,
-  ): Promise<VfxInstance> => {
-    const gen = generation;
-    const { template, root } = await templates.instantiate(resolveRelUrl(asset.model!, baseUrl));
-    let effect: ReturnType<typeof bindEffect>;
-    try {
-      effect = bindEffect(root, missingDepth, capacity);
-    } catch (error) {
-      templates.release(template);
-      throw error;
-    }
-    const mixer = new THREE.AnimationMixer(root);
-    const clip = template.animations[0];
-    const loop = asset.loop === 'loop';
-    const action = clip ? mixer.clipAction(clip) : null;
-    if (action) {
-      action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
-      action.clampWhenFinished = !loop;
-    }
-    return {
-      root,
-      mixer,
-      effect,
-      action,
-      elapsed: 0,
-      duration: asset.durationSeconds!,
-      loop,
-      stopped: false,
-      activation: 0,
-      owner: null,
-      anchor: null,
-      id,
-      generation: gen,
-      template,
-    };
   };
   const retire = (index: number): void => {
     const inst = activeVfx[index]!;
@@ -440,7 +783,7 @@ function createVfxService(
     inst.anchor = null;
     const last = activeVfx.pop()!;
     if (last !== inst) activeVfx[index] = last;
-    if (inst.generation !== generation || inst.effect.hasParticles) {
+    if (inst.stroke || inst.generation !== generation || inst.effect.hasParticles) {
       releaseVfxInst(inst);
       return;
     }
@@ -458,6 +801,10 @@ function createVfxService(
     const requested = generation;
     try {
       const pose = placement(opts.scene, anchor, spawn);
+      const stroke =
+        spawn.blade || spawn.receiver
+          ? impactStroke(opts.scene, opts.scene.localToWorld(pose.position.clone()), spawn)
+          : undefined;
       const tracked = spawn.attach === 'local' && attached(opts.scene, anchor) ? anchor : null;
       const current = () =>
         requested === generation && live(owner) && (!tracked || attached(opts.scene, tracked));
@@ -465,9 +812,20 @@ function createVfxService(
       if (!current()) return null;
       const asset = resolveVfx(opts, manifest, id);
       if (!asset) return null;
+      if (stroke && asset.loop === 'loop')
+        throw new Error('Impact surfaces require a one-shot effect');
       const inst =
-        vfxPool.get(id)?.pop() ??
-        (await createInstance(id, asset, manifest.baseUrl ?? opts.manifestUrl));
+        (stroke ? undefined : vfxPool.get(id)?.pop()) ??
+        (await createVfxInstance(
+          templates,
+          capacity,
+          missingDepth,
+          generation,
+          id,
+          asset,
+          manifest.baseUrl ?? opts.manifestUrl,
+          stroke,
+        ));
       if (!current()) {
         releaseVfxInst(inst);
         return null;
@@ -487,6 +845,7 @@ function createVfxService(
       inst.root.visible = true;
       pose.parent.add(inst.root);
       inst.effect.pose(0);
+      stroke?.sample?.(0);
       activeVfx.push(inst);
       opts.onVfxSpawn?.({ id, anchor: anchor.name, object: inst.root, loop: inst.loop });
       return {
@@ -518,18 +877,16 @@ function createVfxService(
     updateVfx: (dt: number): void => {
       for (let i = activeVfx.length - 1; i >= 0; i -= 1) {
         const inst = activeVfx[i]!;
-        inst.elapsed += dt;
-        if (
-          inst.stopped ||
-          (inst.anchor && !attached(opts.scene, inst.anchor)) ||
-          (!inst.loop && inst.elapsed >= inst.duration)
-        ) {
+        if (!advanceEffect(inst, dt, opts.scene)) {
           retire(i);
           continue;
         }
-        inst.mixer.update(dt);
-        inst.effect.pose(inst.elapsed % inst.duration);
+        if (inst.stroke) {
+          surfaces ??= impactBatch(opts.scene);
+          inst.stroke.draw(inst.elapsed, inst.duration, surfaces.quad);
+        }
       }
+      surfaces?.publish();
     },
     retire: (owner: object): void => {
       for (let i = activeVfx.length - 1; i >= 0; i -= 1) {
@@ -540,6 +897,7 @@ function createVfxService(
     dispose: (): void => {
       invalidate();
       while (activeVfx.length) retire(activeVfx.length - 1);
+      surfaces?.dispose();
       capacity.dispose();
     },
     stats: () => {

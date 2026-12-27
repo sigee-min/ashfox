@@ -624,12 +624,39 @@ export async function run(manifest: Record<string, unknown>) {
       return poolBurstTpl;
     },
   };
+  const impactScene = new THREE.Scene();
   const poolRt = createAshfoxRuntime({
-    scene: new THREE.Scene(),
+    scene: impactScene,
     manifest: manifest as never,
     loader: poolLoader as never,
     fetchFn: fetchFn as typeof fetch,
   });
+  for (const fps of [20, 144]) {
+    const tip = new THREE.Group(), heel = new THREE.Group();
+    impactScene.add(tip, heel);
+    tip.position.y = 1;
+    const blade = { tip, heel, color: new THREE.Color(), cut: 0 };
+    const trail = await poolRt.spawnVfx('burst', heel, { attach: 'world', blade });
+    for (const reset of [() => blade.cut++, () => tip.position.x += 4, () => tip.removeFromParent()]) {
+      tip.position.x += 0.1;
+      heel.position.x -= 0.1;
+      poolRt.update(1 / fps);
+      const sweep = impactScene.children.find(o => o.isMesh);
+      if (!sweep) throw new Error('Missing blade sweep');
+      if (!blade.cut) {
+        const ray = new THREE.Raycaster(new THREE.Vector3(-0.01, 0.75, 1), new THREE.Vector3(0, 0, -1));
+        const hits = [];
+        THREE.Mesh.prototype.raycast.call(sweep, ray, hits);
+        if (hits.length !== 1) throw new Error('Expected single coverage at blade pivot');
+      }
+      reset();
+      poolRt.update(1 / fps);
+      if (impactScene.children.some(o => o.isMesh)) throw new Error('Bridge across cut');
+    }
+    trail.stop();
+    poolRt.update(0);
+    heel.removeFromParent();
+  }
   const anchorA = new THREE.Group();
   const anchorB = new THREE.Group();
   const anchorC = new THREE.Group();

@@ -159,7 +159,8 @@ export function elementEffect(el: CompiledVfxElement): EffectLayer {
       0,
     );
   }
-  return packet(0, pixels);
+  const layer = packet(0, pixels);
+  return el.wave ? { ...layer, wave: [el.wave[0] * VFX_UNIT_SCALE, el.wave[1]] } : layer;
 }
 
 export function burstEffect(burst: VfxBakedBurst, clip: CompiledVfx): EffectLayer {

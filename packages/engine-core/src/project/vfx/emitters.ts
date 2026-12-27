@@ -67,6 +67,9 @@ const readRingPrim = (
     innerRadius,
     outerRadius,
     ...(props.has('segments') ? { segments: asNumber(props.get('segments')!, file, env) } : {}),
+    ...(props.has('refraction')
+      ? { refraction: asNumber(props.get('refraction')!, file, env) }
+      : {}),
     ...(props.has('bevel') ? { bevelHeight: asNumber(props.get('bevel')!, file, env) } : {}),
     ...(props.has('ripple_amp')
       ? { rippleAmp: asNumber(props.get('ripple_amp')!, file, env) }
@@ -325,6 +328,16 @@ const readBlendMode = (
   env?: VfxParamEnv,
 ): VfxBlendMode | undefined => (expr ? asChoice(expr, VFX_BLENDS, file, env) : undefined);
 
+function readSecondary(expr: AshfoxExpr, file: string, env?: VfxParamEnv) {
+  if (
+    expr.kind !== 'call' ||
+    expr.args.length !== 1 ||
+    (expr.callee !== 'collision' && expr.callee !== 'death')
+  )
+    return failVfx(file, expr.span, 'collision(count) or death(count)', expr.kind);
+  return { trigger: expr.callee, count: asNumber(expr.args[0]!, file, env) } as const;
+}
+
 const readEmitterOptional = (
   props: Map<string, AshfoxExpr>,
   groundBlock: AshfoxNamedBlock | undefined,
@@ -340,6 +353,9 @@ const readEmitterOptional = (
     ...(turbulence ? { turbulence } : {}),
     ...(vortex ? { vortex } : {}),
     ...(ground ? { ground } : {}),
+    ...(props.has('secondary')
+      ? { secondary: readSecondary(props.get('secondary')!, file, env) }
+      : {}),
     ...(blendMode ? { blendMode } : {}),
   };
 };

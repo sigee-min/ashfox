@@ -85,6 +85,8 @@ export function particleAtlas() {
 /** RGBA32F texels. The header stores clip timing and the erosion mode, flash flag and edge width.
  * Alpha or linear palette rows precede the gain curve (header row 1.w), then two erosion rows or particle ranges. */
 export interface EffectLayer {
+  /** Unscaled outer radius in metres and maximum screen displacement in pixels. */
+  readonly wave?: readonly [number, number];
   readonly count: number;
   readonly width: number;
   readonly pixels: readonly number[];
@@ -92,7 +94,21 @@ export interface EffectLayer {
   readonly max?: readonly number[];
 }
 
-export function validateEffectLayer({ pixels: p, width, count }: EffectLayer) {
+function validateWave(wave: EffectLayer['wave'], count: number) {
+  if (
+    wave !== undefined &&
+    (!Array.isArray(wave) ||
+      wave.length !== 2 ||
+      count !== 0 ||
+      !wave.every(
+        (n) => Number.isFinite(n) && Number.isFinite(Math.fround(n)) && Math.fround(n) > 0,
+      ) ||
+      wave[1] > 8)
+  )
+    throw new Error('Invalid shock wave');
+}
+export function validateEffectLayer({ pixels: p, width, count, wave }: EffectLayer) {
+  validateWave(wave, count);
   const first = 2 + p[2]!;
   const end = first + p[7]!;
   if (
