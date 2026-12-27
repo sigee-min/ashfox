@@ -8,49 +8,6 @@ const RATTLE_SLOTS = 2;
 const WIDTH_RING = 32;
 const WIDTH_MASK = WIDTH_RING - 1;
 
-const VOWEL_TABLE: Record<string, readonly [readonly number[], readonly number[]]> = {
-  oo: [
-    [300, 870, 2240, 3200],
-    [60, 85, 110, 150],
-  ],
-  ah: [
-    [730, 1090, 2440, 3400],
-    [85, 95, 120, 160],
-  ],
-  aa: [
-    [660, 1720, 2410, 3300],
-    [80, 105, 125, 160],
-  ],
-  eh: [
-    [530, 1840, 2480, 3400],
-    [70, 100, 125, 160],
-  ],
-  ee: [
-    [270, 2290, 3010, 3550],
-    [55, 100, 130, 165],
-  ],
-  ih: [
-    [390, 1990, 2550, 3450],
-    [60, 95, 125, 160],
-  ],
-  oh: [
-    [450, 800, 2350, 3250],
-    [70, 85, 115, 155],
-  ],
-  uh: [
-    [640, 1190, 2390, 3350],
-    [75, 95, 120, 160],
-  ],
-  aw: [
-    [570, 840, 2410, 3300],
-    [75, 85, 120, 155],
-  ],
-  er: [
-    [490, 1350, 1690, 3300],
-    [70, 90, 110, 155],
-  ],
-};
-
 interface CascadeNode {
   a: number;
   b: number;
@@ -73,7 +30,7 @@ interface RattleGrain {
 
 const refreshFormants = (
   source: VocalSource,
-  stops: readonly (readonly [readonly number[], readonly number[]])[],
+  stops: NonNullable<VocalSource['vowels']>,
   cascade: readonly CascadeNode[],
   hzBuf: Float64Array,
   bwBuf: Float64Array,
@@ -82,15 +39,15 @@ const refreshFormants = (
 ): void => {
   if (stops.length === 1) {
     for (let k = 0; k < 4; k++) {
-      hzBuf[k] = stops[0]![0][k]!;
-      bwBuf[k] = stops[0]![1][k]!;
+      hzBuf[k] = stops[0]!.formants[k]!;
+      bwBuf[k] = stops[0]!.bandwidths[k]!;
     }
-  } else {
+  } else if (stops.length > 1) {
     const pos = clamp01(progress) * (stops.length - 1);
     const idx = Math.min(stops.length - 2, Math.floor(pos));
     const w = smoothstep01(pos - idx);
-    const [fa, bwa] = stops[idx]!;
-    const [fb, bwb] = stops[idx + 1]!;
+    const { formants: fa, bandwidths: bwa } = stops[idx]!;
+    const { formants: fb, bandwidths: bwb } = stops[idx + 1]!;
     for (let k = 0; k < 4; k++) {
       hzBuf[k] = fa[k]! * Math.pow(fb[k]! / fa[k]!, w);
       bwBuf[k] = bwa[k]! + (bwb[k]! - bwa[k]!) * w;
@@ -101,6 +58,8 @@ const refreshFormants = (
     for (let k = 0; k < len; k++) hzBuf[k] = evaluate(source.formants[k]!, progress);
     if (len === 3) hzBuf[3] = Math.max(hzBuf[2]! + 500, 3400);
   }
+  // With explicit centres alone use constant Q, independent of any particular vowel.
+  if (!stops.length) for (let k = 0; k < 4; k++) bwBuf[k] = Math.max(40, hzBuf[k]! / 20);
   if (source.bandwidths?.length) {
     const len = Math.min(4, source.bandwidths.length);
     for (let k = 0; k < len; k++) bwBuf[k] = source.bandwidths[k]!;
@@ -256,11 +215,7 @@ export const createVoice = (
   const rattleAmt = clamp01(source.rattle ?? 0);
   const biteAmt = clamp01(source.bite ?? 0);
   const widthDelay = Math.max(1, Math.min(WIDTH_RING - 2, Math.round(rate * 0.00018)));
-  const stops = (source.vowels ?? '')
-    .split('->')
-    .map((p) => VOWEL_TABLE[p.trim().toLowerCase()])
-    .filter((v): v is readonly [readonly number[], readonly number[]] => v !== undefined);
-  if (stops.length === 0) stops.push(VOWEL_TABLE.ah!);
+  const stops = source.vowels ?? [];
   const cascade: CascadeNode[] = Array.from({ length: 4 }, () => ({
     a: 1,
     b: 0,

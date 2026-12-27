@@ -1,5 +1,62 @@
 ashfox 1
 module standard {
+  export vowel oo {
+    formants = [300hz, 870hz, 2240hz, 3200hz];
+    bandwidths = [60hz, 85hz, 110hz, 150hz];
+  }
+  export vowel ah {
+    formants = [730hz, 1090hz, 2440hz, 3400hz];
+    bandwidths = [85hz, 95hz, 120hz, 160hz];
+  }
+  export vowel aa {
+    formants = [660hz, 1720hz, 2410hz, 3300hz];
+    bandwidths = [80hz, 105hz, 125hz, 160hz];
+  }
+  export vowel eh {
+    formants = [530hz, 1840hz, 2480hz, 3400hz];
+    bandwidths = [70hz, 100hz, 125hz, 160hz];
+  }
+  export vowel ee {
+    formants = [270hz, 2290hz, 3010hz, 3550hz];
+    bandwidths = [55hz, 100hz, 130hz, 165hz];
+  }
+  export vowel ih {
+    formants = [390hz, 1990hz, 2550hz, 3450hz];
+    bandwidths = [60hz, 95hz, 125hz, 160hz];
+  }
+  export vowel oh {
+    formants = [450hz, 800hz, 2350hz, 3250hz];
+    bandwidths = [70hz, 85hz, 115hz, 155hz];
+  }
+  export vowel uh {
+    formants = [640hz, 1190hz, 2390hz, 3350hz];
+    bandwidths = [75hz, 95hz, 120hz, 160hz];
+  }
+  export vowel aw {
+    formants = [570hz, 840hz, 2410hz, 3300hz];
+    bandwidths = [75hz, 85hz, 120hz, 155hz];
+  }
+  export vowel er {
+    formants = [490hz, 1350hz, 1690hz, 3300hz];
+    bandwidths = [70hz, 90hz, 110hz, 155hz];
+  }
+  export instrument string {
+    damping = 0.25; stiffness = 0.2; brightness = 0.65;
+    burst_ms = 3.5ms;
+  }
+  export instrument blade {
+    damping = 0.18; stiffness = 0.65; brightness = 0.75;
+    burst_ms = 2.5ms; coupling = 0.18;
+  }
+  export instrument creak {
+    damping = 0.32; stiffness = 0.35; brightness = 0.55;
+    friction = 0.55; pressure = 0.6;
+  }
+  export instrument pipe {
+    damping = 0.22; stiffness = 0; brightness = 0.6;
+    jet_delay = 0.45; pressure = 0.6;
+  }
+
   export room_ir dry_close {
     mix = 0.045;
     decay = 0.06s;

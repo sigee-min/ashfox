@@ -616,13 +616,13 @@ preview gate { at = (20m, 20m, 20m); target = (0m, 8m, 0m); } }`,
   const std = path.resolve(__dirname, '../../../../library/std/sound/bank/standard.ashfox');
   const source = fs.readFileSync(std, 'utf8').replace('scoring impact', 'scoring rap');
   const plank = (q: number) =>
-    `ashfox 1 module banks { export modal plank { ratios = [1, 2.4]; q = ${q}; high_damping = 0.5; inharmonicity = 0; strike_noise = 0.3; scrape_noise = 0; compression = 0; mode_spacing = 1; } }`;
+    `ashfox 1 module banks { export instrument membrane { damping = 0.4; stiffness = 0.3; brightness = 0.6; burst_ms = 4ms; coupling = 0.5; } export modal plank { ratios = [1, 2.4]; q = ${q}; high_damping = 0.5; inharmonicity = 0; strike_noise = 0.3; scrape_noise = 0; compression = 0; mode_spacing = 1; } }`;
   // The second voice keeps the alias in use, so a bare name is judged on its own lookup.
   const voice = (id: string, material: string) =>
     `voice ${id} : material { material = ${material}; pitch = 220hz; gain { env = ad; attack = 1ms; } }`;
   const build = (q = 90, material = 'b.plank', profile = 'rap', selection = {}) => {
     const files = Object.entries({
-      'e.ashfox': `ashfox 1 sound e { import "./banks.ashfox" as b; profile = ${profile}; duration = 0.3s; seed = 1; ${voice('a', material)} ${voice('z', 'b.plank')} seq s { step x { voice = a; at = 0s; duration = 250ms; } step y { voice = z; at = 0s; duration = 250ms; } } master { gain = -6db; peak = -1db; limit = true; } }`,
+      'e.ashfox': `ashfox 1 sound e { import "./banks.ashfox" as b; profile = ${profile}; duration = 0.3s; seed = 1; ${voice('a', material)} voice z : waveguide { model = b.membrane; pitch = 220hz; gain { env = ad; attack = 1ms; } } seq s { step x { voice = a; at = 0s; duration = 250ms; } step y { voice = z; at = 0s; duration = 250ms; } } master { gain = -6db; peak = -1db; limit = true; } }`,
       'banks.ashfox': plank(q),
       'library/instrument/banks.ashfox': source,
     }).map(([path, source]) => ({ path, source }));

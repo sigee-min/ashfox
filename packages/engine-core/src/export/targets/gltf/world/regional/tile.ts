@@ -47,7 +47,11 @@ const finestView = (input: LeafInput, context: RegionalContext): Columns => {
   return view;
 };
 
-const buildLeaf = (input: LeafInput, context: RegionalContext): BuiltTile => {
+export const buildLeaf = (
+  input: LeafInput,
+  context: RegionalContext,
+  scratch?: Parameters<typeof bakeTile>[2],
+): BuiltTile => {
   const { columns, placements } = input;
   const originX = input.tx * columns.side;
   const originZ = input.tz * columns.side;
@@ -73,7 +77,7 @@ const buildLeaf = (input: LeafInput, context: RegionalContext): BuiltTile => {
   };
   const volume = buildVolume(input, context);
   const view = finestView(input, context);
-  const mesh = meshColumns(spec, view, bakeTile(volume, context));
+  const mesh = meshColumns(spec, view, bakeTile(volume, context, scratch));
   return {
     columns: coreOf(stamped),
     lights,
@@ -92,9 +96,14 @@ const decksOf = ({ cover, flags, ...columns }: Columns): Columns => ({
   cover: cover.map((share, at) => (flags[at]! & COLUMN_FLAG.bridge ? share : 0)),
 });
 
-const buildParent = (
+type ReuseMesh = (
+  columns: Columns,
+) => Pick<BuiltTile, 'glb' | 'closing' | 'triangles' | 'terrainLayers'> | undefined;
+
+export const buildParent = (
   job: Extract<RegionalJob, { readonly kind: 'parent' }>,
   context: RegionalContext,
+  reuse?: ReuseMesh,
 ): BuiltTile => {
   const { level, x, z, children } = job;
   const cell = 2 ** level;
@@ -118,14 +127,20 @@ const buildParent = (
     contact: false,
     waterKinds: context.waterKinds,
   };
-  const mesh = meshColumns(spec, decksOf(columns), reducedBake(spec, columns, lights));
+  const mesh =
+    reuse?.(columns) ??
+    tileGlb(
+      `tile_${level}_${x}_${z}`,
+      meshColumns(spec, decksOf(columns), reducedBake(spec, columns, lights)),
+      context,
+    );
   const below = Math.max(...children.map((child) => child.errorTicks));
   return {
     columns,
     lights,
     sidecars: [],
     errorTicks: Math.max(below + drift, 2 * cell),
-    ...tileGlb(`tile_${level}_${x}_${z}`, mesh, context),
+    ...mesh,
   };
 };
 

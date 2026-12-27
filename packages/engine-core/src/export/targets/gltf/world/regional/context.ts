@@ -36,7 +36,8 @@ type Descriptor = StructureGrid['states'][number]['descriptor'];
 
 const usedStates = (grid: StructureShapeGrid): Map<number, Descriptor> => {
   const used = new Map<number, Descriptor>();
-  for (const value of grid.voxels) {
+  for (let i = 0; i < grid.voxels.length; i++) {
+    const value = grid.voxels[i]!;
     if (value > 0 && !used.has(value)) used.set(value, grid.states[value]!.descriptor);
   }
   return used;
@@ -152,7 +153,7 @@ const gridSolid = (grid: StructureShapeGrid, shading: Shading): Solid => {
     light[state] = Number(descriptor.light || descriptor.emissive !== null);
   }
   const originY = grid.originY ?? 0;
-  const voxels = Int32Array.from(grid.voxels);
+  const { voxels } = grid;
   return {
     size: grid.size,
     originY,
