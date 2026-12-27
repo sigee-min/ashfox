@@ -2,6 +2,9 @@ import { narrowSnapshotToEntries } from './planLayout';
 import { compareText } from '@ashfox/internal-contracts';
 import * as path from 'node:path';
 import {
+  packageSpecifier,
+  assertSourceBudget,
+  mergeVirtualLibraryFiles,
   isSourcePath,
   buildStandaloneWorkspace,
   entrySourceImports,
@@ -13,6 +16,7 @@ import {
   type DirectoryFile,
 } from '@ashfox/engine-core/exports/nonWorld';
 import { BuildFailure, type Snapshot } from '../bundle/contract';
+import { loadLibraryCatalog } from './stdlib';
 import { digest, json } from '../shared/digest';
 import { assertExactPathCase, contained } from './paths';
 
@@ -39,9 +43,11 @@ const resolveStandaloneAnchor = (
 interface StandaloneVisitState {
   readonly root: string;
   readonly assetRoot: boolean;
+  readonly memory: boolean;
   readonly readText: (file: string, limit: number) => string;
 
   readonly files: DirectoryFile[];
+  readonly external: { owner: string; specifier: string }[];
   readonly active: Set<string>;
   readonly metadataByPath: Map<string, ReturnType<typeof inspectNativeSource>>;
   total: number;
@@ -64,7 +70,7 @@ const standaloneLocalPath = (assetRoot: boolean, logicalPath: string): string =>
 const readStandaloneSource = (state: StandaloneVisitState, relative: string): string => {
   const local = standaloneLocalPath(state.assetRoot, relative);
   const file = contained(state.root, local);
-  assertExactPathCase(state.root, local, 'source.import');
+  if (!state.memory) assertExactPathCase(state.root, local, 'source.import');
   return state.readText(file, 262144);
 };
 
@@ -96,21 +102,6 @@ const readImportedSource = (
   }
 };
 
-const resolveStandaloneImport = (ownerPath: string, specifier: string): string => {
-  if (!specifier.startsWith('./') && !specifier.startsWith('../')) {
-    throw new BuildFailure(
-      'source.import',
-      `${ownerPath}: import "${specifier}" requires .ashfoxworkspace. Add "libraries": [{"name":${JSON.stringify(
-        specifier
-          .split('/')
-          .slice(0, specifier.startsWith('@') ? 2 : 1)
-          .join('/'),
-      )}}], include this entry and build through the workspace.`,
-    );
-  }
-  return path.posix.normalize(path.posix.join(path.posix.dirname(ownerPath), specifier));
-};
-
 const visitStandaloneModule = (
   state: StandaloneVisitState,
   relative: string,
@@ -131,7 +122,11 @@ const visitStandaloneModule = (
   state.active.add(relative);
   const entry = importer?.entry ?? unit;
   for (const specifier of entrySourceImports(unit, entry.kind, entry.needsStructureDesigns)) {
-    const target = resolveStandaloneImport(relative, specifier);
+    if (!specifier.startsWith('./') && !specifier.startsWith('../')) {
+      state.external.push({ owner: relative, specifier });
+      continue;
+    }
+    const target = path.posix.normalize(path.posix.join(path.posix.dirname(relative), specifier));
     const child = visitStandaloneModule(state, target, depth + 1, {
       entry,
       owner: relative,
@@ -199,7 +194,7 @@ const buildStandaloneConfig = (
   entry: ReturnType<typeof inspectNativeSource>,
   entryPath: string,
   files: readonly DirectoryFile[],
-): string => {
+) => {
   if (entry.kind === 'module')
     throw new BuildFailure('source.entry', 'A module is not a build entry', 2);
   const { outputs } = validateAssetDeclarations(entry.kind, entry.outputs, [], entryPath);
@@ -212,35 +207,52 @@ const buildStandaloneConfig = (
     filePaths: files.map((f) => f.path),
     buildDirectory: 'dist/' + entry.id + '/build',
     exports,
-  }).configJson;
+  }).directoryWorkspace;
 };
 
 /** A transient compilation context, never a generated project configuration file. */
 export const readStandalone = (
   input: string,
   readText: (file: string, limit: number) => string,
+  memory?: { readonly libraries?: unknown },
 ): Snapshot => {
   const { root, entryPath, assetRoot } = resolveStandaloneAnchor(input);
   const state: StandaloneVisitState = {
     root,
     assetRoot,
     readText,
-
+    memory: !!memory,
+    external: [],
     files: [],
     active: new Set<string>(),
     metadataByPath: new Map(),
     total: 0,
   };
   const entry = visitStandaloneModule(state, entryPath, 0);
-  const configuration = buildStandaloneConfig(entry, entryPath, state.files);
+  const configuration = JSON.stringify({
+    ...buildStandaloneConfig(entry, entryPath, state.files),
+    libraries: memory?.libraries,
+  });
+  const config = readDirectoryWorkspace(configuration);
+  for (const { owner, specifier } of state.external) {
+    const name = packageSpecifier(specifier)?.packageName ?? specifier;
+    if (!config.libraries?.some((d) => (d.as ?? d.name) === name))
+      throw new BuildFailure(
+        'source.import',
+        `${owner}: import "${specifier}" requires "libraries": [{"name":${JSON.stringify(name)}}]. Include this entry and build through the workspace or pass the declaration with source in --input-json.`,
+      );
+  }
   state.files.sort((a, b) => compareText(a.path, b.path));
+  const catalog = loadLibraryCatalog(config);
+  const { files } = mergeVirtualLibraryFiles(config, state.files, catalog);
+  assertSourceBudget(files, catalog, config);
   return {
     input,
     root,
     configuration,
-    config: readDirectoryWorkspace(configuration),
-    files: state.files,
-    hash: digest(json({ configuration, files: state.files })),
+    config,
+    files,
+    hash: digest(json({ configuration, files })),
     outputSource: standaloneLocalPath(assetRoot, entryPath),
   };
 };

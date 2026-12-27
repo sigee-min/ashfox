@@ -2,7 +2,6 @@
 import {
   exportSpec,
   pkgSpec,
-  REPO_ROOT,
   success,
   workspaceReport,
   writeWorkspace,
@@ -15,13 +14,11 @@ import {
   createVorbisEncoder,
   decodeVorbis,
   readGameAssetManifest,
-  readSnapshot,
   readVorbisComments,
 } from '@ashfox/asset-build';
 import { encodeWav } from '@ashfox/audio-core';
 import { unzipSync } from 'fflate';
 
-const root = REPO_ROOT;
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-packaudio-'));
 const project = path.join(temp, 'project');
 const config = writeWorkspace(project, {
@@ -145,29 +142,24 @@ const main = async () => {
 
   // 4. Gapless OGG loop comments & Vorbis decode parity.
   const loopDir = path.join(temp, 'ogg-loop');
-  fs.mkdirSync(loopDir, { recursive: true });
-  const loopSound = path.join(loopDir, 'wind_tunnel.ashfox');
-  fs.copyFileSync(path.join(root, 'docs/showcase/assets/sounds/wind_tunnel.ashfox'), loopSound);
-  const loopCfg = path.join(loopDir, '.ashfoxworkspace');
-  fs.writeFileSync(
-    loopCfg,
-    JSON.stringify({
-      ...readSnapshot(loopSound).config,
-      packs: [
-        {
-          name: 'game',
-          format: 'game_assets',
-          directory: 'dist/game',
-          archive: false,
-          audio: 'ogg',
-          unitsPerMeter: 16,
-          pixelsPerUnit: 16,
-          spriteFilter: 'nearest',
-          assets: [{ id: 'sfx.fire', source: 'wind_tunnel', path: 'sounds/fire' }],
-        },
-      ],
-    }),
-  );
+  const loopCfg = writeWorkspace(loopDir, {
+    name: 'loop',
+    showcaseCopies: ['sounds/wind_tunnel.ashfox'],
+    packages: [pkgSpec({ name: 'sounds', root: 'assets/sounds', entries: ['wind_tunnel'] })],
+    packs: [
+      {
+        name: 'game',
+        format: 'game_assets',
+        directory: 'dist/game',
+        archive: false,
+        audio: 'ogg',
+        unitsPerMeter: 16,
+        pixelsPerUnit: 16,
+        spriteFilter: 'nearest',
+        assets: [{ id: 'sfx.fire', source: 'wind_tunnel', path: 'sounds/fire' }],
+      },
+    ],
+  });
   const loopBuilt = success(await workspaceReport('build', loopCfg));
   const loopEntry = readGameAssetManifest(
     JSON.parse(

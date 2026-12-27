@@ -41,7 +41,11 @@ import type { AssetProfile } from '../assets/contract';
 import { attachPreviewCameras, resolveCameraViews } from '../camera/views';
 import { libraryPackages } from '../../project/workspace/graph/libraries';
 import { sourceReader } from '../../project/stdlib/defaults';
-import { createLookDesignReader, createPresetLookResolver, resolveLook } from '../look/resolve';
+import {
+  createLookDesignReader,
+  createPresetLookResolver,
+  resolveAssetLook,
+} from '../look/resolve';
 import { compileWorkspaceCandidate } from '../program/asset/compile';
 import { previewCamera, type ModelResources } from './cameraLookup';
 import {
@@ -448,7 +452,7 @@ export const compileModels = (
     );
     if (placement.failure) return placement.failure;
     const { parts, hooks, telemetry } = placement;
-    const { look } = resolveLook(result.look, sourcePath, readLook, readLookDesign);
+    const { look } = resolveAssetLook(result.look, sourcePath, readLook, readLookDesign);
     const views = resolveCameraViews(
       previewCamera(resources, sources, sourcePath, result),
       'model',

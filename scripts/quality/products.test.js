@@ -332,7 +332,7 @@ const main = async () => {
         configuration: JSON.stringify(
           ws([pkg('structures', [{ name: 'bad', path: 'bad.ashfox' }])]),
         ),
-        files: [{ path: 'assets/structures/bad.ashfox', source: badStr }],
+        files: libraryFiles([{ path: 'assets/structures/bad.ashfox', source: badStr }]),
       };
       for (const res of await Promise.allSettled([
         failPool.run([badTask], executeWorkerTask),

@@ -1,6 +1,6 @@
 import { resolveStructureCatalog } from '../../src/compiler/structure/tiles';
 import { createRecordScope } from '../../src/project/stdlib/records';
-import { catalogReader } from '../../src/project/workspace/graph/libraries';
+import { libraryPackages } from '../../src/project/workspace/graph/libraries';
 import { providers } from '../../src/project/stdlib/providers';
 import { loadStdLibsCached } from './stdlibs';
 import { resolveAmbientEffects } from '../../src/compiler/world/ambientEffects';
@@ -13,17 +13,21 @@ import {
 } from '../../src/project/stdlib/resolve';
 
 const standard = loadStdLibsCached();
+const packages = libraryPackages(
+  { libraries: [{ name: 'std' }], packages: [] },
+  [...standard.keys()].map(virtualLibraryLogicalPath),
+);
 
 /** Reads `packages/library/std/**` from the repository; `extra` workspace sources win. */
 export const repoSource = (extra?: ReadonlyMap<string, string>) =>
-  catalogReader(
+  Object.assign(
     (logicalPath: string): string | undefined => {
       const own = extra?.get(logicalPath);
       if (own !== undefined) return own;
       const spec = virtualLibrarySpecifierFromPath(logicalPath);
       return spec ? standard.get(spec) : undefined;
     },
-    [{ name: 'std' }],
+    { packages },
   );
 
 const buildStdLookLibrary = (): ReadonlyMap<string, string> => {

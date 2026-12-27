@@ -25,6 +25,8 @@
 5. `ashfox build <source>`로 선택한 에셋을 빌드하거나 설정된 전달물에 `check`·`build`·`check <build-dir>`을 실행합니다.
 6. 미디어나 출력 위치를 반환하고, 관찰된 결과와 아직 검증하지 않은 대상 게임 동작을 구분합니다.
 
+`check`와 `render`에서 `--stdin`이나 `libraries`가 없는 JSON 소스는 외부 라이브러리를 사용하지 않습니다. std를 가져오려면 `--input-json`으로 `{"source":"...","libraries":[{"name":"std"}]}`를 전달하세요. 별칭은 워크스페이스와 같은 `as` 필드로 지정합니다. 메모리 소스는 주변 워크스페이스를 탐색하지 않습니다. JSON의 `file`은 해당 파일의 워크스페이스를 사용하며 `libraries`와 함께 지정할 수 없습니다.
+
 ## 전달 방식
 
 소스 선택과 출력 규칙은 [프로젝트 설정](workspace.md)을 사용합니다. 런타임 ID와 임포트 힌트는 [게임 에셋](game-assets.md), 아이템·사운드 이벤트 매핑은 [Minecraft 팩](minecraft-packs.md)을 사용하세요. 포맷을 명시적으로 설정하고 버전 이름으로 호환성을 추측하지 마세요.

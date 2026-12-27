@@ -1,4 +1,5 @@
 export { sourceReader, defaultPaths } from '../project/stdlib/defaults';
+export { packageSpecifier } from '../project/workspace/graph/resolve';
 export { libraryPackages } from '../project/workspace/graph/libraries';
 export { providers } from '../project/stdlib/providers';
 export { computeDirectoryBuildIdentity } from '../compiler/directory/workspace';

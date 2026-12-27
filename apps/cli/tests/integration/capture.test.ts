@@ -352,6 +352,7 @@ const countCutawayColors = (
 
 async function testCutawayCapCli() {
   const input = JSON.stringify({
+    libraries: [{ name: 'std' }],
     source: CUT_CAP_SOURCE,
     name: 'cut_cap_stack.ashfox',
     files: {},
@@ -418,7 +419,11 @@ async function testCutawayCapCli() {
 
 async function testCutawayCapObserver(browser: ChromeRenderer) {
   const prepared = prepare(
-    sealObservation({ source: CUT_CAP_SOURCE, name: 'cut_cap_stack.ashfox' }),
+    sealObservation({
+      libraries: [{ name: 'std' }],
+      source: CUT_CAP_SOURCE,
+      name: 'cut_cap_stack.ashfox',
+    }),
   );
   assert.equal(prepared.product?.kind, 'structure');
   const s = prepared.product.structure;

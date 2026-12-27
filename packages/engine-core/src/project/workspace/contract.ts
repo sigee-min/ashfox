@@ -239,7 +239,11 @@ export const readDependencies = (value: unknown, limits: WorkspaceLimits) => {
 };
 
 /** Both directory configuration and compiler inputs use the same closed declarations. */
-export const workspacePackages = (value: unknown, limits: WorkspaceLimits) => {
+export const workspacePackages = (
+  value: unknown,
+  limits: WorkspaceLimits,
+  libraries: readonly PackageDependency[] = [],
+) => {
   let entriesLeft = limits.maxEntries;
   let modulesLeft = limits.maxModules;
   const packages = list(value, 'packages', limits.maxPackages, limits).map(
@@ -292,7 +296,7 @@ export const workspacePackages = (value: unknown, limits: WorkspaceLimits) => {
     },
   );
   const sorted = ordered(packages, (p) => p.name, 'package');
-  return { packages: sorted, paths: declaredPaths(sorted) };
+  return { packages: sorted, paths: declaredPaths(sorted, libraries) };
 };
 
 const overlappingRoots = (pkg: WorkspacePackage, other: WorkspacePackage): boolean => {
@@ -307,8 +311,11 @@ const overlappingRoots = (pkg: WorkspacePackage, other: WorkspacePackage): boole
   return !root || root === candidate || candidate.startsWith(root + '/');
 };
 
-const declaredPaths = (packages: readonly WorkspacePackage[]) => {
-  const names = new Set(packages.map((p) => p.name));
+const declaredPaths = (
+  packages: readonly WorkspacePackage[],
+  libraries: readonly PackageDependency[],
+) => {
+  const names = new Set([...packages, ...libraries].map((p) => p.name));
   const paths = new Set<string>();
   const folded = new Set<string>();
   for (const pkg of packages) {

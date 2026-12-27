@@ -39,6 +39,8 @@ cat marker.ashfox | npx --no-install ashfox render --stdin --name marker.ashfox 
 cat graph.json | npx --no-install ashfox check --input-json
 ```
 
+For `check` and `render`, raw `--stdin` and JSON sources without `libraries` use no external providers. To import from std, pass `--input-json` with `{"source":"...","libraries":[{"name":"std"}]}`. Workspace aliases use the same `as` field here. Memory sources ignore nearby workspaces. A JSON `file` uses its own workspace and cannot include `libraries`.
+
 When piping memory sources with relative imports, send `--input-json` with `{ "name": "main.ashfox", "source": "...", "files": { ... } }`. Existing `--output` paths are rejected (`wx`), never overwritten.
 
 The entry name in `--name` or JSON may include `.` segments. For example, `models/./main.ashfox` and `models/main.ashfox` identify the same entry. A JSON `files` key that names this entry is rejected as a duplicate.

@@ -48,22 +48,30 @@ const isSafeMemoryPath = (value: string): boolean =>
   !value.includes('..') &&
   !value.includes('\\');
 
-const traceMemoryStandalone = (memory: Readonly<Record<string, string>>, entryName: string) => {
+const traceMemoryStandalone = (
+  memory: Readonly<Record<string, string>>,
+  entryName: string,
+  libraries?: unknown,
+) => {
   const root = path.resolve('/ashfox-memory', 'assets');
   const visited = new Set<string>();
-  const snapshot = readStandalone(path.join(root, entryName), (file, limit) => {
-    const relative = path.relative(root, file).split(path.sep).join('/');
-    const source = memory[relative];
-    if (typeof source !== 'string' || Buffer.byteLength(source) > limit) {
-      throw new BuildFailure(
-        'observe.source',
-        'Missing or oversized memory source: ' + relative,
-        2,
-      );
-    }
-    visited.add(relative);
-    return canonicalSourceNewlines(source);
-  });
+  const snapshot = readStandalone(
+    path.join(root, entryName),
+    (file, limit) => {
+      const relative = path.relative(root, file).split(path.sep).join('/');
+      const source = memory[relative];
+      if (typeof source !== 'string' || Buffer.byteLength(source) > limit) {
+        throw new BuildFailure(
+          'observe.source',
+          'Missing or oversized memory source: ' + relative,
+          2,
+        );
+      }
+      visited.add(relative);
+      return canonicalSourceNewlines(source);
+    },
+    { libraries },
+  );
   return { snapshot, visited };
 };
 
@@ -71,9 +79,10 @@ const traceMemoryStandalone = (memory: Readonly<Record<string, string>>, entryNa
 export const collectMemoryDependencies = (
   files: Readonly<Record<string, string>>,
   entryKey: string,
+  libraries?: unknown,
 ): Readonly<Record<string, string>> => {
   if (!isSafeMemoryPath(entryKey)) throw new BuildFailure('observe.path', entryKey, 2);
-  const { visited } = traceMemoryStandalone(files, entryKey);
+  const { visited } = traceMemoryStandalone(files, entryKey, libraries);
   const deps: Record<string, string> = {};
   for (const key of visited) {
     if (key !== entryKey && Object.prototype.hasOwnProperty.call(files, key))
@@ -92,13 +101,14 @@ const sealMemorySnapshot = (input: SourceInput): Snapshot => {
   if (Object.hasOwn(files, name))
     throw new BuildFailure('observe.source', 'Entry is duplicated in files', 2);
   const memory = { ...files, [name]: input.source! };
-  const { snapshot, visited } = traceMemoryStandalone(memory, name);
+  const { snapshot, visited } = traceMemoryStandalone(memory, name, input.libraries);
   const reachable = new Set(visited);
   for (const target of Object.values(input.equipment ?? {})) {
     const memKey = memoryKey(target);
     if (memKey === undefined || !Object.hasOwn(files, memKey)) continue;
     if (!isSafeMemoryPath(memKey)) throw new BuildFailure('observe.path', memKey, 2);
-    for (const key of traceMemoryStandalone(memory, memKey).visited) reachable.add(key);
+    for (const key of traceMemoryStandalone(memory, memKey, input.libraries).visited)
+      reachable.add(key);
   }
   if (reachable.size !== Object.keys(memory).length) {
     throw new BuildFailure('observe.source', 'Memory sources must all be reachable', 2);

@@ -10,6 +10,7 @@ import {
   pkgSpec,
   spawnCli,
   withTempDir,
+  writeAssetFixture,
   writeWorkspace,
 } from './support/observecheck';
 
@@ -112,16 +113,22 @@ withTempDir('ashfox-cli-', async (temp) => {
   const png = allFiles.find((f: { path: string }) => f.path.endsWith('.png'));
   const pngBytes = fs.readFileSync(path.join(first.bundlePath, png.path));
   assert.deepEqual([pngBytes.readUInt32BE(16), pngBytes.readUInt32BE(20)], [128, 128]);
+  const sized = path.join(temp, 'sized');
   const pouch = fs.readFileSync(path.join(project, 'assets/sprites/seed_pouch.ashfox'), 'utf8');
   for (const [width, height] of [
     [160, 128],
     [128, 160],
   ]) {
-    const file = path.join(temp, 'seed_pouch.ashfox');
-    fs.writeFileSync(file, pouch.replace('128px, 128px', `${width}px, ${height}px`));
+    const file = writeAssetFixture(
+      sized,
+      'sprites',
+      'seed_pouch',
+      pouch.replace('128px, 128px', `${width}px, ${height}px`),
+    );
     success(await run('build', file));
-    const [sprite] = success(await run('check', path.join(temp, 'dist', 'seed_pouch', 'build')))
-      .catalog.assets;
+    const [sprite] = success(
+      await run('check', path.join(sized, 'assets', 'dist', 'seed_pouch', 'build')),
+    ).catalog.assets;
     assert.deepEqual([sprite.metadata.width, sprite.metadata.height], [width, height]);
   }
   const waves = allFiles.filter((f: { path: string }) => f.path.endsWith('.wav'));

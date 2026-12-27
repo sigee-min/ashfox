@@ -1,7 +1,7 @@
 /** The camera presets a directory compile reads, and the previews that name their own. */
 import type { DirectoryWorkspace } from '../../project/directory/contract';
 import { previewCameraAliases, type RawDeclaredPreview } from '../../project/directory/previewDecl';
-import { capabilityPath } from '../../project/stdlib/defaults';
+import { optionalDefault, capabilityPath } from '../../project/stdlib/defaults';
 import { createRecordScope, type RecordRegistry } from '../../project/stdlib/records';
 import { createCameraResolver, type CameraResolver } from '../camera/views';
 import { resolveCachedImport, type FilesByPath, type StructureCache } from './units';
@@ -13,16 +13,19 @@ export interface ModelResources {
     records?: RecordRegistry,
   ) => CameraResolver;
   readonly cache?: Pick<StructureCache, 'recordModules' | 'assetUnits'>;
-  readonly virtualLibraries?: ReadonlyMap<string, string>;
 }
 
 export const cameraPath = (files: FilesByPath, requester: string) =>
-  capabilityPath(files, 'camera', requester);
+  optionalDefault(files.packages ?? [], 'camera', requester);
 
 export const createCameraLookup = (): ModelResources['cameraFor'] => {
   const resolvers = new Map<string, CameraResolver>();
   return (files, requester, records) => {
     const file = cameraPath(files, requester);
+    if (!file)
+      return createCameraResolver(undefined, requester, records, () =>
+        capabilityPath(files, 'camera', requester),
+      );
     const source = files.get(file)?.source;
     if (records) {
       return createCameraResolver(source, file, records);
@@ -53,7 +56,8 @@ export const previewCamera = (
     const target = resolveCachedImport(packages, file, path);
     return target ? [{ alias, path, target }] : [];
   });
-  const paths = [cameraPath(filesByPath, file), ...imports.map((i) => i.target)];
+  const camera = cameraPath(filesByPath, file);
+  const paths = [...(camera ? [camera] : []), ...imports.map((i) => i.target)];
   const scope = createRecordScope(
     paths,
     (path) => filesByPath.get(path)?.source,

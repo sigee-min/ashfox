@@ -14,7 +14,7 @@ import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/desi
 import { readLookFields } from '../../project/program/syntax/lookFields';
 import type { SourceSpan } from '../../project/source/contract';
 import { SourceFailureError } from '../../project/source/failure';
-import { capabilityPath } from '../../project/stdlib/defaults';
+import { capabilityPath, optionalDefault } from '../../project/stdlib/defaults';
 import {
   readRecordModule,
   singleModuleRecords,
@@ -351,7 +351,45 @@ const buildResolvedLook = (
   anchorStage: design.anchorStage,
 });
 
-/** Resolves a source LookBlockSpec or bare std preset id into a closed ResolvedLook. */
+/** A neutral inspection light for assets with neither a look declaration nor a provider. */
+const inspectionLight: ResolvedLook = deepFreeze(
+  readResolvedLook({
+    preset: 'inspection',
+    sky: {
+      zenithRgb: [53, 96, 163],
+      horizonRgb: [216, 226, 236],
+      haloRgb: [255, 255, 255],
+      horizonGlow: 0.08,
+      alpenglow: 0.04,
+      mieHalo: 0.36,
+    },
+    sun: { keyRgb: [1, 1.01, 1.04], elevationDeg: 48, azimuthDeg: 210 },
+    bounce: {
+      skyRgb: [0.36, 0.4, 0.46],
+      groundRgb: [125, 128, 120],
+      ambientRgb: [0.88, 0.91, 0.96],
+    },
+    fog: { color: '#d8e2ec', density: 0.00013, heightFalloff: 0.01 },
+    clouds: { altitude: 220, coverage: 0.44, density: 1.15, contrast: 1.25 },
+    exposureEv: 0,
+    grade: { saturation: 1.1, shadowFade: 0.1, highlightFade: 0, contrast: 1.3 },
+    blockLightRgb: [255, 194, 122],
+    nightEmissiveGain: 1.1,
+    anchorStage: 'noon',
+  }),
+);
+
+export const resolveAssetLook = (...args: Parameters<typeof resolveLook>) => {
+  const [spec, file, read] = args;
+  return typeof spec !== 'string' &&
+    spec.preset.kind === 'default' &&
+    spec.preset.id === undefined &&
+    !optionalDefault(read.packages ?? [], 'look', file)
+    ? { look: inspectionLight, paths: [] }
+    : resolveLook(...args);
+};
+
+/** Resolves a source LookBlockSpec or bare preset id into a closed ResolvedLook. */
 export const resolveLook = (
   specOrPreset: LookBlockSpec | LookPresetId,
   entryPath: string,

@@ -15,6 +15,7 @@ export interface SourceInput {
   readonly file?: string;
   readonly source?: string;
   readonly name?: string;
+  readonly libraries?: unknown;
   readonly files?: Readonly<Record<string, string>>;
   readonly equipment?: Readonly<Record<string, string>>;
 }

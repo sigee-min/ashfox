@@ -43,15 +43,20 @@ const readStringMap = (
 };
 
 export const readInput = (value: unknown): SourceInput => {
-  const v = record(value, ['file', 'source', 'name', 'files', 'equipment']);
+  const v = record(value, ['file', 'source', 'name', 'files', 'equipment', 'libraries']);
   const equipment = readStringMap(v.equipment, 'equipment');
   if (v.file !== undefined) {
-    if (v.source !== undefined || v.name !== undefined || v.files !== undefined)
+    if (
+      v.source !== undefined ||
+      v.name !== undefined ||
+      v.files !== undefined ||
+      v.libraries !== undefined
+    )
       throw new BuildFailure('observe.contract', 'file cannot be mixed with memory source', 2);
     return { file: text(v.file, 'file'), ...(equipment ? { equipment } : {}) };
   }
   const source = text(v.source, 'source');
   const name = v.name === undefined ? 'main.ashfox' : text(v.name, 'name');
   const files = readStringMap(v.files, 'files');
-  return { source, name, files, ...(equipment ? { equipment } : {}) };
+  return { source, name, files, libraries: v.libraries, ...(equipment ? { equipment } : {}) };
 };

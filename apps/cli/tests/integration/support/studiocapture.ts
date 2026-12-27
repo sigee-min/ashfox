@@ -103,6 +103,7 @@ export const studioFixture = (
   const block = `look { preset = ${preset}; }
  preview sample { size = (192, 160); background = transparent; }`;
   return {
+    libraries: [{ name: 'std' }],
     name: name + '.ashfox',
     source: source.replace('{', '{' + block),
     files: {},

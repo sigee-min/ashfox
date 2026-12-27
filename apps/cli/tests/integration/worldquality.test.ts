@@ -12,6 +12,7 @@ import { ChromeRenderer } from '../../src/observe/chrome';
 import { renderMedia } from '../../src/observe/operations';
 import { prepareObservation, sealObservation } from '../../src/observe/prepare';
 import { assertWorldWeatherOptions } from '../../src/observe/weather';
+import { writeAssetFixture, writeWorkspace, pkgSpec } from './support/observecheck';
 import { assertWorldPng } from './support/worldframe';
 
 const preview = (name: string, options: string, lens = '') =>
@@ -62,8 +63,7 @@ async function run(): Promise<void> {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-quality-'));
   const browser = new ChromeRenderer();
   try {
-    const file = path.join(temp, 'tidal_glass.ashfox');
-    fs.writeFileSync(file, source);
+    const file = writeAssetFixture(temp, 'worlds', 'tidal_glass', source);
 
     const asset = await prepareObservation(sealObservation({ file }), {
       previewViews: ['lagoon', 'reef', 'sunset', 'clear_normal', 'clear_dim'],
@@ -139,33 +139,12 @@ async function run(): Promise<void> {
     fs.mkdirSync(path.dirname(cfgFile), { recursive: true });
     fs.writeFileSync(cfgFile, source);
     const settings = { world: { floraDensity: 0 } };
-    fs.writeFileSync(
-      path.join(temp, 'cfg/.ashfoxworkspace'),
-      JSON.stringify({
-        libraries: [{ name: 'std' }],
-        format: 'ashfox-workspace',
-        version: 1,
-        name: 'cfg_world_render',
-        packages: [
-          {
-            name: 'worlds',
-            root: 'assets/worlds',
-            manifest: {
-              format: 'ashfox-package',
-              version: 1,
-              entries: [{ name: 'tidal_glass', path: 'tidal_glass.ashfox' }],
-              modules: [],
-              dependencies: [],
-            },
-          },
-        ],
-        include: ['assets/**/*.ashfox'],
-        ignore: [],
-        build: { directory: 'build/compiler' },
-        exports: [],
-        settings,
-      }),
-    );
+    writeWorkspace(path.join(temp, 'cfg'), {
+      name: 'cfg_world_render',
+      packages: [pkgSpec({ name: 'worlds', root: 'assets/worlds', entries: ['tidal_glass'] })],
+      build: { directory: 'build/compiler' },
+      settings,
+    });
     const configured = execFileSync(
       process.execPath,
       [path.resolve(__dirname, '../../dist/ashfox.cjs'), 'render', cfgFile, '--view', 'lagoon'],
@@ -174,7 +153,7 @@ async function run(): Promise<void> {
     assertWorldPng(configured, 99, 67, 'cli configured world render');
     assert.notEqual(createHash('sha256').update(configured).digest('hex'), lagoonHash);
     const expected = await prepareObservation(
-      sealObservation({ source, name: 'tidal_glass.ashfox' }),
+      sealObservation({ libraries: [{ name: 'std' }], source, name: 'tidal_glass.ashfox' }),
       {
         previewViews: ['lagoon'],
         settings,

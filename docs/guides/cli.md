@@ -88,6 +88,8 @@ Pass the `build.directory` (not an export directory) to `check` to verify a buil
 Passing a workspace validates declared sources and canonical layout (`assets/{models,sprites,sounds,structures,vfx,worlds,module}/`); passing `--stdin`, `--input-json`, or a standalone `.ashfox` file runs structural inspection and quantitative quality audit (`audit`).
 `check` on a workspace does not run OGG encoding or certify target delivery; run `build` to check export constraints, file collisions, and encoding.
 
+For `check` and `render`, raw `--stdin` and JSON sources without `libraries` use no external providers. To import from std, pass `--input-json` with `{"source":"...","libraries":[{"name":"std"}]}`. Workspace aliases use the same `as` field here. Memory sources ignore nearby workspaces. A JSON `file` uses its own workspace and cannot include `libraries`.
+
 ## Read the response
 
 Each envelope response has `format: ashfox-cli-result`, `version: 1`, `command`, `ok`,

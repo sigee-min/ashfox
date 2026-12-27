@@ -189,6 +189,24 @@ export interface WorkspaceSpec {
   readonly showcaseCopies?: readonly (string | readonly [string, string])[];
 }
 
+export const writeAssetFixture = (
+  dir: string,
+  bucket: string,
+  id: string,
+  source: string,
+  kit?: string,
+) => {
+  const root = 'assets/' + bucket;
+  const file = root + '/' + id + '.ashfox';
+  const modules = kit ? [{ subpath: './kit', path: 'kit.ashfox' }] : [];
+  writeWorkspace(dir, {
+    name: id,
+    packages: [pkgSpec({ name: bucket, root, entries: [id], modules })],
+    files: { [file]: source, ...(kit ? { [root + '/kit.ashfox']: kit } : {}) },
+  });
+  return path.join(dir, file);
+};
+
 export const writeWorkspace = (dir: string, spec: WorkspaceSpec): string => {
   fs.mkdirSync(dir, { recursive: true });
   for (const item of spec.showcaseCopies ?? []) {

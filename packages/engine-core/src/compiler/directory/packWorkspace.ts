@@ -33,7 +33,7 @@ export interface WorkspaceModuleSource {
   readonly configuration: string;
   readonly assetModules?: PreparedAssetModules;
   readonly files: readonly DirectoryFile[];
-  readonly virtualLibraries: ReadonlyMap<string, string>;
+  readonly virtualLibraries?: ReadonlyMap<string, string>;
   readonly evaluateStructureAudit: StructureAuditEvaluator;
   readonly settings?: AshfoxSettingsOverride;
 }
@@ -79,8 +79,7 @@ const compilerOf = (
       modules.set(path, { entry, path, relativePath: declared.path });
     }
   }
-  const { virtualLibraries } = source;
-  const resources = { cameraFor: createCameraLookup(), cache, virtualLibraries };
+  const resources = { cameraFor: createCameraLookup(), cache };
   const loadModel = createPropLoader({ ...config, packages }, filesByPath, modules, resources);
   const compiled = new Map<string, CompiledObject>();
   /** `key` is a file, or `file#design` for a named design of a structure file. */

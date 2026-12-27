@@ -255,7 +255,9 @@ export const sliceWorkspacePackages = (
           ...pkg,
           manifest: {
             ...pkg.manifest,
-            dependencies: pkg.manifest.dependencies.filter((d) => valid.has(d.name)),
+            dependencies: pkg.manifest.dependencies.filter(
+              (d) => valid.has(d.name) || !sourcePackages.some((p) => p.name === d.name),
+            ),
           },
         }));
       })()

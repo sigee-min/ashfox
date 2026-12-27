@@ -86,11 +86,12 @@ export const resolveRenderEquipment = async (
       const source = input.files[memKey];
       if (typeof source !== 'string')
         throw new BuildFailure('observe.equipment', `Equipment source not found: ${memKey}`, 2);
-      const deps = collectMemoryDependencies(input.files, memKey);
+      const deps = collectMemoryDependencies(input.files, memKey, input.libraries);
       assertObservationActive(signal);
       const sealed = sealObservation({
         source,
         name: memKey,
+        libraries: input.libraries,
         ...(Object.keys(deps).length > 0 ? { files: deps } : {}),
       });
       value = await compilePreparedEquipment(

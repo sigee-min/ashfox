@@ -137,19 +137,25 @@ const readDirectoryExport = (
 const readWorkspacePackages = (record: Record<string, unknown>) => {
   // The byte cap bounds declarations before slicing into authored workspaces.
   try {
-    const declarations = workspacePackages(record.packages, {
-      ...DEFAULT_WORKSPACE_LIMITS,
-      maxPackages: MAX_DIRECTORY_CONFIG_BYTES,
-      maxEntries: MAX_DIRECTORY_CONFIG_BYTES,
-      maxModules: MAX_DIRECTORY_CONFIG_BYTES,
-      maxDependencies: MAX_DIRECTORY_CONFIG_BYTES,
-    });
+    const libraries =
+      'libraries' in record
+        ? readDependencies(record.libraries, DEFAULT_WORKSPACE_LIMITS)
+        : undefined;
+    const declarations = workspacePackages(
+      record.packages,
+      {
+        ...DEFAULT_WORKSPACE_LIMITS,
+        maxPackages: MAX_DIRECTORY_CONFIG_BYTES,
+        maxEntries: MAX_DIRECTORY_CONFIG_BYTES,
+        maxModules: MAX_DIRECTORY_CONFIG_BYTES,
+        maxDependencies: MAX_DIRECTORY_CONFIG_BYTES,
+      },
+      libraries,
+    );
     return {
       ...declarations,
       selections: {
-        ...('libraries' in record
-          ? { libraries: readDependencies(record.libraries, DEFAULT_WORKSPACE_LIMITS) }
-          : {}),
+        ...(libraries ? { libraries } : {}),
         ...('defaults' in record ? { defaults: readDefaults(record.defaults) } : {}),
       },
     };

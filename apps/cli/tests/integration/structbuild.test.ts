@@ -1,4 +1,10 @@
-import { commandOutput, REPO_ROOT, runJson, withTempDir } from './support/observecheck';
+import {
+  checkOutput,
+  commandOutput,
+  REPO_ROOT,
+  runJson,
+  withTempDir,
+} from './support/observecheck';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -142,11 +148,25 @@ const testStandaloneStructureChecks = async (temp: string): Promise<void> => {
   const structureDir = path.join(standaloneDir, 'assets/structures');
   const files = fs.readdirSync(structureDir).filter((file) => file.endsWith('.ashfox'));
   assert.equal(files.length, expectedStructures);
+  const check = async (file: string, files?: Record<string, string>) =>
+    JSON.parse(
+      String(
+        await checkOutput(
+          ['--input-json'],
+          JSON.stringify({
+            name: path.basename(file),
+            source: fs.readFileSync(file, 'utf8'),
+            files,
+            libraries: [{ name: 'std' }],
+          }),
+        ),
+      ),
+    );
   for (const file of files) {
     const source = fs.readFileSync(path.join(structureDir, file), 'utf8');
     const dims = /size = \((\d+)b, (\d+)b, (\d+)b\)/u.exec(source);
     assert.ok(dims);
-    const json = await runJson('check', '--json', path.join(structureDir, file));
+    const json = await check(path.join(structureDir, file));
     assert.equal(json.ok, true);
     assert.equal(json.result.audit.passed, true);
     assert.ok(json.result.audit.score >= 85);
@@ -171,7 +191,7 @@ const testStandaloneStructureChecks = async (temp: string): Promise<void> => {
         '  set { at = (0b, 0b, 0b); block = plaque; }\n  anchor entrance',
       ),
   );
-  const custom = await runJson('check', '--json', file);
+  const custom = await check(file, { 'marker.ashfox': inlineBoxSource });
   assert.ok(custom.result.structure.customAssets.length >= 1);
 };
 
@@ -633,7 +653,14 @@ structure conflict_demo {
   ];
   for (const c of conflictCases) {
     assert.throws(
-      () => prepare(sealObservation({ source: c.source, name: 'conflict.ashfox' })),
+      () =>
+        prepare(
+          sealObservation({
+            libraries: [{ name: 'std' }],
+            source: c.source,
+            name: 'conflict.ashfox',
+          }),
+        ),
       (err: unknown) => {
         const diag = (
           err as {

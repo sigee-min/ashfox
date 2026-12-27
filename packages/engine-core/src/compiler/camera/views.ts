@@ -119,7 +119,21 @@ export const createCameraResolver = (
   source: string | undefined,
   file: string,
   workspace?: RecordRegistry,
+  missing?: () => void,
 ): CameraResolver => {
+  if (source === undefined && missing)
+    return {
+      resolve(kind, ev, { preset, ...fields } = {}, owner = file, span) {
+        if (preset && (!workspace || !preset.includes('.'))) missing();
+        const base =
+          preset && workspace
+            ? workspace.get('camera_preset', { id: preset, file: owner, span }).value
+            : kind === 'structure'
+              ? { fov: 50, focus: 'auto_center', distance: 12, ev_compensation: 0 }
+              : { fov: 42, focus: 'subject', distance: 5, ev_compensation: 0 };
+        return resolveRecord(kind, preset ?? 'inspection', { ...base, ...fields }, ev, owner);
+      },
+    };
   if (source === undefined) failDecl(file, 'Missing implicit camera module');
   const unit = readRecordModule(file, source);
   const records = workspace ?? singleModuleRecords(file, unit);
