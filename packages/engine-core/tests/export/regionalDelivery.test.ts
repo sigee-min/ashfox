@@ -27,6 +27,8 @@ import {
   type MountPort,
   PlayerInput,
   InputFocus,
+  HoldSelector,
+  CraftQueue,
 } from '../../../library/sdk/three/adapters/v185';
 import { SpatialWorld } from '../../../library/sdk/three/core/spatial/world';
 import { RegionalSpatial } from '../../../library/sdk/three/core/spatial/regional';
@@ -1097,6 +1099,44 @@ const run = async (root: string): Promise<void> => {
   assert.equal(tap('fire', 13)?.owner, 'map');
   assert.equal(tap('back', 14)?.effect, 'gesture');
   assert.equal(tap('fire', 15)?.owner, 'gameplay');
+  const wheel = new HoldSelector('tools', 5, 0.2, 0.1);
+  const sectors = ['pick', 'axe', 'bow', 'rod'].map((action) => ({
+    action,
+    enabled: action !== 'bow',
+  }));
+  for (const [time, x, y, expected] of [
+    [1, 1, 0, 'tools'],
+    [5, 1, -0.99, 'pick'],
+    [6, 1, 0, 'axe'],
+    [6, 0, 1, undefined],
+    [6, 0, 0, undefined],
+  ] as const) {
+    controls.inject('tools', 1);
+    focus.drain(controls, 'pad', (r) => wheel.update(focus, 0, [0, -1], sectors, r));
+    wheel.update(focus, time, [0, -1], sectors);
+    controls.inject('tools', 0);
+    focus.drain(controls, 'pad', (r) =>
+      assert.equal(wheel.update(focus, time, [x, y], sectors, r)?.action, expected),
+    );
+  }
+  const queue = new CraftQueue('forge');
+  const station = {
+    endpoint: { resource: 'kiln', generation: 1, slot: 'queue', revision: 3 },
+    recipes: [],
+    jobs: [{ id: 'j', recipe: 'pot', start: 10, finish: 30, cancellable: true }],
+  };
+  const cancel = { kind: 'cancel', job: 'j' } as const;
+  assert.equal(queue.step(1, station, 20, 1, [], cancel).jobs[0].remaining, 10);
+  const late = {
+    kind: 'result',
+    view: 'forge',
+    requestId: 1,
+    resource: 'kiln',
+    generation: 1,
+    status: 'refused',
+  } as const;
+  const done = queue.step(2, station, 40, 1, [late, late], cancel);
+  assert.deepEqual([done.results.length, done.requests.length, done.jobs[0].remaining], [1, 0, 0]);
   const rig = new GameplayView('scout', {
     minPitch: -1.5,
     maxPitch: 1.5,
