@@ -463,17 +463,13 @@ export const planWorkspaceExecution = (
   );
 
   const byEntry = new Map(resolved.planned.map((e) => [entrySelectorKey(e.entry), e]));
-  const impacts = planPackBindings(
-    { ...config, packages: filesByPath.packages! },
-    byEntry,
-    filesByPath,
-    resolved.reachable,
-  );
+  const bound = { ...config, packages: filesByPath.packages! };
+  const impacts = planPackBindings(bound, byEntry, filesByPath, resolved.reachable);
   assertAllSourcesReachable(files, resolved.reachable);
   const hookSchemas = sdk.length > 0 ? hooks.collectSchemas() : [];
   const identity = resolveBuildIdentityCached(
     snapshot.configuration,
-    config,
+    bound,
     files,
     filesDigest,
     resolveSettings(config.settings, settings),

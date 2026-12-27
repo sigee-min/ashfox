@@ -33,7 +33,7 @@ const worldPack = (collision: boolean) =>
 
 const studio = pkgSpec(
   'studio',
-  'assets/studio',
+  'assets/module/studio',
   [],
   [{ subpath: './bank', path: 'studio.ashfox' }],
 );
@@ -141,7 +141,7 @@ const run = async (): Promise<void> => {
     write(PRESET_PATH, presets.replace(' as wind;', ' as gusts;').replaceAll('wind.', 'gusts.'));
     const wind = fs.readFileSync(path.join(repo, 'packages', WIND_PATH), 'utf8');
     write(WIND_PATH, wind.replace('gust_peak = 420hz;', 'gust_peak = 650hz;'));
-    const bank = 'assets/studio/studio.ashfox';
+    const bank = 'assets/module/studio/studio.ashfox';
     const custom = fs
       .readFileSync(path.join(repo, 'packages/library/std/sound/bank/standard.ashfox'), 'utf8')
       .replace('module standard', 'module studio')

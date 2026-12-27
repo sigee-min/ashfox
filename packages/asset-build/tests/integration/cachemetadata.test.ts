@@ -182,7 +182,7 @@ withTempDir('ashfox-cache-meta-', async (temp) => {
     sources[`assets/vfx/${id}.ashfox`] = showcaseSource(`vfx/${id}.ashfox`)
       .replace(`vfx ${id} {`, `$& import "studio/${id}/style" as kit;`)
       .replace(/texture \w+ \{[^}]*\}/, 'texture kit.paint {}');
-    sources[`library/studio/${id}/style.ashfox`] =
+    sources[`library/paint/${id}/style.ashfox`] =
       'ashfox 1 module style { import "./leaf.ashfox" as m; export resource paint : m.ink {} }';
     sources[`library/paint/${id}/leaf.ashfox`] =
       `ashfox 1 module leaf { export resource ink : texture { color = ${id === ids[0] ? 'core' : 'mid'}; alpha = 1; } }`;
