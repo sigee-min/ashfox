@@ -279,7 +279,7 @@ export function createSoundService(
     anchor: THREE.Object3D,
     owner: object | null = null,
     options: SoundOptions = {},
-  ): Promise<void> {
+  ): Promise<(() => void) | undefined> {
     const room = mixer.room;
     const requested = mixer.generation;
     const manifest = await getManifest();
@@ -340,6 +340,7 @@ export function createSoundService(
       anchor,
       resolveRelUrl(variant.file, manifest.baseUrl ?? opts.manifestUrl),
     );
+    return () => mixer.release(v);
   }
   return {
     ambience: listener

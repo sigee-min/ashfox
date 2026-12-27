@@ -10,7 +10,13 @@ import type {
   InstanceId,
 } from '../../../../spec/gameplay/entities';
 import type { SpatialInstance } from '../../../../spec/spatial';
-import { actorEngines, suspendActor, validateChild, commitEquippedChild } from '../../actor';
+import {
+  actorEngines,
+  retireActorCues,
+  suspendActor,
+  validateChild,
+  commitEquippedChild,
+} from '../../actor';
 import type { AshfoxActor, AshfoxCueEvent } from '../../types';
 import type { SpatialWorld } from '../../spatial/world';
 
@@ -24,7 +30,7 @@ export interface EntityBinding {
   };
 }
 type Reservation = { kind: 'spawn'; instance: InstanceId; release?: () => void };
-type SimulationCommand = Reservation | (EntityCommand & EntityBinding);
+type SimulationCommand = Reservation | (EntityCommand & EntityBinding & { completed?: boolean });
 const entityColumns = [0, 1, 2] as const;
 function entityFrame() {
   const pos: [number, number, number] = [0, 0, 0];
@@ -171,8 +177,8 @@ class EntitySlot implements EntityState {
     if (!event.cue) return;
     this.events.push(event);
   };
-  suspend() {
-    if (this.actor) suspendActor(this.actor);
+  suspend(removed = false) {
+    if (this.actor) suspendActor(this.actor, removed);
     this.unbind?.();
     this.unbind = undefined;
   }
@@ -219,7 +225,7 @@ export class EntitySimulation {
   private pending: SimulationCommand[] = [];
   private batch: SimulationCommand[] = [];
   private readonly outcomes: EntityOutcome[] = [];
-  private readonly cues: EntityCue[] = [];
+  private readonly cues: { cue: EntityCue; target: THREE.Object3D }[] = [];
   private readonly listeners = new Set<(outcome: EntityOutcome) => void>();
   private readonly handlers = new Set<(cue: EntityCue) => void>();
   constructor(
@@ -308,9 +314,12 @@ export class EntitySimulation {
     for (const event of slot.events) {
       const { cue, anchor, data, ...fields } = event;
       const target =
-        (anchor && (eng?.skeletonMasks.all.get(anchor) ?? eng?.anchors[anchor])) || slot.root;
+        anchor === undefined
+          ? slot.root
+          : (eng?.skeletonMasks.all.get(anchor) ?? eng?.anchors[anchor]);
+      if (!target) continue;
       target.updateWorldMatrix(true, false);
-      this.cues.push({
+      const occurrence: EntityCue = {
         ...fields,
         ...cue!,
         anchor,
@@ -320,14 +329,15 @@ export class EntitySimulation {
         startSeconds: (this.tick - 1) * this.period,
         endSeconds: this.tick * this.period,
         transform: readEntityMatrix(entityFrame(), target.matrixWorld),
-      });
+      };
+      this.cues.push({ cue: occurrence, target });
     }
     slot.events.length = 0;
   }
   private remove(slot: EntitySlot) {
     for (const child of this.order) if (child.parent === slot) child.detach();
     slot.detach();
-    slot.suspend();
+    slot.suspend(!this.closed);
     this.collect(slot);
     this.slots.delete(slot.instance.id);
     this.order.splice(this.order.indexOf(slot), 1);
@@ -407,6 +417,7 @@ export class EntitySimulation {
         if (slot.resident) slot.play(command.action);
         break;
       case 'cancel':
+        if (slot.actor && !command.completed) retireActorCues(slot.actor, true);
         slot.move?.reset?.();
         slot.actor?.stopLayer('full');
         slot.action = undefined;
@@ -470,7 +481,7 @@ export class EntitySimulation {
       if (slot.resident && slot.status === 'active' && slot.publish()) {
         // Keep the endpoint sample intact for children, collision and this tick's cues.
         slot.action = undefined;
-        this.command({ kind: 'cancel', instance: slot.instance });
+        this.pending.push({ kind: 'cancel', instance: slot.instance, completed: true });
       }
       if (slot.events.length) this.collect(slot);
     }
@@ -479,8 +490,14 @@ export class EntitySimulation {
   }
   private dispatch() {
     if (this.cues.length) {
-      this.cues.sort((a, b) => a.instance.generation - b.instance.generation);
-      for (const cue of this.cues) for (const handler of this.handlers) handler(cue);
+      this.cues.sort((a, b) => a.cue.instance.generation - b.cue.instance.generation);
+      for (const { cue, target } of this.cues) {
+        const slot = this.find(cue.instance);
+        if (slot?.resident && slot.actor && cue.kind !== 'event') {
+          actorEngines.get(slot.actor)!.services.feedback.dispatch(cue, target, slot.actor);
+        }
+        for (const handler of this.handlers) handler(cue);
+      }
     }
     for (const outcome of this.outcomes) for (const listener of this.listeners) listener(outcome);
     this.cues.length = this.outcomes.length = 0;

@@ -259,8 +259,13 @@ struct CuedBy(Entity);
 #[relationship_target(relationship = CuedBy, linked_spawn)]
 struct CuedEffects(Vec<Entity>);
 
-fn cue(event: On<AshfoxAnimationCue>, catalog: Option<Res<AshfoxEffects>>, mut commands: Commands) {
-    if event.kind != CueKind::Vfx || catalog.is_none() {
+fn cue(
+    event: On<AshfoxAnimationCue>,
+    catalog: Option<Res<AshfoxEffects>>,
+    mut commands: Commands,
+    managed: Query<(), With<crate::gameplay::entities::EntityPose>>,
+) {
+    if event.kind != CueKind::Vfx || catalog.is_none() || managed.contains(event.instance) {
         return;
     }
     let Some(anchor) = event.target else {
