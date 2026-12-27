@@ -51,8 +51,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         t = vec3<f32>(select(-1.0, 1.0, wn.z >= 0.0), 0.0, 0.0);
         b = vec3<f32>(0.0, -1.0, 0.0);
     }
-    let st = vec2<f32>(dot(in.world_position.xyz, t), dot(in.world_position.xyz, b)) * terrain.tint.z;
     let layer = u32(in.uv_b.y * 255.0 + 0.5);
+    let traits = terrain.layers[layer * 3u + 2u];
+    let scale = pattern_uv_scale(terrain.tint.z, traits);
+    let st = vec2<f32>(dot(in.world_position.xyz, t), dot(in.world_position.xyz, b)) * scale;
     let dx = dpdx(st);
     let dy = dpdy(st);
     let eye = view.world_position - in.world_position.xyz;
@@ -62,7 +64,6 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let mr = textureSampleGrad(terrain_mr, surface_sampler, uv, layer, dx, dy);
     let packed_normal = textureSampleGrad(terrain_normal, surface_sampler, uv, layer, dx, dy);
     let normal_t = packed_normal.xyz * 2.0 - vec3<f32>(1.0);
-    let traits = terrain.layers[layer * 3u + 2u];
 
     let surf_ao = clamp(mr.r, 0.0, 1.0);
     let surf_height = clamp(mr.a, 0.0, 1.0);
