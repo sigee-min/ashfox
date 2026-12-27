@@ -109,6 +109,22 @@ const maps = (program: Program, page: PropTextures, shadow: boolean) => {
   `,
     );
   if (shadow) return;
+  // A page can mix meshes with and without tangents. Three normalizes both
+  // axes in normal_vertex, so keep absent frames out of that path.
+  program.vertexShader = program.vertexShader.replace(
+    '#include <normal_vertex>',
+    `
+    #if defined(USE_TANGENT) && !defined(FLAT_SHADED)
+      if (tangent.w == 0.0) {
+        vNormal = normalize(transformedNormal);
+        vTangent = vBitangent = vec3(0.0);
+      } else
+    #endif
+    {
+      #include <normal_vertex>
+    }
+    `,
+  );
   program.fragmentShader = program.fragmentShader
     .replace(
       '#include <roughnessmap_fragment>',
@@ -122,9 +138,11 @@ const maps = (program: Program, page: PropTextures, shadow: boolean) => {
       '#include <normal_fragment_maps>',
       `
       #ifdef USE_TANGENT
-        mat3 propTbn=mat3(normalize(vTangent),normalize(vBitangent),normal);
         vec3 propN=texture(propNormalMap,propST).xyz*2.0-1.0;
-        if(dot(vTangent,vTangent)>0.0) normal=normalize(propTbn*propN);
+        if(dot(vTangent,vTangent)>0.0) {
+          mat3 propTbn=mat3(normalize(vTangent),normalize(vBitangent),normal);
+          normal=normalize(propTbn*propN);
+        }
       #endif
     `,
     )
