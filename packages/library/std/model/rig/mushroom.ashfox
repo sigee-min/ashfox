@@ -5,6 +5,7 @@ joint root{parent=none;role=root;channels=(position,rotation,scale);}
 joint stem{parent=root;role=chest;channels=(position,rotation,scale);}
 joint cap{parent=stem;role=head;channels=(position,rotation,scale);}
 chain spine=[root,stem,cap];
+anchor base_contact{joint=root;offset=(0,0,0);}
 anchor cap_apex{joint=cap;offset=(0,6u,0);}
 }
 export skeleton MushroomSkeleton : MushroomRig{

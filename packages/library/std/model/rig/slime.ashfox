@@ -4,6 +4,8 @@ export resource SlimeRig : rig_contract{
 joint root{parent=none;role=root;channels=(position,rotation,scale);}
 joint body{parent=root;role=chest;channels=(position,scale);}
 joint core{parent=body;role=chest;channels=(position,rotation);}
+anchor sole{joint=root;offset=(0,0,0);}
+anchor leading_edge{joint=body;offset=(0,0,-5u);}
 joint crest{parent=body;role=prop;attachment=ornament;channels=rotation;}
 }
 export skeleton SlimeSkeleton : SlimeRig{

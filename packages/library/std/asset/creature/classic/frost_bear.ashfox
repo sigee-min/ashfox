@@ -1,0 +1,18 @@
+ashfox 1
+model frost_bear {
+  import "std/model/rig/quadruped" as rig;
+  import "std/model/anatomy/quadruped_body" as coat;
+  import "std/model/anatomy/heavy_quad_body" as anatomy;
+  import "std/model/motion/quadruped" as move;
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.Ursine;
+  motions = [
+    gallop = move.quad_gallop, pounce = move.quad_pounce,
+    bite = move.quad_bite, swipe = move.quad_swipe
+  ];
+  use body : anatomy.HeavyQuadBody {
+    skeleton = rig.QuadrupedRig;
+    skin = coat.wolf_coat;
+  }
+}

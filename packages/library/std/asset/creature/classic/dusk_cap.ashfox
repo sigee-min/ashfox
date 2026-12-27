@@ -1,0 +1,57 @@
+ashfox 1
+model dusk_cap {
+  import "std/model/rig/mushroom" as rig;
+  import "std/model/motion/monster_cute" as move;
+  import "std/core/material/finish" as finish;
+
+  surface Velvet {
+    material opaque { edge_wear = 0; }
+    texture atlas {
+      density = 2; background = plum; background_alpha = 255;
+      palette {
+        plum = ramp(#3c1746, warm);
+        violet = ramp(#9540bb, cool);
+        straw = ramp(#efa849, warm);
+        ivory = ramp(#ffe8b8, warm);
+      }
+      chart stipe : finish.shaded_leather { fill = ivory; }
+      chart foot : finish.shaded_leather { fill = straw; }
+      chart eye : finish.shaded_leather { fill = plum; }
+      chart gills : finish.shaded_leather { fill = straw; }
+      chart bell : finish.shaded_leather { fill = violet; }
+      chart ring : finish.shaded_leather { fill = plum; }
+      chart vent : finish.shaded_leather { fill = ivory; }
+      chart fleck : finish.shaded_leather { fill = ivory; }
+    }
+  }
+  component Lantern {
+    requires rig frame : rig.MushroomRig;
+    requires surface skin : Velvet;
+    bind bone stem to frame.stem;
+    bind bone cap to frame.cap;
+    geometry {
+      bone stem {
+        cube foot { at = (-4u, 0u, -3u); size = (8u, 2u, 6u); surface = skin.foot; }
+        cube stalk { at = (-2u, 2u, -2u); size = (4u, 6u, 4u); surface = skin.stipe; }
+        cube eye_l { at = (-1.75u, 3u, -2.5u); size = (1u, 2u, 1u); surface = skin.eye; }
+        cube eye_r { at = (0.75u, 3u, -2.5u); size = (1u, 2u, 1u); surface = skin.eye; }
+      }
+      bone cap {
+        cube gills { at = (-7u, 6u, -5u); size = (14u, 1u, 10u); surface = skin.gills; }
+        cube bell { at = (-7u, 7u, -5u); size = (14u, 2u, 10u); surface = skin.bell; }
+        cube ring { at = (-4u, 9u, -4u); size = (8u, 2u, 8u); surface = skin.ring; }
+        cube vent { at = (-2u, 11u, -2u); size = (4u, 2u, 4u); surface = skin.vent; }
+        cube spot_l { at = (-6u, 9u, -3u); size = (2u, 1u, 2u); surface = skin.fleck; }
+        cube spot_r { at = (4u, 9u, 1u); size = (2u, 1u, 2u); surface = skin.fleck; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.MushroomSkeleton;
+  motions = [
+    shake = move.shake, spores = move.release_spores,
+    burrow = move.burrow, emerge = move.emerge
+  ];
+  use lantern : Lantern { frame = rig.MushroomRig; skin = Velvet; }
+}

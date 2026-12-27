@@ -1,0 +1,56 @@
+ashfox 1
+model shard_slime {
+  import "std/model/rig/slime" as rig;
+  import "std/model/motion/classic/crystal" as move;
+  import "std/core/material/finish" as finish;
+
+  surface Glass {
+    material opaque { edge_wear = 0; }
+    texture atlas {
+      density = 2; background = ink; background_alpha = 255;
+      palette {
+        ink = ramp(#1c1844, warm);
+        blue = ramp(#4251cf, cool);
+        ice = ramp(#64dcea, cool);
+        sun = ramp(#ffb536, warm);
+      }
+      chart skirt : finish.shaded_leather { fill = blue; }
+      chart ridge : finish.shaded_leather { fill = blue; }
+      chart jelly : finish.shaded_leather { fill = ice; }
+      chart eye : finish.shaded_leather { fill = ink; }
+      chart shard : finish.shaded_leather { fill = sun; }
+    }
+  }
+
+  component Crystal {
+    requires rig frame : rig.SlimeRig;
+    requires surface skin : Glass;
+    bind bone body to frame.body;
+    bind bone core to frame.core;
+    bind bone crest to frame.crest;
+    geometry {
+      bone body {
+        cube skirt { at = (-7u, 0u, -5u); size = (14u, 3u, 10u); surface = skin.skirt; }
+        cube left_ridge { at = (-9u, 0u, -2u); size = (2u, 4u, 4u); surface = skin.ridge; }
+        cube right_ridge { at = (7u, 0u, -2u); size = (2u, 4u, 4u); surface = skin.ridge; }
+        cube jelly { at = (-6u, 3u, -5u); size = (12u, 8u, 10u); surface = skin.jelly; }
+      }
+      bone core {
+        cube left { at = (-4u, 5u, -5.5u); size = (2u, 3u, 1u); surface = skin.eye; }
+        cube right { at = (2u, 5u, -5.5u); size = (2u, 3u, 1u); surface = skin.eye; }
+      }
+      bone crest {
+        cube spike { at = (-2u, 11u, -1u); size = (2u, 4u, 2u); surface = skin.shard; }
+        cube bud { at = (1u, 9u, 0u); size = (2u, 4u, 2u); surface = skin.shard; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.SlimeSkeleton;
+  motions = [
+    compress = move.compress, jump = move.jump, land = move.land,
+    charge = move.charge, split = move.split
+  ];
+  use crystal : Crystal { frame = rig.SlimeRig; skin = Glass; }
+}

@@ -220,6 +220,52 @@ Bevy에서는 `ashfoxTravel`을 `ashfox_bevy::animation::TravelCurve`로 읽고 
 
 더 작은 세트가 필요하면 리그가 호환되는 모델에 필요한 모션 모듈만 가져온 뒤 `motions`에 사용할 동작을 지정하세요. 두 동작이 같은 모션을 쓰더라도 내보내는 트랙은 하나입니다.
 
+### 슬라임, 버섯, 네발동물의 지면 접촉 맞추기
+
+`std/asset/` 아래의 `creature/timber_wolf`와 아래 예제에서 쓰는 `creature/classic/` 모델 네 개를 선택합니다. 파일 이름에서 확장자를 뺀 값을 게임 팩 ID로 사용합니다. 장비는 필요 없습니다. Three.js를 `THREE`로 가져오고 런타임과 월드를 준비한 후 평평하고 장애물이 없는 곳에서 예제를 실행합니다. 곰의 발바닥은 모델 원점보다 0.1단위 높으므로 호스트에서 처음에 한 번 높이를 맞춥니다. 실제 게임에서는 매 이동량에 충돌 판정을 적용하고 런타임에서 프레임당 한 번씩 갱신합니다.
+
+```js
+const inputs = [
+  ['shard_slime', ['compress', 'jump', 'land', 'charge', 'split']],
+  ['dusk_cap', ['shake', 'spores', 'burrow', 'emerge']],
+  ['timber_wolf', ['gallop', 'pounce', 'bite']],
+  ['frost_bear', ['gallop', 'pounce', 'bite', 'swipe']],
+  ['bay_courser', ['gallop', 'pounce']],
+];
+const trace = [];
+for (const [id, actions] of inputs) {
+  const actor = await runtime.spawn(id, { world });
+  if (id === 'frost_bear') actor.root.position.y = -0.1 / 16;
+  actor.onCue('*', ({ name, time, cue, reason, worldPosition }) => {
+    trace.push({ id, name, time, edge: cue.edge, reason, worldPosition });
+    if (name === 'hide' || name === 'show') actor.root.visible = name === 'show';
+  });
+  for (const action of actions) {
+    const timeScale = id === 'frost_bear' ? 0.8 : id === 'bay_courser' ? 1.1 : 1;
+    const travel = ['jump', 'charge', 'gallop', 'pounce'].includes(action)
+      ? {
+          mode: 'extract',
+          consume({ translation }) {
+            const step = new THREE.Vector3(...translation);
+            actor.root.position.add(step.applyQuaternion(actor.root.quaternion));
+          },
+        }
+      : undefined;
+    const playing = actor.play(action, { layer: 'full', transitionDuration: 0, timeScale, travel });
+    const duration = (action === 'gallop' ? 0.5 : playing.getClip().duration) / timeScale;
+    const frames = Math.ceil(duration * 60);
+    for (let i = 0; i < frames; i++) actor.update(duration / frames);
+  }
+  actor.dispose();
+}
+```
+
+시간은 클립 기준 초 단위입니다. 이동 전에 목표를 향해 몸을 돌립니다. `cancel_window`가 열려 입력을 받을 수 있는 경우 외에는 전신 동작이 끝날 때까지 기다립니다. 강제로 중단할 때는 중단 신호를 받아 진행 중인 공격이나 방출을 끝냅니다. 피해 판정과 접촉음, 개체 생성은 호스트가 담당합니다.
+
+- **수정 슬라임** — `compress`의 마지막 자세를 유지합니다. 그 자세에서 `jump`를 재생한 후 `touchdown` 시점(0.60초, 앞으로 1미터)에 `land`를 시작합니다. 충돌 판정으로 확정한 위치를 유지합니다. `charge` 중에는 움직이는 몸 앞쪽에서 `ram`을 판정합니다. `split` 재생 0.70초에 `separate`가 오면 전달된 바닥 위치 양옆에 자식 두 마리를 생성하고 부모를 제거합니다.
+- **황혼 버섯** — `vent_ready`까지 갓을 흔든 후 `spores` 구간(0.40~0.667초)에 움직이는 `cap_apex`에서 포자를 방출합니다. 땅을 팔 때 `dig`가 오고 갓 꼭대기가 땅속으로 들어가면 `hide`가 옵니다. 숨어 있는 동안에도 계속 갱신합니다. 솟아오를 때는 0.10초에 `show`, 0.633초에 `plant`가 옵니다.
+- **늑대, 곰, 말** — 질주할 때 왼쪽 뒷발, 오른쪽 뒷발, 왼쪽 앞발, 오른쪽 앞발 순으로 착지합니다. 체형별로 추출된 보폭을 사용합니다. 공통 도약 동작(`pounce`)은 0.30초에 뛰어올라 1.5미터 이동한 후 0.90초에 네 발로 착지합니다. 늑대와 곰은 `fangs` 구간에 코가 지나간 범위를, 곰은 `rake` 구간에 오른쪽 앞발이 지나간 범위를 판정합니다. 말은 두 공격 모두 사용하지 않습니다. 질주에는 지면을 스치는 `pawstep` 소리가 있습니다. 공격이 빗나가도 뛰어오를 때 `pounce_leap`, 턱을 닫을 때 `bite_snap`이 재생됩니다.
+
 ### 베기를 잇고 받아치기
 
 `std/asset/folk/melee/` 아래의 모델을 게임 팩 항목으로 고르세요. 예제의 애셋 ID는 각 파일 이름입니다. 일부 동작만 배포하려면 `motions`에 더 짧은 목록을 지정하세요. 서서 하는 동작은 상체 클립과 체중을 옮기는 기본 레이어 클립을 함께 재생합니다. 이동 중에는 기본 레이어에 걸음을 그대로 두고 사거리를 다시 확인하세요. 전신 동작은 단독으로 시작합니다.
