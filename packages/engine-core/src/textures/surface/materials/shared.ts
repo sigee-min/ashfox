@@ -51,8 +51,8 @@ export interface MaterialContext {
   readonly surfaceMaterial?: string;
   readonly masonryCap?: boolean;
   readonly reliefDepthM?: number;
-  readonly metallic?: number;
-  readonly profile?: BoundMaterialProfile;
+
+  readonly profile: BoundMaterialProfile;
 }
 
 type MaterialSymmetryPolicy = 'neutral' | 'masonry' | 'directional';
@@ -250,17 +250,16 @@ const SURFACE_CLASS_TO_MATERIAL_ID: Readonly<Record<string, ArtDirectionMaterial
   foliage: 'terrain_meadow',
 };
 
-const findPrimaryKernel = (layers: readonly PolicyLayerInput[]): string | undefined => {
-  let best: PolicyLayerInput | undefined;
-  for (let i = 0; i < layers.length; i += 1) {
+export const primaryLayer = (layers: readonly PolicyLayerInput[]) => {
+  let best = -1;
+  for (let i = 0; i < layers.length; i++) {
     const l = layers[i]!;
     if (l.amount <= 0) continue;
-    if (l.kernel === 'masonry_bevel') return 'masonry_bevel';
-    if (l.kernel === 'plank_grain') return 'plank_grain';
-    if (l.kernel === 'bevel_frame') return 'bevel_frame';
-    if (!best || l.amount > best.amount) best = l;
+    if (['masonry_bevel', 'plank_grain', 'bevel_frame', 'turf', 'ripples'].includes(l.kernel))
+      return i;
+    if (best < 0 || l.amount > layers[best]!.amount) best = i;
   }
-  return best?.kernel;
+  return best;
 };
 
 const KERNEL_TO_MATERIAL_ID: Readonly<Record<string, ArtDirectionMaterialId>> = {
@@ -322,7 +321,7 @@ export const resolveCanonicalMaterialId = (
       return 'wood_bark';
     }
     if (base === 'wall_stone') {
-      const k = findPrimaryKernel(layers);
+      const k = layers[primaryLayer(layers)]?.kernel;
       if (k === 'tiles' || k === 'strata' || k === 'voronoi' || k === 'cracks') {
         return resolveKernelMaterialId(layers, k, colors, surfaceMaterial);
       }
@@ -330,15 +329,7 @@ export const resolveCanonicalMaterialId = (
     return base;
   }
   if (metallic >= 0.5) return 'metal_iron';
-  return resolveKernelMaterialId(layers, findPrimaryKernel(layers), colors);
-};
-
-/** Returns the prebound profile on `ctx`, or resolves it from `ctx`'s semantic material ID. */
-export const resolveBoundProfile = (ctx: MaterialContext): BoundMaterialProfile => {
-  if (ctx.profile) return ctx.profile;
-  return bindMaterialProfile(
-    resolveCanonicalMaterialId([], ctx.colors, ctx.metallic ?? 0, ctx.surfaceMaterial),
-  );
+  return resolveKernelMaterialId(layers, layers[primaryLayer(layers)]?.kernel, colors);
 };
 
 /**
@@ -530,7 +521,6 @@ interface RampMeta {
   readonly isNeutralMultiplier: boolean;
   readonly isNaturalStone: boolean;
   readonly isWarmClay: boolean;
-  readonly mossTint: LinearTriple;
 }
 
 const rampMetaCache = new WeakMap<readonly LinearTriple[], RampMeta>();
@@ -558,9 +548,6 @@ const clampRgb = (r: number, g: number, b: number): LinearTriple => [
   clamp01(g),
   clamp01(b),
 ];
-
-export const scaleRgb = (c: LinearTriple, s: number): LinearTriple =>
-  clampRgb(c[0] * s, c[1] * s, c[2] * s);
 
 export const shiftRgbWarmth = (c: LinearTriple, warm: number, value: number): LinearTriple =>
   clampRgb(
@@ -598,10 +585,7 @@ export const getRampMeta = (colors: readonly LinearTriple[]): RampMeta => {
     const sat = hi <= 1e-5 ? 1 : (hi - lo) / hi;
     const isNaturalStone = !isNeutralMultiplier && hi > 1e-5 && sat < 0.34 && rgbLuma(mid) < 0.55;
     const isWarmClay = mid[0] > mid[1] * 1.4 && mid[0] > mid[2] * 1.65;
-    const dark = colors[0]!;
-    const base = Math.max(0.025, rgbLuma(dark) * 0.9);
-    const mossTint = clampRgb(base * 0.72, base * 1.18, base * 0.56);
-    meta = { isNeutralMultiplier, isNaturalStone, isWarmClay, mossTint };
+    meta = { isNeutralMultiplier, isNaturalStone, isWarmClay };
     rampMetaCache.set(colors, meta);
   }
   lastRampColors = colors;

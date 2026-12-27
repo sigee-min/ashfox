@@ -8,7 +8,6 @@ import {
   microSignalHeightDelta,
   microWear,
   mineralAggregate,
-  resolveBoundProfile,
   sampleMicroRelief,
   sampleRamp,
   shiftRgbWarmth,
@@ -52,10 +51,10 @@ export const compose = (
   geometry: (u: number, v: number) => Geometry,
 ) => {
   const { colors, quantizeSteps, seed, size, noiseScale } = ctx;
-  const profile = resolveBoundProfile(ctx);
+  const { profile } = ctx;
   const meta = getRampMeta(colors);
   const joint = colors[0]!;
-  return (u: number, v: number): MaterialSample => {
+  return (u: number, v: number, delta = 0): MaterialSample => {
     const g = geometry(u, v);
     const micro = sampleMicroRelief(u, v, seed, size, profile, c4, noiseScale);
     const relief = microSignalHeightDelta(micro, profile, ctx.reliefDepthM);
@@ -78,7 +77,7 @@ export const compose = (
     const reliefFace =
       g.elevation + slope * response.rise + unit * 0.05 + aggregate * 0.05 + wear * 0.04 + relief;
     const height = clamp01(
-      lerp((g.floor ?? 0.055) + relief * 0.5, Math.min(0.945, reliefFace), face),
+      lerp((g.floor ?? 0.055) + relief * 0.5, Math.min(0.945, reliefFace), face) + delta,
     );
     const tone = sampleRamp(
       colors,
@@ -89,25 +88,26 @@ export const compose = (
           unit * response.variation +
           aggregate * 0.1 +
           wear * 0.06 +
-          micro * 0.03,
+          delta * 0.35,
       ),
       quantizeSteps,
     );
-    const value = 1 + unit * 0.07 + aggregate * 0.04 + wear * 0.03 + micro * 0.02 + rim * 0.05;
+    const value = 1 + unit * 0.07 + aggregate * 0.04 + wear * 0.03 + delta * 0.3 + rim * 0.05;
     const rgb = shiftRgbWarmth(tone, (g.grain ?? 0) * 0.14, value);
     const grout = (1 - face) * response.joint;
+    const mortar = 1 + 0.045 * aggregate + 0.03 * wear + delta * 0.25;
     const metal = g.metal ?? 0;
     const color = finalizeRgb(
-      lerp(lerp(rgb[0], joint[0], grout), 0.075, metal),
-      lerp(lerp(rgb[1], joint[1], grout), 0.08, metal),
-      lerp(lerp(rgb[2], joint[2], grout), 0.09, metal),
+      lerp(lerp(rgb[0], joint[0] * mortar, grout), 0.075, metal),
+      lerp(lerp(rgb[1], joint[1] * mortar, grout), 0.08, metal),
+      lerp(lerp(rgb[2], joint[2] * mortar, grout), 0.09, metal),
       meta.isNeutralMultiplier,
       quantizeSteps,
     );
     const rough = calibrateMicroRoughness(
       profile,
       micro,
-      -unit * 0.028 - wear * 0.02 + (0.25 - rim) * 0.025,
+      -delta * 0.05 - unit * 0.028 - wear * 0.02 + (0.25 - rim) * 0.025,
     );
     return {
       height,

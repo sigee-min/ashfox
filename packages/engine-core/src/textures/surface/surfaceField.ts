@@ -20,7 +20,6 @@ import {
   quantizeRgb,
   resolveCanonicalMaterialId,
   sampleMicroRelief,
-  scaleRgb,
   sampleRamp,
   type BoundMaterialProfile,
   type MaterialSample,
@@ -29,7 +28,7 @@ import {
 
 type Recipe = RecordEntry<'surface_texture'>['value'];
 type RawLayer = Recipe['layers'][number];
-type Layer = Omit<RawLayer, 'bevel' | 'fracture_density' | 'nails'> &
+export type Layer = Omit<RawLayer, 'bevel' | 'fracture_density' | 'nails'> &
   Partial<Pick<RawLayer, 'bevel' | 'fracture_density' | 'nails'>>;
 type RecipeInput = Omit<Recipe, 'layers' | 'source' | 'maps'> & {
   readonly layers: readonly Layer[];
@@ -65,86 +64,6 @@ const joints2 = (x: number, y: number, widthX: number, widthY: number, depth: nu
 const jointFaceMask = (x: number, y: number, widthX: number, widthY: number) =>
   smoothstep(0, 1, Math.min(edge(x) / Math.max(1e-4, widthX), edge(y) / Math.max(1e-4, widthY)));
 
-const sampleTurfLeaflets = (
-  u: number,
-  v: number,
-  cells: number,
-  bladeWidthTile: number,
-  phase: number,
-  seed: number,
-): number => {
-  const gx = u * cells;
-  const gy = v * cells;
-  const cx0 = Math.floor(gx);
-  const cy0 = Math.floor(gy);
-  const widthFloor = Math.max(0.055, bladeWidthTile * cells * 0.42);
-  let best = 0;
-  for (let k = 0; k < 2; k += 1) {
-    const ks = seed + k * 577;
-    for (let oy = -1; oy <= 1; oy += 1) {
-      const ry = cy0 + oy;
-      const iy = wrapIdx(ry, cells);
-      for (let ox = -1; ox <= 1; ox += 1) {
-        const rx = cx0 + ox;
-        const ix = wrapIdx(rx, cells);
-        const px = rx + 0.5 + (hash2d(ix, iy, ks) - 0.5) * 0.88;
-        const py = ry + 0.5 + (hash2d(ix, iy, ks + 19) - 0.5) * 0.88;
-        const angle = (hash2d(ix, iy, ks + 37) + phase) * Math.PI * 2;
-        const ca = Math.cos(angle);
-        const sa = Math.sin(angle);
-        const dx = gx - px;
-        const dy = gy - py;
-        const halfLen = 0.28 + 0.22 * hash2d(ix, iy, ks + 61);
-        const along = dx * ca + dy * sa;
-        if (Math.abs(along) > halfLen) continue;
-        const t = along / halfLen;
-        const curve = (hash2d(ix, iy, ks + 97) - 0.5) * 0.55;
-        const perp = -dx * sa + dy * ca - curve * (t * t - 0.35) * halfLen;
-        const halfW = widthFloor * (0.68 + 0.5 * hash2d(ix, iy, ks + 79));
-        const wAt =
-          halfW *
-          smoothstep(-1.02, -0.35, t) *
-          smoothstep(1.02, 0.18, t) *
-          (1 - 0.22 * (t + 1) * 0.5);
-        if (wAt <= 1e-4 || Math.abs(perp) >= wAt) continue;
-        const lat = perp / wAt;
-        const arch = Math.sqrt(Math.max(0, 1 - lat * lat));
-        const prof = 0.35 + 0.65 * (t + 1) * 0.5;
-        const peak = 0.6 + 0.28 * hash2d(ix, iy, ks + 127);
-        const leafH = peak * prof * (0.28 + 0.72 * arch);
-        if (leafH > best) best = leafH;
-      }
-    }
-  }
-  return best;
-};
-
-const sampleTurfField = (
-  u: number,
-  v: number,
-  scale: number,
-  bladeWidthTile: number,
-  phase: number,
-  seed: number,
-): number => {
-  const fu = fract(u);
-  const fv = fract(v);
-  const cells = Math.max(8, Math.round(scale));
-  const fineCells = cells * 2;
-  const matMid = periodicFbm2(fu, fv, cells, cells, 2, seed + 131);
-  const matFine = periodicFbm2(fu, fv, fineCells, fineCells, 2, seed + 257);
-  const tuftMid = periodicVoronoi2(fu, fv, cells, cells, 0.92, seed + 53);
-  const tuftFine = periodicVoronoi2(fu, fv, fineCells, fineCells, 0.94, seed + 173);
-  const crownMid = (1 - clamp01(tuftMid.f1 * 1.45)) * (0.42 + 0.58 * tuftMid.cellHash);
-  const crownFine = (1 - clamp01(tuftFine.f1 * 1.4)) * (0.38 + 0.62 * tuftFine.cellHash);
-  const thatch = 0.1 + 0.07 * matMid + 0.09 * matFine + 0.12 * crownMid + 0.1 * crownFine;
-  const leafletCells = Math.max(8, Math.round(scale * 1.15));
-  const leaflets = sampleTurfLeaflets(fu, fv, leafletCells, bladeWidthTile, phase, seed);
-  // Crisp raised isotropic leaflets over a lower multi-scale thatch bed for clear cavity AO.
-  const combined = Math.max(thatch, leaflets * 0.94 + 0.06 * matFine);
-  return Math.max(0.16, Math.min(0.84, combined));
-};
-
 const overhangLipY = (u: number, lip: number, amplitude: number, seed: number): number => {
   const fu = fract(u);
   const p1 = (seed % 97) * 0.0647;
@@ -157,79 +76,6 @@ const overhangLipY = (u: number, lip: number, amplitude: number, seed: number): 
   const jitter = (periodicFbm2(fu, 0.25, 12, 2, 2, seed + 211) - 0.5) * 0.7;
   const offset = Math.max(-1, Math.min(1, waveSum * 0.72 + jitter * 0.45));
   return lip + amplitude * offset;
-};
-
-const sampleBevelFrame = (
-  u: number,
-  v: number,
-  border: number,
-  recess: number,
-  grooveWidthTile: number,
-  jointDepth: number,
-  scale: number,
-): number => {
-  const dx = Math.min(fract(u), 1 - fract(u));
-  const dy = Math.min(fract(v), 1 - fract(v));
-  const d = Math.min(dx, dy);
-  const gw = Math.max(0.004, grooveWidthTile);
-  const outerBevel = Math.min(border * 0.3, 0.045);
-  const innerBevel = Math.min(border * 0.32, 0.048);
-  const outerRise = smoothstep(gw * 0.35, outerBevel, d);
-  const innerDrop = smoothstep(border - innerBevel, border, d);
-  const innerBase = Math.max(0.24, 0.54 - recess * 0.55);
-  let h = lerp(0.18, 0.88, outerRise) * (1 - innerDrop) + innerBase * innerDrop;
-  const inFrame = d > outerBevel * 0.5 && d < border - gw * 0.5 ? 1 : 0;
-  const miter = inFrame * (1 - smoothstep(0, gw * 1.1, Math.abs(dx - dy)));
-  const frameGroove = 1 - smoothstep(0, gw * 1.25, Math.abs(d - border));
-  h -= miter * jointDepth * 0.2 + frameGroove * jointDepth * 0.26;
-  if (scale >= 2) {
-    const innerD = border + Math.min(0.11, (0.5 - border) * 0.34);
-    const innerGroove = 1 - smoothstep(0, gw * 1.1, Math.abs(d - innerD));
-    h -= innerGroove * jointDepth * 0.22;
-    if (d > innerD) h -= 0.05 * smoothstep(innerD, innerD + gw * 1.5, d);
-  }
-  if (scale >= 3 && inFrame) {
-    const centerTick = 1 - smoothstep(0, gw * 0.9, Math.min(Math.abs(u - 0.5), Math.abs(v - 0.5)));
-    h -= centerTick * jointDepth * 0.16;
-  }
-  return Math.max(0.04, Math.min(0.96, h));
-};
-
-const sampleMasonryBevel = (
-  u: number,
-  v: number,
-  cols: number,
-  rows: number,
-  stagger: number,
-  jointDepth: number,
-  bevel: number,
-  widthX: number,
-  widthY: number,
-  seed: number,
-): number => {
-  const yShift = v * rows;
-  const rowIdx = wrapIdx(Math.floor(yShift), rows);
-  const xShift = u * cols + 0.25 + stagger * (rowIdx % 2);
-  const colIdx = wrapIdx(Math.floor(xShift), cols);
-  const lx = fract(xShift) - 0.5;
-  const ly = fract(yShift) - 0.5;
-  const edgeX = edge(xShift);
-  const edgeY = edge(yShift);
-  const mX = smoothstep(0, Math.max(1e-4, widthX), edgeX);
-  const mY = smoothstep(0, Math.max(1e-4, widthY), edgeY);
-  const mortarMask = Math.min(mX, mY);
-  const bSpanX = Math.max(widthX + 0.01, bevel);
-  const bSpanY = Math.max(widthY + 0.01, bevel * (rows / Math.max(1, cols)));
-  const bevX = smoothstep(widthX, bSpanX, edgeX);
-  const bevY = smoothstep(widthY, bSpanY, edgeY);
-  const chamfer = Math.pow(Math.min(bevX, bevY), 0.85);
-  const blockH = (hash2d(colIdx, rowIdx, seed + 41) - 0.5) * 0.1;
-  const tiltX = (hash2d(colIdx, rowIdx, seed + 109) - 0.5) * 0.05 * lx;
-  const tiltY = (hash2d(colIdx, rowIdx, seed + 173) - 0.5) * 0.05 * ly;
-  const wear = (periodicFbm2(u, v, cols * 3, rows * 3, 2, seed + 239) - 0.5) * 0.07;
-  const mortarFloor = Math.max(0.02, 0.2 - jointDepth * 0.28);
-  const faceHeight = 0.44 + 0.24 * chamfer + blockH + tiltX + tiltY + wear;
-  return clamp01(lerp(mortarFloor + wear * 0.3, faceHeight, mortarMask));
 };
 
 const sampleMicroFracture = (
@@ -258,57 +104,13 @@ const sampleMicroFracture = (
   return clamp01(0.5 - crack * depth * 0.68);
 };
 
-const samplePlankGrain = (
-  u: number,
-  v: number,
-  rows: number,
-  stagger: number,
-  depth: number,
-  width: number,
-  nails: boolean,
-  seed: number,
-): number => {
-  const rCount = Math.max(1, Math.round(rows));
-  const y = v * rCount;
-  const rowIdx = wrapIdx(Math.floor(y), rCount);
-  const buttOffset = (rowIdx % 2) * stagger + hash2d(0, rowIdx, seed + 13) * 0.35;
-  const x = u + buttOffset;
-  const plankCol = wrapIdx(Math.floor(x), 1);
-  const distLong = edge(y);
-  const distButt = edge(x);
-  const wx = Math.max(1e-4, width / rCount);
-  const wy = Math.max(1e-4, width);
-  const seamLong = smoothstep(0, wy, distLong);
-  const seamButt = smoothstep(0, wx, distButt);
-  const seamMask = Math.min(seamLong, seamButt);
-  const bevelLong = smoothstep(wy, wy + 0.09, distLong);
-  const bevelButt = smoothstep(wx, wx + 0.035, distButt);
-  const chamfer = Math.min(bevelLong, bevelButt);
-  const rowSeed = seed + rowIdx * 97 + plankCol * 31;
-  const ringWarp = periodicFbm2(u, v, 2, rCount * 3, 2, rowSeed + 19) * 0.35;
-  const ringPhase = (y * 3.8 + ringWarp * 4.5 + hash2d(plankCol, rowIdx, seed + 53)) % 1;
-  const rings = 0.5 + 0.5 * Math.sin(ringPhase * Math.PI * 2);
-  const fibers = periodicFbm2(u, v, 3, rCount * 14, 2, rowSeed + 71);
-  const shift = (hash2d(plankCol, rowIdx, seed + 59) - 0.5) * 0.09;
-  const woodFace = 0.46 + 0.16 * chamfer + shift + (rings - 0.5) * 0.05 + (fibers - 0.5) * 0.06;
-  let h = lerp(Math.max(0.11, 0.26 - depth * 0.25), woodFace, seamMask);
-  if (nails && seamMask > 0.6) {
-    const ux = fract(x);
-    const vy = fract(y);
-    const nearLeft = Math.abs(ux - 0.055);
-    const nearRight = Math.abs(ux - 0.945);
-    const dxNail = Math.min(nearLeft, nearRight);
-    for (const ny of [0.27, 0.73] as const) {
-      const dNail = Math.hypot(dxNail * rCount * 0.85, (vy - ny) * 0.85);
-      const recess = 1 - smoothstep(0.025, 0.062, dNail);
-      const head = 1 - smoothstep(0.012, 0.032, dNail);
-      h = h - recess * 0.18 + head * 0.09;
-    }
-  }
-  return clamp01(h);
-};
-
-export const surfaceKernels: Record<Layer['kernel'], Kernel> = {
+export const surfaceKernels: Record<
+  Exclude<
+    Layer['kernel'],
+    'plank_grain' | 'masonry_bevel' | 'bevel_frame' | 'turf' | 'overhang' | 'ripples'
+  >,
+  Kernel
+> = {
   fbm:
     ({ scale: s, octaves }, seed) =>
     (u, v) =>
@@ -378,14 +180,6 @@ export const surfaceKernels: Record<Layer['kernel'], Kernel> = {
     ({ scale: s }, seed) =>
     (u, v) =>
       periodicFbm2(u, v, s * 6, s, 3, seed),
-  ripples: ({ scale: s }, seed) => {
-    const f = Math.max(2, Math.round(s));
-    return (u, v) => {
-      const fbm = periodicFbm2(u, v, f, f, 3, seed);
-      const grain = 1 - clamp01(periodicVoronoi2(u, v, f * 2, f * 2, 0.9, seed + 47).f1);
-      return clamp01(fbm * 0.72 + grain * 0.28);
-    };
-  },
   stripes:
     ({ scale: s, pattern, phase }, _seed, w) =>
     (u, v) => {
@@ -399,42 +193,10 @@ export const surfaceKernels: Record<Layer['kernel'], Kernel> = {
     ({ scale: s }, seed) =>
     (u, v) =>
       smoothstep(0.3, 0.7, periodicFbm2(u, v, s, s, 3, seed)),
-  turf:
-    ({ scale: s, phase }, seed, w) =>
-    (u, v) =>
-      sampleTurfField(u, v, s, w / s, phase, seed),
-  overhang:
-    ({ scale: s, lip = 0.22, amplitude = 0.08 }, seed) =>
-    (u, v) => {
-      const lipY = overhangLipY(u, lip, amplitude, seed);
-      const mask = 1 - smoothstep(lipY - 0.01, lipY + 0.01, v);
-      const strand = periodicFbm2(fract(u), v, Math.max(8, s * 2), 2, 2, seed + 17);
-      return clamp01(mask * (0.65 + 0.35 * strand));
-    },
-  bevel_frame:
-    ({ scale: s, border = 0.14, recess = 0.42, joint_depth: depth }, _seed, w) =>
-    (u, v) =>
-      sampleBevelFrame(u, v, border, recess, w / s, depth, s),
-  masonry_bevel: (
-    { scale: s, rows = 2 * s, stagger = 0.5, joint_depth: depth, bevel = 0.08 },
-    seed,
-    w,
-  ) => {
-    const cols = Math.max(1, Math.round(s));
-    const rowCount = Math.max(1, Math.round(rows));
-    const widthX = w * (cols / rowCount);
-    const widthY = w;
-    return (u, v) =>
-      sampleMasonryBevel(u, v, cols, rowCount, stagger, depth, bevel, widthX, widthY, seed);
-  },
   micro_fracture:
     ({ scale: s, fracture_density = 0.35, joint_depth: depth }, seed, w) =>
     (u, v) =>
       sampleMicroFracture(u, v, Math.max(1, Math.round(s)), fracture_density, depth, w, seed),
-  plank_grain:
-    ({ scale: s, stagger = 0.5, joint_depth: depth, nails = true }, seed, w) =>
-    (u, v) =>
-      samplePlankGrain(u, v, s, stagger, depth, w, nails, seed),
 };
 
 // Ease high-frequency displacements into the periodic boundary. Match the
@@ -597,15 +359,15 @@ const weightedField = (
 ): Field => {
   const entries = indices.map((idx) => {
     const layer = layers[idx]!;
-    const unitScale =
-      layer.kernel === 'bricks' || layer.kernel === 'masonry_bevel'
-        ? (layer.rows ?? 2 * layer.scale)
-        : layer.scale;
+    const kernel = layer.kernel;
+    if (!(kernel in surfaceKernels))
+      throw new RangeError(`Cannot combine multiple structural patterns including ${kernel}`);
+    const unitScale = kernel === 'bricks' ? (layer.rows ?? 2 * layer.scale) : layer.scale;
     const w = (layer.width * unitScale) / size;
     const layerSeed = seed + idx * 103;
     const field =
       (c4 ? buildC4LayerField(layer, layerSeed, w) : null) ??
-      surfaceKernels[layer.kernel](layer, layerSeed, w);
+      surfaceKernels[kernel as keyof typeof surfaceKernels](layer, layerSeed, w);
     return {
       weight: layer.amount,
       isNoise: NOISE_KERNELS.has(layer.kernel),
@@ -697,7 +459,7 @@ const compileStructuredWithControls = (
   }
   const residualWeight = compiled.residualIndices.reduce((sum, i) => sum + layers[i]!.amount, 0);
   const blend = residualWeight / totalWeight;
-  const c4 = ctx.masonryCap || classifyMaterialSymmetry(layers, ctx.surfaceMaterial) === 'neutral';
+  const { c4 } = compiled;
   const residualField = weightedField(
     layers,
     compiled.residualIndices,
@@ -707,14 +469,8 @@ const compileStructuredWithControls = (
     c4,
   );
   return (u, v) => {
-    const raw = compiled.sample(u, v);
     const delta = (residualField(u, v) - 0.5) * blend;
-    const blended: MaterialSample = {
-      height: clamp01(raw.height + delta),
-      rgb: quantizeRgb(scaleRgb(raw.rgb, 1 + delta * 0.3), ctx.quantizeSteps),
-      roughness: raw.roughness,
-    };
-    return applySurfaceControls(blended, controls);
+    return applySurfaceControls(compiled.sample(u, v, delta), controls);
   };
 };
 
@@ -906,7 +662,7 @@ export const surfaceSampler = (
     surfaceMaterial,
     masonryCap,
     reliefDepthM: recipe.relief,
-    metallic: recipe.metallic,
+
     profile,
   };
 
