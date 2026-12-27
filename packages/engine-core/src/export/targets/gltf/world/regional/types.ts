@@ -101,11 +101,13 @@ export interface RegionalContext {
 }
 
 export const NO_WATER = -32768;
+/** One block of surface covers soil and rock on both brick and mesh sides. */
+export const LIP_TICKS = 2;
 
 /** `empty`: a column of a parent outside the world. */
 export const COLUMN_FLAG = {
   paved: 1,
-  /** Some adjacent ground differs by more than one half-block per block. */
+  /** A fine step exposes material below its surface block. */
   steep: 2,
   bridge: 4,
   empty: 8,

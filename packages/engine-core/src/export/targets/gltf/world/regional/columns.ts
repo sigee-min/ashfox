@@ -4,7 +4,7 @@
  */
 import { LIGHT_SOLID, lightFace } from '../../../../../lighting/voxelLight';
 import { combine, FULL, NO_SPANS, type Stack } from './spans';
-import { COLUMN_FLAG, NO_WATER } from './types';
+import { COLUMN_FLAG, LIP_TICKS, NO_WATER } from './types';
 import type { Columns, Light, Placement, Solid } from './types';
 
 /** A prop no higher than this, in ticks, does not count in the columns. */
@@ -98,7 +98,7 @@ export const coreOf = (columns: Columns): Columns => {
     copyRun(columns, row, core, z * side, side);
     for (let x = 0; x < side; x += 1) {
       const at = row + x;
-      if (offsets.some((d) => Math.abs(ground[at]! - ground[at + d]!) > 1)) {
+      if (offsets.some((d) => Math.abs(ground[at]! - ground[at + d]!) > LIP_TICKS)) {
         const i = z * side + x;
         core.flags[i] = core.flags[i]! | COLUMN_FLAG.steep;
       }

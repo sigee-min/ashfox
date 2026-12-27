@@ -10,12 +10,10 @@ import { CLASSES } from './bake';
 import { columnAt } from './columns';
 import { lightClass, maxRunOf, solidFace, waterFace } from './faces';
 import type { TileMesh } from './faces';
-import { COLUMN_FLAG, NO_WATER } from './types';
+import { COLUMN_FLAG, LIP_TICKS, NO_WATER } from './types';
 import type { RegionalSide } from '../../../../../../../library/sdk/spec/regionalIndex';
 import type { Columns } from './types';
 
-/** Height in ticks of the face of the top block, which shows the side of its surface. */
-const LIP_TICKS = 2;
 /** Light left at the foot of a wall that meets ground. */
 const FOOT_SHADE = 0.8;
 const NONE: readonly number[] = [];
@@ -108,7 +106,7 @@ const coverOf = (columns: Columns, at: number): Range | null => {
 const bandsOf = (mesh: TileMesh, columns: Columns, at: number, steps: boolean): Band[] => {
   const { floorTick, soilDepthTicks, cell } = mesh.spec;
   const ground = columns.ground[at]!;
-  const lip = ground - (steps ? cell : LIP_TICKS);
+  const lip = ground - LIP_TICKS * (steps ? cell : 1);
   const soil = lip - soilDepthTicks;
   const bands: Band[] = [
     { low: floorTick, high: Math.min(ground, soil), layer: columns.rock[at]! },
@@ -157,7 +155,7 @@ const sideOf = (mesh: TileMesh, columns: Columns, x: number, z: number, side: Si
   }
   const shown: number[] = [];
   const under: number[] = [];
-  // One walkable rise per block can collapse into a single drop. Keep an isolated
+  // Surface-only rises can collapse into one drop. Keep an isolated
   // half-step's lip, and never stretch the surface through a real cliff.
   const steps =
     inside &&

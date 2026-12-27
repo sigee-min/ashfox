@@ -1,7 +1,14 @@
 import { sha256Digest } from '../../../../../provenance/digest';
 import type { LocalVolume } from './volume';
 import { columnAt, turned } from './columns';
-import type { Columns, LeafInput, Placement, RegionalContext, Sidecar } from './types';
+import {
+  LIP_TICKS,
+  type Columns,
+  type LeafInput,
+  type Placement,
+  type RegionalContext,
+  type Sidecar,
+} from './types';
 import { voxelSection, type CellState, type CellBox } from './voxelSection';
 
 function transform(p: Placement, originY: number) {
@@ -104,9 +111,9 @@ export function voxelTerrain(
       const height = view.ground[i]!;
       if (height <= floor) continue;
       const layer = (tick: number) =>
-        tick >= height - 2
+        tick >= height - LIP_TICKS
           ? view.lip[i]!
-          : tick >= height - 2 - ground.soilDepthTicks
+          : tick >= height - LIP_TICKS - ground.soilDepthTicks
             ? view.soil[i]!
             : view.rock[i]!;
       for (let y = Math.floor(floor / 2); 2 * y < height; y++) {

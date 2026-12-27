@@ -237,12 +237,13 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
   // The same grass covers half-steps down to a cliff. Only the cliff exposes subsoil.
   for (let i = 0; i < ground.length; i++) {
     const x = (i % (side + 2 * pad)) - pad;
-    ground[i] = x < 10 ? 30 - x : 10;
+    ground[i] = x < 10 ? 34 - x - Math.max(0, x - 5) : 10;
   }
   input.columns.rock.fill(context.layers.bridge);
   const slope = delivery.runRegionalJob({ kind: 'leaf', input }, context);
+  const rim = ring.rimOf(1, 0, 0);
   const parent = delivery.runRegionalJob(
-    { kind: 'parent', level: 1, x: 0, z: 0, children: Array(4).fill(slope) },
+    { kind: 'parent', level: 1, x: 0, z: 0, children: Array(4).fill(slope), rim },
     context,
   );
   const parsed = parseGlb(parent.glb);
@@ -257,6 +258,7 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
     );
   const start = pad * (side + 2 * pad) + pad;
   assert.deepEqual(layers(4), new Set([input.columns.surface[start + 3]]));
+  assert.deepEqual(layers(6), layers(4));
   assert.deepEqual(layers(10), new Set([input.columns.lip[start + 9], context.layers.bridge]));
   // A deep floor also puts the border walls beyond one integer UV span.
   const { glb } = delivery.runRegionalJob(ring.jobOf(9, 1, 1), {

@@ -21,7 +21,7 @@ import {
   type TileRange,
 } from '../../../../../compiler/world/regions';
 import { sliceOf, type TileSlice } from './leafInput';
-import { COLUMN_FLAG, type RegionalContext, type RegionalJob } from './types';
+import { COLUMN_FLAG, LIP_TICKS, type RegionalContext, type RegionalJob } from './types';
 
 /** Whether the tile `(level, x, z)` covers a finest tile of the authored bounds. */
 export const inBounds = (bounds: TileRange, level: number, x: number, z: number): boolean => {
@@ -88,7 +88,7 @@ export const exteriorOf = (plan: RegionalPlan, context: RegionalContext, reach: 
     if (level) {
       const { flags } = tile.columns;
       ground.slope.forEach((slope, at) => {
-        if (slope > 1) flags[at] = flags[at]! | COLUMN_FLAG.steep;
+        if (slope > LIP_TICKS) flags[at] = flags[at]! | COLUMN_FLAG.steep;
       });
     }
     return { ...tile, bare: true };
