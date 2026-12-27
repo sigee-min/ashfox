@@ -4,11 +4,15 @@
  * stands on a level face at its height. Await `waitForMeshoptEncoder` first.
  */
 import { MeshoptDecoder } from 'meshoptimizer';
+import { sha256ByteDigest } from '../../../../../provenance/digest';
 import { parseGlbContainer } from '../../mesh/glb';
 
 interface Glb {
   /** The one node, whose scale says how long one step of a position is. */
-  readonly nodes: readonly { readonly scale: readonly [number, number, number] }[];
+  readonly nodes: readonly {
+    readonly name: string;
+    readonly scale: readonly [number, number, number];
+  }[];
   readonly accessors: readonly {
     readonly bufferView: number;
     readonly byteOffset?: number;
@@ -289,7 +293,10 @@ export const checkRegionalGround = ({
       const tick = view.getInt16(at * 2, true);
       if (!faces.level[at]!.some(([y, up]) => up && (y === tick || (y < tick && built(at))))) {
         return {
-          fault: `lets feet stand off the ground at column ${at % side},${(at / side) | 0}`,
+          fault:
+            `lets feet stand off the ground at column ${at % side},${(at / side) | 0} ` +
+            `node=${parsed.gltf.nodes[0]!.name} tick=${tick} levels=${JSON.stringify(faces.level[at])} ` +
+            `mesh=${sha256ByteDigest(mesh)} height=${sha256ByteDigest(height)} nav=${sha256ByteDigest(nav)}`,
         };
       }
     }
