@@ -152,7 +152,7 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
             .any(|x| matches!(x, Unsup { field, .. } if *field == f))
     };
     let u = "clouds valleyMist alpenglow mieHalo";
-    assert!(u.split(' ').all(|f| h(f) == rf) && h("weather") && !h("grade"));
+    assert!(u.split(' ').all(|f| h(f) == rf) && !h("weather") && !h("grade"));
     let st = pr("w", sub("\"rain\":0,|\"rain\":1,").as_bytes(), Some(Noon)).unwrap();
     assert!((st.fog.density - n.fog.density).abs() < 1e-6 && st.sun.illuminance_lux < nl);
     assert!(pr("w", b"{}", None).unwrap().diagnostics.contains(&Missing));
@@ -553,10 +553,11 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
             let g = AshfoxWetnessState::from_plan(&p);
             let want = AshfoxWetnessState {
                 rain_intensity: rain,
+                ripple_rate: 0.,
                 ..d
             };
             p0.apply_state(&p, g, 2.0);
-            if g != want || prev.is_some_and(|x| x != g) || f(&p0) != [0.0, rain, 0.0, rain, 2.0] {
+            if g != want || prev.is_some_and(|x| x != g) || f(&p0) != [0.0, rain, 0.0, rain, 0.0] {
                 bad.push((rain, fog, g, f(&p0)));
             }
             prev = Some(g);
@@ -588,7 +589,10 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     let plan = pr("harbor", bodies("0.4", "0.1").as_bytes(), Some(Noon)).unwrap();
     let w = a.world_mut();
     w.resource_mut::<AshfoxLookRegistry>().set(plan).unwrap();
-    w.resource_mut::<AshfoxWetnessState>().rain_intensity = 1.0;
+    w.insert_resource(AshfoxWetnessState {
+        rain_intensity: 1.0,
+        ..Default::default()
+    });
     a.update();
     let w = a.world();
     let mats = w.resource::<Assets<AshfoxWaterMaterial>>();

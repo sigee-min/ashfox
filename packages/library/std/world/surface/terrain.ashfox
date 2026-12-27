@@ -50,13 +50,13 @@ module terrain {
   export design BridgeArchSurface : surface {
     tiles = [bridge_arch];
     texture = textures.bridge_arch_texture; material = brick; variation = mirror; connect = 1;
-    porosity = 0.52; puddle_affinity = 0.72;
+    porosity = 0.52;
     flags = { wet = true; snow = true; };
   }
   export design BridgeTimberSurface : surface {
     tiles = [bridge_timber];
     texture = textures.bridge_timber_texture; material = wood; variation = none;
-    porosity = 0.62; puddle_affinity = 0.45;
+    porosity = 0.62;
     flags = { wet = true; snow = true; };
   }
   export design CaveStoneSurface : surface {
@@ -82,19 +82,18 @@ module terrain {
   export design CobbleRoadSurface : surface {
     tiles = [cobble_road];
     texture = textures.cobble_road_texture; material = cobble; variation = rot4; connect = 2;
-    puddle_affinity = 0.88;
     flags = { wet = true; snow = true; };
   }
   export design ConcreteSlabSurface : surface {
     tiles = [concrete_slab];
     texture = textures.concrete_slab_texture; material = stone; variation = rot4; connect = 2; border = curb_stone;
-    porosity = 0.55; puddle_affinity = 0.78;
+    porosity = 0.55;
     flags = { wet = true; snow = true; };
   }
   export design CurbStoneSurface : surface {
     tiles = [curb_stone];
     texture = textures.curb_stone_texture; material = stone; connect = 3;
-    porosity = 0.48; puddle_affinity = 0.62;
+    porosity = 0.48;
     flags = { wet = true; snow = true; };
   }
   export design DarkBasaltSurface : surface {
@@ -224,7 +223,7 @@ module terrain {
   export design SidewalkPaverSurface : surface {
     tiles = [sidewalk_paver];
     texture = textures.sidewalk_paver_texture; material = ceramic_tile; variation = mirror; connect = 2; border = curb_stone;
-    porosity = 0.36; puddle_affinity = 0.8;
+    porosity = 0.36;
     flags = { wet = true; snow = true; };
   }
   export design SnowTopSurface : surface {

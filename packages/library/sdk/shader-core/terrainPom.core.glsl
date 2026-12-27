@@ -36,7 +36,7 @@ float ashfoxPomGrazingShadowFade(float nDotV, float nDotL) {
 
 // Canonical distant POM fade shared across terrain adapters.
 float ashfoxPomDistanceFade(float dist, float fadeStart, float fadeEnd) {
-  return 1.0 - smoothstep(fadeStart, max(fadeEnd, fadeStart + 0.001), dist);
+  return 1.0 - smoothstep(min(fadeStart, fadeEnd - 0.001), fadeEnd, dist);
 }
 
 // Bounded deep POM self-shadowing factor for recessed masonry/wood relief under low-angle light.
@@ -60,36 +60,11 @@ float ashfoxPomBacklitRim(vec3 n, vec3 viewDir, vec3 sunDir, float heightNorm, f
   return clamp(backAlign * fresnel * raisedEdge * exposed * 0.28, 0.0, 0.42);
 }
 
-// Legacy normal.a = 255 has bit 6 clear and MUST evaluate to basin potential 0.
-float ashfoxPomBasinPotential(float normalAlpha, uint surfaceFlags) {
-  return (surfaceFlags & 64u) != 0u ? clamp(normalAlpha, 0.0, 1.0) : 0.0;
-}
-
-float ashfoxSurfacePorosity(uint surfaceFlags, float fallbackPorosity) {
-  return (surfaceFlags & 64u) != 0u
-    ? float((surfaceFlags >> 7u) & 255u) / 255.0
-    : clamp(fallbackPorosity, 0.0, 1.0);
-}
-
-float ashfoxSurfacePuddleAffinity(uint surfaceFlags, float fallbackAffinity) {
-  return (surfaceFlags & 64u) != 0u
-    ? float((surfaceFlags >> 15u) & 255u) / 255.0
-    : clamp(fallbackAffinity, 0.0, 1.0);
-}
-
-// Single canonical pooled coverage from static basin potential, surface affinity/porosity,
-// runtime wetness, and puddle level. Flat or dry surfaces strictly stay 0.
-float ashfoxPooledPuddleCoverage(float basinPotential, float affinity, float porosity, float wetness, float puddleLevel, float upFacing) {
-  float w = clamp(wetness, 0.0, 1.0);
-  float lvl = clamp(puddleLevel, 0.0, 1.0);
-  float pot = clamp(basinPotential, 0.0, 1.0);
-  float aff = clamp(affinity, 0.0, 1.0);
-  if (w <= 0.001 || lvl <= 0.001 || pot <= 0.001 || aff <= 0.001) return 0.0;
-  float up = smoothstep(0.82, 0.97, upFacing);
-  float drain = 1.0 - 0.35 * clamp(porosity, 0.0, 1.0);
-  float drive = w * lvl * aff * drain;
-  float threshold = 1.0 - drive;
-  return up * w * smoothstep(threshold - 0.12, threshold + 0.12, pot);
+// The normal alpha channel measures depth below the tile's mean plane.
+float ashfoxPooledPuddleCoverage(float basin, float coverage, float porosity, float wetness, float puddleLevel, float upFacing) {
+  float level = wetness * puddleLevel * (1.0 - 0.35 * porosity);
+  if (level <= 0.0 || upFacing <= 0.82 || basin <= 0.0) return 0.0;
+  return smoothstep(0.82, 0.97, upFacing) * coverage * smoothstep(0.0, 0.12, basin + level - 1.0);
 }
 
 // Phase 2 depth-writing POM step tiers: maps base tier steps (0/6/8/16) to 0/12/20/32.

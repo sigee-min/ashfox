@@ -1,3 +1,5 @@
+import { SURFACE_RESPONSE } from './surface.ts';
+
 /** Global rain wetness state shared by every engine SDK; scalars are in [0, 1], rippleRate in Hz (>= 0). */
 export interface AshfoxWetnessState {
   readonly rainIntensity: number;
@@ -19,8 +21,7 @@ export const DEFAULT_WETNESS_STATE: AshfoxWetnessState = Object.freeze({
 export const WETNESS_TUNING = Object.freeze({
   porosityDarkening: 0.42,
   roughnessDrop: 0.65,
-  minWetRoughness: 0.04,
-  wetRoughnessFloor: 0.04,
+  wetRoughnessFloor: SURFACE_RESPONSE.wetRoughnessFloor,
   normalFlatten: 0.7,
   wetSaturationRain: 0.4,
   puddleThreshold: 0.55,

@@ -312,7 +312,7 @@ const rasterAtlas = (
       singleSurface.clear();
       source = {
         surface,
-        heightScale: 1 / desc.reliefDepthM,
+        heightScale: desc.reliefDepthM ? 1 / desc.reliefDepthM : 0,
         metallicByte: Math.round(clamp01(recipe.value.metallic) * 255),
         metallicBytes: surface.metallicMap,
         normals,

@@ -54,11 +54,11 @@ const blitSurface = (
       dst.mrRgba[di + 2] = clampByte(src.metallic[si]! * 255);
       // Alpha is height with 255 on the face: the sheet shares one depth, each tile drops by its own.
       const drop = src.reliefDepthM - src.height[si]!;
-      dst.mrRgba[di + 3] = clampByte(clamp01(1 - drop / dst.pomDepthM) * 255);
+      dst.mrRgba[di + 3] = clampByte(clamp01(dst.pomDepthM ? 1 - drop / dst.pomDepthM : 1) * 255);
       dst.normRgba[di] = packUnit(src.normals[si * 3]!);
       dst.normRgba[di + 1] = packUnit(src.normals[si * 3 + 1]!);
       dst.normRgba[di + 2] = packUnit(src.normals[si * 3 + 2]!);
-      dst.normRgba[di + 3] = 255;
+      dst.normRgba[di + 3] = clampByte(src.basinPotential[si]! * 255);
     }
   }
 };

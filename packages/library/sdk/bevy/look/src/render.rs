@@ -836,7 +836,6 @@ pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) 
         .insert_resource(LookRenderConfig {
             manage_global_ambient,
         })
-        .init_resource::<AshfoxWetnessState>()
         .init_resource::<crate::impact_lights::PointPools>()
         .init_resource::<AshfoxMaterialCache>()
         .init_resource::<AshfoxLookDiagnostics>()
@@ -1252,13 +1251,16 @@ fn sync_wet_materials(
     cache: Res<AshfoxMaterialCache>,
 ) {
     let t = time.as_ref().map_or(0.0, |t| t.elapsed_secs());
-    let wet = wetness.map_or_else(AshfoxWetnessState::default, |w| *w);
     rooms.sync(&registry, time.as_deref());
     for (ck, handle) in &cache.wet_materials {
         let Some(plan) = registry.get(ck.key()) else {
             continue;
         };
         if let Some(mut mat) = wet_materials.get_mut(handle) {
+            let wet = wetness
+                .as_deref()
+                .copied()
+                .unwrap_or_else(|| AshfoxWetnessState::from_plan(plan));
             mat.extension.params.apply_state(plan, wet, t);
             mat.extension.layers.glow_gain = plan.emissive.stage_gain;
             (mat.extension.layers.room_end, mat.extension.rooms) = rooms.binding(ck.key());
@@ -1305,7 +1307,10 @@ fn on_world_instance_ready(
     if plan.is_some() {
         stats.readiness_events += 1;
     }
-    let wet = wetness.map_or_else(AshfoxWetnessState::default, |w| *w);
+    let wet = wetness.map_or_else(
+        || plan.map(AshfoxWetnessState::from_plan).unwrap_or_default(),
+        |w| *w,
+    );
     let mut stack = vec![(ready.entity, None, false, false)];
     while let Some((entity, parent_cast, parent_no_role, parent_vegetation)) = stack.pop() {
         let Ok((

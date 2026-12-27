@@ -134,9 +134,7 @@ float testSample(float u, float v, bool blend) {
       (edge) =>
         `vec4(abs(testSample(${gf(edge - e)}, 0.43, true) - testSample(${gf(edge + e)}, 0.43, true)), max(abs(testSample(${gf(edge - 3 * e)}, 0.43, true) - testSample(${gf(edge - e)}, 0.43, true)), abs(testSample(${gf(edge + 3 * e)}, 0.43, true) - testSample(${gf(edge + e)}, 0.43, true))), abs(testSample(${gf(edge - e)}, 0.43, false) - testSample(${gf(edge + e)}, 0.43, false)), 0.0)`,
     );
-    const f32 = `${64 | (128 << 7) | (230 << 15)}u`;
     const poolProbes = [
-      `vec4(ashfoxPomBasinPotential(1.0, 0u), ashfoxPomBasinPotential(0.75, ${f32}), ashfoxSurfacePorosity(${f32}, 0.0), ashfoxSurfacePuddleAffinity(${f32}, 0.0))`,
       `vec4(ashfoxPooledPuddleCoverage(0.0, 1.0, 0.2, 1.0, 1.0, 1.0), ashfoxPooledPuddleCoverage(0.8, 0.9, 0.2, 0.0, 1.0, 1.0), ashfoxPooledPuddleCoverage(0.8, 0.9, 0.2, 0.4, 0.8, 1.0), ashfoxPooledPuddleCoverage(0.8, 0.9, 0.2, 1.0, 0.8, 1.0))`,
       `vec4(ashfoxPooledPuddleCoverage(0.8, 0.9, 0.9, 0.8, 0.8, 1.0), ashfoxPooledPuddleCoverage(0.8, 0.9, 0.1, 0.8, 0.8, 1.0), ashfoxPomGrazingShadowFade(0.05, 0.5), ashfoxPomGrazingShadowFade(0.5, 0.5))`,
       `vec4(ashfoxPomDeepShadow(0.4, 0.7, 0.2, 1.0), ashfoxPomDeepShadow(1.0, 0.0, 0.5, 1.0), ashfoxPomBacklitRim(normalize(vec3(0.0, 0.9, 0.4)), vec3(0.0, 0.1, -0.99), vec3(0.0, 0.1, 0.99), 0.92, 1.0), ashfoxPomBacklitRim(normalize(vec3(0.0, 0.9, 0.4)), vec3(0.0, 0.1, -0.99), vec3(0.0, 0.1, 0.99), 0.1, 1.0))`,
@@ -158,13 +156,11 @@ float testSample(float u, float v, bool blend) {
         label: 'sdksurface-3033-pool',
         glsl: emitGlslCore('noise', 'surface', 'terrainCrevice', 'terrainPom'),
         main: probeSwitch(poolProbes),
-        count: 4,
+        count: poolProbes.length,
       },
     ]);
-    const [a, b, c, d] = pRows!;
-    assert.equal(a![0], 0, 'legacy normal.a=255 must yield basin potential 0');
-    assert.ok(Math.abs(a![1]! - 0.75) < 1e-4 && Math.abs(a![2]! - 128 / 255) < 1e-3);
-    assert.ok(Math.abs(a![3]! - 230 / 255) < 1e-3 && b![0] === 0 && b![1] === 0);
+    const [b, c, d] = pRows!;
+    assert.ok(b![0] === 0 && b![1] === 0);
     assert.ok(b![3]! >= b![2]! && b![3]! > 0.2 && c![1]! >= c![0]! && c![2]! === 0);
     assert.ok(c![3]! > 0.9 && d![0]! < 0.35 && d![0]! >= 0.18 && d![1] === 1);
     assert.ok(d![2]! > 0.05 && d![2]! <= 0.42 && d![3]! === 0);
@@ -233,7 +229,7 @@ float testSample(float u, float v, bool blend) {
           const nTex = new THREE.Texture(await createImageBitmap(id, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })); nTex.needsUpdate = true;
           const bTex = new THREE.DataTexture(new Uint8Array(8).fill(200), 2, 1); bTex.needsUpdate = true;
           const r2 = new THREE.Group(); const m2 = new THREE.MeshStandardMaterial({ name: 't', map: bTex, normalMap: nTex });
-          m2.userData.ashfoxTerrainArray = { cols: 2, rows: 1, tilePx: 1, layerCount: 2, atlasVersion: 2, hasBasinPotential: true, pomDepthM: [0.03, 0.03], layers: payload.layers };
+          m2.userData.ashfoxTerrainArray = { cols: 2, rows: 1, tilePx: 1, layerCount: 2, atlasVersion: 2, pomDepthM: [0.03, 0.03], layers: payload.layers };
           r2.add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), m2)); bindWorldRootPom(r2, r2, { quality: 'high' });
           const nArr = (r2.userData.__ashfoxArrCache as Map<string, THREE.DataArrayTexture>).get('terrain_normal|2|2|1|0')!;
           const ns = new THREE.Scene(); ns.add(r2); const nc = new THREE.PerspectiveCamera(50, 1, 0.1, 10); nc.position.z = 3;
@@ -785,26 +781,22 @@ for (const rows of [8, 12, 5]) {
     );
   for (const bad of [
     'relief_depth=0.06m;',
-    'relief_depth=0m;',
+    'relief_steps=33;',
     'porosity=1.2;',
-    'puddle_affinity=-0.1;',
+    'wall_coating=-0.1;',
   ])
     assert.throws(() => s(bad));
   const dv = s(
-    'relief_depth=0.03m; porosity=0.4; puddle_affinity=0.8; height=0.5;',
+    'relief_depth=0m; porosity=0.4; wall_coating=0; relief_steps=0; patch_scale=0m;',
   ).typedDesigns.get('d')!;
   assert.ok(
     dv.schema === 'surface' &&
-      dv.value.relief_depth === 0.03 &&
-      dv.value.height === 0.5 &&
+      dv.value.relief_depth === 0 &&
+      dv.value.relief_steps === 0 &&
+      dv.value.patch_scale === 0 &&
       dv.value.porosity === 0.4 &&
-      dv.value.puddle_affinity === 0.8,
+      dv.value.wall_coating === 0,
   );
-  const [p] = packTerrainSurfaceLayerUniforms(
-    [{ ...testLayers[0]!, porosity: 0.4, puddleAffinity: 0.8 }],
-    true,
-  );
-  assert.deepEqual([(p!.x & 64) !== 0, (p!.x >> 7) & 255, (p!.x >> 15) & 255], [true, 102, 204]);
   for (const id of ['cobble_road_texture', 'bridge_timber_texture'] as const) {
     const r = worldRecipes.get(id)!;
     const b = bakeSurfaceTexture(r, 256);

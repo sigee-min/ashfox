@@ -198,24 +198,6 @@ pub fn lekner_dorf_wet_albedo(albedo_linear: [f64; 3], wet_amt: f64, porosity: f
     })
 }
 
-/// Thin rain-film coverage matching `ashfoxWetFilmCoverage` in `surfaceFilm.glsl`.
-/// Low-affinity foliage/turf/plaster stay matte (`0.0`); cobble/stone reach full film coverage.
-pub fn wet_film_coverage(
-    absorb_wet: f64,
-    pool_mask: f64,
-    surf_affinity: f64,
-    has_basin: bool,
-) -> f64 {
-    let elig = if has_basin {
-        smoothstep(0.28, 0.58, surf_affinity.clamp(0.0, 1.0))
-    } else {
-        1.0
-    };
-    (absorb_wet.clamp(0.0, 1.0) * elig)
-        .max(pool_mask.clamp(0.0, 1.0))
-        .clamp(0.0, 1.0)
-}
-
 /// Resolves wet-film roughness matching `worldAerial.glsl` and `post.glsl`.
 pub fn wet_film_roughness(dry_rough: f64, film_cov: f64, pool_mask: f64) -> f64 {
     let film_r =
@@ -422,8 +404,6 @@ pub fn apply_wet_film_to_standard(
     absorb_wet: f64,
     pool_mask: f64,
     porosity: f64,
-    surf_affinity: f64,
-    has_basin: bool,
 ) {
     let wet_amt = absorb_wet.max(pool_mask).clamp(0.0, 1.0);
     if wet_amt <= 0.001 || mat.metallic >= 0.5 {
@@ -440,7 +420,7 @@ pub fn apply_wet_film_to_standard(
         porosity.max(pool_mask),
     );
     mat.base_color = Color::LinearRgba(LinearRgba::new(r as f32, g as f32, b as f32, lin.alpha));
-    let film_cov = wet_film_coverage(absorb_wet, pool_mask, surf_affinity, has_basin);
+    let film_cov = wet_amt;
     let pool = pool_mask.clamp(0.0, 1.0);
     mat.perceptual_roughness =
         wet_film_roughness(f64::from(mat.perceptual_roughness), film_cov, pool) as f32;

@@ -28,6 +28,7 @@ export interface CapturedPomUniforms {
   uAshfoxTerrainOrmhArr?: THREE.IUniform;
   uAshfoxHasOrmhArr?: THREE.IUniform;
   uAshfoxPomDepth?: THREE.IUniform;
+  uAshfoxResponse?: THREE.IUniform;
   uAshfoxTerrainUvScale?: THREE.IUniform;
   uAshfoxPomFadeStart?: THREE.IUniform;
   uAshfoxPomFadeEnd?: THREE.IUniform;
@@ -133,7 +134,7 @@ export function readFadeUniformRange(pair: PomDepthPair): { start: number; end: 
         ? fs
         : DEPTH_SURFACE_TUNING.pomDepthSwitchStartM,
     end:
-      typeof fe === 'number' && Number.isFinite(fe) && fe > 0
+      typeof fe === 'number' && Number.isFinite(fe) && fe >= 0
         ? fe
         : DEPTH_SURFACE_TUNING.pomDepthSwitchEndM,
   };
@@ -151,6 +152,7 @@ const POM_UNIFORM_KEYS = [
   'uAshfoxTerrainOrmhArr',
   'uAshfoxHasOrmhArr',
   'uAshfoxPomDepth',
+  'uAshfoxResponse',
   'uAshfoxTerrainUvScale',
   'uAshfoxPomFadeStart',
   'uAshfoxPomFadeEnd',
@@ -184,6 +186,7 @@ export function buildDepthOnlyPomMaterial(pair: PomDepthPair): THREE.ShaderMater
     cap.pomMaxSteps <= 0 ||
     !cap.uAshfoxTerrainOrmhArr ||
     !cap.uAshfoxPomDepth ||
+    !cap.uAshfoxResponse ||
     !cap.uAshfoxTerrainUvScale
   ) {
     return null;
@@ -198,9 +201,8 @@ export function buildDepthOnlyPomMaterial(pair: PomDepthPair): THREE.ShaderMater
       uOrmh: cap.uAshfoxTerrainOrmhArr,
       uHasOrmh: cap.uAshfoxHasOrmhArr ?? { value: 1 },
       uDepths: cap.uAshfoxPomDepth,
+      uResponse: cap.uAshfoxResponse,
       uUvScale: cap.uAshfoxTerrainUvScale,
-      uFadeStart: cap.uAshfoxPomFadeStart ?? { value: DEPTH_SURFACE_TUNING.pomDepthSwitchStartM },
-      uFadeEnd: cap.uAshfoxPomFadeEnd ?? { value: DEPTH_SURFACE_TUNING.pomDepthSwitchEndM },
       uProjScale: cap.uAshfoxPomProjScale ?? { value: 0 },
       uIsOrtho: { value: 0 },
       uRevDepth: { value: 0 },
@@ -234,7 +236,7 @@ precision highp float;
 uniform highp sampler2DArray uOrmh;
 uniform float uHasOrmh;
 uniform vec4 uDepths[64];
-uniform float uFadeStart; uniform float uFadeEnd; uniform float uProjScale; uniform int uIsOrtho; uniform int uRevDepth;
+uniform vec4 uResponse[${cap.uAshfoxResponse.value.length / 4}]; uniform float uProjScale; uniform int uIsOrtho; uniform int uRevDepth;
 in vec3 vWPos; in vec3 vWN; in vec2 vUv; in float vLayer; in vec3 vTView; in float vViewZ; flat in vec2 vProjZ;
 out vec4 outCol;
 void main() {
@@ -246,7 +248,8 @@ void main() {
     int li = int(srcLayer);
     float layer = min(srcLayer, maxLayer);
     float depthM = uDepths[li / 4][li % 4];
-    float distFade = 1.0 - smoothstep(uFadeStart, max(uFadeEnd, uFadeStart + 0.001), dist);
+    vec4 relief = uResponse[li * 2];
+    float distFade = 1.0 - smoothstep(min(relief.y, relief.z - 0.001), relief.z, dist);
     float dispPx = uProjScale <= 0.0 ? 2.0 : (max(depthM, 0.0) * uProjScale / (uIsOrtho != 0 ? 1.0 : max(dist, 0.001)));
     float dispFade = smoothstep(0.5, 1.5, dispPx);
     vec3 localPos = fract(vWPos);
@@ -255,7 +258,7 @@ void main() {
     float fade = distFade * dispFade * smoothstep(1.0, 2.0, min(edge.x, min(edge.y, edge.z)) * texSizeF.x);
     vec3 tv = vTView / max(dist, 0.0001);
     float scale = depthM * smoothstep(0.10, 0.35, tv.z) * fade;
-    if (scale > 0.0) {
+    if (scale > 0.0 && relief.x > 0.0) {
       float safeVz = max(tv.z, 0.15);
       vec2 travel = -tv.xy * (scale / safeVz);
       float travelPx = length(travel * texSizeF);
@@ -265,6 +268,7 @@ void main() {
         if (h0 < 0.998) {
           float footPx = max(length(dFdx(vUv)), length(dFdy(vUv))) * max(texSizeF.x, texSizeF.y);
           int steps = clamp(int(ceil(footPx >= 1.0 ? travelPx / footPx : travelPx * ${stepScale})), footPx >= 1.25 ? 2 : 3, ${maxSteps});
+          steps = min(steps, int(relief.x));
           float coarseStride = 2.0 / float(steps);
           vec2 advance = travel * coarseStride;
           float hi = 1.0; float lo = 0.0; float above = max(1.0 - h0, 0.00001); float below = 0.0;

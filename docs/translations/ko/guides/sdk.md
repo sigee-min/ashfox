@@ -175,6 +175,16 @@ frames(caster, 40);
 - `render` 기능(`client`에 포함)을 켜면 `AshfoxLookPlugin`이 `DirectionalLight`, 물리 하늘/구름 및 40m 청정 대기 고도 안개, 공유 AgX 디스플레이 변환, 가산 HDR 블룸, `Exposure`, Ashfox가 소유한 재질의 발광 배율, 젖음/물웅덩이/물/유리 확장, 전용 카메라 IBL(`AtmosphereIbl` 또는 호출자 제공 큐브맵)을 바인딩합니다.
 - 물은 Bevy의 화면 공간 투과로 뒤쪽 장면을 읽으므로 카메라에 `DepthPrepass`와 `ScreenSpaceTransmission`이 필요합니다. 플러그인은 모든 `AshfoxLookCamera`에 둘 다 추가하며, 직접 설정한 `ScreenSpaceTransmission`은 유지합니다. 둘 중 하나라도 없는 카메라는 물을 그리지 않습니다. 태그가 붙은 카메라는 `AshfoxLookDiagnostics`에 `MissingWaterInput`으로 보고됩니다. 물의 광학값은 각 물 메시가 `bodyIndex`로 가리키는 월드의 `water[]` 레코드에서 옵니다. 레코드가 없는 메시는 그리지 않으며 같은 방식으로 보고됩니다.
 
+### 복셀 표면의 요철과 빗물
+
+지형과 구조물의 기본색은 sRGB입니다. 선형 ORMH는 차폐, 지각 거칠기, 금속 비율, 높이를 0~1로 저장합니다. 흰색은 면의 높이이고 검은색은 그보다 `relief_depth`만큼 낮습니다. 접선 공간 법선의 +Y는 이미지 위쪽입니다. 알파는 타일 평균 아래 깊이를 가장 깊은 곳에 대해 정규화하며 평면에서는 0입니다. 밉은 레이어 안에서 선형 값을 평균하고 법선을 정규화하며 사라진 법선 분산을 Toksvig 방식으로 GGX 거칠기에 반영합니다.
+
+- `relief_depth`(0~0.05 m)가 텍스처 깊이보다 우선합니다. 0이면 변위와 고임을 끕니다. `relief_steps`는 정수 0~32(기본 32)이며 Three.js는 품질에 따라 0, 12, 20, 32로 제한합니다.
+- `relief_fade_start`와 `relief_fade_end`는 0~1024 m(기본 16, 32)입니다. 종료 거리 이후에는 추적하지 않습니다.
+- `patch_scale`은 0~1024 m(기본 4.5)이며 0이면 균일하게 덮습니다. `fill_threshold`는 0~1(기본 0.36)이며 클수록 고이는 범위가 작아집니다.
+- `porosity`는 재질 분류보다 우선합니다. `wet_darkening`, `wet_roughness_floor`, `wall_coating`의 기본값은 각각 1, 0.04, 0.48입니다. 모두 0~1입니다.
+- `flags.wet`을 켜고 날씨의 `wetness`와 `puddle_level`을 0~1로 설정합니다. 수위 0은 물막만 남기고 프리셋에서 생략하면 젖음 곡선을 따릅니다. 지붕은 빗물을 차단하고 벽에는 물이 고이지 않습니다.
+
 ## 스트리밍
 
 ### Three.js
@@ -214,7 +224,7 @@ frames(caster, 40);
 
 `GlbDecodeLimits` 기본 한도는 원본 GLB 입력 `64 MiB`, JSON 청크 `32 MiB`, 단일 버퍼 뷰 `64 MiB`, 전체 디코딩 `256 MiB`, bufferView `65,536`개, accessor `65,536`개입니다.
 
-`AshfoxLookPlan::diagnostics`와 `AshfoxLookDiagnostics`는 대기 누락, 시간대 폴백, 환경 맵 누락, 미지원 필드를 보고합니다. `render` 기능이 꺼져 있을 때는 `clouds`, `valleyMist`, `alpenglow`, `mieHalo`를 보고합니다(`render` 활성 시 `aerial_agx.wgsl`이 네 필드를 모두 그리며 `mieHalo`는 낮은 태양의 플랜 적색화에도 적용됩니다). 모든 프로필에서 `weather`(매니페스트의 `wetness`/`puddleLevel`/`rippleRate`는 `AshfoxLookPlan`으로 복사되지 않으며 `render` 활성 시 `AshfoxWetnessState`를 직접 설정하세요)를 보고합니다. 두 SDK 모두 공유 `filmGrade.core.glsl` 커널로 AgX 직후에 `grade`(`saturation`, `shadowFade`, `highlightFade`, `contrast`, 중립 기본값 `1`, `0`, `0`, `1`)를 적용하며 기존 `grade_warm`/`grade_cool` 분할 톤은 제거되었습니다. Bevy SDK에는 내장 `spawnVfx`, `createCrowd`, 점광원 큐브 그림자 예산 관리가 포함되어 있지 않습니다.
+`AshfoxLookPlan::diagnostics`와 `AshfoxLookDiagnostics`는 대기 누락, 시간대 폴백, 환경 맵 누락, 미지원 필드를 보고합니다. `render` 기능이 꺼져 있을 때는 `clouds`, `valleyMist`, `alpenglow`, `mieHalo`를 보고합니다(`render` 활성 시 `aerial_agx.wgsl`이 네 필드를 모두 그리며 `mieHalo`는 낮은 태양의 플랜 적색화에도 적용됩니다). 초기 날씨는 플랜에 저장합니다. 명시한 `AshfoxWetnessState` 리소스의 값은 0을 포함해 초기값보다 우선합니다. 두 SDK 모두 공유 `filmGrade.core.glsl` 커널로 AgX 직후에 `grade`(`saturation`, `shadowFade`, `highlightFade`, `contrast`, 중립 기본값 `1`, `0`, `0`, `1`)를 적용하며 기존 `grade_warm`/`grade_cool` 분할 톤은 제거되었습니다. Bevy SDK에는 내장 `spawnVfx`, `createCrowd`, 점광원 큐브 그림자 예산 관리가 포함되어 있지 않습니다.
 
 ## 엔진 계약
 

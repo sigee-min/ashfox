@@ -7,6 +7,7 @@
  */
 import * as THREE from 'three';
 
+import { getArraySurface } from './arraySurface';
 import { cloneSharingUserData } from './helpers';
 
 /** The uniforms of the compiled program of a material, once it has one. */
@@ -16,9 +17,8 @@ export type RegionalUniformsOf = (
 
 export const createRegionalRelief = (uniformsOf: RegionalUniformsOf) => {
   const eye = new THREE.Vector3();
-  const beyond = new Set<THREE.Material>();
-  // The fade end the programs read; until one is compiled, everything is near.
-  let fadeEnd: THREE.IUniform<number> | undefined;
+  const beyond = new Map<THREE.Material, number | undefined>();
+  let fadeEnd = Infinity;
   return {
     /** A material like `source` before anything is bound to it; the textures are shared. */
     copy: (source: THREE.Material): THREE.Material => cloneSharingUserData(source),
@@ -27,7 +27,12 @@ export const createRegionalRelief = (uniformsOf: RegionalUniformsOf) => {
       material.customProgramCacheKey().includes('|pom:'),
     /** Takes the depth write out of the program of a material. */
     drop(material: THREE.Material): void {
-      beyond.add(material);
+      // A far variant may never compile while all boxes are classified as near.
+      const layers = getArraySurface(material)?.layers;
+      beyond.set(
+        material,
+        layers?.reduce((end, layer) => Math.max(end, layer.reliefFadeEndM ?? 0), 0),
+      );
       material.defines = { ...material.defines, ASHFOX_POM_BEYOND_FADE: 1 };
       material.addEventListener('dispose', () => beyond.delete(material));
       material.needsUpdate = true;
@@ -35,14 +40,15 @@ export const createRegionalRelief = (uniformsOf: RegionalUniformsOf) => {
     /** The eye, in world space. */
     look(from: THREE.Vector3): void {
       eye.copy(from);
-      for (const material of beyond) {
-        if (fadeEnd) break;
-        fadeEnd = uniformsOf(material)?.uAshfoxPomFadeEnd as THREE.IUniform<number> | undefined;
+      fadeEnd = beyond.size ? 0 : Infinity;
+      for (const [material, limit] of beyond) {
+        const end = limit ?? uniformsOf(material)?.uAshfoxPomFadeEnd?.value;
+        fadeEnd = Math.max(fadeEnd, end ?? Infinity);
       }
     },
     /** Whether relief may show on anything inside the world space box. */
     near(box: THREE.Box3): boolean {
-      return box.distanceToPoint(eye) <= (fadeEnd?.value ?? Infinity);
+      return box.distanceToPoint(eye) <= fadeEnd;
     },
   };
 };

@@ -23,17 +23,19 @@ const pixels = (pattern: Pattern, slot: RegionalImage['slot'], size: number): Ui
   const image = pattern[slot];
   const out = new Uint8Array(size * size * 4);
   if (!image) {
-    const neutral = slot === 'normal' ? [128, 128, 255, 255] : [255, 255, 255, 0];
+    const neutral = slot === 'normal' ? [128, 128, 255, 0] : [255, 255, 255, 0];
     for (let i = 0; i < out.length; i += 4) out.set(neutral, i);
     return out;
   }
   const { width, height, layers } = image;
-  if (width === size && height === size) return layers[0]!;
+  if (width === size && height === size && slot !== 'normal') return layers[0]!;
   for (let y = 0; y < size; y++) {
     const from = (y % height) * width * 4;
     const row = layers[0]!.subarray(from, from + width * 4);
     for (let x = 0; x < size; x += width) out.set(row, (y * size + x) * 4);
   }
+  // Model normal alpha has no height semantics. Only baked voxel layers carry depressions.
+  if (slot === 'normal') for (let i = 3; i < out.length; i += 4) out[i] = 0;
   return out;
 };
 

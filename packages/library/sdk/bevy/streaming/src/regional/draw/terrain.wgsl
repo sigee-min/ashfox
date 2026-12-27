@@ -17,9 +17,9 @@ struct RegionalTerrainParams {
     lamp: vec4<f32>,
     // Share of the baked bounce tint, in x.
     tint: vec4<f32>,
-    // Per texture layer: porosity u8 | puddle affinity u8 << 8 | wet << 16.
-    layers: array<vec4<u32>, 64>,
-    glow: array<vec4<f32>, 256>,
+    // Three response rows per layer, shared with placed structures.
+    layers: array<vec4<f32>, 765>,
+    glow: array<vec4<f32>, 255>,
 };
 
 // `REGIONAL_CONTACT_AO` of `spec/regionalIndex.ts`.
@@ -50,13 +50,18 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         t = vec3<f32>(select(-1.0, 1.0, wn.z >= 0.0), 0.0, 0.0);
         b = vec3<f32>(0.0, -1.0, 0.0);
     }
-    let uv = vec2<f32>(dot(in.world_position.xyz, t), dot(in.world_position.xyz, b)) * terrain.tint.z;
+    let st = vec2<f32>(dot(in.world_position.xyz, t), dot(in.world_position.xyz, b)) * terrain.tint.z;
     let layer = u32(in.uv_b.y * 255.0 + 0.5);
-    let base = textureSample(terrain_base, terrain_sampler, uv, layer);
-    let mr = textureSample(terrain_mr, terrain_sampler, uv, layer);
-    let packed_normal = textureSample(terrain_normal, terrain_sampler, uv, layer);
+    let dx = dpdx(st);
+    let dy = dpdy(st);
+    let eye = view.world_position - in.world_position.xyz;
+    let ray = vec3(dot(eye,t), dot(eye,b), dot(eye,wn));
+    let uv = ashfox_relief_uv(terrain_mr, terrain_sampler, layer, st, dx, dy, ray, terrain.layers[layer * 3u]);
+    let base = textureSampleGrad(terrain_base, terrain_sampler, uv, layer, dx, dy);
+    let mr = textureSampleGrad(terrain_mr, terrain_sampler, uv, layer, dx, dy);
+    let packed_normal = textureSampleGrad(terrain_normal, terrain_sampler, uv, layer, dx, dy);
     let normal_t = packed_normal.xyz * 2.0 - vec3<f32>(1.0);
-    let traits = terrain.layers[layer / 4u][layer % 4u];
+    let traits = terrain.layers[layer * 3u + 2u];
 
     let surf_ao = clamp(mr.r, 0.0, 1.0);
     let surf_height = clamp(mr.a, 0.0, 1.0);
@@ -78,15 +83,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     let sky_access = clamp(in.uv.x, 0.03, 1.0);
     let sky_exposure = clamp(in.uv.y, 0.0, 1.0);
-    if (traits & 65536u) != 0u {
-        let affinity = f32((traits >> 8u) & 255u) / 255.0;
+    if traits.z > 0.0 && wet_params.surface_wetness > 0.0 {
         var wet = wet_params;
         // Under a roof or a crown nothing gets wet.
         let rain = clamp(wet_params.surface_wetness, 0.0, 1.0);
         wet.surface_wetness = rain * ashfox_wet_smoothstep(0.02, 1.0, sky_exposure);
-        wet.porosity = f32(traits & 255u) / 255.0;
-        wet.surf_affinity = affinity;
-        wet.has_basin = 1.0;
+        wet.porosity = traits.y;
+        wet.wall_coating = traits.x;
+        wet.response = terrain.layers[layer * 3u + 1u];
         let res = ashfox_eval_wet_surface(
             pbr_input.material.base_color.rgb,
             pbr_input.material.perceptual_roughness,
@@ -96,23 +100,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             pbr_input.N,
             wn,
             in.world_position.xyz,
-            surf_height,
+            packed_normal.a,
             wet,
         );
-        let joint = ashfox_wet_smoothstep(0.35, 0.65, affinity)
-            * ashfox_wet_smoothstep(0.15, 0.85, clamp(packed_normal.a, 0.0, 1.0))
-            * ashfoxCreviceWater(wet.surface_wetness, surf_ao, surf_height)
-            * clamp(wet.puddle_coverage, 0.0, 1.0)
-            * ashfox_wet_smoothstep(0.84, 0.96, max(wn.y, 0.0));
         pbr_input.material.base_color = vec4<f32>(res.base_color, 1.0);
-        pbr_input.material.perceptual_roughness = min(
-            res.perceptual_roughness,
-            mix(res.perceptual_roughness, ASHFOX_WET_POOL_ROUGHNESS, joint),
-        );
-        let film = max(res.film_cov, joint);
+        pbr_input.material.perceptual_roughness = res.perceptual_roughness;
+        let film = res.film_cov;
         if film > 0.001 {
             let f0 = mix(0.04, ASHFOX_WET_F0, film);
-            let standing = max(res.pool_mask, joint);
+            let standing = res.pool_mask;
             pbr_input.material.reflectance = mix(
                 pbr_input.material.reflectance,
                 vec3<f32>(sqrt(f0 / 0.16)),
@@ -120,14 +116,6 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             );
         }
         pbr_input.N = res.normal;
-        if joint > res.pool_mask {
-            let ripple = ashfox_wet_pool_normal(
-                in.world_position.xz,
-                wet.ripple_time,
-                wet.rain_intensity,
-            );
-            pbr_input.N = normalize(mix(res.normal, ripple, joint));
-        }
     }
 
     var sun_nl = 1.0;

@@ -1012,9 +1012,16 @@ World material
 | `metallic` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Metal fraction. |
 | `emissive` | `{"kind":"record","schema":"emission"}` | true | — | Emission record { intensity, color, radius }. |
 | `emission_color` | `{"kind":"vec3","unit":"none"}` | true | — | Linear RGB emission tint. |
-| `relief_depth` | `{"kind":"number","unit":"metre","min":0.0001,"max":0.05}` | true | — | Physical relief depth in metres. |
+| `relief_depth` | `{"kind":"number","unit":"metre","min":0,"max":0.05}` | true | — | Physical relief depth in metres. |
+| `relief_steps` | `{"kind":"number","unit":"none","min":0,"max":32,"integer":true}` | true | `32` | Maximum parallax steps before the quality cap. |
+| `relief_fade_start` | `{"kind":"number","unit":"metre","min":0,"max":1024}` | true | `16` | Start of the parallax fade in metres. |
+| `relief_fade_end` | `{"kind":"number","unit":"metre","min":0,"max":1024}` | true | `32` | End of the parallax fade in metres. |
+| `patch_scale` | `{"kind":"number","unit":"metre","min":0,"max":1024}` | true | `4.5` | Rain patch wavelength in metres. Zero makes coverage uniform. |
+| `fill_threshold` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | `0.36` | Patch coverage threshold. |
+| `wet_darkening` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | `1` | Strength of porous wet darkening. |
+| `wet_roughness_floor` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | `0.04` | Perceptual roughness at full submersion. |
+| `wall_coating` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | `0.48` | Fraction of rain coating on vertical walls. |
 | `porosity` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Surface porosity in [0, 1] controlling wet darkening and absorption. |
-| `puddle_affinity` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Static puddle accumulation affinity in [0, 1]. |
 | `height` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Legacy dimensionless relief scale in [0, 1]; distinct from relief_depth in metres. |
 | `variants` | `{"kind":"number","unit":"none","min":1,"max":255,"integer":true}` | true | `1` | Seeded texture choices per surface, selected by world block position. |
 | `tiling` | `{"kind":"enum","values":["world","local"]}` | true | `"world"` | World repeats per metre. Local maps a single tile across the merged face. |

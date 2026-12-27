@@ -11,7 +11,7 @@ import {
 import { bindPomTier, refreshPomTier, type BindWorldPomOptions } from './worldPomTier';
 import * as THREE from 'three';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec } from '../../spec/look';
-import { TERRAIN_ATLAS_VERSION, validPomDepth } from '../../spec/surface';
+import { validPomDepth } from '../../spec/surface';
 import { setArraySurface, type ArraySurface } from './arraySurface';
 import {
   MAX_ASHFOX_SURFACE_LAYERS,
@@ -36,6 +36,7 @@ import { WORLD_WATER_TUNING, type WaterTuningSpec } from '../../spec/water';
 import {
   ASHFOX_SURFACE_CLASS_UNIFORMS,
   packTerrainSurfaceLayerUniforms,
+  packSurfaceResponse,
   type AshfoxTerrainSurfaceLayerMeta,
 } from './worldSurface';
 import {
@@ -65,6 +66,7 @@ export interface AshfoxTerrainArrayBundle {
     AshfoxTerrainEmissiveLayer,
     'layer' | 'rgb' | 'intensity'
   >[];
+  readonly response?: Float32Array;
   readonly surfaceLayers?: readonly THREE.Vector4[];
 }
 
@@ -735,30 +737,26 @@ function buildAshfoxArrayTex(
 
 function resolveSurfaceLayerTable(
   layers: readonly AshfoxTerrainSurfaceLayerMeta[] | undefined,
-  hasBasinPotential: boolean,
   worldRoot?: THREE.Object3D | null,
 ): THREE.Vector4[] {
   if (worldRoot) {
     const ud = worldRoot.userData as {
       __ashfoxSurfaceLayerTable?: THREE.Vector4[];
       __ashfoxSurfaceLayerCount?: number;
-      __ashfoxSurfaceLayerBasin?: boolean;
     };
     const nextCount = layers?.length ?? 0;
     if (
       ud.__ashfoxSurfaceLayerTable &&
-      ud.__ashfoxSurfaceLayerBasin === hasBasinPotential &&
       (ud.__ashfoxSurfaceLayerCount === nextCount || nextCount === 0)
     ) {
       return ud.__ashfoxSurfaceLayerTable;
     }
-    const packed = packTerrainSurfaceLayerUniforms(layers, hasBasinPotential);
+    const packed = packTerrainSurfaceLayerUniforms(layers);
     ud.__ashfoxSurfaceLayerTable = packed;
     ud.__ashfoxSurfaceLayerCount = nextCount;
-    ud.__ashfoxSurfaceLayerBasin = hasBasinPotential;
     return packed;
   }
-  return packTerrainSurfaceLayerUniforms(layers, hasBasinPotential);
+  return packTerrainSurfaceLayerUniforms(layers);
 }
 
 export function injectAshfoxTerrainArrayShader(
@@ -792,7 +790,10 @@ function patchTerrainProgram(
     uAshfoxHasOrmhArr: { value: bundle.ormh ? 1 : 0 },
     uAshfoxHasNormArr: { value: bundle.normal ? 1 : 0 },
     uAshfoxPomDepth: { value: depth },
-    ...pomUniforms(settings),
+    ...pomUniforms(
+      settings,
+      bundle.response ?? packSurfaceResponse(undefined, bundle.pomDepthM.length),
+    ),
     uAshfoxTerrainUvScale: { value: bundle.uvScale },
     // An emissive map says where a world glows; the layers say so otherwise.
     uAshfoxLayerEmission: {
@@ -1432,8 +1433,6 @@ function bindWorldMaterialPom(
         scatter?: boolean;
         cols?: number;
         rows?: number;
-        atlasVersion?: number;
-        hasBasinPotential?: boolean;
       };
     }
   ).ashfoxTerrainArray;
@@ -1466,11 +1465,8 @@ function bindWorldMaterialPom(
     ...(meta.scatter ? { scatterGrid: [meta.cols, meta.rows] as const } : {}),
     normalScale: std.normalScale.clone(),
     emissiveLayers: meta.emissiveLayers ?? [],
-    surfaceLayers: resolveSurfaceLayerTable(
-      meta.layers,
-      meta.hasBasinPotential === true || meta.atlasVersion === TERRAIN_ATLAS_VERSION,
-      worldRoot,
-    ),
+    response: packSurfaceResponse(meta.layers, depths.length),
+    surfaceLayers: resolveSurfaceLayerTable(meta.layers, worldRoot),
   };
   const physical = terrainPhysicalMaterial(std);
   saveTerrainUvKey(std, physical);

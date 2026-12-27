@@ -640,7 +640,6 @@ void main() {
 uniform float uRoughness;
 uniform float uMetalness;
 uniform float uPuddleCoverage;
-uniform float uHasMaterialPuddle;
 uniform float uReflectMask;
 uniform float uSurfaceWetness;
 uniform float uRainIntensity;
@@ -649,7 +648,6 @@ uniform vec4 uWetTuning;
 uniform float uWetDryCutoff;
 uniform float uWetExposureMode;
 uniform float uHasPackedOrmh;
-uniform float uHasBasinNormal;
 uniform float uHasLayerWetTex;
 uniform sampler2D uLayerWetTex;
 uniform vec4 uTerrainAtlas;
@@ -786,10 +784,10 @@ void main() {
   float depthM = max(-vViewPos.z, 0.001);
 
   bool layerWet = true;
-  float hasBasin = 0.0;
+  float wallCoating = 0.48;
   float basinPot = 0.0;
   float lpPorosity = 0.0;
-  float surfAffinity = 0.0;
+  vec4 rainResponse = vec4(0.0, 0.0, 1.0, uWetTuning.z);
   vec2 tileUv = vTileUv;
   vec2 rawTileDx = dFdx(vTileUv);
   vec2 rawTileDy = dFdy(vTileUv);
@@ -826,11 +824,12 @@ void main() {
       tileDx = vec2(dot(wpDx, vT), dot(wpDx, vB));
       tileDy = vec2(dot(wpDy, vT), dot(wpDy, vB));
     }
-    if ((lFlags & 2) != 0) {
-      hasBasin = 1.0;
+    {
       lpPorosity = lp.g;
-      surfAffinity = lp.b;
-      if (uHasBasinNormal > 0.5) {
+      int row = lIdx * 2;
+      wallCoating = texelFetch(uLayerWetTex, ivec2(row % 256, 1 + row / 256), 0).w;
+      rainResponse = texelFetch(uLayerWetTex, ivec2(row % 256 + 1, 1 + row / 256), 0);
+      if (uHasNormalMap > 0.5) {
         #ifdef ASHFOX_GBUF_ARR_NORM
             float arrLayer = clamp(floor(vAtlasLayer + 0.5), 0.0, float(textureSize(uNormalMap, 0).z - 1));
           float rawBasin = textureGrad(uNormalMap, vec3(tileUv, arrLayer), tileDx, tileDy).a;
@@ -846,7 +845,6 @@ void main() {
 
   float rough = uRoughness;
   float ao = uStaticAo;
-  float surfHeight = 0.5;
   if (uHasRoughnessMap > 0.5) {
     #ifdef ASHFOX_GBUF_ARR_ORMH
         float arrOrmhLayer = clamp(floor(vAtlasLayer + 0.5), 0.0, float(textureSize(uRoughnessMap, 0).z - 1));
@@ -858,7 +856,6 @@ void main() {
     #endif
     rough *= orm.g;
     if (uHasPackedOrmh > 0.5) {
-      surfHeight = orm.a;
     }
   }
   // Match forward PBR wet response (surfaceFilm.glsl): separate alpha-tested foliage and water,
@@ -877,45 +874,15 @@ void main() {
     float upFacing = clamp(normalize(vWorldNormal).y, -1.0, 1.0);
     float skyExp = uWetExposureMode > 0.5 ? clamp(vSkyExposure, 0.0, 1.0) : 1.0;
     float rainWet = ashfoxWetSkyMask(skyExp, uSurfaceWetness, uWetDryCutoff);
-    float porosity = hasBasin > 0.5
+    float porosity = uHasLayerWetTex > 0.5 && vAtlasLayer >= -0.25
       ? lpPorosity
       : (1.0 - clamp(uMetalness, 0.0, 1.0)) * clamp(rough, 0.15, 1.0);
-    if (layerWet && (rainWet > 0.001 || uHasMaterialPuddle > 0.5)) {
-      float rainAbsorb = ashfoxRainAbsorption(rainWet, upFacing);
+    if (layerWet && rainWet > 0.001) {
+      float rainAbsorb = ashfoxRainAbsorption(rainWet, upFacing, wallCoating);
       float poolMask = 0.0;
-      if (uHasMaterialPuddle > 0.5) {
-        poolMask = clamp(uPuddleCoverage * smoothstep(0.85, 0.97, upFacing), 0.0, 1.0);
-      } else if (rainWet > 0.0 && uPuddleCoverage > 0.0 && hasBasin > 0.5) {
-        AshfoxWeatherField wf = ashfoxEvalWeatherField(
-          vWorldPos,
-          vWorldNormal,
-          ao,
-          surfHeight,
-          uHasPackedOrmh > 0.5,
-          vec2(24.0, 96.0)
-        );
-        float jointPool = ashfoxSurfacePoolFilm(
-          hasBasin,
-          basinPot,
-          surfAffinity,
-          porosity,
-          rainWet,
-          uPuddleCoverage,
-          upFacing,
-          surfHeight,
-          wf.poolWeight
-        );
-        float macroPool = ashfoxMacroPoolMask(
-          vWorldPos.xz,
-          hasBasin,
-          surfAffinity,
-          porosity,
-          rainWet,
-          uPuddleCoverage,
-          upFacing,
-          surfHeight
-        );
-        poolMask = max(jointPool, macroPool);
+      if (uMetalness < 0.5) {
+        poolMask = ashfoxSurfacePoolFilm(vWorldPos.xz, basinPot, porosity, rainWet,
+          uPuddleCoverage, upFacing, rainResponse.xy);
       }
       if (rainAbsorb > 0.001 || poolMask > 0.001) {
         float dryRough = rough;
@@ -925,21 +892,11 @@ void main() {
           0.0,
           poolMask,
           porosity,
-          surfHeight,
+          uMetalness < 0.5 ? max(rainAbsorb, poolMask) : 0.0,
           uWetTuning.y,
-          uWetTuning.z
+          rainResponse.w
         );
-        float filmCov = 0.0;
-        if (uMetalness < 0.5) {
-          filmCov = ashfoxWetFilmCoverage(rainAbsorb, poolMask, surfAffinity, hasBasin);
-          float filmRough = mix(0.16, uWetTuning.z, poolMask);
-          rough = min(rough, mix(dryRough, filmRough, filmCov));
-        }
         puddle = poolMask;
-        float filmFlat = filmCov * 0.78 * smoothstep(0.6, 0.92, upFacing);
-        if (filmFlat > 0.001) {
-          n = normalize(mix(n, normalize(vViewNormal), filmFlat));
-        }
         if (poolMask > 0.001) {
           float poolFoot = max(length(wpDx.xz), length(wpDy.xz));
           vec3 poolWorldN = ashfoxWetPoolNormal(

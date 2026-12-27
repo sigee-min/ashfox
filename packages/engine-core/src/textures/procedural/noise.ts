@@ -372,143 +372,20 @@ const bakeMultiscaleCavityAo = (
   return ao;
 };
 
-const BASIN_REF_RADII = [2, 6, 12] as const;
-
-const fillBasinRow3 = (
-  heightNorm: Float32Array,
-  ao: Float32Array,
-  out: Float32Array,
-  size: number,
-  rowC: number,
-  rPlus: Int32Array,
-  rMinus: Int32Array,
-  rowPs: Int32Array,
-  rowMs: Int32Array,
-  reliefDepthM: number,
-  depthNorm: number,
-  aoSpan: number,
-): void => {
-  const rP0 = rowPs[0]!;
-  const rM0 = rowMs[0]!;
-  const rP1 = rowPs[1]!;
-  const rM1 = rowMs[1]!;
-  const rP2 = rowPs[2]!;
-  const rM2 = rowMs[2]!;
-  const s2 = size * 2;
-  for (let x = 0; x < size; x += 1) {
-    const i = rowC + x;
-    const c = heightNorm[i]!;
-    let concavity = 0;
-    const d0 =
-      ((heightNorm[rowC + rPlus[x]!]! +
-        heightNorm[rowC + rMinus[x]!]! +
-        heightNorm[rP0 + x]! +
-        heightNorm[rM0 + x]!) *
-        0.25 -
-        c) *
-      reliefDepthM;
-    if (d0 > concavity) concavity = d0;
-    const x1 = x + size;
-    const d1 =
-      ((heightNorm[rowC + rPlus[x1]!]! +
-        heightNorm[rowC + rMinus[x1]!]! +
-        heightNorm[rP1 + x]! +
-        heightNorm[rM1 + x]!) *
-        0.25 -
-        c) *
-      reliefDepthM;
-    if (d1 > concavity) concavity = d1;
-    const x2 = x + s2;
-    const d2 =
-      ((heightNorm[rowC + rPlus[x2]!]! +
-        heightNorm[rowC + rMinus[x2]!]! +
-        heightNorm[rP2 + x]! +
-        heightNorm[rM2 + x]!) *
-        0.25 -
-        c) *
-      reliefDepthM;
-    if (d2 > concavity) concavity = d2;
-    if (concavity <= 1e-5) continue;
-    const aoCavity = clampRange((1 - ao[i]!) / aoSpan, 0, 1);
-    const hBasin = clampRange(concavity / depthNorm, 0, 1);
-    const t = clampRange((hBasin * 0.65 + aoCavity * 0.35 - 0.14) / 0.66, 0, 1);
-    out[i] = t * t * (3 - 2 * t);
+/** Depth below the mean crown plane, normalized to the deepest low. Flat tiles retain no water. */
+export const bakeBasinPotential = (height: Float32Array, depthM: number): Float32Array => {
+  const out = new Float32Array(height.length);
+  if (depthM <= 0) return out;
+  let sum = 0;
+  let low = 1;
+  for (const h of height) {
+    sum += h;
+    low = Math.min(low, h);
   }
-};
-
-/**
- * Periodic, scale-normalized static basin potential in [0, 1] derived strictly from concavity.
- * Flat planes, uniform slopes, and convex ridges evaluate to exactly 0.
- */
-const bakeBasinPotential = (
-  heightNorm: Float32Array,
-  ao: Float32Array,
-  size: number,
-  reliefDepthM: number,
-): Float32Array => {
-  const out = new Float32Array(size * size);
-  if (size <= 0 || !Number.isFinite(reliefDepthM) || reliefDepthM <= 0) return out;
-  const radii: number[] = [];
-  for (const ref of BASIN_REF_RADII) {
-    const r = Math.max(1, Math.round((ref * size) / CAVITY_REF_SIZE));
-    if (radii[radii.length - 1] !== r) radii.push(r);
-  }
-  const radCount = radii.length;
-  const rWraps = new Int32Array(radCount);
-  for (let b = 0; b < radCount; b += 1) rWraps[b] = radii[b]! % size;
-  const rTab = buildBandWraps(rWraps, size);
-  const rowPs = new Int32Array(radCount);
-  const rowMs = new Int32Array(radCount);
-  const depthNorm = Math.max(0.004, reliefDepthM * 0.25);
-  const aoSpan = 1 - CAVITY_AO_FLOOR;
-  const rPlus = rTab.plus;
-  const rMinus = rTab.minus;
-  for (let y = 0; y < size; y += 1) {
-    const rowC = y * size;
-    for (let b = 0; b < radCount; b += 1) {
-      const off = b * size + y;
-      rowPs[b] = rPlus[off]! * size;
-      rowMs[b] = rMinus[off]! * size;
-    }
-    if (radCount === 3) {
-      fillBasinRow3(
-        heightNorm,
-        ao,
-        out,
-        size,
-        rowC,
-        rPlus,
-        rMinus,
-        rowPs,
-        rowMs,
-        reliefDepthM,
-        depthNorm,
-        aoSpan,
-      );
-      continue;
-    }
-    for (let x = 0; x < size; x += 1) {
-      const c = heightNorm[rowC + x]!;
-      let concavity = 0;
-      for (let b = 0; b < radCount; b += 1) {
-        const off = b * size + x;
-        const avg =
-          (heightNorm[rowC + rPlus[off]!]! +
-            heightNorm[rowC + rMinus[off]!]! +
-            heightNorm[rowPs[b]! + x]! +
-            heightNorm[rowMs[b]! + x]!) *
-          0.25;
-        const diff = (avg - c) * reliefDepthM;
-        if (diff > concavity) concavity = diff;
-      }
-      if (concavity <= 1e-5) continue;
-      const aoCavity = clampRange((1 - ao[rowC + x]!) / aoSpan, 0, 1);
-      const hBasin = clampRange(concavity / depthNorm, 0, 1);
-      // Dead-zone suppresses flat/micro-rippled dry surfaces while preserving recessed seams & basins.
-      const t = clampRange((hBasin * 0.65 + aoCavity * 0.35 - 0.14) / 0.66, 0, 1);
-      out[rowC + x] = t * t * (3 - 2 * t);
-    }
-  }
+  const plane = sum / height.length;
+  // One height code is the smallest resolved depression in ORMH.
+  const range = Math.max(plane - low, 1 / 255);
+  for (let i = 0; i < height.length; i++) out[i] = Math.max(0, plane - height[i]!) / range;
   return out;
 };
 
@@ -541,7 +418,7 @@ export const bakeProceduralSurface = (
     }
   }
   const ao = bakeMultiscaleCavityAo(height, size, reliefDepthM, aoStrength);
-  const basinPotential = bakeBasinPotential(height, ao, size, reliefDepthM);
+  const basinPotential = bakeBasinPotential(height, reliefDepthM);
   for (let i = 0; i < count; i += 1) height[i] = height[i]! * reliefDepthM;
   return {
     size,

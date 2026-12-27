@@ -20,7 +20,7 @@ import type { ThreeKtx2Reader, ThreeKtx2Transcoder } from './adapter';
 import { RegionalUploads, writeRegionalLayer } from './regionalUploads';
 import type { RegionalSource } from './regionalSource';
 import type { AshfoxRegionalWorldLoadOptions } from './regionalTypes';
-import { packTerrainSurfaceLayerUniforms } from './worldSurface';
+import { packSurfaceResponse, packTerrainSurfaceLayerUniforms } from './worldSurface';
 import { registerArrayMaterials, type ArrayMaterialBinding } from './worldWaterPom';
 import { packTerrainLayerEmission } from './worldWaterMath';
 
@@ -58,8 +58,8 @@ const arrayBinding = (
       normal,
       uvScale,
       emissiveLayers,
-      // Only the ground has a basin potential, in the alpha of its normals.
-      surfaceLayers: packTerrainSurfaceLayerUniforms(layers, ground),
+      response: packSurfaceResponse(layers, layers.length),
+      surfaceLayers: packTerrainSurfaceLayerUniforms(layers),
     },
     defines: {
       ASHFOX_SURFACE_LAYER_CAPACITY: layers.length,
@@ -73,7 +73,6 @@ const arrayBinding = (
       normal,
       uvScale,
       layers,
-      ground,
       glowFrom: ground ? 0 : glowFrom,
       emission: packTerrainLayerEmission(emissiveLayers, layers.length),
     },

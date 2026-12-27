@@ -165,7 +165,6 @@ export const bindCluster = (mesh: THREE.Mesh, tables: ClusterTables, page?: Prop
     setArraySurface(material, {
       ...page,
       uvScale: 1,
-      ground: false,
       layers: Array.from({ length: page.layers }, () => ({ wet: true })),
       glowFrom: page.layers,
       emission: new Float32Array(page.layers * 3),

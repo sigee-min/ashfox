@@ -1,8 +1,17 @@
-import { ASHFOX_SURFACE_CLASS_UNIFORMS, packTerrainSurfaceLayerUniforms } from './worldSurface';
+import {
+  ASHFOX_SURFACE_CLASS_UNIFORMS,
+  packSurfaceResponse,
+  packTerrainSurfaceLayerUniforms,
+} from './worldSurface';
 import type { AshfoxTerrainSurfaceLayerMeta } from './worldSurface';
 import * as THREE from 'three';
 import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../spec/look';
-import { validPomDepth, POM_BOUNDS_ATTRIBUTE, POM_BOUNDS_LAYOUT } from '../../spec/surface';
+import {
+  SURFACE_RESPONSE,
+  validPomDepth,
+  POM_BOUNDS_ATTRIBUTE,
+  POM_BOUNDS_LAYOUT,
+} from '../../spec/surface';
 import { WORLD_WATER_TUNING, type WaterTuningSpec } from '../../spec/water';
 import { threeAdapter, type ThreeProgramHook } from './adapter';
 import type { AshfoxAerialMaterialState } from './helpers';
@@ -136,6 +145,7 @@ function patchAtlasShader(
   settings: AtlasSettings,
 ) {
   const surface = settings.surface;
+  const response = surface && packSurfaceResponse(surface.layers, surface.layers.length);
   if (surface)
     Object.assign(shader.uniforms, {
       uAshfoxRects: { value: surface.rects.map((r) => new THREE.Vector4(...r)) },
@@ -150,7 +160,7 @@ function patchAtlasShader(
         return settings.depth;
       },
     },
-    ...pomUniforms(settings),
+    ...pomUniforms(settings, response),
   });
   Object.assign(
     shader,
@@ -255,35 +265,24 @@ export function setSharedPomProjScale(projScalePx: number): void {
   sharedPomProjScale.value = projScalePx;
 }
 
-const DEFAULT_TERRAIN_POM_FADE_START_M = 16;
-const DEFAULT_TERRAIN_POM_FADE_END_M = 32;
-
-export function pomUniforms(settings: {
-  waterTuning: WaterTuningSpec;
-  sunElevation: { value: number };
-}) {
+export function pomUniforms(
+  settings: { sunElevation: { value: number } },
+  response?: Float32Array,
+) {
+  // Whole-mesh culling uses the outer envelope. Individual hits stop at their own end.
+  let start: number = response ? 0 : SURFACE_RESPONSE.reliefFadeStartM;
+  let end: number = response ? 0 : SURFACE_RESPONSE.reliefFadeEndM;
+  if (response)
+    for (let i = 0; i < response.length; i += 8) {
+      if (!response[i]) continue;
+      start = Math.max(start, Math.min(response[i + 1]!, response[i + 2]!));
+      end = Math.max(end, response[i + 2]!);
+    }
   return {
-    uAshfoxSunElevation: {
-      get value() {
-        return settings.sunElevation.value;
-      },
-    },
-    uAshfoxPomFadeStart: {
-      get value() {
-        const waterTuning: WaterTuningSpec = settings.waterTuning;
-        return waterTuning.pomFadeStartM === WORLD_WATER_TUNING.pomFadeStartM
-          ? DEFAULT_TERRAIN_POM_FADE_START_M
-          : waterTuning.pomFadeStartM;
-      },
-    },
-    uAshfoxPomFadeEnd: {
-      get value() {
-        const waterTuning: WaterTuningSpec = settings.waterTuning;
-        return waterTuning.pomFadeEndM === WORLD_WATER_TUNING.pomFadeEndM
-          ? DEFAULT_TERRAIN_POM_FADE_END_M
-          : waterTuning.pomFadeEndM;
-      },
-    },
+    uAshfoxSunElevation: settings.sunElevation,
+    uAshfoxResponse: { value: response },
+    uAshfoxPomFadeStart: { value: start },
+    uAshfoxPomFadeEnd: { value: end },
     uAshfoxPomProjScale: sharedPomProjScale,
   };
 }

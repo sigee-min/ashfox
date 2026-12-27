@@ -1264,7 +1264,7 @@ const createWetTuningUniforms = (wTune: WetnessTuningSpec) => ({
     new THREE.Vector4(
       wTune.porosityDarkening,
       wTune.roughnessDrop,
-      wTune.minWetRoughness,
+      wTune.wetRoughnessFloor,
       wTune.normalFlatten,
     ),
   ),

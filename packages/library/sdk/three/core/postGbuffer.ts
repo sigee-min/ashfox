@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { packSurfaceResponse } from './worldSurface';
+import type { SurfaceResponse } from '../../spec/surface';
 import { POST_MATERIAL_DEFAULTS } from '../../spec/post';
-import { TERRAIN_ATLAS_VERSION } from '../../spec/surface';
 import { WETNESS_TUNING } from '../../spec/wetness';
 import { threeAdapter, withRenderState } from './adapter';
 import { bindProxyEmission } from './regionalEmission';
@@ -23,18 +24,14 @@ export interface PostUniformValue {
     | Float32Array;
 }
 
-interface TerrainLayerWetEntry {
+interface TerrainLayerWetEntry extends Partial<SurfaceResponse> {
   readonly wet?: boolean;
   readonly triplanar?: boolean;
   readonly porosity?: number;
-  readonly puddleAffinity?: number;
-  readonly hasBasinPotential?: boolean;
 }
 
 interface TerrainArrayMeta {
   readonly layers?: readonly TerrainLayerWetEntry[];
-  readonly hasBasinPotential?: boolean;
-  readonly atlasVersion?: number;
   readonly cols?: number;
   readonly rows?: number;
   readonly tilePx?: number;
@@ -52,7 +49,6 @@ interface GridAtlasMeta extends TerrainArrayMeta {
 }
 
 interface MaterialUserData {
-  ashfoxPuddleCoverage?: number;
   ashfoxReflectMask?: number;
   ashfoxFlora?: { windSway?: boolean; swayAmplitude?: number };
   ashfoxTerrainArray?: TerrainArrayMeta;
@@ -78,9 +74,6 @@ const DEFAULT_WET_RIPPLE = new THREE.Vector4(
 );
 
 const wetRippleTmp = new THREE.Vector4();
-
-const packByte = (v: number | undefined): number =>
-  typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.max(0, Math.min(1, v)) * 255) : 0;
 
 const isPositiveFinite = (v: number | undefined): v is number =>
   typeof v === 'number' && Number.isFinite(v) && v > 0;
@@ -219,22 +212,16 @@ const resolveTerrainSources = (
 
 const buildLayerWetTex = (meta: TerrainArrayMeta): THREE.DataTexture => {
   const layers = meta.layers!;
-  const data = new Uint8Array(256 * 4);
+  const data = new Float32Array(256 * 12);
+  data.set(packSurfaceResponse(layers, Math.min(256, layers.length)), 256 * 4);
   for (let i = 0; i < Math.min(256, layers.length); i += 1) {
     const entry = layers[i]!;
     const wetBit = entry.wet !== false ? 1 : 0;
-    const hasBasin =
-      meta.hasBasinPotential === true ||
-      meta.atlasVersion === TERRAIN_ATLAS_VERSION ||
-      entry.hasBasinPotential === true;
-    const basinBit = hasBasin ? 2 : 0;
     const triplanarBit = entry.triplanar === true ? 4 : 0;
-    data[i * 4] = wetBit | basinBit | triplanarBit;
-    data[i * 4 + 1] = hasBasin ? packByte(entry.porosity) : 0;
-    data[i * 4 + 2] = hasBasin ? packByte(entry.puddleAffinity) : 0;
-    data[i * 4 + 3] = 255;
+    data[i * 4] = (wetBit | triplanarBit) / 255;
+    data[i * 4 + 1] = entry.porosity ?? 0;
   }
-  const tex = new THREE.DataTexture(data, 256, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
+  const tex = new THREE.DataTexture(data, 256, 3, THREE.RGBAFormat, THREE.FloatType);
   tex.minFilter = THREE.NearestFilter;
   tex.magFilter = THREE.NearestFilter;
   tex.wrapS = THREE.ClampToEdgeWrapping;
@@ -390,10 +377,7 @@ const syncProxyWetness = (
   const rough = std ? std.roughness : readUniformFloat(src, 'roughness', 0.85);
   // glTF packed terrain sets metallicFactor=1 as a multiplier for orm.b (0 on dielectrics).
   const metal = hasPackedAtlas ? 0 : std ? std.metalness : readUniformFloat(src, 'metalness', 0);
-  const hasMatPuddle = typeof ud.ashfoxPuddleCoverage === 'number';
-  const puddle = hasMatPuddle
-    ? ud.ashfoxPuddleCoverage!
-    : readUniformFloat(src, 'uAshfoxPuddleCoverage', puddleCoverage);
+  const puddle = readUniformFloat(src, 'uAshfoxPuddleCoverage', puddleCoverage);
   const wet = readUniformFloat(src, 'uAshfoxSurfaceWetness', surfaceWetness);
   const rain = readUniformFloat(src, 'uAshfoxRainIntensity', rainIntensity);
   // Without a bound ORMH atlas, keep uncrushed dielectric base roughness for wet/puddle parity.
@@ -405,7 +389,6 @@ const syncProxyWetness = (
   u.uRoughness!.value = baseRough;
   u.uMetalness!.value = Math.max(0, Math.min(1, metal));
   u.uPuddleCoverage!.value = isWater ? 0 : Math.max(0, Math.min(1, puddle));
-  u.uHasMaterialPuddle!.value = hasMatPuddle ? 1 : 0;
   u.uSurfaceWetness!.value = Math.max(0, Math.min(1, wet));
   u.uRainIntensity!.value = isWater ? 0 : Math.max(0, Math.min(1, rain));
   u.uWetExposureMode!.value = isWater ? 0 : wetMode;
@@ -446,7 +429,6 @@ const syncProxyNormals = (
   u.uRippleTime!.value = isWater
     ? matWaveTime * Math.max(0, readUniformFloat(src, 'uMotionSpeed', 1))
     : readUniformFloat(src, 'uAshfoxRippleTime', rippleTime);
-  u.uHasBasinNormal!.value = basinNorm ? 1 : 0;
   setTexUniform(u, 'uHasNormalMap', 'uNormalMap', basinNorm, fallbackTex);
 };
 
@@ -623,7 +605,6 @@ export class PostGbufferPass {
         uRoughness: { value: POST_MATERIAL_DEFAULTS.roughness },
         uMetalness: { value: 0 },
         uPuddleCoverage: { value: POST_MATERIAL_DEFAULTS.puddleCoverage },
-        uHasMaterialPuddle: { value: 0 },
         uReflectMask: { value: POST_MATERIAL_DEFAULTS.reflectMask },
         uSurfaceWetness: { value: 0 },
         uRainIntensity: { value: 0 },
@@ -635,7 +616,6 @@ export class PostGbufferPass {
         uWetExposureMode: { value: isWater ? 0 : wetMode },
         uEntityWetExposure: { value: 1 },
         uHasPackedOrmh: { value: 0 },
-        uHasBasinNormal: { value: 0 },
         uHasLayerWetTex: { value: 0 },
         uLayerWetTex: { value: this.fallbackTex },
         uTerrainAtlas: { value: new THREE.Vector4(0, 0, 0, 0) },
@@ -721,9 +701,7 @@ export class PostGbufferPass {
     const std = src instanceof THREE.MeshStandardMaterial ? src : undefined;
     const ud = src.userData as MaterialUserData;
     const { ormhTex, basinNorm, surface } = sources;
-    const meta = surface
-      ? { layers: surface.layers, hasBasinPotential: surface.ground }
-      : ud.ashfoxTerrainArray;
+    const meta = surface ? { layers: surface.layers } : ud.ashfoxTerrainArray;
     const hasPackedAtlas = Boolean(meta);
     const layerWet =
       !isWater && hasPackedAtlas

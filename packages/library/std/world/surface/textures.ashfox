@@ -46,7 +46,7 @@ module textures {
   export design cobble_road_texture : surface_texture {
     size = 256px; seed = 14; relief = 0.04;
     ramp = [#908e8a, #95938e, #989691, #9c9a95];
-    layers = [{ kernel = masonry_bevel; scale = 5; rows = 10; stagger = 0.45; bevel = 0.14; width = 3px; joint_depth = 0.42; amount = 0.72; }, { kernel = micro_fracture; fracture_density = 0.4; amount = 0.14; }, { kernel = fbm; scale = 28; octaves = 2; amount = 0.14; }];
+    layers = [{ kernel = masonry_bevel; scale = 5; rows = 10; stagger = 0.45; bevel = 0.14; width = 3px; joint_depth = 0.86; amount = 0.72; }, { kernel = micro_fracture; fracture_density = 0.4; amount = 0.14; }, { kernel = fbm; scale = 28; octaves = 2; amount = 0.14; }];
     roughness = { base = 0.84; from_height = -0.05; };
   }
   export design asphalt_road_texture : surface_texture {
@@ -70,7 +70,7 @@ module textures {
   export design concrete_slab_texture : surface_texture {
     size = 256px; seed = 18; relief = 0.022;
     ramp = [#8e8f91, #939597, #989a9c];
-    layers = [{ kernel = masonry_bevel; scale = 2; rows = 2; stagger = 0; bevel = 0.05; width = 3px; joint_depth = 0.36; amount = 0.72; }, { kernel = micro_fracture; fracture_density = 0.28; amount = 0.1; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.18; }];
+    layers = [{ kernel = masonry_bevel; scale = 2; rows = 2; stagger = 0; bevel = 0.05; width = 3px; joint_depth = 0.74; amount = 0.72; }, { kernel = micro_fracture; fracture_density = 0.28; amount = 0.1; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.18; }];
     roughness = { base = 0.86; from_height = -0.05; };
   }
   export design sidewalk_paver_texture : surface_texture {
@@ -82,7 +82,7 @@ module textures {
   export design curb_stone_texture : surface_texture {
     size = 256px; seed = 20; relief = 0.026;
     ramp = [#8d8f92, #939598, #989a9d];
-    layers = [{ kernel = masonry_bevel; scale = 2; rows = 2; stagger = 0; bevel = 0.08; width = 3px; joint_depth = 0.38; amount = 0.74; }, { kernel = micro_fracture; fracture_density = 0.3; amount = 0.1; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
+    layers = [{ kernel = masonry_bevel; scale = 2; rows = 2; stagger = 0; bevel = 0.08; width = 3px; joint_depth = 0.78; amount = 0.74; }, { kernel = micro_fracture; fracture_density = 0.3; amount = 0.1; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
     roughness = { base = 0.86; from_height = -0.05; };
   }
   export design storm_drain_grate_texture : surface_texture {
@@ -130,13 +130,13 @@ module textures {
   export design bridge_timber_texture : surface_texture {
     size = 256px; seed = 28; relief = 0.028;
     ramp = [#a5886f, #aa8c73, #ae9075, #b29479];
-    layers = [{ kernel = plank_grain; width = 3px; joint_depth = 0.36; nails = true; amount = 0.84; }, { kernel = fbm; scale = 28; octaves = 2; amount = 0.16; }];
+    layers = [{ kernel = plank_grain; width = 3px; joint_depth = 0.74; nails = true; amount = 0.84; }, { kernel = fbm; scale = 28; octaves = 2; amount = 0.16; }];
     roughness = { base = 0.86; from_height = -0.05; };
   }
   export design bridge_arch_texture : surface_texture {
     size = 256px; seed = 29; relief = 0.036;
     ramp = [#918e89, #95928d, #999690, #9d9a94];
-    layers = [{ kernel = masonry_bevel; scale = 4; rows = 8; bevel = 0.09; width = 3px; joint_depth = 0.4; amount = 0.72; }, { kernel = micro_fracture; fracture_density = 0.36; amount = 0.12; }, { kernel = fbm; scale = 28; octaves = 2; amount = 0.16; }];
+    layers = [{ kernel = masonry_bevel; scale = 4; rows = 8; bevel = 0.09; width = 3px; joint_depth = 0.88; amount = 0.72; }, { kernel = micro_fracture; fracture_density = 0.36; amount = 0.12; }, { kernel = fbm; scale = 28; octaves = 2; amount = 0.16; }];
     roughness = { base = 0.86; from_height = -0.05; };
   }
   export design dirt_texture : surface_texture {

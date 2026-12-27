@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import {
   SURFACE_CLASS_INDEX,
+  SURFACE_RESPONSE,
+  type SurfaceResponse,
   SURFACE_CLASS_OPTICS,
   SURFACE_FLAG_BITS,
   SURFACE_VARIATION_MASK,
@@ -12,7 +14,7 @@ import { ASHFOX_SURFACE_CLASS_COUNT, MAX_ASHFOX_SURFACE_LAYERS } from './adapter
 export type AshfoxTerrainSurfaceVariation = SurfaceVariation;
 export type AshfoxTerrainSurfaceClassId = SurfaceClassId;
 
-export interface AshfoxTerrainSurfaceLayerMeta {
+export interface AshfoxTerrainSurfaceLayerMeta extends Partial<SurfaceResponse> {
   readonly wet: boolean;
   readonly snow: boolean;
   readonly triplanar: boolean;
@@ -22,8 +24,6 @@ export interface AshfoxTerrainSurfaceLayerMeta {
   readonly connectClass: number;
   readonly weatheringClass?: string;
   readonly porosity?: number;
-  readonly puddleAffinity?: number;
-  readonly hasBasinPotential?: boolean;
 }
 
 const packUnitByte = (value: number | undefined): number =>
@@ -52,11 +52,10 @@ export function terrainSurfaceClassIndex(surfaceClass?: AshfoxTerrainSurfaceClas
 
 /**
  * Packs `extras.ashfoxTerrainArray.layers[]` into a fixed-length uniform `vec4` array:
- * `(flags[0..22]: variation|dry:8|snowFree:16|triplanar:32|hasBasin:64|porosity<<7|affinity<<15, classIndex, borderLayer, connectClass)`.
+ * `(flags[0..13]: variation|dry:8|snowFree:16|triplanar:32|porosity<<6, classIndex, borderLayer, connectClass)`.
  */
 export function packTerrainSurfaceLayerUniforms(
   layers?: readonly AshfoxTerrainSurfaceLayerMeta[],
-  hasBasinPotential = false,
 ): THREE.Vector4[] {
   const packed: THREE.Vector4[] = [];
   const count = layers?.length ?? 0;
@@ -65,12 +64,7 @@ export function packTerrainSurfaceLayerUniforms(
   for (let i = 0; i < MAX_ASHFOX_SURFACE_LAYERS; i += 1) {
     if (i < count) {
       const entry = layers![i]!;
-      const hasBasin = hasBasinPotential || entry.hasBasinPotential === true;
-      const surfaceProps = hasBasin
-        ? SURFACE_FLAG_BITS.hasBasinPotential |
-          (packUnitByte(entry.porosity) << SURFACE_FLAG_BITS.porosityShift) |
-          (packUnitByte(entry.puddleAffinity) << SURFACE_FLAG_BITS.puddleAffinityShift)
-        : 0;
+      const surfaceProps = packUnitByte(entry.porosity) << SURFACE_FLAG_BITS.porosityShift;
       packed.push(
         new THREE.Vector4(
           terrainVariationToMask(entry.variation) |
@@ -88,4 +82,29 @@ export function packTerrainSurfaceLayerUniforms(
     }
   }
   return packed;
+}
+
+/** Two vec4 rows per surface. The post pass reads the same rows from its material texture. */
+export function packSurfaceResponse(
+  layers: readonly Partial<SurfaceResponse>[] | undefined,
+  count: number,
+) {
+  const data = new Float32Array(count * 8);
+  for (let i = 0; i < count; i++) {
+    const v = { ...SURFACE_RESPONSE, ...layers?.[i] };
+    data.set(
+      [
+        v.reliefSteps,
+        v.reliefFadeStartM,
+        v.reliefFadeEndM,
+        v.wallCoating,
+        v.patchScaleM,
+        v.fillThreshold,
+        v.wetDarkening,
+        v.wetRoughnessFloor,
+      ],
+      i * 8,
+    );
+  }
+  return data;
 }

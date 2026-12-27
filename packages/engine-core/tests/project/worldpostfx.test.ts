@@ -678,7 +678,7 @@ export async function run() {
   const bArrO = new THREE.DataArrayTexture(new Uint8Array(32).fill(13).map((v, i) => (i % 4 === 0 ? 255 : i % 4 === 1 ? 230 : i % 4 === 2 ? 0 : v)), 2, 2, 2);
   bArrN.minFilter = bArrN.magFilter = bArrO.minFilter = bArrO.magFilter = THREE.NearestFilter; bArrN.needsUpdate = bArrO.needsUpdate = true;
   [bArrN, bArrO].forEach((t) => t.addEventListener('dispose', () => { bBorrowedDisp += 1; }));
-  const bMeta = { cols: 2, rows: 1, tilePx: 2, layerCount: 2, uvScale: 1, atlasVersion: 2, hasBasinPotential: true, layers: [{ wet: true, porosity: 0.25, puddleAffinity: 1 }, { wet: false, porosity: 0.25, puddleAffinity: 1 }] };
+  const bMeta = { cols: 2, rows: 1, tilePx: 2, layerCount: 2, uvScale: 1, atlasVersion: 2, layers: [{ wet: true, porosity: 0.25, patchScaleM: 0 }, { wet: false, porosity: 0.25, patchScaleM: 0 }] };
   const bMat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, normalMap: bNorm, roughnessMap: bOrm, userData: { ashfoxTerrainArray: bMeta } });
   const bGeo = (layer: number, sky: number, horiz = true) => { const g = new THREE.PlaneGeometry(4, 4); if (horiz) g.rotateX(-Math.PI / 2); const n = g.getAttribute('position').count; g.setAttribute('uv1', new THREE.BufferAttribute(new Float32Array(n * 2).map((_, i) => (i % 2 ? layer / 255 : 0)), 2)); g.setAttribute('_sky_edge', new THREE.BufferAttribute(new Float32Array(n * 4).fill(sky), 4)); return g; };
   const bCam = new THREE.OrthographicCamera(-2, 2, 2, -2, 0.1, 10); bCam.position.set(0, 4, 0); bCam.lookAt(0, 0, 0); bCam.updateMatrixWorld(true);
@@ -708,8 +708,7 @@ export async function run() {
   const filmRes = Object.fromEntries(([['def', graph], ['auth', graph, { saturation: 0.5, shadowFade: 0.65, highlightFade: 0.55 }], ['rst', graph], ['isoA', gA, { saturation: 0 }], ['isoB', gB, { saturation: 1.5 }], ['isoA2', gA, { saturation: 0 }]] as const).map(([k, g, fg]) => [k, fmRead(g, fg)]));
   gA.dispose(); gB.dispose(); fmMats.forEach((m) => m.dispose()); fmGeo.dispose(); renderer.setSize(32, 24);
   const wetFloors = [0, 0.12, 0.35].map((floor) => {
-    const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, normalMap: bNorm, roughnessMap: bOrm, userData: { ashfoxTerrainArray: bMeta } }), mesh = new THREE.Mesh(bGeo(0, 1), m);
-    (m as unknown as { uniforms: Record<string, { value: unknown }> }).uniforms = { uAshfoxWetTuning: { value: new THREE.Vector4(0.42, 0.65, floor, 0.7) } };
+    const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, normalMap: bNorm, roughnessMap: bOrm, userData: { ashfoxTerrainArray: { ...bMeta, layers: bMeta.layers.map(l => ({ ...l, wetRoughnessFloor: floor })) } } }), mesh = new THREE.Mesh(bGeo(0, 1), m);
     const out = bReadMat(mesh, 0.9, 0.9); mesh.geometry.dispose(); m.dispose(); return [out[0]![0]!, out[1]![0]!];
   });
   const bTexBeforeDisp = renderer.info.memory.textures;

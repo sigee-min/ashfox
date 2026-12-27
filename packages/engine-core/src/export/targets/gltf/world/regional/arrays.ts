@@ -18,6 +18,7 @@ import type { SurfaceRegistry } from '../surfaceRegistry';
 import { buildTerrainMipChain, type TerrainMipLevel } from '../terrainLayers';
 import { rasterSurfaceAtlas } from '../worldAtlasCustom';
 import { output } from './pack';
+import { bakeNormalVarianceMipChain } from '../../../../../textures/atlas/normalVariance';
 
 /** What a runtime can hold in one array. */
 const MAX_LAYERS = 255;
@@ -30,6 +31,8 @@ export interface RegionalImage {
   readonly height: number;
   /** RGBA; `base` is sRGB. */
   readonly layers: readonly Uint8Array[];
+  /** Normal moments paired with each ORMH layer for Toksvig roughness. */
+  readonly normals?: readonly Uint8Array[];
   /** The alpha test of each layer whose mips keep the coverage of the full tile. */
   readonly cutoffs?: readonly (number | undefined)[];
 }
@@ -54,9 +57,18 @@ const keepCoverage = (rgba: Uint8Array, threshold: number, share: number): void 
 
 /** The mip chain of one layer, level 0 first. A cut-out covers as much in every level. */
 export const layerMips = (
-  { slot, width, height, layers, cutoffs }: RegionalImage,
+  { slot, width, height, layers, normals, cutoffs }: RegionalImage,
   layer: number,
 ): readonly TerrainMipLevel[] => {
+  if (normals) {
+    const chain = bakeNormalVarianceMipChain({
+      width,
+      height,
+      orm: layers[layer]!,
+      normal: normals[layer]!,
+    });
+    return chain.layers[0]!.levels.map(({ width, height, orm }) => ({ width, height, data: orm }));
+  }
   const levels = buildTerrainMipChain(layers[layer]!, width, height, MIP_MODES[slot]);
   const cutoff = cutoffs?.[layer];
   if (cutoff === undefined) return levels;
@@ -104,8 +116,15 @@ export const terrainArray = (
       surfaceClass: meta.surfaceClass,
       borderLayer: meta.borderLayer,
       connectClass: meta.connectClass,
+      reliefSteps: meta.reliefSteps!,
+      reliefFadeStartM: meta.reliefFadeStartM!,
+      reliefFadeEndM: meta.reliefFadeEndM!,
+      patchScaleM: meta.patchScaleM!,
+      fillThreshold: meta.fillThreshold!,
+      wetDarkening: meta.wetDarkening!,
+      wetRoughnessFloor: meta.wetRoughnessFloor!,
+      wallCoating: meta.wallCoating!,
       porosity: meta.porosity,
-      puddleAffinity: meta.puddleAffinity,
       reliefDepthM: meta.reliefDepthM,
       ...(emission ? { emissive: { rgb: emission.rgb, intensity: emission.intensity } } : {}),
     };
@@ -224,6 +243,7 @@ export class ArrayLayers {
         this.encode({
           ...image,
           layers: [pixels],
+          normals: image.normals && [image.normals[i]!],
           cutoffs: image.cutoffs && [image.cutoffs[i]],
         }),
       ),
@@ -254,6 +274,7 @@ export async function* writeArray(
         width: tilePx,
         height: tilePx,
         layers: texels[slot],
+        ...(slot === 'mr' ? { normals: texels.normal } : {}),
         ...(slot === 'base' && cutoffs ? { cutoffs } : {}),
       }),
     );
