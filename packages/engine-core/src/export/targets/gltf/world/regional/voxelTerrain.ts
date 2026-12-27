@@ -65,6 +65,27 @@ function terrainStates(section: ReturnType<typeof voxelSection>, context: Region
   };
 }
 
+function groundLight(volume: LocalVolume, { tx, tz, columns: { side } }: LeafInput) {
+  return ([bx, by, bz]: readonly [number, number, number]) => {
+    const { size, pad, height, y0, sky, block, open } = volume;
+    const bottom = by * 32 - y0;
+    if (bottom + 32 <= 0) return new Uint8Array(2);
+    const page = new DataView(new ArrayBuffer(16384));
+    let uniform = true;
+    for (let i = 0; i < 8192; i++) {
+      const x = bx * 16 + (i & 15) - tx * side + pad;
+      const z = bz * 16 + ((i >> 4) & 15) - tz * side + pad;
+      const y = bottom + (i >> 8);
+      const at = (z * size + x) * height + y;
+      const value =
+        y < 0 ? 0 : y >= height ? 0x10ff : sky[at]! | (block[at]! << 8) | (open[at]! << 12);
+      page.setUint16(i * 2, value, true);
+      if (value !== page.getUint16(0, true)) uniform = false;
+    }
+    return new Uint8Array(uniform ? page.buffer.slice(0, 2) : page.buffer);
+  };
+}
+
 /** Only the excavated ground owns cells. Decks, water, and instanced cover keep their own contacts. */
 export function voxelTerrain(
   view: Columns,
@@ -106,26 +127,9 @@ export function voxelTerrain(
     }));
   return {
     role: 'bricks',
-    bytes: section.finish(
-      ([bx, by, bz]) => {
-        const { size, pad, height, y0, sky, block, open } = volume;
-        const bottom = by * 32 - y0;
-        if (bottom + 32 <= 0) return new Uint8Array(2);
-        const page = new DataView(new ArrayBuffer(16384));
-        let uniform = true;
-        for (let i = 0; i < 8192; i++) {
-          const x = bx * 16 + (i & 15) - tx * side + pad;
-          const z = bz * 16 + ((i >> 4) & 15) - tz * side + pad;
-          const y = bottom + (i >> 8);
-          const at = (z * size + x) * height + y;
-          const value =
-            y < 0 ? 0 : y >= height ? 0x10ff : sky[at]! | (block[at]! << 8) | (open[at]! << 12);
-          page.setUint16(i * 2, value, true);
-          if (value !== page.getUint16(0, true)) uniform = false;
-        }
-        return new Uint8Array(uniform ? page.buffer.slice(0, 2) : page.buffer);
-      },
-      { placements, supportLoss: { prop: 'detach', actor: 'release' } },
-    ),
+    bytes: section.finish(groundLight(volume, input), {
+      placements,
+      supportLoss: { prop: 'detach', actor: 'release' },
+    }),
   };
 }
