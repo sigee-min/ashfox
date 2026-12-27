@@ -58,23 +58,31 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
     @if(!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS) {
         out.world_normal = mesh_functions::mesh_normal_local_to_world(turn(normal,yaw),instance);
         @if(VERTEX_TANGENTS) {
-            let t = turn(select(tangent,-across,rotated),yaw);
-            out.world_tangent = mesh_functions::mesh_tangent_local_to_world(model,vec4<f32>(t,-1.),instance);
+            let t = turn(select(tangent,across,rotated),yaw);
+            out.world_tangent = mesh_functions::mesh_tangent_local_to_world(model,vec4<f32>(t,1.),instance);
         }
     }
     let layer = f32(material & 255u) / 255.;
-    let cell = vec3<u32>(clamp(floor(p + normal * 0.001),vec3<f32>(0.),vec3<f32>(15.)));
-    let i = cell.x + 16u*cell.z + 256u*cell.y;
-    let light = pages[(info & 1073741823u) + (tag & 1u)*1024u + i/4u];
-    let lamp = f32((light >> (8u*(i%4u))) & 255u) / 15.;
+    let face = axis*2u + select(0u,1u,positive);
+    let base = info & 1073741823u;
     @if(ASHFOX_GROUND) {
-        out.uv = vec2<f32>(1.);
-        out.uv_b = vec2<f32>(1.,layer);
-        out.color = vec4<f32>(1.,1.,1.,lamp);
+        let tick = vec3<u32>(round(p * vec3<f32>(1.,2.,1.)));
+        let address = face * 9537u + tick.x + 17u*tick.z + 289u*tick.y;
+        let sample = pages[base + (tag & 1u)*57222u + address];
+        let tint = (vec3<u32>(sample) >> vec3<u32>(16u,18u,20u)) & vec3<u32>(3u);
+        out.uv = vec2<f32>(f32(sample & 255u) / 255.,f32((sample >> 8u) & 1u));
+        let contact = 1. - f32((sample >> 22u) & 3u) * 0.2;
+        out.uv_b = vec2<f32>((0.5 + contact * 15.) / 16.,layer);
+        out.color = vec4<f32>(1. + vec3<f32>(tint)*0.175,0.);
     } @else {
-        out.uv = select(uv,vec2<f32>(uv.y,-uv.x),rotated);
-        out.uv_b = vec2<f32>(0.);
-        out.color = vec4<f32>(1.,1.,1.,layer);
+        out.uv = select(uv,vec2<f32>(-uv.y,uv.x),rotated);
+        out.uv_b = vec2<f32>(0.,f32(face));
+        var shade_point = p;
+        if (material & 1073741824u) != 0u {
+            let srgb = vec3<f32>((vec3<u32>(material) >> vec3<u32>(16u,8u,0u)) & vec3<u32>(255u)) / 255.;
+            shade_point = max(vec3<f32>(0.01),select(pow((srgb + 0.055) / 1.055,vec3<f32>(2.4)),srgb / 12.92,srgb <= vec3<f32>(0.04045)));
+        }
+        out.color = vec4<f32>(shade_point,layer);
     }
     @if(PREPASS_PIPELINE && UNCLIPPED_DEPTH_ORTHO_EMULATION) {
         out.unclipped_depth = out.position.z;

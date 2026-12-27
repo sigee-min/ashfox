@@ -1,15 +1,28 @@
 //! Link verified regional sections once. The core borrows the resulting catalogue and grids.
 //! No renderer, asset server or compiler is needed to query a resident generation.
-use ashfox_voxel_core::{Block, Brick, CELLS, Error, Light, Palette, Placement, Tile};
+#[cfg(feature = "render")]
+pub use super::draw::{
+    voxel::{Arena, Draw, Upload},
+    voxel_material::{Buckets, Pages, Pane, Shell, install},
+};
+pub use ashfox_voxel_core as core;
+
+use ashfox_voxel_core::{
+    Block, Brick, CELLS, Error, Light, Lighting, Palette, Placement, Surface, Tile,
+};
 use serde::Deserialize;
 use std::sync::Arc;
 
+mod resident;
+pub use resident::{Input, Resident, Work, prepare};
+
 #[derive(Deserialize)]
 struct Directory {
+    size: Option<[i32; 3]>,
     lengths: Vec<usize>,
     bricks: Vec<Record>,
     materials: Vec<Material>,
-    uv: Vec<[f32; 4]>,
+    uv: Vec<[f32; 6]>,
     collisions: Vec<Collision>,
     transmissions: Vec<f32>,
     #[serde(default)]
@@ -22,6 +35,7 @@ struct Record {
     at: [i32; 3],
     palette: usize,
     grid: usize,
+    light: usize,
 }
 #[derive(Deserialize)]
 struct Instance {
@@ -36,6 +50,7 @@ pub struct Support {
 #[derive(Deserialize)]
 pub struct Material {
     pub block: String,
+    pub albedo: Option<[f32; 3]>,
     pub layer: Option<u8>,
     pub tint: Option<String>,
     pub emission: Option<Emission>,
@@ -54,30 +69,35 @@ pub struct Source {
 #[derive(Deserialize)]
 pub struct Collision {
     pub material: String,
-    pub boxes: Vec<Bounds>,
+    pub flags: u8,
     #[serde(default)]
     pub climbable: bool,
     #[serde(default)]
     pub standable: bool,
 }
-#[derive(Deserialize)]
-pub struct Bounds {
-    pub from: [f32; 3],
-    pub to: [f32; 3],
+#[derive(Default)]
+pub struct Generation<'a> {
+    pub sections: Vec<Section<'a>>,
+    pub materials: Vec<Material>,
 }
-
-pub struct Section {
+pub struct Section<'a> {
     pub placements: Vec<(String, Placement)>,
     pub anchors: Vec<Support>,
-    pub materials: Vec<Material>,
-    pub uv: Vec<[f32; 4]>,
-    bricks: Vec<([i32; 3], Brick)>,
+    pub uv: Vec<[f32; 6]>,
+    bricks: Vec<([i32; 3], Brick, Lighting<'a>)>,
     collisions: Vec<Collision>,
     transmissions: Vec<f32>,
 }
 
-impl Section {
-    pub fn read(bytes: &[u8], layers: usize) -> Result<Self, Error> {
+impl<'a> Generation<'a> {
+    /// Decode a verified section once. A material index stays valid when a state
+    /// crosses into a different brick or its generation-local palette changes.
+    pub fn read(&mut self, bytes: &'a [u8], layers: usize) -> Result<usize, Error> {
+        let base = self
+            .materials
+            .len()
+            .try_into()
+            .map_err(|_| Error::Capacity)?;
         let (n, tail) = bytes.split_first_chunk().ok_or(Error::Length)?;
         let (header, mut data) = tail
             .split_at_checked(u32::from_le_bytes(*n) as usize)
@@ -99,11 +119,16 @@ impl Section {
         }
         let mut bricks = Vec::with_capacity(d.bricks.len());
         let mut palettes = vec![None; slices.len()];
+        let mut ranks = d.size.is_none().then(|| vec![0.5]);
         for record in d.bricks {
             let bytes = slice(record.palette)?;
             let entry = &mut palettes[record.palette];
             if entry.is_none() {
-                let palette = Palette::decode(bytes)?;
+                let mut palette = Palette::decode(bytes)?;
+                if ranks.get_or_insert_with(|| palette.fractions().to_vec()) != palette.fractions()
+                {
+                    return Err(Error::Palette);
+                }
                 for face in palette.faces() {
                     let m = d
                         .materials
@@ -129,110 +154,160 @@ impl Section {
                         return Err(Error::Palette);
                     }
                 }
+                palette.offset_materials(base)?;
                 *entry = Some(Arc::new(palette));
             }
             let brick = Brick::decode(entry.as_ref().unwrap().clone(), slice(record.grid)?)?;
-            bricks.push((record.at, brick));
+            let page = slice(record.light)?;
+            if d.size.is_none() && page.chunks_exact(2).any(|r| r[1] & 0xe0 != 0) {
+                return Err(Error::Invalid);
+            }
+            let lighting = match d.size {
+                Some(size) => Lighting::Structure { sky: page, size },
+                None => Lighting::Ground(page),
+            };
+            bricks.push((record.at, brick, lighting));
         }
-        Ok(Self {
+        let index = self.sections.len();
+        self.materials.extend(d.materials);
+        self.sections.push(Section {
             placements,
             anchors: d.anchors,
-            materials: d.materials,
             uv: d.uv,
             bricks,
             collisions: d.collisions,
             transmissions: d.transmissions,
-        })
+        });
+        Ok(index)
     }
 }
 
-/// One resolved physics/light policy per immutable state. Logical names are
-/// owned by the generation, never by the compact palette of an edited page.
-pub struct Policy<'a> {
-    pub name: &'a str,
-    pub mask: u32,
-    pub light: Light,
-    pub ports: [u8; 2],
+struct Grid<'a> {
+    section: usize,
+    key: [i32; 3],
+    ids: Box<[u16; CELLS]>,
+    lighting: Lighting<'a>,
 }
 
 pub struct Catalogue<'a> {
     pub blocks: Vec<Block<'a>>,
-    grids: Vec<([i32; 3], Box<[u16; CELLS]>)>,
+    grids: Vec<Grid<'a>>,
 }
 
-impl Section {
-    pub fn link<'a>(
-        &'a self,
-        mut policy: impl FnMut(
-            &'a Material,
-            &'a Collision,
-            f32,
-            &Palette,
-            u16,
-        ) -> Result<Policy<'a>, Error>,
-    ) -> Result<Catalogue<'a>, Error> {
-        let mut rows = std::collections::BTreeMap::new();
-        let mut masks = vec![0; self.collisions.len()];
-        let mut lights = vec![
-            Light {
-                emission: 0,
-                loss: 255
-            };
-            self.transmissions.len()
-        ];
-        let mut maps = Vec::with_capacity(self.bricks.len());
-        for (_, brick) in &self.bricks {
-            let pal = brick.palette();
-            let mut names = Vec::new();
-            for id in 1..=u16::MAX {
-                let Some(state) = pal.state(id) else { break };
-                let c = state.collision as usize;
-                let t = state.transmission as usize;
-                let collision = self.collisions.get(c).ok_or(Error::Palette)?;
-                let transmission = *self.transmissions.get(t).ok_or(Error::Palette)?;
-                let face = pal.faces()[state.boxes()[0].faces[3] as usize];
-                let m = &self.materials[face.material as usize];
-                let p = policy(m, collision, transmission, pal, id)?;
-                *masks.get_mut(c).ok_or(Error::Palette)? = p.mask;
-                lights[t] = p.light;
-                let block = Block::link(p.name, pal, id, &masks, &lights, p.ports)?;
-                rows.entry(p.name).or_insert((block, 0u16));
-                names.push(p.name);
+impl Generation<'_> {
+    /// Stable name order preserves the first authored variant for placement.
+    /// Each occupied cell retains its physical variant for exact restoration.
+    pub fn link(&self) -> Result<Catalogue<'_>, Error> {
+        let mut rows = Vec::new();
+        let mut offsets = std::collections::HashMap::new();
+        let mut grids = Vec::new();
+        for (index, section) in self.sections.iter().enumerate() {
+            for (key, brick, lighting) in &section.bricks {
+                let pal = brick.palette();
+                let offset = match offsets.entry(std::ptr::from_ref(pal)) {
+                    std::collections::hash_map::Entry::Occupied(e) => *e.get(),
+                    std::collections::hash_map::Entry::Vacant(e) => {
+                        let offset = rows.len();
+                        for id in 1..=u16::MAX {
+                            let Some(state) = pal.state(id) else { break };
+                            let collision = section
+                                .collisions
+                                .get(state.collision as usize)
+                                .ok_or(Error::Palette)?;
+                            let transmission = *section
+                                .transmissions
+                                .get(state.transmission as usize)
+                                .ok_or(Error::Palette)?;
+                            let top = state
+                                .boxes()
+                                .iter()
+                                .max_by_key(|b| b.high[1])
+                                .ok_or(Error::Palette)?;
+                            let face = pal.faces()[top.faces[3] as usize];
+                            let m = &self.materials[face.material as usize];
+                            let solid = collision.flags & 16 != 0;
+                            let light = Light {
+                                emission: m
+                                    .emission
+                                    .as_ref()
+                                    .and_then(|e| e.source.as_ref())
+                                    .map_or(0, |s| s.radius.ceil() as u8),
+                                loss: ((255. * (1. - transmission)).round() as u8).max(1),
+                            };
+                            let surface = Surface {
+                                flags: collision.flags,
+                                albedo: match lighting {
+                                    Lighting::Ground(_) => m.albedo.ok_or(Error::Palette)?,
+                                    _ => [0.; 3],
+                                },
+                            };
+                            let ports = [
+                                if light.loss == 255 { 0 } else { 63 },
+                                if solid { 0 } else { 63 },
+                            ];
+                            let block = Block::resolved(
+                                &m.block,
+                                pal,
+                                id,
+                                u32::from(solid),
+                                light,
+                                ports,
+                                surface,
+                            )?;
+                            rows.push((&m.block, rows.len(), block));
+                        }
+                        *e.insert(offset)
+                    }
+                };
+                grids.push((index, offset, key, brick, lighting));
             }
-            maps.push(names);
         }
+        rows.sort_by_key(|r| r.0);
+        let mut remap = vec![0; rows.len()];
         let mut blocks = Vec::with_capacity(rows.len());
-        for (block, id) in rows.values_mut() {
-            blocks.push(*block);
-            *id = blocks.len().try_into().map_err(|_| Error::Capacity)?;
+        for (_, old, block) in rows {
+            blocks.push(block);
+            remap[old] = blocks.len().try_into().map_err(|_| Error::Capacity)?;
         }
-        let mut grids = Vec::with_capacity(self.bricks.len());
-        for ((key, b), names) in self.bricks.iter().zip(maps) {
-            let mut grid = Box::new([0; CELLS]);
-            for (i, &local) in b.cells().iter().enumerate() {
-                if local != 0 {
-                    grid[i] = rows[names[local as usize - 1]].1
+        let grids = grids
+            .into_iter()
+            .map(|(section, offset, &key, b, &lighting)| {
+                let mut ids = Box::new([0; CELLS]);
+                for (i, &local) in b.cells().iter().enumerate() {
+                    if local != 0 {
+                        ids[i] = remap[offset + local as usize - 1];
+                    }
                 }
-            }
-            grids.push((*key, grid));
-        }
-        grids.sort_unstable_by_key(|g| g.0);
+                Grid {
+                    section,
+                    key,
+                    ids,
+                    lighting,
+                }
+            })
+            .collect();
         Ok(Catalogue { blocks, grids })
     }
 }
 impl Catalogue<'_> {
-    pub fn tiles(&self, placements: &[Placement]) -> Vec<Tile<'_>> {
-        let mut tiles: Vec<_> = placements
-            .iter()
-            .flat_map(|&placement| {
-                self.grids.iter().map(move |(key, ids)| Tile {
-                    key: *key,
+    pub fn tiles(&self, placements: &[(usize, Placement)]) -> Result<Vec<Tile<'_>>, Error> {
+        let mut tiles = Vec::new();
+        for &(section, placement) in placements {
+            let start = self.grids.partition_point(|g| g.section < section);
+            let end = self.grids.partition_point(|g| g.section <= section);
+            if start == end {
+                return Err(Error::Unavailable);
+            }
+            for g in &self.grids[start..end] {
+                tiles.push(Tile {
+                    key: g.key,
                     placement,
-                    base: Some(ids.as_ref()),
-                })
-            })
-            .collect();
+                    base: Some(g.ids.as_ref()),
+                    lighting: g.lighting,
+                });
+            }
+        }
         tiles.sort_unstable_by_key(|t| (t.placement.id, t.key));
-        tiles
+        Ok(tiles)
     }
 }

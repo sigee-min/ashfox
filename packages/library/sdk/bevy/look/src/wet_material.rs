@@ -367,7 +367,11 @@ fn fragment(
     vertex_output: VertexOutput,
     @builtin(front_facing) is_front: bool,
 ) -> FragmentOutput {
-    let in = vertex_output;
+    var in = vertex_output;
+    @if(ASHFOX_VOXEL_PAGES) {
+        let visibility = voxel_visibility(get_tag(in.instance_index), in.color.rgb, u32(round(in.uv_b.y)));
+        in.color = vec4<f32>(vec3<f32>(visibility), in.color.a);
+    }
     var pbr_input = pbr_input_from_standard_material(in, is_front);
     let room = room_at(in.world_position.xyz, in.world_normal);
     var here = wet;
@@ -522,9 +526,10 @@ pub fn build_wet_kernel_wgsl() -> String {
 /// Builds the Bevy 0.20.1 WESL shader asset wrapping `wet.wgsl` as the single kernel source.
 pub fn build_wet_extension_shader() -> Shader {
     let source = format!(
-        "{WET_EXT_HEADER}\n{LAYER_BINDINGS}\n{}\n{}\n{WET_EXT_ENTRY}",
+        "{WET_EXT_HEADER}\n{LAYER_BINDINGS}\n{}\n{}\n{}\n{WET_EXT_ENTRY}",
         build_wet_kernel_wgsl(),
-        include_str!("interiors.wgsl")
+        include_str!("interiors.wgsl"),
+        include_str!("voxel_shade.wgsl")
     );
     Shader::from_wesl(source, "ashfox://look/wet.wgsl")
 }

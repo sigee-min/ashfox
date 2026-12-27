@@ -18,8 +18,8 @@ mod pool;
 mod ready;
 mod spawn;
 mod textures;
-mod voxel;
-mod voxel_material;
+pub(super) mod voxel;
+pub(super) mod voxel_material;
 
 use super::plugin::RegionalRenderer;
 use super::source::RegionalSections;

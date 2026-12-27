@@ -2,7 +2,8 @@
 //! ranges and independently one of two light ranges. Never overwrite a range
 //! referenced by the current picture. Bevy owns view, shadow and depth draws.
 use ashfox_voxel_core::{
-    Anchor, Bounds, Brick, CELLS, Error, Pending, Quad, Revision, Tile, World,
+    Anchor, Bounds, Brick, CELLS, Error, GROUND_CORNERS, Lighting, Pending, Quad, Revision, Tile,
+    World, ground_lattice,
 };
 use bevy::{
     mesh::MeshTag,
@@ -23,24 +24,31 @@ const GROUPS: usize = 3;
 const HEADER: usize = GROUPS * 4;
 const FACES: usize = HEADER + 64;
 const QUADS: usize = FACES + 2048;
-const LIGHT_WORDS: usize = CELLS / 4;
+const SHELL_WORDS: usize = 6 * CELLS / 2;
 
 #[derive(Clone, Copy, Default)]
+/// Committed GPU ranges for one placed brick.
 pub struct Draw {
-    pub address: u32,
+    address: u32,
+    /// Quad counts for opaque, cutout and glass passes, respectively.
     pub counts: [u32; GROUPS],
     light: usize,
 }
 impl Draw {
-    pub fn tag(&self, group: usize) -> MeshTag {
+    pub(super) fn tag(&self, group: usize) -> MeshTag {
         MeshTag::new(((self.address + 4 * group as u32) << 1) | self.light as u32)
     }
 }
 
+/// Double-buffered native page storage for a resident set of tiles.
 pub struct Arena<'a> {
+    /// Storage binding shared by all material groups of this arena.
     pub buffer: Buffer,
     stride: usize,
     scratch: Vec<u8>,
+    light_words: usize,
+    shell: Vec<[u8; 2]>,
+    terrain: Vec<[u8; 4]>,
     active: Vec<Draw>,
     next: Vec<(usize, Draw)>,
     visibility: Vec<(u64, bool)>,
@@ -50,24 +58,34 @@ pub struct Arena<'a> {
     revision: Option<Revision<'a>>,
 }
 
+/// Conditions checked before exchanging the visible and staged revision.
 pub struct Upload<'a> {
+    /// Placed details that follow their supporting cell.
     pub anchors: &'a [Anchor],
+    /// Bodies that must remain free of the proposed edit.
     pub occupants: &'a [Bounds],
+    /// Called before staging and after the fence to reject a stale or disposed generation.
     pub authorized: &'a dyn Fn() -> bool,
 }
 
 impl<'a> Arena<'a> {
+    /// Reserve both complete ranges per tile before accepting any edit.
     pub fn new(
         device: &RenderDevice,
         queue: &RenderQueue,
-        tiles: usize,
+        records: &[Tile],
         quads: usize,
         anchors: usize,
         lost: Arc<AtomicBool>,
     ) -> Result<Self, Error> {
+        let tiles = records.len();
+        let ground = records
+            .iter()
+            .any(|t| matches!(t.lighting, Lighting::Ground(_)));
+        let light_words = if ground { GROUND_CORNERS } else { SHELL_WORDS };
         let stride = quads
             .checked_mul(2)
-            .and_then(|n| n.checked_add(QUADS + LIGHT_WORDS))
+            .and_then(|n| n.checked_add(QUADS + light_words))
             .ok_or(Error::Capacity)?;
         let size = stride
             .checked_mul(tiles)
@@ -76,7 +94,7 @@ impl<'a> Arena<'a> {
         let limits = device.limits();
         if size == 0
             || size > limits.max_buffer_size
-            || size > u64::from(limits.max_storage_buffer_binding_size)
+            || size > limits.max_storage_buffer_binding_size
             || size > u32::MAX as u64
             || lost.load(Ordering::Acquire)
         {
@@ -91,7 +109,10 @@ impl<'a> Arena<'a> {
         Ok(Self {
             buffer,
             stride,
-            scratch: vec![0; stride * 4],
+            scratch: vec![0; (stride - light_words) * 4],
+            light_words,
+            shell: vec![[0; 2]; 6 * CELLS],
+            terrain: vec![[0; 4]; if ground { GROUND_CORNERS } else { 0 }],
             active: vec![Draw::default(); tiles],
             next: Vec::with_capacity(tiles),
             visibility: Vec::with_capacity(anchors),
@@ -133,9 +154,10 @@ impl<'a> Arena<'a> {
     ) -> Result<Draw, Error> {
         let old = self.active[tile];
         let base = tile * 2 * self.stride;
-        let at = base + usize::from(old.address as usize == base) * (self.stride - LIGHT_WORDS);
-        let light = base + 2 * (self.stride - LIGHT_WORDS);
-        if quads.len() > (self.stride - LIGHT_WORDS - QUADS) / 2 {
+        let at =
+            base + usize::from(old.address as usize == base) * (self.stride - self.light_words);
+        let light = base + 2 * (self.stride - self.light_words);
+        if quads.len() > (self.stride - self.light_words - QUADS) / 2 {
             return Err(Error::Capacity);
         }
         let palette = brick.palette();
@@ -165,7 +187,12 @@ impl<'a> Arena<'a> {
             if f.uv > 1 {
                 return Err(Error::Palette);
             }
-            put(FACES + i, material | f.uv << 31);
+            let surface = if f.rule > 1 {
+                (f.rule - 2) | (1 << 30)
+            } else {
+                material
+            };
+            put(FACES + i, surface | f.uv << 31);
         }
         for q in quads {
             let next = &mut cursor[group(q)];
@@ -187,38 +214,66 @@ impl<'a> Arena<'a> {
         })
     }
 
-    fn light(&self, tile: usize, draw: &mut Draw, page: &[u8]) {
+    fn light(
+        &mut self,
+        tile: usize,
+        draw: &mut Draw,
+        lighting: Lighting,
+        quads: &[Quad],
+        shade: impl FnOnce(&mut [[u8; 2]]) -> Result<(), Error>,
+        corner: impl FnMut([i32; 3], usize) -> Result<[u8; 4], Error>,
+    ) -> Result<(), Error> {
+        if quads.is_empty() {
+            return Ok(());
+        }
         draw.light ^= 1;
-        self.write(
-            (tile + 1) * 2 * self.stride - (2 - draw.light) * LIGHT_WORDS,
-            page,
-        );
+        let base = (tile + 1) * 2 * self.stride - 2 * self.light_words;
+        match lighting {
+            Lighting::Ground(_) => {
+                ground_lattice(&mut self.terrain, quads, corner)?;
+                self.write(
+                    base + draw.light * GROUND_CORNERS,
+                    self.terrain.as_flattened(),
+                );
+            }
+            Lighting::Structure { .. } => {
+                shade(&mut self.shell)?;
+                self.write(base + draw.light * SHELL_WORDS, self.shell.as_flattened());
+            }
+            Lighting::Unlit => return Err(Error::Invalid),
+        }
+        Ok(())
     }
 
+    /// Upload the cold revision once and return its draw ranges in tile order.
     pub fn populate(
         &mut self,
         world: &World<'a>,
         tiles: &[Tile],
-        materials: &[&[u32]],
+        materials: &[u32],
     ) -> Result<&[Draw], Error> {
         if self.revision.is_some() || self.lost.load(Ordering::Acquire) {
             return Err(Error::Unavailable);
         }
-        if tiles.len() != self.active.len() || materials.len() != tiles.len() {
+        if tiles.len() != self.active.len() {
             return Err(Error::Invalid);
         }
         for (i, t) in tiles.iter().enumerate() {
             let Some((brick, quads)) = world.geometry(i) else {
                 continue;
             };
-            let mut draw = self.geometry(i, brick, quads, materials[i], t.placement.yaw())?;
-            let mut page = [0; CELLS];
-            for (j, level) in page.iter_mut().enumerate() {
-                let offset = [j % 16, j / 256, j / 16 % 16];
-                let cell = std::array::from_fn(|a| t.key[a] * 16 + offset[a] as i32);
-                *level = world.light(ashfox_voxel_core::Cell(t.placement.id, cell))?;
+            if quads.is_empty() {
+                continue;
             }
-            self.light(i, &mut draw, &page);
+            let mut draw = self.geometry(i, brick, quads, materials, t.placement.yaw())?;
+            self.light(
+                i,
+                &mut draw,
+                t.lighting,
+                quads,
+                |out| world.shade(i, out),
+                |at, f| world.corner(i, at, f),
+            )?;
             self.active[i] = draw;
         }
         self.fence()?;
@@ -226,21 +281,19 @@ impl<'a> Arena<'a> {
         Ok(&self.active)
     }
 
+    /// Fence the dirty ranges, commit the query world and update draw tags in the same exclusive step.
     pub fn publish(
         &mut self,
         pending: Pending<'_, 'a>,
         tiles: &[Tile],
-        materials: &[&[u32]],
+        materials: &[u32],
         frame: Upload,
         apply: impl FnOnce(&[(usize, Draw)], &[(u64, bool)]),
     ) -> Result<Revision<'a>, Error> {
         if self.lost.load(Ordering::Acquire) || !(frame.authorized)() {
             return Err(Error::Unavailable);
         }
-        if Some(pending.current().revision()) != self.revision
-            || tiles.len() != self.active.len()
-            || materials.len() != tiles.len()
-        {
+        if Some(pending.current().revision()) != self.revision || tiles.len() != self.active.len() {
             return Err(Error::Stale);
         }
         if frame.anchors.len() > self.visibility.capacity() {
@@ -254,10 +307,22 @@ impl<'a> Arena<'a> {
             let mut draw = *self.active.get(i).ok_or(Error::Unavailable)?;
             if d.geometry {
                 let (brick, quads) = pending.geometry(slot).ok_or(Error::Unavailable)?;
-                draw = self.geometry(i, brick, quads, materials[i], tiles[i].placement.yaw())?;
+                draw = self.geometry(i, brick, quads, materials, tiles[i].placement.yaw())?;
             }
-            let light = pending.light(slot).ok_or(Error::Unavailable)?;
-            self.light(i, &mut draw, light);
+            let (_, quads) = if d.geometry {
+                pending.geometry(slot)
+            } else {
+                pending.current().geometry(i)
+            }
+            .ok_or(Error::Unavailable)?;
+            self.light(
+                i,
+                &mut draw,
+                tiles[i].lighting,
+                quads,
+                |out| pending.shade(slot, out),
+                |at, f| pending.corner(slot, at, f),
+            )?;
             self.next.push((i, draw));
         }
         self.fence()?;

@@ -18,9 +18,12 @@ pub(super) const ORDINAL: MeshVertexAttribute =
 
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
 #[bind_group_data(bool)]
+/// Native storage and shader variant shared by one draw group.
 pub struct Pages {
-    #[storage(109, read_only, buffer, visibility(vertex))]
+    #[storage(109, read_only, buffer, visibility(vertex, fragment))]
+    /// Buffer owned by the resident arena.
     pub data: Buffer,
+    /// Use the half-tick terrain corner lattice instead of structure shading.
     pub ground: bool,
 }
 impl From<&Pages> for bool {
@@ -28,10 +31,13 @@ impl From<&Pages> for bool {
         p.ground
     }
 }
+/// Opaque or alpha-tested surfaces with the native room and wetness model.
 pub type Shell = ExtendedMaterial<AshfoxWetMaterial, Pages>;
 pub type Ground = ExtendedMaterial<RegionalTerrainMaterial, Pages>;
+/// Transmitting panes with the native glass model.
 pub type Pane = ExtendedMaterial<AshfoxGlassMaterial, Pages>;
 
+/// Register the optional draw materials before Bevy finishes plugin setup.
 pub fn install(app: &mut App) {
     app.world_mut()
         .resource_mut::<Assets<Shader>>()
@@ -80,13 +86,15 @@ impl MaterialExtension for Pages {
         }
         if key.bind_group_data {
             desc.vertex.shader_defs.push("ASHFOX_GROUND".into())
+        } else if let Some(fragment) = &mut desc.fragment {
+            fragment.shader_defs.push("ASHFOX_VOXEL_PAGES".into());
         }
         Ok(())
     }
 }
 
 /// Shared by every brick in the bucket. The shader collapses its unused tail.
-pub fn mesh(quads: u32) -> Mesh {
+fn mesh(quads: u32) -> Mesh {
     let ordinals: Vec<_> = (0..quads).flat_map(|i| [i; 4]).collect();
     let indices = (0..quads)
         .map(|i| 4 * i)
@@ -111,6 +119,7 @@ use bevy::{
 /// palette and generation. Bounds cover future edits anywhere in the brick.
 pub struct Buckets(Vec<Handle<Mesh>>);
 impl Buckets {
+    /// Share one indexed mesh for each power-of-two quad count.
     pub fn new(meshes: &mut Assets<Mesh>, quads: usize) -> Result<Self, Error> {
         let max = u32::try_from(quads).map_err(|_| Error::Capacity)?;
         if max == 0 || max > u32::MAX / 6 {
@@ -127,6 +136,7 @@ impl Buckets {
         Mesh3d(self.0[count.next_power_of_two().ilog2() as usize].clone())
     }
 
+    /// Create a culled draw for a tile and material group, hidden when empty.
     pub fn spawn<M: Material>(
         &self,
         world: &mut World,
@@ -176,6 +186,7 @@ impl Buckets {
             .id();
         Ok(id)
     }
+    /// Switch the mesh size, tag and visibility after a successful commit.
     pub fn update(&self, world: &mut World, entity: Entity, draw: Draw, group: usize) {
         let count = draw.counts[group];
         let mut row = world.entity_mut(entity);

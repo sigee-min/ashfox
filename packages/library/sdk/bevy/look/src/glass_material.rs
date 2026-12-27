@@ -169,11 +169,15 @@ fn fragment(
     let em = max(glass.emissive_linear, vec3<f32>(0.0)) * view.exposure;
     // Real 3D interior geometry renders behind the premultiplied glass pane (`dst * (1 - alpha)`).
     let interior = vec3<f32>(0.0);
+    var transmission = glass.tint_linear;
+    @if(ASHFOX_VOXEL_PAGES) {
+        transmission = in.color.rgb;
+    }
     let resolved = ashfox_glass_resolve(
         interior,
         refl,
         em,
-        glass.tint_linear,
+        transmission,
         glass.thickness_m,
         cos_theta,
     );
