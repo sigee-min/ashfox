@@ -685,7 +685,8 @@ float ashfoxRoomRay(int at, vec3 p, vec3 d) {
 
 // Projected solid angle of each clear rectangle. Skylight strikes the
 // receiver directly and returns diffusely from opposing walls and ground.
-vec3 ashfoxRoomSky(int at, vec3 p, vec3 normal, float inverseArea, vec3 sun, vec3 key) {
+vec3 ashfoxRoomSky(int at, vec3 p, vec3 normal, float inverseArea, vec3 sun, vec3 key, out float skyAccess) {
+  skyAccess = 0.0;
   vec3 flux = vec3(0.0);
   int end = int(ashfoxRoomData(at).w);
   for (int i = at + 3; i < end; i += 3) {
@@ -698,16 +699,17 @@ vec3 ashfoxRoomSky(int at, vec3 p, vec3 normal, float inverseArea, vec3 sun, vec
     int shade = ashfoxRoomShadow(at,p,d,cosine > 0.0 && projected > 0.0);
     if (shade == ASHFOX_PARTITION) continue;
     float omega = projected / (PI*r2 + projected);
-    vec3 source = uAshfoxRoomSky * hi.w;
-    vec3 transmitted = source;
+    vec3 transmitted = uAshfoxRoomSky * hi.w;
     #if NUM_DIR_LIGHTS > 0
       if (lo.w == 0.0) transmitted += hi.w * key * max(dot(n.xyz,sun),0.0);
     #endif
     flux += transmitted * uAshfoxRoomAlbedo * (n.w * inverseArea);
     if (cosine > 0.0 && shade == 0)
-      flux += source * (omega * cosine);
+      skyAccess += hi.w * omega * cosine;
   }
-  return flux;
+  // Only the visible fraction of the sky contributes filtered reflections.
+  skyAccess = min(skyAccess, 1.0);
+  return flux + uAshfoxRoomSky * skyAccess;
 }
 
 #if NUM_POINT_LIGHTS > 0
@@ -914,9 +916,9 @@ if (ashfoxRoom != 0) {
   ashfoxPane = mask.z | (mask.w << 16u);
   // An unpowered environment has no aperture radiance or sun ray to trace.
   bool keyOn = any(greaterThan(ashfoxKey,vec3(0.0)));
+  ashfoxSkyAtten = 0.0;
   if (keyOn || any(greaterThan(uAshfoxRoomSky,vec3(0.0))))
-    ashfoxIndirect = ashfoxRoomSky(ashfoxRoom,ashfoxReceiver,ashfoxRoomN,ashfoxRoomReturn.y/ashfoxRoomReturn.x,ashfoxSunRay,ashfoxKey);
-  ashfoxSkyAtten = clamp(dot(ashfoxIndirect,vec3(0.2126,0.7152,0.0722)),0.0,1.0);
+    ashfoxIndirect = ashfoxRoomSky(ashfoxRoom,ashfoxReceiver,ashfoxRoomN,ashfoxRoomReturn.y/ashfoxRoomReturn.x,ashfoxSunRay,ashfoxKey,ashfoxSkyAtten);
   #if NUM_DIR_LIGHTS > 0
     ashfoxRoomSun = keyOn && dot(ashfoxRoomN,ashfoxSunRay) > 0.0 ? ashfoxRoomRay(ashfoxRoom,ashfoxReceiver,ashfoxSunRay*10000.0) : 0.0;
   #endif

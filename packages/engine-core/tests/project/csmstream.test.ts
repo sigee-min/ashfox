@@ -72,6 +72,11 @@ export async function run(arg: { worldState: any }) {
     const open = measure([window]);
     const half = measure([{ ...window, blockers: [[0,-16,48,16,16,64]], clearArea: 512 }]);
     ok(sealed === 0 && lit > 0 && open > half && half > 0, 'room light ' + [sealed,lit,open,half]);
+    const rear = { ...window, outward: [0,0,-1], rect: [-16,-16,-48,16,16,-32] };
+    warmBox.material.metalness = 1;
+    const reflected = measure([window]), hidden = measure([rear]);
+    ok(reflected > 0 && hidden === 0, 'window reflection ' + [reflected,hidden]);
+    warmBox.material.metalness = 0;
     const upper = [{ ...room, id: 'loft', clear: [-32,48,-32,32,96,48],
       openings: [{ ...window, rect: [-16,48,48,16,80,64] }] }];
     const stair = { ...window, kind: 'stair', treads: [], recesses: [], outward: [0,1,0], beyond: 'loft', rect: [-16,32,0,16,48,32] };

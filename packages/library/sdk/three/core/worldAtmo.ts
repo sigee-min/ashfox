@@ -1347,10 +1347,11 @@ const resolveStageLook = (
   // Only the direct beam has already traversed the atmosphere. The sky
   // integrates its own optical depth from a neutral incident spectrum.
   normalizeByLuma(tintedSun);
+  const zenith = new THREE.Color(resolved.skyColor).multiplyScalar(SKY_ZENITH_SCALE);
   const sky: SkyLutInputs = {
     uSunDir: uVal(new THREE.Vector3(...p.sun.sunDir).normalize()),
     uSunColor: uVal(new THREE.Color().setScalar(p.skySunScale)),
-    uZenith: uVal(new THREE.Color(resolved.skyColor).multiplyScalar(SKY_ZENITH_SCALE)),
+    uZenith: uVal(zenith.clone()),
     uHorizon: uVal(new THREE.Color(resolved.horizonColor)),
     uMieHalo: uVal(resolved.mieHalo),
     uAlpenglow: uVal(resolved.alpenglow),
@@ -1376,7 +1377,7 @@ const resolveStageLook = (
   const mean = p.hemiIntensity / Math.PI;
   normalizeByLuma(sky.uZenith.value).multiplyScalar(mean);
   normalizeByLuma(sky.uHorizon.value).multiplyScalar(mean);
-  return { meta, resolved, metaProfile, p, tintedSun, sky, weatherMult };
+  return { meta, resolved, metaProfile, p, tintedSun, sky, zenith, weatherMult };
 };
 
 const isStageBreak = (
@@ -1710,7 +1711,7 @@ export function createAshfoxWorldAtmosphere(
     updateStageHemiAndSun(
       lampHazeUniforms,
       hemi,
-      skyU.uZenith.value,
+      at.zenith,
       skyU.uHaze.value,
       skyBounceColor,
       neutralFill,
