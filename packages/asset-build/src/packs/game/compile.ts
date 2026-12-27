@@ -1,3 +1,4 @@
+import { bakeUi, spriteFrameId } from './ui';
 import { readGameAssetManifest } from './read';
 import {
   parseGlbContainer,
@@ -295,6 +296,7 @@ const compileStructureGameAsset = (
 };
 
 interface GameSprites {
+  tokens?: ReturnType<typeof bakeUi>['tokens'];
   frames: SpriteAtlasInput[];
   clips: Record<string, SpriteAtlasClip>;
 }
@@ -363,18 +365,35 @@ function compileSpriteGameAsset(
       ...(nineSlice ? { nineSlice } : {}),
     };
   }
+  appendSprite(
+    atlas,
+    id,
+    owner,
+    frames.map((frame, sheetRow) => ({ ...frame, png, sheetRow })),
+    clips,
+    fail,
+  );
+  return detail;
+}
+function appendSprite(
+  atlas: GameSprites,
+  id: string,
+  owner: string,
+  frames: readonly SpriteAtlasInput[],
+  clips: [string, SpriteAtlasClip][],
+  fail: () => never,
+) {
   const key = (name: string) => {
     if (!name || typeof name !== 'string') return fail();
-    return name === owner ? id : id + '#' + name;
+    return spriteFrameId(id, owner, name);
   };
-  frames.forEach((frame, sheetRow) => {
-    atlas.frames.push({ ...frame, id: key(frame.id), sprite: id, png, sheetRow });
+  frames.forEach((frame) => {
+    atlas.frames.push({ ...frame, id: key(frame.id), sprite: id });
   });
   for (const [name, clip] of clips) {
     if (clip?.sprite !== owner || !Array.isArray(clip.frames)) return fail();
     atlas.clips[key(name)] = remapSpriteClip(clip, id, key);
   }
-  return detail;
 }
 
 const planBindingDetail = (
@@ -499,7 +518,15 @@ const finalizeGamePack = (
   if (Boolean(pack.impacts) !== Boolean(impacts))
     throw new BuildFailure('pack.source', 'Missing or unexpected impact module');
   const impactFile = impacts ? projectImpacts(impacts, runtime, fileByPath) : undefined;
+  const tokens =
+    atlas?.tokens && spriteAtlasRecord
+      ? {
+          path: 'ui/tokens.json',
+          bytes: encodeUtf8(json({ ...atlas.tokens, atlas: spriteAtlasRecord.manifest.path })),
+        }
+      : undefined;
   const manifest: GameAssetManifest = {
+    ...(tokens ? { uiTokens: toFileRecord(tokens) } : {}),
     ...(impactFile ? { impacts: toFileRecord(impactFile) } : {}),
     format: GAME_ASSETS_FORMAT,
     version: GAME_ASSETS_VERSION,
@@ -512,6 +539,7 @@ const finalizeGamePack = (
     ...transformed.files,
     ...carried,
     ...(impactFile ? [impactFile] : []),
+    ...(tokens ? [tokens] : []),
     ...sharedFiles,
     ...(spritePacked ? spritePacked.files : []),
     { path: 'manifest.json', bytes: encodeUtf8(json(normalizedManifest)) },
@@ -609,6 +637,27 @@ const collectCompletedBindings = (
   return { files, pending, propGlbPaths };
 };
 
+function planUi(pack: GameAssetPack, atlas: GameSprites | undefined, options: GamePackOptions) {
+  const planned = new Map<string, ReturnType<typeof planOneBinding>>();
+  if (!pack.ui) return planned;
+  if (!atlas) throw new BuildFailure('pack.source', 'UI requires sprite atlas delivery');
+  const { sprites, tokens } = bakeUi(pack, pack.ui, options.uiEntries);
+  atlas.tokens = tokens;
+  for (const [id, sprite] of sprites) {
+    appendSprite(atlas, id, sprite.id, sprite.frames, Object.entries(sprite.clips), () => {
+      throw new BuildFailure('pack.source', 'Invalid UI sprite ' + id);
+    });
+    const { width, height } = sprite.receipt;
+    planned.set(id, () => ({
+      localFiles: [],
+      carried: [],
+      paths: [],
+      detail: { id, kind: 'sprite', width, height, pixelsPerUnit: pack.pixelsPerUnit },
+    }));
+  }
+  return planned;
+}
+
 export const compileGamePack = async (
   pack: GameAssetPack,
   assets: readonly CatalogAsset[],
@@ -635,9 +684,11 @@ export const compileGamePack = async (
   );
   const atlas: GameSprites | undefined =
     options.packAtlases === false ? undefined : { frames: [], clips: Object.create(null) };
-  const plannedBindings = sortedBindings.map((binding) =>
-    planOneBinding(binding, pack, builder, queue, minimumSoundFiles, atlas),
-  );
+  const themed = planUi(pack, atlas, options);
+  const plannedBindings = sortedBindings
+    .filter((b) => !themed.has(b.id))
+    .map((binding) => planOneBinding(binding, pack, builder, queue, minimumSoundFiles, atlas));
+  plannedBindings.push(...themed.values());
   if (minimumSoundFiles.length > 1) {
     preflightSoundBudget(pack, minimumSoundFiles, artifacts.length);
   }

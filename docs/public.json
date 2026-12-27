@@ -40,6 +40,10 @@
         "studioDomain": "sprite"
       },
       {
+        "source": "guides/ui-skins.md",
+        "route": "/docs/guides/ui-skins/"
+      },
+      {
         "source": "guides/sounds.md",
         "route": "/docs/guides/sounds/",
         "studioDomain": "sound"

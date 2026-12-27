@@ -423,13 +423,11 @@ const compileNodePacks = async (
 ): Promise<boolean> => {
   const hasVorbis = requiresVorbisEncoder(snapshot);
   const getEncoder = createLazyVorbisGetter(signal);
-  const worldEntries = new Map(
-    plan.entries.filter((e) => e.kind === 'world').map((w) => [entrySelectorKey(w.entry), w]),
-  );
-  const worldsByExport = new Map<string, PlannedEntry>();
+  const entries = new Map(plan.entries.map((w) => [entrySelectorKey(w.entry), w]));
+  const entriesByExport = new Map<string, PlannedEntry>();
   for (const target of plan.config.exports) {
-    const world = worldEntries.get(entrySelectorKey(target.entry));
-    if (world) worldsByExport.set(target.name, world);
+    const entry = entries.get(entrySelectorKey(target.entry));
+    if (entry) entriesByExport.set(target.name, entry);
   }
   for (const pack of [...(plan.config.packs ?? [])].sort((a, b) => compareText(a.name, b.name))) {
     const packFiles = await compileNodePackWithCache(
@@ -440,7 +438,7 @@ const compileNodePacks = async (
       cache,
       getEncoder,
       hasVorbis,
-      worldsByExport,
+      entriesByExport,
       plan.impacts.get(pack.name),
       worldAmbience,
     );

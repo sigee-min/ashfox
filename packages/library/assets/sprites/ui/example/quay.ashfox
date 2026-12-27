@@ -1,11 +1,12 @@
 ashfox 1
 sprite quay_map {
+  import "std/sprite/ui/themes" as skin;
   // Harbour aerial sampled on a 54-cell grid. The map frame and markers remain separate.
   import "./coast.ashfox" as harbour;
   profile = tile;
   canvas = (54px, 54px);
   export resource coast : material {
-    ramp = [#10212a, #1b3846, #32473c, #454d50, #63594e, #7a7365, #9b927e];
+    ramp = skin.palette.map;
   }
   patch area_0 {
     at = (0px, 0px); rows = harbour.chart.rows; index = 0;

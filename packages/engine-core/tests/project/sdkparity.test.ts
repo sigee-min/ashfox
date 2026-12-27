@@ -192,7 +192,7 @@ const producerSubsets: [string, string][] = [];
     recursive: true,
     encoding: 'utf8',
   });
-  const shipped = /^(?!target\/)(.*\/)?(src|examples)\/.*\.(rs|wgsl)$/;
+  const shipped = /^(?!(?:examples\/)?target\/)(.*\/)?(src|examples)\/.*\.(rs|wgsl)$/;
   assert.deepEqual(
     sources.filter((f) => shipped.test(f) && !emitted.has(`bevy/${f}`)),
     [],

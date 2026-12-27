@@ -206,15 +206,15 @@ export const compileNodePackWithCache = async (
   cache: DiskCacheContext,
   getEncoder: () => Promise<PackEncoder>,
   allowWavTranscode: boolean,
-  worldsByExport: ReadonlyMap<string, PlannedEntry>,
+  entriesByExport: ReadonlyMap<string, PlannedEntry>,
   impacts: GamePackOptions['impacts'],
   worldAmbience?: WorldAmbienceAdapter,
 ): Promise<readonly PackArtifactWithHash[]> => {
   const assetsById = new Map(assets.map((a) => [a.id, a]));
   const usesVorbis = packUsesVorbis(pack, allowWavTranscode);
   const worlds = packInputRefs(pack).flatMap((id) => {
-    const world = worldsByExport.get(id);
-    return world ? [world] : [];
+    const world = entriesByExport.get(id);
+    return world?.kind === 'world' ? [world] : [];
   });
   const ambienceHash = worlds.length
     ? digest(json(worlds.map((world) => world.closureHash)))
@@ -222,7 +222,16 @@ export const compileNodePackWithCache = async (
   const closure = impacts
     ? digest(json([ambienceHash ?? null, impacts.matrix, impacts.sockets]))
     : ambienceHash;
-  const key = packCacheKey(pack, assetsById, usesVorbis, cache, closure, !!worldAmbience);
+  const ui = pack.format === 'game_assets' && pack.ui;
+  const inputHash = ui
+    ? digest(
+        json([
+          closure ?? null,
+          packInputRefs(pack).map((id) => entriesByExport.get(id)?.closureHash ?? null),
+        ]),
+      )
+    : closure;
+  const key = packCacheKey(pack, assetsById, usesVorbis, cache, inputHash, !!worldAmbience);
   const cached = readCachedPack(cache, key, artifacts.length, pack.name);
   if (cached) return cached;
   const encoder = usesVorbis
@@ -232,6 +241,7 @@ export const compileNodePackWithCache = async (
     pack.format === 'game_assets'
       ? {
           ...(impacts ? { impacts } : {}),
+          ...(ui ? { uiEntries: entriesByExport } : {}),
           ambienceSources: collectWorldSourceFiles(worlds),
           ...(worldAmbience ? { worldAmbience } : {}),
           ...(cache.enabled ? { transformGlbs: createCachedGlbTransform(cache) } : {}),

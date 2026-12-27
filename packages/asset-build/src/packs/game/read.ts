@@ -156,6 +156,10 @@ export const readGameAssetManifest = (
   for (const asset of wire.assets) validateManifestAsset(asset, allPaths);
   if (wire.sharedTextures) validateSharedTextures(wire.sharedTextures, allPaths);
   checkImpactFile(wire, allPaths, read);
+  if (wire.uiTokens) {
+    validateFileEntry(wire.uiTokens, allPaths, 'Invalid UI file');
+    if (read) checkedPackBytes(wire.uiTokens, read);
+  }
   if (wire.spriteAtlas) {
     const { image, manifest } = wire.spriteAtlas;
     validateFileEntry(image, allPaths, 'Invalid spriteAtlas image record');

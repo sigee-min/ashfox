@@ -1,0 +1,83 @@
+ashfox 1
+module themes {
+  export design palette {
+    id = "dark_gold";
+    surface = [#07080c, #12151c, #1a1e27, #242a35, #323a47];
+    plate = [#14161b, #22252c, #343840, #4b5059, #6b707a, #9599a0];
+    border = [#2a2f39, #4a505c, #7d838c, #b9b6a8, #e8e2cf];
+    accent = [#1f1710, #46331d, #7a5a2e, #b08a48, #d9bd7a, #f4e6b8];
+    glass = [#07080c, #12151c, #1e242f, #303745, #454f5d];
+    veil = [#07080c, #12151c, #1e242f, #303745];
+    health = [#1a0a0f, #3f1119, #74202a, #a53a3a, #cf6a55, #efb18c];
+    glass_opacity = 0.82;
+    veil_opacity = 0.41;
+    stamina = [#07151a, #0e2e36, #1a5058, #2f7d80, #62aea5, #b4ddcb];
+    mana = [#0b1020, #16254a, #27417a, #4068a8, #7d9fcf, #cbdcf0];
+    magic = [#140d1e, #2c1c45, #4c3272, #7a58a3, #ab90cb, #dccdea];
+    steel = [#11141a, #272d38, #465061, #717d8e, #a4aebb, #dde3e8];
+    leather = [#150e0b, #33211a, #59392a, #865c40, #b48a62, #dcbf95];
+    shadow = [#030409, #0d1016, #171a21, #242a35];
+    haze = [#381d22, #523036, #724043, #945c51];
+    haze_opacity = 0.25;
+    wash = [#421d21, #5a3035, #794042, #995b50];
+    wash_opacity = 0.31;
+    stain = [#481b20, #613034, #804041, #a05b50];
+    stain_opacity = 0.39;
+    edge = [#50191e, #693033, #874040, #a65b50];
+    edge_opacity = 0.48;
+    pulse = [#5b1c20, #703033, #8e4040, #ad5b50];
+    pulse_opacity = 0.58;
+    map = [#10212a, #1b3846, #32473c, #454d50, #63594e, #7a7365, #9b927e];
+    gap = 4px;
+    plate_edge = (0px, 3px);
+    plate_span = (78px, 12px);
+    glow_start = (21px, 19px);
+    glow_span = (42px, 1px);
+    pointer = ["..0..", ".000.", "00000", ".000.", "..0.."];
+  }
+
+  export design modern {
+    base = "dark_gold";
+    surface = [#090b0d,#15181a,#1b2428,#283238,#34454c];
+    plate = [#12191c,#202b30,#334148,#495a62,#73848b,#9eacb1];
+    border = [#253339,#40565c,#708f92,#b6c8c4,#e4efe9];
+    accent = [#0a1918,#193935,#33665d,#549889,#8dcdaf,#c9f5da];
+    glass = [#080c0d,#111c20,#1e2d30,#304145,#44595c];
+    health = [#1b0e12,#492029,#7c3840,#af5252,#d37e71,#f2b49d];
+    plate_edge = (0px, 1px);
+    plate_span = (78px, 16px);
+    glow_start = (12px, 19px);
+    glow_span = (60px, 1px);
+    pointer = [".....", ".00..", ".000.", ".00..", "....."];
+  }
+
+  export design science_fiction {
+    base = "dark_gold";
+    surface = [#050814,#0e1426,#16203a,#202f4b,#304464];
+    plate = [#091021,#152338,#253b53,#395976,#5782a1,#8eb2c6];
+    border = [#1c3049,#375675,#678fb0,#a5c7df,#d7f3ff];
+    accent = [#041a26,#0f394b,#17667c,#249bab,#64d5dc,#bafaff];
+    glass = [#050913,#0c1628,#132742,#253e60,#354f76];
+    health = [#1a0a20,#451738,#732955,#a44573,#d57599,#ffb7c7];
+    plate_edge = (0px, 5px);
+    plate_span = (78px, 8px);
+    glow_start = (36px, 19px);
+    glow_span = (36px, 1px);
+    pointer = ["0....", ".0...", "..0..", ".0...", "0...."];
+  }
+
+  export design medieval {
+    base = "dark_gold";
+    surface = [#0c0809,#1b1416,#271e20,#39292b,#4a393a];
+    plate = [#191213,#302325,#473538,#614c48,#866e62,#ae9680];
+    border = [#382c28,#604d40,#967960,#cdb18d,#f4dfbe];
+    accent = [#1d110e,#482919,#794627,#ae7140,#dfaa67,#ffe0a4];
+    glass = [#0e0b0b,#1e1618,#2c2121,#423031,#574244];
+    health = [#1a0809,#421414,#762721,#a44735,#cc7450,#eeb27b];
+    plate_edge = (0px, 4px);
+    plate_span = (78px, 10px);
+    glow_start = (30px, 19px);
+    glow_span = (24px, 1px);
+    pointer = ["..0..", ".000.", "00.00", ".000.", "..0.."];
+  }
+}

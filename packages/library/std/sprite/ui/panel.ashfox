@@ -1,34 +1,36 @@
 ashfox 1
 module panel {
+  import "std/sprite/ui/themes" as skin;
+
   export resource ink : material {
-    ramp = [#07080c, #12151c, #1a1e27, #242a35, #323a47];
+    ramp = skin.palette.surface;
   }
   export resource stone : material {
-    ramp = [#14161b, #22252c, #343840, #4b5059, #6b707a, #9599a0];
+    ramp = skin.palette.plate;
   }
   export resource line : material {
-    ramp = [#2a2f39, #4a505c, #7d838c, #b9b6a8, #e8e2cf];
+    ramp = skin.palette.border;
   }
   export resource gold : material {
-    ramp = [#1f1710, #46331d, #7a5a2e, #b08a48, #d9bd7a, #f4e6b8];
+    ramp = skin.palette.accent;
   }
   export resource crimson : material {
-    ramp = [#1a0a0f, #3f1119, #74202a, #a53a3a, #cf6a55, #efb18c];
+    ramp = skin.palette.health;
   }
   export resource teal : material {
-    ramp = [#07151a, #0e2e36, #1a5058, #2f7d80, #62aea5, #b4ddcb];
+    ramp = skin.palette.stamina;
   }
   export resource cobalt : material {
-    ramp = [#0b1020, #16254a, #27417a, #4068a8, #7d9fcf, #cbdcf0];
+    ramp = skin.palette.mana;
   }
   export resource violet : material {
-    ramp = [#140d1e, #2c1c45, #4c3272, #7a58a3, #ab90cb, #dccdea];
+    ramp = skin.palette.magic;
   }
   export resource steel : material {
-    ramp = [#11141a, #272d38, #465061, #717d8e, #a4aebb, #dde3e8];
+    ramp = skin.palette.steel;
   }
   export resource leather : material {
-    ramp = [#150e0b, #33211a, #59392a, #865c40, #b48a62, #dcbf95];
+    ramp = skin.palette.leather;
   }
 
   // Outer rail, recessed rail and selected edge. Paint with outline = off.
@@ -37,8 +39,8 @@ module panel {
   export resource glint : finish { top = 4; shadow = 2; }
 
   export resource glass : material {
-    opacity = 0.82;
-    ramp = [#07080c, #12151c, #1e242f, #303745, #454f5d];
+    opacity = skin.palette.glass_opacity;
+    ramp = skin.palette.glass;
   }
 
   // Extend the line by revealing the two wings. Place the glint by its lit pixel.
@@ -55,7 +57,7 @@ module panel {
   export resource diamond_pointer : part {
     patch stone {
       at = (0px, 0px);
-      rows = ["..0..", ".000.", "00000", ".000.", "..0.."];
+      rows = skin.palette.pointer;
       material = gold;
       tone = 4;
       outline = off;
@@ -105,8 +107,8 @@ module panel {
   }
 
   export resource mist : material {
-    opacity = 0.41;
-    ramp = [#07080c, #12151c, #1e242f, #303745];
+    opacity = skin.palette.veil_opacity;
+    ramp = skin.palette.veil;
   }
 
   export resource corner : part {
@@ -133,7 +135,7 @@ module panel {
   }
 
   export resource shade : material {
-    ramp = [#030409, #0d1016, #171a21, #242a35];
+    ramp = skin.palette.shadow;
   }
 
   export resource bracket : part {

@@ -51,6 +51,21 @@ export interface GameAssetPack {
   readonly unitsPerMeter: number;
   readonly pixelsPerUnit: number;
   readonly impacts?: string;
+  readonly ui?: {
+    readonly palette: string;
+    readonly theme: string;
+    readonly themes: readonly {
+      readonly id: string;
+      readonly base?: string;
+      readonly ramps?: Readonly<Record<string, readonly string[]>>;
+      readonly spacing?: Readonly<Record<string, number>>;
+      readonly padding?: Readonly<Record<string, readonly number[]>>;
+    }[];
+    readonly roles: Readonly<
+      Record<string, { sprite: string; font: string; color: string; frame?: string }>
+    >;
+    readonly fonts: Readonly<Record<string, { sprite: string; size: number }>>;
+  };
   readonly spriteFilter: 'nearest' | 'linear';
   readonly assets: readonly Readonly<{ id: string; source: string; path: string }>[];
 }

@@ -225,6 +225,7 @@ const resolveSpriteGraph = (
       }
       lowered[designName] = rec;
     }
+    if (cache.designOverride?.path === unitPath) lowered.palette = cache.designOverride.fields;
     graph.designsByUnit.set(unitPath, lowered);
   }
   return graph;

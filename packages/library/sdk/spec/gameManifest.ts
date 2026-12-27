@@ -43,6 +43,7 @@ export const GAME_ASSETS_WIRE = {
   version: wireRequired('const', GAME_ASSETS_VERSION),
   sharedTextures: wireOptional('list'),
   impacts: wireOptional('record'),
+  uiTokens: wireOptional('record'),
   spriteAtlas: wireOptional('record'),
   assets: wireRequired('list'),
 } as const satisfies WireTable;
@@ -183,6 +184,7 @@ export interface GameAssetsWire {
   readonly version: typeof GAME_ASSETS_VERSION;
   readonly sharedTextures?: readonly GameFileWire[];
   readonly impacts?: GameFileWire;
+  readonly uiTokens?: GameFileWire;
   readonly spriteAtlas?: { readonly image: GameFileWire; readonly manifest: GameFileWire };
   readonly assets: readonly GameAssetWire[];
 }
@@ -481,23 +483,21 @@ const gameAtlasError = (value: Readonly<Record<string, unknown>>): string | null
   }
   return null;
 };
-function gameImpactError(value: Readonly<Record<string, unknown>>) {
-  if (isWireRecord(value.impacts)) {
-    const error = wireRecordError(value.impacts, GAME_FILE_WIRE, 'impacts', true);
-    if (error) return error;
-    if (
-      value.impacts.path !== 'impacts.json' ||
-      !/^[0-9a-f]{64}$/.test(String(value.impacts.sha256))
-    )
-      return 'Invalid impact file';
-  }
+function gameSidecarError(
+  value: Readonly<Record<string, unknown>>,
+  key: 'impacts' | 'uiTokens',
+  path: string,
+) {
+  const file = value[key];
+  if (!isWireRecord(file)) return null;
+  const error = wireRecordError(file, GAME_FILE_WIRE, key, true);
+  if (error) return error;
   if (
-    value.impacts &&
-    (value.sharedTextures as GameFileWire[] | undefined)?.some(
-      (f) => f.path.toLowerCase() === 'impacts.json',
-    )
+    file.path !== path ||
+    !/^[0-9a-f]{64}$/.test(String(file.sha256)) ||
+    (key === 'uiTokens' && (!file.byteLength || !value.spriteAtlas))
   )
-    return 'Conflicting impact file';
+    return 'Invalid ' + key + ' file';
   return null;
 }
 const gameAssetsWireError = (value: unknown, soundAssets: number[]): string | null => {
@@ -507,8 +507,15 @@ const gameAssetsWireError = (value: unknown, soundAssets: number[]): string | nu
     const shared = gameFilesError(value.sharedTextures, 'sharedTextures');
     if (shared !== null) return shared;
   }
-  const atlasError = gameImpactError(value) ?? gameAtlasError(value);
+  const atlasError =
+    gameSidecarError(value, 'impacts', 'impacts.json') ??
+    gameSidecarError(value, 'uiTokens', 'ui/tokens.json') ??
+    gameAtlasError(value);
   if (atlasError) return atlasError;
+  const reserved = new Set([value.impacts, value.uiTokens].filter(isWireRecord).map((f) => f.path));
+  const claimed = (file: GameFileWire) => reserved.has(file.path.toLowerCase());
+  if ((value.sharedTextures as GameFileWire[] | undefined)?.some(claimed))
+    return 'Conflicting sidecar file';
   const assets = value.assets;
   if (!Array.isArray(assets) || assets.length === 0) return 'manifest.assets must be non-empty';
   const ids = new Set<string>();
@@ -523,11 +530,8 @@ const gameAssetsWireError = (value: unknown, soundAssets: number[]): string | nu
       gameAssetFilesError(asset, label, !!value.spriteAtlas) ??
       gameAssetPayloadError(asset, kind, label);
     if (assetErr !== null) return assetErr;
-    if (
-      value.impacts &&
-      (asset.files as GameFileWire[]).some((f) => f.path.toLowerCase() === 'impacts.json')
-    )
-      return 'Conflicting impact file';
+    if (reserved.size && (asset.files as GameFileWire[]).some(claimed))
+      return 'Conflicting sidecar file';
     const id = String(asset.id);
     if (ids.has(id)) return `${label} duplicates asset id '${id}'`;
     ids.add(id);
