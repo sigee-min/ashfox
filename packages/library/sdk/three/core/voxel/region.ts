@@ -119,6 +119,24 @@ function voxelTileBytes(brick: VoxelBrick, ids: Uint16Array) {
   }
   return out;
 }
+function linkVoxelBlocks(runtime: VoxelRuntime, blocks: VoxelBlockRow[]) {
+  blocks.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  for (const b of blocks) {
+    const mask = Number(b.solid);
+    b.ids[b.state - 1] = runtime.block(
+      b.name,
+      b.palette,
+      b.state,
+      mask,
+      b.emission,
+      b.loss,
+      b.loss === 255 ? 0 : 63,
+      b.solid ? 0 : 63,
+      b.flags,
+      b.albedo,
+    );
+  }
+}
 function openVoxelRegion(
   module: BufferSource,
   generation: VoxelGeneration,
@@ -144,22 +162,7 @@ function openVoxelRegion(
       voxelCatalog(section, faces, blocks, mapping);
       voxelBricks(runtime, input, section, bricks);
     }
-    blocks.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    for (const b of blocks) {
-      const mask = Number(b.solid);
-      b.ids[b.state - 1] = runtime.block(
-        b.name,
-        b.palette,
-        b.state,
-        mask,
-        b.emission,
-        b.loss,
-        b.loss === 255 ? 0 : 63,
-        b.solid ? 0 : 63,
-        b.flags,
-        b.albedo,
-      );
-    }
+    linkVoxelBlocks(runtime, blocks);
     bricks.sort((a, b) =>
       a.frame.id === b.frame.id
         ? a.at[0] - b.at[0] || a.at[1] - b.at[1] || a.at[2] - b.at[2]

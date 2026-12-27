@@ -154,6 +154,8 @@ class VoxelRuntime {
   private readonly snapshot = new Float64Array(16);
   private offset = 0;
   private busy = false;
+  private lifetime?: AbortSignal;
+  private readonly release = () => this.dispose();
   private revisionValue = 0;
   private readonly names: string[] = [];
   private readonly ids = new Map<string, number>();
@@ -440,8 +442,14 @@ class VoxelRuntime {
       if (!accepted) this.sink.cancel();
     }
   }
+  retainUntil(signal: AbortSignal) {
+    this.lifetime = signal;
+    signal.addEventListener('abort', this.release, { once: true });
+  }
   dispose() {
     if (!this.instance) return;
+    this.lifetime?.removeEventListener('abort', this.release);
+    this.lifetime = undefined;
     this.instance = undefined;
     this.words = new Uint32Array(0);
     this.results = new Float64Array(0);
@@ -449,4 +457,4 @@ class VoxelRuntime {
   }
 }
 export { VoxelRuntime };
-export type { VoxelPoint, VoxelCell, VoxelPageSink, VoxelGeneration };
+export type { VoxelPoint, VoxelPageSink, VoxelGeneration };

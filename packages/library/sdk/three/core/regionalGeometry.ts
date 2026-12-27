@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import type { RegionalArrays, RegionalArrayName } from '../../spec/regionalIndex';
 import type { livePlacements } from './gameplay/edits/catalog';
 import { threeAdapter } from './adapter';
+import { openVoxelRegion } from './voxel/region';
 
 interface Plane {
   name: string;
@@ -255,6 +256,12 @@ export function regionalGeometry(arrays: RegionalArrays) {
   // packed result coexist per reader, irrespective of how many placements arrive.
   let tail = Promise.resolve();
   return {
+    openVoxels(...args: Parameters<typeof openVoxelRegion>) {
+      life.signal.throwIfAborted();
+      const result = openVoxelRegion(...args);
+      result.runtime.retainUntil(life.signal);
+      return result;
+    },
     read(bytes: Uint8Array<ArrayBuffer>, signal?: AbortSignal) {
       const result = tail.then(() => read(bytes, signal));
       tail = result.then(
