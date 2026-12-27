@@ -3,13 +3,42 @@ model empty_bowl {
   import "std/model/prop/containers" as containers;
   import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
-  import "std/asset/furniture/decor_finishes" as finishes;
+  import "std/core/material/wood" as wood;
 
   traits { tags = [empty_bowl]; access = [north]; activities = [eat]; contact = wood; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 2u, 0u); action = "eat"; }
+  surface Bowl : containers.FruitBowlSurface {
+    material = opaque;
+    texture atlas {
+      density = 4; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.spruce_shadow; }
+      chart spruce1 : frame.spruce {
+        pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+      }
+      chart oak1 : frame.oak {
+        pattern gradient { to = fill.light; axis = x; space = model; soft = 0.8; }
+        pattern stripe { paint = fill.shadow; axis = u; period = 8px; width = 2px; }
+      }
+    }
+  }
+  surface FruitBowlRim {
+    material = opaque;
+    texture atlas {
+      density = 4; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.spruce_shadow; }
+      chart rim : frame.birch {
+        pattern gradient { to = fill.light; axis = y; space = model; soft = 0.7; }
+        pattern border { paint = fill.light; width = 1px; edges = top; }
+      }
+      chart edge : frame.birch {
+        pattern gradient { to = fill.light; axis = y; space = model; soft = 0.7; }
+        pattern border { paint = fill.light; width = 1px; edges = top; }
+      }
+    }
+  }
   component Opening {
     requires rig rigging : rigid.RigidRig;
-    requires surface skin : finishes.FruitBowlRim;
+    requires surface skin : FruitBowlRim;
     bind bone root to rigging.root;
     geometry {
       bone root {
@@ -27,6 +56,6 @@ model empty_bowl {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : containers.FruitBowl { rigging = rigid.RigidRig; skin = finishes.FruitBowlFinish; }
-  use opening : Opening { rigging = rigid.RigidRig; skin = finishes.FruitBowlRim; }
+  use body : containers.FruitBowl { rigging = rigid.RigidRig; skin = Bowl; }
+  use opening : Opening { rigging = rigid.RigidRig; skin = FruitBowlRim; }
 }

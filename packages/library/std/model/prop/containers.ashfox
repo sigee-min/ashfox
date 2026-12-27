@@ -4,11 +4,13 @@ module containers {
 
   export resource BarrelSurface : surface_contract {
     material = opaque;
-    chart oak1 { layout = box; }
+    chart foot { layout = box; }
+    chart stave { layout = box; }
     chart side { layout = box; }
-    chart worn_steel1 { layout = box; }
-    chart band { layout = box; }
-    chart bandEnd { layout = box; }
+    chart lower { layout = box; }
+    chart lowerEnd { layout = box; }
+    chart lip { layout = box; }
+    chart lipEnd { layout = box; }
   }
   export component Barrel {
     requires rig rigging : rigid.RigidRig;
@@ -16,15 +18,19 @@ module containers {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube staveFront { at = (-6u, 2u, -6u); size = (12u, 10u, 1u); surface = skin.oak1; }
-        cube staveBack { at = (-6u, 2u, 5u); size = (12u, 10u, 1u); surface = skin.oak1; }
-        cube staveLeft { at = (-6u, 2u, -5u); size = (1u, 10u, 10u); surface = skin.side; }
-        cube staveRight { at = (5u, 2u, -5u); size = (1u, 10u, 10u); surface = skin.side; }
-        cube foot { at = (-7u, 0u, -7u); size = (14u, 2u, 14u); surface = skin.worn_steel1; }
-        cube hoopFront { at = (-7u, 12u, -7u); size = (14u, 2u, 2u); surface = skin.band; }
-        cube hoopBack { at = (-7u, 12u, 5u); size = (14u, 2u, 2u); surface = skin.band; }
-        cube hoopLeft { at = (-7u, 12u, -5u); size = (2u, 2u, 10u); surface = skin.bandEnd; }
-        cube hoopRight { at = (5u, 12u, -5u); size = (2u, 2u, 10u); surface = skin.bandEnd; }
+        cube foot { at = (-6u, 0u, -6u); size = (12u, 2u, 12u); surface = skin.foot; }
+        cube stave { at = (-6u, 2u, -6u); size = (12u, 10u, 1u); surface = skin.stave; }
+        cube back { at = (-6u, 2u, 5u); size = (12u, 10u, 1u); surface = skin.stave; }
+        cube side { at = (-6u, 2u, -5u); size = (1u, 10u, 10u); mirror_x = east; surface = skin.side; }
+        cube lower { at = (-6u, 1u, -7u); size = (12u, 1u, 1u); surface = skin.lower; }
+        cube lowerBack { at = (-6u, 1u, 6u); size = (12u, 1u, 1u); surface = skin.lower; }
+        cube lowerEnd { at = (-7u, 1u, -6u); size = (1u, 1u, 12u); mirror_x = eastLower; surface = skin.lowerEnd; }
+        cube hoop { at = (-6u, 9u, -7u); size = (12u, 1u, 1u); surface = skin.lower; }
+        cube hoopBack { at = (-6u, 9u, 6u); size = (12u, 1u, 1u); surface = skin.lower; }
+        cube hoopEnd { at = (-7u, 9u, -6u); size = (1u, 1u, 12u); mirror_x = eastHoop; surface = skin.lowerEnd; }
+        cube lip { at = (-6u, 12u, -6u); size = (12u, 2u, 1u); surface = skin.lip; }
+        cube lipBack { at = (-6u, 12u, 5u); size = (12u, 2u, 1u); surface = skin.lip; }
+        cube lipEnd { at = (-6u, 12u, -5u); size = (1u, 2u, 10u); mirror_x = eastLip; surface = skin.lipEnd; }
       }
     }
   }
@@ -48,9 +54,14 @@ module containers {
 
   export resource SpruceCrateSurface : surface_contract {
     material = opaque;
-    chart oak1 { layout = box; }
-    chart plank { layout = box; }
-    chart spruce1 { layout = box; }
+    chart skid { layout = box; }
+    chart bottom { layout = box; }
+    chart post { layout = box; }
+    chart low { layout = box; }
+    chart mid { layout = box; }
+    chart lowEnd { layout = box; }
+    chart midEnd { layout = box; }
+    chart strap { layout = box; }
   }
   export component SpruceCrate {
     requires rig rigging : rigid.RigidRig;
@@ -58,11 +69,20 @@ module containers {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube bottom { at = (-6u, 0u, -6u); size = (12u, 2u, 12u); surface = skin.oak1; }
-        cube front { at = (-6u, 2u, -6u); size = (12u, 10u, 1u); surface = skin.plank; }
-        cube back { at = (-6u, 2u, 5u); size = (12u, 10u, 1u); surface = skin.plank; }
-        cube left { at = (-8u, 0u, -7u); size = (2u, 12u, 14u); surface = skin.spruce1; }
-        cube right { at = (6u, 0u, -7u); size = (2u, 12u, 14u); surface = skin.spruce1; }
+        cube skid { at = (-8u, 0u, -7u); size = (2u, 1u, 14u); mirror_x = farSkid; surface = skin.skid; }
+        cube bottom { at = (-8u, 1u, -6u); size = (16u, 1u, 12u); surface = skin.bottom; }
+        cube post { at = (-8u, 2u, -7u); size = (2u, 10u, 2u); mirror_x = farPost; surface = skin.post; }
+        cube rear { at = (-8u, 2u, 5u); size = (2u, 10u, 2u); mirror_x = farRear; surface = skin.post; }
+        cube low { at = (-6u, 2u, -6u); size = (12u, 3u, 1u); surface = skin.low; }
+        cube lowBack { at = (-6u, 2u, 5u); size = (12u, 3u, 1u); surface = skin.low; }
+        cube mid { at = (-6u, 6u, -6u); size = (12u, 2u, 1u); surface = skin.mid; }
+        cube midBack { at = (-6u, 6u, 5u); size = (12u, 2u, 1u); surface = skin.mid; }
+        cube top { at = (-6u, 9u, -6u); size = (12u, 3u, 1u); surface = skin.low; }
+        cube topBack { at = (-6u, 9u, 5u); size = (12u, 3u, 1u); surface = skin.low; }
+        cube lowEnd { at = (-7u, 2u, -5u); size = (1u, 3u, 10u); mirror_x = lowEast; surface = skin.lowEnd; }
+        cube midEnd { at = (-7u, 6u, -5u); size = (1u, 2u, 10u); mirror_x = midEast; surface = skin.midEnd; }
+        cube topEnd { at = (-7u, 9u, -5u); size = (1u, 3u, 10u); mirror_x = topEast; surface = skin.lowEnd; }
+        cube strap { at = (-5u, 2u, -7u); size = (1u, 10u, 1u); mirror_x = farStrap; surface = skin.strap; }
       }
     }
   }

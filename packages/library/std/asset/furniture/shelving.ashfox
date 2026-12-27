@@ -13,15 +13,21 @@ model shelving {
     texture atlas {
       density = 2; background = base; background_alpha = 255;
       palette { base = wood.WoodParams.oak_shadow; }
-      chart spruce_1 : spruce {}
+      chart runner : spruce {}
+      chart spruce_1 : spruce {
+        pattern stripe { paint = fill.shadow; axis = v; period = 10px; width = 2px; }}
       chart oak_1 : oak {}
-      chart birch_1 : birch {}
-      chart spruce_2 : spruce {}
-      chart oak_2 : oak {}
+      chart birch_1 : birch {
+        pattern stripe { paint = fill.shadow; axis = v; period = 10px; width = 2px; }}
+      chart spruce_2 : spruce {
+        pattern stripe { paint = fill.shadow; axis = u; period = 10px; width = 2px; }}
+      chart oak_2 : oak {
+        pattern stripe { paint = fill.shadow; axis = u; period = 10px; width = 2px; }}
       chart spruce_3 : spruce {}
       chart oak_3 : oak {}
       chart oak_4 : oak {}
-      chart spruce_4 : spruce {}
+      chart spruce_4 : spruce {
+        pattern stripe { paint = fill.shadow; axis = u; period = 10px; width = 2px; }}
       chart hide_1 : hide {}
       chart linen_1 : linen {}
       chart crimson_1 : crimson {}
@@ -43,9 +49,10 @@ model shelving {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube plinth { at = (-12u, 0u, -5u); size = (24u, 2u, 10u); surface = skin.spruce_1; }
+        cube runner { at = (-12u, 0u, -5u); size = (3u, 1u, 10u); mirror_x = runnerRight; surface = skin.runner; }
+        cube plinth { at = (-12u, 1u, -5u); size = (24u, 1u, 10u); surface = skin.spruce_1; }
         cube cap_low { at = (-12u, 25u, -5u); size = (24u, 1u, 10u); surface = skin.oak_1; }
-        cube cap { at = (-12u, 26u, -5u); size = (24u, 2u, 10u); surface = skin.birch_1; }
+        cube cap { at = (-11u, 26u, -4u); size = (22u, 2u, 8u); surface = skin.birch_1; }
         cube back { at = (-10u, 2u, 4u); size = (20u, 23u, 1u); surface = skin.spruce_2; }
         cube west { at = (-12u, 2u, -5u); size = (2u, 23u, 10u); surface = skin.oak_2; }
         cube east { at = (10u, 2u, -5u); size = (2u, 23u, 10u); surface = skin.oak_2; }
