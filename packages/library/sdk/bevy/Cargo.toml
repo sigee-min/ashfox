@@ -47,6 +47,7 @@ client = [
 ]
 
 [dependencies]
+unicode-segmentation = "1"
 rodio = { version = "0.22", default-features = false, optional = true }
 serde = { version = "1", features = ["derive"] }
 ashfox-bevy-animation = { path = "animation" }

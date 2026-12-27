@@ -80,5 +80,7 @@ export * from '../../../spec/gameplay/combat';
 export * from '../../../spec/gameplay/mount';
 export * from '../../core/gameplay/combat';
 export * from '../../core/gameplay/mount';
+export * from '../../core/ux/feedback';
+export * from '../../core/ux/feedback/entry';
 export * from '../../core/ux/focus';
 export * from '../../core/ux/workflows';
