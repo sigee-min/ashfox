@@ -1,3 +1,4 @@
+import type { TrimTables } from '../../structure/trim';
 /**
  * Writes a planned world as the files of one generation: the scene, the texture arrays, archetypes,
  * one pack per tile and one index. Files come out one at a time, each tile after its children and its index line
@@ -14,7 +15,6 @@ import {
 import type {
   RegionalArchetype,
   RegionalTarget,
-  RegionalTrim,
   RegionalArrays,
   RegionalBatch,
   RegionalPropPage,
@@ -175,7 +175,7 @@ async function* writeStructure(
   path: (name: string) => string,
   layers: readonly number[],
   pages: boolean,
-  trim: RegionalTrim[] | undefined,
+  trim: TrimTables | undefined,
 ): AsyncGenerator<
   RegionalOutput,
   Pick<RegionalArchetype, 'files' | 'bounds' | 'batch' | 'targets' | 'leaves'>
@@ -213,7 +213,7 @@ async function* writeModel(
   layers: () => readonly number[],
   pages: PropPages | undefined,
   furnished: boolean,
-  trim: RegionalTrim[] | undefined,
+  trim: TrimTables | undefined,
 ): AsyncGenerator<
   RegionalOutput,
   Pick<RegionalArchetype, 'files' | 'bounds' | 'maps' | 'batch' | 'targets' | 'leaves'> & {
@@ -368,7 +368,7 @@ async function* modelFiles(
   model: RegionalModel,
   body: ReturnType<typeof spatialModel>['body'] | undefined,
   files: RegionalArchetype['files'],
-  trim: RegionalTrim[] | undefined,
+  trim: TrimTables | undefined,
   id: string,
   layers: readonly number[],
   order: readonly number[],
@@ -418,7 +418,7 @@ async function* writeArchetypes(
   const ids = [...new Set([...planned, ...context.decorations.values()])].sort();
   const structures = new Map(
     plan.zones.flatMap((zone) =>
-      zone.structures.map((s) => [s.packId, [] as RegionalTrim[]] as const),
+      zone.structures.map((s) => [s.packId, {} as TrimTables] as const),
     ),
   );
   const own: Kind[] = [];

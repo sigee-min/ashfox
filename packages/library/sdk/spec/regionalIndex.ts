@@ -96,7 +96,7 @@ export const REGIONAL_SECTION_ORDER = [
  */
 export interface RegionalVoxelDirectory {
   /** Final GLB index intervals retained alongside editable cells, in primitive order. */
-  trim?: RegionalTrim[];
+  trim?: { loss: 'detach'; exterior: number; interior?: number };
   lengths: number[];
   bricks: { at: RegionalPoint; palette: number; grid: number; light: number }[];
   materials: {
@@ -209,16 +209,6 @@ export interface RegionalRange {
 }
 
 type RegionalPoint = readonly [number, number, number];
-
-export interface RegionalTrim {
-  role: 'exterior' | 'interior';
-  mesh: number;
-  primitive: number;
-  start: number;
-  count: number;
-  cells: RegionalPoint[];
-  loss: 'detach';
-}
 
 /**
  * The material extra `ashfoxArray` of a tile or an archetype: the array of the header it samples.

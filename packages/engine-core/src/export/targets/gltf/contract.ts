@@ -91,7 +91,6 @@ export interface FaceOwner {
 export type TriangleOwners = (FaceOwner | undefined)[];
 
 export interface GltfPrimitive {
-  extras?: { ashfoxTrim: string };
   [TRIANGLE_OWNERS]?: TriangleOwners;
   attributes: {
     POSITION: number;
@@ -115,6 +114,7 @@ export interface GltfPrimitive {
 }
 
 interface GltfMeshExtras {
+  ashfoxTrim?: string;
   ashfoxRole?: AshfoxRenderRole;
   ashfoxCastShadow?: boolean;
 }

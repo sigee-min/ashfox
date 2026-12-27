@@ -47,14 +47,14 @@ export const regionalModel = async (
           [key, role, layers, !!trim],
           async () => {
             const own: RegionalTarget[] = [];
-            const ranges: typeof trim = trim && [];
+            const ranges: typeof trim = trim && {};
             const bytes = await structure[role]!(layers, own, ranges);
             return { bytes, own, ranges };
           },
           (value) => value.bytes.length,
         );
         targets?.push(...result.own);
-        if (trim && result.ranges) for (const row of result.ranges) trim.push(row);
+        if (trim && result.ranges) Object.assign(trim, result.ranges);
         return result.bytes;
       };
     return {

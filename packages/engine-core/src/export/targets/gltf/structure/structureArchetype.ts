@@ -5,7 +5,6 @@
  */
 import type {
   RegionalLayer,
-  RegionalTrim,
   RegionalMaterialExtras,
 } from '../../../../../../../packages/library/sdk/spec/regionalIndex';
 import { resolveStructureLayerMaterial } from '../../../../compiler/structure';
@@ -22,7 +21,7 @@ import type { SurfaceTile, TextureAsset } from '../../../../model/texture';
 import { linearVertexColors } from '../../../../textures/vertexColor';
 import type { RegionalTarget } from '../../../../../../library/sdk/spec/regionalIndex';
 import { packedTargets } from '../ownership';
-import { packedTrim } from './trim';
+import { packedTrim, type TrimTables } from './trim';
 import type { GltfMaterial, GltfMesh, GltfNode, GltfSkin, TriangleOwners } from '../contract';
 import { appendHooksToGltfDocument } from '../hooksEmit';
 import { buildGltfMaterial, buildTreeLeafBlockMaterial } from '../material/material';
@@ -89,13 +88,13 @@ export interface StructureArchetype {
   readonly glb: (
     layers: readonly number[],
     targets?: RegionalTarget[],
-    trim?: RegionalTrim[],
+    trim?: TrimTables,
   ) => Promise<Uint8Array>;
   /** What only shows from within its rooms, over the same tiles; absent when nothing does. */
   readonly interior?: (
     layers: readonly number[],
     targets?: RegionalTarget[],
-    trim?: RegionalTrim[],
+    trim?: TrimTables,
   ) => Promise<Uint8Array>;
   readonly props: readonly StructureProp[];
 }
@@ -802,7 +801,7 @@ const writeGlb = async (
   role: RegionalTarget['role'],
   backings: readonly Backing[] = [],
   buriedLights?: readonly string[],
-  trim?: RegionalTrim[],
+  trim?: TrimTables,
 ): Promise<Uint8Array> => {
   await waitForMeshoptEncoder();
   const compiled = structureGeometry(id, materials, layers, backings);

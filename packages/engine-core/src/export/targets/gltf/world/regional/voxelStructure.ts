@@ -1,3 +1,4 @@
+import type { TrimTables } from '../../structure/trim';
 import {
   isPaneTile,
   structureTileTextureId,
@@ -18,7 +19,6 @@ import { stateKey } from '../../../../../project/structure/block';
 import type { Vec3 } from '../../../../../model/identity';
 import type { StructureArchetype } from '../../structure/structureArchetype';
 import { voxelSection } from './voxelSection';
-import type { RegionalTrim } from '../../../../../../../library/sdk/spec/regionalIndex';
 
 const directions = ['west', 'east', 'down', 'up', 'north', 'south'] as const;
 const full: LocalBoxSpec = { from: [0, 0, 0], to: [16, 16, 16] };
@@ -153,7 +153,7 @@ export function voxelStructure(
   model: StructureArchetype,
   layers: readonly number[],
   order: readonly number[],
-  trim: RegionalTrim[],
+  trim: TrimTables,
 ) {
   const { grid } = model;
   const section = voxelSection(id);
@@ -168,6 +168,7 @@ export function voxelStructure(
       z = Math.floor(i / w) % d;
     section.set(x, y, z, cell(v, x, y, z));
   }
+  if (!trim.exterior) throw new Error(id + ' missing exterior trim');
   return section.finish(
     ([bx, by, bz]) => {
       const sky = Uint8Array.from({ length: 4096 }, (_, i) => {
@@ -178,6 +179,15 @@ export function voxelStructure(
       });
       return sky.every((n) => n === sky[0]) ? sky.slice(0, 1) : sky;
     },
-    { size, originY, anchors: anchorsOf(model, order), trim },
+    {
+      size,
+      originY,
+      anchors: anchorsOf(model, order),
+      trim: {
+        loss: 'detach',
+        exterior: section.slice(trim.exterior),
+        interior: trim.interior && section.slice(trim.interior),
+      },
+    },
   );
 }
