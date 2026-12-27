@@ -1562,8 +1562,13 @@ export async function playCrossing(
     const focus = player.root.position.clone().add(new THREE.Vector3(0, 1, 0));
     if (game.aim) focus.lerp(target.root.position.clone().add(new THREE.Vector3(0, 1, 0)), 0.45);
     const wide = game.ride.riding || player.root.position.z > 0;
-    if (wide) focus.x -= 0.6;
-    else if (!game.aim) focus.y += 0.35;
+    if (wide) {
+      focus.x -= 0.6;
+      if (game.ride.riding) {
+        focus.y -= 0.7;
+        focus.z += 0.6;
+      }
+    } else if (!game.aim) focus.y += 0.35;
     camera.position
       .copy(focus)
       .add(

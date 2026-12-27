@@ -544,6 +544,10 @@ impl Route {
         let mut focus = root + V::Y;
         let eye = if self.ride.as_ref().unwrap().riding || root.z > 0. {
             focus.x -= 0.6;
+            if self.ride.as_ref().unwrap().riding {
+                focus.y -= 0.7;
+                focus.z += 0.6;
+            }
             focus + V::new(4.8, 2.1, 4.6)
         } else if w.resource::<ButtonInput<KeyCode>>().pressed(KeyCode::KeyZ) {
             let target = self.roots.unwrap()[2];
