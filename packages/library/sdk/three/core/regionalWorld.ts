@@ -977,6 +977,7 @@ class RegionalWorld {
       ...this.stream.stats(),
       ...this.textures.uploads.stats(),
       dependencyBytes: this.source.residency.bytes,
+      retiredSlots: this.draw.slots.retired,
     };
     const failed = this.failures[0];
     const { issues } = this.interiors;

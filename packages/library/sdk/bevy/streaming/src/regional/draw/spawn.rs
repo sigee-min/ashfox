@@ -57,6 +57,7 @@ pub(crate) struct WorldPicture {
     pub(super) presented: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub(super) surfaces: Option<Surfaces>,
     pub(super) pool: Pool,
+    pub(crate) retired_slots: u64,
     pub(super) resident: HashMap<TileKey, Resident>,
     pub(super) staged: HashMap<TileKey, Resident>,
     terrain_updates: HashMap<TileKey, Vec<Slot>>,
@@ -334,6 +335,7 @@ fn follow(
         if let Some(next) = draw.terrain_updates.remove(key) {
             let tile = draw.resident.get_mut(key).unwrap();
             for slot in std::mem::replace(&mut tile.terrain, next) {
+                draw.retired_slots += 1;
                 draw.pool.retire(slot, batch);
             }
         } else if let Some(next) = draw.staged.remove(key) {
@@ -350,6 +352,7 @@ fn follow(
         for (key, slots) in draw.terrain_updates.drain() {
             uploads.forget((open.serial, key));
             for slot in slots {
+                draw.retired_slots += 1;
                 draw.pool.retire(slot, batch);
             }
         }
@@ -563,6 +566,7 @@ impl WorldPicture {
             batch.commands.entity(root).try_despawn();
         }
         for slot in tile.terrain.into_iter().chain(tile.plants) {
+            self.retired_slots += 1;
             self.pool.retire(slot, batch);
         }
     }

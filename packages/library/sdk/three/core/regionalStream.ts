@@ -88,6 +88,8 @@ export interface RegionalStreamStats {
   readonly uploadOverruns?: number;
   readonly queuedUploads?: number;
   readonly dependencyBytes?: number;
+  /** Tile slots submitted for fenced retirement in this generation. */
+  readonly retiredSlots?: number;
 }
 
 interface Node<Loaded, Mounted> {

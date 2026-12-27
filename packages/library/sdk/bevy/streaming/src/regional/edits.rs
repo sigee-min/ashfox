@@ -134,6 +134,12 @@ impl AshfoxRegionalState {
             .map_err(|e| e.to_string())
     }
 
+    /// GPU pool slots submitted for fenced retirement in this generation.
+    #[cfg(feature = "render")]
+    pub fn retired_slots(&self) -> u64 {
+        self.open.as_ref().map_or(0, |o| o.picture.retired_slots)
+    }
+
     /// Why the last background preparation failed, cleared by a new request.
     pub fn revision_error(&self) -> Option<&str> {
         self.open.as_ref()?.edit_error.as_deref()

@@ -20,6 +20,7 @@ function release(slot: RegionalDrawSlot) {
 }
 
 export class RegionalSlots {
+  retired = 0;
   private readonly active = new WeakMap<RegionalTileData, RegionalDrawSlot>();
   private readonly updates = new WeakMap<RegionalTileData, (() => void)[]>();
   private readonly free: RegionalDrawSlot[] = [];
@@ -75,6 +76,7 @@ export class RegionalSlots {
   }
 
   retire(data: RegionalTileData) {
+    this.retired++;
     const slot = this.active.get(data)!;
     this.active.delete(data);
     this.defer((reusable) => {
