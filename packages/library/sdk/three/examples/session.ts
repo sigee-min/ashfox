@@ -1031,7 +1031,7 @@ class CrossingGame {
   };
   readonly control = new CapsuleControl(this.profile, actor.id);
   readonly nav: Navigation;
-  readonly path: number;
+  path = 0;
   receipt?: WallReceipt;
   publish?: () => BlockResult;
   editing = false;
@@ -1059,7 +1059,7 @@ class CrossingGame {
       },
       this.profile,
     );
-    this.path = this.nav.request([x + 0.5, y + 0.5, z - 0.5], [x + 0.5, y, z + 1.5]);
+
     if (!(world.spatial instanceof SpatialWorld)) throw Error('Spatial world unavailable');
     this.space = world.spatial;
     this.ride = crossingRide(cart, this.space);
@@ -1445,6 +1445,10 @@ class CrossingGame {
       this.press.clear();
       return this.message;
     }
+    if (this.nav.route(this.path).status === 'stale') {
+      const [x, y, z] = this.c.wall[0]!;
+      this.path = this.nav.request([x + 0.5, y, z - 0.5], [x + 0.5, y - 1, z + 1.5]);
+    }
     this.nav.advance(this.space, 12, []);
     this.move();
     this.use();
@@ -1556,17 +1560,18 @@ export async function playCrossing(
       status.value = game.step();
     }
     const focus = player.root.position.clone().add(new THREE.Vector3(0, 1, 0));
-    if (game.aim) focus.lerp(target.root.position.clone().add(new THREE.Vector3(0, 1, 0)), 0.4);
+    if (game.aim) focus.lerp(target.root.position.clone().add(new THREE.Vector3(0, 1, 0)), 0.45);
     const wide = game.ride.riding || player.root.position.z > 0;
     if (wide) focus.x -= 0.6;
+    else if (!game.aim) focus.y += 0.35;
     camera.position
       .copy(focus)
       .add(
         wide
           ? new THREE.Vector3(4.8, 2.1, 4.6)
           : game.aim
-            ? new THREE.Vector3(0.6, 2.6, 5.4)
-            : new THREE.Vector3(1.4, 1.8, 4.4),
+            ? new THREE.Vector3(-0.4, 3.8, 3.6)
+            : new THREE.Vector3(-1.2, 1.6, 4.4),
       );
     camera.lookAt(focus);
     world.render(camera);

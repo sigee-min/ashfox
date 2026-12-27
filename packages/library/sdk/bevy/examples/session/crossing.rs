@@ -99,7 +99,7 @@ pub(super) fn install(app: &mut App, data: Harbor) {
     };
     let motor = CapsuleControl::new(profile, Some("viewer".into()));
     let [x, y, z] = data.crossing.wall[0].map(f64::from);
-    let mut nav = Navigation::new(
+    let nav = Navigation::new(
         NavigationWindow {
             min: V::new(x + 0.5, y - 1.5, z - 0.5),
             top: y + 1.,
@@ -108,10 +108,6 @@ pub(super) fn install(app: &mut App, data: Harbor) {
             depth: 5,
         },
         profile,
-    );
-    let path = nav.request(
-        V::new(x + 0.5, y + 0.5, z - 0.5),
-        Some(V::new(x + 0.5, y, z + 1.5)),
     );
     app.insert_resource(nav);
     app.init_resource::<Combat>()
@@ -127,7 +123,7 @@ pub(super) fn install(app: &mut App, data: Harbor) {
             previous: None,
             ride: None,
             wall: default(),
-            path,
+            path: 0,
             saved: env::var_os("ASHFOX_CHECKPOINT").and_then(|path| std::fs::read(path).ok()),
             replay: false,
             debug: default(),
@@ -393,8 +389,15 @@ impl Route {
             scratch,
             allowance: credit,
         };
-        w.resource_mut::<Navigation>()
-            .advance(&mut reader, 12, Some(&[]));
+        let mut nav = w.resource_mut::<Navigation>();
+        if nav.route(self.path, None).status() == NavigationStatus::Stale {
+            let [x, y, z] = self.data.crossing.wall[0].map(f64::from);
+            self.path = nav.request(
+                V::new(x + 0.5, y, z - 0.5),
+                Some(V::new(x + 0.5, y - 1., z + 1.5)),
+            );
+        }
+        nav.advance(&mut reader, 12, Some(&[]));
         let mut root = V::from(start.pos);
         if key(w, KeyCode::KeyB) {
             let was_riding = driver.riding;
@@ -539,17 +542,16 @@ impl Route {
         }
         *w.get_mut::<Transform>(player).unwrap() = pose;
         let mut focus = root + V::Y;
-        if w.resource::<ButtonInput<KeyCode>>().pressed(KeyCode::KeyZ) {
-            let target = self.roots.unwrap()[2];
-            focus = focus.lerp(V::from(frame(w, target).unwrap().pos) + V::Y, 0.4);
-        }
         let eye = if self.ride.as_ref().unwrap().riding || root.z > 0. {
             focus.x -= 0.6;
             focus + V::new(4.8, 2.1, 4.6)
         } else if w.resource::<ButtonInput<KeyCode>>().pressed(KeyCode::KeyZ) {
-            focus + V::new(0.6, 2.6, 5.4)
+            let target = self.roots.unwrap()[2];
+            focus = focus.lerp(V::from(frame(w, target).unwrap().pos) + V::Y, 0.45);
+            focus + V::new(-0.4, 3.8, 3.6)
         } else {
-            focus + V::new(1.4, 1.8, 4.4)
+            focus.y += 0.35;
+            focus + V::new(-1.2, 1.6, 4.4)
         };
         w.get_mut::<CellLocalOffset>(camera).unwrap().0 = eye;
         *w.get_mut::<Transform>(camera).unwrap() =
