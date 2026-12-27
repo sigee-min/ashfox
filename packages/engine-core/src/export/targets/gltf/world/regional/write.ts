@@ -198,6 +198,7 @@ async function* writeModel(
   layers: () => readonly number[],
   pages: PropPages | undefined,
   furnished: boolean,
+  leaves: RegionalArchetype['leaves'],
 ): AsyncGenerator<
   RegionalOutput,
   Pick<RegionalArchetype, 'files' | 'bounds' | 'maps' | 'batch' | 'targets' | 'leaves'>
@@ -214,7 +215,7 @@ async function* writeModel(
       files.push({ role, ...(yield* output(path(role), bytes, write.partBytes)) });
       continue;
     }
-    const external = await externalModel(bytes, !!pages);
+    const external = await externalModel(bytes, !!pages, leaves);
     bounds = external.bounds;
     files.push({ role, ...(yield* output(path(role), external.glb, write.partBytes)) });
     if (external.runs && pages) {
@@ -223,7 +224,7 @@ async function* writeModel(
     }
     if (!batch || furnished) maps = yield* writeMaps(write, external, path);
   }
-  return { files, bounds, batch, maps, targets: model.targets };
+  return { files, bounds, batch, maps, leaves, targets: model.targets };
 }
 
 interface Kind {
@@ -341,10 +342,9 @@ async function* spatialFiles(
   write: RegionalWrite,
   at: number,
   model: RegionalModel,
-  grid: ReturnType<typeof spatialModel> | undefined,
+  body: ReturnType<typeof spatialModel>['body'] | undefined,
   files: RegionalArchetype['files'],
 ): AsyncGenerator<RegionalOutput, RegionalArchetype['files']> {
-  const body = 'structure' in model ? grid : model.physics && spatialModel(...model.physics);
   if ('structure' in model && !body) throw new Error('Missing spatial grid');
 
   const meters = write.plan.terrain.blockMeters;
@@ -415,6 +415,10 @@ async function* writeArchetypes(
       !design?.behaviour &&
       !design?.interior?.rooms.length &&
       ('structure' in model || model.files.length === 1);
+    const spatial =
+      'structure' in model
+        ? { body: design?.spatial, leaves: model.structure.leaves }
+        : model.physics && spatialModel(...model.physics);
     const { files, bounds, maps, batch, targets, leaves } = yield* writeModel(
       write,
       at,
@@ -422,6 +426,7 @@ async function* writeArchetypes(
       () => layers,
       eligible ? pages : undefined,
       furnished.has(at),
+      spatial?.leaves,
     );
     const [x, z] = pivot;
     const { min, max } = bounds;
@@ -433,7 +438,7 @@ async function* writeArchetypes(
       id,
       pivot,
       bounds: { min: [min[0] - x, min[1], min[2] - z], max: [max[0] - x, max[1], max[2] - z] },
-      files: yield* spatialFiles(write, at, model, design?.spatial, files),
+      files: yield* spatialFiles(write, at, model, spatial?.body, files),
       ...(leaves ? { leaves } : {}),
       ...(targets?.length ? { targets } : {}),
       ...(maps ? { maps } : {}),

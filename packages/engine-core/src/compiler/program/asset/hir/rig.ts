@@ -102,6 +102,13 @@ const readRigJoint = (
 };
 
 const validateJointChannels = (s: LowerScope, j: AssetRigContractDecl['joints'][number]) => {
+  if (
+    j.leaf &&
+    (j.optional ||
+      !j.parent ||
+      !j.channels.includes(j.leaf.startsWith('hinge') ? 'rotation' : 'position'))
+  )
+    s.badProp(j.span, 'A leaf needs a required child joint with its motion channel.');
   if (j.optional && !j.parent) s.badProp(j.span, 'The root of a rig is required.');
   if (new Set(j.channels).size !== j.channels.length)
     s.issue(
@@ -160,6 +167,7 @@ const buildRigJoints = (s: LowerScope, decl: AssetRigContractDecl): TypedRigCont
         'asset.missing-joint-parent',
         `Rig joint "${j.id}" names a missing parent "${j.parent}".`,
       );
+    else if (joints[j.parent]?.leaf) s.badProp(j.span, 'A rigid leaf cannot carry another joint.');
     if (j.mirror === null) continue;
     const other = joints[j.mirror];
     if (j.mirror === j.id)

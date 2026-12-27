@@ -2,7 +2,7 @@ ashfox 1
 module container{
 export resource ChestRig : rig_contract{
 joint root{parent=none;role=root;channels=rotation;}
-joint lid{parent=root;role=prop;channels=rotation;}
+joint lid{parent=root;leaf=hinge_x;role=prop;channels=rotation;}
 }
 export skeleton ChestSkeleton : ChestRig{
 bind root{parent_origin=(0,0,0);}

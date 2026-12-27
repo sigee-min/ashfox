@@ -1448,11 +1448,12 @@ const animated = (doc: TargetDocument, joint: number) =>
   );
 
 const checkLeafGeometry = (
-  kind: RegionalArchetype,
+  kind: Pick<RegionalArchetype, 'id' | 'leaves'>,
   role: RegionalLeaf['role'],
   doc: TargetDocument,
 ) => {
   const expected = new Set(kind.leaves?.filter((l) => l.role === role).map((l) => l.id));
+  if (expected.size && doc.animations?.length) fail(kind.id + ' clip on placement rig');
   const joints = new Set<number>();
   for (const node of doc.nodes ?? []) {
     if (
@@ -1474,7 +1475,7 @@ const checkLeafGeometry = (
 
 /** Resolve only against the delivered GLB of this role, before any mesh is exposed. */
 export const checkRegionalGeometry = (
-  kind: RegionalArchetype,
+  kind: Pick<RegionalArchetype, 'id' | 'leaves' | 'targets'>,
   inside: boolean,
   doc: TargetDocument,
 ) => {

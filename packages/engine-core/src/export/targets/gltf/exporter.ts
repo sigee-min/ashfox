@@ -94,7 +94,18 @@ export const exportValidatedGltf = async (
     options.regionalTargets && options.compiledModel
       ? modelOwners(options.compiledModel)
       : undefined;
+  const leaves = new Set(
+    bindings
+      ? Object.values(validatedDocument.scene.nodes).flatMap((n) =>
+          n.kind === 'bone' && n.leaf ? [n.id] : [],
+        )
+      : [],
+  );
+  if (leaves.size && (options.actions || !options.compiledModel?.hooks?.colliders))
+    throw new Error('Placement leaves require model solids and cannot be actor actions');
+  // Placement owns these joints. Keep action clips on standalone exports only.
   const plain = buildGltf(validatedDocument, {
+    leaves: leaves.size ? leaves : undefined,
     owners: bindings?.owners,
     resolvedTextures,
     preservePartNodes: options.preservePartNodes,
@@ -119,7 +130,9 @@ export const exportValidatedGltf = async (
       metadata.look,
     ),
   };
-  const crowdBat = bakeModelCrowdBat(validatedDocument, withHooks, { force: !!options.actions });
+  const crowdBat = leaves.size
+    ? undefined
+    : bakeModelCrowdBat(validatedDocument, withHooks, { force: !!options.actions });
   if (options.actions && Object.keys(options.actions).length && !crowdBat)
     throw new Error('Animated world actor requires a skinned model.');
   const compiled = await compressGltfWithMeshopt(withHooks);

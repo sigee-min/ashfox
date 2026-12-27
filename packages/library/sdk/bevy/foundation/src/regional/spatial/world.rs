@@ -524,7 +524,12 @@ impl SpatialTicket {
             if let Some((archetype, rest)) = &e.leaves {
                 let mut doors = Tree::default();
                 for i in (first..tree.features.len()).rev() {
-                    if tree.features[i].hit.layer == Layer::Door {
+                    if tree.features[i]
+                        .hit
+                        .frame
+                        .as_deref()
+                        .is_some_and(|id| rest.frames.contains_key(id))
+                    {
                         doors.features.push(tree.features.swap_remove(i));
                     }
                 }

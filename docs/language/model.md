@@ -288,6 +288,14 @@ A motion can only use channels allowed by its joint. `parent` and
 use signed orthogonal axes, and each skeleton bind supplies its rest `parent_origin`
 and any non-identity frame explicitly.
 
+For a rigid part controlled by a world placement, declare `leaf = hinge_x;`
+on its rig joint. Choose `hinge_x`, `hinge_y`, or `hinge_z` with the `rotation`
+channel, or `slide_x`, `slide_y`, or `slide_z` with `position`. The axis is local
+to the closed skeleton bind. Use a required child joint without child joints,
+and put the moving geometry on that bone. The joint ID becomes the local leaf ID.
+A placement rig uses the game's pose samples in a regional world. Standalone
+exports keep the authored clips.
+
 Declare what each joint does with `role`. Use `role = hips;` for the pelvis and
 `upper_limb`, `lower_limb` or `end_limb` for limb segments. Set `limb` to `arm`,
 `leg`, `wing` or `tentacle` and supply `side = left;` or `side = right;`. For

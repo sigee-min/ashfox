@@ -1,3 +1,4 @@
+import type { RegionalLeaf } from '../../../../../library/sdk/spec/regionalIndex';
 import type { SpatialBody, SpatialBox } from '../../../../../library/sdk/spec/spatial';
 import type { ModelColliderSet } from '../../../model/collider';
 import type { SceneGraph, SceneNode } from '../../../model/scene';
@@ -132,7 +133,7 @@ export function spatialGrid(grid: StructureGrid, meters: number): SpatialBody {
 
 /** Resolve the exact rest affine from the same chain as measureModelPhysics.
  * The part transform has already been applied to GameSolid vertices. */
-export function spatialModel(scene: SceneGraph, set: ModelColliderSet): SpatialBody {
+export function spatialModel(scene: SceneGraph, set: ModelColliderSet) {
   const frames: Frames = Object.create(null);
   const sockets = set.spaces ?? [];
   for (const { bone } of [...set.colliders, ...sockets]) {
@@ -148,7 +149,19 @@ export function spatialModel(scene: SceneGraph, set: ModelColliderSet): SpatialB
     const axis = (i: number) => sub3(restPoint(unit[i]!, chain), pos);
     frames[bone] = { pos: scale3(pos, 1 / 16), basis: [axis(0), axis(1), axis(2)] };
   }
-  return { boxes: [], frames, solids: set.colliders, sockets, ports: [] };
+  const leaves: RegionalLeaf[] = [];
+  for (const node of Object.values(scene.nodes)) {
+    if (node.kind !== 'bone' || !node.leaf) continue;
+    const id = node.id;
+    const frame = frames[id];
+    if (!frame || !set.colliders.some((s) => s.bone === id))
+      throw new Error('Missing model solids for leaf ' + id);
+    const axis = unit['xyz'.indexOf(node.leaf.slice(-1))]!;
+    const motion = node.leaf.startsWith('hinge') ? 'hinge' : 'slide';
+    leaves.push({ id, pivot: scale3(frame.pos, 16), axis, motion, role: 'exterior', rest: 0 });
+  }
+  const body: SpatialBody = { boxes: [], frames, solids: set.colliders, sockets, ports: [] };
+  return { body, leaves: leaves.length ? leaves : undefined };
 }
 
 /** Hook volumes have already had their parent and placement transforms applied.

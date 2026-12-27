@@ -159,7 +159,7 @@ export function indexInstances(
     if (!joints && clip && bodies?.outside(entity, clip)) continue;
     for (const f of spatialFeatures(entity, meters)) {
       const bounds = enclose(f.points);
-      const moving = f.layer === 'door' && joints;
+      const moving = f.frame !== undefined && entity.poses?.has(f.frame) && joints;
       const fixed = clip && !moving;
       if (fixed && !intersects(bounds, clip)) continue;
       const aligned = isBox(f.points, bounds);

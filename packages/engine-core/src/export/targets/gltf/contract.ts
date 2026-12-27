@@ -348,6 +348,7 @@ export interface GltfPrimitiveData {
 }
 
 export interface GltfBuildOptions {
+  readonly leaves?: ReadonlySet<string>;
   readonly owners?: ReadonlyMap<string, FaceOwner>;
   readonly preservePartNodes?: boolean;
   readonly deferVertexCache?: boolean;

@@ -1,4 +1,4 @@
-import { JOINT_ROLES, LIMBS, SIDES, LOCOMOTION, LIMB_PAIRS } from '../../model/joint';
+import { JOINT_ROLES, LEAF_MOTIONS, LIMBS, SIDES, LOCOMOTION, LIMB_PAIRS } from '../../model/joint';
 import { isClosedContractRecord } from '@ashfox/internal-contracts';
 import { CUBE_FACE_DIRECTIONS, PLANE_FACE_DIRECTIONS } from '../../model';
 import {
@@ -146,6 +146,7 @@ const NODE_SPECS: Readonly<Record<string, readonly [readonly string[], readonly 
       'attachment',
       'limits',
       'aimWeight',
+      'leaf',
     ],
   ],
   locator: [BASE_REQUIRED, [...BASE_OPTIONAL, 'ignoreInheritedScale']],
@@ -171,6 +172,7 @@ const validateBoneFields = (
 ): void => {
   for (const [key, values] of Object.entries({
     role: JOINT_ROLES,
+    leaf: LEAF_MOTIONS,
     layer: ['base', 'upper'],
     limb: LIMBS,
     side: SIDES,

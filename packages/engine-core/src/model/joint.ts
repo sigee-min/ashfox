@@ -30,7 +30,17 @@ export const jointLayer = ({ role, limb }: JointBinding): JointBinding['layer'] 
   return limb === 'arm' || limb === 'wing' ? 'upper' : undefined;
 };
 
+export const LEAF_MOTIONS = [
+  'hinge_x',
+  'hinge_y',
+  'hinge_z',
+  'slide_x',
+  'slide_y',
+  'slide_z',
+] as const;
+
 export interface JointBinding {
+  readonly leaf?: (typeof LEAF_MOTIONS)[number];
   readonly aimWeight?: number;
   readonly layer?: 'base' | 'upper';
   readonly role?: (typeof JOINT_ROLES)[number] | null;
@@ -42,6 +52,7 @@ export interface JointBinding {
 }
 
 export const jointBinding = ({
+  leaf,
   role,
   layer,
   limb,
@@ -51,6 +62,7 @@ export const jointBinding = ({
   attachment,
   aimWeight,
 }: JointBinding): JointBinding => ({
+  ...(leaf && { leaf }),
   ...(role && { role }),
   ...(layer && { layer }),
   ...(side && { side }),
