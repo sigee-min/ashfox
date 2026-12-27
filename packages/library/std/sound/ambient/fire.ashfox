@@ -1,12 +1,12 @@
 ashfox 1
 module fire {
-  import "std/sound/ambient/beds" as beds;
+  import "std/sound/ambient/continuous" as bed;
   params {
     roar_cutoff = 360hz;
     ember_density = 120;
   }
 
-  export voice hearth_roar : noise using beds.continuous {
+  export voice hearth_roar : noise using bed.continuous {
     color = brown;
     filter : bandpass { cutoff = log(0: 210hz -> 0.45: roar_cutoff -> 1: 210hz); q = 0.9; }
     highpass = 42hz;
@@ -15,7 +15,7 @@ module fire {
     gain = smooth(0: 0.68 -> 0.35: 0.94 -> 0.7: 0.58 -> 1: 0.68);
   }
 
-  export voice flame_flutter : noise using beds.continuous {
+  export voice flame_flutter : noise using bed.continuous {
     color = pink;
     filter : bandpass { cutoff = log(0: 1100hz -> 0.5: 2400hz -> 1: 1100hz); q = 1.1; }
     drift { target = pan; depth = 35%; rate = 0.85hz; }
@@ -23,7 +23,7 @@ module fire {
     gain = smooth(0: 0.42 -> 0.5: 0.72 -> 1: 0.42);
   }
 
-  export voice ember_crackle : particles using beds.continuous {
+  export voice ember_crackle : particles using bed.continuous {
     texture = ember;
     density = ember_density;
     impulse_ms = 0.9ms;

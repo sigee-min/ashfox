@@ -1,12 +1,12 @@
 ashfox 1
 module room {
-  import "std/sound/ambient/beds" as beds;
+  import "std/sound/ambient/continuous" as bed;
   params {
     air_cutoff = 380hz;
     tone_level = 0.48;
   }
 
-  export voice room_bed : noise using beds.continuous {
+  export voice room_bed : noise using bed.continuous {
     color = brown;
     filter : bandpass { cutoff = log(0: 140hz -> 0.5: air_cutoff -> 1: 140hz); q = 0.85; }
     highpass = 35hz;
@@ -15,7 +15,7 @@ module room {
     gain = smooth(0: tone_level -> 0.5: 0.62 -> 1: tone_level);
   }
 
-  export voice draft_hiss : noise using beds.continuous {
+  export voice draft_hiss : noise using bed.continuous {
     color = pink;
     highpass = 1200hz;
     lowpass = 6800hz;
