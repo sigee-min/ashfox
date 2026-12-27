@@ -64,14 +64,24 @@ export async function compileBlockPlacement(input: EditablePlacement, command: B
     source: p.archetype,
     slot: input.slot,
   };
-  if (!patch.size) {
-    const replacement: BlockPlacement = {
-      ...identity,
-      design: base,
-      files: base.files.map(() => new Uint8Array()),
+  // Omit absent optional fields exactly as the regional writer does.
+  const replace = (
+    design: BlockPlacement['design'],
+    files: BlockPlacement['files'],
+  ): BlockPlacement => ({
+    ...identity,
+    design: JSON.parse(JSON.stringify(design)),
+    files,
+  });
+  if (!patch.size)
+    return {
+      replacement: replace(
+        base,
+        base.files.map(() => new Uint8Array()),
+      ),
+      patch,
+      grid: source.product.grid,
     };
-    return { replacement, patch, grid: source.product.grid };
-  }
   const model = structureArchetype(product, source.modelSources);
   const layers = input.layersFor(model.tiles);
   const targets: RegionalTarget[] = [];
@@ -114,11 +124,5 @@ export async function compileBlockPlacement(input: EditablePlacement, command: B
     },
     header.archetypes,
   );
-  const replacement: BlockPlacement = {
-    ...identity,
-    // Omit absent optional fields exactly as the regional writer does.
-    design: JSON.parse(JSON.stringify(design)),
-    files,
-  };
-  return { replacement, patch, grid };
+  return { replacement: replace(design, files), patch, grid };
 }

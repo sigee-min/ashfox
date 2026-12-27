@@ -415,6 +415,22 @@ export class RegionalSpatial extends SpatialWorld {
     }
   }
 
+  private changedLeaves(dependencies: BlockProduct['records']) {
+    // Each collision leaf uses the terrain at its own address and the
+    // placements of all nine owners, including retained neighbour packs.
+    const changed = (tile: (typeof dependencies)[number], section: string) => {
+      const before = this.source.index.tiles.get(regionalTileKey(tile.level, tile.x, tile.z));
+      return before?.sections[section]?.sha256 !== tile.sections[section]?.sha256;
+    };
+    const owners = dependencies.filter((t) => !t.level && changed(t, 'placements'));
+    return dependencies.filter(
+      (t) =>
+        !t.level &&
+        (changed(t, 'spatial') ||
+          owners.some((p) => Math.abs(p.x - t.x) <= 1 && Math.abs(p.z - t.z) <= 1)),
+    );
+  }
+
   async prepareChange(
     input: Parameters<RegionalEdits['prepare']>,
     limit: number,
@@ -442,7 +458,7 @@ export class RegionalSpatial extends SpatialWorld {
         completed.filter((c) => c.bytes.length).map((c) => [c.key, new Uint8Array(c.bytes)]),
       );
       const records = dependencies.filter((t) => packs.has(regionalChunkKey(ticket.world, t)));
-      const leaves = records.filter((t) => !t.level);
+      const leaves = this.changedLeaves(dependencies);
       const valid = leaves.map((t) => {
         const key = regionalTileKey(0, t.x, t.z),
           pin = this.pins.get(key);

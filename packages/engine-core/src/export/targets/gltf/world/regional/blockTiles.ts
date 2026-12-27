@@ -128,13 +128,7 @@ function sameCover(a: ChildTile, b: ChildTile) {
   });
 }
 
-function buildChange(
-  source: BlockTileSource,
-  state: BlockStateSnapshot,
-  tiles: RegionalEdits,
-  keys: string[],
-  previous: BlockStateSnapshot,
-) {
+function editContext(source: BlockTileSource, state: BlockStateSnapshot) {
   const solids = new Map(source.context.solids);
   const numbers = new Map(source.header.archetypes.map((a, i) => [a.id, i]));
   for (const [id, instance] of state.instances) {
@@ -142,6 +136,22 @@ function buildChange(
     numbers.set('edit/' + id, instance.slot);
   }
   const context = { ...source.context, solids };
+  const archetypeOf = (id: string) => {
+    const n = numbers.get(id);
+    if (n === undefined) throw new Error('Missing regional archetype');
+    return n;
+  };
+  return { context, archetypeOf };
+}
+
+function buildChange(
+  source: BlockTileSource,
+  state: BlockStateSnapshot,
+  tiles: RegionalEdits,
+  keys: string[],
+  previous: BlockStateSnapshot,
+) {
+  const { context, archetypeOf } = editContext(source, state);
   const children = new Map(state.children);
   const rows = keys.map((key) => tiles.tile(key)!).sort((a, b) => a.level - b.level);
   const changed = new Set<string>();
@@ -203,11 +213,7 @@ function buildChange(
       errorTicks,
       placements: tile.placements,
     });
-    const packed = packTile(tile, neighbours, (id) => {
-      const n = numbers.get(id);
-      if (n === undefined) throw new Error('Missing regional archetype');
-      return n;
-    });
+    const packed = packTile(tile, neighbours, archetypeOf);
     return JSON.stringify(packed.record) === JSON.stringify(record)
       ? { record, file: { bytes: new Uint8Array() } }
       : packed;

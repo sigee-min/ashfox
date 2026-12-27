@@ -245,15 +245,22 @@ impl AshfoxRegionalState {
                         let before = overlay.tile(&range.key).unwrap();
                         let key = before.key();
                         let (record, bytes) = overlay.staged(key).unwrap();
-                        if before == record {
+                        let unchanged = |&name: &&str| {
+                            range.before.get(name).map(|s| &s.sha256)
+                                == range.after.get(name).map(|s| &s.sha256)
+                        };
+                        // Publish the verified overlay even when only sections
+                        // outside this native consumer changed (e.g. a GI halo).
+                        if before.closing == record.closing
+                            && before.terrain_layers == record.terrain_layers
+                            && before.placements == record.placements
+                            && names.iter().all(unchanged)
+                        {
                             continue;
                         }
                         dirty.push(key);
                         #[cfg(feature = "render")]
-                        if ["placements", "decoration"].iter().all(|&name| {
-                            range.before.get(name).map(|s| &s.sha256)
-                                == range.after.get(name).map(|s| &s.sha256)
-                        }) {
+                        if ["placements", "decoration"].iter().all(unchanged) {
                             same_models.insert(key);
                         }
                         scope.spawn(async move {

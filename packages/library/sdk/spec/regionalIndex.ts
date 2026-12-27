@@ -2027,6 +2027,13 @@ export class RegionalEdits {
     return [...keys].sort();
   }
 
+  #checkRetained(next: ReadonlyMap<string, RegionalReplacement>) {
+    if (next.size > this.#tiles) fail('too many retained chunks');
+    let held = 0;
+    for (const { bytes } of next.values())
+      if ((held += bytes.length) > this.#bytes) fail('too many retained bytes');
+  }
+
   /** Validate against the planner's records, independently of completion order. The
    * returned function is the only mutation. Invoke it once at the frame boundary. */
   async prepare(
@@ -2072,10 +2079,7 @@ export class RegionalEdits {
       if (JSON.stringify(record) === JSON.stringify(old)) next.delete(key);
       else next.set(key, entry);
     }
-    if (next.size > this.#tiles) fail('too many retained chunks');
-    let held = 0;
-    for (const { bytes } of next.values())
-      if ((held += bytes.length) > this.#bytes) fail('too many retained bytes');
+    this.#checkRetained(next);
     const ranges = keys
       .filter((key) => !retained.has(key))
       .map((key) => dirty.get(key) ?? fail('missing dependency'));

@@ -363,9 +363,9 @@ const emitMergedSliceQuads = (
           mh,
           meta: m,
           owner,
-          colors: g.plane ? g.scratch.colors.slice() : g.scratch.colors,
+          colors: g.scratch.colors,
         };
-        g.plane?.spans.push(span);
+        g.plane?.spans.push({ ...span, colors: span.colors.slice() });
         emitSpan(g, dir, axis, s, span);
         merged += 1;
         const nextU = u + mw;
@@ -385,6 +385,43 @@ const emitMergedSliceQuads = (
   }
   return merged;
 };
+
+function meshPlane(
+  g: GreedyState,
+  dirIdx: number,
+  s: number,
+  dims: SliceDims,
+  slice: SliceScratch,
+) {
+  const dir = DIRS6[dirIdx]!;
+  let rawFaces = 0;
+  let minV = dims.vLen;
+  let maxV = -1;
+  for (let v = 0; v < dims.vLen; v += 1) {
+    const rowFaces = fillSliceRow(g, dir, dirIdx, s, v, dims, slice);
+    if (rowFaces > 0) {
+      rawFaces += rowFaces;
+      if (g.plane) g.plane.raw += rowFaces;
+      if (maxV < 0) minV = v;
+      maxV = v;
+    }
+  }
+  if (maxV < 0) return { rawFaces, mergedQuads: 0 };
+  slice.minV = minV;
+  slice.maxV = maxV;
+  return { rawFaces, mergedQuads: emitMergedSliceQuads(g, dir, s, dims, slice) };
+}
+
+function reusePlane(
+  g: GreedyState,
+  dir: CubeFaceDirection,
+  axis: SliceDims['axis'],
+  s: number,
+  plane: FacePlane,
+) {
+  for (const key of plane.culled) g.culled.set(key, (g.culled.get(key) ?? 0) + 1);
+  for (const span of plane.spans) emitSpan(g, dir, axis, s, span);
+}
 
 const greedyMeshFullBlocks = (g: GreedyState, base?: StructureGrid) => {
   const { grid, lighting, maxY } = g.ctx;
@@ -410,29 +447,16 @@ const greedyMeshFullBlocks = (g: GreedyState, base?: StructureGrid) => {
       if (cached && !dirty?.[dirIdx]?.has(s)) {
         rawFaces += cached.raw;
         mergedQuads += cached.spans.length;
-        for (const key of cached.culled) g.culled.set(key, (g.culled.get(key) ?? 0) + 1);
-        for (const span of cached.spans) emitSpan(g, dir, dims.axis, s, span);
+        reusePlane(g, dir, dims.axis, s, cached);
         continue;
       }
       if (capture) {
         g.plane = { raw: 0, spans: [], culled: [] };
         capture[dirIdx]!.push(g.plane);
       }
-      let minV = dims.vLen;
-      let maxV = -1;
-      for (let v = 0; v < dims.vLen; v += 1) {
-        const rowFaces = fillSliceRow(g, dir, dirIdx, s, v, dims, slice);
-        if (rowFaces > 0) {
-          rawFaces += rowFaces;
-          if (g.plane) g.plane.raw += rowFaces;
-          if (maxV < 0) minV = v;
-          maxV = v;
-        }
-      }
-      if (maxV < 0) continue;
-      slice.minV = minV;
-      slice.maxV = maxV;
-      mergedQuads += emitMergedSliceQuads(g, dir, s, dims, slice);
+      const counts = meshPlane(g, dirIdx, s, dims, slice);
+      rawFaces += counts.rawFaces;
+      mergedQuads += counts.mergedQuads;
     }
   }
   if (capture) authoredPlanes.set(grid, { lighting, planes: capture });
