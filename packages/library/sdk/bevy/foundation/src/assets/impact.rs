@@ -23,6 +23,25 @@ pub struct ImpactMatrix {
     pub budgets: BTreeMap<Category, u64>,
     /// One row per weapon and surface.
     pub bindings: Vec<Binding>,
+    /// Policy for sound-bearing foot contacts.
+    pub footsteps: Option<Footsteps>,
+}
+/// Posed contact selection from the game pack.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Footsteps {
+    /// Action key in this matrix.
+    pub action: String,
+    /// Surface key for submerged support.
+    pub water: String,
+    /// Sole tolerance in metres.
+    pub reach: f64,
+    /// Linear strength.
+    pub intensity: f64,
+    /// Variation sequence.
+    pub seed: u32,
+    /// Inclusive load allowance in fixed ticks.
+    pub slack: u64,
 }
 /// Mixer category.
 #[derive(Debug, Deserialize, Ord, PartialOrd, Eq, PartialEq, Clone, Copy)]
@@ -199,6 +218,14 @@ impl AshfoxGameManifest {
                 }
                 prev = Some(band);
             }
+        }
+        if matrix.footsteps.as_ref().is_some_and(|p| {
+            p.reach <= 0.
+                || !(0. ..=1.).contains(&p.intensity)
+                || p.slack > SAFE
+                || !seen.contains(&(&p.action, &p.water))
+        }) {
+            return Err(invalid("invalid footsteps or missing water response"));
         }
         Ok(matrix)
     }
