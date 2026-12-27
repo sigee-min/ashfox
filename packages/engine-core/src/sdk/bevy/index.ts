@@ -76,6 +76,7 @@ export const BEVY_WORKSPACE_FILES: readonly string[] = Object.freeze([
   'look/src/wet.wgsl',
   'look/src/wet_material.rs',
   'src/audio/graph.rs',
+  'src/audio/room.rs',
   'src/audio/mod.rs',
   'src/audio/playback.rs',
   'src/audio/policy.rs',

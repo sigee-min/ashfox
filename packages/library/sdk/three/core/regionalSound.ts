@@ -11,7 +11,9 @@ import { environment } from '../../spec/ambient';
 import { regionalSoundHolds, type RegionalScene } from '../../spec/regionalIndex';
 import { createWorldAmbience } from './worldAmbience';
 
+import type { RoomReader } from '../../spec/acoustics';
 interface RegionalSoundDeps {
+  readonly spatial: RoomReader;
   /** Columns and heights of the world, in metres. */
   readonly bounds: {
     readonly min: readonly [number, number, number];
@@ -69,7 +71,7 @@ export const createRegionalSound = (
   pool: Parameters<typeof createWorldAmbience>[0],
   scene: RegionalScene,
   tier: Parameters<typeof createWorldAmbience>[2],
-  { bounds, water, inside }: RegionalSoundDeps,
+  { bounds, water, inside, spatial }: RegionalSoundDeps,
 ) => {
   const { rules, presets } = scene.soundscape;
   const beds = [
@@ -77,6 +79,7 @@ export const createRegionalSound = (
     ...weatherBeds(scene),
   ];
   const wire: WorldAmbienceWire = {
+    acoustics: scene.soundscape.acoustics,
     emitters: [],
     enclosures: [],
     beds: beds.map((bed) => ({
@@ -114,5 +117,6 @@ export const createRegionalSound = (
       return regionalSoundHolds(rule, { ...heard, stage });
     },
     inside,
+    spatial,
   );
 };

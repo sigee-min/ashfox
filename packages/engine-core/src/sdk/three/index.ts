@@ -109,6 +109,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'actorPose.ts',
   'armIk.ts',
   'assets.ts',
+  'roomReturn.ts',
   'soundMixer.ts',
   'soundPool.ts',
   'worldAmbienceMix.ts',
