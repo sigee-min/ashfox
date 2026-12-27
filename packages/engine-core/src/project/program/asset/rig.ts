@@ -1,3 +1,4 @@
+import { readHitzoneEntry } from './assembly';
 import { schemas, readFields } from '../syntax/modelReader';
 import type { SourceSpan } from '../../source/contract';
 import type { ProgramExpr } from '../syntax/contract';
@@ -6,6 +7,7 @@ import type {
   AssetBindDecl,
   AssetChainDecl,
   AssetFrameDecl,
+  AssetHitzoneDecl,
   AssetIkLimbDecl,
   AssetJointDecl,
   AssetJointLimitsDecl,
@@ -275,6 +277,7 @@ const readProfile = (reader: AssetReader) => {
   };
 };
 interface RigContractState {
+  readonly hitzones: Map<string, AssetHitzoneDecl>;
   readonly profiles: ReturnType<typeof readProfile>[];
   readonly masks: ReturnType<typeof readMask>[];
   frame: AssetFrameDecl | null;
@@ -297,6 +300,7 @@ const readRigEntry = (reader: AssetReader, state: RigContractState): void => {
   else if (reader.checkWord('chain')) state.chains.push(readChain(reader));
   else if (reader.checkWord('ik_limb')) state.ikLimbs.push(readIkLimb(reader));
   else if (reader.checkWord('anchor')) state.anchors.push(readAnchor(reader));
+  else if (reader.checkWord('hitzone')) readHitzoneEntry(reader, state.hitzones);
   else reader.scopeError('rig contract');
 };
 
@@ -354,6 +358,7 @@ export const parseRigContract = (reader: AssetReader, exported: boolean): AssetR
   reader.expect(':', 'Expected a resource type.');
   reader.expectWord('rig_contract', 'Expected resource type.');
   const state: RigContractState = {
+    hitzones: new Map(),
     frame: null,
     properties: [],
     profiles: [],
@@ -386,6 +391,7 @@ export const parseRigContract = (reader: AssetReader, exported: boolean): AssetR
     chains: Object.freeze(state.chains),
     ikLimbs: Object.freeze(state.ikLimbs),
     anchors: Object.freeze(state.anchors),
+    hitzones: Object.freeze([...state.hitzones.values()]),
     span: join(start.span, close.span),
   });
 };

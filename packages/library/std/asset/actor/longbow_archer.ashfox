@@ -34,6 +34,7 @@ model longbow_archer {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
+  hitzone hand_left { bone = left_hand; }
   motions = [ambient = human.rest_lids,
     walk = travel.biped_walk,
     bow_idle = bow.biped_bow_idle,

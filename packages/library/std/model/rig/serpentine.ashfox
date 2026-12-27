@@ -2,6 +2,13 @@ ashfox 1
 module serpentine {
   export resource SerpentineMount : socket_contract {}
   export resource SerpentineRig : rig_contract {
+    hitzone tail { bone = base; }
+    hitzone ring_a { bone = ring_a; }
+    hitzone ring_b { bone = ring_b; }
+    hitzone ring_c { bone = ring_c; }
+    hitzone ring_d { bone = ring_d; }
+    hitzone neck { bone = neck; }
+    hitzone head { bone = head; tag = weakpoint; }
     joint root { parent = none; role = root; channels = rotation; }
     joint base { parent = root; role = spine; channels = rotation; }
     joint ring_a { parent = base; role = spine; channels = rotation; }

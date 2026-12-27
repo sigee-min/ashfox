@@ -49,6 +49,7 @@ model twin_blades {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
+  hitzone hand_left { bone = left_hand; }
   motions = [ambient = human.rest_lids,
     walk = travel.biped_walk,
     alternating_flurry = blades.alternating_flurry,

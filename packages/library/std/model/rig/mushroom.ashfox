@@ -1,6 +1,8 @@
 ashfox 1
 module mushroom{
 export resource MushroomRig : rig_contract{
+  hitzone torso { bone = stem; }
+  hitzone cap { bone = cap; tag = weakpoint; }
 joint root{parent=none;role=root;channels=(position,rotation,scale);}
 joint stem{parent=root;role=chest;channels=(position,rotation,scale);}
 joint cap{parent=stem;role=head;channels=(position,rotation,scale);}

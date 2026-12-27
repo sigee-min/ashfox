@@ -467,6 +467,29 @@ const buildMasks = (
   return Object.values(masks).sort((a, b) => a.priority - b.priority || compareText(a.id, b.id));
 };
 
+const lowerHitzones = (
+  s: LowerScope,
+  decl: AssetRigContractDecl | AssetAssemblyDecl,
+): TypedHitZone[] =>
+  (decl.hitzones ?? []).map((hz) => {
+    const val = hz.multiplier !== null ? s.scalar(hz.multiplier, 'ratio') : null;
+    if (val !== null && val <= 0)
+      s.issue(
+        hz.multiplier!.span,
+        'asset.invalid-hitzone-multiplier',
+        `Hitzone "${hz.id}" multiplier must be > 0.`,
+      );
+    return {
+      inherited: decl.kind === 'rig-contract',
+      id: hz.id,
+      bone: hz.bone.segments.join('.'),
+      shape: hz.shape,
+      multiplier: val ?? 1,
+      tag: hz.tag ?? hz.id,
+      span: hz.span,
+    };
+  });
+
 export const buildRigContract = (s: LowerScope, entry: AssemblyEntry): TypedRigContract | null => {
   const decl = entry.declaration as AssetRigContractDecl;
   const frame = s.frame(decl.frame, decl.handedness, decl.span);
@@ -515,6 +538,7 @@ export const buildRigContract = (s: LowerScope, entry: AssemblyEntry): TypedRigC
         handedness: decl.handedness,
         profiles: buildProfiles(s, decl.profiles),
         masks: buildMasks(s, decl, joints),
+        hitzones: lowerHitzones(s, decl),
         joints,
         sockets,
         chains,
@@ -1121,23 +1145,16 @@ export const buildAssetAssembly = (
         s.badProp(use.span, 'Component requires unavailable joint ' + binding.rigJoint);
     typedUses.push(buildAssemblyUse(s, use, comp, skeleton, instances));
   }
-  const hitzones: TypedHitZone[] = (decl.hitzones ?? []).map((hz) => {
-    const val = hz.multiplier !== null ? s.scalar(hz.multiplier, 'ratio') : null;
-    if (val !== null && val <= 0)
+  const zones = new Map(rig.hitzones.map((zone) => [zone.id, zone]));
+  for (const zone of lowerHitzones(s, decl)) zones.set(zone.id, zone);
+  const hitzones = [...zones.values()];
+  for (const zone of hitzones)
+    if (!rig.joints[zone.bone])
       s.issue(
-        hz.multiplier!.span,
-        'asset.invalid-hitzone-multiplier',
-        `Hitzone "${hz.id}" multiplier must be > 0.`,
+        zone.inherited ? decl.skeleton!.span : zone.span,
+        'asset.invalid-hitzone-bone',
+        `Hitzone "${zone.id}" references missing bone "${zone.bone}".`,
       );
-    return {
-      id: hz.id,
-      bone: hz.bone.segments.join('.'),
-      shape: hz.shape,
-      multiplier: val ?? 1,
-      tag: hz.tag ?? hz.id,
-      span: hz.span,
-    };
-  });
   const selection = bindActions(s, decl, rig);
   if (!selection) return null;
   return {

@@ -93,6 +93,7 @@ export interface AssetSocketDecl {
 }
 
 export interface AssetRigContractDecl {
+  readonly hitzones: readonly AssetHitzoneDecl[];
   readonly profiles: readonly {
     id: string;
     source: string;

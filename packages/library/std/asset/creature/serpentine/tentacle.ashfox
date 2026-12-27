@@ -102,6 +102,9 @@ model tentacle {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.Tentacle;
+  hitzone ring_e { bone = ring_e; }
+  hitzone ring_f { bone = ring_f; }
+  hitzone holdfast { bone = holdfast; }
   motions = [
     watch: rest = moves.watch,
     coil: action = moves.coil,

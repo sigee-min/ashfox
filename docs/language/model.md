@@ -616,7 +616,8 @@ model traveler {
 
 Models support bone-bound combat hitzones, progressive damage state metadata, and modular armor sockets:
 
-- **`hitzone <id>`**: binds a localized `box`, `capsule`, or `sphere` hitbox volume to a skeleton `bone` with a damage `multiplier` (`> 0`) and semantic `tag` (e.g. `headshot`, `body`, `critical`, `weakpoint`). Compiled hitzone coordinates and bounds are exported to `.hooks.json`, `manifest.json`, GLTF `hitzone_<id>` nodes, and runtime SDKs (`getHitZone`).
+- **`hitzone <id>`** binds a `box` (default), `capsule`, or `sphere` to a skeleton `bone`. Declare shared zones inside the `rig_contract`. A model can add a new ID or replace a matching declaration in full. Each ID must be unique within its scope. Omitted fields reset to their defaults, including `tag` (the ID) and `multiplier` (1). A positive multiplier and a tag such as `weakpoint` are metadata only. The compiler exports zones in `.hooks.json`, `manifest.json`, and glTF `hitzone_<id>` nodes.
+  Each resolved bone must exist on the selected skeleton. Only visible parts attached directly to that bone determine the fit. For example, a compact arm may have all its geometry on the upper arm. The model then inherits the upper arm zone and omits the empty forearm zone. Explicitly declaring a zone on that empty forearm is an error.
 - **Damage states**: declare `state = intact | damaged | destroyed;` inside `variant <name> { ... }` (optionally with `break_vfx = "...";` and `break_sound = "...";`) to elaborate multi-state destructible/damaged entries (`<modelId>_damaged`, `<modelId>_destroyed`) consumable by runtime `setDamageState(state)`.
 - **Armor & gear kits (`std/model/armor/*`)**: socket contracts such as `HeadHelmSocket` (`head_helm` in `std/model/armor/helm`), `std/model/armor/cuirass`, and `std/model/armor/shield` plug cleanly into `equip(socket, assetId)` at runtime.
 

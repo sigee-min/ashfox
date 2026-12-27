@@ -207,6 +207,9 @@ model scorpion {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.Scorpion;
+  hitzone tail { bone = tail; }
+  hitzone tail_arch { bone = arch; shape = capsule; }
+  hitzone sting { bone = sting; }
   motions = [
     guard: rest = moves.guard,
     walk: stride = moves.walk,

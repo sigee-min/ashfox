@@ -263,7 +263,8 @@ motion은 움직일 rig contract를 이름으로 지정합니다. 트랙은 관�
 
 모델은 본(bone)에 바인딩된 전투 히트존, 단계별 손상 상태 메타데이터, 모듈형 방어구 소켓을 지원합니다:
 
-- **`hitzone <id>`**: 스켈레톤 `bone`에 `box`·`capsule`·`sphere` 판정 볼륨과 데미지 배수 `multiplier`(`> 0`), 의미 태그 `tag`(예: `headshot`, `body`, `critical`, `weakpoint`)를 바인딩합니다. 컴파일된 히트존 좌표와 경계는 `.hooks.json`, `manifest.json`, glTF `hitzone_<id>` 노드 및 런타임 SDK(`getHitZone`)로 출력됩니다.
+- **`hitzone <id>`**는 스켈레톤의 `bone`에 `box`(기본값), `capsule`, `sphere` 중 하나를 바인딩합니다. 공통 히트존은 `rig_contract` 안에 선언합니다. 모델에서 새 ID를 추가하거나 같은 ID의 선언 전체를 교체할 수 있습니다. 한 범위에서 같은 ID를 두 번 선언할 수 없습니다. 교체할 때 생략한 필드는 기본값으로 돌아갑니다. `tag`의 기본값은 ID이고 `multiplier`의 기본값은 1입니다. 양수인 배수와 `weakpoint` 같은 태그는 메타데이터로만 제공됩니다. 컴파일러는 히트존을 `.hooks.json`, `manifest.json`, glTF의 `hitzone_<id>` 노드에 기록합니다.
+  최종 선언이 가리키는 본은 선택한 스켈레톤에 있어야 합니다. 히트존 크기와 위치는 해당 본에 직접 붙은 가시 부품만으로 정합니다. 예를 들어 팔 전체가 위팔 본에 붙은 간략한 모델은 위팔 히트존을 상속하고 빈 아래팔 본의 히트존은 생략합니다. 모델에서 빈 아래팔 본에 히트존을 직접 선언하면 오류가 발생합니다.
 - **손상 상태(Damage states)**: `variant <name> { ... }` 블록 안에 `state = intact | damaged | destroyed;`(선택적으로 `break_vfx = "...";`, `break_sound = "...";`)를 선언해 런타임 `setDamageState(state)`로 전환 가능한 손상/파괴 엔트리(`<modelId>_damaged`, `<modelId>_destroyed`)를 전개합니다.
 - **방어구·장비 키트 (`std/model/armor/*`)**: `std/model/armor/helm`의 `HeadHelmSocket`(`head_helm`), `cuirass`, `shield` 소켓 계약을 사용해 런타임 `equip(socket, assetId)`로 장비를 착탈할 수 있습니다.
 

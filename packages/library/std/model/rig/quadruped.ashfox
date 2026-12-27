@@ -4,6 +4,29 @@ import "std/model/armor/slots" as armor;
 export resource SaddleMount : socket_contract{
 }
 export resource QuadrupedRig : rig_contract{
+  hitzone pelvis { bone = pelvis; }
+  hitzone torso { bone = spine; }
+  hitzone chest { bone = chest; }
+  hitzone neck { bone = neck; }
+  hitzone head { bone = head; tag = weakpoint; }
+  hitzone jaw { bone = jaw; }
+  hitzone ear_left { bone = ear_l; }
+  hitzone ear_right { bone = ear_r; }
+  hitzone tail { bone = tail_base; }
+  hitzone tail_mid { bone = tail_mid; }
+  hitzone tail_tip { bone = tail_tip; }
+  hitzone front_upper_left { bone = front_left_upper; }
+  hitzone front_lower_left { bone = front_left_lower; }
+  hitzone front_paw_left { bone = front_left_paw; }
+  hitzone front_upper_right { bone = front_right_upper; }
+  hitzone front_lower_right { bone = front_right_lower; }
+  hitzone front_paw_right { bone = front_right_paw; }
+  hitzone back_thigh_left { bone = back_left_thigh; }
+  hitzone back_hock_left { bone = back_left_hock; }
+  hitzone back_paw_left { bone = back_left_paw; }
+  hitzone back_thigh_right { bone = back_right_thigh; }
+  hitzone back_hock_right { bone = back_right_hock; }
+  hitzone back_paw_right { bone = back_right_paw; }
     profile paw_stride : indexed { reference_length = 10.5u; }
 mask base{joints=(root,pelvis,tail_base,tail_mid,tail_tip,front_left_upper,front_left_lower,front_left_paw,front_right_upper,front_right_lower,front_right_paw,back_left_thigh,back_left_hock,back_left_paw,back_right_thigh,back_right_hock,back_right_paw);priority=0;}
 mask upper{joints=(spine,chest,neck,head,jaw,ear_l,ear_r);priority=1;}

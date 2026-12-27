@@ -136,6 +136,16 @@ registerTest(
     for (const [slotId, boneId] of Object.entries(armorJoints('biped'))) {
       assertBoneParentedAnchor(footman.gltf, slotId, boneId, 'rig.socket', 'bipedskeleton');
     }
+    const zones = actors.get('bipedskeleton')!.hooks!.colliders!.hitzones!;
+    assert.deepEqual(new Set(zones.map((z) => z.shape)), new Set(['box', 'sphere', 'capsule']));
+    for (const z of zones) {
+      const i = footman.gltf.nodes.findIndex((n) => n.name === 'hitzone_' + z.id);
+      const bone = footman.gltf.nodes.find((n) => n.name === z.bone);
+      assert.ok(bone?.children?.includes(i));
+      const pos = footman.gltf.nodes[i]!.translation ?? [0, 0, 0];
+      assert.ok(pos.every((v, axis) => Math.abs(v - z.localCenter[axis]!) < 0.0001));
+      assert.ok((z.size ?? [z.radius!, z.height ?? 1]).every((v) => v > 0));
+    }
     const joint = (doc: GltfDocument, id: string) =>
       doc.nodes.find((n) => n.extras?.ashfoxId === id)?.extras?.ashfox;
     assert.deepEqual(joint(footman.gltf, 'left_hand'), {
@@ -503,7 +513,42 @@ model b {
   motion m : R { purpose = action; duration = 1.0s; fps = 30; loop = loop; rest_relative = true; track pelvis.position { key 0s = (0,0,0) linear; key 0.5s = (${pelZ}u,0,0) linear; key 1s = (0,0,0) linear; } ik leg_l { ${lock} } }
   settings { density = 16; forward = north; profile = creature; } skeleton = S; motions = [m = m]; use body : B { sk = R; sf = s; }
 }`;
+    const custom = breakSrc('(0,0,-1)', '0', '0', 'foot_lock = 0s..0.5s;');
+    const shared = 'hitzone core { bone = root; shape = sphere; multiplier = 2; }';
+    const rigZone = (text: string) => custom.replace('rig_contract {', 'rig_contract {' + text);
+    const build = (b: string) => compileActors({ b })[0]!;
+    const hip = 'hitzone hip { bone = pelvis; }';
+    const modelZone = (text: string) => custom.replace('settings', text + 'settings');
+    const inherited = build(rigZone(shared + hip));
+    const local = build(modelZone(shared));
+    const plain = build(custom);
+    const { hitzones, ...physical } = inherited.hooks!.colliders!;
+    assert.equal(hitzones![0]!.multiplier, 2);
+    assert.deepEqual(physical, plain.hooks!.colliders);
+    assert.deepEqual(
+      (await exportProductGlb(inherited)).bytes,
+      (await exportProductGlb(plain)).bytes,
+    );
+    assert.deepEqual(inherited.hooks, local.hooks);
+    assert.deepEqual(
+      (await exportModelProductToGlb(inherited)).bytes,
+      (await exportModelProductToGlb(local)).bytes,
+    );
+    const own = 'hitzone head { bone = head; } hitzone palm { bone = left_hand; }';
+    const [guard] = compileActors({ guard: bipedSource('BipedSkeleton', 'guard', own) });
+    const changed = guard!.hooks!.colliders!.hitzones!;
+    assert.equal(changed.at(-1)!.id, 'palm');
+    assert.equal(changed.find((z) => z.id === 'head')!.tag, 'head');
+    for (const id of ['bipedskeleton', 'goblinbipedskeleton']) {
+      const sibling = actors.get(id)!.hooks!.colliders!.hitzones!;
+      assert.equal(sibling.find((z) => z.id === 'head')!.tag, 'weakpoint');
+      assert.equal(sibling.length + 1, changed.length);
+    }
     for (const [label, src, codeRe] of [
+      ['repeat', rigZone(shared + shared), /asset\.duplicate-hitzone/],
+      ['missing', rigZone(shared.replace('root', 'absent')), /asset\.invalid-hitzone-bone/],
+      ['duplicate', modelZone(shared + shared), /asset\.duplicate-hitzone/],
+      ['empty', modelZone(hip), /asset\.empty-hitzone-bone/],
       ['pole', breakSrc('(0,0,0)', '0', '0', 'foot_lock = 0s..0.5s;'), /asset\.invalid-ik-pole/],
       [
         'reach',

@@ -113,11 +113,6 @@ const readSettings = (reader: AssetReader): AssetSettingsDecl => {
   });
 };
 
-interface IndexedEntries<T> {
-  readonly ids: Set<string>;
-  readonly items: T[];
-}
-
 interface AssemblyState {
   settings: AssetSettingsDecl | null;
   settingsSeen: boolean;
@@ -126,8 +121,8 @@ interface AssemblyState {
   readonly motions: AssetMotionBinding[];
   readonly uses: AssetAssemblyUse[];
   readonly connections: AssetAssemblyConnect[];
-  readonly variants: IndexedEntries<AssetVariantDecl>;
-  readonly hitzones: IndexedEntries<AssetHitzoneDecl>;
+  readonly variants: Map<string, AssetVariantDecl>;
+  readonly hitzones: Map<string, AssetHitzoneDecl>;
 }
 
 export const createAssemblyState = (): AssemblyState => ({
@@ -138,8 +133,8 @@ export const createAssemblyState = (): AssemblyState => ({
   motions: [],
   uses: [],
   connections: [],
-  variants: { ids: new Set(), items: [] },
-  hitzones: { ids: new Set(), items: [] },
+  variants: new Map(),
+  hitzones: new Map(),
 });
 
 const readVariant = (reader: AssetReader): AssetVariantDecl => {
@@ -202,19 +197,21 @@ const readMotionsAssignment = (reader: AssetReader): readonly AssetMotionBinding
 };
 
 const readUniqueIdEntry = <T extends { readonly id: string; readonly span: SourceSpan }>(
-  { ids, items }: IndexedEntries<T>,
+  entries: Map<string, T>,
   readFn: (reader: AssetReader) => T,
   reader: AssetReader,
   code: string,
   label: string,
 ): void => {
   const item = readFn(reader);
-  if (ids.has(item.id)) {
+  if (entries.has(item.id)) {
     reader.failSpan(code, `${label} "${item.id}" is declared more than once.`, item.span);
   }
-  ids.add(item.id);
-  items.push(item);
+  entries.set(item.id, item);
 };
+
+export const readHitzoneEntry = (reader: AssetReader, zones: Map<string, AssetHitzoneDecl>) =>
+  readUniqueIdEntry(zones, readHitzone, reader, 'asset.duplicate-hitzone', 'Hitzone');
 
 const bindingName = (ref: AssetQualifiedName) => ({
   kind: 'name' as const,
@@ -274,7 +271,7 @@ export const readAssemblyEntry = (reader: AssetReader, state: AssemblyState): vo
     return;
   }
   if (reader.checkWord('hitzone')) {
-    readUniqueIdEntry(state.hitzones, readHitzone, reader, 'asset.duplicate-hitzone', 'Hitzone');
+    readHitzoneEntry(reader, state.hitzones);
     return;
   }
   reader.scopeError('model');
@@ -297,8 +294,8 @@ export const buildAssemblyDecl = (
     motions: Object.freeze(state.motions),
     uses: Object.freeze(state.uses),
     connections: Object.freeze(state.connections),
-    ...(state.variants.items.length > 0 ? { variants: Object.freeze(state.variants.items) } : {}),
-    ...(state.hitzones.items.length > 0 ? { hitzones: Object.freeze(state.hitzones.items) } : {}),
+    ...(state.variants.size > 0 ? { variants: Object.freeze([...state.variants.values()]) } : {}),
+    ...(state.hitzones.size > 0 ? { hitzones: Object.freeze([...state.hitzones.values()]) } : {}),
     span,
   });
 };

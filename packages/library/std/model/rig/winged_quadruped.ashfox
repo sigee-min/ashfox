@@ -6,6 +6,19 @@ export resource WingMount : socket_contract{
 export resource TailMount : socket_contract{
 }
 export resource WingedQuadrupedRig : rig_contract{
+  hitzone torso { bone = torso; }
+  hitzone neck { bone = neck; }
+  hitzone head { bone = head; tag = weakpoint; }
+  hitzone wing_left { bone = wing_l; }
+  hitzone wing_tip_left { bone = wing_tip_l; }
+  hitzone wing_right { bone = wing_r; }
+  hitzone wing_tip_right { bone = wing_tip_r; }
+  hitzone foreleg_left { bone = foreleg_l; }
+  hitzone foreleg_right { bone = foreleg_r; }
+  hitzone hindleg_left { bone = hindleg_l; }
+  hitzone hindleg_right { bone = hindleg_r; }
+  hitzone tail { bone = tail; }
+  hitzone tail_tip { bone = tail_tip; }
 joint root{parent=none;role=root;locomotion=quadruped;channels=(position,rotation,scale);}
 joint torso{parent=root;role=chest;channels=(position,rotation,scale);limits{pitch=-25deg..30deg;}}
 joint neck{parent=torso;role=neck;channels=rotation;limits{pitch=-30deg..35deg;yaw=-45deg..45deg;}}

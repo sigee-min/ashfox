@@ -1,5 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
+import { visibleModelParts } from '../../../model/collider';
 import type { CompiledModel } from '../../../model/compiled';
 import type { ExpressionPlan } from '../../../model/expression';
 import type { CompiledHitZone } from '../../../model/hitzone';
@@ -299,36 +300,27 @@ export const finalizeCompiledModel = (
   const byKey = <T>(entries: readonly (readonly [string, T])[]) =>
     Object.fromEntries([...entries].sort(([l], [r]) => compareText(l, r)));
   const orderedNodes = [...rigNodes, ...geometryNodes].sort((l, r) => compareText(l.id, r.id));
-  const byId = new Map(orderedNodes.map((n) => [n.id, n]));
   const textures = byKey(plans.map((p) => [p.texture.id, p.texture] as const));
   const allDiagnostics: WorkspaceDiagnostic[] = [];
-  const hitzones: CompiledHitZone[] = [];
-  if (ir.hitzones?.length) {
-    const bones = [...byId.values()].filter((n) => n.kind === 'bone');
-    for (const hz of ir.hitzones) {
-      const direct = byId.get(hz.bone);
-      const matched = direct?.kind === 'bone' ? direct : bones.find((b) => b.name === hz.bone);
-      if (!matched)
-        allDiagnostics.push(
-          rootDiagnostic(
-            location,
-            'asset.invalid-hitzone-bone',
-            `Hitzone "${hz.id}" references missing bone "${hz.bone}".`,
-          ),
-        );
-      hitzones.push({
-        id: hz.id,
-        bone: matched?.id ?? hz.bone,
-        shape: hz.shape,
-        multiplier: hz.multiplier,
-        tag: hz.tag,
-      });
-    }
-  }
   const scene = {
     roots: [...roots].sort(compareText),
     nodes: Object.fromEntries(orderedNodes.map((n) => [n.id, n])),
   };
+  const hitzones: CompiledHitZone[] = [];
+  if (ir.hitzones?.length) {
+    const occupied = new Set(visibleModelParts(scene).map((node) => node.parentId));
+    for (const { inherited, span, ...zone } of ir.hitzones) {
+      if (occupied.has(zone.bone)) hitzones.push(zone);
+      else if (!inherited)
+        allDiagnostics.push(
+          rootDiagnostic(
+            { ...location, span },
+            'asset.empty-hitzone-bone',
+            `Hitzone "${zone.id}" references bone "${zone.bone}" without visible geometry.`,
+          ),
+        );
+    }
+  }
   if (!allDiagnostics.length) {
     const issue = firstSurfaceIssue(scene);
     if (issue) {

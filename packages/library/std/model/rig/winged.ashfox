@@ -2,6 +2,17 @@ ashfox 1
 module winged{
   export resource BreathPort : socket_contract { role = effect; }
 export resource WingedRig : rig_contract{
+  hitzone torso { bone = torso; }
+  hitzone neck { bone = neck; }
+  hitzone head { bone = head; tag = weakpoint; }
+  hitzone wing_left { bone = left_wing; }
+  hitzone wing_tip_left { bone = left_wing_tip; }
+  hitzone wing_right { bone = right_wing; }
+  hitzone wing_tip_right { bone = right_wing_tip; }
+  hitzone tail { bone = tail; }
+  hitzone tail_tip { bone = tail_tip; }
+  hitzone leg_left { bone = left_leg; }
+  hitzone leg_right { bone = right_leg; }
 joint root{parent=none;role=root;channels=(rotation,scale);}
 joint torso{parent=root;role=chest;channels=(position,rotation);}
 joint neck{parent=torso;role=neck;channels=rotation;}

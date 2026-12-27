@@ -4,12 +4,7 @@ import { effectivelyVisibleGraphNodeIds } from '../sceneVisibility';
 import { compareText } from '@ashfox/internal-contracts';
 import type { GameSolid, GameSpace } from '../../../library/sdk/spec/gameNested';
 import type { CompiledModel } from './compiled';
-import {
-  evaluateModelHitZones,
-  type CompiledHitZone,
-  type ModelHitZone,
-  type VisiblePartBox,
-} from './hitzone';
+import { buildHitZoneGeometry, type CompiledHitZone, type ModelHitZone } from './hitzone';
 import type { Vec3 } from './identity';
 import { localCorners, restPoint } from './measurement/geometry';
 import { nodeOrigin, type SceneGraph, type SceneNode } from './scene';
@@ -30,7 +25,9 @@ export interface ModelColliderSet {
 }
 
 export const MODEL_UNIT_METERS = 1 / 16;
-export interface MeasuredPart extends VisiblePartBox {
+export interface MeasuredPart {
+  readonly node: SceneNode;
+  readonly box: ModelAabb;
   readonly vertices: readonly Vec3[];
   readonly local: readonly Vec3[];
 }
@@ -118,13 +115,16 @@ const solids = (parts: readonly MeasuredPart[]): ModelCollider[] => {
   return [...boxes, ...hulls];
 };
 
+export const visibleModelParts = (scene: SceneGraph) => {
+  const visible = effectivelyVisibleGraphNodeIds(scene);
+  return Object.values(scene.nodes).filter(
+    (node) => node.kind !== 'bone' && node.kind !== 'locator' && visible.has(node.id),
+  );
+};
+
 export const measureModelParts = (scene: SceneGraph): readonly MeasuredPart[] => {
   const partEntries: MeasuredPart[] = [];
-  const visible = effectivelyVisibleGraphNodeIds(scene);
-  const ordered = Object.values(scene.nodes).sort((a, b) => compareText(a.id, b.id));
-  for (const node of ordered) {
-    if (node.kind === 'bone' || node.kind === 'locator') continue;
-    if (!visible.has(node.id)) continue;
+  for (const node of visibleModelParts(scene).sort((a, b) => compareText(a.id, b.id))) {
     const part = measurePart(node, scene.nodes, MODEL_UNIT_METERS);
     if (part) partEntries.push(part);
   }
@@ -147,6 +147,25 @@ export const measureModelPhysics = (model: ColliderInput, telemetry?: AssetAutho
   return { parts, colliders: fitColliders(model, parts, telemetry?.spaces) };
 };
 
+const fitHitZones = (model: ColliderInput, parts: readonly MeasuredPart[]) => {
+  if (!model.hitzones?.length) return [];
+  const points = new Map<string, Vec3[]>();
+  for (const { node, box } of parts) {
+    if (!node.parentId) continue;
+    const row = points.get(node.parentId);
+    if (row) row.push(box.min, box.max);
+    else points.set(node.parentId, [box.min, box.max]);
+  }
+  return model.hitzones.map((zone) =>
+    buildHitZoneGeometry(
+      zone,
+      partBounds(points.get(zone.bone)!),
+      model.scene.nodes[zone.bone]!,
+      MODEL_UNIT_METERS,
+    ),
+  );
+};
+
 const fitColliders = (
   model: ColliderInput,
   partEntries: readonly MeasuredPart[],
@@ -155,12 +174,7 @@ const fitColliders = (
   const colliders = solids(partEntries);
   const aabb = partBounds(partEntries.flatMap((p) => p.vertices));
   const profile = model.profile ?? 'prop';
-  const hitzones = evaluateModelHitZones(
-    model.hitzones,
-    model.scene.nodes,
-    partEntries,
-    MODEL_UNIT_METERS,
-  );
+  const hitzones = fitHitZones(model, partEntries);
   return freeze({
     profile,
     aabb,
