@@ -12,16 +12,22 @@ model cabinet {
     texture atlas {
       density = 2; background = base; background_alpha = 255;
       palette { base = wood.WoodParams.oak_shadow; }
-      chart spruce_1 : spruce {}
+      chart shoe : spruce {}
+      chart spruce_1 : spruce {
+        pattern stripe { paint = fill.shadow; axis = v; period = 10px; width = 2px; }}
       chart oak_1 : oak {}
       chart oak_2 : oak {}
-      chart birch_1 : birch {}
-      chart spruce_2 : spruce {}
-      chart oak_3 : oak {}
+      chart birch_1 : birch {
+        pattern stripe { paint = fill.shadow; axis = v; period = 10px; width = 2px; }}
+      chart spruce_2 : spruce {
+        pattern stripe { paint = fill.shadow; axis = u; period = 10px; width = 2px; }}
+      chart oak_3 : oak {
+        pattern stripe { paint = fill.shadow; axis = u; period = 10px; width = 2px; }}
       chart oak_4 : oak {}
       chart oak_5 : oak {}
       chart oak_6 : oak {}
-      chart oak_7 : oak {}
+      chart oak_7 : oak {
+        pattern stripe { paint = fill.shadow; axis = u; period = 10px; width = 2px; }}
       chart birch_2 : birch {}
       chart birch_3 : birch {}
       chart spruce_3 : spruce {}
@@ -35,11 +41,13 @@ model cabinet {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube plinth { at = (-10u, 0u, -5u); size = (20u, 2u, 11u); surface = skin.spruce_1; }
+        cube shoe { at = (-10u, 0u, -5u); size = (3u, 1u, 2u); mirror_x = shoeRight; surface = skin.shoe; }
+        cube heel { at = (-10u, 0u, 4u); size = (3u, 1u, 2u); mirror_x = heelRight; surface = skin.shoe; }
+        cube plinth { at = (-10u, 1u, -5u); size = (20u, 1u, 11u); surface = skin.spruce_1; }
         cube foot_l { at = (-10u, 0u, -6u); size = (3u, 2u, 1u); surface = skin.oak_1; }
         cube foot_r { at = (7u, 0u, -6u); size = (3u, 2u, 1u); surface = skin.oak_1; }
         cube cornice { at = (-10u, 21u, -6u); size = (20u, 1u, 12u); surface = skin.oak_2; }
-        cube cap { at = (-10u, 22u, -6u); size = (20u, 2u, 12u); surface = skin.birch_1; }
+        cube cap { at = (-9u, 22u, -5u); size = (18u, 2u, 10u); surface = skin.birch_1; }
         cube back { at = (-8u, 2u, 5u); size = (16u, 19u, 1u); surface = skin.spruce_2; }
         cube west { at = (-9u, 2u, -5u); size = (1u, 19u, 11u); surface = skin.oak_3; }
         cube side_l_top { at = (-10u, 18u, -5u); size = (1u, 3u, 11u); surface = skin.oak_4; }

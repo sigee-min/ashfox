@@ -2,24 +2,45 @@ ashfox 1
 model crafts_shelf {
   import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
-  import "std/asset/furniture/decor_finishes" as finishes;
+  import "std/core/material/wood" as wood;
 
   traits { tags = [craft_wares, pottery]; access = [north]; activities = [inspect]; contact = wood; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 3u, 0u); action = "inspect"; }
+  surface CraftsShelfFinish {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 4; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; }
+      chart birch1 : frame.birch {
+        pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+      }
+      chart hide1 : frame.hide {
+        pattern gradient { to = fill.light; axis = y; space = model; soft = 0.7; }
+        pattern stripe { paint = fill.shadow; axis = y; period = 8px; width = 2px; }
+      }
+      chart oak1 : frame.oak {
+        pattern border { paint = fill.light; width = 1px; edges = top; }
+      }
+      chart spruce1 : frame.spruce {
+        pattern gradient { to = fill.light; axis = y; space = model; soft = 0.7; }
+        pattern border { paint = fill.light; width = 1px; edges = top; }
+      }
+    }
+  }
   component CraftsShelf {
     requires rig rigging : rigid.RigidRig;
-    requires surface skin : finishes.CraftsShelfFinish;
+    requires surface skin : CraftsShelfFinish;
     bind bone root to rigging.root;
     geometry {
       bone root {
         cube shelf { at = (-3u, 0u, -1u); size = (6u, 1u, 2u); surface = skin.oak1; }
         cube jar { at = (-3u, 1u, -1u); size = (2u, 2u, 2u); surface = skin.hide1; }
-        cube lid { at = (-3u, 3u, -1u); size = (2u, 1u, 2u); surface = skin.birch1; }
-        cube vial { at = (0u, 1u, -1u); size = (2u, 3u, 2u); surface = skin.spruce1; }
+        cube lid { at = (-2.5u, 3u, -0.5u); size = (1u, 1u, 1u); surface = skin.birch1; }
+        cube vial { at = (1u, 1u, -0.5u); size = (1u, 3u, 1u); surface = skin.spruce1; }
       }
     }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : CraftsShelf { rigging = rigid.RigidRig; skin = finishes.CraftsShelfFinish; }
+  use body : CraftsShelf { rigging = rigid.RigidRig; skin = CraftsShelfFinish; }
 }
