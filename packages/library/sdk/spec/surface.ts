@@ -19,8 +19,6 @@ export type SurfaceClassSpec<F0 extends number | 'albedo'> = Readonly<{
   microRoughnessAmp: number;
   /** Default wetting darkening porosity in [0, 1]. */
   porosity: number;
-  /** Default static puddle accumulation affinity in [0, 1]. */
-  puddleAffinity: number;
   weatheringClass: WeatheringClass;
 }>;
 
@@ -35,7 +33,6 @@ const surfaceClass = <F0 extends number | 'albedo'>(
   clearcoatRoughness: number,
   microRoughnessAmp: number,
   porosity: number,
-  puddleAffinity: number,
   weatheringClass: WeatheringClass,
 ): SurfaceClassSpec<F0> =>
   Object.freeze({
@@ -44,29 +41,20 @@ const surfaceClass = <F0 extends number | 'albedo'>(
     clearcoatRoughness,
     microRoughnessAmp,
     porosity,
-    puddleAffinity,
     weatheringClass,
   });
 
 export const SURFACE_CLASSES = Object.freeze({
-  stone: surfaceClass(0.04, ART_DIRECTION_BOUNDS.dryCoatMax, 0.8, 0.1, 0.45, 0.75, mossWeathering),
-  brick: surfaceClass(0.04, ART_DIRECTION_BOUNDS.dryCoatMax, 0.8, 0.1, 0.65, 0.55, 'grime'),
-  cobble: surfaceClass(
-    0.04,
-    ART_DIRECTION_BOUNDS.dryCoatMax,
-    0.7,
-    0.12,
-    0.42,
-    0.85,
-    mossWeathering,
-  ),
-  plaster: surfaceClass(0.03, ART_DIRECTION_BOUNDS.dryCoatMax, 0.9, 0.06, 0.6, 0.3, 'damp'),
-  wood: surfaceClass(0.04, ART_DIRECTION_BOUNDS.dryCoatMax, 0.6, 0.08, 0.58, 0.45, 'damp'),
-  metal: surfaceClass('albedo', 0.2, 0.3, 0.04, 0.05, 0.35, 'grime'),
-  glass: surfaceClass(0.04, 0.6, 0.08, 0, 0.0, 0.15, 'none'),
-  ceramic_tile: surfaceClass(0.05, ART_DIRECTION_BOUNDS.dryCoatMax, 0.25, 0.03, 0.08, 0.6, 'dust'),
-  soil: surfaceClass(0.02, ART_DIRECTION_BOUNDS.dryCoatMax, 1, 0.12, 0.82, 0.7, 'damp'),
-  foliage: surfaceClass(0.04, ART_DIRECTION_BOUNDS.dryCoatMax, 0.5, 0.04, 0.35, 0.1, 'none'),
+  stone: surfaceClass(0.04, ART_DIRECTION_BOUNDS.dryCoatMax, 0.8, 0.1, 0.45, mossWeathering),
+  brick: surfaceClass(0.04, ART_DIRECTION_BOUNDS.dryCoatMax, 0.8, 0.1, 0.65, 'grime'),
+  cobble: surfaceClass(0.04, ART_DIRECTION_BOUNDS.dryCoatMax, 0.7, 0.12, 0.42, mossWeathering),
+  plaster: surfaceClass(0.03, ART_DIRECTION_BOUNDS.dryCoatMax, 0.9, 0.06, 0.6, 'damp'),
+  wood: surfaceClass(0.04, ART_DIRECTION_BOUNDS.dryCoatMax, 0.6, 0.08, 0.58, 'damp'),
+  metal: surfaceClass('albedo', 0.2, 0.3, 0.04, 0.05, 'grime'),
+  glass: surfaceClass(0.04, 0.6, 0.08, 0, 0.0, 'none'),
+  ceramic_tile: surfaceClass(0.05, ART_DIRECTION_BOUNDS.dryCoatMax, 0.25, 0.03, 0.08, 'dust'),
+  soil: surfaceClass(0.02, ART_DIRECTION_BOUNDS.dryCoatMax, 1, 0.12, 0.82, 'damp'),
+  foliage: surfaceClass(0.04, ART_DIRECTION_BOUNDS.dryCoatMax, 0.5, 0.04, 0.35, 'none'),
 } satisfies SurfaceClassesSpec);
 
 export type SurfaceClassId = keyof typeof SURFACE_CLASSES;
@@ -90,14 +78,12 @@ export const SURFACE_CLASS_OPTICS = Object.freeze(
 export const SURFACE_VARIATION_MASK = Object.freeze({ none: 0, rot4: 1, mirror: 2, offset: 4 });
 export type SurfaceVariation = keyof typeof SURFACE_VARIATION_MASK;
 
-/** Bit layout of packed per-layer surface flags in float32 mantissa (bits 0..22). */
+/** Bit layout of packed per-layer surface flags in float32 mantissa (bits 0..13). */
 export const SURFACE_FLAG_BITS = Object.freeze({
   dry: 8,
   snowFree: 16,
   triplanar: 32,
-  hasBasinPotential: 64,
-  porosityShift: 7,
-  puddleAffinityShift: 15,
+  porosityShift: 6,
   byteMask: 255,
 } as const);
 
@@ -206,10 +192,23 @@ export const POM_BOUNDS_REPEAT_LAYOUT = Object.freeze({
 
 /** Relief is expressed in metres on a one-metre voxel face. */
 export function validPomDepth(depth: unknown): depth is number {
-  return typeof depth === 'number' && depth > 0 && depth <= 0.05;
+  return typeof depth === 'number' && depth >= 0 && depth <= 0.05;
 }
 
-export interface SurfaceLayer {
+/** Material defaults used by the declaration and by direct SDK material construction. */
+export const SURFACE_RESPONSE = Object.freeze({
+  reliefSteps: 32,
+  reliefFadeStartM: 16,
+  reliefFadeEndM: 32,
+  patchScaleM: 4.5,
+  fillThreshold: 0.36,
+  wetDarkening: 1,
+  wetRoughnessFloor: ART_DIRECTION_BOUNDS.wetRoughnessFloor,
+  wallCoating: 0.48,
+});
+export type SurfaceResponse = { readonly [K in keyof typeof SURFACE_RESPONSE]: number };
+
+export interface SurfaceLayer extends Partial<SurfaceResponse> {
   readonly variation: SurfaceVariation;
   readonly surfaceClass: SurfaceClassId;
   readonly borderLayer: number;
@@ -217,6 +216,4 @@ export interface SurfaceLayer {
   readonly weatheringClass: WeatheringClass;
   readonly reliefDepthM?: number;
   readonly porosity?: number;
-  readonly puddleAffinity?: number;
-  readonly hasBasinPotential?: boolean;
 }

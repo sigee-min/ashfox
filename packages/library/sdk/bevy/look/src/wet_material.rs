@@ -7,7 +7,7 @@ use crate::{AshfoxLookPlan, LookStage};
 use bevy::asset::{Asset, Handle, uuid_handle};
 use bevy::ecs::resource::Resource;
 use bevy::image::Image;
-use bevy::math::{UVec4, Vec3};
+use bevy::math::Vec3;
 use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{
     ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
@@ -52,13 +52,14 @@ impl Default for AshfoxWetnessState {
 }
 
 impl AshfoxWetnessState {
-    /// Initializes wetness state from an [`AshfoxLookPlan`], copying validated rain intensity
-    /// from `plan.sky.rain_haze` and keeping all other fields at [`Self::default`].
+    /// A runtime resource, when supplied, overrides every authored value including zero.
     pub fn from_plan(plan: &AshfoxLookPlan) -> Self {
-        Self {
-            rain_intensity: plan.sky.rain_haze,
-            ..Self::default()
-        }
+        plan.weather.as_ref().map_or_else(Self::default, |w| Self {
+            rain_intensity: w.rain as f32,
+            surface_wetness: w.wetness as f32,
+            puddle_coverage: w.puddle_level as f32,
+            ripple_rate: w.ripple_rate as f32,
+        })
     }
 }
 
@@ -83,10 +84,10 @@ pub struct AshfoxWetParams {
     pub storm: f32,
     /// Surface porosity in `[0, 1]`.
     pub porosity: f32,
-    /// Static puddle accumulation affinity in `[0, 1]`.
-    pub surf_affinity: f32,
-    /// `1.0` when surface has basin/puddle eligibility data, else `0.0`.
-    pub has_basin: f32,
+    /// Fraction of vertical rain retained.
+    pub wall_coating: f32,
+    /// Patch wavelength, threshold, darkening and wet roughness floor.
+    pub response: bevy::math::Vec4,
     /// Cloud deck coverage in `[0, 1]`.
     pub cloud_cover: f32,
 }
@@ -103,8 +104,8 @@ impl Default for AshfoxWetParams {
             env_zenith: Vec3::ZERO,
             storm: 0.0,
             porosity: 0.42,
-            surf_affinity: 0.85,
-            has_basin: 1.0,
+            wall_coating: 0.48,
+            response: bevy::math::Vec4::new(0., 0., 1., 0.04),
             cloud_cover: 0.0,
         }
     }
@@ -178,8 +179,8 @@ pub struct AshfoxLayerParams {
     pub glow_gain: f32,
     /// End of the resident light records.
     pub room_end: u32,
-    /// A bit per layer that rain does not wet.
-    pub dry: [UVec4; 2],
+    /// Per-layer surface response.
+    pub surfaces: crate::layers::SurfaceTable,
     /// Min and max UV of the non-reflecting region of an emissive atlas.
     pub emission_bounds: bevy::math::Vec4,
     /// Linear gain of this region. Zero for ordinary materials.
@@ -246,7 +247,7 @@ struct AshfoxLayerParams {
     glow_from: u32,
     glow_gain: f32,
     room_end: u32,
-    dry: array<vec4<u32>, 2>,
+    surfaces: array<vec4<f32>, 765>,
     emission_bounds: vec4<f32>,
     emission_gain: f32,
 }
@@ -365,6 +366,7 @@ fn fragment(
     var pbr_input = pbr_input_from_standard_material(in, is_front);
     let room = room_at(in.world_position.xyz, in.world_normal);
     var here = wet;
+    var basin = 0.0;
     let tag = get_tag(in.instance_index);
     @if(ASHFOX_INSTANCE_FACTORS) {
         let source = u32(round(in.uv_b.x)) + (u32(round(in.uv_b.y)) << 16u);
@@ -383,24 +385,38 @@ fn fragment(
         if layers.uv_scale > 0.0 {
             // COLOR_0.a names the layer and is no opacity; factors apply as in glTF.
             let layer = u32(in.color.a * 255.0 + 0.5);
-            let uv = in.uv * layers.uv_scale;
-            let base = textureSample(layer_base, layer_sampler, uv, layer);
-            let mr = textureSample(layer_mr, layer_sampler, uv, layer);
-            let n = textureSample(layer_normal, layer_sampler, uv, layer).xyz * 2.0 - vec3<f32>(1.0);
+            let st = in.uv * layers.uv_scale;
+            let dx = dpdx(st);
+            let dy = dpdy(st);
+            let wn = normalize(in.world_normal);
+            let t = normalize(in.world_tangent.xyz);
+            let b = cross(wn, t) * in.world_tangent.w;
+            let eye = view.world_position - in.world_position.xyz;
+            let ray = vec3(dot(eye, t), dot(eye, b), dot(eye, wn));
+            let uv = ashfox_relief_uv(layer_mr, layer_sampler, layer, st, dx, dy, ray, layers.surfaces[layer * 3u]);
+            let base = textureSampleGrad(layer_base, layer_sampler, uv, layer, dx, dy);
+            let mr = textureSampleGrad(layer_mr, layer_sampler, uv, layer, dx, dy);
+            let packed = textureSampleGrad(layer_normal, layer_sampler, uv, layer, dx, dy);
+            let n = packed.xyz * 2.0 - vec3<f32>(1.0);
+            let traits = layers.surfaces[layer * 3u + 2u];
+            if traits.w > 0.0 {
+                basin = packed.a;
+                here.response = layers.surfaces[layer * 3u + 1u];
+                here.wall_coating = traits.x;
+                here.porosity = traits.y;
+            }
             let factor = pbr_input.material.base_color.rgb;
             pbr_input.material.base_color = vec4<f32>(base.rgb * factor, base.a);
             pbr_input.material.perceptual_roughness *= mr.g;
             pbr_input.material.metallic *= mr.b;
             let ao = pbr_input.diffuse_occlusion;
             pbr_input.diffuse_occlusion = select(ao * mr.r, min(ao, vec3(mr.r)), room < layers.room_end);
-            let wn = pbr_input.world_normal;
-            let t = normalize(in.world_tangent.xyz);
-            pbr_input.N = normalize(t * n.x + cross(wn, t) * in.world_tangent.w * n.y + wn * n.z);
+            pbr_input.N = normalize(t * n.x + b * n.y + wn * n.z);
             let fixture = layer >= layers.glow_from;
             let gain = select(0.0, layers.glow_gain, fixture && room == layers.room_end);
             let glow = pbr_input.material.emissive.rgb * base.rgb * gain;
             pbr_input.material.emissive = vec4<f32>(glow, 0.0);
-            if ((layers.dry[layer / 128u][(layer / 32u) % 4u] >> (layer % 32u)) & 1u) != 0u {
+            if traits.w > 0.0 && traits.z == 0.0 {
                 here.surface_wetness = 0.0;
                 here.puddle_coverage = 0.0;
                 here.rain_intensity = 0.0;
@@ -441,7 +457,7 @@ fn fragment(
         pbr_input.N,
         geom_n,
         in.world_position.xyz,
-        0.5,
+        basin,
         here,
     );
     pbr_input.material.base_color = vec4<f32>(wet_res.base_color, pbr_input.material.base_color.a);

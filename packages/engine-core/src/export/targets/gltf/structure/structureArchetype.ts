@@ -137,7 +137,7 @@ const cut = (
   }
   if (alphaScale !== 1)
     for (let i = 3; i < out.length; i += 4)
-      out[i] = Math.min(255, Math.round(out[i]! * alphaScale));
+      out[i] = Math.max(0, 255 - Math.round((255 - out[i]!) * alphaScale));
   return out;
 };
 
@@ -181,8 +181,15 @@ const createTiles = () => {
         variation: layer.variation,
         surfaceClass: layer.surfaceClass,
         connectClass: layer.connectClass!,
+        reliefSteps: layer.reliefSteps!,
+        reliefFadeStartM: layer.reliefFadeStartM!,
+        reliefFadeEndM: layer.reliefFadeEndM!,
+        patchScaleM: layer.patchScaleM!,
+        fillThreshold: layer.fillThreshold!,
+        wetDarkening: layer.wetDarkening!,
+        wetRoughnessFloor: layer.wetRoughnessFloor!,
+        wallCoating: layer.wallCoating!,
         porosity: layer.porosity!,
-        puddleAffinity: layer.puddleAffinity!,
         reliefDepthM: depth,
       },
       glows: look.glows,

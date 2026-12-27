@@ -36,8 +36,22 @@ pub struct RegionalLayer {
     pub connect_class: u32,
     /// 0 to 1.
     pub porosity: f32,
-    /// 0 to 1.
-    pub puddle_affinity: f32,
+    /// Maximum parallax steps before the quality cap.
+    pub relief_steps: u32,
+    /// Start of the parallax fade in metres.
+    pub relief_fade_start_m: f32,
+    /// End of the parallax fade in metres.
+    pub relief_fade_end_m: f32,
+    /// Rain patch wavelength in metres. Zero makes coverage uniform.
+    pub patch_scale_m: f32,
+    /// Patch coverage threshold.
+    pub fill_threshold: f32,
+    /// Strength of porous wet darkening.
+    pub wet_darkening: f32,
+    /// Perceptual roughness at full submersion.
+    pub wet_roughness_floor: f32,
+    /// Fraction of rain coating on vertical walls.
+    pub wall_coating: f32,
     /// Metres of relief where the height channel is 1; 0 for a flat layer.
     pub relief_depth_m: f32,
     /// A ground layer only.
@@ -166,8 +180,24 @@ impl RegionalTextureArray {
         }
         let count = self.layers.len();
         let layers = self.layers.iter().all(|layer| {
-            let shares = [layer.porosity, layer.puddle_affinity, layer.relief_depth_m];
-            (-1..count as i32).contains(&layer.border_layer) && shares.iter().all(|v| *v >= 0.0)
+            let shares = [
+                layer.porosity,
+                layer.fill_threshold,
+                layer.wet_darkening,
+                layer.wet_roughness_floor,
+                layer.wall_coating,
+            ];
+            (-1..count as i32).contains(&layer.border_layer)
+                && shares.iter().all(|v| (0.0..=1.0).contains(v))
+                && (0.0..=0.05).contains(&layer.relief_depth_m)
+                && layer.relief_steps <= 32
+                && [
+                    layer.relief_fade_start_m,
+                    layer.relief_fade_end_m,
+                    layer.patch_scale_m,
+                ]
+                .iter()
+                .all(|v| (0.0..=1024.0).contains(v))
         });
         let glow = match self.glow_from {
             Some(from) => glows && from as usize <= count,

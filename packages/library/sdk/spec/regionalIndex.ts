@@ -43,6 +43,7 @@ import {
   SURFACE_CLASS_IDS,
   SURFACE_VARIATION_MASK,
   type SurfaceClassId,
+  type SurfaceResponse,
   type SurfaceVariation,
 } from './surface.ts';
 import {
@@ -194,7 +195,7 @@ export interface RegionalMaterialExtras {
 }
 
 /** What a layer of an array is beyond its pixels. */
-export interface RegionalLayer {
+export interface RegionalLayer extends SurfaceResponse {
   /** Rain wets it; false on leaves. */
   readonly wet: boolean;
   readonly snow: boolean;
@@ -204,12 +205,8 @@ export interface RegionalLayer {
   /** Layer of the same array that frames this one, -1 for none. */
   readonly borderLayer: number;
   readonly connectClass: number;
-  /**
-   * 0 to 1, as is `puddleAffinity`. Both are of the ground only: the archetype array has no basin
-   * potential, so no puddle forms on its layers and neither value does anything there.
-   */
+  /** Porosity of ground and placed surfaces in [0, 1]. */
   readonly porosity: number;
-  readonly puddleAffinity: number;
   /** Metres of relief where `mr.a` is 1; 0 for a flat layer. */
   readonly reliefDepthM: number;
   /** A ground layer only: what it gives off. */
@@ -735,7 +732,15 @@ const LAYER_WIRE: WireTable = {
   borderLayer: wireRequired('finite'),
   connectClass: wireRequired('index'),
   porosity: wireRequired('nonneg'),
-  puddleAffinity: wireRequired('nonneg'),
+  reliefSteps: wireRequired('nonneg'),
+  reliefFadeStartM: wireRequired('nonneg'),
+  reliefFadeEndM: wireRequired('nonneg'),
+  patchScaleM: wireRequired('nonneg'),
+  fillThreshold: wireRequired('nonneg'),
+  wetDarkening: wireRequired('nonneg'),
+  wetRoughnessFloor: wireRequired('nonneg'),
+  wallCoating: wireRequired('nonneg'),
+
   reliefDepthM: wireRequired('nonneg'),
   emissive: wireOptional('record'),
 };

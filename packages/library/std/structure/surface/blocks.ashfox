@@ -19,15 +19,15 @@ module blocks {
     roughness = { base = 0.89; from_height = -0.04; };
   }
   export design block_cobblestone : surface_texture {
-    size = 32px; seed = 421; relief = 0.02;
+    size = 32px; seed = 421; relief = 0.035;
     ramp = [#6d7277, #808489, #9ba0a4, #b7bcc0, #c9ced2];
-    layers = [{ kernel = masonry_bevel; scale = 4; rows = 4; stagger = 0.45; bevel = 0.14; width = 1px; joint_depth = 0.42; amount = 0.72; }];
+    layers = [{ kernel = masonry_bevel; scale = 4; rows = 4; stagger = 0.45; bevel = 0.14; width = 1px; joint_depth = 0.84; amount = 0.72; }];
     roughness = { base = 0.87; from_height = -0.05; };
   }
   export design block_mossy_cobblestone : surface_texture {
-    size = 32px; seed = 421; relief = 0.02;
+    size = 32px; seed = 421; relief = 0.035;
     ramp = [#66716a, #79857c, #94a096, #b0bbb2, #c2cdc4];
-    layers = [{ kernel = masonry_bevel; scale = 4; rows = 4; stagger = 0.45; bevel = 0.14; width = 1px; joint_depth = 0.42; amount = 0.72; }];
+    layers = [{ kernel = masonry_bevel; scale = 4; rows = 4; stagger = 0.45; bevel = 0.14; width = 1px; joint_depth = 0.84; amount = 0.72; }];
     roughness = { base = 0.88; from_height = -0.05; };
   }
   export design block_weathered_stone : surface_texture {
@@ -37,15 +37,15 @@ module blocks {
     roughness = { base = 0.89; from_height = -0.04; };
   }
   export design block_bricks : surface_texture {
-    size = 32px; seed = 314; relief = 0.012;
+    size = 32px; seed = 314; relief = 0.035;
     ramp = [#87695e, #ad735e, #b57b66, #d19b83, #dca890];
-    layers = [{ kernel = masonry_bevel; scale = 2; rows = 4; bevel = 0.02; width = 1px; joint_depth = 0.4; }];
+    layers = [{ kernel = masonry_bevel; scale = 2; rows = 4; bevel = 0.02; width = 1px; joint_depth = 0.84; }];
     roughness = { base = 0.88; from_height = -0.05; };
   }
   export design block_red_nether_bricks : surface_texture {
-    size = 32px; seed = 316; relief = 0.012;
+    size = 32px; seed = 316; relief = 0.035;
     ramp = [#865b59, #b86e6c, #c57a78, #dd9290, #e69b99];
-    layers = [{ kernel = masonry_bevel; scale = 2; rows = 4; bevel = 0.02; width = 1px; joint_depth = 0.4; }];
+    layers = [{ kernel = masonry_bevel; scale = 2; rows = 4; bevel = 0.02; width = 1px; joint_depth = 0.84; }];
     roughness = { base = 0.87; from_height = -0.05; };
   }
   export design block_purpur : surface_texture {
@@ -103,21 +103,21 @@ module blocks {
     roughness = { base = 0.84; from_height = -0.04; };
   }
   export design block_oak_planks : surface_texture {
-    size = 32px; seed = 445; relief = 0.01;
+    size = 32px; seed = 445; relief = 0.022;
     ramp = [#9c7a5a, #9c7a5a, #9c7a5a, #9c7a5a, #9c7a5a, #9c7a5a, #9c7a5a, #bf9a73, #bf9a73, #cdaa82, #cdaa82, #cdaa82, #cdaa82, #cdaa82, #cdaa82, #cdaa82];
-    layers = [{ kernel = planks; scale = 4; joint_depth = 0; }];
+    layers = [{ kernel = plank_grain; rows = 4; width = 1px; joint_depth = 0.76; }];
     roughness = { base = 0.86; from_height = -0.05; };
   }
   export design block_birch_planks : surface_texture {
-    size = 32px; seed = 445; relief = 0.01;
+    size = 32px; seed = 445; relief = 0.022;
     ramp = [#a6936f, #a6936f, #a6936f, #a6936f, #a6936f, #a6936f, #a6936f, #c8b590, #c8b590, #d6c5a2, #d6c5a2, #d6c5a2, #d6c5a2, #d6c5a2, #d6c5a2, #d6c5a2];
-    layers = [{ kernel = planks; scale = 4; joint_depth = 0; }];
+    layers = [{ kernel = plank_grain; rows = 4; width = 1px; joint_depth = 0.76; }];
     roughness = { base = 0.86; from_height = -0.05; };
   }
   export design block_cherry_planks : surface_texture {
-    size = 32px; seed = 445; relief = 0.01;
+    size = 32px; seed = 445; relief = 0.022;
     ramp = [#a9857a, #a9857a, #a9857a, #a9857a, #a9857a, #a9857a, #a9857a, #cca598, #cca598, #dbb4a7, #dbb4a7, #dbb4a7, #dbb4a7, #dbb4a7, #dbb4a7, #dbb4a7];
-    layers = [{ kernel = planks; scale = 4; joint_depth = 0; }];
+    layers = [{ kernel = plank_grain; rows = 4; width = 1px; joint_depth = 0.76; }];
     roughness = { base = 0.86; from_height = -0.05; };
   }
   export design block_oak_log_top : surface_texture {

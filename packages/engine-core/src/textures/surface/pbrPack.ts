@@ -8,7 +8,7 @@ import {
 import { DEFAULT_ASHFOX_SETTINGS, type AshfoxBlockSettings } from '../../settings';
 import { linearChannelToSrgb } from '../colorSpace';
 import type { ProceduralSurface, ProceduralTileSize } from '../procedural/contract';
-import { bakeProceduralSurface } from '../procedural/noise';
+import { bakeBasinPotential, bakeProceduralSurface } from '../procedural/noise';
 import { decodePbrPngMap, PbrPngDecodeError, type DecodedPbrPng } from '../textureRecipe/png';
 import { bakeLeafCluster } from './leafCluster';
 import { type Texture, surfaceSampler } from './surfaceField';
@@ -675,34 +675,6 @@ const bakePeriodicCavityAo = (
   return ao;
 };
 
-const basinValue = (concavity: number, aoV: number, depthNorm: number): number => {
-  if (concavity <= 1e-5) return 0;
-  const hBasin = clamp01(concavity / depthNorm);
-  const aoCavity = clamp01((1 - aoV) / (1 - CAVITY_AO_FLOOR));
-  const t = clamp01((hBasin * 0.9 + aoCavity * 0.1 - 0.14) / 0.66);
-  return t * t * (3 - 2 * t);
-};
-
-const bakeConcavityBasin = (
-  height01: Float32Array,
-  ao: Float32Array,
-  size: number,
-  reliefDepthM: number,
-): Float32Array => {
-  const out = new Float32Array(size * size);
-  if (reliefDepthM <= 0 || size < 4) return out;
-  const count = size * size;
-  let sum = 0;
-  for (let i = 0; i < count; i += 1) sum += height01[i]!;
-  const tileMean = sum / count;
-  const depthNorm = Math.max(0.013, reliefDepthM * 0.25);
-  for (let i = 0; i < count; i += 1) {
-    const concavity = (tileMean - height01[i]!) * reliefDepthM;
-    out[i] = basinValue(concavity, ao[i]!, depthNorm);
-  }
-  return out;
-};
-
 const decodeOne = (label: string, bytes: Uint8Array): DecodedPbrPng => {
   try {
     return decodePbrPngMap(bytes, {
@@ -889,7 +861,7 @@ export const resolvePbrMapPack = (
     normals[i * 3 + 1] = ny * invLen;
     normals[i * 3 + 2] = nz * invLen;
   }
-  const basinPotential = bakeConcavityBasin(height01, ao, size, effectiveRelief);
+  const basinPotential = bakeBasinPotential(height01, effectiveRelief);
   return {
     size,
     rgba: baseRgba,
@@ -950,7 +922,7 @@ export const bakePbrSurfaceTile = (
     }
   }
   const ao = bakePeriodicCavityAo(height01, size, reliefDepthM, 1);
-  const basinPotential = bakeConcavityBasin(height01, ao, size, reliefDepthM);
+  const basinPotential = bakeBasinPotential(height01, reliefDepthM);
   for (let i = 0; i < count; i += 1) height01[i] = height01[i]! * reliefDepthM;
   return {
     size,

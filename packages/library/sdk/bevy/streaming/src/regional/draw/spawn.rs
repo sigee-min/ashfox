@@ -202,7 +202,7 @@ fn dress(picture: &mut WorldPicture, header: &RegionalHeader, assets: &mut DrawA
             normal,
             uv_scale: 1. / page.tile_px as f32,
             glow_from: 0,
-            dry: Default::default(),
+            surfaces: Default::default(),
         });
     }
     let terrain = terrain_material(

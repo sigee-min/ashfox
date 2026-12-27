@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { POM_BOUNDS_ATTRIBUTE, POM_BOUNDS_LAYOUT } from '../../../library/sdk/spec/surface';
-import { WORLD_WATER_TUNING } from '../../../library/sdk/spec/water';
 import { bindWorldRootPom } from '../../../library/sdk/three/adapters/v185';
 import { buildStructureGlbBytes, compileStructureUnits, parseStructureSource } from '../../src';
 import {
@@ -99,7 +98,6 @@ const mesh = atlasMesh(true, true, 0.05);
 bindWorldRootPom(mesh, mesh, {
   quality: 'high',
   sunElevation: { value: 0.8 },
-  waterTuning: { ...WORLD_WATER_TUNING, pomFadeStartM: 2, pomFadeEndM: 6 },
 });
 const pomFragShader = compileMat(mesh.material).fragmentShader;
 assert.ok(mesh.material.customProgramCacheKey().includes('|pom:'));
@@ -668,6 +666,12 @@ registerTest(
       resolved.basinPotential[0]! === 0,
     'basin derived from authored height',
   );
+  for (const inverted of [false, true]) {
+    const height = mkPng(16, 16, (x) => [Math.floor((inverted ? 15 - x : x) / 4) * 80, 0, 0, 255]);
+    const { basinPotential: lows } = resolvePbrMapPack({ ...maps, height }, 16, 0.04);
+    const [deep, shallow, crown] = (inverted ? [15, 11, 0] : [0, 4, 15]).map((i) => lows[i]!);
+    assert.ok(deep > shallow && shallow > 0 && crown === 0);
+  }
   assert.ok(resolved.normals![1]! > 0.2, '+Y tangent normal preserved');
   assert.throws(
     () => resolvePbrMapPack({ ...maps, normal: new Uint8Array([1, 2, 3]) }, 16, 0.04),

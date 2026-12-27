@@ -7,8 +7,8 @@ import bevy_pbr::render::forward_io::VertexOutput;
 struct TerrainFrame {
     lamp: vec4<f32>,
     tint: vec4<f32>,
-    layers: array<vec4<u32>, 64>,
-    glow: array<vec4<f32>, 256>,
+    layers: array<vec4<f32>, 765>,
+    glow: array<vec4<f32>, 255>,
 }
 @group(3) @binding(100) var<uniform> frame: TerrainFrame;
 

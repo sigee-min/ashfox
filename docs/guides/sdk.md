@@ -238,6 +238,21 @@ creates projectiles or summoned actors.
 - With the `render` feature (enabled by `client`), `AshfoxLookPlugin` binds `DirectionalLight`, physical sky/clouds with 40 m clear-air height aerial fog, shared AgX display transform, additive HDR bloom, `Exposure`, emissive scaling on Ashfox-owned materials, wet-surface/puddle/water/glass extensions, and exclusive camera IBL (`AtmosphereIbl` or caller-owned cubemaps).
 - Water reads the scene behind it through Bevy's screen-space transmission, so a camera needs `DepthPrepass` and `ScreenSpaceTransmission`. The plugin adds both to every `AshfoxLookCamera` and keeps a `ScreenSpaceTransmission` you set yourself. A camera without them draws no water; for a tagged camera `AshfoxLookDiagnostics` reports `MissingWaterInput`. Water optics come from the world's `water[]` record that each water mesh names (`bodyIndex`); a mesh without one is not drawn and is reported the same way.
 
+### Relief and rain on voxel surfaces
+
+The terrain and structure arrays use sRGB base colour. Their linear ORMH bytes encode occlusion, perceptual roughness, metal fraction and height in [0, 1]. White reaches the face. Black lies one `relief_depth` below it. Normal RGB uses tangent space with +Y toward image up, opposite the increasing image row. Alpha stores depth below the tile mean relative to the deepest depression. A flat tile has zero depression. Mips average linear data within a layer, renormalize normals and add lost normal variance to GGX roughness using Toksvig filtering.
+
+| Surface setting | Range and precedence |
+| --- | --- |
+| `relief_depth` | 0–0.05 m, overrides texture relief. Zero disables displacement and pooling. |
+| `relief_steps` | Integer 0–32, default 32. Three.js caps the march at 0, 12, 20 or 32 steps by quality from mobile through ultra. |
+| `relief_fade_start`, `relief_fade_end` | 0–1024 m, default 16 and 32. The end is a hard limit even if the start is later. |
+| `patch_scale`, `fill_threshold` | 0–1024 m and 0–1, default 4.5 m and 0.36. Zero scale gives uniform rain coverage. Higher thresholds shrink patches. |
+| `porosity`, `wet_darkening` | 0–1. Porosity overrides the material class. Darkening defaults to 1. |
+| `wet_roughness_floor`, `wall_coating` | 0–1, default 0.04 and 0.48. Coating controls the vertical film. Only upward faces collect water. |
+
+Enable `flags.wet` and set weather `wetness` and `puddle_level` in [0, 1]. An explicit level of zero leaves only a film. When omitted in a weather preset, the level follows the wetness curve. Shelter limits both responses. The 32-step device ceiling and distance fade bound the ray march without changing block geometry.
+
 ## Streaming
 
 ### Three.js
@@ -277,7 +292,7 @@ Quality-tier budgets are defined once in `LOOK_QUALITY_TIERS`:
 
 Default `GlbDecodeLimits` bounds: `64 MiB` raw GLB input, `32 MiB` JSON chunk, `64 MiB` single buffer view, `256 MiB` total decoded bytes, `65,536` bufferViews, and `65,536` accessors.
 
-`AshfoxLookPlan::diagnostics` and `AshfoxLookDiagnostics` report missing atmosphere, stage fallbacks, missing environment maps, and unsupported fields. Without `render`, they report `clouds`, `valleyMist`, `alpenglow`, and `mieHalo` (with `render`, `aerial_agx.wgsl` draws all four; `mieHalo` also reddens the low-sun plan). In all profiles, they report `weather` (manifest `wetness`/`puddleLevel`/`rippleRate` are not copied into `AshfoxLookPlan`; set `AshfoxWetnessState` directly when `render` is enabled). Both SDKs map `grade` (`saturation`, `shadowFade`, `highlightFade`, `contrast`; neutral defaults `1`, `0`, `0`, `1`) immediately after AgX via the shared `filmGrade.core.glsl` kernel; legacy `grade_warm`/`grade_cool` split-toning has been removed. The Bevy SDK does not include built-in `spawnVfx`, `createCrowd`, or point-shadow cube budgeting.
+`AshfoxLookPlan::diagnostics` and `AshfoxLookDiagnostics` report missing atmosphere, stage fallbacks, missing environment maps, and unsupported fields. Without `render`, they report `clouds`, `valleyMist`, `alpenglow`, and `mieHalo` (with `render`, `aerial_agx.wgsl` draws all four; `mieHalo` also reddens the low-sun plan). The plan retains initial weather. An explicit `AshfoxWetnessState` resource overrides it, including zeros. Both SDKs map `grade` (`saturation`, `shadowFade`, `highlightFade`, `contrast`; neutral defaults `1`, `0`, `0`, `1`) immediately after AgX via the shared `filmGrade.core.glsl` kernel; legacy `grade_warm`/`grade_cool` split-toning has been removed. The Bevy SDK does not include built-in `spawnVfx`, `createCrowd`, or point-shadow cube budgeting.
 
 ## Engine contract
 

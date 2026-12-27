@@ -1,6 +1,6 @@
 import type { RegisteredSchema } from '@ashfox/internal-contracts';
 import { surfaceFlags } from '../../../../library/sdk/language/surface';
-import { SURFACE_CLASSES } from '../../../../library/sdk/spec/surface';
+import { SURFACE_CLASSES, SURFACE_RESPONSE } from '../../../../library/sdk/spec/surface';
 import {
   T_RATIO,
   T_TAG,
@@ -49,9 +49,40 @@ export const surface = modSchema(
     metallic: opt(T_RATIO, 'Metal fraction.'),
     emissive: def(num(0), 0, 'Emission intensity.'),
     emission_color: opt(T_VEC3, 'Linear RGB emission tint.'),
-    relief_depth: opt(num(0.0001, 0.05, 'metre'), 'Physical relief depth in metres.'),
+    relief_depth: opt(num(0, 0.05, 'metre'), 'Physical relief depth in metres.'),
+    relief_steps: def(
+      { ...num(0, 32), integer: true },
+      SURFACE_RESPONSE.reliefSteps,
+      'Maximum parallax steps before the quality cap.',
+    ),
+    relief_fade_start: def(
+      num(0, 1024, 'metre'),
+      SURFACE_RESPONSE.reliefFadeStartM,
+      'Start of the parallax fade in metres.',
+    ),
+    relief_fade_end: def(
+      num(0, 1024, 'metre'),
+      SURFACE_RESPONSE.reliefFadeEndM,
+      'End of the parallax fade in metres.',
+    ),
+    patch_scale: def(
+      num(0, 1024, 'metre'),
+      SURFACE_RESPONSE.patchScaleM,
+      'Rain patch wavelength in metres. Zero makes coverage uniform.',
+    ),
+    fill_threshold: def(T_RATIO, SURFACE_RESPONSE.fillThreshold, 'Patch coverage threshold.'),
+    wet_darkening: def(T_RATIO, SURFACE_RESPONSE.wetDarkening, 'Strength of porous wet darkening.'),
+    wet_roughness_floor: def(
+      T_RATIO,
+      SURFACE_RESPONSE.wetRoughnessFloor,
+      'Perceptual roughness at full submersion.',
+    ),
+    wall_coating: def(
+      T_RATIO,
+      SURFACE_RESPONSE.wallCoating,
+      'Fraction of rain coating on vertical walls.',
+    ),
     porosity: opt(T_RATIO, 'Surface porosity in [0, 1] controlling wet darkening and absorption.'),
-    puddle_affinity: opt(T_RATIO, 'Static puddle accumulation affinity in [0, 1].'),
     height: opt(
       T_RATIO,
       'Legacy dimensionless relief scale in [0, 1]; distinct from relief_depth in metres.',

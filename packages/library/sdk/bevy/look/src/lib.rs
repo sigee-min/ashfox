@@ -350,7 +350,7 @@ pub struct LookValleyMistInput {
 }
 
 /// Closed `atmosphere.weather` input matching `LOOK_WEATHER_WIRE`.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LookWeatherInput {
     /// Rain intensity in `[0, 1]`.
@@ -1156,6 +1156,8 @@ pub const BALANCED_SHADOWED_POINT_LIGHTS: usize = 1;
 /// Complete validated, renderer-free parameter plan produced from an Ashfox world manifest.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AshfoxLookPlan {
+    /// Authored initial surface weather, before a runtime override.
+    pub weather: Option<LookWeatherInput>,
     /// Typed world asset identity.
     pub source_key: AssetKey,
     /// Monotonic revision assigned when inserted or updated in [`AshfoxLookRegistry`].
@@ -1475,6 +1477,7 @@ pub fn plan_world_look(
     };
     let inputs = match section.atmosphere {
         Some(ref a) => {
+            #[cfg(not(feature = "render"))]
             record_unsupported_diagnostics(a, &mut diagnostics);
             LookInputs::from_atmo(a)
         }
@@ -1493,6 +1496,7 @@ pub fn plan_world_look(
         diagnostics,
     )?;
     Ok(AshfoxLookPlan {
+        weather: section.atmosphere.as_ref().and_then(|a| a.weather.clone()),
         water: section.water.clone(),
         ..plan
     })
@@ -1866,6 +1870,7 @@ fn build_plan(
     Ok(AshfoxLookPlan {
         source_key,
         revision: 0,
+        weather: None,
         stage,
         preset: inputs.preset,
         sun: SunLightPlan {
@@ -1920,8 +1925,8 @@ fn build_plan(
     })
 }
 
+#[cfg(not(feature = "render"))]
 fn record_unsupported_diagnostics(atmo: &LookAtmosphereInput, out: &mut Vec<LookDiagnostic>) {
-    #[cfg(not(feature = "render"))]
     for (present, field, detail) in [
         (
             true,
@@ -1947,12 +1952,6 @@ fn record_unsupported_diagnostics(atmo: &LookAtmosphereInput, out: &mut Vec<Look
         if present {
             out.push(LookDiagnostic::UnsupportedField { field, detail });
         }
-    }
-    if atmo.weather.is_some() {
-        out.push(LookDiagnostic::UnsupportedField {
-            field: "weather",
-            detail: "manifest wetness, puddleLevel, and rippleRate are not copied into AshfoxLookPlan; with render enabled, set AshfoxWetnessState directly",
-        });
     }
 }
 

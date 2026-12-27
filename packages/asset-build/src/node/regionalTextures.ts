@@ -90,6 +90,7 @@ export const createRegionalEncoder = (
       height,
       cutoffs?.[0],
       digest(layers[0]!),
+      ...(image.normals ? [digest(image.normals[0]!)] : []),
     ];
     const key = JSON.stringify(inputs);
     const hit = pending.get(key);

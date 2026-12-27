@@ -93,8 +93,6 @@ const WATER_TUNING_DATA = {
   underwaterTint: rgb(0.025, 0.19, 0.27),
   toksvigDistMeters: 38.0,
   toksvigRoughnessGain: 0.28,
-  pomFadeStartM: 5.0,
-  pomFadeEndM: 10.0,
   pomMidTierMaxM: 120.0,
   pomHeightScale: 0.035,
 };

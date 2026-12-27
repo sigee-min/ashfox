@@ -273,7 +273,7 @@ const CATEGORY_META = {
     colorSpace: 'linear',
   },
   coat: {
-    re: /\b(clearcoat|coat|clearcoatRoughness|puddleAffinity|porosity)\b/i,
+    re: /\b(clearcoat|coat|clearcoatRoughness|porosity)\b/i,
     inputUnit: 'fraction_0_1',
     outputUnit: 'fraction_0_1',
     colorSpace: 'linear_data',

@@ -4,13 +4,52 @@
 use crate::wet_material::{
     AshfoxLayerParams, AshfoxWetExtension, AshfoxWetMaterial, AshfoxWetParams,
 };
+use ashfox_bevy_foundation::regional::RegionalLayer;
 use bevy::asset::{AssetId, Handle};
 use bevy::ecs::component::Component;
 use bevy::gltf::GltfMaterialExtras;
 use bevy::image::Image;
 use bevy::material::AlphaMode;
-use bevy::math::UVec4;
+use bevy::math::Vec4;
 use bevy::pbr::StandardMaterial;
+use bevy::render::render_resource::ShaderType;
+
+/// Three rows per layer, shared by the ground and the structures standing on it.
+#[derive(Clone, Copy, Debug, ShaderType)]
+pub struct SurfaceTable {
+    /// Relief, rain response, and coating with exposure eligibility.
+    pub rows: [Vec4; 765],
+}
+
+impl Default for SurfaceTable {
+    fn default() -> Self {
+        Self {
+            rows: [Vec4::ZERO; 765],
+        }
+    }
+}
+
+impl From<&[RegionalLayer]> for SurfaceTable {
+    fn from(layers: &[RegionalLayer]) -> Self {
+        let mut table = Self::default();
+        for (rows, l) in table.rows.as_chunks_mut::<3>().0.iter_mut().zip(layers) {
+            rows[0] = Vec4::new(
+                l.relief_depth_m,
+                l.relief_steps as f32,
+                l.relief_fade_start_m,
+                l.relief_fade_end_m,
+            );
+            rows[1] = Vec4::new(
+                l.patch_scale_m,
+                l.fill_threshold,
+                l.wet_darkening,
+                l.wet_roughness_floor,
+            );
+            rows[2] = Vec4::new(l.wall_coating, l.porosity, f32::from(l.wet), 1.);
+        }
+        table
+    }
+}
 
 /// The arrays a scene samples where a material of it names one, beside its
 /// [`AshfoxLookSceneRoot`](crate::render::AshfoxLookSceneRoot).
@@ -26,8 +65,8 @@ pub struct AshfoxLayerArrays {
     pub uv_scale: f32,
     /// Layers from here on give off.
     pub glow_from: u32,
-    /// A bit per layer that rain does not wet.
-    pub dry: [UVec4; 2],
+    /// Surface response of the array.
+    pub surfaces: SurfaceTable,
 }
 
 /// Whether a glTF material samples the archetype arrays of its world.
@@ -92,7 +131,7 @@ pub(crate) fn layered_material(
                 glow_from: arrays.glow_from,
                 glow_gain,
                 room_end: 0,
-                dry: arrays.dry,
+                surfaces: arrays.surfaces,
                 ..Default::default()
             },
         },

@@ -92,11 +92,12 @@ export const tileIdentity = (catalog: SurfaceCatalog, id: string) => {
 
 type CachedStructureSurface = Omit<
   StructureProceduralSurface,
-  'rgba' | 'alphaMask' | 'height' | 'ao' | 'roughness' | 'metallic' | 'normals'
+  'rgba' | 'alphaMask' | 'height' | 'basinPotential' | 'ao' | 'roughness' | 'metallic' | 'normals'
 > & {
   readonly rgba: ReadonlyUint8Array;
   readonly alphaMask: ReadonlyUint8Array;
   readonly height: ReadonlyFloat32Array;
+  readonly basinPotential: ReadonlyFloat32Array;
   readonly ao: ReadonlyFloat32Array;
   readonly roughness: ReadonlyFloat32Array;
   readonly metallic: ReadonlyFloat32Array;
@@ -108,6 +109,7 @@ const publishSurface = (surface: StructureProceduralSurface): CachedStructureSur
   rgba: publishReadonly(surface.rgba),
   alphaMask: publishReadonly(surface.alphaMask),
   height: publishReadonly(surface.height),
+  basinPotential: publishReadonly(surface.basinPotential),
   ao: publishReadonly(surface.ao),
   roughness: publishReadonly(surface.roughness),
   metallic: publishReadonly(surface.metallic),
@@ -120,6 +122,7 @@ const surfaceBoundary = readonlyByteCache<CachedStructureSurface>(SURFACE_CACHE_
   s.rgba,
   s.alphaMask,
   s.height,
+  s.basinPotential,
   s.ao,
   s.roughness,
   s.metallic,
@@ -147,6 +150,7 @@ interface StructureProceduralSurface {
   /** Texel displacement in metres. */
   readonly height: Float32Array;
   readonly reliefDepthM: number;
+  readonly basinPotential: Float32Array;
   readonly ao: Float32Array;
   readonly roughness: Float32Array;
   readonly metallic: Float32Array;
@@ -189,6 +193,7 @@ const bakeStructureTile = (
     roughness,
     alphaMask,
     normals,
+    basinPotential: tile.basinPotential,
     ao: tile.ao,
     reliefDepthM: descriptor.reliefDepthM,
     metallic,
@@ -487,7 +492,6 @@ export const createSheetBuffers = (
     normRgba[i] = 128;
     normRgba[i + 1] = 128;
     normRgba[i + 2] = 255;
-    normRgba[i + 3] = 255;
   }
   return { pomDepthM, width, height, baseRgba, mrRgba, normRgba };
 };

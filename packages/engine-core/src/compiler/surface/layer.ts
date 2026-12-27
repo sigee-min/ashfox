@@ -35,24 +35,14 @@ export const resolveSurfaceDescriptor = (record: Surface) => {
   const { value, recipe, id, file } = record;
   const { flags, material } = value;
   assertUnitField(file, id, 'porosity', value.porosity);
-  assertUnitField(file, id, 'puddle_affinity', value.puddle_affinity);
   assertUnitField(file, id, 'height', value.height);
-  if (value.relief_depth !== undefined && !validPomDepth(value.relief_depth)) {
-    throw new SourceFailureError([
-      {
-        file,
-        code: 'surface.relief_depth',
-        message: `${id}.relief_depth must be a finite depth in metres within (0, 0.05].`,
-      },
-    ]);
-  }
   const reliefDepthM = value.relief_depth ?? recipe.value.relief;
   if (!validPomDepth(reliefDepthM)) {
     throw new SourceFailureError([
       {
         file,
         code: 'surface.relief_depth',
-        message: `${id} resolved texture relief must be a finite depth in metres within (0, 0.05].`,
+        message: `${id} resolved texture relief must be a finite depth in metres within [0, 0.05].`,
       },
     ]);
   }
@@ -69,7 +59,6 @@ export const resolveSurfaceDescriptor = (record: Surface) => {
     reliefDepthM,
     legacyHeightScale,
     porosity: value.porosity ?? spec.porosity,
-    puddleAffinity: value.puddle_affinity ?? spec.puddleAffinity,
     weatheringClass: spec.weatheringClass,
   };
 };
@@ -111,8 +100,16 @@ export const layerMetadata = (record: Surface, indices: ReadonlyMap<string, numb
     borderLayer: border ? resolveLayer(indices, border) : -1,
     weatheringClass: descriptor.weatheringClass,
     reliefDepthM: descriptor.reliefDepthM,
+    reliefSteps: record.value.relief_steps,
+    reliefFadeStartM: record.value.relief_fade_start,
+    reliefFadeEndM: record.value.relief_fade_end,
+    patchScaleM: record.value.patch_scale,
+    fillThreshold: record.value.fill_threshold,
+    wetDarkening: record.value.wet_darkening,
+    wetRoughnessFloor: record.value.wet_roughness_floor,
+    wallCoating: record.value.wall_coating,
+
     legacyHeightScale: descriptor.legacyHeightScale,
     porosity: descriptor.porosity,
-    puddleAffinity: descriptor.puddleAffinity,
   };
 };

@@ -5,13 +5,13 @@
  * Owner: three/core.
  */
 import * as THREE from 'three';
+import type { SurfaceResponse } from '../../spec/surface';
 
 /** How one layer takes rain. */
-export interface ArraySurfaceLayer {
+export interface ArraySurfaceLayer extends Partial<SurfaceResponse> {
   readonly wet?: boolean;
   readonly triplanar?: boolean;
   readonly porosity?: number;
-  readonly puddleAffinity?: number;
 }
 
 export interface ArraySurface {
@@ -20,8 +20,6 @@ export interface ArraySurface {
   readonly normal: THREE.Texture;
   readonly uvScale: number;
   readonly layers: readonly ArraySurfaceLayer[];
-  /** Ground normals carry a basin potential. */
-  readonly ground: boolean;
   /** The first layer the emissive factor of a material lights. */
   readonly glowFrom: number;
   /** What each layer emits, `packTerrainLayerEmission`. */

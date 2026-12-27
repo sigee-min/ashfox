@@ -3,6 +3,7 @@
 
 use super::look::AshfoxRegionalLook;
 use ashfox_bevy_foundation::regional::{RegionalLayer, RegionalLightWhen, RegionalTextureArray};
+use ashfox_bevy_look::layers::SurfaceTable;
 use ashfox_bevy_look::wet_material::{AshfoxWetParams, AshfoxWetnessState, build_wet_kernel_wgsl};
 use ashfox_bevy_look::{
     AshfoxLookRegistry, AshfoxWaterExtension, AshfoxWaterMaterial, AshfoxWaterParams,
@@ -11,7 +12,7 @@ use bevy::asset::{Asset, Assets, Handle, uuid_handle};
 use bevy::color::Color;
 use bevy::ecs::system::{Res, ResMut};
 use bevy::image::Image;
-use bevy::math::{UVec4, Vec4};
+use bevy::math::Vec4;
 use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{
     ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
@@ -50,9 +51,9 @@ pub(crate) struct TerrainParams {
     lamp: Vec4,
     /// x: weight of the bounce tint, y: gain of what layers give off, z: tiles per metre, w: tile side in metres.
     tint: Vec4,
-    layers: [UVec4; 64],
+    layers: SurfaceTable,
     /// What a layer gives off per texel.
-    glow: [Vec4; 256],
+    glow: [Vec4; 255],
 }
 
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
@@ -120,19 +121,15 @@ impl MaterialExtension for RegionalTerrain {
 pub(crate) type RegionalTerrainMaterial = ExtendedMaterial<StandardMaterial, RegionalTerrain>;
 
 /// Packs the layer table of the ground for the shader.
-fn layer_table(layers: &[RegionalLayer]) -> ([UVec4; 64], [Vec4; 256]) {
-    let mut table = [UVec4::ZERO; 64];
-    let mut glow = [Vec4::ZERO; 256];
-    for (at, layer) in layers.iter().take(256).enumerate() {
-        let unit = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u32;
-        table[at / 4][at % 4] =
-            unit(layer.porosity) | unit(layer.puddle_affinity) << 8 | u32::from(layer.wet) << 16;
+fn layer_table(layers: &[RegionalLayer]) -> (SurfaceTable, [Vec4; 255]) {
+    let mut glow = [Vec4::ZERO; 255];
+    for (at, layer) in layers.iter().take(255).enumerate() {
         if let Some(emissive) = layer.emissive {
             let [r, g, b] = emissive.rgb.map(|v| v as f32 * emissive.intensity);
             glow[at] = Vec4::new(r, g, b, 0.0);
         }
     }
-    (table, glow)
+    (layers.into(), glow)
 }
 
 /// The terrain material over the base, packed channel and normal arrays.
@@ -200,7 +197,7 @@ pub(crate) fn sync_surfaces(
         return;
     };
     let seconds = time.map_or(0.0, |t| t.elapsed_secs());
-    let weather = weather.map_or_else(AshfoxWetnessState::default, |w| *w);
+    let weather = weather.map_or_else(|| AshfoxWetnessState::from_plan(plan), |w| *w);
     if let Some(mut materials) = clusters {
         for (_, material) in materials.iter_mut() {
             material.base.extension.layers.glow_gain = plan.emissive.stage_gain;

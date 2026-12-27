@@ -24,7 +24,7 @@ fn regional_vectors_take_memory_in_one_order() {
     let file = serde_json::json!({ "path": "p", "bytes": 1, "sha256": "sha256:0" });
     let layer = serde_json::json!({ "wet": true, "snow": true, "triplanar": false,
         "variation": "none", "surfaceClass": "stone", "borderLayer": -1, "connectClass": 0,
-        "porosity": 0, "puddleAffinity": 0, "reliefDepthM": 0 });
+        "reliefSteps": 0, "reliefFadeStartM": 0, "reliefFadeEndM": 0, "patchScaleM": 0, "fillThreshold": 0, "wetDarkening": 0, "wetRoughnessFloor": 0, "wallCoating": 0, "porosity": 0, "reliefDepthM": 0 });
     let hash = sha256_hex(b"x");
     let slot = serde_json::json!({"files":[{"bytes":1,"path":format!("textures/{hash}.ktx2"),"sha256":format!("sha256:{hash}")}],"bytes":1});
     let array = serde_json::json!({ "tilePx": 4, "uvScale": 1, "base": slot, "mr": slot,

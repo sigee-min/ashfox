@@ -6,7 +6,6 @@ const ASHFOX_WET_F0: f32 = 0.0203732; // ((1.333 - 1.0) / (1.333 + 1.0))^2
 const ASHFOX_WET_EXT_R: f32 = 0.066; // Lekner & Dorf (1988) air->water hemispherical reflectance
 const ASHFOX_WET_INT_R: f32 = 0.474; // Lekner & Dorf (1988) water->air TIR reflectance
 const ASHFOX_WET_FILM_ROUGHNESS: f32 = 0.16;
-const ASHFOX_WET_POOL_ROUGHNESS: f32 = 0.04;
 
 struct AshfoxWetParams {
     surface_wetness: f32,
@@ -18,8 +17,8 @@ struct AshfoxWetParams {
     env_zenith: vec3<f32>,
     storm: f32,
     porosity: f32,
-    surf_affinity: f32,
-    has_basin: f32,
+    wall_coating: f32,
+    response: vec4<f32>,
     cloud_cover: f32,
 }
 
@@ -65,41 +64,43 @@ fn ashfox_lekner_dorf_wet_albedo(albedo: vec3<f32>, wet_amt: f32, porosity: f32)
     return clamp(mix(safe_alb, min(ld, safe_alb), w), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
-fn ashfox_wet_film_coverage(absorb_wet: f32, pool_mask: f32, surf_affinity: f32, has_basin: f32) -> f32 {
-    let elig = select(1.0, ashfox_wet_smoothstep(0.28, 0.58, clamp(surf_affinity, 0.0, 1.0)), has_basin > 0.5);
-    return clamp(max(clamp(absorb_wet, 0.0, 1.0) * elig, clamp(pool_mask, 0.0, 1.0)), 0.0, 1.0);
+// Only the ray hit moves. All three maps use the original footprint, including across a repeat.
+fn ashfox_relief_uv(
+    heights: texture_2d_array<f32>, samp: sampler, layer: u32, uv: vec2<f32>,
+    dx: vec2<f32>, dy: vec2<f32>, eye: vec3<f32>, relief: vec4<f32>,
+) -> vec2<f32> {
+    let distance = length(eye);
+    if relief.x <= 0.0 || relief.y < 1.0 || distance >= relief.w { return uv; }
+    let fade = 1.0 - smoothstep(min(relief.z, relief.w - 0.001), relief.w, distance);
+    let cosine = eye.z / max(distance, 0.001);
+    let depth = relief.x * fade * smoothstep(0.10, 0.35, cosine);
+    if depth <= 0.0 { return uv; }
+    let travel = -clamp(eye.xy / max(eye.z, 0.001), vec2(-1.0), vec2(1.0)) * depth;
+    let footprint = max(max(length(dx), length(dy)), 1.0 / f32(textureDimensions(heights, 0).x));
+    let steps = min(relief.y, max(2.0, ceil(length(travel) / footprint)));
+    let stride = 1.0 / steps;
+    var gap = 1.0 - textureSampleGrad(heights, samp, uv, layer, dx, dy).a;
+    for (var i = 1u; i <= u32(steps); i++) {
+        let t = f32(i) * stride;
+        let next = 1.0 - textureSampleGrad(heights, samp, uv + travel * t, layer, dx, dy).a - t;
+        if next <= 0.0 {
+            return uv + travel * (t + stride * next / max(gap - next, 0.00001));
+        }
+        gap = next;
+    }
+    return uv + travel;
 }
 
-fn ashfox_macro_pool_mask(
-    world_xz: vec2<f32>,
-    has_basin: f32,
-    affinity: f32,
-    porosity: f32,
-    rain_wet: f32,
-    puddle_coverage: f32,
-    up_facing: f32,
-    surf_height: f32,
-) -> f32 {
-    if (has_basin < 0.5 || rain_wet <= 0.001 || puddle_coverage <= 0.001) {
-        return 0.0;
+fn ashfox_pool_mask(xz: vec2<f32>, basin: f32, up: f32, wet: AshfoxWetParams) -> f32 {
+    let level = wet.surface_wetness * wet.puddle_coverage * (1.0 - 0.35 * wet.porosity);
+    if level <= 0.0 || up <= 0.82 || basin <= 0.0 { return 0.0; }
+    var patch_weight = 1.0;
+    if wet.response.x > 0.0 {
+        let p = xz / wet.response.x;
+        let field = ashfox_wet_value_noise(p) * 0.7 + ashfox_wet_value_noise(p * 2.13 + vec2(7.3, 13.7)) * 0.3;
+        patch_weight = smoothstep(wet.response.y - 0.1, wet.response.y + 0.1, field);
     }
-    let aff_gate = ashfox_wet_smoothstep(0.35, 0.65, clamp(affinity, 0.0, 1.0));
-    if (aff_gate <= 0.001) {
-        return 0.0;
-    }
-    let up = ashfox_wet_smoothstep(0.84, 0.96, up_facing);
-    if (up <= 0.001) {
-        return 0.0;
-    }
-    let p = world_xz * 0.22;
-    let basin = ashfox_wet_value_noise(p) * 0.56
-        + ashfox_wet_value_noise(p * 2.13 + vec2<f32>(7.3, 13.7)) * 0.29
-        + ashfox_wet_value_noise(p * 4.71 + vec2<f32>(19.1, 3.9)) * 0.15;
-    let drain = 1.0 - 0.30 * clamp(porosity, 0.0, 1.0);
-    let drive = clamp(rain_wet * puddle_coverage * aff_gate * drain, 0.0, 1.0);
-    let edge = basin - clamp(surf_height, 0.0, 1.0) * 0.10;
-    let thr = mix(0.76, 0.44, drive);
-    return up * clamp(rain_wet, 0.0, 1.0) * ashfox_wet_smoothstep(thr - 0.06, thr + 0.06, edge);
+    return smoothstep(0.82, 0.97, up) * patch_weight * smoothstep(0.0, 0.12, basin + level - 1.0);
 }
 
 // Single sky-miss radiance matching post.core.glsl ashfoxPostStormEnvRadiance (and #3508 night sky).
@@ -165,7 +166,7 @@ fn ashfox_eval_wet_surface(
     shading_normal: vec3<f32>,
     geom_normal: vec3<f32>,
     world_pos: vec3<f32>,
-    surf_height: f32,
+    basin: f32,
     wet: AshfoxWetParams,
 ) -> AshfoxWetSurfaceResult {
     var res = AshfoxWetSurfaceResult(
@@ -182,27 +183,13 @@ fn ashfox_eval_wet_surface(
         return res;
     }
     let up_facing = clamp(normalize(geom_normal).y, -1.0, 1.0);
-    let absorb_wet = rain_wet * mix(0.48, 1.0, max(up_facing, 0.0));
-    let pool_mask = ashfox_macro_pool_mask(
-        world_pos.xz,
-        wet.has_basin,
-        wet.surf_affinity,
-        wet.porosity,
-        rain_wet,
-        wet.puddle_coverage,
-        up_facing,
-        surf_height,
-    );
-    let wet_amt = clamp(max(absorb_wet, pool_mask), 0.0, 1.0);
-    let film_cov = ashfox_wet_film_coverage(absorb_wet, pool_mask, wet.surf_affinity, wet.has_basin);
-    res.base_color = ashfox_lekner_dorf_wet_albedo(base_color, wet_amt, max(wet.porosity, pool_mask));
-    let film_r = mix(ASHFOX_WET_FILM_ROUGHNESS, ASHFOX_WET_POOL_ROUGHNESS, pool_mask);
-    res.perceptual_roughness = clamp(min(dry_roughness, mix(dry_roughness, film_r, film_cov)), 0.0, 1.0);
-    // Keep a single specular lobe matching Three.js `worldAerial.glsl` (no duplicate clearcoat lobe).
-    res.clearcoat = clearcoat;
-    res.clearcoat_roughness = clearcoat_roughness;
-    let flat_amt = film_cov * 0.78 * ashfox_wet_smoothstep(0.6, 0.92, up_facing);
-    var n = normalize(mix(shading_normal, normalize(geom_normal), flat_amt));
+    let absorb_wet = rain_wet * mix(wet.wall_coating, 1.0, max(up_facing, 0.0));
+    let pool_mask = ashfox_pool_mask(world_pos.xz, basin, up_facing, wet);
+    let film_cov = max(absorb_wet, pool_mask);
+    res.base_color = ashfox_lekner_dorf_wet_albedo(base_color, film_cov * wet.response.z, wet.porosity);
+    let film_r = mix(dry_roughness, min(dry_roughness, max(ASHFOX_WET_FILM_ROUGHNESS, wet.response.w)), absorb_wet);
+    res.perceptual_roughness = mix(film_r, wet.response.w, pool_mask);
+    var n = shading_normal;
     if (pool_mask > 0.001) {
         let pn = ashfox_wet_pool_normal(world_pos.xz, wet.ripple_time, wet.rain_intensity);
         n = normalize(mix(n, pn, pool_mask));
