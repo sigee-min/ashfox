@@ -1,5 +1,5 @@
 {
-  "revision": "eabb74f0886135ccfc58c201d6a0a75b24114351",
+  "revision": "fbe8b03ee728802e80030cc4e8cb6140081a801f",
   "command": "ashfox render <source> --view still --output <id>.png",
   "capture": {
     "size": [
@@ -30,25 +30,25 @@
     },
     "cliff_archive": {
       "source": "docs/showcase/assets/structures/cliff_archive.ashfox",
-      "sourceDigest": "88cb7946e4a08a65a0cfe4143c609f7b56cd185f5c7868e2c4b66db2d60702cb",
+      "sourceDigest": "9441fd635c8be0d5e74bb9d7e2b4e52aaa22a9adbd9eb5eb549e295d943b9b64",
       "view": "azimuth = 36; elevation = 22; zoom = 1.12;",
       "files": {
-        "/assets-previews/cliff-archive.webp": "73fa33b166b7fdb2ec0ca1cd9f4904dcd19c7e6b4958b56eea209a5d80957d91",
-        "/assets-previews/cliff-archive-thumb.webp": "090fff5c3daf805561a72d0a950abc5eae53deb72681985aa3da97df22fb969e"
+        "/assets-previews/cliff-archive.webp": "fb261e71e420198d892a0ef22659bd975d28d24158f5ae7437d5ce5876ad5bc7",
+        "/assets-previews/cliff-archive-thumb.webp": "b2f592612e456106e8a799db398125514280d85640f6933209dd425dd46125f3"
       }
     },
     "climbing_gecko": {
       "source": "docs/showcase/assets/models/climbing_gecko.ashfox",
-      "sourceDigest": "ccfff960b861b418fe006270ba0f9218cb89f7f5cd77c4e1be5a0cc5ae9d5976",
+      "sourceDigest": "4965551dede8107b9569a6e8647ef5b53d2fde2a101f0012374c3f4455282aa7",
       "view": "azimuth = 52; elevation = 30; zoom = 0.74;",
       "files": {
-        "/assets-previews/climbing-gecko.webp": "96e0062b2a5639dd4cc1e619ca4267814a9c0054e0e07bb51f46d897b65a7769",
-        "/assets-previews/climbing-gecko-thumb.webp": "0913aa3254790a307994b6702bcd30b8685a80f85380362b2a9b0405097f48c8"
+        "/assets-previews/climbing-gecko.webp": "fc5e0e71d79c280ca9d14d100e6bec89298d49b2c4b762c3487a012b7d9cf210",
+        "/assets-previews/climbing-gecko-thumb.webp": "9ec3ad9b1ae1cc6d4855976486722a91b631cadb75ab4c05781e779160ebbe90"
       }
     },
     "clockwork_tram": {
       "source": "docs/showcase/assets/models/clockwork_tram.ashfox",
-      "sourceDigest": "212023a4fe4e6e11f69c5670ab82c06039f0c674401c4975b83e6a524b390d57",
+      "sourceDigest": "bf4780500c3d05565c6919af00b32603fa7c9b56d91f679e98baac1d8b733b7a",
       "view": "azimuth = 36; elevation = 18; zoom = 1.15;",
       "files": {
         "/assets-previews/clockwork-tram.webp": "2d667dab942931ebd95340432725222b3234ba6d62c536ca3cf1000b560c3c34",
@@ -75,11 +75,11 @@
     },
     "gliding_ray": {
       "source": "docs/showcase/assets/models/gliding_ray.ashfox",
-      "sourceDigest": "c445b6693b89690762281404856ea8c391f42506874c34219f71226e9cd75843",
+      "sourceDigest": "6d255584d0c3ce2c291a2d5e3df53e04c23cbe0e0f0b4481f3bf8bcaec0210bc",
       "view": "azimuth = 36; elevation = 30; zoom = 1.15;",
       "files": {
-        "/assets-previews/gliding-ray.webp": "0822ff7b51d94dcb91012b8b696f49bd654d0a5163916aea7512682e0a85fcb6",
-        "/assets-previews/gliding-ray-thumb.webp": "cde73d13f65365988312295f5db3d9095eea4f11a238e4ad13342673f9741a56"
+        "/assets-previews/gliding-ray.webp": "82c3a8a88ef6134f31f1e64fd8a96002c5129be919219e48971d931a814aec7b",
+        "/assets-previews/gliding-ray-thumb.webp": "09a9fd498d8f3ad095ad058de3a1d24da5f6b01ce126a8e7b6cae5f6fc75bfae"
       }
     },
     "hillside_greenhouse": {
@@ -102,7 +102,7 @@
     },
     "orchard_automaton": {
       "source": "docs/showcase/assets/models/orchard_automaton.ashfox",
-      "sourceDigest": "caa9bbc6cb601b94efaddd9f900502fdfbb33dfe1b2704a46db4e23600a41bb8",
+      "sourceDigest": "c0543fa0cf734922f3d92f2e2c5219542b2d71c781509fc78a949e8690870ff4",
       "view": "azimuth = 36; elevation = 18;",
       "files": {
         "/assets-previews/orchard-automaton.webp": "79d61c40aeae54b4c7271674bba03ef31c74da4200310eee6a5e0a30dccd1492",
@@ -111,11 +111,11 @@
     },
     "port_sailor": {
       "source": "docs/showcase/assets/models/harbor/port_sailor.ashfox",
-      "sourceDigest": "2a310603c40409b1c5f3964b6709a77f81f6216f4519b34a386ac17820de758a",
+      "sourceDigest": "e2fa7c09fc84987902d57c60014af247fd5bfea0c0eda3c4359fb626126c9218",
       "view": "azimuth = 36; elevation = 14;",
       "files": {
-        "/assets-previews/port-sailor.webp": "7c04164bd7e87087bfc3561a44d5c50fecf8a4e5ff137e56246f4de3dd642d8e",
-        "/assets-previews/port-sailor-thumb.webp": "4bac18b62e20013a44d853f9e8a5035eab56cdf461ce39ce8292b2ec2f016c0d"
+        "/assets-previews/port-sailor.webp": "d6ef49d786f8334ab776214db74d62ff3fdc866dfe3b84ee2ae5c116d0e60480",
+        "/assets-previews/port-sailor-thumb.webp": "0dc4c6d58eaca7aaa6f11a1245a6dbdd1dc9ef99670e7f87e0e6fd01d61559b0"
       }
     },
     "prismatic_ripple": {
@@ -129,11 +129,11 @@
     },
     "sand_eddy": {
       "source": "docs/showcase/assets/vfx/sand_eddy.ashfox",
-      "sourceDigest": "1b68823eb377ce5ca054aea7e45d6d31f90235573e8a54bca23ba6c016907082",
+      "sourceDigest": "1ee03c025d86f7c7c88b44f5c6165148c2e01ae89126c018737980e74c70a4a3",
       "view": "time = 0.52s; azimuth = 26; elevation = 27;",
       "files": {
-        "/assets-previews/sand-eddy.webp": "ac15ac66bf7ba2730c940c0ee3f1bcf220b9fcce9260e88003a316badb535a22",
-        "/assets-previews/sand-eddy-thumb.webp": "f9677f44797ce5b8c6edf7b1d41d475f3cb0e46a04e46a46497625ff2b532ae7"
+        "/assets-previews/sand-eddy.webp": "96ed70bc2440aa95505546e8214d8ea86fe6f626411fa5a03b3de282e5862b8a",
+        "/assets-previews/sand-eddy-thumb.webp": "f04a1a9854e1bc58644288306bebb169ab6ef14fa7d3c48b54aa5c9b95b90b6d"
       }
     },
     "spore_bloom": {
@@ -156,11 +156,11 @@
     },
     "tideline_heron": {
       "source": "docs/showcase/assets/models/tideline_heron.ashfox",
-      "sourceDigest": "df8de16095853476f9160c4d225397661b3e933beb577c5fbdbce258ae39700e",
+      "sourceDigest": "2938d993988d2fe8f726bd78626d459c3d80d39de4b3cb89bee40dd8288bec37",
       "view": "azimuth = 36; elevation = 18; zoom = 1.15;",
       "files": {
-        "/assets-previews/tideline-heron.webp": "0fa9f3a834375aa64dad997451a35758ee433c647a94c8de31de53280e2945cc",
-        "/assets-previews/tideline-heron-thumb.webp": "ab3b36e1e4dcb0e72198b5605c0457edbe909005b144147ca646748f0605eed2"
+        "/assets-previews/tideline-heron.webp": "4f7f4e28f7ae343152c8d5cdf0c871277e1b28e990a56432b38702b09c0fc1c4",
+        "/assets-previews/tideline-heron-thumb.webp": "e8dc8e23cedb4435b5793e9ece0b17dfdfaa2caa313f7aea1dc7bce7b642ce38"
       }
     }
   }

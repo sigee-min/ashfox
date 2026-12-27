@@ -58,7 +58,7 @@ cp index.html dist/
 python3 -m http.server 8080 --directory dist
 ```
 
-Open `http://localhost:8080/` for Three.js. In a second terminal in the example directory, run `cargo run --locked` for Bevy. Use `/?replay` or `cargo run --locked -- --replay` to play the same eight seconds from `trace.json`. The timestamps schedule input at 24 ticks per second. The players advance clips by elapsed seconds.
+To run the Three.js example, open the local server on port 8080 in your browser. In a second terminal in the example directory, run `cargo run --locked` for Bevy. Use `/?replay` or `cargo run --locked -- --replay` to play the same eight seconds from `trace.json`. The timestamps schedule input at 24 ticks per second. The players advance clips by elapsed seconds.
 
 For your game, export a `game_assets` pack with nearest filtering, run `ashfox build .ashfoxworkspace --sdk three,bevy`, then `ashfox check dist/build`. Install the entire named export’s `game-assets` directory and the generated SDK. In `web.js`, the runtime loads the manifest URL with `loadSpriteAtlas()` and adds the screen mesh to the scene. In `main.rs`, point Bevy’s asset root there, add `AshfoxAssetsPlugin` and load `manifest.json` as a `SpriteAtlas`. Use the same atlas across screens. Release the screen, textures and handles when the game unloads.
 

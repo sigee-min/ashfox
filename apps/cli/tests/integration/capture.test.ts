@@ -190,7 +190,7 @@ structure cut_cap_stack {
   size = (6b, 8b, 6b);
   palette {
     base = red_terracotta;
-    cap = hay_block;
+    cap = birch_planks;
     top = cyan_concrete;
     lamp = lantern(hanging = false);
   }

@@ -11,7 +11,7 @@ import { bundleWorldHarness, withObserverBundle } from './observer';
 
 const SHOWCASE = path.resolve(__dirname, '../../../../../docs/showcase');
 const DOCK = 'at = (18m, 10m, 80m); target = (-6m, 5m, 36m); stage =';
-const STALL = 'at = (12.4m, 8.3m, 18.4m); target = (11.5m, 7.1m, 13.4m); stage =';
+const STALL = 'at = (28.5m, 6.1m, 18m); target = (25.5m, 5.62m, 18m); stage =';
 const RAIN = 'weather = rain; rain = 0.8; wetness =';
 const SHOTS = {
   noon: `${DOCK} noon; weather = clear;`,
@@ -20,7 +20,7 @@ const SHOTS = {
   rain: `${DOCK} noon; ${RAIN} 1;`,
   stall: `${STALL} noon; ${RAIN} 0;`,
   stallWet: `${STALL} noon; ${RAIN} 1;`,
-  walker: 'at = (-12.4m, 11m, 21m); target = (-12.4m, 5m, 15m); stage = golden_hour;',
+  walker: 'at = (-76.25m, 10.2m, -25.65m); target = (-74.8m, 5.8m, -29.05m); stage = golden_hour;',
 };
 
 /** A crop is left, right, top, bottom in fractions of the picture; `delta` compares `other`. */

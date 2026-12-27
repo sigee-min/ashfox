@@ -63,4 +63,12 @@ module reload {
     start = 0ms;
     step rack { voice = bolt_rack; at = 0ms; duration = 380ms; vary_gain = 92%..108%; }
   }
+
+  export seq mag_eject {
+    step eject { voice = mag_eject; at = 0ms; duration = 180ms; vary_gain = 92%..108%; }
+  }
+
+  export seq mag_insert {
+    step insert { voice = mag_insert; at = 0ms; duration = 220ms; vary_gain = 92%..108%; }
+  }
 }

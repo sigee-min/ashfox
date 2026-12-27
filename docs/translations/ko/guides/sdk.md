@@ -71,7 +71,7 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 
 ## 항구 세션 실행하기
 
-`fantasy_harbor`를 내보내세요. `current.json`, `generations/`와 같은 위치에 [부두 화면 빌드](sprites.md#부두-화면-실행하기)의 `dist/game` 디렉터리를 `ux`라는 이름으로 복사하세요. `ux/manifest.json`, `ux/sprites/`, `ux/models/spruce_chest/`를 함께 두세요. 두 예제는 같은 `harbor.json` 시나리오를 읽습니다.
+`fantasy_harbor`를 내보내세요. `current.json`, `generations/`와 같은 위치에 [부두 화면 빌드](sprites.md#play-the-quay-screen)의 `dist/game` 디렉터리를 `ux`라는 이름으로 복사하세요. `ux/manifest.json`, `ux/sprites/`, `ux/models/spruce_chest/`를 함께 두세요. 두 예제는 같은 `harbor.json` 시나리오를 읽습니다.
 
 - **Three.js** — 생성된 `session.ts`에서 `playHarbor`를 가져오세요. 비어 있는 요소에 `position: relative`를 지정하고 CSS 픽셀 기준으로 320 × 180 이상 확보하세요. 디렉터리 URL 끝에 슬래시를 붙여 `const stop = await playHarbor(element, new URL('/harbor/', location.href), new URL('./harbor.json', import.meta.url))`를 호출하세요. 클릭하면 포인터가 잠깁니다. 메뉴를 닫거나 창으로 돌아왔을 때 잠금이 풀려 있으면 다시 클릭하세요.
 - **Bevy** — 생성된 `bevy/` 디렉터리에서 `ASHFOX_REAL_EXPORT_DIR=/absolute/harbor cargo run --locked --features session --example session`을 실행하세요. 다른 시나리오 파일은 `ASHFOX_SCENARIO`로 지정합니다. 밤 장면을 보려면 `ASHFOX_STAGE=night`를 설정하거나 브라우저에서 네 번째 인수로 `'night'`를 전달하세요. Linux에서는 게임에서 Bevy의 `bevy_gilrs` 기능을 켜고 libudev 개발 패키지를 설치하거나 다른 백엔드로 Bevy 게임패드 이벤트를 보내세요. 화면에 쓸 언어를 지원하는 시스템 글꼴이 필요합니다.

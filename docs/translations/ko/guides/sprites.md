@@ -37,7 +37,7 @@ cp index.html dist/
 python3 -m http.server 8080 --directory dist
 ```
 
-Three.js는 `http://localhost:8080/`을 엽니다. Bevy는 다른 터미널에서 예제 디렉터리로 이동해 `cargo run --locked`를 실행합니다. `/?replay` 또는 `cargo run --locked -- --replay`로 `trace.json`에 기록된 8초간의 입력을 재생합니다. 입력 시점은 초당 24틱 단위이며 플레이어는 경과 시간(초)만큼 클립을 진행합니다.
+Three.js 예제를 실행하려면 브라우저에서 로컬 서버의 8080번 포트로 접속하세요. Bevy는 다른 터미널에서 예제 디렉터리로 이동해 `cargo run --locked`를 실행합니다. `/?replay` 또는 `cargo run --locked -- --replay`로 `trace.json`에 기록된 8초간의 입력을 재생합니다. 입력 시점은 초당 24틱 단위이며 플레이어는 경과 시간(초)만큼 클립을 진행합니다.
 
 게임에 적용하려면 최근접 필터를 쓰는 `game_assets` 팩을 내보내고 `ashfox build .ashfoxworkspace --sdk three,bevy`와 `ashfox check dist/build`를 차례로 실행합니다. 해당 내보내기의 `game-assets` 디렉터리 전체와 생성된 SDK를 설치합니다. `web.js`에서는 매니페스트 URL을 지정한 런타임에서 `loadSpriteAtlas()`를 호출하고 화면 메시를 장면에 추가합니다. `main.rs`에서는 Bevy 에셋 루트를 이 디렉터리로 지정하고 `AshfoxAssetsPlugin`을 추가한 다음 `manifest.json`을 `SpriteAtlas`로 불러옵니다. 화면 간에 아틀라스를 공유하고 게임을 종료할 때 화면, 텍스처와 핸들을 해제합니다.
 
