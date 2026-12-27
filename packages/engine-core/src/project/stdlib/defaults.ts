@@ -20,7 +20,7 @@ const requested: Readonly<Record<string, readonly Capability[]>> = {
   model: views,
   structure,
   sound: ['sound'],
-  vfx: ['vfx_textures'],
+  vfx: ['vfx_textures', 'look'],
   world: [...structure, 'ambient', 'ambience', 'fixtures', 'water', 'sound'],
 };
 
