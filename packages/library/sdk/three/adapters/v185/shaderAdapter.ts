@@ -246,7 +246,7 @@ const POM_SECTIONS = parseGlslSections(worldPomGlsl);
 // addition. Apply the sign after scaling to preserve the native rounding.
 const arrayShadowVertex = THREE.ShaderChunk.shadowmap_vertex.replace(
   /shadowWorldNormal \* ((?:directional|point)LightShadows\[ i \]\.shadowNormalBias)/gu,
-  'sign(shadowWorldNormal) * (abs(shadowWorldNormal) * $1)',
+  '(ashfoxAxisBias ? sign(shadowWorldNormal) * (abs(shadowWorldNormal) * $1) : shadowWorldNormal * $1)',
 );
 const SHADOW_BAKE_SECTIONS = parseGlslSections(worldShadowBakeGlsl);
 
@@ -306,13 +306,12 @@ export function patchThreeTerrainArrayShaderSource(
       .replace(
         '#include <beginnormal_vertex>',
         `#include <beginnormal_vertex>
-#ifndef ASHFOX_NATIVE_NORMAL
-objectNormal = ashfoxNormal(objectNormal);
-#endif`,
+objectNormal = ashfoxNormal(objectNormal);`,
       )
       .replace(
         '#include <shadowmap_vertex>',
         `#ifdef ASHFOX_INSTANCE_AXIS_BIAS
+bool ashfoxAxisBias = normal.x >= 8.0;
 ${arrayShadowVertex}
 #else
 #include <shadowmap_vertex>

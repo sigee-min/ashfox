@@ -155,13 +155,7 @@ class RegionalPrograms {
         const { material } = mesh;
         if (!(material instanceof THREE.MeshStandardMaterial)) return;
         if (!saved.has(material)) {
-          if (!material.defines?.ASHFOX_OPEN_AIR) {
-            // Resizing a furnished batch rebinds the atmosphere on the base
-            // material. Prepare that form before the GI hook is installed.
-            if (mesh.userData.ashfoxStillInstances && !material.defines?.ASHFOX_HAS_SKY_ACCESS)
-              batch.children.push(mesh);
-            return;
-          }
+          if (!material.defines?.ASHFOX_OPEN_AIR) return;
           saved.set(material, material.defines);
           material.defines = { ...material.defines };
           delete material.defines.ASHFOX_OPEN_AIR;

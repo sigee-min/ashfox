@@ -327,14 +327,15 @@ export class PostPipeline {
 
   /** Submit both target variants before polling either. No pass runs, no
    * history or motion state advances, and the real materials own the programs. */
-  compilePasses(target: THREE.WebGLRenderTarget) {
+  compilePasses(target: THREE.WebGLRenderTarget, exposure: boolean) {
     const { renderer, quadMesh, quadScene, quadCam, mats } = this;
-    const { composite, all } = mats;
+    const { composite, all, lumaInit, lumaDown, lumaAdapt } = mats;
+    const skip = exposure ? [composite] : [composite, lumaInit, lumaDown, lumaAdapt];
     const original = quadMesh.material;
     try {
       renderer.setRenderTarget(target);
       quadMesh.material = [
-        ...all.filter((mat) => mat !== composite),
+        ...all.filter((mat) => !skip.includes(mat)),
         ...this.motion.quadMaterials,
         ...this.screenLighting.quadMaterials,
       ];
@@ -360,8 +361,8 @@ export class PostPipeline {
       holder.traverse((mesh) => {
         if (!(mesh instanceof THREE.Mesh)) return;
         const variants: THREE.Material[] = [mesh.material].flat();
-        this.gbuffer.prepareVariants(mesh, variants);
-        this.motion.prepareVariants(mesh, variants);
+        if (isDynamicMotionMesh(mesh)) this.motion.prepareVariants(mesh, variants);
+        else this.gbuffer.prepareVariants(mesh, variants);
         originals.set(mesh, mesh.material);
         mesh.material = variants;
       });

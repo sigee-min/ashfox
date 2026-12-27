@@ -255,7 +255,7 @@ function anchorSkyProgram(
   const mesh = new THREE.Mesh(geometry, anchor);
   mesh.frustumCulled = false;
   const materials = renderer.compile(mesh, camera, targetScene);
-  if (slot === 'envSkyMat' || slot === 'lutMat') verifyWorldPrograms(renderer, materials);
+  if (slot === 'lutMat') verifyWorldPrograms(renderer, materials);
   if (graded) {
     // The post graph draws the same sky into a linear target, which is a program of its own.
     const linear = new THREE.WebGLRenderTarget(1, 1);
@@ -279,7 +279,7 @@ function bakeEnvSceneWithPool(
   const envSky = new THREE.Mesh(geometry, skyMat);
   envSky.scale.setScalar(10 / skyRadius);
   envScene.add(envSky);
-  // CubeCamera selects the linear target before invoking this private scene.
+  // Context restoration may have released the anchored program since attach.
   envScene.onBeforeRender = (drawing, scene, camera) => {
     anchorSkyProgram(
       drawing,
@@ -290,6 +290,8 @@ function bakeEnvSceneWithPool(
       scene,
       camera,
     );
+    const anchor = LIVE_SKY_BAKE_POOLS.get(drawing)?.envSkyMat;
+    if (anchor) verifyWorldPrograms(drawing, [anchor]);
   };
   fillSkyTable();
   const lease = acquireSkyEnvBaker(renderer);
@@ -340,6 +342,7 @@ function anchorCloudPrograms(
   const [bare, flat] = [new THREE.Scene(), new THREE.OrthographicCamera()];
   withRenderState(renderer, () => {
     renderer.setRenderTarget(into);
+    anchorSkyProgram(renderer, 'envSkyMat', geometry, uniforms, createSkyMaterial, bare, flat);
     anchorSkyProgram(renderer, 'rayMat', geometry, uniforms, createRayMaterial, bare, flat);
     anchorSkyProgram(renderer, 'blockMat', geometry, uniforms, createBlockMaterial, bare, flat);
   });
@@ -1852,6 +1855,9 @@ export function createAshfoxWorldAtmosphere(
       fog = null;
       clearEnvBake(true);
       skyLut.cancel();
+      anchorCloudPrograms(renderer, sky, skyMat.uniforms, (mesh, clouds) =>
+        options?.startSky?.(mesh, clouds, hemi),
+      );
       const { resolved: initial, schedule } = applyStage();
       if (readMeta()?.worldState) syncLightingSchedule(root, initial.stage, schedule);
       applyInitialWeather(initial, wetness, wetnessUniforms);
@@ -1859,9 +1865,6 @@ export function createAshfoxWorldAtmosphere(
       prepareMeshes(root);
       attached = true;
       if (enabled) applyEnabled();
-      anchorCloudPrograms(renderer, sky, skyMat.uniforms, (mesh, clouds) =>
-        options?.startSky?.(mesh, clouds, hemi),
-      );
     },
     prepareRoot: (root, meshes) => {
       if (attached) prepareMeshes(root, meshes);

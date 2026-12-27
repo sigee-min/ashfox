@@ -604,8 +604,6 @@ export class PostMotionPass {
         uForceReactive: { value: 0 },
       },
     });
-    const mTag = `ashfox_obj_motion_v1_${isSkinned}_${isInst}`;
-    motionMat.customProgramCacheKey = () => mTag;
     motionMat.onBeforeRender = (_renderer, _scene, _camera, _geometry, object) => {
       const binding = this.motionBindings.get(object);
       if (!binding) return;
@@ -639,8 +637,6 @@ export class PostMotionPass {
         uMap: { value: this.fallbackTex },
       },
     });
-    const iTag = `ashfox_obj_id_v1_${isSkinned}_${isInst}`;
-    idMat.customProgramCacheKey = () => iTag;
     const skin = crowdSkins.get(mesh);
     if (skin) {
       for (const proxy of [motionMat, idMat]) {
@@ -668,7 +664,7 @@ export class PostMotionPass {
   prepareVariants(mesh: THREE.Mesh, materials: THREE.Material[]) {
     const src = this.primaryMaterial(mesh);
     if (!src) return;
-    if (isDynamicMotionMesh(mesh)) materials.push(this.getOrCreateProxy(mesh, src).motionMat);
+    materials.push(this.getOrCreateProxy(mesh, src).motionMat);
   }
 
   /** The ID scene has neither the lights nor the fog of the world. */

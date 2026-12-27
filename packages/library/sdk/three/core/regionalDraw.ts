@@ -26,7 +26,7 @@ import {
 } from './regionalEmission';
 import { RegionalPoses, regionalPoses } from './post/motion';
 import { structureSpots } from './regionalCasters';
-import { bindLeafPalette, leafPalettes } from './regionalLeaves';
+import { bindInstanceProgram, bindLeafPalette, leafPalettes } from './regionalLeaves';
 import { PlacementLeaves, regionalBody } from './spatial/regional';
 import { ClusterDraw, type ClusterSource, type RegionalArchetypePart } from './regionalClusters';
 import { threeAdapter, type ThreeGltf } from './adapter';
@@ -115,15 +115,6 @@ const lit = (
 ): void => {
   for (const mesh of meshes) {
     mesh.castShadow = mesh.receiveShadow = true;
-    // Keep native free-form normals out of the axis transform. Even a pass-through
-    // branch can change the rounding of an instanced normal matrix on Metal.
-    if (
-      mesh instanceof THREE.InstancedMesh &&
-      mesh.geometry.attributes.normal?.itemSize === 3 &&
-      mesh.material instanceof THREE.MeshStandardMaterial &&
-      mesh.material.defines?.ASHFOX_ARCHETYPE_ARRAY !== undefined
-    )
-      mesh.material.defines = { ...mesh.material.defines, ASHFOX_NATIVE_NORMAL: 1 };
     if (outdoor) openAir(mesh, true);
   }
   deps.atmosphere()?.prepareRoot(holder, meshes);
@@ -953,6 +944,7 @@ class RegionalVisibility {
 
 function bindPart(mesh: THREE.InstancedMesh, part: RegionalArchetypePart) {
   if (part.leaves) bindLeafPalette(mesh, part.leaves, structureSpots, part.matrix);
+  else if (getArrayCutout(mesh.material as THREE.Material)) bindInstanceProgram(mesh);
   mesh.castShadow = part.castShadow;
   if (!part.castShadow) mesh.userData.ashfoxCastShadow = false;
 }

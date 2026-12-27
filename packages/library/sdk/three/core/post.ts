@@ -36,6 +36,12 @@ import {
 
 export type { PostFrameStats, PostRenderOptions } from './post/config';
 
+const usesAutoExposure = (tier: LookQualityTier, options?: PostRenderOptions) =>
+  POST_QUALITY_TIERS[tier].enabled &&
+  (options?.exposureMode === 'auto' ||
+    (options?.exposureMode !== 'manual' &&
+      (Boolean(options?.autoExposure) || Boolean(options?.passes?.autoExposure))));
+
 const prewarmObjectIds = new WeakMap<object, number>();
 let nextPrewarmObjectId = 1;
 const prewarmId = (value: object | undefined): number => {
@@ -477,22 +483,15 @@ export class AshfoxPostGraph {
         options?.worldKey !== undefined &&
         this.lastWorldKey !== options.worldKey);
     this.ensureTargets(width, height);
-    const [spec, camSpec, po] = [
-      POST_QUALITY_TIERS[this.tier],
-      TEMPORAL_CAMERA_TIERS[this.tier],
-      options?.passes,
-    ];
+    const spec = POST_QUALITY_TIERS[this.tier];
+    const camSpec = TEMPORAL_CAMERA_TIERS[this.tier];
     const useTaa = Boolean(
       spec.enabled &&
       camSpec.enabled &&
       !options?.transparent &&
       (options?.taa ?? passFlag(options, 'taa')),
     );
-    const useAutoExp =
-      spec.enabled &&
-      (options?.exposureMode === 'auto' ||
-        (options?.exposureMode !== 'manual' &&
-          (Boolean(options?.autoExposure) || Boolean(po?.autoExposure))));
+    const useAutoExp = usesAutoExposure(this.tier, options);
     const ae = resolveAutoExposureConfig(options?.autoExposure);
     const { frameReset, ssrReset, taaReset, resetMotion } = this.prepareFrameResets(
       spec.enabled,
@@ -751,10 +750,10 @@ export class AshfoxPostGraph {
     return this.pipe.targets.sceneLit ?? this.pipe.targets.scene!;
   }
 
-  private compilePasses(w: number, h: number) {
+  private compilePasses(w: number, h: number, exposure: boolean) {
     this.ensureTargets(w, h);
     const pending = withRenderPassState(this.renderer, () =>
-      this.pipe.compilePasses(this.warmTarget()),
+      this.pipe.compilePasses(this.warmTarget(), exposure),
     );
     this.passCompiles++;
     return pending.finally(() => {
@@ -829,8 +828,11 @@ export class AshfoxPostGraph {
     const baseKey = this.prewarmKey(scene, w, h);
     const tasks: Promise<void>[] = [];
     if ('isWebGLRenderer' in this.renderer) {
+      const exposure = usesAutoExposure(this.tier, options);
       tasks.push(
-        this.runPrewarmSlot(this.prewarmPasses, baseKey, ctxGen, () => this.compilePasses(w, h)),
+        this.runPrewarmSlot(this.prewarmPasses, baseKey + '|' + exposure, ctxGen, () =>
+          this.compilePasses(w, h, exposure),
+        ),
       );
     }
     if (sun?.prewarm) {

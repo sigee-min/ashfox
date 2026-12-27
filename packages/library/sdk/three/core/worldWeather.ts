@@ -529,6 +529,8 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
     if (prevShadowType === THREE.PCFSoftShadowMap) renderer.shadowMap.type = THREE.PCFShadowMap;
     let task: Promise<void>;
     try {
+      // Queue the isolated draw alongside the scene variant, before either is checked.
+      if (sceneRoot) renderer.compile(warmScene, warmCam);
       task = compileWorldPass(renderer, warmScene, warmCam, sceneRoot).then(
         () =>
           this.settleWeatherPrewarm(

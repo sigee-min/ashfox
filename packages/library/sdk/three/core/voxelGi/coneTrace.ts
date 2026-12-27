@@ -185,6 +185,17 @@ export class VoxelGiConeTracePass {
     this.packScene.add(new THREE.Mesh(this.quadGeo, this.packMat));
   }
 
+  /** Queue all three linear programs before the first brick needs a solve. */
+  warmup(): void {
+    withRenderState(this.renderer, () => this.compile());
+  }
+
+  private compile(): void {
+    this.renderer.setRenderTarget(this.packed2D);
+    for (const scene of [this.bounceScene, this.mipScene, this.packScene])
+      this.renderer.compile(scene, this.orthoCam);
+  }
+
   getPackedTexture(): THREE.Texture {
     return this.packed2D.texture;
   }
@@ -206,8 +217,6 @@ export class VoxelGiConeTracePass {
     for (let z = 0; z < depth; z += 1) {
       mat.uniforms.uSliceZ!.value = z;
       this.renderer.setRenderTarget(target, z);
-      if (z === 0 && !this.renderer.properties.has(mat))
-        verifyWorldPrograms(this.renderer, this.renderer.compile(scene, this.orthoCam));
       this.renderer.render(scene, this.orthoCam);
     }
   }
@@ -226,6 +235,8 @@ export class VoxelGiConeTracePass {
   }
 
   private executeSolve(params: ConeTraceSolveParams): void {
+    if (!this.renderer.properties.has(this.packMat)) this.compile();
+    verifyWorldPrograms(this.renderer, [this.bounceMat, this.mipMat, this.packMat]);
     this.renderer.autoClear = false;
     this.bounceMat.uniforms.uConeSteps!.value = params.coneSteps;
     this.packMat.uniforms.uConeSteps!.value = params.coneSteps;
@@ -257,8 +268,6 @@ export class VoxelGiConeTracePass {
     this.packMat.uniforms.uOriginBrick!.value.set(origin[0], origin[1], origin[2]);
     this.packMat.uniforms.uEnableGather!.value = params.bounces >= 1 ? 1 : 0;
     this.renderer.setRenderTarget(this.packed2D);
-    if (!this.renderer.properties.has(this.packMat))
-      verifyWorldPrograms(this.renderer, this.renderer.compile(this.packScene, this.orthoCam));
     this.renderer.render(this.packScene, this.orthoCam);
   }
 
