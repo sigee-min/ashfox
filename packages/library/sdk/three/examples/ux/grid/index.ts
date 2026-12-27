@@ -1,4 +1,4 @@
-import { createUxSession, stepUxSession, uxMutation } from '../../../../spec/ux/session';
+import { createUxSession, stepUxSession, uxMutation } from '../../spec/ux/session';
 import type {
   UxControl,
   UxEndpoint,
@@ -6,7 +6,7 @@ import type {
   UxFrame,
   UxSession,
   UxStep,
-} from '../../../../spec/ux/contract';
+} from '../../spec/ux/contract';
 
 export type GridIntent =
   'primary' | 'secondary' | 'quick' | 'cancel' | { number: number } | { wheel: number };

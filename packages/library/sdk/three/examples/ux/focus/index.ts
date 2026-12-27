@@ -1,4 +1,4 @@
-import type { UxEvent } from '../../../../spec/ux/contract';
+import type { UxEvent } from '../../spec/ux/contract';
 import type { PlayerInput } from '../../gameplay/view/input';
 
 const focusRanks = { hud: 1, modal: 2, radial: 3, text: 4, pause: 5 };

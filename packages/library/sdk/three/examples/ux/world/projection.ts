@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import type { UxViewport } from '../../../../spec/ux/contract';
-import type { SpatialPoint } from '../../../../spec/spatial';
+import type { UxViewport } from '../../spec/ux/contract';
+import type { SpatialPoint } from '../../../adapters/v185';
 
 export interface WorldAnchor {
   /** Stable per generation. */

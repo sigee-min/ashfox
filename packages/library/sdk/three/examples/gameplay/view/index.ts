@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { CAMERA_LENS_LIMITS } from '../../../../spec/camera';
-import type { ViewFrame, ViewLimits } from '../../../../spec/gameplay/view';
-import type { SpatialWorld } from '../../spatial/world';
+import { CAMERA_LENS_LIMITS } from '../../../adapters/v185';
+import type { ViewFrame, ViewLimits } from '../../spec/gameplay/view';
+import type { SpatialWorld } from '../../../adapters/v185';
 
 type ViewSpace = Pick<SpatialWorld, 'query'>;
 const viewClamp = THREE.MathUtils.clamp;

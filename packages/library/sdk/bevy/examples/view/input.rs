@@ -109,7 +109,6 @@ impl PlayerInput {
     pub fn take(&mut self, action: &str) -> f64 {
         self.deltas.remove(action).unwrap_or_default()
     }
-    #[cfg(feature = "client")]
     fn motion(&mut self, control: &str, value: f32) {
         if let Some((b, _)) = self.bindings.get(control) {
             if value != 0. {
@@ -120,7 +119,6 @@ impl PlayerInput {
     }
 }
 
-#[cfg(feature = "client")]
 mod devices {
     use super::*;
     use bevy::{
@@ -196,5 +194,4 @@ mod devices {
         }
     }
 }
-#[cfg(feature = "client")]
 pub use devices::PlayerInputPlugin;

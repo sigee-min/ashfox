@@ -1,8 +1,8 @@
 import { createSlotGrid, stepSlotGrid } from '../grid';
 import type { GridFrame, GridSlot, SlotGrid } from '../grid';
 import type { InputFocus, FocusRoute } from '../focus';
-import { createUxSession, stepUxSession, uxMutation } from '../../../../spec/ux/session';
-import type { UxResource, UxResult, UxSession, UxEndpoint } from '../../../../spec/ux/contract';
+import { createUxSession, stepUxSession, uxMutation } from '../../spec/ux/session';
+import type { UxResource, UxResult, UxSession, UxEndpoint } from '../../spec/ux/contract';
 
 export interface RadialSector {
   readonly action: string;

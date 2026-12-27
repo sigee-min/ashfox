@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import type { SpatialPoint } from '../../../../spec/spatial';
+import type { SpatialPoint } from '../../../adapters/v185';
 import type {
   InteractionCommand,
   InteractionFocus,
   InteractionResult,
   InteractionStep,
-} from '../../../../spec/gameplay/interact';
-import type { Interactions } from '../../gameplay/interact';
+} from '../../../adapters/v185';
+import type { Interactions } from '../../../adapters/v185';
 import type { InputFocus } from '../focus';
 
 /** Grid cell at the centre of the local bottom face. Supply the host's

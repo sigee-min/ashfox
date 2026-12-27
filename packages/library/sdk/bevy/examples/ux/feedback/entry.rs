@@ -144,7 +144,6 @@ impl TextEntry {
     }
     /// Forward Bevy's ordered winit IME events. Hold composition through the
     /// current input batch so the confirming Enter cannot submit.
-    #[cfg(feature = "client")]
     pub fn ime(&mut self, f: &mut InputFocus, event: &bevy::window::Ime) {
         use bevy::window::Ime;
         if !self.active(f) {

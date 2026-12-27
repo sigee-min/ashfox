@@ -1,4 +1,4 @@
-import type { SpatialPoint } from '../spatial';
+import type { SpatialPoint } from '../../../adapters/v185';
 
 /** First context wins per control. Codes use KeyboardEvent.code, Mouse0..2,
  * MouseX/Y, Wheel, PadSouth, PadLeftStickX etc. Positive stick Y points up. */

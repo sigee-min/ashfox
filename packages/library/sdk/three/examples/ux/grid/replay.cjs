@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const traces = require('../../../../bevy/src/ux/grid/traces.json');
+const traces = require('../../../../bevy/examples/ux/grid/traces.json');
 
 module.exports = function replayGrid({ createSlotGrid, stepSlotGrid }) {
   let grid = createSlotGrid('grid');

@@ -59,15 +59,12 @@ const THREE_SPEC_MODULES: readonly string[] = [
   'gameManifest.ts',
   'impact.ts',
   'spriteAtlas.ts',
-  'ux/contract.ts',
-  'ux/session.ts',
   'regionalIndex.ts',
   'streaming/index.ts',
   'regionalMovement.ts',
   'spatial.ts',
   'acoustics.ts',
   'gameplay/control.ts',
-  'gameplay/view.ts',
   'gameplay/entities.ts',
   'gameplay/feedback.ts',
   'gameplay/combat.ts',
@@ -123,13 +120,6 @@ const THREE_CORE_MODULES: readonly string[] = [
   'hotReload.ts',
   'spritePlayback.ts',
   'sprite.ts',
-  'ux/feedback/index.ts',
-  'ux/feedback/entry.ts',
-  'ux/focus/index.ts',
-  'ux/grid/index.ts',
-  'ux/workflows/index.ts',
-  'ux/world/index.ts',
-  'ux/world/projection.ts',
   'vfx.ts',
   'travel.ts',
   'actor.ts',
@@ -200,8 +190,6 @@ const THREE_CORE_MODULES: readonly string[] = [
   'spatial/tree.ts',
   'spatial/world.ts',
   'gameplay/control/index.ts',
-  'gameplay/view/input.ts',
-  'gameplay/view/index.ts',
   'gameplay/entities/index.ts',
   'gameplay/feedback/index.ts',
   'gameplay/combat/geometry.ts',
@@ -495,17 +483,19 @@ export const emitThreeSdk = (options?: SdkGenerationOptions): readonly Generated
   const content = sections.filter((section) => section.length > 0).join('\n\n') + '\n';
   return Object.freeze([
     Object.freeze({ target: 'three', fileName: 'ashfox-three.ts', content }),
-    Object.freeze({
-      target: 'three',
-      fileName: 'session.ts',
-      content: readEmbeddedSource('three/examples/session.ts').replace(
-        '../adapters/v185',
-        './ashfox-three',
+    ...Object.keys(library)
+      .filter((key) => key.startsWith('three/examples/') && key.endsWith('.ts'))
+      .sort()
+      .map((key) =>
+        Object.freeze({
+          target: 'three' as const,
+          fileName: key.slice('three/'.length),
+          content: readEmbeddedSource(key).replaceAll('adapters/v185', 'ashfox-three'),
+        }),
       ),
-    }),
     Object.freeze({
       target: 'three',
-      fileName: 'harbor.json',
+      fileName: 'examples/harbor.json',
       content: readEmbeddedSource('bevy/examples/harbor.json'),
     }),
   ]);

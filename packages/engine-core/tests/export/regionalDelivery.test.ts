@@ -1,3 +1,13 @@
+import { GameplayView } from '../../../library/sdk/three/examples/gameplay/view';
+import { InputFocus } from '../../../library/sdk/three/examples/ux/focus';
+import { type GridFrame } from '../../../library/sdk/three/examples/ux/grid';
+import { PlayerInput } from '../../../library/sdk/three/examples/gameplay/view/input';
+import { Feedback } from '../../../library/sdk/three/examples/ux/feedback';
+import {
+  ContainerPair,
+  CraftQueue,
+  HoldSelector,
+} from '../../../library/sdk/three/examples/ux/workflows';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { getEventListeners } from 'node:events';
@@ -29,7 +39,6 @@ import {
   CapsuleMotor,
   Combat,
   EntitySimulation,
-  GameplayView,
   Interactions,
   Navigation,
   NavigationCrowd,
@@ -37,13 +46,6 @@ import {
   Mounts,
   type MountBody,
   type MountPort,
-  PlayerInput,
-  InputFocus,
-  HoldSelector,
-  ContainerPair,
-  type GridFrame,
-  CraftQueue,
-  Feedback,
 } from '../../../library/sdk/three/adapters/v185';
 import { SpatialWorld } from '../../../library/sdk/three/core/spatial/world';
 import { RegionalSpatial } from '../../../library/sdk/three/core/spatial/regional';

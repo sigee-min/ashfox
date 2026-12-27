@@ -1,7 +1,7 @@
 //! Presentation cameras and device-independent player input.
 mod input;
 use super::SpatialReader;
-use ashfox_bevy_foundation::regional::spatial::{Layer, Path, Probe, SpatialQuery};
+use ashfox_bevy::foundation::regional::spatial::{Layer, Path, Probe, SpatialQuery};
 use bevy::{
     math::{DVec2, DVec3 as V},
     prelude::*,
@@ -77,7 +77,6 @@ pub struct ViewPose {
     /// Overhead with something solid above the owner. Fade or cut it away.
     pub occluded: bool,
 }
-#[cfg(feature = "client")]
 impl ViewPose {
     /// Apply once to an unparented camera in Update, before transform propagation.
     pub fn apply(

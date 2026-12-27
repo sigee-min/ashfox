@@ -90,9 +90,7 @@ pub struct InputFocus {
     pub composing: bool,
     /// Feed into the existing view.
     pub aiming: bool,
-    #[cfg(feature = "client")]
     saved: Option<bevy::prelude::Vec2>,
-    #[cfg(feature = "client")]
     grabbed: bool,
 }
 impl InputFocus {
@@ -112,9 +110,7 @@ impl InputFocus {
             fence: false,
             composing: false,
             aiming: false,
-            #[cfg(feature = "client")]
             saved: None,
-            #[cfg(feature = "client")]
             grabbed: false,
         }
     }
@@ -358,7 +354,6 @@ impl InputFocus {
         })
     }
     /// Call after routing and on disposal. Resume from focus loss explicitly.
-    #[cfg(feature = "client")]
     pub fn sync_cursor(
         &mut self,
         window: &mut bevy::window::Window,

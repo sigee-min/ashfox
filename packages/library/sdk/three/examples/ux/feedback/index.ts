@@ -1,4 +1,4 @@
-import type { UxViewport } from '../../../../spec/ux/contract';
+import type { UxViewport } from '../../spec/ux/contract';
 
 export interface FeedbackStatus {
   readonly id: string;

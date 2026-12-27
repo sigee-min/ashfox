@@ -1,4 +1,4 @@
-//! Harbor trading post. Run with --features session and ASHFOX_REAL_EXPORT_DIR set.
+//! Harbor trading post. Run with --manifest-path examples/Cargo.toml and ASHFOX_REAL_EXPORT_DIR set.
 use ashfox_bevy::{
     foundation::{
         assets::game::sprite::{SpriteDraw, SpriteView},
@@ -7,18 +7,10 @@ use ashfox_bevy::{
             spatial::{Path, Probe, SpatialAllowance, SpatialQuery, SpatialScratch, SpatialWorld},
         },
     },
-    ux::{
-        feedback::*,
-        focus::*,
-        grid::{
-            self, Command, Event as Edge, Operation, Phase, Receipt, Request, Status, Transaction,
-            Viewport,
-        },
-        workflows::*,
-        world::*,
-    },
     *,
 };
+pub mod ux;
+pub mod view;
 use bevy::{
     input::keyboard::KeyboardInput,
     math::DVec3 as V,
@@ -32,6 +24,17 @@ use std::{
     collections::{BTreeMap, VecDeque},
     env,
 };
+use ux::{
+    feedback::*,
+    focus::*,
+    grid::{
+        self, Command, Event as Edge, Operation, Phase, Receipt, Request, Status, Transaction,
+        Viewport,
+    },
+    workflows::*,
+    world::*,
+};
+use view::*;
 
 type Hint = (String, String, i32, i32, i32);
 

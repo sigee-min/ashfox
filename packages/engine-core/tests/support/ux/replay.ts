@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
-import { createUxSession, stepUxSession } from '../../../../library/sdk/spec/ux/session';
-import type { UxFrame } from '../../../../library/sdk/spec/ux/contract';
+import {
+  createUxSession,
+  stepUxSession,
+} from '../../../../library/sdk/three/examples/spec/ux/session';
+import type { UxFrame } from '../../../../library/sdk/three/examples/spec/ux/contract';
 import traces from './traces.json';
 
 export function replayUx(create = createUxSession, step = stepUxSession) {

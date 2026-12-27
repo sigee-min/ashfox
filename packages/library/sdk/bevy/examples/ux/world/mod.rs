@@ -29,7 +29,6 @@ pub struct WorldPlacement {
 }
 /// Spawn the real mesh in block units with a shared translucent material
 /// for the verdict. No spatial instance, gameplay handle or shadow pass.
-#[cfg(feature = "client")]
 pub fn placement_ghost(
     mesh: bevy::prelude::Handle<bevy::prelude::Mesh>,
     material: bevy::prelude::Handle<bevy::prelude::StandardMaterial>,
@@ -46,7 +45,6 @@ pub fn placement_ghost(
 }
 
 /// Align a model root to the same grid pivot as a single-mesh preview.
-#[cfg(feature = "client")]
 pub fn placement_pose(proposal: WorldPlacement, block_meters: f32) -> bevy::prelude::Transform {
     use bevy::prelude::*;
     let [x, y, z] = proposal.cell;

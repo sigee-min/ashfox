@@ -1,4 +1,4 @@
-import type { PlayerBinding, PlayerEdge } from '../../../../spec/gameplay/view';
+import type { PlayerBinding, PlayerEdge } from '../../spec/gameplay/view';
 
 const playerPadButtons = [
   'South',
