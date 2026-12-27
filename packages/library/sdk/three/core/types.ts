@@ -319,6 +319,13 @@ export interface AshfoxInstancedGroup {
 }
 
 interface AshfoxCrowdPlayOptions {
+  /** Choose once from the requested action followed by these alternatives. */
+  readonly variants?: readonly string[];
+  readonly seed?: number;
+  readonly travel?: AshfoxPlayOptions['travel'];
+  readonly mask?: AshfoxPlayOptions['mask'];
+  readonly requires?: readonly ('grip' | 'contacts' | 'masks')[];
+
   readonly loop?: boolean;
   readonly phase?: number;
   readonly speed?: number;
@@ -330,6 +337,9 @@ export type AshfoxEntityWorld = Pick<
 >;
 
 export interface AshfoxCrowdOptions {
+  /** Maximum simultaneously mounted individual players. */
+  readonly individualCapacity?: number;
+  readonly onCue?: (index: number, event: AshfoxCueEvent) => void;
   readonly world: AshfoxEntityWorld;
   readonly parent?: THREE.Object3D;
   readonly defaultClip?: string;
@@ -337,6 +347,21 @@ export interface AshfoxCrowdOptions {
 }
 
 export interface AshfoxCrowdHandle {
+  /** Mount a player at the current sample. The crowd retains ownership of the clock. */
+  promote(
+    index: number,
+  ): Pick<
+    AshfoxActor,
+    'root' | 'getAnchor' | 'equip' | 'unequip' | 'getLayerState' | 'setAim' | 'setReaction'
+  >;
+  demote(index: number): boolean;
+  remove(index: number): void;
+  playback(index: number):
+    | (Pick<AshfoxActorLayerState, 'clip' | 'cycle' | 'time' | 'timeScale'> & {
+        readonly seed: number;
+        readonly individual: boolean;
+      })
+    | undefined;
   readonly id: string;
   readonly root: THREE.Group;
   readonly meshes: readonly THREE.InstancedMesh[];

@@ -12,7 +12,7 @@ pub struct LocalTravel {
 }
 
 impl LocalTravel {
-    fn compose(self, b: Self) -> Self {
+    pub(super) fn compose(self, b: Self) -> Self {
         let (s, c) = self.radians.sin_cos();
         let d = b.translation;
         Self {
