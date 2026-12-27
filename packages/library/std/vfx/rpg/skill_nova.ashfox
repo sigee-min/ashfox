@@ -37,7 +37,7 @@ module skill_nova {
     style = column;
     seed = seed;
     color = core;
-    texture slash_streak { bristles = 45%; seed = seed; posterize = 4; }
+    texture cut_edge { bristles = 45%; seed = seed; }
     dissolve directional_wipe { edge_glow = core; seed = seed; }
     scale = 0.7 -> 1.15 ease_out -> 0;
     alpha = 0.8 -> 1.0 snap -> 0;
@@ -50,7 +50,7 @@ module skill_nova {
     radius = radius;
     subdiv = 1;
     color = core;
-    texture radial_flare { spikes = 8; seed = seed + 3; posterize = 4; }
+    texture facet_flare { spikes = 8; seed = seed + 3; }
     dissolve radial_noise { edge_glow = core; seed = seed + 3; }
     scale = 0.25 -> 1.2 ease_out -> 0;
     alpha = 0.9 -> 1.0 snap -> 0;
@@ -133,7 +133,7 @@ module skill_nova {
       style = column;
       seed = seed;
       color = core;
-      texture slash_streak { bristles = 45%; seed = seed; posterize = 4; }
+      texture cut_edge { bristles = 45%; seed = seed; }
       dissolve directional_wipe { edge_glow = core; seed = seed; }
       scale = 0.7 -> 1.15 ease_out -> 0;
       alpha = 0.8 -> 1.0 snap -> 0;
@@ -145,7 +145,7 @@ module skill_nova {
       radius = radius;
       subdiv = 1;
       color = core;
-      texture radial_flare { spikes = 8; seed = seed + 3; posterize = 4; }
+      texture facet_flare { spikes = 8; seed = seed + 3; }
       dissolve radial_noise { edge_glow = core; seed = seed + 3; }
       scale = 0.25 -> 1.2 ease_out -> 0;
       alpha = 0.9 -> 1.0 snap -> 0;

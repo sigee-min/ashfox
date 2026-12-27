@@ -30,7 +30,7 @@ module heal_beam {
     style = column;
     seed = seed;
     color = core;
-    texture slash_streak { bristles = 40%; seed = seed; posterize = 4; }
+    texture cut_edge { bristles = 40%; seed = seed; }
     dissolve directional_wipe { edge_glow = core; seed = seed; }
     scale = 0.5 -> 1.15 ease_out -> 0;
     alpha = 0.35 -> 1.0 -> 0;
@@ -78,7 +78,7 @@ module heal_beam {
       style = column;
       seed = seed;
       color = core;
-      texture slash_streak { bristles = 40%; seed = seed; posterize = 4; }
+      texture cut_edge { bristles = 40%; seed = seed; }
       dissolve directional_wipe { edge_glow = core; seed = seed; }
       scale = 0.5 -> 1.15 ease_out -> 0;
       alpha = 0.35 -> 1.0 -> 0;

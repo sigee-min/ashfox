@@ -1,5 +1,65 @@
 ashfox 1
 module textures {
+  // Solid colour islands keep a narrow strike legible at a distance.
+  export resource contact_star : texture {
+    // Repeat each logical pixel so filtering crosses only its outermost samples.
+    params { center = 0.1; }
+    x = quantize(abs(u - 0.5) * 2, 8);
+    y = quantize(abs(v - 0.5) * 2, 8);
+    cross = max(x, y) + 4 * min(x, y);
+    diagonal = max(x, y) + 3 * abs(x - y);
+    rays = min(cross, diagonal + 0.46);
+    color = select(x + y < center, core, select(rays < 0.72, mid, edge));
+    alpha = select(rays < 0.92, 1, 0);
+  }
+
+  export resource facet_flare : texture {
+    params { spikes = 8; }
+    dx = u - 0.5;
+    dy = v - 0.5;
+    ray = pow(abs(cos(atan2(dy, dx) * spikes * 0.5)), 6);
+    extent = 0.18 + 0.26 * ray + 0.04 * noise(u * 8, v * 8, seed);
+    tone = hypot(dx, dy) / extent;
+    color = select(tone < 0.42, core, select(tone < 0.78, mid, edge));
+    alpha = select(tone < 0.78, 1, select(tone < 1, 0.6, 0));
+  }
+
+  export resource cut_edge : texture {
+    params { bristles = 24%; steps = 1; }
+    x = quantize(abs(2 * u - 1), steps);
+    y = quantize(abs(2 * v - 1), steps);
+    tooth = noise(u * 13, v * 2, seed);
+    ink = 1 - x - y + tooth * bristles;
+    color = select(ink > 0.62, core, select(ink > 0.28, mid, edge));
+    alpha = select(ink > 0.12, 1, 0);
+  }
+
+  export resource fracture : texture {
+    params { facets = 2; }
+    grain = noise(u * facets, v * facets, seed);
+    color = select(grain > 0.46, core, mid);
+    alpha = 1;
+  }
+
+  export resource pressure_front : texture {
+    params { blocks = 32; }
+    x = 2 * u - 1;
+    y = 2 * v - 1;
+    d = abs(hypot(x, y) - 0.65);
+    chip = noise(x * 6, y * 6, seed);
+    // Equal angular cells, with seeded offsets that leave a gap between neighbours.
+    phase = blocks * atan2(y, x) + 1.2 * (chip - 0.5);
+    color = select(d < 0.024, core, select(chip > 0.45, mid, edge));
+    alpha = select(d < 0.052, select(cos(phase) > -0.4, 1, 0), 0);
+  }
+
+  export resource grit_cloud : texture {
+    params { density = 0.32; }
+    grain = noise(u * 3, v * 3, seed);
+    color = select(grain > 0.45, core, mid);
+    alpha = select(grain > 0.66, density, select(grain > 0.3, 0.18, 0.07));
+  }
+
   // Brush streak that tapers from its head toward the tail; u runs along the stroke.
   export resource slash_streak : texture {
     params { bristles = 60%; posterize = 0; }

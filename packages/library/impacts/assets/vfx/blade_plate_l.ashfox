@@ -1,0 +1,6 @@
+ashfox 1
+vfx blade_plate_l {
+  import "std/vfx/melee/slash" as strike;
+  import "std/vfx/impact/contact" as surface;
+  use strike.MeleeSlash { palette = surface.Plate; energy = 0.68; count = 4; seed = 179; }
+}

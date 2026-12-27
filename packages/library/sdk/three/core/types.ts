@@ -186,6 +186,7 @@ export interface AshfoxManifestAsset {
   readonly vfxSpec?: string;
   readonly loop?: 'once' | 'loop';
   readonly durationSeconds?: number;
+  readonly markStartSeconds?: number;
   readonly codec?: 'wav' | 'ogg';
   readonly variants?: readonly AshfoxSoundVariant[];
   readonly colliders?: AshfoxColliderSet;

@@ -51,7 +51,7 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 - `runtime.update(dt, cameraOrPos?)`는 거리 기반 LOD 스로틀링으로 애니메이션 믹서를 갱신하면서 큐 타이머는 항상 실제 `dt`로 진행합니다.
 - `runtime.createCrowd(id, maxCount, { world })`는 베이크된 `<name>.bat.bin`과 `<name>.bat.json` 군중(`settings { crowd = true; }`)을 메시당 하나의 GPU 인스턴스 배치로 렌더링하며 `play(index, clip, ...)`와 `setInstanceColor(index, r, g, b)`를 지원합니다.
 - 검을 한 번 휘두를 때 잔상을 남기려면 `spawnVfx`의 세 번째 인수에 `blade: { tip, heel, color, cut: 0 }`을 지정합니다. `tip`과 `heel`에는 검 끝과 뿌리의 움직임을 따라가는 소켓 객체를, `color`에는 선형 색 공간의 Three.js 색상을 전달합니다. 재생 위치를 옮기거나 포즈가 갑자기 바뀌거나 순간이동할 때마다 `cut`을 1씩 늘립니다. Bevy는 변환 전파가 끝나면 `AshfoxEffect.blade = Some((tip, heel))`, `blade_color`, `cut`을 읽습니다. 화면 밖에서도 최근 0.1초 동안의 검 궤적을 기록합니다.
-- 충돌 자국을 남기려면 월드 공간에 효과를 고정하고 접촉점 앵커, 표면 바깥쪽을 향하는 축 방향 법선, `receiver: { object, min, max }`(Bevy에서는 `Some((entity, min, max))`)을 전달합니다. 충돌한 블록의 노출된 면을 벗어나지 않도록 경계 상자를 월드 좌표로 지정합니다. 면을 교체할 때는 기존 소유 객체를 무효화합니다. 자국은 면 안에 온전히 들어가는 1/16블록 크기의 픽셀만 표시하며 효과가 끝나면 사라집니다. 깊이 검사를 거치며 퍼지는 파동에는 `ring` 레이어를 사용합니다.
+- 충돌 자국을 남기려면 월드 공간에 효과를 고정하고 접촉점 앵커, 표면 바깥쪽을 향하는 축 방향 법선, `receiver: { object, min, max }`(Bevy에서는 `Some((entity, min, max))`)을 전달합니다. 충돌한 블록의 노출된 면을 벗어나지 않도록 경계 상자를 월드 좌표로 지정합니다. 면을 교체할 때는 기존 소유 객체를 무효화합니다. 자국은 면 안에 온전히 들어가는 1/16블록 크기의 픽셀만 표시합니다. 마지막 섬광이 끝나면 자국이 나타나며, 섬광이 없으면 즉시 나타납니다. 자국은 나타난 시점부터 효과의 재생 시간만큼 유지되고 마지막 3분의 1 동안 서서히 사라집니다. 깊이 검사를 거치며 퍼지는 파동에는 `ring` 레이어를 사용합니다.
 - `runtime.spawnVfx(id, anchor)`는 `kind: "vfx"` 항목을 찾아 `stop()`이 있는 핸들을 반환합니다.
 
 ### Bevy 0.20.1

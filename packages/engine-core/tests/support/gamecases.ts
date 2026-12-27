@@ -128,6 +128,7 @@ export const VALID: Doc = {
       model: 'fx/spark.glb',
       vfxSpec: 'fx/spark.vfx.json',
       loop: 'once',
+      markStartSeconds: 0,
       durationSeconds: 1,
     },
     {

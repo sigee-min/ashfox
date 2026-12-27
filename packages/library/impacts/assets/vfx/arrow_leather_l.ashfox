@@ -1,0 +1,6 @@
+ashfox 1
+vfx arrow_leather_l {
+  import "std/vfx/weapon/arrow_streak" as strike;
+  import "std/vfx/impact/contact" as surface;
+  use strike.ArrowImpact { palette = surface.Leather; energy = 0.54; count = 2; seed = 619; }
+}

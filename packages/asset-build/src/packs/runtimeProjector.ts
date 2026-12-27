@@ -145,15 +145,36 @@ export const readCatalogVfxSpec = (
   sourceId: string,
   specPath: string | undefined,
   readBytes: (path: string) => Uint8Array | undefined,
-): { readonly loop: 'once' | 'loop'; readonly durationSeconds: number } | undefined => {
+):
+  | {
+      readonly loop: 'once' | 'loop';
+      readonly durationSeconds: number;
+      readonly markStartSeconds: number;
+    }
+  | undefined => {
   if (!specPath) return undefined;
   const bytes = readBytes(specPath);
   if (!bytes) return undefined;
-  const spec = JSON.parse(decodeUtf8(bytes)) as { loop?: unknown; durationSeconds?: unknown };
-  if ((spec.loop !== 'once' && spec.loop !== 'loop') || typeof spec.durationSeconds !== 'number') {
-    throw new BuildFailure('pack.source', `${sourceId}: VFX spec lacks loop or durationSeconds`);
+  const spec = JSON.parse(decodeUtf8(bytes)) as {
+    loop?: unknown;
+    durationSeconds?: unknown;
+    markStartSeconds?: unknown;
+  };
+  if (
+    (spec.loop !== 'once' && spec.loop !== 'loop') ||
+    typeof spec.durationSeconds !== 'number' ||
+    typeof spec.markStartSeconds !== 'number'
+  ) {
+    throw new BuildFailure(
+      'pack.source',
+      `${sourceId}: VFX spec lacks loop, durationSeconds or markStartSeconds`,
+    );
   }
-  return { loop: spec.loop, durationSeconds: spec.durationSeconds };
+  return {
+    loop: spec.loop,
+    durationSeconds: spec.durationSeconds,
+    markStartSeconds: spec.markStartSeconds,
+  };
 };
 
 export const planSoundVariantCodec = (

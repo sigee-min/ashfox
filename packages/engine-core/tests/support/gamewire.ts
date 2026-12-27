@@ -19,7 +19,12 @@ export interface RuntimeManifestFixture {
  */
 const KIND_WIRE_DEFAULTS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
   model: { coordinateSystem: 'gltf2', unitsPerMeter: 1, clips: [], requiredExtensions: [] },
-  vfx: { coordinateSystem: 'gltf2', requiredExtensions: [], vfxSpec: 'fixture.vfx.json' },
+  vfx: {
+    markStartSeconds: 0,
+    coordinateSystem: 'gltf2',
+    requiredExtensions: [],
+    vfxSpec: 'fixture.vfx.json',
+  },
   sprite: {},
   sound: {},
   structure: {},

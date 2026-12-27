@@ -37,7 +37,7 @@ module level_up {
     style = column;
     seed = seed;
     color = core;
-    texture slash_streak { bristles = 42%; seed = seed; posterize = 4; }
+    texture cut_edge { bristles = 42%; seed = seed; }
     dissolve directional_wipe { edge_glow = core; seed = seed; }
     scale = 0.5 -> 1.15 ease_out -> 0;
     alpha = 0.4 -> 1.0 -> 0;
@@ -87,7 +87,7 @@ module level_up {
       style = column;
       seed = seed;
       color = core;
-      texture slash_streak { bristles = 42%; seed = seed; posterize = 4; }
+      texture cut_edge { bristles = 42%; seed = seed; }
       dissolve directional_wipe { edge_glow = core; seed = seed; }
       scale = 0.5 -> 1.15 ease_out -> 0;
       alpha = 0.4 -> 1.0 -> 0;

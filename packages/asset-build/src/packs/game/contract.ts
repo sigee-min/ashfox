@@ -66,6 +66,7 @@ export type RuntimeAsset = RuntimeAssetBase &
         /** Copied from the compiled `.vfx.json`: `loop` stays alive until stopped, `once` retires at durationSeconds. */
         loop: 'once' | 'loop';
         durationSeconds: number;
+        markStartSeconds: number;
       }>
     | Readonly<{
         kind: 'world';

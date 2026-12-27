@@ -29,6 +29,7 @@ export interface VfxRuntimeSpec {
   readonly kind: typeof VFX_KIND;
   readonly name: string;
   readonly durationSeconds: number;
+  readonly markStartSeconds: number;
   readonly fps: number;
   readonly loop: 'once' | 'loop';
   readonly palette: {
@@ -73,6 +74,10 @@ export const emitVfxRuntimeSpec = (compiled: CompiledVfx): VfxRuntimeSpec => {
     kind: compiled.kind,
     name: compiled.name,
     durationSeconds: compiled.durationSeconds,
+    markStartSeconds: compiled.elements.reduce(
+      (end, el) => (el.mesh.kind === 'flash' ? Math.max(end, el.endTime) : end),
+      0,
+    ),
     fps: compiled.fps,
     loop: compiled.loop,
     palette: {

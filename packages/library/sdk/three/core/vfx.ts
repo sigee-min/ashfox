@@ -494,25 +494,25 @@ function impactStroke(scene: THREE.Scene, point: THREE.Vector3, spawn: AshfoxVfx
   if (!face && !blade) return;
   const sweep = blade && bladeSweep(scene, blade, spawn.intensity ?? 1);
   return {
+    hasReceiver: !!face,
     cost: (blade ? trailSteps : 0) + (face?.pixels.length ?? 0),
-    draw(t: number, duration: number, quad: ReturnType<typeof impactBatch>['quad']) {
-      const fade = Math.min(1, 3 * (1 - t / duration));
-      if (face) {
-        face.object.updateWorldMatrix(true, false);
-        if (!attached(scene, face.object) || !face.matrix.equals(face.object.matrixWorld))
-          face.pixels.length = 0;
-        for (const [i, p] of face.pixels.entries())
-          quad(
-            p[0]!,
-            p[1]!,
-            p[2]!,
-            p[3]!,
-            scarTint,
-            fade * (i < 5 ? 0.88 : 0.62),
-            fade * (i < 5 ? 0.88 : 0.62),
-          );
+    draw(
+      t: number,
+      duration: number,
+      markStart: number,
+      quad: ReturnType<typeof impactBatch>['quad'],
+    ) {
+      if (t < duration) sweep?.draw(t, Math.min(1, 3 * (1 - t / duration)), quad);
+      if (!face) return;
+      face.object.updateWorldMatrix(true, false);
+      if (!attached(scene, face.object) || !face.matrix.equals(face.object.matrixWorld))
+        face.pixels.length = 0;
+      if (t < markStart) return;
+      const fade = Math.min(1, 3 * (1 - (t - markStart) / duration));
+      for (const [i, p] of face.pixels.entries()) {
+        const alpha = fade * (i < 5 ? 0.88 : 0.62);
+        quad(p[0]!, p[1]!, p[2]!, p[3]!, scarTint, alpha, alpha);
       }
-      sweep?.draw(t, fade, quad);
     },
     sample: sweep?.sample,
   };
@@ -604,6 +604,7 @@ interface VfxInstance {
   action: THREE.AnimationAction | null;
   elapsed: number;
   duration: number;
+  markStart: number;
   loop: boolean;
   stopped: boolean;
   activation: number;
@@ -730,6 +731,7 @@ async function createVfxInstance(
     stroke,
     elapsed: 0,
     duration: asset.durationSeconds!,
+    markStart: stroke?.hasReceiver ? asset.markStartSeconds! : 0,
     loop,
     stopped: false,
     activation: 0,
@@ -746,10 +748,10 @@ function advanceEffect(inst: VfxInstance, dt: number, scene: THREE.Scene) {
   if (
     inst.stopped ||
     (inst.anchor && !attached(scene, inst.anchor)) ||
-    (!inst.loop && inst.elapsed >= inst.duration)
+    (!inst.loop && inst.elapsed >= inst.duration + inst.markStart)
   )
     return false;
-  inst.elapsed %= inst.duration;
+  if (inst.loop) inst.elapsed %= inst.duration;
   if (inst.action) inst.mixer.setTime(inst.elapsed);
   inst.effect.pose(inst.elapsed);
   return true;
@@ -883,7 +885,7 @@ function createVfxService(
         }
         if (inst.stroke) {
           surfaces ??= impactBatch(opts.scene);
-          inst.stroke.draw(inst.elapsed, inst.duration, surfaces.quad);
+          inst.stroke.draw(inst.elapsed, inst.duration, inst.markStart, surfaces.quad);
         }
       }
       surfaces?.publish();

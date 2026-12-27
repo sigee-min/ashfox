@@ -114,6 +114,7 @@ export const GAME_ASSET_WIRES = {
     requiredExtensions: wireRequired('texts'),
     loop: wireRequired('enum', ['once', 'loop']),
     durationSeconds: wireRequired('positive'),
+    markStartSeconds: wireRequired('nonneg'),
   },
   /**
    * `meta` is the `current.json` of a published regional world, and `files` holds that one file.
