@@ -132,7 +132,7 @@ export async function run() {
   });
   const model = { design: { id: 'drawer', pivot: [0, 0], batch: {} }, parts, bounds: new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(3, 1, 1)),
     motion: { pose: (_, t) => driver.matrixWorld.makeTranslation(t, 0, 0) } };
-  const draw = createRegionalDraw({ root: room, atmosphere: noop, bindWindows: noop, bindFlora: noop, pomOptions: () => ({}), uniformsOf: noop, compile: noop, waterMeshes: new Set() },
+  const draw = createRegionalDraw({ root: room, atmosphere: noop, bindFlora: noop, pomOptions: () => ({}), uniformsOf: noop, compile: noop, waterMeshes: new Set() },
     { blockMeters: 1, archetypes: [model.design] }, new Map([[0, model]]));
   const places = [0, 1.4].map(y => new THREE.Matrix4().makeTranslation(0, y, 0));
   const furnish = () => draw.furnish(new Map([[0, places]]), new Set());

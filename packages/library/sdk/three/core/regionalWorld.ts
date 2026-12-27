@@ -615,7 +615,6 @@ class RegionalWorld {
         adoptWaterConfig: water.adoptExportedConfig,
         atmosphere: () => this.atmosphere,
         pomOptions: () => ({ quality: this.quality, sunElevation: this.sunElevation }),
-        bindWindows: this.lighting.bindWindows,
         bindFlora: (holder, meshes) =>
           bindChunkFloraMeshes(
             holder,

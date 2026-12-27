@@ -148,7 +148,6 @@ struct MaterialExtras {
     ashfox_array: Option<String>,
     ashfox_flora: Option<serde::de::IgnoredAny>,
     ashfox_emission_only: Option<EmissionOnly>,
-    ashfox_lamp_glow: Option<LampGlow>,
 }
 
 #[derive(serde::Deserialize)]
@@ -157,17 +156,12 @@ struct WaterInput {
     body_index: Option<usize>,
 }
 
-#[derive(serde::Deserialize)]
-struct LampGlow {
-    night: f32,
-}
-
 enum Surface<'a> {
     Water(Option<usize>),
     Glass,
     Layered(&'a AshfoxLayerArrays),
     WetSolid(Option<EmissionOnly>),
-    Standard(Option<LampGlow>),
+    Standard,
 }
 
 impl MaterialExtras {
@@ -188,12 +182,11 @@ impl MaterialExtras {
         } else if !vegetation
             && self.ashfox_flora.is_none()
             && self.ashfox_array.is_none()
-            && self.ashfox_lamp_glow.is_none()
             && matches!(alpha, AlphaMode::Opaque | AlphaMode::Mask(_))
         {
             Surface::WetSolid(self.ashfox_emission_only)
         } else {
-            Surface::Standard(self.ashfox_lamp_glow)
+            Surface::Standard
         }
     }
 }
@@ -285,7 +278,6 @@ pub struct AshfoxLookRenderStats {
 struct CachedMaterial {
     handle: Handle<StandardMaterial>,
     base_emissive: LinearRgba,
-    night_gain: Option<f32>,
     last_gain: f32,
 }
 
@@ -390,7 +382,6 @@ impl AshfoxMaterialCache {
             CachedMaterial {
                 handle: handle.clone(),
                 base_emissive,
-                night_gain: None,
                 last_gain: gain,
             },
         );
@@ -619,27 +610,6 @@ impl AshfoxMaterialCache {
         )
     }
 
-    fn schedule(
-        &mut self,
-        key: &MaterialCacheKey,
-        lamp: Option<LampGlow>,
-        plan: &AshfoxLookPlan,
-        materials: &mut Assets<StandardMaterial>,
-        stats: &mut AshfoxLookRenderStats,
-    ) {
-        let Some(entry) = self.materials.get_mut(key) else {
-            return;
-        };
-        if let Some(lamp) = lamp {
-            entry.night_gain = Some(lamp.night);
-        } else {
-            return;
-        }
-        entry.last_gain = f32::NAN;
-        let gain = material_gain_for_plan(entry.night_gain, plan);
-        apply_gain_if_changed(entry, gain, materials, stats);
-    }
-
     fn release_materials_for_key(&mut self, key: &AssetKey, stats: &mut AshfoxLookRenderStats) {
         let mut removed = 0;
         self.materials.retain(|ck, entry| {
@@ -698,14 +668,6 @@ impl AshfoxMaterialCache {
         self.sky_cubemaps
             .insert(key.clone(), (diff.clone(), spec.clone(), plan.revision));
         (diff, spec)
-    }
-}
-
-fn material_gain_for_plan(night_gain: Option<f32>, plan: &AshfoxLookPlan) -> f32 {
-    match night_gain {
-        // Match Three.js `worldLights.ts`: `lamp.night * schedule.emissionLevel`.
-        Some(gain) => gain * plan.emissive.emission_level,
-        None => plan.emissive.stage_gain,
     }
 }
 
@@ -1166,8 +1128,12 @@ fn sync_material_emissive(
 ) {
     for (ck, entry) in &mut cache.materials {
         if let Some(plan) = registry.get(ck.key()) {
-            let gain = material_gain_for_plan(entry.night_gain, plan);
-            apply_gain_if_changed(entry, gain, &mut std_materials, &mut stats);
+            apply_gain_if_changed(
+                entry,
+                plan.emissive.stage_gain,
+                &mut std_materials,
+                &mut stats,
+            );
         }
     }
 }
@@ -1445,7 +1411,7 @@ fn on_world_instance_ready(
                         ));
                 }
             }
-            Surface::Standard(lamp) => {
+            Surface::Standard => {
                 let handle = if let Some(src) = gltf_src_opt {
                     cache.get_or_insert_gltf(
                         &root.key,
@@ -1467,7 +1433,6 @@ fn on_world_instance_ready(
                     })
                 };
                 if let Some(h) = handle {
-                    cache.schedule(&ck, lamp, plan, &mut std_materials, &mut stats);
                     commands
                         .entity(entity)
                         .insert((MeshMaterial3d(h), AshfoxBoundMaterial));

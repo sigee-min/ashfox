@@ -45,7 +45,6 @@ interface Glb {
       readonly ashfoxWater?: unknown;
       readonly ashfoxEmissionOnly?: unknown;
       readonly ashfoxFlora?: unknown;
-      readonly ashfoxLampGlow?: unknown;
     };
   }[];
   readonly meshes?: readonly {
@@ -80,10 +79,7 @@ const readGlb = (name: string, bytes: Uint8Array, tileMesh = false) => {
     if (
       bindings.filter((v) => v !== undefined).length > 1 ||
       (ashfoxPane !== undefined &&
-        (ashfoxPane !== true ||
-          alphaMode !== 'BLEND' ||
-          ashfoxFlora !== undefined ||
-          extras.ashfoxLampGlow !== undefined))
+        (ashfoxPane !== true || alphaMode !== 'BLEND' || ashfoxFlora !== undefined))
     ) {
       refuseWorld(`${name} has conflicting material capabilities`);
     }

@@ -66,11 +66,6 @@ interface RegionalDrawDeps {
   readonly adoptWaterConfig: Parameters<typeof bindWaterMeshes>[3];
   readonly atmosphere: () => AshfoxWorldAtmosphere | undefined;
   readonly pomOptions: () => BindWorldPomOptions;
-  /** Clones window materials for the lighting; answers with their release. */
-  readonly bindWindows: (
-    root: THREE.Object3D,
-    meshes: readonly THREE.Mesh[],
-  ) => (() => void) | void;
   /** Gives leaves their sway, light through them and cut-out shadows. */
   readonly bindFlora: (holder: THREE.Object3D, meshes: readonly THREE.Mesh[]) => void;
   /** What a compiled material reads, for the distances that only its program knows. */
@@ -855,7 +850,6 @@ interface InstanceSet {
   /** The spots of `spots` whose room does not stand: there the backings show. */
   closed: readonly THREE.Matrix4[];
   closedPlacements: readonly RegionalPlacement[];
-  releaseWindows?: (() => void) | void;
 }
 
 /** Where a placement puts the point `pivot` of its archetype file. */
@@ -1442,7 +1436,6 @@ class RegionalDraw {
   }
 
   private clearSet(set: InstanceSet): void {
-    set.releaseWindows?.();
     this.deps.atmosphere()?.releaseRoot(set.holder);
     for (const mesh of [...set.meshes, ...set.far]) {
       if (mesh) regionalPoses.get(mesh)?.dispose();
@@ -1519,8 +1512,6 @@ class RegionalDraw {
     });
     const all = [...set.meshes, ...far];
     deps.bindFlora(set.holder, all);
-    // Atmosphere patches the window materials after the lighting has cloned them.
-    set.releaseWindows = deps.bindWindows(set.holder, all);
     for (const mesh of far) relief.drop(mesh.material as THREE.Material);
     for (const mesh of all) {
       this.shadows.cut(mesh);
@@ -1655,7 +1646,6 @@ class RegionalDraw {
           castShadow,
           material.userData.ashfoxFlora,
           material.userData.ashfoxSss,
-          material.userData.ashfoxLampGlow,
           geometry.hasAttribute('_sky_edge'),
         ]);
         const group = groups.get(id) ?? [];
@@ -1686,7 +1676,6 @@ class RegionalDraw {
       meshes.push(far);
     }
     deps.bindFlora(holder, meshes);
-    cluster.release = deps.bindWindows(holder, meshes) ?? undefined;
     for (const part of meshes) this.shadows.cut(part);
     lit(deps, holder, meshes, false);
     for (const part of meshes) {

@@ -7,6 +7,7 @@ import {
   WORLD_AMBIENT_TUNING,
   WEATHER_VOLUME,
   type WorldAmbientPreset,
+  type WorldAmbientPresetMap,
 } from '../../spec/ambient';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import { type WetnessController, type WorldPrecipKind } from '../../spec/wetness';
@@ -106,7 +107,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
   private readonly wetness: WetnessController;
   private readonly budget: WorldParticleBudget;
   private readonly unsubscribeBudget: () => void;
-  private readonly presets: NonNullable<AshfoxWorldStateMeta['life']>['ambientPresets'];
+  private readonly presets?: WorldAmbientPresetMap;
   private readonly effects: Partial<Record<WorldPrecipKind, WorldAmbientPreset | null>> = {};
   private readonly shared: WeatherUniforms;
   private readonly localScratch = new THREE.Vector3();
