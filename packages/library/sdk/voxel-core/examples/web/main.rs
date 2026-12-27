@@ -291,26 +291,36 @@ pub extern "C" fn open(
             .iter()
             .any(|t| matches!(t.lighting, Lighting::Ground(_)))
         {
-            s.terrain.resize(GROUND_CORNERS, [0; 4]);
+            s.terrain.resize(4 * quads, [0; 4]);
         }
         s.seen.resize(s.tiles.len() * 64, 0);
         s.visits.resize(steps, Visit::default());
         s.edits.reserve(edits);
         s.delta.reserve(edits);
         for i in 0..s.tiles.len() {
-            w.light_section(
-                std::slice::from_ref(&i),
-                &mut s.shade,
-                &mut s.terrain,
-                |tile, shade| {
-                    upload(
-                        tile,
-                        w.geometry(tile),
-                        w.light_page(tile).unwrap(),
-                        shade,
-                        &mut s.faces,
-                    )
-                },
+            let Some((brick, quads)) = w.geometry(i) else {
+                continue;
+            };
+            if quads.is_empty() {
+                continue;
+            }
+            let shade = match s.tiles[i].lighting {
+                Lighting::Ground(_) => {
+                    ground_vertices(&mut s.terrain, quads, |at, face| w.corner(i, at, face))?
+                        .as_flattened()
+                }
+                Lighting::Structure { .. } => {
+                    w.shade(i, &mut s.shade)?;
+                    s.shade.as_flattened()
+                }
+                Lighting::Unlit => &[],
+            };
+            upload(
+                i,
+                Some((brick, quads)),
+                w.light_page(i).unwrap(),
+                shade,
+                &mut s.faces,
             )?;
         }
         s.world = Some(w);
@@ -414,7 +424,7 @@ pub extern "C" fn apply(revision: f64, cut: f64) -> i32 {
                 pending.shade(slot, &mut s.shade)?;
                 s.shade.as_flattened()
             } else if matches!(s.tiles[d.tile].lighting, Lighting::Ground(_)) {
-                ground_lattice(
+                ground_vertices(
                     &mut s.terrain,
                     pending.geometry(slot).unwrap().1,
                     |at, face| pending.corner(slot, at, face),

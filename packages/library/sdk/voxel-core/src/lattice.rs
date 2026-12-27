@@ -3,6 +3,78 @@ use crate::{CELLS, Error, Lighting, Quad, World};
 const LATTICE: usize = 17 * 33 * 17;
 pub const GROUND_CORNERS: usize = 6 * LATTICE;
 
+struct Span {
+    face: usize,
+    u: usize,
+    v: usize,
+    at: [i32; 3],
+    end: [i32; 3],
+}
+
+fn span([a, b]: Quad) -> Result<Span, Error> {
+    let axis = (a >> 30) as usize;
+    if axis > 2 {
+        return Err(Error::Coordinate);
+    }
+    let u = if axis == 0 { 2 } else { 0 };
+    let v = 3 - axis - u;
+    let positive = (b >> 20) & 1;
+    let face = axis * 2 + positive as usize;
+    let mut low = [a, a >> 10, a >> 20].map(|n| n & 1023);
+    low[axis] += positive;
+    let mut high = low;
+    high[u] += (b & 1023) + 1;
+    high[v] += ((b >> 10) & 1023) + 1;
+    let point = |p: [u32; 3]| {
+        [
+            (p[0] >> 6) as i32,
+            ((p[1] >> 6) * 2 + u32::from(p[1] & 63 != 0)) as i32,
+            (p[2] >> 6) as i32,
+        ]
+    };
+    let at = point(low);
+    let end = point(high);
+    if end[0] > 16 || end[1] > 32 || end[2] > 16 {
+        return Err(Error::Coordinate);
+    }
+    Ok(Span {
+        face,
+        u,
+        v,
+        at,
+        end,
+    })
+}
+
+/// Vertex pulling only needs the four endpoints, in low/high U and then V order.
+pub fn ground_vertices<'a>(
+    out: &'a mut [[u8; 4]],
+    quads: &[Quad],
+    mut corner: impl FnMut([i32; 3], usize) -> Result<[u8; 4], Error>,
+) -> Result<&'a [[u8; 4]], Error> {
+    let rows = out.get_mut(..4 * quads.len()).ok_or(Error::Capacity)?;
+    for (&quad, vertices) in quads.iter().zip(rows.chunks_exact_mut(4)) {
+        let Span {
+            face,
+            u,
+            v,
+            at,
+            end,
+        } = span(quad)?;
+        for (i, sample) in vertices.iter_mut().enumerate() {
+            let mut p = at;
+            if i & 1 != 0 {
+                p[u] = end[u];
+            }
+            if i & 2 != 0 {
+                p[v] = end[v];
+            }
+            *sample = corner(p, face)?;
+        }
+    }
+    Ok(rows)
+}
+
 /// Fill only the lattice points addressed by this brick's exposed face spans.
 pub fn ground_lattice<'a>(
     out: &'a mut [[u8; 4]],
@@ -17,34 +89,17 @@ pub fn ground_lattice<'a>(
     // and avoids clearing the entire caller-owned RGBA page for sparse spans.
     let mut seen = [0u64; GROUND_CORNERS.div_ceil(64)];
     for &[a, b] in quads {
-        let axis = (a >> 30) as usize;
-        if axis > 2 {
-            return Err(Error::Coordinate);
-        }
-        let u = if axis == 0 { 2 } else { 0 };
-        let v = 3 - axis - u;
-        let positive = (b >> 20) & 1;
-        let face = axis * 2 + positive as usize;
-        let mut low = [a, a >> 10, a >> 20].map(|n| n & 1023);
-        low[axis] += positive;
-        let mut high = low;
-        high[u] += (b & 1023) + 1;
-        high[v] += ((b >> 10) & 1023) + 1;
-        let point = |p: [u32; 3]| {
-            [
-                (p[0] >> 6) as i32,
-                ((p[1] >> 6) * 2 + u32::from(p[1] & 63 != 0)) as i32,
-                (p[2] >> 6) as i32,
-            ]
-        };
-        let mut at = point(low);
-        let end = point(high);
-        if end[0] > 16 || end[1] > 32 || end[2] > 16 {
-            return Err(Error::Coordinate);
-        }
+        let Span {
+            face,
+            u,
+            v,
+            mut at,
+            end,
+        } = span([a, b])?;
+        let start = at[v];
         for x in at[u]..=end[u] {
             at[u] = x;
-            for y in point(low)[v]..=end[v] {
+            for y in start..=end[v] {
                 at[v] = y;
                 let i = face * LATTICE + (at[0] + 17 * at[2] + 289 * at[1]) as usize;
                 let row = out.get_mut(i).ok_or(Error::Coordinate)?;

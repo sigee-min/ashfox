@@ -15,7 +15,6 @@ interface VoxelTables {
   voxelLight: { value: THREE.DataTexture };
 }
 const voxelDeclarations = `
-in uvec2 ashfoxQuad;
 uniform float voxelUvScale;
 #ifdef VOXEL_TRIM
 uniform highp sampler2D voxelTrim;
@@ -36,7 +35,14 @@ flat out vec3 voxelOutward;
 out vec4 voxelTint;
 `;
 const voxelVertex = `
-uint qa=ashfoxQuad.x, qb=ashfoxQuad.y;
+int quad=gl_VertexID>>2;
+int address=quad;
+#ifdef VOXEL_TRIM
+if(quad>=voxelCount)address=0;
+#endif
+uvec4 pair=texelFetch(voxelRows,ivec2((address>>1)&63,33+(address>>7)),0);
+uvec2 packedQuad=(quad&1)==0?pair.xy:pair.zw;
+uint qa=packedQuad.x, qb=packedQuad.y;
 int axis=int(qa>>30u), positive=int((qb>>20u)&1u);
 int u=axis==0?2:0, v=3-axis-u;
 ivec3 low=ivec3(uvec3(qa,qa>>10u,qa>>20u)&1023u);
@@ -49,7 +55,7 @@ normal[axis]=float(positive*2-1);
 vec3 faceU=vec3(0.);
 faceU[u]=axis==1?1.:(axis==0?-normal.x:normal.z);
 vec3 faceV=cross(normal,faceU);
-int corner=gl_VertexID;
+int corner=gl_VertexID&3;
 ivec3 endpoint=low;
 if((corner==1 || corner==2)!=(faceU[u]<0.))endpoint[u]=high[u];
 if((corner>=2)!=(faceV[v]<0.))endpoint[v]=high[v];
@@ -78,8 +84,7 @@ vec4 _sky_edge=vec4(1.,1.,0.,0.);
 vec4 _light_st=vec4(0.,0.,limits);
 vec3 color=vec3(1.);
 if(VOXEL_TERRAIN){
-  ivec3 tick=ivec3(round(position*vec3(1.,2.,1.)));
-  int slot=tick.x+17*tick.z+289*tick.y+9537*(2*axis+positive);
+  int slot=4*quad+int(endpoint[u]==high[u])+2*int(endpoint[v]==high[v]);
   vec4 sampleAt=texelFetch(voxelLight,ivec2(slot&63,slot>>6),0);
   _sky_edge.xy=vec2(sampleAt.x,round(sampleAt.y*255.));
   _light_st.xy=round(sampleAt.zw*255.);
@@ -89,8 +94,8 @@ if(VOXEL_TERRAIN){
 voxelTint=vec4(vec3(uvec3(face.z,face.z>>8u,face.z>>16u)&255u)/255.,1.);
 if((face.w>1u)!=VOXEL_PANE)position=vec3(0.);
 #ifdef VOXEL_TRIM
-if(gl_InstanceID>=voxelCount){
-  int k=((gl_InstanceID-voxelCount)*3+min(2,corner))*5;
+if(quad>=voxelCount){
+  int k=((quad-voxelCount)*3+min(2,corner))*5;
   vec4 pos=voxelVertexData(k),norm=voxelVertexData(k+1),stId=voxelVertexData(k+3);
   int id=int(stId.z);
   uint hidden=voxelHidden[id>>7][(id>>5)&3] & (1u<<uint(id&31));

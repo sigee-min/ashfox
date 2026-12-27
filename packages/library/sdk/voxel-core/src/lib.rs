@@ -20,7 +20,7 @@ mod wire;
 
 use alloc::sync::Arc;
 pub use delta::*;
-pub use lattice::{GROUND_CORNERS, ground_lattice};
+pub use lattice::{GROUND_CORNERS, ground_lattice, ground_vertices};
 pub use light::Light;
 pub use mesh::{Mesher, Quad};
 pub use navigation::*;
