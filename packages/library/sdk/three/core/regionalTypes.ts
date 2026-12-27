@@ -90,6 +90,7 @@ export interface AshfoxWorldRenderOptions {
 export interface AshfoxRegionalSpatial extends Pick<
   SpatialWorld,
   | 'revision'
+  | 'epoch'
   | 'query'
   | 'batch'
   | 'bind'
