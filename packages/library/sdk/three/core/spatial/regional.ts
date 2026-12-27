@@ -1,3 +1,11 @@
+import type {
+  BlockAuthority,
+  BlockCommand,
+  BlockProduct,
+  BlockResult,
+} from '../../../spec/gameplay/edits';
+import { BlockTransaction } from '../gameplay/edits';
+import type { Navigation } from '../gameplay/navigation';
 import * as THREE from 'three';
 import type { StructurePose } from '../regionalTypes';
 import { composeSpatialFrame, type SpatialInstance } from '../../../spec/spatial';
@@ -80,7 +88,7 @@ function sampleLeaf(binding: ReturnType<typeof bindLeaf>, value: number) {
   );
   const origin = new THREE.Vector3(...leaf.pivot).addScaledVector(shift, 16).toArray();
   const bounds = binding.bounds.clone().applyMatrix4(matrix);
-  return { binding, origin, basis, boxes, frame, matrix, bounds };
+  return { value, binding, origin, basis, boxes, frame, matrix, bounds };
 }
 
 export class PlacementLeaves {
@@ -156,21 +164,21 @@ export class RegionalSpatial extends SpatialWorld {
     );
   }
 
-  private async owners(x: number, z: number, signal: AbortSignal) {
-    const { header, tiles } = this.source.index;
+  private async owners(x: number, z: number, signal: AbortSignal, source: RegionalSource) {
+    const { header, tiles } = source.index;
     const { bounds, archetypes } = header;
     const placements = new Map<string, readonly RegionalPlacement[]>();
     const bodies = new Map<number, SpatialBody>();
     const owners: Promise<void>[] = [];
     const kinds = new Map<number, Promise<SpatialBody>>();
     const requireBody = (index: number) => {
-      if (!kinds.has(index)) kinds.set(index, regionalBody(this.source, index, signal));
+      if (!kinds.has(index)) kinds.set(index, regionalBody(source, index, signal));
     };
     const read = async (i: number, j: number) => {
       const key = regionalChunkKey(this.revision.world, { level: 0, x: i, z: j });
       const tile = tiles.get(regionalTileKey(0, i, j));
       if (!tile) throw new Error('Missing spatial owner');
-      const owned = await regionalPlacements(this.source, tile, signal);
+      const owned = await regionalPlacements(source, tile, signal);
       placements.set(key, owned);
     };
     for (let j = Math.max(bounds.minTz, z - 1); j <= Math.min(bounds.maxTz - 1, z + 1); j++)
@@ -191,9 +199,15 @@ export class RegionalSpatial extends SpatialWorld {
     return { placements, bodies };
   }
 
-  private async leaf(x: number, z: number, signal: AbortSignal) {
+  private async leaf(
+    x: number,
+    z: number,
+    signal: AbortSignal,
+    source: RegionalSource,
+    states: typeof this.saved,
+  ) {
     const revision = this.revision;
-    const { source } = this;
+
     const { header, tiles } = source.index;
     const tile = tiles.get(regionalTileKey(0, x, z));
     const section = tile?.sections.spatial;
@@ -209,7 +223,7 @@ export class RegionalSpatial extends SpatialWorld {
           return readSpatial(bytes);
         },
       ),
-      this.owners(x, z, signal),
+      this.owners(x, z, signal, source),
     ]);
     signal.throwIfAborted();
     if (revision !== this.revision || (this.edits && this.edits.revision !== revision))
@@ -224,34 +238,48 @@ export class RegionalSpatial extends SpatialWorld {
     );
     if (!data) throw new Error('Incomplete spatial leaf');
     const key = regionalTileKey(0, x, z);
-    this.release(key);
-    const ids: string[] = [];
-    this.cells.set(key, ids);
+    const items: {
+      id: string;
+      root: SpatialInstance['root'];
+      archetype: number;
+      saved: { state: PlacementLeaves; revision: number };
+    }[] = [];
     for (const item of data) {
       if (item.archetype === undefined) continue;
       const design = header.archetypes[item.archetype]!;
       if (!design.leaves?.length) continue;
-      let held = this.structures.get(item.id);
-      if (!held) {
-        let saved = this.saved.get(item.id);
-        if (saved?.state.design !== design) {
-          saved = {
-            state: new PlacementLeaves(design, item.body, this.blockMeters),
-            revision: (saved?.revision ?? -1) + 1,
-          };
-          this.saved.set(item.id, saved);
+      const old = this.saved.get(item.id);
+      let saved = states.get(item.id) ?? old;
+      if (saved?.state.design !== design) {
+        const state = new PlacementLeaves(design, item.body, this.blockMeters);
+        for (const leaf of design.leaves) {
+          const value = old?.state.poses.get(leaf.id)?.value ?? leaf.rest;
+          state.move(leaf, value, item.root);
         }
-        const state = saved.state;
-        for (const [id, pose] of state.poses)
-          state.world.set(id, composeSpatialFrame(item.root, pose.frame));
-        held = { state, archetype: item.archetype, root: item.root, cells: new Map() };
-        this.structures.set(item.id, held);
+        saved = { state, revision: (old?.revision ?? -1) + 1 };
+        states.set(item.id, saved);
       }
-      held.cells.set(key, [x, z]);
-      ids.push(item.id);
-      Object.assign(item, { poses: held.state.world });
+      Object.assign(item, { poses: saved.state.world });
+      items.push({ id: item.id, root: item.root, archetype: item.archetype, saved });
     }
-    this.publish(x, z, data);
+    const leaf = this.buildLeaf(x, z, data);
+    return () => {
+      this.release(key);
+      this.cells.set(
+        key,
+        items.map((item) => item.id),
+      );
+      for (const { id, root, archetype, saved } of items) {
+        this.saved.set(id, saved);
+        let held = this.structures.get(id);
+        if (!held || held.state !== saved.state) {
+          held = { state: saved.state, archetype, root, cells: held?.cells ?? new Map() };
+          this.structures.set(id, held);
+        }
+        held.cells.set(key, [x, z]);
+      }
+      this.installLeaf(leaf);
+    };
   }
 
   async load(x: number, z: number, signal?: AbortSignal) {
@@ -264,7 +292,10 @@ export class RegionalSpatial extends SpatialWorld {
     const cancel = () => controller.abort();
     signal?.addEventListener('abort', cancel, { once: true });
     try {
-      await this.leaf(x, z, controller.signal);
+      const install = await this.leaf(x, z, controller.signal, this.source, new Map());
+      controller.signal.throwIfAborted();
+      this.writable();
+      install();
       this.pins.get(key)?.abort();
       this.pins.set(key, controller);
     } finally {
@@ -321,8 +352,128 @@ export class RegionalSpatial extends SpatialWorld {
     this.pins.delete(key);
   }
 
-  /** Commit the exact ranges returned by RegionalEdits at the same frame boundary.
-   * An edited leaf stays unknown until load has verified all its dependencies. */
+  private edit?: AbortController;
+  async prepareBlocks(
+    command: BlockCommand,
+    product: BlockProduct,
+    authority: BlockAuthority,
+    navigation: Navigation,
+    limit: number,
+    signal?: AbortSignal,
+  ): Promise<() => BlockResult> {
+    const tx = BlockTransaction.begin(command, this.revision, this.blockMeters, authority);
+    if (typeof tx === 'string') return () => ({ failure: tx });
+    const columns = tx.dependencies(product);
+    if (!columns) return () => ({ failure: 'stale' });
+    try {
+      const change = await this.prepareChange(
+        [product.ticket, columns, product.records, product.completed],
+        limit,
+        signal,
+        tx,
+        product.placements,
+      );
+      return () => {
+        const failure = tx.check(this.revision);
+        if (failure) {
+          change.cancel();
+          return { failure };
+        }
+        try {
+          change.commit();
+          navigation.advance(this, 0, tx.bounds);
+          return { command: tx.command, revision: this.revision };
+        } catch {
+          return { failure: change.signal.aborted ? 'cancelled' : 'unavailable' };
+        } finally {
+          change.cancel();
+        }
+      };
+    } catch {
+      return () => ({ failure: signal?.aborted ? 'cancelled' : 'unavailable' });
+    }
+  }
+
+  async prepareChange(
+    input: Parameters<RegionalEdits['prepare']>,
+    limit: number,
+    signal?: AbortSignal,
+    tx?: BlockTransaction,
+    placements: BlockProduct['placements'] = [],
+  ) {
+    const { source, revision } = this;
+    let bytes = 0;
+    for (const c of input[3]) bytes += c.bytes.length;
+    for (const p of placements) for (const f of p.files) bytes += f.length;
+    if (bytes > limit || this.closed) throw new Error('Unavailable regional edit');
+    const [ticket, columns, records, completed] = structuredClone(input);
+    const copies = structuredClone(placements);
+    this.edit?.abort();
+    const edit = (this.edit = new AbortController());
+    const scope = signal ? AbortSignal.any([signal, edit.signal]) : edit.signal;
+    const cancel = () => edit.abort();
+    try {
+      const edits = await source.edits(revision.world, revision.generation, limit, scope);
+      const swap = await edits.prepare(ticket, columns, records, completed);
+      scope.throwIfAborted();
+      const packs = new Map(completed.map((c) => [c.key, new Uint8Array(c.bytes)]));
+      const { staged, next } = await source.catalog.stage(
+        source,
+        ticket,
+        tx?.command.commandId ?? '',
+        copies,
+        records,
+        packs,
+        limit,
+        scope,
+      );
+      const states: typeof this.saved = new Map();
+      const installs: (() => void)[] = [];
+      const valid: (() => boolean)[] = [];
+      for (const { level, x, z } of records) {
+        const key = regionalTileKey(level, x, z);
+        if (level) continue;
+        const old = this.pins.get(key);
+        valid.push(() => this.pins.get(key) === old);
+        if (!old) continue;
+        for (const id of this.cells.get(key) ?? []) {
+          const before = this.leafRevision(id);
+          valid.push(() => before === this.leafRevision(id));
+        }
+        const pin = new AbortController();
+        const drop = () => pin.abort();
+        scope.throwIfAborted();
+        scope.addEventListener('abort', drop, { once: true });
+        const install = await this.leaf(x, z, pin.signal, staged, states);
+        installs.push(() => {
+          scope.removeEventListener('abort', drop);
+          this.pins.set(key, pin);
+          install();
+        });
+      }
+      return {
+        signal: scope,
+        cancel,
+        staged,
+        records,
+        packs,
+        commit: () => {
+          scope.throwIfAborted();
+          if (this.closed || valid.some((check) => !check()) || this.revision !== revision)
+            throw new Error('Stale spatial edit');
+          const dirty = this.commit(edits, swap);
+          source.publishCatalog(next, staged.index.header);
+          for (const tile of records) source.publish(tile);
+          for (const install of installs) install();
+          return dirty;
+        },
+      };
+    } catch (error) {
+      cancel();
+      throw error;
+    }
+  }
+
   commit(edits: RegionalEdits, swap: () => readonly RegionalDirty[]) {
     this.writable();
     const dirty = swap();
@@ -333,6 +484,7 @@ export class RegionalSpatial extends SpatialWorld {
   }
 
   override dispose() {
+    this.edit?.abort();
     super.dispose();
     this.closed = true;
     this.cells.clear();
