@@ -113,7 +113,7 @@ export class BlockCatalog {
     for (const pack of packs.values()) bytes += pack.length;
     if (bytes > limit) throw new Error('Regional edit exceeds resident budget');
     const stagedHeader = { ...header, archetypes: kinds };
-    if (kinds.length - this.base > tiles.size * 2) throw new Error('Too many edit slots');
+    if (kinds.length - this.base > next.active.size * 2) throw new Error('Too many edit slots');
     for (const { design } of changes) checkRegionalDesign(stagedHeader, design, true);
     const replacements = new Map(records.map((t) => [regionalTileKey(t.level, t.x, t.z), t]));
     const staged: RegionalSource = {

@@ -78,6 +78,10 @@ pub(crate) struct WorldPicture {
 }
 
 impl WorldPicture {
+    pub(crate) fn has_staging(&self) -> bool {
+        !self.staged.is_empty() || !self.terrain_updates.is_empty()
+    }
+
     pub(crate) fn presented(&self) -> bool {
         !self.interiors.inside_pending && self.presented.load(std::sync::atomic::Ordering::Acquire)
     }

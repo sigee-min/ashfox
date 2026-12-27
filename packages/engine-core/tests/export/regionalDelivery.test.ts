@@ -1399,11 +1399,20 @@ const run = async (root: string): Promise<void> => {
         command,
         locate,
       );
-      const prepare = () => blocks.prepareBlocks(command, product, host, nav, first.writtenBytes);
+      const prepare = (reply = product) =>
+        blocks.prepareBlocks(command, reply, host, nav, first.writtenBytes);
+      const wrong = { ...product.placements[0]!, placement: at.id + '-other' };
+      for (const invalid of [
+        { ...product, placements: [wrong] },
+        { ...product, completed: [] },
+      ]) {
+        assert.deepEqual((await prepare(invalid))(), { failure: 'unavailable' });
+      }
       const commit = await prepare();
       assert.deepEqual((await prepare())(), { failure: 'unavailable' });
       assert.equal(blocks.query(wall).status, n === 0 ? 'hit' : 'miss');
       assert.deepEqual(commit(), { command, revision: product.ticket });
+      assert.deepEqual(commit(), { failure: 'stale' });
       assert.equal(blocks.query(wall).status, n === 3 ? 'hit' : 'miss');
       assert.equal(live.index.header.archetypes[placement.archetype], base);
       const design = live.index.header.archetypes[slot]!;

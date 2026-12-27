@@ -77,6 +77,12 @@ pub(super) struct Pending {
 }
 
 impl Pending {
+    fn current(&self, open: &OpenWorld) -> bool {
+        self.tickets
+            .iter()
+            .all(|(key, ticket)| open.stream.ticket(*key) == *ticket)
+    }
+
     #[cfg(feature = "render")]
     pub(crate) fn record(&self, key: TileKey) -> Option<&RegionalTileRecord> {
         self.overlay.record(key)
@@ -283,6 +289,13 @@ impl AshfoxRegionalState {
 
 impl OpenWorld {
     pub(super) fn collect_revision(&mut self) {
+        // Drain cancelled uploads and their notifications before admitting a
+        // retry for the same generation and tile coordinates.
+        #[cfg(feature = "render")]
+        if self.picture.has_staging() {
+            return;
+        }
+
         let Some(result) = self
             .preparing
             .as_mut()
@@ -298,11 +311,7 @@ impl OpenWorld {
                 return;
             }
         };
-        if pending
-            .tickets
-            .iter()
-            .any(|(key, ticket)| self.stream.ticket(*key) != *ticket)
-        {
+        if !pending.current(self) {
             self.edit_error = Some("stale regional slot".into());
             return;
         }
@@ -351,6 +360,10 @@ impl OpenWorld {
             self.pending = Some(pending);
             return;
         }
+        if !pending.current(self) || !self.stream.fits(&pending.tiles) {
+            self.edit_error = Some("edit lost its reservation".into());
+            return;
+        }
         if let Some(change) = pending.change {
             if let Err(why) = (change.authorize)() {
                 self.edit_error = Some(why);
@@ -381,7 +394,7 @@ fn install(
     ticket: &RegionalRevision,
     index: &mut Arc<RegionalIndex>,
     source: &mut RegionalSource,
-    (tiles, bytes, base): (usize, usize, usize),
+    (_, bytes, base): (usize, usize, usize),
     transferred: usize,
 ) -> Result<(), String> {
     if change.placements.is_empty() {
@@ -458,7 +471,7 @@ fn install(
             kinds[slot] = design.clone();
         }
     }
-    if kinds.len() - base > tiles.saturating_mul(2) {
+    if kinds.len() - base > source.active.len().saturating_mul(2) {
         return Err("too many edit slots".into());
     }
     for data in source.files.values() {

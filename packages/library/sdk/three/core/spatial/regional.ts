@@ -6,9 +6,8 @@ import type {
 } from '../../../spec/gameplay/edits';
 import { BlockTransaction } from '../gameplay/edits';
 import { BlockCatalog } from '../gameplay/edits/catalog';
-import type { AshfoxRegionalWorldHandle } from '../regionalTypes';
+import type { AshfoxRegionalWorldHandle, StructurePose } from '../regionalTypes';
 import * as THREE from 'three';
-import type { StructurePose } from '../regionalTypes';
 import { composeSpatialFrame, type SpatialInstance } from '../../../spec/spatial';
 import {
   effectiveOpening,
@@ -268,7 +267,9 @@ export class RegionalSpatial extends SpatialWorld {
       const design = header.archetypes[item.archetype]!;
       if (!design.leaves?.length) continue;
       const old = this.saved.get(item.id);
-      let saved = states.get(item.id) ?? old;
+      // Replacing a neighbouring tile must not advance an unchanged peer's
+      // pose revision when advance() releases its last old collision leaf.
+      let saved = states.get(item.id) ?? (old && source !== this.source ? { ...old } : old);
       if (saved?.state.design !== design) {
         const state = new PlacementLeaves(design, item.body, this.blockMeters);
         for (const leaf of design.leaves) {
@@ -276,8 +277,8 @@ export class RegionalSpatial extends SpatialWorld {
           state.move(leaf, value, item.root);
         }
         saved = { state, revision: (old?.revision ?? -1) + 1 };
-        states.set(item.id, saved);
       }
+      states.set(item.id, saved);
       Object.assign(item, { poses: saved.state.world });
       items.push({ id: item.id, root: item.root, archetype: item.archetype, saved });
     }
@@ -382,9 +383,9 @@ export class RegionalSpatial extends SpatialWorld {
   ): Promise<() => BlockResult> {
     const tx = BlockTransaction.begin(command, this.revision, this.blockMeters, authority);
     if (typeof tx === 'string') return () => ({ failure: tx });
-    const columns = tx.dependencies(product);
-    if (!columns) return () => ({ failure: 'stale' });
     try {
+      const columns = tx.dependencies(product);
+      if (!columns) return () => ({ failure: 'stale' });
       const change = await this.prepareChange(
         [product.ticket, columns, product.records, product.completed],
         limit,
@@ -429,11 +430,19 @@ export class RegionalSpatial extends SpatialWorld {
     if (tx && this.edit && !this.edit.signal.aborted) throw new Error('Revision in flight');
     this.edit?.abort();
     const edit = (this.edit = new AbortController());
-    const scope = signal ? AbortSignal.any([signal, edit.signal]) : edit.signal;
+    const scope = edit.signal;
     const cancel = () => edit.abort();
     if (signal?.aborted) cancel();
     else signal?.addEventListener('abort', cancel, { once: true, signal: edit.signal });
     try {
+      scope.throwIfAborted();
+      const valid = records
+        .filter((t) => !t.level)
+        .map((t) => {
+          const key = regionalTileKey(0, t.x, t.z),
+            pin = this.pins.get(key);
+          return () => this.pins.get(key) === pin;
+        });
       const edits = await source.edits(revision.world, revision.generation, limit, scope);
       const swap = await edits.prepare(ticket, columns, records, completed);
       scope.throwIfAborted();
@@ -450,12 +459,10 @@ export class RegionalSpatial extends SpatialWorld {
       );
       const states: typeof this.saved = new Map();
       const installs: (() => void)[] = [];
-      const valid: (() => boolean)[] = [];
       for (const { level, x, z } of records) {
         const key = regionalTileKey(level, x, z);
         if (level) continue;
         const old = this.pins.get(key);
-        valid.push(() => this.pins.get(key) === old);
         if (!old) continue;
         for (const id of this.cells.get(key) ?? []) {
           const before = this.leafRevision(id);
@@ -477,9 +484,6 @@ export class RegionalSpatial extends SpatialWorld {
       return {
         signal: scope,
         cancel,
-        staged,
-        records,
-        packs,
         commit: (invalidate?: () => void) => {
           scope.throwIfAborted();
           if (this.closed || valid.some((check) => !check()) || this.revision !== revision)
