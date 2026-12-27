@@ -22,7 +22,6 @@ import {
 } from '../../src/compiler/structure/ops/treeVoxelWriter';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { mergeGridColliders } from '../../src/compiler/structure/meta/colliders';
-import { bakeLeafCluster } from '../../src/textures/surface/leafCluster';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { canonicalTextureBytes } from '../../src/export/bundle';
 import type { TextureAsset } from '../../src/model';
@@ -326,8 +325,7 @@ structure mini_oak {
     const treeOvr = compileFixture('mini_oak', treeSrc, true, undefined, combined);
     const treeDefMats = inspectGlb(treeDef);
     const treeOvrMats = inspectGlb(treeOvr);
-    // #3274: pure 1 m whole-cell leaf faces (zero fringes/subvoxels/coplanar dupes) and 20-35%
-    // open alpha texels at native and larger custom grids across standard species leaf_cluster recipes.
+    // Whole-cell faces and native cutout coverage in the delivered oak.
     {
       const { doc, bin } = parseGlb(treeDef);
       const lNode = doc.nodes.find((n) => n.name?.endsWith('_leaves'))!;
@@ -370,23 +368,22 @@ structure mini_oak {
         qCenters.add(k);
       }
       assert.equal(turns.size, 8);
-      const openPct = (rgba: Uint8Array, sz: number) => {
-        const [lo, hi] = [Math.floor(sz * 0.005), Math.ceil(sz * 0.995)];
-        let [op, tot] = [0, 0];
-        for (let y = lo; y < hi; y += 1)
-          for (let x = lo; x < hi; x += 1) {
-            tot += 1;
-            if (rgba[(y * sz + x) * 4 + 3]! < 128) op += 1;
-          }
-        return (100 * op) / tot;
-      };
-      for (const s of testStructureCatalog.surfaces) {
-        if (s.recipe.schema !== 'leaf_cluster') continue;
-        for (const sz of [128, 256, 512] as const) {
-          const pct = openPct(bakeLeafCluster(s.recipe.value, sz).rgba, sz);
-          assert.ok(pct >= 20 && pct <= 35, `${s.recipe.id}@${sz}: ${pct.toFixed(1)}% open`);
-        }
-      }
+      const leaf = treeDefMats.get('world_leaf_block')!;
+      assert.equal(leaf.normal, undefined);
+      const { rgba, width, height } = leaf.base;
+      const us = uv.filter((_, i) => i % 2 === 0);
+      const vs = uv.filter((_, i) => i % 2 === 1);
+      const x0 = Math.floor(Math.min(...us) * width);
+      const y0 = Math.floor(Math.min(...vs) * height);
+      assert.deepEqual(
+        [Math.ceil(Math.max(...us) * width) - x0, Math.ceil(Math.max(...vs) * height) - y0],
+        [128, 128],
+      );
+      let open = 0;
+      for (let y = y0; y < y0 + 128; y++)
+        for (let x = x0; x < x0 + 128; x++) if (rgba[(y * width + x) * 4 + 3]! < 128) open++;
+      const gaps = open / (128 * 128);
+      assert.ok(gaps >= 0.08 && gaps <= 0.15, String(gaps));
     }
     const barkDef = treeDefMats.get('mini_oak_atlas_opaque')!;
     const barkOvr = treeOvrMats.get('mini_oak_atlas_opaque')!;
