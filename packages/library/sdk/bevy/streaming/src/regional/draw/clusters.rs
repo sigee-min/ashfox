@@ -1,13 +1,14 @@
 //! Static placements share native instances by surface and shadow policy.
 //! Only joint-driven parts need entities attached to a moving hierarchy.
 use super::cluster_shape::{CLUSTER, Shape, Surface};
-use super::models::{Models, Raising};
+use super::models::{Models, Placement, Raising};
 use super::{
     pool::Changes,
     spawn::{Origin, place},
 };
 use ashfox_bevy_foundation::{FloatingOriginRoot, GridCell, normalize_cell_local};
 use ashfox_bevy_look::{
+    impact_lights::FixtureCaster,
     layers::AshfoxLayerArrays,
     wet_material::{AshfoxLayerParams, AshfoxWetExtension, AshfoxWetMaterial},
 };
@@ -298,7 +299,7 @@ impl Clusters {
             .id();
         tile.shown = Some(parent);
         let mut bones = Vec::new();
-        for (at, place, id) in &tile.moving {
+        for (at, place, id, _) in &tile.moving {
             let mut root = commands.spawn((*place, Visibility::Inherited, ChildOf(parent)));
             if let Some(id) = id {
                 models.play(*at, &mut root, id, 0);
@@ -319,6 +320,8 @@ impl Clusters {
             ));
             if !block.shadow {
                 entity.insert(NotShadowCaster);
+            } else if let Some(owner) = tile.moving[i].3 {
+                entity.insert(FixtureCaster(owner));
             }
         }
     }
@@ -384,11 +387,11 @@ impl Clusters {
         let (cell, _) = normalize_cell_local(GridCell::default(), origin, size).ok()?;
         let cell_origin = cell.0.as_dvec3() * size;
         let mut groups = Groups::default();
-        tile.wanted.retain_mut(|(at, place, id)| {
+        tile.wanted.retain_mut(|(at, place, id, fixture)| {
             let Some(shape) = self.shapes.get(at) else {
                 return true;
             };
-            groups.add(*at, shape, *place, id.take());
+            groups.add(*at, shape, *place, id.take(), *fixture);
             false
         });
         tile.plants.retain(|(at, places)| {
@@ -396,7 +399,7 @@ impl Clusters {
                 return true;
             };
             for place in places {
-                groups.add(*at, shape, *place, None);
+                groups.add(*at, shape, *place, None, None);
             }
             false
         });
@@ -460,7 +463,7 @@ impl Clusters {
                 let mut min = Vec3::splat(f32::INFINITY);
                 let mut max = Vec3::splat(f32::NEG_INFINITY);
                 let mut ranges = Vec::new();
-                for &(place, row) in ordered.by_ref().take(block.len()) {
+                for &(place, row, fixture) in ordered.by_ref().take(block.len()) {
                     let axis = place.rotation * Vec3::X;
                     let center = place.transform_point(row.bounds.center.into()) + delta;
                     let half =
@@ -469,7 +472,7 @@ impl Clusters {
                     max = max.max(center + half);
                     if shadow && driver.is_none() {
                         let region = ((origin + place.translation.as_dvec3()) / 64.).floor();
-                        ShadowRange::append(&mut ranges, region, center, half);
+                        ShadowRange::append(&mut ranges, region, center, half, fixture);
                     }
                     slots.push([
                         place.translation.extend(f32::from_bits(row.tag)).to_array(),
@@ -526,6 +529,9 @@ impl Clusters {
                             visibility,
                             ChildOf(*entity),
                         ));
+                        if let Some(owner) = range.fixture {
+                            caster.insert(FixtureCaster(owner));
+                        }
                         // Cameras queue meshes through VisibilityClass. Bevy's
                         // light visibility systems query Mesh3d directly.
                         caster.queue(|mut e: EntityWorldMut| {
@@ -625,15 +631,23 @@ impl Span {
 }
 const SHADOW_ROWS: usize = 32;
 struct ShadowRange {
+    fixture: Option<Entity>,
     region: DVec3,
     min: Vec3,
     max: Vec3,
     len: u32,
 }
 impl ShadowRange {
-    fn append(ranges: &mut Vec<Self>, region: DVec3, center: Vec3, half: Vec3) {
+    fn append(
+        ranges: &mut Vec<Self>,
+        region: DVec3,
+        center: Vec3,
+        half: Vec3,
+        fixture: Option<Entity>,
+    ) {
         if let Some(last) = ranges.last_mut()
             && last.region == region
+            && last.fixture == fixture
             && last.len < SHADOW_ROWS as u32
         {
             last.min = last.min.min(center - half);
@@ -641,6 +655,7 @@ impl ShadowRange {
             last.len += 1;
         } else {
             ranges.push(Self {
+                fixture,
                 region,
                 min: center - half,
                 max: center + half,
@@ -655,25 +670,31 @@ struct Draw {
     span: Span,
     bounds: Aabb,
 }
-type Moving = Vec<(usize, Transform, Option<String>)>;
 pub(super) struct TileRows {
     root: Entity,
     shown: Option<Entity>,
     visible: bool,
     draws: Vec<Draw>,
-    moving: Moving,
+    moving: Vec<Placement>,
 }
-type Entries<'a> = Vec<(Transform, &'a super::cluster_shape::Row)>;
+type Entries<'a> = Vec<(Transform, &'a super::cluster_shape::Row, Option<Entity>)>;
 #[derive(Default)]
 struct Groups<'a> {
-    moving: Moving,
+    moving: Vec<Placement>,
     rows: HashMap<(Surface, bool, Driver), Entries<'a>>,
 }
 impl<'a> Groups<'a> {
-    fn add(&mut self, at: usize, shape: &'a Shape, place: Transform, id: Option<String>) {
+    fn add(
+        &mut self,
+        at: usize,
+        shape: &'a Shape,
+        place: Transform,
+        id: Option<String>,
+        fixture: Option<Entity>,
+    ) {
         let index = self.moving.len();
         if shape.rows.iter().any(|r| r.driver.is_some()) {
-            self.moving.push((at, place, id));
+            self.moving.push((at, place, id, fixture));
         }
         for row in &shape.rows {
             let driver = row.driver.map(|d| (index, d));
@@ -687,6 +708,7 @@ impl<'a> Groups<'a> {
                         place
                     },
                     row,
+                    fixture,
                 ));
         }
     }

@@ -10,12 +10,6 @@ import { modelFrame } from '../../../compiler/assets/modelFrame';
 import { TRIANGLE_OWNERS, type GltfDocument, type FaceOwner } from './contract';
 
 const duplicate = (parts: string[]) => new Set(parts).size !== parts.length;
-const inferredOwners = (groups: readonly (readonly string[])[]) => {
-  const owners = new Map<string, FaceOwner>();
-  for (const parts of groups)
-    for (const id of parts) owners.set(id, { key: parts[0]!, emits: true, exclude: true });
-  return { keys: groups.map((parts) => parts[0]!), owners };
-};
 
 /** Resolve authored paths before the material compiler loses component boundaries. */
 export const modelOwners = ({ hooks, model, sourcePath }: ModelCompileProduct) => {
@@ -23,11 +17,16 @@ export const modelOwners = ({ hooks, model, sourcePath }: ModelCompileProduct) =
   const owners = new Map<string, FaceOwner>();
   const keys: string[] = [];
   const groups = modelFrame(model).lightParts;
-  if (!anchors.length) return inferredOwners(groups);
+  const heads = anchors.length
+    ? anchors.map(({ id, [LIGHT_PARTS]: parts }) => ({ id, ...parts }))
+    : groups.map((parts) => ({
+        id: parts[0]!,
+        emits: [...parts],
+        span: undefined,
+        exclude: undefined,
+      }));
   const luminous = new Set(groups.flat());
-  for (const anchor of anchors) {
-    const { id: key, [LIGHT_PARTS]: parts } = anchor;
-    const { span, emits: explicit } = parts ?? {};
+  for (const { id: key, span, emits: explicit, exclude: mask } of heads) {
     const context =
       (span ? span.file + ':' + span.start.line + ':' + span.start.column : sourcePath) +
       ' anchor ' +
@@ -35,7 +34,14 @@ export const modelOwners = ({ hooks, model, sourcePath }: ModelCompileProduct) =
     if (!explicit && luminous.size && (anchors.length > 1 || groups.length > 1))
       throw new Error(context + ' requires explicit emits for ambiguous luminous parts');
     const emits = explicit ?? [...luminous];
-    const exclude = parts?.exclude ?? emits;
+    // One source owns its whole fitting. Multiple heads have disjoint masks.
+    const exclude =
+      mask ??
+      (heads.length === 1
+        ? Object.keys(model.scene.nodes).filter(
+            (id) => !['bone', 'locator'].includes(model.scene.nodes[id]!.kind),
+          )
+        : emits);
     if (duplicate(emits) || duplicate(exclude)) throw new Error(context + ' repeats a part');
     keys.push(key);
     for (const id of new Set([...emits, ...exclude])) {

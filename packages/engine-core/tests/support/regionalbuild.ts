@@ -160,7 +160,12 @@ export const workspace = (check: 'inputs' | 'files' | 'reuse') =>
       .slice(firstIndex, firstIndex + count)
       .map((i) => Math.round(globe.positions[3 * i + 1]! * 16));
     assert.deepEqual([...new Set(ys)].sort(), [59, 66]);
-    assert.ok(elements(target.exclude) > elements(target.faces));
+    assert.equal(
+      elements(target.exclude),
+      doc
+        .meshes!.flatMap((m) => m.primitives)
+        .reduce((n, p) => n + doc.accessors![p.indices!]!.count, 0),
+    );
     assert.ok(header.arrays.archetype && lamp.batch?.surfaces.length && !lamp.maps);
     for (const { page } of lamp.batch.surfaces) assert.ok(header.propPages?.[page]);
     // Every placed tree is drawn by an archetype that still has its leaves.

@@ -840,6 +840,11 @@ pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) 
         )
         .add_systems(
             bevy::app::PostUpdate,
+            crate::impact_lights::remove_self_casters
+                .after(bevy::light::SimulationLightSystems::CheckLightVisibility),
+        )
+        .add_systems(
+            bevy::app::PostUpdate,
             sync_wet_materials
                 .after(bevy::transform::TransformSystems::Propagate)
                 .before(bevy::asset::AssetEventSystems),

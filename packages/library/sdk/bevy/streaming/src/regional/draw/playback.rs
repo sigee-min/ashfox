@@ -3,6 +3,7 @@
 use ashfox_bevy_foundation::regional::RegionalTarget;
 use ashfox_bevy_look::{
     AshfoxLookRegistry,
+    impact_lights::FixtureCaster,
     interiors::{FixtureSurface, RoomLighting},
     render::AshfoxLookCamera,
 };
@@ -348,12 +349,24 @@ type FixtureAssets<'w> = (
 pub(super) fn bind_fixtures(
     ready: On<WorldInstanceReady>,
     mut commands: Commands,
-    (roots, lights): (Query<&Fixtures>, Query<&RoomLighting>),
+    (roots, lights, casters): (
+        Query<&Fixtures>,
+        Query<&RoomLighting>,
+        Query<&FixtureCaster>,
+    ),
     (files, parts, skins, nodes): FixtureAssets,
     mut shapes: ResMut<Assets<Mesh>>,
     (children, meshes): (Query<&Children>, Query<(&Mesh3d, Option<&SkinnedMesh>)>),
     (joints, parents): (Query<(&Transform, &AnimatedBy)>, Query<&ChildOf>),
 ) {
+    if let Ok(caster) = casters.get(ready.entity) {
+        for child in children.iter_descendants::<Children>(ready.entity) {
+            if meshes.contains(child) {
+                commands.entity(child).insert(*caster);
+            }
+        }
+        return;
+    }
     let Ok(binding) = roots.get(ready.entity) else {
         return;
     };

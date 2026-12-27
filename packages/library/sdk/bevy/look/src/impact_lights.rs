@@ -16,6 +16,8 @@ const LIGHT_RANGE_M: f32 = 84.;
 /// Tile-owned source. Only the look scheduler owns native lights.
 #[derive(Component)]
 pub struct RegionalLamp {
+    /// Placement shared by all heads of this fitting.
+    pub fixture: Option<Entity>,
     /// World owning this placement.
     pub key: AssetKey,
     /// Linear colour and native cutoff, before applying the stage gain.
@@ -172,6 +174,7 @@ impl AshfoxImpactLights {
             }
             left -= 1;
             lights.push(Source {
+                fixture: None,
                 at: p.at,
                 rank: 0.,
                 point: PointLight {
@@ -186,7 +189,12 @@ impl AshfoxImpactLights {
     }
 }
 
+/// Mesh range belonging to one emitting placement.
+#[derive(Component, Clone, Copy)]
+pub struct FixtureCaster(pub Entity);
+
 struct Source {
+    fixture: Option<Entity>,
     at: Vec3,
     rank: f32,
     point: PointLight,
@@ -201,6 +209,27 @@ struct Pool {
 
 #[derive(Default, Resource)]
 pub(crate) struct PointPools(HashMap<String, Pool>);
+
+// Keep the geometry in directional shadows and in every other light's cube.
+pub(crate) fn remove_self_casters(
+    pools: Res<PointPools>,
+    mut cubes: Query<&mut bevy::camera::visibility::CubemapVisibleEntities>,
+    casters: Query<&FixtureCaster>,
+) {
+    for pool in pools.0.values() {
+        for (&slot, source) in pool.slots.iter().zip(&pool.lights) {
+            if source.point.shadow_maps_enabled
+                && let Some(owner) = source.fixture
+                && let Ok(mut cube) = cubes.get_mut(slot)
+            {
+                for face in cube.iter_mut() {
+                    face.entities
+                        .retain(|e| !casters.get(*e).is_ok_and(|c| c.0 == owner));
+                }
+            }
+        }
+    }
+}
 
 impl PointPools {
     pub(crate) fn release(&mut self, key: &AssetKey, commands: &mut Commands) {
@@ -250,6 +279,7 @@ impl Pool {
             let at = Vec3::from_array(l.position);
             let [r, g, b] = l.color_linear;
             lights.push(Source {
+                fixture: None,
                 at,
                 rank: priority(at, l.intensity_lumens, l.range_m),
                 point: PointLight {
@@ -276,7 +306,12 @@ impl Pool {
             let waver = 0.5 + 0.25 * (phase.sin() + (phase * 2.3).sin());
             let mut point = lamp.point;
             point.intensity *= gain * (1. - lamp.flicker * waver);
-            lights.push(Source { at, rank, point });
+            lights.push(Source {
+                at,
+                rank,
+                point,
+                fixture: lamp.fixture,
+            });
         }
         // Keep the nearest shadow owners at the front. Reserving headroom
         // only trims the tail, never an owner's shadow or a live lamp on a hit.

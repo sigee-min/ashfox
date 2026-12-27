@@ -5,7 +5,7 @@ model oak_sconce {
   import "std/asset/furniture/work_finishes" as finishes;
 
   traits { tags = [sconce, light]; access = [north]; activities = [illuminate]; contact = metal; mount = wall; }
-  // 2700 K, linear (1, 0.423, 0.100); 10 cd: oil wall lamp
+  // 2700 K, linear (1, 0.423, 0.100), oil wall lamp
   anchor glow : std.toggle_light { at = (0u, 5u, 0u); emission = lantern; color = "#ffae59"; intensity = 2; radius = 9; default_on = true; }
   component OakSconce {
     requires rig rigging : fire.FlameRig;

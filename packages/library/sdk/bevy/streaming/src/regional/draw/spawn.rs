@@ -501,17 +501,15 @@ fn follow(
                 rows: None,
             },
         );
-        for p in &tile.ground.placements {
-            lamps::hang(batch.commands, root, look, header, p, picture.origin);
-        }
-        // Those that move are drawn where they are, not with their tile.
-        let still = tile.ground.placements.iter();
-        let still = still.filter(|p| header.archetypes[p.archetype].behaviour.is_none());
-        let wanted = still.map(|p| {
+        let wanted = tile.ground.placements.iter().filter_map(|p| {
+            let fixture = lamps::hang(batch.commands, root, look, header, p, picture.origin);
+            if header.archetypes[p.archetype].behaviour.is_some() {
+                return None;
+            }
             draw.models.request(source, &header.archetypes, p.archetype);
             let anchor = anchor_of(header, p, picture.origin);
             let place = stand(header, p.archetype, anchor, p.turn);
-            (p.archetype, place, Some(p.id.clone()))
+            Some((p.archetype, place, Some(p.id.clone()), fixture))
         });
         let wanted = wanted.collect();
         let side = header.tile_blocks;

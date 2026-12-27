@@ -37,7 +37,9 @@ use bevy::prelude::{DetectChanges, DetectChangesMut};
 use bevy::state::state_scoped::DespawnOnExit;
 use bevy::tasks::{AsyncComputeTaskPool, IoTaskPool, Task, block_on, poll_once};
 use bevy::transform::components::Transform;
-use bevy::world_serialization::{WorldAsset, WorldAssetRoot, WorldInstance, WorldInstanceSpawner};
+use bevy::world_serialization::{
+    WorldAsset, WorldAssetRoot, WorldInstance, WorldInstanceReady, WorldInstanceSpawner,
+};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -103,12 +105,14 @@ pub(crate) struct Models {
     reported: HashSet<String>,
 }
 
+/// Archetype, local transform, placement ID and optional shadow owner.
+pub(crate) type Placement = (usize, Transform, Option<String>, Option<Entity>);
+
 /// A tile whose meshes exist and whose models are still on their way.
 pub(crate) struct Raising {
     pub(crate) root: Entity,
     pub(crate) assets: Waiting,
-    /// Archetype, local transform and placement ID. Clusters take their IDs before scene spawn.
-    pub(crate) wanted: Vec<(usize, Transform, Option<String>)>,
+    pub(crate) wanted: Vec<Placement>,
     /// Archetype of each kind of small plant and the places of its plants, from the root.
     pub(crate) plants: Vec<(usize, Vec<Transform>)>,
     pub(crate) raised: Vec<Entity>,
@@ -767,7 +771,7 @@ fn raise(
             picture.arrays.as_ref(),
             !open.announced && open.stream.required(key),
         );
-        for (at, place, id) in tile.wanted.drain(..) {
+        for (at, place, id, fixture) in tile.wanted.drain(..) {
             let design = &header.archetypes[at];
             let model = match picture.models.settled(at) {
                 Some(Ok(model)) => model,
@@ -798,6 +802,9 @@ fn raise(
             let model = WorldAssetRoot(model.clone());
             let mut entity = commands.spawn((model, place, ChildOf(tile.root)));
             look.apply(&mut entity);
+            if let Some(owner) = fixture {
+                entity.insert(ashfox_bevy_look::impact_lights::FixtureCaster(owner));
+            }
             if let Some(id) = id {
                 picture.models.play(at, &mut entity, &id, 0);
                 if let Some(inside) = design.interior.as_ref().filter(|i| !i.rooms.is_empty()) {

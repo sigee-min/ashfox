@@ -408,9 +408,6 @@ function rankLightBin(
     const source = entry.source;
     entry.score = Infinity;
     if (source.outdoor && outdoorLevel <= 0) continue;
-    // A resident room already shades its own fixtures outside the viewer's enclosure.
-    if (source.data.enclosure && roomLighting && source.data.room && !encloses(source, position))
-      continue;
     const [x, y, z] = source.data.position;
     const dx = position.x - x;
     const dy = position.y - y;
@@ -421,6 +418,16 @@ function rankLightBin(
     const peak = source.data.intensity * peakExposure * (source.outdoor ? outdoorLevel : 1);
     const reach = Math.min(effectiveLightRadius(source), Math.sqrt(peak * 255));
     if (reach <= 0) continue;
+    // A close view through an opening still needs the lamp's shadow cube.
+    // Leave distant rooms to their resident receivers.
+    if (
+      roomLighting &&
+      source.data.room &&
+      source.data.enclosure &&
+      !encloses(source, position) &&
+      (distance > reach || !frustum?.containsPoint(center.set(x, y, z)))
+    )
+      continue;
     const weight =
       source.weight *
       (frustum && distance > reach

@@ -12,6 +12,7 @@ import {
 } from '../../../../packages/library/sdk/spec/voxelGi';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
+import { baseAtmosphere } from '../support/worldatmo';
 
 // 1. Pure data: per-tier quality specs.
 {
@@ -54,7 +55,7 @@ import {
 import postGlsl from '../../../library/sdk/three/adapters/v185/shaders/post.glsl';
 
 ${THREE_TEST_PRELUDE}
-export async function run() {
+export async function run(atmosphere) {
   const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
   renderer.setSize(32, 24);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -64,7 +65,7 @@ export async function run() {
   const skyPixels: Record<string, number[]> = {};
   for (const mode of skyModes) {
     const scene = new THREE.Scene();
-    renderSky(scene, renderer, mode);
+    renderSky(scene, renderer, mode, atmosphere);
     const px = new Uint8Array(4);
     gl.readPixels(16, 12, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
     skyPixels[mode] = [...px];
@@ -991,7 +992,7 @@ const runSkyWebgl = async (): Promise<void> => {
       bloomSamplers: number;
     };
     pwRes: unknown[];
-  }>(BROWSER_SKY, undefined, path.resolve(__dirname, '../support'));
+  }>(BROWSER_SKY, baseAtmosphere(), path.resolve(__dirname, '../support'));
   assert.equal(r.glErr, 0, 'zero WebGL2 errors during direct sky + post camera optics');
   for (const [mode, px] of Object.entries(r.skyPixels)) {
     assert.equal(px[3], 255, `sky mode ${mode} opaque`);
@@ -1021,7 +1022,7 @@ const runSkyWebgl = async (): Promise<void> => {
     'SSR cut/default/invalid/wet-to-dry/reuse',
   );
   for (const d of ssrDraws.slice(1)) {
-    assert.deepEqual(d.slice(2), [0.28, 0.36, 0.48, 0.08, 0.14, 0.28], 'default env');
+    assert.deepEqual(d.slice(2), [0, 0, 0, 0, 0, 0], 'no reflected sky without a light source');
   }
   assert.deepEqual(
     r.draws.filter((d) => d[0] === 'taa').map((d) => d[1]),
