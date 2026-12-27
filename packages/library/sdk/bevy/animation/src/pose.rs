@@ -64,8 +64,7 @@ impl PoseControls {
     pub(super) fn clear_overlays(&mut self) {
         self.aim = Vec2::ZERO;
         self.look = Vec2::ZERO;
-        self.hit.clear();
-        self.recoil.clear();
+        self.reactions.clear();
     }
 }
 
