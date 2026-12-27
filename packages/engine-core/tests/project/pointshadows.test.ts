@@ -338,7 +338,7 @@ export async function run() {
     burst.l.dispose();
     const c = mk([lamp('near', 8, false), lamp('far', 1000, true)], 1, 1);
     lookAtZ(0); for (let f = 0; f < 60; f++) c.l.update(cam, 1 / 60); renderer.render(c.s, cam);
-    const s0 = c.slots[0]!, m0 = s0.shadow.map, ok0 = c.slots.length === 1 && s0.visible && s0.castShadow && s0.shadow.intensity === 0 && Math.abs(s0.intensity - 45 * 0.45) < 1e-4;
+    const s0 = c.slots[0]!, m0 = s0.shadow.map, ok0 = c.slots.length === 1 && s0.visible && s0.castShadow && s0.shadow.intensity === 0 && Math.abs(s0.intensity - 45) < 1e-4;
     lookAtZ(992); for (let f = 0; f <= POINT_SHADOW_FADE_FRAMES + 1; f++) { c.l.update(cam, 1 / 60); renderer.render(c.s, cam); }
     const swap = mk([lamp('a', 8, true), lamp('b', 28, true)], 2, 1);
     lookAtZ(0);
@@ -358,7 +358,7 @@ export async function run() {
         const zs: number[] = []; swap.l.forEachPointLight((l) => zs.push(l.position.z));
         swOk &&= p0.castShadow && !p1.castShadow && p0.position.z === owner && p1.position.z === 36 - owner &&
           p0.shadow.intensity === strength && p1.shadow.intensity === 0 && p0.shadow.map === pm0 && p1.shadow.map === pm1 &&
-          swap.slots.every(l => Math.abs(l.intensity - 45 * 0.45) < 1e-4) && zs.length === 2 && new Set(zs).size === 2;
+          swap.slots.every(l => Math.abs(l.intensity - 45) < 1e-4) && zs.length === 2 && new Set(zs).size === 2;
       };
       for (const z of [24, 0, 24, 0, 18.5, 18.5, 18.5, 18.5, 18.5]) frame(z, 8, 1);
       for (const strength of [1, 1, 1, .75, .5]) frame(24, 8, strength);
@@ -379,7 +379,7 @@ export async function run() {
     const z0 = mk([lamp('near', 8, false), lamp('far', 1000, true)], 1, 0), mix = mk([lamp('near', 8, false), lamp('mid', 10, true)], 2, 1);
     lookAtZ(0); z0.l.update(cam, 1 / 60); renderer.render(z0.s, cam); mix.l.update(cam, 1 / 60); renderer.render(mix.s, cam);
     const zIds: number[] = []; mix.l.forEachPointLight((l) => zIds.push(l.position.z));
-    unshadowedSlotOk = ok1 && !z0.slots[0]!.castShadow && z0.slots[0]!.shadow.intensity === 0 && Math.abs(z0.slots[0]!.intensity - 45 * 0.45) < 1e-4 && zIds.length === 2 && new Set(zIds).size === 2 && mix.slots[0]!.castShadow && mix.slots[0]!.position.z === 10 && !mix.slots[1]!.castShadow && mix.slots[1]!.position.z === 8;
+    unshadowedSlotOk = ok1 && !z0.slots[0]!.castShadow && z0.slots[0]!.shadow.intensity === 0 && Math.abs(z0.slots[0]!.intensity - 45) < 1e-4 && zIds.length === 2 && new Set(zIds).size === 2 && mix.slots[0]!.castShadow && mix.slots[0]!.position.z === 10 && !mix.slots[1]!.castShadow && mix.slots[1]!.position.z === 8;
     z0.l.dispose(); mix.l.dispose();
   }
 

@@ -455,6 +455,12 @@ function reconcilePointSlots(
   }
 }
 
+/** Camera compensation in stops, independent of the current room adaptation. */
+export function worldCameraCompensation(root: THREE.Object3D | null): number | undefined {
+  const meta = root?.userData.worldMeta;
+  return meta?.cameraSpawn?.camera?.exposure.targetEv ?? meta?.atmosphere?.exposureEv;
+}
+
 export function createWorldLighting(
   root: THREE.Object3D,
   state?: AshfoxWorldStateMeta,
@@ -568,7 +574,8 @@ export function createWorldLighting(
       root.worldToLocal(ahead).sub(location);
       const residents = count - impactShare(count, options?.reserve);
       const peakExposure = resolvedSchedule
-        ? resolvedSchedule.preExposure * 2 ** resolvedSchedule.maxShift
+        ? resolvedSchedule.preExposure *
+          2 ** (resolvedSchedule.maxShift + (worldCameraCompensation(root) ?? 0))
         : 1;
       const nearby = rankNearbyLights(
         index,

@@ -19,7 +19,7 @@ import {
   type ThreeCsm,
   type ThreeSkyEnvironmentBaker,
 } from './adapter';
-import { getWorldLighting } from './worldLights';
+import { getWorldLighting, worldCameraCompensation } from './worldLights';
 import {
   createSunVisUniforms,
   getWorldSunVisibilityPass,
@@ -1270,8 +1270,7 @@ interface WorldAtmoMeta {
 }
 
 export const sceneExposure = (root: THREE.Object3D | null) => {
-  const meta = root?.userData.worldMeta as WorldAtmoMeta | undefined;
-  const base = meta?.cameraSpawn?.camera?.exposure.targetEv ?? meta?.atmosphere?.exposureEv;
+  const base = worldCameraCompensation(root);
   return base === undefined || !root ? base : base + (getWorldLighting(root)?.rooms.ev ?? 0);
 };
 
