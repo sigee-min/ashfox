@@ -41,6 +41,9 @@ function cutVoxelContact(box: SpatialBox, { origin, layer }: VoxelContact): Spat
 }
 
 class VoxelContacts {
+  fixturesChanged = false;
+  private propsHidden = false;
+  private readonly touched = new Set<string>();
   private readonly removed = new Set<string>();
   private readonly changes = new Map<string, VoxelContact[]>();
   private readonly columns = new Map<string, number | null>();
@@ -51,6 +54,10 @@ class VoxelContacts {
     private readonly side: number,
   ) {}
   refresh(owners: ReadonlyMap<bigint, number>) {
+    this.fixturesChanged = this.removed.size > 0 || this.hidden.size > 0 || this.propsHidden;
+    this.propsHidden = this.hidden.size > 0;
+    this.touched.clear();
+    for (const id of this.changes.keys()) this.touched.add(id);
     this.removed.clear();
     this.changes.clear();
     this.columns.clear();
@@ -58,6 +65,7 @@ class VoxelContacts {
     const { world, cells } = runtime.save();
     for (const {
       placement,
+      before,
       cell: [x, y, z],
     } of cells) {
       const tile = owners.get(placement)!;
@@ -74,7 +82,15 @@ class VoxelContacts {
       const boxes: SpatialBox[] = [];
       const at = { tile, x, y, z };
       const state = blocks[runtime.inspect(at) - 1];
-      if (placement && !state?.emission) this.removed.add(id + '/light_' + x + '_' + y + '_' + z);
+      if (
+        placement &&
+        before &&
+        !state?.emission &&
+        blocks[(runtime.ids.get(before) ?? 0) - 1]?.emission
+      ) {
+        this.removed.add(id + '/light_' + x + '_' + y + '_' + z);
+        this.fixturesChanged = true;
+      }
       for (let i = 0; state; i++) {
         const b = runtime.bounds(at, i);
         if (!b) break;
@@ -97,6 +113,11 @@ class VoxelContacts {
       if (!placement) this.columns.set(key, Math.max(y, this.columns.get(key) ?? -Infinity));
       else if (!this.columns.has(key)) this.columns.set(key, null);
     }
+  }
+  affects(data: readonly SpatialInstance[]) {
+    return (
+      this.fixturesChanged || data.some(({ id }) => this.touched.has(id) || this.changes.has(id))
+    );
   }
   active(id: string, member: { id: string; prop?: number }) {
     return member.prop === undefined

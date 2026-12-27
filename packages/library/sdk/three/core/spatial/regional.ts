@@ -241,8 +241,10 @@ export class RegionalSpatial extends SpatialWorld {
     // Instances are local to this leaf. Preserve each immutable subtree so a
     // single edit never rebuilds terrain and every neighbouring placement.
     const base = new Map(data.map((item) => [item, this.buildLeaf(x, z, [item])]));
+    const doors = new Map(data.map((item) => [item.id, base.get(item)!.doors]));
     const leaf = this.buildLeaf(x, z, []);
-    const refresh = () => {
+    const refresh = (initial = false) => {
+      if (!initial && !this.contacts?.affects(data)) return;
       const trees: SpatialTree[] = [];
       const current = this.contacts?.instances(data) ?? data;
       leaf.doors.clear();
@@ -250,12 +252,14 @@ export class RegionalSpatial extends SpatialWorld {
       for (const item of current) {
         const part = base.get(item) ?? this.buildLeaf(x, z, [item]);
         if (part.tree) trees.push(part.tree);
-        for (const [id, tree] of part.doors) leaf.doors.set(id, tree);
+        // Voxel cuts never replace moving shapes. Keep the same refitted door
+        // tree while a wall is changed and when the original wall returns.
+        for (const [id, tree] of doors.get(item.id)!) leaf.doors.set(id, tree);
         for (const [id, room] of part.rooms) leaf.rooms.set(id, room);
       }
       leaf.tree = combineTrees(trees);
     };
-    refresh();
+    refresh(true);
     return { leaf, refresh };
   }
   private prepareLeaf(

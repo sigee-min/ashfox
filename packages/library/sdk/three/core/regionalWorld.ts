@@ -582,8 +582,10 @@ class RegionalWorld {
       ]);
       this.voxels.show(this.stream.shown());
       this.voxels.operations.subscribe(() => {
-        this.syncLights(this.draw.placements());
-        this.furnish();
+        if (this.voxels!.contacts.fixturesChanged) {
+          this.syncLights(this.draw.placements());
+          this.furnish();
+        }
         this.weather.markOcclusionDirty();
       });
       this.skyReady = undefined;
