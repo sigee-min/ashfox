@@ -85,3 +85,66 @@ The pack checks the socket against that model. The event supplies the attachment
 Three.js loads the table with `await runtime.loadImpacts()`. In Bevy request
 `ImpactMatrix` by the pack’s `manifest.json` path. Reading the catalog alone fetches
 neither the table nor the referenced media.
+
+### Play one contact
+
+Load the response table during setup. Submit accepted hits after UI input consumption
+and combat resolution. Advance the event clock once per fixed step, including steps
+with no hits. The standard physical responses use 120 ticks per second. At that rate
+the medium pause lasts 42–58 ms and the heavy pause lasts 75–90 ms. Light hits
+leave motion alone. A missing table drops the hit. Keep nearby media resident for
+immediate onset. Loads may start through the deadline tick, then expire.
+
+In Three.js, pass a loaded world for lighting. Use a fresh camera pose after computing
+aim. Keep the handle until the impulse ends and sample it each step.
+
+```ts
+await runtime.loadImpacts();
+const strike = { weapon: 'blade', surface: 'stone', speed: 9, intensity: 1, seed: 17 };
+runtime.impacts.bindings.set('sound:contact', { ...strike, slack: 4 });
+runtime.impacts.advance(tick, 120, paused);
+const hit = runtime.playImpact({
+  ...strike, instance: 'sword', generation: 1, eventId: 'tip', occurrence: 0,
+  tick, deadline: tick + 4, point: [0, 1, 0], normal: [0, 0, 1], attachment: 'world',
+}, world);
+if ('sample' in hit) {
+  const { simulationScale, offset } = hit.sample({ hitstop: true, shake: 0.7, reducedMotion });
+  stepParticipants(dt * simulationScale);
+  camera.translateX(offset.x);
+  camera.translateY(offset.y);
+}
+```
+
+Use either the bound point or the direct call for a given contact. Bound points
+replace the ordinary cue and reach `runtime.feedback.onPlay` with the same stop
+handle. Call `hit.stop()` on cancellation and `runtime.impacts.release('sword', 1)`
+when the generation ends. A late completion sets `hit.late`. For a following
+attachment, pass its resolved object as the third argument.
+
+In Bevy, mount `AshfoxEffects` and optional `audio::AshfoxSounds` with the same
+manifest. Add `AshfoxImpactLights` to the look camera. Set `Impacts.matrix` to
+the loaded handle. Submit in fixed dispatch and read `ImpactControls` after
+delivery in Update. Despawn the returned entity to cancel.
+
+```rust
+use ashfox_bevy::{gameplay::entities::EntityTick, impact::*};
+use bevy::prelude::*;
+
+fn strike(world: &mut World, emitter: Entity) -> Result<Entity, ImpactDrop> {
+    let contact = Contact {
+        weapon: "blade".into(), surface: "stone".into(), speed: 9.,
+        intensity: 1., seed: 17, slack: 4,
+    };
+    let tick = world.resource::<EntityTick>().0;
+    play_impact(world, PlayImpact {
+        emitter, event_id: "tip".into(), occurrence: 0, tick, contact,
+        point: Vec3::Y, normal: Vec3::Z, cue: None, target: None,
+    })
+}
+```
+
+For a posed hit, insert the contact in `Impacts.bindings` under
+`(CueKind::Sound, "contact".into())`. Sample `controls.sample(tick as f64, true, 0.7, reduced_motion)`
+for the participant scale and camera-local XY offset in metres. Add the rotated
+offset to the fresh view translation. Apply the strongest overlapping impulse once.
+Leave projection, aiming, audio, effects, network and the fixed clock unchanged.
