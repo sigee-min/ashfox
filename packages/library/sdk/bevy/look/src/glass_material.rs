@@ -165,9 +165,8 @@ fn fragment(
     let l = normalize(glass.sun_dir);
     let sun_irrad = glass.sun_color * (1.0 / 3.14159265);
     let glint = sun_irrad * ashfox_glass_ggx(n, v, l, max(glass.roughness, ASHFOX_GLASS_ROUGHNESS)) * view.exposure;
-    // `sky_refl` is already in post-exposure linear units matching `aerial_agx.wgsl`; emissive is HDR-independent.
-    let refl = sky_refl + glint;
-    let em = max(glass.emissive_linear, vec3<f32>(0.0));
+    let refl = sky_refl * view.exposure + glint;
+    let em = max(glass.emissive_linear, vec3<f32>(0.0)) * view.exposure;
     // Real 3D interior geometry renders behind the premultiplied glass pane (`dst * (1 - alpha)`).
     let interior = vec3<f32>(0.0);
     let resolved = ashfox_glass_resolve(

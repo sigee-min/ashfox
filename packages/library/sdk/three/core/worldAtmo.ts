@@ -29,7 +29,6 @@ import { SUN_VISIBILITY_TIERS } from '../../spec/sunVisibility/index';
 import { WorldCascades } from './worldCascades';
 import { refreshWorldTransform, resolveCameraWorldPosition, WorldFrameClock } from './worldFrame';
 import {
-  WORLD_SCENE_ENV_BASE,
   blendRainMistInto,
   clamp01,
   computeCsmSplits,
@@ -265,9 +264,6 @@ function bakeEnvSceneWithPool(
   geometry: THREE.BufferGeometry,
   skyMat: THREE.ShaderMaterial,
   skyRadius: number,
-  skyU: Parameters<typeof withDrySkyBakeUniforms>[0],
-  skyBounceColor: THREE.Color,
-  groundBounceColor: THREE.Color,
   fillSkyTable: () => void,
 ): THREE.WebGLRenderTarget {
   const envScene = new THREE.Scene();
@@ -286,20 +282,13 @@ function bakeEnvSceneWithPool(
       camera,
     );
   };
-  // Keep weather haze reset during PMREM baking while sky cloud distance transmittance
-  // uses the authored dry atmospheric density rather than the ground-level rain curtain.
-  const runBake = () => {
-    fillSkyTable();
-    const lease = acquireSkyEnvBaker(renderer);
-    try {
-      return lease.value.bake(envScene);
-    } finally {
-      lease.release();
-    }
-  };
-  const envRT = withDrySkyBakeUniforms(skyU, skyBounceColor, groundBounceColor, runBake);
   fillSkyTable();
-  return envRT;
+  const lease = acquireSkyEnvBaker(renderer);
+  try {
+    return lease.value.bake(envScene);
+  } finally {
+    lease.release();
+  }
 }
 
 function anchorMainSkyProgram(
@@ -882,15 +871,11 @@ function updateWaterLight(
   roomSky: THREE.Color,
   p: ReturnType<typeof computeWorldStageParams>,
 ): void {
-  const scale = p.horizonDaylight + (1 - p.horizonDaylight) * p.nightWeight;
-  water.skyColor.copy(sky.uZenith.value).multiplyScalar(scale);
-  water.horizonColor.copy(sky.uHorizon.value).multiplyScalar(scale);
-  water.skyIrradiance
-    .copy(water.horizonColor)
-    .lerp(water.skyColor, 0.5)
-    .multiplyScalar(p.horizonDaylight)
-    .lerp(roomSky, p.nightWeight);
-  water.sunColor.copy(sun).multiplyScalar(p.sun.sunIntensity);
+  water.skyColor.copy(sky.uZenith.value);
+  water.horizonColor.copy(sky.uHorizon.value);
+  // The scatter pass takes Lambertian radiance for unit albedo.
+  water.skyIrradiance.copy(roomSky).multiplyScalar(1 / Math.PI);
+  water.sunColor.copy(sun).multiplyScalar(p.sun.sunIntensity / Math.PI);
 }
 
 export interface AshfoxAerialUniforms {
@@ -985,7 +970,6 @@ const envBakeKey = (
       .filter(
         ([name]) =>
           name !== 'uTime' &&
-          name !== 'uRainHaze' &&
           name !== 'uSkyLut' &&
           name !== 'uCloudCamPos' &&
           name !== 'uCloudWindSpeed' &&
@@ -1179,41 +1163,6 @@ const syncSkyPrecomputed = (skyU: SkyPrecomputedUniforms): void => {
   skyU.uCloudSunMid.value.set(slab.odMid[0], slab.odMid[1], slab.odMid[2]);
   skyU.uCloudSunHi.value.set(slab.odHi[0], slab.odHi[1], slab.odHi[2]);
   skyU.uCloudSunVis.value.set(slab.vis[0], slab.vis[1], slab.vis[2]);
-};
-
-const withDrySkyBakeUniforms = <T>(
-  skyU: SkyPrecomputedUniforms & {
-    readonly uTime: { value: number };
-    readonly uGround: { value: THREE.Color };
-  },
-  skyBounceColor: THREE.Color,
-  groundBounceColor: THREE.Color,
-  fn: () => T,
-): T => {
-  const [sTime, sRain] = [skyU.uTime.value, skyU.uRainHaze.value];
-  const [sZen, sGnd] = [skyU.uZenith.value.clone(), skyU.uGround.value.clone()];
-  const [sLo, sMid, sHi, sVis] = [
-    skyU.uCloudSunLo.value.clone(),
-    skyU.uCloudSunMid.value.clone(),
-    skyU.uCloudSunHi.value.clone(),
-    skyU.uCloudSunVis.value.clone(),
-  ];
-  try {
-    skyU.uTime.value = skyU.uRainHaze.value = 0;
-    skyU.uZenith.value.lerp(skyBounceColor, 0.35);
-    skyU.uGround.value.lerp(groundBounceColor, 0.45);
-    syncSkyPrecomputed(skyU);
-    return fn();
-  } finally {
-    skyU.uTime.value = sTime;
-    skyU.uRainHaze.value = sRain;
-    skyU.uZenith.value.copy(sZen);
-    skyU.uGround.value.copy(sGnd);
-    skyU.uCloudSunLo.value.copy(sLo);
-    skyU.uCloudSunMid.value.copy(sMid);
-    skyU.uCloudSunHi.value.copy(sHi);
-    skyU.uCloudSunVis.value.copy(sVis);
-  }
 };
 
 const syncAerialMeta = (
@@ -1525,6 +1474,8 @@ export function createAshfoxWorldAtmosphere(
   hemi.name = 'ashfoxWorldSkyFill';
   const group = new THREE.Group();
   group.name = 'ashfoxWorldAtmosphere';
+  // PMREM supplies the cosine convolution. Only rooms and GI read this estimate.
+  hemi.visible = false;
   group.add(sky, hemi);
   group.visible = false;
   scene.add(group);
@@ -1597,7 +1548,7 @@ export function createAshfoxWorldAtmosphere(
   };
   let worldRoot: THREE.Object3D | null = null;
   let sunIntensity = tuning.sunKeyScale;
-  let environmentIntensity = WORLD_SCENE_ENV_BASE;
+  let environmentIntensity = 0;
   const cascades = new WorldCascades();
   const syncSunVisibility = (): void => {
     const sunVis = resolveSunVis();
@@ -1626,7 +1577,7 @@ export function createAshfoxWorldAtmosphere(
     if (!renderer) return;
     const gen = getSkyBakeGeneration(renderer);
     const stale = envContextDirty || envBakerGen !== gen;
-    // Capture the effective shader inputs and look bounce tints, not the stage label or weather fog.
+    // Capture the effective shader inputs and look bounce tints, including weather.
     const key = envBakeKey(envSkyMat.uniforms, skyBounceColor, groundBounceColor);
     if (canReuseEnvBake(force, !stale, lastBakedKey === key, envRT)) {
       pendingBake = false;
@@ -1634,15 +1585,8 @@ export function createAshfoxWorldAtmosphere(
     }
     envRT?.dispose();
     envRT = null;
-    envRT = bakeEnvSceneWithPool(
-      renderer,
-      sky.geometry,
-      envSkyMat,
-      tuning.skyRadius,
-      skyU,
-      skyBounceColor,
-      groundBounceColor,
-      () => skyLut.ensureBaked(renderer),
+    envRT = bakeEnvSceneWithPool(renderer, sky.geometry, envSkyMat, tuning.skyRadius, () =>
+      skyLut.ensureBaked(renderer),
     );
     envBakerGen = gen;
     lastBakedKey = key;
@@ -1791,7 +1735,7 @@ export function createAshfoxWorldAtmosphere(
     skyU.uGround.value
       .copy(skyU.uHaze.value)
       .multiplyScalar(SKY_GROUND_SCALE)
-      .lerp(groundBounceColor, p.groundBounceMix);
+      .lerp(groundBounceColor.clone().multiplyScalar(p.hemiIntensity / Math.PI), p.groundBounceMix);
     skyU.uRainHaze.value = p.rainHaze;
     skyU.uAerialFogDensity.value = resolveDryFogDensity(resolved, metaProfile);
     syncSkyPrecomputed(skyU);

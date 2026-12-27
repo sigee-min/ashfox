@@ -28,9 +28,6 @@ const seg = (d: number, h0: number, h1 = h0, mu = 1) =>
 assert.equal(serializeArtDirectionContract(p), wire);
 near(srgbToLinear(128 / 255), exp.srgb128Linear);
 assert.ok(srgbToLinear(0) === 0 && srgbToLinear(1) === 1);
-assert.ok(
-  p.stages.noon.exposureEv100 === exp.noonExposureEv100 && p.stages.noon.sunLux === exp.noonSunLux,
-);
 const [a39, a40, a401, bk] = [seg(39.99, 10), seg(40, 10), seg(40.01, 10), seg(40.01, 10, 10, -1)];
 assert.ok(
   p.atmosphere.clearAirM === exp.clearAirM && a39.opticalDepth === 0 && a40.opticalDepth === 0,
@@ -72,8 +69,6 @@ const base = JSON.parse(wire);
 const bad: readonly [(d: typeof base) => void, RegExp][] = [
   [(d) => void delete d.atmosphere, /missing required field/],
   [(d) => void delete d.contact, /missing required field/],
-  [(d) => void (d.units.sunLux = 'intensity'), /units\.sunLux mismatch/],
-  [(d) => void (d.stages.noon.exposureEv100 = Number.NaN), /not a valid finite/],
   [(d) => void (d.luminanceBands.terrain = { min: 0.3, max: 0.2 }), /inverted/],
   [(d) => void (d.luminanceBands.roads.min = 0.2), /inverted or overlaps/],
   [(d) => void (d.luminanceTolerance = 0.05), /luminanceTolerance/],

@@ -20,7 +20,7 @@ interface LookProbe {
   readonly envPresent: boolean;
 }
 
-// Real Chrome WebGL2: look-driven sun, GPU PMREM IBL, option-B rain-free bakes, live uRainHaze & restore.
+// Real Chrome WebGL2: look-driven sun, GPU PMREM IBL, weather-dependent reflections, live uRainHaze & restore.
 const runWorldLookIblWebgl = async (): Promise<void> => {
   const span = { start: { offset: 0, line: 1, column: 1 }, end: { offset: 0, line: 1, column: 1 } };
   const defaultLook = resolveLook(
@@ -193,7 +193,7 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
       sunlit: defaultAtmo,
       overcast: baseAtmosphere({
         preset: 'overcast_moody',
-        photometry: defaultAtmo.photometry.map(a => ({ ...a, sunLux: a.sunLux / 2 })),
+        photometry: defaultAtmo.photometry.map((a) => ({ ...a, sunLux: a.sunLux / 2 })),
         sunKeyRgb: [0.72, 0.74, 0.78],
         skyBounceRgb: [0.34, 0.38, 0.46],
         groundBounceRgb: [94, 102, 88],
@@ -227,12 +227,12 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
   assert.ok(g.hemiGround[0]! > s.hemiGround[0]! && g.iblWarmth > s.iblWarmth * 1.15);
   assert.ok(result.goldenSkySunB < 0.5 && result.noonSkySunB > 0.7);
   assert.ok(Math.abs(result.switchExposure - 2 ** -0.5) < 1e-6);
-  assert.equal(result.rainEnvReused, true, 'weatherMultiplier reuses scene.environment');
+  assert.equal(result.rainEnvReused, false, 'weather reaches scene.environment');
   const near = (a: readonly number[], b: readonly number[]) =>
     a.every((v, i) => Math.abs(v - b[i]!) <= 1);
   const chroma = (r: readonly number[]) => Math.max(...r) - Math.min(...r);
-  assert.ok(result.rainFirst.reused && near(result.rainFirst.rgb, s.sphereRgb));
-  assert.ok(result.rainRestore.rebuilt && near(result.rainRestore.envRgb, s.sphereRgb));
+  assert.ok(!result.rainFirst.reused && near(result.rainFirst.rgb, s.sphereRgb));
+  assert.ok(result.rainRestore.rebuilt && !near(result.rainRestore.envRgb, s.sphereRgb));
   // N2: dry -> overcast -> heavy rain -> dry at noon and night; single extinction & contrast curve.
   for (const id of [0, 1] as const) {
     const label = id === 0 ? 'noon' : 'night';
@@ -254,7 +254,7 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
       assert.ok(heavy![6]! <= dry![6]!, 'heavy rain bounds solar clipping');
       // Near probes (3.5 m) sit inside ASHFOX_AERIAL_CLEAR_AIR_M (40 m); far probes (150 m) show fog chroma reduction.
       assert.ok(
-        near(sO![1]!, sO![0]!) && near(sO![2]!, sO![0]!) && near(sR![1]!, sR![0]!),
+        near(sO![2]!, sO![0]!) && near(sR![2]!, sR![0]!) && !near(sR![1]!, sR![0]!),
         `near ${sO}/${sR}`,
       );
       assert.ok(chroma(sFO![1]!) < chroma(sFO![0]!) && near(sFO![2]!, sFO![0]!), `farO ${sFO}`);
@@ -300,9 +300,8 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
   assert.deepEqual([ambWarm!.keys, ambCool!.keys], [ambDef!.keys, ambDef!.keys]);
   assert.ok(rb(result.ambRain[0]!.hemi) > rb(result.ambRain[1]!.hemi), 'rain ambientRgb R/B');
   assert.ok(
-    ambDef!.hemi.every((v, i) => Math.abs(v - result.ambRec.hemi[i]!) < 1e-6) &&
-      Math.abs(ambDef!.hemi[2]! / ambDef!.hemi[0]! - 1.644 / 0.747) < 0.05,
-    `default noon calibration/recovery ${ambDef!.hemi}`,
+    ambDef!.hemi.every((v, i) => Math.abs(v - result.ambRec.hemi[i]!) < 1e-6),
+    `default noon recovery ${ambDef!.hemi}`,
   );
   // A2 (#3493): unified solar anchor, non-anchor golden key, and continuous light schedule.
   const harborLook = resolveLook(

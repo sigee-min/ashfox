@@ -113,7 +113,7 @@ impl AshfoxImpactLights {
         }
         let power = flash.lumens as f32 * intensity;
         let score = power / (1. + at.distance_squared(self.eye));
-        let [r, g, b] = flash.color.map(|v| v as f32);
+        let [r, g, b] = crate::lamp_chromaticity(flash.color.map(|v| v as f32));
         let target = self
             .pulses
             .iter_mut()
@@ -151,14 +151,7 @@ impl AshfoxImpactLights {
         self.pulses.fill(None);
     }
 
-    fn advance(
-        &mut self,
-        eye: Vec3,
-        dt: f32,
-        available: usize,
-        lux: f32,
-        lights: &mut Vec<Source>,
-    ) {
+    fn advance(&mut self, eye: Vec3, dt: f32, available: usize, lights: &mut Vec<Source>) {
         let jumped = self.eye.distance_squared(eye) > LIGHT_RANGE_M * LIGHT_RANGE_M;
         self.eye = eye;
         let mut left = available;
@@ -183,7 +176,7 @@ impl AshfoxImpactLights {
                 point: PointLight {
                     color: p.color,
                     range: p.range,
-                    intensity: p.power * (1. - p.age / p.duration).powi(2) / lux,
+                    intensity: p.power * (1. - p.age / p.duration).powi(2),
                     radius: 0.,
                     ..default()
                 },
@@ -229,6 +222,13 @@ impl Pool {
     ) {
         let lights = &mut self.lights;
         lights.clear();
+        // Use the brightest adaptation to prioritize projected reach. No
+        // camera-distance cutoff can prove that a visible receiver is dark.
+        let exposure = 2_f32.powf(-plan.exposure.limits[0]) / 1.2;
+        let priority = |at: Vec3, lumens: f32, range: f32| {
+            let peak = lumens * exposure / (4. * std::f32::consts::PI);
+            eye.distance_squared(at) / (peak * 255.).min(range * range)
+        };
         for l in &plan.lights {
             if l.intensity_lumens <= 0. || l.enclosure.is_some() {
                 continue;
@@ -237,7 +237,7 @@ impl Pool {
             let [r, g, b] = l.color_linear;
             lights.push(Source {
                 at,
-                rank: eye.distance_squared(at),
+                rank: priority(at, l.intensity_lumens, l.range_m),
                 point: PointLight {
                     color: Color::linear_rgb(r, g, b),
                     intensity: l.intensity_lumens,
@@ -252,15 +252,12 @@ impl Pool {
             if &lamp.key != key || !visible.get() {
                 continue;
             }
-            let gain = plan.emissive.candela(lamp.when);
+            let gain = plan.emissive.level(lamp.when);
             if gain <= 0. {
                 continue;
             }
             let at = place.translation();
-            let rank = eye.distance_squared(at);
-            if rank >= LIGHT_RANGE_M * LIGHT_RANGE_M {
-                continue;
-            }
+            let rank = priority(at, lamp.point.intensity * gain, lamp.point.range);
             let phase = seconds * 7. + at.x + at.z * 3.;
             let waver = 0.5 + 0.25 * (phase.sin() + (phase * 2.3).sin());
             let mut point = lamp.point;
@@ -354,7 +351,6 @@ pub(crate) fn sync_look_point_lights(
                 eye,
                 time.as_ref().map_or(0., |t| t.delta_secs()),
                 available,
-                plan.emissive.lux_per_unit * crate::BASE_EXPOSURE_LINEAR_SCALE,
                 &mut pool.lights,
             );
         }

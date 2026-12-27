@@ -78,12 +78,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     let pool = in.color.a * in.color.a;
     let lamp = base.rgb * pool * terrain.lamp.rgb * terrain.lamp.w;
-    // The pool is luminance, exposed like the lamps it stands in for; what the layer itself
-    // gives off is authored as the look shows it. Alpha 0 takes the sum as it is.
     let glow = base.rgb * terrain.glow[layer].rgb * terrain.tint.y;
-    pbr_input.material.emissive = vec4<f32>(lamp * view.exposure + glow, 0.0);
+    pbr_input.material.emissive = vec4<f32>(lamp + glow, 1.0);
 
-    let sky_access = clamp(in.uv.x, 0.03, 1.0);
+    let sky_access = clamp(in.uv.x, 0.0, 1.0);
     let sky_exposure = clamp(in.uv.y, 0.0, 1.0);
     if traits.z > 0.0 && wet_params.surface_wetness > 0.0 {
         var wet = wet_params;

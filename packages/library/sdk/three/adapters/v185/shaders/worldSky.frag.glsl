@@ -306,7 +306,7 @@ vec3 ashfoxSkyFromTerms(vec3 dir, vec3 sunDir, vec3 sunColor, float alpenglow, m
     vec2 coord = dir.xz * (110.0 / (1.0 + dir.y));
     vec2 cell = floor(coord);
     vec3 seed = fract(cell.xyx * vec3(0.1031, 0.1030, 0.0973));
-    seed += dot(seed, seed.yzx + 33.33);
+    seed += vec3(dot(seed, seed.yzx + vec3(33.33)));
     vec3 star = fract((seed.xxy + seed.yzz) * seed.zyx);
     float size = 0.045 / (1.0 + dir.y);
     float radius = length(fract(coord) - (star.xy * 0.8 + 0.1));
@@ -837,7 +837,11 @@ void main() {
   vec3 effHaze = uHaze;
   vec3 effGround = uGround;
   vec3 scatter = rawScatter;
+#ifdef ASHFOX_INDIRECT_SKY
+  vec3 sunDisc = vec3(0.0);
+#else
   vec3 sunDisc = ashfoxEvalSunDisc(dir, uSunDir, effSunColor, ashfoxSkyTable(h, 3.0));
+#endif
   vec4 cloud = vec4(0.0);
 #ifdef ASHFOX_CLOUD_BLOCKS
   // March only the blocks the pass chose; elsewhere its quarter-size clouds stand for the pixel.

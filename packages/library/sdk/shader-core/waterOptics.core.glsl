@@ -71,11 +71,6 @@ float ashfoxWaterReflectionAccess(float skyAccess) {
   return clamp(skyAccess, 0.0, 1.0);
 }
 
-// Solar irradiance reaching the water: fades through civil twilight and is exactly zero at night.
-vec3 ashfoxSunIrradiance(vec3 sunColor, float sunHeight) {
-  return sunColor * smoothstep(-0.04, 0.25, sunHeight);
-}
-
 vec3 ashfoxWaterIrradiance(vec3 skyIrradiance, vec3 sunIrradiance, float sunNdotL) {
   return skyIrradiance + sunIrradiance * saturate(sunNdotL);
 }

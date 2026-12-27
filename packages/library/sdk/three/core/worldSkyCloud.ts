@@ -203,6 +203,7 @@ export function createSkyDome(
   const clouds = createSkyCloudPass(uniforms, radius);
   const material = createSkyDomeMaterial({ ...uniforms, ...clouds.uniforms });
   const envMaterial = createSkyMaterial(uniforms);
+  envMaterial.defines.ASHFOX_INDIRECT_SKY = 1;
   const sky = new THREE.Mesh(new THREE.SphereGeometry(radius, 32, 16), material);
   sky.name = 'ashfoxWorldSky';
   sky.frustumCulled = false;

@@ -197,7 +197,7 @@ vec3 ashfoxSkyFromTerms(vec3 dir, vec3 sunDir, vec3 sunColor, float alpenglow, m
     vec2 coord = dir.xz * (110.0 / (1.0 + dir.y));
     vec2 cell = floor(coord);
     vec3 seed = fract(cell.xyx * vec3(0.1031, 0.1030, 0.0973));
-    seed += dot(seed, seed.yzx + 33.33);
+    seed += ashfoxVec3(dot(seed, seed.yzx + ashfoxVec3(33.33)));
     vec3 star = fract((seed.xxy + seed.yzz) * seed.zyx);
     float size = 0.045 / (1.0 + dir.y);
     float radius = length(fract(coord) - (star.xy * 0.8 + 0.1));

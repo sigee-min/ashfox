@@ -55,9 +55,9 @@ const run = async (): Promise<void> => {
             eq(atmo.setEnabled(true), true, 'nightFill enable');
             const count = shadowed ? LOOK_QUALITY_TIERS.balanced.csmCascades : 1;
             const day = readFill(scene, count);
-            const scale = 2 ** -14 / 1.2;
+            const noon = p.atmosphere.photometry[1], scale = 2 ** -noon.ev100 / 1.2;
             ok(Math.abs(day.keys[0] - (key ? 100000 * scale : 0)) < 1e-6, 'normal illuminance');
-            ok(Math.abs(day.hemi - (sky ? Math.PI * 3800 * scale : 0)) < 1e-6, 'hemispheric illuminance');
+            ok(Math.abs(day.hemi - (sky ? Math.PI * noon.skyCdM2 * scale : 0)) < 1e-6, 'hemispheric illuminance');
             atmo.setStage(NIGHT);
             const night = readFill(scene, count);
             ok(night.keys.every(k => key ? k > 0 && k < day.keys[0] : k === 0), "moon follows key");

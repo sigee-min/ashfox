@@ -61,8 +61,6 @@ export const ART_DIRECTION_UNITS = Object.freeze({
   luminance: 'relative_linear_luminance_0_1',
   areaRatio: 'fraction_0_1',
   tolerance: 'relative_fraction_0_1',
-  exposureEv100: 'ev100',
-  sunLux: 'lux',
   angleDeg: 'degrees',
   distanceM: 'metres',
   heightM: 'metres',
@@ -126,8 +124,6 @@ export const ART_DIRECTION_BOUNDS = Object.freeze({
   luminanceToleranceMax: 0.12,
   defaultLuminanceTolerance: 0.1,
   clearAirMinM: 40,
-  exposureEv100Min: -8,
-  exposureEv100Max: 18,
 } as const);
 
 export interface ArtDirectionBand {
@@ -176,8 +172,6 @@ export interface ArtDirectionStageSpec {
   readonly groundIrradiance: ArtDirectionRgb;
   readonly directSpectralRatio: ArtDirectionRgb;
   readonly skySpectralRatio: ArtDirectionRgb;
-  readonly exposureEv100: number;
-  readonly sunLux: number;
   readonly sunElevationDeg: number;
   readonly sunAzimuthDeg: number;
 }
@@ -361,8 +355,6 @@ export const ART_DIRECTION_STAGES: Readonly<Record<WorldTimeStage, ArtDirectionS
       groundIrradiance: Object.freeze([0.22, 0.17, 0.12] as const),
       directSpectralRatio: Object.freeze([1, 0.72, 0.46] as const),
       skySpectralRatio: normalizeRatio([0.24, 0.28, 0.42]),
-      exposureEv100: 8.2,
-      sunLux: 1800,
       sunElevationDeg: 8,
       sunAzimuthDeg: 95,
     }),
@@ -373,8 +365,6 @@ export const ART_DIRECTION_STAGES: Readonly<Record<WorldTimeStage, ArtDirectionS
       groundIrradiance: Object.freeze([0.32, 0.27, 0.21] as const),
       directSpectralRatio: Object.freeze([1, 0.96, 0.9] as const),
       skySpectralRatio: normalizeRatio([0.36, 0.42, 0.52]),
-      exposureEv100: 9.7,
-      sunLux: 10000,
       sunElevationDeg: 52,
       sunAzimuthDeg: 210,
     }),
@@ -385,8 +375,6 @@ export const ART_DIRECTION_STAGES: Readonly<Record<WorldTimeStage, ArtDirectionS
       groundIrradiance: Object.freeze([0.34, 0.24, 0.15] as const),
       directSpectralRatio: Object.freeze([1, 0.64, 0.34] as const),
       skySpectralRatio: normalizeRatio([0.26, 0.34, 0.52]),
-      exposureEv100: 8.8,
-      sunLux: 4200,
       sunElevationDeg: 18,
       sunAzimuthDeg: 245,
     }),
@@ -397,8 +385,6 @@ export const ART_DIRECTION_STAGES: Readonly<Record<WorldTimeStage, ArtDirectionS
       groundIrradiance: Object.freeze([0.028, 0.024, 0.02] as const),
       directSpectralRatio: Object.freeze([0.76, 0.84, 1] as const),
       skySpectralRatio: normalizeRatio([0.04, 0.06, 0.11]),
-      exposureEv100: 4.0,
-      sunLux: 120,
       sunElevationDeg: 24,
       sunAzimuthDeg: 315,
     }),
@@ -501,8 +487,6 @@ const STAGE_WIRE = {
   groundIrradiance: wireRequired('vec3'),
   directSpectralRatio: wireRequired('vec3'),
   skySpectralRatio: wireRequired('vec3'),
-  exposureEv100: wireRequired('finite'),
-  sunLux: wireRequired('nonneg'),
   sunElevationDeg: wireRequired('finite'),
   sunAzimuthDeg: wireRequired('finite'),
 } as const;
@@ -1002,15 +986,8 @@ const readStage = (raw: unknown, stage: WorldTimeStage): ArtDirectionStageSpec =
   const skySpectralRatio = asVec3(s.skySpectralRatio, `stages.${stage}.skySpectralRatio`);
   checkSpectralRatio(directSpectralRatio, null, `stages.${stage}.directSpectralRatio`);
   checkSpectralRatio(skySpectralRatio, skyIrradiance, `stages.${stage}.skySpectralRatio`);
-  const exposureEv100 = Number(s.exposureEv100);
   const sunElevationDeg = Number(s.sunElevationDeg);
   const sunAzimuthDeg = Number(s.sunAzimuthDeg);
-  checkRange(
-    exposureEv100,
-    ART_DIRECTION_BOUNDS.exposureEv100Min,
-    ART_DIRECTION_BOUNDS.exposureEv100Max,
-    `stages.${stage}.exposureEv100`,
-  );
   checkRange(sunElevationDeg, -90, 90, `stages.${stage}.sunElevationDeg`);
   checkRange(sunAzimuthDeg, 0, 360, `stages.${stage}.sunAzimuthDeg`);
   return {
@@ -1020,8 +997,6 @@ const readStage = (raw: unknown, stage: WorldTimeStage): ArtDirectionStageSpec =
     groundIrradiance: readRad('groundIrradiance'),
     directSpectralRatio,
     skySpectralRatio,
-    exposureEv100,
-    sunLux: Number(s.sunLux),
     sunElevationDeg,
     sunAzimuthDeg,
   };
@@ -1208,8 +1183,6 @@ export const ART_DIRECTION_VECTORS = Object.freeze({
     contactMid: 0.675,
     wetWallStoneAlbedo: Object.freeze([0.2436, 0.2436, 0.232] as const),
     wetWallStoneRoughness: 0.2975,
-    noonExposureEv100: 9.7,
-    noonSunLux: 10000,
     clearAirM: 40,
     tolerances: Object.freeze({ float: 1e-12, ratio: 1e-6 }),
   }),

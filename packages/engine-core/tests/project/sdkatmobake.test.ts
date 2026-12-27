@@ -59,10 +59,11 @@ const run = async () => {
           const env3 = scene.environment;
           ok(env3 instanceof THREE.Texture && env3 !== env2, 'palette change rebakes');
           atmo.setStage(palette, { bake: true, weatherMultiplier: 2 });
-          eq(scene.environment, env3, 'weatherMultiplier skips sky rebake');
+          const wet = scene.environment;
+          ok(wet !== env3, 'weather reaches reflections');
           atmosphere.clouds.altitude = 500;
           atmo.setStage(palette, { bake: true });
-          ok(scene.environment instanceof THREE.Texture && scene.environment !== env3, 'cloud altitude rebakes');
+          ok(scene.environment instanceof THREE.Texture && scene.environment !== wet, 'cloud altitude rebakes');
           atmo.dispose();
         }
 

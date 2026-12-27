@@ -39,7 +39,7 @@ pub(crate) fn hang(
         {
             continue;
         }
-        let [r, g, b] = srgb_bytes_to_linear(srgb);
+        let [r, g, b] = ashfox_bevy_look::lamp_chromaticity(srgb_bytes_to_linear(srgb));
         let point = PointLight {
             color: Color::linear_rgb(r, g, b),
             intensity: light.intensity * 4. * std::f32::consts::PI,

@@ -379,6 +379,7 @@ impl AshfoxMaterialCache {
             return Some(entry.handle.clone());
         }
         let mut std_mat = build(std_materials)?;
+        std_mat.emissive_exposure_weight = 1.;
         calibrate_standard_material(&mut std_mat);
         let base_emissive = std_mat.emissive;
         std_mat.emissive = scale_emissive(base_emissive, gain);
@@ -493,6 +494,7 @@ impl AshfoxMaterialCache {
             return Some(entry.handle.clone());
         }
         let mut base = build()?;
+        base.emissive_exposure_weight = 1.;
         let base_emissive = base.emissive;
         let lin = base.base_color.to_linear();
         base.base_color = Color::LinearRgba(LinearRgba::new(
@@ -545,6 +547,7 @@ impl AshfoxMaterialCache {
             return Some(handle.clone());
         }
         let mut base = build()?;
+        base.emissive_exposure_weight = 1.;
         calibrate_standard_material(&mut base);
         let mut layers = crate::wet_material::AshfoxLayerParams::default();
         if let Some(only) = emission {
@@ -712,8 +715,7 @@ fn scale_emissive(base: LinearRgba, gain: f32) -> LinearRgba {
     if gain <= 0.0 || (base.red == 0.0 && base.green == 0.0 && base.blue == 0.0) {
         LinearRgba::BLACK
     } else {
-        // Alpha = 0.0 so Bevy's `mix(1.0, view.exposure, emissive.a)` preserves authored HDR emissive luminance.
-        LinearRgba::new(base.red * gain, base.green * gain, base.blue * gain, 0.0)
+        LinearRgba::new(base.red * gain, base.green * gain, base.blue * gain, 1.0)
     }
 }
 
@@ -1043,17 +1045,11 @@ fn sync_look_cameras(
             EnvironmentEnergySource::AtmosphereIbl { .. } => {
                 let (diffuse_map, specular_map) =
                     cache.ensure_sky_cubemaps(&marker.key, plan, &sky, &mut images);
-                // Cancel Bevy's `view.exposure` multiply so cubemap radiance lands 1:1 with Three.js.
-                let inv_exp = if plan.exposure.linear_scale > 1e-6 {
-                    1.0 / plan.exposure.linear_scale
-                } else {
-                    1.0
-                };
                 cmd.remove::<AtmosphereEnvironmentMapLight>()
                     .insert(EnvironmentMapLight {
                         diffuse_map,
                         specular_map,
-                        intensity: inv_exp,
+                        intensity: 1.,
                         rotation: Quat::IDENTITY,
                         affects_lightmapped_mesh_diffuse: false,
                     });

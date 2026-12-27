@@ -184,10 +184,6 @@ pub struct ArtDirectionStageSpec {
     pub direct_spectral_ratio: [f64; 3],
     /// Sky spectral ratio in linear Rec.709 matching normalized `sky_irradiance`.
     pub sky_spectral_ratio: [f64; 3],
-    /// Camera exposure in EV100 stops.
-    pub exposure_ev100: f64,
-    /// Direct illuminance in lux (`0` preserved).
-    pub sun_lux: f64,
     /// Solar/lunar elevation angle in degrees.
     pub sun_elevation_deg: f64,
     /// Solar/lunar azimuth angle in degrees.

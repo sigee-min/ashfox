@@ -10,7 +10,7 @@ use bevy::math::DVec3;
 use serde_json::Value;
 use std::{fs::read, path::Path};
 
-const ATMO: &str = r##"{"atmosphere":{"preset":"clear_day","sunElevationDeg":52,"sunAzimuthDeg":210,"sunKeyRgb":[1.0,1.01,1.04],"skyBounceRgb":[0.36,0.4,0.46],"groundBounceRgb":[125,128,120],"fogColor":"#d8e2ec","fogDensity":0.0024,"fogHeightFalloff":0.01,"clouds":{"altitude":220,"coverage":0.32,"density":1,"contrast":1},"valleyMist":{"altitude":20,"density":0.2},"weather":{"rain":0,"wetness":0,"puddleLevel":0,"rippleRate":0},"alpenglow":0.04,"mieHalo":0.36,"exposureEv":0.5,"grade":{"saturation":1.05},"blockLightRgb":[255,194,122],"nightEmissiveGain":1.0},"worldState":{"defaultStage":"noon","timeStages":[{"stage":"dawn","sunElevationDeg":8,"fogDensity":0.004},{"stage":"noon","sunElevationDeg":52},{"stage":"golden_hour","sunElevationDeg":12},{"stage":"night","sunElevationDeg":-16,"fogDensity":0.005}]}}"##;
+const ATMO: &str = r##"{"atmosphere":{"photometry":[{"sunLux":1800,"moonLux":0,"skyCdM2":180,"ev100":9,"minEv100":4,"maxEv100":12},{"sunLux":100000,"moonLux":0,"skyCdM2":3800,"ev100":14,"minEv100":8,"maxEv100":16},{"sunLux":4200,"moonLux":0,"skyCdM2":360,"ev100":10,"minEv100":5,"maxEv100":13},{"sunLux":0,"moonLux":0.25,"skyCdM2":0.003,"ev100":0.5,"minEv100":-1,"maxEv100":6}],"preset":"clear_day","sunElevationDeg":52,"sunAzimuthDeg":210,"sunKeyRgb":[1.0,1.01,1.04],"skyBounceRgb":[0.36,0.4,0.46],"groundBounceRgb":[125,128,120],"fogColor":"#d8e2ec","fogDensity":0.0024,"fogHeightFalloff":0.01,"clouds":{"altitude":220,"coverage":0.32,"density":1,"contrast":1},"valleyMist":{"altitude":20,"density":0.2},"weather":{"rain":0,"wetness":0,"puddleLevel":0,"rippleRate":0},"alpenglow":0.04,"mieHalo":0.36,"exposureEv":0.5,"grade":{"saturation":1.05},"blockLightRgb":[255,194,122],"nightEmissiveGain":1.0},"worldState":{"defaultStage":"noon","timeStages":[{"stage":"dawn","sunElevationDeg":8,"fogDensity":0.004},{"stage":"noon","sunElevationDeg":52},{"stage":"golden_hour","sunElevationDeg":12},{"stage":"night","sunElevationDeg":-16,"fogDensity":0.005}]}}"##;
 const BAD: &str = r#""preset":"clear_day"|"preset":"clear_day","x":1;#d8e2ec|blue;"coverage":0.32|"coverage":1.5;0.0024|-0.01;"nightEmissiveGain":1.0|"nightEmissiveGain":-1;"rain":0|"rain":2;"defaultStage":"noon"|"defaultStage":"midnight";[125,128,120]|[300,0,0];"exposureEv":0.5|"exposureEv":200;"sunElevationDeg":52|"sunElevationDeg":"NaN";"saturation":1.05|"saturation":1.05,"warmRgb":[255,255,255];"saturation":1.05|"saturation":1.05,"coolRgb":[255,255,255];"saturation":1.05|"contrast":0.49;"saturation":1.05|"contrast":2.01;{"atmosphere"|{"water":[{"extinctionPerMeter":[0,0,0],"shoreExtinctionPerMeter":[0,0,0],"scatterAlbedo":[-1,0,0]}],"atmosphere""#;
 const ZERO: &str = r#"[1.0,1.01,1.04]|[0,0,0];0.0024|0;"exposureEv":0.5|"exposureEv":0;"nightEmissiveGain":1.0|"nightEmissiveGain":0"#;
 const GR: &str = r#""saturation":1.05|"saturation":0.5,"shadowFade":0.65,"highlightFade":0.55"#;
@@ -35,7 +35,7 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
     assert!(error.to_string().contains("orphan"));
     let cube = |side: f64, intensity: f64, count| {
         let lamps: Vec<_> = (0..count).map(|i| serde_json::json!({
-            "id":format!("lamp-{i}"),"position":[0,0,0],"room":"hall","color":"#ffffff",
+            "id":format!("lamp-{i}"),"position":[0,0,0],"room":"hall","color":if count == 2 && i == 1 { "#4060ff" } else { "#ffffff" },
             "intensity":intensity,"radius":4,"enclosure":{"min":[0,0,0],"max":[side,side,side]}
         })).collect();
         let mut scene: Value = serde_json::from_str(ATMO).unwrap();
@@ -48,7 +48,15 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
             "{side}"
         );
     }
-    assert_eq!(cube(2., 1., 1).unwrap().lights.len(), 1);
+    for (count, metres, expected) in [(1, 2., 4.), (1, 4., 1.), (2, 2., 8.)] {
+        let plan = cube(10., 16., count).unwrap();
+        let lumens: f32 = plan
+            .lights
+            .iter()
+            .map(|l| l.intensity_lumens * linear_rgb_to_luma(l.color_linear))
+            .sum();
+        assert!((lumens / (4. * std::f32::consts::PI * metres * metres) - expected).abs() < 1e-5);
+    }
     // Positive subnormal area still meters darkness, but unit power overflows.
     assert!(cube(1e-20, 0., 1).is_ok());
     assert!(cube(2., 1e37, 1).is_ok());
@@ -59,26 +67,44 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
     let vis = fog_visibility_distance_m(0.0024, 0.05).unwrap();
     assert!(sx < 1e-12 && sy < 1e-12 && l0.abs() < 1e-6 && (l2 - 1.0).abs() < 1e-6);
     assert!((0.2..0.23).contains(&l1) && fog_visibility_distance_m(0.0, 0.05).is_none());
-    assert!((exposure_ev_to_ev100(2.0, BASE_EXPOSURE_EV100) - 7.7).abs() < 1e-5);
     assert!((vis - (-0.05_f32.ln() / 0.0024)).abs() < 1e-3);
     let [d, n, g, t] =
         [Dawn, Noon, GoldenHour, Night].map(|s| pr("w", ATMO.as_bytes(), Some(s)).unwrap());
-    use ashfox_bevy_foundation::regional::RegionalLightWhen::Interior;
-    let dusk = pr(
+    assert_eq!(
+        [
+            n.sun.illuminance_lux,
+            t.sun.illuminance_lux,
+            n.exposure.ev100
+        ],
+        [100000., 0.25, 13.5]
+    );
+    assert!((n.sky.hemi_intensity - 3800. * std::f32::consts::PI).abs() < 0.01);
+    let oblique = pr(
         "w",
-        ATMO.replace("Deg\":12", "Deg\":4").as_bytes(),
-        Some(GoldenHour),
+        sub(r#""sunElevationDeg":52|"sunElevationDeg":30"#).as_bytes(),
+        Some(Noon),
     )
     .unwrap();
-    for (plan, units) in [(&n, 0.01842), (&g, 0.16370), (&dusk, 13.64668), (&t, 18.36)] {
-        let cd = plan.emissive.candela(Interior) * BASE_EXPOSURE_LINEAR_SCALE * 18.36;
-        assert!((cd - units).abs() < 0.0001);
-    }
+    assert!(
+        (oblique.sun.direction_to_sun.y * f64::from(oblique.sun.illuminance_lux) - 50000.).abs()
+            < 1e-5
+    );
+    let mut sweep = LookManifestSection::from_world_json(ATMO.as_bytes()).unwrap();
+    sweep.sample_time(GoldenHour, 0.5).unwrap();
+    let mid = plan_world_look(
+        k("w"),
+        &sweep,
+        Some(GoldenHour),
+        EnvironmentEnergySource::default(),
+    )
+    .unwrap();
+    assert_eq!(mid.exposure.ev100, 4.75);
+    assert!(mid.sun.illuminance_lux > 0. && mid.sun.illuminance_lux < t.sun.illuminance_lux);
     let [nl, gl, tl] = [&n, &g, &t].map(|p| p.sun.illuminance_lux);
     let [dg, gg, tg] = [&d, &g, &t].map(|p| p.emissive.stage_gain);
     assert!((n.sun.light_forward + n.sun.direction_to_sun).length() < 1e-12);
     assert!(nl > gl && gl > tl && tg > gg && gg > dg);
-    assert!(tl > 0. && t.sky.hemi_intensity > 0. && t.sky.specular_scale > 0.);
+    assert!(tl > 0. && t.sky.hemi_intensity > 0.);
     assert!(t.sky.sun_dir[1] < 0. && t.sun.direction_to_sun.y > 0.);
     let unlit = pr("w", sub(ZERO).as_bytes(), Some(Night)).unwrap();
     assert!(unlit.sun.illuminance_lux == 0. && unlit.sky.hemi_intensity > 0.);
@@ -91,7 +117,7 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
     let (dir, fine) = ([0.0, 0.08, -1.0], [0.59854, 1.03413, 1.57544]);
     let both = [SkyTable::new(&n.sky).scatter(dir), n.sky_reflection[0]];
     assert!(
-        (0..6).all(|i| (both[i / 3][i % 3] / fine[i % 3] - 1.0).abs() < 0.005),
+        (0..6).all(|i| (both[i / 3][i % 3] / (3800. * fine[i % 3]) - 1.0).abs() < 0.005),
         "{both:?}"
     );
     let dark = pr("w", sub("[0.36,0.4,0.46]|[0,0,0]").as_bytes(), Some(Night)).unwrap();
@@ -158,7 +184,7 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
     assert!(pr("w", b"{}", None).unwrap().diagnostics.contains(&Missing));
     let zp = pr("w", sub(ZERO).as_bytes(), Some(Noon)).unwrap();
     assert!(zp.sun.illuminance_lux == 0.0 && zp.fog.density == 0.0 && !zp.fog.enabled);
-    assert!(zp.fog.visibility_m_5pct.is_none() && zp.exposure.ev100 == BASE_EXPOSURE_EV100);
+    assert!(zp.fog.visibility_m_5pct.is_none() && zp.exposure.ev100 == 14.);
     assert!(zp.emissive.stage_gain == 0.0);
     let atmo_j = ATMO.split_once(",\"worldState\"").unwrap().0;
     let ws =
@@ -378,13 +404,6 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         );
     }
     a.world_mut().entity_mut(cam).insert(pulses);
-    let lux = a
-        .world()
-        .resource::<AshfoxLookRegistry>()
-        .get(&hk)
-        .unwrap()
-        .emissive
-        .lux_per_unit;
     for (ms, expected) in [(250, 195.), (0, 195.), (50, 23.75), (50, 0.)] {
         a.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
             std::time::Duration::from_millis(ms),
@@ -396,7 +415,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
             .iter(w)
             .map(|p| p.intensity)
             .sum::<f32>();
-        assert!((power * lux * BASE_EXPOSURE_LINEAR_SCALE - expected).abs() < 0.001);
+        assert!((power - expected).abs() < 0.001);
         if ms == 0 {
             w.get_mut::<AshfoxImpactLights>(cam).unwrap().cancel(20);
         }
@@ -526,7 +545,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     assert!(w.get::<EMap>(cam).is_none() && w.get::<AEnv>(cam).is_none());
     let mats = w.resource::<Assets<Sm>>();
     let e1 = mats.get(&w.get::<Mm<Sm>>(m1).unwrap().0).unwrap().emissive;
-    assert!(e1 == LinearRgba::new(1.0, 2.0, 0.0, 0.0) && mats.get(&hm).unwrap().emissive == em0);
+    assert!(e1 == LinearRgba::new(1.0, 2.0, 0.0, 1.0) && mats.get(&hm).unwrap().emissive == em0);
     let (ti, ni, mi) = (tex.id(), norm.id(), mr.id());
     let (t, n, m) = (Some(tex.clone()), Some(norm.clone()), Some(mr.clone()));
     let rows = [
@@ -795,7 +814,7 @@ fn water_attenuates_the_bed_once_per_channel() {
     let mut face = Mesh::from(Plane3d::new(Vec3::Y, Vec2::splat(3.)));
     face.insert_attribute(Mesh::ATTRIBUTE_UV_1, vec![[1., 0.]; face.count_vertices()]);
     let fire: Handle<StandardMaterial> = w.add_asset(StandardMaterial {
-        emissive: LinearRgba::rgb(0.2, 0., 0.),
+        emissive: LinearRgba::rgb(200., 0., 0.),
         ..default()
     });
     let face = Mesh3d(w.add_asset(face));
@@ -860,7 +879,8 @@ fn water_attenuates_the_bed_once_per_channel() {
                 a.world_mut().entity_mut(owner).insert(lights);
                 shot(&mut a)
             });
-            assert!(off.z == one && on == lit && on.x > 0.5 && on.z == 0., "{off} {on} {lit}");
+            let red = 600. * Exposure::default().exposure();
+            assert!(off.z == one && on == lit && (on.x - red).abs() < 0.01 && on.z == 0., "{off} {on} {lit}");
             a.world_mut().despawn(flame);
             lamps[0].intensity = 1800.;
             let mut next = inside.rooms[0].clone();
@@ -1053,8 +1073,10 @@ fn water_attenuates_the_bed_once_per_channel() {
     let base = registry.get(&key).unwrap().exposure.ev100;
     // 80 m² total, 16 m² floor. Both lamps contribute to one diffuse field.
     let lux = 3600. * 4. * std::f32::consts::PI / (80. - 64. * 0.45 - 16. * 0.30);
-    let shift = (lux * BASE_EXPOSURE_LINEAR_SCALE / std::f32::consts::PI).log2();
-    assert!((w.get::<Exposure>(meter).unwrap().ev100 - base - shift).abs() < 0.001);
+    let exposure = registry.get(&key).unwrap().exposure;
+    let expected = ((lux / (1.2 * std::f32::consts::PI)).log2() - exposure.exposure_ev as f32)
+        .clamp(exposure.limits[0], exposure.limits[1]);
+    assert!((w.get::<Exposure>(meter).unwrap().ev100 - expected).abs() < 0.001);
 
     assert!(w.get::<Ssao>(meter).is_some());
     let mut plan = registry.get(&key).unwrap().clone();

@@ -21,7 +21,6 @@ import {
   type RankedLight,
   type LightRanking,
   type LightKeyTable,
-  LIGHT_ACTIVE_RANGE_M,
   binWorldLights,
   effectiveLightRadius,
   createLightKeyTable,
@@ -64,7 +63,6 @@ interface LampGlow {
   readonly noon: number;
 }
 
-const LIGHT_FADE_START_M = 62;
 const POINT_LIGHT_DECAY = 2.0;
 // Ignore camera jitter until the same lamp leads by over 20% for four updates.
 const SHADOW_SCORE_RATIO = 0.8;
@@ -167,18 +165,12 @@ function sortDropped(list: PointSlot[]): void {
 // The shortlist of a full pool can omit an active owner before another lamp wins by 20%.
 function stillCompeting(
   slot: PointSlot,
-  location: THREE.Vector3,
   outdoor: number,
   nearby: LightRanking,
   slots: LightKeyTable<PointSlot>,
 ): boolean {
   const source = slot.entry!.source;
-  if (
-    !isShadowEligible(source) ||
-    (source.outdoor && outdoor <= 0) ||
-    location.distanceTo(slot.light.position) >= LIGHT_ACTIVE_RANGE_M
-  )
-    return false;
+  if (!isShadowEligible(source) || (source.outdoor && outdoor <= 0)) return false;
   for (let i = 0; i < nearby.size; i++) {
     const entry = nearby.values[i]!;
     if (isShadowEligible(entry.source) && !lightKeyGet(slots, entry.key)?.shadowSlot) return true;
@@ -266,14 +258,9 @@ function updatePointSlot(
     clearPointSlot(slot, slotMap);
     return;
   }
-  const distance = slot.ranked?.distance;
   const source = entry.source;
   const { data } = source;
-  const fade =
-    distance === undefined
-      ? 0
-      : 1 - THREE.MathUtils.smoothstep(distance, LIGHT_FADE_START_M, LIGHT_ACTIVE_RANGE_M);
-  const target = fade * (source.outdoor ? outdoorLevel : 1);
+  const target = slot.ranked ? (source.outdoor ? outdoorLevel : 1) : 0;
   // When a room source leaves the pool its receiver takes over at full power.
   if (data.room) slot.power = slot.ranked ? 1 : 0;
   else slot.power += (target - slot.power) * blend;
@@ -600,7 +587,18 @@ export function createWorldLighting(
       const fixtures = index.roomFixtures(outdoor);
       root.worldToLocal(ahead).sub(location);
       const residents = count - impactShare(count, options?.reserve);
-      const nearby = rankNearbyLights(index, location, ahead, residents, outdoor, selection);
+      const peakExposure = resolvedSchedule
+        ? resolvedSchedule.preExposure * 2 ** resolvedSchedule.maxShift
+        : 1;
+      const nearby = rankNearbyLights(
+        index,
+        location,
+        ahead,
+        residents,
+        outdoor,
+        selection,
+        peakExposure,
+      );
       if (!nearby) return clearSlots();
       resetQueues();
       let nonShadowEmpty = count;
@@ -614,7 +612,7 @@ export function createWorldLighting(
           if (!slot.entry) {
             if (i < shadowEmpty) shadowEmpty = i;
           } else if (!ranked) {
-            if (stillCompeting(slot, location, outdoor, nearby, slotMap)) {
+            if (stillCompeting(slot, outdoor, nearby, slotMap)) {
               slot.ranked = slot.entry;
               eligibleShadow.push(slot);
             } else droppedShadow.push(slot);

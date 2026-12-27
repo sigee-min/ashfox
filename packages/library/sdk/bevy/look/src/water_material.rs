@@ -105,8 +105,7 @@ impl AshfoxWaterParams {
         self.sun_dir = to_sun;
         let [sr, sg, sb] = plan.sun.linear_rgb;
         self.daylight = plan.sky.daylight;
-        // Sun color in physical lux (shader multiplies by view.exposure); sky colors in post-exposure
-        // linear units matching `aerial_agx.wgsl` directly.
+        // Direct illuminance in lux and sky luminance in cd/m² share the view exposure.
         let sun_lux = plan.sun.illuminance_lux.max(0.0);
         self.sun_color = Vec3::new(sr, sg, sb) * sun_lux;
         [self.horizon_color, self.sky_color] = plan.sky_reflection.map(Vec3::from_array);
@@ -208,11 +207,10 @@ fn fragment(
     let fresnel = ashfox_water_fresnel(cos_theta);
     let r = reflect(-v, n);
     let ry = max(r.y, 0.0);
-    let refl_sky = mix(water.horizon_color, water.sky_color, pow(ry, 0.55));
+    let refl_sky = mix(water.horizon_color, water.sky_color, pow(ry, 0.55)) * view.exposure;
     let l = normalize(water.sun_dir);
-    let rain_overcast = clamp(water.rain_intensity * 0.55, 0.0, 0.65);
-    let sun_irrad = (water.sun_color * (1.0 / 3.14159265)) * view.exposure * (ashfox_water_smoothstep(-0.04, 0.25, l.y) * (1.0 - rain_overcast * 0.65));
-    let sky_irrad = mix(water.horizon_color, water.sky_color, 0.5) * (1.0 - rain_overcast * 0.35);
+    let sun_irrad = water.sun_color * (view.exposure / 3.14159265);
+    let sky_irrad = mix(water.horizon_color, water.sky_color, 0.5) * view.exposure;
 
     var view_path_m = 0.0;
     @if(DEPTH_PREPASS) {

@@ -5,7 +5,7 @@ use ashfox_bevy_look::*;
 use serde_json::json;
 use std::process::Command;
 
-const BAD: &str = r#""accent":0.1,"primary":0.7|"accent":0.7,"primary":0.1;"clearAirM":40|"clearAirM":35;"mediaKind":"authored"|"mediaKind":"clear";"contact":{"maxDistanceM":80,"minScaleM":0.1,"minVisibility":0.35,"referenceScaleM":1},|;"band":"roofs",|;"exposureEv100":9.7|"exposureEv100":"NaN""#;
+const BAD: &str = r#""accent":0.1,"primary":0.7|"accent":0.7,"primary":0.1;"clearAirM":40|"clearAirM":35;"mediaKind":"authored"|"mediaKind":"clear";"contact":{"maxDistanceM":80,"minScaleM":0.1,"minVisibility":0.35,"referenceScaleM":1},|;"band":"roofs",|"#;
 const SEG: &str = "40.01,10,10,0.000018;140,10,10,0.18;140,70,70,0.25;140,200,200,0.07;140,500,500,0;200,0,160,0.1955";
 const CNT: &str = "0,1,0.35;40,1,0.675;80,1,1;0,0.1,1";
 

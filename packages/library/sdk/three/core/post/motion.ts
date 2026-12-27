@@ -609,6 +609,7 @@ export class PostMotionPass {
     motionMat.onBeforeRender = (_renderer, _scene, _camera, _geometry, object) => {
       const binding = this.motionBindings.get(object);
       if (!binding) return;
+      motionMat.uniforms.uScenePreExposure!.value = _scene.userData.__ashfoxPreExposure ?? 1;
       this.applyMotionBinding(motionMat.uniforms, binding);
       motionMat.uniformsNeedUpdate = true;
     };

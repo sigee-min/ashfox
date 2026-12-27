@@ -1,11 +1,10 @@
-import type { StagePhotometry } from '../../spec/look';
+import { LOOK_ANCHOR_STAGES, type StagePhotometry } from '../../spec/look';
 import { ART_DIRECTION_STAGES } from '../../spec/artDirection';
 import { readLookHex } from '../../spec/lookWire';
 import { type AtmoTuningSpec, WORLD_ATMO_TUNING } from '../../spec/atmo';
 import type { WorldAtmosphereWire } from '../../spec/lookWire';
 import type { AshfoxWorldTimeStage } from './worldTypes';
 
-export const WORLD_SCENE_ENV_BASE = 0.3;
 const MOON = ART_DIRECTION_STAGES.night;
 const CLEAR_DAY_REF_ELEVATION_DEG = 48;
 // CIE D54 (~5400 K) base spectrum so neutral daylight looks (~[1, 1.01, 1.04]) calibrate to ~5500 K.
@@ -155,35 +154,72 @@ function linearToSrgbByte(v: number): number {
   return Math.round(clamp01(s) * 255);
 }
 
-// A named stage is exact. During a solar sweep, follow the rising or setting
-// branch of the world's own elevations. Log luminance keeps twilight continuous.
+// Clock fractions also distinguish anchors with equal solar elevation.
+export function sampleWorldTime(
+  stages: readonly AshfoxWorldTimeStage[],
+  stage: AshfoxWorldTimeStage,
+  fraction: number,
+) {
+  if (!Number.isFinite(fraction) || fraction < 0 || fraction > 1)
+    throw new RangeError('Expected a stage fraction in [0, 1]');
+  if (!fraction) return stage;
+  const i = LOOK_ANCHOR_STAGES.findIndex((name) => name === stage.stage);
+  const next = stages.find(
+    (s) => s.stage === LOOK_ANCHOR_STAGES[(i + 1) % LOOK_ANCHOR_STAGES.length],
+  );
+  if (!next || i < 0) return stage;
+  if (fraction === 1) return next;
+  const azimuth = ((next.sunAzimuthDeg - stage.sunAzimuthDeg + 540) % 360) - 180;
+  return {
+    ...stage,
+    fraction,
+    sunElevationDeg: lerpNum(stage.sunElevationDeg, next.sunElevationDeg, fraction),
+    sunAzimuthDeg: stage.sunAzimuthDeg + azimuth * fraction,
+    skyColor: mixSrgbHex(stage.skyColor, next.skyColor, fraction),
+    horizonColor: mixSrgbHex(stage.horizonColor, next.horizonColor, fraction),
+    fogColor: mixSrgbHex(stage.fogColor, next.fogColor, fraction),
+    fogDensity: lerpNum(stage.fogDensity, next.fogDensity, fraction),
+  };
+}
+
 function stagePhotometry(
   rows: readonly StagePhotometry[] | undefined,
   anchors: readonly WorldAtmoStageInput[],
   stage: string,
   elevation: number,
+  fraction?: number,
 ): StagePhotometry {
   if (!rows) return { sunLux: 0, moonLux: 0, skyCdM2: 0, ev100: 0, minEv100: 0, maxEv100: 0 };
-  const height = (name: string) => anchors.find((a) => a.stage === name)?.sunElevationDeg;
-  const noon = rows[1]!,
-    night = rows[3]!;
-  const rising = stage === 'dawn';
-  const mid = rising ? rows[0]! : rows[2]!;
-  const key = height(rising ? 'dawn' : 'golden_hour');
-  const fixed = stage === 'night' ? night : stage === 'noon' ? noon : mid;
-  if (height(stage) === elevation || key === undefined) return fixed;
-  const low = elevation < key;
-  const start = low ? height('night') : key;
-  const end = low ? key : height('noon');
-  if (start === undefined || end === undefined || end <= start) return fixed;
-  const t = clamp01((elevation - start) / (end - start));
-  const a = low ? night : mid,
-    b = low ? mid : noon;
+  const height = (index: number) =>
+    anchors.find((a) => a.stage === LOOK_ANCHOR_STAGES[index])?.sunElevationDeg;
+  let i = LOOK_ANCHOR_STAGES.findIndex((name) => name === stage);
+  if (i < 0) i = 1;
+  const fixed = rows[i]!;
+  if (fraction === undefined) {
+    if (height(i) === elevation) return fixed;
+    const key = height(i === 0 ? 0 : 2);
+    if (key === undefined) return fixed;
+    i = i === 0 ? (elevation < key ? 3 : 0) : elevation < key ? 2 : 1;
+  }
+  const j = (i + 1) % rows.length;
+  const lo = height(i),
+    hi = height(j);
+  if (lo === undefined || hi === undefined || (hi === lo && fraction === undefined)) return fixed;
+  const t = fraction ?? clamp01((elevation - lo) / (hi - lo));
+  const a = rows[i]!,
+    b = rows[j]!;
+  const day = lo > hi ? a : b,
+    night = lo > hi ? b : a;
+  const crosses = Math.min(lo, hi) < 0 && Math.max(lo, hi) > 0;
   const blend = (x: number, y: number) =>
     x > 0 && y > 0 ? x ** (1 - t) * y ** t : lerpNum(x, y, t);
   return {
-    sunLux: low ? mid.sunLux * smooth01(0, key, elevation) : blend(a.sunLux, b.sunLux),
-    moonLux: low ? night.moonLux * smooth01(0, -start, -elevation) : 0,
+    sunLux: crosses
+      ? day.sunLux * smooth01(0, Math.max(lo, hi), elevation)
+      : blend(a.sunLux, b.sunLux),
+    moonLux: crosses
+      ? night.moonLux * smooth01(0, -Math.min(lo, hi), -elevation)
+      : blend(a.moonLux, b.moonLux),
     skyCdM2: blend(a.skyCdM2, b.skyCdM2),
     ev100: lerpNum(a.ev100, b.ev100, t),
     minEv100: lerpNum(a.minEv100, b.minEv100, t),
@@ -223,7 +259,13 @@ export function resolveWorldAtmoStage(
   );
   return {
     stage,
-    photometry: stagePhotometry(atmosphere?.photometry, anchors ?? [], stage, sunElevationDeg),
+    photometry: stagePhotometry(
+      atmosphere?.photometry,
+      anchors ?? [],
+      stage,
+      sunElevationDeg,
+      s?.fraction,
+    ),
     skyColor,
     horizonColor,
     fogColor: mixSrgbHex(rawFog, horizonColor, tuning.fogHorizonMix),
@@ -331,7 +373,7 @@ export function computeWorldSunParams(
     sunHex,
     sunIntensity,
     stageLightScale: sunLux > 0 ? daylight : 0,
-    hemiIntensity: Math.PI * skyCdM2 * exposure,
+    hemiIntensity: stage.skyBounceRgb.some((c) => c > 0) ? Math.PI * skyCdM2 * exposure : 0,
   };
 }
 
@@ -359,9 +401,10 @@ export function computeWorldStageParams(
   const fogDensityScale = !urbanStageLighting ? 1 : isNight ? 1.18 : 1.08;
   const [sbr, sbg, sbb] = resolved.skyBounceRgb;
   const sbMax = Math.max(sbr, sbg, sbb, 1e-4);
-  const sunScale = lerpNum(1, 0.52, rainHaze * lerpNum(sun.daylight, 1, nightWeight));
+  // Cloud shadows sample the actual volume per receiver. Rain is the separate curtain below it.
+  const sunScale = 1 - 0.9 * rainHaze;
   const rainSun: ComputedWorldSunParams =
-    rainHaze > 0
+    sunScale < 1
       ? {
           ...sun,
           sunIntensity: sun.sunIntensity * sunScale,
@@ -377,8 +420,8 @@ export function computeWorldStageParams(
     rainHaze,
     fogDensity: computeWorldFogDensity(0, resolved.fogDensity, weatherMult) * fogDensityScale,
     hemiIntensity: sun.hemiIntensity * lerpNum(1, 0.5, rainHaze),
-    environmentIntensity: sun.hemiIntensity > 0 ? WORLD_SCENE_ENV_BASE : 0,
-    skySunScale: sun.hemiIntensity / Math.PI,
+    environmentIntensity: sun.hemiIntensity > 0 ? 1 : 0,
+    skySunScale: (sun.hemiIntensity * lerpNum(1, 0.5, rainHaze)) / Math.PI,
     groundBounceMix: 0.35 * (0.25 + 0.75 * sun.daylight),
     gradeHorizonMix: horizonDaylight * 0.58 * (1 - rainHaze * 0.65),
     gradeMieMix: 0.35 + horizonDaylight * 0.2 * (1 - rainHaze * 0.65),

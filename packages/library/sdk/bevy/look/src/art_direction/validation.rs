@@ -38,7 +38,7 @@ const EXPECTED_BAND_ORDER: [ArtDirectionBandId; 4] = [
     ArtDirectionBandId::Roads,
     ArtDirectionBandId::Walls,
 ];
-const EXPECTED_UNITS: [(&str, &str); 25] = [
+const EXPECTED_UNITS: [(&str, &str); 23] = [
     ("alpha", "coverage_0_1"),
     ("angleDeg", "degrees"),
     ("areaRatio", "fraction_0_1"),
@@ -47,7 +47,6 @@ const EXPECTED_UNITS: [(&str, &str); 25] = [
     ("contactVisibility", "fraction_0_1"),
     ("distanceM", "metres"),
     ("emission", "cd_per_m2"),
-    ("exposureEv100", "ev100"),
     ("extinctionPerM", "per_metre"),
     ("heightM", "metres"),
     ("ior", "refractive_index"),
@@ -61,7 +60,6 @@ const EXPECTED_UNITS: [(&str, &str); 25] = [
     ("roughness", "perceptual_roughness_0_1"),
     ("scatterAlbedo", "fraction_0_1"),
     ("shelter", "fraction_0_1"),
-    ("sunLux", "lux"),
     ("tolerance", "relative_fraction_0_1"),
     ("transmission", "transmission_0_1"),
 ];
@@ -103,8 +101,6 @@ const WATER_ROUGHNESS_MAX: f64 = 0.3;
 const PHASE_G_ABS_MAX: f64 = 0.99;
 const LUM_TOL_MIN: f64 = 0.08;
 const LUM_TOL_MAX: f64 = 0.12;
-const EXPOSURE_EV100_MIN: f64 = -8.0;
-const EXPOSURE_EV100_MAX: f64 = 18.0;
 const RATIO_EPS: f64 = 1e-6;
 
 fn invalid(field: &'static str, expected: &'static str) -> LookError {
@@ -385,13 +381,6 @@ fn validate_stages(stages: &BTreeMap<LookStage, ArtDirectionStageSpec>) -> Resul
             Some(s.sky_irradiance),
             "stages.skySpectralRatio",
         )?;
-        check_range(
-            s.exposure_ev100,
-            EXPOSURE_EV100_MIN,
-            EXPOSURE_EV100_MAX,
-            "stages.exposureEv100",
-        )?;
-        check_range(s.sun_lux, 0.0, f64::MAX, "stages.sunLux")?;
         check_range(s.sun_elevation_deg, -90.0, 90.0, "stages.sunElevationDeg")?;
         check_range(s.sun_azimuth_deg, 0.0, 360.0, "stages.sunAzimuthDeg")?;
     }
