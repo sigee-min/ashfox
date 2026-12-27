@@ -61,6 +61,7 @@ import { sampleBaseTicks } from '../../src/compiler/world/regions/catchment';
 import { propagateBlockLight } from '../../src/lighting/voxelLight';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { buildRayPayload } from '../../src/export/targets/gltf/world/regional/bricks';
+import { captureQuads, liveQuads } from '../../src/export/targets/gltf/world/regional/quads';
 import { turned } from '../../src/export/targets/gltf/world/regional/columns';
 import { CELL_FLAG } from '../../src/export/targets/gltf/world/regional/types';
 import { createRecordScope } from '../../src/project/stdlib/records';
@@ -1475,6 +1476,21 @@ const run = async (root: string): Promise<void> => {
       assert.throws(() => editor.discard({ ...command, commandId: 'other' }, 'rejected'));
       await assert.rejects(editor.prepare(command));
       const prepare = (reply = product) => blocks.prepareBlocks(command, reply, host, nav, budget);
+      if (!n) {
+        for (const file of base.files.filter((f) => f.role.endsWith('.glb')))
+          captureQuads(base, readFileSync(join(first.directory, file.path)));
+        for (const geometry of [{}, undefined]) {
+          const { bytes } = liveQuads(product.placements[0]!, base, base, geometry, base.bounds);
+          const size = new DataView(bytes.buffer).getUint32(0, true);
+          const { runs } = JSON.parse(new TextDecoder().decode(bytes.slice(4, 4 + size)));
+          const roles = new Set();
+          for (const run of runs) {
+            roles.add(run.role);
+            assert.deepEqual([run.removed, run.indices, run.vertices], [[0, run.count], 0, 0]);
+          }
+          assert.deepEqual(roles, new Set(geometry ? ['exterior', 'interior'] : []));
+        }
+      }
       const wrong = { ...product.placements[0]!, placement: at.id + '-other' };
       for (const { key, bytes } of product.completed) {
         const record = product.records.find((r) => spec.regionalChunkKey('w', r) === key)!;

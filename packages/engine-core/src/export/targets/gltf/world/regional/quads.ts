@@ -224,11 +224,24 @@ function difference(base: Reference, data: Streams, part: GltfPrimitive) {
   };
 }
 
+function authoredMeshes(
+  base: RegionalArchetype,
+  layers: object,
+  role: 'exterior' | 'interior',
+  model?: CompiledGltf,
+) {
+  const file = base.files.find((f) => f.role === role + '.glb');
+  if (!file && !model) return [];
+  const original = file && authored.get(layers)?.get(file.sha256);
+  if (!original) throw new Error('Missing authored geometry');
+  return original;
+}
+
 export function liveQuads(
   identity: Omit<BlockPlacement, 'design' | 'files'>,
   base: RegionalArchetype,
   layers: object,
-  geometry: { exterior?: CompiledGltf; interior?: CompiledGltf },
+  geometry: { exterior?: CompiledGltf; interior?: CompiledGltf } | undefined,
   bounds: RegionalArchetype['bounds'],
   buried?: readonly string[],
 ) {
@@ -236,24 +249,23 @@ export function liveQuads(
   const targets: RegionalTarget[] = [];
   const runs: object[] = [];
   const buffers: Uint8Array[] = [];
+  // A restore has no geometry override. Within an edit, an absent model clears its role.
   for (const role of ['exterior', 'interior'] as const) {
+    if (!geometry) break;
     const model = geometry[role];
-    if (!model) continue;
-    const file = base.files.find((f) => f.role === role + '.glb')!;
-    const original = authored.get(layers)?.get(file.sha256);
-    if (!original) throw new Error('Missing authored geometry');
+    const original = authoredMeshes(base, layers, role, model);
     const meshes = original.map((parts, m) => {
-      const mesh = model.document.meshes!.find((mesh) =>
+      const mesh = model?.document.meshes?.find((mesh) =>
         mesh.primitives.some((part) =>
           parts.some((source) => source.material === materialKey(model.document, part)),
         ),
       );
       const pending = new Set(mesh?.primitives);
       const primitives = parts.map((source, p) => {
-        const part = [...pending].find(
-          (part) => source.material === materialKey(model.document, part),
-        );
-        if (!part) {
+        const part =
+          model &&
+          [...pending].find((part) => source.material === materialKey(model.document, part));
+        if (!model || !part) {
           runs.push({
             role,
             m,
@@ -287,9 +299,10 @@ export function liveQuads(
       if (pending.size) throw new Error('Missing placement material');
       return { primitives };
     });
+    if (!model) continue;
     if (
       meshes.flatMap((mesh) => mesh.primitives).filter((p) => 'indices' in p).length !==
-      model.document.meshes!.reduce((n, mesh) => n + mesh.primitives.length, 0)
+      (model.document.meshes ?? []).reduce((n, mesh) => n + mesh.primitives.length, 0)
     )
       throw new Error('Missing placement mesh');
     targets.push(

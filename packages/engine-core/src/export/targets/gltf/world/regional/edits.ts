@@ -65,7 +65,7 @@ export async function compileBlockPlacement(input: EditablePlacement, command: B
     slot: input.slot,
   };
   if (!patch.size) {
-    const { bytes, ref } = liveQuads(identity, base, input.layersFor, {}, base.bounds);
+    const { bytes, ref } = liveQuads(identity, base, input.layersFor, undefined, base.bounds);
     const replacement: BlockPlacement = {
       ...identity,
       design: JSON.parse(JSON.stringify({ ...base, files: [...base.files, ref] })),
@@ -110,7 +110,7 @@ export async function compileBlockPlacement(input: EditablePlacement, command: B
       files: refs,
       targets: targets.length ? targets : undefined,
       lights: fromPivot({ lights: gridLights(grid, all) }, base.pivot).lights,
-      interior: { ...base.interior, rooms: grid.roomRecords ?? [], shell: !!model.interior },
+      interior: { ...base.interior, rooms: grid.roomRecords ?? [] },
     },
     header.archetypes,
   );

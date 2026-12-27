@@ -209,7 +209,12 @@ impl Part {
         let stride = base.get_vertex_size();
         let extra = data.len() / stride as usize;
         let tail = run.indices as usize;
-        let mut page = match self.spare.take() {
+        // Only a completed upload makes the recorded removals valid for reuse.
+        let spare = self
+            .spare
+            .take()
+            .filter(|p| p.ready.load(Ordering::Acquire));
+        let mut page = match spare {
             Some(p) if p.vertices >= extra && p.indices >= tail => p,
             _ => reserve(base, extra, tail, &original, assets)?,
         };

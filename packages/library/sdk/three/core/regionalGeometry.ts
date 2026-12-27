@@ -342,11 +342,11 @@ function writeLiveGeometry(
   const index = geometry.index!;
   const old = previous.get(geometry) ?? [];
   const removed = run?.removed ?? [];
-  for (const ranges of [old, removed])
+  for (const [pass, ranges] of [old, removed].entries())
     for (let i = 0; i < ranges.length; i += 2) {
       const a = ranges[i]!,
         n = ranges[i + 1]!;
-      if (ranges === old) index.array.set(base.index!.array.subarray(a, a + n), a);
+      if (pass === 0) index.array.set(base.index!.array.subarray(a, a + n), a);
       else index.array.fill(0, a, a + n);
       index.addUpdateRange(a, n);
     }
