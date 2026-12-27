@@ -763,6 +763,23 @@ fn capsule_travel() {
     frame.mode = GameplayMode::Overhead;
     let pose = view.update(&mut reader, frame, 0.02, 0.1, 2.).unwrap();
     assert!(pose.occluded && (pose.position.x - 5.).abs() < 1e-9);
+    let epoch = reader.world.epoch();
+    let mut motion = CapsuleMotion::new(DVec3::new(0.5, 30., 0.5));
+    let mut control = CapsuleControl::new(profile, None);
+    for v in [DVec3::X * 0.6, DVec3::NEG_Y * 6000.] {
+        control.step(
+            &mut reader,
+            epoch,
+            &mut motion,
+            Default::default(),
+            CapsuleTravel::Host(v),
+            1. / 60.,
+        );
+        assert_eq!(motion.status, "ok");
+    }
+    assert_eq!(reader.world.epoch(), epoch);
+    assert!(motion.position.distance(DVec3::new(0.51, 0., 0.5)) < 1e-9);
+    assert!(motion.rejected.y < 0. && motion.ground_id.is_some());
     let mut interactions = Interactions::default();
     let target = AshfoxInstance {
         key: AssetKey::new("token").unwrap(),

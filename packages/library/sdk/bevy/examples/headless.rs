@@ -6,7 +6,7 @@
 use ashfox_bevy::{
     AshfoxAssetState, AshfoxAssetTracker, AshfoxChangeQueue, AshfoxGameManifest,
     AshfoxRegionalState, AshfoxRegionalWorld, AshfoxWorldPhase, AssetKey, FloatingOriginObserver,
-    build_server_app,
+    build_server_app, foundation::regional::spatial::SpatialWorld,
 };
 use bevy::asset::{AssetPlugin, AssetServer, Assets};
 use bevy::state::state::NextState;
@@ -57,18 +57,22 @@ fn main() {
         if let Some(world) = world {
             app.insert_resource(world);
             let until = Instant::now() + Duration::from_secs(30);
-            while Instant::now() < until {
+            loop {
                 app.update();
                 let state = app.world().resource::<AshfoxRegionalState>();
-                if !state.shown_tiles().is_empty() || state.error().is_some() {
+                if let Some(error) = state.error() {
+                    println!("The world did not load: {error}");
+                    break;
+                }
+                if app.world().contains_resource::<SpatialWorld>() {
+                    println!("Ready for play with {} tiles", state.shown_tiles().len());
+                    break;
+                }
+                if Instant::now() >= until {
+                    println!("Timed out waiting for playable ground");
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(1));
-            }
-            let state = app.world().resource::<AshfoxRegionalState>();
-            match state.error() {
-                Some(error) => println!("The world did not load: {error}"),
-                None => println!("Loaded {} tiles", state.shown_tiles().len()),
             }
         }
     }
