@@ -77,4 +77,12 @@ module zombie {
     start = 0ms;
     step snap { voice = zombie_bite; at = 0ms; duration = 240ms; vary_gain = 92%..108%; }
   }
+
+  export seq zombie_groan {
+    step groan { voice = zombie_groan; at = 0ms; duration = 650ms; vary_gain = 92%..108%; }
+  }
+
+  export seq zombie_roar {
+    step roar { voice = zombie_roar; at = 0ms; duration = 700ms; vary_gain = 92%..108%; }
+  }
 }

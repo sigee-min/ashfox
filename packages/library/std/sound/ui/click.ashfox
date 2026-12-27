@@ -40,4 +40,8 @@ module click {
     eq { low = (260hz, -4db); high = (6000hz, 3.5db); }
     gain { env = ad; attack = 0ms; peak = 0.84; curve = exp; }
   }
+
+  export seq crisp_tick {
+    step tick { voice = crisp_tick; at = 0ms; duration = 110ms; vary_gain = 92%..108%; }
+  }
 }

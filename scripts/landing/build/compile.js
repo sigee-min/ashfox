@@ -109,16 +109,15 @@ const buildCompiledRecord = (entry, built) => {
     return { ...base, bytes: fs.readFileSync(path.join(dir, `${entry.id}.glb`)), extraFiles };
   }
   if (format === 'png') {
-    const spriteJsonPath = path.join(dir, `${entry.id}.sprite.json`);
-    const spriteJson = fs.existsSync(spriteJsonPath)
-      ? JSON.parse(fs.readFileSync(spriteJsonPath, 'utf8'))
-      : null;
+    const { frames } = JSON.parse(
+      fs.readFileSync(path.join(dir, `${entry.id}.sprite.json`), 'utf8'),
+    );
     return {
       ...base,
       bytes: fs.readFileSync(path.join(dir, `${entry.id}.png`)),
       spriteProfile: metadata.profile,
       spriteFilter: built.spriteFilter,
-      nineSlice: spriteJson?.nineSlice ?? null,
+      nineSlice: frames[0].nineSlice ?? null,
     };
   }
   const altPath = path.join(dir, entry.id, 'alternate.wav');

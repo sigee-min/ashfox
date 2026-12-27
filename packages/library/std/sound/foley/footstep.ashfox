@@ -72,4 +72,12 @@ module footstep {
     step push { voice = grit_scuff; at = 0ms; duration = 200ms; vary_gain = 92%..108%; }
     step land { voice = boot_thud; at = 360ms; duration = 240ms; vary_gain = 92%..108%; }
   }
+
+  export seq grit_scuff {
+    step scuff { voice = grit_scuff; at = 0ms; duration = 165ms; vary_gain = 92%..108%; }
+  }
+
+  export seq stone_tap {
+    step tap { voice = stone_tap; at = 0ms; duration = 180ms; vary_gain = 92%..108%; }
+  }
 }

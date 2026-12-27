@@ -1,5 +1,5 @@
 {
-  "revision": "eabb74f0886135ccfc58c201d6a0a75b24114351",
+  "revision": "c748a828194f79bb500dcb1c06d1618513ee5b4b",
   "command": "ashfox render <source> --view still --output <id>.png",
   "capture": {
     "size": [
@@ -129,11 +129,11 @@
     },
     "sand_eddy": {
       "source": "docs/showcase/assets/vfx/sand_eddy.ashfox",
-      "sourceDigest": "1b68823eb377ce5ca054aea7e45d6d31f90235573e8a54bca23ba6c016907082",
+      "sourceDigest": "1ee03c025d86f7c7c88b44f5c6165148c2e01ae89126c018737980e74c70a4a3",
       "view": "time = 0.52s; azimuth = 26; elevation = 27;",
       "files": {
-        "/assets-previews/sand-eddy.webp": "ac15ac66bf7ba2730c940c0ee3f1bcf220b9fcce9260e88003a316badb535a22",
-        "/assets-previews/sand-eddy-thumb.webp": "f9677f44797ce5b8c6edf7b1d41d475f3cb0e46a04e46a46497625ff2b532ae7"
+        "/assets-previews/sand-eddy.webp": "96ed70bc2440aa95505546e8214d8ea86fe6f626411fa5a03b3de282e5862b8a",
+        "/assets-previews/sand-eddy-thumb.webp": "f04a1a9854e1bc58644288306bebb169ab6ef14fa7d3c48b54aa5c9b95b90b6d"
       }
     },
     "spore_bloom": {

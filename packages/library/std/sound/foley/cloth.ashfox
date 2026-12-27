@@ -38,4 +38,12 @@ module cloth {
     step draw { voice = fabric_rustle; at = 0ms; duration = 520ms; vary_gain = 92%..108%; }
     step creak { voice = leather_snap; at = 300ms; duration = 160ms; vary_gain = 92%..108%; }
   }
+
+  export seq fabric_rustle {
+    step rustle { voice = fabric_rustle; at = 0ms; duration = 290ms; vary_gain = 92%..108%; }
+  }
+
+  export seq leather_snap {
+    step snap { voice = leather_snap; at = 0ms; duration = 160ms; vary_gain = 92%..108%; }
+  }
 }

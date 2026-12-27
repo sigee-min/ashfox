@@ -91,4 +91,8 @@ module cute_mob {
     step yelp { voice = hurt_yelp; at = 0ms; duration = 220ms; vary_pitch = -45cents..45cents; }
     step squish { voice = slime_squish; at = 25ms; duration = 240ms; gain = 0.7; vary_pitch = -40cents..40cents; }
   }
+
+  export seq slime_squish {
+    step squish { voice = slime_squish; at = 0ms; duration = 220ms; vary_gain = 92%..108%; }
+  }
 }

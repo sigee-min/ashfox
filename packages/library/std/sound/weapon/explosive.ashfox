@@ -97,4 +97,8 @@ module explosive {
     step ignite { voice = fuel_ignite; at = 0ms; duration = 440ms; vary_gain = 90%..110%; }
     step tail { voice = debris_tail; at = 15ms; duration = 560ms; vary_gain = 90%..110%; }
   }
+
+  export seq blast_crack {
+    step crack { voice = blast_crack; at = 0ms; duration = 260ms; vary_gain = 92%..108%; }
+  }
 }
