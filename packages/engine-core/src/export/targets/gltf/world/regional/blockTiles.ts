@@ -9,12 +9,13 @@ import {
   type RegionalEdits,
   type RegionalHeader,
 } from '../../../../../../../library/sdk/spec/regionalIndex';
-import { columnAt } from './columns';
+import { columnAt, sameCover } from './columns';
 import { digOf } from './context';
 import { compileBlockPlacement, type EditablePlacement } from './edits';
 import { packTile } from './pack';
 import { gridStacks } from './spans';
-import { runRegionalJob } from './tile';
+import { buildParent, buildLeaf } from './tile';
+import { createVoxelScratch } from '../../../../../lighting/voxelBounce';
 import {
   COLUMN_FLAG,
   type ChildTile,
@@ -108,26 +109,6 @@ function placementsChanged(
   return placements.some(({ id }) => state.instances.get(id) !== previous.instances.get(id));
 }
 
-// Terrain edits change ground and surface. Structure edits can also move an
-// enclosing span beyond the edited column. Prop lights and bridge decks are fixed.
-function sameCover(a: ChildTile, b: ChildTile) {
-  const old = a.columns,
-    next = b.columns;
-  for (const key of ['ground', 'surface', 'lip', 'cover', 'top'] as const) {
-    if (old[key].some((n, i) => n !== next[key][i])) return false;
-  }
-  return old.spans.every((stack, i) => {
-    const other = next.spans[i]!;
-    return (
-      stack.length === other.length &&
-      stack.every(
-        ({ low, high, share }, j) =>
-          low === other[j]!.low && high === other[j]!.high && share === other[j]!.share,
-      )
-    );
-  });
-}
-
 function editContext(source: BlockTileSource, state: BlockStateSnapshot) {
   const solids = new Map(source.context.solids);
   const numbers = new Map(source.header.archetypes.map((a, i) => [a.id, i]));
@@ -155,6 +136,7 @@ function buildChange(
   const children = new Map(state.children);
   const rows = keys.map((key) => tiles.tile(key)!).sort((a, b) => a.level - b.level);
   const changed = new Set<string>();
+  const scratch = createVoxelScratch(65535);
   const packs = rows.map((record) => {
     const { level, x, z, wayEdgeErrorBlocks, neighbours, children: mask } = record;
     const key = regionalTileKey(level, x, z);
@@ -164,7 +146,7 @@ function buildChange(
       const input = editedLeaf(source.cut([x, z]), state);
       const owned = new Set(input.owned);
       const placements = input.placements.filter((p) => owned.has(p.id));
-      const built = runRegionalJob({ kind: 'leaf', input }, context);
+      const built = buildLeaf(input, context, scratch);
       tile = {
         level,
         x,
@@ -184,7 +166,22 @@ function buildChange(
       const placements = below
         .flatMap((c) => c.placements)
         .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-      const built = runRegionalJob({ kind: 'parent', level, x, z, children: below }, context);
+      const previousTile = children.get(key);
+      const reuse =
+        previousTile &&
+        ((columns: ChildTile['columns']) => {
+          if (!sameCover(previousTile.columns, columns)) return;
+          const data = tiles.payload(regionalChunkKey(tiles.revision.world, record));
+          const mesh = record.sections.mesh!;
+          if (data)
+            return {
+              glb: data.subarray(mesh.offset, mesh.offset + mesh.length),
+              triangles: record.triangles,
+              terrainLayers: record.terrainLayers ?? [],
+              closing: record.closing,
+            };
+        });
+      const built = buildParent({ kind: 'parent', level, x, z, children: below }, context, reuse);
       tile = {
         level,
         x,
@@ -200,10 +197,10 @@ function buildChange(
     // A padded leaf may change its GI without changing any reduction input.
     const old = children.get(key);
     if (
-      level ||
       !old ||
+      old.errorTicks !== errorTicks ||
       placementsChanged(tile.placements, state, previous) ||
-      !sameCover(old, tile.built)
+      !sameCover(old.columns, tile.built.columns)
     ) {
       changed.add(regionalTileKey(level + 1, Math.floor(x / 2), Math.floor(z / 2)));
     }
@@ -285,8 +282,12 @@ export async function compileBlockEdits(
       ? {
           ...base,
           voxels,
-          stacks: gridStacks({ size: grid.size, ground: Math.max(0, -base.originY), voxels }),
-          dig: digOf(grid),
+          stacks: gridStacks(
+            { size: grid.size, ground: Math.max(0, -base.originY), voxels },
+            base.stacks,
+            patch,
+          ),
+          dig: base.originY < 0 ? digOf(grid) : base.dig,
         }
       : base;
     instances.set(id, {

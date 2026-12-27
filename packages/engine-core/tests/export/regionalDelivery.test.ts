@@ -1443,10 +1443,17 @@ const run = async (root: string): Promise<void> => {
       const wrong = { ...product.placements[0]!, placement: at.id + '-other' };
       for (const { key, bytes } of product.completed) {
         const record = product.records.find((r) => spec.regionalChunkKey('w', r) === key)!;
-        assert.equal(
-          bytes.length === 0,
-          JSON.stringify(overlay.tile(key)) === JSON.stringify(record),
-        );
+        const prior = overlay.tile(key)!;
+        assert.equal(bytes.length === 0, JSON.stringify(prior) === JSON.stringify(record));
+        if (bytes.length && overlay.payload(key)) {
+          const changed = Object.entries(record.sections).filter(
+            ([role, section]) => prior.sections[role]?.sha256 !== section.sha256,
+          );
+          assert.equal(
+            bytes.length,
+            changed.reduce((sum, [, section]) => sum + section.length, 0),
+          );
+        }
       }
       const empty = product.completed.map((c) => ({ ...c, bytes: new Uint8Array() }));
       for (const invalid of [{ placements: [wrong] }, { completed: [] }, { completed: empty }])

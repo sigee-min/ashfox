@@ -79,11 +79,24 @@ const reachOf = ({ size: [width, height, depth], voxels }: Grid) => {
  * and on all four sides is inside and counts as filled; air under a crown, an eave or a deck does
  * not.
  */
-export const gridStacks = (grid: Grid): Stack[] => {
+export const gridStacks = (
+  grid: Grid,
+  original?: readonly Stack[],
+  changes?: ReadonlyMap<number, number>,
+): Stack[] => {
   const [width, height, depth] = grid.size;
+  // Enclosure can change anywhere along a patched row or lane, never beyond it.
+  const rows = new Set<number>(),
+    lanes = new Set<number>();
+  if (changes)
+    for (const at of changes.keys()) {
+      rows.add(Math.floor(at / width) % depth);
+      lanes.add(at % width);
+    }
   const inside = reachOf(grid);
   return Array.from({ length: width * depth }, (_, column) => {
     const [x, z] = [column % width, Math.floor(column / width)];
+    if (original && !rows.has(z) && !lanes.has(x)) return original[column]!;
     const found: Span[] = [];
     for (let y = height - 1; y >= grid.ground; y -= 1) {
       const last = found[found.length - 1];

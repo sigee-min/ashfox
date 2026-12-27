@@ -57,6 +57,24 @@ const COLUMN_ARRAYS = [
   'wall',
 ] as const;
 
+// Terrain edits change ground and surface. Structure edits can also move an
+// enclosing span beyond the edited column. Prop lights and bridge decks are fixed.
+export function sameCover(old: Columns, next: Columns) {
+  for (const key of COLUMN_ARRAYS) {
+    if (old[key].some((n, i) => n !== next[key][i])) return false;
+  }
+  return old.spans.every((stack, i) => {
+    const other = next.spans[i]!;
+    return (
+      stack.length === other.length &&
+      stack.every(
+        ({ low, high, share }, j) =>
+          low === other[j]!.low && high === other[j]!.high && share === other[j]!.share,
+      )
+    );
+  });
+}
+
 /** Copies a run of columns from one square to another. */
 export const copyRun = (
   from: Columns,

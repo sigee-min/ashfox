@@ -131,16 +131,18 @@ export function rebuildStructure(
     [Symbol.iterator]: { value: Array.prototype.values },
   });
   const cuts: StructureOpeningMeta[] = [];
+  const cells: IntVec3[] = [];
   for (const [at, state] of patch) {
     if (!Number.isInteger(at) || at < 0 || at >= voxels.length || !base.states[state])
       throw new Error('Invalid committed cell');
     Object.defineProperty(voxels, at, { value: state });
-    if (state) continue;
     const cell: IntVec3 = [
       at % width,
       Math.floor(at / (width * depth)),
       Math.floor(at / width) % depth,
     ];
+    cells.push(cell);
+    if (state) continue;
     const cut = cutWall(base, cell);
     if (cut && !base.openings.some((o) => cell.every((v, i) => v >= o.from[i]! && v <= o.to[i]!)))
       cuts.push(cut);
@@ -149,6 +151,13 @@ export function rebuildStructure(
   const physics = roomGrid(edited);
   const interiors = base.interiors?.map((room) => {
     const { input, ir } = room;
+    // Wall backings and floor/ceiling supports include the shared boundary.
+    if (
+      !cells.some((cell) =>
+        cell.every((n, axis) => n >= input.bounds_from[axis]! && n <= input.bounds_to[axis]!),
+      )
+    )
+      return room;
     const shape = base.rooms.find((r) => r.name === input.room_id)?.shape;
     const layout = shellLayout(input, shape);
     const shell = buildInteriorShell(catalog, input, layout, [], physics);
