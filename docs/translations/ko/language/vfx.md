@@ -26,7 +26,7 @@
 - **프리미티브**:
   - `: slash_arc` — `radius = inner..outer;`, `arc = startDeg..endDeg;`, `pitch`, `segments`, `tip_taper`, `crossed`
   - `: ribbon` — `points = [(x, y, z), ...];`, `width_start`, `width_end`, `profile = crossed | tube;`
-  - `: flash` — `radius = 12u;` 카메라를 향하는 정사각형 섬광입니다. 지면 파동은 별도의 `ring` 요소로 만듭니다.
+  - `: flash` — `radius = 12u;`로 카메라를 향하는 사각형의 반너비를 지정합니다. 지면 파동은 별도의 `ring` 요소로 만듭니다. `ring`에 `refraction = 5;`를 추가하면 파동의 가장자리를 따라 현재 장면이 화면에서 최대 5픽셀까지 굴절됩니다. 0보다 크고 8 이하인 값을 사용합니다. 엔진의 기본 후처리는 겹치는 파동을 최대 4개까지 처리하며 깊이 정보가 없으면 굴절을 생략합니다.
   - `: ring` — `radius = inner..outer;`, `segments`, `bevel`, `ripple_amp`, `ripple_freq`
   - `: beam` — `from = (x, y, z);`, `to = (x, y, z);`, `width`, `style = column | lightning;`, `jagged`, `forks`, `fork_depth`, `seed`
   - `: dome` — `shape = hemisphere | sphere | cone | torus;`, `radius`, `inner_radius`, `height`, `subdiv = 1 | 2;`
@@ -38,6 +38,8 @@
 `emitter` 내부(`time`은 방출 구간: `count`개 중 `i`번째 파티클은 `start..end`를 균등 분할한 `i`번째 구간에서 시드 지터로 태어나 구간 전체에 걸쳐 연속 방출되며, `start..start`는 단일 버스트. 구간은 `0..duration` 안에 있어야 하며 벗어나면 빌드가 거부. 각 파티클은 작성한 `life`를 그대로 살고 `size_over_life`/`color_over_life`도 그 수명을 따름: `loop = once`에서는 클립 끝을 넘는 수명이 끝에서 잘리고, `loop = loop`에서는 넘친 부분이 `t = 0`으로 이어져 이음매가 끊이지 않음(반복 이미터의 최대 `life`는 `duration` 이하). `size_over_life`는 선형 스케일 트랙으로 `.glb`에 그대로 보존): `time = <start>..<end>;`, `seed`, `count`, `shape` (`point`, `cone(angle, radius)`, `sphere(radius)`, `ring(radius[, inner])`, `box(x, y, z)`, `arc(sweep, radius)`; 각도는 `deg`, 길이는 `u`를 쓰며 생략한 인수는 이름만 쓴 형태와 같은 기본값을 씁니다), `particle = voxel_cube | chip | shard | puff | cross_card;`, `speed = min..max;`, `life = min..max;`, `gravity`, `drag`, `turbulence = curl(freq, amp);`, `vortex { axis; at; strength; radial_pull; }`, `ground { at; bounce; friction; }`, `size_over_life`, `color_over_life`, `velocity_stretch`, `spin_speed`, `blend = additive | blend;`.
 
 끝이 가늘어지는 파편에는 `particle = chip;`을, 블록 조각에는 `particle = voxel_cube;`을 사용합니다. 둘 다 3D 회전 트랙을 따릅니다. 이미터 안에 `texture timber_grain { seed = 151; }` 또는 `texture stone_grit {}`을 넣으면 효과 팔레트로 팩 텍스처를 그립니다. 수명에 따른 색이 이 텍셀에 곱해집니다. `ground` 블록을 넣으면 조각이 한 번 튕긴 뒤 멈추며 크기 곡선은 계속 적용됩니다.
+
+정육면체나 파편을 한 번에 방출하는 효과에 `secondary = collision(2);`를 지정하면 각 입자가 설정한 지면에 처음 닿을 때 작은 조각 2개가 튀어나옵니다. 부모 입자의 수명이 끝날 때 조각을 방출하려면 `secondary = death(2);`를 사용합니다. 자식 입자 수는 1~8개로 지정합니다. 자식 입자는 부모의 재질을 물려받고 크기와 수명은 부모의 절반이며, 다시 입자를 방출할 수 없습니다. 입자 예산에는 방출될 수 있는 자식 입자 수를 모두 포함합니다. 클립이 끝나면 남은 움직임도 중단됩니다. Bedrock으로 내보낼 때는 경고를 표시하고 2차 방출을 생략합니다.
 
 `puff`는 수명에 따라 부드러운 네 프레임을 섞습니다. `shard`와 `cross_card`도 카메라를 향합니다. 가까이에서 볼 때는 `frame_size = 128;`로 설정합니다. 이미터마다 64부터 128까지의 정수를 쓰며 기본값은 64입니다. 각 연기 프레임의 네 변에는 한 텍셀씩 여백이 있어 2×2 시트에 `4 × (2 × (frame_size + 2))²`바이트가 필요합니다.
 
