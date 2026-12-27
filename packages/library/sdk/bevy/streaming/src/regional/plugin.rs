@@ -63,7 +63,7 @@ pub struct AshfoxRegionalConfig {
     pub budget: RegionalBudget,
     /// Lifts the upload bounds, for a still picture.
     pub still: bool,
-    /// Maximum time for the index request and for each accepted generation to become playable.
+    /// Maximum time for the index request or without progress while a generation becomes playable.
     pub timeout: std::time::Duration,
 }
 
@@ -496,6 +496,13 @@ fn drive_regional_world(
         flush,
         draw: host.renderer.is_some(),
     };
+    let drive = |world: &mut OpenWorld, commands: &mut Commands| {
+        let failed = world.drive(commands, by(&world.index));
+        if !world.announced && std::mem::take(&mut world.stream.progressed) {
+            world.deadline = std::time::Instant::now().checked_add(host.config.timeout);
+        }
+        failed
+    };
     let mut failed = Vec::new();
     let mut arrived = false;
     if let Some(mut next) = state.next.take() {
@@ -506,7 +513,7 @@ fn drive_regional_world(
             next.failure = Some(why);
         }
         next.stream.hold = live && !next.collision.ready;
-        failed = next.drive(&mut commands, by(&next.index));
+        failed = drive(&mut next, &mut commands);
         if let Some(why) = next.failure.take() {
             next.close(&mut commands);
             state.fail(&mut commands, why);
@@ -524,7 +531,7 @@ fn drive_regional_world(
     };
     if !arrived {
         let covered = open.covers();
-        failed.extend(open.drive(&mut commands, by(&open.index)));
+        failed.extend(drive(open, &mut commands));
         arrived = !covered && open.covers();
     }
     if open.failure.is_none() && !(arrived && open.installed) {

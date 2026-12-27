@@ -240,15 +240,17 @@ fn regional_vectors_take_memory_in_one_order() {
     assert_eq!(stream.stats().resident_bytes, 0);
     let bytes = case["tileBytes"].as_u64().unwrap();
     let eye = [0, 1].map(|at| case["eye"][at].as_i64().unwrap());
+    let reach = case["reach"].as_u64().unwrap() as u32;
     // The case ends every read before the next step. One read a step, a child of each root in
     // turn, holds parts of both sets unless the later ones give way. A child whose read fails
     // leaves its root in place.
-    for (one_a_step, broken, rooms) in [
-        (false, false, false),
-        (true, false, false),
-        (false, true, false),
-        (true, true, false),
-        (false, false, true),
+    for (one_a_step, broken, rooms, rest) in [
+        (false, false, false, false),
+        (true, false, false, false),
+        (false, true, false, false),
+        (true, true, false, false),
+        (false, false, true, false),
+        (false, false, false, true),
     ] {
         let mut source = index.clone();
         let required = one_a_step && broken;
@@ -260,15 +262,44 @@ fn regional_vectors_take_memory_in_one_order() {
                 .way_edge_error_blocks = -1;
         }
         let mut stream = RegionalStream::new(source, budget);
-        stream.retarget(eye, case["reach"].as_u64().unwrap() as u32, |_| {
-            f64::INFINITY
-        });
+        let mut at = eye;
+        let limit = budget.resident_bytes;
+        let bytes = if rest {
+            limit / tiles.len() as u64
+        } else {
+            bytes
+        };
+        if rest {
+            assert!(stream.hold(bytes));
+        }
         let mut reads: Vec<(TileKey, u64)> = Vec::new();
         let mut uploads = Vec::new();
         let mut evicted = None;
         for frame in 0..100 {
+            if !rest {
+                at[0] += 1;
+            }
+            stream.retarget(at, reach, |_| f64::INFINITY);
             let now = std::time::Duration::from_millis(frame);
             let step = stream.step(now, false, |_| bytes, |tile| f64::from(tile.z));
+            if rest && (20..=30).contains(&frame) {
+                let s = stream.stats();
+                assert!(s.budget_blocked && !s.settled && step.release.is_empty());
+                assert!(step.request.is_empty() && step.upload.is_empty());
+                let needed = limit + bytes;
+                let tile = TileKey::new(0, 3, 1);
+                let error = format!(
+                    "Regional tile {tile:?} needs {needed} bytes resident, budget allows {limit} bytes"
+                );
+                assert_eq!(s.last_error, Some(error));
+                if frame == 30 {
+                    stream.free(bytes);
+                }
+            }
+            if rest && frame == 59 {
+                assert!(stream.stats().settled);
+                at[0] += i64::from(reach) * 10;
+            }
             if required {
                 assert!(
                     step.show.is_empty(),
@@ -320,6 +351,10 @@ fn regional_vectors_take_memory_in_one_order() {
             assert!(stream.stats().failed > 0);
             continue;
         }
+        if rest {
+            assert!(stream.stats().settled && stream.shown().all(|k| k.level == 1));
+            continue;
+        }
         let finest = stream.shown().filter(|key| key.level == 0).count();
         assert_eq!(finest, 4);
         let root = stream.shown().any(|key| (key.level, key.x) == (1, 0));
@@ -361,7 +396,10 @@ fn regional_vectors_take_memory_in_one_order() {
         l.0.push((e.key.x, e.key.z));
     });
     a.world_mut().resource_mut::<NextState<_>>().set(Ph::Active);
-    let eye = a.world_mut().spawn(Fo).id();
+    let eye = a
+        .world_mut()
+        .spawn((Fo, CellLocalOffset(-bevy::math::DVec3::X)))
+        .id();
     // Hold back refinement until collision has failed.
     let mut config = a.world_mut().resource_mut::<AshfoxRegionalConfig>();
     config.reach = 0;
@@ -390,6 +428,21 @@ fn regional_vectors_take_memory_in_one_order() {
         let error = regional(a).error().unwrap();
         assert!(error.contains(reason), "{error}");
     };
+    // A slow cover keeps its deadline alive, then the absent collision ring stalls.
+    until(&mut a, &|a| regional(a).stats().is_some());
+    std::thread::sleep(timeout * 2 / 3);
+    until(&mut a, &|a| regional(a).stats().unwrap().ready > 0);
+    std::thread::sleep(timeout * 2 / 3);
+    tick(&mut a, 1);
+    assert_eq!(regional(&a).error(), None);
+    std::thread::sleep(timeout);
+    expect_failure(&mut a, "collision: spawn deadline");
+    a.world_mut().remove_resource::<AshfoxRegionalWorld>();
+    tick(&mut a, 1);
+    a.insert_resource(world.clone());
+    a.world_mut()
+        .entity_mut(eye)
+        .insert(CellLocalOffset(bevy::math::DVec3::ZERO));
     expect_failure(&mut a, "spatial");
     assert!(
         !a.world()
