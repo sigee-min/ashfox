@@ -156,6 +156,7 @@ pub struct AshfoxWetExtension {
     pub layer_base: Option<Handle<Image>>,
     /// Occlusion, roughness, metal and height of each layer.
     #[texture(103, dimension = "2d_array")]
+    #[sampler(108)]
     pub layer_mr: Option<Handle<Image>>,
     /// Tangent normals of each layer.
     #[texture(104, dimension = "2d_array")]
@@ -264,6 +265,7 @@ struct AshfoxLayerParams {
 @group(3) @binding(101) var layer_base: texture_2d_array<f32>;
 @group(3) @binding(102) var layer_sampler: sampler;
 @group(3) @binding(103) var layer_mr: texture_2d_array<f32>;
+@group(3) @binding(108) var surface_sampler: sampler;
 @group(3) @binding(104) var layer_normal: texture_2d_array<f32>;
 @group(3) @binding(105) var<uniform> layers: AshfoxLayerParams;
 // One shared texture per look. A room starts with its clear bounds and the
@@ -406,15 +408,15 @@ fn fragment(
             let b = cross(wn, t) * in.world_tangent.w;
             let eye = view.world_position - in.world_position.xyz;
             let ray = vec3(dot(eye, t), dot(eye, b), dot(eye, wn));
-            let uv = ashfox_relief_uv(layer_mr, layer_sampler, layer, st, dx, dy, ray, layers.surfaces[layer * 3u]);
+            let uv = ashfox_relief_uv(layer_mr, surface_sampler, layer, st, dx, dy, ray, layers.surfaces[layer * 3u]);
             let base = textureSampleGrad(layer_base, layer_sampler, uv, layer, dx, dy);
-            let mr = textureSampleGrad(layer_mr, layer_sampler, uv, layer, dx, dy);
+            let mr = textureSampleGrad(layer_mr, surface_sampler, uv, layer, dx, dy);
 
             let traits = layers.surfaces[layer * 3u + 2u];
             if traits.w < 0.0 {
                 pbr_input.material.diffuse_transmission = traits.x;
             } else {
-                let packed = textureSampleGrad(layer_normal, layer_sampler, uv, layer, dx, dy);
+                let packed = textureSampleGrad(layer_normal, surface_sampler, uv, layer, dx, dy);
                 let n = packed.xyz * 2.0 - vec3<f32>(1.0);
                 pbr_input.N = normalize(t * n.x + b * n.y + wn * n.z);
                 let ao = pbr_input.diffuse_occlusion;
