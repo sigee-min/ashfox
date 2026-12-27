@@ -1,6 +1,8 @@
 //! Spawn a Feedback component for a direct request. Its entity is the stop
 //! handle. Despawn it to cancel all outputs, even during loading. Observe
 //! Add<Feedback> for both direct and posed requests without a device.
+//! Call [stop] before seeking an actor. For flashes, attach AshfoxImpactLights
+//! to the look camera and supply [FeedbackBounds] in the same metre frame.
 //!
 //! ```
 //! use ashfox_bevy::gameplay::feedback::*;
@@ -13,9 +15,17 @@
 //! }
 //! ```
 use super::entities::{EntityCue, EntityStep};
+use crate::foundation::{assets::game::impact::Flash, regional::RegionalBox};
+#[cfg(feature = "client")]
+use crate::look::impact_lights::{AshfoxImpactLights, ImpactLight};
 use crate::{AshfoxInstanceMap, CueEdge, CueKind};
 use bevy::prelude::*;
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
+
+/// Nearby opaque voxel bounds on a look camera. Without bounds, unshadowed
+/// flashes reach up to three metres and may illuminate through walls.
+#[derive(Component, Default)]
+pub struct FeedbackBounds(pub Vec<RegionalBox>);
 
 /// Output policy shared by direct and posed occurrences.
 #[derive(Clone, Debug)]
@@ -24,6 +34,9 @@ pub struct FeedbackRequest {
     pub sound: Option<String>,
     /// Effect asset.
     pub effect: Option<String>,
+    /// Linear RGB, lumens and fixed ticks. The shared pool freezes the crossing
+    /// pose and clamps the duration to 80–200 ms, even for followed effects.
+    pub flash: Option<Arc<Flash>>,
     /// Follow the resolved target instead of freezing the crossing.
     pub follow: bool,
     /// Maximum age including loading, in virtual seconds.
@@ -41,6 +54,7 @@ impl Default for FeedbackRequest {
         Self {
             sound: None,
             effect: None,
+            flash: None,
             follow: false,
             lifetime: 2.,
             gain: 1.,
@@ -135,12 +149,20 @@ fn retire(world: &mut World, id: Entity) {
         }
         let _ = world.try_despawn(effect);
     }
+    #[cfg(feature = "client")]
+    if world
+        .get::<Feedback>(id)
+        .is_some_and(|f| f.request.flash.is_some())
+    {
+        return;
+    }
     if !ringing {
         world.despawn(id);
     }
 }
 
-pub(crate) fn stop(world: &mut World, actor: Entity) {
+/// Stop pending and active feedback for this actor, including on seek.
+pub fn stop(world: &mut World, actor: Entity) {
     if let Ok(mut actor) = world.get_entity_mut(actor) {
         actor.despawn_related::<OwnedFeedback>();
     }
@@ -184,6 +206,41 @@ fn dispatch(
     }
 }
 
+#[cfg(feature = "client")]
+#[derive(bevy::ecs::system::SystemParam)]
+struct FeedbackVisuals<'w, 's> {
+    effects: Option<Res<'w, crate::AshfoxEffects>>,
+    fixed: Res<'w, Time<Fixed>>,
+    cameras: Query<
+        'w,
+        's,
+        (
+            &'static mut AshfoxImpactLights,
+            Option<&'static FeedbackBounds>,
+        ),
+    >,
+}
+
+#[cfg(feature = "client")]
+impl FeedbackVisuals<'_, '_> {
+    fn play(&mut self, id: Entity, flash: &Flash, pose: &Transform) {
+        for (mut lights, bounds) in &mut self.cameras {
+            lights.play(
+                ImpactLight {
+                    id: id.to_bits(),
+                    flash,
+                    // Undo the contact lift so the pulse lands on the socket.
+                    point: pose.translation - Vec3::Y * 0.25,
+                    normal: Vec3::Y,
+                    intensity: 1.,
+                },
+                self.fixed.timestep().as_secs_f32().recip(),
+                bounds.map_or(&[], |b| &b.0),
+            );
+        }
+    }
+}
+
 fn start(
     event: On<Add<Feedback>>,
     requests: Query<&Feedback>,
@@ -191,7 +248,7 @@ fn start(
     time: Res<Time<Virtual>>,
     mut commands: Commands,
     #[cfg(feature = "audio")] sounds: Option<ResMut<crate::audio::AshfoxSounds>>,
-    #[cfg(feature = "client")] effects: Option<Res<crate::AshfoxEffects>>,
+    #[cfg(feature = "client")] mut visuals: FeedbackVisuals,
 ) {
     let id = event.entity;
     let Ok(f) = requests.get(id) else { return };
@@ -212,6 +269,10 @@ fn start(
         handle.insert(FeedbackOwner(owner));
     }
     handle.insert(f.pose.with_scale(Vec3::ONE));
+    #[cfg(feature = "client")]
+    if let Some(flash) = &r.flash {
+        visuals.play(id, flash, &f.pose);
+    }
     #[cfg(feature = "audio")]
     if let (Some(mut scene), Some(sound)) = (sounds, &r.sound) {
         use crate::audio::{Layer, Sound};
@@ -238,7 +299,7 @@ fn start(
         });
     }
     #[cfg(feature = "client")]
-    if let (Some(_), Some(effect)) = (effects, &r.effect) {
+    if let (Some(_), Some(effect)) = (visuals.effects, &r.effect) {
         let anchor = f.target.filter(|_| r.follow).unwrap_or(id);
         let visual = commands
             .spawn(crate::AshfoxEffect {
@@ -265,6 +326,14 @@ pub(crate) fn install(app: &mut App) {
         .add_systems(PreUpdate, expire)
         .add_observer(start)
         .add_observer(removed);
+    #[cfg(feature = "client")]
+    app.add_observer(
+        |e: On<Remove<Feedback>>, mut cameras: Query<&mut AshfoxImpactLights>| {
+            for mut lights in &mut cameras {
+                lights.cancel(e.entity.to_bits());
+            }
+        },
+    );
     #[cfg(feature = "client")]
     app.add_observer(
         |e: On<Remove<Visual>>, visuals: Query<&Visual>, mut commands: Commands| {

@@ -417,7 +417,7 @@ export class EntitySimulation {
         if (slot.resident) slot.play(command.action);
         break;
       case 'cancel':
-        if (slot.actor && !command.completed) retireActorCues(slot.actor, true);
+        if (slot.actor && !command.completed) retireActorCues(actorEngines.get(slot.actor)!, true);
         slot.move?.reset?.();
         slot.actor?.stopLayer('full');
         slot.action = undefined;
@@ -494,7 +494,9 @@ export class EntitySimulation {
       for (const { cue, target } of this.cues) {
         const slot = this.find(cue.instance);
         if (slot?.resident && slot.actor && cue.kind !== 'event') {
-          actorEngines.get(slot.actor)!.services.feedback.dispatch(cue, target, slot.actor);
+          actorEngines
+            .get(slot.actor)!
+            .services.feedback.dispatch(cue, target, slot.actor, this.period);
         }
         for (const handler of this.handlers) handler(cue);
       }

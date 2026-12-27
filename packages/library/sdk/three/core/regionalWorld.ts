@@ -1581,6 +1581,7 @@ class RegionalWorld {
       getWetness: () => this.wetness.getState(),
       queryWetExposureAt: (wx, wy, wz) => this.wetExposureAt(wx, wy, wz),
       bindDynamicEntity: (entity) => this.bindDynamicEntity(entity),
+      impacts: this.lighting.impacts,
       getActiveNightLights: () => (this.activeTime === 'night' ? this.fixtures.nightLights : []),
       getActiveSubterraneanLights: () => this.fixtures.subterraneanLights,
       setWaterMaterial: water.setCustomMaterial,

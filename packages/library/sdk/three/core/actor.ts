@@ -602,8 +602,7 @@ const reconcile = (
   }
 };
 
-export function retireActorCues(actor: AshfoxActor, stop: boolean) {
-  const eng = actorEngines.get(actor)!;
+export function retireActorCues(eng: LayerEngine, stop: boolean) {
   eng.services.retireOwner(eng.cueOwner, stop);
   eng.cueOwner = {};
 }
@@ -618,7 +617,7 @@ export function suspendActor(actor: AshfoxActor, removed = false) {
     interrupt(eng, slot);
     slot.ownsCues = owns;
   }
-  retireActorCues(actor, !removed);
+  retireActorCues(eng, !removed);
 }
 
 function interrupt(eng: LayerEngine, slot: LayerSlot) {
@@ -769,6 +768,7 @@ const seekLayer = (eng: LayerEngine, slot: LayerSlot, seconds: number) => {
   if (!slot.action || slot.duration <= 0) return;
   const cycle = slot.loop ? Math.floor(seconds / slot.duration) : 0;
   if (!Number.isSafeInteger(cycle)) throw new RangeError('Seek cycle overflow');
+  retireActorCues(eng, true);
   const time = slot.loop ? seconds - cycle * slot.duration : Math.min(seconds, slot.duration);
   slot.queued = false;
   slot.revision++;
@@ -1486,7 +1486,7 @@ export function createActorInstance(
       deathTimer = 0;
       deathBaseY = root.position.y;
       despawnDone = false;
-      retireActorCues(actor, false);
+      retireActorCues(eng, false);
       clearLayerSlot(eng, eng.layers.base);
       clearLayerSlot(eng, eng.layers.upper);
       if (!clip) {
@@ -1503,7 +1503,7 @@ export function createActorInstance(
       return action;
     },
     stop() {
-      retireActorCues(actor, true);
+      retireActorCues(eng, true);
       eng.pose.clear();
       eng.pose.restore();
       furniture?.(null);

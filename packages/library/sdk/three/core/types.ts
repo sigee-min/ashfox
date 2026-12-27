@@ -325,7 +325,7 @@ interface AshfoxCrowdPlayOptions {
 
 export type AshfoxEntityWorld = Pick<
   AshfoxRegionalWorldHandle,
-  'bindDynamicEntity' | 'queryWetExposureAt'
+  'bindDynamicEntity' | 'queryWetExposureAt' | 'impacts'
 >;
 
 export interface AshfoxCrowdOptions {
@@ -444,7 +444,7 @@ export interface AshfoxHotReloadHandle {
 }
 
 export interface AshfoxRuntime {
-  readonly feedback: FeedbackController<THREE.Object3D, AshfoxActor, AshfoxEntityWorld>;
+  readonly feedback: FeedbackController<THREE.Object3D, AshfoxActor, AshfoxEntityWorld, THREE.Box3>;
   spawn(id: string, opts: AshfoxSpawnOptions): Promise<AshfoxActor>;
   spawnInstanced(
     id: string,
