@@ -81,12 +81,47 @@ pub struct Generation<'a> {
     pub materials: Vec<Material>,
 }
 pub struct Section<'a> {
+    bytes: &'a [u8],
     pub placements: Vec<(String, Placement)>,
     pub anchors: Vec<Support>,
-    pub uv: Vec<[f32; 6]>,
     bricks: Vec<([i32; 3], Brick, Lighting<'a>)>,
     collisions: Vec<Collision>,
     transmissions: Vec<f32>,
+}
+
+impl Directory {
+    fn validate(&self, layers: usize) -> Result<(), Error> {
+        // The packed face uses one orientation bit. The producer always
+        // emits identity followed by a quarter turn in this exact order.
+        if self.uv != [[1., 0., 0., 1., 0., 0.], [0., 1., -1., 0., 0., 0.]] {
+            return Err(Error::Palette);
+        }
+        for m in &self.materials {
+            if m.block.is_empty() || (self.size.is_none() && m.albedo.is_none()) {
+                return Err(Error::Palette);
+            }
+            match (m.layer, m.tint.as_deref()) {
+                (Some(layer), None) if (layer as usize) < layers => {}
+                (None, Some(tint))
+                    if tint.len() == 7
+                        && tint.starts_with('#')
+                        && tint[1..]
+                            .bytes()
+                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) => {}
+                _ => return Err(Error::Palette),
+            }
+        }
+        if self
+            .collisions
+            .iter()
+            .any(|c| c.material.is_empty() || c.flags >= 128)
+            || self.transmissions.iter().any(|v| !(0.0..=1.0).contains(v))
+            || self.lengths.contains(&0)
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
 }
 
 impl<'a> Generation<'a> {
@@ -103,6 +138,7 @@ impl<'a> Generation<'a> {
             .split_at_checked(u32::from_le_bytes(*n) as usize)
             .ok_or(Error::Length)?;
         let d: Directory = serde_json::from_slice(header).map_err(|_| Error::Invalid)?;
+        d.validate(layers)?;
         let mut slices = Vec::with_capacity(d.lengths.len());
         for len in d.lengths {
             let (part, rest) = data.split_at_checked(len).ok_or(Error::Length)?;
@@ -112,7 +148,11 @@ impl<'a> Generation<'a> {
         if !data.is_empty() {
             return Err(Error::Length);
         }
-        let slice = |id: usize| slices.get(id).copied().ok_or(Error::Length);
+        let mut used = vec![false; slices.len()];
+        let mut slice = |id: usize| -> Result<&'a [u8], Error> {
+            *used.get_mut(id).ok_or(Error::Length)? = true;
+            Ok(slices[id])
+        };
         let mut placements = Vec::with_capacity(d.placements.len());
         for p in d.placements {
             placements.push((p.id, Placement::decode(slice(p.transform)?)?));
@@ -135,20 +175,11 @@ impl<'a> Generation<'a> {
                         .get(face.material as usize)
                         .ok_or(Error::Palette)?;
                     if face.uv as usize >= d.uv.len()
-                        || m.block.is_empty()
-                        || match m.layer {
-                            Some(layer) => {
-                                layer as usize >= layers || m.tint.is_some() || face.rule > 1
+                        || match &m.tint {
+                            Some(tint) => {
+                                u32::from_str_radix(&tint[1..], 16).map(|v| v + 2) != Ok(face.rule)
                             }
-                            None => {
-                                m.tint
-                                    .as_deref()
-                                    .and_then(|s| s.strip_prefix('#'))
-                                    .filter(|s| s.len() == 6)
-                                    .and_then(|s| u32::from_str_radix(s, 16).ok())
-                                    .map(|v| v + 2)
-                                    != Some(face.rule)
-                            }
+                            None => face.rule > 1,
                         }
                     {
                         return Err(Error::Palette);
@@ -159,21 +190,21 @@ impl<'a> Generation<'a> {
             }
             let brick = Brick::decode(entry.as_ref().unwrap().clone(), slice(record.grid)?)?;
             let page = slice(record.light)?;
-            if d.size.is_none() && page.chunks_exact(2).any(|r| r[1] & 0xe0 != 0) {
-                return Err(Error::Invalid);
-            }
             let lighting = match d.size {
                 Some(size) => Lighting::Structure { sky: page, size },
                 None => Lighting::Ground(page),
             };
             bricks.push((record.at, brick, lighting));
         }
+        if used.contains(&false) {
+            return Err(Error::Length);
+        }
         let index = self.sections.len();
         self.materials.extend(d.materials);
         self.sections.push(Section {
+            bytes,
             placements,
             anchors: d.anchors,
-            uv: d.uv,
             bricks,
             collisions: d.collisions,
             transmissions: d.transmissions,
@@ -198,6 +229,14 @@ impl Generation<'_> {
     /// Stable name order preserves the first authored variant for placement.
     /// Each occupied cell retains its physical variant for exact restoration.
     pub fn link(&self) -> Result<Catalogue<'_>, Error> {
+        // Keep the near-first decode and lighting order. Canonical states use
+        // the same byte order as the web linker, independent of the camera.
+        let mut order: Vec<_> = (0..self.sections.len()).collect();
+        order.sort_by_key(|&i| self.sections[i].bytes);
+        let mut rank = vec![0; order.len()];
+        for (i, section) in order.into_iter().enumerate() {
+            rank[section] = i;
+        }
         let mut rows = Vec::new();
         let mut offsets = std::collections::HashMap::new();
         let mut grids = Vec::new();
@@ -254,7 +293,7 @@ impl Generation<'_> {
                                 ports,
                                 surface,
                             )?;
-                            rows.push((&m.block, rows.len(), block));
+                            rows.push(((&m.block, rank[index]), rows.len(), block));
                         }
                         *e.insert(offset)
                     }
@@ -302,6 +341,9 @@ impl Catalogue<'_> {
             let end = self.grids.partition_point(|g| g.section <= section);
             if start == end {
                 return Err(Error::Unavailable);
+            }
+            if matches!(self.grids[start].lighting, Lighting::Ground(_)) != (placement.id == 0) {
+                return Err(Error::Coordinate);
             }
             for g in &self.grids[start..end] {
                 tiles.push((
