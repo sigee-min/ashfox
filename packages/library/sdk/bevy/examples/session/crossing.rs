@@ -268,8 +268,20 @@ impl Driver {
         Some(())
     }
 }
-fn socket(w: &World, e: Entity, name: &str) -> Option<Frame> {
-    frame(w, w.get::<AshfoxSocketMap>(e)?.cue_target(name).ok()?)
+fn socket(w: &mut World, e: Entity, name: &str) -> Option<Frame> {
+    w.get::<AshfoxSocketAttachment>(e)?;
+    let anchor = w.get::<AshfoxSocketMap>(e)?.cue_target(name).ok()?;
+    // Dispatch can move the player after the fixed pose was published.
+    w.run_system_cached_with(
+        |In(id), transforms: bevy::transform::helper::TransformHelper| {
+            transforms
+                .compute_global_transform(id)
+                .ok()
+                .map(world_frame)
+        },
+        anchor,
+    )
+    .ok()?
 }
 fn command(w: &mut World, id: &AshfoxInstance, c: EntityCommand) {
     w.resource_mut::<AshfoxInstanceMap>().command(id, c)
@@ -695,9 +707,7 @@ impl Route {
             }
         }
         let aim = w.resource::<ButtonInput<KeyCode>>().pressed(KeyCode::KeyZ);
-        let current = w
-            .get::<AshfoxSocketAttachment>(weapon)
-            .and_then(|_| socket(w, weapon, &c.muzzle));
+        let current = socket(w, weapon, &c.muzzle);
         if aim && !self.aiming && current.is_some() {
             command(w, &ids[0], EntityCommand::Play(EntityAction::new(&c.aim)));
             command(w, &ids[1], EntityCommand::Play(EntityAction::new(&c.draw)))

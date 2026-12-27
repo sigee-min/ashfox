@@ -1281,7 +1281,6 @@ class CrossingGame {
     }
     this.move();
     this.use();
-    this.fight();
     if (!this.ride.riding && this.held && !this.pending) {
       if (this.press.has('KeyK'))
         this.message = this.checkpoint.save(this.tick, this.player, this.motion, this.logic)
@@ -1299,6 +1298,7 @@ class CrossingGame {
         }
       }
     }
+    this.fight();
     this.press.clear();
     return this.enabled && !this.ride.riding && this.motion.groundId
       ? this.message + ' · support ' + this.motion.groundId
