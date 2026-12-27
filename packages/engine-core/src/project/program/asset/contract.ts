@@ -116,6 +116,7 @@ export interface AssetSkeletonDecl {
   readonly exported: boolean;
   readonly id: string;
   readonly implements: AssetQualifiedName;
+  readonly reference?: AssetQualifiedName;
   readonly binds: readonly AssetBindDecl[];
   readonly span: SourceSpan;
 }

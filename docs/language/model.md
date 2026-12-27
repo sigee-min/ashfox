@@ -300,8 +300,10 @@ Declare what each joint does with `role`. Use `role = hips;` for the pelvis and
 `upper_limb`, `lower_limb` or `end_limb` for limb segments. Set `limb` to `arm`,
 `leg`, `wing` or `tentacle` and supply `side = left;` or `side = right;`. For
 four-legged rigs, distinguish the two pairs with `pair = front;` or `pair = back;`.
-On the root, `locomotion = biped;` enables proportion retargeting and
-`locomotion = quadruped;` enables quadruped gait checks. A held joint uses
+To retarget proportions, write `skeleton Short : Rig from Reference { ... }`.
+Both skeletons implement the same contract. The reference supplies the original
+hip height and arm and leg chain lengths. Each skeleton still binds its own joints.
+On the root, `locomotion = quadruped;` enables quadruped gait checks. A held joint uses
 `role = prop; attachment = held;`.
 
 Use `role = grip;` or `role = armor;` for equipment. Use `role = effect;` for

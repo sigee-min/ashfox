@@ -603,7 +603,8 @@ export const buildSkeleton = (s: LowerScope, entry: AssemblyEntry): TypedSkeleto
   }
   const concrete = resolveTopology(s, rig, binds, decl.span);
   validateSkeletonIkLimbs(s, concrete, binds, decl.span);
-  return { symbol: entry.symbol, rig: concrete, binds, span: decl.span };
+  const reference = decl.reference && s.resolve(decl.reference, 'skeleton')?.symbol;
+  return { symbol: entry.symbol, rig: concrete, binds, reference, span: decl.span };
 };
 
 // ── Asset assembly ───────────────────────────────────────────────────────────────────────────

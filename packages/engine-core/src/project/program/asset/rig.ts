@@ -350,6 +350,11 @@ export const parseSkeleton = (reader: AssetReader, exported: boolean): AssetSkel
   const id = reader.id('Expected a skeleton name.');
   reader.expect(':', 'Skeletons require : <rig-contract>.');
   const implementsName = reader.qualified('Expected rig contract name.');
+  let reference: AssetQualifiedName | undefined;
+  if (reader.checkWord('from')) {
+    reader.take();
+    reference = reader.qualified('Expected a reference skeleton.');
+  }
   const binds: AssetBindDecl[] = [];
   const close = readBraced(reader, 'a skeleton', () => {
     if (reader.checkWord('bind')) binds.push(readBind(reader));
@@ -360,6 +365,7 @@ export const parseSkeleton = (reader: AssetReader, exported: boolean): AssetSkel
     exported,
     id: id.value,
     implements: implementsName,
+    reference,
     binds: Object.freeze(binds),
     span: join(start.span, close.span),
   });

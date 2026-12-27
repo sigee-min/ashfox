@@ -429,6 +429,7 @@ const addHirSymbolDeps = (
     }
     return;
   }
+  enqueue(hir.skeletons[symbolKey]?.reference);
   const rig = hir.rigs[symbolKey];
   if (rig) Object.values(rig.sockets).forEach((s) => enqueue(s.contract));
   const comp = hir.components[symbolKey];

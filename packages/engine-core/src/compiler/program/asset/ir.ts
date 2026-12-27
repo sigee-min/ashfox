@@ -466,6 +466,7 @@ export type TypedRigContract = Readonly<{
   span: SourceSpan;
 }>;
 export type TypedSkeleton = Readonly<{
+  reference?: AssetSymbolId;
   symbol: AssetSymbolId;
   rig: TypedRigContract;
   binds: Readonly<Record<string, TypedFrame>>;

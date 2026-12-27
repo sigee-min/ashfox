@@ -4,91 +4,18 @@ import type { AnimationClip, TransformChannel, TransformKeyframe } from '../mode
 import type { BoneNode } from '../model/scene';
 import { quatFromEulerXyzDeg } from './quat';
 
-interface BipedProportionMetrics {
-  readonly pelvisHeight: number;
-  readonly armLength: number;
-  readonly legLength: number;
-  readonly shoulderHalfWidth: number;
-  readonly pelvisScale: number;
-  readonly strideScale: number;
-  readonly reachScale: number;
-  readonly shoulderRatio: number;
-}
+type BindJoint = Pick<BoneNode, 'role' | 'limb'> & {
+  id: string;
+  offset: readonly [number, number, number];
+  reference: readonly [number, number, number];
+};
 
-const CANONICAL_PELVIS_Y = 12;
-const CANONICAL_ARM_LEN = 10;
-const CANONICAL_LEG_LEN = 10.5;
-const CANONICAL_SHOULDER_X = 5.5;
+const ratio = (target: number, source: number) => {
+  if (Math.min(target, source) <= 1e-6) throw new RangeError('Singular retarget bind');
+  return target / source;
+};
 
 const round6 = (n: number): number => (Math.abs(n) < 1e-6 ? 0 : Number(n.toFixed(6)));
-
-const localBoneOffset = (
-  bone: BoneNode,
-  byId: ReadonlyMap<string, BoneNode>,
-): readonly [number, number, number] => {
-  const pos = bone.transform.position;
-  if (Math.abs(pos[0]) + Math.abs(pos[1]) + Math.abs(pos[2]) > 1e-6) return pos;
-  const parent = bone.parentId !== null ? byId.get(bone.parentId) : undefined;
-  const p = bone.transform.pivot;
-  const pp = parent?.transform.pivot;
-  return pp ? [p[0] - pp[0], p[1] - pp[1], p[2] - pp[2]] : p;
-};
-
-const bipedJoints = (bones: readonly BoneNode[]) => {
-  const get = (role: BoneNode['role'], limb?: BoneNode['limb'], side?: BoneNode['side']) => {
-    const matches = bones.filter(
-      (b) => b.role === role && (!limb || b.limb === limb) && (!side || b.side === side),
-    );
-    if (matches.length !== 1)
-      throw new Error(
-        'Biped retarget requires exactly one ' +
-          [role, limb, side].filter(Boolean).join(' ') +
-          ' role',
-      );
-    return matches[0]!;
-  };
-  const segment = (side: 'left' | 'right') => ({
-    arm: get('upper_limb', 'arm', side),
-    forearm: get('lower_limb', 'arm', side),
-    hand: get('end_limb', 'arm', side),
-    shin: get('lower_limb', 'leg', side),
-    foot: get('end_limb', 'leg', side),
-  });
-  return { hips: get('hips'), left: segment('left'), right: segment('right') };
-};
-
-const computeBipedProportions = (
-  bones: readonly BoneNode[],
-  { hips, left, right }: ReturnType<typeof bipedJoints>,
-): BipedProportionMetrics => {
-  const byId = new Map(bones.map((b) => [b.id, b]));
-  const offset = (bone: BoneNode) => localBoneOffset(bone, byId);
-  const length = (bone: BoneNode) => Math.hypot(...offset(bone));
-  const pelvisHeight = Math.abs(offset(hips)[1]);
-  const armLength =
-    (length(left.forearm) + length(left.hand) + (length(right.forearm) + length(right.hand))) * 0.5;
-  const legLength =
-    (length(left.shin) + length(left.foot) + (length(right.shin) + length(right.foot))) * 0.5;
-  const sxL = Math.abs(offset(left.arm)[0]);
-  const sxR = Math.abs(offset(right.arm)[0]);
-  const shoulderHalfWidth = (sxL + sxR) * 0.5;
-  return {
-    pelvisHeight,
-    armLength,
-    legLength,
-    shoulderHalfWidth,
-    pelvisScale: clamp(pelvisHeight / CANONICAL_PELVIS_Y, 0.4, 2.5),
-    strideScale: clamp(legLength / CANONICAL_LEG_LEN, 0.4, 2.5),
-    reachScale: clamp(armLength / CANONICAL_ARM_LEN, 0.45, 2.5),
-    shoulderRatio: clamp(shoulderHalfWidth / CANONICAL_SHOULDER_X, 0.7, 2.5),
-  };
-};
-
-const isIdentityMetrics = (m: BipedProportionMetrics): boolean =>
-  Math.abs(m.pelvisScale - 1) < 1e-4 &&
-  Math.abs(m.strideScale - 1) < 1e-4 &&
-  Math.abs(m.reachScale - 1) < 1e-4 &&
-  Math.abs(m.shoulderRatio - 1) < 1e-4;
 
 const scalePelvisPosKey = (
   k: TransformKeyframe,
@@ -126,55 +53,46 @@ const retargetArmRotKey = (
   };
 };
 
-const retargetChannel = (
-  channel: TransformChannel,
-  pelvisId: string,
-  leftArmId: string,
-  rightArmId: string,
-  metrics: BipedProportionMetrics,
-  skipPelvis: boolean,
-): TransformChannel => {
-  if (!skipPelvis && channel.targetNodeId === pelvisId && channel.property === 'position') {
-    return {
-      ...channel,
-      keys: channel.keys.map((k) => scalePelvisPosKey(k, metrics.strideScale, metrics.pelvisScale)),
-    };
+/** Resolve proportions once from evaluated parent-space links on the same rig. */
+export const bindRetarget = (
+  joints: readonly BindJoint[],
+  chains: readonly (readonly string[])[],
+) => {
+  const byId = new Map(joints.map((j) => [j.id, j]));
+  const arms = new Map<string, number>();
+  const legs: number[] = [];
+  for (const chain of chains) {
+    const root = byId.get(chain[0]!)!;
+    if (root.role !== 'upper_limb' || chain.length < 2) continue;
+    const length = (key: 'reference' | 'offset') =>
+      chain.slice(1).reduce((sum, id) => sum + Math.hypot(...byId.get(id)![key]), 0);
+    const scale = ratio(length('offset'), length('reference'));
+    if (root.limb === 'leg') legs.push(scale);
+    if (root.limb !== 'arm' || !root.reference[0]) continue;
+    const width = clamp(ratio(Math.abs(root.offset[0]), Math.abs(root.reference[0])), 0.7, 2.5);
+    const angle = clamp((width - clamp(scale, 0.45, 2.5)) * 26, 0, 22);
+    if (angle > 0.1) arms.set(root.id, -Math.sign(root.offset[0]) * angle);
   }
-  const adductDeg = clamp((metrics.shoulderRatio - metrics.reachScale) * 26, 0, 22);
-  if (adductDeg <= 0.1 || channel.property !== 'rotation') return channel;
-  if (channel.targetNodeId !== leftArmId && channel.targetNodeId !== rightArmId) return channel;
-  const inwardZSign = channel.targetNodeId === leftArmId ? 1 : -1;
-  return {
-    ...channel,
-    keys: channel.keys.map((k) => retargetArmRotKey(k, inwardZSign, adductDeg)),
+  const stride = legs.length ? clamp(legs.reduce((a, b) => a + b) / legs.length, 0.4, 2.5) : 1;
+  const heights = new Map(
+    joints
+      .filter((j) => j.role === 'hips')
+      .map((j) => [j.id, clamp(ratio(Math.abs(j.offset[1]), Math.abs(j.reference[1])), 0.4, 2.5)]),
+  );
+  return (clip: AnimationClip, locked: boolean): AnimationClip => {
+    const channels: Record<string, TransformChannel> = {};
+    for (const [id, ch] of Object.entries(clip.channels)) {
+      const height = heights.get(ch.targetNodeId);
+      const angle = arms.get(ch.targetNodeId);
+      if (!locked && height && ch.property === 'position' && (height !== 1 || stride !== 1))
+        channels[id] = { ...ch, keys: ch.keys.map((k) => scalePelvisPosKey(k, stride, height)) };
+      else if (angle && ch.property === 'rotation')
+        channels[id] = {
+          ...ch,
+          keys: ch.keys.map((k) => retargetArmRotKey(k, Math.sign(angle), Math.abs(angle))),
+        };
+      else channels[id] = ch;
+    }
+    return deepFreeze({ ...clip, channels });
   };
-};
-
-/**
- * Compile-time proportion-aware retargeting for declared biped locomotion.
- * Identity on `BipedSkeleton` (`*Scale === 1`). When `options.skipPelvis` is set
- * (IK-solved clips), pelvis positions stay untouched so planted foot locks hold.
- */
-export const retargetHumanoidClip = (
-  clip: AnimationClip,
-  bones: readonly BoneNode[],
-  options: { readonly skipPelvis?: boolean } = {},
-): AnimationClip => {
-  if (!bones.some((b) => b.locomotion === 'biped')) return clip;
-  const rig = bipedJoints(bones);
-  const metrics = computeBipedProportions(bones, rig);
-  if (isIdentityMetrics(metrics)) return clip;
-  const skipPelvis = options.skipPelvis ?? false;
-  const nextChannels: Record<string, TransformChannel> = {};
-  for (const [id, ch] of Object.entries(clip.channels)) {
-    nextChannels[id] = retargetChannel(
-      ch,
-      rig.hips.id,
-      rig.left.arm.id,
-      rig.right.arm.id,
-      metrics,
-      skipPelvis,
-    );
-  }
-  return deepFreeze({ ...clip, channels: nextChannels });
 };
