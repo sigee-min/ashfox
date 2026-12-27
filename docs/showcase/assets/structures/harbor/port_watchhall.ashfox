@@ -103,7 +103,7 @@ structure port_watchhall {
         place bunk_w { asset = f_bunk_bed; at = (3, 6, 5); facing = east; against = wall; }
         place bunk_e { asset = f_bunk_bed; at = (3, 6, 4); facing = east; against = wall; }
         place sconce_w { asset = f_sconce; at = (3, 8, 8); facing = east; }
-        place sea_chest { asset = f_chest; at = (4, 6, 3); facing = south; against = wall; }
+        place sea_chest { asset = f_chest; at = (4, 6, 3); facing = south; }
         place desk { asset = f_desk; at = (4, 6, 6); facing = north; }
         place duty_chair { asset = f_chair; at = (4, 6, 7); facing = north; }
         scatter log { query = { all = [ledger]; }; on = desk; count = 1; }

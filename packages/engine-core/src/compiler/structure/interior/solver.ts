@@ -1,3 +1,4 @@
+import { openingSpace } from './opening';
 import { propSpanY, resolveZoneRect } from './occupancy';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
@@ -31,7 +32,6 @@ import {
   buildCirculationSnapshot,
   buildCirculationSpine,
   type CirculationSnapshot,
-  type CirculationSpine,
 } from './circulation';
 import { scatterOnSupports } from './support';
 import type { Vec3 } from '../../../model/identity';
@@ -150,6 +150,7 @@ type RoomPlacement =
       readonly prop: InteriorPropSpec;
       readonly group: readonly InteriorPropSpec[];
     }
+  | { readonly kind: 'blocked'; readonly prop: InteriorPropSpec; readonly obstacle: string }
   | {
       readonly kind: 'collision';
       readonly prop: InteriorPropSpec;
@@ -161,15 +162,16 @@ const planPropPlacements = (
   ordered: readonly InteriorPropSpec[],
   room: InteriorRoomInput,
   structure: StructuralOccupancy,
-  spine: CirculationSpine = buildCirculationSpine(room, structure),
+  openings: PlacementSearch['openings'],
 ): RoomPlacement => {
   const search: PlacementSearch = {
+    openings,
     room,
     structure,
     clearanceOverlay: new Map(),
     bodiesOverlay: new Map(),
     reservedFront: new Map(),
-    spine,
+    spine: buildCirculationSpine(room, structure),
   };
   const placementOrder = deferThinWallMounts(ordered, structure);
   const groups = indexGroups(placementOrder);
@@ -179,6 +181,10 @@ const planPropPlacements = (
     if (specs.has(prop)) continue;
     const group = prop.group_id ? groups.get(prop.group_id) : undefined;
     const batch = group ?? [prop];
+    if (prop.at_explicit && prop.facing_explicit) {
+      const obstacle = openings?.conflict(prop);
+      if (obstacle) return { kind: 'blocked', prop, obstacle };
+    }
     const conflict = findAuthoredCollision(batch, structure);
     if (conflict) return conflict;
     const outcome =
@@ -264,6 +270,7 @@ const resolvePropSpecs = (
   room: InteriorRoomInput,
   structure: StructuralOccupancy,
   source: string,
+  openings: PlacementSearch['openings'],
 ): {
   resolvedSpecs: InteriorPropSpec[];
   placements: Omit<ResolvedPropPlacement, 'surface_y_16'>[];
@@ -273,7 +280,13 @@ const resolvePropSpecs = (
     room,
     structure,
   );
-  const outcome = planPropPlacements(ordered, room, structure);
+  const outcome = planPropPlacements(ordered, room, structure, openings);
+  if (outcome.kind === 'blocked')
+    return failEval(
+      source,
+      'structure.interior-prop-collision',
+      `Room ${room.room_id}: opening conflict between ${outcome.prop.id} and ${outcome.obstacle}`,
+    );
   if (outcome.kind === 'collision')
     return failEval(
       source,
@@ -351,15 +364,28 @@ export const solveInteriorLayout = (
   source = room.room_id,
 ): SolvedRoomLayout => {
   const structure = withShellSolids(baseStructure, shellBoxes);
-  const { resolvedSpecs, placements } = resolvePropSpecs(room, structure, source);
-  const wallDecorBoxes = buildInteriorWallDecor(catalog, room, structure, resolvedSpecs);
+  const draperyTiles = room.draperies?.length
+    ? resolveSurfaces(catalog, room.style_dna.arch)
+    : undefined;
+  const drapery = (room.draperies ?? []).flatMap((d) => compileDrapery(d, draperyTiles!));
+  const openings = openingSpace(structure, room.props ?? [], drapery);
+  const { resolvedSpecs, placements } = resolvePropSpecs(room, structure, source, openings);
   const compiledProps = compileInteriorProps(resolvedSpecs);
   const placed_props: ResolvedPropPlacement[] = placements.map((p) => ({
     ...p,
     surface_y_16: compiledProps.surface_poses.get(p.id)?.surface_y_16 ?? 0,
   }));
   const boxes: SubVoxelBoxIR[] = [];
-  const custom_mounts = scatterOnSupports(room, resolvedSpecs, compiledProps.custom_mounts, source);
+  const custom_mounts = scatterOnSupports(
+    room,
+    resolvedSpecs,
+    compiledProps.custom_mounts,
+    source,
+    openings,
+  );
+  const wallDecorBoxes = buildInteriorWallDecor(catalog, room, structure, resolvedSpecs).filter(
+    (box) => !openings?.blocked(box),
+  );
   const { anchors, hangingLights } = mountAnchors(room, custom_mounts);
   const hooks: PlayableInteriorHook[] = [...anchors.flatMap(interactionForAnchor)];
   const resolvedStories = compileStories(
@@ -370,13 +396,22 @@ export const solveInteriorLayout = (
     boxes,
     hooks,
   );
-  const draperyTiles = room.draperies?.length
-    ? resolveSurfaces(catalog, room.style_dna.arch)
-    : undefined;
-  for (const box of (room.draperies ?? []).flatMap((d) => compileDrapery(d, draperyTiles!))) {
-    boxes.push(box);
+  for (const box of boxes) {
+    const prop = openings?.blocked(box);
+    if (prop)
+      return failEval(
+        source,
+        'structure.interior-prop-collision',
+        `Room ${room.room_id}: opening conflict between ${prop} and ${box.id}`,
+      );
   }
-  const finalBoxes = [...shellBoxes, ...wallDecorBoxes, ...structure.volumeBoxes, ...boxes];
+  const finalBoxes = [
+    ...shellBoxes,
+    ...wallDecorBoxes,
+    ...structure.volumeBoxes,
+    ...boxes,
+    ...drapery,
+  ];
   const resolved_room = {
     ...room,
     props: resolvedSpecs,

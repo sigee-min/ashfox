@@ -86,7 +86,7 @@ structure blue_rowhouse {
         architecture { ceiling = open_truss; baseboard = trim; }
         place hearth { asset = f_fireplace; at = (6, 5, 4); facing = west; against = wall; }
         place hearth_stool { asset = f_stool; at = (6, 5, 3); facing = south; }
-        place chest { asset = f_chest; at = (5, 5, 2); facing = south; against = wall; }
+        place chest { asset = f_chest; at = (5, 5, 2); facing = south; }
         place light { asset = f_pendant; }
         lighting { contact_ao_strength = 0.42; }
       }
