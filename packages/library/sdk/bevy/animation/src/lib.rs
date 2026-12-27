@@ -1279,7 +1279,7 @@ pub struct PlayOptions {
     pub purpose: Option<MotionPurpose>,
     /// Enables phase-matching between compatible looping stride clips on `Base`.
     pub phase_match: bool,
-    /// Extract incoming base or full-body travel for host collision.
+    /// Extract the highest-priority incoming travel for host collision.
     pub extract_travel: bool,
     /// Higher full-body priorities preempt lower ones, ties favor the latest play.
     pub priority: i32,
@@ -1590,8 +1590,12 @@ impl PlaybackCursor {
 #[derive(Clone, Copy, Debug, Default)]
 struct LayerStart(u64, f64, f64, f64);
 impl LayerStart {
-    fn time(self, cue: &AshfoxAnimationCue) -> f64 {
-        ((cue.cue.cycle.saturating_sub(self.0) as f64 + cue.phase) * self.2 - self.1) / self.3
+    fn time(self, cue: &AshfoxAnimationCue) -> (f64, bool, CueEdge) {
+        (
+            ((cue.cue.cycle.saturating_sub(self.0) as f64 + cue.phase) * self.2 - self.1) / self.3,
+            cue.phase == 0.,
+            cue.cue.edge,
+        )
     }
 }
 
@@ -2022,7 +2026,7 @@ impl AshfoxAnimationActor {
 
         if opts.extract_travel && meta.travel.is_none() {
             return Err(AnimationError::Binding(
-                "Extraction needs base or full-body travel".into(),
+                "Extraction requires an authored travel curve".into(),
             ));
         }
         if layer == ActorLayer::FULL {
@@ -2311,7 +2315,7 @@ impl AshfoxAnimationActor {
         self.full.clear(player);
     }
 
-    /// Transitions into `Dying`, clears base/upper, and starts the death clip on `Full`.
+    /// Transitions into `Dying`, clears partial layers, and starts the death clip on `Full`.
     pub fn die(
         &mut self,
         clip_name: Option<&str>,
@@ -2433,9 +2437,9 @@ impl AshfoxAnimationActor {
             let active = !owns && !slot.stop_when_weight_zero;
             let start = self.starts[i];
             slot.cursor.collect(next, active);
-            if active
+            if let Some(d) = slot.cursor.take_travel()
+                && active
                 && slot.weight > 0.
-                && let Some(d) = slot.cursor.take_travel()
             {
                 delta = Some(d)
             }

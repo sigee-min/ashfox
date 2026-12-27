@@ -121,7 +121,33 @@ interface LayerSlot {
   stopWhenWeightZero: boolean;
 }
 
+// A partial override owns only the bound properties of the playing clips.
+function actorTrackSelection() {
+  const cache = new WeakMap<THREE.AnimationClip, Set<string>>();
+  const read = (action: THREE.AnimationAction | null) => {
+    if (!action) return;
+    const clip = action.getClip();
+    let keys = cache.get(clip);
+    if (!keys) {
+      keys = new Set(clip.tracks.map((t) => t.name));
+      cache.set(clip, keys);
+    }
+    return keys;
+  };
+  let active: Set<string> | undefined, outgoing: Set<string> | undefined;
+  return {
+    sync(slot: LayerSlot) {
+      active = read(slot.action);
+      outgoing = read(slot.outgoingAction);
+    },
+    has(key: string) {
+      return active?.has(key) || outgoing?.has(key);
+    },
+  };
+}
+
 function actorMaskSampler(mask: PoseMask, all: Map<string, THREE.Object3D>) {
+  const tracks = actorTrackSelection();
   const root = new THREE.Group(),
     q = new THREE.Quaternion(),
     v = new THREE.Vector3();
@@ -133,7 +159,15 @@ function actorMaskSampler(mask: PoseMask, all: Map<string, THREE.Object3D>) {
     sample.scale.copy(node.scale);
     sample.name = node.name || node.uuid;
     root.add(sample);
-    return { node, sample, rest: sample.clone(false), saved: sample.clone(false) };
+    return {
+      node,
+      sample,
+      rest: sample.clone(false),
+      saved: sample.clone(false),
+      position: sample.name + '.position',
+      rotation: sample.name + '.quaternion',
+      scale: sample.name + '.scale',
+    };
   });
   let applied = false;
   const transfer = (to: THREE.Object3D, from: THREE.Object3D) => {
@@ -144,17 +178,20 @@ function actorMaskSampler(mask: PoseMask, all: Map<string, THREE.Object3D>) {
   return {
     root,
     restore() {
-      if (applied) for (const j of joints) transfer(j.node, j.saved);
+      if (!applied) return;
+      for (const j of joints) transfer(j.node, j.saved);
       applied = false;
     },
-    apply(weight: number) {
+    apply(weight: number, slot: LayerSlot) {
       if (!weight) return;
-      for (const { node, sample, rest, saved } of joints) {
+      tracks.sync(slot);
+      for (const j of joints) {
+        const { node, sample, rest, saved } = j;
         transfer(saved, node);
         if (mask.mode === 'override') {
-          node.position.lerp(sample.position, weight);
-          node.scale.lerp(sample.scale, weight);
-          node.quaternion.slerp(sample.quaternion, weight);
+          if (tracks.has(j.position)) node.position.lerp(sample.position, weight);
+          if (tracks.has(j.scale)) node.scale.lerp(sample.scale, weight);
+          if (tracks.has(j.rotation)) node.quaternion.slerp(sample.quaternion, weight);
         } else {
           node.position.addScaledVector(v.subVectors(sample.position, rest.position), weight);
           node.scale.addScaledVector(v.subVectors(sample.scale, rest.scale), weight);
@@ -624,6 +661,7 @@ function applyPose(eng: LayerEngine) {
       const slot = eng.layers[mask.id]!;
       mask.sampler.apply(
         (slotIncoming(slot) + slotOutgoing(slot)) * mask.weight * (1 - fullBodyOverride(eng)),
+        slot,
       );
     }
   let active = eng.layers.full;

@@ -340,6 +340,9 @@ for (let i = 0; i < 2; i++) {
     actor.seekLayer(layer, layer === 'base' ? 0.5 : 0);
   assert.ok(Math.abs(pivot.position.x - 1.75) < 1e-6);
 }
+actor.play('walk', { layer: 'steady', transitionDuration: 0 });
+actor.seekLayer('steady', 0);
+assert.ok(Math.abs(pivot.position.x - 2) < 1e-6);
 actor.stop();
 trace.length = 0;
 const st = () => actor.getLayerState('base');

@@ -378,7 +378,15 @@ pub(super) fn compose_masks(
                 let Some(bone) = map.pose.bones.get(joint) else {
                     continue;
                 };
-                let read = |(clip, time, _)| sample_local(clip, bone.target, time, bone.rest);
+                let Ok((mut t, _)) = locals.get_mut(entity) else {
+                    continue;
+                };
+                let reference = if mask.mode == PoseBlend::Additive {
+                    bone.rest
+                } else {
+                    *t
+                };
+                let read = |(clip, time, _)| sample_local(clip, bone.target, time, reference);
                 let Some(mut pose) = incoming.and_then(read).or_else(|| outgoing.and_then(read))
                 else {
                     continue;
@@ -389,15 +397,8 @@ pub(super) fn compose_masks(
                     let reference = pose;
                     mix_local(&mut pose, out, reference, w / weight);
                 }
-                if let Ok((mut t, _)) = locals.get_mut(entity) {
-                    saved.push((entity, *t));
-                    let reference = if mask.mode == PoseBlend::Additive {
-                        bone.rest
-                    } else {
-                        *t
-                    };
-                    mix_local(&mut t, pose, reference, weight);
-                }
+                saved.push((entity, *t));
+                mix_local(&mut t, pose, reference, weight);
             }
         }
     }
