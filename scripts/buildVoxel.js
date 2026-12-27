@@ -70,6 +70,7 @@ function instantiate(bytes, arena) {
     change: 7,
     apply: 2,
     inspect: 4,
+    cell_box: 5,
     trace: 11,
     route: 9,
     visit: 1,

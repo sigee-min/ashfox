@@ -235,7 +235,9 @@ impl<'a> World<'a> {
                     return Err(Error::Palette);
                 }
             }
-            let mut page = Page::new(if tile.base.is_some() { budget.quads } else { 0 })?;
+            // Reserve edited pages at the transaction ceiling. Immutable pages
+            // begin with just their exposed faces, including none underground.
+            let mut page = Page::new(0)?;
             if let Some(ids) = tile.base {
                 if ids.iter().any(|&v| v as usize > blocks.len()) {
                     return Err(Error::Palette);

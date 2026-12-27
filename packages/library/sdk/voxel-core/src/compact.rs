@@ -164,6 +164,9 @@ impl Page {
         }
         let quads = mesher.build(&self.brick, halos.each_ref().map(Option::as_ref))?;
         self.quads.clear();
+        self.quads
+            .try_reserve_exact(quads.len())
+            .map_err(|_| Error::Capacity)?;
         self.quads.extend_from_slice(quads);
         Ok(())
     }
