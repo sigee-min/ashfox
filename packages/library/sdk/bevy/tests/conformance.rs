@@ -528,6 +528,43 @@ fn capsule_travel() {
     });
     assert_eq!(owners, ["gameplay", "gameplay", "bag", "name", "bag"]);
     assert!(focus.playing() && !focus.aiming);
+    use ux::{
+        grid::Frame as GridFrame,
+        workflows::{ContainerId, ContainerPair, TakeReason},
+    };
+    let grid_data: serde_json::Value =
+        serde_json::from_str(include_str!("../src/ux/grid/traces.json")).unwrap();
+    let mut frame = grid_data["frame"].clone();
+    let slots = &grid_data["slots"];
+    frame["snapshot"] = serde_json::json!([slots["a-start"], slots["b-start"]]);
+    let id = |r: &str| ContainerId {
+        resource: r.into(),
+        generation: 1,
+    };
+    let chest = id("chest");
+    let mut pair = ContainerPair::new("pair", id("bag"), chest.clone());
+    for tick in 0..3 {
+        frame["tick"] = serde_json::json!(tick);
+        frame["events"] = serde_json::json!([]);
+        if tick == 1 {
+            frame["snapshot"][0]["quantity"] = serde_json::json!(8);
+            frame["snapshot"][1]["quantity"] = serde_json::json!(3);
+            frame["events"] = serde_json::json!([{"kind":"result","view":"pair","resource":"chest","generation":1,"requestId":1,"status":"accepted"}]);
+        }
+        let mut f: GridFrame = serde_json::from_value(frame.clone()).unwrap();
+        let step = pair.step(
+            &mut f,
+            (tick != 2).then_some(&chest),
+            (tick == 0).then_some(&["b".into()]),
+        );
+        assert_eq!(step.requests.len(), usize::from(tick == 0));
+    }
+    assert!(pair.closed());
+    let outcome = &pair.outcomes[0];
+    assert_eq!(
+        (outcome.moved, outcome.remaining, outcome.reason),
+        (3, 3, Some(TakeReason::Capacity))
+    );
     let mut view = GameplayView::new(
         "scout".into(),
         ViewLimits {
