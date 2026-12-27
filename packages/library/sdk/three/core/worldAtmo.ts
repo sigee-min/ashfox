@@ -1323,11 +1323,12 @@ const resolveStageLook = (
   const metaProfile = meta?.worldState?.urbanStageLighting;
   const p = computeWorldStageParams(resolved, weatherMult, metaProfile, tuning);
   const tintedSun = new THREE.Color(p.sun.sunHex);
-  // The sky integrates the solar spectrum even while the moon lights surfaces.
+  // Only the direct beam has already traversed the atmosphere. The sky and
+  // clouds integrate their own optical depth from a neutral incident spectrum.
   normalizeByLuma(tintedSun);
   const sky: SkyLutInputs = {
     uSunDir: uVal(new THREE.Vector3(...p.sun.sunDir).normalize()),
-    uSunColor: uVal(tintedSun.clone().multiplyScalar(p.skySunScale)),
+    uSunColor: uVal(new THREE.Color().setScalar(p.skySunScale)),
     uZenith: uVal(new THREE.Color(resolved.skyColor).multiplyScalar(SKY_ZENITH_SCALE)),
     uHorizon: uVal(new THREE.Color(resolved.horizonColor)),
     uMieHalo: uVal(resolved.mieHalo),

@@ -1667,7 +1667,7 @@ fn build_plan(
     let overcast =
         materials::smoothstep(0.55, 1., inputs.cloud_coverage) * inputs.cloud_density.clamp(0., 1.);
     let sun_rain_scale = (1. - overcast) * (1. - 0.9 * rain_haze);
-    let (sky_spectrum, illuminance_lux) = if key_max <= 0.0 {
+    let (beam_spectrum, illuminance_lux) = if key_max <= 0.0 {
         ([1.; 3], 0.) // A dark key leaves the authored diffuse sky independent.
     } else {
         let noon_weight = if stage == LookStage::Noon {
@@ -1716,7 +1716,7 @@ fn build_plan(
             1.0,
         )
     } else {
-        sky_spectrum
+        beam_spectrum
     };
 
     let fog_density = if fog_density_raw <= 0.0 {
@@ -1763,7 +1763,6 @@ fn build_plan(
     let emission_level = level(stage) + (level(next) - level(stage)) * fraction;
     let stage_gain = (emission_level * inputs.night_emissive_gain) as f32;
 
-    let sky_sun_scale = sky_luminance;
     let sky_ground_mix = (0.35 * (0.25 + 0.75 * daylight)) as f32;
     let sky_ground = mix_linear_rgb(
         fog_linear.map(|c| c * atmosphere::sky_ground_scale()),
@@ -1810,7 +1809,8 @@ fn build_plan(
     let sky_rgb = |rgb| lamp_chromaticity(rgb).map(|c| c * sky_luminance);
     let sky = SkyParams {
         sun_dir: sky_sun_dir.as_vec3().to_array(),
-        sun_color: sky_spectrum.map(|c| c * sky_sun_scale),
+        // Sky and cloud scattering integrate their own optical depth.
+        sun_color: [sky_luminance; 3],
         direct_normal: linear_rgb.map(|c| c * illuminance_lux),
         zenith_linear: sky_rgb(zenith_linear),
         horizon_linear: sky_rgb(horizon_linear),

@@ -220,7 +220,8 @@ fn ashfox_eval_sky_background(pixel: vec2<f32>, dir_in: vec3<f32>) -> vec3<f32> 
     var col = mix(scatter, below, 1.0 - smoothstep(-0.04, 0.0, h));
     col = col * (1.0 - cloud.a) + cloud.rgb;
     let disc = ashfoxEvalSunDisc(dir, sun_dir, settings.direct_normal.xyz, settings.sky_table[ASHFOX_SKY_ROWS * 3u]);
-    col += disc * clamp(1.0 - cloud.a, 0.0, 1.0);
+    let stars = ashfoxStars(dir, sun_dir, settings.sky_zenith.xyz);
+    col += (disc + stars) * clamp(1.0 - cloud.a, 0.0, 1.0);
     if storm > 0.001 {
         let haze_luma = dot(haze, vec3<f32>(0.2126, 0.7152, 0.0722));
         var mist_col = mix(haze, vec3<f32>(haze_luma), 0.78 + 0.22 * storm) * mix(1.0, mix(0.68, 0.36, storm), day_haze);

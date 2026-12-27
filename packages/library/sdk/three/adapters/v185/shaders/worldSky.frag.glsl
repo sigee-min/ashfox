@@ -3,6 +3,7 @@ uniform vec3 uGround;
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
 uniform vec3 uDirectNormal;
+uniform vec3 uZenith;
 uniform float uTime;
 uniform float uCloudCover;
 uniform float uCloudAltitude;
@@ -287,6 +288,26 @@ mat3 ashfoxSkyTerms(
   return mat3(rTerm, mTerm, msTerm + nightRadiance);
 }
 
+// Stars are background radiance. Sampling them in cloud lighting or fog
+// turns isolated points into streaks along the low-resolution integration rays.
+vec3 ashfoxStars(vec3 dir, vec3 sunDir, vec3 zenith) {
+  // Stereographic coordinates keep stars fixed to the celestial sphere. The
+  // sky supplies their energy before cloud extinction and camera exposure.
+  if (sunDir.y < -0.04 && dir.y > 0.0) {
+    vec2 coord = dir.xz * (110.0 / (1.0 + dir.y));
+    vec2 cell = floor(coord);
+    vec3 seed = fract(cell.xyx * vec3(0.1031, 0.1030, 0.0973));
+    seed += vec3(dot(seed, seed.yzx + vec3(33.33)));
+    vec3 star = fract((seed.xxy + seed.yzz) * seed.zyx);
+    float size = 0.045 / (1.0 + dir.y);
+    float radius = length(fract(coord) - (star.xy * 0.8 + 0.1));
+    float visible = smoothstep(0.04, 0.2, -sunDir.y) * smoothstep(0.0, 0.14, dir.y);
+    float energy = dot(zenith, vec3(0.2126, 0.7152, 0.0722));
+    return vec3(energy * visible * max(0.0, star.z - 0.89) * 3400.0 * (1.0 - smoothstep(0.0, size, radius)));
+  }
+  return vec3(0.0);
+}
+
 vec3 ashfoxSkyFromTerms(vec3 dir, vec3 sunDir, vec3 sunColor, float alpenglow, mat3 terms) {
   float mu = clamp(dir.y, 0.001, 1.0);
   float cosTheta = clamp(dot(dir, sunDir), -1.0, 1.0);
@@ -301,20 +322,6 @@ vec3 ashfoxSkyFromTerms(vec3 dir, vec3 sunDir, vec3 sunColor, float alpenglow, m
   float sunAlign = cPos * cPos;
   scatter += sunColor * vec3(0.24, 0.11, 0.03) * lowHorizon * sunAlign;
 
-  // Stereographic coordinates keep stars fixed to the celestial sphere. The
-  // sky supplies their energy before cloud extinction and camera exposure.
-  if (sunDir.y < -0.04 && dir.y > 0.0) {
-    vec2 coord = dir.xz * (110.0 / (1.0 + dir.y));
-    vec2 cell = floor(coord);
-    vec3 seed = fract(cell.xyx * vec3(0.1031, 0.1030, 0.0973));
-    seed += vec3(dot(seed, seed.yzx + vec3(33.33)));
-    vec3 star = fract((seed.xxy + seed.yzz) * seed.zyx);
-    float size = 0.045 / (1.0 + dir.y);
-    float radius = length(fract(coord) - (star.xy * 0.8 + 0.1));
-    float visible = smoothstep(0.04, 0.2, -sunDir.y) * smoothstep(0.0, 0.14, dir.y);
-    float energy = dot(terms[2], vec3(0.2126, 0.7152, 0.0722));
-    scatter += vec3(energy * visible * max(0.0, star.z - 0.89) * 3400.0 * (1.0 - smoothstep(0.0, size, radius)));
-  }
   return max(scatter, vec3(0.0));
 }
 
@@ -895,7 +902,7 @@ void main() {
   col = col * (1.0 - cloud.a) + cloud.rgb;
 
   float sunTrans = clamp(1.0 - cloud.a, 0.0, 1.0);
-  col += sunDisc * sunTrans;
+  col += (sunDisc + ashfoxStars(dir, uSunDir, uZenith)) * sunTrans;
   if (uRainHaze > 0.001) {
     float hazeLuma = dot(effHaze, vec3(0.2126, 0.7152, 0.0722));
     vec3 mistCol = mix(effHaze, vec3(hazeLuma), 0.78 + 0.22 * storm) * mix(1.0, mix(0.68, 0.36, storm), dayHaze);

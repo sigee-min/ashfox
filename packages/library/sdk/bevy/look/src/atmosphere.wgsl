@@ -459,6 +459,26 @@ fn ashfoxSkyTerms(elevationY: f32, sunDirY: f32, sunColor: vec3<f32>, zenithTint
   return mat3x3<f32>(rTerm, mTerm, msTerm + nightRadiance);
 }
 
+// Stars are background radiance. Sampling them in cloud lighting or fog
+// turns isolated points into streaks along the low-resolution integration rays.
+fn ashfoxStars(dir: vec3<f32>, sunDir: vec3<f32>, zenith: vec3<f32>) -> vec3<f32> {
+  // Stereographic coordinates keep stars fixed to the celestial sphere. The
+  // sky supplies their energy before cloud extinction and camera exposure.
+  if (sunDir.y < -0.04 && dir.y > 0.0) {
+    var coord: vec2<f32> = dir.xz * (110.0 / (1.0 + dir.y));
+    var cell: vec2<f32> = floor(coord);
+    var seed: vec3<f32> = fract(cell.xyx * vec3<f32>(0.1031, 0.1030, 0.0973));
+    seed += vec3<f32>(dot(seed, seed.yzx + vec3<f32>(33.33)));
+    var star: vec3<f32> = fract((seed.xxy + seed.yzz) * seed.zyx);
+    var size: f32 = 0.045 / (1.0 + dir.y);
+    var radius: f32 = length(fract(coord) - (star.xy * 0.8 + 0.1));
+    var visible: f32 = smoothstep(0.04, 0.2, -sunDir.y) * smoothstep(0.0, 0.14, dir.y);
+    var energy: f32 = dot(zenith, vec3<f32>(0.2126, 0.7152, 0.0722));
+    return vec3<f32>(energy * visible * max(0.0, star.z - 0.89) * 3400.0 * (1.0 - smoothstep(0.0, size, radius)));
+  }
+  return vec3<f32>(0.0);
+}
+
 fn ashfoxSkyFromTerms(dir: vec3<f32>, sunDir: vec3<f32>, sunColor: vec3<f32>, alpenglow: f32, terms: mat3x3<f32>) -> vec3<f32> {
   var mu: f32 = clamp(dir.y, 0.001, 1.0);
   var cosTheta: f32 = clamp(dot(dir, sunDir), -1.0, 1.0);
@@ -473,20 +493,6 @@ fn ashfoxSkyFromTerms(dir: vec3<f32>, sunDir: vec3<f32>, sunColor: vec3<f32>, al
   var sunAlign: f32 = cPos * cPos;
   scatter += sunColor * vec3<f32>(0.24, 0.11, 0.03) * lowHorizon * sunAlign;
 
-  // Stereographic coordinates keep stars fixed to the celestial sphere. The
-  // sky supplies their energy before cloud extinction and camera exposure.
-  if (sunDir.y < -0.04 && dir.y > 0.0) {
-    var coord: vec2<f32> = dir.xz * (110.0 / (1.0 + dir.y));
-    var cell: vec2<f32> = floor(coord);
-    var seed: vec3<f32> = fract(cell.xyx * vec3<f32>(0.1031, 0.1030, 0.0973));
-    seed += vec3<f32>(dot(seed, seed.yzx + vec3<f32>(33.33)));
-    var star: vec3<f32> = fract((seed.xxy + seed.yzz) * seed.zyx);
-    var size: f32 = 0.045 / (1.0 + dir.y);
-    var radius: f32 = length(fract(coord) - (star.xy * 0.8 + 0.1));
-    var visible: f32 = smoothstep(0.04, 0.2, -sunDir.y) * smoothstep(0.0, 0.14, dir.y);
-    var energy: f32 = dot(terms[2], vec3<f32>(0.2126, 0.7152, 0.0722));
-    scatter += vec3<f32>(energy * visible * max(0.0, star.z - 0.89) * 3400.0 * (1.0 - smoothstep(0.0, size, radius)));
-  }
   return max(scatter, vec3<f32>(0.0));
 }
 

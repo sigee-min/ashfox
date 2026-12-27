@@ -5,6 +5,7 @@ use crate::{
 };
 use ashfox_bevy_foundation::regional::RegionalBox;
 use ashfox_bevy_foundation::{AssetKey, assets::game::impact::Flash, regional::RegionalLightWhen};
+use bevy::camera::primitives::{Frustum, Sphere};
 use bevy::ecs::{lifecycle::HookContext, world::DeferredWorld};
 use bevy::light::cluster::{ClusterConfig, ClusterFarZMode};
 use bevy::platform::collections::HashMap;
@@ -217,6 +218,7 @@ impl Pool {
         key: &AssetKey,
         plan: &crate::AshfoxLookPlan,
         eye: Vec3,
+        frustum: Option<&Frustum>,
         seconds: f32,
         lamps: &Query<(&RegionalLamp, &GlobalTransform, &InheritedVisibility)>,
     ) {
@@ -226,6 +228,18 @@ impl Pool {
         // camera-distance cutoff can prove that a visible receiver is dark.
         let exposure = 2_f32.powf(-plan.exposure.limits[0]) / 1.2;
         let priority = |at: Vec3, lumens: f32, range: f32| {
+            // Prefer sources whose full range intersects a visible receiver.
+            if frustum.is_some_and(|f| {
+                !f.intersects_sphere(
+                    &Sphere {
+                        center: at.into(),
+                        radius: range,
+                    },
+                    true,
+                )
+            }) {
+                return f32::INFINITY;
+            }
             let peak = lumens * exposure / (4. * std::f32::consts::PI);
             eye.distance_squared(at) / (peak * 255.).min(range * range)
         };
@@ -287,6 +301,7 @@ impl Pool {
 type LightCamera = (
     &'static AshfoxLookCamera,
     Option<&'static Transform>,
+    Option<&'static Frustum>,
     Option<&'static mut AshfoxImpactLights>,
     Option<&'static mut ClusterConfig>,
 );
@@ -308,7 +323,7 @@ pub(crate) fn sync_look_point_lights(
     for pool in pools.0.values_mut() {
         pool.visited = false;
     }
-    for (camera, tf, impacts, clusters) in &mut cameras {
+    for (camera, tf, frustum, impacts, clusters) in &mut cameras {
         let key = &camera.key;
         let Some(plan) = registry.get(key) else {
             if let Some(mut i) = impacts {
@@ -327,6 +342,7 @@ pub(crate) fn sync_look_point_lights(
             key,
             plan,
             eye,
+            frustum,
             time.as_ref().map_or(0., |t| t.elapsed_secs()),
             &lamps,
         );

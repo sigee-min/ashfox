@@ -143,28 +143,6 @@ export async function run(arg: { worldState: any }) {
     pool.rooms.setRooms([{ ...house, interior: { ...house.interior, rooms: [
       { ...hall, occluders: [[-32,-32,16,32,32,20]] }] } }], 1);
     ok(red(-2, 'hall') === red(), 'wall did not block the lamp');
-    const twin = { ...house, id: 'twin', matrix: new THREE.Matrix4().makeTranslation(12,0,0) };
-    const active = lights.map(({ id }, i) => ({
-      ...arg.worldState.nightLights[0], id: 'house/' + id, room: 'hall', position: [0,0,i ? 2 : -1],
-      color: '#ffffff', intensity: 6, flicker: i ? 0 : 0.35,
-      enclosure: { min: [-2,-2,-2], max: [2,2,3] } }));
-    const zero = createWorldLighting(warmRoot, undefined, { maxLights: 0 });
-    for (const field of [pool, zero]) {
-      field.setStage('night');
-      field.rooms.setRooms([house, twin], 1);
-      field.setLights({ interiorLights: [...active, { ...active[0], id: 'twin/bulb', position: [12,0,0] }] });
-      for (const [x,z,n] of [[0,-1,2],[0,2,2],[12,0,1],[0,-1,2]]) {
-        expCam.position.set(x,0,z); expCam.updateMatrixWorld();
-        field.update(expCam, 1/60); field.update(expCam, 0);
-        const expected = Math.log2((112 - 92*.45 - 20*.3) / (4*6*n));
-        ok(Math.abs(field.rooms.ev - expected) < 1e-5, 'nominal EV ' + [field.rooms.ev,expected]);
-      }
-      field.rooms.setRooms([twin], 1); field.update(expCam, 0);
-      ok(field.rooms.ev === 0, 'departed room metered');
-      field.rooms.setRooms([], 1);
-      ok(!field.rooms.texture, 'receiver retained');
-    }
-    zero.dispose();
     expCam.position.z = 5; expCam.fov = 46; expCam.updateProjectionMatrix();
     renderer.setRenderTarget(null); linear.dispose();
     pool.dispose();

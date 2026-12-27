@@ -12,7 +12,7 @@ import {
   runWebgl2Probes,
 } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
-import { GOLDEN, NIGHT, NOON } from '../support/worldatmo';
+import { baseAtmosphere, GOLDEN, NIGHT, NOON } from '../support/worldatmo';
 
 // Real Chrome WebGL2 execution of shipped aerial, sky, clouds, and flora GLSL kernels.
 registerTest(
@@ -44,9 +44,9 @@ registerTest(
       `
       import * as THREE from 'three';
       import { createAshfoxWorldAtmosphere } from './packages/library/sdk/three/adapters/v185';
-      export async function run(timeStages) {
+      export async function run({timeStages, atmosphere}) {
         const renderer = new THREE.WebGLRenderer(), scene = new THREE.Scene(), root = new THREE.Group();
-        root.userData.worldMeta = { size: 64, worldState: { defaultStage: 'noon', timeStages } };
+        root.userData.worldMeta = { size: 64, atmosphere, worldState: { defaultStage: 'noon', timeStages } };
         const air = createAshfoxWorldAtmosphere(scene, renderer);
         air.attach(root, new THREE.PerspectiveCamera());
         air.setEnabled(true);
@@ -65,7 +65,7 @@ registerTest(
         return out;
       }
     `,
-      air.map((row) => row.stage),
+      { timeStages: air.map((row) => row.stage), atmosphere: baseAtmosphere() },
     );
     const stages = air.map((row, i) => ({ ...row, ...lit[i]! }));
     const low = stages[1]!.basis[3]!;
