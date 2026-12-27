@@ -367,7 +367,7 @@ export const insides = (
   );
   assert.equal(brick.anchors!.length, hall.interior!.props.length);
   assert.ok(brick.anchors!.every((a) => a.loss === 'detach'));
-  assert.ok(brick.collisions.some((c) => c.boxes.some((b) => b.to[1] < 16)));
+  assert.ok(brick.collisions.some((c) => c.flags & 16));
   const { doc } = parseGlb(readFileSync(join(directory, hall.files[0]!.path)));
   const panes = doc.materials!.filter((m) => m.alphaMode === 'BLEND');
   assert.equal(panes.length, 1);

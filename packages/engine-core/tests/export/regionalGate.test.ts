@@ -216,13 +216,16 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
   const input = { ...cutLeaf([4, 4], ring.slice, context, new Set()), bare: false };
   const floorTick = context.floorTick | 1;
   const { ground, pad } = input.columns;
-  ground[pad * (side + 2 * pad) + pad] = floorTick;
+  for (let z = 0; z < side; z++) {
+    const start = (z + pad) * (side + 2 * pad) + pad;
+    ground.fill(floorTick, start, start + side);
+  }
   const leaf = delivery.runRegionalJob({ kind: 'leaf', input }, { ...context, floorTick });
   const data = Buffer.from(leaf.sidecars.find((s) => s.role === 'bricks')!.bytes);
   const cut: spec.RegionalVoxelDirectory = JSON.parse(
     data.toString('utf8', 4, 4 + data.readUInt32LE()),
   );
-  assert.ok(cut.collisions.every((c) => c.boxes.every((b) => b.from[1] < b.to[1])));
+  assert.deepEqual(cut.bricks, []);
   const { glb } = delivery.runRegionalJob(ring.jobOf(9, 1, 1), context);
   const header = { archetypes: [] } as unknown as spec.RegionalHeader;
   const tile = { pack: { path: 'wide' }, sections: { mesh: { offset: 0, length: glb.length } } };

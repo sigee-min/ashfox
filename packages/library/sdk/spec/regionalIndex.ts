@@ -96,10 +96,11 @@ export const REGIONAL_SECTION_ORDER = [
  */
 export interface RegionalVoxelDirectory {
   lengths: number[];
-  bricks: { at: RegionalPoint; palette: number; grid: number }[];
+  bricks: { at: RegionalPoint; palette: number; grid: number; light: number }[];
   materials: {
     block: string;
     layer: number | null;
+    albedo?: RegionalPoint;
     surface?: string;
     tint?: string;
     emission?: {
@@ -110,7 +111,8 @@ export interface RegionalVoxelDirectory {
   uv: number[][];
   collisions: {
     material: string;
-    boxes: readonly { from: RegionalPoint; to: RegionalPoint }[];
+    /** AO, sky blocker, foliage, own sky sample, solid, raised barrier, emissive. */
+    flags: number;
     climbable?: boolean;
     standable?: boolean;
   }[];

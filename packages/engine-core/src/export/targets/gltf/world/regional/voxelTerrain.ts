@@ -1,4 +1,5 @@
 import { sha256Digest } from '../../../../../provenance/digest';
+import type { LocalVolume } from './volume';
 import { columnAt, turned } from './columns';
 import type { Columns, LeafInput, Placement, RegionalContext, Sidecar } from './types';
 import { voxelSection, type CellState, type CellBox } from './voxelSection';
@@ -28,8 +29,16 @@ function terrainStates(section: ReturnType<typeof voxelSection>, context: Region
       if (!ids.has(skin.side)) ids.set(skin.side, context.ground.ids[i]!);
     }
   });
-  const face = (layer: number) =>
-    [section.material({ block: ids.get(layer)!, layer }), 0, 0] as const;
+  const face = (layer: number) => {
+    const { albedo } = context.cells;
+    const i = layer * 3;
+    const material = section.material({
+      block: ids.get(layer)!,
+      layer,
+      albedo: [albedo[i]!, albedo[i + 1]!, albedo[i + 2]!],
+    });
+    return [material, 0, 0] as const;
+  };
   const transmission = section.transmission(0);
   return (low: number, high: number, bottom: number, upper: number, top: number) => {
     const key = low + 2 * high + 8 * (bottom + 256 * (upper + 256 * top));
@@ -47,7 +56,7 @@ function terrainStates(section: ReturnType<typeof voxelSection>, context: Region
       bottom === upper ? [box(low, high, bottom)] : [box(0, 1, bottom), box(1, 2, upper)];
     const collision = section.collision({
       material: ids.get(top)!,
-      boxes: [{ from: [0, low * 8, 0], to: [16, high * 8, 16] }],
+      flags: 1 | 2 | 16,
       standable: true,
     });
     const state = { collision, transmission, boxes };
@@ -57,7 +66,12 @@ function terrainStates(section: ReturnType<typeof voxelSection>, context: Region
 }
 
 /** Only the excavated ground owns cells. Decks, water, and instanced cover keep their own contacts. */
-export function voxelTerrain(view: Columns, input: LeafInput, context: RegionalContext): Sidecar {
+export function voxelTerrain(
+  view: Columns,
+  input: LeafInput,
+  context: RegionalContext,
+  volume: LocalVolume,
+): Sidecar {
   const { tx, tz } = input;
   const { side } = view;
   const { floorTick: floor, ground } = context;
@@ -92,6 +106,26 @@ export function voxelTerrain(view: Columns, input: LeafInput, context: RegionalC
     }));
   return {
     role: 'bricks',
-    bytes: section.finish({ placements, supportLoss: { prop: 'detach', actor: 'release' } }),
+    bytes: section.finish(
+      ([bx, by, bz]) => {
+        const { size, pad, height, y0, sky, block, open } = volume;
+        const bottom = by * 32 - y0;
+        if (bottom + 32 <= 0) return new Uint8Array(2);
+        const page = new DataView(new ArrayBuffer(16384));
+        let uniform = true;
+        for (let i = 0; i < 8192; i++) {
+          const x = bx * 16 + (i & 15) - tx * side + pad;
+          const z = bz * 16 + ((i >> 4) & 15) - tz * side + pad;
+          const y = bottom + (i >> 8);
+          const at = (z * size + x) * height + y;
+          const value =
+            y < 0 ? 0 : y >= height ? 0x10ff : sky[at]! | (block[at]! << 8) | (open[at]! << 12);
+          page.setUint16(i * 2, value, true);
+          if (value !== page.getUint16(0, true)) uniform = false;
+        }
+        return new Uint8Array(uniform ? page.buffer.slice(0, 2) : page.buffer);
+      },
+      { placements, supportLoss: { prop: 'detach', actor: 'release' } },
+    ),
   };
 }

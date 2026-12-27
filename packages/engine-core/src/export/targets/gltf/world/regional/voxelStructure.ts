@@ -102,11 +102,20 @@ function structureCells(
     const specs = desc.shape === 'full' ? [full] : partitionBoxes(lookup(v, x, y, z));
     const boxes = specs.map(boxOf(id, model, layers, section, v, x, y, z, parsed));
     const { material, standable, climbable } = desc;
+    const solid = occupancy.solidAt(x, y, z).length > 0;
+    const emissive = desc.layer === 'emissive';
     const collision = section.collision({
       material,
       standable,
       climbable,
-      boxes: occupancy.solidAt(x, y, z),
+      flags:
+        Number(desc.solidOpaque && !emissive && !desc.emissive) |
+        (Number(desc.solidOpaque) << 1) |
+        (Number(desc.foliage || desc.clinging) << 2) |
+        (Number(desc.shape !== 'full') << 3) |
+        (Number(solid) << 4) |
+        (Number(desc.shape === 'fence' || desc.shape === 'wall') << 5) |
+        (Number(emissive) << 6),
     });
     const transmission = section.transmission(desc.foliage ? 0.34 : desc.solidOpaque ? 0 : 1);
     return { boxes, collision, transmission };
@@ -147,7 +156,7 @@ export function voxelStructure(
   const { grid } = model;
   const section = voxelSection(id);
   const { size, voxels, originY = 0 } = grid;
-  const [w, , d] = size;
+  const [w, h, d] = size;
   const cell = structureCells(id, model, layers, section);
   for (let i = 0; i < voxels.length; i++) {
     const v = voxels[i]!;
@@ -157,5 +166,16 @@ export function voxelStructure(
       z = Math.floor(i / w) % d;
     section.set(x, y, z, cell(v, x, y, z));
   }
-  return section.finish({ size, originY, anchors: anchorsOf(model, order) });
+  return section.finish(
+    ([bx, by, bz]) => {
+      const sky = Uint8Array.from({ length: 4096 }, (_, i) => {
+        const x = bx * 16 + (i & 15),
+          y = by * 16 + (i >> 8),
+          z = bz * 16 + ((i >> 4) & 15);
+        return x < w && y < h && z < d ? model.sky[(y * d + z) * w + x]! : 255;
+      });
+      return sky.every((n) => n === sky[0]) ? sky.slice(0, 1) : sky;
+    },
+    { size, originY, anchors: anchorsOf(model, order) },
+  );
 }

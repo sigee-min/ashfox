@@ -73,6 +73,7 @@ export interface StructureProp {
 
 export interface StructureArchetype {
   readonly grid: StructureProduct['grid'];
+  readonly sky: Uint8Array;
   readonly surfaces: StructureProduct['surfaces'];
   readonly textures: StructureProduct['bakedMesh']['textures'];
   readonly leaves?: StructureProduct['grid']['leaves'];
@@ -837,6 +838,7 @@ export const structureArchetype = (
   return {
     tiles,
     grid: product.grid,
+    sky: product.lighting.sky,
     surfaces: product.surfaces,
     textures: product.bakedMesh.textures,
     leaves: product.grid.leaves,

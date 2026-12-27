@@ -152,21 +152,27 @@ export function voxelSection(place: string) {
     grid.cells[(x & 15) + 16 * (z & 15) + 256 * (y & 15)] = state;
   }
   function finish(
+    lightPage: (at: Point) => Uint8Array,
     metadata: Pick<Directory, 'anchors' | 'originY' | 'size' | 'placements' | 'supportLoss'>,
   ) {
     // All ground leaves share the world tick lattice, even across unloaded borders.
     const fractions = metadata.placements ? [0.5] : fractionsOf(grids.values());
     const bricks = Array.from(grids.values(), (grid) => {
       const { palette, bytes } = encodeGrid(grid, fractions, place);
-      return { at: grid.at, palette: slice(palette), grid: slice(bytes) };
+      return {
+        at: grid.at,
+        palette: slice(palette),
+        grid: slice(bytes),
+        light: slice(lightPage(grid.at)),
+      };
     });
     const directory = new TextEncoder().encode(
       JSON.stringify({
         ...metadata,
         materials: materials.rows,
         uv: [
-          [1, 0, 0, 1],
-          [0, 1, -1, 0],
+          [1, 0, 0, 1, 0, 0],
+          [0, 1, -1, 0, 0, 0],
         ],
         collisions: collisions.rows,
         transmissions: transmissions.rows,
