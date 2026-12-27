@@ -10,6 +10,8 @@ import {
   isPillarSideRotated,
   tileForBoxFace,
 } from '../../../../../compiler/structure/mesh/atlasTiles';
+import { buildWindowCoverage } from '../../../../../compiler/structure/interior/glazing';
+import { isGlazedPane } from '../../../../../compiler/structure/tiles';
 import { createShapeLookup } from '../../../../../compiler/structure/mesh/greedyMask';
 import { cellLightId } from '../../../../../compiler/structure/mesh/lighting';
 import { partitionBoxes, type LocalBoxSpec } from '../../../../../compiler/structure/mesh/shapes';
@@ -43,6 +45,7 @@ function boxOf(
   y: number,
   z: number,
   parsed: ReturnType<typeof cacheBlockState>,
+  covered: boolean,
 ) {
   const { grid, tiles, surfaces } = model;
   const desc = grid.states[v]!.descriptor;
@@ -76,7 +79,9 @@ function boxOf(
       const rule = tint
         ? 2 + parseInt(tint.slice(1), 16)
         : Number(mode === 'cutout' || desc.foliage);
-      return [material, uv, rule] as const;
+      // Room glazing already owns this pane in the delivered GLB. Its cell
+      // still carries support and the same collision boxes as an ordinary pane.
+      return [material, uv, covered ? 0xffffffff : rule] as const;
     });
     return { low: point(spec.from), high: point(spec.to), faces };
   };
@@ -96,12 +101,15 @@ function structureCells(
     resolveStructureTrimProfile(grid),
   );
   const occupancy = gridOccupancyQuery(grid);
+  const [w, h, d] = grid.size;
+  const coverage = buildWindowCoverage(grid, h);
   return function cell(v: number, x: number, y: number, z: number) {
     const desc = descriptors[v]!;
     const parsed = parsedStates[v]!;
 
     const specs = desc.shape === 'full' ? [full] : partitionBoxes(lookup(v, x, y, z));
-    const boxes = specs.map(boxOf(id, model, layers, section, v, x, y, z, parsed));
+    const covered = coverage?.[(y * d + z) * w + x] === 1 && isGlazedPane(desc);
+    const boxes = specs.map(boxOf(id, model, layers, section, v, x, y, z, parsed, covered));
     const { material, standable, climbable } = desc;
     const solid = occupancy.solidAt(x, y, z).length > 0;
     const emissive = desc.layer === 'emissive';
