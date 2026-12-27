@@ -206,19 +206,23 @@ const within = ([x, y, w, h]: SurfaceTile['rect'], u: number, v: number): boolea
   u >= x && v >= y && u <= x + w && v <= y + h;
 
 /** The quads of a batch by the tile they show, their UVs counting that tile. */
-const quadsByTile = (batch: StructureBakedBatch, texture: TextureAsset) => {
+const quadsByTile = (
+  batch: StructureBakedBatch,
+  texture: TextureAsset,
+  hidden: (quad: number) => boolean,
+) => {
   const tiles = texture.surfaceTiles;
   if (!tiles?.length) throw new Error(`Structure texture "${texture.id}" names no surface`);
   const quads = batch.indices.length / 6;
   if (batch.positions.length !== quads * 12)
     throw new Error('Structure batch is not made of quads');
   const uvs = Float64Array.from(batch.uvs);
-  const byTile = new Map<number, number[]>();
+  const byTile = new Map<number, [number[], number[]]>();
   const add = (tile: number, quad: number): void => {
     if (tile < 0) throw new Error(`A face of "${texture.id}" lies in no surface`);
-    const list = byTile.get(tile);
-    if (list) list.push(quad);
-    else byTile.set(tile, [quad]);
+    let list = byTile.get(tile);
+    if (!list) byTile.set(tile, (list = [[], []]));
+    list[Number(hidden(quad))]!.push(quad);
   };
   const repeated = new Set<number>();
   for (const { start, end, rect, localUvs } of batch.repeats ?? []) {
@@ -477,10 +481,10 @@ const collectFaces = (product: StructureProduct) => {
     const { policy, look } = lookOf(batch, texture);
     const { foliage } = look;
     const hidden = withinRooms(product, batch, policy);
-    const { uvs, byTile } = quadsByTile(batch, texture);
+    const { uvs, byTile } = quadsByTile(batch, texture, hidden);
     const parts = [...byTile].flatMap(([at, quads]) =>
-      [outside, within].flatMap((materials) => {
-        const own = quads.filter((quad) => hidden(quad) === (materials === within));
+      [outside, within].flatMap((materials, i) => {
+        const own = quads[i]!;
         return own.length ? [{ at, materials, own, part: select(batch, uvs, own) }] : [];
       }),
     );
@@ -688,8 +692,13 @@ const writeFaces = (
   const material = gltfMaterials.push(materialOf(id, faces)) - 1;
   const colors: number[] = [];
   for (const [vertex, tile] of faces.tiles.entries()) {
-    const [r, g, b] = [0, 1, 2].map((axis) => faces.colors[vertex * 3 + axis]!);
-    colors.push(r!, g!, b!, tile < 0 ? 1 : layers[tile]! / 255);
+    const i = vertex * 3;
+    colors.push(
+      faces.colors[i]!,
+      faces.colors[i + 1]!,
+      faces.colors[i + 2]!,
+      tile < 0 ? 1 : layers[tile]! / 255,
+    );
   }
   return compileGltfPrimitive(
     writer,
