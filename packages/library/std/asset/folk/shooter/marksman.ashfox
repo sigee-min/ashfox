@@ -15,7 +15,7 @@ model marksman {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [
+  motions = [ambient = human.rest_lids,
     low_ready = stance.low_ready,
     shoulder = stance.shoulder,
     ads = stance.ads,
@@ -38,5 +38,5 @@ model marksman {
     sprint = move.biped_sprint,
     hit_torso = impact.hit_torso
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
 }

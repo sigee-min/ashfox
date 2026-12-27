@@ -1,3 +1,4 @@
+import { readFacePatch } from './patch';
 import { freeze } from '../../../immutable';
 import { join, readBraced, readProperty, type AssetReader, type Token } from './parserSupport';
 import type {
@@ -25,11 +26,13 @@ const readGeometrySurfaceBinding = (reader: AssetReader): AssetGeometrySurfaceBi
   });
 };
 
-const statements = (reader: AssetReader) => {
+const statements = (reader: AssetReader, cube = false) => {
+  const patches: ReturnType<typeof readFacePatch>[] = [];
   const items: AssetGeometryStatement[] = [];
   const close = readBraced(reader, 'geometry', () => {
     const token = reader.current();
-    if (reader.checkWord('surface')) items.push(readGeometrySurfaceBinding(reader));
+    if (cube && reader.checkWord('patch')) patches.push(readFacePatch(reader));
+    else if (reader.checkWord('surface')) items.push(readGeometrySurfaceBinding(reader));
     else if (reader.assignment())
       items.push(freeze({ ...readProperty(reader), kind: 'geometry-property' as const }));
     else if (token.kind === 'identifier' && Object.hasOwn(geometryKinds, token.value))
@@ -39,14 +42,14 @@ const statements = (reader: AssetReader) => {
       reader.recover();
     }
   });
-  return { statements: freeze(items), close };
+  return { statements: freeze(items), patches, close };
 };
 
 const block = (reader: AssetReader): AssetGeometryBlock => {
   const start = reader.take();
   const keyword = start.value as AssetGeometryBlock['keyword'];
   const id = reader.id('Expected a geometry node name.').value;
-  const body = statements(reader);
+  const body = statements(reader, keyword === 'cube');
   const props = body.statements.filter((s) => s.kind === 'geometry-property');
   const schema = declarationSchemas.geometry[keyword]!;
   readFields(
@@ -59,6 +62,7 @@ const block = (reader: AssetReader): AssetGeometryBlock => {
   );
   return freeze({
     kind: 'geometry-block',
+    ...(body.patches.length ? { patches: body.patches } : {}),
     keyword,
     id,
     statements: body.statements,

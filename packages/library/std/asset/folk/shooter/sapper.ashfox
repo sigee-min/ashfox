@@ -9,11 +9,11 @@ model sapper {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.GoblinBipedSkeleton;
-  motions = [
+  motions = [ambient = human.rest_lids,
     self_care = field.self_care,
     aid_ally = field.aid_ally,
     walk = move.biped_walk,
     hit_torso = impact.hit_torso
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
 }

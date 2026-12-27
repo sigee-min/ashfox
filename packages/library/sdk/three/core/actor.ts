@@ -222,7 +222,78 @@ export function updateUnmanagedActor(actor: AshfoxActor, dt: number, eye?: THREE
 function releaseEquipment(child: AshfoxActor) {
   if (!actorEngines.get(child)?.fixed) child.dispose();
 }
+type PaintTrack = { mask: number; value: number; track: THREE.KeyframeTrack };
+const paintTracks = new WeakMap<THREE.AnimationClip, PaintTrack[]>();
+export function bindPaintTracks(root: THREE.Object3D, clips: readonly THREE.AnimationClip[]) {
+  const targets = new Map<string, { mask: number; value: number }>();
+  const meshes: THREE.Mesh[] = [];
+  root.traverse((node) => {
+    if (node.userData.ashfoxPatch) targets.set(node.name, node.userData.ashfoxPatch);
+    if (node instanceof THREE.Mesh) meshes.push(node);
+  });
+  if (!targets.size) return;
+  for (const clip of clips) {
+    if (paintTracks.has(clip)) continue;
+    const tracks: PaintTrack[] = [];
+    for (const track of clip.tracks) {
+      const target = targets.get(THREE.PropertyBinding.parseTrackName(track.name).nodeName);
+      if (target) tracks.push({ ...target, track });
+    }
+    paintTracks.set(clip, tracks);
+  }
+  return meshes;
+}
+function selectPaint(slot: Pick<LayerSlot, 'sourceClip' | 'time'> | undefined, word: number) {
+  if (!slot?.sourceClip) return word;
+  const tracks = paintTracks.get(slot.sourceClip);
+  if (!tracks) return word;
+  for (const { track, mask, value } of tracks) {
+    let index = 0;
+    while (index + 1 < track.times.length && track.times[index + 1]! <= Math.fround(slot.time))
+      index++;
+    if (track.values[index * 3] === 1) word = (word & ~mask) | value;
+  }
+  return word >>> 0;
+}
+export function previewPaint(root: THREE.Object3D, clips: readonly THREE.AnimationClip[]) {
+  const meshes = bindPaintTracks(root, clips);
+  return (sourceClip: THREE.AnimationClip | null, time: number) => {
+    if (!meshes) return;
+    const word = selectPaint({ sourceClip, time }, 0);
+    for (const mesh of meshes) mesh.userData.ashfoxChoice = word;
+  };
+}
+export function paintWord(slot: LayerSlot, ambient?: LayerSlot) {
+  return selectPaint(slot, selectPaint(ambient, 0));
+}
+export function ambientLayer(actions: ReadonlyMap<string, THREE.AnimationClip>, seed: number) {
+  const clip = actions.get('ambient');
+  if (!clip?.duration || !paintTracks.get(clip)?.length) return;
+  const offset = ((Math.imul(seed, 0x9e3779b1) >>> 0) / 2 ** 32) * clip.duration;
+  return Object.assign(createLayerSlot('full'), {
+    clipName: clip.name,
+    sourceClip: clip,
+    time: offset,
+    offset,
+    duration: clip.duration,
+    loop: isAshfoxLoopClip(clip),
+    timeScale: 1,
+  });
+}
+function bindActorActions(eng: LayerEngine, clips: readonly THREE.AnimationClip[]) {
+  const actions = animationActions(clips);
+  eng.paint = bindPaintTracks(eng.root, clips);
+  eng.ambient = ambientLayer(actions, eng.root.id);
+  if (eng.paint) {
+    const word = selectPaint(eng.ambient, 0);
+    for (const mesh of eng.paint) mesh.userData.ashfoxChoice = word;
+  }
+  return actions;
+}
+
 interface LayerEngine {
+  paint?: THREE.Mesh[];
+  ambient?: ReturnType<typeof ambientLayer>;
   fixed?: () => void;
   readonly travelScratch: ReturnType<typeof createTravelScratch>;
   readonly root: THREE.Object3D;
@@ -352,9 +423,8 @@ const buildSkeletonMasks = (root: THREE.Object3D): SkeletonMasks => {
   const all = new Map<string, THREE.Object3D>();
   const raw: PoseMask[] = [];
   root.traverse((node) => {
-    const { ashfox, ashfoxTags, ashfoxId } = node.userData;
-    const expression = ashfoxTags?.includes('expression-variant');
-    const id = ashfox?.id ?? (expression ? ashfoxId : undefined);
+    const { ashfox, ashfoxPatch, ashfoxId } = node.userData;
+    const id = ashfox?.id ?? (ashfoxPatch ? ashfoxId : undefined);
     if (!id) return;
     const target = node.name || node.uuid;
     if (all.has(id) || targets.has(target))
@@ -656,6 +726,14 @@ function applyPose(eng: LayerEngine) {
     if (slot.outgoingAction) slot.outgoingAction.time = slot.outgoingTime;
   }
   eng.mixer.update(0);
+  if (eng.paint) {
+    let word = selectPaint(eng.ambient, 0);
+    for (const layer of eng.order) {
+      const slot = eng.layers[layer]!;
+      if (slot.action && slot.weight > 0) word = selectPaint(slot, word);
+    }
+    for (const mesh of eng.paint) mesh.userData.ashfoxChoice = word;
+  }
   for (const mask of eng.skeletonMasks.masks.values())
     if (mask.sampler) {
       const slot = eng.layers[mask.id]!;
@@ -905,6 +983,7 @@ function drainActorCues(eng: LayerEngine) {
 }
 
 function advanceLayers(eng: LayerEngine, dt: number) {
+  if (eng.ambient) advanceClock(eng.ambient, dt, false);
   for (const layer of eng.order) advanceLayerFade(eng, eng.layers[layer]!, dt);
   syncAllLayerWeights(eng);
   let owner: LayerSlot | undefined;
@@ -950,6 +1029,11 @@ const seekLayer = (eng: LayerEngine, slot: LayerSlot, seconds: number) => {
   slot.revision++;
   slot.cycle = cycle;
   slot.time = time;
+  if (eng.ambient) {
+    eng.ambient.time = eng.ambient.offset;
+    eng.ambient.cycle = 0;
+    advanceClock(eng.ambient, seconds, false);
+  }
   applyPose(eng);
   if (ownsLayer(eng, slot) && !slot.stopWhenWeightZero)
     reconcile(eng, slot, cycle, time / slot.duration, 'seek');
@@ -1082,7 +1166,8 @@ export function prepareCrowdLayer(
   const cached = getCachedClip(eng, clip, 'full', 0, duration, mask);
   const cues = bindCues(clip, eng);
   const action = eng.mixer.clipAction(cached);
-  return (slot: LayerSlot) => {
+  return (slot: LayerSlot, ambient: ReturnType<typeof ambientLayer>) => {
+    eng.ambient = ambient;
     applyAshfoxLoop(action, slot.loop);
     slot.action = action.reset().play();
     slot.cues = cues;
@@ -1100,6 +1185,9 @@ export function detachCrowdLayer(actor: AshfoxActor) {
   slot.action = null;
 }
 
+export function stepAmbient(slot: LayerSlot, dt: number) {
+  advanceClock(slot, dt, false);
+}
 export function stepCrowdLayer(
   slot: LayerSlot,
   dt: number,
@@ -1440,7 +1528,7 @@ export function createActorInstance(
     hooks?.damageState?.state ?? asset.damageState?.state ?? 'intact';
   let activeAssetId = id;
   let activeTemplate = instance.template;
-  let actions = animationActions(activeTemplate.animations);
+  let actions = bindActorActions(eng, activeTemplate.animations);
   let furniture = structurePlayback(root, activeTemplate.animations);
   let actorDisposed = false;
   let lifecycle: AshfoxActorLifecycleState = 'alive';
@@ -1499,7 +1587,7 @@ export function createActorInstance(
     hostRig = readAshfoxRigMeta(next.root, target.rig ?? hostRig);
     eng.mixer.stopAllAction();
     eng.clipCache.clear();
-    actions = animationActions(activeTemplate.animations);
+    actions = bindActorActions(eng, activeTemplate.animations);
     furniture = structurePlayback(root, activeTemplate.animations);
     eng.mixer = new THREE.AnimationMixer(root);
     Object.assign(eng, bindings);

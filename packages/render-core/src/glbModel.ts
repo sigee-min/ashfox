@@ -7,16 +7,11 @@ import {
   type TextureAsset,
 } from '@ashfox/engine-core';
 import { reviveTransportBytes } from '@ashfox/internal-contracts';
-import {
-  collectGltfExpressionVariants,
-  clipAnimatedScaleNodeNames,
-  resetGltfExpressionVariants,
-  resetUnanimatedExpressionVariants,
-} from './expressionPose';
 import { captureNodeRests, disposeGlbTree, parseGlbBytes, restoreNodeRests } from './glbLoad';
 import {
   alignEquipNodeToMount,
   applyAshfoxLoop,
+  previewPaint,
   collectAnchors,
   isAshfoxLoopClip,
   prepareAshfoxTemplate,
@@ -158,8 +153,7 @@ const loadCompiledModelScene = async (
   if (voxelScale) gltf.scene.scale.setScalar(VOXEL_UNITS_PER_METER);
   root.add(gltf.scene);
   const rests = captureNodeRests(gltf.scene);
-  const variants = collectGltfExpressionVariants(gltf.scene);
-  resetGltfExpressionVariants(variants);
+  const paint = previewPaint(gltf.scene, gltf.animations);
   if (options.equipment) {
     try {
       await mountModelEquipment(gltf.scene, options.equipment);
@@ -196,7 +190,7 @@ const loadCompiledModelScene = async (
     poseAt(clipId, timeSeconds) {
       mixer.stopAllAction();
       restoreNodeRests(rests);
-      resetGltfExpressionVariants(variants);
+      paint(null, 0);
       const clip = clipId ? clipsByKey.get(clipId) : undefined;
       if (clip) {
         const action = mixer.clipAction(clip);
@@ -210,7 +204,7 @@ const loadCompiledModelScene = async (
             ? ((timeSeconds % dur) + dur) % dur
             : Math.max(0, Math.min(timeSeconds, dur)),
         );
-        resetUnanimatedExpressionVariants(variants, clipAnimatedScaleNodeNames(clip));
+        paint(clip, action.time);
       }
       root.updateMatrixWorld(true);
     },

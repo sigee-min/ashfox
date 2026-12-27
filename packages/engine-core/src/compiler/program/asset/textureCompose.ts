@@ -41,6 +41,8 @@ import {
   roleId,
   shiftRampTone,
   stampUse,
+  type FacePaint,
+  paintStamp,
   type AssetTextureChartPlan,
   type EmitDetail,
   type PaintGrid,
@@ -57,6 +59,10 @@ import { snapshotChartPreGrain, tonalArea } from './textureTelemetry';
 // ── Prepared chart & texture contracts ───────────────────────────────────────────────────────
 
 export interface PreparedChart {
+  readonly usageId?: string;
+  readonly seedKey?: string;
+  readonly copy?: boolean;
+  readonly paints?: readonly FacePaint[];
   readonly paintKey: string;
   readonly fillRole: string;
   readonly chart: ProgramTextureChart;
@@ -364,6 +370,52 @@ const painterlyToneAt = (r: TextureRegion, x: number, y: number): PaintTone => {
   return v < 0.35 ? 3 : v < 0.75 ? 2 : 1;
 };
 
+const applyPatch = (
+  grid: PaintGrid,
+  patch: FacePaint,
+  chart: PreparedChart,
+  compose: ComposeContext,
+  owner: string,
+) => {
+  const { x, y, stamp } = patch;
+  const { width, height } = stamp;
+  for (const frame of patch.alternatives) {
+    const output = compose.createGrid(width, height);
+    for (let row = 0; row < height; row++) {
+      const start = (y + row) * grid.width + x;
+      output.values.set(grid.values.subarray(start, start + width), row * width);
+      output.tones.set(grid.tones.subarray(start, start + width), row * width);
+    }
+    paintStamp(output, frame.stamp, 0, 0);
+    const detailKey = [owner, stamp.id, patch.second, frame.key].join('/');
+    const tile = {
+      ...chart,
+      autoPacked: true,
+      abiWidth: width,
+      abiHeight: height,
+      origin: frame.origin,
+    };
+    const { emitDetail, emitGutter } = createChartDetailEmitter(
+      tile,
+      compose.prepared.width,
+      compose.prepared.height,
+      compose.prepared.backgroundAlpha,
+      detailKey,
+      compose.emitDetail,
+    );
+    if (!gridDetails(output, detailKey, ...frame.origin, emitDetail) || !emitGutter()) return false;
+  }
+  paintStamp(grid, stamp, x, y);
+  return true;
+};
+
+const clearUncovered = (chart: PreparedChart, grid: ChartRunState['grid']) => {
+  if (chart.coverage !== null)
+    for (let i = 0; i < chart.coverage.length; i += 1)
+      if (chart.coverage[i] === '0')
+        ((grid.fixed[i] = 1), (grid.values[i] = 0), (grid.tones[i] = 0));
+};
+
 const finalizeChart = (
   chart: PreparedChart,
   state: ChartRunState,
@@ -373,10 +425,7 @@ const finalizeChart = (
 ) => {
   const { grid, faceGrain } = state;
   const { prepared } = compose;
-  if (chart.coverage !== null)
-    for (let i = 0; i < chart.coverage.length; i += 1)
-      if (chart.coverage[i] === '0')
-        ((grid.fixed[i] = 1), (grid.values[i] = 0), (grid.tones[i] = 0));
+  clearUncovered(chart, grid);
   const chartGrain = chart.chart.statements.find((s) => s.kind === 'grain')?.recipe;
   const fallbackGrain = chartGrain ?? prepared.grain.recipe!;
   const grainFor = (region: TextureRegion) => faceGrain.get(region) ?? fallbackGrain;
@@ -405,12 +454,19 @@ const finalizeChart = (
       chart.regions,
       grainFor,
       seed,
-      chart.paintKey,
+      chart.seedKey ?? chart.paintKey,
       prepared.grain.span,
       compose.report,
     )
   )
     return null;
+  for (const patch of chart.paints ?? [])
+    if (!applyPatch(grid, patch, chart, compose, detailKey))
+      return compose.report.fail(
+        chart.chart.span,
+        'asset.texture-budget',
+        'Patch variants exceed the texture detail budget.',
+      );
   const { emitDetail, emitGutter } = createChartDetailEmitter(
     chart,
     prepared.width,
@@ -473,7 +529,7 @@ const finalizeChart = (
       grid,
       regions: chart.regions,
       regionGrains: chart.regions.map(grainFor),
-      seed: (seed ^ hashText(chart.paintKey)) >>> 0,
+      seed: (seed ^ hashText(chart.seedKey ?? chart.paintKey)) >>> 0,
       autoPacked: chart.autoPacked,
       isCutout: isCutoutChart(chart, prepared.backgroundAlpha),
       ...(curvature ? { curvature } : {}),
@@ -585,8 +641,10 @@ export const composeTextureCharts = (
     if (result === null) return null;
     chartTelemetry.push(result.telemetry);
     pbrGrids.push(result.pbrGrid);
-    charts[chart.chart.id] = {
-      id: chart.chart.id,
+    const id = chart.usageId ?? chart.chart.id;
+    charts[id] = {
+      paints: chart.paints,
+      id,
       layout: chart.chart.layout,
       origin: chart.origin,
       width: chart.abiWidth,

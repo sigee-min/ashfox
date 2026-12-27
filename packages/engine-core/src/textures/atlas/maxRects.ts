@@ -255,10 +255,11 @@ export const extendPaddedAtlas = (
   prefix: readonly AtlasPlacement[],
   tail: readonly AtlasRectInput[],
   pad: number,
-  limit: number,
+  limit: number | readonly [number, number],
 ): readonly (AtlasPlacement & { readonly id: string })[] => {
-  const size = maxAtlasPageSize(limit);
-  let free: FreeRect[] = [{ x: 0, y: 0, w: size, h: size }];
+  const [w, h] =
+    typeof limit === 'number' ? [maxAtlasPageSize(limit), maxAtlasPageSize(limit)] : limit;
+  let free: FreeRect[] = [{ x: 0, y: 0, w, h }];
   for (const slot of prefix) {
     free = updateFreeRects(free, {
       x: slot.x - pad,

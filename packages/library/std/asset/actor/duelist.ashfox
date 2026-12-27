@@ -44,7 +44,7 @@ model duelist {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [
+  motions = [ambient = human.rest_lids,
     walk = travel.biped_walk,
     onehand_idle = onehand_melee.onehand_idle,
     attack_light = onehand_melee.slash,
@@ -57,6 +57,6 @@ model duelist {
     shield_block_hold = shield.shield_block_hold,
     shield_bash = shield.shield_bash
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
   use item : Equipment { frame = rig.BipedRig; skin = Gear; }
 }

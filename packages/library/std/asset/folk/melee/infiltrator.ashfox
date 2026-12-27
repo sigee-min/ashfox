@@ -40,13 +40,13 @@ model infiltrator {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [
+  motions = [ambient = human.rest_lids,
     walk = travel.biped_walk,
     crouch = travel.biped_crouch_walk,
     dagger_stealth = blades.dagger_stealth,
     backstab = blades.backstab,
     lunge = stance.lunge
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
   use blades_kit : Blades { frame = rig.BipedRig; skin = Knives; }
 }

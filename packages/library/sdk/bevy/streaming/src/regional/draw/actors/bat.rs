@@ -133,7 +133,6 @@ impl Files {
                     rows,
                     bounds: Aabb::default(),
                 };
-                bat.panels()?;
                 bat.bounds = bat.bounds();
                 Ok(bat)
             })
@@ -175,7 +174,17 @@ impl Meta {
             let duration = extra["ashfoxDurationSeconds"]
                 .as_f64()
                 .ok_or("missing BAT duration")?;
-            let frames = if duration <= 1e-6 {
+            let rigid = animation["channels"].as_array().is_some_and(|channels| {
+                !channels.is_empty()
+                    && channels.iter().all(|c| {
+                        c["target"]["node"].as_u64().is_some_and(|i| {
+                            doc["nodes"][i as usize]["extras"]
+                                .get("ashfoxPatch")
+                                .is_some()
+                        })
+                    })
+            });
+            let frames = if rigid || duration <= 1e-6 {
                 1
             } else {
                 ((duration * self.fps as f64 - 1e-6).ceil() as u32).saturating_add(1)
@@ -207,7 +216,7 @@ impl Meta {
         let wanted = actions.as_object().ok_or("missing regional actions")?;
         if count != self.clips.len()
             || rows == 0
-            || rows > self.height
+            || rows != self.height
             || wanted.is_empty()
             || wanted
                 .iter()
@@ -235,53 +244,8 @@ pub(super) fn texel(image: &Image, at: u32) -> Vec4 {
         .to_vec4()
 }
 impl Bat {
-    fn panels(&self) -> Result<(), String> {
-        if self.rows == self.meta.height {
-            return Ok(());
-        }
-        let width = self.meta.width;
-        let last = (self.meta.height - 1) * width;
-        let first = self.rows * width;
-        let digit = |v: f32| (v * 256.).fract() == 0. && (0.0..1.0).contains(&v);
-        let mut groups = HashMap::<u32, Vec<u32>>::new();
-        for joint in 0..self.meta.bone_count {
-            let p = texel(&self.image, last + joint * 3);
-            if p == Vec4::ZERO {
-                continue;
-            }
-            if p.z != -2. || !digit(p.x) || !digit(p.y) || !digit(p.w) {
-                return Err("invalid BAT panel pointer".into());
-            }
-            let base = (p.x * 256. + p.y * 65536. + p.w * 16777216.) as u32;
-            if base < first || base + self.rows > last || !(base - first).is_multiple_of(self.rows)
-            {
-                return Err("BAT panel out of bounds".into());
-            }
-            groups.entry(base).or_default().push(joint);
-        }
-        let end = first + self.rows * groups.len() as u32;
-        if groups.is_empty() || end.div_ceil(width) + 1 != self.meta.height {
-            return Err("invalid BAT panel layout".into());
-        }
-        for (base, joints) in groups {
-            if base >= end || joints.len() < 2 {
-                return Err("invalid BAT panel group".into());
-            }
-            for row in 0..self.rows {
-                let link = texel(&self.image, base + row);
-                if link == Vec4::ZERO {
-                    continue;
-                }
-                let joint = (link.x * 256. + link.y * 65536.) as u32;
-                if link.z != 1. || !digit(link.x) || !digit(link.y) || !joints.contains(&joint) {
-                    return Err("invalid BAT expression link".into());
-                }
-            }
-        }
-        Ok(())
-    }
     // Quantized model coordinates lie in the unit box. Every affine blend lies
-    // inside the union of the endpoint boxes, including panel substitutions.
+    // inside the union of the endpoint boxes.
     fn bounds(&self) -> Aabb {
         let mut lo = Vec3::splat(f32::INFINITY);
         let mut hi = -lo;

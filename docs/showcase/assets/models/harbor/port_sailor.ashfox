@@ -4,7 +4,7 @@ model port_sailor {
   import "std/model/motion/humanoid/locomotion" as move;
   import "std/model/rig/biped" as biped;
   import "std/model/anatomy/human_body" as body_kit;
-  import "std/model/face/expressions" as lids;
+
 
   resource SailorCapSurface : surface_contract {
     chart crown { layout = box; }
@@ -29,7 +29,7 @@ model port_sailor {
       atlas = (128px, 128px);
       background = cap;
       background_alpha = 255;
-      palette {
+      palette { k = #191923; w = #fff3d5; i = #744331;
         navy = ramp(#1f3c5c, cool);
         navy_dark = ramp(#182e47, cool);
         gold = ramp(#e0ad48, metal);
@@ -58,81 +58,6 @@ model port_sailor {
       chart boot_cuff : finish.shaded_leather { fill = bark; }
       chart boot : finish.shaded_leather { fill = bark; }
       chart sole : finish.shaded_leather { fill = cap; }
-    }
-  }
-
-  surface SailorFace : body_kit.HumanFaceSurface {
-    material = cutout;
-    texture atlas {
-      density = 2;
-      atlas = (128px, 128px);
-      background = void;
-      background_alpha = 0;
-      palette {
-        void = #000000;
-        skin = #d7a98c;
-        skin_base = ramp(#d7a98c, warm);
-        lash = #1b222c;
-        iris = #2f4f6b;
-        glint = #e8edf2;
-        mouth = #7d4e42;
-        hurt_red = #b84b44;
-      }
-      stamp open_face {
-        size = (6px, 4px);
-        dot eye_l { at = (0px, 1px); mirror = x; fill = lash; }
-        dot iris_l { at = (1px, 1px); mirror = x; fill = iris; }
-        rect mouth_l { at = (2px, 3px); size = (2px, 1px); fill = mouth; }
-      }
-      stamp lowered_face {
-        size = (6px, 4px);
-        rect lid_l { at = (0px, 0px); size = (2px, 1px); mirror = x; fill = skin; }
-        dot eye_l { at = (1px, 1px); mirror = x; fill = iris; }
-        rect mouth_l { at = (2px, 3px); size = (2px, 1px); fill = mouth; }
-      }
-      stamp half_face {
-        size = (6px, 4px);
-        rect lid_l { at = (0px, 0px); size = (2px, 1px); mirror = x; fill = skin; }
-        dot eye_l { at = (0px, 1px); mirror = x; fill = lash; }
-        rect mouth_l { at = (2px, 3px); size = (2px, 1px); fill = mouth; }
-      }
-      stamp slit_face {
-        size = (6px, 4px);
-        dot lid_l { at = (0px, 1px); mirror = x; fill = skin; }
-        dot eye_l { at = (1px, 1px); mirror = x; fill = lash; }
-        rect mouth_l { at = (2px, 3px); size = (2px, 1px); fill = mouth; }
-      }
-      stamp blink_face {
-        size = (6px, 4px);
-        rect line_l { at = (0px, 2px); size = (2px, 1px); mirror = x; fill = lash; }
-        rect mouth_l { at = (2px, 3px); size = (2px, 1px); fill = mouth; }
-      }
-      stamp happy_face {
-        size = (6px, 4px);
-        dot lash_l { at = (0px, 1px); mirror = x; fill = lash; }
-        dot lash_l2 { at = (1px, 0px); mirror = x; fill = lash; }
-        rect mouth_l { at = (1px, 3px); size = (4px, 1px); fill = mouth; }
-      }
-      stamp angry_face {
-        size = (6px, 4px);
-        dot brow_l { at = (0px, 0px); mirror = x; fill = lash; }
-        dot eye_l { at = (1px, 1px); mirror = x; fill = iris; }
-        rect mouth_l { at = (2px, 3px); size = (2px, 1px); fill = mouth; }
-      }
-      stamp hurt_face {
-        size = (6px, 4px);
-        dot lash_l { at = (0px, 0px); mirror = x; fill = lash; }
-        dot lash_l2 { at = (1px, 1px); mirror = x; fill = lash; }
-        rect mouth_l { at = (2px, 3px); size = (2px, 1px); fill = hurt_red; }
-      }
-      chart neutral { layout = flat; fill = skin_base; stamp open_face { at = (0px, 0px); protect = true; } mask { rect full { at = (0px, 0px); size = (6px, 4px); } } }
-      chart lowered { layout = flat; fill = skin_base; stamp lowered_face { at = (0px, 0px); protect = true; } mask { rect full { at = (0px, 0px); size = (6px, 4px); } } }
-      chart half { layout = flat; fill = skin_base; stamp half_face { at = (0px, 0px); protect = true; } mask { rect full { at = (0px, 0px); size = (6px, 4px); } } }
-      chart slit { layout = flat; fill = skin_base; stamp slit_face { at = (0px, 0px); protect = true; } mask { rect full { at = (0px, 0px); size = (6px, 4px); } } }
-      chart blink { layout = flat; fill = skin_base; stamp blink_face { at = (0px, 0px); protect = true; } mask { rect full { at = (0px, 0px); size = (6px, 4px); } } }
-      chart happy { layout = flat; fill = skin_base; stamp happy_face { at = (0px, 0px); protect = true; } mask { rect full { at = (0px, 0px); size = (6px, 4px); } } }
-      chart angry { layout = flat; fill = skin_base; stamp angry_face { at = (0px, 0px); protect = true; } mask { rect full { at = (0px, 0px); size = (6px, 4px); } } }
-      chart hurt { layout = flat; fill = skin_base; stamp hurt_face { at = (0px, 0px); protect = true; } mask { rect full { at = (0px, 0px); size = (6px, 4px); } } }
     }
   }
 
@@ -185,10 +110,6 @@ model port_sailor {
       shin_l = none;
       thigh_r = none;
       shin_r = none;
-    }
-    expression face {
-      at 0s = neutral;
-      at 1.60s..1.72s = blink via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
     }
   }
 
@@ -261,8 +182,8 @@ model port_sailor {
     }
   }
 
-  motions = [idle = idle, walk = walk, sit = move.biped_sit, work = work];
-  use body : body_kit.HumanBody { skeleton = biped.BipedRig; skin = SailorSkin; face_surf = SailorFace; }
+  motions = [ambient = body_kit.rest_lids, idle = idle, walk = walk, sit = move.biped_sit, work = work];
+  use body : body_kit.HumanBody { skeleton = biped.BipedRig; skin = SailorSkin; }
   use cap : SailorCap { hat = SailorCapPaint; }
   connect body.head_wear -> cap.mount;
 }

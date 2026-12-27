@@ -3,7 +3,7 @@ import { firstSurfaceIssue } from '../../model/measurement/coplanar';
 import type { AssetQualityProfile, CompiledModel } from '../../model/compiled';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import type { AuditGateResult, AuditSuggestedFix } from '../contract';
-import { closestPointOnObb, evaluateExpressionGates, nearestObb } from './exprAudit';
+import { closestPointOnObb, nearestObb } from './solidDistance';
 import type { AuditObb, AuditSceneGeometry } from './geometry';
 import type { AuditRasterStats } from '../raster/rasterStats';
 import { evaluateJointIntegrityGate } from './jointIntegrity';
@@ -245,7 +245,6 @@ export const evaluateHardGates = (
       fix: 'Partition shared exterior surfaces and verify rest transforms.',
     },
     ...spatialGates(profile, scene, restWorld, rawTelemetry),
-    ...evaluateExpressionGates(scene, restWorld),
     evaluateHandheldGripGate(model, scene, rawTelemetry, restWorld),
     ...evaluateVehicleCabinGates(model, scene, rawTelemetry, restWorld),
     evaluateJointIntegrityGate(model, scene, restWorld),

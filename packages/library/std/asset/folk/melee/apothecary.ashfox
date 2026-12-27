@@ -38,7 +38,7 @@ model apothecary {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [consume_item = life.biped_consume_item];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  motions = [ambient = human.rest_lids, consume_item = life.biped_consume_item];
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
   use vial : Flask { frame = rig.BipedRig; skin = Potion; }
 }

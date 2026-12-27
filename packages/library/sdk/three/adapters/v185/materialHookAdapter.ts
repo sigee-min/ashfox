@@ -616,6 +616,96 @@ class SkyPmrem extends THREE.PMREMGenerator implements ThreeSkyEnvironmentBaker 
   }
 }
 
+// Shared atlas rectangles come from the compiler, in final glTF UV space.
+function bindPaint(material: THREE.Material) {
+  const tiles = material.userData.ashfoxPatches as {
+    mask: number;
+    value: number;
+    rect: number[];
+    offset: number[];
+  }[];
+  if (!tiles?.length) return;
+  const uv = tiles
+    .map(({ mask, value, rect, offset }) => {
+      if (
+        rect.length !== 4 ||
+        offset.length !== 2 ||
+        ![...rect, ...offset].every(Number.isFinite) ||
+        ![mask, value].every((n) => Number.isInteger(n) && n > 0 && n <= 0xffffffff)
+      )
+        throw new Error('Invalid atlas selection');
+      return `if ((choice & ${mask}u) == ${value}u && all(greaterThanEqual(uv,vec2(${rect.slice(0, 2)}))) && all(lessThan(uv,vec2(${rect.slice(2)})))) return uv+vec2(${offset});`;
+    })
+    .join('\n');
+  const code = { value: 0 };
+  const previous = material.onBeforeCompile;
+  const key = material.customProgramCacheKey();
+  const before = material.onBeforeRender;
+  material.onBeforeRender = function (renderer, scene, camera, geometry, object, group) {
+    before.call(this, renderer, scene, camera, geometry, object, group);
+    const value = object.userData.ashfoxChoice ?? 0;
+    if (value === code.value) return;
+    code.value = value;
+    // Adjacent skinned meshes can share a material. r185 skips the uniform
+    // upload on a repeated program, so update its cached uniform in that case.
+    const current = (
+      renderer.properties.get(this) as {
+        currentProgram?: {
+          program: WebGLProgram;
+          getUniforms(): {
+            setValue(gl: WebGLRenderingContext, name: string, value: number): void;
+          };
+        };
+      }
+    ).currentProgram;
+    if (!current) return;
+    if (renderer.state.useProgram(current.program)) renderer.state.useProgram(null!);
+    else current.getUniforms().setValue(renderer.getContext(), 'ashfoxChoice', value);
+  };
+  material.customProgramCacheKey = () => key + '|' + uv;
+  material.onBeforeCompile = function (shader, renderer) {
+    previous.call(this, shader, renderer);
+    shader.uniforms.ashfoxChoice = code;
+    shader.vertexShader =
+      `#ifdef USE_INSTANCING
+ attribute uint aPaint;
+ flat varying uint vPaint;
+ #endif
+ ` +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+ #ifdef USE_INSTANCING
+ vPaint=aPaint;
+ #endif`,
+      );
+    shader.fragmentShader =
+      `#ifdef USE_INSTANCING
+ flat varying uint vPaint;
+ #else
+ uniform uint ashfoxChoice;
+ #endif
+ vec2 ashfoxSelectUv(vec2 uv){
+ #ifdef USE_INSTANCING
+ uint choice=vPaint;
+ #else
+ uint choice=ashfoxChoice;
+ #endif
+ if(choice==0u) return uv;
+ ${uv}
+ return uv;
+ }
+ ` +
+      shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        THREE.ShaderChunk.map_fragment.replace(
+          'texture2D( map, vMapUv )',
+          'textureGrad(map,ashfoxSelectUv(vMapUv),dFdx(vMapUv),dFdy(vMapUv))',
+        ),
+      );
+  };
+}
+
 /** r185 `onBeforeCompile` / `customProgramCacheKey` chaining, PMREM, CSM and array textures. */
 export const THREE_V185_MATERIAL_HOOKS: ThreeMaterialHookBridge = Object.freeze({
   read: (material: THREE.Material): ThreeProgramHook => ({
@@ -627,6 +717,7 @@ export const THREE_V185_MATERIAL_HOOKS: ThreeMaterialHookBridge = Object.freeze(
     cacheKey: THREE.Material.prototype.customProgramCacheKey,
   }),
   install: installProgramHook,
+  bindPaint,
   createSkyEnvironmentBaker: (renderer: THREE.WebGLRenderer) => new SkyPmrem(renderer),
   createCsm,
   createArrayTexture,

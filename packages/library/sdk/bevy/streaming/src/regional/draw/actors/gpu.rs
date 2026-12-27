@@ -1,5 +1,5 @@
 //! Native mesh instances share a rigid mesh and BAT. The tag indexes just
-//! two frame addresses, so Bevy can reorder instances independently per view.
+//! two frame addresses and the STEP selection, so Bevy can reorder instances independently per view.
 use super::bat::{Bat, Meta};
 use ashfox_bevy_animation::gltf::CrowdRig;
 use ashfox_bevy_look::{ASHFOX_SHELTER_TAG, AshfoxWetMaterial, AshfoxWetnessState};
@@ -7,6 +7,7 @@ use bevy::{
     asset::{RenderAssetUsages, uuid_handle},
     camera::primitives::Aabb,
     ecs::system::SystemParam,
+    gltf::GltfMaterialExtras,
     light::NotShadowCaster,
     mesh::{
         MeshTag, MeshVertexBufferLayoutRef, VertexAttributeValues,
@@ -25,6 +26,7 @@ use bevy::{
 };
 use std::collections::HashMap;
 
+const PAINT: Handle<Shader> = uuid_handle!("3c49687a-c240-4012-b66b-adc7fd62a928");
 const SHADER: Handle<Shader> = uuid_handle!("bcaf4134-3aa4-4e40-913d-21e2907f90e6");
 
 pub(in crate::regional::draw) fn install(app: &mut App) {
@@ -33,6 +35,50 @@ pub(in crate::regional::draw) fn install(app: &mut App) {
         .resource_mut::<Assets<Shader>>()
         .insert(SHADER.id(), shader)
         .unwrap();
+    let wet = ashfox_bevy_look::wet_material::build_wet_extension_shader();
+    let fragment=wet.source.as_str().replace("let room = room_at",r#"
+        @if(VERTEX_UVS_A) {
+            let index=(get_tag(in.instance_index)&0x7fffffffu)>>8u;
+            @if(ASHFOX_CROWD)
+            let word=actor_frames[3u*index+2u];
+            @else
+            let word=actor_frames[index];
+            let dx=dpdx(in.uv);
+            let dy=dpdy(in.uv);
+            if word!=0u {
+                for(var i=0u;i<arrayLength(&tiles);i++){
+                    let tile=tiles[i];
+                    if ((word & tile.mask)==tile.value && all(in.uv>=tile.rect.xy) && all(in.uv<tile.rect.zw)){
+                        pbr_input.material.base_color=pbr_bindings::material.base_color*textureSampleGrad(pbr_bindings::base_color_texture,pbr_bindings::base_color_sampler,in.uv+tile.offset,dx,dy);
+                        @if(VERTEX_COLORS){pbr_input.material.base_color*=in.color;}
+                        break;
+                    }
+                }
+            }
+        }
+        let room = room_at"#);
+    let source = format!(
+        r#"import bevy_pbr::render::pbr_bindings;
+{fragment}
+struct Tile {{rect:vec4<f32>,offset:vec2<f32>,mask:u32,value:u32}}
+@group(3) @binding(109) var<storage,read> actor_frames:array<u32>;
+@group(3) @binding(111) var<storage,read> tiles:array<Tile>;"#
+    );
+    app.world_mut()
+        .resource_mut::<Assets<Shader>>()
+        .insert(PAINT.id(), Shader::from_wesl(source, "ashfox_actor.wesl"))
+        .unwrap();
+    Plugin::build(&MaterialPlugin::<Painted>::default(), app);
+    Plugin::finish(
+        &ErasedRenderAssetPlugin::<MeshMaterial3d<Painted>>::default(),
+        app,
+    );
+    app.add_systems(
+        PostUpdate,
+        paint_actors
+            .after(bevy::transform::TransformSystems::Propagate)
+            .before(bevy::asset::AssetEventSystems),
+    );
     Plugin::build(&MaterialPlugin::<Surface>::default(), app);
     Plugin::finish(
         &ErasedRenderAssetPlugin::<MeshMaterial3d<Surface>>::default(),
@@ -46,10 +92,21 @@ struct Skin {
     poses: Handle<Image>,
     #[uniform(108)]
     scale: Vec4,
-    #[storage(109, read_only, visibility(vertex))]
-    frames: Handle<ShaderBuffer>,
 }
-type Surface = ExtendedMaterial<AshfoxWetMaterial, Skin>;
+#[derive(Asset, TypePath, AsBindGroup, Clone, Debug)]
+struct Paint {
+    #[storage(109, read_only, visibility(vertex, fragment))]
+    frames: Handle<ShaderBuffer>,
+    #[storage(111, read_only, visibility(fragment))]
+    tiles: Handle<ShaderBuffer>,
+}
+type Painted = ExtendedMaterial<AshfoxWetMaterial, Paint>;
+impl MaterialExtension for Paint {
+    fn fragment_shader() -> ShaderRef {
+        PAINT.clone().into()
+    }
+}
+type Surface = ExtendedMaterial<Painted, Skin>;
 impl MaterialExtension for Skin {
     fn vertex_shader() -> ShaderRef {
         SHADER.clone().into()
@@ -66,6 +123,9 @@ impl MaterialExtension for Skin {
         layout: &MeshVertexBufferLayoutRef,
         _: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
+        if let Some(fragment) = &mut desc.fragment {
+            fragment.shader_defs.push("ASHFOX_CROWD".into());
+        }
         let mut attrs = vec![
             Mesh::ATTRIBUTE_POSITION.at_shader_location(0),
             Mesh::ATTRIBUTE_NORMAL.at_shader_location(1),
@@ -111,7 +171,7 @@ pub(super) struct Batch {
     parts: Vec<Part>,
     bounds: Aabb,
     frames: Handle<ShaderBuffer>,
-    states: Vec<[f32; 2]>,
+    states: Vec<[u32; 3]>,
     anchors: HashMap<String, (u32, Vec4)>,
     poses: Handle<Image>,
     capacity: usize,
@@ -199,7 +259,13 @@ impl Upload<'_> {
             let mut rigid = mesh.clone();
             rigid.remove_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT);
             rigid.asset_usage = RenderAssetUsages::RENDER_WORLD;
-            parts.push((rigid, material.clone(), !node.contains::<NotShadowCaster>()));
+            let tiles = paint_tiles(node.get::<GltfMaterialExtras>())?;
+            parts.push((
+                rigid,
+                material.clone(),
+                !node.contains::<NotShadowCaster>(),
+                tiles,
+            ));
         }
         if parts.is_empty() {
             return Err("empty BAT skin".into());
@@ -207,27 +273,32 @@ impl Upload<'_> {
         let bounds = bat.bounds;
         let scale = Vec3::from_array(bat.meta.normal_scale.unwrap_or([1.; 3])).extend(0.);
         let poses = self.images.add(bat.image);
-        let frames = self.frames.add(ShaderBuffer::from(vec![[0_f32; 2]]));
+        let frames = self.frames.add(ShaderBuffer::from(vec![[0_u32; 3]]));
         let extension = Skin {
             poses: poses.clone(),
             scale,
-            frames: frames.clone(),
         };
         let parts = parts
             .into_iter()
-            .map(|(mesh, base, shadow)| Part {
+            .map(|(mesh, base, shadow, tiles)| Part {
                 mesh: self.meshes.add(mesh),
                 material: self.materials.add(ExtendedMaterial {
                     base: ExtendedMaterial {
-                        base,
-                        extension: default(),
+                        base: ExtendedMaterial {
+                            base,
+                            extension: default(),
+                        },
+                        extension: Paint {
+                            frames: frames.clone(),
+                            tiles: self.frames.add(ShaderBuffer::from(tiles)),
+                        },
                     },
                     extension: extension.clone(),
                 }),
                 shadow,
             })
             .collect();
-        let capacity = (limits.max_storage_buffer_binding_size as usize / 8).min(1 << 23);
+        let capacity = (limits.max_storage_buffer_binding_size as usize / 12).min(1 << 23);
         Ok(Batch {
             parts,
             rig,
@@ -270,7 +341,7 @@ impl Batch {
         commands: &mut Commands,
         root: Entity,
         meshes: &mut Vec<Entity>,
-        frames: [f32; 2],
+        frames: [u32; 3],
         shelter: u8,
     ) {
         if self.states.len() >= self.capacity {
@@ -321,7 +392,7 @@ impl Batch {
         if let Some(plan) = plan {
             for part in &self.parts {
                 if let Some(mut mat) = assets.materials.get_mut(&part.material) {
-                    mat.base.extension.params.apply_state(
+                    mat.base.base.extension.params.apply_state(
                         plan,
                         AshfoxWetnessState::from_plan(plan),
                         time,
@@ -329,5 +400,167 @@ impl Batch {
                 }
             }
         }
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct Tile {
+    rect: [f32; 4],
+    offset: [f32; 2],
+    mask: u32,
+    value: u32,
+}
+fn paint_tiles(raw: Option<&GltfMaterialExtras>) -> Result<Vec<[u32; 8]>, String> {
+    #[derive(serde::Deserialize, Default)]
+    struct Table {
+        #[serde(default, rename = "ashfoxPatches")]
+        tiles: Vec<Tile>,
+    }
+    let table: Table = raw
+        .map(|data| serde_json::from_str(&data.value))
+        .transpose()
+        .map_err(|e| e.to_string())?
+        .unwrap_or_default();
+    let mut rows = Vec::new();
+    for t in table.tiles {
+        let [x, y, r, b] = t.rect.map(f32::to_bits);
+        let [u, v] = t.offset.map(f32::to_bits);
+        rows.push([x, y, r, b, u, v, t.mask, t.value]);
+    }
+    if rows.is_empty() {
+        rows.push([0; 8]);
+    }
+    Ok(rows)
+}
+
+#[derive(Component)]
+struct PaintedBy(Entity, bevy::asset::UntypedAssetId);
+
+type PaintMesh = (
+    Entity,
+    &'static GltfMaterialExtras,
+    Option<&'static MeshMaterial3d<AshfoxWetMaterial>>,
+    Option<&'static MeshMaterial3d<StandardMaterial>>,
+    Option<&'static PaintedBy>,
+    Option<&'static MeshTag>,
+);
+type SharedPaint = (Handle<Painted>, Option<Handle<AshfoxWetMaterial>>, bool);
+
+#[derive(Default)]
+struct PaintBatch {
+    frames: Option<Handle<ShaderBuffer>>,
+    materials: HashMap<bevy::asset::UntypedAssetId, SharedPaint>,
+    states: Vec<u32>,
+}
+#[derive(SystemParam)]
+struct PaintSources<'w, 's> {
+    actors: Query<'w, 's, (Entity, &'static ashfox_bevy_animation::AshfoxAnimationActor)>,
+    children: Query<'w, 's, &'static Children>,
+    meshes: Query<'w, 's, PaintMesh>,
+    standard: Res<'w, Assets<StandardMaterial>>,
+    wet: Res<'w, Assets<AshfoxWetMaterial>>,
+    materials: ResMut<'w, Assets<Painted>>,
+    buffers: ResMut<'w, Assets<ShaderBuffer>>,
+}
+fn paint_actors(mut commands: Commands, mut sources: PaintSources, mut batch: Local<PaintBatch>) {
+    batch.states.clear();
+    for (_, _, live) in batch.materials.values_mut() {
+        *live = false;
+    }
+    for (root, actor) in &sources.actors {
+        let Some(word) = actor.paint_word() else {
+            continue;
+        };
+        let index = batch.states.len() as u32;
+        batch.states.push(word);
+        let frames = batch
+            .frames
+            .get_or_insert_with(|| sources.buffers.add(ShaderBuffer::from(vec![0u32])))
+            .clone();
+        for child in sources.children.iter_descendants(root) {
+            let Ok((entity, raw, wet, standard, bound, tag)) = sources.meshes.get(child) else {
+                continue;
+            };
+            if let Some(bound) = bound {
+                if bound.0 != root {
+                    continue;
+                }
+                if let Some((_, _, live)) = batch.materials.get_mut(&bound.1) {
+                    *live = true;
+                }
+            } else {
+                if !raw.value.contains("ashfoxPatches") {
+                    continue;
+                }
+                let Some(key) = wet
+                    .map(|h| h.id().untyped())
+                    .or_else(|| standard.map(|h| h.id().untyped()))
+                else {
+                    continue;
+                };
+                let (h, _, live) = match batch.materials.entry(key) {
+                    std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                    std::collections::hash_map::Entry::Vacant(entry) => {
+                        let Ok(tiles) = paint_tiles(Some(raw)) else {
+                            continue;
+                        };
+                        let base = if let Some(material) = wet.and_then(|h| sources.wet.get(&h.0)) {
+                            material.clone()
+                        } else if let Some(material) =
+                            standard.and_then(|h| sources.standard.get(&h.0))
+                        {
+                            ExtendedMaterial {
+                                base: material.clone(),
+                                extension: default(),
+                            }
+                        } else {
+                            continue;
+                        };
+                        let tiles = sources.buffers.add(ShaderBuffer::from(tiles));
+                        let handle = sources.materials.add(ExtendedMaterial {
+                            base,
+                            extension: Paint {
+                                frames: frames.clone(),
+                                tiles,
+                            },
+                        });
+                        entry.insert((handle, wet.map(|h| h.0.clone()), true))
+                    }
+                };
+                *live = true;
+                commands
+                    .entity(entity)
+                    .remove::<(
+                        MeshMaterial3d<AshfoxWetMaterial>,
+                        MeshMaterial3d<StandardMaterial>,
+                    )>()
+                    .insert((PaintedBy(root, key), MeshMaterial3d(h.clone())));
+            }
+            let value = (tag.map_or(0, |t| t.value) & 0x800000ff) | (index << 8);
+            if tag.is_none_or(|t| t.value != value) {
+                commands.entity(entity).insert(MeshTag::new(value));
+            }
+        }
+    }
+    batch.materials.retain(|_, (handle, source, live)| {
+        if *live
+            && let Some(base) = source.as_ref().and_then(|h| sources.wet.get(h))
+            && let Some(mut mat) = sources.materials.get_mut(handle.id())
+        {
+            mat.base.extension = base.extension.clone();
+        }
+        *live
+    });
+    if batch.states.is_empty() {
+        *batch = default();
+        return;
+    }
+    if let Some(mut buffer) = batch
+        .frames
+        .as_ref()
+        .and_then(|h| sources.buffers.get_mut(h))
+    {
+        buffer.clear();
+        buffer.extend_from_slice(&batch.states);
     }
 }

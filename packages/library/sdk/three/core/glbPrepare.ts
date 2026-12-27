@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { threeAdapter } from './adapter';
 import { VFX_RUNTIME_BLEND } from '../../spec/vfx';
 
 const THREE_BLENDING_BY_NAME: Readonly<
@@ -15,9 +16,14 @@ const ASHFOX_VFX_BLENDING: Readonly<Record<string, THREE.Blending>> = Object.fro
   ]),
 );
 
+const paintMaterials = new WeakSet<THREE.Material>();
 function prepareMaterial(mat: THREE.Material): void {
   const ud = mat.userData as
     { ashfoxBlendMode?: string; KHR_materials_unlit?: unknown } | undefined;
+  if (mat.userData.ashfoxPatches && !paintMaterials.has(mat)) {
+    threeAdapter().materialHooks.bindPaint(mat);
+    paintMaterials.add(mat);
+  }
   const mode = ud?.ashfoxBlendMode;
   if (mode !== undefined) {
     const blending = ASHFOX_VFX_BLENDING[mode];

@@ -6,7 +6,7 @@ import bevy_pbr::render::forward_io::VertexOutput;
 
 @group(3) @binding(107) var poses: texture_2d<f32>;
 @group(3) @binding(108) var<uniform> direction_scale: vec4<f32>;
-@group(3) @binding(109) var<storage, read> frames: array<vec2<f32>>;
+@group(3) @binding(109) var<storage, read> frames: array<f32>;
 
 // Each rigid vertex addresses one joint. Columns here are rows on the wire.
 fn rows(x: u32, y: u32) -> mat3x4<f32> {
@@ -20,19 +20,8 @@ fn pose(x: u32, frame: f32) -> mat3x4<f32> {
     let y = u32(frame);
     let a = rows(x, y);
     let t = fract(frame);
-    if t == 0.0 || all(a[0].xyz == vec3<f32>(0.0)) { return a; }
-    var b = rows(x, y + 1u);
-    if all(b[0].xyz == vec3<f32>(0.0)) {
-        // Keep the outgoing expression visible until the step. Its moving
-        // parent is sampled through the incoming sibling in the same panel.
-        let size = textureDimensions(poses);
-        let panel = textureLoad(poses, vec2<u32>(x, size.y - 1u), 0);
-        if panel.z != -2.0 { return a; }
-        let link = u32(dot(panel.xyw, vec3<f32>(256.,65536.,16777216.))) + y + 1u;
-        let entry = textureLoad(poses, vec2<u32>(link % size.x, link / size.x), 0);
-        if entry.z != 1.0 { return a; }
-        b = rows(3u * u32(dot(entry.xy, vec2<f32>(256.,65536.))), y + 1u);
-    }
+    if t == 0.0 { return a; }
+    let b = rows(x, y + 1u);
     return a * (1.0 - t) + b * t;
 }
 
@@ -50,9 +39,9 @@ struct Input {
 
 @vertex
 fn vertex(v: Input) -> VertexOutput {
-    let f = frames[(mesh_functions::get_tag(v.instance) & 0x7fffffffu) >> 8u];
+    let at = 3u * ((mesh_functions::get_tag(v.instance) & 0x7fffffffu) >> 8u);
     let x = v.joints.x * 3u;
-    let m = pose(x, f.x);
+    let m = pose(x, frames[at]);
     let model = mesh_functions::get_world_from_local(v.instance);
     let p = vec4<f32>(v.position, 1.);
     var out: VertexOutput;
@@ -75,7 +64,7 @@ fn vertex(v: Input) -> VertexOutput {
     out.color = v.color;
     @if(PREPASS_PIPELINE && MOTION_VECTOR_PREPASS) {
         let previous = mesh_functions::get_previous_world_from_local(v.instance);
-        out.previous_world_position = previous * vec4<f32>(p * pose(x,f.y), 1.);
+        out.previous_world_position = previous * vec4<f32>(p * pose(x,frames[at+1u]), 1.);
     }
     @if(PREPASS_PIPELINE && UNCLIPPED_DEPTH_ORTHO_EMULATION) {
         out.unclipped_depth = out.position.z;

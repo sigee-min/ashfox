@@ -23,10 +23,26 @@ export component HeroForm{
    cube band_1{at=(-2u,5u,0);size=(4u,1u,1u);surface=finish.band_1;}
    cube band_2{at=(-2u,5u,4u);size=(4u,1u,1u);surface=finish.band_2;}
    bone head{
-    cube skull{at=(-4u,1u,-11u);size=(8u,4u,5u);surface=finish.skull;}
+    cube skull{at=(-4u,1u,-11u);size=(8u,4u,5u);surface=finish.skull;
+patch gaze {
+  face = east; at = (3px, 2px); initial = neutral;
+  variant neutral { rows = [".aiia.", ".aila.", ".aiia.", ".aiia."]; }
+  variant lowered { rows = [".cccc.", ".aila.", ".aiia.", ".aiia."]; }
+  variant half { rows = [".cccc.", ".cccc.", ".aiia.", ".aiia."]; }
+  variant slit { rows = [".cccc.", ".cccc.", ".aiia.", ".cccc."]; }
+  variant shut { rows = [".cccc.", ".cccc.", ".iiii.", ".cccc."]; }
+}
+patch gaze {
+  face = west; at = (1px, 2px); initial = neutral; paired = second;
+  variant neutral { rows = [".aiia.", ".aila.", ".aiia.", ".aiia."]; }
+  variant lowered { rows = [".cccc.", ".aila.", ".aiia.", ".aiia."]; }
+  variant half { rows = [".cccc.", ".cccc.", ".aiia.", ".aiia."]; }
+  variant slit { rows = [".cccc.", ".cccc.", ".aiia.", ".cccc."]; }
+  variant shut { rows = [".cccc.", ".cccc.", ".iiii.", ".cccc."]; }
+}
+}
     cube jaw{at=(-2.5u,1u,-12u);size=(5u,1u,1u);surface=finish.jaw;}
     cube snout{at=(-3u,2u,-13u);size=(6u,2u,3u);surface=finish.snout;pivot=(0,3u,-11.5u);rotate=(-10deg,0,0);}
-    expression_slot gaze{at=(4u,2u,-10.5u);size=(3u,2u);placement=lateral_pair;neutral=finish.gaze; lowered = finish.lowered; half = finish.half; slit = finish.slit; shut = finish.shut;}
    }
    bone left_fore{
     cube left_fore_thigh{at=(-7u,1u,-5u);size=(5u,2u,3u);surface=finish.left_fore_thigh;pivot=(-4.5u,2.0u,-3.5u);rotate=(0,18deg,0);}
@@ -68,7 +84,7 @@ export component HeroForm{
 }
   settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 60; }
 skeleton=rig.Crawler;
-motions = [idle = moves.watch, climb = moves.climb];
+motions = [ambient = moves.rest_gaze, idle = moves.watch, climb = moves.climb];
 use body : HeroForm{rigging=rig.QuadrupedRig;finish=inks.hero_paint;}
 preview portrait{clip="climb";time=0.5;azimuth=36;elevation=18;}
 preview movement{kind=gif;clip="climb";}

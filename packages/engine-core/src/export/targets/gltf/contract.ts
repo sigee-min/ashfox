@@ -155,6 +155,7 @@ interface GltfNodeExtras {
     | 'vfx_burst';
   visible?: boolean;
   ashfoxTags?: string[];
+  ashfoxPatch?: { mask: number; value: number };
   ashfoxTier?: 0 | 1 | 2;
   ashfoxRole?: AshfoxRenderRole;
   ashfoxCastShadow?: boolean;
@@ -258,6 +259,12 @@ export interface GltfMaterial {
     KHR_materials_unlit?: Record<string, never>;
   };
   extras?: {
+    ashfoxPatches?: {
+      mask: number;
+      value: number;
+      rect: readonly number[];
+      offset: readonly number[];
+    }[];
     ashfoxBlendMode?: 'additive' | 'blend';
     readonly ashfoxEmissionOnly?: {
       readonly gain: number;

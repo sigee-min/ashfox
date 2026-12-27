@@ -151,7 +151,7 @@ const NODE_SPECS: Readonly<Record<string, readonly [readonly string[], readonly 
       'leaf',
     ],
   ],
-  locator: [BASE_REQUIRED, [...BASE_OPTIONAL, 'ignoreInheritedScale']],
+  locator: [BASE_REQUIRED, [...BASE_OPTIONAL, 'ignoreInheritedScale', 'patch']],
   taper: [
     [...BASE_REQUIRED, 'bounds', 'topScale', 'axis', 'inflate', 'mirror', 'faces'],
     [...BASE_OPTIONAL, 'reversed'],
@@ -227,6 +227,27 @@ const validateBoneFields = (
   }
 };
 
+const validateLocatorFields = (record: ContractRecord, path: string, context: ContractContext) => {
+  if (hasOwn(record, 'patch')) {
+    const base = `${path}.patch`;
+    const patch = closedRecord(
+      record.patch,
+      base,
+      ['slot', 'key', 'second', 'texture', 'rect', 'offset'],
+      [],
+      context,
+    );
+    if (patch) {
+      for (const k of ['slot', 'key', 'texture']) expectString(patch[k], base + '.' + k, context);
+      expectBoolean(patch.second, base + '.second', context);
+      expectNumericTuple(patch.rect, 4, base + '.rect', context);
+      expectNumericTuple(patch.offset, 2, base + '.offset', context);
+    }
+  }
+  if (hasOwn(record, 'ignoreInheritedScale'))
+    expectBoolean(record.ignoreInheritedScale, `${path}.ignoreInheritedScale`, context);
+};
+
 const validateSceneNode = (value: unknown, path: string, context: ContractContext): void => {
   if (!isClosedContractRecord(value)) {
     reject(context, path, `${path} must be a scene node object.`);
@@ -288,8 +309,7 @@ const validateSceneNode = (value: unknown, path: string, context: ContractContex
   if (kind === 'bone') {
     validateBoneFields(record, path, context);
   } else if (kind === 'locator') {
-    if (hasOwn(record, 'ignoreInheritedScale'))
-      expectBoolean(record.ignoreInheritedScale, `${path}.ignoreInheritedScale`, context);
+    validateLocatorFields(record, path, context);
   } else if (kind === 'cube') {
     validateCubeNode(record, path, context);
   } else if (kind === 'taper') {

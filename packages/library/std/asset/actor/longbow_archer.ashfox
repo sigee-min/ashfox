@@ -34,13 +34,13 @@ model longbow_archer {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [
+  motions = [ambient = human.rest_lids,
     walk = travel.biped_walk,
     bow_idle = bow.biped_bow_idle,
     draw = bow.biped_bow_draw,
     aim_hold = bow.biped_bow_aim_hold,
     release = bow.biped_bow_release
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
   use item : Equipment { frame = rig.BipedRig; skin = Gear; }
 }

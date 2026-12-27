@@ -9,7 +9,7 @@ model invoker {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [
+  motions = [ambient = human.rest_lids,
     idle = travel.biped_idle,
     walk = travel.biped_walk,
     windup = magic.windup,
@@ -20,5 +20,5 @@ model invoker {
     buff = support.buff,
     summon = support.summon
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
 }

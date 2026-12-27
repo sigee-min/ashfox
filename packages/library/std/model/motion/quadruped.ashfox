@@ -93,7 +93,6 @@ track tail_base.rotation{key 0s=(-4deg,-9deg,0)smooth;key 0.85s=(-4deg,9deg,0)sm
 track tail_mid.rotation{key 0s=(-2deg,-4.5deg,0)smooth;key 0.2s=(-2deg,-6deg,0)smooth;key 1.05s=(-2deg,6deg,0)smooth;key 2s=(-2deg,-4.5deg,0)smooth;}
 track tail_tip.rotation{key 0s=(-1deg,-2deg,0)smooth;key 0.38s=(-1deg,-3.6deg,0)smooth;key 1.23s=(-1deg,3.6deg,0)smooth;key 2s=(-1deg,-2deg,0)smooth;}
 secondary tail_chain : chain{stiffness=20;damping=0.44;gravity=0.14;}
-expression face{at 0s=neutral;at 1.18s..1.30s=blink;}
 }
 export motion quad_sit : quad.QuadrupedRig{ purpose = action;
 duration=1.2s;
@@ -114,7 +113,6 @@ track back_left_paw.rotation{key 0s=(0,0,0)smooth;key 0.38s=(38deg,0,0)smooth;}
 }
 track tail_base.rotation{key 0s=(0,0,0)smooth;key 0.55s=(-20deg,10deg,0)smooth;key 1.2s=(-20deg,14deg,0)smooth;}
 secondary tail_chain : chain{stiffness=16;damping=0.40;gravity=0.18;}
-expression face{at 0s=neutral;at 0.82s..0.94s=blink;}
 }
 export motion quad_rest : quad.QuadrupedRig{ purpose = action;
 duration=1.4s;
@@ -135,7 +133,6 @@ track back_left_paw.rotation{key 0s=(0,0,0)smooth;key 0.48s=(90deg,0,0)smooth;}
 }
 track tail_base.rotation{key 0s=(0,0,0)smooth;key 0.8s=(12deg,18deg,0)smooth;}
 secondary tail_chain : chain{stiffness=14;damping=0.42;gravity=0.22;}
-expression face{at 0s=neutral;at 0.96s..1.08s=blink;}
 }
   export motion quad_pounce : quad.QuadrupedRig {
     purpose = action;

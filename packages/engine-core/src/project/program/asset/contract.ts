@@ -202,7 +202,21 @@ export interface AssetGeometrySurfaceBind {
   readonly span: SourceSpan;
 }
 
+export interface AssetFacePatch {
+  readonly second?: boolean;
+  readonly id: string;
+  readonly face: string;
+  readonly at: ProgramExpr;
+  readonly initial: string;
+  readonly frames: readonly {
+    readonly key: string;
+    readonly rows: readonly string[];
+  }[];
+  readonly span: SourceSpan;
+}
+
 export interface AssetGeometryBlock {
+  readonly patches?: readonly AssetFacePatch[];
   readonly kind: 'geometry-block';
   readonly keyword: keyof typeof import('./geometryKinds').geometryKinds;
   readonly id: string;

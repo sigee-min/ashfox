@@ -1,5 +1,5 @@
 import { GAME_WIRE_LIMITS } from '../../../../../../library/sdk/spec/gameNested';
-import type { AnimationClip } from '../../../../model';
+import type { AnimationClip, ProjectDocument } from '../../../../model';
 import { ProjectExportError } from '../../../contract';
 
 export const TEXELS_PER_BONE = GAME_WIRE_LIMITS.crowdBatTexelsPerBone;
@@ -24,7 +24,6 @@ export interface CrowdBatLayout {
   readonly fps: number;
   readonly width: number;
   readonly height: number;
-  readonly affineRows: number;
   readonly byteLength: number;
   readonly clips: readonly CrowdBatClipRows[];
 }
@@ -55,7 +54,7 @@ export const planCrowdBatLayout = (
   clips: readonly AnimationClip[],
   fps: number,
   boneCount: number,
-  panelCount = 0,
+  nodes: ProjectDocument['scene']['nodes'],
 ): CrowdBatLayout => {
   const width = boneCount * TEXELS_PER_BONE;
   if (width > MAX_CROWD_BAT_AXIS_TEXELS) {
@@ -66,13 +65,16 @@ export const planCrowdBatLayout = (
     });
   }
   const rowBytes = width * BYTES_PER_RGBA16F;
-  // Each panel needs one lookup texel per frame plus a shared directory row.
-  const capacity = Math.min(MAX_CROWD_BAT_AXIS_TEXELS, Math.floor(MAX_CROWD_BAT_BYTES / rowBytes));
-  const maxRows = Math.floor(((capacity - Number(panelCount > 0)) * width) / (width + panelCount));
+  const maxRows = Math.min(MAX_CROWD_BAT_AXIS_TEXELS, Math.floor(MAX_CROWD_BAT_BYTES / rowBytes));
   const rows: CrowdBatClipRows[] = [];
   let height = 0;
   for (const [id, clip] of clips.entries()) {
-    const frameCount = computeClipFrameCount(clip.durationSeconds, fps);
+    // Selection-only actions use the bind pose for their entire duration.
+    const rigid = Object.values(clip.channels).every((ch) => {
+      const n = nodes[ch.targetNodeId];
+      return n?.kind === 'locator' && n.patch;
+    });
+    const frameCount = rigid ? 1 : computeClipFrameCount(clip.durationSeconds, fps);
     // Negated so a non-finite frame count is rejected too.
     if (!(frameCount <= maxRows - height)) {
       rejectLayout({
@@ -87,14 +89,11 @@ export const planCrowdBatLayout = (
     rows.push({ clip, id, startRow: height, frameCount });
     height += frameCount;
   }
-  const affineRows = height;
-  if (panelCount) height += Math.ceil((height * panelCount) / width) + 1;
   return {
     boneCount,
     fps,
     width,
     height,
-    affineRows,
     byteLength: height * rowBytes,
     clips: rows,
   };

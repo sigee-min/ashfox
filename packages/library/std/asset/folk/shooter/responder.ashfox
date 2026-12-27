@@ -11,7 +11,7 @@ model responder {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [
+  motions = [ambient = human.rest_lids,
     pull_pin = throwing.pull_pin,
     hold = throwing.hold,
     throw = throwing.throw,
@@ -22,5 +22,5 @@ model responder {
     lunge = step.lunge,
     hit_torso = impact.hit_torso
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
 }

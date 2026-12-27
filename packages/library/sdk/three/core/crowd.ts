@@ -1,5 +1,9 @@
 import {
   createCrowdLayer,
+  bindPaintTracks,
+  ambientLayer,
+  stepAmbient,
+  paintWord,
   prepareCrowdLayer,
   detachCrowdLayer,
   stepCrowdLayer,
@@ -132,7 +136,6 @@ function createCrowdShadowMaterials(
   return [depth, distance];
 }
 
-// Cut-out face decals keep their authored colour so expressions and skin never tint.
 const isCutout = (surface: THREE.Material): boolean => surface.alphaTest > 0;
 
 // Three r185 shares one custom shadow material across every group of a mesh and only
@@ -197,6 +200,7 @@ class CrowdInstances {
     private readonly capacity: number,
     private readonly binding: CrowdSkinBinding,
     private readonly frame: THREE.InstancedBufferAttribute,
+    private readonly paint?: THREE.InstancedBufferAttribute,
   ) {}
 
   add(mesh: THREE.Mesh, offset: THREE.Matrix4, name: string, root: THREE.Group): void {
@@ -206,6 +210,7 @@ class CrowdInstances {
     const parts: THREE.InstancedMesh[] = [];
     for (const { geometry, materials } of partitionCrowdMesh(mesh, this.binding, hasSkin)) {
       geometry.setAttribute('aBatFrame', this.frame);
+      if (this.paint) geometry.setAttribute('aPaint', this.paint);
       const surface = materials[0]!;
       const material = Array.isArray(mesh.material) ? materials : surface;
       this.materials.push(...materials);
@@ -308,6 +313,7 @@ interface CrowdMember {
   vPos: THREE.Vector3;
   vDir: THREE.Vector3;
   slot: ReturnType<typeof createCrowdLayer>;
+  ambient?: ReturnType<typeof ambientLayer>;
   seed: number;
   locked: boolean;
   actor?: AshfoxActor;
@@ -379,6 +385,7 @@ class BatCrowd implements AshfoxCrowdHandle {
   private readonly instances: CrowdInstances;
   private readonly binding: CrowdSkinBinding;
   private readonly frame: THREE.InstancedBufferAttribute;
+  private readonly paint?: THREE.InstancedBufferAttribute;
   private readonly members: (CrowdMember | undefined)[] = [];
   private readonly actions: Map<string, THREE.AnimationClip>;
   private readonly anchors = new Map<string, CrowdAnchor>();
@@ -421,7 +428,12 @@ class BatCrowd implements AshfoxCrowdHandle {
       new Float32Array(capacity).fill(-1),
       1,
     ).setUsage(THREE.DynamicDrawUsage);
-    this.instances = new CrowdInstances(capacity, binding, this.frame);
+    if (bindPaintTracks(template.scene, template.animations)) {
+      this.paint = new THREE.InstancedBufferAttribute(new Uint32Array(capacity), 1).setUsage(
+        THREE.DynamicDrawUsage,
+      );
+    }
+    this.instances = new CrowdInstances(capacity, binding, this.frame, this.paint);
     this.meshes = this.instances.meshes;
     this.root.name = id + '_crowd';
     template.scene.updateMatrixWorld(true);
@@ -463,6 +475,8 @@ class BatCrowd implements AshfoxCrowdHandle {
     for (let i = 0; i < capacity; i++) {
       this.setMatrix(i, identity);
       if (name !== undefined) this.play(i, name);
+      else if (this.paint && this.actions.has('ambient'))
+        this.member(i).ambient = ambientLayer(this.actions, i + 1);
     }
     this.commit();
     // Three uploads the full buffer at creation without clearing queued ranges.
@@ -533,6 +547,15 @@ class BatCrowd implements AshfoxCrowdHandle {
 
   private sample(index: number, member: CrowdMember, interrupt = false) {
     const { slot, actor, root } = member;
+    if (this.paint && !actor) {
+      const word = paintWord(slot, member.ambient);
+      if (word !== this.paint.getX(index)) {
+        this.paint.setX(index, word);
+        queueCrowdSlot(this.paint, index);
+        this.paint.needsUpdate = true;
+      }
+    }
+    if (!slot.clipName) return;
     const clip = this.clips.get(slot.clipName!)!;
     const frame =
       clip.startRow + (clip.frameCount - 1) * (slot.duration ? slot.time / slot.duration : 0);
@@ -615,7 +638,7 @@ class BatCrowd implements AshfoxCrowdHandle {
       member.slot.duration,
     );
     this.mount(index, member, actor);
-    apply(member.slot);
+    apply(member.slot, member.ambient);
     this.commit();
     return actor;
   }
@@ -709,6 +732,7 @@ class BatCrowd implements AshfoxCrowdHandle {
     const slot = member.slot;
     this.stop(index, member);
     if (member.actor) detachCrowdLayer(member.actor);
+    if (!member.generation) member.ambient = ambientLayer(this.actions, opts?.seed ?? index + 1);
     member.seed = seed;
     member.locked = locked;
     Object.assign(slot, {
@@ -726,7 +750,7 @@ class BatCrowd implements AshfoxCrowdHandle {
       curve,
       travel: opts?.travel,
     });
-    if (prepared) prepared.apply(slot);
+    if (prepared) prepared.apply(slot, member.ambient);
     else this.bindTargets(member);
     this.sample(index, member);
     deliverCrowdLayer(member, slot, 'start');
@@ -761,7 +785,12 @@ class BatCrowd implements AshfoxCrowdHandle {
       this.root.updateWorldMatrix(true, false);
       for (let i = 0; i < this.members.length; i++) {
         const member = this.members[i];
-        if (!member?.slot.clipName) continue;
+        if (!member) continue;
+        if (member.ambient) stepAmbient(member.ambient, dt);
+        if (!member.slot.clipName) {
+          if (member.ambient) this.sample(i, member);
+          continue;
+        }
         stepCrowdLayer(member.slot, dt, this.scratch, member.actor);
         this.sample(i, member);
         if (member.slot.queued) deliverCrowdLayer(member, member.slot, 'advance');

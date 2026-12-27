@@ -10,12 +10,12 @@ model lurker {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.GoblinBipedSkeleton;
-  motions = [
+  motions = [ambient = human.rest_lids,
     walk = gait.biped_walk,
     skulk = move.skulk,
     sprint_frenzy = move.sprint_frenzy,
     hit_head = impact.hit_head,
     death_back = life.biped_death_back
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
 }

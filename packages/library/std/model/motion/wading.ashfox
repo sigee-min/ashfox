@@ -5,9 +5,6 @@ module wading {
 
   export motion fish : rig.WingedRig { purpose = action;
     duration = 2s; fps = 24; loop = loop;
-    expression gaze {
-      at 0.56s..0.598s = shut via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0.009s;
-    }
     track tail.rotation {
       key 0s = (0deg, 0deg, 0deg) linear;
       key 0.5s = (8deg, 0deg, 0deg) linear;
@@ -55,9 +52,6 @@ module wading {
   export motion watch : rig.WingedRig {
     purpose = rest;
     duration = 3s; fps = 24; loop = loop;
-    expression gaze {
-      at 1.28s..1.315s = shut via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0.009s;
-    }
     track tail.rotation {
       key 0s = (0deg, 0deg, 0deg) linear;
       key 1.5s = (3deg, 0deg, 0deg) linear;
@@ -87,6 +81,15 @@ module wading {
       key 0s = (0deg, 0deg, 0deg) linear;
       key 1.5s = (2deg, 0deg, 0deg) linear;
       key 3s = (0deg, 0deg, 0deg) linear;
+    }
+  }
+  export motion rest_gaze : rig.WingedRig {
+    purpose = action; loop = loop; duration = 13s; fps = 20;
+    expression gaze {
+      at 2.14s..2.20s = shut via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0.009s;
+      at 5.89s..5.95s = shut via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0.009s;
+      at 6.31s..6.37s = shut via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0.009s;
+      at 10.74s..10.80s = shut via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0.009s;
     }
   }
 }

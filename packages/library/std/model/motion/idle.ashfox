@@ -69,9 +69,5 @@ key 2.28s=(-0.6deg,-3deg,0)catmullrom;
 key 2.4s=(-0.6deg,-2.8deg,0)catmullrom;
 }
 secondary tail_chain : chain{stiffness=22;damping=0.46;gravity=0.12;}
-expression face{
-at 0s=neutral;
-at 1.56s..1.68s=blink;
-}
 }
 }

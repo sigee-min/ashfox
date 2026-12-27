@@ -8,7 +8,6 @@ import type {
   AssetQualifiedName,
   AssetValueType,
 } from '../../../../project/program/asset/contract';
-import { isSlotField } from '../../../../project/program/asset/geometryKinds';
 import type { ProgramExpr } from '../../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../../project/source/contract';
 import type { WorkspaceCompilationFile } from '../../../../project/workspace/closure';
@@ -568,7 +567,6 @@ const transformDesignValue = <T>(
   input: T,
   depth = 0,
   scope?: unknown,
-  skipSlot = false,
 ): T => {
   if (++state.nodes > ASSET_BUDGET.treeNodes * 16 || depth > 128)
     designLimit(
@@ -582,15 +580,7 @@ const transformDesignValue = <T>(
     let out: unknown[] | null = null;
     for (let i = 0; i < input.length; i += 1) {
       const item = input[i];
-      if (
-        isFillToneProperty(scope, item) ||
-        (skipSlot &&
-          item !== null &&
-          typeof item === 'object' &&
-          (item as { kind?: unknown }).kind === 'geometry-property' &&
-          !isSlotField(String((item as { name?: unknown }).name)))
-      )
-        continue;
+      if (isFillToneProperty(scope, item)) continue;
       const next = transformDesignValue(state, ownerState, item, depth + 1);
       if (next !== item) {
         out ??= input.slice();
@@ -605,14 +595,10 @@ const transformDesignValue = <T>(
   }
   const rec = input as Record<string, unknown>;
   let out: Record<string, unknown> | null = null;
-  const isSlot = rec.kind === 'geometry-block' && rec.keyword === 'expression_slot';
   for (const key of Object.keys(rec)) {
     if (key === 'span') continue;
     const value = rec[key];
-    const next =
-      isSlot && key === 'statements' && Array.isArray(value)
-        ? transformDesignValue(state, ownerState, value, depth, undefined, true)
-        : transformDesignValue(state, ownerState, value, depth + 1, rec.kind);
+    const next = transformDesignValue(state, ownerState, value, depth + 1, rec.kind);
     if (next === value) continue;
     out ??= { ...rec };
     out[key] = next;

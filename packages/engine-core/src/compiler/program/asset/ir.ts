@@ -19,6 +19,7 @@ import type { MotionPurpose } from '../../../model/motion';
 import type { Transform } from '../../../model/scene';
 import { canonicalQuaternionFromEuler } from '../../../model/transform';
 import type {
+  AssetFacePatch,
   AssetDeclaration,
   AssetDiagnostic,
   AssetMotionChannel,
@@ -534,16 +535,9 @@ export type TypedSocketBinding = Readonly<{
   span: SourceSpan;
 }>;
 export type GeometryNodeKind =
-  | 'bone'
-  | 'cube'
-  | 'plane'
-  | 'taper'
-  | 'wedge'
-  | 'cylinder'
-  | 'expression_slot'
-  | 'locator'
-  | 'face';
+  'bone' | 'cube' | 'plane' | 'taper' | 'wedge' | 'cylinder' | 'locator' | 'face';
 export type TypedGeometryBlock = Readonly<{
+  patches?: readonly AssetFacePatch[];
   kind: 'typed-geometry-block';
   keyword: GeometryNodeKind;
   id: string;
@@ -567,15 +561,8 @@ export type TypedGeometryStatement =
   | Readonly<{ kind: 'typed-geometry-mirror'; targetId: string; span: SourceSpan }>
   | Readonly<{
       kind: 'typed-geometry-option';
-      name: 'axis' | 'slope' | 'placement';
+      name: 'axis' | 'slope';
       value: string;
-      span: SourceSpan;
-    }>
-  | Readonly<{
-      kind: 'typed-geometry-expr-variant';
-      variant: string;
-      surfacePort: string;
-      chart: string;
       span: SourceSpan;
     }>
   | TypedGeometryBlock;
@@ -762,12 +749,8 @@ export type InstantiatedGeometrySurface = Readonly<{
   surface: AssetSymbolId;
   span: SourceSpan;
 }>;
-export type InstantiatedExpressionVariant = Readonly<{
-  variant: string;
-  surface: InstantiatedGeometrySurface;
-  span: SourceSpan;
-}>;
 export type InstantiatedGeometryNode = Readonly<{
+  patches?: readonly AssetFacePatch[];
   kind: GeometryNodeKind;
   id: string;
   attachmentBoneId: string | null;
@@ -777,8 +760,6 @@ export type InstantiatedGeometryNode = Readonly<{
   uvMirrorX?: boolean;
   axis?: 'x' | 'y' | 'z';
   slope?: 'north' | 'south' | 'east' | 'west';
-  placement?: 'front' | 'lateral_pair' | 'corner_wrap';
-  expressionVariants?: readonly InstantiatedExpressionVariant[];
   sourcePath: string;
   span: SourceSpan;
 }>;

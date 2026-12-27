@@ -18,6 +18,7 @@ import type {
 } from '../contract';
 
 export interface GltfSceneCompileOptions {
+  materials?: readonly import('../contract').GltfMaterial[];
   readonly leaves?: ReadonlySet<string>;
   readonly owners?: import('../contract').GltfBuildOptions['owners'];
   writer: GltfBinaryWriter;

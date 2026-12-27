@@ -38,7 +38,7 @@ export {
 } from './scene';
 export { FACE_UV_WEIGHTS, cubeFaceCorners } from './faceTexel';
 export { buildPrimitivePolygons, evalPolygonFaceUvs, primitiveLocalVertices } from './primitives';
-export { expressionSlotPlacement, isExpressionVariantNode } from './expression';
+export { isExpressionVariantNode } from './expression';
 export {
   PBR_OCCLUSION_STRENGTH,
   isSealedCanonicalTextureRaster,

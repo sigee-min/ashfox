@@ -8,12 +8,12 @@ model outrider {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.GoblinBipedSkeleton;
-  motions = [
+  motions = [ambient = human.rest_lids,
     walk = move.biped_walk,
     sprint = move.biped_sprint,
     strafe_left = move.biped_strafe_left,
     hit_arm = impact.hit_arm,
     hit_head = impact.hit_head
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
 }

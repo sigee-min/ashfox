@@ -10,7 +10,7 @@ import {
 import { MOTION_PURPOSES, CUE_SEMANTICS } from '../../../../../library/sdk/language/motion';
 import { TRANSFORM_CHANNELS } from '../../../model/motion';
 import { ASSET_VALUE_TYPES, ASSET_CURVES } from '../asset/baseTypes';
-import { geometryKinds, isSlotVariant } from '../asset/geometryKinds';
+import { geometryKinds } from '../asset/geometryKinds';
 import type { DeclSchema, FieldType } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
 import {
@@ -115,7 +115,6 @@ export const geometrySchemas = deepFreeze(
             : {}),
         },
         'model',
-        role === 'slot' ? isSlotVariant : closed,
       ),
     ]),
   ),

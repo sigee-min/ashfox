@@ -17,9 +17,25 @@ export component HeroForm{
  geometry{
   bone root{
    cube keel{at=(-2u,0,-5u);size=(4u,2u,12u);surface=finish.keel;}
-   cube mantle{at=(-5u,2u,-9u);size=(10u,3u,17u);surface=finish.mantle;}
+   cube mantle{at=(-5u,2u,-9u);size=(10u,3u,17u);surface=finish.mantle;
+patch gaze {
+  face = east; at = (28px, 1px); initial = neutral;
+  variant neutral { rows = [".tttt.", ".iili.", ".iiii.", ".tttt."]; }
+  variant lowered { rows = [".cccc.", ".iili.", ".iiii.", ".tttt."]; }
+  variant half { rows = [".cccc.", ".iili.", ".iiii.", ".cccc."]; }
+  variant slit { rows = [".cccc.", ".cccc.", ".iiii.", ".cccc."]; }
+  variant shut { rows = [".cccc.", ".cccc.", ".ssss.", ".cccc."]; }
+}
+patch gaze {
+  face = west; at = (0px, 1px); initial = neutral; paired = second;
+  variant neutral { rows = [".tttt.", ".iili.", ".iiii.", ".tttt."]; }
+  variant lowered { rows = [".cccc.", ".iili.", ".iiii.", ".tttt."]; }
+  variant half { rows = [".cccc.", ".iili.", ".iiii.", ".cccc."]; }
+  variant slit { rows = [".cccc.", ".cccc.", ".iiii.", ".cccc."]; }
+  variant shut { rows = [".cccc.", ".cccc.", ".ssss.", ".cccc."]; }
+}
+}
    cube ridge{at=(-3u,5u,-4u);size=(6u,1u,9u);surface=finish.ridge;}
-   expression_slot gaze{at=(5u,2.5u,-9u);size=(3u,2u);placement=lateral_pair;neutral=finish.gaze; lowered = finish.lowered; half = finish.half; slit = finish.slit; shut = finish.shut;}
    cube lobe{at=(-4.5u,1u,-12u);size=(2u,2u,6u);surface=finish.lobe;mirror_x=other_lobe;pivot=(-3.5u,2.0u,-9.0u);rotate=(15deg,0,0);}
    cube gill{at=(-3u,0.5u,-4u);size=(1u,1u,4u);surface=finish.gill;mirror_x=other_gill;}
    bone port{
@@ -53,7 +69,7 @@ export component HeroForm{
 }
   settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 60; }
 skeleton=rig.Fin;
-motions = [idle = moves.hover, glide = moves.fin_glide];
+motions = [ambient = moves.rest_gaze, idle = moves.hover, glide = moves.fin_glide];
 use body : HeroForm{rigging=rig.WingedRig;finish=inks.hero_paint;}
 preview portrait{clip="glide";time=0.5;azimuth=36;elevation=18;}
 preview movement{kind=gif;clip="glide";}

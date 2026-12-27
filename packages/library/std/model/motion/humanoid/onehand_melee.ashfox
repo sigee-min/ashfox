@@ -1,7 +1,7 @@
 ashfox 1
 module onehand_melee {
   import "std/model/rig/biped" as biped;
-  import "std/model/face/expressions" as lids;
+
 
   export motion onehand_idle : biped.BipedRig {
     purpose = aim_rest;
@@ -38,10 +38,6 @@ module onehand_melee {
       at 0s pose guard_rest smooth;
       at 1.08s pose guard_inhale ease_in_out;
       at 2.0s pose guard_rest smooth;
-    }
-    expression face {
-      at 0s = neutral;
-      at 1.38s..1.48s = blink via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
     }
   }
 

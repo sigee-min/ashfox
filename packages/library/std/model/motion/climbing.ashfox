@@ -5,9 +5,6 @@ module climbing {
 
   export motion climb : rig.QuadrupedRig { purpose = action;
    duration=2s;fps=24;loop=loop;
-   expression gaze {
-     at 1.37s..1.42s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.014s;
-   }
    track head.rotation{
     key 0s=(0,0,0)linear;
     key 0.5s=(8deg,14deg,0)linear;
@@ -62,10 +59,6 @@ module climbing {
   export motion watch : rig.QuadrupedRig {
    purpose=rest;
    duration=3s;fps=24;loop=loop;
-   expression gaze {
-     at 0.84s..0.887s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.014s;
-     at 1.27s..1.304s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.014s;
-   }
    track head.rotation{
     key 0s=(0,0,0)linear;
     key 1.5s=(3deg,5deg,0)linear;
@@ -101,5 +94,14 @@ module climbing {
     key 1.5s=(0,-8deg,0)linear;
     key 3s=(0,0,0)linear;
    }
+  }
+  export motion rest_gaze : rig.QuadrupedRig {
+    purpose = action; loop = loop; duration = 13s; fps = 20;
+    expression gaze {
+      at 2.14s..2.20s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.014s;
+      at 5.89s..5.95s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.014s;
+      at 6.31s..6.37s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.014s;
+      at 10.74s..10.80s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.014s;
+    }
   }
 }

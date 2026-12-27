@@ -8,11 +8,11 @@ model drifter {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [
+  motions = [ambient = human.rest_lids,
     shamble = move.shamble,
     skulk = move.skulk,
     sprint_frenzy = move.sprint_frenzy,
     crawl = low.crawl
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
 }

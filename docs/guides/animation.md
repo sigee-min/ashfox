@@ -167,15 +167,17 @@ A `gait` layer maps its roles to rig joints with `pelvis`, `torso`, `thigh_l`,
 `shin_l`, `thigh_r`, `shin_r`, `arm_l`, `arm_r` (`= none` disables one) and its
 feet to rig `ik_limb`s with `foot_l` / `foot_r`. Cue times must lie within the
 clip, with `start..end` ranges in order. Use `layer` blocks,
-named `pose` / `at <t> pose <name>` keys, facial `expression <slot> { at 0.00s = neutral; at 1.45s..1.49s = shut via (lowered, half, slit) close 0.084s reopen 0.156s stagger 0.009s; }` swaps (backed by `expression_slot` in geometry, zero extra draw calls), combat timing ops (`squash`, `smear`,
+named `pose` / `at <t> pose <name>` keys, facial `expression <slot> { at 0.00s = neutral; at 1.45s..1.49s = shut via (lowered, half, slit) close 0.084s reopen 0.156s stagger 0.009s; }` swaps (bound to a cube `patch`, zero extra draw calls), combat timing ops (`squash`, `smear`,
 `hitstop`, `recoil`), and timeline `cue` events (`sound`, `vfx`, `event`) baked
 into `gltf.animations[i].extras.ashfoxCues`. Bedrock and GeckoLib exports lower
 `sound` and `vfx` cues to `sound_effects` and `particle_effects`; `event` cues
 and cue anchors they cannot carry are reported as export adaptations.
 
-For a blink, bind all five same-size charts to the slot. Keep the pupil at the same texels. Paint the upper lid down one row, then two, then bring the lower lid up one row. Finish with a seam across the covered iris. The `lid_row`, `lid_half` and `lid_contact` stamps in `std/model/face/expressions` cover a four-pixel iris. Import the module as `lids` to use `lids.QuickLids.close` and `lids.QuickLids.reopen`, or use `SoftLids` for slower travel.
+Bind a motion as `ambient` to play its patch tracks automatically. Each instance starts at a different phase. An explicit clip selects its own variants while it owns the slot. The ambient motion keeps advancing and resumes at its current phase. Omit the binding to disable automatic changes. Standard bodies use `rest_lids` from their anatomy module. Override that motion to change the intervals.
 
-List intermediate variants in closing order after `via`. The range specifies full contact. Travel starts `close` seconds before contact and ends `reopen` seconds after it, reversing the sequence with cosine easing. Use positive travel times and a nonnegative `stagger` to delay the second panel of a pair. Use `0s` for a frontal panel. Each sweep including the delay must fit inside the clip without overlapping other entries. Leave open time around the loop join. Vary the gaps between contact ranges for irregular rests. A plain entry without `via` still selects a discrete expression. See the [gecko double blink](../showcase/assets/models/climbing_gecko.ashfox).
+For a blink, keep the pupil at the same texels across equal-size variants. Lower the upper lid one row at a time and close with a seam. Import `std/model/face/expressions` as `lids` for `lids.QuickLids.close` and `lids.QuickLids.reopen`, or use `SoftLids` for slower travel.
+
+List intermediate variants in closing order after `via`. The range specifies full contact. Travel starts `close` seconds before contact and ends `reopen` seconds after it, reversing the sequence with cosine easing. Use positive travel times and a nonnegative `stagger` to delay the second patch of a pair. Use `0s` for a frontal patch. Each sweep including the delay must fit inside the clip without overlapping other entries. Leave open time around the loop join. Vary the gaps between contact ranges for irregular rests. A plain entry without `via` still selects a discrete expression. See the [gecko double blink](../showcase/assets/models/climbing_gecko.ashfox).
 
 Within a motion, put all `at` entries for a slot in one `expression` block. A second block for the same slot fails compilation even when the time ranges are disjoint.
 
@@ -620,13 +622,13 @@ With empty hands, run `pickup` on full and collect on `take`. Play `interact_use
 
 Use the file stems under `std/asset/folk/shooter/` as game pack IDs. Select a row and include both entries. The character owns the action clock. The item moves its mechanism on the same input. The host owns ammunition, cadence, projectiles, collision and treatment.
 
-| Character and item | Host input and expected results |
-| --- | --- |
-| `ranger` with `kestrel` pistol or `osprey` rifle | Start `fire` from `ads` or `hip_fire` from `hip_ready`. Start `cycle` on the item. Expect `muzzle` on frame 1 and `eject` at the item's `port` on frame 2. Play `reload` then `chamber` on both for an empty change. |
-| `breacher` with `breaker` pump shotgun | Fire once, then `pump` on both. Expect `eject` on frame 9 and `chambered` on 14. Play `insert_shell` once per accepted input. Expect one `shell` at frame 12. Stop after the current round or cancel before seating it. |
-| `marksman` with `spire` precision rifle | Fire once, then play `bolt_cycle` on both. Expect `eject` on frame 13 and `chambered` on 20. Use `reload` for a magazine change. |
-| `responder` with `signal_charge` | Set the item's root Y to −1.5/16 m in the hand. Play `pull_pin` until `pin`, finish the reach and loop `hold`. On button up start `throw` over `lunge`. Detach at `release` on frame 11 and spawn the projectile at `main_hand`. |
-| Empty-handed `responder` or shorter `sapper` | Play `self_care` or face a nearby ally and play `aid_ally`. Check the target again on `care` at frame 21 or 24 respectively. Return to movement. |
+| Character and item                               | Host input and expected results                                                                                                                                                                                                  |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ranger` with `kestrel` pistol or `osprey` rifle | Start `fire` from `ads` or `hip_fire` from `hip_ready`. Start `cycle` on the item. Expect `muzzle` on frame 1 and `eject` at the item's `port` on frame 2. Play `reload` then `chamber` on both for an empty change.             |
+| `breacher` with `breaker` pump shotgun           | Fire once, then `pump` on both. Expect `eject` on frame 9 and `chambered` on 14. Play `insert_shell` once per accepted input. Expect one `shell` at frame 12. Stop after the current round or cancel before seating it.          |
+| `marksman` with `spire` precision rifle          | Fire once, then play `bolt_cycle` on both. Expect `eject` on frame 13 and `chambered` on 20. Use `reload` for a magazine change.                                                                                                 |
+| `responder` with `signal_charge`                 | Set the item's root Y to −1.5/16 m in the hand. Play `pull_pin` until `pin`, finish the reach and loop `hold`. On button up start `throw` over `lunge`. Detach at `release` on frame 11 and spawn the projectile at `main_hand`. |
+| Empty-handed `responder` or shorter `sapper`     | Play `self_care` or face a nearby ally and play `aid_ally`. Check the target again on `care` at frame 21 or 24 respectively. Return to movement.                                                                                 |
 
 The following Three.js example starts a moving reload. Run `runtime.update(dt, camera)` once per frame. Keep the off hand free. Listen on the weapon for self-loading ejection and on the actor for manual ejection. Include the sound assets for the selected cues in your pack.
 
@@ -693,12 +695,12 @@ surface and component declarations.
 
 Choose entries under `std/asset/creature/` and use the filename stems as game pack IDs. Each model binds its selection in `motions`. The joints come from the family rig. No external equipment is needed.
 
-| Model | Input and response |
-| --- | --- |
-| `gastropod/snail`, `gastropod/slug` | Loop `crawl` on base and `explore` on upper. Replace exploration with `flinch` to fold the feelers. Only the snail carries a shell for `ram`, `withdraw` and `emerge`. |
-| `arthropod/scorpion`, `arthropod/spider` | Start in `guard`. Choose `walk`, `turn` or lateral `scuttle`. Play `bite` on upper over the stepping base. Use full for `lunge` and the scorpion’s tail `sting`. |
-| `serpentine/snake`, `serpentine/worm` | Switch between `watch` and `crawl`. Stop to `strike`. The snake also curls into `coil` and returns with `extend`. The worm binds four trunk rings and the snake binds six. |
-| `serpentine/tentacle` | Start in `watch`. Keep the holdfast fixed for `sweep`. Pair `coil` with `extend`. The tentacle has no traveling crawl or biting jaw. |
+| Model                                    | Input and response                                                                                                                                                         |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `gastropod/snail`, `gastropod/slug`      | Loop `crawl` on base and `explore` on upper. Replace exploration with `flinch` to fold the feelers. Only the snail carries a shell for `ram`, `withdraw` and `emerge`.     |
+| `arthropod/scorpion`, `arthropod/spider` | Start in `guard`. Choose `walk`, `turn` or lateral `scuttle`. Play `bite` on upper over the stepping base. Use full for `lunge` and the scorpion’s tail `sting`.           |
+| `serpentine/snake`, `serpentine/worm`    | Switch between `watch` and `crawl`. Stop to `strike`. The snake also curls into `coil` and returns with `extend`. The worm binds four trunk rings and the snake binds six. |
+| `serpentine/tentacle`                    | Start in `watch`. Keep the holdfast fixed for `sweep`. Pair `coil` with `extend`. The tentacle has no traveling crawl or biting jaw.                                       |
 
 Run this Three.js example with a manually stepped runtime and world. In a game let the runtime advance each actor once per frame. The example extracts the 7u forward leap for `strike` on level ground.
 
@@ -738,14 +740,14 @@ for (let i = 0; i < 120; i++) snake.update(1 / 120);
 
 Expect `sheltered` at 0.60 s, then `exposed` at 0.60 s of emergence. Hold the withdrawn pose until you start emergence. Likewise wait for `coiled` before extending and `extended` before striking. Both state changes take one second. Attack times below are seconds from each start. Read the posed anchor on the impact cue. Stop or replace an attack during the `recover` cancel window, or let it return to rest. Clear active contacts on close, including a forced stop.
 
-| Attack | Hit window | Impact | Cancel window |
-| --- | --- | --- | --- |
-| `ram` | 0.55–0.68 | `mouth` 0.60 | 0.80–1.00 |
-| `bite` | 0.34–0.48 | `bite` 0.36 | 0.60–0.80 |
-| `lunge` | 0.36–0.49 | `bite` 0.40 | 0.65–1.00 |
-| `sting` | 0.56–0.65 | `venom` 0.60 | 0.82–1.00 |
-| `strike` | 0.54–0.66 | `fang` 0.60 | 0.76–1.00 |
-| `sweep` | 0.47–0.59 | `fang` 0.52 | 0.78–1.00 |
+| Attack   | Hit window | Impact       | Cancel window |
+| -------- | ---------- | ------------ | ------------- |
+| `ram`    | 0.55–0.68  | `mouth` 0.60 | 0.80–1.00     |
+| `bite`   | 0.34–0.48  | `bite` 0.36  | 0.60–0.80     |
+| `lunge`  | 0.36–0.49  | `bite` 0.40  | 0.65–1.00     |
+| `sting`  | 0.56–0.65  | `venom` 0.60 | 0.82–1.00     |
+| `strike` | 0.54–0.66  | `fang` 0.60  | 0.76–1.00     |
+| `sweep`  | 0.47–0.59  | `fang` 0.52  | 0.78–1.00     |
 
 For movement, request extraction on the traveling base or full action. Rotate each local translation by the current heading and apply it once before adding the yaw delta. In Bevy consume `EntityPose.travel` at `EntityStep::Movement`. Keep the chain wave on full and use full for a sting so the tail participates. The host decides collision, damage and interruptions. Movement sounds are already timed in the clips.
 

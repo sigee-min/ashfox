@@ -64,7 +64,7 @@ model fencer {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [
+  motions = [ambient = human.rest_lids,
     walk = travel.biped_walk,
     onehand_idle = blade.onehand_idle,
     attack_light = blade.slash,
@@ -82,6 +82,6 @@ model fencer {
     lunge = stance.lunge,
     parry_brace = stance.parry_brace
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
   use arms : Sidearms { frame = rig.BipedRig; skin = Arms; }
 }

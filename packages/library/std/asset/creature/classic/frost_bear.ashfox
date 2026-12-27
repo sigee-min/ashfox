@@ -7,7 +7,7 @@ model frost_bear {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.Ursine;
-  motions = [
+  motions = [ambient = coat.rest_lids,
     gallop = move.quad_gallop, pounce = move.quad_pounce,
     bite = move.quad_bite, swipe = move.quad_swipe
   ];

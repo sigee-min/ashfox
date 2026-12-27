@@ -276,6 +276,45 @@ for (const source of [
   assert.deepEqual(pixels(source), local, source);
 const smooth = VALID_ASSET_SOURCE.replace(DECLARATION, '').replace('grain speckle', 'grain none');
 assert.notDeepEqual(pixels(smooth), local);
+const painted = smooth
+  .replace('palette {', 'palette { a = #123456;')
+  .replace('cube torso {', 'cube torso { rotate = (0deg, 90deg, 0deg);');
+const mark = 'patch mark { face=north; at=(1px,2px); rows=["a.", "aa"]; }';
+const onBox = (code: string) =>
+  painted.replace('surface = skin.body;', 'surface = skin.body;' + code);
+for (const dir of ['north', 'south', 'east', 'west', 'up', 'down']) {
+  const stamped = painted.replace(
+    'chart body { layout = box; at',
+    `
+    stamp ink { size=(2px,2px); dot tip {at=(0px,0px);fill=a;} rect bar {at=(0px,1px);size=(2px,1px);fill=a;} }
+    chart body { layout = box; face ${dir} { stamp ink { at=(1px,2px); } } at`,
+  );
+  assert.deepEqual(pixels(onBox(mark.replace('north', dir))), pixels(stamped), dir);
+}
+for (const bad of [
+  mark.replace('a.', 'a'),
+  mark.replace('a.', 'z.'),
+  mark.replace('2px', '3px'),
+  mark.replace('1px', '1.5px'),
+  mark.replace('north', 'front'),
+  mark + mark.replace('mark', 'other'),
+])
+  assert.equal(compileGrain(onBox(bad)).ok, false, bad);
+
+const tracked = forwardSource
+  .replace('atlas = (16px, 8px)', 'atlas = (32px, 32px)')
+  .replace('palette {', 'palette { a = #ff4422;')
+  .replace(
+    'surface = s.body;',
+    'surface = s.body; patch mark {face=north; at=(1px,1px); initial=on; variant on {rows=["aa"];} variant off {rows=["a."];} }',
+  )
+  .replace(
+    'track root.rotation {',
+    'expression mark {at 0s = on; at 0.2s..0.4s = off;} track root.rotation {',
+  );
+assert.ok(compile('fwd', tracked).ok);
+for (const bad of ['initial=on', 'expression mark', '= off', 'variant off'])
+  assert.ok(!compile('fwd', tracked.replace(bad, bad + 'x')).ok);
 const unnamed = compileGrain(PRIVATE_GRAIN.replace('grain speckle', 'grain none'));
 assert.equal(unnamed.ok ? '' : unnamed.diagnostics[0]!.code, 'asset.unused-declaration');
 const toneAt = VALID_ASSET_SOURCE.slice(0, VALID_ASSET_SOURCE.indexOf(TONE)).split('\n').length;

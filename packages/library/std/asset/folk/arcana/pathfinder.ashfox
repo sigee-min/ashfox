@@ -9,7 +9,7 @@ model pathfinder {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [
+  motions = [ambient = human.rest_lids,
     idle = travel.biped_idle,
     crouch = travel.biped_crouch_idle,
     crouch_walk = travel.biped_crouch_walk,
@@ -21,6 +21,6 @@ model pathfinder {
     aim_hold = bow.biped_bow_aim_hold,
     release = bow.biped_bow_release
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
   use quiver : gear.Quiver { frame = rig.BipedRig; skin = gear.QuiverHide; }
 }

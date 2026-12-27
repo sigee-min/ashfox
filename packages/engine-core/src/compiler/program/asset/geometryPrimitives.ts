@@ -1,17 +1,11 @@
-import { compareText } from '@ashfox/internal-contracts';
 import { cross3, dot3 } from '../../../math/vec3';
 import { isSignedAxisVector } from '../../../model';
 import { INFLATED_BOX_MESSAGE, isInflatedBoxValid } from '../../../model/boxExtent';
 import { cylinderChartBox } from '../../../model/cylinderLayout';
-import {
-  buildExpressionVariantPlanes,
-  type ExpressionVariantInput,
-} from '../../../model/expression';
 import type { UvRect, Vec2, Vec3 } from '../../../model/identity';
 import {
   CUBE_FACE_DIRECTIONS,
   CUBE_FACE_FRAMES,
-  cubeUnrotatedBounds,
   mapCubeFaces,
   type CubeFace,
   type CubeFaceDirection,
@@ -22,7 +16,6 @@ import {
   type Transform,
   type WedgeNode,
 } from '../../../model/scene';
-import { canonicalRotatePoint } from '../../../model/transform';
 import type { SourceSpan } from '../../../project/source/contract';
 import {
   AssetValueNumericLimitError,
@@ -58,12 +51,7 @@ export interface GeometryContext {
   report: AssetIssue;
   fail(node: InstantiatedGeometryNode, code: string, msg: string, span?: SourceSpan): null;
 }
-export interface ParentSolidBounds {
-  readonly min: Vec3;
-  readonly max: Vec3;
-}
 export interface PrimitiveState {
-  readonly forward: InstantiatedAssetIr['settings']['forward'];
   readonly surfaces: ReadonlyMap<string, InstantiatedAssetIr['surfaces']>;
   readonly planMap: ReadonlyMap<string, AssetTexturePlan>;
   readonly context: GeometryContext;
@@ -279,7 +267,7 @@ const surfacePlan = (
   const bindings = state.surfaces.get(s.surface.key) ?? [];
   const binding = bindings[0];
   const plan = state.planMap.get(s.surface.key);
-  const chart = plan?.charts[s.chart];
+  const chart = plan?.charts[node.patches ? node.id : s.chart];
   if (bindings.length !== 1 || !binding || !plan || !chart)
     return ctx.fail(
       node,
@@ -599,66 +587,6 @@ const lowerPlane = (
   };
 };
 
-const lowerExpressionSlot = (
-  node: InstantiatedGeometryNode,
-  parentId: string,
-  offset: AssetExactUnitVector | null,
-  parentBounds: ParentSolidBounds | undefined,
-  state: PrimitiveState,
-): readonly SceneNode[] => {
-  const { context: ctx, surfaces, planMap: plans, forward } = state;
-  const r = nodeReader(ctx, node);
-  const sizeEx = r.vec(r.props.get('size'), 'vec2<unit>');
-  const size = sizeEx ? r.vec2(sizeEx) : null;
-  const hasOrigin = r.props.has('at');
-  const origin = r.optVec3('at', 'vec3<unit>', hasOrigin ? offset : null);
-  const uAxis = r.optVec3('u_axis', 'vec3<unit>', null, [1, 0, 0]);
-  const vAxis = r.optVec3('v_axis', 'vec3<unit>', null, [0, 1, 0]);
-  const transform = r.transform(true);
-  if (!size || !origin || !uAxis || !vAxis || !transform) return [];
-  const variantInputs: ExpressionVariantInput[] = [];
-  for (const item of [...(node.expressionVariants ?? [])].sort((a, b) =>
-    compareText(a.variant, b.variant),
-  )) {
-    const plan = plans.get(item.surface.surface.key);
-    const binding = surfaces
-      .get(item.surface.surface.key)
-      ?.find((s) => s.contract.key !== '' || s.surface.key === item.surface.surface.key);
-    const chart = plan?.charts[item.surface.chart];
-    if (!plan || !binding || !chart || chart.layout !== 'flat') {
-      ctx.fail(
-        node,
-        'asset.geometry-surface',
-        `Expression variant "${item.variant}" requires a flat chart.`,
-        item.span,
-      );
-      continue;
-    }
-    const { uv, coverageId } = flatChartRect(chart, size, plan.texture.id);
-    variantInputs.push({ variant: item.variant, textureId: plan.texture.id, uv, coverageId });
-  }
-  return buildExpressionVariantPlanes(
-    {
-      slotId: node.id,
-      parentId,
-      origin,
-      size,
-      uAxis,
-      vAxis,
-      position: transform.position,
-      rotation: transform.rotation,
-      pivot: transform.pivot,
-      visible: r.visible(),
-      placement: node.placement ?? 'front',
-      forward,
-      parentBounds,
-      hasOrigin,
-      hasUAxis: r.props.has('u_axis'),
-    },
-    variantInputs,
-  );
-};
-
 const lowerBoneOrLocator = (
   node: InstantiatedGeometryNode,
   parentId: string,
@@ -701,30 +629,54 @@ const lowerBoneOrLocator = (
     : null;
 };
 
-export const solidNodeBounds = (node: CubeNode | TaperNode | WedgeNode): ParentSolidBounds => {
-  const b = node.kind === 'cube' ? cubeUnrotatedBounds(node) : node.bounds;
-  const inf = node.inflate;
-  const f: Vec3 = [b.from[0] - inf, b.from[1] - inf, b.from[2] - inf];
-  const t: Vec3 = [b.to[0] + inf, b.to[1] + inf, b.to[2] + inf];
-  const { position, rotation, pivot } = node.transform;
-  const min: [number, number, number] = [Infinity, Infinity, Infinity];
-  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-  for (let i = 0; i < 8; i += 1) {
-    const r = canonicalRotatePoint(
-      [
-        (i & 1 ? t[0] : f[0]) - pivot[0],
-        (i & 2 ? t[1] : f[1]) - pivot[1],
-        (i & 4 ? t[2] : f[2]) - pivot[2],
-      ],
-      rotation,
-    );
-    for (let k = 0; k < 3; k += 1) {
-      const p = r[k]! + pivot[k]! + position[k]!;
-      min[k] = Math.min(min[k]!, p);
-      max[k] = Math.max(max[k]!, p);
+const patchTargets = (
+  node: InstantiatedGeometryNode,
+  parentId: string,
+  state: PrimitiveState,
+): SceneNode[] => {
+  const surface = surfacePlan(node, state, 'box')!;
+  const { width, height, id: texture } = surface.plan.texture;
+  const targets: SceneNode[] = [];
+  for (const paint of surface.chart.paints ?? []) {
+    if (!paint.initial) continue;
+    const x = surface.chart.origin[0] + paint.x,
+      y = surface.chart.origin[1] + paint.y;
+    const slot = node.id + (paint.second ? '/second/' : '/') + paint.stamp.id;
+    const second = paint.second;
+    for (const { key, origin } of [
+      { key: paint.initial, origin: [x, y] as const },
+      ...paint.alternatives,
+    ]) {
+      const id = slot + '/' + key;
+      targets.push({
+        id,
+        name: id,
+        kind: 'locator',
+        parentId,
+        visible: true,
+        transform: {
+          position: [0, 0, 0],
+          rotation: [0, 0, 0],
+          pivot: [0, 0, 0],
+          scale: key === paint.initial ? [1, 1, 1] : [0, 0, 0],
+        },
+        patch: {
+          slot,
+          key,
+          second,
+          texture,
+          rect: [
+            x / width,
+            y / height,
+            (x + paint.stamp.width) / width,
+            (y + paint.stamp.height) / height,
+          ],
+          offset: [(origin[0] - x) / width, (origin[1] - y) / height],
+        },
+      });
     }
   }
-  return { min, max };
+  return targets;
 };
 
 export const lowerGeometryNode = (
@@ -734,10 +686,7 @@ export const lowerGeometryNode = (
   state: PrimitiveState,
   connFrame: AssetExactFrame | null,
   connSpan: SourceSpan | null,
-  parentBounds?: ParentSolidBounds,
 ): readonly SceneNode[] => {
-  if (node.kind === 'expression_slot')
-    return lowerExpressionSlot(node, parentId, offset, parentBounds, state);
   let one: SceneNode | null = null;
   if (node.kind === 'bone' || node.kind === 'locator')
     one = lowerBoneOrLocator(node, parentId, offset, connFrame, connSpan, state.context);
@@ -748,7 +697,9 @@ export const lowerGeometryNode = (
     one = lowerTaperOrWedge(node, parentId, offset, state);
   if (!one) return [];
   const contact = state.context.props.get(node)?.get('grip_contact')?.value;
-  return contact?.kind === 'boolean' && contact.value
-    ? [{ ...one, tags: [...(one.tags ?? []), 'grip_contact'] }]
-    : [one];
+  const primary =
+    contact?.kind === 'boolean' && contact.value
+      ? { ...one, tags: [...(one.tags ?? []), 'grip_contact'] }
+      : one;
+  return node.patches ? [primary, ...patchTargets(node, parentId, state)] : [primary];
 };

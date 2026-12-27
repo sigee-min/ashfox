@@ -698,6 +698,10 @@ pub mod gltf {
                 }
                 cursor.travel = clip.travel.clone();
             }
+            cursor.paint = current
+                .as_mut()
+                .and_then(|c| c.paint.take())
+                .or_else(|| self.0.paint(entity));
             cursor.generation = 1;
             if let Some(mut old) = current.take() {
                 cursor.delta = old.take_travel();
@@ -712,7 +716,35 @@ pub mod gltf {
         }
     }
 
+    impl Rig {
+        fn paint(&self, entity: Entity) -> Option<Box<PaintPlayback>> {
+            if self.tracks.is_empty() {
+                return None;
+            }
+            let seed = entity.index_u32().wrapping_mul(0x9e3779b1);
+            let ambient = self
+                .clips
+                .iter()
+                .find(|c| {
+                    c.actions.iter().any(|a| a == "ambient") && self.tracks.contains_key(&c.id)
+                })
+                .map(|clip| PlaybackCursor {
+                    duration: clip.duration,
+                    mode: clip.mode,
+                    clip_id: Arc::from(clip.id.as_str()),
+                    time: f64::from(seed) / 4294967296. * f64::from(clip.duration),
+                    ..Default::default()
+                });
+            Some(Box::new(PaintPlayback {
+                tracks: self.tracks.clone(),
+                offset: ambient.as_ref().map_or(0., |a| a.time),
+                ambient,
+            }))
+        }
+    }
+
     struct Rig {
+        tracks: Arc<PaintTracks>,
         key: GraphCacheKey,
         schema: SkeletonSchema,
         clips: Vec<ClipSpec>,
@@ -740,6 +772,7 @@ pub mod gltf {
 
     #[derive(Default)]
     struct Loader {
+        tracks: PaintTracks,
         fingerprints: HashMap<String, Arc<str>>,
         clips: Vec<(String, String, Vec<AnimationTargetId>)>,
     }
@@ -759,6 +792,24 @@ pub mod gltf {
                 for channel in animation.channels() {
                     let target = channel.target();
                     let sampler = channel.sampler();
+                    if let Some(raw) = target.node().extras()
+                        && let Ok(data) = serde_json::from_str::<serde_json::Value>(raw.get())
+                        && let Some(patch) = data.get("ashfoxPatch")
+                        && let Ok(choice) = serde_json::from_value::<PaintChoice>(patch.clone())
+                    {
+                        let reader = channel.reader(|_| Some(blob));
+                        if let (
+                            Some(times),
+                            Some(native::animation::util::ReadOutputs::Scales(scales)),
+                        ) = (reader.read_inputs(), reader.read_outputs())
+                        {
+                            let keys = times.zip(scales).map(|(t, v)| (t, v[0] == 1.)).collect();
+                            self.tracks
+                                .entry(id.to_owned())
+                                .or_default()
+                                .push((choice, keys));
+                        }
+                    }
                     let name = target.node().name();
                     let track = (name, target.property(), sampler.interpolation());
                     serde_json::to_writer(&mut bytes, &track).unwrap();
@@ -899,7 +950,10 @@ pub mod gltf {
                     .insert(AnimatedBy(entity));
             }
             commands.entity(entity).insert((
-                AshfoxAnimationActor::new(key),
+                AshfoxAnimationActor {
+                    paint: rig.paint(entity),
+                    ..AshfoxAnimationActor::new(key)
+                },
                 AnimationPlayer::default(),
                 handle,
                 sockets.clone(),
@@ -966,10 +1020,7 @@ pub mod gltf {
                 let joint = serde_json::from_value(data.clone()).map_err(invalid)?;
                 pose.bone(&joint, target_id, *rest, data)?;
                 joint
-            } else if node["ashfoxTags"]
-                .as_array()
-                .is_some_and(|tags| tags.iter().any(|tag| tag == "expression-variant"))
-            {
+            } else if node.get("ashfoxPatch").is_some() {
                 let id = node["ashfoxId"].as_str().unwrap_or_default().to_owned();
 
                 JointBinding {
@@ -1035,7 +1086,15 @@ pub mod gltf {
                 None => ClipSource::Asset(clip.handle.id()),
             }
         });
-        Ok(Binding(Arc::new(Rig { key, schema, clips }), sockets))
+        Ok(Binding(
+            Arc::new(Rig {
+                key,
+                schema,
+                clips,
+                tracks: Arc::new(loader.tracks.clone()),
+            }),
+            sockets,
+        ))
     }
 }
 
@@ -1515,9 +1574,47 @@ impl PlayOptions {
     }
 }
 
+#[derive(Clone, Debug, Deserialize)]
+struct PaintChoice {
+    mask: u32,
+    value: u32,
+}
+type PaintTracks = HashMap<String, Vec<(PaintChoice, Vec<(f32, bool)>)>>;
+#[derive(Clone, Debug)]
+struct PaintPlayback {
+    tracks: Arc<PaintTracks>,
+    ambient: Option<PlaybackCursor>,
+    offset: f64,
+}
+impl PaintPlayback {
+    fn advance(&mut self, dt: f32) {
+        if let Some(a) = &mut self.ambient
+            && let Some((cycle, time)) = a.next(dt)
+        {
+            a.cycle = cycle;
+            a.time = time;
+        }
+    }
+    fn select(&self, cursor: &PlaybackCursor, mut word: u32) -> u32 {
+        if let Some(tracks) = self.tracks.get(cursor.clip_id.as_ref()) {
+            for (choice, keys) in tracks {
+                let end = keys.partition_point(|(t, _)| *t <= cursor.seconds());
+                if end > 0 && keys[end - 1].1 {
+                    word = (word & !choice.mask) | choice.value;
+                }
+            }
+        }
+        word
+    }
+    fn initial(&self) -> u32 {
+        self.ambient.as_ref().map_or(0, |a| self.select(a, 0))
+    }
+}
+
 /// Portable action clock shared by graph and crowd playback.
 #[derive(Clone, Debug)]
 pub struct PlaybackCursor {
+    paint: Option<Box<PaintPlayback>>,
     layer: ActorLayer,
     cues: Arc<[Arc<CueRecord>]>,
     clip_id: Arc<str>,
@@ -1536,6 +1633,7 @@ pub struct PlaybackCursor {
 impl Default for PlaybackCursor {
     fn default() -> Self {
         Self {
+            paint: None,
             layer: ActorLayer::FULL,
             cues: Arc::default(),
             clip_id: Arc::default(),
@@ -1564,12 +1662,22 @@ impl PlaybackCursor {
         self.cycle
     }
 
+    /// Packed atlas selection for the native instance buffer.
+    pub fn paint_word(&self) -> u32 {
+        self.paint
+            .as_ref()
+            .map_or(0, |p| p.select(self, p.initial()))
+    }
+
     /// Advance a detached action without instantiating a graph or evaluating joints.
     pub fn advance(&mut self, entity: Entity, dt: f32, out: &mut Vec<AshfoxAnimationCue>) {
         if dt > 0.
             && dt.is_finite()
             && let Some(next) = self.next(dt)
         {
+            if let Some(p) = &mut self.paint {
+                p.advance(dt);
+            }
             self.collect(next, true);
             self.flush(entity, out);
         }
@@ -1767,6 +1875,7 @@ impl LayerSlot {
 #[derive(Component, Debug)]
 #[require(Transform)]
 pub struct AshfoxAnimationActor {
+    paint: Option<Box<PaintPlayback>>,
     generation: u64,
     graph_key: GraphCacheKey,
     lifecycle: ActorLifecycleState,
@@ -1788,6 +1897,7 @@ impl AshfoxAnimationActor {
     /// Call [`AshfoxGraphCache::acquire`] when spawning so handle lifetimes remain tracked.
     pub fn new(graph_key: GraphCacheKey) -> Self {
         Self {
+            paint: None,
             starts: vec![LayerStart::default(); graph_key.masks.len()],
             layers: graph_key
                 .masks
@@ -1900,6 +2010,19 @@ impl AshfoxAnimationActor {
         )
     }
 
+    /// Current atlas choice. Incoming STEP samples have exclusive ownership
+    /// of their slots from the start of a transition.
+    pub fn paint_word(&self) -> Option<u32> {
+        let p = self.paint.as_ref()?;
+        let mut word = p.initial();
+        for slot in self.layers.iter().chain([&self.full]) {
+            if slot.active_node.is_some() && slot.weight > 0. {
+                word = p.select(&slot.cursor, word);
+            }
+        }
+        Some(word)
+    }
+
     /// Resume a single regional action on the existing graph without replaying its boundary.
     pub fn resume_action(
         &mut self,
@@ -1919,6 +2042,7 @@ impl AshfoxAnimationActor {
             cursor.deliver(Some(cursor.position()), true);
             self.observed.append(&mut cursor.pending);
         }
+        self.paint = cursor.paint.take();
         self.delta = cursor.take_travel();
         self.generation = cursor.generation;
         self.slot_mut(layer).cursor = cursor;
@@ -1959,6 +2083,7 @@ impl AshfoxAnimationActor {
                 ..Default::default()
             },
         );
+        cursor.paint = self.paint.take();
         cursor.delta = self.delta.take();
         Some(cursor)
     }
@@ -2298,6 +2423,13 @@ impl AshfoxAnimationActor {
         }
         slot.cursor.cycle = cycle;
         slot.cursor.time = f64::from(time);
+        if let Some(p) = &mut self.paint
+            && let Some(a) = &mut p.ambient
+        {
+            a.time = p.offset;
+            a.cycle = 0;
+            p.advance(seconds);
+        }
         if layer == ActorLayer::FULL || self.slot(layer).cursor.travel.is_some() {
             self.delta = None;
         }
@@ -2421,6 +2553,9 @@ impl AshfoxAnimationActor {
         };
         if self.layers.iter().any(|s| s.cursor.next(dt).is_none()) {
             return;
+        }
+        if let Some(p) = &mut self.paint {
+            p.advance(dt);
         }
         self.full.advance_fade(dt, player);
         let owns = self.full.active_node.is_some()

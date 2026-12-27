@@ -7,7 +7,7 @@ model timber_wolf {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.QuadrupedSkeleton;
-  motions = [
+  motions = [ambient = coat.rest_lids,
     idle = stand.quad_idle,
     walk = move.quad_walk,
     trot = move.quad_trot,

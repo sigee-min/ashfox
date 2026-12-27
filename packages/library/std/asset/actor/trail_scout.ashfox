@@ -8,7 +8,7 @@ model trail_scout {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [
+  motions = [ambient = human.rest_lids,
     idle = locomotion.biped_idle,
     walk = locomotion.biped_walk,
     run = locomotion.biped_run,
@@ -26,5 +26,5 @@ model trail_scout {
     point_command = gesture.biped_point_command,
     war_cry = gesture.biped_war_cry
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
 }

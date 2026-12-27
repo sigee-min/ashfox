@@ -14,7 +14,6 @@ import {
   type AssetSymbolId,
   type InstantiatedAssetIr,
   type InstantiatedComponentInstance,
-  type InstantiatedExpressionVariant,
   type InstantiatedGeometryNode,
   type InstantiatedGeometryProperty,
   type InstantiatedGeometrySurface,
@@ -289,7 +288,6 @@ const instantiateBlock = (
   registerNodeId(ctx, id, stmt.span, stmt.keyword);
   const properties: InstantiatedGeometryProperty[] = [];
   let surface: InstantiatedGeometrySurface | null = null;
-  const variants: InstantiatedExpressionVariant[] = [];
   const childBlocks: TypedGeometryBlock[] = [];
   let mirrorBind: Extract<
     TypedGeometryStatement,
@@ -308,17 +306,7 @@ const instantiateBlock = (
         childStmt.span,
         'Geometry surface port',
       );
-    else if (childStmt.kind === 'typed-geometry-expr-variant') {
-      if (stmt.keyword !== 'expression_slot') continue;
-      const sf = resolveSurface(
-        ctx,
-        childStmt.surfacePort,
-        childStmt.chart,
-        childStmt.span,
-        'Expression variant port',
-      );
-      if (sf) variants.push({ variant: childStmt.variant, surface: sf, span: childStmt.span });
-    } else {
+    else {
       const res = evaluateAssetExpression(childStmt.expression, ctx.environment, childStmt.type);
       if (res.ok) properties.push({ name: childStmt.name, value: res.value, span: childStmt.span });
       else
@@ -335,6 +323,7 @@ const instantiateBlock = (
     children,
   );
   const node: InstantiatedGeometryNode = {
+    ...(stmt.patches ? { patches: stmt.patches } : {}),
     kind: stmt.keyword,
     id,
     attachmentBoneId: attachment,
@@ -345,10 +334,6 @@ const instantiateBlock = (
     ...(opts.slope !== undefined
       ? { slope: opts.slope as 'north' | 'south' | 'east' | 'west' }
       : {}),
-    ...(opts.placement !== undefined
-      ? { placement: opts.placement as 'front' | 'lateral_pair' | 'corner_wrap' }
-      : {}),
-    ...(stmt.keyword === 'expression_slot' ? { expressionVariants: variants } : {}),
     sourcePath: ctx.path,
     span: stmt.span,
   };

@@ -44,15 +44,15 @@ each surface's colon. Contract coverage defaults to `opaque`.
 
 ## Understand what to edit
 
-| Declaration        | Change it to…                                                                                                |
-| ------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `rig contract`     | Define attachment joints and allowed motion channels                                                         |
-| `skeleton`         | Position joints in the rest pose                                                                             |
-| `surface contract` | Define texture charts and their required coverage                                                            |
-| `surface`          | Choose palette, PBR `roughness`/`metallic`, raster detail and material behavior                              |
-| `component`        | Create `cube`, `plane`, `taper`, `wedge`, `cylinder`, and `expression_slot` geometry bound to bones/surfaces |
-| `motion`           | Animate supported joint channels and facial `expression` schedules                                           |
-| `model` assembly   | Select the skeleton, components and assigned motions; derive solid parts from visible geometry   |
+| Declaration        | Change it to…                                                                                  |
+| ------------------ | ---------------------------------------------------------------------------------------------- |
+| `rig contract`     | Define attachment joints and allowed motion channels                                           |
+| `skeleton`         | Position joints in the rest pose                                                               |
+| `surface contract` | Define texture charts and their required coverage                                              |
+| `surface`          | Choose palette, PBR `roughness`/`metallic`, raster detail and material behavior                |
+| `component`        | Create `cube`, `plane`, `taper`, `wedge`, and `cylinder` geometry bound to bones/surfaces      |
+| `motion`           | Animate supported joint channels and facial `expression` schedules                             |
+| `model` assembly   | Select the skeleton, components and assigned motions; derive solid parts from visible geometry |
 
 Every source begins with `ashfox 1`. File extensions are `.ashfox`.
 Model lengths use `u`, pixel dimensions use `px`, times use `s`, and angles use
@@ -77,7 +77,7 @@ Standard library kits under `std/model/` also provide `rig/{biped,quadruped,wing
 Every model preserves integer cubic box nets, rigid single-bone skinning, nearest-neighbor pixel albedo, and runtime PBR shading:
 
 - **Primitives & connectivity**: combine `cube`, `plane`, `taper`, `wedge`, and `cylinder` freely as geometry requires. Keep all visible parts connected within `0.15u`, grounded cleanly, and free of overlapping coplanar faces or buried cubes.
-- **Optional expressions**: eyes and `expression_slot` geometry are optional. When authored, keep every `expression_slot` supported within `0.5u` of its owning solid geometry and clear of occluding cubes in front of it.
+- Use a [face patch](../language/model.md) on a cube for a fixed marking or a changing expression.
 - **Explicit PBR surfaces**: author base albedo and physical `roughness`/`metallic` values directly (avoid baking directional lighting into lit albedo) and let runtime PBR illuminate the model.
 
 ## Create an animated creature

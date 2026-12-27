@@ -48,6 +48,7 @@ export interface SceneObb extends ObbBasis {
   readonly cylinder?: CylinderLayoutShape;
 }
 export interface AssetTextureChartPlan {
+  readonly paints?: readonly FacePaint[];
   readonly id: string;
   readonly layout: 'box' | 'flat';
   readonly origin: readonly [number, number];
@@ -77,6 +78,19 @@ export interface TextureRegion {
   readonly boxSize?: readonly [number, number, number];
   readonly pointAt: (x: number, y: number) => readonly [number, number, number];
 }
+export interface FacePaint {
+  readonly x: number;
+  readonly y: number;
+  readonly stamp: TextureStamp;
+  readonly initial: string;
+  readonly second: boolean;
+  readonly alternatives: readonly {
+    readonly key: string;
+    readonly stamp: TextureStamp;
+    readonly origin: readonly [number, number];
+  }[];
+}
+
 export interface TextureStamp {
   readonly id: string;
   readonly width: number;
@@ -625,6 +639,17 @@ export const stampUse = (
       },
     );
   }
+  paintStamp(grid, stamp, region.x + x, region.y + y, flip, policy.protectCells);
+};
+
+export const paintStamp = (
+  grid: PaintGrid,
+  stamp: TextureStamp,
+  x: number,
+  y: number,
+  flip = 'none',
+  protect = false,
+) => {
   const flipX = flip === 'x' || flip === 'xy';
   const flipY = flip === 'y' || flip === 'xy';
   forEachRect(0, 0, stamp.width, stamp.height, stamp.width, (col, row, cellIdx) => {
@@ -632,9 +657,9 @@ export const stampUse = (
     if (!cell) return;
     const id = roleId(grid, cell.role);
     if (id === null) return;
-    const tx = region.x + x + (flipX ? stamp.width - 1 - col : col);
-    const ty = region.y + y + (flipY ? stamp.height - 1 - row : row);
+    const tx = x + (flipX ? stamp.width - 1 - col : col);
+    const ty = y + (flipY ? stamp.height - 1 - row : row);
     paint(grid, tx, ty, id, 2);
-    if (policy.protectCells && inGridBounds(grid, tx, ty)) grid.fixed[ty * grid.width + tx] = 1;
+    if (protect && inGridBounds(grid, tx, ty)) grid.fixed[ty * grid.width + tx] = 1;
   });
 };

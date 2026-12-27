@@ -25,7 +25,7 @@ model magus {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [
+  motions = [ambient = human.rest_lids,
     idle = travel.biped_idle,
     walk = travel.biped_walk,
     hammer_plant = stance.hammer_plant,
@@ -36,6 +36,6 @@ model magus {
     staff_cast = staff.staff_cast,
     area_burst = staff.area_burst
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
   use staff_item : wand.ChannelStaff { frame = rig.BipedRig; skin = Gear; }
 }
