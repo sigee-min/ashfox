@@ -67,6 +67,9 @@ const readRingPrim = (
     innerRadius,
     outerRadius,
     ...(props.has('segments') ? { segments: asNumber(props.get('segments')!, file, env) } : {}),
+    ...(props.has('refraction')
+      ? { refraction: asNumber(props.get('refraction')!, file, env) }
+      : {}),
     ...(props.has('bevel') ? { bevelHeight: asNumber(props.get('bevel')!, file, env) } : {}),
     ...(props.has('ripple_amp')
       ? { rippleAmp: asNumber(props.get('ripple_amp')!, file, env) }

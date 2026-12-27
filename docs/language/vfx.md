@@ -26,7 +26,7 @@ Common properties inside `element`: `time = <start>..<end>;`, `blend = additive 
 - **Primitives**:
   - `: slash_arc` — `radius = inner..outer;`, `arc = startDeg..endDeg;`, `pitch`, `segments`, `tip_taper`, `crossed`
   - `: ribbon` — `points = [(x, y, z), ...];`, `width_start`, `width_end`, `profile = crossed | tube;`
-  - `: flash` — `radius = 12u;` sets the half-width of a camera-facing quad. Use a separate `ring` for a ground wave.
+  - `: flash` — `radius = 12u;` sets the half-width of a camera-facing quad. Use a separate `ring` for a ground wave. Its optional `refraction = 5;` bends the current scene by up to five screen pixels across the moving rim. Use a positive value up to eight. Native post processing admits up to four overlapping waves and skips distortion without depth.
   - `: ring` — `radius = inner..outer;`, `segments`, `bevel`, `ripple_amp`, `ripple_freq`
   - `: beam` — `from = (x, y, z);`, `to = (x, y, z);`, `width`, `style = column | lightning;`, `jagged`, `forks`, `fork_depth`, `seed`
   - `: dome` — `shape = hemisphere | sphere | cone | torus;`, `radius`, `inner_radius`, `height`, `subdiv = 1 | 2;`

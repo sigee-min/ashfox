@@ -91,6 +91,7 @@ export interface VfxRingSpec {
   readonly innerRadius: number;
   readonly outerRadius: number;
   readonly segments?: number;
+  readonly refraction?: number;
   readonly bevelHeight?: number;
   readonly rippleAmp?: number;
   readonly rippleFreq?: number;
@@ -288,6 +289,7 @@ export interface VfxRecipe {
 }
 
 export interface CompiledVfxElement {
+  readonly wave?: readonly [number, number];
   readonly emission: readonly VfxLifeStop<number>[];
   readonly id: string;
   readonly startTime: number;

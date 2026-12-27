@@ -169,6 +169,69 @@ function effectBatch(
   return { members, mesh, keys, container };
 }
 
+const activeRings = new WeakMap<THREE.Scene, Map<Activation, EffectLayer>>();
+
+function registerRing(scene: THREE.Scene | undefined, activation: Activation, effect: EffectLayer) {
+  if (scene && effect.wave) {
+    let rings = activeRings.get(scene);
+    if (!rings) {
+      rings = new Map();
+      activeRings.set(scene, rings);
+    }
+    rings.set(activation, effect);
+  }
+}
+export function bindShockWaves(
+  scene: THREE.Scene,
+  camera: THREE.Camera,
+  material: THREE.ShaderMaterial,
+  depth: THREE.DepthTexture | null,
+  reversed: boolean,
+) {
+  const rings = activeRings.get(scene);
+  let used = 0;
+  if (rings?.size && depth) {
+    (material.uniforms.uShockDepth ??= { value: null }).value = depth;
+    (material.uniforms.uShockReversed ??= { value: false }).value = reversed;
+    const rows = (material.uniforms.uShockRows ??= { value: new Float32Array(32) });
+    const m = new THREE.Matrix4();
+    rows.value.fill(0);
+    for (const [{ group, clock, radiance }, layer] of rings) {
+      const [start, end] = layer.pixels;
+      if (clock.value < start! || clock.value >= end! || !visibleIn(group, scene)) continue;
+      m.multiplyMatrices(camera.matrixWorldInverse, group.parent!.matrixWorld);
+      const [radius, strength] = layer.wave!;
+      const scale = m.getMaxScaleOnAxis();
+      if (!(scale > 0)) continue;
+      const p = m.elements;
+      rows.value.set(
+        [
+          p[12],
+          p[13],
+          p[14],
+          radius * scale,
+          p[4] / scale,
+          p[5] / scale,
+          p[6] / scale,
+          (Math.min(8, strength * radiance.x) * (end! - clock.value)) / (end! - start!),
+        ],
+        used,
+      );
+      used += 8;
+      if (used === 32) break;
+    }
+  }
+  const enabled = used > 0;
+  if (Boolean(material.defines.ASHFOX_SHOCKS) === enabled) return enabled;
+  if (used) material.defines.ASHFOX_SHOCKS = 1;
+  else {
+    delete material.defines.ASHFOX_SHOCKS;
+    material.uniforms.uShockDepth!.value = null;
+  }
+  material.needsUpdate = true;
+  return enabled;
+}
+
 function effectCapacity(scene?: THREE.Scene) {
   const programs = new Map<THREE.Side, THREE.ShaderMaterial>();
   const limits = LOOK_QUALITY_TIERS.mobile;
@@ -203,10 +266,12 @@ function effectCapacity(scene?: THREE.Scene) {
         shared.set(effect, batch);
       }
       batch.members.add(activation);
+      registerRing(scene, activation, effect);
     },
     release(effect: EffectLayer, activation: Activation) {
       const batch = shared.get(effect)!;
       batch.members.delete(activation);
+      if (scene) activeRings.get(scene)?.delete(activation);
       instances -= effect.count || 1;
       if (batch.members.size) return;
       shared.delete(effect);

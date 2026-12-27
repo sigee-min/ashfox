@@ -538,7 +538,9 @@ impl Receiver {
             a[u] += x as f32;
             a[v] += y as f32;
             a /= 16.;
-            a[axis] = plane;
+            // StandardMaterial depth_bias orders transparent draws but does not
+            // change the hardware depth test on coplanar block faces.
+            a[axis] = plane + normal[axis] * 0.0005;
             let mut b = a;
             b[u] += 1. / 16.;
             let mut d = a;

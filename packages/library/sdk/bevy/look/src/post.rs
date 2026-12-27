@@ -97,8 +97,17 @@ impl Default for AshfoxAerialAgxSettings {
     }
 }
 
+/// Up to four live posed rings for the current camera composite.
+#[derive(Component, ExtractComponent, Clone, Copy, ShaderType, Default)]
+#[extract_app(RenderApp)]
+pub struct AshfoxShockWaves {
+    /// Pairs of world center/radius and unit normal/screen displacement in pixels.
+    pub rows: [Vec4; 8],
+}
+
 #[derive(Resource)]
 struct AerialAgxPipeline {
+    waves: BindGroupLayoutDescriptor,
     layout_single: BindGroupLayoutDescriptor,
     layout_msaa: BindGroupLayoutDescriptor,
     composite: BindGroupLayoutDescriptor,
@@ -108,6 +117,7 @@ struct AerialAgxPipeline {
 }
 
 struct AerialAgxSpecializer {
+    waves: BindGroupLayoutDescriptor,
     composite: BindGroupLayoutDescriptor,
     layout_single: BindGroupLayoutDescriptor,
     layout_msaa: BindGroupLayoutDescriptor,
@@ -115,6 +125,7 @@ struct AerialAgxSpecializer {
 
 #[derive(PartialEq, Eq, Hash, Clone, Copy, SpecializerKey)]
 struct AerialAgxKey {
+    waves: bool,
     composite_format: Option<TextureFormat>,
     multisampled: bool,
 }
@@ -135,7 +146,15 @@ impl Specializer<RenderPipeline> for AerialAgxSpecializer {
         if key.composite_format.is_some() {
             descriptor.layout.push(self.composite.clone());
         }
+        if key.waves {
+            descriptor.layout.push(self.waves.clone());
+        }
         let fragment = descriptor.fragment_mut()?;
+        if key.waves {
+            fragment
+                .shader_defs
+                .push(ShaderDefVal::Bool("SHOCKS".into(), true));
+        }
         fragment.entry_point = Some(if key.composite_format.is_some() {
             "fragment".into()
         } else {
@@ -161,6 +180,7 @@ impl Specializer<RenderPipeline> for AerialAgxSpecializer {
 
 #[derive(Component)]
 struct AerialAgxView {
+    waves: Option<(CachedRenderPipelineId, BindGroup, u32)>,
     id: CachedRenderPipelineId,
     cloud_id: CachedRenderPipelineId,
     shared: BindGroup,
@@ -203,6 +223,8 @@ pub(crate) fn finish_post_plugin(app: &mut App) {
             app,
         );
     }
+    bevy::app::Plugin::build(&ExtractComponentPlugin::<AshfoxShockWaves>::default(), app);
+    bevy::app::Plugin::build(&UniformComponentPlugin::<AshfoxShockWaves>::default(), app);
     let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
         return;
     };
@@ -295,7 +317,15 @@ fn init_aerial_agx_pipeline(
         }),
         ..Default::default()
     };
+    let waves = BindGroupLayoutDescriptor::new(
+        "ashfox_shock_waves",
+        &BindGroupLayoutEntries::single(
+            ShaderStages::FRAGMENT,
+            uniform_buffer::<AshfoxShockWaves>(true),
+        ),
+    );
     commands.insert_resource(AerialAgxPipeline {
+        waves: waves.clone(),
         layout_single: layout_single.clone(),
         layout_msaa: layout_msaa.clone(),
         composite: composite.clone(),
@@ -303,6 +333,7 @@ fn init_aerial_agx_pipeline(
         fallback_depth,
         variants: Variants::new(
             AerialAgxSpecializer {
+                waves,
                 composite,
                 layout_single,
                 layout_msaa,
@@ -321,6 +352,10 @@ type AerialAgxViews<'w, 's> = Query<
         Option<&'static Msaa>,
         Option<&'static ViewPrepassTextures>,
         Option<&'static AshfoxAerialAgxSettings>,
+        Option<(
+            &'static AshfoxShockWaves,
+            &'static DynamicUniformIndex<AshfoxShockWaves>,
+        )>,
     ),
     With<ExtractedCamera>,
 >;
@@ -329,9 +364,10 @@ fn prepare_aerial_agx(
     mut commands: Commands,
     pipeline_cache: Res<PipelineCache>,
     mut aerial_pipeline: ResMut<AerialAgxPipeline>,
-    (settings_uniforms, view_uniforms): (
+    (settings_uniforms, view_uniforms, wave_uniforms): (
         Res<ComponentUniforms<AshfoxAerialAgxSettings>>,
         Res<ViewUniforms>,
+        Res<ComponentUniforms<AshfoxShockWaves>>,
     ),
     render_device: Res<RenderDevice>,
     mut textures: ResMut<TextureCache>,
@@ -343,24 +379,39 @@ fn prepare_aerial_agx(
     let Some(view_binding) = view_uniforms.uniforms.binding() else {
         return Ok(());
     };
-    for (entity, view_target, msaa, prepass, settings) in &views {
+    for (entity, view_target, msaa, prepass, settings, shock) in &views {
         if settings.is_none() {
             commands.entity(entity).remove::<AerialAgxView>();
             continue;
         }
         let depth = prepass.and_then(ViewPrepassTextures::depth_only_view);
         let multisampled = depth.is_some() && msaa.is_some_and(|m| m.samples() > 1);
-        let mut specialize = |composite_format| {
+        let mut specialize = |composite_format, waves| {
             aerial_pipeline.variants.specialize(
                 &pipeline_cache,
                 AerialAgxKey {
+                    waves,
                     composite_format,
                     multisampled,
                 },
             )
         };
-        let cloud_id = specialize(None)?;
-        let id = specialize(Some(view_target.main_texture_format()))?;
+        let cloud_id = specialize(None, false)?;
+        let format = Some(view_target.main_texture_format());
+        let id = specialize(format, false)?;
+        let waves = if let (Some((_, idx)), Some(_), Some(binding)) =
+            (shock, depth, wave_uniforms.uniforms().binding())
+        {
+            let variant = specialize(format, true)?;
+            let group = render_device.create_bind_group(
+                "ashfox_shock_waves",
+                &pipeline_cache.get_bind_group_layout(&aerial_pipeline.waves),
+                &BindGroupEntries::single(binding),
+            );
+            Some((variant, group, idx.index()))
+        } else {
+            None
+        };
         let depth_view = depth.unwrap_or(&aerial_pipeline.fallback_depth);
         let layout_desc = if multisampled {
             &aerial_pipeline.layout_msaa
@@ -396,6 +447,7 @@ fn prepare_aerial_agx(
             },
         );
         commands.entity(entity).insert(AerialAgxView {
+            waves,
             id,
             cloud_id,
             shared,
@@ -424,6 +476,11 @@ fn aerial_agx_pass(
     let Some(cloud_pipeline) = pipeline_cache.get_render_pipeline(prepared.cloud_id) else {
         return;
     };
+    let wave = prepared.waves.as_ref().and_then(|(id, group, index)| {
+        pipeline_cache
+            .get_render_pipeline(*id)
+            .map(|p| (p, group, *index))
+    });
     let offsets = [settings_idx.index(), view_idx.offset];
     let mut draw = |label,
                     destination: &TextureView,
@@ -447,6 +504,9 @@ fn aerial_agx_pass(
         pass.set_bind_group(0, &prepared.shared, &offsets);
         if let Some(group) = composite {
             pass.set_bind_group(1, group, &[]);
+            if let Some((_, waves, index)) = wave {
+                pass.set_bind_group(2, waves, &[index]);
+            }
         }
         pass.draw(0..3, 0..1);
     };
@@ -460,7 +520,7 @@ fn aerial_agx_pass(
     draw(
         "ashfox_aerial_agx_pass",
         post.destination,
-        pipeline,
+        wave.map_or(pipeline, |(p, _, _)| p),
         Some(&composite),
     );
 }

@@ -32,7 +32,7 @@ module shockwave {
     blend = additive;
     radius = (radius * 0.7)..radius;
     segments = 24;
-    bevel = 0.45;
+    bevel = 0.45; refraction = 5;
     ripple_amp = 0.3;
     ripple_freq = 6;
     color = mid;
@@ -71,7 +71,7 @@ module shockwave {
       blend = additive;
       radius = (radius * 0.7)..radius;
       segments = 24;
-      bevel = 0.45;
+      bevel = 0.45; refraction = 5;
       ripple_amp = 0.3;
       ripple_freq = 6;
       color = mid;

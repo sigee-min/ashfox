@@ -1711,9 +1711,54 @@ uniform int uDebugView;
 in vec2 vUv;
 out vec4 outColor;
 
+#ifdef ASHFOX_SHOCKS
+uniform vec4 uShockRows[8];
+uniform sampler2D uShockDepth;
+uniform bool uShockReversed;
+float shockDepth(ivec2 px) {
+  float raw = texelFetch(uShockDepth, px, 0).r;
+  if (uShockReversed ? raw == 0.0 : raw == 1.0) return 0.0;
+  float ndc = uShockReversed ? raw : raw * 2.0 - 1.0;
+  vec4 view = uInvProj * vec4(0.0, 0.0, ndc, 1.0);
+  return -view.z / view.w;
+}
+// Intersect both pixel rays with the posed ring plane. A closer surface on
+// either ray vetoes the displacement. Fetch one texel to avoid edge bleed.
+vec2 shockUv() {
+  vec2 size = vec2(textureSize(uShockDepth, 0));
+  float depth = shockDepth(ivec2(vUv * size));
+  vec3 ray = ashfoxPostReconstructViewPos(vUv, 1.0, uInvProj);
+  for (int i = 0; i < 8; i += 2) {
+    vec4 ring = uShockRows[i], plane = uShockRows[i+1];
+    if (ring.w <= 0.0) break;
+    float denom = dot(ray, plane.xyz);
+    if (abs(denom) < 1e-5) continue;
+    float offset = dot(ring.xyz, plane.xyz);
+    float t = offset / denom;
+    if (t <= 0.0 || depth <= 0.0 || depth + 0.002 < t) continue;
+    vec3 radial = ray*t - ring.xyz;
+    float band = 1.0 - smoothstep(0.0, 0.22, abs(length(radial)/ring.w - 0.85));
+    if (band <= 0.0) continue;
+    vec2 dir = radial.xy + ray.xy*radial.z;
+    vec2 shift = dir / max(length(dir), 1e-5) * plane.w * band;
+    ivec2 px = ivec2(clamp(floor(vUv*size + shift), vec2(0.0), size-1.0));
+    vec2 tap = (vec2(px)+0.5)/size;
+    vec3 sourceRay = ashfoxPostReconstructViewPos(tap, 1.0, uInvProj);
+    float sourceDepth = shockDepth(px);
+    float tapDenom = dot(sourceRay, plane.xyz);
+    if (tapDenom * denom > 0.0 && sourceDepth > 0.0 && sourceDepth + 0.002 >= offset / tapDenom) return tap;
+  }
+  return vUv;
+}
+#endif
+
 void main() {
-  vec4 scene = texture(uSceneColorTex, vUv);
   vec4 dn = texture(uDepthNormalTex, vUv);
+  vec2 sceneUv = vUv;
+#ifdef ASHFOX_SHOCKS
+  if (uDebugView == 0) sceneUv = shockUv();
+#endif
+  vec4 scene = texture(uSceneColorTex, sceneUv);
   vec4 mat = texture(uMaterialTex, vUv);
   vec4 em = texture(uEmissiveTex, vUv);
   float ao = uUseGtao != 0 ? texture(uGtaoTex, vUv).r : 1.0;
@@ -1776,7 +1821,7 @@ void main() {
 
   // Unpremultiply before tone-mapping and OETF so transparent pixels stay valid premultiplied sRGB.
   vec3 raw = uUseTaa != 0
-    ? texture(uTaaTex, vUv).rgb
+    ? texture(uTaaTex, sceneUv).rgb
     : (scene.a > 1e-5 ? scene.rgb / scene.a : vec3(0.0));
   if (uUseTaa == 0 && uUseShafts != 0) {
     float shaftDepth = dn.a > 0.0 ? dn.a : uCameraFar;

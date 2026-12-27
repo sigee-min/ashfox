@@ -249,11 +249,15 @@ const compileElement = (el: VfxElementSpec, palette: VfxPalette): CompiledVfxEle
     Number.isFinite(Math.fround(el.endTime))
   ))
     throw new RangeError('Expected an ordered element lifetime.');
+  const ring = el.primitive.kind === 'ring' ? el.primitive : undefined;
+  if (ring?.refraction !== undefined && !(ring.refraction > 0 && ring.refraction <= 8))
+    throw new RangeError('Ring refraction must be positive and at most eight screen pixels');
   const mesh = buildVfxPrimitive(el.primitive);
   const texture = synthesizeVfxTexture(el.texture, palette);
   return Object.freeze({
     id: el.id,
     emission: emissionStops(el),
+    ...(ring?.refraction ? { wave: [ring.outerRadius, ring.refraction] as const } : {}),
     startTime: el.startTime,
     endTime: el.endTime,
     blendMode: el.blendMode,

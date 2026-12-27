@@ -1,3 +1,4 @@
+use ashfox_bevy_look::post::{AshfoxAerialAgxSettings, AshfoxShockWaves};
 use bevy::{
     animation::{AnimatedBy, AnimationTargetId},
     asset::uuid_handle,
@@ -22,6 +23,10 @@ use bevy::{
 const SHADER: Handle<Shader> = uuid_handle!("1262722a-d24a-4324-a063-a34bb6655681");
 
 pub(super) fn install(app: &mut App) {
+    app.add_systems(
+        PostUpdate,
+        publish_waves.in_set(crate::AshfoxPostSet::SocketConsumers),
+    );
     app.world_mut()
         .resource_mut::<Assets<Shader>>()
         .insert(
@@ -121,7 +126,60 @@ impl Material for EffectMaterial {
     }
 }
 
+#[derive(Component, Clone, Copy)]
+struct WaveRing {
+    radius: f32,
+    strength: f32,
+    start: f32,
+    end: f32,
+}
+
+fn publish_waves(
+    mut commands: Commands,
+    rings: Query<(&WaveRing, &GlobalTransform, &ChildOf, &InheritedVisibility)>,
+    effects: Query<(&super::Playing, &super::AshfoxEffect)>,
+    cameras: Query<(Entity, Has<AshfoxShockWaves>), With<AshfoxAerialAgxSettings>>,
+    mut previous: Local<bool>,
+) {
+    if rings.is_empty() && !*previous {
+        return;
+    }
+    let mut waves = AshfoxShockWaves::default();
+    let mut used = 0;
+    for (ring, pose, parent, visible) in &rings {
+        let Ok((playing, fx)) = effects.get(parent.parent()) else {
+            continue;
+        };
+        let t = playing.elapsed as f32;
+        if !visible.get() || t < ring.start || t >= ring.end {
+            continue;
+        }
+        let axis = pose.affine().matrix3.y_axis;
+        let radius = axis.length() * ring.radius;
+        if radius <= 0. {
+            continue;
+        }
+        let fade = (ring.end - t) / (ring.end - ring.start);
+        waves.rows[used] = pose.translation().extend(radius);
+        waves.rows[used + 1] =
+            Vec3::from(axis.normalize()).extend((ring.strength * fx.intensity).min(8.) * fade);
+        used += 2;
+        if used == waves.rows.len() {
+            break;
+        }
+    }
+    for (camera, had_waves) in &cameras {
+        if used > 0 {
+            commands.entity(camera).insert(waves);
+        } else if had_waves {
+            commands.entity(camera).remove::<AshfoxShockWaves>();
+        }
+    }
+    *previous = used > 0;
+}
+
 struct Layer<M = Handle<EffectMaterial>> {
+    wave: Option<WaveRing>,
     mesh: Handle<Mesh>,
     material: M,
     count: u32,
@@ -168,6 +226,9 @@ impl Product {
                     AnimatedBy(entity),
                 ))
                 .id();
+            if let Some(wave) = layer.wave {
+                commands.entity(root).insert(wave);
+            }
             for i in 0..layer.count {
                 let mut draw = commands.spawn((
                     ChildOf(root),
@@ -229,7 +290,13 @@ impl Products<'_> {
                     .as_ref()
                     .and_then(|h| self.materials.get(h))
                     .ok_or("Missing effect material")?;
-                let (keys, count, bounds, blend) = packet(primitive)?;
+                let Packet {
+                    keys,
+                    count,
+                    bounds,
+                    blend,
+                    wave,
+                } = packet(primitive)?;
                 if keys.len() * size_of::<f32>()
                     > self.device.limits().max_storage_buffer_binding_size as usize
                 {
@@ -248,6 +315,7 @@ impl Products<'_> {
                     .ok_or("Missing effect texture")?;
                 let color = source.base_color.to_linear();
                 staged.push(Layer {
+                    wave,
                     mesh: primitive.mesh.clone(),
                     material: (image, color, keys, blend),
                     count,
@@ -285,6 +353,7 @@ impl Products<'_> {
                 blend,
             });
             layers.push(Layer {
+                wave: layer.wave,
                 material,
                 mesh: layer.mesh,
                 count: layer.count,
@@ -307,7 +376,14 @@ impl Products<'_> {
     }
 }
 
-fn packet(primitive: &GltfPrimitive) -> Result<(Vec<f32>, u32, Option<Aabb>, AlphaMode), String> {
+struct Packet {
+    keys: Vec<f32>,
+    count: u32,
+    bounds: Option<Aabb>,
+    blend: AlphaMode,
+    wave: Option<WaveRing>,
+}
+fn packet(primitive: &GltfPrimitive) -> Result<Packet, String> {
     let extras = primitive
         .material_extras
         .as_ref()
@@ -391,7 +467,28 @@ fn packet(primitive: &GltfPrimitive) -> Result<(Vec<f32>, u32, Option<Aabb>, Alp
     } else {
         None
     };
-    Ok((keys, count.max(1), bounds, blend))
+    let wave = if let Some(value) = effect.get_mut("wave") {
+        let [radius, strength]: [f32; 2] =
+            deserialize::from_value(value.take()).map_err(|e| e.to_string())?;
+        if count != 0 || !radius.is_finite() || radius <= 0. || !(strength > 0. && strength <= 8.) {
+            return Err("Invalid shock wave".into());
+        }
+        Some(WaveRing {
+            radius,
+            strength,
+            start: keys[0],
+            end: keys[1],
+        })
+    } else {
+        None
+    };
+    Ok(Packet {
+        keys,
+        count: count.max(1),
+        bounds,
+        blend,
+        wave,
+    })
 }
 
 fn valid_rotation(keys: &[f32], start: f32, end: f32) -> bool {
