@@ -4,7 +4,7 @@ import { checkVoxel, regionalVoxelSection, type VoxelTileBounds } from './region
 interface VoxelRecordAbi {
   memory: WebAssembly.Memory;
   reserve(size: number): number;
-  palette(base: number): number;
+  palette(base: number, first: number): number;
   summary(): number;
   grid(id: number, x: number, y: number, z: number, a: number, b: number, c: number): number;
   placement(): number;
@@ -51,8 +51,9 @@ function voxelPalette(
   data: DataView,
   d: RegionalVoxelDirectory,
   base: number,
+  first: number,
 ) {
-  const id = voxelResult(voxelInput(abi, data).palette(base));
+  const id = voxelResult(voxelInput(abi, data).palette(base, first));
   const offset = voxelResult(abi.summary());
   const counts = voxelWords(abi, offset, 2);
   const faces = counts[0]!,
@@ -83,10 +84,12 @@ function readVoxelRecords(
   const palettes = new Map<number, ReturnType<typeof voxelPalette>>();
   const checked = new Set<number>();
   const edge = (n: number) => Math.min(16, Math.max(0, n));
+  let first = -1;
   for (const { at, palette, grid } of d.bricks) {
     let row = palettes.get(palette);
     if (!row) {
-      row = voxelPalette(abi, slice(palette), d, base);
+      row = voxelPalette(abi, slice(palette), d, base, first);
+      if (first < 0) first = row.id;
       palettes.set(palette, row);
     }
     const x = 16 * at[0],
