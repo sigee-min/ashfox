@@ -201,7 +201,7 @@ const buildPackedLayerAtlas = (
   const cached = packedCacheBoundary.get(cacheKey);
   if (cached) {
     for (const [k, v] of cached.rects) rects.set(k, v);
-    return cloneTex(cached.asset);
+    return cached.asset;
   }
   const textureId = structureAtlasTextureId(layer, atlasPrefix);
   const surfaces = sorted.map((tileId) => cachedStructureTile(catalog, tileId, blocks));
@@ -249,14 +249,20 @@ const buildPackedLayerAtlas = (
       layer: layerMetadata(surfaceOf(catalog, baseTileId(id)), slots),
     };
   });
-  const asset = { ...sheet.encode(textureId, layer, true), surfaceTiles };
+  const asset = deepFreeze({
+    ...sheet.encode(textureId, layer, true),
+    surfaceTiles,
+  });
   packedCacheBoundary.set(cacheKey, { asset, rects: layerRects });
-  return cloneTex(asset);
+  return asset;
 };
 
 /** Packs non-repeating 0..1 structure tiles into up to 3 padded layer atlases. */
 export const buildPackedStructureAtlases = (
-  requests: readonly { readonly layer: BlockRenderLayer; readonly tileId: string }[],
+  requests: readonly {
+    readonly layer: BlockRenderLayer;
+    readonly tileId: string;
+  }[],
   catalog: SurfaceCatalog,
   blocks: AshfoxBlockSettings,
   atlasPrefix = 'struct_atlas',

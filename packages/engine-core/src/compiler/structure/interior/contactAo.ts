@@ -557,10 +557,6 @@ interface RoomBake {
   readonly receivers: ReadonlyMap<SubVoxelBoxIR, Receiver>;
 }
 
-// One reference bake per immutable room input. Edits share the input and
-// replace only the shell. A ray also depends on cells it crossed while empty.
-const roomBakes = new WeakMap<CompiledInteriorRoom['input'], RoomBake>();
-
 const changedCasterCells = (previous: RoomBake | undefined, cells: RoomBake['cells']) => {
   const dirty = new Set<number>();
   if (!previous) return dirty;
@@ -595,6 +591,7 @@ function boxSky(
 export const bakeRoomSurfaceLighting = (
   room: CompiledInteriorRoom,
   lighting?: StructureLightingField,
+  previous?: RoomBake,
 ) => {
   const { ir, contact_ao_strength: aoStrength, anchors, input } = room;
   const lights = resolveRoomLightSources(ir, anchors, input.bounds_from, input.bounds_to);
@@ -606,7 +603,6 @@ export const bakeRoomSurfaceLighting = (
       key,
       entries.map((c) => c.box),
     );
-  const previous = roomBakes.get(input);
   const dirty = changedCasterCells(previous, cells);
   const receivers = new Map<SubVoxelBoxIR, Receiver>();
   const sky = new Map<SubVoxelBoxIR, SkySample>();
@@ -640,6 +636,10 @@ export const bakeRoomSurfaceLighting = (
     sky.set(box, sample);
     skyVisibility.set(box.id, sample.values);
   }
-  if (!previous) roomBakes.set(input, { settings, cells, receivers, sky, lighting });
-  return { contactAo, skyVisibility, warmLight };
+  return {
+    contactAo,
+    skyVisibility,
+    warmLight,
+    bake: { settings, cells, receivers, sky, lighting },
+  };
 };

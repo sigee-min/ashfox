@@ -149,15 +149,18 @@ const pushRemappedUv = (dst: GrowableFloat64, u: number, v: number, rect?: UvRem
 export const appendPackedBatch = (
   dst: DemotableBatch,
   src: ReadableMeshBatch,
-  rect: UvRemapRect,
+  rect?: UvRemapRect,
 ): void => {
   const base = dst.positions.length / 3;
   dst.positions.pushArray(src.positions);
   dst.normals.pushArray(src.normals);
   dst.colors.pushArray(src.colors);
-  dst.uvs.ensure(src.uvs.length);
-  for (let i = 0; i < src.uvs.length; i += 2)
-    pushRemappedUv(dst.uvs, src.uvs[i]!, src.uvs[i + 1]!, rect);
+  if (!rect) dst.uvs.pushArray(src.uvs);
+  else {
+    dst.uvs.ensure(src.uvs.length);
+    for (let i = 0; i < src.uvs.length; i += 2)
+      pushRemappedUv(dst.uvs, src.uvs[i]!, src.uvs[i + 1]!, rect);
+  }
   for (const [q, id] of Object.entries(src.owners ?? {}))
     (dst.owners ??= {})[base / 4 + Number(q)] = id;
   dst.indices.pushOffset(src.indices, base);

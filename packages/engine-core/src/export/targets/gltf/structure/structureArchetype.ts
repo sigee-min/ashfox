@@ -135,6 +135,8 @@ const cut = (
   return out;
 };
 
+const arrayTiles = new WeakMap<TextureAsset, Map<string, ArrayTile>>();
+
 /** The tiles of the textures of one structure, each made once. */
 const createTiles = () => {
   const tiles: ArrayTile[] = [];
@@ -162,7 +164,8 @@ const createTiles = () => {
       layer.borderLayer < 0
         ? undefined
         : tiles[tileOf(texture, layer.borderLayer, { ...look, glows: false })];
-    const tile: ArrayTile = {
+    const cache = arrayTiles.get(texture) ?? new Map<string, ArrayTile>();
+    const tile: ArrayTile = cache.get(key) ?? {
       surface,
       size,
       base: cut(baseColor, origin, size),
@@ -191,6 +194,8 @@ const createTiles = () => {
       ...(border ? { border } : {}),
       ...(look.cutoff !== undefined ? { cutoff: look.cutoff } : {}),
     };
+    cache.set(key, tile);
+    arrayTiles.set(texture, cache);
     made.set(key, tiles.push(tile) - 1);
     return tiles.length - 1;
   };

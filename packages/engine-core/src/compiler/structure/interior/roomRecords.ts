@@ -449,11 +449,35 @@ const stairOpenings = (
   return result;
 };
 
+function roomContents(
+  grid: StructureGrid,
+  room: StructureRoomMeta,
+  custom: ReturnType<typeof customBoxes>,
+  idOf: (room: StructureRoomMeta) => string,
+  old?: StructureRoomRecord,
+  changed?: readonly IntVec3[],
+) {
+  const { from: f, to: t } = room;
+  const local =
+    old && changed?.filter((cell) => cell.every((n, axis) => n >= f[axis]! && n <= t[axis]!));
+  return {
+    ceiling:
+      old && local && !local.some((cell) => cell[1] === t[1])
+        ? old.ceiling
+        : ceilingSpans(grid, room, grid.rooms, idOf),
+    occluders: old && local && !local.length ? old.occluders : occluders(grid, room, custom),
+    emitters: old?.emitters ?? emitters(grid, room.name),
+    supports: old?.supports ?? supports(grid, room.name),
+  };
+}
+
 export const resolveRoomGeometry = (
   grid: StructureGrid,
   catalog: StructureCatalog,
   models: Readonly<Record<string, CompiledModel>>,
   cuts: readonly StructureOpeningMeta[] = [],
+  changed?: readonly IntVec3[],
+  previous?: StructureGrid,
 ) => {
   const custom = customBoxes(grid, models);
   const idOf = (room: StructureRoomMeta): string => {
@@ -500,8 +524,9 @@ export const resolveRoomGeometry = (
   };
   for (const op of grid.openings) add(op, openings);
   for (const cut of cuts) add(cut);
-  const roomRecords = grid.rooms.map((room): StructureRoomRecord => {
+  const roomRecords = grid.rooms.map((room, i): StructureRoomRecord => {
     const [f, t] = [room.from, room.to];
+    const contents = roomContents(grid, room, custom, idOf, previous?.roomRecords?.[i], changed);
     const boundary = boundaries.get(room.name)!;
     const walls = boundary.walls.map(({ side, peer, from, to }) => ({
       side,
@@ -516,13 +541,13 @@ export const resolveRoomGeometry = (
       acousticSpace: room.acousticSpace,
       clear: cells([f[0] + 1, f[1] + 1, f[2] + 1], [t[0] - 1, t[1] - 1, t[2] - 1]),
       slab: { box: cells(f, [t[0], f[1], t[2]]), owner: idOf(room) },
-      ceiling: ceilingSpans(grid, room, rooms, idOf),
+      ceiling: contents.ceiling,
       walls,
       openings: boundary.openings.sort((a, b) => compareText(a.id, b.id)),
-      occluders: occluders(grid, room, custom),
+      occluders: contents.occluders,
       adjacent: [...neighbors].sort(),
-      emitters: emitters(grid, room.name),
-      supports: supports(grid, room.name),
+      emitters: contents.emitters,
+      supports: contents.supports,
     };
   });
   return { roomRecords, openings };
