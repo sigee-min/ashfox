@@ -695,12 +695,7 @@ export class ThreeWaterSnapshotPool {
     }
   }
 
-  /**
-   * Copies the opaque color + depth to the active framebuffer via a fullscreen triangle, then
-   * adds what blends to the snapshot, which the water samples. Once per capture.
-   */
-  presentOpaque(renderer: THREE.WebGLRenderer): void {
-    if (this.disposed || !this.target) return;
+  private ensureBlit() {
     if (!this.blitScene) {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute(
@@ -709,8 +704,8 @@ export class ThreeWaterSnapshotPool {
       );
       const mat = new THREE.ShaderMaterial({
         uniforms: {
-          uColor: { value: this.target.texture },
-          uDepth: { value: this.target.depthTexture },
+          uColor: { value: null },
+          uDepth: { value: null },
         },
         glslVersion: THREE.GLSL3,
         vertexShader:
@@ -730,9 +725,23 @@ export class ThreeWaterSnapshotPool {
       quad.frustumCulled = false;
       this.blitScene.add(quad);
     }
+  }
+
+  compileOpaque(renderer: THREE.WebGLRenderer) {
+    this.ensureBlit();
+    return renderer.compile(this.blitScene!, this.blitCam!);
+  }
+
+  /**
+   * Copies the opaque color + depth to the active framebuffer via a fullscreen triangle, then
+   * adds what blends to the snapshot, which the water samples. Once per capture.
+   */
+  presentOpaque(renderer: THREE.WebGLRenderer): void {
+    if (this.disposed || !this.target) return;
+    this.ensureBlit();
     this.blitMat!.uniforms.uColor!.value = this.target.texture;
     this.blitMat!.uniforms.uDepth!.value = this.target.depthTexture;
-    renderer.render(this.blitScene, this.blitCam!);
+    renderer.render(this.blitScene!, this.blitCam!);
     this.addBlended(renderer);
   }
 

@@ -265,6 +265,7 @@ export interface Phase2DepthSurfaceProducer {
     ssr?: Phase2WaterSsrHandoff,
   ) => void;
   readonly unbindMaterials: (materials: readonly THREE.ShaderMaterial[]) => void;
+  readonly compileOpaque: (renderer: THREE.WebGLRenderer) => Iterable<THREE.Material>;
   readonly presentOpaque: (renderer: THREE.WebGLRenderer) => void;
   readonly dispose: () => void;
 }

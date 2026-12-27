@@ -1,0 +1,209 @@
+/** WebGL stays on the renderer thread. One allowance covers texture writes,
+ * program setup and tile publication between consecutive animation frames. */
+import * as THREE from 'three';
+
+interface RegionalWrite {
+  signal: AbortSignal;
+  run: () => void;
+  done: () => void;
+  fail: (error: unknown) => void;
+}
+
+export class RegionalUploads {
+  private readonly stage = new THREE.Scene();
+  private readonly camera = new THREE.Camera();
+  private readonly surface = new THREE.MeshBasicMaterial();
+  private readonly proxy = new THREE.Mesh(undefined, this.surface);
+  private readonly pending: RegionalWrite[] = [];
+  private frame?: number;
+  private last = 0;
+  private spent = 0;
+  private allowance = 4;
+  private largest = 0;
+  private overruns = 0;
+
+  constructor() {
+    this.surface.visible = false;
+    this.proxy.frustumCulled = false;
+    this.stage.add(this.proxy);
+  }
+
+  /** Three uploads geometry during projection, before testing material visibility.
+   * Visit one mesh at a time without submitting fragments or clearing the host target. */
+  async geometry(
+    renderer: THREE.WebGLRenderer,
+    meshes: readonly THREE.Mesh[],
+    signal: AbortSignal,
+    current: () => boolean,
+  ) {
+    if (!renderer.render) return;
+    for (const mesh of meshes) {
+      if (!current()) return;
+      await this.write(signal, () => {
+        if (!current()) return;
+        const clear = renderer.autoClear;
+        const reset = renderer.info.autoReset;
+        const original = this.proxy.geometry;
+        try {
+          this.proxy.geometry = mesh.geometry;
+          renderer.autoClear = false;
+          renderer.info.autoReset = false;
+          renderer.render(this.stage, this.camera);
+        } finally {
+          renderer.autoClear = clear;
+          renderer.info.autoReset = reset;
+          this.proxy.geometry = original;
+        }
+      });
+    }
+  }
+
+  get available() {
+    return this.spent < this.allowance;
+  }
+
+  stats() {
+    return {
+      uploadMs: this.spent,
+      uploadAllowanceMs: this.allowance,
+      peakUploadMs: this.largest,
+      uploadOverruns: this.overruns,
+      queuedUploads: this.pending.length,
+    };
+  }
+
+  private readonly advance = (now: number) => {
+    this.frame = undefined;
+    const elapsed = this.last ? now - this.last : 0;
+    this.allowance = Math.max(2, Math.min(4, 1000 / 60 - elapsed + this.spent));
+    this.spent = 0;
+    this.last = now;
+    this.drain();
+  };
+
+  measure<T>(run: () => T): T {
+    if (typeof requestAnimationFrame === 'undefined') return run();
+    this.frame ??= requestAnimationFrame(this.advance);
+    const start = performance.now();
+    try {
+      return run();
+    } finally {
+      const before = this.spent;
+      this.spent += performance.now() - start;
+      this.largest = Math.max(this.largest, this.spent);
+      if (before <= 4 && this.spent > 4) this.overruns++;
+    }
+  }
+
+  private drain() {
+    while (this.pending.length && this.available) {
+      const item = this.pending.shift()!;
+      try {
+        item.signal.throwIfAborted();
+        this.measure(item.run);
+        item.done();
+      } catch (error) {
+        item.fail(error);
+      }
+    }
+  }
+
+  write(signal: AbortSignal, run: () => void) {
+    return new Promise<void>((done, fail) => {
+      this.pending.push({ signal, run, done, fail });
+      this.drain();
+    });
+  }
+
+  dispose() {
+    this.surface.dispose();
+    this.proxy.geometry.dispose();
+    if (this.frame !== undefined) cancelAnimationFrame(this.frame);
+    for (const task of this.pending.splice(0))
+      task.fail(new DOMException('Disposed', 'AbortError'));
+  }
+}
+
+// WebGL compressed sRGB counterparts of the four Basis targets.
+const regionalSrgbFormats = new Map<number, number>([
+  [THREE.RGBA_ASTC_4x4_Format, 0x93d0],
+  [THREE.RGBA_BPTC_Format, 0x8e8d],
+  [THREE.RGBA_ETC2_EAC_Format, 0x9279],
+  [THREE.RGBA_S3TC_DXT5_Format, 0x8c4f],
+]);
+
+/** Three owns storage and its binding cache. Split writes at compressed block
+ * rows, including the final partial block at the two smallest mips. */
+export async function writeRegionalLayer(
+  renderer: THREE.WebGLRenderer,
+  uploads: RegionalUploads,
+  signal: AbortSignal,
+  texture: THREE.CompressedArrayTexture,
+  layer: number,
+  decoded: THREE.CompressedTexture,
+) {
+  const format: number = texture.format;
+  const rgba = format === THREE.RGBAFormat;
+  const internal =
+    texture.colorSpace === THREE.SRGBColorSpace ? regionalSrgbFormats.get(format) : format;
+  if (!rgba && !internal) throw new Error('Unsupported regional compressed texture');
+  for (const [level, mip] of decoded.mipmaps.entries()) {
+    const { width, height, data } = mip;
+    const target = texture.mipmaps[level]!;
+    const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    const offset = bytes.length * layer;
+    const rows = rgba ? height : Math.ceil(height / 4);
+    const pitch = bytes.length / rows;
+    const step = Math.max(1, Math.floor((256 << 10) / pitch));
+    for (let row = 0; row < rows; row += step) {
+      const first = row * pitch;
+      const part = bytes.subarray(first, first + step * pitch);
+      const y = rgba ? row : row * 4;
+      const count = Math.min(height - y, rgba ? step : step * 4);
+      await uploads.write(signal, () => {
+        const gl = renderer.getContext() as WebGL2RenderingContext;
+        const { __webglTexture: handle } = renderer.properties.get(texture) as {
+          __webglTexture?: WebGLTexture;
+        };
+        if (!handle || gl.isContextLost()) throw new Error('Regional texture storage lost');
+        new Uint8Array(
+          target.data.buffer,
+          target.data.byteOffset + offset + first,
+          part.length,
+        ).set(part);
+        renderer.state.bindTexture(gl.TEXTURE_2D_ARRAY, handle);
+        try {
+          if (rgba)
+            gl.texSubImage3D(
+              gl.TEXTURE_2D_ARRAY,
+              level,
+              0,
+              y,
+              layer,
+              width,
+              count,
+              1,
+              gl.RGBA,
+              gl.UNSIGNED_BYTE,
+              part,
+            );
+          else
+            gl.compressedTexSubImage3D(
+              gl.TEXTURE_2D_ARRAY,
+              level,
+              0,
+              y,
+              layer,
+              width,
+              count,
+              1,
+              internal!,
+              part,
+            );
+        } finally {
+          renderer.state.unbindTexture();
+        }
+      });
+    }
+  }
+}

@@ -124,7 +124,9 @@ export interface AshfoxRegionalWorldHandle {
   updateWater(dt: number): void;
   updateFlora(dt: number): void;
   attachAtmosphere(renderer?: THREE.WebGLRenderer, camera?: THREE.Camera): AshfoxWorldAtmosphere;
-  /** Draw one graded frame. Returns false if the output is unavailable. */
+  /** Draw one graded frame. Returns false if the output is unavailable.
+   * With post enabled, opening prepares world.render, while streamAround also
+   * prepares direct renderer.render, which is ready on open without post. */
   render(camera: THREE.Camera, options?: AshfoxWorldRenderOptions): boolean;
   /** Prepare this generation for a future camera and physical output size. Poll
    * stats().prepared and apply that view through update. Omit the camera to cancel. */

@@ -27,7 +27,11 @@ type Surface = THREE.Material & {
 
 export class RegionalLinkError extends Error {}
 
-type RegionalProgram = { readonly program?: WebGLProgram };
+type RegionalProgram = {
+  readonly program?: WebGLProgram;
+  readonly usedTimes?: number;
+  getUniforms?(): unknown;
+};
 
 class RegionalPrograms {
   private readonly depths = new Map<string, THREE.MeshDepthMaterial>();
@@ -42,14 +46,69 @@ class RegionalPrograms {
   ) {}
 
   /** Starts the programs that draw `holder`, and the depth of its casters in the sun's shadow. */
-  start(holder: THREE.Object3D, camera: THREE.Camera): void {
+  start(holder: THREE.Object3D, camera: THREE.Camera, linear = false): void {
+    const { renderer } = this;
+    if (linear) {
+      const target = renderer.getRenderTarget();
+      const face = renderer.getActiveCubeFace();
+      const mip = renderer.getActiveMipmapLevel();
+      try {
+        renderer.setRenderTarget(this.target);
+        this.surface(holder, camera);
+      } finally {
+        renderer.setRenderTarget(target, face, mip);
+      }
+    } else this.surface(holder, camera);
+    if (renderer.shadowMap.enabled) this.startDepth(holder, camera);
+  }
+
+  surface(holder: THREE.Object3D, camera: THREE.Camera) {
     const { renderer, scene } = this;
     // Already mounted. Gather the lights from the scene only, without compiling the host's meshes.
     const batch = new THREE.Group();
     batch.visible = false;
     batch.children.push(holder);
     this.track(renderer.compile(batch, camera, scene));
-    if (renderer.shadowMap.enabled) this.startDepth(holder, camera);
+  }
+
+  /** An exterior batch can become a room batch when its first door opens.
+   * Compile the same material in that state before any instance changes rooms. */
+  prepareRooms(holder: THREE.Object3D, camera: THREE.Camera) {
+    const batch = new THREE.Group();
+    const saved = new Map<THREE.MeshStandardMaterial, THREE.MeshStandardMaterial['defines']>();
+    const { renderer } = this;
+    const target = renderer.getRenderTarget();
+    const face = renderer.getActiveCubeFace();
+    const mip = renderer.getActiveMipmapLevel();
+    try {
+      holder.traverse((mesh) => {
+        if (!(mesh instanceof THREE.InstancedMesh)) return;
+        const { material } = mesh;
+        if (!(material instanceof THREE.MeshStandardMaterial)) return;
+        if (!saved.has(material)) {
+          if (!material.defines?.ASHFOX_OPEN_AIR) {
+            // Resizing a furnished batch rebinds the atmosphere on the base
+            // material. Prepare that form before the GI hook is installed.
+            if (mesh.userData.ashfoxStillInstances && !material.defines?.ASHFOX_HAS_SKY_ACCESS)
+              batch.children.push(mesh);
+            return;
+          }
+          saved.set(material, material.defines);
+          material.defines = { ...material.defines };
+          delete material.defines.ASHFOX_OPEN_AIR;
+        }
+        batch.children.push(mesh);
+      });
+      if (!batch.children.length) return;
+      renderer.setRenderTarget(this.target);
+      this.track(renderer.compile(batch, camera, this.scene));
+    } finally {
+      for (const [material, defines] of saved) {
+        material.defines = defines;
+        material.needsUpdate = true;
+      }
+      if (batch.children.length) renderer.setRenderTarget(target, face, mip);
+    }
   }
 
   /** One material may have both front and back passes or more than one instancing variant. */
@@ -69,16 +128,23 @@ class RegionalPrograms {
     if (!pending.size) return;
     this.batch = new Set();
     const gl = this.renderer.getContext();
-    const parallel = this.renderer.extensions.has('KHR_parallel_shader_compile');
+    // Without completion queries leave status and reflection to Three.
+    if (!this.renderer.extensions.has('KHR_parallel_shader_compile')) return;
     const check = (): boolean => {
       if (this.signal.aborted || !current()) return true;
       if (gl.isContextLost()) throw new RegionalLinkError('Context lost during shader link');
       for (const entry of pending) {
         const { program } = entry;
-        if (program && parallel && !gl.getProgramParameter(program, COMPLETION_STATUS)) continue;
-        if (program && !gl.getProgramParameter(program, gl.LINK_STATUS)) {
+        if (!program || entry.usedTimes === 0) {
+          pending.delete(entry);
+          continue;
+        }
+        if (!gl.getProgramParameter(program, COMPLETION_STATUS)) continue;
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
           throw new RegionalLinkError('Shader link failed: ' + gl.getProgramInfoLog(program));
         }
+        // Resolve lazy uniform and attribute locations once the driver reports completion.
+        entry.getUniforms?.();
         pending.delete(entry);
       }
       return pending.size === 0;

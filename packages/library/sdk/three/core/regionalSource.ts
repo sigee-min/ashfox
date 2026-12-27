@@ -24,15 +24,18 @@ import {
   type RegionalFileRef,
   type RegionalIndex,
   type RegionalPointer,
+  type RegionalPlacement,
   type RegionalRange,
   type RegionalTileRecord,
 } from '../../spec/regionalIndex';
 import { spawnRing } from '../../spec/streaming/index';
+import { RegionalResidency, regionalWait } from './regionalResidency';
 import { resolveRelUrl } from './helpers';
 
 type Bytes = Uint8Array<ArrayBuffer>;
 
 export interface RegionalSource {
+  readonly residency: RegionalResidency;
   readonly edits: (
     world: string,
     epoch: number,
@@ -61,7 +64,7 @@ export interface RegionalSource {
 }
 
 /** What every reader of a generation has, also one that opened only its directory. */
-type PublishedFiles = Omit<RegionalSource, 'index' | 'edits' | 'publish'>;
+type PublishedFiles = Omit<RegionalSource, 'index' | 'edits' | 'publish' | 'residency'>;
 
 const failSource = (message: string): never => {
   throw new Error(`Regional world: ${message}`);
@@ -186,11 +189,13 @@ const requestFrom =
       Range: `bytes=${range.offset}-${range.offset + range.length - 1}`,
     };
     signal?.throwIfAborted();
-    const response = await fetchFn(from, { signal, headers, cache });
-    const body = await readBody(response, from, signal);
-    // A server that ignores `Range` answers 200 with the whole file.
-    if (!range || response.status === 206) return body;
-    return body.subarray(range.offset, range.offset + range.length);
+    const request = fetchFn(from, { signal, headers, cache }).then(async (response) => {
+      const body = await readBody(response, from, signal);
+      // A server that ignores Range answers 200 with the whole file.
+      if (!range || response.status === 206) return body;
+      return body.subarray(range.offset, range.offset + range.length);
+    });
+    return signal ? regionalWait(request, signal) : request;
   };
 
 /** `url` is the `current.json` of the published world, `sha256` what a manifest records of it. */
@@ -198,6 +203,7 @@ const openRegionalPages = async (
   url: string,
   options: {
     readonly fetchFn: typeof fetch;
+    readonly residentBytes?: number;
     readonly signal?: AbortSignal;
     readonly sha256?: string;
   },
@@ -300,7 +306,8 @@ const openRegionalPages = async (
     ...files,
     pages,
     readPage: (at: number) => readPage(pages[at] ?? failSource('missing page')),
-    all: async () => editable(files, await all(), (signal) => whole(listed, signal)),
+    all: async () =>
+      editable(files, await all(), (signal) => whole(listed, signal), options.residentBytes),
     ring: ringReader(pages, readPage, files, options.signal),
   };
 };
@@ -310,11 +317,13 @@ const editable = (
   files: PublishedFiles,
   { header, tiles: published }: RegionalIndex,
   read: (signal: AbortSignal) => Promise<Bytes>,
+  limit = 128 << 20,
 ): RegionalSource => {
   const tiles = new Map(published);
   let edits: RegionalEdits | undefined;
   return {
     ...files,
+    residency: new RegionalResidency(limit),
     index: { header, tiles },
     edits: async (world, epoch, limit, signal) =>
       (edits ??= await RegionalEdits.open(
@@ -515,3 +524,26 @@ const ringReader =
     );
     return { metadata, scene, tiles, sections, archetypes, furniture, flights, props, refs };
   };
+
+/** Terrain drawing and exact collision use the same checked placement range. */
+export async function regionalPlacements(
+  source: RegionalSource,
+  tile: RegionalTileRecord,
+  signal: AbortSignal,
+): Promise<RegionalPlacement[]> {
+  const section = tile.sections.placements;
+  if (!section && !tile.placements) return [];
+  if (!section) throw new Error('Missing placement range');
+  const rows = await source.residency.acquire(
+    'placements/' + section.sha256,
+    section.length * 4,
+    signal,
+    async (scope) => {
+      const bytes = (await source.sections(tile, ['placements'], scope)).get('placements');
+      if (!bytes) throw new Error('Missing placement range');
+      return (await source.residency.decoder.list({ bytes: bytes.slice() }, scope)).rows;
+    },
+  );
+  if (rows.length !== tile.placements) throw new Error('Incomplete placement range');
+  return rows;
+}

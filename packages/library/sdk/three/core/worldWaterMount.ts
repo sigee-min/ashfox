@@ -154,12 +154,15 @@ export function bindWaterMeshes(
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       ud.ashfoxIsCascadeWater = mats.some((m) => m && m.name === 'world_water_cascade');
     }
-    const exported = readExportedWaterConfig(obj.material);
+    const exported = readMeshWaterConfig(obj);
     if (exported) {
       ud.ashfoxWaterConfig ??= exported;
       if (onExportedConfig) onExportedConfig(exported);
     }
-    if (customMat) obj.material = customMat;
+    if (customMat) {
+      obj.userData.ashfoxRole = 'water';
+      obj.material = customMat;
+    }
     obj.layers.enable(0);
     obj.layers.enable(ASHFOX_WATER_COMPOSITE_LAYER);
     bound.push(obj);
@@ -614,7 +617,18 @@ const createWaterSurface = (
   let { quality } = opts;
   const envState = createWaterEnvState(() => entry, cam);
   const { bodies, worldFlowSpeed } = opts;
+  const ensure = (meshes: Set<THREE.Mesh>, cfg?: AshfoxExportedWaterConfig) => {
+    if (!entry) {
+      entry = createEntry(meshes, cfg, { resolved: bodies[0], quality, worldFlowSpeed });
+      envState.attach(entry);
+    }
+    return entry;
+  };
   return {
+    prepare(meshes: Set<THREE.Mesh>, cfg?: AshfoxExportedWaterConfig) {
+      const drawn = ensure(meshes, cfg);
+      for (const mesh of meshes) dressMesh(mesh, drawn);
+    },
     envState,
     current: (): WaterEntry | undefined => entry,
     draw(
@@ -622,11 +636,7 @@ const createWaterSurface = (
       cfg: AshfoxExportedWaterConfig | undefined,
       time: number,
     ): THREE.ShaderMaterial[] {
-      if (!entry) {
-        entry = createEntry(meshes, cfg, { resolved: bodies[0], quality, worldFlowSpeed });
-        envState.attach(entry);
-      }
-      const drawn = entry;
+      const drawn = ensure(meshes, cfg);
       const { uniforms } = drawn.surface;
       bodies.forEach((body, slot) =>
         applyWaterUniformConfig(uniforms, cfg, body, worldFlowSpeed, slot),
@@ -732,6 +742,15 @@ export function createWaterSurfaceRegistry(opts: {
     time,
     underwater,
     adoptExportedConfig,
+    // A tile is still hidden. Link the exact variant it will draw without
+    // changing the visible set, the shared uniforms or underwater coverage.
+    prepare(holder: THREE.Object3D) {
+      const parts = holder.children.filter(isWorldWaterMesh);
+      if (!parts.length) return;
+      const staged = new Set<THREE.Mesh>();
+      bindWaterMeshes(holder, staged, customMat, undefined, parts);
+      if (!customMat) water.prepare(staged, readMeshWaterConfig(parts[0]!));
+    },
     syncBinding,
     setCustomMaterial(material: THREE.Material | null) {
       customMat = material;

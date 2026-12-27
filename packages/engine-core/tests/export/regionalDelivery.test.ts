@@ -82,7 +82,9 @@ const readBack = async (root: string): Promise<void> => {
         }),
         { status },
       );
+    let reads = 0;
     const fetchFn = (async (url: string, init?: RequestInit) => {
+      reads++;
       if (replies.length) return replies.shift()!;
       if (stall) return stalled(stall);
       const file = readFileSync(join(root, url));
@@ -104,7 +106,17 @@ const readBack = async (root: string): Promise<void> => {
     assert.equal(capped.query(ground).status, 'unknown');
     assert.equal(capped.query(ground).status, 'truncated');
     assert.equal(spatial.query(ground).status, 'unknown');
+    const departing = new AbortController();
+    const neighbour = spatial.load(0, -1, departing.signal);
+    const staying = spatial.load(-1, -1);
+    departing.abort();
+    await assert.rejects(neighbour);
+    await staying;
+    assert.equal(spatial.query(ground).status, 'hit');
+    const beforeReload = reads;
     await spatial.load(-1, -1);
+    assert.equal(reads, beforeReload);
+    assert.throws(() => spatial.batch(() => spatial.evict(-1, -1)));
     assert.equal(spatial.query(ground).status, 'hit');
     const pending = spatial.load(-1, -1);
     spatial.dispose();

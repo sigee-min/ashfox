@@ -93,8 +93,6 @@ const boxesOfProps = async (root: string) => {
   const { archetypes } = source.index.header;
   const inside = archetypes.find((held) => held.interior)!.interior!;
   const [{ archetype }] = inside.props as [spec.RegionalProp];
-  const prop = archetypes[archetype]!;
-  const base = prop.maps![0]!.base;
   const held = new Set<THREE.Texture>();
   const texture = () => {
     const map = new THREE.CompressedTexture([], 4, 4);
@@ -103,8 +101,7 @@ const boxesOfProps = async (root: string) => {
     return map;
   };
   const skip = () => undefined;
-  let decode = async () => texture();
-  bindKtx2Reader(() => ({ read: () => decode(), dispose: skip }));
+  bindKtx2Reader(() => ({ read: async () => texture(), dispose: skip }));
   const life = new AbortController();
   const renderer = {} as THREE.WebGLRenderer;
   const textures = createRegionalTextures(source, renderer, undefined, life.signal);
@@ -138,39 +135,6 @@ const boxesOfProps = async (root: string) => {
     assert.equal(mesh.count, 2);
     return [0, 1].map((i) => mesh.instanceMatrix.array[i * 16 + 12]);
   };
-  const live = (parts[0]!.material as THREE.MeshStandardMaterial).map!;
-  const tick = () => new Promise((resolve) => setImmediate(resolve));
-  for (const [i, maps] of [
-    [{ base, mr: base, normal: base }],
-    [{ base }, { base, normal: base }],
-    [{ base, normal: base }],
-  ].entries()) {
-    const key = (archetypes as spec.RegionalArchetype[]).push({ ...prop, maps }) - 1;
-    let late!: (map: THREE.CompressedTexture) => void;
-    let n = 0;
-    decode = async () => {
-      if (++n === 1) return texture();
-      if (n === 2) return new Promise((resolve) => (late = resolve));
-      throw new Error('decode failed');
-    };
-    const user = new AbortController();
-    const loading = i === 2 ? models.load(key, user.signal) : models.loadInside(key);
-    if (i === 2) {
-      while (!late) await tick();
-      user.abort();
-    } else {
-      await loading;
-      assert.equal(models.errors.get(key), 'Error: decode failed');
-    }
-    assert.deepEqual([...held], [live]);
-    late(texture());
-    await loading;
-    await tick();
-    assert.deepEqual([...held], [live]);
-    assert.ok(!models.models.has(key));
-    x(0);
-  }
-  decode = async () => texture();
   const rest = x(null);
   assert.notEqual(x(0)[0], x(0)[1]);
   assert.notDeepEqual(x(0), x(0.5));

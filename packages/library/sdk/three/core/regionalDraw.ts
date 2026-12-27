@@ -455,6 +455,7 @@ async function exteriorParts(
   textures: RegionalTextures,
   archetype: RegionalArchetype,
   inside: boolean,
+  signal: AbortSignal,
 ) {
   const batch = inside ? undefined : archetype.batch;
   const motion = propMotion(gltf);
@@ -463,7 +464,7 @@ async function exteriorParts(
   const surfaces = await Promise.all(
     (batch?.surfaces ?? []).map(async (layer) => ({
       layer,
-      page: await textures.page(layer.page),
+      page: await textures.page(layer.page, layer.layer, signal),
     })),
   );
   const parts = meshesOf(gltf.scene).flatMap((mesh) => {
@@ -506,11 +507,15 @@ const readModel = async (
   inside: boolean,
   own: THREE.Texture[],
 ): Promise<Pick<RegionalArchetypeModel, 'parts' | 'crowd' | 'motion'>> => {
-  const roles = inside ? ['interior.glb'] : ['exterior.glb', 'bat.json', 'bat.bin'];
+  const roles = regionalModelRoles(inside);
   const [model, meta, words] = await Promise.all(
     roles.map((role) => {
       const file = archetype.files.find((held) => held.role === role);
-      return file && source.file(file, signal);
+      if (!file) return;
+      return Promise.all([
+        source.file(file, signal),
+        textures.layers('archetype', file.layers ?? [], signal),
+      ]).then(([bytes]) => bytes);
     }),
   );
   if (!model) throw new Error(`${archetype.id} has no ${roles[0]}`);
@@ -521,7 +526,7 @@ const readModel = async (
     checkRegionalGeometry(archetype, inside, gltf.parser.json);
     if (!inside && archetype.maps) await dress(gltf, archetype.maps, textures, signal, own);
     if (!meta || !words) {
-      return await exteriorParts(gltf, textures, archetype, inside);
+      return await exteriorParts(gltf, textures, archetype, inside, signal);
     }
     const crowd = {
       scene: gltf.scene,
@@ -542,16 +547,15 @@ const readModel = async (
 const uploadInTurns = async (
   { parts, crowd }: Pick<RegionalArchetypeModel, 'parts' | 'crowd'>,
   signal: AbortSignal,
-  upload: (texture: THREE.Texture) => void,
+  upload: (texture: THREE.Texture) => void | Promise<void>,
 ): Promise<void> => {
   const made = crowd ? meshesOf(crowd.scene).flatMap((mesh) => mesh.material) : [];
   const held = [...parts.map((part) => part.material), ...made].flatMap(texturesOf);
   for (const { surface } of parts)
     if (surface) held.push(surface.page.base, surface.page.mr, surface.page.normal);
   for (const texture of new Set(held)) {
-    await new Promise((done) => setTimeout(done));
     signal.throwIfAborted();
-    upload(texture);
+    await upload(texture);
   }
 };
 
@@ -569,140 +573,99 @@ const releaseModel = (model: RegionalArchetypeModel, textures: RegionalTextures)
   textures.release(model.own);
 };
 
-/** A model can be shared by several pending tiles. Only the last departure cancels it. */
-const createModelLoads = (
-  read: (key: number, current: () => boolean, cancel: AbortController) => Promise<void>,
-  fail: (key: number, error: unknown) => void,
-) => {
-  const loads = new Map<
-    number,
-    { join: (user: AbortSignal) => Promise<void>; controller: AbortController }
-  >();
-  const get = (key: number, signal: AbortSignal): Promise<void> => {
-    if (signal.aborted) return Promise.resolve();
-    const prior = loads.get(key);
-    if (prior) return prior.join(signal);
-    const users = new Set<AbortSignal>();
-    const controller = new AbortController();
-    const current = () => loads.get(key)?.controller === controller;
-    function leave(this: AbortSignal) {
-      users.delete(this);
-      if (users.size === 0 && current()) {
-        loads.delete(key);
-        controller.abort();
-      }
-    }
-    const join = (user: AbortSignal) => {
-      users.add(user);
-      user.addEventListener('abort', leave, { once: true });
-      return task;
-    };
-    const task = read(key, current, controller)
-      .catch((error: unknown) => {
-        if (current()) fail(key, error);
-      })
-      .finally(() => {
-        for (const user of users) user.removeEventListener('abort', leave);
-        if (current()) loads.delete(key);
-      });
-    loads.set(key, { join, controller });
-    return join(signal);
-  };
-  return { get, loads };
-};
+const regionalModelRoles = (inside: boolean) =>
+  inside ? ['interior.glb'] : ['exterior.glb', 'bat.json', 'bat.bin'];
 
-/**
- * The files of the archetypes, each loaded once. A file that cannot be read leaves its placements
- * empty and is reported, so that the ground under it still streams. What only stood in buildings
- * can be dropped again.
- */
+function regionalModelSize(design: RegionalArchetype, inside: boolean) {
+  const roles = regionalModelRoles(inside);
+  return design.files
+    .filter((file) => roles.includes(file.role))
+    .reduce((n, file) => n + file.bytes, 0);
+}
+
+/** A model is held by every tile, room or flight that references it. */
 export const createRegionalModels = (
   source: RegionalSource,
   textures: RegionalTextures,
   onError: (archetype: RegionalArchetype, error: unknown) => void,
   signal: AbortSignal,
-  upload: (texture: THREE.Texture) => void,
+  upload: (texture: THREE.Texture) => void | Promise<void>,
   /** Readies a model before anything can stand it; it arrives once that resolves. */
   arrive: (
     key: number,
     model: RegionalArchetypeModel,
     current: () => boolean,
   ) => Promise<void> | undefined,
+  retire: (key: number, release: () => void) => void = (_, release) => release(),
 ) => {
   const loader = regionalGeometry(source.index.header.arrays);
   const models = new Map<number, RegionalArchetypeModel>();
   /** Why a key has no model. */
   const errors = new Map<number, string | RegionalLinkError>();
-  /** Keys of what stands outdoors, whose models stay. */
-  const placed = new Set<number>();
-  const { blockMeters } = source.index.header;
+  const rooms = new Map<number, AbortController>();
 
-  const read = async (
-    key: number,
-    current: () => boolean,
-    cancel: AbortController,
-  ): Promise<void> => {
-    const lifetime = AbortSignal.any([signal, cancel.signal]);
+  const { blockMeters } = source.index.header;
+  const read = async (key: number, scope: AbortSignal) => {
+    const current = () => !scope.aborted;
     const archetype = source.index.header.archetypes[archetypeOf(key)]!;
     const own: THREE.Texture[] = [];
-    const release = () => textures.release(own.splice(0));
-    lifetime.addEventListener('abort', release, { once: true });
     let model: RegionalArchetypeModel | undefined;
     try {
-      const parts = await readModel(source, textures, loader, archetype, lifetime, key < 0, own);
+      const parts = await readModel(source, textures, loader, archetype, scope, key < 0, own);
       model = { ...parts, own, bounds: boundsOf(archetype, blockMeters) };
-      await uploadInTurns(model, lifetime, upload);
-      lifetime.throwIfAborted();
+      await uploadInTurns(model, scope, upload);
+      scope.throwIfAborted();
       await arrive(key, model, current);
-      lifetime.throwIfAborted();
-      models.set(key, model);
-    } finally {
-      // A rejected map can leave sibling decodes running after Promise.all returns.
-      if (!model) cancel.abort();
-      lifetime.removeEventListener('abort', release);
-      if (model && models.get(key) !== model) releaseModel(model, textures);
+      scope.throwIfAborted();
+      const ready = model;
+      models.set(key, ready);
+      scope.addEventListener(
+        'abort',
+        () => {
+          models.delete(key);
+          retire(key, () => releaseModel(ready, textures));
+        },
+        { once: true },
+      );
+    } catch (error) {
+      if (model) releaseModel(model, textures);
+      else textures.release(own);
+      throw error;
     }
   };
-
-  const fail = (key: number, error: unknown): void => {
-    errors.set(key, error instanceof RegionalLinkError ? error : String(error));
-    // The room reports its own failures by placement. Tiles report link failures through the stream.
-    if (!placed.has(key) || error instanceof RegionalLinkError) return;
+  const load = async (key: number, user: AbortSignal, outside: boolean) => {
+    const pin = AbortSignal.any([signal, user]);
     const design = source.index.header.archetypes[archetypeOf(key)]!;
-    if (!design.interior) onError(design, error);
+    const bytes = regionalModelSize(design, key < 0);
+    try {
+      await source.residency.acquire('model/' + key, bytes, pin, (scope) => read(key, scope), true);
+      errors.delete(key);
+    } catch (error) {
+      if (pin.aborted) return;
+      if (outside && !design.interior) onError(design, error);
+      errors.set(key, error instanceof RegionalLinkError ? error : String(error));
+      if (outside && error instanceof RegionalLinkError) throw error;
+    }
   };
-
-  const { get, loads } = createModelLoads(read, fail);
-  const load = (key: number, user: AbortSignal): Promise<void> =>
-    models.has(key) || errors.has(key) ? Promise.resolve() : get(key, user);
-
   return {
     models,
     errors,
-    loadInside: (key: number) => load(key, signal),
-    async load(key: number, user = signal): Promise<void> {
-      placed.add(key);
-      await load(key, user);
-      const error = errors.get(key);
-      if (error instanceof RegionalLinkError) throw error;
+    loadInside(key: number) {
+      const room = rooms.get(key) ?? new AbortController();
+      rooms.set(key, room);
+      return load(key, room.signal, false);
     },
-    /** Frees a model that only stood in buildings; answers whether it did. */
-    drop(key: number): boolean {
-      if (placed.has(key)) return false;
-      const model = models.get(key);
-      if (model) releaseModel(model, textures);
-      models.delete(key);
-      loads.get(key)?.controller.abort();
-      loads.delete(key);
+    load: (key: number, user = signal) => load(key, user, true),
+    drop(key: number) {
+      rooms.get(key)?.abort();
+      rooms.delete(key);
       errors.delete(key);
-      return true;
+      return !models.has(key);
     },
-    dispose(): void {
+    dispose() {
+      for (const room of rooms.values()) room.abort();
+      rooms.clear();
       loader.dispose();
-      for (const model of models.values()) releaseModel(model, textures);
-      for (const load of loads.values()) load.controller.abort();
-      models.clear();
-      loads.clear();
     },
   };
 };

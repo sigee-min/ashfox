@@ -916,7 +916,19 @@ registerTest(
           const rt = mod.createAshfoxRuntime({ scene, renderer, quality: 'high', fetchFn });
           const cam = new THREE.PerspectiveCamera(50, 1, 0.25, 4000); cam.position.set(48, 30, 60); cam.lookAt(0, 10, 0); cam.updateMatrixWorld(true);
           const world = await rt.loadWorld('current.json', { camera: cam, transcoder, enableAtmosphere: false });
-          await world.streamAround(cam);
+          const { spatial } = world;
+          const origin = [48, 30, 60];
+          const motion = new mod.CapsuleMotion(origin);
+          const control = new mod.CapsuleControl({ height: 1.75, radius: 0.25, stepHeight: 0.5, minGroundY: 0.7, gravity: 10, jumpSpeed: 4, waterDrag: 2, buoyancy: 1.5 });
+          const travel = { kind: 'host', velocity: [0.6, 0, 0] };
+          spatial.batch(lane => control.step(lane, lane.epoch, motion, {}, travel, 1 / 60));
+          if (motion.status !== 'ok' || !(motion.actual[0] > 0) ||
+              spatial.query({ origin, probe: { kind: 'point' }, path: { kind: 'ground', travel: 100 }, limit: 4 }).status !== 'hit')
+            throw new Error('Spawn must accept input on verified ground before capture');
+          const entry = world.shownTiles().length;
+          const settled = await world.streamAround(cam);
+          if (settled.failed || settled.loading || settled.shown <= entry)
+            throw new Error('Capture must finish the background cover');
           const gi = world.producers.voxelGi; const sun = world.producers.sunVisibility; const origProp = gi.propagate.bind(gi);
           let sunSyncs = 0; let altSync = 0;
           gi.propagate = () => { order.push('gi'); origProp(); };

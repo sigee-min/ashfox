@@ -299,8 +299,14 @@ export const createRegionalInteriors = (header: RegionalHeader, deps: RegionalIn
 
   return {
     /** Follows the eye, in the frame of the world root; failures join `events`. */
-    update(ground: RegionalShown, eye: THREE.Vector3, events: AshfoxTileEvent[], bind?: BindRooms) {
-      const near = nearOf(ground, eye, events);
+    update(
+      ground: RegionalShown,
+      eye: THREE.Vector3,
+      events: AshfoxTileEvent[],
+      bind?: BindRooms,
+      insideOnly = false,
+    ) {
+      const near = nearOf(ground, eye, events).filter((room) => !insideOnly || room.away === 0);
       reports.keep(new Set(near.map(({ at }) => at.id)));
       const { selected, needed } = select(near, events);
       const ready = selected.filter(({ at }) =>

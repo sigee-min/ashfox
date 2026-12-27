@@ -816,12 +816,21 @@ export class PostGbufferPass {
     return arr;
   }
 
+  prepareVariants(mesh: THREE.Mesh, materials: THREE.Material[]) {
+    const water = isWorldWaterMesh(mesh);
+    for (const source of [mesh.material].flat()) {
+      if (!source.visible) continue;
+      const variant = this.bindProxy(mesh, source, mesh.geometry, water);
+      if (variant) materials.push(variant);
+    }
+  }
+
   private bindProxy(
     obj: THREE.Mesh,
     srcMat: THREE.Material,
     geometry: THREE.BufferGeometry,
     isWaterSurface: boolean,
-    params: GbufferPassParams,
+    params?: GbufferPassParams,
   ): THREE.ShaderMaterial | null {
     if (!isMaterialEligible(srcMat, isWaterSurface)) return null;
     const isWater = isWaterMaterial(srcMat, isWaterSurface);
@@ -840,6 +849,7 @@ export class PostGbufferPass {
       sources,
       regionalPoses.has(obj),
     );
+    if (!params) return proxy;
     this.syncProxy(
       proxy,
       srcMat,

@@ -17,6 +17,7 @@ import {
   type RegionalTextureArray,
 } from '../../spec/regionalIndex';
 import type { ThreeKtx2Reader, ThreeKtx2Transcoder } from './adapter';
+import { RegionalUploads, writeRegionalLayer } from './regionalUploads';
 import type { RegionalSource } from './regionalSource';
 import type { AshfoxRegionalWorldLoadOptions } from './regionalTypes';
 import { packTerrainSurfaceLayerUniforms } from './worldSurface';
@@ -79,6 +80,96 @@ const arrayBinding = (
   };
 };
 
+function regionalChannel(
+  {
+    source,
+    renderer,
+    held,
+    reader,
+    signal,
+    uploads,
+  }: {
+    source: RegionalSource;
+    renderer: THREE.WebGLRenderer;
+    held: Set<THREE.Texture>;
+    reader: ThreeKtx2Reader;
+    signal: AbortSignal;
+    uploads: RegionalUploads;
+  },
+  slot: RegionalArraySlot,
+  srgb: boolean,
+  size: number,
+) {
+  const storageKey = ['array', size, srgb, ...slot.files.map((file) => file.sha256)].join('/');
+  let storage: Promise<THREE.CompressedArrayTexture> | undefined;
+  const allocate = async (first: THREE.CompressedTexture) => {
+    const depth = slot.files.length;
+    const bytes = first.mipmaps.reduce((sum, mip) => sum + mip.data.byteLength * depth, 0);
+    return source.residency.acquire(storageKey, bytes, signal, async () => {
+      const mipmaps = first.mipmaps.map(({ width, height, data }) => ({
+        width,
+        height,
+        data: new Uint8Array(data.byteLength * depth),
+      }));
+      const texture = new THREE.CompressedArrayTexture(mipmaps, size, size, depth, first.format);
+      texture.colorSpace = first.colorSpace;
+      texture.wrapS = first.wrapS;
+      texture.wrapT = first.wrapT;
+      texture.minFilter = first.minFilter;
+      texture.magFilter = first.magFilter;
+      texture.anisotropy = first.anisotropy;
+      texture.source.dataReady = false;
+      texture.needsUpdate = true;
+      held.add(texture);
+      await uploads.write(signal, () => renderer.initTexture(texture));
+      // A restored WebGL context replays the resident CPU planes.
+      texture.source.dataReady = true;
+      return texture;
+    });
+  };
+  const copy = async (index: number, decoded: THREE.CompressedTexture, user: AbortSignal) => {
+    const texture = await (storage ??= allocate(decoded));
+    if (decoded.format !== texture.format || decoded.mipmaps.length !== texture.mipmaps.length)
+      throw new Error('Inconsistent KTX2 layers');
+    await writeRegionalLayer(renderer, uploads, user, texture, index, decoded);
+    return texture;
+  };
+  const load = async (index: number, user: AbortSignal) => {
+    const ref = slot.files[index];
+    if (!ref) throw new Error('Missing regional layer ' + index);
+    const key = ['layer', ref.sha256, size, srgb].join('/');
+    const saved = await source.residency.acquire(key, 0, user, async (scope) => {
+      const pin = new AbortController();
+      try {
+        await source.residency.stage(
+          ref.bytes + Math.ceil((size * size * 16) / 3),
+          AbortSignal.any([scope, pin.signal]),
+        );
+        const bytes = await source.file(ref, scope);
+        scope.throwIfAborted();
+        checkRegionalArrayFile(bytes, { tilePx: size }, ref.path);
+        const decoded = await reader.read(bytes, { srgb });
+        decoded.dispose();
+        const texture = await copy(index, decoded, scope);
+        // Another slot can sample the same plane without retaining its decode buffer.
+        for (const [level, mip] of decoded.mipmaps.entries()) {
+          const target = texture.mipmaps[level]!.data;
+          const length = mip.data.byteLength;
+          mip.data = new Uint8Array(target.buffer, target.byteOffset + index * length, length);
+        }
+        return { slot, index, texture, decoded };
+      } finally {
+        pin.abort();
+      }
+    });
+    return saved.slot === slot && saved.index === index
+      ? saved.texture
+      : copy(index, saved.decoded, user);
+  };
+  return (index: number, user: AbortSignal) =>
+    source.residency.acquire(storageKey + '/' + index, 0, user, (scope) => load(index, scope));
+}
+
 export const createRegionalTextures = (
   source: RegionalSource,
   renderer: THREE.WebGLRenderer,
@@ -95,112 +186,75 @@ export const createRegionalTextures = (
     lifetime = signal,
     own?: THREE.Texture[],
   ) => {
-    const bytes = await source.file(ref, lifetime);
-    lifetime.throwIfAborted();
-    const texture = await reader.read(bytes, { srgb });
-    if (lifetime.aborted) {
-      texture.dispose();
-      lifetime.throwIfAborted();
-    }
+    const decoded = await source.residency.acquire(
+      'map/' + srgb + '/' + ref.sha256,
+      ref.bytes * 4,
+      lifetime,
+      async (scope) => {
+        const bytes = await source.file(ref, scope);
+        scope.throwIfAborted();
+        const result = await reader.read(bytes, { srgb });
+        result.dispose();
+        return result;
+      },
+    );
+    const texture = decoded.clone();
     held.add(texture);
     own?.push(texture);
     return texture;
   };
 
-  const pending = new Map<string, Promise<THREE.CompressedTexture>>();
-  const channel = async (
-    slot: RegionalArraySlot,
-    srgb: boolean,
+  const uploads = new RegionalUploads();
+  const slots = new Map<RegionalArraySlot, ReturnType<typeof regionalChannel>>();
+  const channels = async (
     array: RegionalTextureArray | RegionalPropPage,
+    index: number,
+    user: AbortSignal,
   ) => {
-    const decode = async (ref: RegionalFileRef) => {
-      const bytes = await source.file(ref, signal);
-      signal.throwIfAborted();
-      checkRegionalArrayFile(bytes, array, ref.path);
-      const decoded = await reader.read(bytes, { srgb });
-      // Only the assembled array is ever uploaded. Keep the CPU mip views.
-      decoded.dispose();
-      return decoded;
-    };
-    const layers = await Promise.all(
-      slot.files.map((ref) => {
-        const key = [ref.sha256, array.tilePx, srgb].join('/');
-        const held = pending.get(key);
-        if (held) return held;
-        const layer = decode(ref).finally(() => pending.delete(key));
-        pending.set(key, layer);
-        return layer;
+    const [base, mr, normal] = await Promise.all(
+      [array.base, array.mr, array.normal].map((slot, i) => {
+        let read = slots.get(slot);
+        if (!read) {
+          read = regionalChannel(
+            { source, renderer, held, reader, signal, uploads },
+            slot,
+            i === 0,
+            array.tilePx,
+          );
+          slots.set(slot, read);
+        }
+        return read(index, user);
       }),
     );
-    const first = layers[0]!;
-    const mipmaps = first.mipmaps.map(({ width, height, data }, level) => {
-      const pixels = new Uint8Array(data.byteLength * layers.length);
-      layers.forEach((texture, i) => {
-        const mip = texture.mipmaps[level];
-        if (!mip || mip.data.byteLength !== data.byteLength || texture.format !== first.format)
-          throw new Error('Inconsistent KTX2 layers');
-        pixels.set(
-          new Uint8Array(mip.data.buffer, mip.data.byteOffset, mip.data.byteLength),
-          i * data.byteLength,
-        );
-      });
-      return { width, height, data: pixels };
-    });
-    signal.throwIfAborted();
-    const texture = new THREE.CompressedArrayTexture(
-      mipmaps,
-      array.tilePx,
-      array.tilePx,
-      layers.length,
-      first.format,
-    );
-    texture.colorSpace = first.colorSpace;
-    texture.wrapS = first.wrapS;
-    texture.wrapT = first.wrapT;
-    texture.minFilter = first.minFilter;
-    texture.magFilter = first.magFilter;
-    texture.anisotropy = first.anisotropy;
-    texture.needsUpdate = true;
-    held.add(texture);
-    return texture;
+    return { base: base!, mr: mr!, normal: normal! };
   };
-
-  const pages = new Map<number, Promise<PropTextures>>();
-  const loadPage = async (index: number): Promise<PropTextures> => {
-    const page = source.index.header.propPages![index]!;
-    const [base, mr, normal] = await Promise.all(
-      [page.base, page.mr, page.normal].map((ref, i) => channel(ref, i === 0, page)),
-    );
-    return { base: base!, mr: mr!, normal: normal!, layers: page.layers, size: page.tilePx };
-  };
-
+  const bound = new Set<RegionalArrayName>();
+  let root: THREE.Object3D;
   return {
-    page(index: number) {
-      let page = pages.get(index);
-      if (!page) {
-        page = loadPage(index);
-        pages.set(index, page);
-      }
-      return page;
+    uploads,
+    async page(index: number, layer: number, user: AbortSignal): Promise<PropTextures> {
+      const page = source.index.header.propPages![index]!;
+      return { ...(await channels(page, layer, user)), layers: page.layers, size: page.tilePx };
     },
-    /** Readies the arrays of the header for the materials that are bound against `root`. */
-    async arrays(root: THREE.Object3D): Promise<void> {
-      const entries = Object.entries(source.index.header.arrays) as [
-        RegionalArrayName,
-        RegionalTextureArray & { readonly glowFrom?: number },
-      ][];
-      await Promise.all(
-        entries.map(async ([name, array]) => {
-          const [base, mr, normal] = await Promise.all(
-            [array.base, array.mr, array.normal].map((ref, at) => channel(ref, at === 0, array)),
-          );
-          renderer.initTexture(base!);
-          renderer.initTexture(mr!);
-          renderer.initTexture(normal!);
-          const made = { base: base!, mr: mr!, normal: normal! };
-          registerArrayMaterials(root, name, arrayBinding(name, array, made));
-        }),
+    bind(holder: THREE.Object3D) {
+      root = holder;
+    },
+    async layers(name: RegionalArrayName, indices: readonly number[], user: AbortSignal) {
+      if (!indices.length) return;
+      const array = source.index.header.arrays[name];
+      if (!array) throw new Error('Missing regional array ' + name);
+      const required = new Set(indices);
+      for (const index of indices) {
+        const border = array.layers[index]!.borderLayer;
+        if (border >= 0) required.add(border);
+      }
+      const [textures] = await Promise.all(
+        [...required].map((index) => channels(array, index, user)),
       );
+      if (!bound.has(name)) {
+        registerArrayMaterials(root, name, arrayBinding(name, array, textures!));
+        bound.add(name);
+      }
     },
     /** The textures of one material of a model. */
     async maps({ base, mr, normal }: RegionalMaps, lifetime: AbortSignal, own: THREE.Texture[]) {
@@ -216,6 +270,8 @@ export const createRegionalTextures = (
     dispose(): void {
       for (const texture of held) texture.dispose();
       held.clear();
+      uploads.dispose();
+      slots.clear();
       reader.dispose();
     },
   };

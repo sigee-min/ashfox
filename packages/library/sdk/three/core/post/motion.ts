@@ -628,6 +628,41 @@ export class PostMotionPass {
     return entry;
   }
 
+  get quadMaterials() {
+    return [this.resolveMat, this.copyMat];
+  }
+
+  prepareVariants(mesh: THREE.Mesh, materials: THREE.Material[]) {
+    const src = this.primaryMaterial(mesh);
+    if (!src) return;
+    if (isDynamicMotionMesh(mesh)) materials.push(this.getOrCreateProxy(mesh, src).motionMat);
+  }
+
+  /** The ID scene has neither the lights nor the fog of the world. */
+  compileIds(holder: THREE.Object3D, camera: THREE.Camera) {
+    const children = this.idScene.children;
+    let rigid = 0,
+      instances = 0,
+      skins = 0;
+    children.length = 0;
+    try {
+      holder.traverse((mesh) => {
+        if (!(mesh instanceof THREE.Mesh)) return;
+        const src = this.primaryMaterial(mesh);
+        if (!src) return;
+        const { idMat } = this.getOrCreateProxy(mesh, src);
+        const next = this.acquireIdProxy(mesh, idMat, rigid, instances, skins);
+        rigid = next.rigidIdx;
+        instances = next.instIdx;
+        skins = next.skinIdx;
+        children.push(next.proxy);
+      });
+      return this.renderer.compile(this.idScene, camera);
+    } finally {
+      children.length = 0;
+    }
+  }
+
   private primaryMaterial(mesh: THREE.Mesh): THREE.Material | null {
     const m = mesh.material;
     const mat = Array.isArray(m) ? m[0] : m;
