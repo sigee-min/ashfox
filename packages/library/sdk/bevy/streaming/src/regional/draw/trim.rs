@@ -171,13 +171,34 @@ impl DetailSet {
         changed.peek()?;
         let next = self.active ^ 1;
         let [current, staged] = self.counts.get_disjoint_mut([self.active, next]).unwrap();
-        staged.copy_from_slice(current);
-        for (id, show) in changed {
-            let value = &mut staged[id as usize];
-            let n = u32::from_le_bytes(*value);
-            *value = if show { n - 1 } else { n + 1 }.to_le_bytes();
+        // Each bank mirrors its own last upload, including refused revisions.
+        // Carrier sets and their anchors are decoded in ascending id order.
+        let write = |start: usize, words: &[[u8; 4]]| {
+            queue.write_buffer(
+                &self.pages[next].data,
+                start as u64 * 4,
+                words.as_flattened(),
+            );
+        };
+        let mut start = 0;
+        for (id, &word) in current.iter().enumerate() {
+            let mut missing = u32::from_le_bytes(word);
+            while let Some((_, show)) = changed.next_if(|&(set, _)| set == id as u64) {
+                missing = if show { missing - 1 } else { missing + 1 };
+            }
+            let value = missing.to_le_bytes();
+            if staged[id] == value {
+                if start < id {
+                    write(start, &staged[start..id]);
+                }
+                start = id + 1;
+            } else {
+                staged[id] = value;
+            }
         }
-        queue.write_buffer(&self.pages[next].data, 0, staged.as_flattened());
+        if start < staged.len() {
+            write(start, &staged[start..]);
+        }
         Some((self.placement, next))
     }
     pub(super) fn commit(&mut self, id: u64, slot: usize) {
