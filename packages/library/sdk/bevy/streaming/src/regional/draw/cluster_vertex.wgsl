@@ -1,6 +1,6 @@
 // Each native mesh instance addresses a block of up to 128 clusters of 32 quads.
 // The mesh tag survives CPU batching, GPU compaction and shadow-view culling.
-import bevy_pbr::render::{mesh_functions, mesh_view_bindings::globals, view_transformations::position_world_to_clip};
+import bevy_pbr::render::{mesh_functions, view_transformations::position_world_to_clip};
 @if(PREPASS_PIPELINE)
 import bevy_pbr::prepass::io::VertexOutput;
 @else

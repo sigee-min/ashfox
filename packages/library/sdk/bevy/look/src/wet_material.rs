@@ -564,7 +564,19 @@ pub(crate) const FLORA_VERTEX: Handle<Shader> =
 
 /// Bind the same world-space wind for the scene and cluster vertex layouts.
 pub fn flora_vertex_shader(source: &str) -> String {
-    format!("{source}\n{LAYER_UNIFORM}\n{FLORA_WIND}")
+    format!(
+        r#"
+@if(PREPASS_PIPELINE)
+import bevy_render::globals::Globals;
+@else
+import bevy_pbr::render::mesh_view_bindings::globals;
+{source}
+@if(PREPASS_PIPELINE)
+@group(0) @binding(1) var<uniform> globals: Globals;
+{LAYER_UNIFORM}
+{FLORA_WIND}
+"#
+    )
 }
 
 const FLORA_WIND: &str = r#"
@@ -584,7 +596,7 @@ fn flora_position(model: mat4x4<f32>, local: vec4<f32>, weight: f32, time: f32) 
 pub(crate) fn build_flora_vertex() -> Shader {
     let source = flora_vertex_shader(
         r#"
-import bevy_pbr::render::{mesh_functions, mesh_view_bindings::globals, view_transformations::position_world_to_clip};
+import bevy_pbr::render::{mesh_functions, view_transformations::position_world_to_clip};
 @if(PREPASS_PIPELINE)
 import bevy_pbr::prepass::io::{Vertex, VertexOutput, decompress_vertex};
 @else
