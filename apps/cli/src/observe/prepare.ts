@@ -220,6 +220,7 @@ const prepareWorld = async (
     products: [{ kind: 'world', entry: { packageName: entry.packageName, entryName: world.name } }],
     worldView: { selections, files, facts },
     files: snapshot.files,
+    config: snapshot.config,
     warnings,
   };
 };
@@ -252,6 +253,7 @@ export const prepare = (snapshot: Snapshot, options?: PrepareOptions): Prepared 
     declarations: product.declarations,
     products: compiled.products.map((entry) => ({ kind: entry.kind, entry: entry.entry })),
     files: snapshot.files,
+    config: snapshot.config,
   };
   if (product.kind === 'sprite') {
     const s = product.sprite;

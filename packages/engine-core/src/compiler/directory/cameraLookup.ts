@@ -3,7 +3,7 @@ import type { DirectoryWorkspace } from '../../project/directory/contract';
 import { previewCameraAliases, type RawDeclaredPreview } from '../../project/directory/previewDecl';
 import { optionalDefault, capabilityPath } from '../../project/stdlib/defaults';
 import { createRecordScope, type RecordRegistry } from '../../project/stdlib/records';
-import { createCameraResolver, type CameraResolver } from '../camera/views';
+import { inspectionCamera, createCameraResolver, type CameraResolver } from '../camera/views';
 import { resolveCachedImport, type FilesByPath, type StructureCache } from './units';
 
 export interface ModelResources {
@@ -23,9 +23,7 @@ export const createCameraLookup = (): ModelResources['cameraFor'] => {
   return (files, requester, records) => {
     const file = cameraPath(files, requester);
     if (!file)
-      return createCameraResolver(undefined, requester, records, () =>
-        capabilityPath(files, 'camera', requester),
-      );
+      return inspectionCamera(requester, records, () => capabilityPath(files, 'camera', requester));
     const source = files.get(file)?.source;
     if (records) {
       return createCameraResolver(source, file, records);

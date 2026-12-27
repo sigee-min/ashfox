@@ -25,7 +25,7 @@ import {
 import { assertObservationActive } from './cancellation';
 import type { ChromeRenderer } from './chrome';
 import type { Media, Prepared } from './contract';
-import { captureStudio, presetLook } from './studioLook';
+import { captureStudio, presetLook, resolveStudioPresets } from './studioLook';
 import { traceRender } from './trace';
 import { resolveValidatedPreviewView } from './viewValidation';
 import { startWorldAssetServer } from './worldAssets';
@@ -278,5 +278,9 @@ export const renderMedia = async (
       signal,
     );
   }
-  return captureChromeMedia(renderer, mediaPayload(asset, v), v, gif, signal);
+  const resolvedLook = v.look
+    ? resolveStudioPresets(asset, asset.product?.sourcePath ?? viewName, v.look)
+    : undefined;
+  const view = resolvedLook ? { ...v, resolvedLook } : v;
+  return captureChromeMedia(renderer, mediaPayload(asset, view), view, gif, signal);
 };

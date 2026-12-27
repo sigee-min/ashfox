@@ -144,7 +144,11 @@ test('studio environment renders matching lighting across capture, dev, landing 
 test('render CLI arguments and preservePartNodes contract', async () => {
   const render = (...args: string[]) =>
     runMediaCommand(
-      ['render', 'test.ashfox', ...args],
+      [
+        'render',
+        path.resolve(__dirname, '../../../../docs/showcase/assets/models/tideline_heron.ashfox'),
+        ...args,
+      ],
       process.execPath,
       new AbortController().signal,
     );

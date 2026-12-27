@@ -81,6 +81,7 @@ interface WorldViewPrepared {
   readonly facts: import('@ashfox/engine-core/exports/regional').RegionalFacts;
 }
 export interface Prepared {
+  readonly config: Snapshot['config'];
   readonly kind: 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
   readonly revision: string;
   readonly declarations: AssetDeclarations;

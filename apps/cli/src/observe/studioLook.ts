@@ -1,4 +1,5 @@
-import { loadLibraryCatalog } from '@ashfox/asset-build';
+import { libraryPackages, sourceReader } from '@ashfox/engine-core/exports/nonWorld';
+import { loadLibraryCatalog, type Snapshot } from '@ashfox/asset-build';
 import { virtualLibrarySpecifierFromPath } from '@ashfox/engine-core/exports/std';
 import { catalogReader } from '../../../../packages/engine-core/src/project/workspace/graph/libraries';
 import { capabilityPath } from '../../../../packages/engine-core/src/project/stdlib/defaults';
@@ -22,16 +23,25 @@ const readStandard = catalogReader(
 
 export const presetLook = createPresetLookResolver('preview.ashfox', readStandard);
 
-export const validateStudioPresets = (look?: string, camera?: string) => {
-  if (look) presetLook(look);
+type StudioSource = Pick<Snapshot, 'files' | 'config'>;
+export const resolveStudioPresets = (
+  { files, config }: StudioSource,
+  requester: string,
+  look?: string,
+  camera?: string,
+) => {
+  if (!look && !camera) return;
+  const byPath = new Map(files.map((f) => [f.path, f]));
+  const read = sourceReader(byPath, libraryPackages(config, byPath.keys()));
   if (camera) {
-    const file = capabilityPath(readStandard, 'camera', 'preview.ashfox');
-    createCameraResolver(readStandard(file), file).resolve('model', 0, { preset: camera });
+    const file = capabilityPath(read, 'camera', requester);
+    createCameraResolver(read(file), file).resolve('model', 0, { preset: camera });
   }
+  if (look) return createPresetLookResolver(requester, read)(look);
 };
 
 export const captureStudio = (v: ViewOptions, asset: ResolvedLook): StudioView['studio'] => {
-  const look = v.look ? presetLook(v.look) : asset;
+  const look = v.resolvedLook ?? asset;
   return {
     look,
     quality: v.quality ?? RENDER_QUALITY,

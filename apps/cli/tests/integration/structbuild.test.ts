@@ -154,9 +154,15 @@ const testStandaloneStructureChecks = async (temp: string): Promise<void> => {
         await checkOutput(
           ['--input-json'],
           JSON.stringify({
-            name: path.basename(file),
+            name: 'structures/' + path.basename(file),
             source: fs.readFileSync(file, 'utf8'),
-            files,
+            files: {
+              'module/quay/quay.ashfox': fs.readFileSync(
+                path.join(standaloneDir, 'assets/module/quay/quay.ashfox'),
+                'utf8',
+              ),
+              ...files,
+            },
             libraries: [{ name: 'std' }],
           }),
         ),
@@ -191,7 +197,7 @@ const testStandaloneStructureChecks = async (temp: string): Promise<void> => {
         '  set { at = (0b, 0b, 0b); block = plaque; }\n  anchor entrance',
       ),
   );
-  const custom = await check(file, { 'marker.ashfox': inlineBoxSource });
+  const custom = await check(file, { 'structures/marker.ashfox': inlineBoxSource });
   assert.ok(custom.result.structure.customAssets.length >= 1);
 };
 

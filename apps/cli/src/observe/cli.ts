@@ -8,7 +8,7 @@ import { assertObservationActive } from './cancellation';
 import { ChromeRenderer } from './chrome';
 import type { Media, ObservationCheckResult, SourceInput } from './contract';
 import { mergeEquipmentSpecs, resolveRenderEquipment } from './equipment';
-import { validateStudioPresets } from './studioLook';
+import { resolveStudioPresets } from './studioLook';
 import { renderMedia } from './operations';
 import { sealObservation } from './prepare';
 import { readInput } from './read';
@@ -218,7 +218,6 @@ export const runMediaCommand = async (
   let controls: ReturnType<typeof readRenderControls>;
   try {
     controls = readRenderControls({ look, quality, cameraPreset, cameraSet });
-    validateStudioPresets(controls.look, controls.cameraOverrides?.preset);
   } catch (error) {
     throw new BuildFailure(
       'observe.arguments',
@@ -249,6 +248,20 @@ export const runMediaCommand = async (
   const input = mergedEquipment ? { ...rawInput, equipment: mergedEquipment } : rawInput;
   assertObservationActive(signal);
   const sealed = sealObservation(input);
+  try {
+    resolveStudioPresets(
+      sealed,
+      input.name ?? input.file ?? sealed.input,
+      controls.look,
+      controls.cameraOverrides?.preset,
+    );
+  } catch (error) {
+    throw new BuildFailure(
+      'observe.arguments',
+      error instanceof Error ? error.message : String(error),
+      2,
+    );
+  }
   const renderer = new ChromeRenderer();
   const warmup = openRendererWarmup(renderer, signal);
   const interrupt = () => renderer.interrupt();

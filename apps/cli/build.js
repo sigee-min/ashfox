@@ -24,8 +24,7 @@ const loadDocsBundle = () => {
 
 const loadLibraryCatalog = () => {
   const entries = {};
-  for (const provider of require('../../packages/engine-core/src/project/stdlib/providers.ts')
-    .providers) {
+  for (const provider of require('@ashfox/engine-core/exports/providers').providers) {
     const directory = path.join(repoRoot, 'packages', provider.root);
     for (const { relative, fullPath } of collectDirectoryFiles(directory, {
       extensions: ['.ashfox'],
