@@ -35,7 +35,7 @@ export const writeProbeWorld = (
     'preview top_map {',
     'preview second_map { camera = top; size = (96, 64); }\n  preview top_map {',
   ),
-): string => writeAssetFixture(root, 'worlds', 'multiview_probe', source, KIT);
+): string => writeAssetFixture(root + '/project', 'worlds', 'multiview_probe', source, KIT);
 
 export const parseLastErrorJson = (text: string) => {
   const line = text
