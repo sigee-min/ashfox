@@ -86,6 +86,26 @@ Three.js에서는 `await runtime.loadImpacts()`로 표를 읽습니다. Bevy에�
 `manifest.json` 경로로 `ImpactMatrix`를 요청합니다. 카탈로그만 읽을 때는 표와
 참조된 미디어를 불러오지 않습니다.
 
+### 발소리
+
+루트 충격 모듈에 발소리 정책을 하나 추가합니다. 표준 팩의 설정은
+`footsteps footstep { water = shallow_water; reach_m = 0.065; intensity = 0.72; seed = 77; slack_ticks = 4; }`입니다.
+`footsteps` 다음 이름으로 같은 표에서 동작을 선택합니다. 물에 해당하는 키와 소리를 낼
+표면마다 행을 작성합니다. 지형 레이어 번호는 따옴표로 감싼 십진수로 적습니다.
+예를 들어 코르크 바닥은 위의 반응을 이용해
+`impact footstep { surface = cork; speeds_mps = [(0..2, quiet, knock)]; }`로 지정할 수 있습니다.
+걷기 반응에는 히트스톱과 화면 흔들림을 넣지 마세요.
+
+고정 스텝에서 움직이는 액터의 발 앵커에 소리가 연결된 Footstep 지점을 사용하세요.
+이벤트 전용 지점은 소리가 나지 않습니다. 시뮬레이션의 `SpatialWorld`를 `EntitySimulation`에
+전달하거나 Bevy에서 쿼리 예산과 함께 등록합니다. 발이 닿는 시점마다 앵커 위아래의
+허용 거리 안에 받침면이 있는지 확인합니다. 그 위에 물이 있으면 물 행을 선택합니다.
+속도는 접촉 지점의 받침면을 기준으로 한 루트의 초당 이동량입니다. 시드에 고정 틱을 더합니다.
+
+Three.js의 `runtime.impacts.onFootstep`은 `contact`, `silent`, `airborne`, `unbound`, `unknown`을
+보고합니다. Bevy에서는 확인된 접촉은 `Add<PlayImpact>`로 관찰하고 재생 시 `ImpactControls.silent`로 무음 여부를 확인합니다. 공중에 뜬 발,
+누락된 행, 불완전한 충돌 데이터는 `FootstepMiss`로 관찰합니다. 별도 사운드 바인딩은 필요 없습니다.
+
 ### 한 번의 타격 재생하기
 
 준비 단계에서 반응 표를 읽습니다. UI에서 소비한 입력을 제외하고 전투 판정이 끝난 뒤

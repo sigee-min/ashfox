@@ -437,6 +437,7 @@ export class CapsuleMotor {
       return this.frame;
     },
     {
+      motion: () => this.motion,
       reset: () => {
         this.active = false;
         this.state = new CapsuleMotion(capsuleZero);

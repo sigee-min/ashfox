@@ -44,8 +44,8 @@ pub struct PlayImpact {
     pub event_id: String,
     /// Play sequence.
     pub occurrence: u64,
-    /// Clip and cycle for posed points.
-    pub cue: Option<(String, u64)>,
+    /// Clip, cycle and edge for posed points.
+    pub cue: Option<crate::CuePosition>,
     /// Absolute EntityTick.
     pub tick: u64,
     /// World point in metres.
@@ -64,7 +64,7 @@ impl PlayImpact {
             emitter: event.instance,
             event_id: event.event_id.clone(),
             occurrence: event.generation,
-            cue: Some((event.cue.clip.to_string(), event.cue.cycle)),
+            cue: Some(event.cue.clone()),
             tick: cue.tick,
             point: pose.translation,
             normal: pose.rotation * Vec3::Y,
@@ -73,7 +73,7 @@ impl PlayImpact {
         }
     }
 }
-type EventKey = (Option<(String, u64)>, String, u64, u64, u32);
+type EventKey = (Option<crate::CuePosition>, String, u64, u64, u32);
 #[derive(Component, Default)]
 struct Seen(HashSet<EventKey>);
 /// Terminal outcomes. Only queued handles can become active.
@@ -107,7 +107,7 @@ pub fn play_impact(world: &mut World, hit: PlayImpact) -> Result<Entity, ImpactD
         || !c.speed.is_finite()
         || c.speed < 0.
         || !(0. ..=1.).contains(&c.intensity)
-        || hit.cue.as_ref().is_some_and(|(clip, _)| clip.is_empty())
+        || hit.cue.as_ref().is_some_and(|cue| cue.clip.is_empty())
         || hit.target.is_some_and(|e| !world.entities().contains(e))
     {
         return Err(ImpactDrop::Invalid);
@@ -157,6 +157,8 @@ fn row<'a>(matrix: &'a ImpactMatrix, c: &Contact) -> Option<&'a [Band]> {
 /// the two participants only. Overlaps use the strongest, never a sum.
 #[derive(Component)]
 pub struct ImpactControls {
+    /// Both contributing speed knots intentionally omit audio.
+    pub silent: bool,
     tick: u64,
     hz: f64,
     intensity: f64,
@@ -318,6 +320,7 @@ pub(crate) fn deliver(
         handle
             .remove::<(PlayImpact, Submitted)>()
             .insert(ImpactControls {
+                silent: (mix == 1. || lo.sounds.is_none()) && (mix == 0. || hi.sounds.is_none()),
                 tick: hit.tick,
                 hz,
                 #[cfg(feature = "client")]

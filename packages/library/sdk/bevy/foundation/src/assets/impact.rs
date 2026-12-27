@@ -24,6 +24,7 @@ pub struct ImpactMatrix {
     /// One row per weapon and surface.
     pub bindings: Vec<Binding>,
     /// Policy for sound-bearing foot contacts.
+    #[serde(default, deserialize_with = "super::sprite::present")]
     pub footsteps: Option<Footsteps>,
 }
 /// Posed contact selection from the game pack.

@@ -1,0 +1,19 @@
+ashfox 1
+sound sole_plate {
+  import "std/sound/foley/footstep" as foot;
+  import "std/sound/combat/resonance" as bed;
+  import "std/sound/combat/blade" as blade;
+  import "std/sound/foley/door" as door;
+  profile = foley;
+  seed = 77;
+  duration = 280ms;
+  space { preset = dry_close; mix = 4%; }
+  seq play {
+    step heel { voice = foot.boot_thud; at = 0ms; duration = 124ms; gain = 0.293; pitch = 0cents; vary_pitch = -135cents..135cents; vary_gain = 76%..114%; }
+    step body { voice = bed.shell; at = 5ms; duration = 203ms; gain = 0.29; pitch = 0cents; vary_timing = -2ms..0ms; vary_pitch = -135cents..135cents; vary_gain = 76%..114%; }
+    step toe { voice = blade.steel_sing; at = 16ms; duration = 244ms; gain = 0.24; pitch = 880cents; vary_timing = -13ms..0ms; vary_pitch = -135cents..135cents; vary_gain = 76%..114%; }
+    step slide { voice = door.latch_clack; at = 51ms; duration = 143ms; gain = 0.3; pitch = -460cents; vary_timing = -25ms..0ms; vary_pitch = -135cents..135cents; vary_gain = 76%..114%; }
+  }
+  variants { a = 11; b = 23; c = 37; d = 47; e = 53; f = 71; }
+  master { target = -19lufs; peak = -1.5db; limit = true; }
+}

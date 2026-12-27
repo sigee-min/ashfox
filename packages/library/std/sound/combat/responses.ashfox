@@ -182,18 +182,6 @@ module responses {
   export response shield_earth_m { sounds = [shield_normal, earth_normal]; }
   export response shield_earth_h { sounds = [shield_heavy, earth_heavy]; }
 
-  export response footstep_stone_l { sounds = [footstep_light, stone_light]; }
-  export response footstep_stone_m { sounds = [footstep_normal, stone_normal]; }
-  export response footstep_stone_h { sounds = [footstep_heavy, stone_heavy]; }
-
-  export response footstep_wood_l { sounds = [footstep_light, wood_light]; }
-  export response footstep_wood_m { sounds = [footstep_normal, wood_normal]; }
-  export response footstep_wood_h { sounds = [footstep_heavy, wood_heavy]; }
-
-  export response footstep_plate_l { sounds = [footstep_light, plate_light]; }
-  export response footstep_plate_m { sounds = [footstep_normal, plate_normal]; }
-  export response footstep_plate_h { sounds = [footstep_heavy, plate_heavy]; }
-
   export response footstep_leather_l { sounds = [footstep_light, leather_light]; }
   export response footstep_leather_m { sounds = [footstep_normal, leather_normal]; }
   export response footstep_leather_h { sounds = [footstep_heavy, leather_heavy]; }
@@ -201,10 +189,6 @@ module responses {
   export response footstep_flesh_l { sounds = [footstep_light, flesh_light]; }
   export response footstep_flesh_m { sounds = [footstep_normal, flesh_normal]; }
   export response footstep_flesh_h { sounds = [footstep_heavy, flesh_heavy]; }
-
-  export response footstep_earth_l { sounds = [footstep_light, earth_light]; }
-  export response footstep_earth_m { sounds = [footstep_normal, earth_normal]; }
-  export response footstep_earth_h { sounds = [footstep_heavy, earth_heavy]; }
 
   export response fall_stone_l { sounds = [fall_light, stone_light]; }
   export response fall_stone_m { sounds = [fall_normal, stone_normal]; }

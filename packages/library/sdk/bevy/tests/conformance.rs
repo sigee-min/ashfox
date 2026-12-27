@@ -87,7 +87,7 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
         j("p", Hips, None, ActorLayer::Base),
         j("l", U, Some(Leg), ActorLayer::Base),
     ];
-    let c = ClipSpec {
+    let mut c = ClipSpec {
         travel: None,
         id: "track".into(),
         actions: vec!["w".into()],
@@ -99,6 +99,7 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
         handle,
     };
     let mut hold = c.clone();
+    c.cues[0].semantic = CueSemantic::SoundCue;
     hold.id = "held".into();
     hold.actions = vec!["h".into()];
     hold.mode = ClipMode::HoldOnLastFrame;
@@ -249,10 +250,43 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     let play = |name| Play(EntityAction::new(name));
     let mut repeat = EntityAction::new("w");
     repeat.looping = Some(true);
+    w.despawn(obs);
+    w.resource_mut::<OriginAnchor>().cell = GridCell::default();
+    use foundation::regional::{TileKey, spatial::*};
+    let v: serde_json::Value =
+        serde_json::from_str(include_str!("../../spec/regionalVectors.json")).unwrap();
+    let (mut lane, credit) = SpatialWorld::new(
+        serde_json::from_value(v["spatial"]["revision"].clone()).unwrap(),
+        1.,
+        64,
+        default(),
+    )
+    .unwrap();
+    let floor=read_spatial(br#"{"boxes":[["structure","oak",0,-16,-16,16,0,16]],"frames":{},"solids":[],"sockets":[],"ports":[]}"#).unwrap();
+    for z in [-1, 0] {
+        let tile = lane.request(TileKey::new(0, 0, z));
+        assert!(lane.publish(tile.prepare(&[Instance::new(
+            "floor".into(),
+            &floor,
+            Frame::IDENTITY
+        )])));
+    }
+    w.insert_resource(lane);
+    w.insert_resource(credit);
+    let pack:ImpactMatrix=serde_json::from_str(r#"{"footsteps":{"action":"boot","water":"oak","seed":5,"intensity":0.7,"slack":8,"reach":0.06},"budgets":{},"bindings":[{"weapon":"boot","surface":"oak","bands":[{"speed":0,"sounds":null,"effect":null,"flash":null,"hitstopTicks":0,"shake":null}]}]}"#).unwrap();
+    w.resource_mut::<Impacts>().matrix = w.resource_mut::<Assets<ImpactMatrix>>().add(pack);
     for (next, expected) in [(Play(repeat), 0.125), (Cancel, x)] {
         w.resource_mut::<IM>().command(&actor, play("h"));
         w.resource_mut::<Messages<EntityCue>>().clear();
         (0..8).for_each(|_| step(w));
+        let (id, hit) = w.query::<(Entity, &PlayImpact)>().single(w).unwrap();
+        assert_eq!(
+            (hit.contact.surface.as_str(), hit.point.x, hit.normal),
+            ("oak", 0.25, Vec3::Y)
+        );
+        w.run_schedule(Update);
+        assert!(w.get::<ImpactControls>(id).unwrap().silent);
+        w.despawn(id);
         w.resource_mut::<IM>().command(&actor, play("missing"));
         (0..128).for_each(|_| step(w));
         assert_eq!(w.resource::<Messages<EntityCue>>().len(), 1);

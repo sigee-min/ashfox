@@ -9,6 +9,7 @@ import type {
   EntityState,
   InstanceId,
 } from '../../../../spec/gameplay/entities';
+import type { CapsuleState } from '../../../../spec/gameplay/control';
 import type { SpatialInstance } from '../../../../spec/spatial';
 import {
   actorEngines,
@@ -27,6 +28,8 @@ export interface EntityBinding {
   readonly move?: ((input: EntityMovement<SpatialWorld | undefined>) => EntityFrame | void) & {
     /** Drop per-generation motion on removal or cancellation. */
     reset?: () => void;
+    /** Optional resolved motor state for checking ground contact at a crossing. */
+    motion?: () => CapsuleState | undefined;
   };
 }
 type Reservation = { kind: 'spawn'; instance: InstanceId; release?: () => void };
@@ -344,7 +347,9 @@ export class EntitySimulation {
     this.report(slot, true);
     slot.unsubscribe?.();
     if (slot.actor) {
-      actorEngines.get(slot.actor)!.fixed = undefined;
+      const engine = actorEngines.get(slot.actor)!;
+      engine.services.feedback?.impacts.release(slot.instance.id, slot.instance.generation);
+      engine.fixed = undefined;
       slot.actor.dispose();
     }
     slot.move?.reset?.();
@@ -466,6 +471,8 @@ export class EntitySimulation {
     for (let i = 0; i < this.order.length; i++) {
       const slot = this.order[i]!;
       if (!slot.resident || slot.status !== 'active') continue;
+      if (slot.actor)
+        actorEngines.get(slot.actor)!.services.feedback?.impacts.follow(this.tick, this.period);
       slot.sample(slot.previous);
       if (!slot.parent && differsEntityFrame(slot.current, slot.root.matrixWorld)) {
         readEntityMatrix(slot.current, slot.root.matrixWorld);
@@ -491,12 +498,21 @@ export class EntitySimulation {
   private dispatch() {
     if (this.cues.length) {
       this.cues.sort((a, b) => a.cue.instance.generation - b.cue.instance.generation);
+      const revision = this.world?.revision;
       for (const { cue, target } of this.cues) {
         const slot = this.find(cue.instance);
         if (slot?.resident && slot.actor && cue.kind !== 'event') {
           actorEngines
             .get(slot.actor)!
-            .services.feedback.dispatch(cue, target, slot.actor, this.period);
+            .services.feedback.dispatch(
+              cue,
+              target,
+              slot.actor,
+              this.period,
+              slot,
+              slot.move?.motion?.(),
+              revision === this.world?.revision ? this.world : undefined,
+            );
         }
         for (const handler of this.handlers) handler(cue);
       }

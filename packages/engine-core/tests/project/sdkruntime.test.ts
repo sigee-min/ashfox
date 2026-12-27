@@ -270,6 +270,7 @@ export async function run(manifest: Record<string, unknown>) {
     const mkClip = (name: string, sound: string) => {
       const clip = new THREE.AnimationClip(name, 1, []);
       clip.userData = { ashfoxActions:[name],ashfoxCues: [{ kind: 'sound', eventId:'audio', semantic:'sound_cue',edge:'point', phase: 0.02, name: sound }] };
+      if(name==='attack') clip.userData.ashfoxCues.push({...clip.userData.ashfoxCues[0],eventId:'foot',semantic:'footstep',foot:'left'});
       return clip;
     };
     return {
@@ -386,7 +387,8 @@ export async function run(manifest: Record<string, unknown>) {
   const sim = new EntitySimulation(0.05);
   const instance = sim.spawn('shooter');
   sim.ready(instance, { actor: a0 });
-  let delivered = 0;
+  let delivered = 0, unbound = 0;
+  runtime.impacts.onFootstep = (_, status) => { if(status === 'unbound') unbound++ };
   sim.onCue(() => delivered++);
   sim.onCue(() => delivered++);
   const shoot = () => {
@@ -422,7 +424,7 @@ export async function run(manifest: Record<string, unknown>) {
   checkFlash(120);
   lights.dispose();
   await expectEnded(shot2, 'oneshot #2');
-  if (delivered !== 6 || startedSources.length) throw new Error('Duplicate or missing shot');
+  if (delivered !== 12 || unbound !== 3 || startedSources.length) throw new Error('Duplicate or missing shot');
   sim.dispose();
   const soundStatsAfterOneshot = { ...runtime.getStats().sounds };
   await ctx.resume();

@@ -493,7 +493,7 @@ export interface AshfoxRuntime {
   loadSpriteAtlas(signal?: AbortSignal): Promise<AshfoxSpriteAtlas>;
   readonly impacts: Pick<
     AshfoxImpacts<AshfoxActor | AshfoxEntityWorld>,
-    'advance' | 'release' | 'bindings'
+    'advance' | 'release' | 'bindings' | 'onFootstep'
   >;
   readonly playImpact: AshfoxImpacts<AshfoxActor | AshfoxEntityWorld>['playImpact'];
   /** Fetch and validate the response table once for the current manifest. */
