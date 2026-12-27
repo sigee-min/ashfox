@@ -43,11 +43,13 @@ Run `ashfox build .ashfoxworkspace` and open the exported pack’s `game-assets/
 
 ## Try two scales
 
-In the repository, run the installer from `packages/library/assets/sprites/ui/skins` with the path to the built CLI. It verifies the pack and copies the game assets into `dist/game`.
+From the repository root, build the sample pack with the compiled CLI. Both examples read the exported `game-assets` directory directly.
 
 ```sh
-node install.mjs /path/to/ashfox.cjs
-cargo run --locked -- modern
+skins=packages/library/assets/sprites/ui/skins
+ASHFOX_REAL_EXPORT_DIR=$(node "$skins/build-pack.mjs" apps/cli/dist/ashfox.cjs)
+export ASHFOX_REAL_EXPORT_DIR
+cargo run --locked --manifest-path packages/library/sdk/bevy/examples/Cargo.toml --bin skins -- modern
 ```
 
-Serve the same directory over HTTP and open `index.html?modern` for the canvas example. Omit the query or the Rust argument for the default. Both examples show a slot, gauge and five button states inside a panel at 1× and 2×. The Bevy example uses native UI image nodes and nine-slicing. Neither consumer needs the Ashfox SDK.
+Serve `packages/library/assets/sprites/ui/skins` over HTTP and open `index.html?modern` for the canvas example. Omit the query or the Rust argument for the default. Both examples show a slot, gauge and five button states inside a panel at 1× and 2×. The Bevy example uses native UI image nodes and nine-slicing.

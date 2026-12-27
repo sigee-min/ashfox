@@ -6,10 +6,15 @@ name = "ashfox-examples"
 version = "0.1.0"
 edition = "2024"
 publish = false
+default-run = "session"
 
 [[bin]]
 name = "session"
 path = "session.rs"
+
+[[bin]]
+name = "skins"
+path = "skins.rs"
 
 [dependencies]
 ashfox-bevy = { path = "..", features = ["client"] }

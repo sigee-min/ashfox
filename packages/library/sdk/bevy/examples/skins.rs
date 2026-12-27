@@ -1,4 +1,4 @@
-//! Run from this directory after installing the example. Pass an optional theme ID.
+//! Set ASHFOX_REAL_EXPORT_DIR to the skins game-assets directory and pass an optional theme ID.
 use bevy::{asset::AssetPlugin, prelude::*, ui::widget::NodeImageMode};
 use serde_json::Value;
 
@@ -7,7 +7,7 @@ fn main() {
         .add_plugins(
             DefaultPlugins
                 .set(AssetPlugin {
-                    file_path: format!("{}/dist/game", env!("CARGO_MANIFEST_DIR")),
+                    file_path: pack_root(),
                     ..default()
                 })
                 .set(ImagePlugin::default_nearest())
@@ -25,9 +25,11 @@ fn main() {
         .run();
 }
 
-fn read(path: &str) -> Value {
-    serde_json::from_slice(&std::fs::read(format!("dist/game/{path}")).unwrap()).unwrap()
+fn pack_root() -> String {
+    std::env::var("ASHFOX_REAL_EXPORT_DIR")
+        .expect("Set ASHFOX_REAL_EXPORT_DIR to the absolute game-assets path")
 }
+
 fn n(v: &Value) -> f32 {
     v.as_u64().unwrap() as f32
 }
@@ -38,6 +40,10 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         Msaa::Off,
         bevy::core_pipeline::tonemapping::Tonemapping::None,
     ));
+    let root = std::path::PathBuf::from(pack_root());
+    let read = |path: &str| -> Value {
+        serde_json::from_slice(&std::fs::read(root.join(path)).unwrap()).unwrap()
+    };
     let tokens = read("ui/tokens.json");
     let atlas = read(tokens["atlas"].as_str().unwrap());
     let image = assets.load::<Image>(atlas["image"].as_str().unwrap().to_owned());

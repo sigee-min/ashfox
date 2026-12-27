@@ -17,11 +17,13 @@
   </style>
   <p></p>
   <script type="module">
-    const json = (path) => fetch('dist/game/' + path).then((r) => r.json());
+    const { bundleHash } = await fetch('dist/build/current.json').then((r) => r.json());
+    const root = `dist/skins/bundles/${bundleHash}/game-assets/`;
+    const json = (path) => fetch(root + path).then((r) => r.json());
     const tokens = await json('ui/tokens.json');
     const atlas = await json(tokens.atlas);
     const image = new Image();
-    image.src = 'dist/game/' + atlas.image;
+    image.src = root + atlas.image;
     await image.decode();
     const id = location.search.slice(1) || tokens.defaultTheme;
     const { roles, fonts, spacing } = tokens.themes[id];

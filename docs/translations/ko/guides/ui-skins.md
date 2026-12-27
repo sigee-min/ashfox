@@ -25,8 +25,8 @@
 
 ## 두 가지 배율로 확인하기
 
-저장소의 `packages/library/assets/sprites/ui/skins`에서 빌드한 CLI 경로를 지정해 설치 스크립트를 실행하세요. 스크립트는 팩을 검증하고 게임 자산을 `dist/game`에 복사합니다.
+저장소 루트에서 빌드한 CLI로 예제 팩을 만드세요. 두 예제 모두 내보낸 `game-assets` 디렉터리에서 자산을 직접 읽습니다.
 
 {{source-code:1}}
 
-같은 디렉터리를 HTTP로 제공하고 `index.html?modern`을 열면 캔버스 예제를 볼 수 있습니다. 쿼리나 Rust 인수를 생략하면 기본 테마가 표시됩니다. 두 예제 모두 패널 안에 슬롯과 게이지, 다섯 가지 버튼 상태를 1배와 2배로 표시합니다. Bevy 예제는 내장 UI 이미지 노드와 9분할 기능을 사용합니다. 두 예제 모두 Ashfox SDK 없이 실행됩니다.
+`packages/library/assets/sprites/ui/skins` 디렉터리를 HTTP로 제공하고 `index.html?modern`을 열면 캔버스 예제를 볼 수 있습니다. 쿼리나 Rust 인수를 생략하면 기본 테마가 표시됩니다. 두 예제 모두 패널 안에 슬롯과 게이지, 다섯 가지 버튼 상태를 1배와 2배로 표시합니다. Bevy 예제는 내장 UI 이미지 노드와 9분할 기능을 사용합니다.
