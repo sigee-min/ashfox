@@ -438,11 +438,15 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     loadWorld,
     feedback: services.feedback,
     impacts: services.feedback.impacts,
-    playImpact:services.feedback.impacts.playImpact.bind(services.feedback.impacts),
+    playImpact: services.feedback.impacts.playImpact.bind(services.feedback.impacts),
     spawnVfx: (id, anchor, spawn) => services.spawnVfx(id, anchor, null, spawn),
     loadSprite,
     loadSpriteAtlas,
-    async loadImpacts(){const matrix=await loadImpacts();if(!disposed)services.feedback.impacts.mount(matrix);return matrix;},
+    async loadImpacts() {
+      const matrix = await loadImpacts();
+      services.feedback.impacts.mount(matrix);
+      return matrix;
+    },
     update(dt, cameraOrPos) {
       const camPos = cameraOrPos ? resolveWorldPos(cameraOrPos, CAM_SCRATCH) : undefined;
       for (const actor of actors) updateUnmanagedActor(actor, dt, camPos);

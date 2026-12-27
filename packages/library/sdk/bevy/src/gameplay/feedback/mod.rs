@@ -99,11 +99,11 @@ impl Feedback {
 
 #[derive(Component)]
 #[relationship(relationship_target = OwnedFeedback)]
-struct FeedbackOwner(Entity);
+pub(crate) struct FeedbackOwner(pub(crate) Entity);
 
 #[derive(Component)]
 #[relationship_target(relationship = FeedbackOwner)]
-struct OwnedFeedback(Vec<Entity>);
+pub(crate) struct OwnedFeedback(Vec<Entity>);
 
 #[derive(Component)]
 struct Expires(f64);
@@ -172,6 +172,7 @@ fn dispatch(
     mut cues: MessageReader<EntityCue>,
     map: Res<AshfoxInstanceMap>,
     bindings: Res<FeedbackBindings>,
+    impacts: Res<crate::impact::Impacts>,
     mut commands: Commands,
 ) {
     for cue in cues.read() {
@@ -187,6 +188,14 @@ fn dispatch(
             continue;
         };
         let key = (event.kind, event.name.clone());
+        if let Some(route) = impacts.bindings.get(&key) {
+            let hit =
+                crate::impact::PlayImpact::posed(cue, pose.compute_transform(), route.clone());
+            commands.queue(move |world: &mut World| {
+                let _ = crate::impact::play_impact(world, hit);
+            });
+            continue;
+        }
         let request = bindings.0.get(&key).cloned().unwrap_or_else(|| {
             let mut request = FeedbackRequest::default();
             match event.kind {
@@ -210,6 +219,7 @@ fn dispatch(
 #[derive(bevy::ecs::system::SystemParam)]
 struct FeedbackVisuals<'w, 's> {
     effects: Option<Res<'w, crate::AshfoxEffects>>,
+    impacts: Query<'w, 's, &'static crate::impact::ImpactControls>,
     fixed: Res<'w, Time<Fixed>>,
     cameras: Query<
         'w,
@@ -223,15 +233,23 @@ struct FeedbackVisuals<'w, 's> {
 
 #[cfg(feature = "client")]
 impl FeedbackVisuals<'_, '_> {
-    fn play(&mut self, id: Entity, flash: &Flash, pose: &Transform) {
+    fn play(&mut self, id: Entity, flash: &Flash, pose: &Transform, contact: bool) {
         for (mut lights, bounds) in &mut self.cameras {
             lights.play(
                 ImpactLight {
                     id: id.to_bits(),
                     flash,
                     // Undo the contact lift so the pulse lands on the socket.
-                    point: pose.translation - Vec3::Y * 0.25,
-                    normal: Vec3::Y,
+                    point: if contact {
+                        pose.translation
+                    } else {
+                        pose.translation - Vec3::Y * 0.25
+                    },
+                    normal: if contact {
+                        pose.rotation * Vec3::Y
+                    } else {
+                        Vec3::Y
+                    },
                     intensity: 1.,
                 },
                 self.fixed.timestep().as_secs_f32().recip(),
@@ -271,7 +289,7 @@ fn start(
     handle.insert(f.pose.with_scale(Vec3::ONE));
     #[cfg(feature = "client")]
     if let Some(flash) = &r.flash {
-        visuals.play(id, flash, &f.pose);
+        visuals.play(id, flash, &f.pose, visuals.impacts.contains(id));
     }
     #[cfg(feature = "audio")]
     if let (Some(mut scene), Some(sound)) = (sounds, &r.sound) {
@@ -308,6 +326,11 @@ fn start(
                 ..crate::AshfoxEffect::new(effect, anchor)
             })
             .id();
+        if let Ok(control) = visuals.impacts.get(id) {
+            commands
+                .entity(visual)
+                .insert(crate::impact::VisualDeadline(control.deadline));
+        }
         commands.entity(id).insert(Visual(visual));
     }
 }

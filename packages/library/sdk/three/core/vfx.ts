@@ -800,7 +800,7 @@ function createVfxService(
     anchor: THREE.Object3D,
     owner: object | null = null,
     spawn: AshfoxVfxSpawn = { attach: 'local' },
-    ready?: () => boolean,
+    ready: () => boolean = () => true,
   ): Promise<AshfoxVfxHandle | null> => {
     const requested = generation;
     try {
@@ -813,7 +813,7 @@ function createVfxService(
       const current = () =>
         requested === generation &&
         live(owner) &&
-        (!ready || ready()) &&
+        ready() &&
         (!tracked || attached(opts.scene, tracked));
       const manifest = await getManifest();
       if (!current()) return null;

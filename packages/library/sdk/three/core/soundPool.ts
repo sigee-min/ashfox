@@ -264,6 +264,9 @@ async function deliverSound(
   mixer.release(v);
 }
 
+function soundDue(scope: SoundOptions['scope'], live: boolean) {
+  return !scope || (live && scope.ready());
+}
 export function createSoundService(
   opts: AshfoxRuntimeOptions,
   getManifest: () => Promise<AshfoxManifest>,
@@ -293,7 +296,7 @@ export function createSoundService(
       return;
     }
     const { scope, ...policy } = options;
-    if (scope && (!live(owner) || !scope.ready())) return;
+    if (!soundDue(scope, live(owner))) return;
     const layer = soundLayer(asset.id, policy);
     // A cue already sent to the host still reports its metadata after owner retirement.
     // It cannot reserve or steal a voice in a new generation.

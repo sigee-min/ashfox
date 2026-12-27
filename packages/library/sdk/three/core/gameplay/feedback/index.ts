@@ -1,3 +1,4 @@
+import { AshfoxImpacts, type ImpactPlayback } from '../../impact';
 import * as THREE from 'three';
 import type { FeedbackHandle, FeedbackRequest } from '../../../../spec/gameplay/feedback';
 import type { EntityCue } from '../../../../spec/gameplay/entities';
@@ -50,6 +51,7 @@ type LiveFeedback = FeedbackHandle & {
  * shot.stop();
  */
 class ActorFeedback {
+  readonly impacts = new AshfoxImpacts(this.play.bind(this));
   readonly bindings = new Map<string, FeedbackRequest>();
   opaqueBounds?: (anchor: THREE.Object3D, world: AshfoxEntityWorld) => readonly THREE.Box3[];
   onPlay?: (cue: EntityCue, handle: FeedbackHandle) => void;
@@ -77,16 +79,17 @@ class ActorFeedback {
     source?: AshfoxActor | AshfoxEntityWorld,
     tick = 0,
     ticksPerSecond = 60,
+    impact?: ImpactPlayback,
   ): FeedbackHandle {
-    const { sound, effect, attach = 'world', lifetime = 2, gain = 1, priority = 0, seed } = request;
+    const { effect, attach = 'world', lifetime = 2, gain = 1, seed } = request;
     if (!Number.isFinite(lifetime) || lifetime <= 0 || !Number.isFinite(gain) || gain < 0)
       throw new RangeError('Invalid feedback lifetime or gain');
-    let release: (() => void) | undefined;
+    const releases: (() => void)[] = [];
     let visual: AshfoxVfxHandle | null = null;
     const ownership = this.ownership(source);
     const cancelFlash =
       request.flash && ownership.world?.impacts
-        ? this.flash(request.flash, anchor, ownership.world, tick, ticksPerSecond)
+        ? this.flash(request.flash, anchor, ownership.world, tick, ticksPerSecond, impact)
         : undefined;
     const handle = {
       ...ownership,
@@ -94,7 +97,8 @@ class ActorFeedback {
       stop: () => {
         if (!this.active.delete(handle)) return;
         cancelFlash?.();
-        release?.();
+        impact?.end();
+        for (const release of releases) release();
         this.playback.retireOwner(handle);
         visual?.stop();
       },
@@ -106,29 +110,23 @@ class ActorFeedback {
       anchor.getWorldPosition(point.position);
       anchor.getWorldQuaternion(point.quaternion);
     }
-    const context = this.playback.ambience?.listener.context;
-    if (sound && (!context || context.state === 'running' || 'startRendering' in context))
-      void this.playback
-        .playSound(sound, point, handle, {
-          gain,
-          priority,
-          tick,
-          seed,
-        })
-        .then((stop) => {
-          if (this.active.has(handle)) release = stop;
-          else stop?.();
-        });
+    this.audio(request, point, handle, tick, releases, impact);
     if (effect) {
       const { normal, rotation } = feedbackOrientation(world ? point.quaternion : undefined);
       void this.playback
-        .spawnVfx(effect, point, handle, {
-          attach,
-          normal,
-          rotation,
-          intensity: gain,
-          seed,
-        })
+        .spawnVfx(
+          effect,
+          point,
+          handle,
+          {
+            attach,
+            normal,
+            rotation,
+            intensity: gain,
+            seed,
+          },
+          impact?.ready,
+        )
         .then((v) => {
           if (this.active.has(handle)) visual = v;
           else v?.stop();
@@ -137,21 +135,54 @@ class ActorFeedback {
     return handle;
   }
 
+  private audio(
+    request: FeedbackRequest,
+    point: THREE.Object3D,
+    handle: LiveFeedback,
+    tick: number,
+    releases: Array<() => void>,
+    impact?: ImpactPlayback,
+  ) {
+    const context = this.playback.ambience?.listener.context;
+    const { sound, gain = 1, priority = 0, seed } = request;
+    const layers =
+      impact?.hit.response.sounds ??
+      (sound ? [{ sound, gain, priority, category: 'SFX' as const }] : []);
+    if (!context || context.state === 'running' || 'startRendering' in context)
+      for (const layer of layers)
+        void this.playback
+          .playSound(layer.sound, point, handle, {
+            ...layer,
+            scope: impact && {
+              emitter: impact.emitter,
+              ready: impact.ready,
+              limit: impact.budgets[layer.category] ?? 0,
+            },
+            tick,
+            seed,
+          })
+          .then((stop) => {
+            if (this.active.has(handle) && stop) releases.push(stop);
+            else stop?.();
+          });
+  }
+
   private flash(
     flash: NonNullable<FeedbackRequest['flash']>,
     anchor: THREE.Object3D,
     world: AshfoxEntityWorld,
     tick: number,
     ticksPerSecond: number,
+    impact?: ImpactPlayback,
   ) {
-    const key = THREE.MathUtils.generateUUID();
+    const key = impact?.hit.event.key ?? THREE.MathUtils.generateUUID();
     const point = anchor.getWorldPosition(new THREE.Vector3());
     // The impact owner lifts contacts 25 cm off the surface. The socket is
     // already in free space, so submit the corresponding contact below it.
     point.y -= 0.25;
     const lights = world.impacts!;
     lights.play(
-      {
+      impact?.hit ?? {
         event: {
           key,
           cue: undefined,
@@ -186,6 +217,12 @@ class ActorFeedback {
 
   dispatch(cue: EntityCue, anchor: THREE.Object3D, actor: AshfoxActor, period: number) {
     if (cue.edge !== 'point' || cue.reason) return;
+    const route = this.impacts.bindings.get(cue.kind + ':' + cue.name);
+    if (route) {
+      const handle = this.impacts.posed(cue, anchor, actor, period, route);
+      if ('stop' in handle) this.onPlay?.(cue, handle);
+      return;
+    }
     const request =
       this.bindings.get(cue.kind + ':' + cue.name) ??
       (cue.kind === 'sound' ? { sound: cue.name } : { effect: cue.name });
@@ -205,6 +242,7 @@ class ActorFeedback {
   }
 
   stop(world?: AshfoxEntityWorld) {
+    this.impacts.retire(world);
     for (const handle of this.active) if (!world || handle.world === world) handle.stop();
   }
 

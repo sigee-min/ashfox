@@ -492,8 +492,8 @@ export interface AshfoxRuntime {
   loadSprite(id: string): Promise<AshfoxSprite>;
   loadSpriteAtlas(signal?: AbortSignal): Promise<AshfoxSpriteAtlas>;
   /** Fetch and validate the response table once for the current manifest. */
-  readonly impacts:AshfoxImpacts;
-  readonly playImpact:AshfoxImpacts["playImpact"];
+  readonly impacts: AshfoxImpacts;
+  readonly playImpact: AshfoxImpacts['playImpact'];
   loadImpacts(): Promise<ImpactMatrix>;
   update(dt: number, cameraOrPos?: AshfoxCameraTarget): void;
   getManifest(): Promise<AshfoxManifest>;

@@ -1,0 +1,217 @@
+import * as THREE from 'three';
+import {
+  impactDelivery,
+  resolveImpact,
+  type ImpactMatrix,
+  type PlayImpact,
+} from '../../../spec/impact';
+import type { EntityCue } from '../../../spec/gameplay/entities';
+import type { FeedbackHandle, FeedbackRequest } from '../../../spec/gameplay/feedback';
+import type { AshfoxActor, AshfoxEntityWorld } from '../types';
+
+type ImpactOwner = AshfoxActor | AshfoxEntityWorld;
+type ImpactRoute = Pick<PlayImpact, 'weapon' | 'surface' | 'speed' | 'intensity' | 'seed'> & {
+  slack: number;
+};
+type ImpactStream = { generation: number; seen: Set<string>; owner?: ImpactOwner };
+export type ImpactPlayback = {
+  hit: ReturnType<typeof resolveImpact>;
+  emitter: object;
+  budgets: ImpactMatrix['budgets'];
+  ready(): boolean;
+  end(): void;
+};
+type ImpactDispatch = (
+  request: FeedbackRequest,
+  anchor: THREE.Object3D,
+  owner: ImpactOwner | undefined,
+  tick: number,
+  hz: number,
+  scope: ImpactPlayback,
+) => FeedbackHandle;
+
+/** Feed fixed ticks before input. Only the host applies these values to the
+ * participating motors and to a fresh presentation pose after aiming. */
+export class AshfoxImpacts {
+  readonly bindings = new Map<string, ImpactRoute>();
+  private readonly streams = new Map<string, ImpactStream>();
+  private readonly active = new Map<
+    string,
+    { stream: ImpactStream; owner?: ImpactOwner; handle: FeedbackHandle; start(): void }
+  >();
+  private tick = 0;
+  private paused = false;
+  private hz = 120;
+  private matrix?: ImpactMatrix;
+  constructor(private readonly dispatch: ImpactDispatch) {}
+  mount(matrix?: ImpactMatrix) {
+    if (matrix === this.matrix) return;
+    for (const item of this.active.values()) item.handle.stop();
+    this.streams.clear();
+    this.matrix = matrix;
+  }
+  advance(tick: number, hz = 120, paused = false) {
+    if (!Number.isSafeInteger(tick) || tick < 0 || !(Number.isFinite(hz) && hz > 0))
+      throw new RangeError('Invalid impact clock');
+    this.tick = tick;
+    this.hz = hz;
+    this.paused = paused;
+    for (const item of this.active.values()) item.start();
+  }
+  release(instance: string, generation: number) {
+    const stream = this.streams.get(instance);
+    if (stream?.generation !== generation) return;
+    for (const item of this.active.values()) if (item.stream === stream) item.handle.stop();
+    this.streams.delete(instance);
+  }
+  retire(owner?: ImpactOwner) {
+    for (const [id, s] of this.streams)
+      if (!owner || s.owner === owner) this.release(id, s.generation);
+  }
+  posed(
+    cue: EntityCue,
+    anchor: THREE.Object3D,
+    actor: AshfoxActor,
+    period: number,
+    route: ImpactRoute,
+  ) {
+    const { slack, ...input } = route;
+    this.advance(Math.max(this.tick, cue.tick), 1 / period, this.paused);
+    return this.playImpact(
+      {
+        ...input,
+        instance: cue.instance.id,
+        generation: cue.instance.generation,
+        eventId: cue.eventId,
+        occurrence: cue.generation,
+        tick: cue.tick,
+        deadline: cue.tick + slack,
+        cue: { clip: cue.clip, cycle: cue.cycle, edge: cue.edge },
+        attachment: 'world',
+        point: anchor.getWorldPosition(new THREE.Vector3()).toArray(),
+        normal: new THREE.Vector3(0, 1, 0)
+          .applyQuaternion(anchor.getWorldQuaternion(new THREE.Quaternion()))
+          .toArray(),
+      },
+      actor,
+      anchor,
+    );
+  }
+  private claim(
+    { instance, generation, key }: ImpactPlayback['hit']['event'],
+    owner?: ImpactOwner,
+  ) {
+    let stream = this.streams.get(instance);
+    if (stream && generation < stream.generation) return 'replaced' as const;
+    if (stream && stream.generation !== generation) {
+      this.release(instance, stream.generation);
+      stream = undefined;
+    }
+    if (!stream) {
+      stream = { generation, seen: new Set(), owner };
+      this.streams.set(instance, stream);
+    }
+    if (stream.seen.has(key)) return 'duplicate' as const;
+    stream.seen.add(key);
+    return stream;
+  }
+  playImpact(input: PlayImpact, owner?: ImpactOwner, anchor?: THREE.Object3D) {
+    const matrix = this.matrix;
+    if (!matrix) return { status: 'unavailable' as const };
+    const hit = resolveImpact(input, matrix.bindings, () => true); // mount only validated catalog bindings
+    const { event, response } = hit;
+    const { key, tick, seed, intensity } = event;
+    const stream = this.claim(event, owner);
+    if (typeof stream === 'string') return { status: stream };
+    const world = event.attachment === 'world';
+    if (!world && !anchor) return { status: 'unavailable' as const };
+    const point = world ? new THREE.Object3D() : anchor!;
+    if (world) {
+      point.position.fromArray(event.point);
+      point.quaternion.setFromUnitVectors(
+        new THREE.Vector3(0, 1, 0),
+        new THREE.Vector3().fromArray(event.normal),
+      );
+    }
+    let status: 'wait' | 'play' | 'expired' | 'cancelled' = 'wait';
+    let playback: FeedbackHandle | undefined;
+    let hz = this.hz;
+    const end = () => {
+      this.active.delete(key);
+      status = 'cancelled';
+    };
+    const handle = {
+      get status() {
+        return status;
+      },
+      stop() {
+        end();
+        playback?.stop();
+      },
+      sample: (
+        settings: { hitstop?: boolean; shake?: number; reducedMotion?: boolean },
+        fraction = 0,
+      ) => {
+        const age = status === 'play' ? (this.tick - tick + fraction) / hz : Infinity;
+        return impactControls(response, age, hz, intensity, seed, settings);
+      },
+    };
+    const ready = () =>
+      status === 'play' &&
+      impactDelivery(event, this.tick, this.paused ? 'paused' : 'ready') === 'play';
+    const start = () => {
+      if (status !== 'wait') return;
+      status = impactDelivery(
+        event,
+        this.tick,
+        this.paused ? 'paused' : 'ready',
+      ) as typeof handle.status;
+      if (status === 'expired') this.active.delete(key);
+      if (status !== 'play') return;
+      hz = this.hz;
+      playback = this.dispatch(
+        {
+          effect: response.effect ?? undefined,
+          flash: response.flash ?? undefined,
+          gain: intensity,
+          seed,
+          attach: world ? 'world' : 'local',
+        },
+        point,
+        owner,
+        tick,
+        hz,
+        { hit, emitter: stream, budgets: matrix.budgets, ready, end },
+      );
+    };
+    this.active.set(key, { stream, owner, handle, start });
+    start();
+    return handle;
+  }
+}
+
+function impactControls(
+  response: ReturnType<typeof resolveImpact>['response'],
+  age: number,
+  hz: number,
+  intensity: number,
+  seed: number,
+  settings: { hitstop?: boolean; shake?: number; reducedMotion?: boolean },
+) {
+  const stop = Math.min(0.09, response.hitstopTicks / hz);
+  const simulationScale = settings.hitstop && intensity > 0 && age >= 0 && age < stop ? 0 : 1;
+  const offset = new THREE.Vector2();
+  const shake = response.shake;
+  if (shake && settings.shake && !settings.reducedMotion && age >= 0) {
+    const t = age / Math.min(0.2, shake.ticks / hz);
+    if (t < 1) {
+      const power =
+        Math.min(0.035, shake.amplitude) *
+        intensity *
+        THREE.MathUtils.clamp(settings.shake, 0, 1) *
+        (1 - t) ** 2;
+      offset.set((seed & 1 ? 1 : -1) * Math.cos(t * 11) * power, Math.cos(t * 16) * power * 0.55);
+    }
+  }
+  return { simulationScale, offset };
+}
