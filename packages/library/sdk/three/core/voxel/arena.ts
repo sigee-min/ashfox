@@ -92,7 +92,17 @@ class VoxelBank {
       { isInstancedBufferAttribute: true, meshPerAttribute: 1 },
     );
     Object.assign(this.geometry.attributes, { ashfoxQuad: attr });
-    this.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12), 3));
+    // Three selects flat shading when the geometry has no normal plane.
+    // Only four corner descriptors are needed, the shader supplies their values.
+    for (const [name, size] of Object.entries({
+      position: 3,
+      normal: 3,
+      tangent: 4,
+      uv: 2,
+      _pom_bounds: 4,
+      ashfoxLayer: 1,
+    }))
+      this.geometry.setAttribute(name, new THREE.BufferAttribute(new Float32Array(4 * size), size));
     this.geometry.setIndex([0, 1, 2, 0, 2, 3]);
     this.geometry.boundingBox = new THREE.Box3(new THREE.Vector3(), new THREE.Vector3(16, 16, 16));
     this.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(8, 8, 8), 8 * Math.sqrt(3));
