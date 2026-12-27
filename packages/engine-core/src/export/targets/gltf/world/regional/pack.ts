@@ -117,7 +117,8 @@ export const packTile = (
     };
     offset += part.length;
   }
-  const file = { path: `tiles/${level}_${x}_${z}.pack`, bytes };
+  const path = `tiles/${level}_${x}_${z}.pack`;
+  const file = { path, bytes };
   return {
     file,
     record: {
@@ -133,7 +134,10 @@ export const packTile = (
       ...(built.terrainLayers.length ? { terrainLayers: built.terrainLayers } : {}),
       closing: built.closing,
       placements: placements.length,
-      pack: fileRef(file),
+      pack:
+        sections.length === 1
+          ? { path, bytes: offset, sha256: ranges.mesh!.sha256 }
+          : fileRef(file),
       sections: ranges,
     },
   };

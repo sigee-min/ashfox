@@ -114,8 +114,9 @@ const quadOf = (positions: Stream, normals: Stream, corners: Int32Array) => {
   const high = [-Infinity, -Infinity, -Infinity];
   for (const vertex of corners) {
     for (let axis = 0; axis < 3; axis += 1) {
-      low[axis] = Math.min(low[axis]!, at(vertex, axis));
-      high[axis] = Math.max(high[axis]!, at(vertex, axis));
+      const value = at(vertex, axis);
+      low[axis] = Math.min(low[axis]!, value);
+      high[axis] = Math.max(high[axis]!, value);
     }
   }
   const axis = [0, 1, 2].find((a) => low[a] === high[a]);
@@ -156,18 +157,19 @@ const facesOf = (gltf: Glb, bin: Uint8Array, side: number, cell: number): Faces 
     const quad = quadOf(positions, normals, indices.subarray(face, face + 6));
     if (typeof quad === 'string') return quad;
     const { low, high, axis, along } = quad;
-    const span = (a: number): Span => [columnOf(low[a]!), columnOf(high[a]!)];
-    if (![...span(0), ...span(2)].every(Number.isInteger)) return 'has a face off its columns';
+    const x0 = columnOf(low[0]!),
+      x1 = columnOf(high[0]!),
+      z0 = columnOf(low[2]!),
+      z1 = columnOf(high[2]!);
+    if (![x0, x1, z0, z1].every(Number.isInteger)) return 'has a face off its columns';
     floor = Math.min(floor, low[1]!);
     if (axis === 1) {
-      const [[x0, x1], [z0, z1]] = [span(0), span(2)];
       for (let z = z0; z < z1; z += 1) {
         for (let x = x0; x < x1; x += 1) level[z * side + x]?.push([low[1]!, along]);
       }
       continue;
     }
-    const border = columnOf(low[axis]!);
-    const [from, to] = span(2 - axis);
+    const [border, from, to] = axis === 0 ? [x0, z0, z1] : [z0, x0, x1];
     for (let row = from; row < to; row += 1) {
       const key = borderOf(side, axis === 2, border, row);
       let wall = walls.get(key);
