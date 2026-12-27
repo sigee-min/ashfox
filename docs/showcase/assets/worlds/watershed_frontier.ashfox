@@ -64,11 +64,19 @@ world watershed_frontier {
   populate hedge { in = meadow; use = trees.oak; count = 20; }
   populate flowers { in = meadow; use = trees.flowers; count = 51; }
 
-  zone terraces { on = ground; scale = small; density = paths.woodland; size = (50b, 73b); at = (80b, -7b); frame = terrain; }
-  populate orchards { in = terraces; use = town.orchard; count = 16; }
-  populate maples { in = terraces; use = town.maple; count = 5; }
-  zone orchard_rim { on = ground; scale = small; density = paths.woodland; size = (21b, 89b); at = (116b, -8b); frame = terrain; }
-  populate forest_edge { in = orchard_rim; use = trees.birch; count = 18; }
+  // The fruit trees frame an open stretch of the lower tread.
+  zone low_row { on = ground; scale = small; density = paths.woodland; size = (9b, 12b); at = (60b, -40b); frame = terrain; }
+  populate low_apples { in = low_row; use = town.orchard; count = 2; }
+  zone end_row { on = ground; scale = small; density = paths.woodland; size = (9b, 10b); at = (79b, -3b); frame = terrain; }
+  populate end_apples { in = end_row; use = town.orchard; count = 2; }
+  zone high_row { on = ground; scale = small; density = paths.woodland; size = (11b, 18b); at = (84b, -41b); frame = terrain; }
+  populate high_apples { in = high_row; use = town.orchard; count = 3; }
+  zone orchard_rim { on = ground; scale = small; density = paths.woodland; size = (18b, 31b); at = (115b, -48b); frame = terrain; }
+  populate forest_edge { in = orchard_rim; use = trees.birch; count = 9; }
+  zone gill { on = ground; scale = small; density = paths.woodland; size = (25b, 33b); at = (-114b, -130b); frame = terrain; }
+  populate gill_firs { in = gill; use = trees.spruce; count = 8; }
+  zone east_meadow { on = ground; scale = small; density = paths.woodland; size = (31b, 25b); at = (101b, 78b); frame = terrain; }
+  populate east_oaks { in = east_meadow; use = trees.oak; count = 9; }
 
   zone copse { on = ground; scale = small; density = paths.woodland; size = (83b, 72b); at = (-115b, 91b); frame = terrain; }
   populate oaks { in = copse; use = trees.oak; count = 21; }
