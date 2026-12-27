@@ -86,7 +86,7 @@ class VoxelContacts {
         placement &&
         before &&
         !state?.emission &&
-        blocks[(runtime.ids.get(before) ?? 0) - 1]?.emission
+        blocks[runtime.ids.get(before)! - 1]!.emission
       ) {
         this.removed.add(id + '/light_' + x + '_' + y + '_' + z);
         this.fixturesChanged = true;

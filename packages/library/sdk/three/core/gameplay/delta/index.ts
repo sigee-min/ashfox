@@ -139,7 +139,7 @@ export function voxelProjection({
   });
 }
 
-export function readVoxelCut(bytes: Uint8Array) {
+function readVoxelCut(bytes: Uint8Array) {
   const doc = decodeDelta(bytes);
   deltaCanonical(doc, false);
   deltaRequire(
@@ -175,3 +175,5 @@ export function validateDelta(bytes: Uint8Array, base: DeltaBase) {
   deltaCheck(doc, base);
   return doc;
 }
+
+export { readVoxelCut };

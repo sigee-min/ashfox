@@ -219,6 +219,11 @@ export const hosted = async (root: string): Promise<void> => {
   ] as const;
   let events = 0;
   const stop = world.onRevision(() => events++);
+  const y = Math.ceil(height);
+  assert.deepEqual(world.applyEdits(initial, place, [{ min: [-1, y, 0], max: [0, y + 1, 1] }]), {
+    failure: 'obstructed',
+  });
+  assert.deepEqual(world.save(), empty);
   assert.deepEqual(world.applyEdits(initial, place), { revision: { ...initial, revision: 1 } });
   assert.deepEqual(world.applyEdits(initial, place), { failure: 'stale' });
   const changed = world.save();
