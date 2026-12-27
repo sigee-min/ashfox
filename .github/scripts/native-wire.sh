@@ -11,7 +11,7 @@ if ! command -v rustup >/dev/null 2>&1; then
   exit 1
 fi
 
-rustup toolchain install "$rust_version" --profile minimal --no-self-update
+rustup toolchain install "$rust_version" --profile minimal --target wasm32-unknown-unknown --no-self-update
 export RUSTUP_TOOLCHAIN="$rust_version"
 target_dir="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/ashfox-bevy-target"
 mkdir -p "$target_dir"
@@ -29,6 +29,10 @@ cargo check --manifest-path "$bevy_manifest" --workspace --all-targets --all-fea
 cargo check --manifest-path "$bevy_manifest" --no-default-features --locked
 cargo build --manifest-path "$bevy_manifest" --no-default-features --example headless --locked
 cargo test --manifest-path "$bevy_manifest" --workspace --locked
+voxel_manifest="packages/library/sdk/voxel-core/Cargo.toml"
+cargo test --manifest-path "$voxel_manifest"
+cargo build --release --example vectors --target wasm32-unknown-unknown --manifest-path "$voxel_manifest"
+node -e 'WebAssembly.instantiate(require("fs").readFileSync(process.argv[1])).then(({instance})=>{process.exitCode=instance.exports.main(0,0)})' "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/examples/vectors.wasm"
 
 if [[ -n "${GITHUB_ENV:-}" ]]; then
   printf "%s\n" \

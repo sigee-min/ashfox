@@ -1,0 +1,114 @@
+use ashfox_voxel_core::*;
+use std::sync::Arc;
+
+#[cfg_attr(test, test)]
+fn main() {
+    let mut bytes = vec![1, 0, 0, 0, 63, 4, 0];
+    for (id, rule) in [0u32, 0, 2, 1].into_iter().enumerate() {
+        bytes.extend([id as u32, 0, rule].map(u32::to_le_bytes).concat());
+    }
+    bytes.extend([6, 0]);
+    for (id, key) in [0, 1, 2, 3, 0, 0].into_iter().enumerate() {
+        let h = if id < 4 { 64 } else { 1 };
+        let count = if id == 5 { 2 } else { 1 };
+        bytes.extend([0; 8]);
+        bytes.extend([count, 0, 0, 0, 64, h, 64]);
+        bytes.extend([key, 0].repeat(6));
+    }
+    bytes.extend([1, 1, 0, 64, 64, 64]);
+    bytes.extend([0; 12]);
+    let pal = Arc::new(Palette::decode(&bytes).unwrap());
+    let empty = Brick::empty(pal.clone());
+    let corrupt = [(0, 64), (6, 9), (65, 0), (69, 2), (72, 9), (220, 0)];
+    for (at, v) in corrupt {
+        let mut bad = bytes.clone();
+        bad[at] = v;
+        assert!(Palette::decode(&bad).is_err());
+    }
+    let mut placement = [0; 21];
+    placement[20] = 1;
+    let turn = Placement::decode(&placement).unwrap();
+    let cell = turn.world_cell([1, 0, 16]).unwrap();
+    assert_eq!(address(cell), ([-2, 0, 0], 31));
+    placement[20] = 4;
+    assert!(Placement::decode(&placement).is_err());
+    let mut out = vec![[0; 2]; 12 * CELLS];
+    let mut mesh = Mesher::new(out.len()).unwrap();
+    let mut seed = 4265u32;
+    for case in 0..7 {
+        let mut b = empty.clone();
+        for i in 0..CELLS {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            let p = (i + i / 16 + i / 256) % 2;
+            let value = [0, 1, p, 1 + p, seed as usize % 7, 3, 4][case];
+            b.set(i, value as u16).unwrap();
+        }
+        let mut raw = vec![0; BRICK_BYTES];
+        b.write(&mut raw).unwrap();
+        let restored = Brick::decode(pal.clone(), &raw).unwrap();
+        raw[0] ^= 1;
+        assert!(Brick::decode(pal.clone(), &raw).is_err());
+        assert!(Brick::decode(pal.clone(), &raw[1..]).is_err());
+        assert!(b.set(0, 7).is_err() && b.set(CELLS, 0).is_err());
+        for wrap in [false, true] {
+            let halo = [wrap.then_some(&b); 6];
+            let n = mesh.mesh(&b, halo, &mut out).unwrap();
+            let mut copy = out[..n].to_vec();
+            assert_eq!(mesh.mesh(&restored, halo, &mut copy), Ok(n));
+            assert_eq!(copy, out[..n]);
+            compare(&b, wrap, &copy);
+        }
+        if case == 1 {
+            let mut page = [[42; 2]];
+            assert!(mesh.mesh(&b, [None; 6], &mut page).is_err());
+            let mut zero = Mesher::new(0).unwrap();
+            assert!(zero.mesh(&b, [None; 6], &mut page).is_err());
+            assert_eq!(page, [[42; 2]]);
+        }
+    }
+    assert_eq!(empty.cells()[0], 0);
+}
+
+// Expand both sides independently onto the fixture's half-block lattice.
+fn compare(brick: &Brick, wrap: bool, quads: &[Quad]) {
+    let mut cells = vec![0; 32 * 32 * 32];
+    for (i, c) in cells.iter_mut().enumerate() {
+        let (x, y, z) = (i % 32, i / 1024, i / 32 % 32);
+        let id = brick.cells()[x / 2 + 16 * (z / 2) + 256 * (y / 2)];
+        let filled = y.is_multiple_of(2) || id == 6 && x % 2 == 1;
+        *c = if id < 5 { id } else { u16::from(filled) };
+    }
+    let mut expected = vec![[0; 6]; cells.len()];
+    for (i, &id) in cells.iter().enumerate() {
+        for (d, s) in [1, 1, 1024, 1024, 32, 32].into_iter().enumerate() {
+            let t = i / s % 32;
+            let next = (t + if d.is_multiple_of(2) { 31 } else { 1 }) % 32;
+            let j = i - t * s + next * s;
+            let edge = t.abs_diff(next) > 1;
+            let other = if !wrap && edge { 0 } else { cells[j] };
+            let inside = !edge && t / 2 == next / 2;
+            if other == 0 || !inside && (other == 4 || other == 3 && id != 3) {
+                expected[i][d] = id;
+            }
+        }
+    }
+    let half = |r: usize| r / 64 * 2 + [0, 1][r % 64];
+    for &[a, b] in quads {
+        let (axis, sign) = ((a >> 30) as usize, (b >> 20 & 1) as usize);
+        let mut p = [0usize, 10, 20].map(|s| (a as usize >> s) & 1023);
+        p[axis] += sign;
+        let (u, v) = [(2, 1), (0, 2), (0, 1)][axis];
+        let mut q = p.map(half);
+        q[axis] -= sign;
+        for y in half(p[v])..half(p[v] + (b as usize >> 10 & 1023) + 1) {
+            q[v] = y;
+            for x in half(p[u])..half(p[u] + (b as usize & 1023) + 1) {
+                q[u] = x;
+                let face = &mut expected[q[0] + 32 * q[2] + 1024 * q[1]][axis * 2 + sign];
+                assert_eq!(*face, (b >> 21) as u16 + 1);
+                *face = 0;
+            }
+        }
+    }
+    assert!(expected.iter().all(|v| *v == [0; 6]));
+}
