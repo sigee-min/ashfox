@@ -5,7 +5,7 @@ import { readVoxelCut, voxelProjection } from '../gameplay/delta';
 import type { RegionalSpatial } from '../spatial/regional';
 import type { VoxelContacts } from './contacts';
 import type { VoxelPoint } from './runtime';
-import type { openVoxelRegion } from './region';
+import { absoluteVoxelCell, type openVoxelRegion } from './region';
 
 type LinkedVoxels = Awaited<ReturnType<typeof openVoxelRegion>>;
 type VoxelOwner = LinkedVoxels['bricks'][number];
@@ -19,11 +19,6 @@ function localVoxelCell({ frame, section }: VoxelOwner, cell: VoxelPoint): Voxel
   if (x >= 0 && y >= 0 && z >= 0 && x < size[0] && y < size[1] && z < size[2]) return [x, y, z];
   return undefined;
 }
-export function absoluteVoxelCell({ frame }: VoxelOwner, [x, y, z]: VoxelPoint): VoxelPoint {
-  for (let i = 0; i < frame.yaw; i++) [x, z] = [-1 - z, x];
-  return [x + frame.x, y + Math.floor(frame.y / 2), z + frame.z];
-}
-
 class VoxelOperations {
   private readonly owners = new Map<bigint, number>();
   private readonly listeners = new Set<(r: RegionalRevision) => void>();

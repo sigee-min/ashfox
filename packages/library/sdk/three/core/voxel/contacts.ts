@@ -1,7 +1,6 @@
 import type { SpatialBox, SpatialInstance, SpatialPoint } from '../../../spec/spatial';
 import { regionalChunkKey } from '../../../spec/regionalIndex';
-import { absoluteVoxelCell } from './operations';
-import type { openVoxelRegion } from './region';
+import { absoluteVoxelCell, type openVoxelRegion } from './region';
 
 interface VoxelContact {
   origin: SpatialPoint;

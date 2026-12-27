@@ -42,6 +42,10 @@ interface VoxelBrick {
   panes: boolean;
   trim?: VoxelTrimPlacement;
 }
+function absoluteVoxelCell({ frame }: VoxelBrick, [x, y, z]: VoxelPoint): VoxelPoint {
+  for (let i = 0; i < frame.yaw; i++) [x, z] = [-1 - z, x];
+  return [x + frame.x, y + Math.floor(frame.y / 2), z + frame.z];
+}
 function voxelCatalog(
   section: VoxelSection,
   faces: VoxelFace[],
@@ -234,4 +238,4 @@ async function openVoxelRegion(
     throw error;
   }
 }
-export { openVoxelRegion };
+export { absoluteVoxelCell, openVoxelRegion };

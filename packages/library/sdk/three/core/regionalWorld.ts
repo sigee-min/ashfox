@@ -1479,6 +1479,7 @@ class RegionalWorld {
     this.draw.dispose();
     this.models.dispose();
     this.reader?.dispose();
+    this.voxels = undefined;
     for (const material of this.reader?.materials.values() ?? []) {
       disposeRegionalMaterial(material);
     }
@@ -1516,9 +1517,13 @@ class RegionalWorld {
       id: world.id,
       spatial: this.spatial,
       applyEdits: (expected, changes, occupants) =>
-        this.voxels!.operations.submit(expected, changes, occupants),
+        Array.isArray(changes)
+          ? this.voxels!.operations.submit(expected, changes, occupants)
+          : { failure: 'invalid' },
       restore: (expected, bytes, occupants) =>
-        this.voxels!.operations.submit(expected, bytes, occupants),
+        bytes instanceof Uint8Array
+          ? this.voxels!.operations.submit(expected, bytes, occupants)
+          : { failure: 'invalid' },
       save: () => this.voxels!.operations.save(),
       onRevision: (listener) => this.voxels!.operations.subscribe(listener),
       leafRevision: (id) => this.spatial.leafRevision(id),
