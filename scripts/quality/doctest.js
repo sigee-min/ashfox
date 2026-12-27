@@ -102,7 +102,7 @@ const firstFailure = (diagnostics) => {
   return first ? `[${first.code}] ${first.message}` : 'Compilation failed';
 };
 
-const compileModuleBlock = (block, engine, stdFiles, inspected) => {
+const compileModuleBlock = (block, engine, stdFiles, library, inspected) => {
   const probe = fs.readFileSync(path.join(ROOT, MODULE_PROBE_ENTRY.file), 'utf8');
   const config = singleEntryConfig(MODULE_PROBE_ENTRY.name, MODULE_PROBE_ENTRY.path, [
     { subpath: './doc_module', path: MODULE_PROBE_PATH },
@@ -120,27 +120,33 @@ const compileModuleBlock = (block, engine, stdFiles, inspected) => {
     );
     return { ok: true, kind: inspected.kind, id: inspected.id };
   }
-  const compiled = engine.compileDirectoryWorkspace(config, [
-    { path: MODULE_PROBE_ENTRY.path, source: probe },
-    { path: MODULE_PROBE_PATH, source: block.source },
-    ...stdFiles,
-  ]);
+  const compiled = engine.compileDirectoryWorkspace(
+    config,
+    [
+      { path: MODULE_PROBE_ENTRY.path, source: probe },
+      { path: MODULE_PROBE_PATH, source: block.source },
+      ...stdFiles,
+    ],
+    library,
+  );
   const unexpected = compiled.diagnostics.filter((d) => d.code !== 'workspace.module.orphan');
   if (unexpected.length > 0) return { ok: false, reason: firstFailure(unexpected) };
   return { ok: true, kind: inspected.kind, id: inspected.id };
 };
 
-const compileBlock = (block, engine, stdFiles) => {
+const compileBlock = (block, engine, stdFiles, library) => {
   try {
     const inspected = engine.inspectNativeSource(block.source, 'entry.ashfox');
-    if (inspected.kind === 'module') return compileModuleBlock(block, engine, stdFiles, inspected);
+    if (inspected.kind === 'module')
+      return compileModuleBlock(block, engine, stdFiles, library, inspected);
     const bucket = BUCKET_BY_KIND[inspected.kind] ?? 'models';
     const entryPath = `assets/${bucket}/entry.ashfox`;
     const config = singleEntryConfig(inspected.id, entryPath);
-    const compiled = engine.compileDirectoryWorkspace(config, [
-      { path: entryPath, source: block.source },
-      ...stdFiles,
-    ]);
+    const compiled = engine.compileDirectoryWorkspace(
+      config,
+      [{ path: entryPath, source: block.source }, ...stdFiles],
+      library,
+    );
     if (!compiled.ok) return { ok: false, reason: firstFailure(compiled.diagnostics) };
     return { ok: true, kind: inspected.kind, id: inspected.id };
   } catch (error) {
@@ -152,9 +158,16 @@ const compileBlock = (block, engine, stdFiles) => {
 };
 
 const verifyBlocks = (blocks, engine, stdFiles = []) => {
+  // Named as the bundled library, these files count against its own budget.
+  const library = new Map(
+    stdFiles.map(({ path: file, source }) => [
+      file.slice('library/'.length, -'.ashfox'.length),
+      source,
+    ]),
+  );
   const failures = [];
   for (const block of blocks) {
-    const result = compileBlock(block, engine, stdFiles);
+    const result = compileBlock(block, engine, stdFiles, library);
     if (block.expectInvalid && result.ok) {
       failures.push(
         `${block.file}:${block.line}: expected \`\`\`ashfox invalid block to fail, but it compiled (${result.kind} ${result.id})`,
