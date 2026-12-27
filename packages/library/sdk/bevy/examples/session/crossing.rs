@@ -90,7 +90,7 @@ pub(super) fn install(app: &mut App, data: Harbor) {
     let profile = CapsuleConfig {
         height: 1.94,
         radius: 0.24,
-        step_height: 1.,
+        step_height: 1.1,
         min_ground_y: 0.7,
         gravity: 18.,
         jump_speed: 5.,

@@ -1022,7 +1022,7 @@ class CrossingGame {
   readonly profile = {
     height: 1.94,
     radius: 0.24,
-    stepHeight: 1,
+    stepHeight: 1.1,
     minGroundY: 0.7,
     gravity: 18,
     jumpSpeed: 5,
