@@ -19,6 +19,7 @@ import { createRegionalDraw } from '../../../library/sdk/three/core/regionalDraw
 import { createRegionalShore } from '../../../library/sdk/three/core/regionalShore';
 import {
   CapsuleMotor,
+  Combat,
   EntitySimulation,
   GameplayView,
   Mounts,
@@ -901,6 +902,60 @@ const run = async (root: string): Promise<void> => {
   lane.publish(0, 0, [{ ...entity, body: course }]);
   const sim = new EntitySimulation(1, lane);
   const instance = sim.spawn('scout');
+  const combat = new Combat();
+  const cue = {
+    instance,
+    generation: 1,
+    cycle: 0,
+    eventId: 'cut',
+    startSeconds: 0,
+    endSeconds: 1,
+    semantic: 'hit_window',
+  } as const;
+  const posedAt = (x: number): SpatialInstance['root'] => ({ ...entity.root, pos: [x, 1, 0.5] });
+  const blade = {
+    previous: posedAt(0),
+    current: posedAt(4),
+    offset: [0, 0, 0],
+    radius: 0.01,
+  } as const;
+  const zone = {
+    ...blade,
+    region: 'arm',
+    surface: 'wood',
+    previous: posedAt(3),
+    current: posedAt(1),
+  };
+  const grip = posedAt(1);
+  const turn = {
+    ...grip,
+    basis: [
+      [0, 0, 1],
+      [0, 1, 0],
+      [-1, 0, 0],
+    ],
+  } as const;
+  const edge = { ...blade, previous: grip, current: turn, offset: [1, 0, 0] } as const;
+  const diagonal = { ...grip, pos: [1 + Math.SQRT1_2, 1, 0.5 + Math.SQRT1_2] } as const;
+  const bodies = [
+    { instance, attacks: [blade, edge], hurt: [zone] },
+    { instance: sim.spawn('dummy'), attacks: [], hurt: [zone, zone] },
+    {
+      instance: sim.spawn('thin'),
+      attacks: [],
+      hurt: [{ ...zone, previous: diagonal, current: diagonal }],
+    },
+  ];
+  const hits: number[] = [];
+  for (const [cycle, time] of [0.4, 0.6].entries()) {
+    combat.cue({ ...cue, cycle, edge: 'open', time: 0.2 }, 0);
+    combat.cue({ ...cue, cycle, edge: 'close', time }, 0);
+  }
+  for (let replay = 0; replay < 2; replay++)
+    assert.ok(combat.step(0, 1, bodies, lane, (h) => hits.push(h.time) > 0));
+  assert.equal(hits.length, 2);
+  assert.ok(Math.abs(hits[0]! - (0.5 - (4 * Math.asin(0.01)) / Math.PI)) < 0.0002);
+  assert.ok(Math.abs(hits[1]! - 2.98 / 6) < 1e-10);
   const motor = new CapsuleMotor(
     {
       height: 1.75,

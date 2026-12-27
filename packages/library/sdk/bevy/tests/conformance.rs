@@ -457,6 +457,43 @@ fn capsule_travel() {
     .unwrap();
     let tile = w.request(TileKey::new(0, 0, 0));
     assert!(w.publish(tile.prepare(&[Instance::new("e".into(), &b, Frame::IDENTITY)])));
+    let mut combat = Combat::default();
+    let scout = AshfoxInstance {
+        key: AssetKey::new("scout").unwrap(),
+        owner: 1,
+    };
+    let release = CombatCue {
+        instance: scout.clone(),
+        generation: 1,
+        cycle: 0,
+        event_id: "fire".into(),
+        semantic: CueSemantic::ProjectileRelease,
+        edge: CueEdge::Point,
+        time: 0.25,
+        end_seconds: 1.,
+    };
+    let shot = CombatShot::Ballistic(
+        DVec3::new(1., 1., 0.5),
+        DVec3::X * 2000.,
+        DVec3::NEG_Y * 10.,
+        0.02,
+        0.01,
+    );
+    let actor = CombatBody {
+        instance: &scout,
+        equipment: &[],
+        attacks: &[],
+        hurt: &[],
+    };
+    combat.cue(release, Some(shot), false);
+    let mut hits = vec![];
+    assert!(combat.step(0., 1., &[actor], Some(&mut w), |h| {
+        hits.push((h.time, h.normal));
+        false
+    }));
+    assert_eq!(hits.len(), 1);
+    assert!((hits[0].0 - 0.25099).abs() < 1e-7);
+    assert_eq!(hits[0].1, DVec3::NEG_X);
     let mut input = PlayerInput::default();
     input.inject("jump", 1.);
     input.inject("jump", 1.);
