@@ -91,7 +91,7 @@ const builders: Partial<Record<Layer['kernel'], Builder>> = {
         sampleFracturedRock(
           u,
           v,
-          p.scale * 1.75,
+          Math.round(p.scale * 2) | 1,
           ctx,
           (p.width * p.scale) / ctx.size,
           p.joint_depth,
