@@ -9,7 +9,6 @@ import {
   walkKey,
   type AccessRequest,
   type AccessTerrain,
-  type HeldWalks,
   type ReservationEntry,
 } from '../access';
 import { groundBlock } from '../access/obstacles';
@@ -39,7 +38,7 @@ export interface Walked {
   readonly threshold: WalkCell;
   readonly outward: Cardinal;
   readonly width: number;
-  readonly target: PublicCell;
+  readonly targetId: string;
   readonly length: number;
 }
 /** What the walks of a zone are found on. */
@@ -52,7 +51,7 @@ export interface WalkSite {
   readonly heights: Int32Array;
   /** Whether the cell is taken by a lot or a footprint, or is a street or square. */
   readonly taken: (i: number) => boolean;
-  held: HeldWalks;
+  readonly held: Map<number, ReservationEntry>;
   /** The walks found so far on this ground, in every round the streets grew by. */
   readonly known: WalkMemo;
 }
@@ -67,15 +66,7 @@ type Known =
       readonly cells: readonly Cell2[];
     }
   | { readonly ok: false; readonly block: DoorBlock };
-type Walks =
-  | {
-      readonly ok: true;
-      readonly held: HeldWalks;
-      readonly doors: readonly Walked[];
-      /** Every cell the walks and their stoops cover. */
-      readonly cells: readonly Cell2[];
-    }
-  | { readonly ok: false; readonly block?: DoorBlock };
+type Walks = Extract<Known, { ok: true }> | { readonly ok: false; readonly block?: DoorBlock };
 
 const requestOf = (owner: string, door: PlacedDoor): AccessRequest => ({
   placement: { origin: { x: 0, y: 0, z: 0 }, rotation: 0 },
@@ -108,17 +99,22 @@ const seenBy = (
   asked: readonly unknown[],
   { minX, minZ, maxX, maxZ }: Bounds2,
   sample: AccessTerrain['sample'],
-): string => {
+) => {
   const seen = [...asked];
+  const nearby = new Map<number, ReservationEntry>();
   for (let z = minZ; z <= maxZ; z += 1) {
     for (let x = minX; x <= maxX; x += 1) {
       const ground = sample(x, z);
       seen.push(ground ? `${ground.groundY}/${ground.waterY}` : 0);
-      const held = site.held.get(walkKey(x, z));
-      if (held) seen.push(held);
+      const at = walkKey(x, z);
+      const held = site.held.get(at);
+      if (held) {
+        seen.push(held);
+        nearby.set(at, held);
+      }
     }
   }
-  return JSON.stringify(seen);
+  return { key: JSON.stringify(seen), nearby };
 };
 const findWalks = (
   site: WalkSite,
@@ -127,6 +123,7 @@ const findWalks = (
   front: readonly PublicCell[],
   sample: AccessTerrain['sample'],
   own: Bounds2,
+  nearby: WalkSite['held'],
 ): Known => {
   const { grid, walkWidth } = site;
   const { minX, minZ, sizeX, sizeZ } = grid;
@@ -143,7 +140,9 @@ const findWalks = (
       // No cell of the lot's ground lies further from a door than the ground is long.
       maxSearchRadius: own.maxX - own.minX + own.maxZ - own.minZ + 2 * walkWidth,
     },
-    site.held,
+    // No walk can reserve a cell outside the sampled neighbourhood. Shape the
+    // complete union once after placement, not on every trial of every house.
+    nearby,
   );
   const found: Walked[] = [];
   const cells: Cell2[] = [];
@@ -157,9 +156,8 @@ const findWalks = (
       return { ok: false, block };
     }
     const { portId, threshold, outward, width } = door;
-    const target = front.find((c) => c.id === result.targetId)!;
     const length = result.cost.distance;
-    found.push({ portId, threshold, outward, width, target, length });
+    found.push({ portId, threshold, outward, width, targetId: result.targetId, length });
     cells.push(...result.walk, ...result.stoop);
   }
   const added = [...batch.held].filter(([at, entry]) => site.held.get(at) !== entry);
@@ -168,7 +166,7 @@ const findWalks = (
 
 /**
  * Walks all `doors` of the lot of `owner` to `front`, off its `footprint`. `site.held` is not
- * changed; the result holds what it would become.
+ * changed; the caller applies the reservations only when it accepts the lot.
  */
 export const walkDoors = (
   site: WalkSite,
@@ -202,14 +200,19 @@ export const walkDoors = (
     maxX: own.maxX + walkWidth,
     maxZ: own.maxZ + walkWidth,
   };
-  const key = seenBy(site, [owner, maxCutFill, doors, front, footprint], around, sample);
+  // Distance to the civic root and neighbouring route names can change without
+  // changing a walk. Only the ordered targets and the local ground enter the solver.
+  const targets = front.map(({ id, x, z, y }) => [id, x, z, y]);
+  const { key, nearby } = seenBy(
+    site,
+    [owner, maxCutFill, doors, targets, footprint],
+    around,
+    sample,
+  );
   let known = site.known.get(key);
   if (!known) {
-    known = findWalks(site, owner, doors, front, sample, own);
+    known = findWalks(site, owner, doors, front, sample, own, nearby);
     site.known.set(key, known);
   }
-  if (!known.ok) return known;
-  const held = new Map(site.held);
-  for (const [at, entry] of known.added) held.set(at, entry);
-  return { ok: true, held, doors: known.doors, cells: known.cells };
+  return known;
 };

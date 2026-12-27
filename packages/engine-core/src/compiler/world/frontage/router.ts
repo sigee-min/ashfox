@@ -108,6 +108,8 @@ interface Seg {
   /** Most that the ways to a cell from both ends may come to, straight. */
   readonly longest: number;
   readonly banned: Set<number>;
+  budget: number;
+  clipped: boolean;
 }
 interface Acc {
   lo: number;
@@ -122,7 +124,7 @@ const cellAt = (grid: UsableGrid, idx: number): Cell2 => ({
   z: grid.minZ + Math.floor(idx / grid.sizeX),
 });
 /** Cardinal steps from every cell to the nearest marked one; far beyond the grid without any. */
-const distanceFrom = (grid: UsableGrid, marked: Uint8Array): Int32Array => {
+export const distanceFrom = (grid: UsableGrid, marked: Uint8Array): Int32Array => {
   const out = new Int32Array(grid.sizeX * grid.sizeZ).fill(BRIDGE_LIMIT);
   const { sizeX } = grid;
   for (let i = 0; i < out.length; i += 1) {
@@ -151,6 +153,7 @@ const searchSpace = (grid: UsableGrid, bend: number) => {
     stamp: new Uint32Array(count),
     checked: new Uint32Array(total),
     estimate: new Int32Array(total),
+    remaining: new Int32Array(total),
     barred: new Uint8Array(total),
     banks: new Uint8Array(total),
     curStamp: 0,
@@ -375,6 +378,7 @@ const checkEntry = (s: Seg, i: number, x: number, z: number) => {
   ws.search.checked[i] = ws.search.curStamp;
   ws.search.banks[i] = 0;
   ws.search.estimate[i] = leastCost(s, cell, i);
+  ws.search.remaining[i] = remainingCost(s, cell, i);
   if (s.banned.has(i) || distance(s.start, cell) + distance(cell, s.goal) > s.longest) {
     ws.search.barred[i] = 15;
     return;
@@ -599,6 +603,32 @@ const crossable = (s: Seg, from: Cell2, heading: number): boolean => {
   }
   return false;
 };
+const allowedStep = (
+  s: Seg,
+  ni: number,
+  nx: number,
+  nz: number,
+  nd: number,
+  turn: boolean,
+  st: number,
+): number => {
+  const { ws, cache } = s;
+  const lie = lieOf(nd);
+  if (ws.search.checked[ni] !== ws.search.curStamp) checkEntry(s, ni, nx, nz);
+  const bit = 1 << lie;
+  if (ws.search.barred[ni]! & bit || (turn && ws.search.barred[cellOf(ws, st)]! & bit)) return -1;
+  const ns = ensureStep(ws, cache, nx, nz, lie);
+  const br = cache.state[ns] === STEP_BRIDGE;
+  if (
+    br
+      ? ni === s.goalIdx || turn || !crossable(s, { x: nx, z: nz }, nd)
+      : cache.state[ns] !== STEP_OK
+  )
+    return -1;
+  if (bankBlocks(s, ni, nx, nz, nd)) return -1;
+  return ns;
+};
+
 const tryDir = (
   s: Seg,
   st: number,
@@ -612,43 +642,49 @@ const tryDir = (
   turn: boolean,
 ): void => {
   const { ws, cache } = s;
-  const lie = lieOf(nd);
   const { dx, dz } = HEADINGS[nd]!;
-  const nx = cx + dx;
-  const nz = cz + dz;
-  if (!inGrid(ws.grid, nx, nz)) return;
-  const ni = gridIndex(ws.grid, nx, nz);
-  if (ws.search.checked[ni] !== ws.search.curStamp) checkEntry(s, ni, nx, nz);
-  const bit = 1 << lie;
-  if (ws.search.barred[ni]! & bit || (turn && ws.search.barred[gridIndex(ws.grid, cx, cz)]! & bit))
-    return;
-  const ns = ensureStep(ws, cache, nx, nz, lie);
-  const br = cache.state[ns] === STEP_BRIDGE;
-  if (
-    br
-      ? ni === s.goalIdx || turn || !crossable(s, { x: nx, z: nz }, nd)
-      : cache.state[ns] !== STEP_OK
-  )
-    return;
-  if (bankBlocks(s, ni, nx, nz, nd)) return;
-  let nLo = Math.max(cache.lo[ns]!, rLo - 1);
-  let nHi = Math.min(cache.hi[ns]!, rHi + 1);
-  if (ni === s.goalIdx && s.goalY !== undefined) {
-    nLo = Math.max(nLo, s.goalY);
-    nHi = Math.min(nHi, s.goalY);
+  // Between the first step of a turn and the last forced step there is one
+  // predecessor and one successor. Keep both ends on the heap for equal-cost
+  // joins, but carry the height interval through the middle without queuing it.
+  const enough = turnRun(s.street.bend);
+  for (; ; run += 1) {
+    const nx = cx + dx;
+    const nz = cz + dz;
+    if (!inGrid(ws.grid, nx, nz)) return;
+    const ni = gridIndex(ws.grid, nx, nz);
+    const ns = allowedStep(s, ni, nx, nz, nd, turn, st);
+    if (ns < 0) return;
+    const br = cache.state[ns] === STEP_BRIDGE;
+    let nLo = Math.max(cache.lo[ns]!, rLo - 1);
+    let nHi = Math.min(cache.hi[ns]!, rHi + 1);
+    if (ni === s.goalIdx && s.goalY !== undefined) {
+      nLo = Math.max(nLo, s.goalY);
+      nHi = Math.min(nHi, s.goalY);
+    }
+    if (nLo > nHi) return;
+    const rise = Math.max(0, cache.lo[ns]! - rHi, rLo - cache.hi[ns]!);
+    const deck = Math.min(nHi, Math.max(nLo, cache.target[ns]!));
+    const length = nd % 2 === 0 ? 1 : DIAGONAL;
+    const bed = br ? cache.bed[ns]! : undefined;
+    const ng = g + stepCost(s, ni, length, deck, rise, turn ? 1 : 0, bed);
+    const next = stateOf(ws, ni, nd, run);
+    if (ws.search.stamp[next] === ws.search.curStamp && ng >= ws.search.bestDist[next]!) return;
+    if (ng + ws.search.remaining[ni]! > s.budget) {
+      s.clipped = true;
+      return;
+    }
+    ws.search.stamp[next] = ws.search.curStamp;
+    ws.search.bestDist[next] = ng;
+    ws.search.parent[next] = st;
+    if (turn || run >= enough - 1 || ni === s.goalIdx)
+      return push(ws, next, nLo, nHi, ws.search.estimate[ni]!);
+    st = next;
+    g = ng;
+    cx = nx;
+    cz = nz;
+    rLo = nLo;
+    rHi = nHi;
   }
-  if (nLo > nHi) return;
-  const rise = Math.max(0, cache.lo[ns]! - rHi, rLo - cache.hi[ns]!);
-  const deck = Math.min(nHi, Math.max(nLo, cache.target[ns]!));
-  const length = nd % 2 === 0 ? 1 : DIAGONAL;
-  const bed = br ? cache.bed[ns]! : undefined;
-  const ng = g + stepCost(s, ni, length, deck, rise, turn ? 1 : 0, bed);
-  const next = stateOf(ws, ni, nd, run);
-  if (ws.search.stamp[next] === ws.search.curStamp && ng >= ws.search.bestDist[next]!) return;
-  ws.search.stamp[next] = ws.search.curStamp;
-  ws.search.bestDist[next] = ng;
-  ws.search.parent[next] = st;
-  push(ws, next, nLo, nHi, ws.search.estimate[ni]!);
 };
 /**
  * Keeps overlapping cross-sections near a turn within a 1-tick band to prevent 2-tick cliffs.
@@ -814,6 +850,20 @@ const leastCost = (s: Seg, from: Cell2, i: number): number => {
   return Math.floor(far * (BLOCK / 2) + off * (BLOCK / 2 - 0.5));
 };
 /**
+ * Either every remaining step is off street (8 straight, 11 diagonal), or a route pays
+ * at least the public price (4 and 6) plus four for each step before reaching public
+ * ground and after leaving it. Keep the heap estimate unchanged to preserve ties.
+ */
+const remainingCost = (s: Seg, from: Cell2, i: number): number => {
+  const dx = Math.abs(from.x - s.goal.x);
+  const dz = Math.abs(from.z - s.goal.z);
+  const major = Math.max(dx, dz);
+  const minor = Math.min(dx, dz);
+  const off = Math.max(0, s.ws.offStreet[i]! - 1) + s.ws.offStreet[s.goalIdx]!;
+  return Math.min(8 * major + 3 * minor, 4 * (major + off) + 2 * minor);
+};
+
+/**
  * Whether any step may end on the goal: asked first, because a search for one that cannot is over
  * only when all the ground has been tried.
  */
@@ -828,12 +878,27 @@ const enterable = (s: Seg): boolean => {
     return !bankBlocks(s, goalIdx, goal.x, goal.z, nd);
   });
 };
+
+/** Widen the cost corridor from a few bends to a detour, then the full legal grid.
+ * A pruned state cannot tie a goal inside the budget. Only a complete search can fail. */
 const search = (s: Seg, startY?: number): number => {
+  const { ws, start, street } = s;
+  ws.spent.routes += 1;
+  settle(ws);
+  const lower = remainingCost(s, start, gridIndex(ws.grid, start.x, start.z));
+  const turns = BLOCK * (street.turnCost + 2);
+  for (const extra of [turns, 4 * turns + Math.ceil(lower / 8), Infinity]) {
+    s.budget = lower + extra;
+    s.clipped = false;
+    const goal = searchWithin(s, startY);
+    if (goal >= 0 || !s.clipped) return goal;
+  }
+  return -1;
+};
+const searchWithin = (s: Seg, startY?: number): number => {
   const { ws, cache, start } = s;
   ws.search.curStamp += 1;
   ws.search.heapSize = 0;
-  ws.spent.routes += 1;
-  settle(ws);
   const sIdx = gridIndex(ws.grid, start.x, start.z);
   if (sIdx !== s.goalIdx && !enterable(s)) return -1;
   checkEntry(s, sIdx, start.x, start.z);
@@ -899,6 +964,8 @@ export const routeSegment = (
     goalIdx: gridIndex(ws.grid, goal.x, goal.z),
     goalY: ends?.goalY,
     longest: distance(start, goal) + (ends?.detour ?? Infinity),
+    budget: Infinity,
+    clipped: false,
     banned: ownCells(ws, width, start, ends),
   };
   let why = 'no_legal_route';
