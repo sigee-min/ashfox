@@ -96,6 +96,7 @@ model test_piece {
 
 registerTest(
   (async () => {
+    let eventIds: string[] | undefined;
     for (const fps of [24, 60]) {
       const motion = `
         motion swing : biped.BipedRig { purpose = action; duration = 2s; fps = ${fps}; loop = loop;
@@ -105,11 +106,15 @@ registerTest(
           cue 1s sound "whoosh" at weapon_tip;
           cue 1s vfx "slash" at weapon_tip;
           cue 1s..1.5s event "dodge" as cancel_window;
+          ${fps === 60 ? 'cue 1.8s event "turret" id chamber;' : ''}
           cue 2s event "bolt" as reload_insert;
         } motions = [strike = swing];`;
       const [strike] = compileActors({ strike: bipedSource('BipedSkeleton', 'strike', motion) });
       const { gltf } = await exportModelProductToGlb(strike!);
-      const cues = gltf.animations![0]!.extras!.ashfoxCues!;
+      const cues = gltf.animations![0]!.extras!.ashfoxCues!.filter((c) => c.eventId !== 'chamber');
+      const ids = cues.map((c) => c.eventId);
+      if (eventIds) assert.deepEqual(ids, eventIds);
+      eventIds = ids;
       assert.equal(
         cues.map((c) => `${c.semantic}:${c.edge}@${c.phase}`).join(' '),
         'grip_window:open@0 footstep:point@0.02 hit_window:open@0.25 grip_window:close@0.5 hit_window:close@0.5 cancel_window:open@0.5 ' +

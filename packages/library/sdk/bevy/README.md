@@ -122,13 +122,13 @@ the delta on teleport. Seeking rebases the next interval without moving the root
 The plugin advances the controller even off camera. For manual simulation only,
 pass a reusable cue vector to `advance` and clear it between ticks.
 
-Full-body plays take priority over both partial layers. A higher `priority` wins,
+Full-body plays take priority over all partial layers. A higher `priority` wins,
 the latest wins ties, and death ends live control. Use `PlayOptions::allow` to
-retain individual controls on Full. Aim and additional head look use yaw and
+retain individual controls on Full. Aim and independent look use yaw and
 pitch in degrees. Create `Reaction::new(joint, reference, sample)` once per
-upper-body joint, push it to `controls.hit` or `controls.recoil`, and vary
+affected joint, push it to `controls.reactions.entry("recoil".into()).or_default()`, and vary
 `weight` from zero to one. Each frame starts from the native sample, applies
-aim, hit and recoil in order, and solves the support arm against the posed
+aim followed by reactions in ID order, and solves the support arm against the posed
 equipment before transform propagation.
 
 Observe `AshfoxAnimationCue` for the instance, generation, clip, cycle, edge,

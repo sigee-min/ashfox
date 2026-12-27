@@ -679,8 +679,15 @@ const evalCueProp = (s: LowerScope, expr: ProgramExpr): CueScalar | null => {
 
 const buildCues = (m: MotionScope, cues: readonly AssetCueDecl[]) => {
   const ids = new Set<string>();
-  return cues.flatMap((cue, index) => {
-    const id = cue.eventId ?? `cue:${index}`;
+  const occurrences = new Map<string, number>();
+  return cues.flatMap((cue) => {
+    let id = cue.eventId;
+    if (id === undefined) {
+      const key = JSON.stringify([cue.cueKind, cue.semantic, cue.name, cue.anchor]);
+      const occurrence = occurrences.get(key) ?? 0;
+      occurrences.set(key, occurrence + 1);
+      id = `cue:${key}:${occurrence}`;
+    }
     if (ids.has(id)) m.s.badProp(cue.span, `Duplicate cue ID "${id}".`);
     ids.add(id);
     return buildSingleCue(m, cue, id) ?? [];

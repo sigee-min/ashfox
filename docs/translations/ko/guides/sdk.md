@@ -66,7 +66,7 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 
 - `spawn_gltf_instance`는 `GltfAssetLabel::Scene(index).from_asset(path)`를 `WorldAssetRoot`로 불러와 `AshfoxInstanceMap`에 `AssetKey -> Entity`를 기록하고 `AshfoxInstanceReady`를 발생시킵니다.
 - 기존 `AssetKey`를 교체하면 단조 증가 소유자 토큰으로 이전 엔티티를 안전하게 디스폰합니다.
-- `AshfoxAnimationPlugin`은 `AshfoxGraphCache`로 `AnimationGraph` 핸들을 공유하고 `ActorLayer::{Base, Upper, Full}`, `AshfoxAnimationCue`, `AshfoxSet::SocketSync` 소켓 동기화를 지원합니다.
+- `AshfoxAnimationPlugin`은 `AshfoxGraphCache`로 `AnimationGraph` 핸들을 공유하고 `SkeletonSchema::layer`, `AshfoxAnimationCue`, `AshfoxSet::SocketSync` 소켓 동기화를 지원합니다.
 - `AshfoxChangeQueue`는 `(generation, key, label)` 변경을 중복 제거해 `AshfoxSet::SpawnBudget`에서 `AshfoxChangeDispatched`를 한 번씩 발행합니다.
 
 ## 항구 세션 실행하기
