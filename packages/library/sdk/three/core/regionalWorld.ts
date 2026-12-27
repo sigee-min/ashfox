@@ -907,13 +907,18 @@ class RegionalWorld {
     this.afterSwap();
     this.actors.update(0, this.activeTime);
     await Promise.all(this.reveals);
-    if (!this.disposed && this.post && this.attachedCamera) {
-      const camera = Array.isArray(target) ? this.attachedCamera : (target as THREE.Camera);
+    // A failed replacement keeps its previous cover and its tile failure report.
+    const settled = this.stats();
+    if (this.disposed || settled.failed || !this.post || !this.attachedCamera) return settled;
+    const camera = Array.isArray(target) ? this.attachedCamera : (target as THREE.Camera);
+    try {
       this.programs.surface(this.root, camera);
       if (this.sky) this.programs.surface(this.sky, camera);
       await this.programs.linked();
+      return this.stats();
+    } catch (error) {
+      return { ...settled, readyForView: false, failed: 1, lastError: String(error) };
     }
-    return this.stats();
   }
 
   /** Follows the eye with the interiors; of the shown tiles exactly one has each placement. */
