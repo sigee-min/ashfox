@@ -1,5 +1,6 @@
 ashfox 1
 model open_barrel {
+  import "std/model/prop/containers" as containers;
   import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/finishes" as finishes;
 
@@ -20,6 +21,6 @@ model open_barrel {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : finishes.Barrel { rigging = rigid.RigidRig; skin = finishes.BarrelFinish; }
+  use body : containers.Barrel { rigging = rigid.RigidRig; skin = finishes.BarrelFinish; }
   use opening : Opening { rigging = rigid.RigidRig; }
 }
