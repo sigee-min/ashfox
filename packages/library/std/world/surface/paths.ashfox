@@ -6,7 +6,6 @@ module paths {
   import "std/world/surface/masonry" as paving;
   import "std/world/terrain/landscapes" as land;
   import "std/world/surface/terrain" as natural;
-  import "std/world/surface/structure" as masonry;
   import "std/structure/block/solids" as solids;
 
   // A country lane: trodden dirt with gravel and a few stones, grass growing in from the sides.
@@ -17,19 +16,12 @@ module paths {
     layer stones { block = natural.RiverbedPebbleSurface; weight = 1; edge = 1; }
     layer grass { block = natural.GrassTopSurface; weight = 0; edge = 6; }
   }
-  // A paved town street: cobbles with flagstone edges and a mossy gutter.
+  // Street sections and square rings lay the borders around these fields.
   export surface paved_street {
-    patch = 1b;
-    layer cobble { block = natural.CobbleRoadSurface; weight = 8; edge = 10; }
-    layer flag { block = masonry.ArchFlagstoneSurface; weight = 0; edge = 1; }
-    layer moss { block = solids.block_mossy_cobblestone; weight = 0; edge = 2; }
+    layer cobble { block = natural.CobbleRoadSurface; weight = 1; }
   }
-  // A stone quay: large flags with a dressed stone rim at the water.
   export surface stone_quay {
-    patch = 1b;
-    layer flag { block = masonry.ArchFlagstoneSurface; weight = 7; edge = 9; }
-    layer setts { block = natural.CobbleRoadSurface; weight = 0; edge = 1; }
-    layer rim { block = solids.block_stone_bricks; weight = 0; edge = 3; }
+    layer pavers { block = natural.SidewalkPaverSurface; weight = 1; }
   }
 
   export curve town { distance = [0b, 24b, 64b]; cover = [0.94, 0.8, 0.56]; between = linear; }
@@ -54,7 +46,7 @@ module paths {
     field = paved_street;
     center = garden.post; bypass = 2b;
     outside = [edge.cargo, edge.beds];
-    ring border { width = 1b; surface = paving.warm_steps; }
+    ring border { width = 1b; surface = paving.brick_field; }
   }
   export square clearing {
     field = country_lane;
@@ -96,7 +88,7 @@ module paths {
     width = 5b; bend = 3b; grade = 0.5; headroom = 3b;
     setback = (1b, 3b); shore_limit = 1b; shore_wish = 5b; turn_cost = 4b; span = 24b;
     junction = paving.worn_lane; crossing = paving.flags;
-    stair = paving.warm_steps;
+    stair = paving.brick_field;
     verge { width = 1b; surface = land.meadow; }
     edges = [edge.lane_lights, edge.stair_lights, edge.corner_lights, edge.wall_lanterns, edge.rails, edge.beds, edge.undergrowth];
     lot_edge = edge.trim;
@@ -108,9 +100,9 @@ module paths {
   export street hill_alley {
     width = 4b; bend = 3b; grade = 1; headroom = 3b;
     setback = (0b, 2b); shore_limit = 1b; shore_wish = 4b; turn_cost = 2b; span = 16b;
-    junction = paving.warm_steps; crossing = paving.flags;
-    stair = paving.warm_steps;
-    shoulder { width = 1b; surface = paved_street; }
+    junction = paving.brick_field; crossing = paving.flags;
+    stair = paving.brick_field;
+    shoulder { width = 1b; surface = paving.flags; }
     verge { width = 1b; surface = land.meadow; }
     edges = [edge.hill_lights, edge.avenue, edge.stair_lights, edge.corner_lights, edge.wall_lanterns, edge.rails, edge.vines, edge.beds];
     lot_edge = edge.trim;

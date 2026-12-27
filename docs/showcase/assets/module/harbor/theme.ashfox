@@ -39,9 +39,9 @@ module harbor {
   export street stair_lane {
     width = 4b; bend = 3b; grade = 1; headroom = 3b;
     setback = (0b, 2b); shore_limit = 1b; shore_wish = 4b; turn_cost = 2b; span = 16b;
-    junction = paving.warm_steps; crossing = paving.flags;
-    stair = paving.warm_steps;
-    shoulder { width = 1b; surface = paths.paved_street; }
+    junction = paving.brick_field; crossing = paving.flags;
+    stair = paving.brick_field;
+    shoulder { width = 1b; surface = paving.flags; }
     verge { width = 1b; surface = terrain.meadow; }
     edges = [edges.lane_lights, edges.avenue, edges.stair_lights, edges.corner_lights, edges.wall_lanterns, edges.rails, edges.vines, edges.beds];
     lot_edge = edges.trim;
@@ -104,7 +104,7 @@ module harbor {
     setback = (1b, 3b); shore_limit = 1b; shore_wish = 2b; turn_cost = 6b; span = 24b;
     junction = paths.stone_quay; crossing = paving.flags;
     stair = paving.flags;
-    shoulder { width = 1b; surface = paths.stone_quay; }
+    shoulder { width = 1b; surface = paving.flags; }
     sidewalk { width = 1b; surface = paths.paved_street; curb = paving.kerb; rise = 0b; }
     waterfront { surface = paths.stone_quay; wall = quay_face; coping = paving.kerb; reach = 20b; }
     edges = [mooring, edges.quay_lights, pier_lights, quay_rail, edges.vines, stoops];
