@@ -443,6 +443,7 @@ export type TypedRigSocket = Readonly<{
   span: SourceSpan;
 }>;
 export type TypedRigContract = Readonly<{
+  hitzones: readonly TypedHitZone[];
   profiles: Readonly<Record<string, GaitSpec['profile']>>;
   referenceLengths?: Readonly<Record<string, number>>;
   masks: NonNullable<JointBinding['masks']>;
@@ -690,6 +691,7 @@ export type TypedAssemblyConnection = Readonly<{
   span: SourceSpan;
 }>;
 export type TypedHitZone = Readonly<{
+  inherited: boolean;
   id: string;
   bone: string;
   shape: HitZoneShape;

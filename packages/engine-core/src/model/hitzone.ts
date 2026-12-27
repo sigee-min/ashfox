@@ -22,12 +22,7 @@ export interface ModelDamageStateMeta {
   readonly variants?: Readonly<Record<string, string>>;
 }
 
-export interface ModelHitZone {
-  readonly id: string;
-  readonly bone: string;
-  readonly shape: HitZoneShape;
-  readonly multiplier: number;
-  readonly tag: string;
+export interface ModelHitZone extends CompiledHitZone {
   readonly center: Vec3;
   readonly localCenter: Vec3;
   readonly size?: Vec3;
@@ -37,15 +32,9 @@ export interface ModelHitZone {
   readonly height?: number;
 }
 
-interface HitZoneAabb {
-  readonly min: Vec3;
-  readonly max: Vec3;
-}
-
 const roundMetric = (v: number): number => Math.round(v * 10000) / 10000;
 
-const boneWorldOrigin = (bone: SceneNode | undefined, unitScale: number): Vec3 => {
-  if (!bone) return [0, 0, 0];
+const boneWorldOrigin = (bone: SceneNode, unitScale: number): Vec3 => {
   const o = nodeOrigin(bone);
   return [
     roundMetric(o[0] * unitScale),
@@ -54,34 +43,16 @@ const boneWorldOrigin = (bone: SceneNode | undefined, unitScale: number): Vec3 =
   ];
 };
 
-const resolveBounds = (bounds: HitZoneAabb | undefined, fallbackCenter: Vec3): HitZoneAabb => {
-  if (!bounds) {
-    const pad = 0.1;
-    return {
-      min: [
-        roundMetric(fallbackCenter[0] - pad),
-        roundMetric(fallbackCenter[1] - pad),
-        roundMetric(fallbackCenter[2] - pad),
-      ],
-      max: [
-        roundMetric(fallbackCenter[0] + pad),
-        roundMetric(fallbackCenter[1] + pad),
-        roundMetric(fallbackCenter[2] + pad),
-      ],
-    };
-  }
-  const { min, max } = bounds;
-  return {
-    min: [roundMetric(min[0]), roundMetric(min[1]), roundMetric(min[2])],
-    max: [roundMetric(max[0]), roundMetric(max[1]), roundMetric(max[2])],
-  };
-};
+const rounded = (v: Vec3): Vec3 => [roundMetric(v[0]), roundMetric(v[1]), roundMetric(v[2])];
 
-const buildHitZoneGeometry = (
+export const buildHitZoneGeometry = (
   hz: CompiledHitZone,
-  bounds: HitZoneAabb,
-  bonePos: Vec3,
+  box: { readonly min: Vec3; readonly max: Vec3 },
+  bone: SceneNode,
+  unitScale: number,
 ): ModelHitZone => {
+  const bounds = { min: rounded(box.min), max: rounded(box.max) };
+  const bonePos = boneWorldOrigin(bone, unitScale);
   const dx = Math.max(0.01, bounds.max[0] - bounds.min[0]);
   const dy = Math.max(0.01, bounds.max[1] - bounds.min[1]);
   const dz = Math.max(0.01, bounds.max[2] - bounds.min[2]);
@@ -112,77 +83,4 @@ const buildHitZoneGeometry = (
     min: freeze(bounds.min),
     max: freeze(bounds.max),
   });
-};
-
-export interface VisiblePartBox {
-  readonly node: SceneNode;
-  readonly box: HitZoneAabb;
-}
-
-interface HitZoneBounds {
-  direct: boolean;
-  bounds: { min: [number, number, number]; max: [number, number, number] } | undefined;
-}
-
-const includePartBox = (entry: HitZoneBounds, box: HitZoneAabb, direct: boolean): void => {
-  if (entry.direct && !direct) return;
-  // The first direct match replaces any descendant bounds collected so far.
-  if (!entry.bounds || (direct && !entry.direct)) {
-    entry.direct = direct;
-    entry.bounds = { min: [...box.min], max: [...box.max] };
-    return;
-  }
-  const { min, max } = entry.bounds;
-  for (let i = 0; i < 3; i += 1) {
-    min[i] = Math.min(min[i]!, box.min[i]!);
-    max[i] = Math.max(max[i]!, box.max[i]!);
-  }
-};
-
-const FALLBACK_ANCESTOR_LIMIT = 128;
-
-const indexPartBounds = (
-  hitzones: readonly CompiledHitZone[],
-  nodes: Readonly<Record<string, SceneNode>>,
-  partBoxes: readonly VisiblePartBox[],
-): ReadonlyMap<string, HitZoneBounds> => {
-  const boundsByBone = new Map<string, HitZoneBounds>();
-  for (const { bone } of hitzones) boundsByBone.set(bone, { direct: false, bounds: undefined });
-  for (const { node, box } of partBoxes) {
-    let foundNearestBone = false;
-    let parentId = node.parentId;
-    // Only the fallback has a depth limit. A nearest bone can still match beyond it.
-    for (
-      let depth = 0;
-      parentId && (depth < FALLBACK_ANCESTOR_LIMIT || !foundNearestBone);
-      depth += 1
-    ) {
-      const ancestor = nodes[parentId];
-      if (!ancestor) break;
-      const direct: boolean = !foundNearestBone && ancestor.kind === 'bone';
-      foundNearestBone ||= direct;
-      const entry = boundsByBone.get(ancestor.id);
-      if (entry && (direct || depth < FALLBACK_ANCESTOR_LIMIT)) includePartBox(entry, box, direct);
-      parentId = ancestor.parentId;
-    }
-  }
-  return boundsByBone;
-};
-
-/** Evaluate bone-bound hitzone shapes in world and bone-local meter coordinates. */
-export const evaluateModelHitZones = (
-  hitzones: readonly CompiledHitZone[] | undefined,
-  nodes: Readonly<Record<string, SceneNode>>,
-  partBoxes: readonly VisiblePartBox[],
-  unitScale: number,
-): readonly ModelHitZone[] => {
-  if (!hitzones || hitzones.length === 0) return [];
-  const boundsByBone = indexPartBounds(hitzones, nodes, partBoxes);
-  return freeze(
-    hitzones.map((hz) => {
-      const bonePos = boneWorldOrigin(nodes[hz.bone], unitScale);
-      const bounds = resolveBounds(boundsByBone.get(hz.bone)?.bounds, bonePos);
-      return buildHitZoneGeometry(hz, bounds, bonePos);
-    }),
-  );
 };

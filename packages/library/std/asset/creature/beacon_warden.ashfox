@@ -90,6 +90,7 @@ model beacon_warden {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BossMultiSkeleton;
+  hitzone pelvis { bone = pelvis; }
   motions = [rally = moves.rally];
   use body : Body { frame = rig.BossMultiRig; skin = Paint; }
 }

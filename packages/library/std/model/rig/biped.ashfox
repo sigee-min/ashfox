@@ -9,6 +9,23 @@ export resource CapeMount : socket_contract{
 export resource HeadMount : socket_contract{
 }
 export resource BipedRig : rig_contract{
+  hitzone pelvis { bone = pelvis; }
+  hitzone torso { bone = spine; }
+  hitzone chest { bone = chest; }
+  hitzone neck { bone = neck; }
+  hitzone head { bone = head; tag = weakpoint; }
+  hitzone arm_left { bone = left_arm; }
+  hitzone forearm_left { bone = left_forearm; }
+  hitzone hand_left { bone = left_hand; shape = sphere; }
+  hitzone arm_right { bone = right_arm; }
+  hitzone forearm_right { bone = right_forearm; }
+  hitzone hand_right { bone = right_hand; shape = sphere; }
+  hitzone leg_left { bone = left_leg; }
+  hitzone shin_left { bone = left_shin; shape = capsule; }
+  hitzone foot_left { bone = left_foot; }
+  hitzone leg_right { bone = right_leg; }
+  hitzone shin_right { bone = right_shin; shape = capsule; }
+  hitzone foot_right { bone = right_foot; }
 mask base{joints=(root,pelvis,left_leg,left_shin,left_foot,right_leg,right_shin,right_foot);priority=0;}
 mask upper{joints=(spine,chest,neck,head,left_arm,left_forearm,left_hand,right_arm,right_forearm,right_hand,weapon);priority=1;}
 joint root{parent=none;role=root;locomotion=biped;channels=(rotation,scale);}

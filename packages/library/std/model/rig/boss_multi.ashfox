@@ -7,6 +7,17 @@ export resource WeaponSocket : socket_contract{
 export resource BackPylonSocket : socket_contract{
 }
 export resource BossMultiRig : rig_contract{
+  hitzone torso { bone = torso; }
+  hitzone core { bone = chest_core; tag = weakpoint; }
+  hitzone head { bone = head; }
+  hitzone arm_left { bone = arm_upper_l; }
+  hitzone forearm_left { bone = arm_lower_l; }
+  hitzone arm_right { bone = arm_upper_r; }
+  hitzone forearm_right { bone = arm_lower_r; }
+  hitzone sub_arm_left { bone = sub_arm_l; }
+  hitzone sub_arm_right { bone = sub_arm_r; }
+  hitzone leg_left { bone = leg_l; }
+  hitzone leg_right { bone = leg_r; }
 joint root{parent=none;role=root;channels=(position,rotation,scale);}
 joint pelvis{parent=root;role=hips;side=none;channels=(position,rotation);}
 joint torso{parent=pelvis;role=chest;channels=(rotation,scale);}

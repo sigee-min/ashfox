@@ -2,6 +2,34 @@ ashfox 1
 module arthropod {
   export resource ArthropodMount : socket_contract {}
   export resource ArthropodRig : rig_contract {
+    hitzone torso { bone = thorax; }
+    hitzone head { bone = head; tag = weakpoint; }
+    hitzone claw_left { bone = claw_left; }
+    hitzone leg_1_left { bone = left_leg_1; }
+    hitzone shin_1_left { bone = left_leg_1_shin; shape = capsule; }
+    hitzone foot_1_left { bone = left_leg_1_foot; }
+    hitzone leg_2_left { bone = left_leg_2; }
+    hitzone shin_2_left { bone = left_leg_2_shin; shape = capsule; }
+    hitzone foot_2_left { bone = left_leg_2_foot; }
+    hitzone leg_3_left { bone = left_leg_3; }
+    hitzone shin_3_left { bone = left_leg_3_shin; shape = capsule; }
+    hitzone foot_3_left { bone = left_leg_3_foot; }
+    hitzone leg_4_left { bone = left_leg_4; }
+    hitzone shin_4_left { bone = left_leg_4_shin; shape = capsule; }
+    hitzone foot_4_left { bone = left_leg_4_foot; }
+    hitzone claw_right { bone = claw_right; }
+    hitzone leg_1_right { bone = right_leg_1; }
+    hitzone shin_1_right { bone = right_leg_1_shin; shape = capsule; }
+    hitzone foot_1_right { bone = right_leg_1_foot; }
+    hitzone leg_2_right { bone = right_leg_2; }
+    hitzone shin_2_right { bone = right_leg_2_shin; shape = capsule; }
+    hitzone foot_2_right { bone = right_leg_2_foot; }
+    hitzone leg_3_right { bone = right_leg_3; }
+    hitzone shin_3_right { bone = right_leg_3_shin; shape = capsule; }
+    hitzone foot_3_right { bone = right_leg_3_foot; }
+    hitzone leg_4_right { bone = right_leg_4; }
+    hitzone shin_4_right { bone = right_leg_4_shin; shape = capsule; }
+    hitzone foot_4_right { bone = right_leg_4_foot; }
     profile scuttle : indexed { reference_length = 10.5u; }
     joint root { parent = none; role = root; channels = (position, rotation); }
     joint thorax { parent = root; role = hips; channels = (position, rotation); }

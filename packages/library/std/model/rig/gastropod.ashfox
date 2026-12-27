@@ -2,6 +2,11 @@ ashfox 1
 module gastropod {
   export resource GastropodMount : socket_contract {}
   export resource GastropodRig : rig_contract {
+    hitzone torso { bone = mantle; }
+    hitzone head { bone = head; tag = weakpoint; }
+    hitzone skirt { bone = skirt; }
+    hitzone feeler_left { bone = feeler_left; shape = capsule; }
+    hitzone feeler_right { bone = feeler_right; shape = capsule; }
     joint root { parent = none; role = root; channels = rotation; }
     joint mantle { parent = root; role = hips; channels = position; }
     optional joint shell { parent = mantle; role = prop; attachment = ornament; channels = rotation; }

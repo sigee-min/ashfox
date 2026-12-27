@@ -115,6 +115,9 @@ model snake {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.Snake;
+  hitzone ring_e { bone = ring_e; }
+  hitzone ring_f { bone = ring_f; }
+  hitzone jaw { bone = jaw; }
   motions = [
     watch: rest = moves.watch,
     crawl: stride = moves.crawl,

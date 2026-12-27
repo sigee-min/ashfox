@@ -92,6 +92,7 @@ model snail {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.Snail;
+  hitzone shell { bone = shell; }
   motions = [
     flinch: action = moves.flinch,
     explore: rest = moves.explore,

@@ -80,6 +80,7 @@ model worm {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.Worm;
+  hitzone jaw { bone = jaw; }
   motions = [
     watch: rest = moves.watch,
     crawl: stride = moves.crawl,

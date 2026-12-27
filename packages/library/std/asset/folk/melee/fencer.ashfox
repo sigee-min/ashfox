@@ -64,6 +64,7 @@ model fencer {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
+  hitzone hand_left { bone = left_hand; }
   motions = [ambient = human.rest_lids,
     walk = travel.biped_walk,
     onehand_idle = blade.onehand_idle,
