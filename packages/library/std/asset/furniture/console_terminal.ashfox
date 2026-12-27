@@ -6,7 +6,7 @@ model console_terminal {
   traits { tags = [console_terminal, console]; access = [north]; activities = [operate]; contact = metal; join = run; }
   anchor use_point : std.station { at = (0u, 12u, 0u); facing = north; station_kind = "operate"; }
   anchor hum : std.sfx { at = (0u, 12u, 0u); sound = "console_tech_hum"; cue_kind = "tech_hum"; radius = 5; gain_db = -18db; loop = true; }
-  anchor panel : std.toggle_light { at = (0u, 18u, -1u); emission = emissive_prop; intensity = 4; radius = 2; default_on = true; }
+  anchor panel : std.toggle_light { at = (0u, 18u, -1u); emission = emissive_prop; intensity = 0.5; radius = 2; default_on = true; }
   component ConsoleTerminal {
     requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.MetalTerminalFinish;

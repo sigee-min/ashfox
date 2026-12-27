@@ -6,7 +6,7 @@ model lantern {
   import "std/core/material/metal" as metal;
 
   traits { tags = [lantern, light]; access = [north]; activities = [illuminate]; contact = metal; }
-  anchor glow : std.toggle_light { at = (0u, 5u, 0u); emission = lantern; intensity = 34; radius = 11; default_on = true; }
+  anchor glow : std.toggle_light { at = (0u, 5u, 0u); emission = lantern; intensity = 5; radius = 11; default_on = true; }
   surface Burner {
     material = opaque;
     texture metal {
