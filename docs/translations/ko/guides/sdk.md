@@ -84,6 +84,33 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 
 두 번째 스킨을 만들려면 `art`가 참조하는 스프라이트 소스를 같은 가문비나무 상자 모델이 있는 사용자 팩에 복사하세요. 모든 스프라이트 ID 앞에 `tide_`를 붙이고 재질의 색상 단계를 바꾼 뒤 최근접 필터로 팩을 다시 빌드해 `ux`에 두세요. 시나리오의 `art` 값을 바꾸되 `tide_slot#focused`처럼 상태 접미사는 유지하세요. `title`에 긴 번역문을 넣어 확인하세요. 입력 바인딩과 세션 코드는 그대로 사용합니다.
 
+## 플레이 세션 저장과 복원
+
+두 엔진에서 같은 검증된 지역 인덱스를 사용합니다. 호스트가 확인한 월드 ID, 인덱스 다이제스트와 예상 편집 리비전을 `base`에 지정합니다. 초기 액터 맵과 셀, 에셋, 액션 큐, 소켓 용량, 상호작용 대상을 부작용 없이 검사하는 함수를 제공합니다. 저장소는 게임에서 관리합니다.
+
+편집을 준비하기 전에 `blocks.begin()`을 호출합니다. 성공한 결과만 `blocks.committed`에 넘기고 거절된 요청은 `blocks.cancelled()`로 마칩니다. 고정 스텝의 이벤트 전달이 끝난 뒤 저장합니다. 처리 중이면 명령과 예약, 문짝 이동이 끝난 뒤 다시 시도합니다.
+
+```ts
+const session = new DeltaSession(game, (g) =>
+  captureDelta(base, g.blocks, {
+    ...g,
+    tick: g.sim.tick,
+    period: g.sim.period,
+    entities: g.sim.settled(g.assetFor, g.motors),
+  }),
+);
+const bytes = DeltaSession.serialize(session.snapshot(base));
+await storage.put(slot, bytes);
+const saved = await storage.get(slot);
+DeltaSession.validate(saved, base);
+const previous = await session.restore(saved, base, openIsolatedGame);
+previous.dispose();
+```
+
+`openIsolatedGame`은 같은 원본에서 별도 인스턴스를 엽니다. 지역 편집 API로 각 변경 묶음을 반영하고 액터를 불러온 다음 장비, 좌석, 화물 연결을 복원합니다. 새 핸들로 상호작용과 전투 상태를 복원하고 `new DeltaBlocks(world.revision, document)`로 편집 상태를 초기화합니다. 실패한 인스턴스는 `discard`에서 정리합니다. 교체 후에는 `session.current`를 사용합니다.
+
+Bevy에서는 세션 소유자에 `DeltaCandidate`를 구현합니다. `read`에서 `DeltaDocument::capture`를 호출하고 새 루트와 소켓에는 `DeltaBindings`를, 별도 월드의 편집에는 `BlockTransaction::stage`를 사용합니다. 이벤트 전달 후 `snapshot(&base)?.serialize()?`를 호출하고 세션을 단독으로 제어할 때 `restore(&bytes, &base, open_isolated_game)?`를 호출합니다. 성공하면 이전 세션이 반환됩니다.
+
 ## 이동 중 활쏘기와 주문 시전
 
 [게임 팩](game-assets.md)에 `std/asset/folk/arcana/`의 모델을 선택하고
