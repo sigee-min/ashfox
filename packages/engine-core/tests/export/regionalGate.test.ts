@@ -72,12 +72,20 @@ const tamper = (directory: string, path: string, section: string, edit: Edit): v
 /** Each hard limit of a finished world refuses bytes that pass it by. */
 const limits = async (published: string, root: string): Promise<void> => {
   const read = readFileSync(join(published, spec.REGIONAL_INDEX_FILE), 'utf8');
-  const { header } = spec.readRegionalIndex(read);
+  const { header, tiles } = spec.readRegionalIndex(read);
   const fileOf = (kind: string, role: string) =>
     header.archetypes.find(({ id }) => id === kind)!.files.find((file) => file.role === role)!.path;
   const model = fileOf('kit.post', 'exterior.glb');
   const tile = 'tiles/0_0_0.pack';
   const placed = 'tiles/0_-2_-1.pack';
+  const { mesh, height, nav } = tiles.get(spec.regionalTileKey(0, 0, 0))!.sections;
+  const higher = heights(() => 1);
+  const pack = readFileSync(join(published, tile));
+  const raised = higher(pack.subarray(height!.offset, height!.offset + height!.length));
+  const offGround = new RegExp(
+    String.raw`feet stand off .*node=tile_0_0_0 tick=-?\d+ levels=\[\[-?\d+,true\].* ` +
+      `mesh=${mesh!.sha256} height=${named(raised).sha256} nav=${nav!.sha256}`,
+  );
   const cubes =
     (count: number): Edit =>
     (bytes) => {
@@ -136,7 +144,7 @@ const limits = async (published: string, root: string): Promise<void> => {
     ),
     [/draws 17 times/, placed, 'placements', cubes(14)],
     [/spike/, tile, 'height', heights((at) => (at === 0 ? 1000 : 0))],
-    [/feet stand off/, tile, 'height', heights(() => 1)],
+    [offGround, tile, 'height', higher],
     [/over 2097152 bytes/, tile, 'nav', (b) => Buffer.concat([b, Buffer.alloc(2 ** 21)])],
     [
       /inconsistent prop runs/,
