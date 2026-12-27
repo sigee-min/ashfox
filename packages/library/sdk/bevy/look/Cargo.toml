@@ -9,6 +9,9 @@ publish = false
 default = []
 render = [
     "bevy/bevy_pbr",
+    "bevy/bevy_anti_alias",
+    "bevy/smaa_luts",
+    "bevy/zstd_rust",
     "bevy/bevy_gltf",
     "bevy/bevy_core_pipeline",
     "bevy/bevy_post_process",

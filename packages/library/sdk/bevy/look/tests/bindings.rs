@@ -951,7 +951,7 @@ fn water_attenuates_the_bed_once_per_channel() {
             ashfox_bevy_look::render::AshfoxLookCamera { key: key.clone() },
             GlobalTransform::from_xyz(0., 1., 0.),
             Exposure::default(),
-            Msaa::Off,
+            Msaa::default(),
         ))
         .id();
     let publish = |a: &mut App, p| a.world_mut().resource_mut::<AshfoxLookRegistry>().set(p);
@@ -1041,6 +1041,7 @@ fn water_attenuates_the_bed_once_per_channel() {
     plan.lights.clear();
     publish(&mut a, plan).unwrap();
     assert!(shot(&mut a).z > 0.);
-    assert!(a.world().get::<Ssao>(meter).is_none());
+    assert!(a.world().get::<Ssao>(meter).is_some());
+    assert_eq!(a.world().get::<Msaa>(meter), Some(&Msaa::Off));
     assert!((a.world().get::<Exposure>(meter).unwrap().ev100 - base).abs() < 0.001);
 }
