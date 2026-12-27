@@ -2,6 +2,7 @@
  * Stateless post-processing traversal, continuation overlay, and pooled pass executor.
  */
 import * as THREE from 'three';
+import { compileWorldPass } from '../regionalPrograms';
 import type { LookQualityTier } from '../../../spec/look';
 import {
   POST_BLOOM_UP_BASE_WEIGHT,
@@ -347,24 +348,11 @@ export class PostPipeline {
         ...this.motion.quadMaterials,
         ...this.screenLighting.quadMaterials,
       ];
-      const intermediate = renderer.compileAsync(quadScene, quadCam);
+      const intermediate = compileWorldPass(renderer, quadScene, quadCam);
       renderer.setRenderTarget(null);
       quadMesh.material = composite;
-      const output = renderer.compileAsync(quadScene, quadCam);
-      return Promise.all([intermediate, output]).then(() => {
-        if (!renderer.extensions.has('KHR_parallel_shader_compile')) return;
-        // Three defers reflection until the first draw, even after compileAsync.
-        for (const material of [
-          ...all,
-          ...this.motion.quadMaterials,
-          ...this.screenLighting.quadMaterials,
-        ]) {
-          const { currentProgram } = renderer.properties.get(material) as {
-            currentProgram?: { isReady(): boolean; getUniforms(): unknown };
-          };
-          if (currentProgram?.isReady()) currentProgram.getUniforms();
-        }
-      });
+      const output = compileWorldPass(renderer, quadScene, quadCam);
+      return Promise.all([intermediate, output]).then(() => undefined);
     } finally {
       quadMesh.material = original;
     }

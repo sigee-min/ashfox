@@ -200,25 +200,46 @@ const run = async (): Promise<void> => {
           const get = gl.getProgramParameter.bind(gl);
           const cancel = new AbortController();
           let held = 0, failed = false, aborting = false;
+          const source = gl.shaderSource.bind(gl);
+          gl.shaderSource = (shader, text) => source(shader, failed ? text + '\\n#error broken_world_shader' : text);
+          const log = gl.getProgramInfoLog.bind(gl);
+          const verified = new Set<WebGLProgram>();
+          let logs = 0;
+          gl.getProgramInfoLog = program => { logs++; return log(program); };
           gl.getProgramParameter = (program, key) => {
             if (key === 0x91b1) {
               if (program === foreign) return ++held > 1;
               if (aborting && !cancel.signal.aborted) { cancel.abort(); return false; }
               return true;
             }
-            return key === gl.LINK_STATUS && failed ? false : get(program, key);
+            if (key === gl.LINK_STATUS && !failed && !aborting) {
+              ok(!verified.has(program), 'one link check per program');
+              verified.add(program);
+            }
+            return get(program, key);
           };
           const options = { camera: lens, transcoder, enableAtmosphere: false };
           const loading = await rt.loadWorld('current.json', options);
+          ok(verified.size > 0 && !verified.has(foreign), 'only world links checked');
+          eq(logs, 0, 'no logs for successful links');
+          ok(renderer.debug.checkShaderErrors, 'host diagnostics restored');
           const cover = JSON.stringify(loading.shownTiles());
           const reasons: string[] = [];
           loading.onTile(e => { if (e.type === 'failed') reasons.push(e.reason); });
+          // A new light makes the arriving tiles link a fresh variant during play.
+          const extra = new THREE.DirectionalLight(); rtScene.add(extra);
           failed = true;
           const stats = await loading.streamAround(lens);
-          ok(stats.failed && reasons.some(r => /link/i.test(r)), 'link failure reported');
+          extra.removeFromParent();
+          ok(stats.failed && reasons.some(r => r.includes('broken_world_shader')), 'link failure reported');
           eq(JSON.stringify(loading.shownTiles()), cover, 'failed children keep the parent');
           eq(held, 0, 'no wait for host programs');
           loading.dispose();
+          ok(logs > 0, 'failed shader log read');
+          renderer.extensions.has = name => name !== 'KHR_parallel_shader_compile' && has(name);
+          await rt.loadWorld('current.json', options).then(
+            () => ok(false, 'broken world appeared'), e => ok(String(e).includes('broken_world_shader'), 'synchronous link failure'));
+          renderer.extensions.has = (name) => name === 'KHR_parallel_shader_compile' || has(name);
           failed = false; aborting = true;
           await rt.loadWorld('current.json', { ...options, signal: cancel.signal }).then(
             () => ok(false, 'cancelled world appeared'), e => eq(e.name, 'AbortError', 'cancelled link'));

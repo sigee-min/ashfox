@@ -126,6 +126,15 @@ const createRayAccessors = (
   };
 };
 
+function voxelSolveParams(tier: VoxelGiQualityTier, bounceOverride: number | null) {
+  const cfg = VOXEL_GI_TIERS[tier];
+  const bounces =
+    bounceOverride !== null
+      ? Math.max(0, Math.min(VOXEL_GI_MAX_BOUNCES, Math.trunc(bounceOverride)))
+      : cfg.bounces;
+  return { bounces, coneSteps: cfg.coneSteps };
+}
+
 /**
  * Creates a bounded WebGL2 3D voxel cone-tracing GI pass (under 8 MiB VRAM ceiling).
  * On non-WebGL2 or stubbed headless test renderers without a GL context, residency and
@@ -149,19 +158,18 @@ export const createThreeVoxelGiPass = (
     hasGpu && enabled ? new VoxelGiConeTracePass(renderer, residency, support) : null;
   const ray = createRayAccessors(renderer, hasGpu, initialTier, () => disposed);
 
-  const resolveParams = () => {
-    const cfg = VOXEL_GI_TIERS[tier];
-    const bounces =
-      bounceOverride !== null
-        ? Math.max(0, Math.min(VOXEL_GI_MAX_BOUNCES, Math.trunc(bounceOverride)))
-        : cfg.bounces;
-    return { bounces, coneSteps: cfg.coneSteps };
-  };
-
   const propagate = (): void => {
     if (disposed || !coneTrace) return;
     residency.consumeDirty();
-    coneTrace.solve(resolveParams());
+    coneTrace.solve(voxelSolveParams(tier, bounceOverride));
+  };
+
+  const dispose = (): void => {
+    if (disposed) return;
+    disposed = true;
+    ray.dispose();
+    coneTrace?.dispose();
+    residency.dispose();
   };
 
   return {
@@ -188,7 +196,7 @@ export const createThreeVoxelGiPass = (
       height: VOXEL_GI_VOL_HEIGHT,
       depth: VOXEL_GI_VOL_DEPTH,
       mipLevels: VOXEL_GI_VOL_MIP_LEVELS,
-      bounces: resolveParams().bounces,
+      bounces: voxelSolveParams(tier, bounceOverride).bounces,
       estimatedBytes: support.estimatedBytes,
       byteCeiling: support.byteCeiling,
       activeBricks: residency.activeBrickCount(),
@@ -217,14 +225,14 @@ export const createThreeVoxelGiPass = (
       bounceOverride = bounces;
     },
     warmup: () => {
-      propagate();
+      // The factory cannot register the pass for teardown until warmup succeeds.
+      try {
+        propagate();
+      } catch (error) {
+        dispose();
+        throw error;
+      }
     },
-    dispose: () => {
-      if (disposed) return;
-      disposed = true;
-      ray.dispose();
-      coneTrace?.dispose();
-      residency.dispose();
-    },
+    dispose,
   };
 };

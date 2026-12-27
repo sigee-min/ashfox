@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { compileWorldPass } from './regionalPrograms';
 import {
   createPointShadowSchedule,
   POINT_SHADOW_FADE_FRAMES,
@@ -420,7 +421,7 @@ function createPointShadowPrewarm(
     const isActiveGen = (): boolean =>
       !disposed && gen === curGen && ctxTracker.gen() === ctxGen && !ctxTracker.isLost(renderer);
     const pending = withPointWarmPassState(renderer, cube, () =>
-      renderer.compileAsync(warmScene, shadowCam),
+      compileWorldPass(renderer, warmScene, shadowCam),
     ).then(
       () =>
         finishPointWarmSuccess(

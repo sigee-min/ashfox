@@ -1,5 +1,6 @@
 import { particleQuad, particleMesh } from './worldParticlePass';
 import * as THREE from 'three';
+import { compileWorldPass, verifyWorldPrograms } from './regionalPrograms';
 import {
   environment,
   WEATHER_TUNING,
@@ -423,6 +424,8 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
         splash.material.depthWrite = false;
         precip.geometry.instanceCount = 1;
         splash.geometry.instanceCount = 1;
+        // The isolated draw has no scene lights, unlike the live weather variant.
+        verifyWorldPrograms(renderer, renderer.compile(warmScene, warmCam));
         renderer.render(warmScene, warmCam);
       } finally {
         precip.material.colorWrite = prevPrecipColorWrite;
@@ -526,7 +529,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
     if (prevShadowType === THREE.PCFSoftShadowMap) renderer.shadowMap.type = THREE.PCFShadowMap;
     let task: Promise<void>;
     try {
-      task = renderer.compileAsync(warmScene, warmCam, sceneRoot).then(
+      task = compileWorldPass(renderer, warmScene, warmCam, sceneRoot).then(
         () =>
           this.settleWeatherPrewarm(
             renderer,

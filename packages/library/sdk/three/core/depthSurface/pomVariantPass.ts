@@ -2,6 +2,7 @@
  * Instance-owned POM variant selection, decoupled depth-only pre-pass, and state restoration.
  */
 import * as THREE from 'three';
+import { verifyWorldPrograms } from '../regionalPrograms';
 import {
   evalEffectivePomReliefM,
   selectPomDepthVariant,
@@ -100,7 +101,7 @@ const compileBatch = (
   if (!batch.group) return;
   state.isPrewarmingPomVariants = true;
   try {
-    renderer.compile(batch.group, camera, scene);
+    verifyWorldPrograms(renderer, renderer.compile(batch.group, camera, scene));
     for (let i = 0; i < batch.mats.length; i += 1) compiled.add(batch.mats[i]!);
   } finally {
     state.isPrewarmingPomVariants = false;

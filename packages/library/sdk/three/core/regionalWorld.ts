@@ -628,22 +628,25 @@ class RegionalWorld {
     this.wind.z = speed * 0.35;
   }
 
+  private occupiedMeshes() {
+    const batch = new THREE.Group();
+    this.root.traverseVisible((object) => {
+      if (
+        object instanceof THREE.Mesh &&
+        (!(object instanceof THREE.InstancedMesh) || object.count)
+      )
+        batch.children.push(object);
+    });
+    return batch;
+  }
+
   /** Starts the programs of new objects before the frame that first draws them. */
   private compile(holder: THREE.Object3D): void {
     if (!this.attachedCamera) return;
     // Three compiles invisible meshes too. At entry reach() has already split
     // the occupied batches. Keep empty twins out of every pass, including post.
     const entry = holder === this.root && !this.entered;
-    const batch = entry ? new THREE.Group() : holder;
-    if (entry) {
-      holder.traverseVisible((object) => {
-        if (
-          object instanceof THREE.Mesh &&
-          (!(object instanceof THREE.InstancedMesh) || object.count)
-        )
-          batch.children.push(object);
-      });
-    }
+    const batch = entry ? this.occupiedMeshes() : holder;
     const camera = this.attachedCamera;
     if (batch !== this.root) this.programs.prepareRooms(batch, camera);
     this.producers?.hookGi(holder);
@@ -949,8 +952,13 @@ class RegionalWorld {
     if (this.disposed || settled.failed || !this.post || !this.attachedCamera) return settled;
     const camera = Array.isArray(target) ? this.attachedCamera : (target as THREE.Camera);
     try {
-      this.programs.surface(this.root, camera);
+      // Settlement can resize a batch or bring its other relief material into view.
+      const batch = this.occupiedMeshes();
+      // A host can also draw the settled scene directly to its canvas.
+      this.programs.surface(batch, camera);
       if (this.sky) this.programs.surface(this.sky, camera);
+      this.programs.start(batch, camera, true);
+      this.programs.track(this.lighting.compilePointShadows(this.options.renderer, batch, camera));
       await this.programs.linked();
       return this.stats();
     } catch (error) {
@@ -1111,9 +1119,7 @@ class RegionalWorld {
       this.programs.start(this.sky, this.attachedCamera, !!this.post);
     if (this.entered) {
       this.compile(this.root);
-      void this.programs
-        .linked()
-        ?.catch((error: unknown) => this.failures.push({ label: 'atmosphere', error }));
+      this.programs.finish();
     }
     return atmosphere;
   }

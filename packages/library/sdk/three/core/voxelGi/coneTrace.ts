@@ -4,6 +4,7 @@
  * shaders ONCE at creation: zero per-frame allocations, zero shader recompiles, zero FBO thrash.
  */
 import * as THREE from 'three';
+import { verifyWorldPrograms } from '../regionalPrograms';
 import {
   VOXEL_GI_ATLAS_COLS,
   VOXEL_GI_ATLAS_HEIGHT,
@@ -205,6 +206,8 @@ export class VoxelGiConeTracePass {
     for (let z = 0; z < depth; z += 1) {
       mat.uniforms.uSliceZ!.value = z;
       this.renderer.setRenderTarget(target, z);
+      if (z === 0 && !this.renderer.properties.has(mat))
+        verifyWorldPrograms(this.renderer, this.renderer.compile(scene, this.orthoCam));
       this.renderer.render(scene, this.orthoCam);
     }
   }
@@ -254,6 +257,8 @@ export class VoxelGiConeTracePass {
     this.packMat.uniforms.uOriginBrick!.value.set(origin[0], origin[1], origin[2]);
     this.packMat.uniforms.uEnableGather!.value = params.bounces >= 1 ? 1 : 0;
     this.renderer.setRenderTarget(this.packed2D);
+    if (!this.renderer.properties.has(this.packMat))
+      verifyWorldPrograms(this.renderer, this.renderer.compile(this.packScene, this.orthoCam));
     this.renderer.render(this.packScene, this.orthoCam);
   }
 

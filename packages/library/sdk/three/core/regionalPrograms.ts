@@ -30,8 +30,77 @@ export class RegionalLinkError extends Error {}
 type RegionalProgram = {
   readonly program?: WebGLProgram;
   readonly usedTimes?: number;
-  getUniforms?(): unknown;
+  getUniforms(): unknown;
 };
+
+// A WebGL program can belong to several materials and overlapping tile waits.
+const verifiedLinks = new WeakSet<WebGLProgram>();
+
+function verifyRegionalLink(renderer: THREE.WebGLRenderer, entry: RegionalProgram, poll = false) {
+  const { program } = entry;
+  if (!program || entry.usedTimes === 0 || verifiedLinks.has(program)) return true;
+  const gl = renderer.getContext();
+  if (poll && !gl.getProgramParameter(program, COMPLETION_STATUS)) return false;
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    const logs = [gl.getProgramInfoLog(program)];
+    for (const shader of gl.getAttachedShaders(program) ?? [])
+      logs.push(gl.getShaderInfoLog(shader));
+    throw new RegionalLinkError('Shader link failed: ' + logs.filter(Boolean).join('\n'));
+  }
+  // Three reads all three logs on first reflection. Only skip its duplicate
+  // diagnostics for this verified program, never across a draw or an await.
+  const { debug } = renderer;
+  const previous = debug.checkShaderErrors;
+  try {
+    debug.checkShaderErrors = false;
+    entry.getUniforms();
+    verifiedLinks.add(program);
+  } finally {
+    debug.checkShaderErrors = previous;
+  }
+  return true;
+}
+
+function collectWorldPrograms(
+  renderer: THREE.WebGLRenderer,
+  entries: Set<RegionalProgram>,
+  materials: Iterable<THREE.Material>,
+) {
+  for (const material of materials) {
+    const { programs } = renderer.properties.get(material) as {
+      programs?: Map<string, RegionalProgram>;
+    };
+    for (const program of programs?.values() ?? []) entries.add(program);
+  }
+}
+
+/** A private pass that must draw immediately cannot wait for another animation frame. */
+export function verifyWorldPrograms(
+  renderer: THREE.WebGLRenderer,
+  materials: Iterable<THREE.Material>,
+) {
+  const entries = new Set<RegionalProgram>();
+  collectWorldPrograms(renderer, entries, materials);
+  for (const entry of entries) verifyRegionalLink(renderer, entry);
+}
+
+/** Private pass scenes can swap their quad material as soon as compileAsync returns. */
+export function compileWorldPass(
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  camera: THREE.Camera,
+  target?: THREE.Scene,
+) {
+  const ready = renderer.compileAsync(scene, camera, target);
+  const entries = new Set<RegionalProgram>();
+  scene.traverse((object) => {
+    if (object instanceof THREE.Mesh)
+      collectWorldPrograms(renderer, entries, [object.material].flat());
+  });
+  return ready.then(() => {
+    for (const entry of entries) verifyRegionalLink(renderer, entry);
+  });
+}
 
 class RegionalPrograms {
   private readonly depths = new Map<string, THREE.MeshDepthMaterial>();
@@ -113,13 +182,14 @@ class RegionalPrograms {
 
   /** One material may have both front and back passes or more than one instancing variant. */
   track(materials: Iterable<THREE.Material> | undefined): void {
-    if (!materials) return;
-    for (const material of materials) {
-      const { programs } = this.renderer.properties.get(material) as {
-        programs?: Map<string, RegionalProgram>;
-      };
-      for (const program of programs?.values() ?? []) this.batch.add(program);
-    }
+    if (materials) collectWorldPrograms(this.renderer, this.batch, materials);
+  }
+
+  /** Quality changes replace live materials synchronously, even between two draws. */
+  finish(): void {
+    const pending = this.batch;
+    this.batch = new Set();
+    for (const entry of pending) verifyRegionalLink(this.renderer, entry);
   }
 
   /** Seal just this mount, including shared programs whose earlier mount is still waiting. */
@@ -128,24 +198,12 @@ class RegionalPrograms {
     if (!pending.size) return;
     this.batch = new Set();
     const gl = this.renderer.getContext();
-    // Without completion queries leave status and reflection to Three.
-    if (!this.renderer.extensions.has('KHR_parallel_shader_compile')) return;
+    const poll = this.renderer.extensions.has('KHR_parallel_shader_compile');
     const check = (): boolean => {
       if (this.signal.aborted || !current()) return true;
       if (gl.isContextLost()) throw new RegionalLinkError('Context lost during shader link');
       for (const entry of pending) {
-        const { program } = entry;
-        if (!program || entry.usedTimes === 0) {
-          pending.delete(entry);
-          continue;
-        }
-        if (!gl.getProgramParameter(program, COMPLETION_STATUS)) continue;
-        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-          throw new RegionalLinkError('Shader link failed: ' + gl.getProgramInfoLog(program));
-        }
-        // Resolve lazy uniform and attribute locations once the driver reports completion.
-        entry.getUniforms?.();
-        pending.delete(entry);
+        if (verifyRegionalLink(this.renderer, entry, poll)) pending.delete(entry);
       }
       return pending.size === 0;
     };
