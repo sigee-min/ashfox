@@ -166,6 +166,28 @@ for (const size of [64, 128]) {
   const drawn = vfx.stats.triangles - vfx.elements[0]!.mesh.triangleCount;
   assert.equal(drawn, faces * vfx.stats.particleCount);
 }
+for (const trigger of ['collision', 'death']) {
+  const source = vfxSource
+    .replace('shard;', `voxel_cube; secondary = ${trigger}(2);`)
+    .replace('0.13s..0.62s', '0s..0s')
+    .replace('18u..34u', '1u..2u')
+    .replace('0.25s..0.55s', '0.3s..0.3s')
+    .replace('curl(1.8, 7u)', 'curl(1.8, 0u)');
+  const result = probe(source);
+  assert.ok(result.ok && result.products[0]?.kind === 'vfx');
+  const { glb, vfx } = result.products[0];
+  const tracks = vfx.particleBursts[0]!.tracks;
+  assert.equal(tracks.length, 72);
+  assert.ok(
+    tracks
+      .slice(24)
+      .every((t) =>
+        trigger === 'death' ? t.birthTime === 0.3 : t.birthTime > 0 && t.birthTime < 0.3,
+      ),
+  );
+  assert.deepEqual(emitVfxGlb(vfx), glb);
+  assert.ok(!probe(source.replace('(2);', '(200);')).ok);
+}
 const chips = probe(
   vfxSource.replace('shard;', 'chip; spin_speed = 530deg; texture timber_grain {}'),
 );

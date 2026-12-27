@@ -325,6 +325,16 @@ const readBlendMode = (
   env?: VfxParamEnv,
 ): VfxBlendMode | undefined => (expr ? asChoice(expr, VFX_BLENDS, file, env) : undefined);
 
+function readSecondary(expr: AshfoxExpr, file: string, env?: VfxParamEnv) {
+  if (
+    expr.kind !== 'call' ||
+    expr.args.length !== 1 ||
+    (expr.callee !== 'collision' && expr.callee !== 'death')
+  )
+    return failVfx(file, expr.span, 'collision(count) or death(count)', expr.kind);
+  return { trigger: expr.callee, count: asNumber(expr.args[0]!, file, env) } as const;
+}
+
 const readEmitterOptional = (
   props: Map<string, AshfoxExpr>,
   groundBlock: AshfoxNamedBlock | undefined,
@@ -340,6 +350,9 @@ const readEmitterOptional = (
     ...(turbulence ? { turbulence } : {}),
     ...(vortex ? { vortex } : {}),
     ...(ground ? { ground } : {}),
+    ...(props.has('secondary')
+      ? { secondary: readSecondary(props.get('secondary')!, file, env) }
+      : {}),
     ...(blendMode ? { blendMode } : {}),
   };
 };

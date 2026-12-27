@@ -218,6 +218,8 @@ const collectLosses = (emitter: VfxEmitterSpec, out: BedrockParticleLoss[]): voi
   if (emitter.vortex) {
     out.push({ subject, feature: 'vortex', detail: 'swirl and radial pull are not expressible' });
   }
+  if (emitter.secondary)
+    out.push({ subject, feature: 'secondary', detail: 'child fragment tracks are dropped' });
   if (emitter.ground) {
     out.push({ subject, feature: 'ground', detail: 'ground plane bounce/friction is dropped' });
   }

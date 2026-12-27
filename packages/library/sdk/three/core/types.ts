@@ -218,6 +218,19 @@ interface AshfoxVfxSpawnEvent {
 }
 
 export interface AshfoxVfxSpawn {
+  /** Posed blade sockets. Increment cut on a seek or discontinuous pose change. */
+  readonly blade?: {
+    readonly tip: THREE.Object3D;
+    readonly heel: THREE.Object3D;
+    readonly color: THREE.Color;
+    cut: number;
+  };
+  /** World-space bounds of the solid box hit. Remove the object when the face is invalidated. */
+  readonly receiver?: {
+    readonly object: THREE.Object3D;
+    readonly min: THREE.Vector3;
+    readonly max: THREE.Vector3;
+  };
   /** World captures the anchor origin immediately. Local follows the anchor until removal. */
   readonly attach: 'world' | 'local';
   /** Direction of +Y in the selected space. */

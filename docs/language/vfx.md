@@ -39,6 +39,8 @@ Inside `emitter`: `time = <start>..<end>;`, `seed`, `count`, `shape` (`point`, `
 
 Use `particle = chip;` for tapered splinters and `particle = voxel_cube;` for block debris. Both follow a 3D rotation track. Use `texture timber_grain { seed = 151; }` or `texture stone_grit {}` inside the emitter to sample a pack texture with the effect palette. The life colors tint these texels. A `ground` block allows one rebound before the fragment settles. Its size curve keeps running.
 
+For a one-shot cube or chip burst, `secondary = collision(2);` emits two smaller fragments at the first contact with the authored ground plane. Use `secondary = death(2);` for a burst at each parent’s death. Choose 1 to 8 children. They inherit the material, have half the size and lifetime, and cannot emit children. The budget reserves all possible children. The clip cuts off remaining motion. Bedrock drops secondary bursts with a warning.
+
 `puff` blends four soft frames over the particle lifetime. `shard` and `cross_card` stay camera-facing too. Set `frame_size = 128;` for a close view. Each emitter accepts an integer from 64 to 128, defaulting to 64. Each puff frame has a one-texel border on every side, so its two-by-two sheet uses `4 × (2 × (frame_size + 2))²` bytes.
 
 See [VFX creation and review](../guides/vfx.md) for authoring workflow, flipbook capture, and delivery details.

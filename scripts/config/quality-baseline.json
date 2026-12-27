@@ -395,7 +395,7 @@
       "cognitive": 70
     },
     "packages/library/sdk/three/core/vfx.ts::createVfxService": {
-      "cognitive": 62
+      "cognitive": 61
     },
     "packages/library/sdk/three/core/worldAmbienceMix.ts::createAmbienceMixer": {
       "cognitive": 29

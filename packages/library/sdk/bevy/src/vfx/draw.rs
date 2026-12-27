@@ -201,6 +201,7 @@ impl Products<'_> {
         &mut self,
         model: &Handle<Gltf>,
         playback: &mut super::Playback,
+        extra: usize,
     ) -> Result<Product, String> {
         let gltf = self.gltfs.get(model).ok_or("Effect glTF unloaded")?;
         let mut staged = Vec::new();
@@ -236,7 +237,7 @@ impl Products<'_> {
                 }
                 instances += count as usize;
                 key_bytes += keys.len() * size_of::<f32>();
-                if instances + playback.instances > MAX_INSTANCES
+                if instances + playback.instances + extra > MAX_INSTANCES
                     || key_bytes + playback.key_bytes > MAX_KEY_BYTES
                 {
                     return Err("Effect capacity exceeded".into());

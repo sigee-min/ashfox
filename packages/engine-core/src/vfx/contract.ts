@@ -182,6 +182,7 @@ interface VfxEmission {
   readonly emissiveOverLife?: readonly VfxLifeStop<number>[];
 }
 export interface VfxEmitterSpec extends VfxEmission {
+  readonly secondary?: { readonly trigger: 'collision' | 'death'; readonly count: number };
   readonly id: string;
   readonly startTime: number;
   readonly endTime: number;

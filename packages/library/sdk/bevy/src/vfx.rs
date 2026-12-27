@@ -117,6 +117,14 @@ pub struct AshfoxEffect {
     pub intensity: f32,
     /// Cyclic hue offset in turns.
     pub hue: f32,
+    /// Posed (tip, heel) socket entities for a one-shot weapon trail.
+    pub blade: Option<(Entity, Entity)>,
+    /// Linear RGB of the weapon trail.
+    pub blade_color: Vec3,
+    /// Increment on teleport, seek or a discontinuous pose change.
+    pub cut: u32,
+    /// Receiver and world-space min/max corners of the struck exposed solid box.
+    pub receiver: Option<(Entity, Vec3, Vec3)>,
 }
 
 impl AshfoxEffect {
@@ -132,6 +140,10 @@ impl AshfoxEffect {
             scale: 1.,
             intensity: 1.,
             hue: 0.,
+            blade: None,
+            blade_color: Vec3::ONE,
+            cut: 0,
+            receiver: None,
         }
     }
 }
@@ -160,6 +172,7 @@ fn place(
         || fx.intensity < 0.
         || !fx.hue.is_finite()
         || !fx.rotation.is_finite()
+        || !fx.blade_color.is_finite()
     {
         entity.despawn();
         return;
@@ -173,6 +186,14 @@ fn place(
             Vec3::ZERO
         }
     };
+    if fx.blade.is_some() || fx.receiver.is_some() {
+        entity.insert(Stroke {
+            receiver: Receiver::hit(fx, translation, normal, &transforms),
+            blade: fx.blade,
+            cut: fx.cut,
+            poses: default(),
+        });
+    }
     entity.insert(Transform {
         translation,
         rotation: Quat::from_rotation_arc(Vec3::Y, normal) * Quat::from_rotation_y(angle),
@@ -200,6 +221,10 @@ impl Plugin for EffectsPlugin {
             return;
         }
         draw::install(app);
+        app.add_systems(
+            PostUpdate,
+            draw_surfaces.in_set(AshfoxPostSet::SocketConsumers),
+        );
         app.init_resource::<Playback>()
             .add_observer(release)
             .add_systems(
@@ -259,6 +284,7 @@ struct Playing {
     source: Loading,
     product: Arc<Product>,
     slot: usize,
+    cost: usize,
     elapsed: f64,
 }
 
@@ -278,7 +304,7 @@ struct Playback {
 fn release(event: On<Remove<Playing>>, playing: Query<&Playing>, mut clocks: ResMut<Playback>) {
     if let Ok(effect) = playing.get(event.entity) {
         clocks.free.push(effect.slot);
-        clocks.instances -= effect.product.instances;
+        clocks.instances -= effect.cost;
         if Arc::strong_count(&effect.product) == 1 {
             clocks.products.remove(&effect.source.model.id());
             clocks.key_bytes -= effect.product.key_bytes;
@@ -379,16 +405,22 @@ fn resolve(
     }))
 }
 
+type PendingEffect<'a> = (
+    Entity,
+    &'a AshfoxEffect,
+    Option<&'a Loading>,
+    Option<&'a Stroke>,
+);
 fn load(
     mut commands: Commands,
     catalog: Option<Res<AshfoxEffects>>,
     server: Res<AssetServer>,
     manifests: Res<Assets<AshfoxGameManifest>>,
-    requests: Query<(Entity, &AshfoxEffect, Option<&Loading>), Without<Playing>>,
+    requests: Query<PendingEffect, Without<Playing>>,
     mut products: Products,
     mut clocks: ResMut<Playback>,
 ) {
-    for (entity, request, pending) in &requests {
+    for (entity, request, pending, stroke) in &requests {
         let mut start = || -> Result<(), String> {
             let Some(catalog) = catalog.as_ref() else {
                 if pending.is_some() {
@@ -410,18 +442,23 @@ fn load(
             if !ready(&server, &source.model)? {
                 return Ok(());
             }
+            if source.repeat && stroke.is_some() {
+                return Err("Impact surfaces require a one-shot effect".into());
+            }
+            let extra = stroke.map_or(0, Stroke::cost);
             let id = source.model.id();
             let product = if let Some(p) = clocks.products.get(&id).and_then(Weak::upgrade) {
+                p.check_capacity(clocks.instances + extra)?;
                 p
             } else {
-                let p = Arc::new(products.prepare(&source.model, &mut clocks)?);
+                let p = Arc::new(products.prepare(&source.model, &mut clocks, extra)?);
                 clocks.key_bytes += p.key_bytes;
                 clocks.products.insert(id, Arc::downgrade(&p));
                 p
             };
             let slot = clocks.free.last().copied().unwrap_or(clocks.values.len());
-            product.check_capacity(clocks.instances)?;
-            clocks.instances += product.instances;
+            let cost = product.instances + extra;
+            clocks.instances += cost;
             clocks.free.pop();
             let state = Vec4::new(0., request.intensity, request.hue.rem_euclid(1.) * 3., 0.);
             if slot == clocks.values.len() {
@@ -434,6 +471,7 @@ fn load(
                 source: source.clone(),
                 product,
                 slot,
+                cost,
                 elapsed: 0.0,
             });
             Ok(())
@@ -445,5 +483,231 @@ fn load(
             });
             commands.entity(entity).despawn();
         }
+    }
+}
+
+const TRAIL_STEPS: usize = 16;
+const SCAR_PIXELS: [(i32, i32); 9] = [
+    (0, 0),
+    (-1, 0),
+    (1, 0),
+    (0, -1),
+    (0, 1),
+    (-1, 1),
+    (1, -1),
+    (-2, 1),
+    (2, -1),
+];
+
+struct Receiver {
+    entity: Entity,
+    pose: GlobalTransform,
+    pixels: Vec<[Vec3; 4]>,
+}
+
+impl Receiver {
+    fn hit(
+        fx: &AshfoxEffect,
+        point: Vec3,
+        normal: Vec3,
+        transforms: &bevy::transform::helper::TransformHelper,
+    ) -> Option<Self> {
+        let (entity, min, max) = fx.receiver?;
+        let pose = transforms.compute_global_transform(entity).ok()?;
+        let axis = (0..3).find(|&i| normal[i].abs() == 1.)?;
+        let u = (axis + 1) % 3;
+        let v = (axis + 2) % 3;
+        let plane = if normal[axis] > 0. {
+            max[axis]
+        } else {
+            min[axis]
+        };
+        if !matches!(fx.attach, AshfoxAttach::World)
+            || !point.is_finite()
+            || !min.is_finite()
+            || !max.is_finite()
+            || (point[axis] - plane).abs() > 1e-5
+            || point.cmplt(min - Vec3::splat(1e-5)).any()
+            || point.cmpgt(max + Vec3::splat(1e-5)).any()
+        {
+            return None;
+        }
+        let mut pixels = Vec::with_capacity(SCAR_PIXELS.len());
+        for (x, y) in SCAR_PIXELS {
+            let mut a = (point * 16.).floor();
+            a[u] += x as f32;
+            a[v] += y as f32;
+            a /= 16.;
+            a[axis] = plane;
+            let mut b = a;
+            b[u] += 1. / 16.;
+            let mut d = a;
+            d[v] += 1. / 16.;
+            if a[u] >= min[u] && a[v] >= min[v] && b[u] <= max[u] && d[v] <= max[v] {
+                let mut c = b;
+                c[v] = d[v];
+                pixels.push([a, b, c, d]);
+            }
+        }
+        Some(Self {
+            entity,
+            pose,
+            pixels,
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+struct BladePose {
+    time: f32,
+    tip: Vec3,
+    heel: Vec3,
+}
+
+#[derive(Component)]
+struct Stroke {
+    receiver: Option<Receiver>,
+    blade: Option<(Entity, Entity)>,
+    cut: u32,
+    poses: std::collections::VecDeque<BladePose>,
+}
+impl Stroke {
+    fn cost(&self) -> usize {
+        usize::from(self.blade.is_some()) * TRAIL_STEPS
+            + self.receiver.as_ref().map_or(0, |r| r.pixels.len())
+    }
+    fn sample(&mut self, time: f32, fx: &AshfoxEffect, transforms: &Query<&GlobalTransform>) {
+        let Some((tip, heel)) = self.blade else {
+            return;
+        };
+        let (Ok(tip), Ok(heel)) = (transforms.get(tip), transforms.get(heel)) else {
+            self.poses.clear();
+            return;
+        };
+        let p = BladePose {
+            time,
+            tip: tip.translation(),
+            heel: heel.translation(),
+        };
+        if self.cut != fx.cut
+            || self.poses.back().is_some_and(|a| {
+                time < a.time
+                    || time - a.time > 0.1
+                    || a.tip.distance_squared(p.tip) > 4.
+                    || a.heel.distance_squared(p.heel) > 4.
+            })
+        {
+            self.poses.clear();
+        }
+        self.cut = fx.cut;
+        if self.poses.back().is_some_and(|a| a.time == time) {
+            self.poses.pop_back();
+        }
+        while self.poses.len() > TRAIL_STEPS
+            || self.poses.get(1).is_some_and(|a| a.time <= time - 0.1)
+        {
+            self.poses.pop_front();
+        }
+        self.poses.push_back(p);
+    }
+    fn draw(
+        &mut self,
+        playing: &Playing,
+        fx: &AshfoxEffect,
+        transforms: &Query<&GlobalTransform>,
+        batch: &mut SurfaceBatch,
+    ) {
+        let t = playing.elapsed as f32;
+        let fade = (3. * (1. - t / playing.source.duration as f32)).min(1.);
+        if let Some(face) = &mut self.receiver {
+            if transforms.get(face.entity).ok() != Some(&face.pose) {
+                face.pixels.clear();
+            }
+            for (i, p) in face.pixels.iter().enumerate() {
+                let alpha = fade * if i < 5 { 0.88 } else { 0.62 };
+                batch.quad(*p, Vec3::new(0.0168, 0.0086, 0.0052), alpha, alpha);
+            }
+        }
+        self.sample(t, fx, transforms);
+        for (a, b) in self.poses.iter().zip(self.poses.iter().skip(1)) {
+            let k = ((t - 0.1 - a.time) / (b.time - a.time)).max(0.);
+            let alpha = |s: f32| fade * 0.58 * (1. - (t - s) * 10.).max(0.);
+            batch.quad(
+                [a.tip.lerp(b.tip, k), a.heel.lerp(b.heel, k), b.heel, b.tip],
+                fx.blade_color * fx.intensity,
+                alpha(a.time),
+                alpha(b.time),
+            );
+        }
+    }
+}
+
+#[derive(Default)]
+struct SurfaceBatch {
+    mesh: Option<(Entity, Handle<Mesh>)>,
+    positions: Vec<[f32; 3]>,
+    colors: Vec<[f32; 4]>,
+}
+impl SurfaceBatch {
+    fn quad(&mut self, points: [Vec3; 4], tint: Vec3, start: f32, end: f32) {
+        for i in [0, 1, 2, 0, 2, 3] {
+            self.positions.push(points[i].to_array());
+            self.colors
+                .push(tint.extend(if i < 2 { start } else { end }).to_array());
+        }
+    }
+}
+fn draw_surfaces(
+    mut commands: Commands,
+    mut batch: Local<SurfaceBatch>,
+    mut effects: Query<(&Playing, &AshfoxEffect, &mut Stroke)>,
+    transforms: Query<&GlobalTransform>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    use bevy::mesh::{PrimitiveTopology, VertexAttributeValues};
+    for (playing, fx, mut stroke) in &mut effects {
+        stroke.draw(playing, fx, &transforms, &mut batch);
+    }
+    if batch.positions.is_empty() {
+        if let Some((entity, _)) = batch.mesh.take() {
+            commands.entity(entity).try_despawn();
+        }
+        return;
+    }
+    let (_, handle) = batch.mesh.get_or_insert_with(|| {
+        let mesh = meshes.add(Mesh::new(PrimitiveTopology::TriangleList, default()));
+        let material = materials.add(StandardMaterial {
+            unlit: true,
+            alpha_mode: AlphaMode::Blend,
+            cull_mode: None,
+            depth_bias: 1.,
+            ..default()
+        });
+        let entity = commands
+            .spawn((
+                Mesh3d(mesh.clone()),
+                MeshMaterial3d(material),
+                bevy::camera::visibility::NoFrustumCulling,
+                bevy::light::NotShadowCaster,
+            ))
+            .id();
+        (entity, mesh)
+    });
+    let mut mesh = meshes.get_mut(&*handle).unwrap();
+    let positions = mesh.remove_attribute(Mesh::ATTRIBUTE_POSITION);
+    let colors = mesh.remove_attribute(Mesh::ATTRIBUTE_COLOR);
+    mesh.insert_attribute(
+        Mesh::ATTRIBUTE_POSITION,
+        std::mem::take(&mut batch.positions),
+    );
+    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, std::mem::take(&mut batch.colors));
+    if let Some(VertexAttributeValues::Float32x3(mut p)) = positions {
+        p.clear();
+        batch.positions = p;
+    }
+    if let Some(VertexAttributeValues::Float32x4(mut c)) = colors {
+        c.clear();
+        batch.colors = c;
     }
 }

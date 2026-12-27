@@ -45,14 +45,15 @@ module shockwave {
   export emitter debris : voxel_burst {
     time = 0s..(duration * 0.52);
     seed = seed;
-    count = 18;
+    count = 9;
     shape = ring(radius * 0.35);
     particle = voxel_cube;
+    secondary = collision(2);
     texture stone_grit { seed = seed; }
     spin_speed = 560deg;
     speed = 10u..22u;
     life = 0.28s..0.45s;
-    gravity = -28u;
+    gravity = -54u;
     drag = 1.4;
     ground { at = 0u; bounce = 35%; friction = 75%; }
     size_over_life = 1.16u -> 0.92u -> 0u;
@@ -97,14 +98,15 @@ module shockwave {
     emitter debris : voxel_burst {
       time = 0s..(duration * 0.52);
       seed = seed;
-      count = 18;
+      count = 9;
       shape = ring(radius * 0.35);
       particle = voxel_cube;
+      secondary = collision(2);
       texture stone_grit { seed = seed; }
       spin_speed = 560deg;
       speed = 10u..22u;
       life = 0.28s..0.45s;
-      gravity = -28u;
+      gravity = -54u;
       drag = 1.4;
       ground { at = 0u; bounce = 35%; friction = 75%; }
       size_over_life = 1.16u -> 0.92u -> 0u;
