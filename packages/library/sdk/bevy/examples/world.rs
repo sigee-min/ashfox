@@ -55,6 +55,24 @@ fn pump_until(apps: &mut SubApps, what: &str, mut done: impl FnMut(&SubApps) -> 
         std::thread::sleep(Duration::from_millis(1));
     }
     (0..8).for_each(|_| pump(apps));
+    #[cfg(test)]
+    if settled(apps) {
+        use ashfox_bevy::look::interiors::{RoomLighting, WindowOpacity};
+        use bevy::{gltf::GltfExtras, prelude::*};
+        let w = apps.main.world_mut();
+        let mut panes = w.query::<(Entity, &GltfExtras)>();
+        for (pane, extra) in panes.iter(w) {
+            if extra.value.contains("window_backing") {
+                let mut root = pane;
+                while let Some(parent) = w.get::<ChildOf>(root) {
+                    root = parent.parent();
+                    if w.get::<RoomLighting>(root).is_some_and(|r| r.furnished) {
+                        assert!(w.get::<WindowOpacity>(root).is_some());
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// The world is on screen and nothing more is on its way.

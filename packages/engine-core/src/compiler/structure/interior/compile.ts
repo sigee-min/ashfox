@@ -260,6 +260,7 @@ const finalizeInteriorRoom = (
     nbt: nbtLowering,
   });
   return {
+    shellBoxCount: shell.boxes.length,
     lightScope: occ === 0 ? room_id : room_id + '_' + occ,
     room_id,
     input: roomInput,

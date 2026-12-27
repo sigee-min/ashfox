@@ -1351,12 +1351,9 @@ const run = async (root: string): Promise<void> => {
       fetchFn: async (url) => new Response(readFileSync(join(root, String(url)))),
     });
     const blocks = new RegionalSpatial(live, 'w');
-    const overlay = await live.edits(
-      'w',
-      blocks.revision.generation,
-      first.writtenBytes,
-      new AbortController().signal,
-    );
+    const signal = new AbortController().signal;
+    const budget = first.writtenBytes;
+    const overlay = await live.edits('w', blocks.revision.generation, budget, signal);
     let snapshot: compiler.BlockStateSnapshot = {
       ground: new Map(),
       instances: new Map(),
@@ -1367,11 +1364,8 @@ const run = async (root: string): Promise<void> => {
       .filter((t) => !t.level)
       .flatMap((t) => placementsOf(first.directory, t))
       .find((p) => p.id === at.id)!;
-    const sourceGrid = {
-      kind: 'structure',
-      product: kilnStructure.structure,
-      modelSources: kilnStructure.modelSources,
-    } as const;
+    const { structure, modelSources } = kilnStructure;
+    const sourceGrid = { kind: 'structure', product: structure, modelSources } as const;
     const base = live.index.header.archetypes[placement.archetype]!;
     const { x, y, z } = at.origin;
     await blocks.load(Math.floor(x / header.tileBlocks), Math.floor(z / header.tileBlocks));
@@ -1385,29 +1379,21 @@ const run = async (root: string): Promise<void> => {
     for (const [n, offset] of [4, 5, 5, 4].entries()) {
       const action = n < 2 ? ('break' as const) : ('place' as const);
       const cell = [x - 2, y / 2 + 1, z + offset] as const;
-      const command = {
-        expected: blocks.revision,
-        commandId: String(n),
-        changes: [{ cell, action, material: 'bricks' }],
-      };
+      const changes = [{ cell, action, material: 'bricks' }];
+      const command = { expected: blocks.revision, commandId: String(n), changes };
       const slot = header.archetypes.length + (n % 2);
       const locate = () => ({ placement, source: sourceGrid, slot, records: scope.records });
-      const { state, product } = await compiler.compileBlockEdits(
-        editable,
-        overlay,
-        snapshot,
-        command,
-        locate,
-      );
-      const prepare = (reply = product) =>
-        blocks.prepareBlocks(command, reply, host, nav, first.writtenBytes);
-      const wrong = { ...product.placements[0]!, placement: at.id + '-other' };
-      for (const invalid of [
-        { ...product, placements: [wrong] },
-        { ...product, completed: [] },
-      ]) {
-        assert.deepEqual((await prepare(invalid))(), { failure: 'unavailable' });
+      if (!n) {
+        const input = { ...editable, ...locate(), committed: new Map() };
+        const { grid } = await compiler.compileBlockPlacement(input, command);
+        assert.deepEqual(grid.openings, sourceGrid.product.grid.openings);
       }
+      const compile = compiler.compileBlockEdits;
+      const { state, product } = await compile(editable, overlay, snapshot, command, locate);
+      const prepare = (reply = product) => blocks.prepareBlocks(command, reply, host, nav, budget);
+      const wrong = { ...product.placements[0]!, placement: at.id + '-other' };
+      for (const invalid of [{ placements: [wrong] }, { completed: [] }])
+        assert.deepEqual((await prepare({ ...product, ...invalid }))(), { failure: 'unavailable' });
       const commit = await prepare();
       assert.deepEqual((await prepare())(), { failure: 'unavailable' });
       assert.equal(blocks.query(wall).status, n === 0 ? 'hit' : 'miss');
@@ -1416,12 +1402,11 @@ const run = async (root: string): Promise<void> => {
       assert.equal(blocks.query(wall).status, n === 3 ? 'hit' : 'miss');
       assert.equal(live.index.header.archetypes[placement.archetype], base);
       const design = live.index.header.archetypes[slot]!;
+      const restored = design.files.every((f, i) => f.sha256 === base.files[i]!.sha256);
+      assert.equal(restored, n === 3);
+      const holes = design.interior!.rooms.flatMap((r) => r.openings);
       assert.equal(
-        design.files.every((f, i) => f.sha256 === base.files[i]!.sha256),
-        n === 3,
-      );
-      assert.equal(
-        design.interior!.rooms.some((r) => r.openings.some((o) => o.id === 'north_arch_4_4_2')),
+        holes.some((o) => o.id === 'north_arch_4_4_2'),
         n !== 3,
       );
       snapshot = state;

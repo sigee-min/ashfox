@@ -301,13 +301,7 @@ const collectVolumeSupports = (bounds: InteriorBounds, volumeBoxes: readonly Sub
   return { floorSupports, ceilingSupports };
 };
 
-/** Resolves the structural occupancy every later interior pass reads. */
-export const resolveStructuralOccupancy = (
-  room: InteriorRoomInput,
-  volumeBoxes: readonly SubVoxelBoxIR[],
-  physics: GridOccupancyQuery,
-  shape?: StructureRoomMeta['shape'],
-): StructuralOccupancy => {
+export const shellLayout = (room: InteriorRoomInput, shape?: StructureRoomMeta['shape']) => {
   const bounds: InteriorBounds = {
     x0: room.bounds_from[0] + 1,
     x1: room.bounds_to[0] - 1,
@@ -319,6 +313,17 @@ export const resolveStructuralOccupancy = (
     ...(shape ? { shape } : {}),
   };
   const stairs = collectStairMasks(room, bounds);
+  return { bounds, stairs };
+};
+
+/** Resolves the structural occupancy every later interior pass reads. */
+export const resolveStructuralOccupancy = (
+  room: InteriorRoomInput,
+  volumeBoxes: readonly SubVoxelBoxIR[],
+  physics: GridOccupancyQuery,
+  shape?: StructureRoomMeta['shape'],
+): StructuralOccupancy => {
+  const { bounds, stairs } = shellLayout(room, shape);
   const partitionCells = partitionColumns(volumeBoxes);
   const solids: OccupiedMap = new Map();
   const doorClear = collectDoorClearZones(room.openings);

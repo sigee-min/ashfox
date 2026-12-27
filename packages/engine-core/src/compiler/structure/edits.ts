@@ -8,6 +8,8 @@ import type {
   StructureProduct,
   RoomOpeningRecord,
 } from './contract';
+import { shellLayout } from './interior/occupancy';
+import { buildInteriorShell } from './interior/shell';
 import { roomGrid } from './interior/roomGrid';
 import { resolveRoomGeometry } from './interior/roomRecords';
 import { buildStructureBakedMesh } from './mesh/greedyMesh';
@@ -124,7 +126,7 @@ export function rebuildStructure(
   }
   if (!patch.size) return { patch, product: source };
   const voxels = Int32Array.from(base.voxels);
-  const openings = [...base.openings];
+  const cuts: StructureOpeningMeta[] = [];
   for (const [at, state] of patch) {
     if (!Number.isInteger(at) || at < 0 || at >= voxels.length || !base.states[state])
       throw new Error('Invalid committed cell');
@@ -137,10 +139,23 @@ export function rebuildStructure(
     ];
     const cut = cutWall(base, cell);
     if (cut && !base.openings.some((o) => cell.every((v, i) => v >= o.from[i]! && v <= o.to[i]!)))
-      openings.push(cut);
+      cuts.push(cut);
   }
-  const edited = { ...base, voxels: publishReadonly(voxels), openings };
-  const resolved = { ...edited, ...resolveRoomGeometry(edited, catalog, customModels) };
+  const edited = { ...base, voxels: publishReadonly(voxels) };
+  const physics = roomGrid(edited);
+  const interiors = base.interiors?.map((room) => {
+    const { input, ir } = room;
+    const shape = base.rooms.find((r) => r.name === input.room_id)?.shape;
+    const layout = shellLayout(input, shape);
+    const shell = buildInteriorShell(catalog, input, layout, [], physics);
+    const boxes = [...shell.boxes, ...ir.boxes.slice(room.shellBoxCount)];
+    return { ...room, shellBoxCount: shell.boxes.length, ir: { ...ir, boxes } };
+  });
+  const resolved = {
+    ...edited,
+    interiors,
+    ...resolveRoomGeometry(edited, catalog, customModels, cuts),
+  };
   const grid = { ...resolved, roomRecords: roofCuts(resolved, patch) };
   const descriptors = grid.states.map(describeBlockState);
   const { lighting } = computeStructureLighting(

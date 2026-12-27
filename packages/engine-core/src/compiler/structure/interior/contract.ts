@@ -455,6 +455,8 @@ export interface CustomPropMount {
 }
 
 export interface CompiledInteriorRoom {
+  /** The leading boxes rebuilt from the supporting voxels on a live edit. */
+  readonly shellBoxCount: number;
   readonly lightScope: string;
   readonly room_id: string;
   readonly input: InteriorRoomInput;

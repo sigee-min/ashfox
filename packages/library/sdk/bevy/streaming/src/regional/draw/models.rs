@@ -579,6 +579,11 @@ impl Scenes<'_, '_> {
                     .get(child)
                     .is_ok_and(|building| building.0 == id)
             })?;
+        // A warm interior can arrive before the replacement exterior has children.
+        // Only a spawned scene can establish that a building has no backing.
+        if !self.stands(root) {
+            return None;
+        }
         let pane = self
             .children
             .iter_descendants::<Children>(root)
