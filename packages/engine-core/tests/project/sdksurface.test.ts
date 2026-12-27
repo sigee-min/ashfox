@@ -8,7 +8,6 @@ import {
   terrainVariationToMask,
 } from '../../../../packages/library/sdk/three/adapters/v185';
 import { SURFACE_CLASS_IDS, SURFACE_VARIATION_MASK } from '../../../library/sdk/spec/surface';
-import { bakeSurfaceTexture } from '../../src/index';
 import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import { readRecordModule, type RecordEntry } from '../../src/project/stdlib/records';
 import { DEFAULT_ASHFOX_SETTINGS } from '../../src/settings';
@@ -425,7 +424,7 @@ const blockRecipes = loadRecipes('packages/library/std/structure/surface/blocks.
     layers: [],
   };
   const bake = (layers: RecordEntry<'surface_texture'>['value']['layers']) =>
-    bakeSurfaceTexture({ ...recipe, layers }, 64);
+    bakePbrSurfaceTile({ ...recipe, layers }, 64);
   const halfFbm = { ...fbmLayer, amount: 0.5 };
   for (const [label, layers] of [
     ['overhang NaN', [{ ...ovLayer, amount: Number.NaN }]],
@@ -496,8 +495,8 @@ const blockRecipes = loadRecipes('packages/library/std/structure/surface/blocks.
     assert.ok(gD > 0 && fD > gD + 0.1, `${k} from_height ${gD} vs ${fD}`);
   }
   const timber = worldRecipes.get('bridge_timber_texture')!;
-  const timberWith = bakeSurfaceTexture(timber, 64);
-  const timberOnly = bakeSurfaceTexture({ ...timber, layers: [timber.layers[0]!] }, 64);
+  const timberWith = bakePbrSurfaceTile(timber, 64);
+  const timberOnly = bakePbrSurfaceTile({ ...timber, layers: [timber.layers[0]!] }, 64);
   assert.notDeepEqual(timberWith.height, timberOnly.height, 'secondary fbm height');
   assert.notDeepEqual(timberWith.rgba, timberOnly.rgba, 'secondary fbm rgba');
   const paver = worldRecipes.get('concrete_slab_texture')!;
@@ -509,8 +508,8 @@ const blockRecipes = loadRecipes('packages/library/std/structure/surface/blocks.
     [grid!, { bevel: 0.02 }],
   ] as const) {
     const layers = layer === grid ? [] : [grid!];
-    const a = bakeSurfaceTexture({ ...paver, layers: [...layers, layer] }, 128);
-    const b = bakeSurfaceTexture({ ...paver, layers: [...layers, { ...layer, ...changed }] }, 128);
+    const a = bakePbrSurfaceTile({ ...paver, layers: [...layers, layer] }, 128);
+    const b = bakePbrSurfaceTile({ ...paver, layers: [...layers, { ...layer, ...changed }] }, 128);
     assert.notDeepEqual(a.height, b.height, layer.kernel);
     assert.notDeepEqual(a.rgba, b.rgba, layer.kernel);
   }
@@ -812,9 +811,9 @@ for (const rows of [8, 12, 5]) {
   );
   for (const id of ['cobble_road_texture', 'bridge_timber_texture'] as const) {
     const r = worldRecipes.get(id)!;
-    const b = bakeSurfaceTexture(r, 256);
+    const b = bakePbrSurfaceTile(r, 256);
     assert.ok(r.size === 128 && b.basinPotential.some((v) => v > 0.2), `${id} basins`);
-    assert.deepEqual(b.basinPotential, bakeSurfaceTexture(r, 256).basinPotential);
+    assert.deepEqual(b.basinPotential, bakePbrSurfaceTile(r, 256).basinPotential);
     const samp = surfaceSampler(r, DEFAULT_ASHFOX_SETTINGS.blocks, 256);
     for (let i = 0; i < 256; i += 16) {
       const t = (i + 0.5) / 256;
@@ -831,7 +830,7 @@ for (const rows of [8, 12, 5]) {
     contrast: 0.1,
     layers: [{ ...base.layers[0]!, kernel: 'stripes' as const, width: 0, joint_depth: 0 }],
   };
-  assert.ok(bakeSurfaceTexture(flat, 64).basinPotential.every((v) => v === 0));
+  assert.ok(bakePbrSurfaceTile(flat, 64).basinPotential.every((v) => v === 0));
 }
 
 // #3245: default natural albedo & vivid custom recipe survival at 256/512 px with non-color invariance.
@@ -1111,7 +1110,7 @@ for (const rows of [8, 12, 5]) {
   }
   const wet = worldRecipes.get('cobble_road_texture')!;
   for (const base of [0.04, 0.16]) {
-    const { height } = bakeSurfaceTexture({ ...wet, roughness: { base, from_height: 0 } }, 128);
+    const { height } = bakePbrSurfaceTile({ ...wet, roughness: { base, from_height: 0 } }, 128);
     for (const stride of [1, 128]) {
       let re = 0,
         im = 0;
