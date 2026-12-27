@@ -11,10 +11,10 @@ module canopy {
     seed = 101;
     shape = lobed;
     density = 0.84;
-    leaf_scale = 0.96;
+    leaf_scale = 0.88;
     relief = 0.014;
     twig_color = #443322;
-    ramp = [#384038, #3b4d38, #3f5d38, #5e8048];
+    ramp = [#203912, #30501a, #466724, #70963c];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.34;
   }
@@ -22,10 +22,10 @@ module canopy {
     seed = 202;
     shape = ovate;
     density = 0.72;
-    leaf_scale = 0.78;
+    leaf_scale = 0.74;
     relief = 0.011;
     twig_color = #6b5e4c;
-    ramp = [#384038, #3b4d38, #5a6d3c, #889f5d];
+    ramp = [#37481b, #4d6223, #718537, #9bb64b];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.42;
   }
@@ -36,7 +36,7 @@ module canopy {
     leaf_scale = 0.88;
     relief = 0.016;
     twig_color = #3b2a1e;
-    ramp = [#1b312f, #284542, #355a55, #446e68];
+    ramp = [#102d25, #174335, #326c55, #619378];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.24;
   }
@@ -44,10 +44,10 @@ module canopy {
     seed = 404;
     shape = frond;
     density = 0.72;
-    leaf_scale = 0.96;
+    leaf_scale = 0.84;
     relief = 0.014;
     twig_color = #4f6426;
-    ramp = [#384038, #3b4d38, #466038, #70914c];
+    ramp = [#2a4212, #3c5c1a, #597932, #84a348];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.38;
   }
@@ -58,7 +58,7 @@ module canopy {
     leaf_scale = 0.76;
     relief = 0.012;
     twig_color = #3b3022;
-    ramp = [#384038, #3b4d38, #3f5d38, #547444];
+    ramp = [#193312, #274919, #3c6020, #598332];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.30;
   }
@@ -68,10 +68,10 @@ module canopy {
     accent = berry;
     accent_ramp = [#8c2b35, #b33f4a, #cf626c];
     density = 0.78;
-    leaf_scale = 0.79;
+    leaf_scale = 0.74;
     relief = 0.015;
     twig_color = #423121;
-    ramp = [#384038, #3b4d38, #3f5d38, #547446];
+    ramp = [#1d3716, #2c4d1c, #426622, #638837];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.34;
   }
@@ -82,7 +82,7 @@ module canopy {
     leaf_scale = 0.96;
     relief = 0.012;
     twig_color = #555232;
-    ramp = [#384038, #3b4d38, #4b6038, #748f54];
+    ramp = [#30461c, #465f22, #65812e, #91a649];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.40;
   }
@@ -102,7 +102,7 @@ module canopy {
     seed = 909;
     shape = palmate;
     density = 0.80;
-    leaf_scale = 0.96;
+    leaf_scale = 0.92;
     relief = 0.014;
     twig_color = #4b2d22;
     ramp = [#994127, #b55632, #cc6f3e, #db8e56];
@@ -126,7 +126,7 @@ module canopy {
     seed = 1111;
     shape = needle;
     density = 0.74;
-    leaf_scale = 0.88;
+    leaf_scale = 1.02;
     relief = 0.014;
     twig_color = #584020;
     ramp = [#7e612e, #9c7d3c, #b7974f, #ceb168];
@@ -140,7 +140,7 @@ module canopy {
     leaf_scale = 0.95;
     relief = 0.013;
     twig_color = #483b28;
-    ramp = [#384038, #3b4d38, #3f5d38, #64854d];
+    ramp = [#263e17, #38561e, #516f2a, #789944];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.36;
   }
@@ -162,7 +162,7 @@ module canopy {
     leaf_scale = 0.88;
     relief = 0.012;
     twig_color = #4f402a;
-    ramp = [#384038, #3b4d38, #545d38, #808952];
+    ramp = [#39411a, #505923, #737e32, #949e46];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.38;
   }
@@ -173,7 +173,7 @@ module canopy {
     leaf_scale = 0.86;
     relief = 0.012;
     twig_color = #36401e;
-    ramp = [#384038, #3b4d38, #3f5d38, #5e7442];
+    ramp = [#213315, #314a19, #4b6122, #70873a];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.34;
   }
@@ -181,7 +181,7 @@ module canopy {
     seed = 1616;
     shape = fan;
     density = 0.74;
-    leaf_scale = 0.96;
+    leaf_scale = 0.88;
     relief = 0.013;
     twig_color = #685024;
     ramp = [#8f7432, #ab9042, #c3aa56, #d6bf6e];

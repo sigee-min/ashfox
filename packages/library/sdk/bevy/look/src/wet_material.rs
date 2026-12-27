@@ -413,20 +413,18 @@ fn fragment(
             let mr = textureSampleGrad(layer_mr, surface_sampler, uv, layer, dx, dy);
 
             let traits = layers.surfaces[layer * 3u + 2u];
+            let packed = textureSampleGrad(layer_normal, surface_sampler, uv, layer, dx, dy);
+            let n = packed.xyz * 2.0 - vec3<f32>(1.0);
+            pbr_input.N = normalize(t * n.x + b * n.y + wn * n.z);
+            let ao = pbr_input.diffuse_occlusion;
+            pbr_input.diffuse_occlusion = select(ao * mr.r, min(ao, vec3(mr.r)), room < layers.room_end);
             if traits.w < 0.0 {
                 pbr_input.material.diffuse_transmission = traits.x;
-            } else {
-                let packed = textureSampleGrad(layer_normal, surface_sampler, uv, layer, dx, dy);
-                let n = packed.xyz * 2.0 - vec3<f32>(1.0);
-                pbr_input.N = normalize(t * n.x + b * n.y + wn * n.z);
-                let ao = pbr_input.diffuse_occlusion;
-                pbr_input.diffuse_occlusion = select(ao * mr.r, min(ao, vec3(mr.r)), room < layers.room_end);
-                if traits.w > 0.0 {
-                    basin = packed.a;
-                    here.response = layers.surfaces[layer * 3u + 1u];
-                    here.wall_coating = traits.x;
-                    here.porosity = traits.y;
-                }
+            } else if traits.w > 0.0 {
+                basin = packed.a;
+                here.response = layers.surfaces[layer * 3u + 1u];
+                here.wall_coating = traits.x;
+                here.porosity = traits.y;
             }
             let factor = pbr_input.material.base_color.rgb;
             pbr_input.material.base_color = vec4<f32>(base.rgb * factor, base.a);

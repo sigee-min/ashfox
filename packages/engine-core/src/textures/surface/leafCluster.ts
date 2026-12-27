@@ -5,14 +5,16 @@ import type { RecordEntry } from '../../project/stdlib/records';
 import { linearChannelToSrgb, srgbFromHex, toLinear } from '../colorSpace';
 import type { LinearTriple } from '../procedural/contract';
 import { visitNearest } from '../procedural/cutout';
+import { clampDryReflectance, clampDryRoughness, rgbLuma } from './materials/shared';
 import { sampleLeafBlade, type LeafShapeKind } from './leafShapes';
 
 type LeafCluster = RecordEntry<'leaf_cluster'>['value'];
 
 interface LeafCanvas {
   readonly size: number;
+  readonly blossom: boolean;
   readonly rgba: Uint8Array;
-  readonly height: Float32Array;
+  readonly normals: Float32Array;
   readonly ao: Float32Array;
   readonly roughness: Float32Array;
   readonly zBuf: Float32Array;
@@ -52,79 +54,56 @@ const sampleRamp = (ramp: readonly LinearTriple[], t: number): LinearTriple => {
   return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
 };
 
-const clampNonmetal = (v: number): number =>
-  v < ART_DIRECTION_BOUNDS.nonmetalAlbedoMin
-    ? ART_DIRECTION_BOUNDS.nonmetalAlbedoMin
-    : v > ART_DIRECTION_BOUNDS.nonmetalAlbedoMax
-      ? ART_DIRECTION_BOUNDS.nonmetalAlbedoMax
-      : v;
-
-const clampDryRough = (v: number): number =>
-  v < ART_DIRECTION_BOUNDS.dryRoughnessMin
-    ? ART_DIRECTION_BOUNDS.dryRoughnessMin
-    : v > ART_DIRECTION_BOUNDS.dryRoughnessMax
-      ? ART_DIRECTION_BOUNDS.dryRoughnessMax
-      : v;
-
-const writeTexelRgb = (
-  c: LeafCanvas,
-  idx: number,
-  r: number,
-  g: number,
-  b: number,
-  depth: number,
-  ao: number,
-  rough: number,
-): void => {
-  const o4 = idx * 4;
-  c.rgba[o4] = encodeSrgbByte(clampNonmetal(r));
-  c.rgba[o4 + 1] = encodeSrgbByte(clampNonmetal(g));
-  c.rgba[o4 + 2] = encodeSrgbByte(clampNonmetal(b));
-  c.rgba[o4 + 3] = 255;
-  c.zBuf[idx] = depth;
-  c.height[idx] = depth;
-  c.ao[idx] = ao < 0 ? 0 : ao > 1 ? 1 : ao;
-  c.roughness[idx] = clampDryRough(rough);
+// Scale the whole blade colour to preserve the hue of shaded greens.
+const leafReflectance = (rgb: LinearTriple): LinearTriple => {
+  const y = rgbLuma(rgb);
+  if (!y) return clampDryReflectance(rgb);
+  const gain = Math.min(
+    ART_DIRECTION_BOUNDS.nonmetalAlbedoMax / Math.max(...rgb),
+    Math.max(1, ART_DIRECTION_BOUNDS.nonmetalAlbedoMin / y),
+  );
+  return gain === 1 ? rgb : [rgb[0] * gain, rgb[1] * gain, rgb[2] * gain];
 };
 
 const writeTexel = (
   c: LeafCanvas,
   idx: number,
-  rgb: LinearTriple,
+  color: LinearTriple,
   depth: number,
   ao: number,
   rough: number,
-): void => writeTexelRgb(c, idx, rgb[0], rgb[1], rgb[2], depth, ao, rough);
-
-const BLADE_DIMS: Readonly<Record<string, readonly [number, number]>> = {
-  ovate: [1.05, 0.72],
-  lobed: [1.18, 0.82],
-  cordate: [1.04, 0.9],
-  lanceolate: [1.28, 0.56],
-  vine: [1.28, 0.58],
-  needle: [1.62, 0.66],
-  scale: [1.52, 0.74],
-  frond: [1.75, 0.92],
-  bipinnate: [1.55, 0.8],
-  blossom: [0.98, 0.98],
-  palmate: [1.08, 1.06],
-  fan: [1.08, 1.06],
+  nx = 0,
+  ny = 0,
+): void => {
+  const o4 = idx * 4;
+  const rgb = c.blossom ? clampDryReflectance(color) : leafReflectance(color);
+  const nz = 1 / Math.hypot(nx, ny, 1);
+  c.normals[idx * 3] = nx * nz;
+  c.normals[idx * 3 + 1] = ny * nz;
+  c.normals[idx * 3 + 2] = nz;
+  c.rgba[o4] = encodeSrgbByte(rgb[0]);
+  c.rgba[o4 + 1] = encodeSrgbByte(rgb[1]);
+  c.rgba[o4 + 2] = encodeSrgbByte(rgb[2]);
+  c.rgba[o4 + 3] = 255;
+  c.zBuf[idx] = depth;
+  c.ao[idx] = clamp01(ao);
+  c.roughness[idx] = clampDryRoughness(rough);
 };
 
-// Blade counts balance the different silhouettes at a common authored density.
-const BLADE_COUNTS: Readonly<Record<string, number>> = {
-  frond: 54,
-  lanceolate: 82,
-  vine: 88,
-  ovate: 108,
-  cordate: 56,
-  lobed: 82,
-  palmate: 84,
-  fan: 96,
-  bipinnate: 112,
-  blossom: 90,
-  needle: 82,
-  scale: 66,
+// Length, width and count balance silhouette area at a common authored density.
+const BLADES: Readonly<Record<LeafShapeKind, readonly [number, number, number]>> = {
+  ovate: [1.05, 0.72, 57],
+  lobed: [1.18, 0.82, 43],
+  cordate: [1.04, 0.9, 30],
+  lanceolate: [1.28, 0.56, 43],
+  vine: [1.28, 0.58, 47],
+  needle: [1.62, 0.66, 26],
+  scale: [1.52, 0.74, 26],
+  frond: [1.75, 0.92, 20],
+  bipinnate: [1.55, 0.8, 28],
+  blossom: [0.98, 0.98, 90],
+  palmate: [1.08, 1.06, 45],
+  fan: [1.08, 1.06, 51],
 };
 
 /** Generates a full-tile branching twig skeleton that wraps seamlessly across voxel edges. */
@@ -219,6 +198,8 @@ const paintBladeRaster = (
   const { shape } = cluster;
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
+  // Project a folded blade in the same local frame that defines its silhouette.
+  const tilt = shape === 'blossom' ? 0 : 1.15;
   const reach = Math.hypot(length, width) + 2;
   const minX = Math.floor(cx - reach);
   const maxX = Math.ceil(cx + reach);
@@ -264,15 +245,16 @@ const paintBladeRaster = (
         g += (acc[1] - g) * edgeMix;
         b += (acc[2] - b) * edgeMix;
       }
-      writeTexelRgb(
+      const fold = hit.cross * 0.7;
+      writeTexel(
         c,
         idx,
-        r * overlapDark,
-        g * overlapDark,
-        b * overlapDark,
+        [r * overlapDark, g * overlapDark, b * overlapDark],
         localDepth,
         0.46 + 0.54 * localDepth - (prevZ >= 0 ? 0.08 : 0),
         rBase + rFromH * localDepth + hit.vein * 0.04,
+        tilt * (cos - fold * sin),
+        -tilt * (sin + fold * cos),
       );
     }
   }
@@ -307,12 +289,13 @@ const paintBlades = (
 ): void => {
   const { size } = c;
   const { shape } = cluster;
-  const base = size * 0.19 * cluster.leaf_scale;
-  const [lm, wm] = BLADE_DIMS[shape] ?? [1.04, 0.78];
+  const blossom = shape === 'blossom';
+  const base = size * (blossom ? 0.19 : 0.255) * cluster.leaf_scale;
+  const [lm, wm, blades] = BLADES[shape];
   const baseLen = base * lm;
   const baseWid = base * wm;
   const densityGain = 0.48 + cluster.density * 0.71;
-  const count = Math.max(16, Math.round((BLADE_COUNTS[shape] ?? 112) * densityGain));
+  const count = Math.max(16, Math.round(blades * densityGain));
   // Stratify blade centres across the wrap so the silhouette has a few open gaps
   // without a regular row of holes along the voxel edges.
   const gridN = Math.max(3, Math.ceil(Math.sqrt(count)));
@@ -338,8 +321,7 @@ const paintBlades = (
     // Both layers use real blade silhouettes. Uncovered texels still cut out.
     const tone = Math.floor(nextRand(rng) * 4) / 3;
     // Broader, less numerous inner sprays group the remaining openings between twigs.
-    const blossom = shape === 'blossom';
-    const inner = blossom ? 1 : 1.74;
+    const inner = blossom ? 1 : 1.18;
     if (blossom || i % 2 === 0)
       paintBladeRaster(
         c,
@@ -440,9 +422,26 @@ const paintAccents = (
   }
 };
 
+const sprayGaps = ({ size, zBuf }: LeafCanvas): Uint8Array => {
+  // Keep only gaps wide enough to show a patch of the next spray.
+  const gaps = new Uint8Array(zBuf.length);
+  const patch = new Uint32Array(16);
+  for (let i = 0; i < zBuf.length; i++) {
+    if (zBuf[i]! >= 0) continue;
+    let count = 0;
+    for (let y = 0; y < 4; y++)
+      for (let x = 0; x < 4; x++) {
+        const j = ((Math.floor(i / size) + y) % size) * size + (((i % size) + x) % size);
+        if (zBuf[j]! < 0) patch[count++] = j;
+      }
+    if (count === patch.length) for (const j of patch) gaps[j] = 1;
+  }
+  return gaps;
+};
+
 /**
  * Deterministically bakes a species-specific 128px (or requested SurfaceTilePx) botanical leaf
- * cluster texture with albedo, binary cutout alpha, neutral tangent-space normals, cavity AO,
+ * cluster texture with albedo, binary cutout alpha, analytic tangent-space normals, cavity AO,
  * and per-texel roughness. All channels are dilated across transparent pixels for clean mips.
  */
 export const bakeLeafCluster = (cluster: LeafCluster, size: SurfaceTilePx, heightScale = 1) => {
@@ -453,9 +452,10 @@ export const bakeLeafCluster = (cluster: LeafCluster, size: SurfaceTilePx, heigh
   const normals = new Float32Array(n * 3);
   for (let i = 0; i < n; i += 1) normals[i * 3 + 2] = 1;
   const c: LeafCanvas = {
+    blossom: cluster.shape === 'blossom',
     size,
     rgba: new Uint8Array(n * 4),
-    height: new Float32Array(n),
+    normals,
     ao: new Float32Array(n).fill(1),
     roughness: new Float32Array(n).fill(0.82),
     zBuf: new Float32Array(n).fill(-1),
@@ -464,25 +464,30 @@ export const bakeLeafCluster = (cluster: LeafCluster, size: SurfaceTilePx, heigh
   paintTwigs(c, cluster, shoots);
   paintBlades(c, cluster, shoots, ramp, accentRamp, rng);
   paintAccents(c, cluster.accent, accentRamp, rng);
+  const gaps = c.blossom ? undefined : sprayGaps(c);
   const any = visitNearest(
     size,
     (i) => c.rgba[i * 4 + 3]! > 0,
     (i, nearest) => {
+      if (gaps && !gaps[i]) c.rgba[i * 4 + 3] = 255;
       c.rgba[i * 4] = c.rgba[nearest * 4]!;
       c.rgba[i * 4 + 1] = c.rgba[nearest * 4 + 1]!;
       c.rgba[i * 4 + 2] = c.rgba[nearest * 4 + 2]!;
       c.ao[i] = c.ao[nearest]!;
       c.roughness[i] = c.roughness[nearest]!;
-      c.height[i] = c.height[nearest]!;
+      c.zBuf[i] = c.zBuf[nearest]!;
+      normals.copyWithin(i * 3, nearest * 3, nearest * 3 + 3);
     },
   );
-  if (!any) c.rgba.fill(0);
+  if (!any) c.zBuf.fill(0);
+  // Petal shading is authored directly into the blossom ramp.
+  if (c.blossom) c.ao.fill(1);
   const reliefDepthM = cluster.relief * heightScale;
-  for (let i = 0; i < n; i += 1) c.height[i] = c.height[i]! * reliefDepthM;
+  for (let i = 0; i < n; i += 1) c.zBuf[i] = c.zBuf[i]! * reliefDepthM;
   return {
     size,
     rgba: c.rgba,
-    height: c.height,
+    height: c.zBuf,
     roughness: c.roughness,
     ao: c.ao,
     basinPotential: new Float32Array(n),

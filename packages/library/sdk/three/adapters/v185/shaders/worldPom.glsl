@@ -527,7 +527,7 @@ if (!ashfoxFoliage) ashfoxWeatherField = ashfoxEvalWeatherField(
   vec2(ASHFOX_MACRO_NEAR_M, ASHFOX_MACRO_FAR_M)
 );
 vec2 ashfoxJointDirt = ashfoxCreviceDirt(ashfoxWeatherField.dirt);
-ashfoxMaterialAo = !ashfoxFoliage && uAshfoxHasOrmhArr > 0.5 ? ashfoxOrmh.r : 1.0;
+ashfoxMaterialAo = uAshfoxHasOrmhArr > 0.5 ? ashfoxOrmh.r : 1.0;
 vec3 ashfoxMacro = ashfoxWeatherField.signal * vec3(ASHFOX_MACRO_ALBEDO_AMP, ASHFOX_MACRO_HUE_AMP, -ASHFOX_MACRO_ROUGH_AMP);
 #if ASHFOX_SURFACE_DETAIL
 vec3 ashfoxDetailView = cameraPosition - vAshfoxWorldPos;
@@ -604,7 +604,7 @@ vec3 nonPerturbedNormal = normal;
 if (!ashfoxVaries) {
 #ifdef USE_NORMALMAP_TANGENTSPACE
   // Keep the implicit fetch and projection in the same branch for mask-zero layers.
-  if (!ashfoxFoliage && !ashfoxFarTier && uAshfoxHasNormArr > 0.5) {
+  if ((!ashfoxFarTier || ashfoxFoliage) && uAshfoxHasNormArr > 0.5) {
 #ifdef ASHFOX_ATLAS_COUNT
     vec4 ashfoxNormSample = ashfoxAtlasSample(normalMap, ashfoxSampleUv, ashfoxArrLayer, ashfoxUvDx, ashfoxUvDy);
     ashfoxNormAlpha = ashfoxNormSample.a;
@@ -630,7 +630,7 @@ if (!ashfoxVaries) {
   vec3 ashfoxBitangent = normalize(vAshfoxViewB);
 #endif
 #ifdef USE_NORMALMAP_TANGENTSPACE
-  if (!ashfoxFoliage && !ashfoxFarTier && uAshfoxHasNormArr > 0.5) {
+  if ((!ashfoxFarTier || ashfoxFoliage) && uAshfoxHasNormArr > 0.5) {
 #if !ASHFOX_SURFACE_DETAIL
     vec3 ashfoxTangent = normalize(vAshfoxViewT);
     vec3 ashfoxBitangent = normalize(vAshfoxViewB);
@@ -785,7 +785,7 @@ reflectedLight.indirectDiffuse *= ashfoxContactAo;
 reflectedLight.indirectSpecular *= computeSpecularOcclusion(saturate(dot(geometryNormal, geometryViewDir)), ashfoxContactAo, material.roughness);
 #endif
 // Terrain USE_AOMAP binds macro block-corner terrain_ao_lut (uv1), distinct from per-texel ashfoxOrmh.r.
-if (!ashfoxFoliage && uAshfoxHasOrmhArr > 0.5) {
+if (uAshfoxHasOrmhArr > 0.5) {
   float ashfoxJointAo = ashfoxPomCavityAmbient(ashfoxOrmh.r, ashfoxOrmh.a, ashfoxSunTransmission);
   float ashfoxSpecAo = mix(ashfoxOrmh.r, 1.0, ashfoxFilmCov);
   float ashfoxSpecOcc = ashfoxSpecularOcclusion(saturate(dot(normal, geometryViewDir)), ashfoxSpecAo, roughnessFactor);
