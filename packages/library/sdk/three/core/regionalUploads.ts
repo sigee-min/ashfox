@@ -167,82 +167,91 @@ export async function writeRegionalLayer(
   const internal =
     texture.colorSpace === THREE.SRGBColorSpace ? regionalSrgbFormats.get(format) : format;
   if (!rgba && !internal) throw new Error('Unsupported regional compressed texture');
+  const write = regionalRowWriter(renderer, texture, layer, rgba ? undefined : internal);
+  const block = rgba ? 1 : 4;
   for (const [level, mip] of decoded.mipmaps.entries()) {
     const { width, height, data } = mip;
     const target = texture.mipmaps[level]!;
     const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
     const offset = bytes.length * (layer ?? 0);
-    const rows = rgba ? height : Math.ceil(height / 4);
+    const rows = Math.ceil(height / block);
     const pitch = bytes.length / rows;
     const step = Math.max(1, Math.floor((64 << 10) / pitch));
     for (let row = 0; row < rows; row += step) {
       const first = row * pitch;
       const part = bytes.subarray(first, first + step * pitch);
-      const y = rgba ? row : row * 4;
-      const count = Math.min(height - y, rgba ? step : step * 4);
+      const y = row * block;
+      const count = Math.min(height - y, step * block);
       await uploads.write(signal, () => {
-        const gl = renderer.getContext() as WebGL2RenderingContext;
-        const { __webglTexture: handle } = renderer.properties.get(texture) as {
-          __webglTexture?: WebGLTexture;
-        };
-        if (!handle || gl.isContextLost()) throw new Error('Regional texture storage lost');
         if (layer !== undefined)
           new Uint8Array(
             target.data.buffer,
             target.data.byteOffset + offset + first,
             part.length,
           ).set(part);
-        renderer.state.bindTexture(
-          layer === undefined ? gl.TEXTURE_2D : gl.TEXTURE_2D_ARRAY,
-          handle,
-        );
-        try {
-          if (layer === undefined) {
-            if (rgba)
-              gl.texSubImage2D(
-                gl.TEXTURE_2D,
-                level,
-                0,
-                y,
-                width,
-                count,
-                gl.RGBA,
-                gl.UNSIGNED_BYTE,
-                part,
-              );
-            else
-              gl.compressedTexSubImage2D(gl.TEXTURE_2D, level, 0, y, width, count, internal!, part);
-          } else if (rgba)
-            gl.texSubImage3D(
-              gl.TEXTURE_2D_ARRAY,
-              level,
-              0,
-              y,
-              layer,
-              width,
-              count,
-              1,
-              gl.RGBA,
-              gl.UNSIGNED_BYTE,
-              part,
-            );
-          else
-            gl.compressedTexSubImage3D(
-              gl.TEXTURE_2D_ARRAY,
-              level,
-              0,
-              y,
-              layer,
-              width,
-              count,
-              1,
-              internal!,
-              part,
-            );
-        } finally {
-          renderer.state.unbindTexture();
-        }
+        write(level, y, width, count, part);
       });
     }
   }
+}
+
+function regionalRowWriter(
+  renderer: THREE.WebGLRenderer,
+  texture: THREE.CompressedTexture,
+  layer: number | undefined,
+  internal: number | undefined,
+) {
+  return (level: number, y: number, width: number, count: number, part: Uint8Array) => {
+    const gl = renderer.getContext() as WebGL2RenderingContext;
+    const { __webglTexture: handle } = renderer.properties.get(texture) as {
+      __webglTexture?: WebGLTexture;
+    };
+    if (!handle || gl.isContextLost()) throw new Error('Regional texture storage lost');
+    renderer.state.bindTexture(layer === undefined ? gl.TEXTURE_2D : gl.TEXTURE_2D_ARRAY, handle);
+    try {
+      if (layer === undefined) {
+        if (internal === undefined)
+          gl.texSubImage2D(
+            gl.TEXTURE_2D,
+            level,
+            0,
+            y,
+            width,
+            count,
+            gl.RGBA,
+            gl.UNSIGNED_BYTE,
+            part,
+          );
+        else gl.compressedTexSubImage2D(gl.TEXTURE_2D, level, 0, y, width, count, internal, part);
+      } else if (internal === undefined)
+        gl.texSubImage3D(
+          gl.TEXTURE_2D_ARRAY,
+          level,
+          0,
+          y,
+          layer,
+          width,
+          count,
+          1,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          part,
+        );
+      else
+        gl.compressedTexSubImage3D(
+          gl.TEXTURE_2D_ARRAY,
+          level,
+          0,
+          y,
+          layer,
+          width,
+          count,
+          1,
+          internal,
+          part,
+        );
+    } finally {
+      renderer.state.unbindTexture();
+    }
+  };
 }
