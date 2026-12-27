@@ -2,7 +2,6 @@ import { AshfoxImpacts, type ImpactPlayback } from '../../impact';
 import * as THREE from 'three';
 import type { FeedbackHandle, FeedbackRequest } from '../../../../spec/gameplay/feedback';
 import type { SpatialWorld } from '../../spatial/world';
-import type { CapsuleState } from '../../../../spec/gameplay/control';
 import type { EntityCue, EntityState } from '../../../../spec/gameplay/entities';
 import type { AshfoxServices } from '../../vfx';
 import type { AshfoxActor, AshfoxEntityWorld, AshfoxVfxHandle } from '../../types';
@@ -228,14 +227,13 @@ class ActorFeedback {
     actor: AshfoxActor,
     period: number,
     motion: EntityState,
-    state?: CapsuleState,
     world?: SpatialWorld,
   ) {
     if (cue.edge !== 'point' || cue.reason) return;
     const route = this.impacts.bindings.get(cue.kind + ':' + cue.name);
     const impact =
       cue.semantic === 'footstep'
-        ? this.impacts.footstep(cue, anchor, actor, period, motion, state, world)
+        ? this.impacts.footstep(cue, anchor, actor, period, motion, world)
         : route && this.impacts.posed(cue, anchor, actor, period, route);
     if (impact) {
       if ('stop' in impact) this.onPlay?.(cue, impact);

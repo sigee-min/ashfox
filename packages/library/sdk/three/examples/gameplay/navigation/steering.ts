@@ -1,7 +1,7 @@
-import type { AshfoxCrowdHandle } from '../../types';
-import type { NavigationRoute } from '../../../../spec/gameplay/navigation';
-import type { CapsuleConfig, CapsuleState } from '../../../../spec/gameplay/control';
-import type { SpatialPoint } from '../../../../spec/spatial';
+import type { AshfoxCrowdHandle } from '../../../adapters/v185';
+import type { NavigationRoute } from '../../spec/gameplay/navigation';
+import type { CapsuleConfig, CapsuleState } from '../../spec/gameplay/control';
+import type { SpatialPoint } from '../../../adapters/v185';
 
 function walkBucket(x: number, z: number) {
   return (Math.imul(x, 73856093) ^ Math.imul(z, 19349663)) & 2047;

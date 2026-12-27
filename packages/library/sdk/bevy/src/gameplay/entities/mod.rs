@@ -196,7 +196,8 @@ pub struct EntityCue {
 #[derive(Resource, Default)]
 struct Crossings(Vec<EntityCue>);
 
-pub(super) fn absolute(t: GlobalTransform, origin: DVec3) -> Frame {
+/// Convert a posed transform into an absolute frame.
+pub fn absolute(t: GlobalTransform, origin: DVec3) -> Frame {
     let affine = t.affine();
     Frame {
         pos: (origin + t.translation().as_dvec3()).into(),
@@ -261,7 +262,8 @@ fn detach(world: &mut World, id: Entity) {
         .insert(t);
 }
 
-pub(super) fn equip(world: &mut World, id: Entity, parent: AshfoxInstance, socket: SocketId) {
+/// Bind a child to a validated socket.
+pub fn equip(world: &mut World, id: Entity, parent: AshfoxInstance, socket: SocketId) {
     let map = world.resource::<AshfoxInstanceMap>();
     if map.status(&parent) != EntityStatus::Active {
         return;
@@ -328,7 +330,8 @@ pub(super) fn equip(world: &mut World, id: Entity, parent: AshfoxInstance, socke
     }
 }
 
-pub(super) fn action(world: &mut World, id: Entity, next: Option<EntityAction>) {
+/// Apply an animation action to a bound root.
+pub fn action(world: &mut World, id: Entity, next: Option<EntityAction>) {
     if let Some(request) = &next
         && world
             .get::<EntityPose>(id)
@@ -450,9 +453,6 @@ fn apply(world: &mut World, instance: AshfoxInstance, change: Pending) {
         EntityCommand::Cancel => {
             if !completed {
                 super::feedback::stop(world, id);
-            }
-            if let Some(mut motor) = world.get_mut::<crate::CapsuleMotor>(id) {
-                motor.reset();
             }
             action(world, id, None)
         }

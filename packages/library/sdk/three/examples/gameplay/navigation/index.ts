@@ -1,12 +1,12 @@
+import type { NavigationChange } from '../../../adapters/v185';
 import type {
-  NavigationChange,
   NavigationRoute,
   NavigationStatus,
   NavigationWindow,
-} from '../../../../spec/gameplay/navigation';
-import type { CapsuleConfig } from '../../../../spec/gameplay/control';
-import type { SpatialPoint } from '../../../../spec/spatial';
-import type { SpatialWorld } from '../../spatial/world';
+} from '../../spec/gameplay/navigation';
+import type { CapsuleConfig } from '../../spec/gameplay/control';
+import type { SpatialPoint } from '../../../adapters/v185';
+import type { SpatialWorld } from '../../../adapters/v185';
 import { WalkTerrain, type WalkSpan } from './terrain';
 export * from './steering';
 

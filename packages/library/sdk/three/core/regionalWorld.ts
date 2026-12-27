@@ -1619,12 +1619,11 @@ class RegionalWorld {
       get revision() {
         return this.spatial.revision;
       },
-      prepareBlocks: (command, product, authority, navigation, signal) =>
+      prepareBlocks: (command, product, authority, signal) =>
         this.spatial.prepareBlocks(
           command,
           product,
           authority,
-          navigation,
           RESIDENT_MB[this.quality] << 20,
           signal ? AbortSignal.any([signal, this.life.signal]) : this.life.signal,
         ),

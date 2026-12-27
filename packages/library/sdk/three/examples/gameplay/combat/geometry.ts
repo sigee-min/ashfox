@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import type { CombatSphere, CombatShot } from '../../../../spec/gameplay/combat';
-import type { EntityFrame } from '../../../../spec/gameplay/entities';
-import type { SpatialPoint } from '../../../../spec/spatial';
+import type { CombatSphere, CombatShot } from '../../spec/gameplay/combat';
+import type { EntityFrame } from '../../../adapters/v185';
+import type { SpatialPoint } from '../../../adapters/v185';
 
 const combatVector = (v: SpatialPoint) => new THREE.Vector3(...v);
 function combatRotation(f: EntityFrame) {

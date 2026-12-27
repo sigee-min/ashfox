@@ -1,10 +1,15 @@
-use super::*;
-use crate::gameplay::entities::{self, EntityAction, EntityPose, EntityTick};
+use ashfox_bevy::{BlockAction, BlockEdit, gameplay::delta::*};
+use std::collections::BTreeMap;
+type Check<T> = Result<T, DeltaError>;
+fn require(ok: bool) -> Check<()> {
+    ok.then_some(()).ok_or(Invalid)
+}
 use crate::{
     ActorLayer, AshfoxAnimationActor, AshfoxInstance, AshfoxInstanceMap, AshfoxOriginConfig,
     AshfoxSocketAttachment, AssetKey, CapsuleMotor, OriginAnchor, SocketId,
 };
 use DeltaError::{Busy, Invalid};
+use ashfox_bevy::gameplay::entities::{self, EntityAction, EntityPose, EntityTick};
 use bevy::{
     math::{DMat3, DVec3},
     prelude::*,
@@ -77,7 +82,7 @@ pub struct DeltaBindings {
     /// Fresh play generations for live combat windows.
     pub plays: BTreeMap<String, u64>,
 }
-impl DeltaDocument {
+impl DeltaBindings {
     /// Capture live SDK owners after fixed dispatch. Supply the verified host asset
     /// binding and consume all outstanding edit receipts before calling.
     pub fn capture(
@@ -86,12 +91,12 @@ impl DeltaDocument {
         blocks: &DeltaBlocks,
         host: &impl crate::MountHost,
         asset: impl Fn(&AssetKey) -> String,
-    ) -> Check<Self> {
-        if blocks.pending
-            || world
-                .get_resource::<crate::AshfoxRegionalState>()
-                .and_then(|s| s.revision())
-                .is_some_and(|r| r != &blocks.revision)
+    ) -> Check<DeltaDocument> {
+        let (r, cut) = blocks.settled()?;
+        if world
+            .get_resource::<crate::AshfoxRegionalState>()
+            .and_then(|s| s.revision())
+            .is_some_and(|revision| revision != r)
         {
             return Err(Busy);
         }
@@ -123,18 +128,17 @@ impl DeltaDocument {
                 row.link = Some(link);
             }
             if let Some(initial) = base.entities().get(&row.id)
-                && codec::same_actor(initial, &row)?
+                && same_actor(initial, &row)?
             {
                 continue;
             }
             entities.push(row)
         }
         require(links.is_empty())?;
-        let r = &blocks.revision;
-        Ok(Self {
+        Ok(DeltaDocument {
             world: r.world.clone(),
             base_digest: r.base_digest.clone(),
-            revision: blocks.cut,
+            revision: cut,
             tick,
             period,
             cells: blocks.cells(),
@@ -153,21 +157,15 @@ impl DeltaBindings {
         asset: impl Fn(&AssetKey) -> String,
     ) -> Check<(Self, Vec<DeltaEntity>)> {
         let map = world.resource::<AshfoxInstanceMap>();
-        if !map.pending.is_empty() {
-            return Err(Busy);
-        }
         let mut bindings = Self::default();
         let mut rows = Vec::new();
-        for (key, e) in &map.entries {
-            if !e.ready {
-                return Err(Busy);
-            }
-            let row = read_entity(world, e.entity, asset(key))?;
+        for (key, entity, owner) in map.settled().ok_or(Busy)? {
+            let row = read_entity(world, entity, asset(key))?;
             bindings.actors.insert(
                 row.id.clone(),
                 AshfoxInstance {
                     key: key.clone(),
-                    owner: e.owner,
+                    owner,
                 },
             );
             rows.push(row);
@@ -265,5 +263,78 @@ impl DeltaBindings {
         require(world.resource::<Time<Fixed>>().timestep().as_secs_f64() == doc.period)?;
         world.resource_mut::<EntityTick>().0 = doc.tick;
         Ok(())
+    }
+}
+
+/// An isolated native session. Drop cleans up a rejected candidate.
+pub trait DeltaCandidate: Sized {
+    /// Read after fixed dispatch, returning Busy during any pending change.
+    fn read(&self) -> Check<DeltaDocument>;
+    /// Rebuild through ordinary BlockTransaction publication and wait for its receipt.
+    fn publish(&mut self, batch: Vec<BlockEdit>) -> Check<()>;
+    /// Bind a fresh identity, absolute frame and silent action.
+    fn spawn(&mut self, entity: &DeltaEntity) -> Check<()>;
+    /// Resolve a socket after all identities have been created.
+    fn attach(&mut self, entity: &DeltaEntity) -> Check<()>;
+    /// Publish remaining gameplay owners and check the resulting cut.
+    fn finish(&mut self, document: &DeltaDocument) -> Check<()>;
+    /// Capture one settled, owned cut.
+    fn snapshot(&self, base: &impl DeltaBase) -> Check<DeltaDocument> {
+        DeltaDocument::validate(&self.read()?.serialize()?, base)
+    }
+    /// Build a private native session, then exchange ownership once.
+    fn restore(
+        &mut self,
+        bytes: &[u8],
+        base: &impl DeltaBase,
+        open: impl FnOnce() -> Check<Self>,
+    ) -> Check<Self> {
+        let doc = decode(bytes)?;
+        let actors = doc.check(base)?;
+        let old = self.read()?;
+        if old.world != doc.world || old.base_digest != doc.base_digest {
+            return Err(DeltaError::Stale);
+        }
+        let mut next = open()?;
+        for action in [BlockAction::Break, BlockAction::Place] {
+            let batch: Vec<_> = doc
+                .cells
+                .iter()
+                .filter_map(|c| {
+                    let material = if action == BlockAction::Break {
+                        &c.before
+                    } else {
+                        &c.after
+                    };
+                    Some(BlockEdit {
+                        cell: c.cell,
+                        action,
+                        material: material.clone()?,
+                    })
+                })
+                .collect();
+            if !batch.is_empty() {
+                next.publish(batch)?;
+            }
+        }
+        for row in &actors {
+            next.spawn(row)?;
+        }
+        for row in actors {
+            if row.link.is_some() {
+                next.attach(row)?;
+            }
+        }
+        next.finish(&doc)?;
+        let built = next.read()?;
+        if built.world != doc.world
+            || built.base_digest != doc.base_digest
+            || built.revision != doc.revision
+            || built.tick != doc.tick
+            || built.period != doc.period
+        {
+            return Err(DeltaError::Stale);
+        }
+        Ok(std::mem::replace(self, next))
     }
 }

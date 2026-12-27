@@ -1,3 +1,6 @@
+import type { SpatialInstance } from '../../../../spec/spatial';
+import type { RegionalLeaf } from '../../../../spec/regionalIndex';
+import type { InteractionTravel } from '../../../../spec/gameplay/interact';
 import * as THREE from 'three';
 import type { InteractionBody, InteractionLeaf } from '../../../../spec/gameplay/interact';
 import type { AshfoxRegionalSpatial } from '../../regionalTypes';
@@ -62,4 +65,28 @@ export function interactionBlocked(
     start = end;
   }
   return false;
+}
+
+/** Resolve the sweep frame from the same rest binding as the placement writer. */
+export function bindInteractionLeaf(
+  instance: SpatialInstance,
+  spec: RegionalLeaf,
+  blockMeters: number,
+  travel: InteractionTravel,
+): InteractionLeaf {
+  const { root, body } = instance;
+  const basis = new THREE.Matrix3().fromArray(root.basis.flat());
+  const axis = new THREE.Vector3(...spec.axis).applyMatrix3(basis);
+  if (spec.motion === 'slide') axis.multiplyScalar(blockMeters / 16);
+  const pivot = new THREE.Vector3(...body.frames[spec.id]!.pos)
+    .applyMatrix3(basis)
+    .add(new THREE.Vector3(...root.pos));
+  return {
+    ...travel,
+    placement: instance.id,
+    id: spec.id,
+    motion: spec.motion,
+    axis: axis.toArray(),
+    pivot: pivot.toArray(),
+  };
 }

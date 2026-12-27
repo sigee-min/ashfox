@@ -1,14 +1,17 @@
-import type { DeltaWindow } from '../../../../spec/gameplay/delta';
-import type { InstanceId } from '../../../../spec/gameplay/entities';
+import * as THREE from 'three';
+import type { AshfoxRuntime } from '../../../adapters/v185';
+
+import type { DeltaWindow } from '../../../adapters/v185';
+import type { InstanceId } from '../../../adapters/v185';
 import type {
   CombatBody,
   CombatContact,
   CombatCue,
   CombatShot,
   HurtVolume,
-} from '../../../../spec/gameplay/combat';
-import type { SpatialHit } from '../../../../spec/spatial';
-import type { SpatialWorld } from '../../spatial/world';
+} from '../../spec/gameplay/combat';
+import type { SpatialHit } from '../../../adapters/v185';
+import type { SpatialWorld } from '../../../adapters/v185';
 import { combatArc, combatEntry, combatFlight } from './geometry';
 
 type CombatWindow = {
@@ -371,4 +374,33 @@ export class Combat {
     }
     return true;
   }
+}
+
+export function impactControls(
+  hit: Extract<ReturnType<AshfoxRuntime['playImpact']>, { event: unknown }>,
+  settings: { hitstop?: boolean; shake?: number; reducedMotion?: boolean },
+  fraction = 0,
+) {
+  const {
+    response,
+    hz,
+    event: { intensity, seed },
+  } = hit;
+  const age = hit.age(fraction);
+  const stop = Math.min(0.09, response.hitstopTicks / hz);
+  const simulationScale = settings.hitstop && intensity > 0 && age >= 0 && age < stop ? 0 : 1;
+  const offset = new THREE.Vector2();
+  const shake = response.shake;
+  if (shake && settings.shake && !settings.reducedMotion && age >= 0) {
+    const t = age / Math.min(0.2, shake.ticks / hz);
+    if (t < 1) {
+      const power =
+        Math.min(0.035, shake.amplitude) *
+        intensity *
+        THREE.MathUtils.clamp(settings.shake, 0, 1) *
+        (1 - t) ** 2;
+      offset.set((seed & 1 ? 1 : -1) * Math.cos(t * 11) * power, Math.cos(t * 16) * power * 0.55);
+    }
+  }
+  return { simulationScale, offset };
 }

@@ -1,6 +1,6 @@
-import type { DeltaLink } from '../../../../spec/gameplay/delta';
+import type { DeltaLink } from '../../../adapters/v185';
 import * as THREE from 'three';
-import type { EntityFrame, InstanceId } from '../../../../spec/gameplay/entities';
+import type { EntityFrame, InstanceId } from '../../../adapters/v185';
 import type {
   MountBody,
   MountHost,
@@ -9,9 +9,9 @@ import type {
   MountOperation,
   MountPort,
   MountRelease,
-} from '../../../../spec/gameplay/mount';
-import type { SpatialPoint, SpatialQuery } from '../../../../spec/spatial';
-import type { SpatialWorld } from '../../spatial/world';
+} from '../../spec/gameplay/mount';
+import type { SpatialPoint, SpatialQuery } from '../../../adapters/v185';
+import type { SpatialWorld } from '../../../adapters/v185';
 
 const mountV = (p: SpatialPoint) => new THREE.Vector3(...p);
 const mountAxes = (f: EntityFrame) => new THREE.Matrix3().fromArray(f.basis.flat());

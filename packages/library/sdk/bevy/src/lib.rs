@@ -30,13 +30,10 @@ pub mod gameplay;
 /// Synchronized direct and posed impact playback.
 pub mod impact;
 pub use gameplay::SpatialReader;
-pub use gameplay::combat::*;
-pub use gameplay::control::*;
 pub use gameplay::delta::*;
 pub use gameplay::edits::*;
 pub use gameplay::interact::*;
-pub use gameplay::mount::*;
-pub use gameplay::navigation::*;
+pub use gameplay::navigation::NavigationChange;
 
 #[cfg(feature = "client")]
 mod vfx;
@@ -178,6 +175,12 @@ pub struct AshfoxInstanceMap {
 }
 
 impl AshfoxInstanceMap {
+    /// Iterate bound roots only when all queued changes and loads have settled.
+    pub fn settled(&self) -> Option<impl Iterator<Item = (&AssetKey, Entity, u64)> + '_> {
+        (self.pending.is_empty() && self.entries.values().all(|e| e.ready))
+            .then(|| self.entries.iter().map(|(k, e)| (k, e.entity, e.owner)))
+    }
+
     /// Reserves a fresh owner token for `key`.
     pub fn reserve_owner(&mut self, _key: &AssetKey) -> u64 {
         self.next_owner = self.next_owner.wrapping_add(1).max(1);
@@ -429,9 +432,6 @@ impl Plugin for AshfoxRuntimePlugin {
         gameplay::entities::install(app);
         gameplay::feedback::install(app);
         impact::install(app);
-        gameplay::control::install(app);
-        app.init_resource::<Mounts>();
-        app.init_resource::<Interactions>();
         configure_ashfox_sets(app);
         app.configure_sets(
             PostUpdate,

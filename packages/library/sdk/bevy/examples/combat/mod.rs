@@ -2,14 +2,14 @@
 //! once per fixed interval after pose publication. Keep absolute metres across
 //! origin changes. Damage, filtering and projectile penetration belong to the game.
 use super::SpatialReader;
-use super::entities::EntityCue;
 use crate::{
     AshfoxInstance,
     animation::{CueEdge, CueSemantic},
     foundation::regional::spatial::{Frame, Layer, Path, Probe, SpatialQuery, Surface},
 };
+use ashfox_bevy::gameplay::entities::EntityCue;
 use bevy::{
-    math::{DMat3, DQuat, DVec3 as V},
+    math::{DMat3, DQuat, DVec3 as V, Vec2},
     prelude::Resource,
 };
 use std::{collections::HashSet, sync::Arc};
@@ -428,4 +428,36 @@ impl Combat {
         });
         true
     }
+}
+
+/// Opt in with hitstop and a user shake gain in [0,1]. Pass fixed tick plus overstep.
+pub fn sample_impact(
+    hit: &ashfox_bevy::impact::ImpactPlayback,
+    now: f64,
+    hitstop: bool,
+    shake: f64,
+    reduced_motion: bool,
+) -> (f32, Vec2) {
+    let age = (now - hit.tick as f64) / hit.hz;
+    let scale =
+        if hitstop && hit.intensity > 0. && (0. ..(hit.stop / hit.hz).min(0.09)).contains(&age) {
+            0.
+        } else {
+            1.
+        };
+    let mut offset = Vec2::ZERO;
+    if let Some((amplitude, ticks)) = hit.shake
+        && !reduced_motion
+        && shake.is_finite()
+        && (0. ..(ticks / hit.hz).min(0.2)).contains(&age)
+    {
+        let t = age / (ticks / hit.hz).min(0.2);
+        let power = amplitude.min(0.035) * hit.intensity * shake.clamp(0., 1.) * (1. - t).powi(2);
+        let sign = if hit.seed & 1 == 1 { 1. } else { -1. };
+        offset = Vec2::new(
+            (sign * (t * 11.).cos() * power) as f32,
+            ((t * 16.).cos() * power * 0.55) as f32,
+        );
+    }
+    (scale, offset)
 }

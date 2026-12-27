@@ -272,7 +272,8 @@ record!(
     windows: Vec<DeltaWindow> => "Live contacts",
 );
 
-pub(super) fn same_actor(a: &DeltaEntity, b: &DeltaEntity) -> Check<bool> {
+/// Compare the canonical wire representations of two actors.
+pub fn same_actor(a: &DeltaEntity, b: &DeltaEntity) -> Check<bool> {
     let encode = |row: &DeltaEntity| -> Check<Vec<u8>> {
         let mut w = Writer {
             bytes: Vec::new(),
@@ -283,7 +284,8 @@ pub(super) fn same_actor(a: &DeltaEntity, b: &DeltaEntity) -> Check<bool> {
     };
     Ok(encode(a)? == encode(b)?)
 }
-pub(super) fn decode(bytes: &[u8]) -> Check<DeltaDocument> {
+/// Decode AFXD bytes before checking them against the host base.
+pub fn decode(bytes: &[u8]) -> Check<DeltaDocument> {
     if bytes.len() > LIMIT {
         return Err(Oversized);
     }

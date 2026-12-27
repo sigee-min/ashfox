@@ -1,5 +1,5 @@
-import type { EntityCue, EntityFrame, InstanceId } from './entities';
-import type { SpatialHit, SpatialPoint } from '../spatial';
+import type { EntityCue, EntityFrame, InstanceId } from '../../../adapters/v185';
+import type { SpatialHit, SpatialPoint } from '../../../adapters/v185';
 
 /** Spheres in metres along a weapon or over a hit zone. Supply consecutive absolute
  * rigid bone/socket poses after resolved travel, including support motion. Rotation

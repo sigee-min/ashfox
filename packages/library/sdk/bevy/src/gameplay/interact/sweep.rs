@@ -3,7 +3,8 @@ use bevy::math::DQuat;
 
 // Sweep the occupant in the committed leaf frame. On each interval the chord
 // error is at most max |p''| / 8. Bound cap rotation around the midpoint too.
-pub(super) fn blocked(
+/// Test the swept aperture against the supplied capsule.
+pub fn interaction_blocked(
     w: &mut SpatialReader<'_>,
     leaf: &InteractionLeaf,
     delta: f64,

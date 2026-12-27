@@ -6,7 +6,6 @@ import {
   type PlayImpact,
 } from '../../../spec/impact';
 import type { SpatialWorld } from '../spatial/world';
-import type { CapsuleState } from '../../../spec/gameplay/control';
 import type { EntityCue, EntityState } from '../../../spec/gameplay/entities';
 import type { FeedbackHandle, FeedbackRequest } from '../../../spec/gameplay/feedback';
 
@@ -30,8 +29,7 @@ type ImpactDispatch<ImpactOwner> = (
   scope: ImpactPlayback,
 ) => FeedbackHandle;
 
-/** Feed fixed ticks before input. Only the host applies these values to the
- * participating motors and to a fresh presentation pose after aiming. */
+/** Advance the playback clock before dispatching cues. */
 export class AshfoxImpacts<ImpactOwner extends object> {
   readonly bindings = new Map<string, ImpactRoute>();
   private readonly streams = new Map<string, ImpactStream>();
@@ -121,7 +119,6 @@ export class AshfoxImpacts<ImpactOwner extends object> {
     actor: ImpactOwner,
     period: number,
     motion: EntityState,
-    state?: CapsuleState,
     world?: SpatialWorld,
   ) {
     const policy = this.matrix?.footsteps;
@@ -131,8 +128,6 @@ export class AshfoxImpacts<ImpactOwner extends object> {
     };
     if (!policy) return drop('unbound');
     if (!world || !cue.anchor) return drop('unknown');
-    if (state && state.status !== 'ok') return drop('unknown');
-    if (state && state.mode !== 'grounded') return drop('airborne');
     const { reach, action: weapon, intensity, slack, seed } = policy;
     const [x, y, z] = cue.transform.pos;
     const { hits, status } = world.query({
@@ -257,13 +252,11 @@ export class AshfoxImpacts<ImpactOwner extends object> {
         end();
         playback?.stop();
       },
-      sample: (
-        settings: { hitstop?: boolean; shake?: number; reducedMotion?: boolean },
-        fraction = 0,
-      ) => {
-        const age = status === 'play' ? (this.tick - tick + fraction) / hz : Infinity;
-        return impactControls(response, age, hz, intensity, seed, settings);
+      response,
+      get hz() {
+        return hz;
       },
+      age: (fraction = 0) => (status === 'play' ? (this.tick - tick + fraction) / hz : Infinity),
     };
     const ready = () => {
       late = impactDelivery(event, this.tick, this.paused ? 'paused' : 'ready') !== 'play';
@@ -298,30 +291,4 @@ export class AshfoxImpacts<ImpactOwner extends object> {
     start();
     return handle;
   }
-}
-
-function impactControls(
-  response: ReturnType<typeof resolveImpact>['response'],
-  age: number,
-  hz: number,
-  intensity: number,
-  seed: number,
-  settings: { hitstop?: boolean; shake?: number; reducedMotion?: boolean },
-) {
-  const stop = Math.min(0.09, response.hitstopTicks / hz);
-  const simulationScale = settings.hitstop && intensity > 0 && age >= 0 && age < stop ? 0 : 1;
-  const offset = new THREE.Vector2();
-  const shake = response.shake;
-  if (shake && settings.shake && !settings.reducedMotion && age >= 0) {
-    const t = age / Math.min(0.2, shake.ticks / hz);
-    if (t < 1) {
-      const power =
-        Math.min(0.035, shake.amplitude) *
-        intensity *
-        THREE.MathUtils.clamp(settings.shake, 0, 1) *
-        (1 - t) ** 2;
-      offset.set((seed & 1 ? 1 : -1) * Math.cos(t * 11) * power, Math.cos(t * 16) * power * 0.55);
-    }
-  }
-  return { simulationScale, offset };
 }

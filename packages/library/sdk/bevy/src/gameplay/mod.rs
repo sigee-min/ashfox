@@ -1,12 +1,10 @@
 //! Host-driven fixed simulation.
-pub mod combat;
 pub mod control;
 pub mod delta;
 pub mod edits;
 pub mod entities;
 pub mod feedback;
 pub mod interact;
-pub mod mount;
 pub mod navigation;
 
 use crate::foundation::regional::spatial::{SpatialAllowance, SpatialScratch, SpatialWorld};

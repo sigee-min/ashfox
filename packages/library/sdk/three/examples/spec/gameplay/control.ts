@@ -1,5 +1,5 @@
-import type { LocalTravel } from '../../language/motion';
-import type { SpatialPoint } from '../spatial';
+import type { LocalTravel } from '../../../adapters/v185';
+import type { SpatialPoint } from '../../../adapters/v185';
 
 /** Upright capsule in world metres, +Y up. Height includes both end caps. */
 export interface CapsuleConfig {

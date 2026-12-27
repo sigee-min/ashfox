@@ -15,7 +15,7 @@
 //! an impulse after dismount. Keep colliders bound throughout.
 use super::SpatialReader;
 use crate::AshfoxInstance;
-use ashfox_bevy_foundation::{
+use ashfox_bevy::foundation::{
     assets::game::{GameSpace, SpaceRole},
     regional::spatial::{Frame, Layer, Path, Probe, SpatialQuery},
 };

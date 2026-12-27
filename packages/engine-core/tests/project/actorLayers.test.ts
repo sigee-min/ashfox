@@ -1,7 +1,8 @@
 import { registerTest } from '../support/pending';
 import {
   createCrowdGroup,
-  DeltaSession,
+  serializeDelta,
+  validateDelta,
   type DeltaBase,
   type DeltaDocument,
 } from '../../../library/sdk/three/adapters/v185';
@@ -10,7 +11,8 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createActorInstance } from '../../../../packages/library/sdk/three/core/actor';
 import type { AshfoxCueEvent } from '../../../../packages/library/sdk/three/core/types';
-import { EntitySimulation } from '../../../library/sdk/three/core/gameplay/entities';
+import { EntitySimulation } from '../../../library/sdk/three/adapters/v185';
+import { DeltaSession } from '../../../library/sdk/three/examples/gameplay/delta';
 
 // Shared rows (mirrored in packages/library/sdk/bevy/animation/tests/animation.rs).
 const ROWS = [
@@ -207,10 +209,10 @@ for (const sequence of [...frames, ...[30, 60, 120, 144].map((hz) => Array(hz).f
     windows: [],
     interactions: [],
   };
-  const bytes = DeltaSession.serialize(cut);
-  const validate = (doc: DeltaDocument) => DeltaSession.validate(DeltaSession.serialize(doc), base);
-  assert.deepEqual(DeltaSession.serialize({ ...cut, entities: [...entities].reverse() }), bytes);
-  const saved = DeltaSession.validate(bytes, base),
+  const bytes = serializeDelta(cut);
+  const validate = (doc: DeltaDocument) => validateDelta(serializeDelta(doc), base);
+  assert.deepEqual(serializeDelta({ ...cut, entities: [...entities].reverse() }), bytes);
+  const saved = validateDelta(bytes, base),
     restored = new EntitySimulation(period),
     trace: string[] = [];
   for (const { id } of saved.entities)
@@ -220,7 +222,7 @@ for (const sequence of [...frames, ...[30, 60, 120, 144].map((hz) => Array(hz).f
   restored.advance(2 * period);
   assert.deepEqual([restored.tick, ...trace], [sim.tick + 2, 'a:close', 'b:open', 'p:point']);
   restored.dispose();
-  assert.throws(() => DeltaSession.validate(bytes.slice(0, -1), base));
+  assert.throws(() => validateDelta(bytes.slice(0, -1), base));
   assert.throws(() => new DeltaSession(sim, () => undefined).snapshot(base), /busy/);
   const linked = (parent: string) => ({
     ...entities[0]!,

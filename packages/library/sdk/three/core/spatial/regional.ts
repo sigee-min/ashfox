@@ -6,7 +6,7 @@ import type {
 } from '../../../spec/gameplay/edits';
 import { BlockTransaction } from '../gameplay/edits';
 import { BlockCatalog } from '../gameplay/edits/catalog';
-import type { AshfoxRegionalWorldHandle, StructurePose } from '../regionalTypes';
+import type { StructurePose } from '../regionalTypes';
 import * as THREE from 'three';
 import { composeSpatialFrame, type SpatialInstance } from '../../../spec/spatial';
 import {
@@ -380,7 +380,6 @@ export class RegionalSpatial extends SpatialWorld {
     command: BlockCommand,
     product: BlockProduct,
     authority: BlockAuthority,
-    navigation: Parameters<AshfoxRegionalWorldHandle['prepareBlocks']>[3],
     limit: number,
     signal?: AbortSignal,
   ): Promise<() => BlockResult> {
@@ -403,7 +402,7 @@ export class RegionalSpatial extends SpatialWorld {
           return { failure };
         }
         try {
-          change.commit(() => navigation.advance(this, 0, tx.bounds));
+          change.commit();
           return { command: tx.command, revision: this.revision };
         } catch {
           return { failure: change.signal.aborted ? 'cancelled' : 'unavailable' };
@@ -506,7 +505,7 @@ export class RegionalSpatial extends SpatialWorld {
       return {
         signal: scope,
         cancel,
-        commit: (invalidate?: () => void) => {
+        commit: () => {
           scope.throwIfAborted();
           if (this.closed || valid.some((check) => !check()) || this.revision !== revision)
             throw new Error('Stale spatial edit');
@@ -516,7 +515,6 @@ export class RegionalSpatial extends SpatialWorld {
           source.publishCatalog(next.files, staged.index.header);
           for (const tile of records) source.publish(tile);
           for (const install of installs) install();
-          invalidate?.();
           view?.publish();
           return dirty;
         },

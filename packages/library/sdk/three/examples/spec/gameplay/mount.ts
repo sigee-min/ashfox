@@ -23,10 +23,10 @@
  * as a one-shot impulse. The host chooses landings and holds displaced actors
  * until it can recover them on resident, checked geometry.
  */
-import type { GameSpace } from '../gameNested';
-import type { SpatialPoint } from '../spatial';
+import type { GameSpace } from '../../../adapters/v185';
+import type { SpatialPoint } from '../../../adapters/v185';
 import type { CapsuleConfig } from './control';
-import type { EntityFrame, InstanceId } from './entities';
+import type { EntityFrame, InstanceId } from '../../../adapters/v185';
 
 /** The carrier generation and locator name identify one port for its lifetime.
  * Replace the generation whenever the underlying geometry changes. */

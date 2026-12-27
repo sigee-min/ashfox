@@ -200,10 +200,7 @@ impl BlockTransaction {
         product: BlockProduct,
         sample: impl FnOnce(&BlockCommand) -> (bool, Vec<NavigationChange>) + Send + Sync + 'static,
     ) -> Result<BlockReceipt, BlockFailure> {
-        use crate::{
-            Navigation, foundation::regional::spatial::SpatialWorld,
-            streaming::regional::RegionalChange,
-        };
+        use crate::streaming::regional::RegionalChange;
         if world.revision() != Some(&self.command.expected) {
             return Err(BlockFailure::Stale);
         }
@@ -212,14 +209,6 @@ impl BlockTransaction {
         let rejected = send.clone();
         let cancelled = send.clone();
         let command = self.command.clone();
-        let bounds = self
-            .bounds
-            .iter()
-            .map(|b| NavigationChange {
-                min: b.min,
-                max: b.max,
-            })
-            .collect::<Vec<_>>();
         let ticket = product.ticket.clone();
         let change = RegionalChange {
             command_id: product.command_id,
@@ -242,11 +231,7 @@ impl BlockTransaction {
                     format!("{e:?}")
                 })
             }),
-            committed: Box::new(move |ecs| {
-                let epoch = ecs.resource::<SpatialWorld>().epoch();
-                if let Some(mut nav) = ecs.get_resource_mut::<Navigation>() {
-                    nav.edited(epoch, &bounds);
-                }
+            committed: Box::new(move |_| {
                 let _ = send.send(Ok((command, ticket)));
             }),
         };

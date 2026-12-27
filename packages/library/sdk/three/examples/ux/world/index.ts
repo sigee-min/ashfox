@@ -5,8 +5,8 @@ import type {
   InteractionFocus,
   InteractionResult,
   InteractionStep,
-} from '../../../adapters/v185';
-import type { Interactions } from '../../../adapters/v185';
+} from '../../spec/gameplay/interact';
+import type { Interactions } from '../../gameplay/interact';
 import type { InputFocus } from '../focus';
 
 /** Grid cell at the centre of the local bottom face. Supply the host's

@@ -1,3 +1,5 @@
+import { Interactions } from './gameplay/interact';
+import type { InteractionStep } from './spec/gameplay/interact';
 import { WorldPrompt, placementPose, type WorldUse, type WorldPlacement } from './ux/world';
 import { TextEntry } from './ux/feedback/entry';
 import { InputFocus, type FocusRoute } from './ux/focus';
@@ -8,11 +10,9 @@ import { ContainerPair, CraftQueue, HoldSelector, type CraftCommand } from './ux
 // Harbor trading post. Serve the exported world and UX pack under one root.
 import * as THREE from 'three';
 import {
-  Interactions,
   createAshfoxRuntime,
   type AshfoxRegionalWorldHandle,
   type AshfoxSpriteAtlas,
-  type InteractionStep,
 } from '../adapters/v185';
 type Point = [number, number, number];
 interface Harbor {

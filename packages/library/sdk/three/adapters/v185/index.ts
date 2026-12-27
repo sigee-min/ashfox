@@ -35,7 +35,6 @@ export {
   type RegionalRevision,
   type RegionalDirty,
 } from '../../../spec/regionalIndex';
-export * from '../../../spec/gameplay/control';
 export * from '../../core/gameplay/control';
 export * from '../../../spec/gameplay/entities';
 export * from '../../core/gameplay/entities';
@@ -72,10 +71,6 @@ export * from '../../core/worldWeather';
 export * from '../../core/worldWeatherOcc';
 export * from '../../core/worldWetExposure';
 
-export * from '../../../spec/gameplay/combat';
-export * from '../../../spec/gameplay/mount';
-export * from '../../core/gameplay/combat';
-export * from '../../core/gameplay/mount';
 export * from '../../../spec/gameplay/delta';
 export * from '../../core/gameplay/delta';
 export * from '../../core/gameplay/delta/codec';
@@ -83,6 +78,7 @@ export * from '../../../spec/gameplay/edits';
 export * from '../../../spec/gameplay/interact';
 export * from '../../../spec/gameplay/navigation';
 export * from '../../core/gameplay/edits';
-export * from '../../core/gameplay/interact';
-export * from '../../core/gameplay/navigation';
 export { CAMERA_LENS_LIMITS } from '../../../spec/camera';
+export * from '../../core/gameplay/interact/sweep';
+export type { LocalTravel } from '../../../language/motion';
+export type { GameSpace } from '../../../spec/gameNested';
