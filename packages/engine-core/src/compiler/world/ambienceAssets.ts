@@ -4,7 +4,6 @@ import {
   type AmbiencePresetId,
   type WorldAmbienceWire,
 } from '../../../../../packages/library/sdk/spec/ambience';
-import { virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import type { DirectoryFileIndex } from '../directory/imports';
 import { compilePreparedSound, prepareDirectorySound } from '../directory/sound';
 import type { ResolvedWorldAmbience } from './ambienceDesign';
@@ -17,7 +16,7 @@ export interface AmbienceCompiledSound {
 
 interface LayerSoundTarget {
   readonly id: string;
-  readonly moduleSpecifier: string;
+  readonly modulePath: string;
   readonly voice: string;
   readonly loop: boolean;
 }
@@ -44,7 +43,7 @@ const collectLayerTargets = (
       if (!existing || (isLoop && !existing.loop)) {
         byId.set(layer.sound, {
           id: layer.sound,
-          moduleSpecifier: layer.moduleSpecifier,
+          modulePath: layer.modulePath,
           voice: layer.voice,
           loop: isLoop,
         });
@@ -58,28 +57,26 @@ const compileLayerSound = (
   target: LayerSoundTarget,
   files: DirectoryFileIndex,
 ): AmbienceCompiledSound => {
-  const entryPath = virtualLibraryLogicalPath(target.moduleSpecifier);
   const hash = fnv1a32(target.id);
-  const prepared = prepareDirectorySound(files, entryPath, undefined, {
+  const prepared = prepareDirectorySound(files, target.modulePath, undefined, {
     voice: target.voice,
     loop: target.loop,
     id: `amb_${target.voice.toLowerCase().slice(0, 20)}_${(hash >>> 0).toString(36).slice(0, 6)}`,
     seed: (hash % 899_999) + 1001,
   });
-  const compiled = compilePreparedSound(prepared, entryPath);
+  const compiled = compilePreparedSound(prepared, target.modulePath);
   return Object.freeze({ id: target.id, sounds: compiled.sounds });
 };
 
 /**
- * Compiles every std sound module voice referenced by `ambience.presets` and every reverb IR
+ * Compiles every sound module voice referenced by `ambience.presets` and every reverb IR
  * referenced by `ambience.acoustics` deterministically through `@ashfox/audio-core`.
  */
 export const compileAmbienceSoundAssets = (
   ambience: WorldAmbienceWire,
   resolved: ResolvedWorldAmbience,
-  sourceFiles: DirectoryFileIndex,
+  files: DirectoryFileIndex,
 ): readonly AmbienceCompiledSound[] => {
-  const files = Object.assign(new Map(sourceFiles), { packages: sourceFiles.packages });
   const out: AmbienceCompiledSound[] = collectLayerTargets(ambience, resolved).map((target) =>
     compileLayerSound(target, files),
   );

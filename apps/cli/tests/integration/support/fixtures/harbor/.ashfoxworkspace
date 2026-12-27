@@ -2,8 +2,18 @@
   "format": "ashfox-workspace",
   "version": 1,
   "name": "harbor_fixture",
-  "libraries": [{ "name": "std" }],
+  "libraries": [{ "name": "std" }, { "name": "surf", "as": "waves" }],
   "packages": [
+    {
+      "name": "surf",
+      "root": "assets/module/surf",
+      "manifest": {
+        "format": "ashfox-package", "version": 1,
+        "entries": [],
+        "modules": [{ "subpath": "./voice", "path": "hum.ashfox" }],
+        "dependencies": [{ "name": "std", "as": "programs" }]
+      }
+    },
     {
       "name": "models",
       "root": "assets/models",

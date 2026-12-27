@@ -12,7 +12,7 @@ import {
 import { failWorld } from '../../project/world/failure';
 
 export interface AmbienceLayerSpec extends WorldAmbienceLayerWire {
-  readonly moduleSpecifier: string;
+  readonly modulePath: string;
   readonly voice: string;
 }
 
@@ -33,7 +33,7 @@ type Preset = Extract<TypedDesign, { schema: 'ambience_preset' }>['value'];
 
 const resolveLayer = (
   layer: Preset['layers'][number],
-  imports: Readonly<Record<string, string>>,
+  imports: ReadonlyMap<string, string>,
   file: string,
   name: string,
 ): AmbienceLayerSpec => {
@@ -55,7 +55,7 @@ const resolveLayer = (
   if (!stages.length) failWorld(file, ZERO_SPAN, name + ' nonempty stages', '[]');
   const stageMask = attachments.stageMaskFor(stages, file, name, ZERO_SPAN);
   return Object.freeze({
-    moduleSpecifier: imports[alias!] ?? failWorld(file, ZERO_SPAN, 'declared sound import', sound),
+    modulePath: imports.get(alias!) ?? failWorld(file, ZERO_SPAN, 'declared sound import', sound),
     voice: voice!,
     sound: `ambience/${alias}/${voice}`,
     gain,
@@ -71,7 +71,7 @@ const resolveLayer = (
 const parsePresetDesign = (
   name: string,
   design: Extract<TypedDesign, { schema: 'ambience_preset' }>,
-  imports: Readonly<Record<string, string>>,
+  imports: ReadonlyMap<string, string>,
   file: string,
 ): AmbiencePresetSpec => {
   const id = presetLabel(name);
@@ -93,17 +93,10 @@ const parseAmbienceModule = (
   if (!unit) return failWorld(modulePath, ZERO_SPAN, 'module with typed presets', 'missing');
   const presets: Record<string, AmbiencePresetSpec> = Object.create(null);
   for (const row of scope.records.all('ambience_preset')) {
-    const voices = Object.fromEntries(
-      [...scope.module(row.file)!.aliases].map(([alias, path]) => [alias, '../../' + path]),
-    );
-    const preset = parsePresetDesign(scope.records.binding(row), row, voices, row.file);
+    const { aliases, spans } = scope.module(row.file)!;
+    const preset = parsePresetDesign(scope.records.binding(row), row, aliases, row.file);
     if (Object.hasOwn(presets, preset.id))
-      failWorld(
-        row.file,
-        scope.module(row.file)!.spans.get(row.id)!,
-        'unique ambience preset label',
-        preset.id,
-      );
+      failWorld(row.file, spans.get(row.id)!, 'unique ambience preset label', preset.id);
     presets[preset.id] = preset;
   }
   return Object.freeze({
