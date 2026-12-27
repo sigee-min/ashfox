@@ -586,9 +586,10 @@ class RegionalWorld {
             this.floraEnvironment,
             meshes,
           ),
-        compile: (holder) => {
+        compile: (holder, kind) => {
           water.prepare(holder);
-          this.compile(holder);
+          // Entry compiles all terrain together on the root. Start model links during reads.
+          if (this.entered || kind === 'model') this.compile(holder);
         },
         uniformsOf: (material) =>
           (

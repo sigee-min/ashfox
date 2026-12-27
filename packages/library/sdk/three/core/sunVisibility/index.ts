@@ -997,12 +997,17 @@ export class SunVisibilityPass {
     if (typeof renderer.compileAsync !== 'function') return Promise.resolve();
     const gen = this.contextGen;
     const tasks: Promise<unknown>[] = [];
-    if (this.cloudFieldScene && this.cloudFieldCam) {
-      tasks.push(renderer.compileAsync(this.cloudFieldScene, this.cloudFieldCam));
-    }
-    if (this.shaftScene && this.shaftCam) {
-      tasks.push(renderer.compileAsync(this.shaftScene, this.shaftCam));
-    }
+    // Three keys programs by output colour space. Both passes draw into linear targets.
+    withRenderPassState(renderer, () => {
+      if (this.cloudFieldScene && this.cloudFieldCam) {
+        renderer.setRenderTarget(this.cloudFieldTarget);
+        tasks.push(renderer.compileAsync(this.cloudFieldScene, this.cloudFieldCam));
+      }
+      if (this.shaftScene && this.shaftCam) {
+        renderer.setRenderTarget(this.shaftTarget);
+        tasks.push(renderer.compileAsync(this.shaftScene, this.shaftCam));
+      }
+    });
     tasks.push(renderer.compileAsync(this.compositeScene, this.compositeCam));
     this.prewarmKey = key;
     const pending = Promise.all(tasks).then(
