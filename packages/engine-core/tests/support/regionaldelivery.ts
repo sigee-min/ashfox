@@ -84,7 +84,12 @@ export const WORLD = `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; b
   populate lamps { along = main; use = k.post; spacing = 10b; }
   preview gate { at = (48m, 30m, 60m); target = (0m, 10m, 0m); } }`;
 const hallPath = 'a/kiln.ashfox';
-const kilnStructure = compileDirectoryStructure(files, hallPath, evaluateStructureQuality, []);
+export const kilnStructure = compileDirectoryStructure(
+  files,
+  hallPath,
+  evaluateStructureQuality,
+  [],
+);
 export const initialLights = kilnStructure.structure.playableMeta.lights;
 const compiled = (path: string) =>
   path === hallPath

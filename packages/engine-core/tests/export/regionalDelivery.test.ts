@@ -4,6 +4,7 @@ import { getEventListeners } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { worldGenerationFiles } from '../../../asset-build/src/node/regionalBuild';
+import * as compiler from '../../src/exports/regional';
 import { openRegionalWorld } from '../../src/export/targets/gltf/world/regional/open';
 import { regionalSource } from '../support/regionalworld';
 import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
@@ -61,6 +62,8 @@ import { checkDelivery, insides, withDelivery } from '../support/regionalfaces';
 import { registerTest } from '../support/pending';
 import {
   initialLights,
+  kilnStructure,
+  placementsOf,
   KIT,
   WORLD,
   structureOf,
@@ -1333,10 +1336,91 @@ const run = async (root: string): Promise<void> => {
   assert.match(refusal({ eye_above: undefined }, 1e-4)!, /haze never hides the ground/);
   // The reader states a length in millimetres.
   assert.match(refusal({ eye_above: 4000 })!, /Preview "gate" stands .* over eye_above = 4m/);
-  const first = await publishRegional(root, delivery.writeRegional(world));
+  let editable!: compiler.BlockTileSource;
+  const children = new Map<string, compiler.BlockReduction>();
+  const hooks = {
+    begin: (s: compiler.BlockTileSource) => (editable = s),
+    retain: children.set.bind(children),
+  };
+  const first = await publishRegional(root, delivery.writeRegional({ ...world, edits: hooks }));
   const { header, tiles: kept } = checkDelivery(first.directory, plan);
   const text = readFileSync(join(first.directory, spec.REGIONAL_INDEX_FILE), 'utf8');
   const edits = await spec.RegionalEdits.open('w', 1, text, kept.size, first.writtenBytes);
+  {
+    const live = await openRegionalSource('current.json', {
+      fetchFn: async (url) => new Response(readFileSync(join(root, String(url)))),
+    });
+    const blocks = new RegionalSpatial(live, 'w');
+    const overlay = await live.edits(
+      'w',
+      blocks.revision.generation,
+      first.writtenBytes,
+      new AbortController().signal,
+    );
+    let snapshot: compiler.BlockStateSnapshot = {
+      ground: new Map(),
+      instances: new Map(),
+      children,
+    };
+    const at = plan.zones[0]!.structures[1]!;
+    const placement = [...kept.values()]
+      .filter((t) => !t.level)
+      .flatMap((t) => placementsOf(first.directory, t))
+      .find((p) => p.id === at.id)!;
+    const sourceGrid = {
+      kind: 'structure',
+      product: kilnStructure.structure,
+      modelSources: kilnStructure.modelSources,
+    } as const;
+    const base = live.index.header.archetypes[placement.archetype]!;
+    const { x, y, z } = at.origin;
+    await blocks.load(Math.floor(x / header.tileBlocks), Math.floor(z / header.tileBlocks));
+    const wall = {
+      origin: [x - 4, y / 2 + 1.5, z + 4.5],
+      probe: { kind: 'point' },
+      path: { kind: 'cast', direction: [1, 0, 0], travel: 4 },
+      limit: 4,
+    } as const;
+    const host = { limit: 2, permit: () => true, occupants: () => [] };
+    for (const [n, offset] of [4, 5, 5, 4].entries()) {
+      const action = n < 2 ? ('break' as const) : ('place' as const);
+      const cell = [x - 2, y / 2 + 1, z + offset] as const;
+      const command = {
+        expected: blocks.revision,
+        commandId: String(n),
+        changes: [{ cell, action, material: 'bricks' }],
+      };
+      const slot = header.archetypes.length + (n % 2);
+      const locate = () => ({ placement, source: sourceGrid, slot, records: scope.records });
+      const { state, product } = await compiler.compileBlockEdits(
+        editable,
+        overlay,
+        snapshot,
+        command,
+        locate,
+      );
+      const prepare = () => blocks.prepareBlocks(command, product, host, nav, first.writtenBytes);
+      const late = await prepare();
+      const commit = await prepare();
+      assert.deepEqual(late(), { failure: 'cancelled' });
+      assert.equal(blocks.query(wall).status, n === 0 ? 'hit' : 'miss');
+      assert.deepEqual(commit(), { command, revision: product.ticket });
+      assert.equal(blocks.query(wall).status, n === 3 ? 'hit' : 'miss');
+      assert.equal(live.index.header.archetypes[placement.archetype], base);
+      const design = live.index.header.archetypes[slot]!;
+      assert.equal(
+        design.files.every((f, i) => f.sha256 === base.files[i]!.sha256),
+        n === 3,
+      );
+      assert.equal(
+        design.interior!.rooms.some((r) => r.openings.some((o) => o.id === 'north_arch_4_4_2')),
+        n !== 3,
+      );
+      snapshot = state;
+    }
+    blocks.dispose();
+    live.residency.dispose();
+  }
   const columns = [[-1, -1]] as const;
   const keys = edits.dependencies(columns);
   assert.deepEqual(keys.slice(0, 4), ['w/0/-1/-1', 'w/0/-1/0', 'w/0/0/-1', 'w/0/0/0']);
