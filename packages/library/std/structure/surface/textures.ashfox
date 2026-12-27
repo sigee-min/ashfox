@@ -100,7 +100,7 @@ module textures {
   export design arch_flagstone_texture : surface_texture {
     seed = 71; relief = 0.035;
     ramp = [#95999c, #9ea2a5, #a6aaad, #aeb2b5, #b2b6b9];
-    layers = [{ kernel = masonry_bevel; scale = 2; rows = 2; stagger = 0; bevel = 0.02; width = 7px; joint_depth = 0.84; }];
+    layers = [{ kernel = masonry_bevel; scale = 2; rows = 2; bevel = 0.02; width = 4px; joint_depth = 0.84; }];
     roughness = { base = 0.86; from_height = -0.05; };
   }
   export design arch_door_oak_texture : surface_texture {

@@ -383,7 +383,7 @@ structure mini_oak {
       for (let y = y0; y < y0 + 128; y++)
         for (let x = x0; x < x0 + 128; x++) if (rgba[(y * width + x) * 4 + 3]! < 128) open++;
       const gaps = open / (128 * 128);
-      assert.ok(gaps >= 0.08 && gaps <= 0.15, String(gaps));
+      assert.ok(gaps >= 0.04 && gaps <= 0.1, String(gaps));
     }
     const barkDef = treeDefMats.get('mini_oak_atlas_opaque')!;
     const barkOvr = treeOvrMats.get('mini_oak_atlas_opaque')!;

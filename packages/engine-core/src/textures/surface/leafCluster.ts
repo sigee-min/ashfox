@@ -232,7 +232,7 @@ const paintBladeRaster = (
   const rampMax = ramp.length - 1;
   const rampLoMax = ramp.length - 2;
   // Keep canopy value groups restrained; interior occlusion lives in baked AO.
-  const shadeBase = 0.16 + shade * 0.53;
+  const shadeBase = 0.06 + shade * 0.69;
   const hit = { inside: false, edge: 0, cross: 0, along: 0, vein: 0 };
   for (let y = minY; y <= maxY; y += 1) {
     const dy = y - cy;
@@ -247,7 +247,8 @@ const paintBladeRaster = (
       const prevZ = c.zBuf[idx]!;
       const localDepth = clamp01(depth + hit.edge * 0.055 + hit.vein * 0.025);
       if (prevZ >= localDepth) continue;
-      const overlapDark = prevZ >= 0 ? 0.94 : 1;
+      // A stepped rim separates overlapping leaves without baking a lighting direction.
+      const overlapDark = hit.edge < 0.15 ? (prevZ >= 0 ? 0.61 : 0.78) : 1;
       const t = clamp01(shadeBase + hit.along * 0.09 + hit.vein * 0.08 + hit.edge * 0.16) * rampMax;
       const lo = Math.min(Math.floor(t), rampLoMax);
       const f = Math.round((t - lo) * 4) / 4;
@@ -306,7 +307,7 @@ const paintBlades = (
 ): void => {
   const { size } = c;
   const { shape } = cluster;
-  const base = size * 0.228 * cluster.leaf_scale;
+  const base = size * 0.19 * cluster.leaf_scale;
   const [lm, wm] = BLADE_DIMS[shape] ?? [1.04, 0.78];
   const baseLen = base * lm;
   const baseWid = base * wm;
@@ -333,7 +334,22 @@ const paintBlades = (
     const side = i % 2 === 0 ? 1 : -1;
     const angle = sampleBladeAngle(shape, seg.angle, side, rng);
     const sizeVar = 0.8 + nextRand(rng) * 0.4;
-    const tier = i / count;
+    // A second, shaded spray shows through openings between the front blades.
+    // Both layers use real blade silhouettes. Uncovered texels still cut out.
+    const tone = Math.floor(nextRand(rng) * 4) / 3;
+    paintBladeRaster(
+      c,
+      cluster,
+      ramp,
+      [],
+      px + size * 0.43,
+      py - size * 0.38,
+      angle + 1.7,
+      baseLen * sizeVar,
+      baseWid * sizeVar,
+      0.015,
+      tone * 0.18,
+    );
     paintBladeRaster(
       c,
       cluster,
@@ -344,8 +360,8 @@ const paintBlades = (
       angle,
       baseLen * sizeVar,
       baseWid * sizeVar,
-      0.1 + tier * 0.84,
-      clamp01(0.2 + tier * 0.76 + (nextRand(rng) - 0.5) * 0.2),
+      0.22 + (i / count) * 0.72,
+      tone,
     );
   }
 };
@@ -386,7 +402,7 @@ const paintAccents = (
       const gy = nextRand(rng) * n;
       const berries = 2 + Math.floor(nextRand(rng) * 2);
       for (let b = 0; b < berries; b += 1) {
-        const r = Math.max(2.3, n * (0.022 + nextRand(rng) * 0.008));
+        const r = n * (0.056 + nextRand(rng) * 0.022);
         paintBerry(
           c,
           gx + (nextRand(rng) - 0.5) * r * 2.4,

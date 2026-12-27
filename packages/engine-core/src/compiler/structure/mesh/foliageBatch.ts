@@ -76,8 +76,15 @@ const leafOrientations = Array.from({ length: 8 }, (_, transform) => {
   return corners.flatMap((_, i) => corners[(transform + (transform < 4 ? i : -i)) & 3]!);
 });
 
-const leafUvs = (seed: number, x: number, y: number, z: number, dir: (typeof DIRS6)[number]) =>
-  leafOrientations[Math.floor(hash3d(x, y, z, seed ^ DIRS6.indexOf(dir)) * 8)]!;
+const leafUvs = (seed: number, x: number, y: number, z: number, dir: (typeof DIRS6)[number]) => {
+  // Keep handedness constant across a plane so adjacent crowns cannot form mirror pairs.
+  const [nx, ny, nz] = FACE_BASIS[dir].normal;
+  const plane = x * nx + y * ny + z * nz;
+  const faceSeed = seed ^ DIRS6.indexOf(dir);
+  const mirror = hash3d(plane, 0, 0, faceSeed) < 0.5 ? 0 : 4;
+  const offset = Math.floor(hash3d(x, y, z, faceSeed) * 4);
+  return leafOrientations[mirror + ((x + y + z + offset) & 3)]!;
+};
 
 const COARSE_LEAF_THRESHOLD = 2;
 
