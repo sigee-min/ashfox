@@ -22,6 +22,67 @@ function checkVoxelTables(d: RegionalVoxelDirectory, layers: number) {
   }
 }
 
+type VoxelTrim = NonNullable<RegionalVoxelDirectory['trim']>[number];
+interface VoxelDocument {
+  accessors?: { count: number }[];
+  meshes?: {
+    primitives: {
+      indices?: number;
+      mode?: number;
+      extras?: { ashfoxTrim?: string };
+    }[];
+  }[];
+}
+function checkVoxelTrim(d: RegionalVoxelDirectory) {
+  checkVoxel(Array.isArray(d.trim));
+  const ends = new Map<string, number>();
+  for (const { role, mesh, primitive, start, count, cells, loss } of d.trim!) {
+    checkVoxel((role === 'exterior' || role === 'interior') && loss === 'detach');
+    checkVoxel(voxelIndex(mesh, 2 ** 32) && voxelIndex(primitive, 2 ** 32));
+    const key = [role, mesh, primitive].join('/');
+    checkVoxel(voxelIndex(start, 2 ** 32) && start % 3 === 0 && start >= (ends.get(key) ?? 0));
+    checkVoxel(voxelIndex(count, 2 ** 32) && count > 0 && count % 3 === 0);
+    ends.set(key, start + count);
+    checkVoxel(
+      Array.isArray(cells) &&
+        cells.length &&
+        new Set(cells.map((c) => c.join())).size === cells.length,
+    );
+    for (const c of cells)
+      checkVoxel(voxelVector(c) && c.every((v, i) => voxelIndex(v, d.size![i]!)));
+  }
+}
+
+// The primitive's owner digest binds the final, optimized element order.
+function* voxelTrimProof(d: RegionalVoxelDirectory, role: VoxelTrim['role'], doc?: VoxelDocument) {
+  const rows = new Map<string, VoxelTrim[]>();
+  for (const r of d.trim!) {
+    if (r.role !== role) continue;
+    const key = r.mesh + '/' + r.primitive;
+    if (!rows.has(key)) rows.set(key, []);
+    rows.get(key)!.push(r);
+  }
+  for (const [m, mesh] of (doc?.meshes ?? []).entries()) {
+    for (const [p, part] of mesh.primitives.entries()) {
+      const key = m + '/' + p,
+        group = rows.get(key);
+      const digest = part.extras?.ashfoxTrim;
+      if (!group) {
+        checkVoxel(digest === undefined);
+        continue;
+      }
+      rows.delete(key);
+      checkVoxel(typeof digest === 'string' && /^[0-9a-f]{64}$/.test(digest));
+      checkVoxel((part.mode ?? 4) === 4 && part.indices !== undefined);
+      const last = group[group.length - 1]!;
+      checkVoxel(last.start + last.count <= (doc?.accessors?.[part.indices!]?.count ?? 0));
+      const data = JSON.stringify(group.map((r) => [r.start, r.count, r.cells]));
+      yield { digest: digest!, data };
+    }
+  }
+  checkVoxel(!rows.size);
+}
+
 interface VoxelTileBounds {
   x: number;
   z: number;
@@ -33,8 +94,10 @@ function regionalVoxelSection(bytes: Uint8Array, layers: number, terrain: boolea
     new TextDecoder('utf8', { fatal: true }).decode(bytes.subarray(4, length + 4)),
   );
   checkVoxelTables(directory, layers);
-  if (!terrain)
+  if (!terrain) {
     checkVoxel(directory.size && voxelVector(directory.size) && directory.size.every((n) => n > 0));
+    checkVoxelTrim(directory);
+  } else checkVoxel(directory.trim === undefined);
   let pos = 4 + length;
   const data = directory.lengths.map((n) => {
     checkVoxel(Number.isSafeInteger(n) && n > 0 && pos + n <= bytes.length);
@@ -68,8 +131,12 @@ function regionalVoxelSection(bytes: Uint8Array, layers: number, terrain: boolea
     slice(palette);
     slice(grid);
   }
-  return { directory, slice, finish: () => checkVoxel(used.size === data.length) };
+  return {
+    directory,
+    slice,
+    finish: () => checkVoxel(used.size === data.length),
+  };
 }
 
-export { regionalVoxelSection, checkVoxel, voxelVector };
-export type { VoxelTileBounds };
+export { regionalVoxelSection, checkVoxel, voxelVector, voxelTrimProof };
+export type { VoxelTileBounds, VoxelTrim, VoxelDocument };

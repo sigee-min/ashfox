@@ -163,6 +163,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'regionalStream.ts',
   'voxel/runtime.ts',
   'voxel/program.ts',
+  'voxel/trim.ts',
   'voxel/arena.ts',
   'voxel/region.ts',
   'regionalGeometry.ts',

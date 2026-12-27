@@ -71,6 +71,26 @@ function voxelPalette(
   return { id, refs };
 }
 
+function voxelCarriers(d: RegionalVoxelDirectory) {
+  const pending = new Map<string, Set<number>>();
+  for (const row of d.trim ?? [])
+    for (const [x, y, z] of row.cells) {
+      const key = [x >> 4, y >> 4, z >> 4].join();
+      if (!pending.has(key)) pending.set(key, new Set());
+      pending.get(key)!.add((x & 15) + 16 * (z & 15) + 256 * (y & 15));
+    }
+  return {
+    check(abi: VoxelRecordAbi, at: readonly number[], occupied: number) {
+      if (!pending.size) return;
+      const key = at.join(),
+        words = voxelWords(abi, occupied, 128);
+      for (const j of pending.get(key) ?? []) checkVoxel(words[j >> 5]! & (1 << (j & 31)));
+      pending.delete(key);
+    },
+    finish: () => checkVoxel(!pending.size),
+  };
+}
+
 /** The envelope owns external references and bounds. Only Rust decodes the records. */
 function readVoxelRecords(
   abi: VoxelRecordAbi,
@@ -83,6 +103,7 @@ function readVoxelRecords(
   const { directory: d, slice } = section;
   const palettes = new Map<number, ReturnType<typeof voxelPalette>>();
   const checked = new Set<number>();
+  const carriers = voxelCarriers(d);
   const edge = (n: number) => Math.min(16, Math.max(0, n));
   // A ground section starts with the fixed world half-tick table.
   let first = tile ? -2 : -1;
@@ -104,7 +125,7 @@ function readVoxelRecords(
       if (checked.has(key)) continue;
       checked.add(key);
     }
-    voxelResult(
+    const occupied = voxelResult(
       voxelInput(abi, slice(grid)).grid(
         row.id,
         edge(dx),
@@ -115,7 +136,9 @@ function readVoxelRecords(
         edge(dz + (tile?.side ?? d.size![2])),
       ),
     );
+    carriers.check(abi, at, occupied);
   }
+  carriers.finish();
   return { ...section, palettes };
 }
 export { readVoxelRecords, voxelResult, voxelInput, voxelRange, voxelPlacement };

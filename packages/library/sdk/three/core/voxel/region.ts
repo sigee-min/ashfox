@@ -1,12 +1,19 @@
 import { checkVoxel, type VoxelTileBounds } from '../../../spec/regionalVoxels';
 import { readVoxelRecords, voxelPlacement } from '../../../spec/voxelRecords';
 import { VoxelRuntime, type VoxelGeneration, type VoxelPoint } from './runtime';
+import {
+  voxelTrims,
+  type VoxelModels,
+  type VoxelTrimPlacement,
+  type VoxelTrimSource,
+} from './trim';
 import { VoxelArena, type VoxelFace, type VoxelMount } from './arena';
 
 interface VoxelResident {
   bytes: Uint8Array;
   layers: number;
   tile?: VoxelTileBounds;
+  models?: VoxelModels;
   /** Transform slices from the owning leaf, one per occurrence of this archetype. */
   placements?: readonly DataView[];
 }
@@ -32,6 +39,7 @@ interface VoxelBrick {
   palette: number;
   terrain: boolean;
   panes: boolean;
+  trim?: VoxelTrimPlacement;
 }
 function voxelCatalog(
   section: VoxelSection,
@@ -81,6 +89,8 @@ function voxelBricks(
   input: VoxelResident,
   section: VoxelSection,
   bricks: VoxelBrick[],
+  arena: VoxelArena,
+  trim?: VoxelTrimSource,
 ) {
   const terrain = !!input.tile;
   const panes = section.directory.materials.some((m) => !!m.tint);
@@ -89,6 +99,7 @@ function voxelBricks(
   for (const transform of placements!) {
     const frame = voxelPlacement(runtime.abi, transform);
     checkVoxel((frame.id === 0n) === terrain);
+    const start = bricks.length;
     for (const { at, palette, grid, light } of section.directory.bricks)
       bricks.push({
         at,
@@ -101,6 +112,10 @@ function voxelBricks(
         terrain,
         panes,
       });
+    if (trim) {
+      bricks[start]!.trim = arena.trim(trim);
+      bricks[start]!.panes ||= trim.panes;
+    }
   }
   for (const p of section.directory.placements ?? [])
     voxelPlacement(runtime.abi, section.slice(p.transform));
@@ -137,6 +152,23 @@ function linkVoxelBlocks(runtime: VoxelRuntime, blocks: VoxelBlockRow[]) {
     );
   }
 }
+function linkVoxelAnchors(runtime: VoxelRuntime, arena: VoxelArena, bricks: VoxelBrick[]) {
+  for (let i = 0; i < bricks.length; i++) {
+    const { frame, section } = bricks[i]!;
+    const trim = bricks[i]!.trim;
+    if (trim)
+      for (const [id, row] of trim.source.rows.entries()) {
+        arena.carriers(trim, id);
+        for (const [x, y, z] of row.cells) checkVoxel(runtime.support({ tile: i, x, y, z }));
+      }
+    if (i && frame.id === bricks[i - 1]!.frame.id) continue;
+    for (const { cell, prop } of section.directory.anchors ?? []) {
+      arena.support(frame.id, prop);
+      runtime.support({ tile: i, x: cell[0]!, y: cell[1]!, z: cell[2]! });
+    }
+  }
+}
+
 // Equal logical names retain this order, then first palette occurrence and state.
 // Resident arrival order must never choose a different physical placement.
 function voxelSectionOrder({ bytes: a }: VoxelResident, { bytes: b }: VoxelResident) {
@@ -144,7 +176,7 @@ function voxelSectionOrder({ bytes: a }: VoxelResident, { bytes: b }: VoxelResid
   for (let i = 0; i < n; i++) if (a[i] !== b[i]) return a[i]! - b[i]!;
   return a.length - b.length;
 }
-function openVoxelRegion(
+async function openVoxelRegion(
   module: BufferSource,
   generation: VoxelGeneration,
   mount: VoxelMount,
@@ -167,7 +199,8 @@ function openVoxelRegion(
         faces.length,
       );
       voxelCatalog(section, faces, blocks, mapping);
-      voxelBricks(runtime, input, section, bricks);
+      const trim = input.tile ? undefined : await voxelTrims(section.directory, input.models!);
+      voxelBricks(runtime, input, section, bricks, arena, trim);
     }
     linkVoxelBlocks(runtime, blocks);
     bricks.sort((a, b) =>
@@ -189,14 +222,7 @@ function openVoxelRegion(
       arena.add(brick);
     }
     runtime.open();
-    for (let i = 0; i < bricks.length; i++) {
-      const { frame, section } = bricks[i]!;
-      if (i && frame.id === bricks[i - 1]!.frame.id) continue;
-      for (const { cell, prop } of section.directory.anchors ?? []) {
-        arena.support(frame.id, prop);
-        runtime.support({ tile: i, x: cell[0]!, y: cell[1]!, z: cell[2]! });
-      }
-    }
+    linkVoxelAnchors(runtime, arena, bricks);
     return { runtime, arena, bricks, blocks };
   } catch (error) {
     if (runtime) runtime.dispose();

@@ -1,16 +1,26 @@
 /** Compact quad vertex pulling is identical in depth, distance, ID, G-buffer and lit passes. */
 import * as THREE from 'three';
 import { threeAdapter } from '../adapter';
-import { getArrayCutout, patchArrayCutout } from '../arraySurface';
+import { getArraySurface, getArrayCutout, patchArrayCutout } from '../arraySurface';
 import { bindGbufferProgram } from '../postGbuffer';
 import { clusterIds } from '../post/motion';
 
 interface VoxelTables {
+  voxelCount: { value: number };
+  voxelTrim?: { value: THREE.DataTexture };
+  voxelHidden?: { value: Uint32Array };
   voxelRows: { value: THREE.DataTexture };
   voxelLight: { value: THREE.DataTexture };
 }
 const voxelDeclarations = `
 attribute uvec2 ashfoxQuad;
+uniform float voxelUvScale;
+#ifdef VOXEL_TRIM
+uniform highp sampler2D voxelTrim;
+uniform int voxelCount;
+uniform highp uvec4 voxelHidden[VOXEL_TRIM];
+vec4 voxelVertexData(int k) { return texelFetch(voxelTrim,ivec2(k&1023,k>>10),0); }
+#endif
 uniform highp usampler2D voxelRows;
 uniform highp sampler2D voxelLight;
 float voxelEndpoint(int rank){
@@ -21,7 +31,7 @@ vec3 voxelPoint(ivec3 p){
 }
 varying vec3 voxelLocal;
 flat varying vec3 voxelOutward;
-flat varying vec4 voxelTint;
+varying vec4 voxelTint;
 `;
 const voxelVertex = `
 uint qa=ashfoxQuad.x, qb=ashfoxQuad.y;
@@ -59,6 +69,8 @@ if((face.y&1u)!=0u){
 }
 vec4 tangent=vec4(tangentU,-1.);
 vec4 _pom_bounds=vec4(uv-st,uv-st+limits);
+uv/=voxelUvScale;
+_pom_bounds/=voxelUvScale;
 vec2 uv1=vec2(1.,0.);
 vec4 _sky_edge=vec4(1.,1.,0.,0.);
 vec4 _light_st=vec4(0.,0.,limits);
@@ -74,12 +86,27 @@ if(VOXEL_TERRAIN){
 }
 voxelTint=vec4(vec3(uvec3(face.z,face.z>>8u,face.z>>16u)&255u)/255.,1.);
 if((face.w>1u)!=VOXEL_PANE)position=vec3(0.);
+#ifdef VOXEL_TRIM
+if(gl_InstanceID>=voxelCount){
+  int k=((gl_InstanceID-voxelCount)*3+min(2,corner))*5;
+  vec4 pos=voxelVertexData(k),norm=voxelVertexData(k+1),stId=voxelVertexData(k+3);
+  int id=int(stId.z);
+  uint hidden=voxelHidden[id>>7][(id>>5)&3] & (1u<<uint(id&31));
+  position=(hidden!=0u||((stId.w>0.)!=VOXEL_PANE))?vec3(0.):pos.xyz;
+  normal=norm.xyz;
+  tangent=voxelVertexData(k+2);
+  ashfoxLayer=uint(pos.w);
+  uv=stId.xy;
+  _pom_bounds=voxelVertexData(k+4);
+  voxelTint=vec4(VOXEL_PANE?_pom_bounds.rgb:vec3(norm.w),0.);
+}
+#endif
 `;
 const voxelLighting = `
 uniform highp sampler2D voxelLight;
 varying vec3 voxelLocal;
 flat varying vec3 voxelOutward;
-flat varying vec4 voxelTint;
+varying vec4 voxelTint;
 float voxelVisibility(){
   vec3 n=voxelOutward;
   int axis=n.x!=0.?0:(n.y!=0.?1:2);
@@ -101,19 +128,24 @@ float voxelVisibility(){
 `;
 function bindVoxelProgram(mesh: THREE.Mesh, tables: VoxelTables, pane: boolean, terrain: boolean) {
   const material = mesh.material as THREE.Material;
-  const key = '|voxel:' + Number(pane) + Number(terrain);
+  const mask = (tables.voxelHidden?.value.length ?? 0) / 4;
+  const key = '|voxel:' + Number(pane) + Number(terrain) + ':' + mask;
+  const voxelUvScale = { value: getArraySurface(material)?.uvScale ?? 1 };
   const bridge = threeAdapter().materialHooks;
   function vertex(
     shader: Pick<THREE.WebGLProgramParametersWithUniforms, 'uniforms' | 'vertexShader'>,
   ) {
-    Object.assign(shader.uniforms, tables);
+    Object.assign(shader.uniforms, tables, { voxelUvScale });
     shader.vertexShader =
+      (mask ? '#define VOXEL_TRIM ' + mask + '\n' : '') +
       voxelDeclarations +
       shader.vertexShader.replace(
         /void main\s*\(\s*\)\s*\{/,
         (match) =>
           match +
-          voxelVertex.replace('VOXEL_PANE', String(pane)).replace('VOXEL_TERRAIN', String(terrain)),
+          voxelVertex
+            .replaceAll('VOXEL_PANE', String(pane))
+            .replace('VOXEL_TERRAIN', String(terrain)),
       );
   }
   function install(target: THREE.Material, shadow: boolean) {
@@ -132,7 +164,7 @@ function bindVoxelProgram(mesh: THREE.Mesh, tables: VoxelTables, pane: boolean, 
             '#include <color_fragment>',
             `
           #include <color_fragment>
-          diffuseColor.rgb*=voxelTint.rgb*${terrain ? '1.' : 'voxelVisibility()'};
+          diffuseColor.rgb*=voxelTint.rgb*${terrain ? '1.' : '(voxelTint.a==0.?1.:voxelVisibility())'};
         `,
           );
       },
@@ -151,7 +183,9 @@ function bindVoxelProgram(mesh: THREE.Mesh, tables: VoxelTables, pane: boolean, 
       depthPacking: THREE.RGBADepthPacking,
       alphaTest: material.alphaTest,
     });
-    mesh.customDistanceMaterial = new THREE.MeshDistanceMaterial({ alphaTest: material.alphaTest });
+    mesh.customDistanceMaterial = new THREE.MeshDistanceMaterial({
+      alphaTest: material.alphaTest,
+    });
     install(mesh.customDepthMaterial, true);
     install(mesh.customDistanceMaterial, true);
   }

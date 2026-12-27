@@ -109,6 +109,12 @@ const limits = async (published: string, root: string): Promise<void> => {
       },
     ],
     [
+      /bricks.bin has invalid bricks/,
+      fileOf('kit.hall', 'exterior.glb'),
+      '',
+      inGlb((_, p) => (p.extras = { ashfoxTrim: named(pack).sha256.slice(7) })),
+    ],
+    [
       /wall|level faces|without a top/,
       tile,
       'mesh',

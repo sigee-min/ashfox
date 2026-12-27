@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { VoxelTrimPlacement, type VoxelTrimSource } from './trim';
 import type { ClusterDraw } from '../regionalClusters';
 import { bindVoxelProgram, type VoxelTables } from './program';
 import type { VoxelPageSink, VoxelPoint } from './runtime';
@@ -13,6 +14,7 @@ interface VoxelDraw {
   frame: { x: number; y: number; z: number; yaw: number };
   terrain: boolean;
   panes: boolean;
+  trim?: VoxelTrimPlacement;
 }
 interface VoxelMount {
   renderer: THREE.WebGLRenderer;
@@ -48,7 +50,9 @@ function voxelWrite(
   first = 0,
 ) {
   const gl = renderer.getContext() as WebGL2RenderingContext;
-  const props = renderer.properties.get(tex) as { __webglTexture?: WebGLTexture };
+  const props = renderer.properties.get(tex) as {
+    __webglTexture?: WebGLTexture;
+  };
   if (!props.__webglTexture || gl.isContextLost()) return false;
   renderer.state.bindTexture(gl.TEXTURE_2D, props.__webglTexture);
   try {
@@ -79,7 +83,13 @@ class VoxelBank {
   fence: WebGLSync | null = null;
   rowsValid = false;
   lightValid = true;
-  constructor(renderer: THREE.WebGLRenderer, capacity: number, terrain: boolean) {
+  constructor(
+    renderer: THREE.WebGLRenderer,
+    capacity: number,
+    terrain: boolean,
+    readonly trim?: VoxelTrimPlacement,
+  ) {
+    capacity += trim?.source.triangles ?? 0;
     const gl = renderer.getContext() as WebGL2RenderingContext;
     const buffer = gl.createBuffer();
     if (!buffer) throw new Error('Voxel buffer unavailable');
@@ -106,6 +116,10 @@ class VoxelBank {
     this.geometry.setIndex([0, 1, 2, 0, 2, 3]);
     this.geometry.boundingBox = new THREE.Box3(new THREE.Vector3(), new THREE.Vector3(16, 16, 16));
     this.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(8, 8, 8), 8 * Math.sqrt(3));
+    if (trim) {
+      this.geometry.boundingBox.union(trim.source.bounds);
+      this.geometry.boundingBox.getBoundingSphere(this.geometry.boundingSphere);
+    }
     this.geometry.instanceCount = 0;
     this.rows = voxelTexture(renderer, true);
     this.light = voxelTexture(renderer, false, terrain ? Math.ceil((17 * 33 * 17 * 6) / 64) : 192);
@@ -136,9 +150,17 @@ class VoxelSlot {
   spare: VoxelBank;
   geometry = false;
   constructor(mount: VoxelMount, draw: VoxelDraw, capacity: number) {
-    this.live = new VoxelBank(mount.renderer, capacity, draw.terrain);
-    this.spare = new VoxelBank(mount.renderer, capacity, draw.terrain);
-    this.tables = { voxelRows: { value: this.live.rows }, voxelLight: { value: this.live.light } };
+    this.live = new VoxelBank(mount.renderer, capacity, draw.terrain, draw.trim);
+    this.spare = new VoxelBank(mount.renderer, capacity, draw.terrain, draw.trim);
+    this.tables = {
+      voxelCount: { value: 0 },
+      voxelRows: { value: this.live.rows },
+      voxelLight: { value: this.live.light },
+    };
+    if (draw.trim) {
+      this.tables.voxelTrim = { value: draw.trim.source.points };
+      this.tables.voxelHidden = { value: draw.trim.hidden };
+    }
     const { frame } = draw;
     const { yaw } = frame;
     const [x, y, z] = draw.at;
@@ -169,6 +191,8 @@ class VoxelSlot {
       this.spare.fence = old.fence;
       old.fence = null;
     }
+    this.tables.voxelCount.value =
+      this.live.geometry.instanceCount - (this.live.trim?.source.triangles ?? 0);
     this.tables.voxelRows.value = this.live.rows;
     this.tables.voxelLight.value = this.live.light;
     for (let i = 0; i < this.meshes.length; i++) {
@@ -196,7 +220,8 @@ class VoxelArena implements VoxelPageSink {
   private readonly draws: VoxelDraw[] = [];
   private readonly pending: VoxelSlot[] = [];
   private count = 0;
-  private readonly anchors: ReturnType<VoxelMount['anchor']>[] = [];
+  private readonly anchors: ((shown: boolean) => void)[] = [];
+  private readonly trims = new Set<VoxelTrimSource>();
   private readonly visibility: number[] = [];
   private bytes: Uint8Array = new Uint8Array(0);
   private disposed = false;
@@ -215,8 +240,28 @@ class VoxelArena implements VoxelPageSink {
     mount.renderer.domElement.addEventListener('webglcontextlost', this.invalidate);
   }
   support(placement: bigint, prop: number) {
-    this.anchors.push(this.mount.anchor(placement, prop));
+    const { spot, draws } = this.mount.anchor(placement, prop);
+    this.anchors.push((shown) => {
+      for (let j = 0; j < draws.length; j++) draws[j]!.place(spot, shown);
+    });
     this.visibility.push(0);
+  }
+  trim(source: VoxelTrimSource) {
+    const gl = this.gl;
+    if (
+      source.points.image.height > gl.getParameter(gl.MAX_TEXTURE_SIZE) ||
+      Math.ceil(source.rows.length / 128) > gl.getParameter(gl.MAX_VERTEX_UNIFORM_VECTORS) - 64
+    )
+      throw new Error('Voxel trim capacity exceeded');
+    this.trims.add(source);
+    return new VoxelTrimPlacement(source);
+  }
+  carriers(placement: VoxelTrimPlacement, id: number) {
+    const change = placement.carrier(id);
+    for (const _ of placement.source.rows[id]!.cells) {
+      this.anchors.push(change);
+      this.visibility.push(0);
+    }
   }
   add(draw: VoxelDraw) {
     this.draws.push(draw);
@@ -251,7 +296,7 @@ class VoxelArena implements VoxelPageSink {
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, memory, words / 4, count * 2);
         gl.bindBuffer(gl.ARRAY_BUFFER, null);
       }
-      bank.geometry.instanceCount = count;
+      bank.geometry.instanceCount = count + (bank.trim?.source.triangles ?? 0);
       this.uploaded += count * 8;
       if (!this.palette(bank, memory, fractions / 4, ranks, faces / 4, rows)) return false;
     }
@@ -345,8 +390,7 @@ class VoxelArena implements VoxelPageSink {
     for (let i = 0; i < this.count; i++) this.pending[i]!.publish(this.mount.root);
     for (let i = 0; i < this.visibility.length; i++) {
       if (!this.visibility[i]) continue;
-      const { spot, draws } = this.anchors[i]!;
-      for (let j = 0; j < draws.length; j++) draws[j]!.place(spot, this.visibility[i] === 1);
+      this.anchors[i]!(this.visibility[i] === 1);
     }
     this.count = 0;
     this.visibility.fill(0);
@@ -372,6 +416,8 @@ class VoxelArena implements VoxelPageSink {
     this.slots.length = 0;
     this.draws.length = 0;
     this.pending.length = 0;
+    for (const view of this.trims) view.points.dispose();
+    this.trims.clear();
     this.anchors.length = 0;
     this.visibility.length = 0;
     this.bytes = new Uint8Array(0);

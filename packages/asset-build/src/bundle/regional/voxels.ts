@@ -1,3 +1,4 @@
+import { parseGlbContainer } from '@ashfox/engine-core/exports/atlas';
 import { createHash } from 'node:crypto';
 import type {
   RegionalHeader,
@@ -15,6 +16,8 @@ import { BuildFailure } from '../contract';
 import {
   checkVoxel as check,
   voxelVector as vector,
+  voxelTrimProof,
+  type VoxelDocument,
   type VoxelTileBounds as Tile,
 } from '../../../../library/sdk/spec/regionalVoxels';
 
@@ -56,6 +59,13 @@ export function voxelGate(header: RegionalHeader, read: (path: string) => Uint8A
           Number.isInteger(d.originY),
       );
       d.anchors.forEach((a, i) => check(a.prop === i && vector(a.cell) && a.loss === 'detach'));
+      for (const role of ['exterior', 'interior'] as const) {
+        const entry = model.files.find((f) => f.role === role + '.glb');
+        const doc = entry && parseGlbContainer<VoxelDocument>(read(entry.path))?.gltf;
+        check(!entry || doc);
+        for (const { data, digest } of voxelTrimProof(d, role, doc))
+          check(createHash('sha256').update(data).digest('hex') === digest);
+      }
       origins.set(model.id, d.originY!);
       finish();
     });

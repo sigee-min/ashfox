@@ -255,9 +255,11 @@ export function regionalGeometry(arrays: RegionalArrays) {
   // A queued read holds only its transport bytes. At most one decoded file and its
   // packed result coexist per reader, irrespective of how many placements arrive.
   let tail = Promise.resolve();
-  const openVoxels: typeof openVoxelRegion = (...args) => {
+  const openVoxels: typeof openVoxelRegion = async (...args) => {
     life.signal.throwIfAborted();
-    const result = openVoxelRegion(...args);
+    const result = await openVoxelRegion(...args);
+    if (life.signal.aborted) result.runtime.dispose();
+    life.signal.throwIfAborted();
     result.runtime.retainUntil(life.signal);
     return result;
   };

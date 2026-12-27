@@ -70,7 +70,12 @@ pub extern "C" fn grid(index: usize, x: i32, y: i32, z: i32, a: i32, b: i32, c: 
         if !occupied {
             return Err(Error::Occupancy);
         }
-        Ok(0)
+        // Only the verified occupancy is needed for external support references.
+        s.summary.clear();
+        for &word in brick.occupancy() {
+            s.summary.extend([word as u32, (word >> 32) as u32]);
+        }
+        Ok(s.summary.as_ptr() as usize)
     })
 }
 
