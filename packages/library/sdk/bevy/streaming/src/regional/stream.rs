@@ -29,8 +29,8 @@ pub struct RegionalBudget {
     pub uploads: usize,
     /// Bytes uploaded in one step, checked before each tile.
     pub upload_bytes: u64,
-    /// Bytes of uploaded tiles and interiors. A refinement leaves a quarter of it free, so that
-    /// moving away never runs out of room. Nearby interiors take priority over refinements.
+    /// Bytes of uploaded tiles, arrays and interiors. While moving, refinements leave
+    /// a quarter free for the next cover. Nearby interiors take priority over refinements.
     pub resident_bytes: u64,
 }
 
@@ -47,7 +47,7 @@ pub struct RegionalStreamStats {
     pub ready_for_view: bool,
     /// The prospective view has its complete cover held.
     pub prepared: bool,
-    /// The resident budget cannot admit the requested cover.
+    /// The requested cover or refinement cannot fit. See `last_error` for the next tile and cost.
     pub budget_blocked: bool,
     /// Ordinary detail and any affordable advance coverage have settled.
     pub settled: bool,
@@ -136,7 +136,10 @@ pub struct RegionalStream {
     pub(crate) projected: bool,
     pub(crate) query_only: bool,
     pub(crate) apply: bool,
-    budget_blocked: bool,
+    blocked: Option<(TileKey, u128)>,
+    eye: Option<[i64; 2]>,
+    moving: bool,
+    pub(super) progressed: bool,
     margin: bool,
     target: HashSet<TileKey>,
     /// Every tile with a target below it.
@@ -145,9 +148,8 @@ pub struct RegionalStream {
     clock: u64,
     in_bytes: u64,
     loading: usize,
-    /// Uploaded tiles and held interiors share one account.
+    /// Uploaded tiles, texture arrays and held interiors share one account.
     resident: u64,
-    arrays: u64,
     /// A room can evict a hidden tile between steps.
     release: Vec<TileKey>,
     uploads: usize,
@@ -179,7 +181,10 @@ impl RegionalStream {
             projected: false,
             query_only: false,
             apply: false,
-            budget_blocked: false,
+            blocked: None,
+            eye: None,
+            moving: false,
+            progressed: false,
             margin: true,
             above: HashSet::new(),
             wanted: Vec::new(),
@@ -187,7 +192,6 @@ impl RegionalStream {
             in_bytes: 0,
             loading: 0,
             resident: 0,
-            arrays: 0,
             release: Vec::new(),
             uploads: 0,
             last_error: None,
@@ -236,6 +240,7 @@ impl RegionalStream {
         reach: u32,
         scale: impl Fn(&RegionalTileRecord) -> f64,
     ) {
+        self.moving = self.eye.replace(eye).is_some_and(|old| old != eye);
         self.roots = Self::select(
             &self.index,
             self.edits.as_ref(),
@@ -324,10 +329,15 @@ impl RegionalStream {
 
     #[cfg(feature = "render")]
     pub(crate) fn reserve_array(&mut self, bytes: u64) -> Result<(), String> {
-        if self.resident + self.arrays + bytes > self.budget.resident_bytes {
-            return Err("regional texture array exceeds GPU budget".into());
+        if bytes > self.budget.resident_bytes - self.resident {
+            return Err(format!(
+                "Regional texture array needs {} bytes, budget allows {} bytes",
+                u128::from(self.resident) + u128::from(bytes),
+                self.budget.resident_bytes
+            ));
         }
-        self.arrays += bytes;
+        self.resident += bytes;
+        self.progressed = true;
         Ok(())
     }
 
@@ -368,7 +378,7 @@ impl RegionalStream {
     }
 
     pub(crate) fn fits(&self, replacements: &HashMap<TileKey, super::tile::RegionalTile>) -> bool {
-        let mut total = u128::from(self.resident + self.arrays);
+        let mut total = u128::from(self.resident);
         for (key, tile) in replacements {
             match self.nodes.get(key).map(|n| n.phase) {
                 Some(Phase::Uploaded {
@@ -510,6 +520,15 @@ impl RegionalStream {
         }
     }
 
+    fn coarsen(&mut self, to: TileKey, step: &mut RegionalStep) {
+        for old in self.shown.clone() {
+            if self.ancestor(old, |up| up == to).is_some() {
+                self.set_shown(old, false, step);
+            }
+        }
+        self.set_shown(to, true, step);
+    }
+
     fn swap(&mut self, step: &mut RegionalStep) {
         if self.shown.is_empty() {
             let roots = self.wants();
@@ -522,6 +541,20 @@ impl RegionalStream {
         }
         let recovering = self.recovering();
         if self.preparation.is_some() && !recovering {
+            return;
+        }
+        // A changed minimum may need space occupied by stationary detail. Return
+        // one branch to its pinned cover before evicting its children next step.
+        if let Some((missing, _)) = self.blocked
+            && self.preparation.is_none()
+            && self
+                .ancestor(missing, |up| self.roots.contains(&up))
+                .is_none()
+            && let Some(root) = self.shown.iter().find_map(|&shown| {
+                self.ancestor(shown, |up| self.roots.contains(&up) && self.is_ready(up))
+            })
+        {
+            self.coarsen(root, step);
             return;
         }
         for key in self.uncovered() {
@@ -546,12 +579,7 @@ impl RegionalStream {
                 let Some(to) = up.filter(|&to| self.is_ready(to)) else {
                     continue;
                 };
-                for old in self.shown.clone() {
-                    if self.ancestor(old, |up| up == to).is_some() {
-                        self.set_shown(old, false, step);
-                    }
-                }
-                self.set_shown(to, true, step);
+                self.coarsen(to, step);
             }
         }
     }
@@ -605,8 +633,11 @@ impl RegionalStream {
             }
         }
         let ordinary = self.preparation.is_none() && !self.recovering();
-        let on_screen =
-            |key| ordinary && self.ancestor(key, |up| self.shown.contains(&up)).is_some();
+        let on_screen = |key| {
+            ordinary
+                && self.ancestor(key, |up| self.shown.contains(&up)).is_some()
+                && self.ancestor(key, |up| self.roots.contains(&up)).is_some()
+        };
         let mut order: Vec<_> = self.wanted.iter().map(|&k| (on_screen(k), k)).collect();
         order.sort_by_key(|&(refines, key)| {
             let set = parent(key);
@@ -646,12 +677,14 @@ impl RegionalStream {
     fn make_room(
         &mut self,
         bytes: u64,
-        refines: bool,
+        reserve: bool,
         keep: &HashSet<TileKey>,
         behind: &[(bool, TileKey)],
     ) -> bool {
-        let limit = self.budget.resident_bytes / 4 * if refines { 3 } else { 4 };
-        let limit = limit.min(self.budget.resident_bytes - self.arrays);
+        let mut limit = self.budget.resident_bytes;
+        if reserve {
+            limit -= limit / 4;
+        }
         if bytes > limit {
             return false;
         }
@@ -676,13 +709,12 @@ impl RegionalStream {
             if !flush && full {
                 break;
             }
-            if !self.make_room(resident, refines, keep, &order[at + 1..]) {
+            let reserve = refines && self.moving;
+            if !self.make_room(resident, reserve, keep, &order[at + 1..]) {
                 if refines && self.margin {
                     self.margin = false;
-                } else if !refines {
-                    self.budget_blocked = true;
-                    self.last_error =
-                        Some("The minimum regional cover exceeds the resident budget".into());
+                } else if !reserve {
+                    self.blocked = Some((key, u128::from(self.resident) + u128::from(resident)));
                 }
                 return;
             }
@@ -716,7 +748,7 @@ impl RegionalStream {
         rank: impl Fn(&RegionalTileRecord) -> R,
     ) -> RegionalStep {
         let mut step = RegionalStep::default();
-        self.budget_blocked = false;
+        self.blocked = None;
         if self.apply {
             if let Some(staged) = self.preparation.take()
                 && staged
@@ -771,7 +803,20 @@ impl RegionalStream {
             self.drop_tile(key);
         }
         self.upload(&keep, flush, &mut step);
+        self.moving = false;
         self.swap(&mut step);
+        // A pending swap may release its parent. Report only a stable obstruction.
+        if self.blocked.is_some()
+            && (!step.show.is_empty()
+                || self.wanted.iter().any(|k| {
+                    matches!(
+                        self.nodes.get(k).map(|n| n.phase),
+                        None | Some(Phase::Loading { .. } | Phase::Uploaded { ready: false, .. })
+                    )
+                }))
+        {
+            self.blocked = None;
+        }
         // The renderer's source dispatches the next queued read on completion, within
         // both limits. Queue the first cover by bytes so it need not wait for another frame.
         let queue_entry = flush && self.shown.is_empty() && !self.entry.is_empty();
@@ -819,6 +864,7 @@ impl RegionalStream {
         self.in_bytes -= bytes;
         match result {
             Ok(resident) => {
+                self.progressed = true;
                 node.failures = 0;
                 node.phase = Phase::Loaded { resident };
             }
@@ -837,6 +883,7 @@ impl RegionalStream {
     pub fn ready(&mut self, key: TileKey) {
         if let Some(Phase::Uploaded { ready, .. }) = self.nodes.get_mut(&key).map(|n| &mut n.phase)
         {
+            self.progressed |= !*ready;
             *ready = true;
         }
     }
@@ -887,24 +934,26 @@ impl RegionalStream {
                 && self.ring.iter().all(|k| self.shown.contains(k))
                 && over == 0
                 && failed == 0
-                && !self.budget_blocked,
+                && self.blocked.is_none(),
             prepared: self
                 .preparation
                 .as_ref()
                 .is_some_and(|keys| keys.iter().all(|&k| self.is_ready(k))),
-            budget_blocked: self.budget_blocked,
+            budget_blocked: self.blocked.is_some(),
             settled: self.shown.len() == self.target.len()
                 && self.shown.iter().all(|key| self.target.contains(key)),
             shown: self.shown.len(),
             ready: self.nodes.values().filter(ready).count(),
             loading: self.loading,
             failed,
-            last_error: self.last_error.clone(),
+            last_error: self.blocked.map(|(key, needed)| format!(
+                "Regional tile {key:?} needs {needed} bytes resident, budget allows {} bytes", self.budget.resident_bytes
+            )).or_else(|| self.last_error.clone()),
             request_bytes: self.in_bytes,
             dependencies: 0,
             staging_bytes: 0,
             dependency_bytes: 0,
-            resident_bytes: self.resident + self.arrays,
+            resident_bytes: self.resident,
             uploads: self.uploads,
         }
     }
