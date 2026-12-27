@@ -37,3 +37,9 @@ export {
   compileBlockPlacement,
   type EditablePlacement,
 } from '../export/targets/gltf/world/regional/edits';
+export {
+  compileBlockEdits,
+  type BlockTileSource,
+  type BlockStateSnapshot,
+  type BlockReduction,
+} from '../export/targets/gltf/world/regional/blockTiles';

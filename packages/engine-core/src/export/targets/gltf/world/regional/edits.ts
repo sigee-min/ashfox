@@ -28,6 +28,8 @@ import type { RegionalSurfaces } from './types';
 export interface EditablePlacement {
   readonly header: RegionalHeader;
   readonly placement: RegionalPlacement;
+  /** One unpublished slot in the in-memory archetype table. */
+  readonly slot: number;
   readonly source: Extract<CompiledObject, { kind: 'structure' }>;
   readonly records: RegionalSurfaces['records'];
   readonly layersFor: ReturnType<typeof archetypeArray>['layersFor'];
@@ -100,6 +102,7 @@ export async function compileBlockPlacement(input: EditablePlacement, command: B
     commandId: command.commandId,
     placement: p.id,
     source: p.archetype,
+    slot: input.slot,
     design,
     files,
   };

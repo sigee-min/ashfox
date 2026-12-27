@@ -126,7 +126,7 @@ interface Shading {
 }
 
 /** A voxel below zero leaves what was there; 0 carves it and above 0 fills it. */
-const digOf = (grid: StructureShapeGrid): Int16Array => {
+export const digOf = (grid: StructureShapeGrid): Int16Array => {
   const [width, , depth] = grid.size;
   const originY = grid.originY ?? 0;
   return Int16Array.from({ length: width * depth }, (_, column) => {

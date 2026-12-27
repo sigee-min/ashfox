@@ -28,6 +28,7 @@ export interface BlockPlacement {
   readonly ticket: RegionalRevision;
   readonly commandId: string;
   readonly source: number;
+  readonly slot: number;
   readonly placement: string;
   readonly design: RegionalArchetype;
   readonly files: readonly Uint8Array[];

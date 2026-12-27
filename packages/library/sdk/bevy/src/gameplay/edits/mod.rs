@@ -46,6 +46,8 @@ pub struct BlockPlacement {
     pub command_id: String,
     /// Immutable base archetype.
     pub source: usize,
+    /// Staged in-memory archetype slot.
+    pub slot: usize,
     /// Instance ID.
     pub placement: String,
     /// Replacement geometry and rooms.
