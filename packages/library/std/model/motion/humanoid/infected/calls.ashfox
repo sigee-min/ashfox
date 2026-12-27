@@ -1,0 +1,237 @@
+ashfox 1
+module calls {
+  import "std/model/rig/biped" as biped;
+
+  export motion expel : biped.BipedRig {
+    purpose = action;
+    duration = 1.166667s;
+    fps = 30;
+    loop = once;
+    rest_relative = true;
+    pose ready {
+      pelvis.position = (0, 0, 0);
+      pelvis.rotation = (0, 0, 0);
+      spine.rotation = (-6.8deg, 0, 1.2deg);
+      chest.rotation = (-10.2deg, 0, 1.8deg);
+      neck.rotation = (5.44deg, 0, 0);
+      head.rotation = (9deg, 0, 8deg);
+      left_arm.rotation = (43deg, 0, -23deg);
+      left_forearm.rotation = (37deg, 0, 0);
+      right_arm.rotation = (58deg, 0, 22deg);
+      right_forearm.rotation = (25deg, 0, 0);
+    }
+    pose clutch {
+      pelvis.position = (-0.4u, -2u, 1u);
+      pelvis.rotation = (0, -8deg, 0);
+      spine.rotation = (-15.2deg, -4.8deg, 2.8deg);
+      chest.rotation = (-22.8deg, -7.2deg, 4.2deg);
+      neck.rotation = (12.16deg, 0, 0);
+      head.rotation = (-8deg, 6deg, 12deg);
+      left_arm.rotation = (21deg, 0, 9deg);
+      left_forearm.rotation = (101deg, 0, 0);
+      right_arm.rotation = (27deg, 0, -12deg);
+      right_forearm.rotation = (105deg, 0, 0);
+    }
+    pose inflate {
+      pelvis.position = (0.3u, -1u, 1u);
+      pelvis.rotation = (0, 7deg, 0);
+      spine.rotation = (8.4deg, -3.2deg, -2.4deg);
+      chest.rotation = (12.6deg, -4.8deg, -3.6deg);
+      neck.rotation = (-6.72deg, 0, 0);
+      head.rotation = (23deg, 4deg, -11deg);
+      left_arm.rotation = (37deg, 0, -52deg);
+      left_forearm.rotation = (48deg, 0, 0);
+      right_arm.rotation = (17deg, 0, 44deg);
+      right_forearm.rotation = (58deg, 0, 0);
+    }
+    pose pitch {
+      pelvis.position = (0, -2u, -2u);
+      pelvis.rotation = (0, 2deg, 0);
+      spine.rotation = (-5.2deg, -1.6deg, 0.4deg);
+      chest.rotation = (-7.8deg, -2.4deg, 0.6deg);
+      neck.rotation = (4.16deg, 0, 0);
+      head.rotation = (25deg, 2deg, -11deg);
+      left_arm.rotation = (10deg, 0, -71deg);
+      left_forearm.rotation = (39deg, 0, 0);
+      right_arm.rotation = (2deg, 0, 64deg);
+      right_forearm.rotation = (33deg, 0, 0);
+    }
+    pose spit {
+      pelvis.position = (0, -2u, -3u);
+      pelvis.rotation = (0, 0, 0);
+      spine.rotation = (-18deg, 0, 0);
+      chest.rotation = (-27deg, 0, 0);
+      neck.rotation = (14.4deg, 0, 0);
+      head.rotation = (25deg, 0, 0);
+      left_arm.rotation = (-21deg, 0, -59deg);
+      left_forearm.rotation = (19deg, 0, 0);
+      right_arm.rotation = (-27deg, 0, 53deg);
+      right_forearm.rotation = (21deg, 0, 0);
+    }
+    pose gag {
+      pelvis.position = (0, -3u, -1u);
+      pelvis.rotation = (0, 8deg, 0);
+      spine.rotation = (-20.4deg, 1.2deg, 2deg);
+      chest.rotation = (-30.6deg, 1.8deg, 3deg);
+      neck.rotation = (16.32deg, 0, 0);
+      head.rotation = (-10deg, -1.5deg, 9deg);
+      left_arm.rotation = (26deg, 0, -24deg);
+      left_forearm.rotation = (37deg, 0, 0);
+      right_arm.rotation = (34deg, 0, 35deg);
+      right_forearm.rotation = (15deg, 0, 0);
+    }
+    pose wipe {
+      pelvis.position = (0.5u, -1u, 0);
+      pelvis.rotation = (0, 4deg, 0);
+      spine.rotation = (-7.2deg, 2.8deg, 2.4deg);
+      chest.rotation = (-10.8deg, 4.2deg, 3.6deg);
+      neck.rotation = (5.76deg, 0, 0);
+      head.rotation = (9deg, -3.5deg, 12deg);
+      left_arm.rotation = (21deg, 0, -32deg);
+      left_forearm.rotation = (23deg, 0, 0);
+      right_arm.rotation = (64deg, 0, -11deg);
+      right_forearm.rotation = (102deg, 0, 0);
+    }
+    layer body : override {
+      mask = [pelvis, spine, chest, neck, head, left_arm, left_forearm, right_arm, right_forearm];
+      at 0s pose ready linear;
+      at 0.166667s pose clutch linear;
+      at 0.366667s pose inflate linear;
+      at 0.433333s pose pitch linear;
+      at 0.5s pose spit linear;
+      at 0.566667s pose spit linear;
+      at 0.7s pose gag linear;
+      at 0.9s pose wipe linear;
+      at 1.166667s pose ready linear;
+    }
+    cue 0.5s event "spit" at head as projectile_release;
+    cue 0.866666s..1.133333s event "recover" as cancel_window;
+    ik leg_l { foot_lock = 0s..1.166667s; }
+    ik leg_r { foot_lock = 0s..1.166667s; }
+    cue 0.166666s sound "zombie_groan" at head;
+    cue 0.5s sound "throw_whoosh" at head;
+    expression face { at 0s = angry; }
+  }
+
+  export motion scream : biped.BipedRig {
+    purpose = action;
+    duration = 1.4s;
+    fps = 30;
+    loop = once;
+    rest_relative = true;
+    pose ready {
+      pelvis.position = (0, 0, 0);
+      pelvis.rotation = (0, 0, 0);
+      spine.rotation = (-6.8deg, 0, 1.2deg);
+      chest.rotation = (-10.2deg, 0, 1.8deg);
+      neck.rotation = (5.44deg, 0, 0);
+      head.rotation = (9deg, 0, 8deg);
+      left_arm.rotation = (43deg, 0, -23deg);
+      left_forearm.rotation = (37deg, 0, 0);
+      right_arm.rotation = (58deg, 0, 22deg);
+      right_forearm.rotation = (25deg, 0, 0);
+    }
+    pose gather {
+      pelvis.position = (0.5u, -2u, 1u);
+      pelvis.rotation = (0, 12deg, 0);
+      spine.rotation = (-11.2deg, 3.6deg, 4.4deg);
+      chest.rotation = (-16.8deg, 5.4deg, 6.6deg);
+      neck.rotation = (8.96deg, 0, 0);
+      head.rotation = (3deg, -4.5deg, 9deg);
+      left_arm.rotation = (39deg, 0, -26deg);
+      left_forearm.rotation = (82deg, 0, 0);
+      right_arm.rotation = (71deg, 0, 15deg);
+      right_forearm.rotation = (62deg, 0, 0);
+    }
+    pose hush {
+      pelvis.position = (0, -4u, 0);
+      pelvis.rotation = (0, -3deg, 0);
+      spine.rotation = (-18.8deg, 1.2deg, 0);
+      chest.rotation = (-28.2deg, 1.8deg, 0);
+      neck.rotation = (15.04deg, 0, 0);
+      head.rotation = (-17deg, -1.5deg, 0);
+      left_arm.rotation = (91deg, 0, -9deg);
+      left_forearm.rotation = (92deg, 0, 0);
+      right_arm.rotation = (93deg, 0, 8deg);
+      right_forearm.rotation = (89deg, 0, 0);
+    }
+    pose surge {
+      pelvis.position = (0, -0.9u, -1u);
+      pelvis.rotation = (0, 0, 0);
+      spine.rotation = (-2.8deg, 0, 0);
+      chest.rotation = (-4.2deg, 0, 0);
+      neck.rotation = (2.24deg, 0, 0);
+      head.rotation = (8deg, 0, 0);
+      left_arm.rotation = (108deg, 0, -41deg);
+      left_forearm.rotation = (65deg, 0, 0);
+      right_arm.rotation = (99deg, 0, 38deg);
+      right_forearm.rotation = (69deg, 0, 0);
+    }
+    pose cry {
+      pelvis.position = (0, -0.3u, 0);
+      pelvis.rotation = (0, 0, 0);
+      spine.rotation = (8.4deg, 0, 0);
+      chest.rotation = (12.6deg, 0, 0);
+      neck.rotation = (-6.72deg, 0, 0);
+      head.rotation = (24deg, 0, 0);
+      left_arm.rotation = (149deg, 0, -81deg);
+      left_forearm.rotation = (12deg, 0, 0);
+      right_arm.rotation = (155deg, 0, 74deg);
+      right_forearm.rotation = (17deg, 0, 0);
+    }
+    pose ring {
+      pelvis.position = (0, -1u, 1u);
+      pelvis.rotation = (0, 4deg, 0);
+      spine.rotation = (6.8deg, 3.6deg, -2.4deg);
+      chest.rotation = (10.2deg, 5.4deg, -3.6deg);
+      neck.rotation = (-5.44deg, 0, 0);
+      head.rotation = (21deg, -4.5deg, -5deg);
+      left_arm.rotation = (131deg, 0, -94deg);
+      left_forearm.rotation = (17deg, 0, 0);
+      right_arm.rotation = (143deg, 0, 82deg);
+      right_forearm.rotation = (21deg, 0, 0);
+    }
+    pose echo {
+      pelvis.position = (0, -1u, 1u);
+      pelvis.rotation = (0, -6deg, 0);
+      spine.rotation = (5.2deg, -4.8deg, 3.2deg);
+      chest.rotation = (7.8deg, -7.2deg, 4.8deg);
+      neck.rotation = (-4.16deg, 0, 0);
+      head.rotation = (25deg, 6deg, 6deg);
+      left_arm.rotation = (109deg, 0, -107deg);
+      left_forearm.rotation = (12deg, 0, 0);
+      right_arm.rotation = (98deg, 0, 105deg);
+      right_forearm.rotation = (17deg, 0, 0);
+    }
+    pose spent {
+      pelvis.position = (-0.5u, -3u, -1u);
+      pelvis.rotation = (0, -8deg, 0);
+      spine.rotation = (-14deg, -2deg, 3.2deg);
+      chest.rotation = (-21deg, -3deg, 4.8deg);
+      neck.rotation = (11.2deg, 0, 0);
+      head.rotation = (-7deg, 2.5deg, 18deg);
+      left_arm.rotation = (14deg, 0, -44deg);
+      left_forearm.rotation = (23deg, 0, 0);
+      right_arm.rotation = (9deg, 0, 37deg);
+      right_forearm.rotation = (28deg, 0, 0);
+    }
+    layer body : override {
+      mask = [pelvis, spine, chest, neck, head, left_arm, left_forearm, right_arm, right_forearm];
+      at 0s pose ready linear;
+      at 0.2s pose gather linear;
+      at 0.366667s pose hush linear;
+      at 0.466667s pose surge linear;
+      at 0.533333s pose cry linear;
+      at 0.7s pose ring linear;
+      at 0.866667s pose echo linear;
+      at 1.033333s pose spent linear;
+      at 1.4s pose ready linear;
+    }
+    cue 0.533333s..0.866666s event "alarm" at head as hit_window;
+    cue 1.066666s..1.366666s event "recover" as cancel_window;
+    ik leg_l { foot_lock = 0s..1.4s; }
+    ik leg_r { foot_lock = 0s..1.4s; }
+    cue 0.533333s sound "zombie_roar" at head;
+    expression face { at 0s = angry; }
+  }
+}

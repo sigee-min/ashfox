@@ -279,6 +279,71 @@ Y by the placement facing) and reads `navigation` for entry cells and floor
 levels. Do not
 replace them with one footprint box: that seals doors and interiors.
 
+## Build a mixed infected pack
+
+Use `ashfox library std eject asset/folk/infected/drifter` and repeat for `clutcher`, `breacher` and `lurker`. Include the ejected models as entries in the game pack above. Use the file stems as asset IDs. For a smaller pack keep just the bindings you need in each model’s `motions` list. All four use BipedRig with empty hands.
+
+With a Three.js runtime and world, step the following example manually. The host supplies a stable 32-bit seed per spawn. The high three bits after multiplication give shamble, skulk, sprint and crawl weights of 3, 2, 2 and 1. Seeds 2, 4, 3 and 8 pick those four gaits in order. Stagger spawn times within each gait. In a live game let the runtime own the clock and resolve collision inside `consume`. Keep the previous facing until the displacement has been applied.
+
+```js
+function gait(seed) {
+  const slot = Math.imul(seed, 0x9e3779b1) >>> 29;
+  return slot < 3 ? 'shamble' : slot < 5 ? 'skulk' : slot < 7 ? 'sprint_frenzy' : 'crawl';
+}
+
+async function spawnInfected(id, seed, x) {
+  const actor = await runtime.spawn(id, { world });
+  actor.root.position.x = x;
+  const active = new Set();
+  actor.onCue('*', ({ name, cue }) => {
+    if (cue.edge === 'open') active.add(name);
+    if (cue.edge === 'close') active.delete(name);
+    console.log(seed, name, cue.edge);
+  });
+  function start(action, base) {
+    actor.stop();
+    active.clear();
+    const opts = { transitionDuration: 0 };
+    if (base) actor.play(base, { ...opts, layer: 'base' });
+    const moves = ['shamble', 'skulk', 'sprint_frenzy', 'crawl', 'charge', 'pounce', 'knockback'];
+    const travel = moves.includes(action)
+      ? { mode: 'extract', consume: ({ translation }) => {
+          actor.root.position.add(new THREE.Vector3(...translation).applyQuaternion(actor.root.quaternion));
+        } }
+      : undefined;
+    actor.play(action, { ...opts, layer: base ? 'upper' : 'full', travel });
+  }
+  if (id === 'drifter') start(gait(seed));
+  return { actor, start, active };
+}
+
+const crowd = await Promise.all([2, 4, 3, 8].map((seed, i) => spawnInfected('drifter', seed, 2 * i)));
+const claw = await spawnInfected('clutcher', 11, -2);
+claw.start('swipe_right', 'cut_pivot');
+const caller = await spawnInfected('breacher', 12, -4);
+caller.start('expel');
+for (let i = 0; i < 36; i++) {
+  for (const { actor } of [...crowd, claw, caller]) actor.update(1 / 30);
+}
+```
+
+At 30 fps expect one `rake` opening at frame 9, its close at 11 and one `spit` at 15. The host tests contact once per target during an open interval and creates a projectile only on `spit`. Read the table in local frames with exclusive ends. Start full-body clips alone. Queue changes until cue delivery finishes. Wait for completion or an open `recover` window before returning to movement. Forced stops such as stun or collision discard remaining travel and future cues. Clear outstanding contacts on interruption. Play `barricade_hit` only on a confirmed bash. Include the movement sounds from `std/sound` in your workspace for audible steps, swings and cries.
+
+| Model and host input | Expected response | Crowd playback |
+| --- | --- | --- |
+| Drifter approaching on level ground | Loop `shamble`, `skulk` or `sprint_frenzy` over 45, 32 or 17 frames with two steps per cycle. Switch at a plant. | BAT |
+| Drifter entering a low passage | `crawl` travels 0.5 m in 36 frames. `left_support` holds the left hand and right foot for the first half, then `right_support` holds the other diagonal. | BAT on level ground |
+| Clutcher in reach | Pair `swipe_right` with `cut_pivot`, `swipe_left` with `return_pivot` or `bite` with `lunge` as above. Check `rake` 9–11, `hook` 8–10 or `snap` 10–14. | Individual pairs |
+| Clutcher at a barrier | Play `barricade_bash` over `cleave_plant`. It opens `bash` at 15 and closes at 17. Replay for another swing. | Individual |
+| Clutcher taking damage | Play `hit_head`, `hit_arm` or `hit_torso` on upper over `walk` on base. Expect `flinch`. Use `stagger` for a heavy hit. After `knockdown` expect `ground`, then start `getup` in its window and resume after `plant`. | Individual hits. BAT for walk, stagger, knockdown and getup separately |
+| Breacher preparing a leap | Hold `pounce_ready` at frame 13 or leave during `abort`. Start `pounce` from the hold. Extract 2 m, check `pounce_hit` 15–19 and land on `ground` at 18. Stopping at 12 gives 1.2 m and no hit. | BAT for the wind-up. Individual leap |
+| Breacher rushing or repelled | `charge` requests 1.5 m with `ram` 11–18. On a wall reject travel, stop and start `stagger`. For a shove play `knockback` for 0.75 m backward and expect `ground` at 9. | Individual |
+| Breacher at range | `expel` releases once. `scream` opens `alarm` 16–26 for a single area check. | Individual |
+| Terminal hit | On clutcher choose `death_front` or `death_back`. On breacher use `death_side` with `ground` at 16. Hold the final pose until removal. | BAT |
+| Compact lurker | Use the same rules for `walk`, `skulk`, `sprint_frenzy`, `hit_head` and `death_back`. | BAT except the layered hit |
+
+BAT means a bone animation texture can supply the pose independently. The host still tracks phase, travel and events. Switch to an individual actor for uneven supports, targeting or equipment. Keep the crawl on the supplied proportions. For Bevy, spawn a `WorldAssetRoot` with `animation::gltf::ActorScene` and `AshfoxLookSceneRoot { key }`. Use its `AshfoxAnimationActor` for individual playback. This keeps terminal poses and the crouched wind-up until the host changes the action. The fixed gameplay manager used by `spawn_gltf_instance` cancels completed full-body clips, so it cannot maintain these holds. Use the same action IDs and layers, enable `extract_travel` for the moving actions and drain `take_travel()` once per update.
+
 ## Runtime budgets and LOD tiers
 
 Exported GLB assets target strict runtime budgets across draw calls, triangles,

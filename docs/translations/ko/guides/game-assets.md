@@ -137,6 +137,71 @@ Bevy에서는 client 기능과 `AshfoxAssetsPlugin`을 켜고 `asset_server.load
 
 구조물 `.structure.json`의 `colliders`가 그 구조물의 충돌체입니다. 블록 단위 로컬 축 정렬 상자(x·z는 바닥 면적 중심, y는 패드에서 위로)이며 블록 모양별로 만들어집니다. 계단은 한 칸 높이가 `0.5` 블록 이하인 디딤판, 반 블록은 반 높이, 울타리와 담은 `1.5` 블록 높이이고, 문·사다리·카펫·횃불·랜턴·화분·덩굴은 충돌체가 없습니다. 런타임은 배치 변환(패드로 이동한 뒤 배치 방향만큼 Y축 회전)을 적용해 배치하고, 입구 칸과 층 높이는 `navigation`에서 읽습니다. 바닥 면적 상자 하나로 대체하지 마세요. 문과 실내가 막힙니다.
 
+## 다양한 감염체로 게임 팩 구성하기
+
+`ashfox library std eject asset/folk/infected/drifter`를 실행합니다. `clutcher`, `breacher`, `lurker`도 같은 방식으로 꺼냅니다. 꺼낸 모델을 위에서 설정한 게임 팩의 항목으로 등록하고 확장자를 뺀 파일 이름을 에셋 ID로 씁니다. 팩을 줄이려면 모델의 `motions` 목록에 필요한 바인딩만 남깁니다. 네 모델 모두 BipedRig를 쓰며 양손이 비어 있어야 합니다.
+
+다음 예제는 Three.js 런타임과 월드에서 시간을 직접 진행합니다. 호스트는 개체마다 고정된 32비트 시드를 제공합니다. 곱셈 결과의 상위 세 비트로 비틀걷기, 몸을 낮춘 걸음, 전력 질주, 기어가기의 가중치를 각각 3, 2, 2, 1로 정합니다. 시드 2, 4, 3, 8은 이 순서대로 네 걸음을 선택합니다. 같은 걸음을 쓰는 개체는 등장 시점을 엇갈리게 합니다. 실제 게임에서는 런타임이 시간을 진행하게 하고 `consume` 안에서 충돌을 처리합니다. 변위를 적용할 때까지 이전 방향을 유지합니다.
+
+```js
+function gait(seed) {
+  const slot = Math.imul(seed, 0x9e3779b1) >>> 29;
+  return slot < 3 ? 'shamble' : slot < 5 ? 'skulk' : slot < 7 ? 'sprint_frenzy' : 'crawl';
+}
+
+async function spawnInfected(id, seed, x) {
+  const actor = await runtime.spawn(id, { world });
+  actor.root.position.x = x;
+  const active = new Set();
+  actor.onCue('*', ({ name, cue }) => {
+    if (cue.edge === 'open') active.add(name);
+    if (cue.edge === 'close') active.delete(name);
+    console.log(seed, name, cue.edge);
+  });
+  function start(action, base) {
+    actor.stop();
+    active.clear();
+    const opts = { transitionDuration: 0 };
+    if (base) actor.play(base, { ...opts, layer: 'base' });
+    const moves = ['shamble', 'skulk', 'sprint_frenzy', 'crawl', 'charge', 'pounce', 'knockback'];
+    const travel = moves.includes(action)
+      ? { mode: 'extract', consume: ({ translation }) => {
+          actor.root.position.add(new THREE.Vector3(...translation).applyQuaternion(actor.root.quaternion));
+        } }
+      : undefined;
+    actor.play(action, { ...opts, layer: base ? 'upper' : 'full', travel });
+  }
+  if (id === 'drifter') start(gait(seed));
+  return { actor, start, active };
+}
+
+const crowd = await Promise.all([2, 4, 3, 8].map((seed, i) => spawnInfected('drifter', seed, 2 * i)));
+const claw = await spawnInfected('clutcher', 11, -2);
+claw.start('swipe_right', 'cut_pivot');
+const caller = await spawnInfected('breacher', 12, -4);
+caller.start('expel');
+for (let i = 0; i < 36; i++) {
+  for (const { actor } of [...crowd, claw, caller]) actor.update(1 / 30);
+}
+```
+
+초당 30프레임 기준으로 9프레임에 `rake`가 한 번 열리고 11프레임에 닫힙니다. 15프레임에 `spit`이 한 번 발생합니다. 호스트는 구간이 열린 동안 대상마다 한 번씩 접촉을 판정하고 `spit`에서만 투사체를 생성합니다. 표의 프레임은 각 클립의 시작을 기준으로 하며 끝 프레임은 제외합니다. 전신 클립은 단독으로 시작합니다. 큐 전달이 끝난 뒤에 전환을 처리합니다. 클립이 끝나거나 `recover`가 열리면 이동으로 돌아갑니다. 기절이나 충돌로 강제 중단하면 남은 이동과 이후 큐를 버리고 진행 중인 접촉을 지웁니다. 실제로 바리케이드를 친 경우에만 `barricade_hit`을 재생합니다. 발소리, 휘두르는 소리, 울음소리를 들으려면 워크스페이스에 `std/sound`의 동작 소리를 포함합니다.
+
+| 모델과 호스트 입력 | 예상 반응 | 군중 재생 |
+| --- | --- | --- |
+| 평지를 따라 접근하는 drifter | `shamble`, `skulk`, `sprint_frenzy`를 각각 45, 32, 17프레임 주기로 반복합니다. 주기마다 두 번 발을 딛습니다. 발이 닿을 때 전환합니다. | BAT |
+| 낮은 통로에 진입하는 drifter | `crawl`은 36프레임 동안 0.5m 이동합니다. 전반에는 `left_support`에서 왼손과 오른발로, 후반에는 `right_support`에서 반대쪽 손발로 지탱합니다. | 평지에서 BAT |
+| 대상이 사정거리에 들어온 clutcher | 예제처럼 `swipe_right`와 `cut_pivot`, `swipe_left`와 `return_pivot`, `bite`와 `lunge`를 짝지어 재생합니다. `rake` 9–11, `hook` 8–10, `snap` 10–14에서 판정합니다. | 개별 조합 |
+| 장애물 앞의 clutcher | `cleave_plant` 위에 `barricade_bash`를 재생합니다. `bash`가 15에 열리고 17에 닫힙니다. 다시 치려면 재생을 반복합니다. | 개별 |
+| 피격된 clutcher | 기본 레이어의 `walk` 위에 상체 레이어로 `hit_head`, `hit_arm`, `hit_torso` 중 하나를 재생하면 `flinch`가 발생합니다. 강한 타격에는 `stagger`를 씁니다. `knockdown` 후 `ground`가 발생하면 허용 구간에 `getup`을 시작하고 `plant` 뒤에 이동을 재개합니다. | 피격은 개별. 걷기, 비틀거림, 넘어짐, 일어나기는 각각 BAT |
+| 도약을 준비하는 breacher | `pounce_ready`를 13프레임에서 유지하거나 `abort` 중에 취소합니다. 유지 자세에서 `pounce`를 시작합니다. 2m를 추출하고 15–19에 `pounce_hit`을 판정하며 18에 `ground`로 착지합니다. 12에서 중단하면 1.2m 이동하고 타격은 없습니다. | 준비는 BAT, 도약은 개별 |
+| 돌진하거나 밀려나는 breacher | `charge`는 1.5m를 요청하며 11–18에 `ram`이 열립니다. 벽에 막히면 이동을 거부하고 중단한 뒤 `stagger`를 시작합니다. 밀리면 `knockback`으로 0.75m 후퇴하며 9에 `ground`가 발생합니다. | 개별 |
+| 멀리 있는 breacher | `expel`은 한 번 발사합니다. `scream`은 16–26에 `alarm`을 열어 한 번 범위를 판정합니다. | 개별 |
+| 치명타 | clutcher에는 `death_front`나 `death_back`을 씁니다. breacher에는 16에 `ground`가 발생하는 `death_side`를 씁니다. 제거할 때까지 마지막 자세를 유지합니다. | BAT |
+| 작은 체형의 lurker | `walk`, `skulk`, `sprint_frenzy`, `hit_head`, `death_back`에 같은 규칙을 적용합니다. | 레이어 피격 외에는 BAT |
+
+BAT는 본 애니메이션 텍스처만으로 자세를 재생할 수 있다는 뜻입니다. 위상, 이동, 이벤트는 여전히 호스트가 추적합니다. 지면이 고르지 않거나 조준이나 장비 처리가 필요할 때는 개별 개체로 전환합니다. 기어가기는 제공된 신체 비율을 유지합니다. Bevy에서는 `animation::gltf::ActorScene`, `AshfoxLookSceneRoot { key }`와 함께 `WorldAssetRoot`를 생성하고 해당 `AshfoxAnimationActor`로 개별 재생합니다. 그러면 호스트가 동작을 바꿀 때까지 마지막 자세와 웅크린 준비 자세가 유지됩니다. `spawn_gltf_instance`가 사용하는 고정 업데이트 게임플레이 관리자는 끝난 전신 클립을 취소하므로 이 자세를 유지할 수 없습니다. 같은 동작 ID와 레이어를 쓰며 이동 동작에는 `extract_travel`을 켜고 업데이트마다 `take_travel()`을 한 번 호출합니다.
+
 ## 런타임 예산과 LOD 계층
 
 내보낸 GLB 에셋은 드로우 콜, 삼각형 수, 파일 크기, 3단계 LOD(`*_LOD0`, `*_LOD1`, `*_LOD2` 및 `ashfoxTier`/`ashfoxLod`)에 대한 엄격한 런타임 예산을 목표로 합니다.

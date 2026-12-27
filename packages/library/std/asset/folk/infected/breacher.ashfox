@@ -1,0 +1,26 @@
+ashfox 1
+model breacher {
+  import "std/model/rig/biped" as rig;
+  import "std/model/anatomy/human_body" as human;
+  import "std/model/anatomy/expedition" as kit;
+  import "std/model/motion/humanoid/infected" as move;
+  import "std/model/motion/humanoid/infected/bounds" as air;
+  import "std/model/motion/humanoid/infected/calls" as call;
+  import "std/model/motion/humanoid/infected/falls" as fall;
+  import "std/model/motion/humanoid/lifecycle" as life;
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.BipedSkeleton;
+  motions = [
+    sprint_frenzy = move.sprint_frenzy,
+    pounce_ready = air.pounce_ready,
+    pounce = air.pounce,
+    charge = air.charge,
+    expel = call.expel,
+    scream = call.scream,
+    knockback = fall.knockback,
+    death_side = fall.death_side,
+    stagger = life.biped_hit_heavy
+  ];
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+}

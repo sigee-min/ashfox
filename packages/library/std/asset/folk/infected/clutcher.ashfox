@@ -1,0 +1,36 @@
+ashfox 1
+model clutcher {
+  import "std/model/rig/biped" as rig;
+  import "std/model/anatomy/human_body" as human;
+  import "std/model/anatomy/expedition" as kit;
+  import "std/model/motion/humanoid/locomotion" as gait;
+  import "std/model/motion/humanoid/horde" as attack;
+  import "std/model/motion/humanoid/melee_footwork" as step;
+  import "std/model/motion/humanoid/infected" as move;
+  import "std/model/motion/humanoid/lifecycle" as life;
+  import "std/model/motion/humanoid/impacts" as impact;
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.BipedSkeleton;
+  motions = [
+    swipe_right = attack.swipe_right,
+    swipe_left = attack.swipe_left,
+    bite = attack.bite,
+    barricade_bash = attack.barricade_bash,
+    cut_pivot = step.cut_pivot,
+    return_pivot = step.return_pivot,
+    lunge = step.lunge,
+    cleave_plant = step.cleave_plant,
+    walk = gait.biped_walk,
+    shamble = move.shamble,
+    hit_head = impact.hit_head,
+    hit_arm = impact.hit_arm,
+    hit_torso = impact.hit_torso,
+    knockdown = impact.knockdown,
+    stagger = life.biped_hit_heavy,
+    getup = life.biped_getup,
+    death_front = life.biped_death_front,
+    death_back = life.biped_death_back
+  ];
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+}

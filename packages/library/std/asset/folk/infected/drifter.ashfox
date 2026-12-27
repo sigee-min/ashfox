@@ -1,0 +1,18 @@
+ashfox 1
+model drifter {
+  import "std/model/rig/biped" as rig;
+  import "std/model/anatomy/human_body" as human;
+  import "std/model/anatomy/expedition" as kit;
+  import "std/model/motion/humanoid/infected" as move;
+  import "std/model/motion/humanoid/infected/crawl" as low;
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.BipedSkeleton;
+  motions = [
+    shamble = move.shamble,
+    skulk = move.skulk,
+    sprint_frenzy = move.sprint_frenzy,
+    crawl = low.crawl
+  ];
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; face_surf = kit.eyes; }
+}
