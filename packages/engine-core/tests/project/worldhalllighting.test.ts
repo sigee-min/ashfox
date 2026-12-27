@@ -77,7 +77,12 @@ registerTest(
           let sunlight = 0;
           const casts = new Map<string, Set<string>>();
           const pose = new THREE.Matrix4(), direct = renderer.renderBufferDirect;
+          const skyward = cam.clone();
+          skyward.position.set(mid.x, top + 10, mid.z);
+          const ground = new Map<THREE.Mesh, number>();
           renderer.renderBufferDirect = function(camera, scene, geometry, material, object, group) {
+            if (camera === skyward && object.parent?.name.startsWith('tile_') && material.name !== 'world_water')
+              ground.set(object, Math.min(geometry.drawRange.count, geometry.index.count));
             const wall = geometry.attributes.position === shell.geometry.attributes.position;
             if (wall && material.isMeshDepthMaterial && object.count === 2)
               sunlight = Math.min(geometry.drawRange.count, shellSize);
@@ -96,6 +101,21 @@ registerTest(
             }
             direct.call(this, camera, scene, geometry, material, object, group);
           };
+          skyward.lookAt(mid);
+          renderSum(scene, skyward);
+          const tiles = [...ground.keys()].sort((a, b) => a.geometry.index!.count - b.geometry.index!.count);
+          for (const tile of [tiles[0]!, tiles.at(-1)!]) {
+            const count = Math.min(tile.geometry.drawRange.count, tile.geometry.index!.count);
+            const box = new THREE.Box3().setFromObject(tile);
+            box.getCenter(skyward.position);
+            skyward.position.y = box.max.y + 1;
+            for (const up of [true, false]) {
+              ground.clear();
+              skyward.lookAt(skyward.position.clone().add(new THREE.Vector3(0, up ? 1 : -1, 0)));
+              renderSum(scene, skyward);
+              eq(ground.get(tile), up && tile !== tiles[0] ? 0 : count, 'ground submission follows the current camera');
+            }
+          }
           for (const slot of [0, 1, 0]) {
             const box = hallBox(world.root, slot), centre = box.getCenter(new THREE.Vector3());
             cam.position.set(centre.x, box.min.y + 6, centre.z);

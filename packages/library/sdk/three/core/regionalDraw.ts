@@ -787,7 +787,95 @@ interface PlacementSlot {
   draws: ClusterDraw[];
 }
 
+// The native sphere expands by the largest axis of a quantized tile. Intersect
+// its box in local space with the actual camera of each draw, including jitter.
+class RegionalVisibility {
+  private readonly matrix = new THREE.Matrix4();
+  private readonly pose = new THREE.Matrix4();
+  private readonly box = new THREE.Box3();
+  private readonly frustum = new THREE.Frustum();
+  private readonly empty = { start: 0, count: 0 };
+
+  private select(camera: THREE.Camera, mesh: THREE.Mesh) {
+    this.matrix
+      .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+      .multiply(mesh.matrixWorld);
+    this.frustum.setFromProjectionMatrix(
+      this.matrix,
+      camera.coordinateSystem,
+      camera.reversedDepth,
+    );
+  }
+
+  // Never renumber placements. Emission, point light exclusions and motion
+  // refer to their original slots, so only a wholly invisible suffix can go.
+  private prefix(mesh: THREE.InstancedMesh, bounds: THREE.Box3) {
+    let end = mesh.count;
+    while (end) {
+      mesh.getMatrixAt(end - 1, this.pose);
+      if (this.frustum.intersectsBox(this.box.copy(bounds).applyMatrix4(this.pose))) break;
+      end--;
+    }
+    return end;
+  }
+
+  bind(mesh: THREE.Mesh, instances = 1, part?: RegionalArchetypePart) {
+    const indices = mesh.geometry.index?.count ?? 0;
+    // At 0.17 µs per test and 0.87 ns per clipped triangle, a 3.8% hit rate
+    // needs about 5,120 triangles. Rebind only when the live batch crosses it.
+    const minimum = 3 * 5120;
+    const active = indices * instances >= minimum;
+    const bound = mesh instanceof THREE.InstancedMesh && indices * mesh.count >= minimum;
+    if (active === bound) return;
+    const material = mesh.material as THREE.Material;
+    if (
+      part?.joint ||
+      material.transparent ||
+      material.userData.ashfoxFlora ||
+      material.name === 'world_water'
+    )
+      return;
+    if (!active) {
+      mesh.onBeforeRender = THREE.Mesh.prototype.onBeforeRender;
+      mesh.onAfterRender = THREE.Mesh.prototype.onAfterRender;
+      if (!part?.cuts) {
+        mesh.onBeforeShadow = THREE.Mesh.prototype.onBeforeShadow;
+        mesh.onAfterShadow = THREE.Mesh.prototype.onAfterShadow;
+      }
+      return;
+    }
+    const geometry = mesh.geometry;
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    const bounds = geometry.boundingBox;
+    if (!bounds || bounds.isEmpty()) return;
+    let saved: typeof geometry.drawRange | undefined;
+    let count: number | undefined;
+    const before = (camera: THREE.Camera) => {
+      this.select(camera, mesh);
+      if (mesh instanceof THREE.InstancedMesh) {
+        count = mesh.count;
+        mesh.count = this.prefix(mesh, bounds);
+      } else if (!this.frustum.intersectsBox(bounds)) {
+        saved = geometry.drawRange;
+        geometry.drawRange = this.empty;
+      }
+    };
+    const after = () => {
+      if (saved) geometry.drawRange = saved;
+      if (count !== undefined && mesh instanceof THREE.InstancedMesh) mesh.count = count;
+      saved = count = undefined;
+    };
+    mesh.onBeforeRender = (_r, _s, camera) => before(camera);
+    mesh.onAfterRender = after;
+    // Placement-qualified caster runs own their slot and element selection.
+    if (part?.cuts) return;
+    mesh.onBeforeShadow = (_r, _o, _c, shadow) => before(shadow);
+    mesh.onAfterShadow = after;
+  }
+}
+
 class RegionalDraw {
+  private readonly visibility = new RegionalVisibility();
   readonly slots: RegionalSlots;
   private readonly shownTiles = new Map<string, RegionalTileData>();
   /** Water the damp ground follows: banks are of block columns, which only a finest tile has. */
@@ -836,6 +924,8 @@ class RegionalDraw {
     data.root.visible = false;
     this.deps.root.add(data.root);
     this.pairsOf.set(data, this.binder.bind(data.root, data.meshes));
+    for (const mesh of data.root.children)
+      if (mesh instanceof THREE.Mesh) this.visibility.bind(mesh);
     this.deps.compile(data.root);
   }
 
@@ -1148,6 +1238,7 @@ class RegionalDraw {
           : this.instance.makeScale(0, 0, 0),
       );
     });
+    this.visibility.bind(mesh, list.length, part);
     mesh.count = list.length;
     mesh.visible = list.length > 0;
     mesh.instanceMatrix.needsUpdate = true;
