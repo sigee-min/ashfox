@@ -33,8 +33,10 @@ For example, with fractions [0.5], the lower slab runs from (0,0,0) to (64,1,64)
 Ranks between the last fraction and 64 are unused.
 
 The rule of the opposing face controls occlusion over its actual contact area.
-Zero is opaque, one is a non-occluding alpha mask, and values ≥2 join transparent
-faces of the same group. Inside one state, touching cuboids form a union. Face rows
+Zero is opaque, one is a non-occluding alpha mask, and values 2 through 0xfffffffe
+join transparent faces of the same group. A state with 0xffffffff on every face
+belongs to retained glazing. It still collides and carries supports. Only undo
+can restore it, and the mesher emits no duplicate pane. Inside one state, touching cuboids form a union. Face rows
 identify all static visual properties including tint, emission joint and UV transform.
 Distinct rows never merge. Material, UV, collision and transmission index external
 immutable tables. The GPU arena supplies per-placement room light and corner light

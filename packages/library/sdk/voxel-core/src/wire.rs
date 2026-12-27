@@ -116,6 +116,7 @@ pub struct State {
     pub transmission: u32,
     pub(crate) boxes: Vec<Cuboid>,
     pub(crate) opaque: bool,
+    pub(crate) covered: bool,
 }
 
 impl State {
@@ -138,6 +139,14 @@ impl State {
             boxes.push(b);
         }
         let b = boxes[0];
+        let covered = faces[b.faces[0] as usize].rule == u32::MAX;
+        if boxes
+            .iter()
+            .flat_map(|b| b.faces)
+            .any(|k| (faces[k as usize].rule == u32::MAX) != covered)
+        {
+            return Err(Error::Palette);
+        }
         let opaque = n == 1
             && b.low == [0; 3]
             && b.high == [64; 3]
@@ -147,6 +156,7 @@ impl State {
             transmission,
             boxes,
             opaque,
+            covered,
         })
     }
 }

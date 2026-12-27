@@ -68,7 +68,11 @@ function voxelPalette(
     const material = d.materials[rows[i * 3]!]!,
       rule = rows[i * 3 + 2]!;
     checkVoxel(material && rows[i * 3 + 1]! < d.uv.length);
-    checkVoxel(material.tint ? rule === 2 + parseInt(material.tint.slice(1), 16) : rule <= 1);
+    checkVoxel(
+      material.tint
+        ? rule === 0xffffffff || rule === 2 + parseInt(material.tint.slice(1), 16)
+        : rule <= 1,
+    );
   }
   const refs = rows.slice(faces * 3);
   for (let i = 0; i < refs.length; i += 3)

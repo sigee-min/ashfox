@@ -65,6 +65,7 @@ fn intern(out: &mut Palette, p: &Palette, s: &State) -> Result<u16, Error> {
         collision: s.collision,
         transmission: s.transmission,
         opaque: s.opaque,
+        covered: s.covered,
     });
     Ok(out.states.len() as u16)
 }

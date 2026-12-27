@@ -231,6 +231,9 @@ impl Mesher {
         let (border, j) = d.neighbor(i);
         let other = if border { halo } else { Some(brick) }.and_then(|b| Surface::at(b, j));
         let own = Surface::at(brick, i).expect("validated occupancy");
+        if own.state.covered {
+            return Ok(None);
+        }
         let mut whole = None;
         for b in &own.state.boxes {
             let plane = if d.high { b.high } else { b.low }[d.axis];

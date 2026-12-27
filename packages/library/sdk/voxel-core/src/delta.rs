@@ -29,10 +29,11 @@ impl<'a> World<'a> {
             return Ok(base);
         }
         let i = self.blocks.partition_point(|b| b.name < name);
-        self.blocks
-            .get(i)
-            .filter(|b| b.name == name)
-            .map(|_| i as u16 + 1)
+        self.blocks[i..]
+            .iter()
+            .take_while(|b| b.name == name)
+            .position(|b| !b.palette.state(b.state).unwrap().covered)
+            .map(|offset| (i + offset + 1) as u16)
             .ok_or(Error::Palette)
     }
     fn base(&self, p: Cell) -> Result<u16, Error> {
