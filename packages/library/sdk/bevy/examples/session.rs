@@ -867,6 +867,14 @@ fn main() {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     app.add_plugins(bevy_gilrs::GilrsPlugin);
     app.add_plugins((AshfoxPlugins, PlayerInputPlugin))
+        .insert_resource(AshfoxRegionalConfig {
+            // Allow the debug build to stage the full Harbor atlas on a busy host.
+            timeout: std::time::Duration::from_secs(180),
+            ..default()
+        })
+        .add_observer(|failure: On<AshfoxRegionalWorldFailed>| {
+            panic!("Harbor failed to load: {}", failure.message)
+        })
         .insert_resource(focus)
         .insert_resource(session)
         .insert_resource(Time::<Fixed>::from_hz(50.))
