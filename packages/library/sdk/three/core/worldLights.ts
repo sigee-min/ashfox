@@ -481,6 +481,27 @@ function demoteShadowOwner(
   }
 }
 
+function lightSelectionView(root: THREE.Object3D) {
+  const location = new THREE.Vector3();
+  const ahead = new THREE.Vector3();
+  const frustum = new THREE.Frustum();
+  const clip = new THREE.Matrix4();
+  return {
+    location,
+    ahead,
+    viewFrustum(camera: THREE.Camera) {
+      camera.getWorldPosition(location);
+      camera.getWorldDirection(ahead).add(location);
+      root.worldToLocal(location);
+      root.worldToLocal(ahead).sub(location);
+      clip
+        .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+        .multiply(root.matrixWorld);
+      return frustum.setFromProjectionMatrix(clip);
+    },
+  };
+}
+
 export function createWorldLighting(
   root: THREE.Object3D,
   state?: AshfoxWorldStateMeta,
@@ -508,8 +529,7 @@ export function createWorldLighting(
   };
   const nonShadowIdle: IdleCursor = { empty: 0, dropped: 0 };
   const shadowIdle: IdleCursor = { empty: 0, dropped: 0 };
-  const location = new THREE.Vector3();
-  const ahead = new THREE.Vector3();
+  const { location, ahead, viewFrustum } = lightSelectionView(root);
   const windows = new Map<THREE.Material, StagedMaterial>();
   const chunks = new Map<THREE.Object3D, Set<THREE.Material>>();
   let stage = state?.defaultStage ?? 'noon';
@@ -541,8 +561,6 @@ export function createWorldLighting(
     initial = 'live';
   };
   const rooms = createRoomLight(() => slots);
-  const frustum = new THREE.Frustum();
-  const clip = new THREE.Matrix4();
   const impacts = new AshfoxImpactLights();
   const controller = {
     rooms,
@@ -588,18 +606,11 @@ export function createWorldLighting(
     update(camera: THREE.Camera | undefined, dt: number, lamps?: LampHazeUniforms) {
       if (!camera) return;
       if (dt > 0) lightTime.advance(dt);
-      camera.getWorldPosition(location);
-      camera.getWorldDirection(ahead).add(location);
-      root.worldToLocal(location);
+      selection.frustum = viewFrustum(camera);
       const outdoor = resolvedSchedule?.emissionLevel ?? windowNightLevel(stage);
       const fixtures = index.roomFixtures(outdoor);
-      root.worldToLocal(ahead).sub(location);
       const residents = count - impactShare(count, options?.reserve);
       const peak = peakLightExposure(root, resolvedSchedule);
-      clip
-        .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
-        .multiply(root.matrixWorld);
-      selection.frustum = frustum.setFromProjectionMatrix(clip);
       selection.roomLighting = rooms.texture !== null;
       const nearby = rankNearbyLights(index, location, ahead, residents, outdoor, selection, peak);
       if (!nearby) return clearSlots();
@@ -683,13 +694,9 @@ export function createWorldLighting(
       for (const slot of slots) {
         updatePointSlot(slot, outdoor, lightTime.value, blend, resolvedSchedule, slotMap);
         if (slot.shadowSlot) {
-          pointShadows.select(
-            slot.light,
-            Boolean(
-              slot.ranked && slot.light.intensity > 0 && isShadowEligible(slot.ranked.source),
-            ),
-            handoverStep(slot, dt),
-          );
+          const lit =
+            !!slot.ranked && slot.light.intensity > 0 && isShadowEligible(slot.ranked.source);
+          pointShadows.select(slot.light, lit, handoverStep(slot, dt));
         }
       }
       impacts.update(slots, location, dt);
