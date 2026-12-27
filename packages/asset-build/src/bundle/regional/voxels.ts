@@ -7,11 +7,13 @@ import type {
 } from '../../../../library/sdk/spec/regionalIndex';
 import { BuildFailure } from '../contract';
 
-function check(valid: unknown): asserts valid {
-  if (!valid) throw new Error('invalid brick record');
-}
-const vector = (v: readonly number[]) => v.length === 3 && v.every((n) => (n | 0) === n);
-const index = (n: number, count: number) => Number.isInteger(n) && n >= 0 && n < count;
+import {
+  voxelIndex,
+  checkVoxel as check,
+  voxelVector as vector,
+  regionalVoxelSection,
+  type VoxelTileBounds as Tile,
+} from '../../../../library/sdk/spec/regionalVoxels';
 
 function paletteStates(data: DataView, tables: Directory) {
   let p = 0;
@@ -26,12 +28,10 @@ function paletteStates(data: DataView, tables: Directory) {
   };
   const fractions = byte();
   check(fractions <= 63);
-  const ranks: number[] = [];
   let last = 0;
   for (let i = 0; i < fractions; i++) {
     const n = data.getFloat32(p, true);
     check(last < n && n < 1);
-    ranks.push(n);
     last = n;
     p += 4;
   }
@@ -59,32 +59,9 @@ function paletteStates(data: DataView, tables: Directory) {
     }
   }
   check(p === data.byteLength);
-  return { states, ranks };
+  return states;
 }
 
-function checkTables(d: Directory, layers: number) {
-  for (const { block, layer, tint } of d.materials) {
-    check(typeof block === 'string' && block.length);
-    check(layer === null ? tint && /^#[0-9a-f]{6}$/.test(tint) : !tint && index(layer, layers));
-  }
-  for (const row of d.uv) check(row.length === 4 && row.every(Number.isFinite));
-  for (const value of d.transmissions) check(Number.isFinite(value) && value >= 0 && value <= 1);
-  for (const { material, boxes } of d.collisions) {
-    check(typeof material === 'string' && material.length);
-    for (const { from, to } of boxes)
-      check(
-        from.length === 3 &&
-          to.length === 3 &&
-          from.every((v, i) => Number.isFinite(v) && v < to[i]!),
-      );
-  }
-}
-
-interface Tile {
-  x: number;
-  z: number;
-  side: number;
-}
 function checkGrid(
   cells: DataView,
   states: number,
@@ -103,42 +80,23 @@ function checkGrid(
     const wx = x! + (i & 15),
       wz = z! + ((i >> 4) & 15);
     if (tile) check(Math.floor(wx / tile.side) === tile.x && Math.floor(wz / tile.side) === tile.z);
-    else check(index(wx, size![0]!) && index(y! + (i >> 8), size![1]!) && index(wz, size![2]!));
+    else
+      check(
+        voxelIndex(wx, size![0]!) &&
+          voxelIndex(y! + (i >> 8), size![1]!) &&
+          voxelIndex(wz, size![2]!),
+      );
   }
   check(occupied);
 }
 function decode(bytes: Uint8Array, layers: number, tile?: Tile) {
-  const length = new DataView(bytes.buffer, bytes.byteOffset, bytes.length).getUint32(0, true);
-  const directory: Directory = JSON.parse(
-    new TextDecoder('utf8', { fatal: true }).decode(bytes.subarray(4, length + 4)),
-  );
-  checkTables(directory, layers);
-  if (!tile) check(directory.size && vector(directory.size) && directory.size.every((n) => n > 0));
-  let pos = 4 + length;
-  const data = directory.lengths.map((n) => {
-    check(Number.isSafeInteger(n) && n > 0 && pos + n <= bytes.length);
-    pos += n;
-    return new DataView(bytes.buffer, bytes.byteOffset + pos - n, n);
-  });
-  check(pos === bytes.length);
-  const used = new Set<number>();
-  const slice = (id: number) => {
-    check(index(id, data.length));
-    used.add(id);
-    return data[id]!;
-  };
-  let shared = tile ? [0.5] : undefined;
-  const locations = new Set<string>();
+  const section = regionalVoxelSection(bytes, layers, !!tile);
+  const { directory, slice } = section;
   for (const { at, palette, grid } of directory.bricks) {
-    check(vector(at) && !locations.has(at.join()));
-    locations.add(at.join());
-    const { states, ranks } = paletteStates(slice(palette), directory);
-    shared ??= ranks;
-    check(shared.length === ranks.length && shared.every((n, i) => n === ranks[i]));
-    const cells = slice(grid);
-    checkGrid(cells, states, at, tile, directory.size);
+    const states = paletteStates(slice(palette), directory);
+    checkGrid(slice(grid), states, at, tile, directory.size);
   }
-  return { directory, slice, finish: () => check(used.size === data.length) };
+  return section;
 }
 
 function verified(path: string, run: () => void) {

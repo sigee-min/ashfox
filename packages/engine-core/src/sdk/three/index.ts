@@ -58,6 +58,7 @@ const THREE_SPEC_MODULES: readonly string[] = [
   'impact.ts',
   'spriteAtlas.ts',
   'regionalIndex.ts',
+  'regionalVoxels.ts',
   'streaming/index.ts',
   'regionalMovement.ts',
   'spatial.ts',
