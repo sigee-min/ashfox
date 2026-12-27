@@ -22,6 +22,8 @@ pub mod atmosphere;
 #[cfg(feature = "render")]
 pub mod glass_material;
 #[cfg(feature = "render")]
+pub mod impact_lights;
+#[cfg(feature = "render")]
 pub mod interiors;
 #[cfg(feature = "render")]
 pub mod layers;

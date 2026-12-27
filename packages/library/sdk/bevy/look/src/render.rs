@@ -54,7 +54,7 @@ use bevy::gltf::{Gltf, GltfExtras, GltfMaterial, GltfMaterialExtras, GltfMateria
 use bevy::image::Image;
 use bevy::light::{
     Atmosphere, AtmosphereEnvironmentMapLight, DirectionalLight, EnvironmentMapLight,
-    GlobalAmbientLight, NotShadowCaster, PointLight,
+    GlobalAmbientLight, NotShadowCaster,
 };
 use bevy::material::AlphaMode;
 use bevy::math::{Quat, Vec3, Vec4};
@@ -344,7 +344,6 @@ pub struct AshfoxMaterialCache {
     wet_materials: HashMap<MaterialCacheKey, Handle<AshfoxWetMaterial>>,
     owned_std_ids: HashSet<AssetId<StandardMaterial>>,
     sky_cubemaps: HashMap<AssetKey, (Handle<Image>, Handle<Image>, u64)>,
-    light_revs: HashMap<AssetKey, (u64, Vec3, Vec<Entity>)>,
 }
 
 #[derive(serde::Deserialize)]
@@ -838,6 +837,7 @@ pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) 
             manage_global_ambient,
         })
         .init_resource::<AshfoxWetnessState>()
+        .init_resource::<crate::impact_lights::PointPools>()
         .init_resource::<AshfoxMaterialCache>()
         .init_resource::<AshfoxLookDiagnostics>()
         .init_resource::<AshfoxLookRenderStats>()
@@ -847,7 +847,7 @@ pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) 
                 sync_look_cameras,
                 check_water_inputs,
                 sync_look_suns,
-                sync_look_point_lights,
+                crate::impact_lights::sync_look_point_lights,
                 sync_material_emissive,
                 sync_water_materials,
                 sync_glass_materials,
@@ -1134,79 +1134,6 @@ fn check_water_inputs(
             missing_transmission,
             missing_body: false,
         });
-    }
-}
-
-fn sync_look_point_lights(
-    registry: Res<AshfoxLookRegistry>,
-    cameras: Query<(&AshfoxLookCamera, Option<&Transform>)>,
-    mut cache: ResMut<AshfoxMaterialCache>,
-    mut commands: Commands,
-) {
-    let mut active_keys: HashMap<AssetKey, Vec3> = HashMap::new();
-    for (cam, tf) in &cameras {
-        active_keys
-            .entry(cam.key.clone())
-            .or_insert_with(|| tf.map_or(Vec3::ZERO, |t| t.translation));
-    }
-    for (key, cam_pos) in active_keys {
-        let Some(plan) = registry.get(&key) else {
-            continue;
-        };
-        let needs_sync = cache.light_revs.get(&key).is_none_or(|(rev, prev_pos, _)| {
-            *rev != plan.revision || cam_pos.distance_squared(*prev_pos) > 16.0
-        });
-        if !needs_sync {
-            continue;
-        }
-        if let Some((_, _, prev)) = cache.light_revs.remove(&key) {
-            for e in prev {
-                commands.entity(e).despawn();
-            }
-        }
-        if plan.lights.is_empty() {
-            cache
-                .light_revs
-                .insert(key, (plan.revision, cam_pos, Vec::new()));
-            continue;
-        }
-        let mut ranked: Vec<_> = plan
-            .lights
-            .iter()
-            .filter(|l| l.intensity_lumens > 0.0 && l.enclosure.is_none())
-            .map(|l| {
-                let d2 = Vec3::from_array(l.position).distance_squared(cam_pos);
-                (!l.outdoor, d2, l)
-            })
-            .collect();
-        ranked.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
-        let mut spawned = Vec::new();
-        let mut shadows_used = 0usize;
-        for (_, _, l) in ranked.into_iter().take(plan.max_point_lights) {
-            let shadow = l.shadows_enabled && shadows_used < plan.shadowed_point_lights;
-            if shadow {
-                shadows_used += 1;
-            }
-            let [r, g, b] = l.color_linear;
-            let ent = commands
-                .spawn((
-                    PointLight {
-                        color: Color::linear_rgb(r, g, b),
-                        intensity: l.intensity_lumens,
-                        range: l.range_m,
-                        radius: 0.0,
-                        shadow_maps_enabled: shadow,
-                        ..Default::default()
-                    },
-                    Transform::from_translation(Vec3::from_array(l.position)),
-                    AshfoxLookPointLight { key: key.clone() },
-                ))
-                .id();
-            spawned.push(ent);
-        }
-        cache
-            .light_revs
-            .insert(key, (plan.revision, cam_pos, spawned));
     }
 }
 
@@ -1673,6 +1600,7 @@ fn on_look_root_removed(
 
 fn on_look_camera_removed(
     removed: On<Remove<AshfoxLookCamera>>,
+    mut pools: ResMut<crate::impact_lights::PointPools>,
     previous: Query<&crate::interiors::PreviousMsaa>,
     cameras: Query<(Entity, &AshfoxLookCamera)>,
     mut cache: ResMut<AshfoxMaterialCache>,
@@ -1687,11 +1615,7 @@ fn on_look_camera_removed(
         .try_remove::<LastCameraBinding>();
     if let Some(key) = take_last_key(removed.entity, &cameras, |c| &c.key) {
         cache.sky_cubemaps.remove(&key);
-        if let Some((_, _, ents)) = cache.light_revs.remove(&key) {
-            for e in ents {
-                commands.entity(e).despawn();
-            }
-        }
+        pools.release(&key, &mut commands);
     }
 }
 

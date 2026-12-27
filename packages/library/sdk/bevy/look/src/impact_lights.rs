@@ -1,0 +1,399 @@
+//! Resident and short-lived native lights share the look's point budget.
+use crate::{
+    AshfoxLookRegistry,
+    render::{AshfoxLookCamera, AshfoxLookPointLight},
+};
+use ashfox_bevy_foundation::regional::RegionalBox;
+use ashfox_bevy_foundation::{AssetKey, assets::game::impact::Flash, regional::RegionalLightWhen};
+use bevy::ecs::{lifecycle::HookContext, world::DeferredWorld};
+use bevy::light::cluster::{ClusterConfig, ClusterFarZMode};
+use bevy::platform::collections::HashMap;
+use bevy::prelude::*;
+
+const LIGHT_RANGE_M: f32 = 84.;
+
+/// Tile-owned source. Only the look scheduler owns native lights.
+#[derive(Component)]
+pub struct RegionalLamp {
+    /// World owning this placement.
+    pub key: AssetKey,
+    /// Linear colour and native cutoff, before applying the stage gain.
+    pub point: PointLight,
+    /// Authored flicker fraction.
+    pub flicker: f32,
+    /// Stage schedule.
+    pub when: RegionalLightWhen,
+}
+
+#[derive(Clone, Copy)]
+struct Pulse {
+    id: u64,
+    at: Vec3,
+    color: Color,
+    range: f32,
+    power: f32,
+    score: f32,
+    age: f32,
+    duration: f32,
+}
+
+/// Attach to the look camera. Submit delivered occurrences before LookBind.
+/// Time is simulation time, so pausing does not consume the decay.
+#[derive(Component, Default)]
+#[require(ClusterConfig)]
+#[component(on_discard = release_clusters)]
+pub struct AshfoxImpactLights {
+    fixed_depth: bool,
+    pulses: [Option<Pulse>; 2],
+    eye: Vec3,
+}
+
+fn cluster_depth(config: &mut ClusterConfig) -> Option<&mut ClusterFarZMode> {
+    match config {
+        ClusterConfig::FixedZ { z_config, .. } | ClusterConfig::XYZ { z_config, .. } => {
+            Some(&mut z_config.far_z_mode)
+        }
+        _ => None,
+    }
+}
+
+fn release_clusters(mut world: DeferredWorld, ctx: HookContext) {
+    if world
+        .get::<AshfoxImpactLights>(ctx.entity)
+        .is_some_and(|i| i.fixed_depth)
+        && let Some(mut config) = world.get_mut::<ClusterConfig>(ctx.entity)
+        && let Some(mode) = cluster_depth(&mut config)
+        && matches!(mode, ClusterFarZMode::Constant(LIGHT_RANGE_M))
+    {
+        *mode = ClusterFarZMode::MaxClusterableObjectRange;
+    }
+}
+
+/// Spatial part of a delivered occurrence and its resolved response.
+pub struct ImpactLight<'a> {
+    /// Host occurrence handle, including generation.
+    pub id: u64,
+    /// Matrix band selected by the resolver.
+    pub flash: &'a Flash,
+    /// Resolved contact in metres.
+    pub point: Vec3,
+    /// Unit normal toward free space.
+    pub normal: Vec3,
+    /// Linear event intensity.
+    pub intensity: f32,
+}
+
+impl AshfoxImpactLights {
+    /// Submit one resolved flash. Use a distinct occurrence id for each hit.
+    /// Point, outward unit normal and nearby opaque voxel bounds use the same metre frame.
+    pub fn play(&mut self, hit: ImpactLight<'_>, ticks_per_second: f32, solids: &[RegionalBox]) {
+        let ImpactLight {
+            id,
+            flash,
+            point,
+            normal,
+            intensity,
+        } = hit;
+        if ticks_per_second <= 0.
+            || intensity <= 0.
+            || self.pulses.iter().flatten().any(|p| p.id == id)
+        {
+            return;
+        }
+        let at = point + normal * 0.25;
+        let mut range = 3f32;
+        for solid in solids {
+            let min = Vec3::from_array(solid.min.map(|n| n as f32));
+            let max = Vec3::from_array(solid.max.map(|n| n as f32));
+            let distance = at.distance(at.clamp(min, max));
+            if distance == 0. {
+                return;
+            }
+            range = range.min(distance + (max - min).min_element());
+        }
+        let power = flash.lumens as f32 * intensity;
+        let score = power / (1. + at.distance_squared(self.eye));
+        let [r, g, b] = flash.color.map(|v| v as f32);
+        let target = self
+            .pulses
+            .iter_mut()
+            .min_by(|a, b| {
+                a.map_or(0., |p| p.score)
+                    .total_cmp(&b.map_or(0., |p| p.score))
+            })
+            .unwrap();
+        if target.is_some_and(|p| p.score >= score) {
+            return;
+        }
+        *target = Some(Pulse {
+            id,
+            at,
+            range,
+            power,
+            score,
+            color: Color::linear_rgb(r, g, b),
+            age: -1.,
+            duration: (flash.ticks as f32 / ticks_per_second).clamp(0.08, 0.2),
+        });
+    }
+
+    /// Retire an occurrence before the next render.
+    pub fn cancel(&mut self, id: u64) {
+        for p in &mut self.pulses {
+            if p.is_some_and(|p| p.id == id) {
+                *p = None;
+            }
+        }
+    }
+
+    /// Retire every occurrence on seek or teleport.
+    pub fn clear(&mut self) {
+        self.pulses.fill(None);
+    }
+
+    fn advance(
+        &mut self,
+        eye: Vec3,
+        dt: f32,
+        available: usize,
+        lux: f32,
+        lights: &mut Vec<Source>,
+    ) {
+        let jumped = self.eye.distance_squared(eye) > LIGHT_RANGE_M * LIGHT_RANGE_M;
+        self.eye = eye;
+        let mut left = available;
+        if self.pulses[1].is_some_and(|b| self.pulses[0].is_none_or(|a| b.score > a.score)) {
+            self.pulses.swap(0, 1);
+        }
+        for slot in &mut self.pulses {
+            let Some(p) = slot else { continue };
+            if p.age >= 0. && jumped {
+                *slot = None;
+                continue;
+            }
+            p.age = if p.age < 0. { 0. } else { p.age + dt };
+            if p.age + 1e-7 >= p.duration || left == 0 {
+                *slot = None;
+                continue;
+            }
+            left -= 1;
+            lights.push(Source {
+                at: p.at,
+                rank: 0.,
+                point: PointLight {
+                    color: p.color,
+                    range: p.range,
+                    intensity: p.power * (1. - p.age / p.duration).powi(2) / lux,
+                    radius: 0.,
+                    ..default()
+                },
+            });
+        }
+    }
+}
+
+struct Source {
+    at: Vec3,
+    rank: f32,
+    point: PointLight,
+}
+
+#[derive(Default)]
+struct Pool {
+    slots: Vec<Entity>,
+    lights: Vec<Source>,
+    visited: bool,
+}
+
+#[derive(Default, Resource)]
+pub(crate) struct PointPools(HashMap<String, Pool>);
+
+impl PointPools {
+    pub(crate) fn release(&mut self, key: &AssetKey, commands: &mut Commands) {
+        if let Some(pool) = self.0.remove(key.as_str()) {
+            for e in pool.slots {
+                commands.entity(e).despawn();
+            }
+        }
+    }
+}
+
+impl Pool {
+    fn residents(
+        &mut self,
+        key: &AssetKey,
+        plan: &crate::AshfoxLookPlan,
+        eye: Vec3,
+        seconds: f32,
+        lamps: &Query<(&RegionalLamp, &GlobalTransform, &InheritedVisibility)>,
+    ) {
+        let lights = &mut self.lights;
+        lights.clear();
+        for l in &plan.lights {
+            if l.intensity_lumens <= 0. || l.enclosure.is_some() {
+                continue;
+            }
+            let at = Vec3::from_array(l.position);
+            let [r, g, b] = l.color_linear;
+            lights.push(Source {
+                at,
+                rank: eye.distance_squared(at),
+                point: PointLight {
+                    color: Color::linear_rgb(r, g, b),
+                    intensity: l.intensity_lumens,
+                    range: l.range_m,
+                    radius: 0.,
+                    shadow_maps_enabled: l.shadows_enabled,
+                    ..default()
+                },
+            });
+        }
+        for (lamp, place, visible) in lamps {
+            if &lamp.key != key || !visible.get() {
+                continue;
+            }
+            let gain = plan.emissive.candela(lamp.when);
+            if gain <= 0. {
+                continue;
+            }
+            let at = place.translation();
+            let rank = eye.distance_squared(at);
+            if rank >= LIGHT_RANGE_M * LIGHT_RANGE_M {
+                continue;
+            }
+            let phase = seconds * 7. + at.x + at.z * 3.;
+            let waver = 0.5 + 0.25 * (phase.sin() + (phase * 2.3).sin());
+            let mut point = lamp.point;
+            point.intensity *= gain * (1. - lamp.flicker * waver);
+            lights.push(Source { at, rank, point });
+        }
+        // Keep the nearest shadow owners at the front. Reserving headroom
+        // only trims the tail, never an owner's shadow or a live lamp on a hit.
+        lights.sort_unstable_by(|a, b| a.rank.total_cmp(&b.rank));
+        let limit = plan.max_point_lights;
+        let mut shadows = 0;
+        for index in 0..lights.len() {
+            if !lights[index].point.shadow_maps_enabled {
+                continue;
+            }
+            if shadows < plan.shadowed_point_lights {
+                lights[shadows..=index].rotate_right(1);
+                shadows += 1;
+            } else {
+                lights[index].point.shadow_maps_enabled = false;
+            }
+        }
+        lights.truncate((limit - 2.min(limit / 8)).max(shadows.min(limit)));
+    }
+}
+
+type LightCamera = (
+    &'static AshfoxLookCamera,
+    Option<&'static Transform>,
+    Option<&'static mut AshfoxImpactLights>,
+    Option<&'static mut ClusterConfig>,
+);
+type NativePoint = (
+    &'static mut PointLight,
+    &'static mut Transform,
+    &'static mut Visibility,
+);
+
+pub(crate) fn sync_look_point_lights(
+    registry: Res<AshfoxLookRegistry>,
+    mut cameras: Query<LightCamera, Without<AshfoxLookPointLight>>,
+    lamps: Query<(&RegionalLamp, &GlobalTransform, &InheritedVisibility)>,
+    mut points: Query<NativePoint, With<AshfoxLookPointLight>>,
+    mut pools: ResMut<PointPools>,
+    time: Option<Res<Time>>,
+    mut commands: Commands,
+) {
+    for pool in pools.0.values_mut() {
+        pool.visited = false;
+    }
+    for (camera, tf, impacts, clusters) in &mut cameras {
+        let key = &camera.key;
+        let Some(plan) = registry.get(key) else {
+            if let Some(mut i) = impacts {
+                i.clear();
+            }
+            pools.release(key, &mut commands);
+            continue;
+        };
+        let pool = pools.0.entry_ref(key.as_str()).or_default();
+        if pool.visited {
+            continue;
+        }
+        pool.visited = true;
+        let eye = tf.map_or(Vec3::ZERO, |t| t.translation);
+        pool.residents(
+            key,
+            plan,
+            eye,
+            time.as_ref().map_or(0., |t| t.elapsed_secs()),
+            &lamps,
+        );
+        let warm =
+            (pool.lights.len() + if impacts.is_some() { 2 } else { 0 }).min(plan.max_point_lights);
+        if let Some(mut i) = impacts {
+            // Auto depth uses the preceding frame. In daylight a short pulse can be
+            // the only light, collapsing far onto the first slice and log(far/near)
+            // to zero. Bind a stable depth range without changing the cluster count.
+            if !i.fixed_depth
+                && let Some(mut config) = clusters
+                && let Some(mode) = cluster_depth(&mut config)
+                && matches!(mode, ClusterFarZMode::MaxClusterableObjectRange)
+            {
+                *mode = ClusterFarZMode::Constant(LIGHT_RANGE_M);
+                i.fixed_depth = true;
+            }
+            let available = plan
+                .max_point_lights
+                .saturating_sub(pool.lights.len().max(plan.shadowed_point_lights));
+            i.advance(
+                eye,
+                time.as_ref().map_or(0., |t| t.delta_secs()),
+                available,
+                plan.emissive.lux_per_unit * crate::BASE_EXPOSURE_LINEAR_SCALE,
+                &mut pool.lights,
+            );
+        }
+        for (index, &e) in pool.slots.iter().enumerate() {
+            let Ok((mut point, mut transform, mut visibility)) = points.get_mut(e) else {
+                continue;
+            };
+            if let Some(l) = pool.lights.get(index) {
+                *point = l.point;
+                transform.translation = l.at;
+                *visibility = Visibility::Inherited;
+            } else if *visibility != Visibility::Hidden {
+                point.intensity = 0.;
+                point.shadow_maps_enabled = false;
+                *visibility = Visibility::Hidden;
+            }
+        }
+        for index in pool.slots.len()..warm {
+            let (point, at, visible) = pool.lights.get(index).map_or(
+                (
+                    PointLight {
+                        intensity: 0.,
+                        ..default()
+                    },
+                    Vec3::ZERO,
+                    Visibility::Hidden,
+                ),
+                |l| (l.point, l.at, Visibility::Inherited),
+            );
+            pool.slots.push(
+                commands
+                    .spawn((
+                        point,
+                        Transform::from_translation(at),
+                        visible,
+                        AshfoxLookPointLight { key: key.clone() },
+                    ))
+                    .id(),
+            );
+        }
+    }
+}

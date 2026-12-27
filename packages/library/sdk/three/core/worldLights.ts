@@ -6,6 +6,7 @@ import { POINT_SHADOW_MAP_SIZE } from '../../spec/pointShadows';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import { threeAdapter } from './adapter';
 import { collectRootMeshes } from './helpers';
+import { AshfoxImpactLights, impactShare } from './impactLights';
 import { createRoomLight } from './worldInteriorLighting';
 import type { LampHazeUniforms } from './lampHaze';
 import { WorldFrameClock } from './worldFrame';
@@ -468,6 +469,25 @@ const releaseChunkWindows = (
   chunks.delete(part);
 };
 
+function reconcilePointSlots(
+  slots: readonly PointSlot[],
+  index: ReturnType<typeof binWorldLights>,
+  slotMap: LightKeyTable<PointSlot>,
+  pointShadows: ReturnType<typeof createWorldPointShadows>,
+) {
+  // Explicit switch-off and unload override a pending handover, including outdoor fades.
+  for (const slot of slots) {
+    if (!slot.entry) continue;
+    const current = index.byId.get(slotId(slot));
+    if (current) {
+      assignPointSlot(slot, current, slotMap);
+    } else {
+      pointShadows.replaceSource(slot.light);
+      clearPointSlot(slot, slotMap);
+    }
+  }
+}
+
 export function createWorldLighting(
   root: THREE.Object3D,
   state?: AshfoxWorldStateMeta,
@@ -528,8 +548,10 @@ export function createWorldLighting(
     initial = 'live';
   };
   const rooms = createRoomLight(() => slots);
+  const impacts = new AshfoxImpactLights();
   const controller = {
     rooms,
+    impacts,
     addInteriorLights(lights: Parameters<typeof index.addInteriorLights>[0]) {
       index.addInteriorLights(lights);
       rebuildPool(activeQuality);
@@ -538,17 +560,7 @@ export function createWorldLighting(
     /** Replaces every light, for a world whose lights come and go with what it has loaded. */
     setLights(next: AshfoxWorldStateMeta): void {
       index = binWorldLights(next, keys);
-      // Explicit switch-off and unload override a pending handover, including outdoor fades.
-      for (const slot of slots) {
-        if (!slot.entry) continue;
-        const current = index.byId.get(slotId(slot));
-        if (current) {
-          assignPointSlot(slot, current, slotMap);
-        } else {
-          pointShadows.replaceSource(slot.light);
-          clearPointSlot(slot, slotMap);
-        }
-      }
+      reconcilePointSlots(slots, index, slotMap, pointShadows);
       rebuildPool(activeQuality);
     },
     forEachPointLight: (visitor: (light: THREE.PointLight) => void) => visitPoints(slots, visitor),
@@ -574,6 +586,7 @@ export function createWorldLighting(
     },
     /** Start an independent still capture, with a fresh light-slot assignment. */
     reset() {
+      impacts.clear();
       lightTime.value = 0;
       clearSlots('still');
     },
@@ -585,12 +598,9 @@ export function createWorldLighting(
       root.worldToLocal(location);
       const outdoor = activeOutdoorLevel(resolvedSchedule, stage, state?.urbanStageLighting);
       const fixtures = index.roomFixtures(outdoor);
-      if (!index.hasLights() || count === 0) {
-        clearSlots();
-        return rooms.update(root, location, dt, lamps, fixtures, resolvedSchedule, lightTime.value);
-      }
       root.worldToLocal(ahead).sub(location);
-      const nearby = rankNearbyLights(index, location, ahead, count, outdoor, selection);
+      const residents = count - impactShare(count, options?.reserve);
+      const nearby = rankNearbyLights(index, location, ahead, residents, outdoor, selection);
       if (!nearby) return clearSlots();
       resetQueues();
       let nonShadowEmpty = count;
@@ -642,7 +652,7 @@ export function createWorldLighting(
           if (!targetSlot) continue;
           const displacedEntry = findRankedEntry(nearby, targetSlot.entry);
           const displacedPower = targetSlot.power;
-          const prevPower = existing ? existing.power : 0;
+          const prevPower = existing?.power ?? 0;
           pointShadows.replaceSource(targetSlot.light);
           if (existing) {
             if (displacedEntry) {
@@ -680,7 +690,6 @@ export function createWorldLighting(
       const blend = initial ? 1 : 1 - Math.exp(-Math.max(0, dt) * 8);
       pointShadows.advance(initial === 'still');
       initial = undefined;
-      syncLampRooms(slots, lamps);
       for (const slot of slots) {
         updatePointSlot(slot, outdoor, lightTime.value, blend, resolvedSchedule, slotMap);
         if (slot.shadowSlot) {
@@ -691,7 +700,10 @@ export function createWorldLighting(
           );
         }
       }
+      impacts.update(slots, location, dt);
+      syncLampRooms(slots, lamps);
       rooms.update(root, location, dt, lamps, fixtures, resolvedSchedule, lightTime.value);
+      impacts.illuminate(resolvedSchedule?.luxPerUnit ?? 1);
     },
     bindWindows(part: THREE.Object3D, meshes?: readonly THREE.Mesh[]): () => void {
       if (chunks.has(part)) return () => controller.unbindWindows(part);
@@ -705,6 +717,7 @@ export function createWorldLighting(
     },
     dispose() {
       for (const part of chunks.keys()) controller.unbindWindows(part);
+      impacts.clear();
       lightKeyClear(slotMap);
       pointShadows.dispose();
       retireSlots(slots);
