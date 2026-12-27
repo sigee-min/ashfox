@@ -268,7 +268,7 @@ pub extern "C" fn open(
         let bytes = (slots + 1)
             .saturating_mul(quads as u64 * 8)
             .saturating_add(slots * (CELLS as u64 * 6))
-            .saturating_add(steps as u64 * (size_of::<Visit>() + size_of::<(Cell, u8)>()) as u64)
+            .saturating_add(steps as u64 * (size_of::<Visit>() + size_of::<(Cell, u16)>()) as u64)
             .saturating_add(edits as u64 * (size_of::<Edit>() * 4 + size_of::<DeltaCell>()) as u64);
         if bytes > (1u64 << 29).saturating_sub(core::arch::wasm32::memory_size(0) as u64 * 65536) {
             return Err(Error::Capacity);
