@@ -154,7 +154,7 @@ fn material(
             uv_scale: arrays.uv_scale,
             glow_from: arrays.glow_from,
             glow_gain: 1.,
-            dry: arrays.dry,
+            surfaces: arrays.surfaces,
             ..default()
         },
         ..default()

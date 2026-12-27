@@ -9,7 +9,6 @@ use bevy::image::{
     CompressedImageFormats, Image, ImageAddressMode, ImageFilterMode, ImageSampler,
     ImageSamplerDescriptor, ktx2_buffer_to_image,
 };
-use bevy::math::UVec4;
 use bevy::render::render_resource::{TextureViewDescriptor, TextureViewDimension};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -116,16 +115,12 @@ pub(crate) fn layer_arrays(
     array: &RegionalTextureArray,
     [base, mr, normal]: [Handle<Image>; 3],
 ) -> AshfoxLayerArrays {
-    let mut dry = [UVec4::ZERO; 2];
-    for (at, _) in array.layers.iter().enumerate().filter(|(_, l)| !l.wet) {
-        dry[at / 128][at / 32 % 4] |= 1 << (at % 32);
-    }
     AshfoxLayerArrays {
         base,
         mr,
         normal,
         uv_scale: array.uv_scale,
         glow_from: array.glow_from.unwrap_or_default(),
-        dry,
+        surfaces: array.layers.as_slice().into(),
     }
 }
