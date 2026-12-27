@@ -37,6 +37,9 @@ export {
 } from '../../../spec/regionalIndex';
 export * from '../../../spec/gameplay/control';
 export * from '../../core/gameplay/control';
+export * from '../../../spec/gameplay/view';
+export * from '../../core/gameplay/view/input';
+export * from '../../core/gameplay/view';
 export * from '../../../spec/gameplay/entities';
 export * from '../../core/gameplay/entities';
 export * from '../../core/runtime';

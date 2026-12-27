@@ -37,6 +37,7 @@ client = [
     "bevy/bevy_mesh",
     "bevy/bevy_shader",
     "bevy/bevy_window",
+    "bevy/gamepad",
     "bevy/bevy_log",
     "bevy/png",
     "bevy/ktx2",

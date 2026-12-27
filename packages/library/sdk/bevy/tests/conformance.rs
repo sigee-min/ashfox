@@ -457,6 +457,44 @@ fn capsule_travel() {
     .unwrap();
     let tile = w.request(TileKey::new(0, 0, 0));
     assert!(w.publish(tile.prepare(&[Instance::new("e".into(), &b, Frame::IDENTITY)])));
+    let mut input = PlayerInput::default();
+    input.inject("jump", 1.);
+    input.inject("jump", 1.);
+    assert_eq!(input.drain().count(), 1);
+    assert_eq!(input.drain().count(), 0);
+    let mut view = GameplayView::new(
+        "scout".into(),
+        ViewLimits {
+            min_pitch: -1.5,
+            max_pitch: 1.5,
+            min_distance: 1.,
+            max_distance: 8.,
+            head_radius: 0.5,
+        },
+    );
+    let mut frame = ViewFrame {
+        mode: GameplayMode::Shoulder,
+        pivot: DVec3::new(1., 1., 0.5),
+        eye: None,
+        yaw: std::f64::consts::FRAC_PI_2,
+        pitch: 0.,
+        distance: 4.,
+        shoulder: 0.,
+        aim: 0.,
+        fov: 60.,
+        aim_fov: 40.,
+        cursor: None,
+        target: None,
+        cut: false,
+    };
+    for cut in [true, false] {
+        let pose = view.update(&mut w, frame, 0.02, 0.1, 2.).unwrap();
+        assert_eq!(pose.camera_cut, cut);
+        assert!((2.8..2.84).contains(&pose.position.x));
+    }
+    frame.mode = GameplayMode::Overhead;
+    let pose = view.update(&mut w, frame, 0.02, 0.1, 2.).unwrap();
+    assert!(pose.occluded && (pose.position.x - 5.).abs() < 1e-9);
     let mut app = build_server_app(AssetPlugin::default());
     app.insert_resource(w).update();
     let w = app.world_mut();
