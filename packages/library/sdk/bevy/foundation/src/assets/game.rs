@@ -23,7 +23,6 @@ pub const GAME_ASSETS_VERSION: u32 = 1;
 const SOUND_SAMPLE_RATE: u32 = 48_000;
 const SOUND_MAX_FRAMES: u32 = 1_440_000;
 const SOUND_MIN_LOOP_FRAMES: u32 = 2_400;
-const SOUND_STREAM_MIN_SECONDS: u32 = 6;
 const CROWD_BAT_VERSION: u32 = 2;
 const CROWD_TEXELS_PER_BONE: u32 = 3;
 const CROWD_MAX_FPS: u32 = 120;
@@ -50,28 +49,43 @@ pub struct GameSpriteAtlasWire {
     pub manifest: GameFileRecord,
 }
 
+/// Borrowed host view of one validated sound variant.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct GameSoundVariantWire {
-    id: String,
-    file: String,
-    duration_seconds: f64,
-    sample_rate: u32,
-    channels: u8,
-    frames: u32,
-    playback: GameSoundPlaybackWire,
-    stream: bool,
-    #[serde(default)]
-    codec: Option<String>,
+pub struct GameSoundVariant<'a> {
+    /// Stable authored variant identity.
+    pub id: &'a str,
+    /// Manifest-relative media path.
+    pub file: &'a str,
+    /// Duration in seconds.
+    pub duration_seconds: f64,
+    /// PCM frames per second.
+    pub sample_rate: u32,
+    /// Mono or stereo.
+    pub channels: u8,
+    /// Delivered frame count.
+    pub frames: u32,
+    /// Baked range in the delivered file.
+    pub playback: GameSoundPlayback,
+    /// Streaming intent resolved by the pack producer.
+    pub stream: bool,
+    /// Codec override for streamed media.
+    #[serde(default, borrow)]
+    pub codec: Option<&'a str>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+/// Playback bounds in PCM frames.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
-enum GameSoundPlaybackWire {
+pub enum GameSoundPlayback {
+    /// Play once.
     Oneshot {},
+    /// Repeat the half-open range.
     #[serde(rename_all = "camelCase")]
     Loop {
+        /// First included frame.
         start_frame: u32,
+        /// First excluded frame.
         end_frame: u32,
     },
 }
@@ -430,6 +444,33 @@ pub enum GameAssetEntry {
 }
 
 impl GameAssetEntry {
+    /// Read the selected variant by manifest index. With native audio enabled, observe
+    /// the admission decision without starting a second player. Otherwise the host
+    /// owns playback, cancellation and teardown.
+    pub fn sound_variant(&self, index: usize) -> Option<GameSoundVariant<'_>> {
+        let Self::Sound { variants, .. } = self else {
+            return None;
+        };
+        GameSoundVariant::deserialize(variants.get(index)?).ok()
+    }
+
+    /// Untrimmed dimensions in metres for host placement, independent of the block grid.
+    pub fn sprite_world_size(&self) -> Option<[f64; 2]> {
+        let Self::Sprite {
+            width,
+            height,
+            pixels_per_unit,
+            ..
+        } = self
+        else {
+            return None;
+        };
+        Some([
+            f64::from(*width) / pixels_per_unit,
+            f64::from(*height) / pixels_per_unit,
+        ])
+    }
+
     /// Returns the asset's typed [`AssetKey`].
     pub fn id(&self) -> &AssetKey {
         match self {
@@ -576,15 +617,15 @@ fn validate_sound_variants(
     }
     let mut seen = HashSet::new();
     for (i, raw) in variants.iter().enumerate() {
-        let v: GameSoundVariantWire = serde_json::from_value(raw.clone())?;
-        check_non_empty(&v.id, &format!("{label}.variants[{i}].id"))?;
-        if !seen.insert(v.id.clone()) {
+        let v = GameSoundVariant::deserialize(raw)?;
+        check_non_empty(v.id, &format!("{label}.variants[{i}].id"))?;
+        if !seen.insert(v.id) {
             return Err(invalid(format!(
                 "{label}.variants[{i}] duplicates id '{}'",
                 v.id
             )));
         }
-        resolve_manifest_relative(owner, &v.file)?;
+        resolve_manifest_relative(owner, v.file)?;
         if v.sample_rate != SOUND_SAMPLE_RATE
             || !matches!(v.channels, 1 | 2)
             || v.frames == 0
@@ -603,27 +644,17 @@ fn validate_sound_variants(
                 "{label}.variants[{i}].durationSeconds disagrees with frames"
             )));
         }
-        let is_loop = match v.playback {
-            GameSoundPlaybackWire::Oneshot {} => false,
-            GameSoundPlaybackWire::Loop {
-                start_frame,
-                end_frame,
-            } => {
-                if start_frame != 0 || end_frame != v.frames || v.frames < SOUND_MIN_LOOP_FRAMES {
-                    return Err(invalid(format!(
-                        "{label}.variants[{i}].playback loop bounds invalid"
-                    )));
-                }
-                true
-            }
-        };
-        let expected_stream = is_loop || v.frames >= SOUND_STREAM_MIN_SECONDS * SOUND_SAMPLE_RATE;
-        if v.stream != expected_stream {
+        if let GameSoundPlayback::Loop {
+            start_frame,
+            end_frame,
+        } = v.playback
+            && (start_frame != 0 || end_frame != v.frames || v.frames < SOUND_MIN_LOOP_FRAMES)
+        {
             return Err(invalid(format!(
-                "{label}.variants[{i}].stream violates streaming policy"
+                "{label}.variants[{i}].playback loop bounds invalid"
             )));
         }
-        if let Some(ref ov) = v.codec
+        if let Some(ov) = v.codec
             && (ov != "ogg" || codec != "wav" || !v.stream)
         {
             return Err(invalid(format!(

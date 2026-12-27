@@ -45,6 +45,7 @@ export { MIN_BAKED_LOOP_FRAMES, readBakedPlayback } from './contract';
 export {
   bindRoomResponse,
   bindVoiceBank,
+  voiceBankReferences,
   findBank,
   localBanks,
   readBank,

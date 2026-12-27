@@ -12,14 +12,10 @@ import {
   soundAssignments,
 } from './sourceBlock';
 
-const parseVowels = (cursor: SoundParser): string | ParamValue => {
-  const first = cursor.name();
-  if (!cursor.tryTake('->'))
-    return cursor.params.has(first) ? { $param: first, $dim: 'raw' } : first;
-  const tokens = [first];
-  do tokens.push(cursor.name());
-  while (cursor.tryTake('->'));
-  return tokens.join(' -> ');
+const parseVowels = (cursor: SoundParser): (string | ParamValue)[] => {
+  const stops = [parseEnumIdent(cursor)];
+  while (cursor.tryTake('->')) stops.push(parseEnumIdent(cursor));
+  return stops;
 };
 
 const parseBracketList = (

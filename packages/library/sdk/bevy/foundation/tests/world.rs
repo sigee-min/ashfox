@@ -564,10 +564,19 @@ fn sprite_atlas() {
         |path: &str, b: &[u8]| json!({"path":path,"sha256":sha256_hex(b),"byteLength":b.len()});
     let load = |doc: &Value| {
         let bytes = serde_json::to_vec(doc).unwrap();
-        let game = json!({"format":"ashfox-game-assets","version":1,
+        let mut game = json!({"format":"ashfox-game-assets","version":1,
         "spriteAtlas":{"manifest":file("sprites/atlas.json",&bytes),"image":file("sprites/atlas.png",png)},
         "assets":[{"kind":"sprite","id":"s","width":7,"height":5,"pixelsPerUnit":4,"filter":"nearest",
         "image":"s.png","files":[file("s.png",png)]}]});
+        for density in [8., 4.] {
+            game["assets"][0]["pixelsPerUnit"] = json!(density);
+            let manifest =
+                parse_game_manifest(game.to_string().as_bytes(), &"manifest.json".into()).unwrap();
+            assert_eq!(
+                manifest.assets[0].sprite_world_size(),
+                Some([7. / density, 5. / density])
+            );
+        }
         parse_game_manifest(game.to_string().as_bytes(), &"manifest.json".into())
             .unwrap()
             .read_sprite_atlas(&bytes, png.to_vec())
