@@ -1,3 +1,4 @@
+import { providers } from '@ashfox/engine-core/exports/nonWorld';
 import { compareText, suggestionText } from '@ashfox/internal-contracts';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -136,7 +137,7 @@ const resolveModuleDescription = (
       `Unknown module "${rawModule}" in namespace "${namespace}".${suggestion}`,
       2,
       undefined,
-      "Hint: run 'ashfox library std list'",
+      "Hint: run 'ashfox library list'",
     );
   }
   return describeVirtualModule(specifier, source);
@@ -181,16 +182,14 @@ const publishEjectedSource = (destination: string, source: string, force: boolea
 export const runLibraryCommand = (args: readonly string[]): void => {
   const parsed = parseLibraryArgs(args);
   const entries = loadLibraryCatalog();
-  const names = [...new Set([...entries.keys()].map((spec) => spec.split('/')[0]!))].sort(
-    compareText,
-  );
+  const names: string[] = providers.map((p) => p.name).sort(compareText);
   if (parsed.namespace !== undefined && !names.includes(parsed.namespace)) {
     throw new BuildFailure(
       'library.unknown-namespace',
       `Unknown library namespace "${parsed.namespace}".${suggestionText(parsed.namespace, names)}`,
       2,
       undefined,
-      "Hint: run 'ashfox library std list'",
+      "Hint: run 'ashfox library list'",
     );
   }
 
@@ -244,7 +243,9 @@ export const runLibraryCommand = (args: readonly string[]): void => {
     );
   }
   if (parsed.action === 'catalog') {
-    const modules = buildLibraryCatalog(entries, parsed.workspaces);
+    const modules = buildLibraryCatalog(entries, parsed.workspaces).filter((m) =>
+      m.specifier.startsWith(namespace + '/'),
+    );
     return emit(
       parsed.json,
       { namespace, workspaces: parsed.workspaces, modules },

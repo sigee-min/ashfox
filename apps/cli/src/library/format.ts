@@ -86,14 +86,14 @@ export const toSearchMatchSummary = (
 
 export const formatNamespacesText = (namespaces: readonly LibraryNamespaceSummary[]): string => {
   const lines = [
-    'Ashfox Standard Libraries:',
+    'Ashfox Libraries:',
     '',
     ...namespaces.map(
       (ns) =>
         `  ${ns.namespace.padEnd(8)} ${String(ns.moduleCount).padStart(3)} modules  (${ns.domains.join(', ')})`,
     ),
     '',
-    'Run: ashfox library std list [prefix] [--json]',
+    'Run: ashfox library <namespace> list [prefix] [--json]',
     '',
   ];
   return lines.join('\n');
@@ -147,7 +147,7 @@ export const formatSearchResultsText = (
     return `No modules matched "${query}"${scope}.\n`;
   }
   const width = Math.max(...matches.map((m) => m.module.length), 16);
-  const nsLabel = namespace ?? 'std';
+  const nsLabel = namespace ?? matches[0]!.namespace;
   const countLabel =
     totalMatches > matches.length ? `${matches.length} of ${totalMatches}` : `${matches.length}`;
   const lines = [
