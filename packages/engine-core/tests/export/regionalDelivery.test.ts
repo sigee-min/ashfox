@@ -1458,6 +1458,15 @@ const run = async (root: string): Promise<void> => {
       const empty = product.completed.map((c) => ({ ...c, bytes: new Uint8Array() }));
       for (const invalid of [{ placements: [wrong] }, { completed: [] }, { completed: empty }])
         assert.deepEqual((await prepare({ ...product, ...invalid }))(), { failure: 'unavailable' });
+      if (!n) {
+        const records = product.records.map((r, i) =>
+          r.level ? overlay.tile(product.completed[i]!.key)! : r,
+        );
+        const completed = product.completed.map((c, i) => (records[i]!.level ? empty[i]! : c));
+        assert.deepEqual((await prepare({ ...product, records, completed }))(), {
+          failure: 'unavailable',
+        });
+      }
       const commit = await prepare();
       assert.deepEqual((await prepare())(), { failure: 'unavailable' });
       assert.equal(blocks.query(wall).status, n === 0 ? 'hit' : 'miss');

@@ -232,7 +232,15 @@ impl AshfoxRegionalState {
                 .stage(ticket, &columns, records, completed)
                 .map_err(|e| e.to_string())?;
             if let Some(change) = &change {
-                verify_placements(&source, &overlay, &ranges, &active, &change.placements).await?;
+                verify_placements(
+                    &source,
+                    &overlay,
+                    &ranges,
+                    &active,
+                    &change.placements,
+                    index.header.root_level,
+                )
+                .await?;
             }
             let names = &wanted_sections(draw);
             let header = &index.header;
@@ -500,6 +508,7 @@ async fn verify_placements(
     ranges: &[ashfox_bevy_foundation::regional::RegionalDirty],
     active: &HashMap<String, usize>,
     edits: &[BlockPlacement],
+    root_level: u32,
 ) -> Result<(), String> {
     use super::tile::read_list;
     use ashfox_bevy_foundation::regional::RegionalPlacement;
@@ -532,16 +541,14 @@ async fn verify_placements(
                     return Err("wrong placement source".into());
                 }
                 was.archetype = change.slot;
-                if record.level == 0 {
-                    found.insert(&change.placement);
-                }
+                found.insert((record.level, &change.placement));
             }
             if was != now {
                 return Err("mismatched placement".into());
             }
         }
     }
-    if found.len() != edits.len() {
+    if found.len() != edits.len() * (root_level as usize + 1) {
         return Err("missing placement owner".into());
     }
     Ok(())
