@@ -53,13 +53,13 @@ pub struct RegionalStreamStats {
     pub settled: bool,
     /// Uploaded tiles the GPU has taken, shown or cached.
     pub ready: usize,
-    /// Tiles being read.
+    /// Tiles queued or being read.
     pub loading: usize,
     /// Wanted tiles whose last load failed.
     pub failed: usize,
     /// Message of the latest failure.
     pub last_error: Option<String>,
-    /// Bytes being read.
+    /// Bytes reserved for queued and active tile reads.
     pub request_bytes: u64,
     /// Distinct dependency reads and decodes pending for this generation.
     pub dependencies: usize,
@@ -768,6 +768,9 @@ impl RegionalStream {
         }
         self.upload(&keep, flush, &mut step);
         self.swap(&mut step);
+        // The renderer's source dispatches the next queued read on completion, within
+        // both limits. Queue the first cover by bytes so it need not wait for another frame.
+        let queue_entry = flush && self.shown.is_empty() && !self.entry.is_empty();
         for key in self.wanted.clone() {
             let node = self.nodes.get(&key);
             if node.is_some_and(|n| !matches!(n.phase, Phase::Idle) || now < n.retry_at) {
@@ -775,7 +778,8 @@ impl RegionalStream {
             }
             let size = request_bytes(self.record(key));
             let over = self.in_bytes + size > self.budget.request_bytes;
-            if self.loading >= self.budget.requests || (self.loading > 0 && over) {
+            if (!queue_entry && self.loading >= self.budget.requests) || (self.loading > 0 && over)
+            {
                 break;
             }
             self.clock += 1;
