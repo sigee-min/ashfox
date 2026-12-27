@@ -34,7 +34,7 @@ import {
   computeCsmSplits,
   computeWorldFogDensity,
   computeWorldStageParams,
-  evalCloudSolarSlab,
+  solarHorizonVisibility,
   resolveWorldAtmoStage,
   type ResolvedLightSchedule,
   type ResolvedWorldAtmoStage,
@@ -68,6 +68,8 @@ import { parseGlslSections } from './glslSections';
 const SKY_LUT_ROWS = 64;
 /** Three columns of sky terms, one of the sun disc, and one of what a stage reads once. */
 const SKY_LUT_COLUMNS = 5;
+const SKY_RING_SAMPLES = 24;
+const SKY_STAGE_WIDTH = 4 + SKY_RING_SAMPLES;
 /**
  * Samples of the sky integral in Three.js, along the view and toward the sun: those of the converged
  * reference, which differs from 384 and 48 by at most 0.15 display codes.
@@ -89,15 +91,22 @@ const LUT_UNIFORMS = [
 const LUT_STAGE = `mat3 stageTerms(float mu) {
   return ashfoxSkyTerms(mu, uSunDir.y, uSunColor, uZenith, uHorizon, uMieHalo, ${SKY_SAMPLES.view}, ${SKY_SAMPLES.sun});
 }
-vec3 stageSky(vec3 dir) {
-  return ashfoxEvalPhysicalSky(dir, uSunDir, uSunColor, uZenith, uHorizon, uMieHalo, uAlpenglow, ${SKY_SAMPLES.view}, ${SKY_SAMPLES.sun});
-}
 vec3 stageValue(int which) {
-  if (which == 4) {
-    vec2 toSun = length(uSunDir.xz) > 0.001 ? normalize(uSunDir.xz) : vec2(1.0, 0.0);
-    return stageSky(vec3(0.0, 1.0, 0.0)) * 0.45
-      + stageSky(normalize(vec3(toSun.x, 0.08, toSun.y))) * 0.3
-      + stageSky(normalize(vec3(-toSun.x, 0.08, -toSun.y))) * 0.25;
+  // Integrate the disc-free sky over projected solid angle. The two sides
+  // of the solar meridian have identical phase, so a half ring suffices.
+  if (which >= 4) {
+    float mu = (float(which) - 3.5) / ${SKY_RING_SAMPLES}.0;
+    if (mu >= 1.0) return vec3(0.0);
+    mat3 terms = stageTerms(mu);
+    vec3 sun = vec3(length(uSunDir.xz), uSunDir.y, 0.0);
+    float h = sqrt(1.0 - mu * mu);
+    vec3 sum = vec3(0.0);
+    for (int j = 0; j < ${SKY_RING_SAMPLES}; j++) {
+      float phi = (float(j) + 0.5) * (3.141592653589793 / ${SKY_RING_SAMPLES}.0);
+      vec3 d = vec3(h * cos(phi), mu, h * sin(phi));
+      sum += ashfoxSkyFromTerms(d, sun, uSunColor, uAlpenglow, terms);
+    }
+    return sum * (2.0 * mu / ${SKY_RING_SAMPLES}.0);
   }
   mat3 terms = stageTerms(which == 3 ? 0.14 : 0.001);
   if (which == 1 || which == 3) return terms[0];
@@ -439,6 +448,8 @@ function copySkyInputs(inputs: SkyLutInputs, source: SkyLutInputs): void {
 }
 
 interface SkyLutUniformSource extends SkyLutInputs {
+  readonly uSkyScale: { value: number };
+  readonly uSkyMean: { value: THREE.Color };
   readonly uSkyLut: { value: THREE.Texture | null };
 }
 
@@ -451,7 +462,22 @@ function skyLutOpticalKey(u: SkyLutInputs): string {
 }
 
 /** Writes the four fog vectors read from the last column of the sky table. */
-function writeFogVectors(texels: Uint16Array, aerial: AshfoxAerialUniforms): void {
+function writeFogVectors(
+  texels: Uint16Array,
+  aerial: AshfoxAerialUniforms,
+  sky: SkyLutUniformSource,
+): void {
+  const mean = sky.uSkyMean.value.setScalar(0);
+  for (let i = 4; i < SKY_STAGE_WIDTH; i++) {
+    mean.r += THREE.DataUtils.fromHalfFloat(texels[4 * i]!);
+    mean.g += THREE.DataUtils.fromHalfFloat(texels[4 * i + 1]!);
+    mean.b += THREE.DataUtils.fromHalfFloat(texels[4 * i + 2]!);
+  }
+  mean.multiplyScalar(1 / (SKY_STAGE_WIDTH - 4));
+  const y = 0.2126 * mean.r + 0.7152 * mean.g + 0.0722 * mean.b;
+  const scale = y > 0 ? sky.uSunColor.value.r / y : 1;
+  sky.uSkyScale.value = scale;
+  mean.multiplyScalar(scale);
   const vectors = [
     aerial.uAerialHorizonBase,
     aerial.uAerialHorizonRayleigh,
@@ -460,7 +486,7 @@ function writeFogVectors(texels: Uint16Array, aerial: AshfoxAerialUniforms): voi
   ];
   vectors.forEach(({ value }, texel) => {
     const at = (channel: number) => THREE.DataUtils.fromHalfFloat(texels[texel * 4 + channel]!);
-    value.set(at(0), at(1), at(2));
+    value.set(at(0), at(1), at(2)).multiplyScalar(scale);
   });
 }
 
@@ -636,7 +662,7 @@ function createWorldSkyLut(
   let front = 0;
   let lastKey: string | null = null;
   // The front set's fog row, and the rain mist that greys it.
-  const row = new Uint16Array(16);
+  const row = new Uint16Array(4 * SKY_STAGE_WIDTH);
   let rowKey: string | null = null;
   let mist = { rainHaze: 0, daylight: 1 };
   let fogDue = false;
@@ -669,10 +695,17 @@ function createWorldSkyLut(
     fogDue = false;
     // Only a row that no table under way has delivered is read here, and that read waits.
     if (rowKey !== lastKey) {
-      renderer.readRenderTargetPixels(pass.target(front), 0, SKY_LUT_COLUMNS - 1, 4, 1, row);
+      renderer.readRenderTargetPixels(
+        pass.target(front),
+        0,
+        SKY_LUT_COLUMNS - 1,
+        SKY_STAGE_WIDTH,
+        1,
+        row,
+      );
       rowKey = lastKey;
     }
-    writeFogVectors(row, aerial);
+    writeFogVectors(row, aerial, skyU);
     syncRainMistAerial(aerial, mist.rainHaze, mist.daylight);
   };
   /**
@@ -690,10 +723,10 @@ function createWorldSkyLut(
     const key = skyLutOpticalKey(next.source);
     if (atOnce || lastKey === null || key === lastKey) return next.commit();
     pass.draw(renderer, next.source, 1 - front);
-    const texels = new Uint16Array(16);
+    const texels = new Uint16Array(4 * SKY_STAGE_WIDTH);
     const back = pass.target(1 - front);
     const row4 = SKY_LUT_COLUMNS - 1;
-    const read = renderer.readRenderTargetPixelsAsync(back, 0, row4, 4, 1, texels);
+    const read = renderer.readRenderTargetPixelsAsync(back, 0, row4, SKY_STAGE_WIDTH, 1, texels);
     // Three leaves its pixel buffer bound while it waits, which fails the host's own reads.
     const gl = renderer.getContext() as WebGL2RenderingContext;
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
@@ -976,9 +1009,6 @@ const envBakeKey = (
           name !== 'uAerialFogDensity' &&
           name !== 'uAerialHeightFalloff' &&
           name !== 'uAerialRefY' &&
-          name !== 'uCloudSunLo' &&
-          name !== 'uCloudSunMid' &&
-          name !== 'uCloudSunHi' &&
           name !== 'uCloudSunVis',
       )
       .map(([name, { value }]) => [
@@ -1124,17 +1154,9 @@ const resolveDryFogDensity = (
 
 interface SkyPrecomputedUniforms {
   readonly uSunDir: { value: THREE.Vector3 };
-  readonly uSunColor: { value: THREE.Color };
-  readonly uZenith: { value: THREE.Color };
-  readonly uHorizon: { value: THREE.Color };
-  readonly uMieHalo: { value: number };
-  readonly uAlpenglow: { value: number };
   readonly uRainHaze: { value: number };
   readonly uCloudCover: { value: number };
   readonly uCloudAltitude: { value: number };
-  readonly uCloudSunLo: { value: THREE.Vector3 };
-  readonly uCloudSunMid: { value: THREE.Vector3 };
-  readonly uCloudSunHi: { value: THREE.Vector3 };
   readonly uCloudSunVis: { value: THREE.Vector3 };
 }
 
@@ -1145,11 +1167,11 @@ const syncSkyPrecomputed = (skyU: SkyPrecomputedUniforms): void => {
   const effCover = cov0 + (Math.max(cov0, 0.88) - cov0) * storm;
   const baseAlt = Math.min(900, Math.max(90, skyU.uCloudAltitude.value));
   const slabThick = 145 + (290 - 145) * effCover;
-  const slab = evalCloudSolarSlab(baseAlt, slabThick, s.y, skyU.uMieHalo.value);
-  skyU.uCloudSunLo.value.set(slab.odLo[0], slab.odLo[1], slab.odLo[2]);
-  skyU.uCloudSunMid.value.set(slab.odMid[0], slab.odMid[1], slab.odMid[2]);
-  skyU.uCloudSunHi.value.set(slab.odHi[0], slab.odHi[1], slab.odHi[2]);
-  skyU.uCloudSunVis.value.set(slab.vis[0], slab.vis[1], slab.vis[2]);
+  skyU.uCloudSunVis.value.set(
+    solarHorizonVisibility(baseAlt, s.y),
+    solarHorizonVisibility(baseAlt + slabThick, s.y),
+    Math.asin(THREE.MathUtils.clamp(s.y, -1, 1)),
+  );
 };
 
 const syncAerialMeta = (
@@ -1274,10 +1296,9 @@ export const sceneExposure = (root: THREE.Object3D | null) => {
 };
 
 const createSkyPrecomputedUniforms = () => ({
+  uSkyScale: uVal(1),
+  uSkyMean: uVal(new THREE.Color()),
   uSkyLut: uVal<THREE.Texture | null>(null),
-  uCloudSunLo: uVal(new THREE.Vector3()),
-  uCloudSunMid: uVal(new THREE.Vector3()),
-  uCloudSunHi: uVal(new THREE.Vector3()),
   uCloudSunVis: uVal(new THREE.Vector3()),
 });
 
@@ -1323,8 +1344,8 @@ const resolveStageLook = (
   const metaProfile = meta?.worldState?.urbanStageLighting;
   const p = computeWorldStageParams(resolved, weatherMult, metaProfile, tuning);
   const tintedSun = new THREE.Color(p.sun.sunHex);
-  // Only the direct beam has already traversed the atmosphere. The sky and
-  // clouds integrate their own optical depth from a neutral incident spectrum.
+  // Only the direct beam has already traversed the atmosphere. The sky
+  // integrates its own optical depth from a neutral incident spectrum.
   normalizeByLuma(tintedSun);
   const sky: SkyLutInputs = {
     uSunDir: uVal(new THREE.Vector3(...p.sun.sunDir).normalize()),

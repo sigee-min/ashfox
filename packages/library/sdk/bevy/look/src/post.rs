@@ -66,8 +66,8 @@ pub struct AshfoxAerialAgxSettings {
     pub direct_normal: Vec4,
     /// `xyz` = zenith tint linear, `w` = `rain_haze`.
     pub sky_zenith: Vec4,
-    /// `xyz` = horizon tint linear, `w` = `cloud_coverage`.
-    pub sky_horizon: Vec4,
+    /// `xyz` = cosine-weighted mean radiance, `w` = `cloud_coverage`.
+    pub sky_mean: Vec4,
     /// `xyz` = haze linear, `w` = `cloud_density`.
     pub sky_haze: Vec4,
     /// `xyz` = ground bounce linear, `w` = `cloud_contrast`.
@@ -90,7 +90,7 @@ impl Default for AshfoxAerialAgxSettings {
             sky_sun_color: Vec4::ZERO,
             direct_normal: Vec4::ZERO,
             sky_zenith: Vec4::ZERO,
-            sky_horizon: Vec4::ZERO,
+            sky_mean: Vec4::ZERO,
             sky_haze: Vec4::ZERO,
             sky_ground: Vec4::ZERO,
             sky_extra: Vec4::ZERO,

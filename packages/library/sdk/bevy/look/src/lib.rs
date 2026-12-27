@@ -1807,10 +1807,11 @@ fn build_plan(
     );
     let hemi_intensity = std::f32::consts::PI * sky_luminance;
     let sky_rgb = |rgb| lamp_chromaticity(rgb).map(|c| c * sky_luminance);
-    let sky = SkyParams {
+    let mut sky = SkyParams {
         sun_dir: sky_sun_dir.as_vec3().to_array(),
-        // Sky and cloud scattering integrate their own optical depth.
+        // The clear sky integrates its own optical depth.
         sun_color: [sky_luminance; 3],
+        diffuse_mean: [0.; 3],
         direct_normal: linear_rgb.map(|c| c * illuminance_lux),
         zenith_linear: sky_rgb(zenith_linear),
         horizon_linear: sky_rgb(horizon_linear),
@@ -1829,6 +1830,7 @@ fn build_plan(
         hemi_intensity,
     };
 
+    atmosphere::normalize_sky(&mut sky, sky_luminance);
     let emissive = EmissivePlan {
         block_light_linear: srgb_bytes_to_linear(inputs.block_light_rgb),
         night_emissive_gain: inputs.night_emissive_gain as f32,

@@ -981,10 +981,10 @@ fn sync_look_cameras(
                     s.zenith_linear[2],
                     s.rain_haze,
                 ),
-                sky_horizon: Vec4::new(
-                    s.horizon_linear[0],
-                    s.horizon_linear[1],
-                    s.horizon_linear[2],
+                sky_mean: Vec4::new(
+                    s.diffuse_mean[0],
+                    s.diffuse_mean[1],
+                    s.diffuse_mean[2],
                     s.cloud_coverage,
                 ),
                 sky_haze: Vec4::new(

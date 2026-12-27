@@ -174,6 +174,18 @@ mat3 ashfoxSkyTerms(
   vec3 trZ = exp(-min(betaR * odZ.x * 0.3 + ashfoxVec3(betaMExt * odZ.y * 0.3), ashfoxVec3(40.0)));
   vec3 msTerm = (ashfoxVec3(1.0) - exp(-min(betaR * odView.x, ashfoxVec3(40.0))))
     * (betaR / 0.0331) * trZ * (sunLuma * (18.0 * 0.0596831 * 0.9 * 0.65) * msGate);
+  // At low sun, use the authored horizon chromaticity as the view path
+  // becomes opaque. Preserve the luminance of each scattering order.
+  vec3 weights = vec3(0.2126, 0.7152, 0.0722);
+  float horizonY = dot(horizonTint, weights);
+  if (horizonY > 0.0) {
+    vec3 tint = horizonTint / horizonY;
+    float path = 1.0 - exp(-dot(betaR, weights) * odView.x - betaMExt * odView.y);
+    float low = path * (1.0 - smoothstep(0.10, 0.38, sunDirY));
+    rTerm = mix(rTerm, tint * dot(rTerm, weights), low);
+    mTerm = mix(mTerm, tint * dot(mTerm, weights), low);
+    msTerm = mix(msTerm, tint * dot(msTerm, weights), low);
+  }
   return mat3(rTerm, mTerm, msTerm + nightRadiance);
 }
 

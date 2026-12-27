@@ -472,7 +472,7 @@ const refractedSunMuFromEl = (heightKm: number, sunEl: number, refracEl: number)
   return Math.sin(Math.max(sunEl + refracEl, -dip));
 };
 
-/** Sun samples of the sun colour and the cloud slab, which the sky table does not feed. */
+/** Sun samples of the sun colour, which the sky table does not feed. */
 const DIRECT_SUN_SAMPLES = 3;
 
 const sunOpticalDepth = (r: number, muSun: number): Vec3 => {
@@ -504,39 +504,6 @@ const sunOdTransAt = (heightM: number, sunEl: number, refracEl: number, mieHalo:
     Math.exp(-Math.min(BETA_R[2] * od[0] + betaMExt * od[1] + BETA_O[2] * od[2], 40)),
   ];
 };
-
-export interface CloudSolarSlab {
-  readonly odLo: Vec3;
-  readonly odMid: Vec3;
-  readonly odHi: Vec3;
-  /** `[visLo, visHi, sunElRad]` matching `ashfoxSolarDiskVis` at slab base and top. */
-  readonly vis: Vec3;
-}
-
-/** Precomputes altitude-dependent solar transmittance across `[baseAltM, baseAltM + slabThickM]`. */
-export function evalCloudSolarSlab(
-  baseAltM: number,
-  slabThickM: number,
-  sunDirY: number,
-  mieHalo: number,
-): CloudSolarSlab {
-  const sunEl = Math.asin(Math.min(1, Math.max(-1, sunDirY)));
-  const hLo = Math.max(baseAltM, 0);
-  const hHi = hLo + Math.max(slabThickM, 0);
-  const visLo = solarDiskVisFromEl(hLo * 0.001, sunEl);
-  const visHi = solarDiskVisFromEl(hHi * 0.001, sunEl);
-  if (visHi <= 0.0001) {
-    const z: Vec3 = [0, 0, 0];
-    return { odLo: z, odMid: z, odHi: z, vis: [0, 0, sunEl] };
-  }
-  const refracEl = HORIZON_REFRAC_RAD * (1 - smooth01(0, 0.25, sunEl));
-  return {
-    odLo: sunOdTransAt(hLo, sunEl, refracEl, mieHalo),
-    odMid: sunOdTransAt(0.5 * (hLo + hHi), sunEl, refracEl, mieHalo),
-    odHi: sunOdTransAt(hHi, sunEl, refracEl, mieHalo),
-    vis: [visLo, visHi, sunEl],
-  };
-}
 
 /** Computes 1..4 cascade split fractions (2-cascade keeps 32 m hero; 3/4 scale geometrically). */
 export function computeCsmSplits(

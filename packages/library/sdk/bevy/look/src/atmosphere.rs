@@ -45,10 +45,12 @@ pub struct SkyParams {
     pub sun_dir: [f32; 3],
     /// Incident spectrum for sky scattering, scaled by the pack sky luminance.
     pub sun_color: [f32; 3],
-    /// Direct normal illuminance, in linear RGB lux, for the visible disc only.
+    /// Direct normal illuminance, in linear RGB lux, for the visible disc and clouds.
     pub direct_normal: [f32; 3],
     /// Linear zenith tint (used for subtle night gradient and sky reference).
     pub zenith_linear: [f32; 3],
+    /// Cosine-weighted mean radiance in RGB cd/m².
+    pub diffuse_mean: [f32; 3],
     /// Linear horizon tint.
     pub horizon_linear: [f32; 3],
     /// Linear fog/haze color.
@@ -280,8 +282,20 @@ fn sky_terms(elevation_y: f32, sun_dir_y: f32, params: &SkyParams) -> SkyTerms {
         let tr_z = (-(BETA_R[k] * od_z[0] * 0.3 + beta_m_ext * od_z[1] * 0.3).min(40.0)).exp();
         (1.0 - (-(BETA_R[k] * od_view[0]).min(40.0)).exp()) * (BETA_R[k] / 0.0331) * tr_z * ms_scale
     });
-    let rest = [0, 1, 2].map(|k| ms_term[k] + night_radiance[k]);
-    [r_term, m_term, rest]
+    // Horizon chromaticity follows optical depth, preserving each order's luminance.
+    let path = 1. - (-luma3(BETA_R) * od_view[0] - beta_m_ext * od_view[1]).exp();
+    let low = path * (1. - smooth01(0.10, 0.38, sun_dir_y));
+    let horizon_y = luma3(params.horizon_linear);
+    let tint = |term: [f32; 3]| {
+        if horizon_y <= 0. {
+            return term;
+        }
+        let scale = luma3(term) / horizon_y;
+        [0, 1, 2].map(|k| lerp(term[k], params.horizon_linear[k] * scale, low))
+    };
+    let ms = tint(ms_term);
+    let rest = [0, 1, 2].map(|k| ms[k] + night_radiance[k]);
+    [tint(r_term), tint(m_term), rest]
 }
 
 /// CPU counterpart of `ashfoxSkyFromTerms`: the phases of one direction.
@@ -309,6 +323,43 @@ fn sky_from_terms(d: [f32; 3], params: &SkyParams, [r_term, m_term, rest]: SkyTe
             + params.sun_color[k] * glow_tint[k] * glow)
             .max(0.0)
     })
+}
+
+/// Match the cosine-weighted mean of the disc-free dome to the pack.
+/// Integrate half rings by symmetry about the solar meridian.
+pub(crate) fn normalize_sky(sky: &mut SkyParams, luminance: f32) {
+    let y = sky.sun_dir[1];
+    if luminance == 0. {
+        return;
+    }
+    let meridian = SkyParams {
+        sun_dir: [(1. - y * y).max(0.).sqrt(), y, 0.],
+        ..*sky
+    };
+    let mut sum = [0.; 3];
+    const N: u32 = 24;
+    for i in 0..N {
+        let mu = (i as f32 + 0.5) / N as f32;
+        let terms = sky_terms(mu, y, &meridian);
+        let h = (1. - mu * mu).sqrt();
+        for j in 0..N {
+            let (sin, cos) = ((j as f32 + 0.5) * PI / N as f32).sin_cos();
+            let color = sky_from_terms([h * cos, mu, h * sin], &meridian, terms);
+            sum = [0, 1, 2].map(|i| sum[i] + 2. * mu * color[i]);
+        }
+    }
+    let total = luma3(sum);
+    if total > 0. {
+        sky.diffuse_mean = sum.map(|c| c * luminance / total);
+        let scale = luminance * (N * N) as f32 / total;
+        for rgb in [
+            &mut sky.sun_color,
+            &mut sky.zenith_linear,
+            &mut sky.horizon_linear,
+        ] {
+            *rgb = rgb.map(|c| c * scale);
+        }
+    }
 }
 
 /// Evaluates canonical physical sky scattering (Rayleigh + Mie + ozone + 2nd-order MS + night base)

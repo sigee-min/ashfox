@@ -30,8 +30,8 @@ struct AshfoxAerialAgxSettings {
     direct_normal: vec4<f32>,
     // xyz = zenith tint linear, w = rain_haze
     sky_zenith: vec4<f32>,
-    // xyz = horizon tint linear, w = cloud_coverage
-    sky_horizon: vec4<f32>,
+    // xyz = cosine-weighted mean radiance, w = cloud_coverage
+    sky_mean: vec4<f32>,
     // xyz = haze linear, w = cloud_density
     sky_haze: vec4<f32>,
     // xyz = ground bounce linear, w = cloud_contrast
@@ -170,7 +170,7 @@ fn cloud_fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let dir = normalize(ashfox_ray_dir_from_uv(vec2<f32>(origin + 1) / vec2<f32>(size)));
     let storm = clamp(settings.sky_zenith.w, 0.0, 1.0);
     let layer = ashfoxCloudLayerState(
-        settings.sky_horizon.w,
+        settings.sky_mean.w,
         settings.sky_haze.w,
         settings.sky_ground.w,
         storm,
@@ -179,16 +179,14 @@ fn cloud_fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         return vec4<f32>(0.0);
     }
     let sun_dir = normalize(settings.sky_sun_dir.xyz);
-    let sky_hor = ashfox_sky_scatter(normalize(vec3<f32>(dir.x, 0.08, dir.z)));
-    let sky_zen = ashfox_sky_scatter(vec3<f32>(0.0, 1.0, 0.0));
     return ashfoxEvalCloudTransport(
         48,
         4,
         view.world_position,
         dir,
         sun_dir,
-        settings.sky_sun_color.xyz,
-        mix(sky_hor, sky_zen, 0.45),
+        settings.direct_normal.xyz,
+        settings.sky_mean.xyz,
         ashfox_sky_scatter(dir),
         layer.x,
         layer.y,
