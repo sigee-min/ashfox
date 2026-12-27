@@ -70,9 +70,10 @@ const CASES = [
     'WGSL dead binding',
     {
       'packages/library/sdk/bevy/look/src/a.wgsl':
-        '@group(0) @binding(0) var<uniform> unusedGain: f32;\n',
+        '@if(SKY)\n@group(0) @binding(0) var<uniform> unusedGain: f32;\n',
     },
     (r) =>
+      r.uncoveredPaths.length === 0 &&
       r.summary.deadBindingCount === 1 &&
       r.findings.some((f) => f.symbol === 'unusedGain' && f.disposition === 'remove_dead'),
     1,

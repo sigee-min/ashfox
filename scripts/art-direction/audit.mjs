@@ -260,8 +260,20 @@ const CATEGORY_META = {
     outputUnit: 'normalized_signal',
     colorSpace: 'srgb_to_linear',
   },
+  illuminance: {
+    re: /\b(sun_lux|moon_lux|sunLux|moonLux|illuminance_lux)\b/i,
+    inputUnit: 'lux',
+    outputUnit: 'lux',
+    colorSpace: 'linear',
+  },
+  luminance: {
+    re: /\b(sky_cd_m2|skyCdM2|sky_luminance)\b/i,
+    inputUnit: 'cd_per_m2',
+    outputUnit: 'cd_per_m2',
+    colorSpace: 'linear_radiance',
+  },
   exposure: {
-    re: /\b(exposure|ev100|exposure_ev|exposureEv|BASE_EXPOSURE_EV100)\b/i,
+    re: /\b(exposure|ev100|exposure_ev|exposureEv|minEv100|maxEv100|min_ev100|max_ev100)\b/i,
     inputUnit: 'ev_stops',
     outputUnit: 'ev100',
     colorSpace: 'linear_radiance',
@@ -297,7 +309,7 @@ const CATEGORY_META = {
     colorSpace: 'linear_radiance',
   },
   bounce: {
-    re: /\b(bounce|sky_bounce|ground_bounce|ambient_r|ambient_g|ambient_b|ambientRgb|env_intensity|WORLD_SCENE_ENV_BASE|NIGHT_FILL_RATIO|NIGHT_MOON_KEY_BOOST|TWILIGHT_KEY_BOOST|sun_rain_scale|stage_scale)\b/i,
+    re: /\b(bounce|sky_bounce|ground_bounce|ambient_r|ambient_g|ambient_b|ambientRgb|env_intensity|sun_rain_scale|stage_scale)\b/i,
     inputUnit: 'irradiance_ratio',
     outputUnit: 'cd_per_m2',
     colorSpace: 'linear_radiance',
@@ -324,7 +336,7 @@ const LOOK_SIGNAL_RE = new RegExp(
 );
 
 const STAGE_RE =
-  /\b(CANONICAL_STAGES|URBAN_STAGE_OVERRIDES|LookStage::\w+|stage_scale|gain_scale|is_night|twilightness|golden_hour|night_emissive_gain|NIGHT_FILL_RATIO|NIGHT_MOON_KEY_BOOST|TWILIGHT_KEY_BOOST|EMISSIVE_\w+_GAIN)\b/;
+  /\b(CANONICAL_STAGES|URBAN_STAGE_OVERRIDES|LookStage::\w+|stage_scale|gain_scale|is_night|twilightness|golden_hour|night_emissive_gain|EMISSIVE_\w+_GAIN)\b/;
 
 const STANDARD_HELPER_RE =
   /\b(srgbChannelToLinear|linearChannelToSrgb|srgb_bytes_to_linear|linear_rgb_to_luma|ashfoxPostLuma|ashfoxPostWaterFresnel)\b/;
@@ -1193,7 +1205,7 @@ const extractShaderBindings = (rel, stripped) => {
       const attrs = m[1];
       if (!/@group\s*\([^)]*\)/.test(attrs) || !/@binding\s*\([^)]*\)/.test(attrs)) continue;
       const nameOffset = m.index + m[1].length + m[2].length;
-      coveredOffsets.add(m.index);
+      coveredOffsets.add(m.index + attrs.search(/@(?:group|binding)\s*\(/));
       bindings.push({
         path: rel,
         name: m[3],
