@@ -84,7 +84,7 @@ export const packedTargets = (
   for (const [m, mesh] of (document.meshes ?? []).entries()) {
     for (const [p, part] of mesh.primitives.entries()) {
       part[TRIANGLE_OWNERS]?.forEach((o, t) => {
-        if (!o) return;
+        if (!o || (o.trim && !o.key)) return;
         const target = targets.get(o.key) ?? {
           faces: [],
           exclude: [],

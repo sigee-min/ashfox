@@ -344,7 +344,9 @@ const emitOrientedStrut = (
   const midY = Math.floor((yA + yB) * 0.5);
   const smpX = (g.ax ? midU : g.v) + ox;
   const smpZ = (g.ax ? g.v : midU) + oz;
-  return t.emitStrut(tile, quads, [smpX, midY, smpZ], g.dir);
+  const support = (u: number, y: number): V3 =>
+    g.ax ? [Math.floor(u), Math.floor(y), g.v] : [g.v, Math.floor(y), Math.floor(u)];
+  return t.emitStrut(tile, quads, [smpX, midY, smpZ], g.dir, [support(uA, yA), support(uB, yB)]);
 };
 
 const tryEmitBayStrut = (

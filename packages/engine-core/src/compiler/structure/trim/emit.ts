@@ -144,7 +144,10 @@ const emitSubdividedTrimFace = (
       writeSpecBoxBounds(SUB_FROM, SUB_TO, pos, SUB_BOX_SCRATCH, hw, hd);
       writeSpecBoxUv(dir, SUB_BOX_SCRATCH, uvs);
       writeSubQuadColors(colors, dir, a, b, fa0, fa1, fb0, fb1);
-      pushQuad(batch, dir, SUB_FROM, SUB_TO, uvs, SUB_COLORS, flip);
+      const cell: [number, number, number] = [...pos];
+      if (spanA > 16) cell[a] += Math.floor((a0 + a1) / 32);
+      if (spanB > 16) cell[b] += Math.floor((b0 + b1) / 32);
+      pushQuad(batch, dir, SUB_FROM, SUB_TO, uvs, SUB_COLORS, flip, { trim: [cell] });
       count += 1;
     }
   }
@@ -217,7 +220,9 @@ export const emitStructureTrimBox = (
       continue;
     }
     writeSpecBoxUv(dir, spec, scratch.uvs);
-    pushQuad(batch, dir, scratch.from, scratch.to, scratch.uvs, shade.colors, shade.flip);
+    pushQuad(batch, dir, scratch.from, scratch.to, scratch.uvs, shade.colors, shade.flip, {
+      trim: [[...pos]],
+    });
     count += 1;
   }
   return count;
@@ -310,7 +315,7 @@ export const scanTrimDirRows = (
 
 export const structureStrutEmitter =
   (ctx: MeshCtx, scratch: NonFullScratch): TrimStrutEmitter =>
-  (tile, quads, [x, y, z], dir) => {
+  (tile, quads, [x, y, z], dir, supports) => {
     const shade = computeFaceShade(
       ctx.grid,
       ctx.descriptors,
@@ -327,6 +332,7 @@ export const structureStrutEmitter =
     );
     const batch = ctx.batches.get('opaque', tile);
     for (const q of quads) {
+      (batch.owners ??= {})[batch.indices.length / 6] = { trim: supports };
       pushOrientedQuad(batch, q.v0, q.v1, q.v2, q.v3, q.normal, q.uvs, shade.colors);
     }
     return quads.length;

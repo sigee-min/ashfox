@@ -484,27 +484,29 @@ const reorderOwners = (
   after: Uint32Array,
   remap: Uint32Array,
 ) => {
-  const labelled = new Map<string, TriangleOwners[number]>();
+  const labelled = new Map<string, TriangleOwners>();
   const key = (a: number, b: number, c: number) => a + ',' + b + ',' + c;
   owners.forEach((owner, t) => {
     if (!owner) return;
     const i = 3 * t;
     const id = key(remap[before[i]!]!, remap[before[i + 1]!]!, remap[before[i + 2]!]!);
-    if (labelled.has(id)) throw new Error('Ambiguous emitter triangle ' + owner.key);
-    labelled.set(id, owner);
+    const group = labelled.get(id);
+    if (!group) labelled.set(id, [owner]);
+    else if (owner.trim && !owner.key && group[0]?.trim && !group[0].key) group.push(owner);
+    else throw new Error('Ambiguous emitter triangle ' + owner.key);
   });
   owners.length = 0;
-  const seen = new Set<string>();
+  let pending = labelled.size;
   for (let i = 0; i < after.length; i += 3) {
     const id = key(after[i]!, after[i + 1]!, after[i + 2]!);
-    const owner = labelled.get(id);
-    if (owner) {
-      owners[i / 3] = owner;
-      if (seen.has(id)) throw new Error('Indistinguishable emitter triangle ' + owner.key);
-      seen.add(id);
-    }
+    const group = labelled.get(id);
+    if (!group) continue;
+    const owner = group.pop();
+    if (!owner) throw new Error('Indistinguishable emitter triangle ' + id);
+    owners[i / 3] = owner;
+    if (!group.length) pending--;
   }
-  if (labelled.size !== seen.size) throw new Error('Lost emitter triangles during packing');
+  if (pending) throw new Error('Lost emitter triangles during packing');
 };
 
 const reorderPrimitive = (

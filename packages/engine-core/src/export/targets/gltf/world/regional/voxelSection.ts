@@ -153,7 +153,10 @@ export function voxelSection(place: string) {
   }
   function finish(
     lightPage: (at: Point) => Uint8Array,
-    metadata: Pick<Directory, 'anchors' | 'originY' | 'size' | 'placements' | 'supportLoss'>,
+    metadata: Pick<
+      Directory,
+      'trim' | 'anchors' | 'originY' | 'size' | 'placements' | 'supportLoss'
+    >,
   ) {
     // All ground leaves share the world tick lattice, even across unloaded borders.
     const fractions = metadata.placements ? [0.5] : fractionsOf(grids.values());

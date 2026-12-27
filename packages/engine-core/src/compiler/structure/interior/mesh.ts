@@ -419,6 +419,13 @@ const emitFaceQuad = (
   }
 };
 
+const boxSupport = (box: SubVoxelBoxIR, base: number) =>
+  [
+    Math.floor((box.from_16[0] + box.to_16[0]) / 32),
+    Math.ceil(base / 16) - 1,
+    Math.floor((box.from_16[2] + box.to_16[2]) / 32),
+  ] as const;
+
 const emitBoxQuads = (batch: BatchDraft, box: SubVoxelBoxIR, ctx: RoomMeshCtx): void => {
   if (box.from_16[1] / SUBVOXEL_UNITS_PER_BLOCK >= ctx.maxY) return;
   const clampedToY = Math.min(box.to_16[1], ctx.maxY * SUBVOXEL_UNITS_PER_BLOCK);
@@ -525,11 +532,13 @@ function meshRoom(
     const reads = new Set<number>();
     const faces = new Set<string>();
     emitBoxQuads(batch, box, { ...ctx, reads, faces, faceNeighbors: neighbors, lighting: surface });
-    if (box.leaf || layer === 'emissive')
-      for (let q = 0; q < batch.indices.length / 6; q++)
-        (batch.owners ??= {})[q] = box.leaf
-          ? { leaf: box.leaf.id }
-          : room.lightScope + ':' + box.id;
+    const owner = box.leaf
+      ? { leaf: box.leaf.id }
+      : {
+          trim: [boxSupport(box, ctx.floorY)],
+          ...(layer === 'emissive' ? { fixture: room.lightScope + ':' + box.id } : {}),
+        };
+    for (let q = 0; q < batch.indices.length / 6; q++) (batch.owners ??= {})[q] = owner;
     next.boxes.set(box, { batch, reads, faces });
   }
   return next;
@@ -567,8 +576,13 @@ export const emitInteriorBakedMeshes = (
   for (const { glazing } of grid.openings) {
     if (!glazing) continue;
     const ctx = { grid, hw, hd, maxY, floorY: glazing.floorY };
-    for (const box of glazing.boxes)
-      emitBoxQuads(batches.get('translucent', box.tile_id), box, ctx);
+    for (const box of glazing.boxes) {
+      const batch = batches.get('translucent', box.tile_id);
+      const start = batch.indices.length / 6;
+      emitBoxQuads(batch, box, ctx);
+      const owner = { trim: [boxSupport(box, box.from_16[1])] };
+      for (let q = start; q < batch.indices.length / 6; q++) (batch.owners ??= {})[q] = owner;
+    }
   }
   return extraInstances;
 };

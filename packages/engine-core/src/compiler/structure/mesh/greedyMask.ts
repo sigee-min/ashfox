@@ -446,7 +446,7 @@ export const emitBoxSpecFaces = (
         ? { leaf }
         : (layer === 'emissive' || spec.exclude) && emissionEmitsPointLight(desc.emissive)
           ? cellLightId(x, y, z)
-          : undefined,
+          : true,
     );
     count += 1;
   }

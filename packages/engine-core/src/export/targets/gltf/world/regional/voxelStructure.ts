@@ -18,6 +18,7 @@ import { stateKey } from '../../../../../project/structure/block';
 import type { Vec3 } from '../../../../../model/identity';
 import type { StructureArchetype } from '../../structure/structureArchetype';
 import { voxelSection } from './voxelSection';
+import type { RegionalTrim } from '../../../../../../../library/sdk/spec/regionalIndex';
 
 const directions = ['west', 'east', 'down', 'up', 'north', 'south'] as const;
 const full: LocalBoxSpec = { from: [0, 0, 0], to: [16, 16, 16] };
@@ -152,6 +153,7 @@ export function voxelStructure(
   model: StructureArchetype,
   layers: readonly number[],
   order: readonly number[],
+  trim: RegionalTrim[],
 ) {
   const { grid } = model;
   const section = voxelSection(id);
@@ -176,6 +178,6 @@ export function voxelStructure(
       });
       return sky.every((n) => n === sky[0]) ? sky.slice(0, 1) : sky;
     },
-    { size, originY, anchors: anchorsOf(model, order) },
+    { size, originY, anchors: anchorsOf(model, order), trim },
   );
 }

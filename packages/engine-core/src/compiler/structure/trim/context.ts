@@ -22,6 +22,7 @@ export type TrimStrutEmitter = (
   quads: readonly OrientedPrismQuad[],
   sample: V3,
   direction: CardinalFacing,
+  supports: readonly V3[],
 ) => number;
 
 export interface TrimCtx {
