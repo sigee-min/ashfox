@@ -67,6 +67,7 @@ const skin = (columns: Columns, tile: RegionalTile, context: RegionalContext): v
   const planned = tile.columns;
   for (let at = 0; at < columns.ground.length; at += 1) {
     const top = skins[planned.surface[at]!]![planned.layer[at]!]!;
+    columns.surfaceId[at] = planned.surface[at]!;
     columns.surface[at] = top.top;
     columns.lip[at] = top.side;
     columns.soil[at] = skins[soil]![planned.soil[at]!]!.side;
@@ -78,22 +79,23 @@ const skin = (columns: Columns, tile: RegionalTile, context: RegionalContext): v
 const build = (columns: Columns, tile: RegionalTile, context: RegionalContext): void => {
   const { minX, minZ } = tile.terrain;
   const { skins, ids } = context.ground;
+  const facing = (at: number, face: NonNullable<RegionalTile['ground'][number]['face']>) => {
+    const id = ids.indexOf(face.paving);
+    columns.facingId[at] = id;
+    const side = skins[id]![face.material]!.side;
+    columns.soil[at] = side;
+    columns.rock[at] = side;
+    return side;
+  };
   // A foundation shows from the top edge of its column; a quay face may take over below that.
   for (const cell of tile.contacts) {
     if (!cell.face) continue;
     const at = columnAt(columns, cell.x - minX, cell.z - minZ);
-    const side = skins[ids.indexOf(cell.face.paving)]![cell.face.material]!.side;
-    columns.lip[at] = side;
-    columns.soil[at] = side;
-    columns.rock[at] = side;
+    columns.lip[at] = facing(at, cell.face);
   }
   for (const cell of tile.ground) {
     const at = columnAt(columns, cell.x - minX, cell.z - minZ);
-    if (cell.face) {
-      const side = skins[ids.indexOf(cell.face.paving)]![cell.face.material]!.side;
-      columns.soil[at] = side;
-      columns.rock[at] = side;
-    }
+    if (cell.face) facing(at, cell.face);
     if (cell.surface !== 'bridge') {
       const way = isWay(cell.surface) ? COLUMN_FLAG.way : 0;
       columns.flags[at] = columns.flags[at]! | COLUMN_FLAG.paved | way;

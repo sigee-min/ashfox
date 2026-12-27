@@ -1,6 +1,6 @@
 import { sha256Digest } from '../../../../../provenance/digest';
 import type { LocalVolume } from './volume';
-import { columnAt, groundLayer, turned } from './columns';
+import { columnAt, groundBand, turned } from './columns';
 import type { Columns, LeafInput, Placement, RegionalContext, Sidecar } from './types';
 import { voxelSection, type CellState, type CellBox } from './voxelSection';
 
@@ -22,40 +22,34 @@ function transform(p: Placement, originY: number) {
 
 function terrainStates(section: ReturnType<typeof voxelSection>, context: RegionalContext) {
   const states = new Map<number, CellState>();
-  const ids = new Map<number, string>();
-  context.ground.skins.forEach((skins, i) => {
-    for (const skin of skins) {
-      ids.set(skin.top, context.ground.ids[i]!);
-      if (!ids.has(skin.side)) ids.set(skin.side, context.ground.ids[i]!);
-    }
-  });
-  const face = (layer: number) => {
+  const face = (layer: number, block: string) => {
     const { albedo } = context.cells;
     const i = layer * 3;
     const material = section.material({
-      block: ids.get(layer)!,
+      block,
       layer,
       albedo: [albedo[i]!, albedo[i + 1]!, albedo[i + 2]!],
     });
     return [material, 0, 0] as const;
   };
   const transmission = section.transmission(0);
-  return (low: number, high: number, bottom: number, upper: number, top: number) => {
-    const key = low + 2 * high + 8 * (bottom + 256 * (upper + 256 * top));
+  return (low: number, high: number, bottom: number, upper: number, top: number, owner: number) => {
+    const key = low + 2 * high + 8 * (bottom + 256 * (upper + 256 * (top + 256 * owner)));
     const seen = states.get(key);
     if (seen) return seen;
+    const block = context.ground.ids[owner]!;
     const box = (lo: number, hi: number, side: number): CellBox => {
-      const wall = face(side);
+      const wall = face(side, block);
       return {
         low: [0, lo / 2, 0],
         high: [1, hi / 2, 1],
-        faces: [wall, wall, wall, face(top), wall, wall],
+        faces: [wall, wall, wall, face(top, block), wall, wall],
       };
     };
     const boxes =
       bottom === upper ? [box(low, high, bottom)] : [box(0, 1, bottom), box(1, 2, upper)];
     const collision = section.collision({
-      material: ids.get(top)!,
+      material: block,
       flags: 1 | 2 | 16,
       standable: true,
     });
@@ -103,15 +97,18 @@ export function voxelTerrain(
       const i = columnAt(view, x, z);
       const height = view.ground[i]!;
       if (height <= floor) continue;
-      const layer = (tick: number) =>
-        groundLayer(view, i, height - tick, ground.soilDepthTicks, 'lip');
+      const band = (tick: number) => groundBand(height - tick, ground.soilDepthTicks);
       for (let y = Math.floor(floor / 2); 2 * y < height; y++) {
         const low = Math.max(floor - 2 * y, 0),
           high = Math.min(height - 2 * y, 2);
-        const bottom = layer(2 * y + low),
-          upper = layer(2 * y + high - 1);
+        const topBand = band(2 * y + high - 1);
+        const bottom = view[band(2 * y + low)][i]!,
+          upper = view[topBand][i]!;
+        const facing = view.facingId[i]!;
+        const owner =
+          topBand === 'lip' ? view.surfaceId[i]! : facing >= 0 ? facing : ground[topBand];
         const top = 2 * y + high === height ? view.surface[i]! : upper;
-        section.set(tx * side + x, y, tz * side + z, state(low, high, bottom, upper, top));
+        section.set(tx * side + x, y, tz * side + z, state(low, high, bottom, upper, top, owner));
       }
     }
   const owned = new Set(input.owned);

@@ -4,7 +4,7 @@
  * all read it.
  */
 import { LIGHT_SOLID, propagateBlockLight } from '../../../../../lighting/voxelLight';
-import { cellOf, columnAt, eachDug, groundLayer, turnFaces } from './columns';
+import { cellOf, columnAt, eachDug, groundBand, turnFaces } from './columns';
 import { CELL_FLAG, COLUMN_FLAG } from './types';
 import type { Columns, LeafInput, Placement, RegionalContext, Solid } from './types';
 
@@ -77,7 +77,8 @@ const fillTerrain = ({ volume }: Cells, input: LeafInput, context: RegionalConte
       const ground = columns.ground[at]!;
       const base = ((z + pad) * size + x + pad) * height;
       for (let y = 0; y < Math.min(height, ground - y0); y += 1) {
-        codes[base + y] = 1 + groundLayer(columns, at, ground - y0 - y, soilDepthTicks, 'surface');
+        const band = groundBand(ground - y0 - y, soilDepthTicks);
+        codes[base + y] = 1 + columns[band === 'lip' ? 'surface' : band][at]!;
         closed[base + y] = LIGHT_SOLID;
       }
       if (!(columns.flags[at]! & COLUMN_FLAG.bridge)) continue;
