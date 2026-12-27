@@ -4,18 +4,20 @@ import type {
   BlockProduct,
 } from '../../../../../../../library/sdk/spec/gameplay/edits';
 import {
+  REGIONAL_LEAF_PAD,
   regionalChunkKey,
   regionalTileKey,
   type RegionalEdits,
   type RegionalHeader,
+  type RegionalPlacement,
   type RegionalTileRecord,
 } from '../../../../../../../library/sdk/spec/regionalIndex';
-import { columnAt, sameCover } from './columns';
+import { columnAt, sameCover, sameStack, turned } from './columns';
 import { digOf } from './context';
 import { compileBlockPlacement, type EditablePlacement } from './edits';
 import { packTile } from './pack';
 import { gridStacks } from './spans';
-import { buildParent, buildLeaf } from './tile';
+import { buildParent, buildLeaf, type LeafProducts } from './tile';
 import { createVoxelScratch } from '../../../../../lighting/voxelBounce';
 import {
   COLUMN_FLAG,
@@ -126,6 +128,29 @@ function editContext(source: BlockTileSource, state: BlockStateSnapshot) {
   return { context, archetypeOf };
 }
 
+// A missing end wall can expose an entire lane in the coarse cover.
+// Include its owner if no edited or anchor column already reaches that leaf.
+function includeCover(
+  columns: [number, number][],
+  side: number,
+  p: RegionalPlacement,
+  before: Solid,
+  after: Solid,
+) {
+  const width = after.size[0];
+  after.stacks.forEach((stack, i) => {
+    if (sameStack(stack, before.stacks[i]!)) return;
+    const [u, v] = turned(i % width, Math.floor(i / width), p.turn);
+    const x = Math.floor(p.x) + u,
+      z = Math.floor(p.z) + v;
+    const near = (cell: number, edit: number) => {
+      const origin = Math.floor(cell / side) * side;
+      return edit >= origin - REGIONAL_LEAF_PAD && edit < origin + side + REGIONAL_LEAF_PAD;
+    };
+    if (!columns.some(([a, b]) => near(x, a) && near(z, b))) columns.push([x, z]);
+  });
+}
+
 function parentMesh(tiles: RegionalEdits, record: RegionalTileRecord, previousTile?: ChildTile) {
   return (columns: ChildTile['columns']) => {
     if (!previousTile || !sameCover(previousTile.columns, columns)) return;
@@ -141,18 +166,78 @@ function parentMesh(tiles: RegionalEdits, record: RegionalTileRecord, previousTi
   };
 }
 
+// Keep the current products and one undo candidate for the last footprint.
+// The weak key belongs to the publication, so cancellation cannot change the base.
+interface LeafEntry {
+  readonly inputs: string;
+  readonly products: LeafProducts;
+}
+type LeafCache = Map<string, { current: LeafEntry; undo?: LeafEntry }>;
+const recentLeaves = new WeakMap<BlockStateSnapshot['children'], LeafCache>();
+
+function leafInputs(input: LeafInput, state: BlockStateSnapshot) {
+  const { side, pad } = input.columns;
+  const near = (n: number, tile: number) => n >= tile * side - pad && n < (tile + 1) * side + pad;
+  const ground = [...state.ground.values()].filter(
+    ({ x, z }) => near(x, input.tx) && near(z, input.tz),
+  );
+  const patches = input.placements.map(({ id }) =>
+    Array.from(state.instances.get(id)?.patch ?? []),
+  );
+  return JSON.stringify([ground, patches]);
+}
+
+function editLeaves(
+  state: BlockStateSnapshot,
+  children: BlockStateSnapshot['children'],
+  context: RegionalContext,
+  edits: readonly BlockEdit[],
+) {
+  const retained: LeafCache = new Map();
+  recentLeaves.set(children, retained);
+  const prior = recentLeaves.get(state.children);
+  const scratch = createVoxelScratch(65535);
+  return (key: string, input: LeafInput) => {
+    const { side, pad } = input.columns;
+    const changed = edits.flatMap(({ cell: [wx, , wz] }) => {
+      const dx = wx - input.tx * side,
+        dz = wz - input.tz * side;
+      return dx >= -pad && dx < side + pad && dz >= -pad && dz < side + pad
+        ? [columnAt(input.columns, dx, dz)]
+        : [];
+    });
+    const old = prior?.get(key);
+    const inputs = leafInputs(input, state);
+    const hit = [old?.current, old?.undo].find((entry) => entry?.inputs === inputs);
+    // An isolated column reaches at most four padded leaves.
+    const retain = (products: LeafProducts) => {
+      if (retained.size < 4)
+        retained.set(key, {
+          current: { inputs, products },
+          undo: hit === old?.current ? old?.undo : old?.current,
+        });
+    };
+    if (hit) {
+      retain(hit.products);
+      return hit.products.built;
+    }
+    return buildLeaf(input, context, scratch, { changed, previous: old?.current.products, retain });
+  };
+}
+
 function buildChange(
   source: BlockTileSource,
   state: BlockStateSnapshot,
   tiles: RegionalEdits,
   keys: string[],
+  edits: readonly BlockEdit[],
   previous: BlockStateSnapshot,
 ) {
   const { context, archetypeOf } = editContext(source, state);
   const children = new Map(state.children);
+  const leaf = editLeaves(state, children, context, edits);
   const rows = keys.map((key) => tiles.tile(key)!).sort((a, b) => a.level - b.level);
   const changed = new Set<string>();
-  const scratch = createVoxelScratch(65535);
   const packs = rows.map((record) => {
     const { level, x, z, wayEdgeErrorBlocks, neighbours, children: mask } = record;
     const key = regionalTileKey(level, x, z);
@@ -162,7 +247,7 @@ function buildChange(
       const input = editedLeaf(source.cut([x, z]), state);
       const owned = new Set(input.owned);
       const placements = input.placements.filter((p) => owned.has(p.id));
-      const built = buildLeaf(input, context, scratch);
+      const built = leaf(key, input);
       tile = {
         level,
         x,
@@ -292,6 +377,7 @@ export async function compileBlockEdits(
           dig: base.originY < 0 ? digOf(grid) : base.dig,
         }
       : base;
+    includeCover(columns, header.tileBlocks, p, instances.get(id)?.solid ?? base, solid);
     instances.set(id, {
       slot: input.slot,
       patch,
@@ -305,6 +391,7 @@ export async function compileBlockEdits(
     { ground, instances, children: committed.children },
     tiles,
     tiles.dependencies(footprint),
+    command.changes,
     committed,
   );
   const product: BlockProduct = {

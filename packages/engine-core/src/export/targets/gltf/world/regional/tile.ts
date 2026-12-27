@@ -5,8 +5,9 @@
  * placement under it, so its mesh too holds only ground, water and bridges.
  */
 import { blockReach } from '../../../../../lighting/voxelLight';
-import { bakeTile, type Bake } from './bake';
-import { columnAt, copyRun, coreOf, createColumns } from './columns';
+import { GrowableFloat64 } from '../../../../../math/typedBuffer';
+import { bakeTile, createBake, type Bake } from './bake';
+import { columnAt, copyRun, coreOf, createColumns, sameCover } from './columns';
 import { digBasement, lightsOf, stampCover } from './columns';
 import { createTileMesh } from './faces';
 import type { MeshSpec, TileMesh } from './faces';
@@ -18,7 +19,7 @@ import { spatialTerrain } from './spatial';
 import { buildSidecars } from './sidecars';
 import { COLUMN_FLAG } from './types';
 import type { BuiltTile, Columns, LeafInput, Light, RegionalContext, RegionalJob } from './types';
-import { buildVolume } from './volume';
+import { buildVolume, SKY_STEP, type LocalVolume } from './volume';
 import { meshWalls } from './walls';
 
 const meshColumns = (spec: MeshSpec, columns: Columns, bake: Bake): TileMesh => {
@@ -47,10 +48,77 @@ const finestView = (input: LeafInput, context: RegionalContext): Columns => {
   return view;
 };
 
+export interface LeafProducts {
+  readonly volume: LocalVolume;
+  readonly view: Columns;
+  readonly probes: Float64Array;
+  readonly built: BuiltTile;
+}
+
+interface LeafEdit {
+  readonly changed: readonly number[];
+  readonly previous?: LeafProducts;
+  readonly retain: (products: LeafProducts) => void;
+}
+
+// The corner sampler touches the facing cells and their neighbours.
+// Block and sky light decay before reaching more distant columns.
+function sameTerrainSamples(old: LeafProducts, edit: LeafEdit, bake: Bake, meters: number) {
+  const size = old.volume.size;
+  const radius = Math.max(blockReach(SKY_STEP), blockReach(meters)) + 2;
+  const xs = edit.changed.map((at) => (at % size) - size / 2);
+  const zs = edit.changed.map((at) => Math.floor(at / size) - size / 2);
+  const left = (Math.min(...xs) - radius) * meters,
+    right = (Math.max(...xs) + radius + 1) * meters;
+  const front = (Math.min(...zs) - radius) * meters,
+    back = (Math.max(...zs) + radius + 1) * meters;
+  // Three triples per probe: position, normal, and packed light/sky/rain.
+  const p = old.probes;
+  for (let i = 0; i < p.length; i += 9) {
+    if (p[i]! < left || p[i]! > right || p[i + 2]! < front || p[i + 2]! > back) continue;
+    const next = bake.corner(p, i, [p[i + 3]!, p[i + 4]!, p[i + 5]!]);
+    if (next.light !== p[i + 6] || next.sky !== p[i + 7] || next.rain !== p[i + 8]) return false;
+  }
+  return true;
+}
+
+// Record both merge decisions and emitted vertices. An unchanged set of
+// samples yields the same greedy spans, including across the tile seam.
+function terrainProduct(
+  input: LeafInput,
+  context: RegionalContext,
+  spec: MeshSpec,
+  view: Columns,
+  bake: Bake,
+  edit?: LeafEdit,
+) {
+  const old = edit?.previous;
+  const same = old && sameCover(old.view, view);
+  if (same && sameTerrainSamples(old, edit, bake, context.blockMeters))
+    return { mesh: old.built, probes: old.probes, same };
+  const probes = new GrowableFloat64(old?.probes.length);
+  const tracked = edit
+    ? createBake((corners, at, normal) => {
+        const sample = bake.corner(corners, at, normal);
+        probes.push3(corners[at]!, corners[at + 1]!, corners[at + 2]!);
+        probes.push3(...normal);
+        probes.push3(sample.light, sample.sky, sample.rain);
+        return sample;
+      })
+    : bake;
+  const mesh = meshColumns(spec, view, tracked);
+  return {
+    mesh: tileGlb(`tile_0_${input.tx}_${input.tz}`, mesh, context),
+    probes: probes.subarray(),
+    same,
+  };
+}
+
 export const buildLeaf = (
   input: LeafInput,
   context: RegionalContext,
   scratch?: Parameters<typeof bakeTile>[2],
+  edit?: LeafEdit,
 ): BuiltTile => {
   const { columns, placements } = input;
   const originX = input.tx * columns.side;
@@ -75,18 +143,32 @@ export const buildLeaf = (
     contact: true,
     waterKinds: context.waterKinds,
   };
-  const volume = buildVolume(input, context);
+  const old = edit?.previous;
+  const volume = buildVolume(input, context, old?.volume, edit?.changed);
   const view = finestView(input, context);
-  const mesh = meshColumns(spec, view, bakeTile(volume, context, scratch));
-  return {
+  const { mesh, probes, same } = terrainProduct(
+    input,
+    context,
+    spec,
+    view,
+    bakeTile(volume, context, scratch),
+    edit,
+  );
+  const spatial = same && old?.built.sidecars.find((item) => item.role === 'spatial');
+  const built = {
+    ...mesh,
     columns: coreOf(stamped),
     lights,
     errorTicks: 0,
     sidecars: input.bare
       ? []
-      : [...buildSidecars(volume, input, context), spatialTerrain(view, context.floorTick)],
-    ...tileGlb(`tile_0_${input.tx}_${input.tz}`, mesh, context),
+      : [
+          ...buildSidecars(volume, input, context, old),
+          spatial || spatialTerrain(view, context.floorTick),
+        ],
   };
+  edit?.retain({ volume, view, probes, built });
+  return built;
 };
 
 /** What stands on a parent is its placements; only the decks of its columns are drawn. */

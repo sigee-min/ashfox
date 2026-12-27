@@ -7,8 +7,6 @@ import {
   bakeVoxelBounce,
   createVoxelScratch,
 } from '../../../../../lighting/voxelBounce';
-import { propagateBlockLight } from '../../../../../lighting/voxelLight';
-import { CELL_FLAG } from './types';
 import type { RegionalContext } from './types';
 import { ROWS } from './volume';
 import type { LocalVolume } from './volume';
@@ -63,15 +61,6 @@ export const createBake = (corner: Bake['corner']): Bake => {
   };
 };
 
-const blockLight = (volume: LocalVolume, blockMeters: number): Uint8Array => {
-  const { size, height, codes, flags, closed } = volume;
-  const seeds: number[] = [];
-  for (let at = 0; at < codes.length; at += 1) {
-    if (flags[codes[at]!]! & CELL_FLAG.light) seeds.push(at);
-  }
-  return propagateBlockLight([size, height, size], closed, seeds, blockMeters, ROWS);
-};
-
 const skySampler = (volume: LocalVolume, blockMeters: number) => {
   const { size, height, y0, sky, open, pad } = volume;
   const half = size / 2 - pad;
@@ -111,7 +100,7 @@ export const bakeTile = (
 ): Bake => {
   const { size, height, y0, codes, sky } = volume;
   const { blockMeters } = context;
-  const block = blockLight(volume, blockMeters);
+  const { block } = volume;
   const columns = Array.from({ length: size * size }, (_, at) => ({
     materials: codes,
     sky,

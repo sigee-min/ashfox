@@ -187,13 +187,19 @@ const sampleContactVisibility = (
 };
 
 /** Separate directional sky-visibility sample for one receiver corner. */
-const sampleCornerSky = (pt: Vec3, nrm: Vec3, lighting?: StructureLightingField): number => {
+const sampleCornerSky = (
+  pt: Vec3,
+  nrm: Vec3,
+  reads: Set<number>,
+  lighting?: StructureLightingField,
+): number => {
   if (!lighting) return 1;
   return sampleSkyVisibilitySmooth(
     lighting,
     (pt[0] + nrm[0] * 0.5) * INV_U,
     (pt[1] + nrm[1] * 0.5) * INV_U,
     (pt[2] + nrm[2] * 0.5) * INV_U,
+    reads,
   );
 };
 
@@ -539,7 +545,13 @@ interface Receiver {
   readonly contact: Float32Array;
   readonly warm?: Float32Array;
 }
+interface SkySample {
+  readonly indices: Uint32Array;
+  readonly values: Float32Array;
+}
 interface RoomBake {
+  readonly lighting?: StructureLightingField;
+  readonly sky: ReadonlyMap<SubVoxelBoxIR, SkySample>;
   readonly settings: string;
   readonly cells: ReadonlyMap<number, readonly SubVoxelBoxIR[]>;
   readonly receivers: ReadonlyMap<SubVoxelBoxIR, Receiver>;
@@ -560,6 +572,26 @@ const changedCasterCells = (previous: RoomBake | undefined, cells: RoomBake['cel
   return dirty;
 };
 
+function boxSky(
+  box: SubVoxelBoxIR,
+  previous?: RoomBake,
+  lighting?: StructureLightingField,
+): SkySample {
+  const old = previous?.sky.get(box);
+  const field = previous?.lighting;
+  if (
+    old &&
+    lighting &&
+    field &&
+    field.size.every((n, i) => n === lighting.size[i]) &&
+    old.indices.every((at) => field.sky[at] === lighting.sky[at])
+  )
+    return old;
+  const reads = new Set<number>();
+  const values = bakeBoxCorners(box, 1, (pt, nrm) => sampleCornerSky(pt, nrm, reads, lighting));
+  return { indices: Uint32Array.from(reads), values };
+}
+
 export const bakeRoomSurfaceLighting = (
   room: CompiledInteriorRoom,
   lighting?: StructureLightingField,
@@ -577,6 +609,7 @@ export const bakeRoomSurfaceLighting = (
   const previous = roomBakes.get(input);
   const dirty = changedCasterCells(previous, cells);
   const receivers = new Map<SubVoxelBoxIR, Receiver>();
+  const sky = new Map<SubVoxelBoxIR, SkySample>();
   const contactAo = new Map<string, Float32Array>();
   const warmLight = new Map<string, Float32Array>();
   const skyVisibility = new Map<string, Float32Array>();
@@ -603,11 +636,10 @@ export const bakeRoomSurfaceLighting = (
     receivers.set(box, baked);
     contactAo.set(box.id, baked.contact);
     if (baked.warm) warmLight.set(box.id, baked.warm);
-    skyVisibility.set(
-      box.id,
-      bakeBoxCorners(box, 1, (pt, nrm) => sampleCornerSky(pt, nrm, lighting)),
-    );
+    const sample = boxSky(box, previous, lighting);
+    sky.set(box, sample);
+    skyVisibility.set(box.id, sample.values);
   }
-  if (!previous) roomBakes.set(input, { settings, cells, receivers });
+  if (!previous) roomBakes.set(input, { settings, cells, receivers, sky, lighting });
   return { contactAo, skyVisibility, warmLight };
 };

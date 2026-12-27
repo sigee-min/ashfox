@@ -1463,6 +1463,7 @@ const run = async (root: string): Promise<void> => {
       limit: 4,
     } as const;
     const host = { limit: 2, permit: () => true, occupants: () => [] };
+    const firstCut = new Map<string, string>();
     for (const [n, offset] of [4, 5, 5, 4].entries()) {
       const action = n < 2 ? ('break' as const) : ('place' as const);
       const cell = [x - 2, y / 2 + 1, z + offset] as const;
@@ -1478,6 +1479,16 @@ const run = async (root: string): Promise<void> => {
       for (const { key, bytes } of product.completed) {
         const record = product.records.find((r) => spec.regionalChunkKey('w', r) === key)!;
         const prior = overlay.tile(key)!;
+        // Restoring the second column must reproduce the first cut across the
+        // seam, including light in leaves that do not own this placement.
+        if (n === 0) firstCut.set(key, record.pack.sha256);
+        if (n === 2 && firstCut.has(key)) assert.equal(record.pack.sha256, firstCut.get(key));
+        if (n === 3) {
+          const authored = kept.get(spec.regionalTileKey(record.level, record.x, record.z))!;
+          for (const [role, section] of Object.entries(authored.sections))
+            if (role !== 'placements')
+              assert.equal(record.sections[role]?.sha256, section.sha256, role);
+        }
         assert.equal(bytes.length === 0, JSON.stringify(prior) === JSON.stringify(record));
         if (bytes.length && overlay.payload(key)) {
           const changed = Object.entries(record.sections).filter(

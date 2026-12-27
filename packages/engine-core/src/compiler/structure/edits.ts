@@ -1,3 +1,4 @@
+import type { TextureAsset } from '../../model/texture';
 import type { BlockEdit } from '../../../../library/sdk/spec/gameplay/edits';
 import { stateKey } from '../../project/structure/block';
 import type { IntVec3 } from '../../project/structure/contract';
@@ -119,6 +120,8 @@ function editedInteriors(
   });
 }
 
+const editTextures = new WeakMap<StructureProduct, Map<string, TextureAsset>>();
+
 /** Committed state is a sparse patch on the immutable source, never an edit log.
  * Only retain the returned patch after the matching simulation commit. */
 export function rebuildStructure(
@@ -188,12 +191,14 @@ export function rebuildStructure(
     descriptors,
     collectEmissiveAliases(customModels),
   );
+  const tileTextureCache = editTextures.get(source) ?? new Map<string, TextureAsset>();
+  editTextures.set(source, tileTextureCache);
   const bakedMesh = buildStructureBakedMesh(
     { id: source.id, surfaces: source.surfaces },
     grid,
     lighting,
     customModels,
-    { descriptors, blockSettings, baseGrid: base },
+    { descriptors, blockSettings, tileTextureCache, baseGrid: base },
   );
   return { patch, product: { ...source, grid, lighting, bakedMesh } };
 }
