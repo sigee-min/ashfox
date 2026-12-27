@@ -2,23 +2,56 @@ ashfox 1
 model book_stack {
   import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
-  import "std/asset/furniture/decor_finishes" as finishes;
+  import "std/core/material/wood" as wood;
 
   traits { tags = [minimal_books, book, books]; access = [north]; activities = [read]; contact = wood; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 4u, 0u); action = "read"; }
+  surface Finish {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 4; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; gilt = wood.WoodParams.birch_light; }
+      stamp title { size = (4px, 6px); rect band { at = (0px, 0px); size = (4px, 1px); mirror = y; fill = gilt; } }
+      chart leather : frame.hide {
+        pattern stripe { paint = fill.shadow; axis = y; period = 9px; width = 2px; }
+        pattern border { paint = fill.light; width = 1px; edges = top; }
+      }
+      chart folio : frame.birch {
+        pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+      }
+      chart spine : frame.spruce {
+        pattern stripe { paint = fill.shadow; axis = y; period = 9px; width = 2px; }
+        pattern border { paint = fill.light; width = 1px; edges = top; }
+        face north { stamp title { at = (0px, 3px); protect = true; } }
+      }
+      chart pages : frame.birch {
+        pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+      }
+      chart red : frame.crimson {
+        pattern stripe { paint = fill.shadow; axis = y; period = 9px; width = 2px; }
+        pattern border { paint = fill.light; width = 1px; edges = top; }
+      }
+      chart leaves : frame.birch {
+        pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+      }
+    }
+  }
   component BookStack {
     requires rig rigging : rigid.RigidRig;
-    requires surface skin : finishes.BookStackFinish;
+    requires surface skin : Finish;
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube hide { at = (-2u, 0u, -1u); size = (1u, 4u, 3u); surface = skin.hide1; }
-        cube birch { at = (-1u, 0u, -1u); size = (1u, 5u, 3u); surface = skin.birch1; }
-        cube crimson { at = (0u, 0u, -1u); size = (1u, 3u, 3u); surface = skin.crimson1; }
+        cube leather { at = (-2u, 0u, -1u); size = (1u, 4u, 1u); surface = skin.leather; }
+        cube folio { at = (-2u, 0u, 0u); size = (1u, 4u, 2u); surface = skin.folio; }
+        cube spine { at = (-1u, 0u, -0.5u); size = (1u, 5u, 1u); surface = skin.spine; }
+        cube pages { at = (-1u, 0u, 0.5u); size = (1u, 5u, 1u); surface = skin.pages; }
+        cube red { at = (0u, 0u, -1u); size = (1u, 3u, 1u); surface = skin.red; }
+        cube leaves { at = (0u, 0u, 0u); size = (1u, 3u, 2u); surface = skin.leaves; }
       }
     }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : BookStack { rigging = rigid.RigidRig; skin = finishes.BookStackFinish; }
+  use body : BookStack { rigging = rigid.RigidRig; skin = Finish; }
 }
