@@ -16,7 +16,8 @@ import { BuildFailure } from '../contract';
 import {
   checkVoxel as check,
   voxelVector as vector,
-  voxelTrimProof,
+  voxelTrimDigest,
+  voxelTrimRuns,
   type VoxelDocument,
   type VoxelTileBounds as Tile,
 } from '../../../../library/sdk/spec/regionalVoxels';
@@ -49,10 +50,11 @@ export function voxelGate(header: RegionalHeader, read: (path: string) => Uint8A
     const file = model.files.find((f) => f.role === 'bricks.bin');
     if (!file) continue;
     verified(file.path, () => {
-      const { directory: d, finish } = decode(
-        read(file.path),
-        header.arrays.archetype?.layers.length ?? 0,
-      );
+      const {
+        directory: d,
+        trim,
+        finish,
+      } = decode(read(file.path), header.arrays.archetype?.layers.length ?? 0);
       check(
         d.anchors &&
           d.anchors.length === model.interior?.props.length &&
@@ -61,10 +63,18 @@ export function voxelGate(header: RegionalHeader, read: (path: string) => Uint8A
       d.anchors.forEach((a, i) => check(a.prop === i && vector(a.cell) && a.loss === 'detach'));
       for (const role of ['exterior', 'interior'] as const) {
         const entry = model.files.find((f) => f.role === role + '.glb');
-        const doc = entry && parseGlbContainer<VoxelDocument>(read(entry.path))?.gltf;
-        check(!entry || doc);
-        for (const { data, digest } of voxelTrimProof(d, role, doc))
-          check(createHash('sha256').update(data).digest('hex') === digest);
+        const table = trim![role];
+        check(!!entry === !!table);
+        if (!table) continue;
+        const doc = parseGlbContainer<VoxelDocument>(read(entry!.path))?.gltf;
+        check(doc);
+        const { buffer, byteOffset, byteLength } = table.data;
+        check(
+          createHash('sha256')
+            .update(new Uint8Array(buffer, byteOffset, byteLength))
+            .digest('hex') === voxelTrimDigest(doc),
+        );
+        voxelTrimRuns(table, doc);
       }
       origins.set(model.id, d.originY!);
       finish();

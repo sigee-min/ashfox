@@ -199,7 +199,9 @@ async function openVoxelRegion(
         faces.length,
       );
       voxelCatalog(section, faces, blocks, mapping);
-      const trim = input.tile ? undefined : await voxelTrims(section.directory, input.models!);
+      const trim = input.tile
+        ? undefined
+        : await voxelTrims(section.directory, section.trim!, input.models!);
       voxelBricks(runtime, input, section, bricks, arena, trim);
     }
     linkVoxelBlocks(runtime, blocks);

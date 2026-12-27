@@ -1,5 +1,10 @@
 import type { RegionalVoxelDirectory } from './regionalIndex';
-import { checkVoxel, regionalVoxelSection, type VoxelTileBounds } from './regionalVoxels';
+import {
+  checkVoxel,
+  regionalVoxelSection,
+  type VoxelTrimTables,
+  type VoxelTileBounds,
+} from './regionalVoxels';
 
 interface VoxelRecordAbi {
   memory: WebAssembly.Memory;
@@ -71,14 +76,15 @@ function voxelPalette(
   return { id, refs };
 }
 
-function voxelCarriers(d: RegionalVoxelDirectory) {
+function voxelCarriers(trim?: VoxelTrimTables) {
   const pending = new Map<string, Set<number>>();
-  for (const row of d.trim ?? [])
-    for (const [x, y, z] of row.cells) {
-      const key = [x >> 4, y >> 4, z >> 4].join();
-      if (!pending.has(key)) pending.set(key, new Set());
-      pending.get(key)!.add((x & 15) + 16 * (z & 15) + 256 * (y & 15));
-    }
+  for (const table of [trim?.exterior, trim?.interior])
+    for (const row of table?.rows ?? [])
+      for (const [x, y, z] of row.cells) {
+        const key = [x >> 4, y >> 4, z >> 4].join();
+        if (!pending.has(key)) pending.set(key, new Set());
+        pending.get(key)!.add((x & 15) + 16 * (z & 15) + 256 * (y & 15));
+      }
   return {
     check(abi: VoxelRecordAbi, at: readonly number[], occupied: number) {
       if (!pending.size) return;
@@ -103,7 +109,7 @@ function readVoxelRecords(
   const { directory: d, slice } = section;
   const palettes = new Map<number, ReturnType<typeof voxelPalette>>();
   const checked = new Set<number>();
-  const carriers = voxelCarriers(d);
+  const carriers = voxelCarriers(section.trim);
   const edge = (n: number) => Math.min(16, Math.max(0, n));
   // A ground section starts with the fixed world half-tick table.
   let first = tile ? -2 : -1;

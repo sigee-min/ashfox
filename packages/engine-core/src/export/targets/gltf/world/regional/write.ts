@@ -417,9 +417,7 @@ async function* writeArchetypes(
   const planned = [...placed, ...plan.flights].map((item) => item.packId);
   const ids = [...new Set([...planned, ...context.decorations.values()])].sort();
   const structures = new Map(
-    plan.zones.flatMap((zone) =>
-      zone.structures.map((s) => [s.packId, {} as TrimTables] as const),
-    ),
+    plan.zones.flatMap((zone) => zone.structures.map((s) => [s.packId, {} as TrimTables] as const)),
   );
   const own: Kind[] = [];
   for (const id of ids) {

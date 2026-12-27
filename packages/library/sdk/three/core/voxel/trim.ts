@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import type { RegionalVoxelDirectory } from '../../../spec/regionalIndex';
-import { checkVoxel, voxelTrimProof, type VoxelTrim } from '../../../spec/regionalVoxels';
+import {
+  checkVoxel,
+  voxelTrimDigest,
+  voxelTrimRuns,
+  type VoxelTrimTables,
+  type VoxelTrim,
+} from '../../../spec/regionalVoxels';
 import type { ThreeGltf } from '../adapter';
 import { verifiedRegionalFile } from '../regionalSource';
 
@@ -20,6 +26,9 @@ function voxelTrimPart(mesh: THREE.Mesh, origin: THREE.Matrix4) {
   if (skin) transform.multiply(skin.bones[0]!.matrixWorld).multiply(skin.boneInverses[0]!);
   else transform.multiply(mesh.matrixWorld);
   return {
+    point: new THREE.Vector3(),
+    n: new THREE.Vector3(),
+    t: new THREE.Vector3(),
     geometry: mesh.geometry,
     pane: !!(mesh.material as THREE.Material).userData.ashfoxPane,
     transform,
@@ -31,20 +40,16 @@ function writeVoxelTrim(
   out: Float32Array,
   k: number,
   part: ReturnType<typeof voxelTrimPart>,
-  row: VoxelTrim,
+  start: number,
+  count: number,
   id: number,
   bounds: THREE.Box3,
 ) {
-  const { geometry, transform, normal, pane } = part;
+  const { geometry, transform, normal, pane, point, n, t } = part;
   const a = geometry.attributes,
     index = geometry.index!;
-  const point = new THREE.Vector3(),
-    n = new THREE.Vector3(),
-    t = new THREE.Vector3();
-  checkVoxel(
-    index && row.start + row.count <= index.count && (pane || (a.ashfoxLayer && a._pom_bounds)),
-  );
-  for (let i = row.start; i < row.start + row.count; i++) {
+  checkVoxel(index && start + count <= index.count && (pane || (a.ashfoxLayer && a._pom_bounds)));
+  for (let i = start; i < start + count; i++) {
     const j = index.getX(i);
     point.fromBufferAttribute(a.position!, j).applyMatrix4(transform);
     bounds.expandByPoint(point);
@@ -73,10 +78,10 @@ function writeVoxelTrim(
 
 // Upload one immutable view of just the authored trim ranges for all occurrences.
 // The existing opaque draw pulls a triangle with a degenerate fourth corner.
-async function voxelTrims(d: RegionalVoxelDirectory, models: VoxelModels) {
+async function voxelTrims(d: RegionalVoxelDirectory, tables: VoxelTrimTables, models: VoxelModels) {
   checkVoxel(models.exterior && d.bricks.length);
-  const rows = d.trim!,
-    parts = new Map<string, ReturnType<typeof voxelTrimPart>>();
+  const rows: VoxelTrim[] = [];
+  let count = 0;
   const [width, , depth] = d.size!;
   const [x, y, z] = d.bricks[0]!.at;
   const origin = new THREE.Matrix4().makeTranslation(
@@ -86,30 +91,39 @@ async function voxelTrims(d: RegionalVoxelDirectory, models: VoxelModels) {
   );
   for (const role of ['exterior', 'interior'] as const) {
     const model = models[role];
-    for (const { digest, data } of voxelTrimProof(d, role, model?.parser.json))
-      await verifiedRegionalFile(new TextEncoder().encode(data), 'sha256:' + digest, 'voxel trim');
-    model?.scene.traverse((node) => {
-      const mesh = node as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      const ref = model.parser.associations.get(mesh) as {
-        meshes: number;
-        primitives: number;
-      };
-      parts.set([role, ref.meshes, ref.primitives].join('/'), voxelTrimPart(mesh, origin));
-    });
+    const table = tables[role];
+    checkVoxel(!!model === !!table);
+    if (!table || !model) continue;
+    const { buffer, byteOffset, byteLength } = table.data;
+    const bytes = new Uint8Array(buffer as ArrayBuffer, byteOffset, byteLength);
+    await verifiedRegionalFile(bytes, 'sha256:' + voxelTrimDigest(model.parser.json), 'voxel trim');
+    count += voxelTrimRuns(table, model.parser.json);
   }
-  if (!rows.length) return;
-  const count = rows.reduce((n, row) => n + row.count, 0),
-    height = Math.ceil((count * 5) / 1024);
+  if (!count) return;
+  const height = Math.ceil((count * 5) / 1024);
   const data = new Float32Array(height * 4096),
     bounds = new THREE.Box3();
   let k = 0,
     panes = false;
-  for (const [id, row] of rows.entries()) {
-    const part = parts.get([row.role, row.mesh, row.primitive].join('/'));
-    checkVoxel(part);
-    panes ||= part.pane;
-    k = writeVoxelTrim(data, k, part!, row, id, bounds);
+  for (const role of ['exterior', 'interior'] as const) {
+    const table = tables[role],
+      model = models[role];
+    if (!table || !model) continue;
+    const parts = new Map<number, ReturnType<typeof voxelTrimPart>>();
+    model.scene.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const ref = model.parser.associations.get(mesh) as { meshes: number; primitives: number };
+      parts.set(ref.meshes * 65536 + ref.primitives, voxelTrimPart(mesh, origin));
+    });
+    const base = rows.length;
+    for (const row of table.rows) rows.push(row);
+    voxelTrimRuns(table, model.parser.json, (key, start, n, id) => {
+      const part = parts.get(key);
+      checkVoxel(part);
+      panes ||= part.pane;
+      k = writeVoxelTrim(data, k, part, start, n, base + id, bounds);
+    });
   }
   const points = new THREE.DataTexture(data, 1024, height, THREE.RGBAFormat, THREE.FloatType);
   points.needsUpdate = true;

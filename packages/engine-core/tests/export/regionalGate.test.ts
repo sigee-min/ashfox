@@ -103,7 +103,9 @@ const limits = async (published: string, root: string): Promise<void> => {
       '',
       (bytes) => {
         // A valid, strictly increasing table on its own, different from the next brick.
-        const first = 4 + bytes.readUInt32LE() + 1;
+        const start = 4 + bytes.readUInt32LE();
+        const d: spec.RegionalVoxelDirectory = JSON.parse(bytes.toString('utf8', 4, start));
+        const first = d.lengths.slice(0, d.bricks[0]!.palette).reduce((a, b) => a + b, start + 1);
         bytes.writeFloatLE(bytes.readFloatLE(first) / 2, first);
         return bytes;
       },
@@ -112,7 +114,7 @@ const limits = async (published: string, root: string): Promise<void> => {
       /bricks.bin has invalid bricks/,
       fileOf('kit.hall', 'exterior.glb'),
       '',
-      inGlb((_, p) => (p.extras = { ashfoxTrim: named(pack).sha256.slice(7) })),
+      inGlb((g) => (g.meshes[0].extras.ashfoxTrim = named(pack).sha256.slice(7))),
     ],
     [
       /wall|level faces|without a top/,

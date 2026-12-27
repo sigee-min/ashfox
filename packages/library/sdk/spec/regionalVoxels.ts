@@ -22,65 +22,93 @@ function checkVoxelTables(d: RegionalVoxelDirectory, layers: number) {
   }
 }
 
-type VoxelTrim = NonNullable<RegionalVoxelDirectory['trim']>[number];
 interface VoxelDocument {
   accessors?: { count: number }[];
   meshes?: {
-    primitives: {
-      indices?: number;
-      mode?: number;
-      extras?: { ashfoxTrim?: string };
-    }[];
+    extras?: { ashfoxTrim?: string };
+    primitives: { indices?: number; mode?: number }[];
   }[];
 }
-function checkVoxelTrim(d: RegionalVoxelDirectory) {
-  checkVoxel(Array.isArray(d.trim));
-  const ends = new Map<string, number>();
-  for (const { role, mesh, primitive, start, count, cells, loss } of d.trim!) {
-    checkVoxel((role === 'exterior' || role === 'interior') && loss === 'detach');
-    checkVoxel(voxelIndex(mesh, 2 ** 32) && voxelIndex(primitive, 2 ** 32));
-    const key = [role, mesh, primitive].join('/');
-    checkVoxel(voxelIndex(start, 2 ** 32) && start % 3 === 0 && start >= (ends.get(key) ?? 0));
-    checkVoxel(voxelIndex(count, 2 ** 32) && count > 0 && count % 3 === 0);
-    ends.set(key, start + count);
-    checkVoxel(
-      Array.isArray(cells) &&
-        cells.length &&
-        new Set(cells.map((c) => c.join())).size === cells.length,
-    );
-    for (const c of cells)
-      checkVoxel(voxelVector(c) && c.every((v, i) => voxelIndex(v, d.size![i]!)));
-  }
+interface VoxelTrim {
+  cells: [number, number, number][];
 }
-
-// The primitive's owner digest binds the final, optimized element order.
-function* voxelTrimProof(d: RegionalVoxelDirectory, role: VoxelTrim['role'], doc?: VoxelDocument) {
-  const rows = new Map<string, VoxelTrim[]>();
-  for (const r of d.trim!) {
-    if (r.role !== role) continue;
-    const key = r.mesh + '/' + r.primitive;
-    if (!rows.has(key)) rows.set(key, []);
-    rows.get(key)!.push(r);
-  }
-  for (const [m, mesh] of (doc?.meshes ?? []).entries()) {
-    for (const [p, part] of mesh.primitives.entries()) {
-      const key = m + '/' + p,
-        group = rows.get(key);
-      const digest = part.extras?.ashfoxTrim;
-      if (!group) {
-        checkVoxel(digest === undefined);
-        continue;
-      }
-      rows.delete(key);
-      checkVoxel(typeof digest === 'string' && /^[0-9a-f]{64}$/.test(digest));
-      checkVoxel((part.mode ?? 4) === 4 && part.indices !== undefined);
-      const last = group[group.length - 1]!;
-      checkVoxel(last.start + last.count <= (doc?.accessors?.[part.indices!]?.count ?? 0));
-      const data = JSON.stringify(group.map((r) => [r.start, r.count, r.cells]));
-      yield { digest: digest!, data };
+function voxelTrimTable(data: DataView, d: RegionalVoxelDirectory) {
+  const [w, h, depth] = d.size!;
+  const sx = Math.ceil(w / 16),
+    sz = Math.ceil(depth / 16);
+  const sets = data.getUint32(0, true);
+  checkVoxel(sets <= 65535);
+  let at = 4;
+  const rows: VoxelTrim[] = [];
+  for (let i = 0; i < sets; i++) {
+    const count = data.getUint8(at++);
+    checkVoxel(count > 0);
+    const cells: VoxelTrim['cells'] = [];
+    const seen = new Set<number>();
+    for (let j = 0; j < count; j++) {
+      const b = data.getUint32(at, true),
+        local = data.getUint16(at + 4, true);
+      at += 6;
+      const key = b * 4096 + local;
+      checkVoxel(local < 4096 && !seen.has(key));
+      seen.add(key);
+      const x = (b % sx) * 16 + (local & 15);
+      const y = Math.floor(b / (sx * sz)) * 16 + (local >> 8);
+      const z = (Math.floor(b / sx) % sz) * 16 + ((local >> 4) & 15);
+      checkVoxel(x < w && y < h && z < depth);
+      cells.push([x, y, z]);
     }
+    rows.push({ cells });
   }
-  checkVoxel(!rows.size);
+  return { data, rows, at };
+}
+type VoxelTrimTable = ReturnType<typeof voxelTrimTable>;
+type VoxelTrimTables = { exterior: VoxelTrimTable; interior?: VoxelTrimTable };
+function voxelTrimDigest(doc: VoxelDocument) {
+  const digest = doc.meshes?.[0]?.extras?.ashfoxTrim;
+  checkVoxel(typeof digest === 'string' && /^[0-9a-f]{64}$/.test(digest));
+  return digest;
+}
+// Runs cover the entire optimized primitive, including unowned gaps. Advance
+// through the original slice without constructing a list of individual spans.
+function voxelTrimRuns(
+  { data, at, rows }: VoxelTrimTable,
+  doc: VoxelDocument,
+  visit?: (key: number, start: number, count: number, id: number) => void,
+) {
+  const groups = data.getUint32(at, true);
+  at += 4;
+  const used = new Set<number>();
+  let previous = -1,
+    total = 0;
+  for (let i = 0; i < groups; i++) {
+    const m = data.getUint16(at, true),
+      p = data.getUint16(at + 2, true),
+      n = data.getUint32(at + 4, true);
+    at += 8;
+    const key = m * 65536 + p;
+    checkVoxel(key > previous);
+    previous = key;
+    const part = doc.meshes?.[m]?.primitives[p];
+    checkVoxel(part?.indices !== undefined && (part.mode ?? 4) === 4);
+    const start = total;
+    let first = 0;
+    for (let j = 0; j < n; j++) {
+      const count = 3 * data.getUint16(at, true),
+        id = data.getUint16(at + 2, true);
+      at += 4;
+      checkVoxel(count > 0 && id <= rows.length);
+      if (id) {
+        visit?.(key, first, count, id - 1);
+        used.add(id);
+        total += count;
+      }
+      first += count;
+    }
+    checkVoxel(total > start && first === doc.accessors?.[part.indices]?.count);
+  }
+  checkVoxel(at === data.byteLength && used.size === rows.length);
+  return total;
 }
 
 interface VoxelTileBounds {
@@ -96,7 +124,7 @@ function regionalVoxelSection(bytes: Uint8Array, layers: number, terrain: boolea
   checkVoxelTables(directory, layers);
   if (!terrain) {
     checkVoxel(directory.size && voxelVector(directory.size) && directory.size.every((n) => n > 0));
-    checkVoxelTrim(directory);
+    checkVoxel(directory.trim?.loss === 'detach');
   } else checkVoxel(directory.trim === undefined);
   let pos = 4 + length;
   const data = directory.lengths.map((n) => {
@@ -110,6 +138,12 @@ function regionalVoxelSection(bytes: Uint8Array, layers: number, terrain: boolea
     checkVoxel(voxelIndex(id, data.length));
     used.add(id);
     return data[id]!;
+  };
+  const links = directory.trim;
+  const trim: VoxelTrimTables | undefined = links && {
+    exterior: voxelTrimTable(slice(links.exterior), directory),
+    interior:
+      links.interior === undefined ? undefined : voxelTrimTable(slice(links.interior), directory),
   };
   const locations = new Set<string>();
   if (terrain)
@@ -133,10 +167,11 @@ function regionalVoxelSection(bytes: Uint8Array, layers: number, terrain: boolea
   }
   return {
     directory,
+    trim,
     slice,
     finish: () => checkVoxel(used.size === data.length),
   };
 }
 
-export { regionalVoxelSection, checkVoxel, voxelVector, voxelTrimProof };
-export type { VoxelTileBounds, VoxelTrim, VoxelDocument };
+export { regionalVoxelSection, checkVoxel, voxelVector, voxelTrimRuns, voxelTrimDigest };
+export type { VoxelTileBounds, VoxelTrim, VoxelTrimTables, VoxelDocument };
