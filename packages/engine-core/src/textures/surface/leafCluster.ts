@@ -232,7 +232,7 @@ const paintBladeRaster = (
   const rampMax = ramp.length - 1;
   const rampLoMax = ramp.length - 2;
   // Keep canopy value groups restrained; interior occlusion lives in baked AO.
-  const shadeBase = 0.42 + shade * 0.32;
+  const shadeBase = 0.16 + shade * 0.53;
   const hit = { inside: false, edge: 0, cross: 0, along: 0, vein: 0 };
   for (let y = minY; y <= maxY; y += 1) {
     const dy = y - cy;
@@ -248,8 +248,7 @@ const paintBladeRaster = (
       const localDepth = clamp01(depth + hit.edge * 0.055 + hit.vein * 0.025);
       if (prevZ >= localDepth) continue;
       const overlapDark = prevZ >= 0 ? 0.94 : 1;
-      const t =
-        clamp01(shadeBase + hit.along * 0.12 + hit.vein * 0.08 + localDepth * 0.08) * rampMax;
+      const t = clamp01(shadeBase + hit.along * 0.09 + hit.vein * 0.08 + hit.edge * 0.16) * rampMax;
       const lo = Math.min(Math.floor(t), rampLoMax);
       const f = Math.round((t - lo) * 4) / 4;
       const ra = ramp[lo]!;
