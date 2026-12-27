@@ -44,6 +44,7 @@ import type {
   AshfoxRigMeta,
 } from './types';
 import type { ActorServices } from './gameplay/feedback';
+import type { AshfoxServices } from './vfx';
 
 const ACTOR_LAYERS: readonly AshfoxActorLayer[] = ['base', 'upper', 'full'];
 
@@ -520,7 +521,7 @@ function applyPose(eng: LayerEngine) {
 type CueContext = Pick<
   LayerEngine,
   'root' | 'fixed' | 'listeners' | 'actorTime' | 'generation' | 'cueOwner' | 'vPos' | 'vDir'
-> & { services?: AshfoxServices };
+> & { services?: Pick<AshfoxServices, 'spawnVfx' | 'playSound'> };
 
 const emitEngineCue = (
   eng: CueContext,
