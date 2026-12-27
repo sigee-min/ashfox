@@ -86,6 +86,7 @@ fn main() -> Result<(), Error> {
     let tiles = [Tile {
         key: [0; 3],
         placement: raised,
+        lighting: Lighting::Unlit,
         base: Some(base.cells()),
     }];
     let budget = Budget {

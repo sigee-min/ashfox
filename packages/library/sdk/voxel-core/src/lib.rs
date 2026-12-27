@@ -6,11 +6,14 @@ extern crate alloc;
 
 mod compact;
 mod delta;
+mod ground;
 mod light;
 mod mesh;
 mod navigation;
 mod projection;
 mod query;
+mod shade;
+mod sky;
 mod transaction;
 mod wire;
 
@@ -21,6 +24,7 @@ pub use mesh::{Mesher, Quad};
 pub use navigation::*;
 pub use projection::Cell;
 pub use query::*;
+pub use sky::{Lighting, Surface};
 pub use transaction::*;
 pub use wire::{Cuboid, Face, Palette, Placement, State};
 

@@ -30,7 +30,7 @@ impl World<'_> {
         let (k, j) = p.address();
         Ok(self.lookup(k)?.map_or(0, |i| self.live[i].light[j]))
     }
-    fn enqueue(&mut self, p: Cell, old: u8) -> Result<(), Error> {
+    pub(crate) fn enqueue(&mut self, p: Cell, old: u8) -> Result<(), Error> {
         if self.queue.len() >= self.budget.steps {
             return Err(Error::Capacity);
         }

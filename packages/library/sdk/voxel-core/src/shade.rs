@@ -1,0 +1,120 @@
+use crate::{light::position, *};
+const STRIDE: [i32; 3] = [1, 324, 18];
+
+fn corners(field: &[u8], p: i32, u: i32, v: i32) -> u8 {
+    let occludes = |off: i32| field[(p + off) as usize] & 1;
+    let corner = |x, y| {
+        let a = occludes(x);
+        let b = occludes(y);
+        if a + b == 2 {
+            3
+        } else {
+            a + b + occludes(x + y)
+        }
+    };
+    corner(-u, -v) | corner(u, -v) << 2 | corner(u, v) << 4 | corner(-u, v) << 6
+}
+
+impl World<'_> {
+    pub(crate) fn touch_lattice(&mut self) -> Result<(), Error> {
+        let dirty = self.dirty.len();
+        for n in 0..dirty {
+            let t = self.dirty[n].tile;
+            if matches!(self.tiles[t].lighting, Lighting::Unlit) {
+                continue;
+            }
+            let key = self.tiles[t].index();
+            for d in 0..6 {
+                if let Some(i) = self.lookup(adjacent(key, d)?)? {
+                    self.touch(i, false)?;
+                }
+            }
+        }
+        // Diagonal AO samples can cross two or three brick planes at a corner.
+        for n in 0..self.edits.len() {
+            let e = self.edits[n];
+            if (self.flags(e.before) ^ self.flags(e.after)) & 1 == 0 {
+                continue;
+            }
+            for x in -1..=1 {
+                for y in -1..=1 {
+                    for z in -1..=1 {
+                        let mut p = e.cell;
+                        for (v, d) in p.1.iter_mut().zip([x, y, z]) {
+                            *v = v.checked_add(d).ok_or(Error::Coordinate)?;
+                        }
+                        if let Some(t) = self.lookup(p.address().0)? {
+                            self.touch(t, false)?;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn shade(&self, tile: usize, out: &mut [[u8; 2]]) -> Result<(), Error> {
+        self.face_light(tile, out, false)
+    }
+    fn face_light(&self, tile: usize, out: &mut [[u8; 2]], pending: bool) -> Result<(), Error> {
+        let tile = self.tiles.get(tile).ok_or(Error::Coordinate)?;
+        let Lighting::Structure { size, .. } = tile.lighting else {
+            return Err(Error::Invalid);
+        };
+        let out = out.get_mut(..6 * CELLS).ok_or(Error::Capacity)?;
+        let mut flags = [0u8; 18 * 18 * 18];
+        let mut sky = [255u8; 18 * 18 * 18];
+        let origin = position(tile.index(), 0);
+        for k in 0..sky.len() {
+            let offsets = [k % 18, k / 324, k / 18 % 18];
+            let p = Cell(
+                origin.0,
+                core::array::from_fn(|a| origin.1[a] + (offsets[a] as i32 - 1)),
+            );
+            let [x, y, z] = p.1;
+            if x < 0 || z < 0 || x >= size[0] || z >= size[2] || y >= size[1] {
+                continue;
+            }
+            if y < 0 {
+                sky[k] = 0;
+                continue;
+            }
+            let (key, j) = p.address();
+            if let Some(t) = self.lookup(key)? {
+                let page = if pending { self.page(t) } else { &self.live[t] };
+                flags[k] = self.flags(page.ids[j]);
+                sky[k] = page.sky[j];
+            }
+        }
+        for (face, values) in out.chunks_exact_mut(CELLS).enumerate() {
+            let axis = face / 2;
+            let sign = if face % 2 == 0 { -1 } else { 1 };
+            let normal = STRIDE[axis] * sign;
+            let (u, v) = match axis {
+                0 => (-18 * sign, 324),
+                1 => (1, -18 * sign),
+                _ => (sign, 324),
+            };
+            for (j, sample) in values.iter_mut().enumerate() {
+                let i = 343 + (j % 16 + 18 * (j / 16 % 16) + 324 * (j / 256)) as i32;
+                let state = flags[i as usize];
+                let p = i + normal;
+                *sample = if state & 64 != 0 {
+                    [255, 0]
+                } else {
+                    [
+                        sky[if state & 8 != 0 { i } else { p } as usize],
+                        corners(&flags, p, u, v),
+                    ]
+                };
+            }
+        }
+        Ok(())
+    }
+}
+impl Pending<'_, '_> {
+    pub fn shade(&self, slot: usize, out: &mut [[u8; 2]]) -> Result<(), Error> {
+        let tile = self.dirty().get(slot).ok_or(Error::Coordinate)?.tile;
+        self.current().face_light(tile, out, true)
+    }
+}
