@@ -99,8 +99,9 @@ impl Eye {
 pub(crate) struct Drive {
     pub(crate) eye: Eye,
     pub(crate) reach: u32,
-    /// Lifts the upload bounds.
     pub(crate) still: bool,
+    /// Drain decoded tiles without changing the view or read limits.
+    pub(crate) flush: bool,
     /// Whether a renderer reads pictures and says when the GPU holds them.
     pub(crate) draw: bool,
 }
@@ -308,7 +309,7 @@ impl OpenWorld {
         let names = wanted_sections(by.draw);
         let step = self.stream.step(
             now,
-            by.still,
+            by.flush,
             |record| prefix_bytes(record, &names),
             |record| {
                 let (distance, visible) = by.eye.distance(h, record);

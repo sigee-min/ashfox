@@ -58,7 +58,8 @@ impl AshfoxRegionalWorld {
 pub struct AshfoxRegionalConfig {
     /// Blocks of distance for each tick a tile may be off, before it gives way to its children.
     pub reach: u32,
-    /// Bounds on work and memory.
+    /// Bounds on work and memory. Before the first rendered cover, decoded tiles
+    /// drain together. Read and resident limits still apply.
     pub budget: RegionalBudget,
     /// Lifts the upload bounds, for a still picture.
     pub still: bool,
@@ -152,6 +153,12 @@ impl OpenWorld {
 }
 
 impl AshfoxRegionalState {
+    /// Only the initial cover can drain uploads. A replacement still shares
+    /// the frame with the world on screen.
+    pub(super) fn filling_spawn(&self) -> bool {
+        self.open.as_ref().is_some_and(|open| !open.covers())
+    }
+
     /// Stage a future host camera in metres and physical pixels on this generation.
     /// Apply it after `stats().prepared`. A new request supersedes the previous one.
     #[cfg(feature = "render")]
@@ -469,6 +476,7 @@ fn drive_regional_world(
     });
     #[cfg(not(feature = "render"))]
     let screen = None;
+    let flush = host.config.still || (host.renderer.is_some() && state.filling_spawn());
     let by = |index: &RegionalIndex| Drive {
         eye: Eye {
             at: metres / index.header.block_meters,
@@ -477,6 +485,7 @@ fn drive_regional_world(
         },
         reach: host.config.reach,
         still: host.config.still,
+        flush,
         draw: host.renderer.is_some(),
     };
     let mut failed = Vec::new();
