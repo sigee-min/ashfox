@@ -1378,7 +1378,6 @@ class RegionalDraw {
       if (set.far[at]) set.far[at]!.userData.ashfoxStillInstances = true;
       if (part.backing) {
         // One native per-instance RGBA attribute for radiance and coverage.
-        mesh.renderOrder = -1;
         if (mesh.geometry.hasAttribute('color')) mesh.geometry.dispose();
         mesh.geometry.setAttribute(
           'color',
@@ -1585,8 +1584,13 @@ class RegionalDraw {
     const spots = outside.concat(this.furnished.get(key) ?? []);
     if (!spots.length && !this.sets.has(key)) return;
     const set = this.setFor(key, model, spots.length);
-    // Fill depth from props to shell to facade before shading the street behind them.
-    set.holder.renderOrder = key < 0 ? -2 : design.interior ? -1 : this.furnished.has(key) ? -3 : 0;
+    // Three sorts groups before meshes. Keep the sun depth sync ahead of every
+    // receiver, then fill depth from props to shell to facade, backing first.
+    const order = key < 0 ? -4 : design.interior ? -2 : this.furnished.has(key) ? -6 : 0;
+    set.meshes.forEach((mesh, i) => {
+      mesh.renderOrder = model.parts[i]!.backing ? order - 1 : order;
+      if (set.far[i]) set.far[i]!.renderOrder = order;
+    });
     set.spots = spots;
     const closed: RegionalPlacement[] = [];
     set.closed = outside.filter((_, at) => {
