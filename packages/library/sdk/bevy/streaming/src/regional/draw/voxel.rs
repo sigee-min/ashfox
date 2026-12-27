@@ -469,6 +469,7 @@ impl Picture {
         arena.populate(world, layout, &materials)?;
         let buckets = Buckets::new(&mut ecs.resource_mut(), BUDGET.quads)?;
         let mut base = AshfoxWetMaterial::default();
+        base.base.emissive = bevy::color::LinearRgba::WHITE;
         base.base.metallic = 1.;
         base.base.perceptual_roughness = 1.;
         if let Some(tex) = &open.picture.arrays {

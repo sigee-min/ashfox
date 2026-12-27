@@ -208,7 +208,7 @@ impl DetailSet {
 
 use crate::regional::{AshfoxRegionalState, world::OpenWorld};
 use bevy::{
-    gltf::{Gltf, GltfExtras, GltfMesh},
+    gltf::{Gltf, GltfMesh},
     world_serialization::{WorldInstance, WorldInstanceSpawner},
 };
 
@@ -338,8 +338,8 @@ fn partition(ecs: &mut World, open: &mut OpenWorld, root: Entity) -> Result<(), 
             continue;
         };
         if ecs
-            .get::<GltfExtras>(entity)
-            .is_some_and(|e| e.value.contains("window_backing"))
+            .get::<ashfox_bevy_look::interiors::Backing>(entity)
+            .is_some()
         {
             continue;
         }

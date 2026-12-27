@@ -187,6 +187,7 @@ pub(crate) fn water_material() -> AshfoxWaterMaterial {
 
 #[derive(bevy::ecs::system::SystemParam)]
 pub(crate) struct Surfaces<'w> {
+    rooms: Option<Res<'w, ashfox_bevy_look::interiors::RoomFields>>,
     terrain: Option<ResMut<'w, Assets<RegionalTerrainMaterial>>>,
     clusters: Option<ResMut<'w, Assets<super::clusters::ClusterMaterial>>>,
     water: Option<ResMut<'w, Assets<AshfoxWaterMaterial>>>,
@@ -213,7 +214,13 @@ pub(crate) fn sync_surfaces(
     };
     let seconds = time.map_or(0.0, |t| t.elapsed_secs());
     let weather = weather.map_or_else(|| AshfoxWetnessState::from_plan(plan), |w| *w);
+    let rooms = assets
+        .rooms
+        .as_ref()
+        .map(|r| r.binding(&look.key))
+        .unwrap_or_default();
     let update = |material: &mut ashfox_bevy_look::AshfoxWetMaterial| {
+        (material.extension.layers.room_end, material.extension.rooms) = rooms.clone();
         material.extension.layers.glow_gain = plan.emissive.stage_gain;
         material
             .extension

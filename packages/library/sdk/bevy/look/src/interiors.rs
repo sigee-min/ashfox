@@ -20,7 +20,7 @@ use bevy::{
         change_detection::{DetectChanges, Ref},
         component::Component,
         entity::Entity,
-        system::{Commands, Local, Query, ResMut, SystemParam},
+        system::{Commands, Query, ResMut, SystemParam},
     },
     image::Image,
     math::{Vec3, Vec4},
@@ -646,8 +646,9 @@ type RoomCamera = (
 #[derive(Component)]
 pub struct WindowOpacity(pub f32);
 
+/// A translucent window receiver driven by the placed room.
 #[derive(Component)]
-pub(crate) struct Backing {
+pub struct Backing {
     building: Entity,
     room: usize,
     revision: Option<u64>,
@@ -667,7 +668,7 @@ pub(crate) struct RoomBindings<'w, 's> {
     materials: ResMut<'w, Assets<StandardMaterial>>,
     surfaces: Query<'w, 's, (Entity, &'static FixtureSurface, Option<&'static MeshTag>)>,
     added: Query<'w, 's, (), bevy::ecs::query::Added<FixtureSurface>>,
-    fields: Local<'s, HashMap<AssetKey, Field>>,
+    pub(crate) fields: ResMut<'w, RoomFields>,
     placements: Query<
         'w,
         's,
@@ -683,12 +684,25 @@ pub(crate) struct RoomBindings<'w, 's> {
     commands: Commands<'w, 's>,
 }
 
-impl RoomBindings<'_, '_> {
-    pub(crate) fn binding(&self, key: &AssetKey) -> (u32, Option<Handle<Image>>) {
-        let field = &self.fields[key];
+/// Shared room records read by static and editable materials.
+#[derive(Default, bevy::prelude::Resource)]
+pub struct RoomFields(HashMap<AssetKey, Field>);
+
+/// Updates the room records after placement transforms are final.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, bevy::prelude::SystemSet)]
+pub struct SyncRoomFields;
+
+impl RoomFields {
+    /// The receiver range and texture for one active look.
+    pub fn binding(&self, key: &AssetKey) -> (u32, Option<Handle<Image>>) {
+        let Some(field) = self.0.get(key) else {
+            return (0, None);
+        };
         (field.end as u32, field.image.clone())
     }
+}
 
+impl RoomBindings<'_, '_> {
     pub(crate) fn sync(&mut self, registry: &AshfoxLookRegistry, time: Option<&Time>) {
         for (mut pane, material) in &mut self.panes {
             let Ok((_, building, at)) = self.placements.get(pane.building) else {
@@ -714,9 +728,9 @@ impl RoomBindings<'_, '_> {
                 pane.revision = Some(plan.revision);
             }
         }
-        self.fields.retain(|key, _| registry.get(key).is_some());
+        self.fields.0.retain(|key, _| registry.get(key).is_some());
         for (plan, rooms) in registry.plans.values() {
-            let field = self.fields.entry(plan.source_key.clone()).or_default();
+            let field = self.fields.0.entry(plan.source_key.clone()).or_default();
             let placed = self
                 .placements
                 .iter()
@@ -808,6 +822,7 @@ impl RoomBindings<'_, '_> {
         for (cam, at, mut ev) in &mut self.cameras {
             let meter = self
                 .fields
+                .0
                 .get(&cam.key)
                 .and_then(|f| f.meter(at.translation()));
             let Some(plan) = registry.get(&cam.key) else {

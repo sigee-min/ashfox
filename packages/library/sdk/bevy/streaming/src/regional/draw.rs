@@ -160,6 +160,12 @@ impl Plugin for RegionalDrawPlugin {
             Update,
             models::remember_switches.before(AshfoxSet::StreamDiff),
         )
+        .add_systems(
+            bevy::app::PostUpdate,
+            material::sync_surfaces
+                .after(ashfox_bevy_look::interiors::SyncRoomFields)
+                .before(bevy::asset::AssetEventSystems),
+        )
         .insert_resource(RegionalRenderer)
         .init_resource::<pool::Changes>()
         .insert_resource(uploads)
@@ -167,23 +173,20 @@ impl Plugin for RegionalDrawPlugin {
         .add_systems(
             Update,
             (
-                (
-                    look::bind_look,
-                    spawn::open_surfaces,
-                    voxel::sync,
-                    spawn::draw_tiles,
-                    models::raise_models,
-                    interiors::furnish,
-                    playback::structures,
-                    playback::switch_joints,
-                    playback::animate,
-                    actors::move_actors,
-                    spawn::marker_visibility,
-                )
-                    .chain()
-                    .in_set(AshfoxSet::SpawnBudget),
-                material::sync_surfaces.in_set(AshfoxSet::LookBind),
-            ),
+                look::bind_look,
+                spawn::open_surfaces,
+                voxel::sync,
+                spawn::draw_tiles,
+                models::raise_models,
+                interiors::furnish,
+                playback::structures,
+                playback::switch_joints,
+                playback::animate,
+                actors::move_actors,
+                spawn::marker_visibility,
+            )
+                .chain()
+                .in_set(AshfoxSet::SpawnBudget),
         );
     }
 }
