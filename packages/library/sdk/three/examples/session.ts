@@ -28,7 +28,7 @@ interface Harbor {
   eye: Point;
   pitch: number;
   reach: number;
-  noticeTicks: number;
+  notices: { ticks: number; order: ('pickup' | 'damage')[] };
   close: [number, number, number, number];
   keysShown: Record<string, [string, string]>;
   hints: Record<string, [string, string, number, number, number][]>;
@@ -433,7 +433,7 @@ class HarborView {
     } else {
       host.gathered = true;
       host.placed = false;
-      this.noticeEnd = this.time + host.data.noticeTicks;
+      this.noticeEnd = this.time + host.data.notices.ticks;
       this.mode = 'Stow';
       host.change(1, 1);
       this.feedback.pickup(this.tick * 2, this.time, 'Coin', 1);
@@ -550,13 +550,44 @@ class Overlay {
     if (selected != null && view.bank[selected])
       this.label(view.bank[selected]!.action, 160, 84, 44, true);
   }
+  notices({ feedback, time, yaw }: HarborView) {
+    const cues = feedback.present({
+      viewport: {
+        width: 320,
+        height: 184,
+        scale: 1,
+        insets: [0, 0, 0, 0],
+      },
+      tick: time,
+      yaw,
+      status: [],
+      health: 80,
+      threshold: 20,
+    });
+    for (const kind of this.data.notices.order) {
+      if (kind === 'pickup')
+        for (const p of cues.pickups) {
+          this.sprite('ribbon', 218, p.y + 6, 88, 24);
+          this.sprite('coin', 228, p.y + 10, 16, 16);
+          this.label('+' + p.stack + ' ' + p.id, 270, p.y + 12, 50, true);
+        }
+      else
+        for (const hit of cues.hits) {
+          const x = Math.round(hit.x) - 14,
+            y = Math.round(hit.y) - 9;
+          this.sprite('minus', x, y, 10, 18);
+          this.sprite('one', x + 10, y, 8, 18);
+          this.sprite('two', x + 18, y, 10, 18);
+        }
+    }
+  }
   draw(view: HarborView, paint: Paint, v: GridFrame['viewport']) {
     this.count = this.words = 0;
     this.scale = v.scale;
     this.left = v.insets[0] / v.scale;
     this.top = v.insets[1] / v.scale;
     this.pad = view.input.usingPad;
-    const { focus, host, feedback, time, yaw } = view;
+    const { focus, host } = view;
     if (focus.target === 'pause') {
       this.sprite('ribbon', 56, 78, 208, 24);
       this.label('Paused', 107, 84, 74, true);
@@ -576,34 +607,7 @@ class Overlay {
         if (host.message) this.label(host.message, 160, 154, 248);
         else this.hints('hud');
       }
-      if (time < view.noticeEnd) {
-        const cues = feedback.present({
-          viewport: {
-            ...v,
-            width: 320,
-            height: 184,
-            scale: 1,
-            insets: [0, 0, 0, 0],
-          },
-          tick: time,
-          yaw,
-          status: [],
-          health: 80,
-          threshold: 20,
-        });
-        for (const p of cues.pickups) {
-          this.sprite('ribbon', 218, p.y + 6, 88, 24);
-          this.sprite('coin', 228, p.y + 10, 16, 16);
-          this.label('+' + p.stack + ' ' + p.id, 270, p.y + 12, 50, true);
-        }
-        for (const hit of cues.hits) {
-          const x = Math.round(hit.x) - 14,
-            y = Math.round(hit.y) - 9;
-          this.sprite('minus', x, y, 10, 18);
-          this.sprite('one', x + 10, y, 8, 18);
-          this.sprite('two', x + 18, y, 10, 18);
-        }
-      }
+      if (view.time < view.noticeEnd) this.notices(view);
     }
     while (this.count < this.boxes.length) {
       this.boxes.pop();

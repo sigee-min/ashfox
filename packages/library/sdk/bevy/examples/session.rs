@@ -41,8 +41,7 @@ struct Harbor {
     eye: [f64; 3],
     pitch: f64,
     reach: f64,
-    #[serde(rename = "noticeTicks")]
-    notice_ticks: u64,
+    notices: Notices,
     close: [i32; 4],
     #[serde(rename = "keysShown")]
     keys_shown: BTreeMap<String, [String; 2]>,
@@ -61,6 +60,17 @@ struct Harbor {
     cost: u32,
     delay: u64,
     grid: grid::Frame,
+}
+#[derive(Deserialize)]
+struct Notices {
+    ticks: u64,
+    order: [Notice; 2],
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Notice {
+    Pickup,
+    Damage,
 }
 struct Order {
     due: u64,
@@ -411,7 +421,7 @@ impl Session {
             _ => {
                 host.gathered = true;
                 host.placed = false;
-                self.notice_end = self.time + host.data.notice_ticks;
+                self.notice_end = self.time + host.data.notices.ticks;
                 self.verb.clear();
                 self.mode = "Stow".into();
                 host.change(1, 1);
@@ -1078,18 +1088,26 @@ impl Overlay {
                 high_contrast: false,
                 opacity: None,
             });
-            for p in cues.pickups {
-                let y = p.bounds.y as i32;
-                self.art("ribbon", 218, y + 6, 88, 24);
-                self.art("coin", 228, y + 10, 16, 16);
-                self.label(format!("+{} {}", p.stack, p.id), 270, y + 12, 50, true);
-            }
-            for hit in cues.hits {
-                let x = hit.x.round() as i32 - 14;
-                let y = hit.y.round() as i32 - 9;
-                self.art("minus", x, y, 10, 18);
-                self.art("one", x + 10, y, 8, 18);
-                self.art("two", x + 18, y, 10, 18);
+            for kind in &host.data.notices.order {
+                match kind {
+                    Notice::Pickup => {
+                        for p in &cues.pickups {
+                            let y = p.bounds.y as i32;
+                            self.art("ribbon", 218, y + 6, 88, 24);
+                            self.art("coin", 228, y + 10, 16, 16);
+                            self.label(format!("+{} {}", p.stack, p.id), 270, y + 12, 50, true);
+                        }
+                    }
+                    Notice::Damage => {
+                        for hit in &cues.hits {
+                            let x = hit.x.round() as i32 - 14;
+                            let y = hit.y.round() as i32 - 9;
+                            self.art("minus", x, y, 10, 18);
+                            self.art("one", x + 10, y, 8, 18);
+                            self.art("two", x + 18, y, 10, 18);
+                        }
+                    }
+                }
             }
         }
     }

@@ -189,7 +189,6 @@
   },
   "reach": 8,
   "pitch": -0.16,
-  "noticeTicks": 50,
   "keysShown": {
     "use": ["E", "A"],
     "wheel": ["R", "LT"],
@@ -231,5 +230,9 @@
     ["northwest", 88, 18]
   ],
   "close": [278, 18, 16, 16],
-  "turns": 2
+  "turns": 2,
+  "notices": {
+    "ticks": 50,
+    "order": ["pickup", "damage"]
+  }
 }
