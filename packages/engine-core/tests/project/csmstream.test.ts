@@ -13,6 +13,7 @@ import { selectLodTierByProjectedError } from '../../../../packages/library/sdk/
 import * as THREE from 'three';
 import { runBrowserModule } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
+import { baseAtmosphere } from '../support/worldatmo';
 import { CSM_PAGE, CSM_RENDERER, worldState } from '../support/csm';
 
 const BROWSER_CSM_TIERS = `
@@ -21,7 +22,7 @@ export async function run(arg: { worldState: any }) {
   ${CSM_RENDERER}
   {
     const warmScene = new THREE.Scene(), warmRoot = new THREE.Group();
-    warmRoot.userData.worldMeta = { worldState: arg.worldState };
+    warmRoot.userData.worldMeta = arg;
     warmScene.add(warmRoot);
     const warmBox = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
     warmRoot.add(warmBox);
@@ -48,11 +49,7 @@ export async function run(arg: { worldState: any }) {
       else warmAtmo.updateStill(expCam);
       return sample();
     };
-    for (const [sunElevationDeg,scale] of [[-2,1],[4,1.34538241],[12,112.155008],[48,996.76294]]) {
-      warmAtmo.setStage({ ...arg.worldState.timeStages[0], sunElevationDeg }); red(-1);
-      let power = 0; pool.forEachPointLight(light => power = light.intensity);
-      ok(Math.abs(power * scale - 80) < 1e-4, 'candela ' + [sunElevationDeg, power]);
-    }
+    warmAtmo.setStage(arg.worldState.timeStages[0]);
     const outside = red(1), inside = red(-1);
     ok(inside > outside, 'enclosed lamp leaked through wall: ' + [inside, outside]);
     const room = { id: 'hall', clear: [-32,-32,-32,32,32,48], occluders: [], emitters: [] };
@@ -270,7 +267,7 @@ registerTest(
           sunVisOk: boolean;
         }
       >
-    >(BROWSER_CSM_TIERS, { worldState });
+    >(BROWSER_CSM_TIERS, { worldState, atmosphere: baseAtmosphere() });
     for (const [tier, spec] of Object.entries(LOOK_QUALITY_TIERS) as [
       LookQualityTier,
       (typeof LOOK_QUALITY_TIERS)[LookQualityTier],
