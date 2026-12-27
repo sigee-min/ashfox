@@ -441,8 +441,7 @@ export const externalModel = async (
   const parsed = parseGlbContainer<GltfDocument>(bytes);
   if (!parsed) throw new Error('Not a GLB');
   const document = parsed.gltf;
-  if (leaves)
-    checkRegionalGeometry({ id: document.asset.generator ?? 'model', leaves }, false, document);
+  if (leaves) checkRegionalGeometry({ id: 'model', leaves }, false, document);
   const materials = document.materials ?? [];
   const maps = materials.map((material) => mapsOf(document, material));
   const slots = new Map<number, RegionalImage['slot']>();
@@ -494,7 +493,7 @@ export const externalModel = async (
     ),
   };
   return {
-    runs: batch && !leaves ? batchRuns(document, parsed.binChunk) : undefined,
+    runs: batch ? batchRuns(document, parsed.binChunk) : undefined,
     glb: encodeRegionalGlb({ document: stripped, binary: out }),
     images,
     maps,

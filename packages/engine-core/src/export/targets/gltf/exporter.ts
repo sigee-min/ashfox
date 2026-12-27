@@ -80,6 +80,17 @@ export const exportGltfResolved = async (
   );
 };
 
+function placementJoints(document: ProjectDocument, options: GltfResolvedExportOptions) {
+  if (!options.regionalTargets) return;
+  const ids = new Set<string>();
+  for (const node of Object.values(document.scene.nodes))
+    if (node.kind === 'bone' && node.leaf) ids.add(node.id);
+  if (!ids.size) return;
+  if (options.actions || !options.compiledModel?.hooks?.colliders)
+    throw new Error('Placement leaves require model solids and cannot be actor actions');
+  return ids;
+}
+
 export const exportValidatedGltf = async (
   validation: ValidatedExportTarget<'gltf.2'>,
   build: AssetBuildIdentity,
@@ -94,18 +105,10 @@ export const exportValidatedGltf = async (
     options.regionalTargets && options.compiledModel
       ? modelOwners(options.compiledModel)
       : undefined;
-  const leaves = new Set(
-    bindings
-      ? Object.values(validatedDocument.scene.nodes).flatMap((n) =>
-          n.kind === 'bone' && n.leaf ? [n.id] : [],
-        )
-      : [],
-  );
-  if (leaves.size && (options.actions || !options.compiledModel?.hooks?.colliders))
-    throw new Error('Placement leaves require model solids and cannot be actor actions');
+  const leaves = placementJoints(validatedDocument, options);
   // Placement owns these joints. Keep action clips on standalone exports only.
   const plain = buildGltf(validatedDocument, {
-    leaves: leaves.size ? leaves : undefined,
+    leaves,
     owners: bindings?.owners,
     resolvedTextures,
     preservePartNodes: options.preservePartNodes,
@@ -130,7 +133,7 @@ export const exportValidatedGltf = async (
       metadata.look,
     ),
   };
-  const crowdBat = leaves.size
+  const crowdBat = leaves
     ? undefined
     : bakeModelCrowdBat(validatedDocument, withHooks, { force: !!options.actions });
   if (options.actions && Object.keys(options.actions).length && !crowdBat)
