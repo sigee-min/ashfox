@@ -1,0 +1,117 @@
+ashfox 1
+model ember_kite {
+  import "std/model/rig/winged" as rig;
+  import "std/model/motion/winged" as moves;
+  import "std/core/material/finish" as finish;
+
+  surface Mantle {
+    material opaque { edge_wear = 0; }
+    texture atlas {
+      density = 2; background = ink; background_alpha = 255;
+      palette {
+        ink = ramp(#33233e, warm);
+        coat = ramp(#a93747, warm);
+        bright = ramp(#f56231, warm);
+        trim = ramp(#f9bb28, warm);
+        pale = ramp(#fff2cd, warm);
+      }
+      chart coat_8x8x14 : finish.shaded_leather { fill = coat; }
+      chart pale_6x5x2 : finish.shaded_leather { fill = pale; }
+      chart trim_7x6x6 : finish.shaded_leather { fill = trim; }
+      chart bright_6x6x7 : finish.shaded_leather { fill = bright; }
+      chart trim_4x2x3 : finish.shaded_leather { fill = trim; }
+      chart ink_4x1x2 : finish.shaded_leather { fill = ink; }
+      chart ink_1x2x1 : finish.shaded_leather { fill = ink; }
+      chart coat_2x3x5 : finish.shaded_leather { fill = coat; }
+      chart coat_8x2x9 : finish.shaded_leather { fill = coat; }
+      chart bright_8x3x2 : finish.shaded_leather { fill = bright; }
+      chart trim_6x1x3 : finish.shaded_leather { fill = trim; }
+      chart ink_9x2x6 : finish.shaded_leather { fill = ink; }
+      chart trim_7x1x2 : finish.shaded_leather { fill = trim; }
+      chart bright_6x1x3 : finish.shaded_leather { fill = bright; }
+      chart ink_2x6x2 : finish.shaded_leather { fill = ink; }
+      chart trim_3x2x5 : finish.shaded_leather { fill = trim; }
+      chart bright_2x2x6 : finish.shaded_leather { fill = bright; }
+      chart coat_4x2x4 : finish.shaded_leather { fill = coat; }
+    }
+  }
+  component Body {
+    requires rig frame : rig.WingedRig;
+    requires surface skin : Mantle;
+    bind bone torso to frame.torso;
+    bind bone neck to frame.neck;
+    bind bone head to frame.head;
+    bind bone left_wing to frame.left_wing;
+    bind bone left_wing_tip to frame.left_wing_tip;
+    bind bone left_leg to frame.left_leg;
+    bind bone tail_tip to frame.tail_tip;
+    bind bone right_wing to frame.right_wing;
+    bind bone right_wing_tip to frame.right_wing_tip;
+    bind bone right_leg to frame.right_leg;
+    bind bone tail to frame.tail;
+    geometry {
+      bone torso {
+        cube chest { at = (-4u, 8u, -6u); size = (8u, 8u, 14u); surface = skin.coat_8x8x14; }
+        cube bib { at = (-3u, 9u, -7u); size = (6u, 5u, 2u); surface = skin.pale_6x5x2; }
+      }
+      bone neck {
+        cube ruff { at = (-3.5u, 13u, -5u); size = (7u, 6u, 6u); surface = skin.trim_7x6x6; }
+      }
+      bone head {
+        cube crown { at = (-3u, 14u, -9u); size = (6u, 6u, 7u); surface = skin.bright_6x6x7; }
+        cube snout { at = (-2u, 15u, -12u); size = (4u, 2u, 3u); surface = skin.trim_4x2x3; }
+        cube chin { at = (-2u, 14u, -11u); size = (4u, 1u, 2u); surface = skin.ink_4x1x2; }
+        cube eye_l { at = (-2.5u, 17u, -9.5u); size = (1u, 2u, 1u); surface = skin.ink_1x2x1; }
+        cube horn_l { at = (-3u, 20u, -5u); size = (2u, 3u, 5u); surface = skin.coat_2x3x5; }
+        cube eye_r { at = (1.5u, 17u, -9.5u); size = (1u, 2u, 1u); surface = skin.ink_1x2x1; }
+        cube horn_r { at = (1u, 20u, -5u); size = (2u, 3u, 5u); surface = skin.coat_2x3x5; }
+      }
+      bone left_wing {
+        cube spar_l { at = (-12u, 15u, -4u); size = (8u, 2u, 9u); surface = skin.coat_8x2x9; }
+        cube ridge_l { at = (-12u, 15u, -6u); size = (8u, 3u, 2u); surface = skin.bright_8x3x2; }
+        cube fan_l { at = (-11u, 15u, 5u); size = (6u, 1u, 3u); surface = skin.trim_6x1x3; }
+      }
+      bone left_wing_tip {
+        cube blade_l { at = (-21u, 15u, -4u); size = (9u, 2u, 6u); surface = skin.ink_9x2x6; }
+        cube flash_l { at = (-19u, 17u, -4u); size = (7u, 1u, 2u); surface = skin.trim_7x1x2; }
+        cube pinion_l { at = (-18u, 15u, 2u); size = (6u, 1u, 3u); surface = skin.bright_6x1x3; }
+      }
+      bone left_leg {
+        cube leg_l { at = (-3.5u, 2u, -1u); size = (2u, 6u, 2u); surface = skin.ink_2x6x2; }
+        cube toe_l { at = (-4u, 0u, -3u); size = (3u, 2u, 5u); surface = skin.trim_3x2x5; }
+      }
+      bone tail_tip {
+        cube fork_l { at = (-2.5u, 10u, 11u); size = (2u, 2u, 6u); surface = skin.bright_2x2x6; }
+        cube fork_r { at = (0.5u, 10u, 11u); size = (2u, 2u, 6u); surface = skin.bright_2x2x6; }
+      }
+      bone right_wing {
+        cube spar_r { at = (4u, 15u, -4u); size = (8u, 2u, 9u); surface = skin.coat_8x2x9; }
+        cube ridge_r { at = (4u, 15u, -6u); size = (8u, 3u, 2u); surface = skin.bright_8x3x2; }
+        cube fan_r { at = (5u, 15u, 5u); size = (6u, 1u, 3u); surface = skin.trim_6x1x3; }
+      }
+      bone right_wing_tip {
+        cube blade_r { at = (12u, 15u, -4u); size = (9u, 2u, 6u); surface = skin.ink_9x2x6; }
+        cube flash_r { at = (12u, 17u, -4u); size = (7u, 1u, 2u); surface = skin.trim_7x1x2; }
+        cube pinion_r { at = (12u, 15u, 2u); size = (6u, 1u, 3u); surface = skin.bright_6x1x3; }
+      }
+      bone right_leg {
+        cube leg_r { at = (1.5u, 2u, -1u); size = (2u, 6u, 2u); surface = skin.ink_2x6x2; }
+        cube toe_r { at = (1u, 0u, -3u); size = (3u, 2u, 5u); surface = skin.trim_3x2x5; }
+      }
+      bone tail {
+        cube rudder { at = (-2u, 10u, 7u); size = (4u, 2u, 4u); surface = skin.coat_4x2x4; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.WingedSkeleton;
+  motions = [
+    takeoff = moves.takeoff,
+    glide = moves.wing_glide,
+    hover = moves.hover,
+    breath = moves.breath,
+    land = moves.land
+  ];
+  use body : Body { frame = rig.WingedRig; skin = Mantle; }
+}

@@ -1,5 +1,6 @@
 ashfox 1
 module winged_quadruped{
+  import "std/model/rig/winged" as bird;
 export resource WingMount : socket_contract{
 }
 export resource TailMount : socket_contract{
@@ -26,6 +27,10 @@ anchor wing_tip_anchor_r{joint=wing_tip_r;offset=(10u,0,0);}
 socket wing_socket_l:WingMount{joint=wing_l;capacity=one;}
 socket wing_socket_r:WingMount{joint=wing_r;capacity=one;}
 socket tail_socket:TailMount{joint=tail;capacity=one;}
+  socket mouth : bird.BreathPort {
+    joint = head; capacity = many;
+    frame { at = (0, -1u, -10u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+  }
 }
 export skeleton WingedQuadrupedSkeleton : WingedQuadrupedRig{
 bind root{parent_origin=(0,0,0);}

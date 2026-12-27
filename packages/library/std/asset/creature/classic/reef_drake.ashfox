@@ -1,0 +1,128 @@
+ashfox 1
+model reef_drake {
+  import "std/model/rig/winged_quadruped" as rig;
+  import "std/model/motion/classic/drake" as moves;
+  import "std/core/material/finish" as finish;
+
+  surface Mantle {
+    material opaque { edge_wear = 0; }
+    texture atlas {
+      density = 2; background = ink; background_alpha = 255;
+      palette {
+        ink = ramp(#192642, warm);
+        coat = ramp(#23737a, warm);
+        bright = ramp(#34c6ac, warm);
+        trim = ramp(#ffac31, warm);
+        pale = ramp(#f9e6ae, warm);
+      }
+      chart coat_10x10x22 : finish.shaded_leather { fill = coat; }
+      chart pale_6x7x2 : finish.shaded_leather { fill = pale; }
+      chart trim_7x6x6 : finish.shaded_leather { fill = trim; }
+      chart bright_6x6x7 : finish.shaded_leather { fill = bright; }
+      chart trim_4x2x6 : finish.shaded_leather { fill = trim; }
+      chart ink_4x1x5 : finish.shaded_leather { fill = ink; }
+      chart ink_1x2x1 : finish.shaded_leather { fill = ink; }
+      chart pale_2x3x5 : finish.shaded_leather { fill = pale; }
+      chart coat_10x2x9 : finish.shaded_leather { fill = coat; }
+      chart bright_10x3x2 : finish.shaded_leather { fill = bright; }
+      chart trim_8x1x3 : finish.shaded_leather { fill = trim; }
+      chart ink_9x2x6 : finish.shaded_leather { fill = ink; }
+      chart trim_7x1x2 : finish.shaded_leather { fill = trim; }
+      chart bright_6x1x3 : finish.shaded_leather { fill = bright; }
+      chart coat_3x7x3 : finish.shaded_leather { fill = coat; }
+      chart ink_4x2x5 : finish.shaded_leather { fill = ink; }
+      chart coat_3x9x3 : finish.shaded_leather { fill = coat; }
+      chart bright_2x2x6 : finish.shaded_leather { fill = bright; }
+      chart coat_4x4x11 : finish.shaded_leather { fill = coat; }
+    }
+  }
+  component Body {
+    requires rig frame : rig.WingedQuadrupedRig;
+    requires surface skin : Mantle;
+    bind bone torso to frame.torso;
+    bind bone neck to frame.neck;
+    bind bone head to frame.head;
+    bind bone wing_l to frame.wing_l;
+    bind bone wing_tip_l to frame.wing_tip_l;
+    bind bone foreleg_l to frame.foreleg_l;
+    bind bone hindleg_l to frame.hindleg_l;
+    bind bone tail_tip to frame.tail_tip;
+    bind bone wing_r to frame.wing_r;
+    bind bone wing_tip_r to frame.wing_tip_r;
+    bind bone foreleg_r to frame.foreleg_r;
+    bind bone hindleg_r to frame.hindleg_r;
+    bind bone tail to frame.tail;
+    geometry {
+      bone torso {
+        cube chest { at = (-5u, 9u, -10u); size = (10u, 10u, 22u); surface = skin.coat_10x10x22; }
+        cube bib { at = (-3u, 10u, -11u); size = (6u, 7u, 2u); surface = skin.pale_6x7x2; }
+      }
+      bone neck {
+        cube ruff { at = (-3.5u, 18u, -8u); size = (7u, 6u, 6u); surface = skin.trim_7x6x6; }
+      }
+      bone head {
+        cube crown { at = (-3u, 19u, -12u); size = (6u, 6u, 7u); surface = skin.bright_6x6x7; }
+        cube snout { at = (-2u, 20u, -18u); size = (4u, 2u, 6u); surface = skin.trim_4x2x6; }
+        cube chin { at = (-2u, 19u, -17u); size = (4u, 1u, 5u); surface = skin.ink_4x1x5; }
+        cube eye_l { at = (-2.5u, 22u, -12.5u); size = (1u, 2u, 1u); surface = skin.ink_1x2x1; }
+        cube horn_l { at = (-3u, 25u, -8u); size = (2u, 3u, 5u); surface = skin.pale_2x3x5; }
+        cube eye_r { at = (1.5u, 22u, -12.5u); size = (1u, 2u, 1u); surface = skin.ink_1x2x1; }
+        cube horn_r { at = (1u, 25u, -8u); size = (2u, 3u, 5u); surface = skin.pale_2x3x5; }
+      }
+      bone wing_l {
+        cube spar_l { at = (-15u, 19u, -4u); size = (10u, 2u, 9u); surface = skin.coat_10x2x9; }
+        cube ridge_l { at = (-15u, 19u, -6u); size = (10u, 3u, 2u); surface = skin.bright_10x3x2; }
+        cube fan_l { at = (-14u, 19u, 5u); size = (8u, 1u, 3u); surface = skin.trim_8x1x3; }
+      }
+      bone wing_tip_l {
+        cube blade_l { at = (-24u, 19u, -4u); size = (9u, 2u, 6u); surface = skin.ink_9x2x6; }
+        cube flash_l { at = (-22u, 21u, -4u); size = (7u, 1u, 2u); surface = skin.trim_7x1x2; }
+        cube pinion_l { at = (-21u, 19u, 2u); size = (6u, 1u, 3u); surface = skin.bright_6x1x3; }
+      }
+      bone foreleg_l {
+        cube foreleg_l { at = (-5u, 2u, -9u); size = (3u, 7u, 3u); surface = skin.coat_3x7x3; }
+        cube foreleg_claw_l { at = (-5.5u, 0u, -10.5u); size = (4u, 2u, 5u); surface = skin.ink_4x2x5; }
+      }
+      bone hindleg_l {
+        cube hindleg_l { at = (-6u, 2u, 5.5u); size = (3u, 9u, 3u); surface = skin.coat_3x9x3; }
+        cube hindleg_claw_l { at = (-6.5u, 0u, 4u); size = (4u, 2u, 5u); surface = skin.ink_4x2x5; }
+      }
+      bone tail_tip {
+        cube fork_l { at = (-2.5u, 13u, 22u); size = (2u, 2u, 6u); surface = skin.bright_2x2x6; }
+        cube fork_r { at = (0.5u, 13u, 22u); size = (2u, 2u, 6u); surface = skin.bright_2x2x6; }
+      }
+      bone wing_r {
+        cube spar_r { at = (5u, 19u, -4u); size = (10u, 2u, 9u); surface = skin.coat_10x2x9; }
+        cube ridge_r { at = (5u, 19u, -6u); size = (10u, 3u, 2u); surface = skin.bright_10x3x2; }
+        cube fan_r { at = (6u, 19u, 5u); size = (8u, 1u, 3u); surface = skin.trim_8x1x3; }
+      }
+      bone wing_tip_r {
+        cube blade_r { at = (15u, 19u, -4u); size = (9u, 2u, 6u); surface = skin.ink_9x2x6; }
+        cube flash_r { at = (15u, 21u, -4u); size = (7u, 1u, 2u); surface = skin.trim_7x1x2; }
+        cube pinion_r { at = (15u, 19u, 2u); size = (6u, 1u, 3u); surface = skin.bright_6x1x3; }
+      }
+      bone foreleg_r {
+        cube foreleg_r { at = (2u, 2u, -9u); size = (3u, 7u, 3u); surface = skin.coat_3x7x3; }
+        cube foreleg_claw_r { at = (1.5u, 0u, -10.5u); size = (4u, 2u, 5u); surface = skin.ink_4x2x5; }
+      }
+      bone hindleg_r {
+        cube hindleg_r { at = (3u, 2u, 5.5u); size = (3u, 9u, 3u); surface = skin.coat_3x9x3; }
+        cube hindleg_claw_r { at = (2.5u, 0u, 4u); size = (4u, 2u, 5u); surface = skin.ink_4x2x5; }
+      }
+      bone tail {
+        cube rudder { at = (-2u, 11u, 11u); size = (4u, 4u, 11u); surface = skin.coat_4x4x11; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.WingedQuadrupedSkeleton;
+  motions = [
+    takeoff = moves.takeoff,
+    glide = moves.glide,
+    hover = moves.hover,
+    breath = moves.breath,
+    land = moves.land
+  ];
+  use body : Body { frame = rig.WingedQuadrupedRig; skin = Mantle; }
+}
