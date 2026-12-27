@@ -1,13 +1,12 @@
 //! Call Combat::cue for each EntityCue in EntityStep::Dispatch, then Combat::step
 //! once per fixed interval after pose publication. Keep absolute metres across
 //! origin changes. Damage, filtering and projectile penetration belong to the game.
+use super::SpatialReader;
 use super::entities::EntityCue;
 use crate::{
     AshfoxInstance,
     animation::{CueEdge, CueSemantic},
-    foundation::regional::spatial::{
-        Frame, Layer, Path, Probe, SpatialQuery, SpatialWorld, Surface,
-    },
+    foundation::regional::spatial::{Frame, Layer, Path, Probe, SpatialQuery, Surface},
 };
 use bevy::{
     math::{DMat3, DQuat, DVec3 as V},
@@ -218,7 +217,7 @@ impl Combat {
         start: f64,
         end: f64,
         bodies: &[CombatBody],
-        world: Option<&mut SpatialWorld>,
+        world: Option<&mut SpatialReader<'_>>,
         mut visit: impl FnMut(&CombatContact) -> bool,
     ) -> bool {
         if end <= self.through {

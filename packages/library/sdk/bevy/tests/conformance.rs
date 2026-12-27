@@ -448,7 +448,7 @@ fn capsule_travel() {
     let mut s = data["spatial"].clone();
     s["body"]["boxes"] = data["control"]["boxes"].clone();
     let b = read_spatial(s["body"].to_string().as_bytes()).unwrap();
-    let mut w = SpatialWorld::new(
+    let (mut w, mut allowance) = SpatialWorld::new(
         from_value(s["revision"].clone()).unwrap(),
         1.,
         64,
@@ -457,6 +457,11 @@ fn capsule_travel() {
     .unwrap();
     let tile = w.request(TileKey::new(0, 0, 0));
     assert!(w.publish(tile.prepare(&[Instance::new("e".into(), &b, Frame::IDENTITY)])));
+    let mut reader = SpatialReader {
+        world: &w,
+        scratch: &mut w.scratch(),
+        allowance: &mut allowance,
+    };
     let mut combat = Combat::default();
     let scout = AshfoxInstance {
         key: AssetKey::new("scout").unwrap(),
@@ -487,7 +492,7 @@ fn capsule_travel() {
     };
     combat.cue(release, Some(shot), false);
     let mut hits = vec![];
-    assert!(combat.step(0., 1., &[actor], Some(&mut w), |h| {
+    assert!(combat.step(0., 1., &[actor], Some(&mut reader), |h| {
         hits.push((h.time, h.normal));
         false
     }));
@@ -554,12 +559,12 @@ fn capsule_travel() {
         cut: false,
     };
     for cut in [true, false] {
-        let pose = view.update(&mut w, frame, 0.02, 0.1, 2.).unwrap();
+        let pose = view.update(&mut reader, frame, 0.02, 0.1, 2.).unwrap();
         assert_eq!(pose.camera_cut, cut);
         assert!((2.8..2.84).contains(&pose.position.x));
     }
     frame.mode = GameplayMode::Overhead;
-    let pose = view.update(&mut w, frame, 0.02, 0.1, 2.).unwrap();
+    let pose = view.update(&mut reader, frame, 0.02, 0.1, 2.).unwrap();
     assert!(pose.occluded && (pose.position.x - 5.).abs() < 1e-9);
     let mut app = build_server_app(AssetPlugin::default());
     app.insert_resource(w).update();
