@@ -424,6 +424,39 @@ fn regional_vectors_take_memory_in_one_order() {
             assert_eq!(ground.height_at(x, z, None), None);
             assert_eq!(ground.walkable_at(x, z, None), None);
         }
+        if name == "north" {
+            use ashfox_bevy_foundation::regional::RegionalCompletion;
+            let mut state = a.world_mut().resource_mut::<AshfoxRegionalState>();
+            state
+                .enable_edits(tiles.len(), lines.iter().map(String::len).sum())
+                .unwrap();
+            let columns = [[224, 32]];
+            let mut ticket = state.revision().unwrap().clone();
+            ticket.revision += 1;
+            let mut records = Vec::new();
+            let mut replies = Vec::new();
+            let leaf = TileKey::new(0, 3, 0);
+            for k in [leaf, TileKey::new(1, 1, 0)] {
+                let mut record = index.tiles[&k].clone();
+                record.pack.sha256 = record.sections["mesh"].sha256.clone();
+                records.push(record);
+                replies.push(RegionalCompletion {
+                    ticket: ticket.clone(),
+                    key: k.chunk_key("w"),
+                    bytes: vec![b'x'],
+                });
+            }
+            state
+                .stage_revision(ticket.clone(), &columns, records, replies)
+                .unwrap();
+            assert_eq!(state.revision().unwrap().revision, 0);
+            until(&mut a, &|a| {
+                rs::<AshfoxRegionalState>(a).revision() == Some(&ticket)
+            });
+            let state = rs::<AshfoxRegionalState>(&a);
+            let current = state.tile_record(leaf).unwrap();
+            assert_eq!(current.pack.sha256, current.sections["mesh"].sha256);
+        }
     }
 
     #[cfg(feature = "render")]

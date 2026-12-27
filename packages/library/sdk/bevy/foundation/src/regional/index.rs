@@ -3,6 +3,7 @@
 use super::arrays::{RegionalArraySlot, RegionalArrays, RegionalMaps};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 use thiserror::Error;
 
 /// Value of the `format` field of a header.
@@ -1261,13 +1262,23 @@ pub struct RegionalDirty {
     pub after: BTreeMap<String, RegionalRange>,
 }
 
+type Packs = HashMap<TileKey, (RegionalTileRecord, Vec<u8>)>;
+
 /// A bounded overlay on one verified generation. No second durable index.
+#[derive(Debug)]
 pub struct RegionalEdits {
-    base: RegionalIndex,
+    base: Arc<RegionalIndex>,
+    pending: Option<Prepared>,
     revision: RegionalRevision,
-    changes: HashMap<TileKey, (RegionalTileRecord, Vec<u8>)>,
+    changes: Arc<Packs>,
     tiles: usize,
     bytes: usize,
+}
+
+#[derive(Debug)]
+struct Prepared {
+    revision: RegionalRevision,
+    packs: Packs,
 }
 
 fn verify_pack(
@@ -1321,6 +1332,25 @@ impl RegionalEdits {
         tiles: usize,
         bytes: usize,
     ) -> Result<Self, RegionalError> {
+        Self::from_index(
+            world,
+            generation,
+            Arc::new(read_regional_index(text)?),
+            crate::sha256_hex(text.as_bytes()),
+            tiles,
+            bytes,
+        )
+    }
+
+    /// Share the loader's verified index and its generation digest.
+    pub fn from_index(
+        world: &str,
+        generation: u64,
+        base: Arc<RegionalIndex>,
+        base_digest: String,
+        tiles: usize,
+        bytes: usize,
+    ) -> Result<Self, RegionalError> {
         if world.is_empty() || generation > 9_007_199_254_740_991 {
             return fail("invalid edit epoch");
         }
@@ -1328,12 +1358,13 @@ impl RegionalEdits {
             world: world.into(),
             generation,
             revision: 0,
-            base_digest: crate::sha256_hex(text.as_bytes()),
+            base_digest,
         };
         Ok(Self {
-            base: read_regional_index(text)?,
+            base,
+            pending: None,
             revision,
-            changes: HashMap::new(),
+            changes: Arc::default(),
             tiles,
             bytes,
         })
@@ -1359,7 +1390,11 @@ impl RegionalEdits {
 
     /// Resolve current metadata without a world scan.
     pub fn tile(&self, key: &str) -> Option<&RegionalTileRecord> {
-        let tile = self.local(key)?;
+        self.record(self.local(key)?)
+    }
+
+    /// Current metadata by local address for selection and scheduling.
+    pub fn record(&self, tile: TileKey) -> Option<&RegionalTileRecord> {
         self.changes
             .get(&tile)
             .map(|e| &e.0)
@@ -1421,6 +1456,22 @@ impl RegionalEdits {
         records: Vec<RegionalTileRecord>,
         completed: Vec<RegionalCompletion>,
     ) -> Result<Vec<RegionalDirty>, RegionalError> {
+        let dirty = self.stage(ticket, columns, records, completed)?;
+        self.publish();
+        Ok(dirty)
+    }
+
+    /// Verify a complete revision without exposing it to readers.
+    pub fn stage(
+        &mut self,
+        ticket: RegionalRevision,
+        columns: &[[i32; 2]],
+        records: Vec<RegionalTileRecord>,
+        completed: Vec<RegionalCompletion>,
+    ) -> Result<Vec<RegionalDirty>, RegionalError> {
+        if self.pending.is_some() {
+            return fail("pending revision");
+        }
         let mut expected = self.revision.clone();
         expected.revision += 1;
         if ticket != expected || ticket.revision > 9_007_199_254_740_991 {
@@ -1494,14 +1545,45 @@ impl RegionalEdits {
         if held > self.tiles || size > self.bytes {
             return fail("too many retained chunks or bytes");
         }
-        for (key, entry) in next {
+        self.pending = Some(Prepared {
+            revision: ticket,
+            packs: next,
+        });
+        Ok(dirty)
+    }
+
+    /// Verified input for a consumer preparing its next frame.
+    pub fn staged(&self, key: TileKey) -> Option<(&RegionalTileRecord, &[u8])> {
+        let (record, bytes) = self.pending.as_ref()?.packs.get(&key)?;
+        Some((record, bytes))
+    }
+
+    /// Share the committed packs with a preparation worker. Dropping a failed
+    /// preparation leaves the published revision intact.
+    pub fn snapshot(&self) -> Self {
+        Self {
+            base: self.base.clone(),
+            changes: self.changes.clone(),
+            revision: self.revision.clone(),
+            tiles: self.tiles,
+            bytes: self.bytes,
+            pending: None,
+        }
+    }
+
+    /// Commit the verified packs together once every consumer is ready.
+    pub fn publish(&mut self) {
+        let Some(pending) = self.pending.take() else {
+            return;
+        };
+        let changes = Arc::make_mut(&mut self.changes);
+        for (key, entry) in pending.packs {
             if self.base.tiles[&key] == entry.0 {
-                self.changes.remove(&key);
+                changes.remove(&key);
             } else {
-                self.changes.insert(key, entry);
+                changes.insert(key, entry);
             }
         }
-        self.revision = ticket;
-        Ok(dirty)
+        self.revision = pending.revision;
     }
 }
