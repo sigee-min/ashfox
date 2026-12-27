@@ -130,11 +130,13 @@ export class PlacementLeaves {
   }
 }
 
+type RegionalLeafState = { state: PlacementLeaves; revision: number };
+
 /** Request logical cells explicitly, including both owners of a seam. They survive
  * changes of camera, render LOD and visibility. Evict only after simulation leaves.
  * Await load(x,z) before querying. Failed reads reject and leave the cell unknown. */
 export class RegionalSpatial extends SpatialWorld {
-  private readonly saved = new Map<string, { state: PlacementLeaves; revision: number }>();
+  private readonly saved = new Map<string, RegionalLeafState>();
   private readonly cells = new Map<string, string[]>();
   private readonly structures = new Map<
     string,
@@ -260,7 +262,7 @@ export class RegionalSpatial extends SpatialWorld {
       id: string;
       root: SpatialInstance['root'];
       archetype: number;
-      saved: { state: PlacementLeaves; revision: number };
+      saved: RegionalLeafState;
     }[] = [];
     for (const item of data) {
       if (item.archetype === undefined) continue;
@@ -457,7 +459,7 @@ export class RegionalSpatial extends SpatialWorld {
         limit,
         scope,
       );
-      const states: typeof this.saved = new Map();
+      const states = new Map<string, RegionalLeafState>();
       const installs: (() => void)[] = [];
       for (const { level, x, z } of records) {
         const key = regionalTileKey(level, x, z);
