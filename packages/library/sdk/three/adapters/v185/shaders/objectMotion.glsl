@@ -1,6 +1,28 @@
 // Physical per-object, instanced, and skinned motion G-buffer + disocclusion shaders (GLSL ES 3.00).
 
+// @section objectVert
+#define attribute in
+precision highp sampler2D;
+uniform mat4 projectionMatrix;
+uniform mat4 viewMatrix;
+uniform mat4 modelMatrix;
+in vec3 position;
+in vec2 uv;
+#ifdef USE_INSTANCING
+in mat4 instanceMatrix;
+#endif
+#ifdef USE_SKINNING
+in vec4 skinIndex;
+in vec4 skinWeight;
+#endif
+
+// @section objectFrag
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+
 // @section motionVert
+in vec3 normal;
 uniform mat4 uPrevModelMatrix;
 uniform mat4 uCurrUnjitteredViewProj;
 uniform mat4 uPrevViewProj;

@@ -612,6 +612,9 @@ varying float vAshfoxSkyExposure;
 varying vec3 vAshfoxWetPos;
 varying vec3 vAshfoxWetNorm;
 uniform float uAshfoxRainIntensity;
+#ifndef OPAQUE
+uniform bool uAshfoxOpenAir;
+#endif
 uniform float uAshfoxSurfaceWetness;
 uniform float uAshfoxSnowIntensity;
 uniform float uAshfoxPuddleCoverage;
@@ -853,6 +856,8 @@ vec3 ashfoxRoomN = normalize(mat3(uAshfoxLampFrame) * vAshfoxWetNorm) * (gl_Fron
 vec3 ashfoxReceiver = (uAshfoxLampFrame * vec4(vAshfoxWetPos, 1.0)).xyz + ashfoxRoomN * (uAshfoxRoomCell * 0.00025);
 #ifdef ASHFOX_OPEN_AIR
 int ashfoxRoom = 0;
+#elif !defined(OPAQUE)
+int ashfoxRoom = uAshfoxOpenAir ? 0 : ashfoxReceiverRoom(ashfoxReceiver, ashfoxRoomN);
 #else
 int ashfoxRoom = ashfoxReceiverRoom(ashfoxReceiver, ashfoxRoomN);
 #endif

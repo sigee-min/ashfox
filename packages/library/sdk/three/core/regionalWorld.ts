@@ -552,8 +552,6 @@ class RegionalWorld {
       this.weather.setOcclusionQuery((wx, wz) =>
         Math.max(this.roofAt(wx, wz), this.queries.heightAt(wx, wz) ?? -Infinity),
       );
-      (options.parent ?? scene).add(root);
-      this.lighting.attachPointShadows(scene);
       (this.sceneData().__ashfoxBeforeRender ??= []).push(this.beforeRender);
       this.ensureProducers();
       this.reader = createRegionalTileReader(source, this.world.water.length);
@@ -564,6 +562,10 @@ class RegionalWorld {
         this.preparation = this.ensurePost().prewarm(scene, options.camera, {
           producers: this.producers,
         });
+      // Queue the fullscreen passes before mounting scene producers. The second
+      // prewarm sees the actual weather fog and the occupied point casters.
+      (options.parent ?? scene).add(root);
+      this.lighting.attachPointShadows(scene);
       await Promise.all([this.enter(), this.skyReady, this.preparation]);
       this.skyReady = undefined;
       this.actors.update(0, this.activeTime);

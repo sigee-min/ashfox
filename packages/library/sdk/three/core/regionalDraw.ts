@@ -30,7 +30,12 @@ import { bindInstanceProgram, bindLeafPalette, leafPalettes } from './regionalLe
 import { PlacementLeaves, regionalBody } from './spatial/regional';
 import { ClusterDraw, type ClusterSource, type RegionalArchetypePart } from './regionalClusters';
 import { threeAdapter, type ThreeGltf } from './adapter';
-import { getArrayCutout, patchArrayCutout, type ArraySurface } from './arraySurface';
+import {
+  getArrayCutout,
+  getArraySurface,
+  patchArrayCutout,
+  type ArraySurface,
+} from './arraySurface';
 import {
   createRegionalRelief,
   type RegionalRelief,
@@ -97,11 +102,13 @@ export const disposeRegionalMaterial = (material: THREE.Material): void => {
 // A shared prop or facade returns to the room program as soon as one instance enters.
 const openAir = (mesh: THREE.Mesh, outdoor: boolean) => {
   const { material } = mesh;
-  if (
-    !(material instanceof THREE.MeshStandardMaterial) ||
-    !!material.defines?.ASHFOX_OPEN_AIR === outdoor
-  )
+  if (!(material instanceof THREE.MeshStandardMaterial)) return;
+  // Panes have no relief axes to specialize. A door only changes their room lookup.
+  if (material.transparent && !getArraySurface(material)) {
+    material.userData.__ashfoxOpenAir = outdoor;
     return;
+  }
+  if (!!material.defines?.ASHFOX_OPEN_AIR === outdoor) return;
   material.defines = { ...material.defines };
   if (outdoor) material.defines.ASHFOX_OPEN_AIR = 1;
   else delete material.defines.ASHFOX_OPEN_AIR;
