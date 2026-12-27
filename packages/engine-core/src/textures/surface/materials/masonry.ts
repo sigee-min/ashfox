@@ -75,7 +75,7 @@ export const sampleCoursedUnit = (
 
 export const buildMasonry = (p: MasonryParams, ctx: MaterialContext) => {
   if (p.bevel >= 0.11)
-    return compose(ctx, true, { ...masonry, rise: 0.31, variation: 0.025 }, (u, v) =>
+    return compose(ctx, true, { ...masonry, rise: 0.31, variation: 0.025, joint: 0.9 }, (u, v) =>
       sampleCobbleTile(u, v, p, ctx),
     );
   const grid = ctx.masonryCap ? { ...p, rows: p.cols, stagger: 0 } : p;

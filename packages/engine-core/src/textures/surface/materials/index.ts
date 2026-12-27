@@ -98,8 +98,16 @@ const builders: Partial<Record<Layer['kernel'], Builder>> = {
         ),
     ),
   voronoi: (p, ctx) =>
-    compose(ctx, true, { ...masonry, rise: 0.26, variation: 0.12, joint: 0.55 }, (u, v) =>
-      sampleFracturedRock(u, v, p.scale, ctx),
+    compose(
+      ctx,
+      true,
+      {
+        ...masonry,
+        rise: 0.26,
+        variation: ctx.profile.id === 'metal_iron' ? 0.68 : 0.12,
+        joint: 0.55,
+      },
+      (u, v) => sampleFracturedRock(u, v, p.scale, ctx),
     ),
   tiles: (p, ctx, c4) => {
     const n = Math.max(1, Math.round(p.scale));

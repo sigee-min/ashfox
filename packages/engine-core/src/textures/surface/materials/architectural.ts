@@ -133,18 +133,18 @@ export const sampleFiberBundles = (
 ): Geometry => {
   const { seed, size } = ctx;
   const f = nyquistFreq(Math.max(6, Math.round(scale * 6)), size, 0.36);
-  const strand = tileNoiseInt(u, v, f, Math.max(2, Math.round(scale * 0.65)), seed);
+  const strand = tileNoiseInt(u, v, f, Math.max(2, Math.round(scale * 0.42)), seed);
   const fine = tileNoiseInt(
     u,
     v,
     nyquistFreq(f * 1.8, size, 0.42),
-    nyquistFreq(Math.max(3, Math.round(scale * 2)), size, 0.3),
+    Math.max(2, Math.round(scale * 0.8)),
     seed + 79,
   );
   const groove = smoothstep(0.18, 0.82, strand);
   return {
     elevation: 0.2 + groove * 0.48 + (fine - 0.5) * 0.14,
-    detail: Math.round((groove - 0.5 + (fine - 0.5) * 0.6) * 6) / 6,
+    detail: Math.round((groove - 0.5 + (fine - 0.5) * 0.8) * 6) / 6,
   };
 };
 

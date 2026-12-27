@@ -114,13 +114,13 @@ export const sampleMineralSurface = (
 ): Geometry => {
   const { seed, noiseScale } = ctx;
 
-  const cells = Math.round(scale * 6) + 1;
+  const cells = Math.round(scale * 9) + 1;
   const meso = (tileNoiseInt(u, v, cells, cells, seed + 149, true) - 0.5) * noiseScale;
   const trowel = (c4Fbm2(u, v, cells + 6, octaves, seed + 53) - 0.5) * noiseScale;
 
   return {
     elevation: 0.5 + meso * 0.035 + trowel * 0.045,
-    detail: Math.round((meso + trowel * 0.65) * 5) / 5,
+    detail: Math.round((meso * 0.68 + trowel * 0.55) * 5) / 5,
     grain: trowel * 0.5,
   };
 };

@@ -4,12 +4,10 @@ import path from 'node:path';
 import * as THREE from 'three';
 import {
   DEFAULT_WETNESS_STATE,
-  WETNESS_TUNING,
   WetnessController,
   weatherRainTarget,
 } from '../../../../packages/library/sdk/spec';
 import { DEFAULT_POST_FILM_GRADE } from '../../../../packages/library/sdk/spec/post';
-import { atmosphereFromLook } from '../../../../packages/library/sdk/spec/lookAtmosphere';
 import * as lookWire from '../../../../packages/library/sdk/spec/lookWire';
 import {
   createAshfoxWorldAtmosphere,
