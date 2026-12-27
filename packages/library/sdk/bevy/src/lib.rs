@@ -31,6 +31,7 @@ pub use gameplay::SpatialReader;
 pub use gameplay::control::*;
 pub use gameplay::combat::*;
 pub use gameplay::mount::*;
+pub use gameplay::interact::*;
 pub use gameplay::view::*;
 
 /// Host-driven game interactions.
@@ -427,6 +428,7 @@ impl Plugin for AshfoxRuntimePlugin {
         gameplay::entities::install(app);
         gameplay::control::install(app);
         app.init_resource::<Mounts>();
+        app.init_resource::<Interactions>();
         configure_ashfox_sets(app);
         app.configure_sets(
             PostUpdate,
