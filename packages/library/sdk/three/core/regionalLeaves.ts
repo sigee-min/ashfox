@@ -57,6 +57,10 @@ export function bindLeafPalette(
   const history = new RegionalPoses(data, true);
   regionalPoses.set(mesh, history);
   const slots = new Map<string, number>();
+  // A balanced union keeps culling current even when a long slide retracts.
+  const capacity = mesh.instanceMatrix.count;
+  const bounds = Array.from({ length: capacity * 2 }, () => new THREE.Box3());
+  if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
   const matrix = new THREE.Matrix4();
   const surface = mesh.material as THREE.Material;
   const uniform = leafTextures.get(surface) ?? { value: texture };
@@ -94,23 +98,30 @@ export function bindLeafPalette(
   let list: readonly THREE.Matrix4[] = [];
   const write = (i: number, state?: PlacementLeaves) => {
     const spot = list[i]!;
+    const box = bounds[capacity + i]!.copy(mesh.geometry.boundingBox!).applyMatrix4(
+      matrix.multiplyMatrices(spot, quantization),
+    );
     for (let j = 0; j < count; j++) {
       const pose = state?.poses.get(ids[j + 1]!);
       const offset = 16 * (i * count + j);
       if (pose) {
         matrix.multiplyMatrices(spot, pose.matrix).multiply(quantization).toArray(data, offset);
-        mesh.boundingSphere!.union(
-          pose.bounds.clone().applyMatrix4(list[i]!).getBoundingSphere(new THREE.Sphere()),
-        );
+        box.union(pose.bounds.clone().applyMatrix4(spot));
       } else matrix.multiplyMatrices(spot, quantization).toArray(data, offset);
       history.changed(i * count + j);
       texture.addUpdateRange(offset, 16);
     }
     texture.needsUpdate = true;
+    for (let at = (capacity + i) >> 1; at; at >>= 1)
+      bounds[at]!.copy(bounds[2 * at]!).union(bounds[2 * at + 1]!);
+    mesh.boundingBox = bounds[1]!;
+    mesh.boundingBox.getBoundingSphere(mesh.boundingSphere!);
   };
   const palette = {
+    bounds: (slot: number) => bounds[capacity + slot]!,
     fill(next: readonly THREE.Matrix4[], lookup: (id: string) => PlacementLeaves | undefined) {
       slots.clear();
+      for (const box of bounds) box.makeEmpty();
       list = next;
       next.forEach((spot, i) => {
         const id = spots.get(spot)!;

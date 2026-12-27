@@ -826,9 +826,15 @@ class RegionalVisibility {
   // refer to their original slots, so only a wholly invisible suffix can go.
   private prefix(mesh: THREE.InstancedMesh, bounds: THREE.Box3) {
     let end = mesh.count;
+    const palette = leafPalettes.get(mesh);
     while (end) {
       mesh.getMatrixAt(end - 1, this.pose);
-      if (this.frustum.intersectsBox(this.box.copy(bounds).applyMatrix4(this.pose))) break;
+      if (
+        this.frustum.intersectsBox(
+          palette?.bounds(end - 1) ?? this.box.copy(bounds).applyMatrix4(this.pose),
+        )
+      )
+        break;
       end--;
     }
     return end;
