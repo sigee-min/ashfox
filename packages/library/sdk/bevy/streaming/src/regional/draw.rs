@@ -172,7 +172,7 @@ impl Plugin for RegionalDrawPlugin {
                 )
                     .chain()
                     .in_set(AshfoxSet::SpawnBudget),
-                (material::sync_surfaces, lamps::light_lamps).in_set(AshfoxSet::LookBind),
+                material::sync_surfaces.in_set(AshfoxSet::LookBind),
             ),
         );
     }

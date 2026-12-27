@@ -301,6 +301,63 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         w.spawn((AshfoxGltfMaterialSource(gm.clone()), sheet)).id()
     });
     a.update();
+    use ashfox_bevy_foundation::assets::game::impact::Flash;
+    use bevy::{light::PointLight, math::Vec3};
+    use impact_lights::{AshfoxImpactLights, ImpactLight};
+    let flash = Flash {
+        color: [1., 0.4, 0.1],
+        lumens: 100.,
+        ticks: 2,
+    };
+    let mut pulses = AshfoxImpactLights::default();
+    for id in 1..=20 {
+        pulses.play(
+            ImpactLight {
+                id,
+                flash: &flash,
+                point: Vec3::ZERO,
+                normal: Vec3::Z,
+                intensity: id as f32 / 20.,
+            },
+            20.,
+            &[],
+        );
+    }
+    a.world_mut().entity_mut(cam).insert(pulses);
+    let lux = a
+        .world()
+        .resource::<AshfoxLookRegistry>()
+        .get(&hk)
+        .unwrap()
+        .emissive
+        .lux_per_unit;
+    for (ms, expected) in [(250, 195.), (0, 195.), (50, 23.75), (50, 0.)] {
+        a.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_millis(ms),
+        ));
+        a.update();
+        let w = a.world_mut();
+        let power = w
+            .query::<&PointLight>()
+            .iter(w)
+            .map(|p| p.intensity)
+            .sum::<f32>();
+        assert!((power * lux * BASE_EXPOSURE_LINEAR_SCALE - expected).abs() < 0.001);
+        if ms == 0 {
+            w.get_mut::<AshfoxImpactLights>(cam).unwrap().cancel(20);
+        }
+    }
+    use bevy::light::cluster::{ClusterConfig, ClusterFarZMode};
+    let depth = |app: &App| match app.world().get::<ClusterConfig>(cam) {
+        Some(ClusterConfig::FixedZ { z_config, .. }) => z_config.far_z_mode,
+        _ => panic!("missing camera depth range"),
+    };
+    assert!(matches!(depth(&a), ClusterFarZMode::Constant(z) if z > 5.));
+    a.world_mut().entity_mut(cam).remove::<AshfoxImpactLights>();
+    assert!(matches!(
+        depth(&a),
+        ClusterFarZMode::MaxClusterableObjectRange
+    ));
     let late = (lc, on.clone(), mk(Some(norm.clone()), Some(mr.clone())));
     let cam2 = a.world_mut().spawn(late).id();
     a.update();
@@ -980,7 +1037,7 @@ fn water_attenuates_the_bed_once_per_channel() {
     plan.lights[1].intensity_lumens *= 0.5;
     assert_eq!(publish(&mut a, plan.clone()).unwrap(), plan.revision + 1);
     assert!((shot(&mut a).z / steady - 1.5).abs() < 0.06);
-    assert!(points(&mut a).is_empty());
+    assert!(points(&mut a).iter().all(|(_, power)| *power == 0.));
     plan.lights.clear();
     publish(&mut a, plan).unwrap();
     assert!(shot(&mut a).z > 0.);

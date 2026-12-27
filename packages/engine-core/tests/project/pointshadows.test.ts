@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import '../../../../packages/library/sdk/three/adapters/v185';
 import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import { POINT_SHADOW_FADE_FRAMES } from '../../../../packages/library/sdk/spec/pointShadows';
+import { resolveImpact } from '../../../../packages/library/sdk/spec/impact';
 import { createWorldLighting } from '../../../../packages/library/sdk/three/core/worldLights';
 import { createWorldPointShadows } from '../../../../packages/library/sdk/three/core/worldPointShadows';
 import { markPointCasterDynamic } from '../../../../packages/library/sdk/three/core/shadowCasters';
@@ -312,6 +313,29 @@ export async function run() {
     const cam = new THREE.PerspectiveCamera(46, 1, 0.25, 100);
     const lookAtZ = (z: number) => { cam.position.set(0, 2, z); cam.lookAt(0, 2, z + 10); cam.updateMatrixWorld(); };
     const lamp = (id: string, z: number, shadow: boolean) => ({ id, sourceKind: 'poi', fixture: 'street_lamp', position: [0, 3, z], color: '#ffc27a', radius: 12, intensity: 45, shadow, flicker: 0 });
+    const burst = mk([lamp('steady', 8, true)], 16, 1);
+    lookAtZ(0); burst.l.update(cam, 0);
+    const wall = new THREE.Box3(new THREE.Vector3(-2,0,-1), new THREE.Vector3(2,4,0));
+    const flash = { color: [1,.4,.1], lumens: 100, ticks: 2 };
+    const band = { speed: 1, sounds: null, effect: null, shake: null, hitstopTicks: 0, flash };
+    const fire = (occurrence: number) => {
+      const hit = resolveImpact({ instance:'a', generation:1, eventId:'contact', occurrence,
+        tick:0, seed:1, deadline:0, point:[0,2,0], normal:[0,0,1], attachment:'world',
+        weapon:'s',surface:'w', speed:1, intensity:occurrence/20 },
+        [{weapon:'s',surface:'w',bands:[band]}],()=>true);
+      burst.l.impacts.play(hit, 20, [wall]); return hit.event.key;
+    };
+    const owner = burst.slots[0]!, steady = owner.intensity;
+    for (let i=1;i<20;i++) fire(i);
+    const key=fire(20);
+    for (const [dt,power] of [[.25,195],[0,195],[.05,23.75],[.05,0]]) {
+      burst.l.update(cam,dt);
+      const live=burst.slots.filter(p=>!p.castShadow && p.intensity>0);
+      if (Math.abs(live.reduce((v,p)=>v+p.power,0)-power)>1e-5 || owner.intensity!==steady ||
+        live.some(p=>p.distance!==1.25)) throw Error('impact timing, rank or occlusion');
+      if (dt===0) burst.l.impacts.cancel(key);
+    }
+    burst.l.dispose();
     const c = mk([lamp('near', 8, false), lamp('far', 1000, true)], 1, 1);
     lookAtZ(0); for (let f = 0; f < 60; f++) c.l.update(cam, 1 / 60); renderer.render(c.s, cam);
     const s0 = c.slots[0]!, m0 = s0.shadow.map, ok0 = c.slots.length === 1 && s0.visible && s0.castShadow && s0.shadow.intensity === 0 && Math.abs(s0.intensity - 45 * 0.45) < 1e-4;

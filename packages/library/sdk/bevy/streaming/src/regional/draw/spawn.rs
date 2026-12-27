@@ -243,13 +243,13 @@ pub(crate) fn stand(
 
 /// Uploads, shows, hides and releases tiles as the last step of each open world says.
 pub(crate) fn draw_tiles(
+    look: Res<super::look::AshfoxRegionalLook>,
     mut commands: Commands,
     origin: Origin,
     uploads: Res<Uploads>,
     mut state: ResMut<AshfoxRegionalState>,
     mut meshes: ResMut<Assets<Mesh>>,
-    device: Res<RenderDevice>,
-    changes: Res<Changes>,
+    (device, changes): (Res<RenderDevice>, Res<Changes>),
 ) {
     let anchor = origin.anchor_cell();
     let state = &mut *state;
@@ -262,7 +262,7 @@ pub(crate) fn draw_tiles(
             config: &origin.config,
             anchor,
         };
-        follow(open, &mut batch, &uploads);
+        follow(open, &mut batch, &uploads, &look.key);
     }
     for (serial, key) in uploads.take() {
         let mut worlds = state.open.iter_mut().chain(&mut state.next);
@@ -279,7 +279,12 @@ pub(crate) fn draw_tiles(
     uploads.keep(|serial| worlds.iter().copied().flatten().any(|o| o.serial == serial));
 }
 
-fn follow(open: &mut OpenWorld, batch: &mut Batch, uploads: &Uploads) {
+fn follow(
+    open: &mut OpenWorld,
+    batch: &mut Batch,
+    uploads: &Uploads,
+    look: &ashfox_bevy_foundation::AssetKey,
+) {
     let draw = &mut open.picture;
     for key in &open.replaced {
         if let Some(next) = draw.terrain_updates.remove(key) {
@@ -407,7 +412,7 @@ fn follow(open: &mut OpenWorld, batch: &mut Batch, uploads: &Uploads) {
             },
         );
         for p in &tile.ground.placements {
-            lamps::hang(batch.commands, root, header, p, picture.origin);
+            lamps::hang(batch.commands, root, look, header, p, picture.origin);
         }
         // Those that move are drawn where they are, not with their tile.
         let still = tile.ground.placements.iter();
