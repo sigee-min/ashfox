@@ -20,6 +20,7 @@ import {
   normalizeTerrain,
   type TileRange,
 } from '../../../../../compiler/world/regions';
+import { packColumns } from './columns';
 import { sliceOf, type TileSlice } from './leafInput';
 import { COLUMN_FLAG, LIP_TICKS, type RegionalContext, type RegionalJob } from './types';
 
@@ -104,7 +105,7 @@ export const exteriorOf = (plan: RegionalPlan, context: RegionalContext, reach: 
   const jobOf = (level: number, x: number, z: number): RegionalJob => {
     const children = [0, 1, 2, 3].map((at) => {
       const { columns } = slice(2 * x + (at & 1), 2 * z + (at >> 1), level);
-      return { columns, lights: [], errorTicks: 0 };
+      return { columns: packColumns(columns, context.floorTick), lights: [], errorTicks: 0 };
     });
     return { kind: 'parent', level, x, z, children, rim: rimOf(level, x, z) };
   };

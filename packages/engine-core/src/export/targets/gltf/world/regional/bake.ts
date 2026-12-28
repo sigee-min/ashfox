@@ -9,7 +9,7 @@ import {
 } from '../../../../../lighting/voxelBounce';
 import type { RegionalContext } from './types';
 import { ROWS } from './volume';
-import type { LocalVolume } from './volume';
+import type { LocalVolume, LightWindow } from './volume';
 
 /** Distinct corner lights a tile can merge by; further ones keep their faces apart. */
 export const CLASSES = 4096;
@@ -61,7 +61,7 @@ export const createBake = (corner: Bake['corner']): Bake => {
   };
 };
 
-const skySampler = (volume: LocalVolume, blockMeters: number) => {
+const skySampler = (volume: LightWindow, blockMeters: number) => {
   const { size, height, y0, sky, open, pad } = volume;
   const half = size / 2 - pad;
   return (x: number, y: number, z: number, normal: readonly [number, number, number]) => {
@@ -93,11 +93,11 @@ const skySampler = (volume: LocalVolume, blockMeters: number) => {
   };
 };
 
-export const bakeTile = (
-  volume: LocalVolume,
+const bakeWindow = (
+  volume: LightWindow,
   context: RegionalContext,
   scratch: ReturnType<typeof createVoxelScratch> = createVoxelScratch(65535),
-): Bake => {
+): Bake['corner'] => {
   const { size, height, y0, codes, sky } = volume;
   const { blockMeters } = context;
   const { block } = volume;
@@ -135,8 +135,24 @@ export const bakeTile = (
     padding: [0, 0, 0] as const,
   };
   const skyAt = skySampler(volume, blockMeters);
-  return createBake((corners, at, normal) => ({
+  return (corners, at, normal) => ({
     light: sampler.vertexRgba(corners, at, normal, frame),
     ...skyAt(corners[at]!, corners[at + 1]!, corners[at + 2]!, normal),
-  }));
+  });
 };
+
+export function bakeTile(
+  windows: LocalVolume,
+  context: RegionalContext,
+  scratch?: ReturnType<typeof createVoxelScratch>,
+): Bake {
+  const bakes = windows.map((w, i) => bakeWindow(w, context, i === 0 ? scratch : undefined));
+  if (bakes.length === 1) return createBake(bakes[0]!);
+  return createBake((corners, at, normal) => {
+    const tick = (corners[at + 1]! * ROWS) / context.blockMeters;
+    const i = windows.findIndex((w) => tick <= w.y0 + w.height);
+    const bake = bakes[i < 0 ? bakes.length - 1 : i];
+    if (!bake) throw new Error('Face outside terrain light windows');
+    return bake(corners, at, normal);
+  });
+}

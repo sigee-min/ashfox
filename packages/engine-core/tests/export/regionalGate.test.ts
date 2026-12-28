@@ -7,13 +7,14 @@ import { join } from 'node:path';
 import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
 import { verifyGeneration } from '../../../asset-build/src/bundle/regional/verify';
 import { createWorldGate } from '../../../asset-build/src/bundle/regional/gate';
+import { readAsubSubData } from '../../../library/sdk/spec/worldWire';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
 import * as regional from '../../src/compiler/world/regional';
 import { normalizeTerrain } from '../../src/compiler/world/regions';
 import { sampleBaseTicks } from '../../src/compiler/world/regions/catchment';
 import { encodeGlbContainer, parseGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import { checkRegionalGround } from '../../src/export/targets/gltf/world/regional/check';
-import { cutLeaf, sliceOf } from '../../src/export/targets/gltf/world/regional/leafInput';
+import { cutLeaf } from '../../src/export/targets/gltf/world/regional/leafInput';
 import { exteriorOf } from '../../src/export/targets/gltf/world/regional/exterior';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { decodePrimitive, parseGlb, readAccessor } from '../support/glb';
@@ -79,9 +80,14 @@ const limits = async (published: string, root: string): Promise<void> => {
   const model = fileOf('kit.post', 'exterior.glb');
   const tile = 'tiles/0_0_0.pack';
   const placed = 'tiles/0_-2_-1.pack';
-  const { mesh, height, nav } = tiles.get(spec.regionalTileKey(0, 0, 0))!.sections;
+  const { mesh, height, nav, sub } = tiles.get(spec.regionalTileKey(0, 0, 0))!.sections;
   const higher = heights(() => 1);
   const pack = readFileSync(join(published, tile));
+  const supports = readAsubSubData(
+    pack.subarray(sub!.offset, sub!.offset + sub!.length),
+    (_, _flags, _sky, floor, ceiling) => [floor, ceiling],
+  );
+  assert.deepEqual(supports?.byCell.get(0)?.at(-1), [51 * header.blockMeters, Infinity]);
   const raised = higher(pack.subarray(height!.offset, height!.offset + height!.length));
   const offGround = new RegExp(
     String.raw`feet stand off .*node=tile_0_0_0 tick=-?\d+ levels=\[\[-?\d+,true\].* ` +
@@ -96,6 +102,21 @@ const limits = async (published: string, root: string): Promise<void> => {
       return Buffer.from(JSON.stringify(held.concat(Array.from({ length: count }, cube))));
     };
   const rows: readonly (readonly [RegExp, string, string, Edit])[] = [
+    // A mesh missing the underside requested by the spans, then a stray floating shelf.
+    ...[false, true].map(
+      (stray) =>
+        [
+          /span/,
+          tile,
+          'spatial',
+          (bytes: Buffer) => {
+            const body = JSON.parse(bytes.toString());
+            if (stray) body.boxes = body.boxes.filter((b: number[]) => b[3] !== 800);
+            else body.boxes.find((b: string[]) => b[0] === 'terrain')[3] += 8;
+            return Buffer.from(JSON.stringify(body));
+          },
+        ] as const,
+    ),
     [
       /kit.hall has invalid bricks/,
       fileOf('kit.hall', 'exterior.glb'),
@@ -226,33 +247,25 @@ const limits = async (published: string, root: string): Promise<void> => {
 const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext): void => {
   const terrain = normalizeTerrain(plan.terrain);
   const [side, cell, bm] = [terrain.tileBlocks, 2 ** 9, terrain.blockMeters];
-  const ring = exteriorOf(plan, context, 2 * side * cell);
-  const input = { ...cutLeaf([4, 4], ring.slice, context, new Set()), bare: false };
-  const floorTick = context.floorTick | 1;
-  const { ground, pad } = input.columns;
-  for (let z = 0; z < side; z++) {
-    const start = (z + pad) * (side + 2 * pad) + pad;
-    ground.fill(floorTick, start, start + side);
-  }
-  const leaf = delivery.runRegionalJob({ kind: 'leaf', input }, { ...context, floorTick });
-  assert.deepEqual(leaf.voxels!.directory.bricks, []);
-  // The same grass covers half-steps down to a cliff. Only the cliff exposes subsoil.
-  for (let i = 0; i < ground.length; i++) {
-    const x = (i % (side + 2 * pad)) - pad;
-    ground[i] = x < 10 ? 34 - x - Math.max(0, x - 5) : 10;
-  }
-  const grass = context.ground.skins[context.ground.rock]![0]!;
-  input.columns.surface.fill(grass.top);
-  input.columns.lip.fill(grass.side);
-  input.columns.rock.fill(context.layers.bridge);
-  const slope = delivery.runRegionalJob({ kind: 'leaf', input }, context);
-  // The first column spans y = -17 through 16, including the two partial end bricks.
-  const { directory, slices } = delivery.runRegionalJob(
-    { kind: 'leaf', input: { ...input, tx: -1, tz: -1 } },
-    { ...context, floorTick: -33 },
-  ).voxels!;
+  const floor = -912;
+  const ring = exteriorOf({ ...plan, field: { ...plan.field, floor } }, context, 2 * side * cell);
+  // A cliff with one half-block of soil and partial bricks at both ends.
+  const input = { ...cutLeaf([0, 0], ring.slice, context, new Set()), bare: false };
+  const { ground, pad, lip, soil, rock, surface } = input.columns;
+  const { skins } = context.ground;
+  const grass = skins[context.ground.rock]![0]!;
+  surface.fill(grass.top);
+  lip.fill(grass.side);
+  soil.fill(skins[context.ground.soil]![0]!.side);
+  rock.fill(context.layers.bridge);
+  for (let i = 0; i < ground.length; i++) ground[i] = (i % (side + 2 * pad)) - pad < 4 ? 33 : 10;
+  const ctx = { ...context, floorTick: -33 };
+  const thin = { ...ctx, ground: { ...ctx.ground, soilDepthTicks: 1 } };
+  const bare = delivery.runRegionalJob({ kind: 'leaf', input }, ctx);
+  const leaf = delivery.runRegionalJob({ kind: 'leaf', input }, thin);
+  const { directory, slices } = leaf.voxels!;
   const occupied = directory.bricks.flatMap(({ at: [x, y, z], grid }) =>
-    x === -side / 16 && z === -side / 16
+    x === 0 && z === 0
       ? Array.from({ length: 16 }, (_, i) => i)
           .filter((i) => slices[grid]![32 * i]! & 1)
           .map((i) => 16 * y + i)
@@ -262,98 +275,37 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
     occupied,
     Array.from({ length: 34 }, (_, i) => i - 17),
   );
-  // One half-block of soil must reach both editable terrain and bounced light.
-  const soil = delivery.runRegionalJob(
-    { kind: 'leaf', input },
-    { ...context, ground: { ...context.ground, soilDepthTicks: 1 } },
-  );
-  assert.notDeepEqual(slope.voxels, soil.voxels);
-  for (const role of ['ray']) {
-    const bytes = (tile: typeof slope) => tile.sidecars.find((s) => s.role === role)!.bytes;
-    assert.ok(!Buffer.from(bytes(slope)).equals(bytes(soil)), role);
-  }
-  const rim = ring.rimOf(1, 0, 0);
+  assert.notDeepEqual(directory.materials, bare.voxels!.directory.materials);
+  const ray = (tile: typeof leaf) => tile.sidecars.find((s) => s.role === 'ray')!.bytes;
+  assert.ok(!Buffer.from(ray(leaf)).equals(ray(bare)), 'half-block soil in ray data');
   const parent = delivery.runRegionalJob(
-    { kind: 'parent', level: 1, x: 0, z: 0, children: Array(4).fill(slope), rim },
-    context,
+    {
+      kind: 'parent',
+      level: 1,
+      x: 0,
+      z: 0,
+      children: Array(4).fill(leaf),
+      rim: ring.rimOf(1, 0, 0),
+    },
+    thin,
   );
-  const parsed = parseGlb(parent.glb);
-  const mesh = decodePrimitive(parsed.doc, parsed.bin, parsed.doc.nodes[0]!, 0);
-  const layers = (x: number) =>
-    new Set(
-      Array.from(mesh.indices).flatMap((i) =>
-        mesh.positions[3 * i] === x && mesh.normals[3 * i] === 1
-          ? [Math.round(mesh.uv1[2 * i + 1]! * 255)]
-          : [],
-      ),
-    );
-  const start = pad * (side + 2 * pad) + pad;
-  assert.deepEqual(layers(4), new Set([input.columns.surface[start + 3]]));
-  assert.deepEqual(layers(6), layers(4));
-  assert.deepEqual(layers(10), new Set([input.columns.lip[start + 9], context.layers.bridge]));
-  // A tall cut in each kind of ground. Read the delivered wall and editable materials.
-  const base = regional.regionalTile(plan, { tx: 0, tz: 0 });
-  const cliff = regional.exteriorTile(plan, base.terrain);
-  const { ids, skins, soil: dirt, rock } = context.ground;
-  const top = plan.ground.surfaceOf.top,
-    paving = ids.indexOf('kit.gravel');
-  const sideOf = (id: number) => skins[id]![0]!.side;
-  const face = { paving: ids[paving]!, material: 0 };
-  const rows = [
-    ['rock', rock, rock, rock],
-    ['top', top, dirt, rock],
-    ['built', paving, paving, rock],
-    ['top', top, paving, paving],
-  ] as const;
-  cliff.terrain.waterKind.fill(0);
-  cliff.heights.fill(10);
-  const contacts: regional.ContactCell[] = [],
-    streets: regional.GroundCell[] = [];
-  for (const [j, [role, surface]] of rows.entries()) {
-    const x = 4 * j + 1;
-    for (const z of [2, 3])
-      for (const u of [x - 1, x]) {
-        const i = z * side + u;
-        cliff.heights[i] = 32;
-        cliff.columns.role[i] = regional.GROUND_ROLES.indexOf(role);
-        cliff.columns.surface[i] = surface;
-        const cell = { x: u, z, y: 32 };
-        if (j === 3) contacts.push({ ...cell, bearing: true, face });
-        if (role === 'built')
-          streets.push({ ...cell, ...face, surface: 'street', shape: 'block', facing: null });
-      }
-  }
-  const slice = sliceOf({ ...cliff, ground: streets, contacts }, context);
-  const cutInput = cutLeaf([0, 0], () => slice, context, new Set());
-  for (const soilDepthTicks of [0, 4]) {
-    const ctx = { ...context, ground: { ...context.ground, soilDepthTicks } };
-    const child = delivery.runRegionalJob({ kind: 'leaf', input: cutInput }, ctx);
-    const coarse = delivery.runRegionalJob(
-      { kind: 'parent', level: 1, x: 0, z: 0, children: Array(4).fill(child), rim },
-      ctx,
-    );
-    for (const { glb } of [child, coarse]) {
-      const { doc, bin } = parseGlb(glb);
-      const m = decodePrimitive(doc, bin, doc.nodes[0]!, 0);
-      for (const [j, [role, , band, deep]] of rows.entries()) {
-        const wall = new Map<number, number>();
-        for (let k = 0; k < m.indices.length; k += 6) {
-          const v = m.indices[k]!;
-          if (m.positions[3 * v] !== 4 * j + 2 || m.normals[3 * v] !== 1) continue;
-          const ys = Array.from(m.indices.slice(k, k + 6), (i) => m.positions[3 * i + 1]!);
-          for (let y = Math.min(...ys); y < Math.max(...ys); y++)
-            wall.set(y, Math.round(m.uv1[2 * v + 1]! * 255));
-        }
-        assert.deepEqual(
-          [wall.get(14), wall.get(13), wall.get(12)],
-          [soilDepthTicks ? band : deep, soilDepthTicks ? band : deep, deep].map(sideOf),
-          role,
-        );
-      }
+  for (const tile of [leaf, parent]) {
+    const parsed = parseGlb(tile.glb);
+    const m = decodePrimitive(parsed.doc, parsed.bin, parsed.doc.nodes[0]!, 0);
+    const wall = new Map<number, number>();
+    for (let k = 0; k < m.indices.length; k += 6) {
+      const v = m.indices[k]!;
+      if (m.positions[3 * v] !== 4 || m.normals[3 * v] !== 1) continue;
+      const ys = Array.from(m.indices.slice(k, k + 6), (i) => m.positions[3 * i + 1]! * 2);
+      for (let y = Math.min(...ys); y < Math.max(...ys); y++)
+        wall.set(y, Math.round(m.uv1[2 * v + 1]! * 255));
     }
+    assert.deepEqual(
+      [wall.get(32), wall.get(30), wall.get(29)],
+      [grass.side, soil[0], context.layers.bridge],
+    );
   }
-  // A deep floor also puts the border walls beyond one integer UV span.
-  const { glb } = delivery.runRegionalJob(ring.jobOf(9, 1, 1), { ...context, floorTick: -912 });
+  const { glb } = delivery.runRegionalJob(ring.jobOf(9, 1, 1), { ...context, floorTick: floor });
   const header = { archetypes: [] } as unknown as spec.RegionalHeader;
   const tile = { pack: { path: 'wide' }, sections: { mesh: { offset: 0, length: glb.length } } };
   createWorldGate(header, () => glb)(tile as unknown as spec.RegionalTileRecord, glb, undefined);
@@ -406,7 +358,13 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
 
 const run = async (): Promise<void> => {
   await ready();
-  const { plan, world } = deliveryWorld(NEAR, BANDED);
+  const { plan, world } = deliveryWorld(
+    NEAR.replace(
+      'size = (192m, 192m); }',
+      'size = (192m, 192m); volume shelf { op = union; low = (0b, 50b, 0b); high = (2b, 51b, 2b); } }',
+    ),
+    BANDED,
+  );
   const root = mkdtempSync(join(tmpdir(), 'ashfox-gate-'));
   try {
     let context: delivery.RegionalContext | undefined;

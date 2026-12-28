@@ -14,12 +14,14 @@ import {
   type RegionRevision,
   type RegionTerrainSpec,
 } from '../regions';
+import { terrainField, projectTerrain, type TerrainField } from './volume';
 import { contentOf } from './lookup';
 import { RegionalFailure, type RegionalPack } from './types';
 
 export const NO_EDITS: RegionRevision = Object.freeze({ number: 0, edits: [] });
 
 export interface WorldTerrain {
+  readonly field: TerrainField;
   readonly seed: number;
   readonly spec: RegionTerrainSpec;
   readonly summary: CatchmentSummary;
@@ -61,10 +63,19 @@ export const resolveTerrain = (
   const minZ = -Math.floor(block.size[1] / 2);
   const maxX = minX + block.size[0] - 1;
   const maxZ = minZ + block.size[1] - 1;
+  const normalized = normalizeTerrain(spec);
+  const summary = buildCatchmentSummary(intent.seed, normalized, []);
+  const basins = normalized.landforms.reduce(
+    (sum, l) => sum + (l.kind === 'basin' ? Math.abs(l.deltaTicks) : 0),
+    0,
+  );
+  // Leave the preset room for stream beds and cellars.
+  const floor = normalized.baseElevationTicks - normalized.reliefTicks - basins - 32;
   return {
+    field: terrainField(block, spec, summary, intent.seed, floor, intent.blocksPerTile),
     seed: intent.seed,
     spec,
-    summary: buildCatchmentSummary(intent.seed, normalizeTerrain(spec), []),
+    summary,
     tileBlocks: intent.blocksPerTile,
     bounds: { minX, minZ, maxX, maxZ },
     offsetX,
@@ -84,7 +95,15 @@ export const sampleZone = (terrain: WorldTerrain, bounds: Bounds2): ZoneGround =
   let tiles = 0;
   for (let tz = floorDiv(minZ, tileBlocks); tz <= floorDiv(maxZ, tileBlocks); tz += 1) {
     for (let tx = floorDiv(minX, tileBlocks); tx <= floorDiv(maxX, tileBlocks); tx += 1) {
-      const tile = region(seed, spec, { tx, tz }, NO_EDITS, summary);
+      const tile = region(
+        seed,
+        spec,
+        { tx, tz },
+        NO_EDITS,
+        summary,
+        0,
+        projectTerrain(terrain.field, tileBlocks),
+      );
       tiles += 1;
       const lastZ = Math.min(maxZ, tile.minZ + tileBlocks - 1);
       const lastX = Math.min(maxX, tile.minX + tileBlocks - 1);

@@ -330,6 +330,9 @@ impl Cells {
         let linked = resident.borrow_linked();
         let mut anchors = BTreeMap::new();
         let mut frames = Vec::new();
+        if !linked.ground.is_empty() {
+            frames.push((Placement::decode(&[0; 21])?, None));
+        }
         for tile in &resident.borrow_layout().tiles {
             let p = tile.placement;
             if frames

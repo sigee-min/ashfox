@@ -5,13 +5,12 @@
  * down `soilDepthTicks` and `rock` below. Both are cut per tile from the plan, and the plan holds
  * nothing per cell.
  */
-import { worldBlockHash } from '../../../math/blockHash';
+import { blockSalt, worldBlockHash } from '../../../math/blockHash';
 import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldDecoration } from '../../../project/world/intent';
 import type { RegionGround } from '../regions';
 import { contentOf, sectionOf, squareOf, surfaceOf } from './lookup';
 import { measureObject } from './measure';
-import { blockSalt } from './populate';
 import { mixLayer } from './surfaceMix';
 import {
   GROUND_ROLES,
@@ -168,7 +167,7 @@ export const tileDecorations = (
   const groups = new Map<WorldDecoration, { cells: number[]; turns: number[] }>();
   for (let at = 0; at < taken.length; at += 1) {
     const decoration = plan.surfaces[columns.surface[at]!]!.decoration;
-    if (taken[at] || !decoration) continue;
+    if (terrain.heights[at] === plan.field.floor || taken[at] || !decoration) continue;
     const x = minX + (at % tileBlocks);
     const z = minZ + Math.floor(at / tileBlocks);
     const hash = worldBlockHash(x, 0, z, salt);

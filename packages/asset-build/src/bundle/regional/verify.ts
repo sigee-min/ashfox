@@ -139,7 +139,13 @@ export const verifyGeneration = async (
     claim(waiting, record.tile);
     const file = join(directory, record.tile.pack.path);
     const side = header.tileBlocks;
-    grounds.push({ kind: 'check-regional-ground', file, tile: record.tile, side });
+    grounds.push({
+      kind: 'check-regional-ground',
+      file,
+      tile: record.tile,
+      side,
+      floor: header.floorTick,
+    });
     tiles += 1;
   }
   if (!header || !ended) return refuse('the index is cut off');

@@ -606,6 +606,24 @@ const scanBorder = (
   }
 };
 
+interface Projection {
+  readonly floor: number;
+  readonly height: (x: number, z: number) => number | undefined;
+}
+
+function projectGround(square: PaddedTile, minX: number, minZ: number, projection: Projection) {
+  const { size, heights, waterKinds, waterLevels, flows, lakeRoots } = square;
+  for (let i = 0; i < heights.length; i++) {
+    const h = projection.height(minX + (i % size) - 1, minZ + Math.floor(i / size) - 1);
+    if (h === undefined) continue;
+    heights[i] = h;
+    if (h > projection.floor && waterKinds[i] && h < waterLevels[i]!) continue;
+    waterLevels[i] = h;
+    waterKinds[i] = flows[i] = 0;
+    lakeRoots[i] = -1;
+  }
+}
+
 /** Distances to water; cells around the tile are read as their own tiles would make them. */
 const shoreSamples = (
   s: CatchmentSummary,
@@ -613,6 +631,7 @@ const shoreSamples = (
   tile: SignedTile,
   band: number,
   waterKind: Uint8Array,
+  projection?: Projection,
 ): Uint16Array => {
   const T = terrain.tileBlocks;
   const [minX, minZ, size] = [tile.tx * T, tile.tz * T, T + band * 2];
@@ -626,7 +645,10 @@ const shoreSamples = (
     if (wx < terrain.minTx * T || wx >= terrain.maxTx * T) return false;
     if (wz < terrain.minTz * T || wz >= terrain.maxTz * T) return false;
     evalSquareRim(s, wx, wz, square);
-    return square.kind !== WATER_NONE || streams!.level[(z + band) * size + x + band]! < INF;
+    const h = projection?.height(wx, wz);
+    const level =
+      square.kind !== WATER_NONE ? square.level : streams!.level[(z + band) * size + x + band]!;
+    return level < INF && (h === undefined || (h > projection!.floor && h < level));
   });
 };
 
@@ -641,6 +663,7 @@ export const region = (
   revision: RegionRevision,
   catchment?: CatchmentSummary,
   shoreBandBlocks = 0,
+  projection?: Projection,
 ): RegionTile => {
   if (!Number.isInteger(seed) || !Number.isInteger(revision.number) || revision.number < 0) {
     throw new RangeError('seed must be an integer and revision.number >= 0');
@@ -665,6 +688,7 @@ export const region = (
     buffer,
     computeBanks(buffer.level, size),
   );
+  if (projection) projectGround(padded, minX, minZ, projection);
   const n = T * T;
   const [heights, waterKind, waterLevelTicks] = [
     new Int32Array(n),
@@ -692,7 +716,11 @@ export const region = (
       );
       slope[i] = Math.min(65535, ms);
       buildable[i] =
-        padded.waterKinds[pi] === WATER_NONE && ms <= terrain.maxBuildSlopeTicks ? 1 : 0;
+        h !== projection?.floor &&
+        padded.waterKinds[pi] === WATER_NONE &&
+        ms <= terrain.maxBuildSlopeTicks
+          ? 1
+          : 0;
     }
   }
   const edgeExits: RegionEdgeExit[] = [];
@@ -709,7 +737,7 @@ export const region = (
     heights,
     waterKind,
     waterLevelTicks,
-    waterDistance: shoreSamples(s, terrain, tile, band, waterKind),
+    waterDistance: shoreSamples(s, terrain, tile, band, waterKind, projection),
     slope,
     buildable,
     flow,

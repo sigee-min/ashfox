@@ -14,6 +14,7 @@ import type {
   RegionalInput,
   RegionalPlan,
 } from '../../../../../compiler/world/regional';
+import { projectTerrain } from '../../../../../compiler/world/regional/volume';
 import { normalizeTerrain, sampleBaseTicks } from '../../../../../compiler/world/regions';
 import { EYE_METRES, type ResolvedRegionalScene } from './scene';
 
@@ -83,7 +84,11 @@ export const coverageRefusal = (
     if (Math.abs(x * bm) > width / 2 || Math.abs(z * bm) > depth / 2) {
       return `stands outside travel ${declared}`;
     }
-    const ground = sampleBaseTicks(Math.floor(x), Math.floor(z), plan.seed, terrain, []);
+    const bx = Math.floor(x),
+      bz = Math.floor(z);
+    const ground =
+      projectTerrain(plan.field, terrain.tileBlocks)?.height(bx, bz, y * 2) ??
+      sampleBaseTicks(bx, bz, plan.seed, terrain, []);
     const height = (y - Math.max(ground, terrain.seaLevelTicks) / 2) * bm;
     if (height <= above) return undefined;
     return `stands ${metres(height)} above the ground or water, over eye_above = ${metres(above)}`;
@@ -118,7 +123,7 @@ export const coverageReach = (input: RegionalInput, plan: RegionalPlan): number 
         .reduce((sum, o) => sum + o.deltaTicks, 0),
     ),
   );
-  const top = Math.max(sea, base + relief + ridge) / 2;
+  const top = Math.max(sea, base + relief + ridge, plan.field.top) / 2;
   // Beyond the landforms the ground is the base and its relief, and water lies at the sea or above.
   const far = Math.min(sea, base - relief) / 2;
   const { above, width, depth } = declaredOf(input);

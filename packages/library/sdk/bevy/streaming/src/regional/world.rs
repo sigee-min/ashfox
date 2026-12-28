@@ -83,14 +83,16 @@ impl Eye {
         let low = DVec3::new(x, f64::from(tile.min_tick) * 0.5, z) - self.at;
         let high = DVec3::new(x + side, f64::from(tile.max_tick) * 0.5, z + side) - self.at;
         let away = DVec3::ZERO.clamp(low, high).length();
-        let outside = self.view.as_ref().is_some_and(|view| {
+        (away, self.intersects(header, low, high))
+    }
+    fn intersects(&self, header: &RegionalHeader, low: DVec3, high: DVec3) -> bool {
+        !self.view.as_ref().is_some_and(|view| {
             view.half_spaces.iter().any(|plane| {
                 let normal = plane.normal().as_dvec3();
                 let support = DVec3::select(normal.cmpge(DVec3::ZERO), high, low);
                 normal.dot(support) * header.block_meters + f64::from(plane.d()) < 0.0
             })
-        });
-        (away, !outside)
+        })
     }
 }
 
@@ -243,14 +245,37 @@ impl OpenWorld {
 
     /// Takes in finished reads, then carries one step of the stream out. Answers the tiles whose
     /// read failed, each with why.
-    fn ready_pages(&mut self, by: &Drive) -> bool {
+    fn ready_pages(&mut self, by: &Drive, predicted: Option<Eye>) -> bool {
         if !self.index.tiles.values().any(|t| t.voxels.is_some()) {
             return true;
         }
+        let keys = self.stream.coverage();
+        let mut visible = std::collections::BTreeSet::new();
+        for key in &keys {
+            let Some(directory) = &self.index.tiles[key].voxels else {
+                continue;
+            };
+            for row in &directory.bricks {
+                let origin = DVec3::from_array(row.at.map(|n| f64::from(n) * 16.));
+                if std::iter::once(by.eye).chain(predicted).any(|view| {
+                    let low = origin - view.at;
+                    view.intersects(&self.index.header, low, low + DVec3::splat(16.))
+                }) {
+                    visible.insert(row.at);
+                }
+            }
+        }
+        let brick = |eye: Eye| (eye.at / 16.).floor().as_ivec3().to_array();
         let cover = super::voxels::Cover {
-            eye: (by.eye.at / 16.).floor().as_ivec3().to_array(),
-            keys: self.stream.coverage(),
+            eye: brick(by.eye),
+            keys,
+            visible,
+            ahead: predicted.map(brick),
         };
+        if self.requested.as_ref().is_some_and(|r| r != &cover) {
+            self.loading = None;
+            self.requested = None;
+        }
         if let Some((pending, _)) = &self.incoming {
             if pending == &cover {
                 return false;
@@ -364,15 +389,17 @@ impl OpenWorld {
                 by.still || eye.distance(h, tile).1
             });
         }
-        if !self.ready_pages(&by) {
+        let predicted = self.prospective.unwrap_or(Eye {
+            at: by.eye.at + movement.normalize_or_zero() * f64::from(h.tile_blocks),
+            ..by.eye
+        });
+        if !self.ready_pages(
+            &by,
+            (self.prospective.is_some() || movement != DVec3::ZERO).then_some(predicted),
+        ) {
             return failed;
         }
         let h = &self.index.header;
-        let predicted = Eye {
-            at: by.eye.at + movement.normalize_or_zero() * f64::from(h.tile_blocks),
-            view: None,
-            screen: None,
-        };
         let names = wanted_sections(by.draw);
         let step = self.stream.step(
             now,

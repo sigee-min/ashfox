@@ -10,7 +10,7 @@ import type { TileRange } from '../../../../../compiler/world/regions';
 import { wayErrors } from './way';
 import { inBounds, type Exterior } from './exterior';
 import { cutLeaf, sliceOf, type TileSlice } from './leafInput';
-import type { BuiltTile, ChildTile, Decoration, LeafInput, Placement } from './types';
+import type { BuiltTile, ChildTile, Decoration, Placement } from './types';
 import type { RegionalContext, RegionalJob } from './types';
 
 /** Slices kept for halos; Morton order comes back to a neighbour before this many others. */
@@ -78,7 +78,7 @@ const leafCutter = ({ plan, context, bounds, exterior, marks }: WalkInput) => {
     marks.slices = Math.max(marks.slices, kept.size);
     return found;
   };
-  return (tile: readonly [number, number]): LeafInput => cutLeaf(tile, slice, context, flights);
+  return (tile: readonly [number, number]) => cutLeaf(tile, slice, context, flights);
 };
 
 /** A tile asked of the pool. */

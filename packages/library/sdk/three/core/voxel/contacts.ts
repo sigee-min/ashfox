@@ -52,7 +52,7 @@ class VoxelContacts {
   private readonly touched = new Set<string>();
   private readonly removed = new Set<string>();
   private readonly changes = new Map<string, VoxelContact[]>();
-  private readonly columns = new Map<string, { bottom: number; top: number } | null>();
+  private readonly columns = new Map<string, Map<number, boolean>>();
   constructor(
     private readonly linked: Awaited<ReturnType<typeof openVoxelRegion>>,
     private readonly names: ReadonlyMap<bigint, string>,
@@ -154,17 +154,9 @@ class VoxelContacts {
     }
   }
   private extendColumn(key: string, placement: bigint, y: number, after?: string) {
-    if (placement) {
-      if (!this.columns.has(key)) this.columns.set(key, null);
-      return;
-    }
-    // The bake bounds the original terrain. Only committed additions can extend it.
-    const span = this.columns.get(key) ?? { bottom: this.floor, top: -Infinity };
-    if (after) {
-      span.bottom = Math.min(span.bottom, y);
-      span.top = Math.max(span.top, y + 1);
-    }
-    this.columns.set(key, span);
+    let changes = this.columns.get(key);
+    if (!changes) this.columns.set(key, (changes = new Map()));
+    if (!placement) changes.set(y, !!after);
   }
   affects(data: readonly SpatialInstance[]) {
     return (
@@ -191,19 +183,28 @@ class VoxelContacts {
     const changed = this.columns.get(x + ',' + z);
     if (changed === undefined) return;
     const { runtime } = this.linked;
-    if (changed !== null) {
-      const start = Math.max(changed.top, ticks / 2) + 0.25;
-      const depth = start - changed.bottom;
-      const hit = runtime.trace([x + 0.5, start, z + 0.5], undefined, [0, -depth, 0], 1);
-      if (!hit) return { ticks: null, walkable: hit === 0 ? false : undefined };
-      ticks = Math.round((start - runtime.output[4]! * depth) * 2);
-    }
-    const foot = ticks / 2;
-    const hit = runtime.trace([x + 0.5, foot + 0.001, z + 0.5], undefined, [0, 2, 0], 1);
-    return {
-      ticks: hit === undefined ? null : ticks,
-      walkable: hit === undefined ? undefined : hit === 0,
+    const trace = (y: number, dy: number) => {
+      const hit = runtime.trace([x + 0.5, y, z + 0.5], undefined, [0, dy, 0], 1);
+      return hit === undefined ? undefined : hit ? y + runtime.output[4]! * dy : null;
     };
+    // Only a contiguous stack of added blocks can lift the baked support.
+    // A disconnected addition is a new floor, never the road through an arch.
+    const probe = (base: number) => {
+      let foot = base / 2;
+      if (changed.size) {
+        while (changed.get(Math.ceil(foot))) foot = Math.ceil(foot) + 1;
+        const start = foot + 0.25;
+        const hit = trace(start, Math.min(this.floor, foot - 1) - start);
+        if (hit == null) return { ticks: null, walkable: hit === null ? false : undefined };
+        foot = hit;
+      }
+      const roof = trace(foot + 0.001, 2);
+      return {
+        ticks: roof === undefined ? null : Math.round(foot * 2),
+        walkable: roof === undefined ? undefined : roof === null,
+      };
+    };
+    return { ...probe(ticks), probe, changes: changed, trace };
   }
 }
 export { VoxelContacts };

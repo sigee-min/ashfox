@@ -8,6 +8,7 @@ import {
   WORLD_BLOCK_KINDS,
   WORLD_BLOCK_RULES,
   WORLD_LENS_TABLE,
+  WORLD_VOLUME_TABLE,
   fieldsForBlock,
   type WorldBlockKind,
 } from './schema';
@@ -137,6 +138,12 @@ export const worldDeclarations = (): readonly RegisteredSchema[] => {
   });
   return [
     ...blocks,
+    declaration(
+      'volume',
+      'Ordered density operation in a terrain.',
+      WORLD_VOLUME_TABLE,
+      written('volume name', WORLD_VOLUME_TABLE),
+    ),
     declaration('camera', camera, WORLD_LENS_TABLE, 'camera { preset = natural_eye; }'),
     pack('export_terrain', WORLD_PACK_KINDS.terrain.help, terrain, 'export terrain name'),
     pack('landform', 'landform name { } in an export terrain.', landform, 'landform name'),

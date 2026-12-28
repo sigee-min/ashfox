@@ -1,8 +1,9 @@
 /**
  * The geometry checks of a finished tile (#3720), on the bytes a runtime reads: the ground closes a
- * solid down to one floor, so no face is missing and no rim is open, and every walkable column
+ * set of solid spans, so no face is missing and no rim is open, and every walkable column
  * stands on a level face at its height. Await `waitForMeshoptEncoder` first.
  */
+import { readSpatial } from '../../../../../../../library/sdk/spec/spatial';
 import { MeshoptDecoder } from 'meshoptimizer';
 import { sha256ByteDigest } from '../../../../../provenance/digest';
 import { parseGlbContainer } from '../../mesh/glb';
@@ -131,7 +132,7 @@ const quadOf = (positions: Stream, normals: Stream, corners: Int32Array) => {
       c = corners[first + 2]!;
     const turn =
       (at(b, u) - at(a, u)) * (at(c, v) - at(a, v)) - (at(b, v) - at(a, v)) * (at(c, u) - at(a, u));
-    if (turn > 0 !== along) return 'has a face turned away';
+    if (!turn || turn > 0 !== along) return 'has a face turned away';
   }
   return { low, high, axis, along };
 };
@@ -161,7 +162,8 @@ const facesOf = (gltf: Glb, bin: Uint8Array, side: number, cell: number): Faces 
       x1 = columnOf(high[0]!),
       z0 = columnOf(low[2]!),
       z1 = columnOf(high[2]!);
-    if (![x0, x1, z0, z1].every(Number.isInteger)) return 'has a face off its columns';
+    if (![x0, x1, z0, z1].every((n) => Number.isInteger(n) && n >= 0 && n <= side))
+      return 'has a face off its columns';
     floor = Math.min(floor, low[1]!);
     if (axis === 1) {
       for (let z = z0; z < z1; z += 1) {
@@ -172,9 +174,9 @@ const facesOf = (gltf: Glb, bin: Uint8Array, side: number, cell: number): Faces 
     const [border, from, to] = axis === 0 ? [x0, z0, z1] : [z0, x0, x1];
     for (let row = from; row < to; row += 1) {
       const key = borderOf(side, axis === 2, border, row);
-      let wall = walls.get(key);
-      if (!wall) walls.set(key, (wall = [[], []]));
-      wall[along ? 0 : 1].push([low[1]!, high[1]!]);
+      const wall = walls.get(key) ?? ([[], []] as [Span[], Span[]]);
+      walls.set(key, wall);
+      wall[Number(!along)].push([low[1]!, high[1]!]);
     }
   }
   return { level, walls, floor };
@@ -209,19 +211,63 @@ const outside = (a: readonly Span[], b: readonly Span[]): Span[] =>
 const equal = (a: readonly Span[], b: readonly Span[]): boolean =>
   a.length === b.length && a.every(([from, to], i) => b[i]![0] === from && b[i]![1] === to);
 
+/** Independent resolved terrain and bridge spans carried by the authenticated spatial section. */
+function expectedSpans(bytes: Uint8Array, side: number) {
+  const columns: Span[][] = Array.from({ length: side * side }, () => []);
+  for (const [layer, , x, y, z, u, v, w] of readSpatial(bytes).boxes) {
+    if (layer === 'water') continue;
+    if (
+      (layer !== 'terrain' && layer !== 'bridge') ||
+      x < 0 ||
+      z < 0 ||
+      u <= x ||
+      w <= z ||
+      u > side * 16 ||
+      w > side * 16 ||
+      x % 16 ||
+      z % 16 ||
+      u % 16 ||
+      w % 16 ||
+      y % 8 ||
+      v % 8 ||
+      y >= v ||
+      y < -32767 * 8 ||
+      v > 32767 * 8
+    )
+      return 'has an invalid spatial span';
+    for (let row = z / 16; row < w / 16; row++)
+      for (let col = x / 16; col < u / 16; col++) columns[row * side + col]!.push([y / 8, v / 8]);
+  }
+  for (const spans of columns) {
+    spans.sort((a, b) => a[0] - b[0]);
+    if (spans.some(([lo], i) => i > 0 && spans[i - 1]![1] > lo))
+      return 'has overlapping spatial spans';
+  }
+  return columns;
+}
+
 /** The solid spans of each column between its level faces, or what is wrong with them. */
-const solidsOf = ({ level, floor }: Faces): Span[][] | string => {
+function levelSpans(faces: [number, boolean][], floor: number): Span[] | string {
+  if (faces.length > 1) faces.sort((a, b) => a[0] - b[0] || Number(a[1]) - Number(b[1]));
+  const solid: Span[] = [];
+  let from: number | null = faces[0]?.[1] ? floor : null;
+  for (const [tick, up] of faces) {
+    if (up === (from === null)) return 'has level faces that do not take turns';
+    if (up && tick <= from!) return 'has a nonpositive solid span';
+    if (up) solid.push([from!, tick]);
+    from = up ? null : tick;
+  }
+  if (faces.length > 0 && from !== null) return 'has a column without a top';
+  return solid;
+}
+const solidsOf = ({ level, floor }: Faces, expected?: Span[][]): Span[][] | string => {
   const solids: Span[][] = [];
   for (const faces of level) {
-    if (faces.length > 1) faces.sort((a, b) => a[0] - b[0] || Number(a[1]) - Number(b[1]));
-    const solid: Span[] = [];
-    let from: number | null = floor;
-    for (const [tick, up] of faces) {
-      if (up === (from === null)) return 'has level faces that do not take turns';
-      if (up) solid.push([from!, tick]);
-      from = up ? null : tick;
-    }
-    if (faces.length > 0 && from !== null) return 'has a column without a top';
+    const target = expected?.[solids.length];
+    const solid = levelSpans(faces, floor);
+    if (typeof solid === 'string') return solid;
+    if (target && !equal(solid, joined(target)))
+      return 'has a missing underside or stray solid span';
     solids.push(solid);
   }
   return solids;
@@ -257,6 +303,8 @@ const openWall = ({ walls }: Faces, solids: Span[][], side: number): string | nu
 export interface RegionalGroundCheck {
   /** The mesh section of a tile. */
   readonly mesh: Uint8Array;
+  readonly spatial?: Uint8Array;
+  readonly owner?: { level: number; x: number; z: number; floor: number };
   /** Columns per side of a tile, and blocks per column at its level. */
   readonly side: number;
   readonly cell: number;
@@ -275,15 +323,31 @@ export interface RegionalGroundCheck {
 /** The tick the walls of the tile stand on, or what is wrong with its ground. */
 export const checkRegionalGround = ({
   mesh,
+  spatial,
+  owner,
   side,
   cell,
   walk,
 }: RegionalGroundCheck): { readonly floor: number } | { readonly fault: string } => {
   const parsed = parseGlbContainer<Glb>(mesh);
-  if (!parsed?.binChunk) return { fault: 'holds no readable mesh' };
+  if (!parsed) return { fault: 'holds no readable mesh' };
+  if (owner && parsed.gltf.nodes[0]?.name !== `tile_${owner.level}_${owner.x}_${owner.z}`)
+    return { fault: 'has the wrong tile owner' };
+  const expected = spatial && expectedSpans(spatial, side);
+  if (typeof expected === 'string') return { fault: expected };
+  if (
+    owner &&
+    expected?.every((spans) => !spans.length) &&
+    !walk?.nav.some(Boolean) &&
+    !parsed.gltf.meshes?.some((m) =>
+      m.primitives.some((p) => !parsed.gltf.materials?.[p.material]?.extras?.ashfoxWater),
+    )
+  )
+    return { floor: owner.floor };
+  if (!parsed.binChunk) return { fault: 'holds no readable mesh' };
   const faces = facesOf(parsed.gltf, parsed.binChunk, side, cell);
   if (typeof faces === 'string') return { fault: faces };
-  const solids = solidsOf(faces);
+  const solids = solidsOf({ ...faces, floor: owner?.floor ?? faces.floor }, expected);
   if (typeof solids === 'string') return { fault: solids };
   const open = openWall(faces, solids, side);
   if (open) return { fault: open };
@@ -303,5 +367,5 @@ export const checkRegionalGround = ({
       }
     }
   }
-  return { floor: faces.floor };
+  return { floor: owner?.floor ?? faces.floor };
 };

@@ -5,6 +5,7 @@
 import { floorDiv, region, type RegionGround, type SignedTile } from '../regions';
 import type { Bounds2 } from '../frontage';
 import { tileColumns, tileDecorations } from './columns';
+import { projectTerrain } from './volume';
 import { NO_EDITS } from './terrain';
 import type { FlightGroup, RegionalPlan, RegionalTile, TileContent, ZonePlan } from './types';
 
@@ -57,9 +58,37 @@ export const indexTiles = (
   return tiles;
 };
 
+function gradedRuns(plan: RegionalPlan, terrain: RegionGround, heights: Int32Array) {
+  const { tile } = terrain;
+  const { floor, tiles, clipped } = plan.field;
+
+  const rows = tiles.get(`${tile.tx},${tile.tz}`);
+  if (!rows && !clipped) return [];
+  return Array.from(heights, (height, i) => {
+    const runs = rows?.get(i);
+    if (!runs) return clipped ? [] : undefined;
+    if (height === terrain.heights[i]) return runs;
+    return runs.flatMap((r) =>
+      r.low <= floor && r.high > floor
+        ? height > r.low
+          ? [{ low: r.low, high: height }]
+          : []
+        : [r],
+    );
+  });
+}
+
 export const regionalTile = (plan: RegionalPlan, tile: SignedTile): RegionalTile => {
   const { shoreBlocks } = plan.ground;
-  const terrain = region(plan.seed, plan.terrain, tile, NO_EDITS, plan.summary, shoreBlocks);
+  const terrain = region(
+    plan.seed,
+    plan.terrain,
+    tile,
+    NO_EDITS,
+    plan.summary,
+    shoreBlocks,
+    projectTerrain(plan.field, plan.summary.tileBlocks),
+  );
   const { minX, minZ, tileBlocks } = terrain;
   const content = plan.tiles.get(`${tile.tx},${tile.tz}`);
   const heights = Int32Array.from(terrain.heights);
@@ -86,6 +115,7 @@ export const regionalTile = (plan: RegionalPlan, tile: SignedTile): RegionalTile
   const columns = tileColumns(plan, terrain, content);
   return {
     tile: terrain.tile,
+    solids: gradedRuns(plan, terrain, heights),
     terrain,
     heights,
     columns,
@@ -102,6 +132,7 @@ export const regionalTile = (plan: RegionalPlan, tile: SignedTile): RegionalTile
 /** A tile of ground beyond the domain: its terrain and water, and nothing of the plan on it. */
 export const exteriorTile = (plan: RegionalPlan, ground: RegionGround): RegionalTile => ({
   tile: ground.tile,
+  solids: [],
   terrain: ground,
   heights: ground.heights,
   columns: tileColumns(plan, ground, undefined),

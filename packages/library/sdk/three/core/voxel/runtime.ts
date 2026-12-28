@@ -20,6 +20,8 @@ interface VoxelPageSink {
     light: number,
     shade: number,
     bytes: number,
+    at: VoxelPoint,
+    empty: boolean,
   ): boolean;
   anchor(id: number, visible: boolean): void;
   current(): boolean;
@@ -177,7 +179,19 @@ class VoxelRuntime {
   private busy = false;
   private lifetime?: AbortSignal;
   private readonly release = () => this.dispose();
-  resident = 0;
+  private bakedPages = 0;
+  private readonly inserted = new Set<number>();
+  private readonly stagedPages = new Map<number, boolean>();
+  get resident() {
+    return this.bakedPages + this.inserted.size;
+  }
+  private commitPages() {
+    for (const [tile, live] of this.stagedPages) {
+      if (live) this.inserted.add(tile);
+      else this.inserted.delete(tile);
+    }
+    this.stagedPages.clear();
+  }
   failure = 0;
   private revisionValue = 0;
   private readonly names: string[] = [];
@@ -229,6 +243,10 @@ class VoxelRuntime {
     light: number,
     shade: number,
     bytes: number,
+    x: number,
+    y: number,
+    z: number,
+    empty: number,
   ) {
     this.refresh();
     const n = this.words.byteLength;
@@ -243,6 +261,7 @@ class VoxelRuntime {
       !voxelRange(n, shade, bytes, 1)
     )
       return false;
+    if (tile >= this.placements.length) this.stagedPages.set(tile, !empty);
     try {
       return this.sink.page(
         tile,
@@ -256,6 +275,8 @@ class VoxelRuntime {
         light,
         shade,
         bytes,
+        [x, y, z],
+        !!empty,
       );
     } catch {
       return false;
@@ -325,7 +346,7 @@ class VoxelRuntime {
         size?.[2] ?? 0,
       ),
     );
-    if (demand) this.resident++;
+    if (demand) this.bakedPages++;
     this.placements[tile] = placement;
     if (!this.origins.has(placement)) this.origins.set(placement, tile);
     return tile;
@@ -368,6 +389,7 @@ class VoxelRuntime {
     );
     if (!voxelRange(abi.memory.buffer.byteLength, this.offset, 128, 8) || !this.sink.ready())
       throw new Error('Voxel generation refused');
+    this.commitPages();
     this.words = new Uint32Array(abi.memory.buffer);
     this.results = new Float64Array(abi.memory.buffer, this.offset, 16);
   }
@@ -499,6 +521,7 @@ class VoxelRuntime {
       this.failure = api.apply(voxelInteger(expected), cut);
       accepted = this.failure >= 0;
       if (accepted) {
+        this.commitPages();
         this.sink.publish();
         this.revisionValue++;
       }
@@ -506,7 +529,10 @@ class VoxelRuntime {
     } finally {
       this.busy = false;
       if (this.instance) this.refresh();
-      if (!accepted) this.sink.cancel();
+      if (!accepted) {
+        this.stagedPages.clear();
+        this.sink.cancel();
+      }
     }
   }
   retainUntil(signal: AbortSignal) {

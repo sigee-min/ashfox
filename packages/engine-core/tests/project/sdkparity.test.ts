@@ -980,8 +980,8 @@ registerTest(
           const control = new CapsuleControl({ height: 1.75, radius: 0.25, stepHeight: 0.5, minGroundY: 0.7, gravity: 10, jumpSpeed: 4, waterDrag: 2, buoyancy: 1.5 });
           const travel = { kind: 'host', velocity: [0.6, 0, 0] };
           spatial.batch(lane => control.step(lane, lane.epoch, motion, {}, travel, 1 / 60));
-          if (motion.status !== 'ok' || !(motion.actual[0] > 0) ||
-              spatial.query({ origin, probe: { kind: 'point' }, path: { kind: 'ground', travel: 100 }, limit: 4 }).status !== 'hit')
+          const spawnGround = () => spatial.query({ origin, probe: { kind: 'point' }, path: { kind: 'ground', travel: 100 }, limit: 1 });
+          if (motion.status !== 'ok' || !(motion.actual[0] > 0) || spawnGround().status !== 'hit')
             throw new Error('Spawn must accept input on verified ground before capture');
           const entry = world.shownTiles().length;
           const epoch = spatial.epoch;
@@ -1027,6 +1027,7 @@ registerTest(
           // The bricks of the shown finest tiles reach GI, and leave it with them.
           for (let i = 0; i < 200 && !gi.__uploads; i += 1) { await new Promise((res) => setTimeout(res, 10)); world.render(cam); }
           const held = gi.__uploads; await world.streamAround([4000, 50, 4000]); world.render(cam);
+          if (spawnGround().status !== 'unknown') throw new Error('An evicted spawn must report unknown ground');
           const bricks: [boolean, boolean] = [held > 0, gi.__evicted.length > 0]; graph.dispose();
           world.root.visible = false;
           world.setQuality('balanced');

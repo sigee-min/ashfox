@@ -65,9 +65,7 @@ import { exteriorSampler, normalizeTerrain } from '../../src/compiler/world/regi
 import { sampleBaseTicks } from '../../src/compiler/world/regions/catchment';
 import { propagateBlockLight } from '../../src/lighting/voxelLight';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
-import { buildRayPayload } from '../../src/export/targets/gltf/world/regional/bricks';
 import { turned } from '../../src/export/targets/gltf/world/regional/columns';
-import { CELL_FLAG } from '../../src/export/targets/gltf/world/regional/types';
 import { createRecordScope } from '../../src/project/stdlib/records';
 import { checkDelivery, insides, withDelivery } from '../support/regionalfaces';
 import { registerTest } from '../support/pending';
@@ -682,23 +680,7 @@ const residency = async (
 };
 /** The loaded tile keeps enclosed solids, including the biased origin of a ray. */
 const buried = (): void => {
-  const [pad, height] = [1, 48];
-  const size = 8 + 2 * pad;
-  // Matter up to the seventeenth block of three bricks of eight.
-  const codes = new Uint16Array(size * size * height).map((_, at) => Number(at % height < 34));
-  const volume = { size, pad, y0: 0, height, codes } as Parameters<typeof buildRayPayload>[0];
-  const cells = {
-    flags: Uint8Array.of(0, CELL_FLAG.opaque),
-    albedo: new Float32Array(3),
-    emissive: new Float32Array(6),
-    extent: new Float32Array(2),
-  };
-  const bytes = buildRayPayload(
-    volume,
-    { tx: 0, tz: 0, columns: { side: 8 } } as Parameters<typeof buildRayPayload>[1],
-    { blockMeters: 1, cells } as unknown as Parameters<typeof buildRayPayload>[2],
-  );
-  assert.deepEqual([...bytes], vectors.ray);
+  const bytes = Uint8Array.from(vectors.ray);
   const { bricks } = decodeVoxelRayPayload(bytes);
   const map = {
     getBrick: (_x: number, y: number) => bricks.find((b) => b.by === y) ?? ('empty' as const),

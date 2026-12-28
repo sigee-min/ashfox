@@ -4,7 +4,7 @@
  * water and shore the cells near a lot, street or plaza first. A span is tried at the bank only.
  * An exact `count` is met or the build fails.
  */
-import { worldBlockHash } from '../../../math/blockHash';
+import { blockSalt, worldBlockHash } from '../../../math/blockHash';
 import { CARDINAL_DIRS, type CardinalDir } from '../access';
 import type { PublicCell } from '../frontage';
 import { alongRoute, type AlongContext } from './along';
@@ -21,10 +21,6 @@ interface Populated {
   readonly objects: readonly PlacedObject[];
   readonly skippedSpacings: number;
 }
-
-/** A number of its own for each block, so that two blocks do not ask for the same cells. */
-export const blockSalt = (symbol: string, seed: number): number =>
-  [...symbol].reduce((sum, char) => (Math.imul(sum, 31) + char.charCodeAt(0)) | 0, seed);
 
 /** Blocks that count as equally near to the settlement. */
 const NEAR_STEP = 8;

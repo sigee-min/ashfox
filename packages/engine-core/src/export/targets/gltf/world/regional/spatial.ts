@@ -4,7 +4,7 @@ import type { SpatialBody, SpatialBox } from '../../../../../../../library/sdk/s
 import { columnAt } from './columns';
 import { COLUMN_FLAG, NO_WATER, type Columns, type Sidecar } from './types';
 
-export function spatialTerrain(view: Columns, floor: number): Sidecar {
+export function spatialTerrain(view: Columns): Sidecar {
   const boxes: SpatialBox[] = [];
   const { side } = view;
   for (let z = 0; z < side; z++)
@@ -25,7 +25,7 @@ export function spatialTerrain(view: Columns, floor: number): Sidecar {
             (z + 1) * 16,
           ]);
       };
-      add('terrain', view.surface[i]!, floor, top);
+      for (const { low, high } of view.solids[i]!) add('terrain', view.surface[i]!, low, high);
       if (view.flags[i]! & COLUMN_FLAG.bridge)
         add('bridge', view.roof[i]!, view.base[i]!, view.top[i]!);
       if (water !== NO_WATER) add('water', view.waterKind[i]!, top, water);

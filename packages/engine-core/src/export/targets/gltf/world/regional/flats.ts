@@ -55,10 +55,14 @@ const touching = (
   height: number,
 ): number => {
   const [dx, dz] = corner;
-  const a = Number(columns.ground[columnAt(columns, x + dx, z)]! > height);
-  const b = Number(columns.ground[columnAt(columns, x, z + dz)]! > height);
+  const solid = (x: number, z: number) =>
+    Number(
+      columns.solids[columnAt(columns, x, z)]!.some((r) => r.low <= height && height < r.high),
+    );
+  const a = solid(x + dx, z);
+  const b = solid(x, z + dz);
   if (a && b) return 3;
-  return a + b + Number(columns.ground[columnAt(columns, x + dx, z + dz)]! > height);
+  return a + b + solid(x + dx, z + dz);
 };
 
 /** Corners in the order of an upward face. */
@@ -83,51 +87,52 @@ const shadeOf = (code: number): [number, number, number, number] => {
 const faceKey = (value: number, light: number, own: number): number =>
   light === 0 ? -2 - own : value * CLASSES + light;
 
-const contactAt = (mesh: TileMesh, columns: Columns, x: number, z: number): number =>
-  mesh.spec.contact ? contactCode(columns, x, z, columns.ground[columnAt(columns, x, z)]!) : 0;
-
-/** Keys carry height, layer, contact and light, where the four corners agree on them. */
-const groundKeys = (mesh: TileMesh, columns: Columns): Float64Array => {
+/** Each layer uses the same rectangle merge. The implicit base has no downward face. */
+const groundLayers = (mesh: TileMesh, columns: Columns) => {
   const { side } = mesh;
-  const keys = new Float64Array(side * side).fill(NONE);
-  for (let z = 0; z < side; z += 1) {
-    for (let x = 0; x < side; x += 1) {
+  const layers: Float64Array[] = [];
+  const add = (layer: number, x: number, z: number, height: number, material: number) => {
+    const facing = layer % 2 ? 'down' : 'up';
+    const code = mesh.spec.contact && facing === 'up' ? contactCode(columns, x, z, height) : 0;
+    const face = { facing, at: height, a0: x, a1: x + 1, b0: z, b1: z + 1 } as const;
+    const light = code % 85 === 0 ? lightClass(mesh, face) : 0;
+    const value = ((height + 32768) * 256 + material) * 256 + code;
+    const keys = (layers[layer] ??= new Float64Array(side * side).fill(NONE));
+    keys[z * side + x] = faceKey(value, light, z * side + x);
+  };
+  for (let z = 0; z < side; z++)
+    for (let x = 0; x < side; x++) {
       const at = columnAt(columns, x, z);
-      const height = columns.ground[at]!;
-      const buried = columns.cover[at]! > 0 && columns.base[at]! <= height;
-      if (columns.flags[at]! & COLUMN_FLAG.empty || (buried && columns.top[at]! > height)) continue;
-      const code = contactAt(mesh, columns, x, z);
-      const face = {
-        facing: 'up' as const,
-        at: height,
-        a0: x,
-        a1: x + 1,
-        b0: z,
-        b1: z + 1,
-      };
-      const light = code % 85 === 0 ? lightClass(mesh, face) : 0;
-      const value = ((height + 32768) * 256 + columns.surface[at]!) * 256 + code;
-      keys[z * side + x] = faceKey(value, light, z * side + x);
+      if (columns.flags[at]! & COLUMN_FLAG.empty) continue;
+      columns.solids[at]!.forEach(({ low, high }, i) => {
+        const buried =
+          columns.cover[at]! > 0 && columns.base[at]! <= high && columns.top[at]! > high;
+        if (!buried) add(2 * i, x, z, high, columns.surface[at]!);
+        if (low !== mesh.spec.floorTick) add(2 * i + 1, x, z, low, columns.rock[at]!);
+      });
     }
-  }
-  return keys;
+  return layers;
 };
-
 const emitGround = (mesh: TileMesh, columns: Columns): void => {
-  rectangles(mesh.side, groundKeys(mesh, columns), maxRunOf(mesh.spec), ({ x0, x1, z0, z1 }) => {
-    // Every column of a rectangle agrees with its first one.
-    const at = columnAt(columns, x0, z0);
-    const height = columns.ground[at]!;
-    const face = {
-      facing: 'up' as const,
-      at: height,
-      a0: x0,
-      a1: x1,
-      b0: z0,
-      b1: z1,
-    };
-    solidFace(mesh, face, columns.surface[at]!, shadeOf(contactAt(mesh, columns, x0, z0)));
-  });
+  const { side } = mesh;
+  groundLayers(mesh, columns).forEach((keys, layer) =>
+    rectangles(side, keys, maxRunOf(mesh.spec), ({ x0, x1, z0, z1 }) => {
+      const at = columnAt(columns, x0, z0);
+      const span = columns.solids[at]![layer >> 1]!;
+      const down = layer % 2 === 1;
+      const height = down ? span.low : span.high;
+      const face = {
+        facing: down ? 'down' : 'up',
+        at: height,
+        a0: x0,
+        a1: x1,
+        b0: z0,
+        b1: z1,
+      } as const;
+      const code = mesh.spec.contact && !down ? contactCode(columns, x0, z0, height) : 0;
+      solidFace(mesh, face, down ? columns.rock[at]! : columns.surface[at]!, shadeOf(code));
+    }),
+  );
 };
 
 /** The top and, over open air, the underside of the covered spans. */
@@ -182,7 +187,7 @@ const waterCorner = (columns: Columns, x: number, z: number, level: number, rim?
 /** Distance to the nearest solid at the surface, bounded by the bed and the
  * padded neighbourhood. The volume includes the blocks of piers and hulls. */
 const shoreAt = (volume: LocalVolume, x: number, z: number, level: number, reach: number) => {
-  const radius = Math.min(volume.pad, Math.ceil(reach));
+  const radius = Math.min(volume[0]?.pad ?? 0, Math.ceil(reach));
   let nearest = radius ** 2;
   for (let dz = -radius; dz < radius; dz++) {
     const row = Math.max(dz, -dz - 1) ** 2;

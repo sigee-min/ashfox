@@ -16,6 +16,7 @@ import {
   WORLD_BLOCK_KINDS,
   WORLD_BLOCK_RULES,
   WORLD_LENS_TABLE,
+  WORLD_VOLUME_TABLE,
   fieldsForBlock,
 } from './schema';
 import type { WorldBlockKind, WorldIntent, WorldNamedBlockKind } from './schema';
@@ -345,9 +346,14 @@ const defaultValue = (
   span: SourceSpan,
 ) => {
   const spec = schema[name]!;
-  const text = spec.defaultText;
+  let text = spec.defaultText;
   if (text === undefined) return null;
-  if (Object.hasOwn(schema, text)) return fields[text]?.value;
+  // Reference defaults can themselves inherit a reference (rock → soil → top).
+  while (Object.hasOwn(schema, text)) {
+    if (fields[text]) return fields[text]!.value;
+    text = schema[text]!.defaultText;
+    if (text === undefined) return null;
+  }
   return parseValueText(text, name, spec, span, ctx.diags, ctx.fail);
 };
 
@@ -439,6 +445,48 @@ const runRules = (
   }
 };
 
+function resolveVolumes(
+  ctx: ResolveCtx,
+  volumes: NonNullable<ParsedWorldDraft['blocks'][number]['volumes']>,
+  fields: Record<string, unknown>,
+) {
+  let work = 0;
+  return volumes.map(({ name, span, fields: body }) => {
+    const values = resolveFields(ctx, READERS, WORLD_VOLUME_TABLE, 'volume', body, span);
+    const { low, high } = values;
+    if (Array.isArray(low) && Array.isArray(high) && Array.isArray(fields.size)) {
+      const [width, depth] = fields.size;
+      const x = -Math.floor(width / 2),
+        z = -Math.floor(depth / 2);
+      const lift = Number(fields.datum ?? 0) + (Array.isArray(fields.at) ? fields.at[1] : 0);
+      if (
+        low.some((n, i) => n >= high[i]) ||
+        low[0] < x ||
+        high[0] > x + width ||
+        low[2] < z ||
+        high[2] > z + depth ||
+        low[1] + lift < -32767 ||
+        high[1] + lift > 32767
+      )
+        ctx.fail(
+          'world.out-of-range',
+          `Invalid bounds for volume "${name}".`,
+          span,
+          'Increase each axis within the terrain and signed tick range.',
+        );
+      work += (high[0] - low[0]) * (high[2] - low[2]) * (high[1] - low[1]);
+      if (!Number.isSafeInteger(work) || work > 2 ** 26)
+        ctx.fail(
+          'world.volume-work',
+          'Terrain volume bounds exceed the half-cell work budget.',
+          span,
+          'Reduce the volume bounds.',
+        );
+    }
+    return { name, span, ...values };
+  });
+}
+
 /** Resolves a parsed world draft and loaded packs into an immutable WorldIntent. */
 export const resolveWorldIntent = (
   draft: ParsedWorldDraft,
@@ -495,6 +543,7 @@ export const resolveWorldIntent = (
     const schema = fieldsForBlock(blk.kind);
     const readers = blk.kind === 'preview' ? PREVIEW_READERS : READERS;
     const fields = resolveFields(ctx, readers, schema, blk.kind, blk.fields, blk.span, blk.name);
+    if (blk.volumes) fields.volumes = resolveVolumes(ctx, blk.volumes, fields);
     const resolved = { name: blk.name, symbol: blockSymbol, ...fields, span: blk.span };
     bySymbol.set(blockSymbol, resolved);
     const { camera } = blk;

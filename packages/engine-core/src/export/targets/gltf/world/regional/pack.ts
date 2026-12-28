@@ -13,8 +13,9 @@ import type {
   RegionalTileRecord,
 } from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
 import { sha256ByteDigest } from '../../../../../provenance/digest';
+import { eachProfile } from './columns';
 import { COLUMN_FLAG, NO_WATER } from './types';
-import type { Columns, Placement } from './types';
+import type { PackedColumns, Placement } from './types';
 import type { WalkedTile } from './walk';
 
 interface RegionalFile {
@@ -59,7 +60,7 @@ const placementRecord = (
 });
 
 /** Lowest and highest tick of a tile and its water levels. */
-const heightsOf = (columns: Columns) => {
+const heightsOf = (columns: PackedColumns) => {
   let low = Infinity;
   let high = -Infinity;
   const water = new Set<number>();
@@ -72,6 +73,12 @@ const heightsOf = (columns: Columns) => {
     high = Math.max(high, ground, cover, level);
     if (level !== NO_WATER && level > ground) water.add(level);
   }
+  eachProfile(columns, (at, spans) => {
+    for (const span of spans) {
+      if (span.high !== columns.ground[at]) low = Math.min(low, span.low);
+      high = Math.max(high, span.high);
+    }
+  });
   return { minTick: low, maxTick: high, water: [...water].sort((a, b) => a - b) };
 };
 

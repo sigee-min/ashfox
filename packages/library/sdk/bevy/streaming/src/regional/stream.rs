@@ -448,6 +448,7 @@ impl RegionalStream {
         self.target
             .iter()
             .chain(&self.shown)
+            .chain(self.preparation.iter().flatten())
             .copied()
             .chain(self.wants())
             .filter(|&key| self.record(key).voxels.is_some())

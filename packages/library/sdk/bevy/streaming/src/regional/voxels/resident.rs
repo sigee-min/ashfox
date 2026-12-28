@@ -2,7 +2,10 @@
 //! Retiring the product releases the world before its grids and backing bytes.
 use super::{
     Catalogue, Generation, Layout,
-    core::{Budget, CELLS, Coverage, Demand, Error, Placement, Revision, World, terrain_demand},
+    core::{
+        Budget, CELLS, Coverage, Demand, Error, GroundLeaf, Placement, Revision, World,
+        terrain_demand,
+    },
 };
 use crate::regional::{
     source::{RegionalSections, RegionalSource},
@@ -62,6 +65,8 @@ impl Payload {
     }
 }
 pub(crate) struct Input {
+    leaves: Vec<GroundLeaf>,
+    halo: BTreeSet<[i32; 3]>,
     ground: Vec<(TileKey, Option<RegionalSections>, Payload)>,
     structures: BTreeMap<usize, Payload>,
     layers: [usize; 2],
@@ -111,23 +116,50 @@ impl Input {
             .filter_map(|(&key, t)| t.voxels.as_ref().map(|d| (key, t, d)))
             .collect();
         leaves.sort_by_key(|r| r.0);
-        let rows: Vec<_> = leaves
+        let owners = leaves
+            .iter()
+            .map(|(key, _, _)| GroundLeaf {
+                at: [key.x, key.z],
+                side: h.tile_blocks as i32,
+                active: cover.keys.contains(key),
+            })
+            .collect();
+        let mut rows: Vec<_> = leaves
             .iter()
             .flat_map(|(key, _, d)| {
                 d.bricks.iter().map(move |b| Coverage {
                     key: b.at,
                     solid: b.solid,
                     edited: edited.contains(&b.at),
-                    visible: cover.keys.contains(key),
-                    reachable: (0..3).all(|i| b.at[i].abs_diff(eye[i]) <= 1),
+                    visible: cover.visible.contains(&b.at),
+                    reachable: cover.near(b.at)
+                        || (cover.keys.contains(key) && edited.contains(&b.at)),
                 })
             })
             .collect();
-        let plan = terrain_demand(&rows, eye).map_err(|e| format!("invalid voxel cover: {e:?}"))?;
+        let real = rows.len();
+        let mut inserted = edited.clone();
+        for r in &rows {
+            inserted.remove(&r.key);
+        }
+        let side = h.tile_blocks as i32 / 16;
+        rows.extend(inserted.into_iter().map(|key| Coverage {
+            key,
+            edited: true,
+            solid: false,
+            visible: false,
+            reachable: cover.keys.contains(&TileKey::new(
+                0,
+                key[0].div_euclid(side),
+                key[2].div_euclid(side),
+            )),
+        }));
+        let plan =
+            terrain_demand(&rows, real, eye).map_err(|e| format!("invalid voxel cover: {e:?}"))?;
         let mut start = 0;
         for (key, record, d) in leaves {
             let end = start + d.bricks.len();
-            let payload = Payload::read(&source, d, plan[start..end].to_vec()).await?;
+            let payload = Payload::read(&source, d, plan.baked[start..end].to_vec()).await?;
             start = end;
             let sections = if record.placements == 0 {
                 None
@@ -145,6 +177,8 @@ impl Input {
             }
         }
         Ok(Self {
+            leaves: owners,
+            halo: plan.replay,
             ground,
             structures,
             revision,
@@ -181,7 +215,9 @@ impl Input {
         for (key, pack, payload) in &self.ground {
             let s = data.read(payload, self.layers[0])?;
             ground.push(*key);
-            instances.push((s, Placement::decode(&[0; 21])?));
+            if !payload.directory.bricks.is_empty() {
+                instances.push((s, Placement::decode(&[0; 21])?));
+            }
             let placements =
                 read_list::<RegionalPlacement>(pack.as_ref().and_then(|p| p.get("placements")))
                     .map_err(|_| Error::Invalid)?;
@@ -245,6 +281,15 @@ pub(crate) use storage::Resident;
 pub(crate) struct Cover {
     pub eye: [i32; 3],
     pub keys: BTreeSet<TileKey>,
+    pub visible: BTreeSet<[i32; 3]>,
+    pub ahead: Option<[i32; 3]>,
+}
+impl Cover {
+    fn near(&self, key: [i32; 3]) -> bool {
+        std::iter::once(self.eye)
+            .chain(self.ahead)
+            .any(|eye| (0..3).all(|i| key[i].abs_diff(eye[i]) <= 1))
+    }
 }
 impl Resident {
     fn bytes(&self) -> usize {
@@ -318,7 +363,8 @@ impl Resident {
                             };
                             drop(prior);
                             let world = World::open(revision, &c.blocks, &l.tiles, budget)?
-                                .resume(revision, cut, &changes, &mut || false)?;
+                                .with_ground(i.leaves.clone())?
+                                .resume(revision, cut, &changes, &i.halo, &mut || false)?;
                             if world.page_bytes() > remaining {
                                 return Err(Error::Capacity);
                             }
@@ -345,14 +391,24 @@ impl Layout<'_> {
         use std::sync::atomic::{AtomicUsize, Ordering};
         let pool = AsyncComputeTaskPool::get();
         let next = AtomicUsize::new(0);
+        let inserted: Vec<_> = (self.tiles.len()..world.tile_count()).collect();
         let jobs = pool.scope(|scope| {
-            for _ in 0..pool.thread_num().min(self.sections.len()) {
+            for _ in 0..pool
+                .thread_num()
+                .min(self.sections.len() + usize::from(!inserted.is_empty()))
+            {
                 scope.spawn(async {
                     let mut shell = vec![[0; 2]; 6 * CELLS];
                     let mut terrain = vec![[0; 4]; 4 * BUDGET.quads];
-                    while let Some(indices) =
-                        self.sections.get(next.fetch_add(1, Ordering::Relaxed))
-                    {
+                    loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(indices) = self
+                            .sections
+                            .get(i)
+                            .or_else(|| (i == self.sections.len()).then_some(&inserted))
+                        else {
+                            break;
+                        };
                         world.light_section(indices, &mut shell, &mut terrain, &emit)?;
                     }
                     Ok(())

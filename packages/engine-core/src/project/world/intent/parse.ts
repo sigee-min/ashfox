@@ -9,7 +9,7 @@ import { ASHFOX_GRAMMAR } from '../../program/syntax/blockAst';
 import { lexProgramSource, type ProgramToken } from '../../program/syntax/lex';
 import type { SourceSpan } from '../../source/contract';
 import { formatAllowedUnits, formatUnitSuffix } from './packSchema';
-import { WORLD_BLOCK_KINDS, WORLD_LENS_TABLE, fieldsForBlock } from './schema';
+import { WORLD_BLOCK_KINDS, WORLD_LENS_TABLE, WORLD_VOLUME_TABLE, fieldsForBlock } from './schema';
 import type { WorldNamedBlockKind } from './schema';
 import type {
   DiagSink,
@@ -28,6 +28,7 @@ export interface ParsedWorldBlock {
   readonly name: string;
   readonly fields: Readonly<Record<string, ParsedWorldField>>;
   readonly span: SourceSpan;
+  readonly volumes?: readonly Pick<ParsedWorldBlock, 'name' | 'fields' | 'span'>[];
   /** The `camera { ... }` block of a preview. */
   readonly camera?: Pick<ParsedWorldBlock, 'fields' | 'span'>;
 }
@@ -449,6 +450,36 @@ const parseImport = (cursor: Cursor, imports: WorldImportSpec[], aliases: Set<st
   });
 };
 
+const terrainChildren = (cursor: Cursor) => {
+  const volumes: Pick<ParsedWorldBlock, 'name' | 'fields' | 'span'>[] = [];
+  const names = new Set<string>();
+  const read = (key: ProgramToken) => {
+    if (key.value !== 'volume') {
+      cursor.fail(
+        'world.unknown-block',
+        `Unknown terrain block "${key.value}".`,
+        key.span,
+        'Write volume name { ... }.',
+      );
+      return skipStatement(cursor);
+    }
+    const name = expectIdentifier(cursor, 'a volume name');
+    if (!name || !expectSymbol(cursor, '{', 'Open the volume with "{".'))
+      return skipStatement(cursor);
+    if (names.has(name.value))
+      cursor.fail(
+        'world.duplicate-block',
+        `Duplicate volume "${name.value}".`,
+        name.span,
+        'Use a unique volume name.',
+      );
+    names.add(name.value);
+    const { fields, close } = parseFields(cursor, WORLD_VOLUME_TABLE, 'volume', name.value);
+    volumes.push({ name: name.value, fields, span: joinSpans(key.span, close?.span ?? name.span) });
+  };
+  return { volumes, read };
+};
+
 const parseBlock = (cursor: Cursor, kindToken: ProgramToken): ParsedWorldBlock | null => {
   if (!BLOCK_SET.has(kindToken.value)) {
     reportNull(
@@ -478,13 +509,15 @@ const parseBlock = (cursor: Cursor, kindToken: ProgramToken): ParsedWorldBlock |
     const body = parseFields(cursor, WORLD_LENS_TABLE, 'camera', name.value);
     camera = { fields: body.fields, span: joinSpans(key.span, body.close?.span ?? key.span) };
   };
-  const child = kind === 'preview' ? lens : undefined;
+  const terrain = kind === 'terrain' ? terrainChildren(cursor) : undefined;
+  const child = kind === 'preview' ? lens : terrain?.read;
   const { fields, close } = parseFields(cursor, fieldsForBlock(kind), kind, name.value, child);
   return {
     kind,
     name: name.value,
     fields,
     ...(camera && { camera }),
+    ...(terrain?.volumes.length && { volumes: terrain.volumes }),
     span: joinSpans(kindToken.span, close?.span ?? name.span),
   };
 };

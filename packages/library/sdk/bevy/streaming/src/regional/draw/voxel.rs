@@ -49,6 +49,7 @@ impl Draw {
 struct Bank {
     free: Vec<Range<usize>>,
     pending: Vec<Range<usize>>,
+    retired: Vec<(Arc<AtomicBool>, Range<usize>)>,
 }
 impl Bank {
     fn take(&mut self, words: usize) -> Result<usize, Error> {
@@ -61,16 +62,23 @@ impl Bank {
         span.start += words;
         Ok(at)
     }
-    fn commit(&mut self) {
-        self.pending.sort_unstable_by_key(|r| r.start);
-        self.free.clear();
-        for span in self.pending.drain(..).filter(|r| !r.is_empty()) {
-            if let Some(last) = self.free.last_mut()
+    fn reset(&mut self) {
+        self.retired.retain(|(done, span)| {
+            if !done.load(Ordering::Acquire) {
+                return true;
+            }
+            self.free.push(span.clone());
+            false
+        });
+        self.free.sort_unstable_by_key(|r| r.start);
+        self.pending.clear();
+        for span in self.free.iter().filter(|r| !r.is_empty()) {
+            if let Some(last) = self.pending.last_mut()
                 && last.end == span.start
             {
                 last.end = span.end;
             } else {
-                self.free.push(span);
+                self.pending.push(span.clone());
             }
         }
     }
@@ -95,6 +103,7 @@ pub struct Arena {
     shell: Vec<[u8; 2]>,
     terrain: Vec<[u8; 4]>,
     active: Vec<Draw>,
+    initial: usize,
     next: Vec<(usize, Draw)>,
     details: Vec<DetailSet>,
     switched: Vec<(u64, usize)>,
@@ -108,37 +117,37 @@ impl Arena {
     pub fn new(
         device: &RenderDevice,
         queue: &RenderQueue,
-        records: &[Tile],
         world: &World,
         budget: Budget,
     ) -> Result<Self, Error> {
-        let tiles = records.len();
+        let tiles = world.tile_count();
         let limits = device.limits();
         let capacity = limits
             .max_buffer_size
             .min(limits.max_storage_buffer_binding_size)
             .min(u32::MAX as u64) as usize
             / 4;
-        if tiles == 0 || budget.quads == 0 || budget.quads > capacity / 6 {
+        if budget.quads == 0 || budget.quads > capacity / 6 {
             return Err(Error::Capacity);
         }
         let largest = words(2048, budget.quads, true).max(words(2048, budget.quads, false));
         let mut active = vec![Draw::default(); tiles];
         let mut banks = Vec::new();
         let mut buffers = Vec::new();
-        let drawable: Vec<_> = records
-            .iter()
-            .enumerate()
-            .filter_map(|(i, t)| t.draw.then_some(i))
+        let drawable: Vec<_> = (0..tiles)
+            .filter(|&i| world.tile(i).is_some_and(|t| t.draw))
             .collect();
         let mut remaining = &drawable[..];
-        while !remaining.is_empty() {
+        while !remaining.is_empty() || banks.is_empty() {
             let mut size = 0;
             let mut prefix = 0;
             let mut count = 0;
             for &i in remaining {
                 let (brick, quads) = world.geometry(i).ok_or(Error::Unavailable)?;
-                let ground = matches!(records[i].lighting, Lighting::Ground(_));
+                let ground = matches!(
+                    world.tile(i).ok_or(Error::Unavailable)?.lighting,
+                    Lighting::Ground(_)
+                );
                 let record = words(brick.palette().faces().len(), quads.len(), ground);
                 let extra = record
                     + if ground { SHORE } else { 0 }
@@ -154,13 +163,16 @@ impl Arena {
                 count += 1;
                 size += extra;
             }
-            if count == 0 {
+            if remaining.is_empty() {
+                size = capacity.min(largest + SHORE);
+            } else if count == 0 {
                 return Err(Error::Capacity);
             }
             remaining = &remaining[count..];
             banks.push(Bank {
                 free: std::iter::once(prefix..size).collect(),
                 pending: Vec::new(),
+                retired: Vec::new(),
             });
             buffers.push(device.create_buffer(&BufferDescriptor {
                 label: Some("regional voxel pages"),
@@ -178,6 +190,7 @@ impl Arena {
             scratch: vec![0; (QUADS + budget.quads * 2) * 4],
             shell: vec![[0; 2]; 6 * CELLS],
             terrain: vec![[0; 4]; 4 * budget.quads],
+            initial: tiles,
             active,
             next: Vec::with_capacity(drawable.len()),
             details: Vec::new(),
@@ -238,7 +251,7 @@ impl Arena {
         rows: &[u32],
         record: &Tile,
     ) -> Result<Draw, Error> {
-        let old = self.active[tile];
+        let mut old = self.active.get(tile).copied().unwrap_or_default();
         if quads.is_empty() {
             return Ok(Draw {
                 bank: old.bank,
@@ -254,7 +267,12 @@ impl Arena {
         let palette = brick.palette();
         let first = FACES + palette.faces().len();
         let size = words(palette.faces().len(), quads.len(), ground);
-        let at = self.banks[old.bank].take(size)?;
+        let extra = if tile >= self.initial { SHORE } else { 0 };
+        let at = self.banks[old.bank].take(size + extra)?;
+        if extra != 0 {
+            old.shore = (at + size) as u32;
+            self.write(old.bank, at + size, &[0; SHORE * 4]);
+        }
         let light = at + first + 2 * quads.len();
         let mut counts = [0u32; GROUPS];
         // All terrain uses one material. Preserve core quad order for the corner samples.
@@ -307,7 +325,7 @@ impl Arena {
         Ok(Draw {
             bank: old.bank,
             shore: old.shore,
-            end: at + size,
+            end: at + size + extra,
             address: at as u32,
             counts,
             light,
@@ -353,13 +371,19 @@ impl Arena {
         if self.revision.is_some() {
             return Err(Error::Unavailable);
         }
-        if layout.tiles.len() != self.active.len() {
+        if world.tile_count() != self.active.len() {
             return Err(Error::Invalid);
         }
         self.reset();
-        for (i, t) in layout.tiles.iter().enumerate() {
+        for i in 0..world.tile_count() {
             let draw = match world.geometry(i) {
-                Some((brick, quads)) => self.geometry(i, brick, quads, materials, t)?,
+                Some((brick, quads)) => self.geometry(
+                    i,
+                    brick,
+                    quads,
+                    materials,
+                    world.tile(i).ok_or(Error::Unavailable)?,
+                )?,
                 None => self.active[i],
             };
             self.next.push((i, draw));
@@ -378,21 +402,30 @@ impl Arena {
     fn reset(&mut self) {
         self.next.clear();
         for bank in &mut self.banks {
-            bank.pending.clone_from(&bank.free);
+            bank.reset();
         }
     }
 
     fn exchange(&mut self) {
+        let mut fence = None;
         for &(i, draw) in &self.next {
+            if i >= self.active.len() {
+                self.active.resize(i + 1, Draw::default());
+            }
             let old = std::mem::replace(&mut self.active[i], draw);
             if old.end > 0 {
+                let done = fence.get_or_insert_with(|| Arc::new(AtomicBool::new(false)));
                 self.banks[old.bank]
-                    .pending
-                    .push(old.address as usize..old.end);
+                    .retired
+                    .push((done.clone(), old.address as usize..old.end));
             }
         }
+        if let Some(done) = fence {
+            self.queue
+                .on_submitted_work_done(move || done.store(true, Ordering::Release));
+        }
         for bank in &mut self.banks {
-            bank.commit();
+            std::mem::swap(&mut bank.free, &mut bank.pending);
         }
     }
 
@@ -400,7 +433,6 @@ impl Arena {
     pub fn publish<'a>(
         &mut self,
         pending: Pending<'_, 'a>,
-        tiles: &[Tile],
         materials: &[u32],
         occupants: &[Bounds],
     ) -> Result<Revision<'a>, Error> {
@@ -408,14 +440,14 @@ impl Arena {
             pending.current().revision().generation,
             pending.current().revision().revision,
         )) != self.revision
-            || tiles.len() != self.active.len()
         {
             return Err(Error::Stale);
         }
         self.reset();
         for (slot, d) in pending.dirty().iter().enumerate() {
             let i = d.tile;
-            if !tiles[i].draw {
+            let tile = pending.current().tile(i).ok_or(Error::Unavailable)?;
+            if !tile.draw {
                 continue;
             }
             let (brick, quads) = if d.geometry {
@@ -424,10 +456,10 @@ impl Arena {
                 pending.current().geometry(i)
             }
             .ok_or(Error::Unavailable)?;
-            let draw = self.geometry(i, brick, quads, materials, &tiles[i])?;
+            let draw = self.geometry(i, brick, quads, materials, tile)?;
             self.light(
                 &draw,
-                tiles[i].lighting,
+                tile.lighting,
                 quads,
                 |out| pending.shade(slot, out),
                 |at, f| pending.corner(slot, at, f),
@@ -480,11 +512,20 @@ pub(crate) struct Picture {
     buckets: Buckets,
     materials: Vec<u32>,
     surfaces: Vec<Surface>,
-    owners: Vec<TileKey>,
+    owners: Vec<Option<TileKey>>,
+    side: i32,
     draws: Vec<[Option<Entity>; 3]>,
     pub(super) retained: super::trim::Retained,
     bindings: super::trim::Bindings,
     pub(super) details: HashMap<u64, ([BankPage; 2], usize)>,
+}
+
+fn terrain_owner(tile: &Tile, side: i32) -> TileKey {
+    TileKey::new(
+        0,
+        tile.key[0].div_euclid(side),
+        tile.key[2].div_euclid(side),
+    )
 }
 
 impl Picture {
@@ -505,7 +546,7 @@ impl Picture {
             .iter()
             .map(|m| u32::from(m.layer.unwrap_or_default()))
             .collect();
-        let mut arena = Arena::new(ecs.resource(), ecs.resource(), &layout.tiles, world, BUDGET)?;
+        let mut arena = Arena::new(ecs.resource(), ecs.resource(), world, BUDGET)?;
         let mut details = HashMap::new();
         if open.picture.pages.is_none() {
             for (&id, (_, _, section)) in &linked.owners {
@@ -575,18 +616,20 @@ impl Picture {
                 }
             })
             .collect();
-        let mut owners = vec![TileKey::new(0, 0, 0); layout.tiles.len()];
-        for (k, group) in linked.ground.iter().rev().zip(layout.sections.iter().rev()) {
-            for &i in group {
-                owners[i] = *k;
-            }
-        }
-        for (i, t) in layout.tiles.iter().enumerate() {
-            if t.placement.id != 0 {
-                owners[i] = linked.owners[&t.placement.id].0;
-            }
-        }
+        let side = open.index.header.tile_blocks as i32 / 16;
+        let owners = (0..world.tile_count())
+            .map(|i| {
+                world.tile(i).map(|t| {
+                    if t.placement.id == 0 {
+                        terrain_owner(t, side)
+                    } else {
+                        linked.owners[&t.placement.id].0
+                    }
+                })
+            })
+            .collect();
         Ok(Self {
+            side,
             retired: Arc::new(AtomicBool::new(true)),
             arena,
             buckets,
@@ -596,24 +639,24 @@ impl Picture {
             retained: HashMap::new(),
             bindings: super::trim::Bindings::new(ecs),
             details,
-            draws: vec![[None; 3]; layout.tiles.len()],
+            draws: vec![[None; 3]; world.tile_count()],
         })
     }
 
     fn show(
         &mut self,
         ecs: &mut Ecs,
-        tiles: &[Tile],
+        tile: &Tile,
         i: usize,
         meters: f64,
         shown: bool,
     ) -> Result<(), Error> {
         let draw = self.arena.active[i];
-        if !tiles[i].draw {
+        if !tile.draw {
             return Ok(());
         }
         let surface = &self.surfaces[draw.bank];
-        let tile = &tiles[i];
+
         for (group, entity) in self.draws[i].iter_mut().enumerate() {
             if let Some(id) = *entity {
                 self.buckets.update(ecs, id, draw, group);
@@ -654,7 +697,6 @@ impl Picture {
         &mut self,
         ecs: &mut Ecs,
         pending: Pending<'_, 'a>,
-        tiles: &[Tile],
         occupants: &[Bounds],
         meters: f64,
         stream: &crate::regional::RegionalStream,
@@ -667,17 +709,42 @@ impl Picture {
         {
             return Err(Error::Unavailable);
         }
-        let revision = self
-            .arena
-            .publish(pending, tiles, &self.materials, occupants)?;
+        let records = pending
+            .dirty()
+            .iter()
+            .map(|d| {
+                let t = *pending.current().tile(d.tile).ok_or(Error::Unavailable)?;
+                Ok((d.tile, t))
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        let revision = self.arena.publish(pending, &self.materials, occupants)?;
         for &(id, slot) in &self.arena.switched {
             self.details.get_mut(&id).unwrap().1 = slot;
             self.bindings.select(ecs, revision.generation, id, slot);
         }
-        for j in 0..self.arena.next.len() {
-            let i = self.arena.next[j].0;
-            self.show(ecs, tiles, i, meters, stream.is_shown(self.owners[i]))
-                .expect("validated brick origin");
+        self.owners.resize(self.arena.active.len(), None);
+        self.draws.resize(self.arena.active.len(), [None; 3]);
+        for (i, tile) in records {
+            if !tile.draw {
+                continue;
+            }
+            if tile.placement.id == 0 {
+                self.owners[i] = Some(terrain_owner(&tile, self.side));
+                if self.arena.active[i].end == 0 {
+                    for id in std::mem::take(&mut self.draws[i]).into_iter().flatten() {
+                        ecs.despawn(id);
+                    }
+                    continue;
+                }
+            }
+            self.show(
+                ecs,
+                &tile,
+                i,
+                meters,
+                self.owners[i].is_some_and(|k| stream.is_shown(k)),
+            )
+            .expect("validated brick origin");
         }
         Ok(revision.revision)
     }
@@ -762,8 +829,15 @@ pub(super) fn sync(ecs: &mut Ecs) {
                 };
                 let heights = super::mesh::water_heights(mesh.water.as_ref(), mesh.scale);
                 let meters = open.index.header.block_meters;
-                for (i, tile) in live.borrow_layout().tiles.iter().enumerate() {
-                    if !tile.draw || pages.owners[i] != *key || tile.placement.id != 0 {
+                for i in 0..live.borrow_world().tile_count() {
+                    let Some(tile) = live.borrow_world().tile(i) else {
+                        continue;
+                    };
+                    if pages.arena.active[i].end == 0
+                        || !tile.draw
+                        || pages.owners[i] != Some(*key)
+                        || tile.placement.id != 0
+                    {
                         continue;
                     }
                     let origin =
@@ -792,11 +866,13 @@ pub(super) fn sync(ecs: &mut Ecs) {
                 continue;
             }
             for i in 0..pages.owners.len() {
-                let key = pages.owners[i];
+                let (Some(key), Some(tile)) = (pages.owners[i], live.borrow_world().tile(i)) else {
+                    continue;
+                };
                 if (swapped || open.step.show.contains(&key) || open.step.hide.contains(&key))
                     && let Err(why) = pages.show(
                         ecs,
-                        &live.borrow_layout().tiles,
+                        tile,
                         i,
                         open.index.header.block_meters,
                         open.stream.is_shown(key),

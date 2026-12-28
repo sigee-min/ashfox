@@ -6,6 +6,7 @@ import type { RegionalTileRecord } from '../../../../../../../library/sdk/spec/r
 import type { WorkspacePbrAsset } from '../../../../../project/workspace/pbrAssets';
 import type { RecordRegistry } from '../../../../../project/stdlib/records';
 import type { GltfMaterial } from '../../contract';
+import type { Run } from '../../../../../compiler/world/regional/volume';
 import type { Stack } from './spans';
 
 /** The sun that lights the static GI: the direction to it and its linear colour. */
@@ -139,6 +140,8 @@ export interface CellKinds {
 export interface Columns {
   readonly side: number;
   readonly pad: number;
+  readonly solids: (readonly Run[])[];
+  /** Selected support for roads, water and the ordinary column query. */
   readonly ground: Int16Array;
   /** Layer of the top face, of the block face under it, and of the soil and rock further down. */
   readonly surface: Uint8Array;
@@ -198,11 +201,14 @@ export interface Decoration {
   readonly turns: Uint8Array;
 }
 
+// Only columns whose shape differs from the support projection need additional bytes.
+export type PackedColumns = Omit<Columns, 'solids'> & { readonly profiles?: Int32Array };
+
 /** Everything a finest tile is built from: its padded columns and what stands in them. */
-export interface LeafInput {
+export interface LeafInput<C = Columns> {
   readonly tx: number;
   readonly tz: number;
-  readonly columns: Columns;
+  readonly columns: C;
   /** Placements of this tile and of neighbours that reach into its padding, sorted by id. */
   readonly placements: readonly Placement[];
   /** Ids of this tile's own placements. */
@@ -216,7 +222,7 @@ export interface LeafInput {
 /** A built tile: what its parent reduces, and its mesh. */
 export interface BuiltTile {
   readonly voxels?: ReturnType<ReturnType<typeof import('./voxelSection').voxelSection>['finish']>;
-  readonly columns: Columns;
+  readonly columns: PackedColumns;
   readonly lights: readonly Light[];
   readonly glb: Uint8Array;
   readonly triangles: number;
@@ -242,7 +248,7 @@ export interface WaterRim {
 
 /** What one worker builds: a finest tile from its input, or a parent from its four children. */
 export type RegionalJob =
-  | { readonly kind: 'leaf'; readonly input: LeafInput }
+  | { readonly kind: 'leaf'; readonly input: LeafInput<PackedColumns> }
   | {
       readonly kind: 'parent';
       readonly level: number;

@@ -22,7 +22,7 @@ import {
 } from '../../../../../../../library/sdk/spec/voxelGi';
 import { CELL_FLAG } from './types';
 import type { LeafInput, RegionalContext } from './types';
-import { ROWS } from './volume';
+import { ROWS, windowAt, type LightWindow } from './volume';
 import type { LocalVolume } from './volume';
 
 const LEAF_COVER = 0.65;
@@ -59,7 +59,7 @@ const addBlock = (sum: CellSum, context: RegionalContext, code: number): void =>
  * The row that stands for the block at layer `y` of a column: its lower half, or its upper half
  * where the lower is air.
  */
-const rowOf = (volume: LocalVolume, column: number, y: number): number =>
+const rowOf = (volume: LightWindow, column: number, y: number): number =>
   column + ROWS * y + (volume.codes[column + ROWS * y] ? 0 : 1);
 
 /** A column of a box of blocks: above the volume is open sky, below it is rock. */
@@ -70,16 +70,17 @@ const addColumn = (
   column: number,
   box: Box,
 ): void => {
-  const { height, codes, sky } = volume;
-  for (let y = box.y; y < box.y + box.edge; y += 1) {
-    if (y >= height / ROWS) {
-      sum.seen += 1;
-    } else if (y < 0) {
+  for (let y = box.y; y < box.y + box.edge; y++) {
+    const tick = y * ROWS;
+    const w = windowAt(volume, tick);
+    if (w) {
+      const row = rowOf(w, column * w.height, y - w.y0 / ROWS);
+      sum.seen += w.sky[row]! / 255;
+      if (w.codes[row]) addBlock(sum, context, w.codes[row]!);
+    } else if (tick < volume[0]!.y0 && volume[0]!.base[column]) {
       addBlock(sum, context, 1 + context.layers.rock);
-    } else {
-      const row = rowOf(volume, column, y);
-      sum.seen += sky[row]! / 255;
-      if (codes[row] !== 0) addBlock(sum, context, codes[row]!);
+    } else if (!volume.some((w) => w.y0 > tick && !w.open[column * w.height])) {
+      sum.seen += 1;
     }
   }
 };
@@ -101,7 +102,7 @@ const fillGiCell = (
   };
   for (let z = box.z; z < box.z + box.edge; z += 1) {
     for (let x = box.x; x < box.x + box.edge; x += 1) {
-      addColumn(sum, volume, context, (z * volume.size + x) * volume.height, box);
+      addColumn(sum, volume, context, z * volume[0]!.size + x, box);
     }
   }
   const total = box.edge ** 3;
@@ -117,16 +118,18 @@ export const buildGiPayload = (
   input: LeafInput,
   context: RegionalContext,
 ): Uint8Array => {
-  const { pad } = volume;
-  const [y0, height] = [volume.y0 / ROWS, volume.height / ROWS];
+  const { pad } = volume[0]!;
   const edge = input.columns.side / VOXEL_GI_BRICK_CORE;
-  const span = input.columns.side * context.blockMeters;
-  const low = Math.floor((y0 * context.blockMeters) / span);
-  const high = Math.floor(((y0 + height) * context.blockMeters - 1e-6) / span);
+  const stride = input.columns.side * ROWS;
+  const keys = new Set<number>();
+  for (const w of volume) {
+    for (let cy = Math.floor(w.y0 / stride); cy <= Math.floor((w.y0 + w.height - 1) / stride); cy++)
+      keys.add(cy);
+  }
   const bricks: VoxelGiBrick[] = [];
-  for (let cy = low; cy <= high; cy += 1) {
+  for (const cy of keys) {
     const brick = createVoxelGiBrick(input.tx, cy, input.tz, edge * context.blockMeters, true);
-    const floor = cy * input.columns.side - y0;
+    const floor = cy * input.columns.side;
     for (let pz = 0; pz < VOXEL_GI_BRICK_STRIDE; pz += 1) {
       for (let px = 0; px < VOXEL_GI_BRICK_STRIDE; px += 1) {
         for (let py = 0; py < VOXEL_GI_BRICK_STRIDE; py += 1) {
@@ -177,8 +180,9 @@ export const buildRayPayload = (
   input: LeafInput,
   context: RegionalContext,
 ): Uint8Array => {
-  const { size, pad, codes } = volume;
-  const [y0, height] = [volume.y0 / ROWS, volume.height / ROWS];
+  const y0 = volume[0]!.y0 / ROWS;
+  const last = volume.at(-1)!;
+  const top = (last.y0 + last.height) / ROWS;
   const { side } = input.columns;
   const { blockMeters } = context;
   const bricks = new Map<string, VoxelRayBrick & { flags: number }>();
@@ -186,22 +190,25 @@ export const buildRayPayload = (
   const local = (cell: number, brick: number) => cell - brick * VOXEL_RAY_BRICK_SIZE;
   for (let z = 0; z < side; z += 1) {
     for (let x = 0; x < side; x += 1) {
-      const column = ((z + pad) * size + x + pad) * volume.height;
-      const [mx, mz] = [metre(input.tx * side + x), metre(input.tz * side + z)];
-      const [bx, bz] = [voxelRayBrickCoord(mx), voxelRayBrickCoord(mz)];
-      for (let y = 0; y < height; y += 1) {
-        const code = codes[rowOf(volume, column, y)]!;
-        if (code === 0) continue;
-        const my = metre(y0 + y);
-        const by = voxelRayBrickCoord(my);
-        const key = `${by},${bz},${bx}`;
-        let brick = bricks.get(key);
-        if (!brick) {
-          brick = createVoxelRayBrick(bx, by, bz);
-          bricks.set(key, brick);
+      for (const w of volume) {
+        const { pad, size, codes } = w;
+        const column = ((z + pad) * size + x + pad) * w.height;
+        const [mx, mz] = [metre(input.tx * side + x), metre(input.tz * side + z)];
+        const [bx, bz] = [voxelRayBrickCoord(mx), voxelRayBrickCoord(mz)];
+        for (let y = 0; y < w.height / ROWS; y += 1) {
+          const code = codes[rowOf(w, column, y)]!;
+          if (code === 0) continue;
+          const my = metre(w.y0 / ROWS + y);
+          const by = voxelRayBrickCoord(my);
+          const key = `${by},${bz},${bx}`;
+          let brick = bricks.get(key);
+          if (!brick) {
+            brick = createVoxelRayBrick(bx, by, bz);
+            bricks.set(key, brick);
+          }
+          const at = voxelRayCellIndex(local(mx, bx), local(my, by), local(mz, bz)) * 4;
+          writeRayCell(brick, at, context, code);
         }
-        const at = voxelRayCellIndex(local(mx, bx), local(my, by), local(mz, bz)) * 4;
-        writeRayCell(brick, at, context, code);
       }
     }
   }
@@ -212,7 +219,7 @@ export const buildRayPayload = (
     input.tx,
     input.tz,
     voxelRayBrickCoord(y0 * blockMeters),
-    voxelRayBrickCoord((y0 + height) * blockMeters - 1e-6),
+    voxelRayBrickCoord(top * blockMeters - 1e-6),
     ordered,
   );
 };

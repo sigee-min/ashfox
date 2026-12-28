@@ -6,11 +6,18 @@ import { REGIONAL_LEAF_PAD as LEAF_PAD } from '../../../../../../../../packages/
 import type { CardinalDir } from '../../../../../compiler/world/access';
 import { GROUND_ROLES, type PlacedObject } from '../../../../../compiler/world/regional';
 import type { PlacedStructure, RegionalTile } from '../../../../../compiler/world/regional';
-import { columnAt, copyRun, createColumns, turned } from './columns';
+import { columnAt, copyRun, createColumns, packColumns, turned } from './columns';
 import { isWay } from './way';
 import { FULL } from './spans';
 import { COLUMN_FLAG, NO_WATER } from './types';
-import type { Columns, Decoration, LeafInput, Placement, RegionalContext } from './types';
+import type {
+  Columns,
+  Decoration,
+  PackedColumns,
+  LeafInput,
+  Placement,
+  RegionalContext,
+} from './types';
 
 export interface TileSlice {
   readonly columns: Columns;
@@ -133,6 +140,9 @@ export const sliceOf = (tile: RegionalTile, context: RegionalContext): TileSlice
     if (height < context.floorTick) {
       throw new Error(`Ground at tick ${height} is below the floor tick ${context.floorTick}.`);
     }
+    if (height > 32767 || height < -32767)
+      throw new RangeError('Terrain support exceeds the mesh tick range');
+    if (tile.solids[at]) columns.solids[at] = tile.solids[at]!;
     columns.ground[at] = height;
     if (!(waterKind[at]! > 0 && waterLevelTicks[at]! > height)) continue;
     columns.water[at] = waterLevelTicks[at]!;
@@ -185,7 +195,7 @@ export const cutLeaf = (
   read: (tx: number, tz: number) => TileSlice,
   context: RegionalContext,
   flights: ReadonlySet<string>,
-): LeafInput => {
+): LeafInput<PackedColumns> => {
   const centre = read(tx, tz);
   const side = centre.columns.side;
   const columns = emptyPadded(side, context.floorTick);
@@ -213,7 +223,7 @@ export const cutLeaf = (
   return {
     tx,
     tz,
-    columns,
+    columns: packColumns(columns, context.floorTick),
     placements: placements.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
     owned: centre.placements.map((placement) => placement.id),
     decorations: centre.decorations,

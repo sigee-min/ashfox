@@ -129,6 +129,11 @@ const PACK_BAD: [string, string, string][] = [
   ['plinth = 2b;', '', 'world.missing-field'],
 ];
 const PLACED_BAD: [string, string, string][] = [
+  [
+    'terrain ground {',
+    'terrain ground { volume shelf { op = union; low = (-1b, -0.5b, 0b); high = (1b, 1b, 2b); period = 1025b; noise = 1b; }',
+    'world.out-of-range',
+  ],
   ['kit.unit', 'kit.nope', 'world.pack-missing-export'],
   ['kit.unit', '[kit.unit]', 'world.invalid-list'],
   ['kit.unit', '[]', 'world.invalid-list'],
@@ -229,6 +234,15 @@ const run = async (): Promise<void> => {
   const { surface, lawn } = content as Record<string, { ground?: wi.WorldGround; decoration?: {} }>;
   const roles = Object.values(surface!.ground!).map((ref) => ref.name.replace('Surface', ''));
   assert.equal(roles.join(), 'Moss,Moss,AlpineRock,BeachSand,lawn');
+  for (const soil of ['', 'soil = ground.DirtSurface;']) {
+    const source = kit('s').replace('rock = ground.AlpineRockSurface;', soil);
+    const entry = load('kit.ashfox', source).pack!.content.surface;
+    assert.ok(entry?.kind === 'terrain');
+    const { top, soil: below, rock } = entry.ground;
+    assert.equal(top.name, 'MossSurface');
+    assert.deepEqual(rock, below);
+    assert.equal(rock.name, soil ? 'DirtSurface' : top.name);
+  }
   const retained = [kit('s'), kit('s').replace('retain_water = false;', '')].map((text) => {
     const entry = load('kit.ashfox', text).pack!.content.surface;
     return (entry as { preset: wi.WorldTerrainPreset }).preset.landforms[0]!.retainWater;

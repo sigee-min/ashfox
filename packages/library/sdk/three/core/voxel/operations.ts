@@ -33,6 +33,10 @@ class VoxelOperations {
       if (!this.owners.has(frame.id)) this.owners.set(frame.id, i);
     });
   }
+  reindex() {
+    this.contacts.refresh(this.owners);
+    this.spatial.reindex(this.contacts);
+  }
   subscribe(listener: (r: RegionalRevision) => void) {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -154,8 +158,7 @@ class VoxelOperations {
       return { failure: 'invalid' };
     }
     const revision = Object.freeze({ ...r, revision: runtime.revision });
-    this.contacts.refresh(this.owners);
-    this.spatial.reindex(this.contacts);
+    this.reindex();
     this.spatial.advance(revision);
     this.publishing = true;
     try {

@@ -271,6 +271,7 @@ export const hosted = async (root: string, banded = false): Promise<void> => {
       [-48, 'kit.gravel'],
       [57, 'terrain.DirtSurface'],
     ] as const) {
+      await world.streamAround([0.5, 8, z]);
       for (const y of [4, 3, 2]) {
         const cell = [0, y, z] as const;
         const material = y === 2 ? rock : band;
@@ -284,6 +285,7 @@ export const hosted = async (root: string, banded = false): Promise<void> => {
       }
     }
     const dig = (y: number) => ({ action: 'break', cell: [0, y, 56], material: rock }) as const;
+    await world.streamAround([0.5, 8, 56.5]);
     const pit = [5, 4, 3, 2].map(dig);
     const check = (floor?: number, z = 56.5) => {
       const hit = world.spatial.query({
@@ -291,7 +293,7 @@ export const hosted = async (root: string, banded = false): Promise<void> => {
         probe: { kind: 'point' },
         path: { kind: 'ground', travel: 45 },
         layers: ['terrain'],
-        limit: 4,
+        limit: 1,
       });
       assert.equal(hit.status, floor === undefined ? 'miss' : 'hit');
       assert.equal(hit.hits[0]?.point[1], floor);
@@ -317,12 +319,35 @@ export const hosted = async (root: string, banded = false): Promise<void> => {
     assert.ok('revision' in world.restore(world.revision, dug));
     check(2);
     const below = Array.from({ length: 37 }, (_, i) => dig(1 - i));
+    await world.streamAround([0.5, -24, 56.5]);
     assert.ok('revision' in world.applyEdits(world.revision, below));
     check();
     assert.ok('revision' in world.restore(world.revision, empty));
+    await world.streamAround([0.5, 8, 0.5]);
     const seam = { action: 'break', cell: [0, -1, 0], material: 'terrain.MossSurface' } as const;
     assert.ok('revision' in world.applyEdits(world.revision, [seam]));
     check(0.5, 0.5);
+    assert.ok('revision' in world.restore(world.revision, empty));
+    await world.streamAround([0.5, 68, 0.5]);
+    const shelf = [-1, 0].map((x) => ({ ...glass, cell: [x, 64, 0] as const }));
+    const count = panes();
+    assert.deepEqual(
+      world.applyEdits(world.revision, shelf, [{ min: [0, 64, 0], max: [1, 65, 1] }]),
+      {
+        failure: 'obstructed',
+      },
+    );
+    assert.equal(panes(), count);
+    assert.ok('revision' in world.applyEdits(world.revision, shelf));
+    assert.equal(panes(), count + 2);
+    const built = world.save();
+    assert.ok('revision' in world.restore(world.revision, empty));
+    assert.equal(panes(), count);
+    assert.ok('revision' in world.restore(world.revision, built));
+    await world.streamAround([100000, 100000, 100000]);
+    await world.streamAround([0.5, 68, 0.5]);
+    assert.deepEqual(world.save(), built);
+    assert.equal(panes(), count + 2);
     assert.ok('revision' in world.restore(world.revision, empty));
   }
   for (const tile of world.root.children.filter((child) => child.name.startsWith('tile_')))

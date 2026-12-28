@@ -5,7 +5,6 @@
 import type { StructureGrid } from '../../../../../compiler/structure/contract';
 import { closedHalves } from '../../../../../compiler/structure/mesh/occluder';
 import { modelFrame } from '../../../../../compiler/assets/modelFrame';
-import { normalizeTerrain, type RegionTerrainSpec } from '../../../../../compiler/world/regions';
 import type { RegionalPlan } from '../../../../../compiler/world/regional';
 import type { ObjectSource, RegionalInput } from '../../../../../compiler/world/regional';
 import type { StructureShapeGrid } from '../../../../../compiler/world/regional';
@@ -20,17 +19,6 @@ import { shareSurfaces } from './surfaces';
 import { CELL_FLAG } from './types';
 import { ROWS } from './volume';
 import type { RegionalContext, RegionalSun, RegionalSurfaces, Solid } from './types';
-
-/** Room below the lowest natural ground for stream beds and cellars. */
-const FLOOR_MARGIN_TICKS = 32;
-
-const floorTickOf = (spec: RegionTerrainSpec): number => {
-  const terrain = normalizeTerrain(spec);
-  const basins = terrain.landforms
-    .filter((landform) => landform.kind === 'basin')
-    .reduce((sum, landform) => sum + Math.abs(landform.deltaTicks), 0);
-  return terrain.baseElevationTicks - terrain.reliefTicks - basins - FLOOR_MARGIN_TICKS;
-};
 
 type Descriptor = StructureGrid['states'][number]['descriptor'];
 
@@ -261,7 +249,7 @@ export const buildContext = (
   return {
     context: {
       blockMeters,
-      floorTick: floorTickOf(plan.terrain),
+      floorTick: plan.field.floor,
       layers,
       ground,
       solids,

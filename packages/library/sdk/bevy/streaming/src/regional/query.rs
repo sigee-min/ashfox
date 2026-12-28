@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 const MIN_HEADROOM_M: f64 = 1.5;
 
-/// One basement floor of a column.
+/// A clear floor of a column.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RegionalSubSpan {
     /// Whether an actor may stand on it.
@@ -33,7 +33,7 @@ pub struct RegionalGroundData {
     pub height: Vec<i16>,
     /// A walkable bit per column, low bit first.
     pub nav: Vec<u8>,
-    /// Basement floors by column.
+    /// Additional floors by column.
     pub sub: BTreeMap<u32, Vec<RegionalSubSpan>>,
     /// What stands on the tile, including the homes of actors.
     pub placements: Vec<RegionalPlacement>,
@@ -74,13 +74,14 @@ pub enum RegionalPath {
 pub struct AshfoxRegionalGround {
     block_meters: f64,
     tile_blocks: i64,
+    floor_tick: i32,
     /// The finest tiles of the open world: lowest X and Z, then one past the highest.
     world: Option<[[i64; 2]; 2]>,
     tiles: HashMap<[i32; 2], Arc<RegionalGroundData>>,
     cells: Option<Arc<super::spatial::Cells>>,
     // A ground change invalidates the floor. A structure change only
     // invalidates clearance. Neither the floor nor the route is cached.
-    changed: HashMap<[i64; 2], Option<i32>>,
+    changed: HashMap<[i64; 2], BTreeMap<i32, bool>>,
 }
 
 impl AshfoxRegionalGround {
@@ -93,6 +94,7 @@ impl AshfoxRegionalGround {
         self.changed.clear();
         let bounds = header.bounds;
         self.block_meters = header.block_meters;
+        self.floor_tick = header.floor_tick;
         self.tile_blocks = i64::from(header.tile_blocks);
         self.world = Some([
             [bounds.min_tx.into(), bounds.min_tz.into()],
@@ -141,19 +143,33 @@ impl AshfoxRegionalGround {
                 .borrow_layout()
                 .absolute(change.cell)
                 .expect("committed regional cell");
-            let highest = self.changed.entry([x.into(), z.into()]).or_default();
+            let changes = self.changed.entry([x.into(), z.into()]).or_default();
             if change.cell.0 == 0 {
-                *highest = Some(highest.map_or(y, |h| h.max(y)));
+                changes.insert(y, change.after.is_some());
             }
         }
     }
 
     fn floor(&self, bx: i64, bz: i64) -> Option<(Option<i32>, bool)> {
         let (data, cell) = self.column(bx, bz)?;
-        let mut ticks = i32::from(*data.height.get(cell)?);
-        let Some(changed) = self.changed.get(&[bx, bz]) else {
-            return Some((Some(ticks), data.walkable(cell)?));
-        };
+        let ticks = i32::from(*data.height.get(cell)?);
+        if !self.changed.contains_key(&[bx, bz]) {
+            return Some((
+                (ticks != self.floor_tick).then_some(ticks),
+                data.walkable(cell)?,
+            ));
+        }
+        let (floor, clear, _) = self.probe(bx, bz, ticks, None)?;
+        Some((floor, clear))
+    }
+    fn probe(
+        &self,
+        bx: i64,
+        bz: i64,
+        tick: i32,
+        upper: Option<f64>,
+    ) -> Option<(Option<i32>, bool, f64)> {
+        let changes = self.changed.get(&[bx, bz])?;
         let resident = self.cells.as_ref()?.live.read().ok()?;
         let world = resident.borrow_world();
         let trace = |y, dy| {
@@ -161,17 +177,64 @@ impl AshfoxRegionalGround {
                 .ray([bx as f64 + 0.5, y, bz as f64 + 0.5], [0., dy, 0.], 1)
                 .ok()
         };
-        if let Some(y) = *changed {
-            let original = f64::from(ticks) * 0.5;
-            let start = (f64::from(y) + 1.).max(original) + 0.25;
-            let depth = start - original.min(f64::from(y)) + 2.;
+        let mut foot = f64::from(tick) * 0.5;
+        if !changes.is_empty() {
+            while changes.get(&(foot.ceil() as i32)) == Some(&true) {
+                foot = foot.ceil() + 1.;
+            }
+            let start = foot + 0.25;
+            let depth = start - (f64::from(self.floor_tick) * 0.5).min(foot - 1.);
             let Some(hit) = trace(start, -depth)? else {
-                return Some((None, false));
+                return Some((None, false, f64::INFINITY));
             };
-            ticks = ((start - hit.time * depth) * 2.).round() as i32;
+            foot = start - hit.time * depth;
         }
-        let clear = trace(f64::from(ticks) * 0.5 + 1.001, 1.)?.is_none();
-        Some((Some(ticks), clear))
+        let start = foot + 0.001;
+        let reach = upper.map_or(2., |end| (end - foot).max(2.));
+        let ceiling = trace(start, reach)?.map_or(f64::INFINITY, |h| start + h.time * reach);
+        Some((
+            Some((foot * 2.).round() as i32),
+            ceiling > start + 2.,
+            ceiling,
+        ))
+    }
+    fn spans(&self, bx: i64, bz: i64) -> Vec<RegionalSubSpan> {
+        let Some((data, cell)) = self.column(bx, bz) else {
+            return vec![];
+        };
+        let baked = data.sub.get(&(cell as u32)).map_or(&[][..], Vec::as_slice);
+        let Some(changes) = self.changed.get(&[bx, bz]) else {
+            return baked.to_vec();
+        };
+        let mut candidates = BTreeMap::new();
+        let mut end = f64::NEG_INFINITY;
+        for span in baked {
+            candidates.insert(
+                (2. * span.floor_y / self.block_meters).round() as i32,
+                span.sky_access,
+            );
+            end = end.max(span.floor_y / self.block_meters + 1.);
+        }
+        for (&y, &solid) in changes {
+            let top = y + i32::from(solid);
+            candidates.entry(top * 2).or_insert(0.);
+            end = end.max(f64::from(y) + 1.);
+        }
+        let mut floors = BTreeMap::new();
+        for (tick, sky) in candidates {
+            if let Some((Some(y), true, ceiling)) = self.probe(bx, bz, tick, Some(end)) {
+                floors.insert(
+                    y,
+                    RegionalSubSpan {
+                        floor_y: self.tick_metres(y),
+                        ceiling_y: ceiling * self.block_meters,
+                        walkable: true,
+                        sky_access: if ceiling.is_infinite() { 1. } else { sky },
+                    },
+                );
+            }
+        }
+        floors.into_values().collect()
     }
     fn tick_metres(&self, tick: i32) -> f64 {
         f64::from(tick) * 0.5 * self.block_meters
@@ -184,10 +247,9 @@ impl AshfoxRegionalGround {
             .map(|t| self.tick_metres(t))
     }
 
-    /// The basement floor that answers for `y`, if one fits it better than the surface.
+    /// The floor that answers for `y`, if one fits it better than the surface.
     fn sub_span(&self, x: f64, y: f64, z: f64, walkable: bool) -> Option<RegionalSubSpan> {
-        let (data, cell) = self.column(self.block(x), self.block(z))?;
-        let spans = data.sub.get(&u32::try_from(cell).ok()?)?;
+        let spans = self.spans(self.block(x), self.block(z));
         let score = |s: &RegionalSubSpan| {
             let inside = y >= s.floor_y - 0.8 && y <= s.ceiling_y + 0.35;
             let outside = if inside { 0.0 } else { 1000.0 };
@@ -209,7 +271,7 @@ impl AshfoxRegionalGround {
             return Some(RegionalVerticalSpan {
                 floor_y: sub.floor_y,
                 ceiling_y: sub.ceiling_y,
-                subterranean: true,
+                subterranean: sub.ceiling_y.is_finite(),
                 sky_access: sub.sky_access,
             });
         }
@@ -271,20 +333,38 @@ impl AshfoxRegionalGround {
         Some(tick.filter(|_| walkable))
     }
 
-    /// The shortest way over the surface between two points. A point more than one block off the
-    /// surface stands on another span, which the cells do not connect.
+    /// Resolve endpoints to the road unless the caller stands on another floor.
     pub fn find_path(&self, from: DVec3, to: DVec3) -> RegionalPath {
-        let reach = self.block_meters;
+        let levels = |x, z| {
+            self.spans(x, z)
+                .into_iter()
+                .filter(|s| s.walkable)
+                .map(|s| (2. * s.floor_y / self.block_meters).round() as i32)
+                .collect::<Vec<_>>()
+        };
         let end = |p: DVec3| {
-            let off = self
+            let at = [self.block(p.x), self.block(p.z)];
+            if self
                 .surface(p.x, p.z)
-                .is_some_and(|top| (p.y - top).abs() > reach);
-            (!off).then(|| [self.block(p.x), self.block(p.z)])
+                .is_some_and(|h| (h - p.y).abs() <= self.block_meters)
+            {
+                return Some((at, None));
+            }
+            let tick = levels(at[0], at[1])
+                .into_iter()
+                .find(|&t| (self.tick_metres(t) - p.y).abs() <= self.block_meters)?;
+            Some((at, Some(tick)))
         };
         let (Some(from), Some(to)) = (end(from), end(to)) else {
             return RegionalPath::Unavailable;
         };
-        match find_regional_way(|x, z| self.walk_tick(x, z), from, to) {
+        let additional = from.1.is_some() || to.1.is_some();
+        match find_regional_way(
+            |x, z| self.walk_tick(x, z),
+            from,
+            to,
+            |x, z| if additional { levels(x, z) } else { vec![] },
+        ) {
             RegionalWay::Found(cells) => RegionalPath::Found(
                 cells
                     .into_iter()

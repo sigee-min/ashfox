@@ -37,15 +37,15 @@ pub enum RegionalWay {
 
 struct Flood {
     order: Vec<RegionalCell>,
-    from: HashMap<(i64, i64), Option<RegionalCell>>,
+    from: HashMap<RegionalCell, Option<RegionalCell>>,
     cut: bool,
 }
 
 impl Flood {
-    fn way_to(&self, (x, z): (i64, i64)) -> Option<Vec<RegionalCell>> {
-        let end = self.order.iter().find(|c| c.0 == x && c.1 == z)?;
-        let mut way = vec![*end];
-        while let Some(Some(before)) = way.last().and_then(|c| self.from.get(&(c.0, c.1))) {
+    fn way_to(&self, end: RegionalCell) -> Option<Vec<RegionalCell>> {
+        self.from.get(&end)?;
+        let mut way = vec![end];
+        while let Some(Some(before)) = way.last().and_then(|c| self.from.get(c)) {
             way.push(*before);
         }
         way.reverse();
@@ -58,29 +58,36 @@ fn flood(
     ground: &impl RegionalGroundFn,
     start: RegionalCell,
     within: impl Fn(i64, i64) -> bool,
-    goal: Option<(i64, i64)>,
+    goal: Option<RegionalCell>,
+    floors: impl Fn(i64, i64) -> Vec<i32>,
 ) -> Flood {
     let mut order = vec![start];
-    let mut from = HashMap::from([((start.0, start.1), None)]);
+    let mut from = HashMap::from([(start, None)]);
     let mut unloaded = false;
     let mut at = 0;
     while at < order.len() && order.len() < SEARCH_CELLS {
         let cell = order[at];
-        if goal == Some((cell.0, cell.1)) {
+        if goal == Some(cell) {
             break;
         }
         for (dx, dz) in STEPS {
             let (x, z) = (cell.0 + dx, cell.1 + dz);
-            if from.contains_key(&(x, z)) || !within(x, z) {
+            if !within(x, z) {
                 continue;
             }
-            match ground(x, z) {
-                None => unloaded = true,
-                Some(Some(tick)) if (tick - cell.2).abs() <= CLIMB_TICKS => {
-                    from.insert((x, z), Some(cell));
-                    order.push((x, z, tick));
+            let Some(road) = ground(x, z) else {
+                unloaded = true;
+                continue;
+            };
+            for tick in road.into_iter().chain(floors(x, z)) {
+                let next = (x, z, tick);
+                if order.len() < SEARCH_CELLS
+                    && tick.abs_diff(cell.2) <= CLIMB_TICKS as u32
+                    && let std::collections::hash_map::Entry::Vacant(entry) = from.entry(next)
+                {
+                    entry.insert(Some(cell));
+                    order.push(next);
                 }
-                Some(_) => {}
             }
         }
         at += 1;
@@ -92,17 +99,27 @@ fn flood(
 /// The shortest way between two columns.
 pub fn find_regional_way(
     ground: impl RegionalGroundFn,
-    from: [i64; 2],
-    to: [i64; 2],
+    from: ([i64; 2], Option<i32>),
+    to: ([i64; 2], Option<i32>),
+    floors: impl Fn(i64, i64) -> Vec<i32>,
 ) -> RegionalWay {
-    let (Some(start), Some(end)) = (ground(from[0], from[1]), ground(to[0], to[1])) else {
+    let resolve = |([x, z], reference): ([i64; 2], Option<i32>)| {
+        let road = ground(x, z)?;
+        Some(
+            match reference {
+                Some(y) if road != Some(y) => floors(x, z).contains(&y).then_some(y),
+                _ => road,
+            }
+            .map(|y| (x, z, y)),
+        )
+    };
+    let (Some(start), Some(goal)) = (resolve(from), resolve(to)) else {
         return RegionalWay::Unavailable;
     };
-    let (Some(start), Some(_)) = (start, end) else {
+    let (Some(start), Some(goal)) = (start, goal) else {
         return RegionalWay::NoPath;
     };
-    let goal = (to[0], to[1]);
-    let found = flood(&ground, (from[0], from[1], start), |_, _| true, Some(goal));
+    let found = flood(&ground, start, |_, _| true, Some(goal), floors);
     match found.way_to(goal) {
         Some(cells) => RegionalWay::Found(cells),
         None if found.cut => RegionalWay::Unavailable,
@@ -135,15 +152,16 @@ pub fn plan_regional_walk(
         }
     }
     let start = (hx, hz, ground(hx, hz)??);
-    let reachable = flood(&ground, start, within, None).order;
+    let reachable = flood(&ground, start, within, None, |_, _| Vec::new()).order;
     let places =
         (0..STOPS).map(|at| reachable[hash(&format!("{id}/{at}")) as usize % reachable.len()]);
     let mut legs = Vec::new();
     let mut here = start;
     for next in places.chain([start]) {
         // A step down may not lead back up, so a place without a way from here is passed over.
-        let goal = (next.0, next.1);
-        if let Some(way) = flood(&ground, here, within, Some(goal)).way_to(goal) {
+        let goal = next;
+        if let Some(way) = flood(&ground, here, within, Some(goal), |_, _| Vec::new()).way_to(goal)
+        {
             legs.push(way);
             here = next;
         }

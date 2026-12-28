@@ -12,7 +12,8 @@ import {
 import type { RegionalTileData } from './regionalTile';
 import { pickAshfoxSubSpan } from './worldSubQuery';
 import type { RegionalPathResult } from './regionalTypes';
-import type { AshfoxWorldVerticalSpan } from './worldTypes';
+import type { VoxelContacts } from './voxel/contacts';
+import type { AshfoxSubSpanRecord, AshfoxWorldVerticalSpan } from './worldTypes';
 
 type RegionalColumnData = Pick<RegionalTileData, 'height' | 'nav' | 'sub'>;
 
@@ -32,19 +33,27 @@ const findSurfacePath = (
   to: Point,
   blockMeters: number,
   surfaceAt: (wx: number, wz: number) => number | undefined,
+  floors: (x: number, z: number) => readonly number[],
   ground: RegionalGround,
 ): RegionalPathResult => {
   const ends = [from, to].map((point) => {
     const [x, z] = point.length === 2 ? point : [point[0], point[2]];
     const surfaceY = surfaceAt(x, z);
     const reach = REGIONAL_MOVEMENT.climbTicks * 0.5 * blockMeters;
-    // A point off the surface stands on another span, which the cells do not connect.
-    const off =
-      point.length === 3 && surfaceY !== undefined && Math.abs(point[1] - surfaceY) > reach;
-    return off ? undefined : ([Math.floor(x / blockMeters), Math.floor(z / blockMeters)] as const);
+    const bx = Math.floor(x / blockMeters),
+      bz = Math.floor(z / blockMeters);
+    if (point.length === 2 || (surfaceY !== undefined && Math.abs(point[1] - surfaceY) <= reach))
+      return [bx, bz] as const;
+    const tick = floors(bx, bz).find((t) => Math.abs(t * 0.5 * blockMeters - point[1]) <= reach);
+    return tick === undefined ? undefined : ([bx, bz, tick] as const);
   });
   if (!ends[0] || !ends[1]) return failed('unavailable');
-  const way = findRegionalWay(ground, ends[0], ends[1]);
+  const way = findRegionalWay(
+    ground,
+    ends[0],
+    ends[1],
+    ends.some((e) => e?.length === 3) ? floors : undefined,
+  );
   if (way.status !== 'found') return failed(way.status);
   return {
     status: 'found',
@@ -59,13 +68,48 @@ const findSurfacePath = (
   };
 };
 
-type RegionalColumnChange = (
-  x: number,
-  z: number,
-  ticks: number,
-) => { ticks: number | null; walkable: boolean | undefined } | undefined;
+type RegionalColumnChange = VoxelContacts['column'];
+function changedFloors(
+  live: NonNullable<ReturnType<RegionalColumnChange>>,
+  baked: readonly AshfoxSubSpanRecord[],
+  cellIdx: number,
+  meters: number,
+) {
+  const candidates = new Map<number, AshfoxSubSpanRecord | undefined>(
+    baked.map((r) => [Math.round((2 * r.floorY) / meters), r]),
+  );
+  let top = -Infinity;
+  for (const r of baked) top = Math.max(top, r.floorY / meters + 1);
+  for (const [y, solid] of live.changes) {
+    const tick = 2 * (solid ? y + 1 : y);
+    if (!candidates.has(tick)) candidates.set(tick, undefined);
+    top = Math.max(top, y + 1);
+  }
+  const floors = new Map<number, AshfoxSubSpanRecord>();
+  for (const [tick, record] of candidates) {
+    const { ticks, walkable } = live.probe(tick);
+    if (ticks === null || !walkable) continue;
+    const foot = ticks / 2;
+    const ceiling = live.trace(foot + 0.001, Math.max(2, top - foot));
+    if (ceiling === undefined) continue;
+    floors.set(ticks, {
+      cellIdx,
+      walkable,
+      portal: !!record?.portal,
+      road: !!record?.road,
+      floorY: foot * meters,
+      ceilingY: (ceiling ?? Infinity) * meters,
+      skyAccess: ceiling === null ? 1 : (record?.skyAccess ?? 0),
+    });
+  }
+  return [...floors.values()].sort((a, b) => a.floorY - b.floorY);
+}
 const regionalColumnReader = (
-  { blockMeters, tileBlocks }: Pick<RegionalHeader, 'blockMeters' | 'tileBlocks'>,
+  {
+    blockMeters,
+    tileBlocks,
+    floorTick,
+  }: Pick<RegionalHeader, 'blockMeters' | 'tileBlocks' | 'floorTick'>,
   /** `null` where the world has no tile, `undefined` while its finest tile is not loaded. */
   finestAt: (tx: number, tz: number) => RegionalColumnData | null | undefined,
   changed?: RegionalColumnChange,
@@ -79,10 +123,12 @@ const regionalColumnReader = (
     const cell = (bz - tz * tileBlocks) * tileBlocks + bx - tx * tileBlocks;
     const base = data?.height?.[cell];
     const live = base === undefined ? undefined : changed?.(bx, bz, base);
-    const ticks = live === undefined ? base : (live.ticks ?? undefined);
+    const ticks =
+      live === undefined ? (base === floorTick ? undefined : base) : (live.ticks ?? undefined);
+    const baked = data?.sub?.byCell.get(cell);
     return {
-      cell,
-      data: live && ticks === undefined ? undefined : data,
+      floors: () => (live ? changedFloors(live, baked ?? [], cell, blockMeters) : baked),
+      data,
       ticks,
       walkable: live
         ? live.walkable
@@ -97,23 +143,27 @@ const regionalColumnReader = (
 };
 
 export const createRegionalQueries = (
-  { blockMeters, tileBlocks }: Pick<RegionalHeader, 'blockMeters' | 'tileBlocks'>,
+  {
+    blockMeters,
+    tileBlocks,
+    floorTick,
+  }: Pick<RegionalHeader, 'blockMeters' | 'tileBlocks' | 'floorTick'>,
   /** `null` where the world has no tile, `undefined` while its finest tile is not loaded. */
   finestAt: (tx: number, tz: number) => RegionalColumnData | null | undefined,
   changed?: RegionalColumnChange,
 ) => {
-  const column = regionalColumnReader({ blockMeters, tileBlocks }, finestAt, changed);
+  const column = regionalColumnReader({ blockMeters, tileBlocks, floorTick }, finestAt, changed);
   const span = (
     wx: number,
     wz: number,
     refY: number,
     requireWalkable: boolean,
   ): AshfoxWorldVerticalSpan | undefined => {
-    const { cell, data, surfaceY } = column(wx, wz);
-    const sub = pickAshfoxSubSpan(data?.sub?.byCell.get(cell), surfaceY, refY, requireWalkable);
+    const { floors, surfaceY } = column(wx, wz);
+    const sub = pickAshfoxSubSpan(floors(), surfaceY, refY, requireWalkable);
     if (sub) {
       const { floorY, ceilingY, skyAccess } = sub;
-      return { floorY, ceilingY, subterranean: true, skyAccess };
+      return { floorY, ceilingY, subterranean: Number.isFinite(ceilingY), skyAccess };
     }
     if (surfaceY === undefined) return undefined;
     return { floorY: surfaceY, ceilingY: Infinity, subterranean: false, skyAccess: 1 };
@@ -125,18 +175,23 @@ export const createRegionalQueries = (
     return walkable ? ticks : undefined;
   };
 
+  const levels = (x: number, z: number) =>
+    column((x + 0.5) * blockMeters, (z + 0.5) * blockMeters)
+      .floors()
+      ?.filter((s) => s.walkable)
+      .map((s) => Math.round((2 * s.floorY) / blockMeters)) ?? [];
   return {
     /** A way over the surface between two points, in the frame of the world. */
     findPath: (from: Point, to: Point): RegionalPathResult =>
-      findSurfacePath(from, to, blockMeters, (x, z) => column(x, z).surfaceY, ground),
+      findSurfacePath(from, to, blockMeters, (x, z) => column(x, z).surfaceY, levels, ground),
     ground,
     sampleVerticalSpanAt: (wx: number, wz: number, refY: number) => span(wx, wz, refY, false),
     heightAt: (wx: number, wz: number, refY?: number): number | undefined =>
       refY === undefined ? column(wx, wz).surfaceY : span(wx, wz, refY, true)?.floorY,
     isWalkableAt(wx: number, wz: number, refY?: number): boolean | undefined {
-      const { cell, data, surfaceY, walkable } = column(wx, wz);
+      const { floors, surfaceY, walkable } = column(wx, wz);
       if (refY !== undefined) {
-        const sub = pickAshfoxSubSpan(data?.sub?.byCell.get(cell), surfaceY, refY, false);
+        const sub = pickAshfoxSubSpan(floors(), surfaceY, refY, false);
         if (sub) return sub.walkable;
       }
       return walkable;

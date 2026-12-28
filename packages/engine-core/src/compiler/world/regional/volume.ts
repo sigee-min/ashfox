@@ -1,0 +1,222 @@
+/** Signed world coordinates. X and Z count blocks, vertical endpoints count half blocks.
+ * A run is half open. No row or iterator represents a gap between runs. */
+import { blockSalt, worldBlockHash } from '../../../math/blockHash';
+import type { WorldBlockIntent } from '../../../project/world/intent';
+import { floorDiv, region, type CatchmentSummary, type RegionTerrainSpec } from '../regions';
+
+export interface Run {
+  readonly low: number;
+  readonly high: number;
+}
+
+type Terrain = WorldBlockIntent<'terrain'>;
+type Volume = NonNullable<Terrain['volumes']>[number];
+interface Operand extends Run {
+  readonly op: Volume['op'];
+  readonly salt: number;
+  readonly amplitude: number;
+  readonly period: number;
+  readonly edge: number;
+  readonly primitive: keyof typeof primitives;
+}
+
+const primitives = {
+  box: {
+    bounds(v: Volume, lift: number) {
+      return {
+        minX: v.low[0],
+        minZ: v.low[2],
+        maxX: v.high[0],
+        maxZ: v.high[2],
+        low: v.low[1] + lift,
+        high: v.high[1] + lift,
+      };
+    },
+    // Distance to the nearest plane in quarter blocks, positive inside.
+    distance(b: Operand, t: number) {
+      return Math.min(b.edge, 2 * (t - b.low) + 1, 2 * (b.high - t) - 1);
+    },
+    certified(b: Operand, low: number, high: number) {
+      return (
+        high <= b.low ||
+        low >= b.high ||
+        Math.min(this.distance(b, low), this.distance(b, high - 1)) > b.amplitude
+      );
+    },
+  },
+};
+
+function noise(x: number, t: number, z: number, { period: p, salt }: Operand) {
+  const side = 2 * p;
+  const u = floorDiv(2 * x + 1, side),
+    v = floorDiv(2 * t + 1, 2 * side),
+    w = floorDiv(2 * z + 1, side);
+  const dx = 2 * x + 1 - u * side,
+    dy = 2 * t + 1 - v * 2 * side,
+    dz = 2 * z + 1 - w * side;
+  const row = (j: number, k: number) =>
+    (worldBlockHash(u, j, k, salt) >> 16) * (side - dx) +
+    (worldBlockHash(u + 1, j, k, salt) >> 16) * dx;
+  const plane = (k: number) => row(v, k) * (2 * side - dy) + row(v + 1, k) * dy;
+  // 16-bit corners and p <= 1024 keep all intermediate numerators below 2^50.
+  return (plane(w) * (side - dz) + plane(w + 1) * dz) / (2 * side ** 3 * 32768);
+}
+
+function occupied(x: number, t: number, z: number, ops: readonly Operand[]) {
+  let d = -Infinity;
+  for (const op of ops) {
+    const inside = t >= op.low && t < op.high && op.edge > 0;
+    const value = inside
+      ? primitives[op.primitive].distance(op, t) +
+        (op.amplitude ? noise(x, t, z, op) * op.amplitude : 0)
+      : -Infinity;
+    d = op.op === 'union' ? Math.max(d, value) : Math.min(d, op.op === 'subtract' ? -value : value);
+  }
+  // The positive half of round-to-nearest (ties away from zero) at 1/256 block.
+  return d * 64 >= 0.5;
+}
+
+function surfaceOperand(floor: number, top: number): Operand {
+  return {
+    op: 'union',
+    primitive: 'box',
+    low: floor,
+    high: top,
+    edge: Infinity,
+    salt: 0,
+    amplitude: 0,
+    period: 1,
+  };
+}
+
+/** Repeated surface elevations share one immutable profile through worker transfers. */
+export function surfaceRuns(low: number) {
+  const profiles = new Map<number, readonly Run[]>();
+  return (high: number) => {
+    let profile = profiles.get(high);
+    if (!profile) {
+      // This certified operand has no horizontal edges or noise. Its run is independent of x and z.
+      profile = evaluate(0, 0, [surfaceOperand(low, high)]);
+      profiles.set(high, profile);
+    }
+    return profile;
+  };
+}
+
+function evaluate(x: number, z: number, ops: readonly Operand[]): Run[] {
+  const cuts = [...new Set(ops.flatMap((o) => [o.low, o.high]))].sort((a, b) => a - b);
+  const runs: Run[] = [];
+  const add = (low: number, high: number) => {
+    const last = runs.at(-1);
+    if (last?.high === low) runs[runs.length - 1] = { low: last.low, high };
+    else runs.push({ low, high });
+  };
+  for (let i = 1; i < cuts.length; i++) {
+    const low = cuts[i - 1]!,
+      high = cuts[i]!;
+    if (!ops.some((o) => o.op === 'union' && o.low <= low && high <= o.high)) continue;
+    if (ops.every((o) => primitives[o.primitive].certified(o, low, high))) {
+      if (occupied(x, low, z, ops)) add(low, high);
+    } else {
+      for (let t = low; t < high; t++) if (occupied(x, t, z, ops)) add(t, t + 1);
+    }
+  }
+  return runs;
+}
+
+export interface TerrainField {
+  readonly floor: number;
+  readonly top: number;
+  readonly clipped: boolean;
+  readonly tiles: ReadonlyMap<string, ReadonlyMap<number, readonly Run[]>>;
+}
+
+type Box = ReturnType<typeof primitives.box.bounds> &
+  Pick<Operand, 'op' | 'salt' | 'amplitude' | 'period'>;
+
+function column(boxes: readonly Box[], x: number, z: number, floor: number, top: number) {
+  const ops = [surfaceOperand(floor, top)];
+  for (const b of boxes) {
+    const edge =
+      4 * Math.min(x - b.minX + 0.5, b.maxX - x - 0.5, z - b.minZ + 0.5, b.maxZ - z - 0.5);
+    if (edge > 0 || b.op === 'intersection') ops.push({ ...b, primitive: 'box', edge });
+  }
+  return ops.length === 1 ? undefined : evaluate(x, z, ops);
+}
+
+function binVolumes(block: Terrain, seed: number, side: number) {
+  const lift = block.datum + (block.at?.[1] ?? 0);
+  const bins = new Map<string, Box[]>();
+  const all: Box[] = [];
+  let clipped = false;
+  for (const v of block.volumes ?? []) {
+    const b = {
+      ...primitives.box.bounds(v, lift),
+      op: v.op,
+      salt: blockSalt(block.symbol + '/' + v.name, seed),
+      amplitude: 2 * (v.noise ?? 0),
+      period: v.period ?? 1,
+    };
+    all.push(b);
+    clipped ||= b.op === 'intersection';
+    for (let tz = floorDiv(b.minZ, side); tz <= floorDiv(b.maxZ - 1, side); tz++)
+      for (let tx = floorDiv(b.minX, side); tx <= floorDiv(b.maxX - 1, side); tx++) {
+        const key = `${tx},${tz}`;
+        if (!bins.has(key)) bins.set(key, []);
+        bins.get(key)!.push(b);
+      }
+  }
+
+  return { bins, all, clipped };
+}
+
+export function terrainField(
+  block: Terrain,
+  spec: RegionTerrainSpec,
+  summary: CatchmentSummary,
+  seed: number,
+  floor: number,
+  side: number,
+): TerrainField {
+  const { bins, all, clipped } = binVolumes(block, seed, side);
+  const tiles = new Map<string, Map<number, readonly Run[]>>();
+  let top = floor;
+  for (const [key, local] of bins) {
+    const boxes = clipped ? all.filter((b) => b.op === 'intersection' || local.includes(b)) : local;
+    const [tx, tz] = key.split(',').map(Number) as [number, number];
+    const tile = region(seed, spec, { tx, tz }, { number: 0, edits: [] }, summary);
+    const rows = new Map<number, readonly Run[]>();
+    for (let i = 0; i < tile.heights.length; i++) {
+      const runs = column(
+        boxes,
+        tile.minX + (i % side),
+        tile.minZ + Math.floor(i / side),
+        floor,
+        tile.heights[i]!,
+      );
+      if (!runs) continue;
+      rows.set(i, runs);
+      top = Math.max(top, runs.at(-1)?.high ?? -Infinity);
+    }
+    tiles.set(key, rows);
+  }
+  return { floor, top, tiles, clipped };
+}
+
+/** A missing row keeps the preset unless an intersection clipped the whole field.
+ * A ground face belongs only to the span connected to the original base. */
+export function projectTerrain(field: TerrainField, side: number) {
+  if (!field.tiles.size) return;
+  return {
+    floor: field.floor,
+    height(x: number, z: number, eyeTick?: number) {
+      const tx = floorDiv(x, side),
+        tz = floorDiv(z, side);
+      const runs = field.tiles.get(`${tx},${tz}`)?.get((z - tz * side) * side + x - tx * side);
+      if (!runs && !field.clipped) return;
+      if (eyeTick !== undefined)
+        return runs?.reduce((y, s) => (s.high <= eyeTick ? s.high : y), field.floor) ?? field.floor;
+      return runs?.find((s) => s.low <= field.floor && s.high > field.floor)?.high ?? field.floor;
+    },
+  };
+}

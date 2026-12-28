@@ -68,6 +68,45 @@ that no such view shows where it ends.
 
 One terrain per world. `preset` and `size` are required.
 
+Add named `volume` blocks to the terrain to build an arch, a ledge or a detached island.
+Each box includes `low` and excludes `high`. Write X and Z in whole blocks from the terrain
+centre and Y in half-block steps relative to its datum and vertical offset. Keep the box
+inside the terrain footprint. The final Y endpoints must fit signed 16-bit half-block ticks.
+
+```ashfox
+ashfox 1
+world high_pass {
+  import "std/world/terrain/landscapes" as land;
+  seed = 7;
+  block = 1m;
+  eye_above = 64m;
+  travel = (128m, 128m);
+  projection_scale = 1273;
+  terrain ground {
+    preset = land.open_plain;
+    size = (128m, 128m);
+    volume ridge { op = union; low = (-12b, 5b, -4b); high = (12b, 20b, 4b); }
+    volume gate { op = subtract; low = (-4b, 6b, -5b); high = (4b, 16b, 5b); }
+    volume ledge { op = union; low = (10b, 17.5b, -4b); high = (19b, 20b, 4b); }
+    volume island { op = union; low = (-8b, 34b, -8b); high = (8b, 40b, 8b);
+      noise = 1b; period = 4b; }
+  }
+  preview pass {
+    camera = perspective; at = (0m, 14m, 45m); target = (0m, 18m, 0m);
+    size = (1280, 720);
+  }
+}
+```
+
+The preset supplies the starting solid. In written order, `union` adds a box, `subtract`
+cuts it out and `intersection` keeps only the part inside it. A box inherits the terrain
+materials. Each upward face starts a fresh soil band and exposed undersides use rock.
+Roads follow the ground connected to the base, so they pass under the arch.
+
+Use `noise` and `period` together to roughen a box inside its bounds. The amplitude takes
+half-block steps from zero to 16384 blocks. The period is 1 to 1024 whole blocks. The
+world seed and volume name determine the noise. Renaming a box keeps its place in the order.
+
 ### zone
 
 A part of the terrain that is built on.
@@ -255,6 +294,7 @@ Then `terrain ground { preset = shore.cove; size = (256m, 256m); }` uses its ter
 - A `basin` landform lowers the ground. A `ridge` raises it.
   `retain_water = false` lets a basin drain.
 - `top` is the ground. `soil` lies under it, down to `soil_depth`, and `rock` lies under that.
+  If you omit `rock`, deeper blocks and exposed undersides use `soil`. If you omit `soil`, it uses `top`.
 - `shore` is the ground within `shore_width` of water. `bed` is the ground under water.
 - Dry ground as steep as `rock_slope` is `rock`. `1` is 45 degrees.
 

@@ -7,6 +7,7 @@
  * everything it made.
  */
 import { bindWorldRootPom } from './worldWaterPom';
+import type { VoxelSight } from './voxel/region';
 import { loadRegionalVoxels } from './voxel/load';
 import * as THREE from 'three';
 import { spawnRing } from '../../spec/streaming/index';
@@ -261,6 +262,7 @@ class RegionalWorld {
   private readonly projection = new THREE.Matrix4();
   private viewed: THREE.Camera | undefined;
   private prospective?: {
+    position: THREE.Vector3;
     view: THREE.Matrix4;
     projection: THREE.Matrix4;
     model: THREE.Matrix4;
@@ -567,6 +569,7 @@ class RegionalWorld {
       // Binding needs the atmosphere, but neither binding nor the occupied
       // links depend on completion of the display sky or fullscreen programs.
       const skyLinks = this.skyReady.then(() => this.programs.linked());
+      const entry = this.queueEntry();
       [this.voxels] = await Promise.all([
         loadRegionalVoxels(
           source,
@@ -589,15 +592,10 @@ class RegionalWorld {
             bind();
             this.atmosphere?.prepareRoot(mesh, [mesh]);
           },
-          () =>
-            this.eyePoint
-              .clone()
-              .divideScalar(16 * this.extent.bm)
-              .floor()
-              .toArray(),
+          () => this.voxelSight(),
           () => this.stream.coverage(),
         ),
-        this.queueEntry(),
+        entry,
         skyLinks,
         this.preparation,
       ]);
@@ -799,6 +797,46 @@ class RegionalWorld {
     if (this.sky) this.sky.visible = true;
   }
 
+  private voxelSight(): VoxelSight {
+    const span = 16 * this.extent.bm;
+    const brick = (p: THREE.Vector3) => p.clone().divideScalar(span).floor().toArray();
+    // A host camera can start far from the player. Sweep the spawn column
+    // for support while keeping the camera frustum and its interaction ring.
+    const camera = brick(this.eyePoint);
+    const eye = this.entered
+      ? camera
+      : new THREE.Vector3().fromArray(this.world.start.position).divideScalar(16).floor().toArray();
+    const target = this.prospective;
+    const ahead = target
+      ? brick(target.position)
+      : !this.entered && !camera.every((v, i) => v === eye[i])
+        ? camera
+        : undefined;
+    const current =
+      this.viewed &&
+      new THREE.Frustum().setFromProjectionMatrix(
+        this.projection.clone().multiply(this.root.matrixWorld),
+      );
+    const next =
+      target &&
+      new THREE.Frustum().setFromProjectionMatrix(
+        target.projection.clone().multiply(target.view).multiply(target.model),
+      );
+    const box = this.boxScratch;
+    return {
+      eye,
+      ahead,
+      sees: (at) => {
+        box.min.fromArray(at).multiplyScalar(span);
+        box.max.copy(box.min).addScalar(span);
+        return (
+          (current ? current.intersectsBox(box) : Math.abs(at[1] - eye[1]) <= 1) ||
+          !!next?.intersectsBox(box)
+        );
+      },
+    };
+  }
+
   private lookFrom(target: THREE.Camera | readonly [number, number, number]): void {
     if (Array.isArray(target)) {
       this.viewed = undefined;
@@ -862,7 +900,7 @@ class RegionalWorld {
       ? new THREE.Vector2(...output)
       : this.renderer.getDrawingBufferSize(new THREE.Vector2());
     if (!(size.x > 0 && size.y > 0)) throw new RangeError('The physical viewport must be positive');
-    this.prospective = { view, projection, model, size };
+    this.prospective = { position, view, projection, model, size };
     const m = projection.clone().multiply(view).multiply(model);
     const half = size.clone().multiplyScalar(0.5);
     this.stream.prepare(
@@ -1518,6 +1556,8 @@ class RegionalWorld {
     this.releasePost();
     this.producers?.dispose();
     this.producers = undefined;
+    // Release the models charged to the last visible rooms before retiring the stream.
+    this.interiors.update([], this.eyePoint, this.events);
     this.spatial.dispose();
     this.stream.dispose();
     this.source.residency.dispose();

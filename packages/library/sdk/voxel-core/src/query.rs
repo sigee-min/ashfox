@@ -318,7 +318,42 @@ impl Traversal {
                 return Ok(());
             }
         }
-        let mut slabs = range(axis, 0., end)?;
+        let span = range(axis, 0., end)?;
+        // Keep cold owners in the walk. Only gaps in the directory are air.
+        let mut levels = alloc::vec::Vec::new();
+        let stride = if side == 1. { 16 } else { 1 };
+        let sparse = axis == 1 && span.end().saturating_sub(*span.start()) > 2 * stride;
+        if sparse {
+            let x = range(0, 0., end)?;
+            let z = range(2, 0., end)?;
+            let overlaps = |r: &core::ops::RangeInclusive<i32>, k| {
+                (r.start().div_euclid(stride)..=r.end().div_euclid(stride)).contains(&k)
+            };
+            let structures = world.tiles[..world.baked]
+                .iter()
+                .filter(|t| t.placement.id != 0)
+                .map(|t| t.key);
+            for [a, y, c] in world
+                .terrain
+                .keys()
+                .map(|&[x, z, y]| [x, y, z])
+                .chain(structures)
+            {
+                if overlaps(&x, a) && overlaps(&z, c) && overlaps(&span, y) {
+                    levels.push(y);
+                }
+            }
+            levels.sort_unstable();
+            levels.dedup();
+        }
+        let mut slabs = (!sparse)
+            .then_some(span.clone())
+            .into_iter()
+            .flatten()
+            .chain(levels.into_iter().flat_map(|y| {
+                let low = y * stride;
+                low.max(*span.start())..=(low + (stride - 1)).min(*span.end())
+            }));
         let mut cell = [0; 3];
         while let Some(n) = if d[axis] < 0. {
             slabs.next_back()

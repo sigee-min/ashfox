@@ -42,37 +42,57 @@ const STEPS = [
   [0, -1],
 ] as const;
 
+function regionalFrontier(start: RegionalCell) {
+  const order: RegionalCell[] = [start];
+  const from = new Map<string, RegionalCell | null>([[start.join(), null]]);
+  const visit = (cell: RegionalCell, x: number, z: number, y: number) => {
+    if (
+      Math.abs(y - cell[2]) > REGIONAL_MOVEMENT.climbTicks ||
+      order.length >= REGIONAL_MOVEMENT.searchCells
+    )
+      return;
+    const next: RegionalCell = [x, z, y];
+    const key = next.join();
+    if (from.has(key)) return;
+    from.set(key, cell);
+    order.push(next);
+  };
+  const wayTo = (end: RegionalCell): RegionalCell[] | undefined => {
+    if (!from.has(end.join())) return;
+    const way: RegionalCell[] = [];
+    for (let cell: RegionalCell | null = end; cell; cell = from.get(cell.join()) ?? null)
+      way.push(cell);
+    return way.reverse();
+  };
+  return { order, visit, wayTo };
+}
+
 /** Breadth first from `start`, over the cells `within` allows, until `goal` is reached. */
 const flood = (
   ground: RegionalGround,
   start: RegionalCell,
   within: (x: number, z: number) => boolean,
-  goal?: readonly [number, number],
+  goal?: RegionalCell,
+  floors?: (x: number, z: number) => readonly number[],
 ) => {
-  const order: RegionalCell[] = [start];
-  const from = new Map<string, RegionalCell | null>([[`${start[0]},${start[1]}`, null]]);
+  const { order, visit, wayTo } = regionalFrontier(start);
   let unloaded = false;
   for (let at = 0; at < order.length && order.length < REGIONAL_MOVEMENT.searchCells; at += 1) {
     const cell = order[at]!;
-    if (goal && cell[0] === goal[0] && cell[1] === goal[1]) break;
+    if (goal && cell.every((n, i) => goal[i] === n)) break;
     for (const [dx, dz] of STEPS) {
       const x = cell[0] + dx;
       const z = cell[1] + dz;
-      if (from.has(`${x},${z}`) || !within(x, z)) continue;
+      if (!within(x, z)) continue;
       const tick = ground(x, z);
-      if (tick === undefined) unloaded = true;
-      else if (tick !== null && Math.abs(tick - cell[2]) <= REGIONAL_MOVEMENT.climbTicks) {
-        from.set(`${x},${z}`, cell);
-        order.push([x, z, tick]);
+      if (tick === undefined) {
+        unloaded = true;
+        continue;
       }
+      if (tick !== null) visit(cell, x, z, tick);
+      if (floors) for (const y of floors(x, z)) visit(cell, x, z, y);
     }
   }
-  const wayTo = ([x, z]: readonly [number, number]): RegionalCell[] | undefined => {
-    let cell = order.find((c) => c[0] === x && c[1] === z);
-    const way: RegionalCell[] = [];
-    for (; cell; cell = from.get(`${cell[0]},${cell[1]}`) ?? undefined) way.push(cell);
-    return way.length > 0 ? way.reverse() : undefined;
-  };
   return { order, wayTo, cut: unloaded || order.length >= REGIONAL_MOVEMENT.searchCells };
 };
 
@@ -82,14 +102,22 @@ const flood = (
  */
 export const findRegionalWay = (
   ground: RegionalGround,
-  from: readonly [number, number],
-  to: readonly [number, number],
+  from: readonly [number, number, number?],
+  to: readonly [number, number, number?],
+  floors?: (x: number, z: number) => readonly number[],
 ): RegionalWay => {
-  const [start, end] = [ground(...from), ground(...to)];
+  const resolve = ([x, z, y]: typeof from) => {
+    const road = ground(x, z);
+    if (road === undefined || y === undefined || y === road) return road;
+    return floors?.(x, z).includes(y) ? y : null;
+  };
+  const start = resolve(from),
+    end = resolve(to);
   if (start === undefined || end === undefined) return { status: 'unavailable' };
   if (start === null || end === null) return { status: 'no-path' };
-  const found = flood(ground, [from[0], from[1], start], () => true, to);
-  const cells = found.wayTo(to);
+  const goal: RegionalCell = [to[0], to[1], end];
+  const found = flood(ground, [from[0], from[1], start], () => true, goal, floors);
+  const cells = found.wayTo(goal);
   return cells ? { status: 'found', cells } : { status: found.cut ? 'unavailable' : 'no-path' };
 };
 
@@ -147,7 +175,7 @@ export const planRegionalWalk = (
   let here = home;
   for (const next of [...places, home]) {
     // A step down may not lead back up, so a place without a way from here is passed over.
-    const way = flood(ground, here, within, [next[0], next[1]]).wayTo([next[0], next[1]]);
+    const way = flood(ground, here, within, next).wayTo(next);
     if (!way) continue;
     legs.push(way);
     here = next;
@@ -189,6 +217,7 @@ export interface RegionalMovementCase {
   /** Rows of Z, columns of X from `origin`: a digit is walkable ground at that tick, a space is
    * unloaded, anything else is taken. */
   readonly rows: readonly string[];
+  readonly upper?: readonly string[];
   readonly origin: readonly number[];
   readonly from?: readonly number[];
   readonly to?: readonly number[];
@@ -205,14 +234,23 @@ export interface RegionalMovementCase {
  */
 export const answerRegionalCase = (
   actor: { readonly id: string; readonly blocksPerSecond: number; readonly dwellSeconds: number },
-  { rows, origin, world, from, to, home, milliseconds = 0 }: RegionalMovementCase,
+  { rows, upper, origin, world, from, to, home, milliseconds = 0 }: RegionalMovementCase,
 ): unknown => {
   const ground: RegionalGround = (x, z) => {
     if (world && (x < world[0]! || z < world[1]! || x >= world[2]! || z >= world[3]!)) return null;
     const mark = rows[z - origin[1]!]?.[x - origin[0]!];
     return mark === ' ' ? undefined : mark === undefined || mark === '#' ? null : Number(mark);
   };
-  if (!home) return findRegionalWay(ground, [from![0]!, from![1]!], [to![0]!, to![1]!]);
+  if (!home)
+    return findRegionalWay(
+      ground,
+      [from![0]!, from![1]!, from![2]],
+      [to![0]!, to![1]!, to![2]],
+      (x, z) => {
+        const value = upper?.[z - origin[1]!]?.[x - origin[0]!];
+        return value ? [Number(value)] : [];
+      },
+    );
   const walker = {
     id: actor.id,
     x: home[0]! + 0.5,

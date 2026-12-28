@@ -517,7 +517,7 @@ Heights, sea level, landforms, and ground surfaces for terrain.preset.
 | `max_slope` | `{"kind":"number","integer":true,"unit":"plain","min":0,"max":64}` | true | `"2"` | Largest step to a neighbour cell, in half blocks, that still takes a building. |
 | `top` | `{"kind":"ref","target":"export"}` | false | — | Surface of the ground where no other role applies. |
 | `soil` | `{"kind":"ref","target":"export"}` | true | `"top"` | Surface below the skin, down to soil_depth. When written, needs soil_depth. |
-| `rock` | `{"kind":"ref","target":"export"}` | true | `"top"` | Surface of steep cells, and of the ground below soil_depth. When written, needs rock_slope and soil_depth. |
+| `rock` | `{"kind":"ref","target":"export"}` | true | `"soil"` | Surface of steep cells, and of the ground below soil_depth. When written, needs rock_slope and soil_depth. |
 | `shore` | `{"kind":"ref","target":"export"}` | true | `"top"` | Surface of dry cells within shore_width of water. When written, needs shore_width. |
 | `bed` | `{"kind":"ref","target":"export"}` | true | `"top"` | Surface of the ground under water. |
 | `soil_depth` | `{"kind":"number","unit":"block","min":0,"max":64}` | true | — | Depth of the soil under the skin. |
@@ -1285,6 +1285,18 @@ Local detail
 | `layer` | `{"kind":"enum","values":["opaque","emissive","translucent","cutout"]}` | true | — | Render pass. |
 | `tint` | `{"kind":"color"}` | true | — | Fixed tint. |
 | `glow` | `{"kind":"enum","values":["fixture_tint","ember_core","fire_tint"]}` | true | — | Mood tint. |
+
+### `volume`
+
+Ordered density operation in a terrain.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `op` | `{"kind":"enum","values":["union","intersection","subtract"]}` | false | — | Apply in written order. |
+| `low` | `{"kind":"vec3","unit":"block"}` | false | — | Inclusive lower corner in terrain blocks. |
+| `high` | `{"kind":"vec3","unit":"block"}` | false | — | Exclusive upper corner in terrain blocks. |
+| `noise` | `{"kind":"number","unit":"block","min":0,"max":16384}` | true | — | Amplitude of signed three-dimensional noise in blocks. When written, needs period. |
+| `period` | `{"kind":"number","unit":"block","min":1,"max":1024}` | true | — | Noise lattice spacing in whole blocks. When written, needs noise. |
 
 ### `wall_decor`
 
