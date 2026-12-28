@@ -30,7 +30,7 @@ import {
   rigImport,
 } from '../support/actors';
 import { compileDirectoryWorkspace } from '../support/camera';
-import { glbDecoderReady, parseGlb, readAccessor } from '../support/glb';
+import { decodePrimitive, glbDecoderReady, parseGlb, readAccessor } from '../support/glb';
 import { registerTest } from '../support/pending';
 import { loadStdLibsCached } from '../support/stdlibs';
 import { assertValidGlb as validateGlb, parseGlbJson, SELF_CONTAINED_GLB_OPTIONS } from './fixture';
@@ -263,6 +263,14 @@ registerTest(
       await glbDecoderReady;
       const { doc: scene, bin } = parseGlb(bytes);
       const tier = exported.nodes.find((node) => node.extras?.ashfoxTier === 1)!;
+      const joints = exported.skins![tier.skin!]!.joints.map((i) => exported.nodes[i]!.name);
+      for (const foot of ['left_foot', 'right_foot']) assert.ok(joints.includes(foot), name);
+      const far = scene.nodes.find((n) => n.extras?.ashfoxTier === 2)!;
+      const { positions, indices } = decodePrimitive(scene, bin, far, 0);
+      assert.ok(indices.length / 3 <= 60);
+      const heights = positions.filter((_, i) => i % 3 === 1);
+      assert.ok(Math.abs(Math.min(...heights)) < 1e-4, name);
+      assert.ok(Math.max(...heights) >= 31 / 16 - 1e-4, name);
       const primitives = exported.meshes![tier.mesh!]!.primitives;
       for (const [index, material] of exported.materials!.entries()) {
         const patches = material.extras?.ashfoxPatches;

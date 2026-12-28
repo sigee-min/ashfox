@@ -1,8 +1,10 @@
+import { partBounds, type ModelAabb } from '../../../../model/collider';
 import type { GltfAshfoxLodExtras } from '../contract';
 import { compareText } from '@ashfox/internal-contracts';
 import {
   CUBE_FACE_DIRECTIONS,
   PLANE_FACE_DIRECTIONS,
+  cubeFaceCorners,
   cubeGeometryPivot,
   cubeUnrotatedBounds,
   type CubeNode,
@@ -23,15 +25,16 @@ import { compileGltfPlanePrimitiveData } from '../mesh/plane';
 import { measureCustomPrimMetrics } from '../mesh/primMesh';
 import { transformPointMat4, type Mat4 } from '../../../../math/affine';
 import { buildRestMaps, computeWorldMatrices } from '../scene';
-import { cross3, length3, sub3 } from '../../../../math/vec3';
+import { scale3, add3, cross3, length3, sub3 } from '../../../../math/vec3';
 
 const SCALE = 1 / 16;
 export const [LOD1_TRIS, LOD2_MAX_TRIS] = [0.55, 60];
-const SMALL_VOL = 0.015;
 
 interface ModelPartSize {
   readonly id: string;
-  readonly kind: 'cube' | 'plane' | 'taper' | 'wedge' | 'cylinder';
+  readonly box: ModelAabb;
+  readonly surface?: ModelAabb;
+
   readonly volume: number;
   readonly triCount: number;
   /** Collapsed to zero scale at rest, so a static (unskinned) proxy never shows it. */
@@ -39,9 +42,9 @@ interface ModelPartSize {
 }
 export interface ModelBoundsAnalysis {
   readonly totalPartVolume: number;
-  readonly boundingBoxVolume: number;
+  readonly worlds: ReadonlyMap<string, Mat4>;
   readonly sphere: GltfAshfoxLodExtras['sphere'];
-  readonly bounds: { readonly min: Vec3; readonly max: Vec3 };
+
   readonly parts: ReadonlyMap<string, ModelPartSize>;
   readonly lod0TriCount: number;
 }
@@ -50,7 +53,6 @@ export interface ModelLod2Mesh {
   readonly normals: readonly number[];
   readonly colors: readonly number[];
   readonly indices: readonly number[];
-  readonly partCount: number;
   readonly sphere: GltfAshfoxLodExtras['sphere'];
 }
 interface BoundsCtx {
@@ -60,8 +62,6 @@ interface BoundsCtx {
   volumeScales: ReadonlyMap<string, number>;
   occ: CubeFaceOcclusion;
   parts: Map<string, ModelPartSize>;
-  min: [number, number, number];
-  max: [number, number, number];
   vol: number;
   tris: number;
 }
@@ -71,9 +71,9 @@ interface BoundsCtx {
  * LOD0, plus each node's world volume scale. The volume scale is the product
  * of |rest scale| along the ancestor chain: exactly |det(world)| without the
  * float noise a rotated matrix carries, so equal parts keep equal volumes and
- * the selectCubes tie-break stays rotation independent.
+ * the part tie-break stays rotation independent.
  */
-export const modelRestFrames = (
+const modelRestFrames = (
   doc: ProjectDocument,
   vis: ReadonlySet<string>,
 ): {
@@ -106,7 +106,7 @@ export const modelRestFrames = (
 };
 
 /** Groups visible scene nodes by parentId in deterministic sorted order. */
-export const childrenOf = (doc: ProjectDocument, vis: ReadonlySet<string>) => {
+const childrenOf = (doc: ProjectDocument, vis: ReadonlySet<string>) => {
   const map = new Map<string | null, SceneNode[]>();
   for (const n of Object.values(doc.scene.nodes)) {
     if (!vis.has(n.id)) continue;
@@ -120,24 +120,34 @@ export const childrenOf = (doc: ProjectDocument, vis: ReadonlySet<string>) => {
 
 const measureCubeNode = (ctx: BoundsCtx, node: CubeNode, world: Mat4): void => {
   const [b, p] = [cubeUnrotatedBounds(node), cubeGeometryPivot(node)];
-  const lo = [0, 1, 2].map((i) => (b.from[i]! - p[i]! - node.inflate) * SCALE);
-  const hi = [0, 1, 2].map((i) => (b.to[i]! - p[i]! + node.inflate) * SCALE);
+  const inflate: Vec3 = [node.inflate, node.inflate, node.inflate];
+  const lo = scale3(sub3(sub3(b.from, p), inflate), SCALE);
+  const hi = scale3(add3(sub3(b.to, p), inflate), SCALE);
+  const points: Vec3[] = [];
   for (let m = 0; m < 8; m += 1) {
     const w = transformPointMat4(world, [
       m & 1 ? hi[0]! : lo[0]!,
       m & 2 ? hi[1]! : lo[1]!,
       m & 4 ? hi[2]! : lo[2]!,
     ]);
-    for (let i = 0; i < 3; i += 1)
-      [ctx.min[i], ctx.max[i]] = [Math.min(ctx.min[i]!, w[i]!), Math.max(ctx.max[i]!, w[i]!)];
+    points.push(w);
   }
-  const faces = CUBE_FACE_DIRECTIONS.filter(
-    (d) => node.faces[d].enabled && !ctx.occ.get(node.id)?.has(d),
-  ).length;
+  const enabled = CUBE_FACE_DIRECTIONS.filter((d) => node.faces[d].enabled);
+  const faces = enabled.filter((d) => !ctx.occ.get(node.id)?.has(d)).length;
+  const surface =
+    enabled.length === 1
+      ? partBounds(cubeFaceCorners(enabled[0]!, lo, hi).map((p) => transformPointMat4(world, p)))
+      : undefined;
   const vol =
     ((hi[0]! - lo[0]!) * (hi[1]! - lo[1]!) * (hi[2]! - lo[2]!) * ctx.volumeScales.get(node.id)!) /
     SCALE ** 3;
-  ctx.parts.set(node.id, { id: node.id, kind: 'cube', volume: vol, triCount: faces * 2 });
+  ctx.parts.set(node.id, {
+    id: node.id,
+    surface,
+    box: partBounds(points),
+    volume: vol,
+    triCount: faces * 2,
+  });
   ctx.vol += vol;
   ctx.tris += faces * 2;
 };
@@ -153,12 +163,12 @@ const measureCustomPrimNode = (
     ctx.volumeScales.get(node.id)!,
     (l) => transformPointMat4(world, l),
   );
-  for (const w of worldPts) {
-    for (let i = 0; i < 3; i += 1) {
-      [ctx.min[i], ctx.max[i]] = [Math.min(ctx.min[i]!, w[i]!), Math.max(ctx.max[i]!, w[i]!)];
-    }
-  }
-  ctx.parts.set(node.id, { id: node.id, kind: node.kind, volume, triCount });
+  ctx.parts.set(node.id, {
+    id: node.id,
+    box: partBounds(worldPts),
+    volume,
+    triCount,
+  });
   ctx.vol += volume;
   ctx.tris += triCount;
 };
@@ -185,6 +195,7 @@ const measurePlaneNode = (ctx: BoundsCtx, node: PlaneNode, world: Mat4): void =>
   const triCount = prims.reduce((sum, prim) => sum + prim.indices.length / 3, 0);
   const restHidden = (ctx.volumeScales.get(node.id) ?? 1) === 0;
   let area = 0;
+  let box: ModelAabb | undefined;
   const front = prims[0];
   if (front && !restHidden) {
     const w = [0, 1, 2, 3].map((i) =>
@@ -194,14 +205,18 @@ const measurePlaneNode = (ctx: BoundsCtx, node: PlaneNode, world: Mat4): void =>
         front.positions[i * 3 + 2]!,
       ]),
     );
-    for (const p of w)
-      for (let i = 0; i < 3; i += 1)
-        [ctx.min[i], ctx.max[i]] = [Math.min(ctx.min[i]!, p[i]!), Math.max(ctx.max[i]!, p[i]!)];
+    box = partBounds(w);
     const [u, v] = [sub3(w[1]!, w[0]!), sub3(w[3]!, w[0]!)];
     area = length3(cross3(u, v)) / SCALE ** 2;
   }
   const volume = area ** 1.5;
-  ctx.parts.set(node.id, { id: node.id, kind: 'plane', volume, triCount, restHidden });
+  ctx.parts.set(node.id, {
+    id: node.id,
+    box: box ?? partBounds([]),
+    volume,
+    triCount,
+    restHidden,
+  });
   ctx.vol += volume;
   ctx.tris += triCount;
 };
@@ -226,20 +241,16 @@ export const computeModelBoundsAndPartSizes = (document: ProjectDocument): Model
     volumeScales: frames.volumeScales,
     occ: compileOpaqueCubeFaceOcclusion(document),
     parts: new Map(),
-    min: [Infinity, Infinity, Infinity],
-    max: [-Infinity, -Infinity, -Infinity],
     vol: 0,
     tris: 0,
   };
   for (const rid of document.scene.roots)
     if (document.scene.nodes[rid] && vis.has(rid)) walkBounds(ctx, document.scene.nodes[rid]!);
-  const ok = Number.isFinite(ctx.min[0]);
-  const [min, max]: [Vec3, Vec3] = ok
-    ? [[...ctx.min], [...ctx.max]]
-    : [
-        [0, 0, 0],
-        [0, 0, 0],
-      ];
+  const points = [...ctx.parts.values()].flatMap((p) =>
+    p.restHidden ? [] : [p.box.min, p.box.max],
+  );
+  const ok = points.length > 0;
+  const { min, max } = partBounds(points);
   const [dx, dy, dz] = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
   const sphere: [number, number, number, number] = [
     (min[0] + max[0]) * 0.5,
@@ -249,34 +260,27 @@ export const computeModelBoundsAndPartSizes = (document: ProjectDocument): Model
   ];
   return {
     totalPartVolume: ctx.vol,
-    boundingBoxVolume: dx * dy * dz,
+    worlds: frames.worlds,
     sphere,
-    bounds: { min, max },
     parts: ctx.parts,
     lod0TriCount: ctx.tris,
   };
 };
 
-/** Select parts within the triangle budget, omitting collapsed parts in a static pose. */
-export const selectCubes = (
-  a: ModelBoundsAnalysis,
-  maxTris = a.lod0TriCount * LOD1_TRIS,
-  staticPose = false,
-): ReadonlySet<string> => {
-  const free = [...a.parts.values()].filter((p) => !(staticPose && p.restHidden));
-  const kept = free.filter((p) => p.volume >= a.totalPartVolume * SMALL_VOL);
-  const work = kept.length > 0 ? kept : free;
-  const retained = new Set<string>();
-  let tris = work.reduce((s, p) => s + p.triCount, 0);
-  if (tris <= maxTris || work.length <= 2) {
-    for (const p of work) retained.add(p.id);
-    return retained;
+/** Unrigged assets retain their authored primitives and established detail cutoff. */
+export const retainedDetails = (a: ModelBoundsAnalysis, budget: number, staticPose = false) => {
+  const parts = [...a.parts.values()].filter((p) => !staticPose || !p.restHidden);
+  const significant = parts.filter((p) => p.volume >= a.totalPartVolume * 0.015);
+  const ranked = (significant.length ? significant : parts).sort(
+    (x, y) => y.volume - x.volume || compareText(y.id, x.id),
+  );
+  let count = 0;
+  for (const part of ranked) {
+    if (count >= 2 && budget < part.triCount) break;
+    budget -= part.triCount;
+    count++;
   }
-  const sorted = [...work].sort((x, y) => x.volume - y.volume || compareText(x.id, y.id));
-  let head = 0;
-  while (tris > maxTris && sorted.length - head > 2) tris -= sorted[head++]!.triCount;
-  for (let i = head; i < sorted.length; i += 1) retained.add(sorted[i]!.id);
-  return retained;
+  return new Set(ranked.slice(0, count).map((p) => p.id));
 };
 
 const nodeTextureIds = (node: SceneNode): readonly string[] => {
