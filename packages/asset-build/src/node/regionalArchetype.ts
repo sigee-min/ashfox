@@ -204,16 +204,16 @@ async function regionalBlocks(
   }
   for (const [id, { bytes, colliders }] of panels)
     add(id, { kind: 'model', metadata: { clips: [] } }, [
-      { path: 'model.glb', bytes },
-      { path: 'model.hooks.json', bytes: encodeUtf8(json({ colliders })) },
+      { path: id + '.glb', bytes },
+      { path: id + '.hooks.json', bytes: encodeUtf8(json({ colliders })) },
     ]);
   for (const [id, { product, bytes }] of blocks) {
     const { sourcePath, hooks } = product;
     if (!hooks?.colliders) throw new Error(sourcePath + ' requires a block proxy');
     add(id, { kind: 'model', metadata: modelDeliveryStrategy.buildMetadata(product) }, [
-      { path: 'model.glb', bytes },
+      { path: id + '.glb', bytes },
       {
-        path: 'model.hooks.json',
+        path: id + '.hooks.json',
         bytes: encodeUtf8(json({ ...hooks, colliders: { ...hooks.colliders, profile: 'block' } })),
       },
     ]);
@@ -229,7 +229,11 @@ async function regionalBlocks(
       unitsPerMeter: 1,
       pixelsPerUnit: 16,
       spriteFilter: 'nearest',
-      assets: assets.map(({ id, directory }) => ({ id, source: id, path: directory })),
+      assets: assets.map(({ id, directory, kind }) => ({
+        id,
+        source: id,
+        path: kind === 'model' ? kind : directory,
+      })),
     },
     assets,
     artifacts,
