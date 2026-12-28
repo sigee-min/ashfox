@@ -19,7 +19,6 @@ flat varying int vWaterBody;
 #define uClarity uBodyLight[vWaterBody].x
 #define uCausticsStrength uBodyLight[vWaterBody].y
 #define uGodRayStrength uBodyLight[vWaterBody].z
-#define uUnderwaterClarity uBodyLight[vWaterBody].w
 #define uFoamColor uBodyFoamColor[vWaterBody].rgb
 #define uWaterRoughness uBodyFoamColor[vWaterBody].w
 #define uWaterAbsorbCoeff uBodyAbsorb[vWaterBody].rgb
@@ -932,7 +931,10 @@ void main() {
     if (window > 0.0) surface = mix(refl, bedVisible ? refrBedCol : sampleEnvReflection(ray), window);
     float gain = uGodRayStrength / ASHFOX_DEFAULT_GOD_RAY_STRENGTH;
     float shafts = uDaylight > 0.002 ? waterUnderwaterRays(worldXZ, t, L.y, clearSkyGate * (1.0 - fallMask), gain) : 0.0;
-    surface += uWaterShallowCol * sunIrrad * shafts * (0.35 + 0.65 * window) * exp(-dist * (1.0 - uUnderwaterClarity));
+    // Across the air-to-water interface, transmitted radiance scales with n².
+    float solarTransmission = 1.0 - ashfoxSchlickFresnel(max(L.y, 0.0), ASHFOX_WATER_F0);
+    surface += uWaterShallowCol * sunIrrad * shafts * (0.35 + 0.65 * window)
+             * solarTransmission * (ASHFOX_WATER_IOR * ASHFOX_WATER_IOR);
     col = ashfoxWaterPath(surface, dist, 1.0);
   } else {
     vec3 transmit = ashfoxWaterTransmittance(extinction, viewPathM, sunPathM);

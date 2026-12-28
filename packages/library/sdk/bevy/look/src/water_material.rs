@@ -434,9 +434,8 @@ fn fragment(in: WaterSurface) -> FragmentOutput {
         let sun_ray = refract(-water.sun_dir, vec3<f32>(0.0, 1.0, 0.0), 1.0 / ASHFOX_WATER_IOR);
         var color: vec3<f32>;
         if below {
-            let distance_m = distance(view.world_position, p);
             let ray = ashfox_water_smooth_grad(p.xz + vec2<f32>(t * 0.08));
-            let shafts = sun * optics.god_ray_strength * exp(-distance_m * (1.0 - optics.underwater_clarity)) * dot(ray, ray);
+            let shafts = sun * optics.god_ray_strength * dot(ray, ray);
             // The main depth pass owns the camera segment.
             let ext = optics.extinction_rgb;
             let scatter = optics.scatter_albedo * (sun + sky);
