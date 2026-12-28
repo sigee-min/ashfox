@@ -8,9 +8,30 @@ model empty_basket {
   anchor use_point : std.station { at = (0u, 9u, 0u); facing = north; station_kind = "wash"; }
   component Opening {
     requires rig rigging : rigid.RigidRig;
+    requires surface skin : containers.LinenBasketSurface;
     bind bone root to rigging.root;
     geometry {
       bone root {
+        cube bottom {
+          collision {
+            mode = proxy;
+            box { from = (0u, 0u, 0u); to = (12u, 1u, 10u); }
+            box { from = (-2u, 6u, 3u); to = (-1u, 10u, 7u); }
+            box { from = (13u, 6u, 3u); to = (14u, 10u, 7u); }
+            box { from = (-1u, 7u, -1u); to = (13u, 9u, 1u); }
+            box { from = (-1u, 7u, 9u); to = (13u, 9u, 11u); }
+            box { from = (-1u, 7u, 1u); to = (1u, 9u, 9u); }
+            box { from = (11u, 7u, 1u); to = (13u, 9u, 9u); }
+            box { from = (0u, 1u, -1u); to = (12u, 2u, 0u); }
+            box { from = (0u, 3u, -1u); to = (12u, 4u, 0u); }
+            box { from = (0u, 5u, -1u); to = (12u, 6u, 0u); }
+            box { from = (0u, 1u, 0u); to = (12u, 7u, 1u); }
+            box { from = (0u, 1u, 9u); to = (12u, 7u, 10u); }
+            box { from = (0u, 1u, 1u); to = (1u, 7u, 9u); }
+            box { from = (11u, 1u, 1u); to = (12u, 7u, 9u); }
+          }
+          at = (-6u, 0u, -5u); size = (12u, 1u, 10u); surface = skin.oak1;
+        }
         locator laundry {
           role = "cargo"; at = (0u, 1u, 0u);
           capacity = (10u, 8u, 8u); load = (4u, 3u, 4u);
@@ -22,5 +43,5 @@ model empty_basket {
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
   use body : containers.LinenBasket { rigging = rigid.RigidRig; skin = finishes.LinenBasketFinish; }
-  use opening : Opening { rigging = rigid.RigidRig; }
+  use opening : Opening { rigging = rigid.RigidRig; skin = finishes.LinenBasketFinish; }
 }

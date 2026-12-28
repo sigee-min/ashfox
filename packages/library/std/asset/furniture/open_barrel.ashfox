@@ -8,9 +8,29 @@ model open_barrel {
   anchor use_point : std.station { at = (0u, 14u, 0u); facing = north; station_kind = "store"; }
   component Opening {
     requires rig rigging : rigid.RigidRig;
+    requires surface skin : containers.BarrelSurface;
     bind bone root to rigging.root;
     geometry {
       bone root {
+        cube foot {
+          collision {
+            mode = proxy;
+            box { from = (0u, 2u, 0u); to = (12u, 14u, 1u); }
+            box { from = (0u, 2u, 11u); to = (12u, 14u, 12u); }
+            box { from = (0u, 2u, 1u); to = (1u, 14u, 11u); }
+            box { from = (11u, 2u, 1u); to = (12u, 14u, 11u); }
+            box { from = (-1u, 1u, 0u); to = (0u, 2u, 12u); }
+            box { from = (-1u, 9u, 0u); to = (0u, 10u, 12u); }
+            box { from = (12u, 1u, 0u); to = (13u, 2u, 12u); }
+            box { from = (12u, 9u, 0u); to = (13u, 10u, 12u); }
+            box { from = (0u, 0u, 0u); to = (12u, 2u, 12u); }
+            box { from = (0u, 1u, -1u); to = (12u, 2u, 0u); }
+            box { from = (0u, 1u, 12u); to = (12u, 2u, 13u); }
+            box { from = (0u, 9u, -1u); to = (12u, 10u, 0u); }
+            box { from = (0u, 9u, 12u); to = (12u, 10u, 13u); }
+          }
+          at = (-6u, 0u, -6u); size = (12u, 2u, 12u); surface = skin.foot;
+        }
         locator cask {
           role = "cargo"; at = (0u, 2u, 0u);
           capacity = (10u, 12u, 10u); load = (4u, 3u, 4u);
@@ -22,5 +42,5 @@ model open_barrel {
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
   use body : containers.Barrel { rigging = rigid.RigidRig; skin = finishes.BarrelFinish; }
-  use opening : Opening { rigging = rigid.RigidRig; }
+  use opening : Opening { rigging = rigid.RigidRig; skin = finishes.BarrelFinish; }
 }

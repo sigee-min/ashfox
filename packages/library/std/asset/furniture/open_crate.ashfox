@@ -19,8 +19,38 @@ model open_crate {
       }
     }
   }
+  component Base {
+    requires rig rigging : rigid.RigidRig;
+    requires surface skin : containers.SpruceCrateSurface;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube skid {
+          collision {
+            mode = proxy;
+            box { from = (0u, 1u, 1u); to = (16u, 2u, 13u); }
+            box { from = (0u, 2u, 0u); to = (2u, 12u, 2u); }
+            box { from = (0u, 2u, 12u); to = (2u, 12u, 14u); }
+            box { from = (0u, 0u, 0u); to = (2u, 1u, 14u); }
+            box { from = (3u, 2u, 0u); to = (4u, 12u, 1u); }
+            box { from = (2u, 2u, 1u); to = (14u, 5u, 2u); }
+            box { from = (2u, 2u, 12u); to = (14u, 5u, 13u); }
+            box { from = (2u, 6u, 1u); to = (14u, 8u, 2u); }
+            box { from = (2u, 6u, 12u); to = (14u, 8u, 13u); }
+            box { from = (2u, 9u, 1u); to = (14u, 12u, 2u); }
+            box { from = (2u, 9u, 12u); to = (14u, 12u, 13u); }
+            box { from = (1u, 2u, 2u); to = (2u, 5u, 12u); }
+            box { from = (1u, 6u, 2u); to = (2u, 8u, 12u); }
+            box { from = (1u, 9u, 2u); to = (2u, 12u, 12u); }
+          }
+          at = (-8u, 0u, -7u); size = (2u, 1u, 14u); mirror_x = farSkid; surface = skin.skid;
+        }
+      }
+    }
+  }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
+  use base : Base { rigging = rigid.RigidRig; skin = finishes.CrateFinish; }
   use body : containers.SpruceCrate { rigging = rigid.RigidRig; skin = finishes.CrateFinish; }
   use opening : Opening { rigging = rigid.RigidRig; }
 }

@@ -27,8 +27,26 @@ model linen_basket {
       }
     }
   }
+  component Base {
+    requires rig rigging : rigid.RigidRig;
+    requires surface skin : containers.LinenBasketSurface;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube bottom {
+          collision {
+            mode = proxy;
+            box { from = (0u, 0u, 0u); to = (12u, 7u, 10u); }
+            box { from = (-1u, 7u, -1u); to = (13u, 12u, 11u); }
+          }
+          at = (-6u, 0u, -5u); size = (12u, 1u, 10u); surface = skin.oak1;
+        }
+      }
+    }
+  }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
+  use base : Base { rigging = rigid.RigidRig; skin = finishes.LinenBasketFinish; }
   use body : containers.LinenBasket { rigging = rigid.RigidRig; skin = finishes.LinenBasketFinish; }
   use laundry : containers.LinenStack { width = 10u; depth = 8u; level = 1u; height = 9u; fold = 5u; inset = 1u; rigging = rigid.RigidRig; skin = LaundryFinish; }
 }
