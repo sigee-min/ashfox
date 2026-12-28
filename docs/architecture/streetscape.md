@@ -13,18 +13,18 @@ may touch at a corner. Its faces must stay on the block grid.
 Both worlds use one metre per block. Hillside is an independent green coast with
 a boulevard, a flower square, a climbing alley, a diagonal lane and three row houses.
 
-| Installed product | Harbor (714) | Hillside (823) |
-| --- | ---: | ---: |
-| Reachable land entrances | 24/24 | 3/3 |
-| Shortest walks from lot edge, in blocks | 3–10 | 9–13 |
-| Width in blocks, central / local / access | 5 / 4–5 / 3–4 | 7 / 4 / 5 |
-| Full-width straight sections sampled | 218 | 86 |
-| Maximum centreline step, in metres | 0.5 | 0.5 |
-| Unsupported cells / blocked street cells | 0 / 0 | 0 / 0 |
-| Slanted terrain triangles / isolated kerbs | 0 / 0 | 0 / 0 |
-| Street fixtures with night lights | 62/62 | 19/19 |
-| Nearest fixture distance, in metres | 2–21.84 | 1.41–21.21 |
-| Overlapping fixtures / duplicate placements | 0 / 0 | 0 / 0 |
+| Installed product                           |  Harbor (714) | Hillside (823) |
+| ------------------------------------------- | ------------: | -------------: |
+| Reachable land entrances                    |         24/24 |            3/3 |
+| Shortest walks from lot edge, in blocks     |          3–10 |           9–13 |
+| Width in blocks, central / local / access   | 5 / 4–5 / 3–4 |      7 / 4 / 5 |
+| Full-width straight sections sampled        |           218 |             86 |
+| Maximum centreline step, in metres          |           0.5 |            0.5 |
+| Unsupported cells / blocked street cells    |         0 / 0 |          0 / 0 |
+| Slanted terrain triangles / isolated kerbs  |         0 / 0 |          0 / 0 |
+| Street fixtures with night lights           |         62/62 |          19/19 |
+| Nearest fixture distance, in metres         |       2–21.84 |     1.41–21.21 |
+| Overlapping fixtures / duplicate placements |         0 / 0 |          0 / 0 |
 
 **Harbor bay entrances.** All five passed separately from the land counts.
 The brig and three skiffs have level entries. At the pier (−20.5, 5, 28.5),
@@ -40,12 +40,12 @@ Closing the door restored the centre ray hit at z = 28.5625.
 
 ## Night lighting by fixture
 
-| World | Renderer | Lamps checked | Lit ground | Not lit | Not proven |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Harbor | Three.js | 62 | 62 | 0 | 0 |
-| Harbor | Bevy | 62 | 62 | 0 | 0 |
-| Hillside | Three.js | 19 | 19 | 0 | 0 |
-| Hillside | Bevy | 19 | 19 | 0 | 0 |
+| World    | Renderer | Lamps checked | Lit ground | Not lit | Not proven |
+| -------- | -------- | ------------: | ---------: | ------: | ---------: |
+| Harbor   | Three.js |            62 |         62 |       0 |          0 |
+| Harbor   | Bevy     |            62 |         62 |       0 |          0 |
+| Hillside | Three.js |            19 |         19 |       0 |          0 |
+| Hillside | Bevy     |            19 |         19 |       0 |          0 |
 
 For each fixture, move the camera close enough to bring its light into the
 default budget. Match the active point light to the rotated emitter position
@@ -54,6 +54,12 @@ repeat with only that light’s intensity set to zero. Check that exposed ground
 darkens in the second frame. Where foliage covers the centre, inspect a clear
 patch alongside it. This measures individual contributions at close range.
 It does not establish simultaneous residency at a distance.
+
+At 7457905faa a separate night drive crossed the harbor from x = −65 to 65 and
+back at z = 3, 80 frames in each engine. In all 4,960 lamp observations the finest
+tile and its fixture were present. For lamps at least 50 m away, 209 of 2,645
+observations had a live point light in Three.js and 38 of 2,645 in Bevy. Both
+engines cap live point lights. The contribution of baked light was not measured.
 
 ## Street views
 
@@ -65,7 +71,7 @@ from the eye and on the Hillside steps about 60 m away. These are sampled
 distances. No abrupt loss of shadows was apparent in the views.
 
 Raw and composed RGB matched in both worlds at night before and after a pan
-and at a second pixel ratio. Scale and visual approval remain open.
+and at a second pixel ratio.
 
 ## Reproduce
 
