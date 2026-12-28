@@ -1,9 +1,13 @@
+import { projectCardinalBasis } from '../../../../model/identity';
+import { CUBE_FACE_FRAMES } from '../../../../model/scene';
 import { compareText } from '@ashfox/internal-contracts';
 import {
   collectAnimatedNodeIds,
   CUBE_FACE_DIRECTIONS,
   buildPrimitivePolygons,
   sealCanonicalBoneFrame,
+  cubeFaceCorners,
+  type Vec3,
   type BoneNode,
   type CubeFaceDirection,
   type CubeNode,
@@ -15,7 +19,7 @@ import {
   type WedgeNode,
 } from '../../../../model';
 import { effectivelyVisibleSceneNodeIds } from '../../../../sceneVisibility';
-import { contributesToHitZone } from '../../../../model/collider';
+import { partBounds, type ModelAabb } from '../../../../model/collider';
 import type { CanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { compileOpaqueCubeFaceOcclusion } from '../../../occlusion/cube';
 import { compileGltfCubePrimitiveData } from '../mesh/cube';
@@ -27,28 +31,32 @@ import { resolveLod2FaceColor } from './lodMat';
 import {
   LOD1_TRIS,
   LOD2_MAX_TRIS,
-  childrenOf,
   collectLodTextures,
   computeModelBoundsAndPartSizes,
   filterLodAnims,
   lodGeometryOptions,
-  modelRestFrames,
-  selectCubes,
+  retainedDetails,
   type ModelBoundsAnalysis,
   type ModelLod2Mesh,
 } from './modelLodShell';
 import { compileGltfCustomPrimitiveData } from '../mesh/primMesh';
-import type { Mat4 } from '../../../../math/affine';
+import { invertAffineMat4, transformPointMat4, type Mat4 } from '../../../../math/affine';
 import { transformPrimitiveByWorldMat4 } from '../mesh/transform';
-import { isIdentityRotation, isIdentityScale } from '../../../../math/vec3';
+import {
+  add3,
+  sub3,
+  scale3,
+  length3,
+  cross3,
+  isIdentityRotation,
+  isIdentityScale,
+} from '../../../../math/vec3';
 
 const BONE_DROP = 0.55;
 
 interface Lod2Ctx {
   doc: ProjectDocument;
-  kids: ReadonlyMap<string | null, readonly SceneNode[]>;
   worlds: ReadonlyMap<string, Mat4>;
-  kept: ReadonlySet<string>;
   opts: GltfSceneCompileOptions;
   rasters: Map<string, CanonicalTextureRaster | null>;
   colorsCache: Map<string, LinearRgb>;
@@ -56,7 +64,6 @@ interface Lod2Ctx {
   normals: number[];
   colors: number[];
   indices: number[];
-  partCount: number;
 }
 
 type LodPartNode = CubeNode | TaperNode | WedgeNode | CylinderNode | PlaneNode;
@@ -156,13 +163,152 @@ const remapNode = (
   return fp ? { ...node, parentId: fp } : node;
 };
 
+const axes = [0, 1, 2] as const;
+const touches = (a: ModelAabb, b: ModelAabb) =>
+  axes.every((i) => a.min[i] <= b.max[i] + 1e-7 && a.max[i] >= b.min[i] - 1e-7);
+const envelope = (parts: readonly ModelAabb[]) => partBounds(parts.flatMap((p) => [p.min, p.max]));
+const area = (box: ModelAabb) => {
+  const [x, y, z] = sub3(box.max, box.min);
+  return x * y + y * z + z * x;
+};
+
+interface Region extends ModelAabb {
+  node: LodPartNode;
+  joint: BoneNode;
+  limb?: string;
+  tris: number;
+}
+
+// Follow attachment frames (for example a hat mount) to their anatomical joint.
+const regionJoint = (doc: ProjectDocument, node: SceneNode) => {
+  let joint = node.parentId && doc.scene.nodes[node.parentId];
+  while (joint && joint.kind === 'bone' && !joint.role && joint.parentId)
+    joint = doc.scene.nodes[joint.parentId];
+  return joint && joint.kind === 'bone' ? joint : undefined;
+};
+
+const actorRegions = (doc: ProjectDocument, analysis: ModelBoundsAnalysis) => {
+  if (
+    !Object.values(doc.scene.nodes).some(
+      (n) => n.kind === 'bone' && (n.locomotion === 'biped' || n.locomotion === 'quadruped'),
+    )
+  )
+    return;
+  const parts: Region[] = [];
+  for (const p of analysis.parts.values()) {
+    const node = doc.scene.nodes[p.id]!;
+    const joint = regionJoint(doc, node);
+    if (!isLodPart(node) || !joint || p.restHidden || !p.triCount || !p.volume) continue;
+    let root = joint;
+    while (root.limb && root.parentId) {
+      const parent = doc.scene.nodes[root.parentId];
+      if (parent?.kind !== 'bone' || parent.limb !== root.limb) break;
+      root = parent;
+    }
+    const tris =
+      node.kind === 'cube'
+        ? CUBE_FACE_DIRECTIONS.filter((d) => node.faces[d].enabled).length * 2
+        : p.triCount;
+    parts.push({
+      ...(p.surface ?? p.box),
+      node,
+      joint,
+      limb: root.limb ? root.id : undefined,
+      tris,
+    });
+  }
+  return parts;
+};
+
+// Removing a bridge can detach a small boot just as easily as a large head.
+// Test connectivity only between the neighbours of the candidate.
+const separates = (parts: Region[], candidate: Region) => {
+  const adjacent = parts.filter((p) => p !== candidate && touches(candidate, p));
+  if (adjacent.length < 2) return false;
+  const remaining = new Set(parts);
+  remaining.delete(candidate);
+  const queue = [adjacent[0]!];
+  remaining.delete(queue[0]!);
+  for (const current of queue) {
+    if (adjacent.every((p) => !remaining.has(p))) return false;
+    for (const p of remaining)
+      if (touches(current, p)) {
+        queue.push(p);
+        remaining.delete(p);
+      }
+  }
+  return true;
+};
+
+// When only bridges remain, collapse touching segments of the same leg.
+// Prefer a common skin joint and never discard the part carrying the sole.
+const compactLeg = (parts: Region[], worlds: ReadonlyMap<string, Mat4>, pinned: Set<string>) => {
+  const candidates = parts.filter(
+    (p) =>
+      p.joint.limb === 'leg' &&
+      (p.node.kind === 'taper' || (p.node.kind === 'cube' && p.node.geometryMode === 'axis-box')),
+  );
+  let pair: [Region, Region] | undefined;
+  let best = Infinity;
+  for (const a of candidates)
+    for (const b of candidates) {
+      if (pinned.has(b.node.id) || a === b || a.limb !== b.limb || !touches(a, b)) continue;
+      const score = (a.joint === b.joint ? 0 : 1) + area(envelope([a, b]));
+      if (score < best) {
+        best = score;
+        pair = [a, b];
+      }
+    }
+  if (!pair) return false;
+  const [a, b] = pair;
+  const n = a.node;
+  if (n.kind !== 'taper' && (n.kind !== 'cube' || n.geometryMode !== 'axis-box')) return false;
+  const box = envelope(pair);
+  const inverse = invertAffineMat4(worlds.get(n.id)!);
+  const local = (v: Vec3) => add3(n.transform.pivot, scale3(transformPointMat4(inverse, v), 16));
+  const { min: from, max: to } = partBounds([local(box.min), local(box.max)]);
+  parts.splice(parts.indexOf(b), 1);
+  parts[parts.indexOf(a)] = {
+    ...a,
+    ...box,
+    node: { ...n, bounds: { from, to }, inflate: 0 },
+  };
+  return true;
+};
+
+const reduceActor = (
+  parts: Region[],
+  pinned: Set<string>,
+  budget: number,
+  worlds: ReadonlyMap<string, Mat4>,
+) => {
+  const legs = new Map<string, Region>();
+  for (const p of parts) {
+    if (p.joint.limb === 'leg' && p.min[1] < (legs.get(p.limb!)?.min[1] ?? Infinity))
+      legs.set(p.limb!, p);
+  }
+  for (const leg of legs.values()) pinned.add(leg.node.id);
+  const top = [...parts].sort((a, b) => b.max[1] - a.max[1] || area(b) - area(a))[0];
+  if (top) pinned.add(top.node.id);
+  const importance = (p: Region) => area(p) * (p.joint.limb ? 2 : 1);
+  parts.sort((a, b) => importance(a) - importance(b));
+  while (parts.reduce((sum, p) => sum + p.tris, 0) > budget) {
+    const i = parts.findIndex((p) => !pinned.has(p.node.id) && !separates(parts, p));
+    if (i >= 0) parts.splice(i, 1);
+    else if (!compactLeg(parts, worlds, pinned)) break;
+  }
+  return new Map(parts.map((p) => [p.node.id, p.node]));
+};
+
 /** Reserve the surfaces addressed by paint tracks before spending the remaining triangle budget. */
-const texturedParts = (document: ProjectDocument, analysis: ModelBoundsAnalysis) => {
+const texturedParts = (
+  document: ProjectDocument,
+  analysis: ModelBoundsAnalysis,
+  protectedBones: Set<string>,
+) => {
   const owners = new Set<string>();
-  const joints = new Set<string>();
   for (const node of Object.values(document.scene.nodes)) {
     if (node.kind !== 'locator' || !node.patch) continue;
-    if (node.parentId) joints.add(node.parentId);
     // Patch slots append the stamp ID and, for a second layer, its namespace to the part ID.
     const { slot, second } = node.patch;
     owners.add(
@@ -172,39 +318,45 @@ const texturedParts = (document: ProjectDocument, analysis: ModelBoundsAnalysis)
         .join('/'),
     );
   }
-  if (!owners.size) return selectCubes(analysis);
-  const parts = new Map(analysis.parts);
-  // Decorative relief on a painted joint must not raise the small-part cutoff for the rest
-  // of the model. It still competes for triangles at its actual size.
-  let totalPartVolume = analysis.totalPartVolume;
-  for (const { id, volume } of parts.values()) {
-    const node = document.scene.nodes[id]!;
-    if (node.parentId && joints.has(node.parentId) && !contributesToHitZone(node))
-      totalPartVolume -= volume;
-  }
+  const regions = actorRegions(document, analysis);
   let budget = analysis.lod0TriCount * LOD1_TRIS;
+  if (regions) {
+    const selected = reduceActor(regions, owners, budget, analysis.worlds);
+    for (const p of regions) if (p.limb) protectedBones.add(p.joint.id);
+    return selected;
+  }
+  const parts = new Map(analysis.parts);
   for (const id of owners) {
     budget -= parts.get(id)?.triCount ?? 0;
     parts.delete(id);
   }
-  return new Set([...owners, ...selectCubes({ ...analysis, parts, totalPartVolume }, budget)]);
+  return new Map(
+    [...owners, ...retainedDetails({ ...analysis, parts }, budget)].map((id) => [
+      id,
+      document.scene.nodes[id]!,
+    ]),
+  );
 };
 
 /** Produces a simplified LOD1 ProjectDocument by pruning small parts and flattening leaf bones. */
 export const buildModelLod1Document = (document: ProjectDocument): ProjectDocument => {
   const vis = effectivelyVisibleSceneNodeIds(document);
   const analysis = computeModelBoundsAndPartSizes(document);
-  const kept = texturedParts(document, analysis);
   const protectedBones = collectProtectedBones(document);
+  const selected = texturedParts(document, analysis, protectedBones);
+  const kept = new Set(selected.keys());
   const flat = pickFlatBones(document.scene.nodes, vis, kept, analysis, protectedBones);
   const nodes: Record<string, SceneNode> = {};
   for (const node of Object.values(document.scene.nodes)) {
-    const out = vis.has(node.id) ? remapNode(node, kept, flat) : null;
+    const out = vis.has(node.id) ? remapNode(selected.get(node.id) ?? node, kept, flat) : null;
     if (out) nodes[node.id] = out;
   }
   return {
     ...document,
-    scene: { roots: document.scene.roots.filter((id) => Boolean(nodes[id])), nodes },
+    scene: {
+      roots: document.scene.roots.filter((id) => Boolean(nodes[id])),
+      nodes,
+    },
     textures: collectLodTextures(document, nodes),
     animations: filterLodAnims(document, nodes),
   };
@@ -263,12 +415,165 @@ const appendLod2Prims = (ctx: Lod2Ctx, node: LodPartNode, world: Mat4): void => 
   }
 };
 
-const walkLod2 = (ctx: Lod2Ctx, node: SceneNode): void => {
-  if (isLodPart(node) && ctx.kept.has(node.id)) {
-    appendLod2Prims(ctx, node, ctx.worlds.get(node.id)!);
-    ctx.partCount += 1;
+const regionColor = (ctx: Lod2Ctx, parts: Region[]): Vec3 => {
+  let sum: Vec3 = [0, 0, 0],
+    total = 0;
+  for (const { node } of parts) {
+    const world = ctx.worlds.get(node.id)!;
+    const { prims, rgbs } = lod2PartPrims(ctx, node);
+    for (const [index, prim] of prims.entries()) {
+      const vertex = (i: number) => {
+        const j = 3 * prim.indices[i]!;
+        return transformPointMat4(world, [
+          prim.positions[j]!,
+          prim.positions[j + 1]!,
+          prim.positions[j + 2]!,
+        ]);
+      };
+      for (let i = 0; i < prim.indices.length; i += 3) {
+        const a = vertex(i);
+        const weight = length3(cross3(sub3(vertex(i + 1), a), sub3(vertex(i + 2), a)));
+        total += weight;
+        sum = add3(sum, scale3(rgbs[index]!, weight));
+      }
+    }
   }
-  for (const ch of ctx.kids.get(node.id) ?? []) walkLod2(ctx, ch);
+  return scale3(sum, total ? 1 / total : 0);
+};
+
+const boxFaces = (ctx: Lod2Ctx, box: ModelAabb, color: Vec3, omit: CubeFaceDirection[] = []) => {
+  for (const face of CUBE_FACE_DIRECTIONS) {
+    if (omit.includes(face)) continue;
+    const start = ctx.positions.length / 3;
+    for (const v of cubeFaceCorners(face, box.min, box.max)) {
+      ctx.positions.push(...v);
+      ctx.normals.push(...CUBE_FACE_FRAMES[face].normal);
+      ctx.colors.push(...color);
+    }
+    ctx.indices.push(start, start + 1, start + 2, start, start + 2, start + 3);
+  }
+};
+
+const span = (box: ModelAabb, axis: 0 | 1 | 2, lo: number, hi: number): ModelAabb => {
+  const min: [number, number, number] = [...box.min],
+    max: [number, number, number] = [...box.max];
+  min[axis] = lo;
+  max[axis] = hi;
+  return { min, max };
+};
+
+const appendQuadruped = (ctx: Lod2Ctx, legs: Region[][], body: Region[], head: Region[]) => {
+  const chest = envelope(body),
+    skull = envelope(head);
+  const [depth, sign] = projectCardinalBasis(ctx.doc.settings.forward).forward;
+  const lateral = depth === 0 ? 2 : 0;
+  const feet = legs.map(envelope);
+  const all = envelope([chest, ...feet]);
+  const brow =
+    head.filter((p) => p.joint.role === 'head').sort((a, b) => area(b) - area(a))[0] ?? skull;
+  const front =
+    sign === 1
+      ? Math.max(brow.max[depth], all.max[depth])
+      : Math.min(brow.min[depth], all.min[depth]);
+  const back = sign === 1 ? all.min[depth] : all.max[depth];
+  const step = sign === 1 ? brow.min[depth] : brow.max[depth];
+  const base = span(chest, lateral, all.min[lateral], all.max[lateral]);
+  const trunk = span(base, depth, Math.min(front, back), Math.max(front, back));
+  const upper = span(
+    span(trunk, 1, chest.max[1], skull.max[1]),
+    depth,
+    Math.min(front, step),
+    Math.max(front, step),
+  );
+  const color = regionColor(ctx, body);
+  const facing = ctx.doc.settings.forward;
+  // Four legs terminate inside the belly. The shared front of the two
+  // steps is a single quad: 4 x 10 + 20 triangles for the closed union.
+  for (const [i, foot] of feet.entries()) {
+    const leg = span(foot, 1, foot.min[1], chest.min[1]);
+    boxFaces(ctx, leg, regionColor(ctx, legs[i]!), ['up']);
+  }
+  boxFaces(ctx, trunk, color, ['up', facing]);
+  boxFaces(ctx, upper, regionColor(ctx, head), ['down', facing]);
+  const roof = span(trunk, depth, Math.min(back, step), Math.max(back, step));
+  for (const [face, box] of [
+    ['up', roof],
+    [facing, envelope([trunk, upper])],
+  ] as const) {
+    boxFaces(
+      ctx,
+      box,
+      color,
+      CUBE_FACE_DIRECTIONS.filter((d) => d !== face),
+    );
+  }
+};
+
+const connectedGroups = (parts: Region[]) => {
+  const groups: Region[][] = [];
+  const remaining = new Set(parts);
+  for (const start of remaining) {
+    remaining.delete(start);
+    const group = [start];
+    for (const p of group)
+      for (const q of remaining)
+        if (touches(p, q)) {
+          group.push(q);
+          remaining.delete(q);
+        }
+    groups.push(group);
+  }
+  return groups;
+};
+
+const appendActor = (ctx: Lod2Ctx, parts: Region[], budget: number) => {
+  const legs = new Map<string, Region[]>();
+  const body: Region[] = [],
+    head: Region[] = [],
+    arms: Region[] = [];
+  for (const p of parts) {
+    const { role, limb } = p.joint;
+    if (limb === 'leg') {
+      const list = legs.get(p.limb!) ?? [];
+      list.push(p);
+      legs.set(p.limb!, list);
+    } else if (limb === 'arm') arms.push(p);
+    else if (role === 'head' || role === 'digit' || role === 'neck') head.push(p);
+    else if (role === 'spine' || role === 'chest' || role === 'hips') body.push(p);
+  }
+  const feet = [...legs.values()];
+  if (
+    feet.length === 4 &&
+    body.length &&
+    head.length &&
+    budget >= LOD2_MAX_TRIS &&
+    envelope(head).max[1] > envelope(body).max[1] &&
+    feet.every((group) => touches(envelope(group), envelope(body)))
+  ) {
+    appendQuadruped(ctx, feet, body, head);
+    return;
+  }
+  const groups = [...feet, [...body, ...arms], head].filter((g) => g.length);
+  if (!groups.length) groups.push(parts);
+  const lateral = projectCardinalBasis(ctx.doc.settings.forward).right[0];
+  const capacity = Math.floor(budget / 12);
+  // Preserve disconnected islands within a region. Only coalesce boxes
+  // across a real contact when the relative budget demands it.
+  const boxes = groups.flatMap(connectedGroups);
+  while (boxes.length > capacity) {
+    const last = boxes.pop()!;
+    const neighbour = boxes.find((group) => last.some((p) => group.some((q) => touches(p, q))));
+    neighbour?.push(...last);
+  }
+  for (const group of boxes) {
+    let box = envelope(group);
+    if (group.every((p) => p.joint.limb === 'leg')) {
+      // The cuff may overhang the sole. Do not close the gap between the feet.
+      const support = envelope(group.filter((p) => p.min[1] === box.min[1]));
+      box = span(box, lateral, support.min[lateral], support.max[lateral]);
+    }
+    boxFaces(ctx, box, regionColor(ctx, group));
+  }
 };
 
 const retainedPartsDocument = (
@@ -283,18 +588,17 @@ const retainedPartsDocument = (
 
 /** Builds a baked vertex-colored LOD2 silhouette mesh for a ProjectDocument. */
 export const buildModelLod2Mesh = (document: ProjectDocument): ModelLod2Mesh => {
-  const vis = effectivelyVisibleSceneNodeIds(document);
   const a = computeModelBoundsAndPartSizes(document);
-  const kept = selectCubes(a, Math.min(a.lod0TriCount * LOD1_TRIS, LOD2_MAX_TRIS), true);
+  const regions = actorRegions(document, a);
+  const budget = Math.min(a.lod0TriCount * LOD1_TRIS, LOD2_MAX_TRIS);
+  const kept = regions ? new Set(regions.map((p) => p.node.id)) : retainedDetails(a, budget, true);
   // Occlusion runs on the retained part set: a face hidden only by a pruned part stays.
   const opts = lodGeometryOptions(
     compileOpaqueCubeFaceOcclusion(retainedPartsDocument(document, kept)),
   );
   const ctx: Lod2Ctx = {
     doc: document,
-    kids: childrenOf(document, vis),
-    worlds: modelRestFrames(document, vis).worlds,
-    kept,
+    worlds: a.worlds,
     opts,
     rasters: new Map(),
     colorsCache: new Map(),
@@ -302,16 +606,18 @@ export const buildModelLod2Mesh = (document: ProjectDocument): ModelLod2Mesh => 
     normals: [],
     colors: [],
     indices: [],
-    partCount: 0,
   };
-  for (const rid of document.scene.roots)
-    if (document.scene.nodes[rid] && vis.has(rid)) walkLod2(ctx, document.scene.nodes[rid]!);
+  if (regions) appendActor(ctx, regions, budget);
+  else
+    for (const id of a.parts.keys()) {
+      const node = document.scene.nodes[id]!;
+      if (kept.has(id) && isLodPart(node)) appendLod2Prims(ctx, node, a.worlds.get(id)!);
+    }
   return {
     positions: ctx.positions,
     normals: ctx.normals,
     colors: ctx.colors,
     indices: ctx.indices,
-    partCount: ctx.partCount,
     sphere: a.sphere,
   };
 };
