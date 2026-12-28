@@ -78,6 +78,13 @@ const reduceGround = (cells: readonly Cell[], out: Columns, at: number): number 
   const { pick, wet, flags } = groundOf(cells);
   const ground = median(pick.map((cell) => cell.from.ground[cell.at]!));
   out.ground[at] = ground;
+  // Preserve the selected child's entire vertical profile. Reducing its individual
+  // endpoints independently can invert a thin shelf or fill the gap below it.
+  if (cells[0]!.from.solids.length) {
+    const profile = pick.find((c) => c.from.ground[c.at] === ground)!;
+    const spans = profile.from.solids[profile.at];
+    if (spans) out.solids[at] = spans;
+  }
   // Keep the winning surface and its whole wall together, including authored facings.
   const surface = mostCommon(pick.map((cell) => cell.from.surface[cell.at]!));
   const chosen = pick.find((cell) => cell.from.surface[cell.at] === surface)!;

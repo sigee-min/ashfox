@@ -1,11 +1,61 @@
 /**
- * Column records of a square and what placements put into them. A column is solid from the floor
- * of the world up to its ground, and may hold spans over it.
+ * Terrain spans and the independent cover contributed by placements.
  */
 import { LIGHT_SOLID, lightFace } from '../../../../../lighting/voxelLight';
 import { combine, FULL, NO_SPANS } from './spans';
 import { COLUMN_FLAG, LIP_TICKS, NO_WATER } from './types';
-import type { Columns, Light, Placement, Solid } from './types';
+import { surfaceRuns, type Run } from '../../../../../compiler/world/regional/volume';
+import type { Columns, PackedColumns, Light, Placement, Solid } from './types';
+
+/** Shared with the walk and the parent, which can read the same child concurrently.
+ * Records are [column, run count, low, high, ...]. Ordinary profiles take no space. */
+export function packColumns({ solids, ...columns }: Columns, floor: number): PackedColumns {
+  const rows: number[] = [];
+  for (let at = 0; at < solids.length; at++) {
+    const spans = solids[at];
+    if (!spans) continue;
+    if (spans.length === 1 && spans[0]!.low === floor && spans[0]!.high === columns.ground[at])
+      continue;
+    if (!spans.length && columns.ground[at] === floor) continue;
+    rows.push(at, spans.length);
+    for (const r of spans) rows.push(r.low, r.high);
+  }
+  if (!rows.length) return columns;
+  // Hosts without shared memory build locally.
+  const BufferType = globalThis.SharedArrayBuffer ?? ArrayBuffer;
+  const profiles = new Int32Array(new BufferType(rows.length * Int32Array.BYTES_PER_ELEMENT));
+  profiles.set(rows);
+  return { ...columns, profiles };
+}
+
+export function eachProfile(
+  { profiles }: PackedColumns,
+  visit: (column: number, spans: readonly Run[]) => void,
+) {
+  if (!profiles) return;
+  for (let i = 0; i < profiles.length;) {
+    const at = profiles[i++]!,
+      count = profiles[i++]!;
+    const spans: Run[] = [];
+    for (let j = 0; j < count; j++) spans.push({ low: profiles[i++]!, high: profiles[i++]! });
+    visit(at, spans);
+  }
+}
+
+export function fillProfiles(columns: Columns, floor: number) {
+  const surface = surfaceRuns(floor);
+  for (let i = 0; i < columns.ground.length; i++) columns.solids[i] ??= surface(columns.ground[i]!);
+  return columns;
+}
+
+export function expandColumns(packed: PackedColumns): Columns {
+  const solids: (readonly Run[])[] = [];
+  eachProfile(packed, (at, spans) => {
+    solids[at] = spans;
+  });
+  const { profiles, ...columns } = packed;
+  return { ...columns, solids };
+}
 
 /** A prop no higher than this, in ticks, does not count in the columns. */
 const COARSE_PROP_TICKS = 4;
@@ -16,6 +66,7 @@ export const createColumns = (side: number, pad: number): Columns => {
     side,
     pad,
     ground: new Int16Array(count),
+    solids: [],
     surface: new Uint8Array(count),
     surfaceId: new Uint8Array(count),
     soilId: new Uint8Array(count),
@@ -78,7 +129,10 @@ export const copyRun = (
   length: number,
 ): void => {
   for (const name of COLUMN_ARRAYS) to[name].set(from[name].subarray(at, at + length), toAt);
-  for (let step = 0; step < length; step += 1) to.spans[toAt + step] = from.spans[at + step]!;
+  for (let step = 0; step < length; step += 1) {
+    to.spans[toAt + step] = from.spans[at + step]!;
+    if (from.solids[at + step]) to.solids[toAt + step] = from.solids[at + step]!;
+  }
 };
 
 /** The tile without its padding. */
@@ -207,5 +261,12 @@ export const digBasement = (
     const z = wz - originZ;
     if (!holds(columns, x, z)) return;
     const at = columnAt(columns, x, z);
-    columns.ground[at] = Math.min(columns.ground[at]!, placement.y + 2 * layer);
+    const bottom = placement.y + 2 * layer;
+    columns.ground[at] = Math.min(columns.ground[at]!, bottom);
+    columns.solids[at] = columns.solids[at]!.flatMap(({ low, high }) => {
+      if (high <= bottom || low >= placement.y) return [{ low, high }];
+      const left = low < bottom ? [{ low, high: bottom }] : [];
+      if (high > placement.y) left.push({ low: placement.y, high });
+      return left;
+    });
   });

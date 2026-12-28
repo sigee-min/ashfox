@@ -37,14 +37,15 @@ const floodedSky = (cell: number, side: number, open: (at: number, y: number) =>
 };
 
 /** Sky access and rain cover at a corner, in blocks from the tile centre along X and Z. */
-const skySampler = (cell: number, { side, ground }: Columns, spans: readonly Stack[]) => {
+const skySampler = (cell: number, { side, solids }: Columns, spans: readonly Stack[]) => {
   const half = (side * cell) / 2;
   const known = new Map<number, number>();
   /** Ground fills whole block layers, as in the volume of a finest tile. */
-  const buried = (at: number, y: number): boolean => ground[at]! >> 1 > y;
+  const buried = (at: number, y: number): boolean =>
+    solids[at]!.some((r) => r.high >> 1 > y && r.low < 2 * y + 2);
   /** Whether nothing stands in the column at or above the block layer `y`. */
   const open = (at: number, y: number): boolean =>
-    !buried(at, y) && !spans[at]!.some(({ high }) => high > 2 * y);
+    !solids[at]!.some((r) => r.high >> 1 > y) && !spans[at]!.some(({ high }) => high > 2 * y);
   const flooded = floodedSky(cell, side, open);
   /** The sky of the cell of one block, or -1 where it is filled. Past the tile the sky is open. */
   const cellSky = (bx: number, y: number, bz: number): number => {
@@ -98,7 +99,13 @@ const bareBake: Bake = { corner: () => daylight, classOf: () => 1, append: appen
 export const reducedBake = (spec: MeshSpec, columns: Columns, lights: readonly Light[]): Bake => {
   if (
     lights.length === 0 &&
-    columns.spans.every((stack, at) => !stack.length && !(columns.flags[at]! & COLUMN_FLAG.empty))
+    columns.spans.every(
+      (stack, at) =>
+        !stack.length &&
+        columns.solids[at]!.length === 1 &&
+        columns.solids[at]![0]!.low === spec.floorTick &&
+        !(columns.flags[at]! & COLUMN_FLAG.empty),
+    )
   )
     return bareBake;
   const { cell, blockMeters, originX, originZ } = spec;
@@ -122,7 +129,8 @@ export const reducedBake = (spec: MeshSpec, columns: Columns, lights: readonly L
       const at = cz * side + cx;
       const height = light.y + 1 + dy * share;
       const filled = spans[at]!.some(({ low, high }) => height >= low && height < high);
-      if (height < columns.ground[at]! || filled) return false;
+      if (columns.solids[at]!.some((r) => r.low <= height && height < r.high) || filled)
+        return false;
     }
     return true;
   };

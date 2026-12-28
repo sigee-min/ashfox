@@ -1758,7 +1758,12 @@ function checkBrickPacks(d: RegionalVoxelDirectory) {
       fail('invalid brick pack');
     let end = 0;
     for (const { offset, length, sha256 } of ranges) {
-      if (offset !== end || !isWireWhole(length, 1) || !/^sha256:[a-f0-9]{64}$/.test(sha256))
+      if (
+        offset !== end ||
+        !isWireWhole(length, 1) ||
+        length > file.bytes - end ||
+        !/^sha256:[a-f0-9]{64}$/.test(sha256)
+      )
         fail('invalid brick range');
       end += length;
       count++;
@@ -1770,7 +1775,7 @@ function checkBrickPacks(d: RegionalVoxelDirectory) {
     if (
       typeof solid !== 'boolean' ||
       at.length !== 3 ||
-      at.some((n) => (n | 0) !== n) ||
+      at.some((n) => (n | 0) !== n || n < -0x8000000 || n >= 0x8000000) ||
       seen.has(at.join()) ||
       [palette, grid, light].some((i) => !isWireWhole(i, 0) || i >= count)
     )
@@ -1875,14 +1880,29 @@ export const checkRegionalSections = (
     const place = order.indexOf(name);
     if (place <= last) fail(`${tile.pack.path} has its ${name} section out of order`);
     last = place;
-    if (offset !== end || !length) fail(`${tile.pack.path} has a broken ${name} section`);
+    if (
+      offset !== end ||
+      !Number.isSafeInteger(length) ||
+      length <= 0 ||
+      length > tile.pack.bytes - end
+    )
+      fail(`${tile.pack.path} has a broken ${name} section`);
     end += length;
   }
   if (end !== tile.pack.bytes) fail(`${tile.pack.path} holds bytes that no section names`);
   const inside =
     tile.level === 0 && tile.x >= minTx && tile.x < maxTx && tile.z >= minTz && tile.z < maxTz;
   if (inside !== !!tile.voxels) fail('invalid voxel directory ownership');
-  const needed: string[] = [...REGIONAL_SECTIONS[inside ? 'finest' : 'parent']];
+  // An authenticated empty leaf has no lighting payload to fetch.
+  const dark =
+    inside &&
+    !tile.voxels!.bricks.length &&
+    !tile.placements &&
+    !tile.sections.gi &&
+    !tile.sections.ray;
+  const needed: string[] = REGIONAL_SECTIONS[inside ? 'finest' : 'parent'].filter(
+    (name) => !dark || (name !== 'gi' && name !== 'ray'),
+  );
   if (tile.placements > 0) needed.push('placements');
   const missing = needed.find((name) => !tile.sections[name]);
   if (missing) fail(`${tile.pack.path} lacks its ${missing} section`);

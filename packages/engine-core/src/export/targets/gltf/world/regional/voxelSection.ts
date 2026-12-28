@@ -150,6 +150,8 @@ export function voxelSection(place: string) {
     return at;
   }
   function cellsAt(x: number, y: number, z: number) {
+    if ((x | 0) !== x || (y | 0) !== y || (z | 0) !== z)
+      throw new RangeError(`${place} cell exceeds signed coordinates`);
     const at: Point = [x >> 4, y >> 4, z >> 4];
     const key = at.join();
     let grid = grids.get(key);
@@ -164,6 +166,8 @@ export function voxelSection(place: string) {
     cellsAt(x, y, z)[index(x, y, z)] = state;
   }
   function column(x: number, z: number, y: number, end: number, stateAt: (y: number) => CellState) {
+    if (!Number.isSafeInteger(end) || end > 2147483648 || end <= y)
+      throw new RangeError(`${place} invalid column bounds`);
     while (y < end) {
       const cells = cellsAt(x, y, z);
       const stop = Math.min(end, y + 16 - (y & 15));

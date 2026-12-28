@@ -73,6 +73,7 @@ interface Range {
 interface Band extends Range {
   readonly top?: number;
   readonly layer: number;
+  readonly deck?: boolean;
 }
 
 /** The upright spans of one side of a column, as keys of its line. */
@@ -105,27 +106,29 @@ const coverOf = (columns: Columns, at: number): Range | null => {
 
 /** The upright surface of a column from the floor up: rock, soil and lip, then what covers it. */
 const bandsOf = (mesh: TileMesh, columns: Columns, at: number, steps: boolean): Band[] => {
-  const { floorTick, soilDepthTicks, cell } = mesh.spec;
-  const ground = columns.ground[at]!;
-  const lip = ground - LIP_TICKS * (steps ? cell : 1);
-  const soil = lip - soilDepthTicks;
-  const bands: Band[] = [
-    { low: floorTick, high: Math.min(ground, soil), layer: columns.rock[at]! },
-    { low: Math.max(floorTick, soil), high: lip, layer: columns.soil[at]! },
-    {
-      low: Math.max(floorTick, lip),
-      high: ground,
-      layer: steps ? columns.surface[at]! : columns.lip[at]!,
-      top: steps || Number.isInteger((ground * mesh.spec.blockMeters) / 2) ? undefined : ground,
-    },
-  ];
+  const { soilDepthTicks, cell } = mesh.spec;
+  const bands: Band[] = [];
+  for (const { low: floorTick, high: ground } of columns.solids[at]!) {
+    const lip = ground - LIP_TICKS * (steps ? cell : 1);
+    const soil = lip - soilDepthTicks;
+    bands.push(
+      { low: floorTick, high: Math.min(ground, soil), layer: columns.rock[at]! },
+      { low: Math.max(floorTick, soil), high: lip, layer: columns.soil[at]! },
+      {
+        low: Math.max(floorTick, lip),
+        high: ground,
+        layer: steps ? columns.surface[at]! : columns.lip[at]!,
+        top: steps || Number.isInteger((ground * mesh.spec.blockMeters) / 2) ? undefined : ground,
+      },
+    );
+  }
   const cover = coverOf(columns, at);
   if (cover) {
     // The upright side of a roof step is roof: one block of it for each block across the column.
     const eave = cover.high - 2 * cell;
     bands.push(
-      { low: cover.low, high: Math.min(cover.high, eave), layer: columns.wall[at]! },
-      { low: Math.max(cover.low, eave), high: cover.high, layer: columns.roof[at]! },
+      { low: cover.low, high: Math.min(cover.high, eave), deck: true, layer: columns.wall[at]! },
+      { low: Math.max(cover.low, eave), high: cover.high, deck: true, layer: columns.roof[at]! },
     );
   }
   return bands.filter(({ low, high }) => high > low);
@@ -147,10 +150,20 @@ const sideOf = (mesh: TileMesh, columns: Columns, x: number, z: number, side: Si
   if ((inside || contact) && !(columns.flags[next]! & COLUMN_FLAG.empty)) {
     const ground = columns.ground[next]!;
     // An interior neighbour hides the whole side of a lower, uncovered column.
-    if (inside && !columns.cover[at] && ground >= columns.ground[at]!) return hidden;
+    const here = columns.solids[at]!,
+      there = columns.solids[next]!;
+    if (
+      inside &&
+      !columns.cover[at] &&
+      here.length === 1 &&
+      there.length === 1 &&
+      here[0]!.low >= there[0]!.low &&
+      here[0]!.high <= there[0]!.high
+    )
+      return hidden;
     // Past the world there is only the floor, which no wall stands on.
     if (inside || ground > floorTick) foot = ground;
-    beside.push({ low: floorTick, high: ground });
+    beside.push(...there);
     const cover = coverOf(columns, next);
     if (cover) beside.push(cover);
   }
@@ -167,7 +180,7 @@ const sideOf = (mesh: TileMesh, columns: Columns, x: number, z: number, side: Si
     columns.ground[at]! - foot > 1;
   for (const band of bandsOf(mesh, columns, at, steps)) {
     const seen = uncovered(band, beside);
-    const target = contact && band.low >= columns.ground[at]! ? deck : shown;
+    const target = contact && band.deck ? deck : shown;
     for (const { low, high } of seen) {
       target.push(spanKey(low, high, band.layer, contact && low === foot, band.top));
     }

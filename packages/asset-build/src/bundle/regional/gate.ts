@@ -231,6 +231,7 @@ export const createWorldGate = (header: RegionalHeader, read: (path: string) => 
 /** The geometry check of one tile, small enough to hand to a worker. */
 export interface GroundTask {
   readonly kind: 'check-regional-ground';
+  readonly floor: number;
   /** The pack of the tile, never in parts. */
   readonly file: string;
   readonly tile: RegionalTileRecord;
@@ -246,7 +247,14 @@ export interface GroundReply {
 
 export type CheckGround = (tasks: readonly GroundTask[]) => Promise<readonly GroundReply[]>;
 
-export const runGroundTask = ({ kind, file, tile, side, built }: GroundTask): GroundReply => {
+export const runGroundTask = ({
+  kind,
+  file,
+  tile,
+  side,
+  built,
+  floor,
+}: GroundTask): GroundReply => {
   const pack = readFileSync(file);
   const cut = (section: string): Uint8Array | undefined => {
     const range = tile.sections[section];
@@ -260,7 +268,17 @@ export const runGroundTask = ({ kind, file, tile, side, built }: GroundTask): Gr
   };
   const walk = nav && height ? { nav, height, built: under } : undefined;
   const cell = 2 ** tile.level;
-  return { kind, result: checkRegionalGround({ mesh: cut('mesh')!, side, cell, walk }) };
+  return {
+    kind,
+    result: checkRegionalGround({
+      mesh: cut('mesh')!,
+      spatial: cut('spatial'),
+      owner: { x: tile.x, z: tile.z, level: tile.level, floor },
+      side,
+      cell,
+      walk,
+    }),
+  };
 };
 
 export const checkGroundHere: CheckGround = async (tasks) => {

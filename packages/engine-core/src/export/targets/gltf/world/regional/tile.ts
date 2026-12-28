@@ -6,7 +6,15 @@
  */
 import { blockReach } from '../../../../../lighting/voxelLight';
 import { bakeTile, type Bake } from './bake';
-import { columnAt, copyRun, coreOf, createColumns } from './columns';
+import {
+  columnAt,
+  copyRun,
+  coreOf,
+  createColumns,
+  packColumns,
+  expandColumns,
+  fillProfiles,
+} from './columns';
 import { digBasement, lightsOf, stampCover } from './columns';
 import { createTileMesh } from './faces';
 import type { MeshSpec, TileMesh } from './faces';
@@ -90,13 +98,11 @@ const buildLeaf = (
   );
   return {
     ...mesh,
-    columns: coreOf(stamped),
+    columns: packColumns(coreOf(stamped), context.floorTick),
     lights,
     errorTicks: 0,
     voxels: input.bare ? undefined : voxelTerrain(view, input, context, volume),
-    sidecars: input.bare
-      ? []
-      : [...buildSidecars(volume, input, context), spatialTerrain(view, context.floorTick)],
+    sidecars: input.bare ? [] : [...buildSidecars(volume, input, context), spatialTerrain(view)],
   };
 };
 
@@ -113,7 +119,8 @@ const buildParent = (
 ): BuiltTile => {
   const { level, x, z, children } = job;
   const cell = 2 ** level;
-  const { columns, drift } = reduceColumns(children.map((child) => child.columns));
+  const { columns, drift } = reduceColumns(children.map((child) => expandColumns(child.columns)));
+  fillProfiles(columns, context.floorTick);
   const side = columns.side;
   const [originX, originZ] = [x * side * cell, z * side * cell];
   const reach = blockReach(context.blockMeters);
@@ -140,8 +147,22 @@ const buildParent = (
     context,
   );
   const below = Math.max(...children.map((child) => child.errorTicks));
-  return { columns, lights, sidecars: [], errorTicks: Math.max(below + drift, 2 * cell), ...mesh };
+  return {
+    columns: packColumns(columns, context.floorTick),
+    lights,
+    sidecars: [],
+    errorTicks: Math.max(below + drift, 2 * cell),
+    ...mesh,
+  };
 };
 
 export const runRegionalJob = (job: RegionalJob, context: RegionalContext): BuiltTile =>
-  job.kind === 'leaf' ? buildLeaf(job.input, context) : buildParent(job, context);
+  job.kind === 'leaf'
+    ? buildLeaf(
+        {
+          ...job.input,
+          columns: fillProfiles(expandColumns(job.input.columns), context.floorTick),
+        },
+        context,
+      )
+    : buildParent(job, context);

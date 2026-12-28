@@ -201,6 +201,7 @@ std의 prop 둘은 그대로 다시 내보냅니다. `assets/module/shore.ashfox
 - `basin` landform은 땅을 낮추고 `ridge`는 높입니다.
   `retain_water = false`는 분지의 물을 빼 냅니다.
 - `top`은 지표입니다. 그 아래 `soil_depth`까지가 `soil`이고, 더 아래는 `rock`입니다.
+  `rock`을 생략하면 깊은 곳의 블록과 드러난 아랫면에 `soil`을 씁니다. `soil`을 생략하면 `top`을 씁니다.
 - `shore`는 물에서 `shore_width` 안의 땅이고, `bed`는 물 밑의 땅입니다.
 - `rock_slope`만큼 가파른 마른 땅은 `rock`입니다. `1`은 45도입니다.
 

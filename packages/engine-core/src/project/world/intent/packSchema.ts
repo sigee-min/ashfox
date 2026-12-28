@@ -152,7 +152,7 @@ export const WORLD_PACK_TABLE = deepFreeze({
       needs: ['soil_depth'],
     }),
     rock: groundRef('Surface of steep cells, and of the ground below soil_depth.', {
-      defaultText: 'top',
+      defaultText: 'soil',
       needs: ['rock_slope', 'soil_depth'],
     }),
     shore: groundRef('Surface of dry cells within shore_width of water.', {

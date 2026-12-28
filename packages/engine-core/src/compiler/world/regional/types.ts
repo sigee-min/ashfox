@@ -305,7 +305,7 @@ export type RegionalResult =
   | { readonly ok: false; readonly error: RegionalError };
 
 export interface RegionalTile {
-  readonly solids: readonly (readonly Run[])[];
+  readonly solids: readonly (readonly Run[] | undefined)[];
   readonly tile: SignedTile;
   readonly terrain: RegionGround;
   /** Terrain heights with the ground and the building contacts of the plan. */

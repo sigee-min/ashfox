@@ -1,5 +1,5 @@
 import { sha256Digest } from '../../../../../provenance/digest';
-import type { LocalVolume } from './volume';
+import { windowAt, type LocalVolume } from './volume';
 import { columnAt, groundBand, turned } from './columns';
 import type { Columns, LeafInput, Placement, RegionalContext } from './types';
 import { voxelSection, type CellState, type CellBox } from './voxelSection';
@@ -33,8 +33,17 @@ function terrainStates(section: ReturnType<typeof voxelSection>, context: Region
     return [material, 0, 0] as const;
   };
   const transmission = section.transmission(0);
-  return (low: number, high: number, bottom: number, upper: number, top: number, owner: number) => {
-    const key = low + 2 * high + 8 * (bottom + 256 * (upper + 256 * (top + 256 * owner)));
+  return (
+    low: number,
+    high: number,
+    bottom: number,
+    upper: number,
+    top: number,
+    owner: number,
+    underside: number,
+  ) => {
+    const key =
+      low + 2 * high + 8 * (bottom + 256 * (upper + 256 * (top + 256 * (owner + 256 * underside))));
     const seen = states.get(key);
     if (seen) return seen;
     const block = context.ground.ids[owner]!;
@@ -43,7 +52,14 @@ function terrainStates(section: ReturnType<typeof voxelSection>, context: Region
       return {
         low: [0, lo / 2, 0],
         high: [1, hi / 2, 1],
-        faces: [wall, wall, wall, face(top, block), wall, wall],
+        faces: [
+          wall,
+          wall,
+          lo === low && underside !== side ? face(underside, block) : wall,
+          face(top, block),
+          wall,
+          wall,
+        ],
       };
     };
     const boxes =
@@ -57,20 +73,24 @@ function terrainStates(section: ReturnType<typeof voxelSection>, context: Region
 
 function groundLight(volume: LocalVolume, { tx, tz, columns: { side } }: LeafInput) {
   return ([bx, by, bz]: readonly [number, number, number]) => {
-    const { size, pad, height, y0, sky, block, open } = volume;
-    const bottom = by * 32 - y0;
-    if (bottom + 32 <= 0) return new Uint8Array(2);
+    const bottom = by * 32;
+    if (!volume.length || bottom + 32 <= volume[0]!.y0) return new Uint8Array(2);
     const page = new DataView(new ArrayBuffer(16384));
     let uniform = true;
-    for (let i = 0; i < 8192; i++) {
-      const x = bx * 16 + (i & 15) - tx * side + pad;
-      const z = bz * 16 + ((i >> 4) & 15) - tz * side + pad;
-      const y = bottom + (i >> 8);
-      const at = (z * size + x) * height + y;
-      const value =
-        y < 0 ? 0 : y >= height ? 0x10ff : sky[at]! | (block[at]! << 8) | (open[at]! << 12);
-      page.setUint16(i * 2, value, true);
-      if (value !== page.getUint16(0, true)) uniform = false;
+    for (let y = 0; y < 32; y++) {
+      const tick = bottom + y;
+      const w = windowAt(volume, tick);
+      for (let j = 0; j < 256; j++) {
+        const x = bx * 16 + (j & 15) - tx * side;
+        const z = bz * 16 + (j >> 4) - tz * side;
+        let value = tick < volume[0]!.y0 ? 0 : 0x10ff;
+        if (w) {
+          const at = ((z + w.pad) * w.size + x + w.pad) * w.height + tick - w.y0;
+          value = w.sky[at]! | (w.block[at]! << 8) | (w.open[at]! << 12);
+        }
+        page.setUint16(2 * (256 * y + j), value, true);
+        if (value !== page.getUint16(0, true)) uniform = false;
+      }
     }
     return new Uint8Array(uniform ? page.buffer.slice(0, 2) : page.buffer);
   };
@@ -85,32 +105,40 @@ export function voxelTerrain(
 ) {
   const { tx, tz } = input;
   const { side } = view;
-  const { floorTick: floor, ground } = context;
+  const { ground } = context;
   const section = voxelSection(`tile ${tx},${tz}`);
   const state = terrainStates(section, context);
   const owners = { lip: view.surfaceId, soil: view.soilId, rock: view.rockId };
   for (let z = 0; z < side; z++)
     for (let x = 0; x < side; x++) {
       const i = columnAt(view, x, z);
-      const height = view.ground[i]!;
-      if (height <= floor) continue;
-      const band = (tick: number) => groundBand(height - tick, ground.soilDepthTicks);
-      section.column(
-        tx * side + x,
-        tz * side + z,
-        Math.floor(floor / 2),
-        Math.ceil(height / 2),
-        (y) => {
-          const low = Math.max(floor - 2 * y, 0),
-            high = Math.min(height - 2 * y, 2);
-          const topBand = band(2 * y + high - 1);
-          const bottom = view[band(2 * y + low)][i]!,
-            upper = view[topBand][i]!;
-          const owner = owners[topBand][i]!;
-          const top = 2 * y + high === height ? view.surface[i]! : upper;
-          return state(low, high, bottom, upper, top, owner);
-        },
-      );
+      for (const { low: floor, high: height } of view.solids[i]!) {
+        const band = (tick: number) => groundBand(height - tick, ground.soilDepthTicks);
+        section.column(
+          tx * side + x,
+          tz * side + z,
+          Math.floor(floor / 2),
+          Math.ceil(height / 2),
+          (y) => {
+            const low = Math.max(floor - 2 * y, 0),
+              high = Math.min(height - 2 * y, 2);
+            const topBand = band(2 * y + high - 1);
+            const bottom = view[band(2 * y + low)][i]!,
+              upper = view[topBand][i]!;
+            const owner = owners[topBand][i]!;
+            const top = 2 * y + high === height ? view.surface[i]! : upper;
+            return state(
+              low,
+              high,
+              bottom,
+              upper,
+              top,
+              owner,
+              2 * y + low === floor && floor !== context.floorTick ? view.rock[i]! : bottom,
+            );
+          },
+        );
+      }
     }
   const owned = new Set(input.owned);
   const placements = input.placements

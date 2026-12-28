@@ -20,7 +20,7 @@ const ROCK_BELOW = 4;
 /** Rows of the volume to a block: a row is one tick of the heights. */
 export const ROWS = 2;
 
-export interface LocalVolume {
+export interface LightWindow {
   /** Cells per side, padding included. */
   readonly size: number;
   readonly pad: number;
@@ -29,6 +29,7 @@ export interface LocalVolume {
   readonly height: number;
   /** By `(z * size + x) * height + y`; 0 is air. */
   readonly codes: Uint16Array;
+  readonly base: Uint8Array;
   readonly flags: Uint8Array;
   /** The faces of each cell that stop block light. */
   readonly closed: Uint8Array;
@@ -38,30 +39,52 @@ export interface LocalVolume {
   readonly open: Uint8Array;
 }
 
-/** The vertical extent of everything in a leaf, in rows. */
-const extentOf = (input: LeafInput, context: RegionalContext) => {
-  const { columns, placements } = input;
-  let low = Infinity;
-  let high = -Infinity;
-  for (let at = 0; at < columns.ground.length; at += 1) {
-    const ground = columns.ground[at]!;
-    if (ground <= context.floorTick) continue;
-    low = Math.min(low, ground);
-    high = Math.max(high, ground, columns.water[at]!, columns.cover[at]! ? columns.top[at]! : 0);
+export type LocalVolume = readonly LightWindow[];
+
+/** Closed surfaces need a bounded light halo. Coalesce touching windows, leaving
+ * no samples between the halo of a roof and a distant floor. */
+function windowsOf({ columns, placements }: LeafInput, context: RegionalContext) {
+  const intervals = new Map<number, number>();
+  function include(low: number, high: number) {
+    const start = ROWS * (Math.floor(low / ROWS) - ROCK_BELOW);
+    const end = ROWS * (Math.ceil(high / ROWS) + AIR_ABOVE);
+    intervals.set(start, Math.max(intervals.get(start) ?? -Infinity, end));
   }
-  let top = high;
+  for (let at = 0; at < columns.solids.length; at++) {
+    for (const { low, high } of columns.solids[at]!) {
+      include(
+        low === context.floorTick ? high : low,
+        low === context.floorTick ? Math.max(high, 0) : high,
+      );
+    }
+    if (columns.water[at]! > columns.ground[at]!) include(columns.ground[at]!, columns.water[at]!);
+    if (columns.cover[at]) include(columns.base[at]!, columns.top[at]!);
+  }
   for (const placement of placements) {
     const solid = context.solids.get(placement.packId)!;
     const base = placement.y + ROWS * solid.originY;
-    low = Math.min(low, base);
-    top = Math.max(top, base + ROWS * solid.size[1]);
+    include(base, base + ROWS * solid.size[1]);
   }
-  const y0 = ROWS * (Math.floor(low / ROWS) - ROCK_BELOW);
-  return { y0, height: ROWS * (Math.ceil(top / ROWS) + AIR_ABOVE) - y0 };
-};
+  const windows: { y0: number; height: number }[] = [];
+  for (const [y0, end] of [...intervals].sort(([a], [b]) => a - b)) {
+    const last = windows.at(-1);
+    if (last && y0 <= last.y0 + last.height + ROWS * 16)
+      last.height = Math.max(last.height, end - last.y0);
+    else windows.push({ y0, height: end - y0 });
+  }
+  return windows;
+}
+
+export function windowAt(volume: LocalVolume, tick: number) {
+  for (const w of volume) {
+    if (tick < w.y0) break;
+    if (tick < w.y0 + w.height) return w;
+  }
+  return undefined;
+}
 
 interface Cells {
-  readonly volume: LocalVolume;
+  readonly volume: LightWindow;
   readonly originX: number;
   readonly originZ: number;
 }
@@ -74,12 +97,14 @@ const fillTerrain = ({ volume }: Cells, input: LeafInput, context: RegionalConte
   for (let z = -pad; z < size - pad; z += 1) {
     for (let x = -pad; x < size - pad; x += 1) {
       const at = columnAt(columns, x, z);
-      const ground = columns.ground[at]!;
       const base = ((z + pad) * size + x + pad) * height;
-      for (let y = 0; y < Math.min(height, ground - y0); y += 1) {
-        const band = groundBand(ground - y0 - y, soilDepthTicks);
-        codes[base + y] = 1 + columns[band === 'lip' ? 'surface' : band][at]!;
-        closed[base + y] = LIGHT_SOLID;
+      for (const { low, high } of columns.solids[at]!) {
+        if (low === context.floorTick) volume.base[at] = 1;
+        for (let y = Math.max(0, low - y0); y < Math.min(height, high - y0); y += 1) {
+          const band = groundBand(high - y0 - y, soilDepthTicks);
+          codes[base + y] = 1 + columns[band === 'lip' ? 'surface' : band][at]!;
+          closed[base + y] = LIGHT_SOLID;
+        }
       }
       if (!(columns.flags[at]! & COLUMN_FLAG.bridge)) continue;
       const deck = columns.top[at]! - ROWS - y0;
@@ -102,9 +127,9 @@ const fillPlacement = (cells: Cells, placement: Placement, solid: Solid): void =
     const [x, z] = [wx - originX + pad, wz - originZ + pad];
     const at = (z * size + x) * height;
     const ground = placement.y - y0;
-    if (!inside(x, z)) return;
-    codes.fill(0, at + Math.max(0, ground + ROWS * layer), at + ground);
-    closed.fill(0, at + Math.max(0, ground + ROWS * layer), at + ground);
+    if (!inside(x, z) || ground <= 0 || ground + ROWS * layer >= height) return;
+    codes.fill(0, at + Math.max(0, ground + ROWS * layer), at + Math.min(ground, height));
+    closed.fill(0, at + Math.max(0, ground + ROWS * layer), at + Math.min(ground, height));
   });
   for (let index = 0; index < solid.voxels.length; index += 1) {
     const state = solid.voxels[index]!;
@@ -126,7 +151,7 @@ const fillPlacement = (cells: Cells, placement: Placement, solid: Solid): void =
 };
 
 /** Open cells see all of the sky; it floods sideways under what covers the rest. */
-const seeSky = (volume: LocalVolume, columns: Columns): void => {
+const seeSky = (volume: LightWindow, columns: Columns, blocked: Uint8Array): void => {
   const { size, pad, height, y0, codes, flags, sky, open } = volume;
   // Light only has to travel under what covers: the flood is shut out of open cells too, and
   // starts at those of them that are beside covered ones.
@@ -140,6 +165,8 @@ const seeSky = (volume: LocalVolume, columns: Columns): void => {
       shut[at] = 1;
       top = y;
     }
+    top = Math.max(top, blocked[column]! * height - 1);
+    blocked[column] = Number(top >= 0);
     tops[column] = top;
     open.fill(1, column * height + top + 1, (column + 1) * height);
     shut.fill(1, column * height + top + 1, (column + 1) * height);
@@ -167,7 +194,7 @@ const seeSky = (volume: LocalVolume, columns: Columns): void => {
   }
 };
 
-const blockLight = (volume: LocalVolume, blockMeters: number): void => {
+const blockLight = (volume: LightWindow, blockMeters: number): void => {
   const { size, height, codes, flags, closed } = volume;
   const seeds: number[] = [];
   for (let at = 0; at < codes.length; at += 1) {
@@ -177,16 +204,33 @@ const blockLight = (volume: LocalVolume, blockMeters: number): void => {
 };
 
 export const buildVolume = (input: LeafInput, context: RegionalContext): LocalVolume => {
+  const size = input.columns.side + 2 * input.columns.pad;
+  const blocked = new Uint8Array(size * size);
+  return windowsOf(input, context)
+    .reverse()
+    .map(({ y0, height }) => buildWindow(input, context, y0, height, blocked))
+    .reverse();
+};
+
+function buildWindow(
+  input: LeafInput,
+  context: RegionalContext,
+  y0: number,
+  height: number,
+  blocked: Uint8Array,
+): LightWindow {
   const { side, pad } = input.columns;
   const size = side + 2 * pad;
-  const { y0, height } = extentOf(input, context);
   const count = size * size * height;
-  const volume: LocalVolume = {
+  if (!Number.isSafeInteger(count) || count > 0x7fff_ffff / 6)
+    throw new RangeError('Terrain lighting window exceeds addressable bytes');
+  const volume: LightWindow = {
     size,
     pad,
     y0,
     height,
     codes: new Uint16Array(count),
+    base: new Uint8Array(size * size),
     flags: context.cells.flags,
     closed: new Uint8Array(count),
     block: new Uint8Array(count),
@@ -198,13 +242,15 @@ export const buildVolume = (input: LeafInput, context: RegionalContext): LocalVo
   for (const placement of input.placements) {
     fillPlacement(cells, placement, context.solids.get(placement.packId)!);
   }
-  seeSky(volume, input.columns);
+  seeSky(volume, input.columns, blocked);
   blockLight(volume, context.blockMeters);
   return volume;
-};
+}
 
 /** The flags of the cell at column `(x, z)` of the tile and world tick `y`; 0 outside. */
-export const flagsAt = (volume: LocalVolume, x: number, y: number, z: number): number => {
+export const flagsAt = (windows: LocalVolume, x: number, y: number, z: number): number => {
+  const volume = windowAt(windows, y);
+  if (!volume) return 0;
   const { size, pad, height, y0, codes, flags } = volume;
   const layer = y - y0;
   if (layer < 0 || layer >= height) return 0;

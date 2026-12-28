@@ -78,8 +78,32 @@ function occupied(x: number, t: number, z: number, ops: readonly Operand[]) {
   return d * 64 >= 0.5;
 }
 
-export const surfaceRun = (low: number, high: number): readonly Run[] =>
-  low < high ? [{ low, high }] : [];
+function surfaceOperand(floor: number, top: number): Operand {
+  return {
+    op: 'union',
+    primitive: 'box',
+    low: floor,
+    high: top,
+    edge: Infinity,
+    salt: 0,
+    amplitude: 0,
+    period: 1,
+  };
+}
+
+/** Repeated surface elevations share one immutable profile through worker transfers. */
+export function surfaceRuns(low: number) {
+  const profiles = new Map<number, readonly Run[]>();
+  return (high: number) => {
+    let profile = profiles.get(high);
+    if (!profile) {
+      // This certified operand has no horizontal edges or noise. Its run is independent of x and z.
+      profile = evaluate(0, 0, [surfaceOperand(low, high)]);
+      profiles.set(high, profile);
+    }
+    return profile;
+  };
+}
 
 function evaluate(x: number, z: number, ops: readonly Operand[]): Run[] {
   const cuts = [...new Set(ops.flatMap((o) => [o.low, o.high]))].sort((a, b) => a - b);
@@ -113,18 +137,7 @@ type Box = ReturnType<typeof primitives.box.bounds> &
   Pick<Operand, 'op' | 'salt' | 'amplitude' | 'period'>;
 
 function column(boxes: readonly Box[], x: number, z: number, floor: number, top: number) {
-  const ops: Operand[] = [
-    {
-      op: 'union',
-      primitive: 'box',
-      low: floor,
-      high: top,
-      edge: Infinity,
-      salt: 0,
-      amplitude: 0,
-      period: 1,
-    },
-  ];
+  const ops = [surfaceOperand(floor, top)];
   for (const b of boxes) {
     const edge =
       4 * Math.min(x - b.minX + 0.5, b.maxX - x - 0.5, z - b.minZ + 0.5, b.maxZ - z - 0.5);
@@ -206,11 +219,13 @@ export function projectTerrain(field: TerrainField, side: number) {
   if (!field.tiles.size) return;
   return {
     floor: field.floor,
-    height(x: number, z: number) {
+    height(x: number, z: number, eyeTick?: number) {
       const tx = floorDiv(x, side),
         tz = floorDiv(z, side);
       const runs = field.tiles.get(`${tx},${tz}`)?.get((z - tz * side) * side + x - tx * side);
       if (!runs && !field.clipped) return;
+      if (eyeTick !== undefined)
+        return runs?.reduce((y, s) => (s.high <= eyeTick ? s.high : y), field.floor) ?? field.floor;
       return runs?.find((s) => s.low <= field.floor && s.high > field.floor)?.high ?? field.floor;
     },
   };

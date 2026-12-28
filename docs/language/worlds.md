@@ -294,6 +294,7 @@ Then `terrain ground { preset = shore.cove; size = (256m, 256m); }` uses its ter
 - A `basin` landform lowers the ground. A `ridge` raises it.
   `retain_water = false` lets a basin drain.
 - `top` is the ground. `soil` lies under it, down to `soil_depth`, and `rock` lies under that.
+  If you omit `rock`, deeper blocks and exposed undersides use `soil`. If you omit `soil`, it uses `top`.
 - `shore` is the ground within `shore_width` of water. `bed` is the ground under water.
 - Dry ground as steep as `rock_slope` is `rock`. `1` is 45 degrees.
 

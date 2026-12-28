@@ -346,9 +346,14 @@ const defaultValue = (
   span: SourceSpan,
 ) => {
   const spec = schema[name]!;
-  const text = spec.defaultText;
+  let text = spec.defaultText;
   if (text === undefined) return null;
-  if (Object.hasOwn(schema, text)) return fields[text]?.value;
+  // Reference defaults can themselves inherit a reference (rock → soil → top).
+  while (Object.hasOwn(schema, text)) {
+    if (fields[text]) return fields[text]!.value;
+    text = schema[text]!.defaultText;
+    if (text === undefined) return null;
+  }
   return parseValueText(text, name, spec, span, ctx.diags, ctx.fail);
 };
 
@@ -459,7 +464,7 @@ function resolveVolumes(
         high[0] > x + width ||
         low[2] < z ||
         high[2] > z + depth ||
-        low[1] + lift < -32768 ||
+        low[1] + lift < -32767 ||
         high[1] + lift > 32767
       )
         ctx.fail(

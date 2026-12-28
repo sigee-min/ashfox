@@ -234,6 +234,15 @@ const run = async (): Promise<void> => {
   const { surface, lawn } = content as Record<string, { ground?: wi.WorldGround; decoration?: {} }>;
   const roles = Object.values(surface!.ground!).map((ref) => ref.name.replace('Surface', ''));
   assert.equal(roles.join(), 'Moss,Moss,AlpineRock,BeachSand,lawn');
+  for (const soil of ['', 'soil = ground.DirtSurface;']) {
+    const source = kit('s').replace('rock = ground.AlpineRockSurface;', soil);
+    const entry = load('kit.ashfox', source).pack!.content.surface;
+    assert.ok(entry?.kind === 'terrain');
+    const { top, soil: below, rock } = entry.ground;
+    assert.equal(top.name, 'MossSurface');
+    assert.deepEqual(rock, below);
+    assert.equal(rock.name, soil ? 'DirtSurface' : top.name);
+  }
   const retained = [kit('s'), kit('s').replace('retain_water = false;', '')].map((text) => {
     const entry = load('kit.ashfox', text).pack!.content.surface;
     return (entry as { preset: wi.WorldTerrainPreset }).preset.landforms[0]!.retainWater;

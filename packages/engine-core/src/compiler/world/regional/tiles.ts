@@ -5,7 +5,7 @@
 import { floorDiv, region, type RegionGround, type SignedTile } from '../regions';
 import type { Bounds2 } from '../frontage';
 import { tileColumns, tileDecorations } from './columns';
-import { projectTerrain, surfaceRun } from './volume';
+import { projectTerrain } from './volume';
 import { NO_EDITS } from './terrain';
 import type { FlightGroup, RegionalPlan, RegionalTile, TileContent, ZonePlan } from './types';
 
@@ -61,13 +61,19 @@ export const indexTiles = (
 function gradedRuns(plan: RegionalPlan, terrain: RegionGround, heights: Int32Array) {
   const { tile } = terrain;
   const { floor, tiles, clipped } = plan.field;
+
   const rows = tiles.get(`${tile.tx},${tile.tz}`);
+  if (!rows && !clipped) return [];
   return Array.from(heights, (height, i) => {
     const runs = rows?.get(i);
-    if (!runs) return clipped ? [] : surfaceRun(floor, height);
+    if (!runs) return clipped ? [] : undefined;
     if (height === terrain.heights[i]) return runs;
     return runs.flatMap((r) =>
-      r.low <= floor && r.high > floor ? surfaceRun(r.low, height) : [r],
+      r.low <= floor && r.high > floor
+        ? height > r.low
+          ? [{ low: r.low, high: height }]
+          : []
+        : [r],
     );
   });
 }
@@ -126,7 +132,7 @@ export const regionalTile = (plan: RegionalPlan, tile: SignedTile): RegionalTile
 /** A tile of ground beyond the domain: its terrain and water, and nothing of the plan on it. */
 export const exteriorTile = (plan: RegionalPlan, ground: RegionGround): RegionalTile => ({
   tile: ground.tile,
-  solids: Array.from(ground.heights, (h) => surfaceRun(plan.field.floor, h)),
+  solids: [],
   terrain: ground,
   heights: ground.heights,
   columns: tileColumns(plan, ground, undefined),
