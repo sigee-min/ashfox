@@ -833,9 +833,36 @@ pub struct SpatialWorld {
     pending: BTreeMap<TileKey, Arc<()>>,
     voxels: Option<Arc<dyn SpatialVoxels>>,
     moving: Tree,
+    rotations: BTreeMap<Arc<str>, RigidVelocity>,
     overrides: HashSet<String>,
     seconds: f64,
 }
+
+/// One rigid root sampled in absolute world coordinates.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RigidVelocity {
+    /// Root translation in metres per second. Only this term affects linear sweeps.
+    pub linear: V,
+    /// World-space angular velocity in radians per second.
+    pub angular_velocity: V,
+    /// Absolute root position in metres, including for contacts on child frames.
+    pub pivot: V,
+}
+impl RigidVelocity {
+    /// World velocity in metres per second at the final absolute contact point.
+    pub fn velocity_at(self, point: V) -> V {
+        self.linear + self.angular_velocity.cross(point - self.pivot)
+    }
+}
+impl From<V> for RigidVelocity {
+    fn from(linear: V) -> Self {
+        Self {
+            linear,
+            ..Self::default()
+        }
+    }
+}
+
 impl SpatialWorld {
     /// Bind the immutable generation's cell reader before publishing the first leaf.
     pub fn bind_voxels(&mut self, source: Arc<dyn SpatialVoxels>) {
@@ -878,6 +905,7 @@ impl SpatialWorld {
             pending: BTreeMap::new(),
             voxels: None,
             moving: Tree::default(),
+            rotations: BTreeMap::new(),
             overrides: HashSet::new(),
             seconds: 0.,
         };
@@ -1042,6 +1070,7 @@ impl SpatialWorld {
     ) {
         let mut tree = Tree::default();
         self.overrides.clear();
+        self.rotations.clear();
         for e in items {
             self.overrides.insert(e.id.clone());
             tree.insert(e, self.scale, seconds, |key| velocity(&e.id, key));
@@ -1052,12 +1081,25 @@ impl SpatialWorld {
         self.seconds = seconds;
     }
     /// Update existing parts in place each simulation step. Supply the world transform and
-    /// linear velocity for each (placement, bone or hinge). Call `pose` on membership changes.
-    pub fn refit(&mut self, seconds: f64, sample: impl Fn(&str, Option<&str>) -> (Frame, V)) {
+    /// linear velocity per part or one rigid root velocity shared by all its parts.
+    /// Call `pose` on membership changes.
+    pub fn refit<M: Into<RigidVelocity>>(
+        &mut self,
+        seconds: f64,
+        sample: impl Fn(&str, Option<&str>) -> (Frame, M),
+    ) {
         let mut changed = self.seconds != seconds;
         self.seconds = seconds;
         for feature in &mut self.moving.features {
-            let (frame, velocity) = sample(&feature.hit.entity, feature.hit.frame.as_deref());
+            let entity = &feature.hit.entity;
+            let (frame, motion) = sample(entity, feature.hit.frame.as_deref());
+            let motion = motion.into();
+            let velocity = motion.linear;
+            if motion.angular_velocity != V::ZERO {
+                changed |= self.rotations.insert(entity.clone(), motion) != Some(motion);
+            } else if !self.rotations.is_empty() {
+                changed |= self.rotations.remove(entity).is_some();
+            }
             changed |= feature.frame.pos != frame.pos
                 || feature.frame.basis != frame.basis
                 || feature.hit.velocity != velocity;
@@ -1224,6 +1266,12 @@ impl SpatialWorld {
         allowance.remaining -= allowed - s.remaining;
         if matches!(status, Some("unknown") | None) {
             s.hits.clear();
+        } else if !self.rotations.is_empty() {
+            for hit in &mut s.hits {
+                if let Some(motion) = self.rotations.get(&hit.entity) {
+                    hit.velocity = motion.velocity_at(hit.point);
+                }
+            }
         }
         SpatialAnswer {
             revision: &self.revision,

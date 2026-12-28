@@ -495,7 +495,7 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     use foundation::regional::{TileKey, spatial::*};
     let v: serde_json::Value =
         serde_json::from_str(include_str!("../../spec/regionalVectors.json")).unwrap();
-    let (mut lane, credit) = SpatialWorld::new(
+    let (mut lane, mut credit) = SpatialWorld::new(
         serde_json::from_value(v["spatial"]["revision"].clone()).unwrap(),
         1.,
         64,
@@ -540,7 +540,52 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
             Frame::IDENTITY
         )])));
     }
+    let mut scratch = lane.scratch();
     w.insert_resource(lane);
+    let body = std::sync::Arc::new(active);
+    let mut q: SpatialQuery =
+        serde_json::from_value(v["spatial"]["cases"][3]["query"].clone()).unwrap();
+    q.layers = Some(vec![Layer::Model]);
+    let parent = w.spawn(Transform::default()).id();
+    let offset = Transform::from_xyz(-0.5, 0., -0.0625);
+    for spins in [&[0., 2., -2.][..], &[0., f64::NAN]] {
+        let root = w.spawn((ChildOf(parent), Transform::IDENTITY)).id();
+        let shell = w.spawn((ChildOf(root), offset)).id();
+        let mut sockets = AshfoxSocketMap::new();
+        sockets.insert(SocketId::new("shell").unwrap(), shell);
+        w.entity_mut(root).insert(sockets);
+        let platform = w.resource_mut::<IM>().adopt(k("platform"), root);
+        w.resource_mut::<IM>().command(&platform, Ready);
+        for &spin in spins {
+            let cell = i32::from(spin < 0.);
+            w.resource_mut::<OriginAnchor>().cell = GridCell(IVec3::X * cell);
+            w.get_mut::<Transform>(parent).unwrap().translation.x = 4. - 1024. * cell as f32;
+            let velocity = if cell == 0 { DVec3::X } else { DVec3::ZERO };
+            w.entity_mut(root).insert(EntityCollider {
+                body: body.clone(),
+                velocity,
+            });
+            if spin != 0. {
+                w.entity_mut(root).insert(ColliderSpin(DVec3::Y * spin));
+            }
+            step(w);
+            let world = w.resource::<SpatialWorld>();
+            for dx in [-0.25, 0., 0.25, 2f64.powi(-30)] {
+                q.origin = [4. + dx, 2., 0.];
+                let hits = world.query(&q, &mut scratch, &mut credit).hits;
+                if spin.is_nan() {
+                    assert!(hits.is_empty());
+                    continue;
+                }
+                let h = &hits[0];
+                assert_eq!((h.distance, h.fraction, h.normal), (1., 0.5, DVec3::Y));
+                assert_eq!(h.velocity, velocity - DVec3::Z * (dx * spin));
+            }
+        }
+        w.resource_mut::<IM>().command(&platform, Remove);
+        step(w);
+    }
+    w.despawn(parent);
     w.insert_resource(credit);
     let pack:ImpactMatrix=serde_json::from_str(r#"{"footsteps":{"action":"boot","water":"oak","seed":5,"intensity":0.7,"slack":8,"reach":0.06},"budgets":{},"bindings":[{"weapon":"boot","surface":"oak","bands":[{"speed":0,"sounds":null,"effect":null,"flash":null,"hitstopTicks":0,"shake":null}]}]}"#).unwrap();
     w.resource_mut::<Impacts>().matrix = w.resource_mut::<Assets<ImpactMatrix>>().add(pack);

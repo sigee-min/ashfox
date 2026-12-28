@@ -7,7 +7,7 @@ use crate::{
 };
 use bevy::{math::DVec3, prelude::*};
 mod collision;
-pub use collision::EntityCollider;
+pub use collision::{ColliderSpin, EntityCollider};
 
 /// Order shared by movement, animation, spatial queries and gameplay consumers.
 #[derive(SystemSet, Debug, Clone, Copy, Hash, PartialEq, Eq)]
