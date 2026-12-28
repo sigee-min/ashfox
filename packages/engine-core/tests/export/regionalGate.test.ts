@@ -19,7 +19,15 @@ import { exteriorOf } from '../../src/export/targets/gltf/world/regional/exterio
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { decodePrimitive, parseGlb, readAccessor } from '../support/glb';
 import { registerTest } from '../support/pending';
-import { BANDED, cube, poolOf, NEAR, deliveryWorld, ready } from '../support/regionaldelivery';
+import {
+  BANDED,
+  cube,
+  poolOf,
+  NEAR,
+  deliveryWorld,
+  placementsOf,
+  ready,
+} from '../support/regionaldelivery';
 
 /** Each hard limit of a finished regional world refuses bytes that pass it by (#3720). */
 type Edit = (bytes: Buffer) => Uint8Array;
@@ -86,6 +94,20 @@ const limits = async (published: string, root: string): Promise<void> => {
   const tile = 'tiles/0_0_0.pack';
   const placed = 'tiles/0_-2_-1.pack';
   const { mesh, height, nav, sub } = tiles.get(spec.regionalTileKey(0, 0, 0))!.sections;
+  const home = tiles.get(spec.regionalTileKey(0, -2, -1))!;
+  const entry = placementsOf(published, home).find((p) => p.id.startsWith('lot:'))!;
+  const side = header.tileBlocks;
+  const cell = Math.floor(entry.x - home.x * side) + side * Math.floor(entry.z - home.z * side);
+  const data = readFileSync(join(published, placed));
+  const section = (key: string) => {
+    const { offset, length } = home.sections[key]!;
+    return data.subarray(offset, offset + length);
+  };
+  assert.equal(section('nav')[cell >> 3]! & (1 << (cell % 8)), 0);
+  assert.equal(
+    readAsubSubData(section('sub'), (_, _flags, _sky, floor) => floor)?.byCell.get(cell)?.[0],
+    (entry.y / 2 - 2) * header.blockMeters,
+  );
   const higher = heights(() => 1);
   const pack = readFileSync(join(published, tile));
   const supports = readAsubSubData(
@@ -210,6 +232,18 @@ const limits = async (published: string, root: string): Promise<void> => {
         verifyGeneration(published, { generation: nameOf(published) }),
         /brick range/,
       );
+    } finally {
+      writeFileSync(index, read);
+    }
+  }
+  const file = header.archetypes.find((a) => a.id === 'kit.hall')!.fragments!.exterior[0]!.file;
+  for (const [invalid, error] of [
+    [{ ...file, bytes: file.bytes + 1 }, /holds .* bytes/],
+    [{ ...file, sha256: named(pack).sha256 }, /digest/],
+  ] as const) {
+    writeFileSync(index, read.replace(JSON.stringify(file), JSON.stringify(invalid)));
+    try {
+      await assert.rejects(verifyGeneration(published, { generation: nameOf(published) }), error);
     } finally {
       writeFileSync(index, read);
     }

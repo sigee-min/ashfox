@@ -156,7 +156,20 @@ export const verifyGeneration = async (
     refuse('the tiles do not add up to the roots');
   }
   if (checkGround) {
-    const tasks = grounds.map((ground) => ({ ...ground, built }));
+    const tasks = grounds.map((ground) => {
+      const {
+        tile: { x, z, level },
+        side,
+      } = ground;
+      const supports =
+        level === 0
+          ? built.filter(
+              ([a, b, u, w]) =>
+                a < (x + 1) * side && b < (z + 1) * side && u > x * side && w > z * side,
+            )
+          : [];
+      return { ...ground, built: supports };
+    });
     assertGrounds(tasks, await checkGround(tasks));
   }
   return files;
