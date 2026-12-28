@@ -8,6 +8,8 @@ use ashfox_voxel_core::{
     ground_vertices,
 };
 use bevy::{
+    camera::primitives::Aabb,
+    math::{UVec3, Vec3},
     mesh::MeshTag,
     render::{
         render_resource::{Buffer, BufferDescriptor, BufferUsages, PollType},
@@ -37,10 +39,62 @@ pub struct Draw {
     /// Quad counts for opaque, cutout and glass passes, respectively.
     pub counts: [u32; GROUPS],
     light: usize,
+    shell: Option<[Aabb; 2]>,
 }
 impl Draw {
+    pub(super) fn bounds(&self, group: usize) -> Option<Aabb> {
+        self.shell.as_ref()?.get(group).copied()
+    }
+
     pub(super) fn tag(&self, group: usize) -> MeshTag {
         MeshTag::new(self.address + 4 * group as u32)
+    }
+}
+
+// The packed ranks are monotonic within a brick. Decode only the two
+// extreme corners per material group, in the same signed basis as voxel.wgsl.
+#[derive(Clone, Copy)]
+struct QuadBounds {
+    low: UVec3,
+    high: UVec3,
+}
+impl QuadBounds {
+    fn include(&mut self, [lo, hi]: Quad) {
+        let axis = (lo >> 30) as usize;
+        let u = if axis == 0 { 2 } else { 0 };
+        let v = 3 - axis - u;
+        let mut low = UVec3::new(lo, lo >> 10, lo >> 20) & UVec3::splat(1023);
+        low[axis] += (hi >> 20) & 1;
+        let mut high = low;
+        high[u] += (hi & 1023) + 1;
+        high[v] += ((hi >> 10) & 1023) + 1;
+        self.low = self.low.min(low);
+        self.high = self.high.max(high);
+    }
+
+    fn local(self, fractions: &[f32], yaw: u8) -> Aabb {
+        if self.low == UVec3::MAX {
+            return Aabb::default();
+        }
+        let corner = |p: UVec3| {
+            let [x, y, z] = p.to_array().map(|r| {
+                let fraction = match r & 63 {
+                    0 => 0.,
+                    n => fractions[n as usize - 1],
+                };
+                (r >> 6) as f32 + fraction
+            });
+            match yaw {
+                0 => Vec3::new(x, y, z),
+                1 => Vec3::new(-z, y, x),
+                2 => Vec3::new(-x, y, -z),
+                _ => Vec3::new(z, y, -x),
+            }
+        };
+        let (a, b) = (corner(self.low), corner(self.high));
+        // Round outwards across the center/half-extent conversion on a 16-cell brick.
+        let margin = Vec3::splat(32. * f32::EPSILON);
+        Aabb::from_min_max(a.min(b) - margin, a.max(b) + margin)
     }
 }
 
@@ -283,9 +337,23 @@ impl Arena {
                 palette.faces()[(quad[1] >> 21) as usize].rule.min(2) as usize
             }
         };
-        for q in quads {
-            counts[group(q)] += 1
-        }
+        let shell = if ground {
+            counts[0] = quads.len() as u32;
+            None
+        } else {
+            let mut bounds = [QuadBounds {
+                low: UVec3::MAX,
+                high: UVec3::ZERO,
+            }; 2];
+            for q in quads {
+                let g = group(q);
+                counts[g] += 1;
+                if let Some(b) = bounds.get_mut(g) {
+                    b.include(*q);
+                }
+            }
+            Some(bounds.map(|b| b.local(palette.fractions(), yaw)))
+        };
         let mut cursor = [0; GROUPS];
         let mut start = first;
         let mut put =
@@ -328,6 +396,7 @@ impl Arena {
             end: at + size + extra,
             address: at as u32,
             counts,
+            shell,
             light,
         })
     }

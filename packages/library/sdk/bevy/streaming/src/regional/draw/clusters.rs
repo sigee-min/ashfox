@@ -428,6 +428,16 @@ impl Clusters {
         });
         let rows = storage(&mut self.rows, assets, 32 * BLOCK as u64);
         for ((surface, shadow, driver), entries) in groups.rows {
+            // flora_position applies wind in world axes after the row rotation.
+            let mut sway = Vec3::new(0.82 + 0.57 * 0.22, 0.12 * 0.22, 0.57 + 0.82 * 0.22)
+                * (0.75 * f32::from_bits(surface.flora[0]).max(0.));
+            if let Some((i, joint)) = driver
+                && sway != Vec3::ZERO
+            {
+                let (at, place, ..) = &groups.moving[i];
+                let scale = place.scale.abs().min_element() * self.shapes[at].rig.min_scale(joint);
+                sway = Vec3::splat(sway.length() / scale);
+            }
             let handle = self.materials.entry(surface).or_insert_with(|| {
                 let arrays = surface.page.map(|i| &self.pages[i]).or(trees).unwrap();
                 assets.materials.add(material(
@@ -467,8 +477,9 @@ impl Clusters {
                 for &(place, row, fixture) in ordered.by_ref().take(block.len()) {
                     let axis = place.rotation * Vec3::X;
                     let center = place.transform_point(row.bounds.center.into()) + delta;
-                    let half =
-                        Mat3::from_quat(place.rotation).abs() * Vec3::from(row.bounds.half_extents);
+                    let half = Mat3::from_quat(place.rotation).abs()
+                        * Vec3::from(row.bounds.half_extents)
+                        + sway;
                     min = min.min(center - half);
                     max = max.max(center + half);
                     if shadow && driver.is_none() {

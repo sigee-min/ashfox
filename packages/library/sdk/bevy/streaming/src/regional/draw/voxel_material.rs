@@ -127,7 +127,7 @@ use bevy::{
 };
 
 /// One native indexed mesh per size class, irrespective of the placement,
-/// palette and generation. Bounds cover future edits anywhere in the brick.
+/// palette and generation. Only terrain and glass keep full brick bounds.
 pub struct Buckets(Vec<Handle<Mesh>>);
 impl Buckets {
     /// Share one indexed mesh for each power-of-two quad count.
@@ -187,7 +187,8 @@ impl Buckets {
                 MeshMaterial3d(material),
                 draw.tag(group),
                 NoAutoAabb,
-                Aabb::from_min_max(min, min + Vec3::splat(16.)),
+                draw.bounds(group)
+                    .unwrap_or_else(|| Aabb::from_min_max(min, min + Vec3::splat(16.))),
                 if count == 0 {
                     Visibility::Hidden
                 } else {
@@ -202,6 +203,9 @@ impl Buckets {
         let count = draw.counts[group];
         let mut row = world.entity_mut(entity);
         *row.get_mut::<bevy::mesh::MeshTag>().unwrap() = draw.tag(group);
+        if let Some(bounds) = draw.bounds(group) {
+            row.get_mut::<Aabb>().unwrap().set_if_neq(bounds);
+        }
         row.get_mut::<Mesh3d>()
             .unwrap()
             .set_if_neq(self.select(count));

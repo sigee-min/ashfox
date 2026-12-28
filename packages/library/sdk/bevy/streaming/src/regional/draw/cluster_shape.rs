@@ -34,6 +34,20 @@ struct Bone {
 #[derive(Default)]
 pub(super) struct Rig(Vec<Bone>);
 impl Rig {
+    // Regional drivers animate rotation and translation only. The product of
+    // the smallest rest scales bounds contraction under any parent rotation.
+    pub(super) fn min_scale(&self, driver: usize) -> f32 {
+        let mut scale = 1.;
+        let mut next = Some(driver);
+        for bone in self.0.iter().rev() {
+            if next == Some(bone.id) {
+                scale *= bone.rest.scale.abs().min_element();
+                next = bone.parent;
+            }
+        }
+        scale
+    }
+
     pub fn spawn(&self, root: Entity, commands: &mut Commands) -> HashMap<usize, Entity> {
         let mut drivers = HashMap::new();
         if !self.0.is_empty() {
