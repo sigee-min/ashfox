@@ -1,20 +1,18 @@
 import { smoothstep } from '@ashfox/internal-contracts';
 import { hash2d } from '../../../math/noise';
-import { fract } from '../../procedural/noise';
-import type { Geometry } from './compose';
 import {
-  c4Fbm2,
+  createVoronoiOut,
   evalVoronoiGrid,
+  fract,
   getVoronoiGrid,
-  nyquistFreq,
-  signedHash,
+  periodicFbm2,
   tileNoiseInt,
   wrapIdx,
-  type MaterialContext,
-  type VoronoiOut,
-} from './shared';
-const rockVor1: VoronoiOut = { f1Sq: 0, f2Sq: 0, f1: 0, edge: 0, cellHash: 0, cellHash2: 0 };
-const rockVor2: VoronoiOut = { f1Sq: 0, f2Sq: 0, f1: 0, edge: 0, cellHash: 0, cellHash2: 0 };
+} from '../../procedural/noise';
+import type { Geometry } from './compose';
+import { nyquistFreq, signedHash, type MaterialContext } from './shared';
+const rockVor1 = createVoronoiOut();
+const rockVor2 = createVoronoiOut();
 
 /** Stepped sedimentary bedding planes with angular shelf ledges, cleavage fractures and joint masks. */
 export const sampleStratifiedRock = (
@@ -116,7 +114,7 @@ export const sampleMineralSurface = (
 
   const cells = Math.round(scale * 9) + 1;
   const meso = tileNoiseInt(u, v, cells, cells, seed + 149, true) - 0.5;
-  const trowel = c4Fbm2(u, v, cells + 6, octaves, seed + 53) - 0.5;
+  const trowel = periodicFbm2(u, v, cells + 6, cells + 6, octaves, seed + 53, true) - 0.5;
 
   return {
     elevation: 0.5 + meso * 0.035 + trowel * 0.045,

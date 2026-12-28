@@ -1,7 +1,7 @@
 import { lerp, smoothstep } from '@ashfox/internal-contracts';
 import { hash2d } from '../../../math/noise';
-import { fract } from '../../procedural/noise';
-import { nyquistFreq, tileNoiseInt, type MaterialContext } from './shared';
+import { fract, tileNoiseInt } from '../../procedural/noise';
+import { nyquistFreq, type MaterialContext } from './shared';
 import { compose, natural, type Geometry } from './compose';
 interface BladeAccum {
   cov: number;

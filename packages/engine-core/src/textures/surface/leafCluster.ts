@@ -5,13 +5,13 @@ import type { RecordEntry } from '../../project/stdlib/records';
 import { linearToSrgbByte, srgbFromHex, toLinear } from '../colorSpace';
 import type { LinearTriple } from '../procedural/contract';
 import { visitNearest } from '../procedural/cutout';
+import { wrapIdx } from '../procedural/noise';
 import {
   clampDryReflectance,
   clampDryRoughness,
   isDryNonmetal,
   rgbLuma,
   sampleRamp,
-  wrapIdx,
 } from './materials/shared';
 import { sampleLeafBlade, type LeafShapeKind } from './leafShapes';
 

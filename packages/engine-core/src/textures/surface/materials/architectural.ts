@@ -1,19 +1,17 @@
 import { lerp, smoothstep } from '@ashfox/internal-contracts';
-import { fract, periodicFbm2 } from '../../procedural/noise';
-import type { Geometry } from './compose';
 import {
-  edgeDist,
+  createVoronoiOut,
   evalVoronoiGrid,
+  fract,
   getVoronoiGrid,
-  nyquistFreq,
-  signedHash,
+  periodicFbm2,
   tileNoiseInt,
   wrapIdx,
-  type MaterialContext,
-  type VoronoiOut,
-} from './shared';
+} from '../../procedural/noise';
+import type { Geometry } from './compose';
+import { edgeDist, nyquistFreq, signedHash, type MaterialContext } from './shared';
 
-const sandVorOut: VoronoiOut = { f1Sq: 0, f2Sq: 0, f1: 0, edge: 0, cellHash: 0, cellHash2: 0 };
+const sandVorOut = createVoronoiOut();
 
 export const sampleRoofTiles = (
   u: number,

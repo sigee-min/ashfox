@@ -31,9 +31,8 @@ import {
 import { encodeAtlasPng } from '../../src/export/targets/gltf/material/atlasPack';
 import { crc32 } from '@ashfox/internal-contracts';
 import { DEFAULT_ASHFOX_SETTINGS } from '../../src/settings';
-import { bakeProceduralSurface } from '../../src/textures/procedural/noise';
+import { bakeProceduralSurface, wrapIdx } from '../../src/textures/procedural/noise';
 import { tileSurfaceNormals } from '../../src/textures/surface/normals';
-import { wrapIdx } from '../../src/textures/surface/materials/shared';
 import { surfaceSampler } from '../../src/textures/surface/surfaceField';
 import {
   checkTerrainAtlasGrid,
