@@ -5,7 +5,7 @@ import type { RecordEntry } from '../../project/stdlib/records';
 import { linearChannelToSrgb, srgbFromHex, toLinear } from '../colorSpace';
 import type { LinearTriple } from '../procedural/contract';
 import { visitNearest } from '../procedural/cutout';
-import { clampDryReflectance, clampDryRoughness, rgbLuma } from './materials/shared';
+import { clampDryReflectance, clampDryRoughness, isDryNonmetal, rgbLuma } from './materials/shared';
 import { sampleLeafBlade, type LeafShapeKind } from './leafShapes';
 
 type LeafCluster = RecordEntry<'leaf_cluster'>['value'];
@@ -13,6 +13,7 @@ type LeafCluster = RecordEntry<'leaf_cluster'>['value'];
 interface LeafCanvas {
   readonly size: number;
   readonly blossom: boolean;
+  readonly dry: boolean;
   readonly rgba: Uint8Array;
   readonly normals: Float32Array;
   readonly ao: Float32Array;
@@ -87,7 +88,7 @@ const writeTexel = (
   c.rgba[o4 + 3] = 255;
   c.zBuf[idx] = depth;
   c.ao[idx] = clamp01(ao);
-  c.roughness[idx] = clampDryRoughness(rough);
+  c.roughness[idx] = c.dry ? clampDryRoughness(rough) : clamp01(rough);
 };
 
 // Length, width and count balance silhouette area at a common authored density.
@@ -444,7 +445,7 @@ const sprayGaps = ({ size, zBuf }: LeafCanvas): Uint8Array => {
  * cluster texture with albedo, binary cutout alpha, analytic tangent-space normals, cavity AO,
  * and per-texel roughness. All channels are dilated across transparent pixels for clean mips.
  */
-export const bakeLeafCluster = (cluster: LeafCluster, size: SurfaceTilePx, heightScale = 1) => {
+export const bakeLeafCluster = (cluster: LeafCluster, size: SurfaceTilePx) => {
   const rng = { s: (cluster.seed | 0) ^ 0x4b1d92f3 };
   const ramp = cluster.ramp.map(toLinearHex);
   const accentRamp = cluster.accent_ramp.map(toLinearHex);
@@ -453,11 +454,12 @@ export const bakeLeafCluster = (cluster: LeafCluster, size: SurfaceTilePx, heigh
   for (let i = 0; i < n; i += 1) normals[i * 3 + 2] = 1;
   const c: LeafCanvas = {
     blossom: cluster.shape === 'blossom',
+    dry: isDryNonmetal(cluster.metallic, cluster.roughness.base),
     size,
     rgba: new Uint8Array(n * 4),
     normals,
     ao: new Float32Array(n).fill(1),
-    roughness: new Float32Array(n).fill(0.82),
+    roughness: new Float32Array(n).fill(cluster.roughness.base),
     zBuf: new Float32Array(n).fill(-1),
   };
   const shoots = buildBranchShoots(size, cluster.shape, rng);
@@ -482,7 +484,7 @@ export const bakeLeafCluster = (cluster: LeafCluster, size: SurfaceTilePx, heigh
   if (!any) c.zBuf.fill(0);
   // Petal shading is authored directly into the blossom ramp.
   if (c.blossom) c.ao.fill(1);
-  const reliefDepthM = cluster.relief * heightScale;
+  const reliefDepthM = cluster.relief;
   for (let i = 0; i < n; i += 1) c.zBuf[i] = c.zBuf[i]! * reliefDepthM;
   return {
     size,

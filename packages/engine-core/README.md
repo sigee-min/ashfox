@@ -48,4 +48,4 @@ resolution using nearest neighbours. A prop without a height map stays flat
 even when another prop in the atlas has relief. Meshes without bounds or height
 and the mobile tier use standard shading. Multiply
 the ORMH alpha sample by the corresponding depth to recover displacement in
-metres. The global `blocks.normalStrength` scales normal slopes independently.
+metres. Tile recipes use `slope_strength` to scale tangent-space slopes independently.

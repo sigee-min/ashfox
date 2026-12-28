@@ -563,7 +563,6 @@ export const resolvePbrMapPack = (
   maps: PbrMapBytesInput,
   tilePx: SurfaceTilePx,
   reliefDepthM: number,
-  heightScale = 1,
 ): ProceduralSurface => {
   const size = assertSurfaceTilePx(tilePx);
   const albedo = decodeOne('albedo', maps.albedo);
@@ -627,12 +626,11 @@ export const resolvePbrMapPack = (
   const normals = new Float32Array(count * 3);
   let metalSum = 0;
 
-  const effectiveRelief = reliefDepthM * heightScale;
   for (let i = 0; i < count; i += 1) {
     const o = i * 4;
     const h = heightRgba[o]! / 255;
     height01[i] = h;
-    heightM[i] = h * effectiveRelief;
+    heightM[i] = h * reliefDepthM;
     ao[i] = ormRgba[o]! / 255;
     roughness[i] = ormRgba[o + 1]! / 255;
     const mb = ormRgba[o + 2]!;
@@ -646,7 +644,7 @@ export const resolvePbrMapPack = (
     normals[i * 3 + 1] = ny * invLen;
     normals[i * 3 + 2] = nz * invLen;
   }
-  const basinPotential = bakeBasinPotential(height01, effectiveRelief);
+  const basinPotential = bakeBasinPotential(height01, reliefDepthM);
   return {
     size,
     rgba: baseRgba,
@@ -668,16 +666,15 @@ export const bakePbrSurfaceTile = (
   recipe: Texture,
   tilePx: SurfaceTilePx,
   blocks: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
-  heightScale = 1,
   surfaceMaterial?: string,
   masonryCap = false,
 ): ProceduralSurface => {
   const size = assertSurfaceTilePx(tilePx);
   if ('shape' in recipe) {
-    return bakeLeafCluster(recipe, size, heightScale);
+    return bakeLeafCluster(recipe, size);
   }
   const sampler = surfaceSampler(recipe, blocks, size, surfaceMaterial, masonryCap);
-  const reliefDepthM = recipe.relief * heightScale;
+  const reliefDepthM = recipe.relief;
   if (size <= 256) {
     return bakeProceduralSurface(
       size as ProceduralTileSize,

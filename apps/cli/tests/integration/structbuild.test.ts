@@ -381,18 +381,9 @@ const testStructureBlockSettingsCli = async (temp: string): Promise<void> => {
       tree: readGlb('orchard_tree'),
     };
   };
-  const cliArgs = [
-    '--set',
-    'blocks.maxColors=2',
-    '--set',
-    'blocks.noiseStrength=0',
-    '--set',
-    'blocks.normalStrength=0',
-  ];
+  const cliArgs = ['--set', 'blocks.maxColors=2'];
   const overrideBlocks: Partial<AshfoxSettings['blocks']> = {
     maxColors: 2,
-    noiseStrength: 0,
-    normalStrength: 0,
   };
 
   writeCfg();
@@ -422,16 +413,15 @@ const testStructureBlockSettingsCli = async (temp: string): Promise<void> => {
     0,
     'house atlas baseColor pixels must change',
   );
-  assert.equal(isFlatNormal(houseOvrAtlas.normal!.rgba, true), true, 'house normals flat at 0');
+  assert.deepEqual(houseOvrAtlas.normal!.rgba, houseDefAtlas.normal!.rgba);
   assert.equal(
     isFlatNormal(houseDefAtlas.normal!.rgba, true),
     false,
     'house default normals not flat',
   );
-  const houseOvrLod1 = houseOvrMats.get('hillside_greenhouse_lod1_atlas_opaque')!;
-  assert.ok(
-    houseOvrLod1 && isFlatNormal(houseOvrLod1.normal!.rgba),
-    'house LOD1 normals flat at 0',
+  assert.deepEqual(
+    houseOvrMats.get('hillside_greenhouse_lod1_atlas_opaque')!.normal!.rgba,
+    houseDefMats.get('hillside_greenhouse_lod1_atlas_opaque')!.normal!.rgba,
   );
 
   const treeDefMats = readGlbMaterials(defWarm.tree);
@@ -442,7 +432,7 @@ const testStructureBlockSettingsCli = async (temp: string): Promise<void> => {
     barkDef && barkOvr,
     `expected orchard_tree bark atlas, got: ${[...treeDefMats.keys()].join(', ')}`,
   );
-  assert.equal(isFlatNormal(barkOvr.normal!.rgba), true, 'tree bark normals flat at 0');
+  assert.deepEqual(barkOvr.normal!.rgba, barkDef.normal!.rgba);
   assert.equal(isFlatNormal(barkDef.normal!.rgba), false, 'tree default bark normals not flat');
 };
 
@@ -504,8 +494,6 @@ const testStructureCutawayObservation = async (
   );
   const altBlocks: Partial<AshfoxSettings['blocks']> = {
     maxColors: 4,
-    noiseStrength: 0.1,
-    normalStrength: 0.6,
   };
   const directCut = (
     s: Awaited<ReturnType<typeof captureStructurePayload>>['structure'],
@@ -591,7 +579,7 @@ const testStructureCutawayObservation = async (
   };
 
   await assertViewParity('default', undefined, false);
-  await assertViewParity('override', overrideBlocks, true);
+  await assertViewParity('override', overrideBlocks, false);
   await assertViewParity('alt', altBlocks, false);
   const sampleGlb = new Uint8Array([1, 2, 3]);
   assert.equal(needsStructureClipPlane({}), false);
@@ -734,8 +722,6 @@ void withTempDir('ashfox-structbuild-', async (temp) => {
   await testStructureBlockSettingsCli(temp);
   await testStructureCutawayObservation(path.join(temp, 'block_settings'), {
     maxColors: 2,
-    noiseStrength: 0,
-    normalStrength: 0,
   });
   await testStandaloneStructureChecks(temp);
   await testRejectsInvalidInteriorTargets(temp, structures[0]!);

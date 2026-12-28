@@ -112,11 +112,11 @@ export const sampleMineralSurface = (
   octaves: number,
   ctx: MaterialContext,
 ): Geometry => {
-  const { seed, noiseScale } = ctx;
+  const { seed } = ctx;
 
   const cells = Math.round(scale * 9) + 1;
-  const meso = (tileNoiseInt(u, v, cells, cells, seed + 149, true) - 0.5) * noiseScale;
-  const trowel = (c4Fbm2(u, v, cells + 6, octaves, seed + 53) - 0.5) * noiseScale;
+  const meso = tileNoiseInt(u, v, cells, cells, seed + 149, true) - 0.5;
+  const trowel = c4Fbm2(u, v, cells + 6, octaves, seed + 53) - 0.5;
 
   return {
     elevation: 0.5 + meso * 0.035 + trowel * 0.045,
@@ -134,13 +134,13 @@ export const sampleSoil = (
   scale: number,
   ctx: MaterialContext,
 ): Geometry => {
-  const { seed, size, noiseScale } = ctx;
+  const { seed, size } = ctx;
   const pebFreq = Math.max(3, Math.round(scale * 0.36));
   const crumb = tileNoiseInt(u, v, pebFreq, pebFreq, seed + 17, c4);
   const midFreq = nyquistFreq(34, size, 0.28);
   const mid = tileNoiseInt(u, v, midFreq, midFreq, seed + 59, c4);
   const f = nyquistFreq(104, size, 0.42);
-  const grit = (tileNoiseInt(u, v, f, f, seed + 179, c4) - 0.5) * 2 * noiseScale;
+  const grit = (tileNoiseInt(u, v, f, f, seed + 179, c4) - 0.5) * 2;
   if (bright) {
     const drift = tileNoiseInt(u, v, 6, 6, seed + 17, c4) * 0.52 + crumb * 0.28 + mid * 0.2;
     return {

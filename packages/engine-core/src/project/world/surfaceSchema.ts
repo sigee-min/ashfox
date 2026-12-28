@@ -20,7 +20,7 @@ export { surfaceFlags };
 export const surface = modSchema(
   'surface',
   'World material',
-  'texture = textures.basalt; roughness = 0.9; metallic = 0; emissive = 0; height = 0.4; variants = 4; tiling = world; flags = { wet = true; snow = true; triplanar = true; };',
+  'texture = textures.basalt; roughness = 0.9; metallic = 0; emissive = 0; relief_depth = 0.008m; variants = 4; tiling = world; flags = { wet = true; snow = true; triplanar = true; };',
   {
     finish: opt(
       enm([
@@ -83,10 +83,6 @@ export const surface = modSchema(
       'Fraction of rain coating on vertical walls.',
     ),
     porosity: opt(T_RATIO, 'Surface porosity in [0, 1] controlling wet darkening and absorption.'),
-    height: opt(
-      T_RATIO,
-      'Legacy dimensionless relief scale in [0, 1]; distinct from relief_depth in metres.',
-    ),
     variants: def(
       { ...num(1, 255), integer: true },
       1,

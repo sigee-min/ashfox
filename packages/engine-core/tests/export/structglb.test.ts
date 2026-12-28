@@ -272,16 +272,6 @@ registerTest(
       });
       return materials;
     };
-    const lumaSpread = (rgba: Uint8Array) => {
-      let [min, max] = [Infinity, -Infinity];
-      for (let i = 0; i < rgba.length; i += 4) {
-        if (rgba[i + 3] === 0) continue;
-        const lum = 0.2126 * rgba[i]! + 0.7152 * rgba[i + 1]! + 0.0722 * rgba[i + 2]!;
-        min = Math.min(min, lum);
-        max = Math.max(max, lum);
-      }
-      return max - min;
-    };
     const uniqueRgbCount = (rgba: Uint8Array) => {
       const seen = new Set<number>();
       for (let i = 0; i < rgba.length; i += 4) {
@@ -366,8 +356,6 @@ structure mini_oak {
 
     const combined: Partial<AshfoxSettings['blocks']> = {
       maxColors: 2,
-      noiseStrength: 0,
-      normalStrength: 0,
     };
     const hallDef = compileFixture('ground_hall', groundStructSrc, true);
     const hallDefCold = compileFixture('ground_hall', groundStructSrc, false);
@@ -386,11 +374,7 @@ structure mini_oak {
     assert.equal(Buffer.compare(hallOvr, hallOvrWs), 0, 'workspace vs override equivalence');
     const hallOvrMats = inspectGlb(hallOvr);
     const hallAtlasOvr = hallOvrMats.get('ground_hall_atlas_opaque')!;
-    assert.equal(
-      isFlatNormal(hallAtlasOvr.normal!.rgba),
-      true,
-      'normalStrength=0 must flatten normals',
-    );
+    assert.deepEqual(hallAtlasOvr.normal!.rgba, hallAtlasDef.normal!.rgba);
     assert.equal(
       isFlatNormal(hallAtlasDef.normal!.rgba),
       false,
@@ -472,11 +456,7 @@ structure mini_oak {
       barkDef && barkOvr,
       `expected bark atlas, got: ${[...treeDefMats.keys()].join(', ')}`,
     );
-    assert.equal(
-      isFlatNormal(barkOvr.normal!.rgba),
-      true,
-      'tree bark normals flat at normalStrength=0',
-    );
+    assert.deepEqual(barkOvr.normal!.rgba, barkDef.normal!.rgba);
     assert.equal(isFlatNormal(barkDef.normal!.rgba), false, 'default tree bark normals not flat');
 
     // Canopy hollow (0 vs 95 + determinism repeat) and connected bark growth across barriers.
@@ -559,90 +539,10 @@ structure mini_oak {
       assert.equal(hasX6, growX6, `${id}: x>=6 bark growth`);
     }
 
-    // Independent single-field sensitivity table (including groundContrastMax on grass_block).
-    const fieldCases: readonly {
-      readonly name: string;
-      readonly patch: Partial<AshfoxSettings['blocks']>;
-      readonly check: (
-        base: ReturnType<typeof inspectGlb>,
-        next: ReturnType<typeof inspectGlb>,
-      ) => void;
-    }[] = [
-      {
-        name: 'maxColors',
-        patch: { maxColors: 2 },
-        check: (b, n) => {
-          assert.ok(
-            uniqueRgbCount(n.get('ground_hall_atlas_opaque')!.base.rgba) <
-              uniqueRgbCount(b.get('ground_hall_atlas_opaque')!.base.rgba),
-          );
-        },
-      },
-      {
-        name: 'noiseStrength',
-        patch: { noiseStrength: 0 },
-        check: (b, n) => {
-          assert.notEqual(
-            Buffer.compare(
-              n.get('ground_hall_atlas_opaque')!.base.rgba,
-              b.get('ground_hall_atlas_opaque')!.base.rgba,
-            ),
-            0,
-          );
-        },
-      },
-      {
-        name: 'groundContrastMax',
-        patch: { groundContrastMax: 0.02 },
-        check: (b, n) => {
-          assert.ok(
-            lumaSpread(n.get('ground_hall_atlas_opaque')!.base.rgba) <
-              lumaSpread(b.get('ground_hall_atlas_opaque')!.base.rgba),
-          );
-        },
-      },
-      {
-        name: 'normalStrength',
-        patch: { normalStrength: 0 },
-        check: (b, n) => {
-          assert.equal(isFlatNormal(n.get('ground_hall_atlas_opaque')!.normal!.rgba), true);
-          assert.equal(
-            Buffer.compare(
-              n.get('ground_hall_atlas_opaque')!.base.rgba,
-              b.get('ground_hall_atlas_opaque')!.base.rgba,
-            ),
-            0,
-          );
-        },
-      },
-    ];
-    for (const tc of fieldCases) {
-      const next = compileFixture('ground_hall', groundStructSrc, true, undefined, tc.patch);
-      tc.check(hallDefMats, inspectGlb(next));
-    }
-
+    assert.ok(uniqueRgbCount(hallAtlasOvr.base.rgba) < uniqueRgbCount(hallAtlasDef.base.rgba));
     // Same-process alternation in both orders.
     const hallDefAgain = compileFixture('ground_hall', groundStructSrc, true);
     assert.equal(Buffer.compare(hallDefAgain, hallDef), 0, 'default stable after overrides');
-    const n0a = compileFixture('ground_hall', groundStructSrc, true, undefined, {
-      normalStrength: 0,
-    });
-    const n15 = compileFixture('ground_hall', groundStructSrc, true, undefined, {
-      normalStrength: 1.5,
-    });
-    const n0b = compileFixture('ground_hall', groundStructSrc, true, undefined, {
-      normalStrength: 0,
-    });
-    assert.equal(Buffer.compare(n0a, n0b), 0, 'equal override repeat stability');
-    assert.notEqual(
-      Buffer.compare(
-        inspectGlb(n0a).get('ground_hall_atlas_opaque')!.normal!.rgba,
-        inspectGlb(n15).get('ground_hall_atlas_opaque')!.normal!.rgba,
-      ),
-      0,
-      'different normalStrength must differ',
-    );
-
     // Texels per block come from the declaring pack and stay 32 on furniture, in both exports.
     const cask = `floor ground { at = 0b; height = 4b; room hall { from = (1b, 1b); size = (5b, 5b);
     kind = living; wall = f; floor = f; ceiling = f;

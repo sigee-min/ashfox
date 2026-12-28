@@ -11,14 +11,13 @@ import {
   type ReadonlyFloat32Array,
   type ReadonlyUint8Array,
 } from '../../../readonlyBuffer';
-import { DEFAULT_ASHFOX_SETTINGS, type AshfoxBlockSettings } from '../../../settings/index';
+import { type AshfoxBlockSettings } from '../../../settings/index';
 import {
   SRGB_BYTE_TO_LINEAR,
   linearChannelToSrgb,
   srgbChannelToLinear,
 } from '../../../textures/colorSpace';
 import { baseTileId, isMasonryCapTile } from '../../../textures/surface/materials/shared';
-import { tileSurfaceNormals } from '../../../textures/surface/normals';
 import { assertSurfaceTilePx } from '../../../textures/surface/pbrPack';
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { BatchLayer, UvRemapRect } from '../contract';
@@ -26,8 +25,7 @@ import type { BlockDescriptor, GridState } from '../tiles';
 import { resolveSurfaceDescriptor, resolveSurfaceTile } from '../../surface/layer';
 import { surfaceIndex, surfaceOf, type SurfaceCatalog } from '../../surface/surfaceLookup';
 
-export const blockSettingsKey = (blocks: AshfoxBlockSettings): string =>
-  `${blocks.maxColors}|${blocks.noiseStrength}|${blocks.groundContrastMax}|${blocks.normalStrength}`;
+export const blockSettingsKey = (blocks: AshfoxBlockSettings): string => String(blocks.maxColors);
 
 const ALBEDO_CACHE = new Map<string, Vec3 | null>();
 
@@ -174,25 +172,20 @@ const bakeStructureTile = (
   for (let i = 0; i < height.length; i++) {
     alphaMask[i] = rgba[4 * i + 3]! > 0 ? 1 : 0;
   }
-  if (value.roughness !== undefined) roughness.fill(value.roughness);
   const metallic = new Float32Array(height.length);
   if (value.metallic !== undefined || !tile.metallicMap) {
     metallic.fill(value.metallic ?? recipe.value.metallic);
   } else {
     for (let i = 0; i < height.length; i++) metallic[i] = tile.metallicMap[i]! / 255;
   }
-  const normals = tileSurfaceNormals(
-    tileId,
-    new Map([[tileId, tile]]),
-    blocks.normalStrength / DEFAULT_ASHFOX_SETTINGS.blocks.normalStrength,
-  );
+
   return {
     size,
     rgba,
     height,
     roughness,
     alphaMask,
-    normals,
+    normals: tile.normals,
     basinPotential: tile.basinPotential,
     ao: tile.ao,
     reliefDepthM: descriptor.reliefDepthM,

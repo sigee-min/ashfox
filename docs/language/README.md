@@ -657,7 +657,8 @@ Species leaf cluster maps
 | `leaf_scale` | `{"kind":"number","unit":"none","min":0.4,"max":2,"integer":false}` | true | `1` | Relative leaf blade size. |
 | `ramp` | `{"kind":"list","of":{"kind":"color"},"maxItems":16}` | false | — | Shadow to highlight colours (procedural). |
 | `roughness` | `{"kind":"record","schema":"texture_roughness"}` | false | — | Roughness parameters (procedural). |
-| `relief` | `{"kind":"number","unit":"none","min":0.0001,"max":0.05,"integer":false}` | true | `0.02` | Relief in metres. |
+| `relief` | `{"kind":"number","unit":"none","min":0,"max":0.05,"integer":false}` | true | `0` | Relief depth in metres. Omit for a flat tile. |
+| `slope_strength` | `{"kind":"number","unit":"none","min":0,"max":4,"integer":false}` | true | `1` | Multiplier for the tangent-space slope. |
 | `metallic` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `0` | Metal fraction. |
 | `translucency` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | false | — | Transmitted light fraction. |
 
@@ -1009,7 +1010,6 @@ World material
 | `wet_roughness_floor` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | `0.04` | Perceptual roughness at full submersion. |
 | `wall_coating` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | `0.48` | Fraction of rain coating on vertical walls. |
 | `porosity` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Surface porosity in [0, 1] controlling wet darkening and absorption. |
-| `height` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Legacy dimensionless relief scale in [0, 1]; distinct from relief_depth in metres. |
 | `variants` | `{"kind":"number","unit":"none","min":1,"max":255,"integer":true}` | true | `1` | Seeded texture choices per surface, selected by world block position. |
 | `tiling` | `{"kind":"enum","values":["world","local"]}` | true | `"world"` | World repeats per metre. Local maps a single tile across the merged face. |
 | `flags` | `{"kind":"record","schema":"surface_flags"}` | false | — | Interaction flags. |
@@ -1047,7 +1047,8 @@ Seamless maps
 | `roughness` | `{"kind":"record","schema":"texture_roughness"}` | false | — | Roughness parameters (procedural). |
 | `maps` | `{"kind":"record","schema":"texture_pbr_maps"}` | true | — | Project-relative PBR PNG maps (source = pbr_maps). |
 | `contrast` | `{"kind":"number","unit":"none","min":0.1,"max":8,"integer":false}` | true | `1` | Height contrast around the midpoint. |
-| `relief` | `{"kind":"number","unit":"none","min":0.0001,"max":0.05,"integer":false}` | true | `0.02` | Relief in metres. |
+| `relief` | `{"kind":"number","unit":"none","min":0,"max":0.05,"integer":false}` | true | `0` | Relief depth in metres. Omit for a flat tile. |
+| `slope_strength` | `{"kind":"number","unit":"none","min":0,"max":4,"integer":false}` | true | `1` | Multiplier for the tangent-space slope. |
 | `metallic` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `0` | Metal fraction. |
 
 ### `terrain`
@@ -1082,6 +1083,7 @@ Height operation
 | `amplitude` | `{"kind":"number","unit":"none","min":0,"max":0.5,"integer":false}` | true | `0.08` | Overhang lip wave amplitude in tile fraction. |
 | `under_ramp` | `{"kind":"list","of":{"kind":"color"},"maxItems":16}` | true | — | Substrate shadow-to-highlight colours for overhang. |
 | `under_roughness` | `{"kind":"record","schema":"texture_roughness"}` | true | — | Substrate roughness for overhang. |
+| `under_relief` | `{"kind":"number","unit":"none","min":0,"max":0.05,"integer":false}` | true | — | Substrate relief in metres for overhang. |
 | `under_seed` | `{"kind":"number","unit":"none","min":0,"max":2147483647,"integer":true}` | true | — | Substrate pattern seed for overhang. |
 | `under_contrast` | `{"kind":"number","unit":"none","min":0.1,"max":8,"integer":false}` | true | `1.35` | Substrate height contrast for overhang. |
 | `border` | `{"kind":"number","unit":"none","min":0.02,"max":0.45,"integer":false}` | true | `0.14` | Bevel frame border width in tile fraction. |

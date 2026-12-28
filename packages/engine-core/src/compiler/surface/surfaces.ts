@@ -15,7 +15,6 @@ import { resolveSurfaceDescriptor } from './layer';
 import { surfaceIndex } from './surfaceLookup';
 import type { WorldSurface } from './surfaceLookup';
 export type { WorldSurface };
-export { resolveSurfaceDescriptor };
 
 const assertTexelGrid = ({
   file,
@@ -88,7 +87,7 @@ const resolvePbrRecipeMaps = (
     digests[field] = asset.sha256;
   }
   try {
-    resolvePbrMapPack(bytes, assertSurfaceTilePx(value.size), value.relief, 1);
+    resolvePbrMapPack(bytes, assertSurfaceTilePx(value.size), value.relief);
   } catch (error) {
     if (error instanceof PbrPackValidationError) {
       throw new SourceFailureError([

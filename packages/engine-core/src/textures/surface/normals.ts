@@ -1,30 +1,8 @@
 import { writeSobelNormal } from '../procedural/noise';
-/** Procedural source-resolution surface of one tile: albedo, height, cavity AO, basin potential, and roughness. */
-export interface TileSurface {
-  readonly size: number;
-  readonly rgba: Uint8Array;
-  /** Texel displacement in metres. */
-  readonly height: Float32Array;
-  readonly reliefDepthM: number;
-  readonly ao: ArrayLike<number>;
-  /** Static concavity-derived puddle basin potential in [0, 1]. */
-  readonly basinPotential?: Float32Array;
-  readonly roughness: Float32Array;
-  /** Optional analytic tangent-space unit normals (3 floats/texel, OpenGL +Y). */
-  readonly normals?: Float32Array;
-  /** Semantic surface region per pixel. */
-  readonly regions: readonly string[];
-  /** Whether every pixel carries procedural height and roughness channels. */
-  readonly authored: { readonly height: boolean; readonly roughness: boolean };
-}
+import type { ProceduralSurface } from '../procedural/contract';
 
 /** Tangent-space normals (OpenGL +Y) from the procedural height field, Sobel at source resolution. */
-export const tileSurfaceNormals = (
-  tile: string,
-  surfaces: ReadonlyMap<string, TileSurface>,
-  strength = 1,
-): Float32Array => {
-  const surface = surfaces.get(tile)!;
+export const tileSurfaceNormals = (surface: ProceduralSurface, strength = 1): Float32Array => {
   if (surface.normals) {
     if (strength === 1) return surface.normals;
     const src = surface.normals;
@@ -36,13 +14,14 @@ export const tileSurfaceNormals = (
       const len = Math.hypot(nx, ny, nz) || 1;
       out[i] = nx / len;
       out[i + 1] = ny / len;
-      out[i + 2] = nz / len;
+      out[i + 2] = nx === 0 && ny === 0 ? 1 : nz / len;
     }
     return out;
   }
   const n = surface.size;
   const h = surface.height;
-  const scale = strength * n;
+  const spacingM = 1 / n; // One tile spans one metre.
+  const scale = strength / spacingM;
   const out = new Float32Array(n * n * 3);
   const last = n - 1;
   for (let y = 0; y < n; y += 1) {

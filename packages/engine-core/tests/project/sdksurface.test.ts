@@ -304,14 +304,6 @@ const blockRecipes = loadRecipes('packages/library/std/structure/surface/blocks.
   const diffSeed = surfaceSampler({ ...grass, seed: grass.seed + 7 })(0.31, 0.57);
   assert.notEqual(diffSeed.height, a.height);
 
-  const highNoise = surfaceSampler(grass, {
-    ...DEFAULT_ASHFOX_SETTINGS.blocks,
-    noiseStrength: DEFAULT_ASHFOX_SETTINGS.blocks.noiseStrength * 2.5,
-  })(0.31, 0.57);
-  const highContrast = surfaceSampler(grass, {
-    ...DEFAULT_ASHFOX_SETTINGS.blocks,
-    groundContrastMax: DEFAULT_ASHFOX_SETTINGS.blocks.groundContrastMax * 1.5,
-  })(0.31, 0.57);
   const quantized = surfaceSampler(grass, {
     ...DEFAULT_ASHFOX_SETTINGS.blocks,
     maxColors: 3,
@@ -320,7 +312,6 @@ const blockRecipes = loadRecipes('packages/library/std/structure/surface/blocks.
   for (let i = 0; i < 16; i += 1) {
     distinctR.add(Math.round(quantized((i + 0.5) / 16, 0.37).rgb[0] * 1000));
   }
-  assert.ok(highNoise.height !== a.height || highContrast.height !== a.height);
   assert.ok(distinctR.size <= 3, `expected <= 3 quantized colours, got ${distinctR.size}`);
 }
 
@@ -424,6 +415,7 @@ const blockRecipes = loadRecipes('packages/library/std/structure/surface/blocks.
     roughness: { base: 0.85, from_height: -0.1 },
     contrast: 1,
     relief: 0.02,
+    slope_strength: 1,
     metallic: 0,
     layers: [],
   };
@@ -670,7 +662,7 @@ for (const size of [64, 128] as const) {
   }
   assert.ok(gMaxSpan < 18 && Math.min(...gTile.roughness) >= 0.7, `grass span=${gMaxSpan}`);
   const mTile = bakePbrSurfaceTile(worldRecipes.get('prop_metal_texture')!, 512);
-  const mNrm = tileSurfaceNormals('m', new Map([['m', mTile]]));
+  const mNrm = tileSurfaceNormals(mTile);
   let [mSlope, mRMin] = [0, 1];
   for (let i = 0; i < 262144; i += 1) {
     mSlope = Math.max(
@@ -728,6 +720,7 @@ for (const rows of [8, 12, 5]) {
         under_ramp: undefined,
         under_roughness: undefined,
         under_seed: undefined,
+        under_relief: undefined,
         under_contrast: 1.35,
         border: 0.14,
         recess: 0.42,
@@ -739,6 +732,7 @@ for (const rows of [8, 12, 5]) {
     roughness: { base: 0.85, from_height: -0.1 },
     contrast: 1,
     relief: 0.03,
+    slope_strength: 1,
     metallic: 0,
   };
   const samp = surfaceSampler(recipe);
@@ -917,7 +911,7 @@ for (const rows of [8, 12, 5]) {
   const { dryRoughnessMin: rMin, dryRoughnessMax: rMax } = ART_DIRECTION_BOUNDS;
   for (const px of [256, 512] as const) {
     const b = bakePbrSurfaceTile(grassRec, px);
-    const n = tileSurfaceNormals('grass_top_texture', new Map([['grass_top_texture', b]]));
+    const n = tileSurfaceNormals(b);
     let [tilt, rLo, rHi] = [0, 1, 0];
     for (let i = 0; i < px * px; i += 1) {
       tilt += Math.hypot(n[i * 3]!, n[i * 3 + 1]!);
@@ -1007,8 +1001,8 @@ for (const rows of [8, 12, 5]) {
       id,
     );
     if (rec.recipe.schema === 'leaf_cluster') continue;
-    const s = bakePbrSurfaceTile(rec.recipe.value, 512, undefined, 1, rec.value.material, isCap);
-    const nrm = tileSurfaceNormals(rec.id, new Map([[rec.id, s]]));
+    const s = bakePbrSurfaceTile(rec.recipe.value, 512, undefined, rec.value.material, isCap);
+    const nrm = tileSurfaceNormals(s);
     assert.equal(
       isCap || classifyMaterialSymmetry(rec.recipe.value.layers, rec.value.material) === 'neutral',
       true,
@@ -1134,12 +1128,4 @@ for (const rows of [8, 12, 5]) {
     [cov, vh, vr] = [cov + dh * dr, vh + dh * dh, vr + dr * dr];
   }
   assert.ok(cov / Math.sqrt(vh * vr) < -0.2, 'plaster corr');
-  const nArr = new Float32Array(768);
-  for (let i = 0; i < 768; i += 3) nArr.set([0.5, 0, Math.sqrt(0.75)], i);
-  const nS = tileSurfaceNormals(
-    'o',
-    new Map([['o', { ...bakePbrSurfaceTile(oak.value, 16), normals: nArr }]]),
-    2,
-  );
-  assert.ok(Math.abs(Math.hypot(nS[0]!, nS[1]!, nS[2]!) - 1) < 1e-5 && nS[0]! > 0.7);
 }

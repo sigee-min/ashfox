@@ -190,9 +190,6 @@ output identities, and migration from existing JSON workspaces.
 | Environment variable | `--set` path | Allowed values |
 | --- | --- | --- |
 | `ASHFOX_BLOCKS_MAX_COLORS` | `blocks.maxColors` | `integer in [2, 32]` |
-| `ASHFOX_BLOCKS_NOISE_STRENGTH` | `blocks.noiseStrength` | `number in [0, 1]` |
-| `ASHFOX_BLOCKS_GROUND_CONTRAST_MAX` | `blocks.groundContrastMax` | `number in [0.02, 0.5]` |
-| `ASHFOX_BLOCKS_NORMAL_STRENGTH` | `blocks.normalStrength` | `number in [0, 4]` |
 | `ASHFOX_WATER_FLOW_SPEED` | `water.flowSpeed` | `number in [0, 10]` |
 | `ASHFOX_WATER_CLARITY` | `water.clarity` | `number in [0, 1]` |
 | `ASHFOX_WATER_WAVE_AMPLITUDE` | `water.waveAmplitude` | `number in [0, 3]` |
@@ -211,5 +208,5 @@ multiplies the chance of the ground plants of a pack, at most 1; it changes no c
 tree.
 
 ```sh
-ASHFOX_WATER_CLARITY=0.85 npx --no-install ashfox build .ashfoxworkspace --set blocks.maxColors=8 --set blocks.normalStrength=0.8 --set world.floraDensity=0.5
+ASHFOX_WATER_CLARITY=0.85 npx --no-install ashfox build .ashfoxworkspace --set blocks.maxColors=8 --set world.floraDensity=0.5
 ```

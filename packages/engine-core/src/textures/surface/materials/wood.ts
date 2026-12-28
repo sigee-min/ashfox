@@ -64,7 +64,7 @@ const sampleFasteners = (
 };
 
 export const buildWoodPlanks = (p: WoodParams, ctx: MaterialContext) => {
-  const { seed, size, noiseScale } = ctx;
+  const { seed, size } = ctx;
   const rows = Math.max(1, Math.round(p.rows));
   const boards = Array.from({ length: rows }, (_, row) => ({
     seed: seed + row * 97,
@@ -109,18 +109,17 @@ export const buildWoodPlanks = (p: WoodParams, ctx: MaterialContext) => {
       physicalCyclesPerTile(64, size),
       plankSeed + 89,
     );
-    const splitCheck =
-      smoothstep(
-        0.83,
-        0.95,
-        tileNoiseInt(
-          u,
-          v,
-          physicalCyclesPerTile(3, size),
-          physicalCyclesPerTile(28, size),
-          plankSeed + 157,
-        ),
-      ) * noiseScale;
+    const splitCheck = smoothstep(
+      0.83,
+      0.95,
+      tileNoiseInt(
+        u,
+        v,
+        physicalCyclesPerTile(3, size),
+        physicalCyclesPerTile(28, size),
+        plankSeed + 157,
+      ),
+    );
     const fibers =
       (latewood - 0.5) * 0.08 +
       (fineFiber - 0.5) * 0.06 +

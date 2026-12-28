@@ -143,15 +143,11 @@ withTempDir('ashfox-cache-meta-', async (temp) => {
   const planA1 = planWorkspaceExecution(structSnap, fixedCache, []);
   const planB = planWorkspaceExecution(structSnap, fixedCache, [], { blocks: { maxColors: 4 } });
   const planA2 = planWorkspaceExecution(structSnap, fixedCache, [], { blocks: { maxColors: 6 } });
-  const planBEquiv = planWorkspaceExecution(structSnap, fixedCache, [], {
-    blocks: { maxColors: 4, noiseStrength: 0.25 },
-  });
   const dirA = directStruct();
   const dirB = directStruct({ blocks: { maxColors: 4 } });
   assert.deepEqual({ sourceHash: planA1.sourceHash, buildKey: planA1.buildKey }, dirA);
   assert.deepEqual({ sourceHash: planA2.sourceHash, buildKey: planA2.buildKey }, dirA);
   assert.deepEqual({ sourceHash: planB.sourceHash, buildKey: planB.buildKey }, dirB);
-  assert.deepEqual({ sourceHash: planBEquiv.sourceHash, buildKey: planBEquiv.buildKey }, dirB);
   assert.notEqual(planB.buildKey, planA1.buildKey);
   assert.equal(planB.sourceHash, planA1.sourceHash);
   assert.deepEqual(JSON.parse(fs.readFileSync(unrelatedPath, 'utf8')), { keep: true });

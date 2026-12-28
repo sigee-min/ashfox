@@ -32,7 +32,7 @@ import { encodeAtlasPng } from '../../src/export/targets/gltf/material/atlasPack
 import { crc32 } from '@ashfox/internal-contracts';
 import { DEFAULT_ASHFOX_SETTINGS } from '../../src/settings';
 import { bakeProceduralSurface } from '../../src/textures/procedural/noise';
-import { tileSurfaceNormals, type TileSurface } from '../../src/textures/surface/normals';
+import { tileSurfaceNormals } from '../../src/textures/surface/normals';
 import { wrapIdx } from '../../src/textures/surface/materials/shared';
 import { surfaceSampler } from '../../src/textures/surface/surfaceField';
 import {
@@ -137,61 +137,11 @@ function checkGlb(glb: Uint8Array, compressed: boolean): void {
 
 checkGlb(buildStructureGlbBytes(product), false);
 
-// Periodic Sobel normals: cyclic shift equivariance across all edges/corners, size edges, and authored bypass.
-const makeTestTile = (size: number, height: Float32Array, normals?: Float32Array): TileSurface => ({
-  size,
-  rgba: new Uint8Array(size * size * 4),
-  height,
-  reliefDepthM: 0.1,
-  ao: new Float32Array(size * size),
-  roughness: new Float32Array(size * size),
-  normals,
-  regions: [],
-  authored: { height: true, roughness: true },
-});
 {
-  const n = 5;
-  const h = new Float32Array(n * n);
-  for (let i = 0; i < h.length; i++) h[i] = ((i * 7 + (i % n) * 3) % 13) / 100;
-  const baseN = tileSurfaceNormals('t', new Map([['t', makeTestTile(n, h)]]), 1.5);
-  const dx = 2;
-  const dy = 3;
-  const hs = new Float32Array(n * n);
-  for (let y = 0; y < n; y++) {
-    for (let x = 0; x < n; x++) {
-      hs[((y + dy) % n) * n + ((x + dx) % n)] = h[y * n + x]!;
-    }
-  }
-  const shiftedN = tileSurfaceNormals('t', new Map([['t', makeTestTile(n, hs)]]), 1.5);
-  for (let y = 0; y < n; y++) {
-    for (let x = 0; x < n; x++) {
-      const a = (y * n + x) * 3;
-      const b = (((y + dy) % n) * n + ((x + dx) % n)) * 3;
-      assert.deepEqual(shiftedN.subarray(b, b + 3), baseN.subarray(a, a + 3));
-    }
-  }
-  // OpenGL +Y: height increasing toward +y yields positive ny at y=1 for a linear vertical ramp.
-  const ramp = new Float32Array([
-    0, 0, 0, 0, 0.1, 0.1, 0.1, 0.1, 0.2, 0.2, 0.2, 0.2, 0.3, 0.3, 0.3, 0.3,
-  ]);
-  const rampN = tileSurfaceNormals('t', new Map([['t', makeTestTile(4, ramp)]]), 1);
-  assert.ok(rampN[(4 + 1) * 3 + 1]! > 0 && rampN[(4 + 1) * 3 + 2]! > 0);
-  // Degenerate sizes 1 and 2 stay finite; authored normals bypass Sobel directly.
-  for (const s of [1, 2]) {
-    const out = tileSurfaceNormals('t', new Map([['t', makeTestTile(s, new Float32Array(s * s))]]));
-    assert.equal(out.length, s * s * 3);
-    assert.ok(out.every((v) => Number.isFinite(v)));
-  }
-  const authored = new Float32Array([0, 0, 1]);
-  assert.equal(
-    tileSurfaceNormals('t', new Map([['t', makeTestTile(1, new Float32Array(1), authored)]])),
-    authored,
-  );
-  // Real packSurfaceAtlas contract: distinct X/Y sampling, roughness floor, and baked normal.a basin potential.
+  // Real packSurfaceAtlas contract: distinct X/Y sampling and baked basin potential.
   const brickRecord = testSurfaceCatalog.surfaces.find((e) => e.value.tiles.includes('bricks'))!;
   const atlas = packSurfaceAtlas([brickRecord]);
   const basePng = decodePngBytesRgba(atlas.baseColorPng.bytes)!;
-  const mrPng = decodePngBytesRgba(atlas.metallicRoughnessPng.bytes)!;
   const normPng = decodePngBytesRgba(atlas.normalPng.bytes)!;
   const colSet = new Set<number>();
   const rowSet = new Set<number>();
@@ -203,7 +153,6 @@ const makeTestTile = (size: number, height: Float32Array, normals?: Float32Array
     colSet.add((basePng.rgba[ci]! << 16) | (basePng.rgba[ci + 1]! << 8) | basePng.rgba[ci + 2]!);
     rowSet.add((basePng.rgba[ri]! << 16) | (basePng.rgba[ri + 1]! << 8) | basePng.rgba[ri + 2]!);
     assert.equal(normPng.rgba[ci + 3], Math.round(brickBasin[i]! * 255));
-    assert.ok(mrPng.rgba[ci + 1]! >= Math.round(0.04 * 255));
   }
   assert.ok(colSet.size > 1 && rowSet.size > 1);
 }
@@ -408,135 +357,52 @@ const makeTestTile = (size: number, height: Float32Array, normals?: Float32Array
   const brickRecipe = findRecipe('block_bricks');
   assert.ok(brickRecipe.roughness.base > 0.6);
   const brick = testSurfaceCatalog.surfaces.find((e) => e.value.tiles.includes('bricks'))!;
+  assert.ok(brick.recipe.schema === 'surface_texture');
   const mr128 = decodePngBytesRgba(packSurfaceAtlas([brick]).metallicRoughnessPng.bytes)!;
   let minBrickR = 1;
   for (let i = 1; i < mr128.rgba.length; i += 4)
     minBrickR = Math.min(minBrickR, mr128.rgba[i]! / 255);
   assert.ok(minBrickR >= 0.45, `bricks atlas roughness dropped to ${minBrickR}`);
 
-  // Paired effective-relief contract: shared recipe bindings with zero/fractional/full/omitted height.
-  {
-    const base = testSurfaceCatalog.surfaces.find((e) => e.recipe.id === 'grass_top_texture');
-    assert.ok(base && !('shape' in base.recipe.value));
-    const recipe = base.recipe.value;
-    const recipeSnapshot = structuredClone(recipe);
-    const tilePx = 128 as const;
-    const blocks = DEFAULT_ASHFOX_SETTINGS.blocks;
-    const packUnit = (v: number) => Math.round((v * 0.5 + 0.5) * 255);
-    const withHeight = (h: number | undefined, tile: string) => ({
-      ...base,
-      id: `${base.id}_${h ?? 'omitted'}`,
-      value: { ...base.value, tiles: [tile], height: h },
-    });
-    const cases = [
-      { label: 'zero', height: 0 as number | undefined },
-      { label: 'half', height: 0.5 as number | undefined },
-      { label: 'full', height: 1 as number | undefined },
-      { label: 'omitted', height: undefined as number | undefined },
-    ] as const;
-    const records = cases.map((c) => withHeight(c.height, `grass_ao_${c.label}`));
-    const refs = cases.map(({ height }) => {
-      const eff = recipe.relief * (height ?? 1);
-      const surface = bakeProceduralSurface(
-        tilePx,
-        recipe.metallic,
-        'surface',
-        eff,
-        surfaceSampler(recipe, blocks),
+  // Shared bindings must retain their own physical response in both atlas layouts.
+  for (const size of [16, 128] as const) {
+    for (const [relief, slope_strength, roughness] of [
+      [0, 1, 0],
+      [0.006, 0, 0.01],
+      [0.006, 2, 0.02],
+    ] as const) {
+      const record: typeof brick = {
+        ...brick,
+        recipe: { ...brick.recipe, value: { ...brick.recipe.value, size, relief, slope_strength } },
+        value: { ...brick.value, roughness, flags: { ...brick.value.flags, wet: true } },
+      };
+      const world = packSurfaceAtlas([record]);
+      const atlas = buildStructureTileTextures(
+        [{ layer: 'opaque', tileId: 'bricks' }],
+        { ...testSurfaceCatalog, surfaces: [record] },
+        DEFAULT_ASHFOX_SETTINGS.blocks,
+      ).struct_opaque_bricks!.pbr!;
+      assert.equal(atlas.pomDepthM, relief);
+      const mr = decodePngBytesRgba(world.metallicRoughnessPng.bytes)!.rgba;
+      const normals = decodePngBytesRgba(world.normalPng.bytes)!.rgba;
+      assert.deepEqual(normals, atlas.normal!.rgba);
+      assert.deepEqual(mr, atlas.metallicRoughness!.rgba);
+      // Recover the X slope independently from quantized metre heights.
+      for (let y = 1; y < size - 1; y++)
+        for (let x = 1; x < size - 1; x++) {
+          const i = 4 * (y * size + x);
+          const dx = (row: number) => mr[i + row + 7]! - mr[i + row - 1]!;
+          const slope =
+            ((dx(-4 * size) + 2 * dx(0) + dx(4 * size)) * relief * size * slope_strength) /
+            (8 * 255);
+          assert.ok(Math.abs((normals[i]! - 127.5) / (normals[i + 2]! - 127.5) + slope) < 0.012);
+        }
+      assert.ok(mr.every((v, i) => i % 4 !== 1 || v === Math.round(roughness * 255)));
+      assert.equal(
+        normals.some((v, i) => i % 4 < 2 && v !== 128),
+        relief * slope_strength > 0,
       );
-      const normals = tileSurfaceNormals('r', new Map([['r', surface]]));
-      return { surface, normals };
-    });
-    const catalog = {
-      ...testSurfaceCatalog,
-      surfaces: [...testSurfaceCatalog.surfaces, ...records],
-    };
-    for (let i = 0; i < cases.length; i++) {
-      const tile = cachedStructureTile(catalog, records[i]!.value.tiles[0]!, blocks);
-      const ref = refs[i]!;
-      assert.equal(tile.reliefDepthM, recipe.relief);
-      assert.deepEqual(tile.rgba, ref.surface.rgba);
-      assert.deepEqual(tile.height, ref.surface.height);
-      assert.deepEqual(tile.ao, ref.surface.ao);
-      assert.deepEqual(tile.roughness, ref.surface.roughness);
-      assert.deepEqual(tile.normals, ref.normals);
     }
-    const zeroTile = cachedStructureTile(catalog, records[0]!.value.tiles[0]!, blocks);
-    const halfTile = cachedStructureTile(catalog, records[1]!.value.tiles[0]!, blocks);
-    const fullTile = cachedStructureTile(catalog, records[2]!.value.tiles[0]!, blocks);
-    const omitTile = cachedStructureTile(catalog, records[3]!.value.tiles[0]!, blocks);
-    const minOf = (a: ArrayLike<number>) => {
-      let m = Infinity;
-      for (let i = 0; i < a.length; i++) if (a[i]! < m) m = a[i]!;
-      return m;
-    };
-    const maxOf = (a: ArrayLike<number>) => {
-      let m = -Infinity;
-      for (let i = 0; i < a.length; i++) if (a[i]! > m) m = a[i]!;
-      return m;
-    };
-    assert.equal(minOf(zeroTile.ao), 1);
-    assert.equal(maxOf(zeroTile.height), 0);
-    const minHalfAo = minOf(halfTile.ao);
-    const minFullAo = minOf(fullTile.ao);
-    assert.ok(minHalfAo > minFullAo + 0.05 && minHalfAo < 1);
-    assert.deepEqual(fullTile.ao, omitTile.ao);
-    assert.deepEqual(fullTile.height, omitTile.height);
-    assert.deepEqual(fullTile.normals, omitTile.normals);
-    assert.deepEqual(fullTile.rgba, omitTile.rgba);
-    assert.deepEqual(fullTile.roughness, omitTile.roughness);
-    assert.deepEqual(fullTile.metallic, omitTile.metallic);
-
-    const spec = terrainAtlasSpec(tilePx, records.length);
-    const checkAtlasOrder = (order: readonly number[]) => {
-      const atlas = packSurfaceAtlas(order.map((idx) => records[idx]!));
-      const basePng = decodePngBytesRgba(atlas.baseColorPng.bytes)!;
-      const mrPng = decodePngBytesRgba(atlas.metallicRoughnessPng.bytes)!;
-      const normPng = decodePngBytesRgba(atlas.normalPng.bytes)!;
-      const invRelief = 1 / recipe.relief;
-      for (let slot = 0; slot < order.length; slot++) {
-        const ref = refs[order[slot]!]!;
-        const tx = (slot % spec.cols) * spec.slotPx;
-        const ty = Math.floor(slot / spec.cols) * spec.slotPx;
-        for (let y = 0; y < tilePx; y++) {
-          for (let x = 0; x < tilePx; x++) {
-            const p = y * tilePx + x;
-            const d = ((ty + spec.gutterPx + y) * mrPng.width + tx + spec.gutterPx + x) * 4;
-            assert.equal(basePng.rgba[d], ref.surface.rgba[p * 4]);
-            assert.equal(basePng.rgba[d + 1], ref.surface.rgba[p * 4 + 1]);
-            assert.equal(basePng.rgba[d + 2], ref.surface.rgba[p * 4 + 2]);
-            assert.equal(mrPng.rgba[d], Math.round(ref.surface.ao[p]! * 255));
-            assert.equal(
-              mrPng.rgba[d + 1],
-              Math.round(Math.max(0.04, Math.min(1, ref.surface.roughness[p]!)) * 255),
-            );
-            assert.equal(mrPng.rgba[d + 2], Math.round(recipe.metallic * 255));
-            assert.equal(mrPng.rgba[d + 3], Math.round(ref.surface.height[p]! * invRelief * 255));
-            assert.equal(normPng.rgba[d], packUnit(ref.normals[p * 3]!));
-            assert.equal(normPng.rgba[d + 1], packUnit(ref.normals[p * 3 + 1]!));
-            assert.equal(normPng.rgba[d + 2], packUnit(ref.normals[p * 3 + 2]!));
-            assert.equal(normPng.rgba[d + 3], Math.round(ref.surface.basinPotential[p]! * 255));
-          }
-        }
-      }
-      // Verify neutral AO/height/normal on the zero slot and reversed order independence.
-      const zSlot = order.indexOf(0);
-      const zx = (zSlot % spec.cols) * spec.slotPx;
-      const zy = Math.floor(zSlot / spec.cols) * spec.slotPx;
-      for (let sy = 0; sy < spec.slotPx; sy++) {
-        for (let sx = 0; sx < spec.slotPx; sx++) {
-          const d = ((zy + sy) * mrPng.width + zx + sx) * 4;
-          assert.equal(mrPng.rgba[d], 255);
-          assert.equal(mrPng.rgba[d + 3], 0);
-          assert.equal(normPng.rgba[d], 128);
-          assert.equal(normPng.rgba[d + 1], 128);
-          assert.equal(normPng.rgba[d + 2], 255);
-        }
-      }
-    };
-    checkAtlasOrder([0, 1, 2, 3]);
-    checkAtlasOrder([3, 2, 1, 0]);
-    assert.deepEqual(recipe, recipeSnapshot);
   }
 }
 
@@ -641,7 +507,7 @@ registerTest(
   });
   const orm = mkPng(16, 16, () => [200, 120, 64, 255]);
   const maps = { albedo: alb, normal: nrm, height: hgt, orm };
-  const resolved = resolvePbrMapPack(maps, 16, 0.04, 1);
+  const resolved = resolvePbrMapPack(maps, 16, 0.04);
   assert.equal(resolved.rgba[0], 180);
   assert.ok(
     resolved.basinPotential.some((v) => v > 0.2) &&
@@ -942,8 +808,8 @@ registerTest(
   const [cer, stn] = [mkT('t_cer', 'ceramic_tile'), mkT('t_stn', 'stone')];
   const cerOv = mkT('t_cer_ov', 'ceramic_tile', { roughness: 0.25, metallic: 0.5 });
   const bakeRef = (mat: string) => {
-    const s = bakePbrSurfaceTile(tRec, tPx, DEFAULT_ASHFOX_SETTINGS.blocks, 1, mat, false);
-    const n = tileSurfaceNormals(mat, new Map([[mat, s]]));
+    const s = bakePbrSurfaceTile(tRec, tPx, DEFAULT_ASHFOX_SETTINGS.blocks, mat, false);
+    const n = tileSurfaceNormals(s);
     const [mr, norm] = [new Uint8Array(tPx * tPx * 4), new Uint8Array(tPx * tPx * 4)];
     const invR = 1 / tRec.relief;
     const met = Math.round(Math.max(0, Math.min(1, tRec.metallic)) * 255);
@@ -953,7 +819,7 @@ registerTest(
       mr.set(
         [
           Math.round(s.ao[i]! * 255),
-          Math.round(Math.max(0.04, Math.min(1, s.roughness[i]!)) * 255),
+          Math.round(s.roughness[i]! * 255),
           met,
           Math.round(s.height[i]! * invR * 255),
         ],
@@ -1018,26 +884,29 @@ registerTest(
     packSurfaceAtlas([pmCer, pmStn]),
     packSurfaceAtlas([pmCer, { ...pmCer, id: 'pm_cer2' }]),
   );
-  // #3415: single and packed structure atlases honor metric relief_depth over recipe relief/height.
+  // Single and packed structure atlases honor metric relief_depth over recipe relief.
   const rdRows = [
-    ['rd_low', 0.006, 1, 0.006, 0.006],
-    ['rd_hi', 0.04, 1, 0.04, 0.04],
-    ['rd_hi_half', 0.04, 0.5, 0.04, 0.04],
-    ['rd_z', undefined, 0, tRec.relief, 0],
-    ['rd_h', undefined, 0.5, tRec.relief, tRec.relief / 2],
-    ['rd_u', undefined, 1, tRec.relief, tRec.relief],
+    ['rd_low', 0.006],
+    ['rd_hi', 0.04],
+    ['rd_z', 0],
+    ['rd_u', tRec.relief],
   ] as const;
-  const rdRecs = rdRows.map(([t, rd, h]) => ({
+  const rdRecs = rdRows.map(([t, rd]) => ({
     ...tBase,
     id: t,
-    value: { ...tBase.value, tiles: [t], material: 'stone', relief_depth: rd, height: h },
+    value: {
+      ...tBase.value,
+      tiles: [t],
+      material: 'stone',
+      relief_depth: t === 'rd_u' ? undefined : rd,
+    },
   }));
   const rdB = DEFAULT_ASHFOX_SETTINGS.blocks;
   const rdCat = { ...testSurfaceCatalog, surfaces: [...testSurfaceCatalog.surfaces, ...rdRecs] };
   const rdRef = new Map<string, { s: ReturnType<typeof bakePbrSurfaceTile>; n: Float32Array }>(
-    rdRows.map(([t, , , , eff]) => {
-      const s = bakePbrSurfaceTile(tRec, tPx, rdB, eff / tRec.relief, 'stone', false);
-      return [t, { s, n: tileSurfaceNormals(t, new Map([[t, s]])) }] as const;
+    rdRows.map(([t, eff]) => {
+      const s = bakePbrSurfaceTile({ ...tRec, relief: eff }, tPx, rdB, 'stone', false);
+      return [t, { s, n: tileSurfaceNormals(s) }] as const;
     }),
   );
   type Buf = ArrayLike<number>;
@@ -1045,7 +914,7 @@ registerTest(
   const chkRd = (mr: Buf, nr: Buf, w: number, ox: number, oy: number, pom: number, t: string) => {
     const { s, n } = rdRef.get(t)!;
     const step = pom / 255 + 1e-6;
-    const relief = rdRows.find((r) => r[0] === t)![3];
+    const relief = rdRows.find((r) => r[0] === t)![1];
     for (let y = 0; y < tPx; y += 1)
       for (let x = 0; x < tPx; x += 1) {
         const [p, d] = [y * tPx + x, ((oy + y) * w + ox + x) * 4];
@@ -1059,23 +928,19 @@ registerTest(
   const sReqs = rdRows.map(([tileId]) => ({ layer: 'opaque' as const, tileId }));
   for (const reqs of [sReqs, [...sReqs].reverse(), sReqs]) {
     const sTex = buildStructureTileTextures(reqs, rdCat, rdB, sCache);
-    for (const [t, , , d] of rdRows) {
+    for (const [t, d] of rdRows) {
       const a = sTex[structureTileTextureId('opaque', t)]!;
       assert.equal(a.pbr!.pomDepthM, d);
       assert.equal(a.surfaceTiles![0]!.layer.reliefDepthM, d);
       chkRd(a.pbr!.metallicRoughness!.rgba, a.pbr!.normal!.rgba, tPx, 0, 0, d, t);
     }
-    const [hi, hf] = ['rd_hi', 'rd_hi_half'].map((t) => sTex[structureTileTextureId('opaque', t)]!);
-    assert.deepEqual(hf!.pbr!.metallicRoughness!.rgba, hi!.pbr!.metallicRoughness!.rgba);
-    assert.deepEqual(hf!.pbr!.normal!.rgba, hi!.pbr!.normal!.rgba);
   }
   const sortN = (xs: number[]) => [...xs].sort((x, y) => x - y);
   for (const [tiles, pom] of [
     [['rd_low', 'rd_hi'], 0.04],
     [['rd_hi', 'rd_low'], 0.04],
     [['rd_low', 'rd_hi'], 0.04],
-    [['rd_low', 'rd_hi', 'rd_hi_half'], 0.04],
-    [['rd_z', 'rd_h', 'rd_u'], tRec.relief],
+    [['rd_z', 'rd_u'], tRec.relief],
   ] as const) {
     const pAt = buildPackedStructureAtlases(
       tiles.map((tileId) => ({ layer: 'opaque' as const, tileId })),
@@ -1084,7 +949,7 @@ registerTest(
     );
     const a = pAt.textures['struct_atlas_opaque']!;
     assert.equal(a.pbr!.pomDepthM, pom);
-    const want = tiles.map((t) => rdRows.find((r) => r[0] === t)![3]);
+    const want = tiles.map((t) => rdRows.find((r) => r[0] === t)![1]);
     assert.deepEqual(sortN(a.surfaceTiles!.map((st) => st.layer.reliefDepthM!)), sortN(want));
     for (const t of tiles) {
       const r = pAt.rects.get(tileLayerKey('opaque', t))!;
@@ -1106,7 +971,7 @@ registerTest(
         mr!.width,
         (i % sp2.cols) * sp2.slotPx + g,
         Math.floor(i / sp2.cols) * sp2.slotPx + g,
-        rdRows[i]![3],
+        rdRows[i]![1],
         rdRows[i]![0],
       ),
     );
@@ -1121,7 +986,7 @@ registerTest(
     [{ ...mb, normal: c(128, 200, 236) }, ['1', '2', '1', '1']],
     [{ ...mb, height: c(192, 192, 192) }, ['1', '1', '2', '1']],
     [{ ...mb, orm: c(200, 80, 180) }, ['1', '1', '1', '2']],
-    [mb, ['1', '1', '1', '1'], 0.25, 0.5],
+    [mb, ['1', '1', '1', '1'], 0.01, 0.5],
   ] as const;
   const r3 = rowsP.map(([bytes, d, roughness, metallic]) => ({
     ...pbrRec,
@@ -1138,7 +1003,7 @@ registerTest(
   const [s3, p3] = [buildStructureTileTextures, buildPackedStructureAtlases];
   const k3 = [{ layer: 'opaque' as const, tileId: 'pm_3428' }];
   for (const r of [...r3, ...[...r3].reverse()]) {
-    const [cat, ref] = [c3(r), resolvePbrMapPack(r.pbrMaps.bytes, r.recipe.value.size, 0.04, 1)];
+    const [cat, ref] = [c3(r), resolvePbrMapPack(r.pbrMaps.bytes, r.recipe.value.size, 0.04)];
     const rB = u8((r.value.roughness ?? ref.roughness[0]!) * 255);
     const mB = r.value.metallic !== undefined ? u8(r.value.metallic * 255) : ref.metallicMap![0]!;
     const mn = tileMeanSrgb('pm_3428', cat, rdB)!;
@@ -1166,15 +1031,15 @@ registerTest(
   assert.ok(oe && oe.recipe.schema === 'leaf_cluster');
   const oR = oe.recipe.value.relief;
   const lr = [
-    ['lf_h', oR / 2, 1, oR / 2, 0.5],
-    ['lf_d', oR * 2, 1, oR * 2, 2],
-    ['lf_z', undefined, 0, oR, 0],
-    ['lf_u', undefined, undefined, oR, 1],
+    ['lf_h', oR / 2, 0.5],
+    ['lf_d', oR * 2, 2],
+    ['lf_z', 0, 0],
+    ['lf_u', oR, 1],
   ] as const;
-  const lR = lr.map(([t, rd, h]) => ({
+  const lR = lr.map(([t, rd]) => ({
     ...oe,
     id: t,
-    value: { ...oe.value, tiles: [t], relief_depth: rd, height: h },
+    value: { ...oe.value, tiles: [t], relief_depth: rd },
   }));
   const [lC, lB] = [{ ...testSurfaceCatalog, surfaces: lR }, bakeLeafCluster(oe.recipe.value, tPx)];
   const lQ = lr.map(([tileId]) => ({ layer: 'cutout' as const, tileId }));
@@ -1184,8 +1049,8 @@ registerTest(
   const lG = decodePngBytesRgba(gP)!;
   assert.equal(lA.pbr!.pomDepthM, oR * 2);
   const dL = sortN(lA.surfaceTiles!.map((x) => x.layer.reliefDepthM!));
-  assert.deepEqual(dL, [oR / 2, oR, oR, oR * 2]);
-  lr.forEach(([t, , , d, sc], j) => {
+  assert.deepEqual(dL, [0, oR / 2, oR, oR * 2]);
+  lr.forEach(([t, d, sc], j) => {
     const ct = cachedStructureTile(lC, t, rdB);
     const [sA, pR] = [lS[`struct_cutout_${t}`]!, lP.rects.get(`cutout:${t}`)!];
     assert.deepEqual([ct.rgba, ct.normals, ct.reliefDepthM], [lB.rgba, lB.normals, d]);

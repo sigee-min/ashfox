@@ -44,13 +44,6 @@ const descriptor = (
 /** Single declarative registry mapping settings paths, env vars, and closed validators. */
 export const SETTINGS_DESCRIPTORS: readonly SettingsDescriptor[] = Object.freeze([
   descriptor('blocks.maxColors', 'ASHFOX_BLOCKS_MAX_COLORS', numberField(2, 32, true)),
-  descriptor('blocks.noiseStrength', 'ASHFOX_BLOCKS_NOISE_STRENGTH', numberField(0, 1)),
-  descriptor(
-    'blocks.groundContrastMax',
-    'ASHFOX_BLOCKS_GROUND_CONTRAST_MAX',
-    numberField(0.02, 0.5),
-  ),
-  descriptor('blocks.normalStrength', 'ASHFOX_BLOCKS_NORMAL_STRENGTH', numberField(0, 4)),
   descriptor('water.flowSpeed', 'ASHFOX_WATER_FLOW_SPEED', numberField(0, 10)),
   descriptor('water.clarity', 'ASHFOX_WATER_CLARITY', numberField(0, 1)),
   descriptor('water.waveAmplitude', 'ASHFOX_WATER_WAVE_AMPLITUDE', numberField(0, 3)),
