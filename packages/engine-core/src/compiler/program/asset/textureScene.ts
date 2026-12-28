@@ -1,3 +1,4 @@
+import { compareText } from '@ashfox/internal-contracts';
 import {
   cylinderLocalBounds,
   distanceToObb,
@@ -7,13 +8,23 @@ import {
   type TransformLink,
 } from '../../../math/obb';
 import { add3, cross3, scale3, sub3 } from '../../../math/vec3';
-import { cylinderTexelToLocal } from '../../../model/cylinderLayout';
+import { cylinderChartBox, cylinderTexelToLocal } from '../../../model/cylinderLayout';
 import type { Vec3 } from '../../../model/identity';
 import { CUBE_FACE_FRAMES } from '../../../model/scene';
-import { MAX_TEXTURE_WORK } from '../../../textures/limits';
-import { forEachRect } from '../../rasterKernel';
+import type { AssetDiagnostic } from '../../../project/program/asset/contract';
+import type { SourceSpan } from '../../../project/source/contract';
+import { MAX_TEXTURE_WORK, TEXTURE_MAX_RESOLUTION } from '../../../textures/limits';
+import { forEachRect, groupBy } from '../../rasterKernel';
 import {
+  ASSET_BUDGET,
   fractionToFloat,
+  geometryProp,
+  geometrySizeMessage,
+  isBoxGeometryKind,
+  isSurfaceGeometryKind,
+  positiveIntegral,
+  readCylinderDimensions,
+  type AssetIssue,
   type InstantiatedAssetIr,
   type InstantiatedGeometryNode,
   type InstantiatedGeometryProperty,
@@ -27,6 +38,7 @@ import {
   type TextureRegion,
   type TextureSceneContext,
 } from './textureRaster';
+import { readExactScalar, type AssetValue, type CanonicalBoundary } from './value';
 
 const ZERO3: Vec3 = [0, 0, 0];
 const UNIT_BASIS: readonly [Vec3, Vec3, Vec3] = [
@@ -44,9 +56,9 @@ const vecProp = (
   name: string,
   len: 2 | 3,
 ): readonly number[] | null => {
-  const entry = props.find((p) => p.name === name);
-  if (entry?.value.kind !== 'vector' || entry.value.values.length !== len) return null;
-  const nums = entry.value.values.map((v) => fractionToFloat(v.value));
+  const value = geometryProp(props, name);
+  if (value?.kind !== 'vector' || value.values.length !== len) return null;
+  const nums = value.values.map((v) => fractionToFloat(v.value));
   return nums.every(Number.isFinite) ? nums : null;
 };
 
@@ -60,10 +72,122 @@ const vec3Prop = (
 };
 
 const scalarProp = (props: readonly InstantiatedGeometryProperty[], name: string, fb: number) => {
-  const entry = props.find((p) => p.name === name);
-  if (entry?.value.kind !== 'number') return fb;
-  const val = fractionToFloat(entry.value.value);
+  const value = geometryProp(props, name);
+  if (value?.kind !== 'number') return fb;
+  const val = fractionToFloat(value.value);
   return Number.isFinite(val) ? val : fb;
+};
+
+// ── Geometry usage collection ────────────────────────────────────────────────────────────────
+
+const TEXTURE_SIZE_BOUNDARY: CanonicalBoundary = {
+  minimum: 1,
+  maximum: TEXTURE_MAX_RESOLUTION,
+  integral: true,
+};
+
+export interface CollectedUsage {
+  readonly paint?: Pick<InstantiatedGeometryNode, 'id' | 'patches'>;
+  readonly surfaceKey: string;
+  readonly path: string;
+  readonly chart: string;
+  readonly shape: Readonly<
+    | { readonly kind: 'box'; readonly size: readonly [number, number, number] }
+    | { readonly kind: 'flat'; readonly size: readonly [number, number] }
+  >;
+  readonly span: SourceSpan;
+}
+
+export const compareUsage = (left: CollectedUsage, right: CollectedUsage): number =>
+  compareText(left.surfaceKey, right.surfaceKey) ||
+  compareText(left.chart, right.chart) ||
+  compareText(left.path, right.path) ||
+  left.span.start.offset - right.span.start.offset ||
+  compareText(JSON.stringify(left.shape), JSON.stringify(right.shape));
+
+const collectSurfaceNodeUsage = (
+  node: InstantiatedGeometryNode,
+  issue: AssetIssue,
+): CollectedUsage | null => {
+  const { sourcePath: path, span } = node;
+  const fail = (s: SourceSpan, msg: string, code = 'asset.texture.geometry-size') => (
+    issue(path, s, code, msg),
+    null
+  );
+  const readUnit = (v: AssetValue | undefined, b: CanonicalBoundary, s: SourceSpan, msg: string) =>
+    readExactScalar(v, 'unit', b, s, 'asset.texture.geometry-size', msg, (c, m) =>
+      issue(path, s, c, m),
+    );
+  const makeUsage = (shape: CollectedUsage['shape'], useSpan: SourceSpan): CollectedUsage => ({
+    surfaceKey: node.surface!.surface.key,
+    path,
+    chart: node.surface!.chart,
+    ...(node.patches ? { paint: { id: node.id, patches: node.patches } } : {}),
+    shape,
+    span: useSpan,
+  });
+  if (node.kind === 'cylinder') {
+    const dims = readCylinderDimensions(
+      (name, minimum) =>
+        readUnit(
+          geometryProp(node.properties, name),
+          { minimum, maximum: TEXTURE_MAX_RESOLUTION, integral: false },
+          span,
+          'Cylinder dimensions require exact unit values.',
+        ),
+      geometryProp(node.properties, 'radius_top') !== undefined,
+      () => fail(span, 'Cylinder requires at least one positive end radius.'),
+    );
+    if (!dims) return null;
+    const size = cylinderChartBox(dims[0], dims[1], dims[2]);
+    return size.some((v) => v > TEXTURE_MAX_RESOLUTION)
+      ? fail(span, `Cylinder chart box exceeds ${TEXTURE_MAX_RESOLUTION} units.`)
+      : makeUsage({ kind: 'box', size }, span);
+  }
+  const size = node.properties.find((p) => p.name === 'size')!;
+  const values = (size.value as Extract<AssetValue, { readonly kind: 'vector' }>).values;
+  if (!positiveIntegral(values.map((v) => v.value)))
+    return fail(size.span, geometrySizeMessage(node.kind), 'asset.geometry-size');
+  const numbers = values.map((v) =>
+    readUnit(v, TEXTURE_SIZE_BOUNDARY, size.span, 'Geometry dimensions require exact unit values.'),
+  );
+  if (numbers.some((n): n is null => n === null)) return null;
+  return makeUsage(
+    isBoxGeometryKind(node.kind)
+      ? { kind: 'box', size: [numbers[0]!, numbers[1]!, numbers[2]!] }
+      : { kind: 'flat', size: [numbers[0]!, numbers[1]!] },
+    size.span,
+  );
+};
+
+const walkGeometryUsages = (
+  nodes: readonly InstantiatedGeometryNode[],
+  usages: CollectedUsage[],
+  diagnostics: readonly AssetDiagnostic[],
+  issue: AssetIssue,
+): boolean => {
+  for (const node of nodes) {
+    if (diagnostics.length >= ASSET_BUDGET.diagnostics) return false;
+    if (isSurfaceGeometryKind(node.kind)) {
+      const usage = collectSurfaceNodeUsage(node, issue);
+      if (usage !== null) usages.push(usage);
+    }
+    if (node.children.length > 0 && !walkGeometryUsages(node.children, usages, diagnostics, issue))
+      return false;
+  }
+  return true;
+};
+
+export const collectGeometryUsages = (
+  instances: InstantiatedAssetIr['instances'],
+  diagnostics: readonly AssetDiagnostic[],
+  issue: AssetIssue,
+): CollectedUsage[] => {
+  const usages: CollectedUsage[] = [];
+  for (const instance of [...instances].sort((a, b) => compareText(a.id, b.id))) {
+    if (!walkGeometryUsages(instance.geometry, usages, diagnostics, issue)) break;
+  }
+  return usages;
 };
 
 const buildNodeObb = (
@@ -81,12 +205,7 @@ const buildNodeObb = (
   let basis: readonly [Vec3, Vec3, Vec3] = UNIT_BASIS;
   let planeBasis: PlaneBasisSpec | undefined;
   let cylinder: SceneObb['cylinder'];
-  if (
-    node.kind === 'cube' ||
-    node.kind === 'taper' ||
-    node.kind === 'wedge' ||
-    node.kind === 'cylinder'
-  ) {
+  if (isBoxGeometryKind(node.kind) || node.kind === 'cylinder') {
     const at = add3(v3('at'), offset);
     let size: Vec3;
     let inflate = 0;
@@ -160,8 +279,8 @@ const collectObbs = (
   out: SceneObb[],
 ): void => {
   for (const node of nodes) {
-    const vis = node.properties.find((p) => p.name === 'visible');
-    if (vis?.value.kind === 'boolean' && !vis.value.value) continue;
+    const vis = geometryProp(node.properties, 'visible');
+    if (vis?.kind === 'boolean' && !vis.value) continue;
     if (node.kind === 'bone') {
       const pivot = add3(vec3Prop(node.properties, 'pivot'), offset);
       collectObbs(
@@ -223,16 +342,14 @@ export const buildTextureSceneContext = (ir: InstantiatedAssetIr): TextureSceneC
     obbs.length === 0 ? [0, 0, 0] : [Infinity, Infinity, Infinity];
   const max: [number, number, number] =
     obbs.length === 0 ? [1, 1, 1] : [-Infinity, -Infinity, -Infinity];
-  const byChart = new Map<string, SceneObb[]>();
+  const byChart = groupBy(
+    obbs.filter((obb): obb is SceneObb & { readonly chartKey: string } => obb.chartKey !== null),
+    (obb) => obb.chartKey,
+  );
   for (const obb of obbs) {
     for (let i = 0; i < 3; i += 1) {
       min[i] = Math.min(min[i]!, obb.aabbMin[i]!);
       max[i] = Math.max(max[i]!, obb.aabbMax[i]!);
-    }
-    if (obb.chartKey !== null) {
-      let list = byChart.get(obb.chartKey);
-      if (!list) byChart.set(obb.chartKey, (list = []));
-      list.push(obb);
     }
   }
   return {

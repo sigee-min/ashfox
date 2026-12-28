@@ -7,8 +7,10 @@ import {
   AssetBudgetAbort,
   abortResult,
   composeAssetFrames,
+  geometryProp,
   identityTypedFrame,
   invertAssetFrame,
+  isBoxGeometryKind,
   type AssetExactFrame,
   type AssetInstantiationResult,
   type AssetSymbolId,
@@ -99,8 +101,6 @@ interface InstantiationSession {
 
 // ── Geometry instantiation & mirror_x expansion ──────────────────────────────────────────────
 
-const BOX_KINDS = new Set<InstantiatedGeometryNode['kind']>(['cube', 'taper', 'wedge']);
-
 interface GeometryWalkContext {
   readonly session: InstantiationSession;
   readonly path: string;
@@ -134,9 +134,6 @@ const mirrorSpanX = (origin: AssetVectorValue, span: AssetNumberValue): AssetVec
         origin.type,
       );
 
-const propValue = (props: readonly InstantiatedGeometryProperty[], name: string) =>
-  props.find((p) => p.name === name)?.value;
-
 const mirrorAt = (
   v: AssetVectorValue,
   node: InstantiatedGeometryNode,
@@ -144,7 +141,7 @@ const mirrorAt = (
 ): AssetValue => {
   if (node.kind === 'plane') {
     const reflected = negMask(v, [true, false, false]);
-    const u = propValue(node.properties, 'u_axis');
+    const u = geometryProp(node.properties, 'u_axis');
     if (u?.kind !== 'vector' || !size) return reflected;
     const w = size.values[0]!.value;
     return assetVectorValue(
@@ -164,8 +161,9 @@ const mirrorAt = (
       reflected.type,
     );
   }
-  if (BOX_KINDS.has(node.kind) && size?.values.length === 3) return mirrorSpanX(v, size.values[0]!);
-  const height = propValue(node.properties, 'height');
+  if (isBoxGeometryKind(node.kind) && size?.values.length === 3)
+    return mirrorSpanX(v, size.values[0]!);
+  const height = geometryProp(node.properties, 'height');
   return node.kind === 'cylinder' &&
     node.axis === 'x' &&
     height?.kind === 'number' &&
@@ -182,7 +180,7 @@ const reflectCollision = (
   size?: AssetVectorValue,
 ): InstantiatedGeometryNode['collision'] => {
   if (!node.collision) return;
-  const height = propValue(node.properties, 'height');
+  const height = geometryProp(node.properties, 'height');
   const span =
     size?.values[0]?.value ??
     (node.axis === 'x' && height?.kind === 'number' ? height.value : undefined);
@@ -198,7 +196,7 @@ const mirrorNode = (
   mirroredId: string,
   span: SourceSpan,
 ): InstantiatedGeometryNode => {
-  const rawSize = propValue(node.properties, 'size');
+  const rawSize = geometryProp(node.properties, 'size');
   const size = rawSize?.kind === 'vector' ? rawSize : undefined;
   let properties: InstantiatedGeometryProperty[] = node.properties.map((p) => {
     const v = p.value;
@@ -214,8 +212,8 @@ const mirrorNode = (
   });
   if (node.kind === 'cylinder' && node.axis === 'x') {
     const [r, rTop] = [
-      propValue(node.properties, 'radius'),
-      propValue(node.properties, 'radius_top'),
+      geometryProp(node.properties, 'radius'),
+      geometryProp(node.properties, 'radius_top'),
     ];
     if (
       r?.kind === 'number' &&
@@ -231,7 +229,7 @@ const mirrorNode = (
             : p,
       );
   }
-  const hasUvMirror = BOX_KINDS.has(node.kind) || node.kind === 'plane';
+  const hasUvMirror = isBoxGeometryKind(node.kind) || node.kind === 'plane';
   const slope = swapEastWest(node.slope);
   const children = node.children.map((child) => {
     const slash = child.id.lastIndexOf('/');

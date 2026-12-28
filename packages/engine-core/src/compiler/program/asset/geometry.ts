@@ -40,8 +40,6 @@ import type { GameSpace } from '../../../../../library/sdk/spec/gameNested';
 import { lowerSpace } from './spaces';
 import { addExact } from './value';
 
-export { geometrySizeMessage, positiveIntegral } from './geometryPrimitives';
-
 // ── Indexed geometry stage ───────────────────────────────────────────────────────────────────
 
 const ZERO_EXACT: AssetExactUnitVector = identityTypedFrame().origin;
