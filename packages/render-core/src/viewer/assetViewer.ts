@@ -1,7 +1,17 @@
+import { RENDER_QUALITY } from '../observation/contract';
+import { createLodController } from '../lodController';
+import { loadGlbFromCache } from '../glbCache';
+import { disposeGlbTree } from '../glbLoad';
 import type { StructureProduct } from '@ashfox/engine-core';
 import { computeSectionBounds } from './sectionBounds';
 import * as THREE from 'three';
 import {
+  type AshfoxRegionalWorldHandle,
+  type WorldMetaView,
+  computeWorldFrustumPlanes,
+  applyWorldInitialLod0,
+  createAshfoxAssetFetch,
+  createAshfoxRuntime,
   computePlayableWorldBounds,
   computeRenderedSceneBounds,
 } from '../../../../packages/library/sdk/three/adapters/v185';
@@ -10,21 +20,28 @@ import {
   type StudioOptions,
   createStudioEnvironment as defaultCreateStudioEnvironment,
   fitDirectionalShadowBounds,
+  glbLook,
+  configureStudioRenderer,
+  createGroundContactShadow,
 } from '../viewportEnvironment';
 import {
   type FrameBoundsOptions,
   type OrbitControllerOptions,
   type ReducedMotionLike,
   createOrbitController,
+  fitBoxDistance,
 } from './orbit';
 import {
   type ExternalTimelineSpec,
   type PlaybackState,
   createPlaybackController,
+  poseAssetForThumbnail,
 } from './playback';
 import {
   type ViewportHostOptions,
   createViewportHost,
+  runWithSharedRenderer,
+  withViewportRenderer,
   wakeViewportScheduler,
 } from './viewportHost';
 
@@ -39,13 +56,8 @@ type AssetViewerOptions = Partial<
   Partial<Omit<OrbitControllerOptions, 'host' | 'eventTarget' | 'reducedMotionQuery'>> & {
     readonly createStudioEnvironment?: typeof defaultCreateStudioEnvironment;
     readonly reducedMotionQuery?: MediaQueryLike;
-    readonly onBeforeRender?: (animDelta: number, camera: THREE.PerspectiveCamera) => void;
-    readonly renderScene?: (
-      scene: THREE.Scene,
-      camera: THREE.PerspectiveCamera,
-      r: THREE.WebGLRenderer,
-    ) => void;
     readonly onAfterRender?: (info: {
+      readonly lodChanged: boolean;
       readonly wasPlaying: boolean;
       readonly playback: PlaybackState;
     }) => void;
@@ -88,6 +100,8 @@ export interface CommitAssetSpec {
   readonly scene?: THREE.Scene;
   readonly addToScene?: boolean;
   readonly framed?: boolean;
+  readonly world?: AshfoxRegionalWorldHandle;
+  readonly groundBounds?: THREE.Box3;
   readonly domain?: string;
   readonly bounds?: THREE.Box3;
   readonly look?: StudioOptions['look'];
@@ -180,11 +194,14 @@ export class AssetViewer {
   private rendererBaseline: RendererSnapshot | null = null;
   private disposeContent: () => void = () => {};
   private ready = false;
-  private contextLost = false;
   private loadToken = 0;
   private abortCtrl: AbortController | null = null;
   private renderedFrames = 0;
-  private worldView = false;
+  private world?: AshfoxRegionalWorldHandle;
+  private ground?: ReturnType<typeof createGroundContactShadow>;
+  private groundBounds?: THREE.Box3;
+  private background?: THREE.Color;
+  private readonly lod = createLodController();
   private readonly lastView = new THREE.Matrix4();
   private idleTime = 0;
   private deferredTime = 0;
@@ -201,7 +218,7 @@ export class AssetViewer {
     this.playback = createPlaybackController(this.rq);
     this.viewport = createViewportHost(host, {
       ...opts,
-      canDraw: () => !this.contextLost && this.ready,
+      canDraw: () => this.ready,
       onResize: (w, h) => {
         const next = this.orbit.resize(w, h);
         opts.onResize?.(next.w, next.h);
@@ -210,15 +227,13 @@ export class AssetViewer {
       onTick: (delta) => this.tick(delta),
       onFrame: (delta, r) => this.renderFrame(delta, r),
       onContextLost: () => {
-        this.contextLost = true;
         opts.onStateChange?.();
       },
       onContextRestored: () => {
-        this.contextLost = false;
         this.environment?.rebake();
+        this.world?.atmosphere?.rebake();
         opts.onContextRestored?.();
         opts.onStateChange?.();
-        wakeViewportScheduler();
       },
     });
     try {
@@ -238,7 +253,7 @@ export class AssetViewer {
   };
 
   private tick(delta: number): number | false {
-    if (!this.worldView || delta === 0) return delta;
+    if (!this.world || delta === 0) return delta;
     this.orbit.update(delta);
     const camera = this.orbit.camera;
     camera.updateMatrix();
@@ -255,16 +270,17 @@ export class AssetViewer {
 
   private renderFrame(delta: number, r: THREE.WebGLRenderer): void {
     const cam = this.orbit.camera;
-    const dt = this.worldView ? delta : Math.min(delta, 0.05);
+    const dt = this.world ? delta : Math.min(delta, 0.05);
     const wasPlaying = this.playback.getState().playing;
     this.playback.update(dt);
-    if (!this.worldView || delta === 0) this.orbit.update(delta);
-    this.opts.onBeforeRender?.(dt, cam);
-    if (this.opts.renderScene) this.opts.renderScene(this.scene, cam, r);
+    if (!this.world || delta === 0) this.orbit.update(delta);
+    this.world?.update(dt, cam);
+    const lodChanged = this.lod.update(cam, { renderer: r });
+    if (this.world) renderWorld(this.world, cam);
     else if (this.environment) this.environment.render(cam, dt);
     else r.render(this.scene, cam);
     this.renderedFrames += 1;
-    this.opts.onAfterRender?.({ wasPlaying, playback: this.playback.getState() });
+    this.opts.onAfterRender?.({ lodChanged, wasPlaying, playback: this.playback.getState() });
   }
 
   get renderer() {
@@ -274,11 +290,11 @@ export class AssetViewer {
     return this.orbit.camera;
   }
   renderIfLive = (): void => {
-    if (!this.disposed && !this.contextLost && this.ready) this.viewport.renderNow(0);
+    if (!this.disposed && this.ready) this.viewport.renderNow(0);
   };
   isCurrentLoad = (token: number): boolean => !this.disposed && this.loadToken === token;
   renderNow = (delta = 0): void => {
-    if (this.worldView && delta > 0) this.orbit.update(delta);
+    if (this.world && delta > 0) this.orbit.update(delta);
     this.viewport.renderNow(delta);
   };
   getPose = () => this.orbit.getPose();
@@ -291,6 +307,10 @@ export class AssetViewer {
   }
 
   clearContent(nextScene?: THREE.Scene, nextDispose?: () => void): void {
+    this.world = undefined;
+    this.lod.reset();
+    this.groundBounds = undefined;
+    this.clearGround();
     this.storeys = [];
     this.storeyId = null;
     this.clearCut();
@@ -352,7 +372,8 @@ export class AssetViewer {
       }
     }
     this.clearContent(scene, spec.dispose);
-    this.worldView = domain === 'world';
+    this.world = spec.world;
+    this.viewport.setWorldView(Boolean(this.world));
     this.idleTime = this.deferredTime = 0;
     this.environment = nextEnv;
     this.sceneBaseline = nextBaseline;
@@ -364,10 +385,13 @@ export class AssetViewer {
     if (nextRendererActive) restoreRenderer(renderer, nextRendererActive);
     if (spec.addToScene !== false) scene.add((this.activeRoot = spec.root));
     this.storeys = structureStoreys(spec.structure);
+    this.groundBounds = spec.groundBounds;
+    this.setBackdrop(this.background);
     if (!spec.framed) {
       this.orbit.frameBounds(bounds, { domain, ...spec.frameOptions });
       this.orbit.resize();
     }
+    this.lod.attachModel(spec.root, bounds, this.camera, { renderer });
     if (spec.externalTimeline) this.playback.attachExternal(spec.externalTimeline);
     else this.playback.attach(spec.animationRoot ?? spec.root, spec.animations, spec.previewClip);
     this.ready = true;
@@ -376,6 +400,31 @@ export class AssetViewer {
     this.viewport.renderNow(0);
     return bounds;
   }
+
+  private clearGround(): void {
+    this.ground?.object.removeFromParent();
+    this.ground?.dispose();
+    this.ground = undefined;
+  }
+
+  setBackdrop(color?: THREE.Color): void {
+    if (this.ground && this.background === color) return;
+    this.background = color;
+    this.environment?.setBackdrop(color ? 'neutral' : 'sky', color);
+    if (this.world) {
+      const sky = this.scene.getObjectByName('ashfoxWorldSky');
+      if (sky) sky.visible = !color;
+      this.scene.background = color ?? null;
+    }
+    if (!this.groundBounds) return;
+    this.clearGround();
+    this.ground = createGroundContactShadow(this.groundBounds, { studioStage: !color });
+    this.scene.add(this.ground.object);
+  }
+
+  setLod = (mode: string): void => {
+    this.lod.setLod(mode);
+  };
 
   private clearCut(): void {
     for (const [material, previous] of this.clipped) Object.assign(material, previous);
@@ -430,8 +479,9 @@ export class AssetViewer {
     storeyId: this.storeyId,
     ready: this.ready,
     visible: this.viewport.isVisible,
-    contextLost: this.contextLost,
+    contextLost: this.viewport.contextLost,
     renderedFrames: this.renderedFrames,
+    ...this.lod.getState(),
     ...this.playback.getState(),
     ...this.orbit.getState(),
   });
@@ -459,3 +509,378 @@ export class AssetViewer {
 
 export const createAssetViewer = (host: HTMLElement, options: AssetViewerOptions = {}) =>
   new AssetViewer(host, options);
+
+interface WorldSession {
+  readonly controller: AbortController;
+  readonly fetchFn: typeof fetch;
+  refs: number;
+  ready: boolean;
+}
+
+// Retain only completed loads across same-page re-entry. A navigation releases all files.
+const sessions = new Map<string, WorldSession>();
+let activeLeases = 0;
+let totalCreated = 0;
+let totalReused = 0;
+let manifestFetches = 0;
+
+export const getWorldAcquisitionStats = () => ({
+  activeLeases,
+  warmSessions: sessions.size,
+  totalCreated,
+  totalReused,
+  manifestFetches,
+});
+
+export const disposeWorldSessions = (): void => {
+  for (const session of sessions.values()) session.controller.abort();
+  sessions.clear();
+};
+
+const openSession = (): WorldSession => {
+  const controller = new AbortController();
+  return {
+    controller,
+    fetchFn: createAshfoxAssetFetch(controller.signal, (input, init) => {
+      if (String(input).split('?')[0]!.endsWith('/current.json')) manifestFetches++;
+      return fetch(input, init);
+    }),
+    refs: 0,
+    ready: false,
+  };
+};
+
+export const acquireWorldSession = (src: string) => {
+  const session = sessions.get(src) ?? openSession();
+  if (sessions.delete(src)) totalReused++;
+  else totalCreated++;
+  sessions.set(src, session);
+  session.refs++;
+  activeLeases++;
+  let released = false;
+  return {
+    fetchFn: session.fetchFn,
+    loaded: () => {
+      session.ready = true;
+    },
+    release: () => {
+      if (released) return;
+      released = true;
+      session.refs--;
+      activeLeases--;
+      for (const [url, idle] of sessions) {
+        if (idle.refs || (idle.ready && sessions.size <= 2)) continue;
+        sessions.delete(url);
+        idle.controller.abort();
+      }
+    },
+  };
+};
+
+/** Open the standard regional product against the same renderer that will present it. */
+const loadWorldRuntime = async ({
+  scene,
+  renderer,
+  camera,
+  src,
+  signal,
+}: {
+  scene: THREE.Scene;
+  renderer: THREE.WebGLRenderer;
+  camera: THREE.PerspectiveCamera;
+  src: string;
+  signal?: AbortSignal;
+}) => {
+  signal?.throwIfAborted();
+  const lease = acquireWorldSession(src);
+  signal?.addEventListener('abort', lease.release, { once: true });
+  let runtime: ReturnType<typeof createAshfoxRuntime> | undefined;
+  const dispose = () => {
+    signal?.removeEventListener('abort', lease.release);
+    runtime?.dispose();
+    lease.release();
+  };
+  try {
+    runtime = createAshfoxRuntime({ scene, renderer, camera, fetchFn: lease.fetchFn });
+    const world = await runtime.loadWorld(src, { signal });
+    world.setCamera(world.world.start.camera);
+    lease.loaded();
+    return { world, dispose };
+  } catch (error) {
+    dispose();
+    throw error;
+  }
+};
+
+const renderWorld = (world: AshfoxRegionalWorldHandle, camera: THREE.Camera): void => {
+  if (!world.render(camera)) throw new Error('World frame unavailable');
+};
+
+export interface PreviewLooks {
+  readonly model: StudioOptions['look'];
+  readonly vfx: StudioOptions['look'];
+}
+
+const previewLook = (gltf: Parameters<typeof glbLook>[0], domain: string, looks: PreviewLooks) =>
+  glbLook(gltf) ?? (domain === 'vfx' ? looks.vfx : looks.model);
+
+/** Prepare a standalone published asset. The caller owns the result until commitContent. */
+export const loadPreview = async (
+  viewer: AssetViewer,
+  src: string,
+  domain: string,
+  looks: PreviewLooks,
+  signal: AbortSignal,
+  frameOptions: FrameBoundsOptions,
+  onProgress?: (ratio: number) => void,
+): Promise<CommitAssetSpec> => {
+  const scene = viewer.scene;
+  const camera = viewer.camera;
+  if (src.split('?')[0]!.endsWith('/current.json')) {
+    onProgress?.(0.08);
+    const { world, dispose } = await loadWorldRuntime({
+      scene,
+      renderer: viewer.renderer,
+      camera,
+      src,
+      signal,
+    });
+    try {
+      signal.throwIfAborted();
+      const root = world.root;
+      const bounds = computeAssetBounds(root, 'world');
+      viewer.orbit.frameBounds(bounds, { ...frameOptions, domain: 'world', worldRoot: root });
+      viewer.orbit.resize();
+      onProgress?.(0.35);
+      await streamView(world, camera);
+      signal.throwIfAborted();
+      onProgress?.(1);
+      return { root, world, domain, bounds, dispose, framed: true, addToScene: false };
+    } catch (error) {
+      dispose();
+      throw error;
+    }
+  }
+  const gltf = await loadGlbFromCache(src, { signal, onProgress });
+  const root = gltf.scene;
+  const dispose = () => disposeGlbTree(root);
+  try {
+    const structure = domain === 'structure' ? await loadStructureMeta(src, signal) : undefined;
+    const bounds = computeAssetBounds(root, domain);
+    return {
+      root,
+      domain,
+      structure,
+      dispose,
+      frameOptions,
+      animations: gltf.animations,
+      bounds,
+      look: previewLook(gltf, domain, looks),
+      groundBounds: domain === 'vfx' ? undefined : bounds,
+    };
+  } catch (error) {
+    dispose();
+    throw error;
+  }
+};
+
+interface ThumbnailSpec {
+  readonly src: string;
+  readonly domain: string;
+  readonly peakTimeSec?: number;
+}
+
+/** Capture the prepared pose synchronously before the visible viewport reclaims its canvas. */
+const capturePreview = (
+  ctx: CanvasRenderingContext2D,
+  draw: (renderer: THREE.WebGLRenderer) => void,
+) =>
+  runWithSharedRenderer((renderer) => {
+    const { width, height } = ctx.canvas;
+    configureStudioRenderer(renderer);
+    renderer.setPixelRatio(1);
+    renderer.setSize(width, height, false);
+    renderer.setRenderTarget(null);
+    renderer.setViewport(0, 0, width, height);
+    renderer.setScissorTest(false);
+    draw(renderer);
+    ctx.clearRect(0, 0, width, height);
+    ctx.drawImage(renderer.domElement, 0, 0);
+  });
+
+/** One output canvas, one borrowed renderer, and the same products and camera fit as live previews. */
+export const renderThumbnail = async (
+  ctx: CanvasRenderingContext2D,
+  spec: ThumbnailSpec,
+  looks: PreviewLooks,
+): Promise<void> => {
+  const { src, domain } = spec;
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(34, ctx.canvas.width / ctx.canvas.height, 0.05, 500);
+  if (domain === 'world') {
+    return withViewportRenderer(async (renderer) => {
+      const { world, dispose } = await loadWorldRuntime({ scene, renderer, camera, src });
+      try {
+        frameStart(world, camera);
+        await streamView(world, camera);
+        await capturePreview(ctx, () => {
+          world.updateStill(camera, 1.2);
+          renderWorld(world, camera);
+        });
+      } finally {
+        dispose();
+      }
+    });
+  }
+  const gltf = await loadGlbFromCache(src);
+  const root = gltf.scene;
+  let pose: ReturnType<typeof poseAssetForThumbnail> | undefined;
+  try {
+    scene.add(root);
+    applyWorldInitialLod0(root);
+    pose = poseAssetForThumbnail(root, gltf.animations, domain, spec.peakTimeSec);
+    const bounds = computeAssetBounds(root, domain);
+    const target = bounds.getCenter(new THREE.Vector3());
+    const arm = new THREE.Vector3().setFromSphericalCoords(
+      1,
+      Math.PI / 2 - (domain === 'structure' ? 0.42 : 0.34),
+      Math.PI + (domain === 'vfx' ? 0.58 : 0.65),
+    );
+    const distance = fitBoxDistance(camera, bounds, target, arm);
+    camera.position.copy(target).addScaledVector(arm, distance);
+    camera.far = Math.max(200, distance * 8);
+    camera.lookAt(target);
+    camera.updateMatrixWorld(true);
+    camera.updateProjectionMatrix();
+    await capturePreview(ctx, (renderer) => {
+      const studio = defaultCreateStudioEnvironment(renderer, scene, camera, {
+        quality: RENDER_QUALITY,
+        backdrop: 'neutral',
+        look: previewLook(gltf, domain, looks),
+      });
+      try {
+        studio.prepare(root);
+        fitDirectionalShadowBounds(scene, bounds);
+        studio.setBackdrop('neutral', new THREE.Color(0x151a21));
+        studio.render(camera);
+      } finally {
+        studio.dispose();
+      }
+    });
+  } finally {
+    pose?.dispose();
+    disposeGlbTree(root);
+  }
+};
+
+const frameStart = (world: AshfoxRegionalWorldHandle, camera: THREE.PerspectiveCamera) => {
+  const spawn = (world.root.userData.worldMeta as WorldMetaView).cameraSpawn!;
+  const { near, far, size } = computeWorldFrustumPlanes(world.root);
+  Object.assign(camera, { near, far, fov: spawn.fovDeg });
+  camera.position.fromArray(spawn.position);
+  const target = new THREE.Vector3().fromArray(spawn.target);
+  camera.lookAt(target);
+  camera.updateMatrixWorld(true);
+  camera.updateProjectionMatrix();
+  return { target, size };
+};
+
+const streamView = async (world: AshfoxRegionalWorldHandle, camera: THREE.Camera) => {
+  const { failed, lastError } = await world.streamAround(camera);
+  if (failed) throw new Error(`World ${world.id} did not load: ${lastError}`);
+};
+
+interface BackdropOptions extends Pick<
+  ViewportHostOptions,
+  'visibilityRootMargin' | 'visibilityThreshold'
+> {
+  readonly onReady?: (ready: boolean) => void;
+  readonly onError?: (error: unknown) => void;
+  readonly place?: (
+    camera: THREE.PerspectiveCamera,
+    target: THREE.Vector3,
+    size: number,
+    delta: number,
+  ) => void;
+}
+
+/** A visible, non-interactive view. Scroll-out cancels even an unfinished load. */
+export const mountWorldBackdrop = async (
+  host: HTMLElement,
+  src: string,
+  opts: BackdropOptions = {},
+) => {
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera();
+  let current: AbortController | undefined;
+  let active: Awaited<ReturnType<typeof loadWorldRuntime>> | undefined;
+  let framing: ReturnType<typeof frameStart>;
+  let disposed = false;
+  const release = () => {
+    current?.abort();
+    current = undefined;
+    active?.dispose();
+    active = undefined;
+    opts.onReady?.(false);
+  };
+  const resize = (w: number, h: number) => {
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  };
+  const place = (delta: number) => {
+    opts.place?.(camera, framing.target, framing.size, delta);
+    camera.updateMatrixWorld(true);
+  };
+  const vp = createViewportHost(host, {
+    isBackdrop: true,
+    prepend: true,
+    ariaHidden: true,
+    visibilityRootMargin: opts.visibilityRootMargin,
+    visibilityThreshold: opts.visibilityThreshold,
+    canDraw: () => Boolean(active),
+    onResize: resize,
+    onVisibilityChange: (visible) => {
+      if (disposed) return;
+      if (!visible) release();
+      else if (host.isConnected) void load();
+    },
+    onContextRestored: () => active?.world.atmosphere?.rebake(),
+    onFrame: (delta) => {
+      if (!active) return;
+      place(delta);
+      active.world.update(delta, camera);
+      renderWorld(active.world, camera);
+    },
+  });
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    release();
+    vp.dispose();
+  };
+  const load = async () => {
+    const { signal } = (current = new AbortController());
+    let loaded: typeof active;
+    try {
+      loaded = await loadWorldRuntime({ scene, camera, src, signal, renderer: vp.renderer });
+      signal.throwIfAborted();
+      const { w, h } = vp.getSize();
+      resize(w, h);
+      framing = frameStart(loaded.world, camera);
+      place(0);
+      await streamView(loaded.world, camera);
+      signal.throwIfAborted();
+    } catch (error) {
+      loaded?.dispose();
+      if (signal.aborted) return;
+      dispose();
+      if (!(error instanceof DOMException && error.name === 'AbortError')) opts.onError?.(error);
+      return;
+    }
+    active = loaded;
+    vp.renderNow();
+    opts.onReady?.(true);
+  };
+  if (vp.isVisible) await load();
+  return disposed ? null : { dispose, renderNow: vp.renderNow };
+};

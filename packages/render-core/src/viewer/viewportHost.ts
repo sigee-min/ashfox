@@ -7,10 +7,7 @@ export interface ViewportHostOptions {
   readonly ariaLabel?: string;
   readonly ariaHidden?: boolean;
   readonly isBackdrop?: boolean;
-  readonly shadowEnabled?: boolean;
-  readonly shadowAutoUpdate?: boolean;
   readonly clearAlpha?: number;
-  readonly pixelRatio?: number;
   readonly maxPixelRatio?: number;
   readonly minIntervalMs?: number;
   readonly visibilityRootMargin?: string;
@@ -41,6 +38,8 @@ let sharedContextLostHandler: ((e: Event) => void) | null = null;
 let sharedContextRestoredHandler: (() => void) | null = null;
 let defaultToneMapping: THREE.ToneMapping = THREE.NoToneMapping;
 let defaultToneMappingExposure = 1;
+let contextLost = false;
+const unavailable = (r: THREE.WebGLRenderer) => contextLost || r.getContext().isContextLost();
 let rafId = 0;
 let rrCursor = 0;
 let leased: ViewportHost | null = null;
@@ -73,6 +72,7 @@ const disposeSharedRendererIfIdle = (): void => {
   if (!sharedRenderer || entries.size > 0 || activeBorrows > 0) return;
   const r = sharedRenderer;
   sharedRenderer = null;
+  contextLost = false;
   if (sharedContextLostHandler) {
     r.domElement.removeEventListener('webglcontextlost', sharedContextLostHandler);
     sharedContextLostHandler = null;
@@ -87,12 +87,16 @@ const disposeSharedRendererIfIdle = (): void => {
   r.dispose();
 };
 
-const onDocumentVisibility = (): void => {
-  if (!isDocumentHidden()) wakeViewportScheduler();
-  else if (rafId && typeof cancelAnimationFrame === 'function') {
+const stopScheduler = (): void => {
+  if (rafId && typeof cancelAnimationFrame === 'function') {
     cancelAnimationFrame(rafId);
     rafId = 0;
   }
+};
+
+const onDocumentVisibility = (): void => {
+  if (isDocumentHidden()) stopScheduler();
+  else wakeViewportScheduler();
 };
 
 const syncVisibilityListener = (): void => {
@@ -119,9 +123,12 @@ const ensureRenderer = (create?: () => THREE.WebGLRenderer): THREE.WebGLRenderer
     r.setPixelRatio(resolveDpr(2));
     sharedContextLostHandler = (e) => {
       e.preventDefault();
+      contextLost = true;
+      stopScheduler();
       for (const entry of entries) entry.opts.onContextLost?.();
     };
     sharedContextRestoredHandler = () => {
+      contextLost = false;
       for (const entry of entries) entry.opts.onContextRestored?.();
       wakeViewportScheduler();
     };
@@ -163,7 +170,8 @@ const tick = (now: number): void => {
   if (pool.length === 0) return;
   for (let i = 0; i < pool.length; i += 1) {
     const c = pool[(rrCursor + i) % pool.length]!;
-    if (now - c.lastTickMs < (c.opts.minIntervalMs ?? 0)) continue;
+    if (now - c.lastTickMs < (c.opts.minIntervalMs ?? (c.opts.isBackdrop ? 1000 / 30 : 0)))
+      continue;
     const prev = c.lastTickMs || now;
     c.lastTickMs = now;
     const delta = Math.min(Math.max(0, (now - prev) / 1000), 0.1);
@@ -173,9 +181,7 @@ const tick = (now: number): void => {
     c.draw(frame);
     break;
   }
-  if (!isDocumentHidden() && activePool().ready.length > 0) {
-    rafId = requestAnimationFrame(tick);
-  }
+  wakeViewportScheduler();
 };
 
 /** Wakes the shared rAF loop when at least one visible, unpaused viewport can draw. */
@@ -247,6 +253,22 @@ const restoreRendererState = (r: THREE.WebGLRenderer, s: SavedRendererState): vo
   r.outputColorSpace = s.outputColorSpace;
 };
 
+// Keep the renderer alive across asynchronous preparation without blocking interactive frames.
+export const withViewportRenderer = async <T>(
+  prepare: (renderer: THREE.WebGLRenderer) => Promise<T>,
+  create?: () => THREE.WebGLRenderer,
+): Promise<T> => {
+  activeBorrows++;
+  try {
+    const r = ensureRenderer(create);
+    if (unavailable(r)) throw new Error('WebGL context lost');
+    return await prepare(r);
+  } finally {
+    activeBorrows--;
+    disposeSharedRendererIfIdle();
+  }
+};
+
 /**
  * Serializes a synchronous offscreen/thumbnail render on the single shared WebGLRenderer,
  * saving and restoring state and redrawing any visible leased host in the same task.
@@ -255,24 +277,19 @@ export const runWithSharedRenderer = <T>(
   fn: (renderer: THREE.WebGLRenderer) => T,
   options?: { readonly createRenderer?: () => THREE.WebGLRenderer },
 ): Promise<T> => {
-  const run = async (): Promise<T> => {
-    activeBorrows += 1;
-    borrowCount += 1;
-    let r: THREE.WebGLRenderer | null = null;
-    let saved: SavedRendererState | null = null;
-    try {
-      r = ensureRenderer(options?.createRenderer);
-      saved = saveRendererState(r);
-      return fn(r);
-    } finally {
-      if (r && saved) {
-        restoreRendererState(r, saved);
-        if (leased && leased.canDrawNow()) leased.redrawRestored(r);
+  const run = () =>
+    withViewportRenderer(async (r) => {
+      borrowCount++;
+      const saved = saveRendererState(r);
+      try {
+        return fn(r);
+      } finally {
+        if (!unavailable(r)) {
+          restoreRendererState(r, saved);
+          leased?.redrawRestored(r);
+        }
       }
-      activeBorrows -= 1;
-      disposeSharedRendererIfIdle();
-    }
-  };
+    }, options?.createRenderer);
   const next = borrowChain.then(run, run);
   borrowChain = next.then(
     () => undefined,
@@ -294,6 +311,7 @@ class ViewportHost {
   private disposed = false;
   private localClipping = false;
   private dpr: number;
+  private readonly reduced?: MediaQueryList;
   private renderedFrames = 0;
   private resizeObs: ResizeObserver | null = null;
   private visObs: IntersectionObserver | null = null;
@@ -306,7 +324,11 @@ class ViewportHost {
     this.renderer = ensureRenderer(opts.createRenderer);
     this.ariaLabel = opts.ariaLabel || '';
     this.visible = isInitiallyVisible(host);
-    this.dpr = opts.pixelRatio ?? resolveDpr(opts.maxPixelRatio);
+    this.dpr = resolveDpr(opts.maxPixelRatio ?? (opts.isBackdrop ? 0.75 : 2));
+    if (opts.isBackdrop) {
+      this.reduced = matchMedia('(prefers-reduced-motion: reduce)');
+      this.reduced.addEventListener('change', wakeViewportScheduler);
+    }
     try {
       this.syncSize(host.clientWidth || 1, host.clientHeight || 1);
       if (typeof ResizeObserver !== 'undefined') {
@@ -328,7 +350,7 @@ class ViewportHost {
       }
       entries.add(this);
       syncVisibilityListener();
-      if (leased === null && this.visible) this.lease(this.renderer);
+      if (leased === null && this.visible && !this.contextLost) this.lease(this.renderer);
       wakeViewportScheduler();
     } catch (error) {
       this.dispose();
@@ -374,7 +396,8 @@ class ViewportHost {
     if (this.fallback.height !== ph) this.fallback.height = ph;
   }
 
-  private snapshot(r: THREE.WebGLRenderer): HTMLCanvasElement {
+  private snapshot(r: THREE.WebGLRenderer): void {
+    if (this.contextLost) return;
     if (!this.fallback) {
       this.fallback = document.createElement('canvas');
       this.styleCanvas(this.fallback);
@@ -387,16 +410,15 @@ class ViewportHost {
       this.fallbackCtx.drawImage(r.domElement, 0, 0, c.width, c.height);
     }
     this.snapshotFresh = true;
-    return c;
   }
 
   private renderFrame(r: THREE.WebGLRenderer, delta: number): void {
     if (r.getPixelRatio() !== this.dpr) r.setPixelRatio(this.dpr);
     r.setSize(this.width, this.height, false);
-    r.shadowMap.enabled = this.opts.shadowEnabled ?? true;
-    r.shadowMap.autoUpdate = this.opts.shadowAutoUpdate ?? true;
+    r.shadowMap.enabled = true;
+    r.shadowMap.autoUpdate = true;
     r.localClippingEnabled = this.localClipping;
-    r.setClearColor(0x000000, this.opts.clearAlpha ?? 0);
+    r.setClearColor(0x000000, this.opts.clearAlpha ?? (this.opts.isBackdrop ? 1 : 0));
     r.toneMapping = defaultToneMapping;
     r.toneMappingExposure = defaultToneMappingExposure;
     try {
@@ -423,22 +445,30 @@ class ViewportHost {
         this.renderFrame(r, 0);
         this.snapshot(r);
       }
-      this.fallback!.style.animation = 'none';
-      mountCanvas(this.host, this.fallback!, Boolean(this.opts.prepend));
+      if (!this.fallback) return;
+      this.fallback.style.animation = 'none';
+      mountCanvas(this.host, this.fallback, Boolean(this.opts.prepend));
     } else if (r.domElement.parentNode === this.host) {
       r.domElement.remove();
     }
   }
 
+  get contextLost(): boolean {
+    return unavailable(this.renderer);
+  }
+
   canDrawNow = (): boolean =>
+    !this.contextLost &&
     !this.disposed &&
     !this.paused &&
+    !this.reduced?.matches &&
     this.visible &&
     this.host.isConnected &&
     (this.opts.canDraw?.() ?? true);
 
   draw(delta: number): void {
-    const r = ensureRenderer(this.opts.createRenderer);
+    if (this.disposed || this.contextLost) return;
+    const r = this.renderer;
     this.lease(r);
     this.snapshotFresh = false;
     this.renderFrame(r, delta);
@@ -451,7 +481,7 @@ class ViewportHost {
   }
 
   redrawRestored(r: THREE.WebGLRenderer): void {
-    if (this.disposed || leased !== this || !this.host.isConnected || !this.visible) return;
+    if (leased !== this || !this.canDrawNow()) return;
     this.snapshotFresh = false;
     this.renderFrame(r, 0);
   }
@@ -469,8 +499,8 @@ class ViewportHost {
     if (leased === this) setAria(this.renderer.domElement, label);
     if (this.fallback) setAria(this.fallback, label);
   };
-  setPixelRatio = (dpr: number): void => {
-    this.dpr = dpr;
+  setWorldView = (world: boolean): void => {
+    this.dpr = resolveDpr(this.opts.maxPixelRatio ?? (world ? 1.5 : 2));
     this.syncSize(this.width, this.height);
   };
   setLocalClipping = (v: boolean): void => void (this.localClipping = Boolean(v));
@@ -489,6 +519,7 @@ class ViewportHost {
     this.disposed = true;
     entries.delete(this);
     syncVisibilityListener();
+    this.reduced?.removeEventListener('change', wakeViewportScheduler);
     this.resizeObs?.disconnect();
     this.visObs?.disconnect();
     if (leased === this) {
@@ -497,10 +528,7 @@ class ViewportHost {
     }
     this.fallback?.remove();
     this.fallback = this.fallbackCtx = null;
-    if (entries.size === 0 && rafId && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(rafId);
-      rafId = 0;
-    }
+    if (!entries.size) stopScheduler();
     disposeSharedRendererIfIdle();
   };
 }

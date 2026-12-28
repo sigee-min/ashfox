@@ -1,35 +1,19 @@
-import * as THREE from 'three';
 import {
-  computeAssetBounds,
-  loadStructureMeta,
   createAssetViewer,
-} from '../../packages/render-core/src/viewer/assetViewer.ts';
-import { getViewportLifecycleStats } from '../../packages/render-core/src/viewer/viewportHost.ts';
-import { createLodController } from '../../packages/render-core/src/lodController.ts';
-import { loadGlbFromCache } from '../../packages/render-core/src/glbCache.ts';
+  disposeWorldSessions,
+  getWorldAcquisitionStats,
+  getViewportLifecycleStats,
+  loadPreview,
+} from '@ashfox/render-core';
 import { shortcutOwner } from '../../apps/site/src/studio/state.js';
 import {
   previewLabel as defaultPreviewLabel,
   previewAssetLabel as defaultPreviewAssetLabel,
 } from '../../apps/site/src/messages/en.json';
-import {
-  createStudioStage,
-  disposeWorldSessions,
-  getWorldAcquisitionStats,
-  landingLook,
-  loadWorldRuntime,
-} from './viewer/scene.js';
-import { mountWorldBackdrop } from './viewer/backdrop.js';
+import { createStudioStage } from './viewer/scene.js';
+import { mountBackdrop } from './viewer/backdrop.js';
 import { createSpectatorCameraController } from './viewer/spectatorCamera.js';
 import { createThumbnailController } from './viewer/thumbs.js';
-
-const nextFrame = () =>
-  typeof requestAnimationFrame === 'function'
-    ? new Promise((resolve) => requestAnimationFrame(resolve))
-    : Promise.resolve();
-
-const isWorldManifestUrl = (url) =>
-  typeof url === 'string' && url.split('?')[0].endsWith('/current.json');
 
 const siteCopy = (() => {
   try {
@@ -49,13 +33,6 @@ const previewAriaLabel = (host) => {
     : siteCopy.previewLabel || defaultPreviewLabel;
 };
 
-const resolveMaxDpr = (domain, explicitMax) =>
-  typeof explicitMax === 'number' && Number.isFinite(explicitMax) && explicitMax > 0
-    ? explicitMax
-    : domain === 'world'
-      ? 1.5
-      : 2;
-
 const ownsStudioInput = (host, event) =>
   host.isConnected &&
   !host.closest('[hidden]') &&
@@ -74,81 +51,37 @@ const createStudioController = (host, initialOptions = {}) => {
   let errorMsg = null;
   let lastTimelineEmit = 0;
   let stateEmitSeq = 0;
-  let activeWorld = null;
-  let lastStreamPos = null;
-  let shownTileCount = 0;
-  let lodChanged = false;
   let stage = null;
-  let parkedWorldSpec = null;
+  let parkedSpec = null;
   const externalLifecycle = Boolean(initialOptions.externalLifecycle);
   const isStudioHost = () => Boolean(host.closest?.('[data-studio-stage]'));
-  const lod = createLodController();
 
   const viewer = createAssetViewer(host, {
     ariaLabel: previewAriaLabel(host),
-    maxPixelRatio: resolveMaxDpr(currentDomain, initialOptions.maxPixelRatio),
-    minIntervalMs: initialOptions.maxFps ? 1000 / initialOptions.maxFps : 0,
     createFlyController: createSpectatorCameraController,
     canHandleKey: (event, mode) =>
       ownsStudioInput(host, event) && shortcutOwner(event, mode) === 'camera',
-    onResize: (w, h) => stage?.resize(w, h),
-    onBeforeRender: (animDelta, cam) => {
-      if (activeWorld && (!lastStreamPos || lastStreamPos.distanceToSquared(cam.position) >= 16)) {
-        const streamingWorld = activeWorld;
-        lastStreamPos = (lastStreamPos ?? new THREE.Vector3()).copy(cam.position);
-        void streamingWorld.streamAround(cam).then(() => {
-          if (streamingWorld !== activeWorld || viewer.disposed) return;
-          const next = streamingWorld.shownTiles().length;
-          if (next === shownTileCount) return;
-          shownTileCount = next;
-          lod.attachModel(
-            streamingWorld.root,
-            computeAssetBounds(streamingWorld.root, 'world'),
-            cam,
-            {
-              renderer: viewer.renderer,
-              quality: streamingWorld.root.userData?.worldMeta?.quality,
-            },
-          );
-        });
-      }
-      stage.update(cam, animDelta);
-      lodChanged = lod.update(cam, {
-        renderer: viewer.renderer,
-        quality: activeWorld?.root?.userData?.worldMeta?.quality,
-      });
-    },
     onVisibilityChange: (visible) => {
       if (viewer.disposed || isStudioHost() || externalLifecycle) return;
       if (!visible) {
-        if (loading) {
-          parkedWorldSpec = { src: currentSrc, opts: { ...lastLoadOpts } };
+        if (loading || viewer.getState().ready) {
+          parkedSpec = { src: currentSrc, opts: lastLoadOpts };
           viewer.stop();
           resetHostState();
           parkedControllers.add(host);
           loading = false;
           pendingCameraMode = null;
-        } else if (activeWorld) {
-          parkedWorldSpec = { src: currentSrc, opts: { ...lastLoadOpts } };
-          resetHostState();
-          parkedControllers.add(host);
-          viewer.viewport.setPaused(true);
-        } else if (stage?.park()) {
-          parkedControllers.add(host);
         }
       } else {
         parkedControllers.delete(host);
-        if (parkedWorldSpec && !loading) {
-          const spec = parkedWorldSpec;
-          parkedWorldSpec = null;
+        if (parkedSpec && !loading) {
+          const spec = parkedSpec;
+          parkedSpec = null;
           void load(spec.src, spec.opts);
-        } else if (stage?.restore(viewer.camera)) {
-          viewer.renderIfLive();
         }
       }
     },
-    renderScene: (_scene, cam) => stage.render(cam),
-    onAfterRender: ({ wasPlaying, playback }) => {
+    onAfterRender: ({ wasPlaying, playback, lodChanged }) => {
       if (
         lodChanged ||
         (wasPlaying && !playback.playing) ||
@@ -157,12 +90,11 @@ const createStudioController = (host, initialOptions = {}) => {
         emitState();
       }
     },
-    onContextRestored: () => stage?.rebakeAtmosphere(),
     onStateChange: () => emitState(),
   });
 
   try {
-    stage = createStudioStage(viewer.scene, viewer.renderer, host);
+    stage = createStudioStage(viewer, host);
   } catch (error) {
     viewer.dispose();
     stage?.dispose();
@@ -182,7 +114,6 @@ const createStudioController = (host, initialOptions = {}) => {
       ...(core.ready
         ? {}
         : { cameraMode: pendingCameraMode || core.cameraMode, pointerLocked: false }),
-      ...lod.getState(),
     };
   };
   const emitState = () => {
@@ -198,9 +129,7 @@ const createStudioController = (host, initialOptions = {}) => {
   let lastLoadOpts = {};
   const resetHostState = () => {
     viewer.clearContent();
-    activeWorld = lastStreamPos = null;
-    shownTileCount = 0;
-    lod.reset();
+    stage.clear();
     parkedControllers.delete(host);
   };
   const load = async (src, opts = {}) => {
@@ -216,129 +145,48 @@ const createStudioController = (host, initialOptions = {}) => {
     currentSrc = src;
     currentDomain = domain;
     lastLoadOpts = { ...opts };
-    parkedWorldSpec = null;
+    parkedSpec = null;
     loading = true;
     errorMsg = null;
     delete host.dataset.ready;
-    let disposeUncommitted = null;
-    const releaseUncommitted = () => {
-      const fn = disposeUncommitted;
-      disposeUncommitted = null;
-      fn?.();
-    };
     try {
       viewer.viewport.setAriaLabel(previewAriaLabel(host));
       pendingCameraMode = opts.cameraMode || (domain === 'world' ? 'fly' : 'orbit');
       resetHostState();
-      viewer.viewport.setPixelRatio(
-        Math.min(
-          window.devicePixelRatio || 1,
-          resolveMaxDpr(domain, opts.maxPixelRatio ?? initialOptions.maxPixelRatio),
-        ),
-      );
       if (opts.backdrop !== undefined) stage.setBackdrop(opts.backdrop);
       if (typeof opts.grid === 'boolean') stage.setGrid(opts.grid);
       if (typeof opts.wireframe === 'boolean') stage.setWireframe(opts.wireframe);
       if (typeof opts.autoRotate === 'boolean') viewer.orbit.setAutoRotate(opts.autoRotate);
       viewer.viewport.setPaused(false);
       emitState();
-      const loaded = isWorldManifestUrl(src)
-        ? await (async () => {
-            onProgress?.(0.08);
-            const { runtime, world } = await loadWorldRuntime({
-              scene: viewer.scene,
-              renderer: viewer.renderer,
-              camera: viewer.camera,
-              src,
-              signal,
-            });
-            return {
-              runtime,
-              world,
-              gltf: { scene: world.root, animations: [], userData: world.root.userData },
-            };
-          })()
-        : { runtime: null, world: null, gltf: await loadGlbFromCache(src, { onProgress, signal }) };
-      let disposed = false;
-      let committed = false;
-      disposeUncommitted = () => {
-        if (disposed) return;
-        disposed = true;
-        if (committed || isCurrent()) resetHostState();
-        stage.disposeModel(loaded.gltf.scene, Boolean(loaded.world));
-        loaded.runtime?.dispose();
-      };
-      if (!isCurrent()) return (releaseUncommitted(), null);
-      const structure =
-        domain === 'structure' && !loaded.world ? await loadStructureMeta(src, signal) : undefined;
-      if (!isCurrent()) return (releaseUncommitted(), null);
-      const isDiorama = Boolean(loaded.world && domain !== 'world');
-      const root = loaded.gltf.scene;
-      const bounds = computeAssetBounds(root, domain);
-      viewer.orbit.frameBounds(bounds, {
+      const spec = await loadPreview(
+        viewer,
+        src,
         domain,
-        enableZoom: opts.enableZoom ?? initialOptions.enableZoom ?? false,
-        enablePan: opts.enablePan ?? initialOptions.enablePan,
-        cameraMode: opts.cameraMode,
-        worldRoot: root,
-        worldMeta: root.userData?.worldMeta,
-      });
-      const dims = viewer.orbit.resize();
-      const spawn = isDiorama ? root.userData?.worldMeta?.cameraSpawn : null;
-      if (spawn) {
-        viewer.orbit.setPose(spawn.position, spawn.target);
-      }
-      if (loaded.world) {
-        onProgress?.(0.35);
-        await loaded.world.streamAround(viewer.camera);
-        if (!isCurrent()) return (releaseUncommitted(), null);
-        activeWorld = loaded.world;
-        lastStreamPos = viewer.camera.position.clone();
-        shownTileCount = loaded.world.shownTiles().length;
-        onProgress?.(1);
-        await nextFrame();
-        if (!isCurrent()) return (releaseUncommitted(), null);
-      }
-      stage.attachModel(
-        root,
-        domain,
-        viewer.camera,
-        bounds,
-        domain === 'world' ? null : landingLook(loaded.gltf, domain),
-        loaded.world,
+        ASHFOX_PREVIEW_LOOKS,
+        signal,
+        {
+          domain,
+          enableZoom: opts.enableZoom ?? initialOptions.enableZoom ?? false,
+          enablePan: opts.enablePan ?? initialOptions.enablePan,
+          cameraMode: opts.cameraMode,
+        },
+        onProgress,
       );
-      if (loaded.world) {
-        await nextFrame();
-        if (!isCurrent()) return (releaseUncommitted(), null);
+      if (!isCurrent()) {
+        spec.dispose();
+        return null;
       }
-      stage.resize(dims.w, dims.h);
-      lod.attachModel(root, bounds, viewer.camera, {
-        renderer: viewer.renderer,
-        quality: root.userData?.worldMeta?.quality,
-      });
+      viewer.commitContent({ ...spec, previewClip: opts.previewClip });
+      stage.attachModel(spec.root, spec.bounds);
       if (fallback) fallback.hidden = true;
       host.dataset.ready = 'true';
       if (status) status.textContent = siteCopy.dragModel || '';
       loading = false;
       pendingCameraMode = null;
-      committed = true;
-      const disposeLoaded = disposeUncommitted;
-      disposeUncommitted = null;
-      viewer.commitContent({
-        root,
-        structure,
-        domain,
-        bounds,
-        addToScene: !loaded.world,
-        framed: true,
-        animations: loaded.gltf.animations,
-        previewClip: opts.previewClip,
-        dispose: disposeLoaded,
-      });
       emitState();
       return getState();
     } catch (err) {
-      releaseUncommitted();
       if (!isCurrent()) return null;
       viewer.orbit.detachInput();
       loading = false;
@@ -376,7 +224,7 @@ const createStudioController = (host, initialOptions = {}) => {
     setFlySpeed: emitAfter((m) => viewer.orbit.setSpeedMultiplier(m)),
     setView: emitAfter((a, i) => viewer.orbit.setAngle(a, i)),
     setPose: emitAfter((p, t) => viewer.orbit.setPose(p, t)),
-    setLod: emitAfter(lod.setLod),
+    setLod: emitAfter(viewer.setLod),
     setClip: playClip,
     playClip,
     setStorey: viewer.setStorey,
@@ -401,7 +249,7 @@ const createStudioController = (host, initialOptions = {}) => {
     stop: () => viewer.stop(),
     release: () => {
       viewer.stop();
-      parkedWorldSpec = null;
+      parkedSpec = null;
       resetHostState();
       loading = false;
       pendingCameraMode = null;
@@ -410,7 +258,7 @@ const createStudioController = (host, initialOptions = {}) => {
     dispose: () => {
       if (viewer.disposed) return;
       parkedControllers.delete(host);
-      parkedWorldSpec = null;
+      parkedSpec = null;
       document.removeEventListener('fullscreenchange', emitState);
       stage.dispose();
       viewer.dispose();
@@ -500,7 +348,7 @@ window.ashfoxViewer = {
     thumbs: thumbCtrl.getStats(),
   }),
   mount,
-  mountBackdrop: mountWorldBackdrop,
+  mountBackdrop,
   mountScene,
   renderThumbnail: (spec, opts) => thumbCtrl.render(spec, opts),
 };

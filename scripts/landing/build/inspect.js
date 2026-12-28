@@ -79,17 +79,16 @@ const writeWaveSvg = (outDir, peaks, svgName, color) => {
   return svgBytes;
 };
 
-const landingLookDefines = () => {
+const previewLooks = () => {
   ensureTsNode();
-  const { presetLook } = require('../../../apps/cli/src/observe/studioLook.ts');
-  return {
-    ASHFOX_DEFAULT_LOOK: JSON.stringify(presetLook('sunlit_voxel')),
-    ASHFOX_VFX_LOOK: JSON.stringify(presetLook('moonlit_lantern')),
-  };
+  const { createStudioPresets } = require('@ashfox/render-core');
+  const { loadLibraryCatalog } = require('@ashfox/asset-build');
+  const catalog = loadLibraryCatalog();
+  return createStudioPresets(() => catalog);
 };
 
 module.exports = {
-  landingLookDefines,
+  previewLooks,
   inspectGlbMeta,
   parsePngDimensions,
   parseWavInfo,
