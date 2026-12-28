@@ -85,6 +85,8 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
             .add(pack.clone());
         a.insert_resource(audio::AshfoxSounds::new(handle));
     }
+    #[cfg(feature = "audio")]
+    let sample = pack.clone();
     a.add_observer(move |e: On<AshfoxAnimationCue>, mut t: ResMut<Log>| {
         if e.kind == CueKind::Sound && e.semantic == CueSemantic::SoundCue {
             let [asset] = pack.assets.as_slice() else {
@@ -252,7 +254,7 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     #[cfg(feature = "client")]
     assert_eq!(pulses(w), [0.25]);
     use impact::{Contact, ImpactDrop, ImpactPlayback, Impacts, PlayImpact, play_impact};
-    let matrix: ImpactMatrix = serde_json::from_str(r#"{"budgets":{},"bindings":[{"weapon":"blade","surface":"stone","bands":[{"speed":4,"sounds":null,"effect":null,"flash":null,"hitstopTicks":2,"shake":{"amplitude":0.02,"ticks":3}}]}]}"#).unwrap();
+    let matrix: ImpactMatrix = serde_json::from_str(r#"{"budgets":{"Impact":1},"bindings":[{"weapon":"blade","surface":"stone","bands":[{"speed":4,"sounds":[{"sound":"step","gain":1,"cents":0,"category":"Impact","priority":1,"cooldownTicks":0,"concurrency":1}],"effect":null,"flash":null,"hitstopTicks":2,"shake":{"amplitude":0.02,"ticks":3}}]}]}"#).unwrap();
     w.resource_mut::<Impacts>().matrix = w.resource_mut::<Assets<ImpactMatrix>>().add(matrix);
     let tick = w.resource::<EntityTick>().0;
     let strike = || PlayImpact {
@@ -286,6 +288,78 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     assert_eq!(play_impact(w, burst(1024)), Err(ImpactDrop::Unavailable));
     assert_eq!(play_impact(w, burst(0)), Err(ImpactDrop::Duplicate));
     w.despawn(emitter);
+    #[cfg(feature = "audio")]
+    {
+        use audio::{Admission, AshfoxSounds, SoundDecision};
+        let observer = w
+            .add_observer(|e: On<SoundDecision>, mut log: ResMut<Log>| {
+                assert!(matches!(
+                    e.admission,
+                    Admission::Play { variant: 0, .. } | Admission::Missing
+                ));
+                log.1.push(e.sound.layer.sound.clone());
+            })
+            .id();
+        for (ids, cue, expected) in [
+            ("sound.step step", "step", "step"),
+            ("step sound.step", "step", "step"),
+            ("sfx.step", "step", "sfx.step"),
+            ("sound.step", "step", "sound.step"),
+            ("sound.step sfx.step", "step", ""),
+            ("step sfx.step", "sfx.step", "sfx.step"),
+            ("sfx.sfx.step", "sfx.step", ""),
+            ("step", "missing", ""),
+        ] {
+            let mut pack = sample.clone();
+            pack.assets.clear();
+            for name in ids.split_whitespace() {
+                let mut entry = sample.assets[0].clone();
+                if let GameAssetEntry::Sound { id, variants, .. } = &mut entry {
+                    *id = k(name);
+                    variants[0]["id"] = name.replace('.', "_").into();
+                }
+                pack.assets.push(entry);
+            }
+            let handle = w
+                .resource_mut::<Assets<AshfoxGameManifest>>()
+                .add(pack.clone());
+            w.insert_resource(AshfoxSounds::new(handle));
+            let mut request = Feedback::at(default());
+            request.request.sound = Some(cue.into());
+            let emitter = w.spawn(request).id();
+            let exact = expected == "step";
+            if exact {
+                let mut event = strike();
+                event.emitter = emitter;
+                play_impact(w, event).unwrap();
+                w.run_schedule(Update);
+            }
+            w.run_schedule(Last);
+            for _ in 0..=usize::from(exact) {
+                assert_eq!(w.resource_mut::<Log>().1.pop().unwrap(), cue);
+            }
+            let voices = w.resource::<AshfoxSounds>().pool.voices();
+            assert_eq!(
+                voices.len(),
+                usize::from(!expected.is_empty()) + usize::from(exact)
+            );
+            for v in voices {
+                assert_eq!(v.layer.sound, expected);
+                let entry = pack
+                    .assets
+                    .iter()
+                    .find(|a| a.id().as_str() == v.layer.sound)
+                    .unwrap();
+                assert_eq!(
+                    entry.sound_variant(0).unwrap().id,
+                    expected.replace('.', "_")
+                );
+            }
+            w.despawn(emitter);
+            w.remove_resource::<AshfoxSounds>();
+        }
+        w.despawn(observer);
+    }
     let mut refused = strike();
     refused.contact.surface = "unbound".into();
     assert_eq!(play_impact(w, refused), Err(ImpactDrop::Unavailable));

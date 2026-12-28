@@ -149,6 +149,27 @@ impl AshfoxSounds {
     }
 }
 
+fn resolve_sound<'a>(entries: &'a [GameAssetEntry], cue: &str) -> Option<&'a GameAssetEntry> {
+    let mut candidate = None;
+    let mut ambiguous = false;
+    let bare = !cue.contains('.');
+    for entry in entries {
+        let GameAssetEntry::Sound { id, .. } = entry else {
+            continue;
+        };
+        let name = id.as_str();
+        if name == cue {
+            return Some(entry);
+        }
+        if bare && matches!(name.split_once('.'), Some(("sound" | "sfx", suffix)) if suffix == cue)
+        {
+            ambiguous = candidate.is_some();
+            candidate = Some(entry);
+        }
+    }
+    if ambiguous { None } else { candidate }
+}
+
 /// Observable outcome for every processed request, also delivered without a device.
 #[derive(Event, Debug)]
 pub struct SoundDecision {
@@ -259,7 +280,7 @@ fn admit(
         scene.queue.clear();
         return;
     }
-    for mut sound in std::mem::take(&mut scene.queue) {
+    for sound in std::mem::take(&mut scene.queue) {
         if !space.alive(sound.emitter, sound.target) {
             continue;
         }
@@ -282,13 +303,9 @@ fn admit(
             Delivery::Play => {}
         }
         let manifest = manifest.unwrap();
-        let Some(GameAssetEntry::Sound { id, variants, .. }) = manifest.assets.iter().find(|a| {
-            if !matches!(a, GameAssetEntry::Sound { .. }) {
-                return false;
-            }
-            let name = a.id().as_str();
-            name == sound.layer.sound || name.strip_prefix("sound.") == Some(&sound.layer.sound)
-        }) else {
+        let Some(GameAssetEntry::Sound { id, variants, .. }) =
+            resolve_sound(&manifest.assets, &sound.layer.sound)
+        else {
             commands.trigger(SoundDecision {
                 sound,
                 admission: Admission::Missing,
@@ -296,10 +313,10 @@ fn admit(
             });
             continue;
         };
-        sound.layer.sound = id.as_str().to_owned();
         let names: Vec<_> = variants.iter().map(|v| v["id"].as_str().unwrap()).collect();
         let point = position(sound.point, sound.target, &space.transforms);
         let mut layer = sound.layer.clone();
+        layer.sound = id.as_str().to_owned();
         layer.gain *= sound.intensity.clamp(0., 1.);
         let distance = space.distance(point, layer.category);
         let id = commands.spawn_empty().id();

@@ -266,7 +266,10 @@ export interface AshfoxRuntimeDiagnostic {
 }
 
 interface AshfoxSoundPlayEvent {
+  /** Requested cue. */
   readonly id: string;
+  /** Resolved pack entry. */
+  readonly assetId: string;
   readonly variant: AshfoxSoundVariant;
   readonly loopStart: number;
   readonly loopEnd: number;

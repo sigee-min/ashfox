@@ -366,25 +366,46 @@ export async function run(manifest: Record<string, unknown>) {
       throw new Error(\`\${label}: expected AudioBufferSourceNode ended event before suspend\`);
     }
   };
-  const sounds = [{...policy, sound: 'sfx.hit', category: 'Impact'}];
+  const sounds = [{...policy, sound: 'hit', category: 'Impact'}];
   const bands = [{speed: 0, sounds, effect: 'vfx.burst', flash: null, shake: null, hitstopTicks: 0}];
   const bytes = new TextEncoder().encode(JSON.stringify({budgets: {Impact: 1}, bindings: [{weapon: hit.weapon, surface: hit.surface, bands}]}));
   const sha256 = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), n => n.toString(16).padStart(2,'0')).join('');
+  const prefixed = manifest.assets.find(a => a.id === 'sfx.hit');
+  const exact = {...prefixed, id: 'hit', variants: [{...prefixed.variants[0], id:'direct'}]};
+  const assets = [...manifest.assets, exact];
+  for (const [entries, cue, expected] of [
+    [assets, 'hit', 'hit/direct'], [[...assets].reverse(), 'hit', 'hit/direct'],
+    [[prefixed], 'hit', 'sfx.hit/a'], [[{...prefixed,id:'sound.hit'}], 'hit', 'sound.hit/a'],
+    [[prefixed, {...prefixed,id:'sound.hit'}], 'hit', ''],
+    [assets, 'sfx.hit', 'sfx.hit/a'], [assets, 'missing', ''], [[{...prefixed,id:'sfx.sfx.hit'}], 'sfx.hit', ''],
+  ]) {
+    const seen = [];
+    const game = createAshfoxRuntime({
+      scene, manifest:{...manifest, assets:entries},
+      onSoundPlay: ({id,assetId,variant}) => seen.push([id,assetId,variant.id].join('/')),
+    });
+    await game.getManifest();
+    game.feedback.play({sound:cue},new THREE.Group());
+    await flushMicrotasks();
+    if (seen.join() !== (expected ? cue+'/'+expected : '') || game.getStats().sounds.failed !== Number(!expected)) throw Error(cue+' '+seen);
+    game.dispose();
+  }
   for (const end of ['resume', 'late', 'cancel']) {
     const gate = Promise.withResolvers<void>();
-    let loads = 0, visuals = 0;
+    let loads = 0, visuals = 0, selected = '';
     const game = createAshfoxRuntime({
-      scene, audioListener: listener, manifest: {...manifest, impacts: {path:'impacts.json', sha256, byteLength: bytes.length}},
+      scene, audioListener: listener, manifest: {...manifest, assets: end === 'resume' ? assets : [...assets].reverse(), impacts: {path:'impacts.json', sha256, byteLength: bytes.length}},
       loader: {...loader, loadAsync: async () => { loads++; await gate.promise; return makeTemplate(); }},
       fetchFn: async () => new Response(bytes),
       decodeAudio: async () => { loads++; await gate.promise; return ctx.createBuffer(1, 64, RATE); },
       onVfxSpawn: () => visuals++,
+      onSoundPlay: ({id,assetId,variant}) => selected = [id,assetId,variant.id].join('/'),
     });
     await game.loadImpacts();
     game.impacts.advance(hit.tick);
     const handle = game.playImpact(hit);
     for (let i = 0; i < 50 && loads < 2; i++) await nextMacrotask();
-    if (loads !== 2) throw Error(JSON.stringify({loads, handle, stats:game.getStats()}));
+    if (loads !== 2 || selected !== 'hit/hit/direct') throw Error(JSON.stringify({loads, handle, stats:game.getStats()}));
     game.impacts.advance(hit.tick,120,true);
     gate.resolve();
     await nextMacrotask();

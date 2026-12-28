@@ -363,9 +363,6 @@
     "packages/library/sdk/three/core/shadowCasters.ts::createPointCasterIndex": {
       "cognitive": 50
     },
-    "packages/library/sdk/three/core/soundPool.ts::createSoundService": {
-      "cognitive": 26
-    },
     "packages/library/sdk/three/core/temporalCamera/frameBindings.ts::createPhase2FrameController": {
       "lines": 233,
       "cognitive": 68
