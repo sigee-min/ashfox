@@ -13,7 +13,12 @@ import type { FeedbackHandle, FeedbackRequest } from '../../../spec/gameplay/fee
 type ImpactRoute = Pick<PlayImpact, 'weapon' | 'surface' | 'speed' | 'intensity' | 'seed'> & {
   slack: number;
 };
-type ImpactStream = { generation: number; seen: Map<string, number>; owner?: object };
+type ImpactStream = {
+  generation: number;
+  retired: number;
+  seen: Map<string, number>;
+  owner?: object;
+};
 export type ImpactPlayback = {
   hit: ReturnType<typeof resolveImpact>;
   emitter: object;
@@ -228,7 +233,7 @@ export class AshfoxImpacts<ImpactOwner extends object> {
     );
   }
   private claim(
-    { instance, generation, key, deadline }: ImpactPlayback['hit']['event'],
+    { instance, generation, key, tick, deadline }: ImpactPlayback['hit']['event'],
     owner?: ImpactOwner,
   ) {
     let stream = this.streams.get(instance);
@@ -239,13 +244,20 @@ export class AshfoxImpacts<ImpactOwner extends object> {
       stream = undefined;
     }
     if (!stream) {
-      stream = { generation, seen: new Map(), owner };
+      stream = { generation, retired: -1, seen: new Map(), owner };
       this.streams.set(instance, stream);
     }
-    for (const [id, until] of stream.seen) if (this.tick > until) stream.seen.delete(id);
-    if (stream.seen.has(key) || this.active.has(key)) return 'duplicate' as const;
-    if (stream.seen.size >= IMPACT_REPLAY_LIMIT) return 'unavailable' as const;
-    stream.seen.set(key, deadline);
+    if (stream.seen.has(key)) return 'duplicate' as const;
+    if (tick <= stream.retired) return 'unavailable' as const;
+    if (stream.seen.size === IMPACT_REPLAY_LIMIT) {
+      let oldest = tick;
+      for (const [id, at] of stream.seen) if (at < oldest && !this.active.has(id)) oldest = at;
+      if (oldest === tick) return 'unavailable' as const;
+      for (const [id, at] of stream.seen)
+        if (at === oldest && !this.active.has(id)) stream.seen.delete(id);
+      stream.retired = Math.max(stream.retired, oldest);
+    }
+    stream.seen.set(key, tick);
     return stream;
   }
   playImpact(input: PlayImpact, owner?: ImpactOwner, anchor?: THREE.Object3D) {
