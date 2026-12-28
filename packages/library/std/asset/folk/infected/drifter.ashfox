@@ -2,9 +2,201 @@ ashfox 1
 model drifter {
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
-  import "std/model/anatomy/expedition" as kit;
+  import "std/core/material/finish" as finish;
   import "std/model/motion/humanoid/infected" as move;
   import "std/model/motion/humanoid/infected/crawl" as low;
+
+  surface DrifterFinish {
+    material = double;
+    texture atlas {
+      density = 2; background = ink; background_alpha = 255;
+      palette {
+        k = #211e2b; w = #fff19a; i = #ad4430;
+        coat = ramp(#4c8388, cool);
+        trim = ramp(#cd8450, warm);
+        cloth = ramp(#334559, cool);
+        skin = ramp(#98ac90, cool);
+        scar = ramp(#743745, warm);
+        ink = ramp(#211e2b, cool);
+      }
+      chart hips : finish.shaded_cloth { fill = cloth; }
+      chart coat_tail : finish.shaded_cloth { fill = coat; }
+      chart rag : finish.shaded_cloth { fill = trim; }
+      chart waist : finish.shaded_cloth { fill = cloth; }
+      chart wrap : finish.shaded_leather { fill = ink; }
+      chart throat : finish.skin_finish { fill = scar; }
+      chart jacket : finish.shaded_cloth { fill = coat; }
+      chart collar : finish.shaded_cloth { fill = trim; }
+      chart knot : finish.shaded_cloth { fill = trim; }
+      chart lapel : finish.shaded_cloth { fill = cloth; }
+      chart scarf : finish.shaded_cloth { fill = trim; }
+      chart skull : finish.skin_finish { fill = skin; }
+      chart hood : finish.shaded_cloth { fill = coat; }
+      chart cowl : finish.shaded_cloth { fill = coat; }
+      chart drape : finish.shaded_cloth { fill = coat; }
+      chart fold : finish.shaded_cloth { fill = cloth; }
+      chart mask : finish.shaded_cloth { fill = trim; }
+      chart sleeve_l : finish.shaded_cloth { fill = coat; }
+      chart bicep_l : finish.skin_finish { fill = scar; }
+      chart fray_l : finish.shaded_cloth { fill = trim; }
+      chart cuff_l : finish.shaded_cloth { fill = coat; }
+      chart wrist_l : finish.skin_finish { fill = skin; }
+      chart binding_l : finish.shaded_cloth { fill = trim; }
+      chart palm_l : finish.skin_finish { fill = skin; }
+      chart thumb_l : finish.skin_finish { fill = scar; }
+      chart trousers_l : finish.shaded_cloth { fill = coat; }
+      chart knee_l : finish.skin_finish { fill = skin; }
+      chart gaiter_l : finish.shaded_cloth { fill = trim; }
+      chart strap_l : finish.shaded_leather { fill = ink; }
+      chart shank_l : finish.skin_finish { fill = skin; }
+      chart sole_l : finish.shaded_leather { fill = ink; }
+      chart instep_l : finish.shaded_cloth { fill = cloth; }
+      chart trousers_r : finish.shaded_cloth { fill = cloth; }
+      chart knee_r : finish.skin_finish { fill = scar; }
+      chart gaiter_r : finish.shaded_cloth { fill = trim; }
+      chart shank_r : finish.shaded_cloth { fill = cloth; }
+    }
+  }
+
+  component DrifterForm {
+    requires rig skeleton : rig.BipedRig;
+    requires surface skin : DrifterFinish;
+    provides socket head_wear : rig.HeadMount capacity = one;
+    provides socket back_cape : rig.CapeMount capacity = one;
+    provides socket main_hand : rig.HandGrip capacity = one;
+    provides socket off_hand : rig.HandGrip capacity = one;
+    bind bone root to skeleton.root;
+    bind bone pelvis to skeleton.pelvis;
+    bind bone spine to skeleton.spine;
+    bind bone chest to skeleton.chest;
+    bind bone neck to skeleton.neck;
+    bind bone head to skeleton.head;
+    bind bone left_arm to skeleton.left_arm;
+    bind bone left_forearm to skeleton.left_forearm;
+    bind bone left_hand to skeleton.left_hand;
+    bind bone right_arm to skeleton.right_arm;
+    bind bone right_forearm to skeleton.right_forearm;
+    bind bone right_hand to skeleton.right_hand;
+    bind bone weapon to skeleton.weapon;
+    bind bone left_leg to skeleton.left_leg;
+    bind bone left_shin to skeleton.left_shin;
+    bind bone left_foot to skeleton.left_foot;
+    bind bone right_leg to skeleton.right_leg;
+    bind bone right_shin to skeleton.right_shin;
+    bind bone right_foot to skeleton.right_foot;
+    bind socket head_wear to bone head {
+      frame { at = (0, 7u, 0); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    }
+    bind socket back_cape to bone chest {
+      frame { at = (0, 6u, 2.2u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    }
+    bind socket main_hand to bone right_hand {
+      frame { at = (0, -1.5u, -0.5u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    }
+    bind socket off_hand to bone left_hand {
+      frame { at = (-0.5u, -1.5u, -1.1u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    }
+    geometry {
+      bone root {
+        bone pelvis {
+          cube hips { at = (-3.5u, 11.8u, -1.5u); size = (7u, 2u, 3u); surface = skin.hips; }
+          cube coat_tail { at = (-4.5u, 13.6u, -2.5u); size = (9u, 2u, 5u); surface = skin.coat_tail; }
+          cube rag { at = (-3u, 12u, -2.45u); size = (4u, 2u, 1u); surface = skin.rag; }
+          bone spine {
+            cube waist { at = (-3.01u, 15.2u, -1.96u); size = (7u, 3u, 4u); surface = skin.waist; }
+            cube wrap { at = (-3.99u, 15.7u, -2.04u); size = (7u, 2u, 4u); surface = skin.wrap; }
+            bone chest {
+              cube jacket { at = (-3.5u, 18u, -1.84u); size = (7u, 5u, 4u); surface = skin.jacket; }
+              cube collar { at = (-7.5u, 22.9u, -2u); size = (15u, 1u, 4u); surface = skin.collar; }
+              cube knot { at = (1u, 23.75u, -1.3u); size = (4u, 1u, 3u); surface = skin.knot; }
+              cube lapel { at = (-0.5u, 18.2u, -2.6226u); size = (2u, 5u, 1u); surface = skin.lapel; }
+              cube scarf { at = (1.2u, 19.7u, -2.5u); size = (2u, 3u, 1u); surface = skin.scarf; }
+              bone neck {
+                cube throat { at = (-1.5u, 23u, -1.5u); size = (3u, 2u, 3u); surface = skin.throat; }
+                bone head {
+                  cube skull { at = (-3u, 24.4u, -3.7u); size = (6u, 6u, 6u); surface = skin.skull;
+                    patch face {
+                      face = north; at = (0px, 4px); initial = neutral;
+                      variant neutral { rows = ["kk........kk", "kkk......kwk", "kik......kkk", ".kk......kk."]; }
+                      variant lowered { rows = ["............", "kkk......kkk", "kkk......kwk", ".kk......kk."]; }
+                      variant half { rows = ["............", "............", "kkk......kkk", ".ik......ki."]; }
+                      variant slit { rows = ["............", "............", ".kk......kk.", "..k......k.."]; }
+                      variant blink { rows = ["............", "............", "k..........k", ".kk......kk."]; }
+                      variant happy { rows = ["............", ".k........k.", "k.k......k.k", "............"]; }
+                      variant angry { rows = ["kk........kk", "..k......k..", "kkk......kwk", ".kk......kk."]; }
+                      variant hurt { rows = ["k.k......k.k", ".k........k.", "k.k......k.k", "............"]; }
+                    }
+                  }
+                  cube hood { at = (-4u, 30.4u, -4.18u); size = (8u, 2u, 8u); surface = skin.hood; }
+                  cube cowl { at = (-3.5u, 24.6u, 2u); size = (7u, 5u, 2u); surface = skin.cowl; }
+                  cube drape { at = (-4.9271u, 24.5u, -3.8u); size = (2u, 6u, 6u); surface = skin.drape; }
+                  cube fold { at = (2.9271u, 28.5u, -4u); size = (2u, 2u, 6u); surface = skin.fold; }
+                  cube mask { at = (-3.5u, 23.4u, -4u); size = (7u, 1u, 5u); surface = skin.mask; }
+                }
+              }
+              bone left_arm {
+                cube sleeve_l { at = (-7.6u, 21.8u, -2u); size = (4u, 1u, 4u); surface = skin.sleeve_l; }
+                cube bicep_l { at = (-7.15u, 16.8u, -1.5u); size = (3u, 5u, 3u); surface = skin.bicep_l; }
+                cube fray_l { at = (-7.6u, 19.6u, -1.2u); size = (1u, 2u, 2u); surface = skin.fray_l; }
+                bone left_forearm {
+                  cube cuff_l { at = (-7.37u, 15.6u, -1.23u); size = (3u, 2u, 3u); surface = skin.cuff_l; }
+                  cube wrist_l { at = (-6.83u, 12.6u, -1.77u); size = (2u, 3u, 3u); surface = skin.wrist_l; }
+                  cube binding_l { at = (-5.83u, 16.3u, -1.6u); size = (2u, 1u, 2u); surface = skin.binding_l; }
+                  bone left_hand {
+                    cube palm_l { at = (-7.1u, 10.2u, -0.6u); size = (3u, 3u, 2u); surface = skin.palm_l; }
+                    cube thumb_l { at = (-5.2895u, 10.8u, -2.17645u); size = (2u, 1u, 2u); surface = skin.thumb_l; }
+                  }
+                }
+              }
+              bone right_arm {
+                cube sleeve_r { at = (3.6u, 17.8u, -2u); size = (4u, 5u, 4u); surface = skin.trousers_l; }
+                cube bicep_r { at = (4.15u, 16.8u, -1.5u); size = (3u, 1u, 3u); surface = skin.knee_l; }
+                bone right_forearm {
+                  cube cuff_r { at = (4.37u, 15.6u, -1.23u); size = (3u, 2u, 3u); surface = skin.cuff_l; }
+                  cube wrist_r { at = (4.83u, 12.6u, -1.77u); size = (2u, 3u, 3u); surface = skin.wrist_l; }
+                  cube binding_r { at = (3.83u, 16.3u, -1.6u); size = (2u, 1u, 2u); surface = skin.binding_l; }
+                  bone right_hand {
+                    cube palm_r { at = (4.1u, 10.2u, -0.6u); size = (3u, 3u, 2u); surface = skin.palm_l; }
+                    cube thumb_r { at = (3.2895u, 10.8u, -2.17645u); size = (2u, 1u, 2u); surface = skin.thumb_l; }
+                    bone weapon {
+                    }
+                  }
+                }
+              }
+            }
+          }
+          bone left_leg {
+            cube trousers_l { at = (-4.22u, 7u, -1.88u); size = (4u, 5u, 4u); surface = skin.trousers_l; }
+            cube patch_l { at = (-1.98u, 8.2u, -1.8u); size = (2u, 1u, 2u); surface = skin.thumb_l; }
+            cube knee_l { at = (-3.22u, 6u, -2.12u); size = (3u, 1u, 3u); surface = skin.knee_l; }
+            bone left_shin {
+              cube gaiter_l { at = (-4.26u, 2.2u, -2.36u); size = (4u, 1u, 4u); surface = skin.gaiter_l; }
+              cube strap_l { at = (-1.94u, 4.7u, -1.7u); size = (2u, 1u, 2u); surface = skin.strap_l; }
+              cube shank_l { at = (-3.56u, 2.5u, -1.04u); size = (3u, 4u, 3u); surface = skin.shank_l; }
+              bone left_foot {
+                cube sole_l { at = (-4.1u, 0, -2.2u); size = (4u, 1u, 4u); surface = skin.sole_l; }
+                cube instep_l { at = (-3.6u, 1u, -1.85u); size = (3u, 2u, 3u); surface = skin.instep_l; }
+              }
+            }
+          }
+          bone right_leg {
+            cube trousers_r { at = (0.219u, 10u, -1.88u); size = (4u, 2u, 4u); surface = skin.trousers_r; }
+            cube patch_r { at = (-0.02u, 6.3u, -1.8u); size = (2u, 1u, 2u); surface = skin.thumb_l; }
+            cube knee_r { at = (0.22u, 6u, -2.12u); size = (3u, 4u, 3u); surface = skin.knee_r; }
+            bone right_shin {
+              cube gaiter_r { at = (0.26u, 2.2u, -2.36u); size = (4u, 2u, 4u); surface = skin.gaiter_r; }
+              cube strap_r { at = (-0.06u, 2.6u, -1.7u); size = (2u, 1u, 2u); surface = skin.strap_l; }
+              cube shank_r { at = (0.56u, 3.5u, -1.04u); size = (3u, 3u, 3u); surface = skin.shank_r; }
+              bone right_foot {
+                cube sole_r { at = (0.1u, 0, -2.2u); size = (4u, 1u, 4u); surface = skin.sole_l; }
+                cube instep_r { at = (0.6u, 1u, -1.85u); size = (3u, 2u, 3u); surface = skin.instep_l; }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
@@ -14,5 +206,5 @@ model drifter {
     sprint_frenzy = move.sprint_frenzy,
     crawl = low.crawl
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
+  use body : DrifterForm { skeleton = rig.BipedRig; skin = DrifterFinish; }
 }
