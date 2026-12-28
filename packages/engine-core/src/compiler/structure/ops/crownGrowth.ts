@@ -91,7 +91,7 @@ const tryEnterWoodVoxel = (
     if (!desc.foliage) return false;
   }
   writeCell(state.voxels, cell, idx, state.budget);
-  state.customTags.delete(cell);
+  state.writeTag(cell, null);
   return true;
 };
 
