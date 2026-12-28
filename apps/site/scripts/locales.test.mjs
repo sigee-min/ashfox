@@ -106,11 +106,11 @@ const assertLocaleLinks = (
     const fails = [];
     checkSetupButtons(landing, locale, fails);
     assert.deepEqual(fails, []);
-    const bootstrap = studio.match(/data-agent-guide-url="([^"]+)"/u)?.[1];
-    assert.equal(bootstrap, `${origin}/agent.md`);
+    assert.match(landing, /ashfox docs agent/);
+    assert.match(buildAgentPrompt(entry, locale.code, origin), /ashfox docs agent/);
     assert.equal(
-      buildUseSnippets(entry, locale.code, {}, bootstrap)[0].code,
-      buildAgentPrompt(entry, locale.code, bootstrap),
+      buildUseSnippets(entry, locale.code, {}, origin)[0].code,
+      buildAgentPrompt(entry, locale.code, origin),
     );
   }
 }

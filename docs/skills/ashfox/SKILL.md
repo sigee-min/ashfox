@@ -3,9 +3,11 @@ name: ashfox
 description: Create, refine, animate, and review voxel game assets as native .ashfox source with the Ashfox CLI. Use for model, texture, sound and game delivery work, not for changes to the Ashfox implementation.
 ---
 
-# Ashfox
+# Ashfox skill
 
 Start each UTF-8 `.ashfox` file with `ashfox 1` and one outer unit. Removed spellings are errors. Keep sources under `assets/{models,sprites,vfx,sounds,structures,worlds,module}/` (outputs in `build/`). The installed CLI is the single offline authority—do not guess syntax or copy boilerplate; query `ashfox docs` and `ashfox library`.
+
+Run `ashfox skills show ashfox` to read this guide. Use `ashfox skills` to list clients and install only on request.
 
 ## CLI Router
 
@@ -37,4 +39,3 @@ npx --no-install ashfox build <input> [--json] [--sdk three|bevy]       # Build 
 10. Follow the **Hollow Vehicle Cabin & A-Pillar Door Hinge Contract** for vehicles declaring `seat_*` anchors, `SeatMount` sockets, or `role = door` joints: build cabins as hollow structural shells (floor pan, firewall, A/B pillars, rear bulkhead, roof) with open head/chest clearance above every seat (`seat_cavity_clearance` hard gate), and place `door_l`/`door_r` `parent_origin` hinges at the exact front A-pillar outer corner (`x = ±cab_half_width`, `y = door_bottom`, `z = door_front_edge`) so flush doors touch their hinge pivot and swing outward without clipping cab walls or fenders (`door_hinge_flush` hard gate).
 11. Set `crowd = true;` (and optional `crowd_fps = 30;` in `1..120`) inside a rigged model's `settings { ... }` when building hordes/crowds: Ashfox bakes a deterministic RGBA16F 3x4 affine Bone Animation Texture (`<name>.bat.bin` + `<name>.bat.json`) wired into `manifest.json` and 3-engine `createCrowd()` SDKs with zero byte overhead on models omitting it.
 12. Author worlds under `assets/worlds/*.ashfox`: a `terrain` preset and size, `zone`, `plaza` and `path` for the town, `place` for buildings, `populate` for props and actors, a `look`, `audio` and `preview` cameras. Packs come from `std/world/` or a relative module. `ashfox build` publishes the world under `dist/worlds/<id>/` for the `loadWorld()` SDK handles of Three.js and Bevy 0.20.1.
-13. Run `scripts/sync.py` without `--install` to check skill updates; pass `--install` only when the user asks.

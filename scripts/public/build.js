@@ -66,7 +66,6 @@ const main = () => {
   requireFile(path.join(siteOutput, 'docs', 'index.html'));
   requireFile(path.join(siteOutput, '_headers'));
   requireFile(path.join(siteOutput, '_redirects'));
-  requireFile(path.join(siteOutput, 'skills', 'ashfox', 'latest.json'));
 
   fs.rmSync(publicOutput, { recursive: true, force: true });
   fs.mkdirSync(publicOutput, { recursive: true });
@@ -78,10 +77,6 @@ const main = () => {
   if (!landingHtml.includes('<link rel="canonical" href="https://ashfox.io/">')) {
     throw new Error('Landing canonical URL is missing.');
   }
-  requireFile(path.join(publicOutput, 'skills', 'ashfox', 'latest.json'));
-  requireFile(path.join(publicOutput, 'skills', 'ashfox', 'ashfox.skill'));
-  requireFile(path.join(publicOutput, 'skills', 'ashfox', 'ashfox.zip'));
-  requireFile(path.join(publicOutput, 'skills', 'ashfox', 'files', 'SKILL.md'));
 
   const sizeReport = checkPublicAssetSizes(publicOutput, MAX_PUBLIC_ASSET_BYTES);
   console.log(

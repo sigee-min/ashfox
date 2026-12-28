@@ -61,7 +61,6 @@ const {
  * generic version lookup, and unused routing versions are deliberately absent. */
 const PROJECT_DOCUMENT_SCHEMA_VERSION = 1;
 const EXPORT_BUNDLE_SCHEMA_VERSION = 2;
-const SKILL_RELEASE_DESCRIPTOR_SCHEMA_VERSION = 1;
 
 const isClosedContractRecord = (value) => {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -368,7 +367,6 @@ module.exports = {
   round2,
   round4,
   SKILL_INSTALL_TARGETS,
-  SKILL_RELEASE_DESCRIPTOR_SCHEMA_VERSION,
   skipAshfoxSpace,
   smoothstep,
   smoothstep01,

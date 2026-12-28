@@ -1,12 +1,10 @@
-import { createHash } from 'node:crypto';
+import { loadCatalogue } from '../../../scripts/skill/build.js';
 import { defaultLocale, localizedRoute } from './locales.mjs';
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { escapeHtml } from '@ashfox/internal-contracts';
 import { Marked, Renderer } from 'marked';
 import htmlEntities from './htmlEntities.json' with { type: 'json' };
-import { DOMAIN_IDS } from '../../../scripts/landing/domains.js';
 
 // A relative destination cannot contain a scheme delimiter or entity before its path.
 const isSafeDestination = (href) => /^(?:https?:|mailto:|tel:|[^:/?#&]*(?:[/?#]|$))/i.test(href);
@@ -166,87 +164,11 @@ const addHeadingIds = (html, originalHtml) => {
   return { html: content, toc, title };
 };
 
-const collectPageRoutes = (pages, locale) => {
-  const routes = new Map();
-  const publishedRoutes = new Set();
-  for (const page of pages) {
-    if (
-      !/^[a-zA-Z0-9/-]+\.md$/.test(page.source) ||
-      page.source.includes('..') ||
-      !/^\/docs\/(?:[a-z0-9-]+\/)*$/.test(page.route) ||
-      routes.has(page.source) ||
-      publishedRoutes.has(page.route)
-    ) {
-      throw new Error(`Invalid or duplicate public document: ${page.source}`);
-    }
-    if (page.studioDomain !== undefined && !DOMAIN_IDS.includes(page.studioDomain)) {
-      throw new Error(`Invalid studioDomain for ${page.source}`);
-    }
-    routes.set(page.source, localizedRoute(page.route, locale));
-    publishedRoutes.add(page.route);
-  }
-  return routes;
-};
-
-const loadRevisions = async (translationRoot, locale, routes) => {
-  if (locale.code === defaultLocale.code) return {};
-  const revisions = JSON.parse(
-    await readFile(path.join(translationRoot, 'revisions.json'), 'utf8'),
-  );
-  for (const key of Object.keys(revisions)) {
-    if (!routes.has(key) || !/^[a-f0-9]{64}$/.test(revisions[key])) {
-      throw new Error(`Invalid translation revision: ${locale.code}/${key}`);
-    }
-  }
-  return revisions;
-};
-
-const serializeCodeFence = ({ text, lang = '' }) => {
-  const marker = lang.includes('`') ? '~' : '`';
-  let longestRun = 0;
-  for (const [run] of text.matchAll(marker === '~' ? /~+/g : /`+/g)) {
-    if (run.length > longestRun) longestRun = run.length;
-  }
-  const fence = marker.repeat(Math.max(3, longestRun + 1));
-  // Marked already unescaped the info string when it created the token.
-  const info = lang.replaceAll('\\', '\\\\');
-  const opener = info ? `${fence} ${info}` : fence;
-  return text.length > 0 ? `${opener}\n${text}\n${fence}` : `${opener}\n${fence}`;
-};
-
-const loadDocumentationPage = async (
-  page,
-  { docsRoot, locale, revisions, routes, translationRoot },
-) => {
-  const original = await readFile(path.join(docsRoot, page.source), 'utf8');
+const renderPage = ({ page, original, markdown }, routes, locale) => {
+  const body = (text) => text.replace(/^---\n[\s\S]*?\n---\n/, '');
   const parser = documentationMarkdown(page.source, routes);
-  let markdown = original;
   const isTranslatedLocale = locale.code !== defaultLocale.code;
-  if (isTranslatedLocale) {
-    const expectedHash = createHash('sha256').update(original).digest('hex');
-    const recordedHash = revisions[page.source];
-    if (!recordedHash) {
-      throw new Error(`Missing ${locale.code} translation revision for ${page.source}`);
-    }
-    if (recordedHash !== expectedHash) {
-      throw new Error(
-        `Stale ${locale.code} translation for ${page.source}: revision ${recordedHash} !== ${expectedHash}`,
-      );
-    }
-    markdown = await readFile(path.join(translationRoot, page.source), 'utf8');
-    // Only top-level fences participate in source-code indices, not container or indented code.
-    const codeBlocks = parser
-      .lexer(original)
-      .filter((token) => token.type === 'code' && token.codeBlockStyle !== 'indented')
-      .map(serializeCodeFence);
-    markdown = markdown.replace(/\{\{source-code:(\d+)\}\}/g, (_match, index) => {
-      if (!codeBlocks[Number(index)]) {
-        throw new Error(`Unknown source code block: ${page.source}:${index}`);
-      }
-      return codeBlocks[Number(index)];
-    });
-  }
-  const tokens = parser.lexer(markdown);
+  const tokens = parser.lexer(body(markdown));
   const commands = new Set();
   parser.walkTokens(tokens, (token) => {
     if (token.type !== 'codespan' && token.type !== 'code') return;
@@ -258,7 +180,7 @@ const loadDocumentationPage = async (
   const description = descriptionFromParagraph(tokens);
   const rendered = addHeadingIds(
     parser.parser(tokens),
-    isTranslatedLocale ? parser.parse(original) : null,
+    isTranslatedLocale ? parser.parse(body(original)) : null,
   );
   return {
     relativePath: page.source,
@@ -278,20 +200,6 @@ const loadDocumentationPage = async (
 };
 
 export const loadDocumentation = async (docsRoot, locale = defaultLocale) => {
-  const catalog = JSON.parse(await readFile(path.join(docsRoot, 'public.json'), 'utf8'));
-  const pages = catalog.flatMap((section) =>
-    section.pages.map((page) => ({
-      ...page,
-      section: section.id,
-      sectionLabel: section.label,
-    })),
-  );
-  const routes = collectPageRoutes(pages, locale);
-  const translationRoot = path.join(docsRoot, 'translations', locale.code);
-  const revisions = await loadRevisions(translationRoot, locale, routes);
-  return Promise.all(
-    pages.map((page) =>
-      loadDocumentationPage(page, { docsRoot, locale, revisions, routes, translationRoot }),
-    ),
-  );
+  const { pages, routes } = loadCatalogue(docsRoot, locale);
+  return pages.map((page) => renderPage(page, routes, locale));
 };

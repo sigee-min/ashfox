@@ -2,7 +2,6 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { escapeHtml } from '@ashfox/internal-contracts';
 import { siteMessages } from '../../src/messages.mjs';
-import { agentGuideUrl } from '../../src/templates/shell.mjs';
 import { attribute, exists, shortDigest, walk } from './fs.mjs';
 
 const REQUIRED_LANDING_MARKUP = [
@@ -116,17 +115,7 @@ export const checkSetupButtons = (landingHtml, locale, failures) => {
       `${locale.code} landing has ${count} agent instruction controls (${buttons.length} buttons), expected 2 buttons`,
     );
   }
-  const canonical = landingHtml.match(/<link rel="canonical" href="([^"]+)"/u)?.[1];
-  if (!canonical || !URL.canParse(canonical)) {
-    failures.push(`${locale.code} landing is missing a valid canonical URL for agent setup`);
-    return;
-  }
-  const instruction = escapeHtml(
-    siteMessages(locale).instruction.replace(
-      '{agentGuideUrl}',
-      agentGuideUrl({ siteOrigin: new URL(canonical).origin }),
-    ),
-  );
+  const instruction = escapeHtml(siteMessages(locale).instruction);
   if (buttons.some((b) => attribute(b, 'data-instruction') !== instruction)) {
     failures.push(
       `${locale.code} landing: every setup button must copy the current agent instruction`,
@@ -179,14 +168,6 @@ export const checkLandingCopyAndHeaders = async ({
     [
       /\/media\/catalog\/\*\.glb\r?\n\s+Content-Type:\s*model\/gltf-binary\r?\n\s+Cache-Control:\s*public,\s*max-age=0,\s*must-revalidate/u,
       'Content-Type and revalidation for /media/catalog/*.glb',
-    ],
-    [
-      /\/skills\/ashfox\/\*\r?\n\s+Cache-Control:\s*public,\s*max-age=0,\s*must-revalidate/u,
-      'Cache-Control for /skills/ashfox/*',
-    ],
-    [
-      /\/skills\/ashfox\/ashfox\.skill\r?\n\s+Content-Type:\s*application\/zip/u,
-      'Content-Type for /skills/ashfox/ashfox.skill',
     ],
   ]) {
     if (!pattern.test(headers)) failures.push(`_headers must configure ${msg}`);

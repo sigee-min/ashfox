@@ -22,10 +22,6 @@ const buildHeadersText = (locales) => `/*
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
 
-/agent.md
-  Content-Type: text/markdown; charset=utf-8
-  Cache-Control: public, max-age=0, must-revalidate
-
 /*.html
   Cache-Control: public, max-age=0, must-revalidate
 
@@ -68,15 +64,6 @@ ${locales.map((locale) => `${locale.prefix}/assets/*\n  Cache-Control: public, m
 
 /downloads/*
   Cache-Control: public, max-age=0, must-revalidate
-
-/skills/ashfox/*
-  Cache-Control: public, max-age=0, must-revalidate
-
-/skills/ashfox/ashfox.skill
-  Content-Type: application/zip
-
-/skills/ashfox/ashfox.zip
-  Content-Type: application/zip
 `;
 
 export const writeSiteControlFiles = async ({

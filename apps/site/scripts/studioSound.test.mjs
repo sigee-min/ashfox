@@ -13,7 +13,7 @@ const snippetsFor = (meta) =>
       },
       'en',
       {},
-      'https://example.test/agent.md',
+      'https://example.test',
     ).map((snippet) => [snippet.id, snippet.code]),
   );
 

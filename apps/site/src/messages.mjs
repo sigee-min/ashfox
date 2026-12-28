@@ -4,6 +4,7 @@ import { localeRegistry, validateTranslations } from './locales.mjs';
 // Required by templates and browser consumers, independent of any translated catalog.
 // Interpolated messages declare the exact tokens their consumers substitute.
 const plainKeys = [
+  'instruction',
   'audioAlt',
   'audioBase',
   'audioLoop',
@@ -198,7 +199,6 @@ const placeholders = {
   factSeconds: ['{count}'],
   factTriangles: ['{count}'],
   fullSourceLines: ['{count}'],
-  instruction: ['{agentGuideUrl}'],
   markLabel: ['{line}'],
   previewAssetLabel: ['{title}'],
   studioDownload: ['{format}'],

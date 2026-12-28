@@ -5,7 +5,7 @@ import { siteMessages } from '../messages.mjs';
 import { highlightAshfox } from '../studio/highlight.js';
 import { previewHref, PREVIEW_SIZES } from '../studio/previews.js';
 import { ENGINE_TARGETS, HERO_TIMES, HERO_WORLD, WORKBENCH } from './landingData.mjs';
-import { absoluteUrl, agentGuideUrl, githubUrl, pageShell } from './shell.mjs';
+import { absoluteUrl, githubUrl, pageShell } from './shell.mjs';
 
 const repoRoot = new URL('../../../../', import.meta.url);
 const readSource = (sourcePath) => readFileSync(new URL(sourcePath, repoRoot), 'utf8').trimEnd();
@@ -251,8 +251,8 @@ const renderWorkbench = (ctx, byId) => {
 
 export const renderLandingPage = ({ assets, catalog = [], config, locale = defaultLocale }) => {
   const messages = siteMessages(locale);
-  const instruction = messages.instruction.replace('{agentGuideUrl}', agentGuideUrl(config));
-  const t = (key) => escapeHtml(key === 'instruction' ? instruction : messages[key]);
+  const t = (key) => escapeHtml(messages[key]);
+
   const byId = new Map(catalog.map((entry) => [entry.id, entry]));
   const alternatives = localeRegistry.locales.map((option) => ({
     ...option,

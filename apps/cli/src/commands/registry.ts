@@ -1,7 +1,7 @@
 import { suggestionText } from '@ashfox/internal-contracts';
 import { BuildFailure } from '@ashfox/asset-build';
 import { runDevCommand } from '../dev/cli';
-import { runDocsCommand } from '../docs/cli';
+import { runDocsCommand, runSkillsCommand } from '../docs/cli';
 import { runLibraryCommand } from '../library/cli';
 import { runMediaCommand } from '../observe/cli';
 import { isHelpOrVersion, runOnboarding } from '../onboarding/cli';
@@ -32,6 +32,7 @@ const CLI_COMMANDS: Readonly<Record<CliVerb, CliCommandHandler>> = Object.freeze
   build: ({ args, executable, signal }) => runBuildCommand(args, executable, signal),
   dev: ({ args, executable, signal }) => runDevCommand(args, executable, signal),
   library: ({ args }) => runLibraryCommand(args),
+  skills: ({ args }) => runSkillsCommand(args),
   docs: ({ args }) => runDocsCommand(args),
 });
 

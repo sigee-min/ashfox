@@ -291,7 +291,7 @@ const checkAudioAndInspectorTabs = async (ctx) => {
   let copied = '';
   mockClipboard(async (t) => (copied = t));
   q('[data-copy-asset-prompt]').click();
-  await until(() => copied.includes('https://ashfox.io/agent.md'), 'Agent prompt copy failed');
+  await until(() => copied.includes('ashfox docs agent'), 'Agent prompt copy failed');
 };
 
 export const studioStageHelpers = {

@@ -297,14 +297,11 @@ export const checkStudioRoutesAndSkills = async (outputRoot, failures) => {
       failures.push(`Missing Asset Studio page: ${route}`);
     }
   }
-  for (const skillFile of [
-    'skills/ashfox/latest.json',
-    'skills/ashfox/ashfox.skill',
-    'skills/ashfox/ashfox.zip',
-    'skills/ashfox/files/SKILL.md',
-  ]) {
-    if (!(await exists(path.join(outputRoot, skillFile)))) {
-      failures.push(`Missing published skill artifact: ${skillFile}`);
-    }
+  for (const route of ['docs/skills/ashfox/index.html', 'ko/docs/skills/ashfox/index.html']) {
+    if (!(await exists(path.join(outputRoot, route))))
+      failures.push('Missing skill guide: ' + route);
   }
+  for (const artifact of ['skills', 'agent.md'])
+    if (await exists(path.join(outputRoot, artifact)))
+      failures.push('Unexpected raw distribution: ' + artifact);
 };

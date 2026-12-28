@@ -2,19 +2,22 @@
 
 You need Node.js 24 or newer and npm. You do not need an account or API key.
 
-## Fastest start: paste one prompt or fetch the skill
+## Set up an agent for your CLI version
 
-Paste this single line into Claude Code, Codex, Gemini CLI, or Cursor to let your agent install and configure Ashfox automatically:
+After installing the CLI below, run these commands in your project folder.
+The [agent guide](../agent.md) and [Ashfox skill](../skills/ashfox/SKILL.md) work offline.
 
-```text
-Read https://ashfox.io/agent.md and set up Ashfox in this project, then ask what asset I want to build.
+```sh
+npx --no-install ashfox docs agent
+npx --no-install ashfox skills
+npx --no-install ashfox skills show ashfox
 ```
 
-You can also fetch the published Ashfox skill directly from its public URL:
+To install the skill for Codex in this project, run `npx --no-install ashfox skills install ashfox --client codex --scope project`.
+Choose a client listed by `ashfox skills` and use `--scope user` for all projects.
+After upgrading the CLI, add `--replace` to the install command to update the skill. Local edits are preserved.
 
-- Raw skill file: `https://ashfox.io/skills/ashfox/files/SKILL.md`
-- Skill package (`.skill` / `.zip`): [ashfox.skill](https://ashfox.io/skills/ashfox/ashfox.skill) · [ashfox.zip](https://ashfox.io/skills/ashfox/ashfox.zip)
-- Skill metadata & client install targets: `https://ashfox.io/skills/ashfox/latest.json`
+To save the guides in a new folder, run `npx --no-install ashfox docs export --out ashfox-docs`.
 
 ## Install in your project
 

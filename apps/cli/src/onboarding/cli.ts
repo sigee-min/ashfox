@@ -33,7 +33,7 @@ Commands:
 ${commandList()}
 
 --output <file> saves media; existing files are refused.
---version prints the installed product version. doctor/init/library/docs accept --json.
+--version prints the installed product version. doctor/init/library/docs/skills accept --json.
 ashfox <command> --help (or ashfox help <command>) prints that command's options.
 Use -h after ashfox or a command to display the same help.
 Full options: https://ashfox.io/docs/guides/cli/
@@ -53,7 +53,7 @@ export const formatCliResult = (
     result,
   }) + '\n';
 
-const emit = (command: string, value: unknown, json: boolean, human: string): void => {
+export const emit = (command: string, value: unknown, json: boolean, human: string): void => {
   process.stdout.write(json ? formatCliResult(command, true, value) : human);
 };
 const commandPath = (file: string): string => {

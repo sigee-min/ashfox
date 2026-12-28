@@ -34,7 +34,7 @@ const catalogDisk = (u) =>
 
 const snippetsFor = (entry) =>
   Object.fromEntries(
-    buildUseSnippets(entry, 'en', {}, 'https://example.test/agent.md').map((s) => [s.id, s.code]),
+    buildUseSnippets(entry, 'en', {}, 'https://example.test').map((s) => [s.id, s.code]),
   );
 const builtCatalog = JSON.parse(
   readFileSync(path.join(repoRoot, 'dist/landing/catalog.json'), 'utf8'),

@@ -1,5 +1,6 @@
 {
   "README.md": "c4982d6643f2b4ebdf40bc02566beec5c59f1354de1d1e9b5ba11458678037ef",
+  "agent.md": "cad6bf50a599fa7c7e983fbbea06ed9df9b0b9c22a8354cd8075a85ce6efba75",
   "guides/agent-workflow.md": "909f5a9bb0b0ce6dfb80c7fc140efa8c14ea8f972e1a4d29e040aa11238ef9cb",
   "guides/ai-agent-quick-start.md": "097e929af00dfa10bfd5efbe9b7720acbd79fc605251adbb0098c8a911b0484c",
   "guides/animation.md": "2779583a0d2e582fa3de0b04a28879bbdb420475c464dd29b44e7a5d6723d400",
@@ -10,7 +11,7 @@
   "guides/cli.md": "cdd9baaba3220ee45cd22850652bc8655c456c41d76d8d520df588e81d4d2b3e",
   "guides/create-a-new-theme.md": "c61bd7f6fb19ff35065b59241dca917112227f04fc17b92bf7a5af9c657589b6",
   "guides/game-assets.md": "ff0988d1c867822e5f74788bf18f7cdfcb5f041608f5d45d16c653030997e176",
-  "guides/install.md": "1328005e99f457c62abaa6f3beed42cc4a828d8e0aee41db33cc4e1de1522e37",
+  "guides/install.md": "6ca960f27bfe8e6cf78ac5989382c6efb4d5105c7dd89f600e4f4684f9ff310c",
   "guides/minecraft-packs.md": "67222cd06e469303cf2197b18356368007e1e0d2cbc1df9e2b87e4d273e551e6",
   "guides/models.md": "66062c60ec00daf6e90fe36cfbf5275d5da782593169c1000edfb5d002398111",
   "guides/observe.md": "0d13953fa6f3e94f543bb59130654f9ce9f6194958075adb90034720cddb5187",
@@ -35,5 +36,6 @@
   "language/textures.md": "fd74a4afd89b7dd3b4aefcd28842ea92deccce87dbf7f54ccf4cf51451d2f9e0",
   "language/values.md": "e061e20ff4cef5f092ba82237b66de8f50c1c4782ff99c740e7eb57b6bcb8b06",
   "language/vfx.md": "2c3b85b693c1c78a4c28b07b6597af5d61d1587e4ca8f3b81d06b615546d1ffa",
-  "language/worlds.md": "77c2c1ce69869e21422500caac8fda336eb31956ab94972281e69bcb8f32cb1a"
+  "language/worlds.md": "77c2c1ce69869e21422500caac8fda336eb31956ab94972281e69bcb8f32cb1a",
+  "skills/ashfox/SKILL.md": "4a82f67fbefe8bb4dd4ee9d2a6c04c9048ead15eed345db6184de5fe315cacac"
 }
