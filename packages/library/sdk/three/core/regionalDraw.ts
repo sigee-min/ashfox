@@ -997,7 +997,7 @@ class RegionalDraw {
   /** Whether each instance was last drawn with depth written. */
   private readonly reached = new WeakMap<THREE.Matrix4, boolean>();
   /** What stands inside the buildings, by model key. */
-  private furnished: ReadonlyMap<number, readonly THREE.Matrix4[]> = new Map();
+  private furnished: ReadonlyMap<number, readonly number[]> = new Map();
   /** The placements whose interior stands. */
   private standing: ReadonlySet<string> = new Set();
   private opacity: ReadonlyMap<string, number> = new Map();
@@ -1226,7 +1226,7 @@ class RegionalDraw {
    * buildings of `standing` lose their window backings and the others have them.
    */
   furnish(
-    spots: ReadonlyMap<number, readonly THREE.Matrix4[]>,
+    spots: ReadonlyMap<number, readonly number[]>,
     standing: ReadonlySet<string>,
   ): void {
     const keys = new Set([...this.furnished.keys(), ...spots.keys()]);
@@ -1339,6 +1339,29 @@ class RegionalDraw {
 
   /** Puts the instances of a model on its meshes, or on their stand-ins when far. */
   private place(model: RegionalArchetypeModel, set: InstanceSet): void {
+    const packed = this.furnished.get(this.header.archetypes.indexOf(model.design));
+    if(packed){
+      const spot=this.worldPlaced;
+      set.meshes.forEach((mesh,i)=>{
+        const part=model.parts[i]!;
+        mesh.renderOrder=-6;
+        let count=0;
+        for(let j=0;j<packed.length;j+=4){
+          const bits=packed[j+3]!;
+          if(part.emissionTarget!==undefined && (bits&64))continue;
+          spot.makeRotationY(-(bits&3)*Math.PI/2).setPosition(packed[j]!,packed[j+1]!,packed[j+2]!);
+          mesh.setMatrixAt(count++,this.instance.multiplyMatrices(spot,part.matrix));
+        }
+        this.visibility.bind(mesh,count,part);
+        mesh.count=count;
+        mesh.visible=count>0;
+        mesh.instanceMatrix.needsUpdate=true;
+        mesh.computeBoundingSphere();
+        const far=set.far[i];
+        if(far)far.visible=false;
+      });
+      return;
+    }
     const near: THREE.Matrix4[] = [],
       far: THREE.Matrix4[] = [];
     for (const spot of set.spots) {
@@ -1672,7 +1695,13 @@ class RegionalDraw {
     const outside = placed.map((at) =>
       casterSpot(regionalPlacementMatrix(this.header, design, at, new THREE.Matrix4()), design, at),
     );
-    const spots = outside.concat(this.furnished.get(key) ?? []);
+    const packed=this.furnished.get(key);
+    if(packed){
+      const set=this.setFor(key,model,packed.length/4);
+      this.place(model,set);
+      return;
+    }
+    const spots=outside;
     if (!spots.length && !this.sets.has(key)) return;
     const set = this.setFor(key, model, spots.length);
     // Three sorts groups before meshes. Keep the sun depth sync ahead of every
