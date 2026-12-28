@@ -53,7 +53,7 @@ registerTest(
           });
           ok(glass.length >= 2 && glass.every((m) => !m.castShadow), 'neither pane nor backing casts: ' + glass.map((m) => +m.castShadow));
           const inside = cam.clone(), far = cam.clone();
-          inside.position.copy(mid); far.position.y = top + 160;
+          inside.position.set(mid.x, hall.min.y + 6, mid.z); far.position.y = top + 160;
           world.updateStill(far);
           shell = prefix + building.files.find(f => f.role === 'interior.glb').path;
           world.updateStill(cam);
@@ -75,6 +75,17 @@ registerTest(
           ok(cold > 0 && cold < 1 && cold === cover(), 'still window coverage ' + [cold, cover()]);
           world.updateStill(cam);
           world.attachAtmosphere(renderer, cam);
+          world.updateStill(inside); world.render(inside);
+          const target = world.postStats!.exposureEv;
+          world.updateStill(far); world.update(1/30, inside);
+          ok(world.render(inside, { cameraCut: true }) && !world.stats().readyForView, 'cut while loading');
+          const outdoor = world.postStats!.exposureEv;
+          await world.streamAround(inside);
+          world.update(1/30, inside); world.render(inside);
+          ok(world.stats().readyForView && world.postStats!.exposureEv === target, 'first ready exposure');
+          world.update(1/30, cam); world.render(cam);
+          const moving = world.postStats!.exposureEv;
+          ok(outdoor < moving && moving < target, 'ordinary exposure adapts ' + [outdoor, moving, target]);
           world.setWeather('rain');
           world.update(10, cam);
           const u = ((world.weather!.group.getObjectByName('ashfoxWorldWeather_precip') as THREE.Mesh).material as THREE.ShaderMaterial).uniforms;

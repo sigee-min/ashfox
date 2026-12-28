@@ -225,6 +225,7 @@ class RegionalWorld {
   private renderer: THREE.WebGLRenderer;
   private post?: AshfoxPostGraph;
   private frameDelta = 0;
+  private pendingExposureCut = false;
   private slowFrames = 0;
   private effectWeight = 1;
   private readonly previousView = new THREE.Matrix4();
@@ -1436,7 +1437,11 @@ class RegionalWorld {
     const env = this.atmosphere?.getWaterEnv();
     const meta = root.userData.worldMeta as Pick<RegionalScene, 'atmosphere'>;
     const post = this.ensurePost();
-    if (options?.cameraCut) this.lighting.rooms.resetExposure();
+    if (options?.cameraCut) this.pendingExposureCut = true;
+    if (this.pendingExposureCut && this.interiors.readyForView) {
+      this.lighting.rooms.resetExposure();
+      this.pendingExposureCut = false;
+    }
     this.adaptPost(camera, Boolean(options?.cameraCut));
     const effectWeight = THREE.MathUtils.smoothstep(this.effectWeight, 0, 1);
     post.render(this.options.scene, camera, {
