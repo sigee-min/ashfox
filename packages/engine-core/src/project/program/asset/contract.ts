@@ -5,7 +5,7 @@ import type { AssetTraits } from '../syntax/schemas';
 import type { TypedDesign } from '../syntax/schemas';
 import type { ChartBody, ProgramExpr, ProgramProperty, SourceTexture } from '../syntax/contract';
 import type { SourceSpan } from '../../source/contract';
-import type { AssetQualityProfile } from '../../../model/compiled';
+import type { AssetQualityProfile, RiggedProfile } from '../../../model/compiled';
 import type { HitZoneShape } from '../../../model/hitzone';
 import type { RawDeclaredOutput } from '../../directory/declarations';
 import type { LookBlockSpec } from '../../directory/lookDecl';
@@ -287,6 +287,7 @@ export interface AssetSettingsDecl {
   readonly density: ProgramExpr | null;
   readonly forward: 'north' | 'south' | 'east' | 'west' | null;
   readonly profile: AssetQualityProfile | null;
+  readonly budgetProfile?: RiggedProfile;
   readonly crowd?: ProgramExpr | null;
   readonly crowdFps?: ProgramExpr | null;
   readonly span: SourceSpan;

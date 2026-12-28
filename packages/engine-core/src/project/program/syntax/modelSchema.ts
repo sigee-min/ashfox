@@ -1,3 +1,4 @@
+import { RIGGED_PROFILES } from '../../../model/compiled';
 import {
   SOCKET_ROLES,
   JOINT_ROLES,
@@ -144,6 +145,7 @@ export const modelSchemas = deepFreeze({
   settings: schema('settings', {
     ...expressions('density', 'crowd', 'crowd_fps'),
     forward: choices(compass, 'invalid-forward', false),
+    budget_profile: choices(RIGGED_PROFILES, 'invalid-budget-profile'),
     profile: choices(['creature', 'prop', 'block'], 'invalid-profile'),
   }),
   hitzone: schema('hitzone', {

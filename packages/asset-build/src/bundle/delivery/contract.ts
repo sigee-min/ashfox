@@ -5,7 +5,8 @@ import {
   type AshfoxSettingsOverride,
   type ExportBundle,
   type DeliveryTargetOptions,
-  type GlbPerformanceKind,
+  type GlbPerformanceBudget,
+  type GlbPerformanceReport,
   type GlbPerformanceMetrics,
   type HooksDocument,
   type NonWorldExportProduct,
@@ -68,30 +69,22 @@ export interface ProductDeliveryStrategy<TProduct extends DeliveryProductBase> {
     product: TProduct,
     performance?: GlbPerformanceMetrics,
   ) => MetadataByKind[TProduct['kind']];
-  readonly performanceKind?: (product: TProduct) => GlbPerformanceKind | undefined;
+  readonly performanceBudget?: (product: TProduct) => GlbPerformanceBudget | undefined;
 }
 
-interface GlbBudgetResult {
-  readonly metrics?: GlbPerformanceMetrics;
-  readonly warnings: readonly FailureDiagnostic[];
-}
-
-/**
- * Strict performance budget gate for delivered GLB targets: every GLB target
- * runs the canonical optimized pipeline and fails the build when over budget.
- */
+/** Inspect the same encoded artifact for source checks and delivery. */
 export const evaluateGlbBudget = (
-  target: Pick<DeliveryTarget, 'name' | 'format'>,
-  perfKind: GlbPerformanceKind | undefined,
+  name: string,
+  budget: GlbPerformanceBudget,
   files: readonly Artifact[],
-  _sourcePath?: string,
-): GlbBudgetResult => {
-  if (!perfKind || target.format !== 'glb') return { warnings: [] };
+  mode: 'check' | 'build',
+): GlbPerformanceReport => {
   const glb = files.find((file) => file.path.endsWith('.glb'));
-  if (!glb) return { warnings: [] };
-  const report = evaluateGlbPerformance(glb.bytes, perfKind);
-  if (report.passed) return { metrics: report.metrics, warnings: [] };
-  const message = `GLB "${target.name}" exceeded ${perfKind} performance budget: ${report.violations.map((v) => v.message).join(' ')}`;
+  if (!glb) throw new BuildFailure('export.missing', 'GLB export produced no model binary', 1);
+  const report = evaluateGlbPerformance(glb.bytes, budget);
+  // Default source checks have always reported violations without enforcing delivery.
+  if (report.passed || (mode === 'check' && !('minJoints' in budget))) return report;
+  const message = `GLB "${name}" exceeded ${report.kind} performance budget: ${report.violations.map((v) => v.message).join(' ')}`;
   const fixes = report.violations.flatMap((v) => (v.suggestedFix ? [v.suggestedFix.hint] : []));
   throw new BuildFailure(
     'quality.gate',

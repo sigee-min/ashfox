@@ -28,6 +28,7 @@ import type {
   ProductKind,
   NonWorldCompiledProduct,
 } from '../bundle/delivery/contract';
+import { inspectModelPerformance } from '../bundle/delivery/model';
 import { assertSoundGate } from '../bundle/delivery/sound';
 import { failureMessage } from '../bundle/failure';
 import { collectOwnedTransfers } from './workerPool';
@@ -201,8 +202,12 @@ export const createWorker = <T extends WorkerTaskInput = EntryWorkerTaskInput>(
   builds: WorkerTaskInput extends T ? BuildHandlers : Partial<BuildHandlers>,
 ) => {
   if (!isMainThread) void waitForMeshoptEncoder();
-  const runCheckNonWorldTask = (task: Extract<WorkerTaskInput, { kind: 'check-entry' }>) =>
-    projectCheckReply(checkNonWorldSnapshot(task, task.settings).products[0]!);
+  const runCheckNonWorldTask = async (task: Extract<WorkerTaskInput, { kind: 'check-entry' }>) => {
+    const product = checkNonWorldSnapshot(task, task.settings).products[0]!;
+    if (product.kind === 'model' && product.model.riggedBudget)
+      await inspectModelPerformance(product, LINEAGE_PLACEHOLDER_KEY);
+    return projectCheckReply(product);
+  };
   const handlers = { ...builds, 'check-entry': runCheckNonWorldTask };
   const executeWorkerTask = async (task: T): Promise<Reply<T>> => {
     const kind = task?.kind;

@@ -85,18 +85,14 @@ const deliverWithStrategy = async <TProduct extends DeliveryProductBase>(
     product,
     context,
   );
-  const budget = evaluateGlbBudget(
-    target,
-    strategy.performanceKind?.(product),
-    files,
-    product.sourcePath,
-  );
+  const budget = target.format === 'glb' && strategy.performanceBudget?.(product);
+  const performance = budget && evaluateGlbBudget(target.name, budget, files, 'build').metrics;
   return {
     files,
     ...(lineageTemplate ? { lineageTemplate } : {}),
-    ...(budget.metrics ? { performance: budget.metrics } : {}),
+    ...(performance ? { performance } : {}),
     ...(diagnostics && diagnostics.length > 0 ? { diagnostics } : {}),
-    warnings: budget.warnings,
+    warnings: [],
   };
 };
 

@@ -95,12 +95,11 @@ const readConnect = (reader: AssetReader): AssetAssemblyConnect => {
 const readSettings = (reader: AssetReader): AssetSettingsDecl => {
   const start = reader.expectWord('settings', 'Expected settings.');
   const values = readProperties(reader, 'asset settings');
-  const { forward = null, profile = null } = readFields(
-    reader,
-    schemas.settings,
-    values,
-    start.span,
-  );
+  const {
+    forward = null,
+    profile = null,
+    budget_profile: budgetProfile,
+  } = readFields(reader, schemas.settings, values, start.span);
   const density = propertyValue(values, 'density') ?? null;
   const crowd = propertyValue(values, 'crowd') ?? null;
   const crowdFps = propertyValue(values, 'crowd_fps') ?? null;
@@ -109,6 +108,7 @@ const readSettings = (reader: AssetReader): AssetSettingsDecl => {
     density,
     forward,
     profile,
+    ...(budgetProfile && { budgetProfile }),
     ...(crowd !== null ? { crowd } : {}),
     ...(crowdFps !== null ? { crowdFps } : {}),
     span: join(start.span, reader.blockEnd()),

@@ -12,7 +12,7 @@ import type {
 import { deepFreeze, freeze } from '../../../immutable';
 import { cross3, dot3 } from '../../../math/vec3';
 import { isSignedAxisVector } from '../../../model';
-import type { AssetQualityProfile } from '../../../model/compiled';
+import type { AssetQualityProfile, RiggedProfile } from '../../../model/compiled';
 import type { HitZoneShape } from '../../../model/hitzone';
 import type { JointBinding, SocketRole } from '../../../model/joint';
 import type { MotionPurpose } from '../../../model/motion';
@@ -706,6 +706,7 @@ export type TypedAssetAssembly = Readonly<{
     density: AssetIntegerValue;
     forward: 'north' | 'south' | 'east' | 'west' | null;
     profile?: AssetQualityProfile | null;
+    readonly budgetProfile?: RiggedProfile;
     crowd?: boolean;
     crowdFps?: number;
   }>;
@@ -803,6 +804,7 @@ export type InstantiatedAssetIr = Readonly<{
     density: AssetNumberValue;
     forward: 'north' | 'south' | 'east' | 'west';
     profile?: AssetQualityProfile | null;
+    readonly budgetProfile?: RiggedProfile;
     crowd?: boolean;
     crowdFps?: number;
   }>;

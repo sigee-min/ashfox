@@ -3,7 +3,7 @@ import type { CompiledAnchor, HooksDocument } from '../../hooks/contract';
 import { buildHooksBoneContext, emptyHooksDocument } from '../../hooks/resolve';
 import { extractEulerDegrees, propagateHooksTransforms } from '../../hooks/transform';
 import { measureModelPhysics } from '../../model/collider';
-import type { CompiledModel } from '../../model/compiled';
+import { resolveModelBudget, type ModelBudget, type CompiledModel } from '../../model/compiled';
 import type { ModelDamageStateMeta } from '../../model/hitzone';
 import type { Vec3 } from '../../model/identity';
 import { rigSocketProps, type AssetAuthoringTelemetry } from '../../model/telemetry';
@@ -167,6 +167,7 @@ const modelProductBrand: unique symbol = Symbol('compiled-directory-model');
 export interface ModelCompileProduct {
   readonly [modelProductBrand]: true;
   readonly kind: 'model';
+  readonly budget: ModelBudget;
   readonly assetProfile: AssetProfile;
   readonly entry: WorkspaceEntrySelector;
   readonly sourcePath: string;
@@ -469,6 +470,7 @@ export const compileModels = (
     const product: ModelCompileProduct = Object.freeze({
       [modelProductBrand]: true as const,
       kind: 'model',
+      budget: resolveModelBudget(model),
       assetProfile: buildAssetProfile(
         assetProfileId(entry),
         traits,

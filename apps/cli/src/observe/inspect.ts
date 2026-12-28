@@ -1,46 +1,22 @@
 import { evaluateSoundQuality } from '@ashfox/audio-core';
-import { BuildFailure, openModelProject } from '@ashfox/asset-build';
+import { BuildFailure, inspectModelPerformance } from '@ashfox/asset-build';
 import {
   auditVfx,
   buildStructureGlbBytes,
-  compileProjectBundleResolved,
   computeModelColliders,
-  encodeCanonicalPng,
   evaluateAssetQuality,
   evaluateGlbPerformance,
-  modelPerformanceKind,
-  rasterizeTexture,
-  structurePerformanceKind,
+  structurePerformanceBudget,
 } from '@ashfox/engine-core';
 import type { Prepared } from './contract';
 
 /** Telemetry is measured on the real GLB; an export failure fails check instead of reporting 0. */
-const inspectModelPerformance = async (asset: Prepared) => {
+const inspectModel = async (asset: Prepared) => {
   if (asset.product?.kind !== 'model' || !asset.project) return undefined;
-  let bundle: Awaited<ReturnType<typeof compileProjectBundleResolved>>;
   try {
-    // LOD node names use the project id. Materialize the same canonical model
-    // identity as delivery, rather than the observation session's host id.
-    const opened = openModelProject(asset.product, asset.project.revision);
-    const doc = opened.project.document;
-    const textures = new Map(Object.values(doc?.textures ?? {}).map((t) => [t.source.key, t]));
-    bundle = await compileProjectBundleResolved(
-      opened.project,
-      { target: 'glb', modelPath: asset.product.model.name },
-      {
-        compiledModel: asset.product,
-        resolveBlob: async (ref) => {
-          const texture = textures.get(ref.key);
-          return texture
-            ? {
-                bytes: encodeCanonicalPng(rasterizeTexture(doc, texture)),
-                contentType: 'image/png',
-              }
-            : null;
-        },
-      },
-    );
+    return await inspectModelPerformance(asset.product, asset.project.revision);
   } catch (error) {
+    if (error instanceof BuildFailure && error.code === 'quality.gate') throw error;
     const detail = error instanceof Error ? error.message : String(error);
     throw new BuildFailure('observe.export', `GLB export failed: ${detail}`, 1, [
       {
@@ -51,11 +27,6 @@ const inspectModelPerformance = async (asset: Prepared) => {
       },
     ]);
   }
-  const glb = bundle.files.find((f) => f.kind === 'binary' && f.role === 'model');
-  if (!glb || glb.kind !== 'binary') {
-    throw new BuildFailure('observe.export', 'GLB export produced no model binary', 1);
-  }
-  return evaluateGlbPerformance(glb.data, modelPerformanceKind(asset.product.model.profile));
 };
 
 export const inspect = async (asset: Prepared): Promise<unknown> => {
@@ -69,7 +40,7 @@ export const inspect = async (asset: Prepared): Promise<unknown> => {
     const d = asset.document;
     let extra: Record<string, unknown> = {};
     if (asset.product?.kind === 'model') {
-      const perf = await inspectModelPerformance(asset);
+      const perf = await inspectModel(asset);
       const colliderCount =
         asset.product.hooks?.colliders?.colliders.length ??
         computeModelColliders(asset.product.model, asset.product.telemetry).colliders.length;
@@ -94,7 +65,7 @@ export const inspect = async (asset: Prepared): Promise<unknown> => {
       const s = asset.product.structure;
       const perf = evaluateGlbPerformance(
         buildStructureGlbBytes(s, { camera: asset.product.camera, look: asset.product.look }),
-        structurePerformanceKind(s.grid.auditProfile),
+        structurePerformanceBudget(s.grid.auditProfile),
       );
       const colliderCount = s.playableMeta.colliders.length;
       extra = {
