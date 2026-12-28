@@ -1,3 +1,5 @@
+import { worldContent } from '../../../library/sdk/content/worldLife';
+import { parseGlb, decodePrimitive } from '../support/glb';
 import { GameplayView } from '../../../library/sdk/three/examples/gameplay/view';
 import { InputFocus } from '../../../library/sdk/three/examples/ux/focus';
 import { type GridFrame } from '../../../library/sdk/three/examples/ux/grid';
@@ -82,6 +84,7 @@ import {
   hosted,
   deliveryWorld,
   MAST_LAMPS,
+  placementsOf,
 } from '../support/regionaldelivery';
 
 /** What a regional world delivers, and how the runtime reads and streams it (#3720). */
@@ -1570,6 +1573,88 @@ const run = async (root: string): Promise<void> => {
     path === file ? crate.product.model : post,
   );
   const cache = regionalCache(createDiskCache(root, 'memory', { noCache: true }));
+  const arm = access.read(virtualLibraryLogicalPath('std/asset/street/arm_post'))!;
+  const directions = ['north', 'east', 'south', 'west'];
+  const posts = [...directions, 'modern_streetlight', 'wall_lantern'];
+  const lampFiles = Object.fromEntries(
+    posts.map((id) => [
+      'a/' + id + '.ashfox',
+      directions.includes(id)
+        ? arm.replace('forward = north;', 'forward = ' + id + ';')
+        : access.read(virtualLibraryLogicalPath('std/asset/street/' + id))!,
+    ]),
+  );
+  const pack = KIT.replace(
+    'export prop post = "./post.ashfox";',
+    posts.map((id) => `export prop ${id} = "./${id}.ashfox";`).join(' '),
+  );
+  const street = WORLD.replace(
+    /populate lamps [^}]+}/,
+    posts.map((id) => `populate ${id} { in = core; use = k.${id}; count = 32; }`).join(' '),
+  );
+  const town = compiler
+    .openRegionalWorld(
+      regionalSource({
+        'a/kit.ashfox': pack,
+        'a/w.ashfox': street,
+        'a/kiln.ashfox': access.read('a/kiln.ashfox')!.replace('./quay/', './'),
+        'a/quay.ashfox': access.read('a/quay/quay.ashfox')!,
+        ...lampFiles,
+      }),
+      worldContent(),
+    )
+    .layOut();
+  const { directory } = await publishRegional(
+    join(root, 'street'),
+    compiler.writeRegional({
+      ...world,
+      ...town,
+      archetypeOf: (id) =>
+        id === 'kit.hall'
+          ? world.archetypeOf(id)
+          : regionalModel(cache, town.objectOf(id).object, false),
+    }),
+  );
+  const { header: road, tiles: roadTiles } = spec.readRegionalIndex(
+    readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8'),
+  );
+  for (const id of posts) {
+    const kind = road.archetypes.find((k) => k.id === 'kit.' + id)!;
+    const { doc, bin } = parseGlb(
+      readFileSync(join(directory, kind.files.find((f) => f.role === 'exterior.glb')!.path)),
+    );
+    const node = doc.nodes.find((n) => n.mesh === 0)!;
+    const light = kind.lights![0]!;
+    const points = kind.targets![light.members[0]!.target]!.faces.flatMap(
+      ([, part, start, count]) => {
+        const { positions, indices } = decodePrimitive(doc, bin, node, part);
+        return Array.from(indices.slice(start, start + count), (i) =>
+          new THREE.Vector3().fromArray(positions, i * 3),
+        );
+      },
+    );
+    const head = new THREE.Box3().setFromPoints(points).getCenter(new THREE.Vector3());
+    const [x, , z] = node.translation!;
+    assert.deepEqual(kind.pivot, [x, z]);
+    const turns = new Set<number>();
+    for (const tile of roadTiles.values()) {
+      if (tile.level) continue;
+      for (const p of placementsOf(directory, tile)) {
+        if (road.archetypes[p.archetype] !== kind) continue;
+        turns.add(p.turn);
+        const place = (v: THREE.Vector3) =>
+          v
+            .applyAxisAngle(new THREE.Vector3(0, 1, 0), (p.turn * Math.PI) / 2)
+            .add(new THREE.Vector3(p.x, p.y / 2, p.z));
+        assert.ok(
+          place(head.clone().sub(new THREE.Vector3(x, 0, z))).distanceTo(
+            place(new THREE.Vector3(...light.position)),
+          ) < 0.01,
+        );
+      }
+    }
+    assert.equal(turns.size, 4, id);
+  }
   const archetypeOf = (id: string) =>
     id === 'kit.chest' ? regionalModel(cache, crate, false) : world.archetypeOf(id);
   // One module may hold records beside exports of files, with or without a body.

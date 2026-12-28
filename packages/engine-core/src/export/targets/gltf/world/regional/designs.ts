@@ -23,9 +23,8 @@ import {
   type FixtureCatalog,
 } from '../../../../../compiler/world/fixtureLights';
 import { indexLightEnclosures } from '../../../../../compiler/world/lightEnclosure';
-import { modelFrame, lightAnchorPoint } from '../../../../../compiler/assets/modelFrame';
 import type { RegionalInput, RegionalPlan } from '../../../../../compiler/world/regional';
-import { sourcesOf, type PlacedSource } from './context';
+import { regionalModelFrame, sourcesOf, type PlacedSource } from './context';
 
 type Point = readonly [number, number, number];
 
@@ -119,11 +118,9 @@ const modelDesign = (
   const scaled = ([x, y, z]: Point): Point => [x / blockMeters, y / blockMeters, z / blockMeters];
   const model = source.object;
   if ('voxels' in model) throw new Error('A fixture needs a model');
-  const frame = modelFrame(model);
-  const anchors = model.lightAnchors;
-  const sockets = anchors?.map((a) => lightAnchorPoint(model, a.position)) ?? frame.lightSockets;
-  const lights = modelLamps(fixtures, asset, sockets).map((lamp, at): RegionalLight => {
-    const id = anchors?.[at]?.id ?? frame.lightParts[at]?.[0] ?? `lamp${at}`;
+  const { lightSockets, lightParts } = regionalModelFrame(model);
+  const lights = modelLamps(fixtures, asset, lightSockets).map((lamp, at): RegionalLight => {
+    const id = model.lightAnchors?.[at]?.id ?? lightParts[at]?.[0] ?? `lamp${at}`;
     const shared = { id, sourceKind: 'poi' as const, when: 'night' as const };
     return {
       ...shared,

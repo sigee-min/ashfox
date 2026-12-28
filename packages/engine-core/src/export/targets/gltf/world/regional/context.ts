@@ -4,7 +4,7 @@
  */
 import type { StructureGrid } from '../../../../../compiler/structure/contract';
 import { closedHalves } from '../../../../../compiler/structure/mesh/occluder';
-import { modelFrame } from '../../../../../compiler/assets/modelFrame';
+import { lightAnchorPoint, modelFrame } from '../../../../../compiler/assets/modelFrame';
 import type { RegionalPlan } from '../../../../../compiler/world/regional';
 import type { ObjectSource, RegionalInput } from '../../../../../compiler/world/regional';
 import type { StructureShapeGrid } from '../../../../../compiler/world/regional';
@@ -14,6 +14,7 @@ import type { CompiledModel } from '../../../../../model/compiled';
 import type { WorldAtmosphereWire } from '../../../../../../../library/sdk/spec/lookWire';
 import { blockKind, createCellTable, LAMP_EXTENT_M } from './cells';
 import type { ArrayPixels } from './arrays';
+import { turned } from './columns';
 import { gridStacks } from './spans';
 import { shareSurfaces } from './surfaces';
 import { CELL_FLAG } from './types';
@@ -56,6 +57,24 @@ const pivotOf = (grid: StructureShapeGrid): readonly [number, number] => {
 /** Quarter turns from south, as placements count them; a model without a word looks north. */
 const FORWARD_TURNS = { south: 0, east: 1, north: 2, west: 3 } as const;
 
+/** The GLB keeps file axes. Undo the fixture frame's turn to south before placement. */
+export const regionalModelFrame = (model: Exclude<ObjectSource, StructureShapeGrid>) => {
+  const forward = FORWARD_TURNS[model.forward];
+  const filePoint = ([x, y, z]: readonly [number, number, number]) => {
+    const [u, v] = turned(x, z, forward);
+    return [u, y, v] as const;
+  };
+  const { bounds, lightSockets, lightParts } = modelFrame(model);
+  const sockets =
+    model.lightAnchors?.map(({ position }) => lightAnchorPoint(model, position)) ?? lightSockets;
+  return {
+    forward,
+    center: filePoint(bounds.center),
+    lightSockets: sockets.map(filePoint),
+    lightParts,
+  };
+};
+
 /** Centre of the bounds of every filled cell. */
 const middleOf = (grid: StructureShapeGrid): readonly [number, number] => {
   const [width, , depth] = grid.size;
@@ -80,8 +99,8 @@ const boxSolid = (model: CompiledModel, shading: Shading): Solid => {
   const { blockMeters, lamp } = shading;
   const { sizeX, sizeZ, heightTicks, crown } = measureObject(model, blockMeters);
   const [width, height, depth] = [sizeX + 2 * crown, Math.ceil(heightTicks / 2), sizeZ + 2 * crown];
-  const { bounds, lightSockets } = modelFrame(model);
-  const middle = [bounds.center[0] / blockMeters, bounds.center[2] / blockMeters] as const;
+  const { center, lightSockets, forward } = regionalModelFrame(model);
+  const middle = [center[0] / blockMeters, center[2] / blockMeters] as const;
   const pivot = [width / 2 + middle[0], depth / 2 + middle[1]] as const;
   const cell = (at: number, end: number) => Math.min(end - 1, Math.max(0, Math.floor(at)));
   const voxels = new Int32Array(width * height * depth).fill(1);
@@ -102,7 +121,7 @@ const boxSolid = (model: CompiledModel, shading: Shading): Solid => {
     closed: new Uint8Array(3 * ROWS),
     pivot,
     middle: pivot,
-    forward: FORWARD_TURNS[model.forward ?? 'north'],
+    forward,
     crown,
   };
 };
