@@ -301,33 +301,41 @@ impl AshfoxAnimationActor {
 // Native blends normalize contributors per property. Overlapping overrides and additive
 // samples instead compose in the compiled order, against the same original bind.
 fn sample_local(
-    clip: &AnimationClip,
+    samples: [Option<(&AnimationClip, f32, f32)>; 2],
     target: AnimationTargetId,
-    time: f32,
-    mut rest: Transform,
+    reference: Transform,
+    mut pose: Transform,
 ) -> Option<Transform> {
     use bevy::animation::{animated_field, animation_curves::AnimatableProperty};
     let scale = animated_field!(Transform::scale);
-    for curve in clip.curves_for_target(target)? {
-        let value = curve.0.sample_clamped(time);
-        if let Some(q) = value.downcast_ref::<Quat>() {
-            rest.rotation = *q;
-        } else if let Some(v) = value.downcast_ref::<Vec3>() {
-            if curve.0.evaluator_id() == scale.evaluator_id() {
-                rest.scale = *v;
-            } else {
-                rest.translation = *v;
+    let mut rotation: Option<(Quat, f32)> = None;
+    let mut sampled = false;
+    for (clip, time, weight) in samples.into_iter().flatten() {
+        let Some(curves) = clip.curves_for_target(target) else {
+            continue;
+        };
+        for curve in curves {
+            let value = curve.0.sample_clamped(time);
+            if let Some(q) = value.downcast_ref::<Quat>() {
+                rotation = Some(match rotation {
+                    None => (*q, weight),
+                    Some((prior, w)) => (prior.slerp(*q, weight / (w + weight)), w + weight),
+                });
+            } else if let Some(v) = value.downcast_ref::<Vec3>() {
+                if curve.0.evaluator_id() == scale.evaluator_id() {
+                    pose.scale += (*v - reference.scale) * weight;
+                } else {
+                    pose.translation += (*v - reference.translation) * weight;
+                }
             }
+            sampled = true;
         }
     }
-    Some(rest)
-}
-
-fn mix_local(t: &mut Transform, sample: Transform, reference: Transform, weight: f32) {
-    t.translation += (sample.translation - reference.translation) * weight;
-    t.scale += (sample.scale - reference.scale) * weight;
-    let delta = reference.rotation.inverse() * sample.rotation;
-    t.rotation = (t.rotation * Quat::IDENTITY.slerp(delta, weight)).normalize();
+    if let Some((rotation, weight)) = rotation {
+        let delta = reference.rotation.inverse() * rotation;
+        pose.rotation = (pose.rotation * Quat::IDENTITY.slerp(delta, weight)).normalize();
+    }
+    sampled.then_some(pose)
 }
 
 pub(super) fn compose_masks(
@@ -362,12 +370,10 @@ pub(super) fn compose_masks(
                     return None;
                 };
                 let anim = player.animation(index)?;
-                Some((clips.get(h)?, anim.seek_time(), anim.weight()))
+                (anim.weight() > 0.).then_some((clips.get(h)?, anim.seek_time(), anim.weight()))
             };
-            let incoming = sample(slot.active_node);
-            let outgoing = sample(slot.outgoing_node);
-            let weight = incoming.map_or(0., |v| v.2) + outgoing.map_or(0., |v| v.2);
-            if weight <= 0. {
+            let samples = [sample(slot.active_node), sample(slot.outgoing_node)];
+            if samples.iter().all(Option::is_none) {
                 continue;
             }
             for joint in &mask.joints {
@@ -385,19 +391,10 @@ pub(super) fn compose_masks(
                 } else {
                     *t
                 };
-                let read = |(clip, time, _)| sample_local(clip, bone.target, time, reference);
-                let Some(mut pose) = incoming.and_then(read).or_else(|| outgoing.and_then(read))
-                else {
-                    continue;
-                };
-                if let Some((clip, time, w)) = outgoing
-                    && let Some(out) = read((clip, time, w))
-                {
-                    let reference = pose;
-                    mix_local(&mut pose, out, reference, w / weight);
+                if let Some(pose) = sample_local(samples, bone.target, reference, *t) {
+                    saved.push((entity, *t));
+                    *t = pose;
                 }
-                saved.push((entity, *t));
-                mix_local(&mut t, pose, reference, weight);
             }
         }
     }
