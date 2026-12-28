@@ -66,7 +66,8 @@ function instantiate(bytes, arena) {
     deck: 6,
     demand: 3,
     tile: 9,
-    open: 9,
+    open: 8,
+    refused: 0,
     support: 4,
     begin: 0,
     occupant: 6,
@@ -135,7 +136,11 @@ function reproduce() {
 }
 
 // Replay the native example's placement, palette, edit sequence and exact quad words.
-function replay(bytes, [palette, ...steps]) {
+function replay(bytes, [palette, dense, ...steps]) {
+  replayBrick(bytes, palette, [], dense);
+  replayBrick(bytes, palette, steps);
+}
+function replayBrick(bytes, palette, steps, dense) {
   let quads,
     ready = false;
   const api = instantiate(bytes, {
@@ -156,15 +161,18 @@ function replay(bytes, [palette, ...steps]) {
   input(Buffer.from('wall'));
   for (const state of [1, 2])
     assert.equal(api.block(0, state, 1, 4, 255, 0, 0, 0, 0, 0, 0, 4), state);
-  const tile = Buffer.alloc(21 + 512 + 4096 * 2 + 2);
-  tile[21] = tile[21 + 512] = tile[tile.length - 2] = 1;
+  const tile = Buffer.alloc(21 + 512 + 4096 * 2 + 4);
+  tile[21] = tile[21 + 512] = tile[tile.length - 4] = 1;
+  tile[tile.length - 2] = 2;
+  if (dense) tile.set(dense[0], 21);
   tile[12] = 17;
   tile[20] = 1;
   input(tile);
   assert.equal(api.tile(0, 0, 0, 0, 2, 0, 0, 0, 0), 0);
   input(Buffer.from('wd'));
-  const result = api.open(1, 1, 1, 4096 * 12, 2, 4096, 0, 0, 0);
+  const result = api.open(1, 1, 1, 2, 4096, 0, 0, 0);
   assert(result > 0);
+  if (dense) assert.deepEqual(quads, dense[1].flat());
   for (const [seq, before, after, expected] of steps) {
     api.begin();
     assert.equal(api.change(0, 15, 15, 15, before, after * 2, 0), 0);

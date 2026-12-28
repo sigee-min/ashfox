@@ -578,7 +578,7 @@ async function openVoxelRegion(
     rows: VoxelBlockRow[] = [],
     bricks: VoxelBrick[] = [];
   const mapping = new Map<number, Uint16Array>();
-  const arena = new VoxelArena(mount, faces, generation.quads);
+  const arena = new VoxelArena(mount, faces);
   let owned: VoxelRuntime | VoxelArena = arena;
   try {
     const runtime = new VoxelRuntime(module, generation, arena);

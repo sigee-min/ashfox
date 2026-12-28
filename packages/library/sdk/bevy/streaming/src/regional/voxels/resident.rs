@@ -372,6 +372,7 @@ pub(crate) const BUDGET: Budget = Budget {
     resident: WORKING_BYTES / PAGE_BYTES,
     pages: 32,
     quads: 8192,
+    dense: 0,
     edits: 65536,
     steps: 1 << 20,
 };

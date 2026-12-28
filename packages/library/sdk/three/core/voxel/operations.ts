@@ -140,6 +140,7 @@ class VoxelOperations {
           : runtime.edit(r.revision, this.edit(input), bounds);
       if (!ok) {
         switch (runtime.failure) {
+          case -11:
           case -5:
             return { failure: 'capacity' };
           case -6:

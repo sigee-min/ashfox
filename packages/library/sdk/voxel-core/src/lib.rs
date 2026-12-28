@@ -51,6 +51,7 @@ pub enum Error {
     Unavailable,
     Obstructed,
     Cancelled,
+    BrickCapacity([i32; 3]),
 }
 
 #[derive(Clone)]
