@@ -3,7 +3,7 @@ import type { StudioOptions } from './observation/contract';
 import { LightProbeGrid } from 'three/examples/jsm/lighting/LightProbeGrid.js';
 import { LookPostOutput } from './lookPost';
 import { lampChromaticity } from '../../library/sdk/three/core/worldInteriorLighting';
-import { applyWorldLens } from '../../library/sdk/three/core/worldIntent';
+import { setWorldCamera } from '../../library/sdk/three/core/worldIntent';
 import type { ResolvedCamera } from '../../library/sdk/spec/camera';
 import {
   computeRenderedSceneBounds,
@@ -21,6 +21,7 @@ import { createRegionalPrograms } from '../../library/sdk/three/core/regionalPro
 import { getWorldSunVisibilityPass } from '../../library/sdk/three/core/sunVisibility';
 import {
   prepareStudioSky,
+  sceneExposure,
   studioSkyKeys,
   type AshfoxAerialUniforms,
 } from '../../../packages/library/sdk/three/core/worldAtmo';
@@ -335,7 +336,6 @@ const createEnclosedRig = (
   atmosphere: THREE.Object3D,
   sky: THREE.Mesh,
   quality: LookQualityTier,
-  look: ResolvedLook,
 ) => {
   if (!(sky.material instanceof THREE.ShaderMaterial)) throw new Error('Missing sky shader');
   const cloudEye: THREE.Vector3 = sky.material.uniforms.uCloudCamPos!.value;
@@ -455,14 +455,12 @@ const createEnclosedRig = (
       }
       subjects.set(root, subject);
     },
-    prepareFrame(view: THREE.PerspectiveCamera, fixed: boolean): boolean {
+    prepareFrame(view: THREE.PerspectiveCamera): void {
       const subject = subjects.get(scene.children.find((child) => subjects.has(child))!);
       const sun = atmosphere.getObjectByName('ashfoxWorldSunLight') as THREE.DirectionalLight;
       if (!subject) throw new Error('Enclosed rendering needs a prepared subject in the scene');
       const exposure = scene.userData.__ashfoxPreExposure;
       for (const light of subject.lights) light.intensity = candela.get(light)! * exposure;
-      const inside = subject.bounds.containsPoint(view.position);
-      const moonlit = !inside && look.anchorStage === 'night';
       fitSunShadow(sun, subject.bounds, LOOK_QUALITY_TIERS[quality].csmMapSize);
       paneSky = bindEnclosedSky(scene, subject, paneSky);
       // A build replay moves its cut; the occluders are baked again every four blocks of it.
@@ -470,7 +468,6 @@ const createEnclosedRig = (
       const key = `${exposure}/${plane ? Math.floor(plane.constant / 4) : ''}`;
       if (baked?.subject !== subject || baked.key !== key) bake(subject, key);
       addOverflow(subject, sun, view);
-      return inside || (moonlit && !fixed);
     },
     dispose(): void {
       discardProbes();
@@ -483,9 +480,6 @@ const createEnclosedRig = (
     },
   };
 };
-
-const hasFixedExposure = (camera?: ResolvedCamera) =>
-  camera?.preset === 'fixed_exposure' || Boolean(camera?.exposure.evCompensation);
 
 type StudioMount = StudioEnvironment & {
   enable(active: boolean): void;
@@ -514,10 +508,13 @@ export const createStudioEnvironment = (
   const ready = stagedStudios.get(scene);
   if (
     ready?.renderer === renderer &&
+    !options.enclosed &&
+    !options.exposureMode &&
     ready.look === options.look &&
     ready.quality === options.quality
   ) {
     stagedStudios.delete(scene);
+    ready.studio.setCamera(camera, options.resolvedCamera);
     ready.studio.enable(true);
     ready.studio.setBackdrop(options.backdrop);
     return ready.studio;
@@ -614,7 +611,7 @@ const mountStudio = (
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   camera: THREE.Camera,
-  { quality, look, backdrop, resolvedCamera, enclosed }: StudioOptions,
+  { quality, look, backdrop, resolvedCamera, enclosed, exposureMode }: StudioOptions,
   root = studioRoot(look, quality),
 ): StudioMount => {
   configureStudioRenderer(renderer);
@@ -649,24 +646,34 @@ const mountStudio = (
   };
   try {
     const setCamera: StudioEnvironment['setCamera'] = (view, intent) => {
-      resolvedCamera = intent;
-      if (intent) applyWorldLens(view, intent);
+      if (!intent) {
+        delete root.userData.worldMeta.cameraSpawn;
+        return;
+      }
+      // A preview can override the asset look after the camera was compiled.
+      const { exposureEv } = look;
+      const { evCompensation } = intent.exposure;
+      const exposure = { exposureEv, evCompensation, targetEv: exposureEv + evCompensation };
+      setWorldCamera(root, { ...intent, exposure }, view);
     };
     setCamera(camera, resolvedCamera);
     withSingleSun(() => atmosphere.attach(root, camera));
     atmosphere.setEnabled(true);
     setBackdrop(backdrop);
-    if (enclosed) rig = createEnclosedRig(renderer, scene, group, sky, quality, look);
+    if (enclosed) rig = createEnclosedRig(renderer, scene, group, sky, quality);
     const prepared = new WeakSet<THREE.Object3D>();
     const sun = getWorldSunVisibilityPass(scene);
     let receivers = false;
-    const exposure = () => resolvedCamera?.exposure.targetEv ?? look.exposureEv ?? 0;
-    const postOptions = (autoExposure?: boolean) => ({
-      exposureEv: exposure(),
-      autoExposure,
+    let screenEffects = Boolean(rig);
+    const postOptions = (dtSeconds = 0) => ({
+      exposureEv: sceneExposure(root),
+      exposureMode,
+      dtSeconds,
+      // Plain assets need only exposure and the graded composite.
+      effectWeight: Number(screenEffects),
       filmGrade: look.grade,
       transparent: !sky.visible && !scene.background,
-      cameraCut: true,
+      cameraCut: dtSeconds === 0,
       // SSR misses answer with a constant sky, and the G-buffer ignores clip planes.
       passes: { gtao: Boolean(rig) && !renderer.localClippingEnabled, ssr: false, taa: false },
     });
@@ -691,7 +698,9 @@ const mountStudio = (
         receivers ||= receivesSun;
         rig?.prepare(object);
         // Unlit effect layers take their look from the film grade, independent of scene lights.
-        if (rig || hasEffects) output ??= new LookPostOutput(renderer, scene, quality);
+        screenEffects ||= hasEffects;
+        if (look.preset !== 'inspection' || screenEffects)
+          output ??= new LookPostOutput(renderer, scene, quality);
         syncStudioSun(sun, enclosed, receivers, output, sky);
         prepared.add(object);
       },
@@ -699,18 +708,10 @@ const mountStudio = (
       render(view, delta = 0) {
         syncStudioSun(sun, enclosed, receivers, output, sky);
         withSingleSun(() => atmosphere.update(view, delta));
-        if (output) {
-          const camera = view as THREE.PerspectiveCamera;
-          const autoExposure = rig?.prepareFrame(camera, hasFixedExposure(resolvedCamera));
-          return output.render(camera, postOptions(autoExposure));
-        }
-        const prevExposure = renderer.toneMappingExposure;
-        renderer.toneMappingExposure = 2 ** exposure();
-        try {
-          renderer.render(scene, view);
-        } finally {
-          renderer.toneMappingExposure = prevExposure;
-        }
+        if (!output) return renderer.render(scene, view);
+        const camera = view as THREE.PerspectiveCamera;
+        rig?.prepareFrame(camera);
+        output.render(camera, postOptions(delta));
       },
       setBackdrop,
       rebake: () => {

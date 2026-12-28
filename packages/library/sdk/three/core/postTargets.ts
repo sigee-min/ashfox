@@ -78,9 +78,16 @@ export class PostTargetPool {
   private readonly owned: THREE.WebGLRenderTarget[] = [];
 
   release(): void {
-    if (this.taaHistoryB) this.taaHistoryB.depthTexture = null;
-    if (this.prevObjectId) this.prevObjectId.depthTexture = null;
-    for (let i = 0; i < this.owned.length; i += 1) this.owned[i]!.dispose();
+    // Either half of a shared pair can be the only target initialized by Three.
+    const depths = new Set<THREE.DepthTexture>();
+    for (const target of this.owned) {
+      if (target.depthTexture) {
+        depths.add(target.depthTexture);
+        target.depthTexture = null;
+      }
+      target.dispose();
+    }
+    for (const depth of depths) depth.dispose();
     this.owned.length = 0;
     this.lumaMips.length = 0;
     this.bloomDown.length = 0;

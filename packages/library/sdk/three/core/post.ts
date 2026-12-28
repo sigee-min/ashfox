@@ -402,21 +402,23 @@ export class AshfoxPostGraph {
       tierChanged: false,
       cameraCut: Boolean(options?.cameraCut),
       worldChanged,
-      invalidHistory: Boolean(options?.invalidHistory) || this.pipe.motionNeedsReset(),
+      invalidHistory: Boolean(options?.invalidHistory),
     });
     if (frameReset) {
       if (this.pipe.historyHasData || this.pipe.taaHistoryHasData || this.pipe.exposureHasData)
         this.historyResets += 1;
-      this.pipe.historyHasData = this.pipe.taaHistoryHasData = this.pipe.exposureHasData = false;
+    }
+    if (frameReset || !runScreenPasses || this.pipe.motionNeedsReset()) {
+      this.pipe.historyHasData = this.pipe.taaHistoryHasData = false;
       this.pipe.invalidateTemporal();
     }
-    if (!runScreenPasses || !(options?.passes?.ssr ?? DEFAULT_POST_PASS_FLAGS.ssr) || wetToDry)
+    if (!(options?.passes?.ssr ?? DEFAULT_POST_PASS_FLAGS.ssr) || wetToDry)
       this.pipe.historyHasData = false;
     if (!useTaa) this.pipe.taaHistoryHasData = false;
-    if (!useAutoExp) this.pipe.exposureHasData = false;
-    const ssrReset = frameReset || !this.pipe.historyHasData;
-    const taaReset = frameReset || !this.pipe.taaHistoryHasData;
-    const resetMotion = frameReset || (!this.pipe.historyHasData && !this.pipe.taaHistoryHasData);
+    if (frameReset || !useAutoExp) this.pipe.exposureHasData = false;
+    const ssrReset = !this.pipe.historyHasData;
+    const taaReset = !this.pipe.taaHistoryHasData;
+    const resetMotion = ssrReset && taaReset;
     return { frameReset, ssrReset, taaReset, resetMotion };
   }
 
@@ -534,7 +536,7 @@ export class AshfoxPostGraph {
         options,
       ),
     );
-    void this.prewarm(scene, camera, options).catch(() => undefined);
+    if (runScreenPasses) void this.prewarm(scene, camera, options).catch(() => undefined);
   }
 
   private renderWithState(
@@ -615,11 +617,6 @@ export class AshfoxPostGraph {
             precomputedSsrSwaps,
             hasWater,
           );
-          this.lastCamera = camera;
-          this.lastScene = scene;
-          this.lastWorldKey = options?.worldKey;
-          this.lastProducers = producers;
-          this.recordWetState(options);
         } else {
           const exposure = useAutoExp
             ? this.pipe.runAutoExposure(
@@ -646,6 +643,11 @@ export class AshfoxPostGraph {
             useAutoExp,
           );
         }
+        this.lastCamera = camera;
+        this.lastScene = scene;
+        this.lastWorldKey = options?.worldKey;
+        this.lastProducers = producers;
+        this.recordWetState(options);
       } catch (err) {
         this.pipe.onRenderFailed();
         this.historyResets += 1;
