@@ -73,7 +73,7 @@ export async function run() {
   const r8D = new Uint8Array(32), hfD = new Uint16Array(32); for (let i = 0; i < 32; i += 4) { r8D.set([2, 2, 2, 64], i); hfD.set([hv, hv, hv, ha], i); }
   const r8T = mkT(r8D, THREE.UnsignedByteType), hfT = mkT(hfD, THREE.HalfFloatType), noop = () => {};
   const giU = { uAshfoxGiPacked: { value: r8T as THREE.Texture | null }, uAshfoxGiAtlasSize: { value: new THREE.Vector2(4, 2) }, uAshfoxGiReady: { value: 1 }, uAshfoxGiRadianceDecode: { value: VOXEL_GI_MAX_RADIANCE }, uAshfoxGiGrid: { value: new THREE.Vector4(2, 0, 4, 1) }, uAshfoxGiOrigin: { value: new THREE.Vector4(-4, -4, -4, 1) }, uAshfoxGiInvWorld: { value: new THREE.Matrix4() }, uAshfoxGiBrickKeys: { value: Array.from({ length: 64 }, (_, i) => new THREE.Vector4(0, 0, 0, i ? -1 : 0)) } };
-  const pr = { ids: ['gi'], giUniforms: giU, isDisposed: () => false, setTier: noop, onInvalidate: noop, onChunkCommit: noop, onChunkUnload: noop, bindWaterMaterials: noop, trackWaterMaterials: noop, setSsrHandoff: noop, syncGi: noop, syncSun: noop, dispose: noop } as never;
+  const pr = { ids: ['gi'], giUniforms: giU, isDisposed: () => false, setTier: noop, onChunkCommit: noop, onChunkUnload: noop, bindWaterMaterials: noop, trackWaterMaterials: noop, syncGi: noop, syncSun: noop, dispose: noop } as never;
   const giCap = (t: THREE.Texture | null, ready: number, dec: number) => { giU.uAshfoxGiPacked.value = t; giU.uAshfoxGiReady.value = ready; giU.uAshfoxGiRadianceDecode.value = dec; graph.render(giSc, cam, { ...giOpts, producers: pr, cameraCut: true }); return px(44, 32); };
   const [giR8, giHf, giOff, giR8b] = [giCap(r8T, 1, VOXEL_GI_MAX_RADIANCE), giCap(hfT, 1, 1), giCap(null, 0, VOXEL_GI_MAX_RADIANCE), giCap(r8T, 1, VOXEL_GI_MAX_RADIANCE)];
   gErr('end');

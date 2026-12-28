@@ -32,12 +32,10 @@ uniform float uWaterCausticOctaves;
 uniform float uHasEnvMap;
 uniform sampler2D uEnvMap;
 uniform float uEnvMapValidity;
-uniform float uReflTemporalValid;
 uniform float uHasSceneDepth;
 uniform sampler2D uSceneColorMap;
 uniform sampler2D uSceneDepthMap;
 uniform float uHasExternalSsr;
-uniform sampler2D uSsrColorMap;
 uniform float uSsrWeight;
 uniform mat4 uSceneProjection;
 uniform mat4 uSceneProjectionInverse;
@@ -872,18 +870,10 @@ void main() {
   float ssrConf = 0.0;
   float hitT = 0.0;
   float ssrGain = clamp(uSsrWeight, 0.0, 1.0);
-  if (uHasExternalSsr > 0.5 && ssrGain > 0.001) {
-    if (uHasSceneDepth > 0.5) {
-      // Current-frame depth trace: validity comes strictly from screen hit confidence.
-      vec4 traced = traceWaterReflection(vWorldPos, R, screenUv, hitT);
-      ssrRgb = traced.rgb;
-      ssrConf = traced.a * ssrGain;
-    } else {
-      // External temporal SSR buffer: strictly gated by temporal validity (0 on cut/first frame).
-      vec4 ssrSample = texture2D(uSsrColorMap, screenUv);
-      ssrRgb = ssrSample.rgb;
-      ssrConf = smoothstep(0.015, 0.22, ssrSample.a) * clamp(uReflTemporalValid, 0.0, 1.0) * ssrGain;
-    }
+  if (uHasSceneDepth > 0.5 && uHasExternalSsr > 0.5 && ssrGain > 0.001) {
+    vec4 traced = traceWaterReflection(vWorldPos, R, screenUv, hitT);
+    ssrRgb = traced.rgb;
+    ssrConf = traced.a * ssrGain;
   }
   vec3 envMiss = vec3(0.0);
   if (below) {

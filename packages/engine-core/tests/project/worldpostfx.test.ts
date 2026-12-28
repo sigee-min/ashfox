@@ -199,9 +199,9 @@ export async function run(atmosphere) {
   dsOpaque.position.set(0, 0, 1); opaqueScene.add(dsOpaque);
   let dsBindCalls = 0; let dsUnbindCalls = 0;
   const dsProducers = {
-    ids: ['depthSurface'], giUniforms: {}, isDisposed: () => false, setTier() {}, onInvalidate() {},
+    ids: ['depthSurface'], giUniforms: {}, isDisposed: () => false, setTier() {},
     updateAtmosphere() {}, syncGi() {}, syncSun() {}, trackWaterMaterials() {},
-    consumeSsrHandoff: () => ({ texture: null, weight: 0 }), setSsrHandoff() {}, dispose() {},
+    dispose() {},
     depthSurface: {
       getStats: () => ({ width: 32, height: 24, allocations: 0, captures: 0, estimatedBytes: 0, disposed: false }),
       getTexture: () => null, getDepthTexture: () => null, ensureSize: () => false,
@@ -802,7 +802,7 @@ export async function run(atmosphere) {
     wCtrl2.dispose(); wCtrl.dispose(); wRt.dispose();
     // 3. Post prewarm identity (A->B, C->D pending, dedup, late hooks, reject retry, simulated loss, real restore & hot GL=0).
     const pg = new AshfoxPostGraph(renderer, 'high'), pgSc = new THREE.Scene().add(new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({ color: 0x444444 })));
-    const mkProd = (fn: () => Promise<void>) => ({ ids: ['sunVisibility'], giUniforms: { uAshfoxGiReady: { value: 0 }, uAshfoxGiPacked: { value: null } }, isDisposed: () => false, setTier() {}, onInvalidate() {}, updateAtmosphere() {}, syncGi() {}, syncSun() {}, trackWaterMaterials() {}, consumeSsrHandoff: () => ({ texture: null, weight: 0 }), setSsrHandoff() {}, dispose() {}, sunVisibility: { prewarm: fn, uniforms: { uAshfoxSunVisReady: { value: 0 }, uAshfoxSunVisDir: { value: new THREE.Vector4() }, uAshfoxShaftParams: { value: new THREE.Vector4() } } } });
+    const mkProd = (fn: () => Promise<void>) => ({ ids: ['sunVisibility'], giUniforms: { uAshfoxGiReady: { value: 0 }, uAshfoxGiPacked: { value: null } }, isDisposed: () => false, setTier() {}, updateAtmosphere() {}, syncGi() {}, syncSun() {}, trackWaterMaterials() {}, dispose() {}, sunVisibility: { prewarm: fn, uniforms: { uAshfoxSunVisReady: { value: 0 }, uAshfoxSunVisDir: { value: new THREE.Vector4() }, uAshfoxShaftParams: { value: new THREE.Vector4() } } } });
     const hits: string[] = []; let resC: (() => void) | undefined, resD: (() => void) | undefined, failOnce = true;
     const [pA, pB, pC, pD, pE] = [mkProd(async () => { hits.push('A'); }), mkProd(async () => { hits.push('B'); }), mkProd(() => new Promise<void>((res) => { hits.push('C'); resC = res; })), mkProd(() => new Promise<void>((res) => { hits.push('D'); resD = res; })), mkProd(async () => { hits.push('E'); if (failOnce) { failOnce = false; throw new Error('boom-E'); } })];
     await pg.prewarm(pgSc, cam, { producers: pA as never }); await pg.prewarm(pgSc, cam, { producers: pA as never });

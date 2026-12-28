@@ -558,7 +558,6 @@ export class PostPipeline {
     this.drawQuad(this.mats.ssr, writeHist);
     this.historyRead = 1 - this.historyRead;
     this.historyHasData = true;
-    producers?.setSsrHandoff(writeHist.texture, options?.effectWeight ?? 1);
     return 1;
   }
 
@@ -946,8 +945,6 @@ export class PostPipeline {
           this.targets.historyB!,
         );
       }
-    } else {
-      producers?.setSsrHandoff(null, 0);
     }
     const stripWater = hasWater && useSsr && debugView !== 'ssr' && debugView !== 'history';
     const ssrCompositeTex = stripWater ? this.stripWaterFromSsr(latestHist, scratchHist) : null;

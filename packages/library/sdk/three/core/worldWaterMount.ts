@@ -187,15 +187,6 @@ interface EnvMapSig {
   aerB: number;
 }
 
-interface CameraTemporalState {
-  readonly pos: THREE.Vector3;
-  readonly dir: THREE.Vector3;
-  readonly tmpPos: THREE.Vector3;
-  readonly tmpDir: THREE.Vector3;
-  hasPrev: boolean;
-  valid: number;
-}
-
 const createEnvMapSig = (): EnvMapSig => ({
   tex: null,
   invalidated: false,
@@ -285,59 +276,6 @@ const syncEnvMapValidity = (u: Record<string, THREE.IUniform>, sig: EnvMapSig): 
     Math.abs(aer.z - sig.aerB),
   );
   u.uEnvMapValidity.value = 1 - THREE.MathUtils.smoothstep(diff, 0.08, 0.48);
-};
-
-const createCameraTemporal = (): CameraTemporalState => ({
-  pos: new THREE.Vector3(),
-  dir: new THREE.Vector3(0, 0, -1),
-  tmpPos: new THREE.Vector3(),
-  tmpDir: new THREE.Vector3(),
-  hasPrev: false,
-  valid: 0,
-});
-
-const readCameraWorldPose = (
-  camera: THREE.Camera,
-  pos: THREE.Vector3,
-  dir: THREE.Vector3,
-): void => {
-  camera.updateWorldMatrix(true, false);
-  const e = camera.matrixWorld.elements;
-  pos.set(e[12]!, e[13]!, e[14]!);
-  dir.set(-e[8]!, -e[9]!, -e[10]!);
-  if (dir.lengthSq() > 0) dir.normalize();
-  else dir.set(0, 0, -1);
-};
-
-const stepCameraTemporal = (
-  state: CameraTemporalState,
-  camera: THREE.Camera | undefined,
-  forceCut: boolean,
-  advanceFrame: boolean,
-): number => {
-  if (!camera || forceCut) {
-    state.hasPrev = Boolean(camera);
-    if (camera) readCameraWorldPose(camera, state.pos, state.dir);
-    state.valid = 0;
-    return 0;
-  }
-  readCameraWorldPose(camera, state.tmpPos, state.tmpDir);
-  const cut =
-    !state.hasPrev ||
-    state.pos.distanceToSquared(state.tmpPos) > 36 ||
-    state.dir.dot(state.tmpDir) < 0.9;
-  if (cut) {
-    state.pos.copy(state.tmpPos);
-    state.dir.copy(state.tmpDir);
-    state.hasPrev = true;
-    state.valid = 0;
-    return 0;
-  }
-  if (!advanceFrame) return state.valid;
-  state.pos.copy(state.tmpPos);
-  state.dir.copy(state.tmpDir);
-  state.valid = Math.min(1, state.valid + 0.35);
-  return state.valid;
 };
 
 function syncWaterCloudUniforms(u: Record<string, THREE.IUniform>, env: WaterEnvUpdate): void {
@@ -469,10 +407,6 @@ function syncWaterEnvUniforms(
   syncEnvMapValidity(u, sig);
 }
 
-const setSurfaceTemporalValid = (surface: THREE.ShaderMaterial, valid: number): void => {
-  if (surface.uniforms.uReflTemporalValid) surface.uniforms.uReflTemporalValid.value = valid;
-};
-
 /** The one surface of the water: every mesh draws it, and its vertices name their bodies. */
 interface WaterEntry {
   readonly surface: THREE.ShaderMaterial;
@@ -507,7 +441,7 @@ const syncAttachCloud = (
   else if (cloudField.touched) applyCloudFieldUniforms(entry.surface.uniforms, cloudField);
 };
 
-const createWaterEnvState = (current: () => WaterEntry | undefined, cam: CameraTemporalState) => {
+const createWaterEnvState = (current: () => WaterEntry | undefined) => {
   const lastEnv: MutableWaterEnv = {};
   const cloudField = createCloudFieldBinding();
   let hasEnv = false;
@@ -521,14 +455,10 @@ const createWaterEnvState = (current: () => WaterEntry | undefined, cam: CameraT
     mergeWaterEnv(lastEnv, env);
     const fieldChanged = resolveCloudField(cloudField, env);
     hasEnv = true;
-    if (aerialChanged) cam.valid = 0;
     const entry = current();
     if (!entry) return;
     const { surface, envSig, aerial } = entry;
-    if (aerialChanged) {
-      setSurfaceTemporalValid(surface, 0);
-      if (envStale) envSig.invalidated = true;
-    }
+    if (aerialChanged && envStale) envSig.invalidated = true;
     syncWaterEnvUniforms(surface, env, envSig, aerial);
     if (fieldChanged) applyCloudFieldUniforms(surface.uniforms, cloudField);
   };
@@ -538,7 +468,6 @@ const createWaterEnvState = (current: () => WaterEntry | undefined, cam: CameraT
         entry.envSig.tex = lastEnv.envMap;
         entry.envSig.invalidated = true;
       }
-      setSurfaceTemporalValid(entry.surface, cam.valid);
       syncWaterEnvUniforms(entry.surface, hasEnv ? lastEnv : undefined, entry.envSig, entry.aerial);
       syncAttachCloud(lastEnv, cloudField, entry, readCloudEnv);
     },
@@ -599,29 +528,15 @@ const dressMesh = (mesh: THREE.Mesh, { surface, variants }: WaterEntry): THREE.S
   return variant;
 };
 
-const syncTemporal = (
-  entry: WaterEntry | undefined,
-  state: CameraTemporalState,
-  camera: THREE.Camera | undefined,
-  forceCut: boolean,
-  advanceFrame: boolean,
-): void => {
-  const valid = stepCameraTemporal(state, camera, forceCut, advanceFrame);
-  if (entry) setSurfaceTemporalValid(entry.surface, valid);
-};
-
 /** The surface the water meshes share, made when the first of them is drawn. */
-const createWaterSurface = (
-  opts: {
-    readonly bodies: readonly ResolvedWater[];
-    readonly worldFlowSpeed: number | undefined;
-    quality: LookQualityTier | undefined;
-  },
-  cam: CameraTemporalState,
-) => {
+const createWaterSurface = (opts: {
+  readonly bodies: readonly ResolvedWater[];
+  readonly worldFlowSpeed: number | undefined;
+  quality: LookQualityTier | undefined;
+}) => {
   let entry: WaterEntry | undefined;
   let { quality } = opts;
-  const envState = createWaterEnvState(() => entry, cam);
+  const envState = createWaterEnvState(() => entry);
   const { bodies, worldFlowSpeed } = opts;
   const ensure = (meshes: Set<THREE.Mesh>, cfg?: AshfoxExportedWaterConfig) => {
     if (!entry) {
@@ -720,7 +635,6 @@ export function createWaterSurfaceRegistry(opts: {
 }) {
   const meshes = new Set<THREE.Mesh>();
   const activeMats = new Set<THREE.ShaderMaterial>();
-  const camTemporal = createCameraTemporal();
   const underwater = createAshfoxUnderwaterController(undefined, opts.gridBounds);
   const time = new WorldFrameClock();
   const seaLevel = opts.seaLevel ?? 0;
@@ -728,10 +642,11 @@ export function createWaterSurfaceRegistry(opts: {
   let exportedCfg: AshfoxExportedWaterConfig | undefined;
   const bodies = opts.waterBodies ?? [];
   checkBodyCount(bodies);
-  const water = createWaterSurface(
-    { bodies, worldFlowSpeed: opts.worldFlowSpeed, quality: opts.quality },
-    camTemporal,
-  );
+  const water = createWaterSurface({
+    bodies,
+    worldFlowSpeed: opts.worldFlowSpeed,
+    quality: opts.quality,
+  });
 
   const adoptExportedConfig = (cfg: AshfoxExportedWaterConfig): void => {
     exportedCfg = cfg;
@@ -778,14 +693,7 @@ export function createWaterSurfaceRegistry(opts: {
     syncWetness: water.envState.syncWetness,
     syncEnv: water.envState.syncEnv,
     setSubterraneanFactor: water.setSubterraneanFactor,
-    updateUnderwater(
-      scene: THREE.Scene,
-      camera?: THREE.Camera,
-      writeTime = false,
-      forceCut = false,
-      advanceFrame = false,
-    ): number {
-      syncTemporal(water.current(), camTemporal, camera, forceCut, advanceFrame);
+    updateUnderwater(scene: THREE.Scene, camera?: THREE.Camera, writeTime = false): number {
       const uw = underwater.updateUnderwater(scene, camera, activeMats, clarityOf);
       if (camera) publishUnderwater(scene, uw, writeTime ? time.value : undefined);
       return uw;

@@ -127,17 +127,6 @@ export function applyWaterEnvMap(
   uniforms.uHasEnvMap!.value = isEquirect ? 1 : 0;
 }
 
-/** Zero-alloc setter for pre-resolved #3035 SSR handoff onto a water material. */
-export function applyWaterSsrHandoff(
-  uniforms: Record<string, THREE.IUniform>,
-  ssrTexture: THREE.Texture | null,
-  weight: number = DEPTH_SURFACE_NEUTRAL_DEFAULTS.ssrWeight,
-): void {
-  if (uniforms.uHasExternalSsr) uniforms.uHasExternalSsr.value = ssrTexture ? 1 : 0;
-  if (uniforms.uSsrColorMap) uniforms.uSsrColorMap.value = ssrTexture;
-  if (uniforms.uSsrWeight) uniforms.uSsrWeight.value = weight;
-}
-
 /** Writes the values of one body into its slot. */
 export function applyWaterUniformConfig(
   uniforms: Record<string, THREE.IUniform>,
@@ -289,7 +278,6 @@ export function createAshfoxWaterMaterial(
       uHasEnvMap: { value: 0 },
       uEnvMap: { value: null },
       uEnvMapValidity: { value: 1 },
-      uReflTemporalValid: { value: 1 },
       uHasSceneDepth: {
         value: DEPTH_SURFACE_NEUTRAL_DEFAULTS.hasSceneDepth ? 1 : 0,
       },
@@ -298,7 +286,6 @@ export function createAshfoxWaterMaterial(
       uHasExternalSsr: {
         value: DEPTH_SURFACE_NEUTRAL_DEFAULTS.hasExternalSsr ? 1 : 0,
       },
-      uSsrColorMap: { value: null },
       uSsrWeight: { value: DEPTH_SURFACE_NEUTRAL_DEFAULTS.ssrWeight },
       uSceneProjection: { value: new THREE.Matrix4() },
       uSceneProjectionInverse: { value: new THREE.Matrix4() },
