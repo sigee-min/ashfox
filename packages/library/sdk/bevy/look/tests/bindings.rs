@@ -222,6 +222,8 @@ fn masked_props_share_room_material_without_dressing_foliage() {
         alpha_mode: AlphaMode::Blend,
         ..default()
     });
+    let mut previous = None;
+    let mut usage = None;
     for (name, stage) in [("blue", Noon), ("clear", Night), ("clear", Dawn)] {
         let w = app.world_mut();
         let source = sub(r#""sunElevationDeg":8|"sunElevationDeg":5;"rain":0|"rain":0.8"#);
@@ -237,13 +239,17 @@ fn masked_props_share_room_material_without_dressing_foliage() {
                 AshfoxLookSceneRoot { key: k("room") },
             ))
             .id();
+        let mut image = Image::default();
+        image.texture_descriptor.label = Some("room generation");
+        let base = w.resource_mut::<Assets<Image>>().add(image);
         w.entity_mut(root)
             .insert(ashfox_bevy_look::layers::AshfoxLayerArrays {
-                base: default(),
+                base,
                 mr: default(),
                 normal: default(),
                 uv_scale: 1.,
                 glow_from: 1,
+                physical: default(),
                 surfaces: default(),
             });
         let plants = [(0., 0.4), (0.2, 0.), (0.2, 0.4)].map(|(amp, strength)| {
@@ -309,8 +315,26 @@ fn masked_props_share_room_material_without_dressing_foliage() {
                 .next()
                 .is_none()
         );
-        app.world_mut().despawn(root);
+        if let Some(old) = previous.replace(root) {
+            app.world_mut().despawn(old);
+        }
+        for _ in 0..4 {
+            app.update();
+        }
+        let w = app.world();
+        let bytes = w
+            .resource::<Assets<Image>>()
+            .iter()
+            .filter(|(_, image)| image.texture_descriptor.label == Some("room generation"))
+            .map(|(_, image)| image.data.as_ref().unwrap().len())
+            .sum::<usize>();
+        let held = (
+            w.resource::<AshfoxMaterialCache>().wet_material_count(),
+            bytes,
+        );
+        assert_eq!(held, *usage.get_or_insert(held));
     }
+    app.world_mut().despawn(previous.unwrap());
 }
 
 #[cfg(feature = "render")]

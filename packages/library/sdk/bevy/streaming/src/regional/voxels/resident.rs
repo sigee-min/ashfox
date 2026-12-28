@@ -68,6 +68,8 @@ pub(crate) struct Input {
     revision: RegionalRevision,
 }
 pub(crate) struct Linked<'a> {
+    #[cfg(feature = "render")]
+    pub textures: BTreeSet<(usize, u32)>,
     pub data: Generation<'a>,
     pub instances: Vec<(usize, Placement)>,
     pub owners: BTreeMap<u64, (TileKey, String, usize)>,
@@ -197,7 +199,27 @@ impl Input {
                 instances.push((section, *p));
             }
         }
+        // A draw brick can expose any palette face after an edit. Halo-only
+        // bricks and unplaced structure definitions own no texture slices.
+        #[cfg(feature = "render")]
+        let mut textures = BTreeSet::new();
+        #[cfg(feature = "render")]
+        for section in instances.iter().map(|(s, _)| *s).collect::<BTreeSet<_>>() {
+            for brick in data.sections[section].bricks.iter().filter(|b| b.draw) {
+                let page = usize::from(matches!(
+                    brick.lighting,
+                    super::core::Lighting::Structure { .. }
+                ));
+                for face in brick.palette.faces().iter().filter(|f| f.rule <= 1) {
+                    if let Some(id) = data.materials[face.material as usize].layer {
+                        textures.insert((page, u32::from(id)));
+                    }
+                }
+            }
+        }
         Ok(Linked {
+            #[cfg(feature = "render")]
+            textures,
             data,
             instances,
             owners,

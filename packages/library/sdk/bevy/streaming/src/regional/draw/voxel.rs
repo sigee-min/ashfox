@@ -521,6 +521,7 @@ impl Picture {
         base.base.perceptual_roughness = 1.;
         if let Some(tex) = &open.picture.arrays {
             let ext = &mut base.extension;
+            ext.physical = tex.physical;
             ext.layer_base = Some(tex.base.clone());
             ext.layer_mr = Some(tex.mr.clone());
             ext.layer_normal = Some(tex.normal.clone());
@@ -688,6 +689,9 @@ pub(super) fn sync(ecs: &mut Ecs) {
         let state = &mut *state;
         for open in state.open.iter_mut().chain(&mut state.next) {
             let Some(live) = &open.voxels else { continue };
+            if !open.picture.voxel_ready {
+                continue;
+            }
             let mut swapped = false;
             if let Some((cover, candidate)) = open.incoming.take() {
                 let revision = candidate.borrow_world().revision();
@@ -739,7 +743,10 @@ pub(super) fn sync(ecs: &mut Ecs) {
             }
             if open.picture.pages.is_none() {
                 match Picture::new(ecs, open, &live) {
-                    Ok(picture) => open.picture.pages = Some(picture),
+                    Ok(picture) => {
+                        open.picture.pages = Some(picture);
+                        swapped = true;
+                    }
                     Err(why) => {
                         open.failure = Some(format!("voxel pages: {why:?}"));
                         continue;

@@ -5,6 +5,7 @@ use ashfox_bevy_foundation::regional::TileKey;
 use bevy::asset::{AssetId, Handle, UntypedAssetId};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Local, Res, ResMut};
+use bevy::image::Image;
 use bevy::mesh::Mesh;
 use bevy::pbr::PreparedMaterial;
 use bevy::render::erased_render_asset::ErasedRenderAssets;
@@ -119,6 +120,13 @@ pub(super) const SLICE: usize = 256 << 10;
 
 enum Change {
     Layer(super::textures::Transfer),
+    Copy(
+        Handle<Image>,
+        u32,
+        Handle<Image>,
+        u32,
+        std::sync::Weak<std::sync::atomic::AtomicU8>,
+    ),
     Storage(Handle<ShaderBuffer>, u64, Vec<u8>, usize),
     Retire(Arc<AtomicBool>),
 }
@@ -126,6 +134,19 @@ enum Change {
 #[derive(Resource, Default)]
 pub(super) struct Changes(Mutex<Vec<Change>>);
 impl Changes {
+    pub fn copy(
+        &self,
+        old: Handle<Image>,
+        from: u32,
+        new: Handle<Image>,
+        to: u32,
+        left: std::sync::Weak<std::sync::atomic::AtomicU8>,
+    ) {
+        self.0
+            .lock()
+            .unwrap()
+            .push(Change::Copy(old, from, new, to, left));
+    }
     pub fn layer(&self, layer: super::textures::Transfer) {
         self.0.lock().unwrap().push(Change::Layer(layer));
     }
@@ -166,7 +187,7 @@ pub(super) fn extract(
     pending.presentation = state
         .open
         .as_ref()
-        .filter(|o| !o.announced && !o.picture.interiors.inside_pending)
+        .filter(|o| !o.announced && o.picture.voxel_ready && !o.picture.interiors.inside_pending)
         .filter(|o| o.stream.stats().ready_for_view)
         .map(|open| open.picture.presented.clone());
     pending.extracted = (!state.filling_spawn()).then(std::time::Instant::now);
@@ -176,6 +197,7 @@ pub(super) fn extract(
 pub(super) fn write(
     mut pending: ResMut<Pending>,
     queue: Res<RenderQueue>,
+    device: Res<bevy::render::renderer::RenderDevice>,
     buffers: Res<RenderAssets<GpuShaderBuffer>>,
     images: Res<RenderAssets<bevy::render::texture::GpuImage>>,
     mut allowance: Local<f64>,
@@ -184,6 +206,7 @@ pub(super) fn write(
         return;
     }
     let mut retiring = Vec::new();
+    let mut encoder = None;
     let mut delayed = false;
     let start = std::time::Instant::now();
     // Account for extraction and Bevy's first-use asset preparation before
@@ -196,6 +219,32 @@ pub(super) fn write(
     let exhausted = || until.is_some_and(|end| std::time::Instant::now() >= end);
     pending.transfers.retain_mut(|change| {
         match change {
+            Change::Copy(old, from, new, to, left) => {
+                let Some(left) = left.upgrade() else {
+                    return false;
+                };
+                let (Some(src), Some(dst)) = (images.get(old.id()), images.get(new.id())) else {
+                    return true;
+                };
+                let encoder = encoder
+                    .get_or_insert_with(|| device.create_command_encoder(&Default::default()));
+                for level in 0..src.texture.mip_level_count() {
+                    let mut a = src.texture.as_image_copy();
+                    let mut b = dst.texture.as_image_copy();
+                    a.mip_level = level;
+                    b.mip_level = level;
+                    a.origin.z = *from;
+                    b.origin.z = *to;
+                    let mut size = src
+                        .texture
+                        .size()
+                        .mip_level_size(level, src.texture.dimension())
+                        .physical_size(src.texture.format());
+                    size.depth_or_array_layers = 1;
+                    encoder.copy_texture_to_texture(a, b, size);
+                }
+                left.fetch_sub(1, Ordering::Release);
+            }
             Change::Layer(transfer) => {
                 return !transfer.write(&queue, images.get(transfer.handle.id()), exhausted);
             }
@@ -233,8 +282,8 @@ pub(super) fn write(
         false
     });
     // A storage-only retirement must submit the pending queue writes too.
-    if !retiring.is_empty() {
-        queue.submit([]);
+    if encoder.is_some() || !retiring.is_empty() {
+        queue.submit(encoder.map(|e| e.finish()));
     }
     if let Some(prepared) = pending.extracted {
         *allowance =

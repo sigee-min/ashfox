@@ -614,8 +614,49 @@ impl AshfoxMaterialCache {
         )
     }
 
-    fn release_materials_for_key(&mut self, key: &AssetKey, stats: &mut AshfoxLookRenderStats) {
+    /// Move existing scene materials to a newly bound array without replacing mesh handles.
+    pub fn rebind_array(&mut self, old: AssetId<Image>, new: AssetId<Image>) {
+        let mut moved = Vec::new();
+        self.wet_materials.retain(|key, handle| {
+            if let MaterialCacheKey::Layered(world, look) = key
+                && look.array == old
+            {
+                let mut look = look.clone();
+                look.array = new;
+                moved.push((
+                    MaterialCacheKey::Layered(world.clone(), look),
+                    handle.clone(),
+                ));
+                return false;
+            }
+            true
+        });
+        self.wet_materials.extend(moved);
+    }
+
+    fn release_materials_for_key(
+        &mut self,
+        key: &AssetKey,
+        array: Option<AssetId<Image>>,
+        stats: &mut AshfoxLookRenderStats,
+    ) {
         let mut removed = 0;
+        self.wet_materials.retain(|sk, _| {
+            if sk.key() == key
+                && array.is_none_or(
+                    |id| matches!(sk,MaterialCacheKey::Layered(_,look) if look.array==id),
+                )
+            {
+                removed += 1;
+                false
+            } else {
+                true
+            }
+        });
+        if array.is_some() {
+            stats.materials_removed += removed;
+            return;
+        }
         self.materials.retain(|ck, entry| {
             if ck.key() == key {
                 self.owned_std_ids.remove(&entry.handle.id());
@@ -635,14 +676,6 @@ impl AshfoxMaterialCache {
         });
         self.glass_materials.retain(|gk, _| {
             if gk.key() == key {
-                removed += 1;
-                false
-            } else {
-                true
-            }
-        });
-        self.wet_materials.retain(|sk, _| {
-            if sk.key() == key {
                 removed += 1;
                 false
             } else {
@@ -1548,11 +1581,21 @@ fn take_last_key<C: Component>(
 fn on_look_root_removed(
     removed: On<Remove<AshfoxLookSceneRoot>>,
     roots: Query<(Entity, &AshfoxLookSceneRoot)>,
+    arrays: Query<&AshfoxLayerArrays>,
     mut cache: ResMut<AshfoxMaterialCache>,
     mut stats: ResMut<AshfoxLookRenderStats>,
 ) {
     if let Some(key) = take_last_key(removed.entity, &roots, |r| &r.key) {
-        cache.release_materials_for_key(&key, &mut stats);
+        cache.release_materials_for_key(&key, None, &mut stats);
+    } else if let Ok((_, root)) = roots.get(removed.entity)
+        && let Ok(array) = arrays.get(removed.entity)
+        && !roots.iter().any(|(id, other)| {
+            id != removed.entity
+                && other.key == root.key
+                && arrays.get(id).is_ok_and(|a| a.base == array.base)
+        })
+    {
+        cache.release_materials_for_key(&root.key, Some(array.base.id()), &mut stats);
     }
 }
 

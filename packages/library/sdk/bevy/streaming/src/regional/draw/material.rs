@@ -59,6 +59,8 @@ pub(crate) struct TerrainParams {
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
 /// The regional texture arrays and lighting shared by static and editable terrain.
 pub struct RegionalTerrain {
+    #[uniform(112)]
+    physical: ashfox_bevy_look::layers::LayerMap,
     #[uniform(100)]
     params: TerrainParams,
     #[texture(101, dimension = "2d_array")]
@@ -153,6 +155,7 @@ pub(crate) fn terrain_material(
             ..Default::default()
         },
         extension: RegionalTerrain {
+            physical: Default::default(),
             params: TerrainParams {
                 lamp: Vec4::ZERO,
                 tint: Vec4::new(0.0, 0.0, block_meters.recip() as f32, 0.0),
@@ -187,6 +190,76 @@ pub(crate) struct Surfaces<'w> {
     ground: Option<ResMut<'w, Assets<super::voxel_material::Ground>>>,
     shells: Option<ResMut<'w, Assets<super::voxel_material::Shell>>>,
     details: Option<ResMut<'w, Assets<super::trim::Detail>>>,
+}
+
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct Bindings<'w, 's> {
+    cache: Option<ResMut<'w, ashfox_bevy_look::render::AshfoxMaterialCache>>,
+    roots: bevy::prelude::Query<'w, 's, &'static mut ashfox_bevy_look::layers::AshfoxLayerArrays>,
+    wet: Option<ResMut<'w, Assets<ashfox_bevy_look::AshfoxWetMaterial>>>,
+    clusters: ResMut<'w, Assets<super::clusters::ClusterMaterial>>,
+    ground: ResMut<'w, Assets<super::voxel_material::Ground>>,
+    shells: ResMut<'w, Assets<super::voxel_material::Shell>>,
+    details: ResMut<'w, Assets<super::trim::Detail>>,
+}
+
+impl Bindings<'_, '_> {
+    pub fn publish(
+        &mut self,
+        terrain: &mut Assets<RegionalTerrainMaterial>,
+        old: &Handle<Image>,
+        binding: &super::textures::Binding,
+    ) {
+        // Assets::iter_mut queues a material rebuild even for an unrelated array.
+        fn update<M: Asset>(
+            assets: &mut Assets<M>,
+            matches: impl Fn(&M) -> bool,
+            bind: impl Fn(&mut M),
+        ) {
+            let ids: Vec<_> = assets
+                .iter()
+                .filter_map(|(id, m)| matches(m).then_some(id))
+                .collect();
+            for id in ids {
+                bind(&mut assets.get_mut(id).unwrap());
+            }
+        }
+        let ground = |m: &mut RegionalTerrain| {
+            [m.base, m.mr, m.normal] = binding.handles.clone();
+            m.physical = binding.physical;
+        };
+        let uses =
+            |m: &ashfox_bevy_look::AshfoxWetMaterial| m.extension.layer_base.as_ref() == Some(old);
+        let wet = |m: &mut ashfox_bevy_look::AshfoxWetMaterial| {
+            let e = &mut m.extension;
+            [e.layer_base, e.layer_mr, e.layer_normal] = binding.handles.clone().map(Some);
+            e.physical = binding.physical;
+        };
+        update(
+            terrain,
+            |m| m.extension.base == *old,
+            |m| ground(&mut m.extension),
+        );
+        update(
+            &mut self.ground,
+            |m| m.base.extension.base == *old,
+            |m| ground(&mut m.base.extension),
+        );
+        update(&mut self.clusters, |m| uses(&m.base), |m| wet(&mut m.base));
+        update(&mut self.shells, |m| uses(&m.base), |m| wet(&mut m.base));
+        update(&mut self.details, |m| uses(&m.base), |m| wet(&mut m.base));
+        if let Some(materials) = &mut self.wet {
+            update(materials, uses, wet);
+        }
+        for mut root in &mut self.roots {
+            if root.base == *old {
+                binding.bind(&mut root);
+            }
+        }
+        if let Some(cache) = &mut self.cache {
+            cache.rebind_array(old.id(), binding.handles[0].id());
+        }
+    }
 }
 
 /// Carries the look plan and the weather into the two materials.

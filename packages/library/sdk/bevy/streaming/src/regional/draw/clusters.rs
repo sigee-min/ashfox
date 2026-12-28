@@ -147,6 +147,7 @@ fn material(
         ..default()
     };
     let extension = AshfoxWetExtension {
+        physical: arrays.physical,
         layer_base: Some(arrays.base.clone()),
         layer_mr: Some(arrays.mr.clone()),
         layer_normal: Some(arrays.normal.clone()),
