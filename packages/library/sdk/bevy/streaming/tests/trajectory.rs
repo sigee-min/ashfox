@@ -1,5 +1,6 @@
 //! Regional streaming contracts and native playback against a CLI export.
 
+use ashfox_bevy_streaming::regional::*;
 use bevy::asset::io::{AssetSourceBuilder, AssetSourceId, memory::*};
 use bevy::asset::{AssetApp, AssetPlugin, AssetServer};
 use bevy::ecs::{observer::On, resource::Resource, system::ResMut};
@@ -14,10 +15,19 @@ fn rs<T: Resource>(a: &App) -> &T {
 fn tick(a: &mut App, n: usize) {
     (0..n).for_each(|_| (a.update(), std::thread::yield_now()).1);
 }
+fn until(a: &mut App, done: &dyn Fn(&App) -> bool) {
+    for _ in 0..2000 {
+        tick(a, 1);
+        if done(a) {
+            return;
+        }
+    }
+    let error = rs::<AshfoxRegionalState>(a).error();
+    panic!("the world did not settle: {error:?}");
+}
 #[test]
 fn regional_vectors_take_memory_in_one_order() {
     use ashfox_bevy_foundation::regional::{REGIONAL_INDEX_FORMAT, TileKey, read_regional_index};
-    use ashfox_bevy_streaming::regional::{RegionalBudget, RegionalStream};
     let vectors: serde_json::Value =
         serde_json::from_str(include_str!("../../../spec/regionalVectors.json")).unwrap();
     // Shared AFXD cut. The application owns the lever and fixed-step clock.
@@ -299,11 +309,13 @@ fn regional_vectors_take_memory_in_one_order() {
                 assert!(stream.stats().settled);
                 at[0] += i64::from(reach) * 10;
             }
-            if required {
-                assert!(
-                    step.show.is_empty(),
-                    "a failed required child exposed its parent"
-                );
+            if stream.shown().next().is_some() {
+                assert!(!required, "a failed required child exposed its parent");
+                for x in 0..2 {
+                    let root = TileKey::new(1, x, 0);
+                    let full = root.children(15).all(|k| stream.is_shown(k));
+                    assert!(stream.is_shown(root) || full);
+                }
             }
             if rooms {
                 // One room before refinement and another after three children have uploaded.
@@ -366,7 +378,6 @@ fn regional_vectors_take_memory_in_one_order() {
         }
     }
     // The same index published, without the finest ground, so those tiles fail.
-    use ashfox_bevy_streaming::regional::*;
     let (dir, scene) = (Dir::default(), sha256_hex(b"{}"));
     let body = r#"{"boxes":[],"solids":[],"ports":[],"sockets":[],"frames":{}}"#;
     let pack = format!("x{body}");
@@ -413,15 +424,6 @@ fn regional_vectors_take_memory_in_one_order() {
     a.insert_resource(world.clone());
     let regional = rs::<AshfoxRegionalState>;
     let revision = |a: &App| regional(a).index().map(|i| i.header.revision.clone());
-    let until = |a: &mut App, done: &dyn Fn(&App) -> bool| {
-        for _ in 0..2000 {
-            tick(a, 1);
-            if done(a) {
-                return;
-            }
-        }
-        panic!("the world did not settle: {:?}", regional(a).error());
-    };
     let expect_failure = |a: &mut App, reason: &str| {
         until(a, &|a| regional(a).error().is_some());
         let error = regional(a).error().unwrap();
@@ -594,13 +596,10 @@ fn regional_vectors_take_memory_in_one_order() {
 }
 
 #[cfg(feature = "render")]
-#[test]
-#[ignore = "requires a GPU and ASHFOX_REAL_EXPORT_DIR with two scale clips, one clustered clip and one static prop near the origin"]
-fn outdoor_placements_play_once() {
+fn render_world(a: &mut App) -> bevy::prelude::Entity {
     use ashfox_bevy_look::{AshfoxLookPlugin, render::AshfoxLookCamera};
-    use ashfox_bevy_streaming::regional::*;
-    use bevy::{animation::AnimatedBy, prelude::*};
-    let mut a = App::new();
+    use bevy::prelude::*;
+
     let assets = AssetPlugin {
         file_path: std::env::var("ASHFOX_REAL_EXPORT_DIR").unwrap(),
         ..default()
@@ -609,9 +608,9 @@ fn outdoor_placements_play_once() {
     a.add_plugins((plugins, AshfoxLookPlugin::new(), AshfoxRegionalPlugin));
     a.finish();
     a.cleanup();
-    let key = rs::<AshfoxRegionalLook>(&a).key.clone();
+    let key = rs::<AshfoxRegionalLook>(a).key.clone();
     let camera = AshfoxLookCamera { key: key.clone() };
-    a.world_mut().spawn((Fo, camera, Transform::default()));
+    let eye = a.world_mut().spawn((Fo, camera, Transform::default())).id();
     a.world_mut().resource_mut::<NextState<_>>().set(Ph::Active);
     a.insert_resource(AshfoxRegionalWorld {
         key,
@@ -620,14 +619,112 @@ fn outdoor_placements_play_once() {
     });
     let step = std::time::Duration::from_millis(50);
     a.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(step));
-    for _ in 0..1000 {
-        tick(&mut a, 1);
-        let state = rs::<AshfoxRegionalState>(&a);
-        let tiles = state.index().map(|i| i.tiles.len());
-        if state.stats().is_some_and(|s| Some(s.ready) == tiles) {
-            break;
+    eye
+}
+
+#[cfg(feature = "render")]
+#[test]
+#[ignore = "requires a GPU and ASHFOX_REAL_EXPORT_DIR with the fantasy_harbor regional export"]
+fn harbor_cover() {
+    use ashfox_bevy_foundation::regional::TileKey;
+    use bevy::asset::io::{AssetReader, PathStream, Reader};
+    use bevy::asset::io::{AssetReaderError as Error, file::FileAssetReader};
+    use bevy::{camera::RenderTarget, prelude::*};
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    static STEP: AtomicUsize = AtomicUsize::new(0);
+    static SHELL: AtomicUsize = AtomicUsize::new(0);
+    struct Delay(FileAssetReader);
+    impl AssetReader for Delay {
+        async fn read<'a>(&'a self, p: &'a Path) -> Result<impl Reader + 'a, Error> {
+            let gates = ["1_0_-2.pack", "1_-2_0.pack", "4_1_-2.pack"];
+            for (i, file) in gates.iter().enumerate() {
+                while p.ends_with(file) && STEP.load(Relaxed) <= i {
+                    bevy::tasks::futures_lite::future::yield_now().await;
+                }
+            }
+            if p.ends_with("28_interior.glb") {
+                SHELL.fetch_add(1, Relaxed);
+                return Err(Error::NotFound(p.into()));
+            }
+            self.0.read(p.strip_prefix("next").unwrap_or(p)).await
+        }
+        async fn read_meta<'a>(&'a self, p: &'a Path) -> Result<impl Reader + 'a, Error> {
+            self.0.read_meta(p).await
+        }
+        async fn read_directory<'a>(&'a self, p: &'a Path) -> Result<Box<PathStream>, Error> {
+            self.0.read_directory(p).await
+        }
+        async fn is_directory<'a>(&'a self, p: &'a Path) -> Result<bool, Error> {
+            self.0.is_directory(p).await
         }
     }
+    let mut a = App::new();
+    let dir = std::env::var("ASHFOX_REAL_EXPORT_DIR").unwrap();
+    let source = move || Box::new(Delay(FileAssetReader::new(&dir))) as _;
+    a.register_asset_source(AssetSourceId::Default, AssetSourceBuilder::new(source));
+    let eye = render_world(&mut a);
+    let size = UVec2::new(320, 200);
+    let target = RenderTarget::None { size };
+    a.world_mut()
+        .entity_mut(eye)
+        .insert((Camera3d::default(), target));
+    let state = rs::<AshfoxRegionalState>;
+    let move_to = |a: &mut App, at: Vec3, dir: Vec3| {
+        let pose = Transform::from_translation(at).looking_to(dir, Vec3::Y);
+        let pos = (GridCell::default(), CellLocalOffset(at.as_dvec3()));
+        a.world_mut().entity_mut(eye).insert((pos, pose));
+    };
+    let dock = Vec3::new(18., 10., 80.);
+    let ready = |a: &App| state(a).stats().is_some_and(|s| s.ready_for_view);
+    move_to(&mut a, dock, Vec3::Z);
+    until(&mut a, &ready);
+    for (i, at, dir, x, z) in [
+        (1, dock, Vec3::NEG_Z, 0, -2),
+        (2, Vec3::new(300., 10., 15.), Vec3::NEG_X, -2, 0),
+    ] {
+        move_to(&mut a, at, dir);
+        let key = TileKey::new(1, x, z);
+        until(&mut a, &|a| {
+            let shown = state(a).shown_tiles();
+            assert!(!ready(a) && !shown.contains(&key));
+            shown.iter().any(|k| k.parent() == key.parent())
+        });
+        STEP.store(i, Relaxed);
+        until(&mut a, &ready);
+        assert!(state(&a).shown_tiles().contains(&key));
+        assert!(state(&a).stats().unwrap().loading > 0);
+    }
+    STEP.store(3, Relaxed);
+    let near = Vec3::new(-33., 10., -42.);
+    for (at, reads) in [(near, 1), (dock, 1), (near, 2)] {
+        move_to(&mut a, at, Vec3::NEG_X);
+        tick(&mut a, 2);
+        until(&mut a, &|a| state(a).stats().unwrap().settled);
+        assert_eq!(state(&a).stats().unwrap().failed > 0, at == near);
+        assert_eq!(SHELL.load(Relaxed), reads);
+    }
+    let base = state(&a).revision().unwrap().clone();
+    a.world_mut().resource_mut::<AshfoxRegionalWorld>().current = "next/current.json".into();
+    until(&mut a, &|a| state(a).error().is_some());
+    assert_eq!(state(&a).revision(), Some(&base));
+    assert!(state(&a).error().unwrap().contains("interior"));
+    move_to(&mut a, Vec3::new(-40.5, 9.2, -42.), Vec3::Z);
+    tick(&mut a, 3);
+    assert!(!ready(&a));
+}
+
+#[cfg(feature = "render")]
+#[test]
+#[ignore = "requires a GPU and ASHFOX_REAL_EXPORT_DIR with two scale clips, one clustered clip and one static prop near the origin"]
+fn outdoor_placements_play_once() {
+    use bevy::{animation::AnimatedBy, prelude::*};
+    let mut a = App::new();
+    render_world(&mut a);
+    until(&mut a, &|a| {
+        let state = rs::<AshfoxRegionalState>(a);
+        let tiles = state.index().map(|i| i.tiles.len());
+        state.stats().is_some_and(|s| Some(s.ready) == tiles)
+    });
     tick(&mut a, 2);
     let poses = |a: &mut App| {
         let mut players = a.world_mut().query::<(Entity, &AnimationPlayer)>();
