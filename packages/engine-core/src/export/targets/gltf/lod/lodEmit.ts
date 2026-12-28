@@ -574,11 +574,13 @@ export const attachModelLods = (
       document: { ...compiled.document, nodes: compiled.document.nodes.map((n) => ({ ...n })) },
     };
   }
+  const l2 = sourceDocument.states ? undefined : buildModelLod2Mesh(sourceDocument);
+  // More isolated islands than the budget can represent. Keep the original geometry.
+  if (!sourceDocument.states && !l2) return compiled;
   const st = initLodState(compiled, options);
   const baseById = new Map<string, number>();
   st.nodes.forEach((n, i) => n.extras?.ashfoxId && baseById.set(n.extras.ashfoxId, i));
   const l1Meshes = appendLod1Model(sourceDocument, st, baseById, compiled.atlasMeta);
-  const l2 = sourceDocument.states ? undefined : buildModelLod2Mesh(sourceDocument);
   const l1Idx =
     l1Meshes.length <= 1
       ? st.nodes.push({ ...(l1Meshes[0] ?? {}), name: `${sourceDocument.id}_LOD1` }) - 1
