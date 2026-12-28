@@ -174,6 +174,7 @@ const checkManifestCase = async ({
         assert.equal(impactReads, 1);
         const hit = impactEventFixture({ speed: 4 });
         runtime.impacts.advance(10, 120, true);
+        assert.equal(runtime.playImpact({ ...hit, attachment: 'root' }).status, 'unavailable');
         const once = runtime.playImpact(hit);
         assert.equal(once.status, 'wait');
         assert.equal(runtime.playImpact(hit).status, 'duplicate');
@@ -185,8 +186,24 @@ const checkManifestCase = async ({
         assert.equal(impactControls(once, { ...settings, reducedMotion: true }).offset.length(), 0);
         once.stop();
         assert.equal(impactControls(once, settings).simulationScale, 1);
+        assert.equal(runtime.playImpact(hit).status, 'duplicate');
+        const next = runtime.playImpact({ ...hit, generation: hit.generation + 1 });
+        assert.equal(runtime.playImpact(hit).status, 'replaced');
+        if ('stop' in next) next.stop();
+        const burst = { ...hit, instance: 'burst', speed: 0 };
+        for (let occurrence = 0; occurrence < 1024; occurrence++) {
+          const handle = runtime.playImpact({ ...burst, occurrence });
+          assert.ok('stop' in handle);
+          handle.stop();
+        }
+        assert.equal(runtime.playImpact({ ...burst, occurrence: 1024 }).status, 'unavailable');
+        assert.equal(runtime.playImpact({ ...burst, occurrence: 0 }).status, 'duplicate');
         runtime.impacts.advance(13);
-        assert.equal(runtime.playImpact({ ...hit, occurrence: 1 }).status, 'expired');
+        assert.equal(runtime.playImpact({ ...burst, occurrence: 0 }).status, 'expired');
+        assert.equal(
+          runtime.playImpact({ ...hit, generation: hit.generation + 1, occurrence: 1 }).status,
+          'expired',
+        );
         for (const [surface, speed, gain] of [
           ['stone', 0, 0],
           ['stone', 2, 0.25],

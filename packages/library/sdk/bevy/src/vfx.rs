@@ -461,7 +461,7 @@ fn resolve(
 type PendingEffect<'a> = (
     Entity,
     &'a AshfoxEffect,
-    Option<&'a crate::impact::VisualDeadline>,
+    Option<&'a crate::impact::ImpactVisual>,
     Option<&'a Loading>,
     Option<&'a Stroke>,
 );
@@ -474,19 +474,25 @@ fn load(
     ),
     requests: Query<PendingEffect, Without<Playing>>,
     clock: crate::impact::ImpactClock,
+    impacts: Query<&crate::impact::ImpactPlayback>,
     mut products: Products,
     mut clocks: ResMut<Playback>,
 ) {
     let (catalog, server, manifests) = sources;
-    for (entity, request, deadline, pending, stroke) in &requests {
-        if let Some(deadline) = deadline {
-            if clock.tick.0 > deadline.0 {
-                commands.trigger(crate::impact::ImpactExpired(deadline.1));
+    for (entity, request, impact, pending, stroke) in &requests {
+        if let Some(impact) = impact {
+            let Ok(handle) = impacts.get(impact.0) else {
                 commands.entity(entity).despawn();
                 continue;
-            }
-            if clock.time.is_paused() {
-                continue;
+            };
+            match clock.delivery(handle.tick, handle.deadline) {
+                crate::audio::Delivery::Expired => {
+                    commands.trigger(crate::impact::ImpactExpired(impact.0));
+                    commands.entity(entity).despawn();
+                    continue;
+                }
+                crate::audio::Delivery::Wait => continue,
+                crate::audio::Delivery::Play => {}
             }
         }
         let mut start = || -> Result<(), String> {

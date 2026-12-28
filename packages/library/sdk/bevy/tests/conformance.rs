@@ -273,7 +273,28 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
             slack: 2,
         },
     };
+    let emitter = w.spawn_empty().id();
+    let burst = |occurrence| PlayImpact {
+        emitter,
+        occurrence,
+        ..strike()
+    };
+    for occurrence in 0..1024 {
+        let handle = play_impact(w, burst(occurrence)).unwrap();
+        w.despawn(handle);
+    }
+    assert_eq!(play_impact(w, burst(1024)), Err(ImpactDrop::Unavailable));
+    assert_eq!(play_impact(w, burst(0)), Err(ImpactDrop::Duplicate));
+    w.despawn(emitter);
+    let mut refused = strike();
+    refused.contact.surface = "unbound".into();
+    assert_eq!(play_impact(w, refused), Err(ImpactDrop::Unavailable));
+    w.resource_mut::<Time<Virtual>>().pause();
     let impact = play_impact(w, strike()).unwrap();
+    w.run_schedule(Update);
+    assert!(w.get::<ImpactPlayback>(impact).is_none());
+    w.resource_mut::<EntityTick>().0 += 2;
+    w.resource_mut::<Time<Virtual>>().unpause();
     assert_eq!(play_impact(w, strike()), Err(ImpactDrop::Duplicate));
     w.run_schedule(Update);
     let controls = w.get::<ImpactPlayback>(impact).unwrap();

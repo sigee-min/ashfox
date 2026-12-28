@@ -6,7 +6,7 @@ import type { AshfoxManifest, AshfoxRuntimeOptions, AshfoxSoundVariant } from '.
 
 type SoundPick = NonNullable<ReturnType<SoundMixer['admit']>>;
 type SoundOptions = Partial<Omit<ImpactSound, 'sound'>> & {
-  readonly scope?: { emitter: object; limit: number; ready(): boolean };
+  readonly scope?: { emitter: object; limit: number; ready(): Promise<boolean> };
   readonly tick?: number;
   readonly seed?: number;
 };
@@ -251,7 +251,8 @@ async function deliverSound(
     if (el) return playStream(mixer, listener, pick, el, anchor);
     const buffer = await cache.load(url, variant.stream);
     if (!mixer.alive(v)) return;
-    if (scope && !scope.ready()) return mixer.release(v);
+    if (scope && !(await scope.ready())) return mixer.release(v);
+    if (!mixer.alive(v)) return;
     if (buffer) {
       playBuffer(mixer, listener, pick, buffer, anchor);
       return;
@@ -264,9 +265,6 @@ async function deliverSound(
   mixer.release(v);
 }
 
-function soundDue(scope: SoundOptions['scope'], live: boolean) {
-  return !scope || (live && scope.ready());
-}
 export function createSoundService(
   opts: AshfoxRuntimeOptions,
   getManifest: () => Promise<AshfoxManifest>,
@@ -290,10 +288,10 @@ export function createSoundService(
     const requested = mixer.generation;
     const manifest = await getManifest();
     if (
+      (await options.scope?.ready()) === false ||
       disposed ||
       requested !== mixer.generation ||
-      room !== mixer.room ||
-      !soundDue(options.scope, live(owner))
+      room !== mixer.room
     )
       return;
     const asset = manifest.assets.find((a) => a.id === id || a.id === `sfx.${id}`);

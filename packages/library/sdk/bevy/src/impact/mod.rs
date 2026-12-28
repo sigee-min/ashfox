@@ -9,7 +9,7 @@ use crate::{
     },
 };
 use bevy::prelude::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 /// Authored lookup and variation for one contact.
 #[derive(Clone)]
@@ -73,9 +73,10 @@ impl PlayImpact {
         }
     }
 }
+const IMPACT_REPLAY_LIMIT: usize = 1024;
 type EventKey = (Option<crate::CuePosition>, String, u64, u64, u32);
 #[derive(Component, Default)]
-struct Seen(HashSet<EventKey>);
+struct Seen(HashMap<EventKey, u64>);
 /// Terminal outcomes. Only queued handles can become active.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImpactDrop {
@@ -112,20 +113,9 @@ pub fn play_impact(world: &mut World, hit: PlayImpact) -> Result<Entity, ImpactD
     {
         return Err(ImpactDrop::Invalid);
     }
-    let mut emitter = world
-        .get_entity_mut(hit.emitter)
-        .map_err(|_| ImpactDrop::Invalid)?;
-    let mut seen = emitter.entry::<Seen>().or_default();
-    if !seen.get_mut().0.insert((
-        hit.cue.clone(),
-        hit.event_id.clone(),
-        hit.occurrence,
-        hit.tick,
-        c.seed,
-    )) {
-        return Err(ImpactDrop::Duplicate);
-    }
-    if world.resource::<EntityTick>().0 > hit.tick.saturating_add(c.slack) {
+    let now = world.resource::<EntityTick>().0;
+    let deadline = hit.tick.saturating_add(c.slack);
+    if now > deadline {
         return Err(ImpactDrop::Expired);
     }
     let matrix = &world.resource::<Impacts>().matrix;
@@ -137,6 +127,27 @@ pub fn play_impact(world: &mut World, hit: PlayImpact) -> Result<Entity, ImpactD
         return Err(ImpactDrop::Unavailable);
     }
     let submitted = Submitted(matrix.id());
+    let mut emitter = world
+        .get_entity_mut(hit.emitter)
+        .map_err(|_| ImpactDrop::Invalid)?;
+    let mut seen = emitter.entry::<Seen>().or_default();
+    let history = &mut seen.get_mut().0;
+    history.retain(|_, until| now <= *until);
+    let full = history.len() >= IMPACT_REPLAY_LIMIT;
+    let key = (
+        hit.cue.clone(),
+        hit.event_id.clone(),
+        hit.occurrence,
+        hit.tick,
+        c.seed,
+    );
+    let std::collections::hash_map::Entry::Vacant(slot) = history.entry(key) else {
+        return Err(ImpactDrop::Duplicate);
+    };
+    if full {
+        return Err(ImpactDrop::Unavailable);
+    }
+    slot.insert(deadline);
     Ok(world
         .spawn((
             submitted,
@@ -222,9 +233,14 @@ fn layers(
 }
 #[derive(bevy::ecs::system::SystemParam)]
 pub(crate) struct ImpactClock<'w> {
-    pub tick: Res<'w, EntityTick>,
-    pub time: Res<'w, Time<Virtual>>,
+    tick: Res<'w, EntityTick>,
+    time: Res<'w, Time<Virtual>>,
     fixed: Res<'w, Time<Fixed>>,
+}
+impl ImpactClock<'_> {
+    pub(crate) fn delivery(&self, tick: u64, deadline: u64) -> crate::audio::Delivery {
+        crate::audio::delivery(tick, deadline, self.tick.0, !self.time.is_paused())
+    }
 }
 pub(crate) fn deliver(
     mut commands: Commands,
@@ -234,14 +250,9 @@ pub(crate) fn deliver(
     pending: Query<(Entity, &PlayImpact, &Submitted)>,
     #[cfg(feature = "audio")] mut sounds: Option<ResMut<crate::audio::AshfoxSounds>>,
 ) {
-    let ImpactClock {
-        tick: clock,
-        time,
-        fixed,
-    } = clock;
     #[cfg(feature = "audio")]
     if let Some(scene) = sounds.as_mut() {
-        scene.tick = scene.tick.max(clock.0);
+        scene.tick = scene.tick.max(clock.tick.0);
     }
     for (id, hit, submitted) in &pending {
         let c = &hit.contact;
@@ -257,7 +268,7 @@ pub(crate) fn deliver(
             commands.entity(id).despawn();
             continue;
         };
-        match crate::audio::delivery(hit.tick, deadline, clock.0, !time.is_paused()) {
+        match clock.delivery(hit.tick, deadline) {
             crate::audio::Delivery::Expired => {
                 commands.trigger(ImpactExpired(id));
                 commands.entity(id).despawn();
@@ -281,7 +292,7 @@ pub(crate) fn deliver(
             (c.speed - lo.speed) / (hi.speed - lo.speed)
         };
         let band = if mix < 0.5 { lo } else { hi };
-        let hz = fixed.timestep().as_secs_f64().recip();
+        let hz = clock.fixed.timestep().as_secs_f64().recip();
         let mut handle = commands.entity(id);
         #[cfg(feature = "audio")]
         if let Some(scene) = sounds.as_mut() {
@@ -334,7 +345,7 @@ pub(crate) fn deliver(
 }
 #[cfg(feature = "client")]
 #[derive(Component)]
-pub(crate) struct VisualDeadline(pub u64, pub Entity);
+pub(crate) struct ImpactVisual(pub Entity);
 pub(crate) fn install(app: &mut App) {
     app.init_resource::<Impacts>()
         .add_systems(Update, deliver.before(crate::AshfoxSet::LookBind));

@@ -5,6 +5,8 @@ import { LOOK_QUALITY_TIERS } from './look.ts';
 import { isWireRecord, isWireWhole, wireRecordError, wireOptional, wireRequired } from './wire.ts';
 import type { GameAssetWire, GameSoundVariant } from './gameManifest.ts';
 
+export const IMPACT_REPLAY_LIMIT = 1024;
+
 type ImpactVector = readonly [number, number, number];
 
 export interface PlayImpact {
