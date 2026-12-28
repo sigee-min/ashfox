@@ -968,7 +968,7 @@ export class SunVisibilityPass {
     if (this.prewarmPromise && this.prewarmKey === key) return this.prewarmPromise;
     this.ensureCloudFieldResources(renderer);
     if (shafts) this.ensureShaftResources(w, h);
-    if (typeof renderer.compileAsync !== 'function') return Promise.resolve();
+    if (typeof renderer.compile !== 'function') return Promise.resolve();
     const gen = this.contextGen;
     const tasks: Promise<unknown>[] = [];
     // Three keys programs by output colour space. Both passes draw into linear targets.

@@ -181,12 +181,16 @@ function stageVoxelCover(
   const gl = renderer.getContext() as WebGL2RenderingContext;
   let fence: WebGLSync | null = null;
   const available = () => current() && !gl.isContextLost();
-  signal.addEventListener('abort', () => gl.deleteSync(fence), { once: true });
+  const releaseFence = () => {
+    gl.deleteSync(fence);
+    fence = null;
+  };
+  signal.addEventListener('abort', releaseFence, { once: true });
   // Lose only GPU ownership. The committed runtime still owns queries and the edit cut.
   renderer.domElement.addEventListener(
     'webglcontextlost',
     () => {
-      fence = null;
+      releaseFence();
       pending?.abort();
       linked.arena.dispose();
     },
@@ -218,8 +222,7 @@ function stageVoxelCover(
       if (state === gl.TIMEOUT_EXPIRED)
         return new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       checkVoxel(state !== gl.WAIT_FAILED);
-      gl.deleteSync(fence);
-      fence = null;
+      releaseFence();
     }
     const rev = linked.runtime.revision;
     pending = new AbortController();

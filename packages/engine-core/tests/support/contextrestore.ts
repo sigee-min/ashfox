@@ -69,6 +69,8 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
         add(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ map: tL, alphaTest: 0.5, side: THREE.DoubleSide }), -2.2, -1.8, 1);
         add(new THREE.BoxGeometry(0.5, 0.5, 0.5), new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xffaa33, emissiveIntensity: 2 }), 0, -2, 2);
         w.root.add(props);
+        const releaseTextures = () => { tP.dispose(); tL.dispose(); };
+        r.domElement.addEventListener('webglcontextlost', releaseTextures);
         w.setTimeStage(night ? 'night' : 'noon');
         // Screen places of a lit and a shadowed point of the receiver, the leaf and the glow.
         const spots = [[-1.2, -2.5, 0], [1.9, -2.5, 0], [-2.2, -1.8, 1], [0, -1.75, 2]].map(([x, y, z]) => {
@@ -129,8 +131,15 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
           draw(); eq(gl.getError(), 0, 'restored draw of the rest'); eq(drawn.size, 3, 'kinds drawn after restore');
           lap();
         }
-        tP.dispose(); tL.dispose(); props.traverse((o: any) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); w.dispose(); rt.dispose();
-        eq(snap().g, base.g, 'geometries released'); ok((r.info.programs ?? []).every((pr: any) => String(pr.cacheKey).startsWith('depth,')), 'no ashfox programs leaked');
+        r.domElement.removeEventListener('webglcontextlost', releaseTextures);
+        releaseTextures(); props.traverse((o: any) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); w.dispose(); rt.dispose();
+        eq(snap().g, base.g, 'geometries released');
+        // Restored sky materials remain live until their links settle, without another draw.
+        const released = () => (r.info.programs ?? []).every((pr: any) => String(pr.cacheKey).startsWith('depth,'));
+        const deadline = performance.now() + 5000;
+        while (!released() && performance.now() < deadline) await new Promise(requestAnimationFrame);
+        ok(released(), 'no ashfox programs leaked');
+        eq(gl.getError(), 0, 'restored world disposal');
         return { seconds };
       } finally { r.dispose(); r.forceContextLoss(); }
     }`,

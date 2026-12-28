@@ -60,6 +60,10 @@ interface Binding {
 
 const bindings = new WeakMap<THREE.Material, Binding | undefined>();
 
+export function releaseEmission(material: THREE.Material) {
+  bindings.get(material)?.texture.dispose();
+}
+
 export const bindEmission = (mesh: THREE.InstancedMesh, width: number) => {
   const material = mesh.material as THREE.Material;
   if (!mesh.geometry.hasAttribute('ashfoxEmitter')) {
@@ -86,7 +90,7 @@ export const bindEmission = (mesh: THREE.InstancedMesh, width: number) => {
   }
   const binding: Binding = { texture, spots: [] };
   bindings.set(material, binding);
-  material.addEventListener('dispose', () => binding.texture.dispose());
+  material.addEventListener('dispose', () => releaseEmission(material));
   gateEmission(material, binding);
 };
 

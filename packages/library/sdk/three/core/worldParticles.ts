@@ -127,6 +127,10 @@ export interface AshfoxWorldParticlesController {
   dispose(): void;
 }
 
+// The buckets of a group share both textures, including across geometry resizes.
+const particleTextureRelease = new WeakMap<THREE.Group, () => void>();
+export { particleTextureRelease };
+
 const PARTICLE_TEX_COLS = 8;
 const PARTICLE_TARGET_ROWS = 512;
 const PARTICLE_MAX_EMITTERS_PER_ROW = 512;
@@ -664,11 +668,6 @@ export function createWorldParticlesController(
     THREE.RGBAFormat,
     THREE.FloatType,
   );
-  emitterTex.minFilter = THREE.NearestFilter;
-  emitterTex.magFilter = THREE.NearestFilter;
-  emitterTex.generateMipmaps = false;
-  emitterTex.flipY = false;
-
   const uniforms: ParticleSharedUniforms = {
     time: new WorldFrameClock(tuning.particlePeriodS),
     stage: { value: new THREE.Vector4(0, 1, 0, 0) },
@@ -727,6 +726,11 @@ export function createWorldParticlesController(
   );
   atlas.minFilter = atlas.magFilter = THREE.LinearFilter;
   atlas.needsUpdate = true;
+  const releaseTextures = () => {
+    atlas.dispose();
+    emitterTex.dispose();
+  };
+  particleTextureRelease.set(group, releaseTextures);
   const buckets: ParticleBucket[] = [];
   for (let i = 0; i < bucketSpecs.length && i < tierSpec.ambientDrawCallsMax; i += 1) {
     const spec = bucketSpecs[i]!;
@@ -956,8 +960,8 @@ export function createWorldParticlesController(
         bucket.geometry.dispose();
         bucket.material.dispose();
       }
-      atlas.dispose();
-      emitterTex.dispose();
+      releaseTextures();
+      particleTextureRelease.delete(group);
       group.removeFromParent();
       group.clear();
     },

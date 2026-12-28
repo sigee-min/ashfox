@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { disposeWorldPassMaterial } from './regionalPrograms';
 import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../spec/look';
 import { threeAdapter } from './adapter';
 import type { ResolvedWater } from '../../spec/waterWire';
@@ -9,6 +10,7 @@ import {
   applyWaterEnvMap,
   applyWaterUniformConfig,
   createAshfoxWaterMaterial,
+  releaseWaterRayFallback,
   WATER_BODY_CAPACITY,
   waterMaterialForGeometry,
 } from './worldWater';
@@ -579,8 +581,8 @@ const createWaterSurface = (opts: {
     dispose(): void {
       envState.clear();
       if (!entry) return;
-      entry.surface.dispose();
-      for (const variant of entry.variants.values()) variant.dispose();
+      disposeWorldPassMaterial(entry.surface);
+      for (const variant of entry.variants.values()) disposeWorldPassMaterial(variant);
       entry = undefined;
     },
   };
@@ -673,6 +675,10 @@ export function createWaterSurfaceRegistry(opts: {
     setCustomMaterial(material: THREE.Material | null) {
       customMat = material;
       syncBinding();
+    },
+    releaseContext(): void {
+      const entry = water.current();
+      if (entry) releaseWaterRayFallback(entry.surface);
     },
     setQuality: water.setQuality,
     advanceTime(dt: number) {

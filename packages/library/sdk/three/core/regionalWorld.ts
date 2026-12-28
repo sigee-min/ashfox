@@ -57,6 +57,7 @@ import { AshfoxPostGraph } from './post';
 import { sampleWorldTime } from './worldAtmoMath';
 import {
   createAshfoxWorldAtmosphere,
+  anchorSkyPrograms,
   registerSkyBakeOwner,
   sceneExposure,
   startSkyBakes,
@@ -71,6 +72,7 @@ import { createWorldLighting } from './worldLights';
 import {
   createWorldParticleBudget,
   createWorldParticlesController,
+  particleTextureRelease,
   type AshfoxWorldParticlesController,
 } from './worldParticles';
 import { syncWorldRayState } from './worldRayState';
@@ -210,7 +212,7 @@ class RegionalWorld {
   private readonly shore: ReturnType<typeof createRegionalShore>;
   private readonly textures: ReturnType<typeof createRegionalTextures>;
   private readonly models: ReturnType<typeof createRegionalModels>;
-  private readonly programs: ReturnType<typeof createRegionalPrograms>;
+  private programs: ReturnType<typeof createRegionalPrograms>;
   private readonly draw: ReturnType<typeof createRegionalDraw>;
   private readonly stream: ReturnType<typeof createStream>;
   private readonly spatial: RegionalSpatial;
@@ -553,6 +555,7 @@ class RegionalWorld {
     const { options, source, root, handle } = this;
     const { scene, signal } = options;
     try {
+      this.listen();
       this.weather.setOcclusionQuery((wx, wz) =>
         Math.max(this.roofAt(wx, wz), this.queries.heightAt(wx, wz) ?? -Infinity),
       );
@@ -625,7 +628,6 @@ class RegionalWorld {
       signal?.throwIfAborted();
       return handle;
     } catch (error) {
-      // Three polls live producer materials from a timer until compilation settles.
       await this.preparation?.catch(() => undefined);
       this.dispose();
       throw error;
@@ -729,7 +731,7 @@ class RegionalWorld {
 
   /** Starts the programs of new objects before the frame that first draws them. */
   private compile(holder: THREE.Object3D): void {
-    if (!this.attachedCamera) return;
+    if (!this.attachedCamera || this.programs.disposed) return;
     // Three compiles invisible meshes too. At entry reach() has already split
     // the occupied batches. Keep empty twins out of every pass, including post.
     const entry = holder === this.root && !this.entered;
@@ -1245,7 +1247,9 @@ class RegionalWorld {
   ): AshfoxWorldAtmosphere {
     if (nextRenderer && nextRenderer !== this.renderer) {
       this.releasePost();
+      this.unlisten();
       this.renderer = nextRenderer;
+      this.listen();
       this.warnedShadows = false;
     }
     this.attachedCamera = camera ?? this.attachedCamera;
@@ -1261,10 +1265,10 @@ class RegionalWorld {
     const atmosphere = createAshfoxWorldAtmosphere(this.options.scene, this.renderer, {
       quality: this.quality,
       wetnessController: this.wetness,
-      startSky: (sky, clouds, fill) => {
+      startSky: (sky, anchors, fill) => {
         this.skyFill = fill;
-        this.programs.track(clouds);
         this.sky = sky;
+        this.warmSky(anchors);
       },
     });
     this.atmosphere = atmosphere;
@@ -1395,6 +1399,7 @@ class RegionalWorld {
     const enabled = this.atmosphere?.isActive();
     this.atmosphere?.dispose();
     this.atmosphere = undefined;
+    this.sky = undefined;
     this.skyFill = undefined;
     this.water.setQuality(quality);
     this.producers?.setTier(quality);
@@ -1461,17 +1466,70 @@ class RegionalWorld {
     };
   }
 
-  // Tile eviction after restore must not delete buffers belonging to the previous context.
-  private readonly releaseBuffers = (): void => {
-    this.root.traverse((object) => {
-      if (object instanceof THREE.Mesh) object.geometry.dispose();
-    });
+  private listen(): void {
+    this.renderer.domElement?.addEventListener('webglcontextlost', this.releaseContext);
+    this.renderer.domElement?.addEventListener('webglcontextrestored', this.restoreContext);
+  }
+
+  private unlisten(): void {
+    this.renderer.domElement?.removeEventListener('webglcontextlost', this.releaseContext);
+    this.renderer.domElement?.removeEventListener('webglcontextrestored', this.restoreContext);
+  }
+
+  // Three rebuilds its caches on restore. Retire their disposal listeners while
+  // they still refer to this context, keeping the resident CPU data intact.
+  private readonly releaseContext = (): void => {
+    this.textures.uploads.pause();
+    this.releasePasses();
+    this.draw.releaseContext();
+    this.textures.releaseContext();
+    this.water.releaseContext();
+    for (const particles of [this.particles, this.incoming])
+      if (particles) particleTextureRelease.get(particles.group)?.();
+    this.lighting.rooms.texture?.dispose();
+    this.shore.map.texture.dispose();
+    this.sky?.geometry.dispose();
   };
 
+  private readonly restoreContext = (): void => {
+    this.textures.uploads.resume();
+    this.programs = createRegionalPrograms(this.renderer, this.options.scene, this.life.signal);
+    const active = this.atmosphere?.isActive() ?? false;
+    if (active && this.sky)
+      this.warmSky(
+        anchorSkyPrograms(
+          this.renderer,
+          this.sky.geometry,
+          this.options.scene,
+          this.attachedCamera,
+        ),
+      );
+    this.ensureProducers(active);
+    this.producers?.hookGi(this.root);
+    this.syncRayState();
+  };
+
+  private warmSky(anchors: THREE.Material[]) {
+    if (!anchors.length) return;
+    this.programs.track(anchors);
+    if (this.entered)
+      this.programs
+        .linked()
+        ?.catch((error: unknown) => this.failures.push({ label: 'sky preparation', error }));
+  }
+
+  private releasePasses(): void {
+    this.programs.dispose();
+    this.releasePost();
+    const sceneData = this.sceneData();
+    if (this.producers && sceneData.__ashfoxPhase2Producers === this.producers)
+      delete sceneData.__ashfoxPhase2Producers;
+    this.producers?.dispose();
+    this.producers = undefined;
+  }
+
   private releasePost(): void {
-    if (!this.post) return;
-    this.renderer.domElement.removeEventListener('webglcontextlost', this.releaseBuffers);
-    this.post.dispose();
+    this.post?.dispose();
     this.post = undefined;
   }
 
@@ -1499,11 +1557,7 @@ class RegionalWorld {
   }
 
   private ensurePost() {
-    if (!this.post) {
-      this.post = new AshfoxPostGraph(this.renderer, this.quality);
-      this.renderer.domElement.addEventListener('webglcontextlost', this.releaseBuffers);
-    }
-    return this.post;
+    return (this.post ??= new AshfoxPostGraph(this.renderer, this.quality));
   }
 
   private render(camera: THREE.Camera, options?: AshfoxWorldRenderOptions): boolean {
@@ -1563,13 +1617,8 @@ class RegionalWorld {
     this.life.abort();
     this.ambience?.dispose();
     this.bricks.dispose();
-    const sceneData = this.sceneData();
-    if (this.producers && sceneData.__ashfoxPhase2Producers === this.producers) {
-      delete sceneData.__ashfoxPhase2Producers;
-    }
-    this.releasePost();
-    this.producers?.dispose();
-    this.producers = undefined;
+    this.unlisten();
+    this.releasePasses();
     // Release the models charged to the last visible rooms before retiring the stream.
     this.interiors.update([], this.eyePoint, this.events);
     this.spatial.dispose();
@@ -1588,9 +1637,8 @@ class RegionalWorld {
       disposeRegionalMaterial(material);
     }
     this.textures.dispose();
-    this.programs.dispose();
     this.weather.dispose();
-    const hooks = sceneData.__ashfoxBeforeRender;
+    const hooks = this.sceneData().__ashfoxBeforeRender;
     const at = hooks?.indexOf(this.beforeRender) ?? -1;
     if (at >= 0) hooks!.splice(at, 1);
     this.water.dispose(this.options.scene);
@@ -1600,8 +1648,8 @@ class RegionalWorld {
     this.atmosphere?.dispose();
     this.releaseSky?.();
     this.atmosphere = undefined;
+    this.sky = undefined;
     this.skyFill = undefined;
-    // After the atmosphere: it compiles the sky it keeps against the lights the frames had.
     this.lighting.dispose();
     for (const clone of this.floraClones.values()) clone.dispose();
     releaseFloraDepthMaterials(this.clock);

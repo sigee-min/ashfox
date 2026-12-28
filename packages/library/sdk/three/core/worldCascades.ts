@@ -94,6 +94,9 @@ class SunSplit {
     this.base?.dispose();
     this.base = undefined;
     this.invalidate();
+    const { shadow } = this.light;
+    shadow.dispose();
+    shadow.map = shadow.mapPass = null;
   }
 
   touches(box: THREE.Box3) {
@@ -105,14 +108,7 @@ class SunSplit {
     const { map, mapSize } = shadow;
     if (!map || (map.width === mapSize.x && map.height === mapSize.y)) return;
     this.coverage.makeEmpty();
-    this.releaseMap();
-  }
-
-  private releaseMap() {
-    const { shadow } = this.light;
     this.dispose();
-    shadow.dispose();
-    shadow.map = shadow.mapPass = null;
   }
 
   private saveDepth(renderer: THREE.WebGLRenderer, map: THREE.WebGLRenderTarget) {
@@ -155,7 +151,7 @@ class SunSplit {
   ) {
     const { shadow } = this.light;
     const type = renderer.shadowMap.type;
-    if (shadow.map && type !== this.filter) this.releaseMap();
+    if (shadow.map && type !== this.filter) this.dispose();
     const stale =
       !this.map ||
       this.map !== shadow.map ||
@@ -204,6 +200,7 @@ export class WorldCascades {
 
   attach(csm: ThreeCsm, scene: THREE.Scene) {
     const { renderer } = this;
+    renderer?.domElement?.addEventListener('webglcontextlost', this.releaseMaps);
     for (const light of csm.lights) this.splits.push(new SunSplit(light));
     const near = csm.lights[0]!.shadow;
     const update = near.updateMatrices.bind(near);
@@ -217,8 +214,13 @@ export class WorldCascades {
     };
   }
 
-  dispose() {
+  private readonly releaseMaps = () => {
     for (const split of this.splits) split.dispose();
+  };
+
+  dispose() {
+    this.renderer?.domElement?.removeEventListener('webglcontextlost', this.releaseMaps);
+    this.releaseMaps();
     this.splits.length = 0;
     this.casters.clear();
     this.lastProjection.identity();

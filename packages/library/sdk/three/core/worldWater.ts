@@ -235,6 +235,12 @@ export function applyWaterRayUniforms(
   syncRayTraceUniforms(uniforms, ray, fallback);
 }
 
+function releaseWaterRayFallback(material: THREE.ShaderMaterial): void {
+  WATER_RAY_FALLBACKS.get(material.uniforms.uAshfoxRayReady!)?.dispose();
+}
+
+export { releaseWaterRayFallback };
+
 export function createAshfoxWaterMaterial(
   meshes: Set<THREE.Mesh>,
   cfg?: AshfoxExportedWaterConfig,
@@ -324,8 +330,8 @@ export function createAshfoxWaterMaterial(
   WATER_RAY_FALLBACKS.set(readyUniform, fb3d);
   const disposeFallback = (): void => {
     mat.removeEventListener('dispose', disposeFallback);
+    releaseWaterRayFallback(mat);
     WATER_RAY_FALLBACKS.delete(readyUniform);
-    fb3d.dispose();
   };
   mat.addEventListener('dispose', disposeFallback);
   applyWaterUniformConfig(mat.uniforms, cfg, opts?.resolved, opts?.worldFlowSpeed);

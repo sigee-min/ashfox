@@ -811,7 +811,7 @@ export async function run(atmosphere) {
   a1Geo.dispose(); a1M.dispose();
   // #3512: prewarm write masks, retired cube ownership, producer/hook generation, loss/restore & budgets.
   const pwRes = await (async () => {
-    const oComp = renderer.compileAsync.bind(renderer), oRen = renderer.render.bind(renderer), oSetRt = renderer.setRenderTarget.bind(renderer), oFbo = gl.createFramebuffer.bind(gl), oTex = gl.texImage2D.bind(gl);
+    const oComp = renderer.compile.bind(renderer), oRen = renderer.render.bind(renderer), oSetRt = renderer.setRenderTarget.bind(renderer), oFbo = gl.createFramebuffer.bind(gl), oTex = gl.texImage2D.bind(gl);
     const [oGet, oEn, oChk] = [gl.getParameter.bind(gl), gl.isEnabled.bind(gl), gl.checkFramebufferStatus.bind(gl)], prevSm = [renderer.shadowMap.enabled, renderer.shadowMap.type] as const;
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.BasicShadowMap;
     const mkP = (budget: number) => {
@@ -825,17 +825,16 @@ export async function run(atmosphere) {
     const pRS = new THREE.Scene().add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), pR)), pRC = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     const readF0 = (c: THREE.WebGLCubeRenderTarget) => (pR.uniforms.uC!.value = c.depthTexture, oSetRt(pRt), oRen(pRS, pRC), renderer.readRenderTargetPixels(pRt, 0, 0, 1, 1, pBuf), oSetRt(null), pBuf[0]!);
     oSetRt(p1.cube, 0); gl.clearBufferfv(gl.DEPTH, 0, [0.99]); const f0Before = readF0(p1.cube); await p1.hook(renderer, cam); const f0AfterWarm = readF0(p1.cube);
-    renderer.compileAsync = async () => {}; renderer.render = () => { throw new Error('warm-p'); };
+    renderer.render = () => { throw new Error('warm-p'); };
     let pThrew = false; try { await p2.hook(renderer, cam); } catch { pThrew = true; }
-    renderer.render = oRen; renderer.compileAsync = oComp; p2.a.position.set(1.25, 0, 0); p2.ctrl.advance(); oSetRt(p2.cube, 0); gl.clearBufferfv(gl.DEPTH, 0, [0.99]); p2.ctrl.renderShadows(renderer, p2.sc, cam); const f0AfterNorm = readF0(p2.cube);
-    let resComp: (() => void) | undefined; renderer.compileAsync = () => new Promise<void>((res) => { resComp = res; });
+    renderer.render = oRen; p2.a.position.set(1.25, 0, 0); p2.ctrl.advance(); oSetRt(p2.cube, 0); gl.clearBufferfv(gl.DEPTH, 0, [0.99]); p2.ctrl.renderShadows(renderer, p2.sc, cam); const f0AfterNorm = readF0(p2.cube);
     const lp = p3.hook(renderer, cam); p3.ctrl.replaceSource(p3.pl);
     let deadBinds = 0, deadAllocs = 0, deadDraws = 0;
     renderer.setRenderTarget = ((t: unknown, f?: number, m?: number) => (t === p3.cube && (deadBinds += 1), oSetRt(t as THREE.WebGLRenderTarget | null, f, m))) as never;
     gl.createFramebuffer = () => (deadAllocs += 1, oFbo()); gl.texImage2D = ((...a: unknown[]) => (deadAllocs += 1, (oTex as (...x: unknown[]) => unknown)(...a))) as never;
     renderer.render = ((sc: THREE.Scene, cm: THREE.Camera) => (renderer.getRenderTarget() === p3.cube && (deadDraws += 1), oRen(sc, cm))) as never;
-    resComp?.(); await lp; const deadHas = renderer.properties.has(p3.cube);
-    renderer.setRenderTarget = oSetRt; gl.createFramebuffer = oFbo; gl.texImage2D = oTex; renderer.render = oRen; renderer.compileAsync = oComp;
+    await lp; const deadHas = renderer.properties.has(p3.cube);
+    renderer.setRenderTarget = oSetRt; gl.createFramebuffer = oFbo; gl.texImage2D = oTex; renderer.render = oRen;
     for (const p of [p1, p2, p3]) { p.ctrl.dispose(); p.pl.dispose(); p.geo.dispose(); p.mat.dispose(); } pR.dispose(); pRt.dispose();
     const wSc = new THREE.Scene(), wRoot = new THREE.Group(), wet = new WetnessController({ rainIntensity: 1, surfaceWetness: 1, puddleCoverage: 1 }), wCam = new THREE.PerspectiveCamera(60, 1, 0.1, 50);
     const wSun = new THREE.DirectionalLight(); wSun.castShadow = true; wSc.add(wSun);
@@ -852,18 +851,15 @@ export async function run(atmosphere) {
     if (renderer.info.programs!.length !== weatherPrograms) throw new Error("Weather prewarm linked a second variant after drawing rain");
     wSun.dispose(); wSc.remove(wSun);
     const wCtrl2 = createWorldWeatherController(new THREE.Group(), { wetness: wet, quality: 'high' }); wCtrl2.update(0.1, 'night', { x: 0, z: 0 }, wCam, new THREE.Color(1, 1, 1), 'rain');
-    renderer.compileAsync = async () => {}; renderer.render = () => { throw new Error('warm-w'); };
+    renderer.render = () => { throw new Error('warm-w'); };
     let wThrew = false; try { oSetRt(wRt); await wCtrl2.prewarm(renderer, wCam, wSc); } catch { wThrew = true; }
-    renderer.render = oRen; renderer.compileAsync = oComp;
-    let wc = 0, rejW: ((e: Error) => void) | undefined, wCompErr = '';
-    renderer.compileAsync = () => (++wc === 1 ? Promise.reject(new Error('comp-w')) : wc === 2 ? new Promise<void>((_, r) => { rejW = r; }) : Promise.resolve());
-    try { await wCtrl2.prewarm(renderer, wCam, wSc); } catch (e) { wCompErr = (e as Error).message; }
+    renderer.render = oRen;
     const wStaleP = wCtrl2.prewarm(renderer, wCam, wSc);
     renderer.shadowMap.type = THREE.PCFShadowMap; await wCtrl2.prewarm(renderer, wCam, wSc);
-    rejW?.(new Error('stale-w')); await wStaleP; await wCtrl2.prewarm(renderer, wCam, wSc);
-    renderer.shadowMap.type = THREE.BasicShadowMap; renderer.compileAsync = oComp; oSetRt(null);
+    await wStaleP; await wCtrl2.prewarm(renderer, wCam, wSc);
+    renderer.shadowMap.type = THREE.BasicShadowMap; oSetRt(null);
     const wMat2 = (wCtrl2.group.getObjectByName('ashfoxWorldWeather_precip') as THREE.Mesh).material as THREE.ShaderMaterial;
-    const wMaskOk = wMat.colorWrite && !wMat.depthWrite, wThrowOk = wThrew && wMat2.colorWrite && !wMat2.depthWrite && wCompErr === 'comp-w' && wc === 3;
+    const wMaskOk = wMat.colorWrite && !wMat.depthWrite, wThrowOk = wThrew && wMat2.colorWrite && !wMat2.depthWrite;
     wCtrl2.dispose(); wCtrl.dispose(); wRt.dispose();
     // 3. Post prewarm identity (A->B, C->D pending, dedup, late hooks, reject retry, simulated loss, real restore & hot GL=0).
     const pg = new AshfoxPostGraph(renderer, 'high'), pgSc = new THREE.Scene().add(new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({ color: 0x444444 })));
@@ -880,45 +876,40 @@ export async function run(atmosphere) {
     await pg.prewarm(pgSc, cam, { producers: pE as never });
     const oLost = gl.isContextLost.bind(gl); gl.isContextLost = () => true; await pg.prewarm(pgSc, cam, { producers: pE as never }); gl.isContextLost = oLost;
     await pg.prewarm(pgSc, cam, { producers: pE as never });
-    let warmComp = 0, hotGets = 0, hotEn = 0, hotChk = 0; renderer.compileAsync = async () => { warmComp += 1; };
+    let warmComp = 0, hotGets = 0, hotEn = 0, hotChk = 0; renderer.compile = (...args) => { warmComp++; return oComp(...args); };
     gl.getParameter = ((p: number) => (hotGets += 1, oGet(p))) as never; gl.isEnabled = ((c: number) => (hotEn += 1, oEn(c))) as never; gl.checkFramebufferStatus = ((t: number) => (hotChk += 1, oChk(t))) as never;
     pg.render(pgSc, cam, { producers: pE as never, cameraCut: true }); await pg.prewarm(pgSc, cam, { producers: pE as never });
-    gl.getParameter = oGet; gl.isEnabled = oEn; gl.checkFramebufferStatus = oChk; renderer.compileAsync = oComp; pg.dispose();
-    for (const [mode, fail] of [['first', 0], ['second', 1], ['cancel', 0], ['success', -1], ['overlap', 3], ['throw', -1]] as const) {
-      const graph = new AshfoxPostGraph(renderer, 'high'), error = new Error(mode);
-      const textures = renderer.info.memory.textures;
-      const links: (PromiseWithResolvers<void> & { materials: THREE.Material[] })[] = [], releases = new Map<THREE.Material, number>();
-      renderer.compileAsync = (scene) => {
-        if (mode === 'throw' && links.length === 1) throw error;
-        const materials: THREE.Material[] = [];
-        scene.traverse(mesh => {
+    gl.getParameter = oGet; gl.isEnabled = oEn; gl.checkFramebufferStatus = oChk; pg.dispose();
+    renderer.compile = oComp;
+    for (const mode of ['cancel', 'success', 'overlap', 'first', 'second', 'throw'] as const) {
+      const graph = new AshfoxPostGraph(renderer, 'high'), textures = renderer.info.memory.textures;
+      const releases = new Map<THREE.Material, number>();
+      let calls = 0;
+      renderer.compile = (...args) => {
+        const fail = mode === (++calls === 1 ? 'first' : 'second');
+        if (mode === 'throw' && calls === 2) throw new Error('invalid_pass');
+        args[0].traverse(mesh => {
           if (mesh instanceof THREE.Mesh) for (const mat of [mesh.material].flat()) {
-            materials.push(mat);
             if (releases.has(mat)) continue;
             releases.set(mat, 0);
             mat.addEventListener('dispose', () => releases.set(mat, releases.get(mat)! + 1));
+            if (fail) mat.onBeforeCompile = shader => { shader.fragmentShader += '\\n#error invalid_pass'; };
           }
         });
-        const link = Promise.withResolvers<void>(); links.push({ ...link, materials }); return link.promise;
+        return oComp(...args);
       };
-      const warm = async () => graph.prewarm(new THREE.Scene(), cam);
+      const warm = () => graph.prewarm(new THREE.Scene(), cam);
       const first = warm(), last = mode === 'overlap' ? warm() : first;
-      if (mode === 'cancel' || mode === 'success') graph.dispose();
-      if (fail >= 0) links.splice(fail, 1)[0]!.reject(error);
-      if (mode !== 'success') eq(await last.catch(e => e), error, mode);
+      if (mode === 'cancel' || mode === 'overlap') graph.dispose();
+      if (mode === 'first' || mode === 'second' || mode === 'throw') ok(String(await first.catch(e => e)).includes('invalid_pass'), mode + ' link error');
+      else await Promise.all([first, last]);
       graph.dispose();
-      eq(renderer.info.memory.textures, textures, mode + ' releases targets immediately');
-      const pending = links.shift()!;
-      for (const link of links) link.resolve();
-      await new Promise(requestAnimationFrame);
-      ok(pending.materials.length, mode + ' submitted');
-      for (const [mat, n] of releases) eq(n, pending.materials.includes(mat) ? 0 : 1, mode + ' link lifetime');
-      pending.resolve();
-      if (mode === 'success' || mode === 'overlap') await first;
-      await new Promise(requestAnimationFrame);
-      ok([...releases.values()].every(n => n === 1), mode + ' released once');
+      eq(renderer.info.memory.textures, textures, mode + ' releases targets');
+      for (let i = 0; i < 60 && [...releases.values()].includes(0); i++) await new Promise(requestAnimationFrame);
+      ok(releases.size && [...releases.values()].every(n => n === 1), mode + ' released once');
+      eq(gl.getError(), 0, mode + ' GL');
     }
-    renderer.compileAsync = oComp;
+    renderer.compile = oComp;
     const r2 = new THREE.WebGLRenderer({ antialias: false }); r2.setSize(16, 16);
     const ext = r2.getContext().getExtension('WEBGL_lose_context'), pg2 = new AshfoxPostGraph(r2, 'high'), pgSc2 = new THREE.Scene();
     let realHits = 0; const pRe = mkProd(async () => { realHits += 1; }); await pg2.prewarm(pgSc2, cam, { producers: pRe as never });

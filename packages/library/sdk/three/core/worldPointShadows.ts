@@ -392,7 +392,7 @@ function createPointShadowPrewarm(
     const scene = getAttachedScene();
     if (disposed || !scene || !renderer.shadowMap.enabled) return Promise.resolve();
     ctxTracker.bind(renderer);
-    if (ctxTracker.isLost(renderer) || typeof renderer.compileAsync !== 'function') {
+    if (ctxTracker.isLost(renderer) || typeof renderer.compile !== 'function') {
       return Promise.resolve();
     }
     const target = resolveWarmPointTarget(renderer, faceRenderer, pooledSlots, active, isLiveOwner);

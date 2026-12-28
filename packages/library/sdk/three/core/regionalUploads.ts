@@ -9,6 +9,7 @@ export class RegionalUploads {
   private readonly proxy = new THREE.Mesh(undefined, this.surface);
   private readonly pending = new Set<() => void>();
   private frame?: number;
+  private paused = false;
   private disposed = false;
   private last = 0;
   private spent = 0;
@@ -72,8 +73,19 @@ export class RegionalUploads {
     await writeRegionalLayer(renderer, this, signal, texture, undefined, texture);
   }
 
+  pause() {
+    this.paused = true;
+    if (this.frame !== undefined) cancelAnimationFrame(this.frame);
+    this.frame = undefined;
+  }
+
+  resume() {
+    this.paused = false;
+    if (this.pending.size) this.frame ??= requestAnimationFrame(this.advance);
+  }
+
   get available() {
-    return this.spent < this.allowance;
+    return !this.paused && this.spent < this.allowance;
   }
 
   stats() {
@@ -99,7 +111,7 @@ export class RegionalUploads {
   };
 
   measure<T>(run: () => T): T {
-    if (typeof requestAnimationFrame === 'undefined') return run();
+    if (this.paused || typeof requestAnimationFrame === 'undefined') return run();
     this.frame ??= requestAnimationFrame(this.advance);
     const start = performance.now();
     try {
@@ -136,7 +148,7 @@ export class RegionalUploads {
     this.disposed = true;
     this.surface.dispose();
     this.proxy.geometry.dispose();
-    if (this.frame !== undefined) cancelAnimationFrame(this.frame);
+    this.pause();
     for (const resume of this.pending) resume();
   }
 }
@@ -200,9 +212,11 @@ function regionalRowWriter(
 ) {
   return (level: number, y: number, width: number, count: number, part: Uint8Array) => {
     const gl = renderer.getContext() as WebGL2RenderingContext;
-    const { __webglTexture: handle } = renderer.properties.get(texture) as {
-      __webglTexture?: WebGLTexture;
-    };
+    // A row can resume on a restored context. Three reinitializes its storage
+    // from the retained mip planes before the pending rows continue in order.
+    const storage = renderer.properties.get(texture) as { __webglTexture?: WebGLTexture };
+    if (!storage.__webglTexture) renderer.initTexture(texture);
+    const handle = storage.__webglTexture;
     if (!handle || gl.isContextLost()) throw new Error('Regional texture storage lost');
     renderer.state.bindTexture(layer === undefined ? gl.TEXTURE_2D : gl.TEXTURE_2D_ARRAY, handle);
     try {

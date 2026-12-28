@@ -1,5 +1,9 @@
 import * as THREE from 'three';
-import { createRegionalPrograms, verifyWorldPrograms } from './regionalPrograms';
+import {
+  createRegionalPrograms,
+  disposeWorldPassMaterial,
+  verifyWorldPrograms,
+} from './regionalPrograms';
 import { ART_DIRECTION_STAGES } from '../../spec/artDirection';
 import { WORLD_ATMO_TUNING, type AtmoTuningSpec } from '../../spec/atmo';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
@@ -191,15 +195,15 @@ function disposeSkyBakePoolIdle(pool: RendererSkyBakePool): void {
 }
 
 function releaseSkyPrograms(pool: RendererSkyBakePool) {
-  pool.lutMat?.dispose();
+  if (pool.lutMat) disposeWorldPassMaterial(pool.lutMat);
   pool.lutMat = null;
-  pool.envSkyMat?.dispose();
+  if (pool.envSkyMat) disposeWorldPassMaterial(pool.envSkyMat);
   pool.envSkyMat = null;
-  pool.skyMat?.dispose();
+  if (pool.skyMat) disposeWorldPassMaterial(pool.skyMat);
   pool.skyMat = null;
-  pool.rayMat?.dispose();
+  if (pool.rayMat) disposeWorldPassMaterial(pool.rayMat);
   pool.rayMat = null;
-  pool.blockMat?.dispose();
+  if (pool.blockMat) disposeWorldPassMaterial(pool.blockMat);
   pool.blockMat = null;
   pool.envBaker?.dispose();
   pool.envBaker = null;
@@ -332,39 +336,27 @@ function bakeEnvSceneWithPool(
   }
 }
 
-function anchorMainSkyProgram(
+/** Keep both display variants and the cloud passes warm for the next mount. */
+function anchorSkyPrograms(
   renderer: THREE.WebGLRenderer | undefined,
-  camera: THREE.Camera | null,
   geometry: THREE.BufferGeometry,
-  uniforms: SkyUniformMap,
   scene: THREE.Scene,
-): void {
-  if (renderer && camera) {
-    anchorSkyProgram(
-      renderer,
-      'skyMat',
-      geometry,
-      uniforms,
-      createSkyDomeMaterial,
-      scene,
-      camera,
-      true,
-    );
-  }
-}
-
-/**
- * The cloud pass is drawn from inside the sky, into targets of its own: its programs start with the
- * mount, so no frame waits for them, and stay for the next one.
- */
-function anchorCloudPrograms(
-  renderer: THREE.WebGLRenderer | undefined,
-  sky: THREE.Mesh,
-  uniforms: SkyUniformMap,
-  start?: (sky: THREE.Mesh, clouds: THREE.Material[]) => void,
-): void {
-  if (!renderer) return;
-  const { geometry } = sky;
+  camera?: THREE.Camera,
+) {
+  if (!renderer) return [];
+  const pool = LIVE_SKY_BAKE_POOLS.get(renderer);
+  if (!pool || pool.skyMat) return [];
+  const uniforms = {};
+  anchorSkyProgram(
+    renderer,
+    'skyMat',
+    geometry,
+    uniforms,
+    createSkyDomeMaterial,
+    scene,
+    camera ?? new THREE.PerspectiveCamera(),
+    true,
+  );
   const into = new THREE.WebGLRenderTarget(1, 1, {
     count: 2,
     type: THREE.HalfFloatType,
@@ -377,26 +369,17 @@ function anchorCloudPrograms(
     anchorSkyProgram(renderer, 'blockMat', geometry, uniforms, createBlockMaterial, bare, flat);
   });
   into.dispose();
-  const pool = LIVE_SKY_BAKE_POOLS.get(renderer);
-  start?.(
-    sky,
-    [pool?.rayMat, pool?.blockMat].filter((m) => m != null),
-  );
+  return [pool.skyMat!, pool.envSkyMat!, pool.rayMat!, pool.blockMat!];
 }
 
-const bindSkyCameras = (
-  { sky, envMaterial }: ReturnType<typeof createSkyDome>,
-  scene: THREE.Scene,
-  setCam: (cam: THREE.Camera) => void,
-): void => {
+export { anchorSkyPrograms };
+
+const bindSkyProbe = ({ envMaterial }: ReturnType<typeof createSkyDome>): void => {
   // Share the atmosphere, but keep the probe's cloud rays independent of the live viewer.
   const probeEye = new THREE.Vector3();
   envMaterial.uniforms = { ...envMaterial.uniforms, uCloudCamPos: uVal(probeEye) };
   envMaterial.onBeforeRender = (_renderer, _scene, camera) => {
     camera.getWorldPosition(probeEye);
-  };
-  sky.onAfterRender = (r, s, c) => {
-    if (s === scene && r.getRenderTarget() === null) setCam(c);
   };
 };
 
@@ -754,12 +737,9 @@ async function warmStudioSky(
     await borrow(() => {
       signal.throwIfAborted();
       programs.track(startSkyBakes(renderer));
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial());
-      anchorCloudPrograms(renderer, mesh, {}, (_, clouds) => programs.track(clouds));
-      anchorMainSkyProgram(renderer, new THREE.PerspectiveCamera(), mesh.geometry, {}, scene);
-      programs.track([LIVE_SKY_BAKE_POOLS.get(renderer)!.skyMat!]);
-      mesh.geometry.dispose();
-      mesh.material.dispose();
+      const geometry = new THREE.PlaneGeometry();
+      programs.track(anchorSkyPrograms(renderer, geometry, scene));
+      geometry.dispose();
     });
     try {
       await programs.linked();
@@ -1721,11 +1701,9 @@ export function createAshfoxWorldAtmosphere(
     ...createSkyPrecomputedUniforms(),
   };
   const skyLut = createWorldSkyLut(skyU, aerial, () => lighting.clear());
-  // Fresh private materials per mount; the first disposed mount anchors the live runtime's programs.
   const dome = createSkyDome(skyU, tuning.skyRadius, (drawing) => skyLut.ensureBaked(drawing));
-  const { sky, material: skyMat, envMaterial: envSkyMat } = dome;
-  let lastMainCam: THREE.Camera | null = null;
-  bindSkyCameras(dome, scene, (cam) => (lastMainCam = cam));
+  const { sky, envMaterial: envSkyMat } = dome;
+  bindSkyProbe(dome);
   const skyFrame = createSkyFrame(sky, cloudVolumeUniforms, lampHazeUniforms, aerial);
   const hemi = { color: new THREE.Color(), groundColor: new THREE.Color(), intensity: 0 };
   const group = new THREE.Group();
@@ -2017,6 +1995,7 @@ export function createAshfoxWorldAtmosphere(
       }
       scene.background = null;
       scene.fog = fog;
+      options?.startSky?.(sky, anchorSkyPrograms(renderer, sky.geometry, scene), hemi);
       sceneUd.__ashfoxAerial = aerial;
       syncExposure();
       if (renderer && fog) renderer.setClearColor(fog.color, 1);
@@ -2081,9 +2060,6 @@ export function createAshfoxWorldAtmosphere(
           applyEnabled();
         });
       skyLut.cancel();
-      anchorCloudPrograms(renderer, sky, skyMat.uniforms, (mesh, clouds) =>
-        options?.startSky?.(mesh, clouds, hemi),
-      );
       const { resolved: initial, schedule } = applyStage();
       if (readMeta()?.worldState) syncLightingSchedule(root, initial.stage, schedule);
       applyInitialWeather(initial, wetness, wetnessUniforms, readMeta());
@@ -2205,7 +2181,6 @@ export function createAshfoxWorldAtmosphere(
     getSunDirection: () => sunDir.clone(),
     getSunColor: () => sunColor.clone(),
     dispose() {
-      anchorMainSkyProgram(renderer, lastMainCam, sky.geometry, skyMat.uniforms, scene);
       this.detach();
       shore.dispose();
       group.removeFromParent();
