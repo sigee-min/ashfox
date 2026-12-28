@@ -217,6 +217,19 @@ function binVolumes(block: Terrain, seed: number, side: number) {
   return { bins, intersections };
 }
 
+function addBandTiles(
+  bands: NonNullable<RegionTerrainSpec['sources']>,
+  bins: Map<string, Box[]>,
+  side: number,
+) {
+  for (const { minX, minZ, maxX, maxZ } of bands)
+    for (let z = floorDiv(minZ, side); z <= floorDiv(maxZ - 1, side); z++)
+      for (let x = floorDiv(minX, side); x <= floorDiv(maxX - 1, side); x++) {
+        const key = `${x},${z}`;
+        if (!bins.has(key)) bins.set(key, []);
+      }
+}
+
 // Band endpoints and all signed density tests address half-cell centres.
 // Box operations are min/max, so their final sign test commutes with clipping
 // these linear density intervals at their exact zero.
@@ -230,12 +243,7 @@ function layersOf(
   const sources = spec.sources ?? [];
   const bands = sources.filter((s) => s.weight && (s.altitude || s.depth));
   if (!bands.length) return;
-  for (const { minX, minZ, maxX, maxZ } of bands)
-    for (let z = floorDiv(minZ, side); z <= floorDiv(maxZ - 1, side); z++)
-      for (let x = floorDiv(minX, side); x <= floorDiv(maxX - 1, side); x++) {
-        const key = `${x},${z}`;
-        if (!bins.has(key)) bins.set(key, []);
-      }
+  addBandTiles(bands, bins, side);
   const domain = normalizeTerrain({ ...spec, sources: undefined });
   return (x: number, z: number, top: number) => {
     const samples = contributors(sources, x, z, seed);

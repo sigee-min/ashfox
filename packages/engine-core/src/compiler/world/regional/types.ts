@@ -171,7 +171,9 @@ export interface GroundFamily {
 
 /** One entry per column of a tile, row by row, `z * tileBlocks + x` from its least corner. */
 export interface GroundChoice {
-  readonly family: GroundFamily;
+  readonly soilId: number;
+  readonly rockId: number;
+  readonly soilDepth: number;
   readonly role: number;
   readonly surface: number;
   readonly layer: number;
@@ -180,7 +182,9 @@ export interface GroundChoice {
 }
 
 export interface TileColumns {
-  readonly family: readonly GroundFamily[];
+  readonly soilId: Uint8Array;
+  readonly rockId: Uint8Array;
+  readonly soilDepth: Uint16Array;
   readonly strata: ReadonlyMap<number, ReadonlyMap<number, GroundChoice>>;
   /** Index in `GROUND_ROLES`. */
   readonly role: Uint8Array;

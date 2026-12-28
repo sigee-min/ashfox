@@ -5,7 +5,11 @@
 import { REGIONAL_LEAF_PAD as LEAF_PAD } from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
 import type { CardinalDir } from '../../../../../compiler/world/access';
 import { GROUND_ROLES, type PlacedObject } from '../../../../../compiler/world/regional';
-import type { PlacedStructure, RegionalTile } from '../../../../../compiler/world/regional';
+import type {
+  GroundChoice,
+  PlacedStructure,
+  RegionalTile,
+} from '../../../../../compiler/world/regional';
 import { columnAt, copyRun, createColumns, packColumns, turned } from './columns';
 import { isWay } from './way';
 import { FULL } from './spans';
@@ -73,10 +77,9 @@ const ROCK = GROUND_ROLES.indexOf('rock');
 const skin = (columns: Columns, tile: RegionalTile, context: RegionalContext): void => {
   const { skins } = context.ground;
   const planned = tile.columns;
-  function layers(choice: import('../../../../../compiler/world/regional').GroundChoice) {
-    const { surface: surfaceId, family, role, layer } = choice;
+  function layers(choice: GroundChoice) {
+    const { surface: surfaceId, soilId: soil, rockId: rock, soilDepth, role, layer } = choice;
     const top = skins[surfaceId]![layer]!;
-    const { soil, rock } = family.surfaceOf;
     const exposed = role === ROCK;
     return {
       surfaceId,
@@ -86,13 +89,15 @@ const skin = (columns: Columns, tile: RegionalTile, context: RegionalContext): v
       soil: exposed ? top.side : skins[soil]![choice.soil]!.side,
       rockId: rock,
       rock: skins[rock]![choice.rock]!.side,
-      soilDepth: family.soilDepthTicks,
+      soilDepth,
     };
   }
   for (let at = 0; at < columns.ground.length; at++) {
     const skin = layers({
       surface: planned.surface[at]!,
-      family: planned.family[at]!,
+      soilId: planned.soilId[at]!,
+      rockId: planned.rockId[at]!,
+      soilDepth: planned.soilDepth[at]!,
       role: planned.role[at]!,
       layer: planned.layer[at]!,
       soil: planned.soil[at]!,

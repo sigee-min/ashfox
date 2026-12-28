@@ -583,7 +583,7 @@ function checkTerrainSources({ terrains }: WorldIntent, fail: DiagSink) {
   }
   let work = 0;
   for (const [index, source] of terrains.entries()) {
-    const { altitude, depth, climate, phase, terrace, span } = source;
+    const { altitude, depth, span } = source;
     const invalid = (reason: string) =>
       fail(
         'world.invalid-terrain',
@@ -592,13 +592,8 @@ function checkTerrainSources({ terrains }: WorldIntent, fail: DiagSink) {
         'Check the source bounds and profile values.',
       );
     if (index >= 16) return invalid('exceeds the 16 contributor limit');
-    for (const band of [altitude, depth, climate])
-      if (band && band[0] === band[1]) invalid('has an empty band');
-    if (phase !== undefined && phase >= terrace!) invalid('needs phase smaller than terrace');
-    checkAxis(source, invalid);
+    validateProfile(source, invalid);
     if (source.priority !== undefined) {
-      if (source.frame !== 'world' || source.volumes)
-        invalid('needs a world origin and cannot own volume operations');
       const extent = (band?: readonly number[]) => (band ? 2 * (band[1]! - band[0]!) : Infinity);
       work +=
         source.size[0] *
@@ -614,6 +609,21 @@ function checkTerrainSources({ terrains }: WorldIntent, fail: DiagSink) {
         span,
         'Reduce the volume bounds.',
       );
+  }
+}
+
+function validateProfile(
+  source: WorldIntent['terrains'][number],
+  invalid: (reason: string) => void,
+) {
+  const { altitude, depth, climate, phase, terrace } = source;
+  for (const band of [altitude, depth, climate])
+    if (band && band[0] === band[1]) invalid('has an empty band');
+  if (phase !== undefined && phase >= terrace!) invalid('needs phase smaller than terrace');
+  checkAxis(source, invalid);
+  if (source.priority !== undefined) {
+    if (source.frame !== 'world' || source.volumes)
+      invalid('needs a world origin and cannot own volume operations');
   }
 }
 

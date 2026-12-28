@@ -49,18 +49,12 @@ const foundationsOf = ({ intent, packs }: RegionalInput): PlanSurface[] =>
     }),
   );
 
-/** The surfaces of a world, its ground roles first, then those of its paths, plazas and walks. */
-export const planGround = (
+function groundFamilies(
   input: RegionalInput,
   domainId: string,
-): { readonly surfaces: readonly PlanSurface[]; readonly ground: PlanGround } => {
+  indexOf: (surface: PlanSurface) => number,
+): PlanGround {
   const { intent, packs } = input;
-
-  const surfaces = new Map<string, PlanSurface>();
-  const indexOf = (surface: PlanSurface): number => {
-    if (!surfaces.has(surface.id)) surfaces.set(surface.id, surface);
-    return [...surfaces.keys()].indexOf(surface.id);
-  };
   const families = new Map<string, GroundFamily>();
   const unique = new Map<string, GroundFamily>();
   for (const block of intent.terrains) {
@@ -81,6 +75,26 @@ export const planGround = (
     if (!unique.has(key)) unique.set(key, family);
     families.set(block.symbol, unique.get(key)!);
   }
+  return {
+    domain: families.get(domainId)!,
+    families,
+    shoreBlocks: Math.max(...[...unique.values()].map((f) => f.shoreBlocks)),
+  };
+}
+
+/** The surfaces of a world, its ground roles first, then those of its paths, plazas and walks. */
+export const planGround = (
+  input: RegionalInput,
+  domainId: string,
+): { readonly surfaces: readonly PlanSurface[]; readonly ground: PlanGround } => {
+  const { intent, packs } = input;
+
+  const surfaces = new Map<string, PlanSurface>();
+  const indexOf = (surface: PlanSurface): number => {
+    if (!surfaces.has(surface.id)) surfaces.set(surface.id, surface);
+    return [...surfaces.keys()].indexOf(surface.id);
+  };
+  const ground = groundFamilies(input, domainId, indexOf);
   const walks = intent.zones.map((zone) => ({ surface: zone.walk_surface, span: zone.span }));
   for (const { surface: ref, span } of [...intent.paths, ...walks]) {
     if (ref) indexOf(surfaceOf(packs, { path: ref.packPath, name: ref.name }, span));
@@ -100,11 +114,7 @@ export const planGround = (
   for (const surface of foundationsOf(input)) indexOf(surface);
   return {
     surfaces: [...surfaces.values()],
-    ground: {
-      domain: families.get(domainId)!,
-      families,
-      shoreBlocks: Math.max(...[...unique.values()].map((f) => f.shoreBlocks)),
-    },
+    ground,
   };
 };
 
@@ -143,7 +153,10 @@ function choose(
   samples: ReturnType<typeof contributors>,
 ): GroundChoice {
   const family = familyAt(plan, x, z, high - 0.5, samples);
-  const { surfaceOf, shoreBlocks, rockSlope } = family;
+  const { surfaceOf, shoreBlocks, rockSlope, soilDepthTicks: soilDepth } = family;
+  // Sample the first half-cell of each underlying band below the one-block skin.
+  const soilId = familyAt(plan, x, z, high - 2.5, samples).surfaceOf.soil;
+  const rockId = familyAt(plan, x, z, high - 2.5 - soilDepth, samples).surfaceOf.rock;
   const pick = (surface: number) => {
     const mix = plan.surfaces[surface]!;
     return mix.layers.length > 1 ? mixLayer(plan.seed, mix, x, z, 0) : 0;
@@ -154,12 +167,14 @@ function choose(
   if (base && terrain.waterDistance[at]! <= shoreBlocks) role = 'shore';
   if (base && terrain.waterKind[at]) role = 'bed';
   return {
-    family,
+    soilId,
+    rockId,
+    soilDepth,
     role: GROUND_ROLES.indexOf(role),
     surface: surfaceOf[role],
     layer: pick(surfaceOf[role]),
-    soil: pick(surfaceOf.soil),
-    rock: pick(surfaceOf.rock),
+    soil: pick(soilId),
+    rock: pick(rockId),
   };
 }
 
@@ -174,7 +189,9 @@ export const tileColumns = (
   const strata = new Map<number, Map<number, GroundChoice>>();
   const size = tileBlocks * tileBlocks;
   const columns = {
-    family: new Array<GroundFamily>(size),
+    soilId: new Uint8Array(size),
+    rockId: new Uint8Array(size),
+    soilDepth: new Uint16Array(size),
     strata,
     role: new Uint8Array(size),
     surface: new Uint8Array(size),
@@ -187,8 +204,16 @@ export const tileColumns = (
     const z = minZ + Math.floor(at / tileBlocks) * stride;
     const samples = contributors(sources, x, z, plan.seed);
     const choice = choose(plan, terrain, at, x, z, terrain.heights[at]!, samples);
-    columns.family[at] = choice.family;
-    for (const key of ['surface', 'layer', 'role', 'soil', 'rock'] as const)
+    for (const key of [
+      'surface',
+      'layer',
+      'role',
+      'soil',
+      'rock',
+      'soilId',
+      'rockId',
+      'soilDepth',
+    ] as const)
       columns[key][at] = choice[key];
     if (!samples.length) continue;
     for (const { high } of rows?.get(at) ?? []) {

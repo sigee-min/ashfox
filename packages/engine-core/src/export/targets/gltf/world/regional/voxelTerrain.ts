@@ -96,6 +96,8 @@ function groundLight(volume: LocalVolume, { tx, tz, columns: { side } }: LeafInp
   };
 }
 
+const bandOwner = { lip: 'surfaceId', soil: 'soilId', rock: 'rockId' } as const;
+
 /** Only the excavated ground owns cells. Decks, water, and instanced cover keep their own contacts. */
 export function voxelTerrain(
   view: Columns,
@@ -126,8 +128,7 @@ export function voxelTerrain(
             const topBand = band(2 * y + high - 1);
             const bottom = skin[band(2 * y + low)],
               upper = skin[topBand];
-            const owner =
-              skin[topBand === 'lip' ? 'surfaceId' : topBand === 'soil' ? 'soilId' : 'rockId'];
+            const owner = skin[bandOwner[topBand]];
             const top = 2 * y + high === height ? skin.surface : upper;
             return state(
               low,
