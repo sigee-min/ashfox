@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 mod operations;
 pub(crate) use operations::Scratch;
-pub use operations::{RegionalVoxels, VoxelAction, VoxelEdit, VoxelError, VoxelRevision};
+pub use operations::{RegionalVoxels, VoxelError, VoxelRevision};
 mod resident;
 mod trim;
 pub(crate) use resident::{BUDGET, Cover, Resident};
@@ -38,6 +38,8 @@ struct Directory {
 
     #[serde(default)]
     anchors: Vec<Support>,
+    #[serde(default)]
+    blocks: Vec<String>,
 }
 #[derive(Deserialize)]
 struct Instance {
@@ -117,6 +119,7 @@ pub struct Section<'a> {
 
     /// Prop supports in this section.
     pub anchors: Vec<Support>,
+    blocks: Vec<String>,
     bricks: Vec<GridSource<'a>>,
     collisions: Vec<Collision>,
     transmissions: Vec<f32>,
@@ -241,6 +244,7 @@ impl<'a> Generation<'a> {
             trim,
 
             anchors: d.anchors,
+            blocks: d.blocks,
             bricks,
             collisions: d.collisions,
             transmissions: d.transmissions,
@@ -277,6 +281,8 @@ impl Generation<'_> {
         // Model ordinal then terrain (x,z) is the same stable order as the web linker.
         let mut rows = Vec::new();
         let mut offsets = std::collections::HashMap::new();
+        let mut remap = Vec::new();
+        let mut installed = Vec::new();
         let mut grids = Vec::new();
         for (index, section) in self.sections.iter().enumerate() {
             for source in &section.bricks {
@@ -285,9 +291,19 @@ impl Generation<'_> {
                 let offset = match offsets.entry(std::ptr::from_ref(pal)) {
                     std::collections::hash_map::Entry::Occupied(e) => *e.get(),
                     std::collections::hash_map::Entry::Vacant(e) => {
-                        let offset = rows.len();
+                        let offset = remap.len();
                         for id in 1..=u16::MAX {
                             let Some(state) = pal.state(id) else { break };
+                            let slot = remap.len();
+                            remap.push(0);
+                            if state.boxes().is_empty() {
+                                if !matches!(lighting, Lighting::Structure { .. }) {
+                                    return Err(Error::Palette);
+                                }
+                                let name = section.blocks.get(state.collision as usize).ok_or(Error::Palette)?;
+                                installed.push((slot,name.as_str(), state.transmission as u8));
+                                continue;
+                            }
                             let collision = section
                                 .collisions
                                 .get(state.collision as usize)
@@ -335,7 +351,7 @@ impl Generation<'_> {
                             .with_boxes(&collision.boxes)?;
                             rows.push((
                                 (m.block.as_str(), index),
-                                rows.len(),
+                                Some(slot),
                                 block,
                                 Collider {
                                     flags: collision.flags,
@@ -357,31 +373,35 @@ impl Generation<'_> {
         }
         for item in self.blocks {
             let d = &item.definition;
-            let block = Block::custom(&item.name, d.mask, &d.boxes)?;
-            rows.push((
-                (item.name.as_str(), usize::MAX),
-                rows.len(),
-                block,
-                Collider {
-                    flags: 16,
-                    surface: Arc::new(ContactSurface::Name(item.name.clone())),
-                },
-            ));
+            let surface = Arc::new(ContactSurface::Name(item.name.clone()));
+            for block in Block::custom(&item.name, d.mask, &d.boxes)? {
+                rows.push((
+                    (item.name.as_str(), usize::MAX),
+                    None,
+                    block,
+                    Collider {
+                        flags: 16,
+                        surface: surface.clone(),
+                    },
+                ));
+            }
         }
         rows.sort_by_key(|r| r.0);
-        if rows
-            .windows(2)
-            .any(|w| w[0].0.0 == w[1].0.0 && w[1].0.1 == usize::MAX)
-        {
-            return Err(Error::Palette);
-        }
-        let mut remap = vec![0; rows.len()];
+        let mut variants = BTreeMap::new();
         let mut blocks = Vec::with_capacity(rows.len());
         let mut collision = Vec::with_capacity(rows.len());
-        for (_, old, block, shape) in rows {
+        for ((name,_), old, block, shape) in rows {
             collision.push(shape);
             blocks.push(block);
-            remap[old] = blocks.len().try_into().map_err(|_| Error::Capacity)?;
+            let id = blocks.len().try_into().map_err(|_| Error::Capacity)?;
+            if let Some(slot) = old {
+                remap[slot] = id;
+            } else if variants.insert((name,block.pose().unwrap()),id).is_some() {
+                return Err(Error::Palette);
+            }
+        }
+        for (slot,name,bits) in installed {
+            remap[slot] = *variants.get(&(name,bits)).ok_or(Error::Palette)?;
         }
         let grids = grids
             .into_iter()

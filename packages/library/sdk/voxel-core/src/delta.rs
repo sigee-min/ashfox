@@ -1,40 +1,78 @@
 use crate::*;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DeltaCell<'a> {
-    pub cell: Cell,
-    pub before: Option<&'a str>,
-    pub after: Option<&'a str>,
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CellValue {
+    pub block_id: u16,
+    pub facing: u8,
+    pub state: u8,
 }
-/// Borrow only the validated AFXD v1 document's voxel projection.
+
+impl CellValue {
+    pub fn packed(self) -> Result<u8, Error> {
+        if self.facing >= 4
+            || self.state >= 16
+            || self.block_id == 0 && (self.facing | self.state) != 0
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(self.state << 2 | self.facing)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeltaCell {
+    pub cell: Cell,
+    pub value: CellValue,
+}
 pub struct Delta<'a> {
     pub world: &'a str,
     pub digest: &'a str,
     pub revision: u64,
-    pub cells: &'a [DeltaCell<'a>],
+    pub cells: &'a [DeltaCell],
 }
+
 impl<'a> World<'a> {
-    /// Logical name of a catalogue ID. Air and unknown IDs have no entry.
-    pub fn logical(&self, id: u16) -> Option<&'a str> {
-        self.blocks.get(id.checked_sub(1)? as usize).map(|b| b.name)
+    pub fn block_id(&self, name: &str) -> Option<u16> {
+        self.definitions
+            .binary_search_by_key(&name, |&i| self.blocks[i as usize].name)
+            .ok()
+            .map(|i| i as u16 + 1)
     }
-    /// AFXD names a catalogue entry. Undo at the original cell returns its exact
-    /// physical variant, including trim, joint and half-height layer choices.
-    pub fn resolve(&self, name: Option<&str>, base: u16) -> Result<u16, Error> {
-        if base as usize > self.blocks.len() {
-            return Err(Error::Palette);
+    pub fn value(&self, id: u16) -> Result<CellValue, Error> {
+        if id == 0 {
+            return Ok(CellValue::default());
         }
-        let Some(name) = name else { return Ok(0) };
-        if self.logical(base) == Some(name) {
+        let b = self.blocks.get(id as usize - 1).ok_or(Error::Palette)?;
+        let block_id = self.definitions.partition_point(|&i| i < id) as u16;
+        let bits = if b.palette.is_none() {
+            b.state as u8
+        } else {
+            0
+        };
+        Ok(CellValue {
+            block_id,
+            facing: bits & 3,
+            state: bits >> 2,
+        })
+    }
+    pub fn resolve(&self, value: CellValue, base: u16) -> Result<u16, Error> {
+        let bits = value.packed()?;
+        if value == self.value(base)? {
             return Ok(base);
         }
-        let i = self.blocks.partition_point(|b| b.name < name);
+        if value.block_id == 0 {
+            return Ok(0);
+        }
+        let i = *self
+            .definitions
+            .get(value.block_id as usize - 1)
+            .ok_or(Error::Palette)? as usize;
         self.blocks[i..]
             .iter()
-            .take_while(|b| b.name == name)
-            .position(|b| {
-                b.palette
-                    .is_some_and(|p| !p.state(b.state).unwrap().covered)
+            .take_while(|b| b.name == self.blocks[i].name)
+            .position(|b| match b.palette {
+                None => b.state == u16::from(bits),
+                Some(p) => bits == 0 && !p.state(b.state).unwrap().covered,
             })
             .map(|offset| (i + offset + 1) as u16)
             .ok_or(Error::Palette)
@@ -50,11 +88,10 @@ impl<'a> World<'a> {
     pub fn cut(&self) -> u64 {
         self.cut
     }
-    pub fn delta(&self) -> impl ExactSizeIterator<Item = DeltaCell<'a>> + '_ {
+    pub fn delta(&self) -> impl ExactSizeIterator<Item = DeltaCell> + '_ {
         self.patch.iter().map(move |e| DeltaCell {
             cell: e.cell,
-            before: self.logical(e.before),
-            after: self.logical(e.after),
+            value: self.value(e.after).unwrap(),
         })
     }
     pub fn restore(
@@ -87,10 +124,7 @@ impl<'a> World<'a> {
             }
             let cell = row.cell;
             let base = self.base(cell)?;
-            if self.logical(base) != row.before {
-                return Err(Error::Stale);
-            }
-            let after = self.resolve(row.after, base)?;
+            let after = self.resolve(row.value, base)?;
             if after == base {
                 return Err(Error::Invalid);
             }

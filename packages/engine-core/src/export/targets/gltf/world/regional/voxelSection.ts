@@ -77,7 +77,7 @@ function encodeGrid(grid: Grid, fractions: number[], place: string) {
   if (
     fractions.length > 63 ||
     faces.rows.length > 2048 ||
-    states.rows.some((s) => !s.boxes.length || s.boxes.length > 64)
+    states.rows.some((s) => s.boxes.length > 64)
   )
     throw new Error(
       `${place} brick ${grid.at} exceeds voxel capacity (${fractions.length} fractions, ${faces.rows.length} faces, ${Math.max(...states.rows.map((s) => s.boxes.length))} boxes per state)`,
@@ -173,7 +173,7 @@ export function voxelSection(place: string) {
   }
   function finish(
     lightPage: (at: Point) => Uint8Array,
-    metadata: Pick<Directory, 'anchors' | 'originY' | 'size' | 'placements' | 'supportLoss'>,
+    metadata: Pick<Directory, 'blocks' | 'anchors' | 'originY' | 'size' | 'placements' | 'supportLoss'>,
     pages: () => Iterable<Grid> = () => grids.values(),
   ) {
     // All ground leaves share the world tick lattice, even across unloaded borders.

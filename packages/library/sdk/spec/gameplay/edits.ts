@@ -1,11 +1,13 @@
 import type { RegionalRevision } from '../regionalIndex';
 import type { SpatialPoint } from '../spatial';
 
-export interface BlockEdit {
+export type { DeltaCell as BlockEdit } from './delta';
+export interface BlockCue {
   readonly cell: readonly [number, number, number];
-  readonly action: 'break' | 'place';
-  readonly material: string;
+  readonly kind: 'sound' | 'vfx';
+  readonly name: string;
 }
+export type RevisionListener = (revision: RegionalRevision, cues: readonly BlockCue[]) => void;
 export interface VoxelOccupant {
   readonly min: SpatialPoint;
   readonly max: SpatialPoint;

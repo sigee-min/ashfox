@@ -98,8 +98,9 @@ impl Page<'_> {
         for &id in self.ids.iter() {
             if !self.mapping.iter().any(|p| p.0 == id) {
                 let b = blocks[id as usize - 1];
-                let palette = b.palette.ok_or(Error::Palette)?;
-                collect(&mut out.fractions, palette, palette.state(b.state).unwrap())?;
+                if let Some(palette) = b.palette {
+                    collect(&mut out.fractions, palette, palette.state(b.state).unwrap())?;
+                }
                 self.mapping.push((id, 0));
             }
         }
@@ -123,8 +124,9 @@ impl Page<'_> {
         }
         for (id, key) in self.mapping.iter_mut().skip(1) {
             let b = blocks[*id as usize - 1];
-            let palette = b.palette.ok_or(Error::Palette)?;
-            *key = intern(&mut out, palette, palette.state(b.state).unwrap())?;
+            if let Some(palette) = b.palette {
+                *key = intern(&mut out, palette, palette.state(b.state).unwrap())?;
+            }
         }
         self.brick = Brick::empty(Arc::new(out));
         for (i, &id) in self.ids.iter().enumerate() {

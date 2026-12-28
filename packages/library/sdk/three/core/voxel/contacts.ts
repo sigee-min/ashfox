@@ -157,23 +157,16 @@ class VoxelContacts {
       this.extendColumn(wx + ',' + wz, placement, y, after);
     }
   }
-  private detach(
-    placement: bigint,
-    id: string,
-    cell: SpatialPoint,
-    before: string,
-    after?: string,
-  ) {
+  private detach(placement: bigint, id: string, cell: SpatialPoint, before: number, after: number) {
     if (before === after) return;
     for (const prop of this.supports.get(placement + '/' + cell.join()) ?? [])
       this.hidden.add(prop);
-    const { blocks, runtime } = this.linked;
-    const emits = (material: string) => blocks[runtime.ids.get(material)! - 1]!.emission;
+    const emits = (id: number) => this.linked.blocks[id - 1]!.emission;
     if (emits(before) && !(after && emits(after)))
       this.removed.add(id + '/light_' + cell.join('_'));
     this.fixturesChanged ||= this.hidden.size > 0 || this.removed.size > 0;
   }
-  private extendColumn(key: string, placement: bigint, y: number, after?: string) {
+  private extendColumn(key: string, placement: bigint, y: number, after: number) {
     let changes = this.columns.get(key);
     if (!changes) this.columns.set(key, (changes = new Map()));
     if (!placement) changes.set(y, !!after);

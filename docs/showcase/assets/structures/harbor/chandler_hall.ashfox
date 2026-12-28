@@ -6,7 +6,7 @@ structure chandler_hall {
   import "std/structure/block/solids" as solids;
   import "std/structure/block/trees" as trees;
   import "std/structure/style/interiors" as styles;
-  import "std/asset/furniture/balance_scales" as f_scales;
+  import "std/asset/furniture/desk_set" as f_set;
   import "std/asset/furniture/barrel" as f_barrel;
   import "std/asset/furniture/candle" as f_candle;
   import "std/asset/furniture/counter" as f_counter;
@@ -14,9 +14,7 @@ structure chandler_hall {
   import "std/asset/furniture/fireplace" as f_fireplace;
   import "std/asset/furniture/oak_chair" as f_chair;
   import "std/asset/furniture/oak_sconce" as f_sconce;
-  import "std/asset/furniture/open_ledger" as f_ledger;
   import "std/asset/furniture/pendant" as f_pendant;
-  import "std/asset/furniture/quill_and_ink" as f_quill;
   import "std/asset/furniture/shelving" as f_shelving;
   import "std/asset/furniture/spruce_chest" as f_chest;
   import "std/structure/room/programs" as rooms;
@@ -55,9 +53,7 @@ structure chandler_hall {
         dna { arch = nordic; mood = warm_hearth; }
         architecture { ceiling = beamed; baseboard = trim; }
         place counter { asset = f_counter; at = (6, 1, 5); facing = south; }
-        scatter scales { query = { all = [scales]; }; on = counter; count = 1; }
-        scatter ledger { query = { all = [ledger]; }; on = counter; count = 1; }
-        scatter quill { query = { all = [parchment]; }; on = counter; count = 1; }
+        scatter accounts { query = { all = [desk_set]; }; on = counter; count = 1; }
         place shelves { asset = f_shelving; at = (7, 1, 3); facing = west; against = wall; }
         place casks { asset = f_barrel; at = (5, 1, 3); facing = south; }
         place wall_lamp { asset = f_sconce; at = (4, 3, 6); facing = north; }

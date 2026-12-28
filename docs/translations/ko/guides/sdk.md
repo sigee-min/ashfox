@@ -96,16 +96,16 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 
 ## 플레이 세션 저장과 복원
 
-`ashfox-voxel.wasm`을 `ashfox-three.ts` 옆에 둡니다. 불러온 월드의 부호 있는 블록 좌표와 재질 이름을 사용하세요. 한 묶음은 브릭과 타일 경계를 넘을 수 있으며 각 셀은 한 번만 지정합니다. 제거하려면 재질이 일치해야 합니다. 빈 셀에 배치하면 사용 가능한 첫 번째 기본 상태를 선택합니다. 점유 영역을 월드 좌표계의 미터 단위로 전달하면 그 안에 고체를 놓을 수 없습니다. 요청을 거절하면 리비전은 그대로이고 이벤트도 발생하지 않습니다.
+`ashfox-voxel.wasm`을 `ashfox-three.ts` 옆에 둡니다. 불러온 월드에서 `world.blockId(name)`으로 블록 ID를 찾고 부호 있는 블록 좌표에 ID, 방향(0~3), 선언된 상태 코드를 함께 쓰세요. 세 값을 모두 0으로 쓰면 제거합니다. 한 묶음은 브릭과 타일 경계를 넘을 수 있으며 각 셀은 한 번만 지정합니다. 문의 위아래는 별도 셀이므로 둘 다 바꾸려면 두 셀을 명시하세요. 점유 영역을 월드 좌표계의 미터 단위로 전달하면 그 안에 고체를 놓을 수 없습니다. 요청을 거절하면 리비전은 그대로이고 이벤트도 발생하지 않습니다.
 
-두 엔진에서 검증된 동일한 지역 인덱스를 사용합니다. 전체 AFXD v1 저장본을 읽을 때는 월드 ID, 인덱스 다이제스트, 저장한 리비전, 초기 액터와 셀, 에셋, 액션 큐, 소켓, 상호작용 검사 함수를 `DeltaBase`에 지정합니다. 저장소는 애플리케이션이 관리합니다.
+두 엔진에서 검증된 동일한 지역 인덱스를 사용합니다. 전체 AFXD v2 저장본을 읽을 때는 월드 ID, 인덱스 다이제스트, 저장한 리비전, 초기 액터와 셀, 에셋, 액션 큐, 소켓, 상호작용 검사 함수를 `DeltaBase`에 지정합니다. 저장소는 애플리케이션이 관리합니다.
 
 ```ts
 import { serializeDelta, validateDelta, voxelProjection, withVoxelCut } from './ashfox-three';
 
 const stop = world.onRevision((revision) => console.log(revision.revision));
 const result = world.applyEdits(world.revision, [
-  { cell: [-1, 1, 0], action: 'break', material: 'stone' },
+  { cell: [-1, 1, 0], blockId: 0, facing: 0, state: 0 },
 ], occupants);
 if ('failure' in result) console.warn(result.failure);
 stop();

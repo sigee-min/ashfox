@@ -71,6 +71,7 @@ function instantiate(bytes, arena) {
     support: 4,
     begin: 0,
     occupant: 6,
+    resolve: 3,
     change: 7,
     apply: 2,
     known: 11,
@@ -161,6 +162,11 @@ function replayBrick(bytes, palette, steps, dense) {
   input(Buffer.from('wall'));
   for (const state of [1, 2])
     assert.equal(api.block(0, state, 1, 4, 255, 0, 0, 0, 0, 0, 0, 4), state);
+  const panel = Buffer.alloc(5 + 48);
+  panel.write('wheel');
+  [1, 0, 3, 5, 6, 9].forEach((v, i) => panel.writeDoubleLE(v, 5 + i * 8));
+  input(panel);
+  assert.equal(api.block(0, 0, 4, 0, 1, 0, 0, 0, 0, 0, 0, 5), 6);
   const tile = Buffer.alloc(21 + 512 + 4096 * 2 + 4);
   tile[21] = tile[21 + 512] = tile[tile.length - 4] = 1;
   tile[tile.length - 2] = 2;
@@ -173,6 +179,8 @@ function replayBrick(bytes, palette, steps, dense) {
   const result = api.open(1, 1, 1, 2, 4096, 0, 0, 0);
   assert(result > 0);
   if (dense) assert.deepEqual(quads, dense[1].flat());
+  assert(api.resolve(2, 0, 1) < 0);
+  for (let i = 0; i < 4; i++) assert.equal(api.resolve(2, i, 2), 3 + i);
   for (const [seq, before, after, expected] of steps) {
     api.begin();
     assert.equal(api.change(0, 15, 15, 15, before, after * 2, 0), 0);

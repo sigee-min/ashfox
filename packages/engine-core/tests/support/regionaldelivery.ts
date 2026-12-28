@@ -222,8 +222,13 @@ export const hosted = async (root: string, banded = false): Promise<void> => {
   const initial = world.revision,
     empty = world.save();
   const height = world.heightAt(-1, 0)!;
+  const air = { blockId: 0, facing: 0, state: 0 };
   const place = [
-    { action: 'place', cell: [-1, Math.ceil(height), 0], material: 'terrain.GrassTopSurface' },
+    {
+      ...air,
+      cell: [-1, Math.ceil(height), 0],
+      blockId: world.blockId('terrain.GrassTopSurface')!,
+    },
   ] as const;
   let events = 0;
   const stop = world.onRevision(() => events++);
@@ -254,12 +259,12 @@ export const hosted = async (root: string, banded = false): Promise<void> => {
       return draws;
     };
     const baseline = panes();
-    const glass = { ...place[0], material: 'glass' };
+    const glass = { ...place[0], blockId: world.blockId('glass')! };
     assert.ok('revision' in world.restore(world.revision, empty));
     assert.ok('revision' in world.applyEdits(world.revision, [glass]));
     const glazed = world.save();
     assert.equal(panes(), baseline + 1);
-    assert.ok('revision' in world.applyEdits(world.revision, [{ ...glass, action: 'break' }]));
+    assert.ok('revision' in world.applyEdits(world.revision, [{ ...glass, ...air }]));
     assert.equal(panes(), baseline);
     assert.ok('revision' in world.restore(world.revision, glazed));
     assert.equal(panes(), baseline + 1);
@@ -275,16 +280,16 @@ export const hosted = async (root: string, banded = false): Promise<void> => {
       for (const y of [4, 3, 2]) {
         const cell = [0, y, z] as const;
         const material = y === 2 ? rock : band;
-        for (const action of ['break', 'place'] as const)
+        for (const blockId of [0, world.blockId(material)!])
           assert.ok(
-            'revision' in world.applyEdits(world.revision, [{ action, cell, material }]),
+            'revision' in world.applyEdits(world.revision, [{ ...air, cell, blockId }]),
             cell.join(),
           );
         assert.ok('revision' in world.restore(world.revision, empty));
         assert.deepEqual(world.save(), empty);
       }
     }
-    const dig = (y: number) => ({ action: 'break', cell: [0, y, 56], material: rock }) as const;
+    const dig = (y: number) => ({ ...air, cell: [0, y, 56] }) as const;
     await world.streamAround([0.5, 8, 56.5]);
     const pit = [5, 4, 3, 2].map(dig);
     const check = (floor?: number, z = 56.5) => {
@@ -314,7 +319,10 @@ export const hosted = async (root: string, banded = false): Promise<void> => {
     check(6);
     for (const edit of pit) assert.ok('revision' in world.applyEdits(world.revision, [edit]));
     check(2);
-    assert.ok('revision' in world.applyEdits(world.revision, [{ ...dig(4), action: 'place' }]));
+    assert.ok(
+      'revision' in
+        world.applyEdits(world.revision, [{ ...dig(4), blockId: world.blockId(rock)! }]),
+    );
     check(5);
     assert.ok('revision' in world.restore(world.revision, dug));
     check(2);
@@ -325,7 +333,7 @@ export const hosted = async (root: string, banded = false): Promise<void> => {
     check();
     assert.ok('revision' in world.restore(world.revision, empty));
     await world.streamAround([0.5, 8, 0.5]);
-    const seam = { action: 'break', cell: [0, -1, 0], material: 'terrain.MossSurface' } as const;
+    const seam = { ...air, cell: [0, -1, 0] } as const;
     assert.ok('revision' in world.applyEdits(world.revision, [seam]));
     check(0.5, 0.5);
     assert.ok('revision' in world.restore(world.revision, empty));

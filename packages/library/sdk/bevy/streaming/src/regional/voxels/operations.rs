@@ -10,29 +10,13 @@ use crate::{
 use ashfox_bevy_foundation::regional::RegionalRevision;
 use bevy::prelude::{Event, Mut, World};
 
-/// A material precondition on break, or a material to place into air.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum VoxelAction {
-    /// Remove the named block.
-    Break,
-    /// Fill one empty cell.
-    Place,
-}
-
-/// One change in a regional batch.
-#[derive(Clone, Copy, Debug)]
-pub struct VoxelEdit<'a> {
-    /// Signed absolute block coordinates.
-    pub cell: [i32; 3],
-    /// Operation and occupancy precondition.
-    pub action: VoxelAction,
-    /// Logical name in the linked catalogue.
-    pub material: &'a str,
-}
-
 /// Emitted once after all consumers see the committed revision.
 #[derive(Event, Debug)]
-pub struct VoxelRevision(pub RegionalRevision);
+pub struct VoxelRevision(
+    pub RegionalRevision,
+    /// One-shot cues in batch and declaration order, with absolute cell coordinates.
+    pub Vec<([i32; 3], ashfox_bevy_foundation::assets::game::StateCue)>,
+);
 
 /// A refused operation leaves the committed revision intact.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,10 +44,10 @@ pub trait RegionalVoxels {
     fn apply_edits(
         &mut self,
         expected: &RegionalRevision,
-        changes: &[VoxelEdit],
+        changes: &[DeltaCell],
         occupants: &[Bounds],
     ) -> Result<RegionalRevision>;
-    /// Serialize the current AFXD v1 voxel cut for application-owned storage.
+    /// Serialize the current AFXD v2 voxel cut for application-owned storage.
     fn save(&self) -> Result<Vec<u8>>;
     /// Replace the complete patch, including undo of absent cells.
     fn restore(
@@ -151,7 +135,7 @@ impl AshfoxRegionalState {
 }
 
 enum Change<'a> {
-    Batch(&'a [VoxelEdit<'a>]),
+    Batch(&'a [DeltaCell]),
     Restore(DeltaDocument),
 }
 
@@ -165,7 +149,7 @@ impl RegionalVoxels for World {
     fn apply_edits(
         &mut self,
         expected: &RegionalRevision,
-        changes: &[VoxelEdit],
+        changes: &[DeltaCell],
         occupants: &[Bounds],
     ) -> Result<RegionalRevision> {
         publish(self, expected, Change::Batch(changes), occupants)
@@ -202,8 +186,7 @@ impl RegionalVoxels for World {
             .map(|e| {
                 Ok(DeltaCell {
                     cell: layout.absolute(e.cell)?,
-                    before: e.before.map(str::to_owned),
-                    after: e.after.map(str::to_owned),
+                    value: e.value,
                 })
             })
             .collect::<Result<Vec<_>>>()?;
@@ -230,6 +213,7 @@ fn publish(
     change: Change,
     occupants: &[Bounds],
 ) -> Result<RegionalRevision> {
+    let mut cues = Vec::new();
     let next = ecs
         .try_resource_scope(|_ecs, mut state: Mut<AshfoxRegionalState>| -> Result<_> {
             let open = state.open.as_mut().ok_or(Error::Unavailable)?;
@@ -271,13 +255,25 @@ fn publish(
                         for e in batch {
                             let cell = layout.local(e.cell)?;
                             let before = live.cell(cell)?;
-                            let after = match e.action {
-                                VoxelAction::Break if live.logical(before) == Some(e.material) => 0,
-                                VoxelAction::Place if before == 0 => {
-                                    live.resolve(Some(e.material), live.base(cell)?)?
-                                }
-                                _ => return Err(Error::Stale.into()),
-                            };
+                            let after = live.resolve(e.value, live.base(cell)?)?;
+                            let old = live.value(before)?;
+                            if old.block_id == e.value.block_id
+                                && old.state != e.value.state
+                                && let Some(edge) = r
+                                    .linked
+                                    .data
+                                    .blocks
+                                    .iter()
+                                    .find(|b| live.block_id(&b.name) == Some(old.block_id))
+                                    .and_then(|b| b.states.as_ref())
+                                    .and_then(|s| {
+                                        s.transitions
+                                            .iter()
+                                            .find(|t| t.from == old.state && t.to == e.value.state)
+                                    })
+                            {
+                                cues.extend(edge.cues.iter().cloned().map(|cue| (e.cell, cue)));
+                            }
                             scratch.edits.push(Edit {
                                 cell,
                                 before,
@@ -293,8 +289,7 @@ fn publish(
                             .map(|e| {
                                 Ok(core::DeltaCell {
                                     cell: layout.local(e.cell)?,
-                                    before: e.before.as_deref(),
-                                    after: e.after.as_deref(),
+                                    value: e.value,
                                 })
                             })
                             .collect::<Result<Vec<_>>>()?;
@@ -338,6 +333,6 @@ fn publish(
             Ok(open.base.clone())
         })
         .ok_or(Error::Unavailable)??;
-    ecs.trigger(VoxelRevision(next.clone()));
+    ecs.trigger(VoxelRevision(next.clone(), cues));
     Ok(next)
 }

@@ -128,7 +128,14 @@ impl State {
         let collision = r.word()?;
         let transmission = r.word()?;
         let n = r.byte()?;
-        if !(1..=64).contains(&n) {
+        // A zero-cuboid entry names a pack definition in the section dictionary.
+        if n == 0 {
+            if collision > u16::MAX as u32 || transmission >= 64 {
+                return Err(Error::Palette);
+            }
+            return Ok(Self {collision,transmission,boxes:Vec::new(),opaque:false,covered:false});
+        }
+        if n > 64 {
             return Err(Error::Palette);
         }
         let mut boxes = Vec::with_capacity(n as usize);

@@ -37,7 +37,6 @@ struct Runtime {
     summary: Vec<u32>,
     palettes: Vec<&'static Arc<Palette>>,
     blocks: Vec<Block<'static>>,
-    names: Vec<&'static str>,
     leaves: Vec<GroundLeaf>,
     decks: Vec<[i32; 6]>,
     halo: std::collections::BTreeSet<[i32; 3]>,
@@ -45,7 +44,7 @@ struct Runtime {
     anchors: Vec<Anchor>,
     world: Option<World<'static>>,
     edits: Vec<Edit>,
-    delta: Vec<DeltaCell<'static>>,
+    delta: Vec<DeltaCell>,
     bounds: Vec<Bounds>,
     faces: Vec<[u32; 3]>,
     shade: Vec<[u8; 2]>,
@@ -107,16 +106,6 @@ impl Runtime {
             [x, y, z],
         ))
     }
-    fn name(&self, id: u16) -> Result<Option<&'static str>, Error> {
-        if id == 0 {
-            return Ok(None);
-        }
-        self.names
-            .get(id as usize - 1)
-            .copied()
-            .map(Some)
-            .ok_or(Error::Palette)
-    }
 }
 
 #[unsafe(no_mangle)]
@@ -168,25 +157,29 @@ pub extern "C" fn block(
             })
             .collect::<Vec<_>>()
             .leak();
-        let linked = if state == 0 {
-            Block::custom(name, mask.try_into().map_err(|_| Error::Palette)?, boxes)?
-        } else {
-            Block::resolved(
+        if state == 0 {
+            s.blocks.extend(Block::custom(
                 name,
-                *s.palettes.get(index).ok_or(Error::Palette)?,
-                state,
-                mask,
-                Light { emission, loss },
-                [openings, navigation],
-                Surface {
-                    flags,
-                    albedo: [r, g, b],
-                },
-            )?
-            .with_boxes(boxes)?
-        };
-        s.blocks.push(linked);
-        s.names.push(name);
+                mask.try_into().map_err(|_| Error::Palette)?,
+                boxes,
+            )?);
+        } else {
+            s.blocks.push(
+                Block::resolved(
+                    name,
+                    *s.palettes.get(index).ok_or(Error::Palette)?,
+                    state,
+                    mask,
+                    Light { emission, loss },
+                    [openings, navigation],
+                    Surface {
+                        flags,
+                        albedo: [r, g, b],
+                    },
+                )?
+                .with_boxes(boxes)?,
+            );
+        }
         Ok(s.blocks.len())
     })
 }
@@ -454,6 +447,7 @@ pub extern "C" fn open(
                 if (0..16).contains(&y) { y as u8 } else { 255 }
             }));
         }
+        s.output[15] = w.resident() as f64;
         s.seen.resize(w.resident() * 64, 0);
         s.visits.resize(steps, Visit::default());
         s.edits.reserve(edits);
@@ -533,6 +527,20 @@ pub extern "C" fn occupant(x: f64, y: f64, z: f64, a: f64, b: f64, c: f64) {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn resolve(block_id: u16, facing: u8, state: u8) -> i32 {
+    run(|s| {
+        Ok(s.world()?.resolve(
+            CellValue {
+                block_id,
+                facing,
+                state,
+            },
+            0,
+        )? as usize)
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn change(
     tile: usize,
     x: i32,
@@ -547,8 +555,11 @@ pub extern "C" fn change(
         if restore {
             s.delta.push(DeltaCell {
                 cell,
-                before: s.name(before)?,
-                after: s.name(after)?,
+                value: CellValue {
+                    block_id: before,
+                    facing: (after & 3) as u8,
+                    state: (after >> 2).try_into().map_err(|_| Error::Invalid)?,
+                },
             });
         } else {
             s.edits.push(Edit {
@@ -629,6 +640,7 @@ pub extern "C" fn apply(revision: f64, cut: f64) -> i32 {
             return Err(Error::Cancelled);
         }
         pending.commit(count, &s.bounds)?;
+        s.output[15] = w.resident() as f64;
         s.seen.resize(w.resident() * 64, 0);
         Ok(count)
     })

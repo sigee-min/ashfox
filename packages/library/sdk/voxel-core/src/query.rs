@@ -75,9 +75,14 @@ impl Bounds {
     }
 }
 impl Block<'_> {
-    fn bounds(&self, index: usize) -> Option<Bounds> {
+    pub(crate) fn bounds(&self, index: usize) -> Option<Bounds> {
         if !self.boxes.is_empty() {
-            let b = self.boxes.get(index)?;
+            let mut b = *self.boxes.get(index)?;
+            if self.palette.is_none() {
+                for _ in 0..self.state & 3 {
+                    b = [16. - b[5], b[1], b[0], 16. - b[2], b[4], b[3]];
+                }
+            }
             return Some(Bounds {
                 min: core::array::from_fn(|i| b[i] / 16.),
                 max: core::array::from_fn(|i| b[i + 3] / 16.),

@@ -81,8 +81,7 @@ fn regional_vectors_take_memory_in_one_order() {
         period: 0.05,
         cells: vec![DeltaCell {
             cell: [-1, 1, 0],
-            before: Some("stone".into()),
-            after: None,
+            value: Default::default(),
         }],
         interactions: vec![DeltaInteraction {
             id: "lever".into(),
@@ -100,7 +99,7 @@ fn regional_vectors_take_memory_in_one_order() {
     let cut = full.voxel_projection().unwrap();
     assert_eq!(
         sha256_hex(&cut),
-        "b53b3236477e09df8d12c89c979d208d5c396e91c443dc0803d9d7b32708aedd"
+        "556c8074c72bfefe166000119a0abdce23e13228d933fef122f86fc3620979dc"
     );
     assert_eq!(
         full.clone().with_voxel_cut(&bytes).unwrap_err(),

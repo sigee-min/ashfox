@@ -145,7 +145,7 @@ impl AshfoxRegionalGround {
                 .expect("committed regional cell");
             let changes = self.changed.entry([x.into(), z.into()]).or_default();
             if change.cell.0 == 0 {
-                changes.insert(y, change.after.is_some());
+                changes.insert(y, change.value.block_id != 0);
             }
         }
     }

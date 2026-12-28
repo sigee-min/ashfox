@@ -189,7 +189,7 @@ registerTest(
           world.updateStill(cam); renderSum(scene, cam);
           const cell = [-1, Math.ceil(world.heightAt(-1, 0)), 0];
           for (const material of ['terrain.GrassTopSurface', 'bricks']) for (const action of ['place', 'break']) {
-            const apply = () => world.applyEdits(world.revision, [{ action, cell, material }]);
+            const apply = () => world.applyEdits(world.revision, [{ facing: 0, state: 0, cell, blockId: action === 'break' ? 0 : world.blockId(material) }]);
             let edit = apply();
             // The previous edit's page can still be in use by the GPU.
             for (let i = 0; edit.failure === 'unavailable' && i < 60; i++) {

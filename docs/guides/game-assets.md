@@ -239,14 +239,11 @@ front edge of the 4u-deep board when the hips are 2.3835u above it.
 Check the projecting feet, head and arms against the moving geometry too.
 
 Use the same bottom-centred placement for stationary containers. To remove
-a load, reverse its approach. For a regional prop with a [declared leaf](../language/model.md),
-load its logical tile and read the placement revision. A direct prop uses its
-placement ID. For a furnished prop use the compact JSON array of the parent ID
-and the zero-based index in `interior.props`, for example `JSON.stringify([house.id, i])`.
-Pass the placement, generation, expected revision, leaf ID and value to
-`poseLeaf` in Three.js or `SpatialWorld::pose_leaf` in Bevy. Use the returned
-revision for the next sample. Hinges take degrees and slides take sixteenths.
-The game owns timing and clearance checks.
+a load, reverse its approach. To operate an installed block, use `applyEdits` in Three.js or
+`apply_edits` in Bevy. Write the new state code at the same cell with the
+same block ID and facing. A committed state change delivers the directed
+edge’s sound and VFX cues once in declaration order. Loading and restoring
+apply the held pose silently.
 
 Choose the asset that matches the scene.
 

@@ -1,4 +1,10 @@
-import type { BlockEdit, VoxelOccupant, VoxelResult } from '../../../spec/gameplay/edits';
+import type {
+  BlockCue,
+  RevisionListener,
+  BlockEdit,
+  VoxelOccupant,
+  VoxelResult,
+} from '../../../spec/gameplay/edits';
 import type { RegionalRevision } from '../../../spec/regionalIndex';
 import { DeltaError, deltaRequire } from '../gameplay/delta/codec';
 import { readVoxelCut, voxelProjection } from '../gameplay/delta';
@@ -21,7 +27,7 @@ function localVoxelCell({ frame, section }: VoxelOwner, cell: VoxelPoint): Voxel
 }
 class VoxelOperations {
   private readonly owners = new Map<bigint, number>();
-  private readonly listeners = new Set<(r: RegionalRevision) => void>();
+  private readonly listeners = new Set<RevisionListener>();
   private publishing = false;
   constructor(
     private readonly linked: LinkedVoxels,
@@ -37,7 +43,7 @@ class VoxelOperations {
     this.contacts.refresh(this.owners);
     this.spatial.reindex(this.contacts);
   }
-  subscribe(listener: (r: RegionalRevision) => void) {
+  subscribe(listener: RevisionListener) {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
@@ -64,30 +70,48 @@ class VoxelOperations {
       world,
       baseDigest: digest,
       revision,
-      cells: cells.map(({ placement, cell, before, after }) => ({
+      cells: cells.map(({ placement, cell, blockId, facing, state }) => ({
         cell: absoluteVoxelCell(this.linked.bricks[this.owners.get(placement)!]!, cell),
-        before,
-        after,
+        blockId,
+        facing,
+        state,
       })),
     });
   }
-  private edit(changes: readonly BlockEdit[]) {
-    const { runtime, blocks } = this.linked;
+  blockId(name: string) {
+    return this.linked.runtime.definitions.get(name);
+  }
+  private edit(changes: readonly BlockEdit[], cues: BlockCue[]) {
+    const { runtime } = this.linked;
     deltaRequire(changes.length > 0);
-    return changes.map(({ cell, action, material }) => {
+    return changes.map(({ cell, blockId, facing, state }) => {
       const {
         tile,
         cell: [x, y, z],
       } = this.address(cell);
       const at = { tile, x, y, z };
-      const after = runtime.ids.get(material);
-      deltaRequire(after !== undefined);
-      if (action === 'place') return { ...at, before: 0, after };
-      deltaRequire(action === 'break');
       const before = runtime.sample(at);
       deltaRequire(before !== undefined, 'unavailable');
-      deltaRequire(blocks[before - 1]?.name === material, 'stale');
-      return { ...at, before, after: 0 };
+      deltaRequire(
+        Number.isInteger(blockId) &&
+          blockId >= 0 &&
+          blockId <= 65535 &&
+          Number.isInteger(facing) &&
+          facing >= 0 &&
+          facing < 4 &&
+          Number.isInteger(state) &&
+          state >= 0 &&
+          state < 16,
+      );
+      const old = this.linked.blocks[before - 1];
+      if (old && 'block' in old && this.blockId(old.name) === blockId) {
+        const from = runtime.output[3]!;
+        const edge = old.states?.transitions.find((e) => e.from === from && e.to === state);
+        for (const cue of edge?.cues ?? []) cues.push({ cell: [...cell], ...cue });
+      }
+      const after = runtime.abi.resolve(blockId, facing, state);
+      deltaRequire(after >= 0);
+      return { ...at, before, after };
     });
   }
   private cut(bytes: Uint8Array) {
@@ -96,7 +120,10 @@ class VoxelOperations {
       world === this.spatial.revision.world && baseDigest === this.spatial.revision.baseDigest,
       'stale',
     );
-    const rows = cells.map(({ cell, before, after }) => ({ ...this.address(cell), before, after }));
+    const rows = cells.map(({ cell, ...value }) => ({
+      ...this.address(cell),
+      ...value,
+    }));
     rows.sort((a, b) =>
       a.placement === b.placement
         ? a.cell[0] - b.cell[0] || a.cell[1] - b.cell[1] || a.cell[2] - b.cell[2]
@@ -127,6 +154,7 @@ class VoxelOperations {
       return { failure: 'busy' };
     }
     const { runtime } = this.linked;
+    const cues: BlockCue[] = [];
     const scale = ([x, y, z]: VoxelPoint): VoxelPoint => [
       x / this.meters,
       y / this.meters,
@@ -137,7 +165,7 @@ class VoxelOperations {
       const ok =
         input instanceof Uint8Array
           ? runtime.restore(r.revision, this.cut(input), bounds)
-          : runtime.edit(r.revision, this.edit(input), bounds);
+          : runtime.edit(r.revision, this.edit(input, cues), bounds);
       if (!ok) {
         switch (runtime.failure) {
           case -11:
@@ -165,7 +193,7 @@ class VoxelOperations {
     try {
       for (const listener of [...this.listeners]) {
         try {
-          listener(revision);
+          listener(revision, cues);
         } catch (error) {
           globalThis.reportError?.(error);
         }

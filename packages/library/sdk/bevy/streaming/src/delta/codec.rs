@@ -3,7 +3,7 @@ use DeltaError::{Invalid, Oversized};
 use ashfox_bevy_foundation::regional::spatial::Frame;
 
 const LIMIT: usize = 8 * 1024 * 1024;
-const HEADER: &[u8] = b"AFXD\x01";
+const HEADER: &[u8] = b"AFXD\x02";
 
 struct Reader<'a> {
     bytes: &'a [u8],
@@ -219,11 +219,27 @@ record!(
     motion: Option<DeltaMotion> => "Free motor",
 );
 record!(
-    DeltaCell, "Absolute block substitution. None means air.",
-    cell: [i32;3] => "Grid coordinate",
-    before: Option<String> => "Base material",
-    after: Option<String> => "Final material",
+    DeltaCell, "Final substitution at an absolute block coordinate.",
+    cell: [i32;3] => "Absolute grid coordinate.",
+    value: ashfox_voxel_core::CellValue => "Logical block, cardinal facing and authored pose.",
 );
+impl Field for ashfox_voxel_core::CellValue {
+    fn read(r: &mut Reader) -> Check<Self> {
+        let block_id = u16::read(r)?;
+        let bits = u8::read(r)?;
+        let value = Self {
+            block_id,
+            facing: bits & 3,
+            state: bits >> 2,
+        };
+        value.packed().map_err(|_| Invalid)?;
+        Ok(value)
+    }
+    fn write(&self, w: &mut Writer) -> Check<()> {
+        self.block_id.write(w)?;
+        self.packed().map_err(|_| Invalid)?.write(w)
+    }
+}
 record!(
     DeltaInteraction, "Committed use point.",
     id: String => "Target ID",
@@ -258,7 +274,7 @@ record!(
     projectile: Option<DeltaProjectile> => "Flight",
 );
 record!(
-    DeltaDocument, "AFXD version 1, against one immutable regional delivery.",
+    DeltaDocument, "AFXD version 2, against one immutable regional delivery.",
     world: String => "World ID",
     base_digest: String => "Index SHA-256",
     revision: u64 => "Committed edit revision",

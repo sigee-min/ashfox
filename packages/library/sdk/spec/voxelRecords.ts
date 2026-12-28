@@ -81,7 +81,9 @@ function voxelPalette(
   }
   const refs = rows.slice(faces * 3);
   for (let i = 0; i < refs.length; i += 3)
-    checkVoxel(refs[i]! < d.collisions.length && refs[i + 1]! < d.transmissions.length);
+    checkVoxel(refs[i + 2] === 0xffffffff
+      ? d.size && d.blocks?.[refs[i]!]
+      : refs[i]! < d.collisions.length && refs[i + 1]! < d.transmissions.length);
   return { id, refs, layers };
 }
 
