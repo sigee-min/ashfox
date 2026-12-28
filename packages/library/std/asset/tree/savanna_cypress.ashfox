@@ -80,19 +80,36 @@ structure savanna_cypress {
     canopy { at = (8.05b, 14.0b, 7.98b); radii = (0.95, 1.4, 0.95); block = cypress; density = 92; hollow = 10; }
   }
 
-  // Harbor palm: ~13.4 m tall, ~7.4 m curved coastal palm with arching crown fronds.
+  // Harbor palm: a leaning trunk and staggered fronds with hanging tips.
   repeat { axis = y; count = use_palm;
     limb { from = (8b, -1.8b, 8b); to = (9.2b, 11.4b, 8.3b); mid = (8.9b, 5.4b, 8.2b); radius = 0.34; end_radius = 0.16; block = palm_bark; }
     limb { from = (8.15b, 0.95b, 8.04b); to = (6.8b, -0.3b, 7.7b); mid = (7.45b, 0.28b, 7.86b); radius = 0.2; end_radius = 0.07; block = palm_bark; }
     limb { from = (8.15b, 0.9b, 8.04b); to = (9.45b, -0.3b, 8.4b); mid = (8.82b, 0.25b, 8.22b); radius = 0.19; end_radius = 0.068; block = palm_bark; }
-    limb { from = (9.2b, 11.2b, 8.3b); to = (12.4b, 11.1b, 8.8b); mid = (10.9b, 12.1b, 8.6b); radius = 0.12; end_radius = 0.04; block = palm_bark; }
-    limb { from = (9.2b, 11.2b, 8.3b); to = (6.1b, 11.2b, 7.8b); mid = (7.5b, 12.2b, 8.0b); radius = 0.12; end_radius = 0.04; block = palm_bark; }
-    limb { from = (9.2b, 11.2b, 8.3b); to = (8.8b, 11.3b, 11.4b); mid = (9.0b, 12.2b, 9.95b); radius = 0.115; end_radius = 0.038; block = palm_bark; }
-    limb { from = (9.2b, 11.2b, 8.3b); to = (9.6b, 11.3b, 5.2b); mid = (9.4b, 12.2b, 6.65b); radius = 0.115; end_radius = 0.038; block = palm_bark; }
-    canopy { at = (11.1b, 11.6b, 8.6b); radii = (1.85, 1.25, 1.55); block = palm; density = 82; hollow = 26; droop = 1.6; }
-    canopy { at = (7.4b, 11.7b, 8.0b); radii = (1.85, 1.25, 1.55); block = palm; density = 82; hollow = 26; droop = 1.6; }
-    canopy { at = (9.0b, 11.8b, 10.2b); radii = (1.55, 1.25, 1.8); block = palm; density = 82; hollow = 26; droop = 1.6; }
-    canopy { at = (9.4b, 11.8b, 6.4b); radii = (1.55, 1.25, 1.8); block = palm; density = 82; hollow = 26; droop = 1.6; }
-    canopy { at = (9.2b, 12.3b, 8.3b); radii = (1.7, 1.15, 1.7); block = palm; density = 85; hollow = 22; }
+    // Crown
+    box { from = (9b, 11b, 8b); to = (9b, 12b, 8b); block = palm; }
+    box { from = (8b, 12b, 8b); to = (8b, 12b, 9b); block = palm; }
+    box { from = (9b, 12b, 7b); to = (10b, 12b, 7b); block = palm; }
+    // West
+    box { from = (6b, 11b, 8b); to = (8b, 11b, 8b); block = palm; }
+    box { from = (6b, 10b, 8b); to = (6b, 10b, 9b); block = palm; }
+    box { from = (7b, 11b, 7b); to = (8b, 11b, 7b); block = palm; }
+    // East
+    box { from = (10b, 11b, 8b); to = (12b, 11b, 8b); block = palm; }
+    box { from = (10b, 11b, 9b); to = (11b, 11b, 9b); block = palm; }
+    box { from = (12b, 9b, 8b); to = (12b, 10b, 8b); block = palm; }
+    // North
+    box { from = (9b, 11b, 5b); to = (9b, 11b, 7b); block = palm; }
+    box { from = (8b, 11b, 6b); to = (8b, 11b, 6b); block = palm; }
+    box { from = (9b, 10b, 5b); to = (10b, 10b, 5b); block = palm; }
+    // South
+    box { from = (9b, 11b, 9b); to = (9b, 11b, 11b); block = palm; }
+    box { from = (8b, 11b, 10b); to = (8b, 11b, 10b); block = palm; }
+    box { from = (9b, 10b, 11b); to = (9b, 10b, 12b); block = palm; }
+    box { from = (9b, 9b, 12b); to = (9b, 9b, 12b); block = palm; }
+    // Lower fronds
+    box { from = (7b, 10b, 9b); to = (8b, 10b, 9b); block = palm; }
+    box { from = (7b, 9b, 9b); to = (7b, 9b, 10b); block = palm; }
+    box { from = (10b, 10b, 7b); to = (11b, 10b, 7b); block = palm; }
+    box { from = (11b, 9b, 6b); to = (11b, 9b, 7b); block = palm; }
   }
 }

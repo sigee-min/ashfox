@@ -14,17 +14,22 @@ model meadow_flowers {
       density = 2; background = leaf; background_alpha = 255;
       palette {
         leaf = ramp(#5f7a46, warm);
-        amber = ramp(#e0b13c, warm);
+        amber = ramp(#ffba24, warm);
         white = ramp(#ece9dc, warm);
-        red = ramp(#c2503f, warm);
+        red = ramp(#d84345, warm);
       }
-      chart stalk_8x1x6 : stalk {}
-      chart stalk_1x4x1 : stalk {}
+      chart stalk_6x1x1 : stalk {}
+      chart stalk_1x1x3 : stalk {}
       chart stalk_1x5x1 : stalk {}
-      chart stalk_1x3x1 : stalk {}
-      chart gold_3x2x3 : gold {}
-      chart snow_3x2x3 : snow {}
-      chart rose_3x2x3 : rose {}
+      chart stalk_2x1x1 : stalk {}
+      chart gold_3x1x1 : gold {}
+      chart gold_1x1x1 : gold {}
+      chart rose_1x1x1 : rose {}
+      chart stalk_1x6x1 : stalk {}
+      chart snow_3x1x1 : snow {}
+      chart snow_1x1x1 : snow {}
+      chart stalk_1x4x1 : stalk {}
+      chart rose_3x1x1 : rose {}
     }
   }
   component Posy {
@@ -33,13 +38,26 @@ model meadow_flowers {
     bind bone root to frame.root;
     geometry {
       bone root {
-        cube leaves { at = (-4u, 0u, -3u); size = (8u, 1u, 6u); surface = paint.stalk_8x1x6; }
-        cube stem_a { at = (-4u, 1u, -2u); size = (1u, 4u, 1u); surface = paint.stalk_1x4x1; }
-        cube stem_b { at = (2u, 1u, -3u); size = (1u, 5u, 1u); surface = paint.stalk_1x5x1; }
-        cube stem_c { at = (0u, 1u, 2u); size = (1u, 3u, 1u); surface = paint.stalk_1x3x1; }
-        cube head_a { at = (-5u, 5u, -3u); size = (3u, 2u, 3u); surface = paint.gold_3x2x3; }
-        cube head_b { at = (1u, 6u, -4u); size = (3u, 2u, 3u); surface = paint.snow_3x2x3; }
-        cube head_c { at = (-1u, 4u, 1u); size = (3u, 2u, 3u); surface = paint.rose_3x2x3; }
+        cube rosette { at = (-3u, 0u, -2u); size = (6u, 1u, 1u); surface = paint.stalk_6x1x1; }
+        cube runner { at = (0u, 0u, -1u); size = (1u, 1u, 3u); surface = paint.stalk_1x1x3; }
+        cube sun_stem { at = (-4u, 0u, -2u); size = (1u, 5u, 1u); surface = paint.stalk_1x5x1; }
+        cube sun_leaf { at = (-3u, 1u, -2u); size = (2u, 1u, 1u); surface = paint.stalk_2x1x1; }
+        cube sun_petals { at = (-5u, 5u, -2u); size = (3u, 1u, 1u); surface = paint.gold_3x1x1; }
+        cube sun_north { at = (-4u, 5u, -3u); size = (1u, 1u, 1u); surface = paint.gold_1x1x1; }
+        cube sun_south { at = (-4u, 5u, -1u); size = (1u, 1u, 1u); surface = paint.gold_1x1x1; }
+        cube sun_heart { at = (-4u, 6u, -2u); size = (1u, 1u, 1u); surface = paint.rose_1x1x1; }
+        cube daisy_stem { at = (2u, 0u, -3u); size = (1u, 6u, 1u); surface = paint.stalk_1x6x1; }
+        cube daisy_leaf { at = (0u, 3u, -3u); size = (2u, 1u, 1u); surface = paint.stalk_2x1x1; }
+        cube daisy_petals { at = (1u, 6u, -3u); size = (3u, 1u, 1u); surface = paint.snow_3x1x1; }
+        cube daisy_north { at = (2u, 6u, -4u); size = (1u, 1u, 1u); surface = paint.snow_1x1x1; }
+        cube daisy_south { at = (2u, 6u, -2u); size = (1u, 1u, 1u); surface = paint.snow_1x1x1; }
+        cube daisy_heart { at = (2u, 7u, -3u); size = (1u, 1u, 1u); surface = paint.gold_1x1x1; }
+        cube poppy_stem { at = (0u, 0u, 2u); size = (1u, 4u, 1u); surface = paint.stalk_1x4x1; }
+        cube poppy_leaf { at = (1u, 2u, 2u); size = (2u, 1u, 1u); surface = paint.stalk_2x1x1; }
+        cube poppy_petals { at = (-1u, 4u, 2u); size = (3u, 1u, 1u); surface = paint.rose_3x1x1; }
+        cube poppy_north { at = (0u, 4u, 1u); size = (1u, 1u, 1u); surface = paint.rose_1x1x1; }
+        cube poppy_south { at = (0u, 4u, 3u); size = (1u, 1u, 1u); surface = paint.rose_1x1x1; }
+        cube poppy_heart { at = (0u, 5u, 2u); size = (1u, 1u, 1u); surface = paint.gold_1x1x1; }
       }
     }
   }

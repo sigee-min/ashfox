@@ -4,7 +4,17 @@ module foliage{
 import "std/model/motion/nature" as nat;
 export resource GrassSurface : surface_contract{chart blade { layout = flat;coverage=optional;}material=double;}
 export resource FernSurface : surface_contract{chart frond { layout = flat;coverage=optional;}material=double;}
-export resource ReedSurface : surface_contract{chart stalk { layout = box;}chart cattail { layout = box;}chart blade { layout = flat;coverage=optional;}material=double;}
+export resource ReedSurface : surface_contract {
+  chart stalk { layout = box; }
+  chart short_stalk { layout = box; }
+  chart cattail { layout = box; }
+  chart rootstock { layout = box; }
+  chart west { layout = box; }
+  chart east { layout = box; }
+  chart front { layout = box; }
+  chart back { layout = box; }
+  material = double;
+}
 export resource FallenLogSurface : surface_contract{chart bark { layout = box;}chart bark_top { layout = box;}chart hollow { layout = box;}chart stub { layout = box;}chart moss { layout = box;}chart fungus { layout = box;}material=double;}
 export resource ShrubSurface : surface_contract{chart stem { layout = box;}chart leaf_low { layout = flat;coverage=optional;}chart leaf_mid { layout = flat;coverage=optional;}chart leaf_top { layout = flat;coverage=optional;}material=double;}
 export resource BushSurface : surface_contract{chart stem { layout = box;}chart leaf_low { layout = flat;coverage=optional;}chart leaf_mid { layout = flat;coverage=optional;}chart leaf_top { layout = flat;coverage=optional;}chart berry { layout = flat;coverage=optional;}material=double;}
@@ -23,19 +33,34 @@ geometry{bone R{bone T{bone C{bone xcross{pivot=(0,0,0);rotate=(0,45deg,0);
 plane a{at=(-8u*fern_scale,0,0);size=(16u*fern_scale,16u*fern_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.frond;}
 plane b{at=(0,0,-8u*fern_scale);size=(16u*fern_scale,16u*fern_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.frond;}
 }}}}}}
-export component Reeds { param reed_scale:ratio=1;
-requires rig skeleton:nat.FoliageRig;requires surface skin:ReedSurface;
-bind bone R to skeleton.root;bind bone T to skeleton.trunk;bind bone C to skeleton.canopy;
-geometry{bone R{bone T{bone C{
-cube sa{at=(-2u*reed_scale,0,-2u*reed_scale);size=(1u*reed_scale,16u*reed_scale,1u*reed_scale);surface=skin.stalk;}
-cube sb{at=(1u*reed_scale,0,-1u*reed_scale);size=(1u*reed_scale,16u*reed_scale,1u*reed_scale);surface=skin.stalk;}
-cube sc{at=(0,0,1u*reed_scale);size=(1u*reed_scale,16u*reed_scale,1u*reed_scale);surface=skin.stalk;}
-cube ha{at=(-2.5u*reed_scale,13u*reed_scale,-2.5u*reed_scale);size=(2u*reed_scale,4u*reed_scale,2u*reed_scale);surface=skin.cattail;}
-cube hc{at=(-0.5u*reed_scale,13u*reed_scale,0.5u*reed_scale);size=(2u*reed_scale,4u*reed_scale,2u*reed_scale);surface=skin.cattail;}
-bone xcross{pivot=(0,0,0);rotate=(0,45deg,0);
-plane ba{at=(-8u*reed_scale,0,0);size=(16u*reed_scale,16u*reed_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.blade;}
-plane bb{at=(0,0,-8u*reed_scale);size=(16u*reed_scale,16u*reed_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.blade;}
-}}}}}}
+export component Reeds {
+  param reed_scale:ratio=1;
+  requires rig skeleton:nat.FoliageRig;
+  requires surface skin:ReedSurface;
+  bind bone R to skeleton.root;
+  bind bone T to skeleton.trunk;
+  bind bone C to skeleton.canopy;
+  geometry {
+    bone R {
+      bone T {
+        bone C {
+          bone fan {
+            pivot = (0, 0, 0); rotate = (0, 45deg, 0);
+            cube rootstock { at = (-5u*reed_scale, 0, -1u*reed_scale); size = (10u*reed_scale, 2u*reed_scale, 2u*reed_scale); surface = skin.rootstock; }
+            cube tall { at = (-3u*reed_scale, 2u*reed_scale, 0); size = (1u*reed_scale, 11u*reed_scale, 1u*reed_scale); surface = skin.stalk; }
+            cube short { at = (2u*reed_scale, 2u*reed_scale, -1u*reed_scale); size = (1u*reed_scale, 8u*reed_scale, 1u*reed_scale); surface = skin.short_stalk; }
+            cube tall_head { at = (-3.5u*reed_scale, 13u*reed_scale, -0.5u*reed_scale); size = (2u*reed_scale, 4u*reed_scale, 2u*reed_scale); surface = skin.cattail; }
+            cube short_head { at = (1.5u*reed_scale, 10u*reed_scale, -1.5u*reed_scale); size = (2u*reed_scale, 4u*reed_scale, 2u*reed_scale); surface = skin.cattail; }
+            cube west { at = (-7u*reed_scale, 0, -1u*reed_scale); size = (2u*reed_scale, 6u*reed_scale, 2u*reed_scale); surface = skin.west; }
+            cube east { at = (5u*reed_scale, 0, -1u*reed_scale); size = (2u*reed_scale, 8u*reed_scale, 2u*reed_scale); surface = skin.east; }
+            cube front { at = (-1u*reed_scale, 0, -2u*reed_scale); size = (2u*reed_scale, 5u*reed_scale, 1u*reed_scale); surface = skin.front; }
+            cube back { at = (-1u*reed_scale, 0, 1u*reed_scale); size = (2u*reed_scale, 11u*reed_scale, 1u*reed_scale); surface = skin.back; }
+          }
+        }
+      }
+    }
+  }
+}
 export component FallenLog { param log_scale:ratio=1;
 requires rig skeleton:nat.FoliageRig;requires surface skin:FallenLogSurface;
 bind bone R to skeleton.root;bind bone T to skeleton.trunk;bind bone C to skeleton.canopy;
