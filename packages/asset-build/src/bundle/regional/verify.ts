@@ -60,6 +60,16 @@ const claim = (waiting: Set<string>, { level, x, z, children }: RegionalTileReco
   waiting.add(regionalTileKey(level, x, z));
 };
 
+function supportsFor(
+  { tile: { x, z, level }, side }: Omit<GroundTask, 'built'>,
+  built: readonly Built[],
+) {
+  if (level !== 0) return [];
+  return built.filter(
+    ([a, b, u, w]) => a < (x + 1) * side && b < (z + 1) * side && u > x * side && w > z * side,
+  );
+}
+
 const checkTile = (
   named: ReadonlyMap<string, Uint8Array>,
   tile: RegionalTileRecord,
@@ -156,20 +166,7 @@ export const verifyGeneration = async (
     refuse('the tiles do not add up to the roots');
   }
   if (checkGround) {
-    const tasks = grounds.map((ground) => {
-      const {
-        tile: { x, z, level },
-        side,
-      } = ground;
-      const supports =
-        level === 0
-          ? built.filter(
-              ([a, b, u, w]) =>
-                a < (x + 1) * side && b < (z + 1) * side && u > x * side && w > z * side,
-            )
-          : [];
-      return { ...ground, built: supports };
-    });
+    const tasks = grounds.map((ground) => ({ ...ground, built: supportsFor(ground, built) }));
     assertGrounds(tasks, await checkGround(tasks));
   }
   return files;
