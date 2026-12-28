@@ -524,7 +524,7 @@ export const simulateVoxelBurst = (
     particleShape: spec.particle,
     atlas: burstAtlas(spec, palette),
     emission: emissionStops(spec),
-    blendMode: spec.blendMode ?? 'additive',
+    blendMode: spec.blendMode,
     paletteColors: Object.freeze(rampColors),
     particleCount: tracks.length,
     drawCalls: 1,

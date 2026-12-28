@@ -220,6 +220,22 @@ for (const trigger of ['collision', 'death']) {
   assert.deepEqual(emitVfxGlb(vfx), glb);
   assert.ok(!probe(source.replace('(2);', '(200);')).ok);
 }
+for (const shape of ['chip', 'voxel_cube']) {
+  const half = vfxSource
+    .replace('element main', 'resource half : texture { color = core; alpha = 0.5; } element main')
+    .replace('shard;', `${shape}; texture half {}`);
+  const [implicit, additive, blend] = ['', 'additive', 'blend'].map((mode) => {
+    const row = probe(mode ? half.replace('texture half', `blend = ${mode}; texture half`) : half);
+    assert.ok(row.ok && row.products[0]?.kind === 'vfx');
+    const { glb, spec, vfx } = row.products[0];
+    assert.equal(spec.bursts[0]!.blendMode, mode || 'additive');
+    assert.equal(parseGlb(glb).doc.materials!.at(-1)!.extras!.ashfoxBlendMode, mode || 'additive');
+    return vfx.particleBursts[0]!.atlas.rgba;
+  });
+  assert.equal(additive![3], 155);
+  assert.equal(blend![3], 128);
+  assert.deepEqual(implicit, additive);
+}
 const chips = probe(
   vfxSource.replace('shard;', 'chip; spin_speed = 530deg; texture timber_grain {}'),
 );

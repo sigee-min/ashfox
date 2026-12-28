@@ -207,7 +207,7 @@ export interface VfxEmitterSpec extends VfxEmission {
   readonly colorOverLife: readonly VfxPaletteRole[];
   readonly velocityStretch?: number;
   readonly spinSpeedDeg?: number;
-  readonly blendMode?: VfxBlendMode;
+  readonly blendMode: VfxBlendMode;
 }
 
 export type VfxQuat = readonly [number, number, number, number];
