@@ -487,6 +487,8 @@ pub struct LookLightPlan {
     pub position: [f32; 3],
     /// Linear RGB chromaticity at unit Rec.709 luminance.
     pub color_linear: [f32; 3],
+    /// Relative selection priority in the native point pool.
+    pub weight: f64,
     /// Scheduled luminous flux in lumens for Bevy point lights.
     pub intensity_lumens: f32,
     /// Cutoff range in meters.
@@ -2042,6 +2044,7 @@ fn build_plan(
                     l.position[2] as f32,
                 ],
                 color_linear: lamp_chromaticity(srgb_bytes_to_linear(bytes)),
+                weight: l.appearance.as_ref().map_or(1., |a| a.weight),
                 intensity_lumens: l.intensity as f32 * level * 4. * std::f32::consts::PI,
                 range_m: l.radius as f32,
                 shadows_enabled: l.shadow.unwrap_or(true),

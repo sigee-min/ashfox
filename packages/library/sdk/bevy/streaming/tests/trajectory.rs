@@ -196,12 +196,16 @@ fn regional_vectors_take_memory_in_one_order() {
         assert_eq!(result.is_ok(), valid);
         if let Ok(index) = result {
             let original = &index.header.arrays.terrain.layers[0].family;
-            for active in [false, true, false] {
+            for (active, weight) in [
+                (false, 1.),
+                (true, 4.),
+                (false, f64::from_bits(1)),
+                (true, f64::MAX),
+            ] {
                 let family = &mut test["arrays"]["terrain"]["layers"][0]["family"];
                 family["f0"] = if active { 0.15 } else { 0.04 }.into();
                 family["response"][3] = if active { 0.17 } else { 0.0 }.into();
                 let lamp = &mut test["archetypes"][0]["lights"][0]["appearance"];
-                let weight = if active { 4.0 } else { 1.0 };
                 lamp["weight"] = weight.into();
                 lamp["halo"] = active.into();
                 let pack =
