@@ -1337,9 +1337,10 @@ void main() {
   // Scene RGB already includes emission and EV100. Apply only the camera residual.
   float gain = uUseAutoExposure != 0 ? texelFetch(uExposureTex, ivec2(0), 0).b : uExposureMul;
   vec3 exposed = texture(uSceneColorTex, vUv).rgb * gain;
-  // Use the spare channel for the local mean peak, in units of the bloom onset.
+  // Average occupied area separately from excess radiance at every octave.
   float peak = max(exposed.r, max(exposed.g, exposed.b));
-  outColor = vec4(ashfoxPostBloomThreshold(exposed, uThreshold, uKnee), peak / (uThreshold - uKnee));
+  float area = smoothstep(uThreshold - uKnee, uThreshold + uKnee, peak);
+  outColor = vec4(ashfoxPostBloomThreshold(exposed, uThreshold, uKnee), area);
 }
 
 // @section bloomDownFrag
@@ -1353,15 +1354,22 @@ out vec4 outColor;
 void main() {
   vec2 o = uTexelSize;
   vec4 sum = texture(uSourceTex, vUv) * 4.0;
-  sum += texture(uSourceTex, clamp(vUv + vec2(-o.x, -o.y), vec2(0.0), vec2(1.0)));
-  sum += texture(uSourceTex, clamp(vUv + vec2(o.x, -o.y), vec2(0.0), vec2(1.0)));
-  sum += texture(uSourceTex, clamp(vUv + vec2(-o.x, o.y), vec2(0.0), vec2(1.0)));
-  sum += texture(uSourceTex, clamp(vUv + vec2(o.x, o.y), vec2(0.0), vec2(1.0)));
-  outColor = sum * 0.125;
+  sum += texture(uSourceTex, vUv + vec2(-o.x, -o.y));
+  sum += texture(uSourceTex, vUv + vec2(o.x, -o.y));
+  sum += texture(uSourceTex, vUv + vec2(-o.x, o.y));
+  sum += texture(uSourceTex, vUv + vec2(o.x, o.y));
+  sum *= 0.125;
+  // A fully lit footprint stays linear. In mixed footprints compress only
+  // the scattered light, keeping its hue and a monotonic response to flux.
+  float luma = dot(sum.rgb, vec3(0.2126, 0.7152, 0.0722));
+  // One corner tap can see one of four bilinear texels at 1/8 weight.
+  float footprint = mix(1.0 / 32.0, 1.0, sum.a);
+  sum.rgb *= inversesqrt(1.0 + luma * (1.0 - sum.a) / footprint);
+  outColor = sum;
 }
 
 // @section bloomUpFrag
-// Dual-Kawase 8-tap tent. Carry the broadest mean through the reconstruction.
+// Dual-Kawase 8-tap tent. The render targets clamp at the edge.
 uniform sampler2D uSourceTex;
 uniform sampler2D uBaseTex;
 uniform vec2 uTexelSize;
@@ -1372,21 +1380,21 @@ out vec4 outColor;
 
 void main() {
   vec2 o = uTexelSize;
-  vec4 s = texture(uSourceTex, clamp(vUv + vec2(-o.x * 2.0, 0.0), vec2(0.0), vec2(1.0)));
-  s += texture(uSourceTex, clamp(vUv + vec2(-o.x, o.y), vec2(0.0), vec2(1.0))) * 2.0;
-  s += texture(uSourceTex, clamp(vUv + vec2(0.0, o.y * 2.0), vec2(0.0), vec2(1.0)));
-  s += texture(uSourceTex, clamp(vUv + vec2(o.x, o.y), vec2(0.0), vec2(1.0))) * 2.0;
-  s += texture(uSourceTex, clamp(vUv + vec2(o.x * 2.0, 0.0), vec2(0.0), vec2(1.0)));
-  s += texture(uSourceTex, clamp(vUv + vec2(o.x, -o.y), vec2(0.0), vec2(1.0))) * 2.0;
-  s += texture(uSourceTex, clamp(vUv + vec2(0.0, -o.y * 2.0), vec2(0.0), vec2(1.0)));
-  s += texture(uSourceTex, clamp(vUv + vec2(-o.x, -o.y), vec2(0.0), vec2(1.0))) * 2.0;
-  vec3 base = texture(uBaseTex, vUv).rgb;
+  vec4 s = texture(uSourceTex, vUv + vec2(-o.x * 2.0, 0.0));
+  s += texture(uSourceTex, vUv + vec2(-o.x, o.y)) * 2.0;
+  s += texture(uSourceTex, vUv + vec2(0.0, o.y * 2.0));
+  s += texture(uSourceTex, vUv + vec2(o.x, o.y)) * 2.0;
+  s += texture(uSourceTex, vUv + vec2(o.x * 2.0, 0.0));
+  s += texture(uSourceTex, vUv + vec2(o.x, -o.y)) * 2.0;
+  s += texture(uSourceTex, vUv + vec2(0.0, -o.y * 2.0));
+  s += texture(uSourceTex, vUv + vec2(-o.x, -o.y)) * 2.0;
+  vec4 base = texture(uBaseTex, vUv);
   s /= 12.0;
-  // A bright field blends to unit response. For isolated peaks, accumulate the
-  // fine level by its occupied area, bounded to one child of the 2x2 footprint.
-  float coverage = clamp(s.a, 0.0, 1.0);
-  float fine = (1.0 - uBlendWeight * coverage) / max(coverage, 0.25);
-  outColor = vec4(base * fine + s.rgb * uBlendWeight, s.a);
+  // Recover the four-child footprint for sparse glints. Roll off only the
+  // extra three shares over six stops, keeping the core linear underneath.
+  float peak = max(base.r, max(base.g, base.b));
+  float fine = 1.0 + 3.0 / (1.0 + peak / 64.0);
+  outColor = vec4(base.rgb * mix(fine, 1.0 - uBlendWeight, s.a) + uBlendWeight * s.rgb, base.a);
 }
 
 // @section lumaInitFrag

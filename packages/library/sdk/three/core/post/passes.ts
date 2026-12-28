@@ -473,8 +473,8 @@ export class PostPipeline {
       const uu = uniformsOf(this.mats.bloomUp);
       uu.uSourceTex!.value = tex;
       uu.uBaseTex!.value = bloomDown[i]!.texture;
-      // Keep the first halo at full weight and halve the tail every two octaves.
-      uu.uBlendWeight!.value = 2 ** (-0.5 * i);
+      // Average the overlapping octaves at equal weight, including shorter pyramids.
+      uu.uBlendWeight!.value = 1 - 1 / (bloomDown.length - i);
       this.texelTmp.set(1 / low.width, 1 / low.height);
       this.drawQuad(this.mats.bloomUp, bloomUp[i]!);
       tex = bloomUp[i]!.texture;

@@ -674,6 +674,25 @@ export async function run(atmosphere) {
     return [mRead(Math.floor(w * 0.5), Math.floor(h * 0.5))[0]!, mRead(Math.floor(w * 0.62), Math.floor(h * 0.5))[0]!];
   };
   const hbRes = [hbRead(64, 48), hbRead(128, 96)];
+  const glareCam = new THREE.PerspectiveCamera(90, 4 / 3, 0.1, 200);
+  glareCam.position.z = 96; hbSc.background = new THREE.Color(0);
+  const stripe = new THREE.Mesh(hbGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color().setScalar(0.25) }));
+  stripe.position.x = 24; stripe.scale.set(5, 20, 1); hbSc.add(stripe);
+  renderer.setSize(256, 192);
+  for (const [width, peak, shift] of [[4, 12, 0], [16, 0.75, 0], [4, 18000, 0], [4, 18000, 0.75], [16, 12, 0], [512, 1.5, 0], [512, 18000, 0]]) {
+    stripe.visible = width < 256;
+    hbSc.children[0].scale.setScalar(width / 0.8);
+    hbSc.children[0].position.x = shift;
+    hbMat.color.setScalar(peak);
+    const opts = { exposureEv: 0, cameraCut: true, taa: false, passes: { gtao: false, ssr: false, bloom: true, agx: false } };
+    graph.render(hbSc, glareCam, { ...opts, debugView: 'bloom' });
+    const radial = [0, 6, 12, 20, 32].map(x => mRead(128 + x, 96)[0]);
+    graph.render(hbSc, glareCam, opts);
+    const pixels = new Uint8Array(256 * 192 * 4);
+    gl.readPixels(0, 0, 256, 192, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    hbRes.push([...radial, pixels.filter((v, i) => !(i % 4) && v === 255).length, mRead(152, 96)[0] - mRead(103, 96)[0]]);
+  }
+  stripe.material.dispose();
   hbGeo.dispose(); hbMat.dispose(); renderer.setSize(32, 24);
   // #3202: packed terrain basin potential in real WebGL2 MRT material attachment.
   const bPass = new PostGbufferPass(renderer, postGlsl.split('// @section gbufferVert')[1]!.split('// @section gbufferFrag')[0]!, postGlsl.split('// @section postCore')[1]!.split('// @section quadVert')[0]! + '\\n' + postGlsl.split('// @section gbufferFrag')[1]!.split('// @section gtaoFrag')[0]!, (() => { const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); t.needsUpdate = true; return t; })(), new THREE.Matrix4(), new THREE.Matrix4());
@@ -1249,6 +1268,17 @@ const runSkyWebgl = async (): Promise<void> => {
       Math.abs(r.hbRes[0]![1]! - r.hbRes[1]![1]!) < 60,
     `hbRes=${JSON.stringify(r.hbRes)}`,
   );
+  // The first pair has equal mean flux. Only the small emitter exceeds the knee.
+  const [, , spot, dim, hot, moved, wide, field, full] = r.hbRes;
+  assert.ok(dim![0] === 0 && spot![3]! > 0 && Math.abs(field![0]! - 137) <= 2);
+  assert.ok(spot![5]! < hot![5]! && spot![5]! < wide![5]!);
+  assert.ok(spot![3]! < hot![3]! && spot![3]! < wide![3]!);
+  assert.ok(full!.slice(0, 5).every((v) => v === 255) && full![5]! > wide![5]!);
+  for (const row of [hot!, moved!]) {
+    const [core, , near, mid, far, saturated, detail] = row;
+    assert.ok(core === 255 && near! > mid! && mid! > far! && far! > 0, JSON.stringify(row));
+    assert.ok(detail! > 12 && Math.abs(saturated! / hot![5]! - 1) < 0.4, JSON.stringify(row));
+  }
   // #3202: packed terrain basin potential pools only in basin across 2D and DataArrayTexture paths.
   const br = r.basinRes;
   for (const [tag, px] of [
