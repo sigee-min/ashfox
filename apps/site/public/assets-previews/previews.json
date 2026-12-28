@@ -1,5 +1,5 @@
 {
-  "revision": "fbe8b03ee728802e80030cc4e8cb6140081a801f",
+  "revision": "f6e071c5f0d19664f76f87a9c66e8ee7ed151d5e",
   "command": "ashfox render <source> --view still --output <id>.png",
   "capture": {
     "size": [
@@ -39,11 +39,11 @@
     },
     "climbing_gecko": {
       "source": "docs/showcase/assets/models/climbing_gecko.ashfox",
-      "sourceDigest": "4965551dede8107b9569a6e8647ef5b53d2fde2a101f0012374c3f4455282aa7",
+      "sourceDigest": "71f6c5ef24b469885090aa6590cce4f075a22ef319eb774fcfd9184c21a12055",
       "view": "azimuth = 52; elevation = 30; zoom = 0.74;",
       "files": {
-        "/assets-previews/climbing-gecko.webp": "fc5e0e71d79c280ca9d14d100e6bec89298d49b2c4b762c3487a012b7d9cf210",
-        "/assets-previews/climbing-gecko-thumb.webp": "9ec3ad9b1ae1cc6d4855976486722a91b631cadb75ab4c05781e779160ebbe90"
+        "/assets-previews/climbing-gecko.webp": "87f3c1f597c4015cecb5bdd4ef0052d1ed3d196d86eb055cb258c5deb2c080e2",
+        "/assets-previews/climbing-gecko-thumb.webp": "942d73e6a4d54a2eb1a1a092798d27f96ae5498d1e788cc4c23c0e05a2066bff"
       }
     },
     "clockwork_tram": {
@@ -75,11 +75,11 @@
     },
     "gliding_ray": {
       "source": "docs/showcase/assets/models/gliding_ray.ashfox",
-      "sourceDigest": "6d255584d0c3ce2c291a2d5e3df53e04c23cbe0e0f0b4481f3bf8bcaec0210bc",
+      "sourceDigest": "8840507e3eea87676b31d34f7526fb90798f5a6636224a985758cb8b040a402d",
       "view": "azimuth = 36; elevation = 30; zoom = 1.15;",
       "files": {
-        "/assets-previews/gliding-ray.webp": "82c3a8a88ef6134f31f1e64fd8a96002c5129be919219e48971d931a814aec7b",
-        "/assets-previews/gliding-ray-thumb.webp": "09a9fd498d8f3ad095ad058de3a1d24da5f6b01ce126a8e7b6cae5f6fc75bfae"
+        "/assets-previews/gliding-ray.webp": "21dd3e32444076d18afaa9ced83ff76394e70de49284e90ad3dce382b56d6ebc",
+        "/assets-previews/gliding-ray-thumb.webp": "82f24e3f7586742ff065cb16ce2c03d65c215ba5d860ebb546dd157345149d88"
       }
     },
     "hillside_greenhouse": {
@@ -102,20 +102,20 @@
     },
     "orchard_automaton": {
       "source": "docs/showcase/assets/models/orchard_automaton.ashfox",
-      "sourceDigest": "c0543fa0cf734922f3d92f2e2c5219542b2d71c781509fc78a949e8690870ff4",
+      "sourceDigest": "bb0cc75a533f7f27f4d38937372a3772cc83b74b0c6bd09d16b30c4ca2009bea",
       "view": "azimuth = 36; elevation = 18;",
       "files": {
-        "/assets-previews/orchard-automaton.webp": "79d61c40aeae54b4c7271674bba03ef31c74da4200310eee6a5e0a30dccd1492",
-        "/assets-previews/orchard-automaton-thumb.webp": "33a6d150c3616133143a62f81f471cbe1212680ab148fb321d9ef8fc387bbd35"
+        "/assets-previews/orchard-automaton.webp": "738c98f207ce49c8d71ff165b0b6c2099db5cf5faec5dc96ac8be35a9bbfdba8",
+        "/assets-previews/orchard-automaton-thumb.webp": "cbd3a37f205c6619f0644febe14fbb0d0f328e8d914e12ba45ae4880f9949e5a"
       }
     },
     "port_sailor": {
       "source": "docs/showcase/assets/models/harbor/port_sailor.ashfox",
-      "sourceDigest": "e2fa7c09fc84987902d57c60014af247fd5bfea0c0eda3c4359fb626126c9218",
+      "sourceDigest": "feefa75f434acb78e60b5578bb6c17e7aaa0a855c6214e4a872f15cc100b14c9",
       "view": "azimuth = 36; elevation = 14;",
       "files": {
-        "/assets-previews/port-sailor.webp": "d6ef49d786f8334ab776214db74d62ff3fdc866dfe3b84ee2ae5c116d0e60480",
-        "/assets-previews/port-sailor-thumb.webp": "0dc4c6d58eaca7aaa6f11a1245a6dbdd1dc9ef99670e7f87e0e6fd01d61559b0"
+        "/assets-previews/port-sailor.webp": "2672dbcc713b375e37a0ab21c44b446361d257fcf33cb723431145538c313c55",
+        "/assets-previews/port-sailor-thumb.webp": "6f9599d28ae6e8db2889646d2bccbddb0fc5f1720f7d4578a79059c833b2b0fb"
       }
     },
     "prismatic_ripple": {
@@ -156,11 +156,11 @@
     },
     "tideline_heron": {
       "source": "docs/showcase/assets/models/tideline_heron.ashfox",
-      "sourceDigest": "2938d993988d2fe8f726bd78626d459c3d80d39de4b3cb89bee40dd8288bec37",
+      "sourceDigest": "ccacbce954cf91ea67733b27bb72354d40cc9abec890946fdcf488486249dede",
       "view": "azimuth = 36; elevation = 18; zoom = 1.15;",
       "files": {
-        "/assets-previews/tideline-heron.webp": "4f7f4e28f7ae343152c8d5cdf0c871277e1b28e990a56432b38702b09c0fc1c4",
-        "/assets-previews/tideline-heron-thumb.webp": "e8dc8e23cedb4435b5793e9ece0b17dfdfaa2caa313f7aea1dc7bce7b642ce38"
+        "/assets-previews/tideline-heron.webp": "ac109396fb16aac41aaa7a8e875206f971a0dedc8d52fad1fb34251844e96d3f",
+        "/assets-previews/tideline-heron-thumb.webp": "6797839978c7db80cf67a9d665f35c8d44386fa03b7924781e72bec57baaccec"
       }
     }
   }

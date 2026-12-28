@@ -298,10 +298,10 @@ secondary tail_chain : chain{stiffness=14;damping=0.42;gravity=0.22;}
     track pelvis.position {
       key 0s = (0, 0, 0) smooth;
       key 0.1s = (0, 0, 0) smooth;
-      key 0.2s = (-0.7u, 0, 0) smooth;
+      key 0.2s = (-0.7u, -0.05u, 0) smooth;
       key 0.4s = (-1u, -0.75u, 0.8u) smooth;
       key 0.5s = (-0.65u, -1.4u, -1.4u) smooth;
-      key 0.63s = (-0.4u, 0, -0.5u) smooth;
+      key 0.63s = (-0.4u, -0.05u, -0.5u) smooth;
       key 0.8s = (0, 0, 0) smooth;
       key 1s = (0, 0, 0) smooth;
     }

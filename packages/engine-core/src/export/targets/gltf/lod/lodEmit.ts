@@ -364,7 +364,7 @@ const buildStructLod1 = (
       optionalLinearVertexColors(b.colors, 3),
       hasNormalTex(st),
       undefined,
-      undefined,
+      faces?.access,
       faces?.exposure,
       sampleLight(b),
       collapsed.textures[b.textureId]?.pbr?.pomDepthM && b.pomBounds.length

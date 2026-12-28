@@ -497,34 +497,47 @@ export function structureFaceSampler(
 ) {
   const origin = structureFrameOffset(grid),
     contact = placement ?? { ground: lowestLayer(grid), water: -1 };
+  const [w, h, d] = grid.size;
+  // Only a direct sky seed reaches 255. Light can turn a corner under a roof, rain cannot.
+  const skyAt = (x: number, y: number, z: number) =>
+    x < 0 || x >= w || y >= h || z < 0 || z >= d
+      ? 255
+      : y < 0
+        ? 0
+        : lighting.sky[(y * d + z) * w + x]!;
   return (mesh: Mesh) => {
     const count = mesh.positions.length / 3;
     const faceEdge = new Uint8Array(2 * count),
       faceSt = new Uint8Array(2 * count);
-    const exposure = new Float32Array(count).fill(1);
+    const access = new Float32Array(count);
+    const exposure = new Float32Array(count);
     for (let i = 0; i + 3 < count; i += 4) {
       const data = quad(mesh, i, origin, grid, contact);
-      const at = (a: number) =>
+      const at = (a: number, side = 1) =>
         Math.floor(
           (mesh.positions[i * 3 + a]! + mesh.positions[i * 3 + 6 + a]!) / 2 -
             origin[a]! +
-            mesh.normals[i * 3 + a]! * 0.001,
+            mesh.normals[i * 3 + a]! * side * 0.001,
         );
-      const x = at(0),
-        y = at(1),
-        z = at(2);
-      const [w, h, d] = grid.size;
-      const sky =
-        x >= 0 && x < w && y >= 0 && y < h && z >= 0 && z < d
-          ? lighting.sky[(y * d + z) * w + x]! / 255
-          : 1;
+      const y = at(1);
+      const up = mesh.normals[i * 3 + 1]!;
+      const sky = skyAt(at(0), y, at(2));
+      let exposed = up >= 0 && sky === 255;
+      // An outside face can sit flush with an awning. Check the air over its own
+      // block too, unless the wall continues into the next block.
+      if (exposed && up === 0) {
+        const x = at(0, -1),
+          z = at(2, -1);
+        exposed = nativeVoxelAt(grid, x, y + 1, z) > 0 || skyAt(x, y + 1, z) === 255;
+      }
       for (let v = i; v < i + 4; v++) {
         faceEdge.set(data.edge, 2 * v);
         faceSt.set(data.st, 2 * v);
-        exposure[v] = sky;
+        access[v] = sky / 255;
+        exposure[v] = Number(exposed);
       }
     }
-    return { faceEdge, faceSt, exposure };
+    return { faceEdge, faceSt, access, exposure };
   };
 }
 

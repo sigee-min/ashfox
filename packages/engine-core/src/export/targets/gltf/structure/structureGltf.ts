@@ -113,7 +113,7 @@ const compileBakedVoxelMesh = (
       optionalLinearVertexColors(batch.colors, 3),
       (matIdx) => matIdx !== undefined && ctx.matReg.materials[matIdx]?.normalTexture !== undefined,
       foliage ? batch.uv1 : undefined,
-      undefined,
+      faces?.access,
       faces?.exposure,
       foliage ? undefined : ctx.sampleLight(batch),
       pomBounds,

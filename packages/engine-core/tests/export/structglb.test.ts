@@ -1391,7 +1391,24 @@ structure jamb_cut {
       r.lodLevels!.lod1.batches.reduce((n, t) => n + t.indices.length / 3, 0);
     const n = a.playableMeta.navigation;
     assert.deepEqual(a.playableMeta.bounds, b.playableMeta.bounds);
-    assert.equal(Buffer.compare(buildStructureGlbBytes(a), buildStructureGlbBytes(b)), 0);
+    const stepped = buildStructureGlbBytes(a);
+    assert.equal(Buffer.compare(stepped, buildStructureGlbBytes(b)), 0);
+    {
+      const { doc, bin } = parseGlb(stepped);
+      let sheltered = false;
+      for (const mesh of doc.meshes) {
+        for (const { attributes } of mesh.primitives) {
+          if (attributes._SKY_EDGE === undefined) continue;
+          const sky = readAccessor(doc, bin, attributes._SKY_EDGE, new Map());
+          for (let i = 0; i < sky.length; i += 4) {
+            const rain = sky[i + 1]!;
+            assert.ok(rain === 0 || rain === 1, 'rain needs direct sky');
+            if (sky[i]! > 0 && sky[i]! < 1 && rain === 0) sheltered = true;
+          }
+        }
+      }
+      assert.ok(sheltered, 'sheltered stone retains indirect sky for weathering');
+    }
     assert.ok(n.walkableCellCount > 0 && n.entryCells.length > 0 && n.floorLevels.length > 1);
     assert.ok((a.bakedMesh.trimCount ?? 0) > 0 && !a.lodLevels!.lod1.trimCount && tc(a) > tc(bare));
     assert.ok(a.lodLevels!.lod1.batches.some((t) => t.layer === 'emissive' && t.indices.length));

@@ -114,6 +114,7 @@ interface MaterialFaces {
   readonly indices: number[];
   /** The tile of each vertex; a pane shows none, which is -1. */
   readonly tiles: number[];
+  readonly access: number[];
   readonly exposure: number[];
   readonly light: number[];
   readonly bounds: number[];
@@ -352,6 +353,7 @@ const facesOf = (
       colors: [],
       indices: [],
       tiles: [],
+      access: [],
       exposure: [],
       light: [],
       bounds: [],
@@ -421,7 +423,7 @@ const addFaces = (into: MaterialFaces, from: MaterialFaces, turned = false): voi
     into.indices.push(from.indices[i]! + base, turned ? c : b, turned ? b : c);
   }
   for (const normal of from.normals) into.normals.push(turned ? -normal : normal);
-  const streams = ['positions', 'uvs', 'colors', 'tiles', 'exposure', 'light'] as const;
+  const streams = ['positions', 'uvs', 'colors', 'tiles', 'access', 'exposure', 'light'] as const;
   for (const stream of [...streams, 'faceEdge', 'faceSt'] as const)
     append(into[stream], from[stream]);
   into.glows ||= from.glows;
@@ -522,6 +524,7 @@ const collectFaces = (product: StructureProduct) => {
       if (foliage) continue;
       append(faces.light, sampleLight(part));
       const data = sampleFaces(part);
+      append(faces.access, data.access);
       append(faces.exposure, data.exposure);
       append(faces.faceEdge, data.faceEdge);
       append(faces.faceSt, data.faceSt);
@@ -728,7 +731,7 @@ const writeFaces = (
     faces.uv1.length ? faces.uv1 : undefined,
     undefined,
     undefined,
-    undefined,
+    faces.access.length ? faces.access : undefined,
     faces.exposure.length ? faces.exposure : undefined,
     faces.light.length ? faces.light : undefined,
     faces.bounds.length ? inUvUnits(id, faces.bounds) : undefined,
