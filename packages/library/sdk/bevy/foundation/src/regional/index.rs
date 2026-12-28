@@ -35,6 +35,8 @@ pub struct RegionalFileRef {
     pub bytes: u64,
     /// `sha256:` and the hex digest of the file.
     pub sha256: String,
+    /// Ordered physical part digests for a split file.
+    pub parts: Option<Vec<String>>,
 }
 
 /// One section of a tile pack.
@@ -84,19 +86,20 @@ pub struct RegionalVoxelDirectory {
     #[serde(flatten)]
     pub tables: serde_json::Value,
 }
+fn file_digest(s: &str) -> bool {
+    s.strip_prefix("sha256:").is_some_and(|v| {
+        v.len() == 64
+            && v.bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    })
+}
 impl RegionalVoxelDirectory {
     fn check(&self) -> Result<(), RegionalError> {
-        let valid = |s: &str| {
-            s.strip_prefix("sha256:").is_some_and(|v| {
-                v.len() == 64
-                    && v.bytes()
-                        .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-            })
-        };
         let mut count = 0;
         for pack in &self.packs {
             check_path(&pack.file.path)?;
-            if !valid(&pack.file.sha256)
+            if !file_digest(&pack.file.sha256)
+                || pack.file.parts.is_some()
                 || pack.file.bytes > 2 * 1024 * 1024
                 || pack.ranges.is_empty()
             {
@@ -104,7 +107,7 @@ impl RegionalVoxelDirectory {
             }
             let mut end = 0;
             for r in &pack.ranges {
-                if !valid(&r.sha256)
+                if !file_digest(&r.sha256)
                     || r.offset != end
                     || r.length == 0
                     || r.length > pack.file.bytes.saturating_sub(end)
@@ -182,6 +185,8 @@ pub struct RegionalLightMember {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RegionalTarget {
+    /// Unique geometry owner for a structure.
+    pub fragment: Option<String>,
     /// Local cell or anchor.
     pub key: String,
     /// Exterior or interior model.
@@ -203,11 +208,11 @@ impl RegionalArchetype {
             if t.key.is_empty()
                 || !keys.insert(&t.key)
                 || !matches!(t.role.as_str(), "exterior" | "interior")
-                || !self
-                    .files
+                || !self.owns_geometry(&t.role, t.fragment.as_deref())
+                || !t
+                    .joints
                     .iter()
-                    .any(|f| f.role == format!("{}.glb", t.role))
-                || !t.joints.iter().all(|j| joints.insert((&t.role, j)))
+                    .all(|j| joints.insert((&t.role, &t.fragment, j)))
             {
                 return fail(format!("{} invalid target {}", self.id, t.key));
             }
@@ -222,7 +227,7 @@ impl RegionalArchetype {
                     }
                     previous = (m, p, end);
                     owned
-                        .entry((&t.role, m, p))
+                        .entry((&t.role, &t.fragment, m, p))
                         .or_insert_with(Vec::new)
                         .push((start, end, &t.key));
                 }
@@ -726,13 +731,12 @@ impl RegionalArchetype {
     }
 
     fn check_interior(&self) -> Result<(), RegionalError> {
-        let shells = self
-            .files
-            .iter()
-            .filter(|f| f.role == "interior.glb")
-            .count();
-        if shells != usize::from(self.interior.as_ref().is_some_and(|i| i.shell)) {
-            return fail(format!("{} invalid interior.glb binding", self.id));
+        let shell = self
+            .fragments
+            .as_ref()
+            .is_some_and(|f| !f.interior.is_empty());
+        if shell != self.interior.as_ref().is_some_and(|i| i.shell) {
+            return fail(format!("{} invalid interior fragment binding", self.id));
         }
         let rooms = self
             .interior
@@ -753,10 +757,7 @@ impl RegionalArchetype {
                         })
                 })
                 || !matches!(leaf.role.as_str(), "interior" | "exterior")
-                || !self
-                    .files
-                    .iter()
-                    .any(|f| f.role.strip_suffix(".glb") == Some(&leaf.role))
+                || !self.owns_geometry(&leaf.role, leaf.fragment.as_deref())
                 || leaf.axis.iter().map(|x| x * x).sum::<f64>() != 1.
             {
                 return fail(format!("{} invalid structure leaf", self.id));
@@ -815,7 +816,7 @@ pub struct RegionalInterior {
     pub origin: [f64; 3],
     /// Rooms shared by placements of this archetype.
     pub rooms: Vec<StructureRoomRecord>,
-    /// Whether interior.glb is required. No shell and no props is intentionally empty.
+    /// Whether interior fragments are required. No shell and no props is intentionally empty.
     pub shell: bool,
     /// The models standing in it.
     pub props: Vec<RegionalProp>,
@@ -908,6 +909,8 @@ impl RegionalBatch {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RegionalLeaf {
+    /// Unique geometry owner for a structure.
+    pub fragment: Option<String>,
     /// Visual coverage of a grid opening with separate physical boxes.
     pub cover: Option<Vec<[f64; 6]>>,
     /// Local spatial frame and glTF joint id.
@@ -945,10 +948,143 @@ pub struct RegionalEmitter {
     pub radius: Option<f64>,
 }
 
+/// One independently authenticated GLB in the local block grid.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegionalFragment {
+    /// Role and signed owning brick address.
+    pub id: String,
+    /// Inclusive lower block coordinates, including motion.
+    pub min: [i32; 3],
+    /// Exclusive upper block coordinates, including motion.
+    pub max: [i32; 3],
+    /// Verified geometry file.
+    pub file: RegionalFileRef,
+    /// Indices in the shared archetype array.
+    pub layers: Vec<u8>,
+    /// Range in the voxel packs for editable near geometry.
+    pub trim: Option<usize>,
+}
+
+/// Geometry roles of a single structure.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegionalFragments {
+    /// Near exterior fragments.
+    pub exterior: Vec<RegionalFragment>,
+    /// Empty for rooms without shell geometry.
+    pub interior: Vec<RegionalFragment>,
+    /// Shared distant geometry.
+    pub distant: Vec<RegionalFragment>,
+}
+
+impl RegionalFragment {
+    fn check(&self, role: &str, ranges: Option<usize>, layers: usize) -> Result<(), RegionalError> {
+        let file = &self.file;
+        check_path(&file.path)?;
+        if !(1..=128 * 1024 * 1024).contains(&file.bytes)
+            || !file_digest(&file.sha256)
+            || file
+                .parts
+                .as_ref()
+                .is_some_and(|p| p.len() < 2 || !p.iter().all(|v| file_digest(v)))
+        {
+            return fail("invalid fragment file");
+        }
+        let mut address = self.id.split('/');
+        if address.next() != Some(role)
+            || !(0..3).all(|i| {
+                let Some(word) = address.next() else {
+                    return false;
+                };
+                let Ok(brick) = word.parse::<i32>() else {
+                    return false;
+                };
+                brick.to_string() == word
+                    && self.min[i] % 16 == 0
+                    && self.max[i] % 16 == 0
+                    && (self.min[i] / 16..self.max[i] / 16).contains(&brick)
+            })
+            || address.next().is_some()
+        {
+            return fail("invalid fragment bounds");
+        }
+        let mut seen = HashSet::new();
+        if !self
+            .layers
+            .iter()
+            .all(|&layer| usize::from(layer) < layers && seen.insert(layer))
+        {
+            return fail("invalid fragment layers");
+        }
+        if self.trim.is_some() != ranges.is_some()
+            || self.trim.zip(ranges).is_some_and(|(i, n)| i >= n)
+        {
+            return fail("invalid fragment trim");
+        }
+        Ok(())
+    }
+}
+
+impl RegionalArchetype {
+    fn owns_geometry(&self, role: &str, fragment: Option<&str>) -> bool {
+        if let Some(parts) = &self.fragments {
+            let files = if role == "exterior" {
+                &parts.exterior
+            } else {
+                &parts.interior
+            };
+            files.iter().any(|f| Some(f.id.as_str()) == fragment)
+        } else {
+            fragment.is_none()
+                && self
+                    .files
+                    .iter()
+                    .any(|f| f.role.strip_suffix(".glb") == Some(role))
+        }
+    }
+
+    fn check_fragments(&self, layers: usize) -> Result<(), RegionalError> {
+        let Some(parts) = &self.fragments else {
+            if self.voxels.is_some() || self.interior.is_some() {
+                return fail("missing structure fragments");
+            }
+            return Ok(());
+        };
+        if self.interior.is_none()
+            || self.files.iter().any(|f| f.role != "spatial.json")
+            || parts.exterior.is_empty()
+            || parts.distant.len() != 1
+        {
+            return fail("invalid structure geometry");
+        }
+        let ranges = self
+            .voxels
+            .as_ref()
+            .map(|d| d.packs.iter().map(|p| p.ranges.len()).sum());
+        let mut seen = HashSet::new();
+        for (role, files, count) in [
+            ("exterior", &parts.exterior, ranges),
+            ("interior", &parts.interior, ranges),
+            ("distant", &parts.distant, None),
+        ] {
+            for file in files {
+                file.check(role, count, layers)?;
+                if !seen.insert(&file.id) {
+                    return fail("duplicate fragment");
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 /// What placements and flights share.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RegionalArchetype {
+    /// Independently addressable structure geometry.
+    pub fragments: Option<RegionalFragments>,
     /// Signed brick addresses and independently verified ranges.
     pub voxels: Option<RegionalVoxelDirectory>,
     /// Authored effects consumed by the ambient runtime.
@@ -1286,6 +1422,13 @@ fn read_header(line: &str) -> Result<RegionalHeader, RegionalError> {
         if let Some(d) = &kind.voxels {
             d.check()?;
         }
+        kind.check_fragments(
+            header
+                .arrays
+                .archetype
+                .as_ref()
+                .map_or(0, |a| a.layers.len()),
+        )?;
         kind.check_rooms_and_targets(&header.archetypes)?;
         if let Some(batch) = &kind.batch {
             batch.check(&header.prop_pages)?;

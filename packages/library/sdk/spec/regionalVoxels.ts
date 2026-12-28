@@ -1,4 +1,4 @@
-import type { RegionalVoxelDirectory } from './regionalIndex';
+import type { RegionalFragment, RegionalVoxelDirectory } from './regionalIndex';
 
 function checkVoxel(valid: unknown): asserts valid {
   if (!valid) throw new Error('invalid brick record');
@@ -78,7 +78,7 @@ function voxelTrimTable(data: DataView, d: RegionalVoxelDirectory) {
   return { data, rows, at };
 }
 type VoxelTrimTable = ReturnType<typeof voxelTrimTable>;
-type VoxelTrimTables = { exterior: VoxelTrimTable; interior?: VoxelTrimTable };
+type VoxelTrimTables = ReadonlyMap<string, VoxelTrimTable>;
 function voxelTrimDigest(doc: VoxelDocument) {
   const digest = doc.meshes?.[0]?.extras?.ashfoxTrim;
   checkVoxel(typeof digest === 'string' && /^[0-9a-f]{64}$/.test(digest));
@@ -134,6 +134,7 @@ interface VoxelTileBounds {
 export interface VoxelInput {
   directory: RegionalVoxelDirectory;
   data: readonly (DataView | undefined)[];
+  fragments?: readonly RegionalFragment[];
   selected?: ReadonlySet<number>;
 }
 function checkVoxelLight(values: DataView, terrain: boolean) {
@@ -143,15 +144,14 @@ function checkVoxelLight(values: DataView, terrain: boolean) {
   } else checkVoxel(values.byteLength === 1 || values.byteLength === 4096);
 }
 function regionalVoxelSection(
-  { directory, data, selected }: VoxelInput,
+  { directory, data, selected, fragments = [] }: VoxelInput,
   layers: number,
   terrain: boolean,
 ) {
   checkVoxelTables(directory, layers);
   if (!terrain) {
     checkVoxel(directory.size && voxelVector(directory.size) && directory.size.every((n) => n > 0));
-    checkVoxel(directory.trim?.loss === 'detach');
-  } else checkVoxel(directory.trim === undefined);
+  } else checkVoxel(!fragments.length);
   checkVoxel(data.length === directory.packs.reduce((n, p) => n + p.ranges.length, 0));
   const used = new Set<number>();
   const slice = (id: number) => {
@@ -159,12 +159,11 @@ function regionalVoxelSection(
     used.add(id);
     return data[id]!;
   };
-  const links = directory.trim;
-  const trim: VoxelTrimTables | undefined = links && {
-    exterior: voxelTrimTable(slice(links.exterior), directory),
-    interior:
-      links.interior === undefined ? undefined : voxelTrimTable(slice(links.interior), directory),
-  };
+  const trim = new Map<string, VoxelTrimTable>();
+  for (const { id, trim: range } of fragments) {
+    checkVoxel(range !== undefined && !trim.has(id));
+    trim.set(id, voxelTrimTable(slice(range), directory));
+  }
   const locations = new Set<string>();
   if (terrain)
     for (const m of directory.materials)
@@ -190,4 +189,4 @@ function regionalVoxelSection(
 }
 
 export { regionalVoxelSection, checkVoxel, voxelVector, voxelTrimRuns, voxelTrimDigest };
-export type { VoxelTileBounds, VoxelTrim, VoxelTrimTables, VoxelDocument };
+export type { VoxelTileBounds, VoxelTrim, VoxelTrimTable, VoxelTrimTables, VoxelDocument };
