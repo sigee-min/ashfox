@@ -116,7 +116,7 @@ impl Terrain {
         let origin = self.centre(cell);
         self.ray.origin = origin.into();
         let result = w.world.query(&self.ray, w.scratch, w.allowance);
-        if !matches!(result.status, "hit" | "miss") && result.hits.is_empty() {
+        if !matches!(result.status, "hit" | "miss") {
             return Err(result.status);
         }
         let mut heights = Vec::<f64>::new();
@@ -149,9 +149,6 @@ impl Terrain {
         for y in heights {
             clearance.origin = origin.with_y(y + half + 1e-6).into();
             let r = w.world.query(&clearance, w.scratch, w.allowance);
-            if r.status == "truncated" && !r.hits.is_empty() {
-                continue;
-            }
             if !matches!(r.status, "hit" | "miss") {
                 return Err(r.status);
             }

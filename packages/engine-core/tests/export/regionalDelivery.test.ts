@@ -1088,6 +1088,26 @@ const run = async (root: string): Promise<void> => {
   };
   const min = [0.5, 0, 0.5] as const,
     goal = [2.5, 0, 0.5] as const;
+  const upperSlab = ['terrain', 2, 0, 40, 0, 80, 48, 16];
+  // The post misses the point ray but overlaps the starting capsule.
+  const postBox = ['terrain', 2, 9, 0, 0, 10, 16, 16];
+  for (const [obstacle, contacts, status] of [
+    [upperSlab, 1, 'pending'],
+    [upperSlab, 2, 'path'],
+    [postBox, 1, 'pending'],
+    [postBox, 2, 'unreachable'],
+  ] as const) {
+    const slabs = [['terrain', 2, 0, -8, 0, 80, 0, 16], obstacle];
+    const floors = readSpatial(Buffer.from(JSON.stringify({ ...body, boxes: slabs })));
+    const stacked = new SpatialWorld(revision, 1, 64, { call: 8192, frame: 4194304, contacts });
+    stacked.publish(0, 0, [{ ...entity, body: floors }]);
+    const planner = new Navigation({ min, top: 6, width: 3, depth: 1, pitch: 1 }, profile);
+    const path = planner.request(goal, min),
+      reverse = planner.request(goal);
+    planner.advance(stacked, 100);
+    assert.equal(planner.route(path).status, status);
+    assert.equal(planner.route(reverse, min).status, status);
+  }
   const nav = new Navigation({ min, top: 4, width: 5, depth: 1, pitch: 1 }, profile);
   const field = nav.request(goal),
     single = nav.request(goal, min),
