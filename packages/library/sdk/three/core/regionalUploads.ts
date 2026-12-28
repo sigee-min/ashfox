@@ -2,20 +2,14 @@
  * program setup and tile publication between consecutive animation frames. */
 import * as THREE from 'three';
 
-interface RegionalWrite {
-  signal: AbortSignal;
-  run: () => void;
-  done: () => void;
-  fail: (error: unknown) => void;
-}
-
 export class RegionalUploads {
   private readonly stage = new THREE.Scene();
   private readonly camera = new THREE.Camera();
   private readonly surface = new THREE.MeshBasicMaterial();
   private readonly proxy = new THREE.Mesh(undefined, this.surface);
-  private readonly pending: RegionalWrite[] = [];
+  private readonly pending = new Set<() => void>();
   private frame?: number;
+  private disposed = false;
   private last = 0;
   private spent = 0;
   private allowance = 4;
@@ -88,7 +82,7 @@ export class RegionalUploads {
       uploadAllowanceMs: this.allowance,
       peakUploadMs: this.largest,
       uploadOverruns: this.overruns,
-      queuedUploads: this.pending.length,
+      queuedUploads: this.pending.size,
     };
   }
 
@@ -98,7 +92,10 @@ export class RegionalUploads {
     this.allowance = Math.max(2, Math.min(4, 1000 / 60 - elapsed + this.spent));
     this.spent = 0;
     this.last = now;
-    this.drain();
+    for (const resume of this.pending) {
+      if (!this.available) break;
+      resume();
+    }
   };
 
   measure<T>(run: () => T): T {
@@ -115,32 +112,32 @@ export class RegionalUploads {
     }
   }
 
-  private drain() {
-    while (this.pending.length && this.available) {
-      const item = this.pending.shift()!;
-      try {
-        item.signal.throwIfAborted();
-        this.measure(item.run);
-        item.done();
-      } catch (error) {
-        item.fail(error);
-      }
-    }
-  }
-
   write(signal: AbortSignal, run: () => void) {
     return new Promise<void>((done, fail) => {
-      this.pending.push({ signal, run, done, fail });
-      this.drain();
+      // Only deferred work needs a listener. A frame, abort or shutdown
+      // takes ownership of the same continuation and settles it once.
+      const resume = () => {
+        if (this.pending.delete(resume)) signal.removeEventListener('abort', resume);
+        try {
+          signal.throwIfAborted();
+          if (this.disposed) throw new DOMException('Disposed', 'AbortError');
+          done(this.measure(run));
+        } catch (error) {
+          fail(error);
+        }
+      };
+      if (this.available || signal.aborted || this.disposed) return resume();
+      this.pending.add(resume);
+      signal.addEventListener('abort', resume, { once: true });
     });
   }
 
   dispose() {
+    this.disposed = true;
     this.surface.dispose();
     this.proxy.geometry.dispose();
     if (this.frame !== undefined) cancelAnimationFrame(this.frame);
-    for (const task of this.pending.splice(0))
-      task.fail(new DOMException('Disposed', 'AbortError'));
+    for (const resume of this.pending) resume();
   }
 }
 

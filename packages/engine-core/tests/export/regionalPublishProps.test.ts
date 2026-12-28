@@ -103,9 +103,19 @@ const boxesOfProps = async (root: string) => {
   const skip = () => undefined;
   bindKtx2Reader(() => ({ read: async () => texture(), dispose: skip }));
   const life = new AbortController();
+  let attempts = 0;
   const renderer = {} as THREE.WebGLRenderer;
+  renderer.initTexture = () => {
+    if (++attempts === 1) throw new Error('allocation');
+  };
   const textures = createRegionalTextures(source, renderer, undefined, life.signal);
   bindKtx2Reader(createKtx2Reader);
+  textures.bind(new THREE.Group());
+  const layers = () => textures.layers('terrain', [0], new AbortController().signal);
+  await assert.rejects(layers(), /allocation/);
+  await Promise.all([layers(), layers()]);
+  const { base, normal, mr } = source.index.header.arrays.terrain!;
+  assert.equal(attempts, 1 + new Set([base, normal, mr]).size);
   const models = createRegionalModels(source, textures, assert.fail, life.signal, skip, skip);
   await models.loadInside(archetype);
   const { parts, bounds } = models.models.get(archetype)!;

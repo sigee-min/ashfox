@@ -135,7 +135,7 @@ async function contents(
     ...(sub ? { sub: decodeAshfoxSubSpans(sub) } : {}),
     placements: owned,
     plants: layer.rows,
-    bytes: bytes + (heights?.length ?? 0) + (nav?.length ?? 0) + (sub?.length ?? 0),
+    bytes: bytes + (heights?.byteLength ?? 0) + (nav?.byteLength ?? 0) + (sub?.byteLength ?? 0),
   };
 }
 

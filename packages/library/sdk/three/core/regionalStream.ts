@@ -401,20 +401,14 @@ class RegionalStream<Loaded, Mounted> {
   roomBytes(): number {
     return (
       this.budget.residentBytes * REFINE_SHARE -
-      this.roots.reduce((sum, key) => {
-        const node = this.nodes.get(key);
-        if (this.constrained && node && !this.inView?.(node.tile)) return sum;
-        return sum + (node?.mounted?.bytes ?? 0);
-      }, 0)
+      this.roots.reduce((sum, key) => sum + (this.nodes.get(key)?.mounted?.bytes ?? 0), 0)
     );
   }
 
   /** Hold the new models together, or wait for a complete covering swap. */
   hold(bytes: number): boolean | 'pending' {
     if (!bytes) return true;
-    const excess = () => this.resident + bytes - this.budget.residentBytes * REFINE_SHARE;
-    let over = excess();
-    while (over > 0 && this.constrained && this.trim()) over = excess();
+    let over = this.resident + bytes - this.budget.residentBytes * REFINE_SHARE;
     if (over > 0) {
       const spares = [...this.nodes.values()]
         .filter((node) => this.spare(node) && node.key !== this.replacement)
@@ -548,7 +542,9 @@ class RegionalStream<Loaded, Mounted> {
   private swap(): void {
     const ready = this.ready;
     if (this.visible.size === 0) {
-      if (this.roots.every(ready)) for (const key of this.roots) this.show(key, true);
+      if (!this.roots.every(ready)) return;
+      if (!this.entering) this.unseen.clear();
+      for (const key of this.roots) this.show(key, true);
       return;
     }
     const recovering = this.recovering();
@@ -694,34 +690,6 @@ class RegionalStream<Loaded, Mounted> {
     return true;
   }
 
-  /** A complete projected view takes precedence over prefetch. Under
-   * pressure only a tile outside the current view may leave without a replacement. */
-  private trim(key?: string) {
-    if (
-      !this.inView ||
-      this.entering ||
-      this.preparation ||
-      (key !== undefined && !this.unseen.has(key))
-    )
-      return false;
-    this.constrained = true;
-    if (key !== undefined && !this.inView(this.index.tiles.get(key)!)) {
-      this.drop(this.nodes.get(key)!);
-      this.clock++;
-      return true;
-    }
-    let victim: Node<Loaded, Mounted> | undefined;
-    for (const id of this.visible) {
-      const node = this.nodes.get(id)!;
-      if (!this.inView(node.tile) && (!victim || node.used < victim.used)) victim = node;
-    }
-    if (!victim) return false;
-    this.show(victim.key, false);
-    this.unseen.add(victim.key);
-    this.drop(victim);
-    return true;
-  }
-
   /** The bytes the tile now holds; null when no other tile can give up the room for it. */
   private mount(
     { node, refines }: Upload<Loaded, Mounted>,
@@ -734,7 +702,17 @@ class RegionalStream<Loaded, Mounted> {
     const limit = this.budget.residentBytes * (refines || prefetch ? REFINE_SHARE : 1);
     while (this.resident + bytes > limit) {
       if (this.evict(keep, behind)) continue;
-      if (this.trim(node.key)) return null;
+      // Stop speculative reads under pressure. A shown group can only yield
+      // through a drawable parent, even when the current camera faces away.
+      if (prefetch) {
+        this.constrained = true;
+        this.clock++;
+        return null;
+      }
+      if (this.unseen.has(node.key)) {
+        this.reclaim();
+        if (this.replacement) return null;
+      }
       if (refines && this.margin && this.scale) {
         this.margin = false;
         this.clock += 1;
@@ -786,7 +764,7 @@ class RegionalStream<Loaded, Mounted> {
   }
 
   private prefetch(node: Node<Loaded, Mounted>) {
-    return this.unseen.has(node.key) && !this.inView?.(node.tile);
+    return this.visible.size > 0 && this.unseen.has(node.key) && !this.inView?.(node.tile);
   }
 
   /** Starts the reads that the bounds allow: the most wanted tiles first, then what waits. */
