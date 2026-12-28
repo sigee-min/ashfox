@@ -9,7 +9,10 @@ use crate::{
     },
 };
 use bevy::prelude::*;
-use std::collections::HashMap;
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 /// Authored lookup and variation for one contact.
 #[derive(Clone)]
@@ -76,7 +79,57 @@ impl PlayImpact {
 const IMPACT_REPLAY_LIMIT: usize = 1024;
 type EventKey = (Option<crate::CuePosition>, String, u64, u64, u32);
 #[derive(Component, Default)]
-struct Seen(HashMap<EventKey, u64>);
+pub(crate) struct Seen {
+    keys: HashSet<Arc<EventKey>>,
+    retired: Option<u64>,
+    clock: u64,
+    epoch: u64,
+}
+
+impl Seen {
+    // Rewind cancels handles but never rolls back committed identities.
+    fn observe(&mut self, now: u64) -> u64 {
+        if now < self.clock {
+            self.epoch += 1;
+        }
+        self.clock = now;
+        self.epoch
+    }
+
+    fn claim(&mut self, hit: &PlayImpact) -> Result<Arc<EventKey>, ImpactDrop> {
+        let key = (
+            hit.cue.clone(),
+            hit.event_id.clone(),
+            hit.occurrence,
+            hit.tick,
+            hit.contact.seed,
+        );
+        if self.keys.contains(&key) {
+            return Err(ImpactDrop::Duplicate);
+        }
+        if self.retired.is_some_and(|end| hit.tick <= end) {
+            return Err(ImpactDrop::Unavailable);
+        }
+        if self.keys.len() == IMPACT_REPLAY_LIMIT {
+            // Only Seen and the live handle own the key. Despawn unpins it.
+            let oldest = self
+                .keys
+                .iter()
+                .filter(|k| Arc::strong_count(k) == 1)
+                .map(|k| k.3)
+                .min()
+                .filter(|&at| at < hit.tick)
+                .ok_or(ImpactDrop::Unavailable)?;
+            self.keys
+                .retain(|k| k.3 != oldest || Arc::strong_count(k) > 1);
+            self.retired = self.retired.max(Some(oldest));
+        }
+        let key = Arc::new(key);
+        self.keys.insert(key.clone());
+        Ok(key)
+    }
+}
+
 /// Terminal outcomes. Only queued handles can become active.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImpactDrop {
@@ -86,7 +139,7 @@ pub enum ImpactDrop {
     Expired,
     /// Invalid contact or missing emitter.
     Invalid,
-    /// Catalog or response missing.
+    /// Catalog or response missing, or replay history cannot prove a fresh event.
     Unavailable,
 }
 /// An undelivered output missed its inclusive deadline. The entity identifies
@@ -94,7 +147,11 @@ pub enum ImpactDrop {
 #[derive(Event)]
 pub struct ImpactExpired(pub Entity);
 #[derive(Component)]
-pub(crate) struct Submitted(AssetId<ImpactMatrix>);
+pub(crate) struct Submitted {
+    matrix: AssetId<ImpactMatrix>,
+    epoch: u64,
+    _key: Arc<EventKey>,
+}
 
 /// Submit once. The returned entity becomes a Feedback handle in Update.
 pub fn play_impact(world: &mut World, hit: PlayImpact) -> Result<Entity, ImpactDrop> {
@@ -126,28 +183,17 @@ pub fn play_impact(world: &mut World, hit: PlayImpact) -> Result<Entity, ImpactD
     {
         return Err(ImpactDrop::Unavailable);
     }
-    let submitted = Submitted(matrix.id());
+    let matrix = matrix.id();
     let mut emitter = world
         .get_entity_mut(hit.emitter)
         .map_err(|_| ImpactDrop::Invalid)?;
     let mut seen = emitter.entry::<Seen>().or_default();
-    let history = &mut seen.get_mut().0;
-    history.retain(|_, until| now <= *until);
-    let full = history.len() >= IMPACT_REPLAY_LIMIT;
-    let key = (
-        hit.cue.clone(),
-        hit.event_id.clone(),
-        hit.occurrence,
-        hit.tick,
-        c.seed,
-    );
-    let std::collections::hash_map::Entry::Vacant(slot) = history.entry(key) else {
-        return Err(ImpactDrop::Duplicate);
+    let mut seen = seen.get_mut();
+    let submitted = Submitted {
+        matrix,
+        epoch: seen.observe(now),
+        _key: seen.claim(&hit)?,
     };
-    if full {
-        return Err(ImpactDrop::Unavailable);
-    }
-    slot.insert(deadline);
     Ok(world
         .spawn((
             submitted,
@@ -247,19 +293,28 @@ pub(crate) fn deliver(
     clock: ImpactClock,
     pack: Res<Impacts>,
     assets: Res<Assets<ImpactMatrix>>,
-    pending: Query<(Entity, &PlayImpact, &Submitted)>,
+    handles: Query<(Entity, &FeedbackOwner, &Submitted, Option<&PlayImpact>)>,
+    mut emitters: Query<&mut Seen>,
     #[cfg(feature = "audio")] mut sounds: Option<ResMut<crate::audio::AshfoxSounds>>,
 ) {
     #[cfg(feature = "audio")]
     if let Some(scene) = sounds.as_mut() {
         scene.tick = scene.tick.max(clock.tick.0);
     }
-    for (id, hit, submitted) in &pending {
+    for (id, owner, submitted, hit) in &handles {
+        if !emitters
+            .get_mut(owner.0)
+            .is_ok_and(|mut seen| seen.observe(clock.tick.0) == submitted.epoch)
+        {
+            commands.entity(id).despawn();
+            continue;
+        }
+        let Some(hit) = hit else { continue };
         let c = &hit.contact;
         let deadline = hit.tick.saturating_add(c.slack);
         let Some(matrix) = assets
-            .get(submitted.0)
-            .filter(|_| submitted.0 == pack.matrix.id())
+            .get(submitted.matrix)
+            .filter(|_| submitted.matrix == pack.matrix.id())
         else {
             commands.entity(id).despawn();
             continue;
@@ -306,19 +361,17 @@ pub(crate) fn deliver(
             });
             layers(scene, id, hit, [(lo, 1. - mix), (hi, mix)]);
         }
-        handle
-            .remove::<(PlayImpact, Submitted)>()
-            .insert(ImpactPlayback {
-                silent: (mix == 1. || lo.sounds.is_none()) && (mix == 0. || hi.sounds.is_none()),
-                tick: hit.tick,
-                hz,
-                #[cfg(feature = "client")]
-                deadline,
-                seed: c.seed,
-                intensity: c.intensity,
-                stop: band.hitstop_ticks as f64,
-                shake: band.shake.as_ref().map(|s| (s.amplitude, s.ticks as f64)),
-            });
+        handle.remove::<PlayImpact>().insert(ImpactPlayback {
+            silent: (mix == 1. || lo.sounds.is_none()) && (mix == 0. || hi.sounds.is_none()),
+            tick: hit.tick,
+            hz,
+            #[cfg(feature = "client")]
+            deadline,
+            seed: c.seed,
+            intensity: c.intensity,
+            stop: band.hitstop_ticks as f64,
+            shake: band.shake.as_ref().map(|s| (s.amplitude, s.ticks as f64)),
+        });
         handle.insert(Feedback {
             pose: Transform::from_translation(hit.point)
                 .with_rotation(Quat::from_rotation_arc(Vec3::Y, hit.normal.normalize())),

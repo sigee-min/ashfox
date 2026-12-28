@@ -275,18 +275,70 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
             slack: 2,
         },
     };
+    let mut retries = Vec::new();
+    for mode in ["extend", "rewind", "intervening"] {
+        let emitter = w.spawn_empty().id();
+        let event = |tick| PlayImpact {
+            emitter,
+            tick,
+            ..strike()
+        };
+        let first = play_impact(w, event(tick)).unwrap();
+        w.run_schedule(Update);
+        assert!(w.get::<ImpactPlayback>(first).is_some());
+        w.despawn(first);
+        w.resource_mut::<EntityTick>().0 = tick + 3;
+        if mode == "intervening" {
+            let other = play_impact(w, event(tick + 3)).unwrap();
+            w.run_schedule(Update);
+            assert!(w.get::<ImpactPlayback>(other).is_some());
+            w.despawn(other);
+        }
+        let mut retry = event(tick);
+        if mode == "extend" {
+            retry.contact.slack = 5;
+        } else {
+            w.resource_mut::<EntityTick>().0 = tick;
+        }
+        retries.push(play_impact(w, retry).err());
+        w.resource_mut::<EntityTick>().0 = tick;
+        w.despawn(emitter);
+    }
+    assert_eq!(retries, [Some(ImpactDrop::Duplicate); 3]);
     let emitter = w.spawn_empty().id();
     let burst = |occurrence| PlayImpact {
         emitter,
         occurrence,
         ..strike()
     };
-    for occurrence in 0..1024 {
+    let live = play_impact(w, burst(0)).unwrap();
+    w.run_schedule(Update);
+    assert!(w.get::<ImpactPlayback>(live).is_some());
+    for occurrence in 1..1024 {
         let handle = play_impact(w, burst(occurrence)).unwrap();
         w.despawn(handle);
     }
     assert_eq!(play_impact(w, burst(1024)), Err(ImpactDrop::Unavailable));
     assert_eq!(play_impact(w, burst(0)), Err(ImpactDrop::Duplicate));
+    for now in tick + 1..=tick + 1025 {
+        w.resource_mut::<EntityTick>().0 = now + 2;
+        let mut next = burst(0);
+        next.tick = now;
+        let handle = play_impact(w, next).unwrap();
+        w.despawn(handle);
+    }
+    w.resource_mut::<Time<Virtual>>().pause();
+    let mut delayed = burst(1);
+    delayed.tick = tick + 1025;
+    let queued = play_impact(w, delayed).unwrap();
+    w.run_schedule(Update);
+    assert!(w.get::<PlayImpact>(queued).is_some());
+    w.resource_mut::<EntityTick>().0 = tick;
+    assert_eq!(play_impact(w, burst(0)), Err(ImpactDrop::Duplicate));
+    assert_eq!(play_impact(w, burst(1)), Err(ImpactDrop::Unavailable));
+    w.run_schedule(Update);
+    assert!(w.get_entity(live).is_err() && w.get_entity(queued).is_err());
+    w.resource_mut::<Time<Virtual>>().unpause();
     w.despawn(emitter);
     #[cfg(feature = "audio")]
     {

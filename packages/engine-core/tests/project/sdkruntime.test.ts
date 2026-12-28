@@ -390,7 +390,8 @@ export async function run(manifest: Record<string, unknown>) {
     if (seen.join() !== (expected ? cue+'/'+expected : '') || game.getStats().sounds.failed !== Number(!expected)) throw Error(cue+' '+seen);
     game.dispose();
   }
-  for (const end of ['resume', 'late', 'cancel']) {
+  const replays = [];
+  for (const end of ['resume', 'extend', 'intervening', 'late', 'cancel', 'seek']) {
     const gate = Promise.withResolvers<void>();
     let loads = 0, visuals = 0, selected = '';
     const game = createAshfoxRuntime({
@@ -411,13 +412,28 @@ export async function run(manifest: Record<string, unknown>) {
     await nextMacrotask();
     if (handle.late || visuals || startedSources.length) throw Error('Completion during pause');
     if (end === 'cancel') handle.stop();
+    if (end === 'seek') game.impacts.advance(hit.tick-1,120,true);
     game.impacts.advance(hit.deadline + Number(end === 'late'));
     await nextMacrotask();
-    const count = Number(end === 'resume');
+    const count = Number(['resume', 'extend', 'intervening'].includes(end));
     if (handle.late !== (end === 'late') || visuals !== count || startedSources.length !== count) throw Error(end);
+    handle.stop();
+    game.impacts.advance(13);
+    if (end === 'intervening') {
+      const other = game.playImpact({...hit, tick:13, deadline:15});
+      await nextMacrotask();
+      other.stop();
+    }
+    if (end !== 'extend') game.impacts.advance(10);
+    const retry = game.playImpact(end === 'extend' ? {...hit,deadline:15} : hit);
+    await nextMacrotask();
+    const starts = count + Number(end === 'intervening');
+    if (retry.status !== 'duplicate' || visuals !== starts || startedSources.length !== starts)
+      replays.push([end, retry.status, visuals, startedSources.length]);
     startedSources.length = 0;
     game.dispose();
   }
+  if (replays.length) throw Error(JSON.stringify(replays));
   const root = new THREE.Group(), camera = new THREE.PerspectiveCamera();
   const lights = createWorldLighting(root, {
     defaultStage: 'night', timeStages: [], weatherPresets: [], nightLights: [],

@@ -5,6 +5,10 @@ import { LOOK_QUALITY_TIERS } from './look.ts';
 import { isWireRecord, isWireWhole, wireRecordError, wireOptional, wireRequired } from './wire.ts';
 import type { GameAssetWire, GameSoundVariant } from './gameManifest.ts';
 
+/** Each emitter generation accepts delayed and tied occurrences in submission order.
+ * At capacity a later tick can retire the oldest tick with completed work.
+ * Keep live keys pinned. Reject overflow and unknown keys at or below the retired
+ * tick as unavailable, even after a seek. Deadlines only govern delivery. */
 export const IMPACT_REPLAY_LIMIT = 1024;
 
 type ImpactVector = readonly [number, number, number];
