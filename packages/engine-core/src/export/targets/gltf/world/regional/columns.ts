@@ -69,6 +69,7 @@ export const createColumns = (side: number, pad: number): Columns => {
     strata: new Map(),
     soilDepth: new Uint16Array(count),
     ground: new Int16Array(count),
+    sky: new Uint8Array(count).fill(255),
     solids: [],
     surface: new Uint8Array(count),
     surfaceId: new Uint8Array(count),
@@ -138,6 +139,7 @@ const holds = (columns: Columns, x: number, z: number): boolean => {
 
 const COLUMN_ARRAYS = [
   'ground',
+  'sky',
   'surface',
   'soilDepth',
   'surfaceId',

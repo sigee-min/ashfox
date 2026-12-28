@@ -8,6 +8,6 @@
     "-Clink-arg=--max-memory=536870912"
   ],
   "builder": "darwin-arm64",
-  "inputs": "8bf70cfdfdec4c8d4b11ac59b8857386175519634890ec17b6d7ba97911ef71c",
-  "output": "d991b8c1986c544b13fb9083be69885078de665ca8ff4d0c206120339dc4c414"
+  "inputs": "1201138c51660a2dbe6bc7c87bcf7b045fe50b3b585206cf9718e64f9ab940f2",
+  "output": "03bf78c338ceaa9c11de4cb9871fd79d003205553e000036b8102aaa023a2139"
 }

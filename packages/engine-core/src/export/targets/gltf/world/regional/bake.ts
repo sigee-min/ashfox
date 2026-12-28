@@ -7,7 +7,7 @@ import {
   bakeVoxelBounce,
   createVoxelScratch,
 } from '../../../../../lighting/voxelBounce';
-import type { RegionalContext } from './types';
+import { CELL_FLAG, type RegionalContext } from './types';
 import { ROWS } from './volume';
 import type { LocalVolume, LightWindow } from './volume';
 
@@ -80,7 +80,7 @@ const skySampler = (volume: LightWindow, blockMeters: number) => {
       if (cx < 0 || cx >= size || cz < 0 || cz >= size || cy >= height) continue;
       // Below the volume a column goes on as its lowest cell, which is rock.
       const at = (cz * size + cx) * height + Math.max(0, cy);
-      if (sky[at] === 0) continue;
+      if (volume.flags[volume.codes[at]!]! & CELL_FLAG.opaque) continue;
       access += sky[at]!;
       rain += open[at]!;
       count += 1;

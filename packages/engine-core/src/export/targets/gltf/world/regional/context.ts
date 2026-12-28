@@ -247,6 +247,7 @@ export const buildContext = (
   plan: RegionalPlan,
   surfaces: RegionalSurfaces,
   atmosphere: WorldAtmosphereWire,
+  voxelModule: Uint8Array,
 ): {
   readonly context: RegionalContext;
   readonly terrain: ArrayPixels;
@@ -276,6 +277,7 @@ export const buildContext = (
   );
   return {
     context: {
+      voxelModule,
       blockMeters,
       floorTick: plan.field.floor,
       layers,

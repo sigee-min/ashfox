@@ -83,7 +83,7 @@ function groundLight(volume: LocalVolume, { tx, tz, columns: { side } }: LeafInp
       for (let j = 0; j < 256; j++) {
         const x = bx * 16 + (j & 15) - tx * side;
         const z = bz * 16 + (j >> 4) - tz * side;
-        let value = tick < volume[0]!.y0 ? 0 : 0x10ff;
+        let value = 0;
         if (w) {
           const at = ((z + w.pad) * w.size + x + w.pad) * w.height + tick - w.y0;
           value = w.sky[at]! | (w.block[at]! << 8) | (w.open[at]! << 12);

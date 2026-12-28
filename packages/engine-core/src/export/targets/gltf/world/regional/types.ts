@@ -83,6 +83,7 @@ export interface Solid {
 
 /** What every tile of one world is built with. */
 export interface RegionalContext {
+  readonly voxelModule: Uint8Array;
   readonly blockMeters: number;
   /** No column goes below it; tile borders are closed down to here. */
   readonly floorTick: number;
@@ -155,6 +156,7 @@ export interface Columns {
   readonly solids: (readonly Run[])[];
   /** Selected support for roads, water and the ordinary column query. */
   readonly ground: Int16Array;
+  readonly sky: Uint8Array;
   /** Layer of the top face, of the block face under it, and of the soil and rock further down. */
   readonly surface: Uint8Array;
   /** Authored surfaces can share texture layers. A facing replaces the buried layers. */

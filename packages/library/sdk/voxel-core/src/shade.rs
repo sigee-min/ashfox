@@ -20,7 +20,7 @@ impl World<'_> {
         let dirty = self.dirty.len();
         for n in 0..dirty {
             let t = self.dirty[n].tile;
-            if matches!(self.tiles[t].lighting, Lighting::Unlit) {
+            if !matches!(self.tiles[t].lighting, Lighting::Structure { .. }) {
                 continue;
             }
             let key = self.tiles[t].index();

@@ -175,14 +175,20 @@ fn main() -> Result<(), Error> {
     }
     let mut floating = flat;
     floating[0].lighting = Lighting::Ground(&[255, 16]);
-    let mut sparse_world =
-        World::open(expected, &blocks, &floating, Budget { pages: 2, ..budget })?.with_ground(
-            vec![GroundLeaf {
-                at: [0, 0],
-                side: 16,
+    let sky_budget = Budget {
+        pages: 2,
+        steps: 65536,
+        ..budget
+    };
+    let mut sparse_world = World::open(expected, &blocks, &floating, sky_budget)?.with_ground(
+        [[-1, -1], [-1, 0], [0, -1], [0, 0]]
+            .map(|at| GroundLeaf {
+                at,
+                side: 32,
                 active: true,
-            }],
-        )?;
+            })
+            .to_vec(),
+    )?;
     let cell = Cell(0, [8, 8192, 8]);
     for (before, after) in [(0, 1), (1, 0)] {
         let rev = sparse_world.revision();
@@ -211,6 +217,80 @@ fn main() -> Result<(), Error> {
             (after == 1).then_some(cell)
         );
     }
+    // All eight incident bricks read the shared vertex. Compare each face
+    // against a fresh bake, including when only light crosses the boundary.
+    let pages: [_; 8] = core::array::from_fn(|k| Tile {
+        key: [2, 1, 0].map(|b| ((k >> b) & 1) as i32 - 1),
+        base: Some(empty.cells()),
+        ..floating[0]
+    });
+    let limits = Budget {
+        resident: 8,
+        pages: 8,
+        ..sky_budget
+    };
+    let dark = Light {
+        emission: 0,
+        ..light
+    };
+    let wall = [Block::link("wall", &pal, 1, &[1], &[dark], [0, 0])?];
+    for [x, y, z] in [[0, 0, 0], [0, 0, 2]] {
+        let mut field = vec![0; 26 * 26 * 6];
+        let start = 5 * ((13 + z) * 26 + 13 + x) + 1 + 2 * y;
+        field[start..start + 2].fill(1);
+        diffuse_sky(&mut field, 26, 5)?;
+        let mut w = World::open(expected, &wall, &pages, limits)?;
+        let change = Edit {
+            cell: Cell(0, [x as i32, y as i32, z as i32]),
+            before: 0,
+            after: 1,
+        };
+        let pending = w.stage(
+            Command {
+                expected,
+                sequence: 1,
+            },
+            &[change],
+            &[],
+            &mut || false,
+        )?;
+        for face in 0..6 {
+            let mut sum = 0u16;
+            let mut n = 0;
+            for k in 0..8 {
+                if k >> (face / 2) & 1 == face & 1 && !([x, y, z] == [0; 3] && k == 7) {
+                    let at = 5 * ((12 + (k >> 2)) * 26 + 12 + (k & 1)) + ((k >> 1) & 1);
+                    sum += u16::from(field[at]);
+                    n += 1;
+                }
+            }
+            let fresh = ((sum + n / 2) / n) as u8;
+            if fresh == 255 {
+                continue;
+            }
+            for (i, t) in pages.iter().enumerate() {
+                let slot = pending
+                    .dirty()
+                    .iter()
+                    .position(|d| d.tile == i)
+                    .expect("missing sky neighbour");
+                let [a, b, c] = t.key;
+                assert_eq!(
+                    pending.corner(slot, [-16 * a, -32 * b, -16 * c], face)?[0],
+                    fresh
+                );
+            }
+        }
+    }
+    let mut hall = vec![0; 42 * 42 * 43];
+    for (j, c) in hall[..42 * 42 * 42].chunks_exact_mut(42).enumerate() {
+        if [j % 42, j / 42].iter().any(|&v| v == 0 || v == 41) {
+            c.fill(1);
+        }
+        c[40..].fill(1);
+    }
+    diffuse_sky(&mut hall, 42, 42)?;
+    assert_eq!(hall[42 * (21 * 42 + 21)], 0);
     let mut surface = tiles[0];
     surface.draw = false;
     let mut missing = surface;

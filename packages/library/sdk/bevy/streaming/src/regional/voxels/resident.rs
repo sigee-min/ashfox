@@ -10,6 +10,7 @@ use super::{
 use crate::regional::{source::RegionalSource, spatial::Cells};
 use ashfox_bevy_foundation::regional::{
     RegionalIndex, RegionalRevision, RegionalVoxelDirectory, TileKey,
+    spatial::{Layer, read_spatial},
 };
 use bevy::tasks::{AsyncComputeTaskPool, IoTaskPool, Task};
 use std::{
@@ -56,6 +57,7 @@ impl Payload {
 pub(crate) struct Input {
     blocks: ashfox_bevy_foundation::assets::game::PackBlocks,
     leaves: Vec<GroundLeaf>,
+    decks: Vec<[i32; 6]>,
     halo: BTreeSet<[i32; 3]>,
     ground: Vec<(TileKey, Payload)>,
     frames: Arc<Instances>,
@@ -159,7 +161,27 @@ impl Input {
         let plan =
             terrain_demand(&rows, real, eye).map_err(|e| format!("invalid voxel cover: {e:?}"))?;
         let mut start = 0;
-        for (key, _, d) in leaves {
+        let mut decks = Vec::new();
+        for (key, tile, d) in leaves {
+            if tile.deck_indices != 0 {
+                let data = source.sections(tile, &["spatial"]).await?;
+                let spatial = read_spatial(data.get("spatial").ok_or("missing spatial terrain")?)
+                    .map_err(|e| e.to_string())?;
+                let x = key.x * h.tile_blocks as i32;
+                let z = key.z * h.tile_blocks as i32;
+                for b in spatial.boxes {
+                    if b.0 == Layer::Bridge {
+                        decks.push([
+                            x + (b.2 / 16.) as i32,
+                            (b.3 / 8.) as i32,
+                            z + (b.4 / 16.) as i32,
+                            x + (b.5 / 16.) as i32,
+                            (b.6 / 8.) as i32,
+                            z + (b.7 / 16.) as i32,
+                        ]);
+                    }
+                }
+            }
             let end = start + d.bricks.len();
             let payload = Payload::read(
                 &source,
@@ -254,6 +276,7 @@ impl Input {
         Ok(Self {
             blocks: source.blocks,
             leaves: owners,
+            decks,
             frames,
             demands,
             halo: plan.replay,
@@ -460,6 +483,7 @@ impl Resident {
                             drop(prior);
                             let world = World::open(revision, &c.blocks, &l.tiles, budget)?
                                 .with_ground(i.leaves.clone())?
+                                .with_decks(&i.decks)?
                                 .resume(revision, cut, &changes, &i.halo, &mut || false)?;
                             if world.page_bytes() > remaining {
                                 return Err(Error::Capacity);
