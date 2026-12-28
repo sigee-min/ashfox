@@ -1,4 +1,7 @@
-import type { VoxelModelBlock } from './voxel/runtime';
+import type { AshfoxServices } from './vfx';
+import type { AshfoxManifest } from './types';
+import { readGameAssetsManifest } from '../../spec/gameManifest';
+import { resolveRelUrl } from './helpers';
 /**
  * A regional world in a three.js scene: it streams tiles around the camera and runs sky, water,
  * weather and light over them.
@@ -97,7 +100,9 @@ export interface AshfoxRegionalWorldOptions extends AshfoxRegionalWorldLoadOptio
   readonly url: string;
   /** What a package manifest records of that file; any other bytes are refused. */
   readonly sha256?: string;
-  readonly blocks?: readonly VoxelModelBlock[];
+  readonly pack?: AshfoxManifest;
+  readonly playback?: AshfoxServices;
+  readonly localPack?: AshfoxManifest;
   readonly scene: THREE.Scene;
   /** Picks the compressed format of the textures and takes their upload. */
   readonly renderer: THREE.WebGLRenderer;
@@ -199,6 +204,34 @@ const createStream = (
     },
     { ...STREAM_BUDGET, residentBytes },
   );
+
+async function regionalPack(
+  source: RegionalSource,
+  url: string,
+  signal: AbortSignal,
+): Promise<AshfoxManifest | undefined> {
+  const files = source.index.header.archetypes.flatMap((a) => a.files);
+  const manifests = files.filter((f) => f.role === 'game-assets/manifest.json');
+  const ref = manifests[0];
+  if (!ref) return;
+  if (manifests.length !== 1 || ref.path !== ref.role)
+    throw new Error('Ambiguous regional game manifest');
+  const bytes = await source.file(ref, signal);
+  const pack = readGameAssetsManifest(
+    JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
+  );
+  const records = new Map(files.map((f) => [f.path, f]));
+  for (const asset of pack.assets)
+    for (const file of asset.files) {
+      const local = records.get('game-assets/' + file.path);
+      if (!local || local.bytes !== file.byteLength || local.sha256 !== 'sha256:' + file.sha256)
+        throw new Error('Invalid regional game file ' + file.path);
+    }
+  return {
+    ...pack,
+    baseUrl: resolveRelUrl('generations/' + source.generation + '/' + ref.path, url),
+  };
+}
 
 class RegionalWorld {
   private readonly extent: ReturnType<typeof extentOf>;
@@ -610,7 +643,14 @@ class RegionalWorld {
           () => this.stream.coverage(),
           this.models,
           (cover) => this.draw.publishFragments(cover),
-          options.blocks,
+          [options.localPack, options.pack].flatMap(
+            (pack) =>
+              pack?.assets.flatMap(({ id, model, states, block }) =>
+                block
+                  ? [{ name: id, model: resolveRelUrl(model!, pack.baseUrl), states, block }]
+                  : [],
+              ) ?? [],
+          ),
         ),
         entry,
         skyLinks,
@@ -619,7 +659,20 @@ class RegionalWorld {
       this.stream.pages = this.voxels;
       this.voxels.show(this.stream.shown());
       this.compile(this.voxels.entryMeshes());
-      this.voxels.operations.subscribe(() => {
+      this.voxels.operations.subscribe((_, cues) => {
+        const { playback, localPack } = options;
+        if (playback)
+          for (const { cell, kind, name } of cues) {
+            const position = new THREE.Vector3(...cell)
+              .addScalar(0.5)
+              .multiplyScalar(source.index.header.blockMeters);
+            const at = {
+              position,
+              pack: localPack?.assets.some((a) => a.id === name) ? localPack : options.pack,
+            };
+            if (kind === 'sound') void playback.playSound(name, root, root, {}, at);
+            else void playback.spawnVfx(name, root, root, { attach: 'world' }, undefined, at);
+          }
         if (this.voxels!.contacts.fixturesChanged) {
           this.syncLights(this.draw.placements());
           this.furnish();
@@ -1602,6 +1655,7 @@ class RegionalWorld {
     this.disposed = true;
     this.options.signal?.removeEventListener('abort', this.stop);
     this.life.abort();
+    this.options.playback?.retireOwner(this.root);
     this.ambience?.dispose();
     this.bricks.dispose();
     this.releasePasses();
@@ -1772,10 +1826,18 @@ export async function loadRegionalWorld(
       sha256,
       residentBytes: RESIDENT_MB[quality] << 20,
     });
+    const localPack = await regionalPack(source, url, signal);
     const sceneFile = await source.file(source.index.header.scene, signal);
     const world = readRegionalScene(sceneFile);
     signal?.throwIfAborted();
-    const regional = new RegionalWorld({ ...options, signal }, quality, source, world, life, stop);
+    const regional = new RegionalWorld(
+      { ...options, localPack, signal },
+      quality,
+      source,
+      world,
+      life,
+      stop,
+    );
     signal?.addEventListener('abort', stop, { once: true });
     return await regional.open();
   } catch (error) {
