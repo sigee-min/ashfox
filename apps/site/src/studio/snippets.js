@@ -3,12 +3,8 @@ import { galleryDomain } from '../../../../scripts/landing/domains.js';
 
 const THREE_PKG = 'three';
 
-export const buildAgentPrompt = (entry, lang, origin) => {
-  const sourceUrl = new URL(entry.sourceHref, origin).href;
-  return lang === 'ko'
-    ? `npx --no-install ashfox docs agent를 실행하고 ${sourceUrl} 예제를 참고해 비슷한 에셋을 만들어 줘.`
-    : `Run npx --no-install ashfox docs agent and use ${sourceUrl} as reference to build a matching ${entry.domain} asset.`;
-};
+export const buildAgentPrompt = (entry, copy, origin) =>
+  `${copy.instruction} ${copy.tabSource}: ${new URL(entry.sourceHref, origin).href}`;
 
 const fileStem = (file) => file.slice(file.lastIndexOf('/') + 1).replace(/\.[^.]+$/u, '');
 
@@ -91,13 +87,13 @@ let audio: Handle<AudioSource> = asset_server.load("${file}");`;
 let texture: Handle<Image> = asset_server.load("${file}");`;
 };
 
-export const buildUseSnippets = (entry, lang, copy, origin) => {
+export const buildUseSnippets = (entry, copy, origin) => {
   const { format } = galleryDomain(entry.domain);
   return [
     {
       id: 'agent',
       label: copy.useAgentPrompt,
-      code: buildAgentPrompt(entry, lang, origin),
+      code: buildAgentPrompt(entry, copy, origin),
     },
     {
       id: 'cli',

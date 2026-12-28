@@ -43,7 +43,7 @@ const localized = (value, locale) => value?.[locale.code] || value?.en || '';
 
 const renderPrompt = (t, extra = '') => `
   <div class="prompt">
-    <code class="prompt-text">${t('instruction')}</code>
+    <code class="prompt-text">${t('instructionPreview')}</code>
     <div class="prompt-row">
       <button type="button" class="button button-primary" data-copy-agent-instruction data-instruction="${t('instruction')}">
         <span data-copy-state data-default-state="${t('copyPrompt')}" data-copied-state="${t('copied')}">${t('copyPrompt')}</span>

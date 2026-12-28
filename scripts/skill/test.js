@@ -86,10 +86,10 @@ if(process.env.FAIL_WRITE){
   fs.writeFileSync(local('collision/language/hooks.md'), 'keep');
   run(bundled, 'docs export --out collision', true);
   assert.deepEqual(fs.readdirSync(local('collision')), ['language']);
-  run(bundled, 'docs export --out ../escape', true);
   fs.symlinkSync(home, local('linked'), 'junction');
-  run(standalone, 'docs export --out linked/docs', true);
-  assert.deepEqual(fs.readdirSync(home), []);
+  run(standalone, 'docs export --out linked', true);
+  run(standalone, 'docs export --out manual/../linked/new/docs');
+  assert.equal(read(local('home/new/docs/skills/ashfox/SKILL.md')), skill);
   const install = 'skills install ashfox --client cursor --scope project --json';
   const file = local('.cursor/skills/ashfox/SKILL.md');
   run(bundled, install, true, { FAIL_WRITE: '1' });
@@ -105,7 +105,12 @@ if(process.env.FAIL_WRITE){
   const stamp = fs.statSync(file).mtimeMs;
   assert.equal(JSON.parse(run(standalone, install)).result.changed, false);
   assert.equal(fs.statSync(file).mtimeMs, stamp);
-  run(standalone, install.replace('project', 'user'));
+  const user = install.replace('project', 'user');
+  const linked = { HOME: local('linked'), USERPROFILE: local('linked') };
+  fs.symlinkSync(cwd, local('home/.cursor'), 'junction');
+  run(standalone, user, true, linked);
+  fs.unlinkSync(local('home/.cursor'));
+  run(standalone, user, false, linked);
   assert.equal(read(path.join(home, '.cursor/skills/ashfox/SKILL.md')), skill);
   const next = local('next.cjs');
   const release = version + '-offline';
@@ -118,6 +123,28 @@ if(process.env.FAIL_WRITE){
   run(next, install + ' --replace');
   assert.equal(JSON.parse(run(next, install)).result.changed, false);
   assert.equal(read(path.join(path.dirname(file), 'notes')), 'keep');
+  const receipt = path.join(path.dirname(file), '.ashfox-skill.json');
+  const saved = read(receipt);
+  for (const invalid of ['{', saved.replace('SKILL.md', '../SKILL.md')]) {
+    fs.writeFileSync(receipt, invalid);
+    assert.match(run(next, install + ' --replace', true), /cli.destination/);
+  }
+  fs.writeFileSync(receipt, saved);
+  const codex = install.replace('cursor', 'codex') + ' --replace';
+  const adapter = local('.codex/skills/ashfox/agents/openai.yaml');
+  fs.renameSync(local('.cursor'), local('.codex'));
+  fs.mkdirSync(path.dirname(adapter));
+  fs.writeFileSync(adapter, 'foreign');
+  run(bundled, codex, true);
+  assert.equal(read(adapter), 'foreign');
+  fs.unlinkSync(adapter);
+  run(bundled, codex);
+  fs.renameSync(local('.codex'), local('.cursor'));
+  const extra = adapter.replace('.codex', '.cursor');
+  run(next, install + ' --replace', true, { FAIL_WRITE: '1' });
+  assert.match(read(extra), /\$ashfox/);
+  run(next, install + ' --replace');
+  assert.ok(!fs.existsSync(extra));
   fs.writeFileSync(file, 'custom');
   run(bundled, install + ' --replace', true);
   assert.equal(read(file), 'custom');

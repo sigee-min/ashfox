@@ -18,11 +18,47 @@ const inspect = (target: string): string | undefined => {
   return fs.readFileSync(target, 'utf8');
 };
 
-const checkDirectories = (folder: string, missing: Set<string>): void => {
-  if (path.dirname(folder) !== folder) checkDirectories(path.dirname(folder), missing);
+const resolveParent = (folder: string, missing: Set<string>): string => {
+  if (fs.lstatSync(folder, { throwIfNoEntry: false })) return fs.realpathSync(folder);
+  const resolved = path.join(resolveParent(path.dirname(folder), missing), path.basename(folder));
+  missing.add(resolved);
+  return resolved;
+};
+
+const checkDirectories = (folder: string, base: string, missing: Set<string>): void => {
+  if (folder !== base) checkDirectories(path.dirname(folder), base, missing);
   const stat = fs.lstatSync(folder, { throwIfNoEntry: false });
   if (!stat) missing.add(folder);
   else if (!stat.isDirectory()) conflict('Expected a directory without symlinks at ' + folder);
+};
+
+const validatePath = (name: string) => {
+  if (
+    /[\\:\0]/.test(name) ||
+    name.split('/').some((part) => !part || part === '..' || part === '.')
+  )
+    conflict('Invalid file path: ' + name);
+};
+
+const readInventory = (text: string): { version: string; hashes: Files } => {
+  let saved;
+  try {
+    saved = JSON.parse(text);
+  } catch {
+    return conflict('Invalid skill inventory.');
+  }
+  if (
+    typeof saved?.version !== 'string' ||
+    !saved.version ||
+    !saved.hashes ||
+    typeof saved.hashes !== 'object' ||
+    Array.isArray(saved.hashes) ||
+    !Object.keys(saved.hashes).length ||
+    Object.hasOwn(saved.hashes, receipt)
+  )
+    conflict('Invalid skill inventory.');
+  for (const name of Object.keys(saved.hashes)) validatePath(name);
+  return saved;
 };
 
 const planInstall = (
@@ -30,28 +66,24 @@ const planInstall = (
   files: Files,
   existing: Map<string, string>,
   replace: boolean,
+  read: (name: string) => string | undefined,
 ) => {
   const hashes = Object.fromEntries(
     Object.entries(files).map(([name, text]) => [name, hash(text)]),
   );
   const next = JSON.stringify({ version, hashes }) + '\n';
-  const previous = existing.get(receipt);
-  if (previous === undefined) {
-    if (existing.size) conflict('Refusing to replace unmanaged skill files.');
-    return next;
-  }
-  const saved = JSON.parse(previous);
-  if (
-    typeof saved?.version !== 'string' ||
-    !saved.hashes ||
-    Object.keys(saved.hashes).length !== Object.keys(files).length
-  )
-    conflict('Invalid skill inventory.');
-  for (const name of Object.keys(files)) {
-    const text = existing.get(name);
-    if (text === undefined || hash(text) !== saved.hashes[name])
+  const previous = read(receipt);
+  const saved = previous === undefined ? undefined : readInventory(previous);
+  for (const [name, digest] of Object.entries(saved?.hashes ?? {})) {
+    const text = read(name);
+    if (text === undefined || hash(text) !== digest)
       conflict('Modified or missing skill file: ' + name);
   }
+  for (const name of Object.keys(files)) {
+    if (!existing.has(name) && read(name) !== undefined)
+      conflict('Refusing to replace unmanaged skill files.');
+  }
+  if (!saved) return next;
   if (previous === next) return;
   if (!replace)
     conflict(
@@ -83,14 +115,16 @@ const publish = (
     const entries = Object.entries(files).map(([name, text], index) => {
       const source = path.join(stage!, String(index));
       fs.writeFileSync(source, text, { flag: 'wx' });
-      return { source, name, target: path.join(root, name) };
+      return { source, target: path.join(root, name) };
     });
-    for (const { source, name, target } of entries) {
-      if (existing.has(name)) {
-        if (inspect(target) !== existing.get(name)) conflict('Destination changed: ' + target);
-        fs.renameSync(target, source + '.old');
-        backups.set(target, source + '.old');
-      }
+    for (const [name, text] of existing) {
+      const target = path.join(root, name);
+      if (inspect(target) !== text) conflict('Destination changed: ' + target);
+      const backup = path.join(stage, backups.size + '.old');
+      fs.renameSync(target, backup);
+      backups.set(target, backup);
+    }
+    for (const { source, target } of entries) {
       fs.linkSync(source, target);
       committed.push(target);
     }
@@ -107,31 +141,35 @@ const publish = (
 export const writeTree = (
   directory: string,
   files: Files,
-  install?: { version: string; replace: boolean },
+  install?: { version: string; replace: boolean; base: string },
 ) => {
-  if (!directory || directory.split(/[\\/]/).includes('..'))
-    conflict('Choose a directory without parent traversal.');
-  const root = path.resolve(directory);
   const missing = new Set<string>();
+  const absolute = path.resolve(directory);
+  const base = resolveParent(
+    install ? path.resolve(install.base) : path.dirname(absolute),
+    missing,
+  );
+  const relative = install ? directory : path.basename(absolute);
+  if (install) validatePath(relative);
+  const root = path.join(base, relative);
   const existing = new Map<string, string>();
-  const names = Object.keys(files);
-  if (install) names.push(receipt);
-  for (const name of names) {
-    if (
-      path.isAbsolute(name) ||
-      name.split(/[\\/]/).some((part) => !part || part === '..' || part === '.')
-    )
-      conflict('Invalid bundled path: ' + name);
+  checkDirectories(root, base, missing);
+  const read = (name: string) => {
     const target = path.join(root, name);
-    checkDirectories(path.dirname(target), missing);
+    checkDirectories(path.dirname(target), root, missing);
     const text = inspect(target);
     if (text !== undefined) existing.set(name, text);
-  }
+    return text;
+  };
+  for (const name of Object.keys(files)) validatePath(name);
   if (install) {
-    const record = planInstall(install.version, files, existing, install.replace);
+    const record = planInstall(install.version, files, existing, install.replace, read);
     if (!record) return false;
     files = { ...files, [receipt]: record };
-  } else if (existing.size) conflict('Export would overwrite ' + existing.keys().next().value);
+  } else {
+    for (const name of Object.keys(files))
+      if (read(name) !== undefined) conflict('Export would overwrite ' + name);
+  }
   publish(root, files, existing, missing);
   return true;
 };

@@ -11,7 +11,6 @@ const snippetsFor = (meta) =>
         outputHref: '/media/catalog/sound.wav',
         meta,
       },
-      'en',
       {},
       'https://example.test',
     ).map((snippet) => [snippet.id, snippet.code]),

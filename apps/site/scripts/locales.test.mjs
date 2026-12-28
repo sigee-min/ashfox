@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -19,10 +20,18 @@ const withCatalogFixture = async (mutate, exercise) => {
     const srcRoot = path.join(root, 'apps/site/src');
     const registry = structuredClone(localeRegistry);
     const catalogs = Object.fromEntries(
-      registry.locales.map((l) => [l.code, { ...siteMessages(l) }]),
+      registry.locales.map(({ code }) => [
+        code,
+        JSON.parse(readFileSync(new URL(`../src/messages/${code}.json`, import.meta.url), 'utf8')),
+      ]),
     );
     mutate(registry, catalogs);
     await mkdir(path.join(srcRoot, 'messages'), { recursive: true });
+    await symlink(
+      new URL('../../../scripts/', import.meta.url),
+      path.join(root, 'scripts'),
+      'junction',
+    );
     await mkdir(path.join(root, 'docs'), { recursive: true });
     await Promise.all([
       ...['locales.mjs', 'messages.mjs'].map((f) =>
@@ -106,11 +115,15 @@ const assertLocaleLinks = (
     const fails = [];
     checkSetupButtons(landing, locale, fails);
     assert.deepEqual(fails, []);
-    assert.match(landing, /ashfox docs agent/);
-    assert.match(buildAgentPrompt(entry, locale.code, origin), /ashfox docs agent/);
+    const copy = siteMessages(locale);
+    assert.match(
+      copy.instruction,
+      /npm install --save-dev https:.*ashfox-cli.tgz.*npx --no-install ashfox docs agent/,
+    );
+    assert.ok(buildAgentPrompt(entry, copy, origin).startsWith(copy.instruction));
     assert.equal(
-      buildUseSnippets(entry, locale.code, {}, origin)[0].code,
-      buildAgentPrompt(entry, locale.code, origin),
+      buildUseSnippets(entry, copy, origin)[0].code,
+      buildAgentPrompt(entry, copy, origin),
     );
   }
 }

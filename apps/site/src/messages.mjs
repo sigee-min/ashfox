@@ -1,10 +1,10 @@
+import { readStable } from '../../../scripts/release/stable.js';
 import { readFileSync } from 'node:fs';
 import { localeRegistry, validateTranslations } from './locales.mjs';
 
 // Required by templates and browser consumers, independent of any translated catalog.
 // Interpolated messages declare the exact tokens their consumers substitute.
 const plainKeys = [
-  'instruction',
   'audioAlt',
   'audioBase',
   'audioLoop',
@@ -195,6 +195,7 @@ const plainKeys = [
   'yes',
 ];
 const placeholders = {
+  instruction: ['{install}'],
   docsFindCount: ['{count}'],
   factSeconds: ['{count}'],
   factTriangles: ['{count}'],
@@ -207,12 +208,15 @@ const placeholders = {
   studioSubtitle: ['{count}'],
 };
 
+const install = `npm install --save-dev ${readStable().cli}`;
 const catalogs = new Map(
   localeRegistry.locales.map(({ code }) => {
     const catalog = JSON.parse(
       readFileSync(new URL(`./messages/${code}.json`, import.meta.url), 'utf8'),
     );
     validateTranslations(catalog, plainKeys, `messages/${code}.json`, placeholders);
+    catalog.instructionPreview = catalog.instruction.replace('{install}', '');
+    catalog.instruction = catalog.instruction.replace('{install}', ' (`' + install + '`)');
     return [code, Object.freeze(catalog)];
   }),
 );

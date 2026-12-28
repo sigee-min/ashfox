@@ -217,7 +217,7 @@ export const initInspector = (root, { lang, copy, onFilterTag }) => {
   els.copyPromptBtn.addEventListener('click', () =>
     copyAndFlash(
       els.copyPromptBtn,
-      buildAgentPrompt(activeEntry, lang, location.origin),
+      buildAgentPrompt(activeEntry, copy, location.origin),
       copy,
       copy.studioCopyPrompt,
     ),
@@ -274,7 +274,7 @@ export const initInspector = (root, { lang, copy, onFilterTag }) => {
       );
       els.specsTags.replaceChildren(...[...new Set(entry.tags)].map(renderTag));
       els.useList.replaceChildren(
-        ...buildUseSnippets(entry, lang, copy, location.origin).map(renderSnippet),
+        ...buildUseSnippets(entry, copy, location.origin).map(renderSnippet),
       );
       els.body.scrollTop = 0;
       void loadSource(entry);

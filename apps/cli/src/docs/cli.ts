@@ -102,11 +102,13 @@ export const runSkillsCommand = (args: readonly string[]) => {
       'See ashfox skills --help for supported commands and ashfox skills for clients.',
       2,
     );
-  const directory = scope === 'user' ? join(homedir(), target.user.slice(2)) : target.project;
+  const base = scope === 'user' ? homedir() : process.cwd();
+  const relative = scope === 'user' ? target.user.slice(2) : target.project;
+  const directory = scope === 'user' ? join(base, relative) : relative;
   const files = Object.fromEntries(
     selected(target.client).map((file) => [file.path, file.content]),
   );
-  const changed = writeTree(directory, files, { version, replace: replace ?? false });
+  const changed = writeTree(relative, files, { base, version, replace: replace ?? false });
   emit(
     'skills',
     { version, client, scope, directory, files: Object.keys(files), changed },
