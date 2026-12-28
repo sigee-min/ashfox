@@ -1242,8 +1242,12 @@ fn capsule_travel() {
     use ashfox_bevy::foundation::regional::{spatial::*, *};
     use ashfox_bevy::{
         AshfoxInstanceMap as IM,
-        animation::LocalTravel,
-        gameplay::entities::{EntityCommand::Ready, EntityPose},
+        animation::{AshfoxSocketMap, LocalTravel},
+        gameplay::entities::{
+            EntityCollider,
+            EntityCommand::{Place, Ready},
+            EntityPose, EntityStep,
+        },
     };
     use bevy::math::DVec3;
     use serde_json::{Value, from_str, from_value};
@@ -1601,8 +1605,58 @@ fn capsule_travel() {
     assert_eq!(events.results[0].status, InteractionStatus::Accepted);
     assert_eq!(events.results[1].status, InteractionStatus::Stale);
     let mut app = build_server_app(AssetPlugin::default());
-    control::install(&mut app);
     app.insert_resource(w).update();
+    let w = app.world_mut();
+    let mut body = b;
+    body.boxes.clear();
+    body.solids.truncate(1);
+    body.frames.insert("shell".into(), Frame::IDENTITY);
+    let body = std::sync::Arc::new(body);
+    let host = w.spawn(Transform::from_xyz(0., 4., 4.)).id();
+    let joint = w
+        .spawn((Transform::from_xyz(1., 0., 0.), ChildOf(host)))
+        .id();
+    let child = w.spawn((Transform::IDENTITY, ChildOf(joint))).id();
+    let mut sockets = AshfoxSocketMap::new();
+    sockets.insert(SocketId::new("shell").unwrap(), joint);
+    w.entity_mut(host).insert(sockets);
+    let [parent, _] = [("host", host), ("child", child)].map(|(name, id)| {
+        w.entity_mut(id).insert(EntityCollider {
+            body: body.clone(),
+            velocity: DVec3::ZERO,
+        });
+        let mut map = w.resource_mut::<IM>();
+        let instance = map.adopt(AssetKey::new(name).unwrap(), id);
+        map.command(&instance, Ready);
+        instance
+    });
+    w.run_schedule(FixedUpdate);
+    let epoch = w.resource::<SpatialWorld>().epoch();
+    w.get_mut::<Transform>(joint).unwrap().translation.x = 2.;
+    let moved = Transform::from_xyz(10., 4., 4.)
+        .with_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2));
+    w.resource_mut::<IM>().command(&parent, Place(moved));
+    let mut q: SpatialQuery = from_value(s["cases"][8]["query"].clone()).unwrap();
+    q.layers = None;
+    let inspect = move |world: Res<SpatialWorld>, mut credit: ResMut<SpatialAllowance>| {
+        let mut scratch = world.scratch();
+        for (origin, count) in [([1.5, 4.5, 4.0625], 0), ([10.0625, 4.5, 1.5], 2)] {
+            q.origin = origin;
+            let got = world.query(&q, &mut scratch, &mut credit);
+            assert_eq!(got.hits.len(), count, "{origin:?}");
+            assert_eq!(got.status, if count == 0 { "miss" } else { "hit" });
+        }
+        assert!(world.epoch() > epoch);
+    };
+    app.add_systems(
+        FixedUpdate,
+        inspect.in_set(EntityStep::Movement).run_if(run_once),
+    );
+    let w = app.world_mut();
+    w.run_schedule(FixedUpdate);
+    let pose = w.get::<EntityPose>(child).unwrap();
+    assert!(pose.current.translation.distance(Vec3::new(10., 4., 2.)) < 1e-5);
+    control::install(&mut app);
     let w = app.world_mut();
     let root = w.spawn(Transform::from_xyz(0.5, 0., 0.5)).id();
     let mut map = w.resource_mut::<IM>();

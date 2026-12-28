@@ -20,7 +20,6 @@ type ColliderRoot = (
     &'static AshfoxInstance,
     &'static EntityCollider,
     &'static Transform,
-    &'static GlobalTransform,
     Option<&'static AshfoxSocketMap>,
     Option<&'static ChildOf>,
 );
@@ -30,7 +29,7 @@ pub(super) struct Collision<'w, 's> {
     members: ResMut<'w, Members>,
     map: Res<'w, AshfoxInstanceMap>,
     roots: Query<'w, 's, ColliderRoot, With<EntityPose>>,
-    globals: Query<'w, 's, &'static GlobalTransform>,
+    transforms: bevy::transform::helper::TransformHelper<'w, 's>,
     origin: Res<'w, crate::OriginAnchor>,
     config: Res<'w, crate::AshfoxOriginConfig>,
 }
@@ -70,28 +69,31 @@ impl Collision<'_, '_> {
         }
         let origin = self.origin.cell.0.as_dvec3() * self.config.cell_size_m;
         world.refit(0., |name, key| {
-            let (_, _, body, local, g, sockets, parent) = self.roots.get(members[name].0).unwrap();
+            let (id, _, body, local, sockets, parent) = self.roots.get(members[name].0).unwrap();
+            // Placement commits precede propagation. Sample the same local hierarchy as FixedPose.
+            let current = |node| {
+                self.transforms
+                    .compute_global_transform(node)
+                    .ok()
+                    .map(|t| absolute(t, origin))
+            };
+            if let Some(frame) = key
+                .and_then(|k| sockets?.cue_target(k).ok())
+                .and_then(current)
+            {
+                return (frame, body.velocity);
+            }
             // Build root axes in query precision. Expanding a unit f32 quaternion
             // into a matrix first can shrink a turning deck at its edges.
-            let frame = if parent.is_none() {
+            let frame = parent.and_then(|_| current(id)).unwrap_or_else(|| {
                 let q = local.rotation.as_dquat().normalize();
                 Frame {
                     pos: (origin + local.translation.as_dvec3()).into(),
                     basis: [DVec3::X, DVec3::Y, DVec3::Z]
                         .map(|v| (q * (local.scale.as_dvec3() * v)).into()),
                 }
-            } else {
-                absolute(*g, origin)
-            };
-            let resolved = key.map_or(frame, |k| {
-                sockets
-                    .and_then(|m| m.cue_target(k).ok())
-                    .and_then(|id| self.globals.get(id).ok())
-                    .map_or_else(
-                        || frame.compose(body.body.frames[k]),
-                        |g| absolute(*g, origin),
-                    )
             });
+            let resolved = key.map_or(frame, |k| frame.compose(body.body.frames[k]));
             (resolved, body.velocity)
         });
     }
