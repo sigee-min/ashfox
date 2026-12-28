@@ -646,10 +646,8 @@ function held(
   original: WaterSpan | undefined,
 ) {
   if (h !== undefined && h <= projection.floor) return;
-  return (
-    projection.water.get(`${x},${z}`) ??
-    (original && (h === undefined || h < original.level) ? original : undefined)
-  );
+  const water = projection.water.get(`${x},${z}`) ?? original;
+  return water && (h === undefined || h < water.level) ? water : undefined;
 }
 
 // A breach can expose an existing low pocket beyond the footprint of the cut.
@@ -745,17 +743,15 @@ export function floodCuts(
 
 function projectGround(square: PaddedTile, minX: number, minZ: number, projection: Projection) {
   const { size, heights, waterKinds, waterLevels, flows, lakeRoots } = square;
-  let surface: Int32Array | undefined;
+  let original: Int32Array | undefined;
   for (let i = 0; i < heights.length; i++) {
     const x = minX + (i % size) - 1,
       z = minZ + Math.floor(i / size) - 1;
-    const h = projection.height(x, z);
+    const h = projection.height(x, z, Infinity);
     if (h === undefined && !projection.water.size) continue;
-    if (h !== undefined) {
+    if (h !== undefined && h !== heights[i]) {
+      original ??= heights.slice();
       heights[i] = h;
-      const roof = projection.height(x, z, Infinity)!;
-      if (roof !== h) surface ??= heights.slice();
-      if (surface) surface[i] = roof;
     }
     const kind = waterKinds[i]! as WaterKind;
     const water = held(
@@ -770,7 +766,7 @@ function projectGround(square: PaddedTile, minX: number, minZ: number, projectio
     flows[i] = water?.flow ?? 0;
     lakeRoots[i] = water?.root ?? -1;
   }
-  return surface;
+  return original;
 }
 
 function stepAt(heights: Int32Array, i: number, size: number) {
@@ -789,23 +785,52 @@ const shoreSamples = (
   terrain: NormalizedTerrain,
   tile: SignedTile,
   band: number,
-  waterKind: Uint8Array,
+  padded: PaddedTile,
   projection?: Projection,
 ): Uint16Array => {
   const T = terrain.tileBlocks;
   const [minX, minZ] = [tile.tx * T, tile.tz * T];
   const sample = band > 0 ? waterSampler(s, tile, band) : undefined;
   return waterDistances(T, band, (x, z) => {
-    if (x >= 0 && z >= 0 && x < T && z < T) return waterKind[z * T + x] !== WATER_NONE;
+    if (x >= 0 && z >= 0 && x < T && z < T)
+      return padded.waterKinds[(z + 1) * padded.size + x + 1] !== WATER_NONE;
     const [wx, wz] = [minX + x, minZ + z];
     // Beyond the domain there are no tiles, so no water.
     if (wx < terrain.minTx * T || wx >= terrain.maxTx * T) return false;
     if (wz < terrain.minTz * T || wz >= terrain.maxTz * T) return false;
     const original = sample!(wx, wz);
-    const h = projection?.height(wx, wz);
+    const h = projection?.height(wx, wz, Infinity);
     return !!(projection ? held(projection, wx, wz, h, original) : original);
   });
 };
+
+// A cut changes the face it exposes. The intact rim keeps its original
+// material even beside a new cliff or inlet. Buildability uses the final steps.
+function projectSurface(
+  s: CatchmentSummary,
+  terrain: NormalizedTerrain,
+  tile: SignedTile,
+  band: number,
+  padded: PaddedTile,
+  projection?: Projection,
+) {
+  const side = terrain.tileBlocks;
+  const shore = projection && band ? shoreSamples(s, terrain, tile, band, padded) : undefined;
+  const original = projection && projectGround(padded, tile.tx * side, tile.tz * side, projection);
+  const waterDistance = shoreSamples(s, terrain, tile, band, padded, projection);
+  if (!projection) return { waterDistance };
+  const slope = new Uint16Array(side * side);
+  const cut = new Uint8Array(side * side);
+  for (let i = 0; i < slope.length; i++) {
+    const pi = (Math.floor(i / side) + 1) * padded.size + (i % side) + 1;
+    const h = padded.heights[pi]!;
+    const prior = original?.[pi] ?? h;
+    slope[i] = stepAt(original && prior === h ? original : padded.heights, pi, padded.size);
+    if (shore && prior !== h) shore[i] = waterDistance[i]!;
+    if (prior > h) cut[i] = 1;
+  }
+  return { waterDistance, skin: { slope, waterDistance: shore ?? waterDistance, cut } };
+}
 
 /**
  * Evaluates one signed 64 m tile deterministically inside the terrain domain. `shoreBandBlocks`
@@ -843,9 +868,8 @@ export const region = (
     buffer,
     computeBanks(buffer.level, size),
   );
-  const surface = projection && projectGround(padded, minX, minZ, projection);
   const n = T * T;
-  const surfaceSlope = surface && new Uint16Array(n);
+  const { skin, waterDistance } = projectSurface(s, terrain, tile, band, padded, projection);
   const [heights, waterKind, waterLevelTicks] = [
     new Int32Array(n),
     new Uint8Array(n),
@@ -865,7 +889,6 @@ export const region = (
       flow[i] = padded.flows[pi]!;
       if (padded.lakeRoots[pi]! >= 0) roots.add(padded.lakeRoots[pi]!);
       const ms = stepAt(padded.heights, pi, padded.size);
-      if (surfaceSlope) surfaceSlope[i] = stepAt(surface!, pi, padded.size);
       slope[i] = Math.min(65535, ms);
       buildable[i] =
         h !== projection?.floor &&
@@ -889,9 +912,9 @@ export const region = (
     heights,
     waterKind,
     waterLevelTicks,
-    waterDistance: shoreSamples(s, terrain, tile, band, waterKind, projection),
+    waterDistance,
     slope,
-    ...(surfaceSlope && { surfaceSlope }),
+    ...(skin && { skin }),
     buildable,
     flow,
     lakeOwners: Object.freeze([...roots].sort((a, b) => a - b).map((r) => lakeAt(s, r))),

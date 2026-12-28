@@ -140,16 +140,25 @@ registerTest(
         floor = [1b, 1b, 1b]; headroom = [3b, 3b, 3b]; }
       volume shaft { op = subtract; shape = shaft; low = (6b, 4b, -1b); high = (9b, 8b, 2b); }`,
       ),
-      BANDED.replace('relief = 10m', 'relief = 0m').replace(/landform bay [^}]+}/, ''),
+      BANDED.replace('relief = 10m', 'relief = 0m')
+        .replace(/landform bay [^}]+}/, '')
+        .replace('top = ground.MossSurface', 'top = gravel')
+        .replace(
+          'export surface gravel {',
+          'export surface gravel { decoration { use = post; density = 1; }',
+        ),
     );
     for (const tx of [0, -1]) {
-      const { solids, columns } = regionalTile(carved.plan, { tx, tz: 0 });
+      const { solids, columns, decorations, heights } = regionalTile(carved.plan, { tx, tz: 0 });
       assert.deepEqual(solids[tx ? 63 : 0], [
         { low: -18, high: -10 },
         { low: -4, high: 2 },
         { low: 8, high: 14 },
       ]);
       if (!tx) {
+        const cover = (i: number) =>
+          decorations.some(({ cells }) => cells.includes(i)) && heights[i];
+        assert.deepEqual([cover(0), cover(7)], [14, false]);
         assert.equal(columns.surface[12], columns.surface[20]);
         assert.deepEqual(solids[2]?.at(-1), { low: -4, high: 14 });
         assert.deepEqual(solids[7], [{ low: -18, high: 2 }]);

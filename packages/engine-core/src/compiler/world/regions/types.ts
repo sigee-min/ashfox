@@ -177,8 +177,12 @@ export interface RegionTile {
   readonly waterDistance: Uint16Array;
   /** Largest height step to a cardinal neighbour, in ticks per block. */
   readonly slope: Uint16Array;
-  /** Slope of the sky-facing span where roofs separate it from walkable ground. */
-  readonly surfaceSlope?: Uint16Array;
+  /** Material inputs for the retained or newly exposed surface. */
+  readonly skin?: {
+    readonly slope: Uint16Array;
+    readonly waterDistance: Uint16Array;
+    readonly cut: Uint8Array;
+  };
   readonly buildable: Uint8Array;
   readonly flow: Float64Array;
   readonly lakeOwners: readonly LakeSummary[];
@@ -206,7 +210,7 @@ export type RegionGround = Pick<
   | 'waterLevelTicks'
   | 'waterDistance'
   | 'slope'
-  | 'surfaceSlope'
+  | 'skin'
 > & {
   /** Blocks from one column to the next; 1 when left out. */
   readonly stride?: number;

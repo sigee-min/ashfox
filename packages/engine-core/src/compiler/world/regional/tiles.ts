@@ -60,7 +60,7 @@ export const indexTiles = (
 
 function gradedRuns(plan: RegionalPlan, terrain: RegionGround, heights: Int32Array) {
   const { tile } = terrain;
-  const { floor, tiles, clipped } = plan.field;
+  const { tiles, clipped } = plan.field;
 
   const rows = tiles.get(`${tile.tx},${tile.tz}`);
   if (!rows && !clipped) return [];
@@ -68,13 +68,14 @@ function gradedRuns(plan: RegionalPlan, terrain: RegionGround, heights: Int32Arr
     const runs = rows?.get(i);
     if (!runs) return clipped ? [] : undefined;
     if (height === terrain.heights[i]) return runs;
-    return runs.flatMap((r) =>
-      r.low <= floor && r.high > floor
-        ? height > r.low
-          ? [{ low: r.low, high: height }]
-          : []
-        : [r],
-    );
+    const graded = [];
+    for (const run of runs) {
+      if (run.low >= height) break;
+      graded.push(
+        run.high === terrain.heights[i] || run.high > height ? { low: run.low, high: height } : run,
+      );
+    }
+    return graded;
   });
 }
 

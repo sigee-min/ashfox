@@ -36,7 +36,6 @@ export interface WorldTerrain {
 export interface ZoneGround {
   readonly grid: UsableGrid & { readonly waterLevelTicks: Int32Array };
   readonly tiles: number;
-  readonly overhead: Int32Array;
 }
 
 type Terrain = WorldBlockIntent<'terrain'>;
@@ -176,7 +175,6 @@ export const sampleZone = (terrain: WorldTerrain, bounds: Bounds2): ZoneGround =
   const { minX, minZ, maxX, maxZ } = bounds;
   const sizeX = maxX - minX + 1;
   const sizeZ = maxZ - minZ + 1;
-  const overhead = new Int32Array(sizeX * sizeZ).fill(0x7fffffff);
   const usable = new Uint8Array(sizeX * sizeZ);
   const water = new Uint8Array(sizeX * sizeZ);
   const heightTicks = new Int32Array(sizeX * sizeZ);
@@ -193,7 +191,6 @@ export const sampleZone = (terrain: WorldTerrain, bounds: Bounds2): ZoneGround =
         0,
         projectTerrain(terrain.field, tileBlocks),
       );
-      const rows = terrain.field.tiles.get(`${tx},${tz}`);
       tiles += 1;
       const lastZ = Math.min(maxZ, tile.minZ + tileBlocks - 1);
       const lastX = Math.min(maxX, tile.minX + tileBlocks - 1);
@@ -201,8 +198,6 @@ export const sampleZone = (terrain: WorldTerrain, bounds: Bounds2): ZoneGround =
         for (let x = Math.max(minX, tile.minX); x <= lastX; x += 1) {
           const from = (z - tile.minZ) * tileBlocks + (x - tile.minX);
           const to = (z - minZ) * sizeX + (x - minX);
-          const ceiling = rows?.get(from)?.find((r) => r.low >= tile.heights[from]!);
-          if (ceiling) overhead[to] = ceiling.low;
           usable[to] = tile.buildable[from]!;
           water[to] = tile.waterKind[from]!;
           heightTicks[to] = tile.heights[from]!;
@@ -212,5 +207,5 @@ export const sampleZone = (terrain: WorldTerrain, bounds: Bounds2): ZoneGround =
     }
   }
   const grid = { minX, minZ, sizeX, sizeZ, usable, water, heightTicks, waterLevelTicks };
-  return { grid, tiles, overhead };
+  return { grid, tiles };
 };
