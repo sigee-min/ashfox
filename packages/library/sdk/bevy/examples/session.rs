@@ -1258,13 +1258,6 @@ fn capsule_travel() {
         Default::default(),
     )
     .unwrap();
-    let tile = w.request(TileKey::new(0, 0, 0));
-    assert!(w.publish(tile.prepare(&[Instance::new("e".into(), &b, Frame::IDENTITY)])));
-    let mut reader = SpatialReader {
-        world: &w,
-        scratch: &mut w.scratch(),
-        allowance: &mut allowance,
-    };
     let profile = CapsuleConfig {
         height: 1.75,
         radius: 0.25,
@@ -1277,16 +1270,43 @@ fn capsule_travel() {
     };
     let min = DVec3::new(0.5, 0., 0.5);
     let goal = min + 2. * DVec3::X;
-    let mut nav = Navigation::new(
-        NavigationWindow {
-            min,
-            top: 4.,
-            pitch: 1.,
-            width: 5,
-            depth: 1,
-        },
-        profile,
-    );
+    let grid = NavigationWindow {
+        min,
+        top: 4.,
+        pitch: 1.,
+        width: 5,
+        depth: 1,
+    };
+    let mut stacked = Navigation::new(NavigationWindow { top: 51., ..grid }, profile);
+    for (count, status) in [
+        (17, NavigationStatus::Pending),
+        (16, NavigationStatus::Path),
+        (0, NavigationStatus::Unreachable),
+    ] {
+        s["body"]["boxes"] = (0..count)
+            .map(|i| serde_json::json!(["terrain", 2, 0, i * 48 - 8, 0, 80, i * 48, 16]))
+            .collect();
+        let floors = read_spatial(s["body"].to_string().as_bytes()).unwrap();
+        let tile = w.request(TileKey::new(0, 0, 0));
+        assert!(w.publish(tile.prepare(&[Instance::new("e".into(), &floors, Frame::IDENTITY)])));
+        let mut sample = SpatialReader {
+            world: &w,
+            scratch: &mut w.scratch(),
+            allowance: &mut allowance,
+        };
+        stacked.advance(&mut sample, 0, None);
+        let key = stacked.request(goal, Some(min));
+        stacked.advance(&mut sample, 100, None);
+        assert_eq!(stacked.route(key, None).status(), status);
+    }
+    let tile = w.request(TileKey::new(0, 0, 0));
+    assert!(w.publish(tile.prepare(&[Instance::new("e".into(), &b, Frame::IDENTITY)])));
+    let mut reader = SpatialReader {
+        world: &w,
+        scratch: &mut w.scratch(),
+        allowance: &mut allowance,
+    };
+    let mut nav = Navigation::new(grid, profile);
     let field = nav.request(goal, None);
     let single = nav.request(goal, Some(min));
     let beyond = nav.request(goal + 2. * DVec3::X, Some(min));

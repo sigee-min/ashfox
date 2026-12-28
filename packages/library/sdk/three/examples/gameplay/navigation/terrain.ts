@@ -87,7 +87,7 @@ export class WalkTerrain {
       limit: 16,
       layers: ['terrain', 'bridge', 'structure', 'door', 'model'],
     });
-    if (status !== 'hit' && status !== 'miss' && !hits.length) return status;
+    if (status !== 'hit' && status !== 'miss') return status;
     const heights: number[] = [];
     for (const h of hits)
       if (h.normal[1] >= this.config.minGroundY) {
@@ -104,7 +104,6 @@ export class WalkTerrain {
         limit: 16,
         layers: ['terrain', 'bridge', 'structure', 'door', 'model'],
       });
-      if (clearance.status === 'truncated' && clearance.hits.length) continue;
       if (clearance.status !== 'hit' && clearance.status !== 'miss') return clearance.status;
       const floor = clearance.hits[0];
       if (floor && !floor.startOverlap && floor.normal[1] >= this.config.minGroundY)
