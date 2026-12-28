@@ -1,3 +1,4 @@
+import { skyValue } from '../mesh/lighting';
 import { boxYawCosSin, rotateBoxCorner, rotatedBoxBounds16 } from './propFootprint';
 import type { CompiledAnchor } from '../../../hooks/contract';
 import type { Vec3 } from '../../../model/identity';
@@ -580,7 +581,7 @@ function boxSky(
     lighting &&
     field &&
     field.size.every((n, i) => n === lighting.size[i]) &&
-    old.indices.every((at) => field.sky[at] === lighting.sky[at])
+    old.indices.every((at) => skyValue(field.sky, at) === skyValue(lighting.sky, at))
   )
     return old;
   const reads = new Set<number>();

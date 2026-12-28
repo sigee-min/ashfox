@@ -1,3 +1,4 @@
+import { type BrickField } from '../../../../../compiler/structure/bricks';
 /**
  * Records of the regional delivery (#3720). Positions are blocks in X and Z and half-block ticks
  * in Y, as in the plan. Every record a tile is built from is plain data, so that a worker takes it.
@@ -57,7 +58,7 @@ export interface Solid {
   /** Cell layers below the ground are negative. */
   readonly originY: number;
   /** By `(y * sizeZ + z) * sizeX + x`; 0 and below are empty. */
-  readonly voxels: ArrayLike<number>;
+  readonly voxels: BrickField;
   /**
    * Per grid column, by `sz * sizeX + sx`: the lowest layer below ground that the file carves or
    * fills, or 0 where it leaves the ground alone.

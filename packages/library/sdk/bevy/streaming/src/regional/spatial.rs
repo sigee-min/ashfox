@@ -6,7 +6,7 @@ use ashfox_bevy_foundation::regional::{
     RegionalFileRef, RegionalHeader, RegionalPlacement, TileKey,
     spatial::{
         SpatialAllowance, SpatialBody, SpatialLeaf, SpatialTicket, SpatialWorld, read_spatial,
-        spatial_leaf, spatial_neighbours,
+        spatial_leaf, spatial_neighbours, spatial_owners,
     },
 };
 use bevy::math::DVec3;
@@ -182,7 +182,7 @@ impl OpenWorld {
         let voxels = open.voxels.is_some();
         let ticket = ticket.clone();
         let mut owners = Vec::new();
-        for key in spatial_neighbours(tile, &index.header) {
+        for key in spatial_owners(tile, &index.header) {
             let id = key.chunk_key(&revision.world);
             let names: &[&str] = if key == tile {
                 &["placements", "spatial"]
@@ -258,6 +258,7 @@ impl OpenWorld {
                     .and_then(|a| a.files.iter().find(|f| f.role == "spatial.json"))
                     .ok_or("missing spatial archetype")?;
                 let file = RegionalFileRef {
+                    parts: None,
                     path: file.path.clone(),
                     bytes: file.bytes,
                     sha256: file.sha256.clone(),
@@ -308,7 +309,7 @@ impl OpenWorld {
 
 use super::voxels::{
     Resident,
-    core::{Anchor, Bounds, Cell, Error, Lighting, Placement, Traversal},
+    core::{Bounds, Cell, Error, Lighting, Placement, Traversal},
 };
 use ashfox_bevy_foundation::regional::{
     RegionalRevision,
@@ -320,7 +321,7 @@ pub(crate) struct Cells {
     pub live: RwLock<Resident>,
     meters: f64,
     frames: Vec<(Placement, Option<[i32; 3]>)>,
-    anchors: BTreeMap<String, Anchor>,
+    anchors: BTreeMap<String, Cell>,
     ground: BTreeMap<[i32; 2], String>,
     side: i32,
 }
@@ -349,21 +350,8 @@ impl Cells {
             if let Some((_, name, section)) = linked.owners.get(&p.id) {
                 for a in &linked.data.sections[*section].anchors {
                     let support = Cell(p.id, a.cell);
-                    let required = resident.borrow_world().base(support)?;
-                    // A prop on another prop or on retained detail has no
-                    // editable support. The core never detaches such a prop.
-                    if required == 0 {
-                        continue;
-                    }
                     if anchors
-                        .insert(
-                            serde_json::json!([name, a.prop]).to_string(),
-                            Anchor {
-                                id: p.id,
-                                support,
-                                required,
-                            },
-                        )
+                        .insert(serde_json::json!([name, a.prop]).to_string(), support)
                         .is_some()
                     {
                         return Err(Error::Invalid);
@@ -393,10 +381,16 @@ impl Cells {
 }
 impl SpatialVoxels for Cells {
     fn attached(&self, entity: &str) -> bool {
-        self.anchors.get(entity).is_none_or(|a| {
-            self.live
-                .read()
-                .is_ok_and(|r| r.borrow_world().anchored(*a) == Ok(true))
+        self.anchors.get(entity).is_none_or(|&support| {
+            self.live.read().is_ok_and(|r| {
+                let world = r.borrow_world();
+                let changes = world.changes();
+                changes
+                    .binary_search_by_key(&support, |e| e.cell)
+                    .map_or(true, |i| {
+                        changes[i].before == 0 || changes[i].after == changes[i].before
+                    })
+            })
         })
     }
 

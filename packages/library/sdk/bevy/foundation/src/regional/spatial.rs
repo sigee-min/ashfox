@@ -733,7 +733,7 @@ pub fn spatial_leaf<'a>(
         out.push(item);
         Some(())
     };
-    for neighbour in spatial_neighbours(tile, header) {
+    for neighbour in spatial_owners(tile, header) {
         for p in placements(&neighbour.chunk_key(&revision.world))? {
             let anchor = Frame::yaw(
                 V::new(p.x, f64::from(p.y) * 0.5, p.z) * meters,
@@ -797,15 +797,39 @@ impl Cast {
     }
 }
 
-/// Placement owners required to assemble a complete finest leaf.
+/// Placement owners whose rotated extent could intersect this leaf.
+pub fn spatial_owners(
+    tile: TileKey,
+    header: &super::RegionalHeader,
+) -> impl Iterator<Item = TileKey> {
+    let mut reach = 1;
+    for a in &header.archetypes {
+        let (Some(parts), Some(room)) = (&a.fragments, &a.interior) else {
+            continue;
+        };
+        for f in parts.exterior.iter().chain(&parts.interior) {
+            for axis in [0, 2] {
+                let distance = (room.origin[axis] + f64::from(f.min[axis]))
+                    .abs()
+                    .max((room.origin[axis] + f64::from(f.max[axis])).abs());
+                reach = reach.max((distance / f64::from(header.tile_blocks)).ceil() as i32);
+            }
+        }
+    }
+    neighbourhood(tile, header.bounds, reach)
+}
+/// Collision queries retain a one-leaf margin independent of owner distance.
 pub fn spatial_neighbours(
     tile: TileKey,
     header: &super::RegionalHeader,
 ) -> impl Iterator<Item = TileKey> {
-    let b = header.bounds;
-    (tile.z.saturating_sub(1).max(b.min_tz)..tile.z.saturating_add(2).min(b.max_tz)).flat_map(
+    neighbourhood(tile, header.bounds, 1)
+}
+fn neighbourhood(tile: TileKey, b: super::RegionalBounds, r: i32) -> impl Iterator<Item = TileKey> {
+    let end = r.saturating_add(1);
+    (tile.z.saturating_sub(r).max(b.min_tz)..tile.z.saturating_add(end).min(b.max_tz)).flat_map(
         move |z| {
-            (tile.x.saturating_sub(1).max(b.min_tx)..tile.x.saturating_add(2).min(b.max_tx))
+            (tile.x.saturating_sub(r).max(b.min_tx)..tile.x.saturating_add(end).min(b.max_tx))
                 .map(move |x| TileKey::new(0, x, z))
         },
     )

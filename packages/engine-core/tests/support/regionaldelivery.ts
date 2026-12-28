@@ -35,7 +35,7 @@ for (const [name, source] of loadStdLibsCached()) put(virtualLibraryLogicalPath(
 const hearth = virtualLibraryLogicalPath('std/asset/furniture/fireplace');
 put(hearth, files.get(hearth)!.source.replace('default_on = true', 'default_on = false'));
 const kiln = require.resolve('../../../../docs/showcase/assets/structures/kiln_hall.ashfox');
-const cellar = `floor vault { at = -3b; height = 3b;
+const cellar = `carve { from = (0b,-3b,0b); to = (0b,-1b,0b); } floor vault { at = -3b; height = 3b;
   room pit { from = (2b, 2b); size = (13b, 9b); kind = storage; } } floor ground {`;
 export const hall = readFileSync(kiln, 'utf8').replace('"../module/', '"./');
 const lanterns = 'box { from = (5b, 1b, 4b); to = (7b, 3b, 5b); block = lamp; }';

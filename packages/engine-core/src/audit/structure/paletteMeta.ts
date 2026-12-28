@@ -1,3 +1,4 @@
+import { readCell } from '../../compiler/structure/bricks';
 import type { StructureGrid } from '../../compiler/structure/contract';
 import type { GridState } from '../../compiler/structure/tiles';
 import { stateParts } from '../../project/structure/block';
@@ -64,7 +65,7 @@ export const voxelMetaAt = (
 ): PaletteStateMeta | null => {
   const [w, h, d] = grid.size;
   if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return null;
-  const st = grid.voxels[(y * d + z) * w + x]!;
+  const st = readCell(grid.voxels, (y * d + z) * w + x);
   return st > 0 ? paletteMeta[st]! : null;
 };
 

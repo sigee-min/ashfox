@@ -11,7 +11,7 @@ import {
   regionalTileKey,
   type RegionalPlacement,
 } from '../../../spec/regionalIndex';
-import { readSpatial, spatialLeaf, type SpatialBody } from '../../../spec/spatial';
+import { readSpatial, spatialLeaf, spatialOwners, type SpatialBody } from '../../../spec/spatial';
 import { regionalPlacements, type RegionalSource } from '../regionalSource';
 import { combineTrees, type SpatialTree } from './tree';
 import { SpatialWorld, type SpatialBudget } from './world';
@@ -152,7 +152,12 @@ export class RegionalSpatial extends SpatialWorld {
   ) {
     const { blockMeters, tileBlocks } = source.index.header;
     super(
-      Object.freeze({ world, generation: ++epoch, baseDigest: source.generation, revision: 0 }),
+      Object.freeze({
+        world,
+        generation: ++epoch,
+        baseDigest: source.generation,
+        revision: 0,
+      }),
       blockMeters,
       tileBlocks,
       budget,
@@ -162,7 +167,7 @@ export class RegionalSpatial extends SpatialWorld {
   private async owners(x: number, z: number, signal: AbortSignal) {
     const source = this.source;
     const { header, tiles } = source.index;
-    const { bounds, archetypes } = header;
+    const { archetypes } = header;
     const placements = new Map<string, readonly RegionalPlacement[]>();
     const bodies = new Map<number, SpatialBody>();
     const owners: Promise<void>[] = [];
@@ -171,15 +176,17 @@ export class RegionalSpatial extends SpatialWorld {
       if (!kinds.has(index)) kinds.set(index, regionalBody(source, index, signal));
     };
     const read = async (i: number, j: number) => {
-      const key = regionalChunkKey(this.revision.world, { level: 0, x: i, z: j });
+      const key = regionalChunkKey(this.revision.world, {
+        level: 0,
+        x: i,
+        z: j,
+      });
       const tile = tiles.get(regionalTileKey(0, i, j));
       if (!tile) throw new Error('Missing spatial owner');
       const owned = await regionalPlacements(source, tile, signal);
       placements.set(key, owned);
     };
-    for (let j = Math.max(bounds.minTz, z - 1); j <= Math.min(bounds.maxTz - 1, z + 1); j++)
-      for (let i = Math.max(bounds.minTx, x - 1); i <= Math.min(bounds.maxTx - 1, x + 1); i++)
-        owners.push(read(i, j));
+    for (const owner of spatialOwners({ x, z }, header)) owners.push(read(owner.x, owner.z));
     await Promise.all(owners);
     for (const owned of placements.values())
       for (const p of owned) {
@@ -276,7 +283,12 @@ export class RegionalSpatial extends SpatialWorld {
         saved = { state, revision: 0 };
       }
       Object.assign(item, { poses: saved.state.world });
-      items.push({ id: item.id, root: item.root, archetype: item.archetype, saved });
+      items.push({
+        id: item.id,
+        root: item.root,
+        archetype: item.archetype,
+        saved,
+      });
     }
     const { leaf, refresh } = this.collisionIndex(x, z, data);
     this.release(key);

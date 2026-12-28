@@ -1,4 +1,12 @@
 import {
+  brickField,
+  cellIndices,
+  readCell,
+  writeCell,
+  type BrickField,
+} from '../../compiler/structure/bricks';
+
+import {
   DEFAULT_AUDIT_THRESHOLD,
   auditSubmetric,
   clamp01,
@@ -59,12 +67,12 @@ const groundRow = (grid: StructureGrid): number => -(grid.originY ?? 0);
 const countComponent = (
   grid: StructureGrid,
   start: number,
-  seen: Uint8Array,
+  seen: BrickField,
   queue: number[],
 ): number => {
   const [w, h, d] = grid.size;
   queue.length = 0;
-  seen[start] = 1;
+  writeCell(seen, start, 1);
   queue.push(start);
   for (let head = 0; head < queue.length; head += 1) {
     const i = queue[head]!;
@@ -73,8 +81,8 @@ const countComponent = (
       const [nx, ny, nz] = [x + dx, y + dy, z + dz];
       if (nx < 0 || nx >= w || ny < 0 || ny >= h || nz < 0 || nz >= d) continue;
       const j = (ny * d + nz) * w + nx;
-      if (seen[j] || grid.voxels[j]! <= 0) continue;
-      seen[j] = 1;
+      if (readCell(seen, j) || readCell(grid.voxels, j) <= 0) continue;
+      writeCell(seen, j, 1);
       queue.push(j);
     }
   }
@@ -86,17 +94,17 @@ const collectGroundedConnectivity = (
   classes: readonly StateClass[],
 ): { readonly connectedTotal: number; readonly connectedLeaves: number } => {
   const [w, , d] = grid.size;
-  const seen = new Uint8Array(grid.voxels.length);
+  const seen = brickField(grid.size);
   const queue: number[] = [];
   const base = groundRow(grid) * w * d;
   let connectedTotal = 0;
   let connectedLeaves = 0;
   for (let i = base; i < base + w * d; i += 1) {
-    if (seen[i] || classes[grid.voxels[i]!] !== 'bark') continue;
+    if (readCell(seen, i) || classes[readCell(grid.voxels, i)] !== 'bark') continue;
     const size = countComponent(grid, i, seen, queue);
     connectedTotal += size;
     for (let k = 0; k < size; k += 1) {
-      if (classes[grid.voxels[queue[k]!]!] === 'leaf') connectedLeaves += 1;
+      if (classes[readCell(grid.voxels, queue[k]!)] === 'leaf') connectedLeaves += 1;
     }
   }
   return { connectedTotal, connectedLeaves };
@@ -114,7 +122,7 @@ const countBarkNeighbors26 = (
   for (const [dx, dy, dz] of NEIGHBORS_26) {
     const [nx, ny, nz] = [x + dx, y + dy, z + dz];
     if (nx < 0 || nx >= w || ny < 0 || ny >= h || nz < 0 || nz >= d) continue;
-    if (classes[grid.voxels[(ny * d + nz) * w + nx]!] === 'bark') count += 1;
+    if (classes[readCell(grid.voxels, (ny * d + nz) * w + nx)] === 'bark') count += 1;
   }
   return count;
 };
@@ -131,7 +139,7 @@ const computeBarkBaseCenter = (
   let trunkBaseCount = 0;
   for (let z = 0; z < d; z += 1) {
     for (let x = 0; x < w; x += 1) {
-      if (classes[grid.voxels[(gRow * d + z) * w + x]!] !== 'bark') continue;
+      if (classes[readCell(grid.voxels, (gRow * d + z) * w + x)] !== 'bark') continue;
       sumX += x;
       sumZ += z;
       trunkBaseCount += 1;
@@ -208,8 +216,8 @@ const computeVoxelBarkMetrics = (
     hasUpperBark: false,
     layerWidth: new Map<number, number>(),
   };
-  for (let i = 0; i < grid.voxels.length; i += 1) {
-    const v = grid.voxels[i]!;
+  for (const i of cellIndices(grid.voxels, 1)) {
+    const v = readCell(grid.voxels, i);
     if (v <= 0) continue;
     const [x, y, z] = [i % w, Math.floor(i / (w * d)), Math.floor(i / w) % d];
     if (y > gRow) {
@@ -257,8 +265,8 @@ const inspectTree = (grid: StructureGrid): TreeGeometryReport => {
   const classes = grid.states.map((s, i) => (i === 0 ? 'extra' : classifyState(s)));
   let [voxelCount, voxelBark, voxelLeaves, voxelGroundBark, voxelTop] = [0, 0, 0, 0, -1];
   const seenIdx = new Set<number>();
-  for (let i = 0; i < grid.voxels.length; i += 1) {
-    const v = grid.voxels[i]!;
+  for (const i of cellIndices(grid.voxels, 1)) {
+    const v = readCell(grid.voxels, i);
     if (v <= 0) continue;
     voxelCount += 1;
     seenIdx.add(v);

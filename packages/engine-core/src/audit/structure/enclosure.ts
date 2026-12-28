@@ -1,3 +1,11 @@
+import {
+  brickField,
+  cellIndices,
+  readCell,
+  writeCell,
+  type BrickField,
+} from '../../compiler/structure/bricks';
+
 import { round4 } from '@ashfox/internal-contracts';
 import type {
   StructureGrid,
@@ -22,9 +30,9 @@ export interface ConnectivityResult {
 
 export interface EnclosureResult {
   readonly topCoverY: Int16Array;
-  readonly interiorMask: Uint8Array;
-  readonly outdoorMask: Uint8Array;
-  readonly openingDirections: Uint8Array;
+  readonly interiorMask: BrickField;
+  readonly outdoorMask: BrickField;
+  readonly openingDirections: BrickField;
   readonly interiorCells: number;
   readonly skyLeakCells: number;
   readonly skyLeakRate: number;
@@ -46,7 +54,7 @@ const DIRS6: readonly [number, number, number][] = [
 const visitSolidNeighbors = (
   grid: StructureGrid,
   cur: number,
-  visited: Uint8Array,
+  visited: BrickField,
   queue: number[],
 ): void => {
   const [w, h, d] = grid.size;
@@ -59,18 +67,19 @@ const visitSolidNeighbors = (
     const nz = cz + dz;
     if (nx < 0 || nx >= w || ny < 0 || ny >= h || nz < 0 || nz >= d) continue;
     const next = (ny * d + nz) * w + nx;
-    if (visited[next] === 0 && grid.voxels[next]! > 0) {
-      visited[next] = 1;
+    if (readCell(visited, next) === 0 && readCell(grid.voxels, next) > 0) {
+      writeCell(visited, next, 1);
       queue.push(next);
     }
   }
 };
 
-const collectFloatingTargets = (grid: StructureGrid, visited: Uint8Array): readonly string[] => {
+const collectFloatingTargets = (grid: StructureGrid, visited: BrickField): readonly string[] => {
   const [w, _h, d] = grid.size;
   const targets: string[] = [];
-  for (let i = 0; i < grid.voxels.length && targets.length < 3; i += 1) {
-    if (grid.voxels[i]! <= 0 || visited[i] !== 0) continue;
+  for (const i of cellIndices(grid.voxels, 1)) {
+    if (targets.length === 3) break;
+    if (readCell(grid.voxels, i) <= 0 || readCell(visited, i) !== 0) continue;
     const x = i % w;
     const z = Math.floor(i / w) % d;
     const y = Math.floor(i / (w * d));
@@ -82,24 +91,25 @@ const collectFloatingTargets = (grid: StructureGrid, visited: Uint8Array): reado
 /** Verifies foundation contact at Y=0 and full structural continuity to ground. */
 export const analyzeConnectivity = (grid: StructureGrid): ConnectivityResult => {
   const [w, _h, d] = grid.size;
-  const total = grid.voxels.length;
-  const visited = new Uint8Array(total);
+  const visited = brickField(grid.size);
   const queue: number[] = [];
   let blockCount = 0;
   let grounded = false;
-  for (let i = 0; i < total; i += 1) {
-    if (grid.voxels[i]! <= 0) continue;
+  for (const i of cellIndices(grid.voxels, 1)) {
+    if (readCell(grid.voxels, i) <= 0) continue;
     blockCount += 1;
     if (Math.floor(i / (w * d)) === 0) {
       grounded = true;
-      visited[i] = 1;
+      writeCell(visited, i, 1);
       queue.push(i);
     }
   }
-  for (let head = 0; head < queue.length; head += 1) {
-    visitSolidNeighbors(grid, queue[head]!, visited, queue);
+  let reached = 0;
+  while (queue.length) {
+    visitSolidNeighbors(grid, queue.pop()!, visited, queue);
+    reached++;
   }
-  const singleComponent = blockCount > 0 && queue.length === blockCount;
+  const singleComponent = blockCount > 0 && reached === blockCount;
   const floatingTargets = singleComponent ? [] : collectFloatingTargets(grid, visited);
   return { blockCount, grounded, singleComponent, floatingTargets };
 };
@@ -108,19 +118,11 @@ const computeTopCoverY = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
 ): Int16Array => {
-  const [w, h, d] = grid.size;
+  const [w, , d] = grid.size;
   const topCoverY = new Int16Array(w * d).fill(-1);
-  for (let z = 0; z < d; z += 1) {
-    for (let x = 0; x < w; x += 1) {
-      for (let y = h - 1; y >= 0; y -= 1) {
-        const st = grid.voxels[(y * d + z) * w + x]!;
-        if (st > 0 && paletteMeta[st]!.isRoofCover) {
-          topCoverY[z * w + x] = y;
-          break;
-        }
-      }
-    }
-  }
+  for (const i of cellIndices(grid.voxels, 1))
+    if (paletteMeta[readCell(grid.voxels, i)]!.isRoofCover)
+      topCoverY[i % (w * d)] = Math.floor(i / (w * d));
   return topCoverY;
 };
 
@@ -136,7 +138,7 @@ const tryPushOutdoor2d = (
   const [w, _h, d] = grid.size;
   const col = z * w + x;
   if (outdoor[col] !== 0) return;
-  const st = grid.voxels[(y * d + z) * w + x]!;
+  const st = readCell(grid.voxels, (y * d + z) * w + x);
   if (st > 0 && paletteMeta[st]!.isWallBarrier) return;
   outdoor[col] = 1;
   queue.push(col);
@@ -173,7 +175,7 @@ const recordInteriorCell = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
   topCoverY: Int16Array,
-  interiorMask: Uint8Array,
+  interiorMask: BrickField,
   leakedCols: Map<number, string>,
   x: number,
   y: number,
@@ -182,9 +184,9 @@ const recordInteriorCell = (
 ): number => {
   const [w, _h, d] = grid.size;
   const idx = (y * d + z) * w + x;
-  const st = grid.voxels[idx]!;
+  const st = readCell(grid.voxels, idx);
   if (st > 0 && !paletteMeta[st]!.isPassable) return 0;
-  interiorMask[idx] = 1;
+  writeCell(interiorMask, idx, 1);
   const col = z * w + x;
   if (topCoverY[col]! <= y && !leakedCols.has(col)) leakedCols.set(col, label);
   return 1;
@@ -195,7 +197,7 @@ const markRoomBounds = (
   paletteMeta: readonly PaletteStateMeta[],
   room: StructureRoomMeta,
   topCoverY: Int16Array,
-  interiorMask: Uint8Array,
+  interiorMask: BrickField,
   leakedCols: Map<number, string>,
 ): number => {
   const [w, h, d] = grid.size;
@@ -231,7 +233,7 @@ const markVoxelEnclosedLayer = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
   topCoverY: Int16Array,
-  interiorMask: Uint8Array,
+  interiorMask: BrickField,
   leakedCols: Map<number, string>,
   y: number,
   outdoorCurr: Uint8Array,
@@ -266,26 +268,37 @@ const scanVoxelLayers = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
   topCoverY: Int16Array,
-  interiorMask: Uint8Array,
-  outdoorMask: Uint8Array,
+  interiorMask: BrickField,
+  outdoorMask: BrickField,
   leakedCols: Map<number, string>,
 ): number => {
   const [w, h, d] = grid.size;
   const layerSize = w * d;
-  const outdoorAt = (y: number) => outdoorMask.subarray(y * layerSize, (y + 1) * layerSize);
-  for (let y = 0; y < h; y += 1) floodOutdoorAtY(grid, paletteMeta, y, outdoorAt(y));
+  const layers = new Set<number>();
+  for (const i of cellIndices(grid.voxels, 1)) layers.add(Math.floor(i / layerSize));
   let checked = 0;
-  for (let y = 1; y < h - 1; y += 1) {
-    checked += markVoxelEnclosedLayer(
-      grid,
-      paletteMeta,
-      topCoverY,
-      interiorMask,
-      leakedCols,
-      y,
-      outdoorAt(y),
-      outdoorAt(y + 1),
-    );
+  const curr = new Uint8Array(layerSize),
+    above = new Uint8Array(layerSize);
+  for (const y of layers) {
+    curr.fill(0);
+    floodOutdoorAtY(grid, paletteMeta, y, curr);
+    if (y > 0 && y < h - 1) {
+      above.fill(layers.has(y + 1) ? 0 : 1);
+      if (layers.has(y + 1)) floodOutdoorAtY(grid, paletteMeta, y + 1, above);
+      checked += markVoxelEnclosedLayer(
+        grid,
+        paletteMeta,
+        topCoverY,
+        interiorMask,
+        leakedCols,
+        y,
+        curr,
+        above,
+      );
+    }
+    for (let i = 0; i < layerSize; i++)
+      if (!curr[i] && readCell(grid.voxels, y * layerSize + i) <= 0)
+        writeCell(outdoorMask, y * layerSize + i, 0);
   }
   return checked;
 };
@@ -294,7 +307,7 @@ const scanVoxelLayers = (
 const markRoomEnvelope = (
   grid: StructureGrid,
   room: StructureRoomMeta,
-  outdoorMask: Uint8Array,
+  outdoorMask: BrickField,
 ): void => {
   const [w, h, d] = grid.size;
   const { from, to } = room;
@@ -306,7 +319,7 @@ const markRoomEnvelope = (
       )
         continue;
       for (let y = Math.max(0, from[1]); y <= Math.min(h - 1, to[1]); y += 1) {
-        outdoorMask[(y * d + z) * w + x] = 0;
+        writeCell(outdoorMask, (y * d + z) * w + x, 0);
       }
     }
   }
@@ -315,7 +328,7 @@ const markRoomEnvelope = (
 const markOpeningAir = (
   grid: StructureGrid,
   opening: StructureOpeningMeta,
-  directions: Uint8Array,
+  directions: BrickField,
 ): void => {
   const [w, h, d] = grid.size;
   const { from, to } = opening;
@@ -324,15 +337,16 @@ const markOpeningAir = (
     for (let z = Math.max(0, from[2]); z <= Math.min(d - 1, to[2]); z += 1) {
       for (let x = Math.max(0, from[0]); x <= Math.min(w - 1, to[0]); x += 1) {
         const idx = (y * d + z) * w + x;
-        if (grid.voxels[idx] === 0) directions[idx] = directions[idx]! | face;
+        if (readCell(grid.voxels, idx) === 0)
+          writeCell(directions, idx, readCell(directions, idx) | face);
       }
     }
   }
 };
 
 /** Carved arch/arcade cells are apertures in a wall plane, not neighboring outdoor air. */
-const indexOpeningAir = (grid: StructureGrid): Uint8Array => {
-  const directions = new Uint8Array(grid.voxels.length);
+const indexOpeningAir = (grid: StructureGrid): BrickField => {
+  const directions = brickField(grid.size);
   for (const opening of grid.openings) {
     if (opening.kind === 'arch' || opening.kind === 'arcade') {
       markOpeningAir(grid, opening, directions);
@@ -344,21 +358,28 @@ const indexOpeningAir = (grid: StructureGrid): Uint8Array => {
 /** Queries lateral exterior exposure, including air beyond the grid boundary. */
 export const isExteriorAir = (
   grid: StructureGrid,
-  outdoorMask: Uint8Array,
+  outdoorMask: BrickField,
   x: number,
   y: number,
   z: number,
 ): boolean => {
   const [w, , d] = grid.size;
-  return x < 0 || x >= w || z < 0 || z >= d || outdoorMask[(y * d + z) * w + x] === 1;
+  return (
+    x < 0 ||
+    x >= w ||
+    z < 0 ||
+    z >= d ||
+    (readCell(outdoorMask, (y * d + z) * w + x) === 1 &&
+      readCell(grid.voxels, (y * d + z) * w + x) <= 0)
+  );
 };
 
 const scanEnclosureInterior = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
   topCoverY: Int16Array,
-  interiorMask: Uint8Array,
-  outdoorMask: Uint8Array,
+  interiorMask: BrickField,
+  outdoorMask: BrickField,
   leakedCols: Map<number, string>,
 ) => {
   const enclosedRooms = grid.rooms.filter(isEnclosedRoom);
@@ -368,7 +389,6 @@ const scanEnclosureInterior = (
   let envelopeBreachCells = 0;
   if (enclosedRooms.length > 0) {
     // Declared room envelopes are authoritative, even across unlabelled wall passages.
-    outdoorMask.fill(1);
     for (const room of enclosedRooms) {
       markRoomEnvelope(grid, room, outdoorMask);
       checkedCells += markRoomBounds(grid, paletteMeta, room, topCoverY, interiorMask, leakedCols);
@@ -389,8 +409,6 @@ const scanEnclosureInterior = (
       outdoorMask,
       leakedCols,
     );
-  } else {
-    outdoorMask.fill(1);
   }
   return { checkedCells, envelopeBreachCells, envelopeBreachTargets };
 };
@@ -401,8 +419,8 @@ export const analyzeEnclosure = (
   paletteMeta: readonly PaletteStateMeta[],
 ): EnclosureResult => {
   const topCoverY = computeTopCoverY(grid, paletteMeta);
-  const interiorMask = new Uint8Array(grid.voxels.length);
-  const outdoorMask = new Uint8Array(grid.voxels.length);
+  const interiorMask = brickField(grid.size);
+  const outdoorMask = brickField(grid.size, 1);
   const openingDirections = indexOpeningAir(grid);
   const leakedCols = new Map<number, string>();
   const { checkedCells, envelopeBreachCells, envelopeBreachTargets } = scanEnclosureInterior(
@@ -415,13 +433,11 @@ export const analyzeEnclosure = (
   );
   let interiorCells = 0;
   const interiorCols = new Set<number>();
-  for (let i = 0; i < interiorMask.length; i += 1) {
-    if (interiorMask[i] === 1) {
-      interiorCells += 1;
-      interiorCols.add(i % topCoverY.length);
-    }
-    if (grid.voxels[i]! > 0 || openingDirections[i] !== 0) outdoorMask[i] = 0;
+  for (const i of cellIndices(interiorMask, 1)) {
+    interiorCells++;
+    interiorCols.add(i % topCoverY.length);
   }
+  for (const i of cellIndices(openingDirections, 1)) writeCell(outdoorMask, i, 0);
   return {
     topCoverY,
     interiorMask,

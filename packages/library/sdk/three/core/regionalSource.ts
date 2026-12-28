@@ -24,6 +24,9 @@ import {
   type RegionalIndex,
   type RegionalPointer,
   type RegionalPlacement,
+  type RegionalFragment,
+  type RegionalArchetype,
+  REGIONAL_INTERIOR_LOAD_METERS,
   type RegionalRange,
   type RegionalVoxelDirectory,
   type RegionalTileRecord,
@@ -220,7 +223,9 @@ const requestFrom =
     range?: Pick<Run, 'offset' | 'length'>,
     cache?: RequestCache,
   ): Promise<Bytes> => {
-    const headers = range && { Range: `bytes=${range.offset}-${range.offset + range.length - 1}` };
+    const headers = range && {
+      Range: `bytes=${range.offset}-${range.offset + range.length - 1}`,
+    };
     signal?.throwIfAborted();
     const request = fetchFn(from, { signal, headers, cache }).then(async (response) => {
       const body = await readBody(response, from, signal);
@@ -509,6 +514,85 @@ const catalogReader = (
   };
 };
 
+type FragmentPoint = readonly [number, number, number];
+export function regionalGridOrigin(design: RegionalArchetype, p: RegionalPlacement): FragmentPoint {
+  let [x, y, z] = design.interior!.origin;
+  for (let i = 0; i < p.turn; i++) [x, z] = [z, -x];
+  return [x + p.x, y + p.y / 2, z + p.z];
+}
+export function regionalFragmentView(
+  design: RegionalArchetype,
+  p: RegionalPlacement,
+  eye: FragmentPoint,
+  meters: number,
+  sees: (min: FragmentPoint, max: FragmentPoint) => boolean,
+  inside = true,
+  ahead?: FragmentPoint,
+) {
+  if (design.batch) return [];
+  const list = design.fragments!;
+  const [ox, oy, oz] = regionalGridOrigin(design, p);
+  const world = ([x, y, z]: FragmentPoint): FragmentPoint => {
+    for (let i = 0; i < p.turn; i++) [x, z] = [z, -x];
+    return [x + ox, y + oy, z + oz];
+  };
+  const extent = (f: RegionalFragment) => {
+    const a = world(f.min),
+      b = world(f.max);
+    const min: FragmentPoint = [Math.min(a[0], b[0]), a[1], Math.min(a[2], b[2])];
+    const max: FragmentPoint = [Math.max(a[0], b[0]), b[1], Math.max(a[2], b[2])];
+    const distance = (at: FragmentPoint) =>
+      Math.hypot(...at.map((v, i) => Math.max(0, min[i]! - v, v - max[i]!)));
+    return {
+      min,
+      max,
+      near:
+        Math.min(distance(eye), ahead ? distance(ahead) : Infinity) * meters <=
+        REGIONAL_INTERIOR_LOAD_METERS,
+    };
+  };
+  if (!extent(list.distant[0]!).near) return [];
+  const selected: RegionalFragment[] = [];
+  for (const rows of inside ? [list.exterior, list.interior] : [list.exterior]) {
+    for (const f of rows) {
+      const { min, max, near } = extent(f);
+      if (rows === list.interior && !near) continue;
+      if (sees(min, max)) selected.push(f);
+    }
+  }
+  return selected;
+}
+
+function regionalEntryFragments(
+  sections: Iterable<ReadonlyMap<string, Bytes>>,
+  archetypes: ReadonlyMap<number, RegionalArchetype>,
+  inside: ReadonlySet<number>,
+  eye: FragmentPoint,
+  meters: number,
+) {
+  const selected = new Map<number, Set<RegionalFragment>>();
+
+  for (const parts of sections) {
+    const bytes = parts.get('placements');
+    if (!bytes) continue;
+    for (const p of JSON.parse(decode(bytes)) as RegionalPlacement[]) {
+      const design = archetypes.get(p.archetype)!;
+      if (!design.fragments) continue;
+      const needed = selected.get(p.archetype) ?? new Set(design.fragments.distant);
+      const nearby = regionalFragmentView(
+        design,
+        p,
+        eye,
+        meters,
+        (min, max) => min.every((v, i) => v < eye[i]! + 16 && max[i]! > eye[i]! - 16),
+        inside.has(p.archetype),
+      );
+      for (const f of nearby) needed.add(f);
+      selected.set(p.archetype, needed);
+    }
+  }
+  return selected;
+}
 const ringReader =
   (
     pages: readonly RegionalIndexPage[],
@@ -563,15 +647,32 @@ const ringReader =
     const furniture = await catalog('archetypes', furnishings);
     const surfaces = [...archetypes.values()].flatMap((a) => a.batch?.surfaces ?? []);
     const props = await catalog('propPages', new Set(surfaces.map((s) => s.page)));
+    const selected = regionalEntryFragments(
+      sections.values(),
+      archetypes,
+      inside,
+      position ?? JSON.parse(decode(scene)).start.position,
+      metadata.blockMeters,
+    );
     const refs = regionalDependencyFiles(
       metadata.arrays,
       tiles.values(),
       archetypes,
       props,
-      inside,
+      new Map([...selected].map(([key, rows]) => [key, [...rows]])),
       furniture.values(),
     );
-    return { metadata, scene, tiles, sections, archetypes, furniture, flights, props, refs };
+    return {
+      metadata,
+      scene,
+      tiles,
+      sections,
+      archetypes,
+      furniture,
+      flights,
+      props,
+      refs,
+    };
   };
 
 /** Terrain drawing and exact collision use the same checked placement range. */

@@ -1,9 +1,10 @@
-import type { TrimTables } from '../../structure/trim';
 /**
  * Writes a planned world as the files of one generation: the scene, the texture arrays, archetypes,
  * one pack per tile and one index. Files come out one at a time, each tile after its children and its index line
  * after its pack, so that nothing of the world's size is held.
  */
+import { voxelSection } from './voxelSection';
+import { WORLD_DELIVERY_MAX_FILE_BYTES } from '../../../../../../../../packages/library/sdk/spec/worldDelivery';
 import { type spatialModel, spatialVolumes } from '../../../../../compiler/structure/meta/spatial';
 import { compareText } from '@ashfox/internal-contracts';
 
@@ -11,6 +12,8 @@ import type { WorldModelBinding } from '../../../../../../../../packages/library
 import { REGIONAL_INDEX_FORMAT } from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
 import type {
   RegionalArchetype,
+  RegionalFragment,
+  RegionalFragments,
   RegionalTarget,
   RegionalArrays,
   RegionalBatch,
@@ -166,34 +169,47 @@ async function* writeStructure(
   structure: StructureArchetype,
   path: (name: string) => string,
   layers: readonly number[],
-  pages: boolean,
-  trim: TrimTables | undefined,
-): AsyncGenerator<
-  RegionalOutput,
-  Pick<RegionalArchetype, 'files' | 'bounds' | 'batch' | 'targets' | 'leaves'>
-> {
-  const targets: RegionalTarget[] = [];
-  const { glb, interior, bounds } = structure;
-  const outside = pages && !structure.leaves && !interior && !structure.props.length;
+  trim: ReturnType<typeof voxelSection> | undefined,
+  clustered: boolean,
+) {
   let batch: RegionalBatch | undefined;
-  const files = [];
-  for (const [role, make] of [
-    ['exterior.glb', glb],
-    ['interior.glb', interior],
-  ] as const) {
-    if (!make) continue;
-    const bytes = await make(layers, targets, trim);
-    if (outside) {
-      const runs = regionalClusterRuns(bytes);
+  const targets: RegionalTarget[] = [];
+  const fragments: Record<keyof RegionalFragments, RegionalFragment[]> = {
+    exterior: [],
+    interior: [],
+    distant: [],
+  };
+  for (const { role, id, min, max, encode } of structure.fragments) {
+    write.signal?.throwIfAborted();
+    const part = await encode(layers, !!trim);
+    write.signal?.throwIfAborted();
+    if (role === 'distant' && clustered && structure.staticShell) {
+      const runs = regionalClusterRuns(part.bytes);
       if (runs) batch = { runs, surfaces: [] };
     }
-    files.push({
-      role,
-      layers: structureLayers(bytes),
-      ...(yield* output(path(role), bytes, write.partBytes)),
+    if (part.bytes.length > WORLD_DELIVERY_MAX_FILE_BYTES)
+      throw new RangeError(
+        `${structure.grid.id} ${id} emitted bytes ${part.bytes.length} > ${WORLD_DELIVERY_MAX_FILE_BYTES}`,
+      );
+    targets.push(...part.targets);
+    const file = yield* output(path(id + '.glb'), part.bytes, write.partBytes);
+    fragments[role].push({
+      id,
+      min,
+      max,
+      file,
+      layers: structureLayers(part.bytes),
+      ...(part.trim ? { trim: trim!.slice(part.trim) } : {}),
     });
   }
-  return { files, bounds, batch, targets, leaves: structure.leaves };
+  return {
+    files: [],
+    bounds: structure.bounds,
+    batch,
+    fragments,
+    targets,
+    leaves: structure.leaves,
+  };
 }
 
 /** The files of one kind, its box, and for a model with its own images the maps of its materials. */
@@ -204,16 +220,19 @@ async function* writeModel(
   layers: () => readonly number[],
   pages: PropPages | undefined,
   furnished: boolean,
-  trim: TrimTables | undefined,
+  trim: ReturnType<typeof voxelSection> | undefined,
 ): AsyncGenerator<
   RegionalOutput,
-  Pick<RegionalArchetype, 'files' | 'bounds' | 'maps' | 'batch' | 'targets' | 'leaves'> & {
+  Pick<
+    RegionalArchetype,
+    'files' | 'bounds' | 'maps' | 'batch' | 'fragments' | 'targets' | 'leaves'
+  > & {
     body?: ReturnType<typeof spatialModel>['body'];
   }
 > {
   const path = (name: string) => `archetypes/${at}_${name}`;
   if ('structure' in model)
-    return yield* writeStructure(write, model.structure, path, layers(), !!pages, trim);
+    return yield* writeStructure(write, model.structure, path, layers(), trim, !!pages);
   const spatial = model.physics;
   const files = [];
   let maps: RegionalMaps[] | undefined;
@@ -316,7 +335,7 @@ const propKinds = async (
  * carries the pivot of the prop turned with it.
  */
 const insideOf = (
-  { props, interior }: StructureArchetype,
+  { props, fragments }: StructureArchetype,
   geometry: Pick<RegionalInterior, 'rooms' | 'origin'>,
   [x, z]: readonly [number, number],
   numberOf: (prop: StructureArchetype['props'][number]) => number,
@@ -325,7 +344,7 @@ const insideOf = (
 ): RegionalInterior => ({
   rooms: geometry.rooms,
   origin: [geometry.origin[0] - x, geometry.origin[1], geometry.origin[2] - z],
-  shell: !!interior,
+  shell: fragments.some((f) => f.role === 'interior'),
   props: props
     .map((entry, index) => {
       const { position, rotation, occurrence } = entry;
@@ -380,7 +399,7 @@ async function* modelFiles(
   model: RegionalModel,
   body: ReturnType<typeof spatialModel>['body'] | undefined,
   files: RegionalArchetype['files'],
-  trim: TrimTables | undefined,
+  trim: ReturnType<typeof voxelSection> | undefined,
   id: string,
   layers: readonly number[],
   order: readonly number[],
@@ -430,9 +449,7 @@ async function* writeArchetypes(
   const placed = plan.zones.flatMap((zone) => [...zone.structures, ...zone.objects]);
   const planned = [...placed, ...plan.flights].map((item) => item.packId);
   const ids = [...new Set([...planned, ...context.decorations.values()])].sort();
-  const structures = new Map(
-    plan.zones.flatMap((zone) => zone.structures.map((s) => [s.packId, {} as TrimTables] as const)),
-  );
+  const structures = new Set(plan.zones.flatMap((zone) => zone.structures.map((s) => s.packId)));
   // Only this stage needs the model closures and their mesh buffers.
   const models: ArchetypeModels = new Map();
   const own: Kind[] = [];
@@ -468,9 +485,10 @@ async function* writeArchetypes(
       !design?.behaviour &&
       !design?.interior?.rooms.length &&
       ('structure' in model || model.files.length === 1);
-    const trim = structures.get(id);
+    const trim = structures.has(id) ? voxelSection(id) : undefined;
     const {
       files,
+      fragments,
       bounds,
       maps,
       batch,
@@ -505,10 +523,11 @@ async function* writeArchetypes(
       pivot,
       bounds: { min: [min[0] - x, min[1], min[2] - z], max: [max[0] - x, max[1], max[2] - z] },
       ...(yield* modelFiles(write, at, model, body, files, trim, id, layers, propOrder)),
-      ...(leaves ? { leaves } : {}),
-      ...(targets?.length ? { targets } : {}),
-      ...(maps ? { maps } : {}),
-      ...(batch ? { batch } : {}),
+      fragments,
+      leaves,
+      targets: targets?.length ? targets : undefined,
+      maps,
+      batch,
       // A model that only stands in structures has no design: its light is in theirs.
       ...(at < own.length ? placedDesign(design!, model, pivot) : {}),
       ...(inside ? { interior: inside } : {}),

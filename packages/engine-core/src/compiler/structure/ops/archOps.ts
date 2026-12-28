@@ -1,3 +1,4 @@
+import { readCell, type BrickField } from '../bricks';
 import {
   reflectState,
   turnState,
@@ -17,7 +18,6 @@ import { evaluationBlockAt } from '../meta/physics';
 import { stageFacadeTarget } from './facade';
 import type { RoomProgram, TypedDesign } from '../../../project/program/syntax/schemas';
 import {
-  MAX_STRUCTURE_OPS,
   type BlockRotation,
   type IntVec3,
   type StructureOp,
@@ -46,22 +46,22 @@ import {
 
 // --- Roof guard & architectural op handlers ---
 
-const roofHeightMap = new WeakMap<EvalState, Int16Array>();
+const roofHeightMap = new WeakMap<EvalState, Map<number, number>>();
 
 const canPlaceRoofCell = (
-  roofMaxY: Int16Array,
-  voxels: Int32Array,
+  roofMaxY: Map<number, number>,
+  voxels: BrickField,
   [w, h, d]: IntVec3,
   isRoomInterior: EvalState['isRoomInterior'],
   [x, y, z]: IntVec3,
   kind: 'roof' | 'gable' | 'soffit',
 ): boolean => {
   if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return true;
-  const prev = roofMaxY[z * w + x]!;
+  const prev = roofMaxY.get(z * w + x) ?? -1;
   if (kind === 'soffit')
-    return prev < y && voxels[(y * d + z) * w + x]! <= 0 && !isRoomInterior(x, y, z);
+    return prev < y && readCell(voxels, (y * d + z) * w + x) <= 0 && !isRoomInterior(x, y, z);
   if (kind === 'gable') return prev < y && !isRoomInterior(x, y, z);
-  return prev < y || (prev === y && voxels[(y * d + z) * w + x]! <= 0);
+  return prev < y || (prev === y && readCell(voxels, (y * d + z) * w + x) <= 0);
 };
 
 const readRoofVoxelAt = (
@@ -72,7 +72,7 @@ const readRoofVoxelAt = (
 ): BlockState | null => {
   const [w, h, d] = state.size;
   if (wx < 0 || wx >= w || wy < 0 || wy >= h || wz < 0 || wz >= d) return null;
-  const v = state.voxels[(wy * d + wz) * w + wx]!;
+  const v = readCell(state.voxels, (wy * d + wz) * w + wx);
   if (v <= 0) return null;
   const raw = state.states[v]!;
   if (worldPlaced) return raw;
@@ -80,7 +80,11 @@ const readRoofVoxelAt = (
   return frame.mirrorX ? reflectState(unrot, 'x') : unrot;
 };
 
-const stageRoofGuard = (state: EvalState, toW: (c: IntVec3) => IntVec3, roofMaxY: Int16Array) => {
+const stageRoofGuard = (
+  state: EvalState,
+  toW: (c: IntVec3) => IntVec3,
+  roofMaxY: Map<number, number>,
+) => {
   const pending = new Map<number, number>();
   const canPlace: RoofVoxelAccess['canPlace'] = (x, y, z, kind) => {
     const world = toW([x, y, z]);
@@ -88,14 +92,14 @@ const stageRoofGuard = (state: EvalState, toW: (c: IntVec3) => IntVec3, roofMaxY
       return false;
     if (kind === 'roof') {
       const col = world[2] * state.size[0] + world[0];
-      if (world[1] > (pending.get(col) ?? roofMaxY[col]!)) pending.set(col, world[1]);
+      if (world[1] > (pending.get(col) ?? roofMaxY.get(col) ?? -1)) pending.set(col, world[1]);
     }
     return true;
   };
   return {
     canPlace,
     commit: () => {
-      for (const [col, y] of pending) roofMaxY[col] = y;
+      for (const [col, y] of pending) roofMaxY.set(col, y);
       pending.clear();
     },
   };
@@ -109,7 +113,7 @@ const getRoofGuard = (
 ) => {
   let roofMaxY = roofHeightMap.get(state);
   if (!roofMaxY) {
-    roofMaxY = new Int16Array(state.size[0] * state.size[2]).fill(-1);
+    roofMaxY = new Map<number, number>();
     roofHeightMap.set(state, roofMaxY);
   }
   const toW = (c: IntVec3): IntVec3 => (worldPlaced ? c : applyFrame(c, frame));
@@ -126,7 +130,7 @@ const getRoofGuard = (
     prevRoofMaxY: (x, z) => {
       const [wx, , wz] = toW([x, 0, z]);
       if (wx < 0 || wx >= w || wz < 0 || wz >= d) return -Infinity;
-      const maxY = roofMaxY![wz * w + wx]!;
+      const maxY = roofMaxY!.get(wz * w + wx) ?? -1;
       return maxY < 0 ? -Infinity : worldPlaced ? maxY : maxY - frame.offset[1];
     },
     isInsideRoom: (x, y, z) => state.isRoomInterior(...toW([x, y, z])),
@@ -215,6 +219,7 @@ const emitRoom = (
   const { bounds, edges } = expandRoomForJetty(footprint, envelope, floor.jetty);
   if (bounds !== footprint) assertRoomBounds(ctx, op.name, bounds);
   if (state.rooms.has(op.name)) ctx.fail('structure.duplicate-room', `Duplicate room "${op.name}"`);
+  state.budget.visit(bounds.to.reduce<number>((n, v, i) => n * (v - bounds.from[i]! + 1), 1));
   const prev = state.overlappingRoom(bounds);
   if (prev) ctx.fail('structure.room-overlap', `Room "${op.name}" overlaps room "${prev.name}"`);
   const meta = emitRoomShell(ctx, op, bounds);
@@ -320,8 +325,7 @@ const handleStairOp = (
       size: state.size,
       reserve: (work) => {
         state.opCount += work;
-        if (state.opCount > MAX_STRUCTURE_OPS)
-          ctx.fail('structure.budget', 'Staircase exceeds structure evaluation budget');
+        state.budget.visit(work);
       },
       room,
       openings: state.openingPlan.committed,

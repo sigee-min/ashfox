@@ -1,3 +1,5 @@
+import { cellIndices, readCell } from '../bricks';
+
 import type { Vec3 } from '../../../model/identity';
 import type { SurfaceCatalog } from '../../surface/surfaceLookup';
 import type {
@@ -132,13 +134,13 @@ const buildInteractables = (
   grid: StructureGrid,
   descriptors: readonly BlockDescriptor[],
 ): readonly PlayableInteractable[] => {
-  const [w, h, d] = grid.size;
+  const [w, , d] = grid.size;
   const originY = grid.originY ?? 0;
   const palette = buildInteractablePalette(grid.states, descriptors);
   const doorsByCell = indexDoorOpenings(grid.openings);
   const out: PlayableInteractable[] = [];
-  for (let idx = 0; idx < w * h * d; idx += 1) {
-    const v = grid.voxels[idx]!;
+  for (const idx of cellIndices(grid.voxels, 1)) {
+    const v = readCell(grid.voxels, idx);
     const meta = v > 0 ? palette[v]! : null;
     if (!meta) continue;
     const [x, z, y] = [idx % w, Math.floor(idx / w) % d, Math.floor(idx / (w * d))];
@@ -167,14 +169,27 @@ const buildNavigation = (
   const entryCells: IntVec3[] = [];
   const floorSet = new Set<number>(grid.floors.map((f) => f.y + originY));
   let walkableCellCount = 0;
-  for (let idx = w * d; idx < (h - 1) * w * d; idx += 1) {
+  for (const idx of cellIndices(grid.voxels, 1)) {
     const [x, z, y] = [idx % w, Math.floor(idx / w) % d, Math.floor(idx / (w * d))];
-    const v = grid.voxels[idx]!;
-    if (v > 0 && descriptors[v]!.shape === 'door' && grid.states[v]!.properties?.half !== 'upper')
+    const v = readCell(grid.voxels, idx);
+    if (
+      y >= 1 &&
+      y < h - 1 &&
+      descriptors[v]!.shape === 'door' &&
+      grid.states[v]!.properties?.half !== 'upper'
+    )
       entryCells.push([x, y + originY, z]);
-    if (isStandCell(grid, descriptors, x, y, z)) {
+    if (
+      y >= 1 &&
+      readCell(grid.voxels, idx - w * d) <= 0 &&
+      isStandCell(grid, descriptors, x, y, z)
+    ) {
+      walkableCellCount++;
+      if (!grid.floors.length) floorSet.add(y - 1 + originY);
+    }
+    if (isStandCell(grid, descriptors, x, y + 1, z)) {
       walkableCellCount += 1;
-      if (grid.floors.length === 0) floorSet.add(y - 1 + originY);
+      if (grid.floors.length === 0) floorSet.add(y + originY);
     }
   }
   if (floorSet.size === 0) floorSet.add(originY);

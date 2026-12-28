@@ -1,3 +1,4 @@
+import { readCell } from '../bricks';
 import { shapeBoxSpecs, shapeRecipeRequirements } from './subvoxel';
 import { type BatchDraft, BatchStore, type MeshCtx, type NonFullScratch, pushQuad } from './batch';
 import { structureTileTextureId } from './atlasSheet';
@@ -69,7 +70,7 @@ export const collectPropInstances = (
     .filter((cp) => cp.y < maxY && Boolean(customModels[cp.assetAlias]))
     .map((cp) => ({
       assetKey: cp.assetAlias,
-      collision: grid.states[grid.voxels[(cp.y * d + cp.z) * w + cp.x]!]!.mountCollision,
+      collision: grid.states[readCell(grid.voxels, (cp.y * d + cp.z) * w + cp.x)]!.mountCollision,
       translation: [cp.x - w / 2 + 0.5, cp.y + originY, cp.z - d / 2 + 0.5] as const,
       rotation: northForwardInstanceYaw(cp.facing),
     }));
@@ -118,44 +119,20 @@ export interface SliceScratch {
   wordsPerRow: number;
 }
 
-const SLICE_SCRATCH: SliceScratch = {
-  keys: new Int32Array(4096),
-  meta: new Uint32Array(4096),
-  colors: new Float64Array(4096 * 12),
-  rowMinU: new Int32Array(64),
-  rowMaxU: new Int32Array(64),
-  rowBits: new Uint32Array(128),
-  minV: 0,
-  maxV: -1,
-  wordsPerRow: 1,
-};
-
-const growCap = (current: number, needed: number): number => {
-  let cap = Math.max(1, current);
-  while (cap < needed) cap *= 2;
-  return cap;
-};
-
-export const ensureSliceScratch = (uLen: number, vLen: number): SliceScratch => {
-  const area = uLen * vLen;
-  const wordsPerRow = (uLen + 31) >>> 5;
-  const bitWords = vLen * wordsPerRow;
-  if (area > SLICE_SCRATCH.keys.length) {
-    const cap = growCap(SLICE_SCRATCH.keys.length, area);
-    SLICE_SCRATCH.keys = new Int32Array(cap);
-    SLICE_SCRATCH.meta = new Uint32Array(cap);
-    SLICE_SCRATCH.colors = new Float64Array(cap * 12);
-  }
-  if (vLen > SLICE_SCRATCH.rowMinU.length) {
-    const cap = growCap(SLICE_SCRATCH.rowMinU.length, vLen);
-    SLICE_SCRATCH.rowMinU = new Int32Array(cap);
-    SLICE_SCRATCH.rowMaxU = new Int32Array(cap);
-  }
-  if (bitWords > SLICE_SCRATCH.rowBits.length) {
-    SLICE_SCRATCH.rowBits = new Uint32Array(growCap(SLICE_SCRATCH.rowBits.length, bitWords));
-  }
-  SLICE_SCRATCH.wordsPerRow = wordsPerRow;
-  return SLICE_SCRATCH;
+export const sliceScratch = (uLen: number, vLen: number): SliceScratch => {
+  const area = uLen * vLen,
+    wordsPerRow = (uLen + 31) >>> 5;
+  return {
+    keys: new Int32Array(area),
+    meta: new Uint32Array(area),
+    colors: new Float64Array(area * 12),
+    rowMinU: new Int32Array(vLen),
+    rowMaxU: new Int32Array(vLen),
+    rowBits: new Uint32Array(vLen * wordsPerRow),
+    minV: 0,
+    maxV: -1,
+    wordsPerRow,
+  };
 };
 
 export const buildTileTable = (ctx: MeshCtx): TileTable => {
@@ -350,8 +327,7 @@ export const isBoxBoundaryOccluded = (
   const [nx, ny, nz] = [x + frame.normal[0], y + frame.normal[1], z + frame.normal[2]];
   if (ny >= maxY) return false;
   const nv = voxelAt(grid, nx, ny, nz);
-  if (nv <= 0 || grid.customTags[(ny * grid.size[2] + nz) * grid.size[0] + nx] !== null)
-    return false;
+  if (nv <= 0 || grid.customTags.has((ny * grid.size[2] + nz) * grid.size[0] + nx)) return false;
   const ndesc = descriptors[nv]!;
   if (ndesc.solidOpaque) return true;
   if (boxesAt === null || (shape !== 'pane' && shape !== 'door') || ndesc.shape !== shape)
@@ -375,7 +351,7 @@ const safeOcclusionKey = (ctx: MeshCtx, x: number, y: number, z: number): number
   const v = voxelAt(ctx.grid, x, y, z);
   if (v <= 0) return v;
   const s = ctx.grid.size;
-  if (ctx.grid.customTags[(y * s[2] + z) * s[0] + x] !== null) return -2;
+  if (ctx.grid.customTags.has((y * s[2] + z) * s[0] + x)) return -2;
   return ctx.descriptors[v]!.solidOpaque ? -99 : v;
 };
 

@@ -191,7 +191,10 @@ class RegionalStream<Loaded, Mounted> {
     has(key: string): boolean;
     settled(): boolean;
   };
-  private staging?: Promise<void>;
+  private staging?: { source: Promise<void>; done: Promise<void>; error?: string };
+  get pageError() {
+    return this.pages?.settled() === false ? this.staging?.error : undefined;
+  }
   coverage(wanted: Iterable<string> = this.target) {
     const keys = new Set<string>();
     for (const group of [this.visible, wanted, this.target])
@@ -317,11 +320,11 @@ class RegionalStream<Loaded, Mounted> {
     this.budgetBlocked = false;
     const keys = this.wants();
     const staging = this.pages?.stage(this.coverage(keys));
-    if (staging && staging !== this.staging) {
-      this.staging = staging;
-      staging.catch((error) => {
-        this.lastError = String(error);
+    if (staging && staging !== this.staging?.source) {
+      const done = staging.catch((error) => {
+        if (this.staging?.source === staging) this.staging.error = String(error);
       });
+      this.staging = { source: staging, done };
     }
     this.wanted = [...keys]
       .map((key) => this.nodeOf(key))
@@ -345,9 +348,11 @@ class RegionalStream<Loaded, Mounted> {
       if (this.disposed) return;
       if (before !== this.clock) afterSwap?.();
       const waited = [...this.pending, ...this.linking];
-      if (this.staging) {
-        await this.staging;
-        this.staging = undefined;
+      const stage = this.staging;
+      if (stage) {
+        await stage.done;
+        if (this.pageError) return;
+        if (this.staging === stage) this.staging = undefined;
         continue;
       }
       if (waited.length > 0) await Promise.race(waited);
@@ -365,7 +370,8 @@ class RegionalStream<Loaded, Mounted> {
   }
 
   stats(): RegionalStreamStats {
-    let [ready, failed] = [0, 0];
+    const pageError = this.pageError;
+    let [ready, failed] = [0, Number(!!pageError)];
     for (const node of this.nodes.values()) if (node.mounted?.linking === false) ready += 1;
     for (const node of this.wanted) if (hasFailed(node)) failed += 1;
     let wayErrorPixels = 0;
@@ -392,9 +398,12 @@ class RegionalStream<Loaded, Mounted> {
         !this.budgetBlocked &&
         !!this.scale,
       ready,
-      loading: this.pending.size + this.linking.size + Number(this.pages?.settled() === false),
+      loading:
+        this.pending.size +
+        this.linking.size +
+        Number(!pageError && this.pages?.settled() === false),
       failed,
-      lastError: this.lastError,
+      lastError: pageError ?? this.lastError,
       requestBytes: this.inBytes,
       residentBytes: this.resident,
       uploads: this.uploads,

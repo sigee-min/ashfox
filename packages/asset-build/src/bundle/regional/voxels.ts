@@ -81,13 +81,14 @@ export function voxelGate(header: RegionalHeader, read: (path: string) => Uint8A
     const directory = model.voxels;
     if (!directory) continue;
     verified(model.id, (abi) => {
+      const fragments = [...model.fragments!.exterior, ...model.fragments!.interior];
       const {
         directory: d,
         trim,
         finish,
       } = readVoxelRecords(
         abi,
-        voxelInputOf(directory, read),
+        { ...voxelInputOf(directory, read), fragments },
         header.arrays.archetype?.layers.length ?? 0,
       );
       check(
@@ -96,12 +97,10 @@ export function voxelGate(header: RegionalHeader, read: (path: string) => Uint8A
           Number.isInteger(d.originY),
       );
       d.anchors.forEach((a, i) => check(a.prop === i && vector(a.cell) && a.loss === 'detach'));
-      for (const role of ['exterior', 'interior'] as const) {
-        const entry = model.files.find((f) => f.role === role + '.glb');
-        const table = trim![role];
-        check(!!entry === !!table);
-        if (!table) continue;
-        const doc = parseGlbContainer<VoxelDocument>(read(entry!.path))?.gltf;
+      for (const { id, file } of fragments) {
+        const table = trim.get(id);
+        check(table);
+        const doc = parseGlbContainer<VoxelDocument>(read(file.path))?.gltf;
         check(doc);
         const { buffer, byteOffset, byteLength } = table.data;
         check(

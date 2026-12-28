@@ -1,10 +1,11 @@
+import { STRUCTURE_COORDINATE_LIMIT } from './bounds';
 import { interiorKinds } from './interiorKinds';
 
 import { enumField } from '../program/syntax/domainFields';
 import type { AshfoxBareStmt, AshfoxStatement, AshfoxNamedBlock } from '../program/syntax/blockAst';
 
 import { createDomainFail } from '../program/syntax/blockLowering';
-import { MAX_STRUCTURE_DIM, StructureInputError } from './contract';
+import { StructureInputError } from './contract';
 import {
   fields,
   type Field,
@@ -218,8 +219,13 @@ export const parseOpenTruss = (
 };
 const coordinate = (f: Field) => {
   const v = int(f);
-  if (v < 0 || v > MAX_STRUCTURE_DIM)
-    failAst(f.file, f.owner, `partition ${f.name} within 0..${MAX_STRUCTURE_DIM}`, String(v));
+  if (v < 0 || v > STRUCTURE_COORDINATE_LIMIT)
+    failAst(
+      f.file,
+      f.owner,
+      `partition ${f.name} within 0..${STRUCTURE_COORDINATE_LIMIT}`,
+      String(v),
+    );
   return v;
 };
 const partition = fields({
@@ -283,7 +289,7 @@ const draperyInt = (max: number) => (f: Field) => {
   if (v < 1 || v > max) failAst(f.file, f.span, `${f.name} within 1..${max}`, String(v));
   return v;
 };
-const limit = MAX_STRUCTURE_DIM * 16;
+const limit = STRUCTURE_COORDINATE_LIMIT * 16;
 const draperyVector = (f: Field) => {
   const v = numericVector(f);
   if (v.some((x) => !Number.isFinite(x) || Math.abs(x) > limit))

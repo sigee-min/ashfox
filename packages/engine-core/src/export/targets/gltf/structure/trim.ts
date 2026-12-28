@@ -4,7 +4,6 @@ import { sha256ByteDigest } from '../../../../provenance/digest';
 import { TRIANGLE_OWNERS, type GltfDocument, type TriangleOwners } from '../contract';
 
 type Cell = readonly [number, number, number];
-export type TrimTables = Partial<Record<'exterior' | 'interior', Uint8Array>>;
 
 function carrier(grid: StructureGrid, point: Cell): Cell {
   const [w, , d] = grid.size;
@@ -53,12 +52,7 @@ function carriers(grid: StructureGrid) {
 
 // Run lengths include unowned gaps (set zero), so the last run must end
 // exactly at the delivered primitive's final index, even after meshopt.
-export function packedTrim(
-  doc: GltfDocument,
-  role: keyof TrimTables,
-  tables: TrimTables,
-  grid: StructureGrid,
-) {
+export function packedTrim(doc: GltfDocument, grid: StructureGrid) {
   const { sets, data, index } = carriers(grid);
   const groups: number[] = [];
   let n = 0;
@@ -82,7 +76,7 @@ export function packedTrim(
   const bytes = Uint8Array.from([...head, ...data, ...groups]);
   const first = doc.meshes![0]!;
   first.extras = { ...first.extras, ashfoxTrim: sha256ByteDigest(bytes).slice(7) };
-  tables[role] = bytes;
+  return bytes;
 }
 
 function encodeRuns(

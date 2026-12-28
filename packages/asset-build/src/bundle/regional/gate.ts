@@ -7,8 +7,10 @@ import { parseGlbContainer } from '@ashfox/engine-core/exports/atlas';
 import {
   checkRegionalGround,
   regionalModelDraws,
+  structureLayers,
   waitForMeshoptEncoder,
 } from '@ashfox/engine-core/exports/regional';
+import { checkRegionalGeometry } from '../../../../library/sdk/spec/regionalIndex';
 import type {
   RegionalDecoration,
   RegionalHeader,
@@ -16,6 +18,11 @@ import type {
   RegionalPlacement,
   RegionalTileRecord,
 } from '../../../../library/sdk/spec/regionalIndex';
+import {
+  readSpatial,
+  spatialFeatures,
+  spatialPlacement,
+} from '../../../../library/sdk/spec/spatial';
 import { voxelGate, type voxelInputOf } from './voxels';
 import { BuildFailure } from '../contract';
 
@@ -49,13 +56,40 @@ interface Glb {
   readonly meshes?: readonly {
     readonly primitives: readonly {
       readonly attributes: Readonly<Record<string, number>>;
+      readonly indices?: number;
       readonly material?: number;
     }[];
   }[];
 }
 
-/** The square of blocks a building stays within: its anchor and how far it reaches from it. */
-export type Built = readonly [x: number, z: number, reach: number];
+/** World rectangles of structure surfaces carrying feet at grade, in blocks and half-block ticks. */
+export type Built = readonly [x: number, z: number, u: number, w: number, top: number];
+
+function buildingFloors(header: RegionalHeader, read: (path: string) => Uint8Array) {
+  const bodies = header.archetypes.map(({ files }) =>
+    readSpatial(
+      read(
+        files.find((f) => f.role === 'spatial.json')?.path ?? refuseWorld('missing spatial file'),
+      ),
+    ),
+  );
+  const { blockMeters } = header;
+  return (p: RegionalPlacement): Built[] => {
+    const instance =
+      spatialPlacement(p, header.archetypes, (i) => bodies[i], blockMeters)?.[0] ??
+      refuseWorld(p.id + ' lacks its collision body');
+    const floors: Built[] = [];
+    for (const { layer, points } of spatialFeatures(instance, blockMeters)) {
+      if (layer !== 'structure') continue;
+      const top = Math.round((2 * Math.max(...points.map((q) => q[1]))) / blockMeters);
+      if (top < p.y || top > p.y + 2) continue;
+      const xs = points.map((q) => q[0] / blockMeters),
+        zs = points.map((q) => q[2] / blockMeters);
+      floors.push([Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs), top]);
+    }
+    return floors;
+  };
+}
 
 const refuseWorld = (message: string): never => {
   throw new BuildFailure('quality.gate', `World gate: ${message}`, 3);
@@ -139,17 +173,24 @@ const checkHeights = (name: string, section: Uint8Array, header: RegionalHeader)
 };
 
 const modelDraws = (
-  { files, batch, behaviour, interior }: RegionalHeader['archetypes'][number],
+  model: RegionalHeader['archetypes'][number],
   read: (path: string) => Uint8Array,
 ) => {
-  for (const { role, path } of files) {
-    if (role.endsWith('.glb') && role !== 'exterior.glb') readGlb(path, read(path));
-  }
+  const { files, fragments, batch, behaviour, interior } = model;
+  if (
+    batch &&
+    (behaviour ||
+      interior?.rooms.length ||
+      interior?.shell ||
+      interior?.props.length ||
+      model.voxels ||
+      model.leaves?.length)
+  )
+    return refuseWorld(model.id + ' cannot be batched');
+  if (fragments) return fragmentDraws(model, fragments, read);
   const { path } = files.find(({ role }) => role === 'exterior.glb')!;
   const bytes = read(path);
   readGlb(path, bytes);
-  if (batch && (behaviour || interior?.rooms.length || interior?.shell || interior?.props.length))
-    return refuseWorld(`${path} cannot be batched`);
   try {
     const draws = regionalModelDraws(bytes, batch);
     if (draws) return draws;
@@ -158,6 +199,34 @@ const modelDraws = (
   }
   return refuseWorld(`${path} has inconsistent prop runs`);
 };
+function fragmentDraws(
+  model: RegionalHeader['archetypes'][number],
+  fragments: NonNullable<typeof model.fragments>,
+  read: (path: string) => Uint8Array,
+) {
+  const { batch } = model;
+  const totals = { groups: new Set<string>(), relief: new Set<string>(), instances: 0, flat: 0 };
+  for (const role of ['exterior', 'interior', 'distant'] as const) {
+    for (const { id, file, layers } of fragments[role]) {
+      const bytes = read(file.path);
+      const { gltf } = readGlb(file.path, bytes);
+      checkRegionalGeometry(model, role === 'interior', gltf, id);
+      const used = structureLayers(bytes);
+      if (used.length !== layers.length || used.some((i) => !layers.includes(i)))
+        refuseWorld(id + ' invalid layer references');
+      if (batch && role === 'distant') {
+        const runs =
+          regionalModelDraws(bytes, batch) ?? refuseWorld(id + ' has inconsistent prop runs');
+        return runs;
+      }
+      if (role !== 'exterior') continue;
+      const draws = regionalModelDraws(bytes) ?? refuseWorld(id + ' invalid geometry');
+      totals.instances += draws.instances;
+      totals.flat += draws.flat;
+    }
+  }
+  return totals;
+}
 
 const propDraws = (
   parts: readonly ReturnType<typeof modelDraws>[],
@@ -191,10 +260,8 @@ const propDraws = (
 export const createWorldGate = (header: RegionalHeader, read: (path: string) => Uint8Array) => {
   const checkVoxels = voxelGate(header, read);
   const parts = header.archetypes.map((model) => modelDraws(model, read));
-  const reaches = header.archetypes.map(({ bounds: { min, max } }) =>
-    Math.max(...[min[0], min[2], max[0], max[2]].map(Math.abs)),
-  );
-  /** Returns the buildings a finest tile places, however far they reach. */
+  const floors = buildingFloors(header, read);
+  /** Collect supports at the placement owner before assigning them to all touched tiles. */
   return (
     tile: RegionalTileRecord,
     pack: Uint8Array,
@@ -222,9 +289,7 @@ export const createWorldGate = (header: RegionalHeader, read: (path: string) => 
     if (draws > MAX_TILE_DRAWS) {
       refuseWorld(`${name} draws ${draws} times without buildings and residents`);
     }
-    return placements
-      .filter(({ id }) => id.startsWith('lot:'))
-      .map(({ x, z, archetype }) => [x, z, reaches[archetype]!]);
+    return placements.filter(({ id }) => id.startsWith('lot:')).flatMap(floors);
   };
 };
 
@@ -236,7 +301,7 @@ export interface GroundTask {
   readonly file: string;
   readonly tile: RegionalTileRecord;
   readonly side: number;
-  /** Every building of the world: one may reach into a tile that does not place it. */
+  /** Collision surfaces reaching this tile, including those placed outside it. */
   readonly built: readonly Built[];
 }
 
@@ -261,10 +326,12 @@ export const runGroundTask = ({
     return range && pack.subarray(range.offset, range.offset + range.length);
   };
   const [nav, height] = [cut('nav'), cut('height')];
-  const under = (column: number): boolean => {
+  const under = (column: number, tick: number): boolean => {
     const x = tile.x * side + (column % side) + 0.5;
     const z = tile.z * side + Math.floor(column / side) + 0.5;
-    return built.some(([bx, bz, reach]) => Math.max(Math.abs(x - bx), Math.abs(z - bz)) <= reach);
+    return built.some(
+      ([a, b, u, w, top]) => x >= a && x < u && z >= b && z < w && top >= tick && top <= tick + 2,
+    );
   };
   const walk = nav && height ? { nav, height, built: under } : undefined;
   const cell = 2 ** tile.level;

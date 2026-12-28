@@ -175,16 +175,32 @@ fn regional_vectors_take_memory_in_one_order() {
             }
         }
     }
+    let part = |role: &str| {
+        serde_json::json!({"id":format!("{role}/0/0/0"),"min":[0,0,0],"max":[16,16,16],"layers":[],
+        "file":{"path":format!("{role}.glb"),"bytes":1,"sha256":format!("sha256:{}","0".repeat(64))}})
+    };
+    let fragments = serde_json::json!({"exterior":[part("exterior")],"interior":[],"distant":[part("distant")]});
     // A building names what stands in it by the number of an archetype.
     for (prop, shell, held) in [(0, false, true), (1, false, false), (0, true, false)] {
         let inside = serde_json::json!({ "shell":shell,"origin":[0,0,0],"rooms":[], "props": [{ "archetype": prop, "position": [1, 0, 1],
             "rotation": 90 }] });
         let mut furnished = header.clone();
         furnished["archetypes"] = serde_json::json!([{ "id": "house", "pivot": [0, 0],
-            "bounds": { "min": [0, 0, 0], "max": [1, 1, 1] }, "files": [], "interior": inside }]);
+            "bounds": { "min": [0, 0, 0], "max": [1, 1, 1] }, "files": [], "fragments":fragments,"interior": inside }]);
         let lines = [&[furnished.to_string()], &lines[1..]].concat();
         let read = read_regional_index(&lines.join("\n"));
         assert_eq!(read.is_ok(), held, "a prop of archetype {prop}");
+        if held {
+            for bad in [
+                serde_json::json!([part("exterior"), part("exterior")]),
+                serde_json::json!([{ "min":[1,0,0], "max":[16,16,16], "id":"exterior/0/0/0",
+                  "file":part("exterior")["file"], "layers":[] }]),
+            ] {
+                furnished["archetypes"][0]["fragments"]["exterior"] = bad;
+                let input = [&[furnished.to_string()], &lines[1..]].concat().join("\n");
+                assert!(read_regional_index(&input).is_err());
+            }
+        }
     }
     let base = serde_json::json!({"id":"hall","acousticSpace":"stone_hall","clear":[0,16,0,32,48,32],
         "slab":{"owner":"hall","box":[0,0,0,32,16,32]},"ceiling":[],"walls":[],"openings":[],
@@ -211,14 +227,13 @@ fn regional_vectors_take_memory_in_one_order() {
         }
         let mut furnished = header.clone();
         furnished["archetypes"] = serde_json::json!([{"id":"house","pivot":[0,0],"files":[],
-            "bounds":{"min":[0,0,0],"max":[2,6,2]},"interior":{"shell":false,"origin":[-0.5,0,-0.5],"props":[],"rooms":[hall,loft]}}]);
+            "bounds":{"min":[0,0,0],"max":[2,6,2]},"fragments":fragments,"interior":{"shell":false,"origin":[-0.5,0,-0.5],"props":[],"rooms":[hall,loft]}}]);
         let input = [&[furnished.to_string()], &lines[1..]].concat().join("\n");
         assert_eq!(read_regional_index(&input).is_ok(), valid, "{peer} {area}");
         if valid && area > 0 {
             let mut missing = furnished.clone();
             let house = &mut missing["archetypes"][0];
-            house["files"] = serde_json::json!([{"role":"exterior.glb","path":"lamp.glb","bytes":1,"sha256":"sha256:0"}]);
-            house["targets"] = serde_json::json!([{"key":"wick","role":"exterior","faces":[],"exclude":[],"joints":[]}]);
+            house["targets"] = serde_json::json!([{"key":"wick","role":"exterior","fragment":"exterior/0/0/0","faces":[],"exclude":[],"joints":[]}]);
             house["interior"]["rooms"][0]["emitters"] =
                 serde_json::json!([{"id":"wick","at":[16,32,16],"defaultOn":false}]);
             let input = [&[missing.to_string()], &lines[1..]].concat().join("\n");
@@ -675,6 +690,7 @@ fn harbor_cover() {
     use bevy::{camera::RenderTarget, prelude::*};
     use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
     static STEP: AtomicUsize = AtomicUsize::new(0);
+    static BLOCKED: AtomicUsize = AtomicUsize::new(0);
     static SHELL: AtomicUsize = AtomicUsize::new(0);
     struct Delay(FileAssetReader);
     impl AssetReader for Delay {
@@ -682,11 +698,11 @@ fn harbor_cover() {
             let gates = ["tiles/1_0_-2.pack", "tiles/1_-2_0.pack", "tiles/4_1_0.pack"];
             for (i, file) in gates.iter().enumerate() {
                 while p.ends_with(file) && STEP.load(Relaxed) <= i {
+                    BLOCKED.store(1, Relaxed);
                     bevy::tasks::futures_lite::future::yield_now().await;
                 }
             }
-            if p.ends_with("28_interior.glb") {
-                SHELL.fetch_add(1, Relaxed);
+            if p.ends_with("archetypes/28_interior/0/0/0.glb") && SHELL.fetch_add(1, Relaxed) != 1 {
                 return Err(Error::NotFound(p.into()));
             }
             self.0.read(p.strip_prefix("next").unwrap_or(p)).await
@@ -727,7 +743,7 @@ fn harbor_cover() {
     };
     // Jump away from a held entry sibling before the first atomic swap.
     move_to(&mut a, dock, Vec3::NEG_Z);
-    until(&mut a, &|a| state(a).stats().is_some_and(|s| s.ready > 0));
+    until(&mut a, &|_| BLOCKED.load(Relaxed) > 0);
     assert!(!ready(&a) && state(&a).shown_tiles().is_empty());
     type Water = MeshMaterial3d<ashfox_bevy_look::AshfoxWaterMaterial>;
     let mut water = a.world_mut().query_filtered::<&Visibility, With<Water>>();
@@ -765,10 +781,25 @@ fn harbor_cover() {
     for (at, reads) in [(near, 1), (dock, 1), (near, 2)] {
         move_to(&mut a, at, Vec3::NEG_X);
         tick(&mut a, 2);
-        until(&mut a, &|a| state(a).stats().unwrap().settled);
-        assert_eq!(state(&a).stats().unwrap().failed > 0, at == near);
+        until(&mut a, &|a| {
+            let s = state(a).stats().unwrap();
+            s.failed > 0 || s.settled
+        });
+        let failed = state(&a).stats().unwrap().failed;
+        assert_eq!(failed, usize::from(at == near && reads == 1));
         assert_eq!(SHELL.load(Relaxed), reads);
     }
+    let index = state(&a).index().unwrap();
+    let parts = index.header.archetypes[28].fragments.as_ref().unwrap();
+    let outside = parts.exterior[0].file.bytes;
+    let inside = parts.interior[0].file.bytes;
+    assert!(state(&a).stats().unwrap().resident_bytes >= outside + inside);
+    let mut bank = RegionalStream::new(index.clone(), budget);
+    assert!(bank.hold(outside) && bank.hold(inside));
+    assert_eq!(bank.stats().resident_bytes, outside + inside);
+    bank.free(outside);
+    bank.free(inside);
+    assert_eq!(bank.stats().resident_bytes, 0);
     let base = state(&a).revision().unwrap().clone();
     a.world_mut().resource_mut::<AshfoxRegionalWorld>().current = "next/current.json".into();
     until(&mut a, &|a| {

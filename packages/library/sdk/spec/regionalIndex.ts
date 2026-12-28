@@ -53,7 +53,11 @@ import {
   wireRequired,
   type WireTable,
 } from './wire.ts';
-import { WORLD_PART_MAX_BYTES, worldDeliveryPartPath } from './worldDelivery.ts';
+import {
+  WORLD_DELIVERY_MAX_FILE_BYTES,
+  WORLD_PART_MAX_BYTES,
+  worldDeliveryPartPath,
+} from './worldDelivery.ts';
 import type { WorldAtmosphereWire } from './lookWire.ts';
 
 export const REGIONAL_INDEX_FORMAT = 'ashfox-regional';
@@ -91,10 +95,14 @@ export const REGIONAL_SECTION_ORDER = [
  * Collision coordinates are local sixteenths. UV rows are row-major repeat transforms.
  */
 export interface RegionalVoxelDirectory {
-  /** Final GLB index intervals retained alongside editable cells, in primitive order. */
-  trim?: { loss: 'detach'; exterior: number; interior?: number };
   packs: { file: RegionalFileRef; ranges: RegionalRange[] }[];
-  bricks: { solid: boolean; at: RegionalPoint; palette: number; grid: number; light: number }[];
+  bricks: {
+    solid: boolean;
+    at: RegionalPoint;
+    palette: number;
+    grid: number;
+    light: number;
+  }[];
   materials: {
     block: string;
     layer: number | null;
@@ -103,7 +111,11 @@ export interface RegionalVoxelDirectory {
     tint?: string;
     emission?: {
       joint: string;
-      source: { color: RegionalPoint; intensity: number; radius: number } | null;
+      source: {
+        color: RegionalPoint;
+        intensity: number;
+        radius: number;
+      } | null;
     };
   }[];
   uv: number[][];
@@ -261,7 +273,10 @@ export interface RegionalLayer extends SurfaceResponse {
   /** Metres of relief where `mr.a` is 1; 0 for a flat layer. */
   readonly reliefDepthM: number;
   /** A ground layer only: what it gives off. */
-  readonly emissive?: { readonly rgb: RegionalPoint; readonly intensity: number };
+  readonly emissive?: {
+    readonly rgb: RegionalPoint;
+    readonly intensity: number;
+  };
 }
 
 /** Complete, independently verified KTX2 files in shader layer order. */
@@ -365,6 +380,7 @@ export type EmitterRange = readonly [number, number, number, number];
 export interface RegionalTarget {
   readonly key: string;
   readonly role: 'exterior' | 'interior';
+  readonly fragment?: string;
   /** Only surfaces whose emission follows this source. */
   readonly faces: readonly EmitterRange[];
   /** Casters omitted from this source's own point shadow, including any declared cage. */
@@ -386,7 +402,10 @@ export interface RegionalLight {
   readonly shadow?: boolean;
   /** The room of an indoor light: a light pool keeps it for a viewer inside. */
   readonly room?: string;
-  readonly enclosure?: { readonly min: RegionalPoint; readonly max: RegionalPoint };
+  readonly enclosure?: {
+    readonly min: RegionalPoint;
+    readonly max: RegionalPoint;
+  };
   /** `night` is a lamp outdoors; the two others burn in the room of `enclosure`. */
   readonly when: 'night' | 'interior' | 'basement';
 }
@@ -674,12 +693,12 @@ export interface StructureRoomRecord {
   }[];
 }
 
-/** What is inside a building besides what its `interior.glb` draws. */
+/** The shared room graph and contents of a building. */
 export interface RegionalInterior {
   /** Grid zero in blocks from the pivot. Add each room coordinate divided by 16 before turning. */
   readonly origin: RegionalPoint;
   readonly rooms: readonly StructureRoomRecord[];
-  /** Whether interior.glb is required. No shell and no props is intentionally empty. */
+  /** Whether interior fragments are required. No shell and no props is intentionally empty. */
   readonly shell: boolean;
   readonly props: readonly RegionalProp[];
 }
@@ -695,9 +714,27 @@ export interface RegionalLeaf {
   readonly motion: 'hinge' | 'slide';
   readonly rest: number;
   readonly role: 'exterior' | 'interior';
+  readonly fragment?: string;
+}
+
+/** Half-open block bounds in the grid frame of interior.origin, including swept motion. */
+export interface RegionalFragment {
+  readonly id: string;
+  readonly min: RegionalPoint;
+  readonly max: RegionalPoint;
+  readonly file: RegionalFileRef;
+  readonly layers: readonly number[];
+  /** Index of the detachable trim table in the voxel directory for editable near geometry. */
+  readonly trim?: number;
+}
+export interface RegionalFragments {
+  readonly exterior: readonly RegionalFragment[];
+  readonly interior: readonly RegionalFragment[];
+  readonly distant: readonly RegionalFragment[];
 }
 
 export interface RegionalArchetype extends RegionalDesign {
+  readonly fragments?: RegionalFragments;
   readonly voxels?: RegionalVoxelDirectory;
   readonly leaves?: readonly RegionalLeaf[];
   readonly targets?: readonly RegionalTarget[];
@@ -707,10 +744,7 @@ export interface RegionalArchetype extends RegionalDesign {
   readonly pivot: readonly [number, number];
   /** Box of `exterior.glb` in blocks from the pivot, Y from the height of a placement. */
   readonly bounds: { readonly min: RegionalPoint; readonly max: RegionalPoint };
-  /**
-   * Always with `exterior.glb`, the one model a runtime draws at any distance, in full detail. A
-   * building may add `interior.glb`, the same kind of model for what shows only from within.
-   */
+  /** Spatial metadata and the files of non-structure models. */
   readonly files: readonly (RegionalFileRef & {
     readonly role: string;
     readonly layers?: readonly number[];
@@ -920,7 +954,10 @@ const LAYER_WIRE: WireTable = {
   emissive: wireOptional('record'),
 };
 
-const EMISSIVE_WIRE: WireTable = { rgb: wireRequired('vec3'), intensity: wireRequired('nonneg') };
+const EMISSIVE_WIRE: WireTable = {
+  rgb: wireRequired('vec3'),
+  intensity: wireRequired('nonneg'),
+};
 
 const ARRAY_WIRE: WireTable = {
   tilePx: wireRequired('count'),
@@ -931,7 +968,10 @@ const ARRAY_WIRE: WireTable = {
   layers: wireRequired('list'),
 };
 
-const DRAW_WIRE: WireTable = { first: wireRequired('index'), count: wireRequired('index') };
+const DRAW_WIRE: WireTable = {
+  first: wireRequired('index'),
+  count: wireRequired('index'),
+};
 
 const END_WIRE: WireTable = { tiles: wireRequired('count') };
 
@@ -1250,8 +1290,10 @@ const emitterMatches = (
   lamp.room === room &&
   at.every((v, i) => Math.abs((lamp.position[i]! - origin[i]!) * 16 - v) <= 0.5);
 
-const checkInterior = ({ id, interior, files, lights = [] }: RegionalArchetype, live: boolean) => {
-  const shells = files.filter((f) => f.role === 'interior.glb');
+const checkInterior = (
+  { id, interior, fragments, lights = [] }: RegionalArchetype,
+  live: boolean,
+) => {
   if (interior !== undefined)
     checked(
       interior,
@@ -1263,8 +1305,8 @@ const checkInterior = ({ id, interior, files, lights = [] }: RegionalArchetype, 
       },
       `${id}.interior`,
     );
-  if (shells.length !== Number(interior?.shell ?? false))
-    fail(`${id} invalid interior.glb binding`);
+  if (Boolean(fragments?.interior.length) !== Boolean(interior?.shell))
+    fail(`${id} invalid interior fragment binding`);
   const rooms = interior?.rooms ?? [];
   const ids = new Map<string, StructureRoomRecord>();
   for (const [i, room] of rooms.entries()) {
@@ -1285,7 +1327,11 @@ const checkInterior = ({ id, interior, files, lights = [] }: RegionalArchetype, 
     for (const emitter of room.emitters) {
       checked(
         emitter,
-        { id: wireRequired('text'), at: wireRequired('vec3'), defaultOn: wireRequired('flag') },
+        {
+          id: wireRequired('text'),
+          at: wireRequired('vec3'),
+          defaultOn: wireRequired('flag'),
+        },
         label,
       );
       const lamp = lamps.get(emitter.id);
@@ -1379,7 +1425,7 @@ const checkRanges = (
       )
         fail(id + ' unordered element ranges');
       previous = range;
-      const ref = [role, mesh, primitive].join('/');
+      const ref = [target.fragment ?? role, mesh, primitive].join('/');
       const bucket = owned.get(ref) ?? [];
       bucket.push([start, start + count, key]);
       owned.set(ref, bucket);
@@ -1387,7 +1433,16 @@ const checkRanges = (
   }
 };
 
-const checkTargets = ({ id, targets = [], files }: RegionalArchetype) => {
+const ownsGeometry = (
+  kind: RegionalArchetype,
+  { role, fragment }: Pick<RegionalTarget, 'role' | 'fragment'>,
+) =>
+  kind.fragments
+    ? kind.fragments[role].some((f) => f.id === fragment)
+    : fragment === undefined && kind.files.some((f) => f.role === role + '.glb');
+
+const checkTargets = (kind: RegionalArchetype) => {
+  const { id, targets = [] } = kind;
   if (!Array.isArray(targets)) fail(id + ' invalid targets');
   const keys = new Set<string>();
   const joints = new Set<string>();
@@ -1398,6 +1453,7 @@ const checkTargets = ({ id, targets = [], files }: RegionalArchetype) => {
       {
         key: wireRequired('text'),
         role: wireRequired('enum', ['exterior', 'interior']),
+        fragment: wireOptional('text'),
         faces: wireRequired('list'),
         exclude: wireRequired('list'),
         joints: wireRequired('list'),
@@ -1405,11 +1461,10 @@ const checkTargets = ({ id, targets = [], files }: RegionalArchetype) => {
       id,
     );
     const { role, key } = target;
-    if (keys.has(key) || !files.some((file) => file.role === role + '.glb'))
-      fail(id + ' invalid target ' + key);
+    if (keys.has(key) || !ownsGeometry(kind, target)) fail(id + ' invalid target ' + key);
     keys.add(key);
     for (const joint of target.joints) {
-      const ref = role + joint;
+      const ref = [target.fragment ?? role, joint].join('/');
       if (!validIndex(joint) || joints.has(ref)) fail(id + ' invalid driven joint');
       joints.add(ref);
     }
@@ -1469,7 +1524,11 @@ const checkMembers = (kind: RegionalArchetype, kinds: readonly RegionalArchetype
     for (const member of lamp.members) {
       checked(
         member,
-        { id: wireRequired('text'), target: wireRequired('index'), prop: wireOptional('index') },
+        {
+          id: wireRequired('text'),
+          target: wireRequired('index'),
+          prop: wireOptional('index'),
+        },
         kind.id,
       );
       const { id } = member;
@@ -1551,7 +1610,8 @@ export const effectiveOpening = (
   return { ...opening, blockers, clearArea, transmits: clearArea > 0 };
 };
 
-const checkLeaves = ({ id, leaves = [], interior, files, batch }: RegionalArchetype) => {
+const checkLeaves = (kind: RegionalArchetype) => {
+  const { id, leaves = [], interior, batch } = kind;
   const ids = new Set<string>();
   if (!Array.isArray(leaves)) fail(id + ' invalid leaves');
   for (const leaf of leaves) {
@@ -1565,6 +1625,7 @@ const checkLeaves = ({ id, leaves = [], interior, files, batch }: RegionalArchet
         cover: wireOptional('list'),
         rest: wireRequired('finite'),
         role: wireRequired('enum', ['exterior', 'interior']),
+        fragment: wireOptional('text'),
       },
       id + '.leaves',
     );
@@ -1573,7 +1634,7 @@ const checkLeaves = ({ id, leaves = [], interior, files, batch }: RegionalArchet
       ids.has(leaf.id) ||
       (leaf.cover && (!leaf.cover.length || !leaf.cover.every(validBox))) ||
       Math.hypot(...leaf.axis) !== 1 ||
-      !files.some((f) => f.role === leaf.role + '.glb')
+      !ownsGeometry(kind, leaf)
     )
       fail(id + ' invalid leaf ' + leaf.id);
     ids.add(leaf.id);
@@ -1591,7 +1652,9 @@ const checkLeaves = ({ id, leaves = [], interior, files, batch }: RegionalArchet
 };
 
 interface TargetDocument {
-  readonly meshes?: readonly { primitives: readonly { indices?: number; mode?: number }[] }[];
+  readonly meshes?: readonly {
+    primitives: readonly { indices?: number; mode?: number }[];
+  }[];
   readonly accessors?: readonly { count: number }[];
   readonly nodes?: readonly {
     mesh?: number;
@@ -1601,7 +1664,10 @@ interface TargetDocument {
   }[];
   readonly skins?: readonly { joints: readonly number[] }[];
   readonly animations?: readonly {
-    channels: readonly { target: { node?: number; path: string }; sampler: number }[];
+    channels: readonly {
+      target: { node?: number; path: string };
+      sampler: number;
+    }[];
     samplers: readonly { input: number; output: number }[];
   }[];
 }
@@ -1657,8 +1723,11 @@ const checkLeafGeometry = (
   kind: Pick<RegionalArchetype, 'id' | 'leaves'>,
   role: RegionalLeaf['role'],
   doc: TargetDocument,
+  fragment?: string,
 ) => {
-  const expected = new Set(kind.leaves?.filter((l) => l.role === role).map((l) => l.id));
+  const expected = new Set(
+    kind.leaves?.filter((l) => l.role === role && l.fragment === fragment).map((l) => l.id),
+  );
   if (expected.size && doc.animations?.length) fail(kind.id + ' clip on placement rig');
   const joints = new Set<number>();
   for (const node of doc.nodes ?? []) {
@@ -1684,10 +1753,11 @@ export const checkRegionalGeometry = (
   kind: Pick<RegionalArchetype, 'id' | 'leaves' | 'targets'>,
   inside: boolean,
   doc: TargetDocument,
+  fragment?: string,
 ) => {
   const role = inside ? 'interior' : 'exterior';
   for (const t of kind.targets ?? []) {
-    if (t.role !== role) continue;
+    if (t.role !== role || t.fragment !== fragment) continue;
     for (const [mesh, primitive, start, count] of [...t.faces, ...t.exclude]) {
       const part = doc.meshes?.[mesh]?.primitives[primitive];
       if (
@@ -1703,7 +1773,87 @@ export const checkRegionalGeometry = (
       if (!drivers?.has(joint) || !animated(doc, joint))
         fail(kind.id + ' invalid emitter joint ' + t.key);
   }
-  checkLeafGeometry(kind, role, doc);
+  checkLeafGeometry(kind, role, doc, fragment);
+};
+
+const checkFragmentFile = (file: RegionalFileRef, id: string) => {
+  checkFile(file, id);
+  const digest = (s: string) => /^sha256:[0-9a-f]{64}$/.test(s);
+  if (
+    !digest(file.sha256) ||
+    !file.bytes ||
+    file.bytes > WORLD_DELIVERY_MAX_FILE_BYTES ||
+    (file.parts && (file.parts.length < 2 || !file.parts.every(digest)))
+  )
+    fail(id + ' invalid fragment file');
+};
+
+const checkFragment = (
+  f: RegionalFragment,
+  role: string,
+  ranges: number | undefined,
+  layers: number,
+) => {
+  checked(
+    f,
+    {
+      id: wireRequired('text'),
+      min: wireRequired('vec3'),
+      max: wireRequired('vec3'),
+      file: wireRequired('record'),
+      layers: wireRequired('list'),
+      trim: wireOptional('index'),
+    },
+    role,
+  );
+  const address = f.id.split('/').slice(1).map(Number);
+  if (
+    address.length !== 3 ||
+    f.id !== [role, ...address].join('/') ||
+    !address.every((n, i) => Number.isInteger(n) && f.min[i]! <= n * 16 && n * 16 < f.max[i]!) ||
+    ![...f.min, ...f.max].every((n) => (n | 0) === n && n % 16 === 0)
+  )
+    fail(f.id + ' invalid fragment bounds');
+  if (
+    new Set(f.layers).size !== f.layers.length ||
+    f.layers.some((i) => !validIndex(i) || i >= layers)
+  )
+    fail(f.id + ' invalid fragment layers');
+  if (ranges === undefined ? f.trim !== undefined : f.trim === undefined || f.trim >= ranges)
+    fail(f.id + ' invalid fragment trim');
+  checkFragmentFile(f.file, f.id);
+};
+
+const checkFragments = (kind: RegionalArchetype, layers: number) => {
+  const { id, fragments, voxels, interior, files } = kind;
+  if (!fragments) {
+    if (voxels || interior) fail(id + ' missing structure fragments');
+    return;
+  }
+  checked(
+    fragments,
+    {
+      exterior: wireRequired('list'),
+      interior: wireRequired('list'),
+      distant: wireRequired('list'),
+    },
+    id,
+  );
+  if (
+    !interior ||
+    files.some((f) => f.role !== 'spatial.json') ||
+    !fragments.exterior.length ||
+    fragments.distant.length !== 1
+  )
+    fail(id + ' invalid structure geometry');
+  const ids = new Set<string>();
+  const ranges = voxels?.packs.reduce((n, p) => n + p.ranges.length, 0);
+  for (const role of ['exterior', 'interior', 'distant'] as const)
+    for (const f of fragments[role]) {
+      checkFragment(f, role, role === 'distant' ? undefined : ranges, layers);
+      if (ids.has(f.id)) fail(id + ' duplicate fragment ' + f.id);
+      ids.add(f.id);
+    }
 };
 
 // Stored headers keep the authored opening rules. A live replacement may
@@ -1714,6 +1864,7 @@ export function checkRegionalDesign(
   live: boolean,
 ) {
   if (archetype.voxels) checkBrickPacks(archetype.voxels);
+  checkFragments(archetype, header.arrays.archetype?.layers.length ?? 0);
   if (archetype.batch) checkBatch(archetype.batch, header.propPages ?? []);
   for (const file of archetype.files) checkFile(file, archetype.id, false);
   checkInterior(archetype, live);
@@ -1952,11 +2103,14 @@ const modelFiles = (
   add: (file?: RegionalFileRef) => void,
   layer: (array: RegionalTextureArray | RegionalPropPage, index: number) => void,
   model: RegionalArchetype,
-  shell: boolean,
+  selected: readonly RegionalFragment[],
   prop: boolean,
 ) => {
+  for (const { file, layers } of selected) {
+    add(file);
+    for (const index of layers) layer(arrays.archetype ?? fail('missing archetype array'), index);
+  }
   for (const ref of model.files) {
-    if (!shell && ref.role.startsWith('interior')) continue;
     add(ref);
     for (const index of ref.layers ?? [])
       layer(arrays.archetype ?? fail('missing archetype array'), index);
@@ -1978,7 +2132,7 @@ export const regionalDependencyFiles = (
   tiles: Iterable<RegionalTileRecord>,
   archetypes: ReadonlyMap<number, RegionalArchetype>,
   props: ReadonlyMap<number, RegionalPropPage>,
-  inside: ReadonlySet<number>,
+  selected: ReadonlyMap<number, readonly RegionalFragment[]>,
   furniture: Iterable<RegionalArchetype>,
 ) => {
   props.forEach(checkPage);
@@ -1998,8 +2152,8 @@ export const regionalDependencyFiles = (
   for (const tile of tiles)
     for (const index of tile.terrainLayers ?? []) layer(arrays.terrain, index);
   for (const [id, model] of archetypes)
-    modelFiles(arrays, props, add, layer, model, inside.has(id), false);
-  for (const model of furniture) modelFiles(arrays, props, add, layer, model, false, true);
+    modelFiles(arrays, props, add, layer, model, selected.get(id) ?? [], false);
+  for (const model of furniture) modelFiles(arrays, props, add, layer, model, [], true);
   return refs;
 };
 
@@ -2017,7 +2171,10 @@ export const regionalHeaderFiles = ({
       ...mr.files,
       ...normal.files,
     ]),
-    ...archetypes.flatMap(({ files, maps = [], voxels }) => [
+    ...archetypes.flatMap(({ files, maps = [], voxels, fragments }) => [
+      ...(fragments
+        ? [...fragments.exterior, ...fragments.interior, ...fragments.distant].map((f) => f.file)
+        : []),
       ...(voxels?.packs.map((p) => p.file) ?? []),
       ...files,
       ...maps.flatMap((map) => Object.values(map) as RegionalFileRef[]),

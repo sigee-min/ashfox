@@ -1,3 +1,4 @@
+import { STRUCTURE_COORDINATE_LIMIT } from './bounds';
 import type { RegisteredSchema } from '@ashfox/internal-contracts';
 import { assetQuery } from '../program/syntax/tagQuery';
 import {
@@ -24,7 +25,7 @@ const optFlag = (doc: string) => opt(T_BOOL, doc);
 const choice = <const T extends readonly string[]>(values: T, doc: string) => opt(enm(values), doc);
 const mechanism = <const T extends readonly string[]>(values: T, doc: string) =>
   req(enm(values), doc);
-const distance = (doc: string, max = 96) => req(num(0, max), doc);
+const distance = (doc: string, max = STRUCTURE_COORDINATE_LIMIT) => req(num(0, max), doc);
 const tile = (doc: string) => req(T_TAG, doc);
 const selection = {
   query: req(rec('asset_query'), 'Furniture selector.'),
@@ -89,7 +90,11 @@ export const roomSchemas = {
       layer: choice(['opaque', 'emissive', 'translucent', 'cutout'], 'Render pass.'),
       every: def(T_VEC2, [0, 0] as const, 'Repeat period along u and v; 0 places once.'),
       start: def(T_VEC2, [0, 0] as const, 'First repeat position along u and v.'),
-      rise: def(num(-96, 96), 0, 'Stepped climb across v; negative climbs from the far end.'),
+      rise: def(
+        num(-STRUCTURE_COORDINATE_LIMIT, STRUCTURE_COORDINATE_LIMIT),
+        0,
+        'Stepped climb across v; negative climbs from the far end.',
+      ),
       variant: opt({ ...num(0, 7), integer: true }, 'Cell variant that draws this box; all.'),
       min: def(T_VEC3, [0, 0, 0] as const, 'Smallest frame length, height and width.'),
       role: choice(PROFILE_ROLES, 'Collision and clearance role.'),

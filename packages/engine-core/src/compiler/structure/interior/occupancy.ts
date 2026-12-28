@@ -1,3 +1,4 @@
+import { STRUCTURE_COORDINATE_LIMIT } from '../../../project/structure/bounds';
 import {
   type CellSpan,
   type InteriorBounds,
@@ -17,11 +18,7 @@ import {
   propFootprintCoords,
   snapRotateFacing,
 } from './propFootprint';
-import {
-  MAX_STRUCTURE_DIM,
-  type CardinalFacing,
-  type IntVec3,
-} from '../../../project/structure/contract';
+import { type CardinalFacing, type IntVec3 } from '../../../project/structure/contract';
 import type { InteriorVolumeAst } from '../../../project/structure/interiorDef';
 import {
   type ClearanceBox,
@@ -68,7 +65,7 @@ export const resolvePartitionSpan = (
   if (spec.at_pos < minF || spec.at_pos > maxF) return null;
   const lo = Math.max(minU, spec.span_from);
   const hi = Math.min(maxU, spec.span_to);
-  return lo > hi || hi - lo + 1 > MAX_STRUCTURE_DIM ? null : [lo, hi];
+  return lo > hi || hi - lo + 1 > STRUCTURE_COORDINATE_LIMIT ? null : [lo, hi];
 };
 
 export const resolveLocalPartition = (

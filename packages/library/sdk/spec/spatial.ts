@@ -316,11 +316,19 @@ function* faces(vertices: readonly Vertex[], cast: Cast) {
 type Probe =
   | { readonly kind: 'point' }
   | { readonly kind: 'box'; readonly half: SpatialPoint }
-  | { readonly kind: 'capsule'; readonly axis: SpatialPoint; readonly radius: number };
+  | {
+      readonly kind: 'capsule';
+      readonly axis: SpatialPoint;
+      readonly radius: number;
+    };
 type Path =
   | { readonly kind: 'overlap' }
   | { readonly kind: 'ground'; readonly travel: number }
-  | { readonly kind: 'cast'; readonly travel: number; readonly direction: SpatialPoint };
+  | {
+      readonly kind: 'cast';
+      readonly travel: number;
+      readonly direction: SpatialPoint;
+    };
 export interface SpatialQuery {
   readonly origin: SpatialPoint;
   readonly probe: Probe;
@@ -487,7 +495,10 @@ export function spatialPlacement(
       pivot: [x, z],
       interior,
     } = archetypes[index]!;
-    const root = { ...anchor, pos: apply(anchor, scale3([-x, 0, -z], blockMeters)) };
+    const root = {
+      ...anchor,
+      pos: apply(anchor, scale3([-x, 0, -z], blockMeters)),
+    };
     result.push({ id, root, body, anchor, interior, archetype: index });
     return true;
   }
@@ -662,9 +673,41 @@ export function querySpatial(snapshot: SpatialSnapshot, query: SpatialQuery): Sp
   return { revision, status, hits: hits.slice(0, query.limit) };
 }
 
-/** Build a leaf from its range and the existing placement ranges in the 3x3
- * compiler neighbourhood. Missing ranges fail closed. Pass [] for known empty lists.
- * Resolve all placement references from the same generation. */
+/** Owners can stand several tiles away from the outer edge of a turned building. */
+export function* spatialOwners(
+  tile: { x: number; z: number },
+  header: Pick<RegionalHeader, 'tileBlocks' | 'archetypes' | 'bounds'>,
+) {
+  const { tileBlocks, bounds, archetypes } = header;
+  let reach = 1;
+  for (const a of archetypes) {
+    if (!a.fragments) continue;
+    const origin = a.interior!.origin;
+    for (const group of [a.fragments.exterior, a.fragments.interior])
+      for (const f of group)
+        for (const axis of [0, 2] as const)
+          reach = Math.max(
+            reach,
+            Math.ceil(
+              Math.max(Math.abs(origin[axis] + f.min[axis]), Math.abs(origin[axis] + f.max[axis])) /
+                tileBlocks,
+            ),
+          );
+  }
+  for (
+    let z = Math.max(bounds.minTz, tile.z - reach);
+    z <= Math.min(bounds.maxTz - 1, tile.z + reach);
+    z++
+  )
+    for (
+      let x = Math.max(bounds.minTx, tile.x - reach);
+      x <= Math.min(bounds.maxTx - 1, tile.x + reach);
+      x++
+    )
+      yield { level: 0, x, z };
+}
+
+/** Resolve every placement reference from the same generation. */
 export function spatialLeaf(
   revision: RegionalRevision,
   tile: { readonly x: number; readonly z: number },
@@ -682,19 +725,21 @@ export function spatialLeaf(
   )
     return;
   const span = tileBlocks * blockMeters;
-  const id = regionalChunkKey(revision.world, { level: 0, x: tile.x, z: tile.z });
+  const id = regionalChunkKey(revision.world, {
+    level: 0,
+    x: tile.x,
+    z: tile.z,
+  });
   const instances: SpatialInstance[] = [
     { id, body: terrain, root: yaw([tile.x * span, 0, tile.z * span], 0) },
   ];
-  for (let z = Math.max(bounds.minTz, tile.z - 1); z < Math.min(bounds.maxTz, tile.z + 2); z++) {
-    for (let x = Math.max(bounds.minTx, tile.x - 1); x < Math.min(bounds.maxTx, tile.x + 2); x++) {
-      const owned = placements(regionalChunkKey(revision.world, { level: 0, x, z }));
-      if (!owned) return;
-      for (const p of owned) {
-        const placed = spatialPlacement(p, archetypes, bodyOf, blockMeters);
-        if (!placed) return;
-        instances.push(...placed);
-      }
+  for (const owner of spatialOwners(tile, header)) {
+    const owned = placements(regionalChunkKey(revision.world, owner));
+    if (!owned) return;
+    for (const p of owned) {
+      const placed = spatialPlacement(p, archetypes, bodyOf, blockMeters);
+      if (!placed) return;
+      instances.push(...placed);
     }
   }
   return instances;

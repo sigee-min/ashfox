@@ -126,7 +126,7 @@ const customBoxes = (grid: StructureGrid, models: Readonly<Record<string, Compil
   const cache = new Map<string, Box16[]>();
   const [width, , depth] = grid.size;
   return (x: number, y: number, z: number) => {
-    const alias = grid.customTags[(y * depth + z) * width + x];
+    const alias = grid.customTags.get((y * depth + z) * width + x) ?? null;
     if (!alias) return;
     const yaw = northForwardInstanceYaw(grid.states[voxelAt(grid, x, y, z)]!.facing ?? 'north');
     const key = alias + '/' + yaw;

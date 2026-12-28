@@ -1,3 +1,8 @@
+import {
+  solidColumns,
+  cellIndices,
+  type BrickField,
+} from '../../../../../compiler/structure/bricks';
 /**
  * What stands over the ground of a column: spans from bottom to top that do not overlap, with free
  * air between them. A parent mesh does not draw what stands, but its light is sampled around it.
@@ -50,15 +55,14 @@ interface Grid {
   readonly size: readonly [number, number, number];
   /** Layers below it are under the ground. */
   readonly ground: number;
-  readonly voxels: ArrayLike<number>;
+  readonly voxels: BrickField;
 }
 
 /** By layer and line along one axis, the first and the last filled cell. */
 const reachOf = ({ size: [width, height, depth], voxels }: Grid) => {
   const rows = Array.from({ length: height * depth }, () => [width, -1] as [number, number]);
   const lanes = Array.from({ length: height * width }, () => [depth, -1] as [number, number]);
-  for (let index = 0; index < voxels.length; index++) {
-    if (voxels[index]! <= 0) continue;
+  for (const index of cellIndices(voxels, 1)) {
     const [x, z] = [index % width, Math.floor(index / width) % depth];
     const y = Math.floor(index / (width * depth));
     for (const [range, at] of [
@@ -84,7 +88,8 @@ export const gridStacks = (
   original?: readonly Stack[],
   changes?: ReadonlyMap<number, number>,
 ): Stack[] => {
-  const [width, height, depth] = grid.size;
+  const [width, , depth] = grid.size;
+  const columns = solidColumns(grid.voxels);
   // Enclosure can change anywhere along a patched row or lane, never beyond it.
   const rows = new Set<number>(),
     lanes = new Set<number>();
@@ -98,13 +103,16 @@ export const gridStacks = (
     const [x, z] = [column % width, Math.floor(column / width)];
     if (original && !rows.has(z) && !lanes.has(x)) return original[column]!;
     const found: Span[] = [];
-    for (let y = height - 1; y >= grid.ground; y -= 1) {
+    const runs = columns.get(column) ?? [];
+    for (let k = runs.length - 1; k >= 0; k--) {
+      const run = runs[k]!;
+      if (run.high <= grid.ground) break;
+      const floor = Math.max(grid.ground, runs[k - 1]?.high ?? 0);
+      let low = Math.max(run.low, grid.ground);
+      while (low > floor && inside(x, low - 1, z)) low--;
       const last = found[found.length - 1];
-      const joins = last !== undefined && last.low === y + 1;
-      const filled = grid.voxels[(y * depth + z) * width + x]! > 0;
-      if (!filled && !(joins && inside(x, y, z))) continue;
-      if (joins) found[found.length - 1] = { ...last, low: y };
-      else found.push({ low: y, high: y + 1, share: FULL });
+      if (last && last.low === run.high) found[found.length - 1] = { ...last, low };
+      else found.push({ low, high: run.high, share: FULL });
     }
     return found.reverse();
   });

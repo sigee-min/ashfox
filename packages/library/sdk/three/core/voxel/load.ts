@@ -1,17 +1,22 @@
 import * as THREE from 'three';
-import { sdkModuleBaseUrl } from '../adapter';
+import { threeAdapter, sdkModuleBaseUrl } from '../adapter';
 import { checkVoxel } from '../../../spec/regionalVoxels';
 import {
   regionalTileKey,
   type RegionalTileRecord,
   type RegionalLight,
+  type RegionalPlacement,
+  type RegionalFragment,
 } from '../../../spec/regionalIndex';
 import {
   readRegionalInputs,
+  regionalGridOrigin,
   regionalVoxelBytes,
   regionalPlacements,
   type RegionalSource,
 } from '../regionalSource';
+import type { createRegionalModels, RegionalFragmentCover } from '../regionalDraw';
+import type { ThreeGltf } from '../adapter';
 import type { regionalGeometry } from '../regionalGeometry';
 import type { RegionalSpatial } from '../spatial/regional';
 import { VoxelContacts } from './contacts';
@@ -21,11 +26,23 @@ import type { VoxelMount } from './arena';
 
 type VoxelReader = ReturnType<typeof regionalGeometry>;
 
-async function voxelResidents(source: RegionalSource, reader: VoxelReader, signal: AbortSignal) {
+function voxelFrameId(source: RegionalSource, placement: RegionalPlacement, view: DataView) {
+  const design = source.index.header.archetypes[placement.archetype]!;
+  checkVoxel(design.voxels && view.byteLength === 21 && placement.turn < 4);
+  const [x, y, z] = regionalGridOrigin(design, placement);
+  checkVoxel(
+    view.getInt32(8, true) === x &&
+      view.getInt32(12, true) === 2 * y &&
+      view.getInt32(16, true) === z &&
+      view.getUint8(20) === (4 - placement.turn) % 4,
+  );
+  return view.getBigUint64(0, true);
+}
+async function voxelResidents(source: RegionalSource, signal: AbortSignal) {
   const { header, tiles } = source.index;
   const { arrays, tileBlocks: side } = header;
   const residents: Parameters<VoxelReader['openVoxels']>[3][number][] = [];
-  const models = new Map<number, DataView[]>(),
+  const models = new Map<number, { view: DataView; placement: RegionalPlacement }[]>(),
     names = new Map<bigint, string>();
   const sources = new Map<bigint, { id: string; lights: readonly RegionalLight[] }>();
   const leaves = [...tiles.values()]
@@ -41,10 +58,16 @@ async function voxelResidents(source: RegionalSource, reader: VoxelReader, signa
       };
       residents.push(leaf);
       const rows = directory.placements!;
-      return { tile, leaf, directory, rows, ids: new Set(rows.map((r) => r.transform)) };
+      return {
+        tile,
+        leaf,
+        directory,
+        rows,
+        ids: new Set(rows.map((r) => r.transform)),
+      };
     });
   await readRegionalInputs(
-    leaves.filter(({ rows }) => rows.length),
+    leaves.filter(({ tile, rows }) => rows.length || tile.placements),
     signal,
     ({ directory, ids, tile }) =>
       regionalVoxelBytes(directory, ids) + (tile.sections.placements?.length ?? 0),
@@ -55,85 +78,81 @@ async function voxelResidents(source: RegionalSource, reader: VoxelReader, signa
       ]),
     ({ leaf, rows }, [data, owned]) => {
       leaf.transforms = data;
+      leaf.placed = owned;
       for (const { id, transform } of rows) {
-        const { archetype } = owned.find((p) => p.id === id)!;
+        const placement = owned.find((p) => p.id === id)!;
+        const { archetype } = placement;
         const view = data[transform]!;
-        const key = view.getBigUint64(0, true);
+        const key = voxelFrameId(source, placement, view);
+        checkVoxel(key !== 0n && !names.has(key));
         names.set(key, id);
         const { lights } = header.archetypes[archetype]!;
         if (lights) sources.set(key, { id, lights });
         const list = models.get(archetype) ?? [];
-        list.push(view);
+        list.push({ view, placement });
         models.set(archetype, list);
       }
     },
   );
-  const { wall, pane } = await linkVoxelModels(models, source, reader, signal, residents);
-  return { residents, wall, pane, names, sources };
+  for (const [id, rows] of models) {
+    const directory = header.archetypes[id]!.voxels!;
+    residents.push({
+      directory,
+      placements: rows.map((r) => r.view),
+      placed: rows.map((r) => r.placement),
+      layers: arrays.archetype!.layers.length,
+      fetch: (ids, scope) => source.voxelRanges(directory, ids, scope),
+      model: id,
+    });
+  }
+  return { residents, names, sources };
 }
 
-async function linkVoxelModels(
-  models: Map<number, DataView[]>,
-  source: RegionalSource,
-  reader: VoxelReader,
-  signal: AbortSignal,
-  residents: Parameters<VoxelReader['openVoxels']>[3][number][],
-) {
-  const { header } = source.index;
-  const { arrays } = header;
-  let wall: THREE.Material | undefined, pane: THREE.Material | undefined;
-  const inputs = [...models].flatMap(([id, placements]) => {
-    const { files, voxels } = header.archetypes[id]!;
-    const exterior = files.find((f) => f.role === 'exterior.glb')!;
-    const interior = files.find((f) => f.role === 'interior.glb');
-    const resident: (typeof residents)[number] = {
-      placements,
-      layers: arrays.archetype!.layers.length,
-      directory: voxels!,
-      fetch: (ids, scope) => source.voxelRanges(voxels!, ids, scope),
-      model: id,
-    };
-    residents.push(resident);
-    return (interior ? [exterior, interior] : [exterior]).map((file) => ({ file, resident }));
-  });
+type FragmentModels = ReturnType<typeof createRegionalModels>;
+async function voxelFragments(cover: VoxelCover, models: FragmentModels, scope: AbortSignal) {
+  const placements = new Map<number, readonly RegionalPlacement[]>();
+  const geometry = new Map<RegionalFragment, ThreeGltf>();
+
+  const entries = [...cover.fragments];
+  const designs = new Set(entries.map(([, rows]) => rows[0]!.archetype));
+  await Promise.all(
+    [...designs].map(async (key) => {
+      await models.load(key, scope);
+      if (!models.models.has(key))
+        throw models.errors.get(key) ?? new Error('Missing distant geometry');
+    }),
+  );
   await readRegionalInputs(
-    inputs,
-    signal,
-    ({ file }) => file.bytes,
-    ({ file }, scope) => source.file(file, scope),
-    async ({ resident }, bytes) => {
-      const { gltf, meshes } = await reader.read(bytes, signal);
-      for (const mesh of meshes) {
-        const m = mesh.material as THREE.Material;
-        if (m.userData.ashfoxArray === 'archetype') wall ??= m;
-        if (m.userData.ashfoxPane) pane ??= m;
-      }
-      if (resident.models) resident.models.interior = gltf;
-      else resident.models = { exterior: gltf };
+    entries,
+    scope,
+    ([f]) => f.file.bytes,
+    ([f, rows]) => models.fragment(rows[0]!.archetype, f, scope),
+    ([f, rows], key) => {
+      placements.set(key, rows);
+      const gltf = models.models.get(key)?.gltf;
+      if (!gltf) return;
+      geometry.set(f, gltf);
     },
   );
-  return { wall, pane };
+  return { geometry, placements };
 }
 
-function voxelMaterials(wall?: THREE.Material, pane?: THREE.Material) {
-  const terrain = new THREE.MeshStandardMaterial();
-  terrain.userData.ashfoxArray = 'terrain';
-  return (ground: boolean, glass: boolean) => {
-    const template = glass ? pane : ground ? terrain : wall;
-    if (!template)
-      throw new Error(glass ? 'Missing voxel pane material' : 'Missing voxel wall material');
-    const m = template.clone();
-    // An overhang must write its entry depth at the wall contact.
-    if (!glass) m.shadowSide = THREE.DoubleSide;
-    // A page surface is shared across archetypes. The template label
-    // belongs to the first decoded building, not the voxel program.
-    m.name = glass ? 'voxel_pane' : ground ? 'voxel_ground' : 'voxel_wall';
-    m.vertexColors = false;
-    return m;
-  };
+function voxelMaterial(ground: boolean, glass: boolean) {
+  const material = glass
+    ? threeAdapter().materialHooks.voxelPane()
+    : new THREE.MeshStandardMaterial(ground ? {} : { metalness: 1, emissive: 0xffffff });
+  if (!glass) {
+    material.shadowSide = THREE.DoubleSide;
+    material.userData.ashfoxArray = ground ? 'terrain' : 'archetype';
+  }
+  material.name = glass ? 'voxel_pane' : ground ? 'voxel_ground' : 'voxel_wall';
+  return material;
 }
 
-type VoxelView = Awaited<ReturnType<VoxelReader['openVoxels']>>;
+type VoxelView = Awaited<ReturnType<VoxelReader['openVoxels']>> & {
+  release(): void;
+  publish(): void;
+};
 function stageVoxelCover(
   linked: VoxelView,
   open: (
@@ -205,14 +224,14 @@ function stageVoxelCover(
       .then((next) => {
         fence = valid() ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
         if (!fence) {
-          next.runtime.dispose();
+          next.release();
           return;
         }
         gl.flush();
         published = true;
-        linked.runtime.dispose();
+        linked.release();
         Object.assign(linked, next);
-        linked.arena.publish();
+        linked.publish();
         operations.reindex();
         active = cover;
       })
@@ -278,6 +297,8 @@ async function loadRegionalVoxels(
   prepare: VoxelMount['prepare'],
   sight: () => VoxelSight,
   initial: () => Set<string>,
+  models: FragmentModels,
+  publish: (cover: RegionalFragmentCover) => void,
 ) {
   const spawn = sight();
   const file = 'ashfox-voxel.wasm';
@@ -287,7 +308,7 @@ async function loadRegionalVoxels(
   const response = await fetchFn(voxelModuleUrl, { signal });
   if (!response.ok) throw new Error('Cannot load ' + voxelModuleUrl + ' (' + response.status + ')');
   const module = await response.arrayBuffer();
-  const { residents, wall, pane, names, sources } = await voxelResidents(source, reader, signal);
+  const { residents, names, sources } = await voxelResidents(source, signal);
   const { world, baseDigest: digest, generation } = spatial.revision;
   const { blockMeters: meters, tileBlocks } = source.index.header;
   const current = () =>
@@ -298,42 +319,64 @@ async function loadRegionalVoxels(
   buildings.visible = false;
   root.add(buildings);
   const { groups, terrain, shown } = voxelTerrainGroups(root, tileBlocks);
-  const select = (keys: Set<string>) => voxelCover(residents, keys, sight());
-  const active = voxelCover(residents, initial(), spawn);
-  const open = (
+  const select = (keys: Set<string>) => voxelCover(residents, keys, sight(), source.index.header);
+  const active = voxelCover(residents, initial(), spawn, source.index.header);
+  const open = async (
     cover: VoxelCover,
     valid: () => boolean,
     scope: AbortSignal,
     previous?: Awaited<ReturnType<VoxelReader['openVoxels']>>['runtime'],
-  ) =>
-    reader.openVoxels(
-      module,
-      { world, digest, generation, pages: 32, quads: 4096, edits: 4096, steps: 65536 },
-      {
-        root: buildings,
-        sources,
-        layers,
-        prepare,
-        renderer,
-        meters,
-        current: valid,
-        terrain,
-        material: voxelMaterials(wall, pane),
-        anchor(id, index) {
-          const key = JSON.stringify([names.get(id)!, index]);
-          return (shown) => {
-            if (shown) hidden.delete(key);
-            else hidden.add(key);
-          };
+  ): Promise<VoxelView> => {
+    const owner = new AbortController();
+    const pin = AbortSignal.any([scope, owner.signal]);
+    try {
+      const { geometry, placements } = await voxelFragments(cover, models, pin);
+      const opened = await reader.openVoxels(
+        module,
+        {
+          world,
+          digest,
+          generation,
+          pages: 32,
+          quads: 4096,
+          edits: 4096,
+          steps: 65536,
         },
-      },
-      residents,
-      cover,
-      scope,
-      previous,
-    );
+        {
+          root: buildings,
+          sources,
+          layers,
+          prepare,
+          renderer,
+          meters,
+          current: valid,
+          terrain,
+          material: voxelMaterial,
+        },
+        residents,
+        cover,
+        geometry,
+        pin,
+        previous,
+      );
+      return {
+        ...opened,
+        release() {
+          opened.runtime.dispose();
+          owner.abort();
+        },
+        publish() {
+          opened.arena.publish();
+          publish(placements);
+        },
+      };
+    } catch (e) {
+      owner.abort();
+      throw e;
+    }
+  };
   const linked = await open(active, current, signal);
-  linked.arena.publish();
+  linked.publish();
   const contacts = new VoxelContacts(
     linked,
     names,

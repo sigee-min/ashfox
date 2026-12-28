@@ -1,3 +1,4 @@
+import { solidColumns } from '../../structure/bricks';
 /**
  * The room a prop or actor takes, measured from its source: the footprint is what stands on the
  * ground, the crown is what reaches beyond it higher up. A source is placed with the base of its
@@ -48,21 +49,21 @@ const span = (points: readonly Point[], axis: 0 | 1 | 2) => {
   return { low, high, size: Math.max(1, Math.ceil(high - low - 1e-6)) };
 };
 
-/** Every filled cell, by two opposite corners of its floor and two of its ceiling. */
+/** Each contiguous column run has the same extrema and lowest contact as its cells. */
 const gridSolids = (grid: StructureShapeGrid): Point[][] => {
-  const [sizeX, sizeY, sizeZ] = grid.size;
+  const [w] = grid.size,
+    origin = grid.originY ?? 0;
   const solids: Point[][] = [];
-  for (let index = 0; index < sizeX * sizeY * sizeZ; index += 1) {
-    if (grid.voxels[index]! <= 0) continue;
-    const x = index % sizeX;
-    const z = Math.floor(index / sizeX) % sizeZ;
-    const y = Math.floor(index / (sizeX * sizeZ)) + (grid.originY ?? 0);
-    solids.push([
-      [x, y, z],
-      [x + 1, y, z + 1],
-      [x, y + 1, z],
-      [x + 1, y + 1, z + 1],
-    ]);
+  for (const [col, runs] of solidColumns(grid.voxels)) {
+    const x = col % w,
+      z = Math.floor(col / w);
+    for (const { low, high } of runs)
+      solids.push([
+        [x, low + origin, z],
+        [x + 1, low + origin, z + 1],
+        [x, high + origin, z],
+        [x + 1, high + origin, z + 1],
+      ]);
   }
   return solids;
 };

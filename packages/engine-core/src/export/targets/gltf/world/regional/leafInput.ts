@@ -23,8 +23,7 @@ export interface TileSlice {
   readonly columns: Columns;
   readonly placements: readonly Placement[];
   readonly decorations: readonly Decoration[];
-  /** Ids of neighbours' structures and props that reach into this tile. */
-  readonly references: readonly string[];
+  readonly owned: readonly string[];
   /** A tile beyond the bounds, which carries its mesh only. */
   readonly bare?: boolean;
 }
@@ -152,8 +151,12 @@ export const sliceOf = (tile: RegionalTile, context: RegionalContext): TileSlice
   build(columns, tile, context);
   return {
     columns,
+    owned: [...tile.structures, ...tile.objects].map((item) => item.id),
     placements: [
       ...tile.structures.map(structurePlacement),
+      ...tile.references.map((item) =>
+        'lot' in item ? structurePlacement(item) : objectPlacement(item, context),
+      ),
       ...tile.objects.map((object) => objectPlacement(object, context)),
     ],
     decorations: tile.decorations.map(({ source, cells, turns }) => ({
@@ -161,7 +164,6 @@ export const sliceOf = (tile: RegionalTile, context: RegionalContext): TileSlice
       cells,
       turns,
     })),
-    references: tile.references,
   };
 };
 
@@ -194,7 +196,6 @@ export const cutLeaf = (
   [tx, tz]: readonly [number, number],
   read: (tx: number, tz: number) => TileSlice,
   context: RegionalContext,
-  flights: ReadonlySet<string>,
 ): LeafInput<PackedColumns> => {
   const centre = read(tx, tz);
   const side = centre.columns.side;
@@ -209,6 +210,7 @@ export const cutLeaf = (
     const slice = at === 4 ? centre : read(tx + dx, tz + dz);
     paste(columns, slice, dx, dz);
     for (const placement of slice.placements) {
+      if (known.has(placement.id)) continue;
       known.add(placement.id);
       const near =
         placement.maxX >= originX - LEAF_PAD &&
@@ -218,14 +220,12 @@ export const cutLeaf = (
       if (near) placements.push(placement);
     }
   }
-  const missing = centre.references.find((id) => !known.has(id) && !flights.has(id));
-  if (missing) throw new Error(`"${missing}" reaches into a tile from beyond its neighbours.`);
   return {
     tx,
     tz,
     columns: packColumns(columns, context.floorTick),
     placements: placements.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
-    owned: centre.placements.map((placement) => placement.id),
+    owned: centre.owned,
     decorations: centre.decorations,
     bare: centre.bare,
   };

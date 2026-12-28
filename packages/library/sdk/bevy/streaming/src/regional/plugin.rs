@@ -219,6 +219,8 @@ impl AshfoxRegionalState {
     pub fn stats(&self) -> Option<RegionalStreamStats> {
         self.open.as_ref().map(|o| {
             let mut stats = o.stream.stats();
+            // A frame waiting for voxel pages has no tile step to upload.
+            stats.uploads = o.step.upload.len();
             let (dependencies, staging, held) = o.source.usage();
             stats.dependencies = dependencies;
             stats.staging_bytes += staging;
@@ -228,6 +230,11 @@ impl AshfoxRegionalState {
                 .as_ref()
                 .and_then(|p| p.live.try_read().ok())
                 .map_or(0, |p| p.borrow_world().resident());
+            if let Some((_, why)) = &o.rejected {
+                stats.failed += 1;
+                stats.last_error = Some(why.clone());
+                stats.ready_for_view = false;
+            }
             if o.loading.is_some() || o.incoming.is_some() {
                 stats.loading += 1;
                 stats.settled = false;

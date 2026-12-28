@@ -10,7 +10,7 @@ import { createWorldGate } from '../../../asset-build/src/bundle/regional/gate';
 import { readAsubSubData } from '../../../library/sdk/spec/worldWire';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
 import * as regional from '../../src/compiler/world/regional';
-import { normalizeTerrain } from '../../src/compiler/world/regions';
+import { buildCatchmentSummary, normalizeTerrain } from '../../src/compiler/world/regions';
 import { sampleBaseTicks } from '../../src/compiler/world/regions/catchment';
 import { encodeGlbContainer, parseGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import { checkRegionalGround } from '../../src/export/targets/gltf/world/regional/check';
@@ -19,7 +19,15 @@ import { exteriorOf } from '../../src/export/targets/gltf/world/regional/exterio
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { decodePrimitive, parseGlb, readAccessor } from '../support/glb';
 import { registerTest } from '../support/pending';
-import { BANDED, cube, poolOf, NEAR, deliveryWorld, ready } from '../support/regionaldelivery';
+import {
+  BANDED,
+  cube,
+  poolOf,
+  NEAR,
+  deliveryWorld,
+  placementsOf,
+  ready,
+} from '../support/regionaldelivery';
 
 /** Each hard limit of a finished regional world refuses bytes that pass it by (#3720). */
 type Edit = (bytes: Buffer) => Uint8Array;
@@ -64,7 +72,12 @@ const tamper = (directory: string, path: string, section: string, edit: Edit): v
     Object.assign(record.pack, named(next));
   } else {
     next = Buffer.from(edit(next));
-    const files = record.archetypes.flatMap((a: spec.RegionalArchetype) => a.files);
+    const files = record.archetypes.flatMap((a: spec.RegionalArchetype) => [
+      ...a.files,
+      ...Object.values(a.fragments ?? {})
+        .flat()
+        .map((f) => f.file),
+    ]);
     for (const file of files) if (file.path === path) Object.assign(file, named(next));
   }
   lines[at] = JSON.stringify(record);
@@ -75,12 +88,26 @@ const tamper = (directory: string, path: string, section: string, edit: Edit): v
 const limits = async (published: string, root: string): Promise<void> => {
   const read = readFileSync(join(published, spec.REGIONAL_INDEX_FILE), 'utf8');
   const { header, tiles } = spec.readRegionalIndex(read);
-  const fileOf = (kind: string, role: string) =>
-    header.archetypes.find(({ id }) => id === kind)!.files.find((file) => file.role === role)!.path;
-  const model = fileOf('kit.post', 'exterior.glb');
+  const fileOf = (kind: string, role: keyof spec.RegionalFragments) =>
+    header.archetypes.find(({ id }) => id === kind)!.fragments![role][0]!.file.path;
+  const model = fileOf('kit.post', 'distant');
   const tile = 'tiles/0_0_0.pack';
   const placed = 'tiles/0_-2_-1.pack';
   const { mesh, height, nav, sub } = tiles.get(spec.regionalTileKey(0, 0, 0))!.sections;
+  const home = tiles.get(spec.regionalTileKey(0, -2, -1))!;
+  const entry = placementsOf(published, home).find((p) => p.id.startsWith('lot:'))!;
+  const side = header.tileBlocks;
+  const cell = Math.floor(entry.x - home.x * side) + side * Math.floor(entry.z - home.z * side);
+  const data = readFileSync(join(published, placed));
+  const section = (key: string) => {
+    const { offset, length } = home.sections[key]!;
+    return data.subarray(offset, offset + length);
+  };
+  assert.equal(section('nav')[cell >> 3]! & (1 << (cell % 8)), 0);
+  assert.equal(
+    readAsubSubData(section('sub'), (_, _flags, _sky, floor) => floor)?.byCell.get(cell)?.[0],
+    (entry.y / 2 - 3) * header.blockMeters,
+  );
   const higher = heights(() => 1);
   const pack = readFileSync(join(published, tile));
   const supports = readAsubSubData(
@@ -119,7 +146,7 @@ const limits = async (published: string, root: string): Promise<void> => {
     ),
     [
       /kit.hall has invalid bricks/,
-      fileOf('kit.hall', 'exterior.glb'),
+      fileOf('kit.hall', 'exterior'),
       '',
       inGlb((g) => (g.meshes[0].extras.ashfoxTrim = named(pack).sha256.slice(7))),
     ],
@@ -152,7 +179,7 @@ const limits = async (published: string, root: string): Promise<void> => {
     ],
     [
       /conflicting material capabilities/,
-      fileOf('kit.hall', 'exterior.glb'),
+      fileOf('kit.hall', 'exterior'),
       '',
       inGlb((g) => {
         const pane = g.materials.find((m: { alphaMode?: string }) => m.alphaMode === 'BLEND');
@@ -161,7 +188,7 @@ const limits = async (published: string, root: string): Promise<void> => {
     ],
     [/not quantized/, tile, 'mesh', inGlb((g) => (g.extensionsUsed = []))],
     [/not meshopt/, tile, 'mesh', inGlb((g) => (g.extensionsUsed = ['KHR_mesh_quantization']))],
-    ...['exterior.glb', 'interior.glb'].map(
+    ...(['exterior', 'interior'] as const).map(
       (role) =>
         [
           /float32/,
@@ -209,6 +236,18 @@ const limits = async (published: string, root: string): Promise<void> => {
       writeFileSync(index, read);
     }
   }
+  const file = header.archetypes.find((a) => a.id === 'kit.hall')!.fragments!.exterior[0]!.file;
+  for (const [invalid, error] of [
+    [{ ...file, bytes: file.bytes + 1 }, /holds .* bytes/],
+    [{ ...file, sha256: named(pack).sha256 }, /digest/],
+  ] as const) {
+    writeFileSync(index, read.replace(JSON.stringify(file), JSON.stringify(invalid)));
+    try {
+      await assert.rejects(verifyGeneration(published, { generation: nameOf(published) }), error);
+    } finally {
+      writeFileSync(index, read);
+    }
+  }
   const edge = changed(placed, 'placements', cubes(13));
   await verifyGeneration(edge, { generation: nameOf(edge) });
   for (const [message, path, section, edit] of rows) {
@@ -245,12 +284,35 @@ const limits = async (published: string, root: string): Promise<void> => {
  * int16 holds: it passes the gate, and every column is drawn on ground the ring read for it.
  */
 const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext): void => {
+  {
+    const terrain = {
+      ...plan.terrain,
+      widthMeters: 384,
+      depthMeters: 384,
+      blockMeters: 0.5,
+      seaLevelMeters: 0,
+      baseElevationMeters: 10,
+      reliefMeters: 0,
+      landforms: [],
+    };
+    const summary = buildCatchmentSummary(plan.seed, normalizeTerrain(terrain), []);
+    const flat = exteriorOf({ ...plan, terrain, summary }, context, 512);
+    const input = cutLeaf([-2, -4], flat.slice, context);
+    const tile = delivery.runRegionalJob(
+      { kind: 'leaf', input },
+      { ...context, blockMeters: 0.5, floorTick: 8 },
+    );
+    assert.ok(
+      'floor' in checkRegionalGround({ mesh: tile.glb, side: input.columns.side, cell: 1 }),
+      'joined quads retain their triangle pairs',
+    );
+  }
   const terrain = normalizeTerrain(plan.terrain);
   const [side, cell, bm] = [terrain.tileBlocks, 2 ** 9, terrain.blockMeters];
   const floor = -912;
   const ring = exteriorOf({ ...plan, field: { ...plan.field, floor } }, context, 2 * side * cell);
   // A cliff with one half-block of soil and partial bricks at both ends.
-  const input = { ...cutLeaf([0, 0], ring.slice, context, new Set()), bare: false };
+  const input = { ...cutLeaf([0, 0], ring.slice, context), bare: false };
   const { ground, pad, lip, soil, rock, surface } = input.columns;
   const { skins } = context.ground;
   const grass = skins[context.ground.rock]![0]!;

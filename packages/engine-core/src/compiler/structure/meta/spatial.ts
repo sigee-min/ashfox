@@ -1,3 +1,5 @@
+import { cellIndices, readCell } from '../bricks';
+
 import type { RegionalLeaf } from '../../../../../library/sdk/spec/regionalIndex';
 import type { SpatialBody, SpatialBox } from '../../../../../library/sdk/spec/spatial';
 import type { ModelColliderSet } from '../../../model/collider';
@@ -104,9 +106,9 @@ export function spatialGrid(grid: StructureGrid, meters: number): SpatialBody {
   const boxes: SpatialBox[] = [];
   for (const [id, pivot] of pivots)
     frames[id] = { pos: scale3(add3(offset, pivot), meters / 16), basis: unit };
-  for (let i = 0; i < grid.voxels.length; i++) {
-    const state = grid.voxels[i]!;
-    if (state <= 0 || grid.customTags[i] != null) continue;
+  for (const i of cellIndices(grid.voxels, 1)) {
+    const state = readCell(grid.voxels, i);
+    if (state <= 0 || (grid.customTags.get(i) ?? null) != null) continue;
     const x = i % w,
       z = Math.floor(i / w) % d,
       y = Math.floor(i / (w * d));

@@ -1,3 +1,5 @@
+import { skyValue } from './lighting';
+import { cellIndices, readCell } from '../bricks';
 import {
   FACE_BASIS,
   faceAo4,
@@ -6,13 +8,12 @@ import {
   writeVertexShade,
 } from './lighting';
 import {
-  appendLightRgba,
   bakeVoxelBounce,
   createVoxelScratch,
   type VoxelColumn,
   type VoxelFrame,
 } from '../../../lighting/voxelBounce';
-import { propagateBlockLight } from '../../../lighting/voxelLight';
+import { propagateBlockLight, blockReach } from '../../../lighting/voxelLight';
 import { emissionEmitsPointLight, hexToLinearRgb } from '../../../project/program/syntax/emission';
 import { aoQuadFlip } from '../../../math/voxelAo';
 import { type CubeFaceDirection } from '../../../model/scene';
@@ -119,99 +120,45 @@ type LightInputs = Pick<
   'id' | 'surfaces' | 'grid' | 'lighting' | 'playableMeta' | 'blockSettings'
 >;
 
-const makeGrid = (size: Cell) => {
-  const [w, h, d] = size;
-  const width = w + HALO * 2;
-  const height = h + HALO * 2;
-  const depth = d + HALO * 2;
-  const materials = new Uint32Array(width * height * depth);
-  const sky = new Uint8Array(materials.length).fill(255);
-  const closed = new Uint8Array(materials.length);
-  const index = (x: number, y: number, z: number): number => (z * width + x) * height + y;
-  const columnAt = (x: number, z: number): VoxelColumn | undefined =>
-    x >= 0 && x < width && z >= 0 && z < depth
-      ? { materials, sky, x, z, width, height, depth, base: index(x, 0, z), y0: 0 }
-      : undefined;
-  return { materials, sky, closed, index, columnAt, size: [width, height, depth] as const };
-};
+const shellAlbedoTile = (desc: BlockDescriptor, continuousBark: boolean): string =>
+  continuousBark && desc.bark ? desc.side : desc.top;
 
-const seedCell = (
-  seeds: number[],
-  cells: ReturnType<typeof makeGrid>,
-  x: number,
-  y: number,
-  z: number,
-): void => {
-  const [w, h, d] = cells.size;
-  if (x >= 0 && x < w && y >= 0 && y < h && z >= 0 && z < d) seeds.push(cells.index(x, y, z));
-};
-
-const collectSeeds = (
-  product: LightInputs,
-  cells: ReturnType<typeof makeGrid>,
-  origin: Cell,
-): number[] => {
-  const seeds: number[] = [];
+const prepareShell = (product: LightInputs) => {
+  const { grid } = product;
+  const [w, , d] = grid.size;
+  const descs = grid.states.map(describeBlockState);
+  const closed = grid.states.map(closedFaces);
+  const solidStates = new Set<number>();
+  const origin = structureFrameOffset(grid);
+  const seeds: Cell[] = [];
   for (const {
     position: [x, y, z],
     color,
     intensity,
     radius,
   } of product.playableMeta.lights) {
-    if (!emissionEmitsPointLight({ intensity, color: hexToLinearRgb(color), radius })) continue;
-    seedCell(
-      seeds,
-      cells,
-      Math.floor(x - origin[0]) + HALO,
-      Math.floor(y - origin[1]) + HALO,
-      Math.floor(z - origin[2]) + HALO,
-    );
+    if (emissionEmitsPointLight({ intensity, color: hexToLinearRgb(color), radius }))
+      seeds.push([Math.floor(x - origin[0]), Math.floor(y - origin[1]), Math.floor(z - origin[2])]);
   }
-  for (const room of product.grid.interiors ?? []) {
+  for (const room of grid.interiors ?? [])
     for (const box of room.ir.boxes) {
-      if (!box.lightSource) continue;
-      const [x, y, z] = box.from_16.map(
-        (lo, axis) => Math.floor((lo + box.to_16[axis]!) / (2 * SUBVOXEL_UNITS_PER_BLOCK)) + HALO,
-      );
-      seedCell(seeds, cells, x!, y!, z!);
+      if (box.lightSource)
+        seeds.push(
+          axes.map((a) =>
+            Math.floor((box.from_16[a] + box.to_16[a]) / (2 * SUBVOXEL_UNITS_PER_BLOCK)),
+          ) as [number, number, number],
+        );
     }
-  }
-  return seeds;
-};
-
-const shellAlbedoTile = (desc: BlockDescriptor, continuousBark: boolean): string =>
-  continuousBark && desc.bark ? desc.side : desc.top;
-
-const projectShell = (
-  product: LightInputs,
-  cells: ReturnType<typeof makeGrid>,
-  seeds: number[],
-): Float64Array => {
-  const { grid, lighting } = product;
-  const descs = grid.states.map(describeBlockState);
-  const [w, h, d] = grid.size;
-  const solidStates = new Set<number>();
-  const closed = grid.states.map(closedFaces);
-  for (let i = 0; i < w * h * d; i += 1) {
-    const state = grid.voxels[i]!;
-    const x = i % w;
-    const z = Math.floor(i / w) % d;
-    const y = Math.floor(i / (w * d));
-    const cell = cells.index(x + HALO, y + HALO, z + HALO);
-    cells.sky[cell] = lighting.sky[i]!;
-    if (state <= 0 || grid.customTags[i] !== null) continue;
-    const desc = descs[state]!;
+  for (const i of cellIndices(grid.voxels, 1)) {
+    if (grid.customTags.has(i)) continue;
+    const state = readCell(grid.voxels, i),
+      desc = descs[state]!;
+    if (desc.solidOpaque) solidStates.add(state);
     if (
       emissionEmitsPointLight(desc.emissive) ||
       (desc.layer === 'emissive' && desc.emissive === null)
-    ) {
-      seeds.push(cell);
-    }
-    cells.closed[cell] = closed[state]!;
-    if (desc.solidOpaque) {
-      cells.materials[cell] = state;
-      solidStates.add(state);
-    }
+    )
+      seeds.push([i % w, Math.floor(i / (w * d)), Math.floor(i / w) % d]);
   }
   const albedo = new Float64Array((descs.length - 1) * 3);
   const continuousBark = grid.auditProfile === 'tree';
@@ -223,42 +170,142 @@ const projectShell = (
     );
     if (rgb) albedo.set(rgb.map(srgbChannelToLinear), (state - 1) * 3);
   }
-  return albedo;
+  return {
+    albedo,
+    origin,
+    seeds,
+    closed,
+    descs,
+    product,
+    scratch: createVoxelScratch(grid.states.length - 1),
+  };
 };
 
 export type StructureBatchLight = (
   batch: Pick<StructureBakedBatch, 'positions' | 'normals'>,
 ) => readonly number[];
 
-/** Projects the shell, playable lights and interior emissive materials into one voxel field. */
-export const prepareStructureLightBake = (product: LightInputs): StructureBatchLight => {
-  const origin = structureFrameOffset(product.grid);
-  const frame: VoxelFrame = { origin, step: [1, 1, 1], padding: [HALO, HALO, HALO] };
-  const cells = makeGrid(product.grid.size);
-  const seeds = collectSeeds(product, cells, origin);
-  const albedo = projectShell(product, cells, seeds);
-  const block = seeds.length > 0 ? propagateBlockLight(cells.size, cells.closed, seeds, 1) : null;
+type Shell = ReturnType<typeof prepareShell>;
+const axes = [0, 1, 2] as const;
+function fillLightWindow(
+  shell: Shell,
+  [x0, y0, z0]: Cell,
+  [width, height, depth]: Cell,
+  materials: Uint32Array,
+  walls: Uint8Array,
+  sky: Uint8Array,
+) {
+  const {
+    product: { grid, lighting },
+    descs,
+    closed,
+  } = shell;
+  const [w, h, d] = grid.size;
+  for (let z = Math.max(0, z0); z < Math.min(d, z0 + depth); z++)
+    for (let x = Math.max(0, x0); x < Math.min(w, x0 + width); x++) {
+      const base = ((z - z0) * width + x - x0) * height;
+      for (let y = Math.max(0, y0); y < Math.min(h, y0 + height); y++) {
+        const i = (y * d + z) * w + x,
+          j = base + y - y0;
+        sky[j] = skyValue(lighting.sky, i);
+        const v = readCell(grid.voxels, i);
+        if (v <= 0 || grid.customTags.has(i)) continue;
+        walls[j] = closed[v]!;
+        if (descs[v]!.solidOpaque) materials[j] = v;
+      }
+      for (let y = y0 - 1; y >= 0 && !materials[base]; y--) {
+        const i = (y * d + z) * w + x,
+          v = readCell(grid.voxels, i);
+        if (v > 0 && !grid.customTags.has(i) && descs[v]!.solidOpaque) materials[base] = v;
+      }
+    }
+}
+function lightWindow(shell: Shell, at: Cell) {
+  const {
+    product: { grid },
+    origin,
+    seeds,
+    albedo,
+    scratch,
+  } = shell;
+
+  // Two cells cover vertex interpolation and reflected neighbours. The third
+  // carries the material below a shaft that continues past this window.
+  const reach = blockReach(1) + 3;
+  const nearby = seeds.filter((p) =>
+    axes.every((a) => p[a] >= at[a] - reach && p[a] < at[a] + 16 + reach),
+  );
+  const pad = nearby.length ? reach : 3;
+  const low = axes.map((a) => Math.max(-HALO, at[a] - pad));
+  const size = axes.map((a) => Math.min(grid.size[a] + HALO, at[a] + 16 + pad) - low[a]!) as [
+    number,
+    number,
+    number,
+  ];
+  const [width, height, depth] = size;
+  const materials = new Uint32Array(width * height * depth);
+  const walls = new Uint8Array(materials.length),
+    sky = new Uint8Array(materials.length).fill(255);
+  const index = (x: number, y: number, z: number) => (z * width + x) * height + y;
+  const columnAt = (x: number, z: number): VoxelColumn | undefined =>
+    x >= 0 && x < width && z >= 0 && z < depth
+      ? { materials, sky, x, z, width, height, depth, base: index(x, 0, z), y0: 0 }
+      : undefined;
+  const [x0, y0, z0] = low as [number, number, number];
+  fillLightWindow(shell, [x0, y0, z0], size, materials, walls, sky);
+  const starts = nearby
+    .filter((p) => axes.every((a) => p[a] >= low[a]! && p[a] < low[a]! + size[a]))
+    .map(([x, y, z]) => index(x - x0, y - y0, z - z0));
+  const block = starts.length ? propagateBlockLight(size, walls, starts, 1) : null;
   const sampler = bakeVoxelBounce(
     {
-      size: cells.size,
-      columnAt: cells.columnAt,
+      size,
+      columnAt,
       albedo,
       groundAlbedo: [0.16, 0.12, 0.08],
-      skyAt: (column, idx) => column.sky[idx]!,
-      blockAt: (x, y, z) => {
-        const [w, h, d] = cells.size;
-        return block && x >= 0 && x < w && y >= 0 && y < h && z >= 0 && z < d
-          ? block[cells.index(x, y, z)]!
-          : 0;
-      },
+      skyAt: (col, i) => col.sky[i]!,
+      blockAt: (x, y, z) =>
+        block && x >= 0 && x < width && y >= 0 && y < height && z >= 0 && z < depth
+          ? block[index(x, y, z)]!
+          : 0,
     },
-    createVoxelScratch(product.grid.states.length - 1),
+    scratch,
   );
+  const frame: VoxelFrame = { origin, step: [1, 1, 1], padding: [-x0, -y0, -z0] };
+  return { sampler, frame };
+}
+
+export const prepareStructureLightBake = (product: LightInputs): StructureBatchLight => {
+  const shell = prepareShell(product);
+  const { size } = product.grid;
+  let last: string | undefined, window: ReturnType<typeof lightWindow>;
   return ({ positions, normals }) => {
-    const out: number[] = [];
+    const groups = new Map<string, { at: Cell; indices: number[] }>();
     for (let i = 0; i < positions.length; i += 3) {
-      const normal: Cell = [normals[i]!, normals[i + 1]!, normals[i + 2]!];
-      appendLightRgba(sampler.vertexRgba(positions, i, normal, frame), out);
+      const at = axes.map(
+        (a) =>
+          Math.min(size[a] - 1, Math.max(0, Math.floor(positions[i + a]! - shell.origin[a]))) & ~15,
+      ) as [number, number, number];
+      const key = at.join();
+      let group = groups.get(key);
+      if (!group) groups.set(key, (group = { at, indices: [] }));
+      group.indices.push(i);
+    }
+    const out = new Array<number>((positions.length / 3) * 4);
+    for (const [key, { at, indices }] of groups) {
+      if (last !== key) {
+        window = lightWindow(shell, at);
+        last = key;
+      }
+      for (const i of indices) {
+        const normal: Cell = [normals[i]!, normals[i + 1]!, normals[i + 2]!];
+        const rgba = window.sampler.vertexRgba(positions, i, normal, window.frame);
+        const j = (i / 3) * 4;
+        out[j] = rgba & 255;
+        out[j + 1] = (rgba >>> 8) & 255;
+        out[j + 2] = (rgba >>> 16) & 255;
+        out[j + 3] = rgba >>> 24;
+      }
     }
     return out;
   };

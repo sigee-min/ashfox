@@ -288,7 +288,7 @@ pub(super) struct Fixtures {
     pub file: Handle<Gltf>,
     pub building: Entity,
     pub prop: Option<usize>,
-    pub inside: bool,
+    pub fragment: Option<String>,
     pub targets: Vec<RegionalTarget>,
 }
 
@@ -380,7 +380,7 @@ pub(super) fn bind_fixtures(
     let mut ranges = HashMap::<_, Vec<_>>::new();
     let mut driven = HashMap::new();
     for (target, t) in binding.targets.iter().enumerate() {
-        if (t.role == "interior") != binding.inside {
+        if t.fragment != binding.fragment {
             continue;
         }
         let source = owner.source(binding.prop, target);

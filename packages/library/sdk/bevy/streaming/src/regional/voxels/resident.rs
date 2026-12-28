@@ -1,19 +1,15 @@
 //! One verified product owns all borrows, including the mutable core transaction.
 //! Retiring the product releases the world before its grids and backing bytes.
 use super::{
-    Catalogue, Generation, Layout,
+    Catalogue, Generation, Instances, Layout, LocalView,
     core::{
         Budget, CELLS, Coverage, Demand, Error, GroundLeaf, Placement, Revision, World,
-        terrain_demand,
+        structure_demand, terrain_demand,
     },
 };
-use crate::regional::{
-    source::{RegionalSections, RegionalSource},
-    spatial::Cells,
-    tile::read_list,
-};
+use crate::regional::{source::RegionalSource, spatial::Cells};
 use ashfox_bevy_foundation::regional::{
-    RegionalIndex, RegionalPlacement, RegionalRevision, RegionalVoxelDirectory, TileKey,
+    RegionalIndex, RegionalRevision, RegionalVoxelDirectory, TileKey,
 };
 use bevy::tasks::{AsyncComputeTaskPool, IoTaskPool, Task};
 use std::{
@@ -24,6 +20,7 @@ use std::{
 pub(super) struct Payload {
     pub directory: RegionalVoxelDirectory,
     pub demand: Vec<Demand>,
+    pub fragments: Vec<(String, usize)>,
     pub slices: Vec<Option<Vec<u8>>>,
 }
 impl Payload {
@@ -31,6 +28,8 @@ impl Payload {
         source: &RegionalSource,
         d: &RegionalVoxelDirectory,
         demand: Vec<Demand>,
+        fragments: Vec<(String, usize)>,
+        trim: Vec<Option<Vec<u8>>>,
     ) -> Result<Self, String> {
         let mut needed = vec![false; d.packs.iter().map(|p| p.ranges.len()).sum()];
         for (r, level) in d.bricks.iter().zip(&demand) {
@@ -40,25 +39,15 @@ impl Payload {
                 needed[r.light] = true;
             }
         }
-        for row in d.tables["placements"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|v| v.get("transform"))
-            .chain(
-                ["exterior", "interior"]
-                    .into_iter()
-                    .filter_map(|k| d.tables["trim"].get(k)),
-            )
-        {
-            let i = row.as_u64().ok_or("invalid voxel reference")?;
-            *needed
-                .get_mut(i as usize)
-                .ok_or("voxel reference past end")? = true;
+        let mut slices = source.voxel_ranges(d, &needed).await?;
+        for (slot, bytes) in slices.iter_mut().zip(trim) {
+            if bytes.is_some() {
+                *slot = bytes;
+            }
         }
-        let slices = source.voxel_ranges(d, &needed).await?;
         Ok(Self {
             directory: d.clone(),
+            fragments,
             demand,
             slices,
         })
@@ -67,7 +56,9 @@ impl Payload {
 pub(crate) struct Input {
     leaves: Vec<GroundLeaf>,
     halo: BTreeSet<[i32; 3]>,
-    ground: Vec<(TileKey, Option<RegionalSections>, Payload)>,
+    ground: Vec<(TileKey, Payload)>,
+    frames: Arc<Instances>,
+    demands: BTreeMap<u64, Vec<Demand>>,
     structures: BTreeMap<usize, Payload>,
     layers: [usize; 2],
     revision: RegionalRevision,
@@ -76,6 +67,7 @@ pub(crate) struct Linked<'a> {
     #[cfg(feature = "render")]
     pub textures: BTreeSet<(usize, u32)>,
     pub data: Generation<'a>,
+    pub demands: &'a BTreeMap<u64, Vec<Demand>>,
     pub instances: Vec<(usize, Placement)>,
     pub owners: BTreeMap<u64, (TileKey, String, usize)>,
     pub ground: Vec<TileKey>,
@@ -86,7 +78,7 @@ impl Input {
         let payload = self
             .ground
             .iter()
-            .map(|r| &r.2)
+            .map(|r| &r.1)
             .chain(self.structures.values())
             .flat_map(|p| p.slices.iter().flatten())
             .map(Vec::capacity)
@@ -103,8 +95,14 @@ impl Input {
         index: Arc<RegionalIndex>,
         revision: RegionalRevision,
         cover: &Cover,
-        edited: &BTreeSet<[i32; 3]>,
+        changes: &BTreeSet<(u64, [i32; 3])>,
+        frames: Arc<Instances>,
     ) -> Result<Self, String> {
+        let edited: BTreeSet<_> = changes
+            .iter()
+            .filter_map(|&(id, at)| (id == 0).then_some(at))
+            .collect();
+        let mut demands = BTreeMap::new();
         let eye = cover.eye;
         let h = &index.header;
         let mut ground = Vec::new();
@@ -126,6 +124,7 @@ impl Input {
                 active: cover.keys.contains(key),
             })
             .collect();
+        let edited = &edited;
         let mut rows: Vec<_> = leaves
             .iter()
             .flat_map(|(key, _, d)| {
@@ -159,27 +158,102 @@ impl Input {
         let plan =
             terrain_demand(&rows, real, eye).map_err(|e| format!("invalid voxel cover: {e:?}"))?;
         let mut start = 0;
-        for (key, record, d) in leaves {
+        for (key, _, d) in leaves {
             let end = start + d.bricks.len();
-            let payload = Payload::read(&source, d, plan.baked[start..end].to_vec()).await?;
+            let payload = Payload::read(
+                &source,
+                d,
+                plan.baked[start..end].to_vec(),
+                Vec::new(),
+                Vec::new(),
+            )
+            .await?;
             start = end;
-            let sections = if record.placements == 0 {
-                None
-            } else {
-                Some(source.sections(record, &["placements"]).await?)
-            };
-            ground.push((key, sections, payload));
+            ground.push((key, payload));
         }
         for (at, a) in h.archetypes.iter().enumerate() {
-            if let Some(d) = &a.voxels {
-                structures.insert(
-                    at,
-                    Payload::read(&source, d, vec![Demand::Draw; d.bricks.len()]).await?,
+            let Some(d) = &a.voxels else { continue };
+            let mut joined = vec![Demand::Absent; d.bricks.len()];
+            let list = a.fragments.as_ref().ok_or("missing structure fragments")?;
+            let selected: BTreeSet<_> = frames
+                .0
+                .iter()
+                .filter(|(_, (_, p, _))| p.archetype == at)
+                .flat_map(|(id, _)| &cover.structures[id].fragments)
+                .collect();
+            let mut fragments = Vec::new();
+            let mut needed = vec![false; d.packs.iter().map(|p| p.ranges.len()).sum()];
+            for f in list
+                .exterior
+                .iter()
+                .chain(&list.interior)
+                .filter(|f| selected.contains(&f.id))
+            {
+                let i = f.trim.ok_or("missing trim")?;
+                *needed.get_mut(i).ok_or("invalid trim range")? = true;
+                fragments.push((f.id.clone(), i));
+            }
+            let trim = source.voxel_ranges(d, &needed).await?;
+            let size = serde_json::from_value(d.tables["size"].clone())
+                .map_err(|e| format!("invalid structure size: {e}"))?;
+            let mut carriers = BTreeMap::new();
+            for f in &fragments {
+                let table = super::trim::Trim::read(std::slice::from_ref(f), Some(size), |i| {
+                    trim[i].as_deref().ok_or(Error::Length)
+                })
+                .map_err(|e| format!("invalid carriers: {e:?}"))?;
+                carriers.insert(
+                    &f.0,
+                    table
+                        .cells
+                        .iter()
+                        .map(|(cell, _)| cell.map(|c| c.div_euclid(16)))
+                        .collect::<BTreeSet<_>>(),
                 );
             }
+            for (&id, _) in frames.0.iter().filter(|(_, (_, p, _))| p.archetype == at) {
+                let view = &cover.structures[&id];
+                let supports: BTreeSet<_> = view
+                    .fragments
+                    .iter()
+                    .flat_map(|f| &carriers[f])
+                    .copied()
+                    .collect();
+                let rows: Vec<_> = d
+                    .bricks
+                    .iter()
+                    .map(|b| Coverage {
+                        key: b.at,
+                        solid: b.solid,
+                        edited: changes.contains(&(id, b.at)),
+                        visible: view.visible.contains(&b.at),
+                        reachable: supports.contains(&b.at)
+                            || std::iter::once(view.eye)
+                                .chain(view.ahead)
+                                .any(|eye| (0..3).all(|i| b.at[i].abs_diff(eye[i]) <= 1)),
+                    })
+                    .collect();
+                let mut plan = structure_demand(&rows, view.eye)
+                    .map_err(|e| format!("invalid structure cover: {e:?}"))?;
+                if view.fragments.is_empty() {
+                    for demand in &mut plan.baked {
+                        *demand = (*demand).min(Demand::Halo);
+                    }
+                }
+                for (required, &level) in joined.iter_mut().zip(&plan.baked) {
+                    *required = (*required).max(level);
+                }
+                demands.insert(id, plan.baked);
+            }
+            structures.insert(
+                at,
+                Payload::read(&source, d, joined, fragments, trim).await?,
+            );
         }
         Ok(Self {
             leaves: owners,
+            frames,
+            demands,
             halo: plan.replay,
             ground,
             structures,
@@ -214,26 +288,17 @@ impl Input {
             }
             sections.insert(at, section);
         }
-        for (key, pack, payload) in &self.ground {
+        for (key, payload) in &self.ground {
             let s = data.read(payload, self.layers[0])?;
             ground.push(*key);
             if !payload.directory.bricks.is_empty() {
                 instances.push((s, Placement::decode(&[0; 21])?));
             }
-            let placements =
-                read_list::<RegionalPlacement>(pack.as_ref().and_then(|p| p.get("placements")))
-                    .map_err(|_| Error::Invalid)?;
-            for (name, p) in &data.sections[s].placements {
-                let row = placements
-                    .iter()
-                    .find(|row| row.id == *name)
-                    .ok_or(Error::Invalid)?;
-                let section = *sections.get(&row.archetype).ok_or(Error::Invalid)?;
-                if p.id == 0 || owners.insert(p.id, (*key, name.clone(), section)).is_some() {
-                    return Err(Error::Invalid);
-                }
-                instances.push((section, *p));
-            }
+        }
+        for (&id, (key, row, p)) in &self.frames.0 {
+            let section = *sections.get(&row.archetype).ok_or(Error::Invalid)?;
+            owners.insert(id, (*key, row.id.clone(), section));
+            instances.push((section, *p));
         }
         // A draw brick can expose any palette face after an edit. Halo-only
         // bricks and unplaced structure definitions own no texture slices.
@@ -257,6 +322,7 @@ impl Input {
             #[cfg(feature = "render")]
             textures,
             data,
+            demands: &self.demands,
             instances,
             owners,
             ground,
@@ -302,6 +368,8 @@ pub(crate) use storage::Resident;
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Cover {
     pub eye: [i32; 3],
+    pub structures: BTreeMap<u64, LocalView>,
+    pub parts: BTreeMap<String, (usize, BTreeSet<String>)>,
     pub keys: BTreeSet<TileKey>,
     pub visible: BTreeSet<[i32; 3]>,
     pub ahead: Option<[i32; 3]>,
@@ -324,6 +392,7 @@ impl Resident {
         index: Arc<RegionalIndex>,
         revision: RegionalRevision,
         cover: Cover,
+        frames: Arc<Instances>,
         prior: Option<Arc<Cells>>,
     ) -> Task<Result<Cells, String>> {
         IoTaskPool::get().spawn(async move {
@@ -337,19 +406,19 @@ impl Resident {
                         .borrow_world()
                         .changes()
                         .iter()
-                        .filter(|e| e.cell.0 == 0)
-                        .map(|e| super::core::address(e.cell.1).0)
+                        .map(|e| (e.cell.0, super::core::address(e.cell.1).0))
                         .collect()
                 })
                 .unwrap_or_default();
-            let input = Input::read(source, index.clone(), revision, &cover, &edited).await?;
+            let input =
+                Input::read(source, index.clone(), revision, &cover, &edited, frames).await?;
             AsyncComputeTaskPool::get()
                 .spawn(async move {
                     Self::try_new(
                         input,
                         |i| i.link(&index.header),
                         |l| l.data.link(),
-                        |c, l| c.layout(&l.instances),
+                        |c, l| c.layout(&l.instances, l.demands),
                         |i, c, l| {
                             let r = &i.revision;
                             let revision = Revision {

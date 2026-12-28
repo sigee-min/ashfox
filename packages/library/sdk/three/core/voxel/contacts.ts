@@ -48,7 +48,7 @@ function cutVoxelContact(box: SpatialBox, { origin, layer }: VoxelContact): Spat
 
 class VoxelContacts {
   fixturesChanged = false;
-  private propsHidden = false;
+  private readonly supports = new Map<string, string[]>();
   private readonly touched = new Set<string>();
   private readonly removed = new Set<string>();
   private readonly changes = new Map<string, VoxelContact[]>();
@@ -56,10 +56,22 @@ class VoxelContacts {
   constructor(
     private readonly linked: Awaited<ReturnType<typeof openVoxelRegion>>,
     private readonly names: ReadonlyMap<bigint, string>,
-    private readonly hidden: ReadonlySet<string>,
+    private readonly hidden: Set<string>,
     private readonly side: number,
     private readonly floor: number,
-  ) {}
+  ) {
+    const known = new Set<bigint>();
+    for (const { frame, section } of linked.bricks) {
+      if (!frame.id || known.has(frame.id)) continue;
+      known.add(frame.id);
+      for (const { cell, prop } of section.directory.anchors ?? []) {
+        const key = frame.id + '/' + cell.join();
+        const list = this.supports.get(key) ?? [];
+        list.push(JSON.stringify([names.get(frame.id)!, prop]));
+        this.supports.set(key, list);
+      }
+    }
+  }
   covers(
     { bounds: { min, max }, direction, travel, count, radius }: SpatialSweep,
     meters: number,
@@ -102,8 +114,8 @@ class VoxelContacts {
     }
   }
   refresh(owners: ReadonlyMap<bigint, number>) {
-    this.fixturesChanged = this.removed.size > 0 || this.hidden.size > 0 || this.propsHidden;
-    this.propsHidden = this.hidden.size > 0;
+    this.fixturesChanged = this.removed.size > 0 || this.hidden.size > 0;
+    this.hidden.clear();
     this.touched.clear();
     for (const id of this.changes.keys()) this.touched.add(id);
     this.removed.clear();
@@ -136,15 +148,7 @@ class VoxelContacts {
           ? (prior.get(id)?.find((c) => c.origin.every((v, i) => v === origin[i]))?.boxes ?? [])
           : [];
       const state = blocks[(value ?? 0) - 1];
-      if (
-        placement &&
-        before &&
-        !state?.emission &&
-        blocks[runtime.ids.get(before)! - 1]!.emission
-      ) {
-        this.removed.add(id + '/light_' + x + '_' + y + '_' + z);
-        this.fixturesChanged = true;
-      }
+      if (placement && before) this.detach(placement, id, [x, y, z], before, after);
       if (state) this.boxes(at, state, boxes, origin, layer);
       const changes = this.changes.get(id) ?? [];
       changes.push({ origin, layer, boxes });
@@ -152,6 +156,22 @@ class VoxelContacts {
       const [wx, , wz] = absoluteVoxelCell(bricks[tile]!, [x, y, z]);
       this.extendColumn(wx + ',' + wz, placement, y, after);
     }
+  }
+  private detach(
+    placement: bigint,
+    id: string,
+    cell: SpatialPoint,
+    before: string,
+    after?: string,
+  ) {
+    if (before === after) return;
+    for (const prop of this.supports.get(placement + '/' + cell.join()) ?? [])
+      this.hidden.add(prop);
+    const { blocks, runtime } = this.linked;
+    const emits = (material: string) => blocks[runtime.ids.get(material)! - 1]!.emission;
+    if (emits(before) && !(after && emits(after)))
+      this.removed.add(id + '/light_' + cell.join('_'));
+    this.fixturesChanged ||= this.hidden.size > 0 || this.removed.size > 0;
   }
   private extendColumn(key: string, placement: bigint, y: number, after?: string) {
     let changes = this.columns.get(key);

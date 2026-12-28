@@ -54,7 +54,7 @@ registerTest(
           const inside = cam.clone(), far = cam.clone();
           inside.position.set(mid.x, hall.min.y + 6, mid.z); far.position.y = top + 160;
           world.updateStill(far);
-          shell = prefix + building.files.find(f => f.role === 'interior.glb').path;
+          shell = prefix + building.fragments.interior[0].file.path;
           world.updateStill(cam);
           ok(world.stats().readyForView, 'prefetch is optional');
           world.updateStill(inside);
@@ -64,9 +64,16 @@ registerTest(
           const failed = await world.streamAround(inside);
           ok(!failed.readyForView && failed.lastError?.includes('hall delivery failed'), 'required hall failure');
           world.updateStill(far); fail = false;
-          const pane = glass.find(m => m.material.userData.ashfoxBackingRoom === 'gallery') as THREE.InstancedMesh;
+          const backing = () => {
+            let panel: THREE.InstancedMesh | undefined;
+            world.root.traverse(o => {
+              const m = o as THREE.InstancedMesh;
+              if (m.count && m.material?.userData?.ashfoxBackingRoom === 'gallery') panel = m;
+            });
+            return panel!;
+          };
           const band = cam.clone(); band.position.set(mid.x, top + 64, mid.z);
-          const cover = () => pane.geometry.getAttribute('color').getW(0);
+          const cover = () => backing().geometry.getAttribute('color').getW(0);
           await world.streamAround(band);
           const cold = cover();
           ok((await world.streamAround(inside)).readyForView, 'prepared hall recovered');
@@ -204,7 +211,7 @@ registerTest(
           renderer.toneMapping = THREE.AgXToneMapping;
           cam.position.set(mid.x, top, mid.z + 114); await world.streamAround(cam);
           // By day the gallery that looks to -x is the cool one; the view ends before the other hall.
-          const at = new THREE.Matrix4();
+          const pane = backing(), at = new THREE.Matrix4();
           for (let n = 0; n < pane.count && !(pane.getMatrixAt(n, at), at.elements[0]! < 0); n++);
           const view = new THREE.OrthographicCamera(-10,10,10,-10,0.1,80);
           view.position.set(3,0,0).applyMatrix4(at); view.lookAt(new THREE.Vector3(0,0,0).applyMatrix4(at));

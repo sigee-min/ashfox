@@ -26,13 +26,13 @@ const heightAndNav = (volume: LocalVolume, input: LeafInput): Sidecar[] => {
       const deck = (columns.flags[at]! & COLUMN_FLAG.bridge) > 0;
       const top = deck ? columns.top[at]! : columns.ground[at]!;
       height.setInt16(cell * 2, top, true);
-      if (!deck && !columns.solids[at]!.some((r) => r.high === top)) continue;
       const water = columns.water[at]!;
       if (!deck && water !== NO_WATER && water > top) continue;
       // Feet stand on the ground, or up to a block higher on a floor or step that lies on it.
       const solid = (y: number) => flagsAt(volume, x, y, z) & CELL_FLAG.solid;
       let feet = top;
       while (feet < top + ROWS && solid(feet)) feet += 1;
+      if (!solid(feet - 1)) continue;
       let body = 0;
       for (let y = feet; y < feet + BODY; y += 1) body |= solid(y);
       if (!body) nav[cell >> 3]! |= 1 << (cell % 8);

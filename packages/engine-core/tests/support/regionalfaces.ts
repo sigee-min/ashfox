@@ -175,11 +175,17 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
         const cell = sub.readUInt16LE(at + ASUB_WIRE.cellOff);
         const floor = sub.readFloatLE(at + ASUB_WIRE.floorOff) * 2;
         const top = sub.readFloatLE(at + ASUB_WIRE.ceilingOff) * 2;
-        const inside = Array.from({ length: top - floor - 1 }, (_, i) => floor + 1 + i);
+        const inside = Array.from(
+          { length: Number.isFinite(top) ? top - floor - 1 : 3 },
+          (_, i) => floor + 1 + i,
+        );
         const clear = top - floor >= 4 && !inside.some((y) => on(column(cell), y));
         assert.ok(on(column(cell), floor) && clear, `no standing room in ${key} at ${cell}`);
         const lit = sub.readUInt8(at + ASUB_WIRE.skyOff);
-        assert.ok(lit <= 8, `the cellar at ${column(cell)} in ${key} sees ${lit} of the sky`);
+        assert.ok(
+          top === Infinity ? lit === 255 : lit <= 8,
+          `the cellar at ${column(cell)} in ${key} sees ${lit} of the sky`,
+        );
         cellars.push([...column(cell), top]);
         dug.add(cell);
       }
@@ -356,12 +362,13 @@ export const insides = (
 ): readonly spec.RegionalArchetype[] => {
   const hall = header.archetypes.find(({ id }) => id === 'kit.hall')!;
   const roles = hall.files.map(({ role }) => role);
-  assert.deepEqual(roles, ['exterior.glb', 'interior.glb', 'spatial.json']);
+  assert.deepEqual(roles, ['spatial.json']);
+  assert.ok(hall.fragments!.exterior.length > 1 && hall.fragments!.interior.length);
   const brick = hall.voxels!;
   assert.equal(brick.anchors!.length, hall.interior!.props.length);
   assert.ok(brick.anchors!.every((a) => a.loss === 'detach'));
   assert.ok(brick.collisions.some((c) => c.flags & 16));
-  const { doc } = parseGlb(readFileSync(join(directory, hall.files[0]!.path)));
+  const { doc } = parseGlb(readFileSync(join(directory, hall.fragments!.exterior[0]!.file.path)));
   const panes = doc.materials!.filter((m) => m.alphaMode === 'BLEND');
   assert.equal(panes.length, 1);
   assert.ok(!panes[0]!.pbrMetallicRoughness?.baseColorTexture);

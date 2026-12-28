@@ -1,3 +1,4 @@
+import { STRUCTURE_COORDINATE_LIMIT } from './bounds';
 import type { BlockState } from './block';
 import type { CardinalFacing, BlockRotation, MirrorAxis } from './facings';
 import type { AssetTraits } from '../program/syntax/schemas';
@@ -11,21 +12,17 @@ import type { LookBlockSpec } from '../directory/lookDecl';
 import type { RawDeclaredPreview } from '../directory/previewDecl';
 import type { InteriorRoomOp } from './interiorDef';
 
-export const MAX_STRUCTURE_DIM = 96;
-export const MAX_STRUCTURE_VOLUME = 131_072;
-export const MAX_STRUCTURE_OPS = 16_384;
+export const MAX_SCATTER_COUNT = 96;
 export const DEFAULT_DATA_VERSION = 3955;
-
-export const STRUCTURE_BOUNDS_EXPECTED = `size within 1..${MAX_STRUCTURE_DIM} and volume <= ${MAX_STRUCTURE_VOLUME}`;
-
-const isValidStructureDim = (n: number): boolean =>
-  Number.isSafeInteger(n) && n >= 1 && n <= MAX_STRUCTURE_DIM;
-
+export const STRUCTURE_BOUNDS_EXPECTED =
+  'positive signed grid coordinates and addressable 16-block bricks';
 export const computeValidatedStructureVolume = (size: IntVec3): number | null => {
+  if (!size.every((n) => Number.isSafeInteger(n) && n >= 1 && n <= STRUCTURE_COORDINATE_LIMIT))
+    return null;
   const [w, h, d] = size;
-  if (!isValidStructureDim(w) || !isValidStructureDim(h) || !isValidStructureDim(d)) return null;
-  const volume = w * h * d;
-  return Number.isSafeInteger(volume) && volume <= MAX_STRUCTURE_VOLUME ? volume : null;
+  return Math.ceil(w / 16) * Math.ceil(h / 16) * Math.ceil(d / 16) <= 0x100000000
+    ? w * h * d
+    : null;
 };
 
 const SOCKET_SCHEMAS = ['std.entry', 'std.road', 'std.wall_join', 'std.courtyard'] as const;

@@ -164,8 +164,10 @@ impl RoomLighting {
     }
     fn project(&self, at: &GlobalTransform, b: [f64; 6]) -> [Vec3; 2] {
         let [x, y, z, u, v, w] = b.map(|c| c as f32 / 16.);
+        // The room dimensions already include the scale of the structure root.
+        let pose = at.to_isometry();
         let [a, b] = [Vec3::new(x, y, z), Vec3::new(u, v, w)]
-            .map(|p| at.transform_point((self.pivot + self.origin + p) * self.scale));
+            .map(|p| pose * ((self.pivot + self.origin + p) * self.scale));
         [a.min(b), a.max(b)]
     }
 
@@ -198,6 +200,7 @@ impl RoomLighting {
         plan: &'a AshfoxLookPlan,
         at: &'a GlobalTransform,
     ) -> impl Iterator<Item = (Vec3, Vec3, &'a RegionalLight)> {
+        let pose = at.to_isometry();
         self.lamps
             .iter()
             .enumerate()
@@ -210,9 +213,8 @@ impl RoomLighting {
                 ));
                 let level = plan.emissive.level(l.when);
                 let power = Vec3::from_array(rgb) * (level * l.intensity);
-                let point = at.transform_point(
-                    (self.pivot + Vec3::from_array(l.position.map(|x| x as f32))) * self.scale,
-                );
+                let point = pose
+                    * ((self.pivot + Vec3::from_array(l.position.map(|x| x as f32))) * self.scale);
                 Some((point, power, l))
             })
     }

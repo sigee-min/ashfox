@@ -529,7 +529,16 @@ const testLoadsAndRecords = async (): Promise<void> => {
     // The door has glass of its own.
     const room = source.replace(/door = oak_door.*;/, '').replace(/facade hall.south.*/, '');
     const asset = structureArchetype(compileUser(room), {});
-    const doc = parseGlbJson(await asset.glb(asset.tiles.map((_, i) => i)));
+    const doc = parseGlbJson(
+      (
+        await asset.fragments
+          .find((f) => f.role === 'exterior')!
+          .encode(
+            asset.tiles.map((_, i) => i),
+            false,
+          )
+      ).bytes,
+    );
     const pane = doc.materials!.findIndex((m) => m.alphaMode === 'BLEND');
     const glass = doc.meshes.flatMap((m) => m.primitives).filter((p) => p.material === pane);
     assert.deepEqual(
@@ -543,7 +552,11 @@ const testLoadsAndRecords = async (): Promise<void> => {
       doc.nodes.some((n) => n.extras?.ashfoxRole === 'window_backing'),
       !!backing,
     );
-    if (!source.includes('interior')) assert.equal(asset.interior, undefined);
+    if (!source.includes('interior'))
+      assert.equal(
+        asset.fragments.some((f) => f.role === 'interior'),
+        false,
+      );
   }
   const [left, right] = compileUser(shared).grid.roomRecords!;
   assert.deepEqual(

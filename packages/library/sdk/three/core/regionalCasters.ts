@@ -46,11 +46,12 @@ export function casterRanges(
   mesh: number,
   primitive: number,
   field: 'exclude' | 'faces' = 'exclude',
+  fragment?: string,
 ) {
   if (!targets) return;
   const ranges: CasterCut[] = [];
   for (const [target, t] of targets.entries()) {
-    if (t.role !== (inside ? 'interior' : 'exterior')) continue;
+    if (t.fragment !== fragment || t.role !== (inside ? 'interior' : 'exterior')) continue;
     for (const [m, p, first, count] of t[field]) {
       if (m === mesh && p === primitive) ranges.push({ first, end: first + count, target });
     }

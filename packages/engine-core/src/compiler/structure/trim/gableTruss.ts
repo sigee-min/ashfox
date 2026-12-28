@@ -1,3 +1,4 @@
+import { readCell } from '../bricks';
 import {
   hasClearGableFace,
   isWallFramingCell,
@@ -455,7 +456,7 @@ function sameNeighbors(grid: StructureGrid, base: StructureGrid, [x, y, z]: V3) 
     for (let dz = Math.max(0, z - 1); dz <= Math.min(d - 1, z + 1); dz++)
       for (let dx = Math.max(0, x - 1); dx <= Math.min(w - 1, x + 1); dx++) {
         const at = (dy * d + dz) * w + dx;
-        if (grid.voxels[at] !== base.voxels[at]) return false;
+        if (readCell(grid.voxels, at) !== readCell(base.voxels, at)) return false;
       }
   return true;
 }

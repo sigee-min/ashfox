@@ -1,8 +1,7 @@
 /**
  * What a regional world draws: one mesh set per tile with shared materials, and one instanced mesh
  * per archetype part over the placements and plants of the shown tiles. An archetype with a crowd
- * file moves, and is drawn by the actors instead. A model key is the number of an archetype, or
- * that of its `interior.glb` (`insideKey`).
+ * file moves, and is drawn by the actors instead. Near fragments share one mesh set by identity.
  *
  * Owner: three/core. A tile is drawn hidden or shown; which one is the stream's decision.
  */
@@ -13,6 +12,7 @@ import {
   regionalTileKey,
   type RegionalArchetype,
   type RegionalClusterRun,
+  type RegionalFragment,
   type RegionalHeader,
   type RegionalPlacement,
 } from '../../spec/regionalIndex';
@@ -144,6 +144,8 @@ const createTileBinder = (deps: RegionalDrawDeps, relief: RegionalRelief) => {
 
 export interface RegionalArchetypeModel {
   readonly design: RegionalArchetype;
+  readonly fragment?: RegionalFragment;
+  readonly gltf?: ThreeGltf;
   readonly leaves?: PlacementLeaves;
   readonly motion?: ReturnType<typeof propMotion>;
   readonly parts: readonly RegionalArchetypePart[];
@@ -159,10 +161,7 @@ export interface RegionalArchetypeModel {
   readonly own: readonly THREE.Texture[];
 }
 
-/** The model key of the `interior.glb` of an archetype, and the archetype of a key. */
-export const insideKey = (archetype: number): number => -1 - archetype;
-const archetypeOf = (key: number): number => (key < 0 ? -1 - key : key);
-
+export type RegionalFragmentCover = ReadonlyMap<number, readonly RegionalPlacement[]>;
 /** Gives the materials of a model that samples no array the maps that the header lists. */
 const dress = async (
   gltf: ThreeGltf,
@@ -306,7 +305,9 @@ function propMotion({ scene, animations, parser }: ThreeGltf) {
   if (animations.length !== 1) return;
   const [clip] = animations;
   if (!clip || !clip.duration) return;
-  const source = parser.json.animations[0] as { channels: { target: { node: number } }[] };
+  const source = parser.json.animations[0] as {
+    channels: { target: { node: number } }[];
+  };
   const targets = new Set(source.channels.map((c) => c.target.node));
   const mixer = new THREE.AnimationMixer(scene);
   const action = mixer.clipAction(clip).play();
@@ -436,13 +437,13 @@ function bindDrivers(
   parts: RegionalArchetypePart[],
   gltf: ThreeGltf,
   archetype: RegionalArchetype,
-  inside: boolean,
+  fragment?: string,
 ) {
   for (const part of parts) {
     if (!part.joint) continue;
     const node = gltf.parser.associations.get(part.joint.driver)?.nodes;
     const target = archetype.targets?.findIndex(
-      (t) => t.role === (inside ? 'interior' : 'exterior') && t.joints.includes(node!),
+      (t) => t.fragment === fragment && t.joints.includes(node!),
     );
     if (target !== undefined && target >= 0) driven.set(part.joint.driver, target);
   }
@@ -463,12 +464,13 @@ async function exteriorParts(
   gltf: ThreeGltf,
   textures: RegionalTextures,
   archetype: RegionalArchetype,
-  inside: boolean,
+  fragment: RegionalFragment | undefined,
   signal: AbortSignal,
 ) {
-  const batch = inside ? undefined : archetype.batch;
+  const inside = !!fragment?.id.startsWith('interior/');
+  const batch = !fragment || fragment.id.startsWith('distant/') ? archetype.batch : undefined;
   const motion = propMotion(gltf);
-  const voxel = !!archetype.voxels;
+  const voxel = !!archetype.voxels && !fragment?.id.startsWith('distant/');
 
   const split = motion && batch && publishedParts(gltf, batch.runs);
   const surfaces = await Promise.all(
@@ -479,11 +481,21 @@ async function exteriorParts(
   );
   const parts = meshesOf(gltf.scene).flatMap((mesh) => {
     const part = partOf(mesh);
-    const ref = gltf.parser.associations.get(mesh) as { meshes: number; primitives: number };
-    part.cuts = casterRanges(archetype.targets, inside, ref.meshes, ref.primitives);
+    const ref = gltf.parser.associations.get(mesh) as {
+      meshes: number;
+      primitives: number;
+    };
+    part.cuts = casterRanges(
+      archetype.targets,
+      inside,
+      ref.meshes,
+      ref.primitives,
+      'exclude',
+      fragment?.id,
+    );
     indexEmission(
       part.geometry,
-      casterRanges(archetype.targets, inside, ref.meshes, ref.primitives, 'faces'),
+      casterRanges(archetype.targets, inside, ref.meshes, ref.primitives, 'faces', fragment?.id),
     );
     if (surfaces.length) {
       const material = gltf.parser.associations.get(part.material)?.materials;
@@ -498,7 +510,7 @@ async function exteriorParts(
     const rigid = motion && skin.isSkinnedMesh ? jointParts(skin, part, motion) : [part];
     return rigid.flatMap(emissionParts);
   });
-  bindDrivers(parts, gltf, archetype, inside);
+  bindDrivers(parts, gltf, archetype, fragment?.id);
   return { parts, motion };
 }
 
@@ -509,33 +521,43 @@ const readModel = async (
   loader: ReturnType<typeof regionalGeometry>,
   archetype: RegionalArchetype,
   signal: AbortSignal,
-  inside: boolean,
+  fragment: RegionalFragment | undefined,
   own: THREE.Texture[],
-): Promise<Pick<RegionalArchetypeModel, 'parts' | 'crowd' | 'motion'>> => {
-  const roles = regionalModelRoles(inside);
+): Promise<Pick<RegionalArchetypeModel, 'parts' | 'crowd' | 'motion' | 'gltf'>> => {
+  const inside = !!fragment?.id.startsWith('interior/');
+  const files = fragment
+    ? [{ ...fragment.file, layers: fragment.layers }]
+    : regionalModelFiles(archetype);
   const [model, meta, words] = await Promise.all(
-    roles.map((role) => {
-      const file = archetype.files.find((held) => held.role === role);
+    files.map(async (file) => {
       if (!file) return;
-      return Promise.all([
+      const [bytes] = await Promise.all([
         source.file(file, signal),
         textures.layers('archetype', file.layers ?? [], signal),
-      ]).then(([bytes]) => bytes);
+      ]);
+      if (bytes.length !== file.bytes) throw new Error('Regional file length mismatch');
+      return bytes;
     }),
   );
-  if (!model) throw new Error(`${archetype.id} has no ${roles[0]}`);
+  if (!model) throw new Error(archetype.id + ' has no geometry');
   signal.throwIfAborted();
   const { gltf } = await loader.read(model, signal);
   try {
     signal.throwIfAborted();
-    checkRegionalGeometry(archetype, inside, gltf.parser.json);
+    checkRegionalGeometry(archetype, inside, gltf.parser.json, fragment?.id);
     if (!inside && archetype.maps) await dress(gltf, archetype.maps, textures, signal, own);
     if (!meta || !words) {
-      return await exteriorParts(gltf, textures, archetype, inside, signal);
+      return {
+        ...(await exteriorParts(gltf, textures, archetype, fragment, signal)),
+        gltf: fragment?.trim !== undefined ? gltf : undefined,
+      };
     }
     const crowd = {
       scene: gltf.scene,
-      meta: { ...JSON.parse(new TextDecoder().decode(meta)), texture: 'bat.bin' },
+      meta: {
+        ...JSON.parse(new TextDecoder().decode(meta)),
+        texture: 'bat.bin',
+      },
       words: new Uint16Array(words.slice().buffer),
     };
     return { parts: [], crowd };
@@ -578,35 +600,52 @@ const releaseModel = (model: RegionalArchetypeModel, textures: RegionalTextures)
   textures.release(model.own);
 };
 
-const regionalModelRoles = (inside: boolean) =>
-  inside ? ['interior.glb'] : ['exterior.glb', 'bat.json', 'bat.bin'];
-
-function modelReservation(key: number, design: RegionalArchetype) {
-  const roles = regionalModelRoles(key < 0);
-  const bytes = design.files
-    .filter((file) => roles.includes(file.role))
-    .reduce((n, file) => n + file.bytes, 0);
-  return { bytes, id: 'model/' + key + '/' + design.files[0]!.sha256 };
-}
-
+const regionalModelFiles = (design: RegionalArchetype) =>
+  ['exterior.glb', 'bat.json', 'bat.bin'].map((role) => design.files.find((f) => f.role === role));
 async function modelLeaves(
   source: RegionalSource,
   key: number,
   archetype: RegionalArchetype,
   scope: AbortSignal,
 ) {
-  if (
-    !archetype.leaves?.length ||
-    (key < 0 && !archetype.leaves.some((l) => l.role === 'interior'))
-  )
-    return;
+  if (!archetype.leaves?.length) return;
   return new PlacementLeaves(
     archetype,
-    await regionalBody(source, archetypeOf(key), scope),
+    await regionalBody(source, key, scope),
     source.index.header.blockMeters,
   );
 }
 
+function regionalModelIdentity(design: RegionalArchetype, fragment?: RegionalFragment) {
+  const bytes =
+    fragment?.file.bytes ?? regionalModelFiles(design).reduce((n, f) => n + (f?.bytes ?? 0), 0);
+  const id = JSON.stringify([
+    'model',
+    design.id,
+    fragment?.id,
+    fragment?.file.sha256 ?? design.files[0]!.sha256,
+  ]);
+  return { id, bytes };
+}
+function regionalModelFailure(
+  design: RegionalArchetype,
+  outside: boolean,
+  error: unknown,
+  report: (design: RegionalArchetype, error: unknown) => void,
+) {
+  if (outside && !design.interior) report(design, error);
+  if (outside && error instanceof RegionalLinkError) throw error;
+  return error instanceof RegionalLinkError ? error : String(error);
+}
+
+function regionalFragmentKeys() {
+  const indices = new WeakMap<RegionalFragment, number>();
+  let next = -1;
+  return (f: RegionalFragment) => {
+    if (!indices.has(f)) indices.set(f, next--);
+    return indices.get(f)!;
+  };
+}
 /** A model is held by every tile, room or flight that references it. */
 export const createRegionalModels = (
   source: RegionalSource,
@@ -627,6 +666,7 @@ export const createRegionalModels = (
   /** Why a key has no model. */
   const errors = new Map<number, string | RegionalLinkError>();
   const rooms = new Map<number, AbortController>();
+  const fragmentKey = regionalFragmentKeys();
 
   const { blockMeters } = source.index.header;
   const read = async (
@@ -634,19 +674,24 @@ export const createRegionalModels = (
     scope: AbortSignal,
     files: RegionalSource,
     archetype: RegionalArchetype,
+    fragment?: RegionalFragment,
   ) => {
     const current = () => !scope.aborted;
     const own: THREE.Texture[] = [];
     let model: RegionalArchetypeModel | undefined;
     try {
-      const parts = await readModel(files, textures, loader, archetype, scope, key < 0, own);
-      const leaves = await modelLeaves(files, key, archetype, scope);
+      const parts = await readModel(files, textures, loader, archetype, scope, fragment, own);
+      const leaves =
+        key < 0
+          ? models.get(files.index.header.archetypes.indexOf(archetype))?.leaves
+          : await modelLeaves(files, key, archetype, scope);
       model = {
         ...parts,
         design: archetype,
+        fragment,
         leaves,
         own,
-        bounds: boundsOf(archetype, blockMeters),
+        bounds: boundsOf(archetype, fragment ? 1 : blockMeters),
       };
       await uploadInTurns(model, scope, upload);
       scope.throwIfAborted();
@@ -673,35 +718,41 @@ export const createRegionalModels = (
     user: AbortSignal,
     outside: boolean,
     files = source,
-  ): Promise<void> => {
+    near?: RegionalFragment,
+  ): Promise<number> => {
     const pin = AbortSignal.any([signal, user]);
-    const design = files.index.header.archetypes[archetypeOf(key)]!;
-    const { bytes, id } = modelReservation(key, design);
+    const design = files.index.header.archetypes[key]!;
+    const fragment = near ?? design.fragments?.distant[0];
+    if (near) key = fragmentKey(near);
+    const { id, bytes } = regionalModelIdentity(design, fragment);
     try {
       await source.residency.acquire(
         id,
         bytes,
         pin,
-        (scope) => read(key, scope, files, design),
+        (scope) => read(key, scope, files, design, fragment),
         true,
       );
       errors.delete(key);
     } catch (error) {
-      if (pin.aborted) return;
-      if (outside && !design.interior) onError(design, error);
-      errors.set(key, error instanceof RegionalLinkError ? error : String(error));
-      if (outside && error instanceof RegionalLinkError) throw error;
+      if (near) throw error;
+      if (pin.aborted) return key;
+      errors.set(key, regionalModelFailure(design, outside, error, onError));
     }
+    return key;
   };
   return {
     models,
     errors,
+    fragment: (at: number, fragment: RegionalFragment, scope: AbortSignal) =>
+      load(at, scope, true, source, fragment),
     loadInside(key: number) {
       const room = rooms.get(key) ?? new AbortController();
       rooms.set(key, room);
-      return load(key, room.signal, false);
+      return load(key, room.signal, false).then(() => {});
     },
-    load: (key: number, user = signal, files = source) => load(key, user, true, files),
+    load: (key: number, user = signal, files = source) =>
+      load(key, user, true, files).then(() => {}),
     drop(key: number) {
       rooms.get(key)?.abort();
       rooms.delete(key);
@@ -764,19 +815,20 @@ interface InstanceSet {
 /** Where a placement puts the point `pivot` of its archetype file. */
 export const regionalPlacementMatrix = (
   { blockMeters }: Pick<RegionalHeader, 'blockMeters'>,
-  { pivot }: Pick<RegionalArchetype, 'pivot'>,
+  { pivot, fragments }: Pick<RegionalArchetype, 'pivot' | 'fragments'>,
   { x, y, z, turn }: RegionalPlacement,
   out: THREE.Matrix4,
 ): THREE.Matrix4 => {
   // Quarter turns about Y; turn 1 carries +Z to +X.
+  const unit = fragments ? blockMeters : 1;
   const cos = turn === 0 ? 1 : turn === 2 ? -1 : 0;
   const sin = turn === 1 ? 1 : turn === 3 ? -1 : 0;
   const px = pivot[0] * blockMeters;
   const pz = pivot[1] * blockMeters;
   return out.set(
-    cos, 0, sin, x * blockMeters - cos * px - sin * pz,
-    0, 1, 0, y * 0.5 * blockMeters,
-    -sin, 0, cos, z * blockMeters + sin * px - cos * pz,
+    cos * unit, 0, sin * unit, x * blockMeters - cos * px - sin * pz,
+    0, unit, 0, y * 0.5 * blockMeters,
+    -sin * unit, 0, cos * unit, z * blockMeters + sin * px - cos * pz,
     0, 0, 0, 1,
   ); // prettier-ignore
 };
@@ -957,6 +1009,23 @@ class RegionalDraw {
   private readonly worldPlaced = new THREE.Matrix4();
   private windows?: WindowLighting;
   private readonly dirty = new Set<number>();
+  private fragments: RegionalFragmentCover = new Map();
+  private readonly near = new Set<string>();
+  private readonly structures = new WeakMap<RegionalArchetype, THREE.Group>();
+  publishFragments(next: RegionalFragmentCover) {
+    this.near.clear();
+    for (const [key, rows] of next) {
+      this.dirty.add(key);
+      for (const row of rows) {
+        this.near.add(row.id);
+        this.dirty.add(row.archetype);
+      }
+    }
+    for (const rows of this.fragments.values())
+      for (const row of rows) this.dirty.add(row.archetype);
+    this.fragments = next;
+    this.moved = true;
+  }
   private readonly instance = new THREE.Matrix4();
 
   constructor(
@@ -990,7 +1059,7 @@ class RegionalDraw {
     current: () => boolean,
     linked: (current: () => boolean) => Promise<void> | undefined,
   ): Promise<void> {
-    if (model.crowd || (key >= 0 && model.design.batch)) return;
+    if (model.crowd || model.design.batch) return;
     const set = this.setFor(key, model, 1);
     let ready = false;
     try {
@@ -1171,7 +1240,7 @@ class RegionalDraw {
         if (this.standing.has(id) !== standing.has(id)) keys.add(archetype);
       }
     }
-    for (const key of [...keys]) keys.add(archetypeOf(key));
+    for (const key of this.fragments.keys()) keys.add(key);
     this.furnished = spots;
     this.standing = standing;
     for (const key of keys) this.rebuild(key);
@@ -1215,7 +1284,7 @@ class RegionalDraw {
         for (const mesh of set.meshes) updateEmission(mesh);
         for (const mesh of set.far) if (mesh) updateEmission(mesh);
       }
-      if (key < 0 || !set.closedPlacements.length) continue;
+      if (!set.closedPlacements.length) continue;
       model?.parts.forEach((part, i) => {
         if (part.backing)
           lightBacking(
@@ -1236,20 +1305,18 @@ class RegionalDraw {
     const set = this.sets.get(key);
     if (!set) return;
     this.clearSet(set);
+    const parent = set.holder.parent;
     set.holder.removeFromParent();
+    if (parent && parent !== this.deps.root && !parent.children.length) parent.removeFromParent();
     this.sets.delete(key);
   }
 
   dispose(): void {
-    for (const set of this.sets.values()) {
-      this.clearSet(set);
-      set.holder.removeFromParent();
-    }
+    for (const key of this.sets.keys()) this.forget(key);
     this.slots.dispose();
     this.clearClusters();
     this.poses.clear();
     this.vacant.clear();
-    this.sets.clear();
     this.shownTiles.clear();
     for (const material of this.binder.materials()) disposeRegionalMaterial(material);
     this.shadows.dispose();
@@ -1340,8 +1407,17 @@ class RegionalDraw {
         closedPlacements: [],
       };
       const { id } = model.design;
-      set.holder.name = key < 0 ? `${id}:interior` : id;
-      this.deps.root.add(set.holder);
+      if (model.fragment) {
+        const structure = this.structures.get(model.design) ?? new THREE.Group();
+        structure.name = id;
+        this.structures.set(model.design, structure);
+        if (!structure.parent) this.deps.root.add(structure);
+        set.holder.name = model.fragment.id;
+        structure.add(set.holder);
+      } else {
+        set.holder.name = id;
+        this.deps.root.add(set.holder);
+      }
       this.sets.set(key, set);
     }
     if (count <= set.capacity) return set;
@@ -1404,12 +1480,13 @@ class RegionalDraw {
   }
 
   moveLeaf(key: number, id: string, state: PlacementLeaves) {
-    for (const index of [key, insideKey(key)]) {
+    for (const index of [key, ...this.fragments.keys()]) {
+      if (index !== key && !this.fragments.get(index)?.some((p) => p.id === id)) continue;
       const set = this.sets.get(index);
       if (!set) continue;
-      if (index === key && this.windows) {
+      if (this.windows) {
         const slot = set.closedPlacements.findIndex((p) => p.id === id);
-        const model = this.models.get(key);
+        const model = this.models.get(index);
         if (slot >= 0)
           model?.parts.forEach((part, i) => {
             if (part.backing)
@@ -1565,16 +1642,23 @@ class RegionalDraw {
     return cluster;
   }
 
+  private modelPlacements(key: number, model: RegionalArchetypeModel) {
+    const { design } = model;
+    return key < 0
+      ? (this.fragments.get(key) ?? []).filter(
+          (p) => !model.fragment!.id.startsWith('interior/') || this.standing.has(p.id),
+        )
+      : design.batch
+        ? []
+        : [...this.shownTiles.values()]
+            .flatMap((data) => [...data.placements, ...data.plants])
+            .filter((placement) => placement.archetype === key && !this.near.has(placement.id));
+  }
   private rebuild(key: number): void {
     const model = this.models.get(key);
     if (!model || model.crowd) return;
     const { design } = model;
-    const placed =
-      key >= 0 && design.batch
-        ? []
-        : [...this.shownTiles.values()]
-            .flatMap((data) => [...data.placements, ...data.plants])
-            .filter((placement) => placement.archetype === key);
+    const placed = this.modelPlacements(key, model);
     const outside = placed.map((at) =>
       casterSpot(regionalPlacementMatrix(this.header, design, at, new THREE.Matrix4()), design, at),
     );
@@ -1583,7 +1667,13 @@ class RegionalDraw {
     const set = this.setFor(key, model, spots.length);
     // Three sorts groups before meshes. Keep the sun depth sync ahead of every
     // receiver, then fill depth from props to shell to facade, backing first.
-    const order = key < 0 ? -4 : design.interior ? -2 : this.furnished.has(key) ? -6 : 0;
+    const order = model.fragment?.id.startsWith('interior/')
+      ? -4
+      : design.interior
+        ? -2
+        : this.furnished.has(key)
+          ? -6
+          : 0;
     set.meshes.forEach((mesh, i) => {
       mesh.renderOrder = model.parts[i]!.backing ? order - 1 : order;
       if (set.far[i]) set.far[i]!.renderOrder = order;

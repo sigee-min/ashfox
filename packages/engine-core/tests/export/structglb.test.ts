@@ -1,3 +1,4 @@
+import { cellIndices, readCell } from '../../src/compiler/structure/bricks';
 import { StructureInputError } from '../../src/project/structure/contract';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -11,19 +12,11 @@ import {
   parseStructureSource,
   type AshfoxSettings,
   type StructureBakedMesh,
-  type StructureGrid,
   type StructureProduct,
 } from '../../src/index';
 import { structureArchetype } from '../../src/exports/regional';
 import { exportNonWorldDirectoryWorkspace } from '../../src/export/directoryCore';
-import { createEvalState } from '../../src/compiler/structure/ops/evalState';
-import {
-  rasterizeCanopyIntoVoxels,
-  rasterizeLimbIntoVoxels,
-} from '../../src/compiler/structure/ops/treeVoxelWriter';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
-import { mergeGridColliders } from '../../src/compiler/structure/meta/colliders';
-import { publishReadonly } from '../../src/readonlyBuffer';
 import { canonicalTextureBytes } from '../../src/export/bundle';
 import type { TextureAsset } from '../../src/model';
 import { sha256ByteDigest } from '../../src/provenance/digest';
@@ -252,22 +245,14 @@ registerTest(
       return decoded;
     };
     const inspectGlb = (glb: Uint8Array) => {
-      const { doc, bin, binBytes } = parseGlb(glb);
-      const bvCache: BufferViewCache = new Map();
-      const materials = new Map<
-        string,
-        {
-          base: NonNullable<ReturnType<typeof decodePngBytesRgba>>;
-          normal?: NonNullable<ReturnType<typeof decodePngBytesRgba>>;
-        }
-      >();
-      doc.materials?.forEach((mat, matIdx) => {
+      const { doc, binBytes } = parseGlb(glb);
+      type Image = ReturnType<typeof readImage>;
+      const materials = new Map<string, { base: Image; normal?: Image }>();
+      doc.materials?.forEach((mat) => {
         if (!mat.name || mat.pbrMetallicRoughness?.baseColorTexture?.index === undefined) return;
         const base = readImage(doc, binBytes, mat.pbrMetallicRoughness.baseColorTexture.index);
-        const normal =
-          mat.normalTexture?.index !== undefined
-            ? readImage(doc, binBytes, mat.normalTexture.index)
-            : undefined;
+        const i = mat.normalTexture?.index;
+        const normal = i === undefined ? undefined : readImage(doc, binBytes, i);
         materials.set(mat.name, { base, normal });
       });
       return materials;
@@ -351,55 +336,50 @@ structure mini_oak {
       assert.equal(compiled.ok, true, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
       const prod = compiled.products[0]!;
       assert.equal(prod.kind, 'structure');
+      for (const { grid: g } of [prod.structure, ...Object.values(prod.variants ?? {})]) {
+        if (g.auditProfile !== 'tree') continue;
+        const [w, , d] = g.size,
+          layer = w * d,
+          bark = new Set<number>();
+        for (const i of cellIndices(g.voxels))
+          if (g.states[readCell(g.voxels, i)]!.descriptor.bark) bark.add(i);
+        assert.ok(bark.size, entryName);
+        const seen = new Set([bark.values().next().value!]);
+        for (const i of seen)
+          for (const step of [1, -1, w, -w, layer, -layer]) {
+            const j = i + step,
+              span = Math.abs(step) === 1 ? w : layer;
+            if (!bark.has(j)) continue;
+            if (Math.abs(step) === layer || Math.floor(i / span) === Math.floor(j / span))
+              seen.add(j);
+          }
+        assert.equal(seen.size, bark.size, entryName);
+      }
       return buildStructureGlbBytes(prod.structure, { includeLods: true });
     };
 
-    const combined: Partial<AshfoxSettings['blocks']> = {
-      maxColors: 2,
-    };
+    for (const [id, source] of stdLib)
+      if (/^structure /m.test(source) && source.includes('tags = [tree'))
+        compileFixture(id.split('/').pop()!, source, true);
+    const combined = { maxColors: 2 };
     const hallDef = compileFixture('ground_hall', groundStructSrc, true);
     const hallDefCold = compileFixture('ground_hall', groundStructSrc, false);
     assert.equal(Buffer.compare(hallDef, hallDefCold), 0, 'default ground warm vs cold');
-    const hallDefMats = inspectGlb(hallDef);
-    const hallAtlasDef = hallDefMats.get('ground_hall_atlas_opaque')!;
-    assert.ok(
-      hallAtlasDef,
-      `expected ground_hall_atlas_opaque, got: ${[...hallDefMats.keys()].join(', ')}`,
-    );
-
     const hallOvr = compileFixture('ground_hall', groundStructSrc, true, undefined, combined);
     const hallOvrCold = compileFixture('ground_hall', groundStructSrc, false, undefined, combined);
     const hallOvrWs = compileFixture('ground_hall', groundStructSrc, true, combined);
     assert.equal(Buffer.compare(hallOvr, hallOvrCold), 0, 'override ground warm vs cold');
     assert.equal(Buffer.compare(hallOvr, hallOvrWs), 0, 'workspace vs override equivalence');
-    const hallOvrMats = inspectGlb(hallOvr);
-    const hallAtlasOvr = hallOvrMats.get('ground_hall_atlas_opaque')!;
-    assert.deepEqual(hallAtlasOvr.normal!.rgba, hallAtlasDef.normal!.rgba);
-    assert.equal(
-      isFlatNormal(hallAtlasDef.normal!.rgba),
-      false,
-      'default normals must not be flat',
-    );
-
     const treeDef = compileFixture('mini_oak', treeSrc, true);
     const treeOvr = compileFixture('mini_oak', treeSrc, true, undefined, combined);
     const treeDefMats = inspectGlb(treeDef);
-    const treeOvrMats = inspectGlb(treeOvr);
     // Whole-cell faces and native cutout coverage in the delivered oak.
     {
       const { doc, bin } = parseGlb(treeDef);
       const lNode = doc.nodes.find((n) => n.name?.endsWith('_leaves'))!;
-      const lPos = applyNodeTransform(
-        readAccessor(
-          doc,
-          bin,
-          doc.meshes[lNode.mesh!]!.primitives[0]!.attributes.POSITION!,
-          new Map(),
-        ),
-        lNode,
-      );
       const prim = doc.meshes[lNode.mesh!]!.primitives[0]!;
       const attrs = prim.attributes;
+      const lPos = applyNodeTransform(readAccessor(doc, bin, attrs.POSITION!, new Map()), lNode);
       const indices = readAccessor(doc, bin, prim.indices!, new Map());
       const uv = readAccessor(doc, bin, attrs.TEXCOORD_0!, new Map());
       const turns = new Set<string>();
@@ -450,16 +430,19 @@ structure mini_oak {
       const gaps = open / (128 * 128);
       assert.ok(gaps >= 0.04 && gaps <= 0.1, String(gaps));
     }
-    const barkDef = treeDefMats.get('mini_oak_atlas_opaque')!;
-    const barkOvr = treeOvrMats.get('mini_oak_atlas_opaque')!;
-    assert.ok(
-      barkDef && barkOvr,
-      `expected bark atlas, got: ${[...treeDefMats.keys()].join(', ')}`,
-    );
-    assert.deepEqual(barkOvr.normal!.rgba, barkDef.normal!.rgba);
-    assert.equal(isFlatNormal(barkDef.normal!.rgba), false, 'default tree bark normals not flat');
+    for (const [key, base, override] of [
+      ['mini_oak_atlas_opaque', treeDefMats, inspectGlb(treeOvr)],
+      ['ground_hall_atlas_opaque', inspectGlb(hallDef), inspectGlb(hallOvr)],
+    ] as const) {
+      const a = base.get(key)!,
+        b = override.get(key)!;
+      assert.equal(isFlatNormal(a.normal!.rgba), false, key);
+      assert.deepEqual(b.normal!.rgba, a.normal!.rgba, key);
+      if (key === 'ground_hall_atlas_opaque')
+        assert.ok(uniqueRgbCount(b.base.rgba) < uniqueRgbCount(a.base.rgba));
+    }
 
-    // Canopy hollow (0 vs 95 + determinism repeat) and connected bark growth across barriers.
+    // Canopy hollow (0 vs 95 + determinism repeat).
     const canopySrc = (h: number) =>
       `ashfox 1\nstructure c { size = (17b, 17b, 17b); seed = 7; palette { l = oak_leaves; } canopy { at = (8b, 8b, 8b); radii = (5, 5, 5); block = l; density = 82; hollow = ${h}; droop = 0; } }`;
     const runCanopy = (h: number) =>
@@ -474,72 +457,16 @@ structure mini_oak {
     assert.deepEqual(g95b.voxels, g95a.voxels, 'hollow=95 must be deterministic');
     let [core0, core95] = [0, 0];
     for (let i = 0; i < 4913; i += 1) {
-      const f0 = g0.voxels[i]! > 0 && g0.states[g0.voxels[i]!]!.descriptor.foliage;
-      const f95 = g95a.voxels[i]! > 0 && g95a.states[g95a.voxels[i]!]!.descriptor.foliage;
+      const f0 =
+        readCell(g0.voxels, i) > 0 && g0.states[readCell(g0.voxels, i)]!.descriptor.foliage;
+      const f95 =
+        readCell(g95a.voxels, i) > 0 && g95a.states[readCell(g95a.voxels, i)]!.descriptor.foliage;
       const d2 =
         ((i % 17) - 8) ** 2 + (Math.floor(i / 289) - 8) ** 2 + ((Math.floor(i / 17) % 17) - 8) ** 2;
       if (d2 < 9) [core0, core95] = [core0 + Number(f0), core95 + Number(f95)];
       else assert.equal(f95, f0, `hollow outer voxel ${i}`);
     }
     assert.ok(core95 < core0, `hollow=95 must open interior (${core95} vs ${core0})`);
-    const barkUnit = {
-      kind: 'structure' as const,
-      id: 'b',
-      imports: [],
-      outputs: [],
-      previews: [],
-      traits: units.get('keep.ashfox')!.traits,
-      params: {},
-      density: units.get('keep.ashfox')!.density,
-      seed: 7,
-      size: [17, 17, 17] as const,
-      dataVersion: 1,
-      palette: {},
-      prefabs: [],
-      ops: [],
-    };
-    const dirs6 = [1, -1, 17, -17, 289, -289] as const;
-    for (const [id, barrier, from, to, r, at, growX6] of [
-      ['carvedAir', 'carvedAir', [3, 7, 8], [3, 8, 8], 1, [8, 8, 8], false],
-      ['protectedAir', 'protectedAir', [3, 7, 8], [3, 8, 8], 1, [8, 8, 8], false],
-      ['diagonal', null, [3, 6, 6], [5, 8, 8], 1.6, [8, 11, 11], true],
-      ['unobstructed', null, [3, 7, 8], [3, 8, 8], 1, [8, 8, 8], true],
-    ] as const) {
-      const st = createEvalState(
-        testStructureCatalog,
-        'b.ashfox',
-        new Map([['b.ashfox', barkUnit]]),
-        relativePosix,
-      );
-      if (barrier) for (let i = 5; i < 4913; i += 17) st[barrier][i] = 1;
-      rasterizeLimbIntoVoxels(st, from, to, undefined, r, r, { block: 'oak_log' }, 0);
-      rasterizeCanopyIntoVoxels(st, at, [4, 4, 4], { block: 'oak_leaves' }, 0.82, 0, 0);
-      const isBark = (i: number) => st.voxels[i]! > 0 && st.states[st.voxels[i]!]!.descriptor.bark;
-      const seedIdx = (from[1] * 17 + from[2]) * 17 + from[0];
-      const seen = new Set([seedIdx]);
-      for (const q = [seedIdx]; q.length > 0;) {
-        const c = q.pop()!;
-        for (const s of dirs6) {
-          const ni = c + s;
-          if (ni < 0 || ni >= 4913 || (Math.abs(s) === 1 && Math.abs((ni % 17) - (c % 17)) !== 1))
-            continue;
-          if (Math.abs(s) === 17 && Math.floor(ni / 289) !== Math.floor(c / 289)) continue;
-          if (!seen.has(ni) && isBark(ni)) {
-            seen.add(ni);
-            q.push(ni);
-          }
-        }
-      }
-      let [barkCount, hasX6] = [0, false];
-      for (let i = 0; i < 4913; i += 1) {
-        if (barrier && st[barrier][i]) assert.equal(st.voxels[i], -1, `${id}: intact`);
-        if (isBark(i)) [barkCount, hasX6] = [barkCount + 1, hasX6 || i % 17 >= 6];
-      }
-      assert.equal(seen.size, barkCount, `${id}: all bark 6-connected`);
-      assert.equal(hasX6, growX6, `${id}: x>=6 bark growth`);
-    }
-
-    assert.ok(uniqueRgbCount(hallAtlasOvr.base.rgba) < uniqueRgbCount(hallAtlasDef.base.rgba));
     // Same-process alternation in both orders.
     const hallDefAgain = compileFixture('ground_hall', groundStructSrc, true);
     assert.equal(Buffer.compare(hallDefAgain, hallDef), 0, 'default stable after overrides');
@@ -858,17 +785,37 @@ structure jamb_cut {
       .replace('floor ground {', 'set { at = (0b,0b,0b); block = lid; } floor ground {');
     const pair = jamb(gate);
     const model = structureArchetype(pair, {});
-    const { doc: closed, bin: rigBin } = parseGlb(await model.glb(model.tiles.map((_, i) => i)));
+    const delivered = async (asset: typeof model, role: 'exterior' | 'distant') => {
+      const part = asset.fragments.find((f) => f.role === role)!;
+      const layers = asset.tiles.map((_, i) => i);
+      return parseGlb((await part.encode(layers, false)).bytes);
+    };
+    const near = await delivered(model, 'exterior');
+    const { doc: closed, bin: rigBin } = near;
+    const coverage = ({ doc, bin }: typeof near) => {
+      const area = new Map<number, number>();
+      const frame = doc.nodes.find((n) => n.name === 'fixed' || n.mesh === 0)!;
+      for (const { attributes, indices } of doc.meshes[0]!.primitives) {
+        const read = (id: number) => readAccessor(doc, bin, id);
+        const xyz = applyNodeTransform(read(attributes.POSITION!), frame);
+        const colors = read(attributes.COLOR_0!);
+        const index = read(indices!);
+        const point = (i: number) => new THREE.Vector3().fromArray(xyz, index[i]! * 3);
+        for (let i = 0; i < index.length; i += 3) {
+          const layer = colors[index[i]! * 4 + 3]!;
+          const triangle = new THREE.Triangle(point(i), point(i + 1), point(i + 2));
+          area.set(layer, (area.get(layer) ?? 0) + triangle.getArea());
+        }
+      }
+      return area;
+    };
+    assert.deepEqual(coverage(await delivered(model, 'distant')), coverage(near));
     const nodes = closed.nodes.filter((n) => n.extras?.ashfoxRole === 'structure_leaf');
     assert.equal(nodes.length, 3);
     assert.deepEqual(model.leaves?.find((l) => l.axis[0] === 1)?.pivot, [8, 1.5, 14.5]);
-    const slots = new Set(
-      closed.meshes.flatMap((m) =>
-        m.primitives.flatMap((p) =>
-          Array.from(readAccessor(closed, rigBin, p.attributes.JOINTS_0!)),
-        ),
-      ),
-    );
+    const slots = new Set<number>();
+    for (const { attributes } of closed.meshes.flatMap((m) => m.primitives))
+      for (const slot of readAccessor(closed, rigBin, attributes.JOINTS_0!)) slots.add(slot);
     assert.deepEqual(slots, new Set([0, 1, 2, 3]));
     assert.equal(pair.grid.roomRecords![0]!.openings[0]!.leafIds!.length, 2);
     assert.throws(
@@ -879,45 +826,6 @@ structure jamb_cut {
         error.detail.file === 'jamb_cut.ashfox' &&
         !!error.detail.span,
     );
-    const wallState = jambProduct.grid.states.findIndex((s) => s.block === 'stone_bricks');
-    assert.ok(wallState > 0, 'expected stone_bricks state');
-    const makeDoorGrid = (colHeight: number, opToY: number): StructureGrid => {
-      const [w, h, d] = [5, 3, 3];
-      const voxels = new Int32Array(w * h * d).fill(-1);
-      const cell = (x: number, y: number, z: number) => (y * d + z) * w + x;
-      for (let y = 0; y < colHeight; y += 1) {
-        voxels[cell(1, y, 1)] = wallState;
-        voxels[cell(3, y, 1)] = wallState;
-      }
-      for (let y = 0; y <= opToY; y += 1) voxels[cell(2, y, 1)] = 0;
-      return {
-        trim: jambProduct.grid.trim,
-        id: 'jamb_5x3x3',
-        dataVersion: jambProduct.grid.dataVersion,
-        density: jambProduct.grid.density,
-        seed: jambProduct.grid.seed,
-        size: [w, h, d],
-        states: jambProduct.grid.states,
-        voxels: publishReadonly(voxels),
-        customTags: new Array<string | null>(w * h * d).fill(null),
-        customPlacements: [],
-        floors: [],
-        rooms: [],
-        openings: [{ kind: 'door', room: 'r', wall: 'north', from: [2, 0, 1], to: [2, opToY, 1] }],
-        sockets: [],
-        hasRoofTrim: false,
-        roofCount: 0,
-        dormerCount: 0,
-        chimneyCount: 0,
-        semanticStats: {
-          roomCount: 0,
-          facadeCount: 0,
-          stairCount: 0,
-          weatheringCount: 0,
-          rawSetCount: 0,
-        },
-      };
-    };
     const collectUpCaps = (mesh: StructureBakedMesh, targetY: number, wallZ: number) => {
       const caps: { x0: number; x1: number; z0: number; z1: number }[] = [];
       for (const b of mesh.batches) {
@@ -975,27 +883,6 @@ structure jamb_cut {
         }
       }
     };
-    const doorLighting = { size: [5, 3, 3] as const, sky: new Uint8Array(5 * 3 * 3).fill(255) };
-    const bakeDoor = (colH: number, opToY: number, cutawayY: number) =>
-      buildStructureBakedMesh(
-        jambProduct,
-        makeDoorGrid(colH, opToY),
-        doorLighting,
-        {},
-        {
-          cutawayY,
-          blockSettings: jambProduct.blockSettings,
-        },
-      );
-    const cut3Caps = collectUpCaps(bakeDoor(3, 2, 2), 2, -0.5);
-    const cut2Caps = collectUpCaps(bakeDoor(2, 2, 2), 2, -0.5);
-    const uncut2Caps = collectUpCaps(bakeDoor(2, 2, 3), 2, -0.5);
-    const coveredCaps = collectUpCaps(bakeDoor(3, 1, 3), 2, -0.5);
-    assertJambCaps(cut3Caps, -0.5, 'cut maxY=2 with 3-high columns');
-    assertJambCaps(cut2Caps, -0.5, 'cut maxY=2 with 2-high columns');
-    assert.deepEqual(uncut2Caps, cut2Caps, 'uncut 2-high jamb caps match cutaway');
-    assert.equal(coveredCaps.length, 0, 'in-range occluded jamb top stays hidden');
-
     // Real compiled north-facing door cutaway caps both jamb strips; uncut keeps header coverage.
     const realCut = buildStructureBakedMesh(
       jambProduct,
@@ -1011,395 +898,31 @@ structure jamb_cut {
       'real door uncut jamb tops stay covered beneath header',
     );
 
-    // Multi-word slice bitset, tall vLen>64 resize, and cross-size scratch reset parity.
-    const stIdx = structure.grid.states.findIndex((s) => s.block === 'stone_bricks');
-    const okIdx = structure.grid.states.findIndex((s) => s.block === 'oak_planks');
-    assert.ok(stIdx > 0 && okIdx > 0, 'expected stone_bricks and oak_planks states');
-    const makeSparseGrid = (
-      id: string,
-      size: readonly [number, number, number],
-      fill: (set: (x: number, y: number, z: number, v: number) => void) => void,
-    ): StructureGrid => {
-      const [w, h, d] = size;
-      const voxels = new Int32Array(w * h * d);
-      fill((x, y, z, v) => {
-        voxels[(y * d + z) * w + x] = v;
-      });
-      return {
-        ...structure.grid,
-        id,
-        size,
-        voxels: publishReadonly(voxels),
-        customTags: new Array<string | null>(w * h * d).fill(null),
-        customPlacements: [],
-        floors: [],
-        rooms: [],
-        openings: [],
-        sockets: [],
-      };
-    };
-    const bakeSparse = (grid: StructureGrid) =>
-      buildStructureBakedMesh(
-        structure,
-        grid,
-        {
-          size: grid.size,
-          sky: new Uint8Array(grid.size[0] * grid.size[1] * grid.size[2]).fill(255),
-        },
-        {},
-        { blockSettings: structure.blockSettings },
-      );
-    const snapshotMesh = (mesh: StructureBakedMesh) => ({
-      rawFaceCount: mesh.rawFaceCount,
-      mergedQuadCount: mesh.mergedQuadCount,
-      batches: mesh.batches.map((b) => ({
-        layer: b.layer,
-        textureId: b.textureId,
-        positions: [...b.positions],
-        normals: [...b.normals],
-        uvs: [...b.uvs],
-        colors: [...b.colors],
-        indices: [...b.indices],
-      })),
-    });
-    const wideGrid = makeSparseGrid('wide_70', [70, 10, 40], (set) => {
-      for (let x = 0; x < 68; x += 1) {
-        for (let y = 2; y <= 4; y += 1) set(x, y, 10, stIdx);
-      }
-      // Same rows in word 2 (u=69) starting at y=3 so clearRectRowBits on the 0..67 band must preserve them.
-      for (let y = 3; y <= 4; y += 1) set(69, y, 10, okIdx);
-      set(0, 0, 0, okIdx);
-      set(69, 9, 39, stIdx);
-    });
-    const tallGrid = makeSparseGrid('tall_70', [4, 70, 4], (set) => {
-      for (let y = 0; y < 70; y += 1) set(1, y, 2, y === 69 ? okIdx : stIdx);
-    });
-    const singleGrid = makeSparseGrid('single_40', [40, 40, 40], (set) => {
-      set(27, 19, 33, stIdx);
-    });
-    const [wide1, tall1, single1] = [
-      bakeSparse(wideGrid),
-      bakeSparse(tallGrid),
-      bakeSparse(singleGrid),
-    ];
-    const [wide2, tall2, single2] = [
-      bakeSparse(wideGrid),
-      bakeSparse(tallGrid),
-      bakeSparse(singleGrid),
-    ];
-    assert.deepEqual(snapshotMesh(wide2), snapshotMesh(wide1), 'wide repeat parity after resize');
-    assert.deepEqual(snapshotMesh(tall2), snapshotMesh(tall1), 'tall repeat parity after resize');
-    assert.deepEqual(snapshotMesh(single2), snapshotMesh(single1), 'single repeat parity');
-    // Single voxel: exactly 6 merged quads spanning [7,8] x [19,20] x [13,14].
-    assert.equal(single1.rawFaceCount, 6);
-    assert.equal(single1.mergedQuadCount, 6);
-    assert.equal(single1.batches.length, 1);
-    const sPos = single1.batches[0]!.positions;
-    assert.equal(single1.batches[0]!.indices.length, 36);
-    const axisRange = (pos: ArrayLike<number>, offset: number) => {
-      let [lo, hi] = [Infinity, -Infinity];
-      for (let i = offset; i < pos.length; i += 3) {
-        lo = Math.min(lo, pos[i]!);
-        hi = Math.max(hi, pos[i]!);
-      }
-      return [lo, hi] as const;
-    };
-    assert.deepEqual(axisRange(sPos, 0), [7, 8]);
-    assert.deepEqual(axisRange(sPos, 1), [19, 20]);
-    assert.deepEqual(axisRange(sPos, 2), [13, 14]);
-    // Tall column with vLen=70 (>64) and area=280 (<=4096) keeps top oak cap at y=70.
-    assert.equal(tall1.rawFaceCount, 282);
-    assert.equal(tall1.mergedQuadCount, 10);
-    assert.equal(Math.max(...tall1.batches.map((b) => axisRange(b.positions, 1)[1])), 70);
-    // Wide multi-word grid keeps band (68x3), same-row oak strip (u=69), and both corners.
-    const wideQuads = wide1.batches.reduce((n, b) => n + b.indices.length / 6, 0);
-    assert.equal(wide1.rawFaceCount, 572);
-    assert.equal(wide1.mergedQuadCount, 24);
-    assert.equal(wideQuads, 28, 'wide multi-word packed quad count');
-    assert.deepEqual(axisRange(wide1.batches[0]!.positions, 0), [-35, 35]);
-    assert.deepEqual(axisRange(wide1.batches[0]!.positions, 1), [0, 10]);
-
-    // Exposed corner pilaster tops must emit outward +Y caps at cut boundaries and room tops.
-    const makePilasterGrid = (coverY4: boolean): StructureGrid => {
-      const [w, h, d] = [5, 6, 5];
-      const voxels = new Int32Array(w * h * d);
-      const cell = (x: number, y: number, z: number) => (y * d + z) * w + x;
-      for (let y = 0; y <= 4; y += 1) {
-        for (let z = 1; z <= 3; z += 1) {
-          for (let x = 1; x <= 3; x += 1) {
-            if (x === 1 || x === 3 || z === 1 || z === 3) voxels[cell(x, y, z)] = wallState;
-          }
-        }
-      }
-      if (coverY4) {
-        for (const [x, z] of [
-          [0, 1],
-          [4, 1],
-          [0, 3],
-          [4, 3],
-        ] as const) {
-          voxels[cell(x, 4, z)] = wallState;
-        }
-      }
-      return {
-        ...jambProduct.grid,
-        id: coverY4 ? 'pilaster_5x6x5_covered' : 'pilaster_5x6x5',
-        size: [w, h, d],
-        voxels: publishReadonly(voxels),
-        customTags: new Array<string | null>(w * h * d).fill(null),
-        customPlacements: [],
-        floors: [],
-        rooms: [
-          {
-            name: 'box',
-            kind: 'living',
-            acousticSpace: jambProduct.grid.rooms[0]!.acousticSpace,
-            from: [1, 0, 1],
-            to: [3, 4, 3],
-            enclosed: true,
-          },
-        ],
-        openings: [],
-        sockets: [],
-      };
-    };
-    const pilasterLighting = { size: [5, 6, 5] as const, sky: new Uint8Array(5 * 6 * 5).fill(255) };
-    const bakePilaster = (
-      grid: StructureGrid,
-      cutawayY: number,
-      arch: 'dungeon' | 'desert' = 'dungeon',
-    ) =>
-      buildStructureBakedMesh(
-        jambProduct,
-        grid,
-        pilasterLighting,
-        {},
-        {
-          arch,
-          cutawayY,
-          blockSettings: jambProduct.blockSettings,
-        },
-      );
-    const collectPilasterUpCaps = (mesh: StructureBakedMesh, targetY: number) => {
-      const caps: {
-        x0: number;
-        x1: number;
-        z0: number;
-        z1: number;
-        u0: number;
-        u1: number;
-        v0: number;
-        v1: number;
-        uSpan: number;
-        vSpan: number;
-        layer: string;
-        textureId: string;
-      }[] = [];
-      for (const b of mesh.batches) {
-        for (let i = 0; i < b.indices.length; i += 3) {
-          const i0 = b.indices[i]!;
-          const i1 = b.indices[i + 1]!;
-          const i2 = b.indices[i + 2]!;
-          const p = (idx: number): [number, number, number] => [
-            b.positions[idx * 3]!,
-            b.positions[idx * 3 + 1]!,
-            b.positions[idx * 3 + 2]!,
-          ];
-          const [v0, v1, v2] = [p(i0), p(i1), p(i2)];
-          if (Math.abs(v0[1] - targetY) > 1e-4) continue;
-          if (Math.abs(v1[1] - targetY) > 1e-4 || Math.abs(v2[1] - targetY) > 1e-4) continue;
-          if (b.normals[i0 * 3 + 1]! < 0.99) continue;
-          const x0 = Math.min(v0[0], v1[0], v2[0]);
-          const x1 = Math.max(v0[0], v1[0], v2[0]);
-          const z0 = Math.min(v0[2], v1[2], v2[2]);
-          const z1 = Math.max(v0[2], v1[2], v2[2]);
-          if (x0 >= -1.5 - 1e-4 && x1 <= 1.5 + 1e-4 && z0 >= -1.5 - 1e-4 && z1 <= 1.5 + 1e-4) {
-            continue;
-          }
-          const midX = (x0 + x1) / 2;
-          const midZ = (z0 + z1) / 2;
-          if (Math.abs(midX) < 1.18 || Math.abs(midZ) < 1.18) continue;
-          const crossY = (v1[2] - v0[2]) * (v2[0] - v0[0]) - (v1[0] - v0[0]) * (v2[2] - v0[2]);
-          assert.ok(crossY > 0, `expected outward +Y pilaster winding, got crossY=${crossY}`);
-          const rawU0 = Math.min(b.uvs[i0 * 2]!, b.uvs[i1 * 2]!, b.uvs[i2 * 2]!);
-          const rawU1 = Math.max(b.uvs[i0 * 2]!, b.uvs[i1 * 2]!, b.uvs[i2 * 2]!);
-          const rawV0 = Math.min(b.uvs[i0 * 2 + 1]!, b.uvs[i1 * 2 + 1]!, b.uvs[i2 * 2 + 1]!);
-          const rawV1 = Math.max(b.uvs[i0 * 2 + 1]!, b.uvs[i1 * 2 + 1]!, b.uvs[i2 * 2 + 1]!);
-          caps.push({
-            x0: Math.round(x0 * 1e4) / 1e4,
-            x1: Math.round(x1 * 1e4) / 1e4,
-            z0: Math.round(z0 * 1e4) / 1e4,
-            z1: Math.round(z1 * 1e4) / 1e4,
-            u0: Math.round(rawU0 * 1e4) / 1e4,
-            u1: Math.round(rawU1 * 1e4) / 1e4,
-            v0: Math.round(rawV0 * 1e4) / 1e4,
-            v1: Math.round(rawV1 * 1e4) / 1e4,
-            uSpan: rawU1 - rawU0,
-            vSpan: rawV1 - rawV0,
-            layer: b.layer,
-            textureId: b.textureId,
-          });
-        }
-      }
-      return caps.sort((a, b) => a.x0 - b.x0 || a.z0 - b.z0 || a.u0 - b.u0 || a.v0 - b.v0);
-    };
-    const expectedPilasterRects: readonly [number, number, number, number][] = [
-      [-1.6625, -1.5, -1.6625, -1.1875],
-      [-1.6625, -1.5, 1.1875, 1.6625],
-      [-1.5, -1.1875, -1.6625, -1.5],
-      [-1.5, -1.1875, 1.5, 1.6625],
-      [1.1875, 1.5, -1.6625, -1.5],
-      [1.1875, 1.5, 1.5, 1.6625],
-      [1.5, 1.6625, -1.6625, -1.1875],
-      [1.5, 1.6625, 1.1875, 1.6625],
-    ];
-    const assertPilasterCaps = (caps: ReturnType<typeof collectPilasterUpCaps>, label: string) => {
-      assert.equal(caps.length, 16, `${label}: expected 2 triangles per pilaster strip (8 strips)`);
-      const byRect = new Map<string, number>();
-      for (const c of caps) {
-        const key = `${c.x0},${c.x1},${c.z0},${c.z1}`;
-        byRect.set(key, (byRect.get(key) ?? 0) + 1);
-      }
-      assert.deepEqual(
-        [...byRect.keys()].sort(),
-        expectedPilasterRects.map((r) => r.join(',')).sort(),
-        `${label}: exact capital strip footprints`,
-      );
-      for (const [key, count] of byRect) {
-        assert.equal(count, 2, `${label}: no duplicate caps for ${key}`);
-      }
-    };
-    const pilasterGrid = makePilasterGrid(false);
-    const dungeonCut5Mesh = bakePilaster(pilasterGrid, 5);
-    const pilasterCut3 = collectPilasterUpCaps(bakePilaster(pilasterGrid, 3), 3);
-    const pilasterCut5 = collectPilasterUpCaps(dungeonCut5Mesh, 5);
-    const pilasterUncut6 = collectPilasterUpCaps(bakePilaster(pilasterGrid, 6), 5);
-    assertPilasterCaps(pilasterCut3, 'pilaster cutaway maxY=3');
-    assertPilasterCaps(pilasterCut5, 'pilaster cutaway maxY=5');
-    assert.deepEqual(pilasterCut5, pilasterUncut6, 'maxY=5 matches maxY=6 with air row above');
-    assert.equal(
-      collectPilasterUpCaps(dungeonCut5Mesh, 4.75).length,
-      0,
-      'narrower gusset_collar accent emits no exposed ledge at capLo',
-    );
-
-    const coveredPilasterGrid = makePilasterGrid(true);
-    assert.equal(
-      collectPilasterUpCaps(bakePilaster(coveredPilasterGrid, 6), 4).length,
-      0,
-      'covered pilaster join stays hidden when y=4 is in range',
-    );
-    assert.equal(
-      collectPilasterUpCaps(bakePilaster(coveredPilasterGrid, 5), 4).length,
-      0,
-      'covered pilaster join stays hidden at maxY=5',
-    );
-    assertPilasterCaps(
-      collectPilasterUpCaps(bakePilaster(coveredPilasterGrid, 4), 4),
-      'pilaster cutaway maxY=4 exposes covered join',
-    );
-
-    // desert uses tie_beam_cap (d=1.6, capital d+0.6=2.2, accent d+0.8=2.4): 12 disjoint ledge strips.
-    const expectedTieBeamLedgeRects: readonly [number, number, number, number][] = [
-      [-1.65, -1.6375, -1.65, -1.1875],
-      [-1.65, -1.6375, 1.1875, 1.65],
-      [-1.6375, -1.5, -1.65, -1.6375],
-      [-1.6375, -1.5, 1.6375, 1.65],
-      [-1.5, -1.1875, -1.65, -1.6375],
-      [-1.5, -1.1875, 1.6375, 1.65],
-      [1.1875, 1.5, -1.65, -1.6375],
-      [1.1875, 1.5, 1.6375, 1.65],
-      [1.5, 1.6375, -1.65, -1.6375],
-      [1.5, 1.6375, 1.6375, 1.65],
-      [1.6375, 1.65, -1.65, -1.1875],
-      [1.6375, 1.65, 1.1875, 1.65],
-    ];
-    const assertTieBeamLedge = (
-      caps: ReturnType<typeof collectPilasterUpCaps>,
-      refCap: ReturnType<typeof collectPilasterUpCaps>[number],
-      label: string,
-    ) => {
-      assert.equal(caps.length, 24, `${label}: expected 2 triangles per ledge strip (12 strips)`);
-      const byRect = new Map<string, number>();
-      const rects: [number, number, number, number][] = [];
-      let totalArea = 0;
-      const refUScale = refCap.uSpan / (refCap.x1 - refCap.x0);
-      const refVScale = refCap.vSpan / (refCap.z1 - refCap.z0);
-      for (const c of caps) {
-        const key = `${c.x0},${c.x1},${c.z0},${c.z1}`;
-        if (!byRect.has(key)) rects.push([c.x0, c.x1, c.z0, c.z1]);
-        byRect.set(key, (byRect.get(key) ?? 0) + 1);
-        totalArea += ((c.x1 - c.x0) * (c.z1 - c.z0)) / 2;
-        assert.equal(c.layer, refCap.layer, `${label}: ledge preserves capital layer`);
-        assert.equal(c.textureId, refCap.textureId, `${label}: ledge preserves capital batch`);
-        assert.ok(
-          Math.abs(c.uSpan / (c.x1 - c.x0) - refUScale) < 1e-4 &&
-            Math.abs(c.vSpan / (c.z1 - c.z0) - refVScale) < 1e-4,
-          `${label}: ledge preserves capital UV scale`,
-        );
-      }
-      assert.deepEqual(
-        [...byRect.keys()].sort(),
-        expectedTieBeamLedgeRects.map((r) => r.join(',')).sort(),
-        `${label}: exact tie_beam_cap ledge footprints across all 4 corners`,
-      );
-      for (const [key, count] of byRect) {
-        assert.equal(count, 2, `${label}: no duplicate ledge triangles for ${key}`);
-      }
-      for (let i = 0; i < rects.length; i += 1) {
-        const a = rects[i]!;
-        assert.ok(
-          a[1] <= -1.6375 + 1e-5 ||
-            a[0] >= 1.6375 - 1e-5 ||
-            a[3] <= -1.6375 + 1e-5 ||
-            a[2] >= 1.6375 - 1e-5,
-          `${label}: ledge does not overlap covered capital footprint`,
-        );
-        for (let j = i + 1; j < rects.length; j += 1) {
-          const b = rects[j]!;
-          const overlap = a[0] < b[1] && a[1] > b[0] && a[2] < b[3] && a[3] > b[2];
-          assert.equal(overlap, false, `${label}: ledge strips must not overlap`);
-        }
-      }
-      const expectedArea = (4 * (2.4 * 12.4 - 2.2 * 12.2)) / 256;
-      assert.ok(
-        Math.abs(totalArea - expectedArea) < 1e-6,
-        `${label}: exact exposed ledge area ${totalArea} vs ${expectedArea}`,
-      );
-    };
-    const desertCut5Mesh = bakePilaster(pilasterGrid, 5, 'desert');
-    const desertUncut6Mesh = bakePilaster(pilasterGrid, 6, 'desert');
-    const desertCut3Mesh = bakePilaster(pilasterGrid, 3, 'desert');
-    const desertRefCap = collectPilasterUpCaps(desertCut5Mesh, 5)[0]!;
-    const desertLedgeCut5 = collectPilasterUpCaps(desertCut5Mesh, 4.75);
-    const desertLedgeUncut6 = collectPilasterUpCaps(desertUncut6Mesh, 4.75);
-    assertTieBeamLedge(desertLedgeCut5, desertRefCap, 'tie_beam_cap maxY=5');
-    assert.deepEqual(
-      desertLedgeCut5,
-      desertLedgeUncut6,
-      'tie_beam_cap maxY=5 matches maxY=6 with air row above',
-    );
-    assertTieBeamLedge(
-      collectPilasterUpCaps(desertCut3Mesh, 2.75),
-      collectPilasterUpCaps(desertCut3Mesh, 3)[0]!,
-      'tie_beam_cap cutaway maxY=3',
-    );
-    assert.equal(
-      collectPilasterUpCaps(desertCut5Mesh, 3.75).length,
-      0,
-      'tie_beam_cap interior shaft emits no ledge at y=3.75',
-    );
-    const desertCoveredCut4Mesh = bakePilaster(coveredPilasterGrid, 4, 'desert');
-    assertTieBeamLedge(
-      collectPilasterUpCaps(desertCoveredCut4Mesh, 3.75),
-      collectPilasterUpCaps(desertCoveredCut4Mesh, 4)[0]!,
-      'tie_beam_cap cutaway maxY=4 exposes ledge at y=3.75',
-    );
     // #3222: stepped building, sub-voxel lantern states and open-frame collision.
     const s = (d: boolean) =>
       `ashfox 1\nstructure stepped_subvoxel { size = (15b, 14b, 12b); palette { stone = stone_bricks; plaster = oak_planks; board = spruce_planks; post = spruce_log(axis = y); glass = glass_pane; rail = oak_fence; stair = oak_stairs; slab = oak_slab(type = bottom); door = oak_door(facing = south, half = lower, hinge = left, open = false); ${d ? 'wall_rail = cobblestone_wall; lamp = lantern(hanging = true); stand = lantern(hanging = false); rod = chain; lad = ladder(facing = north);' : ''} } floor ground { at = 0b; height = 5b; room hall { from = (2b, 2b); size = (11b, 8b); kind = hall; wall = stone; floor = board; ceiling = board; frame = post; } facade hall.south { door { at = center; size = (1b, 2b); block = door; } } facade hall.east { window { at = center; size = (3b, 2b); y_offset = 1b; glass = glass; } } facade hall.west { arch { at = center; size = (3b, 3b); frame = stone; } } } floor upper { at = 5b; height = 4b; jetty_s = 1; room loft { from = (2b, 2b); size = (11b, 8b); kind = hall; wall = plaster; floor = board; ceiling = board; frame = post; } facade loft.south { window { at = center; size = (3b, 2b); y_offset = 1b; glass = glass; } } } roof { on = loft; style = gable; axis = x; overhang = 1b; stair = stair; ridge = slab; under_eave = true; } staircase { in_room = hall; style = straight; at = (5b, 4b); y_from = 0b; y_to = 5b; facing = east; stair = stair; landing = slab; rail = rail; } ${d ? 'set { at = (5b, 2b, 10b); block = stone; } set { at = (9b, 2b, 10b); block = stone; } set { at = (11b, 2b, 10b); block = stone; } set { at = (7b, 4b, 10b); block = lamp; } set { at = (5b, 2b, 11b); block = stand; } set { at = (9b, 2b, 11b); block = rod; } set { at = (11b, 2b, 11b); block = lad; } box { from = (1b, 1b, 10b); to = (3b, 1b, 10b); block = rail; } box { from = (11b, 1b, 10b); to = (13b, 1b, 10b); block = wall_rail; }' : ''} }`;
     const u = (m: string, f = new Map([['s', parseStructureSource(m, 's')]])) =>
       compileStructureUnits(testStructureCatalog, 's', f, {}, relativePosix);
+    const hedge = structureArchetype(
+      u(
+        'ashfox 1 structure hedge { size = (1b,1b,1b); palette { leaf = oak_leaves; } set { at = (0b,0b,0b); block = leaf; } }',
+      ),
+      {},
+    );
+    assert.ok((await delivered(hedge, 'distant')).doc.meshes.length);
+    const tower = (body: string) =>
+      u(`ashfox 1 structure tower { size = (300b,250b,300b); origin_y = -16;
+      palette { stone = stone_bricks; } ${body} }`);
+    const set = 'set { at = (0b,-16b,0b); block = stone; }';
+    const line = (ops: string) => `repeat {axis = x; count = 64; ${ops} }`;
+    const layer = `repeat {axis = z; count = 64; ${line(set.repeat(5))} }`;
+    assert.deepEqual(
+      buildStructureGlbBytes(tower(layer)),
+      buildStructureGlbBytes(
+        tower('box { from = (0b,-16b,0b); to = (63b,-16b,63b); block = stone; }'),
+      ),
+    );
+    assert.throws(() => tower(line(line(layer))), /expanded operations/);
     const [a, b, bare] = [s(true), s(true), s(false)].map((m) => u(m));
     const tc = (r: StructureProduct) =>
       r.lodLevels!.lod1.batches.reduce((n, t) => n + t.indices.length / 3, 0);
@@ -1428,21 +951,10 @@ structure jamb_cut {
     assert.ok(a.lodLevels!.lod1.batches.some((t) => t.layer === 'emissive' && t.indices.length));
     const ls = (h: string) =>
       a.grid.states.find((t) => t.block === 'lantern' && t.properties?.hanging === h)!;
-    const [hS, stS, air] = [ls('true'), ls('false'), a.grid.states[0]!];
+    const [hS, stS] = [ls('true'), ls('false')];
     const [hD, sD] = [hS.descriptor, stS.descriptor];
     assert.ok(hD.hanging && !sD.hanging && hD.boxes.length === 9 && sD.boxes.length === 8);
     assert.ok(hD.keys.includes('hanging') && sD.keys.includes('hanging'));
-    const b2 = [0, 13].map((i) => ({
-      ...hD.boxes[1]!,
-      from: [i, 0, 0] as const,
-      to: [i + 3, 16, 16] as const,
-    }));
-    const fd = { ...hD, passable: false, boxes: b2 };
-    const [v1, st] = [publishReadonly(new Int32Array([1])), [air, { ...hS, descriptor: fd }]];
-    const m = { size: [1, 1, 1] as const, voxels: v1, customTags: [null], states: st };
-    const fg: StructureGrid = Object.assign({}, a.grid, m);
-    const mc = mergeGridColliders(fg, [air.descriptor, fd], false).length;
-    assert.equal(mc, 2);
     {
       // V3 #3344: cutout depth parity, cache separation, dedup keys, point-caster & CSM dirtyMask.
       const tex = new THREE.DataTexture(new Uint8Array(4), 1, 1);

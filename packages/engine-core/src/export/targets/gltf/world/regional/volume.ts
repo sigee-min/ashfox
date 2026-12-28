@@ -1,3 +1,5 @@
+import { brickOrigin, cellIndices, readCell } from '../../../../../compiler/structure/bricks';
+
 /**
  * The local volume of a finest tile: one code per cell of one block by half a block of height over
  * the padded columns, and how much sky each open cell sees. Light, bricks, navigation and basements
@@ -41,9 +43,27 @@ export interface LightWindow {
 
 export type LocalVolume = readonly LightWindow[];
 
+function overlapsTile(
+  placement: Placement,
+  x: number,
+  z: number,
+  left: number,
+  front: number,
+  size: number,
+) {
+  const a = cellOf(placement, x, z),
+    b = cellOf(placement, x + 15, z + 15);
+  return (
+    Math.max(a[0], b[0]) >= left &&
+    Math.min(a[0], b[0]) < left + size &&
+    Math.max(a[1], b[1]) >= front &&
+    Math.min(a[1], b[1]) < front + size
+  );
+}
+
 /** Closed surfaces need a bounded light halo. Coalesce touching windows, leaving
  * no samples between the halo of a roof and a distant floor. */
-function windowsOf({ columns, placements }: LeafInput, context: RegionalContext) {
+function windowsOf({ tx, tz, columns, placements }: LeafInput, context: RegionalContext) {
   const intervals = new Map<number, number>();
   function include(low: number, high: number) {
     const start = ROWS * (Math.floor(low / ROWS) - ROCK_BELOW);
@@ -63,7 +83,12 @@ function windowsOf({ columns, placements }: LeafInput, context: RegionalContext)
   for (const placement of placements) {
     const solid = context.solids.get(placement.packId)!;
     const base = placement.y + ROWS * solid.originY;
-    include(base, base + ROWS * solid.size[1]);
+    const { side, pad } = columns;
+    for (const key of solid.voxels.pages.keys()) {
+      const [x, y, z] = brickOrigin(solid.voxels, key);
+      if (overlapsTile(placement, x, z, tx * side - pad, tz * side - pad, side + 2 * pad))
+        include(base + ROWS * y, base + ROWS * Math.min(y + 16, solid.size[1]));
+    }
   }
   const windows: { y0: number; height: number }[] = [];
   for (const [y0, end] of [...intervals].sort(([a], [b]) => a - b)) {
@@ -131,8 +156,15 @@ const fillPlacement = (cells: Cells, placement: Placement, solid: Solid): void =
     codes.fill(0, at + Math.max(0, ground + ROWS * layer), at + Math.min(ground, height));
     closed.fill(0, at + Math.max(0, ground + ROWS * layer), at + Math.min(ground, height));
   });
-  for (let index = 0; index < solid.voxels.length; index += 1) {
-    const state = solid.voxels[index]!;
+  const overlaps = ([x, y, z]: readonly number[]) => {
+    return (
+      base + ROWS * y! < height &&
+      base + ROWS * (y! + 16) > 0 &&
+      overlapsTile(placement, x!, z!, originX - pad, originZ - pad, size)
+    );
+  };
+  for (const index of cellIndices(solid.voxels, 1, overlaps)) {
+    const state = readCell(solid.voxels, index);
     if (state <= 0 || !(solid.code[ROWS * state]! | solid.code[ROWS * state + 1]!)) continue;
     const sx = index % width;
     const sz = Math.floor(index / width) % depth;

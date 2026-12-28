@@ -40,29 +40,19 @@ export const regionalModel = async (
     if (delivered) assertStructureGate(product.id, product);
     const structure = structureArchetype(product, modelSources);
     const key = identify?.(object);
-    const part =
-      (role: 'glb' | 'interior'): typeof structure.glb =>
-      async (layers, targets, trim) => {
-        const result = await reuse(
-          'archetype',
-          [key, role, layers, !!trim],
-          async () => {
-            const own: RegionalTarget[] = [];
-            const ranges: typeof trim = trim && {};
-            const bytes = await structure[role]!(layers, own, ranges);
-            return { bytes, own, ranges };
-          },
-          (value) => value.bytes.length,
-        );
-        targets?.push(...result.own);
-        if (trim && result.ranges) Object.assign(trim, result.ranges);
-        return result.bytes;
-      };
     return {
       structure: {
         ...structure,
-        glb: part('glb'),
-        interior: structure.interior && part('interior'),
+        fragments: structure.fragments.map((part) => ({
+          ...part,
+          encode: (layers, editable) =>
+            reuse(
+              'archetype',
+              [key, part.id, layers, editable],
+              () => part.encode(layers, editable),
+              (value) => value.bytes.length + (value.trim?.length ?? 0),
+            ),
+        })),
       },
       volumes: product.hooks?.volumes,
     };

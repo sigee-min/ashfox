@@ -296,9 +296,16 @@ const run = async (): Promise<void> => {
     }
   `,
     {
-      pane: parseGlbJson(await built.glb(built.tiles.map((_, i) => i))).materials!.find(
-        (m) => m.extras?.ashfoxPane,
-      ),
+      pane: parseGlbJson(
+        (
+          await built.fragments
+            .find((f) => f.role === 'exterior')!
+            .encode(
+              built.tiles.map((_, i) => i),
+              false,
+            )
+        ).bytes,
+      ).materials!.find((m) => m.extras?.ashfoxPane),
       // Keep the spawn ring and its streamed children on a coarser block grid.
       fixture: await publishedHall({ block: 2 }),
       cams: [testCamera(0, { fov: 33 }).camera, testCamera(0, { fov: 70 }).camera],

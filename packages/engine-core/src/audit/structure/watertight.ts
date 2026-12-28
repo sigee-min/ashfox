@@ -1,3 +1,5 @@
+import { cellIndices, readCell, type BrickField } from '../../compiler/structure/bricks';
+
 import type { CardinalFacing } from '../../project/structure/contract';
 import type { AuditSuggestedFix } from '../contract';
 import type { StructureGrid } from '../../compiler/structure/contract';
@@ -69,7 +71,7 @@ const hasBuriedRoofGap = (
 ): boolean => {
   if (info.half !== 'bottom' || y + 1 >= grid.size[1]) return false;
   const [w, _h, d] = grid.size;
-  const aboveIdx = grid.voxels[((y + 1) * d + z) * w + x]!;
+  const aboveIdx = readCell(grid.voxels, ((y + 1) * d + z) * w + x);
   if (aboveIdx <= 0) return false;
   const aboveMeta = paletteMeta[aboveIdx]!;
   if (aboveMeta.isSlab) {
@@ -118,7 +120,8 @@ const touchesOpenSkyAtY = (
     const nx = x + dx;
     const nz = z + dz;
     if (nx < 0 || nx >= w || nz < 0 || nz >= d) return true;
-    if (grid.voxels[(y * d + nz) * w + nx]! <= 0 && topCoverY[nz * w + nx]! <= y) return true;
+    if (readCell(grid.voxels, (y * d + nz) * w + nx) <= 0 && topCoverY[nz * w + nx]! <= y)
+      return true;
   }
   return false;
 };
@@ -133,7 +136,7 @@ const isOpenPocketNeighbor = (
 ): boolean => {
   const [w, _h, d] = grid.size;
   if (nx < 0 || nx >= w || nz < 0 || nz >= d) return false;
-  if (grid.voxels[((y - 1) * d + nz) * w + nx]! > 0 || topCoverY[nz * w + nx]! <= y - 1) {
+  if (readCell(grid.voxels, ((y - 1) * d + nz) * w + nx) > 0 || topCoverY[nz * w + nx]! <= y - 1) {
     return false;
   }
   return !belowIsTopStair || !touchesOpenSkyAtY(grid, topCoverY, nx, y - 1, nz);
@@ -152,7 +155,7 @@ const hasUnbackedValleyPocket = (
   if (info.shape !== 'inner_left' && info.shape !== 'inner_right') return false;
   if (isSolidAt(grid, paletteMeta, x, y - 1, z)) return false;
   const [w, _h, d] = grid.size;
-  const belowIdx = grid.voxels[((y - 1) * d + z) * w + x]!;
+  const belowIdx = readCell(grid.voxels, ((y - 1) * d + z) * w + x);
   const belowIsTopStair = belowIdx > 0 && paletteMeta[belowIdx]!.stairInfo?.half === 'top';
   return DIRS4.some(([dx, dz]) =>
     isOpenPocketNeighbor(grid, topCoverY, x + dx, y, z + dz, belowIsTopStair),
@@ -192,7 +195,7 @@ const isOpenRidgePocketDir = (
   const nx = x + dx;
   const nz = z + dz;
   if (nx < 0 || nx >= w || nz < 0 || nz >= d) return false;
-  if (grid.voxels[(y * d + nz) * w + nx]! > 0) return false;
+  if (readCell(grid.voxels, (y * d + nz) * w + nx) > 0) return false;
   if (!hasFlankingSlope(grid, paletteMeta, x, y, z, dx, dz)) return false;
   const cover = topCoverY[nz * w + nx]!;
   if (cover < 0 || cover > y - 2) return false;
@@ -228,7 +231,7 @@ const findOpenRidgePocketCoord = (
 const detectCellValleyFix = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
-  interiorMask: Uint8Array,
+  interiorMask: BrickField,
   topCoverY: Int16Array,
   x: number,
   y: number,
@@ -236,11 +239,11 @@ const detectCellValleyFix = (
 ): AuditSuggestedFix | null => {
   const [w, _h, d] = grid.size;
   const idx = (y * d + z) * w + x;
-  const v = grid.voxels[idx]!;
+  const v = readCell(grid.voxels, idx);
   if (v <= 0) return null;
   const meta = paletteMeta[v]!;
   if (!meta.isSlab && !meta.isStair) return null;
-  if (interiorMask[idx] === 1 || isInsideDeclaredRoom(grid, x, y, z)) return null;
+  if (readCell(interiorMask, idx) === 1 || isInsideDeclaredRoom(grid, x, y, z)) return null;
   const target = `valley(${x},${y},${z})`;
   if (meta.isSlab) {
     const gap = findOpenRidgePocketCoord(grid, paletteMeta, topCoverY, x, y, z, meta.isTopSlab);
@@ -287,38 +290,25 @@ interface WatertightAcc {
   suggestedFix?: AuditSuggestedFix;
 }
 
-const scanWatertightRow = (
-  grid: StructureGrid,
-  paletteMeta: readonly PaletteStateMeta[],
-  interiorMask: Uint8Array,
-  topCoverY: Int16Array,
-  y: number,
-  z: number,
-  acc: WatertightAcc,
-): void => {
-  const w = grid.size[0];
-  for (let x = 0; x < w; x += 1) {
-    const fix = detectCellValleyFix(grid, paletteMeta, interiorMask, topCoverY, x, y, z);
-    if (!fix) continue;
-    acc.leakCount += 1;
-    if (!acc.suggestedFix) acc.suggestedFix = fix;
-    if (acc.targets.length < 4) acc.targets.push(`valley(${x},${y},${z})`);
-  }
-};
-
 /** Detects open diagonal valley gaps, buried stair notches, and unmitered roof junctions. */
 export const analyzeRoofWatertightness = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
-  interiorMask: Uint8Array,
+  interiorMask: BrickField,
   topCoverY: Int16Array,
 ): WatertightResult => {
-  const [, h, d] = grid.size;
+  const [w, , d] = grid.size;
   const acc: WatertightAcc = { leakCount: 0, targets: [] };
-  for (let y = 1; y < h; y += 1) {
-    for (let z = 0; z < d; z += 1) {
-      scanWatertightRow(grid, paletteMeta, interiorMask, topCoverY, y, z, acc);
-    }
+  for (const i of cellIndices(grid.voxels, 1)) {
+    const x = i % w,
+      y = Math.floor(i / (w * d)),
+      z = Math.floor(i / w) % d;
+    if (!y) continue;
+    const fix = detectCellValleyFix(grid, paletteMeta, interiorMask, topCoverY, x, y, z);
+    if (!fix) continue;
+    acc.leakCount++;
+    acc.suggestedFix ??= fix;
+    if (acc.targets.length < 4) acc.targets.push('valley(' + [x, y, z] + ')');
   }
   return {
     leakCount: acc.leakCount,

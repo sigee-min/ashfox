@@ -312,11 +312,8 @@ export interface RegionalGroundCheck {
   readonly walk?: {
     readonly nav: Uint8Array;
     readonly height: Uint8Array;
-    /**
-     * Columns under a building. The floor there is its model's and the ground may be dug for a
-     * cellar, so the ground only has to lie under the feet.
-     */
-    readonly built: (column: number) => boolean;
+    /** A placement may carry feet over an excavated column. */
+    readonly built: (column: number, tick: number) => boolean;
   };
 }
 
@@ -357,7 +354,7 @@ export const checkRegionalGround = ({
     for (let at = 0; at < side * side; at += 1) {
       if (!(nav[at >> 3]! & (1 << (at % 8)))) continue;
       const tick = view.getInt16(at * 2, true);
-      if (!faces.level[at]!.some(([y, up]) => up && (y === tick || (y < tick && built(at))))) {
+      if (!faces.level[at]!.some(([y, up]) => up && y === tick) && !built(at, tick)) {
         return {
           fault:
             `lets feet stand off the ground at column ${at % side},${(at / side) | 0} ` +

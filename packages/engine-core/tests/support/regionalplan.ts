@@ -1,3 +1,4 @@
+import { brickField, fillBox } from '../../src/compiler/structure/bricks';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
@@ -127,20 +128,18 @@ const packs = [load('a/kit.ashfox'), load('a/more.ashfox')];
 const modules = packs.map((pack) => pack.module);
 const sizes: Record<string, number[]> = { spare: [3, 2, 3, -1], pier: [3, 3, 8, -2] };
 sizes.stone = [1, 1, 1];
-const grid = ([w = 1, h = 2, d = 1, originY = 0]: number[]) =>
-  ({ size: [w, h, d], originY, voxels: new Uint16Array(w * h * d).fill(1), states: [] }) as never;
-// A trunk of one block under a top of five: it stands on one cell and its crown reaches two more,
-// with its underside two blocks up, or one block up.
-const crowned = (height: number) => {
-  const made = grid([5, height, 5]) as unknown as { voxels: Uint16Array };
-  for (let at = 0; at < 25 * (height - 1); at += 1) made.voxels[at] = Number(at % 25 === 12);
-  return made as never;
+const grid = ([w = 1, h = 2, d = 1, originY = 0]: number[], stem?: number) => {
+  const voxels = brickField([w, h, d]);
+  fillBox(voxels, [0, stem === undefined ? 0 : h - 1, 0], [w - 1, h - 1, d - 1], 1);
+  if (stem !== undefined) fillBox(voxels, [stem, 0, stem], [stem, h - 1, stem], 1);
+  return { size: voxels.size, originY, voxels, states: [] } as never;
 };
+const crowned = (height: number) => grid([5, height, 5], 2);
 const trees: Record<string, never> = {
   'a/tree.ashfox': crowned(3),
   'a/lowtree.ashfox': crowned(2),
   // A post with an arm one block up, on one side only.
-  'a/arm.ashfox': Object.assign(grid([3, 2, 1]), { voxels: Uint16Array.of(1, 0, 0, 1, 1, 1) }),
+  'a/arm.ashfox': grid([3, 2, 1], 0),
 };
 const cellsOf = ({ minX, minZ, maxX, maxZ }: regional.PlacedObject['footprint'], r = 0) =>
   [...Array(maxX - minX + 1 + 2 * r).keys()].flatMap((x) =>

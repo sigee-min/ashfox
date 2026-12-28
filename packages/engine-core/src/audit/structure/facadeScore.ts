@@ -1,3 +1,5 @@
+import { cellIndices, readCell, type BrickField } from '../../compiler/structure/bricks';
+
 import { ramp, round4 } from '@ashfox/internal-contracts';
 import type { GableCellKey, StructureGrid } from '../../compiler/structure/contract';
 import { CARDINALS } from '../../compiler/structure/spatial';
@@ -32,7 +34,7 @@ const ALL_CARDINAL_DIRECTIONS = (1 << CARDINALS.length) - 1;
 
 const isExteriorFacing = (
   grid: StructureGrid,
-  outdoorMask: Uint8Array,
+  outdoorMask: BrickField,
   directions: number,
   x: number,
   y: number,
@@ -73,7 +75,7 @@ const accumulateFacadeBlock = (
   idx: number,
   acc: FacadeCounts,
 ): void => {
-  if (!meta.descriptor.solidOpaque || grid.customTags[idx] !== null) acc.reliefBlocks += 1;
+  if (!meta.descriptor.solidOpaque || grid.customTags.has(idx)) acc.reliefBlocks += 1;
   if (
     meta.descriptor.light ||
     meta.descriptor.material === 'foliage' ||
@@ -96,11 +98,11 @@ const accumulateFacadeCell = (
 ): void => {
   const [w, , d] = grid.size;
   const idx = (y * d + z) * w + x;
-  const st = grid.voxels[idx]!;
+  const st = readCell(grid.voxels, idx);
   const meta = st > 0 ? paletteMeta[st]! : null;
   if (meta && y >= roofMinY && (meta.isStair || meta.isSlab)) acc.roofShapeBlocks += 1;
-  const directions = meta ? ALL_CARDINAL_DIRECTIONS : enclosure.openingDirections[idx]!;
-  if (!meta && (directions === 0 || enclosure.interiorMask[idx] !== 0)) return;
+  const directions = meta ? ALL_CARDINAL_DIRECTIONS : readCell(enclosure.openingDirections, idx);
+  if (!meta && (directions === 0 || readCell(enclosure.interiorMask, idx) !== 0)) return;
   if (!isExteriorFacing(grid, enclosure.outdoorMask, directions, x, y, z)) return;
   acc.facadeCells += 1;
   if (!meta || meta.isOpening) acc.openingCells += 1;
@@ -129,12 +131,18 @@ export const analyzeFacade = (
     exteriorAccents: 0,
     framingBlocks: 0,
   };
-  for (let y = 1; y < h; y += 1) {
-    for (let z = 0; z < d; z += 1) {
-      for (let x = 0; x < w; x += 1) {
-        accumulateFacadeCell(grid, paletteMeta, enclosure, roofMinY, x, y, z, acc);
-      }
-    }
+  for (const i of cellIndices(grid.voxels)) {
+    if (i >= w * d)
+      accumulateFacadeCell(
+        grid,
+        paletteMeta,
+        enclosure,
+        roofMinY,
+        i % w,
+        Math.floor(i / (w * d)),
+        Math.floor(i / w) % d,
+        acc,
+      );
   }
   const sil = analyzeHeightSilhouette(enclosure.topCoverY);
   const occupiedFacadeCells = acc.facadeCells - acc.openAirCells;

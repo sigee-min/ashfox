@@ -1,13 +1,10 @@
+import { STRUCTURE_COORDINATE_LIMIT } from '../../../project/structure/bounds';
 import { resolveMezzanineYOffset } from './shellTypes';
 import { type ZoneFootprint } from './shellTypes';
 import type { Vec3 } from '../../../model/identity';
 import type { AssetProfile } from '../../assets/contract';
 import { CLOCKWISE_FACING } from '../../../project/structure/facings';
-import {
-  MAX_STRUCTURE_DIM,
-  type BlockRotation,
-  type CardinalFacing,
-} from '../../../project/structure/contract';
+import { type BlockRotation, type CardinalFacing } from '../../../project/structure/contract';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorPropSpec,
@@ -284,7 +281,8 @@ export const propFootprintCoords = (
   const cx1 = Math.min(bx1, x1);
   const cz1 = Math.min(bz1, z1);
   const spanArea = cx1 >= cx0 && cz1 >= cz0 ? (cx1 - cx0 + 1) * (cz1 - cz0 + 1) : 0;
-  if (spanArea === 0 || spanArea > MAX_STRUCTURE_DIM * MAX_STRUCTURE_DIM) return [];
+  if (spanArea === 0 || spanArea > STRUCTURE_COORDINATE_LIMIT * STRUCTURE_COORDINATE_LIMIT)
+    return [];
   const mask = occupiedCells(spec, x, z, { x0: cx0, x1: cx1, z0: cz0, z1: cz1 });
   let index = 0;
   const out: [number, number][] = [];

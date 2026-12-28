@@ -1,3 +1,4 @@
+import { cellIndices, readCell } from '../../../../../compiler/structure/bricks';
 /**
  * Terrain spans and the independent cover contributed by placements.
  */
@@ -218,10 +219,10 @@ export const stampCover = (
 /** The lamps of a prop: one record per light cell. */
 export const lightsOf = (placement: Placement, solid: Solid): Light[] => {
   if (placement.kind !== 'prop' || !emits(solid)) return [];
-  const [width, height, depth] = solid.size;
+  const [width, , depth] = solid.size;
   const lights: Light[] = [];
-  for (let index = 0; index < width * height * depth; index += 1) {
-    const state = solid.voxels[index]!;
+  for (const index of cellIndices(solid.voxels, 1)) {
+    const state = readCell(solid.voxels, index);
     if (state <= 0 || !solid.light[state]) continue;
     const layer = Math.floor(index / (width * depth)) + solid.originY;
     const [x, z] = cellOf(placement, index % width, Math.floor(index / width) % depth);

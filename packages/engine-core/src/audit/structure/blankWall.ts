@@ -1,3 +1,4 @@
+import { planeRows, type BrickField } from '../../compiler/structure/bricks';
 import type { CardinalFacing } from '../../project/structure/contract';
 import type { GableCellKey, StructureGrid } from '../../compiler/structure/contract';
 import { collectBeltCourseLevels } from '../../compiler/structure/mesh/subvoxel';
@@ -141,7 +142,7 @@ const scoreCandidate = (cand: BlankWallSummary): number =>
 interface BlankScanCtx {
   readonly grid: StructureGrid;
   readonly paletteMeta: readonly PaletteStateMeta[];
-  readonly outdoorMask: Uint8Array;
+  readonly outdoorMask: BrickField;
   readonly hasTrimArticulation: boolean;
   readonly articulatedSet: ReadonlySet<GableCellKey>;
   readonly beltYSet: ReadonlySet<number>;
@@ -197,7 +198,7 @@ const evaluateBlankComponent = (
 
 const scanSliceWorst = (c: BlankEvalCtx, h: number, worst: BlankWallSummary): BlankWallSummary => {
   let best = worst;
-  for (let i = c.uLen; i < c.uLen * h; i += 1) {
+  for (const i of c.buf.active) {
     if (!c.buf.groups[i] || c.buf.seen[i] === 1) continue;
     const isLight = c.buf.isLight[i] === 1;
     const material = c.buf.groups[i]!;
@@ -218,9 +219,10 @@ const scanElevation = (
   const vLen = axis.alongX ? d : w;
   const uLen = axis.alongX ? w : d;
   const buf = createSliceBuffers(uLen, h);
+  const rows = planeRows(grid.voxels, axis.alongX ? [2, 0, 1] : [0, 2, 1]);
   let best = worst;
   for (let v = 0; v < vLen; v += 1) {
-    if (!fillSlice(grid, paletteMeta, outdoorMask, axis, v, uLen, h, buf, beltYSet)) continue;
+    if (!fillSlice(grid, paletteMeta, outdoorMask, axis, v, uLen, h, buf, beltYSet, rows)) continue;
     best = scanSliceWorst({ ...c, axis, v, uLen, buf }, h, best);
   }
   return best;
@@ -233,7 +235,7 @@ const scanElevation = (
 export const analyzeBlankExteriorWalls = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
-  outdoorMask: Uint8Array,
+  outdoorMask: BrickField,
   trimCount = 0,
   articulatedGables?: readonly GableCellKey[],
 ): BlankWallSummary => {

@@ -40,7 +40,12 @@ In a standalone GLB each animated placement identifies its clip, duration and lo
 behavior. In either delivery mode the flame shape must move independently of changes
 in light intensity.
 
-In a regional world, `shell` says whether the room needs `interior.glb`. Validate
+In a regional world, `shell` indicates whether interior geometry is present.
+The exterior, interior and distant roles each list independently authenticated fragments.
+A fragment has one owner on the local 16-block grid. Its signed half-open box covers
+its geometry and the complete sweep of its moving leaves. Trim indices refer to the
+fragment alone. Select visible fragments in placement-local coordinates and share
+the bytes across turns while tracking poses and edits by placement. Validate
 required files and prop references before revealing the room. Keep the window backing
 on a failed or incomplete load and release any failed reservation. Blend between the
 backing and the room inside the load radius on both approach and retreat. Hysteresis

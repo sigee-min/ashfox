@@ -119,6 +119,7 @@ pub(super) struct Layers {
     reading: HashMap<Layer, Vec<(usize, LayerRead)>>,
     decoded: HashMap<Layer, Vec<(usize, Arc<Image>)>>,
     uploads: Arc<AtomicU64>,
+    uploaded: u64,
     staging: Arc<AtomicU64>,
     pub blocked: Option<String>,
 }
@@ -161,16 +162,18 @@ impl Layers {
         Ok(ready)
     }
 
-    pub fn model(&mut self, a: &RegionalArchetype, role: &str) -> Result<bool, String> {
+    pub fn model(&mut self, a: &RegionalArchetype) -> Result<bool, String> {
         let mut ready = true;
-        if let Some(f) = a.files.iter().find(|f| f.role == role) {
+        if let Some(list) = &a.fragments {
+            for &layer in &list.distant[0].layers {
+                ready &= self.need(1, u32::from(layer))?;
+            }
+        } else if let Some(f) = a.files.iter().find(|f| f.role == "exterior.glb") {
             for &layer in &f.layers {
                 ready &= self.need(1, u32::from(layer))?;
             }
         }
-        if role == "exterior.glb"
-            && let Some(batch) = &a.batch
-        {
+        if let Some(batch) = &a.batch {
             for surface in &batch.surfaces {
                 ready &= self.need(2 + surface.page, surface.layer)?;
             }
@@ -253,9 +256,14 @@ impl Layers {
         changes: &super::ready::Changes,
         stream: &mut crate::regional::stream::RegionalStream,
         eye: bevy::math::DVec3,
+        swapping: bool,
         limit: u32,
         mut publish: impl FnMut(&Handle<Image>, &Binding),
     ) -> Result<(), String> {
+        // The spawn deadline measures stalls, including paced texture transfers.
+        let transferred = self.uploads.load(Ordering::Relaxed);
+        stream.progressed |= transferred != self.uploaded;
+        self.uploaded = transferred;
         let moving = self.eye.replace(eye).is_some_and(|last| last != eye);
         self.blocked = None;
         self.read(source, index)?;
@@ -295,10 +303,11 @@ impl Layers {
                 }
                 continue;
             }
+            // A pending cover needs its layers before the stream can cancel stale reads.
             // Coalesce the initial cover before allocating. During travel, avoid
             // a shrink and reupload within the stream’s existing travel margin.
             if wanted == p.live.layers
-                || (p.live.layers.is_empty() && stream.filling_cover())
+                || (p.live.layers.is_empty() && !swapping && stream.filling_cover())
                 || (moving
                     && stream.can_keep_slices(p.live.layers.len(), wanted.len())
                     && wanted.is_subset(&p.live.layers))

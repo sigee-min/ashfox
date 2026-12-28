@@ -30,6 +30,7 @@ import {
 } from './units';
 
 export interface WorkspaceModuleSource {
+  readonly signal?: AbortSignal;
   readonly configuration: string;
   readonly assetModules?: PreparedAssetModules;
   readonly files: readonly DirectoryFile[];
@@ -100,6 +101,7 @@ const compilerOf = (
         cache,
         path,
         blocks,
+        source.signal,
       );
       const product = design === undefined ? structure : variants[design]!;
       object = { kind: 'structure', product, modelSources };

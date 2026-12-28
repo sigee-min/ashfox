@@ -65,7 +65,6 @@ const childAt = (x: number, z: number, child: number): readonly [number, number]
 ];
 
 const leafCutter = ({ plan, context, bounds, exterior, marks }: WalkInput) => {
-  const flights = new Set(plan.flights.map((flight) => flight.id));
   const kept = new Map<string, TileSlice>();
   const planned = (tx: number, tz: number) => sliceOf(regionalTile(plan, { tx, tz }), context);
   const slice = (tx: number, tz: number): TileSlice => {
@@ -78,7 +77,7 @@ const leafCutter = ({ plan, context, bounds, exterior, marks }: WalkInput) => {
     marks.slices = Math.max(marks.slices, kept.size);
     return found;
   };
-  return (tile: readonly [number, number]) => cutLeaf(tile, slice, context, flights);
+  return (tile: readonly [number, number]) => cutLeaf(tile, slice, context);
 };
 
 /** A tile asked of the pool. */
