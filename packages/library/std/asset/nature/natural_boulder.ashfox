@@ -11,10 +11,62 @@ structure natural_boulder {
   palette {
     stone = solids.block_cobblestone;
     moss = solids.block_mossy_cobblestone;
+    shale = solids.block_tuff;
+    grey = solids.block_stone;
+    scree = solids.block_gravel;
+    chalk = solids.block_calcite;
+    sand = solids.block_smooth_sandstone;
+    clay = solids.block_terracotta;
   }
-  // A lopsided heap, widest on the ground, so it reads as a rock lying there.
-  box { from = (0b, 0b, 1b); to = (2b, 0b, 3b); block = stone; }
-  box { from = (ledge, 0b, 2b); to = (ledge, 0b, 2b); block = stone; }
-  box { from = (2b, 1b, 2b); to = (2b, 1b, 2b); block = stone; }
-  box { from = (0b, 1b, 1b); to = (1b, height, 2b); block = moss; }
+
+  // Mossy outcrop
+  repeat { axis = y; count = max(0, 1 - abs(height - 1));
+    box { from = (0b, 0b, 1b); to = (2b, 0b, 3b); block = stone; }
+    box { from = (3b, 0b, 2b); to = (ledge, 0b, 2b); block = stone; }
+    box { from = (2b, 1b, 2b); to = (2b, 1b, 2b); block = stone; }
+    box { from = (0b, 1b, 1b); to = (1b, height, 2b); block = moss; }
+  }
+
+  // Sandstone shelf
+  repeat { axis = y; count = max(0, 1 - abs(height - 2));
+    box { from = (0b, 0b, 1b); to = (3b, 0b, 2b); block = clay; }
+    box { from = (1b, 0b, 3b); to = (3b, 0b, 3b); block = sand; }
+    box { from = (4b, 0b, 2b); to = (ledge, 0b, 2b); block = sand; }
+    box { from = (0b, 1b, 2b); to = (3b, 1b, 2b); block = sand; }
+    box { from = (0b, 1b, 1b); to = (2b, 1b, 1b); block = sand; }
+    box { from = (1b, 1b, 3b); to = (2b, 1b, 3b); block = clay; }
+    box { from = (1b, 2b, 1b); to = (2b, height, 2b); block = clay; }
+    box { from = (0b, 2b, 2b); to = (0b, 2b, 2b); block = sand; }
+  }
+
+  // Split granite ridge
+  repeat { axis = y; count = max(0, 1 - abs(height - 3));
+    box { from = (0b, 0b, 1b); to = (3b, 0b, 2b); block = shale; }
+    box { from = (1b, 0b, 3b); to = (4b, 0b, 3b); block = grey; }
+    box { from = (4b, 0b, 2b); to = (ledge, 0b, 2b); block = scree; }
+    box { from = (0b, 1b, 1b); to = (2b, 1b, 2b); block = grey; }
+    box { from = (1b, 1b, 3b); to = (2b, 1b, 3b); block = scree; }
+    box { from = (3b, 1b, 2b); to = (4b, 1b, 3b); block = shale; }
+    box { from = (0b, 2b, 2b); to = (1b, 2b, 2b); block = scree; }
+    box { from = (1b, 2b, 1b); to = (2b, 2b, 1b); block = shale; }
+    box { from = (1b, 2b, 3b); to = (1b, 2b, 3b); block = grey; }
+    box { from = (3b, 2b, 2b); to = (3b, 2b, 3b); block = grey; }
+    box { from = (1b, 3b, 1b); to = (1b, height, 2b); block = grey; }
+  }
+
+  // Glacial erratic
+  repeat { axis = y; count = max(0, 1 - abs(height - 4));
+    box { from = (0b, 0b, 1b); to = (2b, 0b, 3b); block = shale; }
+    box { from = (3b, 0b, 2b); to = (ledge, 0b, 3b); block = grey; }
+    box { from = (0b, 1b, 1b); to = (2b, 1b, 2b); block = grey; }
+    box { from = (1b, 1b, 3b); to = (3b, 1b, 3b); block = shale; }
+    box { from = (3b, 1b, 2b); to = (3b, 1b, 2b); block = grey; }
+    box { from = (0b, 2b, 1b); to = (1b, 2b, 2b); block = shale; }
+    box { from = (1b, 2b, 3b); to = (2b, 2b, 3b); block = grey; }
+    box { from = (2b, 2b, 2b); to = (2b, 2b, 2b); block = chalk; }
+    box { from = (0b, 3b, 2b); to = (1b, 3b, 2b); block = chalk; }
+    box { from = (1b, 3b, 1b); to = (1b, 3b, 1b); block = grey; }
+    box { from = (1b, 3b, 3b); to = (1b, 3b, 3b); block = grey; }
+    box { from = (1b, 4b, 2b); to = (1b, height, 2b); block = chalk; }
+  }
 }

@@ -5,14 +5,21 @@ model marsh_reeds {
 
   import "std/core/material/finish" as finish;
 
+  style leaf { fill = blade; pattern gradient { to = stalk; axis = y; space = model; soft = 0.7; } }
+
   surface paint : plant.ReedSurface {
     material = double;
     texture atlas {
       density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
-      palette { void = #232030; stalk = ramp(#cbdb65, warm); cattail = ramp(#613020, warm); blade = ramp(#29663d, warm); }
+      palette { void = #232030; stalk = ramp(#b1c65b, warm); cattail = ramp(#884421, warm); blade = ramp(#306539, warm); }
       chart stalk : finish.shaded_leather { fill = stalk; }
+      chart short_stalk : finish.shaded_leather { fill = stalk; }
       chart cattail : finish.shaded_leather { fill = cattail; }
-      chart blade { layout = flat; paint_key = item__blade; fill = blade; pattern gradient { to = stalk; axis = y; space = model; soft = 0.35; } }
+      chart rootstock : leaf {}
+      chart west : leaf {}
+      chart east : leaf {}
+      chart front : leaf {}
+      chart back : leaf {}
     }
   }
 
