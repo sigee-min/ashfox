@@ -230,6 +230,7 @@ class RegionalWorld {
   private post?: AshfoxPostGraph;
   private frameDelta = 0;
   private pendingExposureCut = false;
+  private cadence = 0;
   private slowFrames = 0;
   private effectWeight = 1;
   private readonly previousView = new THREE.Matrix4();
@@ -1343,6 +1344,7 @@ class RegionalWorld {
     this.skyFill = undefined;
     this.water.setQuality(quality);
     this.producers?.setTier(quality);
+    this.cadence = 0;
     this.slowFrames = 0;
     this.effectWeight = 1;
     this.post?.setTier(quality);
@@ -1419,24 +1421,27 @@ class RegionalWorld {
     this.post = undefined;
   }
 
-  private adaptPost(camera: THREE.Camera, cut: boolean): void {
+  private adaptPost(camera: THREE.Camera, dt: number, cut: boolean): number {
     camera.updateWorldMatrix(true, false);
     const moving = !this.previousView.equals(camera.matrixWorld);
     this.previousView.copy(camera.matrixWorld);
-    const dt = this.frameDelta;
-    if (cut || dt <= 0 || this.quality !== 'balanced') {
+    if (cut || !(dt > 0 && dt < 0.25) || this.quality !== 'balanced') {
       this.slowFrames = 0;
       this.effectWeight = 1;
-    } else if (moving) {
-      this.slowFrames = dt > 1 / 120 ? this.slowFrames + 1 : 0;
-      if (this.slowFrames >= 6 || this.effectWeight < 1) this.effectWeight = 0;
-    } else {
-      this.slowFrames = 0;
-      // Restore all passes on the first stationary frame. Fade their contribution
-      // over 200 ms without keeping another full-resolution image.
-      this.effectWeight = Math.min(1, this.effectWeight + Math.min(dt, 0.05) / 0.2);
+      return 1;
     }
-    this.post!.setTier(this.effectWeight === 0 ? 'mobile' : this.quality);
+    // Smooth the host's presentation interval, excluding missed frames during
+    // a drag so sustained overload cannot become its own target.
+    const target = this.cadence || 1 / 60;
+    const late = dt > target * 1.5;
+    if (!moving || !late) this.cadence = Math.min(1 / 60, target + (dt - target) / 4);
+    this.slowFrames = moving ? THREE.MathUtils.clamp(this.slowFrames + (late ? 1 : -1), 0, 6) : 0;
+
+    // Fade before skipping passes and give recovery the same hysteresis.
+    const step = Math.min(dt, 0.05) / 0.1;
+    if (this.slowFrames === 6) this.effectWeight = Math.max(0, this.effectWeight - step);
+    if (this.slowFrames === 0) this.effectWeight = Math.min(1, this.effectWeight + step);
+    return THREE.MathUtils.smoothstep(this.effectWeight, 0, 1);
   }
 
   private ensurePost() {
@@ -1462,15 +1467,15 @@ class RegionalWorld {
       this.lighting.rooms.resetExposure();
       this.pendingExposureCut = false;
     }
-    this.adaptPost(camera, Boolean(options?.cameraCut));
-    const effectWeight = THREE.MathUtils.smoothstep(this.effectWeight, 0, 1);
+    const dtSeconds = options?.dtSeconds ?? this.frameDelta;
+    const effectWeight = this.adaptPost(camera, dtSeconds, Boolean(options?.cameraCut));
     post.render(this.options.scene, camera, {
       effectWeight,
       shaftIntensity: effectWeight,
       producers,
       exposureEv: sceneExposure(root),
       filmGrade: meta.atmosphere.grade,
-      dtSeconds: this.frameDelta,
+      dtSeconds,
       windTime: this.clock.value,
       waveTime: this.water.time.value,
       surfaceWetness: wet.surfaceWetness,

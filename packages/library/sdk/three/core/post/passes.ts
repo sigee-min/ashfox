@@ -412,15 +412,15 @@ export class PostPipeline {
     return read === 0 ? [a, b] : [b, a];
   }
 
-  private runAutoExposure(
+  runAutoExposure(
     ae: AutoExposureConfig,
     sceneColorTex: THREE.Texture,
-    shaftTex: THREE.Texture,
-    useShafts: boolean,
-    shaftIntensity: number,
     ev: number,
-    dt: number,
     reset: boolean,
+    dt = 1 / 60,
+    shaftTex: THREE.Texture = this.fallbackTex,
+    useShafts = false,
+    shaftIntensity = 0,
   ): { readonly tex: THREE.Texture; readonly passes: number } {
     const [readExp, writeExp] = this.pingPong(
       this.exposureRead,
@@ -447,7 +447,7 @@ export class PostPipeline {
     au.uMaxEv!.value = ae.maxEv;
     au.uBrightSpeed!.value = ae.adaptBrightSpeed;
     au.uDarkSpeed!.value = ae.adaptDarkSpeed;
-    au.uDtSeconds!.value = dt;
+    au.uDtSeconds!.value = Math.max(0, dt);
     au.uManualEv!.value = ev;
     au.uReset!.value = reset || !this.exposureHasData ? 1 : 0;
     this.drawQuad(this.mats.lumaAdapt, writeExp);
@@ -964,12 +964,12 @@ export class PostPipeline {
       ? this.runAutoExposure(
           ae,
           sceneColorTex,
+          ev,
+          frameReset,
+          options?.dtSeconds,
           shaft.tex,
           shaft.active,
           shaftIntensity,
-          ev,
-          Math.max(0, options?.dtSeconds ?? 1 / 60),
-          frameReset,
         )
       : { tex: this.fallbackTex, passes: 0 };
     const flags =
