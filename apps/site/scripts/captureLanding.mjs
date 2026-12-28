@@ -22,20 +22,19 @@ const cliPath = 'apps/cli/dist/ashfox.cjs';
 const HARBOR = 'worlds/fantasy_harbor.ashfox';
 const QUALITY = 0.82;
 // Day is the light of the world itself. The others are released look presets, unchanged. The world has
-// no dusk stage, so dusk is its night, exposed three stops longer: without that the released night
-// is black from this camera.
+// no dusk stage, so dusk is its night.
 const TIMES = {
-  day: { light: '', ev: 0 },
-  low: { light: 'stage = golden_hour; look = golden_hour;', ev: 0 },
-  dusk: { light: 'stage = night; look = moonlit_lantern;', ev: 3 },
+  day: '',
+  low: 'stage = golden_hour; look = golden_hour;',
+  dusk: 'stage = night; look = moonlit_lantern;',
 };
 const metres = (point) => `(${point.map((value) => `${value}m`).join(', ')})`;
-const harborShot = ({ at, target, fov, size, widths }, { light, ev }) => ({
+const harborShot = ({ at, target, fov, size, widths }, light) => ({
   source: HARBOR,
   widths,
   size,
   pose: [at, target],
-  preview: `camera = perspective; at = ${metres(at)}; target = ${metres(target)}; camera { fov = ${fov}; ev_compensation = ${ev}; } ${light} weather = clear;`,
+  preview: `camera = perspective; at = ${metres(at)}; target = ${metres(target)}; camera { fov = ${fov}; } ${light} weather = clear;`,
 });
 // The 3D view has a lens of 46 degrees, so the wide still and the 3D view show the same picture.
 const HARBOR_CAMERAS = {
