@@ -40,6 +40,7 @@ struct Runtime {
     bounds: Vec<Bounds>,
     faces: Vec<[u32; 3]>,
     shade: Vec<[u8; 2]>,
+    floors: Vec<u8>,
     terrain: Vec<[u8; 4]>,
     seen: Vec<u64>,
     visits: Vec<Visit>,
@@ -286,7 +287,23 @@ pub extern "C" fn open(
             budget,
         )?;
         s.faces.reserve(2048);
-        s.shade.resize(6 * CELLS, [0; 2]);
+        // Three extra RGBA8 rows hold the halo and the authored foundation layer.
+        s.shade.resize(6 * CELLS + 384, [0; 2]);
+        for group in s.tiles.chunk_by(|a, b| a.placement.id == b.placement.id) {
+            let floor = group
+                .iter()
+                .filter(|t| matches!(t.lighting, Lighting::Structure { .. }))
+                .filter_map(|t| {
+                    let j = t.base?.iter().position(|&id| id != 0)?;
+                    Some(t.key[1] * 16 + (j / 256) as i32)
+                })
+                .min()
+                .unwrap_or(0);
+            s.floors.extend(group.iter().map(|t| {
+                let y = floor.saturating_sub(t.key[1] * 16);
+                if (0..16).contains(&y) { y as u8 } else { 255 }
+            }));
+        }
         if s.tiles
             .iter()
             .any(|t| matches!(t.lighting, Lighting::Ground(_)))
@@ -311,6 +328,7 @@ pub extern "C" fn open(
                 }
                 Lighting::Structure { .. } => {
                     w.shade(i, &mut s.shade)?;
+                    s.shade.as_flattened_mut()[12 * CELLS + 729] = s.floors[i];
                     s.shade.as_flattened()
                 }
                 Lighting::Unlit => &[],
@@ -422,6 +440,7 @@ pub extern "C" fn apply(revision: f64, cut: f64) -> i32 {
         for (slot, d) in pending.dirty().iter().enumerate() {
             let shade = if matches!(s.tiles[d.tile].lighting, Lighting::Structure { .. }) {
                 pending.shade(slot, &mut s.shade)?;
+                s.shade.as_flattened_mut()[12 * CELLS + 729] = s.floors[d.tile];
                 s.shade.as_flattened()
             } else if matches!(s.tiles[d.tile].lighting, Lighting::Ground(_)) {
                 ground_vertices(

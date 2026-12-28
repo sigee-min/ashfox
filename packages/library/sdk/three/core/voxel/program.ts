@@ -32,6 +32,7 @@ vec3 voxelPoint(ivec3 p){
 }
 out vec3 voxelLocal;
 flat out vec3 voxelOutward;
+flat out vec3 voxelAxis;
 out vec4 voxelTint;
 `;
 const voxelVertex = `
@@ -75,6 +76,8 @@ if((face.y&1u)!=0u){
   limits=limits.yx;
   tangentU=faceV;
 }
+// A partial box owns a cell edge only on a complete, grid-aligned side.
+voxelAxis=all(equal((low|high)&63,ivec3(0)))?tangentU:vec3(0.);
 vec4 tangent=vec4(tangentU,-1.);
 vec4 _pom_bounds=vec4(uv-st,uv-st+limits);
 uv/=voxelUvScale;
@@ -99,11 +102,19 @@ if(quad>=voxelCount){
   vec4 pos=voxelVertexData(k),norm=voxelVertexData(k+1),stId=voxelVertexData(k+3);
   int id=int(stId.z);
   uint hidden=voxelHidden[id>>7][(id>>5)&3] & (1u<<uint(id&31));
-  position=(hidden!=0u||((stId.w>0.)!=VOXEL_PANE))?vec3(0.):pos.xyz;
+  position=(hidden!=0u||((stId.w<0.)!=VOXEL_PANE))?vec3(0.):pos.xyz;
   normal=norm.xyz;
   voxelLocal=pos.xyz;
   voxelOutward=norm.xyz;
   tangent=voxelVertexData(k+2);
+  voxelAxis=vec3(0.);
+  _light_st.zw=vec2(0.);
+  if(stId.w>0.){
+    uint edge=uint(stId.w-1.), size=uint(abs(tangent.w)-1.);
+    tangent.w=sign(tangent.w);
+    _sky_edge.zw=vec2(uvec2(edge,edge>>8u)&255u)/255.;
+    _light_st.zw=vec2(uvec2(size,size>>8u)&255u);
+  }
   ashfoxLayer=uint(pos.w);
   uv=stId.xy;
   _pom_bounds=voxelVertexData(k+4);
@@ -117,6 +128,7 @@ precision highp int;
 uniform highp sampler2D voxelLight;
 in vec3 voxelLocal;
 flat in vec3 voxelOutward;
+flat in vec3 voxelAxis;
 in vec4 voxelTint;
 vec2 voxelFaceLight(){
   vec3 n=voxelOutward;
@@ -127,6 +139,13 @@ vec2 voxelFaceLight(){
   vec4 pair=texelFetch(voxelLight,ivec2((i>>1)&63,i>>7),0);
   return (i&1)==0?pair.rg:pair.ba;
 }
+#ifdef ASHFOX_VOXEL_SHELL
+uint voxelByte(int i){
+  vec4 texel=texelFetch(voxelLight,ivec2((i>>2)&63,192+(i>>8)),0);
+  return uint(round(texel[i&3]*255.));
+}
+bool voxelFilled(int i){return (voxelByte(i>>3)&(1u<<uint(i&7)))!=0u;}
+#endif
 float voxelExposure(){
   return voxelTint.a==0.?1.:mod(round(voxelFaceLight().x*255.),2.);
 }

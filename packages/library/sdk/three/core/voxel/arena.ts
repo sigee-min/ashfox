@@ -30,7 +30,7 @@ interface VoxelMount {
   rootFor(at: VoxelPoint): THREE.Object3D;
   anchor(placement: bigint, prop: number): (shown: boolean) => void;
 }
-function voxelTexture(renderer: THREE.WebGLRenderer, table: boolean, height = 192) {
+function voxelTexture(renderer: THREE.WebGLRenderer, table: boolean, height: number) {
   const tex = table
     ? new THREE.DataTexture(
         new Uint32Array(64 * height * 4),
@@ -125,7 +125,7 @@ class VoxelBank {
     }
     this.geometry.setDrawRange(0, 0);
     this.rows = voxelTexture(renderer, true, 33 + Math.ceil(capacity / 128));
-    this.light = voxelTexture(renderer, false, terrain ? Math.ceil(capacity / 16) : 192);
+    this.light = voxelTexture(renderer, false, terrain ? Math.ceil(capacity / 16) : 195);
     if (terrain)
       for (const name of ['_sky_edge', '_light_st'])
         this.geometry.setAttribute(name, layout.lighting);
@@ -322,7 +322,7 @@ class VoxelArena implements VoxelPageSink {
     }
     if (
       bytes !== 0 &&
-      bytes !== (draw.terrain ? (slot.geometry ? count : slot.live.count) * 16 : 49152)
+      bytes !== (draw.terrain ? (slot.geometry ? count : slot.live.count) * 16 : 195 * 256)
     )
       return false;
     if (draw.terrain && !bytes) return true;

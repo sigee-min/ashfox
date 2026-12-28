@@ -36,6 +36,29 @@ function voxelTrimPart(mesh: THREE.Mesh, origin: THREE.Matrix4) {
   };
 }
 
+// Retained trim can span several bricks. Keep the baked edge word and extents
+// in the pane and tangent sign lanes only on whole, grid-aligned sides.
+function voxelTrimEdges(
+  out: Float32Array,
+  k: number,
+  { geometry, n }: ReturnType<typeof voxelTrimPart>,
+  j: number,
+) {
+  const { _sky_edge: sky, _light_st: light } = geometry.attributes;
+  if (!sky || !light || Math.max(Math.abs(n.x), Math.abs(n.y), Math.abs(n.z)) <= 0.9999) return;
+  for (let v = k - 40; v <= k; v += 20)
+    for (let a = v; a < v + 3; a++) {
+      const x = out[a]!;
+      if (Math.abs(x - Math.round(x)) >= 0.001) return;
+    }
+  const edge = Math.round(sky.getZ(j) * 255) + 256 * Math.round(sky.getW(j) * 255);
+  const size = light.getZ(j) + 256 * light.getW(j);
+  for (let v = k - 40; v <= k; v += 20) {
+    out[v + 15] = 1 + edge;
+    out[v + 11] = out[v + 11]! * (1 + size);
+  }
+}
+
 function writeVoxelTrim(
   out: Float32Array,
   k: number,
@@ -68,7 +91,8 @@ function writeVoxelTrim(
     out[k + 12] = a.uv!.getX(j);
     out[k + 13] = a.uv!.getY(j);
     out[k + 14] = id;
-    out[k + 15] = Number(pane);
+    out[k + 15] = pane ? -1 : 0;
+    if (!pane && (i - start) % 3 === 2) voxelTrimEdges(out, k, part, j);
     const payload = pane ? a.color! : a._pom_bounds!;
     for (let c = 0; c < 4; c++) out[k + 16 + c] = payload.getComponent(j, c);
     k += 20;
