@@ -7,7 +7,6 @@ import {
   exportProductionProjectResolved,
   openAssetProject,
   rasterizeTexture,
-  type AssetProject,
   type GameSoundVariant,
 } from '../../src';
 
@@ -25,12 +24,13 @@ export const exportModelProductToGlb = async (
   options: {
     readonly modelPath?: string;
     readonly exportOptions?: {
+      readonly includeLods?: boolean;
       readonly hooks?: CompiledModelProduct['hooks'];
       readonly rigContract?: NonNullable<CompiledModelProduct['telemetry']>['rigContract'];
       readonly rigSockets?: NonNullable<CompiledModelProduct['telemetry']>['rigSockets'];
     };
   } = {},
-): Promise<{ readonly bytes: Uint8Array; readonly project: AssetProject }> => {
+) => {
   const modelPath = options.modelPath ?? 'main';
   const opened = openAssetProject({
     workspace: prod.workspace,
@@ -56,7 +56,7 @@ export const exportModelProductToGlb = async (
   );
   const glb = bundle.files.find((f) => f.kind === 'binary' && f.path.endsWith('.glb'));
   assert.ok(glb && glb.kind === 'binary');
-  return { bytes: glb.data, project: opened.project };
+  return { bytes: glb.data, project: opened.project, files: bundle.files };
 };
 
 /** Minimal .ashfoxworkspace JSON builder for directory-workspace tests. */

@@ -1,5 +1,6 @@
 import { GAME_WIRE_LIMITS } from '../../../../../../library/sdk/spec/gameNested';
 import type { AnimationClip, ProjectDocument } from '../../../../model';
+import type { GltfDocument, GltfAnimation } from '../contract';
 import { ProjectExportError } from '../../../contract';
 
 export const TEXELS_PER_BONE = GAME_WIRE_LIMITS.crowdBatTexelsPerBone;
@@ -51,10 +52,11 @@ const rejectLayout = (
  * Accepted axes are bounded before they are multiplied, so all totals stay exact safe integers.
  */
 export const planCrowdBatLayout = (
-  clips: readonly AnimationClip[],
+  clips: ProjectDocument['animations'],
+  animations: readonly GltfAnimation[],
+  nodes: GltfDocument['nodes'],
   fps: number,
   boneCount: number,
-  nodes: ProjectDocument['scene']['nodes'],
 ): CrowdBatLayout => {
   const width = boneCount * TEXELS_PER_BONE;
   if (width > MAX_CROWD_BAT_AXIS_TEXELS) {
@@ -68,12 +70,11 @@ export const planCrowdBatLayout = (
   const maxRows = Math.min(MAX_CROWD_BAT_AXIS_TEXELS, Math.floor(MAX_CROWD_BAT_BYTES / rowBytes));
   const rows: CrowdBatClipRows[] = [];
   let height = 0;
-  for (const [id, clip] of clips.entries()) {
+  for (const [id, animation] of animations.entries()) {
+    const clip = animation.name && clips[animation.name];
+    if (!clip) throw new Error('Missing source clip for emitted animation ' + animation.name);
     // Selection-only actions use the bind pose for their entire duration.
-    const rigid = Object.values(clip.channels).every((ch) => {
-      const n = nodes[ch.targetNodeId];
-      return n?.kind === 'locator' && n.patch;
-    });
+    const rigid = animation.channels.every(({ target }) => nodes[target.node]?.extras?.ashfoxPatch);
     const frameCount = rigid ? 1 : computeClipFrameCount(clip.durationSeconds, fps);
     // Negated so a non-finite frame count is rejected too.
     if (!(frameCount <= maxRows - height)) {
@@ -86,7 +87,7 @@ export const planCrowdBatLayout = (
         fix: 'Reduce crowd_fps, clip durations, clip count, or animated skin joints.',
       });
     }
-    rows.push({ clip, id, startRow: height, frameCount });
+    rows.push({ clip: rigid ? { ...clip, channels: {} } : clip, id, startRow: height, frameCount });
     height += frameCount;
   }
   return {

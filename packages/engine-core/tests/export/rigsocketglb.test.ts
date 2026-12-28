@@ -8,6 +8,7 @@ import {
   evaluatePose,
   emptyHooksDocument,
   readGlbAshfoxMeta,
+  type CrowdBatMetadata,
   type ModelArmorMeta,
   type ModelRigMeta,
 } from '../../src';
@@ -122,6 +123,41 @@ registerTest(
           'sound_cue:point@0.5 vfx_trigger:point@0.5 footstep:point@0.52 cancel_window:close@0.75 reload_insert:point@1',
       );
       assert.equal(cues.find((c) => c.eventId === 'strike')?.payload?.power, 3);
+    }
+    {
+      let motions = '';
+      for (const [name, angle] of Object.entries({ faceonly: null, rest: 0, turn: 30 })) {
+        motions += `motion ${name} : biped.BipedRig {
+          purpose = action; loop = once; duration = 1s; fps = 30;
+          ${angle === null ? '' : `track head.rotation { key 0s = (0,0,0) linear; key 1s = (0,${angle}deg,0) linear; }`}
+          expression face { at 0s = neutral; at 0.5s = happy; }
+        }`;
+      }
+      motions += ' motions = [faceonly = faceonly, still = rest, wave = turn];';
+      const source = bipedSource('BipedSkeleton', 'crowdtest', motions);
+      const [actor] = compileActors({
+        crowdtest: source.replace('settings {', 'settings { crowd = true;'),
+      });
+      const { bytes, files } = await exportProductGlb(actor!, {
+        exportOptions: { includeLods: false },
+      });
+      const glb = parseGlbJson<GltfDocument>(bytes);
+      const sidecar = files.find((f) => f.path.endsWith('.bat.json'));
+      assert.ok(sidecar?.kind === 'json');
+      const bat: CrowdBatMetadata = JSON.parse(sidecar.text);
+      let row = 0;
+      for (const { name, channels, extras } of glb.animations!) {
+        const action = extras!.ashfoxActions![0]!;
+        const clip = bat.clips[action]!;
+        const moving = channels.some((c) => !glb.nodes[c.target.node]!.extras?.ashfoxPatch);
+        assert.equal(moving, action === 'wave');
+        assert.deepEqual(
+          [clip.clipId, clip.startRow, clip.frameCount, clip.durationSeconds],
+          [name, row, moving ? 31 : 1, 1],
+        );
+        row += clip.frameCount;
+      }
+      assert.equal(bat.height, 33);
     }
     const [hearth] = compileActors({
       fireplace: loadStdLibsCached().get('std/asset/furniture/fireplace')!,
