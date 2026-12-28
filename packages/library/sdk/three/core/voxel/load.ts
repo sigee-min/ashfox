@@ -123,6 +123,8 @@ function voxelMaterials(wall?: THREE.Material, pane?: THREE.Material) {
     if (!template)
       throw new Error(glass ? 'Missing voxel pane material' : 'Missing voxel wall material');
     const m = template.clone();
+    // An overhang must write its entry depth at the wall contact.
+    if (!glass) m.shadowSide = THREE.DoubleSide;
     // A page surface is shared across archetypes. The template label
     // belongs to the first decoded building, not the voxel program.
     m.name = glass ? 'voxel_pane' : ground ? 'voxel_ground' : 'voxel_wall';

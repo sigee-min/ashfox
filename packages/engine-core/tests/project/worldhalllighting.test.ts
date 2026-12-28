@@ -112,6 +112,7 @@ registerTest(
           cam.position.set(mid.x, hall.min.y + 6, mid.z); cam.lookAt(mid.x, hall.min.y, mid.z - 2);
           world.updateStill(cam);
           const pendants = world.root.getObjectByName('library/std/asset/furniture/pendant.ashfox')!.children;
+          const voxelDepth = new Set<string>();
           let sunlight = 0;
           const casts = new Map<string, Set<string>>();
           const pose = new THREE.Matrix4();
@@ -123,6 +124,11 @@ registerTest(
             if (camera === skyward && object.parent?.name.startsWith('tile_') && material.name !== 'world_water')
               ground.set(object, Math.min(geometry.drawRange.count, geometry.index.count));
             if (material.isMeshDepthMaterial && object.castShadow) sunlight++;
+            if ((material.isMeshDepthMaterial || material.isMeshDistanceMaterial) &&
+                ['voxel_wall', 'voxel_ground'].includes(object.material.name)) {
+              eq(material.side, THREE.DoubleSide, 'voxel contact depth');
+              voxelDepth.add(object.material.name);
+            }
             if (material.isMeshDistanceMaterial && pendants.some(m => m.geometry === geometry)) {
               const { start, count } = geometry.drawRange;
               for (let i = 0; i < (object.count ?? 1); i++) {
@@ -163,6 +169,7 @@ registerTest(
             // Three complete copies with 366 housing and 72 flame indices each.
             eq([...casts.values()].map(s => s.size).sort().join(','), '438,438,438', 'pendant shadow coverage');
           }
+          eq(voxelDepth.size, 2, 'wall and terrain shadow draws');
           ok(sunlight > 0, 'sunlight casts through the day and night cycle');
           const farSplits = [];
           scene.traverse(o => { if (o.isDirectionalLight && o.castShadow) farSplits.push(o.shadow.camera); });
