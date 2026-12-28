@@ -14,6 +14,7 @@ interface ClusterSurface {
   readonly page: PropTextures;
 }
 export interface RegionalArchetypePart {
+  held?: readonly THREE.Matrix4[];
   leaves?: readonly string[];
   surface?: ClusterSurface;
   cuts?: readonly CasterCut[];

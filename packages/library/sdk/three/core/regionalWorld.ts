@@ -459,6 +459,7 @@ class RegionalWorld {
         this.draw.forget(key);
         this.draw.slots.defer(release);
       },
+      options.localPack?.assets,
     );
     this.draw = this.createDraw();
     this.bricks = createRegionalBricks(
@@ -491,7 +492,7 @@ class RegionalWorld {
       },
     );
     this.interiors = createRegionalInteriors(header, {
-      batches:()=>this.voxels?.batches()??new Map(),
+      batches: () => this.voxels?.batches() ?? new Map(),
       stream: this.stream,
       models: this.models,
       draw: this.draw,

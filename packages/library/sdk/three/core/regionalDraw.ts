@@ -7,6 +7,7 @@
  */
 import * as THREE from 'three';
 import { disposeWorldPassMaterial } from './regionalPrograms';
+import type { AshfoxManifestAsset } from './types';
 
 import {
   checkRegionalGeometry,
@@ -456,12 +457,52 @@ function retainMovingJoints(part: RegionalArchetypePart) {
   Object.assign(part, subset(part, elements));
   return true;
 }
+// Bind once per part, in metres about the centre of the cell. The state and
+// all index ranges come from the same definition as the collision boxes.
+function heldBlockParts(
+  asset: AshfoxManifestAsset,
+  part: RegionalArchetypePart,
+  mesh: number,
+  primitive: number,
+) {
+  const { block, states } = asset;
+  if (!block) return [part];
+  const groups = new Map<number, number[]>();
+  for (const [m, p, start, count, id] of block.runs) {
+    if (mesh !== m || primitive !== p) continue;
+    let indices = groups.get(id);
+    if (!indices) groups.set(id, (indices = []));
+    for (let i = start; i < start + count; i++) indices.push(i);
+  }
+  return [...groups].flatMap(([id, indices]) => {
+    const sub = { ...part, ...subset(part, indices) };
+    if (!id) return emissionParts(sub);
+    const motion = states!.parts[id - 1]!.motion;
+    const frame = new THREE.Matrix4()
+      .makeScale(1 / 16, 1 / 16, 1 / 16)
+      .multiply(new THREE.Matrix4().makeTranslation(-8, 0, -8))
+      .multiply(new THREE.Matrix4().fromArray(block.frames[id - 1]!));
+    const local = frame.clone().invert().multiply(part.matrix);
+    const axis = new THREE.Vector3().setComponent('xyz'.indexOf(motion.slice(-1)), 1);
+    const held: THREE.Matrix4[] = [];
+    for (const { code, values } of states!.poses) {
+      const value = values[id - 1]!;
+      const delta = motion.startsWith('slide')
+        ? new THREE.Matrix4().makeTranslation(axis.clone().multiplyScalar(value / 16))
+        : new THREE.Matrix4().makeRotationAxis(axis, (value * Math.PI) / 180);
+      held[code] = frame.clone().multiply(delta).multiply(local);
+    }
+    return emissionParts({ ...sub, held });
+  });
+}
+
 async function exteriorParts(
   gltf: ThreeGltf,
   textures: RegionalTextures,
   archetype: RegionalArchetype,
   fragment: RegionalFragment | undefined,
   signal: AbortSignal,
+  asset?: AshfoxManifestAsset,
 ) {
   const inside = !!fragment?.id.startsWith('interior/');
   const batch = !fragment || fragment.id.startsWith('distant/') ? archetype.batch : undefined;
@@ -501,6 +542,7 @@ async function exteriorParts(
     }
     if (voxel && !part.backing && !retainMovingJoints(part)) return [];
     if (part.leaves) return [part];
+    if (asset?.block) return heldBlockParts(asset, part, ref.meshes, ref.primitives);
     if (split) return split(mesh, part);
     const skin = mesh as THREE.SkinnedMesh;
     const rigid = motion && skin.isSkinnedMesh ? jointParts(skin, part, motion) : [part];
@@ -519,6 +561,7 @@ const readModel = async (
   signal: AbortSignal,
   fragment: RegionalFragment | undefined,
   own: THREE.Texture[],
+  asset?: AshfoxManifestAsset,
 ): Promise<Pick<RegionalArchetypeModel, 'parts' | 'crowd' | 'motion' | 'gltf'>> => {
   const inside = !!fragment?.id.startsWith('interior/');
   const files = fragment
@@ -544,7 +587,7 @@ const readModel = async (
     if (!inside && archetype.maps) await dress(gltf, archetype.maps, textures, signal, own);
     if (!meta || !words) {
       return {
-        ...(await exteriorParts(gltf, textures, archetype, fragment, signal)),
+        ...(await exteriorParts(gltf, textures, archetype, fragment, signal, asset)),
         gltf: fragment?.trim !== undefined ? gltf : undefined,
       };
     }
@@ -656,6 +699,7 @@ export const createRegionalModels = (
     current: () => boolean,
   ) => Promise<void> | undefined,
   retire: (key: number, release: () => void) => void = (_, release) => release(),
+  blocks?: readonly AshfoxManifestAsset[],
 ) => {
   const loader = regionalGeometry(source.index.header.arrays);
   const models = new Map<number, RegionalArchetypeModel>();
@@ -676,7 +720,16 @@ export const createRegionalModels = (
     const own: THREE.Texture[] = [];
     let model: RegionalArchetypeModel | undefined;
     try {
-      const parts = await readModel(files, textures, loader, archetype, scope, fragment, own);
+      const parts = await readModel(
+        files,
+        textures,
+        loader,
+        archetype,
+        scope,
+        fragment,
+        own,
+        blocks?.find((a) => a.id === archetype.id),
+      );
       const leaves =
         key < 0
           ? models.get(files.index.header.archetypes.indexOf(archetype))?.leaves
@@ -1225,10 +1278,7 @@ class RegionalDraw {
    * Stands what is inside buildings, in place of what stood there before; in the same call the
    * buildings of `standing` lose their window backings and the others have them.
    */
-  furnish(
-    spots: ReadonlyMap<number, readonly number[]>,
-    standing: ReadonlySet<string>,
-  ): void {
+  furnish(spots: ReadonlyMap<number, readonly number[]>, standing: ReadonlySet<string>): void {
     const keys = new Set([...this.furnished.keys(), ...spots.keys()]);
     // An empty room can have windows without a shell or a prop model.
     for (const data of this.shownTiles.values()) {
@@ -1340,25 +1390,31 @@ class RegionalDraw {
   /** Puts the instances of a model on its meshes, or on their stand-ins when far. */
   private place(model: RegionalArchetypeModel, set: InstanceSet): void {
     const packed = this.furnished.get(this.header.archetypes.indexOf(model.design));
-    if(packed){
-      const spot=this.worldPlaced;
-      set.meshes.forEach((mesh,i)=>{
-        const part=model.parts[i]!;
-        mesh.renderOrder=-6;
-        let count=0;
-        for(let j=0;j<packed.length;j+=4){
-          const bits=packed[j+3]!;
-          if(part.emissionTarget!==undefined && (bits&64))continue;
-          spot.makeRotationY(-(bits&3)*Math.PI/2).setPosition(packed[j]!,packed[j+1]!,packed[j+2]!);
-          mesh.setMatrixAt(count++,this.instance.multiplyMatrices(spot,part.matrix));
+    if (packed) {
+      const spot = this.worldPlaced;
+      set.meshes.forEach((mesh, i) => {
+        const part = model.parts[i]!;
+        mesh.renderOrder = -6;
+        let count = 0;
+        for (let j = 0; j < packed.length; j += 4) {
+          const bits = packed[j + 3]!;
+          if (part.emissionTarget !== undefined && bits & 64) continue;
+          spot
+            .makeRotationY((-(bits & 3) * Math.PI) / 2)
+            .setPosition(packed[j]!, packed[j + 1]!, packed[j + 2]!);
+          mesh.setMatrixAt(
+            count++,
+            this.instance.multiplyMatrices(spot, part.held?.[(bits >> 2) & 15] ?? part.matrix),
+          );
         }
-        this.visibility.bind(mesh,count,part);
-        mesh.count=count;
-        mesh.visible=count>0;
-        mesh.instanceMatrix.needsUpdate=true;
+        if (part.emissionTarget === undefined) updateEmission(mesh, undefined, packed);
+        this.visibility.bind(mesh, count, part);
+        mesh.count = count;
+        mesh.visible = count > 0;
+        mesh.instanceMatrix.needsUpdate = true;
         mesh.computeBoundingSphere();
-        const far=set.far[i];
-        if(far)far.visible=false;
+        const far = set.far[i];
+        if (far) far.visible = false;
       });
       return;
     }
@@ -1695,13 +1751,13 @@ class RegionalDraw {
     const outside = placed.map((at) =>
       casterSpot(regionalPlacementMatrix(this.header, design, at, new THREE.Matrix4()), design, at),
     );
-    const packed=this.furnished.get(key);
-    if(packed){
-      const set=this.setFor(key,model,packed.length/4);
-      this.place(model,set);
+    const packed = this.furnished.get(key);
+    if (packed) {
+      const set = this.setFor(key, model, packed.length / 4);
+      this.place(model, set);
       return;
     }
-    const spots=outside;
+    const spots = outside;
     if (!spots.length && !this.sets.has(key)) return;
     const set = this.setFor(key, model, spots.length);
     // Three sorts groups before meshes. Keep the sun depth sync ahead of every

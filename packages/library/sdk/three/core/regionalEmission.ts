@@ -144,19 +144,25 @@ vAshfoxOff = uAshfoxHasEmitters && ashfoxEmitter > 0.0 ? texelFetch(uAshfoxOff, 
   });
 }
 
-export const updateEmission = (mesh: THREE.InstancedMesh, spots?: readonly THREE.Matrix4[]) => {
+export const updateEmission = (
+  mesh: THREE.InstancedMesh,
+  spots?: readonly THREE.Matrix4[],
+  cells?: readonly number[],
+) => {
   const binding = bindings.get(mesh.material as THREE.Material);
   if (!binding) return;
   if (spots) binding.spots = spots;
   const { texture } = binding;
   const { width, data } = texture.image;
-  binding.spots.forEach((spot, i) => {
+  const count = cells ? cells.length / 4 : binding.spots.length;
+  for (let i = 0; i < count; i++) {
     for (let j = 0; j < width; j++) {
-      const value = powered(spot, j) ? 0 : 255;
+      const on = cells ? !(cells[i * 4 + 3]! & 64) : powered(binding.spots[i]!, j);
+      const value = on ? 0 : 255;
       const offset = i * width + j;
       if (data![offset] === value) continue;
       data![offset] = value;
       texture.needsUpdate = true;
     }
-  });
+  }
 };
