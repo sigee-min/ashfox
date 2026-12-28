@@ -200,12 +200,7 @@ fn dress(picture: &mut WorldPicture, header: &RegionalHeader, assets: &mut DrawA
             surfaces: Default::default(),
         });
     }
-    let terrain = terrain_material(
-        &header.arrays.terrain,
-        header.block_meters,
-        header.tile_blocks,
-        ground,
-    );
+    let terrain = terrain_material(&header.arrays.terrain, header.block_meters, ground);
     if let Some(surfaces) = &picture.surfaces {
         let _ = assets.terrain.insert(surfaces.terrain.id(), terrain);
     }
@@ -349,7 +344,7 @@ fn follow(
                 key,
                 picture.origin,
                 mesh,
-                Surface::Ground(surfaces.terrain.clone()),
+                Surface::Ground(surfaces.terrain.clone(), header.tile_blocks),
                 (picture.scale, &picture.closing),
             );
             slots.push(slot);

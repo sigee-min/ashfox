@@ -2,7 +2,7 @@
 //! shadow and indirect batching paths. Keep a GPU copy of the authored index
 //! ranges so a coverage change never reads vertices or uploads indices again.
 use super::material::RegionalTerrainMaterial;
-use super::mesh::SURFACE;
+use super::mesh::GRID;
 use super::spawn::place;
 use ashfox_bevy_foundation::regional::TileKey;
 use ashfox_bevy_foundation::{AshfoxOriginConfig, FloatingOriginRoot, GridCell};
@@ -250,7 +250,7 @@ struct Space {
 }
 #[derive(PartialEq)]
 pub(super) enum Surface {
-    Ground(Handle<RegionalTerrainMaterial>),
+    Ground(Handle<RegionalTerrainMaterial>, u32),
     Water(Handle<AshfoxWaterMaterial>),
     Plant(Entity),
 }
@@ -410,6 +410,12 @@ impl Pool {
             && count.is_multiple_of(2)
             && walls.iter().all(|(_, n)| n.is_multiple_of(2));
         let width = if narrow { 2 } else { 4 };
+        // A tile spans two grid ticks per column at every level.
+        let ticks = match surface {
+            Surface::Ground(_, side) => i64::from(side) * 2,
+            _ => 0,
+        };
+        let shift = |base: TileKey| [key.x - base.x, key.z - base.z].map(|d| i64::from(d) * ticks);
         let found = self.pages.iter().enumerate().find_map(|(i, page)| {
             if width != page.width
                 || surface != page.surface
@@ -423,6 +429,17 @@ impl Pool {
             let at = page.free.iter().position(|s| {
                 s.vertices.len() >= vertices as usize && s.indices.len() >= count as usize
             })?;
+            if page.occupied > 0
+                && let Some(Values::Sint16x4(grid)) = mesh.attribute(GRID)
+            {
+                let [dx, dz] = shift(page.key);
+                if grid.iter().any(|&[x, _, z, _]| {
+                    !(-32767..=32767).contains(&(i64::from(x) + dx))
+                        || !(-32767..=32767).contains(&(i64::from(z) + dz))
+                }) {
+                    return None;
+                }
+            }
             Some((i, at))
         });
         let (index, at) = found.unwrap_or_else(|| {
@@ -449,15 +466,8 @@ impl Pool {
         rest.vertices.start += vertices;
         rest.indices.start += count;
         let delta = (origin - page.origin).as_vec3();
-        let bounds = if let Some(Values::Uint16x2(params)) = mesh.attribute_mut(SURFACE) {
-            let offset =
-                u16::from_le_bytes([(key.x - page.key.x) as u8, (key.z - page.key.z) as u8]);
-            for pair in params {
-                pair[1] = offset;
-            }
-            let mut b = super::mesh::bounds(&mesh, scale);
-            b.center += bevy::math::Vec3A::from(delta);
-            b
+        let bounds = if let Some(Values::Sint16x4(grid)) = mesh.attribute_mut(GRID) {
+            super::mesh::rebase(grid, scale, shift(page.key))
         } else {
             let Some(Values::Float32x3(points)) = mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION)
             else {
@@ -570,7 +580,7 @@ impl Page {
         let placed = place(origin, batch.config, batch.anchor).unwrap();
         let components = (Mesh3d(mesh.clone()), placed, FloatingOriginRoot, NoAutoAabb);
         let entity = match &surface {
-            Surface::Ground(handle) => batch
+            Surface::Ground(handle, _) => batch
                 .commands
                 .spawn((
                     components,
