@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseLastErrorJson, writeProbeWorld } from './support/multiviewworld';
 
-type BlockedStage = 'warmup' | 'capture';
+type BlockedStage = 'warmup' | 'capture' | 'batch';
 
 const writeStallingChromeScript = (root: string): string => {
   const script = path.join(root, 'fake-chrome.js');
@@ -31,7 +31,8 @@ input.on('data', (chunk) => {
     const msg = JSON.parse(raw);
     const expr = msg.params?.expression ?? '';
     if ((blockedStage === 'warmup' && msg.method === 'Target.createTarget') ||
-        (blockedStage === 'capture' && expr.startsWith('AshfoxObserver.capture('))) {
+        (blockedStage === 'capture' && expr.startsWith('AshfoxObserver.capture(')) ||
+        (blockedStage === 'batch' && expr === 'AshfoxObserver.waitBatch(2)')) {
       fs.writeFileSync(stateFile, String(process.pid));
       process.kill(process.ppid, 'SIGINT');
       continue;
@@ -48,7 +49,8 @@ input.on('data', (chunk) => {
     } else if (msg.method === 'Runtime.enable') {
       send({ id: msg.id, result: {} });
     } else if (msg.method === 'Runtime.evaluate') {
-      send({ id: msg.id, result: { result: { value: null } } });
+      const value = expr.startsWith('AshfoxObserver.capture(') ? 2 : expr === 'AshfoxObserver.waitBatch(1)' ? 1 : null;
+      send({ id: msg.id, result: { result: { value } } });
     } else if (msg.method === 'Browser.close') {
       process.exit(0);
     }
@@ -111,8 +113,9 @@ void withTempDir('ashfox-multiview-', async (root) => {
   const world = writeProbeWorld(root);
   const fakeChrome = writeStallingChromeScript(root);
   // The stages share no output, so they run beside each other.
-  const [warmupCancellation, captureCancellation] = await Promise.all(
-    (['warmup', 'capture'] as const).map((stage) => checkSigint(world, fakeChrome, stage)),
+  const [warmupCancellation, captureCancellation, batchCancellation] = await Promise.all(
+    (['warmup', 'capture', 'batch'] as const).map((stage) => checkSigint(world, fakeChrome, stage)),
   );
   assert.deepEqual(warmupCancellation, captureCancellation);
+  assert.deepEqual(batchCancellation, captureCancellation);
 });

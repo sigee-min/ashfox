@@ -1,3 +1,4 @@
+import { FrameBatches } from './frameBatches';
 import { encodeBase64Bytes } from '@ashfox/internal-contracts';
 import * as THREE from 'three';
 
@@ -152,7 +153,7 @@ const buildSheetPlan = (payload: StructureObservationPayload, v: StudioView): Sh
 export const captureStructureObservation = async (
   payload: StructureObservationPayload,
   v: StudioView,
-): Promise<{ mime: string; data: string }> => {
+): Promise<FrameBatches> => {
   const { cols, rows, tiles, sheetBg } = buildSheetPlan(payload, v);
   const tileW = Math.max(16, Math.floor(v.width / cols));
   const tileH = Math.max(16, Math.floor(v.height / rows));
@@ -168,7 +169,11 @@ export const captureStructureObservation = async (
   });
   const tileCanvas = createCanvas2d(tileW, tileH);
   const sceneCache: SceneCacheEntry[] = [];
-  try {
+  const frame = new FrameBatches(surface.renderer, sheetCanvas.canvas, () => {
+    for (const entry of sceneCache) entry.handle.dispose();
+    disposeCaptureSurface(surface);
+  });
+  return frame.submit(async () => {
     for (let idx = 0; idx < cols * rows; idx += 1) {
       const tile = tiles[idx];
       if (!tile) continue;
@@ -213,11 +218,7 @@ export const captureStructureObservation = async (
       if (tile.label.length > 0) drawTileLabel(sheetCanvas.context, tile.label, dx, dy, 0.82);
     }
     drawSheetDividers(sheetCanvas.context, v.width, v.height, cols, rows, tileW, tileH);
-    return { mime: 'image/png', data: sheetCanvas.canvas.toDataURL('image/png').split(',')[1] };
-  } finally {
-    for (const entry of sceneCache) entry.handle.dispose();
-    disposeCaptureSurface(surface);
-  }
+  });
 };
 
 /** Renders structure turntable or build-reveal GIF directly from bakedMesh. */

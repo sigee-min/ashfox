@@ -427,9 +427,6 @@
     "packages/render-core/src/devViewer/state.ts::applyViewerState": {
       "cognitive": 28
     },
-    "packages/render-core/src/observation/browser.ts::capture": {
-      "cognitive": 35
-    },
     "packages/render-core/src/observation/browser.ts::captureModelMedia": {
       "cognitive": 29
     },

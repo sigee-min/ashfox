@@ -39,6 +39,7 @@ import {
   fillBackground,
   paintModelFrames,
 } from './modelRender';
+import { FrameBatches } from './frameBatches';
 import { captureStructureGif, captureStructureObservation } from './structSheet';
 import { captureModelFlipbook, captureVfxMedia } from './vfxSheet';
 
@@ -91,6 +92,8 @@ let worldRenderer: WorldObservationRenderer | undefined;
 let idleModel: ModelSession | undefined;
 
 export const load = (payload: Payload): void => {
+  pending?.dispose();
+  pending = undefined;
   if (!payload.world) {
     worldRenderer?.dispose();
     worldRenderer = undefined;
@@ -276,30 +279,49 @@ const captureModelMedia = async (
   });
 };
 
+let pending: FrameBatches | undefined;
+export const waitBatch = async (index: number) => {
+  const frame = pending;
+  if (!frame) throw new Error('No pending capture');
+  try {
+    return await frame.wait(index);
+  } catch (error) {
+    pending = undefined;
+    throw error;
+  }
+};
+export const readFrame = () => {
+  const frame = pending;
+  if (!frame) throw new Error('No pending capture');
+  pending = undefined;
+  return frame.read();
+};
+
+const stageFrame = async (submission: Promise<FrameBatches>) => {
+  pending = await submission;
+  return pending.count;
+};
+
+const captureKind = (): DeclaredAssetKind => {
+  if (pending) throw new Error('Capture already in progress');
+  if (loaded.structure) return 'structure';
+  if (loaded.vfx) return 'vfx';
+  if (loaded.world) return 'world';
+  if (loaded.document) return 'model';
+  if (loaded.png) return 'sprite';
+  if (loaded.wave) return 'sound';
+  throw new Error('No renderable asset loaded');
+};
+
 export const capture = async (
   v: ViewOptions,
   replay: boolean,
-): Promise<{ mime: string; data: string }> => {
-  const kind: DeclaredAssetKind = loaded.structure
-    ? 'structure'
-    : loaded.vfx
-      ? 'vfx'
-      : loaded.world
-        ? 'world'
-        : loaded.document
-          ? 'model'
-          : loaded.png
-            ? 'sprite'
-            : loaded.wave
-              ? 'sound'
-              : (() => {
-                  throw new Error('No renderable asset loaded');
-                })();
-  const failure = validateCapturePreview(kind, replay, v);
+): Promise<{ mime: string; data: string } | number> => {
+  const failure = validateCapturePreview(captureKind(), replay, v);
   if (failure) throw new Error(failure.message);
   if (loaded.world) {
     worldRenderer ??= new WorldObservationRenderer(threeSdk, v.width, v.height);
-    return worldRenderer.capture(loaded.world, v.width, v.height);
+    return stageFrame(worldRenderer.submit(loaded.world, v.width, v.height));
   }
   if (loaded.png) {
     const img = new Image();
@@ -342,7 +364,7 @@ export const capture = async (
   if (loaded.structure)
     return replay
       ? captureStructureGif(loaded.structure, view)
-      : captureStructureObservation(loaded.structure, view);
+      : stageFrame(captureStructureObservation(loaded.structure, view));
   if (loaded.vfx) return captureVfxMedia(loaded.vfx, view, replay);
   return captureModelMedia(loaded.document!, view, replay);
 };
