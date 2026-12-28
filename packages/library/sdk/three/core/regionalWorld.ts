@@ -1082,6 +1082,7 @@ class RegionalWorld {
     this.retarget(REACH[this.quality]);
     this.furnish();
     await this.stream.settle(this.rank, () => this.furnish());
+    if (this.stream.pageError) return this.stats();
     while (!this.disposed) {
       this.furnish();
       const loading = this.interiors.loading();
