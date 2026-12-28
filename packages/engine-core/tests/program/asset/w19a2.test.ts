@@ -1336,6 +1336,34 @@ for (const count of [1, 2, 3, 4]) {
       ),
     );
   }
+  if (count === 1) {
+    for (const [duration, times] of [
+      [0.05, [0.005, 0.03]],
+      [0.1, [0.01, 0.06]],
+      [1, [0.1, 0.6]],
+    ] as const) {
+      for (const drive of ['stride=2u', 'speed=2']) {
+        const result = compile(
+          'contact',
+          src
+            .replace('1s; fps = 20', `${duration}s; fps = 60`)
+            .replace('stride=2u', `${drive};turn=10deg`),
+        );
+        assert.ok(result.ok, JSON.stringify(result.ok ? [] : result.diagnostics));
+        const clip = Object.values(result.products[0]!.model.animations)[0]!;
+        assert.ok(loopClipTransformChannelsClose(clip));
+        assert.deepEqual(
+          clip.cues?.map((cue) => cue.time),
+          times,
+        );
+        const travel = clip.travel!;
+        assert.equal(travel.durationSeconds, duration);
+        assert.ok(Math.abs(travel.cycle.radians - Math.PI / 18) < 1e-9);
+        const distance = drive === 'stride=2u' ? 2 / 0.55 : 2 * duration;
+        assert.ok(Math.abs(travel.speed * duration * 16 - distance) < 1e-9);
+      }
+    }
+  }
   if (count === 4) {
     for (const [from, to, code] of [
       ['0.6,', '0.4,', 'asset.invalid-gait-contact'],

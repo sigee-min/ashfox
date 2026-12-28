@@ -258,7 +258,7 @@ const computeStrideAndVelocity = (
       ? spec.speed * duty * duration
       : (spec.stride ?? base.stride) * legScale;
   const stride = !biped ? rawStride : Math.max(0, Math.min(rawStride, capHalf * 2));
-  const speed = duration > EPS ? stride / (duty * duration) : 0;
+  const speed = stride / (duty * duration);
   return {
     legScale,
     stride,
@@ -327,7 +327,6 @@ export const resolveGaitContactSchedule = (
   rig?: GaitRigMetrics,
 ): GaitContactSchedule => {
   const base: GaitProfile = spec.profile;
-  const safeDur = Math.max(0.1, duration);
   assertGaitInputs(spec);
   const duty = Math.max(0, Math.min(1, spec.stanceDuty ?? base.stanceDuty));
   const dir = resolveTravelDir(spec, base);
@@ -368,14 +367,14 @@ export const resolveGaitContactSchedule = (
   }
 
   const kin = rig
-    ? computeStrideAndVelocity(spec, base, duty, dir, safeDur, rig)
+    ? computeStrideAndVelocity(spec, base, duty, dir, duration, rig)
     : { groundVelocity: [0, 0, 0] as const, stride: 0, legScale: 1 };
   const contacts =
     base.operation === 'avian'
       ? []
       : spec.feet
           .flatMap(({ limb, side, pair, anchor }) =>
-            touchdownTimes(windows[limb]!, safeDur, loop).map((time) => ({
+            touchdownTimes(windows[limb]!, duration, loop).map((time) => ({
               time,
               side,
               foot: `${pair}:${side}`,
@@ -395,7 +394,7 @@ export const resolveGaitContactSchedule = (
   return {
     windows,
     phases,
-    yawRate: ((spec.turn ?? 0) * Math.PI) / 180 / safeDur,
+    yawRate: ((spec.turn ?? 0) * Math.PI) / 180 / duration,
     contacts,
     cues,
     groundVelocity: kin.groundVelocity,
@@ -685,7 +684,7 @@ const compileBipedGait = (
   spec: GaitSpec,
   base: GaitProfile,
   schedule: GaitContactSchedule,
-  safeDur: number,
+  duration: number,
   steps: number,
   loop: boolean,
   rig: GaitRigMetrics,
@@ -722,7 +721,7 @@ const compileBipedGait = (
 
   for (let i = 0; i <= steps; i += 1) {
     const u = i === steps && loop ? 0 : i / steps;
-    const t = Number(((i / steps) * safeDur).toFixed(6));
+    const t = Number(((i / steps) * duration).toFixed(6));
     const f = evaluateBipedFrame(params, u);
     const pitch = mode !== 'none' ? f.pelvisPitch : -lean * 0.25;
     const vals: readonly Vec3[] = [
@@ -827,11 +826,11 @@ export const compileGait = (
   rig?: GaitRigMetrics,
 ): GaitSynthesis => {
   const base: GaitProfile = spec.profile;
-  const safeDur = Math.max(0.1, duration);
-  const steps = Math.max(12, Math.round(safeDur * Math.max(12, fps)));
-  const schedule = resolveGaitContactSchedule(spec, safeDur, loop, rig);
-  if (spec.profile.operation === 'indexed')
-    return compileIndexed(spec, base, schedule, safeDur, steps);
+  const steps = Math.max(12, Math.round(duration * Math.max(12, fps)));
+  const schedule = resolveGaitContactSchedule(spec, duration, loop, rig);
+  // Indexed turns need enough samples to keep planted feet within the drift tolerance.
+  if (base.operation === 'indexed')
+    return compileIndexed(spec, base, schedule, duration, Math.max(16, steps));
   if (spec.profile.operation === 'stride') {
     if (!rig)
       throw new IkConstraintError(
@@ -841,7 +840,7 @@ export const compileGait = (
         0,
         'A stride requires bound legs.',
       );
-    return compileBipedGait(spec, base, schedule, safeDur, steps, loop, rig);
+    return compileBipedGait(spec, base, schedule, duration, steps, loop, rig);
   }
   const p = {
     ...base,
@@ -872,7 +871,7 @@ export const compileGait = (
 
   for (let i = 0; i <= steps; i += 1) {
     const u = i === steps && loop ? 0 : i / steps;
-    const t = Number(((i / steps) * safeDur).toFixed(6));
+    const t = Number(((i / steps) * duration).toFixed(6));
     const leftPhase = wrap01(u - leftOff);
     const rightPhase = wrap01(u - rightOff);
     const a = TAU * leftPhase;
