@@ -125,6 +125,7 @@ function createRuntimeWorldLoader(
       quality,
       fetchFn: deps.fetchFn,
       ambiencePool: deps.ambiencePool,
+      onDiagnostic: opts.onDiagnostic,
     });
     const release = world.dispose;
     (world as { dispose: () => void }).dispose = () => {

@@ -24,12 +24,12 @@ Generated files are written deterministically to `<build.directory>/sdk/`:
 
 | Target  | Emitted files                                                                                                                                     | Runtime focus                                                                                                                                         |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `three` | `ashfox-three.ts`, `examples/`, `basis_transcoder.js`, `basis_transcoder.wasm`, `THIRD_PARTY_NOTICES.basis-transcoder.md`                                      | `GLTFLoader` + `MeshoptDecoder`, LODs, hooks, cues, pooled 3D audio and VFX, GPU-BAT crowds, streamed worlds, atmosphere, post pipeline, `getStats()` |
+| `three` | `ashfox-three.ts`, `examples/`, `ashfox-voxel.wasm`, `basis_transcoder.js`, `basis_transcoder.wasm`, `THIRD_PARTY_NOTICES.basis-transcoder.md`                                      | `GLTFLoader` + `MeshoptDecoder`, LODs, hooks, cues, pooled 3D audio and VFX, GPU-BAT crowds, streamed worlds, atmosphere, post pipeline, `getStats()` |
 | `bevy`  | `bevy/` workspace (`Cargo.toml`, `Cargo.lock`, `src/lib.rs`, `src/hooks.rs`, `foundation/`, `streaming/`, `look/`, `animation/`, `examples/`) | `AshfoxPlugins` for Bevy `=0.20.1`, headless server default profile, optional `client` feature with GLB normalization and native look bindings        |
 
 ### Three.js
 
-Import `ashfox-three.ts` from `<build.directory>/sdk/`. It has no external runtime dependency beyond `three`. Serve `basis_transcoder.js` and `basis_transcoder.wasm` beside your app when loading a world with KTX2 textures.
+Import `ashfox-three.ts` from `<build.directory>/sdk/`. It has no external runtime dependency beyond `three`. Serve `ashfox-voxel.wasm`, `basis_transcoder.js` and `basis_transcoder.wasm` beside the JavaScript module that contains the SDK.
 
 ### Bevy 0.20.1
 
@@ -48,26 +48,35 @@ For the native client profile, call `register_ashfox_glb_source` before adding `
 
 ### Three.js
 
+Serve the published world’s `current.json` and `generations/` beside your page. This camera looks down a street in `fantasy_harbor`. Choose a position and target in your own world.
+
 ```ts
 import * as THREE from 'three';
 import { createAshfoxRuntime } from './dist/build/sdk/ashfox-three';
 
-const runtime = createAshfoxRuntime({
-  scene,
-  audioListener,
-  manifestUrl: './dist/game/game-assets/manifest.json',
-});
+const renderer = new THREE.WebGLRenderer();
+renderer.shadowMap.enabled = true;
+renderer.setSize(1280, 720);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, 1280 / 720, 0.05, 1500);
+camera.position.set(6, 7.5, 2);
+camera.lookAt(14, 8, -6);
+camera.updateMatrixWorld();
 
-const world = await runtime.loadWorld('world.valley');
-const heron = await runtime.spawn('models.tideline_heron', { world, position: [4, 0, -2] });
-heron.onCue('splash', (cue) => {
-  applyDamageCone(cue.worldPosition, cue.data);
+const runtime = createAshfoxRuntime({ scene, renderer, camera });
+const world = await runtime.loadWorld('./current.json');
+let previous = performance.now();
+renderer.setAnimationLoop((now) => {
+  const dt = (now - previous) / 1000;
+  previous = now;
+  runtime.update(dt, camera);
+  world.update(dt, camera);
+  world.render(camera);
 });
-heron.play('fish');
-
-// Inside your frame loop:
-runtime.update(dt);
 ```
+
+Shadow maps cost extra rendering passes and GPU memory. To leave shadows off, keep `renderer.shadowMap.enabled` false. Ashfox reports requested shadows once per affected renderer attachment through `onDiagnostic` or a Three.js warning and leaves the host setting alone. The `lighting.shadowLights` limit applies only to point lights. Even the mobile tier uses a sun cascade with the atmosphere enabled.
 
 - `actor.anchors` and `actor.getAnchor(id)` resolve the GLB `anchor_<id>` nodes (see [Engine contract](#engine-contract)).
 - `actor.colliders` reads the model’s solid parts and optional `spaces` from [the game manifest](game-assets.md).
