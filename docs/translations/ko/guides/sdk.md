@@ -44,7 +44,7 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 
 {{source-code:2}}
 
-그림자 맵을 사용하면 렌더링 패스가 늘어나고 GPU 메모리가 더 필요합니다. 그림자를 끄려면 `renderer.shadowMap.enabled`를 false로 두세요. 그림자를 요청했지만 렌더러에서 꺼 둔 경우 Ashfox는 렌더러를 연결할 때마다 `onDiagnostic`이나 Three.js 경고로 한 번 알리고 호스트 설정은 그대로 둡니다. `lighting.shadowLights`는 점광원의 그림자 수만 제한합니다. 대기를 켜면 모바일 품질에서도 태양 그림자 캐스케이드 하나를 사용합니다.
+그림자 맵을 사용하면 렌더링 패스가 늘어나고 GPU 메모리가 더 필요합니다. 그림자를 끄려면 `renderer.shadowMap.enabled`를 false로 두세요. 그림자를 요청했지만 렌더러에서 꺼 둔 경우 Ashfox는 해당 월드마다 `onDiagnostic`이나 Three.js 경고로 한 번 알리고 호스트 설정은 그대로 둡니다. `lighting.shadowLights`는 점광원의 그림자 수만 제한합니다. 대기를 켜면 모바일 품질에서도 태양 그림자 캐스케이드 하나를 사용합니다.
 
 페이지 옆의 `voxel_game/` 폴더에 쇼케이스의 `voxel_game.zip`을 풀고, 위 예제에서 `const runtime`부터 `const world`까지 두 줄을 아래 코드로 바꾸세요. 기존 렌더 루프는 그대로 둡니다. 왜가리는 낚시를 하다가 게임에서 `await heron.setDamageState('damaged')`를 호출하면 대기 동작으로 전환합니다.
 
@@ -241,6 +241,7 @@ frames(caster, 40);
 ### Three.js
 
 - `runtime.loadWorld(idOrUrl)`는 게시된 월드를 매니페스트 id나 `current.json` URL로 불러오고, 시작 지점의 화면이 갖춰지면 완료됩니다.
+- 월드는 `loadWorld`에 전달하거나 런타임에서 상속받은 렌더러에 연결됩니다. `world.attachAtmosphere()`는 이 렌더러를 사용합니다. 같은 렌더러에서 카메라를 바꾸려면 `world.attachAtmosphere(renderer, camera)`를 호출하세요. 다른 렌더러를 전달하면 즉시 오류가 발생하며 기존 월드는 그대로 유지됩니다. 다른 렌더러를 사용하려면 그 렌더러에서 새 월드를 여세요.
 - 타일은 `world.update(dt, camera)`에 넘긴 카메라를 따라 로드되고 해제됩니다. `world.streamAround(cameraOrPos)`는 그 위치의 화면이 갖춰지면 완료되며, `world.shownTiles()`, `world.onTile(listener)`, `world.stats()`로 그려지는 상태를 확인합니다.
 - `world.findPath`, `world.isWalkableAt`, `world.heightAt`, `world.sampleVerticalSpanAt`은 로드된 가장 세밀한 지형을 대상으로 조회합니다.
 - `world.dispose()`는 모든 타일을 해제하고 GPU 리소스를 반환합니다.
