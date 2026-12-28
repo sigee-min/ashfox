@@ -155,11 +155,35 @@ const remapNode = (
   return fp ? { ...node, parentId: fp } : node;
 };
 
+/** Reserve the surfaces addressed by paint tracks before spending the remaining triangle budget. */
+const texturedParts = (document: ProjectDocument, analysis: ModelBoundsAnalysis) => {
+  const owners = new Set<string>();
+  for (const node of Object.values(document.scene.nodes)) {
+    if (node.kind !== 'locator' || !node.patch) continue;
+    // Patch slots append the stamp ID and, for a second layer, its namespace to the part ID.
+    const { slot, second } = node.patch;
+    owners.add(
+      slot
+        .split('/')
+        .slice(0, second ? -2 : -1)
+        .join('/'),
+    );
+  }
+  if (!owners.size) return selectCubes(analysis);
+  const parts = new Map(analysis.parts);
+  let budget = analysis.lod0TriCount * LOD1_TRIS;
+  for (const id of owners) {
+    budget -= parts.get(id)?.triCount ?? 0;
+    parts.delete(id);
+  }
+  return new Set([...owners, ...selectCubes({ ...analysis, parts }, budget)]);
+};
+
 /** Produces a simplified LOD1 ProjectDocument by pruning small parts and flattening leaf bones. */
 export const buildModelLod1Document = (document: ProjectDocument): ProjectDocument => {
   const vis = effectivelyVisibleSceneNodeIds(document);
   const analysis = computeModelBoundsAndPartSizes(document);
-  const kept = selectCubes(analysis);
+  const kept = texturedParts(document, analysis);
   const protectedBones = collectProtectedBones(document);
   const flat = pickFlatBones(document.scene.nodes, vis, kept, analysis, protectedBones);
   const nodes: Record<string, SceneNode> = {};

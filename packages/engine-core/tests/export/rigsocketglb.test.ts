@@ -255,12 +255,30 @@ registerTest(
     ] as const) {
       const name = path.split('/').at(-1)!;
       const [actor] = compileActors({ [name]: loadStdLibsCached().get('std/asset/folk/' + path)! });
-      const { bytes, gltf: exported } = await exportModelProductToGlb(actor!);
+      const { bytes } = await exportProductGlb(actor!, { exportOptions: { includeLods: true } });
+      const exported = parseGlbJson<GltfDocument>(bytes);
       const ambient = exported.animations!.find((a) =>
         a.extras?.ashfoxActions?.includes('ambient'),
       )!;
       await glbDecoderReady;
       const { doc: scene, bin } = parseGlb(bytes);
+      const tier = exported.nodes.find((node) => node.extras?.ashfoxTier === 1)!;
+      const primitives = exported.meshes![tier.mesh!]!.primitives;
+      for (const [index, material] of exported.materials!.entries()) {
+        const patches = material.extras?.ashfoxPatches;
+        if (!patches) continue;
+        const part = primitives.find((p) => p.material === index)!;
+        const uv = readAccessor(scene, bin, part.attributes.TEXCOORD_0!);
+        for (const { rect } of patches) {
+          let corners = 0;
+          for (let i = 0; i < uv.length; i += 2) {
+            const u = uv[i]!,
+              v = uv[i + 1]!;
+            if (u >= rect[0]! && u <= rect[2]! && v >= rect[1]! && v <= rect[3]!) corners++;
+          }
+          assert.ok(corners >= 4, name);
+        }
+      }
       for (const time of [0, 2.16, 2.6]) {
         const active = ambient.channels.filter(({ sampler }) => {
           const { input, output, interpolation } = ambient.samplers[sampler]!;
