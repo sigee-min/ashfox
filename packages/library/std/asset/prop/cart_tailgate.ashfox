@@ -3,20 +3,48 @@ model cart_tailgate {
   import "std/model/rig/rigid" as rigid;
   import "std/model/prop/joinery" as shop;
   traits { tags = [tailgate]; }
+
+  style strap { fill = strap; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+    pattern gradient { to = seam; axis = y; space = local; soft = 0.35; }
+    pattern border { paint = seam; width = 1px; edges = all; } }
+  style brass { fill = brass; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+    pattern gradient { to = glint; axis = y; space = local; soft = 0.35; }
+    pattern ao { strength = 0.37; radius = 0.75u; } }
+  surface Finish {
+    material = opaque;
+    texture atlas {
+      density = 2; background = seam; background_alpha = 255;
+      palette {
+        seam = ramp(#171f2b, cool);
+        glint = ramp(#fdd775, cool);
+        strap = (#18212d, #364958, #73909a);
+        brass = (#8c4c18, #dd9536, #ffdf7c);
+      }
+      chart stile : strap {}
+      chart hinge : brass {}
+      chart strap : strap {}
+      chart latch : brass {}
+    }
+  }
   component Tailgate {
     requires rig frame : rigid.RigidRig;
-    requires surface skin : shop.TailgateFinish;
+    requires surface joinery : shop.TailgateFinish;
+    requires surface skin : Finish;
     bind bone root to frame.root;
     geometry {
       bone root {
-        cube lower { at = (-6u, 0u, -1u); size = (12u, 3u, 2u); surface = skin.board; }
-        cube upper { at = (-6u, 3u, -1u); size = (12u, 3u, 2u); surface = skin.board; }
-        cube cap { at = (-6u, 6u, -1u); size = (12u, 1u, 2u); surface = skin.cap; }
-        cube pull { at = (-2u, 7u, -1u); size = (4u, 1u, 2u); surface = skin.pull; }
+        cube lower { at = (-3u, 0u, -0.5u); size = (6u, 3u, 1u); surface = joinery.board; }
+        cube upper { at = (-3u, 3u, -0.5u); size = (6u, 3u, 1u); surface = joinery.board; }
+        cube stile { at = (-6u, 1u, -0.5u); size = (1u, 5u, 1u); mirror_x = stile_right; surface = skin.stile; }
+        cube cap { at = (-6u, 6u, -1u); size = (12u, 1u, 2u); surface = joinery.cap; }
+        cube pull { at = (-2u, 7u, -1u); size = (4u, 1u, 2u); surface = joinery.pull; }
+        cube hinge { at = (-6u, 0u, -1u); size = (3u, 1u, 2u); mirror_x = hinge_right; surface = skin.hinge; }
+        cube strap { at = (-5u, 1u, -1u); size = (2u, 4u, 2u); mirror_x = strap_right; surface = skin.strap; }
+        cube latch { at = (-5u, 5u, -1u); size = (2u, 1u, 2u); mirror_x = latch_right; surface = skin.latch; }
       }
     }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : Tailgate { frame = rigid.RigidRig; skin = shop.TailgateFinish; }
+  use body : Tailgate { frame = rigid.RigidRig; skin = Finish; joinery = shop.TailgateFinish; }
 }

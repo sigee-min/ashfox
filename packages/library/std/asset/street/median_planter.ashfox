@@ -1,37 +1,59 @@
 ashfox 1
 model median_planter {
   import "std/model/rig/rigid" as rigid;
-  import "std/model/grain" as grains;
 
   traits { tags = [median_planter, street]; contact = metal; }
+
+  style slate { fill = slate; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+    pattern gradient { to = seam; axis = y; space = local; soft = 0.35; }
+    pattern border { paint = seam; width = 1px; edges = all; } }
+  style zinc { fill = zinc; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+    pattern gradient { to = silver; axis = y; space = local; soft = 0.35; }
+    pattern ao { strength = 0.37; radius = 0.75u; } }
+  style mulch { fill = mulch; surface_role = prop_soil; roughness = 0.95;
+    pattern gradient { to = peat; axis = y; space = local; soft = 0.35; }
+    pattern ao { strength = 0.37; radius = 0.75u; } }
+  style leaf { fill = leaf; surface_role = prop_leaf_broad; roughness = 0.72;
+    pattern gradient { to = lime; axis = y; space = local; soft = 0.35; }
+    pattern ao { strength = 0.37; radius = 0.75u; } }
+  style bloom { fill = bloom; surface_role = prop_leaf_broad; roughness = 0.68;
+    pattern gradient { to = apricot; axis = y; space = local; soft = 0.35; }
+    pattern ao { strength = 0.37; radius = 0.75u; } }
   export resource MedianPlanterFrame : surface_contract {
-    chart plinth { layout = box; coverage = opaque; }
-    chart bed { layout = box; coverage = opaque; }
-    chart rim { layout = box; coverage = opaque; }
+    chart foot { layout = box; coverage = opaque; }
+    chart trough { layout = box; coverage = opaque; }
+    chart lip { layout = box; coverage = opaque; }
     chart soil { layout = box; coverage = opaque; }
-    chart hedge { layout = box; coverage = opaque; }
-    chart tuft { layout = box; coverage = opaque; }
-    chart bud { layout = box; coverage = opaque; }
+    chart clump { layout = box; coverage = opaque; }
+    chart shoot { layout = box; coverage = opaque; }
+    chart petals { layout = box; coverage = opaque; }
+    chart sprig { layout = box; coverage = opaque; }
     material = opaque;
   }
-  surface frame_skin : MedianPlanterFrame {
+  surface Finish : MedianPlanterFrame {
     material = opaque;
     texture atlas {
-      density = 1; background = void; background_alpha = 255; surface_role = prop_stone_cut;
+      density = 2; background = seam; background_alpha = 255;
       palette {
-        void = #212936;
-        enamel = (#174364, #205a83, #3988b2);
-        leaf = (#1f5548, #45815a, #9cbf6a);
-        rubber = (#1a202c, #262e39, #354357);
-        steel = (#626e81, #8d9cb0, #c1cbd6);
+        seam = ramp(#193949, cool);
+        silver = ramp(#a5b8bd, cool);
+        lime = ramp(#bad467, cool);
+        peat = ramp(#2f211f, cool);
+        apricot = ramp(#ffcc7b, cool);
+        slate = (#163448, #226380, #458eaa);
+        zinc = (#576b79, #8098a4, #bbcccc);
+        mulch = (#352621, #5e4332, #886343);
+        leaf = (#14372f, #316645, #699947);
+        bloom = (#9b292f, #ed5245, #f9905e);
       }
-      chart plinth { layout = box; fill = rubber; }
-      chart bed { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; surface_role = prop_metal; }
-      chart rim { layout = box; fill = enamel; roughness = 0.28; surface_role = prop_metal; }
-      chart soil { layout = box; fill = rubber; surface_role = prop_soil; }
-      chart hedge { layout = box; fill = leaf; surface_role = prop_leaf_broad; }
-      chart tuft { layout = box; fill = leaf; surface_role = prop_leaf_broad; }
-      chart bud { layout = box; fill = leaf; surface_role = prop_leaf_broad; }
+      chart foot : slate {}
+      chart trough : zinc {}
+      chart lip : slate {}
+      chart soil : mulch {}
+      chart clump : leaf {}
+      chart shoot : leaf {}
+      chart petals : bloom {}
+      chart sprig : leaf {}
     }
   }
   component Fixture {
@@ -40,13 +62,28 @@ model median_planter {
     bind bone root to frame.root;
     geometry {
       bone root {
-        cube plinth { at = (-19u, 0u, -6u); size = (38u, 2u, 12u); surface = skin.plinth; }
-        cube bed { at = (-21u, 2u, -7u); size = (42u, 7u, 14u); surface = skin.bed; }
-        cube rim { at = (-22u, 8u, -8u); size = (44u, 2u, 16u); surface = skin.rim; }
+        cube foot { at = (-19u, 0u, -6u); size = (7u, 2u, 12u); mirror_x = foot_right; surface = skin.foot; }
+        cube trough { at = (-21u, 2u, -7u); size = (42u, 6u, 14u); surface = skin.trough; }
+        cube lip { at = (-22u, 8u, -8u); size = (44u, 2u, 16u); surface = skin.lip; }
         cube soil { at = (-20u, 10u, -6u); size = (40u, 1u, 12u); surface = skin.soil; }
-        cube hedge { at = (-19u, 11u, -5u); size = (38u, 3u, 10u); surface = skin.hedge; }
-        cube tuft { at = (-16u, 14u, -4u); size = (8u, 2u, 7u); mirror_x = tuft_right; surface = skin.tuft; }
-        cube bud { at = (-5u, 14u, -3u); size = (9u, 1u, 7u); surface = skin.bud; }
+        cube clump_0 { at = (-19u, 11u, -5u); size = (6u, 2u, 6u); surface = skin.clump; }
+        cube shoot_0 { at = (-18u, 13u, -3u); size = (3u, 2u, 2u); surface = skin.shoot; }
+        cube petals_0 { at = (-18u, 15u, -3u); size = (2u, 1u, 2u); surface = skin.petals; }
+        cube clump_1 { at = (-11u, 11u, -1u); size = (6u, 2u, 6u); surface = skin.clump; }
+        cube petals_1 { at = (-10u, 13u, 1u); size = (2u, 1u, 2u); surface = skin.petals; }
+        cube clump_2 { at = (-3u, 11u, -4u); size = (6u, 2u, 6u); surface = skin.clump; }
+        cube shoot_2 { at = (-2u, 13u, -2u); size = (3u, 2u, 2u); surface = skin.shoot; }
+        cube petals_2 { at = (-2u, 15u, -2u); size = (2u, 1u, 2u); surface = skin.petals; }
+        cube clump_3 { at = (5u, 11u, -5u); size = (6u, 2u, 6u); surface = skin.clump; }
+        cube shoot_3 { at = (6u, 13u, -3u); size = (3u, 2u, 2u); surface = skin.shoot; }
+        cube clump_4 { at = (13u, 11u, -1u); size = (6u, 2u, 6u); surface = skin.clump; }
+        cube shoot_4 { at = (14u, 13u, 1u); size = (3u, 2u, 2u); surface = skin.shoot; }
+        cube petals_4 { at = (14u, 15u, 1u); size = (2u, 1u, 2u); surface = skin.petals; }
+        cube sprig_0 { at = (-18u, 11u, 3u); size = (4u, 3u, 2u); surface = skin.sprig; }
+        cube sprig_1 { at = (-11u, 11u, -5u); size = (4u, 3u, 2u); surface = skin.sprig; }
+        cube sprig_2 { at = (-3u, 11u, 3u); size = (4u, 3u, 2u); surface = skin.sprig; }
+        cube sprig_3 { at = (5u, 11u, 3u); size = (4u, 3u, 2u); surface = skin.sprig; }
+        cube sprig_4 { at = (13u, 11u, -5u); size = (4u, 3u, 2u); surface = skin.sprig; }
       }
     }
   }
@@ -54,6 +91,6 @@ model median_planter {
   skeleton = rigid.RigidRoot;
   use body : Fixture {
     frame = rigid.RigidRig;
-    skin = frame_skin;
+    skin = Finish;
   }
 }

@@ -3,34 +3,61 @@ model cbd_streetlamp {
   import "std/model/rig/rigid" as rigid;
   import "std/model/prop/modern_urban" as urban;
   import "std/model/prop/street_finish" as finish;
-  import "std/model/grain" as grains;
 
   traits { tags = [cbd_streetlamp, street]; contact = metal; }
+
+  style enamel { fill = enamel; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+    pattern gradient { to = seam; axis = y; space = local; soft = 0.35; }
+    pattern border { paint = seam; width = 1px; edges = all; } }
+  style steel { fill = steel; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+    pattern gradient { to = silver; axis = y; space = local; soft = 0.35; }
+    pattern ao { strength = 0.36; radius = 0.8u; } }
+  style bronze { fill = bronze; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+    pattern gradient { to = honey; axis = y; space = local; soft = 0.35; }
+    pattern ao { strength = 0.36; radius = 0.8u; } }
   export resource CbdStreetlampFrame : surface_contract {
     chart shoe { layout = box; coverage = opaque; }
     chart base { layout = box; coverage = opaque; }
+    chart rim { layout = box; coverage = opaque; }
+    chart sleeve { layout = box; coverage = opaque; }
+    chart belt { layout = box; coverage = opaque; }
     chart mast { layout = box; coverage = opaque; }
     chart collar { layout = box; coverage = opaque; }
+    chart neck { layout = box; coverage = opaque; }
+    chart bracket { layout = box; coverage = opaque; }
+    chart haunch { layout = box; coverage = opaque; }
     chart beam { layout = box; coverage = opaque; }
     chart hood { layout = box; coverage = opaque; }
+    chart fin { layout = box; coverage = opaque; }
+    chart reflector { layout = box; coverage = opaque; }
     material = opaque;
   }
-  surface frame_skin : CbdStreetlampFrame {
+  surface Finish : CbdStreetlampFrame {
     material = opaque;
     texture atlas {
-      density = 1; background = void; background_alpha = 255; surface_role = prop_metal;
+      density = 2; background = seam; background_alpha = 255;
       palette {
-        void = #212936;
-        enamel = (#174364, #205a83, #3988b2);
-        rubber = (#1a202c, #262e39, #354357);
-        steel = (#626e81, #8d9cb0, #c1cbd6);
+        seam = ramp(#1d2533, cool);
+        silver = ramp(#c2d4de, cool);
+        honey = ramp(#f3be54, cool);
+        enamel = (#0a2338, #104b6b, #246889);
+        steel = (#465664, #8293a8, #e1eced);
+        bronze = (#884e22, #c28336, #f4d28c);
       }
-      chart shoe { layout = box; fill = rubber; surface_role = prop_stone_cut; }
-      chart base { layout = box; fill = enamel; roughness = 0.28; }
-      chart mast { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
-      chart collar { layout = box; fill = enamel; roughness = 0.28; }
-      chart beam { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
-      chart hood { layout = box; fill = enamel; roughness = 0.28; }
+      chart shoe : steel {}
+      chart base : enamel {}
+      chart rim : bronze {}
+      chart sleeve : steel {}
+      chart belt : enamel {}
+      chart mast : enamel {}
+      chart collar : bronze {}
+      chart neck : enamel {}
+      chart bracket : steel {}
+      chart haunch : steel {}
+      chart beam : enamel {}
+      chart hood : enamel {}
+      chart fin : steel {}
+      chart reflector : bronze {}
     }
   }
   component Fixture {
@@ -40,12 +67,20 @@ model cbd_streetlamp {
     bind bone root to frame.root;
     geometry {
       bone root {
-        cube shoe { at = (-4.5u, 0u, -4.5u); size = (9u, 4u, 9u); surface = skin.shoe; }
-        cube base { at = (-2.5u, 4u, -2.5u); size = (5u, 11u, 5u); surface = skin.base; }
-        cube mast { at = (-1.5u, 15u, -1.5u); size = (3u, 65u, 3u); surface = skin.mast; }
-        cube collar { at = (-2.5u, 80u, -2.5u); size = (5u, 5u, 5u); surface = skin.collar; }
+        cube shoe { at = (-4.5u, 0u, -4.5u); size = (9u, 3u, 9u); surface = skin.shoe; }
+        cube base { at = (-3.5u, 3u, -3.5u); size = (7u, 10u, 7u); surface = skin.base; }
+        cube rim { at = (-3.5u, 13u, -3.5u); size = (7u, 2u, 7u); surface = skin.rim; }
+        cube sleeve { at = (-2.5u, 15u, -2.5u); size = (5u, 19u, 5u); surface = skin.sleeve; }
+        cube belt { at = (-3u, 34u, -3u); size = (6u, 2u, 6u); surface = skin.belt; }
+        cube mast { at = (-1.5u, 36u, -1.5u); size = (3u, 41u, 3u); surface = skin.mast; }
+        cube collar { at = (-2.5u, 77u, -2.5u); size = (5u, 3u, 5u); surface = skin.collar; }
+        cube neck { at = (-2u, 80u, -2u); size = (4u, 5u, 4u); surface = skin.neck; }
+        cube bracket { at = (-5u, 80u, -1u); size = (3u, 2u, 2u); mirror_x = bracket_right; surface = skin.bracket; }
+        cube haunch { at = (-8u, 82u, -1u); size = (4u, 3u, 2u); mirror_x = haunch_right; surface = skin.haunch; }
         cube beam { at = (-8u, 85u, -1u); size = (16u, 2u, 2u); surface = skin.beam; }
-        cube hood { at = (-20u, 85u, -4u); size = (12u, 3u, 8u); mirror_x = hood_right; surface = skin.hood; }
+        cube hood { at = (-20u, 86u, -4u); size = (12u, 1u, 8u); mirror_x = hood_right; surface = skin.hood; }
+        cube fin { at = (-18u, 87u, -3u); size = (8u, 1u, 6u); mirror_x = fin_right; surface = skin.fin; }
+        cube reflector { at = (-20u, 85u, -4u); size = (12u, 1u, 8u); mirror_x = reflector_right; surface = skin.reflector; }
         cube lens { at = (-19u, 84u, -3u); size = (10u, 1u, 6u); mirror_x = lens_right; surface = glow.led; }
       }
     }
@@ -54,7 +89,7 @@ model cbd_streetlamp {
   skeleton = rigid.RigidRoot;
   use body : Fixture {
     frame = rigid.RigidRig;
-    skin = frame_skin;
+    skin = Finish;
     glow = finish.urban_led_glow;
   }
 }

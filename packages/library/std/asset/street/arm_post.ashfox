@@ -7,23 +7,58 @@ model arm_post {
   traits { tags = [lantern, light]; contact = metal; }
   // The cage bars stand around the light and would shade what it lights.
   anchor glow : std.toggle_light { at = (0u, 33u, -8u); }
+
+  style navy { fill = navy; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+    pattern gradient { to = blue_steel; axis = y; space = local; soft = 0.35; }
+    pattern border { paint = seam; width = 1px; edges = all; } }
+  style gilt { fill = gilt; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+    pattern gradient { to = buff; axis = y; space = local; soft = 0.35; }
+    pattern ao { strength = 0.36; radius = 0.8u; } }
+  surface Finish {
+    material = opaque;
+    texture atlas {
+      density = 2; background = seam; background_alpha = 255;
+      palette {
+        seam = ramp(#162137, cool);
+        blue_steel = ramp(#406d95, cool);
+        buff = ramp(#ffca66, cool);
+        navy = (#112038, #203d5c, #3a6186);
+        gilt = (#87461d, #d7903e, #f7c968);
+      }
+      chart plinth : navy {}
+      chart stem : navy {}
+      chart neck : gilt {}
+      chart capital : navy {}
+      chart knee : gilt {}
+      chart corbel : navy {}
+      chart ferrule : gilt {}
+    }
+  }
   component Carrier {
     requires rig rigging : rigid.RigidRig;
     requires surface iron : lamp.Mount;
+    requires surface skin : Finish;
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube foot { at = (-3u, 0u, 1u); size = (6u, 4u, 6u); surface = iron.foot; }
-        cube shaft { at = (-2u, 4u, 2u); size = (4u, 38u, 4u); surface = iron.back; }
-        cube brace { at = (-1u, 38u, -3u); size = (2u, 4u, 5u); surface = iron.brace; }
+        cube shoe { at = (-3u, 0u, 1u); size = (6u, 3u, 6u); surface = iron.foot; }
+        cube plinth { at = (-2.5u, 3u, 1.5u); size = (5u, 7u, 5u); surface = skin.plinth; }
+        cube belt { at = (-3u, 10u, 1u); size = (6u, 1u, 6u); surface = iron.brace; }
+        cube socket { at = (-2u, 11u, 2u); size = (4u, 3u, 4u); surface = iron.back; }
+        cube stem { at = (-1.5u, 14u, 2.5u); size = (3u, 20u, 3u); surface = skin.stem; }
+        cube neck { at = (-2u, 34u, 2u); size = (4u, 2u, 4u); surface = skin.neck; }
+        cube capital { at = (-2u, 36u, 2u); size = (4u, 6u, 4u); surface = skin.capital; }
+        cube knee { at = (-1u, 37u, 0u); size = (2u, 3u, 2u); surface = skin.knee; }
+        cube corbel { at = (-1u, 40u, -3u); size = (2u, 2u, 5u); surface = skin.corbel; }
         cube arm { at = (-1u, 42u, -11u); size = (2u, 2u, 17u); surface = iron.arm; }
-        cube hook { at = (-1u, 38u, -9u); size = (2u, 4u, 2u); surface = iron.hook; }
+        cube suspension { at = (-1u, 38u, -9u); size = (2u, 4u, 2u); surface = iron.hook; }
+        cube ferrule { at = (-2u, 41u, -10u); size = (1u, 3u, 4u); mirror_x = ferrule_right; surface = skin.ferrule; }
       }
     }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use support : Carrier { rigging = rigid.RigidRig; iron = lamp.Mount; }
+  use support : Carrier { rigging = rigid.RigidRig; skin = Finish; iron = lamp.Mount; }
   use cage : lamp.Lantern {
     offset = (0u, 28u, -8u);
     rigging = rigid.RigidRig; skin = lamp.LanternCage; glow = frame.Lamplight;
