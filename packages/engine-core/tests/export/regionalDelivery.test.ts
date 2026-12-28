@@ -311,11 +311,7 @@ const readBack = async (root: string): Promise<void> => {
       stall = 0;
       const load = async (tile: spec.RegionalTileRecord, signal: AbortSignal) =>
         source.sections(tile, replies.length ? disjoint(tile) : ['mesh'], signal);
-      const single = createRegionalStream(
-        source.index,
-        { ...host, load },
-        { ...bounds, requests: 1 },
-      );
+      const single = createRegionalStream(source.index, { ...host, load }, bounds);
       const rank = () => 0;
       await single.settle(rank);
       const roots = single.shown();
@@ -386,6 +382,50 @@ const readBack = async (root: string): Promise<void> => {
     assert.equal(walk.bytes - bare.bytes, nav!.length);
     const full = await read(groundTile.sections);
     assert.equal(full.bytes - walk.bytes, full.height!.byteLength);
+    const bytes = (await source.sections(groundTile, ['mesh'])).get('mesh')!;
+    const lost: (() => void)[] = [];
+    const failures: string[] = [];
+    const previous = globalThis.Worker;
+    let stopped = 0;
+    class InterruptedWorker {
+      onerror!: (event: { message: string }) => void;
+      postMessage(data: unknown, transfer: Transferable[]) {
+        structuredClone(data, { transfer });
+        const message = 'lost ' + lost.length;
+        lost.push(() => this.onerror({ message }));
+      }
+      terminate() {
+        stopped++;
+      }
+    }
+    const stop = new AbortController();
+    const attempt = (signal?: AbortSignal) =>
+      tileReader.loader.read(bytes, signal).catch((e) => failures.push(e.message));
+    try {
+      Object.defineProperty(navigator, 'hardwareConcurrency', { value: 2, configurable: true });
+      Reflect.set(globalThis, 'Worker', InterruptedWorker);
+      const both = Promise.all([attempt(), attempt(), attempt(stop.signal)]);
+      await new Promise((done) => setImmediate(done));
+      assert.equal(lost.length, 2);
+      lost[1]!();
+      await new Promise((done) => setImmediate(done));
+      assert.equal(failures.length, 0);
+      stop.abort();
+      lost[0]!();
+      await both;
+      assert.deepEqual(failures, [stop.signal.reason.message, 'lost 0', 'lost 1']);
+      const interrupted = new AbortController();
+      const reading = attempt(interrupted.signal);
+      await new Promise((done) => setImmediate(done));
+      interrupted.abort();
+      await reading;
+      assert.equal(stopped, 3);
+    } finally {
+      Reflect.deleteProperty(navigator, 'hardwareConcurrency');
+      if (previous) Reflect.set(globalThis, 'Worker', previous);
+      else Reflect.deleteProperty(globalThis, 'Worker');
+    }
+    assert.equal((await read(mesh)).bytes, bare.bytes);
     tileReader.dispose();
     // Water that names a body the scene does not have is refused by name.
     await assert.rejects(async () => {

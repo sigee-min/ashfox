@@ -2,6 +2,7 @@
  * each type. Transfer ownership once and bind tightly packed native component planes. */
 import * as THREE from 'three';
 import type { RegionalArrays, RegionalArrayName } from '../../spec/regionalIndex';
+import { REGIONAL_REQUEST_BYTES } from './regionalResidency';
 import { threeAdapter } from './adapter';
 import { openVoxelRegion } from './voxel/region';
 
@@ -140,55 +141,57 @@ const surfaceBuffers = (surfaces: RegionalSurface[]) => {
   return [...buffers];
 };
 
-function createPacker() {
-  let worker: Worker | undefined;
-  let failed: ((error: Error) => void) | undefined;
-  const stop = (error: Error) => {
-    worker?.terminate();
-    worker = undefined;
-    failed?.(error);
-    failed = undefined;
-  };
-  function start() {
-    const url = URL.createObjectURL(
-      new Blob(
-        [
-          '(',
-          runWorker.toString(),
-          ')(self,',
-          [packSurface, packPlane, checkPlane, encodeRegionalAxes].join(','),
-          ')',
-        ],
-        {
-          type: 'text/javascript',
-        },
-      ),
-    );
-    try {
-      const active = new Worker(url);
-      active.onerror = (e) => stop(new Error(e.message));
-      return active;
-    } finally {
-      URL.revokeObjectURL(url);
-    }
+function startRegionalPacker() {
+  const url = URL.createObjectURL(
+    new Blob(
+      [
+        '(',
+        runWorker.toString(),
+        ')(self,',
+        [packSurface, packPlane, checkPlane, encodeRegionalAxes].join(','),
+        ')',
+      ],
+      { type: 'text/javascript' },
+    ),
+  );
+  try {
+    return new Worker(url);
+  } finally {
+    URL.revokeObjectURL(url);
   }
-  return {
-    pack(surfaces: RegionalSurface[]) {
-      if (typeof Worker === 'undefined')
-        return packSurface(surfaces, packPlane, checkPlane, encodeRegionalAxes);
-      return new Promise<RegionalSurface[]>((resolve, reject) => {
-        worker ??= start();
-        failed = reject;
-        worker.onmessage = ({ data }: MessageEvent<RegionalSurface[] | string>) => {
-          failed = undefined;
-          if (typeof data === 'string') reject(new Error(data));
-          else resolve(data);
-        };
-        worker.postMessage(surfaces, surfaceBuffers(surfaces));
-      });
-    },
-    dispose: () => stop(new Error('Regional loader disposed')),
-  };
+}
+
+async function packRegionalSurfaces(
+  surfaces: RegionalSurface[],
+  idle: Worker[],
+  signal: AbortSignal,
+) {
+  if (typeof Worker === 'undefined')
+    return packSurface(surfaces, packPlane, checkPlane, encodeRegionalAxes);
+  const worker = idle.pop() ?? startRegionalPacker();
+  let cancel: () => void;
+  try {
+    const result = await new Promise<RegionalSurface[]>((resolve, reject) => {
+      cancel = () => reject(signal.reason);
+      signal.addEventListener('abort', cancel, { once: true });
+      worker.onerror = (e) => reject(new Error(e.message));
+      worker.onmessageerror = () => reject(new Error('Invalid regional worker response'));
+      worker.onmessage = ({ data }: MessageEvent<RegionalSurface[] | string>) => {
+        if (typeof data === 'string') reject(new Error(data));
+        else resolve(data);
+      };
+      worker.postMessage(surfaces, surfaceBuffers(surfaces));
+    });
+    signal.throwIfAborted();
+    idle.push(worker);
+    return result;
+  } catch (error) {
+    worker.terminate();
+    throw error;
+  } finally {
+    signal.removeEventListener('abort', cancel!);
+    worker.onmessage = worker.onmessageerror = worker.onerror = null;
+  }
 }
 
 function surfaceOf(mesh: THREE.Mesh, arrays: RegionalArrays) {
@@ -216,21 +219,83 @@ function surfaceOf(mesh: THREE.Mesh, arrays: RegionalArrays) {
   return { name: mesh.name, planes };
 }
 
+// Keep out-of-order results charged until the preceding reads publish.
+interface RegionalGeometryJob<T> {
+  bytes: Uint8Array<ArrayBuffer>;
+  signal: AbortSignal;
+  cancel: () => void;
+  resolve: (value: T) => void;
+  reject: (error: unknown) => void;
+  publish?: () => void;
+}
+
+class RegionalGeometryQueue<T> {
+  private readonly queue: RegionalGeometryJob<T>[] = [];
+  private active = 0;
+  private used = 0;
+  constructor(
+    private readonly life: AbortSignal,
+    private readonly decode: (bytes: Uint8Array<ArrayBuffer>, signal: AbortSignal) => Promise<T>,
+  ) {}
+
+  private pump() {
+    while (this.queue[0]?.publish) {
+      const job = this.queue.shift()!;
+      this.active--;
+      this.used -= job.bytes.byteLength;
+      job.signal.removeEventListener('abort', job.cancel);
+      if (!job.signal.aborted) job.publish!();
+    }
+    if (this.life.aborted) return;
+    const limit =
+      typeof Worker === 'undefined' || globalThis.navigator?.hardwareConcurrency === 1 ? 1 : 2;
+    while (this.active < limit && this.active < this.queue.length) {
+      const job = this.queue[this.active]!;
+      if (this.active && this.used + job.bytes.byteLength > REGIONAL_REQUEST_BYTES) break;
+      this.used += job.bytes.byteLength;
+      this.active++;
+      const finish = (publish: () => void) => {
+        job.publish = publish;
+        this.pump();
+      };
+      this.decode(job.bytes, job.signal).then(
+        (value) => finish(() => job.resolve(value)),
+        (error) => finish(() => job.reject(error)),
+      );
+    }
+  }
+  readonly read = (bytes: Uint8Array<ArrayBuffer>, signal?: AbortSignal) => {
+    const scope = signal ? AbortSignal.any([this.life, signal]) : this.life;
+    return new Promise<T>((resolve, reject) => {
+      scope.throwIfAborted();
+      const cancel = () => {
+        reject(scope.reason);
+        const index = this.queue.indexOf(job);
+        if (index >= this.active) {
+          this.queue.splice(index, 1);
+          this.pump();
+        }
+      };
+      const job: RegionalGeometryJob<T> = { bytes, signal: scope, resolve, reject, cancel };
+      scope.addEventListener('abort', cancel, { once: true });
+      this.queue.push(job);
+      this.pump();
+    });
+  };
+}
+
 export function regionalGeometry(arrays: RegionalArrays) {
   const bridge = threeAdapter().loader;
   const loader = bridge.createGltfLoader();
   bridge.attachMeshopt(loader);
-  const packer = createPacker();
+  const idle: Worker[] = [];
   const life = new AbortController();
-  const read = async (bytes: Uint8Array<ArrayBuffer>, signal?: AbortSignal) => {
-    life.signal.throwIfAborted();
-    signal?.throwIfAborted();
+  const decode = async (bytes: Uint8Array<ArrayBuffer>, signal: AbortSignal) => {
     const gltf = await loader.parseAsync!(
       bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer,
       '',
     );
-    life.signal.throwIfAborted();
-    signal?.throwIfAborted();
+    signal.throwIfAborted();
     gltf.scene.updateMatrixWorld(true);
     const meshes: THREE.Mesh[] = [];
     const unique = new Map<THREE.BufferGeometry, RegionalSurface>();
@@ -240,7 +305,7 @@ export function regionalGeometry(arrays: RegionalArrays) {
       meshes.push(object);
       if (!unique.has(object.geometry)) unique.set(object.geometry, surfaceOf(object, arrays));
     });
-    const packed = await packer.pack([...unique.values()]);
+    const packed = await packRegionalSurfaces([...unique.values()], idle, signal);
     let at = 0;
     for (const geometry of unique.keys()) {
       for (const { name, array, size, normalized } of packed[at++]!.planes) {
@@ -251,9 +316,7 @@ export function regionalGeometry(arrays: RegionalArrays) {
     }
     return { gltf, meshes };
   };
-  // A queued read holds only its transport bytes. At most one decoded file and its
-  // packed result coexist per reader, irrespective of how many placements arrive.
-  let tail = Promise.resolve();
+  const requests = new RegionalGeometryQueue(life.signal, decode);
   const openVoxels: typeof openVoxelRegion = async (...args) => {
     life.signal.throwIfAborted();
     const result = await openVoxelRegion(...args);
@@ -264,17 +327,10 @@ export function regionalGeometry(arrays: RegionalArrays) {
   };
   return {
     openVoxels,
-    read(bytes: Uint8Array<ArrayBuffer>, signal?: AbortSignal) {
-      const result = tail.then(() => read(bytes, signal));
-      tail = result.then(
-        () => {},
-        () => {},
-      );
-      return result;
-    },
+    read: requests.read,
     dispose() {
       life.abort();
-      packer.dispose();
+      for (const worker of idle.splice(0)) worker.terminate();
     },
   };
 }
