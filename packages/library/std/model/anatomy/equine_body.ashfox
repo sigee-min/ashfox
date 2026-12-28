@@ -5,7 +5,6 @@ import "std/model/anatomy/quadruped_body" as coat;
 export component EquineBody { param leg_ext:unit=0u; param neck_lift:ratio=1; param mane_fullness:ratio=1;
 requires rig skeleton:q.QuadrupedRig;
 requires surface skin:coat.EquineCoatSurface;
-provides socket saddle_mount:q.SaddleMount capacity=one;
 bind bone root to skeleton.root;
 bind bone pelvis to skeleton.pelvis;
 bind bone spine to skeleton.spine;
@@ -30,17 +29,15 @@ bind bone back_left_paw to skeleton.back_left_paw;
 bind bone back_right_thigh to skeleton.back_right_thigh;
 bind bone back_right_hock to skeleton.back_right_hock;
 bind bone back_right_paw to skeleton.back_right_paw;
-bind socket saddle_mount to bone spine{
-frame{at=(0,5u,0);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
-}
 geometry{
 bone root{
 bone pelvis{
-cube pelvis_block{at=(-5.5u,6.4u+leg_ext,4u);size=(11u,10u,7u);surface=skin.pelvis;}
+cube pelvis_block{at=(-5.5u,6.4u+leg_ext,5u);size=(11u,10u,6u);surface=skin.pelvis;}
 bone spine{
-cube spine_block{at=(-5.5u,6.4u+leg_ext,-4u);size=(11u,10u,8u);surface=skin.spine;}
+cube spine_block{at=(-4u,6.4u+leg_ext,-5u);size=(8u,6u,10u);surface=skin.spine;}
+cube back{at=(-2.5u,12.4u+leg_ext,-5u);size=(5u,4u,10u);surface=skin.back;}
 bone chest{
-cube chest_block{at=(-5.5u,6.4u+leg_ext,-11u);size=(11u,10u,7u);surface=skin.chest;}
+cube chest_block{at=(-5.5u,6.4u+leg_ext,-11u);size=(11u,10u,6u);surface=skin.pelvis;}
 bone neck{
 cube neck_block{
 at=(-2u,14.2u+leg_ext,-13.5u);
@@ -59,7 +56,7 @@ surface=skin.accent;
 bone head{
 cube head_block{at=(-2.5u,22u+leg_ext,-17.5u);size=(5u,5u,7u);surface=skin.head;
 patch face {
-  face = east; at = (7px, 3px); initial = neutral;
+  face = east; at = (8px, 1px); initial = neutral;
   variant neutral { rows = [".kkk.", "kwakk", "kaakk", ".kkk."]; }
   variant lowered { rows = [".....", "kkkkk", "kwakk", ".kkk."]; }
   variant half { rows = [".....", ".....", "kkkkk", ".aak."]; }
@@ -68,7 +65,7 @@ patch face {
   variant alert { rows = ["kkkkk", "kwakk", "kaaak", "kkkkk"]; }
 }
 patch face {
-  face = west; at = (2px, 3px); initial = neutral; paired = second;
+  face = west; at = (1px, 1px); initial = neutral; paired = second;
   variant neutral { rows = [".kkk.", "kwakk", "kaakk", ".kkk."]; }
   variant lowered { rows = [".....", "kkkkk", "kwakk", ".kkk."]; }
   variant half { rows = [".....", ".....", "kkkkk", ".aak."]; }

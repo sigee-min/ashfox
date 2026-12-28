@@ -4,9 +4,11 @@
  * frame. Keep that binding through animation, including when its entrance closes.
  * Space dimensions, offsets and positions are metres. Ticks count fixed intervals.
  *
- * For example, the standard villager plays sit on a driving seat with a root
- * offset of [0, -8.61646 / 16, 0]. Bind its motor dimensions and the occupied
- * head, arm and leg probes in rider. Select a space from the decoded carrier.
+ * For bay_courser, select its seat and bind trail_scout with a root offset of
+ * [0, -9.9 / 16, 0]. Present mount once from the left, loop ride while seated
+ * and present dismount once in the same saddle frame before releasing it.
+ * The hand grips meet rein_l/r and the foot anchors meet stirrup_l/r. Bind
+ * motor dimensions and occupied head, arm and leg probes in rider.
  *
  *     const mounts = new Mounts(host);
  *     const token = mounts.reserve(rider, vehicle, space.id);

@@ -26,7 +26,6 @@ material=double;
 export resource EquineCoatSurface : surface_contract{
 chart pelvis { layout = box;}
 chart spine { layout = box;}
-chart chest { layout = box;}
 chart accent { layout = box;}
 chart neck { layout = box;}
 chart head { layout = box;}
@@ -41,6 +40,7 @@ chart tail_base { layout = box;}
 chart tail_mid { layout = box;}
 chart tail_tip { layout = box;}
 chart tuft { layout = flat;coverage=binary;}
+chart back { layout = box;}
 material=double;
 }
 export surface wolf_coat:QuadrupedCoatSurface{
