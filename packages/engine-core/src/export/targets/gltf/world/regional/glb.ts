@@ -3,7 +3,6 @@
  * exact on the grid of half columns across and half blocks in height. It names the arrays of the
  * header and holds no image.
  */
-import { compressGltfWithMeshoptSync } from '../../mesh/meshopt';
 import { GltfBinaryWriter } from '../../mesh/binary';
 import { encodeRegionalGlb } from '../../mesh/glb';
 import { compileQuantizedGltfPrimitive } from '../../mesh/primitive';
@@ -97,7 +96,8 @@ export const tileGlb = (name: string, mesh: TileMesh, context: RegionalContext):
   for (let i = 1; i < uv.length; i += 2) layers.add(Math.round(uv[i]! * 255));
   return {
     terrainLayers: [...layers],
-    glb: encodeRegionalGlb(compressGltfWithMeshoptSync(document)),
+    // Closing and deck ranges address triangles by position. Keep the emitted order.
+    glb: encodeRegionalGlb(document),
     deckIndices: mesh.decks.length * 6,
     closing,
     triangles: (terrain.indices.length + water.indices.length) / 3,
