@@ -23,5 +23,3 @@ export {
   type DecodedPbrPng,
   type PbrPngDecodeLimits,
 } from '../textures/textureRecipe/png';
-
-export * from './worldSdk';

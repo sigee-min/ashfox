@@ -14,9 +14,11 @@ import {
   runWebgl2Probes,
   THREE_TEST_PRELUDE,
 } from '../support/chromeHarness';
-import { WORLD_SKY_FRAGMENT_GLSL } from '../../src/exports/worldSdk';
+import { THREE_V185_SHADERS } from '../../../library/sdk/three/adapters/v185';
 import { registerTest } from '../support/pending';
 import { regionalSource } from '../support/regionalworld';
+
+const { worldSkyFrag: WORLD_SKY_FRAGMENT_GLSL } = THREE_V185_SHADERS;
 
 const run = async (): Promise<void> => {
   const sdks = generateAllRuntimeSdks(['world.alpine']);

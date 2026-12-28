@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { WEATHER_TUNING } from '../../../../packages/library/sdk/spec/ambient';
 import { evalAerialFog } from '../../../../packages/library/sdk/spec/lookAtmosphere';
 import { SKY_SAMPLES } from '../../../../packages/library/sdk/three/core/worldAtmo';
-import { WORLD_SKY_FRAGMENT_GLSL } from '../../src/exports/worldSdk';
+import { THREE_V185_SHADERS } from '../../../library/sdk/three/adapters/v185';
 import {
   emitGlslCore,
   gf,
@@ -13,6 +13,8 @@ import {
 } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 import { baseAtmosphere, GOLDEN, NIGHT, NOON } from '../support/worldatmo';
+
+const { worldSkyFrag: WORLD_SKY_FRAGMENT_GLSL } = THREE_V185_SHADERS;
 
 // Real Chrome WebGL2 execution of shipped aerial, sky, clouds, and flora GLSL kernels.
 registerTest(

@@ -21,14 +21,16 @@ import { createTemplateCache } from '../../../../packages/library/sdk/three/core
 import { PostGbufferPass } from '../../../../packages/library/sdk/three/core/postGbuffer';
 import * as post from '../../../../packages/library/sdk/spec/post';
 import { validateTextures } from '../../src/validation/document/textures';
-import { floraCoverage } from '../../../../packages/library/sdk/three/adapters/v185';
+import {
+  floraCoverage,
+  patchThreeTerrainArrayShaderSource,
+} from '../../../../packages/library/sdk/three/adapters/v185';
 import type {
   Phase2VoxelGiBrick,
   Phase2VoxelGiChunkInput,
   Phase2VoxelGiProducer,
 } from '../../../../packages/library/sdk/three/core/temporalCamera/frame/contracts';
 import { GiResidencyStore } from '../../../../packages/library/sdk/three/core/temporalCamera/frame/giResidency';
-import { patchThreeTerrainArrayShaderSource } from '../../src/exports/worldSdk';
 import { buildSync } from 'esbuild';
 import {
   emitGlslCore,

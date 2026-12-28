@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { SKY_SAMPLES } from '../../../library/sdk/three/core/worldAtmo';
 import { solarHorizonVisibility } from '../../../library/sdk/three/core/worldAtmoMath';
-import { WORLD_SKY_FRAGMENT_GLSL } from '../../src/exports/worldSdk';
+import { THREE_V185_SHADERS } from '../../../library/sdk/three/adapters/v185';
 import { gf, probeSwitch, runBrowserModule, runWebgl2Probes } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 import { baseAtmosphere } from '../support/worldatmo';
+
+const { worldSkyFrag: WORLD_SKY_FRAGMENT_GLSL } = THREE_V185_SHADERS;
 
 const run = async (): Promise<void> => {
   const banned = ['nightRim', 'stormLit', 'cloudDay', '1.26, 1.28, 1.32', 'sunDir.y > 0.04'];
