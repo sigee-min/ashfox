@@ -58,7 +58,6 @@ impl<'a> Block<'a> {
             light,
             [openings, navigation],
             Surface::default(),
-            &[],
         )
     }
     /// A product linker can resolve each row directly when emitters share opacity.
@@ -70,17 +69,7 @@ impl<'a> Block<'a> {
         light: Light,
         [openings, navigation]: [u8; 2],
         surface: Surface,
-        boxes: &'a [[f64; 6]],
     ) -> Result<Self, Error> {
-        if !boxes.is_empty()
-            && (mask == 0
-                || surface.flags & 32 != 0
-                || boxes.iter().any(|b| {
-                    !(0..3).all(|i| b[i].is_finite() && b[i + 3].is_finite() && b[i] < b[i + 3])
-                }))
-        {
-            return Err(Error::Palette);
-        }
         let shape = palette.state(state).ok_or(Error::Palette)?;
         let mut halves = 0;
         for b in shape.boxes() {
@@ -104,13 +93,27 @@ impl<'a> Block<'a> {
             palette,
             state,
             mask,
-            boxes,
+            boxes: &[],
             surface,
             halves,
             light,
             openings,
             navigation,
         })
+    }
+
+    pub fn with_boxes(mut self, boxes: &'a [[f64; 6]]) -> Result<Self, Error> {
+        if !boxes.is_empty()
+            && (self.mask == 0
+                || self.surface.flags & 32 != 0
+                || boxes.iter().any(|b| {
+                    !(0..3).all(|i| b[i].is_finite() && b[i + 3].is_finite() && b[i] < b[i + 3])
+                }))
+        {
+            return Err(Error::Palette);
+        }
+        self.boxes = boxes;
+        Ok(self)
     }
 }
 #[derive(Clone, Copy)]

@@ -105,16 +105,8 @@ fn main() -> Result<(), Error> {
         revision: 0,
     };
     let mut terrain = tiles;
-    let proxy = Block::resolved(
-        "wall",
-        &pal,
-        1,
-        1,
-        light,
-        [0, 0],
-        Surface::default(),
-        &[[-8., -8., -8., 24., 24., 24.]],
-    )?;
+    let proxy = Block::resolved("wall", &pal, 1, 1, light, [0, 0], Surface::default())?
+        .with_boxes(&[[-8., -8., -8., 24., 24., 24.]])?;
     let rows = [proxy];
     let flat = [Tile {
         placement: Placement::decode(&[0; 21])?,

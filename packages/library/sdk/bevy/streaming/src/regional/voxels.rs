@@ -338,8 +338,8 @@ impl Generation<'_> {
                                 light,
                                 ports,
                                 surface,
-                                &collision.boxes,
-                            )?;
+                            )?
+                            .with_boxes(&collision.boxes)?;
                             rows.push((
                                 (&m.block, rank[index]),
                                 rows.len(),

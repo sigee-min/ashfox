@@ -153,8 +153,8 @@ pub extern "C" fn block(
                 flags,
                 albedo: [r, g, b],
             },
-            boxes,
-        )?;
+        )?
+        .with_boxes(boxes)?;
         s.blocks.push(linked);
         s.names.push(name);
         Ok(s.blocks.len())
