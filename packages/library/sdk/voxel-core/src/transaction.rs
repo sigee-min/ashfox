@@ -1,5 +1,10 @@
 use crate::*;
-use alloc::{borrow::Cow, collections::BTreeMap, vec, vec::Vec};
+use alloc::{
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet},
+    vec,
+    vec::Vec,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Revision<'a> {
@@ -482,10 +487,7 @@ impl<'a> World<'a> {
         let i = self.leaves.binary_search_by_key(&at, |l| l.at).ok()?;
         Some(self.leaves[i].active)
     }
-    fn insert_page(&mut self, key: Cell) -> Result<usize, Error> {
-        if self.air_owner(key) != Some(true) {
-            return Err(Error::Unavailable);
-        }
+    fn insert_page(&mut self, key: Cell, draw: bool) -> Result<usize, Error> {
         if self.resident() >= self.budget.resident || self.resident() >= u32::MAX as usize {
             return Err(Error::Capacity);
         }
@@ -494,7 +496,7 @@ impl<'a> World<'a> {
         let tile = Tile {
             key: key.1,
             placement: self.frame(0)?,
-            draw: true,
+            draw,
             base: Some(&[0; CELLS]),
             lighting: Lighting::Ground(&[255, 16]),
         };
@@ -665,7 +667,9 @@ impl<'a> World<'a> {
             let (k, j) = e.cell.address();
             let i = match self.lookup(k)? {
                 Some(i) => i,
-                None if e.after != 0 => self.insert_page(k)?,
+                None if e.after != 0 && self.air_owner(k) == Some(true) => {
+                    self.insert_page(k, true)?
+                }
                 None => return Err(Error::Unavailable),
             };
             let base = self.tiles[i].base.unwrap()[j];
@@ -792,7 +796,12 @@ impl<'a> World<'a> {
         let mut next = World::open(self.revision, self.blocks, tiles, budget)?
             .with_ground(self.leaves.clone())?;
         next.budget = self.budget;
-        next.resume(expected, self.cut, &self.patch, cancel)
+        let halo = self.tiles[self.baked..]
+            .iter()
+            .filter(|t| t.base.is_some() && !t.draw)
+            .map(|t| t.key)
+            .collect();
+        next.resume(expected, self.cut, &self.patch, &halo, cancel)
     }
 
     pub fn changes(&self) -> &[Edit] {
@@ -806,6 +815,7 @@ impl<'a> World<'a> {
         expected: Revision<'_>,
         cut: u64,
         patch: &[Edit],
+        halo: &BTreeSet<[i32; 3]>,
         cancel: &mut dyn FnMut() -> bool,
     ) -> Result<Self, Error> {
         if self.revision != expected || !self.patch.is_empty() || cut >= 1 << 53 {
@@ -835,7 +845,11 @@ impl<'a> World<'a> {
                 if key.0 != 0 || e.before != 0 || e.after == 0 {
                     return Err(Error::Stale);
                 }
-                if self.air_owner(key).ok_or(Error::Stale)? {
+                let active = self.air_owner(key).ok_or(Error::Stale)?;
+                if active || halo.contains(&key.1) {
+                    if !active && self.lookup(key)?.is_none() {
+                        self.insert_page(key, false)?;
+                    }
                     self.edits.push(*e)
                 } else {
                     let [x, y, z] = key.1;

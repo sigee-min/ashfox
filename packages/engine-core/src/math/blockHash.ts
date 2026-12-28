@@ -1,3 +1,7 @@
+/** A number of its own for each block, so that two blocks do not ask for the same cells. */
+export const blockSalt = (symbol: string, seed: number): number =>
+  [...symbol].reduce((sum, char) => (Math.imul(sum, 31) + char.charCodeAt(0)) | 0, seed);
+
 /**
  * Deterministic 3D integer coordinate hash. Inputs are integer coordinates (x, y, z) and a seed:
  * never chunk-local coordinates and never a neighbour, so a block or crown keeps its choices

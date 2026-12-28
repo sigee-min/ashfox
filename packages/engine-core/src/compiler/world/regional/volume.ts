@@ -1,10 +1,8 @@
 /** Signed world coordinates. X and Z count blocks, vertical endpoints count half blocks.
  * A run is half open. No row or iterator represents a gap between runs. */
-import { worldBlockHash } from '../../../math/blockHash';
+import { blockSalt, worldBlockHash } from '../../../math/blockHash';
 import type { WorldBlockIntent } from '../../../project/world/intent';
 import { floorDiv, region, type CatchmentSummary, type RegionTerrainSpec } from '../regions';
-import { blockSalt } from './populate';
-import { RegionalFailure } from './types';
 
 export interface Run {
   readonly low: number;
@@ -150,8 +148,7 @@ function binVolumes(block: Terrain, seed: number, side: number) {
   const lift = block.datum + (block.at?.[1] ?? 0);
   const bins = new Map<string, Box[]>();
   const all: Box[] = [];
-  let clipped = false,
-    work = 0;
+  let clipped = false;
   for (const v of block.volumes ?? []) {
     const b = {
       ...primitives.box.bounds(v, lift),
@@ -162,13 +159,6 @@ function binVolumes(block: Terrain, seed: number, side: number) {
     };
     all.push(b);
     clipped ||= b.op === 'intersection';
-    work += (b.maxX - b.minX) * (b.maxZ - b.minZ) * (b.high - b.low);
-    if (!Number.isSafeInteger(work) || work > 2 ** 26)
-      throw new RegionalFailure({
-        code: 'world.volume-work',
-        message: 'Terrain volume bounds exceed the half-cell work budget.',
-        span: v.span,
-      });
     for (let tz = floorDiv(b.minZ, side); tz <= floorDiv(b.maxZ - 1, side); tz++)
       for (let tx = floorDiv(b.minX, side); tx <= floorDiv(b.maxX - 1, side); tx++) {
         const key = `${tx},${tz}`;

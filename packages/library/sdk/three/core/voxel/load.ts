@@ -15,6 +15,7 @@ import {
 import type { regionalGeometry } from '../regionalGeometry';
 import type { RegionalSpatial } from '../spatial/regional';
 import { VoxelContacts } from './contacts';
+import { voxelCover, type VoxelCover, type VoxelSight } from './region';
 import { VoxelOperations } from './operations';
 import type { VoxelMount } from './arena';
 
@@ -131,28 +132,25 @@ function voxelMaterials(wall?: THREE.Material, pane?: THREE.Material) {
 }
 
 type VoxelView = Awaited<ReturnType<VoxelReader['openVoxels']>>;
-type BrickEye = ReturnType<VoxelMount['eye']>;
 function stageVoxelCover(
   linked: VoxelView,
   open: (
-    keys: Set<string>,
-    at: BrickEye,
+    cover: VoxelCover,
     current: () => boolean,
-    prior: VoxelView['runtime'],
+    scope: AbortSignal,
+    prior?: VoxelView['runtime'],
   ) => Promise<VoxelView>,
-  active: Set<string>,
-  centre: BrickEye,
-  eye: VoxelMount['eye'],
+  active: VoxelCover,
+  select: (keys: Set<string>) => VoxelCover,
   current: () => boolean,
   renderer: THREE.WebGLRenderer,
   signal: AbortSignal,
+  operations: VoxelOperations,
 ) {
-  const keyOf = (keys: Set<string>, at: BrickEye) =>
-    at.join(',') + '|' + [...keys].sort().join('|');
-  let committed = keyOf(active, centre);
+  let pending: AbortController | undefined;
   let ticket = 0;
   let loading: Promise<void> | undefined,
-    requested = '';
+    requested = active.signature;
   const gl = renderer.getContext() as WebGL2RenderingContext;
   let fence: WebGLSync | null = null;
   signal.addEventListener(
@@ -163,17 +161,17 @@ function stageVoxelCover(
     { once: true },
   );
   const stage = (keys: Set<string>) => {
-    const at = eye(),
-      signature = keyOf(keys, at);
-    if (requested !== signature) {
-      requested = signature;
+    const cover = select(keys);
+    if (requested !== cover.signature) {
+      requested = cover.signature;
       ticket++;
+      pending?.abort();
     }
     if (loading) return loading;
-    if (committed === signature) return;
-    return start(keys, at);
+    if (active.signature === cover.signature) return;
+    return start(cover);
   };
-  function start(keys: Set<string>, at: BrickEye) {
+  function start(cover: VoxelCover) {
     if (fence) {
       const state = gl.clientWaitSync(fence, 0, 0);
       if (state === gl.TIMEOUT_EXPIRED)
@@ -187,7 +185,8 @@ function stageVoxelCover(
     let published = false;
     const valid = () =>
       current() && (published || (ticket === id && linked.runtime.revision === rev));
-    loading = open(keys, at, valid, linked.runtime)
+    pending = new AbortController();
+    loading = open(cover, valid, AbortSignal.any([signal, pending.signal]), linked.runtime)
       .then((next) => {
         if (!valid()) {
           next.runtime.dispose();
@@ -203,18 +202,55 @@ function stageVoxelCover(
         linked.runtime.dispose();
         Object.assign(linked, next);
         linked.arena.publish();
-        committed = keyOf(keys, at);
-        active = keys;
+        operations.reindex();
+        active = cover;
       })
       .catch((error) => {
         if (valid()) throw error;
       })
       .finally(() => {
+        pending = undefined;
         loading = undefined;
       });
     return loading;
   }
-  return { stage, has: (key: string) => active.has(key) };
+  return {
+    stage,
+    has: (key: string) => active.keys.has(key),
+    settled: () => active.signature === requested,
+  };
+}
+
+function voxelTerrainGroups(root: THREE.Group, tileBlocks: number) {
+  const groups = new Map<string, { group: THREE.Group; owners: number; release(): void }>();
+  const shown = new Set<string>();
+  const terrain: VoxelMount['terrain'] = (at) => {
+    const key = regionalTileKey(
+      0,
+      Math.floor((at[0] * 16) / tileBlocks),
+      Math.floor((at[2] * 16) / tileBlocks),
+    );
+    let entry = groups.get(key);
+    if (!entry) {
+      const group = new THREE.Group();
+      group.visible = shown.has(key);
+      root.add(group);
+      entry = {
+        group,
+        owners: 0,
+        release() {
+          if (--this.owners) return;
+          groups.delete(key);
+          group.removeFromParent();
+        },
+      };
+      groups.set(key, entry);
+    }
+    // Staged slots share the displayed group before their meshes attach.
+    entry.owners++;
+    return entry;
+  };
+  return { groups, terrain, shown };
 }
 
 async function loadRegionalVoxels(
@@ -228,9 +264,10 @@ async function loadRegionalVoxels(
   hidden: Set<string>,
   layers: VoxelMount['layers'],
   prepare: VoxelMount['prepare'],
-  eye: VoxelMount['eye'],
+  sight: () => VoxelSight,
   initial: () => Set<string>,
 ) {
+  const spawn = sight();
   const file = 'ashfox-voxel.wasm';
   const voxelModuleUrl = URL.canParse(file, sdkModuleBaseUrl)
     ? new URL(file, sdkModuleBaseUrl).href
@@ -248,13 +285,13 @@ async function loadRegionalVoxels(
   const buildings = new THREE.Group();
   buildings.visible = false;
   root.add(buildings);
-  const groups = new Map<string, THREE.Group>();
-  const active = initial();
-  const centre = eye();
+  const { groups, terrain, shown } = voxelTerrainGroups(root, tileBlocks);
+  const select = (keys: Set<string>) => voxelCover(residents, keys, sight());
+  const active = voxelCover(residents, initial(), spawn);
   const open = (
-    visible: Set<string>,
-    at: ReturnType<typeof eye>,
+    cover: VoxelCover,
     valid: () => boolean,
+    scope: AbortSignal,
     previous?: Awaited<ReturnType<VoxelReader['openVoxels']>>['runtime'],
   ) =>
     reader.openVoxels(
@@ -268,22 +305,7 @@ async function loadRegionalVoxels(
         renderer,
         meters,
         current: valid,
-        eye: () => at,
-        rootFor(at) {
-          const key = regionalTileKey(
-            0,
-            Math.floor((at[0] * 16) / tileBlocks),
-            Math.floor((at[2] * 16) / tileBlocks),
-          );
-          let group = groups.get(key);
-          if (!group) {
-            group = new THREE.Group();
-            group.visible = false;
-            root.add(group);
-            groups.set(key, group);
-          }
-          return group;
-        },
+        terrain,
         material: voxelMaterials(wall, pane),
         anchor(id, index) {
           const key = JSON.stringify([names.get(id)!, index]);
@@ -294,13 +316,12 @@ async function loadRegionalVoxels(
         },
       },
       residents,
-      visible,
-      signal,
+      cover,
+      scope,
       previous,
     );
-  const linked = await open(active, centre, current);
+  const linked = await open(active, current, signal);
   linked.arena.publish();
-  const pages = stageVoxelCover(linked, open, active, centre, eye, current, renderer, signal);
   const contacts = new VoxelContacts(
     linked,
     names,
@@ -313,7 +334,7 @@ async function loadRegionalVoxels(
   return {
     operations,
     contacts,
-    ...pages,
+    ...stageVoxelCover(linked, open, active, select, current, renderer, signal, operations),
     stats: () => ({
       voxelPages: linked.runtime.resident,
       voxelWasmBytes: linked.runtime.memoryBytes,
@@ -323,17 +344,22 @@ async function loadRegionalVoxels(
     entryMeshes() {
       const batch = new THREE.Group();
       // Page groups own only meshes. Borrow them without changing their world parents.
-      [buildings, ...groups.values()].forEach((group) => {
+      const include = (group: THREE.Group) => {
         if (group.visible) batch.children.push(...group.children.filter((mesh) => mesh.visible));
-      });
+      };
+      include(buildings);
+      for (const { group } of groups.values()) include(group);
       return batch;
     },
     show(tiles: readonly RegionalTileRecord[]) {
       buildings.visible = true;
-      for (const group of groups.values()) group.visible = false;
+      shown.clear();
+      for (const { group } of groups.values()) group.visible = false;
       for (const tile of tiles)
         if (!tile.level) {
-          const group = groups.get(regionalTileKey(0, tile.x, tile.z));
+          const key = regionalTileKey(0, tile.x, tile.z);
+          shown.add(key);
+          const group = groups.get(key)?.group;
           if (group) group.visible = true;
         }
     },

@@ -450,6 +450,7 @@ function resolveVolumes(
   volumes: NonNullable<ParsedWorldDraft['blocks'][number]['volumes']>,
   fields: Record<string, unknown>,
 ) {
+  let work = 0;
   return volumes.map(({ name, span, fields: body }) => {
     const values = resolveFields(ctx, READERS, WORLD_VOLUME_TABLE, 'volume', body, span);
     const { low, high } = values;
@@ -472,6 +473,14 @@ function resolveVolumes(
           `Invalid bounds for volume "${name}".`,
           span,
           'Increase each axis within the terrain and signed tick range.',
+        );
+      work += (high[0] - low[0]) * (high[2] - low[2]) * (high[1] - low[1]);
+      if (!Number.isSafeInteger(work) || work > 2 ** 26)
+        ctx.fail(
+          'world.volume-work',
+          'Terrain volume bounds exceed the half-cell work budget.',
+          span,
+          'Reduce the volume bounds.',
         );
     }
     return { name, span, ...values };

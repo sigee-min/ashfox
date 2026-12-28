@@ -186,7 +186,11 @@ class RegionalStream<Loaded, Mounted> {
     this.budgetBlocked = false;
   }
 
-  pages?: { stage(keys: Set<string>): Promise<void> | undefined; has(key: string): boolean };
+  pages?: {
+    stage(keys: Set<string>): Promise<void> | undefined;
+    has(key: string): boolean;
+    settled(): boolean;
+  };
   private staging?: Promise<void>;
   coverage(wanted: Iterable<string> = this.target) {
     const keys = new Set<string>();
@@ -220,7 +224,12 @@ class RegionalStream<Loaded, Mounted> {
   private applyPrepared(): void {
     const cover = this.preparation;
     this.preparation = undefined;
-    if (!cover || ![...cover].every((k) => this.error(k) <= 1 && this.ready(k))) return;
+    if (
+      !cover ||
+      this.pages?.settled() === false ||
+      ![...cover].every((k) => this.error(k) <= 1 && this.ready(k))
+    )
+      return;
     this.unseen.clear();
     for (const key of this.visible) if (!cover.has(key)) this.show(key, false);
     for (const key of cover) if (!this.visible.has(key)) this.show(key, true);
@@ -369,7 +378,10 @@ class RegionalStream<Loaded, Mounted> {
     return {
       shown: this.visible.size,
       wayErrorPixels: this.scale && Number.isFinite(wayErrorPixels) ? wayErrorPixels : null,
-      prepared: !!this.preparation && [...this.preparation].every(this.ready),
+      prepared:
+        !!this.preparation &&
+        this.pages?.settled() !== false &&
+        [...this.preparation].every(this.ready),
       budgetBlocked: this.budgetBlocked,
       wayTilesOverLimit,
       readyForView:
@@ -380,7 +392,7 @@ class RegionalStream<Loaded, Mounted> {
         !this.budgetBlocked &&
         !!this.scale,
       ready,
-      loading: this.pending.size + this.linking.size,
+      loading: this.pending.size + this.linking.size + Number(this.pages?.settled() === false),
       failed,
       lastError: this.lastError,
       requestBytes: this.inBytes,

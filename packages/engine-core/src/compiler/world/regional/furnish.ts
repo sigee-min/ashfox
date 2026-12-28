@@ -7,7 +7,7 @@
  */
 import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldBlockIntent, WorldContentRef } from '../../../project/world/intent';
-import { worldBlockHash } from '../../../math/blockHash';
+import { blockSalt, worldBlockHash } from '../../../math/blockHash';
 import type { Bounds2, StreetLot } from '../frontage';
 import { sectionsOf, squaresOf } from './centres';
 import { isFree, propsOf, settingOf, type Kit } from './kit';
@@ -15,7 +15,6 @@ import { edgeOf, type sectionOf } from './lookup';
 import type { LotPlan } from './lots';
 import type { Quay } from './quay';
 import { turned } from './measure';
-import { blockSalt } from './populate';
 import { RESERVED, type Reservations } from './reserve';
 import { lotLines, ringLines, rowBeyond, streetLines, type Line, type Slot } from './slots';
 import { wallsOf, type Walls } from './mounts';

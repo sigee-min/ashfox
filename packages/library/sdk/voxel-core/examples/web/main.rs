@@ -37,6 +37,7 @@ struct Runtime {
     blocks: Vec<Block<'static>>,
     names: Vec<&'static str>,
     leaves: Vec<GroundLeaf>,
+    halo: std::collections::BTreeSet<[i32; 3]>,
     tiles: Vec<Tile<'static>>,
     anchors: Vec<Anchor>,
     world: Option<World<'static>>,
@@ -185,6 +186,7 @@ pub extern "C" fn demand(x: i32, y: i32, z: i32) -> i32 {
                 active: b[12] & 1 != 0,
             });
         }
+        let real = rows[split..].partition_point(|b| b[12] & 32 == 0);
         let rows: Vec<_> = rows[split..]
             .iter()
             .map(|b| Coverage {
@@ -197,9 +199,10 @@ pub extern "C" fn demand(x: i32, y: i32, z: i32) -> i32 {
                 edited: b[12] & 8 != 0,
             })
             .collect();
-        let plan = terrain_demand(&rows, [x, y, z])?;
+        let plan = terrain_demand(&rows, real, [x, y, z])?;
+        s.halo = plan.replay;
         s.input.clear();
-        s.input.extend(plan.into_iter().map(|d| d as u8));
+        s.input.extend(plan.baked.into_iter().map(|d| d as u8));
         Ok(s.input.as_ptr() as usize)
     })
 }
@@ -379,7 +382,7 @@ pub extern "C" fn open(
             budget,
         )?
         .with_ground(std::mem::take(&mut s.leaves))?
-        .resume(revision, cut as u64, &s.edits, &mut || false)?;
+        .resume(revision, cut as u64, &s.edits, &s.halo, &mut || false)?;
         s.faces.reserve(2048);
         // Three extra RGBA8 rows hold the halo and the authored foundation layer.
         s.shade.resize(6 * CELLS + 384, [0; 2]);

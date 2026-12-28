@@ -190,7 +190,11 @@ impl AshfoxRegionalState {
         }
         let view = Eye {
             at: at / world.index.header.block_meters,
-            view: None,
+            view: Some(
+                projection
+                    .compute_frustum(&GlobalTransform::from_rotation(rotation))
+                    .0,
+            ),
             screen: Some(screen_of(projection, rotation, viewport)),
         };
         world.stream.prepare(

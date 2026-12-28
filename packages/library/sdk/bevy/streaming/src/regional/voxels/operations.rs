@@ -99,11 +99,25 @@ impl Layout<'_> {
                 return Err(Error::Invalid.into());
             }
         }
-        Ok(owner.unwrap_or(Cell(0, [x, y, z])))
+        if let Some(cell) = owner {
+            return Ok(cell);
+        }
+        if self.tiles.first().is_none_or(|t| t.placement.id != 0) {
+            return Err(Error::Unavailable.into());
+        }
+        Ok(Cell(0, [x, y, z]))
     }
     pub(crate) fn absolute(&self, cell: Cell) -> Result<[i32; 3]> {
+        if cell.0 == 0 {
+            return Ok(cell.1);
+        }
         let i = self.tiles.partition_point(|t| t.placement.id < cell.0);
-        let p = self.tiles.get(i).ok_or(Error::Unavailable)?.placement;
+        let p = self
+            .tiles
+            .get(i)
+            .filter(|t| t.placement.id == cell.0)
+            .ok_or(Error::Unavailable)?
+            .placement;
         let [x, y, z] = p.world_cell(cell.1)?;
         Ok([x, y.div_euclid(2), z])
     }
@@ -305,14 +319,7 @@ fn publish(
                         .pages
                         .as_mut()
                         .ok_or(Error::Unavailable)?
-                        .commit(
-                            _ecs,
-                            pending,
-                            &layout.tiles,
-                            &scratch.bounds,
-                            scale,
-                            &open.stream,
-                        )?);
+                        .commit(_ecs, pending, &scratch.bounds, scale, &open.stream)?);
                 }
                 let n = pending.dirty().len();
                 Ok(pending.commit(n, &scratch.bounds)?.revision)

@@ -5,13 +5,12 @@
  * down `soilDepthTicks` and `rock` below. Both are cut per tile from the plan, and the plan holds
  * nothing per cell.
  */
-import { worldBlockHash } from '../../../math/blockHash';
+import { blockSalt, worldBlockHash } from '../../../math/blockHash';
 import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldDecoration } from '../../../project/world/intent';
 import type { RegionGround } from '../regions';
 import { contentOf, sectionOf, squareOf, surfaceOf } from './lookup';
 import { measureObject } from './measure';
-import { blockSalt } from './populate';
 import { mixLayer } from './surfaceMix';
 import {
   GROUND_ROLES,

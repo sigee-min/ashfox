@@ -196,38 +196,85 @@ function voxelSectionOrder(a: VoxelResident, b: VoxelResident) {
   return a.model! - b.model!;
 }
 
+interface VoxelSight {
+  eye: VoxelPoint;
+  ahead?: VoxelPoint;
+  sees(at: VoxelPoint): boolean;
+}
+
+function voxelCover(residents: readonly VoxelResident[], keys: Set<string>, sight: VoxelSight) {
+  // Compare the intersected records, not the camera floats. Rotation can change
+  // the draw set without moving the eye or changing any horizontal tile.
+  const visible = new Set<VoxelPoint>();
+  let signature = sight.eye.join() + '|' + (sight.ahead?.join() ?? '');
+  for (const { tile, directory } of residents) {
+    if (!tile || !keys.has(regionalTileKey(0, tile.x, tile.z))) continue;
+    signature += '|' + tile.x + ',' + tile.z;
+    for (const [index, { at }] of directory.bricks.entries()) {
+      if (!sight.sees(at)) continue;
+      visible.add(at);
+      signature += ':' + index;
+    }
+  }
+  return { keys, signature, visible, eye: sight.eye, ahead: sight.ahead };
+}
+type VoxelCover = ReturnType<typeof voxelCover>;
+
 function voxelDemand(
   runtime: VoxelRuntime,
   residents: readonly VoxelResident[],
-  eye: VoxelPoint,
-  visible: ReadonlySet<string>,
+  { keys, eye, ahead, visible }: VoxelCover,
   previous?: VoxelRuntime,
 ) {
-  const edited = new Set(
-    previous
-      ?.save()
-      .cells.filter((c) => c.placement === 0n)
-      .map((c) => c.cell.map((v) => v >> 4).join()),
-  );
-  const count = residents.reduce((n, r) => n + (r.tile ? r.directory.bricks.length : 0), 0);
-  const bytes = new Uint8Array(13 * count);
+  const edited = new Map<string, VoxelPoint>();
+  for (const {
+    placement,
+    cell: [x, y, z],
+  } of previous?.save().cells ?? []) {
+    if (placement) continue;
+    const at: VoxelPoint = [x >> 4, y >> 4, z >> 4];
+    edited.set(at.join(), at);
+  }
+  const leaves = residents.filter((r) => r.tile);
+  const count = leaves.reduce((n, r) => n + r.directory.bricks.length, 0);
+  const bytes = new Uint8Array(13 * (count + leaves.length + edited.size));
   const view = new DataView(bytes.buffer);
-  let cursor = 0;
-  for (const r of residents) {
-    if (!r.tile) continue;
-    const draw = visible.has(regionalTileKey(0, r.tile.x, r.tile.z));
+  const write = (index: number, at: VoxelPoint, flags: number) => {
+    for (let i = 0; i < 3; i++) view.setInt32(index * 13 + 4 * i, at[i]!, true);
+    bytes[index * 13 + 12] = flags;
+  };
+  let cursor = leaves.length;
+  for (const [index, r] of leaves.entries()) {
+    const { x, side, z } = r.tile!;
+    const active = keys.has(regionalTileKey(0, x, z));
+    // Even a leaf without a single brick certifies an editable air interval.
+    write(index, [x, side, z], 16 | Number(active));
     for (const { at, solid } of r.directory.bricks) {
-      for (let i = 0; i < 3; i++) view.setInt32(cursor + 4 * i, at[i]!, true);
-      const near = at.every((v, i) => Math.abs(v - eye[i]!) <= 1);
-      bytes[cursor + 12] =
-        Number(draw) |
-        (near ? 2 : 0) |
-        (solid ? 4 : 0) |
-        (edited.size && edited.has(at.join()) ? 8 : 0);
-      cursor += 13;
+      const changed = edited.size > 0 && edited.delete(at.join());
+      const near = (point: VoxelPoint) => at.every((v, i) => Math.abs(v - point[i]!) <= 1);
+      const reachable = near(eye) || (ahead && near(ahead)) || (active && changed);
+      write(
+        cursor++,
+        at,
+        Number(visible.has(at)) |
+          (Number(reachable) << 1) |
+          (Number(solid) << 2) |
+          (Number(changed) << 3),
+      );
     }
   }
-  const abi = voxelInput(runtime.abi, bytes);
+  // Remaining edits occupy air keys with no base range. They can still light
+  // a neighbour across the cover boundary, but never select a file row.
+  for (const at of edited.values()) {
+    const side = leaves[0]!.tile!.side;
+    const key = regionalTileKey(
+      0,
+      Math.floor((at[0] * 16) / side),
+      Math.floor((at[2] * 16) / side),
+    );
+    write(cursor++, at, 32 | 8 | (keys.has(key) ? 2 : 0));
+  }
+  const abi = voxelInput(runtime.abi, bytes.subarray(0, cursor * 13));
   const start = voxelResult(abi.demand(...eye));
   return new Uint8Array(abi.memory.buffer, start, count).slice();
 }
@@ -282,7 +329,7 @@ async function openVoxelRegion(
   generation: VoxelGeneration,
   mount: VoxelMount,
   residents: readonly VoxelResident[],
-  visible: ReadonlySet<string>,
+  cover: VoxelCover,
   signal: AbortSignal,
   previous?: VoxelRuntime,
 ) {
@@ -298,7 +345,7 @@ async function openVoxelRegion(
     const terrain = new Set<number>(),
       archetype = new Set<number>();
     const ordered = [...residents].sort(voxelSectionOrder);
-    const plan = voxelDemand(runtime, ordered, mount.eye(), visible, previous);
+    const plan = voxelDemand(runtime, ordered, cover, previous);
     let start = 0;
     const held: (DataView | undefined)[][] = [];
     const inputs = ordered.map((input) => {
@@ -351,4 +398,5 @@ async function openVoxelRegion(
     throw error;
   }
 }
-export { absoluteVoxelCell, openVoxelRegion };
+export { absoluteVoxelCell, openVoxelRegion, voxelCover };
+export type { VoxelCover, VoxelSight };

@@ -3,9 +3,8 @@
  * is reserved for it. Its height is solved once, after every zone, over everything under the
  * swept area, so one altitude holds in every tile.
  */
-import { worldBlockHash } from '../../../math/blockHash';
+import { blockSalt, worldBlockHash } from '../../../math/blockHash';
 import type { Bounds2 } from '../frontage';
-import { blockSalt } from './populate';
 import type { PopulateItem } from './spots';
 import { sampleZone, type WorldTerrain } from './terrain';
 import type { FlightGroup, ZonePlan } from './types';
