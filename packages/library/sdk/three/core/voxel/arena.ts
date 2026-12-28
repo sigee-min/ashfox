@@ -324,7 +324,11 @@ class VoxelSlot {
     const px = [x, -z, -x, z][yaw]!,
       pz = [z, x, -z, -x][yaw]!;
     const mesh = new THREE.Mesh(this.live.geometry, mount.material(surface === 0, pane));
-    if (surface === 2) mesh.material.alphaTest = 0.5;
+    if (surface === 2) {
+      mesh.material.alphaTest = 0.5;
+      // The opposite face of a closed block would fill the holes in its shadow.
+      mesh.material.shadowSide = THREE.FrontSide;
+    }
     mesh.position
       .set(frame.x + px * 16, frame.y * 0.5 + y * 16, frame.z + pz * 16)
       .multiplyScalar(mount.meters);
