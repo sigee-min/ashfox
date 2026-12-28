@@ -11,7 +11,7 @@ module fixtures {
   export design ModernStreetlightFixture : world_fixture { asset = modern_streetlight;
     light = { colors = [#eef4ff, #ffe6be]; radius = 11; intensity = 8; fixture = street_lamp; shadow = true; }; }
   export design ModernBollardFixture : world_fixture { asset = modern_bollard;
-    light = { colors = [#ffe6be]; radius = 5; intensity = 1.5; height = 0.95; reach = 0; fixture = accent; shadow = false; }; }
+    light = { colors = [#ffe6be]; radius = 5; intensity = 1.5; fixture = accent; shadow = false; }; }
   export design VendingMachineFixture : world_fixture { asset = vending_machine;
     light = { colors = [#2ef2ff, #ff4fd8, #ffae33]; radius = 6; intensity = 2; height = 1.4; reach = 0; fixture = accent; shadow = false; }; }
   export design NeonSignVerticalFixture : world_fixture { asset = neon_sign_vertical;
