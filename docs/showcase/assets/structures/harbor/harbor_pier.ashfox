@@ -36,7 +36,7 @@ structure harbor_pier {
     stove = solids.block_furnace;
     pot = fixtures.block_flower_pot;
     carpet = fixtures.block_red_carpet;
-    step = shapes.block_spruce_stairs(facing = north, half = bottom);
+    step = shapes.block_spruce_stairs(facing = south, half = bottom);
   }
   // Compact stone piling footing at local y=-2 anchors the pier house onto the quay edge.
   box { from = (4b, -2b, 4b); to = (4b, -1b, 4b); block = base; }
@@ -51,7 +51,7 @@ structure harbor_pier {
       door {
         at = center; size = (1b, 2b); block = door; hinge = left;
         frame = post; lintel = beam_x;
-        porch { depth = 1; floor = base; pillars = post; lamps = lamp; steps = step; }
+        porch { depth = 1; floor = base; pillars = post; lamps = lamp; }
       }
       window { at = center; size = (3b, 2b); y_offset = 5b; glass = pane; sill = ledge; lintel = beam_x; }
     }
@@ -64,8 +64,12 @@ structure harbor_pier {
     on = shack; style = gable; axis = z; pitch = steep; overhang = 1b;
     stair = roof_tile; trim = trim; ridge = ridge; gable = brick; under_eave = true;
   }
-  // Wooden pier jetty extending over the bay water at y=1, connected face-to-face with shack wall z=6!
-  box { from = (2b, 1b, 7b); to = (6b, 1b, 20b); block = boards; }
+  // Keep the landing level until walkers clear the porch canopy.
+  box { from = (4b, 0b, 8b); to = (4b, 0b, 9b); block = boards; }
+  set { at = (4b, 1b, 9b); block = step; }
+  box { from = (2b, 1b, 7b); to = (3b, 1b, 9b); block = boards; }
+  box { from = (5b, 1b, 7b); to = (6b, 1b, 9b); block = boards; }
+  box { from = (2b, 1b, 10b); to = (6b, 1b, 17b); block = boards; }
   // Wider T-head mooring landing at the seaward tip.
   box { from = (0b, 1b, 18b); to = (8b, 1b, 21b); block = oak_boards; }
   // Heavy longitudinal timber edge beams.

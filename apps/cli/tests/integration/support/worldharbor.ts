@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readSpatial } from '../../../../../packages/library/sdk/spec/spatial';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -59,6 +60,25 @@ export const testWorldHarbor = async (): Promise<void> => {
   const names = Object.keys(SHOTS) as [string, ...string[]];
   const prepared = await prepareObservation(sealObservation({ file }), { previewViews: names });
   const { files, facts, selections } = prepared.worldView!;
+  const pier = [...files]
+    .filter(([name]) => name.endsWith('_spatial.json'))
+    .map(([, bytes]) => readSpatial(bytes))
+    .find(({ ports }) => ports.some((p) => 'pool' in p && p.pool === 'harbor:pier'));
+  assert.ok(pier);
+  const [x, y, z] = pier.ports[0]!.position;
+  for (const [i, rise] of [0, 0, 0, 0, 0, 0, 0, 0, 0.25, 0.5, 0.75, 1, 1].entries()) {
+    const at = (z + 0.5 + i / 4 + 0.125) * 16;
+    const floor = (y + rise) * 16;
+    const lane = pier.boxes.filter(
+      ([layer, , l, , a, r, , b]) =>
+        layer === 'structure' && l <= x * 16 && x * 16 < r && a <= at && at < b,
+    );
+    assert.ok(
+      lane.some((box) => box[6] === floor) &&
+        lane.every((box) => box[6] <= floor || box[3] >= floor + 32),
+      'pier exit',
+    );
+  }
   await withObserverBundle(await bundleWorldHarness(), async (browser) => {
     const server = await browser.worldAssets(files, () => startWorldAssetServer(files));
     const shoot = async (name: keyof typeof SHOTS, withoutLife = false) => {
