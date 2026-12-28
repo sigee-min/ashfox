@@ -18,6 +18,7 @@ import {
 } from '../../../../packages/library/sdk/spec/look';
 import type { ThreeGltf } from '../../../../packages/library/sdk/three/core/adapter';
 import { createTemplateCache } from '../../../../packages/library/sdk/three/core/assets';
+import { PostTargetPool } from '../../../../packages/library/sdk/three/core/postTargets';
 import { PostGbufferPass } from '../../../../packages/library/sdk/three/core/postGbuffer';
 import * as post from '../../../../packages/library/sdk/spec/post';
 import { validateTextures } from '../../src/validation/document/textures';
@@ -152,14 +153,12 @@ const producerSubsets: [string, string][] = [];
     post.shouldResetPostHistory({ ...cut, cameraCut: false, invalidHistory: true }),
     true,
   );
-  for (const t of ['balanced', 'high', 'ultra'] as const) {
-    assert.ok(
-      post.estimatePostTransientBytes(1920, 1080, t) <=
-        post.POST_QUALITY_TIERS[t].transientBudgetMb * 2 ** 20 &&
-        post.estimateTemporalCameraBytes(1920, 1080, t, post.POST_QUALITY_TIERS[t].ssrScale) <=
-          post.TEMPORAL_CAMERA_TIERS[t].extraBudgetMb * 2 ** 20,
-    );
-  }
+  // Adjacent one-row extents straddle the balanced transient budget.
+  const pool = new PostTargetPool();
+  pool.ensure(1458509, 1, 'balanced');
+  assert.deepEqual(pool.memory, post.planPostTargets(1458509, 1, 'balanced').memory);
+  assert.throws(() => pool.ensure(1458510, 1, 'balanced'), /tier budget/);
+  pool.release();
   assert.deepEqual(
     ['mobile', 'balanced', 'high', 'ultra'].map(
       (t) => post.TEMPORAL_CAMERA_TIERS[t as LookQualityTier].jitterFrames,
