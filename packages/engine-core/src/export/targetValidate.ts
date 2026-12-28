@@ -8,7 +8,7 @@ import {
 } from '../model';
 import type { ExportFormatProfile } from '../model/exportFormat';
 import { PBR_MAP_KEYS, type TextureAsset } from '../model/texture';
-import type { ExportAdapterInput } from '../project/exportInput';
+import { readExportAdapterInput, type ExportAdapterInput } from '../project/exportInput';
 import { ownedCopy, publishReadonly, type ReadonlyUint8Array } from '../readonlyBuffer';
 import { effectivelyVisibleSceneNodeIds } from '../sceneVisibility';
 import { createValidationContext } from '../validation/context';
@@ -16,16 +16,18 @@ import type { InvariantFinding } from '../validation/contract';
 import { validatePbrMapRaster } from '../validation/document/textures';
 import { validateProjectDocument } from '../validation/project/validate';
 import {
-  adaptProjectForExport,
-  assertCanonicalExportInput,
+  adapterTextures,
+  javaBlockScene,
+  JAVA_BLOCK_SCENE_TRANSLATION,
   type ExportAdaptedDocument,
 } from './adapter';
+import { bakeMirroredBoneFrames } from './adapter/mirrorBake';
 import { ProjectExportError } from './contract';
 import { validateMinecraftActorProfile } from './targetCheck/actor';
 import { validateAnimationExportCapabilities } from './targetCheck/animation';
 import { validateJavaBlockProfile } from './targetCheck/block';
 import { validateGltfProfile } from './targetCheck/gltf';
-import { exportPresetForProfile, type ExportPreset } from './targetPlan';
+import { exportProfileForAdapter, type ExportPreset } from './targetPlan';
 
 export interface ValidatedExportTarget<TProfileId extends ExportFormatProfile['id']> {
   document: ExportAdaptedDocument;
@@ -106,7 +108,12 @@ const ownDocument = (
 ): ProjectDocument => {
   const { textures, scene, animations, ...rest } = input;
   if (!textures) invalidData(errorMessage, path + '.textures', 'Missing texture records.');
-  assertCanonicalExportInput(input);
+  if (
+    'formatProfile' in input ||
+    'deliveryAdaptation' in input ||
+    Object.values(textures).some((texture) => 'minecraft' in texture)
+  )
+    throw new TypeError('Export requires a canonical project without delivery fields.');
   validatePixelMaps(textures, path, errorMessage);
   const ownedScene = isFullyFrozen(scene) ? scene : structuredClone(scene);
   if (ownedScene !== scene) {
@@ -143,7 +150,24 @@ export const validateExportTarget = <TProfileId extends ExportFormatProfile['id'
     );
   }
   const canonical = ownDocument(input, path, errorMessage);
-  const document = deepFreeze(adaptProjectForExport(canonical, adapter));
+  const preset = readExportAdapterInput(adapter);
+  const profile = exportProfileForAdapter(preset);
+  const actor = profile.id === 'minecraft.bedrock' || profile.id === 'minecraft.java.geckolib5';
+  const mirror = actor ? bakeMirroredBoneFrames(canonical) : null;
+  const source = mirror?.document ?? canonical;
+  const document = deepFreeze<ExportAdaptedDocument>({
+    ...source,
+    formatProfile: profile,
+    textures: adapterTextures(source, profile),
+    ...(profile.id === 'minecraft.java_block'
+      ? {
+          scene: javaBlockScene(source.scene),
+          deliveryAdaptation: { sceneTranslation: JAVA_BLOCK_SCENE_TRANSLATION },
+        }
+      : mirror?.bakedBoneIds.length
+        ? { deliveryAdaptation: { mirroredBoneIds: mirror.bakedBoneIds } }
+        : {}),
+  });
   const canonicalReport = validateProjectDocument(canonical);
   const adapterContext = createValidationContext();
   const visibleNodeIds = effectivelyVisibleSceneNodeIds(document);
@@ -164,7 +188,7 @@ export const validateExportTarget = <TProfileId extends ExportFormatProfile['id'
   ) {
     throw new ProjectExportError(target.errorMessage, findings);
   }
-  validatedTargetPreset.set(document, exportPresetForProfile(document.formatProfile));
+  validatedTargetPreset.set(document, preset.target);
   return {
     canonical,
     validation: {

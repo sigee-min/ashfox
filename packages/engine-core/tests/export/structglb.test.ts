@@ -5,6 +5,7 @@ import {
   buildStructureBakedMesh,
   buildStructureGlbBytes,
   compileStructureUnits,
+  compileProjectBundleResolved,
   decodePngBytesRgba,
   exportStructureGltfResolved,
   parseStructureSource,
@@ -141,9 +142,41 @@ registerTest(
       );
     }
 
-    // Conflicting bucket keys and corrupted contentHash fail closed.
-    const { document } = exportProject();
+    const project = exportProject();
+    const { document } = project;
     const base = Object.values(document.textures)[0]!;
+    const resolveBlob = async () => ({
+      bytes: canonicalTextureBytes(document, base),
+      contentType: 'image/png' as const,
+    });
+    const glb = { target: 'glb', modelPath: 'wolf' } as const;
+    for (const [target, root] of [
+      ['glb', 'gltf'],
+      ['java_block', 'resource-pack'],
+      ['bedrock', 'bedrock-resource-pack-assets'],
+      ['geckolib5', 'src/main/resources'],
+    ] as const) {
+      const adapter = target === 'glb' ? glb : { target, modelPath: 'wolf', namespace: 'demo' };
+      assert.equal(
+        (await compileProjectBundleResolved(project, adapter, { resolveBlob })).rootPath,
+        root,
+      );
+    }
+    await assert.rejects(
+      compileProjectBundleResolved(project, glb, { resolveBlob, actions: { jump: 'absent' } }),
+      /Missing animated action jump/,
+    );
+    const settings = { ...structure.document.settings, textureResolution: { width: 0, height: 1 } };
+    await assert.rejects(
+      exportStructureGltfResolved(
+        { ...structure, document: { ...structure.document, settings } },
+        'keep',
+        testStructureSource('keep'),
+      ),
+      /settings\.textureResolution/,
+    );
+
+    // Conflicting bucket keys and corrupted contentHash fail closed.
     const makeTex = (id: string, bucket: string, background: string): TextureAsset => {
       const asset = {
         ...base,
