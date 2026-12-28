@@ -168,7 +168,7 @@ export const tileDecorations = (
   const groups = new Map<WorldDecoration, { cells: number[]; turns: number[] }>();
   for (let at = 0; at < taken.length; at += 1) {
     const decoration = plan.surfaces[columns.surface[at]!]!.decoration;
-    if (taken[at] || !decoration) continue;
+    if (terrain.heights[at] === plan.field.floor || taken[at] || !decoration) continue;
     const x = minX + (at % tileBlocks);
     const z = minZ + Math.floor(at / tileBlocks);
     const hash = worldBlockHash(x, 0, z, salt);

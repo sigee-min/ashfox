@@ -16,6 +16,7 @@ import {
   WORLD_BLOCK_KINDS,
   WORLD_BLOCK_RULES,
   WORLD_LENS_TABLE,
+  WORLD_VOLUME_TABLE,
   fieldsForBlock,
 } from './schema';
 import type { WorldBlockKind, WorldIntent, WorldNamedBlockKind } from './schema';
@@ -439,6 +440,39 @@ const runRules = (
   }
 };
 
+function resolveVolumes(
+  ctx: ResolveCtx,
+  volumes: NonNullable<ParsedWorldDraft['blocks'][number]['volumes']>,
+  fields: Record<string, unknown>,
+) {
+  return volumes.map(({ name, span, fields: body }) => {
+    const values = resolveFields(ctx, READERS, WORLD_VOLUME_TABLE, 'volume', body, span);
+    const { low, high } = values;
+    if (Array.isArray(low) && Array.isArray(high) && Array.isArray(fields.size)) {
+      const [width, depth] = fields.size;
+      const x = -Math.floor(width / 2),
+        z = -Math.floor(depth / 2);
+      const lift = Number(fields.datum ?? 0) + (Array.isArray(fields.at) ? fields.at[1] : 0);
+      if (
+        low.some((n, i) => n >= high[i]) ||
+        low[0] < x ||
+        high[0] > x + width ||
+        low[2] < z ||
+        high[2] > z + depth ||
+        low[1] + lift < -32768 ||
+        high[1] + lift > 32767
+      )
+        ctx.fail(
+          'world.out-of-range',
+          `Invalid bounds for volume "${name}".`,
+          span,
+          'Increase each axis within the terrain and signed tick range.',
+        );
+    }
+    return { name, span, ...values };
+  });
+}
+
 /** Resolves a parsed world draft and loaded packs into an immutable WorldIntent. */
 export const resolveWorldIntent = (
   draft: ParsedWorldDraft,
@@ -495,6 +529,7 @@ export const resolveWorldIntent = (
     const schema = fieldsForBlock(blk.kind);
     const readers = blk.kind === 'preview' ? PREVIEW_READERS : READERS;
     const fields = resolveFields(ctx, readers, schema, blk.kind, blk.fields, blk.span, blk.name);
+    if (blk.volumes) fields.volumes = resolveVolumes(ctx, blk.volumes, fields);
     const resolved = { name: blk.name, symbol: blockSymbol, ...fields, span: blk.span };
     bySymbol.set(blockSymbol, resolved);
     const { camera } = blk;

@@ -99,6 +99,7 @@ export const planRegionalWorld = (input: RegionalInput): RegionalResult => {
     const laidOut = {
       seed: terrain.seed,
       terrain: terrain.spec,
+      field: terrain.field,
       summary: terrain.summary,
       ...facts,
       surfaces: scaledPlants(facts.surfaces, input.floraDensity),

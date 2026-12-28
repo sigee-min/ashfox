@@ -129,6 +129,11 @@ const PACK_BAD: [string, string, string][] = [
   ['plinth = 2b;', '', 'world.missing-field'],
 ];
 const PLACED_BAD: [string, string, string][] = [
+  [
+    'terrain ground {',
+    'terrain ground { volume shelf { op = union; low = (-1b, -0.5b, 0b); high = (1b, 1b, 2b); period = 1025b; noise = 1b; }',
+    'world.out-of-range',
+  ],
   ['kit.unit', 'kit.nope', 'world.pack-missing-export'],
   ['kit.unit', '[kit.unit]', 'world.invalid-list'],
   ['kit.unit', '[]', 'world.invalid-list'],

@@ -43,6 +43,21 @@
 
 월드마다 지형은 하나입니다. `preset`과 `size`가 필요합니다.
 
+지형 안에 이름을 붙인 `volume` 블록을 추가하면 아치, 돌출된 바위, 공중에 떠 있는 섬을 만들 수 있습니다.
+상자는 `low`를 포함하고 `high`를 제외합니다. X와 Z는 지형 중심에서 잰 정수 블록으로,
+Y는 기준 높이와 수직 오프셋을 더한 지점에서 반 블록 단위로 적습니다. 상자는 지형의 가로와 세로 범위 안에 있어야 합니다.
+최종 Y 양 끝점은 반 블록 단위로 부호 있는 16비트 정수 범위 안에 있어야 합니다.
+
+{{source-code:2}}
+
+프리셋이 기본 지형을 만듭니다. 적은 순서대로 `union`은 상자를 더하고 `subtract`는 상자를 도려내며
+`intersection`은 상자 안쪽만 남깁니다. 상자는 지형의 재질을 물려받습니다. 위를 향한 면마다 흙층이 새로 시작하고
+노출된 아랫면에는 암석을 씁니다. 길은 바닥과 이어진 지면을 따라가므로 아치 아래로 지나갑니다.
+
+상자 범위 안에서 표면을 울퉁불퉁하게 만들려면 `noise`와 `period`를 함께 씁니다.
+진폭은 0~16384블록 사이에서 반 블록 단위로, 주기는 1~1024블록 사이에서 정수로 지정합니다.
+월드 시드와 상자 이름이 노이즈를 결정합니다. 이름을 바꿔도 적용 순서는 그대로입니다.
+
 ### zone
 
 지형에서 건물을 짓는 부분입니다.
@@ -112,7 +127,7 @@ prop과 actor입니다.
 
 그림을 찍을 시점에 이름을 붙입니다. 월드는 바뀌지 않습니다.
 
-{{source-code:2}}
+{{source-code:3}}
 
 - `camera`: `perspective`, `top`, `front`, `back`, `left`, `right` 가운데 하나입니다.
 - `at`, `target`: 카메라가 선 곳과 바라보는 곳입니다.
@@ -165,7 +180,7 @@ Foundation은 집 아래 column의 옆면과, 깎인 자리를 받치는 더 높
 `prop`은 구조물 파일의 이름 있는 design일 수도 있습니다: `export prop maple = trees.maple_autumn;`.
 `prop` 내보내기는 `model` 파일이나 `structure` 파일을 지정하고, `populate`가 놓습니다.
 
-{{source-code:3}}
+{{source-code:4}}
 
 파일은 통째로 배치됩니다. 키트의 조각마다 파일을 따로 두세요.
 structure 파일은 `y = 0` 아래까지 내려갈 수 있습니다. [배](#boats)와 [잔교](#piers)를 보세요.
@@ -175,7 +190,7 @@ structure 파일은 `y = 0` 아래까지 내려갈 수 있습니다. [배](#boat
 이 팩에는 지형 하나, surface 둘, 동물 하나, 하늘 하나, 소리 하나가 있습니다.
 std의 prop 둘은 그대로 다시 내보냅니다. `assets/module/shore.ashfox`로 저장하세요.
 
-{{source-code:4}}
+{{source-code:5}}
 
 월드는 파일 경로로 팩을 가져옵니다: `import "../module/shore.ashfox" as shore;`.
 그러면 `terrain ground { preset = shore.cove; size = (256m, 256m); }`가 이 팩의 지형을 씁니다.
@@ -212,15 +227,15 @@ look은 `preset`에서 시작해 해, 안개, 구름, 날씨를 바꿉니다.
 
 structure는 파일 하나입니다. 이 집을 `assets/structures/house.ashfox`로 저장하세요.
 
-{{source-code:5}}
+{{source-code:6}}
 
 팩이 이 집을 내보냅니다. `assets/module/kit.ashfox`입니다.
 
-{{source-code:6}}
+{{source-code:7}}
 
 `hamlet`에 집 여섯 채를 지으려면 팩을 가져오고, zone에 보행로를 주고, `place` 블록을 더합니다.
 
-{{source-code:7}}
+{{source-code:8}}
 
 ## 배가 있는 물가
 
@@ -228,17 +243,17 @@ structure는 파일 하나입니다. 이 집을 `assets/structures/house.ashfox`
 
 `assets/worlds/landing.ashfox`는 월드입니다.
 
-{{source-code:8}}
+{{source-code:9}}
 
 `assets/module/boats.ashfox`는 자체 지형을 가진 팩입니다.
 
-{{source-code:9}}
+{{source-code:10}}
 
 `assets/structures/raft.ashfox`는 물에 뜹니다. `assets/structures/pier.ashfox`는 물가에서 뻗어 나갑니다.
 
-{{source-code:10}}
-
 {{source-code:11}}
+
+{{source-code:12}}
 
 돌 부두 옆에 잔교 하나와 뗏목 세 척이 보이고, 풀밭에 꽃이 핍니다.
 
@@ -252,11 +267,11 @@ plaza에는 평평한 마른 땅이 필요합니다. `at`은 원하는 가운데
 
 `plaza east`를 `at = (26b, 30b); tolerance = 3b;`로 바꿔 물속에 두면 이렇게 실패합니다.
 
-{{source-code:12}}
+{{source-code:13}}
 
 ### 배
 
-{{source-code:13}}
+{{source-code:14}}
 
 - 소스의 y = 0이 수면입니다. 그 아래가 흘수이며, 선체 밑의 물은 그만큼 깊어야 합니다.
 - 돌출부를 포함한 선체 전체가 높이가 같은 물 위에 놓이고, 둘레에 빈 칸이 하나 있습니다.
@@ -269,7 +284,7 @@ plaza에는 평평한 마른 땅이 필요합니다. `at`은 원하는 가운데
 
 ### 잔교
 
-{{source-code:14}}
+{{source-code:15}}
 
 물가에 놓는 prop이 y = 0보다 한 블록 이상 아래까지 내려가면 물 위로 뻗어 나갑니다.
 
@@ -283,7 +298,7 @@ plaza에는 평평한 마른 땅이 필요합니다. `at`은 원하는 가운데
 
 ### decoration
 
-{{source-code:15}}
+{{source-code:16}}
 
 surface는 작은 prop 하나를 함께 둘 수 있습니다. 그 surface의 마른 빈 땅에 자라며,
 포장, 집 밑, 다른 것이 선 자리에는 놓이지 않습니다. `density`는 그런 칸 가운데의 비율입니다.
@@ -296,14 +311,14 @@ prop은 모델 파일이어야 하고, 수관 없이 한 칸에 들어가야 합
 `fantasy_harbor`는 지형, path, 작은 prop, 마을 사람을 std에서 가져오고,
 건물, 배, 잔교는 자기 팩에서 가져옵니다.
 
-{{source-code:16}}
+{{source-code:17}}
 
 ### 자체 팩을 가진 염전
 
 `beacon_cove`는 만에서 소금물을 퍼 올려 길가의 염전에서 말립니다.
 이 월드는 자기 팩 하나만 가져옵니다. std는 언어의 일부가 아니라 팩 모음입니다.
 
-{{source-code:17}}
+{{source-code:18}}
 
 ## 계획이 실패할 때
 

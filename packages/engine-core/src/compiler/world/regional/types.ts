@@ -2,6 +2,7 @@
  * Records of the regional plan (#3719): input, macro plan, failure and region tiles.
  * Positions are integer blocks in X and Z and half-block ticks in Y, from the terrain centre.
  */
+import type { Run, TerrainField } from './volume';
 import type { AshfoxSettings } from '../../../settings';
 import type { CompiledModel } from '../../../model/compiled';
 import type { SourceSpan } from '../../../project/source/contract';
@@ -254,6 +255,7 @@ export interface TileContent {
 }
 
 export interface RegionalPlan {
+  readonly field: TerrainField;
   readonly seed: number;
   readonly terrain: RegionTerrainSpec;
   readonly summary: CatchmentSummary;
@@ -303,6 +305,7 @@ export type RegionalResult =
   | { readonly ok: false; readonly error: RegionalError };
 
 export interface RegionalTile {
+  readonly solids: readonly (readonly Run[])[];
   readonly tile: SignedTile;
   readonly terrain: RegionGround;
   /** Terrain heights with the ground and the building contacts of the plan. */

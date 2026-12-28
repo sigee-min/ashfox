@@ -252,6 +252,28 @@ const WORLD_FIELD_TABLE = deepFreeze({
   },
 } as const satisfies WorldSchema);
 
+// At period p, trilinear integer weights sum to (2p)(4p)(2p).
+// With 16-bit corners, 16 * 1024 ** 3 * 65536 = 2 ** 50, exact in a Number.
+export const WORLD_VOLUME_TABLE = deepFreeze({
+  op: enumField(['union', 'intersection', 'subtract'], 'Apply in written order.', true),
+  low: field(
+    { valueKind: 'coord3', units: ['block'], required: true },
+    'Inclusive lower corner in terrain blocks.',
+  ),
+  high: field(
+    { valueKind: 'coord3', units: ['block'], required: true },
+    'Exclusive upper corner in terrain blocks.',
+  ),
+  noise: field(
+    { valueKind: 'height', units: ['block'], min: 0, max: 16384, needs: ['period'] },
+    'Amplitude of signed three-dimensional noise in blocks.',
+  ),
+  period: field(
+    { valueKind: 'dist', units: ['block'], min: 1, max: 1024, needs: ['noise'] },
+    'Noise lattice spacing in whole blocks.',
+  ),
+});
+
 /** The lens block of a preview; its values are checked like every `camera` block. */
 export const WORLD_LENS_TABLE: Readonly<Record<string, WorldFieldSpec>> = deepFreeze({
   preset: { valueKind: 'ref', help: 'A camera preset by its name, such as natural_eye.' },
@@ -297,21 +319,23 @@ type IsRequired<F> = F extends { readonly required: true }
     ? true
     : false;
 
-export type WorldBlockFields<K extends WorldBlockKind> = {
-  readonly [
-    P in keyof Table[K] as IsRequired<Table[K][P]> extends true ? P : never
-  ]: FieldValueType<Table[K][P]>;
+type Fields<T> = {
+  readonly [P in keyof T as IsRequired<T[P]> extends true ? P : never]: FieldValueType<T[P]>;
 } & {
-  readonly [
-    P in keyof Table[K] as IsRequired<Table[K][P]> extends true ? never : P
-  ]?: FieldValueType<Table[K][P]>;
+  readonly [P in keyof T as IsRequired<T[P]> extends true ? never : P]?: FieldValueType<T[P]>;
+};
+
+export type WorldBlockFields<K extends WorldBlockKind> = Fields<Table[K]>;
+type TerrainVolume = Fields<typeof WORLD_VOLUME_TABLE> & {
+  readonly name: string;
+  readonly span: SourceSpan;
 };
 
 export type WorldBlockIntent<K extends WorldNamedBlockKind> = WorldBlockFields<K> & {
   readonly name: string;
   readonly symbol: string;
   readonly span: SourceSpan;
-};
+} & (K extends 'terrain' ? { readonly volumes?: readonly TerrainVolume[] } : {});
 
 export type WorldIntent = WorldBlockFields<'world'> & {
   /** Named views for capture. They are no part of the plan; see `worldGeometrySource`. */
