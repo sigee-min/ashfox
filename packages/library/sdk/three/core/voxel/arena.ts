@@ -324,10 +324,6 @@ class VoxelArena implements VoxelPageSink {
   private readonly visibility: number[] = [];
   private bytes: Uint8Array = new Uint8Array(0);
   private disposed = false;
-  private lost = false;
-  private readonly invalidate = () => {
-    this.lost = true;
-  };
   private initial = true;
   uploaded = 0;
   private previousUpload = 0;
@@ -343,7 +339,6 @@ class VoxelArena implements VoxelPageSink {
     private readonly capacity: number,
   ) {
     this.gl = mount.renderer.getContext() as WebGL2RenderingContext;
-    mount.renderer.domElement.addEventListener('webglcontextlost', this.invalidate);
   }
   support(placement: bigint, prop: number) {
     this.anchors.push(this.mount.anchor(placement, prop));
@@ -384,7 +379,7 @@ class VoxelArena implements VoxelPageSink {
     at: VoxelPoint,
     empty: boolean,
   ) {
-    if (this.disposed || this.lost || this.gl.isContextLost()) return false;
+    if (this.disposed || this.gl.isContextLost()) return false;
     const draw = this.draws[tile] ?? {
       at,
       terrain: true,
@@ -505,7 +500,6 @@ class VoxelArena implements VoxelPageSink {
     this.visibility[id] = visible ? 1 : -1;
   }
   current() {
-    if (this.disposed || this.lost || !this.mount.current()) return false;
     return !this.disposed && this.mount.current() && !this.gl.isContextLost();
   }
   ready() {
@@ -523,7 +517,7 @@ class VoxelArena implements VoxelPageSink {
     return true;
   }
   private readonly collect = () => {
-    if (this.disposed || this.lost) return;
+    if (this.disposed) return;
     for (const slot of this.retired)
       if (slot.live.free(this.gl)) {
         this.retired.delete(slot);
@@ -577,8 +571,8 @@ class VoxelArena implements VoxelPageSink {
     this.visibility.fill(0);
   }
   dispose() {
+    if (this.disposed) return;
     this.disposed = true;
-    this.mount.renderer.domElement.removeEventListener('webglcontextlost', this.invalidate);
     this.cancel();
     for (const slot of this.slots) slot?.dispose(this.gl);
     for (const slot of this.retired) slot.dispose(this.gl);
