@@ -127,6 +127,7 @@ interface VoxelAbi extends VoxelRecordAbi {
   ): number;
   visit(index: number): number;
   save(index: number): number;
+  model_page(tile: number): number;
 }
 
 interface VoxelCell {

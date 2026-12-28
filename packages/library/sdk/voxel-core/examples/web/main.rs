@@ -527,6 +527,21 @@ pub extern "C" fn occupant(x: f64, y: f64, z: f64, a: f64, b: f64, c: f64) {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn model_page(tile: usize) -> i32 {
+    run(|s| {
+        let w = s.world()?;
+        if tile >= w.tile_count() {
+            return Err(Error::Unavailable);
+        }
+        let Some(ids) = w.model_page(tile) else { return Ok(0) };
+        let address = ids.as_ptr() as usize;
+        let key = w.tile(tile).ok_or(Error::Unavailable)?.key;
+        s.output[10..13].copy_from_slice(&key.map(f64::from));
+        Ok(address)
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn resolve(block_id: u16, facing: u8, state: u8) -> i32 {
     run(|s| {
         Ok(s.world()?.resolve(

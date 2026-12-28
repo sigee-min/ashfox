@@ -72,6 +72,7 @@ function instantiate(bytes, arena) {
     begin: 0,
     occupant: 6,
     resolve: 3,
+    model_page: 1,
     change: 7,
     apply: 2,
     known: 11,

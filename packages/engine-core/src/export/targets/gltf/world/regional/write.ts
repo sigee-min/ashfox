@@ -59,7 +59,7 @@ export type RegionalModel = { readonly volumes?: Parameters<typeof spatialVolume
     | { readonly structure: StructureArchetype }
     /** A model with its own images: `exterior.glb` and the files beside it. */
     | {
-        readonly blockId?: string;
+        readonly block?: { id: string; state: number };
         readonly physics?: ReturnType<typeof spatialModel>;
         readonly actions?: WorldModelBinding['actions'];
         readonly targets?: readonly RegionalTarget[];
@@ -300,14 +300,16 @@ const propKinds = async (
   }
   const added = new Map<string, Kind>();
   const digests = new Map<string, string>();
+  const definitions = new Map<string, { id: string; state: number }>();
   for (const file of [...new Set([...files.keys(), ...(write.placeable ?? [])])].sort(
     compareText,
   )) {
     const { source = file, collision } = files.get(file) ?? {};
     const whole = await modelOf(write.propOf, models, source);
     if ('structure' in whole) throw new Error(`A structure cannot stand in another: ${file}`);
+    if (!whole.block) throw new Error('Missing block definition for ' + source);
+    definitions.set(source, whole.block);
     const model = {
-      blockId: whole.blockId,
       physics:
         collision && whole.physics
           ? {
@@ -323,10 +325,10 @@ const propKinds = async (
       targets: whole.targets,
       files: whole.files.filter(({ role }) => role === 'exterior.glb'),
     };
-    const digest = singleFileDigest(model)!;
+    const digest = whole.block.id;
     digests.set(file, digest);
     if (!stored.has(digest) && !added.has(digest)) {
-      added.set(digest, { id: file, model, pivot: [0, 0] });
+      added.set(digest, { id: whole.block.id, model, pivot: [0, 0] });
     }
   }
   const kinds: Kind[] = [];
@@ -334,7 +336,7 @@ const propKinds = async (
     stored.set(digest, planned.length + kinds.push(kind) - 1);
   }
   const numberOf = (prop: Prop): number => stored.get(digests.get(key(prop))!)!;
-  return { kinds, numberOf };
+  return { kinds, numberOf, definitions };
 };
 
 /**
@@ -411,6 +413,7 @@ async function* modelFiles(
   id: string,
   layers: readonly number[],
   order: readonly number[],
+  definitions: ReadonlyMap<string, { id: string; state: number }>,
 ): AsyncGenerator<RegionalOutput, Pick<RegionalArchetype, 'files' | 'voxels'>> {
   if ('structure' in model && !body) throw new Error('Missing spatial grid');
 
@@ -427,7 +430,7 @@ async function* modelFiles(
   if (trim && 'structure' in model) {
     const packed = packVoxels(
       'archetypes/' + at + '_bricks',
-      voxelStructure(id, model.structure, layers, order, trim),
+      voxelStructure(id, model.structure, layers, order, trim, definitions),
     );
     for (const file of packed.files) yield { kind: 'file', ...file };
     return { files: assets, voxels: packed.voxels };
@@ -536,7 +539,18 @@ async function* writeArchetypes(
       id,
       pivot,
       bounds: { min: [min[0] - x, min[1], min[2] - z], max: [max[0] - x, max[1], max[2] - z] },
-      ...(yield* modelFiles(write, at, model, body, files, trim, id, layers, propOrder)),
+      ...(yield* modelFiles(
+        write,
+        at,
+        model,
+        body,
+        files,
+        trim,
+        id,
+        layers,
+        propOrder,
+        props.definitions,
+      )),
       fragments,
       leaves,
       targets: targets?.length ? targets : undefined,

@@ -7,6 +7,15 @@ const voxelVector = (v: readonly number[]) => v.length === 3 && v.every((n) => (
 const voxelIndex = (n: number, count: number) => Number.isInteger(n) && n >= 0 && n < count;
 
 function checkVoxelTables(d: RegionalVoxelDirectory, layers: number) {
+  if (d.blocks !== undefined)
+    checkVoxel(
+      d.size &&
+        Array.isArray(d.blocks) &&
+        d.blocks.length > 0 &&
+        d.blocks.length <= 65535 &&
+        d.blocks.every((name) => typeof name === 'string' && name.length) &&
+        new Set(d.blocks).size === d.blocks.length,
+    );
   for (const { block, layer, tint } of d.materials) {
     checkVoxel(typeof block === 'string' && block.length);
     checkVoxel(

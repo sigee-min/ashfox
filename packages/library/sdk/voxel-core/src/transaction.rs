@@ -549,6 +549,18 @@ impl<'a> World<'a> {
         let p = &self.live[tile];
         Some((&p.brick, &p.quads, &p.ends))
     }
+    /// Read the committed page only if its palette can contain custom models.
+    /// Physical ids are valid for this catalogue and revision only.
+    pub fn model_page(&self, tile: usize) -> Option<&[u16]> {
+        if !self.tile(tile)?.draw {
+            return None;
+        }
+        let page = &self.live[tile];
+        page.mapping
+            .iter()
+            .any(|&(id, shape)| id != 0 && shape == 0)
+            .then_some(&page.ids)
+    }
     pub fn light_page(&self, tile: usize) -> Option<&[u8]> {
         self.tiles.get(tile)?.base?;
         Some(&self.live[tile].light)

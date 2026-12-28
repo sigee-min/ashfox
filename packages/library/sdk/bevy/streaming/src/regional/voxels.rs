@@ -139,6 +139,13 @@ impl Directory {
         if self.uv != [[1., 0., 0., 1., 0., 0.], [0., 1., -1., 0., 0., 0.]] {
             return Err(Error::Palette);
         }
+        if self.blocks.len() > u16::MAX as usize
+            || (self.size.is_none() && !self.blocks.is_empty())
+            || self.blocks.iter().any(String::is_empty)
+            || self.blocks.iter().collect::<BTreeSet<_>>().len() != self.blocks.len()
+        {
+            return Err(Error::Palette);
+        }
         for m in &self.materials {
             if m.block.is_empty() || (self.size.is_none() && m.albedo.is_none()) {
                 return Err(Error::Palette);

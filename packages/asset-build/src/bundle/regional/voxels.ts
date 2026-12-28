@@ -1,4 +1,6 @@
 import { parseGlbContainer } from '@ashfox/engine-core/exports/atlas';
+import { readGameAssetsManifest } from '../../../../library/sdk/spec/gameManifest';
+import type { ModelBlock } from '../../../../library/sdk/spec/gameNested';
 import { createHash } from 'node:crypto';
 import type {
   RegionalHeader,
@@ -75,6 +77,21 @@ export function voxelInputOf(
   return { directory, data };
 }
 export function voxelGate(header: RegionalHeader, read: (path: string) => Uint8Array) {
+  const masks = new Map<string, number>();
+  const manifests = header.archetypes
+    .flatMap((a) => a.files)
+    .filter((f) => f.role === 'game-assets/manifest.json');
+  if (manifests.length)
+    verified('block definitions', () => {
+      check(manifests.length === 1 && manifests[0]!.path === manifests[0]!.role);
+      const pack = readGameAssetsManifest(
+        JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(read(manifests[0]!.path))),
+      );
+      for (const asset of pack.assets) {
+        const { block } = asset as { block?: ModelBlock };
+        if (block) masks.set(asset.id, block.mask);
+      }
+    });
   const origins = new Map<string, number>();
   const ids = new Set<bigint>();
   for (const model of header.archetypes) {
@@ -84,6 +101,7 @@ export function voxelGate(header: RegionalHeader, read: (path: string) => Uint8A
       const fragments = [...model.fragments!.exterior, ...model.fragments!.interior];
       const {
         directory: d,
+        palettes,
         trim,
         finish,
       } = readVoxelRecords(
@@ -96,6 +114,12 @@ export function voxelGate(header: RegionalHeader, read: (path: string) => Uint8A
           d.anchors.length === model.interior?.props.length &&
           Number.isInteger(d.originY),
       );
+      for (const { refs } of palettes.values())
+        for (let i = 0; i < refs.length; i += 3) {
+          if (refs[i + 2] !== 0xffffffff) continue;
+          const mask = masks.get(d.blocks![refs[i]!]!);
+          check(mask && mask & (1 << (refs[i + 1]! >> 2)));
+        }
       d.anchors.forEach((a, i) => check(a.prop === i && vector(a.cell) && a.loss === 'detach'));
       for (const { id, file } of fragments) {
         const table = trim.get(id);

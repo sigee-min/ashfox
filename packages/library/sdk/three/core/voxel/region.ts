@@ -78,7 +78,7 @@ function voxelCatalog(
   section: VoxelSection,
   faces: VoxelFace[],
   blocks: VoxelBlockRow[],
-  links: Map<string,VoxelPaletteLink[]>,
+  links: Map<string, VoxelPaletteLink[]>,
   mapping: Map<number, Uint16Array>,
 ) {
   const d = section.directory;
@@ -105,8 +105,8 @@ function voxelCatalog(
       if (refs[i * 3 + 2] === 0xffffffff) {
         const name = d.blocks![refs[i * 3]!]!;
         const entries = links.get(name) ?? [];
-        entries.push({ids,slot:i,bits:refs[i * 3 + 1]!});
-        links.set(name,entries);
+        entries.push({ ids, slot: i, bits: refs[i * 3 + 1]! });
+        links.set(name, entries);
         continue;
       }
       const collision = d.collisions[refs[i * 3]!]!;
@@ -181,18 +181,19 @@ function voxelTileBytes(brick: VoxelBrick, ids: Uint16Array) {
 function linkVoxelBlocks(
   runtime: VoxelRuntime,
   rows: VoxelBlockRow[],
-  links: Map<string,VoxelPaletteLink[]>,
+  links: Map<string, VoxelPaletteLink[]>,
   models: NonNullable<VoxelGeneration['blocks']>,
 ) {
   const blocks: (
     | VoxelBlockRow
     | ((typeof models)[number] & {
+        bits: number;
         material: string;
         layer: number;
         emission: number;
       })
   )[] = rows;
-  for (const m of models) blocks.push({ ...m, material: m.name, layer: 0, emission: 0 });
+  for (const m of models) blocks.push({ ...m, bits: 0, material: m.name, layer: 0, emission: 0 });
   blocks.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   const linked: typeof blocks = [];
   for (const [i, b] of blocks.entries()) {
@@ -212,10 +213,10 @@ function linkVoxelBlocks(
         b.block.boxes,
       );
       const variants = new Uint16Array(64);
-      for (let bits=0;bits<64;bits++)
-        if (b.block.mask & (1 << (bits >> 2))) variants[bits] = linked.push(b);
+      for (let bits = 0; bits < 64; bits++)
+        if (b.block.mask & (1 << (bits >> 2))) variants[bits] = linked.push({ ...b, bits });
       checkVoxel(linked.length === end);
-      for (const {ids,slot,bits} of links.get(b.name) ?? []) {
+      for (const { ids, slot, bits } of links.get(b.name) ?? []) {
         checkVoxel(variants[bits]);
         ids[slot] = variants[bits]!;
       }
@@ -620,7 +621,7 @@ async function openVoxelRegion(
     rows: VoxelBlockRow[] = [],
     bricks: VoxelBrick[] = [];
   const mapping = new Map<number, Uint16Array>();
-  const links = new Map<string,VoxelPaletteLink[]>();
+  const links = new Map<string, VoxelPaletteLink[]>();
   const arena = new VoxelArena(mount, faces);
   let owned: VoxelRuntime | VoxelArena = arena;
   try {

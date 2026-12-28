@@ -218,7 +218,7 @@ const prepareWorld = async (
       if (blocks.has(id) && blocks.get(id)!.product !== product)
         throw new Error('Ambiguous block ' + id);
       blocks.set(id, { product, bytes: model.files.find((f) => f.role === 'exterior.glb')!.bytes });
-      return { ...model, blockId: id };
+      return { ...model, block: { id, state: product.model.states?.initial ?? 0 } };
     },
     placeable: world.placeable(),
     blockFiles: () => regionalBlocks(world, blocks),
