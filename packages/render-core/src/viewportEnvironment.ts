@@ -24,9 +24,11 @@ import {
   studioSkyKeys,
   type AshfoxAerialUniforms,
 } from '../../../packages/library/sdk/three/core/worldAtmo';
-import { atmosphereFromLook } from '../../../packages/library/sdk/spec/lookAtmosphere';
+import {
+  atmosphereFromLook,
+  deriveTimeStages,
+} from '../../../packages/library/sdk/spec/lookAtmosphere';
 import { readResolvedLook } from '../../../packages/library/sdk/spec/lookWire';
-import { deriveTimeStages } from '../../engine-core/src/compiler/world/atmoLook';
 import { isThreeStandardMaterial } from './threeGuards';
 
 /** GLTFLoader exposes document extras on the GLTF result, separately from node extras. */

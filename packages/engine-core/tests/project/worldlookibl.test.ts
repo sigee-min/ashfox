@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { GOLDEN, NIGHT, NOON, baseAtmosphere, testCamera } from '../support/worldatmo';
 import { repoSource } from '../support/look';
 import { resolveLook } from '../../src/compiler/look/resolve';
-import { deriveTimeStages } from '../../src/compiler/world/atmoLook';
-import { atmosphereFromLook } from '../../../../packages/library/sdk/spec/lookAtmosphere';
+import {
+  atmosphereFromLook,
+  deriveTimeStages,
+} from '../../../../packages/library/sdk/spec/lookAtmosphere';
 import {
   computeWorldStageParams,
   resolveWorldAtmoStage,

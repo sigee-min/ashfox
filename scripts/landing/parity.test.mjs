@@ -21,6 +21,11 @@ try {
     metafile: true,
     loader: SDK_TEXT_LOADERS,
   });
+  for (const { inputs } of Object.values(viewer.metafile.outputs)) {
+    for (const [file, { bytesInOutput }] of Object.entries(inputs)) {
+      if (bytesInOutput) assert.doesNotMatch(file, /^packages\/engine-core\//u);
+    }
+  }
   for (const [file, input] of Object.entries(viewer.metafile.inputs)) {
     if (!file.startsWith('scripts/landing/')) continue;
     for (const { original } of input.imports) {

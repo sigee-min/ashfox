@@ -1,6 +1,6 @@
 import { libraryPackages, sourceReader } from '@ashfox/engine-core/exports/nonWorld';
 import { loadLibraryCatalog, type Snapshot } from '@ashfox/asset-build';
-import { createStudioPresets } from '@ashfox/render-core';
+import { createStudioPresets } from '@ashfox/render-core/build';
 import { capabilityPath } from '../../../../packages/engine-core/src/project/stdlib/defaults';
 import { createCameraResolver } from '../../../../packages/engine-core/src/compiler/camera/views';
 import { createPresetLookResolver } from '../../../../packages/engine-core/src/compiler/look/resolve';
