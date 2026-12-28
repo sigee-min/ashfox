@@ -209,7 +209,7 @@ export const bankSchemas = Object.freeze({
   }),
   instrument: block('instrument', 'Physical parameters of a resonating delay line.', {
     damping: need(num('ratio', 0, 1), 'Loop loss.'),
-    stiffness: need(num('ratio', 0, 1), 'Dispersion strength.'),
+    stiffness: may(num('ratio', 0, 1), 'Dispersion strength, required for burst and friction.'),
     brightness: need(num('ratio', 0, 1), 'High frequency transmission.'),
     burstMs: may(num('millisecond', 0.25, 100), 'Length of the initial noise excitation.'),
     coupling: may(num('ratio', 0.001, 1), 'Cross-feed between two struck modes.'),

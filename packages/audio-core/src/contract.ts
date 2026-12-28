@@ -114,7 +114,7 @@ export interface BankData {
   };
   readonly instrument: {
     readonly damping: number;
-    readonly stiffness: number;
+    readonly stiffness?: number;
     readonly brightness: number;
     readonly burstMs?: number;
     readonly coupling?: number;

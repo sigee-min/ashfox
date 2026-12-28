@@ -82,6 +82,7 @@ const inspectPack = (bundle: Awaited<ReturnType<typeof compileNodeBundle>>) => {
   }
   assert.ok(soundscape.presets.wind_open?.layers.some(({ sound }) => sound === OVERRIDE_ID));
   assert.ok(!sounds.has('ambience/wind/deep_gust'));
+  assert.ok(sounds.has('ambience/gusts/canopy_howl'));
   const voice = sounds.get(OVERRIDE_ID);
   assert.ok(voice);
   const ir = sounds.get('ambience/reverb/workshop');
@@ -139,7 +140,9 @@ const run = async (): Promise<void> => {
     write(SPRITE_PATH, fs.readFileSync(path.join(repo, 'docs/showcase', SPRITE_PATH), 'utf8'));
     const presets = fs.readFileSync(path.join(repo, 'packages', PRESET_PATH), 'utf8');
     write(PRESET_PATH, presets.replace(' as wind;', ' as gusts;').replaceAll('wind.', 'gusts.'));
-    const wind = fs.readFileSync(path.join(repo, 'packages', WIND_PATH), 'utf8');
+    const wind = fs
+      .readFileSync(path.join(repo, 'packages', WIND_PATH), 'utf8')
+      .replace('model = pipe;', 'model = pipe; bow_pressure = 0.8;');
     write(WIND_PATH, wind.replace('gust_peak = 420hz;', 'gust_peak = 650hz;'));
     const bank = 'assets/module/studio/studio.ashfox';
     const custom = fs

@@ -87,8 +87,7 @@ const writeLoop = (loop: DelayLoop, value: number): void => {
   loop.writeIdx = (loop.writeIdx + 1) & BUF_MASK;
 };
 
-type Resonator = WaveguideSource &
-  Pick<WaveguideSource['model'], 'damping' | 'brightness' | 'stiffness'>;
+type Resonator = WaveguideSource['model'] & Pick<WaveguideSource, 'pitch'>;
 
 const createPluckSampler = (
   source: Resonator,
@@ -97,13 +96,14 @@ const createPluckSampler = (
   pitchShift: number,
   exRand: () => number,
 ): ((i: number, outLR: Float64Array) => void) => {
-  const { damping, brightness, stiffness } = source;
+  const { damping, brightness } = source;
+  const stiffness = source.stiffness!;
   const loop = createLoop();
   const apCoeff = stiffness * 0.52;
   const lpAlpha = 0.18 + 0.72 * brightness;
   const fbGain = 0.9965 - damping * 0.032;
   const loopDelay = tunedDelay({ allpass: apCoeff, lowpass: lpAlpha }, rate);
-  const burstFrames = Math.max(12, Math.round((rate * source.model.burstMs!) / 1000));
+  const burstFrames = Math.max(12, Math.round((rate * source.burstMs!) / 1000));
   const invLen = 1 / Math.max(1, length - 1);
   let excLp = 0;
 
@@ -137,8 +137,9 @@ const createCoupledSampler = (
   pitchShift: number,
   exRand: () => number,
 ): ((i: number, outLR: Float64Array) => void) => {
-  const { damping, brightness, stiffness } = source;
-  const coupling = source.model.coupling!;
+  const { damping, brightness } = source;
+  const stiffness = source.stiffness!;
+  const coupling = source.coupling!;
   const norm = 1 / Math.hypot(1, coupling);
   const loopA = createLoop();
   const loopB = createLoop();
@@ -148,7 +149,7 @@ const createCoupledSampler = (
   const fbGain = 0.997 - damping * 0.028;
   const loopDelayA = tunedDelay({ allpass: apA, lowpass: lpAlpha }, rate);
   const loopDelayB = tunedDelay({ allpass: apB, lowpass: lpAlpha }, rate);
-  const burstFrames = Math.max(8, Math.round((rate * source.model.burstMs!) / 1000));
+  const burstFrames = Math.max(8, Math.round((rate * source.burstMs!) / 1000));
   const invLen = 1 / Math.max(1, length - 1);
 
   return (i: number, outLR: Float64Array): void => {
@@ -179,9 +180,10 @@ const createFrictionSampler = (
   pitchShift: number,
   exRand: () => number,
 ): ((i: number, outLR: Float64Array) => void) => {
-  const { damping, brightness, stiffness } = source;
+  const { damping, brightness } = source;
+  const stiffness = source.stiffness!;
   const loop = createLoop();
-  const bowPressure = clamp(source.bowPressure ?? source.model.pressure!, 0.05, 1);
+  const bowPressure = clamp(source.pressure!, 0.05, 1);
   const woodBody = createSvf('bandpass', rate);
   const woodMid = createSvf('bandpass', rate);
   const fbGain = 0.96 - damping * 0.1;
@@ -204,8 +206,7 @@ const createFrictionSampler = (
     const waveOut = readFractional(loop.buf, loop.writeIdx, delay);
     const dv = vBow - waveOut;
     const mu = 0.25 + 0.7 * Math.exp(-Math.abs(dv) / (0.14 + 0.18 * (1 - bowPressure)));
-    const friction =
-      Math.tanh(dv * (5 + 6 * bowPressure)) * mu * bowPressure * source.model.friction!;
+    const friction = Math.tanh(dv * (5 + 6 * bowPressure)) * mu * bowPressure * source.friction!;
     const disp = stepDispersion(loop, waveOut, apCoeff);
     loop.lp += lpAlpha * (disp - loop.lp);
     const next = stepDcBlock(loop, Math.tanh(loop.lp * fbGain + friction));
@@ -227,7 +228,7 @@ const createJetSampler = (
 ): ((i: number, outLR: Float64Array) => void) => {
   const { damping, brightness } = source;
   const loop = createLoop();
-  const bowPressure = clamp(source.bowPressure ?? source.model.pressure!, 0.1, 1);
+  const bowPressure = clamp(source.pressure!, 0.1, 1);
   const jetLoop = createLoop();
   const breathBp = createSvf('bandpass', rate);
   const lpAlpha = 0.22 + 0.68 * brightness;
@@ -236,7 +237,7 @@ const createJetSampler = (
   const jetBias = bowPressure * 0.42;
   const jetGain =
     0.34 * 0.85 * (2.4 * (1 - Math.tanh(2.4 * jetBias) ** 2) - 0.36 * jetBias * jetBias);
-  const jetFrames = (hz: number): number => Math.max(2, (rate / (2 * hz)) * source.model.jetDelay!);
+  const jetFrames = (hz: number): number => Math.max(2, (rate / (2 * hz)) * source.jetDelay!);
   const loopDelay = tunedDelay({ lowpass: lpAlpha }, rate, true, (w) => {
     const jw = w * jetFrames((w * rate) / (2 * Math.PI));
     return Math.atan2(-jetGain * Math.sin(jw), fbGain + jetGain * Math.cos(jw));
@@ -277,7 +278,8 @@ export const createWaveguide = (
   pitchShift: number,
   exRand: () => number,
 ): ((i: number, outLR: Float64Array) => void) => {
-  const { coupling, friction, jetDelay } = source.model;
+  const { model, bowPressure = model.pressure, ...voice } = source;
+  const { coupling, friction, jetDelay } = model;
   const sampler = coupling
     ? createCoupledSampler
     : friction
@@ -285,5 +287,5 @@ export const createWaveguide = (
       : jetDelay
         ? createJetSampler
         : createPluckSampler;
-  return sampler({ ...source.model, ...source }, rate, length, pitchShift, exRand);
+  return sampler({ ...model, ...voice, pressure: bowPressure }, rate, length, pitchShift, exRand);
 };
