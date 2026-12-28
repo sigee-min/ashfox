@@ -1,3 +1,4 @@
+import { brickField,cellIndices,readCell,writeCell } from '../bricks';
 /**
  * Neutral load rules of a structure that declares rooms: every block reaches the ground through
  * bearing or attachment faces within the reach of its material, stairs keep their headroom, no
@@ -105,28 +106,28 @@ const unsupported = (
   catalog: Pick<StructureCatalog, 'supportReach'>,
 ): StructureFault | undefined => {
   const [w, h, d] = grid.size;
-  const cost = new Map<number, number>();
-  const queues: IntVec3[][] = [[]];
+  const cost = brickField(grid.size,-1);
+  const queues: number[][] = [[]];
   const reach = grid.states.map((state, i) => (i ? catalog.supportReach(state) : 0));
   const visit = (x: number, y: number, z: number, spent: number): void => {
     const value = voxelAt(grid, x, y, z);
     if (value <= 0 || spent > reach[value]!) return;
     const key = (y * d + z) * w + x;
-    if ((cost.get(key) ?? Infinity) <= spent) return;
-    cost.set(key, spent);
-    (queues[spent] ??= []).push([x, y, z]);
+    const old=readCell(cost,key); if(old>=0&&old<=spent)return;
+    writeCell(cost,key,spent);
+    (queues[spent] ??= []).push(key);
   };
   const floor = Math.min(h, Math.max(0, -(grid.originY ?? 0)) + 1) * d * w;
-  for (let key = 0; key < floor; key += 1) visit(...cellOf(grid.size, key), 0);
+  for(const key of cellIndices(grid.voxels,1)){ if(key>=floor)break;visit(...cellOf(grid.size,key),0);}
   for (let spent = 0; spent < queues.length; spent += 1) {
     for (const cell of (queues[spent] ??= [])) {
-      for (const [x, y, z, step] of loadSteps(grid, cell)) visit(x, y, z, spent + step);
+      for (const [x, y, z, step] of loadSteps(grid,cellOf(grid.size,cell))) visit(x, y, z, spent + step);
     }
   }
-  for (let key = floor; key < h * d * w; key += 1) {
+  for(const key of cellIndices(grid.voxels,1)){ if(key<floor)continue;
     const cell = cellOf(grid.size, key);
     const block = blockAt(grid, ...cell);
-    if (block && !cost.has(key))
+    if (block && readCell(cost,key)<0)
       return fault('structure.unsupported', cell, `Nothing carries ${block.block}`);
   }
   return undefined;

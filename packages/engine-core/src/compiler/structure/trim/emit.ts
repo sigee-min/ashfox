@@ -7,7 +7,7 @@ import {
 } from '../mesh/batch';
 import { type LocalBoxSpec } from '../mesh/shapes';
 import { computeFaceShade, SHARED_FACE_SHADE } from '../mesh/lightBake';
-import { MAX_STRUCTURE_DIM, type CardinalFacing } from '../../../project/structure/contract';
+import { STRUCTURE_COORDINATE_LIMIT, type CardinalFacing } from '../../../project/structure/contract';
 import { CARDINALS, OPPOSITE, DIRS6, OUTWARD, voxelAt } from '../spatial';
 import { type TrimProfile } from './profile';
 import { resolveTrimProfileAt, type TrimCtx, type TrimStrutEmitter, type V3 } from './context';
@@ -91,7 +91,7 @@ const writeSubQuadColors = (
 };
 
 // A belt can wrap around both ends of a full-width wall.
-const MAX_TRIM_SEGMENTS = MAX_STRUCTURE_DIM + 2;
+const MAX_TRIM_SEGMENTS = STRUCTURE_COORDINATE_LIMIT + 2;
 
 const splitTrimAxis = (min16: number, max16: number): readonly (readonly [number, number])[] => {
   const span = max16 - min16;

@@ -1,3 +1,5 @@
+import { cellIndices,readCell,type BrickField } from '../bricks';
+
 import type { IntVec3 } from '../../../project/structure/contract';
 import { DIR_OFFSETS6 } from '../spatial';
 
@@ -148,26 +150,34 @@ const includesCell = (cells: RemovalCells, cell: number): boolean =>
 export class SupportTracker {
   private readonly forest: PathForest;
   private readonly ground: number;
-  private readonly solid: Uint8Array;
+  private readonly nodes=new Map<number,number>();
+ private readonly cells:number[]=[-1];
+ private readonly solid: Uint8Array;
   private readonly branches: Uint8Array;
   private readonly laterSteps = new Map<number, number[]>();
   private solidCount = 0;
   private branchCount = 0;
 
   constructor(
-    private readonly grid: { readonly size: IntVec3; readonly voxels: Int32Array },
+    private readonly grid: { readonly size: IntVec3; readonly voxels: BrickField },
     private readonly footprints: readonly (number | readonly number[])[],
     firstStep = 0,
   ) {
-    const [w, h, d] = grid.size;
-    const total = w * h * d;
+    const add=(cell:number)=>{if(!this.nodes.has(cell))this.nodes.set(cell,this.cells.push(cell)-1)};
+ for(const i of cellIndices(grid.voxels,1))add(i);
+ for(let k=firstStep;k<footprints.length;k++){
+ const footprint=footprints[k]!;
+ if(typeof footprint==='number')add(footprint);
+ else for(const cell of footprint)add(cell);
+ }
+ const total=this.nodes.size;
     this.ground = total + 1;
     this.forest = new PathForest(this.ground);
     this.solid = new Uint8Array(total + 2);
     this.solid[this.ground] = 1;
     this.branches = new Uint8Array(total + 2);
     this.scheduleFootprints(firstStep);
-    for (let cell = 0; cell < total; cell += 1) this.sync(cell);
+    for(const cell of this.nodes.keys())this.sync(cell);
   }
 
   canRemove(step: number, cells: RemovalCells): boolean {
@@ -191,8 +201,8 @@ export class SupportTracker {
   }
 
   sync(cell: number): void {
-    const node = cell + 1;
-    const solid = this.grid.voxels[cell]! > 0 ? 1 : 0;
+    const node = this.nodes.get(cell)!;
+    const solid = readCell(this.grid.voxels,cell) > 0 ? 1 : 0;
     if (this.solid[node] === solid) return;
     this.solid[node] = solid;
     if (solid === 1) {
@@ -222,8 +232,8 @@ export class SupportTracker {
   }
 
   private scheduleCell(step: number, cell: number): void {
-    if (this.forest.keyOf(cell + 1) === NEVER) {
-      this.forest.setKey(cell + 1, step);
+    if (this.forest.keyOf(this.nodes.get(cell)!) === NEVER) {
+      this.forest.setKey(this.nodes.get(cell)!, step);
       return;
     }
     const later = this.laterSteps.get(cell);
@@ -232,7 +242,7 @@ export class SupportTracker {
   }
 
   private advance(step: number, cell: number): void {
-    const node = cell + 1;
+    const node = this.nodes.get(cell)!;
     if (this.forest.keyOf(node) !== step) return;
     this.forest.setKey(node, this.laterSteps.get(cell)?.pop() ?? NEVER);
     if (this.solid[node] === 1) this.reconnect(node);
@@ -241,8 +251,8 @@ export class SupportTracker {
   private ownedBranches(cell: number, removed: RemovalCells): number {
     let count = 0;
     for (let dir = 0; dir < DIR_OFFSETS6.length; dir += 1) {
-      if (!this.hasBranch(cell + 1, dir)) continue;
-      const other = this.neighbor(cell + 1, dir) - 1;
+      if (!this.hasBranch(this.nodes.get(cell)!, dir)) continue;
+      const other=this.cells[this.neighbor(this.nodes.get(cell)!,dir)]??Infinity;
       if (other > cell || !includesCell(removed, other)) count += 1;
     }
     return count;
@@ -251,13 +261,13 @@ export class SupportTracker {
   private neighbor(node: number, dir: number): number {
     const [w, h, d] = this.grid.size;
     const [dx, dy, dz] = DIR_OFFSETS6[dir]!;
-    const cell = node - 1;
+    const cell = this.cells[node]!;
     const x = (cell % w) + dx;
     const z = (Math.floor(cell / w) % d) + dz;
     const y = Math.floor(cell / (w * d)) + dy;
     if (y < 0) return this.ground;
     if (x < 0 || x >= w || y >= h || z < 0 || z >= d) return NO_NODE;
-    return (y * d + z) * w + x + 1;
+    return this.nodes.get((y*d+z)*w+x)??NO_NODE;
   }
 
   private hasBranch(node: number, dir: number): boolean {

@@ -1,3 +1,4 @@
+import { readCell } from '../bricks';
 /**
  * The one voxel grid of the rooms. Every interior cut (alcove recess, doorway, sunken floor,
  * open ceiling) lands here before any finish is meshed, and finishes read only what is left.
@@ -155,7 +156,7 @@ const openCeiling = (
     if (value <= 0) continue;
     if (!hangsBelow(state, x, y, z)) {
       const index = (y * d + z) * w + x;
-      if (!state.protectedAir[index] && !state.customTags[index]) removed.set(index, value);
+      if (!readCell(state.protectedAir,index) && !(state.customTags.get(index) ?? null)) removed.set(index, value);
       putVoxel(state, ownerPath, [x, y, z], AIR_STATE, null, true);
       continue;
     }

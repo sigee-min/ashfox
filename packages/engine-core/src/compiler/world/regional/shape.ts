@@ -1,3 +1,4 @@
+import { readCell } from '../../structure/bricks';
 /**
  * What a structure needs on the ground, read from its solved grid: footprint, height, and for
  * each exterior port the walk from the doorway to the edge of the footprint, where the way to the
@@ -66,7 +67,7 @@ const bearingOf = (grid: StructureShapeGrid): StructureShape['bearing'] => {
   const layers = Math.min(sizeY, 1 - (grid.originY ?? 0));
   const held = new Uint8Array(size);
   for (let index = 0; index < layers * size; index += 1) {
-    if (grid.voxels[index]! > 0) held[index % size] = 1;
+    if (readCell(grid.voxels,index) > 0) held[index % size] = 1;
   }
   // What can be left from the edge over columns that hold nothing lies open to the land.
   const open = new Uint8Array(size);
@@ -97,7 +98,7 @@ type Ticks = readonly [number, number];
 /** The ticks that the block in a cell fills for a walker, or null. */
 const solidTicks = (grid: StructureShapeGrid, x: number, y: number, z: number): Ticks | null => {
   const [sizeX, , sizeZ] = grid.size;
-  const index = grid.voxels[(y * sizeZ + z) * sizeX + x]!;
+  const index = readCell(grid.voxels,(y * sizeZ + z) * sizeX + x);
   if (index <= 0) return null;
   const state = grid.states[index]!;
   const { shape, passable } = state.descriptor;

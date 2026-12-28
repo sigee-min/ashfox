@@ -18,7 +18,7 @@ import {
   snapRotateFacing,
 } from './propFootprint';
 import {
-  MAX_STRUCTURE_DIM,
+  STRUCTURE_COORDINATE_LIMIT,
   type CardinalFacing,
   type IntVec3,
 } from '../../../project/structure/contract';
@@ -68,7 +68,7 @@ export const resolvePartitionSpan = (
   if (spec.at_pos < minF || spec.at_pos > maxF) return null;
   const lo = Math.max(minU, spec.span_from);
   const hi = Math.min(maxU, spec.span_to);
-  return lo > hi || hi - lo + 1 > MAX_STRUCTURE_DIM ? null : [lo, hi];
+  return lo > hi || hi - lo + 1 > STRUCTURE_COORDINATE_LIMIT ? null : [lo, hi];
 };
 
 export const resolveLocalPartition = (

@@ -1,3 +1,6 @@
+import { skyValue } from './lighting';
+import { readCell,type BrickField } from '../bricks';
+
 import { emissionEmitsPointLight } from '../../../project/program/syntax/emission';
 import { cellLightId } from './lighting';
 import { type BatchDraft, BatchStore, type MeshCtx, type NonFullScratch, pushQuad } from './batch';
@@ -68,8 +71,8 @@ const isFaceCulled = (
   const d = size[2];
   if (nx < 0 || nx >= w || ny < 0 || ny >= g.ctx.maxY || nz < 0 || nz >= d) return false;
   const nIdx = (ny * d + nz) * w + nx;
-  const nv = g.ctx.grid.voxels[nIdx]!;
-  if (nv <= 0 || g.ctx.grid.customTags[nIdx] !== null) return false;
+  const nv = readCell(g.ctx.grid.voxels,nIdx);
+  if (nv <= 0 || (g.ctx.grid.customTags.get(nIdx) ?? null) !== null) return false;
   if (g.tiles.isOpaque[nv] === 1) return true;
   return ownDesc.material === 'glass' && nv === ownIdx;
 };
@@ -101,9 +104,9 @@ function affectedPlanes(g: GreedyState, base: StructureGrid, lighting: Structure
   const { grid, lighting: next } = g.ctx;
   const [w, , d] = grid.size;
   const dirty = DIRS6.map(() => new Set<number>());
-  for (let i = 0; i < grid.voxels.length; i++) {
-    const voxel = base.voxels[i] !== grid.voxels[i];
-    if (!voxel && lighting.sky[i] === next.sky[i]) continue;
+  for (let i = 0; i < grid.size[0]*grid.size[1]*grid.size[2]; i++) {
+    const voxel = readCell(base.voxels,i) !== readCell(grid.voxels,i);
+    if (!voxel && skyValue(lighting.sky,i) === skyValue(next.sky,i)) continue;
     const pos = [i % w, Math.floor(i / (w * d)), Math.floor(i / w) % d];
     DIRS6.forEach((dir, k) => {
       const { normal } = FACE_BASIS[dir];
@@ -121,7 +124,7 @@ interface GreedyState {
   readonly culled: Map<string, number>;
   readonly ctx: MeshCtx;
   readonly tiles: TileTable;
-  readonly windowCoverage: ArrayLike<number> | undefined;
+  readonly windowCoverage: BrickField;
   readonly fullBatches: BatchStore;
   readonly repeatingKeys: Set<string>;
   readonly intFullBatches: BatchStore;
@@ -162,12 +165,12 @@ const fillSliceRow = (
   let maxU = -1;
   let rowFaces = 0;
   for (let u = 0; u < dims.uLen; u += 1, vIdx += vStep) {
-    const voxel = voxels[vIdx]!;
+    const voxel = readCell(voxels,vIdx);
     if (
       voxel <= 0 ||
       isFull[voxel] === 0 ||
       descriptors[voxel]!.foliage ||
-      customTags[vIdx] !== null
+      (customTags.get(vIdx) ?? null) !== null
     )
       continue;
     const x = x0 + u * uX;
@@ -485,7 +488,7 @@ const scanGridShapeRun = (
   let len = 1;
   while (len < limit) {
     const nIdx = baseIdx + len * stride;
-    if (visited[nIdx] !== 0 || ctx.grid.voxels[nIdx] !== v || ctx.grid.customTags[nIdx] !== null)
+    if (visited[nIdx] !== 0 || readCell(ctx.grid.voxels,nIdx) !== v || (ctx.grid.customTags.get(nIdx) ?? null) !== null)
       break;
     if (!samePerpNeighbors(ctx, cx, cz, x, y, z, x + len * stepX, z + len * stepZ)) break;
     visited[nIdx] = 1;
@@ -528,8 +531,8 @@ const emitNonFullBlocks = (
   let count = 0;
   for (let idx = 0; idx < total; idx += 1) {
     if (visited[idx] !== 0) continue;
-    const v = voxels[idx]!;
-    if (v <= 0 || g.tiles.isFull[v] === 1 || customTags[idx] !== null) continue;
+    const v = readCell(voxels,idx);
+    if (v <= 0 || g.tiles.isFull[v] === 1 || (customTags.get(idx) ?? null) !== null) continue;
     const [x, row] = [idx % w, (idx / w) | 0];
     const [z, y] = [row % d, (row / d) | 0];
     const desc = ctx.descriptors[v]!;
@@ -551,7 +554,7 @@ const emitNonFullBlocks = (
       );
       continue;
     }
-    if (g.windowCoverage?.[idx] === 1 && isGlazedPane(desc)) continue;
+    if (readCell(g.windowCoverage,idx) === 1 && isGlazedPane(desc)) continue;
     const targetBatches = interior ? g.intBatches : ctx.batches;
     for (const spec of boxesAt(v, x, y, z)) {
       count += emitBoxSpecFaces(ctx, boxesAt, targetBatches, desc, cached, spec, x, y, z, scratch);

@@ -6,9 +6,10 @@ import { readFileSync } from 'node:fs';
 import { parseGlbContainer } from '@ashfox/engine-core/exports/atlas';
 import {
   checkRegionalGround,
-  regionalModelDraws,
+  regionalModelDraws,structureLayers,
   waitForMeshoptEncoder,
 } from '@ashfox/engine-core/exports/regional';
+import {checkRegionalGeometry} from '../../../../library/sdk/spec/regionalIndex';
 import type {
   RegionalDecoration,
   RegionalHeader,
@@ -49,6 +50,7 @@ interface Glb {
   readonly meshes?: readonly {
     readonly primitives: readonly {
       readonly attributes: Readonly<Record<string, number>>;
+      readonly indices?: number;
       readonly material?: number;
     }[];
   }[];
@@ -139,11 +141,26 @@ const checkHeights = (name: string, section: Uint8Array, header: RegionalHeader)
 };
 
 const modelDraws = (
-  { files, batch, behaviour, interior }: RegionalHeader['archetypes'][number],
+  model: RegionalHeader['archetypes'][number],
   read: (path: string) => Uint8Array,
 ) => {
-  for (const { role, path } of files) {
-    if (role.endsWith('.glb') && role !== 'exterior.glb') readGlb(path, read(path));
+  const {files,fragments,batch,behaviour,interior}=model;
+  if(fragments){
+    const totals={groups:new Set<string>(),relief:new Set<string>(),instances:0,flat:0};
+    for(const role of ['exterior','interior','distant'] as const){
+      for(const {id,file,layers} of fragments[role]){
+        const bytes=read(file.path);
+        const {gltf}=readGlb(file.path,bytes);
+        checkRegionalGeometry(model,role==='interior',gltf,id);
+        const used=structureLayers(bytes);
+        if(used.length!==layers.length||used.some(i=>!layers.includes(i)))refuseWorld(id+' invalid layer references');
+        if(role!=='exterior')continue;
+        const draws=regionalModelDraws(bytes)??refuseWorld(id+' invalid geometry');
+        totals.instances+=draws.instances;
+        totals.flat+=draws.flat;
+      }
+    }
+    return totals;
   }
   const { path } = files.find(({ role }) => role === 'exterior.glb')!;
   const bytes = read(path);

@@ -1,3 +1,4 @@
+import { readCell,writeCell,cellIndices,type BrickField } from './bricks';
 import { CUBE_FACE_FRAMES } from '../../model/scene';
 import { stateParts, toBlockState, type BlockState } from '../../project/structure/block';
 import type { CardinalFacing, IntVec3 } from '../../project/structure/contract';
@@ -23,7 +24,7 @@ interface SolverPaletteEntry {
 }
 
 const paletteAt = (
-  voxels: Int32Array,
+  voxels: BrickField,
   palette: readonly (SolverPaletteEntry | null)[],
   [w, h, d]: IntVec3,
   x: number,
@@ -31,7 +32,7 @@ const paletteAt = (
   z: number,
 ): SolverPaletteEntry | null => {
   if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return null;
-  const idx = voxels[(y * d + z) * w + x]!;
+  const idx = readCell(voxels,(y * d + z) * w + x);
   return idx > 0 ? palette[idx]! : null;
 };
 
@@ -39,7 +40,7 @@ const isDiffStair = (nb: SolverPaletteEntry | null, facing: CardinalFacing, half
   !nb || nb.descriptor.shape !== 'stair' || nb.half !== half || nb.facing !== facing;
 
 const stairNbFacing = (
-  voxels: Int32Array,
+  voxels: BrickField,
   palette: readonly (SolverPaletteEntry | null)[],
   size: IntVec3,
   x: number,
@@ -54,7 +55,7 @@ const stairNbFacing = (
 };
 
 const isDiffOrCoveredStair = (
-  voxels: Int32Array,
+  voxels: BrickField,
   palette: readonly (SolverPaletteEntry | null)[],
   size: IntVec3,
   x: number,
@@ -72,7 +73,7 @@ const isDiffOrCoveredStair = (
 };
 
 const resolveStairShape = (
-  voxels: Int32Array,
+  voxels: BrickField,
   palette: readonly (SolverPaletteEntry | null)[],
   size: IntVec3,
   x: number,
@@ -110,7 +111,7 @@ const connMatches = (shape: ConnShape, nb: SolverPaletteEntry | null): boolean =
 };
 
 const connArmVal = (
-  voxels: Int32Array,
+  voxels: BrickField,
   palette: readonly (SolverPaletteEntry | null)[],
   size: IntVec3,
   x: number,
@@ -128,7 +129,7 @@ const connArmVal = (
 };
 
 const resolveConnState = (
-  voxels: Int32Array,
+  voxels: BrickField,
   palette: readonly (SolverPaletteEntry | null)[],
   size: IntVec3,
   x: number,
@@ -163,7 +164,7 @@ const solverShapeOf = (entry: SolverPaletteEntry | null): 'stair' | ConnShape | 
 
 export const solveBlockConnections = (
   blocks: BlockCatalog,
-  voxels: Int32Array,
+  voxels: BrickField,
   states: GridState[],
   stateToIdx: Map<string, number>,
   size: IntVec3,
@@ -182,9 +183,10 @@ export const solveBlockConnections = (
   });
   if (!palette.some(solverShapeOf)) return;
   const [w, , d] = size;
-  const orig = voxels.slice();
-  for (let idx = 0; idx < orig.length; idx += 1) {
-    const v = orig[idx]!;
+  const orig = voxels;
+  const changed = new Map<number,number>();
+  for(const idx of cellIndices(orig,1)){
+    const v = readCell(orig,idx);
     const entry = v > 0 ? palette[v]! : null;
     const shape = solverShapeOf(entry);
     if (!entry || !shape) continue;
@@ -204,17 +206,18 @@ export const solveBlockConnections = (
             entry.sourceNamespace,
           )
         : resolveConnState(orig, palette, size, x, y, z, entry, shape);
-    voxels[idx] = internGridState(blocks, states, stateToIdx, {
+    changed.set(idx,internGridState(blocks, states, stateToIdx, {
       ...next,
       collision: states[v]!.collision,
       mountCollision: states[v]!.mountCollision,
-    });
+    }));
   }
+  for (const [idx,v] of changed)writeCell(voxels,idx,v);
 };
 
 export const isRoomEnclosed = (
   room: StructureRoomMeta,
-  voxels: Int32Array,
+  voxels: BrickField,
   [w, h, d]: IntVec3,
 ): boolean => {
   if (room.kind === 'courtyard') return false;
@@ -224,7 +227,7 @@ export const isRoomEnclosed = (
       if (classifyFootprintCell(x, z, room.from, room.to, room.shape) !== 'interior') continue;
       total += 1;
       for (let y = room.to[1]; y < h; y += 1) {
-        if (voxels[(y * d + z) * w + x]! > 0) {
+        if (readCell(voxels,(y * d + z) * w + x) > 0) {
           covered += 1;
           break;
         }

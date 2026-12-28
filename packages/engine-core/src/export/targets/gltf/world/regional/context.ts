@@ -1,3 +1,5 @@
+import { brickField,cellIndices,readCell,writeCell } from '../../../../../compiler/structure/bricks';
+
 /**
  * What every tile of one world is built with: the floor, the shared surfaces and each placed file
  * as a voxel solid.
@@ -25,8 +27,8 @@ type Descriptor = StructureGrid['states'][number]['descriptor'];
 
 const usedStates = (grid: StructureShapeGrid): Map<number, Descriptor> => {
   const used = new Map<number, Descriptor>();
-  for (let i = 0; i < grid.voxels.length; i++) {
-    const value = grid.voxels[i]!;
+  for (const i of cellIndices(grid.voxels,1)) {
+    const value = readCell(grid.voxels,i);
     if (value > 0 && !used.has(value)) used.set(value, grid.states[value]!.descriptor);
   }
   return used;
@@ -40,7 +42,7 @@ const pivotOf = (grid: StructureShapeGrid): readonly [number, number] => {
     const zs: number[] = [];
     for (let z = 0; z < depth; z += 1) {
       for (let x = 0; x < width; x += 1) {
-        if (grid.voxels[(y * depth + z) * width + x]! <= 0) continue;
+        if (readCell(grid.voxels,(y * depth + z) * width + x) <= 0) continue;
         xs.push(x);
         zs.push(z);
       }
@@ -80,8 +82,8 @@ const middleOf = (grid: StructureShapeGrid): readonly [number, number] => {
   const [width, , depth] = grid.size;
   const xs: number[] = [];
   const zs: number[] = [];
-  for (let index = 0; index < grid.voxels.length; index += 1) {
-    if (grid.voxels[index]! <= 0) continue;
+  for (const index of cellIndices(grid.voxels,1)) {
+    if (readCell(grid.voxels,index) <= 0) continue;
     xs.push(index % width);
     zs.push(Math.floor(index / width) % depth);
   }
@@ -103,11 +105,12 @@ const boxSolid = (model: CompiledModel, shading: Shading): Solid => {
   const middle = [center[0] / blockMeters, center[2] / blockMeters] as const;
   const pivot = [width / 2 + middle[0], depth / 2 + middle[1]] as const;
   const cell = (at: number, end: number) => Math.min(end - 1, Math.max(0, Math.floor(at)));
-  const voxels = new Int32Array(width * height * depth).fill(1);
+  const voxels = brickField([width,height,depth],-1);
+  for(let i=0;i<width*height*depth;i++) writeCell(voxels,i,1);
   for (const [x, y, z] of lightSockets) {
     const sx = cell(x / blockMeters + width / 2 - middle[0], width);
     const sz = cell(z / blockMeters + depth / 2 - middle[1], depth);
-    voxels[(cell(y / blockMeters, height) * depth + sz) * width + sx] = 2;
+    writeCell(voxels,(cell(y / blockMeters, height) * depth + sz) * width + sx,2);
   }
   const size = [width, height, depth] as const;
   return {
@@ -139,7 +142,7 @@ const digOf = (grid: StructureShapeGrid): Int16Array => {
   const originY = grid.originY ?? 0;
   return Int16Array.from({ length: width * depth }, (_, column) => {
     for (let y = 0; y < -originY; y += 1) {
-      if (grid.voxels[y * width * depth + column]! >= 0) return y + originY;
+      if (readCell(grid.voxels,y * width * depth + column) >= 0) return y + originY;
     }
     return 0;
   });

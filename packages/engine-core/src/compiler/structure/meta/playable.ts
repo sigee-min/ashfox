@@ -1,3 +1,4 @@
+import { readCell } from '../bricks';
 import type { Vec3 } from '../../../model/identity';
 import type { SurfaceCatalog } from '../../surface/surfaceLookup';
 import type {
@@ -138,7 +139,7 @@ const buildInteractables = (
   const doorsByCell = indexDoorOpenings(grid.openings);
   const out: PlayableInteractable[] = [];
   for (let idx = 0; idx < w * h * d; idx += 1) {
-    const v = grid.voxels[idx]!;
+    const v = readCell(grid.voxels,idx);
     const meta = v > 0 ? palette[v]! : null;
     if (!meta) continue;
     const [x, z, y] = [idx % w, Math.floor(idx / w) % d, Math.floor(idx / (w * d))];
@@ -169,7 +170,7 @@ const buildNavigation = (
   let walkableCellCount = 0;
   for (let idx = w * d; idx < (h - 1) * w * d; idx += 1) {
     const [x, z, y] = [idx % w, Math.floor(idx / w) % d, Math.floor(idx / (w * d))];
-    const v = grid.voxels[idx]!;
+    const v = readCell(grid.voxels,idx);
     if (v > 0 && descriptors[v]!.shape === 'door' && grid.states[v]!.properties?.half !== 'upper')
       entryCells.push([x, y + originY, z]);
     if (isStandCell(grid, descriptors, x, y, z)) {

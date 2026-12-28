@@ -1,3 +1,4 @@
+import { readCell,type BrickField } from '../bricks';
 import { createLazyValue } from '../../../lazy';
 import { hash3d } from '../../../math/noise';
 import {
@@ -20,13 +21,13 @@ interface WeatheringContext {
   readonly groundY: number;
   readonly seed: number;
   readonly size: IntVec3;
-  readonly voxels: Int32Array;
+  readonly voxels: BrickField;
   readonly states: readonly BlockState[];
   readonly rooms: ReadonlyMap<string, StructureRoomMeta>;
   readonly chimneyTops: readonly IntVec3[];
   readonly openings?: readonly StructureOpeningMeta[];
-  readonly protectedAir?: Uint8Array;
-  readonly customTags?: readonly (string | null)[];
+  readonly protectedAir: BrickField;
+  readonly customTags: ReadonlyMap<number,string>;
   readonly ownerPath: string;
   readonly resolve: (
     keyOrState: string,
@@ -52,9 +53,9 @@ type CanRemove = (cells: RemovalCells) => boolean;
 const cellIndex = ([w, , d]: IntVec3, x: number, y: number, z: number): number =>
   (y * d + z) * w + x;
 const isCustomTagged = (ctx: WeatheringContext, x: number, y: number, z: number): boolean =>
-  (ctx.customTags?.[cellIndex(ctx.size, x, y, z)] ?? null) !== null;
+  ((ctx.customTags.get(cellIndex(ctx.size, x, y, z)) ?? null) ?? null) !== null;
 const isProtectedAir = (ctx: WeatheringContext, x: number, y: number, z: number): boolean =>
-  (ctx.protectedAir?.[cellIndex(ctx.size, x, y, z)] ?? 0) !== 0;
+  (readCell(ctx.protectedAir,cellIndex(ctx.size, x, y, z)) ?? 0) !== 0;
 const hasExposedCardinal = (ctx: WeatheringContext, x: number, y: number, z: number): boolean =>
   DIRS4.some(([dx, dz]) => voxelAt(ctx, x + dx, y, z + dz) <= 0);
 const hasAdjacentSolid = (ctx: WeatheringContext, x: number, y: number, z: number): boolean =>
@@ -169,7 +170,7 @@ const tryMossCell = (
   intoKey: string,
   prob: number,
 ): void => {
-  const v = ctx.voxels[cellIndex(ctx.size, x, y, z)]!;
+  const v = readCell(ctx.voxels,cellIndex(ctx.size, x, y, z));
   if (v <= 0 || isCustomTagged(ctx, x, y, z) || ctx.states[v]!.block !== targetBlock) return;
   if (hash3d(x, worldY, z, ctx.seed + 11) >= prob) return;
   const into = ctx.resolve(intoKey, ctx.ownerPath, [x, worldY, z]);
@@ -209,7 +210,7 @@ const applyCornerQuoin = (
   for (const room of ctx.rooms.values()) {
     visitRoomCorners(room, (cx, cz) => {
       for (let y = room.from[1]; y <= room.to[1]; y += 2) {
-        const v = ctx.voxels[cellIndex(ctx.size, cx, y, cz)]!;
+        const v = readCell(ctx.voxels,cellIndex(ctx.size, cx, y, cz));
         if (v <= 0 || isCustomTagged(ctx, cx, y, cz) || ctx.states[v]!.block !== target.block)
           continue;
         const rep = ctx.resolve(rule.corners, ctx.ownerPath, [cx, y, cz]);
@@ -228,7 +229,7 @@ const trySootCell = (
 ): void => {
   const [w, h, d] = ctx.size;
   if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return;
-  const v = ctx.voxels[cellIndex(ctx.size, x, y, z)]!;
+  const v = readCell(ctx.voxels,cellIndex(ctx.size, x, y, z));
   if (v <= 0 || isCustomTagged(ctx, x, y, z)) return;
   if (!ctx.blocks.get(ctx.states[v]!.block)?.value.tags.includes('sootable')) return;
   if (hash3d(x, y, z, ctx.seed + 37) < rate)

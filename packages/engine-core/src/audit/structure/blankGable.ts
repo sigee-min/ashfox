@@ -1,3 +1,4 @@
+import { readCell } from '../../compiler/structure/bricks';
 import { gableCellKey } from '../../compiler/structure/spatial';
 import type { CardinalFacing } from '../../project/structure/contract';
 import type { GableCellKey, StructureGrid } from '../../compiler/structure/contract';
@@ -64,7 +65,7 @@ const rowHasGableOpening = (
     const x = axis.alongX ? u : v;
     const z = axis.alongX ? v : u;
     if (x < 0 || x >= w || z < 0 || z >= d) continue;
-    const st = grid.voxels[(y * d + z) * w + x]!;
+    const st = readCell(grid.voxels,(y * d + z) * w + x);
     if (st > 0 && paletteMeta[st]!.isOpening) return true;
   }
   return false;

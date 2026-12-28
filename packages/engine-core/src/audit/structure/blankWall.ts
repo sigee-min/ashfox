@@ -1,3 +1,4 @@
+import { type BrickField } from '../../compiler/structure/bricks';
 import type { CardinalFacing } from '../../project/structure/contract';
 import type { GableCellKey, StructureGrid } from '../../compiler/structure/contract';
 import { collectBeltCourseLevels } from '../../compiler/structure/mesh/subvoxel';
@@ -141,7 +142,7 @@ const scoreCandidate = (cand: BlankWallSummary): number =>
 interface BlankScanCtx {
   readonly grid: StructureGrid;
   readonly paletteMeta: readonly PaletteStateMeta[];
-  readonly outdoorMask: Uint8Array;
+  readonly outdoorMask: BrickField;
   readonly hasTrimArticulation: boolean;
   readonly articulatedSet: ReadonlySet<GableCellKey>;
   readonly beltYSet: ReadonlySet<number>;
@@ -233,7 +234,7 @@ const scanElevation = (
 export const analyzeBlankExteriorWalls = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
-  outdoorMask: Uint8Array,
+  outdoorMask: BrickField,
   trimCount = 0,
   articulatedGables?: readonly GableCellKey[],
 ): BlankWallSummary => {

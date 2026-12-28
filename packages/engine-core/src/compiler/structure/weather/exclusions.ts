@@ -7,7 +7,7 @@ import {
   visitRoomInteriorBoxes,
 } from '../spatial';
 
-// --- 3D prefix-sum weathering exclusions ---
+// --- Bounded weathering exclusions ---
 
 export interface WeatheringExclusions {
   readonly isRoomInterior: (x: number, y: number, z: number) => boolean;
@@ -18,64 +18,6 @@ export interface WeatheringExclusions {
 const ROOM_INTERIOR = 1;
 const BREACH_PROTECTION = 2;
 const PADDED_OPENING = 4;
-
-const covIdx = (strideZ: number, strideY: number, x: number, y: number, z: number): number =>
-  y * strideY + (z + 1) * strideZ + x + 1;
-
-class Coverage {
-  readonly strideZ: number;
-  readonly strideY: number;
-  private readonly deltas: Int32Array;
-  readonly flags: Uint8Array;
-
-  constructor(private readonly size: IntVec3) {
-    const [w, h, d] = size;
-    this.strideZ = w + 3;
-    this.strideY = this.strideZ * (d + 3);
-    const length = this.strideY * (h + 1);
-    this.deltas = new Int32Array(length);
-    this.flags = new Uint8Array(length);
-  }
-
-  readonly add = ([x0, y0, z0]: IntVec3, [x1, y1, z1]: IntVec3) => {
-    const [w, h, d] = this.size;
-    const [x, y, z] = [Math.max(-1, x0), Math.max(0, y0), Math.max(-1, z0)];
-    const [dx, dy, dz] = [
-      Math.min(w, x1) - x + 1,
-      Math.min(h - 1, y1) - y + 1,
-      Math.min(d, z1) - z + 1,
-    ];
-    if (dx <= 0 || dy <= 0 || dz <= 0) return;
-    const start = covIdx(this.strideZ, this.strideY, x, y, z);
-    const [yEnd, zEnd] = [dy * this.strideY, dz * this.strideZ];
-    this.markRun(start, dx, 1);
-    this.markRun(start + yEnd, dx, -1);
-    this.markRun(start + zEnd, dx, -1);
-    this.markRun(start + yEnd + zEnd, dx, 1);
-  };
-
-  private markRun(start: number, length: number, delta: number): void {
-    this.deltas[start] = this.deltas[start]! + delta;
-    this.deltas[start + length] = this.deltas[start + length]! - delta;
-  }
-
-  private integrate(stride: number, span: number): void {
-    const block = stride * span;
-    for (let start = 0; start < this.deltas.length; start += block)
-      for (let i = start + stride; i < start + block; i += 1)
-        this.deltas[i] = this.deltas[i]! + this.deltas[i - stride]!;
-  }
-
-  sealLayer(flag: number): void {
-    const [, h, d] = this.size;
-    this.integrate(1, this.strideZ);
-    this.integrate(this.strideZ, d + 3);
-    this.integrate(this.strideY, h + 1);
-    for (let i = 0; i < this.deltas.length; i += 1)
-      if (this.deltas[i]! > 0) this.flags[i] = this.flags[i]! | flag;
-    this.deltas.fill(0);
-  }
-}
 
 const addBreachProtection = (
   add: (from: IntVec3, to: IntVec3) => void,
@@ -107,28 +49,18 @@ export const buildWeatheringExclusions = (
     const empty = () => false;
     return { isRoomInterior: empty, blocksBreach: empty, blocksVinesOrRubble: empty };
   }
-  const coverage = new Coverage(size);
+  const boxes:{from:IntVec3;to:IntVec3;bit:number}[]=[];
+ const mark=(bit:number)=>(from:IntVec3,to:IntVec3)=>{boxes.push({from,to,bit})};
   if (rooms.size > 0) {
-    for (const room of rooms.values()) visitRoomInteriorBoxes(room, [-1, d], coverage.add);
-    coverage.sealLayer(ROOM_INTERIOR);
-    for (const room of rooms.values()) addBreachProtection(coverage.add, room, h);
-    coverage.sealLayer(BREACH_PROTECTION);
+    for (const room of rooms.values()) visitRoomInteriorBoxes(room, [-1, d], mark(ROOM_INTERIOR));
+    for (const room of rooms.values()) addBreachProtection(mark(BREACH_PROTECTION), room, h);
   }
   if (openings?.length) {
     for (const { from, to } of openings)
-      coverage.add([from[0] - 1, from[1] - 1, from[2] - 1], [to[0] + 1, to[1] + 1, to[2] + 1]);
-    coverage.sealLayer(PADDED_OPENING);
+      mark(PADDED_OPENING)([from[0] - 1, from[1] - 1, from[2] - 1], [to[0] + 1, to[1] + 1, to[2] + 1]);
   }
-  const { flags, strideZ, strideY } = coverage;
-  const has = (x: number, y: number, z: number, flag: number): boolean =>
-    x >= -1 &&
-    x <= w &&
-    y >= 0 &&
-    y < h &&
-    z >= -1 &&
-    z <= d &&
-    (flags[covIdx(strideZ, strideY, x, y, z)]! & flag) !== 0;
-  return {
+  const has=(x:number,y:number,z:number,flag:number)=>x>=-1&&x<=w&&y>=0&&y<h&&z>=-1&&z<=d&&boxes.some(({from,to,bit})=>(bit&flag)!==0&&x>=from[0]&&x<=to[0]&&y>=from[1]&&y<=to[1]&&z>=from[2]&&z<=to[2]);
+ return {
     isRoomInterior: (x, y, z) => has(x, y, z, ROOM_INTERIOR),
     blocksBreach: (x, y, z) => has(x, y, z, BREACH_PROTECTION | PADDED_OPENING),
     blocksVinesOrRubble: (x, y, z) => has(x, y, z, ROOM_INTERIOR | PADDED_OPENING),

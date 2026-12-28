@@ -1,7 +1,7 @@
 import { enumField, readQuery } from '../program/syntax/domainFields';
 import type { AshfoxNamedBlock } from '../program/syntax/blockAst';
 import { type Field, fields, facing, int, num, text, failAst, optional } from './grammar';
-import { MAX_STRUCTURE_DIM } from './contract';
+import { MAX_SCATTER_COUNT } from './contract';
 import type { InteriorAnchor, InteriorPropAst } from './interiorDef';
 const ANCHORS = new Set<string>([
   'north',
@@ -60,8 +60,8 @@ const scatter = fields({
   on: text,
   count: (f: Field) => {
     const value = int(f);
-    if (value < 1 || value > MAX_STRUCTURE_DIM)
-      failAst(f.file, f.owner, `count within 1..${MAX_STRUCTURE_DIM}`, String(value));
+    if (value < 1 || value > MAX_SCATTER_COUNT)
+      failAst(f.file, f.owner, `count within 1..${MAX_SCATTER_COUNT}`, String(value));
     return value;
   },
 });

@@ -1,3 +1,4 @@
+import { readCell } from '../bricks';
 import { clamp01 } from '@ashfox/internal-contracts';
 import {
   computeCanopyVolumeField,
@@ -27,8 +28,8 @@ const isFoliageFaceNeighbor = (
   const [w, , d] = grid.size;
   if (nx < 0 || nx >= w || ny < 0 || ny >= maxY || nz < 0 || nz >= d) return 'air';
   const nIdx = (ny * d + nz) * w + nx;
-  const nv = grid.voxels[nIdx]!;
-  if (nv <= 0 || grid.customTags[nIdx] !== null) return 'air';
+  const nv = readCell(grid.voxels,nIdx);
+  if (nv <= 0 || (grid.customTags.get(nIdx) ?? null) !== null) return 'air';
   const nDesc = descriptors[nv]!;
   if (nDesc.solidOpaque) return 'solid';
   return nDesc.foliage && nDesc.shape === 'full' ? 'leaf' : 'air';
@@ -120,8 +121,8 @@ const sampleCoarseLeafCell = (
       const row = (y * d + z) * w;
       for (let x = x0; x < x1; x += 1) {
         const idx = row + x;
-        const v = grid.voxels[idx]!;
-        if (v <= 0 || grid.customTags[idx] !== null || !descriptors[v]!.foliage) continue;
+        const v = readCell(grid.voxels,idx);
+        if (v <= 0 || (grid.customTags.get(idx) ?? null) !== null || !descriptors[v]!.foliage) continue;
         if (first < 0) first = idx;
         if ((hits += 1) >= COARSE_LEAF_THRESHOLD) return first;
       }
@@ -338,7 +339,7 @@ const emitCoarseFoliageCellFaces = (
   const rem = repIdx - ry * w * d;
   const rz = Math.floor(rem / w);
   const rx = rem - rz * w;
-  const desc = ctx.descriptors[ctx.grid.voxels[repIdx]!]!;
+  const desc = ctx.descriptors[readCell(ctx.grid.voxels,repIdx)]!;
   const cIdx = (cz * ctx.canopy.strideX + cx) * ctx.canopy.height + cy;
   const interiorAo = ctx.canopy.interiorAo[cIdx]!;
   let emitted = 0;
@@ -422,13 +423,13 @@ const buildFoliageCanopy = (
     d,
     (x, y, z) => {
       const idx = (y * d + z) * w + x;
-      const v = grid.voxels[idx]!;
-      return v > 0 && grid.customTags[idx] === null && descriptors[v]!.foliage;
+      const v = readCell(grid.voxels,idx);
+      return v > 0 && (grid.customTags.get(idx) ?? null) === null && descriptors[v]!.foliage;
     },
     (x, y, z) => {
       const idx = (y * d + z) * w + x;
-      const v = grid.voxels[idx]!;
-      return v > 0 && grid.customTags[idx] === null && descriptors[v]!.solidOpaque;
+      const v = readCell(grid.voxels,idx);
+      return v > 0 && (grid.customTags.get(idx) ?? null) === null && descriptors[v]!.solidOpaque;
     },
   );
 };
@@ -455,8 +456,8 @@ const emitAllFineFoliageFaces = (ctx: FoliageEmitCtx): number => {
       const row = (y * d + z) * w;
       for (let x = 0; x < w; x += 1) {
         const idx = row + x;
-        const v = ctx.grid.voxels[idx]!;
-        if (v <= 0 || ctx.grid.customTags[idx] !== null || !ctx.descriptors[v]!.foliage) continue;
+        const v = readCell(ctx.grid.voxels,idx);
+        if (v <= 0 || (ctx.grid.customTags.get(idx) ?? null) !== null || !ctx.descriptors[v]!.foliage) continue;
         faceCount += emitFoliageCellFaces(ctx, x, y, z, ctx.descriptors[v]!);
       }
     }

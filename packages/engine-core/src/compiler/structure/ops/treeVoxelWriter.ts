@@ -1,3 +1,4 @@
+import { readCell,writeCell } from '../bricks';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { worldBlockHash } from '../../../math/blockHash';
 import type { BlockState } from '../../../project/structure/block';
@@ -149,12 +150,12 @@ const axisForDelta = (prev: Vec3Tuple, next: Vec3Tuple): 'x' | 'y' | 'z' => {
 };
 
 const writeLimbVoxel = (state: EvalState, idx: number, stateIdx: number): void => {
-  if (state.carvedAir[idx] || state.protectedAir[idx]) return;
-  const existing = state.voxels[idx]!;
+  if (readCell(state.carvedAir,idx) || readCell(state.protectedAir,idx)) return;
+  const existing = readCell(state.voxels,idx);
   // Deterministic overlap priority: bark beats leaves; earlier bark & authored solids win.
   if (existing > 0 && !state.states[existing]!.descriptor.foliage) return;
-  state.voxels[idx] = stateIdx;
-  state.customTags[idx] = null;
+  writeCell(state.voxels,idx,stateIdx,state.budget);
+  state.customTags.delete(idx);
 };
 
 const stampLimbSphere = (
@@ -290,12 +291,12 @@ const hasSolidNeighbor6 = (state: EvalState, gx: number, gy: number, gz: number)
   const [w, h, d] = state.size;
   const v = state.voxels;
   return (
-    (gx > 0 && v[(gy * d + gz) * w + (gx - 1)]! > 0) ||
-    (gx + 1 < w && v[(gy * d + gz) * w + (gx + 1)]! > 0) ||
-    (gy > 0 && v[((gy - 1) * d + gz) * w + gx]! > 0) ||
-    (gy + 1 < h && v[((gy + 1) * d + gz) * w + gx]! > 0) ||
-    (gz > 0 && v[(gy * d + (gz - 1)) * w + gx]! > 0) ||
-    (gz + 1 < d && v[(gy * d + (gz + 1)) * w + gx]! > 0)
+    (gx > 0 && readCell(v,(gy * d + gz) * w + (gx - 1)) > 0) ||
+    (gx + 1 < w && readCell(v,(gy * d + gz) * w + (gx + 1)) > 0) ||
+    (gy > 0 && readCell(v,((gy - 1) * d + gz) * w + gx) > 0) ||
+    (gy + 1 < h && readCell(v,((gy + 1) * d + gz) * w + gx) > 0) ||
+    (gz > 0 && readCell(v,(gy * d + (gz - 1)) * w + gx) > 0) ||
+    (gz + 1 < d && readCell(v,(gy * d + (gz + 1)) * w + gx) > 0)
   );
 };
 
@@ -320,9 +321,9 @@ const stampCanopyDroop = (
     const len = 1 + ((hash >>> 8) % droop);
     for (let k = 1; k <= len && gy - k >= 0; k += 1) {
       const index = ((gy - k) * d + gz) * w + gx;
-      if (state.voxels[index]! > 0 || state.carvedAir[index] || state.protectedAir[index]) break;
-      state.voxels[index] = stateIdx;
-      state.customTags[index] = null;
+      if (readCell(state.voxels,index) > 0 || readCell(state.carvedAir,index) || readCell(state.protectedAir,index)) break;
+      writeCell(state.voxels,index,stateIdx,state.budget);
+      state.customTags.delete(index);
     }
   }
 };
@@ -371,7 +372,7 @@ export const rasterizeCanopyIntoVoxels = (
       const base = (gy * d + gz) * w;
       for (let gx = x0; gx <= x1; gx += 1) {
         const index = base + gx;
-        if (state.voxels[index]! > 0 || state.carvedAir[index] || state.protectedAir[index]) {
+        if (readCell(state.voxels,index) > 0 || readCell(state.carvedAir,index) || readCell(state.protectedAir,index)) {
           continue;
         }
         const dx = (gx - cx) / rxS;
@@ -382,16 +383,16 @@ export const rasterizeCanopyIntoVoxels = (
           deferredFeather.push([gx, gy, gz, index]);
           continue;
         }
-        state.voxels[index] = stateIdx;
-        state.customTags[index] = null;
+        writeCell(state.voxels,index,stateIdx,state.budget);
+        state.customTags.delete(index);
         recordLowest(lowest, w, gx, gy, gz);
       }
     }
   }
   for (const [gx, gy, gz, index] of deferredFeather) {
-    if (state.voxels[index]! > 0 || !hasSolidNeighbor6(state, gx, gy, gz)) continue;
-    state.voxels[index] = stateIdx;
-    state.customTags[index] = null;
+    if (readCell(state.voxels,index) > 0 || !hasSolidNeighbor6(state, gx, gy, gz)) continue;
+    writeCell(state.voxels,index,stateIdx,state.budget);
+    state.customTags.delete(index);
     recordLowest(lowest, w, gx, gy, gz);
   }
   const droop = Math.round(droopM);

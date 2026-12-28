@@ -1,4 +1,6 @@
-import type { TrimTables } from '../../structure/trim';
+import { skyValue } from '../../../../../compiler/structure/mesh/lighting';
+import { cellIndices,readCell } from '../../../../../compiler/structure/bricks';
+
 import {
   isPaneTile,
   structureTileTextureId,
@@ -141,7 +143,7 @@ function structureCells(
     const parsed = parsedStates[v]!;
 
     const specs = desc.shape === 'full' ? [full] : partitionBoxes(lookup(v, x, y, z));
-    const covered = coverage?.[(y * d + z) * w + x] === 1 && isGlazedPane(desc);
+    const covered = readCell(coverage,(y * d + z) * w + x) === 1 && isGlazedPane(desc);
     const boxes = specs.map(
       boxOf(id, model, layers, section, v, blockNames[v]!, x, y, z, parsed, covered),
     );
@@ -200,29 +202,27 @@ export function voxelStructure(
   model: StructureArchetype,
   layers: readonly number[],
   order: readonly number[],
-  trim: TrimTables,
+  section:ReturnType<typeof voxelSection>,
 ) {
   const { grid } = model;
-  const section = voxelSection(id);
   const { size, voxels, originY = 0 } = grid;
   const [w, h, d] = size;
   const cell = structureCells(id, model, layers, section);
-  for (let i = 0; i < voxels.length; i++) {
-    const v = voxels[i]!;
-    if (v <= 0 || grid.customTags[i] != null || grid.leafCells?.[i]) continue;
+  for (const i of cellIndices(voxels,1)) {
+    const v = readCell(voxels,i);
+    if (v <= 0 || (grid.customTags.get(i) ?? null) != null || grid.leafCells?.[i]) continue;
     const x = i % w,
       y = Math.floor(i / (w * d)),
       z = Math.floor(i / w) % d;
     section.set(x, y, z, cell(v, x, y, z));
   }
-  if (!trim.exterior) throw new Error(id + ' missing exterior trim');
   return section.finish(
     ([bx, by, bz]) => {
       const sky = Uint8Array.from({ length: 4096 }, (_, i) => {
         const x = bx * 16 + (i & 15),
           y = by * 16 + (i >> 8),
           z = bz * 16 + ((i >> 4) & 15);
-        return x < w && y < h && z < d ? model.sky[(y * d + z) * w + x]! : 255;
+        return x < w && y < h && z < d ? skyValue(model.sky,(y * d + z) * w + x) : 255;
       });
       return sky.every((n) => n === sky[0]) ? sky.slice(0, 1) : sky;
     },
@@ -230,11 +230,6 @@ export function voxelStructure(
       size,
       originY,
       anchors: anchorsOf(model, order),
-      trim: {
-        loss: 'detach',
-        exterior: section.slice(trim.exterior),
-        interior: trim.interior && section.slice(trim.interior),
-      },
     },
   );
 }

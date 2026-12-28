@@ -1,3 +1,5 @@
+import { skyValue } from './lighting';
+import { readCell } from '../bricks';
 import {
   FACE_BASIS,
   faceAo4,
@@ -193,13 +195,13 @@ const projectShell = (
   const solidStates = new Set<number>();
   const closed = grid.states.map(closedFaces);
   for (let i = 0; i < w * h * d; i += 1) {
-    const state = grid.voxels[i]!;
+    const state = readCell(grid.voxels,i);
     const x = i % w;
     const z = Math.floor(i / w) % d;
     const y = Math.floor(i / (w * d));
     const cell = cells.index(x + HALO, y + HALO, z + HALO);
-    cells.sky[cell] = lighting.sky[i]!;
-    if (state <= 0 || grid.customTags[i] !== null) continue;
+    cells.sky[cell] = skyValue(lighting.sky,i);
+    if (state <= 0 || (grid.customTags.get(i) ?? null) !== null) continue;
     const desc = descs[state]!;
     if (
       emissionEmitsPointLight(desc.emissive) ||

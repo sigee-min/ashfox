@@ -27,7 +27,7 @@ import { extractExportedDesignData, type DesignCheck } from '../program/syntax/d
 import {
   DEFAULT_DATA_VERSION,
   DEFAULT_STRUCTURE_DENSITY,
-  MAX_STRUCTURE_DIM,
+  STRUCTURE_COORDINATE_LIMIT,
   STRUCTURE_BOUNDS_EXPECTED,
   computeValidatedStructureVolume,
   type IntVec3,
@@ -145,8 +145,8 @@ const SCALAR_HANDLERS: Readonly<
     if (draft.kind !== 'structure') failAst(draft.file, stmt.span, 'origin_y on a structure', '');
     if (draft.originY !== null) failAst(draft.file, stmt.span, 'single origin_y', stmt.path);
     const val = exprToNumber(stmt.value, draft.file);
-    if (!Number.isSafeInteger(val) || val > 0 || val < -MAX_STRUCTURE_DIM) {
-      failAst(draft.file, stmt.span, `integer origin_y in -${MAX_STRUCTURE_DIM}b..0b`, String(val));
+    if (!Number.isSafeInteger(val) || val > 0 || val < -STRUCTURE_COORDINATE_LIMIT) {
+      failAst(draft.file, stmt.span, `integer origin_y in -${STRUCTURE_COORDINATE_LIMIT}b..0b`, String(val));
     }
     draft.originY = val;
   },

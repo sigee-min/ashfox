@@ -9,6 +9,7 @@ import {
   putUnprotected,
   CARVED_AIR,
   putVoxel,
+  putBox,
   resolvePaletteEntry,
   type EvalState,
   type PaletteResolution,
@@ -31,7 +32,6 @@ import { markStaticRefs } from './hygiene';
 import { transformFacing } from '../../../project/structure/facings';
 import { type BlockState } from '../../../project/structure/block';
 import {
-  MAX_STRUCTURE_OPS,
   type CardinalFacing,
   type ExprVec2,
   type ExprVec3,
@@ -126,8 +126,9 @@ export const createOpContext = (
       putUnprotected(state, ownerPath, pos, blockState, assetAlias),
     fail: (code, message, o = ownerPath) => failEval(o, code, message),
     evalOp: (op) => {
-      if (++state.opCount > MAX_STRUCTURE_OPS || depth > 24)
-        ctx.fail('structure.budget', 'Structure evaluation exceeded budget');
+      state.budget.check('recursion depth',depth,24);
+      state.budget.expand(1);
+      state.opCount++;
       if (!visit) return dispatchOp(ctx, op);
       visit(ctx, op, () =>
         dispatchOp(createOpContext(state, ownerPath, frame, depth, dispatchOp), op),
@@ -155,15 +156,12 @@ const regionLayer = (kind: RegionOp['op'], end: boolean): 'solid' | 'perimeter' 
       ? 'perimeter'
       : 'solid';
 
-const makeRegionWriter = (ctx: StructureOpContext, op: RegionOp): ((pos: IntVec3) => void) => {
-  if (op.op === 'carve') return (pos) => ctx.putVoxel(pos, CARVED_AIR, null);
-  const mat = preparePaletteEntry(ctx.state, op.block, ctx.ownerPath);
-  if (typeof mat !== 'function') {
-    const tx = transformBlockState(mat.state, ctx.frame);
-    return (pos) => ctx.putVoxel(pos, tx, mat.assetAlias);
-  }
+const slices = (a:number,b:number,split:boolean) => !split||a===b ? [[a,b,true] as const] :
+  [[a,a,true] as const,...(b>a+1?[[a+1,b-1,false] as const]:[]),[b,b,true] as const];
+
+const makeRegionWriter = (ctx:StructureOpContext,mat:(pos:IntVec3)=>PaletteResolution) => {
   const cache = new Map<BlockState, BlockState>();
-  return (pos) => {
+  return (pos:IntVec3) => {
     const res = mat(pos);
     let tx = cache.get(res.state);
     if (!tx) {
@@ -186,7 +184,25 @@ const handleRegionOp = (ctx: StructureOpContext, op: RegionOp): void => {
     Math.max(fMin[1], fMax[1]),
     Math.max(fMin[2], fMax[2]),
   ];
-  const write = makeRegionWriter(ctx, op);
+  const mat=op.op==='carve'?null:preparePaletteEntry(ctx.state,op.block,ctx.ownerPath);
+  if(typeof mat!=='function'){
+    const block=mat?transformBlockState(mat.state,ctx.frame):CARVED_AIR;
+    const shell=op.op==='walls'||op.op==='frame'||op.op==='hollow';
+    for(const [y,top,end] of slices(y0,y1,shell&&op.op!=='walls')){
+      const layer=regionLayer(op.op,end);
+      for(const [z,back,edge] of slices(z0,z1,layer!=='solid')){
+        if(layer==='corners'&&!edge)continue;
+        const split=layer==='corners'||(layer==='perimeter'&&!edge);
+        for(const [x,right,side] of slices(x0,x1,split)){
+          if(!side)continue;
+          putBox(ctx.state,ctx.ownerPath,applyFrameScalars(x,y,z,ctx.frame),applyFrameScalars(right,top,back,ctx.frame),block,mat?.assetAlias??null);
+        }
+      }
+    }
+    return;
+  }
+  // Mixed palettes intern on first encounter in the authored frame.
+  const write = makeRegionWriter(ctx,mat);
   const [xEnds, zEnds] = [Math.max(1, x1 - x0), Math.max(1, z1 - z0)];
   for (let y = y0; y <= y1; y++) {
     const layer = regionLayer(op.op, y === y0 || y === y1);

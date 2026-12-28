@@ -1,6 +1,5 @@
 import { interiorKinds } from '../project/structure/interiorKinds';
 import type { SourcePosition } from '../project/source/contract';
-import { MAX_STRUCTURE_DIM } from '../project/structure/contract';
 import type {
   HookFieldType,
   HookNumberUnit,
@@ -157,7 +156,7 @@ export const STD_DOOR_SLIDE_SCHEMA = stdSchema(
   [
     field(
       'travel',
-      { kind: 'float', min: 0.1, max: MAX_STRUCTURE_DIM },
+      { kind: 'float', min: 0.1, max: 96 },
       true,
       numVal(1, 'block'),
       'block',

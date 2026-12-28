@@ -1,3 +1,5 @@
+import { readCell,type BrickField } from '../../compiler/structure/bricks';
+
 import type { CardinalFacing } from '../../project/structure/contract';
 import type { StructureGrid } from '../../compiler/structure/contract';
 import { isExteriorAir } from './enclosure';
@@ -42,7 +44,7 @@ const OPENING_OFFSETS: readonly (readonly [number, number])[] = [
 const readBlankCellGroup = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
-  outdoorMask: Uint8Array,
+  outdoorMask: BrickField,
   axis: WallDirAxis,
   x: number,
   y: number,
@@ -50,8 +52,8 @@ const readBlankCellGroup = (
 ): { readonly group: string; readonly isLight: boolean } | null => {
   const [w, _h, d] = grid.size;
   const idx = (y * d + z) * w + x;
-  const st = grid.voxels[idx]!;
-  if (st <= 0 || grid.customTags[idx] !== null) return null;
+  const st = readCell(grid.voxels,idx);
+  if (st <= 0 || (grid.customTags.get(idx) ?? null) !== null) return null;
   const meta = paletteMeta[st]!;
   const desc = meta.descriptor;
   if (!desc.solidOpaque || desc.framing || desc.light || meta.isOpening) return null;
@@ -127,7 +129,7 @@ export const createSliceBuffers = (uLen: number, h: number): SliceBuffers => {
 const fillSliceCell = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
-  outdoorMask: Uint8Array,
+  outdoorMask: BrickField,
   axis: WallDirAxis,
   v: number,
   u: number,
@@ -151,7 +153,7 @@ const fillSliceCell = (
 export const fillSlice = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
-  outdoorMask: Uint8Array,
+  outdoorMask: BrickField,
   axis: WallDirAxis,
   v: number,
   uLen: number,

@@ -5,8 +5,8 @@ import { projectedSize, relativePlacement, resolveArrangement } from './arrange'
 import type { Vec3 } from '../../../model/identity';
 import {
   type CardinalFacing,
-  MAX_STRUCTURE_DIM,
-  MAX_STRUCTURE_OPS,
+  STRUCTURE_COORDINATE_LIMIT,
+  MAX_SCATTER_COUNT,
 } from '../../../project/structure/contract';
 import { fnv1a32 } from '@ashfox/internal-contracts';
 import { pickAsset, tagMatcher, type TagQuery } from '../../assets/tagQuery';
@@ -26,6 +26,7 @@ import type { EvalState } from '../ops/evalState';
 import { applyLinear, type FrameTransform } from '../ops/transform';
 import { failEval } from '../spatial';
 
+const MAX_PLACEMENTS = 16_384;
 const matchingPlacements = (props: readonly InteriorPropSpec[], query: TagQuery) => {
   const match = tagMatcher(query);
   return props.filter((prop) => prop.profile && match(prop.profile.tags)).length;
@@ -111,7 +112,7 @@ export const placementResolver = (
     return frameModel(bindPlacement(state, owner, spec, keyFor(spec), profiles, room.to[1]), frame);
   };
   const resolve = ({ props: specs = [], openings }: InteriorRoomInput) => {
-    if (specs.reduce((sum, s) => sum + (s.scatter?.count ?? 1), 0) > MAX_STRUCTURE_OPS)
+    if (specs.reduce((sum, s) => sum + (s.scatter?.count ?? 1), 0) > MAX_PLACEMENTS)
       return failEval(owner, 'source.budget', 'Too many placements in ' + room.name);
     const placements = specs.flatMap((input) =>
       input.scatter
@@ -161,7 +162,7 @@ const expandGroups = (
     const anchor = { ...spec, group_id: spec.id, facing_explicit: true };
     result.push(anchor);
     const zone = arrangementZone(spec);
-    const limit = Math.min(total + MAX_STRUCTURE_DIM, MAX_STRUCTURE_OPS);
+    const limit = Math.min(total + MAX_SCATTER_COUNT, MAX_PLACEMENTS);
     for (const [row, item] of group.items.entries()) {
       if (item.facing && item.at !== 'around' && item.at !== 'beside')
         return failEval(
@@ -212,7 +213,7 @@ const fillSlots = (
       fnv1a32(state.seed + site) >>> 0,
       (room.to[0] - room.from[0] - 1) * (room.to[2] - room.from[2] - 1),
     );
-    if (placements.length + Math.max(0, count - existing) > MAX_STRUCTURE_OPS)
+    if (placements.length + Math.max(0, count - existing) > MAX_PLACEMENTS)
       return failEval(owner, 'source.budget', 'Too many placements in ' + room.name);
     for (let n = existing; n < count; n++) {
       const id = 'slot:' + index + ':' + n;
@@ -254,7 +255,7 @@ const slotCount = (
     !Number.isInteger(max) ||
     min < 0 ||
     max < min ||
-    max > MAX_STRUCTURE_OPS ||
+    max > MAX_PLACEMENTS ||
     (slot.required && min === 0)
   )
     return failEval(
@@ -362,7 +363,7 @@ const modelMask = (profile: AssetProfile): CellMask => {
   const z0 = Math.floor(min[2]);
   const width = Math.ceil(max[0]) - x0;
   const depth = Math.ceil(max[2]) - z0;
-  if (width > MAX_STRUCTURE_DIM + 1 || depth > MAX_STRUCTURE_DIM + 1) return [];
+  if (width > STRUCTURE_COORDINATE_LIMIT + 1 || depth > STRUCTURE_COORDINATE_LIMIT + 1) return [];
   if (profile.footprint.length === 1) return profile.footprint;
   const stride = width + 1;
   const counts = new Int32Array(stride * (depth + 1));

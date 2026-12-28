@@ -1,3 +1,4 @@
+import { readCell,type BrickField } from '../../../../../compiler/structure/bricks';
 /**
  * What stands over the ground of a column: spans from bottom to top that do not overlap, with free
  * air between them. A parent mesh does not draw what stands, but its light is sampled around it.
@@ -50,15 +51,15 @@ interface Grid {
   readonly size: readonly [number, number, number];
   /** Layers below it are under the ground. */
   readonly ground: number;
-  readonly voxels: ArrayLike<number>;
+  readonly voxels: BrickField;
 }
 
 /** By layer and line along one axis, the first and the last filled cell. */
 const reachOf = ({ size: [width, height, depth], voxels }: Grid) => {
   const rows = Array.from({ length: height * depth }, () => [width, -1] as [number, number]);
   const lanes = Array.from({ length: height * width }, () => [depth, -1] as [number, number]);
-  for (let index = 0; index < voxels.length; index++) {
-    if (voxels[index]! <= 0) continue;
+  for (let index = 0; index < width*height*depth; index++) {
+    if (readCell(voxels,index) <= 0) continue;
     const [x, z] = [index % width, Math.floor(index / width) % depth];
     const y = Math.floor(index / (width * depth));
     for (const [range, at] of [
@@ -101,7 +102,7 @@ export const gridStacks = (
     for (let y = height - 1; y >= grid.ground; y -= 1) {
       const last = found[found.length - 1];
       const joins = last !== undefined && last.low === y + 1;
-      const filled = grid.voxels[(y * depth + z) * width + x]! > 0;
+      const filled = readCell(grid.voxels,(y * depth + z) * width + x) > 0;
       if (!filled && !(joins && inside(x, y, z))) continue;
       if (joins) found[found.length - 1] = { ...last, low: y };
       else found.push({ low: y, high: y + 1, share: FULL });

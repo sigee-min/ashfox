@@ -1,5 +1,5 @@
 import type { LightEmission } from '../../project/structure/interiorKinds';
-import type { ReadonlyInt32Array } from '../../readonlyBuffer';
+import type { BrickField } from './bricks';
 import type { AuditDeductionBase, AuditGateBase } from '../../audit/contract';
 import type { HooksDocument } from '../../hooks/contract';
 import type { CompiledModel } from '../../model/compiled';
@@ -123,9 +123,9 @@ export interface StructureGrid {
   /** Distinct canonical block states; index 0 is always air. */
   readonly states: readonly GridState[];
   /** XYZ-indexed voxel states (-1 = untouched outside air, 0 = carved air, >=1 = state index). */
-  readonly voxels: ArrayLike<number>;
+  readonly voxels: BrickField;
   /** Asset alias tag per voxel index when placed via an `asset` palette entry, else null. */
-  readonly customTags: readonly (string | null)[];
+  readonly customTags: ReadonlyMap<number,string>;
   readonly customPlacements: readonly StructureCustomPlacement[];
   readonly floors: readonly StructureFloorMeta[];
   readonly rooms: readonly StructureRoomMeta[];
@@ -158,7 +158,7 @@ export interface DecodedStructureNbt {
 /** Per-cell sky visibility (0..255); block and interior light are runtime light descriptors. */
 export interface StructureLightingField {
   readonly size: IntVec3;
-  readonly sky: Uint8Array;
+  readonly sky: { readonly columns:ReadonlyMap<number,readonly number[]>; readonly diffuse:BrickField };
 }
 
 export interface AtlasRepeat {
@@ -323,11 +323,10 @@ export type StructureAuditEvaluator = (
   lights: readonly PlayableLight[],
 ) => StructureAuditReport;
 
-export type EvaluatedGrid = StructureGrid & { readonly voxels: ReadonlyInt32Array };
 
 export interface EvaluatedStructureResult {
   readonly unit: StructureSourceUnit;
-  readonly grid: EvaluatedGrid;
+  readonly grid: StructureGrid;
   readonly prefabUses: number;
 }
 

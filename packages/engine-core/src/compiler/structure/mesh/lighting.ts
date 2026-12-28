@@ -1,3 +1,5 @@
+import { brickField,writeCell,cellIndices,readCell } from '../bricks';
+
 import { ART_DIRECTION_CONTACT } from '../../../../../library/sdk/spec/artDirection';
 import { WORLD_FACE_EDGE as edge } from '../../../../../library/sdk/spec/lightBake';
 import { classifyContact, packFaceEdgeWord, remapFaceEdgeToUv } from '../../../math/faceEdge';
@@ -370,8 +372,8 @@ const occluderAt = (
   const yLim = h < maxY ? h : maxY;
   if (x < 0 || x >= w || y < 0 || y >= yLim || z < 0 || z >= d) return 0;
   const idx = (y * d + z) * w + x;
-  const v = grid.voxels[idx]!;
-  if (v <= 0 || grid.customTags[idx] !== null) return 0;
+  const v = readCell(grid.voxels,idx);
+  if (v <= 0 || (grid.customTags.get(idx) ?? null) !== null) return 0;
   const desc = descs[v]!;
   return desc.solidOpaque && desc.layer !== 'emissive' && !desc.emissive ? 1 : 0;
 };
@@ -458,8 +460,8 @@ function kind(grid: StructureGrid, p: P3, n: P3, d: P3, contact: SurfaceContact)
 
 function lowestLayer(grid: StructureGrid) {
   const area = grid.size[0] * grid.size[2];
-  for (let i = 0; i < grid.voxels.length; i++)
-    if (grid.voxels[i]! > 0 && grid.customTags[i] === null) return Math.floor(i / area);
+  for (const i of cellIndices(grid.voxels,1))
+    if (readCell(grid.voxels,i) > 0 && (grid.customTags.get(i) ?? null) === null) return Math.floor(i / area);
   return 0;
 }
 
@@ -504,7 +506,7 @@ export function structureFaceSampler(
       ? 255
       : y < 0
         ? 0
-        : lighting.sky[(y * d + z) * w + x]!;
+        : skyValue(lighting.sky,(y * d + z) * w + x);
   return (mesh: Mesh) => {
     const count = mesh.positions.length / 3;
     const faceEdge = new Uint8Array(2 * count),
@@ -619,38 +621,6 @@ const precomputeStateProfiles = (
     };
   });
 
-interface RingQueue {
-  readonly queue: Int32Array;
-  readonly inQueue: Uint8Array;
-  head: number;
-  tail: number;
-  count: number;
-}
-
-const createRingQueue = (vol: number): RingQueue => ({
-  queue: new Int32Array(vol),
-  inQueue: new Uint8Array(vol),
-  head: 0,
-  tail: 0,
-  count: 0,
-});
-
-const enqueueRing = (ring: RingQueue, idx: number): void => {
-  if (ring.inQueue[idx] !== 0) return;
-  ring.inQueue[idx] = 1;
-  ring.queue[ring.tail] = idx;
-  ring.tail = ring.tail + 1 === ring.queue.length ? 0 : ring.tail + 1;
-  ring.count += 1;
-};
-
-const dequeueRing = (ring: RingQueue): number => {
-  const idx = ring.queue[ring.head]!;
-  ring.head = ring.head + 1 === ring.queue.length ? 0 : ring.head + 1;
-  ring.count -= 1;
-  ring.inQueue[idx] = 0;
-  return idx;
-};
-
 const isPassableAt = (
   grid: StructureGrid,
   descs: readonly BlockDescriptor[],
@@ -662,65 +632,81 @@ const isPassableAt = (
   if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return false;
   const idx = (y * d + z) * w + x;
   return (
-    grid.customTags[idx] !== null ||
-    grid.voxels[idx]! <= 0 ||
-    !descs[grid.voxels[idx]!]!.solidOpaque
+    (grid.customTags.get(idx) ?? null) !== null ||
+    readCell(grid.voxels,idx) <= 0 ||
+    !descs[readCell(grid.voxels,idx)]!.solidOpaque
   );
 };
 
-interface SkyCtx {
-  readonly grid: StructureGrid;
-  readonly descs: readonly BlockDescriptor[];
-  readonly sky: Uint8Array;
-  readonly ring: RingQueue;
+type Sky=StructureLightingField['sky'];
+
+// Descending discontinuities. The first opaque block closes the column.
+// Only the four highest foliage cells can attenuate the direct beam.
+function skyColumns(grid:StructureGrid,descs:readonly BlockDescriptor[]){
+ const area=grid.size[0]*grid.size[2];
+ const columns=new Map<number,number[]>();
+ for(const i of cellIndices(grid.voxels,1)){
+  const desc=descs[readCell(grid.voxels,i)]!;
+  const col=i%area,y=Math.floor(i/area);
+  if(desc.solidOpaque&&!grid.customTags.has(i))columns.set(col,[y]);
+  else if(desc.foliage||desc.clinging){
+   const layers=columns.get(col)??[-1];
+   if(layers.length===5)layers.splice(1,1);
+   layers.push(y);
+   columns.set(col,layers);
+  }
+ }
+ return columns;
+}
+function direct(layers:readonly number[]|undefined,y:number){
+ if(!layers)return 255;
+ if(y<=layers[0]!)return 0;
+ let light=255;
+ for(let i=layers.length-1;i>0&&layers[i]!>=y;i--)light-=56;
+ return Math.max(64,light);
+}
+export function skyValue(sky:Sky,i:number){
+ const [w,,d]=sky.diffuse.size;
+ return Math.max(readCell(sky.diffuse,i),direct(sky.columns.get(i%(w*d)),Math.floor(i/(w*d))));
 }
 
-const seedSkyColumn = (ctx: SkyCtx, x: number, z: number): void => {
-  const [w, h, d] = ctx.grid.size;
-  let light = 255;
-  for (let y = h - 1; y >= 0; y -= 1) {
-    const idx = (y * d + z) * w + x;
-    const v = ctx.grid.voxels[idx]!;
-    if (v > 0 && ctx.grid.customTags[idx] === null && ctx.descs[v]!.solidOpaque) break;
-    if (v > 0 && (ctx.descs[v]!.foliage || ctx.descs[v]!.clinging))
-      light = Math.max(64, light - 56);
-    ctx.sky[idx] = light;
-    enqueueRing(ctx.ring, idx);
+// Only transitions in the direct beam can seed a brighter neighbour.
+// Drain in descending brightness so the first finalized value is maximal.
+function floodSkyLight(grid:StructureGrid,descs:readonly BlockDescriptor[]):Sky{
+ const [w,,d]=grid.size,area=w*d;
+ const columns=skyColumns(grid,descs);
+ const sky={columns,diffuse:brickField(grid.size)};
+ const levels:number[][]=[];
+ function raise(x:number,y:number,z:number,light:number){
+  const i=(y*d+z)*w+x;
+  if(light<=0||!isPassableAt(grid,descs,x,y,z)||light<=skyValue(sky,i))return;
+  writeCell(sky.diffuse,i,light);
+  if(light>28)(levels[light]??=[]).push(i);
+ }
+ for(const [col,layers] of columns){
+  const x=col%w,z=Math.floor(col/w);
+  for(const y of layers.slice(1))raise(x,y,z,direct(layers,y+1)-16);
+  for(const [dx,,dz] of DIR_OFFSETS6){
+   if(!(dx||dz)||x+dx<0||x+dx>=w||z+dz<0||z+dz>=d)continue;
+   const other=columns.get(col+dx+dz*w);
+   const bottom=other?.[0]??-1;
+   if(bottom===layers[0]&&layers.length===1)continue;
+   for(let y=layers[layers.length-1]!;y>bottom;y--){
+    const light=direct(other,y)-32;
+    if(light>direct(layers,y))raise(x,y,z,light);
+   }
   }
-};
-
-const stepSkyNeighbors = (ctx: SkyCtx, cur: number): void => {
-  const [w, _h, d] = ctx.grid.size;
-  const curVal = ctx.sky[cur]!;
-  if (curVal <= 28) return;
-  const x = cur % w;
-  const z = Math.floor(cur / w) % d;
-  const y = Math.floor(cur / (w * d));
-  for (const [dx, dy, dz] of DIR_OFFSETS6) {
-    const nx = x + dx;
-    const ny = y + dy;
-    const nz = z + dz;
-    if (!isPassableAt(ctx.grid, ctx.descs, nx, ny, nz)) continue;
-    const nextVal = curVal - (dy < 0 ? 16 : 32);
-    const nIdx = (ny * d + nz) * w + nx;
-    if (nextVal > ctx.sky[nIdx]!) {
-      ctx.sky[nIdx] = nextVal;
-      enqueueRing(ctx.ring, nIdx);
-    }
+ }
+ for(let light=levels.length-1;light>28;light--){
+  for(const i of levels[light]??[]){
+    if(readCell(sky.diffuse,i)!==light)continue;
+    const x=i%w,y=Math.floor(i/area),z=Math.floor(i/w)%d;
+    for(const [dx,dy,dz] of DIR_OFFSETS6)raise(x+dx,y+dy,z+dz,light-(dy<0?16:32));
   }
-};
-
-const floodSkyLight = (
-  grid: StructureGrid,
-  descs: readonly BlockDescriptor[],
-  sky: Uint8Array,
-  ring: RingQueue,
-): void => {
-  const [w, _h, d] = grid.size;
-  const ctx: SkyCtx = { grid, descs, sky, ring };
-  for (let z = 0; z < d; z += 1) for (let x = 0; x < w; x += 1) seedSkyColumn(ctx, x, z);
-  while (ring.count > 0) stepSkyNeighbors(ctx, dequeueRing(ring));
-};
+  delete levels[light];
+ }
+ return sky;
+}
 
 const lightProfileAt = (
   grid: StructureGrid,
@@ -728,9 +714,9 @@ const lightProfileAt = (
   stateProfiles: readonly (ActiveLightDescriptor | null)[],
   idx: number,
 ): ActiveLightDescriptor | null => {
-  const v = grid.voxels[idx]!;
+  const v = readCell(grid.voxels,idx);
   if (v <= 0) return null;
-  const tag = grid.customTags[idx]!;
+  const tag = (grid.customTags.get(idx) ?? null);
   return stateProfiles[v] ?? (tag && emissiveAliases[tag] === true ? PROP_FALLBACK_LIGHT : null);
 };
 
@@ -742,11 +728,11 @@ const collectBlockLights = (
   descs: readonly BlockDescriptor[],
   emissiveAliases: EmissiveAliases,
 ): readonly PlayableLight[] => {
-  const [w, h, d] = grid.size;
+  const [w, , d] = grid.size;
   const [dx, dy, dz] = structureFrameOffset(grid);
   const stateProfiles = precomputeStateProfiles(grid, descs);
   const lights: PlayableLight[] = [];
-  for (let idx = 0; idx < w * h * d; idx += 1) {
+  for(const idx of cellIndices(grid.voxels,1)) {
     const active = lightProfileAt(grid, emissiveAliases, stateProfiles, idx);
     if (!active) continue;
     const x = idx % w;
@@ -784,8 +770,7 @@ export const computeStructureLighting = (
   readonly lighting: StructureLightingField;
   readonly lights: readonly PlayableLight[];
 } => {
-  const sky = new Uint8Array(grid.size[0] * grid.size[1] * grid.size[2]);
-  floodSkyLight(grid, descs, sky, createRingQueue(sky.length));
+  const sky=floodSkyLight(grid,descs);
   return {
     lighting: { size: grid.size, sky },
     lights: collectStructureLights(grid, descs, emissiveAliases).initial,
@@ -810,7 +795,7 @@ export const sampleSkyVisibility = (
   if (y < 0) return SKY_OCCLUSION_FLOOR;
   const at = (y * d + z) * w + x;
   reads?.add(at);
-  const open = lighting.sky[at]! / 255;
+  const open = skyValue(lighting.sky,at) / 255;
   return SKY_OCCLUSION_FLOOR + (1 - SKY_OCCLUSION_FLOOR) * open;
 };
 

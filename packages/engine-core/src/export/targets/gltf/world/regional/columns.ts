@@ -1,3 +1,4 @@
+import { readCell } from '../../../../../compiler/structure/bricks';
 /**
  * Terrain spans and the independent cover contributed by placements.
  */
@@ -221,7 +222,7 @@ export const lightsOf = (placement: Placement, solid: Solid): Light[] => {
   const [width, height, depth] = solid.size;
   const lights: Light[] = [];
   for (let index = 0; index < width * height * depth; index += 1) {
-    const state = solid.voxels[index]!;
+    const state = readCell(solid.voxels,index);
     if (state <= 0 || !solid.light[state]) continue;
     const layer = Math.floor(index / (width * depth)) + solid.originY;
     const [x, z] = cellOf(placement, index % width, Math.floor(index / width) % depth);

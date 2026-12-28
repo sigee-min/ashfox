@@ -1,4 +1,4 @@
-import type { EvaluatedGrid } from './contract';
+import { readCell } from './bricks';
 import { mergeInteriorHooks } from './interior/hooksBridge';
 import { buildStructureLodLevels } from './mesh/lod';
 import type { HooksDocument } from '../../hooks/contract';
@@ -19,7 +19,7 @@ import {
 } from '../../project/structure/contract';
 import type { SourceSpan } from '../../project/source/contract';
 import { evaluateScalarExpr, evaluateScalarInt } from '../../project/structure/expr';
-import { readonlyCache } from '../../readonlyBuffer';
+import { publishReadonly, readonlyCache } from '../../readonlyBuffer';
 import { DEFAULT_ASHFOX_SETTINGS, type AshfoxBlockSettings } from '../../settings';
 import { buildAssetProfile, createPropMeasure } from '../assets/assetProfile';
 import type { AssetProfile } from '../assets/contract';
@@ -117,12 +117,12 @@ const assertExitCellValid = (
 };
 
 const attachGridExtras = (
-  baseGrid: EvaluatedGrid,
+  baseGrid: StructureGrid,
   stairs: readonly StructureStairMeta[],
   state: EvalState,
   originY: number,
   root: ResolvedStructureUnit,
-): EvaluatedGrid => ({
+): StructureGrid => ({
   ...baseGrid,
   ...(state.nbtSuspensions.length ? { nbtSuspensions: state.nbtSuspensions } : {}),
   ...(originY < 0 ? { originY } : {}),
@@ -233,12 +233,12 @@ const evaluateResolvedStructure = (
     let [index, last] = [0, -1];
     const { state, context } = start((ctx, op) => {
       dispatchOp(ctx, op);
-      if (ctx.state.voxels[index] === last) return;
-      last = ctx.state.voxels[index]!;
+      if (readCell(ctx.state.voxels,index) === last) return;
+      last = readCell(ctx.state.voxels,index);
       found = { file: ctx.ownerPath, span: op.span };
     });
     index = (y * state.size[2] + z) * state.size[0] + x;
-    last = state.voxels[index]!;
+    last = readCell(state.voxels,index);
     for (const op of root.ops) context.evalOp(op);
     throw new StructureInputError({
       file: rootPath,
@@ -292,7 +292,7 @@ const evaluateStructure = (
   relative: (owner: string, specifier: string) => string,
   evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
 ): EvaluatedStructureResult => {
-  const cache = readonlyCache(evaluatedGridCache, (result) => [result.grid.voxels]);
+  const cache = readonlyCache(evaluatedGridCache, (result) => Array.from(result.grid.voxels.pages.values(),p=>publishReadonly(p)));
   const cached = readProvenanceEntry<EvaluatedStructureResult, StructureEvalProof>(
     evaluatedGridCache,
     rootPath,

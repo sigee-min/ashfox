@@ -178,7 +178,7 @@ export function voxelSection(place: string) {
     lightPage: (at: Point) => Uint8Array,
     metadata: Pick<
       Directory,
-      'trim' | 'anchors' | 'originY' | 'size' | 'placements' | 'supportLoss'
+      'anchors' | 'originY' | 'size' | 'placements' | 'supportLoss'
     >,
   ) {
     // All ground leaves share the world tick lattice, even across unloaded borders.

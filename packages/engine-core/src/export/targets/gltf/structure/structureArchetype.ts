@@ -5,6 +5,7 @@
  */
 import type {
   RegionalLayer,
+  RegionalFragment, RegionalFragments,
   RegionalMaterialExtras,
 } from '../../../../../../../packages/library/sdk/spec/regionalIndex';
 import { resolveStructureLayerMaterial } from '../../../../compiler/structure';
@@ -21,7 +22,7 @@ import type { SurfaceTile, TextureAsset } from '../../../../model/texture';
 import { linearVertexColors } from '../../../../textures/vertexColor';
 import type { RegionalTarget } from '../../../../../../library/sdk/spec/regionalIndex';
 import { packedTargets } from '../ownership';
-import { packedTrim, type TrimTables } from './trim';
+import { packedTrim } from './trim';
 import type { GltfMaterial, GltfMesh, GltfNode, GltfSkin, TriangleOwners } from '../contract';
 import { appendHooksToGltfDocument } from '../hooksEmit';
 import { buildGltfMaterial, buildTreeLeafBlockMaterial } from '../material/material';
@@ -34,7 +35,7 @@ import { encodeRegionalGlb } from '../mesh/glb';
 import { compressGltfWithMeshoptSync, waitForMeshoptEncoder } from '../mesh/meshopt';
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
-import { collectUsedTextures } from './structureMat';
+import { partitionFaces } from './fragments';
 
 /**
  * The `uvScale` of the array: TEXCOORD_0 is a normalized uint16 whose step is 1/256 of a tile.
@@ -75,7 +76,7 @@ export interface StructureProp {
 
 export interface StructureArchetype {
   readonly grid: StructureProduct['grid'];
-  readonly sky: Uint8Array;
+  readonly sky: StructureProduct['lighting']['sky'];
   readonly surfaces: StructureProduct['surfaces'];
   readonly textures: StructureProduct['bakedMesh']['textures'];
   readonly leaves?: StructureProduct['grid']['leaves'];
@@ -85,18 +86,10 @@ export interface StructureArchetype {
     readonly min: readonly [number, number, number];
     readonly max: readonly [number, number, number];
   };
-  /** The exterior model with tile `i` of `tiles` on layer `layers[i]` of the array. */
-  readonly glb: (
-    layers: readonly number[],
-    targets?: RegionalTarget[],
-    trim?: TrimTables,
-  ) => Promise<Uint8Array>;
-  /** What only shows from within its rooms, over the same tiles; absent when nothing does. */
-  readonly interior?: (
-    layers: readonly number[],
-    targets?: RegionalTarget[],
-    trim?: TrimTables,
-  ) => Promise<Uint8Array>;
+  readonly fragments: readonly (Pick<RegionalFragment,'id'|'min'|'max'> & {
+    role:keyof RegionalFragments;
+    encode:(layers:readonly number[],editable:boolean)=>Promise<{bytes:Uint8Array;targets: RegionalTarget[];trim?:Uint8Array}>;
+  })[];
   readonly props: readonly StructureProp[];
 }
 
@@ -486,13 +479,12 @@ const trackQuads = (faces: MaterialFaces, batch: StructureBakedBatch, quads: rea
 };
 
 /** Assign shared layers before the writer requests either GLB. Keep only source quad references. */
-const planFaces = (product: StructureProduct) => {
-  const { textures } = collectUsedTextures(product);
-  const tiles = createTiles();
+const planFaces = (product:StructureProduct,tiles:ReturnType<typeof createTiles>,mesh:StructureProduct['bakedMesh']) => {
+  const {textures}=mesh;
   const exterior: FaceGroup[] = [];
   const interior: FaceGroup[] = [];
   const positions: number[] = [];
-  for (const batch of product.bakedMesh.batches) {
+  for (const batch of mesh.batches) {
     if (batch.indices.length === 0) continue;
     const texture = textures[batch.textureId];
     if (!texture) throw new Error(`Missing structure texture ${batch.textureId}`);
@@ -516,7 +508,7 @@ const planFaces = (product: StructureProduct) => {
   };
 };
 
-type FaceGroup = ReturnType<typeof lookOf> & {
+export type FaceGroup = ReturnType<typeof lookOf> & {
   readonly batch: StructureBakedBatch;
   readonly uvs: Float64Array;
   readonly tile: number;
@@ -524,18 +516,16 @@ type FaceGroup = ReturnType<typeof lookOf> & {
 };
 
 const expandFaces = (
-  product: StructureProduct,
+  sampleLight:ReturnType<typeof prepareStructureLightBake>,sampleFaces:ReturnType<typeof structureFaceSampler>, distant:boolean,
   groups: readonly FaceGroup[],
   tiles: readonly ArrayTile[],
 ) => {
   const materials = new Map<string, MaterialFaces>();
-  const sampleFaces = structureFaceSampler(product);
-  const sampleLight = prepareStructureLightBake(product);
   for (const { batch, uvs: source, tile, own, look, policy } of groups) {
     const { foliage } = look;
     const part = select(batch, source, own);
     const faces = facesOf(materials, policy, foliage);
-    trackQuads(faces, batch, own);
+    if(!distant)trackQuads(faces, batch, own);
     faces.glows ||= look.glows;
     const uvs = fromZero(part.uvs);
     // Relief may not leave its face, however many times the face repeats the tile.
@@ -560,7 +550,7 @@ const expandFaces = (
 };
 
 /** The openings of one room that show the same thing while its inside does not stand. */
-interface Backing {
+export interface Backing {
   readonly room: string;
   readonly positions: number[];
   readonly normals: number[];
@@ -822,19 +812,17 @@ const writeGlb = async (
   { id, hooks, grid }: Pick<StructureProduct, 'id' | 'hooks' | 'grid'>,
   materials: readonly MaterialFaces[],
   layers: readonly number[],
-  targets: RegionalTarget[] | undefined,
-  role: RegionalTarget['role'],
+  fragment:string,role:keyof RegionalFragments,editable:boolean,
   backings: readonly Backing[] = [],
   buriedLights?: readonly string[],
-  trim?: TrimTables,
-): Promise<Uint8Array> => {
+) => {
   await waitForMeshoptEncoder();
   const compiled = structureGeometry(id, materials, layers, backings);
   const document = appendHooksToGltfDocument(compiled.document, hooks, { unitScale: 1 });
   const packed = compressGltfWithMeshoptSync({ ...compiled, document });
-  targets?.push(...packedTargets(packed.document, role, buriedLights));
-  if (trim) packedTrim(packed.document, role, trim, grid);
-  return encodeRegionalGlb(packed);
+  const targets=role==='distant'?[]:packedTargets(packed.document,role,buriedLights).map(t=>({...t,fragment}));
+  const trim=editable&&role!=='distant'?packedTrim(packed.document,grid):undefined;
+  return {bytes:encodeRegionalGlb(packed),targets,trim};
 };
 
 /** The models the structure places, each by the file it comes from. */
@@ -853,49 +841,32 @@ export const structureArchetype = (
   product: StructureProduct,
   sources: Readonly<Record<string, string>>,
 ): StructureArchetype => {
-  const {
-    tiles,
-    exterior,
-    interior,
-    bounds: { center, halfExtent },
-  } = planFaces(product);
+  const atlas=createTiles();
+  const {tiles,exterior,interior,bounds:{center,halfExtent}}=planFaces(product,atlas,product.bakedMesh);
+  const lod=product.lodLevels?.lod1;
+  if(!lod) throw new Error(product.id+' missing distant mesh');
+  const distant=planFaces(product,atlas,lod).exterior;
+  const {bins,leaves}=partitionFaces(product.grid,{exterior,interior,distant},backingsOf(product));
+  const sampleFaces=structureFaceSampler(product);
+  let sampleLight:ReturnType<typeof prepareStructureLightBake>|undefined;
   return {
     tiles,
     grid: product.grid,
     sky: product.lighting.sky,
     surfaces: product.surfaces,
     textures: product.bakedMesh.textures,
-    leaves: product.grid.leaves,
+    leaves,
     bounds: {
       min: [center[0] - halfExtent[0], center[1] - halfExtent[1], center[2] - halfExtent[2]],
       max: [center[0] + halfExtent[0], center[1] + halfExtent[1], center[2] + halfExtent[2]],
     },
-    glb: (layers, targets, trim) =>
-      writeGlb(
-        product,
-        expandFaces(product, exterior, tiles),
-        layers,
-        targets,
-        'exterior',
-        backingsOf(product),
-        product.bakedMesh.buriedLights,
-        trim,
-      ),
-    ...(interior.length
-      ? {
-          interior: (layers, targets, trim) =>
-            writeGlb(
-              { id: `${product.id}_interior`, grid: product.grid },
-              expandFaces(product, interior, tiles),
-              layers,
-              targets,
-              'interior',
-              [],
-              undefined,
-              trim,
-            ),
-        }
-      : {}),
+    fragments:bins.map(({role,id,min,max,groups,backings},index)=>({
+      role,id,min,max,
+      encode:(layers,editable)=>writeGlb(
+        index===0?product:{id:product.id+'_'+id,grid:product.grid},
+        expandFaces(sampleLight??=prepareStructureLightBake(product),sampleFaces,role==='distant',groups,tiles),
+        layers,id,role,editable,backings,index===0?product.bakedMesh.buriedLights:undefined),
+    })),
     props: propsOf(product, sources),
   };
 };

@@ -1,3 +1,4 @@
+import { brickField,fillBox,type BrickField } from '../bricks';
 import { addScaled3, normalize3 } from '../../../math/vec3';
 import type { Vec3 } from '../../../model/identity';
 import { CUBE_FACE_FRAMES } from '../../../model/scene';
@@ -28,7 +29,7 @@ const firstCell = (from: number): number => Math.max(0, Math.floor(from / U));
 const endCell = (to: number, limit: number): number =>
   Math.min(limit, Math.floor((to - 0.01) / U) + 1);
 
-const addPane = (deltas: Int32Array, size: IntVec3, box: SubVoxelBoxIR): void => {
+const addPane = (coverage: BrickField, size: IntVec3, box: SubVoxelBoxIR): void => {
   const [w, h, d] = size;
   const [fx, fy, fz] = box.from_16;
   const [tx, ty, tz] = box.to_16;
@@ -40,66 +41,13 @@ const addPane = (deltas: Int32Array, size: IntVec3, box: SubVoxelBoxIR): void =>
   const z1 = endCell(tz, d);
   if (!(x0 < x1 && y0 < y1 && z0 < z1)) return;
 
-  // The leading sentinel on each axis holds the zero prefix before the grid.
-  const rowStride = w + 2;
-  const layerStride = rowStride * (d + 2);
-  const nearBottom = (y0 + 1) * layerStride + (z0 + 1) * rowStride + 1;
-  const farBottom = nearBottom + (z1 - z0) * rowStride;
-  const nearTop = nearBottom + (y1 - y0) * layerStride;
-  const farTop = nearTop + (z1 - z0) * rowStride;
-  deltas[nearBottom + x0]! += 1;
-  deltas[nearBottom + x1]! -= 1;
-  deltas[farBottom + x0]! -= 1;
-  deltas[farBottom + x1]! += 1;
-  deltas[nearTop + x0]! -= 1;
-  deltas[nearTop + x1]! += 1;
-  deltas[farTop + x0]! += 1;
-  deltas[farTop + x1]! -= 1;
+  fillBox(coverage,[x0,y0,z0],[x1-1,y1-1,z1-1],1);
 };
-
-const accumulateCoverage = (deltas: Int32Array, [w, h, d]: IntVec3): Uint8Array => {
-  const coverage = new Uint8Array(w * h * d);
-  const rowStride = w + 2;
-  const layerStride = rowStride * (d + 2);
-  let voxel = 0;
-  for (let y = 1; y <= h; y += 1) {
-    for (let z = 1; z <= d; z += 1) {
-      const rowStart = y * layerStride + z * rowStride;
-      let xPrefix = 0;
-      for (let x = 1; x <= w; x += 1) {
-        const i = rowStart + x;
-        xPrefix += deltas[i]!;
-        // Integrate the current X prefix with the already integrated rows and layers.
-        const count =
-          xPrefix +
-          deltas[i - rowStride]! +
-          deltas[i - layerStride]! -
-          deltas[i - layerStride - rowStride]!;
-        deltas[i] = count;
-        coverage[voxel++] = count > 0 ? 1 : 0;
-      }
-    }
-  }
-  return coverage;
-};
-
-/** Marks the union of pane bounds in voxel order in O(panes + visible grid volume). */
-export const buildWindowCoverage = (
-  grid: Pick<StructureGrid, 'size' | 'openings'>,
-  maxY: number,
-): ArrayLike<number> | undefined => {
-  if (!grid.openings.length || !(maxY > 0)) return undefined;
-  const [w, , d] = grid.size;
-  const h = Math.ceil(maxY);
-  const size: IntVec3 = [w, h, d];
-  let deltas: Int32Array | undefined;
-  for (const { glazing } of grid.openings) {
-    for (const box of glazing?.boxes ?? []) {
-      deltas ??= new Int32Array((w + 2) * (h + 2) * (d + 2));
-      addPane(deltas, size, box);
-    }
-  }
-  return deltas && accumulateCoverage(deltas, size);
+export const buildWindowCoverage=(grid:Pick<StructureGrid,'size'|'openings'>,maxY:number)=>{
+ const [w,,d]=grid.size;
+ const coverage=brickField([w,Math.ceil(maxY),d]);
+ for(const {glazing} of grid.openings)for(const box of glazing?.boxes??[])addPane(coverage,coverage.size,box);
+ return coverage;
 };
 
 type HorizontalAxis = 0 | 2;
@@ -153,7 +101,7 @@ const isReplaceable = (grid: StructureGrid, x: number, y: number, z: number): bo
   if (v <= 0) return false;
   const [w, , d] = grid.size;
   return (
-    grid.customTags[(y * d + z) * w + x] === null &&
+    (grid.customTags.get((y * d + z) * w + x) ?? null) === null &&
     isGlazedPane(describeBlockState(grid.states[v]!))
   );
 };

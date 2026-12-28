@@ -1,7 +1,6 @@
 import { crc32, decodeUtf8 } from '@ashfox/internal-contracts';
 import {
   computeValidatedStructureVolume,
-  MAX_STRUCTURE_VOLUME,
   type IntVec3,
 } from '../../../project/structure/contract';
 import type { DecodedStructureNbt } from '../contract';
@@ -135,7 +134,6 @@ class NbtReader {
     const count = this.i32();
     requireNbt(
       count >= 0 &&
-        count <= MAX_STRUCTURE_VOLUME &&
         count * minimumBytes <= this.buf.length - this.pos,
       'list length',
     );

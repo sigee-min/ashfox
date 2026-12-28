@@ -436,12 +436,6 @@ export const structureLayers = (bytes: Uint8Array) => {
   return [...layers];
 };
 
-/** Recompute from the actual buffers, also when validating a delivered exterior. */
-export const regionalClusterRuns = (bytes: Uint8Array): RegionalClusterRun[] | undefined => {
-  const parsed = parseGlbContainer<GltfDocument>(bytes);
-  return parsed ? batchRuns(parsed.gltf, parsed.binChunk) : undefined;
-};
-
 export const externalModel = async (
   bytes: Uint8Array,
   batch = false,

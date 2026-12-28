@@ -1,3 +1,4 @@
+import { readCell } from '../bricks';
 import { shapeBoxSpecs, shapeRecipeRequirements } from './subvoxel';
 import { type BatchDraft, BatchStore, type MeshCtx, type NonFullScratch, pushQuad } from './batch';
 import { structureTileTextureId } from './atlasSheet';
@@ -69,7 +70,7 @@ export const collectPropInstances = (
     .filter((cp) => cp.y < maxY && Boolean(customModels[cp.assetAlias]))
     .map((cp) => ({
       assetKey: cp.assetAlias,
-      collision: grid.states[grid.voxels[(cp.y * d + cp.z) * w + cp.x]!]!.mountCollision,
+      collision: grid.states[readCell(grid.voxels,(cp.y * d + cp.z) * w + cp.x)]!.mountCollision,
       translation: [cp.x - w / 2 + 0.5, cp.y + originY, cp.z - d / 2 + 0.5] as const,
       rotation: northForwardInstanceYaw(cp.facing),
     }));
@@ -350,7 +351,7 @@ export const isBoxBoundaryOccluded = (
   const [nx, ny, nz] = [x + frame.normal[0], y + frame.normal[1], z + frame.normal[2]];
   if (ny >= maxY) return false;
   const nv = voxelAt(grid, nx, ny, nz);
-  if (nv <= 0 || grid.customTags[(ny * grid.size[2] + nz) * grid.size[0] + nx] !== null)
+  if (nv <= 0 || (grid.customTags.get((ny * grid.size[2] + nz) * grid.size[0] + nx) ?? null) !== null)
     return false;
   const ndesc = descriptors[nv]!;
   if (ndesc.solidOpaque) return true;
@@ -375,7 +376,7 @@ const safeOcclusionKey = (ctx: MeshCtx, x: number, y: number, z: number): number
   const v = voxelAt(ctx.grid, x, y, z);
   if (v <= 0) return v;
   const s = ctx.grid.size;
-  if (ctx.grid.customTags[(y * s[2] + z) * s[0] + x] !== null) return -2;
+  if ((ctx.grid.customTags.get((y * s[2] + z) * s[0] + x) ?? null) !== null) return -2;
   return ctx.descriptors[v]!.solidOpaque ? -99 : v;
 };
 

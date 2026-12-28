@@ -1,3 +1,5 @@
+import { cellIndices,readCell } from '../../../../../compiler/structure/bricks';
+
 /**
  * The local volume of a finest tile: one code per cell of one block by half a block of height over
  * the padded columns, and how much sky each open cell sees. Light, bricks, navigation and basements
@@ -131,8 +133,8 @@ const fillPlacement = (cells: Cells, placement: Placement, solid: Solid): void =
     codes.fill(0, at + Math.max(0, ground + ROWS * layer), at + Math.min(ground, height));
     closed.fill(0, at + Math.max(0, ground + ROWS * layer), at + Math.min(ground, height));
   });
-  for (let index = 0; index < solid.voxels.length; index += 1) {
-    const state = solid.voxels[index]!;
+  for (const index of cellIndices(solid.voxels,1)) {
+    const state = readCell(solid.voxels,index);
     if (state <= 0 || !(solid.code[ROWS * state]! | solid.code[ROWS * state + 1]!)) continue;
     const sx = index % width;
     const sz = Math.floor(index / width) % depth;

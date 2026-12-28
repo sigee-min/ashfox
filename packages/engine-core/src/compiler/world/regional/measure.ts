@@ -1,3 +1,4 @@
+import { readCell } from '../../structure/bricks';
 /**
  * The room a prop or actor takes, measured from its source: the footprint is what stands on the
  * ground, the crown is what reaches beyond it higher up. A source is placed with the base of its
@@ -53,7 +54,7 @@ const gridSolids = (grid: StructureShapeGrid): Point[][] => {
   const [sizeX, sizeY, sizeZ] = grid.size;
   const solids: Point[][] = [];
   for (let index = 0; index < sizeX * sizeY * sizeZ; index += 1) {
-    if (grid.voxels[index]! <= 0) continue;
+    if (readCell(grid.voxels,index) <= 0) continue;
     const x = index % sizeX;
     const z = Math.floor(index / sizeX) % sizeZ;
     const y = Math.floor(index / (sizeX * sizeZ)) + (grid.originY ?? 0);

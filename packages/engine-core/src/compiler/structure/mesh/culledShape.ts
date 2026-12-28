@@ -1,3 +1,4 @@
+import { readCell } from '../bricks';
 import { shapeBoxSpecs } from './subvoxel';
 import { type LocalBoxSpec } from './shapes';
 import { type StructureGrid, type StructureLightingField } from '../contract';
@@ -38,8 +39,8 @@ const readNeighborFaceMask = (
     return;
   }
   const idx = (ny * d + nz) * w + nx;
-  const nv = ctx.grid.voxels[idx]!;
-  const ndesc = nv > 0 && ctx.grid.customTags[idx] === null ? ctx.descriptors[nv]! : null;
+  const nv = readCell(ctx.grid.voxels,idx);
+  const ndesc = nv > 0 && (ctx.grid.customTags.get(idx) ?? null) === null ? ctx.descriptors[nv]! : null;
   if (!ndesc) {
     NB_FACE_SCRATCH.fill(0);
     return;

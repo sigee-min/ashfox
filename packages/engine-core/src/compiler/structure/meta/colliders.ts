@@ -1,3 +1,5 @@
+import { brickField,cellIndices,readCell,writeCell,type BrickField } from '../bricks';
+
 import { rotatedBoxBounds16 } from '../interior/propFootprint';
 import type { Vec3 } from '../../../model/identity';
 import type { SurfaceCatalog } from '../../surface/surfaceLookup';
@@ -252,7 +254,7 @@ const isOccludedSolidVoxel = (
   const [w, h, d] = grid.size;
   if (x <= 0 || x + 1 >= w || y <= 0 || y + 1 >= h || z <= 0 || z + 1 >= d) return false;
   const solid = (nx: number, ny: number, nz: number) => {
-    const v = grid.voxels[(ny * d + nz) * w + nx]!;
+    const v = readCell(grid.voxels,(ny * d + nz) * w + nx);
     return v > 0 && mats[v] !== null;
   };
   return (
@@ -268,7 +270,7 @@ const isOccludedSolidVoxel = (
 const spanMatches = (
   grid: StructureGrid,
   mats: readonly (ColliderMaterial | null)[],
-  visited: Uint8Array,
+  visited: BrickField,
   b: readonly [number, number, number, number, number, number],
   mat: ColliderMaterial,
 ): boolean => {
@@ -277,7 +279,7 @@ const spanMatches = (
     for (let z = b[2]; z < b[5]; z += 1) {
       for (let x = b[0]; x < b[3]; x += 1) {
         const i = (y * d + z) * w + x;
-        if (visited[i] || grid.voxels[i]! <= 0 || mats[grid.voxels[i]!] !== mat) return false;
+        if (readCell(visited,i) || readCell(grid.voxels,i) <= 0 || mats[readCell(grid.voxels,i)] !== mat) return false;
       }
     }
   }
@@ -296,7 +298,7 @@ const AXIS_PERMS: readonly (readonly [0 | 1 | 2, 0 | 1 | 2, 0 | 1 | 2])[] = [
 const tryAxisOrder = (
   grid: StructureGrid,
   mats: readonly (ColliderMaterial | null)[],
-  visited: Uint8Array,
+  visited: BrickField,
   x0: number,
   y0: number,
   z0: number,
@@ -320,7 +322,7 @@ const tryAxisOrder = (
 const expandColliderBox = (
   grid: StructureGrid,
   mats: readonly (ColliderMaterial | null)[],
-  visited: Uint8Array,
+  visited: BrickField,
   x0: number,
   y0: number,
   z0: number,
@@ -339,7 +341,7 @@ const expandColliderBox = (
   }
   for (let y = best[1]; y < best[4]; y += 1)
     for (let z = best[2]; z < best[5]; z += 1)
-      for (let x = best[0]; x < best[3]; x += 1) visited[(y * d + z) * w + x] = 1;
+      for (let x = best[0]; x < best[3]; x += 1) writeCell(visited,(y * d + z) * w + x,1);
   return best;
 };
 
@@ -369,12 +371,12 @@ const shapedColliders = (
   descriptors: readonly BlockDescriptor[],
   originY: number,
 ): PlayableCollider[] => {
-  const [w, h, d] = grid.size;
+  const [w, , d] = grid.size;
   const [hw, hd] = [w / 2, d / 2];
   const states = physicsStates(grid.states);
   const out: PlayableCollider[] = [];
-  for (let idx = 0; idx < w * h * d; idx += 1) {
-    const v = grid.voxels[idx]!;
+  for (const idx of cellIndices(grid.voxels,1)) {
+    const v = readCell(grid.voxels,idx);
     if (v <= 0 || (!descriptors[v]!.collision && descriptors[v]!.shape === 'full')) continue;
     const [x, z, y] = [idx % w, Math.floor(idx / w) % d, Math.floor(idx / (w * d))];
     for (const box of cellCollisionBoxes(grid, descriptors, states, x, y, z)) {
@@ -395,15 +397,15 @@ const shapedColliders = (
 const collectFullBlockColliders = (
   grid: StructureGrid,
   mats: readonly (ColliderMaterial | null)[],
-  visited: Uint8Array,
+  visited: BrickField,
   exact: boolean,
   originY: number,
 ): PlayableCollider[] => {
   const [w, , d] = grid.size;
   const [hw, hd] = [w / 2, d / 2];
   const colliders: PlayableCollider[] = [];
-  for (let idx = 0; idx < visited.length; idx += 1) {
-    const v = visited[idx] ? 0 : grid.voxels[idx]!;
+  for (const idx of cellIndices(grid.voxels,1)) {
+    const v = readCell(visited,idx) ? 0 : readCell(grid.voxels,idx);
     const mat = v > 0 ? mats[v]! : null;
     if (!mat) continue;
     const [x, z, y] = [idx % w, Math.floor(idx / w) % d, Math.floor(idx / (w * d))];
@@ -423,7 +425,6 @@ export const mergeGridColliders = (
   descriptors: readonly BlockDescriptor[],
   staticShell: boolean,
 ): readonly PlayableCollider[] => {
-  const [w, h, d] = grid.size;
   const originY = grid.originY ?? 0;
   const palette = staticShell
     ? descriptors.map((desc): BlockDescriptor => ({
@@ -435,7 +436,7 @@ export const mergeGridColliders = (
   const mats: (ColliderMaterial | null)[] = palette.map((desc, idx) =>
     idx === 0 || desc.collision || desc.passable || desc.shape !== 'full' ? null : desc.material,
   );
-  const visited = new Uint8Array(w * h * d);
+  const visited = brickField(grid.size);
   const colliders = collectFullBlockColliders(grid, mats, visited, staticShell, originY);
   const shaped = shapedColliders(grid, palette, originY);
   const full = mergeCoplanarColliders(colliders);
