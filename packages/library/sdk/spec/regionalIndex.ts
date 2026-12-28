@@ -1792,7 +1792,7 @@ const readTile = (value: unknown): RegionalTileRecord => {
   }
   if (tile.voxels) checkBrickPacks(tile.voxels);
   const pack = checkFile(tile.pack, 'pack');
-  if (pack.bytes > REGIONAL_PACK_BYTES) fail('oversized regional pack');
+  if (pack.bytes > REGIONAL_PACK_BYTES) fail(`oversized regional pack: ${pack.path}`);
   if (pack.parts) fail(`${pack.path} is read by ranges and cannot lie in parts`);
   const label = `tile ${tile.level}/${tile.x}/${tile.z}`;
   for (const side of REGIONAL_SIDES) {

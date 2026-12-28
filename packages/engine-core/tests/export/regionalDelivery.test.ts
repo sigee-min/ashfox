@@ -1473,7 +1473,11 @@ const run = async (root: string): Promise<void> => {
   const limit = spec.REGIONAL_PACK_BYTES;
   for (const [bytes, offset, failure] of [
     [limit, limit - 1, null],
-    [limit + 1, limit, /oversized regional pack/],
+    [
+      limit + 1,
+      limit,
+      { message: `Regional index: oversized regional pack: ${finestTile.pack.path}` },
+    ],
     [limit, limit, /ray runs past its pack/],
   ] as const) {
     const pack = { ...finestTile.pack, bytes };

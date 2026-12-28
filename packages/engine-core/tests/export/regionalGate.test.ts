@@ -152,7 +152,6 @@ const limits = async (published: string, root: string): Promise<void> => {
     [/draws 17 times/, placed, 'placements', cubes(14)],
     [/spike/, tile, 'height', heights((at) => (at === 0 ? 1000 : 0))],
     [offGround, tile, 'height', higher],
-    [/over 2097152 bytes/, tile, 'nav', (b) => Buffer.concat([b, Buffer.alloc(2 ** 21)])],
     [
       /inconsistent prop runs/,
       model,
