@@ -29,9 +29,9 @@ export { evaluateAssetQuality, formatDeliveryGateFailure } from '../audit/model/
 export {
   evaluateGlbPerformance,
   inspectGlbPerformance,
-  modelPerformanceKind,
-  structurePerformanceKind,
-  type GlbPerformanceKind,
+  structurePerformanceBudget,
+  type GlbPerformanceBudget,
+  type GlbPerformanceReport,
   type GlbPerformanceMetrics,
 } from '../audit/model/performance';
 export {

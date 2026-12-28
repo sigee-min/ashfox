@@ -1036,6 +1036,7 @@ const buildAssemblySettings = (
       : (assetNumberValue(assetExactNumber(0n, 1n, 'plain')) as AssetIntegerValue),
     forward: st?.forward ?? null,
     profile: st?.profile ?? null,
+    ...(st?.budgetProfile && { budgetProfile: st.budgetProfile }),
     ...(crowdEval?.kind === 'boolean' && crowdEval.value ? { crowd: true, crowdFps } : {}),
   };
 };

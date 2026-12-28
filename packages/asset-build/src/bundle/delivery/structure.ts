@@ -1,7 +1,7 @@
 import {
   exportStructureGltfResolved,
   exportStructureNbt,
-  structurePerformanceKind,
+  structurePerformanceBudget,
 } from '@ashfox/engine-core/exports/nonWorld';
 import { BuildFailure } from '../contract';
 import {
@@ -88,5 +88,5 @@ export const structureDeliveryStrategy: ProductDeliveryStrategy<
     interactableCount: product.structure.playableMeta.interactables.length,
     ...(performance ? { performance } : {}),
   }),
-  performanceKind: (product) => structurePerformanceKind(product.structure.grid.auditProfile),
+  performanceBudget: (product) => structurePerformanceBudget(product.structure.grid.auditProfile),
 };

@@ -791,3 +791,65 @@ variant damaged {
   break_sound = "sfx.crack";
 }
 ```
+
+## 9. Rigged GLB budgets
+
+Set `budget_profile` in `settings` to request a larger GLB budget. The compiler
+measures the longest axis of the visible rest bounds in metres. It counts distinct
+rig joints with a role that directly carry visible geometry. Empty joints, sockets
+and repeated parts on one joint cannot increase that count. Both minima must hold
+on a valid skeleton. The exported mesh must be skinned.
+
+| Selection | Minimum span | Minimum joints | Near triangles | Encoded GLB | Near draws (skinned) | Middle / near triangles | Far triangles | Far draws |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Omitted, prop or block | — | — | 2,000 | 192 KiB | 4 (2) | 65% | 60 target | 1 |
+| Omitted, creature | — | — | 1,500 | 320 KiB | 4 (3) | 55% | 60 target | 1 |
+| `rigged_medium` | 1.5 m | 8 | 2,304 | 384 KiB | 3 | 55% | 60 | 1 |
+| `rigged_large` | 2 m | 20 | 3,456 | 512 KiB | 3 | 55% | 60 | 1 |
+
+The byte limit covers the whole GLB, including animation, embedded textures and
+all levels of detail. The two explicit tiers enforce a hard far limit. Omitted
+profiles keep the usual middle-level exemption up to 60 near triangles. Check and
+build reject ineligible or over-budget requests without switching tiers. The
+quality rubric, colliders, pack limits, memory and frame budgets stay unchanged.
+
+These complete sources use a workspace with `"libraries": [{"name":"std"}]`.
+The courier spans 2.06 m and uses 17 joints. The tracker spans 2.15 m and uses
+23 joints. Try `rigged_large` on the courier to see the joint-count diagnostic.
+
+```ashfox
+ashfox 1
+model courier {
+  import "std/model/rig/biped" as rig;
+  import "std/model/anatomy/human_body" as human;
+  import "std/model/anatomy/expedition" as kit;
+  import "std/model/face/portrait" as portrait;
+  import "std/model/motion/humanoid/locomotion" as travel;
+
+  settings { density = 16; forward = north; profile = creature; budget_profile = rigged_medium; }
+  skeleton = rig.BipedSkeleton;
+  motions = [ambient = human.rest_lids, walk = travel.biped_walk, run = travel.biped_run];
+  use body : human.HumanBody {
+    skeleton = rig.BipedRig; skin = kit.uniform; complexion = kit.duelist_skin;
+  }
+  use hair : portrait.Haircut { frame = rig.BipedRig; paint = kit.duelist_skin; }
+  use face : portrait.Face { frame = rig.BipedRig; paint = kit.duelist_face; }
+}
+```
+
+```ashfox
+ashfox 1
+model tracker {
+  import "std/model/rig/quadruped" as rig;
+  import "std/model/anatomy/quadruped_body" as coat;
+  import "std/model/motion/quadruped" as travel;
+
+  settings { density = 16; forward = north; profile = creature; budget_profile = rigged_large; }
+  skeleton = rig.QuadrupedSkeleton;
+  motions = [ambient = coat.rest_lids, walk = travel.quad_walk, sniff = travel.quad_sniff];
+  use body : coat.CanineBody {
+    skeleton = rig.QuadrupedRig; skin = coat.wolf_coat;
+    ear_height = 1.25; tail_fluff = 1.25;
+  }
+}
+```

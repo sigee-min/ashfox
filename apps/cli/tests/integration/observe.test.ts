@@ -8,6 +8,8 @@ import {
   APPLE_SPRITE_SOURCE,
   assertCheckError,
   writeAssetFixture,
+  pkgSpec,
+  writeWorkspace,
   checkOutput,
   commandOutput,
   showcaseSource,
@@ -147,6 +149,67 @@ void withTempDir('ashfox-observe-test-', async (temp) => {
     (await commandOutput(['build', lowCraft, '--json'], { cwd: temp })).stdout,
     /quality\.gate/,
   );
+
+  for (const tier of ['invalid', 'rigged_medium', 'rigged_large']) {
+    fs.writeFileSync(lowCraft, bareBoxSource(`profile = prop; budget_profile = ${tier};`));
+    assert.match(
+      (await commandOutput(['check', lowCraft, '--json'])).stdout,
+      tier === 'invalid' ? /invalid-budget-profile/ : /ineligible-budget-profile/,
+    );
+  }
+
+  const name = 'timber_wolf';
+  const wolf = fs.readFileSync(
+    path.join(REPO_ROOT, 'packages/library/std/asset/creature/timber_wolf.ashfox'),
+    'utf8',
+  );
+  const config = writeWorkspace(path.join(temp, 'tiers'), {
+    name,
+    packages: [pkgSpec({ name: 'models', root: 'assets/models', entries: [name] })],
+    files: { 'assets/models/timber_wolf.ashfox': wolf },
+    exports: [
+      {
+        name,
+        entry: { packageName: 'models', entryName: name },
+        format: 'glb',
+        directory: 'dist/wolf',
+      },
+    ],
+  });
+  // Each additional instance contributes twelve exposed triangles to the 348-triangle rig.
+  for (const [tier, count] of [
+    ['rigged_medium', 163],
+    ['rigged_large', 259],
+  ] as const) {
+    for (const extra of [0, 1]) {
+      const studs = Array.from(
+        { length: count + extra },
+        (_, i) => `use s${i}:Stud { offset=${i};frame=rig.QuadrupedRig;skin=coat.wolf_coat; }`,
+      );
+      const source =
+        wolf
+          .replace('profile = creature;', `profile = creature; budget_profile = ${tier};`)
+          .replace(
+            'settings {',
+            `component Stud {
+          param offset:ratio=1; requires rig frame:rig.QuadrupedRig; requires surface skin:coat.QuadrupedCoatSurface;
+          bind bone cap to frame.head;
+          geometry { bone cap { cube tile { at=(-1u,19.05u+1.05u*offset,-13u);size=(2u,1u,1u);surface=skin.nose; } } }
+        } settings {`,
+          )
+          .trimEnd()
+          .slice(0, -1) +
+        studs.join('\n') +
+        '}';
+      fs.writeFileSync(path.join(path.dirname(config), 'assets/models/timber_wolf.ashfox'), source);
+      for (const cmd of ['check', 'build']) {
+        const result = await commandOutput([cmd, config, '--json'], { cwd: temp });
+        if (extra)
+          assert.match(result.stdout, new RegExp(`exceeded ${tier} performance budget: triangles`));
+        else assert.equal(result.status, 0, result.stdout);
+      }
+    }
+  }
 
   console.log('observe, traversal guards, delivery gates & retired flags pass');
 }).catch((error) => {

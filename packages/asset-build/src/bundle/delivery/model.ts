@@ -1,20 +1,22 @@
 import {
+  compileProjectBundleResolved,
   encodeCanonicalPng,
   evaluateAssetQuality,
   exportProductionProjectResolved,
   formatDeliveryGateFailure,
   javaBlockModelOptions,
-  modelPerformanceKind,
   openCompiledModelProject,
   ownedCopy,
   publishReadonly,
   rasterizeTexture,
   type ExportAdapterInput,
+  type GlbPerformanceReport,
   type ProjectDocument,
   type ReadonlyUint8Array,
 } from '@ashfox/engine-core/exports/nonWorld';
 import { BuildFailure } from '../contract';
 import {
+  evaluateGlbBudget,
   collectBundleArtifacts,
   type DeliveryArtifacts,
   type DeliveryCompileContext,
@@ -90,27 +92,39 @@ const compileModelArtifacts = async (
   target: DeliveryTarget<'model'>,
   product: NonWorldProductByKind['model'],
   context: DeliveryCompileContext,
+  compile = exportProductionProjectResolved,
 ): Promise<DeliveryArtifacts> => {
   const opened = context.resolveModelProject
     ? context.resolveModelProject(product)
     : openModelProject(product, context.buildKey);
-  const bundle = await exportProductionProjectResolved(
-    opened.project,
-    modelAdapterForTarget(target),
-    {
-      resolveBlob: canonicalTextureResolver(opened.project.document),
-      ...(target.format === 'glb' ? { compiledModel: product } : {}),
-      actions: context.actions,
-      regionalTargets: context.regionalTargets,
-      ...(context.includeLods === false ? { includeLods: false } : {}),
-    },
-  );
+  const bundle = await compile(opened.project, modelAdapterForTarget(target), {
+    resolveBlob: canonicalTextureResolver(opened.project.document),
+    ...(target.format === 'glb' ? { compiledModel: product } : {}),
+    actions: context.actions,
+    regionalTargets: context.regionalTargets,
+    ...(context.includeLods === false ? { includeLods: false } : {}),
+  });
   return collectBundleArtifacts(
     bundle,
     Boolean(context.extractLineage),
     target.name,
     product.hooks,
   );
+};
+
+export const inspectModelPerformance = async (
+  product: NonWorldProductByKind['model'],
+  buildKey: string,
+): Promise<GlbPerformanceReport> => {
+  const name = product.model.name;
+  // Source inspection measures the same GLB without applying production readiness gates.
+  const { files } = await compileModelArtifacts(
+    { name, format: 'glb' },
+    product,
+    { buildKey },
+    compileProjectBundleResolved,
+  );
+  return evaluateGlbBudget(name, product.budget, files, 'check');
 };
 
 export const modelDeliveryStrategy: ProductDeliveryStrategy<NonWorldProductByKind['model']> = {
@@ -140,5 +154,5 @@ export const modelDeliveryStrategy: ProductDeliveryStrategy<NonWorldProductByKin
     ),
     ...(performance ? { performance } : {}),
   }),
-  performanceKind: (product) => modelPerformanceKind(product.model.profile),
+  performanceBudget: (product) => product.budget,
 };

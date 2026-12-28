@@ -117,7 +117,10 @@ export const exportValidatedGltf = async (
   const withLod =
     options.includeLods === false
       ? plain
-      : attachModelLods(plain, validatedDocument, { deferVertexCache });
+      : attachModelLods(plain, validatedDocument, {
+          deferVertexCache,
+          budget: options.compiledModel?.budget,
+        });
   const metadata = exportMetadata(options);
   const withHooks: CompiledGltf = {
     ...withLod,

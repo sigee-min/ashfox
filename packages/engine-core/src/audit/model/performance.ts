@@ -1,9 +1,9 @@
 import { parseGlbContainer } from '../../export/targets/gltf/mesh/glb';
 import type { StructureAuditProfile } from '../../compiler/structure/contract';
-import type { AssetQualityProfile } from '../../model/compiled';
+import { MODEL_LOD, type ModelBudget } from '../../model/compiled';
 import type { AuditSuggestedFix } from '../contract';
 
-export type GlbPerformanceKind = 'creature' | 'prop' | 'structure' | 'tree';
+type GlbPerformanceKind = ModelBudget['kind'] | 'structure' | 'tree';
 
 export interface GlbPerformanceMetrics {
   readonly glbBytes: number;
@@ -23,7 +23,10 @@ export interface GlbPerformanceMetrics {
   readonly extensionsUsed: readonly string[];
 }
 
-interface GlbPerformanceBudget {
+export type GlbPerformanceBudget =
+  ModelBudget | (PerformanceLimits & { readonly kind: 'structure' | 'tree' });
+
+interface PerformanceLimits {
   readonly kind: GlbPerformanceKind;
   readonly maxDrawCalls: number;
   readonly maxTriangles: number;
@@ -38,6 +41,8 @@ interface GlbPerformanceViolation {
     | 'triangles'
     | 'glbBytes'
     | 'lod1Ratio'
+    | 'skinned'
+    | 'lod2Triangles'
     | 'lod2DrawCalls'
     | 'unquantizedPrimitives';
   readonly actual: number;
@@ -46,11 +51,15 @@ interface GlbPerformanceViolation {
   readonly suggestedFix?: AuditSuggestedFix;
 }
 
-interface GlbPerformanceReport {
+export interface GlbPerformanceReport {
   readonly kind: GlbPerformanceKind;
   readonly passed: boolean;
   readonly metrics: GlbPerformanceMetrics;
-  readonly budget: GlbPerformanceBudget;
+  readonly budget: PerformanceLimits & {
+    readonly minExtent?: number;
+    readonly minJoints?: number;
+    readonly maxLod2Triangles?: number;
+  };
   readonly violations: readonly GlbPerformanceViolation[];
 }
 
@@ -305,53 +314,17 @@ export const inspectGlbPerformance = (
   };
 };
 
-const BUDGET_SPECS: Readonly<Record<GlbPerformanceKind, Omit<GlbPerformanceBudget, 'kind'>>> = {
-  creature: {
-    maxDrawCalls: 4,
-    maxTriangles: 1500,
-    maxGlbBytes: 320 * 1024,
-    maxLod1Ratio: 0.55,
-    requiredLod2DrawCalls: 1,
-  },
-  prop: {
-    maxDrawCalls: 4,
-    maxTriangles: 2000,
-    maxGlbBytes: 192 * 1024,
-    maxLod1Ratio: 0.65,
-    requiredLod2DrawCalls: 1,
-  },
-  structure: {
-    maxDrawCalls: 18,
-    maxTriangles: 55000,
-    maxGlbBytes: 6 * 1024 * 1024,
-    maxLod1Ratio: 0.25,
-    requiredLod2DrawCalls: 1,
-  },
-  // tree-tagged structures: cutout crowns cannot greedy-merge like walls, so LOD1 is foliage-aware.
-  tree: {
-    maxDrawCalls: 18,
-    maxTriangles: 55000,
-    maxGlbBytes: 6 * 1024 * 1024,
-    maxLod1Ratio: 0.6,
-    requiredLod2DrawCalls: 1,
-  },
-};
-
-export const modelPerformanceKind = (
-  profile: AssetQualityProfile | undefined,
-): GlbPerformanceKind => (profile === 'creature' ? 'creature' : 'prop');
-
-/** Canonical structure audit profile → GLB budget kind, shared by delivery and `inspect`/`check`. */
-export const structurePerformanceKind = (
-  auditProfile: StructureAuditProfile | undefined,
-): GlbPerformanceKind => (auditProfile === 'tree' ? 'tree' : 'structure');
-
-const budgetForKind = (kind: GlbPerformanceKind, skinned: boolean): GlbPerformanceBudget => {
-  const spec = BUDGET_SPECS[kind];
-  const skinnedDrawLimit = kind === 'creature' ? 3 : kind === 'prop' ? 2 : spec.maxDrawCalls;
-  const maxDrawCalls = skinned ? skinnedDrawLimit : spec.maxDrawCalls;
-  return { kind, ...spec, maxDrawCalls };
-};
+export const structurePerformanceBudget = (
+  profile: StructureAuditProfile | undefined,
+): GlbPerformanceBudget => ({
+  kind: profile === 'tree' ? 'tree' : 'structure',
+  maxDrawCalls: 18,
+  maxTriangles: 55000,
+  maxGlbBytes: 6 * 1024 * 1024,
+  // Tree crowns cannot greedy-merge like walls.
+  maxLod1Ratio: profile === 'tree' ? 0.6 : 0.25,
+  requiredLod2DrawCalls: 1,
+});
 
 const buildPerfSuggestedFix = (
   metric: GlbPerformanceViolation['metric'],
@@ -402,15 +375,15 @@ const buildPerfSuggestedFix = (
 };
 
 /** Models already at or below the 60-triangle LOD2 proxy floor cannot be part-pruned further. */
-const MIN_LOD1_DECIMATION_TRIS = 60;
+const MIN_LOD1_DECIMATION_TRIS = MODEL_LOD.maxLod2Triangles;
 
 const checkLodViolations = (
   m: GlbPerformanceMetrics,
   b: GlbPerformanceBudget,
-  kind: GlbPerformanceKind,
 ): GlbPerformanceViolation[] => {
+  const { kind } = b;
   const out: GlbPerformanceViolation[] = [];
-  if (m.hasLod1 && m.triangles > MIN_LOD1_DECIMATION_TRIS) {
+  if (m.hasLod1 && ('minJoints' in b || m.triangles > MIN_LOD1_DECIMATION_TRIS)) {
     const ratio = m.triangles > 0 ? m.lod1Triangles / m.triangles : m.lod1Triangles > 0 ? 1 : 0;
     if (ratio > b.maxLod1Ratio) {
       const actual = Math.round(ratio * 1000) / 1000;
@@ -443,11 +416,26 @@ const checkLodViolations = (
 /** Evaluate a GLB byte buffer against Ashfox tiered runtime performance budgets. */
 export const evaluateGlbPerformance = (
   bytes: Uint8Array,
-  kind: GlbPerformanceKind,
+  budget: GlbPerformanceBudget,
   options?: GlbPerformanceOptions,
 ): GlbPerformanceReport => {
   const m = inspectGlbPerformance(bytes, options);
-  const b = budgetForKind(kind, m.skinned);
+  const { kind, maxTriangles, maxGlbBytes, maxLod1Ratio, requiredLod2DrawCalls } = budget;
+  const maxDrawCalls =
+    m.skinned && 'maxSkinnedDrawCalls' in budget ? budget.maxSkinnedDrawCalls : budget.maxDrawCalls;
+  const b = {
+    kind,
+    maxDrawCalls,
+    maxTriangles,
+    maxGlbBytes,
+    maxLod1Ratio,
+    requiredLod2DrawCalls,
+    ...('minJoints' in budget && {
+      minExtent: budget.minExtent,
+      minJoints: budget.minJoints,
+      maxLod2Triangles: budget.maxLod2Triangles,
+    }),
+  };
   const checks: ReadonlyArray<readonly [GlbPerformanceViolation['metric'], number, number]> = [
     ['drawCalls', m.drawCalls, b.maxDrawCalls],
     ['triangles', m.triangles, b.maxTriangles],
@@ -463,6 +451,22 @@ export const evaluateGlbPerformance = (
       message: `${metric} ${actual} exceeds ${limit} for ${kind}.`,
       suggestedFix: buildPerfSuggestedFix(metric, actual, limit, kind),
     }));
-  violations.push(...checkLodViolations(m, b, kind));
+  if ('minJoints' in budget) {
+    if (!m.skinned)
+      violations.push({
+        metric: 'skinned',
+        actual: 0,
+        limit: 1,
+        message: `${kind} requires a skinned mesh.`,
+      });
+    if (m.lod2Triangles > budget.maxLod2Triangles)
+      violations.push({
+        metric: 'lod2Triangles',
+        actual: m.lod2Triangles,
+        limit: budget.maxLod2Triangles,
+        message: `LOD2 triangles ${m.lod2Triangles} exceed ${budget.maxLod2Triangles} for ${kind}.`,
+      });
+  }
+  violations.push(...checkLodViolations(m, budget));
   return { kind, passed: violations.length === 0, metrics: m, budget: b, violations };
 };

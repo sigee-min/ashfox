@@ -1,3 +1,4 @@
+import type { MODEL_LOD } from '../../../../model/compiled';
 import { projectCardinalBasis } from '../../../../model/identity';
 import { CUBE_FACE_FRAMES } from '../../../../model/scene';
 import { compareText } from '@ashfox/internal-contracts';
@@ -29,8 +30,6 @@ import type { GltfSceneCompileOptions } from '../scene';
 import type { LinearRgb } from '../../../../textures/colorSpace';
 import { resolveLod2FaceColor } from './lodMat';
 import {
-  LOD1_TRIS,
-  LOD2_MAX_TRIS,
   collectLodTextures,
   computeModelBoundsAndPartSizes,
   filterLodAnims,
@@ -305,6 +304,7 @@ const texturedParts = (
   document: ProjectDocument,
   analysis: ModelBoundsAnalysis,
   protectedBones: Set<string>,
+  lod: typeof MODEL_LOD,
 ) => {
   const owners = new Set<string>();
   for (const node of Object.values(document.scene.nodes)) {
@@ -319,7 +319,7 @@ const texturedParts = (
     );
   }
   const regions = actorRegions(document, analysis);
-  let budget = analysis.lod0TriCount * LOD1_TRIS;
+  let budget = analysis.lod0TriCount * lod.targetLod1Ratio;
   if (regions) {
     const selected = reduceActor(regions, owners, budget, analysis.worlds);
     for (const p of regions) if (p.limb) protectedBones.add(p.joint.id);
@@ -339,11 +339,14 @@ const texturedParts = (
 };
 
 /** Produces a simplified LOD1 ProjectDocument by pruning small parts and flattening leaf bones. */
-export const buildModelLod1Document = (document: ProjectDocument): ProjectDocument => {
+export const buildModelLod1Document = (
+  document: ProjectDocument,
+  lod: typeof MODEL_LOD,
+): ProjectDocument => {
   const vis = effectivelyVisibleSceneNodeIds(document);
   const analysis = computeModelBoundsAndPartSizes(document);
   const protectedBones = collectProtectedBones(document);
-  const selected = texturedParts(document, analysis, protectedBones);
+  const selected = texturedParts(document, analysis, protectedBones, lod);
   const kept = new Set(selected.keys());
   const flat = pickFlatBones(document.scene.nodes, vis, kept, analysis, protectedBones);
   const nodes: Record<string, SceneNode> = {};
@@ -548,7 +551,7 @@ const mergeContact = (groups: Region[][]) => {
   return true;
 };
 
-const appendActor = (ctx: Lod2Ctx, parts: Region[], budget: number) => {
+const appendActor = (ctx: Lod2Ctx, parts: Region[], budget: number, lod: typeof MODEL_LOD) => {
   const legs = new Map<string, Region[]>();
   const body: Region[] = [],
     head: Region[] = [],
@@ -568,7 +571,7 @@ const appendActor = (ctx: Lod2Ctx, parts: Region[], budget: number) => {
     feet.length === 4 &&
     body.length &&
     head.length &&
-    budget >= LOD2_MAX_TRIS &&
+    budget >= lod.maxLod2Triangles &&
     envelope(head).max[1] > envelope(body).max[1] &&
     feet.every((group) => touches(envelope(group), envelope(body)))
   ) {
@@ -608,10 +611,13 @@ const retainedPartsDocument = (
 };
 
 /** Builds a baked vertex-colored LOD2 silhouette mesh for a ProjectDocument. */
-export const buildModelLod2Mesh = (document: ProjectDocument): ModelLod2Mesh | undefined => {
+export const buildModelLod2Mesh = (
+  document: ProjectDocument,
+  lod: typeof MODEL_LOD,
+): ModelLod2Mesh | undefined => {
   const a = computeModelBoundsAndPartSizes(document);
   const regions = actorRegions(document, a);
-  const budget = Math.min(a.lod0TriCount * LOD1_TRIS, LOD2_MAX_TRIS);
+  const budget = Math.min(a.lod0TriCount * lod.targetLod1Ratio, lod.maxLod2Triangles);
   const kept = regions ? new Set(regions.map((p) => p.node.id)) : retainedDetails(a, budget, true);
   // Occlusion runs on the retained part set: a face hidden only by a pruned part stays.
   const opts = lodGeometryOptions(
@@ -629,7 +635,7 @@ export const buildModelLod2Mesh = (document: ProjectDocument): ModelLod2Mesh | u
     indices: [],
   };
   if (regions) {
-    if (!appendActor(ctx, regions, budget)) return;
+    if (!appendActor(ctx, regions, budget, lod)) return;
   } else
     for (const id of a.parts.keys()) {
       const node = document.scene.nodes[id]!;

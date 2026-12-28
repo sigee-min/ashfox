@@ -837,6 +837,7 @@ export const instantiateAsset = (hir: TypedAssetHir): AssetInstantiationResult =
         density: asset.settings.density,
         forward,
         profile: asset.settings.profile,
+        ...(asset.settings.budgetProfile && { budgetProfile: asset.settings.budgetProfile }),
         ...(asset.settings.crowd === true
           ? { crowd: true, crowdFps: asset.settings.crowdFps ?? 30 }
           : {}),

@@ -48,7 +48,7 @@ export const compileGamePack: typeof compilePack = (pack, assets, artifacts, enc
   compilePack(pack, assets, artifacts, encoder, { ...options, worldAmbience });
 export { readGameAssetManifest } from './packs/game/read';
 export { packGameSpriteAtlas, type SpriteAtlasInput } from './packs/game/spriteAtlas';
-export { openModelProject } from './bundle/delivery/model';
+export { inspectModelPerformance } from './bundle/delivery/model';
 export { readStandalone } from './node/standalone';
 export {
   assertWorkspaceLayout,

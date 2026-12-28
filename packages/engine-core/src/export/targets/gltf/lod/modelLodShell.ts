@@ -28,7 +28,6 @@ import { buildRestMaps, computeWorldMatrices } from '../scene';
 import { scale3, add3, cross3, length3, sub3 } from '../../../../math/vec3';
 
 const SCALE = 1 / 16;
-export const [LOD1_TRIS, LOD2_MAX_TRIS] = [0.55, 60];
 
 interface ModelPartSize {
   readonly id: string;

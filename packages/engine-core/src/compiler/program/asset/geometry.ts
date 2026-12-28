@@ -1,7 +1,12 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
-import { contributesToHitZone, visibleModelParts } from '../../../model/collider';
-import type { CompiledModel } from '../../../model/compiled';
+import {
+  contributesToHitZone,
+  measureModelParts,
+  partBounds,
+  visibleModelParts,
+} from '../../../model/collider';
+import { RIGGED_BUDGETS, type CompiledModel } from '../../../model/compiled';
 import type { ExpressionPlan } from '../../../model/expression';
 import type { CompiledHitZone } from '../../../model/hitzone';
 import { firstSurfaceIssue } from '../../../model/measurement/coplanar';
@@ -284,6 +289,31 @@ export const lowerIndexedAssetGeometry = (
 
 // ── Scene indexing & CompiledModel finalization ──────────────────────────────────────────────
 
+const checkRiggedBudget = (
+  scene: CompiledModel['scene'],
+  riggedBudget: CompiledModel['riggedBudget'],
+  location: RootLocation,
+): WorkspaceDiagnostic[] => {
+  if (!riggedBudget) return [];
+  const parts = measureModelParts(scene);
+  const { min, max } = partBounds(parts.flatMap((p) => p.vertices));
+  const extent = Math.max(...max.map((value, i) => value - min[i]!));
+  const joints = new Set(
+    parts.flatMap(({ node }) => {
+      const parent = node.parentId && scene.nodes[node.parentId];
+      return parent && parent.kind === 'bone' && parent.role ? [parent.id] : [];
+    }),
+  );
+  if (extent >= riggedBudget.minExtent && joints.size >= riggedBudget.minJoints) return [];
+  return [
+    rootDiagnostic(
+      location,
+      'asset.ineligible-budget-profile',
+      `${riggedBudget.kind} requires at least ${riggedBudget.minExtent} m and ${riggedBudget.minJoints} occupied rig joints. Measured ${extent} m and ${joints.size} joints.`,
+    ),
+  ];
+};
+
 export const finalizeCompiledModel = (
   ir: InstantiatedAssetIr,
   rigNodes: readonly SceneNode[],
@@ -301,11 +331,12 @@ export const finalizeCompiledModel = (
     Object.fromEntries([...entries].sort(([l], [r]) => compareText(l, r)));
   const orderedNodes = [...rigNodes, ...geometryNodes].sort((l, r) => compareText(l.id, r.id));
   const textures = byKey(plans.map((p) => [p.texture.id, p.texture] as const));
-  const allDiagnostics: WorkspaceDiagnostic[] = [];
   const scene = {
     roots: [...roots].sort(compareText),
     nodes: Object.fromEntries(orderedNodes.map((n) => [n.id, n])),
   };
+  const riggedBudget = ir.settings.budgetProfile && RIGGED_BUDGETS[ir.settings.budgetProfile];
+  const allDiagnostics = checkRiggedBudget(scene, riggedBudget, location);
   const hitzones: CompiledHitZone[] = [];
   if (ir.hitzones?.length) {
     const occupied = new Set(
@@ -325,23 +356,19 @@ export const finalizeCompiledModel = (
         );
     }
   }
-  if (!allDiagnostics.length) {
-    const issue = firstSurfaceIssue(scene);
-    if (issue) {
-      let targetLoc = location;
-      const pending = ir.instances.flatMap((instance) => instance.geometry);
-      while (pending.length) {
-        const node = pending.pop()!;
-        if (node.id === issue.targets[0]) {
-          targetLoc = { ...location, path: node.sourcePath, span: node.span };
-          break;
-        }
-        pending.push(...node.children);
+  const issue = !allDiagnostics.length && firstSurfaceIssue(scene);
+  if (issue) {
+    let targetLoc = location;
+    const pending = ir.instances.flatMap((instance) => instance.geometry);
+    while (pending.length) {
+      const node = pending.pop()!;
+      if (node.id === issue.targets[0]) {
+        targetLoc = { ...location, path: node.sourcePath, span: node.span };
+        break;
       }
-      allDiagnostics.push(
-        rootDiagnostic(targetLoc, 'asset.invalid-surface-overlap', issue.message),
-      );
+      pending.push(...node.children);
     }
+    allDiagnostics.push(rootDiagnostic(targetLoc, 'asset.invalid-surface-overlap', issue.message));
   }
   if (allDiagnostics.length) return deepFreeze({ ok: false as const, diagnostics: allDiagnostics });
   const mergedAnimations = byKey(
@@ -360,6 +387,7 @@ export const finalizeCompiledModel = (
       id: `model:${sha256Digest(ir.asset.key).slice('sha256:'.length)}`,
       name: ir.asset.name,
       forward: ir.settings.forward,
+      ...(riggedBudget && { riggedBudget }),
       ...(ir.settings.profile != null ? { profile: ir.settings.profile } : {}),
       ...(ir.settings.crowd === true ? { crowd: true, crowdFps: ir.settings.crowdFps ?? 30 } : {}),
       textureDensity: 16,

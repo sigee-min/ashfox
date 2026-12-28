@@ -1,3 +1,4 @@
+import { MODEL_LOD, type ModelBudget } from '../../../../model/compiled';
 import { structureFaceSampler } from '../../../../compiler/structure/mesh/lighting';
 import type { StructureProduct } from '../../../../compiler/structure/contract';
 import {
@@ -518,6 +519,7 @@ const appendLod1Model = (
   doc: ProjectDocument,
   st: LodEmitState,
   baseById: ReadonlyMap<string, number>,
+  lod: typeof MODEL_LOD,
   atlasMeta?: CompiledGltf['atlasMeta'],
 ): GltfNode[] => {
   const matMap = new Map<string, number>();
@@ -537,7 +539,7 @@ const appendLod1Model = (
   st.materials.forEach((m, idx) => {
     if (m.normalTexture !== undefined) normalMaterialIndices.add(idx);
   });
-  const l1 = compileGltfScene(buildModelLod1Document(doc), {
+  const l1 = compileGltfScene(buildModelLod1Document(doc, lod), {
     writer: st.writer,
     materialByTextureId: matMap,
     singleSidedMaterialByTextureId: ssMap,
@@ -566,7 +568,9 @@ const appendLod1Model = (
 export const attachModelLods = (
   compiled: CompiledGltf,
   sourceDocument: ProjectDocument,
-  options: AttachLodOptions = {},
+  options: AttachLodOptions & {
+    readonly budget?: ModelBudget;
+  } = {},
 ): CompiledGltfWithLod => {
   if (compiled.document.nodes.some((n) => n.extras?.ashfoxLod !== undefined)) {
     return {
@@ -574,13 +578,20 @@ export const attachModelLods = (
       document: { ...compiled.document, nodes: compiled.document.nodes.map((n) => ({ ...n })) },
     };
   }
-  const l2 = sourceDocument.states ? undefined : buildModelLod2Mesh(sourceDocument);
+  const lod = options.budget ?? MODEL_LOD;
+  const l2 = sourceDocument.states ? undefined : buildModelLod2Mesh(sourceDocument, lod);
   // More isolated islands than the budget can represent. Keep the original geometry.
-  if (!sourceDocument.states && !l2) return compiled;
+  if (!sourceDocument.states && !l2) {
+    if (options.budget && 'minJoints' in options.budget)
+      throw new Error(
+        `${options.budget.kind} cannot represent all groups within ${lod.maxLod2Triangles} LOD2 triangles.`,
+      );
+    return compiled;
+  }
   const st = initLodState(compiled, options);
   const baseById = new Map<string, number>();
   st.nodes.forEach((n, i) => n.extras?.ashfoxId && baseById.set(n.extras.ashfoxId, i));
-  const l1Meshes = appendLod1Model(sourceDocument, st, baseById, compiled.atlasMeta);
+  const l1Meshes = appendLod1Model(sourceDocument, st, baseById, lod, compiled.atlasMeta);
   const l1Idx =
     l1Meshes.length <= 1
       ? st.nodes.push({ ...(l1Meshes[0] ?? {}), name: `${sourceDocument.id}_LOD1` }) - 1
