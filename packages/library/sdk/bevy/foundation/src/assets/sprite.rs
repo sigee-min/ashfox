@@ -334,7 +334,7 @@ impl SpriteAtlas {
             }
             let mut last = 0;
             for marker in &c.events {
-                if marker.name.is_empty() || marker.offset < last || marker.offset >= total {
+                if marker.name.is_empty() || marker.offset < last || marker.offset > total {
                     return Err(invalid("invalid sprite marker"));
                 }
                 last = marker.offset;

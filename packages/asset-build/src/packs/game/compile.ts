@@ -30,6 +30,7 @@ import type {
   GameAssetManifest,
   GameGlbStageTransform,
   GamePackOptions,
+  GameSpriteProduct,
   RuntimeAsset,
 } from './contract';
 import { assertBundleFileSize } from '../../bundle/budget';
@@ -317,6 +318,19 @@ function remapSpriteClip(
   };
 }
 
+function validSpriteFrames(
+  owner: string | undefined,
+  frames: readonly Omit<SpriteAtlasInput, 'png'>[],
+  { width, height }: { width: number; height: number },
+): owner is string {
+  return (
+    typeof owner === 'string' &&
+    !!owner &&
+    frames.length > 0 &&
+    frames.every((f) => f?.sprite === owner && f.width === width && f.height === height)
+  );
+}
+
 function compileSpriteGameAsset(
   id: string,
   source: CatalogAsset<'sprite'>,
@@ -338,7 +352,6 @@ function compileSpriteGameAsset(
     !isClosedContractRecord(meta) ||
     !hasExactContractKeys(meta, new Set(['frames', 'clips'])) ||
     !Array.isArray(meta.frames) ||
-    !meta.frames.length ||
     !isClosedContractRecord(meta.clips) ||
     size?.width !== width ||
     size.height !== height * meta.frames.length
@@ -347,12 +360,7 @@ function compileSpriteGameAsset(
   const frames = meta.frames as Omit<SpriteAtlasInput, 'png' | 'sheetRow'>[];
   const clips = Object.entries(meta.clips as Record<string, SpriteAtlasClip>);
   const owner = frames[0]?.sprite;
-  if (
-    typeof owner !== 'string' ||
-    !owner ||
-    frames.some((f) => f?.sprite !== owner || f.width !== width || f.height !== height)
-  )
-    return fail();
+  if (!validSpriteFrames(owner, frames, source.metadata)) return fail();
   const detail = { id, kind: 'sprite' as const, width, height, pixelsPerUnit: pack.pixelsPerUnit };
   if (!atlas) {
     if (frames.length !== 1 || clips.length || frames[0]!.layout || frames[0]!.hitboxes?.length)
@@ -640,12 +648,22 @@ const collectCompletedBindings = (
   return { files, pending, propGlbPaths };
 };
 
-function planUi(pack: GameAssetPack, atlas: GameSprites | undefined, options: GamePackOptions) {
+function planSprites(
+  pack: GameAssetPack,
+  atlas: GameSprites | undefined,
+  options: GamePackOptions,
+) {
   const planned = new Map<string, ReturnType<typeof planOneBinding>>();
-  if (!pack.ui) return planned;
-  if (!atlas) throw new BuildFailure('pack.source', 'UI requires sprite atlas delivery');
-  const { sprites, tokens, files, labels } = bakeUi(pack, pack.ui, options);
-  atlas.pages = files;
+  if (!pack.ui && !options.sprites?.length) return planned;
+  if (!atlas) throw new BuildFailure('pack.source', 'Sprite products require atlas delivery');
+  const ui = pack.ui && bakeUi(pack, pack.ui, options);
+  const sprites: Map<string, GameSpriteProduct> = ui?.sprites ?? new Map();
+  const reserved = new Set(pack.assets.map((a) => a.id));
+  for (const sprite of options.sprites ?? []) {
+    if (reserved.has(sprite.id) || sprites.has(sprite.id))
+      throw new BuildFailure('pack.collision', 'Duplicate sprite ' + sprite.id);
+    sprites.set(sprite.id, sprite);
+  }
   function register(id: string, { width, height }: { width: number; height: number }) {
     planned.set(id, () => ({
       localFiles: [],
@@ -654,18 +672,22 @@ function planUi(pack: GameAssetPack, atlas: GameSprites | undefined, options: Ga
       detail: { id, kind: 'sprite', width, height, pixelsPerUnit: pack.pixelsPerUnit },
     }));
   }
-  const reserved = new Set(pack.assets.map((a) => a.id));
-  for (const label of labels) {
-    if (planned.has(label.id) || reserved.has(label.id))
-      throw new BuildFailure('pack.collision', 'Duplicate label ' + label.id);
-    atlas.frames.push(label);
-    register(label.id, label);
+  if (ui) {
+    atlas.pages = ui.files;
+    atlas.tokens = ui.tokens;
+    for (const label of ui.labels) {
+      if (planned.has(label.id) || reserved.has(label.id) || sprites.has(label.id))
+        throw new BuildFailure('pack.collision', 'Duplicate label ' + label.id);
+      atlas.frames.push(label);
+      register(label.id, label);
+    }
   }
-  atlas.tokens = tokens;
   for (const [id, sprite] of sprites) {
-    appendSprite(atlas, id, sprite.id, sprite.frames, Object.entries(sprite.clips), () => {
-      throw new BuildFailure('pack.source', 'Invalid UI sprite ' + id);
-    });
+    const fail = (): never => {
+      throw new BuildFailure('pack.source', 'Invalid sprite ' + id);
+    };
+    if (!validSpriteFrames(sprite.id, sprite.frames, sprite.receipt)) return fail();
+    appendSprite(atlas, id, sprite.id, sprite.frames, Object.entries(sprite.clips), fail);
     register(id, sprite.receipt);
   }
   return planned;
@@ -697,11 +719,11 @@ export const compileGamePack = async (
   );
   const atlas: GameSprites | undefined =
     options.packAtlases === false ? undefined : { frames: [], clips: Object.create(null) };
-  const themed = planUi(pack, atlas, options);
+  const sprites = planSprites(pack, atlas, options);
   const plannedBindings = sortedBindings
-    .filter((b) => !themed.has(b.id))
+    .filter((b) => !sprites.has(b.id))
     .map((binding) => planOneBinding(binding, pack, builder, queue, minimumSoundFiles, atlas));
-  plannedBindings.push(...themed.values());
+  plannedBindings.push(...sprites.values());
   if (minimumSoundFiles.length > 1) {
     preflightSoundBudget(pack, minimumSoundFiles, artifacts.length);
   }

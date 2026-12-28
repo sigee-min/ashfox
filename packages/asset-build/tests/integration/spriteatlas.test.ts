@@ -261,7 +261,7 @@ const main = async () => {
   for (const patch of [
     { frames: [{ frame: 'missing', duration: 1 }] },
     { frames: [{ frame: 'pose', duration: 0 }] },
-    { events: [{ name: 'x', offset: 6 }] },
+    { events: [{ name: 'x', offset: 7 }] },
   ])
     assert.throws(() => packGameSpriteAtlas(frames, { clips: { move: { ...move, ...patch } } }));
   assert.deepEqual(packGameSpriteAtlas([...frames].reverse(), { clips: { move } }).manifest, doc);

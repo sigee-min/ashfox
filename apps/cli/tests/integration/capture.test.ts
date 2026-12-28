@@ -903,6 +903,17 @@ async function testCliGroup() {
   assert.notEqual(await new Promise<number | null>((r) => longRender.once('exit', r)), 0);
   assert.deepEqual(fs.readdirSync(temp), []);
   await testCutawayCapCli();
+  const options =
+    '--clip climb --rate 10 --ticks 0,5 --camera 180,15 --directions 4 --scale 1 --canvas 96,96 --anchor 48,64 --palette #081222,#485572,#9199bc,#fff8cf --output atlas';
+  const baked = await runAsync(['bake', gecko, ...options.split(' '), '--sprite', dial]);
+  assert.equal(baked.status, 0, baked.stderr.toString());
+  const file = path.join(temp, 'atlas/game-assets/sprites/atlas.json');
+  const { sprites, clips } = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.ok(sprites.wayfinder_dial);
+  assert.deepEqual(sprites[clips['climbing_gecko#climb.3'].frames[1].frame].pivot, {
+    x: 48,
+    y: 64,
+  });
 }
 
 // Cascaded shadows and the enclosed rig share a page: neither order may change a frame.

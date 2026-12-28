@@ -216,6 +216,19 @@ const checkManifestCase = async ({
         'abcdabcdabcda',
       );
       assert.deepEqual([...batch.seek(0, 2).events], []);
+      const entry = atlas.doc.clips['ui.panel#entry']!;
+      const events = [...entry.events, { name: 'end', offset: 3 }];
+      for (const loop of ['loop', 'once'] as const) {
+        Object.assign(atlas.doc.clips, { [loop]: { ...entry, events, loop } });
+        readSpriteAtlas(atlas.doc);
+        batch.play(0, loop);
+        const names = (seconds: number) =>
+          [...batch.advance(0, seconds).events].map((e) => e.name).join('');
+        assert.equal(names(0.25), loop === 'loop' ? 'endstart' : 'end');
+        assert.equal(names(0.5), loop === 'loop' ? 'endstartendstart' : '');
+        assert.deepEqual([...batch.seek(0, 3).events], []);
+        Reflect.deleteProperty(atlas.doc.clips, loop);
+      }
       batch.dispose();
       const screen = atlas.createScreen(1);
       const panel = screen.put(0, 'ui.panel', { x: 3, y: 5, w: 37, h: 21, scale: 2 });

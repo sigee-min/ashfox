@@ -8,6 +8,9 @@ import {
 import type { CompiledModel } from '../model/compiled';
 import type { StructureSourceUnit } from '../project/structure';
 
+export { readSpriteRamp } from '../project/sprite/readLayer';
+export { createCanonicalRaster } from '../compiler/sprite/raster';
+export { relativeLuminance, weightedSrgbLuminance } from '../textures/oklch';
 export { readSpriteDocument } from '../project/sprite/read';
 export { compileSpriteDocument, spritePreviewPng } from '../compiler/sprite/compile';
 export {
