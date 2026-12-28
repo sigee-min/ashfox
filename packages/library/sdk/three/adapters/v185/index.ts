@@ -50,7 +50,6 @@ import { createKtx2Reader } from './ktx2Reader';
 bindKtx2Reader(createKtx2Reader);
 export * from '../../core/regionalZip';
 export * from '../../core/worldFlora';
-export { worldLightFixtures } from '../../../content/lightRegistry';
 export { setWorldCamera, setWorldQuality } from '../../core/worldIntent';
 export * from '../../core/worldLights';
 export * from '../../core/worldParticles';

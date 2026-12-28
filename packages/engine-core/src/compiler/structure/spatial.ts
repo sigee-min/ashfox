@@ -155,8 +155,8 @@ export const resolveStructureLayerMaterial = (
   texture: TextureAsset,
 ): MaterialPolicy => {
   const pane = texture.metadata?.ashfoxPane;
-  if (layer !== 'emissive' && typeof pane === 'string')
-    return resolvePaneMaterialPolicy(hexToLinearRgb(pane));
+  if (layer !== 'emissive' && typeof pane === 'string' && texture.paneOptics)
+    return resolvePaneMaterialPolicy(hexToLinearRgb(pane), texture.paneOptics);
   const masked = layer === 'cutout' || (layer === 'emissive' && texture.renderSides === 'double');
   const opacity = BLENDED_LAYER_OPACITY[layer];
   const base = resolveMaterialPolicy(texture, {

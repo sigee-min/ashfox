@@ -1,5 +1,4 @@
 // Canonical Ashfox dielectric glass pane WGSL kernels for Bevy 0.20.1.
-// Matches getArtDirectionMaterial('glass_clear') and worldWindowLod.ts: one nonmetal pane at all distances.
 
 const ASHFOX_GLASS_F0: f32 = 0.04; // ((1.5 - 1.0) / (1.5 + 1.0))^2
 

@@ -50,7 +50,7 @@ class ImpactPulse {
     const data = {
       id: 'impact/' + key,
       sourceKind: 'impact',
-      fixture: 'interior',
+      appearance: { id: 'impact', weight: 1, halo: false },
       position: this.position,
       enclosure: { min: this.lower, max: this.upper },
       color: '#ffffff',
@@ -58,7 +58,13 @@ class ImpactPulse {
       intensity: 0,
       shadow: false,
     };
-    const source = { data, outdoor: false, phase: 0, weight: 1, halo: false };
+    const source = {
+      data,
+      outdoor: false,
+      phase: 0,
+      weight: data.appearance.weight,
+      halo: data.appearance.halo,
+    };
     const entry = { key, source, distance: 0, score: 0, order: 0 };
     this.bindings = [entry, { ...entry }];
   }

@@ -39,10 +39,14 @@ import {
 } from './ambience.ts';
 import type { ResolvedWater } from './waterWire.ts';
 import { WATER_BODY_KINDS, WATER_FOAM_STYLES } from './water.ts';
+import { isLightAppearance, type WorldLightAppearance } from './lightFixtures.ts';
+import { readArtDirectionContract, type ArtDirectionContract } from './artDirection.ts';
 import {
-  SURFACE_CLASS_IDS,
+  isSurfaceFamily,
+  MAX_SURFACE_FAMILIES,
+  surfaceFamilyKey,
   SURFACE_VARIATION_MASK,
-  type SurfaceClassId,
+  type SurfaceFamily,
   type SurfaceResponse,
   type SurfaceVariation,
 } from './surface.ts';
@@ -261,7 +265,7 @@ export interface RegionalLayer extends SurfaceResponse {
   readonly snow: boolean;
   readonly triplanar: boolean;
   readonly variation: SurfaceVariation;
-  readonly surfaceClass: SurfaceClassId;
+  readonly family: SurfaceFamily;
   readonly translucency?: number;
   /** Fraction of the array side occupied by one complete native pattern. */
   readonly patternScale?: number;
@@ -393,7 +397,7 @@ export interface RegionalLight {
   readonly members: readonly RegionalLightMember[];
   readonly id: string;
   readonly sourceKind: 'building' | 'poi';
-  readonly fixture: string;
+  readonly appearance: WorldLightAppearance;
   readonly position: RegionalPoint;
   readonly color: string;
   readonly radius: number;
@@ -510,6 +514,7 @@ const REGIONAL_WATER_WIRE = {
 } satisfies Record<keyof RegionalWater, WireTable[string]>;
 
 const REGIONAL_SCENE_WIRE = {
+  artDirection: wireRequired('record'),
   id: wireRequired('text'),
   atmosphere: wireRequired('record'),
   seaLevel: wireRequired('finite'),
@@ -531,6 +536,7 @@ export function readRegionalScene(bytes: Uint8Array): RegionalScene {
   check(
     scene.worldState,
     {
+      snowMaterial: wireRequired('index'),
       urbanStageLighting: wireRequired('flag'),
       defaultStage: wireRequired('text'),
       timeStages: wireRequired('list'),
@@ -539,6 +545,8 @@ export function readRegionalScene(bytes: Uint8Array): RegionalScene {
     },
     'worldState',
   );
+  if (scene.worldState.snowMaterial >= readArtDirectionContract(scene.artDirection).palette.length)
+    fail('Unknown snow material');
   check(
     scene.start,
     {
@@ -590,6 +598,7 @@ export interface RegionalPreview {
 
 /** The scene file of a generation: what holds for the whole world. */
 export interface RegionalScene {
+  readonly artDirection: ArtDirectionContract;
   readonly id: string;
   readonly atmosphere: WorldAtmosphereWire;
   /** Metres. */
@@ -608,6 +617,7 @@ export interface RegionalScene {
     readonly camera: ResolvedCamera;
   };
   readonly worldState: {
+    readonly snowMaterial: number;
     readonly urbanStageLighting: boolean;
     readonly defaultStage: WorldTimeStage;
     readonly timeStages: readonly { readonly stage: WorldTimeStage }[];
@@ -935,7 +945,7 @@ const LAYER_WIRE: WireTable = {
   snow: wireRequired('flag'),
   triplanar: wireRequired('flag'),
   variation: wireRequired('enum', Object.keys(SURFACE_VARIATION_MASK)),
-  surfaceClass: wireRequired('enum', SURFACE_CLASS_IDS),
+  family: wireRequired('record'),
   translucency: wireOptional('nonneg'),
   patternScale: wireOptional('nonneg'),
   borderLayer: wireRequired('finite'),
@@ -1018,13 +1028,17 @@ const checkArray = (value: unknown, extra: WireTable, label: string): void => {
   checkSlots(array, label);
   if ((array.tilePx & (array.tilePx - 1)) !== 0) fail(`${label}.tilePx is no power of two`);
   if (array.layers.length > 255) fail(`${label} has more than 255 layers`);
+  const families = new Set<string>();
   array.layers.forEach((value, at) => {
     const name = `${label} layer ${at}`;
-    const { borderLayer, emissive, translucency, patternScale } = checked<RegionalLayer>(
+    const { family, borderLayer, emissive, translucency, patternScale } = checked<RegionalLayer>(
       value,
       LAYER_WIRE,
       name,
     );
+    if (!isSurfaceFamily(family)) fail(name + ' invalid material family');
+    if (families.add(surfaceFamilyKey(family)).size > MAX_SURFACE_FAMILIES)
+      fail(label + ' too many material families');
     if (
       patternScale !== undefined &&
       (!(patternScale * array.tilePx >= 1 && patternScale <= 1) ||
@@ -1507,7 +1521,7 @@ const checkMembers = (kind: RegionalArchetype, kinds: readonly RegionalArchetype
         id: wireRequired('text'),
         members: wireRequired('list'),
         sourceKind: wireRequired('enum', ['building', 'poi']),
-        fixture: wireRequired('text'),
+        appearance: wireRequired('record'),
         position: wireRequired('vec3'),
         color: wireRequired('text'),
         radius: wireRequired('positive'),
@@ -1520,6 +1534,7 @@ const checkMembers = (kind: RegionalArchetype, kinds: readonly RegionalArchetype
       },
       kind.id,
     );
+    if (!isLightAppearance(lamp.appearance)) fail(kind.id + ' invalid light appearance');
     let last = '';
     for (const member of lamp.members) {
       checked(

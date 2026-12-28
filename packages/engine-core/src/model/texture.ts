@@ -137,6 +137,11 @@ export interface TextureSurfaceRole {
 }
 
 export interface TextureAsset {
+  readonly paneOptics?: {
+    readonly ior: number;
+    readonly albedo: readonly number[];
+    readonly roughness: number;
+  };
   readonly surfaceTiles?: readonly SurfaceTile[];
   readonly surfaceRoles?: readonly TextureSurfaceRole[];
   readonly defaultSurfaceRole?: string;

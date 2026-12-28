@@ -6,6 +6,7 @@ import {
   regionalTileKey,
   type RegionalTileRecord,
   type RegionalLight,
+  type RegionalScene,
   type RegionalPlacement,
   type RegionalFragment,
 } from '../../../spec/regionalIndex';
@@ -138,9 +139,14 @@ async function voxelFragments(cover: VoxelCover, models: FragmentModels, scope: 
   return { geometry, placements };
 }
 
-function voxelMaterial(ground: boolean, glass: boolean) {
+function voxelMaterial(
+  panes: RegionalScene['artDirection']['palette'],
+  ground: boolean,
+  glass: boolean,
+) {
+  if (glass && panes.length !== 1) throw new Error('Voxel panes require one glass material');
   const material = glass
-    ? threeAdapter().materialHooks.voxelPane()
+    ? threeAdapter().materialHooks.voxelPane(panes[0]!)
     : new THREE.MeshStandardMaterial(ground ? {} : { metalness: 1, emissive: 0xffffff });
   if (!glass) {
     material.shadowSide = THREE.DoubleSide;
@@ -287,6 +293,7 @@ function voxelTerrainGroups(root: THREE.Group, tileBlocks: number) {
 
 async function loadRegionalVoxels(
   source: RegionalSource,
+  palette: RegionalScene['artDirection']['palette'],
   reader: VoxelReader,
   spatial: RegionalSpatial,
   root: THREE.Group,
@@ -302,6 +309,7 @@ async function loadRegionalVoxels(
   publish: (cover: RegionalFragmentCover) => void,
   blocks?: readonly VoxelModelBlock[],
 ) {
+  const panes = palette.filter((m) => m.surfaceState === 'glass');
   const spawn = sight();
   const file = 'ashfox-voxel.wasm';
   const voxelModuleUrl = URL.canParse(file, sdkModuleBaseUrl)
@@ -354,7 +362,7 @@ async function loadRegionalVoxels(
           meters,
           current: valid,
           terrain,
-          material: voxelMaterial,
+          material: (ground, glass) => voxelMaterial(panes, ground, glass),
         },
         residents,
         cover,

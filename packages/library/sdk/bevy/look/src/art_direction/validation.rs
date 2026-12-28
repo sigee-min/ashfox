@@ -63,31 +63,6 @@ const EXPECTED_UNITS: [(&str, &str); 23] = [
     ("tolerance", "relative_fraction_0_1"),
     ("transmission", "transmission_0_1"),
 ];
-const EXPECTED_MATERIALS: [(&str, Option<ArtDirectionBandId>); 20] = {
-    use ArtDirectionBandId::{Roads, Roofs, Terrain, Walls};
-    [
-        ("roof_slate", Some(Roofs)),
-        ("roof_terracotta", Some(Roofs)),
-        ("roof_thatch", Some(Roofs)),
-        ("terrain_meadow", Some(Terrain)),
-        ("terrain_soil", Some(Terrain)),
-        ("terrain_rock", Some(Terrain)),
-        ("foliage_canopy", Some(Terrain)),
-        ("wood_bark", Some(Terrain)),
-        ("road_cobble", Some(Roads)),
-        ("road_dirt", Some(Roads)),
-        ("road_asphalt", Some(Roads)),
-        ("wall_stone", Some(Walls)),
-        ("wall_plaster", Some(Walls)),
-        ("wall_brick", Some(Walls)),
-        ("wall_timber", Some(Walls)),
-        ("metal_iron", None),
-        ("glass_clear", None),
-        ("water_surface", None),
-        ("wet_stone", None),
-        ("terrain_snow", Some(Terrain)),
-    ]
-};
 
 const NONMETAL_ALBEDO_MIN: f64 = 0.04;
 const NONMETAL_ALBEDO_MAX: f64 = 0.65;
@@ -317,23 +292,16 @@ fn validate_palette(
     bands: &BTreeMap<ArtDirectionBandId, ArtDirectionBand>,
     tol: f64,
 ) -> Result<(), LookError> {
-    if palette.len() != EXPECTED_MATERIALS.len() {
-        return Err(invalid(
-            "artDirection.palette",
-            "20 canonical material entries",
-        ));
+    if palette.is_empty() {
+        return Err(invalid("artDirection.palette", "nonempty palette"));
     }
     let mut seen = HashSet::new();
     for (idx, mat) in palette.iter().enumerate() {
-        let Some(&(_, expected_band)) = EXPECTED_MATERIALS.iter().find(|(id, _)| *id == mat.id)
-        else {
-            return Err(invalid("palette.id", "canonical material id"));
-        };
+        if mat.id.trim().is_empty() || mat.id.trim() != mat.id {
+            return Err(invalid("palette.id", "nonempty trimmed material id"));
+        }
         if mat.index as usize != idx || !seen.insert(mat.id.as_str()) {
             return Err(invalid("palette.index", "unique sequential index"));
-        }
-        if mat.band != expected_band {
-            return Err(invalid("palette.band", "canonical band for material id"));
         }
         check_range(mat.metallic, 0.0, 1.0, "palette.metallic")?;
         check_range(mat.coat, 0.0, 1.0, "palette.coat")?;

@@ -418,7 +418,6 @@ export const emitThreeSdk = (options?: SdkGenerationOptions): readonly Generated
     ...THREE_SPEC_INPUTS.map(spec),
     ...discoveredSpecs.map((file) => strip(file.content, file.key)),
     spec('post.ts'),
-    strip(readEmbeddedSource('content/lightRegistry.ts'), 'content/lightRegistry.ts'),
     ...THREE_SPEC_MODULES.map(spec),
     ...THREE_CORE_CONTRACT_MODULES.map((file) =>
       strip(readSdkCoreFile('three', file), `three/core/${file}`),
@@ -461,11 +460,7 @@ export const emitThreeSdk = (options?: SdkGenerationOptions): readonly Generated
       'bindKtx2Reader(createKtx2Reader);',
     ].join('\n'),
   ];
-  const bodyModules = [
-    readEmbeddedSource('content/lightFixtures.ts'),
-    ...shaders.emit(),
-    ...moduleSections,
-  ];
+  const bodyModules = [...shaders.emit(), ...moduleSections];
   const runtimeReservedTypes = collectTsDeclaredTypes([THREE_HEADER, ...bodyModules]);
   const hookSchemaSection = emitThreeHookSchemas(
     options?.hookSchemas ?? [],

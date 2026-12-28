@@ -46,7 +46,7 @@ impl From<&[RegionalLayer]> for SurfaceTable {
                 l.wet_roughness_floor,
             );
             // Dry foliage uses the coating slot for transmission. Zero w denotes an unbound layer.
-            rows[2] = if l.surface_class == "foliage" {
+            rows[2] = if l.family.foliage {
                 Vec4::new(l.translucency, 0., 0., -scale)
             } else {
                 Vec4::new(l.wall_coating, l.porosity, f32::from(l.wet), scale)

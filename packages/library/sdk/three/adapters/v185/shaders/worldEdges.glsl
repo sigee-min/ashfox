@@ -21,9 +21,9 @@ vec3 ashfoxTilt(vec2 tilt) {
 #if ASHFOX_WEATHERING
 vec4 ashfoxWeatherResponse(vec4 d, uvec4 kinds, float cavity, int surfaceId, float sky) {
   const int ids[ASHFOX_SURFACE_CLASS_COUNT] = ASHFOX_WEATHER_IDS;
-  const vec4 response[5] = ASHFOX_WEATHER_RESPONSE;
+  const vec4 response[ASHFOX_SURFACE_CLASS_COUNT] = ASHFOX_WEATHER_RESPONSE;
   int id = ids[surfaceId];
-  if (id == ASHFOX_GRIME_ID) return response[id] * max(cavity, 1.0 - smoothstep(0.0, ASHFOX_GRIME_SKY, sky));
+  if (id == ASHFOX_GRIME_ID) return response[surfaceId] * max(cavity, 1.0 - smoothstep(0.0, ASHFOX_GRIME_SKY, sky));
   if (id == ASHFOX_UNWEATHERED_ID) return vec4(0.0);
   float ground = ashfoxNearest(d, kinds, ASHFOX_GROUND);
   float contact = id == ASHFOX_DUST_ID ? ground : min(ground, ashfoxNearest(d, kinds, ASHFOX_WATER));
@@ -32,7 +32,7 @@ vec4 ashfoxWeatherResponse(vec4 d, uvec4 kinds, float cavity, int surfaceId, flo
   // Supply the classified distance instead and bound its exponential tails.
   vec4 weights = ashfoxWeatherMask(d, uvec4(0u), contact, sky);
   weights.w *= step(0.5, vAshfoxWorldNormal.y);
-  return response[id] * (weights[id] * ashfoxEdgeBand(contact, ASHFOX_HEIGHTS[id]));
+  return response[surfaceId] * (weights[id] * ashfoxEdgeBand(contact, ASHFOX_HEIGHTS[id]));
 }
 #endif
 #endif

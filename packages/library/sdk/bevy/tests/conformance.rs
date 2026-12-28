@@ -1102,10 +1102,10 @@ fn client_gltf_label_helper_and_exit_cleanup() {
 fn physical_material_response_angles_and_iod_parity() {
     let p = env!("CARGO_MANIFEST_DIR");
     let js = format!(
-        "import{{DEFAULT_ART_DIRECTION_CONTRACT as D,serializeArtDirectionContract as S}}from'file://{p}/../spec/artDirection.ts';process.stdout.write(S(D));"
+        "const root='{p}/../../../../';require(root+'scripts/tests/tsRegister');const D=require(root+'packages/engine-core/tests/support/look').testArtDirection;process.stdout.write(require(root+'packages/library/sdk/spec/artDirection').serializeArtDirectionContract(D));"
     );
     let o = std::process::Command::new("node")
-        .args(["--experimental-strip-types", "-e", &js])
+        .args(["--no-experimental-strip-types", "-e", &js])
         .output()
         .unwrap();
     assert!(o.status.success());

@@ -698,7 +698,7 @@ registerTest(
             const x = tile.x * side + u,
               z = tile.z * side + v,
               i = v * side + u;
-            if (header.arrays.terrain.layers[Number(id)]!.surfaceClass === 'cobble')
+            if (header.arrays.terrain.layers[Number(id)]!.family.id === 'cobble')
               curb.add([x, z].join());
             if (nav[i >> 3]! & (1 << (i & 7))) walk.set([x, z].join(), { x, z, y: h / 8 });
           }

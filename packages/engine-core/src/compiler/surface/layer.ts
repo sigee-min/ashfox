@@ -1,8 +1,4 @@
-import {
-  SURFACE_CLASSES,
-  validPomDepth,
-  type SurfaceTilePx,
-} from '../../../../library/sdk/spec/surface';
+import { validPomDepth, type SurfaceTilePx } from '../../../../library/sdk/spec/surface';
 import { tileSurfaceNormals } from '../../textures/surface/normals';
 import type { AshfoxBlockSettings } from '../../settings';
 import { bakePbrSurfaceTile, resolvePbrMapPack } from '../../textures/surface/pbrPack';
@@ -10,7 +6,6 @@ import { classifyMaterialSymmetry } from '../../textures/surface/materials/share
 import { SourceFailureError } from '../../project/source/failure';
 import type { SurfaceCatalog } from './surfaceLookup';
 type Surface = SurfaceCatalog['surfaces'][number];
-type OpticalClass = keyof typeof SURFACE_CLASSES;
 
 const assertUnitField = (file: string, id: string, field: string, value: number | undefined) => {
   if (value === undefined) return;
@@ -34,7 +29,7 @@ export const resolveLayer = (indices: ReadonlyMap<string, number>, id: string) =
 /** Validates and lowers one surface declaration into its typed physical descriptor. */
 const lowerDescriptor = (record: Surface) => {
   const { value, recipe, id, file } = record;
-  const { flags, material } = value;
+  const { family } = record;
   assertUnitField(file, id, 'porosity', value.porosity);
   const reliefDepthM = value.relief_depth ?? recipe.value.relief;
   if (!validPomDepth(reliefDepthM)) {
@@ -46,19 +41,13 @@ const lowerDescriptor = (record: Surface) => {
       },
     ]);
   }
-  const surfaceClass = flags.water
-    ? 'glass'
-    : flags.foliage
-      ? 'foliage'
-      : (material as OpticalClass);
-  const spec = SURFACE_CLASSES[surfaceClass];
+
   return {
-    surfaceClass,
+    family,
     reliefDepthM,
     slopeStrength: recipe.value.slope_strength,
     roughness: value.roughness,
-    porosity: value.porosity ?? spec.porosity,
-    weatheringClass: spec.weatheringClass,
+    porosity: record.porosity,
   };
 };
 
@@ -81,14 +70,13 @@ export const resolveSurfaceTile = (
   descriptor: ReturnType<typeof lowerDescriptor>,
   masonryCap = false,
 ) => {
-  const { recipe, value, pbrMaps } = record;
+  const { recipe, pbrMaps } = record;
   const tile = pbrMaps
     ? resolvePbrMapPack(pbrMaps.bytes, tilePx, descriptor.reliefDepthM)
     : bakePbrSurfaceTile(
         { ...recipe.value, relief: descriptor.reliefDepthM },
         tilePx,
         blocks,
-        value.material,
         masonryCap,
       );
   if (descriptor.roughness !== undefined) tile.roughness.fill(descriptor.roughness);
@@ -101,9 +89,12 @@ export const layerMetadata = (record: Surface, indices: ReadonlyMap<string, numb
   const symmetry =
     record.recipe.schema === 'leaf_cluster'
       ? 'directional'
-      : classifyMaterialSymmetry(record.recipe.value.layers, record.value.material);
+      : classifyMaterialSymmetry(
+          record.recipe.value.layers,
+          record.recipe.value.pigment.directional,
+        );
   return {
-    surfaceClass: descriptor.surfaceClass,
+    family: descriptor.family,
     ...flags,
     ...(record.recipe.schema === 'leaf_cluster'
       ? { translucency: record.recipe.value.translucency }
@@ -112,7 +103,6 @@ export const layerMetadata = (record: Surface, indices: ReadonlyMap<string, numb
     variation: symmetry === 'directional' ? variation : 'none',
     connectClass: connect,
     borderLayer: border ? resolveLayer(indices, border) : -1,
-    weatheringClass: descriptor.weatheringClass,
     reliefDepthM: descriptor.reliefDepthM,
     reliefSteps: record.value.relief_steps,
     reliefFadeStartM: record.value.relief_fade_start,

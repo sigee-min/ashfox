@@ -2,6 +2,7 @@ import { round2 } from '@ashfox/internal-contracts';
 import { hexToLinearRgb, linearRgbToHex } from '../../project/program/syntax/emission';
 import {
   WORLD_POINT_LIGHT,
+  type WorldLightAppearance,
   type WorldLightEnclosure,
 } from '../../../../library/sdk/spec/lightFixtures';
 import { HEARTH_LIGHT_KIND } from '../structure/mesh/lighting';
@@ -10,7 +11,7 @@ interface WorldNightLight {
   readonly room?: string;
   readonly id: string;
   readonly sourceKind: 'building' | 'poi' | 'landmark' | 'cave';
-  readonly fixture: string;
+  readonly appearance: WorldLightAppearance;
   readonly position: readonly [number, number, number];
   readonly color: string;
   readonly radius: number;
@@ -66,17 +67,9 @@ const compareByBinEnergyId = (a: WorldNightLight, b: WorldNightLight): number =>
   return compareText(a.id, b.id);
 };
 
-const inferLightShadow = (light: WorldNightLight): boolean => {
-  if (typeof light.shadow === 'boolean') return light.shadow;
-  if (light.enclosure !== undefined) return true;
-  if (light.sourceKind === 'building' || light.sourceKind === 'cave') return true;
-  return light.fixture !== 'neon';
-};
-
 /**
  * Merges overrides by explicit source identity (later non-positive entries suppress the emitter),
- * resolves unspecified shadow eligibility from physical emitter and enclosure data, retains
- * distinct authored sources even at coincident mounts, and returns a deterministic order invariant to input ordering.
+ * retains distinct authored sources even at coincident mounts, and returns a deterministic order invariant to input ordering.
  */
 const canonicalizeWorldLights = (
   lights: readonly WorldNightLight[],
@@ -84,10 +77,7 @@ const canonicalizeWorldLights = (
   const byId = new Map<string, WorldNightLight>();
   for (const light of lights) {
     if (!isFinitePositiveLight(light)) byId.delete(light.id);
-    else {
-      const shadow = inferLightShadow(light);
-      byId.set(light.id, light.shadow === shadow ? light : { ...light, shadow });
-    }
+    else byId.set(light.id, light);
   }
   return [...byId.values()].sort(compareByBinEnergyId);
 };
@@ -103,7 +93,7 @@ const clusterGroupKey = (light: WorldNightLight, binMetres: number): string =>
   [
     spatialBinKey(light.position, binMetres),
     light.sourceKind,
-    light.fixture,
+    light.appearance.id,
     light.shadow === true ? 's1' : 's0',
     light.room,
     light.flicker,

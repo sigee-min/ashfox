@@ -1506,7 +1506,12 @@ const applyInitialWeather = (
   initial: ResolvedWorldAtmoStage,
   wetness: WetnessController,
   uniforms: AshfoxWetnessUniforms,
+  meta: WorldAtmoMeta | undefined,
 ): void => {
+  const snow = meta?.worldState?.snowMaterial;
+  const coating = uniforms.uAshfoxSnowMaterial.value;
+  if (snow) coating.fromArray(snow);
+  else coating.set(0, 0, 0, 0);
   if (!initial.weather) return;
   wetness.setWetness({
     rainIntensity: initial.weather.rain,
@@ -1729,12 +1734,12 @@ export function createAshfoxWorldAtmosphere(
   const visibility = createAtmosphereSun(scene, group, sky, tier, sunVisUniforms);
   group.visible = false;
   scene.add(group);
-  const wTune = options?.wetnessTuning ?? WETNESS_TUNING;
   const ownsWetness = !options?.wetnessController;
   const wetness = options?.wetnessController ?? new WetnessController(DEFAULT_WETNESS_STATE);
   const shore = createWorldShoreStore();
   const wetnessUniforms: AshfoxWetnessUniforms = {
     uAshfoxSnowIntensity: uVal(0),
+    uAshfoxSnowMaterial: uVal(new THREE.Vector4()),
     uAshfoxRainIntensity: uVal(0),
     uAshfoxSurfaceWetness: uVal(0),
     uAshfoxPuddleCoverage: uVal(0),
@@ -1742,7 +1747,7 @@ export function createAshfoxWorldAtmosphere(
     uAshfoxShoreMap: uVal(shore.emptyTexture),
     uAshfoxShoreBounds: uVal(new THREE.Vector4(0, 0, 0, 0)),
     uAshfoxShoreRange: uVal(new THREE.Vector4(0, 1, 0, 0)),
-    ...createWetTuningUniforms(wTune),
+    ...createWetTuningUniforms(options?.wetnessTuning ?? WETNESS_TUNING),
   };
   syncWetnessUniforms(wetnessUniforms, wetness);
   const lightBake = { uAshfoxStageLightScale: uVal(1) };
@@ -2081,7 +2086,7 @@ export function createAshfoxWorldAtmosphere(
       );
       const { resolved: initial, schedule } = applyStage();
       if (readMeta()?.worldState) syncLightingSchedule(root, initial.stage, schedule);
-      applyInitialWeather(initial, wetness, wetnessUniforms);
+      applyInitialWeather(initial, wetness, wetnessUniforms, readMeta());
       if (camera) ensureCsm(camera);
       prepareMeshes(root);
       attached = true;

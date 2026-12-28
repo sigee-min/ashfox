@@ -1,4 +1,3 @@
-import { getArtDirectionMaterial } from '../../../library/sdk/spec/artDirection';
 import { resolveVfxBlendMode } from '../vfx/blendRuntime';
 import type { VfxBlendMode } from '../vfx/contract';
 import type { TextureAsset } from './texture';
@@ -36,7 +35,7 @@ interface MaterialPolicyOptions {
 }
 
 /** Roughness factor used when a texture declares no PBR roughness. */
-const DEFAULT_MATERIAL_ROUGHNESS = 0.88;
+export const DEFAULT_MATERIAL_ROUGHNESS = 0.88;
 /** Alpha cutoff used by every masked (cutout) material. */
 const MASK_ALPHA_CUTOFF = 0.5;
 
@@ -85,11 +84,6 @@ export const resolveMaterialPolicy = (
   };
 };
 
-const PANE_GLASS = getArtDirectionMaterial('glass_clear');
-const PANE_REFLECTANCE = ((PANE_GLASS.ior - 1) / (PANE_GLASS.ior + 1)) ** 2;
-/** Two air-glass Fresnel interfaces at normal incidence (IOR 1.5 -> ~7.84% reflectance). */
-const PANE_ALPHA = Number((1 - (1 - PANE_REFLECTANCE) ** 2).toFixed(4));
-
 /**
  * The one law of glass that does not emit, at every distance: clear glass, times the hue of its
  * pane, which is white unless the source states a tint. Single sided, for a pane is a thin box
@@ -97,17 +91,20 @@ const PANE_ALPHA = Number((1 - (1 - PANE_REFLECTANCE) ** 2).toFixed(4));
  */
 export const resolvePaneMaterialPolicy = (
   tint: readonly [number, number, number],
+  glass: { readonly ior: number; readonly albedo: readonly number[]; readonly roughness: number },
 ): MaterialPolicy => {
+  const reflectance = ((glass.ior - 1) / (glass.ior + 1)) ** 2;
+  const opacity = Number((1 - (1 - reflectance) ** 2).toFixed(4));
   const peak = Math.max(...tint) || 1;
-  const [r, g, b] = PANE_GLASS.albedoLinear;
+  const [r, g, b] = glass.albedo as readonly [number, number, number];
   return {
     alphaMode: 'BLEND',
-    opacity: PANE_ALPHA,
+    opacity,
     doubleSided: false,
     unlit: false,
     color: [(r * tint[0]) / peak, (g * tint[1]) / peak, (b * tint[2]) / peak],
     metallic: 0,
-    roughness: PANE_GLASS.roughness,
+    roughness: glass.roughness,
     normalScale: 1,
   };
 };

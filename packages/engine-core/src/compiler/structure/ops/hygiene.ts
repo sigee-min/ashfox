@@ -121,9 +121,19 @@ const checkUnitHygiene = (
     if (record.schema === 'asset_ref') imports.add(record.value.source);
     if (record.schema === 'surface_texture' || record.schema === 'leaf_cluster')
       markAliases(imports, record.value.profile);
+    if (record.schema === 'material_family')
+      markAliases(imports, record.value.weather, record.value.pigment);
     if (record.schema === 'surface') {
       const { texture, side, border } = record.value;
-      markAliases(imports, texture, side, border);
+      markAliases(
+        imports,
+        texture,
+        side,
+        border,
+        record.value.material,
+        record.value.pigment,
+        record.value.substrate,
+      );
     }
     if (record.schema === 'block') {
       const { value } = record;

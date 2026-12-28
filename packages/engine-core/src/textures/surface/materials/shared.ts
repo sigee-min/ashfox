@@ -1,16 +1,7 @@
 import type { RecordEntry } from '../../../project/stdlib/records';
 import { reliefLimit } from '../../procedural/relief';
 import { clamp01 } from '@ashfox/internal-contracts';
-import {
-  ART_DIRECTION_BOUNDS,
-  getArtDirectionMaterial,
-  getArtDirectionMicroRelief,
-  isArtDirectionMaterialId,
-  type ArtDirectionMaterialId,
-  type ArtDirectionMaterialSpec,
-  type ArtDirectionMicroReliefProfile,
-} from '../../../../../library/sdk/spec/artDirection';
-import { SURFACE_CLASSES } from '../../../../../library/sdk/spec/surface';
+import { ART_DIRECTION_BOUNDS } from '../../../../../library/sdk/spec/artDirection';
 import { hash2d } from '../../../math/noise';
 import type { LinearTriple } from '../../procedural/contract';
 import { fract, mixRgb } from '../../procedural/noise';
@@ -28,13 +19,7 @@ const MICRO_RELIEF_SEED_OFFSET = 613;
 const MAX_MICRO_RELIEF_CACHE = 8;
 const MAX_MICRO_RELIEF_CELLS = 262144;
 
-/** Prebound canonical palette optics and bake-only micro-relief profile for one material ID. */
-export interface BoundMaterialProfile {
-  readonly id: ArtDirectionMaterialId;
-  readonly roughness: number;
-  readonly relief: ArtDirectionMicroReliefProfile;
-  readonly spec: ArtDirectionMaterialSpec;
-}
+export type BoundMaterialProfile = RecordEntry<'palette_material'>['value'];
 
 /** Full correlated per-texel PBR sample emitted by structured material generators. */
 export interface MaterialSample {
@@ -52,10 +37,9 @@ export interface MaterialContext {
   readonly seed: number;
   readonly size: number;
   readonly quantizeSteps: number;
-  readonly surfaceMaterial?: string;
   readonly masonryCap?: boolean;
   readonly reliefDepthM: number;
-  readonly profile: BoundMaterialProfile;
+  readonly profile?: BoundMaterialProfile;
 }
 
 type MaterialSymmetryPolicy = 'neutral' | 'masonry' | 'directional';
@@ -86,7 +70,7 @@ const DIRECTIONAL_KERNELS: ReadonlySet<string> = new Set([
 /** Single canonical material-family policy derived solely from active layer & surface semantics. */
 export const classifyMaterialSymmetry = (
   layers: readonly PolicyLayerInput[],
-  surfaceMaterial?: string,
+  directional = false,
 ): MaterialSymmetryPolicy => {
   let hasActive = false;
   let masonry: PolicyLayerInput | undefined;
@@ -111,11 +95,7 @@ export const classifyMaterialSymmetry = (
     return bevel >= 0.11 || (cols === rows && stagger === 0) ? 'neutral' : 'masonry';
   }
   if (hasBricks) return 'masonry';
-  if (hasTiles) {
-    return surfaceMaterial === 'ceramic_tile' || surfaceMaterial === undefined
-      ? 'directional'
-      : 'neutral';
-  }
+  if (hasTiles && directional) return 'directional';
   return 'neutral';
 };
 
@@ -125,13 +105,17 @@ export const hasMasonryCapSurface = (record: {
     | { readonly schema: 'leaf_cluster' }
     | {
         readonly schema: 'surface_texture';
-        readonly value: { readonly layers: readonly PolicyLayerInput[] };
+        readonly value: {
+          readonly layers: readonly PolicyLayerInput[];
+          readonly pigment?: BoundMaterialProfile;
+        };
       };
-  readonly value: { readonly side?: string; readonly material?: string };
+  readonly value: { readonly side?: string };
 }): boolean =>
   record.recipe.schema !== 'leaf_cluster' &&
   !record.value.side &&
-  classifyMaterialSymmetry(record.recipe.value.layers, record.value.material) === 'masonry' &&
+  classifyMaterialSymmetry(record.recipe.value.layers, record.recipe.value.pigment?.directional) ===
+    'masonry' &&
   record.recipe.value.layers.some((l) => l.amount > 0 && l.kernel === 'masonry_bevel');
 
 const vertexHash = (ix: number, iy: number, px: number, py: number, seed: number, c4: boolean) => {
@@ -214,38 +198,6 @@ const NONMETAL_ALBEDO_MAX = ART_DIRECTION_BOUNDS.nonmetalAlbedoMax;
 export const DRY_ROUGHNESS_MIN = ART_DIRECTION_BOUNDS.dryRoughnessMin;
 export const DRY_ROUGHNESS_MAX = ART_DIRECTION_BOUNDS.dryRoughnessMax;
 
-const PROFILE_CACHE = new Map<string, BoundMaterialProfile>();
-
-/** Prebinds canonical palette optics and bake-only micro-relief profile (fails closed on unknown ID). */
-export const bindMaterialProfile = (id: string): BoundMaterialProfile => {
-  const hit = PROFILE_CACHE.get(id);
-  if (hit) return hit;
-  const spec = getArtDirectionMaterial(id);
-  const relief = getArtDirectionMicroRelief(id);
-  const bound: BoundMaterialProfile = Object.freeze({
-    id: spec.id as ArtDirectionMaterialId,
-    roughness: spec.roughness,
-    relief,
-    spec,
-  });
-  PROFILE_CACHE.set(id, bound);
-  return bound;
-};
-
-/** Closed semantic mapping from `SURFACE_CLASSES` IDs to canonical palette IDs. */
-const SURFACE_CLASS_TO_MATERIAL_ID: Readonly<Record<string, ArtDirectionMaterialId>> = {
-  stone: 'wall_stone',
-  brick: 'wall_brick',
-  cobble: 'road_cobble',
-  plaster: 'wall_plaster',
-  wood: 'wall_timber',
-  metal: 'metal_iron',
-  glass: 'glass_clear',
-  ceramic_tile: 'roof_terracotta',
-  soil: 'terrain_soil',
-  foliage: 'terrain_meadow',
-};
-
 export const primaryLayer = (layers: readonly PolicyLayerInput[]) => {
   let best = -1;
   for (let i = 0; i < layers.length; i++) {
@@ -256,76 +208,6 @@ export const primaryLayer = (layers: readonly PolicyLayerInput[]) => {
     if (best < 0 || l.amount > layers[best]!.amount) best = i;
   }
   return best;
-};
-
-const KERNEL_TO_MATERIAL_ID: Readonly<Record<string, ArtDirectionMaterialId>> = {
-  turf: 'terrain_meadow',
-  bark: 'wood_bark',
-  plank_grain: 'wall_timber',
-  planks: 'wall_timber',
-  fibers: 'roof_thatch',
-  bevel_frame: 'wall_stone',
-  strata: 'terrain_rock',
-  voronoi: 'terrain_rock',
-  cracks: 'terrain_rock',
-  micro_fracture: 'terrain_rock',
-  ripples: 'road_dirt',
-  speckle: 'terrain_soil',
-  stripes: 'road_asphalt',
-};
-
-const resolveKernelMaterialId = (
-  layers: readonly PolicyLayerInput[],
-  kernel: string | undefined,
-  colors: readonly LinearTriple[],
-  surfaceMaterial?: string,
-): ArtDirectionMaterialId => {
-  if (kernel === 'masonry_bevel') {
-    const m = layers.find((l) => l.amount > 0 && l.kernel === 'masonry_bevel')!;
-    if ((m.bevel ?? 0.08) >= 0.11) return 'road_cobble';
-    return getRampMeta(colors).isWarmClay ? 'wall_brick' : 'wall_stone';
-  }
-  if (kernel === 'bricks') return getRampMeta(colors).isWarmClay ? 'wall_brick' : 'wall_stone';
-  if (kernel === 'tiles') {
-    if (classifyMaterialSymmetry(layers, surfaceMaterial) === 'neutral') return 'wall_stone';
-    return getRampMeta(colors).isWarmClay ? 'roof_terracotta' : 'roof_slate';
-  }
-  const direct = kernel !== undefined ? KERNEL_TO_MATERIAL_ID[kernel] : undefined;
-  if (direct !== undefined) return direct;
-  return getRampMeta(colors).isNaturalStone ? 'wall_stone' : 'wall_plaster';
-};
-
-/**
- * Resolves the canonical palette material ID from an explicit `surfaceMaterial`
- * or strictly from validated recipe optics/kernels (zero file-name heuristics).
- * Fails closed on any unknown explicit ID.
- */
-export const resolveCanonicalMaterialId = (
-  layers: readonly PolicyLayerInput[],
-  colors: readonly LinearTriple[],
-  metallic = 0,
-  surfaceMaterial?: string,
-): ArtDirectionMaterialId => {
-  if (surfaceMaterial !== undefined) {
-    if (isArtDirectionMaterialId(surfaceMaterial)) return surfaceMaterial;
-    if (!Object.hasOwn(SURFACE_CLASSES, surfaceMaterial)) {
-      throw new RangeError(`Unknown surface material id '${surfaceMaterial}'`);
-    }
-    const base = SURFACE_CLASS_TO_MATERIAL_ID[surfaceMaterial]!;
-    if (metallic >= 0.5 && base !== 'glass_clear') return 'metal_iron';
-    if (base === 'wall_timber' && layers.some((l) => l.amount > 0 && l.kernel === 'bark')) {
-      return 'wood_bark';
-    }
-    if (base === 'wall_stone') {
-      const k = layers[primaryLayer(layers)]?.kernel;
-      if (k === 'tiles' || k === 'strata' || k === 'voronoi' || k === 'cracks') {
-        return resolveKernelMaterialId(layers, k, colors, surfaceMaterial);
-      }
-    }
-    return base;
-  }
-  if (metallic >= 0.5) return 'metal_iron';
-  return resolveKernelMaterialId(layers, layers[primaryLayer(layers)]?.kernel, colors);
 };
 
 /**
@@ -439,18 +321,18 @@ export const sampleMicroRelief = (
   v: number,
   seed: number,
   size: number,
-  profile: BoundMaterialProfile,
+  profile: BoundMaterialProfile | undefined,
   c4 = false,
   repeatExtentM = TILE_REPEAT_EXTENT_M,
 ): number => {
-  const { relief } = profile;
-  if (relief.policy === 'none' || relief.rmsHeightM <= 0) return 0;
+  if (!profile?.frequency || !profile.rms_height) return 0;
+  const [freqU, freqV] = profile.frequency as readonly [number, number];
   // Scale the pair together so a capped cross-grain axis still leaves
   // the long grain elongated. Round to periodic lattice counts only at the end.
-  const peak = Math.max(relief.freqUCyclesPerM, relief.freqVCyclesPerM) * repeatExtentM;
+  const peak = Math.max(freqU, freqV) * repeatExtentM;
   const multiplier = Math.min(LAPLACIAN_PEAK_MULTIPLIER, reliefLimit(size) / peak);
-  const fx = physicalCyclesPerTile(relief.freqUCyclesPerM * multiplier, size, repeatExtentM);
-  const fy = physicalCyclesPerTile(relief.freqVCyclesPerM * multiplier, size, repeatExtentM);
+  const fx = physicalCyclesPerTile(freqU * multiplier, size, repeatExtentM);
+  const fy = physicalCyclesPerTile(freqV * multiplier, size, repeatExtentM);
   if (fx <= 0 || fy <= 0) return 0;
   return evalMicroReliefGrid(
     getMicroReliefGrid(fx, fy, seed + MICRO_RELIEF_SEED_OFFSET, c4 && fx === fy),
@@ -462,22 +344,23 @@ export const sampleMicroRelief = (
 /** Converts a scaled unit-RMS relief signal to normalized `[0, 1]` tile height units. */
 export const microSignalHeightDelta = (
   signal: number,
-  profile: BoundMaterialProfile,
+  profile: BoundMaterialProfile | undefined,
   reliefDepthM: number,
-): number => (reliefDepthM > 0 ? (signal * profile.relief.rmsHeightM) / reliefDepthM : 0);
+): number => (profile && reliefDepthM > 0 ? (signal * profile.rms_height) / reliefDepthM : 0);
 
 /**
  * Derives micro-roughness about the resolved material baseline from the same scaled relief
  * signal that drives the normal (positive crests smoother, negative valleys/pores rougher).
  */
 export const calibrateMicroRoughness = (
-  profile: BoundMaterialProfile,
+  profile: BoundMaterialProfile | undefined,
   signal: number,
   extraOffset = 0,
 ): number => {
+  if (!profile) return 0;
   const rSig = signal < -2.2 ? -2.2 : signal > 2.2 ? 2.2 : signal;
-  const raw = profile.roughness - rSig * profile.relief.roughnessFromRelief + extraOffset;
-  if (profile.spec.surfaceState === 'dry') return clampDryRoughness(raw);
+  const raw = profile.roughness - rSig * profile.relief_roughness + extraOffset;
+  if (profile.state === 'dry') return clampDryRoughness(raw);
   return clampChannel(raw, ART_DIRECTION_BOUNDS.metalRoughnessMin, 1);
 };
 
@@ -499,8 +382,6 @@ export const clampDryReflectance = (rgb: LinearTriple): LinearTriple => {
 /** Precomputed tile-invariant properties of a linear color ramp. */
 interface RampMeta {
   readonly isNeutralMultiplier: boolean;
-  readonly isNaturalStone: boolean;
-  readonly isWarmClay: boolean;
 }
 
 const rampMetaCache = new WeakMap<readonly LinearTriple[], RampMeta>();
@@ -559,13 +440,7 @@ export const getRampMeta = (colors: readonly LinearTriple[]): RampMeta => {
   let meta = rampMetaCache.get(colors);
   if (!meta) {
     const isNeutralMultiplier = isNeutralMultiplierRamp(colors);
-    const mid = colors[Math.floor(colors.length / 2)]!;
-    const hi = Math.max(mid[0], mid[1], mid[2]);
-    const lo = Math.min(mid[0], mid[1], mid[2]);
-    const sat = hi <= 1e-5 ? 1 : (hi - lo) / hi;
-    const isNaturalStone = !isNeutralMultiplier && hi > 1e-5 && sat < 0.34 && rgbLuma(mid) < 0.55;
-    const isWarmClay = mid[0] > mid[1] * 1.4 && mid[0] > mid[2] * 1.65;
-    meta = { isNeutralMultiplier, isNaturalStone, isWarmClay };
+    meta = { isNeutralMultiplier };
     rampMetaCache.set(colors, meta);
   }
   lastRampColors = colors;

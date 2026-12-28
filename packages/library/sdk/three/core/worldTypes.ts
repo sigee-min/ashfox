@@ -1,7 +1,6 @@
 import type { WorldWeatherEffect } from '../../spec/ambient';
 import type { RegionalScene } from '../../spec/regionalIndex';
-import type { WorldLightFixture } from '../../content/lightRegistry';
-import type { WorldLightEnclosure } from '../../spec/lightFixtures';
+import type { WorldLightAppearance, WorldLightEnclosure } from '../../spec/lightFixtures';
 import type { WorldStagePolicy } from '../../spec/timeStages';
 import type * as THREE from 'three';
 import type { AshfoxWaterElevationGrid } from './worldWaterMath';
@@ -27,6 +26,7 @@ export interface AshfoxSubChunkData {
 
 export interface AshfoxWetnessUniforms {
   readonly uAshfoxRainIntensity: { value: number };
+  readonly uAshfoxSnowMaterial: { value: THREE.Vector4 };
   readonly uAshfoxSnowIntensity: { value: number };
   readonly uAshfoxSurfaceWetness: { value: number };
   readonly uAshfoxPuddleCoverage: { value: number };
@@ -186,13 +186,12 @@ export interface AshfoxWorldWeatherPreset extends WorldWeatherEffect {
   readonly precipKind: WorldPrecipKind;
 }
 
-export type AshfoxWorldLightFixture = WorldLightFixture;
 export type AshfoxWorldLightEnclosure = WorldLightEnclosure;
 
 export interface AshfoxWorldNightLight {
   readonly id: string;
   readonly sourceKind: string;
-  readonly fixture: AshfoxWorldLightFixture;
+  readonly appearance: WorldLightAppearance;
   readonly position: readonly [number, number, number];
   readonly color: string;
   /** Reach in metres. */
@@ -208,6 +207,7 @@ export interface AshfoxWorldNightLight {
 }
 
 export interface AshfoxWorldStateMeta extends Partial<WorldStagePolicy> {
+  readonly snowMaterial?: readonly [number, number, number, number];
   readonly life?: RegionalScene['worldState']['life'];
   readonly defaultStage: string;
   readonly timeStages: readonly AshfoxWorldTimeStage[];

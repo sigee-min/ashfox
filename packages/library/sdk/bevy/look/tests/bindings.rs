@@ -1192,7 +1192,7 @@ fn water_attenuates_the_bed_once_per_channel() {
             .insert(RoomLighting::new(key.clone(), &inside, &[], 1.));
         if area == 0 {
             let mut lamps = ["light_6_1_4", "switch"].map(|id| serde_json::from_value(serde_json::json!({
-                "id":id,"members":[{"id":id,"target":usize::from(id == "switch")}],"sourceKind":"building","fixture":"interior","position":[0,2,0],
+                "id":id,"members":[{"id":id,"target":usize::from(id == "switch")}],"sourceKind":"building","appearance":{"id":"interior","weight":1,"halo":true},"position":[0,2,0],
                 "color":"#ffffff","room":"hall","intensity":1800,"radius":8,"when":"interior"
             })).unwrap());
             inside.rooms[0].emitters.push(serde_json::from_value(serde_json::json!({
@@ -1278,7 +1278,7 @@ fn water_attenuates_the_bed_once_per_channel() {
             back.outward = [-1,0,0];
             back.beyond = left.id.clone();
             let lamp = serde_json::from_value(serde_json::json!({
-                "id":"bulb","members":[{"id":"bulb","target":0}],"sourceKind":"building","fixture":"interior","position":[-2,2,0],
+                "id":"bulb","members":[{"id":"bulb","target":0}],"sourceKind":"building","appearance":{"id":"interior","weight":1,"halo":true},"position":[-2,2,0],
                 "color":"#ffffff","room":"hall","intensity":1800,"radius":8,"when":"interior"
             })).unwrap();
             let mut pair = inside.clone();

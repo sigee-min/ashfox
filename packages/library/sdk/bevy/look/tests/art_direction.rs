@@ -13,10 +13,10 @@ const CNT: &str = "0,1,0.35;40,1,0.675;80,1,1;0,0.1,1";
 fn art_direction_wire_parity_physics_and_rejections() {
     let p = env!("CARGO_MANIFEST_DIR");
     let js = format!(
-        "import{{DEFAULT_ART_DIRECTION_CONTRACT as D,serializeArtDirectionContract as S}}from'file://{p}/../../spec/artDirection.ts';process.stdout.write(S(D));"
+        "const root='{p}/../../../../../';require(root+'scripts/tests/tsRegister');const D=require(root+'packages/engine-core/tests/support/look').testArtDirection;process.stdout.write(require(root+'packages/library/sdk/spec/artDirection').serializeArtDirectionContract(D));"
     );
     let o = Command::new("node")
-        .args(["--experimental-strip-types", "-e", &js])
+        .args(["--no-experimental-strip-types", "-e", &js])
         .output()
         .unwrap();
     let raw = String::from_utf8(o.stdout).unwrap();

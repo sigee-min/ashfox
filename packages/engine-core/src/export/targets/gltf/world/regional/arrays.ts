@@ -122,7 +122,7 @@ export const terrainArray = (
       snow: meta.snow,
       triplanar: meta.triplanar,
       variation: meta.variation,
-      surfaceClass: meta.surfaceClass,
+      family: meta.family,
       borderLayer: meta.borderLayer,
       connectClass: meta.connectClass,
       reliefSteps: meta.reliefSteps!,

@@ -78,7 +78,7 @@ fn regional_vectors_take_memory_in_one_order() {
     let case = &vectors["residency"];
     let file = serde_json::json!({ "path": "p", "bytes": 1, "sha256": "sha256:0" });
     let layer = serde_json::json!({ "wet": true, "snow": true, "triplanar": false,
-        "variation": "none", "surfaceClass": "stone", "borderLayer": -1, "connectClass": 0,
+        "variation": "none", "family":{"id":"glaze","f0":0.04,"clearcoat":0,"clearcoatRoughness":0,"microRoughnessAmp":0,"foliage":false,"weatheringClass":"none","response":[0,0,0,0]}, "borderLayer": -1, "connectClass": 0,
         "reliefSteps": 0, "reliefFadeStartM": 0, "reliefFadeEndM": 0, "patchScaleM": 0, "fillThreshold": 0, "wetDarkening": 0, "wetRoughnessFloor": 0, "wallCoating": 0, "porosity": 0, "reliefDepthM": 0 });
     let hash = sha256_hex(b"x");
     let slot = serde_json::json!({"files":[{"bytes":1,"path":format!("textures/{hash}.ktx2"),"sha256":format!("sha256:{hash}")}],"bytes":1});
@@ -125,6 +125,8 @@ fn regional_vectors_take_memory_in_one_order() {
     for (at, wrong) in [
         ("tilePx", "3"),
         ("layers/0/borderLayer", "1"),
+        ("layers/0/family/f0", "1.1"),
+        ("layers/0/family/response", "[0,0,0,-2]"),
         ("glowFrom", "0"),
         ("base/files/0/path", "\"../a\""),
     ] {
@@ -153,11 +155,28 @@ fn regional_vectors_take_memory_in_one_order() {
           "bounds":{"min":[0,0,0],"max":[1,1,1]},
           "targets":[{"key":key,"role":"exterior","faces":[[0,0,first,3]],"exclude":[],"joints":[2]}],
           "lights":[{"id":member,"members":[{"id":member,"target":0}],"when":"night","sourceKind":"poi",
-            "fixture":"accent","position":[0,0,0],"radius":1,"intensity":1,"color":"#ffffff"}]}]);
+            "appearance":{"id":"pendant","weight":1,"halo":true},"position":[0,0,0],"radius":1,"intensity":1,"color":"#ffffff"}]}]);
         let input = [&[test.to_string()], &lines[1..]].concat().join("\n");
         let result = read_regional_index(&input);
         assert_eq!(result.is_ok(), valid);
         if let Ok(index) = result {
+            let original = &index.header.arrays.terrain.layers[0].family;
+            for active in [false, true, false] {
+                let family = &mut test["arrays"]["terrain"]["layers"][0]["family"];
+                family["f0"] = if active { 0.15 } else { 0.04 }.into();
+                family["response"][3] = if active { 0.17 } else { 0.0 }.into();
+                let lamp = &mut test["archetypes"][0]["lights"][0]["appearance"];
+                let weight = if active { 4.0 } else { 1.0 };
+                lamp["weight"] = weight.into();
+                lamp["halo"] = active.into();
+                let pack =
+                    read_regional_index(&[&[test.to_string()], &lines[1..]].concat().join("\n"))
+                        .unwrap()
+                        .header;
+                let loaded = &pack.archetypes[0].lights[0].appearance;
+                assert_eq!((loaded.weight, loaded.halo), (weight, active));
+                assert_eq!(&pack.arrays.terrain.layers[0].family != original, active);
+            }
             let target = &index.header.archetypes[0].targets[0];
             for (joint, children, channel, mesh, valid) in [
                 (1, vec![1], 2, 0, true),

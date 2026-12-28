@@ -524,6 +524,15 @@ Heights, sea level, landforms, and ground surfaces for terrain.preset.
 | `rock_slope` | `{"kind":"number","unit":"plain","min":0,"max":64}` | true | — | Rise over run from which a dry cell is steep; 1 is 45 degrees. |
 | `shore_width` | `{"kind":"number","unit":"block","min":0,"max":64}` | true | — | Width of the shore from the water, in whole blocks. |
 
+### `fixture_appearance`
+
+Light selection and halo
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `weight` | `{"kind":"number","unit":"none","min":5e-324,"max":1.7976931348623157e+308}` | false | — | Positive finite selection weight. |
+| `halo` | `{"kind":"bool"}` | false | — | Allow a halo around the emitter. |
+
 ### `fixture_light`
 
 Lamp origin in metres and output
@@ -535,8 +544,18 @@ Lamp origin in metres and output
 | `intensity` | `{"kind":"number","unit":"none","min":5e-324}` | false | — | Light output. |
 | `height` | `{"kind":"number","unit":"none","min":5e-324}` | true | — | Height above the base. |
 | `reach` | `{"kind":"number","unit":"none"}` | true | — | Reach along the forward axis. |
-| `fixture` | `{"kind":"tag"}` | false | — | Registered light fixture. |
+| `fixture` | `{"kind":"tag"}` | false | — | Fixture appearance design. |
 | `shadow` | `{"kind":"bool"}` | true | `false` | Cast shadows. |
+
+### `fixture_roles`
+
+Building lamps and unbound model sockets
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `enclosed` | `{"kind":"tag"}` | false | — | Appearance of an enclosed lamp. |
+| `outside` | `{"kind":"tag"}` | false | — | Appearance of a lamp in open air. |
+| `socket` | `{"kind":"record","schema":"fixture_light"}` | false | — | Light for a model socket without a fixture binding. |
 
 ### `furniture_palette`
 
@@ -702,6 +721,22 @@ Look
 | `night_emissive_gain` | `{"kind":"number","unit":"ratio","min":0}` | false | — | Night emissive gain. |
 | `anchor_stage` | `{"kind":"enum","values":["dawn","noon","golden_hour","night"]}` | false | — | Anchor stage. |
 
+### `material_family`
+
+Surface optics and weather response
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `implicit` | `{"kind":"bool"}` | true | `false` | Use for surfaces omitting their material. |
+| `f0` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Linear dielectric reflectance. Omit for a conductor whose albedo supplies reflectance. |
+| `coat` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Clearcoat fraction. |
+| `coat_roughness` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Clearcoat roughness. |
+| `micro_roughness` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Roughness variation amplitude. |
+| `porosity` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Pore fraction. |
+| `foliage` | `{"kind":"bool"}` | true | `false` | Use leaf transmission. |
+| `weather` | `{"kind":"tag"}` | false | — | Weather response design. |
+| `pigment` | `{"kind":"tag"}` | false | — | Palette material for the texture. |
+
 ### `opening_style`
 
 Window dressing
@@ -709,6 +744,33 @@ Window dressing
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
 | `plinth_trim` | `{"kind":"bool"}` | true | — | Use the plinth surface for opening trim. |
+
+### `palette_material`
+
+Linear optics and micro-relief
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `band` | `{"kind":"enum","values":["roofs","terrain","roads","walls"]}` | true | — | Luminance band. |
+| `area` | `{"kind":"enum","values":["primary","secondary","accent"]}` | false | — | Area mask. |
+| `state` | `{"kind":"enum","values":["dry","wet","water","metal","glass"]}` | false | — | Surface state. |
+| `albedo` | `{"kind":"list","of":{"kind":"number","unit":"none","min":0,"max":1},"minItems":3,"maxItems":3}` | false | — | Linear Rec. 709 reflectance. |
+| `roughness` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Perceptual roughness. |
+| `metallic` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | `0` | Metal fraction. |
+| `coat` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | `0` | Clearcoat fraction. |
+| `alpha` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | `1` | Opacity. |
+| `emission` | `{"kind":"list","of":{"kind":"number","unit":"none","min":0,"max":1.7976931348623157e+308},"minItems":3,"maxItems":3}` | true | — | Linear emitted light. |
+| `ior` | `{"kind":"number","unit":"none","min":1,"max":4}` | true | `1.5` | Refractive index. |
+| `transmission` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | `0` | Transmitted light fraction. |
+| `frequency` | `{"kind":"list","of":{"kind":"number","unit":"none","min":0,"max":256},"minItems":2,"maxItems":2}` | true | — | Micro-relief cycles per metre along each axis. |
+| `rms_height` | `{"kind":"number","unit":"none","min":0,"max":0.05}` | true | `0` | RMS micro-height in metres. |
+| `relief_roughness` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | `0` | Roughness change per unit RMS relief. |
+| `polish` | `{"kind":"number","unit":"none","min":-2,"max":2}` | true | `0` | Signed aggregate polish. |
+| `snow` | `{"kind":"bool"}` | true | `false` | Use for deposited snow. |
+| `plate` | `{"kind":"bool"}` | true | `false` | Use plate geometry for fibres. |
+| `variation` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | `0.12` | Fracture tone variation. |
+| `directional` | `{"kind":"bool"}` | true | `false` | Lay tiles in directional courses. |
+| `clay` | `{"kind":"bool"}` | true | `false` | Use the curved tile cross section. |
 
 ### `particle_layout`
 
@@ -1020,7 +1082,10 @@ World material
 | `variants` | `{"kind":"number","unit":"none","min":1,"max":255,"integer":true}` | true | `1` | Seeded texture choices per surface, selected by world block position. |
 | `tiling` | `{"kind":"enum","values":["world","local"]}` | true | `"world"` | World repeats per metre. Local maps a single tile across the merged face. |
 | `flags` | `{"kind":"record","schema":"surface_flags"}` | false | — | Interaction flags. |
-| `material` | `{"kind":"enum","values":["stone","brick","cobble","plaster","wood","metal","glass","ceramic_tile","soil","foliage"]}` | true | `"stone"` | Optical class. |
+| `pane` | `{"kind":"enum","values":["clear","tinted"]}` | true | — | Transparent pane with neutral or sampled tint. |
+| `material` | `{"kind":"tag"}` | true | — | Material family design. |
+| `substrate` | `{"kind":"asset"}` | true | — | Procedural surface under an overhang. |
+| `pigment` | `{"kind":"tag"}` | true | — | Palette material overriding the family pigment. |
 | `variation` | `{"kind":"enum","values":["rot4","mirror","offset","none"]}` | true | `"none"` | Per-face variation. |
 | `connect` | `{"kind":"number","unit":"none","min":0,"max":5,"integer":true}` | true | `0` | Connected edge class. |
 | `side` | `{"kind":"tag"}` | true | — | Surface on vertical faces. |
@@ -1089,11 +1154,6 @@ Height operation
 | `joint_depth` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `0.5` | Joint or groove depth. |
 | `lip` | `{"kind":"number","unit":"none","min":0.05,"max":0.8,"integer":false}` | true | `0.22` | Mean overhang lip depth from the top edge. |
 | `amplitude` | `{"kind":"number","unit":"none","min":0,"max":0.5,"integer":false}` | true | `0.08` | Overhang lip wave amplitude in tile fraction. |
-| `under_ramp` | `{"kind":"list","of":{"kind":"color"},"maxItems":16}` | true | — | Substrate shadow-to-highlight colours for overhang. |
-| `under_roughness` | `{"kind":"record","schema":"texture_roughness"}` | true | — | Substrate roughness for overhang. |
-| `under_relief` | `{"kind":"number","unit":"none","min":0,"max":0.05,"integer":false}` | true | — | Substrate relief in metres for overhang. |
-| `under_seed` | `{"kind":"number","unit":"none","min":0,"max":2147483647,"integer":true}` | true | — | Substrate pattern seed for overhang. |
-| `under_contrast` | `{"kind":"number","unit":"none","min":0.1,"max":8,"integer":false}` | true | `1.35` | Substrate height contrast for overhang. |
 | `border` | `{"kind":"number","unit":"none","min":0.02,"max":0.45,"integer":false}` | true | `0.14` | Bevel frame border width in tile fraction. |
 | `recess` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `0.42` | Bevel frame inner panel recess depth. |
 | `bevel` | `{"kind":"number","unit":"none","min":0.01,"max":0.3,"integer":false}` | true | — | Chamfer width fraction per masonry block. |
@@ -1400,6 +1460,16 @@ Climate response
 | `ripple_rate` | `{"kind":"number","unit":"none","min":0}` | true | — | Surface rain ripple frequency in Hz. |
 | `effect` | `{"kind":"tag"}` | true | — | Precipitation effect. |
 | `impact` | `{"kind":"tag"}` | true | — | Impact effect. |
+
+### `weather_response`
+
+Surface weather mask and signed response
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `channel` | `{"kind":"enum","values":["moss","grime","damp","dust","none"]}` | false | — | Weather mask channel. |
+| `rgb` | `{"kind":"list","of":{"kind":"number","unit":"none","min":-1,"max":1},"minItems":3,"maxItems":3}` | false | — | Relative linear RGB change at full coverage. |
+| `roughness` | `{"kind":"number","unit":"none","min":-1,"max":1}` | false | — | Additive roughness change at full coverage. |
 
 ### `world`
 

@@ -1,32 +1,63 @@
+import type { WorldLightAppearance } from '../../../../library/sdk/spec/lightFixtures';
 import type { Vec3 } from '../../model/identity';
 import { SourceFailureError } from '../../project/source/failure';
 import type { RecordRegistry, RecordEntry } from '../../project/stdlib/records';
 
 /** What a `world_fixture` states about one model. */
 export interface FixtureSpec {
-  readonly light?: RecordEntry<'fixture_light'>['value'];
+  readonly light?: Omit<RecordEntry<'fixture_light'>['value'], 'fixture'> & {
+    readonly appearance: WorldLightAppearance;
+  };
   /** Declaring fixture identity and source file, for diagnostics. */
   readonly id: string;
   readonly file: string;
 }
 
-export type FixtureCatalog = Readonly<Record<string, FixtureSpec>>;
+export interface FixtureCatalog {
+  readonly assets: ReadonlyMap<string, FixtureSpec>;
+  readonly enclosed: WorldLightAppearance;
+  readonly outside: WorldLightAppearance;
+  readonly socket: FixtureSpec;
+}
 
 const fail = (file: string, message: string): never => {
   throw new SourceFailureError([{ file, code: 'world.fixture', message }]);
 };
 
 export const resolveFixtures = (records: RecordRegistry): FixtureCatalog => {
-  const fixtures = new Map<string, FixtureSpec>();
+  const appearances = new Map(
+    records
+      .all('fixture_appearance')
+      .map((row) => [row, { id: records.binding(row), ...row.value }]),
+  );
+  const appearance = (file: string, id: string) =>
+    appearances.get(records.get('fixture_appearance', { file, id }))!;
+  const bind = (
+    file: string,
+    id: string,
+    light?: RecordEntry<'fixture_light'>['value'],
+  ): FixtureSpec => {
+    if (!light) return { file, id };
+    const { fixture, ...properties } = light;
+    if (!light.colors.length) fail(file, 'Empty light palette for ' + id);
+    if (light.height === undefined && light.reach !== undefined)
+      fail(file, 'Fixture ' + id + ' sets light.reach without light.height.');
+    return { id, file, light: { ...properties, appearance: appearance(file, fixture) } };
+  };
+  const assets = new Map<string, FixtureSpec>();
   for (const { id, file, value } of records.all('world_fixture')) {
-    const { asset, light } = value;
-    if (fixtures.has(asset)) fail(file, 'Repeated fixture asset ' + asset);
-    if (light && !light.colors.length) fail(file, 'Empty light palette for ' + id);
-    if (light && light.height === undefined && light.reach !== undefined)
-      fail(file, `Fixture "${id}" (${asset}) sets light.reach without light.height.`);
-    fixtures.set(asset, { light, id, file });
+    if (assets.has(value.asset)) fail(file, 'Repeated fixture asset ' + value.asset);
+    assets.set(value.asset, bind(file, id, value.light));
   }
-  return Object.fromEntries(fixtures);
+  const roles = records.all('fixture_roles');
+  if (roles.length !== 1) return fail(roles[0]?.file ?? '', 'Expected one fixture_roles design.');
+  const { file, id, value } = roles[0]!;
+  return {
+    assets,
+    enclosed: appearance(file, value.enclosed),
+    outside: appearance(file, value.outside),
+    socket: bind(file, id, value.socket),
+  };
 };
 
 /** A lit fixture's light, anchored at its lamp head sockets in the prop's unscaled local frame. */
@@ -36,7 +67,7 @@ interface FixtureLight {
   readonly intensity: number;
   /** Local-frame emitter sockets (metres, world/south basis, unscaled). */
   readonly offsets: readonly Vec3[];
-  readonly fixture: string;
+  readonly appearance: WorldLightAppearance;
   readonly shadow: boolean;
 }
 
@@ -57,7 +88,7 @@ export const resolveFixtureLight = (
   heads: readonly Vec3[],
 ): FixtureLight | null => {
   if (!light) return null;
-  const { colors, height, reach, fixture, radius, intensity, shadow } = light;
+  const { colors, height, reach, appearance, radius, intensity, shadow } = light;
   const offsets: readonly Vec3[] =
     height !== undefined
       ? [[0, height, reach ?? 0]]
@@ -67,7 +98,7 @@ export const resolveFixtureLight = (
   return {
     color: colorOf(colors, asset),
     offsets,
-    fixture,
+    appearance,
     radius,
     intensity,
     shadow,

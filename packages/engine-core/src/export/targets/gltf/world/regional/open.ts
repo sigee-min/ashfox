@@ -16,7 +16,6 @@ interface WorldContent {
   readonly motions: Readonly<
     Record<NonNullable<RegionalDesign['behaviour']>['actor'] | 'flight', readonly string[]>
   >;
-  readonly fixtures: ReadonlySet<string>;
 }
 
 export const openRegionalWorld = (source: RegionalWorldSource, content: WorldContent) => {
@@ -26,12 +25,6 @@ export const openRegionalWorld = (source: RegionalWorldSource, content: WorldCon
     const plan = world.layOut();
     const scope = world.records();
     const scene = resolveRegionalScene(input, plan, { scope, read, gridOf });
-    for (const { lights } of scene.designs.values()) {
-      for (const { fixture } of lights ?? []) {
-        if (!content.fixtures.has(fixture))
-          throw new Error('World light has unknown "fixture" ' + JSON.stringify(fixture));
-      }
-    }
     const refused = coverageRefusal(input, plan, scene);
     if (refused) world.refuse(refused);
     const surfaces = { records: scope.records, ...SURFACE_BLOCKS };

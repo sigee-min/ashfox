@@ -1,7 +1,14 @@
 import type { RecordEntry } from '../../project/stdlib/records';
 import type { ResolvedPbrMapSet } from '../../textures/surface/pbrPack';
 export type WorldSurface = RecordEntry<'surface'> & {
-  readonly recipe: RecordEntry<'surface_texture' | 'leaf_cluster'>;
+  readonly family: import('../../../../library/sdk/spec/surface').SurfaceFamily;
+  readonly porosity: number;
+  readonly recipe: RecordEntry<'surface_texture' | 'leaf_cluster'> & {
+    readonly value: {
+      readonly pigment: RecordEntry<'palette_material'>['value'];
+      readonly substrate?: import('../../textures/surface/surfaceField').RecipeInput;
+    };
+  };
   readonly pbrMaps?: ResolvedPbrMapSet;
 };
 

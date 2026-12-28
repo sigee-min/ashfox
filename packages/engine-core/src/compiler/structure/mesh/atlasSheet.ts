@@ -283,16 +283,11 @@ export const buildPackedStructureAtlases = (
 
 /** Whether a tile is glass that does not emit, which draws by the pane law and shares no atlas. */
 export const isPaneTile = (catalog: SurfaceCatalog, tileId: string): boolean => {
-  const { material, finish, flags } = surfaceOf(catalog, baseTileId(tileId)).value;
-  return material === 'glass' && finish === 'glass' && !flags.water;
+  return surfaceOf(catalog, baseTileId(tileId)).value.pane !== undefined;
 };
 
-/**
- * The hue a pane takes: the mean colour of a tile whose name states a tint, as the stained blocks
- * do. Any other pane is clear, which is white.
- */
-const paneHue = (tileId: string, { rgba }: ReturnType<typeof cachedStructureTile>): string => {
-  if (!/stained|tinted/.test(baseTileId(tileId))) return '#ffffff';
+const paneHue = (tinted: boolean, { rgba }: ReturnType<typeof cachedStructureTile>): string => {
+  if (!tinted) return '#ffffff';
   const sum = [0, 0, 0];
   for (let i = 0; i < rgba.length; i += 4)
     for (let axis = 0; axis < 3; axis += 1) sum[axis]! += rgba[i + axis]!;
@@ -324,9 +319,15 @@ const buildSingleTileTexture = (
     surface.reliefDepthM,
   );
   sheet.blit(surface, 0, 0, 0);
+  const { value, recipe } = surfaceOf(catalog, baseTileId(tileId));
   const asset = {
     ...sheet.encode(textureId, layer, false),
-    ...(isPaneTile(catalog, tileId) ? { metadata: { ashfoxPane: paneHue(tileId, surface) } } : {}),
+    ...(value.pane
+      ? {
+          metadata: { ashfoxPane: paneHue(value.pane === 'tinted', surface) },
+          paneOptics: recipe.value.pigment,
+        }
+      : {}),
     surfaceTiles: [
       {
         surface: surfaceKeyOf(catalog, tileId),

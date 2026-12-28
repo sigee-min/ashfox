@@ -10,7 +10,7 @@ import type { VoxelContacts } from './voxel/contacts';
 import type { RegionalHeader, RegionalLight, RegionalPlacement } from '../../spec/regionalIndex';
 import { regionalPlacementMatrix } from './regionalDraw';
 import type { WorldAmbientEmitter } from '../../spec/ambient';
-import type { AshfoxWorldLightFixture, AshfoxWorldNightLight } from './worldTypes';
+import type { AshfoxWorldNightLight } from './worldTypes';
 
 export interface RegionalFixtures {
   readonly nightLights: readonly AshfoxWorldNightLight[];
@@ -66,7 +66,7 @@ export const regionalFixtures = (
     const design = header.archetypes[placement.archetype]!;
     if (!design.lights && !design.emitters) continue;
     regionalPlacementMatrix(header, { pivot: [0, 0] }, placement, matrix);
-    for (const { when, enclosure, position, fixture, ...light } of fixtureLights(
+    for (const { when, enclosure, position, ...light } of fixtureLights(
       placement.id,
       design.lights,
       contacts,
@@ -88,7 +88,6 @@ export const regionalFixtures = (
         ...light,
 
         id,
-        fixture: fixture as AshfoxWorldLightFixture,
         position: moved(position),
         ...(room ? { enclosure: room } : {}),
       });

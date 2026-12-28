@@ -239,74 +239,6 @@ export interface ArtDirectionContract {
 
 const ZERO_RGB: ArtDirectionRgb = Object.freeze([0, 0, 0] as const);
 
-const mkMat = (
-  id: string,
-  index: number,
-  band: ArtDirectionBandId | null,
-  areaClass: ArtDirectionAreaClass,
-  surfaceState: ArtDirectionSurfaceState,
-  albedoLinear: ArtDirectionRgb,
-  roughness: number,
-  opts?: Partial<
-    Pick<
-      ArtDirectionMaterialSpec,
-      'metallic' | 'coat' | 'alpha' | 'emissionLinear' | 'ior' | 'transmission'
-    >
-  >,
-): ArtDirectionMaterialSpec =>
-  Object.freeze({
-    id,
-    index,
-    band,
-    areaClass,
-    surfaceState,
-    albedoLinear: Object.freeze([...albedoLinear] as const),
-    roughness,
-    metallic: opts?.metallic ?? 0,
-    coat: opts?.coat ?? 0,
-    alpha: opts?.alpha ?? 1,
-    emissionLinear: Object.freeze([...(opts?.emissionLinear ?? ZERO_RGB)] as const),
-    ior: opts?.ior ?? 1.5,
-    transmission: opts?.transmission ?? 0,
-  });
-
-export const ART_DIRECTION_PALETTE: readonly ArtDirectionMaterialSpec[] = Object.freeze([
-  mkMat('roof_slate', 0, 'roofs', 'secondary', 'dry', [0.09, 0.1, 0.12], 0.88),
-  mkMat('roof_terracotta', 1, 'roofs', 'secondary', 'dry', [0.18, 0.1, 0.08], 0.86),
-  mkMat('roof_thatch', 2, 'roofs', 'secondary', 'dry', [0.15, 0.13, 0.08], 0.93),
-  mkMat('terrain_meadow', 3, 'terrain', 'primary', 'dry', [0.14, 0.2, 0.11], 0.92),
-  mkMat('terrain_soil', 4, 'terrain', 'primary', 'dry', [0.18, 0.15, 0.1], 0.94),
-  mkMat('terrain_rock', 5, 'terrain', 'primary', 'dry', [0.21, 0.22, 0.23], 0.87),
-  mkMat('foliage_canopy', 6, 'terrain', 'primary', 'dry', [0.12, 0.19, 0.1], 0.9),
-  mkMat('wood_bark', 7, 'terrain', 'primary', 'dry', [0.17, 0.14, 0.11], 0.91),
-  mkMat('road_cobble', 8, 'roads', 'secondary', 'dry', [0.3, 0.3, 0.29], 0.82),
-  mkMat('road_dirt', 9, 'roads', 'secondary', 'dry', [0.34, 0.29, 0.22], 0.9),
-  mkMat('road_asphalt', 10, 'roads', 'secondary', 'dry', [0.27, 0.28, 0.3], 0.84),
-  mkMat('wall_stone', 11, 'walls', 'accent', 'dry', [0.42, 0.42, 0.4], 0.85),
-  mkMat('wall_plaster', 12, 'walls', 'accent', 'dry', [0.55, 0.52, 0.46], 0.89),
-  mkMat('wall_brick', 13, 'walls', 'accent', 'dry', [0.48, 0.38, 0.33], 0.86),
-  mkMat('wall_timber', 14, 'walls', 'secondary', 'dry', [0.43, 0.39, 0.33], 0.83),
-  mkMat('metal_iron', 15, null, 'accent', 'metal', [0.56, 0.57, 0.58], 0.32, { metallic: 1 }),
-  mkMat('glass_clear', 16, null, 'accent', 'glass', [0.85, 0.9, 0.92], 0.06, {
-    coat: 0.6,
-    alpha: 0.35,
-    ior: 1.5,
-    transmission: 0.9,
-  }),
-  mkMat('water_surface', 17, null, 'primary', 'water', [0.06, 0.14, 0.18], 0.05, {
-    coat: 0.8,
-    alpha: 0.82,
-    ior: 1.333,
-    transmission: 0.85,
-  }),
-  mkMat('wet_stone', 18, null, 'secondary', 'wet', [0.22, 0.22, 0.21], 0.28, { coat: 0.65 }),
-  mkMat('terrain_snow', 19, 'terrain', 'primary', 'dry', [0.24, 0.25, 0.27], 0.78),
-]);
-
-export const ART_DIRECTION_MATERIAL_IDS = Object.freeze(
-  ART_DIRECTION_PALETTE.map((entry) => entry.id),
-);
-
 export const ART_DIRECTION_LUMINANCE_BANDS: Readonly<Record<ArtDirectionBandId, ArtDirectionBand>> =
   Object.freeze({
     roofs: Object.freeze({ min: 0.06, max: 0.14 }),
@@ -430,22 +362,25 @@ export const ART_DIRECTION_MOISTURE: ArtDirectionMoisture = Object.freeze({
   shelterDryCutoff: 0.02,
 });
 
-export const DEFAULT_ART_DIRECTION_CONTRACT: ArtDirectionContract = Object.freeze({
-  schemaVersion: ART_DIRECTION_SCHEMA_VERSION,
-  colorSpace: ART_DIRECTION_COLOR_SPACE,
-  units: ART_DIRECTION_UNITS,
-  precedence: ART_DIRECTION_PRECEDENCE,
-  combinationOrder: ART_DIRECTION_COMBINATION_ORDER,
-  luminanceTolerance: ART_DIRECTION_BOUNDS.defaultLuminanceTolerance,
-  luminanceBands: ART_DIRECTION_LUMINANCE_BANDS,
-  areaMasks: ART_DIRECTION_AREA_MASKS,
-  mipSemantics: ART_DIRECTION_MIP_SEMANTICS,
-  palette: ART_DIRECTION_PALETTE,
-  stages: ART_DIRECTION_STAGES,
-  atmosphere: ART_DIRECTION_ATMOSPHERE,
-  contact: ART_DIRECTION_CONTACT,
-  moisture: ART_DIRECTION_MOISTURE,
-});
+export const createArtDirectionContract = (
+  palette: readonly ArtDirectionMaterialSpec[],
+): ArtDirectionContract =>
+  Object.freeze({
+    schemaVersion: ART_DIRECTION_SCHEMA_VERSION,
+    colorSpace: ART_DIRECTION_COLOR_SPACE,
+    units: ART_DIRECTION_UNITS,
+    precedence: ART_DIRECTION_PRECEDENCE,
+    combinationOrder: ART_DIRECTION_COMBINATION_ORDER,
+    luminanceTolerance: ART_DIRECTION_BOUNDS.defaultLuminanceTolerance,
+    luminanceBands: ART_DIRECTION_LUMINANCE_BANDS,
+    areaMasks: ART_DIRECTION_AREA_MASKS,
+    mipSemantics: ART_DIRECTION_MIP_SEMANTICS,
+    palette,
+    stages: ART_DIRECTION_STAGES,
+    atmosphere: ART_DIRECTION_ATMOSPHERE,
+    contact: ART_DIRECTION_CONTACT,
+    moisture: ART_DIRECTION_MOISTURE,
+  });
 
 const CONTRACT_WIRE = {
   schemaVersion: wireRequired('const', ART_DIRECTION_SCHEMA_VERSION),
@@ -518,111 +453,9 @@ const MOISTURE_WIRE = {
   shelterDryCutoff: wireRequired('nonneg'),
 } as const;
 
-export type ArtDirectionMaterialId =
-  | 'roof_slate'
-  | 'roof_terracotta'
-  | 'roof_thatch'
-  | 'terrain_meadow'
-  | 'terrain_soil'
-  | 'terrain_rock'
-  | 'foliage_canopy'
-  | 'wood_bark'
-  | 'road_cobble'
-  | 'road_dirt'
-  | 'road_asphalt'
-  | 'wall_stone'
-  | 'wall_plaster'
-  | 'wall_brick'
-  | 'wall_timber'
-  | 'metal_iron'
-  | 'glass_clear'
-  | 'water_surface'
-  | 'wet_stone'
-  | 'terrain_snow';
-
-export type ArtDirectionMicroReliefPolicy = 'detail' | 'none';
-
-/** Bake-only physical micro-relief specification (excluded from serialized wire contract and Rust ABI). */
-export interface ArtDirectionMicroReliefProfile {
-  /** Dominant spatial frequency along U in cycles per metre. */
-  readonly freqUCyclesPerM: number;
-  /** Dominant spatial frequency along V in cycles per metre. */
-  readonly freqVCyclesPerM: number;
-  /** Target RMS micro-height in metres after macro removal (e.g. 0.35 mm = 0.00035 m). */
-  readonly rmsHeightM: number;
-  /** Bounded perceptual roughness delta per unit RMS relief signal (crest smoother, valley rougher). */
-  readonly roughnessFromRelief: number;
-  /** Explicit policy: 'detail' applies calibrated micro-relief; 'none' leaves authored optics untouched. */
-  readonly policy: ArtDirectionMicroReliefPolicy;
-}
-
-const mkRelief = (
-  freqUCyclesPerM: number,
-  freqVCyclesPerM: number,
-  rmsHeightM: number,
-  roughnessFromRelief: number,
-  policy: ArtDirectionMicroReliefPolicy = 'detail',
-): ArtDirectionMicroReliefProfile =>
-  Object.freeze({
-    freqUCyclesPerM,
-    freqVCyclesPerM,
-    rmsHeightM,
-    roughnessFromRelief,
-    policy,
-  });
-
-/**
- * Bake-only micro-relief profiles keyed by canonical `ART_DIRECTION_PALETTE` material IDs.
- * Starting physical calibration values for a 1 m x 1 m voxel face; excluded from wire JSON.
- */
-export const ART_DIRECTION_MICRO_RELIEF: Readonly<
-  Record<ArtDirectionMaterialId, ArtDirectionMicroReliefProfile>
-> = Object.freeze({
-  roof_slate: mkRelief(32, 32, 0.0004, 0.018),
-  roof_terracotta: mkRelief(40, 40, 0.00035, 0.02),
-  roof_thatch: mkRelief(48, 12, 0.00065, 0.022),
-  terrain_meadow: mkRelief(64, 64, 0.00045, 0.022),
-  terrain_soil: mkRelief(32, 32, 0.00055, 0.018),
-  terrain_rock: mkRelief(24, 24, 0.00075, 0.024),
-  foliage_canopy: mkRelief(0, 0, 0, 0, 'none'),
-  wood_bark: mkRelief(32, 8, 0.0006, 0.022),
-  road_cobble: mkRelief(24, 24, 0.00095, 0.022),
-  road_dirt: mkRelief(32, 32, 0.0005, 0.018),
-  road_asphalt: mkRelief(48, 48, 0.0004, 0.02),
-  wall_stone: mkRelief(24, 24, 0.00075, 0.022),
-  wall_plaster: mkRelief(40, 40, 0.00025, 0.015),
-  wall_brick: mkRelief(48, 48, 0.00055, 0.022),
-  wall_timber: mkRelief(8, 32, 0.00035, 0.02),
-  metal_iron: mkRelief(64, 64, 0.00004, 0.008),
-  glass_clear: mkRelief(0, 0, 0, 0, 'none'),
-  water_surface: mkRelief(0, 0, 0, 0, 'none'),
-  wet_stone: mkRelief(24, 24, 0.00075, 0.022),
-  terrain_snow: mkRelief(48, 48, 0.0003, 0.015),
-});
-
-const MICRO_RELIEF_BY_ID = new Map<string, ArtDirectionMicroReliefProfile>(
-  Object.entries(ART_DIRECTION_MICRO_RELIEF),
-);
-
-const PALETTE_BY_ID = new Map<string, ArtDirectionMaterialSpec>(
-  ART_DIRECTION_PALETTE.map((entry) => [entry.id, entry]),
-);
-
 const failLook = (message: string): never => {
   throw new Error(`ArtDirection: ${message}`);
 };
-
-/** True when `id` is one of the canonical `ART_DIRECTION_PALETTE` material IDs. */
-export const isArtDirectionMaterialId = (id: string): id is ArtDirectionMaterialId =>
-  PALETTE_BY_ID.has(id);
-
-/** Fail-closed canonical material spec lookup (zero fallback ID or literal). */
-export const getArtDirectionMaterial = (id: string): ArtDirectionMaterialSpec =>
-  PALETTE_BY_ID.get(id) ?? failLook(`unknown material id '${id}'`);
-
-/** Fail-closed bake-only micro-relief profile lookup (zero fallback ID or literal). */
-export const getArtDirectionMicroRelief = (id: string): ArtDirectionMicroReliefProfile =>
-  MICRO_RELIEF_BY_ID.get(id) ?? failLook(`unknown material id '${id}'`);
 
 const requireRecord = (value: unknown, label: string): Readonly<Record<string, unknown>> =>
   isWireRecord(value) ? value : failLook(`${label} must be an object`);
@@ -902,8 +735,8 @@ export const validateArtDirectionMaterial = (
   const normalized = rawBand === null ? { ...rec, band: 'roofs' } : rec;
   checkRecord(normalized, MATERIAL_WIRE, 'material');
   const id = String(rec.id);
-  const canonical = PALETTE_BY_ID.get(id) ?? failLook(`unknown material id '${id}'`);
-  if (rawBand !== canonical.band) failLook(`${id}.band must be ${String(canonical.band)}`);
+  if (!id.trim() || id !== id.trim()) failLook('invalid material id');
+  const bandId = rawBand as ArtDirectionBandId | null;
   const state = String(rec.surfaceState) as ArtDirectionSurfaceState;
   const areaClass = String(rec.areaClass) as ArtDirectionAreaClass;
   const albedo = asVec3(rec.albedoLinear, `${id}.albedoLinear`);
@@ -921,17 +754,17 @@ export const validateArtDirectionMaterial = (
   checkRange(transmission, 0, 1, `${id}.transmission`);
   checkVec3Range(emission, 0, Number.MAX_VALUE, `${id}.emissionLinear`);
   checkOptics(id, state, albedo, roughness, metallic, coat, transmission);
-  if (canonical.band !== null) {
-    const band = bands[canonical.band];
+  if (bandId !== null) {
+    const band = bands[bandId];
     const y = linearLuminance(albedo);
     if (y < band.min * (1 - tolerance) || y > band.max * (1 + tolerance)) {
-      failLook(`${id} luminance ${y.toFixed(4)} outside band ${canonical.band}`);
+      failLook(`${id} luminance ${y.toFixed(4)} outside band ${bandId}`);
     }
   }
   return {
     id,
     index: Number(rec.index),
-    band: canonical.band,
+    band: bandId,
     areaClass,
     surfaceState: state,
     albedoLinear: albedo,
@@ -1112,8 +945,7 @@ export const readArtDirectionContract = (value: unknown): ArtDirectionContract =
     'artDirection.mipSemantics',
   );
   const rawPalette = doc.palette as readonly unknown[];
-  if (rawPalette.length !== ART_DIRECTION_PALETTE.length)
-    failLook('artDirection.palette length mismatch');
+  if (!rawPalette.length) failLook('artDirection.palette length mismatch');
   const seen = new Set<string>();
   const palette = rawPalette.map((m, i) => {
     const spec = validateArtDirectionMaterial(m, bands, tol);
@@ -1155,35 +987,3 @@ const canonicalize = (value: unknown): unknown => {
 /** Canonical sorted-key JSON wire string identical across TypeScript and Rust consumers. */
 export const serializeArtDirectionContract = (contract: ArtDirectionContract): string =>
   JSON.stringify(canonicalize(readArtDirectionContract(contract)));
-
-export const ART_DIRECTION_VECTORS = Object.freeze({
-  canonical: DEFAULT_ART_DIRECTION_CONTRACT,
-  materials: Object.freeze([
-    mkMat('roof_slate', 0, 'roofs', 'secondary', 'dry', [0.06, 0.06, 0.06], 0.78),
-    mkMat('wall_plaster', 12, 'walls', 'accent', 'dry', [0.56, 0.56, 0.56], 0.95),
-    mkMat('metal_iron', 15, null, 'accent', 'dry', [0.8, 0.78, 0.72], 0.42, { metallic: 0.5 }),
-    mkMat('wet_stone', 18, null, 'secondary', 'wet', [0.22, 0.22, 0.21], 0.22, { coat: 0.7 }),
-    mkMat('glass_clear', 16, null, 'accent', 'glass', [0.9, 0.92, 0.94], 0.04, {
-      coat: 0.6,
-      alpha: 0.3,
-      emissionLinear: [0.05, 0.04, 0.02],
-      ior: 1.52,
-      transmission: 0.92,
-    }),
-  ]),
-  expectedWire: Object.freeze({
-    srgb128Linear: 0.21586050011389926,
-    maskCounts100: Object.freeze({ primary: 70, secondary: 20, accent: 10 }),
-    opticalDepth40m: 0,
-    opticalDepth40_01mAt10m: 0.000018,
-    opticalDepth140mAt10m: 0.18,
-    opticalDepth140mAt70m: 0.25,
-    opticalDepth140mAt200m: 0.07,
-    opticalDepthSlant0To160At200m: 0.1955,
-    contactMid: 0.675,
-    wetWallStoneAlbedo: Object.freeze([0.2436, 0.2436, 0.232] as const),
-    wetWallStoneRoughness: 0.2975,
-    clearAirM: 40,
-    tolerances: Object.freeze({ float: 1e-12, ratio: 1e-6 }),
-  }),
-});

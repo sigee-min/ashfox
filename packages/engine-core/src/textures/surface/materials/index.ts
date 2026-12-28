@@ -18,7 +18,6 @@ import {
 import {
   type Layer,
   primaryLayer,
-  getRampMeta,
   rgbLuma,
   classifyMaterialSymmetry,
   type MaterialContext,
@@ -104,7 +103,7 @@ const builders: Partial<Record<Layer['kernel'], Builder>> = {
       {
         ...masonry,
         rise: 0.26,
-        variation: ctx.profile.id === 'metal_iron' ? 0.68 : 0.12,
+        variation: ctx.profile?.variation ?? 0,
         joint: 0.55,
       },
       (u, v) => sampleFracturedRock(u, v, p.scale, ctx),
@@ -119,7 +118,7 @@ const builders: Partial<Record<Layer['kernel'], Builder>> = {
       widthPx: p.width,
       jointDepth: p.joint_depth,
     };
-    const clay = getRampMeta(ctx.colors).isWarmClay;
+    const clay = ctx.profile?.clay ?? false;
     return c4
       ? compose(ctx, true, { ...masonry, rise: 0.23, joint: 0.4 }, (u, v) =>
           sampleCoursedUnit(u, v, grid, ctx),
@@ -136,7 +135,7 @@ const builders: Partial<Record<Layer['kernel'], Builder>> = {
       sampleBarkPlates(u, v, p.scale, ctx),
     ),
   fibers: (p, ctx) =>
-    ctx.profile.id === 'metal_iron'
+    ctx.profile?.plate
       ? compose(
           ctx,
           false,
@@ -170,7 +169,8 @@ export const compileStructuredMaterial = (layers: readonly Layer[], ctx: Materia
   if (p.kernel === 'fbm' && layers.some((l) => l.kernel !== 'fbm' && l.kernel !== 'blotch')) return;
   const build = builders[p.kernel];
   if (!build) return;
-  const c4 = ctx.masonryCap || classifyMaterialSymmetry(layers, ctx.surfaceMaterial) === 'neutral';
+  const c4 =
+    ctx.masonryCap || classifyMaterialSymmetry(layers, ctx.profile?.directional) === 'neutral';
   return {
     sample: build(p, ctx, c4),
     residualIndices: layers.map((_, i) => i).filter((i) => i !== index),

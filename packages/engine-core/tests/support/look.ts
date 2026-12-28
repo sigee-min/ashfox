@@ -1,3 +1,4 @@
+import { resolveArtDirection } from '../../src/compiler/surface/palette';
 import { resolveStructureCatalog } from '../../src/compiler/structure/tiles';
 import { createRecordScope } from '../../src/project/stdlib/records';
 import { libraryPackages } from '../../src/project/workspace/graph/libraries';
@@ -67,6 +68,7 @@ export const testWorldWater = (
 ): ReturnType<typeof resolveWorldWaterModule>['water'] =>
   resolveWorldWaterModule(entryPath, repoSource(extra), extra ? undefined : scope).water;
 
+export const testArtDirection = resolveArtDirection(scope.records).artDirection;
 export const testStructureCatalog = resolveStructureCatalog(scope.records);
 export const testSurfaceCatalog = {
   id: 'test',

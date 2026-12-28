@@ -1,7 +1,8 @@
 import type { RegisteredSchema } from '@ashfox/internal-contracts';
 import { surfaceFlags } from './surfaceFlags';
-import { SURFACE_CLASSES, SURFACE_RESPONSE } from '../../../../library/sdk/spec/surface';
+import { SURFACE_RESPONSE } from '../../../../library/sdk/spec/surface';
 import {
+  T_ASSET,
   T_RATIO,
   T_TAG,
   T_VEC3,
@@ -94,7 +95,10 @@ export const surface = modSchema(
       'World repeats per metre. Local maps a single tile across the merged face.',
     ),
     flags: req(rec(surfaceFlags.id), 'Interaction flags.'),
-    material: def(enm(Object.keys(SURFACE_CLASSES)), 'stone', 'Optical class.'),
+    pane: opt(enm(['clear', 'tinted']), 'Transparent pane with neutral or sampled tint.'),
+    material: opt(T_TAG, 'Material family design.'),
+    substrate: opt(T_ASSET, 'Procedural surface under an overhang.'),
+    pigment: opt(T_TAG, 'Palette material overriding the family pigment.'),
     variation: def(enm(['rot4', 'mirror', 'offset', 'none']), 'none', 'Per-face variation.'),
     connect: def({ ...num(0, 5), integer: true }, 0, 'Connected edge class.'),
     side: opt(T_TAG, 'Surface on vertical faces.'),

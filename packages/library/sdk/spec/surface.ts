@@ -1,80 +1,49 @@
 import { ART_DIRECTION_BOUNDS } from './artDirection.ts';
 
-/** Tier-invariant world surface optics; model authoring palettes remain separate. */
-const mossWeathering = 'moss';
 /** First four entries follow ashfoxWeatherMask channel order. */
-export const WEATHERING_CLASSES = Object.freeze([
-  mossWeathering,
-  'grime',
-  'damp',
-  'dust',
-  'none',
-] as const);
+export const WEATHERING_CLASSES = Object.freeze(['moss', 'grime', 'damp', 'dust', 'none'] as const);
 type WeatheringClass = (typeof WEATHERING_CLASSES)[number];
-export type SurfaceClassSpec<F0 extends number | 'albedo'> = Readonly<{
-  /** Linear dielectric F0, or the albedo itself for a conductor. */
-  f0: F0;
-  clearcoat: number;
-  clearcoatRoughness: number;
-  microRoughnessAmp: number;
-  /** Default wetting darkening porosity in [0, 1]. */
-  porosity: number;
-  weatheringClass: WeatheringClass;
-}>;
+export interface SurfaceFamily {
+  readonly id: string;
+  readonly f0: number | 'albedo';
+  readonly clearcoat: number;
+  readonly clearcoatRoughness: number;
+  readonly microRoughnessAmp: number;
+  readonly foliage: boolean;
+  readonly weatheringClass: WeatheringClass;
+  readonly response: readonly number[];
+}
+export const MAX_SURFACE_FAMILIES = 10;
 
-type DielectricClass =
-  'stone' | 'brick' | 'cobble' | 'plaster' | 'wood' | 'glass' | 'ceramic_tile' | 'soil' | 'foliage';
-type SurfaceClassesSpec = Readonly<Record<DielectricClass, SurfaceClassSpec<number>>> &
-  Readonly<{ metal: SurfaceClassSpec<'albedo'> }>;
-
-const surfaceClass = <F0 extends number | 'albedo'>(
-  f0: F0,
-  clearcoat: number,
-  clearcoatRoughness: number,
-  microRoughnessAmp: number,
-  porosity: number,
-  weatheringClass: WeatheringClass,
-): SurfaceClassSpec<F0> =>
-  Object.freeze({
-    f0,
-    clearcoat,
-    clearcoatRoughness,
-    microRoughnessAmp,
-    porosity,
-    weatheringClass,
-  });
-
-export const SURFACE_CLASSES = Object.freeze({
-  stone: surfaceClass(0.04, ART_DIRECTION_BOUNDS.dryCoatMax, 0.8, 0.1, 0.45, mossWeathering),
-  brick: surfaceClass(0.04, ART_DIRECTION_BOUNDS.dryCoatMax, 0.8, 0.1, 0.65, 'grime'),
-  cobble: surfaceClass(0.04, ART_DIRECTION_BOUNDS.dryCoatMax, 0.7, 0.12, 0.42, mossWeathering),
-  plaster: surfaceClass(0.03, ART_DIRECTION_BOUNDS.dryCoatMax, 0.9, 0.06, 0.6, 'damp'),
-  wood: surfaceClass(0.04, ART_DIRECTION_BOUNDS.dryCoatMax, 0.6, 0.08, 0.58, 'damp'),
-  metal: surfaceClass('albedo', 0.2, 0.3, 0.04, 0.05, 'grime'),
-  glass: surfaceClass(0.04, 0.6, 0.08, 0, 0.0, 'none'),
-  ceramic_tile: surfaceClass(0.05, ART_DIRECTION_BOUNDS.dryCoatMax, 0.25, 0.03, 0.08, 'dust'),
-  soil: surfaceClass(0.02, ART_DIRECTION_BOUNDS.dryCoatMax, 1, 0.12, 0.82, 'damp'),
-  foliage: surfaceClass(0.04, ART_DIRECTION_BOUNDS.dryCoatMax, 0.5, 0.04, 0.35, 'none'),
-} satisfies SurfaceClassesSpec);
-
-export type SurfaceClassId = keyof typeof SURFACE_CLASSES;
-
-/** Canonical ordered surface class identifiers, indices, optics `(f0|-1, microRoughnessAmp, clearcoat, clearcoatRoughness)`, and variation bitmasks. */
-export const SURFACE_CLASS_IDS = Object.freeze(Object.keys(SURFACE_CLASSES) as SurfaceClassId[]);
-export const SURFACE_CLASS_INDEX = Object.freeze(
-  Object.fromEntries(SURFACE_CLASS_IDS.map((id, i) => [id, i])) as Record<SurfaceClassId, number>,
-);
-export const SURFACE_CLASS_OPTICS = Object.freeze(
-  SURFACE_CLASS_IDS.map((id) => {
-    const spec = SURFACE_CLASSES[id];
-    return Object.freeze([
-      spec.f0 === 'albedo' ? -1 : spec.f0,
-      spec.microRoughnessAmp,
-      spec.clearcoat,
-      spec.clearcoatRoughness,
-    ] as const);
-  }),
-);
+export const surfaceFamilyKey = (f: SurfaceFamily) =>
+  JSON.stringify([
+    f.f0,
+    f.microRoughnessAmp,
+    f.clearcoat,
+    f.clearcoatRoughness,
+    f.foliage,
+    f.weatheringClass,
+    f.response,
+  ]);
+const unitOptic = (v: unknown) => typeof v === 'number' && v >= 0 && v <= 1;
+export const isSurfaceFamily = (value: unknown): value is SurfaceFamily => {
+  if (!value || typeof value !== 'object' || Object.keys(value).length !== 8) return false;
+  const f = value as SurfaceFamily;
+  return (
+    typeof f.id === 'string' &&
+    f.id.length > 0 &&
+    f.id.trim() === f.id &&
+    (f.f0 === 'albedo' || unitOptic(f.f0)) &&
+    unitOptic(f.clearcoat) &&
+    unitOptic(f.clearcoatRoughness) &&
+    unitOptic(f.microRoughnessAmp) &&
+    typeof f.foliage === 'boolean' &&
+    WEATHERING_CLASSES.includes(f.weatheringClass) &&
+    Array.isArray(f.response) &&
+    f.response.length === 4 &&
+    f.response.every((c) => typeof c === 'number' && c >= -1 && c <= 1)
+  );
+};
 export const SURFACE_VARIATION_MASK = Object.freeze({ none: 0, rot4: 1, mirror: 2, offset: 4 });
 export type SurfaceVariation = keyof typeof SURFACE_VARIATION_MASK;
 
@@ -117,7 +86,6 @@ type SurfaceTuningSpec = Readonly<{
   bevelStrength: number;
   cavityShade: number;
   grimeSkyLimit: number;
-  weatherResponse: Readonly<Record<WeatheringClass, readonly [number, number, number, number]>>;
   bevelWidthM: number;
   bevelHighlightGain: number;
   borderWidthM: number;
@@ -145,14 +113,6 @@ export const SURFACE_TUNING = Object.freeze({
   bevelStrength: 0.8,
   cavityShade: 0.2,
   grimeSkyLimit: 0.45,
-  // Relative RGB and additive roughness at full coverage.
-  weatherResponse: Object.freeze({
-    [mossWeathering]: [-0.33, 0.12, -0.4, 0.13],
-    grime: [-0.32, -0.34, -0.35, 0.1],
-    damp: [-0.27, -0.24, -0.2, -0.22],
-    dust: [0.24, 0.18, 0.09, 0.12],
-    none: [0, 0, 0, 0],
-  } as const),
   bevelWidthM: 0.035,
   bevelHighlightGain: 0.2,
   borderWidthM: 0.08,
@@ -211,10 +171,9 @@ export type SurfaceResponse = { readonly [K in keyof typeof SURFACE_RESPONSE]: n
 export interface SurfaceLayer extends Partial<SurfaceResponse> {
   readonly translucency?: number;
   readonly variation: SurfaceVariation;
-  readonly surfaceClass: SurfaceClassId;
+  readonly family: SurfaceFamily;
   readonly borderLayer: number;
   readonly connectClass: number;
-  readonly weatheringClass: WeatheringClass;
   readonly reliefDepthM?: number;
   readonly porosity?: number;
 }

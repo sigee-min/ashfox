@@ -136,7 +136,7 @@ const run = async (): Promise<void> => {
       const header = {blockMeters:1,arrays:{},archetypes:[{id:'room',pivot:[0,0],
         bounds:{min:[-1,-1,-1],max:[2,4,1]},files:[{role:'exterior.glb',bytes:bytes.byteLength}],
         targets:[{key:id,role:'exterior',faces:[[0,0,0,36]],exclude:[],joints:[]}],
-        lights:[{id,fixture:'interior',sourceKind:'building',room:'r',when:'interior',position:[1.5,3.5,1.5],radius:6,color:'#ffffff',intensity:6,members:[{id,target:0}]}],
+        lights:[{id,appearance:{id:'interior',weight:1,halo:true},sourceKind:'building',room:'r',when:'interior',position:[1.5,3.5,1.5],radius:6,color:'#ffffff',intensity:6,members:[{id,target:0}]}],
         interior:{origin:[0,1,0],rooms:[{id:'r',clear:[0,16,0,64,80,64],
           openings:[{kind:'window',transmits:true,beyond:'exterior',clearArea:256,outward:[0,0,1]}],
           emitters:[{id,at:[24,40,24],defaultOn:false}]}]}}]};

@@ -387,7 +387,7 @@ vec4 ashfoxWeather = hasFace ? ashfoxWeatherResponse(edgeDist, edgeKinds, ashfox
 #ifndef ASHFOX_ATLAS_COUNT
 ashfoxPatternScale = ashfoxLayerMeta.w > 0.0 ? ashfoxLayerMeta.w : 1.0;
 #endif
-bool ashfoxFoliage = int(ashfoxLayerMeta.y) == ASHFOX_FOLIAGE_CLASS;
+bool ashfoxFoliage = (ASHFOX_FOLIAGE_MASK & (1u << uint(ashfoxLayerMeta.y))) != 0u;
 vec4 ashfoxClassOptics = uAshfoxSurfaceClasses[int(ashfoxLayerMeta.y)];
 uint ashfoxSurfaceFlags = uint(ashfoxLayerMeta.x);
 vec4 ashfoxRelief = uAshfoxResponse[ashfoxLayerIdx * 2];

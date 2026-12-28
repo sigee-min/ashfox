@@ -246,9 +246,9 @@ export async function run() {
         timeStages: [],
         weatherPresets: [],
         nightLights: [
-          { id: 'lamp_a', sourceKind: 'poi', fixture: 'street_lamp', position: [-3, 3, 8], color: '#ffc27a', radius: 12, intensity: 45, shadow: true, flicker: 0 },
-          { id: 'lamp_b', sourceKind: 'poi', fixture: 'street_lamp', position: [3, 3, 12], color: '#ffc27a', radius: 12, intensity: 45, shadow: true, flicker: 0 },
-          { id: 'lamp_c', sourceKind: 'poi', fixture: 'street_lamp', position: [0, 3, 40], color: '#ffc27a', radius: 12, intensity: 45, shadow: true, flicker: 0 },
+          { id: 'lamp_a', sourceKind: 'poi', appearance:{id:'street_lamp',weight:4,halo:true}, position: [-3, 3, 8], color: '#ffc27a', radius: 12, intensity: 45, shadow: true, flicker: 0 },
+          { id: 'lamp_b', sourceKind: 'poi', appearance:{id:'street_lamp',weight:4,halo:true}, position: [3, 3, 12], color: '#ffc27a', radius: 12, intensity: 45, shadow: true, flicker: 0 },
+          { id: 'lamp_c', sourceKind: 'poi', appearance:{id:'street_lamp',weight:4,halo:true}, position: [0, 3, 40], color: '#ffc27a', radius: 12, intensity: 45, shadow: true, flicker: 0 },
         ],
       },
       { quality: 'high' },
@@ -312,7 +312,7 @@ export async function run() {
     };
     const cam = new THREE.PerspectiveCamera(46, 1, 0.25, 100);
     const lookAtZ = (z: number) => { cam.position.set(0, 2, z); cam.lookAt(0, 2, z + 10); cam.updateMatrixWorld(); };
-    const lamp = (id: string, z: number, shadow: boolean) => ({ id, sourceKind: 'poi', fixture: 'street_lamp', position: [0, 3, z], color: '#ffc27a', radius: 12, intensity: 45, shadow, flicker: 0 });
+    const lamp = (id: string, z: number, shadow: boolean) => ({ id, sourceKind: 'poi', appearance:{id:'street_lamp',weight:4,halo:true}, position: [0, 3, z], color: '#ffc27a', radius: 12, intensity: 45, shadow, flicker: 0 });
     // Two white lamps each below one code at unit exposure exceed it together.
     const pair = mk(Array.from({length:20}, (_,i) => ({
       ...lamp(String(i), i < 2 ? Math.sqrt(3) : 30 + i, false),

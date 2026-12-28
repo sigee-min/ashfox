@@ -81,11 +81,18 @@ export const cachedTileLinearRgb = (
 };
 
 export const tileIdentity = (catalog: SurfaceCatalog, id: string) => {
-  const { value, recipe, pbrMaps } = surfaceOf(catalog, baseTileId(id));
+  const { value, recipe, pbrMaps, family, porosity } = surfaceOf(catalog, baseTileId(id));
   const digests = pbrMaps
     ? [pbrMaps.digests.albedo, pbrMaps.digests.normal, pbrMaps.digests.height, pbrMaps.digests.orm]
     : null;
-  return JSON.stringify([isMasonryCapTile(id) ? 'cap' : 'wall', value, recipe.value, digests]);
+  return JSON.stringify([
+    isMasonryCapTile(id) ? 'cap' : 'wall',
+    value,
+    recipe.value,
+    family,
+    porosity,
+    digests,
+  ]);
 };
 
 type CachedStructureSurface = Omit<

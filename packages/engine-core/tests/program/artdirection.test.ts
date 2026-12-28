@@ -1,16 +1,10 @@
 import assert from 'node:assert/strict';
 import {
   ART_DIRECTION_AREA_MASKS,
-  ART_DIRECTION_MATERIAL_IDS,
-  ART_DIRECTION_MICRO_RELIEF,
-  ART_DIRECTION_VECTORS,
-  DEFAULT_ART_DIRECTION_CONTRACT,
   artDirectionAreaMaskAt,
   evaluateAtmosphereSegment,
   evaluateContactVisibility,
   evaluateSurfaceResponse,
-  getArtDirectionMaterial,
-  getArtDirectionMicroRelief,
   linearLuminance,
   readArtDirectionContract,
   serializeArtDirectionContract,
@@ -19,9 +13,24 @@ import {
 } from '../../../../packages/library/sdk/spec/artDirection.ts';
 
 // 1. Canonical round-trip, 40 m continuity, height integrals, contact, moisture and chromaticity.
-const wire = serializeArtDirectionContract(ART_DIRECTION_VECTORS.canonical);
+import { testArtDirection } from '../support/look';
+const wire = serializeArtDirectionContract(testArtDirection);
 const p = readArtDirectionContract(JSON.parse(wire));
-const exp = ART_DIRECTION_VECTORS.expectedWire;
+const exp = Object.freeze({
+  srgb128Linear: 0.21586050011389926,
+  maskCounts100: Object.freeze({ primary: 70, secondary: 20, accent: 10 }),
+  opticalDepth40m: 0,
+  opticalDepth40_01mAt10m: 0.000018,
+  opticalDepth140mAt10m: 0.18,
+  opticalDepth140mAt70m: 0.25,
+  opticalDepth140mAt200m: 0.07,
+  opticalDepthSlant0To160At200m: 0.1955,
+  contactMid: 0.675,
+  wetWallStoneAlbedo: Object.freeze([0.2436, 0.2436, 0.232] as const),
+  wetWallStoneRoughness: 0.2975,
+  clearAirM: 40,
+  tolerances: Object.freeze({ float: 1e-12, ratio: 1e-6 }),
+});
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < exp.tolerances.float);
 const seg = (d: number, h0: number, h1 = h0, mu = 1) =>
   evaluateAtmosphereSegment(p.atmosphere, d, h0, h1, mu);
@@ -61,8 +70,6 @@ for (let y = 0; y < ART_DIRECTION_AREA_MASKS.tileSpan; y += 1)
 assert.deepEqual(counts, exp.maskCounts100);
 assert.ok(linearLuminance([0.1, 0.1, 0.1]) < linearLuminance([0.4, 0.4, 0.4]));
 assert.deepEqual(p.stages.dawn.directSpectralRatio, [1, 0.72, 0.46]);
-for (const mat of ART_DIRECTION_VECTORS.materials)
-  assert.equal(validateArtDirectionMaterial(mat).id, mat.id);
 
 // 3. Fail-closed negative cases: 10/20/70, sub-40 m air, missing/nonfinite fields and bounds.
 const base = JSON.parse(wire);
@@ -77,7 +84,7 @@ const bad: readonly [(d: typeof base) => void, RegExp][] = [
   [(d) => void (d.atmosphere.mediaKind = 'clear'), /must be empty/],
   [(d) => void (d.atmosphere.layers[1].baseHeightM = 100), /vertical gap/],
   [(d) => void (d.stages.noon.skySpectralRatio = [1, 1, 1]), /skySpectralRatio/],
-  [(d) => void (d.palette[0].id = 'mystery_clay'), /unknown material id/],
+  [(d) => void (d.palette[0].id = d.palette[1].id), /index\/id error/],
   [(d) => void (d.palette[0].coat = 0.1), /coat must be 0/],
   [(d) => void (d.palette[0].albedoLinear = [0.02, 0.1, 0.1]), /albedoLinear/],
   [(d) => void (d.palette[12].albedoLinear = [0.7, 0.5, 0.4]), /albedoLinear/],
@@ -93,7 +100,7 @@ for (const [mutate, pattern] of bad) {
 assert.throws(
   () =>
     validateArtDirectionMaterial({
-      ...DEFAULT_ART_DIRECTION_CONTRACT.palette[15],
+      ...testArtDirection.palette[15],
       metallic: 0.5,
       albedoLinear: [0.9, 0.9, 0.9],
       coat: 0.2,
@@ -102,13 +109,4 @@ assert.throws(
   /coat must be 0/,
 );
 assert.throws(() => srgbToLinear(Number.POSITIVE_INFINITY), /srgb/);
-// Bake-only micro-relief profiles cover every canonical ID without altering wire bytes.
-const mr = ART_DIRECTION_MICRO_RELIEF;
-assert.deepEqual(Object.keys(mr).sort(), [...ART_DIRECTION_MATERIAL_IDS].sort());
-assert.ok(!('microRelief' in p) && !wire.includes('microRelief') && !wire.includes('rmsHeightM'));
-for (const id of ['glass_clear', 'water_surface', 'foliage_canopy'] as const)
-  assert.deepEqual(Object.values(getArtDirectionMicroRelief(id)), [0, 0, 0, 0, 'none']);
-assert.ok(mr.wall_timber.freqVCyclesPerM > mr.wall_timber.freqUCyclesPerM);
-assert.throws(() => getArtDirectionMaterial('unknown_mat'), /unknown material id/);
-assert.throws(() => getArtDirectionMicroRelief('unknown_mat'), /unknown material id/);
 console.log(`artdirection: contract, wire vectors and ${bad.length + 2} negative cases ok`);
