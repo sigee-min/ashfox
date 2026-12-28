@@ -13,7 +13,6 @@ mod material;
 mod mesh;
 mod models;
 mod playback;
-mod pool;
 mod ready;
 mod spawn;
 mod textures;
@@ -68,11 +67,7 @@ pub(crate) fn with_picture(
     if !picture.plants.iter().all(held) || (record.level > 0 && !picture.plants.is_empty()) {
         return Err("a plant stands nowhere".to_owned());
     }
-    let meshes = picture.terrain.iter().chain(&picture.water);
-    let held = meshes.map(|m| {
-        m.get_vertex_buffer_size() + 2 * m.get_index_buffer_bytes().map_or(0, <[u8]>::len)
-    });
-    tile.bytes += held.sum::<usize>() as u64;
+    tile.bytes += picture.bytes();
     tile.picture = Some(picture);
     Ok(tile)
 }
@@ -118,9 +113,9 @@ impl Plugin for RegionalDrawPlugin {
         let uploads = ready::Uploads::default();
         app.sub_app_mut(RenderApp)
             .insert_resource(uploads.clone())
-            .init_resource::<pool::Pending>()
-            .add_systems(bevy::render::ExtractSchedule, pool::extract)
-            .add_systems(Render, pool::write.in_set(RenderSystems::PrepareResources))
+            .init_resource::<ready::Pending>()
+            .add_systems(bevy::render::ExtractSchedule, ready::extract)
+            .add_systems(Render, ready::write.in_set(RenderSystems::PrepareResources))
             .add_systems(Render, ready::confirm.in_set(RenderSystems::Cleanup))
             .add_systems(
                 Render,
@@ -167,7 +162,7 @@ impl Plugin for RegionalDrawPlugin {
                 .before(bevy::asset::AssetEventSystems),
         )
         .insert_resource(RegionalRenderer)
-        .init_resource::<pool::Changes>()
+        .init_resource::<ready::Changes>()
         .insert_resource(uploads)
         .init_resource::<AshfoxRegionalLook>()
         .add_systems(

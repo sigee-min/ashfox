@@ -215,11 +215,10 @@ impl AshfoxRegionalState {
     pub fn stats(&self) -> Option<RegionalStreamStats> {
         self.open.as_ref().map(|o| {
             let mut stats = o.stream.stats();
-            (
-                stats.dependencies,
-                stats.staging_bytes,
-                stats.dependency_bytes,
-            ) = o.source.usage();
+            let (dependencies, staging, held) = o.source.usage();
+            stats.dependencies = dependencies;
+            stats.staging_bytes += staging;
+            stats.dependency_bytes = held;
             stats.voxel_pages = o
                 .voxels
                 .as_ref()

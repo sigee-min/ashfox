@@ -1,9 +1,7 @@
 //! The mesh section of a tile as Bevy meshes. The pack already holds every attribute: this moves
 //! ground codes into integer vertex inputs. Water uses native mesh attributes.
 
-use ashfox_bevy_foundation::regional::{
-    RegionalClosing, RegionalDecoration, RegionalTileRecord, TileKey,
-};
+use ashfox_bevy_foundation::regional::{RegionalDecoration, RegionalTileRecord, TileKey};
 use ashfox_bevy_foundation::{GlbDecodeLimits, glb::QuantizedGlb};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::primitives::Aabb;
@@ -20,12 +18,10 @@ pub(super) const GRID: Attribute = Attribute::new("Grid", 100, VertexFormat::Sin
 pub(super) const SURFACE: Attribute = Attribute::new("Surface", 101, VertexFormat::Uint16x2);
 pub(super) const LIGHT: Attribute = Attribute::new("Light", 102, VertexFormat::Uint8x4);
 
-/// Rebase horizontal half-column ticks into the page before measuring its bounds.
-pub(super) fn rebase(grid: &mut [[i16; 4]], scale: Vec3, [dx, dz]: [i64; 2]) -> Aabb {
-    for [x, _, z, _] in &mut *grid {
-        *x = (i64::from(*x) + dx) as i16;
-        *z = (i64::from(*z) + dz) as i16;
-    }
+pub(super) fn bounds(mesh: &Mesh, scale: Vec3) -> Aabb {
+    let Some(Values::Sint16x4(grid)) = mesh.attribute(GRID) else {
+        unreachable!()
+    };
     let points = grid.iter().map(|&[x, y, z, _]| {
         let p = Vec3::new(f32::from(x), f32::from(y), f32::from(z));
         (p / 32767.0).max(Vec3::NEG_ONE) * scale
@@ -38,12 +34,29 @@ pub(crate) struct TileMeshes {
     /// Where the vertices are measured from, in metres.
     pub(crate) origin: DVec3,
     pub(super) scale: Vec3,
-    /// The ground that is always drawn.
-    pub(crate) terrain: Option<Mesh>,
-    pub(crate) closing: Vec<(TileKey, u32)>,
+    /// A body or deck, then each independently hidden boundary.
+    pub(super) terrain: Vec<(Option<TileKey>, Mesh)>,
     pub(crate) water: Option<Mesh>,
     /// Small plants of a finest tile, each kind with its cells.
     pub(crate) plants: Vec<RegionalDecoration>,
+}
+
+impl TileMeshes {
+    pub(super) fn bytes(&self) -> u64 {
+        let parts = self.terrain.iter().map(|(_, m)| m).chain(&self.water);
+        parts
+            .map(|m| {
+                let indices = m.get_index_buffer_bytes().map_or(0, <[u8]>::len);
+                (m.get_vertex_buffer_size()
+                    + indices.next_multiple_of(4)
+                    + size_of::<super::spawn::Part>()
+                    + size_of::<bevy::mesh::Mesh3d>()
+                    + size_of::<Aabb>()
+                    + size_of::<bevy::render::mesh::MeshMetadata>()
+                    + size_of::<bevy::render::mesh::RenderMesh>()) as u64
+            })
+            .sum()
+    }
 }
 
 fn bad(what: &str) -> String {
@@ -218,29 +231,6 @@ fn vector(value: &Value, absent: f64) -> DVec3 {
     DVec3::new(axis(0), axis(1), axis(2))
 }
 
-fn closing_runs(
-    key: TileKey,
-    mesh: &Mesh,
-    closing: &RegionalClosing,
-) -> Result<Vec<(TileKey, u32)>, String> {
-    let mut end = mesh.indices().unwrap().len();
-    let mut sides = Vec::new();
-    for (range, [dx, dz]) in closing.sides().into_iter().rev() {
-        if range.count == 0 {
-            continue;
-        }
-        if range.first as usize + range.count as usize != end || !range.count.is_multiple_of(3) {
-            return Err(bad("closing walls do not end the ground"));
-        }
-        end = range.first as usize;
-        let x = key.x.checked_add(dx).ok_or_else(|| bad("invalid wall x"))?;
-        let z = key.z.checked_add(dz).ok_or_else(|| bad("invalid wall z"))?;
-        sides.push((TileKey::new(key.level, x, z), range.count));
-    }
-    sides.reverse();
-    Ok(sides)
-}
-
 /// The two primitives share the tile transform. Keep the local water height at
 /// touching corners so a tall wall dries above the band, even on a stepped river.
 pub(super) fn water_heights(
@@ -296,8 +286,6 @@ pub(crate) fn read_meshes(
     record: &RegionalTileRecord,
     bodies: usize,
 ) -> Result<TileMeshes, String> {
-    let key = record.key();
-    let closing = &record.closing;
     let glb = QuantizedGlb::open(bytes, "tile.glb", &GlbDecodeLimits::default())
         .map_err(|e| e.to_string())?;
     let node = &glb.document()["nodes"][0];
@@ -306,11 +294,11 @@ pub(crate) fn read_meshes(
     let mut meshes = TileMeshes {
         origin: vector(&node["translation"], 0.0),
         scale,
-        terrain: None,
-        closing: Vec::new(),
+        terrain: Vec::new(),
         water: None,
         plants: Vec::new(),
     };
+    let mut terrain = None;
     let primitives = glb.document()["meshes"][at]["primitives"].as_array();
     for primitive in primitives.ok_or_else(|| bad("no primitives"))? {
         let material = primitive["material"].as_u64().unwrap_or(u64::MAX) as usize;
@@ -322,36 +310,103 @@ pub(crate) fn read_meshes(
             extras["ashfoxArray"].as_str(),
             extras["ashfoxWater"].is_object(),
         ) {
-            (Some("terrain"), false) => {
-                let mut mesh = mesh(Some(key.level))?;
-                let sides = closing_runs(key, &mesh, closing)?;
-                if record.voxels.is_some() {
-                    let end = closing.east.first as usize;
-                    let start = end
-                        .checked_sub(record.deck_indices as usize)
-                        .ok_or_else(broken)?;
-                    let indices = mesh.indices_mut().ok_or_else(broken)?;
-                    if end > indices.len() {
-                        return Err(broken());
-                    }
-                    if start == end {
-                        continue;
-                    }
-                    match indices {
-                        Indices::U16(v) => *v = v[start..end].to_vec(),
-                        Indices::U32(v) => *v = v[start..end].to_vec(),
-                    }
-                } else {
-                    meshes.closing = sides;
-                }
-                meshes.terrain = Some(mesh);
+            (Some("terrain"), false) if terrain.is_none() => {
+                terrain = Some(mesh(Some(record.level))?)
             }
             (None, true) if meshes.water.is_none() => meshes.water = Some(mesh(None)?),
             _ => return Err(bad("a material no tile has")),
         }
     }
-    if let Some(ground) = &mut meshes.terrain {
-        bank_heights(ground, meshes.water.as_ref(), scale);
+    if let Some(mut ground) = terrain {
+        bank_heights(&mut ground, meshes.water.as_ref(), scale);
+        let indices = ground.indices().unwrap();
+        let mut end = indices.len();
+        for (range, [dx, dz]) in record.closing.sides().into_iter().rev() {
+            if range.count == 0 {
+                continue;
+            }
+            let start = range.first as usize;
+            if start + range.count as usize != end || !range.count.is_multiple_of(3) {
+                return Err(bad("closing walls do not end the ground"));
+            }
+            if record.voxels.is_none() {
+                let x = record
+                    .x
+                    .checked_add(dx)
+                    .ok_or_else(|| bad("invalid wall x"))?;
+                let z = record
+                    .z
+                    .checked_add(dz)
+                    .ok_or_else(|| bad("invalid wall z"))?;
+                let key = TileKey::new(record.level, x, z);
+                let wall = part(&ground, indices.iter().skip(start).take(end - start))?;
+                meshes.terrain.push((Some(key), wall));
+            }
+            end = start;
+        }
+        let start = if record.voxels.is_some() {
+            end.checked_sub(record.deck_indices as usize)
+                .ok_or_else(|| bad("invalid deck"))?
+        } else {
+            0
+        };
+        if !(end - start).is_multiple_of(3) {
+            return Err(bad("invalid deck"));
+        }
+        if start < end {
+            let body = part(&ground, indices.iter().skip(start).take(end - start))?;
+            meshes.terrain.push((None, body));
+        }
+        meshes.terrain.reverse();
     }
     Ok(meshes)
+}
+
+// Weld only identical shader inputs, after bank heights are known. Keep triangle order
+// and give each independently visible run its own compact index space.
+fn part(source: &Mesh, indices: impl Iterator<Item = usize>) -> Result<Mesh, String> {
+    let (
+        Some(Values::Sint16x4(grid)),
+        Some(Values::Uint16x2(surface)),
+        Some(Values::Uint8x4(light)),
+    ) = (
+        source.attribute(GRID),
+        source.attribute(SURFACE),
+        source.attribute(LIGHT),
+    )
+    else {
+        unreachable!()
+    };
+    let mut unique = bevy::platform::collections::HashMap::new();
+    let mut points = Vec::new();
+    let mut params = Vec::new();
+    let mut lamps = Vec::new();
+    let mut local = Vec::with_capacity(indices.size_hint().0);
+    for i in indices {
+        let vertex = (
+            *grid.get(i).ok_or_else(|| bad("invalid ground index"))?,
+            surface[i],
+            light[i],
+        );
+        let at = unique.entry(vertex).or_insert_with(|| {
+            points.push(vertex.0);
+            params.push(vertex.1);
+            lamps.push(vertex.2);
+            (points.len() - 1) as u32
+        });
+        local.push(*at);
+    }
+    let indices = if points.len() <= 1 << 16 {
+        Indices::U16(local.into_iter().map(|i| i as u16).collect())
+    } else {
+        Indices::U32(local)
+    };
+    Ok(Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(GRID, Values::Sint16x4(points))
+    .with_inserted_attribute(SURFACE, Values::Uint16x2(params))
+    .with_inserted_attribute(LIGHT, Values::Uint8x4(lamps))
+    .with_inserted_indices(indices))
 }

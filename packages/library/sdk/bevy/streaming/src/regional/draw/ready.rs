@@ -2,16 +2,21 @@
 //! mesh and material it is drawn with, so a swap never shows a hole.
 
 use ashfox_bevy_foundation::regional::TileKey;
-use bevy::asset::{AssetId, UntypedAssetId};
+use bevy::asset::{AssetId, Handle, UntypedAssetId};
 use bevy::ecs::resource::Resource;
-use bevy::ecs::system::Res;
+use bevy::ecs::system::{Local, Res, ResMut};
 use bevy::mesh::Mesh;
 use bevy::pbr::PreparedMaterial;
 use bevy::render::erased_render_asset::ErasedRenderAssets;
-use bevy::render::mesh::RenderMesh;
 use bevy::render::render_asset::RenderAssets;
+use bevy::render::{
+    Extract,
+    mesh::{RenderMesh, RenderMeshBufferInfo, allocator::MeshAllocator},
+    renderer::RenderQueue,
+    storage::{GpuShaderBuffer, ShaderBuffer},
+};
 use std::collections::HashMap;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// The assets one tile waits for.
@@ -65,7 +70,8 @@ impl Uploads {
 pub(crate) fn confirm(
     uploads: Res<Uploads>,
     pipelines: Res<bevy::render::render_resource::PipelineCache>,
-    pending: Res<super::pool::Pending>,
+    pending: Res<Pending>,
+    allocator: Res<MeshAllocator>,
     meshes: Res<RenderAssets<RenderMesh>>,
     materials: Res<ErasedRenderAssets<PreparedMaterial>>,
 ) {
@@ -86,10 +92,13 @@ pub(crate) fn confirm(
         }
         let held = |assets: &Waiting| {
             assets.layers.iter().all(super::textures::uploaded)
-                && assets
-                    .meshes
-                    .iter()
-                    .all(|&id| meshes.get(id).is_some() && !pending.writing(id))
+                && assets.meshes.iter().all(|&id| {
+                    meshes.get(id).is_some_and(|mesh| {
+                        allocator.mesh_vertex_slice(&id).is_some()
+                            && (matches!(mesh.buffer_info, RenderMeshBufferInfo::NonIndexed)
+                                || allocator.mesh_index_slice(&id).is_some())
+                    })
+                })
                 && assets
                     .materials
                     .iter()
@@ -104,4 +113,138 @@ pub(crate) fn confirm(
             !held
         });
     });
+}
+
+pub(super) const SLICE: usize = 256 << 10;
+
+enum Change {
+    Layer(super::textures::Transfer),
+    Storage(Handle<ShaderBuffer>, u64, Vec<u8>, usize),
+    Retire(Arc<AtomicBool>),
+}
+
+#[derive(Resource, Default)]
+pub(super) struct Changes(Mutex<Vec<Change>>);
+impl Changes {
+    pub fn layer(&self, layer: super::textures::Transfer) {
+        self.0.lock().unwrap().push(Change::Layer(layer));
+    }
+    pub fn storage(&self, buffer: &Handle<ShaderBuffer>, offset: u64, bytes: Vec<u8>) {
+        self.0
+            .lock()
+            .unwrap()
+            .push(Change::Storage(buffer.clone(), offset, bytes, 0));
+    }
+    pub fn retire(&self) -> Arc<AtomicBool> {
+        let done = Arc::new(AtomicBool::default());
+        self.0.lock().unwrap().push(Change::Retire(done.clone()));
+        done
+    }
+}
+#[derive(Resource, Default)]
+pub(super) struct Pending {
+    transfers: Vec<Change>,
+    extracted: Option<std::time::Instant>,
+    presentation: Option<Arc<AtomicBool>>,
+}
+
+impl Pending {
+    fn storage_pending(&self) -> bool {
+        self.transfers
+            .iter()
+            .any(|c| matches!(c, Change::Storage(..)))
+    }
+}
+
+pub(super) fn extract(
+    source: Extract<Res<Changes>>,
+    state: Extract<Res<crate::regional::AshfoxRegionalState>>,
+    mut pending: ResMut<Pending>,
+) {
+    // With pipelined rendering, Cleanup can overlap the next main update.
+    // Acknowledge only the generation carried by this extraction.
+    pending.presentation = state
+        .open
+        .as_ref()
+        .filter(|o| !o.announced && !o.picture.interiors.inside_pending)
+        .filter(|o| o.stream.stats().ready_for_view)
+        .map(|open| open.picture.presented.clone());
+    pending.extracted = (!state.filling_spawn()).then(std::time::Instant::now);
+    pending.transfers.append(&mut source.0.lock().unwrap());
+}
+
+pub(super) fn write(
+    mut pending: ResMut<Pending>,
+    queue: Res<RenderQueue>,
+    buffers: Res<RenderAssets<GpuShaderBuffer>>,
+    images: Res<RenderAssets<bevy::render::texture::GpuImage>>,
+    mut allowance: Local<f64>,
+) {
+    if pending.transfers.is_empty() {
+        return;
+    }
+    let mut retiring = Vec::new();
+    let mut delayed = false;
+    let start = std::time::Instant::now();
+    // Account for extraction and Bevy's first-use asset preparation before
+    // writing staged data. Preserve a transfer opportunity under pressure.
+    let target = allowance.clamp(0.002, 0.004);
+    let until = pending.extracted.map(|prepared| {
+        let headroom = (target - prepared.elapsed().as_secs_f64()).max(0.00025);
+        start + std::time::Duration::from_secs_f64(headroom)
+    });
+    let exhausted = || until.is_some_and(|end| std::time::Instant::now() >= end);
+    pending.transfers.retain_mut(|change| {
+        match change {
+            Change::Layer(transfer) => {
+                return !transfer.write(&queue, images.get(transfer.handle.id()), exhausted);
+            }
+            Change::Storage(handle, offset, bytes, cursor) => {
+                let Some(buffer) = buffers.get(handle.id()) else {
+                    delayed = true;
+                    return true;
+                };
+                if *offset + bytes.len() as u64 > buffer.buffer.size() {
+                    delayed = true;
+                    return true;
+                }
+                // Never split visibility flags or retirement clears.
+                while *cursor < bytes.len() {
+                    if bytes.len() > SLICE && exhausted() {
+                        delayed = true;
+                        return true;
+                    }
+                    let end = bytes.len().min(*cursor + SLICE);
+                    queue.write_buffer(
+                        &buffer.buffer,
+                        *offset + *cursor as u64,
+                        &bytes[*cursor..end],
+                    );
+                    *cursor = end;
+                }
+            }
+            Change::Retire(done) => {
+                if delayed {
+                    return true;
+                }
+                retiring.push(done.clone())
+            }
+        }
+        false
+    });
+    // A storage-only retirement must submit the pending queue writes too.
+    if !retiring.is_empty() {
+        queue.submit([]);
+    }
+    if let Some(prepared) = pending.extracted {
+        *allowance =
+            (target + (0.003 - prepared.elapsed().as_secs_f64()) * 0.25).clamp(0.002, 0.004);
+    }
+    if !retiring.is_empty() {
+        queue.on_submitted_work_done(move || {
+            for done in retiring {
+                done.store(true, Ordering::Release);
+            }
+        });
+    }
 }
