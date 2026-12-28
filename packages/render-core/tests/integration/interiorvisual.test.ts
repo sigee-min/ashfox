@@ -235,7 +235,7 @@ test('a kiln lights its own room by day and night with no shadow slots', async (
       expCam.updateMatrixWorld();
       const stats = await world.streamAround(expCam);
       ok(stats.shown && !stats.failed && !stats.loading && !stats.uploads, JSON.stringify(stats));
-      const draw = (stage, lot, on) => {
+      const draw = async (stage, lot, on) => {
         world.setTimeStage(stage);
         const origin = new THREE.Vector3(3, 2.85, 8)
           .applyAxisAngle(new THREE.Vector3(0, 1, 0), lot.turn * Math.PI / 2)
@@ -243,15 +243,17 @@ test('a kiln lights its own room by day and night with no shadow slots', async (
         const hit = world.pickBlock(origin.toArray(), [0, -1.9, 0]);
         eq(hit?.blockId, world.blockId('fireplace'), 'hearth');
         const result = world.applyEdits(world.revision, [{ ...hit, state: Number(on) }]);
-        ok(result.revision, JSON.stringify(result));
+        ok(result.revision, JSON.stringify({ stage, hit, on, result }));
         world.updateStill(expCam, 1);
         const frame = captureLinear(renderer, 64, 48, () => renderer.render(scene, expCam));
         eq(gl.getError(), gl.NO_ERROR, 'kiln readback');
+        await new Promise(resolve => requestAnimationFrame(resolve));
         return frame;
       };
-      const frames = ['night', 'noon'].map(stage => [
-        draw(stage, other, true), draw(stage, other, false),
-        draw(stage, here, false), draw(stage, here, true),
+      const frames = [];
+      for (const stage of ['night', 'noon']) frames.push([
+        await draw(stage, other, true), await draw(stage, other, false),
+        await draw(stage, here, false), await draw(stage, here, true),
       ]);
       rt.dispose();
       renderer.dispose();

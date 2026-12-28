@@ -17,13 +17,14 @@ use std::{
     sync::{Arc, Weak},
 };
 
-/// Insert the game manifest loaded through the client's GLB asset source to enable
-/// cue and direct playback. Use the source configured with
-/// [`register_ashfox_glb_source`](crate::register_ashfox_glb_source) so the manifest
-/// and its compressed models share a root. Removing or replacing this resource
-/// retires its live effects.
+/// Load the manifest through the raw asset source. The game loader checks the
+/// original bytes and decodes each effect once. Removing or replacing this
+/// resource retires its live effects.
 #[derive(Resource)]
 pub struct AshfoxEffects(pub Handle<AshfoxGameManifest>);
+
+#[derive(Component)]
+pub(crate) struct EffectPack(pub AshfoxEffects);
 
 /// Space of a resolved effect request.
 #[derive(Clone, Copy, Debug)]
@@ -44,10 +45,9 @@ pub enum AshfoxAttach {
 /// use ashfox_bevy::*;
 /// use bevy::prelude::*;
 /// let mut app = App::new();
-/// register_ashfox_glb_source(&mut app, "pack", "assets", default());
 /// app.add_plugins((MinimalPlugins, AssetPlugin::default(), AshfoxPlugins));
 /// let world = app.world_mut();
-/// let pack = world.resource::<AssetServer>().load("pack://manifest.json");
+/// let pack = world.resource::<AssetServer>().load("manifest.json");
 /// world.insert_resource(AshfoxEffects(pack));
 /// let socket = world.spawn(Transform::default()).id();
 /// let actor = world.spawn_empty().id();
@@ -383,13 +383,14 @@ fn advance(
         Entity,
         &mut Playing,
         &mut AnimationPlayer,
-        Option<&AshfoxEffects>,
+        Option<&EffectPack>,
     )>,
 ) {
     for (entity, mut effect, mut player, local) in &mut effects {
         effect.elapsed += time.delta_secs_f64();
         let duration = effect.source.duration;
         if local
+            .map(|p| &p.0)
             .or(catalog.as_deref())
             .is_none_or(|c| c.0.id() != effect.source.catalog)
         {
@@ -440,25 +441,22 @@ fn resolve(
         return Ok(None);
     }
     let manifest = manifests.get(&catalog.0).ok_or("Manifest unloaded")?;
-    let Some(
-        entry @ GameAssetEntry::Vfx {
-            model,
-            duration_seconds,
-            mark_start_seconds,
-            loop_mode,
-            ..
-        },
-    ) = manifest.assets.iter().find(|a| {
+    let Some(GameAssetEntry::Vfx {
+        loaded,
+        duration_seconds,
+        mark_start_seconds,
+        loop_mode,
+        ..
+    }) = manifest.assets.iter().find(|a| {
         let id = a.id().as_str();
         id == name || id.strip_prefix("vfx.") == Some(name)
     })
     else {
         return Err(format!("Unknown effect {name}"));
     };
-    let path = manifest.file(entry, model).ok_or("Missing effect file")?;
     Ok(Some(Loading {
         catalog: catalog.0.id(),
-        model: server.load(path),
+        model: loaded.clone(),
         duration: *duration_seconds,
         mark_start: *mark_start_seconds,
         repeat: loop_mode == "loop",
@@ -471,7 +469,7 @@ type PendingEffect<'a> = (
     Option<&'a crate::impact::ImpactVisual>,
     Option<&'a Loading>,
     Option<&'a Stroke>,
-    Option<&'a AshfoxEffects>,
+    Option<&'a EffectPack>,
 );
 fn load(
     mut commands: Commands,
@@ -504,7 +502,7 @@ fn load(
             }
         }
         let mut start = || -> Result<(), String> {
-            let Some(catalog) = local.or(catalog.as_deref()) else {
+            let Some(catalog) = local.map(|p| &p.0).or(catalog.as_deref()) else {
                 if pending.is_some() {
                     commands.entity(entity).despawn();
                     return Ok(());

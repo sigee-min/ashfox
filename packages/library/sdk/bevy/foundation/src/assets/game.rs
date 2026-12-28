@@ -660,6 +660,10 @@ pub enum GameAssetEntry {
         files: Vec<GameFileRecord>,
         /// Relative glTF/GLB path.
         model: String,
+        /// Client model loaded from the verified GLB of this entry.
+        #[cfg(feature = "client")]
+        #[serde(skip)]
+        loaded: bevy::asset::Handle<bevy::gltf::Gltf>,
         /// Relative VFX spec path.
         vfx_spec: String,
         /// Must be `"gltf2"`.
@@ -1322,12 +1326,66 @@ fn switch_matches(bytes: &[u8], initial: u8) -> bool {
         && lights.next().is_none()
 }
 
+async fn verified_model(
+    context: &mut LoadContext<'_>,
+    path: &AssetPath<'_>,
+    record: &GameFileRecord,
+) -> Result<Vec<u8>, AshfoxManifestError> {
+    let bytes = context
+        .read_asset_bytes(path.clone_owned())
+        .await
+        .map_err(|e| invalid(format!("{path}: {e}")))?;
+    if bytes.len() as u64 != record.byte_length
+        || super::sha256::sha256_hex(&bytes) != record.sha256
+    {
+        return Err(invalid(format!("{path}: model integrity")));
+    }
+    Ok(bytes)
+}
+
+#[cfg(feature = "client")]
+async fn bind_effects(
+    pack: &mut AshfoxGameManifest,
+    context: &mut LoadContext<'_>,
+) -> Result<(), AshfoxManifestError> {
+    for entry in &mut pack.assets {
+        let GameAssetEntry::Vfx {
+            id,
+            model,
+            files,
+            loaded,
+            ..
+        } = entry
+        else {
+            continue;
+        };
+        let i = files
+            .iter()
+            .position(|f| &f.path == model)
+            .ok_or_else(|| invalid(format!("missing effect {model}")))?;
+        let path = &pack.resolved_dependencies[id][i];
+        let bytes = verified_model(context, path, &files[i]).await?;
+        let normalized = crate::normalize_glb(&bytes, &path.to_string(), &Default::default())
+            .map_err(|e| invalid(e.to_string()))?;
+        let mut reader = bevy::asset::io::VecReader::new(normalized.bytes);
+        let asset = context
+            .load_builder()
+            .load_value_from_reader::<bevy::gltf::Gltf>(path.clone_owned(), &mut reader)
+            .await
+            .map_err(|e| invalid(format!("{path}: {e}")))?;
+        *loaded = context.add_loaded_labeled_asset(format!("effect/{}", id.as_str()), asset);
+    }
+    Ok(())
+}
+
 pub(super) async fn load_bound_pack(
     bytes: &[u8],
     owner: &AssetPath<'_>,
     context: &mut LoadContext<'_>,
 ) -> Result<AshfoxGameManifest, AshfoxManifestError> {
     let mut pack = parse_game_manifest(bytes, owner)?;
+    #[cfg(feature = "client")]
+    bind_effects(&mut pack, context).await?;
     if pack.blocks.iter().all(PackBlock::ready) {
         return Ok(pack);
     }
@@ -1340,19 +1398,13 @@ pub(super) async fn load_bound_pack(
             .find(|a| a.id().as_str() == block.name)
             .ok_or_else(missing)?;
         let path = pack.file(entry, &block.model).ok_or_else(missing)?;
-        let model = context
-            .read_asset_bytes(path)
-            .await
-            .map_err(|_| missing())?;
         let file = entry
             .files()
             .iter()
             .find(|f| f.path == block.model)
             .ok_or_else(missing)?;
-        if model.len() as u64 != file.byte_length
-            || super::sha256::sha256_hex(&model) != file.sha256
-            || !switch_matches(&model, block.states.as_ref().unwrap().initial)
-        {
+        let model = verified_model(context, &path, file).await?;
+        if !switch_matches(&model, block.states.as_ref().unwrap().initial) {
             return Err(missing());
         }
         block.switch_bound = true;

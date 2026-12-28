@@ -405,6 +405,7 @@ fn fragment(
     var basin = 0.0;
     let tag = get_tag(in.instance_index);
     var state = 0.0;
+    var opacity = 1.0;
     @if(VERTEX_UVS_B) {
         state = fixture_state(tag, in.uv_b);
     }
@@ -414,7 +415,9 @@ fn fragment(
         let factors = instance_factors[source * 4u];
         pbr_input.material.emissive = vec4<f32>(factors.xyz, 1.0);
         pbr_input.material.perceptual_roughness = factors.w;
-        pbr_input.material.metallic = instance_factors[source * 4u + 1u].x;
+        let surface = instance_factors[source * 4u + 1u];
+        pbr_input.material.metallic = surface.x;
+        opacity = surface.y;
     }
     if (tag >> 31u) != 0u {
         let open_to_sky = 1.0 - f32(tag & 255u) / 255.0;
@@ -465,7 +468,7 @@ fn fragment(
                 here.porosity = traits.y;
             }
             let factor = pbr_input.material.base_color.rgb;
-            pbr_input.material.base_color = vec4<f32>(base.rgb * factor, base.a);
+            pbr_input.material.base_color = vec4<f32>(base.rgb * factor, base.a * opacity);
             pbr_input.material.perceptual_roughness *= mr.g;
             pbr_input.material.metallic *= mr.b;
             let fixture = layer >= layers.glow_from;

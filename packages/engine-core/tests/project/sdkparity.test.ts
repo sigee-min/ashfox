@@ -973,6 +973,7 @@ registerTest(
           const hall = cam.clone();
           hall.position.set(-20.5, 7, -48); hall.lookAt(-20.5, 7, -46); hall.updateMatrixWorld(true);
           await doors.streamAround(hall);
+          doors.update(0, hall); doors.render(hall);
           const links = renderer.info.programs!.length;
           const hit = doors.pickBlock([-20.5, 7, -47.5], [0, 0, 2]);
           if (!hit || hit.state !== 0 || !doors.applyEdits(doors.revision, [{ ...hit, state: 1 }]).revision) throw Error('Hall door did not open '+JSON.stringify(hit));

@@ -7,7 +7,7 @@ publish = false
 
 [features]
 default = []
-client = ["dep:meshopt-pure", "bevy/bevy_sprite", "bevy/png"]
+client = ["dep:meshopt-pure", "bevy/bevy_sprite", "bevy/png", "bevy/bevy_gltf"]
 
 [dependencies]
 bevy = { version = "=0.20.1", default-features = false, features = [

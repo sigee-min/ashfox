@@ -232,7 +232,7 @@ fn points(
             Vec3::from_array(material.emissive_factor())
                 .extend(pbr.roughness_factor())
                 .to_array(),
-            [pbr.metallic_factor(), 0., 0., 0.],
+            [pbr.metallic_factor(), tint.w, 0., 0.],
             [0.; 4],
             [0.; 4],
         ],

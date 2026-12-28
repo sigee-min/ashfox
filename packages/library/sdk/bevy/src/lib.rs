@@ -511,7 +511,7 @@ fn block_cues(
                     let mut fx = AshfoxEffect::new(name, effect.id());
                     fx.attach = AshfoxAttach::World;
                     if let Some(handle) = pack {
-                        effect.insert(AshfoxEffects(handle));
+                        effect.insert(vfx::EffectPack(AshfoxEffects(handle)));
                     }
                     effect.insert(fx);
                 }
