@@ -112,10 +112,10 @@ pub struct Acoustics {
     pub room: f32,
 }
 
-/// Mounted pack and its bounded mixer. Replace the resource to replace the pack.
-#[derive(Resource)]
+/// Bounded mixer with an optional host pack. Regional worlds own their cue assets.
+#[derive(Resource, Default)]
 pub struct AshfoxSounds {
-    manifest: Handle<AshfoxGameManifest>,
+    manifest: Option<Handle<AshfoxGameManifest>>,
     /// Current voice state and bus controls.
     pub pool: VoicePool,
     /// Optional animation cue policies keyed by authored cue name.
@@ -132,13 +132,8 @@ impl AshfoxSounds {
     /// Mount one game pack.
     pub fn new(manifest: Handle<AshfoxGameManifest>) -> Self {
         Self {
-            manifest,
-            pool: default(),
-            bindings: default(),
-            tick: 0,
-            seed: 0,
-            queue: default(),
-            room: default(),
+            manifest: Some(manifest),
+            ..default()
         }
     }
     pub(crate) fn block(
@@ -325,9 +320,11 @@ fn admit(
         return;
     }
     for (sound, clock) in std::mem::take(&mut scene.queue) {
-        let pack = match clock {
-            SoundClock::Block(id) => id,
-            _ => scene.manifest.id(),
+        let Some(pack) = (match clock {
+            SoundClock::Block(id) => Some(id),
+            _ => scene.manifest.as_ref().map(Handle::id),
+        }) else {
+            continue;
         };
         let manifest = manifests.get(pack);
         if manifest.is_none()

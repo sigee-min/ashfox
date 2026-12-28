@@ -492,10 +492,8 @@ fn block_cues(
                 {
                     let owner = event.observer();
                     commands.queue(move |world: &mut bevy::prelude::World| {
-                        if !world.contains_resource::<audio::AshfoxSounds>()
-                            && let Some(handle) = &pack
-                        {
-                            world.insert_resource(audio::AshfoxSounds::new(handle.clone()));
+                        if pack.is_some() {
+                            world.init_resource::<audio::AshfoxSounds>();
                         }
                         if let Some(mut sounds) = world.get_resource_mut::<audio::AshfoxSounds>() {
                             sounds.block(owner, point, name, pack.as_ref());
