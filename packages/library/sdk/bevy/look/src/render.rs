@@ -39,9 +39,12 @@ use ashfox_bevy_foundation::{AshfoxSet, AssetKey};
 use bevy::anti_alias::smaa::{Smaa, SmaaPlugin};
 use bevy::app::{App, Plugin, Update};
 use bevy::asset::{AssetApp, AssetId, Assets, Handle};
-use bevy::camera::{Camera, ClearColorConfig, Exposure, visibility::Visibility};
+use bevy::camera::{
+    Camera, ClearColorConfig, Exposure,
+    visibility::{Visibility, VisibilitySystems, VisibleEntities},
+};
 use bevy::color::{Color, LinearRgba};
-use bevy::core_pipeline::prepass::DepthPrepass;
+use bevy::core_pipeline::prepass::{DeferredPrepass, DepthPrepass};
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::ecs::{
     component::Component,
@@ -72,8 +75,9 @@ use bevy::platform::collections::{HashMap, HashSet};
 use bevy::post_process::bloom::{Bloom, BloomCompositeMode, BloomPrefilter};
 use bevy::render::RenderApp;
 use bevy::render::erased_render_asset::ErasedRenderAssetPlugin;
+use bevy::render::occlusion_culling::OcclusionCulling;
 use bevy::render::render_resource::Face;
-use bevy::render::view::Msaa;
+use bevy::render::view::{Msaa, NoIndirectDrawing};
 use bevy::time::Time;
 use bevy::transform::components::Transform;
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
@@ -848,6 +852,10 @@ pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) 
         )
         .add_systems(
             bevy::app::PostUpdate,
+            sync_occlusion.after(VisibilitySystems::CheckVisibility),
+        )
+        .add_systems(
+            bevy::app::PostUpdate,
             crate::impact_lights::remove_self_casters
                 .after(bevy::light::SimulationLightSystems::CheckLightVisibility),
         )
@@ -1124,6 +1132,40 @@ fn sync_look_cameras(
     if managed_any && config.manage_global_ambient {
         // Avoid double-counting diffuse ambient energy alongside the exclusive IBL source.
         commands.insert_resource(GlobalAmbientLight::NONE);
+    }
+}
+
+// Hosts can change the prepass or indirect drawing without changing the look revision.
+type OcclusionInputs = (
+    Entity,
+    &'static VisibleEntities,
+    &'static Msaa,
+    Has<bevy::camera::Camera3d>,
+    Has<DepthPrepass>,
+    Has<DeferredPrepass>,
+    Has<NoIndirectDrawing>,
+    Has<OcclusionCulling>,
+);
+
+fn sync_occlusion(
+    cameras: Query<OcclusionInputs, With<LastCameraBinding>>,
+    mut commands: Commands,
+) {
+    // Reserve the fixed pyramid and late prepass for at least four 64-mesh
+    // workgroups. Bevy checks device support during camera extraction.
+    let meshes = std::any::TypeId::of::<bevy::mesh::Mesh3d>();
+    for (entity, visible, msaa, scene, depth, deferred, direct, enabled) in &cameras {
+        let eligible = scene
+            && depth
+            && !deferred
+            && !direct
+            && *msaa == Msaa::Off
+            && visible.len(meshes) >= 256;
+        if eligible && !enabled {
+            commands.entity(entity).insert(OcclusionCulling);
+        } else if !eligible && enabled {
+            commands.entity(entity).remove::<OcclusionCulling>();
+        }
     }
 }
 
@@ -1664,7 +1706,7 @@ fn on_look_camera_removed(
     // Applied binding state belongs to one continuous marker attachment.
     commands
         .entity(removed.entity)
-        .try_remove::<LastCameraBinding>();
+        .try_remove::<(LastCameraBinding, OcclusionCulling)>();
     if let Some(key) = take_last_key(removed.entity, &cameras, |c| &c.key) {
         cache.sky_cubemaps.remove(&key);
     }

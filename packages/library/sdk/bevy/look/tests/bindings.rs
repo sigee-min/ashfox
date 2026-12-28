@@ -345,13 +345,15 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     use ashfox_bevy_foundation::AshfoxWorldPhase;
     use ashfox_bevy_look::post::AshfoxAerialAgxSettings;
     use ashfox_bevy_look::render::*;
-    use bevy::core_pipeline::prepass::DepthPrepass;
+    use bevy::core_pipeline::prepass::{DeferredPrepass, DepthPrepass};
     use bevy::core_pipeline::tonemapping::Tonemapping as Tm;
     use bevy::gltf::{GltfMaterialExtras as Extras, GltfMaterialName as MatName};
     use bevy::light::{Atmosphere as Atmo, AtmosphereEnvironmentMapLight as AEnv};
     use bevy::light::{DirectionalLight as Dir, EnvironmentMapLight as EMap, GlobalAmbientLight};
+    use bevy::mesh::Mesh3d;
     use bevy::pbr::DistanceFog;
     use bevy::pbr::{MeshMaterial3d as Mm, ScreenSpaceTransmission as Sst, StandardMaterial as Sm};
+    use bevy::render::{occlusion_culling::OcclusionCulling, view::NoIndirectDrawing};
     use bevy::state::{app::*, state::NextState, state_scoped::DespawnOnExit};
     use bevy::{MinimalPlugins, app::*, asset::*, camera::Exposure, color::*, ecs::*};
     use bevy::{gltf::GltfMaterial as Gm, image::Image, material::AlphaMode as Am};
@@ -415,7 +417,10 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     };
     let wh = w.resource_mut::<Assets<WorldAsset>>().add(wa);
     let (on, lc) = (DespawnOnExit(Active), AshfoxLookCamera { key: hk.clone() });
-    let cam = w.spawn((lc.clone(), on.clone(), Sst::default())).id();
+    let scene = bevy::camera::Camera3d::default();
+    let cam = w
+        .spawn((scene, lc.clone(), on.clone(), Sst::default()))
+        .id();
     let mk = |diffuse, specular| AshfoxLookEnvironmentMaps { diffuse, specular };
     let ls = AshfoxLookSun { key: hk.clone() };
     let sun = w
@@ -692,7 +697,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     let late = (lc, on.clone(), mk(Some(norm.clone()), Some(mr.clone())));
     let cam2 = a.world_mut().spawn(late).id();
     a.update();
-    let w = a.world();
+    let w = a.world_mut();
     assert!(w.get::<Atmo>(cam).is_none() && w.get::<DistanceFog>(cam).is_none());
     assert!(
         w.get::<DepthPrepass>(cam).is_some() && w.get::<AshfoxAerialAgxSettings>(cam).is_some()
@@ -706,7 +711,30 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     assert!(host == Some(Sst::default().quality) && own.is_some() && own != host && not.is_none());
     assert!(w.get::<Dir>(hsun).unwrap().illuminance == 42.0);
     assert!(w.get::<Dir>(sun).unwrap().illuminance > 1000.0);
-    let sc0 = w.resource::<AshfoxLookRenderStats>().camera_syncs;
+    assert!(w.get::<OcclusionCulling>(cam).is_none());
+    let meshes = w
+        .spawn_batch(vec![Mesh3d::default(); 512])
+        .collect::<Vec<_>>();
+    w.get_mut::<bevy::camera::visibility::VisibleEntities>(cam)
+        .unwrap()
+        .get_mut(std::any::TypeId::of::<Mesh3d>())
+        .extend(meshes);
+    a.update();
+    assert!(a.world().get::<OcclusionCulling>(cam).is_some());
+    assert!(a.world().get::<OcclusionCulling>(hcam).is_none());
+    a.world_mut().entity_mut(cam).insert(NoIndirectDrawing);
+    a.update();
+    assert!(a.world().get::<OcclusionCulling>(cam).is_none());
+    a.world_mut()
+        .entity_mut(cam)
+        .remove::<NoIndirectDrawing>()
+        .insert(DeferredPrepass);
+    a.update();
+    assert!(a.world().get::<OcclusionCulling>(cam).is_none());
+    a.world_mut().entity_mut(cam).remove::<DeferredPrepass>();
+    a.update();
+    assert!(a.world().get::<OcclusionCulling>(cam).is_some());
+    let sc0 = a.world().resource::<AshfoxLookRenderStats>().camera_syncs;
     a.update();
     let st = a.world().resource::<AshfoxLookRenderStats>();
     assert!(st.camera_syncs == sc0 && st.skipped_unchanged >= 2);
@@ -716,6 +744,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         let s0 = a.world().resource::<AshfoxLookRenderStats>().clone();
         let w = a.world_mut();
         w.entity_mut(cam).remove::<AshfoxLookCamera>();
+        assert!(w.get::<OcclusionCulling>(cam).is_none());
         w.entity_mut(sun).remove::<AshfoxLookSun>();
         a.update();
         let w = a.world_mut();
