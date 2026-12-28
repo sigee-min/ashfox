@@ -6,19 +6,44 @@ model framed_photo {
 
   traits { tags = [photo_stand, photograph]; access = [north]; activities = [inspect]; contact = wood; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 4u, 0u); action = "inspect"; }
+  surface Portrait {
+    material opaque { edge_wear = 0.05; }
+    texture print {
+      density = 4; background = paper; background_alpha = 255;
+      palette { paper = #efd9b6; ink = #443031; coat = #90564a; skin = #e2a16d; }
+      stamp sitter {
+        size = (12px, 12px);
+        rect backdrop { at = (1px, 1px); size = (10px, 10px); fill = paper; }
+        rect hair { at = (4px, 1px); size = (4px, 1px); fill = ink; }
+        rect head { at = (3px, 2px); size = (6px, 5px); fill = ink; }
+        rect face { at = (4px, 3px); size = (4px, 4px); fill = skin; }
+        dot eye { at = (4px, 4px); fill = ink; mirror = x; }
+        rect neck { at = (5px, 7px); size = (2px, 1px); fill = skin; }
+        rect collar { at = (3px, 8px); size = (6px, 1px); fill = coat; }
+        rect jacket { at = (2px, 9px); size = (8px, 2px); fill = coat; }
+        rect shirt { at = (5px, 8px); size = (2px, 2px); fill = paper; }
+      }
+      chart image : frame.birch {
+        grain = none;
+        face north { stamp sitter { at = (0px, 0px); } }
+      }
+    }
+  }
   component FramedPhoto {
     requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.FramedPhotoFinish;
+    requires surface photo : Portrait;
     bind bone root to rigging.root;
     geometry {
       bone root {
         cube foot { at = (-2u, 0u, -1u); size = (4u, 1u, 2u); surface = skin.oak1; }
-        cube frame { at = (-2u, 1u, 0u); size = (4u, 4u, 1u); surface = skin.spruce1; }
-        cube photo { at = (-1u, 2u, -1u); size = (2u, 2u, 1u); surface = skin.birch1; }
+        cube frame { at = (-2u, 1u, 0u); size = (4u, 3u, 1u); surface = skin.spruce1; }
+        cube rail { at = (-2u, 4u, 0u); size = (4u, 1u, 1u); surface = skin.birch1; }
+        cube print { at = (-1.5u, 1.5u, -1u); size = (3u, 3u, 1u); surface = photo.image; }
       }
     }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : FramedPhoto { rigging = rigid.RigidRig; skin = finishes.FramedPhotoFinish; }
+  use body : FramedPhoto { rigging = rigid.RigidRig; skin = finishes.FramedPhotoFinish; photo = Portrait; }
 }

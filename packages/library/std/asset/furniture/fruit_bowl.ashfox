@@ -7,8 +7,43 @@ model fruit_bowl {
 
   traits { tags = [wooden_bowl, bowl]; access = [north]; activities = [eat]; contact = wood; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 2u, 0u); action = "eat"; }
+  surface Rim {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = #72402b; gold = (#b7541e, #f09917, #ffd867); }
+      chart citrus {
+        layout = box; fill = gold;
+        pattern border { paint = fill.light; width = 1px; edges = top; }
+      }
+      chart edge : frame.birch {
+        grain = none;
+        pattern gradient { to = fill.light; axis = x; space = model; soft = 0.75; }
+        pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+      }
+      chart side : frame.birch {
+        grain = none;
+        pattern gradient { to = fill.light; axis = z; space = model; soft = 0.75; }
+        pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+      }
+    }
+  }
+  component Lip {
+    requires rig rigging : rigid.RigidRig;
+    requires surface skin : Rim;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube citrus { at = (-0.5u, 2u, 0.25u); size = (1u, 1u, 1u); surface = skin.citrus; }
+        cube front { at = (-2u, 1.75u, -2u); size = (4u, 1u, 1u); inflate = -0.25u; surface = skin.edge; }
+        cube back { at = (-2u, 1.75u, 1u); size = (4u, 1u, 1u); inflate = -0.25u; surface = skin.edge; }
+        cube left { at = (-2u, 1.75u, -1.5u); size = (1u, 1u, 3u); inflate = -0.25u; mirror_x = right; surface = skin.side; }
+      }
+    }
+  }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
   use body : containers.FruitBowl { rigging = rigid.RigidRig; skin = finishes.FruitBowlFinish; }
-  use contents : containers.Fruit { level = 2u; height = 1u; rigging = rigid.RigidRig; skin = finishes.FruitFinish; }
+  use rim : Lip { rigging = rigid.RigidRig; skin = Rim; }
+  use contents : containers.Fruit { rigging = rigid.RigidRig; skin = finishes.FruitFinish; }
 }

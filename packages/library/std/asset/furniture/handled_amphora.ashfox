@@ -9,6 +9,8 @@ model handled_amphora {
   anchor inspect : frame.Examine { at = (0u, 6u, 0u); action = "pour"; }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : vessel.Vessel { height = 5u; frame = rigid.RigidRig; skin = finishes.TerracottaFinish; }
-  use handle : vessel.Handle { height = 5u; frame = rigid.RigidRig; skin = vessel.GripFinish; }
+  use body : vessel.HandledVessel {
+    height = 5u; foot = 2u; depth = 3u; mouth = 4u; spout = 0u;
+    frame = rigid.RigidRig; skin = finishes.TerracottaFinish; hardware = vessel.GripFinish;
+  }
 }
