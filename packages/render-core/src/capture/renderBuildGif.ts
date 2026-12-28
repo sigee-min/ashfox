@@ -5,7 +5,7 @@ import { computeRenderedSceneBounds } from '../../../../packages/library/sdk/thr
 import type { CameraMode } from '../cameraPresets';
 import { frameCaptureObject, requiredCaptureForward } from '../captureSurface';
 import { compileModelGlbScene, type GlbModelHandle } from '../glbModel';
-import { createGroundContactShadow, fitDirectionalShadowBounds } from '../viewportEnvironment';
+import { createGroundContactShadow } from '../viewportEnvironment';
 import { createBuildCapturePlan } from './buildCaptureTimeline';
 import {
   GIF_CAPTURE_HEIGHT,
@@ -113,7 +113,6 @@ export const renderBuildGif = async (options: {
     const [neutral, textured] = await Promise.all(modelLoads);
     frameCaptureObject(surface, options.cameraMode, textured.root);
     const bounds = computeRenderedSceneBounds(textured.root);
-    fitDirectionalShadowBounds(surface.scene, bounds);
     groundShadow = createGroundContactShadow(bounds, {
       studioStage: options.studio.backdrop === 'sky',
     });

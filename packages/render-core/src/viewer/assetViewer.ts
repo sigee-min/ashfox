@@ -18,7 +18,6 @@ import {
 import {
   type StudioEnvironment,
   createStudioEnvironment as defaultCreateStudioEnvironment,
-  fitDirectionalShadowBounds,
   glbLook,
   prepareStudioLighting,
   configureStudioRenderer,
@@ -278,7 +277,7 @@ export class AssetViewer {
     this.playback.update(dt);
     const moving = (!this.world || delta === 0) && this.orbit.update(delta);
     this.world?.update(dt, cam);
-    const lodChanged = this.lod.update(cam, { renderer: r });
+    const lodChanged = this.lod.update(cam);
     if (this.world) renderWorld(this.world, cam);
     else if (this.environment) this.environment.render(cam, dt);
     else r.render(this.scene, cam);
@@ -383,10 +382,7 @@ export class AssetViewer {
     this.environment = nextEnv;
     this.sceneBaseline = nextBaseline;
     this.rendererBaseline = nextRendererBaseline;
-    if (nextActive) {
-      restoreScene(scene, nextActive);
-      fitDirectionalShadowBounds(scene, bounds);
-    }
+    if (nextActive) restoreScene(scene, nextActive);
     if (nextRendererActive) restoreRenderer(renderer, nextRendererActive);
     if (spec.addToScene !== false) scene.add((this.activeRoot = spec.root));
     this.storeys = structureStoreys(spec.structure);
@@ -396,7 +392,7 @@ export class AssetViewer {
       this.orbit.frameBounds(bounds, { domain, ...spec.frameOptions });
       this.orbit.resize();
     }
-    this.lod.attachModel(spec.root, bounds, this.camera, { renderer });
+    this.lod.attachModel(spec.root, bounds);
     if (spec.externalTimeline) this.playback.attachExternal(spec.externalTimeline);
     else this.playback.attach(spec.animationRoot ?? spec.root, spec.animations, spec.previewClip);
     this.ready = true;
@@ -801,7 +797,6 @@ export const renderThumbnail = async (
           });
           try {
             studio.prepare(root);
-            fitDirectionalShadowBounds(scene, bounds);
             studio.setBackdrop('neutral', new THREE.Color(0x151a21));
             studio.render(camera);
           } finally {
