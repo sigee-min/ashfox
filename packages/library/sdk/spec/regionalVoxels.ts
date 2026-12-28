@@ -131,26 +131,31 @@ interface VoxelTileBounds {
   z: number;
   side: number;
 }
-function regionalVoxelSection(bytes: Uint8Array, layers: number, terrain: boolean) {
-  const length = new DataView(bytes.buffer, bytes.byteOffset, bytes.length).getUint32(0, true);
-  const directory: RegionalVoxelDirectory = JSON.parse(
-    new TextDecoder('utf8', { fatal: true }).decode(bytes.subarray(4, length + 4)),
-  );
+export interface VoxelInput {
+  directory: RegionalVoxelDirectory;
+  data: readonly (DataView | undefined)[];
+  selected?: ReadonlySet<number>;
+}
+function checkVoxelLight(values: DataView, terrain: boolean) {
+  if (terrain) {
+    checkVoxel(values.byteLength === 2 || values.byteLength === 16384);
+    for (let i = 0; i < values.byteLength; i += 2) checkVoxel(values.getUint16(i, true) <= 8191);
+  } else checkVoxel(values.byteLength === 1 || values.byteLength === 4096);
+}
+function regionalVoxelSection(
+  { directory, data, selected }: VoxelInput,
+  layers: number,
+  terrain: boolean,
+) {
   checkVoxelTables(directory, layers);
   if (!terrain) {
     checkVoxel(directory.size && voxelVector(directory.size) && directory.size.every((n) => n > 0));
     checkVoxel(directory.trim?.loss === 'detach');
   } else checkVoxel(directory.trim === undefined);
-  let pos = 4 + length;
-  const data = directory.lengths.map((n) => {
-    checkVoxel(Number.isSafeInteger(n) && n > 0 && pos + n <= bytes.length);
-    pos += n;
-    return new DataView(bytes.buffer, bytes.byteOffset + pos - n, n);
-  });
-  checkVoxel(pos === bytes.length);
+  checkVoxel(data.length === directory.packs.reduce((n, p) => n + p.ranges.length, 0));
   const used = new Set<number>();
   const slice = (id: number) => {
-    checkVoxel(voxelIndex(id, data.length));
+    checkVoxel(voxelIndex(id, data.length) && data[id]);
     used.add(id);
     return data[id]!;
   };
@@ -165,26 +170,22 @@ function regionalVoxelSection(bytes: Uint8Array, layers: number, terrain: boolea
     for (const m of directory.materials)
       checkVoxel(m.albedo?.length === 3 && m.albedo.every(Number.isFinite));
   const seen = new Set<number>();
-  for (const { at, palette, grid, light } of directory.bricks) {
-    if (!seen.has(light)) {
-      const values = slice(light);
-      if (terrain) {
-        checkVoxel(values.byteLength === 2 || values.byteLength === 16384);
-        for (let i = 0; i < values.byteLength; i += 2)
-          checkVoxel(values.getUint16(i, true) <= 8191);
-      } else checkVoxel(values.byteLength === 1 || values.byteLength === 4096);
-      seen.add(light);
-    }
+  for (const [i, { at, palette, grid, light }] of directory.bricks.entries()) {
     checkVoxel(voxelVector(at) && !locations.has(at.join()));
     locations.add(at.join());
     slice(palette);
+    if (selected && !selected.has(i)) continue;
+    if (!seen.has(light)) {
+      checkVoxelLight(slice(light), terrain);
+      seen.add(light);
+    }
     slice(grid);
   }
   return {
     directory,
     trim,
     slice,
-    finish: () => checkVoxel(used.size === data.length),
+    finish: () => checkVoxel(used.size === (selected ? data.filter(Boolean).length : data.length)),
   };
 }
 

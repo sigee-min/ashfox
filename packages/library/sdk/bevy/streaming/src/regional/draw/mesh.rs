@@ -325,7 +325,7 @@ pub(crate) fn read_meshes(
             (Some("terrain"), false) => {
                 let mut mesh = mesh(Some(key.level))?;
                 let sides = closing_runs(key, &mesh, closing)?;
-                if record.sections.contains_key("bricks") {
+                if record.voxels.is_some() {
                     let end = closing.east.first as usize;
                     let start = end
                         .checked_sub(record.deck_indices as usize)

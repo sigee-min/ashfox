@@ -36,7 +36,7 @@ impl<'a> World<'a> {
             .map(|offset| (i + offset + 1) as u16)
             .ok_or(Error::Palette)
     }
-    fn base(&self, p: Cell) -> Result<u16, Error> {
+    pub fn base(&self, p: Cell) -> Result<u16, Error> {
         let (k, j) = p.address();
         let i = self.lookup(k)?.ok_or(Error::Unavailable)?;
         Ok(self.tiles[i].base.unwrap()[j])

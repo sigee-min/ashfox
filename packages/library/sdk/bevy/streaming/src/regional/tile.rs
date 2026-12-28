@@ -48,6 +48,9 @@ fn read_ground(
     header: &RegionalHeader,
     sections: &RegionalSections,
 ) -> Result<RegionalGroundData, String> {
+    if record.voxels.is_some() != record.sections.contains_key("height") {
+        return Err("invalid voxel directory ownership".into());
+    }
     let mut data = RegionalGroundData::default();
     if record.level > 0 {
         return Ok(data);

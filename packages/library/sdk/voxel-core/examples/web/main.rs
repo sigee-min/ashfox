@@ -162,11 +162,39 @@ pub extern "C" fn block(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn demand(x: i32, y: i32, z: i32) -> i32 {
+    run(|s| {
+        s.building()?;
+        let (rows, tail) = s.input.as_chunks::<13>();
+        if !tail.is_empty() {
+            return Err(Error::Length);
+        }
+        let rows: Vec<_> = rows
+            .iter()
+            .map(|b| Coverage {
+                key: core::array::from_fn(|i| {
+                    i32::from_le_bytes(b[i * 4..i * 4 + 4].try_into().unwrap())
+                }),
+                visible: b[12] & 1 != 0,
+                reachable: b[12] & 2 != 0,
+                solid: b[12] & 4 != 0,
+                edited: b[12] & 8 != 0,
+            })
+            .collect();
+        let plan = terrain_demand(&rows, [x, y, z])?;
+        s.input.clear();
+        s.input.extend(plan.into_iter().map(|d| d as u8));
+        Ok(s.input.as_ptr() as usize)
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn tile(
     x: i32,
     y: i32,
     z: i32,
     index: i32,
+    demand: u8,
     length: usize,
     w: i32,
     h: i32,
@@ -174,6 +202,9 @@ pub extern "C" fn tile(
 ) -> i32 {
     run(|s| {
         s.building()?;
+        if demand > 2 || (index < 0) != (demand == 0) || demand == 0 && length != 0 {
+            return Err(Error::Invalid);
+        }
         let (transform, tail) = s.input.split_at_checked(21).ok_or(Error::Length)?;
         let placement = Placement::decode(transform)?;
         let (tail, page) = tail
@@ -212,6 +243,7 @@ pub extern "C" fn tile(
             Some(&*Box::leak(base))
         };
         s.tiles.push(Tile {
+            draw: demand == Demand::Draw as u8,
             key: [x, y, z],
             placement,
             base,
@@ -274,6 +306,9 @@ pub extern "C" fn open(
     quads: usize,
     edits: usize,
     steps: usize,
+    sequence: f64,
+    cut: f64,
+    held: usize,
 ) -> i32 {
     run(|s| {
         s.building()?;
@@ -282,31 +317,43 @@ pub extern "C" fn open(
             world,
             digest,
             generation: generation as u64,
-            revision: 0,
+            revision: sequence as u64,
         };
         // Refuse oversized caller budgets before the core reserves its pages.
         // The linker caps memory, including the existing immutable tables.
-        let slots = s.tiles.len() as u64 + pages.min(s.tiles.len()) as u64;
-        let bytes = (slots + 1)
+        let resident = s.tiles.iter().filter(|t| t.base.is_some()).count();
+        // Immutable IDs and baked light are borrowed. Charge the compact grid,
+        // navigation and mutable storage for the bounded edit transaction.
+        let scratch = pages.min(resident) as u64;
+        let grids = resident as u64 * (CELLS as u64 * 3 + 1024 + CELLS as u64 / 8)
+            + scratch * (CELLS as u64 * 10 + 1024);
+        let draws = s.tiles.iter().filter(|t| t.draw).count() as u64;
+        let bytes = (draws + pages.min(resident) as u64 + 1)
             .saturating_mul(quads as u64 * 8)
-            .saturating_add(slots * (CELLS as u64 * 6))
+            .saturating_add(grids)
             .saturating_add(steps as u64 * (size_of::<Visit>() + size_of::<(Cell, u16)>()) as u64)
             .saturating_add(edits as u64 * (size_of::<Edit>() * 4 + size_of::<DeltaCell>()) as u64);
-        if bytes > (1u64 << 29).saturating_sub(core::arch::wasm32::memory_size(0) as u64 * 65536) {
+        if bytes
+            > (1u64 << 29)
+                .saturating_sub(held as u64)
+                .saturating_sub(core::arch::wasm32::memory_size(0) as u64 * 65536)
+        {
             return Err(Error::Capacity);
         }
         let budget = Budget {
+            resident,
             pages,
             quads,
             edits,
             steps,
         };
-        let w = World::new(
+        let w = World::open(
             revision,
             std::mem::take(&mut s.blocks).leak(),
             s.tiles.clone().leak(),
             budget,
-        )?;
+        )?
+        .resume(revision, cut as u64, &s.edits, &mut || false)?;
         s.faces.reserve(2048);
         // Three extra RGBA8 rows hold the halo and the authored foundation layer.
         s.shade.resize(6 * CELLS + 384, [0; 2]);
@@ -331,7 +378,7 @@ pub extern "C" fn open(
         {
             s.terrain.resize(4 * quads, [0; 4]);
         }
-        s.seen.resize(s.tiles.len() * 64, 0);
+        s.seen.resize(w.resident() * 64, 0);
         s.visits.resize(steps, Visit::default());
         s.edits.reserve(edits);
         s.delta.reserve(edits);
@@ -371,13 +418,17 @@ pub extern "C" fn open(
 pub extern "C" fn support(tile: usize, x: i32, y: i32, z: i32) -> i32 {
     run(|s| {
         let support = s.cell(tile, x, y, z)?;
-        let required = s.world()?.cell(support)?;
+        let required = s.world()?.base(support)?;
+        let visible = s.world()?.cell(support)? == required;
         let id = s.anchors.len() as u64;
         s.anchors.push(Anchor {
             id,
             support,
             required,
         });
+        if !visible {
+            unsafe { anchor(id as u32, false) }
+        }
         Ok(required as usize)
     })
 }
@@ -459,6 +510,9 @@ pub extern "C" fn apply(revision: f64, cut: f64) -> i32 {
         };
         let count = pending.dirty().len();
         for (slot, d) in pending.dirty().iter().enumerate() {
+            if !s.tiles[d.tile].draw {
+                continue;
+            }
             let shade = if matches!(s.tiles[d.tile].lighting, Lighting::Structure { .. }) {
                 pending.shade(slot, &mut s.shade)?;
                 s.shade.as_flattened_mut()[12 * CELLS + 729] = s.floors[d.tile];

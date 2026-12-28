@@ -3,7 +3,8 @@
  * this, so it loads nothing of the world producer; `verify.ts` reads the contents.
  */
 import {
-  REGIONAL_INDEX_FILE,
+  regionalIndexFile,
+  regionalPartPaths,
   joinRegionalFile,
   readRegionalIndex,
   regionalGenerationFiles,
@@ -27,16 +28,17 @@ export const checkWorldFiles = (
     if (!files.includes(path)) refuse(`${path} is missing`);
     return Buffer.from(read(path)).toString('utf8');
   };
-  const { generation, indexParts } = JSON.parse(textOf('current.json')) as RegionalPointer;
+  const pointer = JSON.parse(textOf('current.json')) as RegionalPointer;
+  const { generation } = pointer;
   if (typeof generation !== 'string') refuse('current.json names no generation');
   const under = `generations/${generation}/`;
-  const index = { path: REGIONAL_INDEX_FILE, parts: indexParts };
+  const index = regionalIndexFile(pointer);
   const joined = joinRegionalFile(index, (path) => {
     if (!files.includes(under + path)) refuse(`${under}${path} is missing`);
     return read(under + path);
   });
   const listed = readRegionalIndex(new TextDecoder().decode(joined));
-  const named = regionalGenerationFiles(listed, indexParts);
+  const named = regionalGenerationFiles(listed, pointer).flatMap(regionalPartPaths);
   const expected = new Set(['current.json', ...named.map((path) => under + path)]);
   const actual = new Set(files);
   const missing = [...expected].find((path) => !actual.has(path));

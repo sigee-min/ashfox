@@ -41,7 +41,8 @@ int address=quad;
 #ifdef VOXEL_TRIM
 if(quad>=voxelCount)address=0;
 #endif
-uvec4 pair=texelFetch(voxelRows,ivec2((address>>1)&63,33+(address>>7)),0);
+int firstQuadRow=int(texelFetch(voxelRows,ivec2(0),0).g);
+uvec4 pair=texelFetch(voxelRows,ivec2((address>>1)&63,firstQuadRow+(address>>7)),0);
 uvec2 packedQuad=(quad&1)==0?pair.xy:pair.zw;
 uint qa=packedQuad.x, qb=packedQuad.y;
 int axis=int(qa>>30u), positive=int((qb>>20u)&1u);

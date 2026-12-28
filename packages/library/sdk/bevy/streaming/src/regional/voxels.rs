@@ -14,15 +14,14 @@ pub(crate) use operations::Scratch;
 pub use operations::{RegionalVoxels, VoxelAction, VoxelEdit, VoxelError, VoxelRevision};
 mod resident;
 mod trim;
-pub(crate) use resident::{BUDGET, Resident};
+pub(crate) use resident::{BUDGET, Cover, Resident};
 pub use trim::Role;
 
 #[derive(Deserialize)]
 struct Directory {
     size: Option<[i32; 3]>,
     trim: Option<trim::Slices>,
-    lengths: Vec<usize>,
-    bricks: Vec<Record>,
+
     materials: Vec<Material>,
     uv: Vec<[f32; 6]>,
     collisions: Vec<Collision>,
@@ -31,13 +30,6 @@ struct Directory {
     placements: Vec<Instance>,
     #[serde(default)]
     anchors: Vec<Support>,
-}
-#[derive(Deserialize)]
-struct Record {
-    at: [i32; 3],
-    palette: usize,
-    grid: usize,
-    light: usize,
 }
 #[derive(Deserialize)]
 struct Instance {
@@ -111,17 +103,23 @@ pub struct Generation<'a> {
 }
 /// Borrowed brick data for ground or a shared structure.
 pub struct Section<'a> {
-    bytes: &'a [u8],
     pub(crate) trim: trim::Trim<'a>,
     /// Stable placement identities and block transforms.
     pub placements: Vec<(String, Placement)>,
     /// Prop supports in this section.
     pub anchors: Vec<Support>,
-    bricks: Vec<([i32; 3], Brick, Lighting<'a>)>,
+    bricks: Vec<GridSource<'a>>,
     collisions: Vec<Collision>,
     transmissions: Vec<f32>,
 }
 
+struct GridSource<'a> {
+    key: [i32; 3],
+    palette: Arc<Palette>,
+    bytes: Option<&'a [u8]>,
+    lighting: Lighting<'a>,
+    draw: bool,
+}
 impl Directory {
     fn validate(&self, layers: usize) -> Result<(), Error> {
         // The packed face uses one orientation bit. The producer always
@@ -149,7 +147,6 @@ impl Directory {
             .iter()
             .any(|c| c.material.is_empty() || c.flags >= 128)
             || self.transmissions.iter().any(|v| !(0.0..=1.0).contains(v))
-            || self.lengths.contains(&0)
         {
             return Err(Error::Invalid);
         }
@@ -160,41 +157,31 @@ impl Directory {
 impl<'a> Generation<'a> {
     /// Decode a verified section once. A material index stays valid when a state
     /// crosses into a different brick or its generation-local palette changes.
-    pub fn read(&mut self, bytes: &'a [u8], layers: usize) -> Result<usize, Error> {
+    fn read(&mut self, input: &'a resident::Payload, layers: usize) -> Result<usize, Error> {
         let base = self
             .materials
             .len()
             .try_into()
             .map_err(|_| Error::Capacity)?;
-        let (n, tail) = bytes.split_first_chunk().ok_or(Error::Length)?;
-        let (header, mut data) = tail
-            .split_at_checked(u32::from_le_bytes(*n) as usize)
-            .ok_or(Error::Length)?;
-        let d: Directory = serde_json::from_slice(header).map_err(|_| Error::Invalid)?;
+        let d: Directory =
+            serde_json::from_value(input.directory.tables.clone()).map_err(|_| Error::Invalid)?;
         d.validate(layers)?;
-        let mut slices = Vec::with_capacity(d.lengths.len());
-        for len in d.lengths {
-            let (part, rest) = data.split_at_checked(len).ok_or(Error::Length)?;
-            slices.push(part);
-            data = rest;
-        }
-        if !data.is_empty() {
-            return Err(Error::Length);
-        }
-        let mut used = vec![false; slices.len()];
+        let slices = &input.slices;
         let mut slice = |id: usize| -> Result<&'a [u8], Error> {
-            *used.get_mut(id).ok_or(Error::Length)? = true;
-            Ok(slices[id])
+            slices
+                .get(id)
+                .and_then(|s| s.as_deref())
+                .ok_or(Error::Length)
         };
         let trim = trim::Trim::read(d.trim, d.size, &mut slice)?;
         let mut placements = Vec::with_capacity(d.placements.len());
         for p in d.placements {
             placements.push((p.id, Placement::decode(slice(p.transform)?)?));
         }
-        let mut bricks = Vec::with_capacity(d.bricks.len());
+        let mut bricks = Vec::with_capacity(input.directory.bricks.len());
         let mut palettes = vec![None; slices.len()];
         let mut ranks = d.size.is_none().then(|| vec![0.5]);
-        for record in d.bricks {
+        for (record, &demand) in input.directory.bricks.iter().zip(&input.demand) {
             let bytes = slice(record.palette)?;
             let entry = &mut palettes[record.palette];
             if entry.is_none() {
@@ -225,21 +212,27 @@ impl<'a> Generation<'a> {
                 palette.offset_materials(base)?;
                 *entry = Some(Arc::new(palette));
             }
-            let brick = Brick::decode(entry.as_ref().unwrap().clone(), slice(record.grid)?)?;
-            let page = slice(record.light)?;
+            let active = demand != core::Demand::Absent;
+            let page = if active { slice(record.light)? } else { &[] };
             let lighting = match d.size {
                 Some(size) => Lighting::Structure { sky: page, size },
                 None => Lighting::Ground(page),
             };
-            bricks.push((record.at, brick, lighting));
-        }
-        if used.contains(&false) {
-            return Err(Error::Length);
+            bricks.push(GridSource {
+                key: record.at,
+                palette: entry.as_ref().unwrap().clone(),
+                bytes: if active {
+                    Some(slice(record.grid)?)
+                } else {
+                    None
+                },
+                lighting,
+                draw: demand == core::Demand::Draw,
+            });
         }
         let index = self.sections.len();
         self.materials.extend(d.materials);
         self.sections.push(Section {
-            bytes,
             trim,
             placements,
             anchors: d.anchors,
@@ -254,7 +247,8 @@ impl<'a> Generation<'a> {
 struct Grid<'a> {
     section: usize,
     key: [i32; 3],
-    ids: Box<[u16; CELLS]>,
+    ids: Option<Box<[u16; CELLS]>>,
+    draw: bool,
     lighting: Lighting<'a>,
 }
 
@@ -275,20 +269,14 @@ impl Generation<'_> {
     /// Stable name order preserves the first authored variant for placement.
     /// Each occupied cell retains its physical variant for exact restoration.
     pub fn link(&self) -> Result<Catalogue<'_>, Error> {
-        // Keep the near-first decode and lighting order. Canonical states use
-        // the same byte order as the web linker, independent of the camera.
-        let mut order: Vec<_> = (0..self.sections.len()).collect();
-        order.sort_by_key(|&i| self.sections[i].bytes);
-        let mut rank = vec![0; order.len()];
-        for (i, section) in order.into_iter().enumerate() {
-            rank[section] = i;
-        }
+        // Model ordinal then terrain (x,z) is the same stable order as the web linker.
         let mut rows = Vec::new();
         let mut offsets = std::collections::HashMap::new();
         let mut grids = Vec::new();
         for (index, section) in self.sections.iter().enumerate() {
-            for (key, brick, lighting) in &section.bricks {
-                let pal = brick.palette();
+            for source in &section.bricks {
+                let pal = source.palette.as_ref();
+                let lighting = &source.lighting;
                 let offset = match offsets.entry(std::ptr::from_ref(pal)) {
                     std::collections::hash_map::Entry::Occupied(e) => *e.get(),
                     std::collections::hash_map::Entry::Vacant(e) => {
@@ -341,7 +329,7 @@ impl Generation<'_> {
                             )?
                             .with_boxes(&collision.boxes)?;
                             rows.push((
-                                (&m.block, rank[index]),
+                                (&m.block, index),
                                 rows.len(),
                                 block,
                                 Collider {
@@ -359,7 +347,7 @@ impl Generation<'_> {
                         *e.insert(offset)
                     }
                 };
-                grids.push((index, offset, key, brick, lighting));
+                grids.push((index, offset, source));
             }
         }
         rows.sort_by_key(|r| r.0);
@@ -373,21 +361,28 @@ impl Generation<'_> {
         }
         let grids = grids
             .into_iter()
-            .map(|(section, offset, &key, b, &lighting)| {
-                let mut ids = Box::new([0; CELLS]);
-                for (i, &local) in b.cells().iter().enumerate() {
-                    if local != 0 {
-                        ids[i] = remap[offset + local as usize - 1];
+            .map(|(section, offset, source)| {
+                let ids = if let Some(bytes) = source.bytes {
+                    let b = Brick::decode(source.palette.clone(), bytes)?;
+                    let mut ids = Box::new([0; CELLS]);
+                    for (i, &local) in b.cells().iter().enumerate() {
+                        if local != 0 {
+                            ids[i] = remap[offset + local as usize - 1];
+                        }
                     }
-                }
-                Grid {
+                    Some(ids)
+                } else {
+                    None
+                };
+                Ok(Grid {
                     section,
-                    key,
+                    key: source.key,
                     ids,
-                    lighting,
-                }
+                    lighting: source.lighting,
+                    draw: source.draw,
+                })
             })
-            .collect();
+            .collect::<Result<_, Error>>()?;
         Ok(Catalogue {
             blocks,
             grids,
@@ -421,7 +416,8 @@ impl Catalogue<'_> {
                     Tile {
                         key: g.key,
                         placement,
-                        base: Some(g.ids.as_ref()),
+                        base: g.ids.as_deref(),
+                        draw: g.draw,
                         lighting: g.lighting,
                     },
                 ));

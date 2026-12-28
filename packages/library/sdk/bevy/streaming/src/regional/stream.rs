@@ -37,6 +37,12 @@ pub struct RegionalBudget {
 /// What a stream holds now.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RegionalStreamStats {
+    /// Live editable pages including the halo.
+    pub voxel_pages: usize,
+    /// Bytes allocated in the editable GPU page banks.
+    pub voxel_gpu_bytes: u64,
+    /// Largest batch of page writes submitted together.
+    pub voxel_upload_peak: u64,
     /// Tiles on screen.
     pub shown: usize,
     /// Largest bound in physical pixels, absent without a verified projection.
@@ -430,6 +436,16 @@ impl RegionalStream {
             }
         }
         keys
+    }
+
+    pub(super) fn coverage(&self) -> std::collections::BTreeSet<TileKey> {
+        self.target
+            .iter()
+            .chain(&self.shown)
+            .copied()
+            .chain(self.wants())
+            .filter(|&key| self.record(key).voxels.is_some())
+            .collect()
     }
 
     fn is_ready(&self, key: TileKey) -> bool {
@@ -881,6 +897,9 @@ impl RegionalStream {
             budget_blocked: self.blocked.is_some(),
             settled: self.shown.len() == self.target.len()
                 && self.shown.iter().all(|key| self.target.contains(key)),
+            voxel_pages: 0,
+            voxel_gpu_bytes: 0,
+            voxel_upload_peak: 0,
             shown: self.shown.len(),
             ready: self.nodes.values().filter(ready).count(),
             loading: self.loading,

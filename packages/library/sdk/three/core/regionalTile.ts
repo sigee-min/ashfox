@@ -173,17 +173,13 @@ export const createRegionalTileReader = (source: RegionalSource, waterBodies: nu
       // The loader hands out per-file copies of a material; every tile draws with the first one.
       if (!materials.has(material.name)) materials.set(material.name, material);
       part.material = materials.get(material.name)!;
-      if (tile.sections.bricks && material.userData.ashfoxArray === 'terrain')
+      if (tile.voxels && material.userData.ashfoxArray === 'terrain')
         part.geometry.setDrawRange(tile.closing.east.first - tile.deckIndices, tile.deckIndices);
 
       bytes += geometryBytes(part.geometry);
       root.add(part);
     }
-    return {
-      root,
-      meshes,
-      bytes,
-    };
+    return { root, meshes, bytes };
   };
   return { loader, read, materials, dispose: loader.dispose };
 };

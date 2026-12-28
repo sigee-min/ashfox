@@ -65,14 +65,12 @@ export const REGIONAL_INDEX_FILE = 'index.jsonl';
  * a basement and `decoration` where small plants grow.
  */
 export const REGIONAL_SECTIONS = {
-  finest: ['mesh', 'height', 'nav', 'spatial', 'gi', 'ray', 'bricks'],
+  finest: ['mesh', 'height', 'nav', 'spatial', 'gi', 'ray'],
   parent: ['mesh'],
 } as const;
 
 /**
- * The order of the sections in a pack, part of the format. A runtime that needs no bricks reads
- * the front of the file only, and one that lights near tiles later reads `gi` and `ray` as one
- * range before the editable bricks.
+ * The order of the sections in a base pack.
  */
 export const REGIONAL_SECTION_ORDER = [
   'mesh',
@@ -84,21 +82,19 @@ export const REGIONAL_SECTION_ORDER = [
   'decoration',
   'gi',
   'ray',
-  'bricks',
 ] as const;
 
 /**
- * The leaf bricks range and each building's bricks.bin use one envelope. A u32 LE byte count
- * precedes this UTF-8 JSON directory. lengths partitions the remainder into exact voxel-core
- * slices. All indices are zero-based. Terrain uses placement zero and world brick coordinates.
+ * Authenticated ranges are numbered in pack order. Identical slices in one
+ * directory share their range. Coordinates and references live in the index.
  * A transform links to the same id in placements, with the first 64 SHA-256 bits as its u64.
  * Collision coordinates are local sixteenths. UV rows are row-major repeat transforms.
  */
 export interface RegionalVoxelDirectory {
   /** Final GLB index intervals retained alongside editable cells, in primitive order. */
   trim?: { loss: 'detach'; exterior: number; interior?: number };
-  lengths: number[];
-  bricks: { at: RegionalPoint; palette: number; grid: number; light: number }[];
+  packs: { file: RegionalFileRef; ranges: RegionalRange[] }[];
+  bricks: { solid: boolean; at: RegionalPoint; palette: number; grid: number; light: number }[];
   materials: {
     block: string;
     layer: number | null;
@@ -705,6 +701,7 @@ export interface RegionalLeaf {
 }
 
 export interface RegionalArchetype extends RegionalDesign {
+  readonly voxels?: RegionalVoxelDirectory;
   readonly leaves?: readonly RegionalLeaf[];
   readonly targets?: readonly RegionalTarget[];
   readonly batch?: RegionalBatch;
@@ -803,6 +800,7 @@ export interface RegionalDrawRange {
 }
 
 export interface RegionalTileRecord {
+  readonly voxels?: RegionalVoxelDirectory;
   readonly level: number;
   readonly x: number;
   readonly z: number;
@@ -867,6 +865,7 @@ const HEADER_WIRE: WireTable = {
 };
 
 const TILE_WIRE: WireTable = {
+  voxels: wireOptional('record'),
   level: wireRequired('index'),
   x: wireRequired('finite'),
   z: wireRequired('finite'),
@@ -924,10 +923,7 @@ const LAYER_WIRE: WireTable = {
   emissive: wireOptional('record'),
 };
 
-const EMISSIVE_WIRE: WireTable = {
-  rgb: wireRequired('vec3'),
-  intensity: wireRequired('nonneg'),
-};
+const EMISSIVE_WIRE: WireTable = { rgb: wireRequired('vec3'), intensity: wireRequired('nonneg') };
 
 const ARRAY_WIRE: WireTable = {
   tilePx: wireRequired('count'),
@@ -1476,11 +1472,7 @@ const checkMembers = (kind: RegionalArchetype, kinds: readonly RegionalArchetype
     for (const member of lamp.members) {
       checked(
         member,
-        {
-          id: wireRequired('text'),
-          target: wireRequired('index'),
-          prop: wireOptional('index'),
-        },
+        { id: wireRequired('text'), target: wireRequired('index'), prop: wireOptional('index') },
         kind.id,
       );
       const { id } = member;
@@ -1602,9 +1594,7 @@ const checkLeaves = ({ id, leaves = [], interior, files, batch }: RegionalArchet
 };
 
 interface TargetDocument {
-  readonly meshes?: readonly {
-    primitives: readonly { indices?: number; mode?: number }[];
-  }[];
+  readonly meshes?: readonly { primitives: readonly { indices?: number; mode?: number }[] }[];
   readonly accessors?: readonly { count: number }[];
   readonly nodes?: readonly {
     mesh?: number;
@@ -1726,6 +1716,7 @@ export function checkRegionalDesign(
   archetype: RegionalArchetype,
   live: boolean,
 ) {
+  if (archetype.voxels) checkBrickPacks(archetype.voxels);
   if (archetype.batch) checkBatch(archetype.batch, header.propPages ?? []);
   for (const file of archetype.files) checkFile(file, archetype.id, false);
   checkInterior(archetype, live);
@@ -1757,6 +1748,37 @@ export const readRegionalHeader = (line: string): RegionalHeader => {
   return header;
 };
 
+export const REGIONAL_PACK_BYTES = 2 * 1024 * 1024;
+
+function checkBrickPacks(d: RegionalVoxelDirectory) {
+  let count = 0;
+  for (const { file, ranges } of d.packs) {
+    checkFile(file, 'brick pack');
+    if (file.parts || file.bytes > REGIONAL_PACK_BYTES || !ranges.length)
+      fail('invalid brick pack');
+    let end = 0;
+    for (const { offset, length, sha256 } of ranges) {
+      if (offset !== end || !isWireWhole(length, 1) || !/^sha256:[a-f0-9]{64}$/.test(sha256))
+        fail('invalid brick range');
+      end += length;
+      count++;
+    }
+    if (end !== file.bytes) fail('unclaimed brick bytes');
+  }
+  const seen = new Set<string>();
+  for (const { at, palette, grid, light, solid } of d.bricks) {
+    if (
+      typeof solid !== 'boolean' ||
+      at.length !== 3 ||
+      at.some((n) => (n | 0) !== n) ||
+      seen.has(at.join()) ||
+      [palette, grid, light].some((i) => !isWireWhole(i, 0) || i >= count)
+    )
+      fail('invalid brick address');
+    seen.add(at.join());
+  }
+}
+
 const readTile = (value: unknown): RegionalTileRecord => {
   const tile = checked<RegionalTileRecord>(value, TILE_WIRE, 'tile');
   const error = tile.wayEdgeErrorBlocks;
@@ -1768,6 +1790,7 @@ const readTile = (value: unknown): RegionalTileRecord => {
   ) {
     fail('invalid way edge error');
   }
+  if (tile.voxels) checkBrickPacks(tile.voxels);
   const pack = checkFile(tile.pack, 'pack');
   if (pack.parts) fail(`${pack.path} is read by ranges and cannot lie in parts`);
   const label = `tile ${tile.level}/${tile.x}/${tile.z}`;
@@ -1859,6 +1882,7 @@ export const checkRegionalSections = (
   if (end !== tile.pack.bytes) fail(`${tile.pack.path} holds bytes that no section names`);
   const inside =
     tile.level === 0 && tile.x >= minTx && tile.x < maxTx && tile.z >= minTz && tile.z < maxTz;
+  if (inside !== !!tile.voxels) fail('invalid voxel directory ownership');
   const needed: string[] = [...REGIONAL_SECTIONS[inside ? 'finest' : 'parent']];
   if (tile.placements > 0) needed.push('placements');
   const missing = needed.find((name) => !tile.sections[name]);
@@ -1977,7 +2001,8 @@ export const regionalHeaderFiles = ({
       ...mr.files,
       ...normal.files,
     ]),
-    ...archetypes.flatMap(({ files, maps = [] }) => [
+    ...archetypes.flatMap(({ files, maps = [], voxels }) => [
+      ...(voxels?.packs.map((p) => p.file) ?? []),
       ...files,
       ...maps.flatMap((map) => Object.values(map) as RegionalFileRef[]),
     ]),
@@ -1985,18 +2010,32 @@ export const regionalHeaderFiles = ({
   return [...new Map(refs.map((ref) => [ref.path, ref])).values()];
 };
 
-/**
- * Every file of a generation as it lies on disk, by its path in it: the index, what the header
- * names and the tile packs. Whoever copies, packs or checks a generation takes this list.
- */
+export const regionalIndexFile = ({
+  generation,
+  indexParts,
+}: Pick<RegionalPointer, 'generation' | 'indexParts'>) => ({
+  path: REGIONAL_INDEX_FILE,
+  sha256: `sha256:${generation}`,
+  parts: indexParts,
+});
+
+/** Enumerate one record at a time so publication can verify a streaming index. */
+export const regionalRecordFiles = (
+  record: RegionalHeader | RegionalTileRecord,
+): readonly RegionalFileRef[] =>
+  'pack' in record
+    ? [record.pack, ...(record.voxels?.packs.map(({ file }) => file) ?? [])]
+    : regionalHeaderFiles(record);
+
+/** Logical files in publication order, with whole-file and optional part digests. */
 export const regionalGenerationFiles = (
   { header, tiles }: RegionalIndex,
-  indexParts?: readonly string[],
-): readonly string[] => {
-  const index = { path: REGIONAL_INDEX_FILE, parts: indexParts };
-  const packs = Array.from(tiles.values(), ({ pack }) => pack);
-  return [index, ...regionalHeaderFiles(header), ...packs].flatMap(regionalPartPaths);
-};
+  pointer: Pick<RegionalPointer, 'generation' | 'indexParts'>,
+) => [
+  regionalIndexFile(pointer),
+  ...regionalRecordFiles(header),
+  ...Array.from(tiles.values()).flatMap(regionalRecordFiles),
+];
 
 /**
  * The top tick of the authored world, from the finest tiles of its bounds: the roots reach past

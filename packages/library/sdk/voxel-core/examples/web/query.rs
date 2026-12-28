@@ -13,6 +13,39 @@ impl Runtime {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn known(
+    x: f64,
+    y: f64,
+    z: f64,
+    a: f64,
+    b: f64,
+    c: f64,
+    dx: f64,
+    dy: f64,
+    dz: f64,
+    movement: bool,
+    stop: f64,
+) -> f64 {
+    STATE.with_borrow(|s| {
+        let Some(world) = s.world.as_ref() else {
+            return 0.;
+        };
+        let mut path = Traversal::new(stop, movement, s.visits.len());
+        let d = [dx, dy, dz];
+        let bounds = Bounds {
+            min: [x, y, z],
+            max: [a, b, c],
+        }
+        .initial(d);
+        if path.terrain(world, bounds, d).is_err() {
+            0.
+        } else {
+            path.unknown()
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn inspect(tile: usize, x: i32, y: i32, z: i32) -> i32 {
     run(|s| {
         let cell = s.cell(tile, x, y, z)?;
@@ -121,11 +154,9 @@ pub extern "C" fn save(index: usize) -> i32 {
         let w = s.world()?;
         let count = w.delta().len();
         let cut = w.cut();
-        let row = w.delta().nth(index);
+        let row = w.changes().get(index).copied();
         if let Some(row) = row {
-            let id =
-                |name: Option<&str>| name.map_or(0, |n| s.names.binary_search(&n).unwrap() + 1);
-            let ids = [id(row.before), id(row.after)];
+            let ids = [row.before, row.after];
             s.output_cell(row.cell)?;
             s.output[4..6].copy_from_slice(&ids.map(|n| n as f64));
         }

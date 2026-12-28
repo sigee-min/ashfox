@@ -2,7 +2,7 @@
 //! Retiring the product releases the world before its grids and backing bytes.
 use super::{
     Catalogue, Generation, Layout,
-    core::{Budget, CELLS, Error, GROUND_CORNERS, Placement, Revision, World},
+    core::{Budget, CELLS, Coverage, Demand, Error, Placement, Revision, World, terrain_demand},
 };
 use crate::regional::{
     source::{RegionalSections, RegionalSource},
@@ -10,14 +10,60 @@ use crate::regional::{
     tile::read_list,
 };
 use ashfox_bevy_foundation::regional::{
-    RegionalFileRef, RegionalIndex, RegionalPlacement, RegionalRevision, TileKey,
+    RegionalIndex, RegionalPlacement, RegionalRevision, RegionalVoxelDirectory, TileKey,
 };
 use bevy::tasks::{AsyncComputeTaskPool, IoTaskPool, Task};
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
+pub(super) struct Payload {
+    pub directory: RegionalVoxelDirectory,
+    pub demand: Vec<Demand>,
+    pub slices: Vec<Option<Vec<u8>>>,
+}
+impl Payload {
+    async fn read(
+        source: &RegionalSource,
+        d: &RegionalVoxelDirectory,
+        demand: Vec<Demand>,
+    ) -> Result<Self, String> {
+        let mut needed = vec![false; d.packs.iter().map(|p| p.ranges.len()).sum()];
+        for (r, level) in d.bricks.iter().zip(&demand) {
+            needed[r.palette] = true;
+            if *level != Demand::Absent {
+                needed[r.grid] = true;
+                needed[r.light] = true;
+            }
+        }
+        for row in d.tables["placements"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.get("transform"))
+            .chain(
+                ["exterior", "interior"]
+                    .into_iter()
+                    .filter_map(|k| d.tables["trim"].get(k)),
+            )
+        {
+            let i = row.as_u64().ok_or("invalid voxel reference")?;
+            *needed
+                .get_mut(i as usize)
+                .ok_or("voxel reference past end")? = true;
+        }
+        let slices = source.voxel_ranges(d, &needed).await?;
+        Ok(Self {
+            directory: d.clone(),
+            demand,
+            slices,
+        })
+    }
+}
 pub(crate) struct Input {
-    ground: Vec<(TileKey, RegionalSections)>,
-    structures: BTreeMap<usize, Arc<Vec<u8>>>,
+    ground: Vec<(TileKey, Option<RegionalSections>, Payload)>,
+    structures: BTreeMap<usize, Payload>,
     layers: [usize; 2],
     revision: RegionalRevision,
 }
@@ -29,32 +75,73 @@ pub(crate) struct Linked<'a> {
 }
 
 impl Input {
+    fn bytes(&self, layout: &Layout) -> usize {
+        let payload = self
+            .ground
+            .iter()
+            .map(|r| &r.2)
+            .chain(self.structures.values())
+            .flat_map(|p| p.slices.iter().flatten())
+            .map(Vec::capacity)
+            .sum::<usize>();
+        let directory = layout.tiles.len() * (size_of::<super::core::Tile>() + size_of::<u32>());
+        let ids =
+            layout.tiles.iter().filter(|t| t.base.is_some()).count() * size_of::<[u16; CELLS]>();
+        let scratch = BUDGET.pages * (PAGE_BYTES + BUDGET.quads * size_of::<super::core::Quad>());
+        payload + directory + ids + scratch
+    }
+
     async fn read(
         source: RegionalSource,
         index: Arc<RegionalIndex>,
         revision: RegionalRevision,
+        cover: &Cover,
+        edited: &BTreeSet<[i32; 3]>,
     ) -> Result<Self, String> {
+        let eye = cover.eye;
         let h = &index.header;
         let mut ground = Vec::new();
         let mut structures = BTreeMap::new();
-        for (&key, record) in &index.tiles {
-            if !record.sections.contains_key("bricks") {
-                continue;
-            }
-            let sections = source.sections(record, &["bricks", "placements"]).await?;
-            ground.push((key, sections));
+        if source.generation != revision.base_digest {
+            return Err("stale voxel generation".into());
         }
-        ground.sort_by_key(|(key, _)| *key);
+        let mut leaves: Vec<_> = index
+            .tiles
+            .iter()
+            .filter_map(|(&key, t)| t.voxels.as_ref().map(|d| (key, t, d)))
+            .collect();
+        leaves.sort_by_key(|r| r.0);
+        let rows: Vec<_> = leaves
+            .iter()
+            .flat_map(|(key, _, d)| {
+                d.bricks.iter().map(move |b| Coverage {
+                    key: b.at,
+                    solid: b.solid,
+                    edited: edited.contains(&b.at),
+                    visible: cover.keys.contains(key),
+                    reachable: (0..3).all(|i| b.at[i].abs_diff(eye[i]) <= 1),
+                })
+            })
+            .collect();
+        let plan = terrain_demand(&rows, eye).map_err(|e| format!("invalid voxel cover: {e:?}"))?;
+        let mut start = 0;
+        for (key, record, d) in leaves {
+            let end = start + d.bricks.len();
+            let payload = Payload::read(&source, d, plan[start..end].to_vec()).await?;
+            start = end;
+            let sections = if record.placements == 0 {
+                None
+            } else {
+                Some(source.sections(record, &["placements"]).await?)
+            };
+            ground.push((key, sections, payload));
+        }
         for (at, a) in h.archetypes.iter().enumerate() {
-            if let Some(f) = a.files.iter().find(|f| f.role == "bricks.bin") {
-                let bytes = source
-                    .file(&RegionalFileRef {
-                        path: f.path.clone(),
-                        sha256: f.sha256.clone(),
-                        bytes: f.bytes,
-                    })
-                    .await?;
-                structures.insert(at, bytes);
+            if let Some(d) = &a.voxels {
+                structures.insert(
+                    at,
+                    Payload::read(&source, d, vec![Demand::Draw; d.bricks.len()]).await?,
+                );
             }
         }
         Ok(Self {
@@ -91,12 +178,13 @@ impl Input {
             }
             sections.insert(at, section);
         }
-        for (key, pack) in &self.ground {
-            let s = data.read(pack.get("bricks").ok_or(Error::Length)?, self.layers[0])?;
+        for (key, pack, payload) in &self.ground {
+            let s = data.read(payload, self.layers[0])?;
             ground.push(*key);
             instances.push((s, Placement::decode(&[0; 21])?));
-            let placements = read_list::<RegionalPlacement>(pack.get("placements"))
-                .map_err(|_| Error::Invalid)?;
+            let placements =
+                read_list::<RegionalPlacement>(pack.as_ref().and_then(|p| p.get("placements")))
+                    .map_err(|_| Error::Invalid)?;
             for (name, p) in &data.sections[s].placements {
                 let row = placements
                     .iter()
@@ -118,7 +206,12 @@ impl Input {
     }
 }
 
+// Use the same CPU working-set ceiling as the web linker. Reserve a fully
+// writable grid, masks, ids, sky, block light and ground lattice per slot.
+const PAGE_BYTES: usize = 10 * CELLS + 2 * CELLS / 8;
+const WORKING_BYTES: usize = 1 << 29;
 pub(crate) const BUDGET: Budget = Budget {
+    resident: WORKING_BYTES / PAGE_BYTES,
     pages: 32,
     quads: 8192,
     edits: 65536,
@@ -148,14 +241,41 @@ mod storage {
     }
 }
 pub(crate) use storage::Resident;
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Cover {
+    pub eye: [i32; 3],
+    pub keys: BTreeSet<TileKey>,
+}
 impl Resident {
+    fn bytes(&self) -> usize {
+        let layout = self.borrow_layout();
+        self.borrow_input().bytes(layout) + self.borrow_world().page_bytes()
+    }
+
     pub(crate) fn load(
         source: RegionalSource,
         index: Arc<RegionalIndex>,
         revision: RegionalRevision,
+        cover: Cover,
+        prior: Option<Arc<Cells>>,
     ) -> Task<Result<Cells, String>> {
         IoTaskPool::get().spawn(async move {
-            let input = Input::read(source, index.clone(), revision).await?;
+            let edited = prior
+                .as_ref()
+                .map(|cells| {
+                    cells
+                        .live
+                        .read()
+                        .unwrap()
+                        .borrow_world()
+                        .changes()
+                        .iter()
+                        .filter(|e| e.cell.0 == 0)
+                        .map(|e| super::core::address(e.cell.1).0)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let input = Input::read(source, index.clone(), revision, &cover, &edited).await?;
             AsyncComputeTaskPool::get()
                 .spawn(async move {
                     Self::try_new(
@@ -165,17 +285,44 @@ impl Resident {
                         |c, l| c.layout(&l.instances),
                         |i, c, l| {
                             let r = &i.revision;
-                            World::new(
-                                Revision {
-                                    world: &r.world,
-                                    digest: &r.base_digest,
-                                    generation: r.generation,
-                                    revision: r.revision,
-                                },
-                                &c.blocks,
-                                &l.tiles,
-                                BUDGET,
-                            )
+                            let revision = Revision {
+                                world: &r.world,
+                                digest: &r.base_digest,
+                                generation: r.generation,
+                                revision: r.revision,
+                            };
+                            let prior = prior
+                                .as_ref()
+                                .map(|p| p.live.read().map_err(|_| Error::Unavailable))
+                                .transpose()?;
+                            let old = prior.as_ref().map(|p| p.borrow_world());
+                            let held = prior.as_ref().map_or(0, |p| p.bytes());
+                            // Each published cover must fit even after edits. Only charge
+                            // actual backing during overlap, with scratch for both transactions.
+                            let single = WORKING_BYTES
+                                .checked_sub(i.bytes(l))
+                                .ok_or(Error::Capacity)?;
+                            let remaining = single.checked_sub(held).ok_or(Error::Capacity)?;
+                            let budget = Budget {
+                                resident: (single / PAGE_BYTES)
+                                    .min(remaining / (2 * CELLS + 2 * CELLS / 8)),
+                                ..BUDGET
+                            };
+                            let (cut, changes) = if let Some(w) = old {
+                                if w.revision() != revision {
+                                    return Err(Error::Stale);
+                                }
+                                (w.cut(), w.changes().to_vec())
+                            } else {
+                                (0, Vec::new())
+                            };
+                            drop(prior);
+                            let world = World::open(revision, &c.blocks, &l.tiles, budget)?
+                                .resume(revision, cut, &changes, &mut || false)?;
+                            if world.page_bytes() > remaining {
+                                return Err(Error::Capacity);
+                            }
+                            Ok(world)
                         },
                     )
                     .and_then(|resident| Cells::new(resident, &index.header))
@@ -202,7 +349,7 @@ impl Layout<'_> {
             for _ in 0..pool.thread_num().min(self.sections.len()) {
                 scope.spawn(async {
                     let mut shell = vec![[0; 2]; 6 * CELLS];
-                    let mut terrain = vec![[0; 4]; GROUND_CORNERS];
+                    let mut terrain = vec![[0; 4]; 4 * BUDGET.quads];
                     while let Some(indices) =
                         self.sections.get(next.fetch_add(1, Ordering::Relaxed))
                     {

@@ -21,11 +21,16 @@ fn floor(v: f64) -> Result<i32, Error> {
     let n = v as i32;
     Ok(n - i32::from((n as f64) > v))
 }
-fn start(p: Point) -> Result<[i32; 3], Error> {
-    Ok([floor(p[0])?, floor(p[1])?, floor(p[2])?])
-}
 
 impl Bounds {
+    /// Recover the initial probe from the broad phase's swept envelope.
+    pub fn initial(mut self, delta: Point) -> Self {
+        for (i, d) in delta.into_iter().enumerate() {
+            self.min[i] -= d.min(0.);
+            self.max[i] -= d.max(0.);
+        }
+        self
+    }
     fn local(self, f: Placement) -> Self {
         let a = f.local(self.min);
         let b = f.local(self.max);
@@ -166,140 +171,188 @@ impl World<'_> {
         if !v.iter().all(|x| x.is_finite()) {
             return Err(Error::Coordinate);
         }
-        self.closest(|f| self.sweep_local(f.id, bounds.local(f), f.inverse_vector(v), mask))
-    }
-    fn closest(
-        &self,
-        mut query: impl FnMut(Placement) -> Result<Option<Hit>, Error>,
-    ) -> Result<Option<Hit>, Error> {
-        let mut best = None;
-        for &f in &self.frames {
-            if let Some(mut hit) = query(f)?
-                && best.is_none_or(|h: Hit| hit.time < h.time)
-            {
-                hit.normal = f.rotate(hit.normal);
-                best = Some(hit);
-            }
-        }
-        Ok(best)
-    }
-    fn sweep_local(
-        &self,
-        id: u64,
-        bounds: Bounds,
-        v: Point,
-        mask: u32,
-    ) -> Result<Option<Hit>, Error> {
-        let mut lo = start(core::array::from_fn(|a| bounds.min[a] + v[a].min(0.)))?;
-        let mut hi = start(core::array::from_fn(|a| bounds.max[a] + v[a].max(0.)))?;
-        for a in 0..3 {
-            if v[a] < 0. && lo[a] as f64 == bounds.min[a] + v[a] {
-                lo[a] = lo[a].checked_sub(1).ok_or(Error::Coordinate)?;
-            }
-            if hi[a] as f64 == bounds.max[a] + v[a].max(0.) && v[a] == 0. {
-                hi[a] -= 1;
-            }
-            lo[a] = lo[a].saturating_sub(self.overhang[a]);
-            hi[a] = hi[a].saturating_add(self.overhang[a]);
-        }
-        let mut best = None;
-        let mut credit = self.budget.steps;
-        for y in lo[1].saturating_sub(1)..=hi[1] {
-            for z in lo[2]..=hi[2] {
-                let mut x = lo[0];
-                loop {
-                    credit = credit.checked_sub(1).ok_or(Error::Capacity)?;
-                    let (key, i) = address([x, y, z]);
-                    let end = (x | 15).min(hi[0]);
-                    if let Some(t) = self.lookup(Cell(id, key))? {
-                        let page = &self.live[t];
-                        let mut bits =
-                            page.brick.occupancy()[i / 64] >> (i % 64) & ((1 << (end - x + 1)) - 1);
-                        while bits != 0 {
-                            let j = bits.trailing_zeros() as usize;
-                            bits &= bits - 1;
-                            self.intersect(
-                                page.ids[i + j],
-                                Cell(id, [x + j as i32, y, z]),
-                                bounds,
-                                v,
-                                mask,
-                                &mut best,
-                            );
-                        }
-                    }
-                    if end == hi[0] {
-                        break;
-                    }
-                    x = end + 1;
-                }
-            }
-        }
-        Ok(best)
+        self.trace(bounds, v, mask)
     }
     pub fn ray(&self, origin: Point, v: Point, mask: u32) -> Result<Option<Hit>, Error> {
         if !v.iter().all(|x| x.is_finite()) || v == [0.; 3] {
             return Err(Error::Coordinate);
         }
-        self.closest(|f| self.ray_local(f.id, f.local(origin), f.inverse_vector(v), mask))
+        self.trace(
+            Bounds {
+                min: origin,
+                max: origin,
+            },
+            v,
+            mask,
+        )
     }
-    fn ray_local(&self, id: u64, origin: Point, v: Point, mask: u32) -> Result<Option<Hit>, Error> {
-        let point = Bounds {
-            min: origin,
-            max: origin,
-        };
-        let mut hit = None;
-        let mut credit = self.budget.steps;
-        let mut cell = start(origin)?;
-        let step = v.map(|x| if x > 0. { 1 } else { -1 });
-        let entry = |a: usize, coordinate: i32| {
-            if v[a] == 0. {
-                return f64::INFINITY;
+    fn trace(&self, bounds: Bounds, v: Point, mask: u32) -> Result<Option<Hit>, Error> {
+        let mut best = None;
+        let mut path = Traversal::new(f64::INFINITY, bounds.min != bounds.max, self.budget.steps);
+        for &f in &self.frames {
+            let b = bounds.local(f);
+            let d = f.inverse_vector(v);
+            let mut hit = None;
+            path.remaining = self.budget.steps;
+            path.visit(self, f.id, b, d, None, |p, id| {
+                self.intersect(id, p, b, d, mask, &mut hit);
+                Ok(hit.map_or(f64::INFINITY, |h| h.time))
+            })?;
+            if let Some(mut h) = hit
+                && best.is_none_or(|old: Hit| h.time < old.time)
+            {
+                h.normal = f.rotate(h.normal);
+                best = Some(h);
             }
-            (f64::from(coordinate) + if step[a] > 0 { 1. } else { 0. } - origin[a]) / v[a]
-        };
-        let mut next: Point = core::array::from_fn(|a| entry(a, cell[a]));
-        while credit > 0 {
-            credit -= 1;
-            let owner = Cell(id, cell);
-            let block = self.cell(owner)?;
-            if block != 0 {
-                self.intersect(block, owner, point, v, mask, &mut hit);
+        }
+        if path.unknown() <= 1. {
+            Err(Error::Unavailable)
+        } else {
+            Ok(best)
+        }
+    }
+}
+
+/// Fractions along one displacement, shared by all placements and contact sources.
+pub struct Traversal {
+    stop: f64,
+    missing: f64,
+    movement: bool,
+    remaining: usize,
+}
+impl Traversal {
+    pub fn new(stop: f64, movement: bool, remaining: usize) -> Self {
+        Self {
+            stop,
+            missing: f64::INFINITY,
+            movement,
+            remaining,
+        }
+    }
+    pub fn remaining(&self) -> usize {
+        self.remaining
+    }
+    /// Only contacts strictly before this fraction are certain.
+    pub fn unknown(&self) -> f64 {
+        if self.missing <= self.stop {
+            self.missing
+        } else {
+            f64::INFINITY
+        }
+    }
+    /// Visit local owners in leading-face order. The callback narrows the search
+    /// after an exact contact. A missing owner can still tie a known contact.
+    pub fn visit(
+        &mut self,
+        world: &World<'_>,
+        id: u64,
+        b: Bounds,
+        d: Point,
+        size: Option<[i32; 3]>,
+        mut visit: impl FnMut(Cell, u16) -> Result<f64, Error>,
+    ) -> Result<(), Error> {
+        self.walk(world, b, d, size, 1., |cell| {
+            let p = Cell(id, cell);
+            match world.cell(p)? {
+                0 => Ok(f64::INFINITY),
+                block => visit(p, block),
             }
-            if self.overhang != [0; 3] {
-                let range = |a: usize| {
-                    cell[a].saturating_sub(self.overhang[a])
-                        ..=cell[a].saturating_add(self.overhang[a])
-                };
-                for y in range(1) {
-                    for z in range(2) {
-                        for x in range(0) {
-                            let p = Cell(id, [x, y, z]);
-                            if p == owner {
-                                continue;
-                            }
-                            credit = credit.checked_sub(1).ok_or(Error::Capacity)?;
-                            let block = self.cell(p)?;
-                            if block != 0 && !self.blocks[block as usize - 1].boxes.is_empty() {
-                                self.intersect(block, p, point, v, mask, &mut hit);
-                            }
-                        }
+        })
+    }
+    /// The web spatial index already has exact contacts. Only visit terrain brick keys.
+    pub fn terrain(&mut self, world: &World<'_>, b: Bounds, d: Point) -> Result<(), Error> {
+        self.walk(world, b, d, None, 16., |key| {
+            world.lookup(Cell(0, key))?;
+            Ok(f64::INFINITY)
+        })
+    }
+    fn walk(
+        &mut self,
+        world: &World<'_>,
+        mut b: Bounds,
+        d: Point,
+        size: Option<[i32; 3]>,
+        side: f64,
+        mut visit: impl FnMut([i32; 3]) -> Result<f64, Error>,
+    ) -> Result<(), Error> {
+        for i in 0..3 {
+            b.min[i] -= world.overhang.max[i];
+            b.max[i] -= world.overhang.min[i];
+        }
+        if self.movement {
+            b.min[1] -= (world.fence - world.overhang.max[1]).max(0.);
+        }
+        let d = d.map(|x| x / side);
+        b.min = b.min.map(|x| x / side);
+        b.max = b.max.map(|x| x / side);
+        let axis = (0..3)
+            .max_by(|&i, &j| d[i].abs().total_cmp(&d[j].abs()))
+            .unwrap();
+        let u = (axis + 1) % 3;
+        let v = (axis + 2) % 3;
+        let range = |i: usize, enter: f64, leave: f64| -> Result<_, Error> {
+            let first = b.min[i] + d[i] * if d[i] < 0. { leave } else { enter };
+            let last = b.max[i] + d[i] * if d[i] < 0. { enter } else { leave };
+            let mut lo = floor(first)?;
+            if f64::from(lo) == first {
+                lo = lo.saturating_sub(1);
+            }
+            let mut hi = floor(last)?;
+            if let Some(s) = size {
+                lo = lo.max(0);
+                hi = hi.min(s[i] - 1);
+            }
+            Ok(lo..=hi)
+        };
+        let interval = |i: usize, n: i32| {
+            if d[i] == 0. {
+                return (0., 1.);
+            }
+            let a = (f64::from(n) - b.max[i]) / d[i];
+            let z = (f64::from(n) + 1. - b.min[i]) / d[i];
+            (a.min(z).max(0.), a.max(z).min(1.))
+        };
+        let end = self.stop.min(self.missing).min(1.);
+        for i in 0..3 {
+            if range(i, 0., end)?.is_empty() {
+                return Ok(());
+            }
+        }
+        let mut slabs = range(axis, 0., end)?;
+        let mut cell = [0; 3];
+        while let Some(n) = if d[axis] < 0. {
+            slabs.next_back()
+        } else {
+            slabs.next()
+        } {
+            let (enter, leave) = interval(axis, n);
+            if enter > self.stop.min(self.missing) {
+                break;
+            }
+            cell[axis] = n;
+            for row in range(u, enter, leave)? {
+                cell[u] = row;
+                let (a, z) = interval(u, row);
+                let (first, last) = (a.max(enter), z.min(leave));
+                if first > last {
+                    continue;
+                }
+                for col in range(v, first, last)? {
+                    self.remaining = self.remaining.checked_sub(1).ok_or(Error::Capacity)?;
+                    cell[v] = col;
+                    let (a, z) = interval(v, col);
+                    let t = first.max(a);
+                    if t > last.min(z).min(self.stop).min(self.missing) {
+                        continue;
+                    }
+                    match visit(cell) {
+                        Err(Error::Unavailable) => self.missing = self.missing.min(t),
+                        Err(e) => return Err(e),
+                        Ok(stop) => self.stop = self.stop.min(stop),
                     }
                 }
             }
-            // The neighbourhood already covers the full reach at this entry.
-            // A proxy may hit beyond the cell, where a closer solid can still win.
-            let t = next[0].min(next[1]).min(next[2]);
-            if t > 1. || hit.is_some_and(|h| t > h.time) {
-                return Ok(hit);
-            }
-            for a in 0..3 {
-                if next[a] == t {
-                    cell[a] = cell[a].checked_add(step[a]).ok_or(Error::Coordinate)?;
-                    next[a] = entry(a, cell[a]);
-                }
-            }
         }
-        Err(Error::Capacity)
+        Ok(())
     }
 }

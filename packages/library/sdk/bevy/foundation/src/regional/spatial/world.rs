@@ -595,15 +595,17 @@ pub struct VoxelBox<'a> {
 /// The regional stream supplies live cells while static leaves own props, decks and doors.
 pub trait SpatialVoxels: Send + Sync {
     /// Visit intersecting solids within the reader's remaining work allowance.
+    /// The callback tightens the stop fraction. Return cost and the first unknown
+    /// fraction, or infinity when the requested contacts are complete.
     fn visit(
         &self,
-        min: V,
-        max: V,
+        bounds: [V; 2],
         displacement: V,
         movement: bool,
         limit: usize,
-        visit: &mut dyn FnMut(VoxelBox) -> Option<()>,
-    ) -> Option<usize>;
+        stop: f64,
+        visit: &mut dyn FnMut(VoxelBox) -> Option<f64>,
+    ) -> Option<(usize, f64)>;
     /// A model attached to a removed support has no contacts.
     fn attached(&self, entity: &str) -> bool;
 }
@@ -938,18 +940,33 @@ impl SpatialWorld {
                     )?;
                 }
             }
+            s.visit(
+                &self.moving,
+                q,
+                &cast,
+                self.seconds,
+                None,
+                self.voxels.as_deref(),
+            )?;
             if let Some(voxels) = &self.voxels {
-                let cost = voxels.visit(
-                    cast.min,
-                    cast.max,
+                let stop = |s: &SpatialScratch| {
+                    if q.limit == 1 || s.truncated {
+                        s.hits.last().map_or(f64::INFINITY, |h| h.fraction)
+                    } else {
+                        f64::INFINITY
+                    }
+                };
+                let (cost, unknown) = voxels.visit(
+                    [cast.min, cast.max],
                     cast.direction * cast.travel,
                     !matches!(q.probe, Probe::Point),
                     s.remaining,
+                    stop(s),
                     &mut |b| {
                         if q.exclude.as_deref() == Some(b.owner)
                             || q.layers.as_ref().is_some_and(|l| !l.contains(&b.layer))
                         {
-                            return Some(());
+                            return Some(stop(s));
                         }
                         s.candidates += 1;
                         let hit = Hit {
@@ -973,19 +990,22 @@ impl SpatialWorld {
                             frame: Frame::IDENTITY,
                             hit,
                         };
-                        s.contact(&feature, q, &cast, 0.)
+                        s.contact(&feature, q, &cast, 0.)?;
+                        Some(stop(s))
                     },
                 )?;
                 s.charge(cost)?;
+                if unknown <= 1. {
+                    s.hits.retain(|h| h.fraction < unknown);
+                    if s.hits.is_empty() {
+                        return Some("unknown");
+                    }
+                    s.truncated = true;
+                }
+                if q.limit == 1 {
+                    s.truncated = false;
+                }
             }
-            s.visit(
-                &self.moving,
-                q,
-                &cast,
-                self.seconds,
-                None,
-                self.voxels.as_deref(),
-            )?;
             Some(if s.truncated {
                 "truncated"
             } else if s.hits.is_empty() {

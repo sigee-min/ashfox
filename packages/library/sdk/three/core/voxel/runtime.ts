@@ -43,11 +43,13 @@ interface VoxelAbi extends VoxelRecordAbi {
     b: number,
     nameLength: number,
   ): number;
+  demand(x: number, y: number, z: number): number;
   tile(
     x: number,
     y: number,
     z: number,
     palette: number,
+    demand: number,
     length: number,
     w: number,
     h: number,
@@ -60,6 +62,9 @@ interface VoxelAbi extends VoxelRecordAbi {
     quads: number,
     edits: number,
     steps: number,
+    sequence: number,
+    cut: number,
+    held: number,
   ): number;
   support(tile: number, x: number, y: number, z: number): number;
   begin(): void;
@@ -75,6 +80,19 @@ interface VoxelAbi extends VoxelRecordAbi {
   ): number;
   apply(revision: number, cut: number): number;
   cell_box(tile: number, x: number, y: number, z: number, index: number): number;
+  known(
+    x: number,
+    y: number,
+    z: number,
+    a: number,
+    b: number,
+    c: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    movement: boolean,
+    stop: number,
+  ): number;
   inspect(tile: number, x: number, y: number, z: number): number;
   trace(
     ray: number,
@@ -159,6 +177,7 @@ class VoxelRuntime {
   private busy = false;
   private lifetime?: AbortSignal;
   private readonly release = () => this.dispose();
+  resident = 0;
   failure = 0;
   private revisionValue = 0;
   private readonly names: string[] = [];
@@ -289,6 +308,7 @@ class VoxelRuntime {
     index: number,
     bytes: Uint8Array,
     placement: bigint,
+    demand: number,
     length: number,
     size?: VoxelPoint,
   ) {
@@ -298,17 +318,38 @@ class VoxelRuntime {
         at[1],
         at[2],
         index,
+        demand,
         length,
         size?.[0] ?? 0,
         size?.[1] ?? 0,
         size?.[2] ?? 0,
       ),
     );
+    if (demand) this.resident++;
     this.placements[tile] = placement;
     if (!this.origins.has(placement)) this.origins.set(placement, tile);
     return tile;
   }
-  open() {
+  open(previous?: VoxelRuntime) {
+    let cut = 0;
+    if (previous) {
+      const prior = previous.generation;
+      if (
+        prior.world !== this.generation.world ||
+        prior.digest !== this.generation.digest ||
+        prior.generation !== this.generation.generation
+      )
+        throw new Error('Stale voxel generation');
+      this.revisionValue = previous.revision;
+      const n = voxelResult(previous.abi.save(0));
+      previous.refresh();
+      const data = previous.results;
+      cut = data[6]!;
+      for (let i = 0; i < n; i++) {
+        if (i) voxelResult(previous.abi.save(i));
+        voxelResult(this.abi.change(data[0]!, data[1]!, data[2]!, data[3]!, data[4]!, data[5]!, 0));
+      }
+    }
     const { world, digest, generation, pages, quads, edits, steps } = this.generation;
     for (const n of [pages, quads, edits, steps]) voxelInteger(n, 1, 0x7fffffff);
     const abi = voxelInput(this.abi, this.encoder.encode(world + digest));
@@ -320,13 +361,15 @@ class VoxelRuntime {
         quads,
         edits,
         steps,
+        this.revisionValue,
+        cut,
+        previous?.memoryBytes ?? 0,
       ),
     );
     if (!voxelRange(abi.memory.buffer.byteLength, this.offset, 128, 8) || !this.sink.ready())
       throw new Error('Voxel generation refused');
     this.words = new Uint32Array(abi.memory.buffer);
     this.results = new Float64Array(abi.memory.buffer, this.offset, 16);
-    this.sink.publish();
   }
   support(c: VoxelCell) {
     voxelAddress(c);
@@ -343,9 +386,10 @@ class VoxelRuntime {
     this.snapshot.set(this.results);
     return this.snapshot;
   }
-  inspect(c: VoxelCell) {
+  sample(c: VoxelCell) {
     voxelAddress(c);
-    return voxelResult(this.abi.inspect(c.tile, c.x, c.y, c.z));
+    const id = this.abi.inspect(c.tile, c.x, c.y, c.z);
+    return id === -10 || id === -8 ? undefined : voxelResult(id);
   }
   bounds(c: VoxelCell, index: number) {
     voxelAddress(c);
@@ -353,21 +397,20 @@ class VoxelRuntime {
   }
   trace(min: VoxelPoint, max: VoxelPoint | undefined, v: VoxelPoint, mask: number) {
     const end = max ?? min;
-    return voxelResult(
-      this.abi.trace(
-        Number(!max),
-        min[0],
-        min[1],
-        min[2],
-        end[0],
-        end[1],
-        end[2],
-        v[0],
-        v[1],
-        v[2],
-        voxelInteger(mask, 0, 0xffffffff),
-      ),
+    const value = this.abi.trace(
+      Number(!max),
+      min[0],
+      min[1],
+      min[2],
+      end[0],
+      end[1],
+      end[2],
+      v[0],
+      v[1],
+      v[2],
+      voxelInteger(mask, 0, 0xffffffff),
     );
+    return value === -8 ? undefined : voxelResult(value);
   }
   route(a: VoxelCell, b: VoxelCell, openings = false) {
     voxelAddress(a);

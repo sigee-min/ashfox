@@ -80,7 +80,8 @@ class VoxelOperations {
       deltaRequire(after !== undefined);
       if (action === 'place') return { ...at, before: 0, after };
       deltaRequire(action === 'break');
-      const before = runtime.inspect(at);
+      const before = runtime.sample(at);
+      deltaRequire(before !== undefined, 'unavailable');
       deltaRequire(blocks[before - 1]?.name === material, 'stale');
       return { ...at, before, after: 0 };
     });

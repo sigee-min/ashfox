@@ -26,11 +26,7 @@ const regionalDigest = (value: unknown) =>
   );
 
 const counter = () => ({ hits: 0, misses: 0, rebuiltBytes: 0, elapsedMs: 0 });
-export const regionalCounters = () => ({
-  tile: counter(),
-  archetype: counter(),
-  layer: counter(),
-});
+export const regionalCounters = () => ({ tile: counter(), archetype: counter(), layer: counter() });
 
 export const regionalCache = (disk: DiskCacheContext, signal?: AbortSignal) => {
   const stats = regionalCounters();
@@ -106,7 +102,10 @@ export const cachedTiles = (
         'tile',
         key,
         () => pool.run(job),
-        (tile) => tile.glb.length + tile.sidecars.reduce((n, s) => n + s.bytes.length, 0),
+        (tile) =>
+          tile.glb.length +
+          (tile.voxels?.slices.reduce((n, s) => n + s.length, 0) ?? 0) +
+          tile.sidecars.reduce((n, s) => n + s.bytes.length, 0),
       );
       if (key) identities.set(built.columns, key);
       return built;

@@ -43,7 +43,7 @@ import { coverageReach } from './coverage';
 import { exteriorOf, type Exterior } from './exterior';
 import { externalModel, regionalClusterRuns, structureLayers, type ExternalModel } from './maps';
 import { PropPages } from './propPages';
-import { jsonLine, output, packTile } from './pack';
+import { jsonLine, output, packTile, packVoxels } from './pack';
 import type { ResolvedRegionalScene } from './scene';
 import { runRegionalJob } from './tile';
 import type { RegionalContext, RegionalSurfaces, Solid } from './types';
@@ -377,7 +377,7 @@ async function* modelFiles(
   id: string,
   layers: readonly number[],
   order: readonly number[],
-): AsyncGenerator<RegionalOutput, RegionalArchetype['files']> {
+): AsyncGenerator<RegionalOutput, Pick<RegionalArchetype, 'files' | 'voxels'>> {
   if ('structure' in model && !body) throw new Error('Missing spatial grid');
 
   const meters = write.plan.terrain.blockMeters;
@@ -391,11 +391,14 @@ async function* modelFiles(
   );
   const assets = [...files, { role: 'spatial.json', ...spatial }];
   if (trim && 'structure' in model) {
-    const bytes = voxelStructure(id, model.structure, layers, order, trim);
-    const ref = yield* output('archetypes/' + at + '_bricks.bin', bytes, write.partBytes);
-    assets.push({ role: 'bricks.bin', ...ref });
+    const packed = packVoxels(
+      'archetypes/' + at + '_bricks',
+      voxelStructure(id, model.structure, layers, order, trim),
+    );
+    for (const file of packed.files) yield { kind: 'file', ...file };
+    return { files: assets, voxels: packed.voxels };
   }
-  return assets;
+  return { files: assets };
 }
 
 /**
@@ -492,7 +495,7 @@ async function* writeArchetypes(
       id,
       pivot,
       bounds: { min: [min[0] - x, min[1], min[2] - z], max: [max[0] - x, max[1], max[2] - z] },
-      files: yield* modelFiles(write, at, model, body, files, trim, id, layers, propOrder),
+      ...(yield* modelFiles(write, at, model, body, files, trim, id, layers, propOrder)),
       ...(leaves ? { leaves } : {}),
       ...(targets?.length ? { targets } : {}),
       ...(maps ? { maps } : {}),
@@ -548,12 +551,7 @@ export async function* writeRegional(
     blockMeters: context.blockMeters,
     floorTick: context.floorTick,
     tileBlocks: terrain.tileBlocks,
-    bounds: {
-      minTx: bounds.minTx,
-      minTz: bounds.minTz,
-      maxTx: bounds.maxTx,
-      maxTz: bounds.maxTz,
-    },
+    bounds: { minTx: bounds.minTx, minTz: bounds.minTz, maxTx: bounds.maxTx, maxTz: bounds.maxTz },
     rootLevel,
     scene,
     arrays: { terrain: ground, ...(shared ? { archetype: shared } : {}) },
@@ -571,8 +569,13 @@ export async function* writeRegional(
     const walk = { plan, context, pool, bounds, exterior, signal, marks };
     for await (const walked of walkTiles(walk, rootLevel, roots)) {
       const { level, x, z } = walked;
-      const { file, record } = packTile(walked, neighboursOf(exterior, level, x, z), archetypeOf);
+      const { file, record, bricks } = packTile(
+        walked,
+        neighboursOf(exterior, level, x, z),
+        archetypeOf,
+      );
       yield { kind: 'file', ...file };
+      for (const brick of bricks) yield { kind: 'file', ...brick };
       yield { kind: 'index', bytes: jsonLine(record) };
       tiles += 1;
     }

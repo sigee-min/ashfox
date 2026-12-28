@@ -93,13 +93,10 @@ const buildLeaf = (
     columns: coreOf(stamped),
     lights,
     errorTicks: 0,
+    voxels: input.bare ? undefined : voxelTerrain(view, input, context, volume),
     sidecars: input.bare
       ? []
-      : [
-          ...buildSidecars(volume, input, context),
-          spatialTerrain(view, context.floorTick),
-          voxelTerrain(view, input, context, volume),
-        ],
+      : [...buildSidecars(volume, input, context), spatialTerrain(view, context.floorTick)],
   };
 };
 
@@ -143,13 +140,7 @@ const buildParent = (
     context,
   );
   const below = Math.max(...children.map((child) => child.errorTicks));
-  return {
-    columns,
-    lights,
-    sidecars: [],
-    errorTicks: Math.max(below + drift, 2 * cell),
-    ...mesh,
-  };
+  return { columns, lights, sidecars: [], errorTicks: Math.max(below + drift, 2 * cell), ...mesh };
 };
 
 export const runRegionalJob = (job: RegionalJob, context: RegionalContext): BuiltTile =>

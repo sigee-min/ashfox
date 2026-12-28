@@ -22,7 +22,7 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
           @location(0) quad: u32) -> VertexOutput {
     var out: VertexOutput;
     let tag = mesh_functions::get_tag(instance);
-    let head = tag >> 1u;
+    let head = tag;
     if quad >= pages[head] {
         out.position = vec4<f32>(0.,0.,0.,1.);
         return out;
@@ -73,8 +73,9 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
             let height = f32(bitcast<i32>(bank) >> 1u) * 0.5 * model[1].y + model[3].y;
             out.world_tangent = vec4<f32>(height * coverage, coverage, 0., 0.);
         }
-        let address = face * 9537u + tick.x + 17u*tick.z + 289u*tick.y;
-        let sample = pages[base + (tag & 1u)*57222u + address];
+        let high_u = (corner == 1u || corner == 2u) == (tangent[u] > 0.);
+        let high_v = (corner >= 2u) == (across[v] > 0.);
+        let sample = pages[base + 4u * quad + select(0u,1u,high_u) + select(0u,2u,high_v)];
         let tint = (vec3<u32>(sample) >> vec3<u32>(16u,18u,20u)) & vec3<u32>(3u);
         out.uv = vec2<f32>(f32(sample & 255u) / 255.,f32((sample >> 8u) & 1u));
         let contact = 1. - f32((sample >> 22u) & 3u) * 0.2;

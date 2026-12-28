@@ -107,14 +107,6 @@ impl Layout<'_> {
         let [x, y, z] = p.world_cell(cell.1)?;
         Ok([x, y.div_euclid(2), z])
     }
-    fn base(&self, cell: Cell) -> Result<u16> {
-        let (key, i) = core::address(cell.1);
-        let at = self
-            .tiles
-            .binary_search_by_key(&(cell.0, key), |t| (t.placement.id, t.key))
-            .map_err(|_| Error::Unavailable)?;
-        Ok(self.tiles[at].base.ok_or(Error::Unavailable)?[i])
-    }
 }
 
 impl AshfoxRegionalState {
@@ -139,7 +131,7 @@ impl AshfoxRegionalState {
             .map_err(|_| Error::Unavailable)?;
         let l = resident.borrow_layout();
         let cell = l.local(at)?;
-        l.base(cell)?;
+        resident.borrow_world().base(cell)?;
         Ok(cell)
     }
 }
@@ -268,7 +260,7 @@ fn publish(
                             let after = match e.action {
                                 VoxelAction::Break if live.logical(before) == Some(e.material) => 0,
                                 VoxelAction::Place if before == 0 => {
-                                    live.resolve(Some(e.material), layout.base(cell)?)?
+                                    live.resolve(Some(e.material), live.base(cell)?)?
                                 }
                                 _ => return Err(Error::Stale.into()),
                             };

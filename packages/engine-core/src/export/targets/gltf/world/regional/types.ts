@@ -215,6 +215,7 @@ export interface LeafInput {
 
 /** A built tile: what its parent reduces, and its mesh. */
 export interface BuiltTile {
+  readonly voxels?: ReturnType<ReturnType<typeof import('./voxelSection').voxelSection>['finish']>;
   readonly columns: Columns;
   readonly lights: readonly Light[];
   readonly glb: Uint8Array;
@@ -229,7 +230,7 @@ export interface BuiltTile {
 }
 
 export interface Sidecar {
-  readonly role: 'height' | 'nav' | 'sub' | 'spatial' | 'gi' | 'ray' | 'bricks';
+  readonly role: 'height' | 'nav' | 'sub' | 'spatial' | 'gi' | 'ray';
   readonly bytes: Uint8Array;
 }
 

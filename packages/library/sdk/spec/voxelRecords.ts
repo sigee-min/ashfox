@@ -4,6 +4,7 @@ import {
   regionalVoxelSection,
   type VoxelTrimTables,
   type VoxelTileBounds,
+  type VoxelInput,
 } from './regionalVoxels';
 
 interface VoxelRecordAbi {
@@ -106,12 +107,12 @@ function voxelCarriers(trim?: VoxelTrimTables) {
 /** The envelope owns external references and bounds. Only Rust decodes the records. */
 function readVoxelRecords(
   abi: VoxelRecordAbi,
-  bytes: Uint8Array,
+  input: VoxelInput,
   layers: number,
   tile?: VoxelTileBounds,
   base = 0,
 ) {
-  const section = regionalVoxelSection(bytes, layers, !!tile);
+  const section = regionalVoxelSection(input, layers, !!tile);
   const { directory: d, slice } = section;
   const palettes = new Map<number, ReturnType<typeof voxelPalette>>();
   const checked = new Set<number>();
@@ -119,13 +120,14 @@ function readVoxelRecords(
   const edge = (n: number) => Math.min(16, Math.max(0, n));
   // A ground section starts with the fixed world half-tick table.
   let first = tile ? -2 : -1;
-  for (const { at, palette, grid } of d.bricks) {
+  for (const [i, { at, palette, grid }] of d.bricks.entries()) {
     let row = palettes.get(palette);
     if (!row) {
       row = voxelPalette(abi, slice(palette), d, base, first);
       if (first < 0) first = row.id;
       palettes.set(palette, row);
     }
+    if (input.selected?.has(i) === false) continue;
     const x = 16 * at[0],
       y = 16 * at[1],
       z = 16 * at[2];
@@ -133,7 +135,7 @@ function readVoxelRecords(
       dz = tile ? tile.z * tile.side - z : -z;
     // Whole interior bricks often share one bedrock slice and palette.
     if (tile && dx <= 0 && dz <= 0 && dx + tile.side >= 16 && dz + tile.side >= 16) {
-      const key = palette * d.lengths.length + grid;
+      const key = palette * input.data.length + grid;
       if (checked.has(key)) continue;
       checked.add(key);
     }

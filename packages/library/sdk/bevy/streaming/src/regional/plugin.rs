@@ -209,8 +209,21 @@ impl AshfoxRegionalState {
                 stats.staging_bytes,
                 stats.dependency_bytes,
             ) = o.source.usage();
+            stats.voxel_pages = o
+                .voxels
+                .as_ref()
+                .and_then(|p| p.live.try_read().ok())
+                .map_or(0, |p| p.borrow_world().resident());
+            if o.loading.is_some() || o.incoming.is_some() {
+                stats.loading += 1;
+                stats.settled = false;
+                stats.ready_for_view = false;
+            }
             #[cfg(feature = "render")]
             if !o.stream.query_only {
+                if let Some(p) = &o.picture.pages {
+                    (stats.voxel_gpu_bytes, stats.voxel_upload_peak) = p.usage();
+                }
                 let rooms = &o.picture.interiors;
                 stats.ready_for_view &= !rooms.inside_pending;
                 stats.failed += rooms.failed.len();

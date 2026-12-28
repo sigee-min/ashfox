@@ -5,12 +5,7 @@
  * Owner: three/core. Guarantees: every file matched its digest before it went in; the same world
  * gives the same bytes (STORE, DOS time `1980-01-01 00:00:00`).
  */
-import {
-  REGIONAL_INDEX_FILE,
-  regionalGenerationFiles,
-  regionalHeaderFiles,
-  regionalPartPaths,
-} from '../../spec/regionalIndex';
+import { regionalGenerationFiles, regionalPartPaths } from '../../spec/regionalIndex';
 import { openRegionalSource } from './regionalSource';
 
 interface RegionalZipOptions {
@@ -120,20 +115,17 @@ export const assembleRegionalZip = async (
   { fetchFn = fetch, signal, prefix, onProgress }: RegionalZipOptions,
 ): Promise<Blob> => {
   const source = await openRegionalSource(url, { fetchFn, signal });
-  const { index, indexParts, generation } = source;
-  const digests = new Map<string, string>();
-  const listed = { path: REGIONAL_INDEX_FILE, sha256: `sha256:${generation}`, parts: indexParts };
-  const packs = Array.from(index.tiles.values(), ({ pack }) => pack);
-  for (const ref of [listed, ...regionalHeaderFiles(index.header), ...packs]) {
-    regionalPartPaths(ref).forEach((path, part) =>
-      digests.set(path, ref.parts?.[part] ?? ref.sha256),
-    );
-  }
-  const files = regionalGenerationFiles(index, indexParts);
+  const { generation } = source;
+  const files = regionalGenerationFiles(source.index, source).flatMap((ref) =>
+    regionalPartPaths(ref).map((path, part) => ({
+      path,
+      sha256: ref.parts?.[part] ?? ref.sha256,
+    })),
+  );
   const zip = createStoreZip(prefix);
   zip.add('current.json', source.pointer);
-  for (const [done, path] of files.entries()) {
-    const bytes = await source.stored(path, digests.get(path)!, signal);
+  for (const [done, { path, sha256 }] of files.entries()) {
+    const bytes = await source.stored(path, sha256, signal);
     zip.add(`generations/${generation}/${path}`, bytes);
     onProgress?.((done + 1) / files.length);
   }

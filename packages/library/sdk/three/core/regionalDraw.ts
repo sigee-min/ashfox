@@ -495,7 +495,7 @@ async function exteriorParts(
 ) {
   const batch = inside ? undefined : archetype.batch;
   const motion = propMotion(gltf);
-  const voxel = archetype.files.some((file) => file.role === 'bricks.bin');
+  const voxel = !!archetype.voxels;
 
   const split = motion && batch && publishedParts(gltf, batch.runs);
   const surfaces = await Promise.all(
@@ -613,10 +613,7 @@ function modelReservation(key: number, design: RegionalArchetype) {
   const bytes = design.files
     .filter((file) => roles.includes(file.role))
     .reduce((n, file) => n + file.bytes, 0);
-  return {
-    bytes,
-    id: 'model/' + key + '/' + design.files[0]!.sha256,
-  };
+  return { bytes, id: 'model/' + key + '/' + design.files[0]!.sha256 };
 }
 
 async function modelLeaves(

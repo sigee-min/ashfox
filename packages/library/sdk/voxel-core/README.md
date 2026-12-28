@@ -133,16 +133,22 @@ emission and loss on entry, with air losing one and fully opaque material losing
 the canonical addition. Restoring that name at an original cell recovers its
 exact baked variant. AFXD never carries a physical index.
 
-`World::new` borrows that catalogue and a tile directory sorted by placement ID
+`World::open` borrows that catalogue and a tile directory sorted by placement ID
 then signed local brick XYZ. Each resident base is a flat array of one-based
 catalogue IDs with zero for air. Resolve the product's local indices when linking.
 A listed tile with no base is unloaded. Omit known exterior space. Residents of a
-placement share its transform. Change residency by issuing a fresh generation,
-dropping outstanding candidates before replacing the resident view.
+placement share its transform. Use `terrain_demand` for visible surfaces, interaction reach and their halo.
+Prepare the next cover with `resume` using the verified generation and sparse
+changes. Keep the prior revision pinned until readers and GPU work finish.
+Discard stale completions. A residency change preserves the edit ordinal.
 
 `Cell(id, xyz)` always names a placement-local cell. Sweep and ray inputs use world
 blocks and a displacement over time 0…1. Hits report local identity and a world
 normal. A stationary sweep checks overlap. Material masks select solid cuboids.
+Traversal stops at the nearest certain contact. An unloaded owner, including
+one whose collision boxes reach across a brick boundary, makes the result
+unavailable if it could tie or precede that contact. A miss requires a known
+path through the endpoint. The directory's solid flag only guides residency.
 Light and route searches cross touching placement faces in their local frames.
 A half-height offset connects both overlapping rows across a horizontal step.
 `route` writes a predecessor tree into borrowed scratch. Follow the returned row
@@ -163,10 +169,8 @@ and emissive shading. Supply linear RGB albedo for ground bounce.
 `shade` fills a caller-owned [sky, AO] pair for every structure face and cell,
 indexed by face × 4096 + cell. Sky bits 1–7 encode access. Bit 0 admits direct
 rain, independent of light that spread sideways under a roof. The four two-bit levels start at the low bits in
-corner order 00, 10, 11, 01. `ground_lattice` fills caller scratch from the
-exposed quads and the current or pending `corner` query. At x + 17z + 289tick +
-9537face the four bytes give sky, rain, packed RGB tint steps and block half-levels.
-Bits 6–7 of the tint byte carry top contact or a wall foot flag.
+corner order 00, 10, 11, 01. `ground_vertices` emits four samples per quad in low/high U then V order.
+Each sample holds sky, rain, packed RGB tint steps and block half-levels.
 Only points on exposed spans are initialized and sampled. Both adapters derive these values on demand.
 
 ### Publication

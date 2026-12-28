@@ -2,6 +2,7 @@ import { parseGlbContainer } from '@ashfox/engine-core/exports/atlas';
 import { createHash } from 'node:crypto';
 import type {
   RegionalHeader,
+  RegionalVoxelDirectory,
   RegionalPlacement,
   RegionalTileRecord,
 } from '../../../../library/sdk/spec/regionalIndex';
@@ -51,18 +52,44 @@ function verified(path: string, run: (abi: VoxelRecordAbi) => void) {
   }
 }
 
+export function voxelInputOf(
+  directory: RegionalVoxelDirectory,
+  read: (path: string) => Uint8Array,
+) {
+  const data = directory.packs.flatMap(({ file, ranges }) => {
+    const bytes = read(file.path);
+    return ranges.map(({ offset, length, sha256 }) => {
+      const part = bytes.subarray(offset, offset + length);
+      if (
+        part.length !== length ||
+        'sha256:' + createHash('sha256').update(part).digest('hex') !== sha256
+      )
+        throw new BuildFailure(
+          'quality.gate',
+          `World gate: ${file.path} has a broken brick range`,
+          3,
+        );
+      return new DataView(part.buffer, part.byteOffset, part.byteLength);
+    });
+  });
+  return { directory, data };
+}
 export function voxelGate(header: RegionalHeader, read: (path: string) => Uint8Array) {
   const origins = new Map<string, number>();
   const ids = new Set<bigint>();
   for (const model of header.archetypes) {
-    const file = model.files.find((f) => f.role === 'bricks.bin');
-    if (!file) continue;
-    verified(file.path, (abi) => {
+    const directory = model.voxels;
+    if (!directory) continue;
+    verified(model.id, (abi) => {
       const {
         directory: d,
         trim,
         finish,
-      } = readVoxelRecords(abi, read(file.path), header.arrays.archetype?.layers.length ?? 0);
+      } = readVoxelRecords(
+        abi,
+        voxelInputOf(directory, read),
+        header.arrays.archetype?.layers.length ?? 0,
+      );
       check(
         d.anchors &&
           d.anchors.length === model.interior?.props.length &&
@@ -88,13 +115,17 @@ export function voxelGate(header: RegionalHeader, read: (path: string) => Uint8A
       finish();
     });
   }
-  return (tile: RegionalTileRecord, bytes: Uint8Array, placements: readonly RegionalPlacement[]) =>
+  return (
+    tile: RegionalTileRecord,
+    input: ReturnType<typeof voxelInputOf>,
+    placements: readonly RegionalPlacement[],
+  ) =>
     verified(tile.pack.path, (abi) => {
       const {
         directory: d,
         slice,
         finish,
-      } = readVoxelRecords(abi, bytes, header.arrays.terrain.layers.length, {
+      } = readVoxelRecords(abi, input, header.arrays.terrain.layers.length, {
         x: tile.x,
         z: tile.z,
         side: header.tileBlocks,

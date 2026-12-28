@@ -49,6 +49,85 @@ pub struct RegionalRange {
     pub sha256: String,
 }
 
+/// An authenticated group of independently addressable records.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegionalBrickPack {
+    /// Its file within this generation.
+    pub file: RegionalFileRef,
+    /// Dense in file order, indexed across packs.
+    pub ranges: Vec<RegionalRange>,
+}
+/// Address and slice ordinals for one occupied brick.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegionalBrick {
+    /// Local brick coordinates.
+    pub at: [i32; 3],
+    /// Every cell is a full cube.
+    pub solid: bool,
+    /// Palette slice.
+    pub palette: usize,
+    /// State slice.
+    pub grid: usize,
+    /// Baked boundary values.
+    pub light: usize,
+}
+/// Index-owned records. The streaming catalogue interprets the material tables.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct RegionalVoxelDirectory {
+    /// Payloads in slice order.
+    pub packs: Vec<RegionalBrickPack>,
+    /// Sparse occupied addresses.
+    pub bricks: Vec<RegionalBrick>,
+    /// Shared palette and placement metadata.
+    #[serde(flatten)]
+    pub tables: serde_json::Value,
+}
+impl RegionalVoxelDirectory {
+    fn check(&self) -> Result<(), RegionalError> {
+        let valid = |s: &str| {
+            s.strip_prefix("sha256:").is_some_and(|v| {
+                v.len() == 64
+                    && v.bytes()
+                        .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            })
+        };
+        let mut count = 0;
+        for pack in &self.packs {
+            check_path(&pack.file.path)?;
+            if !valid(&pack.file.sha256)
+                || pack.file.bytes > 2 * 1024 * 1024
+                || pack.ranges.is_empty()
+            {
+                return fail("invalid brick pack");
+            }
+            let mut end = 0;
+            for r in &pack.ranges {
+                if !valid(&r.sha256)
+                    || r.offset != end
+                    || r.length == 0
+                    || r.length > pack.file.bytes.saturating_sub(end)
+                {
+                    return fail("invalid brick range");
+                }
+                end += r.length;
+                count += 1;
+            }
+            if end != pack.file.bytes {
+                return fail("unclaimed brick bytes");
+            }
+        }
+        let mut seen = HashSet::new();
+        for row in &self.bricks {
+            if !seen.insert(row.at) || row.palette.max(row.grid).max(row.light) >= count {
+                return fail("invalid brick address");
+            }
+        }
+        Ok(())
+    }
+}
+
 /// A file of an archetype and what it is for.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct RegionalArchetypeFile {
@@ -870,6 +949,8 @@ pub struct RegionalEmitter {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RegionalArchetype {
+    /// Signed brick addresses and independently verified ranges.
+    pub voxels: Option<RegionalVoxelDirectory>,
     /// Authored effects consumed by the ambient runtime.
     #[serde(default)]
     pub emitters: Vec<RegionalEmitter>,
@@ -1105,6 +1186,8 @@ impl RegionalClosing {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RegionalTileRecord {
+    /// Signed brick addresses and independently verified ranges.
+    pub voxels: Option<RegionalVoxelDirectory>,
     /// 0 is the finest.
     pub level: u32,
     /// Tile along X at its level.
@@ -1200,6 +1283,9 @@ fn read_header(line: &str) -> Result<RegionalHeader, RegionalError> {
         return fail("a flight names no archetype");
     }
     for kind in &header.archetypes {
+        if let Some(d) = &kind.voxels {
+            d.check()?;
+        }
         kind.check_rooms_and_targets(&header.archetypes)?;
         if let Some(batch) = &kind.batch {
             batch.check(&header.prop_pages)?;
@@ -1233,6 +1319,12 @@ fn check_tile(tile: &RegionalTileRecord) -> Result<(), RegionalError> {
         return fail("invalid way edge error");
     }
     check_path(&tile.pack.path)?;
+    if let Some(d) = &tile.voxels {
+        d.check()?;
+    }
+    if tile.pack.bytes > 2 * 1024 * 1024 {
+        return fail("oversized regional pack");
+    }
     for (name, range) in &tile.sections {
         let end = range.offset.checked_add(range.length);
         if range.length == 0 || end.is_none_or(|end| end > tile.pack.bytes) {

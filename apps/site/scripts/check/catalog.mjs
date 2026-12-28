@@ -11,9 +11,8 @@ const { WORLD_PART_MAX_BYTES } = require('../../../../packages/library/sdk/spec/
 const {
   joinRegionalFile,
   readRegionalIndex,
-  REGIONAL_INDEX_FILE,
+  regionalIndexFile,
   regionalGenerationFiles,
-  regionalHeaderFiles,
   regionalPartPaths,
 } = require('../../../../packages/library/sdk/spec/regionalIndex.ts');
 const { captions } = landingCatalog;
@@ -72,7 +71,7 @@ const checkWorld = async (entry, outputRoot, failures) => {
 const checkGeneration = async (entry, worldDir, sizes, failures) => {
   const pointer = JSON.parse(await readFile(path.join(worldDir, 'current.json'), 'utf8'));
   const under = `generations/${pointer.generation}/`;
-  const indexFile = { path: REGIONAL_INDEX_FILE, parts: pointer.indexParts };
+  const indexFile = regionalIndexFile(pointer);
   const paths = regionalPartPaths(indexFile);
   if (paths.some((file) => !sizes.has(under + file))) {
     failures.push(`Missing world index: ${entry.id}`);
@@ -83,7 +82,8 @@ const checkGeneration = async (entry, worldDir, sizes, failures) => {
   );
   const joined = Buffer.from(joinRegionalFile(indexFile, (_, part) => pieces[part]));
   const index = readRegionalIndex(joined.toString('utf8'));
-  const named = regionalGenerationFiles(index, pointer.indexParts).map((file) => under + file);
+  const refs = regionalGenerationFiles(index, pointer);
+  const named = refs.flatMap(regionalPartPaths).map((file) => under + file);
   const expected = new Set(['current.json', ...named]);
   for (const file of expected) {
     if (!sizes.has(file)) failures.push(`Missing world file of ${entry.id}: ${file}`);
@@ -91,8 +91,8 @@ const checkGeneration = async (entry, worldDir, sizes, failures) => {
   for (const file of sizes.keys()) {
     if (!expected.has(file)) failures.push(`Unlisted world file of ${entry.id}: ${file}`);
   }
-  const packs = Array.from(index.tiles.values(), ({ pack }) => pack);
-  for (const ref of [...regionalHeaderFiles(index.header), ...packs]) {
+  for (const ref of refs) {
+    if (!('bytes' in ref)) continue;
     const bytes = regionalPartPaths(ref).reduce((sum, file) => sum + sizes.get(under + file), 0);
     // A missing file is told above and adds no size here.
     if (!Number.isNaN(bytes) && bytes !== ref.bytes) {

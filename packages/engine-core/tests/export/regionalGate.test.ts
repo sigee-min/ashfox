@@ -96,22 +96,8 @@ const limits = async (published: string, root: string): Promise<void> => {
       return Buffer.from(JSON.stringify(held.concat(Array.from({ length: count }, cube))));
     };
   const rows: readonly (readonly [RegExp, string, string, Edit])[] = [
-    [/invalid bricks/, tile, 'bricks', (bytes) => bytes.subarray(0, -1)],
     [
-      /bricks.bin has invalid bricks/,
-      fileOf('kit.hall', 'bricks.bin'),
-      '',
-      (bytes) => {
-        // A valid, strictly increasing table on its own, different from the next brick.
-        const start = 4 + bytes.readUInt32LE();
-        const d: spec.RegionalVoxelDirectory = JSON.parse(bytes.toString('utf8', 4, start));
-        const first = d.lengths.slice(0, d.bricks[0]!.palette).reduce((a, b) => a + b, start + 1);
-        bytes.writeFloatLE(bytes.readFloatLE(first) / 2, first);
-        return bytes;
-      },
-    ],
-    [
-      /bricks.bin has invalid bricks/,
+      /kit.hall has invalid bricks/,
       fileOf('kit.hall', 'exterior.glb'),
       '',
       inGlb((g) => (g.meshes[0].extras.ashfoxTrim = named(pack).sha256.slice(7))),
@@ -182,6 +168,27 @@ const limits = async (published: string, root: string): Promise<void> => {
   };
   const nameOf = (directory: string) =>
     named(readFileSync(join(directory, spec.REGIONAL_INDEX_FILE))).sha256.slice('sha256:'.length);
+  const brick = tiles.get(spec.regionalTileKey(0, 0, 0))!.voxels!.packs[0]!;
+  const range = brick.ranges[0]!;
+  const index = join(published, spec.REGIONAL_INDEX_FILE);
+  for (const invalid of [
+    { ...range, offset: 1 },
+    { ...range, sha256: named(pack).sha256 },
+  ]) {
+    const altered = read.replace(
+      JSON.stringify(brick),
+      JSON.stringify({ ...brick, ranges: [invalid, ...brick.ranges.slice(1)] }),
+    );
+    writeFileSync(index, altered);
+    try {
+      await assert.rejects(
+        verifyGeneration(published, { generation: nameOf(published) }),
+        /brick range/,
+      );
+    } finally {
+      writeFileSync(index, read);
+    }
+  }
   const edge = changed(placed, 'placements', cubes(13));
   await verifyGeneration(edge, { generation: nameOf(edge) });
   for (const [message, path, section, edit] of rows) {
@@ -229,11 +236,7 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
     ground.fill(floorTick, start, start + side);
   }
   const leaf = delivery.runRegionalJob({ kind: 'leaf', input }, { ...context, floorTick });
-  const data = Buffer.from(leaf.sidecars.find((s) => s.role === 'bricks')!.bytes);
-  const cut: spec.RegionalVoxelDirectory = JSON.parse(
-    data.toString('utf8', 4, 4 + data.readUInt32LE()),
-  );
-  assert.deepEqual(cut.bricks, []);
+  assert.deepEqual(leaf.voxels!.directory.bricks, []);
   // The same grass covers half-steps down to a cliff. Only the cliff exposes subsoil.
   for (let i = 0; i < ground.length; i++) {
     const x = (i % (side + 2 * pad)) - pad;
@@ -249,7 +252,8 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
     { kind: 'leaf', input },
     { ...context, ground: { ...context.ground, soilDepthTicks: 1 } },
   );
-  for (const role of ['bricks', 'ray']) {
+  assert.notDeepEqual(slope.voxels, soil.voxels);
+  for (const role of ['ray']) {
     const bytes = (tile: typeof slope) => tile.sidecars.find((s) => s.role === role)!.bytes;
     assert.ok(!Buffer.from(bytes(slope)).equals(bytes(soil)), role);
   }
@@ -334,13 +338,10 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
     }
   }
   // A deep floor also puts the border walls beyond one integer UV span.
-  const { glb } = delivery.runRegionalJob(ring.jobOf(9, 1, 1), {
-    ...context,
-    floorTick: -912,
-  });
+  const { glb } = delivery.runRegionalJob(ring.jobOf(9, 1, 1), { ...context, floorTick: -912 });
   const header = { archetypes: [] } as unknown as spec.RegionalHeader;
   const tile = { pack: { path: 'wide' }, sections: { mesh: { offset: 0, length: glb.length } } };
-  createWorldGate(header, () => glb)(tile as unknown as spec.RegionalTileRecord, glb, false);
+  createWorldGate(header, () => glb)(tile as unknown as spec.RegionalTileRecord, glb, undefined);
   const closed = checkRegionalGround({ mesh: glb, side, cell });
   assert.ok('floor' in closed, JSON.stringify(closed));
   const { doc, bin } = parseGlb(glb);
