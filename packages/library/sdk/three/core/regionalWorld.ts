@@ -572,13 +572,15 @@ class RegionalWorld {
           this.life.signal,
           this.hiddenProps,
           (name, indices) => this.textures.layers(name, indices, this.life.signal),
-          (mesh) => {
+          (mesh, bind) => {
             bindWorldRootPom(
               mesh,
               root,
               { quality: this.quality, sunElevation: this.sunElevation },
               [mesh],
             );
+            // Atmosphere variants must capture the page vertex inputs in their base hook.
+            bind();
             this.atmosphere?.prepareRoot(mesh, [mesh]);
           },
           () =>

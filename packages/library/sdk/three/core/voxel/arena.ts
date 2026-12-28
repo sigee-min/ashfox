@@ -27,7 +27,7 @@ interface VoxelMount {
   current(): boolean;
   material(terrain: boolean, pane: boolean): THREE.Material;
   layers(name: 'terrain' | 'archetype', indices: readonly number[]): Promise<void>;
-  prepare(mesh: THREE.Mesh): void;
+  prepare(mesh: THREE.Mesh, bind: () => void): void;
   rootFor(at: VoxelPoint): THREE.Object3D;
   anchor(placement: bigint, prop: number): (shown: boolean) => void;
 }
@@ -233,15 +233,16 @@ class VoxelSlot {
       mesh.scale.setScalar(mount.meters);
       mesh.castShadow = !pane;
       mesh.receiveShadow = true;
-      mount.prepare(mesh);
-      bindVoxelProgram(
-        mesh,
-        this.tables,
-        pane,
-        draw.terrain,
-        layout.mask,
-        draw.at,
-        mount.sources.get(frame.id),
+      mount.prepare(mesh, () =>
+        bindVoxelProgram(
+          mesh,
+          this.tables,
+          pane,
+          draw.terrain,
+          layout.mask,
+          draw.at,
+          mount.sources.get(frame.id),
+        ),
       );
       this.meshes.push(mesh);
     }

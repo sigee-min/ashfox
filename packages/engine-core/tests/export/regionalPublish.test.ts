@@ -11,13 +11,16 @@ import { deliveryWorld, NEAR, poolOf } from '../support/regionaldelivery';
 
 /** A publication of a regional world is atomic, and the same input gives the same bytes (#3720). */
 const unread = encodeGlbContainer({}, new Uint8Array(0)).subarray(1);
-const lose = (start: string) => (o: spec.RegionalOutput) =>
-  o.kind === 'index' && Buffer.from(o.bytes).toString().startsWith(start) ? [] : [o];
+const loseChild = (o: spec.RegionalOutput) => {
+  if (o.kind !== 'index') return [o];
+  const { level, x, z } = JSON.parse(Buffer.from(o.bytes).toString());
+  return level === 0 && x === 0 && z === 0 ? [] : [o];
+};
 const truncate = (o: spec.RegionalOutput) =>
   o.kind === 'file' && o.path === 'tiles/0_0_0.pack' ? [{ ...o, bytes: o.bytes.subarray(1) }] : [o];
 type Fault = Partial<{ change: typeof truncate; diesAfter: number; cancelAfter: number }>;
 const CASES: readonly (readonly [string, RegExp, Fault])[] = [
-  ['a missing child', /0\/0\/0 is missing/, { change: lose('{"level":0,"x":0,"z":0') }],
+  ['a missing child', /0\/0\/0 is missing/, { change: loseChild }],
   ['a truncated file', /bytes/, { change: truncate }],
   ['a killed worker', /worker died/, { diesAfter: 3 }],
   ['a cancel', /abort/i, { cancelAfter: 8 }],
