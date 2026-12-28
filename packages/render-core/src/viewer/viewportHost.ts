@@ -198,6 +198,9 @@ interface SavedRendererState {
   readonly scissor: THREE.Vector4;
   readonly scissorTest: boolean;
   readonly renderTarget: THREE.WebGLRenderTarget | null;
+  readonly activeFace: number;
+  readonly activeMip: number;
+  readonly shadowType: THREE.ShadowMapType;
   readonly clearColor: THREE.Color;
   readonly clearAlpha: number;
   readonly toneMapping: THREE.ToneMapping;
@@ -216,6 +219,9 @@ const saveRendererState = (r: THREE.WebGLRenderer): SavedRendererState => ({
   scissor: r.getScissor(new THREE.Vector4()),
   scissorTest: r.getScissorTest(),
   renderTarget: r.getRenderTarget(),
+  activeFace: r.getActiveCubeFace(),
+  activeMip: r.getActiveMipmapLevel(),
+  shadowType: r.shadowMap.type,
   clearColor: r.getClearColor(new THREE.Color()),
   clearAlpha: r.getClearAlpha(),
   toneMapping: r.toneMapping,
@@ -228,20 +234,28 @@ const saveRendererState = (r: THREE.WebGLRenderer): SavedRendererState => ({
 });
 
 const restoreRendererState = (r: THREE.WebGLRenderer, s: SavedRendererState): void => {
-  r.setRenderTarget(s.renderTarget);
   if (r.getPixelRatio() !== s.pixelRatio) r.setPixelRatio(s.pixelRatio);
   if (!r.getSize(new THREE.Vector2()).equals(s.size)) r.setSize(s.size.x, s.size.y, false);
-  r.setViewport(s.viewport);
-  r.setScissor(s.scissor);
-  r.setScissorTest(s.scissorTest);
-  r.setClearColor(s.clearColor, s.clearAlpha);
-  r.toneMapping = s.toneMapping;
-  r.toneMappingExposure = s.toneMappingExposure;
-  r.shadowMap.enabled = s.shadowEnabled;
-  r.shadowMap.autoUpdate = s.shadowAutoUpdate;
-  r.shadowMap.needsUpdate = s.shadowNeedsUpdate;
-  r.localClippingEnabled = s.localClippingEnabled;
-  r.outputColorSpace = s.outputColorSpace;
+  // Present to the canvas before rebinding the caller's surface, even after a failed capture.
+  try {
+    leased?.redrawRestored();
+  } finally {
+    if (!unavailable(r)) {
+      r.setViewport(s.viewport);
+      r.setScissor(s.scissor);
+      r.setScissorTest(s.scissorTest);
+      r.setClearColor(s.clearColor, s.clearAlpha);
+      r.toneMapping = s.toneMapping;
+      r.toneMappingExposure = s.toneMappingExposure;
+      r.shadowMap.type = s.shadowType;
+      r.shadowMap.enabled = s.shadowEnabled;
+      r.shadowMap.autoUpdate = s.shadowAutoUpdate;
+      r.shadowMap.needsUpdate = s.shadowNeedsUpdate;
+      r.localClippingEnabled = s.localClippingEnabled;
+      r.outputColorSpace = s.outputColorSpace;
+      r.setRenderTarget(s.renderTarget, s.activeFace, s.activeMip);
+    }
+  }
 };
 
 // Keep the renderer alive across asynchronous preparation without blocking interactive frames.
@@ -275,10 +289,7 @@ export const runWithSharedRenderer = <T>(
       try {
         return fn(r);
       } finally {
-        if (!unavailable(r)) {
-          restoreRendererState(r, saved);
-          leased?.redrawRestored();
-        }
+        if (!unavailable(r)) restoreRendererState(r, saved);
       }
     }, options?.createRenderer);
   const next = borrowChain.then(run, run);
@@ -508,6 +519,11 @@ class ViewportHost {
   redrawRestored(): void {
     // A thumbnail can overwrite the canvas while the replacement asset is still loading.
     if (!this.canDrawNow()) return this.requestFrame();
+    const r = this.renderer;
+    configureStudioRenderer(r);
+    r.setRenderTarget(null);
+    r.setScissorTest(false);
+    r.setViewport(0, 0, this.width, this.height);
     this.draw(0, this.dpr, pending.has(this));
     syncScheduler();
   }
