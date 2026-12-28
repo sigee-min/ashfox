@@ -268,10 +268,7 @@ export interface GltfMaterial {
       offset: readonly number[];
     }[];
     ashfoxBlendMode?: 'additive' | 'blend';
-    readonly ashfoxEmissionOnly?: {
-      readonly gain: number;
-      readonly bounds: readonly [number, number, number, number];
-    };
+    readonly ashfoxEmissionOnly?: { readonly gain: number };
     readonly ashfoxWater?: { readonly bodyIndex?: number; readonly flowSpeed?: number };
   } & Readonly<Record<string, unknown>>;
 }

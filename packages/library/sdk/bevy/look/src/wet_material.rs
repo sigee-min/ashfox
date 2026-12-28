@@ -170,9 +170,7 @@ pub struct AshfoxLayerParams {
     pub room_end: u32,
     /// Per-layer surface response.
     pub surfaces: crate::layers::SurfaceTable,
-    /// Min and max UV of the non-reflecting region of an emissive atlas.
-    pub emission_bounds: bevy::math::Vec4,
-    /// Linear gain of this region. Zero for ordinary materials.
+    /// Linear emission-only gain. Zero for ordinary materials.
     pub emission_gain: f32,
     /// Wind amplitude, frequency, backlight power and transmission multiplier.
     pub flora: bevy::math::Vec4,
@@ -269,7 +267,6 @@ struct AshfoxLayerParams {
     glow_gain: f32,
     room_end: u32,
     surfaces: array<vec4<f32>, 765>,
-    emission_bounds: vec4<f32>,
     emission_gain: f32,
     flora: vec4<f32>,
 }
@@ -292,11 +289,6 @@ fn record_at(i: u32) -> vec4<f32> {
     return textureLoad(room_records, vec2<u32>(i % 256u, i / 256u), 0);
 }
 
-fn emission_only(uv: vec2<f32>) -> bool {
-    let bounds = layers.emission_bounds;
-    return layers.emission_gain > 0.0 && all(uv >= bounds.xy) && all(uv <= bounds.zw);
-}
-
 fn fixture_state(tag: u32, emitter: f32) -> f32 {
     if tag < layers.room_end || tag == 0u || (tag >> 31u) != 0u || emitter <= 0.5 { return 0.0; }
     let slot = u32(round(emitter)) - 1u;
@@ -315,14 +307,12 @@ import bevy_pbr::render::pbr_bindings::material;
 {LAYERS}
 // COLOR_0.a names the layer and is no opacity.
 fn cut(in: VertexOutput) {
-    @if(VERTEX_UVS_A) {
-        if layers.emission_gain > 0.0 {
-            @if(VERTEX_UVS_B) {
-                if emission_only(in.uv) && fixture_state(get_tag(in.instance_index), in.uv_b.x) < 0.0 { discard; }
-            }
-            prepass_sample_color_and_alpha_discard(in);
-            return;
+    if layers.emission_gain > 0.0 {
+        @if(VERTEX_UVS_B) {
+            if fixture_state(get_tag(in.instance_index), in.uv_b.x) < 0.0 { discard; }
         }
+        prepass_sample_color_and_alpha_discard(in);
+        return;
     }
     @if(MAY_DISCARD && VERTEX_UVS_A && VERTEX_COLORS) {
         let layer = u32(in.color.a * 255.0 + 0.5);
@@ -475,9 +465,7 @@ fn fragment(
     @if(VERTEX_UVS_B && !ASHFOX_INSTANCE_FACTORS) {
         let state = fixture_state(tag, in.uv_b.x);
         if state < 0.0 {
-            @if(VERTEX_UVS_A) {
-                if emission_only(in.uv) { discard; }
-            }
+            if layers.emission_gain > 0.0 { discard; }
             pbr_input.material.emissive = vec4(0.0);
         } else if state > 0.0 && layers.uv_scale > 0.0 {
             pbr_input.material.emissive = vec4(pbr_input.material.base_color.rgb,1.0);
@@ -488,13 +476,11 @@ fn fragment(
         pbr_input.material.alpha_cutoff,
         pbr_input.material.base_color,
     );
-    @if(VERTEX_UVS_A) {
-        if emission_only(in.uv) {
-            var result: FragmentOutput;
-            let emitted = pbr_input.material.emissive.rgb * layers.emission_gain * view.exposure;
-            result.color = main_pass_post_lighting_processing(pbr_input, vec4(emitted, pbr_input.material.base_color.a));
-            return result;
-        }
+    if layers.emission_gain > 0.0 {
+        var result: FragmentOutput;
+        let emitted = pbr_input.material.emissive.rgb * layers.emission_gain * view.exposure;
+        result.color = main_pass_post_lighting_processing(pbr_input, vec4(emitted, pbr_input.material.base_color.a));
+        return result;
     }
     let geom_n = normalize(in.world_normal);
     let wet_res = ashfox_eval_wet_surface(

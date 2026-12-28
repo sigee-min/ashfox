@@ -369,21 +369,15 @@ function subset(part: RegionalArchetypePart, indices: number[]) {
   return { geometry, cuts };
 }
 
-// A switched flame must disappear from the native depth and shadow draws too.
-// Group within each rigid part so the ordinary ember bed retains its own pose.
+// Each flame in a rigid part can switch off independently, including in depth passes.
 function emissionParts(part: RegionalArchetypePart): RegionalArchetypePart[] {
   const only = part.material.userData.ashfoxEmissionOnly;
   const emitter = part.geometry.getAttribute('ashfoxEmitter');
   if (!only || !emitter) return [part];
-  const [u, v, right, bottom] = only.bounds;
-  const uv = part.geometry.getAttribute('uv');
   const index = part.geometry.index!;
   const groups = new Map<number, number[]>();
   for (let i = 0; i < index.count; i += 3) {
-    const at = index.getX(i),
-      x = uv.getX(at),
-      y = uv.getY(at);
-    const slot = x >= u && x <= right && y >= v && y <= bottom ? emitter.getX(at) : 0;
+    const slot = emitter.getX(index.getX(i));
     let group = groups.get(slot);
     if (!group) groups.set(slot, (group = []));
     group.push(i, i + 1, i + 2);
