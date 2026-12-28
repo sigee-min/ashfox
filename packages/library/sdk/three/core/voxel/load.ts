@@ -148,30 +148,43 @@ function stageVoxelCover(
   operations: VoxelOperations,
 ) {
   let pending: AbortController | undefined;
-  let ticket = 0;
   let loading: Promise<void> | undefined,
-    requested = active.signature;
+    requested = active;
   const gl = renderer.getContext() as WebGL2RenderingContext;
   let fence: WebGLSync | null = null;
-  signal.addEventListener(
-    'abort',
+  const available = () => current() && !gl.isContextLost();
+  signal.addEventListener('abort', () => gl.deleteSync(fence), { once: true });
+  // Lose only GPU ownership. The committed runtime still owns queries and the edit cut.
+  renderer.domElement.addEventListener(
+    'webglcontextlost',
     () => {
-      if (fence) gl.deleteSync(fence);
+      fence = null;
+      pending?.abort();
+      linked.arena.dispose();
     },
-    { once: true },
+    { signal },
+  );
+  renderer.domElement.addEventListener(
+    'webglcontextrestored',
+    () => {
+      // Let any aborted reader release its residency before opening the replacement.
+      void Promise.resolve(loading)
+        .then(advance)
+        .catch((error) => globalThis.reportError?.(error));
+    },
+    { signal },
   );
   const stage = (keys: Set<string>) => {
     const cover = select(keys);
-    if (requested !== cover.signature) {
-      requested = cover.signature;
-      ticket++;
+    if (requested.signature !== cover.signature) {
+      requested = cover;
       pending?.abort();
     }
-    if (loading) return loading;
-    if (active.signature === cover.signature) return;
-    return start(cover);
+    return advance();
   };
-  function start(cover: VoxelCover) {
+  function advance() {
+    if (loading || !available() || settled()) return loading;
+    const cover = requested;
     if (fence) {
       const state = gl.clientWaitSync(fence, 0, 0);
       if (state === gl.TIMEOUT_EXPIRED)
@@ -180,19 +193,15 @@ function stageVoxelCover(
       gl.deleteSync(fence);
       fence = null;
     }
-    const id = ticket,
-      rev = linked.runtime.revision;
+    const rev = linked.runtime.revision;
+    pending = new AbortController();
+    const scope = AbortSignal.any([signal, pending.signal]);
     let published = false;
     const valid = () =>
-      current() && (published || (ticket === id && linked.runtime.revision === rev));
-    pending = new AbortController();
-    loading = open(cover, valid, AbortSignal.any([signal, pending.signal]), linked.runtime)
+      available() && (published || (!scope.aborted && linked.runtime.revision === rev));
+    loading = open(cover, valid, scope, linked.runtime)
       .then((next) => {
-        if (!valid()) {
-          next.runtime.dispose();
-          return;
-        }
-        fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        fence = valid() ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
         if (!fence) {
           next.runtime.dispose();
           return;
@@ -214,10 +223,11 @@ function stageVoxelCover(
       });
     return loading;
   }
+  const settled = () => active.signature === requested.signature && linked.arena.current();
   return {
     stage,
     has: (key: string) => active.keys.has(key),
-    settled: () => active.signature === requested,
+    settled,
   };
 }
 

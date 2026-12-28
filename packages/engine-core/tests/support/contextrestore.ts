@@ -37,7 +37,7 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
       const S = 32;
       const patch = (px: Uint8Array, [x0, y0]: number[]) => { let a = 0; for (let y = y0! - 1; y <= y0! + 1; y++) for (let x = x0! - 1; x <= x0! + 1; x++) { const i = (y * S + x) * 4; a += px[i]! + px[i + 1]! + px[i + 2]!; } return a / 27; };
       const tex = (rgba: number[]) => { const t = new THREE.DataTexture(new Uint8Array(rgba), 2, 2, THREE.RGBAFormat); return ((t.colorSpace = THREE.SRGBColorSpace), (t.needsUpdate = true), t); };
-      const ev = (el: EventTarget, t: string) => new Promise<void>((res) => el.addEventListener(t, (e) => { if (t === 'webglcontextlost') e.preventDefault(); res(); }, { once: true }));
+      const ev = (el: EventTarget, t: string) => new Promise<void>((res) => el.addEventListener(t, (e) => { if (t === 'webglcontextlost') e.preventDefault(); res(); }, { once: true, capture: t === 'webglcontextrestored' }));
       const r = new THREE.WebGLRenderer({ alpha: false, antialias: false, preserveDrawingBuffer: true }), gl = r.getContext() as WebGL2RenderingContext;
       r.setSize(S, S, false); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
       const snap = () => ({ t: r.info.memory.textures, g: r.info.memory.geometries, p: r.info.programs?.length ?? 0 }), base = snap(), delFns = ['deleteFramebuffer', 'deleteTexture', 'deleteBuffer', 'deleteVertexArray'] as const;
@@ -54,10 +54,15 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
         const lamp = new THREE.Vector3(...w.getActiveNightLights().map((l: any) => l.position).sort((a: number[], b: number[]) => b[1]! - a[1]!)[0]);
         c.position.set(lamp.x, lamp.y + 4, lamp.z + 5); c.lookAt(lamp.x, lamp.y - 2, lamp.z); c.updateMatrixWorld(true);
         await w.streamAround(c);
+        const x = Math.floor(lamp.x) + 12, z = Math.floor(lamp.z), y = Math.ceil(w.heightAt(x + 0.5, z + 0.5));
+        const edit = (action: string) => w.applyEdits(w.revision, [{ action, cell: [x, y, z], material: 'terrain.GrassTopSurface' }]);
+        if (rest) ok('revision' in edit('place'), 'place before loss');
+        const saved = String(w.save()), revision = w.revision.revision;
         // Every restore compiles each program anew, so of the world only its ground is drawn.
         const hidden: any[] = [];
-        w.root.traverse((o: any) => { if (o.isMesh && !o.name.startsWith('ashfox') && o.material.name !== 'world_voxel_terrain_pbr') { o.visible = false; hidden.push(o); } });
+        const isolate = () => w.root.traverse((o: any) => { if (o.parent !== props && o.isMesh && !o.name.startsWith('ashfox') && o.material.name !== 'world_voxel_terrain_pbr') { o.visible = false; hidden.push(o); } });
         const props = new THREE.Group(), tP = tex([220,180,140,255,235,200,160,255,210,170,130,255,225,190,150,255]), tL = tex([40,160,50,255,40,160,50,255,40,160,50,255,40,160,50,255]);
+        isolate();
         const add = (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, cs = false, rs = false, rx = 0) => { const o = new THREE.Mesh(g, m); o.position.set(lamp.x + x, lamp.y + y, lamp.z + z); o.rotation.x = rx; o.castShadow = cs; o.receiveShadow = rs; props.add(o); };
         add(new THREE.PlaneGeometry(6, 6), new THREE.MeshStandardMaterial({ color: 0xffffff, map: tP, roughness: 0.9 }), 0, -2.5, 0, false, true, -Math.PI / 2);
         add(new THREE.BoxGeometry(0.8, 0.3, 2), new THREE.MeshStandardMaterial({ color: 0x222222 }), 0.9, -1.2, 0, true);
@@ -87,7 +92,19 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
           const lost = ev(r.domElement, 'webglcontextlost'), restored = ev(r.domElement, 'webglcontextrestored'), ext = gl.getExtension('WEBGL_lose_context')!;
           // The last loss falls between the still update and its draw.
           if (cyc === 3) w.updateStill(c, 1);
-          if (detach) w.atmosphere?.setEnabled(false); ext.loseContext(); await lost; await wait(10); ext.restoreContext(); await restored; await wait(10); if (detach) w.atmosphere?.setEnabled(true);
+          if (detach) w.atmosphere?.setEnabled(false); ext.loseContext(); await lost;
+          if (rest) eq(edit('break').failure, 'unavailable', 'edit during loss');
+          await wait(10); ext.restoreContext(); await restored;
+          if (rest) {
+            eq(edit('break').failure, 'unavailable', 'edit during recovery');
+            for (let i = 0; w.stats().loading && i < 120; i++) await new Promise(requestAnimationFrame);
+            eq(String(w.save()), saved, 'committed edit');
+            eq(w.revision.revision, revision, 'unchanged revision');
+            eq(w.heightAt(x + 0.5, z + 0.5), y + 1, 'edited height');
+            const hit = w.spatial.query({ origin: [x + 0.5, y + 3, z + 0.5], probe: { kind: 'point' }, path: { kind: 'ground', travel: 6 }, layers: ['terrain'], limit: 1 });
+            eq(hit.hits[0]?.point[1], y + 1, 'edited collision');
+          }
+          await wait(10); hidden.length = 0; isolate(); if (detach) w.atmosphere?.setEnabled(true);
           while (gl.getError() !== 0) {} let drawErrs = 0, tdErrs = 0, uploads = 0;
           const oDraw = gl.drawElements.bind(gl), oDel = delFns.map((k) => [k, (gl as any)[k].bind(gl)] as const);
           for (const [k, fn] of oDel) (gl as any)[k] = (...a: any[]) => { const out = fn(...a); if (gl.getError()) tdErrs++; return out; }; gl.drawElements = (...a: any[]) => { const out = oDraw(...a); if (gl.getError()) drawErrs++; return out; };
@@ -101,6 +118,7 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
           lap();
         }
         if (rest) {
+          ok('revision' in edit('break'), 'edit after restore');
           // A building of the shared texture arrays, water with its body index and a model placed by instance.
           const drawn = new Set<number>();
           [(o: any) => o.material.name === 'kiln_hall_opaque', (o: any) => o.material.name === 'world_water', (o: any) => o.isInstancedMesh && o.count > 0 && o.material.type === 'MeshStandardMaterial'].forEach((kind, i) => {
