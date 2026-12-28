@@ -76,7 +76,17 @@ function voxelWrite(
   }
 }
 
-function voxelLayout(quads: number) {
+function voxelLayout(capacity: number, draws: readonly VoxelDraw[]) {
+  // Every placement is known before the first page. Size both vertex inputs once
+  // for the largest live trim, keeping the actual mask upload local to each draw.
+  let triangles = 0,
+    mask = 0;
+  for (const { trim } of draws) {
+    if (!trim) continue;
+    triangles = Math.max(triangles, trim.source.triangles);
+    mask = Math.max(mask, trim.hidden.length / 4);
+  }
+  const quads = capacity + triangles;
   const indices = new Uint32Array(quads * 6);
   for (let q = 0; q < quads; q++) {
     const n = q * 4;
@@ -95,6 +105,7 @@ function voxelLayout(quads: number) {
   }))
     attributes[name] = new THREE.BufferAttribute(new Float32Array(quads * 4 * size), size);
   return {
+    mask,
     index: new THREE.BufferAttribute(indices, 1),
     attributes,
     lighting: new THREE.BufferAttribute(new Uint8Array(quads * 16), 4, true),
@@ -178,6 +189,9 @@ class VoxelSlot {
     if (draw.trim) {
       this.tables.voxelTrim = { value: draw.trim.source.points };
       this.tables.voxelHidden = { value: draw.trim.hidden };
+    } else if (layout.mask) {
+      // Plain pages end at voxelCount. Keep the unused trim sampler on a float texture.
+      this.tables.voxelTrim = this.tables.voxelLight;
     }
     const { frame } = draw;
     const { yaw } = frame;
@@ -194,7 +208,15 @@ class VoxelSlot {
       mesh.castShadow = !pane;
       mesh.receiveShadow = true;
       mount.prepare(mesh);
-      bindVoxelProgram(mesh, this.tables, pane, draw.terrain, draw.at, mount.sources.get(frame.id));
+      bindVoxelProgram(
+        mesh,
+        this.tables,
+        pane,
+        draw.terrain,
+        layout.mask,
+        draw.at,
+        mount.sources.get(frame.id),
+      );
       this.meshes.push(mesh);
     }
   }
@@ -300,9 +322,7 @@ class VoxelArena implements VoxelPageSink {
     // Buried pages have no exposed geometry or light samples. Their first
     // exposure reserves the same fixed banks as a newly resident surface.
     if (draw.terrain && !count && !bytes && !this.slots[tile]) return true;
-    this.layout ??= voxelLayout(
-      this.capacity + this.draws.reduce((n, d) => Math.max(n, d.trim?.source.triangles ?? 0), 0),
-    );
+    this.layout ??= voxelLayout(this.capacity, this.draws);
     const slot = (this.slots[tile] ??= new VoxelSlot(this.mount, draw, this.layout, this.capacity));
     if (!slot.spare.free(this.gl)) return false;
     const bank = slot.spare;
