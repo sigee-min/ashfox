@@ -9,20 +9,24 @@ model signal_charge {
     material = double;
     texture enamel {
       density = 2;
-      atlas = (128px, 128px);
+      atlas = (64px, 64px);
       background = steel;
       background_alpha = 255;
       palette {
-        steel = ramp(#303747, cool);
+        steel = ramp(#404757, cool);
         pin = ramp(#fbc449, warm);
         body = ramp(#21746f, cool);
-        hot = ramp(#fa512e, warm);
+        hot = ramp(#ff552e, warm);
       }
-      chart casing : finish.shaded_leather { fill = body; }
-      chart endcap : finish.shaded_leather { fill = steel; }
-      chart timer : finish.shaded_leather { fill = steel; }
-      chart beacon : finish.shaded_leather { fill = hot; }
-      chart fuse : finish.shaded_leather { fill = pin; }
+      chart foot : finish.shaded_leather { fill = steel; metallic = 0.56; roughness = 0.37; }
+      chart housing : finish.shaded_leather { fill = body; pattern border { paint = steel; width = 1px; edges = top; } }
+      chart receiver : finish.shaded_leather { fill = steel; metallic = 0.56; roughness = 0.37; }
+      chart hinge : finish.shaded_leather { fill = pin; face east { fill = steel; } }
+      chart post : finish.shaded_leather { fill = steel; metallic = 0.56; roughness = 0.37; }
+      chart handle : finish.shaded_leather { fill = pin; }
+      chart beacon : finish.gem_finish { fill = hot; pattern gradient { to = pin; axis = y; soft = 0.2; } }
+      chart catch : finish.shaded_leather { fill = pin; }
+      chart latch : finish.shaded_leather { fill = steel; metallic = 0.56; roughness = 0.37; }
     }
   }
 

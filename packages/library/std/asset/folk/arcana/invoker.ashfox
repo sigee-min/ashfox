@@ -2,10 +2,106 @@ ashfox 1
 model invoker {
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
-  import "std/model/anatomy/expedition" as kit;
+  import "std/core/material/finish" as finish;
   import "std/model/motion/humanoid/locomotion" as travel;
   import "std/model/motion/magic" as magic;
   import "std/model/motion/magic/support" as support;
+
+  surface Oracle : human.HumanBodySurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { k = #191923; w = #fff3d5; i = #512d6b;
+        void = #151e2c; coat = ramp(#663989, cool); canvas = ramp(#313351, cool);
+        hide = ramp(#512d6b, warm); gold = ramp(#f7bd57, warm); hair = ramp(#37254e, warm);
+        skin = ramp(#965246, warm); boot = ramp(#27223e, cool);
+      }
+      chart pelvis : finish.shaded_cloth { fill = canvas; }
+      chart belt : finish.shaded_leather { fill = hide; }
+      chart waist : finish.shaded_cloth { fill = gold; }
+      chart chest : finish.shaded_cloth { fill = coat; }
+      chart chest_detail : finish.shaded_cloth { fill = gold; }
+      chart shoulder : finish.shaded_cloth { fill = coat; }
+      chart neck : finish.skin_finish { fill = skin; }
+      chart head : finish.skin_finish {
+        fill = hair;
+        face north { fill = skin; }
+      }
+      chart jaw : finish.skin_finish { fill = skin; }
+      chart brow : finish.shaded_cloth { fill = coat; }
+      chart ear : finish.skin_finish { fill = skin; }
+      chart upper_arm : finish.shaded_cloth { fill = coat; }
+      chart forearm : finish.shaded_leather { fill = hide; }
+      chart hand : finish.skin_finish { fill = skin; }
+      chart thumb : finish.skin_finish { fill = skin; }
+      chart thigh : finish.shaded_cloth { fill = canvas; }
+      chart shin : finish.shaded_cloth { fill = canvas; }
+      chart boot_cuff : finish.shaded_leather { fill = hide; }
+      chart boot : finish.shaded_leather { fill = boot; }
+      chart sole : finish.shaded_leather { fill = boot; }
+    }
+  }
+
+  surface OracleGear {
+    material opaque { edge_wear = 0; }
+    texture trim {
+      density = 2; atlas = (128px, 128px); background = boot; background_alpha = 255;
+      palette {
+        coat = ramp(#663989, cool);
+        hide = ramp(#512d6b, warm);
+        gold = ramp(#f7bd57, warm);
+        hair = ramp(#37254e, cool);
+        boot = ramp(#27223e, cool);
+      }
+      chart diadem : finish.leather_finish { fill = gold; }
+      chart horn : finish.shaded_leather { fill = hide; }
+      chart spire : finish.leather_finish { fill = gold; }
+      chart crown : finish.shaded_leather { fill = hide; }
+      chart jewel : finish.leather_finish { fill = gold; }
+      chart collar : finish.shaded_leather { fill = hide; }
+      chart stole : finish.shaded_cloth { fill = coat; }
+      chart clasp : finish.metal_finish { fill = hair; }
+      chart cloak : finish.shaded_leather { fill = hide; }
+      chart hem : finish.leather_finish { fill = gold; }
+      chart tabard : finish.shaded_cloth { fill = coat; }
+      chart trim : finish.leather_finish { fill = gold; }
+    }
+  }
+
+  component OracleKit {
+    requires rig frame : rig.BipedRig;
+    requires surface skin : OracleGear;
+    bind bone head to frame.head;
+    bind bone chest to frame.chest;
+    bind bone pelvis to frame.pelvis;
+    geometry {
+      bone head {
+        bone head_gear {
+          cube diadem { at = (4u, 27u, -1.5u); size = (1u, 3u, 3u); mirror_x = diadem_pair; surface = skin.diadem; collision { mode = exclude; } }
+          cube horn { at = (5u, 28u, -1u); size = (2u, 2u, 2u); mirror_x = horn_pair; surface = skin.horn; collision { mode = exclude; } }
+          cube spire { at = (6u, 30u, -1u); size = (1u, 2u, 2u); mirror_x = spire_pair; surface = skin.spire; collision { mode = exclude; } }
+          cube crown { at = (-4.5u, 30.9u, -4.125u); size = (9u, 1u, 1u); surface = skin.crown; collision { mode = exclude; } }
+          cube jewel { at = (-0.5u, 29.75u, -4.125u); size = (1u, 1u, 1u); surface = skin.jewel; collision { mode = exclude; } }
+        }
+      }
+      bone chest {
+        bone chest_gear {
+          cube collar { at = (4u, 23u, -2.5u); size = (2u, 4u, 5u); mirror_x = collar_pair; surface = skin.collar; collision { mode = exclude; } }
+          cube stole { at = (2u, 14u, -3u); size = (1u, 10u, 1u); mirror_x = stole_pair; surface = skin.stole; collision { mode = exclude; } }
+          cube clasp { at = (-1.5u, 20.5u, -3.25u); size = (3u, 3u, 1u); surface = skin.clasp; collision { mode = exclude; } }
+          cube gem { at = (-0.5u, 21.5u, -4u); size = (1u, 1u, 1u); surface = skin.jewel; collision { mode = exclude; } }
+          cube cloak { at = (-4u, 13u, 2u); size = (8u, 10u, 1u); surface = skin.cloak; collision { mode = exclude; } }
+          cube hem { at = (-4u, 12u, 2u); size = (8u, 1u, 1u); surface = skin.hem; collision { mode = exclude; } }
+        }
+      }
+      bone pelvis {
+        bone pelvis_gear {
+          cube tabard { at = (-2u, 7u, -3u); size = (4u, 8u, 1u); surface = skin.tabard; collision { mode = exclude; } }
+          cube trim { at = (-2u, 6u, -3u); size = (4u, 1u, 1u); surface = skin.trim; collision { mode = exclude; } }
+        }
+      }
+    }
+  }
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
@@ -20,5 +116,6 @@ model invoker {
     buff = support.buff,
     summon = support.summon
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = Oracle; }
+  use clothing : OracleKit { frame = rig.BipedRig; skin = OracleGear; }
 }

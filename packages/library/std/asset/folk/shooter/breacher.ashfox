@@ -2,7 +2,7 @@ ashfox 1
 model breacher {
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
-  import "std/model/anatomy/expedition" as kit;
+  import "std/core/material/finish" as finish;
   import "std/model/motion/humanoid/shooter/stance" as stance;
   import "std/model/motion/humanoid/shooter/discharge" as discharge;
   import "std/model/motion/humanoid/shooter/carry" as carry;
@@ -11,6 +11,91 @@ model breacher {
   import "std/model/motion/humanoid/melee_footwork" as step;
   import "std/model/motion/humanoid/locomotion" as move;
   import "std/model/motion/humanoid/impacts" as impact;
+
+  surface Bulwark : human.HumanBodySurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { k = #191923; w = #fff3d5; i = #893f2a;
+        void = #151e2c; coat = ramp(#475465, cool); canvas = ramp(#343849, cool);
+        hide = ramp(#893f2a, warm); gold = ramp(#f7993f, warm); hair = ramp(#30313e, warm);
+        skin = ramp(#995638, warm); boot = ramp(#232631, cool);
+      }
+      chart pelvis : finish.shaded_cloth { fill = canvas; }
+      chart belt : finish.shaded_leather { fill = hide; }
+      chart waist : finish.shaded_cloth { fill = gold; }
+      chart chest : finish.shaded_cloth { fill = coat; }
+      chart chest_detail : finish.shaded_cloth { fill = gold; }
+      chart shoulder : finish.shaded_cloth { fill = coat; }
+      chart neck : finish.skin_finish { fill = skin; }
+      chart head : finish.skin_finish {
+        fill = hair;
+        face north { fill = skin; }
+      }
+      chart jaw : finish.skin_finish { fill = skin; }
+      chart brow : finish.shaded_cloth { fill = coat; }
+      chart ear : finish.skin_finish { fill = skin; }
+      chart upper_arm : finish.shaded_cloth { fill = coat; }
+      chart forearm : finish.shaded_leather { fill = hide; }
+      chart hand : finish.skin_finish { fill = skin; }
+      chart thumb : finish.skin_finish { fill = skin; }
+      chart thigh : finish.shaded_cloth { fill = canvas; }
+      chart shin : finish.shaded_cloth { fill = canvas; }
+      chart boot_cuff : finish.shaded_leather { fill = hide; }
+      chart boot : finish.shaded_leather { fill = boot; }
+      chart sole : finish.shaded_leather { fill = boot; }
+    }
+  }
+
+  surface BulwarkGear {
+    material opaque { edge_wear = 0; }
+    texture trim {
+      density = 2; atlas = (128px, 128px); background = boot; background_alpha = 255;
+      palette {
+        coat = ramp(#475465, cool);
+        hide = ramp(#893f2a, warm);
+        gold = ramp(#f7993f, warm);
+        boot = ramp(#232631, cool);
+      }
+      chart helmet : finish.shaded_leather { fill = boot; }
+      chart baffle : finish.shaded_cloth { fill = coat; }
+      chart earbolt : finish.leather_finish { fill = gold; }
+      chart visor : finish.shaded_cloth { fill = coat; }
+      chart mask : finish.shaded_leather { fill = boot; }
+      chart plate : finish.shaded_cloth { fill = coat; }
+      chart shell : finish.shaded_leather { fill = hide; }
+      chart cap : finish.leather_finish { fill = gold; }
+      chart rear_plate : finish.shaded_cloth { fill = coat; }
+    }
+  }
+
+  component BulwarkKit {
+    requires rig frame : rig.BipedRig;
+    requires surface skin : BulwarkGear;
+    bind bone head to frame.head;
+    bind bone chest to frame.chest;
+    geometry {
+      bone head {
+        bone head_gear {
+          cube helmet { at = (4u, 25.25u, -3.5u); size = (2u, 6u, 7u); mirror_x = helmet_pair; surface = skin.helmet; collision { mode = exclude; } }
+          cube baffle { at = (6u, 26u, -2u); size = (1u, 4u, 4u); mirror_x = baffle_pair; surface = skin.baffle; collision { mode = exclude; } }
+          cube earbolt { at = (6.5u, 27u, -1u); size = (1u, 1u, 2u); mirror_x = earbolt_pair; surface = skin.earbolt; collision { mode = exclude; } }
+          cube visor { at = (-5u, 30.9u, -4.125u); size = (10u, 1u, 1u); surface = skin.visor; collision { mode = exclude; } }
+          cube mask { at = (-4.5u, 24.5u, -4.125u); size = (9u, 2u, 1u); surface = skin.mask; collision { mode = exclude; } }
+        }
+      }
+      bone chest {
+        bone chest_gear {
+          cube plate { at = (-3u, 18.25u, -3.25u); size = (6u, 4u, 1u); surface = skin.plate; collision { mode = exclude; } }
+          cube shell { at = (1.5u, 19u, -4u); size = (1u, 2u, 1u); mirror_x = shell_pair; surface = skin.shell; collision { mode = exclude; } }
+          cube shell_mid { at = (-0.5u, 19u, -4u); size = (1u, 2u, 1u); surface = skin.shell; collision { mode = exclude; } }
+          cube cap { at = (1.5u, 21u, -4u); size = (1u, 1u, 1u); mirror_x = cap_pair; surface = skin.cap; collision { mode = exclude; } }
+          cube cap_mid { at = (-0.5u, 21u, -4u); size = (1u, 1u, 1u); surface = skin.cap; collision { mode = exclude; } }
+          cube rear_plate { at = (-3.5u, 18u, 2u); size = (7u, 5u, 1u); surface = skin.rear_plate; collision { mode = exclude; } }
+        }
+      }
+    }
+  }
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
@@ -37,5 +122,6 @@ model breacher {
     sprint = move.biped_sprint,
     hit_torso = impact.hit_torso
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = Bulwark; }
+  use clothing : BulwarkKit { frame = rig.BipedRig; skin = BulwarkGear; }
 }

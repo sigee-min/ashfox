@@ -2,7 +2,7 @@ ashfox 1
 model marksman {
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
-  import "std/model/anatomy/expedition" as kit;
+  import "std/core/material/finish" as finish;
   import "std/model/motion/humanoid/shooter/stance" as stance;
   import "std/model/motion/humanoid/shooter/discharge" as discharge;
   import "std/model/motion/humanoid/shooter/carry" as carry;
@@ -12,6 +12,97 @@ model marksman {
   import "std/model/motion/humanoid/melee_footwork" as step;
   import "std/model/motion/humanoid/locomotion" as move;
   import "std/model/motion/humanoid/impacts" as impact;
+
+  surface Spotter : human.HumanBodySurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { k = #191923; w = #fff3d5; i = #694730;
+        void = #151e2c; coat = ramp(#566447, cool); canvas = ramp(#3b4746, cool);
+        hide = ramp(#694730, warm); gold = ramp(#ebba65, warm); hair = ramp(#33333a, warm);
+        skin = ramp(#b9774b, warm); boot = ramp(#272933, cool);
+      }
+      chart pelvis : finish.shaded_cloth { fill = canvas; }
+      chart belt : finish.shaded_leather { fill = hide; }
+      chart waist : finish.shaded_cloth { fill = gold; }
+      chart chest : finish.shaded_cloth { fill = coat; }
+      chart chest_detail : finish.shaded_cloth { fill = gold; }
+      chart shoulder : finish.shaded_cloth { fill = coat; }
+      chart neck : finish.skin_finish { fill = skin; }
+      chart head : finish.skin_finish {
+        fill = hair;
+        face north { fill = skin; }
+      }
+      chart jaw : finish.skin_finish { fill = skin; }
+      chart brow : finish.shaded_cloth { fill = coat; }
+      chart ear : finish.skin_finish { fill = skin; }
+      chart upper_arm : finish.shaded_cloth { fill = coat; }
+      chart forearm : finish.shaded_leather { fill = hide; }
+      chart hand : finish.skin_finish { fill = skin; }
+      chart thumb : finish.skin_finish { fill = skin; }
+      chart thigh : finish.shaded_cloth { fill = canvas; }
+      chart shin : finish.shaded_cloth { fill = canvas; }
+      chart boot_cuff : finish.shaded_leather { fill = hide; }
+      chart boot : finish.shaded_leather { fill = boot; }
+      chart sole : finish.shaded_leather { fill = boot; }
+    }
+  }
+
+  surface SpotterGear {
+    material opaque { edge_wear = 0; }
+    texture trim {
+      density = 2; atlas = (128px, 128px); background = boot; background_alpha = 255;
+      palette {
+        coat = ramp(#566447, cool);
+        canvas = ramp(#3b4746, cool);
+        hide = ramp(#694730, warm);
+        gold = ramp(#ebba65, warm);
+        boot = ramp(#272933, cool);
+      }
+      chart band : finish.shaded_cloth { fill = canvas; }
+      chart scope : finish.shaded_leather { fill = boot; }
+      chart optic : finish.leather_finish { fill = gold; }
+      chart hinge : finish.shaded_leather { fill = hide; }
+      chart hood : finish.shaded_cloth { fill = coat; }
+      chart shroud : finish.shaded_cloth { fill = canvas; }
+      chart scarf : finish.shaded_cloth { fill = coat; }
+      chart drape : finish.shaded_cloth { fill = canvas; }
+      chart strap : finish.shaded_leather { fill = hide; }
+      chart ocular : finish.shaded_leather { fill = boot; }
+      chart mantle : finish.shaded_cloth { fill = coat; }
+      chart fringe : finish.shaded_cloth { fill = canvas; }
+    }
+  }
+
+  component SpotterKit {
+    requires rig frame : rig.BipedRig;
+    requires surface skin : SpotterGear;
+    bind bone head to frame.head;
+    bind bone chest to frame.chest;
+    geometry {
+      bone head {
+        bone head_gear {
+          cube band { at = (-5u, 30.95u, -4.125u); size = (10u, 1u, 1u); surface = skin.band; collision { mode = exclude; } }
+          cube scope { at = (4u, 28.25u, -4u); size = (3u, 2u, 6u); surface = skin.scope; collision { mode = exclude; } }
+          cube optic { at = (4.5u, 28.75u, -4.15u); size = (2u, 1u, 1u); surface = skin.optic; collision { mode = exclude; } }
+          cube hinge { at = (4u, 27u, 0); size = (2u, 1u, 2u); surface = skin.hinge; collision { mode = exclude; } }
+          cube hood { at = (-5u, 25u, -3u); size = (1u, 5u, 6u); surface = skin.hood; collision { mode = exclude; } }
+          cube shroud { at = (-6u, 25.5u, -2u); size = (1u, 3u, 4u); surface = skin.shroud; collision { mode = exclude; } }
+        }
+      }
+      bone chest {
+        bone chest_gear {
+          cube scarf { at = (-4.5u, 22.5u, -3u); size = (9u, 2u, 6u); surface = skin.scarf; collision { mode = exclude; } }
+          cube drape { at = (-3u, 19u, -3.125u); size = (2u, 4u, 1u); surface = skin.drape; collision { mode = exclude; } }
+          cube strap { at = (1u, 17u, -3.25u); size = (2u, 6u, 1u); surface = skin.strap; collision { mode = exclude; } }
+          cube ocular { at = (0.5u, 17.5u, -4u); size = (2u, 3u, 1u); mirror_x = ocular_pair; surface = skin.ocular; collision { mode = exclude; } }
+          cube rim { at = (0.5u, 20.5u, -4u); size = (2u, 1u, 1u); mirror_x = rim_pair; surface = skin.optic; collision { mode = exclude; } }
+          cube mantle { at = (-4.5u, 15.5u, 2u); size = (9u, 7u, 1u); surface = skin.mantle; collision { mode = exclude; } }
+          cube fringe { at = (2u, 13.5u, 2u); size = (2u, 2u, 1u); mirror_x = fringe_pair; surface = skin.fringe; collision { mode = exclude; } }
+        }
+      }
+    }
+  }
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
@@ -38,5 +129,6 @@ model marksman {
     sprint = move.biped_sprint,
     hit_torso = impact.hit_torso
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = Spotter; }
+  use clothing : SpotterKit { frame = rig.BipedRig; skin = SpotterGear; }
 }
