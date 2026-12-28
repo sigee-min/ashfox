@@ -133,13 +133,14 @@ function playStream(
 }
 
 function createAmbiencePool(
-  listener: THREE.AudioListener,
+  opts: AshfoxRuntimeOptions,
   mixer: SoundMixer,
   getManifest: () => Promise<AshfoxManifest>,
   cache: ReturnType<typeof soundCache>,
-  manifestUrl: string | undefined,
   live: () => boolean,
 ) {
+  if (!opts.audioListener || !(opts.manifest || opts.manifestUrl)) return;
+  const { audioListener: listener, manifestUrl } = opts;
   async function prepare(ids: Set<string>, transient = false) {
     const requested = mixer.generation;
     const manifest = await getManifest();
@@ -215,7 +216,7 @@ function createAmbiencePool(
     live,
   };
 }
-export type AmbiencePool = ReturnType<typeof createAmbiencePool>;
+export type AmbiencePool = NonNullable<ReturnType<typeof createAmbiencePool>>;
 
 function soundMedia(url: string) {
   if (typeof document === 'undefined') return;
@@ -392,10 +393,7 @@ export function createSoundService(
     return () => mixer.release(v);
   }
   return {
-    ambience:
-      listener && (opts.manifest || opts.manifestUrl)
-        ? createAmbiencePool(listener, mixer, getManifest, cache, opts.manifestUrl, live)
-        : undefined,
+    ambience: createAmbiencePool(opts, mixer, getManifest, cache, live),
     play,
     live,
     retire: (owner: object) => {
