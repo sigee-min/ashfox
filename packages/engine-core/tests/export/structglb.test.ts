@@ -785,26 +785,37 @@ structure jamb_cut {
       .replace('floor ground {', 'set { at = (0b,0b,0b); block = lid; } floor ground {');
     const pair = jamb(gate);
     const model = structureArchetype(pair, {});
-    const { doc: closed, bin: rigBin } = parseGlb(
-      (
-        await model.fragments
-          .find((f) => f.role === 'exterior')!
-          .encode(
-            model.tiles.map((_, i) => i),
-            false,
-          )
-      ).bytes,
-    );
+    const delivered = async (asset: typeof model, role: 'exterior' | 'distant') => {
+      const part = asset.fragments.find((f) => f.role === role)!;
+      const layers = asset.tiles.map((_, i) => i);
+      return parseGlb((await part.encode(layers, false)).bytes);
+    };
+    const near = await delivered(model, 'exterior');
+    const { doc: closed, bin: rigBin } = near;
+    const coverage = ({ doc, bin }: typeof near) => {
+      const area = new Map<number, number>();
+      const frame = doc.nodes.find((n) => n.name === 'fixed' || n.mesh === 0)!;
+      for (const { attributes, indices } of doc.meshes[0]!.primitives) {
+        const read = (id: number) => readAccessor(doc, bin, id);
+        const xyz = applyNodeTransform(read(attributes.POSITION!), frame);
+        const colors = read(attributes.COLOR_0!);
+        const index = read(indices!);
+        const point = (i: number) => new THREE.Vector3().fromArray(xyz, index[i]! * 3);
+        for (let i = 0; i < index.length; i += 3) {
+          const layer = colors[index[i]! * 4 + 3]!;
+          const triangle = new THREE.Triangle(point(i), point(i + 1), point(i + 2));
+          area.set(layer, (area.get(layer) ?? 0) + triangle.getArea());
+        }
+      }
+      return area;
+    };
+    assert.deepEqual(coverage(await delivered(model, 'distant')), coverage(near));
     const nodes = closed.nodes.filter((n) => n.extras?.ashfoxRole === 'structure_leaf');
     assert.equal(nodes.length, 3);
     assert.deepEqual(model.leaves?.find((l) => l.axis[0] === 1)?.pivot, [8, 1.5, 14.5]);
-    const slots = new Set(
-      closed.meshes.flatMap((m) =>
-        m.primitives.flatMap((p) =>
-          Array.from(readAccessor(closed, rigBin, p.attributes.JOINTS_0!)),
-        ),
-      ),
-    );
+    const slots = new Set<number>();
+    for (const { attributes } of closed.meshes.flatMap((m) => m.primitives))
+      for (const slot of readAccessor(closed, rigBin, attributes.JOINTS_0!)) slots.add(slot);
     assert.deepEqual(slots, new Set([0, 1, 2, 3]));
     assert.equal(pair.grid.roomRecords![0]!.openings[0]!.leafIds!.length, 2);
     assert.throws(
@@ -898,17 +909,7 @@ structure jamb_cut {
       ),
       {},
     );
-    const far = hedge.fragments.find((f) => f.role === 'distant')!;
-    assert.ok(
-      parseGlb(
-        (
-          await far.encode(
-            hedge.tiles.map((_, i) => i),
-            false,
-          )
-        ).bytes,
-      ).doc.meshes.length,
-    );
+    assert.ok((await delivered(hedge, 'distant')).doc.meshes.length);
     const tower = (body: string) =>
       u(`ashfox 1 structure tower { size = (300b,250b,300b); origin_y = -16;
       palette { stone = stone_bricks; } ${body} }`);

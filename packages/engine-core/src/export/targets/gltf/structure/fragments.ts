@@ -88,7 +88,7 @@ function split(
 ) {
   const lists = new Map<Bin, number[]>();
   for (const q of group.own) {
-    const label = role === 'distant' ? undefined : group.batch.owners?.[q];
+    const label = group.batch.owners?.[q];
     const leaf = typeof label === 'object' && 'leaf' in label ? leaves.get(label.leaf) : undefined;
     const key =
       typeof label === 'string'
@@ -110,7 +110,7 @@ function split(
 /** A quad is never split. Discover its one owner through the entire swept box. */
 export function partitionFaces(
   grid: StructureGrid,
-  roles: Record<Role, FaceGroup[]>,
+  roles: Record<'exterior' | 'interior', FaceGroup[]>,
   backings: readonly Backing[],
 ) {
   const origin = structureFrameOffset(grid);
@@ -137,15 +137,23 @@ export function partitionFaces(
     if (key) owners.set(key, bin);
     return bin;
   }
-  for (const role of ['exterior', 'interior', 'distant'] as const)
+  for (const role of ['exterior', 'interior'] as const)
     for (const group of roles[role]) split(role, group, origin, leaves, owner);
-  for (const role of ['exterior', 'distant'] as const)
-    for (const backing of backings) {
-      const bin = owner(role, corner(backing.positions, 0, origin));
-      for (let k = 0; k < backing.positions.length; k += 3)
-        include(bin, corner(backing.positions, k, origin));
-      bin.backings.push(backing);
-    }
+  for (const backing of backings) {
+    const bin = owner('exterior', corner(backing.positions, 0, origin));
+    for (let k = 0; k < backing.positions.length; k += 3)
+      include(bin, corner(backing.positions, k, origin));
+    bin.backings.push(backing);
+  }
+  // Share the exterior at rest, with its original atlas and the full swept envelope.
+  const distant = owner('distant', [0, 0, 0]);
+  distant.groups = roles.exterior;
+  distant.backings = [...backings];
+  for (const bin of bins.values()) {
+    if (bin.role !== 'exterior') continue;
+    include(distant, bin.min);
+    include(distant, bin.max);
+  }
   return {
     bins: [...bins.values()],
     leaves: grid.leaves?.map((leaf) => {

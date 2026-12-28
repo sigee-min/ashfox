@@ -478,11 +478,9 @@ const trackQuads = (faces: MaterialFaces, batch: StructureBakedBatch, quads: rea
 };
 
 /** Assign shared layers before the writer requests either GLB. Keep only source quad references. */
-const planFaces = (
-  product: StructureProduct,
-  tiles: ReturnType<typeof createTiles>,
-  mesh: StructureProduct['bakedMesh'],
-) => {
+const planFaces = (product: StructureProduct) => {
+  const tiles = createTiles();
+  const mesh = product.bakedMesh;
   const { textures } = mesh;
   const exterior: FaceGroup[] = [];
   const interior: FaceGroup[] = [];
@@ -838,28 +836,17 @@ export const structureArchetype = (
   product: StructureProduct,
   sources: Readonly<Record<string, string>>,
 ): StructureArchetype => {
-  const atlas = createTiles();
   const {
     tiles,
     exterior,
     interior,
     bounds: { center, halfExtent },
-  } = planFaces(product, atlas, product.bakedMesh);
-  const lod = product.lodLevels?.lod1;
-  if (!lod) throw new Error(product.id + ' missing distant mesh');
-  const reduced = planFaces(product, atlas, lod).exterior;
-  // A coarse foliage cell can lose its only leaf below the density threshold.
-  // Window light is seen past the near range. Keep each pane at its authored opening.
-  const distant = reduced.length
-    ? [...reduced.filter((g) => !g.policy.color), ...exterior.filter((g) => g.policy.color)]
-    : exterior;
+  } = planFaces(product);
   const { bins, leaves } = partitionFaces(
     product.grid,
-    { exterior, interior, distant },
+    { exterior, interior },
     backingsOf(product),
   );
-  // Static block decorations are batched at every distance. The distant draw must
-  // include the same surfaces as the exterior, including emissive caps.
   const staticShell =
     !product.hooks && !interior.length && !leaves?.length && !product.bakedMesh.instances.length;
   const sampleFaces = structureFaceSampler(product);
@@ -888,7 +875,7 @@ export const structureArchetype = (
             (sampleLight ??= prepareStructureLightBake(product)),
             sampleFaces,
             role === 'distant',
-            role === 'distant' && staticShell && !editable ? exterior : groups,
+            groups,
             tiles,
           ),
           layers,
