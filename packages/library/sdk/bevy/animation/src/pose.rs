@@ -260,24 +260,24 @@ fn aim(b: &Bone, rig: &RigPose, c: &PoseControls, q: Quat) -> Quat {
 impl AshfoxAnimationActor {
     fn allows(&self, channel: impl FnOnce(&LiveChannels) -> bool) -> bool {
         self.lifecycle == ActorLifecycleState::Alive
-            && (!self.full.cursor.owns_cues || channel(&self.allow))
+            && (!self.full.owns_full_body() || channel(&self.allow))
     }
     fn gripping(&self) -> bool {
         if !self.controls.grip || !self.allows(|l| l.grip) {
             return false;
         }
-        let slot = if self.full.cursor.owns_cues {
+        let slot = if self.full.owns_full_body() {
             &self.full
+        } else if let Some(slot) = self
+            .layers
+            .iter()
+            .rev()
+            .find(|s| s.active_node.is_some() && !s.stop_when_weight_zero)
+        {
+            slot
         } else {
-            self.layers
-                .iter()
-                .rev()
-                .find(|s| s.cursor.owns_cues)
-                .unwrap_or(&self.full)
-        };
-        if !slot.cursor.owns_cues {
             return true;
-        }
+        };
         let mut gated = false;
         let mut open = 0;
         for cue in slot
@@ -434,7 +434,7 @@ pub(super) fn overlays(
             continue;
         }
         let aiming = actor.allows(|l| l.aim);
-        let owned = actor.full.cursor.owns_cues;
+        let owned = actor.full.owns_full_body();
         let AshfoxAnimationActor {
             controls: c,
             saved,

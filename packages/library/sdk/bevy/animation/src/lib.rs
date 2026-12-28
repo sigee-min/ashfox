@@ -1744,6 +1744,7 @@ impl LayerStart {
 
 #[derive(Clone, Debug)]
 struct LayerSlot {
+    seeked: bool,
     cursor: PlaybackCursor,
     selection: Option<Vec<String>>,
     outgoing_selection: Option<Vec<String>>,
@@ -1775,6 +1776,7 @@ impl LayerSlot {
                 layer,
                 ..Default::default()
             },
+            seeked: false,
             selection: None,
             outgoing_selection: None,
             clip_name: None,
@@ -1879,6 +1881,10 @@ impl LayerSlot {
                 self.outgoing_name = None;
             }
         }
+    }
+
+    fn owns_full_body(&self) -> bool {
+        self.active_node.is_some() && self.weight > 0. && !self.stop_when_weight_zero
     }
 
     fn contributions(&self) -> (f32, f32) {
@@ -2202,7 +2208,7 @@ impl AshfoxAnimationActor {
             ));
         }
         if layer == ActorLayer::FULL {
-            if self.full.cursor.owns_cues && opts.priority < self.priority {
+            if self.full.owns_full_body() && opts.priority < self.priority {
                 return Ok(());
             }
             self.priority = opts.priority;
@@ -2222,7 +2228,7 @@ impl AshfoxAnimationActor {
         let owns = if layer == ActorLayer::FULL {
             opts.weight > 0.
         } else {
-            !self.full.cursor.owns_cues
+            !self.full.owns_full_body()
         };
         if owns && layer == ActorLayer::FULL {
             for slot in &mut self.layers {
@@ -2307,6 +2313,7 @@ impl AshfoxAnimationActor {
         anim.pause();
 
         slot.cursor.interrupt();
+        slot.seeked = false;
         slot.slot_index = next_slot_index;
         slot.active_node = Some(node);
         slot.clip_name = Some(clip_name.to_owned());
@@ -2466,6 +2473,7 @@ impl AshfoxAnimationActor {
             .mode
             .offset(seconds, slot.cursor.duration, layer)?;
         if slot.cursor.owns_cues {
+            slot.seeked = true;
             slot.cursor.deliver(
                 Some((cycle, f64::from(time) / f64::from(slot.cursor.duration))),
                 true,
@@ -2485,6 +2493,47 @@ impl AshfoxAnimationActor {
         }
         self.sync_player_weights(player);
         Ok(())
+    }
+
+    // A callback can seek before the remaining crossings reach observers. Reconcile
+    // against delivered windows, not the interval end already reached by the clock.
+    fn reconcile_seeks(&mut self, id: Entity, queue: &mut Vec<AshfoxAnimationCue>) {
+        for slot in self.layers.iter_mut().chain([&mut self.full]) {
+            if !std::mem::take(&mut slot.seeked) || !slot.cursor.owns_cues {
+                continue;
+            }
+            let c = &mut slot.cursor;
+            let generation = c.generation;
+            let layer = c.layer;
+            queue.retain(|e| e.instance != id || e.layer != layer || e.generation != generation);
+            c.pending.retain(|e| e.generation != generation);
+            let begin = queue.len();
+            c.owns_cues = false;
+            c.deliver(Some(c.position()), true);
+            for open in self
+                .observed
+                .iter()
+                .filter(|e| e.layer == layer && e.generation == generation)
+            {
+                if let Some(i) = c.pending.iter().position(|e| {
+                    e.generation == generation
+                        && e.event_id == open.event_id
+                        && e.cue.cycle == open.cue.cycle
+                }) {
+                    c.pending.remove(i);
+                } else {
+                    let mut close = open.clone();
+                    close.target = None;
+                    close.cue.edge = CueEdge::Close;
+                    close.reason = Some(CueReason::Seek);
+                    close.phase = c.position().1;
+                    close.time = c.seconds();
+                    queue.push(close);
+                }
+            }
+            c.flush(id, queue);
+            queue[begin..].reverse();
+        }
     }
 
     /// Stop all layers, closing owned windows once.
@@ -2587,6 +2636,7 @@ impl AshfoxAnimationActor {
         out: &mut Vec<AshfoxAnimationCue>,
     ) {
         for slot in self.layers.iter_mut().chain([&mut self.full]) {
+            slot.seeked = false;
             slot.cursor.flush(entity, out);
         }
         if !dt.is_finite()
@@ -2608,9 +2658,7 @@ impl AshfoxAnimationActor {
             p.advance(dt);
         }
         self.full.advance_fade(dt, player);
-        let owns = self.full.active_node.is_some()
-            && self.full.weight > 0.
-            && !self.full.stop_when_weight_zero;
+        let owns = self.full.owns_full_body();
         self.full.cursor.collect(full, owns);
         self.full.cursor.flush(entity, out);
         let mut delta = self.full.cursor.take_travel().filter(|_| owns);
@@ -3055,7 +3103,8 @@ fn dispatch_cues(world: &mut bevy::ecs::world::World) {
         return;
     }
     let mut queue = std::mem::take(&mut world.resource_mut::<PendingCues>().0);
-    for mut cue in queue.drain(..) {
+    queue.reverse();
+    while let Some(mut cue) = queue.pop() {
         let id = cue.instance;
         let crowd = cue.target;
         pose_cue(world, &mut cue);
@@ -3095,17 +3144,19 @@ fn dispatch_cues(world: &mut bevy::ecs::world::World) {
         }
         world.trigger(cue);
         world.flush();
-        if reconciling {
-            continue;
-        }
-        reconcile_replaced(world, id);
+        reconcile_callback(world, id, &mut queue);
     }
     world.resource_mut::<PendingCues>().0 = queue;
 }
 
-fn reconcile_replaced(world: &mut bevy::ecs::world::World, id: Entity) {
+fn reconcile_callback(
+    world: &mut bevy::ecs::world::World,
+    id: Entity,
+    queue: &mut Vec<AshfoxAnimationCue>,
+) {
     // A callback can replace the action after the clock crossed an entire window.
     while let Some(mut actor) = world.get_mut::<AshfoxAnimationActor>(id) {
+        actor.reconcile_seeks(id, queue);
         let Some(i) = actor.observed.iter().position(|e| {
             let slot = actor.slot(e.layer);
             slot.cursor.generation != e.generation || !slot.cursor.owns_cues
