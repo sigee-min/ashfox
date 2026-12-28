@@ -285,7 +285,13 @@ async function loadRegionalVoxels(
   const linked = await open(active, centre, current);
   linked.arena.publish();
   const pages = stageVoxelCover(linked, open, active, centre, eye, current, renderer, signal);
-  const contacts = new VoxelContacts(linked, names, hidden, tileBlocks);
+  const contacts = new VoxelContacts(
+    linked,
+    names,
+    hidden,
+    tileBlocks,
+    source.index.header.floorTick / 2,
+  );
   spatial.reindex(contacts);
   const operations = new VoxelOperations(linked, spatial, meters, contacts);
   return {

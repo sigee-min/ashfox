@@ -63,7 +63,7 @@ type RegionalColumnChange = (
   x: number,
   z: number,
   ticks: number,
-) => { ticks: number | null; walkable: boolean } | undefined;
+) => { ticks: number | null; walkable: boolean | undefined } | undefined;
 const regionalColumnReader = (
   { blockMeters, tileBlocks }: Pick<RegionalHeader, 'blockMeters' | 'tileBlocks'>,
   /** `null` where the world has no tile, `undefined` while its finest tile is not loaded. */
@@ -82,11 +82,13 @@ const regionalColumnReader = (
     const ticks = live === undefined ? base : (live.ticks ?? undefined);
     return {
       cell,
-      data,
+      data: live && ticks === undefined ? undefined : data,
       ticks,
-      walkable:
-        live?.walkable ??
-        (data?.nav ? ((data.nav[cell >> 3]! >> (cell & 7)) & 1) === 1 : undefined),
+      walkable: live
+        ? live.walkable
+        : data?.nav
+          ? ((data.nav[cell >> 3]! >> (cell & 7)) & 1) === 1
+          : undefined,
       surfaceY: ticks === undefined ? undefined : ticks * 0.5 * blockMeters,
     };
   };
