@@ -1,6 +1,7 @@
 import { CdpFrameBuffer } from './cdpFrames';
 import { chromeShutdown } from './shutdown';
 import { traceRender } from './trace';
+export { findChromeExecutable } from '../../../../scripts/shared/chrome';
 import { findChromeExecutable } from '../../../../scripts/shared/chrome';
 import { spawn, type ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';

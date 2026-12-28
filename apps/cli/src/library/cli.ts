@@ -16,7 +16,7 @@ import {
   type LibraryAction,
   type LibraryOptionFlag,
 } from '../commands/usage';
-import { formatCliResult } from '../onboarding/cli';
+import { emitCliResult } from '../diagnostics';
 import {
   formatModuleListText,
   formatNamespacesText,
@@ -114,10 +114,6 @@ const parseLibraryArgs = (args: readonly string[]) => {
   return { ...resolved, toDir, force, json, workspaces, domain, kind, limit };
 };
 
-const emit = (json: boolean, payload: unknown, text: string): void => {
-  process.stdout.write(json ? formatCliResult('library', true, payload) : text);
-};
-
 const resolveModuleDescription = (
   namespace: string,
   rawModule: string,
@@ -203,7 +199,7 @@ export const runLibraryCommand = (args: readonly string[]): void => {
         domains: [...new Set(selected.map((d) => d.domain))].sort(compareText),
       };
     });
-    return emit(parsed.json, { namespaces }, formatNamespacesText(namespaces));
+    return emitCliResult('library', { namespaces }, parsed.json, formatNamespacesText(namespaces));
   }
   if (parsed.action === 'search') {
     const query = parsed.target ?? '';
@@ -213,8 +209,8 @@ export const runLibraryCommand = (args: readonly string[]): void => {
       kind: parsed.kind,
     });
     const matches = allMatches.slice(0, parsed.limit).map(toSearchMatchSummary);
-    return emit(
-      parsed.json,
+    return emitCliResult(
+      'library',
       {
         namespace: parsed.namespace ?? null,
         query,
@@ -224,6 +220,7 @@ export const runLibraryCommand = (args: readonly string[]): void => {
         totalMatches: allMatches.length,
         matches,
       },
+      parsed.json,
       formatSearchResultsText(query, matches, allMatches.length, parsed.namespace),
     );
   }
@@ -236,9 +233,10 @@ export const runLibraryCommand = (args: readonly string[]): void => {
         ? cleanPrefix
         : [namespace, cleanPrefix].filter(Boolean).join('/'),
     ).map((d) => toModuleSummary(describeVirtualModule(d.specifier, entries.get(d.specifier)!)));
-    return emit(
-      parsed.json,
+    return emitCliResult(
+      'library',
       { namespace, prefix: cleanPrefix ?? null, modules },
+      parsed.json,
       formatModuleListText(namespace, modules),
     );
   }
@@ -246,26 +244,29 @@ export const runLibraryCommand = (args: readonly string[]): void => {
     const modules = buildLibraryCatalog(entries, parsed.workspaces).filter((m) =>
       m.specifier.startsWith(namespace + '/'),
     );
-    return emit(
-      parsed.json,
+    return emitCliResult(
+      'library',
       { namespace, workspaces: parsed.workspaces, modules },
+      parsed.json,
       formatModuleListText(namespace, modules) +
         (parsed.workspaces.length ? formatWorkspaceImports(modules) : ''),
     );
   }
   const desc = resolveModuleDescription(namespace, parsed.target!, entries);
   if (parsed.action === 'show') {
-    return emit(
-      parsed.json,
+    return emitCliResult(
+      'library',
       { namespace, ...toModuleDetail(desc) },
+      parsed.json,
       desc.source.endsWith('\n') ? desc.source : `${desc.source}\n`,
     );
   }
   const destination = path.resolve(parsed.toDir, `${path.posix.basename(desc.id)}.ashfox`);
   const overwritten = publishEjectedSource(destination, desc.source, parsed.force);
-  emit(
-    parsed.json,
+  emitCliResult(
+    'library',
     { namespace, module: desc.id, specifier: desc.specifier, path: destination, overwritten },
+    parsed.json,
     `Ejected ${desc.specifier} to ${destination}\n`,
   );
 };

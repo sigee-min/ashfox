@@ -88,6 +88,23 @@ const readText = (file: string, limit: number): string => {
     fs.closeSync(descriptor);
   }
 };
+export const findWorkspaceConfigInDir = (dir: string): string | undefined => {
+  const candidates = WORKSPACE_CONFIG_FILES.map((name) => path.join(dir, name)).filter(
+    (candidate) => fs.existsSync(candidate),
+  );
+  if (candidates.length > 1)
+    throw new BuildFailure('workspace.ambiguous', 'Keep one workspace configuration per root', 2);
+  return candidates[0];
+};
+
+export const findAncestorWorkspaceConfig = (startDir: string): string | undefined => {
+  for (let dir = startDir; ; dir = path.dirname(dir)) {
+    const configFile = findWorkspaceConfigInDir(dir);
+    if (configFile) return configFile;
+    if (fs.existsSync(path.join(dir, '.git')) || path.dirname(dir) === dir) return undefined;
+  }
+};
+
 type WorkspaceConfigResolution =
   | { readonly kind: 'standalone'; readonly snapshot: Snapshot }
   | { readonly kind: 'config'; readonly file: string };
@@ -98,25 +115,9 @@ const resolveWorkspaceConfigFile = (selectedFile: string): WorkspaceConfigResolu
   if (!fs.statSync(file).isFile())
     throw new BuildFailure('source.file', 'Expected a source or configuration file', 2);
   if (file.endsWith('.ashfox')) {
-    let directory = path.dirname(file);
-    while (true) {
-      const candidates = WORKSPACE_CONFIG_FILES.map((name) => path.join(directory, name)).filter(
-        (candidate) => fs.existsSync(candidate),
-      );
-      if (candidates.length > 1)
-        throw new BuildFailure(
-          'workspace.ambiguous',
-          'Keep one workspace configuration per root',
-          2,
-        );
-      if (candidates.length) {
-        file = candidates[0];
-        break;
-      }
-      if (fs.existsSync(path.join(directory, '.git')) || path.dirname(directory) === directory)
-        return { kind: 'standalone', snapshot: readStandalone(file, readText) };
-      directory = path.dirname(directory);
-    }
+    const configFile = findAncestorWorkspaceConfig(path.dirname(file));
+    if (!configFile) return { kind: 'standalone', snapshot: readStandalone(file, readText) };
+    file = configFile;
   }
   if (!isWorkspaceConfigFile(path.basename(file)))
     throw new BuildFailure(
@@ -132,11 +133,7 @@ export const loadWorkspaceConfig = (
 ): { root: string; configuration: string; config: Snapshot['config'] } => {
   const root = fs.realpathSync(path.dirname(input));
   const file = path.join(root, path.basename(input));
-  const alternatives = WORKSPACE_CONFIG_FILES.filter((name) =>
-    fs.existsSync(path.join(root, name)),
-  );
-  if (alternatives.length > 1)
-    throw new BuildFailure('workspace.ambiguous', 'Keep one workspace configuration per root', 2);
+  findWorkspaceConfigInDir(root);
   noLinks(file);
   if (!fs.statSync(file).isFile())
     throw new BuildFailure('source.file', 'Expected a configuration file', 2);

@@ -1,22 +1,16 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
-  assertWorkspaceLayout,
   BuildFailure,
   isWorkspaceConfigFile,
   readSnapshot,
-  requireEntryClosure,
-  validateDeclaredSnapshotFiles,
-  validateModelEntryGraph,
+  resolveWorkspaceEntryClosures,
 } from '@ashfox/asset-build';
 import { compareText } from '@ashfox/internal-contracts';
 import {
   describeVirtualModule,
-  inspectNativeSource,
-  joinPackagePath,
   listVirtualLibraries,
   virtualLibrarySpecifierFromPath,
-  type NativeSourceMetadata,
 } from '@ashfox/engine-core';
 import { toModuleDetail, type LibraryCatalogEntry, type LibraryCatalogUsedBy } from './format';
 
@@ -55,52 +49,10 @@ const recordWorkspaceUsage = (
   const snapshot = readSnapshot(absWsPath);
   if (seenWorkspaces.has(snapshot.input)) return;
   seenWorkspaces.add(snapshot.input);
-  const filesByPath = validateDeclaredSnapshotFiles(snapshot.config, snapshot.files);
-  const wsEntries = snapshot.config.packages.flatMap((pkg) =>
-    pkg.manifest.entries.map((entry) => ({
-      packageName: pkg.name,
-      entryName: entry.name,
-      entryLogical: joinPackagePath(pkg.root, entry.path),
-    })),
-  );
-  if (wsEntries.length === 0) {
-    const message = 'Workspace must declare an entry';
-    throw new BuildFailure('source.entry', message, 1, [
-      { severity: 'error', code: 'source.entry', file: snapshot.input, message },
-    ]);
-  }
-  const metaByPath = new Map<string, NativeSourceMetadata>();
-  for (const file of snapshot.files)
-    metaByPath.set(file.path, inspectNativeSource(file.source, file.path));
-  assertWorkspaceLayout(
-    snapshot.config,
-    metaByPath,
-    wsEntries.map((item) => item.entryLogical),
-  );
-  const closures = wsEntries.map((item) => ({
-    ...item,
-    closure: requireEntryClosure(item.entryLogical, snapshot.config, metaByPath).paths,
-  }));
-  const reachable = new Set<string>();
-  for (const item of closures) for (const p of item.closure) reachable.add(p);
-  const unreachable = snapshot.files.find((file) => !reachable.has(file.path));
-  if (unreachable) {
-    const message = `Workspace source "${unreachable.path}" is not reachable from any declared entry`;
-    throw new BuildFailure('source.unused', message, 1, [
-      { severity: 'error', code: 'source.unused', file: unreachable.path, message },
-    ]);
-  }
+  const closures = resolveWorkspaceEntryClosures(snapshot);
   const wsRel = toWorkspaceRelative(cwdReal, snapshot.input);
   for (const item of closures) {
-    if (metaByPath.get(item.entryLogical)?.kind === 'model') {
-      validateModelEntryGraph(
-        snapshot.config,
-        { packageName: item.packageName, entryName: item.entryName },
-        item.entryLogical,
-        item.closure.map((p) => filesByPath.get(p)!),
-      );
-    }
-    const canonicalSourcePath = path.resolve(snapshot.root, item.entryLogical);
+    const canonicalSourcePath = path.resolve(snapshot.root, item.entryPath);
     const ref: LibraryCatalogUsedBy = {
       workspace: wsRel,
       packageName: item.packageName,

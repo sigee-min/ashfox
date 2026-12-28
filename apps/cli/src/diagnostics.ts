@@ -1,7 +1,7 @@
 import { type DiagnosticDetails } from '@ashfox/internal-contracts';
 import { BuildFailure, toBuildFailure, type FailureDiagnostic } from '@ashfox/asset-build';
 import type { SourceLocation } from '@ashfox/engine-core';
-import { formatCliResult, isOnboardingCommand } from './onboarding/cli';
+import { isOnboardingCommand } from './commands/usage';
 
 interface DiagnosticLike extends DiagnosticDetails {
   readonly severity?: string;
@@ -11,6 +11,32 @@ interface DiagnosticLike extends DiagnosticDetails {
   readonly hint?: string;
   readonly location?: SourceLocation;
 }
+
+/** Formats the canonical `ashfox-cli-result` JSON envelope for one command result. */
+export const formatCliResult = (
+  command: string,
+  ok: boolean,
+  result: unknown,
+  diagnostics: readonly unknown[] = [],
+): string =>
+  JSON.stringify({
+    format: 'ashfox-cli-result',
+    version: 1,
+    command,
+    ok,
+    diagnostics,
+    result,
+  }) + '\n';
+
+/** Writes either the canonical JSON envelope (`--json`) or human text to stdout. */
+export const emitCliResult = (
+  command: string,
+  value: unknown,
+  json: boolean,
+  human: string,
+): void => {
+  process.stdout.write(json ? formatCliResult(command, true, value) : human);
+};
 
 /** Writes the canonical JSON CLI envelope for one command result to stdout. */
 export const writeCliResult = (

@@ -1,7 +1,7 @@
 import { suggestionText, type FieldType } from '@ashfox/internal-contracts';
 import { BuildFailure } from '@ashfox/asset-build';
 import { describeLanguage, type LanguageDescription } from '@ashfox/engine-core';
-import { formatCliResult } from '../onboarding/cli';
+import { formatCliResult } from '../diagnostics';
 
 const unknown = (label: string, name: string, names: readonly string[]): never => {
   throw new BuildFailure(

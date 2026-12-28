@@ -3,12 +3,12 @@ import * as path from 'node:path';
 import {
   BuildFailure,
   compileNodeBundle,
+  findWorkspaceConfigInDir,
   readSnapshot,
   runJob,
   type CompiledBundle,
 } from '@ashfox/asset-build';
 import type { DevDiagnostic, DevEntryRef, DevViewerState } from '@ashfox/render-core';
-import { findWorkspaceConfigInDir } from '../commands/check';
 import { formatDiagnosticLine } from '../diagnostics';
 import { collectDistFiles, resolveHotReloadUrl } from './dist';
 import { createMemo, toViewerDiagnostics } from './memo';

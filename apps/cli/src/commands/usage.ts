@@ -273,6 +273,12 @@ export const CLI_VERBS = Object.freeze(Object.keys(CLI_USAGE) as CliVerb[]);
 export const isCliVerb = (value: string | undefined): value is CliVerb =>
   value !== undefined && Object.hasOwn(CLI_USAGE, value);
 
+export const isHelpOrVersion = (command: string): boolean =>
+  ['help', '--help', '-h', '--version'].includes(command);
+
+export const isOnboardingCommand = (command: string): boolean =>
+  isHelpOrVersion(command) || command === 'doctor' || command === 'init';
+
 /** Human help for one verb, printed by `ashfox <verb> --help` and `ashfox help <verb>`. */
 export const formatVerbHelp = (verb: CliVerb): string => {
   const usage = CLI_USAGE[verb];

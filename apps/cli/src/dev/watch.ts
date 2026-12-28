@@ -3,6 +3,8 @@ import * as path from 'node:path';
 import {
   BuildFailure,
   DEFAULT_WORKSPACE_EXCLUSIONS,
+  findAncestorWorkspaceConfig,
+  findWorkspaceConfigInDir,
   isExcludedWorkspaceSubtree,
   isIgnoredWorkspaceEvent,
   isWorkspaceConfigFile,
@@ -11,7 +13,6 @@ import {
   workspaceExclusionsFromConfig,
   type WorkspaceExclusions,
 } from '@ashfox/asset-build';
-import { findAncestorWorkspaceConfig, findWorkspaceConfigInDir } from '../commands/check';
 import { createDevEvaluator, type DevCompileStats } from './evaluate';
 import { startDevServer, type DevServerHandle } from './server';
 
@@ -96,19 +97,17 @@ const syncDirectoryWatchers = (
 
 const tryResolveWatchScope = (resolvedInput: string): WatchScope | undefined => {
   try {
-    if (fs.statSync(resolvedInput).isDirectory()) {
-      const configFile = findWorkspaceConfigInDir(resolvedInput);
-      if (!configFile) return undefined;
-      const { root, config } = loadWorkspaceConfig(configFile);
-      return { root, exclusions: workspaceExclusionsFromConfig(config) };
-    }
-    const configFile = isWorkspaceConfigFile(path.basename(resolvedInput))
-      ? resolvedInput
-      : findAncestorWorkspaceConfig(path.dirname(resolvedInput));
+    const isDir = fs.statSync(resolvedInput).isDirectory();
+    const configFile = isDir
+      ? findWorkspaceConfigInDir(resolvedInput)
+      : isWorkspaceConfigFile(path.basename(resolvedInput))
+        ? resolvedInput
+        : findAncestorWorkspaceConfig(path.dirname(resolvedInput));
     if (configFile) {
       const { root, config } = loadWorkspaceConfig(configFile);
       return { root, exclusions: workspaceExclusionsFromConfig(config) };
     }
+    if (isDir) return undefined;
     const snapshot = readSnapshot(resolvedInput);
     return { root: snapshot.root, exclusions: workspaceExclusionsFromConfig(snapshot.config) };
   } catch {

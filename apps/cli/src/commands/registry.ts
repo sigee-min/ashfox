@@ -4,11 +4,11 @@ import { runDevCommand } from '../dev/cli';
 import { runDocsCommand, runSkillsCommand } from '../docs/cli';
 import { runLibraryCommand } from '../library/cli';
 import { runMediaCommand } from '../observe/cli';
-import { isHelpOrVersion, runOnboarding } from '../onboarding/cli';
+import { runDoctorCommand, runHelpOrVersion, runInitCommand } from '../onboarding/cli';
 import { runBakeCommand } from './bake';
 import { runBuildCommand } from './build';
 import { runCheckCommand } from './check';
-import { CLI_VERBS, formatVerbHelp, isCliVerb, type CliVerb } from './usage';
+import { CLI_VERBS, formatVerbHelp, isCliVerb, isHelpOrVersion, type CliVerb } from './usage';
 
 interface CliCommandContext {
   readonly command: string;
@@ -20,12 +20,8 @@ interface CliCommandContext {
 type CliCommandHandler = (context: CliCommandContext) => Promise<void> | void;
 
 const CLI_COMMANDS: Readonly<Record<CliVerb, CliCommandHandler>> = Object.freeze({
-  init: ({ args }) => {
-    runOnboarding(args);
-  },
-  doctor: ({ args }) => {
-    runOnboarding(args);
-  },
+  init: ({ args }) => runInitCommand(args),
+  doctor: ({ args }) => runDoctorCommand(args),
   check: ({ args, executable, signal }) => runCheckCommand(args, executable, signal),
   render: ({ args, executable, signal }) => runMediaCommand(args, executable, signal),
   bake: ({ args, signal }) => runBakeCommand(args, signal),
@@ -39,7 +35,7 @@ const CLI_COMMANDS: Readonly<Record<CliVerb, CliCommandHandler>> = Object.freeze
 /** Routes parsed CLI invocation to help/version onboarding or the closed command table. */
 export const dispatchCliCommand = async (context: CliCommandContext): Promise<void> => {
   if (isHelpOrVersion(context.command)) {
-    runOnboarding(context.args);
+    runHelpOrVersion(context.command, context.args);
     return;
   }
   if (!isCliVerb(context.command)) {
