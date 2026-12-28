@@ -1,5 +1,5 @@
 {
-  "revision": "ffcb02846d316db597523cdb6a9ae17b9d1dcb3d",
+  "revision": "70df23efb2d2b996ee714c245e7a753d97624797",
   "command": "ashfox render <source> --view still --output <id>.png",
   "capture": {
     "size": [
@@ -60,8 +60,8 @@
       "sourceDigest": "33819ad2c3ed143de64085eb65ab6fc9ff46532d355d3f2612391b3b37644bce",
       "view": "camera = perspective; at = (92m, 34m, 96m); target = (-2m, 12m, 6m); camera { fov = 56; } stage = noon; weather = clear;",
       "files": {
-        "/assets-previews/fantasy-harbor.webp": "e827e2c84d159f4956a154f28ea3b08339a771b655dd5f01c14ccd4602f7c749",
-        "/assets-previews/fantasy-harbor-thumb.webp": "436d5c6d9f02024aea1974f4048e3a33677138517f09b0038754727410203ac9"
+        "/assets-previews/fantasy-harbor.webp": "77de1afd5a4b0093ade5dbf68611c3c7286c46d7e503181ddefe08bc20ac3da6",
+        "/assets-previews/fantasy-harbor-thumb.webp": "8fc10095d29309346bb9bae1387d34e43af65c5a6bddc34b790e114d16a6d5e7"
       }
     },
     "firefly_spiral": {
