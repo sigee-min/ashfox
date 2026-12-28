@@ -314,6 +314,7 @@ export const compileQuantizedGltfPrimitive = (
   faceEdge?: ArrayLike<number>,
   faceSt?: ArrayLike<number>,
   uvScale = 1,
+  water?: { readonly depth?: ArrayLike<number>; readonly cascade?: ArrayLike<number> },
 ): GltfPrimitive => {
   const qPositions = normalizePositionsWithBounds(positions, bounds);
   const cls = uvs !== undefined ? classifyUvEncoding(uvs, uvScale) : undefined;
@@ -343,8 +344,8 @@ export const compileQuantizedGltfPrimitive = (
     colors,
     tangents,
     uv1,
-    undefined,
-    undefined,
+    water?.depth,
+    water?.cascade,
     skyAccess,
     skyExposure,
     lightBake,

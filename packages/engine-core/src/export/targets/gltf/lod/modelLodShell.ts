@@ -19,8 +19,7 @@ import {
 } from '../../../../model';
 import { effectivelyVisibleSceneNodeIds } from '../../../../sceneVisibility';
 import { compileOpaqueCubeFaceOcclusion, type CubeFaceOcclusion } from '../../../occlusion/cube';
-import type { GltfSceneCompileOptions } from '../scene';
-import { GltfBinaryWriter } from '../mesh/binary';
+import type { GltfGeometryOptions } from '../mesh/binary';
 import { compileGltfPlanePrimitiveData } from '../mesh/plane';
 import { measureCustomPrimMetrics } from '../mesh/primMesh';
 import { transformPointMat4, type Mat4 } from '../../../../math/affine';
@@ -40,6 +39,7 @@ interface ModelPartSize {
   readonly restHidden?: boolean;
 }
 export interface ModelBoundsAnalysis {
+  readonly visibleNodeIds: ReadonlySet<string>;
   readonly totalPartVolume: number;
   readonly worlds: ReadonlyMap<string, Mat4>;
   readonly sphere: GltfAshfoxLodExtras['sphere'];
@@ -52,7 +52,6 @@ export interface ModelLod2Mesh {
   readonly normals: readonly number[];
   readonly colors: readonly number[];
   readonly indices: readonly number[];
-  readonly sphere: GltfAshfoxLodExtras['sphere'];
 }
 interface BoundsCtx {
   doc: ProjectDocument;
@@ -172,16 +171,17 @@ const measureCustomPrimNode = (
   ctx.tris += triCount;
 };
 
-/** Geometry-only compile options for LOD measurement and the untextured LOD2 proxy. */
-export const lodGeometryOptions = (
-  cubeFaceOcclusion?: CubeFaceOcclusion,
-): GltfSceneCompileOptions => ({
-  writer: new GltfBinaryWriter(),
+const EMPTY_LOD_GEOMETRY_OPTIONS: GltfGeometryOptions = {
   materialByTextureId: new Map(),
   singleSidedMaterialByTextureId: new Map(),
   unitScale: SCALE,
-  ...(cubeFaceOcclusion ? { cubeFaceOcclusion } : {}),
-});
+};
+
+/** Geometry-only compile options for LOD measurement and the untextured LOD2 proxy. */
+export const lodGeometryOptions = (cubeFaceOcclusion?: CubeFaceOcclusion): GltfGeometryOptions =>
+  cubeFaceOcclusion
+    ? { ...EMPTY_LOD_GEOMETRY_OPTIONS, cubeFaceOcclusion }
+    : EMPTY_LOD_GEOMETRY_OPTIONS;
 
 /**
  * Planes are first-class LOD parts. Their importance is the volume of the cube
@@ -190,7 +190,7 @@ export const lodGeometryOptions = (
  * scoring zero.
  */
 const measurePlaneNode = (ctx: BoundsCtx, node: PlaneNode, world: Mat4): void => {
-  const prims = compileGltfPlanePrimitiveData(ctx.doc, node, lodGeometryOptions());
+  const prims = compileGltfPlanePrimitiveData(ctx.doc, node, EMPTY_LOD_GEOMETRY_OPTIONS);
   const triCount = prims.reduce((sum, prim) => sum + prim.indices.length / 3, 0);
   const restHidden = (ctx.volumeScales.get(node.id) ?? 1) === 0;
   let area = 0;
@@ -258,6 +258,7 @@ export const computeModelBoundsAndPartSizes = (document: ProjectDocument): Model
     Math.max(ok ? 0.1 : 0.5, Math.hypot(dx, dy, dz) * 0.5),
   ];
   return {
+    visibleNodeIds: vis,
     totalPartVolume: ctx.vol,
     worlds: frames.worlds,
     sphere,

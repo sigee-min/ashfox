@@ -56,14 +56,11 @@ const ensureAuxTex = (
   name: string,
   raster: TexturePbrMapRaster | undefined,
   samp: number,
-  preBytes?: Uint8Array,
 ): number | undefined => {
-  const bytes = preBytes ?? encodePbrPng(raster);
+  const bytes = encodePbrPng(raster);
   if (!bytes) return undefined;
-  if (!preBytes) {
-    const existing = st.textures.findIndex((t) => t.name === name);
-    if (existing >= 0) return existing;
-  }
+  const existing = st.textures.findIndex((t) => t.name === name);
+  if (existing >= 0) return existing;
   return pushGltfImageTexture(bytes, name, samp, st.writer, {
     images: st.images,
     gltfTextures: st.textures,
@@ -76,26 +73,30 @@ const ensureLodTexture = (
   preEncoded?: ReadonlyMap<string, PackedStructureLayerAsset>,
 ) => {
   const existing = st.textures.findIndex((t) => t.name === tex.name);
-  let tid = existing;
-  let samp: number;
-  let pre: PackedStructureLayerAsset | undefined;
   if (existing >= 0) {
-    samp = st.textures[existing]?.sampler ?? 0;
-  } else {
-    pre = preEncoded?.get(tex.id);
-    const png = resolveTextureBasePng(tex, pre);
-    if (!png) return undefined;
-    samp = ensureGltfSampler(st.samplers, resolveAssetTextureFilter(tex));
-    tid = pushGltfImageTexture(png, tex.name, samp, st.writer, {
-      images: st.images,
-      gltfTextures: st.textures,
-    });
+    const samp = st.textures[existing]?.sampler ?? 0;
+    return {
+      tid: existing,
+      mrTid: ensureAuxTex(st, `${tex.name}_mr`, tex.pbr?.metallicRoughness, samp),
+      normalTid: ensureAuxTex(st, `${tex.name}_normal`, tex.pbr?.normal, samp),
+    };
   }
-  return {
-    tid,
-    mrTid: ensureAuxTex(st, `${tex.name}_mr`, tex.pbr?.metallicRoughness, samp, pre?.mrPng),
-    normalTid: ensureAuxTex(st, `${tex.name}_normal`, tex.pbr?.normal, samp, pre?.normalPng),
-  };
+  const pre = preEncoded?.get(tex.id);
+  const basePng = resolveTextureBasePng(tex, pre);
+  if (!basePng) return undefined;
+  const samp = ensureGltfSampler(st.samplers, resolveAssetTextureFilter(tex));
+  const pub = publishPbrChannelPngs(
+    tex.name,
+    {
+      basePng,
+      mrPng: pre?.mrPng ?? encodePbrPng(tex.pbr?.metallicRoughness),
+      normalPng: pre?.normalPng ?? encodePbrPng(tex.pbr?.normal),
+    },
+    samp,
+    st.writer,
+    { images: st.images, gltfTextures: st.textures },
+  );
+  return { tid: pub.baseTexIdx, mrTid: pub.mrTexIdx, normalTid: pub.normalTexIdx };
 };
 
 /** Resolve or create a LOD glTF material keyed by serialized payload for exact LOD0 reuse. */
@@ -126,9 +127,8 @@ export const resolveLodFoliageMaterial = (
   st: LodMaterialState,
   tex: TextureAsset | undefined,
   mats: Map<string, number>,
-  preEncoded?: ReadonlyMap<string, PackedStructureLayerAsset>,
 ): number | undefined => {
-  const r = tex ? ensureLodTexture(st, tex, preEncoded) : undefined;
+  const r = tex ? ensureLodTexture(st, tex) : undefined;
   return r
     ? dedupGltfMaterial(
         st.materials,

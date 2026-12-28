@@ -14,8 +14,7 @@ type OptionalStreamKey =
   | 'faceSt'
   | 'colors'
   | 'tangents'
-  | 'joints'
-  | 'weights';
+  | 'joints';
 
 interface WeldPrimitiveInput {
   readonly positions: ArrayLike<number>;
@@ -36,18 +35,7 @@ interface WeldPrimitiveInput {
   readonly colors?: ArrayLike<number>;
   readonly tangents?: ArrayLike<number>;
   readonly joints?: ArrayLike<number>;
-  readonly weights?: ArrayLike<number>;
   readonly indices: ArrayLike<number>;
-  readonly material?: number;
-  readonly sourceNodeId?: string;
-}
-
-interface WeldedPrimitiveResult extends WeldPrimitiveInput {
-  readonly vertexCountBefore: number;
-  readonly vertexCountAfter: number;
-  readonly triangleCountBefore: number;
-  readonly triangleCountAfter: number;
-  readonly removedDegenerateTriangles: number;
 }
 
 type StreamKind = 'float' | 'unitByte' | 'bytePair' | 'uint' | 'noWeld';
@@ -71,7 +59,7 @@ const FIXED_STREAMS: readonly (readonly [OptionalStreamKey, number, StreamKind, 
   ['faceSt', 2, 'bytePair', 'VEC2'],
   ['lightBake', 4, 'noWeld', 'VEC4'],
   ['tangents', 4, 'float', 'VEC4'],
-  ['weights', 4, 'float', 'VEC4'],
+  ['joints', 1, 'uint', 'SCALAR'],
 ];
 
 const HASH_F64 = new Float64Array(1);
@@ -101,18 +89,6 @@ const hashSlice = (h: number, values: ArrayLike<number>, base: number, stride: n
   return acc;
 };
 
-const resolveDynamicStride = (
-  values: ArrayLike<number>,
-  vertexCount: number,
-  a: number,
-  b: number,
-  message: string,
-): number => {
-  if (values.length === vertexCount * b) return b;
-  if (values.length === vertexCount * a) return a;
-  throw new Error(message);
-};
-
 const resolveActiveStreams = (
   input: WeldPrimitiveInput,
 ): { readonly vertexCount: number; readonly streams: readonly ActiveStream[] } => {
@@ -133,24 +109,11 @@ const resolveActiveStreams = (
     streams.push({ key, values, stride, kind });
   }
   if (input.colors !== undefined) {
-    const stride = resolveDynamicStride(
-      input.colors,
-      n,
-      3,
-      4,
-      'WeldMeshInput colors must match VEC3 or VEC4 vertex count.',
-    );
+    const stride = input.colors.length === n * 4 ? 4 : input.colors.length === n * 3 ? 3 : 0;
+    if (!stride) {
+      throw new Error('WeldMeshInput colors must match VEC3 or VEC4 vertex count.');
+    }
     streams.push({ key: 'colors', values: input.colors, stride, kind: 'float' });
-  }
-  if (input.joints !== undefined) {
-    const stride = resolveDynamicStride(
-      input.joints,
-      n,
-      1,
-      4,
-      'WeldMeshInput joints must match scalar or VEC4 vertex count.',
-    );
-    streams.push({ key: 'joints', values: input.joints, stride, kind: 'uint' });
   }
   return { vertexCount: n, streams };
 };
@@ -162,11 +125,7 @@ const hashStreamAt = (h: number, stream: ActiveStream, v: number): number => {
   if (kind === 'bytePair') {
     return mixWord(h, (values[v * 2]! & 0xff) | ((values[v * 2 + 1]! & 0xff) << 8));
   }
-  if (kind === 'uint') {
-    let acc = h;
-    for (let i = 0; i < stride; i += 1) acc = mixWord(acc, values[v * stride + i]! >>> 0);
-    return acc;
-  }
+  if (kind === 'uint') return mixWord(h, values[v]! >>> 0);
   return hashSlice(h, values, v * stride, stride);
 };
 
@@ -295,7 +254,6 @@ const compactTrianglesAndVertices = (
   const outIndices32 = new Uint32Array(indices.length);
   let outVerts = 0;
   let outIdxCount = 0;
-  let removedDegenerateTriangles = 0;
   const resolve = (idx: number) => (canon === null ? idx : canon[idx]!);
   const mapVert = (c: number): number => {
     let mapped = remap[c]!;
@@ -310,10 +268,7 @@ const compactTrianglesAndVertices = (
     const [a, b, c] = [indices[i]!, indices[i + 1]!, indices[i + 2]!];
     assertTriangleInBounds(a, b, c, vertexCount);
     const [ca, cb, cc] = [resolve(a), resolve(b), resolve(c)];
-    if (ca === cb || cb === cc || cc === ca) {
-      removedDegenerateTriangles += 1;
-      continue;
-    }
+    if (ca === cb || cb === cc || cc === ca) continue;
     if (owners) owners[outIdxCount / 3] = owners[i / 3];
     outIndices32[outIdxCount++] = mapVert(ca);
     outIndices32[outIdxCount++] = mapVert(cb);
@@ -322,7 +277,7 @@ const compactTrianglesAndVertices = (
   if (owners && outIdxCount) owners.length = outIdxCount / 3;
   const sliced32 = outIndices32.subarray(0, outIdxCount);
   const compactIndices = outVerts <= 65535 ? new Uint16Array(sliced32) : sliced32;
-  return { order, outVerts, compactIndices, removedDegenerateTriangles };
+  return { order, outVerts, compactIndices };
 };
 
 const copyStrided = <T extends Float64Array | Uint32Array>(
@@ -344,22 +299,16 @@ const copyStrided = <T extends Float64Array | Uint32Array>(
 export const weldPrimitiveGeometry = (
   input: WeldPrimitiveInput,
   owners?: import('../contract').TriangleOwners,
-): WeldedPrimitiveResult => {
+): WeldPrimitiveInput => {
   const { vertexCount, streams } = resolveActiveStreams(input);
-  const triBefore = input.indices.length / 3;
   const canon = deduplicateVertices(input, vertexCount, streams);
-  if (canon === null && isUnchangedUniqueMesh(input.indices, vertexCount)) {
-    return {
-      ...input,
-      vertexCountBefore: vertexCount,
-      vertexCountAfter: vertexCount,
-      triangleCountBefore: triBefore,
-      triangleCountAfter: triBefore,
-      removedDegenerateTriangles: 0,
-    };
-  }
-  const { order, outVerts, compactIndices, removedDegenerateTriangles } =
-    compactTrianglesAndVertices(input.indices, vertexCount, canon, owners);
+  if (canon === null && isUnchangedUniqueMesh(input.indices, vertexCount)) return input;
+  const { order, outVerts, compactIndices } = compactTrianglesAndVertices(
+    input.indices,
+    vertexCount,
+    canon,
+    owners,
+  );
   const compacted: Partial<Record<OptionalStreamKey, ArrayLike<number>>> = {};
   for (const s of streams) {
     compacted[s.key] = copyStrided(
@@ -377,12 +326,5 @@ export const weldPrimitiveGeometry = (
     normals: copyStrided(input.normals, order, outVerts, 3, new Float64Array(outVerts * 3)),
     ...compacted,
     indices: compactIndices,
-    vertexCountBefore: vertexCount,
-    vertexCountAfter: outVerts,
-    triangleCountBefore: triBefore,
-    triangleCountAfter: compactIndices.length / 3,
-    removedDegenerateTriangles,
-    ...(input.material === undefined ? {} : { material: input.material }),
-    ...(input.sourceNodeId === undefined ? {} : { sourceNodeId: input.sourceNodeId }),
   };
 };
