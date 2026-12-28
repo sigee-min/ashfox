@@ -337,7 +337,7 @@ const MAX_CONTACTS: usize = 256;
 impl SpatialScratch {
     fn new(contacts: usize) -> Self {
         Self {
-            vertices: Vec::with_capacity(64),
+            vertices: Vec::new(),
             hits: Vec::with_capacity(contacts),
             truncated: false,
             candidates: 0,
@@ -402,7 +402,7 @@ impl SpatialScratch {
         seconds: f64,
     ) -> Option<()> {
         let origin = V::from(q.origin);
-        let shift = if matches!(q.path, Path::Cast { .. }) {
+        let shift = if cast.travel > 0. && matches!(q.path, Path::Cast { .. }) {
             f.hit.velocity * seconds
         } else {
             V::ZERO
@@ -424,11 +424,12 @@ impl SpatialScratch {
             box_contact(a.min(b), a.max(b), &relative)
         } else {
             let n = points.len().checked_mul(cast.count)?;
-            if n > self.vertices.capacity() {
-                return None;
-            }
-            let pairs = n * (n + 1) / 2;
-            self.charge(if cast.radius > 0. { 2 * pairs } else { pairs })?;
+            let cost = n.checked_mul(n.checked_add(1)?)?;
+            self.charge(if cast.radius > 0. { cost } else { cost / 2 })?;
+            // Only grow reusable scratch for an expansion paid for by this call.
+            self.vertices
+                .try_reserve_exact(n.saturating_sub(self.vertices.len()))
+                .ok()?;
             hull(
                 points.iter().map(|p| frame.point(*p)),
                 &relative,
@@ -828,7 +829,7 @@ impl SpatialWorld {
         Some(held.revision)
     }
     /// Replace the complete set of moving instances from the current authoritative pose.
-    /// Casts follow each part's linear motion over `seconds`. Overlap and support sample now.
+    /// Positive casts follow each part's linear motion over `seconds`. Overlap and support sample now.
     pub fn pose<'a>(
         &mut self,
         items: impl IntoIterator<Item = &'a Instance<'a>>,
