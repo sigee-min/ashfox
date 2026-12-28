@@ -253,8 +253,6 @@ const readAtAttr = (state: ParseState, body: HookBodyData, val: HookAstValue): v
 type BodyKind = 'anchor' | 'volume' | 'cue' | 'meta' | 'zone';
 const readBodyField = (state: ParseState, body: HookBodyData, declKind: BodyKind) => {
   const keyTok = readIdent(state, 'property name');
-  if (keyTok.value === 'mc_block')
-    fail(state, 'hooks.syntax', 'Use target { minecraft = "..."; }.', keyTok);
   if (keyTok.value === 'target' && peek(state).value === '{') {
     if (declKind !== 'anchor' && declKind !== 'volume')
       fail(state, 'hooks.syntax', 'Target requires an anchor or volume.');

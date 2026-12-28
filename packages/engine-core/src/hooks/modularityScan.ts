@@ -1,12 +1,11 @@
-import { declFailure } from '@ashfox/internal-contracts';
+import { compareText } from '@ashfox/internal-contracts';
 import { lexProgramSource, type ProgramToken } from '../project/program/syntax/lex';
 import { sha256Digest } from '../provenance/digest';
-import { compareText } from '@ashfox/internal-contracts';
-import type { HookDiagnostic, HookSourceSpan, HookSourceUnit } from './contract';
+import type { HookSourceSpan } from './contract';
 
 type ImportRec = { path: string; resolved: string; alias: string; span: HookSourceSpan };
 export type SchemaRec = { name: string; ns: string; inline: boolean; span: HookSourceSpan };
-export type BlockRec = {
+type BlockRec = {
   kind: string;
   id: string;
   hash: string;
@@ -60,27 +59,6 @@ const resolveImport = (importer: string, spec: string, known: ReadonlySet<string
 
 const spanOf = (file: string, first: ProgramToken, last: ProgramToken): HookSourceSpan =>
   Object.freeze({ file, start: first.span.start, end: last.span.end });
-
-export const hookGuardDiag = (
-  severity: 'error' | 'warning',
-  code: string,
-  message: string,
-  token: string,
-  span: HookSourceSpan,
-  hint?: string,
-): HookDiagnostic => {
-  const { file, start } = span;
-  return Object.freeze({
-    ...declFailure(code, message, span),
-    severity,
-    file,
-    line: start.line,
-    column: start.column,
-    token,
-    span,
-    ...(hint !== undefined ? { hint } : {}),
-  });
-};
 
 const isSymbol = (tok: ProgramToken | undefined, value: string): boolean =>
   tok?.kind === 'symbol' && tok.value === value;
@@ -286,50 +264,7 @@ const collectRefs = (tokens: readonly ProgramToken[], f: FileFacts): void => {
   }
 };
 
-const mergeHookDecl = (
-  decl: {
-    readonly schema?: string;
-    readonly props: readonly {
-      readonly value: { readonly kind: string; readonly value: unknown };
-    }[];
-  },
-  aliases: ReadonlySet<string>,
-  f: FileFacts,
-): void => {
-  const dot = decl.schema ? decl.schema.indexOf('.') : -1;
-  if (dot > 0 && decl.schema) {
-    const prefix = decl.schema.slice(0, dot);
-    if (aliases.has(prefix)) f.usedAliases.add(prefix);
-    f.qualRefs.add(decl.schema);
-  } else if (decl.schema) f.localRefs.add(decl.schema);
-  for (const p of decl.props) {
-    if (p.value.kind === 'ref' && typeof p.value.value === 'string' && aliases.has(p.value.value)) {
-      f.usedAliases.add(p.value.value);
-    }
-  }
-};
-
-const mergeParsedUnit = (unit: HookSourceUnit, f: FileFacts): void => {
-  for (const s of unit.schemas) {
-    if (!f.schemas.some((i) => i.name === s.name))
-      f.schemas.push({ name: s.name, ns: s.namespace, inline: s.inline, span: s.span });
-  }
-  const aliases = new Set(f.imports.map((i) => i.alias));
-  for (const imp of unit.imports) {
-    aliases.add(imp.alias);
-    if (!f.imports.some((i) => i.alias === imp.alias)) {
-      f.imports.push({
-        path: imp.path,
-        resolved: resolveImport(f.file, imp.path, f.known),
-        alias: imp.alias,
-        span: imp.span,
-      });
-    }
-  }
-  for (const d of [...unit.anchors, ...unit.volumes, ...unit.cues, ...unit.meta, ...unit.zones]) {
-    mergeHookDecl(d, aliases, f);
-  }
-};
+export const MIN_BOILERPLATE_TOKENS = 10;
 
 export interface SourceModularitySummary {
   readonly inlineSchema: boolean;
@@ -337,7 +272,7 @@ export interface SourceModularitySummary {
 }
 
 const scanModularityTokens = (
-  input: { readonly path: string; readonly source: string; readonly parsedUnit?: HookSourceUnit },
+  input: { readonly path: string; readonly source: string },
   known: ReadonlySet<string>,
 ): { readonly tokens: readonly ProgramToken[]; readonly facts: FileFacts } => {
   const file = normalizeWorkspacePath(input.path);
@@ -345,8 +280,8 @@ const scanModularityTokens = (
   const hdr = unitHeader(tokens);
   const f: FileFacts = {
     file,
-    unitKind: input.parsedUnit?.unitKind ?? hdr.unitKind,
-    unitId: input.parsedUnit?.id ?? hdr.unitId,
+    unitKind: hdr.unitKind,
+    unitId: hdr.unitId,
     imports: [],
     schemas: [],
     blocks: [],
@@ -361,25 +296,21 @@ const scanModularityTokens = (
 };
 
 /** Summarizes inline schemas and canonical block hashes for one source file using the program lexer. */
-export const summarizeSourceModularity = (
-  source: string,
-  minBoilerplateTokens = 10,
-): SourceModularitySummary => {
+export const summarizeSourceModularity = (source: string): SourceModularitySummary => {
   const { facts } = scanModularityTokens({ path: '', source }, new Set());
   return Object.freeze({
     inlineSchema: facts.schemas.some((s) => s.inline),
     blocks: Object.freeze(
-      facts.blocks.filter((b) => b.count >= minBoilerplateTokens).map((b) => b.hash),
+      facts.blocks.filter((b) => b.count >= MIN_BOILERPLATE_TOKENS).map((b) => b.hash),
     ),
   });
 };
 
 export const analyzeModularityFile = (
-  input: { readonly path: string; readonly source: string; readonly parsedUnit?: HookSourceUnit },
+  input: { readonly path: string; readonly source: string },
   known: ReadonlySet<string>,
 ): FileFacts => {
   const { tokens, facts } = scanModularityTokens(input, known);
   collectRefs(tokens, facts);
-  if (input.parsedUnit) mergeParsedUnit(input.parsedUnit, facts);
   return facts;
 };

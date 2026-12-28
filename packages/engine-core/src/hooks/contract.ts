@@ -1,5 +1,8 @@
-import { type DiagnosticDetails } from '@ashfox/internal-contracts';
-import type { HookLiteralType } from '@ashfox/internal-contracts';
+import {
+  declFailure,
+  type DiagnosticDetails,
+  type HookLiteralType,
+} from '@ashfox/internal-contracts';
 import type { SourcePosition } from '../project/source/contract';
 import type { ModelColliderSet } from '../model/collider';
 import type { ModelDamageStateMeta } from '../model/hitzone';
@@ -47,6 +50,33 @@ export interface HookDiagnostic extends DiagnosticDetails {
   readonly token: string;
   readonly span: HookSourceSpan;
 }
+
+export const createHookDiagnostic = (
+  code: string,
+  message: string,
+  span: HookSourceSpan,
+  token: string,
+  options?: {
+    readonly severity?: 'error' | 'warning';
+    readonly hint?: string;
+    readonly details?: DiagnosticDetails;
+  },
+): HookDiagnostic => {
+  const {
+    file,
+    start: { line, column },
+  } = span;
+  return Object.freeze({
+    ...declFailure(code, message, span, options?.details),
+    ...(options?.severity !== undefined ? { severity: options.severity } : {}),
+    file,
+    line,
+    column,
+    token,
+    span,
+    ...(options?.hint !== undefined ? { hint: options.hint } : {}),
+  });
+};
 
 export type HookFieldType = HookLiteralType;
 
@@ -297,15 +327,11 @@ export interface HooksDocument {
 }
 
 export interface HookValidationOptions {
-  readonly armorSlots?: ReadonlyMap<string, ReadonlySet<string>>;
-  readonly schemas?: readonly HookSchemaDecl[];
   readonly importedUnits?: Readonly<Record<string, HookSourceUnit>>;
-  readonly includeStdSchemas?: boolean;
   readonly validParentIds?: Readonly<{
     readonly bones?: readonly string[];
     readonly rooms?: readonly string[];
     readonly floors?: readonly string[];
-    readonly surfaces?: readonly string[];
   }>;
 }
 
@@ -314,8 +340,6 @@ export interface HookValidationResult {
   readonly document: HooksDocument;
   readonly diagnostics: readonly HookDiagnostic[];
 }
-
-export type HookMirrorAxis = 'x' | 'y' | 'z';
 
 export interface HookBoneTransform {
   readonly id: string;
@@ -329,22 +353,17 @@ export interface HookRoomBounds {
   readonly id: string;
   readonly min: Vec3;
   readonly max: Vec3;
-  readonly parentId?: string;
-  readonly enclosure?: HookEnclosure;
 }
 
 export interface HookFloorFrame {
   readonly id: string;
   readonly y: number;
   readonly height: number;
-  readonly offset?: Vec3;
-  readonly parentId?: string;
 }
 
 export type HookTransformStep =
   | Readonly<{ kind: 'translate'; offset: Vec3 }>
-  | Readonly<{ kind: 'rotate'; degrees: Vec3; pivot?: Vec3 }>
-  | Readonly<{ kind: 'mirror'; axis: HookMirrorAxis; center: number }>;
+  | Readonly<{ kind: 'rotate'; degrees: Vec3; pivot?: Vec3 }>;
 
 export interface HookTransformContext {
   readonly bones?: Readonly<Record<string, HookBoneTransform>>;

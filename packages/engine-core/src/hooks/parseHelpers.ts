@@ -1,25 +1,26 @@
 import { afterStatement } from '@ashfox/internal-contracts/program';
-import { declFailure, type DiagnosticDetails } from '@ashfox/internal-contracts';
+import type { DiagnosticDetails } from '@ashfox/internal-contracts';
 import type { Vec2, Vec3 } from '../model/identity';
 import { docsHint } from '../project/source/suggest';
-import type {
-  HookAnchorDecl,
-  HookAstValue,
-  HookCueDecl,
-  HookDiagnostic,
-  HookFieldType,
-  HookImportDecl,
-  HookMcBlockDecl,
-  HookMetaDecl,
-  HookNumberUnit,
-  HookParentRef,
-  HookSchemaDecl,
-  HookSchemaField,
-  HookSourceSpan,
-  HookTargetKind,
-  HookUnitKind,
-  HookVolumeDecl,
-  HookZoneDecl,
+import {
+  createHookDiagnostic,
+  type HookAnchorDecl,
+  type HookAstValue,
+  type HookCueDecl,
+  type HookDiagnostic,
+  type HookFieldType,
+  type HookImportDecl,
+  type HookMcBlockDecl,
+  type HookMetaDecl,
+  type HookNumberUnit,
+  type HookParentRef,
+  type HookSchemaDecl,
+  type HookSchemaField,
+  type HookSourceSpan,
+  type HookTargetKind,
+  type HookUnitKind,
+  type HookVolumeDecl,
+  type HookZoneDecl,
 } from './contract';
 import { convertHookNumber } from './units';
 import type { ProgramToken } from '../project/program/syntax/lex';
@@ -105,16 +106,10 @@ export const fail = (
   hint?: string,
   details?: DiagnosticDetails,
 ): never => {
-  const span = toHookSpan(state.file, token.span);
   state.diagnostics.push(
-    Object.freeze({
-      ...declFailure(code, message, span, details),
-      file: state.file,
-      line: span.start.line,
-      column: span.start.column,
-      token: token.value || 'EOF',
-      span,
+    createHookDiagnostic(code, message, toHookSpan(state.file, token.span), token.value || 'EOF', {
       ...(hint !== undefined ? { hint } : {}),
+      ...(details !== undefined ? { details } : {}),
     }),
   );
   throw new ParseRecoveryError(message);
