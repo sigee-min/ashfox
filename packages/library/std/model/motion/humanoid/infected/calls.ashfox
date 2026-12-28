@@ -2,24 +2,25 @@ ashfox 1
 module calls {
   import "std/model/rig/biped" as biped;
 
+  pose ready : biped.BipedRig {
+    pelvis.position = (0, 0, 0);
+    pelvis.rotation = (0, 0, 0);
+    spine.rotation = (-6.8deg, 0, 1.2deg);
+    chest.rotation = (-10.2deg, 0, 1.8deg);
+    neck.rotation = (5.44deg, 0, 0);
+    head.rotation = (9deg, 0, 8deg);
+    left_arm.rotation = (43deg, 0, -23deg);
+    left_forearm.rotation = (37deg, 0, 0);
+    right_arm.rotation = (58deg, 0, 22deg);
+    right_forearm.rotation = (25deg, 0, 0);
+  }
+
   export motion expel : biped.BipedRig {
     purpose = action;
     duration = 1.166667s;
     fps = 30;
     loop = once;
     rest_relative = true;
-    pose ready {
-      pelvis.position = (0, 0, 0);
-      pelvis.rotation = (0, 0, 0);
-      spine.rotation = (-6.8deg, 0, 1.2deg);
-      chest.rotation = (-10.2deg, 0, 1.8deg);
-      neck.rotation = (5.44deg, 0, 0);
-      head.rotation = (9deg, 0, 8deg);
-      left_arm.rotation = (43deg, 0, -23deg);
-      left_forearm.rotation = (37deg, 0, 0);
-      right_arm.rotation = (58deg, 0, 22deg);
-      right_forearm.rotation = (25deg, 0, 0);
-    }
     pose clutch {
       pelvis.position = (-0.4u, -2u, 1u);
       pelvis.rotation = (0, -8deg, 0);
@@ -119,18 +120,6 @@ module calls {
     fps = 30;
     loop = once;
     rest_relative = true;
-    pose ready {
-      pelvis.position = (0, 0, 0);
-      pelvis.rotation = (0, 0, 0);
-      spine.rotation = (-6.8deg, 0, 1.2deg);
-      chest.rotation = (-10.2deg, 0, 1.8deg);
-      neck.rotation = (5.44deg, 0, 0);
-      head.rotation = (9deg, 0, 8deg);
-      left_arm.rotation = (43deg, 0, -23deg);
-      left_forearm.rotation = (37deg, 0, 0);
-      right_arm.rotation = (58deg, 0, 22deg);
-      right_forearm.rotation = (25deg, 0, 0);
-    }
     pose gather {
       pelvis.position = (0.5u, -2u, 1u);
       pelvis.rotation = (0, 12deg, 0);

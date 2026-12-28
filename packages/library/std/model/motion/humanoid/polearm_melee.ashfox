@@ -2,22 +2,33 @@ ashfox 1
 module polearm_melee {
   import "std/model/rig/biped" as biped;
 
+  pose brace : biped.BipedRig {
+    spine.rotation = (-2.4deg, -5.6deg, 0);
+    chest.rotation = (-3.6deg, -8.4deg, 0);
+    head.rotation = (6deg, 14deg, 0);
+    right_arm.rotation = (-1.31deg, -0.11deg, 9.97deg);
+    right_forearm.rotation = (26.77deg, -24.95deg, -101.47deg);
+    left_arm.rotation = (36.92deg, -0.9deg, -2.68deg);
+    left_forearm.rotation = (28.14deg, 38.62deg, 76.01deg);
+    weapon.rotation = (-47.37deg, 0.97deg, 76.77deg);
+  }
+  pose ready : biped.BipedRig {
+    spine.rotation = (-1.6deg, 4.8deg, 0);
+    chest.rotation = (-2.4deg, 7.2deg, 0);
+    head.rotation = (4deg, -12deg, 0);
+    right_arm.rotation = (16.7deg, 0.45deg, 3.05deg);
+    right_forearm.rotation = (29.54deg, -30.98deg, -76.54deg);
+    left_arm.rotation = (41.3deg, 7.05deg, 18.55deg);
+    left_forearm.rotation = (21deg, 14.04deg, 51.64deg);
+    weapon.rotation = (-34.69deg, 0.72deg, 72.08deg);
+  }
+
   export motion spear_thrust : biped.BipedRig {
     purpose = action;
     duration = 0.866667s;
     fps = 30;
     loop = once;
     rest_relative = true;
-    pose brace {
-      spine.rotation = (-2.4deg, -5.6deg, 0);
-      chest.rotation = (-3.6deg, -8.4deg, 0);
-      head.rotation = (6deg, 14deg, 0);
-      right_arm.rotation = (-1.31deg, -0.11deg, 9.97deg);
-      right_forearm.rotation = (26.77deg, -24.95deg, -101.47deg);
-      left_arm.rotation = (36.92deg, -0.9deg, -2.68deg);
-      left_forearm.rotation = (28.14deg, 38.62deg, 76.01deg);
-      weapon.rotation = (-47.37deg, 0.97deg, 76.77deg);
-    }
     pose draw {
       spine.rotation = (0.8deg, -14.4deg, 0);
       chest.rotation = (1.2deg, -21.6deg, 0);
@@ -79,16 +90,6 @@ module polearm_melee {
     fps = 30;
     loop = once;
     rest_relative = true;
-    pose brace {
-      spine.rotation = (-2.4deg, -5.6deg, 0);
-      chest.rotation = (-3.6deg, -8.4deg, 0);
-      head.rotation = (6deg, 14deg, 0);
-      right_arm.rotation = (-1.31deg, -0.11deg, 9.97deg);
-      right_forearm.rotation = (26.77deg, -24.95deg, -101.47deg);
-      left_arm.rotation = (36.92deg, -0.9deg, -2.68deg);
-      left_forearm.rotation = (28.14deg, 38.62deg, 76.01deg);
-      weapon.rotation = (-47.37deg, 0.97deg, 76.77deg);
-    }
     pose open {
       spine.rotation = (-2.4deg, -19.2deg, 0);
       chest.rotation = (-3.6deg, -28.8deg, 0);
@@ -150,16 +151,6 @@ module polearm_melee {
     fps = 30;
     loop = once;
     rest_relative = true;
-    pose ready {
-      spine.rotation = (-1.6deg, 4.8deg, 0);
-      chest.rotation = (-2.4deg, 7.2deg, 0);
-      head.rotation = (4deg, -12deg, 0);
-      right_arm.rotation = (16.7deg, 0.45deg, 3.05deg);
-      right_forearm.rotation = (29.54deg, -30.98deg, -76.54deg);
-      left_arm.rotation = (41.3deg, 7.05deg, 18.55deg);
-      left_forearm.rotation = (21deg, 14.04deg, 51.64deg);
-      weapon.rotation = (-34.69deg, 0.72deg, 72.08deg);
-    }
     pose load {
       spine.rotation = (2deg, -15.6deg, 0);
       chest.rotation = (3deg, -23.4deg, 0);
@@ -221,16 +212,6 @@ module polearm_melee {
     fps = 30;
     loop = once;
     rest_relative = true;
-    pose ready {
-      spine.rotation = (-1.6deg, 4.8deg, 0);
-      chest.rotation = (-2.4deg, 7.2deg, 0);
-      head.rotation = (4deg, -12deg, 0);
-      right_arm.rotation = (16.7deg, 0.45deg, 3.05deg);
-      right_forearm.rotation = (29.54deg, -30.98deg, -76.54deg);
-      left_arm.rotation = (41.3deg, 7.05deg, 18.55deg);
-      left_forearm.rotation = (21deg, 14.04deg, 51.64deg);
-      weapon.rotation = (-34.69deg, 0.72deg, 72.08deg);
-    }
     pose dip {
       spine.rotation = (-4.8deg, 9.6deg, 0);
       chest.rotation = (-7.2deg, 14.4deg, 0);

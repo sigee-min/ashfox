@@ -29,7 +29,7 @@ import type { SourceSpan } from '../../source/contract';
 import { sourceFailures } from '../../source/failure';
 import { docsHint } from '../../source/suggest';
 import { buildAssemblyDecl, createAssemblyState, readAssemblyEntry } from './assembly';
-import { parseMotion } from './motion';
+import { parseMotion, readPose } from './motion';
 import { parseComponent } from './component';
 import type {
   AssetDeclaration,
@@ -295,6 +295,7 @@ export class Parser implements AssetReader {
     if (keyword === 'style') return parseStyle(this, exported);
     if (keyword === 'surface') return parseSurface(this, exported);
     if (keyword === 'component') return parseComponent(this, exported);
+    if (!exported && keyword === 'pose') return readPose(this, 'module');
     if (keyword === 'motion') return parseMotion(this, exported);
     this.fail(
       'asset.invalid-scope',

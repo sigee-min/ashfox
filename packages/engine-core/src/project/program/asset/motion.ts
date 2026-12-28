@@ -14,6 +14,7 @@ import type {
   AssetMotionIkDecl,
   AssetMotionLayerDecl,
   AssetPoseDecl,
+  AssetModulePoseDecl,
   AssetPoseEntryDecl,
   AssetPoseKeyDecl,
   AssetPropertyDecl,
@@ -204,20 +205,29 @@ export const readPoseEntry = (reader: AssetReader): AssetPoseEntryDecl => {
   return Object.freeze({ target, property, value, span: join(start.span, value.span) });
 };
 
-const readPose = (reader: AssetReader): AssetPoseDecl => {
+const readRig = (reader: AssetReader) => {
+  reader.expect(':', 'Expected : <rig-contract>.');
+  return reader.qualified('Expected rig contract name.');
+};
+
+export function readPose(reader: AssetReader, scope: 'module'): AssetModulePoseDecl;
+export function readPose(reader: AssetReader, scope: 'motion'): AssetPoseDecl;
+export function readPose(reader: AssetReader, scope: 'module' | 'motion') {
   const start = reader.expectWord('pose', 'Expected pose.');
   const id = reader.id('Expected pose name.');
+  const rig = scope === 'module' ? readRig(reader) : undefined;
   const entries: AssetPoseEntryDecl[] = [];
   const close = readBraced(reader, 'a pose', () => {
     entries.push(readPoseEntry(reader));
   });
-  return Object.freeze({
-    kind: 'pose',
+  const pose = {
+    kind: 'pose' as const,
     id: id.value,
     entries: Object.freeze(entries),
     span: join(start.span, close.span),
-  });
-};
+  };
+  return Object.freeze(rig ? { ...pose, rig, exported: false as const } : pose);
+}
 
 const readPoseKey = (reader: AssetReader): AssetPoseKeyDecl => {
   const start = reader.expectWord('at', 'Expected at.');
@@ -376,7 +386,7 @@ const readMotionStatement = (reader: AssetReader, state: MotionParseState): void
   } else if (reader.checkWord('expression')) state.expressions.push(readExpressionTrack(reader));
   else if (reader.checkWord('layer')) state.layers.push(readLayer(reader));
   else if (reader.checkWord('wave')) state.waves.push(readWaveBinding(reader));
-  else if (reader.checkWord('pose')) state.poses.push(readPose(reader));
+  else if (reader.checkWord('pose')) state.poses.push(readPose(reader, 'motion'));
   else if (reader.checkWord('at')) state.poseKeys.push(readPoseKey(reader));
   else if (reader.checkWord('ik')) state.iks.push(readMotionIk(reader));
   else if (reader.checkWord('secondary')) state.secondaries.push(readSecondary(reader));
@@ -392,8 +402,7 @@ const readMotionStatement = (reader: AssetReader, state: MotionParseState): void
 export const parseMotion = (reader: AssetReader, exported: boolean): AssetMotionDecl => {
   const start = reader.expectWord('motion', 'Expected motion.');
   const id = reader.id('Expected motion name.');
-  reader.expect(':', 'Motion requires : <rig-contract>.');
-  const rig = reader.qualified('Expected rig contract name.');
+  const rig = readRig(reader);
   const state: MotionParseState = {
     requiredJoints: [],
     properties: [],

@@ -117,6 +117,36 @@ for (const [action, code] of [
   assert.ok(!bad.ok && bad.diagnostics.some((d) => d.code === 'asset.' + code + '-action'));
 }
 
+const raised = 'pose raised { root.position = (0u, 2u, 0u); }';
+const localPoses = strides.replaceAll(
+  'track root.rotation',
+  raised + ' at 0s pose raised; track root.rotation',
+);
+const shared = localPoses
+  .replaceAll(raised, '')
+  .replace('export motion idle', raised.replace('raised', 'raised : R') + ' export motion idle');
+const localPair = compile('fwd', localPoses);
+const sharedPair = compile('fwd', shared);
+assert.ok(localPair.ok && sharedPair.ok);
+assert.deepEqual(sharedPair.products[0]!.model.animations, localPair.products[0]!.model.animations);
+const otherRig = forwardSource
+  .slice(forwardSource.indexOf('export resource R'), forwardSource.indexOf('export skeleton'))
+  .replace('resource R', 'resource Other');
+for (const [source, error] of [
+  [shared.replace('pose raised;', 'pose missing;'), 'motion or module'],
+  [shared.replace('at 0s', raised + ' at 0s'), 'Duplicate pose'],
+  [
+    shared
+      .replace('raised : R', 'raised : Other')
+      .replace('export motion idle', otherRig + 'export motion idle'),
+    'different rig',
+  ],
+  [shared.replaceAll('at 0s pose raised;', ''), 'asset.unused-declaration'],
+] as const) {
+  const bad = compile('fwd', source);
+  assert.ok(!bad.ok && bad.diagnostics.some((d) => d.code === error || d.message.includes(error)));
+}
+
 const INVALID_CASES: readonly (readonly [string, string, readonly string[]])[] = [
   [
     'design_cycle',

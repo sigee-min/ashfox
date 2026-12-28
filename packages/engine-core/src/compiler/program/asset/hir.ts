@@ -2,7 +2,7 @@ import { compareText, declFailure } from '@ashfox/internal-contracts';
 import { deepFreeze, freeze } from '../../../immutable';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';
 import type { WorkspaceCompilationClosure } from '../../../project/workspace/closure';
-import { buildMotion } from './hir/motion';
+import { buildModulePose, buildMotion, type ModulePose } from './hir/motion';
 import {
   buildAssetAssembly,
   buildRigContract,
@@ -245,7 +245,9 @@ export const buildAssetHir = (closure: WorkspaceCompilationClosure): AssetHirRes
     const resolveChart = resolveStyles(context, states, byKind.get('style') ?? []);
     fill('surface', tables.surfaces, (s, e) => buildSurface(s, e, resolveChart));
     fill('component', tables.components, buildComponent);
-    fill('motion', tables.motions, buildMotion);
+    const poses = nullRecord<ModulePose>();
+    fill('pose', poses, buildModulePose);
+    fill('motion', tables.motions, (s, e) => buildMotion(s, e, poses));
     fill('asset', tables.assets, buildAssetAssembly);
     if (diagnostics.length > 0) throw new AssetBudgetAbort();
     return freeze({

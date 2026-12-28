@@ -2,6 +2,16 @@ ashfox 1
 module lifecycle {
  import "std/model/rig/biped" as biped;
 
+pose upright : biped.BipedRig {
+ pelvis.position=(0u,0u,0u);
+ pelvis.rotation=(0,0,0); spine.rotation=(0,0,0);
+ head.rotation=(0,0,0); left_arm.rotation=(0,0,0);
+ left_forearm.rotation=(0,0,0); right_arm.rotation=(0,0,0);
+ right_forearm.rotation=(0,0,0); left_leg.rotation=(0,0,0);
+ left_shin.rotation=(0,0,0); left_foot.rotation=(0,0,0);
+ right_leg.rotation=(0,0,0); right_shin.rotation=(0,0,0);
+ right_foot.rotation=(0,0,0);
+}
 
  export motion biped_hit_light : biped.BipedRig {
   purpose=action;
@@ -191,16 +201,6 @@ module lifecycle {
   duration=1s;
   fps=30; loop=hold_on_last_frame;
   rest_relative=true;
-  pose upright {
-   pelvis.position=(0u,0u,0u);
-   pelvis.rotation=(0,0,0); spine.rotation=(0,0,0);
-   head.rotation=(0,0,0); left_arm.rotation=(0,0,0);
-   left_forearm.rotation=(0,0,0); right_arm.rotation=(0,0,0);
-   right_forearm.rotation=(0,0,0); left_leg.rotation=(0,0,0);
-   left_shin.rotation=(0,0,0); left_foot.rotation=(0,0,0);
-   right_leg.rotation=(0,0,0); right_shin.rotation=(0,0,0);
-   right_foot.rotation=(0,0,0);
-  }
   pose buckle {
    pelvis.position=(0u,-4.6u,-1u);
    pelvis.rotation=(-22deg,0,0);
@@ -268,16 +268,6 @@ module lifecycle {
   duration=1s;
   fps=30; loop=hold_on_last_frame;
   rest_relative=true;
-  pose upright {
-   pelvis.position=(0u,0u,0u);
-   pelvis.rotation=(0,0,0); spine.rotation=(0,0,0);
-   head.rotation=(0,0,0); left_arm.rotation=(0,0,0);
-   left_forearm.rotation=(0,0,0); right_arm.rotation=(0,0,0);
-   right_forearm.rotation=(0,0,0); left_leg.rotation=(0,0,0);
-   left_shin.rotation=(0,0,0); left_foot.rotation=(0,0,0);
-   right_leg.rotation=(0,0,0); right_shin.rotation=(0,0,0);
-   right_foot.rotation=(0,0,0);
-  }
   pose tip_back {
    pelvis.position=(0u,-3.2u,1.4u);
    pelvis.rotation=(26deg,0,0);

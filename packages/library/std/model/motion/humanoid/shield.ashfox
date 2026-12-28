@@ -2,6 +2,18 @@ ashfox 1
 module shield {
   import "std/model/rig/biped" as biped;
 
+  pose guard : biped.BipedRig {
+    spine.rotation = (-3.6deg, -8.8deg, 0);
+    chest.rotation = (-5.4deg, -13.2deg, 0);
+    head.rotation = (9deg, 22deg, 0);
+    right_arm.rotation = (-6.36deg, -1.96deg, 34.31deg);
+    right_forearm.rotation = (68.17deg, -41.16deg, -30.6deg);
+    weapon.rotation = (-32.49deg, -18.47deg, 29.07deg);
+    left_arm.rotation = (41.23deg, -6.45deg, -17.03deg);
+    left_forearm.rotation = (38.03deg, 47.45deg, 55.67deg);
+    left_hand.rotation = (-17.39deg, -33.16deg, -69.78deg);
+  }
+
   export motion shield_idle : biped.BipedRig {
     purpose = rest;
     duration = 2s;
@@ -44,17 +56,6 @@ module shield {
     fps = 30;
     loop = loop;
     rest_relative = true;
-    pose guard {
-      spine.rotation = (-3.6deg, -8.8deg, 0);
-      chest.rotation = (-5.4deg, -13.2deg, 0);
-      head.rotation = (9deg, 22deg, 0);
-      right_arm.rotation = (-6.36deg, -1.96deg, 34.31deg);
-      right_forearm.rotation = (68.17deg, -41.16deg, -30.6deg);
-      weapon.rotation = (-32.49deg, -18.47deg, 29.07deg);
-      left_arm.rotation = (41.23deg, -6.45deg, -17.03deg);
-      left_forearm.rotation = (38.03deg, 47.45deg, 55.67deg);
-      left_hand.rotation = (-17.39deg, -33.16deg, -69.78deg);
-    }
     pose brace {
       spine.rotation = (-4.8deg, -10.8deg, 0);
       chest.rotation = (-7.2deg, -16.2deg, 0);
@@ -81,17 +82,6 @@ module shield {
     fps = 30;
     loop = once;
     rest_relative = true;
-    pose guard {
-      spine.rotation = (-3.6deg, -8.8deg, 0);
-      chest.rotation = (-5.4deg, -13.2deg, 0);
-      head.rotation = (9deg, 22deg, 0);
-      right_arm.rotation = (-6.36deg, -1.96deg, 34.31deg);
-      right_forearm.rotation = (68.17deg, -41.16deg, -30.6deg);
-      weapon.rotation = (-32.49deg, -18.47deg, 29.07deg);
-      left_arm.rotation = (41.23deg, -6.45deg, -17.03deg);
-      left_forearm.rotation = (38.03deg, 47.45deg, 55.67deg);
-      left_hand.rotation = (-17.39deg, -33.16deg, -69.78deg);
-    }
     pose gather {
       spine.rotation = (-1.2deg, 7.6deg, 0);
       chest.rotation = (-1.8deg, 11.4deg, 0);

@@ -257,7 +257,7 @@ export interface AssetComponentDecl {
   readonly span: SourceSpan;
 }
 
-import type { AssetMotionDecl } from './motionDecls';
+import type { AssetMotionDecl, AssetModulePoseDecl } from './motionDecls';
 export * from './motionDecls';
 
 export interface AssetAssemblyUse {
@@ -407,6 +407,7 @@ export type AssetDeclaration =
   | AssetStyleDecl
   | AssetSurfaceDecl
   | AssetComponentDecl
+  | AssetModulePoseDecl
   | AssetMotionDecl
   | AssetAssemblyDecl;
 

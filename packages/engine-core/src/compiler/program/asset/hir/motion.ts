@@ -40,6 +40,7 @@ import type {
   AssetMotionDecl,
   AssetMotionLayerDecl,
   AssetPoseKeyDecl,
+  AssetPoseDecl,
   AssetPropertyDecl,
   AssetValueType,
   AssetWaveBindingDecl,
@@ -64,6 +65,7 @@ import {
   type TypedMotionLayer,
   type TypedMotionTrack,
   type TypedPose,
+  type AssetSymbolId,
   type TypedPoseEntry,
   type TypedPoseKey,
   type TypedRigContract,
@@ -104,6 +106,8 @@ interface MotionScope {
   readonly rig: TypedRigContract;
   readonly duration: AssetNumberValue;
   readonly loop: boolean;
+  readonly poses: Record<string, TypedPose>;
+  readonly modulePoses: Readonly<Record<string, ModulePose>>;
 }
 
 const withinDuration = (start: Fraction, end: Fraction, duration: Fraction): boolean =>
@@ -961,14 +965,23 @@ const readDurationTime = (
   return sec as TypedMotionKey['time'] | null;
 };
 
+const resolvePose = ({ s, rig, poses, modulePoses }: MotionScope, key: AssetPoseKeyDecl) => {
+  if (poses[key.poseId]) return;
+  const symbol = s.state.symbols.get(key.poseId)?.symbol;
+  const shared = symbol && modulePoses[symbol.key];
+  if (!shared) s.badProp(key.span, `Unknown pose "${key.poseId}" in motion or module.`);
+  else if (shared.rig !== rig.symbol.key)
+    s.badProp(key.span, `Pose "${key.poseId}" belongs to a different rig.`);
+  else poses[key.poseId] = shared.pose;
+};
+
 const buildPoseKeys = (
   m: MotionScope,
-  poseIds: ReadonlySet<string>,
   keys: readonly AssetPoseKeyDecl[],
 ): readonly TypedPoseKey[] => {
   const result: TypedPoseKey[] = [];
   for (const pk of keys) {
-    if (!poseIds.has(pk.poseId)) m.s.badProp(pk.span, `Unknown pose "${pk.poseId}".`);
+    resolvePose(m, pk);
     const t = readDurationTime(m, pk.time, 'Pose key time must lie within duration.');
     if (t?.type === 'second')
       result.push({
@@ -1006,7 +1019,6 @@ const MIRROR_MODES = ['antiphase', 'sync'] as const;
 
 const buildLayers = (
   m: MotionScope,
-  poseIds: ReadonlySet<string>,
   layers: readonly AssetMotionLayerDecl[],
 ): readonly TypedMotionLayer[] =>
   layers.map((layer) => {
@@ -1040,7 +1052,7 @@ const buildLayers = (
       gait: layer.gait ? buildGaitSpec(m, layer.gait) : null,
       tracks: collectMotionTracks(m, layer.tracks),
       waves: buildWaves(s, rig, layer.waves),
-      poseKeys: buildPoseKeys(m, poseIds, layer.poseKeys),
+      poseKeys: buildPoseKeys(m, layer.poseKeys),
       span: layer.span,
     };
   });
@@ -1180,38 +1192,60 @@ const requiredJoints = (s: LowerScope, rig: TypedRigContract, decl: AssetMotionD
     return id;
   });
 
-export const buildMotion = (s: LowerScope, entry: AssemblyEntry): TypedMotion | null => {
+const buildPose = (s: LowerScope, rig: TypedRigContract, pose: AssetPoseDecl): TypedPose => {
+  const entries: TypedPoseEntry[] = [];
+  const seenCh = new Set<string>();
+  for (const e of pose.entries) {
+    if (
+      !claimChannel(seenCh, e.target, e.property, e.span, s) ||
+      !checkJointChannel(s, rig, e.target, e.property, e.span)
+    )
+      continue;
+    const val = evaluateChannelValue(s, e.property, e.value);
+    if (val) entries.push({ target: e.target, property: e.property, value: val, span: e.span });
+  }
+  return { id: pose.id, entries, span: pose.span };
+};
+
+export type ModulePose = {
+  symbol: AssetSymbolId;
+  rig: string;
+  pose: TypedPose;
+};
+
+export const buildModulePose = (s: LowerScope, entry: AssemblyEntry): ModulePose | null => {
+  const decl = entry.declaration;
+  if (decl.kind !== 'pose') return null;
+  const rig = readRigContract(s, decl.rig)?.value;
+  if (!rig) return null;
+  return { symbol: entry.symbol, rig: rig.symbol.key, pose: buildPose(s, rig, decl) };
+};
+
+export const buildMotion = (
+  s: LowerScope,
+  entry: AssemblyEntry,
+  modulePoses: Readonly<Record<string, ModulePose>>,
+): TypedMotion | null => {
   const decl = entry.declaration as AssetMotionDecl;
   const resolved = readRigContract(s, decl.rig);
   if (!resolved) return null;
   const rig = resolved.value;
   const header = validateMotionHeader(s, decl);
   if (!header) return null;
-  const m: MotionScope = { s, rig, duration: header.duration, loop: header.loop === 'loop' };
-  const poses: TypedPose[] = [];
-  const seenPoses = new Set<string>();
-  for (const pose of decl.poses) {
-    s.unique(
-      seenPoses,
-      pose.id,
-      pose.span,
-      'asset.duplicate-property',
-      `Duplicate pose "${pose.id}".`,
-    );
-    const entries: TypedPoseEntry[] = [];
-    const seenCh = new Set<string>();
-    for (const e of pose.entries) {
-      if (
-        !claimChannel(seenCh, e.target, e.property, e.span, s) ||
-        !checkJointChannel(s, rig, e.target, e.property, e.span)
-      )
-        continue;
-      const val = evaluateChannelValue(s, e.property, e.value);
-      if (val) entries.push({ target: e.target, property: e.property, value: val, span: e.span });
-    }
-    poses.push({ id: pose.id, entries, span: pose.span });
-  }
-  const poseIds = new Set(poses.map((p) => p.id));
+  const poses = collectRecord(s, decl.poses, 'asset.duplicate-property', 'Pose', (pose) => {
+    if (s.state.symbols.get(pose.id)?.symbol.kind === 'pose')
+      s.badProp(pose.span, `Duplicate pose "${pose.id}" in motion and module.`);
+    return buildPose(s, rig, pose);
+  });
+  const m: MotionScope = {
+    s,
+    rig,
+    poses,
+    modulePoses,
+    duration: header.duration,
+    loop: header.loop === 'loop',
+  };
+  const poseKeys = buildPoseKeys(m, decl.poseKeys);
   const expressions = buildMotionExpressions(m, decl);
   const iks: TypedMotionIk[] = decl.iks.map((ik) => {
     checkIkLimb(s, rig, ik.limb, ik.span);
@@ -1230,7 +1264,7 @@ export const buildMotion = (s: LowerScope, entry: AssemblyEntry): TypedMotion | 
     });
     return { limb: ik.limb, footLocks, span: ik.span };
   });
-  const layers = buildLayers(m, poseIds, decl.layers);
+  const layers = buildLayers(m, decl.layers);
   validateGaitBindings(s, layers, iks);
   const secondaries: SecondarySpec[] = decl.secondaries.map((sec) => {
     if (sec.targetKind === 'joint') checkJointChannel(s, rig, sec.targetId, 'rotation', sec.span);
@@ -1259,8 +1293,8 @@ export const buildMotion = (s: LowerScope, entry: AssemblyEntry): TypedMotion | 
     tracks: collectMotionTracks(m, decl.tracks),
     layers,
     waves: buildWaves(s, rig, decl.waves),
-    poses,
-    poseKeys: buildPoseKeys(m, poseIds, decl.poseKeys),
+    poses: Object.values(poses),
+    poseKeys,
     iks,
     secondaries,
     combat: buildCombatOps(m, decl.combatOps),

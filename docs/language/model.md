@@ -553,6 +553,36 @@ corresponding channel. Motions also support `wave`, `pose`, `at ... pose`,
 `layer`, `expression` (facial slot timelines), `ik` (`foot_lock`), `secondary` (`chain`/`joint`), combat operations
 (`squash`, `smear`, `hitstop`, `recoil`), and `cue` (`sound`, `vfx`, `event`).
 
+### Sharing a pose across motions
+
+Declare a private `pose` beside the motions in a module or model. Give it the
+same rig contract as each motion that uses it. A motion or layer can key that
+pose by name, with its own timing and curve. Keep a pose used by just one
+motion inside that motion. Local and shared pose names must be distinct.
+
+An omitted channel stays absent. Writing a zero rotation explicitly keys the
+rest rotation. Here the arm rises in one clip and stays raised in the next.
+
+```text
+ashfox 1
+module signals {
+  import "std/model/rig/biped" as biped;
+  pose raised : biped.BipedRig { right_arm.rotation = (60deg, 0deg, 0deg); }
+
+  export motion signal : biped.BipedRig {
+    purpose = action; duration = 1s; fps = 30; loop = once;
+    pose low { right_arm.rotation = (0deg, 0deg, 0deg); }
+    at 0s pose low smooth;
+    at 1s pose raised smooth;
+  }
+  export motion hold : biped.BipedRig {
+    purpose = action; duration = 1s; fps = 30; loop = loop;
+    at 0s pose raised smooth;
+    at 1s pose raised smooth;
+  }
+}
+```
+
 ## 6. Assembly
 
 A `model` unit selects one concrete skeleton, zero or more distinct motions (`motions = [...]`),

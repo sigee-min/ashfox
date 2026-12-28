@@ -2,23 +2,35 @@ ashfox 1
 module stance {
   import "std/model/rig/biped" as biped;
 
+  pose lowered : biped.BipedRig {
+    spine.rotation = (-1.8deg, -0.9deg, 0);
+    chest.rotation = (-2.1991deg, -1.1007deg, 0.0346deg);
+    head.rotation = (4.0024deg, 1.9951deg, -0.1396deg);
+    right_arm.rotation = (74.6446deg, -6.5431deg, -11.8642deg);
+    right_forearm.rotation = (-30.4723deg, -53.4879deg, -112.162deg);
+    right_hand.rotation = (-37.7436deg, -56.1343deg, 102.9791deg);
+    left_arm.rotation = (70.361deg, 31.3495deg, 44.1867deg);
+    left_forearm.rotation = (10.5492deg, 3.6433deg, 11.5009deg);
+    left_hand.rotation = (-114.4123deg, -24.5133deg, -80.9879deg);
+  }
+  pose shouldered : biped.BipedRig {
+    spine.rotation = (0, -1.8deg, 0);
+    chest.rotation = (0, -2.2deg, 0);
+    head.rotation = (0, 4deg, 0);
+    right_arm.rotation = (57.8437deg, -28.8445deg, -55.3037deg);
+    right_forearm.rotation = (28.5978deg, -21.5006deg, -40.6107deg);
+    right_hand.rotation = (-58.6563deg, -66.1328deg, 98.4159deg);
+    left_arm.rotation = (66.807deg, 30.5455deg, 40.0619deg);
+    left_forearm.rotation = (25.015deg, 21.882deg, 36.472deg);
+    left_hand.rotation = (-63.9685deg, 36.7084deg, -86.3172deg);
+  }
+
   export motion low_ready : biped.BipedRig {
     purpose = action;
     duration = 1.5s;
     fps = 30;
     loop = loop;
     rest_relative = true;
-    pose f0 {
-      spine.rotation = (-1.8deg, -0.9deg, 0);
-      chest.rotation = (-2.1991deg, -1.1007deg, 0.0346deg);
-      head.rotation = (4.0024deg, 1.9951deg, -0.1396deg);
-      right_arm.rotation = (74.6446deg, -6.5431deg, -11.8642deg);
-      right_forearm.rotation = (-30.4723deg, -53.4879deg, -112.162deg);
-      right_hand.rotation = (-37.7436deg, -56.1343deg, 102.9791deg);
-      left_arm.rotation = (70.361deg, 31.3495deg, 44.1867deg);
-      left_forearm.rotation = (10.5492deg, 3.6433deg, 11.5009deg);
-      left_hand.rotation = (-114.4123deg, -24.5133deg, -80.9879deg);
-    }
     pose f23 {
       spine.rotation = (-1.35deg, -1.35deg, 0);
       chest.rotation = (-1.6484deg, -1.6506deg, 0.0389deg);
@@ -32,9 +44,9 @@ module stance {
     }
     layer upper : override {
       mask = [spine, chest, head, right_arm, right_forearm, right_hand, left_arm, left_forearm, left_hand];
-      at 0s pose f0 linear;
+      at 0s pose lowered linear;
       at 0.766667s pose f23 linear;
-      at 1.5s pose f0 linear;
+      at 1.5s pose lowered linear;
     }
 
   }
@@ -45,17 +57,6 @@ module stance {
     fps = 30;
     loop = once;
     rest_relative = true;
-    pose f0 {
-      spine.rotation = (-1.8deg, -0.9deg, 0);
-      chest.rotation = (-2.1991deg, -1.1007deg, 0.0346deg);
-      head.rotation = (4.0024deg, 1.9951deg, -0.1396deg);
-      right_arm.rotation = (74.6446deg, -6.5431deg, -11.8642deg);
-      right_forearm.rotation = (-30.4723deg, -53.4879deg, -112.162deg);
-      right_hand.rotation = (-37.7436deg, -56.1343deg, 102.9791deg);
-      left_arm.rotation = (70.361deg, 31.3495deg, 44.1867deg);
-      left_forearm.rotation = (10.5492deg, 3.6433deg, 11.5009deg);
-      left_hand.rotation = (-114.4123deg, -24.5133deg, -80.9879deg);
-    }
     pose f3 {
       spine.rotation = (-3.15deg, 3.15deg, 0);
       chest.rotation = (-3.8299deg, 3.8571deg, -0.2119deg);
@@ -78,24 +79,13 @@ module stance {
       left_forearm.rotation = (24.6683deg, 13.8824deg, 29.2143deg);
       left_hand.rotation = (-62.4322deg, 28.9224deg, -74.5578deg);
     }
-    pose f10 {
-      spine.rotation = (0, -1.8deg, 0);
-      chest.rotation = (0, -2.2deg, 0);
-      head.rotation = (0, 4deg, 0);
-      right_arm.rotation = (57.8437deg, -28.8445deg, -55.3037deg);
-      right_forearm.rotation = (28.5978deg, -21.5006deg, -40.6107deg);
-      right_hand.rotation = (-58.6563deg, -66.1328deg, 98.4159deg);
-      left_arm.rotation = (66.807deg, 30.5455deg, 40.0619deg);
-      left_forearm.rotation = (25.015deg, 21.882deg, 36.472deg);
-      left_hand.rotation = (-63.9685deg, 36.7084deg, -86.3172deg);
-    }
     layer upper : override {
       mask = [spine, chest, head, right_arm, right_forearm, right_hand, left_arm, left_forearm, left_hand];
-      at 0s pose f0 linear;
+      at 0s pose lowered linear;
       at 0.1s pose f3 linear;
       at 0.233333s pose f7 linear;
-      at 0.333333s pose f10 linear;
-      at 0.4s pose f10 linear;
+      at 0.333333s pose shouldered linear;
+      at 0.4s pose shouldered linear;
     }
     cue 0.1s sound "fabric_rustle" at weapon;
     cue 0.333333s event "aligned" at weapon;
@@ -108,17 +98,6 @@ module stance {
     fps = 30;
     loop = loop;
     rest_relative = true;
-    pose f0 {
-      spine.rotation = (0, -1.8deg, 0);
-      chest.rotation = (0, -2.2deg, 0);
-      head.rotation = (0, 4deg, 0);
-      right_arm.rotation = (57.8437deg, -28.8445deg, -55.3037deg);
-      right_forearm.rotation = (28.5978deg, -21.5006deg, -40.6107deg);
-      right_hand.rotation = (-58.6563deg, -66.1328deg, 98.4159deg);
-      left_arm.rotation = (66.807deg, 30.5455deg, 40.0619deg);
-      left_forearm.rotation = (25.015deg, 21.882deg, 36.472deg);
-      left_hand.rotation = (-63.9685deg, 36.7084deg, -86.3172deg);
-    }
     pose f24 {
       spine.rotation = (0, -1.35deg, 0);
       chest.rotation = (0, -1.65deg, 0);
@@ -132,9 +111,9 @@ module stance {
     }
     layer upper : override {
       mask = [spine, chest, head, right_arm, right_forearm, right_hand, left_arm, left_forearm, left_hand];
-      at 0s pose f0 linear;
+      at 0s pose shouldered linear;
       at 0.8s pose f24 linear;
-      at 1.6s pose f0 linear;
+      at 1.6s pose shouldered linear;
     }
 
   }
