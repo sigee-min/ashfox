@@ -9,7 +9,7 @@ import { compileQuantizedGltfPrimitive } from '../../mesh/primitive';
 import type { GltfPrimitive } from '../../contract';
 import type { RegionalTileRecord } from '../../../../../../../library/sdk/spec/regionalIndex';
 import { TERRAIN_UV_UNIT_SCALE } from '../terrainMaterial';
-import { compileWaterBodyPrimitives } from '../worldWaterLook';
+import { compileWaterPrimitive } from '../worldWaterLook';
 import { appendClosing } from './faces';
 import type { TileMesh } from './faces';
 import type { RegionalContext } from './types';
@@ -67,11 +67,7 @@ export const tileGlb = (name: string, mesh: TileMesh, context: RegionalContext):
     );
   }
   if (water.indices.length > 0) {
-    const slice = { bodyIndex: 0, isCascade: false, buf: water };
-    const slots = new Map([[0, { surface: WATER_MATERIAL, cascade: -1 }]]);
-    primitives.push(
-      ...compileWaterBodyPrimitives(writer, [slice], slots, bounds, materials, new Map()),
-    );
+    primitives.push(compileWaterPrimitive(writer, water, WATER_MATERIAL, bounds, materials));
   }
   const half = (mesh.side * cell * blockMeters) / 2;
   const node = {

@@ -13,7 +13,7 @@ import { CUBE_FACE_FRAMES } from '../../../../model/scene';
 import type { GltfPrimitiveData } from '../contract';
 import { insetChartUvs, remapUvsByRect, uvInsetTexelsFor } from '../material/atlasPack';
 import { scale3 } from '../../../../math/vec3';
-import type { GltfSceneCompileOptions } from './binary';
+import type { GltfGeometryOptions } from './binary';
 
 const rotateUvs = (
   uvs: [Vec2, Vec2, Vec2, Vec2],
@@ -43,7 +43,7 @@ const compileFaceUvs = (
 export const compileGltfCubePrimitiveData = (
   document: ProjectDocument,
   cube: CubeNode,
-  options: GltfSceneCompileOptions,
+  options: GltfGeometryOptions,
 ): GltfPrimitiveData[] => {
   const pivot = cubeGeometryPivot(cube);
   const bounds = cubeUnrotatedBounds(cube);

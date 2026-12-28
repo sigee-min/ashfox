@@ -19,28 +19,23 @@ import {
   type TaperNode,
   type WedgeNode,
 } from '../../../../model';
-import { effectivelyVisibleSceneNodeIds } from '../../../../sceneVisibility';
 import { partBounds, type ModelAabb } from '../../../../model/collider';
 import type { CanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { compileOpaqueCubeFaceOcclusion } from '../../../occlusion/cube';
-import { compileGltfCubePrimitiveData } from '../mesh/cube';
-import { compileGltfPlanePrimitiveData } from '../mesh/plane';
 import type { GltfPrimitiveData } from '../contract';
-import type { GltfSceneCompileOptions } from '../scene';
+import type { GltfGeometryOptions } from '../mesh/binary';
 import type { LinearRgb } from '../../../../textures/colorSpace';
 import { resolveLod2FaceColor } from './lodMat';
 import {
   collectLodTextures,
-  computeModelBoundsAndPartSizes,
   filterLodAnims,
   lodGeometryOptions,
   retainedDetails,
   type ModelBoundsAnalysis,
   type ModelLod2Mesh,
 } from './modelLodShell';
-import { compileGltfCustomPrimitiveData } from '../mesh/primMesh';
 import { invertAffineMat4, transformPointMat4, type Mat4 } from '../../../../math/affine';
-import { transformPrimitiveByWorldMat4 } from '../mesh/transform';
+import { primitiveDataForGltfNode, transformPrimitiveByWorldMat4 } from '../mesh/transform';
 import {
   add3,
   sub3,
@@ -56,7 +51,7 @@ const BONE_DROP = 0.55;
 interface Lod2Ctx {
   doc: ProjectDocument;
   worlds: ReadonlyMap<string, Mat4>;
-  opts: GltfSceneCompileOptions;
+  opts: GltfGeometryOptions;
   rasters: Map<string, CanonicalTextureRaster | null>;
   colorsCache: Map<string, LinearRgb>;
   positions: number[];
@@ -342,9 +337,9 @@ const texturedParts = (
 export const buildModelLod1Document = (
   document: ProjectDocument,
   lod: typeof MODEL_LOD,
+  analysis: ModelBoundsAnalysis,
 ): ProjectDocument => {
-  const vis = effectivelyVisibleSceneNodeIds(document);
-  const analysis = computeModelBoundsAndPartSizes(document);
+  const vis = analysis.visibleNodeIds;
   const protectedBones = collectProtectedBones(document);
   const selected = texturedParts(document, analysis, protectedBones, lod);
   const kept = new Set(selected.keys());
@@ -375,22 +370,16 @@ const lod2PartPrims = (
   ctx: Lod2Ctx,
   node: LodPartNode,
 ): { prims: GltfPrimitiveData[]; rgbs: LinearRgb[] } => {
+  const prims = primitiveDataForGltfNode(ctx.doc, node, ctx.opts);
   if (node.kind === 'plane') {
-    const prims = compileGltfPlanePrimitiveData(ctx.doc, node, ctx.opts);
-    const faces = (['front', 'back'] as const).filter(
-      (d) => d === 'front' || node.sidedness === 'double',
+    const dirs = (['front', 'back'] as const).filter(
+      (d) => (d === 'front' || node.sidedness === 'double') && node.faces[d].enabled,
     );
-    const enabled = faces.filter((d) => node.faces[d].enabled);
-    const rgbs = enabled.map((d) => {
-      const face = node.faces[d];
-      return faceColor(ctx, face.textureId, face.uv);
-    });
-    return { prims, rgbs };
+    return {
+      prims,
+      rgbs: dirs.map((d) => faceColor(ctx, node.faces[d].textureId, node.faces[d].uv)),
+    };
   }
-  const prims =
-    node.kind === 'cube'
-      ? compileGltfCubePrimitiveData(ctx.doc, node, ctx.opts)
-      : compileGltfCustomPrimitiveData(ctx.doc, node, ctx.opts);
   const dirs: readonly CubeFaceDirection[] =
     node.kind === 'cube'
       ? CUBE_FACE_DIRECTIONS.filter(
@@ -399,8 +388,10 @@ const lod2PartPrims = (
       : buildPrimitivePolygons(node)
           .filter((p) => node.faces[p.direction].enabled && p.vertices.length >= 3)
           .map((p) => p.direction);
-  const rgbs = dirs.map((d) => faceColor(ctx, node.faces[d].textureId, node.faces[d].uv));
-  return { prims, rgbs };
+  return {
+    prims,
+    rgbs: dirs.map((d) => faceColor(ctx, node.faces[d].textureId, node.faces[d].uv)),
+  };
 };
 
 const appendLod2Prims = (ctx: Lod2Ctx, node: LodPartNode, world: Mat4): void => {
@@ -614,8 +605,8 @@ const retainedPartsDocument = (
 export const buildModelLod2Mesh = (
   document: ProjectDocument,
   lod: typeof MODEL_LOD,
+  a: ModelBoundsAnalysis,
 ): ModelLod2Mesh | undefined => {
-  const a = computeModelBoundsAndPartSizes(document);
   const regions = actorRegions(document, a);
   const budget = Math.min(a.lod0TriCount * lod.targetLod1Ratio, lod.maxLod2Triangles);
   const kept = regions ? new Set(regions.map((p) => p.node.id)) : retainedDetails(a, budget, true);
@@ -646,6 +637,5 @@ export const buildModelLod2Mesh = (
     normals: ctx.normals,
     colors: ctx.colors,
     indices: ctx.indices,
-    sphere: a.sphere,
   };
 };

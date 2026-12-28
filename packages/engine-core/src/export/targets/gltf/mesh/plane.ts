@@ -10,7 +10,7 @@ import { canonicalPlaneTextureUvCorners, planeFaceOrder } from '../../../../mode
 import type { GltfPrimitiveData } from '../contract';
 import { insetChartUvs, remapUvsByRect, uvInsetTexelsFor } from '../material/atlasPack';
 import { scale3 } from '../../../../math/vec3';
-import type { GltfSceneCompileOptions } from './binary';
+import type { GltfGeometryOptions } from './binary';
 
 const faceUvs = (
   plane: PlaneNode,
@@ -33,7 +33,7 @@ const planeNormal = (plane: PlaneNode, direction: PlaneFaceDirection): Vec3 => {
 
 const planeMaterial = (
   textureId: string | null,
-  options: GltfSceneCompileOptions,
+  options: GltfGeometryOptions,
 ): number | undefined => {
   if (textureId === null) return undefined;
   return (
@@ -47,7 +47,7 @@ const compilePlaneFace = (
   plane: PlaneNode,
   frontCorners: readonly [Vec3, Vec3, Vec3, Vec3],
   direction: PlaneFaceDirection,
-  options: GltfSceneCompileOptions,
+  options: GltfGeometryOptions,
 ): GltfPrimitiveData | null => {
   const face = plane.faces[direction];
   if (!face.enabled) return null;
@@ -72,7 +72,7 @@ const compilePlaneFace = (
 export const compileGltfPlanePrimitiveData = (
   document: ProjectDocument,
   plane: PlaneNode,
-  options: GltfSceneCompileOptions,
+  options: GltfGeometryOptions,
 ): GltfPrimitiveData[] => {
   const frontCorners: readonly [Vec3, Vec3, Vec3, Vec3] = [
     planeCorner(plane, 0, 0),

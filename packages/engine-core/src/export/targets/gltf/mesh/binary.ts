@@ -31,6 +31,8 @@ export interface GltfSceneCompileOptions {
   cubeFaceOcclusion?: CubeFaceOcclusion;
 }
 
+export type GltfGeometryOptions = Omit<GltfSceneCompileOptions, 'writer'>;
+
 const MIN_HALF_EXTENT = 1e-6;
 
 export const glbByteLength = (jsonBytes: number, binaryBytes: number): number => {
@@ -250,20 +252,13 @@ const computeBounds = (groups: readonly ArrayLike<number>[], count: 2 | 3): Acce
   return b;
 };
 
-const axisBounds = (groups: readonly ArrayLike<number>[], origin: boolean): PositionBounds => {
+export const computePositionsBounds = (groups: readonly ArrayLike<number>[]): PositionBounds => {
   const { min, max } = computeBounds(groups, 3);
   if (!Number.isFinite(min[0])) return DEFAULT_BOUNDS;
-  const c = (i: number) => (origin ? 0 : (min[i]! + max[i]!) * 0.5);
-  const he = (i: number) =>
-    Math.max(
-      origin ? Math.max(Math.abs(min[i]!), Math.abs(max[i]!)) : (max[i]! - min[i]!) * 0.5,
-      MIN_HALF_EXTENT,
-    );
+  const c = (i: number) => (min[i]! + max[i]!) * 0.5;
+  const he = (i: number) => Math.max((max[i]! - min[i]!) * 0.5, MIN_HALF_EXTENT);
   return { center: [c(0), c(1), c(2)], halfExtent: [he(0), he(1), he(2)] };
 };
-
-export const computePositionsBounds = (groups: readonly ArrayLike<number>[]): PositionBounds =>
-  axisBounds(groups, false);
 
 export const normalizePositionsWithBounds = (
   positions: ArrayLike<number>,
@@ -297,14 +292,6 @@ export const normalizeUvsWithTransform = (uvs: ArrayLike<number>, tr: UvTransfor
   return out;
 };
 
-export const encodeQuantizedUvs = (
-  uvs: ArrayLike<number>,
-): { readonly normalizedUvs: ArrayLike<number>; readonly transform?: UvTransform } => {
-  if (classifyUvEncoding(uvs).encoding !== 'float') return { normalizedUvs: uvs };
-  const transform = computeUvTransform(uvs);
-  return { normalizedUvs: normalizeUvsWithTransform(uvs, transform), transform };
-};
-
 const PBR_TEX_SLOTS = ['baseColorTexture', 'metallicRoughnessTexture'] as const;
 const MAT_TEX_SLOTS = ['normalTexture', 'occlusionTexture', 'emissiveTexture'] as const;
 
@@ -333,12 +320,8 @@ export const applyUvTransformMaterial = (
   materials: GltfMaterial[],
   matIdx: number | undefined,
   tr: UvTransform | undefined,
-  cache?: Map<string, number>,
 ): number | undefined => {
   if (matIdx === undefined || !tr) return matIdx;
-  const key = `${matIdx}:${tr.offset[0]},${tr.offset[1]},${tr.scale[0]},${tr.scale[1]}`;
-  const hit = cache?.get(key);
-  if (hit !== undefined) return hit;
   const base = materials[matIdx];
   if (!base) return matIdx;
   const pbr = base.pbrMetallicRoughness;
@@ -346,9 +329,7 @@ export const applyUvTransformMaterial = (
   for (const k of PBR_TEX_SLOTS) if (pbr[k]) pbrNext[k] = withUvTransformOnInfo(pbr[k], tr);
   const next: GltfMaterial = { ...base, pbrMetallicRoughness: pbrNext };
   for (const k of MAT_TEX_SLOTS) if (base[k]) next[k] = withUvTransformOnInfo(base[k], tr);
-  const nextIdx = materials.push(next) - 1;
-  cache?.set(key, nextIdx);
-  return nextIdx;
+  return materials.push(next) - 1;
 };
 
 const writeInterleavedField = (
