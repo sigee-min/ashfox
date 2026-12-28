@@ -1,12 +1,14 @@
 ashfox 1
 structure harbor_lighthouse {
+  import "std/structure/arrangement/groups" as groups;
   import "std/structure/block/fixtures" as fixtures;
   import "std/structure/block/lighting" as lighting;
   import "std/structure/block/shapes" as shapes;
   import "std/structure/block/solids" as solids;
   import "std/structure/block/trees" as trees;
   import "std/structure/style/interiors" as styles;
-  import "std/asset/furniture/single_bed" as f_bunk;
+  import "std/asset/furniture/single_head" as f_bunk_head;
+  import "std/asset/furniture/single_foot" as f_bunk_foot;
   import "std/asset/furniture/barrel" as f_barrel;
   import "std/asset/furniture/candle" as f_candle;
   import "std/asset/furniture/mounted_astrolabe" as f_astrolabe;
@@ -77,7 +79,7 @@ structure harbor_lighthouse {
       interior {
         dna { arch = nordic; mood = warm_hearth; }
         architecture { ceiling = vault; baseboard = trim; }
-        place bunk { asset = f_bunk; at = (5, 6, 4); facing = north; against = wall; }
+        place bunk_head { asset = f_bunk_head; group = groups.SingleBed; at = (5, 6, 5); facing = north; against = wall; }
         place seat { asset = f_chair; at = (4, 6, 5); facing = west; }
         place table { asset = f_table; at = (3, 6, 5); facing = north; }
         scatter taper { query = { all = [candle]; }; on = table; count = 1; }

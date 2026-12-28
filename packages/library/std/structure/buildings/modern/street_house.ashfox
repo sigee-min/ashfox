@@ -1,15 +1,16 @@
 ashfox 1
 // Modern street house: an open lounge behind glass, one quiet bedroom above.
 module street_house {
+  import "std/structure/arrangement/groups" as groups;
   import "std/structure/block/shapes" as shapes;
   import "std/structure/block/solids" as solids;
   import "std/structure/block/lighting" as lighting;
   import "std/structure/block/trees" as trees;
-  import "std/asset/furniture/birch_planter" as f_birch_planter;
+  import "std/asset/furniture/planter_set" as f_birch_planter;
   import "std/asset/furniture/market_counter" as f_counter;
-  import "std/asset/furniture/potted_bonsai" as f_potted_bonsai;
   import "std/asset/furniture/tap_stool" as f_tap_stool;
-  import "std/asset/furniture/double_bed" as f_double_bed;
+  import "std/asset/furniture/double_head" as f_double_bed_head;
+  import "std/asset/furniture/double_foot" as f_double_bed_foot;
   import "std/asset/furniture/oak_sconce" as f_oak_sconce;
   import "std/asset/furniture/parlor_sofa" as f_parlor_sofa;
   import "std/asset/furniture/pendant" as f_pendant;
@@ -47,7 +48,6 @@ module street_house {
           place stool { asset = f_tap_stool; at = (3, 1, 5); facing = north; }
           scatter counter_plant { query = { all = [desk_planter]; }; on = counter; count = 1; }
           place sofa { asset = f_parlor_sofa; at = (5, 1, 5); facing = north; }
-          scatter bonsai { query = { all = [bonsai_dish]; }; on = counter; count = 1; }
           place wall_lamp { asset = f_oak_sconce; at = (2, 3, 2); facing = east; }
           place ceiling_light { asset = f_pendant; }
           lighting { contact_ao_strength = 0.42; }
@@ -73,7 +73,7 @@ module street_house {
         interior {
           dna { arch = modern; mood = minimal_bright; }
           architecture { ceiling = open_truss; baseboard = trim; molding = none; }
-          place bed { asset = f_double_bed; at = (2, 5, 2); facing = south; against = wall; }
+          place bed_head { asset = f_double_bed_head; group = groups.DoubleBed; at = (2, 5, 2); facing = south; against = wall; }
           place press { asset = f_wardrobe; at = (2, 5, 4); facing = east; against = wall; }
           place light { asset = f_pendant; }
           lighting { contact_ao_strength = 0.42; }

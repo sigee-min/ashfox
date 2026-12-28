@@ -968,11 +968,12 @@ registerTest(
           try { doors = await rt.loadWorld('current.json', options); }
           finally { renderer.compile = compile; }
           doors.update(0, cam); doors.render(cam);
-          const hall = cam.clone(), links = renderer.info.programs!.length;
-          hall.position.set(-20.5, 7, -48); hall.lookAt(-20.5, 7, -46); hall.updateMatrixWorld(true);
-          await doors.streamAround(hall);
           const shells = renderer.info.programs!.filter(p => p.name === 'kiln_hall_opaque');
           if (shells.length !== 2) throw Error('Expected one shared hall program per relief mode, got ' + shells.length);
+          const hall = cam.clone();
+          hall.position.set(-20.5, 7, -48); hall.lookAt(-20.5, 7, -46); hall.updateMatrixWorld(true);
+          await doors.streamAround(hall);
+          const links = renderer.info.programs!.length;
           const hit = doors.pickBlock([-20.5, 7, -47.5], [0, 0, 2]);
           if (!hit || hit.state !== 0 || !doors.applyEdits(doors.revision, [{ ...hit, state: 1 }]).revision) throw Error('Hall door did not open '+JSON.stringify(hit));
           hall.position.set(-12.5, 7.5, -36.5); hall.lookAt(-12.5, 7.5, -37.5); hall.updateMatrixWorld(true);

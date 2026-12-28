@@ -1,0 +1,24 @@
+ashfox 1
+module basin {
+  import "std/model/rig/rigid" as rigid;
+  import "std/asset/furniture/work_finishes" as finishes;
+  export component Basin {
+    requires rig rigging : rigid.RigidRig;
+    requires surface skin : finishes.WashstandFinish;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube west { collision { mode = exclude; } at = (-7u, 2u, -6u); size = (2u, 11u, 12u); surface = skin.spruce1; }
+        cube east { collision { mode = exclude; } at = (5u, 2u, -6u); size = (2u, 11u, 12u); surface = skin.spruce1; }
+        cube front { collision { mode = exclude; } at = (-5u, 2u, -6u); size = (10u, 11u, 1u); surface = skin.birch1; }
+        cube back { collision { mode = exclude; } at = (-5u, 2u, 5u); size = (10u, 11u, 1u); surface = skin.birch1; }
+        cube pipe { collision { mode = exclude; } at = (-1u, 13u, 5u); size = (2u, 5u, 1u); surface = skin.brass1; }
+        cube spout { collision { mode = exclude; } at = (-1u, 17u, 2u); size = (2u, 1u, 3u); surface = skin.worn_steel1; }
+        cube rimLeft { collision { mode = exclude; } at = (-7u, 13u, -6u); size = (2u, 1u, 12u); surface = skin.birch2; }
+        cube rimRight { collision { mode = exclude; } at = (5u, 13u, -6u); size = (2u, 1u, 12u); surface = skin.birch2; }
+        cube faucetLeft { collision { mode = exclude; } at = (-4u, 13u, 5u); size = (2u, 2u, 1u); surface = skin.brass2; }
+        cube faucetRight { collision { mode = exclude; } at = (2u, 13u, 5u); size = (2u, 2u, 1u); surface = skin.brass2; }
+      }
+    }
+  }
+}

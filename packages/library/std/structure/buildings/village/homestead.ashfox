@@ -1,23 +1,26 @@
 ashfox 1
 // Homestead: one wide farm kitchen under a family sleeping floor.
 module homestead {
+  import "std/structure/arrangement/groups" as groups;
   import "std/structure/block/shapes" as shapes;
   import "std/structure/block/solids" as solids;
   import "std/structure/block/trees" as trees;
   import "std/asset/furniture/barrel" as f_barrel;
   import "std/asset/furniture/candle" as f_candle;
-  import "std/asset/furniture/double_bed" as f_double_bed;
+  import "std/asset/furniture/double_head" as f_double_bed_head;
+  import "std/asset/furniture/double_foot" as f_double_bed_foot;
   import "std/asset/furniture/fireplace" as f_fireplace;
   import "std/asset/furniture/linen_grain_sacks" as f_linen_grain_sacks;
   import "std/asset/furniture/oak_chair" as f_oak_chair;
   import "std/asset/furniture/oak_sconce" as f_oak_sconce;
   import "std/asset/furniture/pendant" as f_pendant;
   import "std/asset/furniture/bread_set" as f_bread_set;
-  import "std/asset/furniture/single_bed" as f_single_bed;
+  import "std/asset/furniture/single_head" as f_single_bed_head;
+  import "std/asset/furniture/single_foot" as f_single_bed_foot;
   import "std/asset/furniture/spice_shelf" as f_spice_shelf;
   import "std/asset/furniture/spruce_dining_table" as f_spruce_dining_table;
   import "std/asset/furniture/wardrobe" as f_wardrobe;
-  import "std/asset/furniture/washstand" as f_washstand;
+  import "std/asset/furniture/fitted_basin" as f_washstand;
   import "std/asset/furniture/woodpile" as f_woodpile;
   import "std/structure/block/lighting" as lighting;
   import "std/structure/room/programs" as rooms;
@@ -89,8 +92,8 @@ module homestead {
         interior {
           dna { arch = rustic; mood = warm_hearth; }
           architecture { ceiling = open_truss; baseboard = trim; }
-          place parents { asset = f_double_bed; at = (5, 6, 6); facing = north; against = wall; }
-          place child { asset = f_single_bed; at = (9, 6, 6); facing = north; against = wall; }
+          place parents_head { asset = f_double_bed_head; group = groups.DoubleBed; at = (5, 6, 7); facing = north; against = wall; }
+          place child_head { asset = f_single_bed_head; group = groups.SingleBed; at = (9, 6, 7); facing = north; against = wall; }
           place press { asset = f_wardrobe; at = (7, 6, 7); facing = north; against = wall; }
           place wash { asset = f_washstand; at = (9, 6, 3); facing = south; }
           place light { asset = f_pendant; }

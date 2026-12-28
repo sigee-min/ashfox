@@ -1,12 +1,11 @@
 ashfox 1
 structure quay_parapet {
+  import "std/asset/furniture/weighing_set" as f_accounts;
   import "std/structure/block/lighting" as lighting;
   import "std/structure/block/shapes" as shapes;
   import "std/structure/block/solids" as solids;
   import "std/structure/block/trees" as trees;
   import "std/structure/surface/materials" as styles;
-  import "std/asset/furniture/balance_scales" as f_scales;
-  import "std/asset/furniture/open_ledger" as f_ledger;
   import "std/asset/furniture/pendant" as f_pendant;
   import "std/asset/furniture/tap_stool" as f_stool;
   import "std/asset/furniture/writing_desk" as f_desk;
@@ -44,8 +43,7 @@ structure quay_parapet {
         dna { arch = rustic; mood = warm_hearth; }
         place desk { asset = f_desk; at = (2, 1, 2); facing = south; }
         place stool { asset = f_stool; at = (2, 1, 3); facing = north; }
-        scatter ledger { query = { all = [ledger]; }; on = desk; count = 1; }
-        scatter scales { query = { all = [scales]; }; on = desk; count = 1; }
+        scatter accounts { query = { all = [weighing_set]; }; on = desk; count = 1; }
         place light { asset = f_pendant; }
         lighting { contact_ao_strength = 0.42; }
       }

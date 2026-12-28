@@ -1,12 +1,14 @@
 ashfox 1
 structure red_rowhouse {
+  import "std/structure/arrangement/groups" as groups;
   import "std/structure/block/lighting" as lighting;
   import "std/structure/block/shapes" as shapes;
   import "std/structure/block/solids" as solids;
   import "std/structure/block/trees" as trees;
   import "std/structure/surface/materials" as styles;
   import "std/asset/furniture/candle" as f_candle;
-  import "std/asset/furniture/double_bed" as f_double_bed;
+  import "std/asset/furniture/double_head" as f_double_bed_head;
+  import "std/asset/furniture/double_foot" as f_double_bed_foot;
   import "std/asset/furniture/fireplace" as f_fireplace;
   import "std/asset/furniture/oak_chair" as f_chair;
   import "std/asset/furniture/oak_sconce" as f_sconce;
@@ -79,7 +81,7 @@ structure red_rowhouse {
       interior {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { ceiling = open_truss; baseboard = trim; }
-        place bed { asset = f_double_bed; at = (2, 5, 2); facing = south; against = wall; }
+        place bed_head { asset = f_double_bed_head; group = groups.DoubleBed; at = (2, 5, 2); facing = south; against = wall; }
         place wardrobe { asset = f_wardrobe; at = (2, 5, 4); facing = east; against = wall; }
         place light { asset = f_pendant; }
         place wall_lamp { asset = f_sconce; at = (6, 7, 5); facing = west; }

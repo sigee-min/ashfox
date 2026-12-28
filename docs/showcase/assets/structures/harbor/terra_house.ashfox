@@ -1,5 +1,6 @@
 ashfox 1
 structure terra_house {
+  import "std/structure/arrangement/groups" as groups;
   import "std/structure/block/lighting" as lighting;
   import "std/structure/block/shapes" as shapes;
   import "std/structure/block/solids" as solids;
@@ -12,10 +13,11 @@ structure terra_house {
   import "std/asset/furniture/pendant" as f_pendant;
   import "std/asset/furniture/linen_grain_sacks" as f_sacks;
   import "std/asset/furniture/oak_sconce" as f_sconce;
-  import "std/asset/furniture/single_bed" as f_single_bed;
+  import "std/asset/furniture/single_head" as f_single_bed_head;
+  import "std/asset/furniture/single_foot" as f_single_bed_foot;
   import "std/asset/furniture/spice_shelf" as f_spice_shelf;
   import "std/asset/furniture/wardrobe" as f_wardrobe;
-  import "std/asset/furniture/washstand" as f_washstand;
+  import "std/asset/furniture/fitted_basin" as f_washstand;
   import "std/structure/room/programs" as rooms;
   seed = 1405; density = 2; traits { tags = [dwelling, coastal]; }
   style = styles.RusticInterior;
@@ -82,7 +84,7 @@ structure terra_house {
       interior {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { baseboard = trim; }
-        place bed { asset = f_single_bed; at = (2, 5, 4); facing = north; against = wall; }
+        place bed_head { asset = f_single_bed_head; group = groups.SingleBed; at = (2, 5, 5); facing = north; against = wall; }
         place wash { asset = f_washstand; at = (6, 5, 5); facing = west; }
         place wardrobe { asset = f_wardrobe; at = (2, 5, 2); facing = south; against = wall; }
         place light { asset = f_pendant; }

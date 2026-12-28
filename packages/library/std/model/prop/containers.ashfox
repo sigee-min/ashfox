@@ -129,8 +129,7 @@ module containers {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube foot { at = (-1u, 0u, -1u); size = (2u, 1u, 2u); surface = skin.spruce1; }
-        cube bowl { at = (-2u, 1u, -2u); size = (4u, 1u, 4u); surface = skin.oak1; }
+        cube bowl { collision { mode = exclude; } at = (-2u, 1u, -2u); size = (4u, 1u, 4u); surface = skin.oak1; }
       }
     }
   }
@@ -160,8 +159,8 @@ module containers {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube apple { at = (-1.25u, 2u, -1u); size = (1u, 1u, 1u); surface = skin.fruit; }
-        cube pear { at = (0.25u, 2u, -1u); size = (1u, 1u, 1u); surface = skin.fruit; }
+        cube apple { collision { mode = exclude; } at = (-1.25u, 2u, -1u); size = (1u, 1u, 1u); surface = skin.fruit; }
+        cube pear { collision { mode = exclude; } at = (0.25u, 2u, -1u); size = (1u, 1u, 1u); surface = skin.fruit; }
       }
     }
   }
@@ -207,6 +206,57 @@ module containers {
         cube bottom { collision { mode = exclude; } at = (-width / 2, level, -depth / 2); size = (width, height, depth); surface = skin.bottom; }
         cube cloth { collision { mode = exclude; } at = (-width / 2, level + height, -depth / 2); size = (width, 2u - inset, depth); surface = skin.cloth; }
         cube top { collision { mode = exclude; } at = (width / 2 - fold, level + height + 2u - inset, inset - depth / 2); size = (fold, 1u, depth - inset); surface = skin.top; }
+      }
+    }
+  }
+  export component EmptyFoot {
+    requires rig rigging : rigid.RigidRig;
+    requires surface skin : FruitBowlSurface;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube foot {
+          collision {
+            mode = proxy;
+            box { from = (-1u, 1u, -1u); to = (3u, 2u, 3u); }
+            box { from = (0u, 0u, 0u); to = (2u, 1u, 2u); }
+          }
+          at = (-1u, 0u, -1u); size = (2u, 1u, 2u); surface = skin.spruce1;
+        }
+      }
+    }
+  }
+  export component FruitFoot {
+    requires rig rigging : rigid.RigidRig;
+    requires surface skin : FruitBowlSurface;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube foot {
+          collision {
+            mode = proxy;
+            box { from = (-1u, 1u, -1u); to = (3u, 2u, 3u); }
+            box { from = (0u, 0u, 0u); to = (2u, 1u, 2u); }
+            box { from = (-0.25u, 2u, 0u); to = (0.75u, 3u, 1u); }
+            box { from = (1.25u, 2u, 0u); to = (2.25u, 3u, 1u); }
+            box { from = (-0.75u, 2u, -0.75u); to = (2.75u, 2.5u, -0.25u); }
+            box { from = (-0.75u, 2u, 2.25u); to = (2.75u, 2.5u, 2.75u); }
+            box { from = (0.5u, 2u, 1.25u); to = (1.5u, 3u, 2.25u); }
+            box { from = (-0.75u, 2u, -0.25u); to = (-0.25u, 2.5u, 2.25u); }
+            box { from = (2.25u, 2u, -0.25u); to = (2.75u, 2.5u, 2.25u); }
+          }
+          at = (-1u, 0u, -1u); size = (2u, 1u, 2u); surface = skin.spruce1;
+        }
+      }
+    }
+  }
+  export component DisplayFoot {
+    requires rig rigging : rigid.RigidRig;
+    requires surface skin : FruitBowlSurface;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube foot { collision { mode = proxy; box { from = (-1u, 0u, -1u); to = (3u, 3u, 3u); } } at = (-1u, 0u, -1u); size = (2u, 1u, 2u); surface = skin.spruce1; }
       }
     }
   }

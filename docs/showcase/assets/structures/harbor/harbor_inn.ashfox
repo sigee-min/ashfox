@@ -1,5 +1,6 @@
 ashfox 1
 structure harbor_inn {
+  import "std/structure/arrangement/groups" as groups;
   import "std/structure/block/lighting" as lighting;
   import "std/structure/block/shapes" as shapes;
   import "std/structure/block/solids" as solids;
@@ -7,7 +8,8 @@ structure harbor_inn {
   import "std/structure/surface/materials" as styles;
   import "std/asset/furniture/barrel_rack" as f_barrel_rack;
   import "std/asset/furniture/bar_set" as f_bar_set;
-  import "std/asset/furniture/bunk_bed" as f_bunk_bed;
+  import "std/asset/furniture/bunk_head" as f_bunk_bed_head;
+  import "std/asset/furniture/bunk_foot" as f_bunk_bed_foot;
   import "std/asset/furniture/candle" as f_candle;
   import "std/asset/furniture/market_counter" as f_counter;
   import "std/asset/furniture/fireplace" as f_fireplace;
@@ -16,10 +18,11 @@ structure harbor_inn {
   import "std/asset/furniture/oak_sconce" as f_sconce;
   import "std/asset/furniture/pendant" as f_pendant;
   import "std/asset/furniture/bread_set" as f_bread_set;
-  import "std/asset/furniture/single_bed" as f_single_bed;
+  import "std/asset/furniture/single_head" as f_single_bed_head;
+  import "std/asset/furniture/single_foot" as f_single_bed_foot;
   import "std/asset/furniture/spruce_dining_table" as f_table;
   import "std/asset/furniture/wardrobe" as f_wardrobe;
-  import "std/asset/furniture/washstand" as f_washstand;
+  import "std/asset/furniture/fitted_basin" as f_washstand;
   import "std/structure/room/programs" as rooms;
   seed = 1401; density = 2; traits { tags = [inn, coastal]; }
   style = styles.RusticInterior;
@@ -94,8 +97,8 @@ structure harbor_inn {
       interior {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { baseboard = trim; }
-        place bunks { asset = f_bunk_bed; at = (9, 6, 6); facing = north; against = wall; }
-        place bed { asset = f_single_bed; at = (3, 6, 6); facing = east; against = wall; }
+        place bunks_head { asset = f_bunk_bed_head; group = groups.BunkBed; at = (9, 6, 7); facing = north; against = wall; }
+        place bed_head { asset = f_single_bed_head; group = groups.SingleBed; at = (3, 6, 6); facing = east; against = wall; }
         place light { asset = f_pendant; }
         place night_lamp { asset = f_sconce; at = (9, 8, 4); facing = west; }
         place wash { asset = f_washstand; at = (9, 6, 3); facing = south; }

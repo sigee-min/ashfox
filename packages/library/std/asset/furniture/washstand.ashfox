@@ -1,5 +1,6 @@
 ashfox 1
 model washstand {
+  import "std/asset/furniture/basin" as basin;
   import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/work_finishes" as finishes;
   import "std/model/prop/vessel" as vessel;
@@ -12,27 +13,32 @@ model washstand {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube base { at = (-7u, 0u, -6u); size = (14u, 2u, 12u); surface = skin.oak1; }
+        cube base {
+          collision {
+            mode = proxy;
+            box { from = (2u, 2u, 0u); to = (12u, 13u, 1u); }
+            box { from = (2u, 2u, 11u); to = (12u, 13u, 12u); }
+            box { from = (0u, 0u, 0u); to = (14u, 2u, 12u); }
+            box { from = (0u, 2u, 0u); to = (2u, 14u, 12u); }
+            box { from = (12u, 2u, 0u); to = (14u, 14u, 12u); }
+            box { from = (3u, 13u, 11u); to = (5u, 15u, 12u); }
+            box { from = (9u, 13u, 11u); to = (11u, 15u, 12u); }
+            box { from = (6u, 13u, 11u); to = (8u, 18u, 12u); }
+            box { from = (6u, 17u, 8u); to = (8u, 18u, 11u); }
+          }
+          at = (-7u, 0u, -6u); size = (14u, 2u, 12u); surface = skin.oak1;
+        }
         locator basin {
           role = "cargo"; at = (0u, 2u, -1u);
           capacity = (10u, 11u, 8u); load = (4u, 3u, 4u);
           entry = (0u, 16u, 0u); exit = (0u, 16u, 0u);
         }
-        cube west { at = (-7u, 2u, -6u); size = (2u, 11u, 12u); surface = skin.spruce1; }
-        cube east { at = (5u, 2u, -6u); size = (2u, 11u, 12u); surface = skin.spruce1; }
-        cube front { at = (-5u, 2u, -6u); size = (10u, 11u, 1u); surface = skin.birch1; }
-        cube back { at = (-5u, 2u, 5u); size = (10u, 11u, 1u); surface = skin.birch1; }
-        cube pipe { at = (-1u, 13u, 5u); size = (2u, 5u, 1u); surface = skin.brass1; }
-        cube spout { at = (-1u, 17u, 2u); size = (2u, 1u, 3u); surface = skin.worn_steel1; }
-        cube rimLeft { at = (-7u, 13u, -6u); size = (2u, 1u, 12u); surface = skin.birch2; }
-        cube rimRight { at = (5u, 13u, -6u); size = (2u, 1u, 12u); surface = skin.birch2; }
-        cube faucetLeft { at = (-4u, 13u, 5u); size = (2u, 2u, 1u); surface = skin.brass2; }
-        cube faucetRight { at = (2u, 13u, 5u); size = (2u, 2u, 1u); surface = skin.brass2; }
       }
     }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
   use body : Washstand { rigging = rigid.RigidRig; skin = finishes.WashstandFinish; }
+  use walls : basin.Basin { rigging = rigid.RigidRig; skin = finishes.WashstandFinish; }
   use water : vessel.WaterLevel { width = 10u; level = 12u; frame = rigid.RigidRig; skin = finishes.WaterFinish; }
 }

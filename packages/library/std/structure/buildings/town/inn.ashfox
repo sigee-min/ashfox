@@ -1,13 +1,15 @@
 ashfox 1
 // Town inn: taproom, bar and hearth below; bunk rooms above.
 module inn {
+  import "std/structure/arrangement/groups" as groups;
   import "std/structure/block/shapes" as shapes;
   import "std/structure/block/solids" as solids;
   import "std/structure/block/trees" as trees;
   import "std/asset/furniture/barrel_rack" as f_barrel_rack;
   import "std/asset/furniture/bar_set" as f_bar_set;
-  import "std/asset/furniture/bunk_bed" as f_bunk_bed;
-  import "std/asset/furniture/candle" as f_candle;
+  import "std/asset/furniture/bunk_head" as f_bunk_bed_head;
+  import "std/asset/furniture/bunk_foot" as f_bunk_bed_foot;
+  import "std/asset/furniture/reading_candle" as f_candle;
   import "std/asset/furniture/market_counter" as f_counter;
   import "std/asset/furniture/fireplace" as f_fireplace;
   import "std/asset/furniture/oak_chair" as f_oak_chair;
@@ -16,7 +18,7 @@ module inn {
   import "std/asset/furniture/scored_loaf" as f_scored_loaf;
   import "std/asset/furniture/spruce_dining_table" as f_spruce_dining_table;
   import "std/asset/furniture/wardrobe" as f_wardrobe;
-  import "std/asset/furniture/washstand" as f_washstand;
+  import "std/asset/furniture/fitted_basin" as f_washstand;
   import "std/structure/block/lighting" as lighting;
   import "std/structure/room/programs" as rooms;
   palette {
@@ -56,7 +58,7 @@ module inn {
           place guest { asset = f_oak_chair; at = (9, 1, 5); facing = south; }
           place second { asset = f_oak_chair; at = (6, 1, 4); facing = east; }
           scatter loaf { query = { all = [bread]; }; on = table; count = 1; }
-          scatter table_candle { query = { all = [candle]; }; on = table; count = 1; }
+          scatter table_candle { query = { all = [reading_candle]; }; on = table; count = 1; }
           place wall_lamp { asset = f_oak_sconce; at = (5, 3, 7); facing = north; }
           place light { asset = f_pendant; }
           lighting { contact_ao_strength = 0.42; }
@@ -86,8 +88,8 @@ module inn {
         interior {
           dna { arch = rustic; mood = warm_hearth; }
           architecture { ceiling = open_truss; baseboard = trim; }
-          place bunk_a { asset = f_bunk_bed; at = (7, 6, 6); facing = north; against = wall; }
-          place bunk_b { asset = f_bunk_bed; at = (9, 6, 6); facing = north; against = wall; }
+          place bunk_a_head { asset = f_bunk_bed_head; group = groups.BunkBed; at = (7, 6, 7); facing = north; against = wall; }
+          place bunk_b_head { asset = f_bunk_bed_head; group = groups.BunkBed; at = (9, 6, 7); facing = north; against = wall; }
           place press { asset = f_wardrobe; at = (5, 6, 7); facing = north; against = wall; }
           place wash { asset = f_washstand; at = (9, 6, 3); facing = south; }
           place light { asset = f_pendant; }

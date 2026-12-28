@@ -1,0 +1,28 @@
+ashfox 1
+module taper {
+  import "std/asset/furniture/firelight" as firelight;
+  import "std/model/rig/flame" as fire;
+  import "std/asset/furniture/work_finishes" as finishes;
+
+  export component Candle {
+    param across : unit = 0u;
+    requires rig rigging : fire.FlameRig;
+    requires surface skin : finishes.CandleFinish;
+    requires surface glow : firelight.FlameGlow;
+    bind bone root to rigging.root;
+    bind bone flame to rigging.flame;
+    bind bone tip to rigging.tip;
+    geometry {
+      bone root {
+        cube dish { at = (-2u + across, 0u, -2u); size = (4u, 1u, 4u); surface = skin.brass1; }
+        cube wax { at = (-1u + across, 1u, -1u); size = (2u, 4u, 2u); surface = skin.birch1; }
+      }
+      bone flame {
+        cube flame_base { collision { mode = exclude; } at = (-0.5u + across, 5u, -0.5u); size = (1u, 2u, 1u); surface = glow.flame_body; }
+      }
+      bone tip {
+        cube flame_top { collision { mode = exclude; } at = (-0.5u + across, 7u, -0.5u); size = (1u, 1u, 1u); surface = glow.flame_tip; }
+      }
+    }
+  }
+}
