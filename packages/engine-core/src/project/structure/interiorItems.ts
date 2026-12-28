@@ -1,10 +1,11 @@
+import { STRUCTURE_COORDINATE_LIMIT } from './bounds';
 import { interiorKinds } from './interiorKinds';
 
 import { enumField } from '../program/syntax/domainFields';
 import type { AshfoxBareStmt, AshfoxStatement, AshfoxNamedBlock } from '../program/syntax/blockAst';
 
 import { createDomainFail } from '../program/syntax/blockLowering';
-import { STRUCTURE_COORDINATE_LIMIT, StructureInputError } from './contract';
+import { StructureInputError } from './contract';
 import {
   fields,
   type Field,

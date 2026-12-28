@@ -4,7 +4,37 @@ import type {
 } from '../../../../../../library/sdk/spec/regionalIndex';
 import type { StructureGrid } from '../../../../compiler/structure/contract';
 import { structureFrameOffset } from '../../../../compiler/structure/spatial';
-import type { Backing, FaceGroup } from './structureArchetype';
+import { resolveStructureLayerMaterial } from '../../../../compiler/structure';
+import type { StructureBakedBatch } from '../../../../compiler/structure/contract';
+import type { TextureAsset } from '../../../../model/texture';
+import { buildTreeLeafBlockMaterial } from '../material/material';
+
+export const lookOf = (batch: StructureBakedBatch, texture: TextureAsset) => {
+  const policy = resolveStructureLayerMaterial(batch.layer, texture);
+  const foliage = Boolean(batch.isFoliage);
+  const masked = policy.alphaMode === 'MASK' ? policy.alphaCutoff : undefined;
+  const look = {
+    glows: !foliage && policy.emissiveFactor !== undefined,
+    cutoff: foliage ? buildTreeLeafBlockMaterial(0).alphaCutoff : masked,
+    foliage,
+  };
+  return { policy, look };
+};
+
+export type FaceGroup = ReturnType<typeof lookOf> & {
+  readonly batch: StructureBakedBatch;
+  readonly uvs: Float64Array;
+  readonly tile: number;
+  readonly own: readonly number[];
+};
+
+/** The openings of one room that show the same thing while its inside does not stand. */
+export interface Backing {
+  readonly room: string;
+  readonly positions: number[];
+  readonly normals: number[];
+  readonly indices: number[];
+}
 
 type Role = keyof RegionalFragments;
 type Point = [number, number, number];

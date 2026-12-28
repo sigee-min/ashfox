@@ -1,4 +1,4 @@
-import { STRUCTURE_COORDINATE_LIMIT } from './contract';
+import { STRUCTURE_COORDINATE_LIMIT } from './bounds';
 import type { RegisteredSchema } from '@ashfox/internal-contracts';
 import { assetQuery } from '../program/syntax/tagQuery';
 import {

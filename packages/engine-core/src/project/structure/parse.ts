@@ -1,3 +1,4 @@
+import { STRUCTURE_COORDINATE_LIMIT } from './bounds';
 import { readCollision } from '../program/syntax/collision';
 import { bindFields, openExpressions } from '../program/syntax/domainFields';
 import { SourceFailureError } from '../source/failure';
@@ -27,7 +28,6 @@ import { extractExportedDesignData, type DesignCheck } from '../program/syntax/d
 import {
   DEFAULT_DATA_VERSION,
   DEFAULT_STRUCTURE_DENSITY,
-  STRUCTURE_COORDINATE_LIMIT,
   STRUCTURE_BOUNDS_EXPECTED,
   computeValidatedStructureVolume,
   type IntVec3,

@@ -144,9 +144,9 @@ const prepareShell = (product: LightInputs) => {
     for (const box of room.ir.boxes) {
       if (box.lightSource)
         seeds.push(
-          box.from_16.map((lo, a) =>
-            Math.floor((lo + box.to_16[a]!) / (2 * SUBVOXEL_UNITS_PER_BLOCK)),
-          ) as unknown as Cell,
+          axes.map((a) =>
+            Math.floor((box.from_16[a] + box.to_16[a]) / (2 * SUBVOXEL_UNITS_PER_BLOCK)),
+          ) as [number, number, number],
         );
     }
   for (const i of cellIndices(grid.voxels, 1)) {

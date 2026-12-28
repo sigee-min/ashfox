@@ -74,7 +74,7 @@ export function readCell(f: BrickField, i: number): number {
 }
 
 /** Each write is clipped at the owning brick. A uniform page needs only its value. */
-export function writeRun(
+function writeRun(
   f: BrickField,
   x: number,
   y: number,

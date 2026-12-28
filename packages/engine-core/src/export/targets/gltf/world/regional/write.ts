@@ -183,13 +183,7 @@ async function* writeStructure(
     write.signal?.throwIfAborted();
     const part = await encode(layers, !!trim);
     write.signal?.throwIfAborted();
-    if (
-      role === 'distant' &&
-      clustered &&
-      structure.staticShell &&
-      !structure.props.length &&
-      fragments.exterior.length === 1
-    ) {
+    if (role === 'distant' && clustered && structure.staticShell) {
       const runs = regionalClusterRuns(part.bytes);
       if (runs) batch = { runs, surfaces: [] };
     }

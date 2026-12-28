@@ -1,13 +1,10 @@
+import { STRUCTURE_COORDINATE_LIMIT } from '../../../project/structure/bounds';
 import { resolveMezzanineYOffset } from './shellTypes';
 import { type ZoneFootprint } from './shellTypes';
 import type { Vec3 } from '../../../model/identity';
 import type { AssetProfile } from '../../assets/contract';
 import { CLOCKWISE_FACING } from '../../../project/structure/facings';
-import {
-  STRUCTURE_COORDINATE_LIMIT,
-  type BlockRotation,
-  type CardinalFacing,
-} from '../../../project/structure/contract';
+import { type BlockRotation, type CardinalFacing } from '../../../project/structure/contract';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorPropSpec,

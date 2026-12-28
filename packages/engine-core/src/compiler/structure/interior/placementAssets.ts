@@ -1,13 +1,10 @@
+import { STRUCTURE_COORDINATE_LIMIT } from '../../../project/structure/bounds';
 import { effectivePropYaw, effectivePropFacing, modelPivot } from './propFootprint';
 import { propHeight } from './occupancy';
 import { buildCustomMounts, resolveJoinEdges } from './support';
 import { projectedSize, relativePlacement, resolveArrangement } from './arrange';
 import type { Vec3 } from '../../../model/identity';
-import {
-  type CardinalFacing,
-  STRUCTURE_COORDINATE_LIMIT,
-  MAX_SCATTER_COUNT,
-} from '../../../project/structure/contract';
+import { type CardinalFacing, MAX_SCATTER_COUNT } from '../../../project/structure/contract';
 import { fnv1a32 } from '@ashfox/internal-contracts';
 import { pickAsset, tagMatcher, type TagQuery } from '../../assets/tagQuery';
 import {

@@ -9,7 +9,6 @@ import type {
   RegionalFragments,
   RegionalMaterialExtras,
 } from '../../../../../../../packages/library/sdk/spec/regionalIndex';
-import { resolveStructureLayerMaterial } from '../../../../compiler/structure';
 import type {
   StructureBakedBatch,
   StructureProduct,
@@ -36,7 +35,7 @@ import { encodeRegionalGlb } from '../mesh/glb';
 import { compressGltfWithMeshoptSync, waitForMeshoptEncoder } from '../mesh/meshopt';
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
-import { partitionFaces } from './fragments';
+import { partitionFaces, lookOf, type FaceGroup, type Backing } from './fragments';
 
 /**
  * The `uvScale` of the array: TEXCOORD_0 is a normalized uint16 whose step is 1/256 of a tile.
@@ -311,17 +310,6 @@ const select = (
 };
 
 /** How the faces of one batch draw, and what that asks of their tiles. */
-const lookOf = (batch: StructureBakedBatch, texture: TextureAsset) => {
-  const policy = resolveStructureLayerMaterial(batch.layer, texture);
-  const foliage = Boolean(batch.isFoliage);
-  const masked = policy.alphaMode === 'MASK' ? policy.alphaCutoff : undefined;
-  const look = {
-    glows: !foliage && policy.emissiveFactor !== undefined,
-    cutoff: foliage ? buildTreeLeafBlockMaterial(0).alphaCutoff : masked,
-    foliage,
-  };
-  return { policy, look };
-};
 
 /** The tile a face shows, or -1 for a pane, which shows none. */
 const faceTile = (
@@ -400,11 +388,17 @@ const solid = ({ base, border }: ArrayTile, threshold: number): boolean =>
   (!border || solid(border, threshold));
 
 /** One stream of two sets of faces in one; a set without it gets zeros where the other has it. */
-const join = (into: MaterialFaces, from: MaterialFaces, stream: 'uv1' | 'bounds', size: number) => {
-  const [had, adds] = [into.positions.length / 3, from.positions.length / 3];
-  if (!into[stream].length && !from[stream].length) return;
+const join = (
+  into: MaterialFaces,
+  values: readonly number[],
+  stream: 'uv1' | 'bounds',
+  adds: number,
+) => {
+  const size = stream === 'uv1' ? 2 : 4;
+  const had = into.positions.length / 3;
+  if (!into[stream].length && !values.length) return;
   for (let i = into[stream].length; i < had * size; i += 1) into[stream].push(0);
-  if (from[stream].length) append(into[stream], from[stream]);
+  if (values.length) append(into[stream], values);
   else for (let i = 0; i < adds * size; i += 1) into[stream].push(0);
 };
 
@@ -412,8 +406,8 @@ const join = (into: MaterialFaces, from: MaterialFaces, stream: 'uv1' | 'bounds'
 const addFaces = (into: MaterialFaces, from: MaterialFaces, turned = false): void => {
   const base = into.positions.length / 3;
   from.moving?.forEach((id, vertex) => (into.moving ??= new Map()).set(base + vertex, id));
-  join(into, from, 'uv1', 2);
-  join(into, from, 'bounds', 4);
+  join(into, from.uv1, 'uv1', from.positions.length / 3);
+  join(into, from.bounds, 'bounds', from.positions.length / 3);
   for (let i = 0; i < from.indices.length; i += 3) {
     const owner = from.owners?.[i / 3];
     if (owner) (into.owners ??= [])[into.indices.length / 3] = owner;
@@ -517,13 +511,6 @@ const planFaces = (
   };
 };
 
-export type FaceGroup = ReturnType<typeof lookOf> & {
-  readonly batch: StructureBakedBatch;
-  readonly uvs: Float64Array;
-  readonly tile: number;
-  readonly own: readonly number[];
-};
-
 const expandFaces = (
   sampleLight: ReturnType<typeof prepareStructureLightBake>,
   sampleFaces: ReturnType<typeof structureFaceSampler>,
@@ -540,13 +527,15 @@ const expandFaces = (
     faces.glows ||= look.glows;
     const uvs = fromZero(part.uvs);
     // Relief may not leave its face, however many times the face repeats the tile.
-    if (tiles[tile]?.layer.reliefDepthM) appendRepeatBounds(faces.bounds, uvs);
+    const bounds: number[] = [];
+    if (tiles[tile]?.layer.reliefDepthM) appendRepeatBounds(bounds, uvs);
+    join(faces, bounds, 'bounds', part.positions.length / 3);
+    join(faces, part.uv1 ?? [], 'uv1', part.positions.length / 3);
     const base = faces.positions.length / 3;
     for (const index of part.indices) faces.indices.push(index + base);
     append(faces.positions, part.positions);
     append(faces.normals, part.normals);
     append(faces.uvs, uvs);
-    append(faces.uv1, part.uv1);
     append(faces.colors, part.colors);
     for (let i = 0; i < part.positions.length / 3; i += 1) faces.tiles.push(tile);
     if (foliage) continue;
@@ -559,14 +548,6 @@ const expandFaces = (
   }
   return joinCutouts([...materials.values()], tiles);
 };
-
-/** The openings of one room that show the same thing while its inside does not stand. */
-export interface Backing {
-  readonly room: string;
-  readonly positions: number[];
-  readonly normals: number[];
-  readonly indices: number[];
-}
 
 /** Linear colour of an unlit room behind its glass. */
 const DARK_ROOM = [0.02, 0.018, 0.016] as const;
@@ -866,7 +847,9 @@ export const structureArchetype = (
   } = planFaces(product, atlas, product.bakedMesh);
   const lod = product.lodLevels?.lod1;
   if (!lod) throw new Error(product.id + ' missing distant mesh');
-  const distant = planFaces(product, atlas, lod).exterior;
+  const reduced = planFaces(product, atlas, lod).exterior;
+  // A coarse foliage cell can lose its only leaf below the density threshold.
+  const distant = reduced.length ? reduced : exterior;
   const { bins, leaves } = partitionFaces(
     product.grid,
     { exterior, interior, distant },
@@ -875,14 +858,7 @@ export const structureArchetype = (
   // Static block decorations are batched at every distance. The distant draw must
   // include the same surfaces as the exterior, including emissive caps.
   const staticShell =
-    !product.hooks &&
-    !interior.length &&
-    !leaves?.length &&
-    !product.bakedMesh.instances.length &&
-    bins.filter((b) => b.role === 'exterior').length === 1 &&
-    product.grid.states
-      .slice(1)
-      .every((s) => s.descriptor.shape === 'full' && !s.descriptor.foliage);
+    !product.hooks && !interior.length && !leaves?.length && !product.bakedMesh.instances.length;
   const sampleFaces = structureFaceSampler(product);
   let sampleLight: ReturnType<typeof prepareStructureLightBake> | undefined;
   return {

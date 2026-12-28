@@ -578,7 +578,7 @@ Indoor lighting
 | `ember_core` | `{"kind":"color"}` | false | — | Hot fire_tint tint. |
 | `sun_dir` | `{"kind":"vec3","unit":"none"}` | false | — | Default sunlight direction. |
 | `intensity` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Shaft brightness. |
-| `shaft_length_b` | `{"kind":"number","unit":"none","min":0,"max":96}` | false | — | Shaft length in blocks. |
+| `shaft_length_b` | `{"kind":"number","unit":"none","min":0,"max":32767}` | false | — | Shaft length in blocks. |
 
 ### `interior_profile`
 
@@ -826,7 +826,7 @@ Profile box
 | `layer` | `{"kind":"enum","values":["opaque","emissive","translucent","cutout"]}` | true | — | Render pass. |
 | `every` | `{"kind":"vec2","unit":"none"}` | true | `[0,0]` | Repeat period along u and v; 0 places once. |
 | `start` | `{"kind":"vec2","unit":"none"}` | true | `[0,0]` | First repeat position along u and v. |
-| `rise` | `{"kind":"number","unit":"none","min":-96,"max":96}` | true | `0` | Stepped climb across v; negative climbs from the far end. |
+| `rise` | `{"kind":"number","unit":"none","min":-32767,"max":32767}` | true | `0` | Stepped climb across v; negative climbs from the far end. |
 | `variant` | `{"kind":"number","unit":"none","min":0,"max":7,"integer":true}` | true | — | Cell variant that draws this box; all. |
 | `min` | `{"kind":"vec3","unit":"none"}` | true | `[0,0,0]` | Smallest frame length, height and width. |
 | `role` | `{"kind":"enum","values":["trim","overhead","truss","grate","divider","door","rail","inset","recess"]}` | true | — | Collision and clearance role. |
@@ -1302,7 +1302,7 @@ Station sound
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `cue` | `{"kind":"enum","values":["clock_tick","water_drip","chime","tech_hum","fire_loop","hearth_crackle"]}` | false | — | Sound cue. |
-| `radius` | `{"kind":"number","unit":"none","min":0,"max":96}` | false | — | Range in blocks. |
+| `radius` | `{"kind":"number","unit":"none","min":0,"max":32767}` | false | — | Range in blocks. |
 | `gain_db` | `{"kind":"number","unit":"none","min":-96,"max":0}` | false | — | Gain in decibels. |
 
 ### `vignette_part`

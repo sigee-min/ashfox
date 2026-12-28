@@ -1,3 +1,4 @@
+import { STRUCTURE_COORDINATE_LIMIT } from './bounds';
 import type { BlockState } from './block';
 import type { CardinalFacing, BlockRotation, MirrorAxis } from './facings';
 import type { AssetTraits } from '../program/syntax/schemas';
@@ -11,8 +12,6 @@ import type { LookBlockSpec } from '../directory/lookDecl';
 import type { RawDeclaredPreview } from '../directory/previewDecl';
 import type { InteriorRoomOp } from './interiorDef';
 
-// Grid positions and vertical summaries must remain signed 16-bit coordinates.
-export const STRUCTURE_COORDINATE_LIMIT = 0x7fff;
 export const MAX_SCATTER_COUNT = 96;
 export const DEFAULT_DATA_VERSION = 3955;
 export const STRUCTURE_BOUNDS_EXPECTED =

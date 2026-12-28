@@ -1,3 +1,4 @@
+import { STRUCTURE_COORDINATE_LIMIT } from '../../../project/structure/bounds';
 import {
   type CellSpan,
   type InteriorBounds,
@@ -17,11 +18,7 @@ import {
   propFootprintCoords,
   snapRotateFacing,
 } from './propFootprint';
-import {
-  STRUCTURE_COORDINATE_LIMIT,
-  type CardinalFacing,
-  type IntVec3,
-} from '../../../project/structure/contract';
+import { type CardinalFacing, type IntVec3 } from '../../../project/structure/contract';
 import type { InteriorVolumeAst } from '../../../project/structure/interiorDef';
 import {
   type ClearanceBox,
