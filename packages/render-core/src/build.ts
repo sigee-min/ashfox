@@ -1,6 +1,5 @@
+import { catalogReader, createPresetLookResolver } from '@ashfox/engine-core';
 import { virtualLibrarySpecifierFromPath } from '@ashfox/engine-core/exports/std';
-import { catalogReader } from '../../engine-core/src/project/workspace/graph/libraries';
-import { createPresetLookResolver } from '../../engine-core/src/compiler/look/resolve';
 
 /** Resolve standard studio looks at build time. Authored GLB extras take precedence. */
 export const createStudioPresets = (catalog: () => ReadonlyMap<string, string>) => {

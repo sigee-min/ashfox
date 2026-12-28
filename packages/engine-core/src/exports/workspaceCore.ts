@@ -1,6 +1,8 @@
-export { sourceReader, defaultPaths } from '../project/stdlib/defaults';
+export { capabilityPath, sourceReader, defaultPaths } from '../project/stdlib/defaults';
 export { packageSpecifier } from '../project/workspace/graph/resolve';
-export { libraryPackages } from '../project/workspace/graph/libraries';
+export { catalogReader, libraryPackages } from '../project/workspace/graph/libraries';
+export { createCameraResolver } from '../compiler/camera/views';
+export { createPresetLookResolver } from '../compiler/look/resolve';
 export { providers } from '../project/stdlib/providers';
 export { computeDirectoryBuildIdentity } from '../compiler/directory/workspace';
 export {

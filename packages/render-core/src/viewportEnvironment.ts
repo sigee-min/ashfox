@@ -36,9 +36,12 @@ export const glbLook = (gltf: {
   return look === undefined ? undefined : readResolvedLook(look);
 };
 
-export const configureStudioRenderer = (renderer: THREE.WebGLRenderer): void => {
+export const configureStudioRenderer = (
+  renderer: THREE.WebGLRenderer,
+  toneMapping: THREE.ToneMapping = THREE.NeutralToneMapping,
+): void => {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.toneMapping = toneMapping;
   renderer.toneMappingExposure = 1;
   renderer.shadowMap.enabled = true;
   // The SDK installs the tier's PCSS filter on top of Three's standard shadow maps.
@@ -71,7 +74,7 @@ const studioRoot = (look: ResolvedLook, quality: LookQualityTier) => {
 export interface StudioEnvironment {
   readonly prepare: (object: THREE.Object3D) => void;
   readonly setCamera: (camera: THREE.Camera, intent: ResolvedCamera | undefined) => void;
-  readonly render: (camera: THREE.Camera, delta?: number, subject?: THREE.Vector3) => void;
+  readonly render: (camera: THREE.Camera, delta?: number) => void;
   readonly setBackdrop: (backdrop: StudioOptions['backdrop'], color?: THREE.Color) => void;
   readonly rebake: () => void;
   readonly dispose: () => void;
@@ -505,7 +508,6 @@ export const createStudioEnvironment = (
   if (
     ready?.renderer === renderer &&
     !options.enclosed &&
-    !options.exposureMode &&
     ready.look === options.look &&
     ready.quality === options.quality
   ) {
@@ -607,7 +609,7 @@ const mountStudio = (
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   camera: THREE.Camera,
-  { quality, look, backdrop, resolvedCamera, enclosed, exposureMode }: StudioOptions,
+  { quality, look, backdrop, resolvedCamera, enclosed }: StudioOptions,
   root = studioRoot(look, quality),
 ): StudioMount => {
   configureStudioRenderer(renderer);
@@ -663,7 +665,6 @@ const mountStudio = (
     let screenEffects = Boolean(rig);
     const postOptions = (dtSeconds = 0) => ({
       exposureEv: sceneExposure(root),
-      exposureMode,
       dtSeconds,
       // Plain assets need only exposure and the graded composite.
       effectWeight: Number(screenEffects),
@@ -845,30 +846,34 @@ const groundLayers = (group: THREE.Group, stage: boolean) => {
 export const groundContactY = (bounds: THREE.Box3): number =>
   bounds.min.y >= -0.08 && bounds.min.y <= 0.08 ? -0.002 : bounds.min.y - 0.003;
 
-/** Keep shadow programs and radial textures alive as the subject changes pose. */
-export const createGroundContactShadow = (
-  bounds: THREE.Box3,
-  options?: { readonly studioStage?: boolean },
-) => {
+/** Keep shadow programs and radial textures alive as the subject changes pose or stage mode. */
+export const createGroundContactShadow = () => {
   const object = new THREE.Group();
   object.name = 'ashfoxGroundContactShadow';
   let layers: ReturnType<typeof groundLayers> | undefined;
-  const update = (box: THREE.Box3) => {
-    object.visible = !box.isEmpty();
-    if (!object.visible) return;
-    layers ??= groundLayers(object, options?.studioStage ?? false);
-    const center = box.getCenter(new THREE.Vector3());
-    const size = box.getSize(new THREE.Vector3());
-    const footprint = Math.max(size.x, size.z, 1.5);
-    const y = groundContactY(box);
-    for (const layer of layers) layer.update(center, y, footprint);
+  let stage: boolean | undefined;
+  const dispose = () => {
+    for (const layer of layers ?? []) layer.dispose();
+    object.clear();
+    layers = undefined;
   };
-  update(bounds);
   return {
     object,
-    update,
-    dispose() {
-      for (const layer of layers ?? []) layer.dispose();
+    place(bounds: THREE.Box3, studioStage = false) {
+      object.visible = !bounds.isEmpty();
+      if (!object.visible) return object;
+      if (!layers || stage !== studioStage) {
+        dispose();
+        layers = groundLayers(object, studioStage);
+        stage = studioStage;
+      }
+      const center = bounds.getCenter(new THREE.Vector3());
+      const size = bounds.getSize(new THREE.Vector3());
+      const footprint = Math.max(size.x, size.z, 1.5);
+      const y = groundContactY(bounds);
+      for (const layer of layers) layer.update(center, y, footprint);
+      return object;
     },
+    dispose,
   };
 };

@@ -8,6 +8,7 @@ import type * as ThreeSdk from '../../library/sdk/three/adapters/v185';
 import { captureWorldState } from './captureStages';
 import { attachMeshoptDecoder } from './meshoptDecoder';
 import type { WorldObservationLook, WorldObservationPayload } from './observation/contract';
+import { configureStudioRenderer } from './viewportEnvironment';
 
 type ObservationSdk = Pick<
   typeof ThreeSdk,
@@ -25,12 +26,8 @@ const createWorldRenderer = (
     preserveDrawingBuffer: true,
     alpha: true,
   });
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
   // The SDK applies AgX tone mapping and sRGB encode exactly once.
-  renderer.toneMapping = THREE.NoToneMapping;
-  renderer.toneMappingExposure = 1;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
+  configureStudioRenderer(renderer, THREE.NoToneMapping);
   renderer.setPixelRatio(1);
   renderer.setSize(width, height, false);
   return renderer;

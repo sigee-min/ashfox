@@ -1,19 +1,14 @@
 import { encodeBase64Bytes } from '@ashfox/internal-contracts';
 import * as THREE from 'three';
 import { vfxFlipbookFrameTime, type ProjectDocument } from '@ashfox/engine-core';
+import { orbitOffset } from '../cameraPresets';
 import { GifFrameRecorder } from '../capture/gifRecorder';
-import { createCaptureSurface, disposeCaptureSurface } from '../captureSurface';
+import { createCanvas2d, createCaptureSurface, disposeCaptureSurface } from '../captureSurface';
 import { planReplayFrames, replayClipTime } from '../capture/replayTiming';
 import type { GlbModelHandle } from '../glbModel';
 import { loadVfxGlbScene, type VfxGlbHandle, type VfxObservationPayload } from '../glbVfx';
 import type { StudioView, ViewOptions } from './contract';
-import {
-  computeTargetFraming,
-  createCanvas2d,
-  fillBackground,
-  orbitOffset,
-  paintModelFrames,
-} from './modelRender';
+import { computeTargetFraming, fillBackground, paintModelFrames } from './modelRender';
 
 const VFX_CAMERA_ANGLES = {
   perspective: [35, 22],

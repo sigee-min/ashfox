@@ -4,7 +4,6 @@ import { resolveBuildReviewClip } from '../capture/buildReviewClip';
 import { loadModelGlbScene } from '../glbModel';
 import { buildStructureScene } from '../glbStruct';
 import { loadVfxGlbScene } from '../glbVfx';
-import { createGroundContactShadow } from '../viewportEnvironment';
 import type { CommitAssetSpec } from '../viewer/assetViewer';
 import type { DevInspectRef, DevViewerState, SceneMountLoaders, ViewerContext } from './contract';
 import {
@@ -188,22 +187,19 @@ const applyViewerState = async (
     });
     if (!ctx.viewer.isCurrentLoad(token)) return model.dispose();
     const bounds = computeRenderedSceneBounds(model.root);
-    const scene = new THREE.Scene();
-    const shadow = createGroundContactShadow(bounds, { studioStage: true });
-    scene.add(shadow.object);
     return commit3d(
       ctx,
       state.inspectRefs,
       {
-        scene,
         root: model.root,
         domain: 'model',
+        groundBounds: bounds,
         ...(bounds.isEmpty() ? {} : { bounds }),
         look: model.look,
         animations: model.clips,
         animationRoot: model.gltfRoot,
         previewClip: resolveBuildReviewClip(doc)?.actions?.[0] ?? null,
-        dispose: () => (shadow.dispose(), model.dispose()),
+        dispose: () => model.dispose(),
       },
       [...model.selectable],
       true,

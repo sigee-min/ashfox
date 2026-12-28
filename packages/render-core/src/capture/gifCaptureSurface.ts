@@ -3,9 +3,8 @@ import type { ProjectForwardDirection } from '@ashfox/engine-core';
 import type { CameraMode } from '../cameraPresets';
 import type { StudioOptions } from '../observation/contract';
 import {
+  createCanvas2d,
   createCaptureSurface,
-  disposeCaptureSurface,
-  renderCaptureSurface,
   type CaptureDimensions,
   type CaptureSurface,
 } from '../captureSurface';
@@ -32,40 +31,28 @@ export const createGifCaptureSurface = (
   studio: StudioOptions,
   cameraMode: CameraMode,
   forward?: ProjectForwardDirection,
-): GifCaptureSurface => {
-  const outputCanvas = window.document.createElement('canvas');
-  outputCanvas.width = GIF_CAPTURE_WIDTH;
-  outputCanvas.height = GIF_CAPTURE_HEIGHT;
-  const outputContext = outputCanvas.getContext('2d', {
-    willReadFrequently: true,
-  });
-  if (!outputContext) {
-    throw new Error('GIF capture canvas is unavailable.');
-  }
-
-  return {
-    ...createCaptureSurface({
-      width: GIF_CAPTURE_WIDTH,
-      height: GIF_CAPTURE_HEIGHT,
-      studio,
-      cameraMode,
-      forward,
-    }),
-    outputContext,
-    recorder: new GifFrameRecorder({
-      width: GIF_CAPTURE_WIDTH,
-      height: GIF_CAPTURE_HEIGHT,
-      oneBitAlpha: false,
-    }),
-  };
-};
+): GifCaptureSurface => ({
+  ...createCaptureSurface({
+    width: GIF_CAPTURE_WIDTH,
+    height: GIF_CAPTURE_HEIGHT,
+    studio,
+    cameraMode,
+    forward,
+  }),
+  outputContext: createCanvas2d(GIF_CAPTURE_WIDTH, GIF_CAPTURE_HEIGHT).context,
+  recorder: new GifFrameRecorder({
+    width: GIF_CAPTURE_WIDTH,
+    height: GIF_CAPTURE_HEIGHT,
+    oneBitAlpha: false,
+  }),
+});
 
 export const encodeGifSurfaceFrame = (
   surface: GifCaptureSurface,
   delayMs: number,
   overlay?: GifFrameOverlay,
 ): void => {
-  renderCaptureSurface(surface);
+  surface.environment.render(surface.camera);
   surface.outputContext.clearRect(0, 0, GIF_CAPTURE_WIDTH, GIF_CAPTURE_HEIGHT);
   surface.outputContext.drawImage(
     surface.renderCanvas,
@@ -76,11 +63,4 @@ export const encodeGifSurfaceFrame = (
   );
   overlay?.(surface.outputContext);
   surface.recorder.addFrame(surface.outputContext, delayMs);
-};
-
-export const finishGifCaptureSurface = (surface: GifCaptureSurface): Uint8Array =>
-  surface.recorder.finish();
-
-export const disposeGifCaptureSurface = (surface: GifCaptureSurface): void => {
-  disposeCaptureSurface(surface);
 };

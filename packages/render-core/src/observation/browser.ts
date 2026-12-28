@@ -9,6 +9,7 @@ import {
 } from '@ashfox/engine-core';
 import {
   type CaptureDimensions,
+  createCanvas2d,
   createCaptureSurface,
   disposeCaptureSurface,
   resetCaptureView,
@@ -33,7 +34,6 @@ import { WorldObservationRenderer } from '../worldRender';
 import type { StudioView, ViewOptions, WorldObservationPayload } from './contract';
 import {
   computeTargetFraming,
-  createCanvas2d,
   drawSheetDividers,
   drawTileLabel,
   fillBackground,

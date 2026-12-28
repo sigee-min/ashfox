@@ -3,17 +3,14 @@ import type { ProjectDocument } from '@ashfox/engine-core';
 
 import { computeRenderedSceneBounds } from '../../../../packages/library/sdk/three/adapters/v185';
 import type { CameraMode } from '../cameraPresets';
-import { frameCaptureObject, requiredCaptureForward } from '../captureSurface';
+import { disposeCaptureSurface, frameCaptureObject } from '../captureSurface';
 import { compileModelGlbScene, type GlbModelHandle } from '../glbModel';
-import { createGroundContactShadow } from '../viewportEnvironment';
 import { createBuildCapturePlan } from './buildCaptureTimeline';
 import {
   GIF_CAPTURE_HEIGHT,
   GIF_CAPTURE_WIDTH,
   createGifCaptureSurface,
-  disposeGifCaptureSurface,
   encodeGifSurfaceFrame,
-  finishGifCaptureSurface,
   type GifCaptureResult,
 } from './gifCaptureSurface';
 import { replayClipTime } from './replayTiming';
@@ -101,24 +98,21 @@ export const renderBuildGif = async (options: {
   const surface = createGifCaptureSurface(
     options.studio,
     options.cameraMode,
-    requiredCaptureForward(options.document),
+    options.document.settings.forward,
   );
   const compiled = compileModelGlbScene(options.document, { preservePartNodes: true });
   const modelLoads = [
     compiled.then((load) => load({ showTextures: false, untexturedColor: '#b59a74' })),
     compiled.then((load) => load({ showTextures: true })),
   ] as const;
-  let groundShadow: ReturnType<typeof createGroundContactShadow> | null = null;
   try {
     const [neutral, textured] = await Promise.all(modelLoads);
     frameCaptureObject(surface, options.cameraMode, textured.root);
     const bounds = computeRenderedSceneBounds(textured.root);
-    groundShadow = createGroundContactShadow(bounds, {
-      studioStage: options.studio.backdrop === 'sky',
-    });
+    const ground = surface.ground.place(bounds, options.studio.backdrop === 'sky');
     setRenderableVisibility(neutral, options.document, false);
     setRenderableVisibility(textured, options.document, false);
-    surface.scene.add(groundShadow.object, neutral.root, textured.root);
+    surface.scene.add(ground, neutral.root, textured.root);
     surface.environment.prepare(neutral.root);
     surface.environment.prepare(textured.root);
     for (const frame of plan.frames) {
@@ -153,7 +147,7 @@ export const renderBuildGif = async (options: {
       await yieldCaptureFrame();
     }
     return {
-      bytes: finishGifCaptureSurface(surface),
+      bytes: surface.recorder.finish(),
       width: surface.width,
       height: surface.height,
       frameCount: plan.frames.length,
@@ -161,8 +155,7 @@ export const renderBuildGif = async (options: {
       fps: plan.fps,
     };
   } finally {
-    if (groundShadow) surface.scene.remove(groundShadow.object);
-    groundShadow?.dispose();
+    surface.scene.remove(surface.ground.object);
     // A load can still fulfill after Promise.all rejects.
     for (const load of await Promise.allSettled(modelLoads)) {
       if (load.status === 'fulfilled') {
@@ -170,6 +163,6 @@ export const renderBuildGif = async (options: {
         load.value.dispose();
       }
     }
-    disposeGifCaptureSurface(surface);
+    disposeCaptureSurface(surface);
   }
 };
