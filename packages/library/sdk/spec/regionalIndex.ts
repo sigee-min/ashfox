@@ -133,6 +133,8 @@ export interface RegionalVoxelDirectory {
     standable?: boolean;
   }[];
   transmissions: number[];
+  /** Definition names addressed by the zero-cuboid entries in a structure palette. */
+  blocks?: string[];
   placements?: { id: string; transform: number }[];
   /** Independent GLBs retain their placement id. Their support is (floor(x), ceil(y/2)-1,
    * floor(z)) from the placements range. Release actors to the engine on loss of support. */
