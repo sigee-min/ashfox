@@ -1654,6 +1654,7 @@ class RegionalWorld {
     return {
       id: world.id,
       spatial: this.spatial,
+      blockId: (name) => this.voxels?.operations.blockId(name),
       applyEdits: (expected, changes, occupants) =>
         Array.isArray(changes)
           ? this.voxels!.operations.submit(expected, changes, occupants)
