@@ -188,7 +188,7 @@ vec4 ashfoxTestWaveSurface() {
       import * as THREE from 'three';
       import { ASHFOX_WATER_COMPOSITE_LAYER } from './packages/library/sdk/spec/water';
       import { mountWater } from './packages/engine-core/tests/support/watermount';
-      import { createAshfoxRuntime, createAshfoxWaterMaterial, waterMaterialForGeometry } from './packages/library/sdk/three/adapters/v185';
+      import { applyWaterSsrHandoff, createAshfoxRuntime, createAshfoxWaterMaterial, waterMaterialForGeometry } from './packages/library/sdk/three/adapters/v185';
       ${REGIONAL_PAGE}
       export async function run(fixture: any) {
         const { fetchFn, transcoder } = await regionalPage(fixture);
@@ -278,10 +278,9 @@ vec4 ashfoxTestWaveSurface() {
         };
         const runHooks = (s = wScene, c = wCam) => { for (const h of s.userData.__ashfoxBeforeRender ?? []) h(renderer, s, c); };
         for (const u of waters) u.uSunColor.value.set(0, 0, 0);
-        setWater('uSsrColorMap', ssrTex); setWater('uSsrWeight', 1);
         const worldValid: number[] = [];
         world.updateStill(wCam, 1); runHooks(); worldValid.push(wu.uReflTemporalValid.value);
-        setWater('uHasExternalSsr', 0);
+        for (const u of waters) applyWaterSsrHandoff(u, null);
         const ssrFallback = readCenter(wScene, wCam);
         const context = renderer.getContext(), visible: THREE.Mesh[] = [];
         world.root.traverseVisible((o: any) => {
@@ -296,7 +295,7 @@ vec4 ashfoxTestWaveSurface() {
           glError: context.getError(), contextLost: context.isContextLost(),
           linking: renderer.info.programs?.filter(p => !p.isReady()).length,
         });
-        setWater('uHasExternalSsr', 1);
+        for (const u of waters) applyWaterSsrHandoff(u, ssrTex);
         const ssrCut = readCenter(wScene, wCam);
         runHooks(); worldValid.push(wu.uReflTemporalValid.value);
         const ssrCut2 = readCenter(wScene, wCam);
@@ -310,7 +309,7 @@ vec4 ashfoxTestWaveSurface() {
         setWater('uResolution', new THREE.Vector2(32, 32));
         setWater('uHasSceneDepth', 1); setWater('uSceneDepthMap', depthTex); setWater('uSceneColorMap', ssrTex);
         setWater('uSceneProjection', wCam.projectionMatrix); setWater('uSceneProjectionInverse', wCam.projectionMatrixInverse);
-        setWater('uHasExternalSsr', 0);
+        for (const u of waters) applyWaterSsrHandoff(u, null);
         const ssrDepth = readCenter(wScene, wCam);
         // Change only opaque colour on each side of a known water plane.
         cam.position.set(0, 3, 4); cam.lookAt(0, 0, 0);
@@ -324,13 +323,17 @@ vec4 ashfoxTestWaveSurface() {
         });
         // A red wall crosses the reflected ray at the waterline, just above it and clear of it.
         cam.position.set(0, 0.65, 3.5); cam.lookAt(0, 0, -1.5);
-        u.uBodyMotion.value[0].z = 0; u.uSsrWeight.value = 1; u.uSceneColorMap.value = ssrTex;
+        u.uBodyMotion.value[0].z = 0; u.uSceneColorMap.value = ssrTex;
         const contact = [5.58, 6.22, 7.15].map(distance => {
           depthTex.image.data[0] = new THREE.Vector3(0, 0, -distance).applyMatrix4(cam.projectionMatrix).z * 0.5 + 0.5;
           depthTex.needsUpdate = true;
-          u.uHasExternalSsr.value = 0; const miss = readCenter();
-          u.uHasExternalSsr.value = 1; return Math.abs(readCenter()[1] - miss[1]);
+          applyWaterSsrHandoff(u, null); const miss = readCenter();
+          applyWaterSsrHandoff(u, depthTex); const hit = readCenter();
+          applyWaterSsrHandoff(u, ssrTex);
+          if (readCenter().some((v, i) => v !== hit[i])) throw Error('Depth trace changed with history');
+          return Math.abs(hit[1] - miss[1]);
         });
+        applyWaterSsrHandoff(u, null);
         u.uHasSceneDepth.value = 0;
         // Clear -> overcast -> clear stale env-map validity and standalone temporal progression.
         const envTex = new THREE.DataTexture(new Uint8Array([40, 90, 240, 255]), 1, 1);
