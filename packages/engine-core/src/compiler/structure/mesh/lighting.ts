@@ -685,7 +685,7 @@ function floodSkyLight(grid:StructureGrid,descs:readonly BlockDescriptor[]):Sky{
  }
  for(const [col,layers] of columns){
   const x=col%w,z=Math.floor(col/w);
-  for(const y of layers.slice(1))raise(x,y,z,direct(layers,y+1)-16);
+  for(const y of layers.slice(1))if(y+1<grid.size[1])raise(x,y,z,direct(layers,y+1)-16);
   for(const [dx,,dz] of DIR_OFFSETS6){
    if(!(dx||dz)||x+dx<0||x+dx>=w||z+dz<0||z+dz>=d)continue;
    const other=columns.get(col+dx+dz*w);
