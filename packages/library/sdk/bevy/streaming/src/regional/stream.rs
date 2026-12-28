@@ -37,6 +37,10 @@ pub struct RegionalBudget {
 /// What a stream holds now.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RegionalStreamStats {
+    /// Array allocations, including candidates and allocations awaiting a GPU fence.
+    pub array_bytes: u64,
+    /// Array payload bytes sent to the GPU since opening this world.
+    pub array_upload_bytes: u64,
     /// Live editable pages including the halo.
     pub voxel_pages: usize,
     /// Bytes allocated in the editable GPU page banks.
@@ -310,6 +314,21 @@ impl RegionalStream {
             .copied()
             .filter(|k| self.ring.contains(k) || visible(self.record(*k)))
             .collect();
+    }
+
+    fn moving_limit(bytes: u64) -> u64 {
+        bytes - bytes / 4
+    }
+
+    #[cfg(feature = "render")]
+    pub(super) fn can_keep_slices(&self, held: usize, wanted: usize) -> bool {
+        self.resident <= Self::moving_limit(self.budget.resident_bytes)
+            && wanted as u64 >= Self::moving_limit(held as u64)
+    }
+
+    #[cfg(feature = "render")]
+    pub(super) fn filling_cover(&self) -> bool {
+        self.shown.is_empty() && self.loading != 0
     }
 
     #[cfg(feature = "render")]
@@ -647,7 +666,7 @@ impl RegionalStream {
     ) -> bool {
         let mut limit = self.budget.resident_bytes;
         if reserve {
-            limit -= limit / 4;
+            limit = Self::moving_limit(limit);
         }
         if bytes > limit {
             return false;
@@ -938,6 +957,8 @@ impl RegionalStream {
             budget_blocked: self.blocked.is_some(),
             settled: self.shown.len() == self.target.len()
                 && self.shown.iter().all(|key| self.target.contains(key)),
+            array_bytes: 0,
+            array_upload_bytes: 0,
             voxel_pages: 0,
             voxel_gpu_bytes: 0,
             voxel_upload_peak: 0,

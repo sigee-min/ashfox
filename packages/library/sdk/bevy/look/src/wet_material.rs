@@ -132,6 +132,9 @@ impl AshfoxWetParams {
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone, Default)]
 #[bind_group_data(AshfoxWetKey)]
 pub struct AshfoxWetExtension {
+    /// Four logical slice addresses per uniform row.
+    #[uniform(112)]
+    pub physical: crate::layers::LayerMap,
     /// Wetness and sky-miss parameters bound at `@group(3) @binding(100)`.
     #[uniform(100)]
     pub params: AshfoxWetParams,
@@ -248,6 +251,11 @@ pub fn build_wet_prepass_shader() -> Shader {
 
 // SurfaceTable signs the native period for foliage. An unbound layer has no scale.
 const PATTERN_SCALE: &str = r#"
+@group(3) @binding(112) var<uniform> physical: array<vec4<u32>, 64>;
+fn physical_layer(logical: u32) -> u32 {
+    return physical[logical / 4u][logical % 4u];
+}
+
 fn pattern_uv_scale(uv_scale: f32, traits: vec4<f32>) -> f32 {
     let scale = abs(traits.w);
     return uv_scale * select(scale, 1.0, scale == 0.0);
@@ -319,7 +327,7 @@ fn cut(in: VertexOutput) {
     @if(MAY_DISCARD && VERTEX_UVS_A && VERTEX_COLORS) {
         let layer = u32(in.color.a * 255.0 + 0.5);
         let uv = in.uv * pattern_uv_scale(layers.uv_scale, layers.surfaces[layer * 3u + 2u]);
-        if textureSample(layer_base, layer_sampler, uv, layer).a < material.alpha_cutoff {
+        if textureSample(layer_base, layer_sampler, uv, physical_layer(layer)).a < material.alpha_cutoff {
             discard;
         }
     }
@@ -420,11 +428,12 @@ fn fragment(
             let b = cross(wn, t) * in.world_tangent.w;
             let eye = view.world_position - in.world_position.xyz;
             let ray = vec3(dot(eye, t), dot(eye, b), dot(eye, wn));
-            let uv = ashfox_relief_uv(layer_mr, surface_sampler, layer, st, dx, dy, ray, layers.surfaces[layer * 3u]);
-            let base = textureSampleGrad(layer_base, layer_sampler, uv, layer, dx, dy);
-            let mr = textureSampleGrad(layer_mr, surface_sampler, uv, layer, dx, dy);
+            let slice = physical_layer(layer);
+            let uv = ashfox_relief_uv(layer_mr, surface_sampler, slice, st, dx, dy, ray, layers.surfaces[layer * 3u]);
+            let base = textureSampleGrad(layer_base, layer_sampler, uv, slice, dx, dy);
+            let mr = textureSampleGrad(layer_mr, surface_sampler, uv, slice, dx, dy);
 
-            let packed = textureSampleGrad(layer_normal, surface_sampler, uv, layer, dx, dy);
+            let packed = textureSampleGrad(layer_normal, surface_sampler, uv, slice, dx, dy);
             let n = packed.xyz * 2.0 - vec3<f32>(1.0);
             pbr_input.N = normalize(t * n.x + b * n.y + wn * n.z);
             let ao = pbr_input.diffuse_occlusion;

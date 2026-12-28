@@ -235,6 +235,7 @@ impl AshfoxRegionalState {
             }
             #[cfg(feature = "render")]
             if !o.stream.query_only {
+                o.picture.array_stats(&mut stats);
                 if let Some(p) = &o.picture.pages {
                     (stats.voxel_gpu_bytes, stats.voxel_upload_peak) = p.usage();
                 }
@@ -571,7 +572,8 @@ fn drive_regional_world(
         next.stream.hold = live && !next.collision.ready;
         #[cfg(feature = "render")]
         {
-            next.stream.hold |= next.picture.interiors.pending;
+            next.stream.hold |= next.picture.interiors.pending
+                || (host.renderer.is_some() && !next.picture.voxel_ready);
         }
         failed = drive(&mut next, &mut commands);
         if let Some(why) = next.failure.take() {

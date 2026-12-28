@@ -56,6 +56,21 @@ impl From<&[RegionalLayer]> for SurfaceTable {
     }
 }
 
+/// Logical texture addresses, packed for uniform alignment.
+#[derive(Clone, Copy, Debug, ShaderType)]
+pub struct LayerMap {
+    /// One entry per possible vertex layer.
+    pub rows: [bevy::math::UVec4; 64],
+}
+
+impl Default for LayerMap {
+    fn default() -> Self {
+        Self {
+            rows: [bevy::math::UVec4::ZERO; 64],
+        }
+    }
+}
+
 /// The arrays a scene samples where a material of it names one, beside its
 /// [`AshfoxLookSceneRoot`](crate::render::AshfoxLookSceneRoot).
 #[derive(Component, Debug, Clone)]
@@ -70,6 +85,8 @@ pub struct AshfoxLayerArrays {
     pub uv_scale: f32,
     /// Layers from here on give off.
     pub glow_from: u32,
+    /// Logical to physical slice indices for this binding.
+    pub physical: LayerMap,
     /// Surface response of the array.
     pub surfaces: SurfaceTable,
 }
@@ -121,7 +138,7 @@ impl Flora {
 /// What tells two materials over the same arrays apart.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct LayeredLook {
-    array: AssetId<Image>,
+    pub(crate) array: AssetId<Image>,
     factors: [u32; 9],
     flora: [u32; 4],
     alpha: (u8, u32),
@@ -171,6 +188,7 @@ pub(crate) fn layered_material(
         base,
         extension: AshfoxWetExtension {
             params,
+            physical: arrays.physical,
             rooms: None,
             layer_base: Some(arrays.base.clone()),
             layer_mr: Some(arrays.mr.clone()),

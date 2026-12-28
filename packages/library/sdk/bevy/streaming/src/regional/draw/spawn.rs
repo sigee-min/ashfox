@@ -68,6 +68,7 @@ pub(crate) struct WorldPicture {
     hidden: HashSet<TileKey>,
     visible: HashSet<TileKey>,
     layers: Layers,
+    pub(crate) voxel_ready: bool,
     /// The array of buildings and trees, in a world that has one.
     pub(crate) arrays: Option<AshfoxLayerArrays>,
     /// Tiles on screen.
@@ -82,6 +83,10 @@ pub(crate) struct WorldPicture {
 }
 
 impl WorldPicture {
+    pub(crate) fn array_stats(&self, stats: &mut crate::regional::stream::RegionalStreamStats) {
+        self.layers.stats(stats);
+        stats.ready_for_view &= self.voxel_ready;
+    }
     pub(crate) fn presented(&self) -> bool {
         !self.interiors.inside_pending && self.presented.load(std::sync::atomic::Ordering::Acquire)
     }
@@ -103,6 +108,7 @@ impl WorldPicture {
         }
         self.models.clear(commands);
         self.actors.clear(commands);
+        self.layers.close(commands);
     }
 }
 
@@ -119,6 +125,7 @@ pub(crate) fn open_surfaces(
     mut commands: Commands,
     mut state: ResMut<AshfoxRegionalState>,
     mut assets: DrawAssets,
+    mut bindings: super::material::Bindings,
     changes: Res<Changes>,
 ) {
     let state = &mut *state;
@@ -153,13 +160,28 @@ pub(crate) fn open_surfaces(
                     models.extend(kinds.map(|at| (at, "exterior.glb")));
                 }
                 for &layer in &tile.terrain_layers {
-                    picture.layers.need(header, 0, u32::from(layer))?;
+                    picture.layers.need(0, u32::from(layer))?;
                 }
+            }
+            picture.voxel_ready = true;
+            let mut request = |resident: &crate::regional::voxels::Resident| -> Result<(), String> {
+                for &(page, id) in &resident.borrow_linked().textures {
+                    picture.voxel_ready &= picture.layers.need(page, id)?;
+                }
+                Ok(())
+            };
+            if let Some(voxels) = &open.voxels {
+                request(&voxels.live.read().unwrap())?;
+            }
+            if let Some((_, candidate)) = &open.incoming {
+                request(candidate)?;
             }
             picture.models.dressed.clear();
             for (at, role) in models {
                 if let Some(design) = header.archetypes.get(at)
-                    && picture.layers.model(header, design, role)?
+                    && picture.layers.model(design, role)?
+                    // Partitioned scenes need the same visibility banks as the voxel draw.
+                    && (design.voxels.is_none() || picture.voxel_ready)
                 {
                     picture.models.dressed.insert((at, role));
                 }
@@ -171,7 +193,23 @@ pub(crate) fn open_surfaces(
                 &open.index,
                 &changes,
                 &mut open.stream,
-            )
+                open.eye,
+                assets.device.limits().max_texture_array_layers,
+                |old, binding| {
+                    for arrays in picture.arrays.iter_mut().chain(&mut picture.clusters.pages) {
+                        if arrays.base == *old {
+                            binding.bind(arrays);
+                        }
+                    }
+                    bindings.publish(&mut assets.terrain, old, binding);
+                },
+            )?;
+            if !open.announced
+                && let Some(why) = &picture.layers.blocked
+            {
+                return Err(why.clone());
+            }
+            Ok(())
         })();
         if let Err(why) = result {
             open.failure = Some(why.clone());
@@ -184,23 +222,22 @@ pub(crate) fn open_surfaces(
 }
 
 fn dress(picture: &mut WorldPicture, header: &RegionalHeader, assets: &mut DrawAssets<'_>) {
-    let ground = picture
-        .layers
-        .reserve(&assets.images, header.arrays.terrain.layers.len());
+    let ground = picture.layers.reserve(&assets.images, 0);
     if let Some(record) = &header.arrays.archetype {
         picture.arrays = Some(layer_arrays(
             record,
-            picture.layers.reserve(&assets.images, record.layers.len()),
+            picture.layers.reserve(&assets.images, 1),
         ));
     }
-    for page in &header.prop_pages {
-        let [base, mr, normal] = picture.layers.reserve(&assets.images, page.layers as usize);
+    for (i, page) in header.prop_pages.iter().enumerate() {
+        let [base, mr, normal] = picture.layers.reserve(&assets.images, i + 2);
         picture.clusters.pages.push(AshfoxLayerArrays {
             base,
             mr,
             normal,
             uv_scale: 1. / page.tile_px as f32,
             glow_from: 0,
+            physical: Default::default(),
             surfaces: Default::default(),
         });
     }

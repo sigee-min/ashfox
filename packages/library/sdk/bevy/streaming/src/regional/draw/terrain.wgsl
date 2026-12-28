@@ -61,10 +61,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let dy = dpdy(st);
     let eye = view.world_position - in.world_position.xyz;
     let ray = vec3(dot(eye,t), dot(eye,b), dot(eye,wn));
-    let uv = ashfox_relief_uv(terrain_mr, surface_sampler, layer, st, dx, dy, ray, terrain.layers[layer * 3u]);
-    let base = textureSampleGrad(terrain_base, terrain_sampler, uv, layer, dx, dy);
-    let mr = textureSampleGrad(terrain_mr, surface_sampler, uv, layer, dx, dy);
-    let packed_normal = textureSampleGrad(terrain_normal, surface_sampler, uv, layer, dx, dy);
+    let slice = physical_layer(layer);
+    let uv = ashfox_relief_uv(terrain_mr, surface_sampler, slice, st, dx, dy, ray, terrain.layers[layer * 3u]);
+    let base = textureSampleGrad(terrain_base, terrain_sampler, uv, slice, dx, dy);
+    let mr = textureSampleGrad(terrain_mr, surface_sampler, uv, slice, dx, dy);
+    let packed_normal = textureSampleGrad(terrain_normal, surface_sampler, uv, slice, dx, dy);
     let normal_t = packed_normal.xyz * 2.0 - vec3<f32>(1.0);
 
     let surf_ao = clamp(mr.r, 0.0, 1.0);

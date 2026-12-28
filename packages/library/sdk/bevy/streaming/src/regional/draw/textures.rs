@@ -3,7 +3,7 @@
 
 use crate::regional::source::RegionalSource;
 use ashfox_bevy_foundation::regional::{RegionalIndex, RegionalTextureArray, RegionalTileRecord};
-use ashfox_bevy_look::layers::AshfoxLayerArrays;
+use ashfox_bevy_look::layers::{AshfoxLayerArrays, LayerMap};
 use bevy::asset::{Assets, Handle, RenderAssetUsages};
 use bevy::image::{
     CompressedImageFormats, Image, ImageAddressMode, ImageFilterMode, ImageSampler,
@@ -13,15 +13,15 @@ use bevy::render::render_resource::{TextureViewDescriptor, TextureViewDimension}
 
 use std::sync::{Arc, Weak};
 
-use ashfox_bevy_foundation::regional::{RegionalArchetype, RegionalFileRef, RegionalHeader};
+use ashfox_bevy_foundation::regional::{RegionalArchetype, RegionalFileRef};
 use bevy::render::{
     render_resource::{Extent3d, TexelCopyBufferLayout},
     renderer::RenderQueue,
     texture::GpuImage,
 };
 use bevy::tasks::{AsyncComputeTaskPool, IoTaskPool, Task, block_on, poll_once};
-use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::collections::{BTreeSet, HashMap};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 
 /// The same digest can have a different interpretation in a colour and a scalar slot.
 pub(super) async fn image(
@@ -60,48 +60,85 @@ pub(super) async fn image(
         .await
 }
 
-struct Channel {
-    handle: Handle<Image>,
-    format: Option<bevy::render::render_resource::TextureFormat>,
-    depth: u32,
-}
-
 type Layer = (usize, u32);
+type Handles = [Handle<Image>; 3];
+type LayerRead = Task<Result<Arc<Image>, String>>;
 
 pub(super) fn uploaded(left: &Arc<AtomicU8>) -> bool {
     left.load(Ordering::Acquire) == 0
 }
 
-struct Request {
-    page: usize,
-    slot: usize,
-    layer: u32,
-    file: RegionalFileRef,
-    px: u32,
+pub(super) struct Binding {
+    pub handles: Handles,
+    pub physical: LayerMap,
 }
 
-type LayerRead = Task<Result<Arc<Image>, String>>;
+impl Binding {
+    pub fn bind(&self, arrays: &mut AshfoxLayerArrays) {
+        [arrays.base, arrays.mr, arrays.normal] = self.handles.clone();
+        arrays.physical = self.physical;
+    }
+}
+
+struct Allocation {
+    binding: Binding,
+    layers: BTreeSet<u32>,
+    bytes: u64,
+}
+impl Allocation {
+    fn new(images: &Assets<Image>, layers: BTreeSet<u32>) -> Self {
+        let mut physical = LayerMap::default();
+        for (slice, &logical) in layers.iter().enumerate() {
+            physical.rows[logical as usize / 4][logical as usize % 4] = slice as u32;
+        }
+        Self {
+            binding: Binding {
+                handles: std::array::from_fn(|_| images.reserve_handle()),
+                physical,
+            },
+            layers,
+            bytes: 0,
+        }
+    }
+}
+
+struct Page {
+    descriptors: [Option<(Image, u64)>; 3],
+    live: Allocation,
+    wanted: BTreeSet<u32>,
+    pending: Option<Allocation>,
+    writes: Vec<Arc<AtomicU8>>,
+    retired: Option<(Allocation, Arc<AtomicBool>)>,
+}
 
 #[derive(Default)]
 pub(super) struct Layers {
-    slots: Vec<Channel>,
-    // Each channel stays outstanding from request through its last mip write.
+    pages: HashMap<usize, Page>,
+    eye: Option<bevy::math::DVec3>,
     requested: HashMap<Layer, Arc<AtomicU8>>,
-    needed: HashSet<Layer>,
-    queued: Vec<Request>,
-    reading: Vec<(Request, LayerRead)>,
+    reading: HashMap<Layer, Vec<(usize, LayerRead)>>,
+    decoded: HashMap<Layer, Vec<(usize, Arc<Image>)>>,
+    uploads: Arc<AtomicU64>,
+    staging: Arc<AtomicU64>,
+    pub blocked: Option<String>,
 }
+
 impl Layers {
-    pub fn reserve(&mut self, images: &Assets<Image>, depth: usize) -> [Handle<Image>; 3] {
-        std::array::from_fn(|_| {
-            let handle = images.reserve_handle();
-            self.slots.push(Channel {
-                handle: handle.clone(),
-                format: None,
-                depth: depth as u32,
-            });
-            handle
-        })
+    pub fn reserve(&mut self, images: &Assets<Image>, page: usize) -> Handles {
+        let live = Allocation::new(images, BTreeSet::new());
+        let handles = live.binding.handles.clone();
+        self.pages.insert(
+            page,
+            Page {
+                descriptors: Default::default(),
+                live,
+                pending: None,
+                writes: Vec::new(),
+                retired: None,
+                wanted: BTreeSet::new(),
+            },
+        );
+        handles
     }
 
     pub fn terrain(&self, tile: &RegionalTileRecord) -> Vec<Arc<AtomicU8>> {
@@ -111,67 +148,103 @@ impl Layers {
             .collect()
     }
 
-    pub fn need(&mut self, h: &RegionalHeader, page: usize, layer: u32) -> Result<bool, String> {
-        self.needed.insert((page, layer));
-        if let Some(left) = self.requested.get(&(page, layer)) {
-            return Ok(uploaded(left));
+    pub fn need(&mut self, page: usize, layer: u32) -> Result<bool, String> {
+        let p = self.pages.get_mut(&page).ok_or("missing texture page")?;
+        if layer >= 255 {
+            return Err("invalid logical texture layer".into());
         }
-        let (px, channels) = match page {
-            0 => (h.arrays.terrain.tile_px, h.arrays.terrain.slots()),
-            1 => {
-                let array = h.arrays.archetype.as_ref().ok_or("missing model array")?;
-                (array.tile_px, array.slots())
-            }
-            _ => {
-                let p = h.prop_pages.get(page - 2).ok_or("missing prop array")?;
-                (p.tile_px, [&p.base, &p.mr, &p.normal])
-            }
-        };
-        let base = if page >= 2 && h.arrays.archetype.is_none() {
-            page - 1
-        } else {
-            page
-        };
+        p.wanted.insert(layer);
+        let ready = p.live.layers.contains(&layer);
         self.requested
-            .insert((page, layer), Arc::new(AtomicU8::new(channels.len() as u8)));
-        for (i, c) in channels.into_iter().enumerate() {
-            let file = c
-                .files
-                .get(layer as usize)
-                .ok_or("missing texture layer")?
-                .clone();
-            self.queued.push(Request {
-                page,
-                slot: base * 3 + i,
-                layer,
-                file,
-                px,
-            });
-        }
-        Ok(false)
+            .entry((page, layer))
+            .or_insert_with(|| Arc::new(AtomicU8::new(u8::from(!ready))));
+        Ok(ready)
     }
-    pub fn model(
-        &mut self,
-        h: &RegionalHeader,
-        a: &RegionalArchetype,
-        role: &str,
-    ) -> Result<bool, String> {
+
+    pub fn model(&mut self, a: &RegionalArchetype, role: &str) -> Result<bool, String> {
         let mut ready = true;
         if let Some(f) = a.files.iter().find(|f| f.role == role) {
             for &layer in &f.layers {
-                ready &= self.need(h, 1, u32::from(layer))?;
+                ready &= self.need(1, u32::from(layer))?;
             }
         }
         if role == "exterior.glb"
             && let Some(batch) = &a.batch
         {
             for surface in &batch.surfaces {
-                ready &= self.need(h, 2 + surface.page, surface.layer)?;
+                ready &= self.need(2 + surface.page, surface.layer)?;
             }
         }
         Ok(ready)
     }
 
+    fn read(&mut self, source: &RegionalSource, index: &Arc<RegionalIndex>) -> Result<(), String> {
+        let wanted = |&(page, layer): &Layer| self.pages[&page].wanted.contains(&layer);
+        self.requested.retain(|k, _| wanted(k));
+        self.reading.retain(|k, _| wanted(k));
+        self.decoded.retain(|k, _| wanted(k));
+        let h = &index.header;
+        for &(page, layer) in self.requested.keys() {
+            let p = &self.pages[&page];
+            if p.live.layers.contains(&layer)
+                || p.pending
+                    .as_ref()
+                    .is_some_and(|a| a.layers.contains(&layer))
+                || self.decoded.contains_key(&(page, layer))
+                || self.reading.contains_key(&(page, layer))
+            {
+                continue;
+            }
+            let (px, channels) = match page {
+                0 => (h.arrays.terrain.tile_px, h.arrays.terrain.slots()),
+                1 => {
+                    let a = h.arrays.archetype.as_ref().ok_or("missing model array")?;
+                    (a.tile_px, a.slots())
+                }
+                _ => {
+                    let p = &h.prop_pages[page - 2];
+                    (p.tile_px, [&p.base, &p.mr, &p.normal])
+                }
+            };
+            let mut jobs = Vec::new();
+            for (i, c) in channels.into_iter().enumerate() {
+                let file = c
+                    .files
+                    .get(layer as usize)
+                    .ok_or("missing texture layer")?
+                    .clone();
+                let source = source.clone();
+                let check = (index.clone(), page, i, px);
+                jobs.push((
+                    i,
+                    IoTaskPool::get().spawn(async move {
+                        image(&source, &file, i == 0, Some(check))
+                            .await
+                            .map_err(|e| format!("{}: {e}", file.path))
+                    }),
+                ));
+            }
+            self.reading.insert((page, layer), jobs);
+        }
+        for (&key, jobs) in &mut self.reading {
+            let mut i = 0;
+            while i < jobs.len() {
+                if let Some(result) = block_on(poll_once(&mut jobs[i].1)) {
+                    let (channel, _) = jobs.swap_remove(i);
+                    self.decoded
+                        .entry(key)
+                        .or_default()
+                        .push((channel, result?));
+                } else {
+                    i += 1;
+                }
+            }
+        }
+        self.reading.retain(|_, v| !v.is_empty());
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub fn poll(
         &mut self,
         source: &RegionalSource,
@@ -179,77 +252,210 @@ impl Layers {
         index: &Arc<RegionalIndex>,
         changes: &super::ready::Changes,
         stream: &mut crate::regional::stream::RegionalStream,
+        eye: bevy::math::DVec3,
+        limit: u32,
+        mut publish: impl FnMut(&Handle<Image>, &Binding),
     ) -> Result<(), String> {
-        // A layer already in the array costs nothing extra to keep. Cancel any
-        // unfinished reads and writes once the last referencing tile or room leaves.
-        self.requested
-            .retain(|key, left| self.needed.contains(key) || uploaded(left));
-        self.reading
-            .retain(|(r, _)| self.needed.contains(&(r.page, r.layer)));
-        self.needed.clear();
-        let mut i = 0;
-        while i < self.reading.len() {
-            let Some(result) = block_on(poll_once(&mut self.reading[i].1)) else {
-                i += 1;
-                continue;
-            };
-            let (req, _) = self.reading.swap_remove(i);
-            let data = result.map_err(|why| format!("{}: {why}", req.file.path))?;
-            let slot = &mut self.slots[req.slot];
-            let format = data.texture_descriptor.format;
-            if let Some(old) = slot.format {
-                if old != format {
-                    return Err("inconsistent array formats".into());
+        let moving = self.eye.replace(eye).is_some_and(|last| last != eye);
+        self.blocked = None;
+        self.read(source, index)?;
+        for (&page, p) in &mut self.pages {
+            let wanted = std::mem::take(&mut p.wanted);
+            if let Some((old, done)) = &p.retired {
+                if !done.load(Ordering::Acquire) {
+                    continue;
                 }
-            } else {
-                let held = data.data.as_ref().ok_or("missing layer data")?.len() as u64
-                    * u64::from(slot.depth);
-                stream.reserve_array(held)?;
-
-                let mut array = Image {
-                    data: None,
-                    texture_descriptor: data.texture_descriptor.clone(),
-                    sampler: data.sampler.clone(),
-                    asset_usage: RenderAssetUsages::RENDER_WORLD,
-                    ..Default::default()
-                };
-                array.texture_descriptor.size.depth_or_array_layers = slot.depth;
-                array.texture_view_descriptor = Some(TextureViewDescriptor {
-                    dimension: Some(TextureViewDimension::D2Array),
-                    ..Default::default()
-                });
-                images
-                    .insert(slot.handle.id(), array)
-                    .map_err(|e| e.to_string())?;
-                slot.format = Some(format);
+                stream.free(old.bytes);
+                p.retired = None;
             }
-            changes.layer(Transfer {
-                handle: slot.handle.clone(),
-                data,
-                layer: req.layer,
-                level: 0,
-                row: 0,
-                offset: 0,
-                left: Arc::downgrade(&self.requested[&(req.page, req.layer)]),
-            });
-        }
-        for req in self.queued.drain(..) {
-            let source = source.clone();
-            let file = req.file.clone();
-            let srgb = req.slot.is_multiple_of(3);
-            let check = (index.clone(), req.page, req.slot % 3, req.px);
-            let job = IoTaskPool::get()
-                .spawn(async move { image(&source, &file, srgb, Some(check)).await });
-            self.reading.push((req, job));
+            if let Some(next) = p.pending.take() {
+                if !p.writes.iter().all(uploaded) {
+                    p.pending = Some(next);
+                    continue;
+                }
+                p.writes.clear();
+                // Never remove a slice which became live again while the upload was in flight.
+                if p.live
+                    .layers
+                    .intersection(&wanted)
+                    .all(|id| next.layers.contains(id))
+                {
+                    publish(&p.live.binding.handles[0], &next.binding);
+                    let old = std::mem::replace(&mut p.live, next);
+                    for &id in &p.live.layers {
+                        if let Some(flag) = self.requested.get(&(page, id)) {
+                            flag.store(0, Ordering::Release);
+                        }
+                    }
+                    if old.bytes > 0 {
+                        p.retired = Some((old, changes.retire()));
+                    }
+                } else {
+                    p.retired = Some((next, changes.retire()));
+                }
+                continue;
+            }
+            // Coalesce the initial cover before allocating. During travel, avoid
+            // a shrink and reupload within the stream’s existing travel margin.
+            if wanted == p.live.layers
+                || (p.live.layers.is_empty() && stream.filling_cover())
+                || (moving
+                    && stream.can_keep_slices(p.live.layers.len(), wanted.len())
+                    && wanted.is_subset(&p.live.layers))
+                || wanted
+                    .iter()
+                    .any(|&id| self.reading.contains_key(&(page, id)))
+            {
+                continue;
+            }
+            if wanted.len() > limit as usize {
+                self.blocked = Some(format!(
+                    "Regional texture array needs {} layers, device allows {limit}",
+                    wanted.len()
+                ));
+                continue;
+            }
+            let mut next = Allocation::new(images, wanted);
+            let depth = next.layers.len() as u32;
+            let mut channels = p.descriptors.clone();
+            for &id in next.layers.difference(&p.live.layers) {
+                for (channel, data) in &self.decoded[&(page, id)] {
+                    let desc = &data.texture_descriptor;
+                    let size = data.data.as_ref().ok_or("missing layer data")?.len() as u64;
+                    if let Some((old, bytes)) = &channels[*channel] {
+                        if old.texture_descriptor.format != desc.format || size != *bytes {
+                            return Err("inconsistent array formats".into());
+                        }
+                    } else {
+                        let mut array = Image {
+                            data: None,
+                            texture_descriptor: desc.clone(),
+                            sampler: data.sampler.clone(),
+                            asset_usage: RenderAssetUsages::RENDER_WORLD,
+                            ..Default::default()
+                        };
+                        array.texture_descriptor.usage |=
+                            bevy::render::render_resource::TextureUsages::COPY_SRC;
+                        array.texture_view_descriptor = Some(TextureViewDescriptor {
+                            dimension: Some(TextureViewDimension::D2Array),
+                            ..Default::default()
+                        });
+                        channels[*channel] = Some((array, size));
+                    }
+                }
+            }
+            next.bytes = channels
+                .iter()
+                .flatten()
+                .map(|(_, len)| len * u64::from(depth))
+                .sum();
+            if let Err(why) = stream.reserve_array(next.bytes) {
+                self.blocked = Some(why);
+                continue;
+            }
+            p.descriptors = channels;
+            if depth > 0 {
+                for (i, channel) in p.descriptors.iter().enumerate() {
+                    let mut array = channel.as_ref().unwrap().0.clone();
+                    array.texture_descriptor.size.depth_or_array_layers = depth;
+                    images
+                        .insert(next.binding.handles[i].id(), array)
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+            for (slice, &id) in next.layers.iter().enumerate() {
+                let left = Arc::new(AtomicU8::new(3));
+                if p.live.layers.contains(&id) {
+                    let old = p.live.binding.physical.rows[id as usize / 4][id as usize % 4];
+                    for i in 0..3 {
+                        changes.copy(
+                            p.live.binding.handles[i].clone(),
+                            old,
+                            next.binding.handles[i].clone(),
+                            slice as u32,
+                            Arc::downgrade(&left),
+                        );
+                    }
+                } else {
+                    for (channel, data) in self.decoded.remove(&(page, id)).unwrap() {
+                        self.staging
+                            .fetch_add(data.data.as_ref().unwrap().len() as u64, Ordering::Relaxed);
+                        changes.layer(Transfer {
+                            staging: self.staging.clone(),
+                            handle: next.binding.handles[channel].clone(),
+                            data,
+                            layer: slice as u32,
+                            level: 0,
+                            row: 0,
+                            offset: 0,
+                            left: Arc::downgrade(&left),
+                            uploads: self.uploads.clone(),
+                        });
+                    }
+                }
+                p.writes.push(left);
+            }
+            p.pending = Some(next);
         }
         Ok(())
     }
 
+    pub fn close(self, commands: &mut bevy::prelude::Commands) {
+        // Submitted work can outlive the last root, even on cancellation.
+        let handles: Vec<_> = self
+            .pages
+            .into_values()
+            .flat_map(|p| {
+                [Some(p.live), p.pending, p.retired.map(|(a, _)| a)]
+                    .into_iter()
+                    .flatten()
+                    .filter(|a| a.bytes > 0)
+                    .map(|a| a.binding.handles)
+            })
+            .collect();
+        if !handles.is_empty() {
+            commands.queue(move |world: &mut bevy::prelude::World| {
+                if let Some(queue) = world.get_resource::<RenderQueue>() {
+                    queue.on_submitted_work_done(move || drop(handles));
+                }
+            });
+        }
+    }
+
+    pub fn stats(&self, stats: &mut crate::regional::stream::RegionalStreamStats) {
+        stats.array_bytes = self
+            .pages
+            .values()
+            .map(|p| {
+                p.live.bytes
+                    + p.pending.as_ref().map_or(0, |a| a.bytes)
+                    + p.retired.as_ref().map_or(0, |a| a.0.bytes)
+            })
+            .sum();
+        stats.array_upload_bytes = self.uploads.load(Ordering::Relaxed);
+        stats.staging_bytes += self.staging.load(Ordering::Relaxed);
+        stats.staging_bytes += self
+            .decoded
+            .values()
+            .flatten()
+            .filter_map(|(_, i)| i.data.as_ref())
+            .map(|v| v.len() as u64)
+            .sum::<u64>();
+        if let Some(why) = &self.blocked {
+            stats.budget_blocked = true;
+            stats.ready_for_view = false;
+            stats.prepared = false;
+            stats.settled = false;
+            stats.last_error = Some(why.clone());
+        }
+    }
     pub fn complete(&self) -> bool {
-        self.requested.values().all(uploaded)
+        self.pages
+            .values()
+            .all(|p| p.pending.is_none() && p.retired.is_none())
+            && self.requested.values().all(uploaded)
     }
 }
-
 pub(super) struct Transfer {
     pub handle: Handle<Image>,
     data: Arc<Image>,
@@ -258,6 +464,16 @@ pub(super) struct Transfer {
     row: u32,
     offset: usize,
     left: Weak<AtomicU8>,
+    staging: Arc<AtomicU64>,
+    uploads: Arc<AtomicU64>,
+}
+impl Drop for Transfer {
+    fn drop(&mut self) {
+        self.staging.fetch_sub(
+            self.data.data.as_ref().unwrap().len() as u64,
+            Ordering::Relaxed,
+        );
+    }
 }
 impl Transfer {
     pub fn write(
@@ -309,6 +525,8 @@ impl Transfer {
                 self.level += 1;
                 self.row = 0;
             }
+            self.uploads
+                .fetch_add((end - self.offset) as u64, Ordering::Relaxed);
             self.offset = end;
         }
         left.fetch_sub(1, Ordering::Release);
@@ -350,6 +568,7 @@ pub(crate) fn layer_arrays(
         normal,
         uv_scale: array.uv_scale,
         glow_from: array.glow_from.unwrap_or_default(),
+        physical: Default::default(),
         surfaces: array.layers.as_slice().into(),
     }
 }
