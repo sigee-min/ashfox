@@ -1,4 +1,4 @@
-import { parseHexBytes } from '../../../textures/colorSpace';
+import { parseHexRgbBytes } from '../../../textures/color';
 import { surfaceIndex } from '../../surface/surfaceLookup';
 
 export const headerSection = (o: FacadeCraftSlots['opening']) => {
@@ -206,7 +206,7 @@ export interface TrimProfile {
 }
 
 const isAmberHex = (hex: string | undefined): boolean => {
-  const bytes = parseHexBytes(hex);
+  const bytes = parseHexRgbBytes(hex, true);
   return bytes !== null && bytes[0] > bytes[2] + 40;
 };
 

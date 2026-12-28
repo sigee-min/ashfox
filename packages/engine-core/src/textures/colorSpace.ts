@@ -1,5 +1,5 @@
 import { linearChannelToSrgb, srgbChannelToLinear } from '@ashfox/internal-contracts';
-import { parseHexRgb, parseHexRgbBytes, parseSurfaceColor } from './color';
+import { parseHexRgb, parseSurfaceColor } from './color';
 
 export { linearChannelToSrgb, srgbChannelToLinear };
 
@@ -53,11 +53,25 @@ export const SRGB_BYTE_TO_LINEAR = Float64Array.from({ length: 256 }, (_, i) =>
   srgbChannelToLinear(i / 255),
 );
 
-/** Parses `#RRGGBB`, `#RRGGBBAA`, or bare `RRGGBB` hex into `[0..255]` RGB bytes. */
-export const parseHexBytes = (
-  hex: string | undefined,
-  allowBare = true,
-): readonly [number, number, number] | null => parseHexRgbBytes(hex, allowBare);
+const SRGB_LUT_SIZE = 16384;
+const LINEAR_TO_SRGB_LUT = (() => {
+  const lut = new Int16Array(SRGB_LUT_SIZE);
+  const exact = (c: number): number => Math.round(linearChannelToSrgb(c) * 255);
+  for (let i = 0; i < SRGB_LUT_SIZE; i += 1) {
+    const lo = exact(i / SRGB_LUT_SIZE);
+    const hi = exact((i + 1) / SRGB_LUT_SIZE);
+    lut[i] = lo === hi ? lo : -1;
+  }
+  return lut;
+})();
+
+/** Exact quantized sRGB byte (`0..255`) from a linear `[0, 1]` channel using a verified LUT. */
+export const linearToSrgbByte = (c: number): number => {
+  if (!(c > 0)) return 0;
+  if (c >= 1) return 255;
+  const cached = LINEAR_TO_SRGB_LUT[(c * SRGB_LUT_SIZE) | 0]!;
+  return cached >= 0 ? cached : Math.round(linearChannelToSrgb(c) * 255);
+};
 
 /** Averages sRGB texel bytes in linear light (decode first, then average). */
 interface SrgbTexelAverage {

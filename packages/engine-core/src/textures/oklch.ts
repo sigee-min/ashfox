@@ -1,7 +1,9 @@
 import type { TypedDesign } from '../project/program/syntax/schemas';
 import { clamp01 } from '@ashfox/internal-contracts';
-import { parseHexRgb } from './color';
+import { parseHexRgb, weightedSrgbLuminance } from './color';
 import { linearChannelToSrgb, srgbChannelToLinear } from './colorSpace';
+
+export { weightedSrgbLuminance };
 
 export interface OklchColor {
   readonly l: number;
@@ -20,10 +22,6 @@ const formatHexChannel = (v: number): string => {
   const n = Math.max(0, Math.min(255, Math.round(clamp01(v) * 255)));
   return HEX_DIGITS[n >>> 4]! + HEX_DIGITS[n & 15]!;
 };
-
-/** Weighted luminance of gamma-encoded sRGB channels normalized to [0, 1]. */
-export const weightedSrgbLuminance = (r: number, g: number, b: number): number =>
-  0.2126 * r + 0.7152 * g + 0.0722 * b;
 
 export const relativeLuminance = (hex: string): number => weightedSrgbLuminance(...hexToRgb01(hex));
 

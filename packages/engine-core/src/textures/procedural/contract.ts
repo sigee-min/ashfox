@@ -4,8 +4,6 @@ import type { SurfaceTilePx } from '../../../../library/sdk/spec/surface';
 export type LinearTriple = readonly [number, number, number];
 
 /** Per-texel continuous PBR output from a procedural material function. */
-export type ProceduralTileSize = Exclude<SurfaceTilePx, 512>;
-
 export interface TexelSample {
   readonly rgb: LinearTriple;
   readonly height: number;
@@ -35,4 +33,4 @@ export interface ProceduralSurface {
 }
 
 /** Function sampling a periodic procedural tile at normalized `(u, v)` in `[0, 1)^2`. */
-export type ProceduralTileFn = (u: number, v: number, size: ProceduralTileSize) => TexelSample;
+export type ProceduralTileFn = (u: number, v: number, size: SurfaceTilePx) => TexelSample;
