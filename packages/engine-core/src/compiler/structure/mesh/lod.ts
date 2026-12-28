@@ -274,9 +274,9 @@ const emitSlice = (rows:ReturnType<typeof planeRows>,ctx: LodCtx, dir: CubeFaceD
       const k = mask[rowMask + u]!;
       if (k === 0) continue;
       let mw = 1;
-      while (u + mw < uLen && mask[rowMask + u + mw] === k) mw += 1;
+      while (mw < 255 && u + mw < uLen && mask[rowMask + u + mw] === k) mw += 1;
       let mh = 1;
-      outer: while (v + mh < vLen) {
+      outer: while (mh < 255 && v + mh < vLen) {
         const row = (v + mh) * uLen + u;
         for (let t = 0; t < mw; t += 1) if (mask[row + t] !== k) break outer;
         mh += 1;

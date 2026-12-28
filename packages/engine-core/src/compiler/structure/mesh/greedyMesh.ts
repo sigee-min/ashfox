@@ -359,7 +359,7 @@ const emitMergedSliceQuads = (
         const u = (wi << 5) + 31 - Math.clz32(word & -word);
         const cellIdx = rowBase + u;
         const m = meta[cellIdx]!;
-        const packed = consumeGreedyRectangle(meta, uLen, cellIdx, uLen - u, vLen - v, keys);
+        const packed = consumeGreedyRectangle(meta, uLen, cellIdx, Math.min(255,uLen - u), Math.min(255,vLen - v), keys);
         const mw = packed >>> 16;
         const mh = packed & 0xffff;
         copySpanColors(slice.colors, cellIdx, basis, mw, mh, uLen, g.scratch.colors);
@@ -494,7 +494,7 @@ const scanGridShapeRun = (
   const [cx, cz] = [axis === 0 ? 0 : 1, axis === 0 ? 1 : 0];
   const baseIdx = (y * d + z) * w + x;
   let len = 1;
-  while (len < limit) {
+  while (len < Math.min(limit,255)) {
     const nIdx = baseIdx + len * stride;
     if (readCell(visited,nIdx) !== 0 || readCell(ctx.grid.voxels,nIdx) !== v || (ctx.grid.customTags.get(nIdx) ?? null) !== null)
       break;
