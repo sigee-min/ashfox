@@ -143,8 +143,11 @@ function labelFrame(
     const top = baseline - g.bearing;
     if (x + g.width > width) fontError(at, 'label clips glyph');
     for (let y = 0; y < g.height; y++) {
-      const offset = y * g.width * 4;
-      rgba.set(g.rgba.subarray(offset, offset + g.width * 4), ((top + y) * width + x) * 4);
+      for (let col = 0; col < g.width; col++) {
+        const offset = (y * g.width + col) * 4;
+        if (g.rgba[offset + 3])
+          rgba.set(g.rgba.subarray(offset, offset + 4), ((top + y) * width + x + col) * 4);
+      }
     }
   }
   return frame(id, width, height, rgba);

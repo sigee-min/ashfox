@@ -16,7 +16,10 @@ import {
   readGameAssetManifest,
   readSnapshot,
 } from '@ashfox/asset-build';
-import { encodePackPng } from '../../../../packages/asset-build/src/packs/game/raster';
+import {
+  decodePackPng,
+  encodePackPng,
+} from '../../../../packages/asset-build/src/packs/game/raster';
 import {
   exportSpec,
   gamePackSpec,
@@ -181,6 +184,68 @@ const main = async () => {
   panelRole.color = 'missing.0';
   writeWorkspace(project, config);
   await assert.rejects(build(), /missing color role/);
+  panelRole.color = 'accent.2';
+  assert.equal(tokens.themes.modern.spacing.gap, 4);
+  const ui = config.packs[0].ui;
+  config.include = ['**/*.ashfox'];
+  config.libraries.push({ name: 'custom' });
+  config.packages.push(
+    pkgSpec('custom', 'library/custom', [], [{ subpath: './skin', path: 'skin.ashfox' }]),
+  );
+  ui.palette = 'custom/skin';
+  ui.themes = [
+    { id: 'base_skin', spacing: { gap: 6 } },
+    { id: 'large' },
+    { id: 'none' },
+    { id: 'sibling' },
+    { id: 'winter', base: 'large', spacing: { gap: 0 } },
+  ];
+  ui.fonts.pair = { source: ui.palette, labels: { ab: 'AB', ac: 'AC', aa: 'AA' } };
+  const panelPath = 'assets/sprites/stitched_panel.ashfox';
+  writeWorkspace(project, config, {
+    [panelPath]: fs
+      .readFileSync(path.join(project, panelPath), 'utf8')
+      .replace('std/sprite/ui/themes', ui.palette),
+    'library/custom/skin.ashfox': `ashfox 1 module skin {
+      export design palette { id = "base_skin"; gap = 4px; accent = [#000000,#333333,#777777,#ffffff]; }
+      export design large { base = "base_skin"; gap = 9px; }
+      export design none { base = "base_skin"; gap = 0px; }
+      export design sibling { base = "base_skin"; }
+      export design face { colors = [#ffffff,#ff0000]; baseline = 1; descent = 0; line = 1; kern = ["AB","AC"]; }
+      export design u65 { advance = 2; top = 0; rows = ["00"]; }
+      export design u66 { advance = 2; top = 0; rows = [".0"]; }
+      export design u67 { advance = 2; top = 0; rows = ["10"]; }
+    }`,
+  });
+  const custom = await build();
+  const readUi = (name: string) =>
+    Buffer.from(custom.artifacts.find((a) => a.path.endsWith('/game-assets/' + name))!.bytes);
+  const product = JSON.parse(readUi('ui/tokens.json').toString());
+  const sprites = JSON.parse(readUi('sprites/atlas.json').toString()).sprites;
+  const image = decodePackPng(readUi('sprites/atlas.png'))!;
+  const {
+    glyphs: [a, b, c],
+    kerning,
+  } = product.fonts.pair;
+  const data = Buffer.from(image.rgba);
+  const white = 0xffffffff;
+  for (const [key, right, adjust, color] of [
+    ['ab', b, kerning[0].adjust, white],
+    ['ac', c, kerning[1].adjust, 0xff0000ff],
+    ['aa', a, 0, white],
+  ] as const) {
+    const { x, y, w } = sprites[key].packed;
+    const expected = Array(a.advance + adjust + right.advance).fill(white);
+    expected[a.advance + adjust + right.bearing.x] = color;
+    assert.deepEqual(
+      Array.from({ length: w }, (_, i) => data.readUInt32BE((y * image.width + x + i) * 4)),
+      expected,
+    );
+  }
+  assert.deepEqual(
+    ui.themes.map(({ id }: { id: string }) => product.themes[id].spacing.gap),
+    [6, 9, 0, 6, 0],
+  );
   delete config.packs[0].ui;
   writeWorkspace(project, config);
   const pouch = path.join(project, 'assets/sprites/seed_pouch.ashfox');
