@@ -1,3 +1,4 @@
+import { fnv1a32 } from '@ashfox/internal-contracts';
 import type { ObbBasis, TransformLink } from '../../../math/obb';
 import type { CylinderLayoutShape } from '../../../model/cylinderLayout';
 import { faceTexelToLocal } from '../../../model/faceTexel';
@@ -29,7 +30,7 @@ import {
   type TextureExpressionContext,
   type TextureReporter,
 } from './textureBinding';
-import { computeClusteredGrain, GRAIN_SKIP, hashText, toneDeltaAt } from './textureGrain';
+import { computeClusteredGrain, GRAIN_SKIP, toneDeltaAt } from './textureGrain';
 
 // ── Shared raster, region & plan types ───────────────────────────────────────────────────────
 
@@ -174,9 +175,6 @@ export const applyAoToGrid = (grid: PaintGrid): void => {
   }
 };
 
-export const roleId = (grid: PaintGrid, name: string): number | null =>
-  grid.roleIds.get(name) ?? null;
-
 export const readRampRoleId = (
   prop: ProgramProperty,
   palette: ReadonlyMap<string, PaletteRole>,
@@ -250,7 +248,7 @@ export const shiftRampTone = (
 
 export const boxRegions = (
   size: readonly [number, number, number],
-  density: 1 | 2 | 4 = 1,
+  density: 1 | 2 | 4,
 ): readonly TextureRegion[] | null => {
   if (size.length !== 3 || !size.every((v) => Number.isSafeInteger(v) && v > 0)) return null;
   const [w, h, d] = [size[0] * density, size[1] * density, size[2] * density];
@@ -454,7 +452,7 @@ export const applyGrain = (
   const active = regions.filter((r) => r.width * r.height > 4 && grainFor(r).tone !== null);
   if (!requireBudget(active, 24, span, 'Grain exceeds the bounded work budget.', report))
     return false;
-  const finalSeed = (seed ^ hashText(paintKey)) >>> 0;
+  const finalSeed = (seed ^ fnv1a32(paintKey)) >>> 0;
   for (const region of active) applyRegionTone(grid, region, grainFor(region).tone!, finalSeed);
   return true;
 };
@@ -480,6 +478,29 @@ export interface PatternApplyCtx {
 
 // ── Stamps preparation & placement ───────────────────────────────────────────────────────────
 
+const rasterizeStamp = (
+  { source, span, id }: ProgramTextureStampDecl,
+  palette: ReadonlyMap<string, PaletteRole>,
+  report: TextureReporter,
+): TextureStamp | null => {
+  const invalid = (msg: string) => report.fail(span, 'asset.texture.invalid-stamp', msg);
+  if (source.kind !== 'inline') return invalid('Unresolved stamp definition.');
+  const { width, height, layers } = source;
+  const work = layers.reduce((sum, { primitive }) => sum + primitiveWork(primitive), 0);
+  if (width * height * work > MAX_TEXTURE_WORK)
+    return invalid('Stamp exceeds the texture sampling budget.');
+  const cells = Array<Readonly<{ readonly role: string }> | null>(width * height).fill(null);
+  for (const { primitive, fill: fillExpr } of layers) {
+    const role = readRole(fillExpr, palette, false, report, span);
+    if (!role) return null;
+    if (!applyPrimitive(primitive, cells, { role: role.name }, null, width, height, 1))
+      return invalid(`Stamp layer ${primitive.id} covers no texels.`);
+  }
+  return cells.some(Boolean)
+    ? { id, width, height, cells, span }
+    : invalid('Stamp covers no texels.');
+};
+
 export const prepareStamps = (
   declarations: readonly ProgramTextureStampDecl[],
   palette: ReadonlyMap<string, PaletteRole>,
@@ -488,42 +509,19 @@ export const prepareStamps = (
   const result = new Map<string, TextureStamp>();
   let valid = true;
   const sorted = [...declarations].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  for (const { source, span, id } of sorted) {
-    const invalid = (msg: string, code = 'asset.texture.invalid-stamp') => {
-      report.report(span, code, msg);
+  for (const decl of sorted) {
+    if (result.has(decl.id)) {
+      report.report(
+        decl.span,
+        'asset.texture.duplicate-stamp',
+        'Texture stamp identifiers must be unique.',
+      );
       valid = false;
-    };
-    if (typeof id !== 'string' || result.has(id)) {
-      invalid('Texture stamp identifiers must be unique.', 'asset.texture.duplicate-stamp');
       continue;
     }
-    if (source.kind !== 'inline') {
-      invalid('Unresolved stamp definition.');
-      continue;
-    }
-    const { width, height, layers } = source;
-    const work = layers.reduce((sum, { primitive }) => sum + primitiveWork(primitive), 0);
-    if (width * height * work > MAX_TEXTURE_WORK) {
-      invalid('Stamp exceeds the texture sampling budget.');
-      continue;
-    }
-    const cells = Array<Readonly<{ readonly role: string }> | null>(width * height).fill(null);
-    let ok = true;
-    for (const { primitive, fill: fillExpr } of layers) {
-      const role = readRole(fillExpr, palette, false, report, span);
-      if (!role) {
-        ok = false;
-        break;
-      }
-      if (!applyPrimitive(primitive, cells, { role: role.name }, null, width, height, 1)) {
-        invalid(`Stamp layer ${primitive.id} covers no texels.`);
-        ok = false;
-        break;
-      }
-    }
-    if (!ok) valid = false;
-    else if (!cells.some(Boolean)) invalid('Stamp covers no texels.');
-    else result.set(id, { id, width, height, cells, span });
+    const stamp = rasterizeStamp(decl, palette, report);
+    if (stamp) result.set(decl.id, stamp);
+    else valid = false;
   }
   return valid ? result : null;
 };
@@ -655,8 +653,8 @@ export const paintStamp = (
   forEachRect(0, 0, stamp.width, stamp.height, stamp.width, (col, row, cellIdx) => {
     const cell = stamp.cells[cellIdx];
     if (!cell) return;
-    const id = roleId(grid, cell.role);
-    if (id === null) return;
+    const id = grid.roleIds.get(cell.role);
+    if (id === undefined) return;
     const tx = x + (flipX ? stamp.width - 1 - col : col);
     const ty = y + (flipY ? stamp.height - 1 - row : row);
     paint(grid, tx, ty, id, 2);

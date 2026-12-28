@@ -1,4 +1,3 @@
-import { chartPaints } from './texturePatch';
 import { compareText } from '@ashfox/internal-contracts';
 import type {
   ProgramProperty,
@@ -11,11 +10,10 @@ import { AUTO_ATLAS_GUTTER_PX } from '../../../textures/atlas/contract';
 import { extendPaddedAtlas, packMaxRectsAtlas } from '../../../textures/atlas/maxRects';
 import { TEXTURE_MAX_RESOLUTION } from '../../../textures/limits';
 import { sampleMask } from '../../../textures/shape/mask';
-import { groupBy } from '../../rasterKernel';
+import { groupBy, hasRectMargin } from '../../rasterKernel';
 import type { TypedSurfaceContract } from './ir';
 import {
   integerContract,
-  ownEntries,
   properties,
   readRole,
   readTexelVector,
@@ -25,7 +23,7 @@ import {
 } from './textureBinding';
 import type { PreparedChart } from './textureCompose';
 import { readPbrProperties, type ChartPbrSettings } from './texturePbr';
-import { boxRegions, type TextureRegion } from './textureRaster';
+import { boxRegions, type FacePaint, type TextureRegion, type TextureStamp } from './textureRaster';
 import type { CollectedUsage } from './textureUsage';
 
 // ── Atlas packing & overlap detection ────────────────────────────────────────────────────────
@@ -285,38 +283,13 @@ const prepareChart = (
   originSpans: Map<ProgramTextureChart, SourceSpan>,
 ): PreparedChart | null => {
   const { report } = env.context;
-  if (chart.layout !== contractChart.layout)
-    return report.fail(
-      chart.span,
-      'asset.texture.chart-layout-mismatch',
-      'Texture chart layout does not match its contract.',
-    );
   const resolved = resolveChartRegions(chart, contractChart, env.density, usages, report);
-  const props: ProgramProperty[] = [];
-  const masks: Extract<ProgramTextureChart['statements'][number], { kind: 'mask' }>[] = [];
-  for (const entry of chart.statements) {
-    if (entry.kind === 'property') props.push(entry);
-    else if (entry.kind === 'mask') masks.push(entry);
-  }
+  const props = chart.statements.filter((e): e is ProgramProperty => e.kind === 'property');
   const placement = readChartOriginAndFill(chart, props, env);
   if (resolved === null || placement === null) return null;
   let coverage: string | null = null;
-  const mask = masks[0];
-  if (!mask) {
-    if (contractChart.coverage === 'binary')
-      report.report(chart.span, 'asset.texture.missing-mask', 'A binary chart requires a mask.');
-  } else if (
-    masks.length > 1 ||
-    chart.layout !== 'flat' ||
-    contractChart.coverage === 'opaque' ||
-    mask.source.kind !== 'inline'
-  ) {
-    report.report(
-      mask.span,
-      'asset.texture.invalid-mask',
-      'Expected one resolved mask on a flat binary or optional chart.',
-    );
-  } else {
+  const mask = chart.statements.find((e) => e.kind === 'mask');
+  if (mask && mask.source.kind === 'inline') {
     const result = sampleMask(mask.source.shapes, resolved.width, resolved.height, env.density);
     if (result.ok) coverage = result.bits;
     else report.report(mask.span, 'asset.texture.invalid-mask', result.message);
@@ -398,6 +371,108 @@ const finalizeChartPlacement = (
   return { atlas, charts: sorted };
 };
 
+const overlapsPaint = (a: FacePaint, b: FacePaint) =>
+  a.x < b.x + b.stamp.width &&
+  b.x < a.x + a.stamp.width &&
+  a.y < b.y + b.stamp.height &&
+  b.y < a.y + a.stamp.height;
+
+const matchingPair = (paints: readonly FacePaint[], paint: FacePaint) => {
+  const first = paints.find((p) => !p.second && p.stamp.id === paint.stamp.id);
+  return (
+    first &&
+    paint.initial &&
+    first.initial === paint.initial &&
+    first.alternatives.length === paint.alternatives.length &&
+    first.alternatives.every((a) => paint.alternatives.some((b) => a.key === b.key))
+  );
+};
+
+const preparePaint = (
+  chart: PreparedChart,
+  usage: CollectedUsage,
+  palette: ReadonlyMap<string, PaletteRole>,
+  context: TextureExpressionContext,
+): FacePaint[] | null => {
+  const paints: FacePaint[] = [];
+  for (const patch of usage.paint!.patches!) {
+    const fail = (message: string) => {
+      context.report.issue(usage.path, patch.span, 'asset.texture.invalid-patch', message);
+      return null;
+    };
+    const region = chart.regions.find((r) => r.direction === patch.face);
+    if (!region) return fail('Expected a box face direction.');
+    const at = readTexelVector(patch.at, context, 2, patch.span);
+    if (!at) return null;
+    const rows = patch.frames.find((f) => f.key === patch.initial)!.rows;
+    const [width, height] = [rows[0]!.length, rows.length];
+    if (!hasRectMargin(at[0]!, at[1]!, width, height, region.width, region.height, 0))
+      return fail('Patch must fit within the native face grid.');
+    const unknown = patch.frames
+      .flatMap((f) => f.rows)
+      .join('')
+      .split('')
+      .find((key) => key !== '.' && !palette.has(key));
+    if (unknown) return fail(`Unknown patch palette key "${unknown}".`);
+    const stamp = (art: readonly string[]): TextureStamp => ({
+      id: patch.id,
+      width,
+      height,
+      cells: Array.from(art.join(''), (role) => (role === '.' ? null : { role })),
+    });
+    const paint: FacePaint = {
+      x: region.x + at[0]!,
+      y: region.y + at[1]!,
+      stamp: stamp(rows),
+      initial: patch.initial,
+      second: patch.second ?? false,
+      alternatives: patch.frames
+        .filter((f) => f.key !== patch.initial)
+        .map((f) => ({ key: f.key, stamp: stamp(f.rows), origin: [0, 0] })),
+    };
+    if (
+      paints.some(
+        (p) => overlapsPaint(p, paint) || (p.stamp.id === patch.id && p.second === paint.second),
+      )
+    )
+      return fail('Patches need distinct names and disjoint rectangles.');
+    paints.push(paint);
+  }
+  if (paints.some((paint) => paint.second && !matchingPair(paints, paint))) {
+    context.report.issue(
+      usage.path,
+      usage.span,
+      'asset.texture.invalid-patch',
+      'A paired patch requires matching initial and variant keys.',
+    );
+    return null;
+  }
+  return paints;
+};
+
+const chartPaints = (
+  chart: PreparedChart,
+  usages: readonly CollectedUsage[],
+  palette: ReadonlyMap<string, PaletteRole>,
+  context: TextureExpressionContext,
+): PreparedChart[] => {
+  const result = usages.some((u) => !u.paint) ? [chart] : [];
+  for (const usage of usages) {
+    if (!usage.paint) continue;
+    const paints = preparePaint(chart, usage, palette, context);
+    if (!paints) return [];
+    result.push({
+      ...chart,
+      paints,
+      usageId: usage.paint.id,
+      seedKey: chart.paintKey,
+      copy: result.length > 0,
+      paintKey: result.length ? `${chart.paintKey}/${usage.paint.id}` : chart.paintKey,
+    });
+  }
+  return result;
+};
+
 export const prepareCharts = (
   payload: ProgramTextureDecl,
   contract: TypedSurfaceContract,
@@ -405,30 +480,23 @@ export const prepareCharts = (
   usages: readonly CollectedUsage[],
   env: ChartPlanEnv,
 ) => {
-  const sources = payload.statements.filter((e): e is ProgramTextureChart => e.kind === 'chart');
-  const sourcesById = groupBy(sources, (s) => s.id);
+  const sourceById = new Map(
+    payload.statements
+      .filter((e): e is ProgramTextureChart => e.kind === 'chart')
+      .map((s) => [s.id, s] as const),
+  );
   const usagesByChart = groupBy(usages, (u) => u.chart);
   const ordinals = new Map<string, number>();
   for (const use of [...usages].sort(
     (a, b) => compareText(a.path, b.path) || a.span.start.offset - b.span.start.offset,
   ))
     if (!ordinals.has(use.chart)) ordinals.set(use.chart, ordinals.size);
-  const entries = ownEntries(contract.charts);
   const charts: PreparedChart[] = [];
   const originSpans = new Map<ProgramTextureChart, SourceSpan>();
-  for (const [id, abi] of entries) {
-    const matches = sourcesById.get(id) ?? [];
-    if (matches.length !== 1) {
-      env.context.report.report(
-        matches[1]?.span ?? payload.span,
-        'asset.texture.chart-count',
-        'Texture must declare each contract chart exactly once.',
-      );
-      continue;
-    }
+  for (const id of Object.keys(contract.charts).sort()) {
     const chart = prepareChart(
-      matches[0]!,
-      abi,
+      sourceById.get(id)!,
+      contract.charts[id]!,
       usagesByChart.get(id) ?? [],
       ordinals.get(id)!,
       env,
@@ -439,14 +507,11 @@ export const prepareCharts = (
     if (!placed.length) return null;
     charts.push(...placed);
   }
-  for (const chart of sources)
-    if (contract.charts[chart.id] === undefined)
-      env.context.report.report(
-        chart.span,
-        'asset.texture.unknown-chart',
-        'Texture chart is not declared by the surface contract.',
-      );
-  return charts.length < entries.length
-    ? null
-    : finalizeChartPlacement(charts, originSpans, explicitAtlas, payload.span, env.context.report);
+  return finalizeChartPlacement(
+    charts,
+    originSpans,
+    explicitAtlas,
+    payload.span,
+    env.context.report,
+  );
 };

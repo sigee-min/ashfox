@@ -1,4 +1,3 @@
-import { fnv1a32 } from '@ashfox/internal-contracts';
 import type { GrainTone } from '../../../project/program/syntax/contract';
 import { forEachRect, inBounds, ORTHO_OFFSETS, wrapIndex } from '../../rasterKernel';
 
@@ -50,8 +49,6 @@ export const coherentValue = (
     );
   return lerpInt(plane(0), plane(1), fz, sz) >>> 0;
 };
-
-export const hashText = (value: string): number => fnv1a32(value);
 
 // ── Deterministic grain tone synthesis ───────────────────────────────────────────────────────
 
