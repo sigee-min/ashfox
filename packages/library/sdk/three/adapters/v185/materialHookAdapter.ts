@@ -665,32 +665,19 @@ function bindPaint(material: THREE.Material) {
   material.customProgramCacheKey = () => key + '|' + uv;
   material.onBeforeCompile = function (shader, renderer) {
     previous.call(this, shader, renderer);
-    shader.uniforms.ashfoxChoice = code;
-    shader.vertexShader =
-      `#ifdef USE_INSTANCING
- attribute uint aPaint;
- flat varying uint vPaint;
- #endif
- ` +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
- #ifdef USE_INSTANCING
- vPaint=aPaint;
- #endif`,
-      );
+    // r185 defines USE_INSTANCING only in the vertex stage.
+    if (shader.instancing) {
+      shader.vertexShader =
+        'attribute uint aPaint;\nflat varying uint vPaint;\n' +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          '#include <begin_vertex>\nvPaint=aPaint;',
+        );
+    } else shader.uniforms.ashfoxChoice = code;
     shader.fragmentShader =
-      `#ifdef USE_INSTANCING
- flat varying uint vPaint;
- #else
- uniform uint ashfoxChoice;
- #endif
+      `${shader.instancing ? 'flat varying uint vPaint;' : 'uniform uint ashfoxChoice;'}
  vec2 ashfoxSelectUv(vec2 uv){
- #ifdef USE_INSTANCING
- uint choice=vPaint;
- #else
- uint choice=ashfoxChoice;
- #endif
+ uint choice=${shader.instancing ? 'vPaint' : 'ashfoxChoice'};
  if(choice==0u) return uv;
  ${uv}
  return uv;

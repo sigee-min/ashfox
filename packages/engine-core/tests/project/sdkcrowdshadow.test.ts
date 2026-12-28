@@ -86,14 +86,26 @@ const faceMat = new THREE.MeshStandardMaterial({
 const template = new THREE.Group();
 template.add(skinnedBox(bodyMat, 'body'), skinnedBox(faceMat, 'face'));
 
+const tile = new THREE.Object3D();
+tile.name = 'smile';
+tile.userData.ashfoxPatch = { mask: 1, value: 1 };
+template.add(tile);
+const idle = new THREE.AnimationClip('clip0', 1, [
+  new THREE.VectorKeyframeTrack('smile.scale', [0, 0.5], [0, 0, 0, 1, 1, 1]),
+]);
+idle.userData = {
+  ashfoxActions: ['idle', 'ambient'],
+  ashfoxDurationSeconds: 1,
+  ashfoxLoop: 'loop',
+};
 const root = new THREE.Group();
 root.name = 'world_root';
 const crowd = createCrowdGroup(
   'npc',
-  { scene: template, animations: [] },
+  { scene: template, animations: [idle] },
   CROWD,
   new Uint16Array(CROWD.width * CROWD.height * 4),
-  8,
+  2,
   root,
 );
 assert.equal(crowd.drawCalls, 2);
@@ -117,6 +129,21 @@ const faceDepth = face!.customDepthMaterial as THREE.MeshDepthMaterial;
 assert.equal(faceDepth.map, faceMap, 'cut-out shadows keep the decal alpha');
 assert.equal(faceDepth.alphaTest, 0.5);
 
+const paint = face!.geometry.getAttribute('aPaint');
+crowd.play(0, 'idle', { phase: 0.5, speed: 0.1 });
+for (let i = 0; i < 2; i++) {
+  assert.ok(crowd.play(1, 'idle', { phase: 0.5 }));
+  crowd.setTransform(1, [1, 0, 0]);
+  assert.equal(crowd.playback(1)?.time, 0.5);
+  assert.deepEqual([...paint.array], [1, 1]);
+  crowd.remove(1);
+  assert.equal(paint.getX(1), 0);
+  crowd.setTransform(1, [2, 0, 0]);
+  crowd.commit();
+  assert.deepEqual([...paint.array], [1, 0]);
+  crowd.update(0.3);
+  assert.deepEqual([...paint.array], [1, 1]);
+}
 crowd.setCount(0);
 assert.equal(crowd.drawCalls, 0);
 crowd.dispose();
