@@ -1,5 +1,6 @@
 import regionalVectors from '../../../../library/sdk/spec/regionalVectors.json';
 import { compareText } from '@ashfox/internal-contracts';
+import { WORLD_LIGHT_BINDINGS } from '../../../../library/sdk/spec/lightBake';
 import { POST_BLOOM } from '../../../../library/sdk/spec/post';
 import type { HookAstValue, HookSchemaDecl, HookSchemaField } from '../../hooks/contract';
 import { resolveSdkMajor, type GeneratedSdkFile, type SdkGenerationOptions } from '../contract';
@@ -146,6 +147,7 @@ export const BEVY_WORKSPACE_FILES: readonly string[] = Object.freeze([
   'streaming/Cargo.toml',
   'streaming/src/lib.rs',
   'streaming/src/regional.rs',
+  'streaming/src/regional/light.rs',
   'streaming/src/regional/draw.rs',
   'streaming/src/regional/draw/voxel.rs',
   'streaming/src/regional/draw/voxel.wgsl',
@@ -362,6 +364,20 @@ const renderHooksModule = (
   ].join('\n');
 };
 
+const lightSpecRs = [
+  '// Generated from spec/lightBake.ts by emitBevySdk.',
+  ...Object.entries(WORLD_LIGHT_BINDINGS)
+    .filter(([, entry]) => entry.engines.bevy === 'required')
+    .flatMap(([group, entry]) =>
+      Object.entries(entry.values).map(([key, value]) => {
+        const name = safeRustField(`${group}_${key}`).toUpperCase();
+        const literal = Number.isInteger(value) ? `u8 = ${value}` : `f32 = ${rustFloat(value)}`;
+        return `pub(super) const ${name}: ${literal};`;
+      }),
+    ),
+  '',
+].join('\n');
+
 const bloomRs = `// Generated from spec/post.ts by emitBevySdk.
 pub(super) const BLOOM: super::BloomPlan = super::BloomPlan {
     onset: ${POST_BLOOM.onset}_f32,
@@ -387,6 +403,11 @@ export const emitBevySdk = (options?: SdkGenerationOptions): readonly GeneratedS
     return Object.freeze({ target: 'bevy' as const, fileName, content });
   });
   files.push(
+    Object.freeze({
+      target: 'bevy' as const,
+      fileName: 'bevy/streaming/src/regional/light_spec.rs',
+      content: lightSpecRs,
+    }),
     Object.freeze({
       target: 'bevy' as const,
       fileName: 'bevy/look/src/bloom.rs',

@@ -5,6 +5,7 @@
  * binding detection, and emitted SDK inspection for the SDK parity gate.
  */
 
+const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
@@ -14,8 +15,8 @@ const { loadSdkLibraryBundle } = require('../shared/sdkLibrary');
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const THREE_PRODUCER_REGISTRY_REL = 'packages/library/sdk/three/core/temporalCamera/producers.ts';
 const ENGINES = Object.freeze({
-  three: { dialect: 'glsl', checkSpec: true, generators: 'packages/engine-core/src/sdk/three' },
-  bevy: { dialect: 'wgsl', checkSpec: false, generators: 'packages/engine-core/src/sdk/bevy' },
+  three: { dialect: 'glsl', generators: 'packages/engine-core/src/sdk/three' },
+  bevy: { dialect: 'wgsl' },
 });
 const ENGINE_FILE_EXTENSIONS = Object.freeze(['.ts', '.glsl', '.wgsl', '.rs']);
 const HOST_FILE_EXTENSIONS = Object.freeze(['.ts', '.rs']);
@@ -29,24 +30,98 @@ const requireViaTsRegister = (absPath) => {
   return require(absPath);
 };
 
-const loadSpecContract = () => {
-  const { WORLD_LIGHT_BAKE } = requireViaTsRegister(
-    path.join(REPO_ROOT, 'packages/library/sdk/spec/lightBake.ts'),
+const loadSpecContract = () =>
+  requireViaTsRegister(path.join(REPO_ROOT, 'packages/library/sdk/spec/lightBake.ts'))
+    .WORLD_LIGHT_BINDINGS;
+
+// Boundary samples for both the emitted reader and the Cargo regional fixture.
+const lightVectors = ({ lightBake, lightTint }) => {
+  const { tintLevels, tintStep, blockLightLevels, blockLightSubdivisions } = lightBake.values;
+  const { tintBits } = lightTint.values;
+  const top = tintLevels - 1;
+  const max = blockLightLevels * blockLightSubdivisions;
+  const sample = (r, g, b, block) => [
+    [r | (g << tintBits) | (b << (2 * tintBits)), block, 0, 0],
+    [1 + r * tintStep, 1 + g * tintStep, 1 + b * tintStep, block / blockLightSubdivisions],
+  ];
+  return [
+    sample(0, 0, 0, 0),
+    sample(top, 1, 0, 1),
+    sample(0, top, 1, max),
+    [[1 << (3 * tintBits), 0, 0, 0], null],
+    [[0, max + 1, 0, 0], null],
+    ...(tintLevels < 1 << tintBits ? [[[tintLevels, 0, 0, 0], null]] : []),
+  ];
+};
+
+const rustProbe = ([bytes, levels]) => {
+  const read = `read_light_st(&[${bytes}])`;
+  const bind = `bind_light_st(&[${bytes}], [7,9])`;
+  if (!levels) return `${read}.is_none() && ${bind}.is_none()`;
+  const checks = levels.map((v, i) => `sample[${i}] == ${v}_f32`);
+  return `match ${read} {
+    Some(sample) => ${checks.join(' && ')} &&
+      u32::from_le_bytes(${bind}.unwrap()) == u32::from_le_bytes([7,9,${bytes.slice(0, 2)}]),
+    None => false,
+  }`;
+};
+
+// Let rustc resolve names, lint unused private bindings and evaluate the actual
+// decoder. No executable is linked or run by the static gate.
+const checkRustBindings = (files, contract, fields) => {
+  if (!fields.length) return [];
+  const directory = 'bevy/streaming/src/regional/';
+  const fail = (reason) => [`bevy: spec ${fields.map((f) => f.name).join(', ')}: ${reason}`];
+  const source = (name) => files.filter((f) => f.fileName === directory + name);
+  const spec = source('light_spec.rs');
+  const reader = source('light.rs');
+  if (spec.length !== 1 || reader.length !== 1) {
+    return fail('expected exactly one required Rust binding and reader');
+  }
+  const { safeRustField } = requireViaTsRegister(
+    path.join(REPO_ROOT, 'packages/engine-core/src/sdk/hookSchemaBase.ts'),
   );
-  return {
-    lightBake: {
-      kind: 'key',
-      source: 'WORLD_LIGHT_BAKE',
-      specType: 'WorldLightBakeSpec',
-      symbols: Object.keys(WORLD_LIGHT_BAKE),
-    },
-    lightTint: {
-      kind: 'key',
-      source: 'WORLD_FACE_EDGE',
-      specType: 'WorldFaceEdgeSpec',
-      symbols: ['tintBits'],
-    },
-  };
+  const probes = lightVectors(contract)
+    .map(rustProbe)
+    .map((expr) => `(${expr})`)
+    .join(' && ');
+  // Shadow one imported constant at a time. A field that is merely read and
+  // discarded cannot change a decoded value, rejection or packed result.
+  const mutations = fields.map(({ group, field, value, name }, i) => {
+    const id = safeRustField(`${group}_${field}`).toUpperCase();
+    const type = Number.isInteger(value) ? 'u8' : 'f32';
+    return `const _: () = assert!(light_spec::${id} == ${value}_${type}, "drifted ${name}");
+      mod probe_${i} {
+        ${reader[0].content}
+        const ${id}: ${type} = 0_${type};
+        const _: () = assert!(!(${probes}), "ignored ${name}");
+      }`;
+  });
+  const input = `mod light_spec { ${spec[0].content} }
+    mod light { ${reader[0].content}
+      const _: () = assert!(${probes}, "incorrect light sample");
+    }
+    ${mutations.join('\n')}`;
+  const result = spawnSync(
+    'rustc',
+    [
+      '--edition=2024',
+      '--error-format=short',
+      '--cfg',
+      'feature="render"',
+      '--crate-type=lib',
+      '--emit=metadata',
+      '-Ddead_code',
+      '-o',
+      '-',
+      '-',
+    ],
+    { input, encoding: 'utf8', timeout: 10000 },
+  );
+  if (result.status !== 0) {
+    return fail(result.error?.message ?? result.stderr.trim());
+  }
+  return [];
 };
 
 const blankPreservingNewlines = (text) => text.replace(/[^\n]/g, ' ');
@@ -138,14 +213,12 @@ const addAliasKeyAccesses = (code, aliases, bound) => {
 const engineSources = (ctx, engine, read) => {
   const corpus = (dir) => {
     const entries = ctx
-      .listFiles(dir, { extensions: HOST_FILE_EXTENSIONS, ignoredDirs: [] })
+      .listFiles(dir, { extensions: ['.ts'], ignoredDirs: [] })
       .map(({ abs }) => ({ abs, ...read(abs) }));
     return {
       code: entries.map((view) => view.code).join('\n'),
       files: entries.map(({ code }) => code),
-      tsFiles: entries
-        .filter(({ abs }) => path.extname(abs) === '.ts')
-        .map(({ abs }) => ({ abs, text: ctx.readSource(abs) })),
+      tsFiles: entries.map(({ abs }) => ({ abs, text: ctx.readSource(abs) })),
     };
   };
   return {
@@ -417,6 +490,8 @@ module.exports = Object.freeze({
   ENGINE_FILE_EXTENSIONS,
   REPO_ROOT,
   boundTuningKeys,
+  checkRustBindings,
+  lightVectors,
   createSourceReader,
   emittedSdkOutputs,
   engineSources,

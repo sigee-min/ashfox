@@ -56,3 +56,19 @@ export const WORLD_FACE_EDGE: WorldFaceEdgeSpec = Object.freeze({
   kindWaterContact: 5,
   kindOpen: 6,
 });
+
+/** Portable data groups. Each backend must explicitly declare applicability. */
+export const WORLD_LIGHT_BINDINGS = {
+  lightBake: {
+    source: 'WORLD_LIGHT_BAKE',
+    specType: 'WorldLightBakeSpec',
+    values: WORLD_LIGHT_BAKE,
+    engines: { three: 'required', bevy: 'required' },
+  },
+  lightTint: {
+    source: 'WORLD_FACE_EDGE',
+    specType: 'WorldFaceEdgeSpec',
+    values: { tintBits: WORLD_FACE_EDGE.tintBits },
+    engines: { three: 'required', bevy: 'required' },
+  },
+} as const;

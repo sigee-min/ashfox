@@ -7,12 +7,14 @@ const path = require('node:path');
 const { runSdkParity } = require('./sdkParity');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
+const { tintLevels, tintStep } =
+  require('../../packages/library/sdk/spec/lightBake.ts').WORLD_LIGHT_BAKE;
 const contract = {
   lightBake: {
-    kind: 'key',
+    engines: { three: 'required', bevy: 'unsupported' },
     source: 'WORLD_LIGHT_BAKE',
     specType: 'WorldLightBakeSpec',
-    symbols: ['tintLevels', 'tintStep'],
+    values: { tintLevels, tintStep },
   },
 };
 const LIGHT_GENERATOR = 'const B = WORLD_LIGHT_BAKE;\nB.tintLevels; B.tintStep;\n';
@@ -52,7 +54,12 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
 // 1. Stale blocks fail, --write regenerates, and modified bytes are caught.
 {
   const root = makeFixture();
+  writeFile(root, 'packages/library/sdk/bevy/native.wgsl', 'fn native() {}');
   assert.deepEqual(run(root).errors, []);
+  assert.match(
+    run(root).unsupported[0],
+    /bevy: spec lightBake key 'tintLevels' explicitly unsupported/,
+  );
   const stale =
     'void main() {}\n  // @ashfox:generated-start noise\n  stale\n  // @ashfox:generated-end noise\n';
   writeFile(root, shaderFiles.three, stale);
