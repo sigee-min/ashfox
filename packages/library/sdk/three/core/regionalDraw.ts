@@ -28,9 +28,6 @@ import {
   updateEmission,
 } from './regionalEmission';
 import { RegionalPoses, regionalPoses } from './post/motion';
-import { structureSpots } from './regionalCasters';
-import { bindInstanceProgram, bindLeafPalette, leafPalettes } from './regionalLeaves';
-import { PlacementLeaves, regionalBody } from './spatial/regional';
 import { ClusterDraw, type ClusterSource, type RegionalArchetypePart } from './regionalClusters';
 import { threeAdapter, type ThreeGltf } from './adapter';
 import { getArrayCutout, patchArrayCutout, type ArraySurface } from './arraySurface';
@@ -55,7 +52,8 @@ import type { BindWorldPomOptions } from './worldPomTier';
 import { bindWorldRootPom } from './worldWaterPom';
 
 interface RegionalDrawDeps {
-  readonly leaves?: (id: string, base?: PlacementLeaves) => PlacementLeaves | undefined;
+  sample: (x: number, y: number, z: number) => readonly number[] | undefined;
+  readonly design: (id: string, design: RegionalArchetype) => RegionalArchetype;
   readonly context?: () => WebGL2RenderingContext | undefined;
   /** The world root; tiles and archetypes hang below it. */
   readonly root: THREE.Group;
@@ -149,7 +147,6 @@ export interface RegionalArchetypeModel {
   readonly design: RegionalArchetype;
   readonly fragment?: RegionalFragment;
   readonly gltf?: ThreeGltf;
-  readonly leaves?: PlacementLeaves;
   readonly motion?: ReturnType<typeof propMotion>;
   readonly parts: readonly RegionalArchetypePart[];
   /** The box of the file, as the header gives it. */
@@ -266,18 +263,8 @@ const restGeometry = (mesh: THREE.SkinnedMesh): THREE.BufferGeometry => {
 const partOf = (mesh: THREE.Mesh): RegionalArchetypePart => {
   const material = mesh.material as THREE.Material;
   const skinned = mesh as THREE.SkinnedMesh;
-  const bones = skinned.skeleton?.bones;
-  const rig = bones?.some((b) => b.userData.ashfoxRole === 'structure_leaf');
-  const geometry = skinned.isSkinnedMesh && !rig ? restGeometry(skinned) : mesh.geometry;
-  const leaves = rig
-    ? bones!.map((b) =>
-        b.userData.ashfoxRole === 'structure_leaf' ? (b.userData.ashfoxId as string) : '',
-      )
-    : undefined;
-  const matrix = rig
-    ? bones![0]!.matrixWorld.clone().multiply(skinned.skeleton.boneInverses[0]!)
-    : mesh.matrixWorld.clone();
-  if (rig) geometry.deleteAttribute('skinWeight');
+  const geometry = skinned.isSkinnedMesh ? restGeometry(skinned) : mesh.geometry;
+  const matrix = mesh.matrixWorld.clone();
   // A pane of glass blends by its material alone and casts no shadow, whatever its node says.
   // Post effects need the same front depth on either side of the exchange.
   if (material.userData.ashfoxPane) material.depthWrite = true;
@@ -298,7 +285,7 @@ const partOf = (mesh: THREE.Mesh): RegionalArchetypePart => {
         userData: { ashfoxBackingRoom: material.userData.ashfoxBackingRoom },
       })
     : material;
-  return { backing, castShadow, geometry, material: surface, matrix, leaves };
+  return { backing, castShadow, geometry, material: surface, matrix };
 };
 
 const driven = new WeakMap<THREE.Object3D, number>();
@@ -445,18 +432,6 @@ function bindDrivers(
     if (target !== undefined && target >= 0) driven.set(part.joint.driver, target);
   }
 }
-function retainMovingJoints(part: RegionalArchetypePart) {
-  // Only moving joints survive. The voxel pages own fixed walls and their trim.
-  const joints = part.geometry.getAttribute('skinIndex'),
-    index = part.geometry.index!;
-  if (!part.leaves || !joints) return false;
-  const elements: number[] = [];
-  for (let i = 0; i < index.count; i++)
-    if (part.leaves[joints.getX(index.getX(i))]) elements.push(i);
-  if (!elements.length) return false;
-  Object.assign(part, subset(part, elements));
-  return true;
-}
 // Bind once per part, in metres about the centre of the cell. The state and
 // all index ranges come from the same definition as the collision boxes.
 function heldBlockParts(
@@ -485,14 +460,17 @@ function heldBlockParts(
     const local = frame.clone().invert().multiply(part.matrix);
     const axis = new THREE.Vector3().setComponent('xyz'.indexOf(motion.slice(-1)), 1);
     const held: THREE.Matrix4[] = [];
-    for (const { code, values } of states!.poses) {
+    const delta = new THREE.Matrix4(),
+      result = new THREE.Matrix4();
+    const sample = (values: readonly number[]) => {
       const value = values[id - 1]!;
-      const delta = motion.startsWith('slide')
-        ? new THREE.Matrix4().makeTranslation(axis.clone().multiplyScalar(value / 16))
-        : new THREE.Matrix4().makeRotationAxis(axis, (value * Math.PI) / 180);
-      held[code] = frame.clone().multiply(delta).multiply(local);
-    }
-    return emissionParts({ ...sub, held });
+      if (motion.startsWith('slide'))
+        delta.makeTranslation((axis.x * value) / 16, (axis.y * value) / 16, (axis.z * value) / 16);
+      else delta.makeRotationAxis(axis, (value * Math.PI) / 180);
+      return result.multiplyMatrices(frame, delta).multiply(local);
+    };
+    for (const { code, values } of states!.poses) held[code] = sample(values).clone();
+    return emissionParts({ ...sub, held, sample });
   });
 }
 
@@ -540,8 +518,7 @@ async function exteriorParts(
         throw new Error('Regional prop material has no surface');
       part.surface = surfaces[material];
     }
-    if (voxel && !part.backing && !retainMovingJoints(part)) return [];
-    if (part.leaves) return [part];
+    if (voxel && !part.backing) return [];
     if (asset?.block) return heldBlockParts(asset, part, ref.meshes, ref.primitives);
     if (split) return split(mesh, part);
     const skin = mesh as THREE.SkinnedMesh;
@@ -641,20 +618,6 @@ const releaseModel = (model: RegionalArchetypeModel, textures: RegionalTextures)
 
 const regionalModelFiles = (design: RegionalArchetype) =>
   ['exterior.glb', 'bat.json', 'bat.bin'].map((role) => design.files.find((f) => f.role === role));
-async function modelLeaves(
-  source: RegionalSource,
-  key: number,
-  archetype: RegionalArchetype,
-  scope: AbortSignal,
-) {
-  if (!archetype.leaves?.length) return;
-  return new PlacementLeaves(
-    archetype,
-    await regionalBody(source, key, scope),
-    source.index.header.blockMeters,
-  );
-}
-
 function regionalModelIdentity(design: RegionalArchetype, fragment?: RegionalFragment) {
   const bytes =
     fragment?.file.bytes ?? regionalModelFiles(design).reduce((n, f) => n + (f?.bytes ?? 0), 0);
@@ -730,15 +693,10 @@ export const createRegionalModels = (
         own,
         blocks?.find((a) => a.id === archetype.id),
       );
-      const leaves =
-        key < 0
-          ? models.get(files.index.header.archetypes.indexOf(archetype))?.leaves
-          : await modelLeaves(files, key, archetype, scope);
       model = {
         ...parts,
         design: archetype,
         fragment,
-        leaves,
         own,
         bounds: boundsOf(archetype, fragment ? 1 : blockMeters),
       };
@@ -822,29 +780,24 @@ const lightBacking = (
   closed: readonly RegionalPlacement[],
   scale: number,
   lighting: WindowLighting,
-  leaves: RegionalDrawDeps['leaves'],
-  base?: PlacementLeaves,
-  slot?: number,
+  resolve: RegionalDrawDeps['design'],
 ) => {
   const id = (mesh.material as THREE.Material).userData.ashfoxBackingRoom;
   const room = design.interior?.rooms.find((r) => r.id.split('/').pop() === id);
   if (!room || !closed.length) return;
   const index = design.interior!.rooms.indexOf(room);
-  const rest = base?.interior?.rooms[index] ?? room;
+  const rest = room;
   const radiance = windowRadiance(design, rest, scale, lighting);
   const color = mesh.geometry.getAttribute('color') as THREE.InstancedBufferAttribute;
   const write = ({ id, turn }: RegionalPlacement, i: number) => {
-    const posed = leaves?.(id, base)?.interior?.rooms[index];
+    const current = resolve(id, design);
+    const posed = current.interior?.rooms[index];
     const sample =
-      posed && posed !== rest ? windowRadiance(design, posed, scale, lighting) : radiance;
+      posed && posed !== rest ? windowRadiance(current, posed, scale, lighting) : radiance;
     const { r, g, b } = sample(id, turn);
     color.setXYZ(i, r, g, b);
   };
-  if (slot === undefined) closed.forEach(write);
-  else {
-    write(closed[slot]!, slot);
-    color.addUpdateRange(slot * color.itemSize, color.itemSize);
-  }
+  closed.forEach(write);
   color.needsUpdate = true;
 };
 
@@ -953,15 +906,9 @@ class RegionalVisibility {
   // refer to their original slots, so only a wholly invisible suffix can go.
   private prefix(mesh: THREE.InstancedMesh, bounds: THREE.Box3) {
     let end = mesh.count;
-    const palette = leafPalettes.get(mesh);
     while (end) {
       mesh.getMatrixAt(end - 1, this.pose);
-      if (
-        this.frustum.intersectsBox(
-          palette?.bounds(end - 1) ?? this.box.copy(bounds).applyMatrix4(this.pose),
-        )
-      )
-        break;
+      if (this.frustum.intersectsBox(this.box.copy(bounds).applyMatrix4(this.pose))) break;
       end--;
     }
     return end;
@@ -1023,8 +970,6 @@ class RegionalVisibility {
 }
 
 function bindPart(mesh: THREE.InstancedMesh, part: RegionalArchetypePart) {
-  if (part.leaves) bindLeafPalette(mesh, part.leaves, structureSpots, part.matrix);
-  else if (getArrayCutout(mesh.material as THREE.Material)) bindInstanceProgram(mesh);
   mesh.castShadow = part.castShadow;
   if (!part.castShadow) mesh.userData.ashfoxCastShadow = false;
 }
@@ -1181,6 +1126,12 @@ class RegionalDraw {
   }
 
   /** Update only the moving instances. The far bucket always holds the rest pose. */
+  animateBlock(name: string) {
+    const key = this.header.archetypes.findIndex((a) => a.id === name);
+    const model = this.models.get(key),
+      set = this.sets.get(key);
+    if (model && set && this.furnished.has(key)) this.place(model, set);
+  }
   animate(time: number | null, eye: THREE.Vector3): void {
     for (const cluster of this.clusters) cluster.animate(time, eye);
     for (const [key, set] of this.sets) {
@@ -1339,8 +1290,7 @@ class RegionalDraw {
             set.closedPlacements,
             this.header.blockMeters,
             windows,
-            this.deps.leaves,
-            model.leaves,
+            this.deps.design,
           );
       });
     }
@@ -1402,9 +1352,14 @@ class RegionalDraw {
           spot
             .makeRotationY((-(bits & 3) * Math.PI) / 2)
             .setPosition(packed[j]!, packed[j + 1]!, packed[j + 2]!);
+          const values =
+            part.sample && this.deps.sample(packed[j]!, packed[j + 1]!, packed[j + 2]!);
           mesh.setMatrixAt(
             count++,
-            this.instance.multiplyMatrices(spot, part.held?.[(bits >> 2) & 15] ?? part.matrix),
+            this.instance.multiplyMatrices(
+              spot,
+              values ? part.sample!(values) : (part.held?.[(bits >> 2) & 15] ?? part.matrix),
+            ),
           );
         }
         if (part.emissionTarget === undefined) updateEmission(mesh, undefined, packed);
@@ -1436,7 +1391,6 @@ class RegionalDraw {
       if (list.length && mesh.material instanceof THREE.MeshStandardMaterial)
         mesh.material.userData.__ashfoxOpenAir = list.every((spot) => closed.has(spot));
       this.fill(mesh, model.parts[at]!, list);
-      leafPalettes.get(mesh)?.fill(list, (id) => this.deps.leaves?.(id, model.leaves));
       bindCasterSlots(mesh, model.parts[at]!.cuts, list);
       updateEmission(mesh, list);
     };
@@ -1566,34 +1520,6 @@ class RegionalDraw {
       bindPart(set.meshes[at]!, part);
       if (set.far[at]) bindPart(set.far[at]!, part);
     });
-  }
-
-  moveLeaf(key: number, id: string, state: PlacementLeaves) {
-    for (const index of [key, ...this.fragments.keys()]) {
-      if (index !== key && !this.fragments.get(index)?.some((p) => p.id === id)) continue;
-      const set = this.sets.get(index);
-      if (!set) continue;
-      if (this.windows) {
-        const slot = set.closedPlacements.findIndex((p) => p.id === id);
-        const model = this.models.get(index);
-        if (slot >= 0)
-          model?.parts.forEach((part, i) => {
-            if (part.backing)
-              lightBacking(
-                set.meshes[i]!,
-                model.design,
-                set.closedPlacements,
-                this.header.blockMeters,
-                this.windows!,
-                this.deps.leaves,
-                model.leaves,
-                slot,
-              );
-          });
-      }
-      for (const mesh of [...set.meshes, ...set.far])
-        if (mesh) leafPalettes.get(mesh)?.move(id, state);
-    }
   }
 
   private clearClusters(): void {
