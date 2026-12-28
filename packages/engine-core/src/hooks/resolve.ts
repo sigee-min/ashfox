@@ -181,7 +181,7 @@ export const hasHooksContent = (doc: HooksDocument | undefined): boolean =>
       doc.meta.length > 0 ||
       doc.zones.length > 0 ||
       doc.damageState !== undefined ||
-      (doc.colliders && doc.colliders.colliders.length > 0)),
+      doc.colliders !== undefined),
   );
 
 /** Collect import aliases referenced by schema prefixes or `asset` field values in a unit. */

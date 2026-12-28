@@ -56,13 +56,24 @@ const modelExtents = (profile: AssetProfile, placement: Placement) => {
   ] as const;
 };
 
-export const modelVolumes = (profile: AssetProfile, placement: Placement, pivot: Vec3) => {
+export const modelVolumes = (
+  profile: AssetProfile,
+  placement: Placement,
+  pivot: Vec3,
+  physical = false,
+) => {
   const { min, max } = profile.bounds;
   const origin = scale3(pivot, 1 / SUBVOXEL_UNITS_PER_BLOCK);
   const angle = turnAngle(placement);
-  return profile.footprint.map(([a, b, c, d]) => {
-    const l = rotateCardinalPt([Math.max(min[0], a), min[1], Math.max(min[2], b)], angle);
-    const h = rotateCardinalPt([Math.min(max[0], c), max[1], Math.min(max[2], d)], angle);
+  const boxes =
+    (physical && profile.collisionBoxes) ||
+    profile.footprint.map(([a, b, c, d]) => ({
+      min: [Math.max(min[0], a), min[1], Math.max(min[2], b)] as Vec3,
+      max: [Math.min(max[0], c), max[1], Math.min(max[2], d)] as Vec3,
+    }));
+  return boxes.map((box) => {
+    const l = rotateCardinalPt(box.min, angle);
+    const h = rotateCardinalPt(box.max, angle);
     return {
       from: add3(origin, [Math.min(l[0], h[0]), l[1], Math.min(l[2], h[2])]),
       to: add3(origin, [Math.max(l[0], h[0]), h[1], Math.max(l[2], h[2])]),

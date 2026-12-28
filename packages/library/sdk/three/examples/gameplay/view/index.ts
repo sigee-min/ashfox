@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CAMERA_LENS_LIMITS } from '../../../adapters/v185';
 import type { ViewFrame, ViewLimits } from '../../spec/gameplay/view';
-import type { SpatialWorld } from '../../../adapters/v185';
+import type { SpatialWorld, SpatialBody } from '../../../adapters/v185';
 
 type ViewSpace = Pick<SpatialWorld, 'query'>;
 const viewClamp = THREE.MathUtils.clamp;
@@ -205,4 +205,25 @@ export class GameplayView {
       occluded: this.occluded,
     };
   }
+}
+
+/** Attach to the structure's unquantized placement. Static grid boxes use sixteenths. */
+export function collisionOverlay(body: SpatialBody, region: THREE.Box3) {
+  const group = new THREE.Group();
+  for (const [layer, , x, y, z, u, v, w, frame] of body.boxes) {
+    if (layer !== 'structure' || frame !== undefined) continue;
+    const box = new THREE.Box3(
+      new THREE.Vector3(x, y, z).divideScalar(16),
+      new THREE.Vector3(u, v, w).divideScalar(16),
+    );
+    if (!region.intersectsBox(box)) continue;
+    const helper = new THREE.Box3Helper(box, 0x42ffde);
+    for (const material of [helper.material].flat()) {
+      material.depthTest = false;
+      material.depthWrite = false;
+    }
+    helper.renderOrder = 1;
+    group.add(helper);
+  }
+  return group;
 }

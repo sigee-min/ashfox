@@ -170,6 +170,55 @@ fn harbor() -> (SubApps, Handle<Image>, bevy::ecs::entity::Entity) {
     (apps, target, camera)
 }
 
+/// Draw the static grid boxes of a spatial product in the selected local region.
+/// Supply the structure placement before mesh quantization.
+pub fn collision_overlay(
+    world: &mut bevy::prelude::World,
+    body: &ashfox_bevy::foundation::regional::spatial::SpatialBody,
+    placement: Transform,
+    region: [Vec3; 2],
+) {
+    use ashfox_bevy::foundation::regional::spatial::{Layer, SpatialBox};
+    use bevy::prelude::*;
+    let mesh = world.resource_mut::<Assets<Mesh>>().add(Cuboid::default());
+    let material = world
+        .resource_mut::<Assets<StandardMaterial>>()
+        .add(StandardMaterial {
+            base_color: Color::srgb(0.12, 1., 0.84),
+            unlit: true,
+            depth_bias: 100000.,
+            ..default()
+        });
+    for SpatialBox(layer, _, x, y, z, u, v, w, frame) in &body.boxes {
+        if *layer != Layer::Structure || frame.is_some() {
+            continue;
+        }
+        let a = DVec3::new(*x, *y, *z).as_vec3() / 16.;
+        let b = DVec3::new(*u, *v, *w).as_vec3() / 16.;
+        if a.cmpgt(region[1]).any() || b.cmplt(region[0]).any() {
+            continue;
+        }
+        for axis in 0..3 {
+            let i = (axis + 1) % 3;
+            let j = (axis + 2) % 3;
+            let mut size = Vec3::splat(0.016);
+            size[axis] = b[axis] - a[axis];
+            for p in [a[i], b[i]] {
+                for q in [a[j], b[j]] {
+                    let mut center = (a + b) * 0.5;
+                    center[i] = p;
+                    center[j] = q;
+                    world.spawn((
+                        Mesh3d(mesh.clone()),
+                        MeshMaterial3d(material.clone()),
+                        placement * Transform::from_translation(center).with_scale(size),
+                    ));
+                }
+            }
+        }
+    }
+}
+
 fn main() {
     let out_dir = PathBuf::from(
         std::env::var("ASHFOX_CAPTURE_DIR").unwrap_or_else(|_| "/tmp/ashfox-captures".into()),

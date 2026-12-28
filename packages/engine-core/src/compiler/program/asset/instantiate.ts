@@ -177,6 +177,22 @@ const mirrorAt = (
 const swapEastWest = <T extends string | undefined>(v: T): T =>
   (v === 'east' ? 'west' : v === 'west' ? 'east' : v) as T;
 
+const reflectCollision = (
+  node: InstantiatedGeometryNode,
+  size?: AssetVectorValue,
+): InstantiatedGeometryNode['collision'] => {
+  if (!node.collision) return;
+  const height = propValue(node.properties, 'height');
+  const span =
+    size?.values[0]?.value ??
+    (node.axis === 'x' && height?.kind === 'number' ? height.value : undefined);
+  const width = span ? Number(span.numerator) / Number(span.denominator) : 0;
+  return node.collision.map(({ from, to }) => ({
+    from: [width - to[0], from[1], from[2]],
+    to: [width - from[0], to[1], to[2]],
+  }));
+};
+
 const mirrorNode = (
   node: InstantiatedGeometryNode,
   mirroredId: string,
@@ -225,6 +241,7 @@ const mirrorNode = (
   return {
     kind: node.kind,
     id: mirroredId,
+    collision: reflectCollision(node, size),
     attachmentBoneId: node.attachmentBoneId,
     properties,
     surface: node.surface,
@@ -323,6 +340,7 @@ const instantiateBlock = (
     children,
   );
   const node: InstantiatedGeometryNode = {
+    collision: stmt.collision,
     ...(stmt.patches ? { patches: stmt.patches } : {}),
     kind: stmt.keyword,
     id,

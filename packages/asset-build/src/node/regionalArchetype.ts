@@ -9,6 +9,7 @@
  * model keeps its own images, which the writer moves out of its GLB.
  */
 import {
+  spatialModel,
   structureArchetype,
   type CompiledObject,
   type RegionalModel,
@@ -100,7 +101,9 @@ export const regionalModel = async (
   );
   return {
     volumes: product.hooks?.volumes,
-    physics: product.hooks?.colliders ? [product.model.scene, product.hooks.colliders] : undefined,
+    physics: product.hooks?.colliders
+      ? spatialModel(product.model.scene, product.hooks.colliders)
+      : undefined,
     actions,
     ...encoded,
   };

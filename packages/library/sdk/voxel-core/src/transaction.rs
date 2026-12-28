@@ -25,6 +25,7 @@ pub struct Block<'a> {
     pub(crate) palette: &'a Palette,
     pub(crate) state: u16,
     pub(crate) mask: u32,
+    pub(crate) boxes: &'a [[f64; 6]],
     pub(crate) light: Light,
     pub(crate) surface: Surface,
     pub(crate) halves: u8,
@@ -57,6 +58,7 @@ impl<'a> Block<'a> {
             light,
             [openings, navigation],
             Surface::default(),
+            &[],
         )
     }
     /// A product linker can resolve each row directly when emitters share opacity.
@@ -68,7 +70,17 @@ impl<'a> Block<'a> {
         light: Light,
         [openings, navigation]: [u8; 2],
         surface: Surface,
+        boxes: &'a [[f64; 6]],
     ) -> Result<Self, Error> {
+        if !boxes.is_empty()
+            && (mask == 0
+                || surface.flags & 32 != 0
+                || boxes.iter().any(|b| {
+                    !(0..3).all(|i| b[i].is_finite() && b[i + 3].is_finite() && b[i] < b[i + 3])
+                }))
+        {
+            return Err(Error::Palette);
+        }
         let shape = palette.state(state).ok_or(Error::Palette)?;
         let mut halves = 0;
         for b in shape.boxes() {
@@ -92,6 +104,7 @@ impl<'a> Block<'a> {
             palette,
             state,
             mask,
+            boxes,
             surface,
             halves,
             light,
@@ -157,6 +170,8 @@ impl Page {
     }
 }
 pub struct World<'a> {
+    /// Extra cell reach for boxes crossing their owner's boundary.
+    pub overhang: [i32; 3],
     pub(crate) sky: sky::Sky,
     pub(crate) blocks: &'a [Block<'a>],
     pub(crate) frames: Vec<Placement>,
@@ -250,7 +265,17 @@ impl<'a> World<'a> {
             live.push(page);
         }
         let n = budget.pages.min(tiles.len());
+        let mut overhang = [0; 3];
+        for b in blocks.iter().flat_map(|b| b.boxes) {
+            for i in 0..3 {
+                let extra = (-b[i]).max(b[i + 3] - 16.) / 16.;
+                let whole = extra as i32;
+                overhang[i] =
+                    overhang[i].max(whole.saturating_add(i32::from(extra > f64::from(whole))));
+            }
+        }
         let mut world = Self {
+            overhang,
             sky: sky::Sky::new(sky_capacity, budget.steps)?,
             frames,
             revision,

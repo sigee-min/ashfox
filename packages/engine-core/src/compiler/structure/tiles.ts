@@ -40,6 +40,7 @@ export type {
   DoorParts,
   GridState,
 } from './contract';
+import { transformCollision, IDENTITY_FRAME } from './ops/transform';
 import { failEval } from './spatial';
 import { InteriorContractError, type InteriorProfile } from './interior/contract';
 import { readTrimProfiles, type TrimLibrary } from './trim/profile';
@@ -181,8 +182,11 @@ const descriptorFor = (v: Definition, state: BlockState): BlockDescriptor => {
     pillar: v.pillar,
     ...surfaceFacesOf(v, lit),
     passable,
-    climbable: v.climbable,
-    standable: !passable && (v.walkable ?? (!furniture && tread)),
+    collision: state.collision,
+    climbable: !state.collision && v.climbable,
+    standable: state.collision
+      ? state.collision.some((b) => b.to[1] === 16)
+      : !passable && (v.walkable ?? (!furniture && tread)),
     boxes: selectBoxes(v, state),
     overlay: has('overlay'),
     clinging: has('clinging'),
@@ -204,7 +208,23 @@ export const resolveGridState = (blocks: BlockCatalog, state: BlockState): GridS
   const record = blocks.get(state.block);
   if (!record)
     throw new Error('Block "' + state.block + '" is not in the structure block catalog.');
-  return { ...state, descriptor: descriptorFor(record.value, state) };
+  const resolved = state.mountCollision
+    ? {
+        ...state,
+        collision: transformCollision(
+          state.mountCollision,
+          {
+            ...IDENTITY_FRAME,
+            rotate: (90 *
+              CLOCKWISE_FACING.indexOf(
+                state.facing ?? 'north',
+              )) as import('../../project/structure/contract').BlockRotation,
+          },
+          0,
+        ),
+      }
+    : state;
+  return { ...resolved, descriptor: descriptorFor(record.value, resolved) };
 };
 
 export const describeBlockState = (state: GridState) => state.descriptor;

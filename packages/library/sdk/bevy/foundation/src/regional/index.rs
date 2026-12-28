@@ -665,6 +665,14 @@ impl RegionalArchetype {
             if self.batch.is_some()
                 || leaf.id.is_empty()
                 || !leaves.insert(&leaf.id)
+                || leaf.cover.as_ref().is_some_and(|boxes| {
+                    boxes.is_empty()
+                        || boxes.iter().any(|b| {
+                            !(0..3).all(|i| {
+                                b[i] < b[i + 3] && b[i].fract() == 0. && b[i + 3].fract() == 0.
+                            })
+                        })
+                })
                 || !matches!(leaf.role.as_str(), "interior" | "exterior")
                 || !self
                     .files
@@ -821,6 +829,8 @@ impl RegionalBatch {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RegionalLeaf {
+    /// Visual coverage of a grid opening with separate physical boxes.
+    pub cover: Option<Vec<[f64; 6]>>,
     /// Local spatial frame and glTF joint id.
     pub id: String,
     /// GLB role.

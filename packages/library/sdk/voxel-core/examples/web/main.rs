@@ -117,11 +117,31 @@ pub extern "C" fn block(
     r: f32,
     g: f32,
     b: f32,
+    name_length: usize,
 ) -> i32 {
     run(|s| {
         s.building()?;
         let &p = s.palettes.get(index).ok_or(Error::Palette)?;
-        let name = s.text()?;
+        let (text, data) = s.input.split_at_checked(name_length).ok_or(Error::Length)?;
+        let name = std::str::from_utf8(text)
+            .map_err(|_| Error::Invalid)?
+            .to_owned()
+            .leak();
+        let (chunks, rest) = data.as_chunks::<48>();
+        if !rest.is_empty() {
+            return Err(Error::Length);
+        }
+        let boxes = chunks
+            .iter()
+            .map(|b| {
+                b.as_chunks::<8>()
+                    .0
+                    .first_chunk::<6>()
+                    .unwrap()
+                    .map(f64::from_le_bytes)
+            })
+            .collect::<Vec<_>>()
+            .leak();
         let linked = Block::resolved(
             name,
             p,
@@ -133,6 +153,7 @@ pub extern "C" fn block(
                 flags,
                 albedo: [r, g, b],
             },
+            boxes,
         )?;
         s.blocks.push(linked);
         s.names.push(name);

@@ -4,7 +4,7 @@ import type { TrimTables } from '../../structure/trim';
  * one pack per tile and one index. Files come out one at a time, each tile after its children and its index line
  * after its pack, so that nothing of the world's size is held.
  */
-import { spatialModel, spatialVolumes } from '../../../../../compiler/structure/meta/spatial';
+import { type spatialModel, spatialVolumes } from '../../../../../compiler/structure/meta/spatial';
 import { compareText } from '@ashfox/internal-contracts';
 
 import type { WorldModelBinding } from '../../../../../../../../packages/library/sdk/spec/lifeModels';
@@ -56,7 +56,7 @@ export type RegionalModel = { readonly volumes?: Parameters<typeof spatialVolume
     | { readonly structure: StructureArchetype }
     /** A model with its own images: `exterior.glb` and the files beside it. */
     | {
-        readonly physics?: Parameters<typeof spatialModel>;
+        readonly physics?: ReturnType<typeof spatialModel>;
         readonly actions?: WorldModelBinding['actions'];
         readonly targets?: readonly RegionalTarget[];
         readonly files: readonly { readonly role: string; readonly bytes: Uint8Array }[];
@@ -211,7 +211,7 @@ async function* writeModel(
   const path = (name: string) => `archetypes/${at}_${name}`;
   if ('structure' in model)
     return yield* writeStructure(write, model.structure, path, layers(), !!pages, trim);
-  const spatial = model.physics && spatialModel(...model.physics);
+  const spatial = model.physics;
   const files = [];
   let maps: RegionalMaps[] | undefined;
   let bounds!: RegionalArchetype['bounds'];
@@ -244,7 +244,7 @@ const singleFileDigest = (model: RegionalModel): string | null =>
   'files' in model && model.files.length === 1
     ? sha256ByteDigest(model.files[0]!.bytes) +
       (model.volumes?.length ? sha256ByteDigest(jsonLine(model.volumes)) : '') +
-      (model.physics ? sha256ByteDigest(jsonLine(spatialModel(...model.physics))) : '') +
+      (model.physics ? sha256ByteDigest(jsonLine(model.physics)) : '') +
       (model.targets?.length ? JSON.stringify(model.targets) : '')
     : null;
 
@@ -254,8 +254,13 @@ const singleFileDigest = (model: RegionalModel): string | null =>
  * order of its content; motion is not drawn, so only its `exterior.glb` goes in.
  */
 const propKinds = async (write: RegionalWrite, planned: readonly Kind[]) => {
-  const files = planned.flatMap(({ model }) =>
-    'structure' in model ? model.structure.props.map((prop) => prop.source) : [],
+  type Prop = StructureArchetype['props'][number];
+  const key = ({ source, collision }: Prop) =>
+    collision ? source + '#' + sha256ByteDigest(jsonLine(collision)) : source;
+  const files = new Map(
+    planned.flatMap(({ model }) =>
+      'structure' in model ? model.structure.props.map((prop) => [key(prop), prop] as const) : [],
+    ),
   );
   const stored = new Map<string, number>();
   for (const [at, { model }] of planned.entries()) {
@@ -264,11 +269,22 @@ const propKinds = async (write: RegionalWrite, planned: readonly Kind[]) => {
   }
   const added = new Map<string, Kind>();
   const digests = new Map<string, string>();
-  for (const file of [...new Set(files)].sort(compareText)) {
-    const whole = await modelOf(write.propOf, file);
+  for (const file of [...files.keys()].sort(compareText)) {
+    const { source, collision } = files.get(file)!;
+    const whole = await modelOf(write.propOf, source);
     if ('structure' in whole) throw new Error(`A structure cannot stand in another: ${file}`);
     const model = {
-      physics: whole.physics,
+      physics:
+        collision && whole.physics
+          ? {
+              ...whole.physics,
+              body: {
+                ...whole.physics.body,
+                solids: [],
+                boxes: collision.map(({ from, to }) => ['model', source, ...from, ...to] as const),
+              },
+            }
+          : whole.physics,
       volumes: whole.volumes,
       targets: whole.targets,
       files: whole.files.filter(({ role }) => role === 'exterior.glb'),
@@ -283,7 +299,7 @@ const propKinds = async (write: RegionalWrite, planned: readonly Kind[]) => {
   for (const [digest, kind] of [...added].sort(([a], [b]) => compareText(a, b))) {
     stored.set(digest, planned.length + kinds.push(kind) - 1);
   }
-  const numberOf = (file: string): number => stored.get(digests.get(file)!)!;
+  const numberOf = (prop: Prop): number => stored.get(digests.get(key(prop))!)!;
   return { kinds, numberOf };
 };
 
@@ -296,7 +312,7 @@ const insideOf = (
   { props, interior }: StructureArchetype,
   geometry: Pick<RegionalInterior, 'rooms' | 'origin'>,
   [x, z]: readonly [number, number],
-  numberOf: (file: string) => number,
+  numberOf: (prop: StructureArchetype['props'][number]) => number,
   kinds: readonly Kind[],
   propOrder: number[],
 ): RegionalInterior => ({
@@ -304,8 +320,9 @@ const insideOf = (
   origin: [geometry.origin[0] - x, geometry.origin[1], geometry.origin[2] - z],
   shell: !!interior,
   props: props
-    .map(({ source, position, rotation, occurrence }, index) => {
-      const archetype = numberOf(source);
+    .map((entry, index) => {
+      const { position, rotation, occurrence } = entry;
+      const archetype = numberOf(entry);
       const {
         pivot: [px, pz],
         model,
@@ -423,7 +440,7 @@ async function* writeArchetypes(
   const pages = new PropPages();
   const furnished = new Set(
     own.flatMap(({ model }) =>
-      'structure' in model ? model.structure.props.map((p) => props.numberOf(p.source)) : [],
+      'structure' in model ? model.structure.props.map(props.numberOf) : [],
     ),
   );
   const moving = new Set(plan.flights.map((f) => f.packId));

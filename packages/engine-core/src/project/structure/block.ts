@@ -12,6 +12,8 @@ import { formatBlockState } from './literal';
 export type BlockId = string;
 export interface BlockState {
   readonly block: BlockId;
+  readonly mountCollision?: import('../../model/identity').CollisionBoxes;
+  readonly collision?: import('../../model/identity').CollisionBoxes;
   /** Source qualification is independent of the palette key and Java export binding. */
   readonly sourceNamespace?: typeof VANILLA_NAMESPACE;
   readonly facing?: CardinalFacing;
@@ -128,8 +130,17 @@ export const reflectState = (state: BlockState, axis: MirrorAxis): BlockState =>
   };
 };
 
-export const stateParts = (s: BlockState) => ({ name: s.block, properties: blockProperties(s) });
-export const stateKey = (s: BlockState) => formatBlockState(stateParts(s));
+export const stateParts = (s: BlockState) => ({
+  name: s.block,
+  properties: blockProperties(s),
+});
+export const stateKey = (s: BlockState) =>
+  formatBlockState(stateParts(s)) +
+  (s.mountCollision
+    ? '@' + JSON.stringify(s.mountCollision)
+    : s.collision
+      ? '#' + JSON.stringify(s.collision)
+      : '');
 
 export const stateLiteral = (state: BlockState, namespace = state.sourceNamespace) =>
   formatBlockState({

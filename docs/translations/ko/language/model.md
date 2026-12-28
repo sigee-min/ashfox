@@ -106,6 +106,26 @@ component는 재사용 형상 트리를 소유합니다. 보통 rig contract·su
 
 bone에는 bone·cube·plane·taper·wedge·cylinder·locator가 들어갑니다. cube에는 `north`, `south`, `east`, `west`, `up`, `down` face가 들어가며 면 회전은 `0`, `90`, `180`, `270`입니다. `cube`, `plane`, `taper`, `wedge`, `cylinder`에 `mirror_x = <id>;`를 주면 `x = 0` 대칭 형제 노드를 합성하고 `rotate.y`와 `rotate.z`의 부호를 반전합니다. `taper`, `wedge`, `cylinder`는 glTF/GLB(`LOD0`/`LOD1`/`LOD2`)로 내보낼 수 있으며 Minecraft 블록/액터 대상(`java_block`/`bedrock`/`geckolib5`)에서는 명시적으로 실패합니다.
 
+### 부품별 충돌
+
+`collision`을 생략하면 형상에서 충돌체를 자동으로 계산합니다. 큐브, 평면, 테이퍼, 쐐기, 원기둥마다 이름 없는 `collision` 블록을 하나까지 쓸 수 있습니다. 장식은 상자 없이 `exclude`로 표시합니다. `proxy`에는 상자를 하나 이상 지정해 해당 부품의 충돌체만 바꿉니다.
+
+```text
+cube trim {
+  at = (4u, 0u, 0u); size = (2u, 8u, 2u); surface = skin.trim;
+  collision { mode = exclude; }
+}
+cube post {
+  at = (0u, 0u, 0u); size = (4u, 8u, 4u); surface = skin.post;
+  collision {
+    mode = proxy;
+    box { from = (1u, 0u, 1u); to = (3u, 8u, 3u); }
+  }
+}
+```
+
+회전 전 부품의 `at`을 원점으로 삼아 끝점을 `u` 단위로 적습니다. 모든 좌표는 유한해야 하며 각 축에서 `to`가 `from`보다 커야 합니다. 컴파일러가 피벗, 크기 배율, 회전, 본과 배치 변환을 한 번씩 적용합니다. 모든 부품을 제외하면 충돌체 목록이 비어 있습니다. 표시 범위, 화면 선택, 소켓, 피격 영역, 조명과 열림 동작은 원래 형상을 따릅니다.
+
 ### 상자 면에 그리기
 
 큐브 안에 `patch`를 작성합니다. 상자 바깥에서 선택한 로컬 면을 정면으로 볼 때
@@ -227,7 +247,7 @@ motion은 움직일 rig contract를 이름으로 지정합니다. 트랙은 관�
 
 {{source-code:8}}
 
-현재 density는 `16`, forward는 `north`, `south`, `east`, `west`입니다. 선택적 `profile`(`creature`, `prop`, `block`)은 `ashfox check`의 품질 감사 가중치를 지정하며 `creature`에는 `capsule`+루트 AABB, `prop`/`block`에는 밀착 `box` 물리 `colliders`를 자동 계산해 `.hooks.json`, `manifest.json`, `--sdk`로 출력합니다. 선택적 `crowd = true;`와 `crowd_fps = 30;`(`1..120`)을 지정하면 스키닝된 모든 애니메이션 클립을 리틀엔디언 RGBA16F 3x4 아핀 본 애니메이션 텍스처(`<name>.bat.bin` + `<name>.bat.json`)로 베이크하여 `createCrowd()` GPU 인스턴스 군중 렌더링에 사용할 수 있습니다(`crowd = true`가 없는 모델에는 출력 오버헤드가 없습니다). 모델 하나의 BAT는 축당 16384 텍셀(가로는 스킨 조인트당 3 텍셀, 세로는 모든 클립의 베이크 프레임당 1행)과 총 64 MiB로 제한되며, 어느 한도든 넘으면 진단과 함께 내보내기가 실패하므로 `crowd_fps`, 클립 길이, 클립 수 또는 애니메이션 조인트를 줄이세요. `use`는 이름 있는 인스턴스를 만들고 모든 required 포트를 연결합니다. 조립의 `skeleton`은 구체 구현, `use`의 rig 포트 바인딩은 대응 rig contract를 지정합니다. 예를 들어 `motions = [walk: stride = moves.step, patrol = moves.step, idle: rest]`에서 왼쪽은 미리보기와 게임에서 쓰는 액션 이름입니다. 지정한 motion은 skeleton의 rig와 목적이 일치해야 합니다. 목적만 지정하면 로컬 동작과 명시적으로 참조한 동작 중 정확히 하나가 일치해야 합니다. `walk`와 `patrol`은 베이크한 트랙 하나를 공유합니다. 정적인 모델은 이 할당을 생략하세요. GLB 애니메이션 이름은 클립 ID이며 extras에 `ashfoxActions`와 `ashfoxLabel`이 있습니다. 게임 매니페스트와 군중 데이터는 각 액션의 `clipId`를 제공합니다.
+현재 density는 `16`, forward는 `north`, `south`, `east`, `west`입니다. 선택적 `profile`(`creature`, `prop`, `block`)은 `ashfox check`의 품질 감사 가중치를 지정하며 충돌 프로필을 구분합니다. 컴파일러는 본 기준 상자와 볼록 껍질을 `.hooks.json`과 게임 매니페스트에 기록합니다. 지역 배치는 인덱스에 등록된 `spatial.json`을 사용합니다. 선택적 `crowd = true;`와 `crowd_fps = 30;`(`1..120`)을 지정하면 스키닝된 모든 애니메이션 클립을 리틀엔디언 RGBA16F 3x4 아핀 본 애니메이션 텍스처(`<name>.bat.bin` + `<name>.bat.json`)로 베이크하여 `createCrowd()` GPU 인스턴스 군중 렌더링에 사용할 수 있습니다(`crowd = true`가 없는 모델에는 출력 오버헤드가 없습니다). 모델 하나의 BAT는 축당 16384 텍셀(가로는 스킨 조인트당 3 텍셀, 세로는 모든 클립의 베이크 프레임당 1행)과 총 64 MiB로 제한되며, 어느 한도든 넘으면 진단과 함께 내보내기가 실패하므로 `crowd_fps`, 클립 길이, 클립 수 또는 애니메이션 조인트를 줄이세요. `use`는 이름 있는 인스턴스를 만들고 모든 required 포트를 연결합니다. 조립의 `skeleton`은 구체 구현, `use`의 rig 포트 바인딩은 대응 rig contract를 지정합니다. 예를 들어 `motions = [walk: stride = moves.step, patrol = moves.step, idle: rest]`에서 왼쪽은 미리보기와 게임에서 쓰는 액션 이름입니다. 지정한 motion은 skeleton의 rig와 목적이 일치해야 합니다. 목적만 지정하면 로컬 동작과 명시적으로 참조한 동작 중 정확히 하나가 일치해야 합니다. `walk`와 `patrol`은 베이크한 트랙 하나를 공유합니다. 정적인 모델은 이 할당을 생략하세요. GLB 애니메이션 이름은 클립 ID이며 extras에 `ashfoxActions`와 `ashfoxLabel`이 있습니다. 게임 매니페스트와 군중 데이터는 각 액션의 `clipId`를 제공합니다.
 
 소켓 부착에는 명시적 계약과 제공·요구 endpoint를 연결합니다. 방향은 `provider.port -> required.port`이며 가까운 형상으로 부착을 추론하지 않습니다.
 

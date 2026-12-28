@@ -329,6 +329,7 @@ export interface StructureSourceUnit<Ref extends StructureDesignRef = StructureD
   /** Authored grid floor `origin_y <= 0`: author `y = origin_y` maps to grid `y = 0` (buried roots). */
   readonly originY?: number;
   readonly dataVersion: number;
+  readonly collisions?: Readonly<Record<string, import('../../model/identity').CollisionBoxes>>;
   readonly palette: Readonly<Record<string, StructurePaletteEntry | Ref>>;
   readonly prefabs: readonly StructurePrefab<Ref>[];
   readonly ops: readonly StructureOp<Ref>[];

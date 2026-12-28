@@ -11,7 +11,8 @@ interface VoxelContact {
 // Cut one cell from merged rest boxes. Each split preserves the untouched
 // faces on either side. Moving parts, props, bridges and water own separate shapes.
 function cutVoxelContact(box: SpatialBox, { origin, layer }: VoxelContact): SpatialBox[] {
-  if (box[0] !== layer || box[8] !== undefined) return [box];
+  if (box[0] !== layer) return [box];
+  if (box[8] !== undefined) return box[8] === 'cell/' + origin.join('/') ? [] : [box];
   const min = [box[2], box[3], box[4]],
     max = [box[5], box[6], box[7]];
   if (origin.some((n, i) => min[i]! >= n + 16 || max[i]! <= n)) return [box];
@@ -96,7 +97,7 @@ class VoxelContacts {
         if (!b) break;
         boxes.push([
           layer,
-          placement ? state.name : state.layer,
+          placement ? state.material : state.layer,
           origin[0] + b[0]! * 16,
           origin[1] + b[1]! * 16,
           origin[2] + b[2]! * 16,
@@ -130,8 +131,8 @@ class VoxelContacts {
       const changes = this.changes.get(item.id);
       if (!changes) return [item];
       let boxes = item.body.boxes;
-      for (const change of changes)
-        boxes = boxes.flatMap((box) => cutVoxelContact(box, change)).concat(change.boxes);
+      for (const change of changes) boxes = boxes.flatMap((box) => cutVoxelContact(box, change));
+      boxes = boxes.concat(changes.flatMap((change) => change.boxes));
       return [{ ...item, body: { ...item.body, boxes } }];
     });
   }

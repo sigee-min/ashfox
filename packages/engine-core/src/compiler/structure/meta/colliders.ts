@@ -375,7 +375,7 @@ const shapedColliders = (
   const out: PlayableCollider[] = [];
   for (let idx = 0; idx < w * h * d; idx += 1) {
     const v = grid.voxels[idx]!;
-    if (v <= 0 || descriptors[v]!.shape === 'full') continue;
+    if (v <= 0 || (!descriptors[v]!.collision && descriptors[v]!.shape === 'full')) continue;
     const [x, z, y] = [idx % w, Math.floor(idx / w) % d, Math.floor(idx / (w * d))];
     for (const box of cellCollisionBoxes(grid, descriptors, states, x, y, z)) {
       out.push({
@@ -433,7 +433,7 @@ export const mergeGridColliders = (
       }))
     : descriptors;
   const mats: (ColliderMaterial | null)[] = palette.map((desc, idx) =>
-    idx === 0 || desc.passable || desc.shape !== 'full' ? null : desc.material,
+    idx === 0 || desc.collision || desc.passable || desc.shape !== 'full' ? null : desc.material,
   );
   const visited = new Uint8Array(w * h * d);
   const colliders = collectFullBlockColliders(grid, mats, visited, staticShell, originY);

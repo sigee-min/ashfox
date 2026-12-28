@@ -89,6 +89,9 @@ pub struct Source {
 pub struct Collision {
     /// Surface material identifier.
     pub material: String,
+    /// Explicit local bounds in cell sixteenths.
+    #[serde(default)]
+    pub boxes: Vec<[f64; 6]>,
     /// Packed collision flags.
     pub flags: u8,
     #[serde(default)]
@@ -335,6 +338,7 @@ impl Generation<'_> {
                                 light,
                                 ports,
                                 surface,
+                                &collision.boxes,
                             )?;
                             rows.push((
                                 (&m.block, rank[index]),
@@ -347,7 +351,7 @@ impl Generation<'_> {
                                             m.layer.ok_or(Error::Palette)?,
                                         ))
                                     } else {
-                                        ContactSurface::Name(m.block.clone())
+                                        ContactSurface::Name(collision.material.clone())
                                     }),
                                 },
                             ));

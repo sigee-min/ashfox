@@ -655,6 +655,7 @@ const compileGeomBlock = (
   }
   return {
     kind: 'typed-geometry-block',
+    collision: statement.collision,
     ...(statement.patches ? { patches: statement.patches } : {}),
     keyword: statement.keyword,
     id: statement.id,

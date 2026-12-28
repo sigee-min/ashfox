@@ -8,6 +8,10 @@ export type Revision = string;
 export type ProjectForwardDirection = 'north' | 'south' | 'east' | 'west';
 export type Vec2 = readonly [number, number];
 export type Vec3 = readonly [number, number, number];
+export type CollisionBoxes = readonly {
+  readonly from: Vec3;
+  readonly to: Vec3;
+}[];
 export type UvRect = readonly [number, number, number, number];
 
 type HorizontalAxis = readonly [axis: 0 | 2, sign: -1 | 1];

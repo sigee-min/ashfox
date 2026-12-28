@@ -280,8 +280,12 @@ impl OpenWorld {
                             .spawn(async move {
                                 let mut body = read_spatial(&data).map_err(|e| e.to_string())?;
                                 if editable {
-                                    body.boxes
-                                        .retain(|b| b.0 != Layer::Structure || b.8.is_some());
+                                    body.boxes.retain(|b| {
+                                        b.0 != Layer::Structure
+                                            || b.8
+                                                .as_ref()
+                                                .is_some_and(|key| !key.starts_with("cell/"))
+                                    });
                                 }
                                 Ok(body)
                             })
@@ -431,7 +435,9 @@ impl SpatialVoxels for Cells {
                 .ceil()
                 .as_ivec3()
                 .saturating_sub(bevy::math::IVec3::ONE);
-            let mut high = a.max(b).floor().as_ivec3();
+            let extra = bevy::math::IVec3::from_array(world.overhang);
+            low = low.saturating_sub(extra);
+            let mut high = a.max(b).floor().as_ivec3().saturating_add(extra);
             if let Some(size) = size {
                 low = low.max(bevy::math::IVec3::ZERO);
                 high = high.min(bevy::math::IVec3::from_array(size) - bevy::math::IVec3::ONE);

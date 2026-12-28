@@ -44,6 +44,7 @@ const ASHFOX_LANGUAGE_KEYWORDS = Object.freeze([
   'cylinder',
   'locator',
   'face',
+  'collision',
   'patch',
   'variant',
   'rows',

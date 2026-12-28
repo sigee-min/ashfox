@@ -115,8 +115,14 @@ export function spatialGrid(grid: StructureGrid, meters: number): SpatialBody {
     const pieces = occupancy.solidAt(x, y, z);
     const key = grid.leafCells?.[i];
     if (!key) {
-      for (const b of pieces)
-        boxes.push(['structure', material, ...add3(cell, b.from), ...add3(cell, b.to)]);
+      for (const b of pieces) {
+        // A box crossing a cell edge belongs to the placing cell even after a neighbour edit.
+        if (grid.states[state]!.collision && b.from.some((n, j) => n < 0 || b.to[j]! > 16)) {
+          const owner = 'cell/' + cell.join('/');
+          frames[owner] = { pos: scale3(cell, meters / 16), basis: unit };
+          boxes.push(['structure', material, ...b.from, ...b.to, owner]);
+        } else boxes.push(['structure', material, ...add3(cell, b.from), ...add3(cell, b.to)]);
+      }
       continue;
     }
     const hinge = sub3(pivots.get(key)!, [x * 16, y * 16, z * 16]);
@@ -136,7 +142,12 @@ export function spatialGrid(grid: StructureGrid, meters: number): SpatialBody {
 export function spatialModel(scene: SceneGraph, set: ModelColliderSet) {
   const frames: Frames = Object.create(null);
   const sockets = set.spaces ?? [];
-  for (const { bone } of [...set.colliders, ...sockets]) {
+  const moving = Object.values(scene.nodes).filter((node) => node.kind === 'bone' && node.leaf);
+  for (const { bone } of [
+    ...set.colliders,
+    ...sockets,
+    ...moving.map((node) => ({ bone: node.id })),
+  ]) {
     if (frames[bone]) continue;
     const chain: SceneNode[] = [];
     let node: SceneNode | undefined = scene.nodes[bone];
@@ -150,12 +161,10 @@ export function spatialModel(scene: SceneGraph, set: ModelColliderSet) {
     frames[bone] = { pos: scale3(pos, 1 / 16), basis: [axis(0), axis(1), axis(2)] };
   }
   const leaves: RegionalLeaf[] = [];
-  for (const node of Object.values(scene.nodes)) {
+  for (const node of moving) {
     if (node.kind !== 'bone' || !node.leaf) continue;
     const id = node.id;
-    const frame = frames[id];
-    if (!frame || !set.colliders.some((s) => s.bone === id))
-      throw new Error('Missing model solids for leaf ' + id);
+    const frame = frames[id]!;
     const axis = unit['xyz'.indexOf(node.leaf.slice(-1))]!;
     const motion = node.leaf.startsWith('hinge') ? 'hinge' : 'slide';
     leaves.push({ id, pivot: scale3(frame.pos, 16), axis, motion, role: 'exterior', rest: 0 });

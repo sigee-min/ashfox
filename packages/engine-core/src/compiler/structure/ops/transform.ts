@@ -47,8 +47,27 @@ export const applyFrameFloat = (
 export const rotatePt = (pt: IntVec3, rotate: BlockRotation): IntVec3 =>
   applyLinear(pt, { ...IDENTITY_FRAME, rotate });
 
-export const transformBlockState = (rawState: BlockState, frame: FrameTransform): BlockState =>
-  turnState(frame.mirrorX ? reflectState(rawState, 'x') : rawState, frame.rotate);
+export const transformBlockState = (rawState: BlockState, frame: FrameTransform): BlockState => {
+  const state = turnState(frame.mirrorX ? reflectState(rawState, 'x') : rawState, frame.rotate);
+  if (!state.collision || (!frame.mirrorX && !frame.rotate)) return state;
+  return { ...state, collision: transformCollision(state.collision, frame, 8) };
+};
+export const transformCollision = (
+  boxes: NonNullable<BlockState['collision']>,
+  frame: FrameTransform,
+  origin: number,
+): NonNullable<BlockState['collision']> => {
+  const point = ([x, y, z]: IntVec3) =>
+    applyFrameScalars(x - origin, y, z - origin, frame, [8, 0, 8]);
+  return boxes.map(({ from, to }) => {
+    const a = point(from),
+      b = point(to);
+    return {
+      from: [Math.min(a[0], b[0]), a[1], Math.min(a[2], b[2])],
+      to: [Math.max(a[0], b[0]), b[1], Math.max(a[2], b[2])],
+    };
+  });
+};
 
 export const composeFrames = (outer: FrameTransform, inner: FrameTransform): FrameTransform => {
   const rawRotate = outer.mirrorX ? outer.rotate - inner.rotate : outer.rotate + inner.rotate;

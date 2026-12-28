@@ -69,6 +69,23 @@ impl Bounds {
             .then_some((enter.max(0.), if enter < 0. { [0; 3] } else { normal }))
     }
 }
+impl Block<'_> {
+    fn bounds(&self, index: usize) -> Option<Bounds> {
+        if !self.boxes.is_empty() {
+            let b = self.boxes.get(index)?;
+            return Some(Bounds {
+                min: core::array::from_fn(|i| b[i] / 16.),
+                max: core::array::from_fn(|i| b[i + 3] / 16.),
+            });
+        }
+        let shape = self.palette.state(self.state)?.boxes().get(index)?;
+        let point = |r: [u8; 3]| r.map(|rank| f64::from(fraction(self.palette, rank)));
+        Some(Bounds {
+            min: point(shape.low),
+            max: point(shape.high),
+        })
+    }
+}
 impl World<'_> {
     /// Local solid bounds for exact shape queries in an engine's spatial index.
     pub fn cell_box(&self, cell: Cell, index: usize) -> Result<Option<Bounds>, Error> {
@@ -79,12 +96,7 @@ impl World<'_> {
         if block.mask == 0 {
             return Ok(None);
         }
-        let state = block.palette.state(block.state).ok_or(Error::Palette)?;
-        let point = |r: [u8; 3]| r.map(|rank| f64::from(fraction(block.palette, rank)));
-        Ok(state.boxes().get(index).map(|shape| Bounds {
-            min: point(shape.low),
-            max: point(shape.high),
-        }))
+        Ok(block.bounds(index))
     }
     fn intersect(
         &self,
@@ -102,13 +114,13 @@ impl World<'_> {
         if b.mask & mask == 0 {
             return;
         }
-        let point =
-            |r: [u8; 3]| core::array::from_fn(|a| p.1[a] as f64 + fraction(b.palette, r[a]) as f64);
-        for shape in b.palette.state(b.state).unwrap().boxes() {
-            let mut solid = Bounds {
-                min: point(shape.low),
-                max: point(shape.high),
-            };
+        let mut index = 0;
+        while let Some(mut solid) = b.bounds(index) {
+            index += 1;
+            for a in 0..3 {
+                solid.min[a] += f64::from(p.1[a]);
+                solid.max[a] += f64::from(p.1[a]);
+            }
             if b.surface.flags & 32 != 0 && bounds.min != bounds.max {
                 solid.max[1] = p.1[1] as f64 + 1.5;
             }
@@ -180,9 +192,16 @@ impl World<'_> {
             if v[a] < 0. && lo[a] as f64 == bounds.min[a] + v[a] {
                 lo[a] = lo[a].checked_sub(1).ok_or(Error::Coordinate)?;
             }
-            if hi[a] as f64 == bounds.max[a] + v[a].max(0.) && v[a] == 0. {
+            if hi[a] as f64 == bounds.max[a] + v[a].max(0.)
+                && v[a] == 0.
+                && bounds.min != bounds.max
+            {
                 hi[a] -= 1;
             }
+        }
+        for a in 0..3 {
+            lo[a] = lo[a].saturating_sub(self.overhang[a]);
+            hi[a] = hi[a].saturating_add(self.overhang[a]);
         }
         let mut best = None;
         let mut credit = self.budget.steps;
@@ -226,6 +245,17 @@ impl World<'_> {
         self.closest(|f| self.ray_local(f.id, f.local(origin), f.inverse_vector(v), mask))
     }
     fn ray_local(&self, id: u64, origin: Point, v: Point, mask: u32) -> Result<Option<Hit>, Error> {
+        if self.overhang != [0; 3] {
+            return self.sweep_local(
+                id,
+                Bounds {
+                    min: origin,
+                    max: origin,
+                },
+                v,
+                mask,
+            );
+        }
         let mut cell = start(origin)?;
         let step = v.map(|x| if x > 0. { 1 } else { -1 });
         let mut next = [f64::INFINITY; 3];

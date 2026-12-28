@@ -696,6 +696,7 @@ export const lowerGeometryNode = (
   else if (node.kind === 'taper' || node.kind === 'wedge')
     one = lowerTaperOrWedge(node, parentId, offset, state);
   if (!one) return [];
+  if (node.collision) one.collision = node.collision;
   const contact = state.context.props.get(node)?.get('grip_contact')?.value;
   const primary =
     contact?.kind === 'boolean' && contact.value

@@ -190,6 +190,32 @@ or wedge mirrors that node's face UVs in place.
 
 The compiler and model audit reject outward cube faces sharing any coplanar area, even across joints or rotations. Trim the intersection or split the pieces at the seam. Opposite internal faces and edge contacts are valid.
 
+### Collision on a part
+
+Omit `collision` for automatic fitting. A cube, plane, taper, wedge or cylinder
+can have one unnamed `collision` block. Use `exclude` without boxes for visible
+decoration. Use `proxy` with one or more boxes to replace only that part's solids.
+
+```text
+cube trim {
+  at = (4u, 0u, 0u); size = (2u, 8u, 2u); surface = skin.trim;
+  collision { mode = exclude; }
+}
+cube post {
+  at = (0u, 0u, 0u); size = (4u, 8u, 4u); surface = skin.post;
+  collision {
+    mode = proxy;
+    box { from = (1u, 0u, 1u); to = (3u, 8u, 3u); }
+  }
+}
+```
+
+Measure each endpoint in `u` from the part's unrotated `at`. Every coordinate must
+be finite and each `to` component must exceed its `from` component. The compiler
+applies the pivot, scale, rotation, bone and placement once. Excluding every part
+leaves an empty collider list. The visible bounds, picking, sockets, hit zones,
+lights and opening motion still follow the authored geometry.
+
 ### Painting a box face
 
 Use a `patch` inside the cube. Look straight at the chosen local face from outside the box.
@@ -446,9 +472,9 @@ model fox {
 
 `density` is currently `16`; `forward` is `north`, `south`, `east`, or
 `west`. The optional `profile` (`creature`, `prop`, or `block`) declares the
-asset quality audit rubric weighting used by `ashfox check` and automatically fits
-physics `colliders` (`capsule` + root AABB for `creature`, tight `box` colliders
-for `prop`/`block`) emitted into `.hooks.json`, `manifest.json`, and `--sdk`.
+asset quality audit rubric weighting used by `ashfox check` and identifies the collider profile.
+The compiler emits bone-local boxes and convex hulls in `.hooks.json` and the game
+manifest. Regional placements use the indexed `spatial.json` product.
 Optional `crowd = true;` (with optional `crowd_fps = 30;`, range `1..120`) bakes
 every skinned animation clip into a deterministic little-endian RGBA16F 3x4 affine
 Bone Animation Texture (`<name>.bat.bin` + `<name>.bat.json`) for GPU-instanced

@@ -3,6 +3,7 @@
  * scene, and write it. Every consumer of a planned world goes through here; no encoder is chosen
  * here.
  */
+export { spatialModel } from '../compiler/structure/meta/spatial';
 export type { RegionalTarget } from '../../../library/sdk/spec/regionalIndex';
 export { evaluateStructureQuality } from '../audit/structure/evaluate';
 export { compileAmbienceSoundAssets } from '../compiler/world/ambienceAssets';
