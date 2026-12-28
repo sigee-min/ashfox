@@ -15,7 +15,8 @@ const sortedByPathAndCode = (
     (left, right) => compareText(left.path, right.path) || compareText(left.code, right.code),
   );
 
-const validateProjectDocumentWithCandidate = (value: unknown): ValidationReport => {
+/** Validate one derived canonical document without consulting workspace source. */
+export const validateProjectDocument = (value: unknown): ValidationReport => {
   const context = createValidationContext();
   if (validateProjectDocumentContract(value, context.add)) {
     validateDocument(value, context.add);
@@ -31,7 +32,3 @@ const validateProjectDocumentWithCandidate = (value: unknown): ValidationReport 
     findings,
   };
 };
-
-/** Validate one derived canonical document without consulting workspace source. */
-export const validateProjectDocument = (value: unknown): ValidationReport =>
-  validateProjectDocumentWithCandidate(value);

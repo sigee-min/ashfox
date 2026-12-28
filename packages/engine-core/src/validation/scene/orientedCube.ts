@@ -10,12 +10,9 @@ const MAX_EXACT_CORNER_CHARACTERS = 1024;
 const hasBoundedExactCorners = (
   corners: OrientedCube['orientedBox']['cornerNumerators'],
 ): boolean => {
-  if (corners.length !== 8) return false;
   let remainingCharacters = MAX_EXACT_CORNER_CHARACTERS;
   for (const corner of corners) {
-    if (corner === undefined || corner.length !== 3) return false;
     for (const entry of corner) {
-      if (entry === undefined) return false;
       remainingCharacters -= entry.length;
       if (remainingCharacters < 0 || !/^-?\d+$/.test(entry)) return false;
     }
