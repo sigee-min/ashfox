@@ -270,12 +270,7 @@ impl AshfoxRegionalState {
     pub fn block_pack(
         &self,
     ) -> Option<&bevy::asset::Handle<ashfox_bevy_foundation::AshfoxGameManifest>> {
-        self.open
-            .as_ref()?
-            .source
-            .pack
-            .as_ref()
-            .map(|(handle, _)| handle)
+        self.open.as_ref()?.source.pack.as_ref()
     }
 
     /// The scene file of the open world, which the look plans its stages from.
@@ -436,8 +431,8 @@ fn follow_request(
             let shown = state.open.as_ref();
             if shown.is_some_and(|o| {
                 o.source.is(current, &found.name)
-                    && (world.blocks.is_empty() && o.source.blocks.is_empty()
-                        || std::sync::Arc::ptr_eq(&world.blocks, &o.source.blocks))
+                    && (world.blocks.is_empty() && o.source.host.is_empty()
+                        || std::sync::Arc::ptr_eq(&world.blocks, &o.source.host))
             }) {
                 return;
             }

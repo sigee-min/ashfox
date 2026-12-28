@@ -276,11 +276,7 @@ impl Input {
             );
         }
         Ok(Self {
-            blocks: match &source.pack {
-                Some((_, blocks)) if source.blocks.is_empty() => blocks.clone(),
-                Some((_, blocks)) => blocks.iter().chain(source.blocks.iter()).cloned().collect(),
-                None => source.blocks,
-            },
+            blocks: source.blocks,
             leaves: owners,
             decks,
             frames,
