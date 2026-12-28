@@ -18,19 +18,22 @@ const recordFile = path.join(publicDir, 'assets-previews/previews.json');
 const showcase = 'docs/showcase';
 const cli = 'apps/cli/dist/ashfox.cjs';
 const { ASSET_CATALOG } = require('../../../scripts/landing/catalog.js');
+const { DOMAIN_IDS, is3dDomain } = require('../../../scripts/landing/domains.js');
 require('../../../scripts/tests/tsRegister.js').register();
 const { ChromeRenderer } = require('../../cli/src/observe/chrome.ts');
 
 const QUALITY = 0.82;
+const kinds = DOMAIN_IDS.filter(is3dDomain).join('|');
 const KIND_VIEWS = {
   model: 'azimuth = 36; elevation = 18; zoom = 1.15;',
   structure: 'azimuth = 36; elevation = 22; zoom = 1.12;',
   vfx: 'azimuth = 26; elevation = 27;',
-  world:
-    'camera = perspective; at = (92m, 34m, 96m); target = (-2m, 12m, 6m); camera { fov = 56; } stage = golden_hour; weather = clear;',
 };
-// Long or tall bodies. Every still keeps its subject inside a centered square, the phone's stage.
+// Worlds need their own camera. Long or tall bodies must fit the phone's square stage.
 const VIEWS = {
+  __proto__: null,
+  fantasy_harbor:
+    'camera = perspective; at = (92m, 34m, 96m); target = (-2m, 12m, 6m); camera { fov = 56; } stage = golden_hour; weather = clear;',
   climbing_gecko: 'azimuth = 52; elevation = 30; zoom = 0.74;',
   gliding_ray: 'azimuth = 36; elevation = 30; zoom = 1.15;',
   orchard_automaton: 'azimuth = 36; elevation = 18;',
@@ -44,7 +47,6 @@ const [width, height] = PREVIEW_SIZES.poster;
 /** Finds the 3D entry of a source; sprites, tiles and sounds have none and need no still. */
 const readEntry = ({ id, sourcePath }) => {
   const source = readFileSync(path.join(repoRoot, sourcePath), 'utf8');
-  const kinds = Object.keys(KIND_VIEWS).join('|');
   const match = new RegExp(`^\\s*(${kinds})\\s+${id}\\s*\\{`, 'mu').exec(source);
   return (
     match && {
@@ -89,7 +91,9 @@ try {
       if (!found) continue;
       // An effect is shown at its brightest moment.
       const time = entry.peakTimeSec ? `time = ${entry.peakTimeSec}s; ` : '';
-      const view = time + (VIEWS[entry.id] ?? KIND_VIEWS[found.kind]);
+      const framing = VIEWS[entry.id] ?? KIND_VIEWS[found.kind];
+      if (!framing) throw new Error(`Missing still view for ${entry.id}`);
+      const view = time + framing;
       const input = path.join(workspace, path.relative(showcase, entry.sourcePath));
       const output = path.join(workspace, `${entry.id}.png`);
       writeFileSync(input, withStillView(found, view));

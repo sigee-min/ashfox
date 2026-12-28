@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -78,6 +79,24 @@ for (const locale of localeRegistry.locales) {
     assert.deepEqual(size.map(Number), pictureSize(readPicture(src)), `${locale.code} ${id}`);
   }
 }
+
+// A catalog world without its own camera must fail before invoking the renderer.
+const missingView = spawnSync(
+  process.execPath,
+  [
+    '--eval',
+    `const { ASSET_CATALOG } = require("./scripts/landing/catalog.js");
+     ASSET_CATALOG.push({
+       id: "beacon_cove",
+       sourcePath: "apps/cli/tests/integration/support/fixtures/harbor/assets/worlds/beacon_cove.ashfox"
+     });
+     process.argv.push("previews.mjs", "beacon_cove");
+     import("./apps/site/scripts/previews.mjs");`,
+  ],
+  { cwd: repoRoot, encoding: 'utf8' },
+);
+assert.equal(missingView.status, 1);
+assert.match(missingView.stderr, /Missing still view for beacon_cove/u);
 
 // The committed stills belong to today's sources; the previews script renders them again.
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
