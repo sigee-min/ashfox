@@ -153,6 +153,11 @@ try {
   await cp(path.join(repoRoot, sourceRoot), path.join(workRoot, 'assets'), {
     recursive: true,
   });
+  // It declares the library that the sources import.
+  await cp(
+    path.join(repoRoot, path.dirname(sourceRoot), '.ashfoxworkspace'),
+    path.join(workRoot, '.ashfoxworkspace'),
+  );
   await Promise.all(
     [outputRoot, path.join(workRoot, 'png')].map((dir) => mkdir(dir, { recursive: true })),
   );
