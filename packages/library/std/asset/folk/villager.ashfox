@@ -1,6 +1,8 @@
 ashfox 1
 // A market hand in a knotted scarf, canvas apron and work boots.
 model villager {
+  import "std/model/anatomy/human_body" as human;
+  import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/motion/humanoid/tasks" as moves;
   import "std/core/material/finish" as finish;
@@ -18,20 +20,7 @@ model villager {
         sole = ramp(#382939, cool);
         brass = ramp(#f8ad43, warm);
         skin = ramp(#e4a17b, warm);
-        nose = ramp(#bc6950, warm);
         hair = ramp(#4a2930, warm);
-        ink = ramp(#171625, cool);
-        white = ramp(#fff2cb, warm);
-      }
-      stamp smile {
-        size = (4px, 1px);
-        rect lip { at = (0px, 0px); size = (4px, 1px); fill = hair; }
-      }
-      stamp gaze {
-        size = (3px, 4px);
-        rect iris { at = (0px, 0px); size = (3px, 4px); fill = ink; }
-        dot light { at = (1px, 1px); fill = white; }
-        rect glint { at = (1px, 3px); size = (2px, 1px); fill = sea; }
       }
       chart sea_8x9x4 : finish.shaded_cloth { fill = sea; }
       chart rust_8x2x6 : finish.shaded_cloth { fill = rust; }
@@ -41,17 +30,10 @@ model villager {
       chart hide_8x1x1 : finish.shaded_leather { fill = hide; }
       chart hide_4x2x1 : finish.shaded_leather { fill = hide; }
       chart brass_2x1x1 : finish.metal_finish { fill = brass; }
-      chart skin_8x6x7 : finish.skin_finish { fill = skin;
-        face north {
-          stamp gaze { at = (2px, 4px); protect = true; }
-          stamp gaze { at = (11px, 4px); flip = x; protect = true; }
-          stamp smile { at = (6px, 10px); protect = true; }
-        }
-      }
+      chart skin_8x6x7 : finish.skin_finish { fill = skin; }
       chart hair_8x5x1 : finish.fur_finish { fill = hair; }
       chart hair_8x1x8 : finish.fur_finish { fill = hair; }
       chart hair_3x1x1 : finish.fur_finish { fill = hair; }
-      chart nose_2x2x1 : finish.skin_finish { fill = nose; }
       chart indigo_10x1x10 : finish.shaded_cloth { fill = indigo; }
       chart sea_8x1x8 : finish.shaded_cloth { fill = sea; }
       chart skin_1x2x2 : finish.skin_finish { fill = skin; }
@@ -104,19 +86,25 @@ model villager {
         cube strap_r { at = (2u, 14u, 2u); size = (1u, 6u, 1u); surface = paint.indigo_1x6x1; }
       }
       bone head {
-        cube face { at = (-4u, 22u, -4u); size = (8u, 6u, 7u); surface = paint.skin_8x6x7; }
+        cube face { at = (-4u, 22u, -4u); size = (8u, 6u, 7u); surface = paint.skin_8x6x7;
+          // The solid head profile is independent of the animated surface and its relief.
+          collision {
+            mode = proxy;
+            box { from = (0u, 0u, 0u); to = (8u, 6u, 7u); }
+            box { from = (3u, 1u, -1u); to = (5u, 3u, 0u); }
+            box { from = (0u, 4u, -1u); to = (2u, 5u, 0u); }
+            box { from = (6u, 4u, -1u); to = (8u, 5u, 0u); }
+          }
+        }
         cube nape { at = (-4u, 23u, 3u); size = (8u, 5u, 1u); surface = paint.hair_8x5x1; }
         cube hairline { at = (-4u, 28u, -4u); size = (8u, 1u, 8u); surface = paint.hair_8x1x8; }
         cube fringe { at = (-3u, 27u, -5u); size = (3u, 1u, 1u); surface = paint.hair_3x1x1; }
-        cube nose { at = (-1u, 23u, -5u); size = (2u, 2u, 1u); surface = paint.nose_2x2x1; }
         cube cap_band { at = (-5u, 29u, -5u); size = (10u, 1u, 10u); surface = paint.indigo_10x1x10; }
         cube cap { at = (-4u, 30u, -4u); size = (8u, 1u, 8u); surface = paint.sea_8x1x8; }
         cube ear_l { at = (-5u, 23u, -1u); size = (1u, 2u, 2u); surface = paint.skin_1x2x2; }
         cube sideburn_l { at = (-5u, 25u, -2u); size = (1u, 3u, 5u); surface = paint.hair_1x3x5; }
-        cube brow_l { at = (-4u, 26u, -5u); size = (2u, 1u, 1u); surface = paint.hair_2x1x1; }
         cube ear_r { at = (4u, 23u, -1u); size = (1u, 2u, 2u); surface = paint.skin_1x2x2; }
         cube sideburn_r { at = (4u, 25u, -2u); size = (1u, 3u, 5u); surface = paint.hair_1x3x5; }
-        cube brow_r { at = (2u, 26u, -5u); size = (2u, 1u, 1u); surface = paint.hair_2x1x1; }
         cube brim { at = (-4u, 29u, -6u); size = (8u, 1u, 1u); surface = paint.hide_8x1x1; }
         cube adjuster { at = (-1u, 29u, 5u); size = (2u, 1u, 1u); surface = paint.brass_2x1x1; }
         cube pin { at = (-3u, 30u, -5u); size = (1u, 1u, 1u); surface = paint.brass_1x1x1; }
@@ -158,8 +146,30 @@ model villager {
     }
   }
 
+  surface Portrait : portrait.Features {
+    material = double;
+    texture atlas {
+      density = 4; background = skin; background_alpha = 255;
+      palette {
+        skin = ramp(#e4a17b, warm); blush = ramp(#e48264, warm);
+        x = #381625; y = #381625;
+        b = #381625; t = #381625; h = #e4a17b; d = #bc6950;
+        a = #ffffff; u = #fff5de; e = #138582;
+        v = #e4a17b; j = #522835;
+        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
+        i = #138582; c = #71efe2; m = #361724; l = #834236;
+      }
+      chart features : finish.skin_finish { fill = skin; }
+      chart nose : portrait.relief { fill = skin; }
+      chart cheek : portrait.relief { fill = blush; }
+      chart other_cheek : portrait.relief { fill = blush; }
+      chart chin : portrait.relief { fill = skin; }
+    }
+  }
+
   settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 15; }
-  motions = [idle = moves.look_around, walk = moves.short_walk, sit = moves.straight_sit, work = moves.hand_work];
+  motions = [ambient = human.rest_lids, idle = moves.look_around, walk = moves.short_walk, sit = moves.straight_sit, work = moves.hand_work];
   skeleton = rig.CompactBiped;
   use shape : MarketHandForm { frame = rig.BipedRig; paint = MarketHandFinish; }
+  use look : portrait.Face { base = 22.25u; frame = rig.BipedRig; paint = Portrait; }
 }

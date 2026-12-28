@@ -1,0 +1,215 @@
+ashfox 1
+module portrait {
+  import "std/model/rig/biped" as rig;
+  import "std/core/material/finish" as finish;
+  import "std/model/anatomy/human_body" as human;
+
+  // Hair and exposed skin use the same palette on every joint.
+  export style strands : finish.fur_finish {
+    pattern gradient { to = fill.light; axis = y; soft = 0.24; }
+    pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+  }
+  export style relief : finish.skin_finish {
+    pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+  }
+
+  export resource Features : surface_contract {
+    chart features { layout = box; }
+    chart nose { layout = box; }
+    chart other_cheek { layout = box; }
+    chart cheek { layout = box; }
+    chart chin { layout = box; }
+    material = double;
+  }
+  export component Face {
+    param base : unit = 24.9u;
+    param front : unit = -4.0625u;
+    param projection : unit = 0.3125u;
+    param chin_depth : unit = 0.1875u;
+    param offset : unit = 0u;
+    requires rig frame : rig.BipedRig;
+    requires surface paint : Features;
+    bind bone head to frame.head;
+    geometry {
+      bone head {
+        cube features { at = (-3u + offset, base, front); size = (6u, 4u, 1u); surface = paint.features; collision { mode = exclude; }
+          // One quarter-unit per texel. Lids close over fixed pupils and a shared mouth line.
+          face east { enabled = false; }
+          face west { enabled = false; }
+          face south { enabled = false; }
+          face up { enabled = false; }
+          face down { enabled = false; }
+          patch face {
+            face = north; at = (0px, 0px); initial = neutral;
+            variant neutral { rows = [
+              "..tttttt........tttytt..", ".bbbbbbbb......bbbbxbbb.",
+              "bb......bb....bb......bb", ".......hhh....hhh.......",
+              ".kkkkkkkk......kkkkkkkk.", "kkuaepeuk......kwgpiiwkk",
+              ".kwippiwk......kwippiwk.", ".swippiwv......vwippiws.",
+              ".swiiiiwv......vwiiiiws.", "..sccccs........sccccs..",
+              "...dddd..........dddd...", "........................",
+              ".......j........j.......", "........mmmmmmmm........",
+              ".........llllll.........", "........................"
+            ]; }
+            variant lowered { rows = [
+              "..tttttt........tttytt..", ".bbbbbbbb......bbbbxbbb.",
+              "bb......bb....bb......bb", ".......hhh....hhh.......",
+              "..ddddddd......ddddddd..", ".kkkkkkkk......kkkkkkkk.",
+              ".kwippiwk......kwippiwk.", ".swippiwv......vwippiws.",
+              ".swiiiiwv......vwiiiiws.", "..sccccs........sccccs..",
+              "...dddd..........dddd...", "........................",
+              ".......j........j.......", "........mmmmmmmm........",
+              ".........llllll.........", "........................"
+            ]; }
+            variant half { rows = [
+              "..tttttt........tttytt..", ".bbbbbbbb......bbbbxbbb.",
+              "bb......bb....bb......bb", ".......hhh....hhh.......",
+              "........................", "........................",
+              "..ddddddd......ddddddd..", ".kkkkkkkk......kkkkkkkk.",
+              ".swiiiiwv......vwiiiiws.", "..sccccs........sccccs..",
+              "...dddd..........dddd...", "........................",
+              ".......j........j.......", "........mmmmmmmm........",
+              ".........llllll.........", "........................"
+            ]; }
+            variant slit { rows = [
+              "..tttttt........tttytt..", ".bbbbbbbb......bbbbxbbb.",
+              "bb......bb....bb......bb", ".......hhh....hhh.......",
+              "........................", "........................",
+              "........................", "..ddddddd......ddddddd..",
+              ".kkkkkkkk......kkkkkkkk.", "..sccccs........sccccs..",
+              "...dddd..........dddd...", "........................",
+              ".......j........j.......", "........mmmmmmmm........",
+              ".........llllll.........", "........................"
+            ]; }
+            variant blink { rows = [
+              "........................", "..tttttt........tttytt..",
+              ".bbbbbbbb......bbbbxbbb.", "bb......bb....bb......bb",
+              ".......hhh....hhh.......", "........................",
+              "........................", "..dddddd........dddddd..",
+              ".kkddddkk......kkddddkk.", "..kkkkkk........kkkkkk..",
+              "........................", "........................",
+              ".......j........j.......", "........mmmmmmmm........",
+              ".........llllll.........", "........................"
+            ]; }
+            variant happy { rows = [
+              "...bbbbbb......bbbbxb...", ".bbb....bb....bb....bbb.",
+              "bb....................bb", "........................",
+              ".kkkkkkkk......kkkkkkkk.", "kkuaepeuk......kwgpiiwkk",
+              ".kwippiwk......kwippiwk.", ".swippiwv......vwippiws.",
+              ".swiiiiwv......vwiiiiws.", "..ddccccd......dccccdd..",
+              "........................", "........................",
+              "......m..........m......", ".......mwwwwwwwwm.......",
+              "........mmmmmmmm........", "........................"
+            ]; }
+            variant angry { rows = [
+              ".bbb................bbb.", "bbbbbb............bbbbbb",
+              "...bbbbb........bbbxb...", ".....bbbbb....bbbbb.....",
+              ".kkkkkkbbb....bbbkkkkkk.", "kkuaepeukk....kkwgpiiwkk",
+              ".kwippiwk......kwippiwk.", ".swippiwv......vwippiws.",
+              ".swiiiiwv......vwiiiiws.", "..sccccs........sccccs..",
+              "...dddd..........dddd...", "........................",
+              ".........mmmmmm.........", ".......mm......mm.......",
+              "........................", "........................"
+            ]; }
+            variant hurt { rows = [
+              ".......bbb....bbb.......", ".....bbbb......bbbb.....",
+              "...bbb............bbb...", "..bb................bb..",
+              "........................", "...kk..............kk...",
+              ".....kk..........kk.....", "..kkkkkkk......kkkkkkk..",
+              ".kk..................kk.", "........................",
+              "........................", "........................",
+              ".........mmmmmm.........", ".......mmwwwwwwmm.......",
+              ".........mmmmmm.........", "........................"
+            ]; }
+          }
+        }
+        cube nose { at = (-0.5u + offset, base + 1.5u, front - projection); size = (1u, 1u, 1u); surface = paint.nose; collision { mode = exclude; } }
+        cube cheek { at = (-3.25u + offset, base + 0.875u, front - 0.125u); size = (1u, 1u, 1u); surface = paint.cheek; collision { mode = exclude; } }
+        cube cheek_r { at = (2.25u + offset, base + 0.875u, front - 0.125u); size = (1u, 1u, 1u); surface = paint.other_cheek; collision { mode = exclude; } }
+        cube chin { at = (-2u + offset, base - 0.9375u, front - chin_depth); size = (4u, 1u, 1u); surface = paint.chin; collision { mode = exclude; } }
+      }
+    }
+  }
+  export component Haircut {
+    param length : unit = 4u;
+    param crop : unit = 3u;
+    param part : unit = -3.25u;
+    param drop : unit = 2u;
+    param sweep : unit = 0.5u;
+    param crest : unit = 1u;
+    param crest_base : unit = 32u;
+    requires rig frame : rig.BipedRig;
+    requires surface paint : human.Complexion;
+    bind bone head to frame.head;
+    geometry {
+      bone head {
+        cube crown { at = (-4.25u, 30.625u, -4.375u); size = (9u, 2u, 9u); surface = paint.crown; collision { mode = exclude; } }
+        cube crest { at = (part - 0.5u, crest_base, -4.5u); size = (4u, crest, 6u); surface = paint.crest; collision { mode = exclude; } }
+        cube fall { at = (-4.375u, 30.75u - length, 2.5u); size = (9u, length, 2u); surface = paint.fall; collision { mode = exclude; } }
+        cube temple { at = (-4.375u, 30.875u - crop, -4.25u); size = (1u, crop, 4u); mirror_x = temple_r; surface = paint.temple; collision { mode = exclude; } }
+        cube sideburn { at = (-4.5u, 29.875u - crop, -3.25u); size = (1u, crop, 2u); mirror_x = sideburn_r; surface = paint.sideburn; collision { mode = exclude; } }
+        cube sweep { at = (sweep, 29.875u, -4.5625u); size = (3u, 2u, 1u); surface = paint.sweep; collision { mode = exclude; } }
+        cube lock { at = (part, 31.25u - drop, -4.8125u); size = (3u, drop, 1u); surface = paint.lock; collision { mode = exclude; } }
+        cube tip { at = (part + 1.875u, 30.75u - drop, -4.625u); size = (1u, 1u, 1u); surface = paint.tip; collision { mode = exclude; } }
+      }
+    }
+  }
+  export resource Ember : surface_contract {
+    chart light { layout = box; }
+    material = double;
+  }
+  export component IrisLight {
+    param base : unit = 24.75u;
+    param front : unit = -3.7625u;
+    param eye : unit = -2.1875u;
+    requires rig frame : rig.BipedRig;
+    requires surface paint : Ember;
+    bind bone head to frame.head;
+    geometry {
+      bone head {
+        cube ember { at = (eye, base + 1.5u, front - 0.0625u); size = (1u, 1u, 1u); surface = paint.light; collision { mode = exclude; }
+          face east { enabled = false; }
+          face west { enabled = false; }
+          face south { enabled = false; }
+          face up { enabled = false; }
+          face down { enabled = false; }
+          patch face {
+            face = north; at = (0px, 0px); initial = neutral;
+            variant neutral { rows = ["ippi", "ippi", "iiii", "cccc"]; }
+            variant lowered { rows = ["ippi", "ippi", "iiii", "cccc"]; }
+            variant half { rows = ["dddd", "kkkk", "iiii", "cccc"]; }
+            variant slit { rows = ["ssss", "dddd", "kkkk", "cccc"]; }
+            variant blink { rows = ["ssss", "dddd", "dddd", "kkkk"]; }
+            variant happy { rows = ["ippi", "ippi", "iiii", "kccc"]; }
+            variant angry { rows = ["ippi", "ippi", "iiii", "cccc"]; }
+            variant hurt { rows = ["ddkk", "kkkk", "dddd", "ssss"]; }
+          }
+        }
+      }
+    }
+  }
+  export resource Tusks : surface_contract {
+    chart ivory { layout = box; }
+    material = double;
+  }
+  export surface ivory : Tusks {
+    material = double;
+    texture atlas {
+      density = 4; background = bone; background_alpha = 255;
+      palette { bone = ramp(#ffe4a2, warm); }
+      chart ivory : relief { fill = bone; }
+    }
+  }
+  export component Fangs {
+    param base : unit = 24.9u;
+    param front : unit = -4.125u;
+    requires rig frame : rig.BipedRig;
+    requires surface paint : Tusks;
+    bind bone head to frame.head;
+    geometry {
+      bone head {
+        cube fang { at = (-1.625u, base - 0.375u, front - 0.3125u); size = (1u, 1u, 1u); mirror_x = fang_r; surface = paint.ivory; collision { mode = exclude; } }
+      }
+    }
+  }
+}

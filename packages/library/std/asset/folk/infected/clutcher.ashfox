@@ -1,5 +1,6 @@
 ashfox 1
 model clutcher {
+  import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
   import "std/core/material/finish" as finish;
@@ -15,7 +16,6 @@ model clutcher {
     texture atlas {
       density = 2; background = ink; background_alpha = 255;
       palette {
-        k = #211e2b; w = #fff19a; i = #ad4430;
         coat = ramp(#d7c9a0, cool);
         trim = ramp(#9e393b, warm);
         cloth = ramp(#414757, cool);
@@ -107,19 +107,7 @@ model clutcher {
               bone neck {
                 cube throat { at = (-1.5u, 23u, -1.5u); size = (3u, 2u, 3u); surface = skin.throat; }
                 bone head {
-                  cube skull { at = (-3.5u, 25.4u, -4.18u); size = (7u, 6u, 7u); surface = skin.skull;
-                    patch face {
-                      face = north; at = (1px, 5px); initial = neutral;
-                      variant neutral { rows = ["kk........kk", "kik......kwk", "kkk......kik", ".kk......kk."]; }
-                      variant lowered { rows = ["............", "kkk......kkk", "kik......kwk", ".kk......kk."]; }
-                      variant half { rows = ["............", "............", "kkk......kkk", ".ik......ki."]; }
-                      variant slit { rows = ["............", "............", ".kk......kk.", "..k......k.."]; }
-                      variant blink { rows = ["............", "............", "k..........k", ".kk......kk."]; }
-                      variant happy { rows = ["............", ".k........k.", "k.k......k.k", "............"]; }
-                      variant angry { rows = ["kk........kk", "..k......k..", "kik......kwk", ".kk......kk."]; }
-                      variant hurt { rows = ["k.k......k.k", ".k........k.", "k.k......k.k", "............"]; }
-                    }
-                  }
+                  cube skull { at = (-3.5u, 25.4u, -4.18u); size = (7u, 6u, 7u); surface = skin.skull; }
                   cube nape { at = (-3u, 26.1u, 2u); size = (6u, 5u, 2u); surface = skin.nape; }
                   cube crest { at = (-3.5u, 31.4u, -3u); size = (4u, 1u, 6u); surface = skin.crest; }
                   cube ear { at = (-4.9271u, 27u, -1u); size = (2u, 2u, 2u); surface = skin.ear; }
@@ -196,6 +184,48 @@ model clutcher {
     }
   }
 
+  surface Portrait : portrait.Features {
+    material = double;
+    texture atlas {
+      density = 4; background = skin; background_alpha = 255;
+      palette {
+        skin = ramp(#a5b39b, warm); accent = #795046; blush = ramp(#ad9e8d, warm);
+        x = #58383a; y = #58383a;
+        b = #58383a; t = #58383a; h = #58383a; d = #908c7e;
+        a = #241a29; u = #241a29; e = #241a29;
+        v = #241a29; j = #a5b39b;
+        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
+        i = #60d645; c = #e3ff5a; m = #361724; l = #908c7e;
+      }
+      stamp bruise {
+        size = (4px, 4px);
+        dot spot0 { at = (0px, 0px); fill = accent; }
+        dot spot1 { at = (1px, 0px); fill = accent; }
+        dot spot2 { at = (2px, 0px); fill = accent; }
+        dot spot3 { at = (3px, 0px); fill = accent; }
+        dot spot4 { at = (0px, 1px); fill = accent; }
+        dot spot5 { at = (2px, 1px); fill = accent; }
+        dot spot6 { at = (3px, 1px); fill = accent; }
+        dot spot7 { at = (3px, 2px); fill = accent; }
+      }
+      chart features : finish.skin_finish { fill = skin; }
+      chart nose : portrait.relief { fill = skin; }
+      chart cheek : portrait.relief { fill = blush; face north { stamp bruise { at = (0px, 0px); protect = true; } } }
+      chart other_cheek : portrait.relief { fill = blush; }
+      chart chin : portrait.relief { fill = skin; }
+    }
+  }
+  surface Fire : portrait.Ember {
+    material = double;
+    texture atlas {
+      render_mode = emissive; density = 4; background = skin; background_alpha = 255;
+      palette {
+        skin = ramp(#211323, warm); k = #211323; s = #747c68; d = #63574e; p = #281527; i = #60d645; c = #e3ff5a;
+      }
+      chart light { layout = box; fill = skin; }
+    }
+  }
+
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
   motions = [ambient = human.rest_lids,
@@ -219,4 +249,7 @@ model clutcher {
     death_back = life.biped_death_back
   ];
   use body : ClutcherForm { skeleton = rig.BipedRig; skin = ClutcherFinish; }
+  use glow_l : portrait.IrisLight { base = 25.625u; front = -4.375u; eye = -2.25u; frame = rig.BipedRig; paint = Fire; }
+  use glow_r : portrait.IrisLight { base = 25.625u; front = -4.375u; eye = 1.25u; frame = rig.BipedRig; paint = Fire; }
+  use look : portrait.Face { base = 25.625u; front = -4.375u; offset = 0u; frame = rig.BipedRig; paint = Portrait; }
 }

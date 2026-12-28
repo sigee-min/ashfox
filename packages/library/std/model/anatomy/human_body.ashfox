@@ -9,15 +9,8 @@ chart waist { layout = box;}
 chart chest { layout = box;}
 chart chest_detail { layout = box;}
 chart shoulder { layout = box;}
-chart neck { layout = box;}
-chart head { layout = box;}
-chart jaw { layout = box;}
-chart brow { layout = box;}
-chart ear { layout = box;}
 chart upper_arm { layout = box;}
 chart forearm { layout = box;}
-chart hand { layout = box;}
-chart thumb { layout = box;}
 chart thigh { layout = box;}
 chart shin { layout = box;}
 chart boot_cuff { layout = box;}
@@ -25,9 +18,28 @@ chart boot { layout = box;}
 chart sole { layout = box;}
 material=double;
 }
+export resource Complexion : surface_contract {
+chart sideburn { layout = box; }
+chart sweep { layout = box; }
+chart crest { layout = box; }
+chart crown { layout = box; }
+chart fall { layout = box; }
+chart temple { layout = box; }
+chart lock { layout = box; }
+chart tip { layout = box; }
+chart neck { layout = box;}
+chart head { layout = box;}
+chart jaw { layout = box;}
+chart fringe { layout = box;}
+chart ear { layout = box;}
+chart hand { layout = box;}
+chart thumb { layout = box;}
+material = double;
+}
 export component HumanBody { param build_width:ratio=1.0; param leg_ratio:ratio=1.0; param head_scale:ratio=1.0;
 requires rig skeleton:biped.BipedRig;
 requires surface skin:HumanBodySurface;
+requires surface complexion:Complexion;
 provides socket head_wear:biped.HeadMount capacity=one;
 provides socket back_cape:biped.CapeMount capacity=one;
 provides socket main_hand:biped.HandGrip capacity=one;
@@ -118,39 +130,27 @@ at=(-1.5u*head_scale,23u,-1.5u*head_scale);
 size=(3u*head_scale,2u,3u*head_scale);
 top_scale=(0.88,0.88);
 axis=y;
-surface=skin.neck;
+surface=complexion.neck;
 }
 bone head{
 cube skull{
 at=(-4u*head_scale,24.4u,-4u*head_scale);
 size=(8u*head_scale,8u*head_scale,8u*head_scale);
-surface=skin.head;
-
-patch face {
-  face = north; at = (2px, 7px); initial = neutral;
-  variant neutral { rows = ["kk........kk", "kwk......kwk", "kik......kik", ".kk......kk."]; }
-  variant lowered { rows = ["............", "kkk......kkk", "kwk......kwk", ".kk......kk."]; }
-  variant half { rows = ["............", "............", "kkk......kkk", ".ik......ki."]; }
-  variant slit { rows = ["............", "............", ".kk......kk.", "..k......k.."]; }
-  variant blink { rows = ["............", "............", "k..........k", ".kk......kk."]; }
-  variant happy { rows = ["............", ".k........k.", "k.k......k.k", "............"]; }
-  variant angry { rows = ["kk........kk", "..k......k..", "kwk......kwk", ".kk......kk."]; }
-  variant hurt { rows = ["k.k......k.k", ".k........k.", "k.k......k.k", "............"]; }
-}
+surface=complexion.head;
 }
 taper jaw{
 at=(-3u*head_scale,23.4u,-3.2u*head_scale);
 size=(6u*head_scale,1u*head_scale,6u*head_scale);
 top_scale=(1.2,1.15);
 axis=y;
-surface=skin.jaw;
+surface=complexion.jaw;
 }
 taper brow_ridge{
 at=(-3.5u*head_scale,29.8u,-4.18u*head_scale);
 size=(7u*head_scale,1u*head_scale,1u*head_scale);
 top_scale=(0.96,0.62);
 axis=y;
-surface=skin.brow;
+surface=complexion.fringe;
 }
 taper ear_l{
 at=(-4.7u*head_scale,26.6u,-0.8u*head_scale);
@@ -160,7 +160,7 @@ axis=y;
 pivot=(-4.2u*head_scale,27.6u,0.2u*head_scale);
 rotate=(0,14deg,0);
 mirror_x=ear_r;
-surface=skin.ear;
+surface=complexion.ear;
 }
 }
 }
@@ -186,7 +186,7 @@ at=(-7.1u*build_width,10.2u,-1.6u);
 size=(3u*build_width,3u,3u);
 top_scale=(0.94,0.94);
 axis=y;
-surface=skin.hand;
+surface=complexion.hand;
 }
 taper thumb_l{
 at=(-4.3u*build_width,10.8u,-2u);
@@ -195,7 +195,7 @@ top_scale=(0.75,0.75);
 axis=y;
 pivot=(-3.8u*build_width,11.8u,-1.5u);
 rotate=(10deg,0,-8deg);
-surface=skin.thumb;
+surface=complexion.thumb;
 }
 }
 }
@@ -222,7 +222,7 @@ at=(4.1u*build_width,10.2u,-1.6u);
 size=(3u*build_width,3u,3u);
 top_scale=(0.94,0.94);
 axis=y;
-surface=skin.hand;
+surface=complexion.hand;
 }
 taper thumb_r{
 at=(3.3u*build_width,10.8u,-2u);
@@ -231,7 +231,7 @@ top_scale=(0.75,0.75);
 axis=y;
 pivot=(3.8u*build_width,11.8u,-1.5u);
 rotate=(10deg,0,8deg);
-surface=skin.thumb;
+surface=complexion.thumb;
 }
 bone weapon{}
 }

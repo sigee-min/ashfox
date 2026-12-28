@@ -1,5 +1,6 @@
 ashfox 1
 model duelist {
+  import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
   import "std/model/anatomy/expedition" as kit;
@@ -58,6 +59,8 @@ model duelist {
     shield_block_hold = shield.shield_block_hold,
     shield_bash = shield.shield_bash
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; complexion = kit.duelist_skin; }
   use item : Equipment { frame = rig.BipedRig; skin = Gear; }
+  use hair : portrait.Haircut { frame = rig.BipedRig; paint = kit.duelist_skin; }
+  use look : portrait.Face { frame = rig.BipedRig; paint = kit.duelist_face; }
 }

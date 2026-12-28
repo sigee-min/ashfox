@@ -1,5 +1,6 @@
 ashfox 1
 model pathfinder {
+  import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
   import "std/core/material/finish" as finish;
@@ -11,10 +12,10 @@ model pathfinder {
     material = double;
     texture atlas {
       density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
-      palette { k = #191923; w = #fff3d5; i = #80452e;
+      palette {
         void = #151e2c; coat = ramp(#226e6d, cool); canvas = ramp(#374d56, cool);
-        hide = ramp(#80452e, warm); gold = ramp(#e29d4b, warm); hair = ramp(#293d46, warm);
-        skin = ramp(#e4a379, warm); boot = ramp(#342a32, cool);
+        hide = ramp(#80452e, warm); gold = ramp(#e29d4b, warm);
+        boot = ramp(#342a32, cool);
       }
       chart pelvis : finish.shaded_cloth { fill = canvas; }
       chart belt : finish.shaded_leather { fill = hide; }
@@ -22,18 +23,8 @@ model pathfinder {
       chart chest : finish.shaded_cloth { fill = coat; }
       chart chest_detail : finish.shaded_cloth { fill = gold; }
       chart shoulder : finish.shaded_cloth { fill = coat; }
-      chart neck : finish.skin_finish { fill = skin; }
-      chart head : finish.skin_finish {
-        fill = hair;
-        face north { fill = skin; }
-      }
-      chart jaw : finish.skin_finish { fill = skin; }
-      chart brow : finish.shaded_cloth { fill = coat; }
-      chart ear : finish.skin_finish { fill = skin; }
       chart upper_arm : finish.shaded_cloth { fill = coat; }
       chart forearm : finish.shaded_leather { fill = hide; }
-      chart hand : finish.skin_finish { fill = skin; }
-      chart thumb : finish.skin_finish { fill = skin; }
       chart thigh : finish.shaded_cloth { fill = canvas; }
       chart shin : finish.shaded_cloth { fill = canvas; }
       chart boot_cuff : finish.shaded_leather { fill = hide; }
@@ -82,8 +73,8 @@ model pathfinder {
         cube wing { at = (5u, 28u, -1u); size = (2u, 1u, 2u); mirror_x = wing_pair; surface = skin.wing; collision { mode = exclude; } }
         cube plume { at = (-7u, 29u, 0); size = (1u, 1u, 1u); surface = skin.plume; collision { mode = exclude; } }
         cube feather { at = (-7.5u, 30u, -0.5u); size = (2u, 2u, 2u); surface = skin.feather; collision { mode = exclude; } }
-        cube brow { at = (-4.5u, 30.9u, -4.125u); size = (9u, 1u, 1u); surface = skin.brow; collision { mode = exclude; } }
-        cube veil { at = (-4.5u, 24.75u, -4.125u); size = (9u, 2u, 1u); surface = skin.veil; collision { mode = exclude; } }
+        cube brow { at = (-4.5u, 30.9u, -5.5u); size = (9u, 1u, 1u); surface = skin.brow; collision { mode = exclude; } }
+        cube veil { at = (-4.5u, 24.75u, -4.625u); size = (9u, 2u, 1u); surface = skin.veil; collision { mode = exclude; } }
       }
       bone chest {
         cube scarf { at = (-4.5u, 22.5u, -3u); size = (9u, 2u, 5u); surface = skin.scarf; collision { mode = exclude; } }
@@ -96,6 +87,51 @@ model pathfinder {
         cube arrow { at = (5u, 25u, 4u); size = (1u, 5u, 1u); surface = skin.arrow; collision { mode = exclude; } }
         cube flight { at = (5u, 30u, 3u); size = (1u, 2u, 3u); surface = skin.flight; collision { mode = exclude; } }
       }
+    }
+  }
+
+  surface Portrait : portrait.Features {
+    material = double;
+    texture atlas {
+      density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
+      palette {
+        skin = ramp(#e4a379, warm); blush = ramp(#ec8e6b, warm);
+        x = #322032; y = #e4a379;
+        b = #322032; t = #e4a379; h = #e4a379; d = #cf7c5c;
+        a = #ffffff; u = #fff5de; e = #238f89;
+        v = #e4a379; j = #e4a379;
+        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
+        i = #238f89; c = #99f7e9; m = #361724; l = #cf7c5c;
+      }
+      chart features : finish.skin_finish { fill = skin; }
+      chart nose : portrait.relief { fill = skin; }
+      chart cheek : portrait.relief { fill = blush; }
+      chart other_cheek : portrait.relief { fill = blush; }
+      chart chin : portrait.relief { fill = skin; }
+    }
+  }
+  surface Skin : human.Complexion {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = skin; background_alpha = 255;
+      palette {
+        skin = ramp(#e4a379, warm); hair = ramp(#293d46, warm); shade = ramp(#322032, warm);
+      }
+      chart neck : portrait.relief { fill = skin; }
+      chart head : finish.skin_finish { fill = skin; }
+      chart jaw : portrait.relief { fill = skin; }
+      chart fringe : finish.skin_finish { fill = hair; }
+      chart ear : portrait.relief { fill = skin; }
+      chart hand : portrait.relief { fill = skin; }
+      chart thumb : portrait.relief { fill = skin; }
+      chart sideburn : portrait.strands { fill = hair; }
+      chart sweep : portrait.strands { fill = hair; }
+      chart crest : portrait.strands { fill = hair; }
+      chart crown : portrait.strands { fill = hair; }
+      chart fall : portrait.strands { fill = shade; }
+      chart temple : portrait.strands { fill = shade; }
+      chart lock : portrait.strands { fill = hair; }
+      chart tip : portrait.strands { fill = hair; }
     }
   }
 
@@ -113,7 +149,9 @@ model pathfinder {
     aim_hold = bow.biped_bow_aim_hold,
     release = bow.biped_bow_release
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = Wayfarer; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = Wayfarer; complexion = Skin; }
   use clothing : WayfarerKit { frame = rig.BipedRig; skin = WayfarerGear; }
   use quiver : gear.Quiver { frame = rig.BipedRig; skin = gear.QuiverHide; }
+  use hair : portrait.Haircut { sweep = 0.625u; crest = 1u; part = -2.25u; crop = 2u; length = 4u; frame = rig.BipedRig; paint = Skin; }
+  use look : portrait.Face { base = 25.625u; front = -4.0625u; frame = rig.BipedRig; paint = Portrait; }
 }

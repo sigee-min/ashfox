@@ -86,7 +86,6 @@ module bow {
     cue 0.31s event "take_arrow" at main_hand;
     cue 0.85s event "nocked" at main_hand;
     cue 0s..0.3s event "cancel" as cancel_window;
-    expression face { at 0s = neutral; }
   }
 
   export motion biped_bow_draw : biped.BipedRig {

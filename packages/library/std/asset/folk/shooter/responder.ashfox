@@ -1,5 +1,6 @@
 ashfox 1
 model responder {
+  import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
   import "std/core/material/finish" as finish;
@@ -13,10 +14,10 @@ model responder {
     material = double;
     texture atlas {
       density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
-      palette { k = #191923; w = #fff3d5; i = #c74733;
+      palette {
         void = #151e2c; coat = ramp(#e8e0ca, cool); canvas = ramp(#305761, cool);
-        hide = ramp(#c74733, warm); gold = ramp(#42acaa, warm); hair = ramp(#49333c, warm);
-        skin = ramp(#864631, warm); boot = ramp(#273342, cool);
+        hide = ramp(#c74733, warm); gold = ramp(#42acaa, warm);
+        boot = ramp(#273342, cool);
       }
       chart pelvis : finish.shaded_cloth { fill = canvas; }
       chart belt : finish.shaded_leather { fill = hide; }
@@ -24,18 +25,8 @@ model responder {
       chart chest : finish.shaded_cloth { fill = coat; }
       chart chest_detail : finish.shaded_cloth { fill = gold; }
       chart shoulder : finish.shaded_cloth { fill = coat; }
-      chart neck : finish.skin_finish { fill = skin; }
-      chart head : finish.skin_finish {
-        fill = hair;
-        face north { fill = skin; }
-      }
-      chart jaw : finish.skin_finish { fill = skin; }
-      chart brow : finish.shaded_cloth { fill = coat; }
-      chart ear : finish.skin_finish { fill = skin; }
       chart upper_arm : finish.shaded_cloth { fill = coat; }
       chart forearm : finish.shaded_leather { fill = hide; }
-      chart hand : finish.skin_finish { fill = skin; }
-      chart thumb : finish.skin_finish { fill = skin; }
       chart thigh : finish.shaded_cloth { fill = canvas; }
       chart shin : finish.shaded_cloth { fill = canvas; }
       chart boot_cuff : finish.shaded_leather { fill = hide; }
@@ -77,7 +68,7 @@ model responder {
     geometry {
       bone head {
         cube cap { at = (4u, 29.25u, -3u); size = (1u, 3u, 6u); mirror_x = cap_pair; surface = skin.cap; collision { mode = exclude; } }
-        cube band { at = (-5u, 30.9u, -4.125u); size = (10u, 1u, 1u); surface = skin.band; collision { mode = exclude; } }
+        cube band { at = (-5u, 30.9u, -5.5u); size = (10u, 1u, 1u); surface = skin.band; collision { mode = exclude; } }
         cube headset { at = (4u, 26u, -1.5u); size = (2u, 3u, 3u); surface = skin.headset; collision { mode = exclude; } }
         cube mic { at = (4.75u, 25.25u, -4u); size = (1u, 1u, 4u); surface = skin.mic; collision { mode = exclude; } }
       }
@@ -95,6 +86,62 @@ model responder {
     }
   }
 
+  surface Portrait : portrait.Features {
+    material = double;
+    texture atlas {
+      density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
+      palette {
+        skin = ramp(#864631, warm); accent = #eed8b0; blush = ramp(#8e3123, warm);
+        x = #2e1f31; y = #864631;
+        b = #2e1f31; t = #864631; h = #864631; d = #711f14;
+        a = #ffffff; u = #fff5de; e = #704896;
+        v = #864631; j = #361724;
+        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
+        i = #704896; c = #e2a9ee; m = #361724; l = #711f14;
+      }
+      stamp dressing {
+        size = (4px, 4px);
+        dot spot0 { at = (1px, 0px); fill = accent; }
+        dot spot1 { at = (2px, 0px); fill = accent; }
+        dot spot2 { at = (0px, 1px); fill = accent; }
+        dot spot3 { at = (1px, 1px); fill = accent; }
+        dot spot4 { at = (2px, 1px); fill = accent; }
+        dot spot5 { at = (3px, 1px); fill = accent; }
+        dot spot6 { at = (1px, 2px); fill = accent; }
+        dot spot7 { at = (2px, 2px); fill = accent; }
+      }
+      chart features : finish.skin_finish { fill = skin; }
+      chart nose : portrait.relief { fill = skin; }
+      chart cheek : portrait.relief { fill = blush; }
+      chart other_cheek : portrait.relief { fill = blush; face north { stamp dressing { at = (0px, 0px); protect = true; } } }
+      chart chin : portrait.relief { fill = skin; }
+    }
+  }
+  surface Skin : human.Complexion {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = skin; background_alpha = 255;
+      palette {
+        skin = ramp(#864631, warm); hair = ramp(#49333c, warm); shade = ramp(#2e1f31, warm);
+      }
+      chart neck : portrait.relief { fill = skin; }
+      chart head : finish.skin_finish { fill = skin; }
+      chart jaw : portrait.relief { fill = skin; }
+      chart fringe : finish.skin_finish { fill = hair; }
+      chart ear : portrait.relief { fill = skin; }
+      chart hand : portrait.relief { fill = skin; }
+      chart thumb : portrait.relief { fill = skin; }
+      chart sideburn : portrait.strands { fill = hair; }
+      chart sweep : portrait.strands { fill = hair; }
+      chart crest : portrait.strands { fill = hair; }
+      chart crown : portrait.strands { fill = hair; }
+      chart fall : portrait.strands { fill = shade; }
+      chart temple : portrait.strands { fill = shade; }
+      chart lock : portrait.strands { fill = hair; }
+      chart tip : portrait.strands { fill = hair; }
+    }
+  }
+
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
   motions = [ambient = human.rest_lids,
@@ -108,6 +155,8 @@ model responder {
     lunge = step.lunge,
     hit_torso = impact.hit_torso
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = Lifeline; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = Lifeline; complexion = Skin; }
   use clothing : LifelineKit { frame = rig.BipedRig; skin = LifelineGear; }
+  use hair : portrait.Haircut { sweep = 0.625u; crest = 1u; part = -1.75u; crop = 4u; length = 6u; frame = rig.BipedRig; paint = Skin; }
+  use look : portrait.Face { frame = rig.BipedRig; paint = Portrait; }
 }

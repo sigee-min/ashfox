@@ -1,5 +1,6 @@
 ashfox 1
 model breacher {
+  import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
   import "std/core/material/finish" as finish;
@@ -14,7 +15,6 @@ model breacher {
     texture atlas {
       density = 2; background = ink; background_alpha = 255;
       palette {
-        k = #211e2b; w = #fff19a; i = #ad4430;
         coat = ramp(#d4692a, cool);
         trim = ramp(#f5bb4e, warm);
         cloth = ramp(#394454, cool);
@@ -98,19 +98,7 @@ model breacher {
               bone neck {
                 cube throat { at = (-1.5u, 23u, -1.5u); size = (3u, 2u, 3u); surface = skin.throat; }
                 bone head {
-                  cube skull { at = (-4u, 24.4u, -4u); size = (8u, 5u, 7u); surface = skin.skull;
-                    patch face {
-                      face = north; at = (2px, 4px); initial = neutral;
-                      variant neutral { rows = ["kk........kk", "kwk......kwk", "kkk......kik", ".kk......kk."]; }
-                      variant lowered { rows = ["............", "kkk......kkk", "kwk......kwk", ".kk......kk."]; }
-                      variant half { rows = ["............", "............", "kkk......kkk", ".ik......ki."]; }
-                      variant slit { rows = ["............", "............", ".kk......kk.", "..k......k.."]; }
-                      variant blink { rows = ["............", "............", "k..........k", ".kk......kk."]; }
-                      variant happy { rows = ["............", ".k........k.", "k.k......k.k", "............"]; }
-                      variant angry { rows = ["kk........kk", "..k......k..", "kwk......kwk", ".kk......kk."]; }
-                      variant hurt { rows = ["k.k......k.k", ".k........k.", "k.k......k.k", "............"]; }
-                    }
-                  }
+                  cube skull { at = (-4u, 24.4u, -4u); size = (8u, 5u, 7u); surface = skin.skull; }
                   cube rim { at = (-4.9271u, 29.4u, -4.18u); size = (9u, 1u, 8u); surface = skin.rim; }
                   cube guard { at = (3.9271u, 27.3u, -1u); size = (1u, 2u, 5u); surface = skin.guard; }
                   cube helmet { at = (-4u, 30.4u, -3.8u); size = (8u, 2u, 7u); surface = skin.helmet; }
@@ -181,6 +169,48 @@ model breacher {
     }
   }
 
+  surface Portrait : portrait.Features {
+    material = double;
+    texture atlas {
+      density = 4; background = skin; background_alpha = 255;
+      palette {
+        skin = ramp(#829486, warm); accent = #763642; blush = ramp(#8a7f78, warm);
+        x = #272633; y = #272633;
+        b = #272633; t = #272633; h = #272633; d = #6d6d69;
+        a = #241a29; u = #241a29; e = #241a29;
+        v = #241a29; j = #829486;
+        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
+        i = #ef2e27; c = #ff9923; m = #361724; l = #6d6d69;
+      }
+      stamp tear {
+        size = (4px, 4px);
+        dot spot0 { at = (1px, 0px); fill = accent; }
+        dot spot1 { at = (2px, 0px); fill = accent; }
+        dot spot2 { at = (1px, 1px); fill = accent; }
+        dot spot3 { at = (2px, 1px); fill = accent; }
+        dot spot4 { at = (3px, 1px); fill = accent; }
+        dot spot5 { at = (0px, 2px); fill = accent; }
+        dot spot6 { at = (1px, 2px); fill = accent; }
+        dot spot7 { at = (0px, 3px); fill = accent; }
+      }
+      chart features : finish.skin_finish { fill = skin; }
+      chart nose : portrait.relief { fill = skin; }
+      chart cheek : portrait.relief { fill = blush; }
+      chart other_cheek : portrait.relief { fill = blush; face north { stamp tear { at = (0px, 0px); protect = true; } } }
+      chart chin : portrait.relief { fill = skin; }
+    }
+  }
+  surface Fire : portrait.Ember {
+    material = double;
+    texture atlas {
+      render_mode = emissive; density = 4; background = skin; background_alpha = 255;
+      palette {
+        skin = ramp(#211323, warm); k = #211323; s = #566663; d = #454549; p = #281527; i = #ef2e27; c = #ff9923;
+      }
+      chart light { layout = box; fill = skin; }
+    }
+  }
+
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
   motions = [ambient = human.rest_lids,
@@ -195,4 +225,7 @@ model breacher {
     stagger = life.biped_hit_heavy
   ];
   use body : BreacherForm { skeleton = rig.BipedRig; skin = BreacherFinish; }
+  use glow_l : portrait.IrisLight { base = 24.65u; front = -4.1875u; eye = -2.25u; frame = rig.BipedRig; paint = Fire; }
+  use glow_r : portrait.IrisLight { base = 24.65u; front = -4.1875u; eye = 1.25u; frame = rig.BipedRig; paint = Fire; }
+  use look : portrait.Face { base = 24.65u; front = -4.1875u; offset = 0u; frame = rig.BipedRig; paint = Portrait; }
 }

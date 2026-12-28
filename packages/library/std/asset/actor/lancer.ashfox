@@ -1,5 +1,6 @@
 ashfox 1
 model lancer {
+  import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
   import "std/model/anatomy/expedition" as kit;
@@ -32,6 +33,51 @@ model lancer {
     }
   }
 
+  surface Portrait : portrait.Features {
+    material = double;
+    texture atlas {
+      density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
+      palette {
+        skin = ramp(#744337, warm); blush = ramp(#894f40, warm);
+        x = #744337; y = #744337;
+        b = #181724; t = #181724; h = #744337; d = #522936;
+        a = #ffffff; u = #fff5de; e = #8c481f;
+        v = #744337; j = #744337;
+        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
+        i = #8c481f; c = #f4a144; m = #361724; l = #522936;
+      }
+      chart features : finish.skin_finish { fill = skin; }
+      chart nose : portrait.relief { fill = skin; }
+      chart cheek : portrait.relief { fill = blush; }
+      chart other_cheek : portrait.relief { fill = blush; }
+      chart chin : portrait.relief { fill = skin; }
+    }
+  }
+  surface Skin : human.Complexion {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = skin; background_alpha = 255;
+      palette {
+        skin = ramp(#744337, warm); hair = ramp(#241b2c, warm); shade = ramp(#181724, warm);
+      }
+      chart neck : portrait.relief { fill = skin; }
+      chart head : finish.skin_finish { fill = skin; }
+      chart jaw : portrait.relief { fill = skin; }
+      chart fringe : finish.skin_finish { fill = hair; }
+      chart ear : portrait.relief { fill = skin; }
+      chart hand : portrait.relief { fill = skin; }
+      chart thumb : portrait.relief { fill = skin; }
+      chart sideburn : portrait.strands { fill = hair; }
+      chart sweep : portrait.strands { fill = hair; }
+      chart crest : portrait.strands { fill = hair; }
+      chart crown : portrait.strands { fill = hair; }
+      chart fall : portrait.strands { fill = shade; }
+      chart temple : portrait.strands { fill = shade; }
+      chart lock : portrait.strands { fill = hair; }
+      chart tip : portrait.strands { fill = hair; }
+    }
+  }
+
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
   motions = [ambient = human.rest_lids,
@@ -40,6 +86,8 @@ model lancer {
     twohand_slash = twohand_melee.twohand_slash,
     spear_brace = twohand_melee.spear_brace
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; complexion = Skin; }
   use item : Equipment { frame = rig.BipedRig; skin = Gear; }
+  use hair : portrait.Haircut { sweep = -3.625u; crest = 1u; part = -0.5u; crop = 2u; length = 2u; drop = 1u; frame = rig.BipedRig; paint = Skin; }
+  use look : portrait.Face { frame = rig.BipedRig; paint = Portrait; }
 }

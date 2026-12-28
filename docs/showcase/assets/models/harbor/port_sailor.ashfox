@@ -2,6 +2,7 @@ ashfox 1
 model port_sailor {
   import "std/core/material/finish" as finish;
   import "std/model/motion/humanoid/locomotion" as move;
+  import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as biped;
   import "std/model/anatomy/human_body" as body_kit;
 
@@ -29,11 +30,10 @@ model port_sailor {
       atlas = (128px, 128px);
       background = cap;
       background_alpha = 255;
-      palette { k = #191923; w = #fff3d5; i = #744331;
+      palette {
         navy = ramp(#1f3c5c, cool);
         navy_dark = ramp(#182e47, cool);
         gold = ramp(#e0ad48, metal);
-        peach = ramp(#d7a98c, warm);
         bark = ramp(#3b2a1e, warm);
         cap = ramp(#2a2e38, cool);
         slate_mid = ramp(#39404f, cool);
@@ -44,15 +44,8 @@ model port_sailor {
       chart chest : finish.shaded_cloth { fill = navy; }
       chart chest_detail : finish.shaded_cloth { fill = navy_dark; }
       chart shoulder : finish.shaded_cloth { fill = navy; }
-      chart neck : finish.skin_finish { fill = peach; }
-      chart head : finish.skin_finish { fill = peach; }
-      chart jaw : finish.skin_finish { fill = peach; }
-      chart brow : finish.shaded_cloth { fill = bark; }
-      chart ear : finish.skin_finish { fill = peach; }
       chart upper_arm : finish.shaded_cloth { fill = navy; }
       chart forearm : finish.shaded_cloth { fill = navy_dark; }
-      chart hand : finish.skin_finish { fill = peach; }
-      chart thumb : finish.skin_finish { fill = peach; }
       chart thigh : finish.shaded_cloth { fill = slate_mid; }
       chart shin : finish.shaded_cloth { fill = cap; }
       chart boot_cuff : finish.shaded_leather { fill = bark; }
@@ -91,6 +84,52 @@ model port_sailor {
         cube band { at = (-5u, 0u, -5u); size = (10u, 1u, 10u); surface = hat.band; }
         cube visor { at = (-4u, -0.3u, -7u); size = (8u, 1u, 3u); surface = hat.visor; }
       }
+    }
+  }
+
+  surface Portrait : portrait.Features {
+    material = double;
+    texture atlas {
+      density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
+      palette {
+        stubble = ramp(#995044, warm);
+        skin = ramp(#d7a98c, warm); blush = ramp(#d07c67, warm);
+        x = #382831; y = #382831;
+        b = #382831; t = #382831; h = #d7a98c; d = #995044;
+        a = #ffffff; u = #fff5de; e = #387ca0;
+        v = #d7a98c; j = #361724;
+        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
+        i = #387ca0; c = #84e1e9; m = #361724; l = #995044;
+      }
+      chart features : finish.skin_finish { fill = skin; }
+      chart nose : portrait.relief { fill = skin; }
+      chart cheek : portrait.relief { fill = blush; }
+      chart other_cheek : portrait.relief { fill = blush; }
+      chart chin : portrait.relief { fill = stubble; }
+    }
+  }
+  surface Skin : body_kit.Complexion {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = skin; background_alpha = 255;
+      palette {
+        skin = ramp(#d7a98c, warm); hair = ramp(#543c34, warm); shade = ramp(#382831, warm);
+      }
+      chart neck : portrait.relief { fill = skin; }
+      chart head : finish.skin_finish { fill = skin; }
+      chart jaw : portrait.relief { fill = skin; }
+      chart fringe : finish.skin_finish { fill = hair; }
+      chart ear : portrait.relief { fill = skin; }
+      chart hand : portrait.relief { fill = skin; }
+      chart thumb : portrait.relief { fill = skin; }
+      chart sideburn : portrait.strands { fill = hair; }
+      chart sweep : portrait.strands { fill = hair; }
+      chart crest : portrait.strands { fill = hair; }
+      chart crown : portrait.strands { fill = hair; }
+      chart fall : portrait.strands { fill = shade; }
+      chart temple : portrait.strands { fill = shade; }
+      chart lock : portrait.strands { fill = hair; }
+      chart tip : portrait.strands { fill = hair; }
     }
   }
 
@@ -177,13 +216,12 @@ model port_sailor {
       at 0.8s pose stow ease_in_out;
       at 1.2s pose ready smooth;
     }
-    expression face {
-      at 0s = neutral;
-    }
   }
 
   motions = [ambient = body_kit.rest_lids, idle = idle, walk = walk, sit = move.biped_sit, work = work];
-  use body : body_kit.HumanBody { skeleton = biped.BipedRig; skin = SailorSkin; }
+  use body : body_kit.HumanBody { skeleton = biped.BipedRig; skin = SailorSkin; complexion = Skin; }
   use cap : SailorCap { hat = SailorCapPaint; }
   connect body.head_wear -> cap.mount;
+  use hair : portrait.Haircut { sweep = 0.625u; crest_base = 31.5u; part = -3.25u; crop = 3u; length = 3u; drop = 1u; frame = biped.BipedRig; paint = Skin; }
+  use look : portrait.Face { frame = biped.BipedRig; paint = Portrait; }
 }
