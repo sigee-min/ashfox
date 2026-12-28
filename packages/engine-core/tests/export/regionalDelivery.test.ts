@@ -92,7 +92,13 @@ const checkLid = async (
   placed: spec.RegionalPlacement,
 ) => {
   const spatial = new RegionalSpatial(source, 'w');
-  await spatial.load(tile.x, tile.z);
+  const neighbour = tile.x < 0 ? tile.x + 1 : tile.x - 1;
+  const loadPair = (world: RegionalSpatial) =>
+    Promise.all([world.load(tile.x, tile.z), world.load(neighbour, tile.z)]);
+  const warm = new RegionalSpatial(source, 'w');
+  await loadPair(warm);
+  await loadPair(spatial);
+  warm.dispose();
   const design = source.index.header.archetypes[placed.archetype]!;
   assert.equal(design.leaves?.[0]?.id, 'lid');
   const pose = {
@@ -108,13 +114,15 @@ const checkLid = async (
     probe: { kind: 'point' },
     path: { kind: 'cast', direction: [0, -1, 0], travel: 1.25 },
     layers: ['model'],
-    limit: 1,
+    limit: 4,
   } as const;
   const hit = spatial.query(sight).hits[0]!;
   assert.equal(hit.frame, 'lid');
   assert.ok(Math.abs(hit.fraction * 1.25 - (1.5 - 13 / 16)) < 1e-6);
   assert.equal(spatial.poseLeaf(pose), 1);
   assert.equal(spatial.query(sight).status, 'miss');
+  spatial.evict(neighbour, tile.z);
+  assert.equal(spatial.leafRevision(placed.id), 1);
   spatial.evict(tile.x, tile.z);
   assert.equal(spatial.poseLeaf({ ...pose, expectedRevision: 1 }), undefined);
   await spatial.load(tile.x, tile.z);

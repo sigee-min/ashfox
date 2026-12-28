@@ -129,7 +129,6 @@ export class RegionalSpatial extends SpatialWorld {
   private readonly structures = new Map<
     string,
     {
-      state: PlacementLeaves;
       archetype: number;
       root: SpatialInstance['root'];
       cells: Map<string, readonly [number, number]>;
@@ -160,7 +159,8 @@ export class RegionalSpatial extends SpatialWorld {
     );
   }
 
-  private async owners(x: number, z: number, signal: AbortSignal, source: RegionalSource) {
+  private async owners(x: number, z: number, signal: AbortSignal) {
+    const source = this.source;
     const { header, tiles } = source.index;
     const { bounds, archetypes } = header;
     const placements = new Map<string, readonly RegionalPlacement[]>();
@@ -195,13 +195,8 @@ export class RegionalSpatial extends SpatialWorld {
     return { placements, bodies };
   }
 
-  private async leaf(
-    x: number,
-    z: number,
-    signal: AbortSignal,
-    source: RegionalSource,
-    states: typeof this.saved,
-  ) {
+  private async leaf(x: number, z: number, signal: AbortSignal) {
+    const source = this.source;
     const revision = this.revision;
 
     const { header, tiles } = source.index;
@@ -219,7 +214,7 @@ export class RegionalSpatial extends SpatialWorld {
           return readSpatial(bytes);
         },
       ),
-      this.owners(x, z, signal, source),
+      this.owners(x, z, signal),
     ]);
     signal.throwIfAborted();
     if (revision !== this.revision) throw new Error('Stale spatial load');
@@ -232,7 +227,7 @@ export class RegionalSpatial extends SpatialWorld {
       (index) => bodies.get(index),
     );
     if (!data) throw new Error('Incomplete spatial leaf');
-    return this.prepareLeaf(x, z, source, states, data);
+    return data;
   }
   private collisionIndex(x: number, z: number, data: readonly SpatialInstance[]) {
     // Instances are local to this leaf. Preserve each immutable subtree so a
@@ -259,14 +254,10 @@ export class RegionalSpatial extends SpatialWorld {
     refresh(true);
     return { leaf, refresh };
   }
-  private prepareLeaf(
-    x: number,
-    z: number,
-    source: RegionalSource,
-    states: typeof this.saved,
-    data: readonly SpatialInstance[],
-  ) {
-    const { header } = source.index;
+  // Resolve shared poses and publish the collision index in one synchronous turn.
+  // Neighbouring cells can finish reading the same placement concurrently.
+  private publishCell(x: number, z: number, data: readonly SpatialInstance[]) {
+    const { header } = this.source.index;
     const key = regionalTileKey(0, x, z);
     const items: {
       id: string;
@@ -278,41 +269,32 @@ export class RegionalSpatial extends SpatialWorld {
       if (item.archetype === undefined) continue;
       const design = header.archetypes[item.archetype]!;
       if (!design.leaves?.length) continue;
-      const old = this.saved.get(item.id);
-      // Replacing a neighbouring tile must not advance an unchanged peer's
-      // pose revision when advance() releases its last old collision leaf.
-      let saved = states.get(item.id) ?? (old && source !== this.source ? { ...old } : old);
-      if (saved?.state.design !== design) {
+      let saved = this.saved.get(item.id);
+      if (!saved) {
         const state = new PlacementLeaves(design, item.body, this.blockMeters);
-        for (const leaf of design.leaves) {
-          const value = old?.state.poses.get(leaf.id)?.value ?? leaf.rest;
-          state.move(leaf, value, item.root);
-        }
-        saved = { state, revision: (old?.revision ?? -1) + 1 };
+        for (const leaf of design.leaves) state.move(leaf, leaf.rest, item.root);
+        saved = { state, revision: 0 };
       }
-      states.set(item.id, saved);
       Object.assign(item, { poses: saved.state.world });
       items.push({ id: item.id, root: item.root, archetype: item.archetype, saved });
     }
     const { leaf, refresh } = this.collisionIndex(x, z, data);
-    return () => {
-      this.release(key);
-      this.installed.set(key, refresh);
-      this.cells.set(
-        key,
-        items.map((item) => item.id),
-      );
-      for (const { id, root, archetype, saved } of items) {
-        this.saved.set(id, saved);
-        let held = this.structures.get(id);
-        if (!held || held.state !== saved.state) {
-          held = { state: saved.state, archetype, root, cells: held?.cells ?? new Map() };
-          this.structures.set(id, held);
-        }
-        held.cells.set(key, [x, z]);
+    this.release(key);
+    this.installed.set(key, refresh);
+    this.cells.set(
+      key,
+      items.map((item) => item.id),
+    );
+    for (const { id, root, archetype, saved } of items) {
+      this.saved.set(id, saved);
+      let held = this.structures.get(id);
+      if (!held) {
+        held = { archetype, root, cells: new Map() };
+        this.structures.set(id, held);
       }
-      this.installLeaf(leaf);
-    };
+      held.cells.set(key, [x, z]);
+    }
+    this.installLeaf(leaf);
   }
 
   async load(x: number, z: number, signal?: AbortSignal) {
@@ -325,10 +307,10 @@ export class RegionalSpatial extends SpatialWorld {
     const cancel = () => controller.abort();
     signal?.addEventListener('abort', cancel, { once: true });
     try {
-      const install = await this.leaf(x, z, controller.signal, this.source, new Map());
+      const data = await this.leaf(x, z, controller.signal);
       controller.signal.throwIfAborted();
       this.writable();
-      install();
+      this.publishCell(x, z, data);
       this.pins.get(key)?.abort();
       this.pins.set(key, controller);
     } finally {
@@ -360,9 +342,9 @@ export class RegionalSpatial extends SpatialWorld {
     const spec = saved.state.design.leaves!.find((l) => l.id === leaf);
     if (!spec) return;
     this.writable();
-    held.state.move(spec, value, held.root);
+    saved.state.move(spec, value, held.root);
     this.refitDoors(placement, held.cells.values());
-    this.onPose?.(held.archetype, placement, held.state);
+    this.onPose?.(held.archetype, placement, saved.state);
     return ++saved.revision;
   }
   private release(key: string) {
