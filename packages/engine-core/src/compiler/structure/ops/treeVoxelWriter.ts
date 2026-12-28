@@ -9,6 +9,7 @@ import {
   evalClusterOccupancy,
   growCrownSkeletonAndNodes,
   recordAuthoredLimb,
+  walkBark,
   type Vec3Tuple,
 } from './crownGrowth';
 
@@ -234,6 +235,7 @@ export const rasterizeLimbIntoVoxels = (
     axisCache.set(axis, idx);
     return idx;
   };
+  let last: Vec3Tuple | undefined;
   for (let i = 0; i + 1 < samples.length; i += 1) {
     const a = samples[i]!;
     const b = samples[i + 1]!;
@@ -246,11 +248,16 @@ export const rasterizeLimbIntoVoxels = (
     for (let s = 0; s <= steps; s += 1) {
       if (isSpireTip && s === steps) continue;
       const f = s / steps;
-      stampLimbSphere(
-        state,
+      const point: Vec3Tuple = [
         Math.round(a.pos[0] + (b.pos[0] - a.pos[0]) * f + hw - 0.5),
         Math.round(a.pos[1] + (b.pos[1] - a.pos[1]) * f + groundY),
         Math.round(a.pos[2] + (b.pos[2] - a.pos[2]) * f + hd - 0.5),
+      ];
+      if (last && isBark) walkBark(state, last, point, stateIdx);
+      last = point;
+      stampLimbSphere(
+        state,
+        ...point,
         Math.max(0, a.radius + (b.radius - a.radius) * f - 0.08),
         stateIdx,
       );

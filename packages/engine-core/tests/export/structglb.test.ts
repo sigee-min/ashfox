@@ -1,4 +1,4 @@
-import { readCell } from '../../src/compiler/structure/bricks';
+import { cellIndices, readCell } from '../../src/compiler/structure/bricks';
 import { StructureInputError } from '../../src/project/structure/contract';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -245,8 +245,7 @@ registerTest(
       return decoded;
     };
     const inspectGlb = (glb: Uint8Array) => {
-      const { doc, bin, binBytes } = parseGlb(glb);
-      const bvCache: BufferViewCache = new Map();
+      const { doc, binBytes } = parseGlb(glb);
       const materials = new Map<
         string,
         {
@@ -344,36 +343,41 @@ structure mini_oak {
       assert.equal(compiled.ok, true, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
       const prod = compiled.products[0]!;
       assert.equal(prod.kind, 'structure');
+      for (const { grid: g } of [prod.structure, ...Object.values(prod.variants ?? {})]) {
+        if (g.auditProfile !== 'tree') continue;
+        const [w, , d] = g.size,
+          layer = w * d,
+          bark = new Set<number>();
+        for (const i of cellIndices(g.voxels))
+          if (g.states[readCell(g.voxels, i)]!.descriptor.bark) bark.add(i);
+        assert.ok(bark.size, entryName);
+        const seen = new Set([bark.values().next().value!]);
+        for (const i of seen)
+          for (const step of [1, -1, w, -w, layer, -layer]) {
+            const j = i + step,
+              span = Math.abs(step) === 1 ? w : layer;
+            if (!bark.has(j)) continue;
+            if (Math.abs(step) === layer || Math.floor(i / span) === Math.floor(j / span))
+              seen.add(j);
+          }
+        assert.equal(seen.size, bark.size, entryName);
+      }
       return buildStructureGlbBytes(prod.structure, { includeLods: true });
     };
 
-    const combined: Partial<AshfoxSettings['blocks']> = {
-      maxColors: 2,
-    };
+    for (const [id, source] of stdLib)
+      if (/^structure /m.test(source) && source.includes('tags = [tree'))
+        compileFixture(id.split('/').pop()!, source, true);
+    const combined = { maxColors: 2 };
     const hallDef = compileFixture('ground_hall', groundStructSrc, true);
     const hallDefCold = compileFixture('ground_hall', groundStructSrc, false);
     assert.equal(Buffer.compare(hallDef, hallDefCold), 0, 'default ground warm vs cold');
     const hallDefMats = inspectGlb(hallDef);
-    const hallAtlasDef = hallDefMats.get('ground_hall_atlas_opaque')!;
-    assert.ok(
-      hallAtlasDef,
-      `expected ground_hall_atlas_opaque, got: ${[...hallDefMats.keys()].join(', ')}`,
-    );
-
     const hallOvr = compileFixture('ground_hall', groundStructSrc, true, undefined, combined);
     const hallOvrCold = compileFixture('ground_hall', groundStructSrc, false, undefined, combined);
     const hallOvrWs = compileFixture('ground_hall', groundStructSrc, true, combined);
     assert.equal(Buffer.compare(hallOvr, hallOvrCold), 0, 'override ground warm vs cold');
     assert.equal(Buffer.compare(hallOvr, hallOvrWs), 0, 'workspace vs override equivalence');
-    const hallOvrMats = inspectGlb(hallOvr);
-    const hallAtlasOvr = hallOvrMats.get('ground_hall_atlas_opaque')!;
-    assert.deepEqual(hallAtlasOvr.normal!.rgba, hallAtlasDef.normal!.rgba);
-    assert.equal(
-      isFlatNormal(hallAtlasDef.normal!.rgba),
-      false,
-      'default normals must not be flat',
-    );
-
     const treeDef = compileFixture('mini_oak', treeSrc, true);
     const treeOvr = compileFixture('mini_oak', treeSrc, true, undefined, combined);
     const treeDefMats = inspectGlb(treeDef);
@@ -382,17 +386,9 @@ structure mini_oak {
     {
       const { doc, bin } = parseGlb(treeDef);
       const lNode = doc.nodes.find((n) => n.name?.endsWith('_leaves'))!;
-      const lPos = applyNodeTransform(
-        readAccessor(
-          doc,
-          bin,
-          doc.meshes[lNode.mesh!]!.primitives[0]!.attributes.POSITION!,
-          new Map(),
-        ),
-        lNode,
-      );
       const prim = doc.meshes[lNode.mesh!]!.primitives[0]!;
       const attrs = prim.attributes;
+      const lPos = applyNodeTransform(readAccessor(doc, bin, attrs.POSITION!, new Map()), lNode);
       const indices = readAccessor(doc, bin, prim.indices!, new Map());
       const uv = readAccessor(doc, bin, attrs.TEXCOORD_0!, new Map());
       const turns = new Set<string>();
@@ -443,16 +439,19 @@ structure mini_oak {
       const gaps = open / (128 * 128);
       assert.ok(gaps >= 0.04 && gaps <= 0.1, String(gaps));
     }
-    const barkDef = treeDefMats.get('mini_oak_atlas_opaque')!;
-    const barkOvr = treeOvrMats.get('mini_oak_atlas_opaque')!;
-    assert.ok(
-      barkDef && barkOvr,
-      `expected bark atlas, got: ${[...treeDefMats.keys()].join(', ')}`,
-    );
-    assert.deepEqual(barkOvr.normal!.rgba, barkDef.normal!.rgba);
-    assert.equal(isFlatNormal(barkDef.normal!.rgba), false, 'default tree bark normals not flat');
+    for (const [key, base, override] of [
+      ['mini_oak_atlas_opaque', treeDefMats, treeOvrMats],
+      ['ground_hall_atlas_opaque', hallDefMats, inspectGlb(hallOvr)],
+    ] as const) {
+      const a = base.get(key)!,
+        b = override.get(key)!;
+      assert.equal(isFlatNormal(a.normal!.rgba), false, key);
+      assert.deepEqual(b.normal!.rgba, a.normal!.rgba, key);
+      if (base === hallDefMats)
+        assert.ok(uniqueRgbCount(b.base.rgba) < uniqueRgbCount(a.base.rgba));
+    }
 
-    // Canopy hollow (0 vs 95 + determinism repeat) .
+    // Canopy hollow (0 vs 95 + determinism repeat).
     const canopySrc = (h: number) =>
       `ashfox 1\nstructure c { size = (17b, 17b, 17b); seed = 7; palette { l = oak_leaves; } canopy { at = (8b, 8b, 8b); radii = (5, 5, 5); block = l; density = 82; hollow = ${h}; droop = 0; } }`;
     const runCanopy = (h: number) =>
@@ -477,7 +476,6 @@ structure mini_oak {
       else assert.equal(f95, f0, `hollow outer voxel ${i}`);
     }
     assert.ok(core95 < core0, `hollow=95 must open interior (${core95} vs ${core0})`);
-    assert.ok(uniqueRgbCount(hallAtlasOvr.base.rgba) < uniqueRgbCount(hallAtlasDef.base.rgba));
     // Same-process alternation in both orders.
     const hallDefAgain = compileFixture('ground_hall', groundStructSrc, true);
     assert.equal(Buffer.compare(hallDefAgain, hallDef), 0, 'default stable after overrides');

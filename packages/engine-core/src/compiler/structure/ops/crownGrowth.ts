@@ -168,6 +168,22 @@ const tryStepAxis = (
   return null;
 };
 
+/** Connect consecutive rounded limb samples through faces without crossing reserved air. */
+export const walkBark = (
+  state: EvalState,
+  cur: Vec3Tuple,
+  target: Vec3Tuple,
+  stateIdx: number,
+): TwigWalkResult => {
+  while (cur[0] !== target[0] || cur[1] !== target[1] || cur[2] !== target[2]) {
+    state.budget.visit(1);
+    const next = tryStepAxis(state, cur, target, stateIdx);
+    if (!next) return { pos: cur, reached: false };
+    cur = next;
+  }
+  return { pos: cur, reached: true };
+};
+
 const rasterizeTaperedTwig = (
   state: EvalState,
   from: Vec3Tuple,
@@ -193,11 +209,9 @@ const rasterizeTaperedTwig = (
       Math.round(from[1] + (to[1] - from[1]) * t),
       Math.round(from[2] + (to[2] - from[2]) * t),
     ];
-    while (cur[0] !== target[0] || cur[1] !== target[1] || cur[2] !== target[2]) {
-      const next = tryStepAxis(state, cur, target, stateIdx);
-      if (!next) return { pos: cur, reached: false };
-      cur = next;
-    }
+    const next = walkBark(state, cur, target, stateIdx);
+    if (!next.reached) return next;
+    cur = next.pos;
   }
   return { pos: cur, reached: true };
 };
