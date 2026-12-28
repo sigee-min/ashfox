@@ -2,23 +2,35 @@ ashfox 1
 module short_blades {
   import "std/model/rig/biped" as biped;
 
+  pose open : biped.BipedRig {
+    spine.rotation = (-2.4deg, 0, 0);
+    chest.rotation = (-3.6deg, 0, 0);
+    head.rotation = (6deg, 0, 0);
+    right_arm.rotation = (4.54deg, 1.23deg, 30.4deg);
+    right_forearm.rotation = (63.6deg, -44.67deg, -37.19deg);
+    weapon.rotation = (-29.13deg, -23.8deg, 48.17deg);
+    left_arm.rotation = (3.93deg, -1.08deg, -30.65deg);
+    left_forearm.rotation = (60.48deg, 40.83deg, 39.46deg);
+    left_hand.rotation = (40.63deg, -41.64deg, -34.53deg);
+  }
+  pose low : biped.BipedRig {
+    spine.rotation = (-8deg, -10.8deg, 0);
+    chest.rotation = (-12deg, -16.2deg, 0);
+    head.rotation = (20deg, 27deg, 0);
+    right_arm.rotation = (-25.28deg, -16.31deg, 65.17deg);
+    right_forearm.rotation = (31.64deg, -34.63deg, -96.46deg);
+    weapon.rotation = (-39.42deg, -39.63deg, 17.71deg);
+    left_arm.rotation = (16.42deg, -4.43deg, -30deg);
+    left_forearm.rotation = (64.49deg, 47.6deg, 35.39deg);
+    left_hand.rotation = (5.37deg, -23.76deg, -29.12deg);
+  }
+
   export motion alternating_flurry : biped.BipedRig {
     purpose = action;
     duration = 1.133333s;
     fps = 30;
     loop = once;
     rest_relative = true;
-    pose open {
-      spine.rotation = (-2.4deg, 0, 0);
-      chest.rotation = (-3.6deg, 0, 0);
-      head.rotation = (6deg, 0, 0);
-      right_arm.rotation = (4.54deg, 1.23deg, 30.4deg);
-      right_forearm.rotation = (63.6deg, -44.67deg, -37.19deg);
-      weapon.rotation = (-29.13deg, -23.8deg, 48.17deg);
-      left_arm.rotation = (3.93deg, -1.08deg, -30.65deg);
-      left_forearm.rotation = (60.48deg, 40.83deg, 39.46deg);
-      left_hand.rotation = (40.63deg, -41.64deg, -34.53deg);
-    }
     pose wind {
       spine.rotation = (1.2deg, -14deg, 0);
       chest.rotation = (1.8deg, -21deg, 0);
@@ -114,17 +126,6 @@ module short_blades {
     fps = 30;
     loop = once;
     rest_relative = true;
-    pose open {
-      spine.rotation = (-2.4deg, 0, 0);
-      chest.rotation = (-3.6deg, 0, 0);
-      head.rotation = (6deg, 0, 0);
-      right_arm.rotation = (4.54deg, 1.23deg, 30.4deg);
-      right_forearm.rotation = (63.6deg, -44.67deg, -37.19deg);
-      weapon.rotation = (-29.13deg, -23.8deg, 48.17deg);
-      left_arm.rotation = (3.93deg, -1.08deg, -30.65deg);
-      left_forearm.rotation = (60.48deg, 40.83deg, 39.46deg);
-      left_hand.rotation = (40.63deg, -41.64deg, -34.53deg);
-    }
     pose spread {
       spine.rotation = (2.8deg, 0, 0);
       chest.rotation = (4.2deg, 0, 0);
@@ -178,17 +179,6 @@ module short_blades {
     fps = 30;
     loop = loop;
     rest_relative = true;
-    pose low {
-      spine.rotation = (-8deg, -10.8deg, 0);
-      chest.rotation = (-12deg, -16.2deg, 0);
-      head.rotation = (20deg, 27deg, 0);
-      right_arm.rotation = (-25.28deg, -16.31deg, 65.17deg);
-      right_forearm.rotation = (31.64deg, -34.63deg, -96.46deg);
-      weapon.rotation = (-39.42deg, -39.63deg, 17.71deg);
-      left_arm.rotation = (16.42deg, -4.43deg, -30deg);
-      left_forearm.rotation = (64.49deg, 47.6deg, 35.39deg);
-      left_hand.rotation = (5.37deg, -23.76deg, -29.12deg);
-    }
     pose scan {
       spine.rotation = (-7.2deg, -7.6deg, 0);
       chest.rotation = (-10.8deg, -11.4deg, 0);
@@ -214,17 +204,6 @@ module short_blades {
     fps = 30;
     loop = once;
     rest_relative = true;
-    pose low {
-      spine.rotation = (-8deg, -10.8deg, 0);
-      chest.rotation = (-12deg, -16.2deg, 0);
-      head.rotation = (20deg, 27deg, 0);
-      right_arm.rotation = (-25.28deg, -16.31deg, 65.17deg);
-      right_forearm.rotation = (31.64deg, -34.63deg, -96.46deg);
-      weapon.rotation = (-39.42deg, -39.63deg, 17.71deg);
-      left_arm.rotation = (16.42deg, -4.43deg, -30deg);
-      left_forearm.rotation = (64.49deg, 47.6deg, 35.39deg);
-      left_hand.rotation = (5.37deg, -23.76deg, -29.12deg);
-    }
     pose reach {
       spine.rotation = (-3.2deg, -14.4deg, 0);
       chest.rotation = (-4.8deg, -21.6deg, 0);

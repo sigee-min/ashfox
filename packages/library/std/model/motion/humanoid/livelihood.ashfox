@@ -2,22 +2,33 @@ ashfox 1
 module livelihood {
   import "std/model/rig/biped" as biped;
 
+  pose ready : biped.BipedRig {
+    spine.rotation = (-1.6deg, 4.8deg, 0);
+    chest.rotation = (-2.4deg, 7.2deg, 0);
+    head.rotation = (4deg, -12deg, 0);
+    right_arm.rotation = (16.7deg, 0.45deg, 3.05deg);
+    right_forearm.rotation = (29.54deg, -30.98deg, -76.54deg);
+    left_arm.rotation = (41.3deg, 7.05deg, 18.55deg);
+    left_forearm.rotation = (21deg, 14.04deg, 51.64deg);
+    weapon.rotation = (-34.69deg, 0.72deg, 72.08deg);
+  }
+  pose low : biped.BipedRig {
+    spine.rotation = (-2deg, -4deg, 0);
+    chest.rotation = (-3deg, -6deg, 0);
+    head.rotation = (5deg, 10deg, 0);
+    right_arm.rotation = (6.51deg, -0.1deg, -1.72deg);
+    right_forearm.rotation = (26.65deg, -21.99deg, -87.95deg);
+    left_arm.rotation = (46.59deg, 0.87deg, 2.02deg);
+    left_forearm.rotation = (26.16deg, 26.08deg, 50.98deg);
+    weapon.rotation = (-38.23deg, -11.12deg, 80.95deg);
+  }
+
   export motion mining : biped.BipedRig {
     purpose = action;
     duration = 1s;
     fps = 30;
     loop = once;
     rest_relative = true;
-    pose ready {
-      spine.rotation = (-1.6deg, 4.8deg, 0);
-      chest.rotation = (-2.4deg, 7.2deg, 0);
-      head.rotation = (4deg, -12deg, 0);
-      right_arm.rotation = (16.7deg, 0.45deg, 3.05deg);
-      right_forearm.rotation = (29.54deg, -30.98deg, -76.54deg);
-      left_arm.rotation = (41.3deg, 7.05deg, 18.55deg);
-      left_forearm.rotation = (21deg, 14.04deg, 51.64deg);
-      weapon.rotation = (-34.69deg, 0.72deg, 72.08deg);
-    }
     pose coil {
       spine.rotation = (-2.4deg, -4.8deg, 0);
       chest.rotation = (-3.6deg, -7.2deg, 0);
@@ -90,16 +101,6 @@ module livelihood {
     fps = 30;
     loop = once;
     rest_relative = true;
-    pose ready {
-      spine.rotation = (-1.6deg, 4.8deg, 0);
-      chest.rotation = (-2.4deg, 7.2deg, 0);
-      head.rotation = (4deg, -12deg, 0);
-      right_arm.rotation = (16.7deg, 0.45deg, 3.05deg);
-      right_forearm.rotation = (29.54deg, -30.98deg, -76.54deg);
-      left_arm.rotation = (41.3deg, 7.05deg, 18.55deg);
-      left_forearm.rotation = (21deg, 14.04deg, 51.64deg);
-      weapon.rotation = (-34.69deg, 0.72deg, 72.08deg);
-    }
     pose coil {
       spine.rotation = (-2deg, -16deg, 0);
       chest.rotation = (-3deg, -24deg, 0);
@@ -172,16 +173,6 @@ module livelihood {
     fps = 30;
     loop = once;
     rest_relative = true;
-    pose low {
-      spine.rotation = (-2deg, -4deg, 0);
-      chest.rotation = (-3deg, -6deg, 0);
-      head.rotation = (5deg, 10deg, 0);
-      right_arm.rotation = (6.51deg, -0.1deg, -1.72deg);
-      right_forearm.rotation = (26.65deg, -21.99deg, -87.95deg);
-      left_arm.rotation = (46.59deg, 0.87deg, 2.02deg);
-      left_forearm.rotation = (26.16deg, 26.08deg, 50.98deg);
-      weapon.rotation = (-38.23deg, -11.12deg, 80.95deg);
-    }
     pose load {
       spine.rotation = (2.8deg, -11.2deg, 0);
       chest.rotation = (4.2deg, -16.8deg, 0);
@@ -243,16 +234,6 @@ module livelihood {
     fps = 30;
     loop = loop;
     rest_relative = true;
-    pose low {
-      spine.rotation = (-2deg, -4deg, 0);
-      chest.rotation = (-3deg, -6deg, 0);
-      head.rotation = (5deg, 10deg, 0);
-      right_arm.rotation = (6.51deg, -0.1deg, -1.72deg);
-      right_forearm.rotation = (26.65deg, -21.99deg, -87.95deg);
-      left_arm.rotation = (46.59deg, 0.87deg, 2.02deg);
-      left_forearm.rotation = (26.16deg, 26.08deg, 50.98deg);
-      weapon.rotation = (-38.23deg, -11.12deg, 80.95deg);
-    }
     pose set {
       spine.rotation = (3.2deg, -10deg, 0);
       chest.rotation = (4.8deg, -15deg, 0);

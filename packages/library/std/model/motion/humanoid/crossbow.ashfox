@@ -2,6 +2,18 @@ ashfox 1
 module crossbow {
   import "std/model/rig/biped" as biped;
 
+  pose aimed : biped.BipedRig {
+    spine.rotation = (-2deg, -8deg, 0deg);
+    chest.rotation = (-2deg, -12deg, 0deg);
+    neck.rotation = (2deg, 8deg, 0deg);
+    head.rotation = (4deg, 12deg, 0deg);
+    right_arm.rotation = (54.3deg, 13.4deg, -31.2deg);
+    right_forearm.rotation = (94deg, 10.3deg, -37.6deg);
+    right_hand.rotation = (-150.2deg, -25.2deg, -29.1deg);
+    left_arm.rotation = (70.3deg, -13deg, 0.1deg);
+    left_forearm.rotation = (22.3deg, -5.8deg, 31.1deg);
+    left_hand.rotation = (-28.9deg, -0.1deg, 1.2deg);
+  }
 
   export motion biped_crossbow_idle : biped.BipedRig {
     purpose = aim_rest;
@@ -43,18 +55,6 @@ module crossbow {
     fps = 24;
     loop = loop;
     rest_relative = true;
-    pose aim_a {
-      spine.rotation = (-2deg, -8deg, 0deg);
-      chest.rotation = (-2deg, -12deg, 0deg);
-      neck.rotation = (2deg, 8deg, 0deg);
-      head.rotation = (4deg, 12deg, 0deg);
-      right_arm.rotation = (54.3deg, 13.4deg, -31.2deg);
-      right_forearm.rotation = (94deg, 10.3deg, -37.6deg);
-      right_hand.rotation = (-150.2deg, -25.2deg, -29.1deg);
-      left_arm.rotation = (70.3deg, -13deg, 0.1deg);
-      left_forearm.rotation = (22.3deg, -5.8deg, 31.1deg);
-      left_hand.rotation = (-28.9deg, -0.1deg, 1.2deg);
-    }
     pose aim_b {
       spine.rotation = (-2deg, -8.5deg, 0deg);
       chest.rotation = (-2deg, -12.5deg, 0deg);
@@ -69,9 +69,9 @@ module crossbow {
     }
     layer upper : override {
       mask = [spine, chest, neck, head, right_arm, right_forearm, right_hand, left_arm, left_forearm, left_hand];
-      at 0s pose aim_a smooth;
+      at 0s pose aimed smooth;
       at 0.7s pose aim_b smooth;
-      at 1.4s pose aim_a smooth;
+      at 1.4s pose aimed smooth;
     }
     expression face {
       at 0s = angry;
@@ -83,18 +83,6 @@ module crossbow {
     fps = 60;
     loop = once;
     rest_relative = true;
-    pose ready {
-      spine.rotation = (-2deg, -8deg, 0deg);
-      chest.rotation = (-2deg, -12deg, 0deg);
-      neck.rotation = (2deg, 8deg, 0deg);
-      head.rotation = (4deg, 12deg, 0deg);
-      right_arm.rotation = (54.3deg, 13.4deg, -31.2deg);
-      right_forearm.rotation = (94deg, 10.3deg, -37.6deg);
-      right_hand.rotation = (-150.2deg, -25.2deg, -29.1deg);
-      left_arm.rotation = (70.3deg, -13deg, 0.1deg);
-      left_forearm.rotation = (22.3deg, -5.8deg, 31.1deg);
-      left_hand.rotation = (-28.9deg, -0.1deg, 1.2deg);
-    }
     pose kick {
       spine.rotation = (1deg, -8deg, 0deg);
       chest.rotation = (3deg, -12deg, 0deg);
@@ -109,9 +97,9 @@ module crossbow {
     }
     layer action : override {
       mask = [spine, chest, neck, head, right_arm, right_forearm, right_hand, left_arm, left_forearm, left_hand];
-      at 0s pose ready snap;
+      at 0s pose aimed snap;
       at 0.06s pose kick ease_out;
-      at 0.45s pose ready smooth;
+      at 0.45s pose aimed smooth;
     }
     recoil chest { at = 0.06s; impulse = (5deg, 0deg, 0deg); decay = 0.1s; }
     cue 0.06s sound "bow_release" at weapon_tip;

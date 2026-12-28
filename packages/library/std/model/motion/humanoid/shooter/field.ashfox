@@ -2,23 +2,24 @@ ashfox 1
 module field {
   import "std/model/rig/biped" as biped;
 
+  pose ready : biped.BipedRig {
+    spine.rotation = (0, 0, 0);
+    chest.rotation = (0, 0, 0);
+    head.rotation = (0, 0, 0);
+    right_arm.rotation = (-9.4959deg, -1.2569deg, 15.0468deg);
+    right_forearm.rotation = (63.4354deg, -40.9613deg, -56.1105deg);
+    right_hand.rotation = (-58.7866deg, -27.7117deg, 47.294deg);
+    left_arm.rotation = (-19.8976deg, 4.2016deg, -23.6239deg);
+    left_forearm.rotation = (65.1972deg, 40.3925deg, 54.0094deg);
+    left_hand.rotation = (-32.7643deg, 3.098deg, -43.4535deg);
+  }
+
   export motion self_care : biped.BipedRig {
     purpose = action;
     duration = 1.066667s;
     fps = 30;
     loop = once;
     rest_relative = true;
-    pose f0 {
-      spine.rotation = (0, 0, 0);
-      chest.rotation = (0, 0, 0);
-      head.rotation = (0, 0, 0);
-      right_arm.rotation = (-9.4959deg, -1.2569deg, 15.0468deg);
-      right_forearm.rotation = (63.4354deg, -40.9613deg, -56.1105deg);
-      right_hand.rotation = (-58.7866deg, -27.7117deg, 47.294deg);
-      left_arm.rotation = (-19.8976deg, 4.2016deg, -23.6239deg);
-      left_forearm.rotation = (65.1972deg, 40.3925deg, 54.0094deg);
-      left_hand.rotation = (-32.7643deg, 3.098deg, -43.4535deg);
-    }
     pose f6 {
       spine.rotation = (-2.7deg, 6.3deg, 0);
       chest.rotation = (-3.2311deg, 7.7102deg, -0.3652deg);
@@ -76,13 +77,13 @@ module field {
     }
     layer upper : override {
       mask = [spine, chest, head, right_arm, right_forearm, right_hand, left_arm, left_forearm, left_hand];
-      at 0s pose f0 linear;
+      at 0s pose ready linear;
       at 0.2s pose f6 linear;
       at 0.366667s pose f11 linear;
       at 0.533333s pose f16 linear;
       at 0.7s pose f21 linear;
       at 0.866667s pose f26 linear;
-      at 1.066667s pose f0 linear;
+      at 1.066667s pose ready linear;
     }
     cue 0.233333s sound "fabric_rustle" at weapon;
     cue 0s..0.466667s event "cancel" as cancel_window;
@@ -97,17 +98,6 @@ module field {
     fps = 30;
     loop = once;
     rest_relative = true;
-    pose f0 {
-      spine.rotation = (0, 0, 0);
-      chest.rotation = (0, 0, 0);
-      head.rotation = (0, 0, 0);
-      right_arm.rotation = (-9.4959deg, -1.2569deg, 15.0468deg);
-      right_forearm.rotation = (63.4354deg, -40.9613deg, -56.1105deg);
-      right_hand.rotation = (-58.7866deg, -27.7117deg, 47.294deg);
-      left_arm.rotation = (-19.8976deg, 4.2016deg, -23.6239deg);
-      left_forearm.rotation = (65.1972deg, 40.3925deg, 54.0094deg);
-      left_hand.rotation = (-32.7643deg, 3.098deg, -43.4535deg);
-    }
     pose f6 {
       spine.rotation = (-5.4deg, 3.6deg, 0);
       chest.rotation = (-6.5551deg, 4.4237deg, -0.4147deg);
@@ -154,14 +144,14 @@ module field {
     }
     layer upper : override {
       mask = [spine, chest, head, right_arm, right_forearm, right_hand, left_arm, left_forearm, left_hand];
-      at 0s pose f0 linear;
+      at 0s pose ready linear;
       at 0.2s pose f6 linear;
       at 0.333333s pose f10 linear;
       at 0.5s pose f15 linear;
       at 0.666667s pose f10 linear;
       at 0.8s pose f15 linear;
       at 1s pose f30 linear;
-      at 1.2s pose f0 linear;
+      at 1.2s pose ready linear;
     }
     cue 0.2s sound "fabric_rustle" at weapon;
     cue 0s..0.5s event "cancel" as cancel_window;

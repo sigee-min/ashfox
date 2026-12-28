@@ -2,6 +2,36 @@ ashfox 1
 module onehand_melee {
   import "std/model/rig/biped" as biped;
 
+  pose ready : biped.BipedRig {
+    spine.rotation = (0, 0, 0);
+    chest.rotation = (0, 0, 0);
+    head.rotation = (0, 0, 0);
+    right_arm.rotation = (24deg, -10deg, 10deg);
+    right_forearm.rotation = (46deg, 0, 0);
+    left_arm.rotation = (16deg, 8deg, -15deg);
+    left_forearm.rotation = (32deg, 0, 0);
+    weapon.rotation = (-28.7deg, 16.5deg, -19.9deg);
+  }
+  pose cross : biped.BipedRig {
+    spine.rotation = (-6.4deg, 13.2deg, 0);
+    chest.rotation = (-9.6deg, 19.8deg, 0);
+    head.rotation = (16deg, -33deg, 0);
+    right_arm.rotation = (58deg, 9deg, 6deg);
+    right_forearm.rotation = (18deg, 0, 0);
+    left_arm.rotation = (-18deg, 8deg, -15deg);
+    left_forearm.rotation = (35deg, 0, 0);
+    weapon.rotation = (-95.8deg, 25.1deg, 11.9deg);
+  }
+  pose high : biped.BipedRig {
+    spine.rotation = (4deg, -13.6deg, 0);
+    chest.rotation = (6deg, -20.4deg, 0);
+    head.rotation = (-10deg, 34deg, 0);
+    right_arm.rotation = (126deg, -12deg, 25deg);
+    right_forearm.rotation = (42deg, 0, 0);
+    left_arm.rotation = (44deg, 8deg, -15deg);
+    left_forearm.rotation = (52deg, 0, 0);
+    weapon.rotation = (-106.5deg, 14.6deg, 37.2deg);
+  }
 
   export motion onehand_idle : biped.BipedRig {
     purpose = aim_rest;
@@ -47,16 +77,6 @@ module onehand_melee {
     fps = 30;
     loop = once;
     rest_relative = true;
-    pose ready {
-      spine.rotation = (0, 0, 0);
-      chest.rotation = (0, 0, 0);
-      head.rotation = (0, 0, 0);
-      right_arm.rotation = (24deg, -10deg, 10deg);
-      right_forearm.rotation = (46deg, 0, 0);
-      left_arm.rotation = (16deg, 8deg, -15deg);
-      left_forearm.rotation = (32deg, 0, 0);
-      weapon.rotation = (-28.7deg, 16.5deg, -19.9deg);
-    }
     pose draw {
       spine.rotation = (2.4deg, -11deg, 0);
       chest.rotation = (3.6deg, -16deg, 0);
@@ -97,16 +117,6 @@ module onehand_melee {
       left_forearm.rotation = (35deg, 0, 0);
       weapon.rotation = (-93.2deg, 22.7deg, 7.1deg);
     }
-    pose cross {
-      spine.rotation = (-6.4deg, 13.2deg, 0);
-      chest.rotation = (-9.6deg, 19.8deg, 0);
-      head.rotation = (16deg, -33deg, 0);
-      right_arm.rotation = (58deg, 9deg, 6deg);
-      right_forearm.rotation = (18deg, 0, 0);
-      left_arm.rotation = (-18deg, 8deg, -15deg);
-      left_forearm.rotation = (35deg, 0, 0);
-      weapon.rotation = (-95.8deg, 25.1deg, 11.9deg);
-    }
     pose recover {
       spine.rotation = (-3.2deg, 3.2deg, 0);
       chest.rotation = (-4.8deg, 4.8deg, 0);
@@ -141,16 +151,6 @@ module onehand_melee {
     fps = 30;
     loop = once;
     rest_relative = true;
-    pose cross {
-      spine.rotation = (-6.4deg, 13.2deg, 0);
-      chest.rotation = (-9.6deg, 19.8deg, 0);
-      head.rotation = (16deg, -33deg, 0);
-      right_arm.rotation = (58deg, 9deg, 6deg);
-      right_forearm.rotation = (18deg, 0, 0);
-      left_arm.rotation = (-18deg, 8deg, -15deg);
-      left_forearm.rotation = (35deg, 0, 0);
-      weapon.rotation = (-95.8deg, 25.1deg, 11.9deg);
-    }
     pose coil {
       spine.rotation = (-4.8deg, 14deg, 0);
       chest.rotation = (-7.2deg, 21deg, 0);
@@ -191,26 +191,6 @@ module onehand_melee {
       left_forearm.rotation = (31deg, 0, 0);
       weapon.rotation = (-75.6deg, -2.6deg, 31.3deg);
     }
-    pose high {
-      spine.rotation = (4deg, -13.6deg, 0);
-      chest.rotation = (6deg, -20.4deg, 0);
-      head.rotation = (-10deg, 34deg, 0);
-      right_arm.rotation = (126deg, -12deg, 25deg);
-      right_forearm.rotation = (42deg, 0, 0);
-      left_arm.rotation = (44deg, 8deg, -15deg);
-      left_forearm.rotation = (52deg, 0, 0);
-      weapon.rotation = (-106.5deg, 14.6deg, 37.2deg);
-    }
-    pose ready {
-      spine.rotation = (0, 0, 0);
-      chest.rotation = (0, 0, 0);
-      head.rotation = (0, 0, 0);
-      right_arm.rotation = (24deg, -10deg, 10deg);
-      right_forearm.rotation = (46deg, 0, 0);
-      left_arm.rotation = (16deg, 8deg, -15deg);
-      left_forearm.rotation = (32deg, 0, 0);
-      weapon.rotation = (-28.7deg, 16.5deg, -19.9deg);
-    }
     layer action : override {
       at 0s pose cross linear;
       at 0.1s pose coil linear;
@@ -234,16 +214,6 @@ module onehand_melee {
     fps = 30;
     loop = once;
     rest_relative = true;
-    pose high {
-      spine.rotation = (4deg, -13.6deg, 0);
-      chest.rotation = (6deg, -20.4deg, 0);
-      head.rotation = (-10deg, 34deg, 0);
-      right_arm.rotation = (126deg, -12deg, 25deg);
-      right_forearm.rotation = (42deg, 0, 0);
-      left_arm.rotation = (44deg, 8deg, -15deg);
-      left_forearm.rotation = (52deg, 0, 0);
-      weapon.rotation = (-106.5deg, 14.6deg, 37.2deg);
-    }
     pose lift {
       spine.rotation = (6.8deg, -12deg, 0);
       chest.rotation = (10.2deg, -18deg, 0);
@@ -294,16 +264,6 @@ module onehand_melee {
       left_forearm.rotation = (29deg, 0, 0);
       weapon.rotation = (-65.5deg, -26.4deg, -39.3deg);
     }
-    pose ready {
-      spine.rotation = (0, 0, 0);
-      chest.rotation = (0, 0, 0);
-      head.rotation = (0, 0, 0);
-      right_arm.rotation = (24deg, -10deg, 10deg);
-      right_forearm.rotation = (46deg, 0, 0);
-      left_arm.rotation = (16deg, 8deg, -15deg);
-      left_forearm.rotation = (32deg, 0, 0);
-      weapon.rotation = (-28.7deg, 16.5deg, -19.9deg);
-    }
     layer action : override {
       at 0s pose high linear;
       at 0.166667s pose lift linear;
@@ -325,16 +285,6 @@ module onehand_melee {
     fps = 30;
     loop = once;
     rest_relative = true;
-    pose ready {
-      spine.rotation = (0, 0, 0);
-      chest.rotation = (0, 0, 0);
-      head.rotation = (0, 0, 0);
-      right_arm.rotation = (24deg, -10deg, 10deg);
-      right_forearm.rotation = (46deg, 0, 0);
-      left_arm.rotation = (16deg, 8deg, -15deg);
-      left_forearm.rotation = (32deg, 0, 0);
-      weapon.rotation = (-28.7deg, 16.5deg, -19.9deg);
-    }
     pose draw {
       spine.rotation = (0, -13deg, 0);
       chest.rotation = (0, -19deg, 0);
@@ -406,16 +356,6 @@ module onehand_melee {
     fps = 30;
     loop = once;
     rest_relative = true;
-    pose ready {
-      spine.rotation = (0, 0, 0);
-      chest.rotation = (0, 0, 0);
-      head.rotation = (0, 0, 0);
-      right_arm.rotation = (24deg, -10deg, 10deg);
-      right_forearm.rotation = (46deg, 0, 0);
-      left_arm.rotation = (16deg, 8deg, -15deg);
-      left_forearm.rotation = (32deg, 0, 0);
-      weapon.rotation = (-28.7deg, 16.5deg, -19.9deg);
-    }
     pose gather {
       spine.rotation = (-2.4deg, -0.8deg, 0);
       chest.rotation = (-3.6deg, -1.2deg, 0);

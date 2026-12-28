@@ -2,22 +2,23 @@ ashfox 1
 module twohand_melee {
   import "std/model/rig/biped" as biped;
 
+  pose ready : biped.BipedRig {
+    spine.rotation = (-1.6deg, 4.8deg, 0);
+    chest.rotation = (-2.4deg, 7.2deg, 0);
+    head.rotation = (4deg, -12deg, 0);
+    right_arm.rotation = (16.7deg, 0.45deg, 3.05deg);
+    right_forearm.rotation = (29.54deg, -30.98deg, -76.54deg);
+    left_arm.rotation = (41.3deg, 7.05deg, 18.55deg);
+    left_forearm.rotation = (21deg, 14.04deg, 51.64deg);
+    weapon.rotation = (-34.69deg, 0.72deg, 72.08deg);
+  }
+
   export motion twohand_idle : biped.BipedRig {
     purpose = aim_rest;
     duration = 2s;
     fps = 30;
     loop = loop;
     rest_relative = true;
-    pose ready {
-      spine.rotation = (-1.6deg, 4.8deg, 0);
-      chest.rotation = (-2.4deg, 7.2deg, 0);
-      head.rotation = (4deg, -12deg, 0);
-      right_arm.rotation = (16.7deg, 0.45deg, 3.05deg);
-      right_forearm.rotation = (29.54deg, -30.98deg, -76.54deg);
-      left_arm.rotation = (41.3deg, 7.05deg, 18.55deg);
-      left_forearm.rotation = (21deg, 14.04deg, 51.64deg);
-      weapon.rotation = (-34.69deg, 0.72deg, 72.08deg);
-    }
     pose inhale {
       spine.rotation = (-0.8deg, 4.4deg, 0);
       chest.rotation = (-1.2deg, 6.6deg, 0);
@@ -42,16 +43,6 @@ module twohand_melee {
     fps = 30;
     loop = once;
     rest_relative = true;
-    pose ready {
-      spine.rotation = (-1.6deg, 4.8deg, 0);
-      chest.rotation = (-2.4deg, 7.2deg, 0);
-      head.rotation = (4deg, -12deg, 0);
-      right_arm.rotation = (16.7deg, 0.45deg, 3.05deg);
-      right_forearm.rotation = (29.54deg, -30.98deg, -76.54deg);
-      left_arm.rotation = (41.3deg, 7.05deg, 18.55deg);
-      left_forearm.rotation = (21deg, 14.04deg, 51.64deg);
-      weapon.rotation = (-34.69deg, 0.72deg, 72.08deg);
-    }
     pose lift {
       spine.rotation = (4deg, -12deg, 0);
       chest.rotation = (6deg, -18deg, 0);
@@ -124,16 +115,6 @@ module twohand_melee {
     fps = 30;
     loop = once;
     rest_relative = true;
-    pose ready {
-      spine.rotation = (-1.6deg, 4.8deg, 0);
-      chest.rotation = (-2.4deg, 7.2deg, 0);
-      head.rotation = (4deg, -12deg, 0);
-      right_arm.rotation = (16.7deg, 0.45deg, 3.05deg);
-      right_forearm.rotation = (29.54deg, -30.98deg, -76.54deg);
-      left_arm.rotation = (41.3deg, 7.05deg, 18.55deg);
-      left_forearm.rotation = (21deg, 14.04deg, 51.64deg);
-      weapon.rotation = (-34.69deg, 0.72deg, 72.08deg);
-    }
     pose wind {
       spine.rotation = (-2.8deg, -12.8deg, 0);
       chest.rotation = (-4.2deg, -19.2deg, 0);

@@ -2,21 +2,45 @@ ashfox 1
 module bow {
   import "std/model/rig/biped" as biped;
 
+  pose ready : biped.BipedRig {
+    spine.rotation = (0deg, -6.3deg, 0deg);
+    chest.rotation = (0deg, -8.7deg, 0deg);
+    neck.rotation = (0deg, 6.75deg, 0deg);
+    head.rotation = (0deg, 8.25deg, 0deg);
+    left_arm.rotation = (45deg, 0deg, 31deg);
+    left_forearm.rotation = (55deg, 0deg, 0deg);
+    left_hand.rotation = (-88.5deg, 35deg, -26.4deg);
+    right_arm.rotation = (55deg, 0deg, -25deg);
+    right_forearm.rotation = (24deg, 0deg, -45deg);
+    right_hand.rotation = (0deg, 0deg, 0deg);
+  }
+  pose lift : biped.BipedRig {
+    spine.rotation = (0deg, -12.18deg, 0deg);
+    chest.rotation = (0deg, -16.82deg, 0deg);
+    neck.rotation = (0deg, 13.05deg, 0deg);
+    head.rotation = (0deg, 15.95deg, 0deg);
+    left_arm.rotation = (78deg, 0deg, 16deg);
+    left_forearm.rotation = (32deg, 0deg, 0deg);
+    left_hand.rotation = (-94.86deg, 43.18deg, -13.19deg);
+    right_arm.rotation = (55deg, 0deg, -25deg);
+    right_forearm.rotation = (24deg, 0deg, -45deg);
+    right_hand.rotation = (0deg, 0deg, 0deg);
+  }
+  pose anchor : biped.BipedRig {
+    spine.rotation = (0deg, -17.64deg, 0deg);
+    chest.rotation = (0deg, -24.36deg, 0deg);
+    neck.rotation = (0deg, 18.9deg, 0deg);
+    head.rotation = (0deg, 23.1deg, 0deg);
+    left_arm.rotation = (103deg, 0deg, 0deg);
+    left_forearm.rotation = (-7deg, 0deg, 0deg);
+    left_hand.rotation = (-96deg, 42deg, 0deg);
+    right_arm.rotation = (55deg, 0deg, -25deg);
+    right_forearm.rotation = (24deg, 0deg, -45deg);
+    right_hand.rotation = (0deg, 0deg, 0deg);
+  }
 
   export motion biped_bow_idle : biped.BipedRig {
     purpose = rest; duration = 2s; fps = 60; loop = loop; rest_relative = true;
-    pose ready {
-      spine.rotation = (0deg, -6.3deg, 0deg);
-      chest.rotation = (0deg, -8.7deg, 0deg);
-      neck.rotation = (0deg, 6.75deg, 0deg);
-      head.rotation = (0deg, 8.25deg, 0deg);
-      left_arm.rotation = (45deg, 0deg, 31deg);
-      left_forearm.rotation = (55deg, 0deg, 0deg);
-      left_hand.rotation = (-88.5deg, 35deg, -26.4deg);
-      right_arm.rotation = (55deg, 0deg, -25deg);
-      right_forearm.rotation = (24deg, 0deg, -45deg);
-      right_hand.rotation = (0deg, 0deg, 0deg);
-    }
     pose inhale {
       spine.rotation = (0deg, -6.72deg, 0deg);
       chest.rotation = (0deg, -9.28deg, 0deg);
@@ -39,18 +63,6 @@ module bow {
 
   export motion biped_bow_nock : biped.BipedRig {
     purpose = action; duration = 0.9s; fps = 60; loop = hold_on_last_frame; rest_relative = true;
-    pose ready {
-      spine.rotation = (0deg, -6.3deg, 0deg);
-      chest.rotation = (0deg, -8.7deg, 0deg);
-      neck.rotation = (0deg, 6.75deg, 0deg);
-      head.rotation = (0deg, 8.25deg, 0deg);
-      left_arm.rotation = (45deg, 0deg, 31deg);
-      left_forearm.rotation = (55deg, 0deg, 0deg);
-      left_hand.rotation = (-88.5deg, 35deg, -26.4deg);
-      right_arm.rotation = (55deg, 0deg, -25deg);
-      right_forearm.rotation = (24deg, 0deg, -45deg);
-      right_hand.rotation = (0deg, 0deg, 0deg);
-    }
     pose reach {
       spine.rotation = (0deg, -6.3deg, 0deg);
       chest.rotation = (0deg, -8.7deg, 0deg);
@@ -90,42 +102,6 @@ module bow {
 
   export motion biped_bow_draw : biped.BipedRig {
     purpose = action; duration = 0.65s; fps = 60; loop = hold_on_last_frame; rest_relative = true;
-    pose ready {
-      spine.rotation = (0deg, -6.3deg, 0deg);
-      chest.rotation = (0deg, -8.7deg, 0deg);
-      neck.rotation = (0deg, 6.75deg, 0deg);
-      head.rotation = (0deg, 8.25deg, 0deg);
-      left_arm.rotation = (45deg, 0deg, 31deg);
-      left_forearm.rotation = (55deg, 0deg, 0deg);
-      left_hand.rotation = (-88.5deg, 35deg, -26.4deg);
-      right_arm.rotation = (55deg, 0deg, -25deg);
-      right_forearm.rotation = (24deg, 0deg, -45deg);
-      right_hand.rotation = (0deg, 0deg, 0deg);
-    }
-    pose lift {
-      spine.rotation = (0deg, -12.18deg, 0deg);
-      chest.rotation = (0deg, -16.82deg, 0deg);
-      neck.rotation = (0deg, 13.05deg, 0deg);
-      head.rotation = (0deg, 15.95deg, 0deg);
-      left_arm.rotation = (78deg, 0deg, 16deg);
-      left_forearm.rotation = (32deg, 0deg, 0deg);
-      left_hand.rotation = (-94.86deg, 43.18deg, -13.19deg);
-      right_arm.rotation = (55deg, 0deg, -25deg);
-      right_forearm.rotation = (24deg, 0deg, -45deg);
-      right_hand.rotation = (0deg, 0deg, 0deg);
-    }
-    pose anchor {
-      spine.rotation = (0deg, -17.64deg, 0deg);
-      chest.rotation = (0deg, -24.36deg, 0deg);
-      neck.rotation = (0deg, 18.9deg, 0deg);
-      head.rotation = (0deg, 23.1deg, 0deg);
-      left_arm.rotation = (103deg, 0deg, 0deg);
-      left_forearm.rotation = (-7deg, 0deg, 0deg);
-      left_hand.rotation = (-96deg, 42deg, 0deg);
-      right_arm.rotation = (55deg, 0deg, -25deg);
-      right_forearm.rotation = (24deg, 0deg, -45deg);
-      right_hand.rotation = (0deg, 0deg, 0deg);
-    }
     layer upper : override {
       mask = [spine, chest, neck, head, left_arm, left_forearm, left_hand, right_arm, right_forearm, right_hand];
       at 0s pose ready smooth;
@@ -139,18 +115,6 @@ module bow {
 
   export motion biped_bow_aim_hold : biped.BipedRig {
     purpose = aim; duration = 1.4s; fps = 60; loop = loop; rest_relative = true;
-    pose anchor {
-      spine.rotation = (0deg, -17.64deg, 0deg);
-      chest.rotation = (0deg, -24.36deg, 0deg);
-      neck.rotation = (0deg, 18.9deg, 0deg);
-      head.rotation = (0deg, 23.1deg, 0deg);
-      left_arm.rotation = (103deg, 0deg, 0deg);
-      left_forearm.rotation = (-7deg, 0deg, 0deg);
-      left_hand.rotation = (-96deg, 42deg, 0deg);
-      right_arm.rotation = (55deg, 0deg, -25deg);
-      right_forearm.rotation = (24deg, 0deg, -45deg);
-      right_hand.rotation = (0deg, 0deg, 0deg);
-    }
     pose inhale {
       spine.rotation = (0deg, -17.64deg, 0deg);
       chest.rotation = (0deg, -24.36deg, 0deg);
@@ -175,18 +139,6 @@ module bow {
 
   export motion biped_bow_release : biped.BipedRig {
     purpose = action; duration = 0.55s; fps = 60; loop = once; rest_relative = true;
-    pose anchor {
-      spine.rotation = (0deg, -17.64deg, 0deg);
-      chest.rotation = (0deg, -24.36deg, 0deg);
-      neck.rotation = (0deg, 18.9deg, 0deg);
-      head.rotation = (0deg, 23.1deg, 0deg);
-      left_arm.rotation = (103deg, 0deg, 0deg);
-      left_forearm.rotation = (-7deg, 0deg, 0deg);
-      left_hand.rotation = (-96deg, 42deg, 0deg);
-      right_arm.rotation = (55deg, 0deg, -25deg);
-      right_forearm.rotation = (24deg, 0deg, -45deg);
-      right_hand.rotation = (0deg, 0deg, 0deg);
-    }
     pose snap_back {
       spine.rotation = (0deg, -18.06deg, 0deg);
       chest.rotation = (0deg, -24.94deg, 0deg);
@@ -208,18 +160,6 @@ module bow {
       left_forearm.rotation = (12deg, 0deg, 0deg);
       left_hand.rotation = (-114.54deg, 38.77deg, -0.38deg);
       right_arm.rotation = (63deg, 0deg, 1deg);
-      right_forearm.rotation = (24deg, 0deg, -45deg);
-      right_hand.rotation = (0deg, 0deg, 0deg);
-    }
-    pose ready {
-      spine.rotation = (0deg, -6.3deg, 0deg);
-      chest.rotation = (0deg, -8.7deg, 0deg);
-      neck.rotation = (0deg, 6.75deg, 0deg);
-      head.rotation = (0deg, 8.25deg, 0deg);
-      left_arm.rotation = (45deg, 0deg, 31deg);
-      left_forearm.rotation = (55deg, 0deg, 0deg);
-      left_hand.rotation = (-88.5deg, 35deg, -26.4deg);
-      right_arm.rotation = (55deg, 0deg, -25deg);
       right_forearm.rotation = (24deg, 0deg, -45deg);
       right_hand.rotation = (0deg, 0deg, 0deg);
     }
@@ -247,46 +187,10 @@ module bow {
 
   export motion biped_bow_cancel : biped.BipedRig {
     purpose = action; duration = 0.8s; fps = 60; loop = once; rest_relative = true;
-    pose anchor {
-      spine.rotation = (0deg, -17.64deg, 0deg);
-      chest.rotation = (0deg, -24.36deg, 0deg);
-      neck.rotation = (0deg, 18.9deg, 0deg);
-      head.rotation = (0deg, 23.1deg, 0deg);
-      left_arm.rotation = (103deg, 0deg, 0deg);
-      left_forearm.rotation = (-7deg, 0deg, 0deg);
-      left_hand.rotation = (-96deg, 42deg, 0deg);
-      right_arm.rotation = (55deg, 0deg, -25deg);
-      right_forearm.rotation = (24deg, 0deg, -45deg);
-      right_hand.rotation = (0deg, 0deg, 0deg);
-    }
-    pose lower {
-      spine.rotation = (0deg, -12.18deg, 0deg);
-      chest.rotation = (0deg, -16.82deg, 0deg);
-      neck.rotation = (0deg, 13.05deg, 0deg);
-      head.rotation = (0deg, 15.95deg, 0deg);
-      left_arm.rotation = (78deg, 0deg, 16deg);
-      left_forearm.rotation = (32deg, 0deg, 0deg);
-      left_hand.rotation = (-94.86deg, 43.18deg, -13.19deg);
-      right_arm.rotation = (55deg, 0deg, -25deg);
-      right_forearm.rotation = (24deg, 0deg, -45deg);
-      right_hand.rotation = (0deg, 0deg, 0deg);
-    }
-    pose ready {
-      spine.rotation = (0deg, -6.3deg, 0deg);
-      chest.rotation = (0deg, -8.7deg, 0deg);
-      neck.rotation = (0deg, 6.75deg, 0deg);
-      head.rotation = (0deg, 8.25deg, 0deg);
-      left_arm.rotation = (45deg, 0deg, 31deg);
-      left_forearm.rotation = (55deg, 0deg, 0deg);
-      left_hand.rotation = (-88.5deg, 35deg, -26.4deg);
-      right_arm.rotation = (55deg, 0deg, -25deg);
-      right_forearm.rotation = (24deg, 0deg, -45deg);
-      right_hand.rotation = (0deg, 0deg, 0deg);
-    }
     layer upper : override {
       mask = [spine, chest, neck, head, left_arm, left_forearm, left_hand, right_arm, right_forearm, right_hand];
       at 0s pose anchor smooth;
-      at 0.33s pose lower smooth;
+      at 0.33s pose lift smooth;
       at 0.65s pose ready smooth;
     }
     expression face { at 0s = angry; at 0.35s = neutral; }

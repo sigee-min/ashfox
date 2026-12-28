@@ -126,8 +126,12 @@ const recordQNameDep = (qname: AssetQualifiedName | null | undefined, refs: File
   if (key) refs.dependencies.add(key);
 };
 
-/** A grain names its recipe with an expression, so even an undotted name is a reference. */
-const recordGrainDep = (node: Record<string, unknown>, refs: FileRefSet): void => {
+/** Pose keys and grain recipes can reference an undotted name. */
+const recordNameDep = (node: Record<string, unknown>, refs: FileRefSet): void => {
+  if (node.kind === 'pose-key' && typeof node.poseId === 'string') {
+    refs.dependencies.add(declarationKey(refs.localKey, 'pose', node.poseId));
+    return;
+  }
   if (node.kind !== 'grain' && !(node.kind === 'property' && node.name === 'grain')) return;
   const value = node.value as ProgramExpr | undefined;
   if (value?.kind !== 'name') return;
@@ -165,7 +169,7 @@ const walkAst = (value: unknown, refs: FileRefSet, scope?: unknown): void => {
   }
   if (kind === 'style' || kind === 'chart')
     recordQNameDep(node.parent as AssetQualifiedName | null, refs);
-  recordGrainDep(node, refs);
+  recordNameDep(node, refs);
   for (const key of Object.keys(node)) if (key !== 'span') walkAst(node[key], refs, kind);
 };
 
@@ -173,7 +177,7 @@ const declQNames = (decl: AssetDeclaration): readonly (AssetQualifiedName | null
   if (decl.kind === 'rig-contract') return decl.sockets.map((s) => s.contract);
   if (decl.kind === 'skeleton') return [decl.implements];
   if (decl.kind === 'surface') return [decl.contract];
-  if (decl.kind === 'motion') return [decl.rig];
+  if (decl.kind === 'motion' || decl.kind === 'pose') return [decl.rig];
   if (decl.kind === 'component') return decl.ports.map((p) => p.type);
   if (decl.kind === 'asset')
     return [
@@ -450,7 +454,11 @@ const indexHygieneReferences = (closure: WorkspaceCompilationClosure, hir: Typed
     for (const decl of file.unit.declarations) {
       const key = declarationKey(file.identity.key, decl.kind, decl.id);
       locals.set(decl.id, key);
-      if (decl.kind === 'design' && decl.checks.length) roots.add(key);
+      if (
+        (file.unit.kind === 'module' && decl.exported) ||
+        (decl.kind === 'design' && decl.checks.length)
+      )
+        roots.add(key);
     }
   }
   const dependencies = new Map<string, ReadonlySet<string>>();
@@ -530,7 +538,7 @@ const reportUnusedInFile = (
           file.identity.path,
           decl.span,
           'asset.unused-declaration',
-          `Private declaration "${decl.id}" in module "${file.identity.path}" is unused; remove it or export it for reuse.`,
+          `Private declaration "${decl.id}" in module "${file.identity.path}" is unused; remove it or reference it from an exported declaration.`,
         ),
       );
   }

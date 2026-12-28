@@ -2,6 +2,18 @@ ashfox 1
 module throwing {
   import "std/model/rig/biped" as biped;
 
+  pose primed : biped.BipedRig {
+    spine.rotation = (-1.8deg, -4.05deg, 0);
+    chest.rotation = (-2.181deg, -4.953deg, 0.1559deg);
+    head.rotation = (4.0497deg, 8.9779deg, -0.633deg);
+    right_arm.rotation = (77.626deg, 15.4785deg, 9.5056deg);
+    right_forearm.rotation = (-71.3269deg, 15.3289deg, -163.9083deg);
+    right_hand.rotation = (8.7098deg, 13.328deg, 156.2645deg);
+    left_arm.rotation = (3.6277deg, 9.0531deg, -19.8374deg);
+    left_forearm.rotation = (90.6757deg, 63.623deg, 44.0902deg);
+    left_hand.rotation = (-70.5782deg, 24.9933deg, -55.6256deg);
+  }
+
   export motion pull_pin : biped.BipedRig {
     purpose = action;
     duration = 0.566667s;
@@ -41,24 +53,13 @@ module throwing {
       left_forearm.rotation = (-70.3203deg, -38.0062deg, 168.1771deg);
       left_hand.rotation = (-14.8663deg, -30.9043deg, -144.4323deg);
     }
-    pose f17 {
-      spine.rotation = (-1.8deg, -4.05deg, 0);
-      chest.rotation = (-2.181deg, -4.953deg, 0.1559deg);
-      head.rotation = (4.0497deg, 8.9779deg, -0.633deg);
-      right_arm.rotation = (77.626deg, 15.4785deg, 9.5056deg);
-      right_forearm.rotation = (-71.3269deg, 15.3289deg, -163.9083deg);
-      right_hand.rotation = (8.7098deg, 13.328deg, 156.2645deg);
-      left_arm.rotation = (3.6277deg, 9.0531deg, -19.8374deg);
-      left_forearm.rotation = (90.6757deg, 63.623deg, 44.0902deg);
-      left_hand.rotation = (-70.5782deg, 24.9933deg, -55.6256deg);
-    }
     layer upper : override {
       mask = [spine, chest, head, right_arm, right_forearm, right_hand, left_arm, left_forearm, left_hand];
       at 0s pose f0 linear;
       at 0.166667s pose f5 linear;
       at 0.3s pose f5 linear;
       at 0.4s pose f12 linear;
-      at 0.566667s pose f17 linear;
+      at 0.566667s pose primed linear;
     }
     cue 0.166667s sound "fabric_rustle" at weapon;
     cue 0.3s event "pin" at weapon;
@@ -72,17 +73,6 @@ module throwing {
     fps = 30;
     loop = loop;
     rest_relative = true;
-    pose f0 {
-      spine.rotation = (-1.8deg, -4.05deg, 0);
-      chest.rotation = (-2.181deg, -4.953deg, 0.1559deg);
-      head.rotation = (4.0497deg, 8.9779deg, -0.633deg);
-      right_arm.rotation = (77.626deg, 15.4785deg, 9.5056deg);
-      right_forearm.rotation = (-71.3269deg, 15.3289deg, -163.9083deg);
-      right_hand.rotation = (8.7098deg, 13.328deg, 156.2645deg);
-      left_arm.rotation = (3.6277deg, 9.0531deg, -19.8374deg);
-      left_forearm.rotation = (90.6757deg, 63.623deg, 44.0902deg);
-      left_hand.rotation = (-70.5782deg, 24.9933deg, -55.6256deg);
-    }
     pose f15 {
       spine.rotation = (-1.35deg, -3.6deg, 0);
       chest.rotation = (-1.6388deg, -4.4015deg, 0.1039deg);
@@ -96,9 +86,9 @@ module throwing {
     }
     layer upper : override {
       mask = [spine, chest, head, right_arm, right_forearm, right_hand, left_arm, left_forearm, left_hand];
-      at 0s pose f0 linear;
+      at 0s pose primed linear;
       at 0.5s pose f15 linear;
-      at 1s pose f0 linear;
+      at 1s pose primed linear;
     }
 
   }
@@ -109,17 +99,6 @@ module throwing {
     fps = 30;
     loop = once;
     rest_relative = true;
-    pose f0 {
-      spine.rotation = (-1.8deg, -4.05deg, 0);
-      chest.rotation = (-2.181deg, -4.953deg, 0.1559deg);
-      head.rotation = (4.0497deg, 8.9779deg, -0.633deg);
-      right_arm.rotation = (77.626deg, 15.4785deg, 9.5056deg);
-      right_forearm.rotation = (-71.3269deg, 15.3289deg, -163.9083deg);
-      right_hand.rotation = (8.7098deg, 13.328deg, 156.2645deg);
-      left_arm.rotation = (3.6277deg, 9.0531deg, -19.8374deg);
-      left_forearm.rotation = (90.6757deg, 63.623deg, 44.0902deg);
-      left_hand.rotation = (-70.5782deg, 24.9933deg, -55.6256deg);
-    }
     pose f4 {
       spine.rotation = (1.35deg, -8.1deg, 0);
       chest.rotation = (1.593deg, -9.9032deg, -0.236deg);
@@ -199,7 +178,7 @@ module throwing {
     }
     layer upper : override {
       mask = [spine, chest, head, right_arm, right_forearm, right_hand, left_arm, left_forearm, left_hand];
-      at 0s pose f0 linear;
+      at 0s pose primed linear;
       at 0.133333s pose f4 linear;
       at 0.233333s pose f7 linear;
       at 0.3s pose f9 linear;

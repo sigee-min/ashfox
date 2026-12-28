@@ -259,14 +259,6 @@ module melee_footwork {
       right_leg.rotation = (21.7deg, 0, 0);
       right_shin.rotation = (-68deg, 0, 0);
     }
-    pose turn_6 {
-      root.rotation = (0, 0, 0);
-      pelvis.position = (0, 0, 0);
-      left_leg.rotation = (0, 0, 0);
-      left_shin.rotation = (0, 0, 0);
-      right_leg.rotation = (0, 0, 0);
-      right_shin.rotation = (0, 0, 0);
-    }
     pose turn_9 {
       root.rotation = (0, 63deg, 0);
       pelvis.position = (0, 2.5u, 0);
@@ -323,19 +315,11 @@ module melee_footwork {
       right_leg.rotation = (10.5deg, 0, 0);
       right_shin.rotation = (-40deg, 0, 0);
     }
-    pose turn_33 {
-      root.rotation = (0, 360deg, 0);
-      pelvis.position = (0, 0, 0);
-      left_leg.rotation = (0, 0, 0);
-      left_shin.rotation = (0, 0, 0);
-      right_leg.rotation = (0, 0, 0);
-      right_shin.rotation = (0, 0, 0);
-    }
     layer lower : override {
       mask = [root, pelvis, left_leg, left_shin, right_leg, right_shin];
       at 0s pose turn_0 linear;
       at 0.133333s pose turn_4 linear;
-      at 0.2s pose turn_6 linear;
+      at 0.2s pose turn_0 linear;
       at 0.3s pose turn_9 linear;
       at 0.4s pose turn_12 linear;
       at 0.5s pose turn_15 linear;
@@ -343,7 +327,7 @@ module melee_footwork {
       at 0.6s pose turn_18 linear;
       at 0.7s pose turn_21 linear;
       at 0.833333s pose turn_25 linear;
-      at 1.1s pose turn_33 linear;
+      at 1.1s pose turn_18 linear;
     }
     ik leg_l { foot_lock = 0s..0.2s; foot_lock = 0.6s..1.1s; }
     ik leg_r { foot_lock = 0s..0.2s; foot_lock = 0.6s..1.1s; }

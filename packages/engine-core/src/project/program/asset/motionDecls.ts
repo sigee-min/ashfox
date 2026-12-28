@@ -56,6 +56,11 @@ export interface AssetPoseDecl {
   readonly span: SourceSpan;
 }
 
+export interface AssetModulePoseDecl extends AssetPoseDecl {
+  readonly rig: AssetQualifiedName;
+  readonly exported: false;
+}
+
 export interface AssetPoseKeyDecl {
   readonly kind: 'pose-key';
   readonly time: ProgramExpr;

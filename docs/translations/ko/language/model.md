@@ -342,6 +342,38 @@ motion은 움직일 rig contract를 이름으로 지정합니다. 트랙은 관�
 
 위치는 `vec3<unit>`, 회전은 `vec3<degree>`(쿼터니언 네이티브 SLERP로 베이크), 크기는 `(1, 1, 1)` 같은 양의 `vec3<ratio>`이며 관절이 해당 채널을 허용해야 합니다. 동작에는 `wave`, `pose`, `at ... pose`, `layer`, `expression`(표정 슬롯 타임라인), `ik`(`foot_lock`), `secondary`(`chain`/`joint`), 전투 연산(`squash`, `smear`, `hitstop`, `recoil`), 그리고 `cue`(`sound`, `vfx`, `event`) 블록도 사용할 수 있습니다.
 
+### 여러 동작에서 포즈 공유하기
+
+모듈이나 모델에서 동작과 같은 위치에 비공개 `pose`를 선언합니다. 이 포즈를
+사용하는 각 동작과 동일한 리그 계약을 지정하세요. 동작이나 레이어에서 포즈
+이름을 참조하고 시간과 보간 곡선을 따로 지정할 수 있습니다. 한 동작에서만
+쓰는 포즈는 해당 동작 안에 선언하세요. 로컬 포즈와 공유 포즈의 이름은 서로
+달라야 합니다.
+
+생략한 채널에는 키가 생기지 않습니다. 회전을 명시적으로 0으로 지정하면
+기본 자세의 회전이 키에 기록됩니다. 아래 예에서는 첫 동작에서 팔을 들고
+다음 동작에서 그 자세를 유지합니다.
+
+```text
+ashfox 1
+module signals {
+  import "std/model/rig/biped" as biped;
+  pose raised : biped.BipedRig { right_arm.rotation = (60deg, 0deg, 0deg); }
+
+  export motion signal : biped.BipedRig {
+    purpose = action; duration = 1s; fps = 30; loop = once;
+    pose low { right_arm.rotation = (0deg, 0deg, 0deg); }
+    at 0s pose low smooth;
+    at 1s pose raised smooth;
+  }
+  export motion hold : biped.BipedRig {
+    purpose = action; duration = 1s; fps = 30; loop = loop;
+    at 0s pose raised smooth;
+    at 1s pose raised smooth;
+  }
+}
+```
+
 ## 6. 조립
 
 `model` 단위는 본문에서 직접 구체 skeleton 하나, 서로 다른 motion 0개 이상(`motions = [...]`), component 인스턴스 1개 이상을 선택하고 고정 density·forward를 설정합니다.
