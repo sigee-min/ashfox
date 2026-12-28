@@ -80,7 +80,9 @@ impl<'a> Block<'a> {
         surface: Surface,
     ) -> Result<Self, Error> {
         let shape = palette.state(state).ok_or(Error::Palette)?;
-        if shape.boxes().is_empty() { return Err(Error::Palette); }
+        if shape.boxes().is_empty() {
+            return Err(Error::Palette);
+        }
         let mut halves = 0;
         for b in shape.boxes() {
             let low = compact::fraction(palette, b.low[1]);
@@ -175,6 +177,16 @@ impl<'a> Block<'a> {
                     b
                 })
             }))
+    }
+
+    fn extend_reach(&self, reach: &mut Bounds) {
+        for index in 0..self.boxes.len() {
+            let b = self.bounds(index).unwrap();
+            for i in 0..3 {
+                reach.min[i] = reach.min[i].min(b.min[i]);
+                reach.max[i] = reach.max[i].max(b.max[i] - 1.);
+            }
+        }
     }
 
     pub fn with_boxes(mut self, boxes: &'a [[f64; 6]]) -> Result<Self, Error> {
@@ -288,7 +300,9 @@ pub struct GroundLeaf {
 
 pub struct World<'a> {
     /// Extra cell reach for boxes crossing their owner's boundary.
-    pub overhang: Bounds,
+    pub(crate) overhang: Bounds,
+    terrain_base: Bounds,
+    pub(crate) terrain_reach: Bounds,
     pub(crate) fence: f64,
     pub(crate) blocks: &'a [Block<'a>],
     pub(crate) definitions: Vec<u16>,
@@ -364,6 +378,10 @@ impl<'a> World<'a> {
         live.slots
             .try_reserve_exact(tiles.len())
             .map_err(|_| Error::Capacity)?;
+        let mut terrain_base = Bounds {
+            min: [0.; 3],
+            max: [0.; 3],
+        };
         let mut frames: Vec<Placement> = Vec::new();
         let mut section_state = 0;
         for (i, tile) in tiles.iter().enumerate() {
@@ -409,6 +427,11 @@ impl<'a> World<'a> {
                 page.section_state = section_state;
                 page.ids = Cow::Borrowed(ids);
                 page.repack(blocks, &[])?;
+                if tile.placement.id == 0 {
+                    for &(id, _) in page.mapping.iter().skip(1) {
+                        blocks[id as usize - 1].extend_reach(&mut terrain_base);
+                    }
+                }
                 live.slots.push(live.data.len() as u32);
                 live.data.push(page);
             } else {
@@ -416,21 +439,17 @@ impl<'a> World<'a> {
             }
         }
         let n = budget.pages.min(count);
-        let mut overhang = Bounds {
-            min: [0.; 3],
-            max: [0.; 3],
-        };
+        let mut overhang = terrain_base;
         for block in blocks {
-            for index in 0..block.boxes.len() {
-                let b = block.bounds(index).ok_or(Error::Palette)?;
-                for i in 0..3 {
-                    overhang.min[i] = overhang.min[i].min(b.min[i]);
-                    overhang.max[i] = overhang.max[i].max(b.max[i] - 1.);
-                }
+            block.extend_reach(&mut overhang);
+            if block.palette.is_some() {
+                block.extend_reach(&mut terrain_base);
             }
         }
         let mut world = Self {
             overhang,
+            terrain_base,
+            terrain_reach: terrain_base,
             fence: if blocks.iter().any(|b| b.surface.flags & 32 != 0) {
                 0.5
             } else {
@@ -565,6 +584,16 @@ impl<'a> World<'a> {
         self.tiles.get(tile)?.base?;
         Some(&self.live[tile].light)
     }
+    // Only installed terrain models can extend a query into a cold terrain page.
+    fn terrain_bounds(&mut self) {
+        self.terrain_reach = self.terrain_base;
+        for edit in self.patch.iter().take_while(|e| e.cell.0 == 0) {
+            if edit.after != 0 {
+                self.blocks[edit.after as usize - 1].extend_reach(&mut self.terrain_reach);
+            }
+        }
+    }
+
     pub(crate) fn lookup(&self, key: Cell) -> Result<Option<usize>, Error> {
         if let Cell(0, [x, y, z]) = key
             && let Some(&i) = self.terrain.get(&[x, z, y])
@@ -887,6 +916,7 @@ impl<'a> Pending<'_, 'a> {
             }
         }
         core::mem::swap(&mut w.patch, &mut w.next);
+        w.terrain_bounds();
         w.cut = self.restore.unwrap_or(w.cut + 1);
         w.revision.revision += 1;
         Ok(w.revision)
@@ -1011,6 +1041,7 @@ impl<'a> World<'a> {
         self.cut = cut;
         self.patch.clear();
         self.patch.extend_from_slice(patch);
+        self.terrain_bounds();
         if cancel() {
             return Err(Error::Cancelled);
         }
