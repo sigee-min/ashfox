@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { AshfoxStateBinding } from '../../../library/sdk/three/core/actor';
+import { readGameAssetsManifest } from '../../src/sdk/gameManifest';
+import { gameWireFixture } from '../support/gamewire';
 import { measureModelParts } from '../../src/model/collider';
 import { buildStandaloneWorkspace } from '../../src/project/directory/slice';
 import { compileDirectoryWorkspace } from '../support/camera';
@@ -94,10 +96,18 @@ const audit = (spec: string) => {
         lid = new THREE.Bone(),
         cues: string[] = [];
       const table = product.model.states!;
-      assert.throws(() => new AshfoxStateBinding(root, table, () => {}), /joint/);
+      const pack = gameWireFixture([
+        { id: name, kind: 'model', model: 'chest.glb', states: table },
+      ]);
+      assert.throws(
+        () => readGameAssetsManifest(pack),
+        /spruce_chest.*closed -> open.*sound.*hinge_creak/,
+      );
+      const bind = () => new AshfoxStateBinding(root, table, (c) => cues.push(c.name));
+      assert.throws(bind, /joint/);
       lid.userData.ashfoxId = 'lid';
       root.add(lid);
-      const binding = new AshfoxStateBinding(root, table, (c) => cues.push(c.name));
+      const binding = bind();
       assert.ok(binding.change(1));
       binding.update(0.25);
       const angle = () => Math.round(THREE.MathUtils.radToDeg(lid.rotation.x) * 10) / 10;
@@ -110,6 +120,10 @@ const audit = (spec: string) => {
       assert.ok(angle() === 0);
       binding.seek(1);
       binding.update(10);
+      assert.equal(angle(), 86);
+      const rebound = bind();
+      assert.ok(angle() === 0);
+      rebound.seek(1);
       assert.equal(angle(), 86);
       assert.deepEqual(cues, ['hinge_creak', 'latch_clack']);
       for (const [before, after] of [

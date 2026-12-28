@@ -83,14 +83,14 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
     w.add_observer(|e: On<AshfoxAnimationCue>, mut log: ResMut<Log>| log.0.push(e.name.clone()));
     let root = w.spawn_empty().id();
     let part = w.spawn(Transform::default()).id();
-    let table = serde_json::from_str(
-        r#"{"initial":2,"parts":[{"joint":"panel","motion":"slide_x"}],
+    let states = r#"{"initial":2,"parts":[{"joint":"panel","motion":"slide_x"}],
     "poses":[{"name":"a","code":2,"values":[0]},{"name":"b","code":5,"values":[8]}],
-    "transitions":[{"from":2,"to":5,"duration":0.25,"cues":[{"kind":"sound","name":"hit"},{"kind":"vfx","name":"spark"}]}]}"#,
-    )
-    .unwrap();
-    let mut model =
-        AshfoxStateBinding::bind(&mut w, root, std::sync::Arc::new(table), |_| Some(part)).unwrap();
+    "transitions":[{"from":2,"to":5,"duration":0.25,"cues":[{"kind":"sound","name":"hit"},{"kind":"vfx","name":"spark"}]}]}"#;
+    let table = std::sync::Arc::new(serde_json::from_str(states).unwrap());
+    let bind = |w: &mut World| {
+        AshfoxStateBinding::bind(w, root, std::sync::Arc::clone(&table), |_| Some(part)).unwrap()
+    };
+    let mut model = bind(&mut w);
     assert!(model.change(&mut w, 5));
     model.update(&mut w, 0.125);
     let x = |w: &World| w.get::<Transform>(part).unwrap().translation.x;
@@ -101,7 +101,26 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
     assert_eq!(x(&w), 0.);
     model.seek(&mut w, 5);
     assert_eq!(x(&w), 0.5);
+    let mut rebound = bind(&mut w);
+    assert_eq!(x(&w), 0.);
+    rebound.seek(&mut w, 5);
+    assert_eq!(x(&w), 0.5);
     assert_eq!(w.resource::<Log>().0, ["hit", "spark"]);
+    let pack = serde_json::json!({"format":"ashfox-game-assets","version":1,"assets":[{
+        "id":"gate","kind":"model","model":"gate.glb","coordinateSystem":"gltf2",
+        "unitsPerMeter":1,"clips":[],"requiredExtensions":[],"states":serde_json::from_str::<serde_json::Value>(states).unwrap(),
+        "files":[{"path":"gate.glb","sha256":"abc","byteLength":1}]
+    }]});
+    let error = ashfox_bevy_foundation::assets::game::parse_game_manifest(
+        pack.to_string().as_bytes(),
+        &"manifest.json".into(),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error.contains("gate a -> b: unresolved one-shot sound hit"),
+        "{error}"
+    );
     let mut app = App::new();
     app.init_resource::<Time>().init_resource::<Log>();
     app.add_plugins((AssetPlugin::default(), AshfoxAnimationPlugin));

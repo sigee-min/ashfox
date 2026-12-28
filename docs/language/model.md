@@ -418,7 +418,7 @@ A `transition` connects two different states in one direction. Its optional `dur
 
 Use at most one `sound` and one `vfx` per edge. Both refer to one-shot game pack IDs. They start at the model root in declaration order once per successful change. Initial binding, repeated input, failure, seeking, restoration and interpolation completion are silent. The compiler rejects duplicate names, codes and edges, invalid joints or units and unknown states. Pack publication rejects missing or looping cues.
 
-Save these models as `spruce_chest.ashfox` and `signal_panel.ashfox`. Include `hinge_creak`, `latch_clack` and `spark` from the Quay example's `devices` folder with those same pack IDs. The panel snaps silently from 5 back to 2.
+Save these models as `spruce_chest.ashfox` and `signal_panel.ashfox`. Include `hinge_creak`, `latch_clack` and `spark` from the Quay example's `devices` folder with those same pack IDs. A game pack that includes `std/asset/furniture/spruce_chest` must provide the one-shot sounds `hinge_creak` and `latch_clack` under those IDs. The panel snaps silently from 5 back to 2.
 
 ```ashfox
 ashfox 1
@@ -511,7 +511,7 @@ model signal_panel {
 }
 ```
 
-The manifest model and GLB `extras.ashfox` carry the same `states` table. In Three.js, call `await runtime.bindStates(id, root)` on the loaded model root, then use `change(code)`, `update(seconds)` and `seek(code)`. In Bevy, pass an `Arc<ModelStates>` and a joint ID to entity lookup to `animation::AshfoxStateBinding::bind(world, root, table, resolve)`. Pass `world` first on the same three methods.
+The manifest model and GLB `extras.ashfox` carry the same `states` table. In Three.js, call `await runtime.bindStates(id, root)` on the loaded model root, then use `change(code)`, `update(seconds)` and `seek(code)`. In Bevy, pass an `Arc<ModelStates>` and a joint ID to entity lookup to `animation::AshfoxStateBinding::bind(world, root, table, resolve)`. Pass `world` first on the same three methods. Rebinding the same root silently restores the initial pose relative to the original joint transforms.
 
 ## 5. Motions
 

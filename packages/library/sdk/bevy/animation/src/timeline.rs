@@ -1,6 +1,9 @@
 use super::{ActorLayer, AshfoxAnimationCue, CueKind};
 use ashfox_bevy_foundation::assets::game::{ModelStates, StateCueKind};
-use bevy::prelude::{Entity, GlobalTransform, Quat, Transform, Vec3, World};
+use bevy::prelude::{Component, Entity, GlobalTransform, Quat, Transform, Vec3, World};
+
+#[derive(Component)]
+struct StateRest(Transform);
 
 /// Native rigid part binding on an ordinary model. Advance it with the host clock.
 pub struct AshfoxStateBinding {
@@ -16,7 +19,7 @@ pub struct AshfoxStateBinding {
 }
 
 impl AshfoxStateBinding {
-    /// Resolve the exported joint IDs once against a freshly loaded model and apply its initial pose.
+    /// Binding or rebinding restores the initial pose silently.
     pub fn bind(
         world: &mut World,
         root: Entity,
@@ -35,6 +38,14 @@ impl AshfoxStateBinding {
             parts.push((id, *world.get::<Transform>(id)?));
         }
         let pose = table.poses.iter().position(|p| p.code == table.initial)?;
+        for (id, rest) in &mut parts {
+            *rest = world
+                .entity_mut(*id)
+                .entry::<StateRest>()
+                .or_insert(StateRest(*rest))
+                .get()
+                .0;
+        }
         let origin = table.poses[pose].values.clone();
         let mut binding = Self {
             root,

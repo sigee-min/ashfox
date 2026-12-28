@@ -777,7 +777,12 @@ function playAssetCue(
   if (cue.kind === 'sound') void services?.playSound(cue.name, target, owner);
 }
 
-/** Bind a loaded model subtree once. No animation mixer or actor is required. */
+const stateRest = Symbol.for('ashfox.stateRest');
+type StateJoint = THREE.Object3D & {
+  [stateRest]?: { rotation: THREE.Quaternion; position: THREE.Vector3 };
+};
+
+/** Binding or rebinding restores the initial pose silently. */
 export class AshfoxStateBinding {
   private readonly apply: ((value: number) => void)[];
   private readonly displayed: number[];
@@ -792,7 +797,7 @@ export class AshfoxStateBinding {
     private readonly emit: (cue: StateCue) => void,
   ) {
     if (!validModelStates(table)) throw new Error('Invalid model states');
-    const joints = new Map<string, THREE.Object3D | null>();
+    const joints = new Map<string, StateJoint | null>();
     root.traverse((node) => {
       const id = node.userData.ashfoxId;
       if (typeof id === 'string') joints.set(id, joints.has(id) ? null : node);
@@ -801,8 +806,10 @@ export class AshfoxStateBinding {
       const node = joints.get(joint);
       if (!node) throw new Error('Missing or ambiguous rigid joint ' + joint);
       const axis = new THREE.Vector3().setComponent('xyz'.indexOf(motion.slice(-1)), 1);
-      const rest = node.quaternion.clone(),
-        position = node.position.clone();
+      const { rotation: rest, position } = (node[stateRest] ??= {
+        rotation: node.quaternion.clone(),
+        position: node.position.clone(),
+      });
       if (motion.startsWith('slide')) {
         axis.applyQuaternion(rest);
         return (value) => {

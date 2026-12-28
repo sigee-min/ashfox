@@ -490,11 +490,7 @@ function gameSidecarError(
     return 'Invalid ' + key + ' file';
   return null;
 }
-function validStateEdges(
-  states: ModelStates,
-  codes: Set<number>,
-  bindings?: ReadonlyMap<string, string>,
-) {
+function validStateEdges(states: ModelStates, codes: Set<number>) {
   const seen = new Set<number>();
   for (const edge of states.transitions) {
     if (
@@ -535,8 +531,7 @@ function validStateEdges(
           'cue',
           true,
         ) ||
-        kinds.has(cue.kind) ||
-        (bindings !== undefined && bindings.get(cue.name) !== cue.kind)
+        kinds.has(cue.kind)
       )
         return false;
       kinds.add(cue.kind);
@@ -545,10 +540,7 @@ function validStateEdges(
   return true;
 }
 
-export function validModelStates(
-  value: unknown,
-  bindings?: ReadonlyMap<string, string>,
-): value is ModelStates {
+export function validModelStates(value: unknown): value is ModelStates {
   const states = value as ModelStates;
   if (
     wireRecordError(
@@ -617,7 +609,7 @@ export function validModelStates(
     codes.add(pose.code);
     names.add(pose.name);
   }
-  return codes.has(states.initial) && validStateEdges(states, codes, bindings);
+  return codes.has(states.initial) && validStateEdges(states, codes);
 }
 
 function stateLinkError(
@@ -639,8 +631,14 @@ function stateLinkError(
       bindings.set(asset.id, asset.kind);
   }
   for (const { id, states, colliders } of assets) {
-    if (states && !validModelStates(states, bindings))
-      return id + ' invalid held pose or unresolved one-shot cue';
+    if (states && !validModelStates(states)) return id + ' invalid held pose table';
+    for (const edge of states?.transitions ?? []) {
+      const cue = edge.cues.find((c) => bindings.get(c.name) !== c.kind);
+      if (cue) {
+        const pose = (code: number) => states!.poses.find((p) => p.code === code)!.name;
+        return `${id} ${pose(edge.from)} -> ${pose(edge.to)}: unresolved one-shot ${cue.kind} ${cue.name}`;
+      }
+    }
     if (
       colliders?.spaces?.some(
         (s) => s.state !== undefined && !states?.poses.some((p) => p.name === s.state),

@@ -980,15 +980,30 @@ fn check_state_links(assets: &[GameAssetEntry]) -> Result<(), AshfoxManifestErro
         else {
             continue;
         };
-        if let Some(table) = states
-            && (!table.valid()
-                || table
-                    .transitions
+        if let Some(table) = states {
+            if !table.valid() {
+                return Err(invalid(format!("{} invalid held pose table", asset.id())));
+            }
+            for edge in &table.transitions {
+                if let Some(cue) = edge
+                    .cues
                     .iter()
-                    .flat_map(|e| &e.cues)
-                    .any(|c| bindings.get(c.name.as_str()) != Some(&c.kind)))
-        {
-            return Err(invalid("Invalid held pose or unresolved one-shot cue"));
+                    .find(|c| bindings.get(c.name.as_str()) != Some(&c.kind))
+                {
+                    let pose = |code| &table.poses.iter().find(|p| p.code == code).unwrap().name;
+                    let kind = match cue.kind {
+                        StateCueKind::Sound => "sound",
+                        StateCueKind::Vfx => "vfx",
+                    };
+                    return Err(invalid(format!(
+                        "{} {} -> {}: unresolved one-shot {kind} {}",
+                        asset.id(),
+                        pose(edge.from),
+                        pose(edge.to),
+                        cue.name
+                    )));
+                }
+            }
         }
         for name in colliders
             .iter()
