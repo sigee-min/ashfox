@@ -18,7 +18,6 @@ import { BuildFailure } from '../contract';
 
 import {
   checkVoxel as check,
-  voxelVector as vector,
   voxelTrimDigest,
   voxelTrimRuns,
   type VoxelDocument,
@@ -109,18 +108,13 @@ export function voxelGate(header: RegionalHeader, read: (path: string) => Uint8A
         { ...voxelInputOf(directory, read), fragments },
         header.arrays.archetype?.layers.length ?? 0,
       );
-      check(
-        d.anchors &&
-          d.anchors.length === model.interior?.props.length &&
-          Number.isInteger(d.originY),
-      );
+      check(Number.isInteger(d.originY));
       for (const { refs } of palettes.values())
         for (let i = 0; i < refs.length; i += 3) {
           if (refs[i + 2] !== 0xffffffff) continue;
           const mask = masks.get(d.blocks![refs[i]!]!);
           check(mask && mask & (1 << (refs[i + 1]! >> 2)));
         }
-      d.anchors.forEach((a, i) => check(a.prop === i && vector(a.cell) && a.loss === 'detach'));
       for (const { id, file } of fragments) {
         const table = trim.get(id);
         check(table);

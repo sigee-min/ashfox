@@ -496,7 +496,9 @@ const catalogReader = (
     const wanted = pages.filter(
       (p) =>
         p.kind === kind &&
-        (ids ? [...ids].some((i) => i >= p.first! && i < p.end!) : intersects(p)),
+        (ids
+          ? [...ids].some((i) => i >= p.first! && i < p.end!)
+          : kind !== 'flights' || intersects(p)),
     );
     await Promise.all(
       wanted.map(async (p) => {
@@ -639,12 +641,18 @@ const ringReader =
     for (const flock of flights) owners.add(flock.archetype);
     const archetypes = await catalog('archetypes', owners);
     const inside = options.inside ?? new Set<number>();
-    const furnishings = new Set<number>();
+    const names = new Set<string>();
     for (const owner of inside) {
-      const room = archetypes.get(owner)?.interior ?? failSource('missing spawn interior');
-      for (const prop of room.props) furnishings.add(prop.archetype);
+      const design = archetypes.get(owner);
+      if (!design?.interior) failSource('missing spawn interior');
+      for (const name of design?.voxels?.blocks ?? []) names.add(name);
     }
-    const furniture = await catalog('archetypes', furnishings);
+    const furniture = new Map<number, RegionalArchetype>();
+    if (names.size) {
+      for (const [i, kind] of await catalog('archetypes'))
+        if (names.has(kind.id)) furniture.set(i, kind);
+      if (furniture.size !== names.size) failSource('missing block archetype');
+    }
     const surfaces = [...archetypes.values()].flatMap((a) => a.batch?.surfaces ?? []);
     const props = await catalog('propPages', new Set(surfaces.map((s) => s.page)));
     const selected = regionalEntryFragments(

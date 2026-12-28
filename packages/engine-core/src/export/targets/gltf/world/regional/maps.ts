@@ -2,12 +2,10 @@
  * The model of a prop or an actor as a regional world delivers it: its images leave the GLB and
  * become the maps of its materials, and its box is measured from what it draws.
  */
-import { checkRegionalGeometry } from '../../../../../../../library/sdk/spec/regionalIndex';
 import { MeshoptDecoder } from 'meshoptimizer';
 import { decodePngBytesRgba } from '../../../../../audit/raster/pngDecode';
 import { multiplyMat4, transformPointMat4, trsMat4, type Mat4 } from '../../../../../math/affine';
 import type {
-  RegionalArchetype,
   RegionalBatch,
   RegionalClusterRun,
 } from '../../../../../../../library/sdk/spec/regionalIndex';
@@ -412,7 +410,7 @@ const batchRuns = (
   if (
     document.materials?.some(
       (m) =>
-        m.alphaMode === 'BLEND' ||
+        (m.alphaMode === 'BLEND' && !(stationary && m.extras?.ashfoxPane)) ||
         m.extensions?.KHR_materials_unlit ||
         (!stationary && m.extras?.ashfoxEmissionOnly),
     )
@@ -454,16 +452,11 @@ export const regionalClusterRuns = (bytes: Uint8Array): RegionalClusterRun[] | u
   return parsed ? batchRuns(parsed.gltf, parsed.binChunk) : undefined;
 };
 
-export const externalModel = async (
-  bytes: Uint8Array,
-  batch = false,
-  leaves?: RegionalArchetype['leaves'],
-): Promise<ExternalModel> => {
+export const externalModel = async (bytes: Uint8Array, batch = false): Promise<ExternalModel> => {
   await waitForMeshoptEncoder();
   const parsed = parseGlbContainer<GltfDocument>(bytes);
   if (!parsed) throw new Error('Not a GLB');
   const document = parsed.gltf;
-  if (leaves) checkRegionalGeometry({ id: 'model', leaves }, false, document);
   const materials = document.materials ?? [];
   const maps = materials.map((material) => mapsOf(document, material));
   const slots = new Map<number, RegionalImage['slot']>();

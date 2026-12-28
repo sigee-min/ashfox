@@ -106,7 +106,7 @@ export const packedTargets = (
   }));
 };
 
-const sourceMembers = (kind: RegionalArchetype, kinds: readonly RegionalArchetype[]) => {
+const sourceMembers = (kind: RegionalArchetype) => {
   const local = new Map<string, RegionalLightMember>();
   const add = (member: RegionalLightMember) => {
     if (local.has(member.id)) throw new Error(kind.id + ' conflicting emitter ' + member.id);
@@ -114,17 +114,11 @@ const sourceMembers = (kind: RegionalArchetype, kinds: readonly RegionalArchetyp
   };
   const targets = [...(kind.targets ?? [])];
   for (const [target, t] of targets.entries()) add({ id: t.key, target });
-  for (const [prop, mount] of (kind.interior?.props ?? []).entries()) {
-    if (!mount.occurrence) continue;
-    for (const [target, t] of (kinds[mount.archetype]!.targets ?? []).entries()) {
-      add({ id: mount.occurrence + ':' + t.key, target, prop });
-    }
-  }
   const bind = (id: string, owner: string) => {
     const member = local.get(id);
     if (!member) throw new Error(kind.id + ' missing emitter binding ' + id);
     // Switched mounts are singletons. Only the chosen cell surrounds the point source.
-    if (id !== owner && member.prop === undefined) {
+    if (id !== owner) {
       targets[member.target] = { ...targets[member.target]!, exclude: [] };
     }
     return member;
@@ -132,14 +126,11 @@ const sourceMembers = (kind: RegionalArchetype, kinds: readonly RegionalArchetyp
   return { local, targets, bind };
 };
 
-/** Link after sorting mounted occurrences and assigning shared archetype numbers. */
-export const bindSources = (
-  kind: RegionalArchetype,
-  kinds: readonly RegionalArchetype[],
-): RegionalArchetype => {
+/** Link sources to targets within the shared definition. */
+export const bindSources = (kind: RegionalArchetype): RegionalArchetype => {
   const switches = kind.interior?.rooms.flatMap((room) => room.emitters) ?? [];
   if (!kind.lights?.length && !switches.length) return kind;
-  const { local, targets, bind } = sourceMembers(kind, kinds);
+  const { local, targets, bind } = sourceMembers(kind);
   for (const { id } of switches)
     if (!local.has(id)) throw new Error(kind.id + ' missing switched emitter ' + id);
   if (!kind.lights) return kind;

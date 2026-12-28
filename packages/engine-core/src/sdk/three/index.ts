@@ -70,7 +70,6 @@ const THREE_SPEC_MODULES = [
   'gameplay/feedback.ts',
   'gameplay/delta.ts',
   'gameplay/edits.ts',
-  'gameplay/interact.ts',
   'gameplay/navigation.ts',
 ];
 
@@ -181,7 +180,6 @@ const THREE_CORE_MODULES: readonly string[] = [
   'regionalPrograms.ts',
   'regionalClusterProgram.ts',
   'regionalClusters.ts',
-  'regionalLeaves.ts',
   'regionalDraw.ts',
   'regionalActors.ts',
   'regionalFixtures.ts',
@@ -200,7 +198,6 @@ const THREE_CORE_MODULES: readonly string[] = [
   'gameplay/feedback/index.ts',
   'gameplay/delta/codec.ts',
   'gameplay/delta/index.ts',
-  'gameplay/interact/sweep.ts',
   'spatial/regional.ts',
   'regionalWorld.ts',
   'runtime.ts',

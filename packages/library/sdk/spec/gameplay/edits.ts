@@ -1,7 +1,8 @@
 import type { RegionalRevision } from '../regionalIndex';
 import type { SpatialPoint } from '../spatial';
 
-export type { DeltaCell as BlockEdit } from './delta';
+import type { DeltaCell } from './delta';
+export type BlockEdit = DeltaCell;
 export interface BlockCue {
   readonly cell: readonly [number, number, number];
   readonly kind: 'sound' | 'vfx';

@@ -1,16 +1,11 @@
 //! Call Interactions::step once per EntityTick after motor resolution and before
-//! dispatch. Pass all live nearby targets, views and capsule chords in stable
+//! dispatch. Pass all live nearby targets, and views in stable
 //! order. Grant only on an accepted use after the step, never inside permission.
 use super::SpatialReader;
-use crate::foundation::regional::{
-    LeafMotion,
-    spatial::{
-        Layer, Path, Probe, SpatialAllowance, SpatialQuery, SpatialScratch, SpatialWorld,
-        StructurePose,
-    },
+use crate::foundation::regional::spatial::{
+    Layer, Path, Probe, SpatialAllowance, SpatialQuery, SpatialScratch, SpatialWorld,
 };
 use crate::{AshfoxInstance, AssetKey};
-use ashfox_bevy::{InteractionBody, InteractionLeaf, Obstruction, interaction_blocked};
 use bevy::{math::DVec3 as V, prelude::Resource};
 use std::collections::BTreeMap;
 
@@ -26,8 +21,6 @@ pub struct Interactable {
     pub occupied: bool,
     /// Remove from discovery after the first successful use.
     pub exclusive: bool,
-    /// Optional moving binding.
-    pub leaf: Option<InteractionLeaf>,
     /// Optional clearance cast evaluated after all poses.
     pub passage: Option<SpatialQuery>,
 }
@@ -73,14 +66,10 @@ pub struct InteractionState {
     pub revision: u64,
     /// Requested endpoint or exclusive claim.
     pub active: bool,
-    /// A step is pending.
-    pub moving: bool,
     /// Last sweep was obstructed.
     pub blocked: bool,
     /// Committed scalar.
     pub value: f64,
-    /// Version shared with lighting, rendering and spatial queries.
-    pub placement_revision: Option<u64>,
     /// The supplied passage was clear.
     pub traversable: bool,
 }
@@ -135,8 +124,6 @@ pub struct InteractionStep<'a> {
     pub views: &'a [InteractionView],
     /// Nearby live use points.
     pub targets: &'a [Interactable],
-    /// All occupants of the swept region.
-    pub bodies: &'a [InteractionBody],
     /// Ordered host requests.
     pub commands: &'a [InteractionCommand],
     /// Side effect free permission.
@@ -187,10 +174,10 @@ fn score(w: &mut SpatialReader<'_>, view: &InteractionView, item: &Interactable)
         w.scratch,
         w.allowance,
     );
-    let own = ray.hits.first().is_some_and(|h| match &item.leaf {
-        Some(l) => h.entity.as_ref() == l.placement && h.frame.as_deref() == Some(&l.id),
-        None => h.entity.as_ref() == item.target.key.as_str(),
-    });
+    let own = ray
+        .hits
+        .first()
+        .is_some_and(|h| h.entity.as_ref() == item.target.key.as_str());
     if ray.status != "miss" && !(ray.status == "hit" && own) {
         return None;
     }
@@ -213,9 +200,6 @@ impl Interactions {
     ) -> Option<(Vec<crate::DeltaInteraction>, Vec<crate::DeltaSequence>)> {
         let mut states = Vec::new();
         for ((id, _), s) in &self.slots {
-            if s.moving {
-                return None;
-            }
             if s.revision > 0 {
                 states.push(crate::DeltaInteraction {
                     id: id.to_string(),
@@ -237,7 +221,7 @@ impl Interactions {
         Some((states, seq))
     }
 
-    /// Rebuild leaf bindings on an isolated spatial world, without granting use.
+    /// Restore claims, without granting use.
     pub fn hydrate(
         &mut self,
         world: &mut SpatialWorld,
@@ -252,17 +236,9 @@ impl Interactions {
         }
         let by_id: BTreeMap<_, _> = targets.iter().map(|t| (t.target.key.as_str(), t)).collect();
         for row in &doc.interactions {
-            if let Some(l) = &by_id.get(row.id.as_str())?.leaf {
-                world.pose_leaf(StructurePose {
-                    placement: &l.placement,
-                    leaf: &l.id,
-                    value: row.value,
-                    expected_revision: world.leaf_revision(&l.placement)?,
-                    generation: world.revision().generation,
-                })?;
-            }
+            by_id.get(row.id.as_str())?;
         }
-        self.sync(world, targets);
+        self.sync(targets);
         for row in &doc.interactions {
             let item = by_id.get(row.id.as_str())?;
             let s = self.slots.get_mut(&key(&item.target))?;
@@ -286,33 +262,11 @@ impl Interactions {
     pub fn state(&self, target: &AshfoxInstance) -> Option<InteractionState> {
         self.slots.get(&key(target)).copied()
     }
-    fn sync(&mut self, world: &SpatialWorld, targets: &[Interactable]) {
+    fn sync(&mut self, targets: &[Interactable]) {
         let mut live = BTreeMap::new();
         for item in targets {
             let old = self.state(&item.target);
-            let mut state = old.unwrap_or_default();
-            if let Some(l) = &item.leaf {
-                let Some(rev) = world.leaf_revision(&l.placement) else {
-                    continue;
-                };
-                if l.step <= 0.
-                    || ![l.step, l.open, l.closed, l.initial]
-                        .into_iter()
-                        .all(f64::is_finite)
-                    || !l.pivot.is_finite()
-                    || !l.axis.is_finite()
-                    || (l.motion == LeafMotion::Hinge
-                        && (l.axis.length_squared() - 1.).abs() > 1e-10)
-                    || old.is_some_and(|o| o.placement_revision != Some(rev))
-                {
-                    continue;
-                }
-                if old.is_none() {
-                    state.placement_revision = Some(rev);
-                    state.value = l.initial;
-                    state.active = l.initial == l.open;
-                }
-            }
+            let state = old.unwrap_or_default();
             live.insert(key(&item.target), state);
         }
         self.slots = live;
@@ -394,7 +348,7 @@ impl Interactions {
             .find(|item| same(&item.target, &c.target))
             .unwrap();
         let enable = c.action == InteractionAction::Use;
-        if enable && (item.occupied || state.moving || item.exclusive && state.active) {
+        if enable && (item.occupied || item.exclusive && state.active) {
             return Busy;
         }
         if !(input.permit)(c) {
@@ -405,68 +359,17 @@ impl Interactions {
             if !state.blocked {
                 state.active = !state.active;
             }
-            state.moving = item.leaf.is_some();
             state.blocked = false;
         }
         Accepted
     }
-    fn motion(
+    fn clearance(
         &mut self,
         world: &mut SpatialWorld,
         scratch: &mut SpatialScratch,
         allowance: &mut SpatialAllowance,
         input: &InteractionStep<'_>,
     ) {
-        for item in input.targets {
-            let Some(l) = &item.leaf else { continue };
-            let id = key(&item.target);
-            let Some(s) = self.slots.get_mut(&id).filter(|s| s.moving) else {
-                continue;
-            };
-            let goal = if s.active { l.open } else { l.closed };
-            let delta = goal - s.value;
-            s.revision += 1;
-            if delta == 0. {
-                s.moving = false;
-                s.blocked = false;
-                continue;
-            }
-            let value = if delta.abs() <= l.step {
-                goal
-            } else {
-                s.value + delta.signum() * l.step
-            };
-            let mut reader = SpatialReader {
-                world,
-                scratch,
-                allowance,
-            };
-            s.blocked = input
-                .bodies
-                .iter()
-                .any(|b| interaction_blocked(&mut reader, l, value - s.value, b));
-            if s.blocked {
-                s.moving = l.obstruction == Obstruction::Reverse;
-                if s.moving {
-                    s.active = !s.active;
-                }
-                continue;
-            }
-            let pose = StructurePose {
-                placement: &l.placement,
-                generation: world.revision().generation,
-                leaf: &l.id,
-                expected_revision: world.leaf_revision(&l.placement).unwrap(),
-                value,
-            };
-            let Some(rev) = world.pose_leaf(pose) else {
-                self.slots.remove(&id);
-                continue;
-            };
-            s.placement_revision = Some(rev);
-            s.value = value;
-            s.moving = value != goal;
-        }
         for item in input.targets {
             let Some(s) = self.slots.get_mut(&key(&item.target)) else {
                 continue;
@@ -475,13 +378,8 @@ impl Interactions {
                 .passage
                 .as_ref()
                 .is_some_and(|q| world.query(q, scratch, allowance).status == "miss");
-            let rev = item
-                .leaf
-                .as_ref()
-                .and_then(|l| world.leaf_revision(&l.placement));
-            if s.traversable != traversable || s.placement_revision != rev {
+            if s.traversable != traversable {
                 s.traversable = traversable;
-                s.placement_revision = rev;
                 s.revision += 1;
             }
         }
@@ -498,7 +396,7 @@ impl Interactions {
             return None;
         }
         self.tick = input.tick;
-        self.sync(world, input.targets);
+        self.sync(input.targets);
         let focus = self.discover(
             &mut SpatialReader {
                 world,
@@ -516,7 +414,7 @@ impl Interactions {
                 state: None,
             })
             .collect();
-        self.motion(world, scratch, allowance, &input);
+        self.clearance(world, scratch, allowance, &input);
         for result in &mut results {
             result.state = self.state(&result.command.target);
             if result.state.is_none() {

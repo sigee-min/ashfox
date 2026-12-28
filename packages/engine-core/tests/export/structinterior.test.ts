@@ -545,8 +545,6 @@ const testLoadsAndRecords = async (): Promise<void> => {
         [96, 132],
       );
   }
-  const [fired] = compileUser(interiorSource(STOVE, FLUE)).grid.roomRecords!;
-  assert.equal(fired!.supports[0]!.on, 'floor');
   const glazed = compileUser(interiorSource('', GLAZED)).grid.roomRecords![0]!;
   for (const op of glazed.openings) {
     assert.equal(op.revealSplit, op.kind === 'door' ? 10.5 / 16 : 0.5, op.id);
@@ -606,10 +604,6 @@ const testLoadsAndRecords = async (): Promise<void> => {
       .replace('hall.east', 'hall.south')
       .replace('hall.south { door', 'hall.east { door'),
   ).grid;
-  assert.deepEqual(
-    door.roomRecords!.map((r) => r.openings.find((o) => o.kind === 'door')!.leafIds),
-    [[door.leaves![0]!.id], [door.leaves![0]!.id]],
-  );
   assert.deepEqual(door.openings.find((o) => o.kind === 'door')!.connectsRooms, ['hall', 'side']);
   assert.deepEqual(
     left!.walls.filter((w) => w.side === 'east').map((w) => w.box),

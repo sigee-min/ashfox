@@ -15,6 +15,7 @@ type Corner = [[f32; 4]; 4];
 pub(super) struct Surface {
     pub page: Option<usize>,
     pub cutoff: u32,
+    pub blend: bool,
     pub emission: u32,
     pub flora: [u32; 4],
     pub two_sided: bool,
@@ -175,6 +176,7 @@ fn points(
         flora: flora.to_array().map(f32::to_bits),
         page: map.map(|m| m.page),
         cutoff: cutoff.to_bits(),
+        blend: material.alpha_mode() == gltf::material::AlphaMode::Blend,
         two_sided: material.double_sided(),
     };
     let read = p.reader(|_| Some(bin));
@@ -312,7 +314,7 @@ impl Shape {
                 driver,
                 bounds: Aabb::from_min_max(min, max),
                 surface: points.surface,
-                shadow,
+                shadow: shadow && !points.surface.blend,
             });
         }
         Some(())
@@ -321,7 +323,7 @@ impl Shape {
 
 // The published frames are in sixteenths from the cell corner. Vertices
 // here are in metres from its centre, already transformed into their bind pose.
-fn held_parts(block: &PackBlock, values: &[f64]) -> Vec<Transform> {
+pub(super) fn held_parts(block: &PackBlock, values: &[f64]) -> Vec<Transform> {
     let mut parts = vec![Transform::IDENTITY];
     if let Some(states) = &block.states {
         for ((frame, part), &value) in block

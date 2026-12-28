@@ -175,8 +175,6 @@ pub struct RegionalBox {
 pub struct RegionalLightMember {
     /// Qualified within the building.
     pub id: String,
-    /// Ordinal in the owning interior.
-    pub prop: Option<usize>,
     /// Index in the local or mounted archetype.
     pub target: usize,
 }
@@ -200,7 +198,7 @@ pub struct RegionalTarget {
 }
 
 impl RegionalArchetype {
-    fn check_targets(&self, kinds: &[Self]) -> Result<(), RegionalError> {
+    fn check_targets(&self) -> Result<(), RegionalError> {
         let mut keys = HashSet::new();
         let mut joints = HashSet::new();
         let mut owned = BTreeMap::new();
@@ -246,16 +244,6 @@ impl RegionalArchetype {
             }
         }
         let mut seen = HashSet::new();
-        let mut mounts = HashSet::new();
-        if self
-            .interior
-            .iter()
-            .flat_map(|i| &i.props)
-            .filter_map(|p| p.occurrence.as_ref())
-            .any(|o| o.is_empty() || !mounts.insert(o))
-        {
-            return fail("duplicate prop occurrence");
-        }
         let switched: HashSet<_> = self
             .interior
             .iter()
@@ -269,19 +257,7 @@ impl RegionalArchetype {
             }
             let mut previous = "";
             for m in &l.members {
-                let valid = match m.prop {
-                    None => self.targets.get(m.target).is_some_and(|t| m.id == t.key),
-                    Some(i) => self
-                        .interior
-                        .as_ref()
-                        .and_then(|a| a.props.get(i))
-                        .is_some_and(|p| {
-                            p.occurrence
-                                .as_ref()
-                                .zip(kinds.get(p.archetype).and_then(|k| k.targets.get(m.target)))
-                                .is_some_and(|(o, t)| m.id == format!("{o}:{}", t.key))
-                        }),
-                };
+                let valid = self.targets.get(m.target).is_some_and(|t| m.id == t.key);
                 if !valid
                     || m.id.as_str() <= previous
                     || !seen.insert(&m.id)
@@ -457,20 +433,6 @@ pub const REGIONAL_INTERIOR_LOAD_METERS: f64 = 72.0;
 /// Metres past that at which a loaded interior is still kept.
 pub const REGIONAL_INTERIOR_HYSTERESIS_METERS: f64 = 16.0;
 
-/// A model standing inside a building.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RegionalProp {
-    /// Identity of a controlled mount.
-    pub occurrence: Option<String>,
-    /// Number of its archetype in the header.
-    pub archetype: usize,
-    /// Where its pivot stands, in blocks from the pivot of the building.
-    pub position: [f64; 3],
-    /// Yaw in degrees about +Y, in the frame of the building.
-    pub rotation: f64,
-}
-
 /// Half-open grid box in sixteenths of a block.
 pub type Box16 = [i32; 6];
 
@@ -520,9 +482,6 @@ pub enum OpeningKind {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RoomOpeningRecord {
-    /// Frame ids contributing to this aperture, on either side.
-    #[serde(default)]
-    pub leaf_ids: Vec<String>,
     /// Stable source identifier.
     pub id: String,
     /// Type of opening.
@@ -567,18 +526,6 @@ pub struct RoomEmitter {
     pub default_on: bool,
 }
 
-/// The bearing surface of a mount.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RoomSupport {
-    /// Stable source identifier.
-    pub id: String,
-    /// Grid point in sixteenths of a block.
-    pub at: [i32; 3],
-    /// Mount surface.
-    pub on: String,
-}
-
 /// One room in structure grid coordinates, before the placement turn.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -603,8 +550,6 @@ pub struct StructureRoomRecord {
     pub adjacent: Vec<String>,
     /// Light switch bindings.
     pub emitters: Vec<RoomEmitter>,
-    /// Mounted objects and their surfaces.
-    pub supports: Vec<RoomSupport>,
 }
 
 fn valid_box(b: &Box16) -> bool {
@@ -734,13 +679,6 @@ impl StructureRoomRecord {
                     && o.beyond != self.id
                     && seen.insert(&o.id)
             })
-            && self.supports.iter().all(|s| {
-                !s.id.is_empty()
-                    && matches!(
-                        s.on.as_str(),
-                        "floor" | "wall" | "ceiling" | "counter_top" | "alcove"
-                    )
-            })
     }
 }
 
@@ -755,9 +693,9 @@ impl RoomEmitter {
 
 impl RegionalArchetype {
     /// Validate a placement-local design against the same catalogue as the base.
-    fn check_rooms_and_targets(&self, kinds: &[Self]) -> Result<(), RegionalError> {
+    fn check_rooms_and_targets(&self) -> Result<(), RegionalError> {
         self.check_interior()?;
-        self.check_targets(kinds)
+        self.check_targets()
     }
 
     fn check_interior(&self) -> Result<(), RegionalError> {
@@ -773,37 +711,6 @@ impl RegionalArchetype {
             .as_ref()
             .map_or(&[][..], |i| i.rooms.as_slice());
         let ids: HashMap<_, _> = rooms.iter().map(|r| (r.id.as_str(), r)).collect();
-        let mut leaves = HashSet::new();
-        for leaf in &self.leaves {
-            if self.batch.is_some()
-                || leaf.id.is_empty()
-                || !leaves.insert(&leaf.id)
-                || leaf.cover.as_ref().is_some_and(|boxes| {
-                    boxes.is_empty()
-                        || boxes.iter().any(|b| {
-                            !(0..3).all(|i| {
-                                b[i] < b[i + 3] && b[i].fract() == 0. && b[i + 3].fract() == 0.
-                            })
-                        })
-                })
-                || !matches!(leaf.role.as_str(), "interior" | "exterior")
-                || !self.owns_geometry(&leaf.role, leaf.fragment.as_deref())
-                || leaf.axis.iter().map(|x| x * x).sum::<f64>() != 1.
-            {
-                return fail(format!("{} invalid structure leaf", self.id));
-            }
-        }
-        for op in rooms.iter().flat_map(|r| &r.openings) {
-            let mut seen = HashSet::new();
-            if (op.kind == OpeningKind::Door) == op.leaf_ids.is_empty()
-                || op
-                    .leaf_ids
-                    .iter()
-                    .any(|k| !leaves.contains(k) || !seen.insert(k))
-            {
-                return fail(format!("{} invalid leaf binding", self.id));
-            }
-        }
         let lamps: HashMap<_, _> = self.lights.iter().map(|l| (&l.id, l)).collect();
         if ids.len() != rooms.len() || lamps.len() != self.lights.len() {
             return fail(format!("{} duplicate room or lamp", self.id));
@@ -848,8 +755,6 @@ pub struct RegionalInterior {
     pub rooms: Vec<StructureRoomRecord>,
     /// Whether interior fragments are required. No shell and no props is intentionally empty.
     pub shell: bool,
-    /// The models standing in it.
-    pub props: Vec<RegionalProp>,
 }
 
 /// One isolated pattern per layer, with a complete mip chain.
@@ -933,37 +838,6 @@ impl RegionalBatch {
         }
         Ok(())
     }
-}
-
-/// One signed scalar drives a rigid structure joint.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RegionalLeaf {
-    /// Unique geometry owner for a structure.
-    pub fragment: Option<String>,
-    /// Visual coverage of a grid opening with separate physical boxes.
-    pub cover: Option<Vec<[f64; 6]>>,
-    /// Local spatial frame and glTF joint id.
-    pub id: String,
-    /// GLB role.
-    pub role: String,
-    /// Grid sixteenths.
-    pub pivot: [f64; 3],
-    /// Signed unit vector.
-    pub axis: [f64; 3],
-    /// Degrees or sixteenths.
-    pub rest: f64,
-    /// Hinge or slide.
-    pub motion: LeafMotion,
-}
-/// Scalar convention for a structure leaf.
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum LeafMotion {
-    /// Degrees around the pivot.
-    Hinge,
-    /// Sixteenths along the axis.
-    Slide,
 }
 
 /// A regional effect at an authored position.
@@ -1120,9 +994,6 @@ pub struct RegionalArchetype {
     /// Authored effects consumed by the ambient runtime.
     #[serde(default)]
     pub emitters: Vec<RegionalEmitter>,
-    /// Immutable articulated structure parts.
-    #[serde(default)]
-    pub leaves: Vec<RegionalLeaf>,
     /// Shared emitter geometry.
     #[serde(default)]
     pub targets: Vec<RegionalTarget>,
@@ -1459,14 +1330,10 @@ fn read_header(line: &str) -> Result<RegionalHeader, RegionalError> {
                 .as_ref()
                 .map_or(0, |a| a.layers.len()),
         )?;
-        kind.check_rooms_and_targets(&header.archetypes)?;
+        kind.check_rooms_and_targets()?;
         if let Some(batch) = &kind.batch {
             batch.check(&header.prop_pages)?;
         }
-    }
-    let insides = header.archetypes.iter().filter_map(|a| a.interior.as_ref());
-    if insides.flat_map(|i| &i.props).any(|p| p.archetype >= kinds) {
-        return fail("a prop names no archetype");
     }
     Ok(header)
 }

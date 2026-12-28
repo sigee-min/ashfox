@@ -1,4 +1,4 @@
-import type { RegionalLeaf } from '../../../../library/sdk/spec/regionalIndex';
+import type { Vec3 } from '../../model/identity';
 import type { CompiledAnchor } from '../../hooks/contract';
 import type { ModelAabb } from '../../model/collider';
 import type { AssetTraits } from '../../project/program/syntax/schemas';
@@ -12,7 +12,10 @@ export interface SupportRect {
   readonly maxZ: number;
   readonly y: number;
 }
-export interface PartTravel extends Pick<RegionalLeaf, 'axis' | 'pivot' | 'motion'> {
+export interface PartTravel {
+  readonly axis: Vec3;
+  readonly pivot: Vec3;
+  readonly motion: 'slide' | 'hinge';
   readonly lo: number;
   readonly hi: number;
 }

@@ -14,6 +14,7 @@ import {
   type CompiledObject,
   type RegionalModel,
   type RegionalTarget,
+  type RegionalWrite,
 } from '@ashfox/engine-core/exports/regional';
 import { exportPreparedVfx } from '@ashfox/engine-core/exports/nonWorld';
 import type { RegionalWorld } from '@ashfox/engine-core/exports/regional';
@@ -133,18 +134,27 @@ export function regionalBlockModels(
       if (blocks.has(id) && blocks.get(id)!.product !== product)
         throw new Error('Ambiguous block ' + id);
       blocks.set(id, { product, bytes: model.files.find((f) => f.role === 'exterior.glb')!.bytes });
-      return { ...model, block: { id, state: product.model.states?.initial ?? 0 } };
+      return {
+        ...model,
+        block: {
+          id,
+          state: product.model.states?.initial ?? 0,
+          lamps: product.hooks?.anchors.filter((a) => a.schema === 'std.toggle_light') ?? [],
+        },
+      };
     },
-    blockFiles: () => regionalBlocks(world, blocks),
+    blockFiles: (panels: Panels) => regionalBlocks(world, blocks, panels),
   };
 }
 
+type Panels = Parameters<NonNullable<RegionalWrite['blockFiles']>>[0];
 type RegionalBlockSource = { product: Product; bytes: Uint8Array };
 async function regionalBlocks(
   world: Pick<RegionalWorld, 'name' | 'cue'>,
   blocks: ReadonlyMap<string, RegionalBlockSource>,
+  panels: Panels,
 ) {
-  if (!blocks.size) return [];
+  if (!blocks.size && !panels.size) return [];
   const assets: CatalogAsset[] = [];
   const artifacts: Artifact[] = [];
   const bindings = new Map<string, string>();
@@ -157,6 +167,11 @@ async function regionalBlocks(
     });
     assets.push({ ...asset, id, directory, files: records });
   }
+  for (const [id, { bytes, colliders }] of panels)
+    add(id, { kind: 'model', metadata: { clips: [] } }, [
+      { path: id + '.glb', bytes },
+      { path: id + '.hooks.json', bytes: encodeUtf8(json({ colliders })) },
+    ]);
   for (const [id, { product, bytes }] of blocks) {
     const { model, sourcePath, hooks } = product;
     if (!hooks?.colliders) throw new Error(sourcePath + ' requires a block proxy');

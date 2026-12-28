@@ -80,18 +80,6 @@ const emitPartition = (c: VolCtx, spec: PartitionVolumeSpec): void => {
     fx,
   } = geometry;
   const ax = spec.axis === 'x';
-  const slide = doorway?.slide;
-  const leaf: SubVoxelBoxIR['leaf'] =
-    slide && doorway
-      ? {
-          id: 'partition/' + c.room.room_id + '/' + spec.id,
-          motion: 'slide',
-          axis: ax ? [1, 0, 0] : [0, 0, 1],
-          rest: slide.slideOff,
-          role: 'interior',
-          pivot: ax ? [doorway.from * U, fy, fx] : [fx, fy, doorway.from * U],
-        }
-      : undefined;
   const tag = `partition_${spec.profile.name}`;
   const inDoorway = (u: number) => Boolean(doorway && u >= doorway.from && u < doorway.to);
   const run = partBoxes(spec.profile.parts, [(hi + 1 - lo) * U, cy - fy, 0]);
@@ -109,7 +97,16 @@ const emitPartition = (c: VolCtx, spec: PartitionVolumeSpec): void => {
     if (!doorway.slide) continue;
     for (const box of run.filter((b) => b.part.role === 'door').slice(0, 1)) {
       const spec16 = { id: `pt_${spec.id}_s${u}`, tag, fixture: 'door', solid: true } as const;
-      c.boxes.push({ ...paintBox(box, doorway.slide.leafAt(u), c.paint, spec16), leaf });
+      c.boxes.push({
+        ...paintBox(box, doorway.slide.leafAt(u), c.paint, spec16),
+        panel: {
+          profile: spec.profile.name,
+          cell: ax ? [u, yFloorB, spec.at_pos] : [spec.at_pos, yFloorB, u],
+          axis: spec.axis,
+          travel: doorway.slide.travel,
+          state: doorway.slide.slideOff,
+        },
+      });
     }
   }
 };

@@ -291,7 +291,13 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
   const ids = planned.flatMap((tile) => [...tile.structures, ...tile.objects].map(({ id }) => id));
   assert.deepEqual(delivered.sort(), ids.sort(), 'delivered ids');
   const lamps = header.archetypes.flatMap((a) => (a.lights ?? []).map((l) => `${a.id} ${l.when}`));
-  const lit = ['kit.hall interior', 'kit.hall night', 'kit.post night'];
+  const lit = [
+    'fireplace interior',
+    'kit.hall interior',
+    'kit.hall night',
+    'kit.post night',
+    'pendant interior',
+  ];
   assert.deepEqual([...new Set(lamps)].sort(), lit, 'lamps');
   const floored = [...tiles.values()].some((t) => t.sections.sub);
   assert.ok(header.rootLevel && floored, 'no parent or cellar floor');
@@ -373,7 +379,10 @@ export const insides = (
   assert.equal(panes[0]!.extras?.ashfoxPane, true);
   assert.ok(doc.materials!.some((m) => m.extras?.ashfoxBackingRoom === 'gallery'));
   const models = header.archetypes.filter((a) => brick.blocks!.includes(a.id));
-  assert.equal(models.length, new Set(built.props.map((p) => p.source)).size);
+  assert.equal(
+    models.length,
+    new Set(built.props.map((p) => p.source)).size + built.panels.definitions.size,
+  );
   assert.deepEqual(models.map((a) => a.id).sort(), [...brick.blocks!].sort());
   return models;
 };

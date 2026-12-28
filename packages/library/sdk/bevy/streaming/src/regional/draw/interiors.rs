@@ -5,13 +5,15 @@ use super::spawn::quarter;
 use crate::regional::plugin::{AshfoxRegionalState, AshfoxTileFailed};
 use crate::regional::spatial::Cells;
 use crate::regional::stream::RegionalStream;
-use crate::regional::voxels::Cover;
+use crate::regional::voxels::{Cover, core::Cell};
 use crate::regional::world::OpenWorld;
+use ashfox_bevy_foundation::assets::game::PackBlock;
 use ashfox_bevy_foundation::regional::{
     REGIONAL_INTERIOR_HYSTERESIS_METERS, REGIONAL_INTERIOR_LOAD_METERS, RegionalArchetype,
-    RegionalHeader, RegionalPlacement, TileKey,
+    RegionalHeader, RegionalLight, RegionalLightWhen, RegionalPlacement, TileKey,
 };
 use ashfox_bevy_look::interiors::{RoomLighting, WindowOpacity};
+use bevy::prelude::Transform;
 
 use bevy::camera::visibility::Visibility;
 use bevy::ecs::entity::Entity;
@@ -24,13 +26,6 @@ struct Room {
     key: TileKey,
     progress: Option<f64>,
     backing: Option<(Entity, Option<Entity>)>,
-}
-
-fn enable_room_light(commands: &mut Commands, building: Entity) {
-    commands
-        .entity(building)
-        .entry::<RoomLighting>()
-        .and_modify(|mut light| light.furnished = true);
 }
 
 impl Room {
@@ -96,13 +91,39 @@ fn weight(header: &RegionalHeader, at: usize) -> u64 {
         .sum::<u64>()
 }
 
+pub(super) type Motions = HashMap<[i32; 3], Motion>;
+pub(super) struct Motion {
+    block: PackBlock,
+    start: Vec<f64>,
+    end: Vec<f64>,
+    shown: Vec<f64>,
+    elapsed: f64,
+    duration: f64,
+    pub(super) parts: Vec<Transform>,
+}
+impl Motion {
+    pub(super) fn finished(&self) -> bool {
+        self.elapsed >= self.duration
+    }
+    fn step(&mut self, dt: f64) {
+        self.elapsed = (self.elapsed + dt).min(self.duration);
+        let t = self.elapsed / self.duration;
+        for (i, value) in self.shown.iter_mut().enumerate() {
+            *value = self.start[i] * (1. - t) + self.end[i] * t;
+        }
+        self.parts = super::cluster_shape::held_parts(&self.block, &self.shown);
+    }
+}
 /// Those of one open world, by placement id.
 #[derive(Default)]
 pub(crate) struct Interiors {
     rooms: HashMap<(Entity, String), Room>,
+    motions: Motions,
     cover: Option<Cover>,
     revision: Option<u64>,
     batches: HashMap<(TileKey, String), CellBatches>,
+    bounds: HashMap<String, Vec<[f64; 6]>>,
+    lamps: HashMap<String, CellBatches>,
     rows: HashMap<(Entity, String), TileRows>,
     /// Bytes held for what the rooms need.
     held: HashMap<usize, u64>,
@@ -114,6 +135,39 @@ pub(crate) struct Interiors {
 }
 
 impl Interiors {
+    pub(crate) fn restore_poses(&mut self) {
+        self.motions.clear();
+    }
+    pub(crate) fn transition(&mut self, cell: [i32; 3], edge: Option<(PackBlock, u8, u8, f64)>) {
+        let previous = self.motions.remove(&cell);
+        let Some((block, from, to, duration)) = edge else {
+            return;
+        };
+        let states = block.states.as_ref().unwrap();
+        let pose = |code| {
+            states
+                .poses
+                .iter()
+                .find(|p| p.code == code)
+                .unwrap()
+                .values
+                .clone()
+        };
+        let start = previous.map_or_else(|| pose(from), |m| m.shown);
+        let end = pose(to);
+        self.motions.insert(
+            cell,
+            Motion {
+                block,
+                start: start.clone(),
+                end,
+                shown: start,
+                elapsed: 0.,
+                duration,
+                parts: Vec::new(),
+            },
+        );
+    }
     pub(super) fn uses(&self, at: usize) -> bool {
         self.held.contains_key(&at)
     }
@@ -167,6 +221,8 @@ fn away(archetype: &RegionalArchetype, p: &RegionalPlacement, eye: DVec3) -> f64
 fn committed_batches(
     cells: &Cells,
     header: &RegionalHeader,
+    bounds: &mut HashMap<String, Vec<[f64; 6]>>,
+    lamps: &mut HashMap<String, CellBatches>,
 ) -> HashMap<(TileKey, String), CellBatches> {
     let live = cells.live.read().unwrap();
     let world = live.borrow_world();
@@ -200,6 +256,8 @@ fn committed_batches(
                 String::new(),
             )
         };
+        let boxes = bounds.entry(key.1.clone()).or_default();
+        let lights = lamps.entry(key.1.clone()).or_default();
         let batch = out.entry(key).or_insert_with(CellBatches::new);
         let [a, b, c] = tile.key.map(|v| 16 * v);
         for (i, &raw) in page.iter().enumerate() {
@@ -211,14 +269,88 @@ fn committed_batches(
                 continue;
             };
             let i = i as i32;
-            let [x, y, z] = frame
-                .world_cell([a + (i & 15), b + (i >> 8), c + ((i >> 4) & 15)])
-                .unwrap();
+            let local = [a + (i & 15), b + (i >> 8), c + ((i >> 4) & 15)];
+            if frame.id != 0 {
+                for part in 0..2 {
+                    let Some(shape) = world.cell_box(Cell(frame.id, local), part).unwrap() else {
+                        break;
+                    };
+                    boxes.push(std::array::from_fn(|n| {
+                        let j = n % 3;
+                        (f64::from(local[j]) + if n < 3 { shape.min[j] } else { shape.max[j] })
+                            * 16.
+                    }));
+                }
+            }
+            if !header.archetypes[at].lights.is_empty() {
+                let [x, y, z] = local;
+                lights.entry(at).or_default().push([
+                    x,
+                    y,
+                    z,
+                    i32::from(v.facing) | if switch && v.state == 0 { 64 } else { 0 },
+                ]);
+            }
+            let [x, y, z] = frame.world_cell(local).unwrap();
             let bits = (v.facing + frame.yaw()) & 3 | (v.state << 2) | (u8::from(switch) << 6);
             batch.entry(at).or_default().push([x, y, z, bits as i32]);
         }
     }
     out
+}
+
+fn room_lights(
+    header: &RegionalHeader,
+    at: usize,
+    cells: Option<&CellBatches>,
+) -> (Vec<RegionalLight>, Vec<usize>) {
+    let base = &header.archetypes[at];
+    let mut lights: Vec<_> = base
+        .lights
+        .iter()
+        .filter(|l| l.room.is_some())
+        .cloned()
+        .collect();
+    let mut off = Vec::new();
+    let interior = base.interior.as_ref().unwrap();
+    for (&key, rows) in cells.into_iter().flatten() {
+        for &[x, y, z, bits] in rows {
+            let Some(room) = interior.rooms.iter().find(|r| {
+                [x, y, z]
+                    .into_iter()
+                    .enumerate()
+                    .all(|(i, n)| n * 16 >= r.clear[i] && n * 16 < r.clear[i + 3])
+            }) else {
+                continue;
+            };
+            for lamp in &header.archetypes[key].lights {
+                let mut light = lamp.clone();
+                let [mut dx, dy, mut dz] = light.position;
+                for _ in 0..(bits & 3) {
+                    (dx, dz) = (-dz, dx);
+                }
+                let [ox, oy, oz] = interior.origin;
+                light.position = [
+                    ox + f64::from(x) + 0.5 + dx,
+                    oy + f64::from(y) + dy,
+                    oz + f64::from(z) + 0.5 + dz,
+                ];
+                light.id = format!("{x}/{y}/{z}/{}", lamp.id);
+                light.members.clear();
+                light.room = Some(room.id.clone());
+                light.when = if light.position[1] < 0. {
+                    RegionalLightWhen::Basement
+                } else {
+                    RegionalLightWhen::Interior
+                };
+                if bits & 64 != 0 {
+                    off.push(lights.len());
+                }
+                lights.push(light);
+            }
+        }
+    }
+    (lights, off)
 }
 
 /// Furnishes the buildings near the eye of each open world.
@@ -257,11 +389,18 @@ fn furnish_world(
     {
         inside.revision = Some(open.base.revision);
         inside.cover.clone_from(&open.cover);
-        let next = committed_batches(cells, header);
+        inside.bounds.clear();
+        inside.lamps.clear();
+        let next = committed_batches(cells, header, &mut inside.bounds, &mut inside.lamps);
         let mut changed = HashSet::new();
         for (key, group) in inside.batches.iter().chain(next.iter()) {
             if inside.batches.get(key) != Some(group) || next.get(key) != Some(group) {
                 changed.insert(key.1.as_str());
+            }
+        }
+        for ((_, name), room) in &mut inside.rooms {
+            if changed.contains(name.as_str()) {
+                room.backing = None;
             }
         }
         for id in inside
@@ -292,13 +431,18 @@ fn furnish_world(
             let Some(root) = resident.root else {
                 continue;
             };
+            if inside.batches.contains_key(&(key, String::new())) {
+                let id = (root, String::new());
+                inside.pending |= !inside.rows.contains_key(&id);
+                near.push((0., key, root, origin, None, id));
+            }
             for p in &tile.ground.placements {
                 let archetype = &header.archetypes[p.archetype];
-                if archetype
-                    .interior
-                    .as_ref()
-                    .is_none_or(|i| i.rooms.is_empty() && !i.shell && i.props.is_empty())
-                {
+                if archetype.interior.as_ref().is_none_or(|i| {
+                    i.rooms.is_empty()
+                        && !i.shell
+                        && !inside.batches.contains_key(&(key, p.id.clone()))
+                }) {
                     continue;
                 }
                 // No exterior entity will ever arrive. Excluding this placement before
@@ -327,13 +471,13 @@ fn furnish_world(
                                 Some(format!("required interior {} unavailable in {key:?}", p.id));
                         }
                     }
-                    near.push((metres, key, root, origin, p, id));
+                    near.push((metres, key, root, origin, Some(p), id));
                 }
             }
         }
     }
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let ids: HashSet<&str> = near.iter().map(|n| n.4.id.as_str()).collect();
+    let ids: HashSet<&str> = near.iter().map(|n| n.5.1.as_str()).collect();
     let live: HashSet<_> = near.iter().map(|n| &n.5).collect();
     let gone = inside.rooms.keys().filter(|id| !live.contains(*id));
     for id in gone.cloned().collect::<Vec<_>>() {
@@ -346,14 +490,11 @@ fn furnish_world(
     inside.release(stream);
     let mut failed = Vec::new();
     for (metres, key, root, origin, p, id) in near {
-        let at = p.archetype;
-        let Some(_) = &header.archetypes[at].interior else {
-            continue;
-        };
-        if inside.failed.contains_key(&p.id) {
+        let name = &id.1;
+        if inside.failed.contains_key(name) {
             continue;
         }
-        if let Some(batch) = inside.batches.get(&(key, p.id.clone())) {
+        if let Some(batch) = inside.batches.get(&(key, name.clone())) {
             let need = batch
                 .keys()
                 .copied()
@@ -361,30 +502,30 @@ fn furnish_world(
             let need: HashSet<usize> = need.collect();
             let bytes = need.iter().map(|&part| weight(header, part)).sum();
             if bytes > 0 && !stream.hold(bytes) {
-                if inside.crowded.insert(p.id.clone()) {
+                if inside.crowded.insert(name.clone()) {
                     let why = "the memory budget has no room for it";
-                    failed.push((key, format!("interior of {}: {why}", p.id)));
+                    failed.push((key, format!("interior of {}: {why}", name)));
                 }
                 continue;
             }
             let need = need.into_iter().map(|part| (part, weight(header, part)));
             inside.held.extend(need);
         }
-        inside.crowded.remove(&p.id);
+        inside.crowded.remove(name);
         let room = inside.rooms.entry(id.clone()).or_insert(Room {
             key,
             progress: None,
             backing: None,
         });
-        if let Some(batch) = inside.batches.get(&(key, p.id.clone())) {
+        if let Some(batch) = inside.batches.get(&(key, name.clone())) {
             if !inside.rows.contains_key(&id) {
                 let mut ready = true;
                 for &part in batch.keys() {
                     models.request(source, &header.archetypes, part);
                     ready &= clusters.contains(part) && models.dressed.contains(&part);
                     if let Some(Err(why)) = models.settled(part) {
-                        let message = format!("interior of {}: {why}", p.id);
-                        inside.failed.insert(p.id.clone(), message.clone());
+                        let message = format!("interior of {}: {why}", name);
+                        inside.failed.insert(name.clone(), message.clone());
                         failed.push((key, message));
                         break;
                     }
@@ -393,7 +534,7 @@ fn furnish_world(
                     continue;
                 }
                 let Some(rows) = clusters.prepare(
-                    Submission::Cells(root, batch, header.block_meters),
+                    Submission::Cells(root, batch, header.block_meters, &inside.motions),
                     commands,
                     origin,
                     assets,
@@ -405,14 +546,28 @@ fn furnish_world(
                 inside.rows.insert(id.clone(), rows);
             }
         }
-        let Some((building, pane)) = room.backing.or_else(|| scenes.backing(root, &p.id)) else {
-            continue;
-        };
-        if room.backing.is_none() {
-            room.backing = Some((building, pane));
-            enable_room_light(commands, building);
+        if let Some(p) = p {
+            let Some((building, pane)) = room.backing.or_else(|| scenes.backing(root, &p.id))
+            else {
+                continue;
+            };
+            if room.backing.is_none() {
+                room.backing = Some((building, pane));
+                let boxes = inside.bounds.get(name).cloned().unwrap_or_default();
+                let (lamps, off) = room_lights(header, p.archetype, inside.lamps.get(name));
+                commands
+                    .entity(building)
+                    .entry::<RoomLighting>()
+                    .and_modify(move |mut light| {
+                        light.furnished = true;
+                        light.install_lights(lamps, &off);
+                        light.update_openings(&boxes);
+                    });
+            }
+            room.reveal(commands, building, pane, metres);
+        } else {
+            room.progress = Some(1.);
         }
-        room.reveal(commands, building, pane, metres);
         clusters.visibility(
             inside.rows.get_mut(&id),
             room.progress.is_some_and(|t| t > 0.),
@@ -420,6 +575,15 @@ fn furnish_world(
             models,
             &assets.changes,
         );
+    }
+    if !inside.motions.is_empty() {
+        for m in inside.motions.values_mut() {
+            m.step(assets.time.delta_secs_f64());
+        }
+        for tile in inside.rows.values_mut() {
+            clusters.animate(tile, &inside.motions, &assets.changes);
+        }
+        inside.motions.retain(|_, m| !m.finished());
     }
     if !failed.is_empty() {
         inside.release(stream);

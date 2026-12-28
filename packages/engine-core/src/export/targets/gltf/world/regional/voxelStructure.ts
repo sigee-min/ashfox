@@ -181,32 +181,6 @@ function structureCells(
     return result;
   };
 }
-function anchorsOf({ grid, props }: StructureArchetype, order: readonly number[]) {
-  const {
-    size: [w, , d],
-    originY = 0,
-  } = grid;
-  const mounts = new Map(
-    grid.interiors?.flatMap((room) =>
-      room.custom_mounts.map((m) => [room.lightScope + ':' + m.id, m] as const),
-    ),
-  );
-  return order.map((source, prop) => {
-    const { occurrence, position } = props[source]!;
-    const mount = occurrence ? mounts.get(occurrence) : undefined;
-    const on = mount?.mount_on ?? 'floor';
-    const [x, y, z] = position;
-    const at = [x + w / 2, y - originY, z + d / 2];
-    const cell = at.map(Math.floor);
-    if (on === 'floor' || on === 'counter_top') cell[1] = Math.ceil(at[1]!) - 1;
-    if (on === 'wall' && mount) {
-      const axis = mount.facing === 'north' || mount.facing === 'south' ? 2 : 0;
-      if (mount.facing === 'south' || mount.facing === 'east')
-        cell[axis] = Math.ceil(at[axis]!) - 1;
-    }
-    return { prop, occurrence, on, cell, loss: 'detach' as const };
-  });
-}
 function installedCells(
   model: StructureArchetype,
   definitions: ReadonlyMap<string, { id: string; state: number }>,
@@ -218,13 +192,17 @@ function installedCells(
     },
     props,
   } = model;
-  const blocks: string[] = [];
-  const ids = new Map<string, number>();
+  const entries = [...props, ...model.panels.cells].map((entry) => {
+    const def = definitions.get(entry.source);
+    if (!def) throw new Error('Missing block ' + entry.source);
+    return { entry, def };
+  });
+  const blocks = [...new Set(entries.map(({ def }) => def.id))].sort();
+  const ids = new Map(blocks.map((id, i) => [id, i]));
   const installed = brickField(model.grid.size);
   const values: CellState[] = [];
-  for (const { source, position, rotation } of props) {
-    const def = definitions.get(source);
-    if (!def) throw new Error('Missing block ' + source);
+  for (const { entry, def } of entries) {
+    const { source, position, rotation } = entry;
     const x = position[0] + w / 2 - 0.5,
       y = position[1] - originY,
       z = position[2] + d / 2 - 0.5;
@@ -241,15 +219,13 @@ function installedCells(
     const index = (y * d + z) * w + x;
     if (readCell(installed, index))
       throw new Error(source + ' overlaps another block at ' + [x, y, z]);
-    let id = ids.get(def.id);
-    if (id === undefined) ids.set(def.id, (id = blocks.push(def.id) - 1));
     writeCell(
       installed,
       index,
       values.push({
         boxes: [],
-        collision: id,
-        transmission: (def.state << 2) | ((-rotation / 90) & 3),
+        collision: ids.get(def.id)!,
+        transmission: (('state' in entry ? entry.state : def.state) << 2) | ((-rotation / 90) & 3),
       }),
     );
   }
@@ -279,7 +255,9 @@ function* structurePages(
         for (let x = ox; x < Math.min(w, ox + 16); x++) {
           const i = (y * d + z) * w + x,
             v = readCell(voxels, i);
-          if (v <= 0 || grid.customTags.has(i) || grid.leafCells?.[i]) continue;
+          if (v <= 0 || grid.customTags.has(i)) continue;
+          const shape = grid.states[v]!.descriptor.shape;
+          if (shape === 'door' || shape === 'trapdoor') continue;
           const slot = (y - oy) * 256 + (z - oz) * 16 + x - ox;
           if (cells[slot]) throw new Error(grid.id + ' occupied structure cell at ' + [x, y, z]);
           cells[slot] = cell(v, x, y, z);
@@ -291,7 +269,6 @@ export function voxelStructure(
   id: string,
   model: StructureArchetype,
   layers: readonly number[],
-  order: readonly number[],
   section: ReturnType<typeof voxelSection>,
   definitions: ReadonlyMap<string, { id: string; state: number }>,
 ) {
@@ -314,7 +291,6 @@ export function voxelStructure(
       size,
       originY,
       blocks: entries.blocks.length ? entries.blocks : undefined,
-      anchors: anchorsOf(model, order),
     },
     () => structurePages(grid, cell, entries),
   );

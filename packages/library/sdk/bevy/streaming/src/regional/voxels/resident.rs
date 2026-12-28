@@ -295,10 +295,7 @@ impl Input {
             ],
         })
     }
-    fn link(
-        &self,
-        h: &ashfox_bevy_foundation::regional::RegionalHeader,
-    ) -> Result<Linked<'_>, Error> {
+    fn link(&self) -> Result<Linked<'_>, Error> {
         let mut data = Generation {
             blocks: &self.blocks,
             ..Default::default()
@@ -309,17 +306,6 @@ impl Input {
         let mut sections = BTreeMap::new();
         for (&at, bytes) in &self.structures {
             let section = data.read(bytes, self.layers[1])?;
-            let props = h.archetypes[at]
-                .interior
-                .as_ref()
-                .map_or(0, |r| r.props.len());
-            if data.sections[section]
-                .anchors
-                .iter()
-                .any(|a| a.prop >= props)
-            {
-                return Err(Error::Invalid);
-            }
             sections.insert(at, section);
         }
         // Sections append their face materials in link order.
@@ -455,7 +441,7 @@ impl Resident {
                 .spawn(async move {
                     Self::try_new(
                         input,
-                        |i| i.link(&index.header),
+                        Input::link,
                         |l| l.data.link(),
                         |c, l| c.layout(&l.instances, l.demands),
                         |i, c, l| {

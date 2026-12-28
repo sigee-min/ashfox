@@ -31,7 +31,6 @@ pub mod gameplay;
 pub mod impact;
 pub use gameplay::SpatialReader;
 pub use gameplay::delta::*;
-pub use gameplay::interact::*;
 pub use gameplay::navigation::NavigationChange;
 
 #[cfg(feature = "client")]

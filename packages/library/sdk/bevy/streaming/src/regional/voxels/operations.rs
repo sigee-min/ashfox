@@ -117,7 +117,31 @@ impl AshfoxRegionalState {
         let live = self.open.as_ref()?.voxels.as_ref()?.live.read().ok()?;
         Some(read(live.borrow_world()))
     }
-    /// Resolve an absolute cell for light, route and anchor queries.
+    /// Cast a displacement in absolute metres and return the cell for an ordinary edit.
+    pub fn pick_block(
+        &self,
+        origin: [f64; 3],
+        displacement: [f64; 3],
+    ) -> Result<Option<DeltaCell>> {
+        let open = self.open.as_ref().ok_or(Error::Unavailable)?;
+        let resident = open
+            .voxels
+            .as_ref()
+            .ok_or(Error::Unavailable)?
+            .live
+            .read()
+            .map_err(|_| Error::Unavailable)?;
+        let world = resident.borrow_world();
+        let scale = |v: f64| v / open.index.header.block_meters;
+        let Some(hit) = world.ray(origin.map(scale), displacement.map(scale), u32::MAX)? else {
+            return Ok(None);
+        };
+        Ok(Some(DeltaCell {
+            cell: resident.borrow_layout().absolute(hit.cell)?,
+            value: world.value(hit.material)?,
+        }))
+    }
+    /// Resolve an absolute cell for light and route queries.
     pub fn voxel_cell(&self, at: [i32; 3]) -> Result<Cell> {
         let resident = self
             .open
@@ -214,6 +238,10 @@ fn publish(
     occupants: &[Bounds],
 ) -> Result<RegionalRevision> {
     let mut cues = Vec::new();
+    #[cfg(feature = "render")]
+    let mut transitions = Vec::new();
+    #[cfg(feature = "render")]
+    let restore = matches!(&change, Change::Restore(_));
     let next = ecs
         .try_resource_scope(|_ecs, mut state: Mut<AshfoxRegionalState>| -> Result<_> {
             let open = state.open.as_mut().ok_or(Error::Unavailable)?;
@@ -257,22 +285,38 @@ fn publish(
                             let before = live.cell(cell)?;
                             let after = live.resolve(e.value, live.base(cell)?)?;
                             let old = live.value(before)?;
+                            #[cfg(feature = "render")]
+                            let mut motion = None;
                             if old.block_id == e.value.block_id
                                 && old.state != e.value.state
-                                && let Some(edge) = r
+                                && let Some(block) = r
                                     .linked
                                     .data
                                     .blocks
                                     .iter()
                                     .find(|b| live.block_id(&b.name) == Some(old.block_id))
-                                    .and_then(|b| b.states.as_ref())
-                                    .and_then(|s| {
-                                        s.transitions
-                                            .iter()
-                                            .find(|t| t.from == old.state && t.to == e.value.state)
-                                    })
+                                && let Some(edge) = block.states.as_ref().and_then(|s| {
+                                    s.transitions
+                                        .iter()
+                                        .find(|t| t.from == old.state && t.to == e.value.state)
+                                })
                             {
+                                #[cfg(feature = "render")]
+                                if edge.duration > 0.
+                                    && block.states.as_ref().is_some_and(|s| !s.parts.is_empty())
+                                {
+                                    motion = Some((
+                                        block.clone(),
+                                        old.state,
+                                        e.value.state,
+                                        edge.duration,
+                                    ));
+                                }
                                 cues.extend(edge.cues.iter().cloned().map(|cue| (e.cell, cue)));
+                            }
+                            #[cfg(feature = "render")]
+                            if before != after {
+                                transitions.push((e.cell, motion));
                             }
                             scratch.edits.push(Edit {
                                 cell,
@@ -325,6 +369,14 @@ fn publish(
                 ground.refresh(&resident);
             }
             drop(resident);
+            #[cfg(feature = "render")]
+            if restore {
+                open.picture.interiors.restore_poses();
+            } else if !open.stream.query_only {
+                for (cell, motion) in transitions {
+                    open.picture.interiors.transition(cell, motion);
+                }
+            }
             open.collision.publish(_ecs, &open.base);
             Ok(open.base.clone())
         })

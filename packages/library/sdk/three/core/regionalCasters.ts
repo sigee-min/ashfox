@@ -14,18 +14,9 @@ export const owners = new WeakMap<
 >();
 export const pointSources = new WeakMap<THREE.Camera, string>();
 
-export const structureSpots = new WeakMap<THREE.Matrix4, string>();
-export function casterSpot(
-  spot: THREE.Matrix4,
-  design: RegionalArchetype,
-  at: RegionalPlacement,
-  prop?: number,
-) {
-  if (prop !== undefined) structureSpots.set(spot, JSON.stringify([at.id, prop]));
-  else if (design.leaves?.length) structureSpots.set(spot, at.id);
+export function casterSpot(spot: THREE.Matrix4, design: RegionalArchetype, at: RegionalPlacement) {
   for (const light of design.lights ?? []) {
     for (const member of light.members) {
-      if (member.prop !== prop) continue;
       let claimed = owners.get(spot);
       if (!claimed) owners.set(spot, (claimed = new Map()));
       claimed.set(member.target, {

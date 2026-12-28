@@ -37,22 +37,12 @@ struct Directory {
     transmissions: Vec<f32>,
 
     #[serde(default)]
-    anchors: Vec<Support>,
-    #[serde(default)]
     blocks: Vec<String>,
 }
 #[derive(Deserialize)]
 struct Instance {
     id: String,
     transform: usize,
-}
-#[derive(Deserialize)]
-/// An authored prop and the block supporting it.
-pub struct Support {
-    /// Index in the interior prop list.
-    pub prop: usize,
-    /// Support in placement-local blocks.
-    pub cell: [i32; 3],
 }
 #[derive(Deserialize)]
 /// One entry in the regional face material table.
@@ -117,8 +107,6 @@ pub struct Generation<'a> {
 pub struct Section<'a> {
     pub(crate) trim: trim::Trim<'a>,
 
-    /// Prop supports in this section.
-    pub anchors: Vec<Support>,
     blocks: Vec<String>,
     bricks: Vec<GridSource<'a>>,
     collisions: Vec<Collision>,
@@ -250,7 +238,6 @@ impl<'a> Generation<'a> {
         self.sections.push(Section {
             trim,
 
-            anchors: d.anchors,
             blocks: d.blocks,
             bricks,
             collisions: d.collisions,

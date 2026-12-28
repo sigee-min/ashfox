@@ -142,42 +142,38 @@ impl Plugin for RegionalDrawPlugin {
             app.add_plugins(AshfoxAnimationPlugin);
         }
         configure_ashfox_sets(app);
-        app.add_systems(
-            bevy::app::PostUpdate,
-            models::pose_leaves.before(bevy::transform::TransformSystems::Propagate),
-        )
-        .add_observer(playback::bind_fixtures)
-        .add_systems(
-            Update,
-            models::remember_switches.before(AshfoxSet::StreamDiff),
-        )
-        .add_systems(
-            bevy::app::PostUpdate,
-            material::sync_surfaces
-                .after(ashfox_bevy_look::interiors::SyncRoomFields)
-                .before(bevy::asset::AssetEventSystems),
-        )
-        .insert_resource(RegionalRenderer)
-        .init_resource::<ready::Changes>()
-        .insert_resource(uploads)
-        .init_resource::<AshfoxRegionalLook>()
-        .add_systems(
-            Update,
-            (
-                look::bind_look,
-                spawn::open_surfaces,
-                voxel::sync,
-                spawn::draw_tiles,
-                models::raise_models,
-                interiors::furnish,
-                playback::structures,
-                playback::switch_joints,
-                playback::animate,
-                actors::move_actors,
-                spawn::marker_visibility,
+        app.add_observer(playback::bind_fixtures)
+            .add_systems(
+                Update,
+                models::remember_switches.before(AshfoxSet::StreamDiff),
             )
-                .chain()
-                .in_set(AshfoxSet::SpawnBudget),
-        );
+            .add_systems(
+                bevy::app::PostUpdate,
+                material::sync_surfaces
+                    .after(ashfox_bevy_look::interiors::SyncRoomFields)
+                    .before(bevy::asset::AssetEventSystems),
+            )
+            .insert_resource(RegionalRenderer)
+            .init_resource::<ready::Changes>()
+            .insert_resource(uploads)
+            .init_resource::<AshfoxRegionalLook>()
+            .add_systems(
+                Update,
+                (
+                    look::bind_look,
+                    spawn::open_surfaces,
+                    voxel::sync,
+                    spawn::draw_tiles,
+                    models::raise_models,
+                    interiors::furnish,
+                    playback::structures,
+                    playback::switch_joints,
+                    playback::animate,
+                    actors::move_actors,
+                    spawn::marker_visibility,
+                )
+                    .chain()
+                    .in_set(AshfoxSet::SpawnBudget),
+            );
     }
 }

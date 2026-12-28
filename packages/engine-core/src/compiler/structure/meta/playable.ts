@@ -30,7 +30,11 @@ import { isStandCell } from './physics';
 
 // --- Interior lights & playable structure metadata ---
 
-export const collectInteriorLights = (grid: StructureGrid, existing: readonly PlayableLight[]) => {
+export const collectInteriorLights = (
+  grid: StructureGrid,
+  existing: readonly PlayableLight[],
+  installed = false,
+) => {
   const [dx, dy, dz] = structureFrameOffset(grid);
   const seen = new Set(existing.map((l) => l.id));
   const out: PlayableLight[] = [...existing];
@@ -38,6 +42,7 @@ export const collectInteriorLights = (grid: StructureGrid, existing: readonly Pl
   for (const room of grid.interiors ?? []) {
     const start = out.length;
     for (const hook of room.playable_meta.hooks) {
+      if (installed && room.anchors?.some((a) => a.id === hook.id)) continue;
       if (hook.kind !== 'toggle_light' || seen.has(hook.light_id)) continue;
       seen.add(hook.light_id);
       if (!hook.default_on) inactive.add(hook.light_id);
@@ -51,6 +56,7 @@ export const collectInteriorLights = (grid: StructureGrid, existing: readonly Pl
         color: hook.color,
       });
     }
+    if (installed) continue;
     let total = 0;
     for (let n = start; n < out.length; n++) total += out[n]!.intensity;
     const scale = cavityLightScale(room.input.bounds_from, room.input.bounds_to, total);

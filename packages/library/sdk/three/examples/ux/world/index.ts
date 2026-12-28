@@ -76,8 +76,7 @@ export class WorldPrompt {
     const item = step.targets.find(
       (t) => t.target.id === target.id && t.target.generation === target.generation,
     );
-    if (!state || !item || state.moving || item.occupied || (item.exclusive && state.active))
-      return;
+    if (!state || !item || item.occupied || (item.exclusive && state.active)) return;
     const command: InteractionCommand = {
       actor,
       target,

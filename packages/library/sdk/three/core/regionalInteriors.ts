@@ -55,6 +55,7 @@ const createReach = (
   header: RegionalHeader,
   rooms: ReadonlySet<string>,
   reports: ReturnType<typeof createReports>,
+  batches: RegionalInteriorsDeps['batches'],
 ) => {
   const { blockMeters: bm } = header;
   const box = new THREE.Box3();
@@ -75,7 +76,7 @@ const createReach = (
       for (const at of placements) {
         const inside = header.archetypes[at.archetype]!.interior;
         if (!inside || !reports.available(at, tile, events)) continue;
-        if (!inside.rooms.length && !inside.shell && !inside.props.length) continue;
+        if (!inside.rooms.length && !inside.shell && !batches().has(at.id)) continue;
         const away = awayFrom(at, eye);
         const past = rooms.has(at.id) ? REGIONAL_INTERIOR_HYSTERESIS_METERS : 0;
         if (away <= REGIONAL_INTERIOR_LOAD_METERS + past) near.push({ at, tile, away });
@@ -171,7 +172,9 @@ const createStanding = (
       .map(({ at }) => JSON.stringify([at.id, at.archetype, at.x, at.y, at.z, at.turn]))
       .sort()
       .join();
-    if (stated !== furnished && bind && !bind(active.map(({ at }) => at))) return false;
+    const rows = batches();
+    if ((stated !== furnished || rows !== prior) && bind && !bind(active.map(({ at }) => at)))
+      return false;
     const previous = progress;
     progress = new Map();
     const standing = new Set<string>();
@@ -187,7 +190,6 @@ const createStanding = (
       else opacity.set(at.id, 1 - t * t * (3 - 2 * t));
     }
     draw.cover(opacity);
-    const rows = batches();
     const terrain = rows.get('');
     const available = !terrain || [...terrain.keys()].every((k) => models.models.has(k));
     const next = [...standing].sort().join();
@@ -261,7 +263,7 @@ export const createRegionalInteriors = (header: RegionalHeader, deps: RegionalIn
   /** Placements whose interior is held, by id. */
   const rooms = new Set<string>();
   const reports = createReports(deps);
-  const nearOf = createReach(header, rooms, reports);
+  const nearOf = createReach(header, rooms, reports, deps.batches);
   const held = createHeldModels(deps);
   const { stand, furnishedAt } = createStanding(header, deps);
   let readyForView = true;

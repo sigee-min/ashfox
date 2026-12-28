@@ -240,13 +240,6 @@ impl OpenWorld {
                 }
                 for p in &list {
                     needed.insert(p.archetype);
-                    let a = header
-                        .archetypes
-                        .get(p.archetype)
-                        .ok_or("unknown placement")?;
-                    if let Some(inside) = &a.interior {
-                        needed.extend(inside.props.iter().map(|p| p.archetype));
-                    }
                 }
                 placements.insert(id, list);
             }
@@ -321,7 +314,6 @@ pub(crate) struct Cells {
     pub live: RwLock<Resident>,
     meters: f64,
     frames: Vec<(Placement, Option<[i32; 3]>)>,
-    anchors: BTreeMap<String, Cell>,
     ground: BTreeMap<[i32; 2], String>,
     side: i32,
 }
@@ -329,7 +321,6 @@ pub(crate) struct Cells {
 impl Cells {
     pub(crate) fn new(resident: Resident, h: &RegionalHeader) -> Result<Self, Error> {
         let linked = resident.borrow_linked();
-        let mut anchors = BTreeMap::new();
         let mut frames = Vec::new();
         if !linked.ground.is_empty() {
             frames.push((Placement::decode(&[0; 21])?, None));
@@ -347,17 +338,6 @@ impl Cells {
                 _ => None,
             };
             frames.push((p, size));
-            if let Some((_, name, section)) = linked.owners.get(&p.id) {
-                for a in &linked.data.sections[*section].anchors {
-                    let support = Cell(p.id, a.cell);
-                    if anchors
-                        .insert(serde_json::json!([name, a.prop]).to_string(), support)
-                        .is_some()
-                    {
-                        return Err(Error::Invalid);
-                    }
-                }
-            }
         }
         let ground = linked
             .ground
@@ -373,27 +353,12 @@ impl Cells {
             live: RwLock::new(resident),
             meters: h.block_meters,
             frames,
-            anchors,
             ground,
             side: h.tile_blocks as i32,
         })
     }
 }
 impl SpatialVoxels for Cells {
-    fn attached(&self, entity: &str) -> bool {
-        self.anchors.get(entity).is_none_or(|&support| {
-            self.live.read().is_ok_and(|r| {
-                let world = r.borrow_world();
-                let changes = world.changes();
-                changes
-                    .binary_search_by_key(&support, |e| e.cell)
-                    .map_or(true, |i| {
-                        changes[i].before == 0 || changes[i].after == changes[i].before
-                    })
-            })
-        })
-    }
-
     fn visit(
         &self,
         [min, max]: [DVec3; 2],

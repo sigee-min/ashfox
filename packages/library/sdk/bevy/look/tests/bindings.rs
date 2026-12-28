@@ -1235,10 +1235,10 @@ fn water_attenuates_the_bed_once_per_channel() {
             vec![]
         };
         let mut inside: ashfox_bevy_foundation::regional::RegionalInterior = serde_json::from_value(serde_json::json!({
-            "origin":[0,0,0],"props":[],"shell":true,"rooms":[{
+            "origin":[0,0,0],"shell":true,"rooms":[{
                 "id":"hall","acousticSpace":"stone_hall","clear":[-32,0,-32,32,48,32],
                 "slab":{"owner":"hall","box":[-32,-16,-32,32,0,32]},
-                "walls":[],"ceiling":[],"occluders":[],"adjacent":[],"emitters":[],"supports":[],
+                "walls":[],"ceiling":[],"occluders":[],"adjacent":[],"emitters":[],
                 "openings":[{"id":"glass","side":"east","outward":[1,0,0],"kind":"window",
                 "rect":[32,8,-16,48,40,16],"clearArea":area,"revealSplit":0.5,"beyond":"exterior",
                 "transmits":area>0,"blockers":blocks}]

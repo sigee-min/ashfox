@@ -150,7 +150,10 @@ const place = (
       portals: [],
       offset: 0,
       // Each covered slab can split the clear portion of the reveal.
-      capacity: r.openings.reduce((n, o) => n + (o.leafIds ? 1 + 4 * o.blockers.length : 0), 0),
+      capacity: r.openings.reduce(
+        (n, o) => n + (o.kind === 'door' ? 1 + 4 * o.blockers.length : 0),
+        0,
+      ),
       sky: 0,
       surface: 0,
       returnGain: 1,
@@ -729,46 +732,6 @@ export const windowRadiance = (
   };
 };
 
-function replaceRooms(
-  binding: ReturnType<Resident['get']>,
-  table: ReturnType<typeof pack> | undefined,
-  interior: RegionalInterior,
-  blockMeters: number,
-  rooms: Room[],
-  slots: Sources,
-) {
-  if (!binding || !table) return false;
-  const start = rooms.indexOf(binding.rooms[0]!);
-  if (start < 0) return false;
-  const placement = { ...binding.placement, interior };
-  const fresh = place(placement, blockMeters);
-
-  let resize = false;
-  for (const [i, room] of fresh.entries()) {
-    const old = binding.rooms[i]!;
-    room.offset = old.offset;
-    room.start = old.start;
-    room.capacity = old.capacity;
-    room.flux = old.flux;
-    resize ||= room.portals.length > room.capacity || !old.bounds.equals(room.bounds);
-    for (const [key, path] of old.paths) if (path.local) room.paths.set(key, path);
-    slots.forEach((slot, i) => transfer(room, slot, i));
-  }
-  binding.rooms = fresh;
-  binding.placement = placement;
-  rooms.splice(start, fresh.length, ...fresh);
-  if (resize) return true;
-  for (const room of binding.rooms) {
-    const words = roomWords(room);
-    table.data.set(words, room.offset * 4);
-    table.update(room.offset * 4, words.length);
-    const offset = 4 * (room.start + 1);
-    table.data.set(room.masks, offset);
-    table.update(offset, room.masks.length);
-  }
-  return false;
-}
-
 export const createRoomLight = (getSlots: () => Sources) => {
   const resident: Resident = new Map();
   let table: ReturnType<typeof pack> | undefined;
@@ -791,13 +754,6 @@ export const createRoomLight = (getSlots: () => Sources) => {
       table = rooms.length ? pack(rooms, cell) : undefined;
       windows.fixtures = empty;
       return true;
-    },
-    moveLeaf(id: string, interior: RegionalInterior, blockMeters: number) {
-      if (replaceRooms(resident.get(id), table, interior, blockMeters, rooms, getSlots())) {
-        table!.texture.dispose();
-        table = pack(rooms, cell);
-        previous.length = 0;
-      }
     },
     windows,
     get texture() {

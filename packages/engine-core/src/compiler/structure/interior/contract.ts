@@ -262,7 +262,13 @@ export type ClearanceBox = Pick<
 export interface SubVoxelBoxIR {
   /** Opposed wall plates carrying one open truss, in local cells. */
   readonly bearings?: readonly IntVec3[];
-  readonly leaf?: import('../../../../../library/sdk/spec/regionalIndex').RegionalLeaf;
+  readonly panel?: {
+    readonly profile: string;
+    readonly cell: IntVec3;
+    readonly axis: 'x' | 'z';
+    readonly travel: number;
+    readonly state: number;
+  };
   readonly collides: boolean;
   readonly contactShade: boolean;
   readonly lightSource: boolean;

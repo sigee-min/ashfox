@@ -106,6 +106,7 @@ impl MaterialExtension for ClusterExtension {
 #[derive(SystemParam)]
 pub(super) struct ClusterAssets<'w> {
     pub changes: Res<'w, Changes>,
+    pub time: Res<'w, Time>,
     pub origin: Origin<'w>,
     buffers: ResMut<'w, Assets<ShaderBuffer>>,
     materials: ResMut<'w, Assets<ClusterMaterial>>,
@@ -139,7 +140,9 @@ fn material(
         } else {
             Some(bevy::render::render_resource::Face::Back)
         },
-        alpha_mode: if cutoff > 0. {
+        alpha_mode: if surface.blend {
+            AlphaMode::Blend
+        } else if cutoff > 0. {
             AlphaMode::Mask(cutoff)
         } else {
             AlphaMode::Opaque
@@ -172,7 +175,7 @@ pub(super) type CellBatches = std::collections::BTreeMap<usize, Vec<[i32; 4]>>;
 
 pub(super) enum Submission<'a> {
     Tile(&'a mut Raising),
-    Cells(Entity, &'a CellBatches, f64),
+    Cells(Entity, &'a CellBatches, f64, &'a super::interiors::Motions),
 }
 
 impl Clusters {
@@ -240,6 +243,35 @@ impl Clusters {
         }
     }
 
+    pub(super) fn animate(
+        &self,
+        tile: &mut TileRows,
+        motions: &super::interiors::Motions,
+        changes: &Changes,
+    ) {
+        tile.animated
+            .retain(|&(cell, part, base, offset, tag, header)| {
+                let Some(m) = motions.get(&cell) else {
+                    return false;
+                };
+                let place = base.mul_transform(m.parts[part]);
+                let q = place.rotation;
+                let turn = q.xyz() * (q.w.signum() / (1. + q.w.abs()));
+                let slot = [
+                    place.translation.extend(f32::from_bits(tag)).to_array(),
+                    turn.extend(f32::from_bits(header)).to_array(),
+                ];
+                changes.storage(
+                    self.rows.as_ref().unwrap(),
+                    offset,
+                    slot.into_iter()
+                        .flatten()
+                        .flat_map(f32::to_ne_bytes)
+                        .collect(),
+                );
+                !m.finished()
+            });
+    }
     pub fn release(&mut self, tile: Option<TileRows>, changes: &Changes, commands: &mut Commands) {
         let Some(tile) = tile else {
             return;
@@ -397,14 +429,20 @@ impl Clusters {
         let cell_origin = cell.0.as_dvec3() * size;
         let mut groups = Groups::default();
         let (root, mut waiting) = match submission {
-            Submission::Cells(root, batches, metres) => {
+            Submission::Cells(root, batches, metres, motions) => {
                 for (&at, batch) in batches {
                     let shape = self.shapes.get(&at)?;
                     for &[x, y, z, bits] in batch {
                         let pos = DVec3::new(x as f64 + 0.5, y as f64 * 0.5, z as f64 + 0.5);
                         let place = Transform::from_translation((pos * metres - origin).as_vec3())
                             .with_rotation(super::spawn::quarter((4 - (bits & 3)) as u8 & 3));
+                        let cell = [x, y.div_euclid(2), z];
+                        let active = !motions.is_empty() && motions.contains_key(&cell);
                         for row in &shape.rows {
+                            let binding = row
+                                .driver
+                                .filter(|_| active)
+                                .map(|part| (cell, part, place));
                             let place = row.driver.map_or(place, |part| {
                                 place.mul_transform(shape.poses[((bits >> 2) & 15) as usize][part])
                             });
@@ -423,6 +461,7 @@ impl Clusters {
                                     } else {
                                         1
                                     },
+                                    binding,
                                 ));
                         }
                     }
@@ -454,6 +493,7 @@ impl Clusters {
         }
 
         let mut draws = Vec::new();
+        let mut animated = Vec::new();
         self.retired.retain(|(span, done)| {
             if !done.load(Ordering::Acquire) {
                 return true;
@@ -521,7 +561,7 @@ impl Clusters {
                 let mut min = Vec3::splat(f32::INFINITY);
                 let mut max = Vec3::splat(f32::NEG_INFINITY);
                 let mut ranges = Vec::new();
-                for &(place, row, fixture, state) in ordered.by_ref().take(block.len()) {
+                for &(place, row, fixture, state, binding) in ordered.by_ref().take(block.len()) {
                     // Stereographic projection keeps all three rotation axes in the
                     // existing row, including half turns without cancellation.
                     let q = place.rotation;
@@ -536,6 +576,16 @@ impl Clusters {
                     if shadow && driver.is_none() {
                         let region = ((origin + place.translation.as_dvec3()) / 64.).floor();
                         ShadowRange::append(&mut ranges, region, center, half, fixture);
+                    }
+                    if let Some((cell, part, base)) = binding {
+                        animated.push((
+                            cell,
+                            part,
+                            base,
+                            span.offset() + 32 * slots.len() as u64,
+                            row.tag,
+                            header | (state << 30),
+                        ));
                     }
                     slots.push([
                         place.translation.extend(f32::from_bits(row.tag)).to_array(),
@@ -632,6 +682,7 @@ impl Clusters {
             visible: false,
             draws,
             moving: groups.moving,
+            animated,
         })
     }
 }
@@ -742,6 +793,7 @@ struct Draw {
     bounds: Aabb,
 }
 pub(super) struct TileRows {
+    animated: Vec<([i32; 3], usize, Transform, u64, u32, u32)>,
     root: Entity,
     shown: Option<Entity>,
     visible: bool,
@@ -753,6 +805,7 @@ type Entries<'a> = Vec<(
     &'a super::cluster_shape::Row,
     Option<Entity>,
     u32,
+    Option<([i32; 3], usize, Transform)>,
 )>;
 #[derive(Default)]
 struct Groups<'a> {
@@ -786,6 +839,7 @@ impl<'a> Groups<'a> {
                     row,
                     fixture,
                     0,
+                    None,
                 ));
         }
     }

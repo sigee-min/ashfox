@@ -70,15 +70,11 @@ const openingRecord = (
   const solid = roomGrid(grid).backs;
   const [dx, dz] = OUTWARD[side];
   const blockers: Box16[] = [];
-  const leafIds = new Set<string>();
   let clear = 0;
   const revealSplit = op.kind === 'door' && beyond === EXTERIOR ? DOOR_LEAF_CENTER / 16 : 0.5;
   for (let x = op.from[0]; x <= op.to[0]; x += 1) {
     for (let y = op.from[1]; y <= op.to[1]; y += 1) {
       for (let z = op.from[2]; z <= op.to[2]; z += 1) {
-        if (op.kind === 'door') {
-          leafIds.add(grid.leafCells![(y * grid.size[2] + z) * grid.size[0] + x]!);
-        }
         const blocked = ([-1, 0, 1] as const)
           .map((step): IntVec3 => [x + step * dx, y, z + step * dz])
           .filter((cell) => solid(...cell));
@@ -90,7 +86,6 @@ const openingRecord = (
   return {
     id: `${side}_${op.kind}_${op.from.join('_')}`,
     kind: op.kind,
-    ...(leafIds.size ? { leafIds: [...leafIds] } : {}),
     side,
     outward: [dx, 0, dz],
     rect: cells(op.from, op.to),
@@ -175,7 +170,9 @@ const interiorsOf = (grid: StructureGrid, room: string) =>
 
 const emitters = (grid: StructureGrid, room: string): StructureRoomRecord['emitters'] =>
   interiorsOf(grid, room)
-    .flatMap((interior) => interior.playable_meta.hooks)
+    .flatMap((interior) =>
+      interior.playable_meta.hooks.filter((h) => !interior.anchors?.some((a) => a.id === h.id)),
+    )
     .flatMap((hook) =>
       hook.kind === 'toggle_light'
         ? [
@@ -187,11 +184,6 @@ const emitters = (grid: StructureGrid, room: string): StructureRoomRecord['emitt
           ]
         : [],
     );
-
-const supports = (grid: StructureGrid, room: string): StructureRoomRecord['supports'] =>
-  interiorsOf(grid, room)
-    .flatMap((interior) => interior.custom_mounts)
-    .map(({ id, mount_on, at_16 }) => ({ id, on: mount_on, at: sixteenths(at_16) }));
 
 interface Span {
   readonly start: number;
@@ -467,7 +459,6 @@ function roomContents(
         : ceilingSpans(grid, room, grid.rooms, idOf),
     occluders: old && local && !local.length ? old.occluders : occluders(grid, room, custom),
     emitters: old?.emitters ?? emitters(grid, room.name),
-    supports: old?.supports ?? supports(grid, room.name),
   };
 }
 
@@ -547,7 +538,6 @@ export const resolveRoomGeometry = (
       occluders: contents.occluders,
       adjacent: [...neighbors].sort(),
       emitters: contents.emitters,
-      supports: contents.supports,
     };
   });
   return { roomRecords, openings };

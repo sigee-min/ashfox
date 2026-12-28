@@ -15,7 +15,7 @@ interface ClusterSurface {
 }
 export interface RegionalArchetypePart {
   held?: readonly THREE.Matrix4[];
-  leaves?: readonly string[];
+  sample?: (values: readonly number[]) => THREE.Matrix4;
   surface?: ClusterSurface;
   cuts?: readonly CasterCut[];
   emissionTarget?: number;

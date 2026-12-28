@@ -177,15 +177,7 @@ const modelDraws = (
   read: (path: string) => Uint8Array,
 ) => {
   const { files, fragments, batch, behaviour, interior } = model;
-  if (
-    batch &&
-    (behaviour ||
-      interior?.rooms.length ||
-      interior?.shell ||
-      interior?.props.length ||
-      model.voxels ||
-      model.leaves?.length)
-  )
+  if (batch && (behaviour || interior?.rooms.length || interior?.shell || model.voxels))
     return refuseWorld(model.id + ' cannot be batched');
   if (fragments) return fragmentDraws(model, fragments, read);
   const { path } = files.find(({ role }) => role === 'exterior.glb')!;

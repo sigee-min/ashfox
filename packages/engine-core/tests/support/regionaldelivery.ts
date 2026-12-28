@@ -108,8 +108,6 @@ const compiled = (path: string) => {
   structures.set(path, product);
   return product;
 };
-export const kilnStructure = compiled(hallPath);
-export const initialLights = kilnStructure.structure.playableMeta.lights;
 const solveStructure = (path: string) => compiled(path).structure.grid;
 export const structureOf = (path: string) => {
   const { structure, modelSources } = compiled(path);

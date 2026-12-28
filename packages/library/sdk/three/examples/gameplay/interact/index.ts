@@ -11,9 +11,8 @@ import type {
   InteractionCommand,
 } from '../../spec/gameplay/interact';
 import type { AshfoxRegionalWorldHandle } from '../../../adapters/v185';
-import { interactionBlocked } from '../../../adapters/v185';
 
-type InteractionWorld = Pick<AshfoxRegionalWorldHandle, 'leafRevision' | 'poseLeaf'> & {
+type InteractionWorld = {
   spatial: Pick<AshfoxRegionalWorldHandle['spatial'], 'query' | 'revision'>;
 };
 const interactionKey = (handle: InstanceId) => JSON.stringify([handle.id, handle.generation]);
@@ -35,56 +34,11 @@ function interactionScore(world: InteractionWorld, view: InteractionView, item: 
     layers: ['terrain', 'bridge', 'model', 'structure', 'door'],
   });
   const first = ray.hits[0];
-  const own = item.leaf
-    ? first?.entity === item.leaf.placement && first.frame === item.leaf.id
-    : first?.entity === item.target.id;
+  const own = first?.entity === item.target.id;
   if (ray.status !== 'miss' && !(ray.status === 'hit' && own)) return;
   return Math.round((4 * facing - distance / view.reach) * 10000);
 }
 
-function interactionMotion(world: InteractionWorld, slot: InteractionSlot, input: InteractionStep) {
-  const {
-    state,
-    item: { leaf },
-  } = slot;
-  if (!leaf || !state.moving) return;
-  const goal = state.active ? leaf.open : leaf.closed;
-  const delta = goal - state.value;
-  if (!delta) return { ...state, moving: false, blocked: false };
-  const value = Math.abs(delta) <= leaf.step ? goal : state.value + Math.sign(delta) * leaf.step;
-  if (
-    input.bodies.some((body) => interactionBlocked(world.spatial, leaf, value - state.value, body))
-  ) {
-    const reverse = leaf.obstruction === 'reverse';
-    return {
-      ...state,
-      active: reverse ? !state.active : state.active,
-      moving: reverse,
-      blocked: true,
-    };
-  }
-  const expectedRevision = world.leafRevision(leaf.placement);
-  if (expectedRevision === undefined) return;
-  const placementRevision = world.poseLeaf({
-    placement: leaf.placement,
-    leaf: leaf.id,
-    value,
-    expectedRevision,
-    generation: world.spatial.revision.generation,
-  });
-  return placementRevision === undefined
-    ? undefined
-    : {
-        ...state,
-        placementRevision,
-        value,
-        blocked: false,
-        moving: value !== goal,
-      };
-}
-
-/** One owner per world. Call once per EntitySimulation tick with resolved capsule
- * chords. Use state(target) after the step for the final placement and passage. */
 export class Interactions {
   private slots = new Map<string, InteractionSlot>();
   private focus = new Map<string, InteractionFocus>();
@@ -96,7 +50,6 @@ export class Interactions {
     const interactions: DeltaInteraction[] = [],
       sequences: DeltaDocument['sequences'] = [];
     for (const { item, state } of this.slots.values()) {
-      if (state.moving) return;
       const { revision, active, blocked, value } = state;
       if (revision) interactions.push({ id: item.target.id, revision, active, blocked, value });
     }
@@ -106,7 +59,6 @@ export class Interactions {
     }
     return { interactions, sequences };
   }
-  /** Seed an isolated owner, publishing door positions through the placement writer. */
   hydrate(
     world: InteractionWorld,
     targets: readonly Interactable[],
@@ -118,22 +70,8 @@ export class Interactions {
     for (const row of doc.interactions) {
       const item = byId.get(row.id);
       if (!item) return false;
-      const l = item.leaf;
-      if (!l) continue;
-      const expectedRevision = world.leafRevision(l.placement);
-      if (
-        expectedRevision === undefined ||
-        world.poseLeaf({
-          placement: l.placement,
-          leaf: l.id,
-          value: row.value,
-          expectedRevision,
-          generation: world.spatial.revision.generation,
-        }) === undefined
-      )
-        return false;
     }
-    this.sync(world, targets);
+    this.sync(targets);
     for (const row of doc.interactions) {
       const item = byId.get(row.id)!,
         slot = this.slots.get(interactionKey(item.target));
@@ -159,32 +97,16 @@ export class Interactions {
     return this.slots.get(interactionKey(target))?.state;
   }
 
-  private sync(world: InteractionWorld, targets: readonly Interactable[]) {
+  private sync(targets: readonly Interactable[]) {
     const live = new Map<string, InteractionSlot>();
     for (const item of targets) {
-      const { leaf } = item,
-        key = interactionKey(item.target);
-      const placementRevision = leaf && world.leafRevision(leaf.placement);
-      const old = this.slots.get(key)?.state;
-      if (
-        leaf &&
-        (placementRevision === undefined ||
-          !(leaf.step > 0) ||
-          ![leaf.step, leaf.open, leaf.closed, leaf.initial, ...leaf.pivot, ...leaf.axis].every(
-            Number.isFinite,
-          ) ||
-          (leaf.motion === 'hinge' &&
-            Math.abs(new THREE.Vector3(...leaf.axis).lengthSq() - 1) > 1e-10) ||
-          (old && old.placementRevision !== placementRevision))
-      )
-        continue;
+      const key = interactionKey(item.target),
+        old = this.slots.get(key)?.state;
       const state = old ?? {
         revision: 0,
-        active: !!leaf && leaf.initial === leaf.open,
-        moving: false,
+        active: false,
         blocked: false,
-        value: leaf?.initial ?? 0,
-        placementRevision,
+        value: 0,
         traversable: false,
       };
       live.set(key, { item, state });
@@ -242,41 +164,27 @@ export class Interactions {
       return result('denied');
     const { item, state } = slot;
     const use = command.action === 'use';
-    if (use && (item.occupied || state.moving || (item.exclusive && state.active)))
-      return result('busy');
+    if (use && (item.occupied || (item.exclusive && state.active))) return result('busy');
     if (!permit(command)) return result('denied');
     if (use)
       slot.state = {
         ...state,
         revision: state.revision + 1,
         active: state.blocked ? state.active : !state.active,
-        moving: !!item.leaf,
         blocked: false,
       };
     return result('accepted');
   }
 
-  private move(world: InteractionWorld, input: InteractionStep) {
-    for (const [key, slot] of this.slots) {
-      if (!slot.state.moving) continue;
-      const change = interactionMotion(world, slot, input);
-      if (!change) this.slots.delete(key);
-      else slot.state = { ...change, revision: change.revision + 1 };
-    }
+  private passages(world: InteractionWorld) {
     for (const slot of this.slots.values()) {
       const {
         state,
-        item: { leaf, passage },
+        item: { passage },
       } = slot;
       const traversable = !!passage && world.spatial.query(passage).status === 'miss';
-      const placementRevision = leaf && world.leafRevision(leaf.placement);
-      if (state.traversable !== traversable || state.placementRevision !== placementRevision)
-        slot.state = {
-          ...state,
-          traversable,
-          placementRevision,
-          revision: state.revision + 1,
-        };
+      if (state.traversable !== traversable)
+        slot.state = { ...state, traversable, revision: state.revision + 1 };
     }
   }
 
@@ -285,10 +193,10 @@ export class Interactions {
     this.stepping = true;
     this.tick = input.tick;
     try {
-      this.sync(world, input.targets);
+      this.sync(input.targets);
       const focus = this.discover(world, input.views);
       const decisions = input.commands.map((command) => this.resolve(command, input.permit));
-      this.move(world, input);
+      this.passages(world);
       const results = decisions.map(({ command, status }): InteractionResult => {
         const state = this.state(command.target);
         return { command, status: state ? status : 'stale', state };

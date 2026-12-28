@@ -183,7 +183,7 @@ function voxelShadowMask(
   const masks = new Map<string, Uint32Array<ArrayBuffer>>();
   for (const light of owner.lights) {
     for (const member of light.members) {
-      if (member.prop !== undefined || !member.id.startsWith('light_')) continue;
+      if (!member.id.startsWith('light_')) continue;
       const cell = member.id
         .slice(6)
         .split('_')

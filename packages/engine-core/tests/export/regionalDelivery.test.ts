@@ -75,7 +75,6 @@ import { createRecordScope } from '../../src/project/stdlib/records';
 import { checkDelivery, insides, withDelivery } from '../support/regionalfaces';
 import { registerTest } from '../support/pending';
 import {
-  initialLights,
   KIT,
   BANDED,
   WORLD,
@@ -122,51 +121,6 @@ for (const tz of [-2, -1]) {
 const { bounds: lit, fragments: outdoors } = structureOf('a/beacon.ashfox');
 assert.equal(lit.max[1] - lit.min[1], 2);
 assert.ok(!outdoors.some((f) => f.role === 'interior'), 'a lamp out of doors loads as an inside');
-const checkLid = async (
-  source: RegionalSource,
-  tile: spec.RegionalTileRecord,
-  placed: spec.RegionalPlacement,
-) => {
-  const spatial = new RegionalSpatial(source, 'w');
-  const neighbour = tile.x < 0 ? tile.x + 1 : tile.x - 1;
-  const loadPair = (world: RegionalSpatial) =>
-    Promise.all([world.load(tile.x, tile.z), world.load(neighbour, tile.z)]);
-  const warm = new RegionalSpatial(source, 'w');
-  await loadPair(warm);
-  await loadPair(spatial);
-  warm.dispose();
-  const design = source.index.header.archetypes[placed.archetype]!;
-  assert.equal(design.leaves?.[0]?.id, 'lid');
-  const pose = {
-    placement: placed.id,
-    generation: spatial.revision.generation,
-    leaf: 'lid',
-    value: 86,
-    expectedRevision: 0,
-  };
-  const [dx, dz] = turned(...design.pivot, placed.turn);
-  const sight = {
-    origin: [placed.x - dx, placed.y / 2 + 1.5, placed.z - dz],
-    probe: { kind: 'point' },
-    path: { kind: 'cast', direction: [0, -1, 0], travel: 1 },
-    layers: ['model'],
-    limit: 4,
-  } as const;
-  const hit = spatial.query(sight).hits[0]!;
-  assert.equal(hit.frame, 'lid');
-  assert.ok(Math.abs(hit.fraction - (1.5 - 11 / 16)) < 1e-6);
-  assert.equal(spatial.poseLeaf(pose), 1);
-  assert.equal(spatial.query(sight).status, 'miss');
-  spatial.evict(neighbour, tile.z);
-  assert.equal(spatial.leafRevision(placed.id), 1);
-  spatial.evict(tile.x, tile.z);
-  assert.equal(spatial.poseLeaf({ ...pose, expectedRevision: 1 }), undefined);
-  await spatial.load(tile.x, tile.z);
-  assert.equal(spatial.query(sight).status, 'miss');
-  assert.equal(spatial.poseLeaf({ ...pose, expectedRevision: 1 }), undefined);
-  spatial.dispose();
-};
-
 const readBack = async (root: string): Promise<void> => {
   let flip = false;
   for (const ranges of [true, false]) {
@@ -227,14 +181,12 @@ const readBack = async (root: string): Promise<void> => {
         if (id === 'kit.hall') homes.push(row);
         if (id === 'kit.chest') {
           chests++;
-          if (ranges) await checkLid(source, tile, row);
         }
       }
     }
     assert.equal(chests, 1);
-    const [home, peer] = homes;
-    const placement = home!.id,
-      generation = spatial.revision.generation;
+    const [home] = homes;
+    const generation = spatial.revision.generation;
     const hall = source.index.header.archetypes[home!.archetype]!;
     const file = hall.files.find((f) => f.role === 'spatial.json')!;
     const exported = await source.file(file);
@@ -247,20 +199,10 @@ const readBack = async (root: string): Promise<void> => {
       [port!.id, port!.schema, port!.position, port!.normal],
       ['entrance', 'std.entry', [0, 1, 3.5], 'south'],
     );
-    const leaf = hall.leaves![0]!.id;
-    const pose = { placement, generation, leaf, value: 45, expectedRevision: 0 };
-    assert.equal(spatial.poseLeaf({ ...pose, generation: generation + 1 }), undefined);
-    assert.equal(spatial.poseLeaf(pose), 1);
-    assert.equal(spatial.poseLeaf(pose), undefined);
-    assert.equal(spatial.leafRevision(peer!.id), 0);
     const actor = { id: 'viewer', generation },
       target = { id: 'token', generation };
     const use = new Interactions(),
-      world = {
-        spatial,
-        leafRevision: spatial.leafRevision.bind(spatial),
-        poseLeaf: spatial.poseLeaf.bind(spatial),
-      };
+      world = { spatial };
     const command = { actor, target, expectedRevision: 0, action: 'use', sequence: 1 } as const;
     const peerActor = { ...actor, id: 'peer' };
     const inspect = { ...command, actor: peerActor, action: 'inspect' } as const;
@@ -274,7 +216,6 @@ const readBack = async (root: string): Promise<void> => {
     const input = {
       tick: 1,
       views: [view, { ...view, actor: peerActor }],
-      bodies: [],
       targets: [{ target, prompt: 'Take', point: [-0.5, 99, -0.5], exclusive: true }],
       commands: [inspect, inspect, command, command, { ...command, actor: peerActor, sequence: 2 }],
       permit: () => true,
@@ -288,7 +229,6 @@ const readBack = async (root: string): Promise<void> => {
     const beforeReload = reads;
     await spatial.load(-1, -1);
     assert.equal(reads, beforeReload);
-    assert.equal(spatial.poseLeaf({ ...pose, expectedRevision: 1 }), undefined);
     assert.throws(() => spatial.batch(() => spatial.evict(-1, -1)));
     assert.equal(spatial.query(ground).status, 'hit');
     const pending = spatial.load(-1, -1);
@@ -1621,63 +1561,17 @@ const run = async (root: string): Promise<void> => {
     const line = JSON.stringify(header, (_, value) => (value === record ? wrong : value));
     assert.throws(() => spec.readRegionalHeader(line), path);
   };
-  const room = inside.rooms.find((r) => r.emitters.some((e) => !e.defaultOn))!;
-  const opening = room.openings.find((o) => o.kind === 'door')!;
-  const [doorLeaf] = hall.leaves!;
-  assert.deepEqual(opening.leafIds, [doorLeaf!.id]);
-  reject(opening, { ...opening, leafIds: [] }, /leaf binding/);
-  reject(hall, { ...hall, leaves: [doorLeaf, doorLeaf] }, /invalid leaf/);
   const face = hall.fragments!.exterior[0]!;
   reject(face, { ...face, max: face.min }, /fragment/i);
-  reject(doorLeaf!, { ...doorLeaf, fragment: 'absent' }, /leaf|fragment/i);
   reject(hall.fragments!, { ...hall.fragments, exterior: [face, face] }, /fragment/i);
   reject(face, { ...face, trim: -1 }, /trim|fragment/i);
-  const [x, y, z, u, v] = opening.rect;
-  for (const [degrees, travel] of [
-    [0, 0],
-    [30, 0],
-    [45, 0],
-    [90, 0],
-    [0, 8],
-  ] as const) {
-    const angle = (degrees * Math.PI) / 180,
-      c = Math.cos(angle),
-      s = Math.sin(angle);
-    const pose = {
-      origin: [x + travel, y, z],
-      basis: [
-        [c, 0, -s],
-        [0, 1, 0],
-        [s, 0, c],
-      ],
-      boxes: [[0, 0, 0, u - x, v - y, 3]],
-    } as const;
-    const result = spec.effectiveOpening(opening, new Map([[doorLeaf!.id, pose]]));
-    assert.ok(
-      Math.abs(result.clearArea - (v - y) * Math.max(travel, (u - x) * (1 - c) - 3 * s)) < 1e-8,
-    );
-  }
-  const off = room.emitters.find((e) => !e.defaultOn)!;
-  assert.ok(!initialLights.some((l) => l.id === off.id));
-  const light = hall.lights!.find((l) => l.id === off.id)!;
-  assert.equal(light?.room, room.id);
-  const pendant = initialLights.find((l) => l.id === 'gallery:light:glow')!;
+  const light = header.archetypes.find((a) => a.id === 'fireplace')!.lights![0]!;
   assert.equal(light.radius, 15);
-  assert.equal(light.intensity, 2 * pendant.intensity);
-  reject(
-    hall.lights!,
-    hall.lights!.filter((l) => l !== light),
-    /stale emitter/,
-  );
+  assert.equal(light.intensity, 16);
+  assert.equal(light.position[1], 13 / 16);
   const member = light.members[0]!;
-  const prop = inside.props[member.prop!]!;
-  assert.equal(light.position[1] - prop.position[1], 13 / 16);
-  assert.equal(
-    prop.occurrence + ':' + header.archetypes[prop.archetype]!.targets![member.target]!.key,
-    off.id,
-  );
   const local = hall.targets!.find((t) => t.faces.length)!;
-  reject(member, { ...member, prop: inside.props.length }, /invalid light member/);
+  reject(member, { ...member, target: member.target + 1 }, /invalid light member/);
   reject(light, { ...light, members: [member, member] }, /invalid light member/);
   reject(local, { ...local, faces: [[0, 0, 1, 3]] }, /triangle range/);
   const overlap = [

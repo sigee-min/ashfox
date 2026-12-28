@@ -3,7 +3,6 @@ pub mod control;
 pub use ashfox_bevy_streaming::delta;
 pub mod entities;
 pub mod feedback;
-pub mod interact;
 pub mod navigation;
 
 use crate::foundation::regional::spatial::{SpatialAllowance, SpatialScratch, SpatialWorld};
