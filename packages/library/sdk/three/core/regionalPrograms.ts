@@ -110,21 +110,10 @@ export function verifyWorldPrograms(
 // Three polls each material's current program. Overlapping warmups can settle out of order.
 const passLinks = new WeakMap<THREE.Material, Set<Promise<void>>>();
 
-// A pipeline shares resources across variants. Wait for the union of their
-// native links, even if a sibling failed or was never submitted.
-function disposeAfterPassLinks(materials: Iterable<THREE.Material>, dispose: () => void) {
-  const links = new Set<Promise<void>>();
-  for (const material of materials) {
-    for (const link of passLinks.get(material) ?? []) links.add(link);
-  }
-  if (links.size) void Promise.allSettled(links).then(dispose);
-  else dispose();
-}
-
-export { disposeAfterPassLinks };
-
 export function disposeWorldPassMaterial(material: THREE.Material) {
-  disposeAfterPassLinks([material], () => material.dispose());
+  const pending = passLinks.get(material);
+  if (pending?.size) void Promise.allSettled(pending).then(() => material.dispose());
+  else material.dispose();
 }
 
 /** Private pass scenes can swap their quad material as soon as compileAsync returns. */

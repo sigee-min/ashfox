@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { threeAdapter } from '../adapter';
 import { getWorldSunVisibilityPass } from '../sunVisibility';
-import { compileWorldPass, disposeAfterPassLinks } from '../regionalPrograms';
+import { compileWorldPass, disposeWorldPassMaterial } from '../regionalPrograms';
 import type { LookQualityTier } from '../../../spec/look';
 import {
   POST_BLOOM,
@@ -1023,17 +1023,15 @@ export class PostPipeline {
   }
 
   dispose(): void {
-    disposeAfterPassLinks(this.quadMaterials, () => {
-      this.gbuffer.dispose();
-      this.motion.dispose();
-      this.screenLighting.dispose();
-      this.targets.release();
-      uniformsOf(this.mats.composite).uEmissiveTex!.value = this.emptyEmissiveTex;
-      this.quadGeo.dispose();
-      this.fallbackRay3D.dispose();
-      this.fallbackTex.dispose();
-      this.emptyEmissiveTex.dispose();
-      for (let i = 0; i < this.mats.all.length; i += 1) this.mats.all[i]!.dispose();
-    });
+    this.gbuffer.dispose();
+    this.motion.dispose();
+    this.targets.release();
+    uniformsOf(this.mats.composite).uEmissiveTex!.value = this.emptyEmissiveTex;
+    this.quadGeo.dispose();
+    this.fallbackRay3D.dispose();
+    this.fallbackTex.dispose();
+    this.emptyEmissiveTex.dispose();
+    // Three polls only the current program of each submitted material.
+    for (const material of this.quadMaterials) disposeWorldPassMaterial(material);
   }
 }

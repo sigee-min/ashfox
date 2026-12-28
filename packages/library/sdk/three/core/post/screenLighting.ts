@@ -378,11 +378,4 @@ export class PostScreenLightingPass {
     this.phaseIndex = (this.phaseIndex + 1) % 8;
     return 5;
   }
-
-  dispose(): void {
-    this.traceMat.dispose();
-    this.blurMat.dispose();
-    this.temporalMat.dispose();
-    this.applyMat.dispose();
-  }
 }

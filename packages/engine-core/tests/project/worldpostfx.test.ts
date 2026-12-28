@@ -886,17 +886,20 @@ export async function run(atmosphere) {
     gl.getParameter = oGet; gl.isEnabled = oEn; gl.checkFramebufferStatus = oChk; renderer.compileAsync = oComp; pg.dispose();
     for (const [mode, fail] of [['first', 0], ['second', 1], ['cancel', 0], ['success', -1], ['overlap', 3], ['throw', -1]] as const) {
       const graph = new AshfoxPostGraph(renderer, 'high'), error = new Error(mode);
-      const links: PromiseWithResolvers<void>[] = [], releases = new Map<THREE.Material, number>();
+      const textures = renderer.info.memory.textures;
+      const links: (PromiseWithResolvers<void> & { materials: THREE.Material[] })[] = [], releases = new Map<THREE.Material, number>();
       renderer.compileAsync = (scene) => {
         if (mode === 'throw' && links.length === 1) throw error;
+        const materials: THREE.Material[] = [];
         scene.traverse(mesh => {
           if (mesh instanceof THREE.Mesh) for (const mat of [mesh.material].flat()) {
+            materials.push(mat);
             if (releases.has(mat)) continue;
             releases.set(mat, 0);
             mat.addEventListener('dispose', () => releases.set(mat, releases.get(mat)! + 1));
           }
         });
-        const link = Promise.withResolvers<void>(); links.push(link); return link.promise;
+        const link = Promise.withResolvers<void>(); links.push({ ...link, materials }); return link.promise;
       };
       const warm = async () => graph.prewarm(new THREE.Scene(), cam);
       const first = warm(), last = mode === 'overlap' ? warm() : first;
@@ -904,10 +907,12 @@ export async function run(atmosphere) {
       if (fail >= 0) links.splice(fail, 1)[0]!.reject(error);
       if (mode !== 'success') eq(await last.catch(e => e), error, mode);
       graph.dispose();
+      eq(renderer.info.memory.textures, textures, mode + ' releases targets immediately');
       const pending = links.shift()!;
       for (const link of links) link.resolve();
       await new Promise(requestAnimationFrame);
-      ok(releases.size && [...releases.values()].every(n => n === 0), mode + ' retained');
+      ok(pending.materials.length, mode + ' submitted');
+      for (const [mat, n] of releases) eq(n, pending.materials.includes(mat) ? 0 : 1, mode + ' link lifetime');
       pending.resolve();
       if (mode === 'success' || mode === 'overlap') await first;
       await new Promise(requestAnimationFrame);

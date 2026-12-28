@@ -1234,8 +1234,6 @@ export class PostMotionPass {
     this.proxies.clear();
     this.dummyBoneTex.dispose();
     this.dummyInstTex.dispose();
-    this.resolveMat.dispose();
-    this.copyMat.dispose();
     this.clearMotionBindings();
     this.clearIdBindings();
     this.motionBindingPool.length = this.idBindingPool.length = 0;
