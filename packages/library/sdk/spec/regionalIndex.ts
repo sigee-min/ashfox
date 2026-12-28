@@ -1781,6 +1781,7 @@ const checkFragmentFile = (file: RegionalFileRef, id: string) => {
   const digest = (s: string) => /^sha256:[0-9a-f]{64}$/.test(s);
   if (
     !digest(file.sha256) ||
+    !file.bytes ||
     file.bytes > WORLD_DELIVERY_MAX_FILE_BYTES ||
     (file.parts && (file.parts.length < 2 || !file.parts.every(digest)))
   )

@@ -47,7 +47,7 @@ interface VoxelDocument {
 interface VoxelTrim {
   cells: [number, number, number][];
 }
-function voxelTrimTable(data: DataView, d: RegionalVoxelDirectory) {
+export function voxelTrimTable(data: DataView, d: RegionalVoxelDirectory) {
   const [w, h, depth] = d.size!;
   const sx = Math.ceil(w / 16),
     sz = Math.ceil(depth / 16);
