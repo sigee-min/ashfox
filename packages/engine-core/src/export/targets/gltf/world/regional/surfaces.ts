@@ -95,15 +95,12 @@ export const shareSurfaces = (
     };
   });
   const ids = plan.surfaces.map((surface) => surface.id);
-  const { surfaceOf: roles, soilDepthTicks } = plan.ground;
+  const roles = plan.ground.domain.surfaceOf;
   const ground: RegionalGround = {
     skins: skins.map((layers) =>
       layers.map(({ top, side }) => ({ top: layerOf(top), side: layerOf(side) })),
     ),
     ids,
-    soil: roles.soil,
-    rock: roles.rock,
-    soilDepthTicks,
   };
   return {
     albedoOf,

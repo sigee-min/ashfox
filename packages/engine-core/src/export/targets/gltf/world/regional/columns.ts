@@ -66,6 +66,8 @@ export const createColumns = (side: number, pad: number): Columns => {
   return {
     side,
     pad,
+    strata: new Map(),
+    soilDepth: new Uint16Array(count),
     ground: new Int16Array(count),
     solids: [],
     surface: new Uint8Array(count),
@@ -97,6 +99,21 @@ export const groundBand = (depth: number, soilDepthTicks: number): 'lip' | 'soil
   return depth <= LIP_TICKS + soilDepthTicks ? 'soil' : 'rock';
 };
 
+export function skinAt(c: Columns, i: number, high: number) {
+  return (
+    c.strata.get(i)?.get(high) ?? {
+      surface: c.surface[i]!,
+      surfaceId: c.surfaceId[i]!,
+      lip: c.lip[i]!,
+      soil: c.soil[i]!,
+      soilId: c.soilId[i]!,
+      rock: c.rock[i]!,
+      rockId: c.rockId[i]!,
+      soilDepth: c.soilDepth[i]!,
+    }
+  );
+}
+
 const holds = (columns: Columns, x: number, z: number): boolean => {
   const end = columns.side + columns.pad;
   return x >= -columns.pad && x < end && z >= -columns.pad && z < end;
@@ -105,6 +122,7 @@ const holds = (columns: Columns, x: number, z: number): boolean => {
 const COLUMN_ARRAYS = [
   'ground',
   'surface',
+  'soilDepth',
   'surfaceId',
   'soilId',
   'rockId',
@@ -131,6 +149,8 @@ export const copyRun = (
 ): void => {
   for (const name of COLUMN_ARRAYS) to[name].set(from[name].subarray(at, at + length), toAt);
   for (let step = 0; step < length; step += 1) {
+    const layers = from.strata.get(at + step);
+    if (layers) to.strata.set(toAt + step, layers);
     to.spans[toAt + step] = from.spans[at + step]!;
     if (from.solids[at + step]) to.solids[toAt + step] = from.solids[at + step]!;
   }

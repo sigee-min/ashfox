@@ -1,0 +1,46 @@
+ashfox 1
+world traverse {
+  import "../module/profiles.ashfox" as p;
+  seed = 417;
+  block = 1m;
+  eye_above = 96m;
+  travel = (384m, 192m);
+  projection_scale = 850;
+  look = p.day;
+
+  terrain ground { preset = p.pasture; size = (384m, 192m); }
+  terrain coast {
+    preset = p.outcrop; size = (116m, 192m); at = (-134m, 0m, 0m); frame = world;
+    priority = 3; transition = 20b;
+    axis_x = [-37b, -33b, -42b, -35b]; axis_z = [-96b, -38b, 20b, 96b];
+    width = [34b, 27b, 38b, 30b]; relief = [-32b, -30b, -33b, -32b]; falloff = [0.18, 0.22, 0.2, 0.18];
+  }
+  terrain reeds {
+    preset = p.marsh; size = (100m, 96m); at = (-62m, 0m, -46m); frame = world;
+    priority = 4; transition = 22b; climate = (0, 76); erosion = 0.7;
+  }
+  terrain channel {
+    preset = p.outcrop; size = (144m, 192m); at = (38m, 8m, 0m); frame = world;
+    priority = 3; transition = 32b; erosion = 0.2;
+    axis_x = [-18b, 6b, -9b, 10b, -14b]; axis_z = [-96b, -45b, -6b, 42b, 96b];
+    width = [19b, 15b, 21b, 14b, 23b]; relief = [-29b, -31b, -30b, -26b, -28b]; falloff = [0.3, 0.4, 0.3, 0.28, 0.4];
+  }
+  terrain steps {
+    preset = p.pasture; size = (128m, 192m); at = (128m, 9m, 0m); frame = world;
+    priority = 4; transition = 28b; terrace = 4b; phase = 1b;
+    axis_x = [14b, -4b, 20b]; axis_z = [-96b, 0b, 96b];
+    width = [67b, 58b, 64b]; relief = [25b, 19b, 24b]; falloff = [1, 1.4, 1];
+  }
+  terrain vault {
+    preset = p.outcrop; size = (54m, 32m); at = (68m, -44m, -40m); frame = world;
+    priority = 5; transition = 6b; altitude = (-12b, 9b);
+  }
+  terrain ledge {
+    preset = p.outcrop; size = (42m, 32m); at = (68m, 31m, -40m); frame = world;
+    priority = 4; transition = 10b; altitude = (40b, 62b); depth = (0b, 12b);
+  }
+  preview crossing {
+    camera = perspective; at = (-104m, 42m, 62m); target = (-66m, 12m, 0m);
+    size = (1280, 720);
+  }
+}

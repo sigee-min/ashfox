@@ -1,7 +1,7 @@
 /** Finest mesh input, after basement excavation and before any reduction. */
 import { spatialBoxes } from '../../../../../compiler/structure/meta/spatial';
 import type { SpatialBody, SpatialBox } from '../../../../../../../library/sdk/spec/spatial';
-import { columnAt } from './columns';
+import { skinAt, columnAt } from './columns';
 import { COLUMN_FLAG, NO_WATER, type Columns, type Sidecar } from './types';
 
 export function spatialTerrain(view: Columns): Sidecar {
@@ -25,7 +25,8 @@ export function spatialTerrain(view: Columns): Sidecar {
             (z + 1) * 16,
           ]);
       };
-      for (const { low, high } of view.solids[i]!) add('terrain', view.surface[i]!, low, high);
+      for (const { low, high } of view.solids[i]!)
+        add('terrain', skinAt(view, i, high).surface, low, high);
       if (view.flags[i]! & COLUMN_FLAG.bridge)
         add('bridge', view.roof[i]!, view.base[i]!, view.top[i]!);
       if (water !== NO_WATER) add('water', view.waterKind[i]!, top, water);

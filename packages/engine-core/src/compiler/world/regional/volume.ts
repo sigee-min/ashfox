@@ -2,8 +2,10 @@
  * A run is half open. No row or iterator represents a gap between runs. */
 import { blockSalt, worldBlockHash } from '../../../math/blockHash';
 import type { WorldBlockIntent } from '../../../project/world/intent';
+import { blendHeight, contributors, fieldHeight } from '../regions/fields';
 import {
   floorDiv,
+  normalizeTerrain,
   region,
   type CatchmentSummary,
   type RegionTerrainSpec,
@@ -163,6 +165,7 @@ function column(
   floor: number,
   top: number,
   epoch: number,
+  layers: readonly Operand[],
 ) {
   const ops: Operand[] = [];
   // A missing intersection in the bin or outside this footprint resets all
@@ -179,8 +182,9 @@ function column(
     if (edge > 0) ops.push({ ...b, primitive: 'box', edge });
   }
   if (!epoch) {
-    if (!ops.length) return;
-    ops.push(surfaceOperand(floor, top));
+    if (!ops.length && !layers.length) return;
+    if (layers.length) ops.push(...layers);
+    else ops.push(surfaceOperand(floor, top));
   } else {
     while (ops.length && ops.at(-1)!.op !== 'union') ops.pop();
     if (!ops.length) return [];
@@ -213,6 +217,47 @@ function binVolumes(block: Terrain, seed: number, side: number) {
   return { bins, intersections };
 }
 
+// Band endpoints and all signed density tests address half-cell centres.
+// Box operations are min/max, so their final sign test commutes with clipping
+// these linear density intervals at their exact zero.
+function layersOf(
+  spec: RegionTerrainSpec,
+  seed: number,
+  floor: number,
+  bins: Map<string, Box[]>,
+  side: number,
+) {
+  const sources = spec.sources ?? [];
+  const bands = sources.filter((s) => s.weight && (s.altitude || s.depth));
+  if (!bands.length) return;
+  for (const { minX, minZ, maxX, maxZ } of bands)
+    for (let z = floorDiv(minZ, side); z <= floorDiv(maxZ - 1, side); z++)
+      for (let x = floorDiv(minX, side); x <= floorDiv(maxX - 1, side); x++) {
+        const key = `${x},${z}`;
+        if (!bins.has(key)) bins.set(key, []);
+      }
+  const domain = normalizeTerrain({ ...spec, sources: undefined });
+  return (x: number, z: number, top: number) => {
+    const samples = contributors(sources, x, z, seed);
+    const cuts = new Set([floor, 32767]);
+    for (const s of samples) {
+      for (const y of [s.low, s.high]) if (y > floor && y < 32767) cuts.add(Math.ceil(y - 0.5));
+    }
+    if (cuts.size === 2 && !samples.some((s) => s.source.altitude || s.source.depth)) return [];
+    const sorted = [...cuts].sort((a, b) => a - b);
+    const base = fieldHeight(x, z, seed, domain, 1);
+    const shift = top - Math.round(blendHeight(base, samples));
+    const layers: Operand[] = [];
+    for (let i = 1; i < sorted.length; i++) {
+      const low = sorted[i - 1]!;
+      const height = blendHeight(base, samples, low + 0.5) + shift;
+      const high = Math.min(sorted[i]!, Math.round(height));
+      if (high > low) layers.push(surfaceOperand(low, high));
+    }
+    return layers.length ? layers : [surfaceOperand(floor, floor)];
+  };
+}
+
 export function terrainField(
   block: Terrain,
   spec: RegionTerrainSpec,
@@ -220,23 +265,27 @@ export function terrainField(
   seed: number,
   floor: number,
   side: number,
+  top: number,
 ): TerrainField {
   const { bins, intersections } = binVolumes(block, seed, side);
   const tiles = new Map<string, Map<number, readonly Run[]>>();
   const cuts: SignedCell[] = [];
-  let top = floor;
+  const layers = layersOf(spec, seed, floor, bins, side);
   for (const [key, boxes] of bins) {
     const [tx, tz] = key.split(',').map(Number) as [number, number];
     const tile = region(seed, spec, { tx, tz }, { number: 0, edits: [] }, summary);
     const rows = new Map<number, readonly Run[]>();
     for (let i = 0; i < tile.heights.length; i++) {
+      const x = tile.minX + (i % side),
+        z = tile.minZ + Math.floor(i / side);
       const runs = column(
         boxes,
-        tile.minX + (i % side),
-        tile.minZ + Math.floor(i / side),
+        x,
+        z,
         floor,
         tile.heights[i]!,
         intersections,
+        layers?.(x, z, tile.heights[i]!) ?? [],
       );
       if (!runs) continue;
       rows.set(i, runs);

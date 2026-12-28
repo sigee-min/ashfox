@@ -6,7 +6,7 @@ import { brickOrigin, cellIndices, readCell } from '../../../../../compiler/stru
  * all read it.
  */
 import { LIGHT_SOLID, propagateBlockLight } from '../../../../../lighting/voxelLight';
-import { cellOf, columnAt, eachDug, groundBand, turnFaces } from './columns';
+import { skinAt, cellOf, columnAt, eachDug, groundBand, turnFaces } from './columns';
 import { CELL_FLAG, COLUMN_FLAG } from './types';
 import type { Columns, LeafInput, Placement, RegionalContext, Solid } from './types';
 
@@ -118,16 +118,17 @@ interface Cells {
 const fillTerrain = ({ volume }: Cells, input: LeafInput, context: RegionalContext): void => {
   const { size, height, y0, codes, closed, pad } = volume;
   const { columns } = input;
-  const { soilDepthTicks } = context.ground;
+
   for (let z = -pad; z < size - pad; z += 1) {
     for (let x = -pad; x < size - pad; x += 1) {
       const at = columnAt(columns, x, z);
       const base = ((z + pad) * size + x + pad) * height;
       for (const { low, high } of columns.solids[at]!) {
+        const skin = skinAt(columns, at, high);
         if (low === context.floorTick) volume.base[at] = 1;
         for (let y = Math.max(0, low - y0); y < Math.min(height, high - y0); y += 1) {
-          const band = groundBand(high - y0 - y, soilDepthTicks);
-          codes[base + y] = 1 + columns[band === 'lip' ? 'surface' : band][at]!;
+          const band = groundBand(high - y0 - y, skin.soilDepth);
+          codes[base + y] = 1 + skin[band === 'lip' ? 'surface' : band];
           closed[base + y] = LIGHT_SOLID;
         }
       }

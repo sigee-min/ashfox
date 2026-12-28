@@ -315,16 +315,17 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
   const input = { ...cutLeaf([0, 0], ring.slice, context), bare: false };
   const { ground, pad, lip, soil, rock, surface } = input.columns;
   const { skins } = context.ground;
-  const grass = skins[context.ground.rock]![0]!;
+  const grass = skins[plan.ground.domain.surfaceOf.rock]![0]!;
   surface.fill(grass.top);
   lip.fill(grass.side);
-  soil.fill(skins[context.ground.soil]![0]!.side);
+  soil.fill(skins[plan.ground.domain.surfaceOf.soil]![0]!.side);
   rock.fill(context.layers.bridge);
   for (let i = 0; i < ground.length; i++) ground[i] = (i % (side + 2 * pad)) - pad < 4 ? 33 : 10;
   const ctx = { ...context, floorTick: -33 };
-  const thin = { ...ctx, ground: { ...ctx.ground, soilDepthTicks: 1 } };
+  input.columns.soilDepth.fill(0);
   const bare = delivery.runRegionalJob({ kind: 'leaf', input }, ctx);
-  const leaf = delivery.runRegionalJob({ kind: 'leaf', input }, thin);
+  input.columns.soilDepth.fill(1);
+  const leaf = delivery.runRegionalJob({ kind: 'leaf', input }, ctx);
   const { directory, slices } = leaf.voxels!;
   const occupied = directory.bricks.flatMap(({ at: [x, y, z], grid }) =>
     x === 0 && z === 0
@@ -349,7 +350,7 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
       children: Array(4).fill(leaf),
       rim: ring.rimOf(1, 0, 0),
     },
-    thin,
+    ctx,
   );
   for (const tile of [leaf, parent]) {
     const parsed = parseGlb(tile.glb);
@@ -465,7 +466,7 @@ const run = async (): Promise<void> => {
       assert.deepEqual([...readAccessor(doc, bin, 0)], [0, 0, 0, 1, 0, 0, 0, 1, 0]);
     }
     await limits(first.directory, root);
-    wideTile(plan, { ...context!, ground: { ...context!.ground, soilDepthTicks: 0 } });
+    wideTile(plan, context!);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

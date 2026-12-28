@@ -46,10 +46,6 @@ export interface RegionalGround {
   readonly skins: readonly (readonly GroundSkin[])[];
   /** Ids of `plan.surfaces`, which paving cells name. */
   readonly ids: readonly string[];
-  /** Indices in `skins` of the soil and rock surfaces. */
-  readonly soil: number;
-  readonly rock: number;
-  readonly soilDepthTicks: number;
 }
 
 /** A structure or prop file as the coarse levels and the baked data see it. */
@@ -138,7 +134,20 @@ export interface CellKinds {
  * One record per column of a square: its ground, its water and the spans that stand over the
  * ground. `side` columns per tile side, plus `pad` columns around it.
  */
+export interface ColumnSkin {
+  readonly surface: number;
+  readonly surfaceId: number;
+  readonly lip: number;
+  readonly soil: number;
+  readonly soilId: number;
+  readonly rock: number;
+  readonly rockId: number;
+  readonly soilDepth: number;
+}
+
 export interface Columns {
+  readonly strata: Map<number, ReadonlyMap<number, ColumnSkin>>;
+  readonly soilDepth: Uint16Array;
   readonly side: number;
   readonly pad: number;
   readonly solids: (readonly Run[])[];

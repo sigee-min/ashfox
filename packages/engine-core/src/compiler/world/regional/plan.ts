@@ -77,7 +77,7 @@ const scaledPlants = (surfaces: RegionalPlan['surfaces'], factor = 1): RegionalP
 export const planRegionalWorld = (input: RegionalInput): RegionalResult => {
   try {
     const terrain = resolveTerrain(input.intent, input.packs);
-    const facts = { ...planGround(input), ...factsOf(input) };
+    const facts = { ...planGround(input, terrain.spec.id), ...factsOf(input) };
     const stats: ZoneStats = {
       frontageSolves: 0,
       portChanges: 0,

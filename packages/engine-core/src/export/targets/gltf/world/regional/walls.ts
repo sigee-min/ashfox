@@ -7,7 +7,7 @@
  * crack.
  */
 import { CLASSES } from './bake';
-import { columnAt } from './columns';
+import { skinAt, columnAt } from './columns';
 import { lightClass, maxRunOf, solidFace, waterFace } from './faces';
 import type { TileMesh } from './faces';
 import { COLUMN_FLAG, LIP_TICKS, NO_WATER } from './types';
@@ -106,18 +106,19 @@ const coverOf = (columns: Columns, at: number): Range | null => {
 
 /** The upright surface of a column from the floor up: rock, soil and lip, then what covers it. */
 const bandsOf = (mesh: TileMesh, columns: Columns, at: number, steps: boolean): Band[] => {
-  const { soilDepthTicks, cell } = mesh.spec;
+  const { cell } = mesh.spec;
   const bands: Band[] = [];
   for (const { low: floorTick, high: ground } of columns.solids[at]!) {
     const lip = ground - LIP_TICKS * (steps ? cell : 1);
-    const soil = lip - soilDepthTicks;
+    const skin = skinAt(columns, at, ground);
+    const soil = lip - skin.soilDepth;
     bands.push(
-      { low: floorTick, high: Math.min(ground, soil), layer: columns.rock[at]! },
-      { low: Math.max(floorTick, soil), high: lip, layer: columns.soil[at]! },
+      { low: floorTick, high: Math.min(ground, soil), layer: skin.rock },
+      { low: Math.max(floorTick, soil), high: lip, layer: skin.soil },
       {
         low: Math.max(floorTick, lip),
         high: ground,
-        layer: steps ? columns.surface[at]! : columns.lip[at]!,
+        layer: steps ? skin.surface : skin.lip,
         top: steps || Number.isInteger((ground * mesh.spec.blockMeters) / 2) ? undefined : ground,
       },
     );

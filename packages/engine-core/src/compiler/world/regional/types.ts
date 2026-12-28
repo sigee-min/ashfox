@@ -146,6 +146,7 @@ export interface PlanSurface {
   readonly patchBlocks: number;
   readonly layers: readonly WorldSurfaceLayer[];
   readonly decoration?: WorldDecoration;
+  readonly decorationHeight?: number;
 }
 
 /** What a column is, as the index in `TileColumns.role`; `built` holds a constructed surface. */
@@ -153,6 +154,11 @@ export const GROUND_ROLES = ['top', 'shore', 'rock', 'bed', 'built'] as const;
 export type GroundRole = Exclude<(typeof GROUND_ROLES)[number], 'built'>;
 
 export interface PlanGround {
+  readonly domain: GroundFamily;
+  readonly families: ReadonlyMap<string, GroundFamily>;
+  readonly shoreBlocks: number;
+}
+export interface GroundFamily {
   /** Index in `surfaces` of each role and of the soil under the skin. */
   readonly surfaceOf: Readonly<Record<GroundRole | 'soil', number>>;
   /** Depth of `soil` below the skin; further down lies the surface of `rock`. */
@@ -164,7 +170,18 @@ export interface PlanGround {
 }
 
 /** One entry per column of a tile, row by row, `z * tileBlocks + x` from its least corner. */
+export interface GroundChoice {
+  readonly family: GroundFamily;
+  readonly role: number;
+  readonly surface: number;
+  readonly layer: number;
+  readonly soil: number;
+  readonly rock: number;
+}
+
 export interface TileColumns {
+  readonly family: readonly GroundFamily[];
+  readonly strata: ReadonlyMap<number, ReadonlyMap<number, GroundChoice>>;
   /** Index in `GROUND_ROLES`. */
   readonly role: Uint8Array;
   /** Index in `surfaces` of the skin, and its layer. */

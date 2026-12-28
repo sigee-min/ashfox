@@ -8,7 +8,7 @@ import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { withDelivery } from '../support/regionalfaces';
 import { registerTest } from '../support/pending';
-import { deliveryWorld, NEAR, poolOf } from '../support/regionaldelivery';
+import { KIT, deliveryWorld, NEAR, poolOf } from '../support/regionaldelivery';
 
 /** A publication of a regional world is atomic, and the same input gives the same bytes (#3720). */
 const unread = encodeGlbContainer({}, new Uint8Array(0)).subarray(1);
@@ -104,5 +104,29 @@ registerTest(
       delivery.writeRegional({ ...result, poolOf: counted }),
     );
     assert.equal(actual.generation, control.generation);
+    const flat = KIT.replace('relief = 10m', 'relief = 0m').replace(/landform bay [^}]+}/, '');
+    const source = `terrain alpine { preset = k.coast; size = (16m, 16m);
+      at = (0m, 24m, 0m); frame = world; priority = 0; weight = 3;
+      altitude = (20b, 32b); depth = (0b, 12b); climate = (0, 100); }`;
+    const plain = NEAR.replace(/zone core[^]*?preview/, 'preview');
+    const before = deliveryWorld(plain.replace('terrain ground', source + ' terrain ground'), flat);
+    const after = deliveryWorld(plain.replace('preview', source + ' preview'), flat);
+    for (const tx of [0, -1]) {
+      const a = regionalTile(before.plan, { tx, tz: 0 });
+      const b = regionalTile(after.plan, { tx, tz: 0 });
+      assert.deepEqual(a.solids[tx === 0 ? 0 : 63], [
+        { low: -18, high: 14 },
+        { low: 40, high: 50 },
+      ]);
+      assert.deepEqual(a.solids, b.solids);
+      assert.deepEqual(a.columns, b.columns);
+      assert.deepEqual(a.decorations, b.decorations);
+    }
+    const serial = await publishRegional(root, delivery.writeRegional(before.world));
+    const parallel = await publishRegional(
+      root,
+      delivery.writeRegional({ ...after.world, poolOf: counted }),
+    );
+    assert.equal(serial.generation, parallel.generation);
   }),
 );

@@ -71,19 +71,47 @@ const ROCK = GROUND_ROLES.indexOf('rock');
 
 /** A rock outcrop continues its chosen side down to the deep rock boundary. */
 const skin = (columns: Columns, tile: RegionalTile, context: RegionalContext): void => {
-  const { skins, soil, rock } = context.ground;
+  const { skins } = context.ground;
   const planned = tile.columns;
-  for (let at = 0; at < columns.ground.length; at += 1) {
-    const top = skins[planned.surface[at]!]![planned.layer[at]!]!;
-    columns.surfaceId[at] = planned.surface[at]!;
-    columns.surface[at] = top.top;
-    columns.lip[at] = top.side;
-    const exposed = planned.role[at] === ROCK;
-    columns.soilId[at] = exposed ? planned.surface[at]! : soil;
-    columns.soil[at] = exposed ? top.side : skins[soil]![planned.soil[at]!]!.side;
-    columns.rockId[at] = rock;
-    columns.rock[at] = skins[rock]![planned.rock[at]!]!.side;
+  function layers(choice: import('../../../../../compiler/world/regional').GroundChoice) {
+    const { surface: surfaceId, family, role, layer } = choice;
+    const top = skins[surfaceId]![layer]!;
+    const { soil, rock } = family.surfaceOf;
+    const exposed = role === ROCK;
+    return {
+      surfaceId,
+      surface: top.top,
+      lip: top.side,
+      soilId: exposed ? surfaceId : soil,
+      soil: exposed ? top.side : skins[soil]![choice.soil]!.side,
+      rockId: rock,
+      rock: skins[rock]![choice.rock]!.side,
+      soilDepth: family.soilDepthTicks,
+    };
   }
+  for (let at = 0; at < columns.ground.length; at++) {
+    const skin = layers({
+      surface: planned.surface[at]!,
+      family: planned.family[at]!,
+      role: planned.role[at]!,
+      layer: planned.layer[at]!,
+      soil: planned.soil[at]!,
+      rock: planned.rock[at]!,
+    });
+    for (const key of [
+      'surfaceId',
+      'surface',
+      'lip',
+      'soilId',
+      'soil',
+      'rockId',
+      'rock',
+      'soilDepth',
+    ] as const)
+      columns[key][at] = skin[key];
+  }
+  for (const [at, row] of planned.strata)
+    columns.strata.set(at, new Map([...row].map(([high, choice]) => [high, layers(choice)])));
 };
 
 /** Constructed cells: what counts as street or walk further up, and the decks of bridges. */
