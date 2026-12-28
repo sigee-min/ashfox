@@ -284,8 +284,9 @@ export const checkCatalogAndStdlib = async (outputRoot, repositoryRoot, failures
   );
   for (const domain of DOMAIN_IDS) {
     const count = actualDomainCounts[domain] || 0;
-    if (domain === 'world' ? count !== 1 : count < 1) {
-      failures.push(`Expected ${domain === 'world' ? 1 : '>=1'} ${domain} entries, got ${count}`);
+    const exported = [...expected.values()].filter((entry) => entry.domain === domain).length;
+    if (count !== exported || count < 1) {
+      failures.push(`Expected ${exported || '>=1'} ${domain} entries, got ${count}`);
     }
   }
   await checkStdlibCatalog(outputRoot, repositoryRoot, catalogEntries, failures);

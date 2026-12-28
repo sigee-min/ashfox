@@ -1,5 +1,5 @@
 {
-  "revision": "cd13e3817b4d000f89add246daea7b26f18b36be",
+  "revision": "68adc80c3cb3a39dcfb84bca5c5a288f20fbc8d7",
   "command": "ashfox render <source> --view still --output <id>.png",
   "capture": {
     "size": [
@@ -60,8 +60,8 @@
       "sourceDigest": "33819ad2c3ed143de64085eb65ab6fc9ff46532d355d3f2612391b3b37644bce",
       "view": "camera = perspective; at = (92m, 34m, 96m); target = (-2m, 12m, 6m); camera { fov = 56; } stage = golden_hour; weather = clear;",
       "files": {
-        "/assets-previews/fantasy-harbor.webp": "053c0056a8348f1a06945d65053427cebc7e6c9c0f57f44959d142d1e94272c5",
-        "/assets-previews/fantasy-harbor-thumb.webp": "93a963e444e054b1d91dee5e1cf4d084ff13df7f8e5bf9a1e305a784de883ddd"
+        "/assets-previews/fantasy-harbor.webp": "23ad8a5841a3852767da3b238febe61cdb52e0bddf04242bfd7d85f047c2c6ac",
+        "/assets-previews/fantasy-harbor-thumb.webp": "c9352ecbaa322bec9c1d8eef0f34e6c3f070b500f77f5089fee634ddeb5e6d22"
       }
     },
     "firefly_spiral": {
@@ -111,11 +111,11 @@
     },
     "port_sailor": {
       "source": "docs/showcase/assets/models/harbor/port_sailor.ashfox",
-      "sourceDigest": "feefa75f434acb78e60b5578bb6c17e7aaa0a855c6214e4a872f15cc100b14c9",
+      "sourceDigest": "42e4ec97b53e63fcc13b641b441b602c0a981796d9aa43b03f10a866ed062a14",
       "view": "azimuth = 36; elevation = 14;",
       "files": {
-        "/assets-previews/port-sailor.webp": "722818fa88a5401a040ed82da2e81c37b5a35aaf5229c5ed356bbaee036c2500",
-        "/assets-previews/port-sailor-thumb.webp": "37b51719d1cbdf5609f1dccf21d2fdbde0b7f30c3bf95cb2fc6aa1595e2cc0e2"
+        "/assets-previews/port-sailor.webp": "787f32f5a53e6164ec9eccd1aa5b9762bfd14747c0810805c96296011deae2ea",
+        "/assets-previews/port-sailor-thumb.webp": "66f9263baff410eba9353572fe0353f09c2630a9f114194b261d155d861e2cfe"
       }
     },
     "prismatic_ripple": {
@@ -161,6 +161,15 @@
       "files": {
         "/assets-previews/tideline-heron.webp": "1424fd36a20dae36d4e5e3a8258b6e4b68dbca06390bd56dc5f1c1274575a258",
         "/assets-previews/tideline-heron-thumb.webp": "0c83adeb4609b16dbb199b001d11a1754f8a3f651584634be933ec64ecdac3b7"
+      }
+    },
+    "watershed_frontier": {
+      "source": "docs/showcase/assets/worlds/watershed_frontier.ashfox",
+      "sourceDigest": "351cb0051e66f91a772cfcfa0f24326a88b8e13fe5a5d45711d4ae6395f1064c",
+      "view": "camera = perspective; at = (43m, 52m, -47m); target = (-8m, 31m, -91m); camera { fov = 58; } stage = noon; weather = clear;",
+      "files": {
+        "/assets-previews/watershed-frontier.webp": "49755095f620172bed44bec11200c740ebd55791e5078297170baefe99ded61c",
+        "/assets-previews/watershed-frontier-thumb.webp": "a92dfc3867f96b67fda5361ae41e168467588bc190e6b1bf2418238babcbcf81"
       }
     }
   }
