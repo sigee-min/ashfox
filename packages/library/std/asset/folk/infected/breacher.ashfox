@@ -61,10 +61,6 @@ model breacher {
   component BreacherForm {
     requires rig skeleton : rig.BipedRig;
     requires surface skin : BreacherFinish;
-    provides socket head_wear : rig.HeadMount capacity = one;
-    provides socket back_cape : rig.CapeMount capacity = one;
-    provides socket main_hand : rig.HandGrip capacity = one;
-    provides socket off_hand : rig.HandGrip capacity = one;
     bind bone root to skeleton.root;
     bind bone pelvis to skeleton.pelvis;
     bind bone spine to skeleton.spine;
@@ -84,18 +80,6 @@ model breacher {
     bind bone right_leg to skeleton.right_leg;
     bind bone right_shin to skeleton.right_shin;
     bind bone right_foot to skeleton.right_foot;
-    bind socket head_wear to bone head {
-      frame { at = (0, 7u, 0); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
-    }
-    bind socket back_cape to bone chest {
-      frame { at = (0, 6u, 2.2u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
-    }
-    bind socket main_hand to bone right_hand {
-      frame { at = (0, -1.5u, -0.5u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
-    }
-    bind socket off_hand to bone left_hand {
-      frame { at = (-0.5u, -1.5u, -1.1u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
-    }
     geometry {
       bone root {
         bone pelvis {

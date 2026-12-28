@@ -77,28 +77,24 @@ model pathfinder {
     bind bone chest to frame.chest;
     geometry {
       bone head {
-        bone head_gear {
-          cube hood { at = (4u, 24.5u, -3.5u); size = (1u, 7u, 7u); mirror_x = hood_pair; surface = skin.hood; collision { mode = exclude; } }
-          cube fold { at = (5u, 25u, -2u); size = (1u, 3u, 5u); mirror_x = fold_pair; surface = skin.fold; collision { mode = exclude; } }
-          cube wing { at = (5u, 28u, -1u); size = (2u, 1u, 2u); mirror_x = wing_pair; surface = skin.wing; collision { mode = exclude; } }
-          cube plume { at = (-7u, 29u, 0); size = (1u, 1u, 1u); surface = skin.plume; collision { mode = exclude; } }
-          cube feather { at = (-7.5u, 30u, -0.5u); size = (2u, 2u, 2u); surface = skin.feather; collision { mode = exclude; } }
-          cube brow { at = (-4.5u, 30.9u, -4.125u); size = (9u, 1u, 1u); surface = skin.brow; collision { mode = exclude; } }
-          cube veil { at = (-4.5u, 24.75u, -4.125u); size = (9u, 2u, 1u); surface = skin.veil; collision { mode = exclude; } }
-        }
+        cube hood { at = (4u, 24.5u, -3.5u); size = (1u, 7u, 7u); mirror_x = hood_pair; surface = skin.hood; collision { mode = exclude; } }
+        cube fold { at = (5u, 25u, -2u); size = (1u, 3u, 5u); mirror_x = fold_pair; surface = skin.fold; collision { mode = exclude; } }
+        cube wing { at = (5u, 28u, -1u); size = (2u, 1u, 2u); mirror_x = wing_pair; surface = skin.wing; collision { mode = exclude; } }
+        cube plume { at = (-7u, 29u, 0); size = (1u, 1u, 1u); surface = skin.plume; collision { mode = exclude; } }
+        cube feather { at = (-7.5u, 30u, -0.5u); size = (2u, 2u, 2u); surface = skin.feather; collision { mode = exclude; } }
+        cube brow { at = (-4.5u, 30.9u, -4.125u); size = (9u, 1u, 1u); surface = skin.brow; collision { mode = exclude; } }
+        cube veil { at = (-4.5u, 24.75u, -4.125u); size = (9u, 2u, 1u); surface = skin.veil; collision { mode = exclude; } }
       }
       bone chest {
-        bone chest_gear {
-          cube scarf { at = (-4.5u, 22.5u, -3u); size = (9u, 2u, 5u); surface = skin.scarf; collision { mode = exclude; } }
-          cube tail { at = (-3u, 15.5u, -3u); size = (2u, 7u, 1u); surface = skin.tail; collision { mode = exclude; } }
-          cube buckle { at = (-3u, 20u, -4u); size = (2u, 2u, 1u); surface = skin.buckle; collision { mode = exclude; } }
-          cube strap_top { at = (1u, 20.5u, -3u); size = (2u, 2u, 1u); surface = skin.strap_top; collision { mode = exclude; } }
-          cube strap_mid { at = (0, 18.5u, -3u); size = (2u, 2u, 1u); surface = skin.strap_top; collision { mode = exclude; } }
-          cube strap_low { at = (-1u, 16.5u, -3u); size = (2u, 2u, 1u); surface = skin.strap_top; collision { mode = exclude; } }
-          cube harness { at = (1u, 17u, 2u); size = (4u, 6u, 2u); surface = skin.harness; collision { mode = exclude; } }
-          cube arrow { at = (5u, 25u, 4u); size = (1u, 5u, 1u); surface = skin.arrow; collision { mode = exclude; } }
-          cube flight { at = (5u, 30u, 3u); size = (1u, 2u, 3u); surface = skin.flight; collision { mode = exclude; } }
-        }
+        cube scarf { at = (-4.5u, 22.5u, -3u); size = (9u, 2u, 5u); surface = skin.scarf; collision { mode = exclude; } }
+        cube tail { at = (-3u, 15.5u, -3u); size = (2u, 7u, 1u); surface = skin.tail; collision { mode = exclude; } }
+        cube buckle { at = (-3u, 20u, -4u); size = (2u, 2u, 1u); surface = skin.buckle; collision { mode = exclude; } }
+        cube strap_top { at = (1u, 20.5u, -3u); size = (2u, 2u, 1u); surface = skin.strap_top; collision { mode = exclude; } }
+        cube strap_mid { at = (0, 18.5u, -3u); size = (2u, 2u, 1u); surface = skin.strap_top; collision { mode = exclude; } }
+        cube strap_low { at = (-1u, 16.5u, -3u); size = (2u, 2u, 1u); surface = skin.strap_top; collision { mode = exclude; } }
+        cube harness { at = (1u, 17u, 2u); size = (4u, 6u, 2u); surface = skin.harness; collision { mode = exclude; } }
+        cube arrow { at = (5u, 25u, 4u); size = (1u, 5u, 1u); surface = skin.arrow; collision { mode = exclude; } }
+        cube flight { at = (5u, 30u, 3u); size = (1u, 2u, 3u); surface = skin.flight; collision { mode = exclude; } }
       }
     }
   }

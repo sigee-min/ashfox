@@ -577,15 +577,27 @@ model b {
     const plain = build(custom);
     const withCollision = (body: string) =>
       build(rigZone(shared + hip).replace('surface = sf.c;', 'surface = sf.c; ' + body));
-    const excluded = withCollision('collision { mode = exclude; }');
+    const exclude = 'collision { mode = exclude; }';
+    const excluded = withCollision(exclude);
     assert.deepEqual(excluded.hooks!.colliders, {
-      ...inherited.hooks!.colliders,
+      ...plain.hooks!.colliders,
       colliders: [],
     });
     const box = 'box { from = (0u,0u,0u); to = (1u,2u,1u); }';
     const proxy = 'collision { mode = proxy; ' + box + ' }';
     const visual = await exportModelProductToGlb(excluded);
-    assert.deepEqual(visual.bytes, (await exportModelProductToGlb(inherited)).bytes);
+    assert.deepEqual(visual.bytes, (await exportModelProductToGlb(plain)).bytes);
+    assert.throws(
+      () => build(modelZone(shared).replace('surface = sf.c;', 'surface = sf.c; ' + exclude)),
+      /asset\.empty-hitzone-bone/,
+    );
+    const gear = `cube pad { at = (4u,0,0); size = (2u,2u,2u); mirror_x = pair; surface = sf.c; ${exclude} }`;
+    const padded = build(rigZone(shared).replace('cube c', gear + ' cube c'));
+    assert.deepEqual(padded.hooks!.colliders!.hitzones, inherited.hooks!.colliders!.hitzones);
+    assert.deepEqual(
+      withCollision(proxy).hooks!.colliders!.hitzones,
+      inherited.hooks!.colliders!.hitzones,
+    );
     const rotated = withCollision('rotate = (0deg,45deg,0deg); ' + proxy);
     assert.equal(rotated.hooks!.colliders!.colliders[0]!.shape, 'convex');
     assert.deepEqual(withCollision(proxy).hooks!.colliders!.colliders, [
