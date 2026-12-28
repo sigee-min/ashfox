@@ -31,7 +31,6 @@ module presets {
     foam_g = 0.94;
     foam_b = 0.98;
     god_rays = 0.35;
-    underwater_clarity = 0.75;
     clarity = 0.88;
   }
 
@@ -63,7 +62,6 @@ module presets {
     foam_g = 0.94;
     foam_b = 0.98;
     god_rays = 0.35;
-    underwater_clarity = 0.75;
     clarity = 0.7;
   }
 
@@ -95,7 +93,6 @@ module presets {
     foam_g = 0.94;
     foam_b = 0.98;
     god_rays = 0.35;
-    underwater_clarity = 0.75;
     clarity = 0.84;
   }
 
@@ -127,7 +124,6 @@ module presets {
     foam_g = 0.94;
     foam_b = 0.98;
     god_rays = 0.35;
-    underwater_clarity = 0.75;
     clarity = 0.32;
   }
 
@@ -158,7 +154,6 @@ module presets {
     foam_g = 0.94;
     foam_b = 0.98;
     god_rays = 0.35;
-    underwater_clarity = 0.75;
     clarity = 0.9;
   }
 
@@ -189,7 +184,6 @@ module presets {
     foam_g = 0.94;
     foam_b = 0.98;
     god_rays = 0.35;
-    underwater_clarity = 0.75;
     clarity = 0.76;
   }
 
@@ -220,7 +214,6 @@ module presets {
     foam_g = 0.94;
     foam_b = 0.98;
     god_rays = 0.35;
-    underwater_clarity = 0.75;
     clarity = 0.72;
   }
 
@@ -257,7 +250,6 @@ module presets {
     foam_g = 0.94;
     foam_b = 0.98;
     god_rays = 0.35;
-    underwater_clarity = 0.75;
     clarity = 0.7;
   }
 
@@ -288,7 +280,6 @@ module presets {
     foam_g = 0.94;
     foam_b = 0.98;
     god_rays = 0.35;
-    underwater_clarity = 0.75;
     clarity = 0.2;
   }
 
@@ -320,7 +311,6 @@ module presets {
     foam_g = 0.94;
     foam_b = 0.98;
     god_rays = 0.35;
-    underwater_clarity = 0.75;
     clarity = 0.86;
   }
 }

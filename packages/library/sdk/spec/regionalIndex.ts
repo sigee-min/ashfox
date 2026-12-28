@@ -486,7 +486,6 @@ const REGIONAL_WATER_WIRE = {
   flowSpeedMps: wireRequired('nonneg'),
   clarity: wireRequired('nonneg'),
   godRayStrength: wireRequired('nonneg'),
-  underwaterClarity: wireRequired('nonneg'),
   foamColor: wireRequired('vec3'),
   waveClock: wireOptional('nonneg'),
 } satisfies Record<keyof RegionalWater, WireTable[string]>;
@@ -552,9 +551,7 @@ export function readRegionalScene(bytes: Uint8Array): RegionalScene {
       !body.preset.trim() ||
       ids.has(body.id) ||
       kinds.has(body.kind) ||
-      [body.minSurfaceAlpha, body.ggxRoughness, body.clarity, body.underwaterClarity].some(
-        (v) => v > 1,
-      ) ||
+      [body.minSurfaceAlpha, body.ggxRoughness, body.clarity].some((v) => v > 1) ||
       Object.values(body)
         .flat()
         .some((v) => typeof v === 'number' && (v < 0 || !Number.isFinite(Math.fround(v))))

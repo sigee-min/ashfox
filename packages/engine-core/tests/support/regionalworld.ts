@@ -21,15 +21,6 @@ import { STREETS } from './regionaldelivery';
 const STRUCTURES = join(__dirname, '../../../../docs/showcase/assets');
 const BASIS = join(__dirname, '../../../../node_modules/three/examples/jsm/libs/basis');
 
-// Every std preset has one underwater clarity; the lake's own shows which body the eye is in.
-const library = (): ReadonlyMap<string, string> =>
-  new Map(
-    [...loadLibraryCatalog()].map(([path, text]) => [
-      path,
-      text.replace(/(design ClearLake [\s\S]*?underwater_clarity = )0\.75/, '$10.5'),
-    ]),
-  );
-
 const source = (lanterns: string, block: number): Parameters<typeof openRegionalWorld>[0] => {
   const hall = readFileSync(join(STRUCTURES, 'structures/kiln_hall.ashfox'), 'utf8');
   // A floor below the ground gives the hall a cellar.
@@ -86,7 +77,7 @@ export const regionalSource = (
   return {
     configuration,
     files: Object.entries(files).map(([path, text]) => ({ path, source: text })),
-    virtualLibraries: new Map([...library(), ...replaced]),
+    virtualLibraries: new Map([...loadLibraryCatalog(), ...replaced]),
     entryPath: 'a/w.ashfox',
     evaluateStructureAudit: evaluateStructureQuality,
   };

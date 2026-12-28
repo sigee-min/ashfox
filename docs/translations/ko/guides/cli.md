@@ -136,7 +136,6 @@ npx --no-install ashfox bake assets/models/lamplighter.ashfox \
 | `ASHFOX_WATER_FOAM_STRENGTH` | `water.foamStrength` | `number in [0, 2]` |
 | `ASHFOX_WATER_CAUSTICS_STRENGTH` | `water.causticsStrength` | `number in [0, 2]` |
 | `ASHFOX_WATER_GOD_RAY_STRENGTH` | `water.godRayStrength` | `number in [0, 2]` |
-| `ASHFOX_WATER_UNDERWATER_CLARITY` | `water.underwaterClarity` | `number in [0, 1]` |
 | `ASHFOX_AUDIT_SPRITE_COLOR_LIMIT` | `audit.spriteColorLimit` | `integer in [1, 512]` |
 | `ASHFOX_WORLD_FLORA_DENSITY` | `world.floraDensity` | `number in [0, 2]` |
 

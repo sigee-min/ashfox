@@ -55,12 +55,9 @@ export const applyBodyWaterSettings = (
       );
     }
   }
-  for (const key of ['godRayStrength', 'underwaterClarity'] as const) {
-    const val = ov[key];
-    if (val !== undefined && val !== body[key]) {
-      patch[key] = val;
-      changed = true;
-    }
+  if (ov.godRayStrength !== undefined && ov.godRayStrength !== body.godRayStrength) {
+    patch.godRayStrength = ov.godRayStrength;
+    changed = true;
   }
   return changed ? Object.freeze({ ...body, ...patch }) : body;
 };

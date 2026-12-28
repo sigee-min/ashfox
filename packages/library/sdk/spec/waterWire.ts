@@ -25,6 +25,5 @@ export interface ResolvedWater {
   readonly flowSpeedMps: number;
   readonly clarity: number;
   readonly godRayStrength: number;
-  readonly underwaterClarity: number;
   readonly foamColor: readonly [number, number, number];
 }

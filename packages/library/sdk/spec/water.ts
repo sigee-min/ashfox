@@ -38,7 +38,6 @@ const WATER_TUNING_DATA = {
   defaultFoamStrength: 0.65,
   defaultCausticsStrength: 0.45,
   defaultGodRayStrength: 0.35,
-  defaultUnderwaterClarity: 0.75,
   ior: 1.333,
   uvMetres: 8,
   roughness: 0.06,
@@ -106,7 +105,6 @@ export const WORLD_WATER_DEFAULT_SETTINGS = Object.freeze({
   foamStrength: WORLD_WATER_TUNING.defaultFoamStrength,
   causticsStrength: WORLD_WATER_TUNING.defaultCausticsStrength,
   godRayStrength: WORLD_WATER_TUNING.defaultGodRayStrength,
-  underwaterClarity: WORLD_WATER_TUNING.defaultUnderwaterClarity,
 });
 
 /** Shared tint and block-light range derivations for light-bake shaders. */

@@ -580,8 +580,6 @@ pub struct AshfoxWaterBody {
     pub clarity: f32,
     /// Resolved godRayStrength of the source body.
     pub god_ray_strength: f32,
-    /// Resolved underwaterClarity of the source body.
-    pub underwater_clarity: f32,
     /// Resolved foamColor of the source body.
     pub foam_color: [f32; 3],
     /// Resolved waveClock of the source body.
@@ -639,17 +637,11 @@ fn validate_water(water: &[AshfoxWaterBody]) -> Result<(), LookError> {
             (body.flow_speed_mps, "water.flowSpeedMps"),
             (body.clarity, "water.clarity"),
             (body.god_ray_strength, "water.godRayStrength"),
-            (body.underwater_clarity, "water.underwaterClarity"),
             (body.wave_clock, "water.waveClock"),
         ] {
             check_nonneg(value.into(), field)?;
         }
-        for value in [
-            body.ggx_roughness,
-            body.min_surface_alpha,
-            body.clarity,
-            body.underwater_clarity,
-        ] {
+        for value in [body.ggx_roughness, body.min_surface_alpha, body.clarity] {
             check_range(value.into(), 0., 1., "water")?;
         }
     }

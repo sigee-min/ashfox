@@ -364,7 +364,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     a.update();
     let bodies = |p: &str, q: &str| {
         let body = |kind: &str, n: &str| {
-            r#"{"id":"K","kind":"K","preset":"local","extinctionPerMeter":[@,@,@],"shoreExtinctionPerMeter":[@,@,@],"scatterAlbedo":[@,@,@],"rippleSlope":@,"flowSpeedMps":@,"waveClock":@,"ggxRoughness":@,"minSurfaceAlpha":0,"toksvigDistMeters":38,"toksvigRoughnessGain":0,"refractionStrength":0,"causticStrength":0,"foamStyle":"none","foamStrength":0,"foamBandWidthM":0,"foamPersistenceS":0,"waveLengthM":0,"waveAmplitudeM":0,"waveSteepness":0,"clarity":0,"godRayStrength":0,"underwaterClarity":0,"foamColor":[0,0,0]}"#.replace('K',kind).replace('@',n)
+            r#"{"id":"K","kind":"K","preset":"local","extinctionPerMeter":[@,@,@],"shoreExtinctionPerMeter":[@,@,@],"scatterAlbedo":[@,@,@],"rippleSlope":@,"flowSpeedMps":@,"waveClock":@,"ggxRoughness":@,"minSurfaceAlpha":0,"toksvigDistMeters":38,"toksvigRoughnessGain":0,"refractionStrength":0,"causticStrength":0,"foamStyle":"none","foamStrength":0,"foamBandWidthM":0,"foamPersistenceS":0,"waveLengthM":0,"waveAmplitudeM":0,"waveSteepness":0,"clarity":0,"godRayStrength":0,"foamColor":[0,0,0]}"#.replace('K',kind).replace('@',n)
         };
         format!(
             r#"{{"water":[{},{}],{}"#,

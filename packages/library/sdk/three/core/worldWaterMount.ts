@@ -117,7 +117,7 @@ export function readExportedWaterConfig(
     const raw = (m?.userData as { ashfoxWater?: Record<string, unknown> } | undefined)?.ashfoxWater;
     if (!raw || typeof raw !== 'object') continue;
     const out: Record<string, number> = {};
-    for (const k of ['flowSpeed', 'godRayStrength', 'underwaterClarity'] as const) {
+    for (const k of ['flowSpeed', 'godRayStrength'] as const) {
       if (typeof raw[k] === 'number') out[k] = raw[k];
     }
     return out as AshfoxExportedWaterConfig;

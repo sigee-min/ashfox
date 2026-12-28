@@ -177,7 +177,6 @@ export const presetSchemas = {
     foam_g = 0.94;
     foam_b = 0.98;
     god_rays = 0.35;
-    underwater_clarity = 0.75;
     clarity = 0.88;
   } }`,
     fields: {
@@ -212,7 +211,6 @@ export const presetSchemas = {
       foam_g: rf('Foam colour, linear green.'),
       foam_b: rf('Foam colour, linear blue.'),
       god_rays: req(num(0, 2, 'ratio'), 'Strength of light shafts seen under water.'),
-      underwater_clarity: req(num(0, 1, 'ratio'), 'Clarity of the view under water, 0 to 1.'),
       shore_extinction_r: opt(ratio, 'Shore extinction r.'),
       shore_extinction_g: opt(ratio, 'Shore extinction g.'),
       shore_extinction_b: opt(ratio, 'Shore extinction b.'),
