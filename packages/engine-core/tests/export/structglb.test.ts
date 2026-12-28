@@ -246,20 +246,13 @@ registerTest(
     };
     const inspectGlb = (glb: Uint8Array) => {
       const { doc, binBytes } = parseGlb(glb);
-      const materials = new Map<
-        string,
-        {
-          base: NonNullable<ReturnType<typeof decodePngBytesRgba>>;
-          normal?: NonNullable<ReturnType<typeof decodePngBytesRgba>>;
-        }
-      >();
-      doc.materials?.forEach((mat, matIdx) => {
+      type Image = ReturnType<typeof readImage>;
+      const materials = new Map<string, { base: Image; normal?: Image }>();
+      doc.materials?.forEach((mat) => {
         if (!mat.name || mat.pbrMetallicRoughness?.baseColorTexture?.index === undefined) return;
         const base = readImage(doc, binBytes, mat.pbrMetallicRoughness.baseColorTexture.index);
-        const normal =
-          mat.normalTexture?.index !== undefined
-            ? readImage(doc, binBytes, mat.normalTexture.index)
-            : undefined;
+        const i = mat.normalTexture?.index;
+        const normal = i === undefined ? undefined : readImage(doc, binBytes, i);
         materials.set(mat.name, { base, normal });
       });
       return materials;
@@ -372,7 +365,6 @@ structure mini_oak {
     const hallDef = compileFixture('ground_hall', groundStructSrc, true);
     const hallDefCold = compileFixture('ground_hall', groundStructSrc, false);
     assert.equal(Buffer.compare(hallDef, hallDefCold), 0, 'default ground warm vs cold');
-    const hallDefMats = inspectGlb(hallDef);
     const hallOvr = compileFixture('ground_hall', groundStructSrc, true, undefined, combined);
     const hallOvrCold = compileFixture('ground_hall', groundStructSrc, false, undefined, combined);
     const hallOvrWs = compileFixture('ground_hall', groundStructSrc, true, combined);
@@ -381,7 +373,6 @@ structure mini_oak {
     const treeDef = compileFixture('mini_oak', treeSrc, true);
     const treeOvr = compileFixture('mini_oak', treeSrc, true, undefined, combined);
     const treeDefMats = inspectGlb(treeDef);
-    const treeOvrMats = inspectGlb(treeOvr);
     // Whole-cell faces and native cutout coverage in the delivered oak.
     {
       const { doc, bin } = parseGlb(treeDef);
@@ -440,14 +431,14 @@ structure mini_oak {
       assert.ok(gaps >= 0.04 && gaps <= 0.1, String(gaps));
     }
     for (const [key, base, override] of [
-      ['mini_oak_atlas_opaque', treeDefMats, treeOvrMats],
-      ['ground_hall_atlas_opaque', hallDefMats, inspectGlb(hallOvr)],
+      ['mini_oak_atlas_opaque', treeDefMats, inspectGlb(treeOvr)],
+      ['ground_hall_atlas_opaque', inspectGlb(hallDef), inspectGlb(hallOvr)],
     ] as const) {
       const a = base.get(key)!,
         b = override.get(key)!;
       assert.equal(isFlatNormal(a.normal!.rgba), false, key);
       assert.deepEqual(b.normal!.rgba, a.normal!.rgba, key);
-      if (base === hallDefMats)
+      if (key === 'ground_hall_atlas_opaque')
         assert.ok(uniqueRgbCount(b.base.rgba) < uniqueRgbCount(a.base.rgba));
     }
 
