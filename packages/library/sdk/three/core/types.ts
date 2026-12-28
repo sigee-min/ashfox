@@ -1,3 +1,4 @@
+import type { AshfoxUi } from './bitmap';
 import type { FeedbackController } from '../../spec/gameplay/feedback';
 import type { PoseOwner } from '../../language/poseBindings';
 import type * as THREE from 'three';
@@ -512,6 +513,9 @@ export interface AshfoxRuntime {
   ): Promise<AshfoxVfxHandle | null>;
   loadSprite(id: string): Promise<AshfoxSprite>;
   loadSpriteAtlas(signal?: AbortSignal): Promise<AshfoxSpriteAtlas>;
+  /** Shared while loaded. Only an absent product resolves to undefined. */
+  loadUi(): Promise<AshfoxUi | undefined>;
+  unloadUi(): void;
   readonly impacts: Pick<
     AshfoxImpacts<AshfoxActor | AshfoxEntityWorld>,
     'advance' | 'release' | 'bindings' | 'onFootstep'

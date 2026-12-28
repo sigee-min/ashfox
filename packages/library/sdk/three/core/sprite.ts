@@ -1,3 +1,4 @@
+import { loadBitmapProduct } from './bitmap';
 import * as THREE from 'three';
 import type { GameFileWire } from '../../spec/gameManifest';
 import { createSpriteBatch, createSpriteScreen } from './spritePlayback';
@@ -42,7 +43,7 @@ function ashfoxAtlasUv(
   return [x / doc.width, 1 - (y + h) / doc.height, (x + w) / doc.width, 1 - y / doc.height];
 }
 
-function checkSpritePng(bytes: ArrayBuffer, doc: SpriteAtlasWire) {
+function checkSpritePng(bytes: ArrayBuffer, doc?: SpriteAtlasWire) {
   const header = new DataView(bytes);
   if (
     bytes.byteLength < 33 ||
@@ -50,8 +51,8 @@ function checkSpritePng(bytes: ArrayBuffer, doc: SpriteAtlasWire) {
     header.getUint32(4) !== 0x0d0a1a0a ||
     header.getUint32(8) !== 13 ||
     header.getUint32(12) !== 0x49484452 ||
-    header.getUint32(16) !== doc.width ||
-    header.getUint32(20) !== doc.height
+    ![16, 20].every((at) => header.getUint32(at) > 0 && header.getUint32(at) <= 2048) ||
+    (doc && (header.getUint32(16) !== doc.width || header.getUint32(20) !== doc.height))
   )
     throw new Error('Sprite atlas PNG mismatch');
 }
@@ -67,6 +68,7 @@ export function createSpriteHandlers(
   opts: AshfoxRuntimeOptions,
   getManifest: () => Promise<AshfoxManifest>,
   fetchFn: typeof fetch | undefined,
+  isDisposed: () => boolean,
 ) {
   const textureLoader: AshfoxTextureLoaderLike = opts.textureLoader ?? new THREE.TextureLoader();
   const loadSprite = async (id: string): Promise<AshfoxSprite> => {
@@ -96,44 +98,101 @@ export function createSpriteHandlers(
       ...(asset.nineSlice ? { nineSlice: asset.nineSlice } : {}),
     };
   };
-  const loadSpriteAtlas = async (signal?: AbortSignal): Promise<AshfoxSpriteAtlas> => {
-    const manifest = await getManifest();
-    signal?.throwIfAborted();
-    const record = manifest.spriteAtlas;
-    if (!record) throw new Error('Ashfox manifest has no spriteAtlas');
-    if (!fetchFn) throw new Error('Missing fetchFn to load the sprite atlas');
-    const base = manifest.baseUrl ?? opts.manifestUrl;
-    const fetchBytes = async (file: GameFileWire) => {
-      const res = await fetchFn(resolveRelUrl(file.path, base), { signal });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res.arrayBuffer();
-    };
-    const bytes = await fetchBytes(record.manifest);
-    const doc = readSpriteAtlas(
-      JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
-      manifest,
-    );
-    await verifyGameBytes(bytes, record.manifest);
-    const png = await fetchBytes(record.image);
-    await verifyGameBytes(png, record.image);
+  const read = async (manifest: AshfoxManifest, file: GameFileWire, signal?: AbortSignal) => {
+    if (!fetchFn) throw new Error('Missing fetchFn to load sprites');
+    const res = await fetchFn(resolveRelUrl(file.path, manifest.baseUrl ?? opts.manifestUrl), {
+      signal,
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.arrayBuffer();
+  };
+  const json = (bytes: ArrayBuffer): unknown =>
+    JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  const image = async (
+    manifest: AshfoxManifest,
+    file: GameFileWire,
+    signal?: AbortSignal,
+    doc?: SpriteAtlasWire,
+  ) => {
+    const png = await read(manifest, file, signal);
+    await verifyGameBytes(png, file);
     checkSpritePng(png, doc);
-    const scales = new Map(
-      manifest.assets.filter((a) => a.kind === 'sprite').map((a) => [a.id, a.pixelsPerUnit!]),
-    );
     signal?.throwIfAborted();
     const url = URL.createObjectURL(new Blob([png], { type: 'image/png' }));
     try {
-      const texture = applyAshfoxSpriteFilter(await textureLoader.loadAsync(url), doc.filter);
+      const texture = applyAshfoxSpriteFilter(await textureLoader.loadAsync(url), 'nearest');
       if (signal?.aborted) {
         texture.dispose();
         signal.throwIfAborted();
       }
-      return spriteAtlasView(texture, doc, scales);
+      return texture;
     } finally {
       URL.revokeObjectURL(url);
     }
   };
-  return { loadSprite, loadSpriteAtlas };
+  const atlas = async (manifest: AshfoxManifest, signal?: AbortSignal) => {
+    signal?.throwIfAborted();
+    const record = manifest.spriteAtlas;
+    if (!record) throw new Error('Ashfox manifest has no spriteAtlas');
+    const bytes = await read(manifest, record.manifest, signal);
+    const doc = readSpriteAtlas(json(bytes), manifest);
+    await verifyGameBytes(bytes, record.manifest);
+    const texture = await image(manifest, record.image, signal, doc);
+    const scales = new Map(
+      manifest.assets.filter((a) => a.kind === 'sprite').map((a) => [a.id, a.pixelsPerUnit!]),
+    );
+    return spriteAtlasView(texture, doc, scales);
+  };
+  const loadSpriteAtlas = async (signal?: AbortSignal) => atlas(await getManifest(), signal);
+  const { loadUi, clearUi } = createUiLoader(isDisposed, async (signal) => {
+    const manifest = await getManifest();
+    if (!manifest.uiTokens) return;
+    const bytes = await read(manifest, manifest.uiTokens, signal);
+    await verifyGameBytes(bytes, manifest.uiTokens);
+    const value = json(bytes);
+    return loadBitmapProduct(manifest, value, await atlas(manifest, signal), (file) =>
+      image(manifest, file, signal),
+    );
+  });
+  return { loadSprite, loadSpriteAtlas, loadUi, unloadUi: clearUi };
+}
+
+function createUiLoader(
+  isDisposed: () => boolean,
+  load: (signal: AbortSignal) => Promise<Awaited<ReturnType<typeof loadBitmapProduct>> | undefined>,
+) {
+  let current: AbortController | undefined;
+  let pending: ReturnType<typeof openUi> | undefined;
+  let release: (() => void) | undefined;
+  const clearUi = () => {
+    current?.abort();
+    current = undefined;
+    pending = undefined;
+    release?.();
+    release = undefined;
+  };
+  async function openUi(signal: AbortSignal) {
+    const product = await load(signal);
+    if (!product) return;
+    if (signal.aborted) {
+      product.dispose();
+      signal.throwIfAborted();
+    }
+    release = product.dispose;
+    return product.ui;
+  }
+  function loadUi() {
+    if (isDisposed()) return Promise.reject(new Error('Ashfox runtime disposed'));
+    if (!pending) {
+      const controller = (current = new AbortController());
+      pending = openUi(controller.signal).catch((error) => {
+        if (current === controller) clearUi();
+        throw error;
+      });
+    }
+    return pending;
+  }
+  return { loadUi, clearUi };
 }
 
 function spriteAtlasView(

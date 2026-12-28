@@ -25,8 +25,8 @@ pub use assets::{
     AshfoxAssetsPlugin, AshfoxGameManifest, AshfoxGameManifestLoader, AshfoxManifestError,
     AshfoxRegionalGeneration, AshfoxRegionalGenerationLoader, AshfoxWorldEntry, GAME_ASSETS_FORMAT,
     GAME_ASSETS_VERSION, GameAssetEntry, GameFileRecord, ImpactMatrix, ImpactMatrixLoader,
-    SpriteAtlas, SpriteAtlasLoader, SpritePlayer, SpriteSample, regional_file_path,
-    resolve_manifest_relative, sha256_hex, verify_regional_bytes,
+    SpriteAtlas, SpriteAtlasLoader, SpritePlayer, SpriteSample, UiLoader, UiProduct,
+    regional_file_path, resolve_manifest_relative, sha256_hex, verify_regional_bytes,
 };
 #[cfg(feature = "client")]
 pub use glb::{

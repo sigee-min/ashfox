@@ -11,6 +11,7 @@ pub use sha256::sha256_hex;
 
 pub use game::impact::{ImpactMatrix, ImpactMatrixLoader};
 pub use game::sprite::{SpriteAtlas, SpriteAtlasLoader, SpritePlayer, SpriteSample};
+pub use game::ui::{UiLoader, UiProduct};
 pub use game::{
     AshfoxGameManifest, AshfoxGameManifestLoader, AshfoxWorldEntry, GAME_ASSETS_FORMAT,
     GAME_ASSETS_VERSION, GameAssetEntry, GameFileRecord,
@@ -34,6 +35,9 @@ use thiserror::Error;
 /// Fail-closed manifest loading and validation error.
 #[derive(Debug, Error)]
 pub enum AshfoxManifestError {
+    /// No baked glyph for this NFC scalar.
+    #[error("MissingGlyph U+{0:04X}")]
+    MissingGlyph(u32),
     /// Underlying async byte reader failure.
     #[error("failed reading asset bytes: {0}")]
     Io(#[from] std::io::Error),
@@ -132,6 +136,8 @@ impl Plugin for AshfoxAssetsPlugin {
         app.init_asset::<AshfoxGameManifest>()
             .init_asset::<ImpactMatrix>()
             .register_asset_loader(ImpactMatrixLoader)
+            .init_asset::<UiProduct>()
+            .register_asset_loader(UiLoader)
             .init_asset::<SpriteAtlas>()
             .register_asset_loader(SpriteAtlasLoader)
             .init_asset::<AshfoxRegionalGeneration>()
@@ -145,6 +151,7 @@ impl Plugin for AshfoxAssetsPlugin {
                 tracker::flush_deferred_events,
                 tracker::sync_asset_events::<AshfoxGameManifest>,
                 tracker::sync_asset_events::<ImpactMatrix>,
+                tracker::sync_asset_events::<UiProduct>,
                 tracker::sync_asset_events::<SpriteAtlas>,
                 tracker::sync_asset_events::<AshfoxRegionalGeneration>,
                 tracker::sync_untyped_failures,
@@ -153,6 +160,7 @@ impl Plugin for AshfoxAssetsPlugin {
         );
         app.add_observer(tracker::on_request_removed::<AshfoxGameManifest>)
             .add_observer(tracker::on_request_removed::<ImpactMatrix>)
+            .add_observer(tracker::on_request_removed::<UiProduct>)
             .add_observer(tracker::on_request_removed::<SpriteAtlas>)
             .add_observer(tracker::on_request_removed::<AshfoxRegionalGeneration>);
     }

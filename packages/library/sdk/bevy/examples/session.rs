@@ -1,7 +1,11 @@
 //! Harbor trading post. Run with --manifest-path examples/Cargo.toml and ASHFOX_REAL_EXPORT_DIR set.
+mod image_node;
 use ashfox_bevy::{
     foundation::{
-        assets::game::sprite::{SpriteDraw, SpriteView},
+        assets::game::{
+            sprite::{SpriteDraw, SpriteView},
+            ui::{BitmapRun, Face},
+        },
         regional::{
             LeafMotion,
             spatial::{Path, Probe, SpatialAllowance, SpatialQuery, SpatialScratch, SpatialWorld},
@@ -28,8 +32,6 @@ use bevy::{
     input::keyboard::KeyboardInput,
     math::DVec3 as V,
     prelude::*,
-    sprite::SpriteImageMode,
-    ui::widget::NodeImageMode,
     window::{CursorOptions, Ime},
 };
 use serde::Deserialize;
@@ -301,7 +303,7 @@ struct Session {
     pitch: f64,
     notice_end: u64,
     pad: bool,
-    atlas: Handle<SpriteAtlas>,
+    ui: Handle<UiProduct>,
     proposal: Option<WorldPlacement>,
     scratch: SpatialScratch,
 }
@@ -391,7 +393,7 @@ impl Session {
         {
             host.message = if choice == "Inspect" {
                 format!(
-                    "{} coins · {}",
+                    "{} coins - {}",
                     host.data.grid.snapshot[1].quantity,
                     if host.built {
                         "Crate ready"
@@ -657,7 +659,7 @@ fn start(
     commands
         .entity(root)
         .insert((Crate, placement_pose(prop, 1.), Visibility::Hidden));
-    game.atlas = server.load("ux/manifest.json");
+    game.ui = server.load("ux/manifest.json");
 }
 fn text_input(
     mut game: ResMut<Session>,
@@ -857,7 +859,7 @@ fn main() {
         yaw: 0.,
         notice_end: 0,
         pad: false,
-        atlas: default(),
+        ui: default(),
         proposal: None,
         scratch: default(),
     };
@@ -897,7 +899,7 @@ fn main() {
         .insert_resource(focus)
         .insert_resource(session)
         .insert_resource(Time::<Fixed>::from_hz(50.))
-        .add_systems(Last, (close, check_labels))
+        .add_systems(Last, close)
         .add_systems(Startup, start)
         .add_systems(PreUpdate, text_input)
         .add_systems(FixedUpdate, advance.run_if(resource_exists::<SpatialWorld>))
@@ -922,9 +924,23 @@ struct Overlay {
     rows: Vec<Row>,
     live: Vec<(Row, Entity)>,
     layout: [i32; 3],
-    pad: usize,
+    widths: BTreeMap<String, i32>,
 }
-impl Overlay {
+struct OverlayFrame<'a> {
+    rows: &'a mut Vec<Row>,
+    widths: &'a mut BTreeMap<String, i32>,
+    face: &'a Face,
+    pad: usize,
+    gap: i32,
+    key_padding: i32,
+}
+fn measure<'a>(face: &'a Face, text: &str) -> BitmapRun<'a> {
+    face.measure(text).unwrap_or_else(|error| {
+        warn!("{error}");
+        face.measure(&error.to_string()).unwrap()
+    })
+}
+impl OverlayFrame<'_> {
     fn art(&mut self, id: &str, x: i32, y: i32, w: i32, h: i32) {
         self.rows.push(Row {
             part: Part::Art(id.into()),
@@ -941,11 +957,21 @@ impl Overlay {
         self.art("ribbon", cx - w / 2, y, w, 24);
         self.label(text, cx, y + 6, w - 10, gold)
     }
+    fn hint_width(&mut self, text: &str) -> i32 {
+        if let Some(&width) = self.widths.get(text) {
+            return width;
+        }
+        let width = measure(self.face, text).width as i32;
+        self.widths.insert(text.into(), width);
+        width
+    }
     fn hint(&mut self, key: &str, word: &str, x: i32, y: i32, w: i32) {
-        let cap = 18.max(8 + key.len() as i32 * 6);
-        self.art("cap", x, y, cap, 16);
-        self.label(key, x + cap / 2, y + 2, cap - 2, true);
-        self.label(word, x + cap + (w - cap) / 2, y + 2, w - cap - 4, false);
+        let cap = self.hint_width(key) + 2 * self.key_padding;
+        let width = self.hint_width(word);
+        let left = x + (w - cap - self.gap - width).div_euclid(2);
+        self.art("cap", left, y, cap, 16);
+        self.label(key, left + cap / 2, y + 2, cap, true);
+        self.label(word, left + cap + self.gap + width / 2, y + 2, width, false);
     }
     fn hints(&mut self, data: &Harbor, id: &str) {
         for (action, word, x, y, w) in &data.hints[id] {
@@ -977,7 +1003,7 @@ impl Overlay {
             self.label(n.to_string(), x + 18, y + 21, 28, true);
         }
         let status = if let Some(n) = h.held {
-            format!("Holding {n} · Select destination")
+            format!("Holding {n} - Select destination")
         } else if !h.pending.is_empty() {
             "Waiting for confirmation".into()
         } else {
@@ -1017,11 +1043,10 @@ impl Overlay {
             )
         }
         if let Some(i) = selected {
-            self.label(&g.bank[i].action, 160, 84, 44, true)
+            self.ribbon(&g.bank[i].action, 160, 78, 64, true)
         }
     }
     fn paint(&mut self, g: &mut Session, focus: &InputFocus) {
-        self.pad = usize::from(g.pad);
         let host = &g.host;
         if focus.target() == Some("pause") {
             self.art("ribbon", 56, 78, 208, 24);
@@ -1113,15 +1138,27 @@ impl Overlay {
 fn draw(
     mut game: ResMut<Session>,
     focus: Res<InputFocus>,
-    atlases: Res<Assets<SpriteAtlas>>,
+    products: Res<Assets<UiProduct>>,
     mut ui: Local<Overlay>,
     mut commands: Commands,
 ) {
-    let Some(atlas) = atlases.get(&game.atlas) else {
+    let Some(product) = products.get(&game.ui) else {
         return;
     };
-    ui.paint(&mut game, &focus);
+    let assets = product.0.as_ref().expect("Quay UI");
+    let atlas = &assets.atlas;
     let ui = &mut *ui;
+    let face = &assets.tokens.fonts["body"];
+    let spacing = &assets.tokens.themes[&assets.tokens.default_theme].spacing;
+    OverlayFrame {
+        rows: &mut ui.rows,
+        widths: &mut ui.widths,
+        face,
+        pad: usize::from(game.pad),
+        gap: spacing["gap"] as i32,
+        key_padding: spacing["key_padding"] as i32,
+    }
+    .paint(&mut game, &focus);
     let v = &game.host.data.grid.viewport;
     let layout = [v.insets[0] as i32, v.insets[1] as i32, v.scale as i32];
     let [left, top, s] = layout;
@@ -1131,7 +1168,7 @@ fn draw(
             continue;
         }
         let [x, y, w, h] = row.bounds;
-        let mut node = Node {
+        let node = Node {
             position_type: PositionType::Absolute,
             left: px((left + x * s) as f32),
             top: px((top + y * s) as f32),
@@ -1155,26 +1192,8 @@ fn draw(
                 else {
                     panic!("expected visible sprite or stretch panel")
                 };
-                let size = sprite.custom_size.unwrap();
-                node.left = px(pose.translation.x - size.x / 2.);
-                node.top = px(-pose.translation.y - size.y / 2.);
-                node.width = px(size.x);
-                node.height = px(size.y);
-                let image_mode = match sprite.image_mode {
-                    SpriteImageMode::Sliced(slice) => NodeImageMode::Sliced(slice),
-                    _ => NodeImageMode::Stretch,
-                };
                 commands
-                    .spawn((
-                        node,
-                        z,
-                        ImageNode {
-                            image: sprite.image,
-                            rect: sprite.rect,
-                            image_mode,
-                            ..default()
-                        },
-                    ))
+                    .spawn((image_node::panel_node(sprite, pose), z))
                     .id()
             }
             Part::Label(text, gold) => {
@@ -1183,25 +1202,16 @@ fn draw(
                 } else {
                     Color::srgb_u8(244, 240, 227)
                 };
+                let run = measure(face, text);
+                let origin = Vec2::new(((w * s - run.width as i32 * s) / 2) as f32, 0.);
+                let glyphs = assets.draw(&run, origin, s as u32, color, None).unwrap();
                 commands
-                    .spawn((
-                        node,
-                        z,
-                        Text::new(text),
-                        TextFont {
-                            font: bevy::text::FontSource::sans_serif(),
-                            ..TextFont::from_font_size(
-                                ((s * 10) as f32)
-                                    .min(
-                                        (w * s) as f32
-                                            / (text.chars().count().max(1) as f32 * 0.62),
-                                    )
-                                    .floor(),
-                            )
-                        },
-                        TextColor(color),
-                        TextLayout::justify(Justify::Center),
-                    ))
+                    .spawn((node, z))
+                    .with_children(|parent| {
+                        for (sprite, at) in glyphs {
+                            parent.spawn(image_node::image_node(sprite, at));
+                        }
+                    })
                     .id()
             }
         };
@@ -1215,25 +1225,6 @@ fn draw(
     ui.layout = layout;
     while ui.live.len() > n {
         commands.entity(ui.live.pop().unwrap().1).despawn();
-    }
-}
-
-/// Refuse missing system glyphs before the renderer extracts a broken label.
-fn check_labels(
-    labels: Query<(&Text, &bevy::text::ComputedTextBlock), Changed<bevy::text::ComputedTextBlock>>,
-) {
-    for (text, block) in &labels {
-        for line in block.buffer().lines() {
-            for run in line.runs() {
-                for cluster in run.clusters() {
-                    assert!(
-                        !cluster.glyphs().any(|g| g.id == 0),
-                        "Install a system font covering label {:?}",
-                        text.0
-                    );
-                }
-            }
-        }
     }
 }
 

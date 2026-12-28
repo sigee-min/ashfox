@@ -628,6 +628,39 @@ fn client_gltf_label_helper_and_exit_cleanup() {
             }
         }
     }
+    if rels.is_empty() {
+        use serde_json::{Value, from_str, json};
+        let h = srv.load::<UiProduct>("manifest.json");
+        let end = std::time::Instant::now() + Duration::from_secs(5);
+        while !srv.is_loaded_with_dependencies(&h) {
+            assert!(std::time::Instant::now() < end);
+            tk(a, 1);
+        }
+        let ui = rs::<Assets<UiProduct>>(a)
+            .get(&h)
+            .unwrap()
+            .0
+            .as_ref()
+            .unwrap();
+        let vectors: Vec<Value> = from_str(include_str!("../../spec/bitmapVectors.json")).unwrap();
+        for row in vectors {
+            let run = ui.tokens.fonts["body"]
+                .measure(row["text"].as_str().unwrap())
+                .unwrap();
+            assert_eq!(json!([run.width, run.height]), row["size"]);
+            let draws = ui.draw(&run, Vec2::ZERO, 1, Color::WHITE, None).unwrap();
+            assert_eq!(
+                json!(
+                    draws
+                        .iter()
+                        .map(|(_, p)| [p.x as i64, p.y as i64])
+                        .collect::<Vec<_>>()
+                ),
+                row["origins"]
+            );
+        }
+        return;
+    }
     rels.sort();
     go(a, Active, 1);
     for planned in [false, true] {
