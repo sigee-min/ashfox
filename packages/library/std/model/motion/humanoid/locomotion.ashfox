@@ -204,10 +204,10 @@ shin_r=none;
 export motion biped_ride : biped.BipedRig {
   purpose = action; duration = 1s; fps = 30; loop = loop;
   pose ride {
-    left_leg.rotation=(75deg, -30deg, -30deg); left_shin.rotation=(-81deg, 0, 0); left_foot.rotation=(9deg, -17deg, 25deg);
-    left_arm.rotation=(26deg, 0, 8deg); left_forearm.rotation=(60deg, 0, 0); left_hand.rotation=(-20deg, 0, 0);
-    right_leg.rotation=(75deg, 30deg, 30deg); right_shin.rotation=(-81deg, 0, 0); right_foot.rotation=(9deg, 17deg, -25deg);
-    right_arm.rotation=(26deg, 0, -8deg); right_forearm.rotation=(60deg, 0, 0); right_hand.rotation=(-20deg, 0, 0);
+    left_leg.rotation=(38deg,-1deg,-30deg); left_shin.rotation=(-46deg,0,0); left_foot.rotation=(11.572deg,-17.213deg,24.975deg);
+    left_arm.rotation=(11deg,1deg,10deg); left_forearm.rotation=(32.75deg,0,0); left_hand.rotation=(-31.5deg,0.75deg,-0.25deg);
+    right_leg.rotation=(38deg,1deg,30deg); right_shin.rotation=(-46deg,0,0); right_foot.rotation=(11.572deg,17.213deg,-24.975deg);
+    right_arm.rotation=(13.75deg,-3.5deg,-10deg); right_forearm.rotation=(28.75deg,0,0); right_hand.rotation=(-22deg,1deg,-2deg);
   }
   at 0s pose ride smooth;
   at 1s pose ride smooth;
@@ -215,68 +215,68 @@ export motion biped_ride : biped.BipedRig {
 export motion biped_mount : biped.BipedRig {
   purpose = action; duration = 1.6s; fps = 30; loop = once;
   pose stand {
-    pelvis.position=(-14u, -13.5u, 0); pelvis.rotation=(0, -70deg, 0);
-    chest.rotation=(0, 0, 0); head.rotation=(0, 0, 0);
-    left_leg.rotation=(0, 0, 0); left_shin.rotation=(0, 0, 0); left_foot.rotation=(0, 0, 0);
-    left_arm.rotation=(0, 0, 0); left_forearm.rotation=(0, 0, 0); left_hand.rotation=(0, 0, 0);
-    right_leg.rotation=(0, 0, 0); right_shin.rotation=(0, 0, 0); right_foot.rotation=(0, 0, 0);
-    right_arm.rotation=(0, 0, 0); right_forearm.rotation=(0, 0, 0); right_hand.rotation=(0, 0, 0);
+    pelvis.position=(-14u,-13.5u,0); pelvis.rotation=(0,-70deg,0);
+    chest.rotation=(0,0,0); head.rotation=(0,0,0);
+    left_leg.rotation=(0,0,0); left_shin.rotation=(0,0,0); left_foot.rotation=(0,0,0);
+    left_arm.rotation=(0,0,0); left_forearm.rotation=(0,0,0); left_hand.rotation=(0,0,0);
+    right_leg.rotation=(0,0,0); right_shin.rotation=(0,0,0); right_foot.rotation=(0,0,0);
+    right_arm.rotation=(0,0,0); right_forearm.rotation=(0,0,0); right_hand.rotation=(0,0,0);
   }
   pose reach {
-    pelvis.position=(-14u, -12.5u, 0); pelvis.rotation=(0, -70deg, 0);
-    chest.rotation=(-10deg, 0, 0); head.rotation=(10deg, 0, 0);
-    left_leg.rotation=(15deg, 0, 0); left_shin.rotation=(-35deg, 0, 0); left_foot.rotation=(18deg, 0, 0);
-    left_arm.rotation=(50deg, 0, -10deg); left_forearm.rotation=(107deg, 0, 0); left_hand.rotation=(0, 0, 0);
-    right_leg.rotation=(0, 0, 0); right_shin.rotation=(0, 0, 0); right_foot.rotation=(0, 0, 0);
-    right_arm.rotation=(-10deg, 0, 14deg); right_forearm.rotation=(70deg, 0, 0); right_hand.rotation=(10deg, 0, 0);
+    pelvis.position=(-14u,-12.5u,0); pelvis.rotation=(0,-70deg,0);
+    chest.rotation=(-10deg,0,0); head.rotation=(10deg,0,0);
+    left_leg.rotation=(15deg,0,0); left_shin.rotation=(-35deg,0,0); left_foot.rotation=(18deg,0,0);
+    left_arm.rotation=(50deg,0,-10deg); left_forearm.rotation=(107deg,0,0); left_hand.rotation=(0,0,0);
+    right_leg.rotation=(0,0,0); right_shin.rotation=(0,0,0); right_foot.rotation=(0,0,0);
+    right_arm.rotation=(-10deg,0,14deg); right_forearm.rotation=(70deg,0,0); right_hand.rotation=(10deg,0,0);
   }
   pose grab {
-    pelvis.position=(-14u, -11.5u, 0); pelvis.rotation=(0, -70deg, 0);
-    chest.rotation=(-18deg, 0, 0); head.rotation=(18deg, 0, 0);
-    left_leg.rotation=(45deg, 0, 0); left_shin.rotation=(-80deg, 0, 0); left_foot.rotation=(35deg, 0, 0);
-    left_arm.rotation=(131deg, -24deg, -4deg); left_forearm.rotation=(21deg, 0, 0); left_hand.rotation=(-30deg, 0, 0);
-    right_leg.rotation=(0, 0, 0); right_shin.rotation=(0, 0, 0); right_foot.rotation=(0, 0, 0);
-    right_arm.rotation=(-16deg, 0, 18deg); right_forearm.rotation=(124deg, 0, 0); right_hand.rotation=(12deg, 0, 0);
+    pelvis.position=(-14u,-11.5u,0); pelvis.rotation=(0,-70deg,0);
+    chest.rotation=(-18deg,0,0); head.rotation=(18deg,0,0);
+    left_leg.rotation=(45deg,0,0); left_shin.rotation=(-80deg,0,0); left_foot.rotation=(35deg,0,0);
+    left_arm.rotation=(99deg,-7deg,17deg); left_forearm.rotation=(35deg,0,0); left_hand.rotation=(-16deg,-10deg,10deg);
+    right_leg.rotation=(0,0,0); right_shin.rotation=(0,0,0); right_foot.rotation=(0,0,0);
+    right_arm.rotation=(78deg,-4deg,-6deg); right_forearm.rotation=(71deg,0,0); right_hand.rotation=(60deg,22deg,31deg);
   }
   pose step {
-    pelvis.position=(-12u, 0.6u, 0); pelvis.rotation=(0, -58deg, 0);
-    chest.rotation=(-18deg, 0, 0); head.rotation=(18deg, 0, 0);
-    left_leg.rotation=(95deg, 0, 0); left_shin.rotation=(-105deg, 0, 0); left_foot.rotation=(5deg, 14deg, -8deg);
-    left_arm.rotation=(50deg, -8deg, 5deg); left_forearm.rotation=(57deg, 0, 0); left_hand.rotation=(8deg, 0, 0);
-    right_leg.rotation=(-15deg, 0, 0); right_shin.rotation=(-30deg, 0, 0); right_foot.rotation=(36deg, 0, 0);
-    right_arm.rotation=(-6deg, 4deg, 13deg); right_forearm.rotation=(70deg, 0, 0); right_hand.rotation=(19deg, 2deg, -37deg);
+    pelvis.position=(-12.2u,-3u,0); pelvis.rotation=(0,-58deg,0);
+    chest.rotation=(-18deg,0,0); head.rotation=(18deg,0,0);
+    left_leg.rotation=(80deg,8deg,16deg); left_shin.rotation=(-78deg,0,0); left_foot.rotation=(-2deg,0,1deg);
+    left_arm.rotation=(63deg,-5deg,24deg); left_forearm.rotation=(16deg,0,0); left_hand.rotation=(-30deg,-8deg,4deg);
+    right_leg.rotation=(-15deg,0,0); right_shin.rotation=(-30deg,0,0); right_foot.rotation=(36deg,0,0);
+    right_arm.rotation=(15deg,-16deg,0); right_forearm.rotation=(53deg,0,0); right_hand.rotation=(59deg,-16deg,-23deg);
   }
   pose rise {
-    pelvis.position=(-10u, 3u, 0); pelvis.rotation=(0, -35deg, 0);
-    chest.rotation=(-20deg, 0, 8deg); head.rotation=(20deg, 0, 0);
-    left_leg.rotation=(56deg, -14deg, 10deg); left_shin.rotation=(-62deg, 0, 0); left_foot.rotation=(10deg, 0, 0);
-    left_arm.rotation=(62deg, 5deg, 24deg); left_forearm.rotation=(8deg, 0, 0); left_hand.rotation=(-32deg, 0, 0);
-    right_leg.rotation=(-30deg, 0, -12deg); right_shin.rotation=(-53deg, 0, 0); right_foot.rotation=(40deg, 0, 0);
-    right_arm.rotation=(13deg, -19deg, -4deg); right_forearm.rotation=(0, 0, 0); right_hand.rotation=(-18deg, 0, 0);
+    pelvis.position=(-10u,0.6u,0); pelvis.rotation=(0,-35deg,0);
+    chest.rotation=(-20deg,0,8deg); head.rotation=(20deg,0,0);
+    left_leg.rotation=(40deg,0,18deg); left_shin.rotation=(-38deg,0,0); left_foot.rotation=(7deg,0,0);
+    left_arm.rotation=(39deg,19deg,32deg); left_forearm.rotation=(2deg,0,0); left_hand.rotation=(-33deg,0,0);
+    right_leg.rotation=(-30deg,0,-12deg); right_shin.rotation=(-53deg,0,0); right_foot.rotation=(40deg,0,0);
+    right_arm.rotation=(15deg,2deg,0); right_forearm.rotation=(5deg,0,0); right_hand.rotation=(-18deg,0,-1deg);
   }
   pose swing {
-    pelvis.position=(-4u, 6.4u, 0); pelvis.rotation=(0, -12deg, 0);
-    chest.rotation=(-22deg, 0, 12deg); head.rotation=(22deg, 0, 0);
-    left_leg.rotation=(29deg, -12deg, -12deg); left_shin.rotation=(-37deg, 0, 0); left_foot.rotation=(8deg, 0, 0);
-    left_arm.rotation=(47deg, 6deg, 14deg); left_forearm.rotation=(15deg, 0, 0); left_hand.rotation=(-13deg, -12deg, 12deg);
-    right_leg.rotation=(-49deg, 20deg, 30deg); right_shin.rotation=(-83deg, 0, 0); right_foot.rotation=(50deg, 0, 0);
-    right_arm.rotation=(54deg, 3deg, 2deg); right_forearm.rotation=(6deg, 0, 0); right_hand.rotation=(-18deg, 0, 0);
+    pelvis.position=(-4.9u,4.5u,0); pelvis.rotation=(0,-12deg,0);
+    chest.rotation=(-22deg,0,12deg); head.rotation=(22deg,0,0);
+    left_leg.rotation=(16deg,-4deg,0); left_shin.rotation=(-14deg,0,0); left_foot.rotation=(4deg,0,0);
+    left_arm.rotation=(37deg,6deg,19deg); left_forearm.rotation=(2deg,0,0); left_hand.rotation=(-33deg,-3deg,0);
+    right_leg.rotation=(-49deg,20deg,30deg); right_shin.rotation=(-83deg,0,0); right_foot.rotation=(50deg,0,0);
+    right_arm.rotation=(40deg,-3deg,2deg); right_forearm.rotation=(3deg,0,0); right_hand.rotation=(-18deg,-1deg,0);
   }
   pose over {
-    pelvis.position=(-0.72u, 4.35u, 0); pelvis.rotation=(0, 0, 0);
-    chest.rotation=(-16deg, -6deg, 4deg); head.rotation=(16deg, 0, 0);
-    left_leg.rotation=(48deg, 0, -30deg); left_shin.rotation=(-48deg, 0, 0); left_foot.rotation=(8deg, -12deg, 7deg);
-    left_arm.rotation=(33deg, -12deg, 0); left_forearm.rotation=(43deg, 0, 0); left_hand.rotation=(-10deg, 0, 0);
-    right_leg.rotation=(78deg, 30deg, 30deg); right_shin.rotation=(-88deg, 0, 0); right_foot.rotation=(16deg, 0, 0);
-    right_arm.rotation=(42deg, -15deg, -10deg); right_forearm.rotation=(22deg, 0, 0); right_hand.rotation=(-21deg, 0, 0);
+    pelvis.position=(-1.2u,2.1u,1.15u); pelvis.rotation=(0,0,0);
+    chest.rotation=(-16deg,-6deg,4deg); head.rotation=(16deg,0,0);
+    left_leg.rotation=(24deg,4deg,-18deg); left_shin.rotation=(-23deg,0,0); left_foot.rotation=(6deg,0,2deg);
+    left_arm.rotation=(28deg,-32deg,2deg); left_forearm.rotation=(21deg,0,0); left_hand.rotation=(-29deg,-7deg,6deg);
+    right_leg.rotation=(57deg,25deg,30deg); right_shin.rotation=(-76deg,0,0); right_foot.rotation=(16deg,0,0);
+    right_arm.rotation=(33deg,-2deg,-8deg); right_forearm.rotation=(7deg,0,0); right_hand.rotation=(-19deg,1deg,1deg);
   }
   pose ride {
-    pelvis.position=(0, 0, 0); pelvis.rotation=(0, 0, 0);
-    chest.rotation=(0, 0, 0); head.rotation=(0, 0, 0);
-    left_leg.rotation=(75deg, -30deg, -30deg); left_shin.rotation=(-81deg, 0, 0); left_foot.rotation=(9deg, -17deg, 25deg);
-    left_arm.rotation=(26deg, 0, 8deg); left_forearm.rotation=(60deg, 0, 0); left_hand.rotation=(-20deg, 0, 0);
-    right_leg.rotation=(75deg, 30deg, 30deg); right_shin.rotation=(-81deg, 0, 0); right_foot.rotation=(9deg, 17deg, -25deg);
-    right_arm.rotation=(26deg, 0, -8deg); right_forearm.rotation=(60deg, 0, 0); right_hand.rotation=(-20deg, 0, 0);
+    pelvis.position=(0,0,0); pelvis.rotation=(0,0,0);
+    chest.rotation=(0,0,0); head.rotation=(0,0,0);
+    left_leg.rotation=(38deg,-1deg,-30deg); left_shin.rotation=(-46deg,0,0); left_foot.rotation=(11.572deg,-17.213deg,24.975deg);
+    left_arm.rotation=(11deg,1deg,10deg); left_forearm.rotation=(32.75deg,0,0); left_hand.rotation=(-31.5deg,0.75deg,-0.25deg);
+    right_leg.rotation=(38deg,1deg,30deg); right_shin.rotation=(-46deg,0,0); right_foot.rotation=(11.572deg,17.213deg,-24.975deg);
+    right_arm.rotation=(13.75deg,-3.5deg,-10deg); right_forearm.rotation=(28.75deg,0,0); right_hand.rotation=(-22deg,1deg,-2deg);
   }
   at 0s pose stand smooth;
   at 0.16s pose reach smooth;
@@ -290,76 +290,76 @@ export motion biped_mount : biped.BipedRig {
 export motion biped_dismount : biped.BipedRig {
   purpose = action; duration = 1.4s; fps = 30; loop = once;
   pose ride {
-    pelvis.position=(0, 0, 0); pelvis.rotation=(0, 0, 0);
-    chest.rotation=(0, 0, 0); head.rotation=(0, 0, 0);
-    left_leg.rotation=(75deg, -30deg, -30deg); left_shin.rotation=(-81deg, 0, 0); left_foot.rotation=(9deg, -17deg, 25deg);
-    left_arm.rotation=(26deg, 0, 8deg); left_forearm.rotation=(60deg, 0, 0); left_hand.rotation=(-20deg, 0, 0);
-    right_leg.rotation=(75deg, 30deg, 30deg); right_shin.rotation=(-81deg, 0, 0); right_foot.rotation=(9deg, 17deg, -25deg);
-    right_arm.rotation=(26deg, 0, -8deg); right_forearm.rotation=(60deg, 0, 0); right_hand.rotation=(-20deg, 0, 0);
+    pelvis.position=(0,0,0); pelvis.rotation=(0,0,0);
+    chest.rotation=(0,0,0); head.rotation=(0,0,0);
+    left_leg.rotation=(38deg,-1deg,-30deg); left_shin.rotation=(-46deg,0,0); left_foot.rotation=(11.572deg,-17.213deg,24.975deg);
+    left_arm.rotation=(11deg,1deg,10deg); left_forearm.rotation=(32.75deg,0,0); left_hand.rotation=(-31.5deg,0.75deg,-0.25deg);
+    right_leg.rotation=(38deg,1deg,30deg); right_shin.rotation=(-46deg,0,0); right_foot.rotation=(11.572deg,17.213deg,-24.975deg);
+    right_arm.rotation=(13.75deg,-3.5deg,-10deg); right_forearm.rotation=(28.75deg,0,0); right_hand.rotation=(-22deg,1deg,-2deg);
   }
   pose over {
-    pelvis.position=(-0.72u, 4.35u, 0); pelvis.rotation=(0, 0, 0);
-    chest.rotation=(-16deg, -6deg, 4deg); head.rotation=(16deg, 0, 0);
-    left_leg.rotation=(48deg, 0, -30deg); left_shin.rotation=(-48deg, 0, 0); left_foot.rotation=(8deg, -12deg, 7deg);
-    left_arm.rotation=(33deg, -12deg, 0); left_forearm.rotation=(43deg, 0, 0); left_hand.rotation=(-10deg, 0, 0);
-    right_leg.rotation=(78deg, 30deg, 30deg); right_shin.rotation=(-88deg, 0, 0); right_foot.rotation=(16deg, 0, 0);
-    right_arm.rotation=(42deg, -15deg, -10deg); right_forearm.rotation=(22deg, 0, 0); right_hand.rotation=(-21deg, 0, 0);
+    pelvis.position=(-1.2u,2.1u,1.15u); pelvis.rotation=(0,0,0);
+    chest.rotation=(-16deg,-6deg,4deg); head.rotation=(16deg,0,0);
+    left_leg.rotation=(24deg,4deg,-18deg); left_shin.rotation=(-23deg,0,0); left_foot.rotation=(6deg,0,2deg);
+    left_arm.rotation=(28deg,-32deg,2deg); left_forearm.rotation=(21deg,0,0); left_hand.rotation=(-29deg,-7deg,6deg);
+    right_leg.rotation=(57deg,25deg,30deg); right_shin.rotation=(-76deg,0,0); right_foot.rotation=(16deg,0,0);
+    right_arm.rotation=(33deg,-2deg,-8deg); right_forearm.rotation=(7deg,0,0); right_hand.rotation=(-19deg,1deg,1deg);
   }
   pose swing {
-    pelvis.position=(-4u, 6.4u, 0); pelvis.rotation=(0, -12deg, 0);
-    chest.rotation=(-22deg, 0, 12deg); head.rotation=(22deg, 0, 0);
-    left_leg.rotation=(29deg, -12deg, -12deg); left_shin.rotation=(-37deg, 0, 0); left_foot.rotation=(8deg, 0, 0);
-    left_arm.rotation=(47deg, 6deg, 14deg); left_forearm.rotation=(15deg, 0, 0); left_hand.rotation=(-13deg, -12deg, 12deg);
-    right_leg.rotation=(-49deg, 20deg, 30deg); right_shin.rotation=(-83deg, 0, 0); right_foot.rotation=(50deg, 0, 0);
-    right_arm.rotation=(54deg, 3deg, 2deg); right_forearm.rotation=(6deg, 0, 0); right_hand.rotation=(-18deg, 0, 0);
+    pelvis.position=(-4.9u,4.5u,0); pelvis.rotation=(0,-12deg,0);
+    chest.rotation=(-22deg,0,12deg); head.rotation=(22deg,0,0);
+    left_leg.rotation=(16deg,-4deg,0); left_shin.rotation=(-14deg,0,0); left_foot.rotation=(4deg,0,0);
+    left_arm.rotation=(37deg,6deg,19deg); left_forearm.rotation=(2deg,0,0); left_hand.rotation=(-33deg,-3deg,0);
+    right_leg.rotation=(-49deg,20deg,30deg); right_shin.rotation=(-83deg,0,0); right_foot.rotation=(50deg,0,0);
+    right_arm.rotation=(40deg,-3deg,2deg); right_forearm.rotation=(3deg,0,0); right_hand.rotation=(-18deg,-1deg,0);
   }
   pose rise {
-    pelvis.position=(-10u, 3u, 0); pelvis.rotation=(0, -35deg, 0);
-    chest.rotation=(-20deg, 0, 8deg); head.rotation=(20deg, 0, 0);
-    left_leg.rotation=(56deg, -14deg, 10deg); left_shin.rotation=(-62deg, 0, 0); left_foot.rotation=(10deg, 0, 0);
-    left_arm.rotation=(62deg, 5deg, 24deg); left_forearm.rotation=(8deg, 0, 0); left_hand.rotation=(-32deg, 0, 0);
-    right_leg.rotation=(-30deg, 0, -12deg); right_shin.rotation=(-53deg, 0, 0); right_foot.rotation=(40deg, 0, 0);
-    right_arm.rotation=(13deg, -19deg, -4deg); right_forearm.rotation=(0, 0, 0); right_hand.rotation=(-18deg, 0, 0);
+    pelvis.position=(-10u,0.6u,0); pelvis.rotation=(0,-35deg,0);
+    chest.rotation=(-20deg,0,8deg); head.rotation=(20deg,0,0);
+    left_leg.rotation=(40deg,0,18deg); left_shin.rotation=(-38deg,0,0); left_foot.rotation=(7deg,0,0);
+    left_arm.rotation=(39deg,19deg,32deg); left_forearm.rotation=(2deg,0,0); left_hand.rotation=(-33deg,0,0);
+    right_leg.rotation=(-30deg,0,-12deg); right_shin.rotation=(-53deg,0,0); right_foot.rotation=(40deg,0,0);
+    right_arm.rotation=(15deg,2deg,0); right_forearm.rotation=(5deg,0,0); right_hand.rotation=(-18deg,0,-1deg);
   }
   pose step {
-    pelvis.position=(-12u, 0.6u, 0); pelvis.rotation=(0, -58deg, 0);
-    chest.rotation=(-18deg, 0, 0); head.rotation=(18deg, 0, 0);
-    left_leg.rotation=(95deg, 0, 0); left_shin.rotation=(-105deg, 0, 0); left_foot.rotation=(5deg, 14deg, -8deg);
-    left_arm.rotation=(50deg, -8deg, 5deg); left_forearm.rotation=(57deg, 0, 0); left_hand.rotation=(8deg, 0, 0);
-    right_leg.rotation=(-15deg, 0, 0); right_shin.rotation=(-30deg, 0, 0); right_foot.rotation=(36deg, 0, 0);
-    right_arm.rotation=(-6deg, 4deg, 13deg); right_forearm.rotation=(70deg, 0, 0); right_hand.rotation=(19deg, 2deg, -37deg);
+    pelvis.position=(-12.2u,-3u,0); pelvis.rotation=(0,-58deg,0);
+    chest.rotation=(-18deg,0,0); head.rotation=(18deg,0,0);
+    left_leg.rotation=(80deg,8deg,16deg); left_shin.rotation=(-78deg,0,0); left_foot.rotation=(-2deg,0,1deg);
+    left_arm.rotation=(63deg,-5deg,24deg); left_forearm.rotation=(16deg,0,0); left_hand.rotation=(-30deg,-8deg,4deg);
+    right_leg.rotation=(-15deg,0,0); right_shin.rotation=(-30deg,0,0); right_foot.rotation=(36deg,0,0);
+    right_arm.rotation=(15deg,-16deg,0); right_forearm.rotation=(53deg,0,0); right_hand.rotation=(59deg,-16deg,-23deg);
   }
   pose grab {
-    pelvis.position=(-14u, -11.5u, 0); pelvis.rotation=(0, -70deg, 0);
-    chest.rotation=(-18deg, 0, 0); head.rotation=(18deg, 0, 0);
-    left_leg.rotation=(45deg, 0, 0); left_shin.rotation=(-80deg, 0, 0); left_foot.rotation=(35deg, 0, 0);
-    left_arm.rotation=(131deg, -24deg, -4deg); left_forearm.rotation=(21deg, 0, 0); left_hand.rotation=(-30deg, 0, 0);
-    right_leg.rotation=(0, 0, 0); right_shin.rotation=(0, 0, 0); right_foot.rotation=(0, 0, 0);
-    right_arm.rotation=(-16deg, 0, 18deg); right_forearm.rotation=(124deg, 0, 0); right_hand.rotation=(12deg, 0, 0);
+    pelvis.position=(-14u,-11.5u,0); pelvis.rotation=(0,-70deg,0);
+    chest.rotation=(-18deg,0,0); head.rotation=(18deg,0,0);
+    left_leg.rotation=(45deg,0,0); left_shin.rotation=(-80deg,0,0); left_foot.rotation=(35deg,0,0);
+    left_arm.rotation=(99deg,-7deg,17deg); left_forearm.rotation=(35deg,0,0); left_hand.rotation=(-16deg,-10deg,10deg);
+    right_leg.rotation=(0,0,0); right_shin.rotation=(0,0,0); right_foot.rotation=(0,0,0);
+    right_arm.rotation=(78deg,-4deg,-6deg); right_forearm.rotation=(71deg,0,0); right_hand.rotation=(60deg,22deg,31deg);
   }
   pose reach {
-    pelvis.position=(-14u, -12.5u, 0); pelvis.rotation=(0, -70deg, 0);
-    chest.rotation=(-10deg, 0, 0); head.rotation=(10deg, 0, 0);
-    left_leg.rotation=(15deg, 0, 0); left_shin.rotation=(-35deg, 0, 0); left_foot.rotation=(18deg, 0, 0);
-    left_arm.rotation=(50deg, 0, -10deg); left_forearm.rotation=(107deg, 0, 0); left_hand.rotation=(0, 0, 0);
-    right_leg.rotation=(0, 0, 0); right_shin.rotation=(0, 0, 0); right_foot.rotation=(0, 0, 0);
-    right_arm.rotation=(-10deg, 0, 14deg); right_forearm.rotation=(70deg, 0, 0); right_hand.rotation=(10deg, 0, 0);
+    pelvis.position=(-14u,-12.5u,0); pelvis.rotation=(0,-70deg,0);
+    chest.rotation=(-10deg,0,0); head.rotation=(10deg,0,0);
+    left_leg.rotation=(15deg,0,0); left_shin.rotation=(-35deg,0,0); left_foot.rotation=(18deg,0,0);
+    left_arm.rotation=(50deg,0,-10deg); left_forearm.rotation=(107deg,0,0); left_hand.rotation=(0,0,0);
+    right_leg.rotation=(0,0,0); right_shin.rotation=(0,0,0); right_foot.rotation=(0,0,0);
+    right_arm.rotation=(-10deg,0,14deg); right_forearm.rotation=(70deg,0,0); right_hand.rotation=(10deg,0,0);
   }
   pose land {
-    pelvis.position=(-14u, -14.4u, 0); pelvis.rotation=(0, -70deg, 0);
-    chest.rotation=(-12deg, 0, 0); head.rotation=(12deg, 0, 0);
-    left_leg.rotation=(25deg, 0, 0); left_shin.rotation=(-48deg, 0, 0); left_foot.rotation=(23deg, 0, 0);
-    left_arm.rotation=(10deg, 0, -16deg); left_forearm.rotation=(47deg, 0, 0); left_hand.rotation=(0, 0, 0);
-    right_leg.rotation=(25deg, 0, 0); right_shin.rotation=(-48deg, 0, 0); right_foot.rotation=(23deg, 0, 0);
-    right_arm.rotation=(-12deg, 0, 18deg); right_forearm.rotation=(58deg, 0, 0); right_hand.rotation=(0, 0, 0);
+    pelvis.position=(-14u,-14.4u,0); pelvis.rotation=(0,-70deg,0);
+    chest.rotation=(-12deg,0,0); head.rotation=(12deg,0,0);
+    left_leg.rotation=(25deg,0,0); left_shin.rotation=(-48deg,0,0); left_foot.rotation=(23deg,0,0);
+    left_arm.rotation=(10deg,0,-16deg); left_forearm.rotation=(47deg,0,0); left_hand.rotation=(0,0,0);
+    right_leg.rotation=(25deg,0,0); right_shin.rotation=(-48deg,0,0); right_foot.rotation=(23deg,0,0);
+    right_arm.rotation=(-12deg,0,18deg); right_forearm.rotation=(58deg,0,0); right_hand.rotation=(0,0,0);
   }
   pose stand {
-    pelvis.position=(-14u, -13.5u, 0); pelvis.rotation=(0, -70deg, 0);
-    chest.rotation=(0, 0, 0); head.rotation=(0, 0, 0);
-    left_leg.rotation=(0, 0, 0); left_shin.rotation=(0, 0, 0); left_foot.rotation=(0, 0, 0);
-    left_arm.rotation=(0, 0, 0); left_forearm.rotation=(0, 0, 0); left_hand.rotation=(0, 0, 0);
-    right_leg.rotation=(0, 0, 0); right_shin.rotation=(0, 0, 0); right_foot.rotation=(0, 0, 0);
-    right_arm.rotation=(0, 0, 0); right_forearm.rotation=(0, 0, 0); right_hand.rotation=(0, 0, 0);
+    pelvis.position=(-14u,-13.5u,0); pelvis.rotation=(0,-70deg,0);
+    chest.rotation=(0,0,0); head.rotation=(0,0,0);
+    left_leg.rotation=(0,0,0); left_shin.rotation=(0,0,0); left_foot.rotation=(0,0,0);
+    left_arm.rotation=(0,0,0); left_forearm.rotation=(0,0,0); left_hand.rotation=(0,0,0);
+    right_leg.rotation=(0,0,0); right_shin.rotation=(0,0,0); right_foot.rotation=(0,0,0);
+    right_arm.rotation=(0,0,0); right_forearm.rotation=(0,0,0); right_hand.rotation=(0,0,0);
   }
   at 0s pose ride smooth;
   at 0.3s pose over smooth;

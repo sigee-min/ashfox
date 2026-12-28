@@ -1136,7 +1136,7 @@ for (const [path, actions] of [
   if (name === 'bay_courser') {
     const { anchors, colliders } = actor!.hooks!;
     const seat = colliders!.spaces!.find((space) => space.role === 'seat')!;
-    assert.deepEqual(seat.origin, [0, 3 / 16, 0]);
+    assert.deepEqual(seat.origin, [0, 3 / 16, 1.5 / 16]);
     const sockets = anchors.filter((a) => a.schema === 'rig.socket' && a.bone === seat.bone);
     for (const id of ['saddle', 'stirrup_l', 'stirrup_r', 'rein_l', 'rein_r'])
       assert.ok(

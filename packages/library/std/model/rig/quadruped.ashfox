@@ -66,23 +66,23 @@ anchor nose{joint=head;offset=(0,0,-6u);}
 anchor tail_end{joint=tail_tip;offset=(0,0,5u);}
 socket saddle : SaddleMount {
   joint = tack; capacity = one;
-  frame { at = (0, 3u, 0); x_axis = (1,0,0); y_axis = (0,1,0); z_axis = (0,0,1); }
+  frame { at = (0, 3u, 1.5u); x_axis = (1,0,0); y_axis = (0,1,0); z_axis = (0,0,1); }
 }
 socket stirrup_l : RiderContact {
   joint = tack; capacity = one;
-  frame { at = (-7.451u, 0.041u, -5.187u); x_axis = (1,0,0); y_axis = (0,1,0); z_axis = (0,0,1); }
+  frame { at = (-6.619u, -4.571u, -0.878u); x_axis = (1,0,0); y_axis = (0,1,0); z_axis = (0,0,1); }
 }
 socket stirrup_r : RiderContact {
   joint = tack; capacity = one;
-  frame { at = (7.451u, 0.041u, -5.187u); x_axis = (1,0,0); y_axis = (0,1,0); z_axis = (0,0,1); }
+  frame { at = (6.619u, -4.571u, -0.878u); x_axis = (1,0,0); y_axis = (0,1,0); z_axis = (0,0,1); }
 }
 socket rein_l : RiderContact {
   joint = tack; capacity = one;
-  frame { at = (-4.351u, 10.218u, -8.642u); x_axis = (1,0,0); y_axis = (0,1,0); z_axis = (0,0,1); }
+  frame { at = (-3.711u, 5.36u, -3.957u); x_axis = (1,0,0); y_axis = (0,1,0); z_axis = (0,0,1); }
 }
 socket rein_r : RiderContact {
   joint = tack; capacity = one;
-  frame { at = (4.306u, 9.764u, -8.437u); x_axis = (1,0,0); y_axis = (0,1,0); z_axis = (0,0,1); }
+  frame { at = (3.728u, 5.408u, -3.908u); x_axis = (1,0,0); y_axis = (0,1,0); z_axis = (0,0,1); }
 }
 socket armor_head:armor.ArmorSlot{
 joint=head;
