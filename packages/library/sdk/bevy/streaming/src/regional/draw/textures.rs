@@ -161,16 +161,18 @@ impl Layers {
         Ok(ready)
     }
 
-    pub fn model(&mut self, a: &RegionalArchetype, role: &str) -> Result<bool, String> {
+    pub fn model(&mut self, a: &RegionalArchetype) -> Result<bool, String> {
         let mut ready = true;
-        if let Some(f) = a.files.iter().find(|f| f.role == role) {
+        if let Some(list) = &a.fragments {
+            for &layer in &list.distant[0].layers {
+                ready &= self.need(1, u32::from(layer))?;
+            }
+        } else if let Some(f) = a.files.iter().find(|f| f.role == "exterior.glb") {
             for &layer in &f.layers {
                 ready &= self.need(1, u32::from(layer))?;
             }
         }
-        if role == "exterior.glb"
-            && let Some(batch) = &a.batch
-        {
+        if let Some(batch) = &a.batch {
             for surface in &batch.surfaces {
                 ready &= self.need(2 + surface.page, surface.layer)?;
             }

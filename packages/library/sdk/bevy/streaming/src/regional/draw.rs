@@ -104,10 +104,6 @@ impl Plugin for RegionalDrawPlugin {
             return;
         }
         voxel_material::install(app);
-        app.add_systems(
-            bevy::app::PostUpdate,
-            trim::attach.before(bevy::transform::TransformSystems::Propagate),
-        );
         clusters::install(app);
         actors::install(app);
         let uploads = ready::Uploads::default();

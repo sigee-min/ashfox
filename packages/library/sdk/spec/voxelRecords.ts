@@ -65,10 +65,12 @@ function voxelPalette(
   const faces = counts[0]!,
     states = counts[1]!;
   const rows = voxelWords(abi, offset + 8, (faces + states) * 3);
+  const layers = new Set<number>();
   for (let i = 0; i < faces; i++) {
     const material = d.materials[rows[i * 3]!]!,
       rule = rows[i * 3 + 2]!;
     checkVoxel(material && rows[i * 3 + 1]! < d.uv.length);
+    if (rule <= 1 && material.layer != null) layers.add(material.layer);
     checkVoxel(
       rule === 0xffffffff
         ? d.size !== undefined
@@ -80,13 +82,13 @@ function voxelPalette(
   const refs = rows.slice(faces * 3);
   for (let i = 0; i < refs.length; i += 3)
     checkVoxel(refs[i]! < d.collisions.length && refs[i + 1]! < d.transmissions.length);
-  return { id, refs };
+  return { id, refs, layers };
 }
 
-function voxelCarriers(trim?: VoxelTrimTables) {
+function voxelCarriers(trim: VoxelTrimTables) {
   const pending = new Map<string, Set<number>>();
-  for (const table of [trim?.exterior, trim?.interior])
-    for (const row of table?.rows ?? [])
+  for (const table of trim.values())
+    for (const row of table.rows)
       for (const [x, y, z] of row.cells) {
         const key = [x >> 4, y >> 4, z >> 4].join();
         if (!pending.has(key)) pending.set(key, new Set());

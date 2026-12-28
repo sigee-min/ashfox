@@ -16,7 +16,9 @@ use crate::regional::plugin::{AshfoxRegionalState, AshfoxTileFailed};
 use crate::regional::source::RegionalSource;
 use crate::regional::world::OpenWorld;
 use ashfox_bevy_foundation::regional::spatial::{SpatialWorld, StructureLeaves, read_spatial};
-use ashfox_bevy_foundation::regional::{RegionalArchetype, RegionalFileRef, RegionalMaps, TileKey};
+use ashfox_bevy_foundation::regional::{
+    RegionalArchetype, RegionalFileRef, RegionalFragment, RegionalMaps, TileKey,
+};
 use ashfox_bevy_foundation::{AshfoxWorldPhase, AssetKey, GlbDecodeLimits, normalize_glb};
 use ashfox_bevy_look::interiors::RoomLighting;
 use ashfox_bevy_look::layers::AshfoxLayerArrays;
@@ -93,11 +95,14 @@ pub(crate) struct Models {
     leaves: HashMap<usize, StructureLeaves>,
     switches: HashMap<String, bevy::platform::collections::HashMap<String, bool>>,
     models: HashMap<usize, Model>,
-    pub(super) dressed: HashSet<(usize, &'static str)>,
+    pub(super) dressed: HashSet<usize>,
     bats: HashMap<usize, Bat>,
     shapes: HashMap<usize, Shape>,
-    /// The `interior.glb` of the buildings near the eye, by archetype.
-    insides: HashMap<usize, Model>,
+    fragments: HashMap<(usize, String), Model>,
+    pub(super) surfaces: HashSet<(usize, String)>,
+    reserved: HashMap<(usize, String), u64>,
+    buildings: HashMap<Entity, Building>,
+    prepared: Option<crate::regional::voxels::Cover>,
     templates: HashMap<usize, Template>,
     /// A cached exterior failure outlives the tiles that reference it.
     reported: HashSet<String>,
@@ -125,9 +130,10 @@ async fn read_model(
     maps: Vec<RegionalMaps>,
     batch: Option<ashfox_bevy_foundation::regional::RegionalBatch>,
     actor: Option<Files>,
-    (leaves, spatial): (
+    (leaves, spatial, fragment): (
         Vec<ashfox_bevy_foundation::regional::RegionalLeaf>,
         Option<RegionalFileRef>,
+        Option<String>,
     ),
 ) -> Result<ModelFiles, String> {
     let bytes = source.file(&file).await?;
@@ -157,20 +163,15 @@ async fn read_model(
     };
     AsyncComputeTaskPool::get()
         .spawn(async move {
-            if !targets.is_empty() || !leaves.is_empty() {
+            if !targets.is_empty() || fragment.is_some() {
                 let container =
                     bevy::gltf::gltf::binary::Glb::from_slice(&glb.0).map_err(|e| e.to_string())?;
                 let doc: serde_json::Value =
                     serde_json::from_slice(&container.json).map_err(|e| e.to_string())?;
-                if !leaves.is_empty() {
-                    let role = if rest.is_some() {
-                        "exterior"
-                    } else {
-                        "interior"
-                    };
+                if fragment.is_some() {
                     let mut expected: HashSet<_> = leaves
                         .iter()
-                        .filter(|l| l.role == role)
+                        .filter(|l| l.fragment == fragment)
                         .map(|l| l.id.as_str())
                         .collect();
                     for node in doc["nodes"].as_array().ok_or("missing nodes")? {
@@ -218,26 +219,32 @@ async fn read_model(
 fn start(
     source: &RegionalSource,
     archetype: Option<&RegionalArchetype>,
-    role: &str,
+    near: Option<&RegionalFragment>,
     maps: &[RegionalMaps],
     name: String,
 ) -> Model {
-    let file = archetype.and_then(|a| a.files.iter().find(|f| f.role == role));
-    let Some(file) = file else {
-        return Model::Missing(format!("has no {role}"));
+    let Some(a) = archetype else {
+        return Model::Missing("unknown archetype".into());
     };
-    let file = RegionalFileRef {
-        path: file.path.clone(),
-        bytes: file.bytes,
-        sha256: file.sha256.clone(),
+    let fragment = near.or_else(|| a.fragments.as_ref()?.distant.first());
+    let file = if let Some(f) = fragment {
+        f.file.clone()
+    } else if let Some(f) = a.files.iter().find(|f| f.role == "exterior.glb") {
+        RegionalFileRef {
+            path: f.path.clone(),
+            bytes: f.bytes,
+            sha256: f.sha256.clone(),
+            parts: None,
+        }
+    } else {
+        return Model::Missing("missing model geometry".into());
     };
-    let batch = archetype
-        .filter(|_| role == "exterior.glb")
-        .and_then(|a| a.batch.clone());
-    let targets = archetype
-        .into_iter()
-        .flat_map(|a| &a.targets)
-        .filter(|t| Some(t.role.as_str()) == role.strip_suffix(".glb"))
+    let batch = a.batch.clone();
+    let id = fragment.map(|f| f.id.clone());
+    let targets = a
+        .targets
+        .iter()
+        .filter(|t| t.fragment == id)
         .cloned()
         .collect();
     let actor = match archetype
@@ -253,9 +260,10 @@ fn start(
     };
     let leaves = archetype.map(|a| a.leaves.clone()).unwrap_or_default();
     let spatial = archetype
-        .filter(|_| !leaves.is_empty() && role == "exterior.glb")
+        .filter(|_| !leaves.is_empty() && near.is_none())
         .and_then(|a| a.files.iter().find(|f| f.role == "spatial.json"))
         .map(|f| RegionalFileRef {
+            parts: None,
             path: f.path.clone(),
             sha256: f.sha256.clone(),
             bytes: f.bytes,
@@ -267,7 +275,7 @@ fn start(
         maps.to_vec(),
         batch,
         actor,
-        (leaves, spatial),
+        (leaves, spatial, id),
     );
     // Bevy can reuse an in-flight request by path even after its last handle was dropped.
     static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -276,33 +284,213 @@ fn start(
     Model::Reading(IoTaskPool::get().spawn(read), path)
 }
 
-/// Takes the bytes of a model that will not be loaded out of memory.
-fn forget(model: Option<Model>, memory: &EmbeddedAssetRegistry) {
-    if let Some(Model::Loading(_, path, ..)) = model {
-        memory.remove_asset(Path::new(&path));
+struct Building {
+    name: String,
+    at: usize,
+    live: Option<FragmentSet>,
+    pending: Option<FragmentSet>,
+}
+
+struct FragmentSet {
+    ids: std::collections::BTreeSet<String>,
+    roots: Vec<Entity>,
+}
+
+fn stage_fragments(
+    open: &mut OpenWorld,
+    commands: &mut Commands,
+    scenes: &Scenes,
+    look: &Dress,
+) -> Result<(), String> {
+    let Some(cover) = open.incoming.as_ref().map(|c| &c.0).or(open.cover.as_ref()) else {
+        return Ok(());
+    };
+    let models = &mut open.picture.models;
+    let count = models.buildings.len();
+    models
+        .buildings
+        .retain(|root, _| scenes.exteriors.contains(*root));
+    if count != models.buildings.len() {
+        models.prepared = None;
     }
+    if models.prepared.as_ref() == Some(cover) {
+        return Ok(());
+    }
+    models.prepared = None;
+    let mut keep = HashSet::new();
+    let mut complete = true;
+    let header = &open.index.header;
+    let mut buildings = std::mem::take(&mut models.buildings);
+    let result = (|| {
+        for (&building, b) in &mut buildings {
+            let design = &header.archetypes[b.at];
+            let list = design.fragments.as_ref().ok_or("missing fragment list")?;
+            let ids = cover
+                .parts
+                .get(&b.name)
+                .map(|r| r.1.clone())
+                .unwrap_or_default();
+            for id in b.live.iter().flat_map(|s| &s.ids).chain(&ids) {
+                keep.insert((b.at, id.clone()));
+            }
+            if b.pending.as_ref().is_some_and(|group| group.ids != ids) {
+                for e in b.pending.take().unwrap().roots {
+                    commands.entity(e).try_despawn();
+                }
+            }
+            if b.live.as_ref().is_some_and(|s| s.ids == ids) && open.incoming.is_none() {
+                if let Some(p) = b.pending.take() {
+                    for e in p.roots {
+                        commands.entity(e).try_despawn();
+                    }
+                }
+                continue;
+            }
+            if let Some(p) = &b.pending {
+                complete &= p.roots.iter().all(|&root| scenes.stands(root));
+                continue;
+            }
+            let mut ready = scenes.stands(building);
+            for id in &ids {
+                let key = (b.at, id.clone());
+                let f = list
+                    .exterior
+                    .iter()
+                    .chain(&list.interior)
+                    .find(|f| &f.id == id)
+                    .ok_or("invalid fragment")?;
+                if !models.fragments.contains_key(&key) {
+                    if !open.stream.hold(f.file.bytes) {
+                        return Err("insufficient fragment budget".to_owned());
+                    }
+                    models.reserved.insert(key.clone(), f.file.bytes);
+                    let model = start(&open.source, Some(design), Some(f), &[], b.at.to_string());
+                    models.fragments.insert(key.clone(), model);
+                }
+                match outcome(&models.fragments[&key]) {
+                    Some(Ok(_)) => {}
+                    Some(Err(e)) => return Err(format!("{id}: {e}")),
+                    None => ready = false,
+                }
+            }
+            complete = false;
+            if !ready {
+                continue;
+            }
+            let mut roots = Vec::new();
+            for id in &ids {
+                let model = &models.fragments[&(b.at, id.clone())];
+                let Some(Ok(scene)) = outcome(model) else {
+                    unreachable!()
+                };
+                let mut entity = commands.spawn((
+                    WorldAssetRoot(scene.clone()),
+                    ChildOf(building),
+                    Transform::IDENTITY,
+                    Visibility::Hidden,
+                ));
+                look.apply(&mut entity);
+                models.fixtures(&mut entity, design, b.at, building, None, Some(id));
+                roots.push(entity.id());
+            }
+            b.pending = Some(FragmentSet { ids, roots });
+        }
+        Ok(())
+    })();
+    models.buildings = buildings;
+    result?;
+    models.fragments.retain(|key, model| {
+        if keep.contains(key) {
+            return true;
+        }
+        if let Model::Loading(_, path, ..) = model {
+            scenes.memory.remove_asset(Path::new(path));
+        }
+        open.stream.free(models.reserved.remove(key).unwrap());
+        false
+    });
+    models.prepared = complete.then(|| cover.clone());
+    Ok(())
 }
 
 impl Models {
-    pub(super) fn file(&self, at: usize, inside: bool) -> Option<&Handle<Gltf>> {
-        let models = if inside { &self.insides } else { &self.models };
-        let Model::Ready(_, file, _) = models.get(&at)? else {
+    pub(super) fn ready_for(&self, cover: &crate::regional::voxels::Cover) -> bool {
+        self.buildings.is_empty() || self.prepared.as_ref() == Some(cover)
+    }
+    pub(super) fn publish(
+        &mut self,
+        ecs: &mut bevy::prelude::World,
+        live: &crate::regional::voxels::Resident,
+        pages: &mut super::voxel::Picture,
+        header: &ashfox_bevy_foundation::regional::RegionalHeader,
+    ) -> Result<(), ashfox_voxel_core::Error> {
+        for b in self.buildings.values() {
+            let Some(next) = &b.pending else { continue };
+            if header.archetypes[b.at].voxels.is_none() {
+                continue;
+            }
+            for (id, &root) in next.ids.iter().zip(&next.roots) {
+                let file = self
+                    .file(b.at, id)
+                    .ok_or(ashfox_voxel_core::Error::Unavailable)?;
+                super::trim::partition(ecs, pages, live, root, file, (b.at, id), &b.name)?;
+            }
+        }
+        let mut changed = false;
+        for (&building, b) in &mut self.buildings {
+            let Some(next) = b.pending.take() else {
+                continue;
+            };
+            changed = true;
+            if let Some(old) = b.live.take() {
+                for e in old.roots {
+                    ecs.despawn(e);
+                }
+            }
+            let children = ecs
+                .get::<Children>(building)
+                .map(|c| c.to_vec())
+                .unwrap_or_default();
+            for child in children {
+                let visible = next.ids.is_empty() || next.roots.contains(&child);
+                ecs.entity_mut(child).insert(if visible {
+                    Visibility::Inherited
+                } else {
+                    Visibility::Hidden
+                });
+            }
+            b.live = Some(next);
+        }
+        if changed {
+            self.prepared = None;
+        }
+        Ok(())
+    }
+    pub(super) fn file(&self, at: usize, id: &str) -> Option<&Handle<Gltf>> {
+        let Model::Ready(_, file, _) = self.fragments.get(&(at, id.to_owned()))? else {
             return None;
         };
         Some(file)
     }
-    pub(super) fn complete(&self) -> bool {
-        self.models
+    pub(super) fn fragment_keys(&self) -> impl Iterator<Item = (usize, String)> + '_ {
+        self.fragments.keys().cloned()
+    }
+    pub(super) fn published(&self) -> bool {
+        self.buildings
             .values()
-            .chain(self.insides.values())
-            .all(|m| matches!(m, Model::Ready(..) | Model::Missing(_)))
+            .all(|b| b.live.is_some() && b.pending.is_none())
+    }
+    pub(super) fn complete(&self) -> bool {
+        self.published()
+            && self
+                .models
+                .values()
+                .chain(self.fragments.values())
+                .all(|m| matches!(m, Model::Ready(..) | Model::Missing(_)))
     }
 
-    pub(super) fn dependencies(&self) -> impl Iterator<Item = (usize, &'static str)> + '_ {
-        self.models
-            .keys()
-            .map(|&i| (i, "exterior.glb"))
-            .chain(self.insides.keys().map(|&i| (i, "interior.glb")))
+    pub(super) fn dependencies(&self) -> impl Iterator<Item = usize> + '_ {
+        self.models.keys().copied()
     }
 
     /// A placement, actor or room shares this exterior.
@@ -315,25 +503,8 @@ impl Models {
         self.models.entry(at).or_insert_with(|| {
             let archetype = archetypes.get(at);
             let maps = archetype.map_or(&[][..], |a| &a.maps);
-            start(source, archetype, "exterior.glb", maps, at.to_string())
+            start(source, archetype, None, maps, at.to_string())
         });
-    }
-
-    /// The interior batches sample the arrays of the world, so they bring no maps.
-    pub(crate) fn request_inside(
-        &mut self,
-        source: &RegionalSource,
-        archetypes: &[RegionalArchetype],
-        at: usize,
-    ) {
-        self.insides.entry(at).or_insert_with(|| {
-            let name = format!("{at}.interior");
-            start(source, archetypes.get(at), "interior.glb", &[], name)
-        });
-    }
-
-    pub(crate) fn drop_inside(&mut self, at: usize, memory: &EmbeddedAssetRegistry) {
-        forget(self.insides.remove(&at), memory);
     }
 
     /// The scene of a model once it is ready, or why there is none; `None` while it is on its way.
@@ -349,16 +520,11 @@ impl Models {
         Some((scene, self.bats.remove(&at)))
     }
 
-    /// As [`Self::settled`], for the interior batches of an archetype.
-    pub(crate) fn settled_inside(&self, at: usize) -> Option<Result<&Handle<WorldAsset>, &str>> {
-        outcome(self.insides.get(&at)?)
-    }
-
     pub(crate) fn clear(&mut self, commands: &mut Commands) {
         for template in self.templates.values() {
             commands.entity(template.scene).try_despawn();
         }
-        for model in self.models.values().chain(self.insides.values()) {
+        for model in self.models.values().chain(self.fragments.values()) {
             if let Model::Loading(_, path, ..) = model {
                 let path = PathBuf::from(path);
                 commands.queue(move |world: &mut bevy::ecs::world::World| {
@@ -407,9 +573,15 @@ impl Models {
         assets: &mut MapAssets,
         mut graphs: Option<&mut Assets<AnimationGraph>>,
     ) {
-        let outside = self.models.iter_mut().map(|(k, v)| (k, v, "exterior.glb"));
-        let inside = self.insides.iter_mut().map(|(k, v)| (k, v, "interior.glb"));
-        for (&at, model, role) in outside.chain(inside) {
+        let outside = self
+            .models
+            .iter_mut()
+            .map(|(k, v)| (k, v, self.dressed.contains(k)));
+        let inside = self
+            .fragments
+            .iter_mut()
+            .map(|(k, v)| (&k.0, v, self.surfaces.contains(k)));
+        for (&at, model, dressed) in outside.chain(inside) {
             match model {
                 Model::Reading(task, path) => match block_on(poll_once(task)) {
                     Some(Ok((bytes, maps, timing, shape, bat, rest))) => {
@@ -434,7 +606,7 @@ impl Models {
                     None => {}
                 },
                 Model::Loading(file, path, maps, timing) => {
-                    if !self.dressed.contains(&(at, role)) {
+                    if !dressed {
                         continue;
                     }
                     let scene = match server.load_state(file.id()) {
@@ -489,17 +661,23 @@ impl Models {
         at: usize,
         building: Entity,
         prop: Option<usize>,
-        inside: bool,
+        fragment: Option<&str>,
     ) {
-        let models = if inside { &self.insides } else { &self.models };
-        if !design.targets.is_empty()
-            && let Some(Model::Ready(_, file, _)) = models.get(&at)
+        let model = match fragment {
+            Some(id) => self.fragments.get(&(at, id.to_owned())),
+            None => self.models.get(&at),
+        };
+        if design
+            .targets
+            .iter()
+            .any(|t| t.fragment.as_deref() == fragment)
+            && let Some(Model::Ready(_, file, _)) = model
         {
             entity.insert(super::playback::Fixtures {
                 file: file.clone(),
                 building,
                 prop,
-                inside,
+                fragment: fragment.map(str::to_owned),
                 targets: design.targets.clone(),
             });
         }
@@ -719,6 +897,16 @@ pub(crate) fn raise_models(
             key: scenes.look.key.clone(),
             arrays: picture.arrays.clone(),
         };
+        if let Err(why) = stage_fragments(open, &mut commands, &scenes, &look) {
+            let why = format!("structure fragment: {why}");
+            if open.announced
+                && let Some((cover, _)) = open.incoming.take()
+            {
+                open.rejected = Some((cover, why));
+            } else {
+                open.failure = Some(why);
+            }
+        }
         for (key, tile) in raise(open, &mut commands, &scenes, &look, &mut cluster_assets) {
             uploads.wait((serial, key), tile);
         }
@@ -797,14 +985,6 @@ fn raise(
                 entity.insert(ashfox_bevy_look::impact_lights::FixtureCaster(owner));
             }
             if let Some(id) = id {
-                if key.level == 0 && design.voxels.is_some() {
-                    entity.insert(super::trim::Partition(
-                        open.base.generation,
-                        id.clone(),
-                        at,
-                        crate::regional::voxels::Role::Exterior,
-                    ));
-                }
                 picture.models.play(at, &mut entity, &id, 0);
                 if let Some(inside) = design.interior.as_ref().filter(|i| !i.rooms.is_empty()) {
                     let light = picture.models.lighting.entry(at).or_insert_with(|| {
@@ -827,12 +1007,22 @@ fn raise(
                     let building = entity.id();
                     picture
                         .models
-                        .fixtures(&mut entity, design, at, building, None, false);
+                        .fixtures(&mut entity, design, at, building, None, None);
                 }
                 if !design.leaves.is_empty() {
                     entity.insert(LeafRig::new(&id, at, open.base.generation));
                 }
                 if design.interior.is_some() {
+                    picture.models.buildings.insert(
+                        entity.id(),
+                        Building {
+                            name: id.clone(),
+                            at,
+                            live: None,
+                            pending: None,
+                        },
+                    );
+                    picture.models.prepared = None;
                     entity.insert(Exterior(id, open.base.generation));
                 }
             }
@@ -930,6 +1120,7 @@ pub(super) fn pose_leaves(
         if rig.applied == Some(revision) {
             continue;
         }
+        rig.joints.retain(|(e, _, _)| transforms.contains(*e));
         for (entity, id, rest) in &rig.joints {
             let Some(leaf) = state.frames.get(id) else {
                 continue;

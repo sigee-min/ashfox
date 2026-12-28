@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getArtDirectionMaterial } from '../../../spec/artDirection';
 import { CSM } from 'three/examples/jsm/csm/CSM.js';
 import type {
   TerrainArrayUploadSpec,
@@ -153,9 +154,11 @@ function installProgramHook(material: THREE.Material, hook: ThreeProgramHook): v
   }
 }
 
-function isRawBufferSource(
-  source: TerrainArrayUploadSpec['source'],
-): source is { readonly data: ArrayBufferView; readonly width: number; readonly height: number } {
+function isRawBufferSource(source: TerrainArrayUploadSpec['source']): source is {
+  readonly data: ArrayBufferView;
+  readonly width: number;
+  readonly height: number;
+} {
   return (
     typeof source === 'object' && source !== null && 'data' in source && source.data !== undefined
   );
@@ -709,6 +712,19 @@ function bindPaint(material: THREE.Material) {
 
 /** r185 `onBeforeCompile` / `customProgramCacheKey` chaining, PMREM, CSM and array textures. */
 export const THREE_V185_MATERIAL_HOOKS: ThreeMaterialHookBridge = Object.freeze({
+  voxelPane() {
+    const { ior, roughness, albedoLinear } = getArtDirectionMaterial('glass_clear');
+    const reflectance = ((ior - 1) / (ior + 1)) ** 2;
+    const pane = new PaneMaterial({
+      color: new THREE.Color().fromArray(albedoLinear),
+      opacity: Number((1 - (1 - reflectance) ** 2).toFixed(4)),
+      roughness,
+      transparent: true,
+      depthWrite: false,
+    });
+    pane.userData.ashfoxPane = true;
+    return pane;
+  },
   read: (material: THREE.Material): ThreeProgramHook => ({
     compile: material.onBeforeCompile,
     cacheKey: material.customProgramCacheKey,

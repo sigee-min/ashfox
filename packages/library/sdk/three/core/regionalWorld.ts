@@ -594,6 +594,8 @@ class RegionalWorld {
           },
           () => this.voxelSight(),
           () => this.stream.coverage(),
+          this.models,
+          (cover) => this.draw.publishFragments(cover),
         ),
         entry,
         skyLinks,
@@ -822,11 +824,22 @@ class RegionalWorld {
     return {
       eye,
       ahead,
-      sees: (at) => {
+      position: this.entered
+        ? this.eyePoint.clone().divideScalar(this.extent.bm).toArray()
+        : this.world.start.position,
+      target: target
+        ? target.position.clone().divideScalar(this.extent.bm).toArray()
+        : ahead
+          ? this.eyePoint.clone().divideScalar(this.extent.bm).toArray()
+          : undefined,
+      sees: (at, max) => {
         box.min.fromArray(at).multiplyScalar(span);
-        box.max.copy(box.min).addScalar(span);
+        if (max) box.max.fromArray(max).multiplyScalar(span);
+        else box.max.copy(box.min).addScalar(span);
         return (
-          (current ? current.intersectsBox(box) : Math.abs(at[1] - eye[1]) <= 1) ||
+          (current
+            ? current.intersectsBox(box)
+            : at[1] <= eye[1] + 1 && (max?.[1] ?? at[1] + 1) > eye[1] - 1) ||
           !!next?.intersectsBox(box)
         );
       },

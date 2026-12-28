@@ -1,7 +1,7 @@
 //! Keep the ordinary material and one shared primitive for all placements.
 //! A carrier set selects a placement-local count of missing supports.
 use super::voxel_material::ORDINAL;
-use crate::regional::voxels::{Role, Section};
+use crate::regional::voxels::Section;
 use ashfox_bevy_look::{AshfoxGlassMaterial, AshfoxWetMaterial};
 use ashfox_voxel_core::{Anchor, Cell, Error, Pending, World as Live};
 use bevy::{
@@ -11,7 +11,7 @@ use bevy::{
     prelude::*,
     render::{
         render_resource::{
-            AsBindGroup, Buffer, BufferDescriptor, BufferUsages, RenderPipelineDescriptor,
+            AsBindGroup, Buffer, BufferUsages, RenderPipelineDescriptor,
             SpecializedMeshPipelineError,
         },
         renderer::{RenderDevice, RenderQueue},
@@ -71,13 +71,13 @@ impl Section<'_> {
     pub fn retained(
         &self,
         mut mesh: Mesh,
-        role: Role,
+        fragment: &str,
         m: usize,
         p: usize,
     ) -> Result<Option<Mesh>, Error> {
         let ix = mesh.indices().ok_or(Error::Invalid)?;
         let mut owner = vec![0; ix.len()];
-        self.trim.owners(role, (m, p), &mut owner)?;
+        self.trim.owners(fragment, (m, p), &mut owner)?;
         let vertices = mesh.count_vertices();
         let joints = match mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX) {
             Some(VertexAttributeValues::Uint16x4(values)) => Some(values),
@@ -127,9 +127,18 @@ impl DetailSet {
         placement: u64,
     ) -> Result<(Self, [VisibilityPage; 2]), Error> {
         let mut anchors = Vec::new();
+        let words = section.trim.sets as usize + 1;
+        let mut initial = vec![[0u8; 4]; words];
         for &(at, id) in &section.trim.cells {
             let support = Cell(placement, at);
-            let required = world.cell(support)?;
+            let required = match world.base(support) {
+                Err(Error::Unavailable) => continue,
+                result => result?,
+            };
+            if world.cell(support)? != required {
+                let count = &mut initial[id as usize];
+                *count = (u32::from_le_bytes(*count) + 1).to_le_bytes();
+            }
             if required == 0 {
                 return Err(Error::Invalid);
             }
@@ -139,25 +148,26 @@ impl DetailSet {
                 required,
             });
         }
-        let words = section.trim.sets as usize + 1;
+
         let size = words as u64 * 4;
         if size > device.limits().max_storage_buffer_binding_size {
             return Err(Error::Capacity);
         }
         let pages = std::array::from_fn(|_| VisibilityPage {
-            data: device.create_buffer(&BufferDescriptor {
-                label: Some("regional trim visibility"),
-                size,
-                usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }),
+            data: device.create_buffer_with_data(
+                &bevy::render::render_resource::BufferInitDescriptor {
+                    label: Some("regional trim visibility"),
+                    contents: initial.as_flattened(),
+                    usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
+                },
+            ),
         });
         Ok((
             Self {
                 placement,
                 anchors,
                 pages: pages.clone(),
-                counts: std::array::from_fn(|_| vec![[0; 4]; words]),
+                counts: [initial.clone(), initial],
                 active: 0,
             },
             pages,
@@ -206,15 +216,7 @@ impl DetailSet {
     }
 }
 
-use crate::regional::{AshfoxRegionalState, world::OpenWorld};
-use bevy::{
-    gltf::{Gltf, GltfMesh},
-    world_serialization::{WorldInstance, WorldInstanceSpawner},
-};
-
-/// A model root awaiting the immutable primitive partition.
-#[derive(Component)]
-pub(super) struct Partition(pub u64, pub String, pub usize, pub Role);
+use bevy::gltf::{Gltf, GltfMesh};
 
 #[derive(Component)]
 struct Bound<M: Material> {
@@ -226,7 +228,7 @@ struct Bound<M: Material> {
 // Reloading a GLB can give it fresh Bevy asset IDs. Its verified primitive
 // identity and ownership runs stay fixed for the lifetime of the generation.
 pub(super) type Retained =
-    std::collections::HashMap<(usize, Role, usize, usize), Option<Handle<Mesh>>>;
+    std::collections::HashMap<(usize, String, usize, usize), Option<Handle<Mesh>>>;
 type BoundQuery<M> = QueryState<(&'static Bound<M>, &'static mut MeshMaterial3d<M>)>;
 pub(super) struct Bindings {
     details: BoundQuery<Detail>,
@@ -290,40 +292,44 @@ where
     Ok(())
 }
 
-fn partition(ecs: &mut World, open: &mut OpenWorld, root: Entity) -> Result<(), Error> {
-    let Partition(generation, name, at, role) = ecs.get::<Partition>(root).unwrap();
-    let (generation, at, role) = (*generation, *at, *role);
-    let Some(live) = &open.voxels else {
-        return Ok(());
-    };
-    let live = live.live.read().unwrap();
+pub(super) fn partition(
+    ecs: &mut World,
+    pages: &mut super::voxel::Picture,
+    live: &crate::regional::voxels::Resident,
+    root: Entity,
+    file: &Handle<Gltf>,
+    (at, fragment): (usize, &str),
+    name: &str,
+) -> Result<(), Error> {
     let linked = live.borrow_linked();
+    let generation = live.borrow_world().revision().generation;
     let Some((&owner, (_, _, section))) = linked.owners.iter().find(|(_, (_, n, _))| n == name)
     else {
-        return Ok(());
+        return Err(Error::Invalid);
     };
     let section = &linked.data.sections[*section];
-    let picture = &mut open.picture;
-    let pages = picture.pages.as_mut().ok_or(Error::Unavailable)?;
     let (banks, slot) = &pages.details[&owner];
-    let file = picture
-        .models
-        .file(at, role == Role::Interior)
-        .ok_or(Error::Unavailable)?;
     let gltf = ecs
         .resource::<Assets<Gltf>>()
         .get(file)
         .ok_or(Error::Unavailable)?;
     let meshes = ecs.resource::<Assets<GltfMesh>>();
+    let extras = gltf
+        .meshes
+        .first()
+        .and_then(|h| meshes.get(h))
+        .and_then(|m| m.extras.as_ref())
+        .ok_or(Error::Invalid)?;
+    let json: serde_json::Value =
+        serde_json::from_str(&extras.value).map_err(|_| Error::Invalid)?;
+    let shapes = ecs.resource::<Assets<Mesh>>();
+    section.verify_trim(fragment, &json, |m, p| {
+        let primitive = meshes.get(gltf.meshes.get(m)?)?.primitives.get(p)?;
+        Some(shapes.get(&primitive.mesh)?.indices()?.len())
+    })?;
     let mut ids = std::collections::HashMap::new();
     for handle in &gltf.meshes {
         let model = meshes.get(handle).ok_or(Error::Unavailable)?;
-        if model.index == 0 {
-            let extras = model.extras.as_ref().ok_or(Error::Invalid)?;
-            let json: serde_json::Value =
-                serde_json::from_str(&extras.value).map_err(|_| Error::Invalid)?;
-            section.check_digest(role, &json)?;
-        }
         for p in &model.primitives {
             ids.insert(p.mesh.id(), (model.index, p.index));
         }
@@ -347,14 +353,14 @@ fn partition(ecs: &mut World, open: &mut OpenWorld, root: Entity) -> Result<(), 
         let Some(&(m, p)) = ids.get(&key) else {
             continue;
         };
-        let retained = match pages.retained.entry((at, role, m, p)) {
+        let retained = match pages.retained.entry((at, fragment.to_owned(), m, p)) {
             std::collections::hash_map::Entry::Occupied(held) => held.into_mut(),
             std::collections::hash_map::Entry::Vacant(entry) => {
                 let mut shapes = ecs.resource_mut::<Assets<Mesh>>();
                 let original = shapes.get(key).ok_or(Error::Unavailable)?.clone();
                 entry.insert(
                     section
-                        .retained(original, role, m, p)?
+                        .retained(original, fragment, m, p)?
                         .map(|m| shapes.add(m)),
                 )
             }
@@ -374,32 +380,4 @@ fn partition(ecs: &mut World, open: &mut OpenWorld, root: Entity) -> Result<(), 
         }
     }
     Ok(())
-}
-pub(super) fn attach(ecs: &mut World) {
-    let mut roots = ecs.query::<(Entity, &Partition, &WorldInstance)>();
-    let spawner = ecs.resource::<WorldInstanceSpawner>();
-    let ready = roots
-        .iter(ecs)
-        .filter(|(_, _, i)| spawner.instance_is_ready(***i))
-        .map(|(e, p, _)| (e, p.0))
-        .collect::<Vec<_>>();
-    if ready.is_empty() {
-        return;
-    }
-    ecs.resource_scope(|ecs, mut state: Mut<AshfoxRegionalState>| {
-        let state = &mut *state;
-        for (entity, generation) in ready {
-            if let Some(open) = state
-                .open
-                .iter_mut()
-                .chain(&mut state.next)
-                .find(|o| o.base.generation == generation)
-                && let Err(e) = partition(ecs, open, entity)
-            {
-                open.failure = Some(format!("voxel partition {entity:?}: {e:?}"));
-                ecs.entity_mut(entity).insert(Visibility::Hidden);
-            }
-            ecs.entity_mut(entity).remove::<Partition>();
-        }
-    });
 }

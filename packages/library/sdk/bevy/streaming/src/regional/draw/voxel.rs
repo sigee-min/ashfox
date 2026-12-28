@@ -548,7 +548,7 @@ impl Picture {
             .collect();
         let mut arena = Arena::new(ecs.resource(), ecs.resource(), world, BUDGET)?;
         let mut details = HashMap::new();
-        if open.picture.pages.is_none() {
+        {
             for (&id, (_, _, section)) in &linked.owners {
                 let pages = arena.bind_details(world, &linked.data.sections[*section], id)?;
                 details.insert(id, (pages, 0));
@@ -743,7 +743,11 @@ impl Picture {
                 &tile,
                 i,
                 meters,
-                self.owners[i].is_some_and(|k| stream.is_shown(k)),
+                if tile.placement.id == 0 {
+                    self.owners[i].is_some_and(|k| stream.is_shown(k))
+                } else {
+                    stream.shown().next().is_some()
+                },
             )
             .expect("validated brick origin");
         }
@@ -760,6 +764,11 @@ pub(super) fn sync(ecs: &mut Ecs) {
                 continue;
             }
             let mut swapped = false;
+            if let Some((cover, _)) = &open.incoming
+                && !open.picture.models.ready_for(cover)
+            {
+                continue;
+            }
             if let Some((cover, candidate)) = open.incoming.take() {
                 let revision = candidate.borrow_world().revision();
                 if revision.generation != open.base.generation
@@ -786,15 +795,20 @@ pub(super) fn sync(ecs: &mut Ecs) {
                 let Ok(mut next) = Picture::new(ecs, open, &candidate) else {
                     continue;
                 };
-                if let Some(mut old) = open.picture.pages.take() {
+                if let Err(why) =
+                    open.picture
+                        .models
+                        .publish(ecs, &candidate, &mut next, &open.index.header)
+                {
+                    open.rejected = Some((cover, format!("fragment binding: {why:?}")));
+                    continue;
+                }
+                if let Some(old) = open.picture.pages.take() {
                     let done = next.retired.clone();
                     done.store(false, Ordering::Release);
                     old.arena
                         .queue
                         .on_submitted_work_done(move || done.store(true, Ordering::Release));
-                    next.details = std::mem::take(&mut old.details);
-                    next.arena.details = std::mem::take(&mut old.arena.details);
-                    next.retained = std::mem::take(&mut old.retained);
                     for id in old.draws.into_iter().flatten().flatten() {
                         ecs.despawn(id);
                     }
@@ -821,6 +835,19 @@ pub(super) fn sync(ecs: &mut Ecs) {
                 }
             }
             let pages = open.picture.pages.as_mut().unwrap();
+            if !swapped
+                && open
+                    .cover
+                    .as_ref()
+                    .is_some_and(|c| open.picture.models.ready_for(c))
+                && let Err(why) = open
+                    .picture
+                    .models
+                    .publish(ecs, &live, pages, &open.index.header)
+            {
+                open.failure = Some(format!("fragment binding: {why:?}"));
+                continue;
+            }
             let keys: Vec<_> = if swapped {
                 open.tiles.keys().copied().collect()
             } else {
@@ -876,13 +903,20 @@ pub(super) fn sync(ecs: &mut Ecs) {
                 let (Some(key), Some(tile)) = (pages.owners[i], live.borrow_world().tile(i)) else {
                     continue;
                 };
-                if (swapped || open.step.show.contains(&key) || open.step.hide.contains(&key))
+                if (swapped
+                    || tile.placement.id != 0
+                    || open.step.show.contains(&key)
+                    || open.step.hide.contains(&key))
                     && let Err(why) = pages.show(
                         ecs,
                         tile,
                         i,
                         open.index.header.block_meters,
-                        open.stream.is_shown(key),
+                        if tile.placement.id == 0 {
+                            open.stream.is_shown(key)
+                        } else {
+                            open.stream.shown().next().is_some()
+                        },
                     )
                 {
                     open.failure = Some(format!("voxel draw: {why:?}"));

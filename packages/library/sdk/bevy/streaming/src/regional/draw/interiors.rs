@@ -1,12 +1,6 @@
-//! The insides of buildings. Guarantees: a placement whose box comes within the load distance of the
-//! eye gets its `interior.glb` and its props under its tile, and keeps them until it is past the
-//! hysteresis or the tile leaves. The files of an `interior.glb` and of a prop model are counted
-//! once per archetype in the resident bytes of the world while a furnished placement needs them,
-//! and released with the last one.
-//! What cannot be stood is told once, with its reason; the exterior stays.
-
-use super::models::{Dress, Models, Scenes};
-use super::spawn::{anchor_of, quarter, stand};
+//! Interior props follow room admission. Shell fragments share the placement cover.
+use super::models::{Dress, Scenes};
+use super::spawn::{anchor_of, quarter};
 use crate::regional::plugin::{AshfoxRegionalState, AshfoxTileFailed};
 use crate::regional::spatial::Cells;
 use crate::regional::stream::RegionalStream;
@@ -17,7 +11,7 @@ use ashfox_bevy_foundation::regional::{
     RegionalHeader, RegionalPlacement, RegionalProp, TileKey,
 };
 use ashfox_bevy_look::interiors::{RoomLighting, WindowOpacity};
-use bevy::asset::io::embedded::EmbeddedAssetRegistry;
+
 use bevy::camera::visibility::Visibility;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::ChildOf;
@@ -96,41 +90,35 @@ impl Room {
     }
 }
 
-/// Something of an interior that takes bytes.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Part {
-    /// The `interior.glb` of a building.
-    Shell(usize),
-    /// A model standing in buildings.
-    Prop(usize),
-}
-
-fn parts(header: &RegionalHeader, at: usize) -> impl Iterator<Item = Part> {
-    let inside = header.archetypes[at].interior.as_ref().unwrap();
-    inside
-        .shell
-        .then_some(Part::Shell(at))
-        .into_iter()
-        .chain(inside.props.iter().map(|p| Part::Prop(p.archetype)))
-}
-
-/// Bytes of the files a part reads.
-fn weight(header: &RegionalHeader, part: Part) -> u64 {
-    let (at, role) = match part {
-        Part::Shell(at) => (at, "interior.glb"),
-        Part::Prop(at) => (at, "exterior.glb"),
-    };
-    let archetype = &header.archetypes[at];
-    let glb = archetype.files.iter().filter(|f| f.role == role);
-    let glb: u64 = glb.map(|f| f.bytes).sum();
-    let maps = match part {
-        Part::Shell(_) => &[][..],
-        Part::Prop(_) => &archetype.maps,
-    };
-    let maps = maps
+fn parts(header: &RegionalHeader, at: usize) -> impl Iterator<Item = usize> {
+    header.archetypes[at]
+        .interior
+        .as_ref()
+        .unwrap()
+        .props
         .iter()
-        .flat_map(|m| [Some(&m.base), m.mr.as_ref(), m.normal.as_ref()]);
-    glb + maps.flatten().map(|f| f.bytes).sum::<u64>()
+        .map(|p| p.archetype)
+}
+fn weight(header: &RegionalHeader, at: usize) -> u64 {
+    let design = &header.archetypes[at];
+    let glb: u64 = design.fragments.as_ref().map_or_else(
+        || {
+            design
+                .files
+                .iter()
+                .filter(|f| f.role == "exterior.glb")
+                .map(|f| f.bytes)
+                .sum()
+        },
+        |fs| fs.distant.iter().map(|f| f.file.bytes).sum(),
+    );
+    glb + design
+        .maps
+        .iter()
+        .flat_map(|m| [Some(&m.base), m.mr.as_ref(), m.normal.as_ref()])
+        .flatten()
+        .map(|f| f.bytes)
+        .sum::<u64>()
 }
 
 /// Those of one open world, by placement id.
@@ -138,7 +126,7 @@ fn weight(header: &RegionalHeader, part: Part) -> u64 {
 pub(crate) struct Interiors {
     rooms: HashMap<(Entity, String), Room>,
     /// Bytes held for what the rooms need.
-    held: HashMap<Part, u64>,
+    held: HashMap<usize, u64>,
     /// Placements that were told to have no room in the budget.
     crowded: HashSet<String>,
     pub(crate) failed: HashMap<String, String>,
@@ -168,7 +156,7 @@ impl Interiors {
     }
 
     pub(super) fn uses(&self, at: usize) -> bool {
-        self.held.contains_key(&Part::Prop(at))
+        self.held.contains_key(&at)
     }
 
     fn empty(&mut self, id: &(Entity, String), commands: &mut Commands) {
@@ -194,22 +182,13 @@ impl Interiors {
     }
 
     /// Gives back what no room needs any more.
-    fn release(
-        &mut self,
-        header: &RegionalHeader,
-        stream: &mut RegionalStream,
-        models: &mut Models,
-        memory: &EmbeddedAssetRegistry,
-    ) {
+    fn release(&mut self, header: &RegionalHeader, stream: &mut RegionalStream) {
         let rooms = self.rooms.values();
-        let used: HashSet<Part> = rooms.flat_map(|r| parts(header, r.archetype)).collect();
+        let used: HashSet<usize> = rooms.flat_map(|r| parts(header, r.archetype)).collect();
         self.held.retain(|&part, &mut bytes| {
             let stays = used.contains(&part);
             if !stays {
                 stream.free(bytes);
-                if let Part::Shell(at) = part {
-                    models.drop_inside(at, memory);
-                }
             }
             stays
         });
@@ -271,14 +250,14 @@ fn furnish_world(
     let mut near = Vec::new();
     inside.pending = false;
     inside.inside_pending = false;
-    // Only the finest tiles own placements a room can be entered at.
+    // A large room may be in reach while its placement anchor is still on a coarser tile.
     // A replacement furnishes its hidden entry tiles before publishing them.
     let tiles = if staged {
         &open.stream.entry
     } else {
         &open.picture.shown
     };
-    for &key in tiles.iter().filter(|key| key.level == 0) {
+    for &key in tiles {
         let current = open.tiles.get(&key).zip(open.picture.resident.get(&key));
         if let Some((tile, resident)) = current {
             let origin = resident.origin;
@@ -335,7 +314,7 @@ fn furnish_world(
     inside.failed.retain(|id, _| ids.contains(id.as_str()));
     inside.crowded.retain(|id| ids.contains(id.as_str()));
     let (stream, models) = (&mut open.stream, &mut open.picture.models);
-    inside.release(header, stream, models, &scenes.memory);
+    inside.release(header, stream);
     let mut failed = Vec::new();
     for (metres, key, root, origin, p, id) in near {
         let at = p.archetype;
@@ -347,7 +326,7 @@ fn furnish_world(
         }
         if !inside.rooms.contains_key(&id) {
             let need = parts(header, at).filter(|part| !inside.held.contains_key(part));
-            let need: HashSet<Part> = need.collect();
+            let need: HashSet<usize> = need.collect();
             let bytes = need.iter().map(|&part| weight(header, part)).sum();
             if bytes > 0 && !stream.hold(bytes) {
                 if inside.crowded.insert(p.id.clone()) {
@@ -373,23 +352,16 @@ fn furnish_world(
             }
             continue;
         }
-        if interior.shell {
-            models.request_inside(source, &header.archetypes, at);
-        }
+
         for prop in &interior.props {
             models.request(source, &header.archetypes, prop.archetype);
         }
         let anchor = anchor_of(header, p, origin);
-        let shell = interior.shell.then(|| {
-            models
-                .settled_inside(at)
-                .map(|m| (m, stand(header, at, anchor, p.turn)))
-        });
         let props = interior.props.iter().map(|prop| {
             let model = models.settled(prop.archetype);
             model.map(|model| (model, spot(header, prop, anchor, p.turn)))
         });
-        let parts = shell.into_iter().chain(props).collect::<Vec<_>>();
+        let parts = props.collect::<Vec<_>>();
         if let Some(message) = parts.iter().flatten().find_map(|(m, _)| m.err()) {
             let message = format!("interior of {}: {message}", p.id);
             inside.failed.insert(p.id.clone(), message.clone());
@@ -411,54 +383,31 @@ fn furnish_world(
             let held = WorldAssetRoot(model.unwrap().clone());
             let mut entity = commands.spawn((held, place, ChildOf(root), Visibility::Hidden));
             look.apply(&mut entity);
-            let mut anchor = None;
-            if let Some(prop) = interior
-                .props
-                .get(slot.wrapping_sub(usize::from(interior.shell)))
-            {
-                let index = slot - usize::from(interior.shell);
-                let id = serde_json::json!([p.id, index]).to_string();
-                if !header.archetypes[prop.archetype].leaves.is_empty() {
-                    entity.insert(super::models::LeafRig::new(
-                        &id,
-                        prop.archetype,
-                        open.base.generation,
-                    ));
-                }
-                anchor = Some(id);
-                models.play(prop.archetype, &mut entity, &p.id, slot);
-                models.fixtures(
-                    &mut entity,
-                    &header.archetypes[prop.archetype],
+            let prop = &interior.props[slot];
+            let index = slot;
+            let id = serde_json::json!([p.id, index]).to_string();
+            if !header.archetypes[prop.archetype].leaves.is_empty() {
+                entity.insert(super::models::LeafRig::new(
+                    &id,
                     prop.archetype,
-                    building,
-                    Some(index),
-                    false,
-                );
-            } else {
-                entity.insert(super::trim::Partition(
                     open.base.generation,
-                    p.id.clone(),
-                    at,
-                    crate::regional::voxels::Role::Interior,
                 ));
-                if !header.archetypes[at].leaves.is_empty() {
-                    entity.insert(super::models::LeafRig::new(&p.id, at, open.base.generation));
-                }
-                models.fixtures(
-                    &mut entity,
-                    &header.archetypes[at],
-                    at,
-                    building,
-                    None,
-                    true,
-                );
             }
+            let anchor = Some(id);
+            models.play(prop.archetype, &mut entity, &p.id, slot);
+            models.fixtures(
+                &mut entity,
+                &header.archetypes[prop.archetype],
+                prop.archetype,
+                building,
+                Some(index),
+                None,
+            );
             room.entities.push((entity.id(), anchor));
         }
     }
     if !failed.is_empty() {
-        inside.release(header, stream, models, &scenes.memory);
+        inside.release(header, stream);
     }
     failed
 }

@@ -17,12 +17,12 @@ pub use index::{
     REGIONAL_INTERIOR_HYSTERESIS_METERS, REGIONAL_INTERIOR_LOAD_METERS, RegionalArchetype,
     RegionalArchetypeFile, RegionalBatch, RegionalBounds, RegionalBox, RegionalBrick,
     RegionalBrickPack, RegionalClosing, RegionalClusterRun, RegionalDecoration, RegionalDrawRange,
-    RegionalError, RegionalExtent, RegionalFileRef, RegionalFlight, RegionalHeader, RegionalIndex,
-    RegionalInterior, RegionalLeaf, RegionalLight, RegionalLightMember, RegionalLightWhen,
-    RegionalPlacement, RegionalPoint, RegionalProp, RegionalPropLayer, RegionalPropPage,
-    RegionalRange, RegionalRevision, RegionalTarget, RegionalTileRecord, RegionalVoxelDirectory,
-    RoomEmitter, RoomOpeningRecord, RoomSupport, RoomSurface, RoomWall, StructureRoomRecord,
-    TileKey, read_regional_index,
+    RegionalError, RegionalExtent, RegionalFileRef, RegionalFlight, RegionalFragment,
+    RegionalFragments, RegionalHeader, RegionalIndex, RegionalInterior, RegionalLeaf,
+    RegionalLight, RegionalLightMember, RegionalLightWhen, RegionalPlacement, RegionalPoint,
+    RegionalProp, RegionalPropLayer, RegionalPropPage, RegionalRange, RegionalRevision,
+    RegionalTarget, RegionalTileRecord, RegionalVoxelDirectory, RoomEmitter, RoomOpeningRecord,
+    RoomSupport, RoomSurface, RoomWall, StructureRoomRecord, TileKey, read_regional_index,
 };
 pub use movement::{
     REGIONAL_WALK_RADIUS, RegionalCell, RegionalFlightPose, RegionalGroundFn, RegionalPose,

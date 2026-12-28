@@ -1,30 +1,6 @@
 //! Keep carrier coordinates once and borrow the packed runs from the section.
 //! A run covers triangles in final GLB order, including gaps with carrier zero.
 use super::{Section, core::Error};
-use serde::Deserialize;
-
-#[derive(Copy, Clone, Eq, Hash, PartialEq)]
-/// The GLB containing the retained detail.
-pub enum Role {
-    /// Outside structure surfaces.
-    Exterior,
-    /// Furnished shell surfaces.
-    Interior,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum Loss {
-    Detach,
-}
-
-#[derive(Deserialize)]
-pub(super) struct Slices {
-    exterior: usize,
-    interior: Option<usize>,
-    #[serde(rename = "loss")]
-    _loss: Loss,
-}
 
 #[derive(Default)]
 pub(crate) struct Trim<'a> {
@@ -33,7 +9,7 @@ pub(crate) struct Trim<'a> {
     documents: Vec<Document<'a>>,
 }
 struct Document<'a> {
-    role: Role,
+    fragment: String,
     bytes: &'a [u8],
     groups: Vec<Group>,
     #[cfg(feature = "render")]
@@ -83,24 +59,20 @@ fn cell(input: &mut &[u8], size: [i32; 3]) -> Result<[i32; 3], Error> {
 }
 impl<'a> Trim<'a> {
     pub(super) fn read(
-        refs: Option<Slices>,
+        refs: &[(String, usize)],
         size: Option<[i32; 3]>,
         mut slice: impl FnMut(usize) -> Result<&'a [u8], Error>,
     ) -> Result<Self, Error> {
         let mut trim = Self::default();
-        match (refs, size) {
-            (Some(r), Some(size)) if size.iter().all(|&v| v > 0) => {
-                trim.add(Role::Exterior, slice(r.exterior)?, size)?;
-                if let Some(i) = r.interior {
-                    trim.add(Role::Interior, slice(i)?, size)?;
-                }
-            }
-            (None, None) => {}
-            _ => return Err(Error::Invalid),
+        for (id, range) in refs {
+            let size = size
+                .filter(|s| s.iter().all(|&n| n > 0))
+                .ok_or(Error::Invalid)?;
+            trim.add(id, slice(*range)?, size)?;
         }
         Ok(trim)
     }
-    fn add(&mut self, role: Role, bytes: &'a [u8], size: [i32; 3]) -> Result<(), Error> {
+    fn add(&mut self, fragment: &str, bytes: &'a [u8], size: [i32; 3]) -> Result<(), Error> {
         let mut data = bytes;
         #[cfg(feature = "render")]
         let base = self.sets;
@@ -162,7 +134,7 @@ impl<'a> Trim<'a> {
             return Err(Error::Length);
         }
         self.documents.push(Document {
-            role,
+            fragment: fragment.to_owned(),
             bytes,
             groups,
             #[cfg(feature = "render")]
@@ -174,14 +146,14 @@ impl<'a> Trim<'a> {
     #[cfg(feature = "render")]
     pub(crate) fn owners(
         &self,
-        role: Role,
+        fragment: &str,
         key: (usize, usize),
         owner: &mut [u32],
     ) -> Result<(), Error> {
         let doc = self
             .documents
             .iter()
-            .find(|d| d.role == role)
+            .find(|d| d.fragment == fragment)
             .ok_or(Error::Invalid)?;
         if let Ok(i) = doc.groups.binary_search_by_key(&key, |g| g.key) {
             let group = &doc.groups[i];
@@ -200,34 +172,25 @@ impl<'a> Trim<'a> {
     }
 }
 impl Section<'_> {
-    pub(crate) fn check_digest(&self, role: Role, extras: &serde_json::Value) -> Result<(), Error> {
+    /// Validate the fragment-local digest and every trim run against the decoded mesh.
+    pub fn verify_trim(
+        &self,
+        fragment: &str,
+        extras: &serde_json::Value,
+        indices: impl Fn(usize, usize) -> Option<usize>,
+    ) -> Result<(), Error> {
         let doc = self
             .trim
             .documents
             .iter()
-            .find(|d| d.role == role)
+            .find(|d| d.fragment == fragment)
             .ok_or(Error::Invalid)?;
         if extras["ashfoxTrim"] != ashfox_bevy_foundation::sha256_hex(doc.bytes) {
             return Err(Error::Invalid);
         }
-        Ok(())
-    }
-    /// Check the independently delivered GLB digest and exact primitive coverage.
-    pub fn verify_trim(&self, role: Role, document: &serde_json::Value) -> Result<(), Error> {
-        let doc = self
-            .trim
-            .documents
-            .iter()
-            .find(|d| d.role == role)
-            .ok_or(Error::Invalid)?;
-        let meshes = &document["meshes"];
-        self.check_digest(role, &meshes[0]["extras"])?;
         for group in &doc.groups {
-            let (m, p) = group.key;
-            let id = meshes[m]["primitives"][p]["indices"]
-                .as_u64()
-                .ok_or(Error::Invalid)?;
-            if document["accessors"][id as usize]["count"].as_u64() != Some(group.count as u64) {
+            let (mesh, primitive) = group.key;
+            if indices(mesh, primitive) != Some(group.count) {
                 return Err(Error::Length);
             }
         }

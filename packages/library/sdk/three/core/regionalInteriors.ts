@@ -1,5 +1,5 @@
 /**
- * The insides of the buildings around the eye: the shell and the props of an archetype load when a
+ * The insides of the buildings around the eye: the props of an archetype load when a
  * placement of it comes within reach, stay a little past it, and count against the budget the
  * tiles share.
  *
@@ -17,7 +17,7 @@ import {
   type RegionalTileRecord,
 } from '../../spec/regionalIndex';
 import { casterSpot } from './regionalCasters';
-import { insideKey, regionalPlacementMatrix, type createRegionalModels } from './regionalDraw';
+import { regionalPlacementMatrix, type createRegionalModels } from './regionalDraw';
 import type { AshfoxTileEvent } from './regionalTypes';
 
 /** The shown tiles, with the placements each has. */
@@ -56,7 +56,7 @@ interface Near {
 
 type Archetypes = RegionalHeader['archetypes'];
 
-/** The shell and each prop model of an archetype, with the bytes of its files. */
+/** Each prop model of an archetype, with the bytes of its files. */
 const partsOf = (archetypes: Archetypes, archetype: number): Map<number, number> => {
   const bytes = (at: number, roles: readonly string[]) =>
     archetypes[at]!.files.filter(({ role }) => roles.includes(role)).reduce(
@@ -64,8 +64,7 @@ const partsOf = (archetypes: Archetypes, archetype: number): Map<number, number>
       0,
     );
   const parts = new Map<number, number>();
-  const { shell, props } = archetypes[archetype]!.interior!;
-  if (shell) parts.set(insideKey(archetype), bytes(archetype, ['interior.glb']));
+  const { props } = archetypes[archetype]!.interior!;
   for (const { archetype: prop } of props) {
     const maps = (archetypes[prop]!.maps ?? []).flatMap(({ base, mr, normal }) => [
       base,
@@ -129,7 +128,6 @@ const spotsOf = (header: RegionalHeader, rooms: readonly Near[], hidden: Readonl
   for (const { at } of rooms) {
     const building = archetypes[at.archetype]!;
     const shell = regionalPlacementMatrix(header, building, at, new THREE.Matrix4());
-    if (building.interior!.shell) stand(insideKey(at.archetype), casterSpot(shell, building, at));
     for (const [prop, { archetype, position, rotation }] of building.interior!.props.entries()) {
       if (hidden.has(JSON.stringify([at.id, prop]))) continue;
       const [px, pz] = archetypes[archetype]!.pivot;

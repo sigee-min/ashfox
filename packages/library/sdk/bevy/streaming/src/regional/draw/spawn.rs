@@ -85,10 +85,12 @@ pub(crate) struct WorldPicture {
 impl WorldPicture {
     pub(crate) fn array_stats(&self, stats: &mut crate::regional::stream::RegionalStreamStats) {
         self.layers.stats(stats);
-        stats.ready_for_view &= self.voxel_ready;
+        stats.ready_for_view &= self.voxel_ready && self.models.published();
     }
     pub(crate) fn presented(&self) -> bool {
-        !self.interiors.inside_pending && self.presented.load(std::sync::atomic::Ordering::Acquire)
+        self.models.published()
+            && !self.interiors.inside_pending
+            && self.presented.load(std::sync::atomic::Ordering::Acquire)
     }
 
     pub(crate) fn complete(&self) -> bool {
@@ -157,7 +159,7 @@ pub(crate) fn open_surfaces(
                         .map(|p| p.archetype)
                         .filter(|&at| header.archetypes[at].behaviour.is_none())
                         .chain(meshes.plants.iter().map(|p| p.archetype));
-                    models.extend(kinds.map(|at| (at, "exterior.glb")));
+                    models.extend(kinds);
                 }
                 for &layer in &tile.terrain_layers {
                     picture.layers.need(0, u32::from(layer))?;
@@ -176,14 +178,34 @@ pub(crate) fn open_surfaces(
             if let Some((_, candidate)) = &open.incoming {
                 request(candidate)?;
             }
+            picture.models.surfaces.clear();
+            for (at, id) in picture.models.fragment_keys().collect::<Vec<_>>() {
+                let list = header.archetypes[at]
+                    .fragments
+                    .as_ref()
+                    .ok_or("missing structure fragments")?;
+                let f = list
+                    .exterior
+                    .iter()
+                    .chain(&list.interior)
+                    .find(|f| f.id == id)
+                    .ok_or("missing fragment")?;
+                let mut ready = true;
+                for &layer in &f.layers {
+                    ready &= picture.layers.need(1, layer.into())?;
+                }
+                if ready {
+                    picture.models.surfaces.insert((at, id));
+                }
+            }
             picture.models.dressed.clear();
-            for (at, role) in models {
+            for at in models {
                 if let Some(design) = header.archetypes.get(at)
-                    && picture.layers.model(design, role)?
+                    && picture.layers.model(design)?
                     // Partitioned scenes need the same visibility banks as the voxel draw.
                     && (design.voxels.is_none() || picture.voxel_ready)
                 {
-                    picture.models.dressed.insert((at, role));
+                    picture.models.dressed.insert(at);
                 }
             }
             open.source.formats = CompressedImageFormats::from_features(assets.device.features());

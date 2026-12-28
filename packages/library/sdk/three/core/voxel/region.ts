@@ -1,12 +1,23 @@
-import { regionalTileKey, type Box16 } from '../../../spec/regionalIndex';
-import { checkVoxel, type VoxelTileBounds, type VoxelInput } from '../../../spec/regionalVoxels';
+import {
+  regionalTileKey,
+  type RegionalFragment,
+  type RegionalPlacement,
+  type RegionalHeader,
+  type Box16,
+} from '../../../spec/regionalIndex';
+import {
+  checkVoxel,
+  voxelTrimTable,
+  type VoxelTileBounds,
+  type VoxelInput,
+} from '../../../spec/regionalVoxels';
 import {
   readVoxelRecords,
   voxelPlacement,
   voxelInput,
   voxelResult,
 } from '../../../spec/voxelRecords';
-import { readRegionalInputs, regionalVoxelBytes } from '../regionalSource';
+import { regionalFragmentView, readRegionalInputs, regionalVoxelBytes } from '../regionalSource';
 import { VoxelRuntime, type VoxelGeneration, type VoxelPoint } from './runtime';
 import {
   voxelTrims,
@@ -23,7 +34,7 @@ interface VoxelResident {
   model?: number;
   layers: number;
   tile?: VoxelTileBounds;
-  models?: VoxelModels;
+  placed?: readonly RegionalPlacement[];
   /** Transform slices from the owning leaf, one per occurrence of this archetype. */
   placements?: readonly DataView[];
 }
@@ -111,19 +122,21 @@ function voxelBricks(
   section: VoxelSection,
   bricks: VoxelBrick[],
   arena: VoxelArena,
-  demand: Uint8Array,
-  trim?: VoxelTrimSource,
+  demands: Uint8Array[],
+  trims: ReadonlyMap<DataView, { source: VoxelTrimSource; at: VoxelPoint }>,
 ) {
   const terrain = !!input.tile;
   const placements = terrain ? [new DataView(new ArrayBuffer(21))] : input.placements;
   checkVoxel(placements?.length);
-  for (const transform of placements!) {
+  for (const [index, transform] of placements!.entries()) {
+    const demand = demands[index]!;
     const frame = voxelPlacement(runtime.abi, transform);
     checkVoxel((frame.id === 0n) === terrain);
-    const start = bricks.length;
+    const trim = trims.get(transform);
     for (const [i, { at, palette, grid, light }] of section.directory.bricks.entries())
       bricks.push({
         at,
+        trim: trim?.at === at ? arena.trim(trim.source) : undefined,
         demand: demand[i]!,
         frame,
         transform,
@@ -133,7 +146,6 @@ function voxelBricks(
         light,
         terrain,
       });
-    if (trim) bricks[start]!.trim = arena.trim(trim);
   }
   for (const p of section.directory.placements ?? [])
     voxelPlacement(runtime.abi, section.slice(p.transform));
@@ -172,18 +184,11 @@ function linkVoxelBlocks(runtime: VoxelRuntime, blocks: VoxelBlockRow[]) {
   }
 }
 function linkVoxelAnchors(runtime: VoxelRuntime, arena: VoxelArena, bricks: VoxelBrick[]) {
-  for (let i = 0; i < bricks.length; i++) {
-    const { frame, section } = bricks[i]!;
-    const trim = bricks[i]!.trim;
-    if (trim)
-      for (const [id, row] of trim.source.rows.entries()) {
-        arena.carriers(trim, id);
-        for (const [x, y, z] of row.cells) checkVoxel(runtime.support({ tile: i, x, y, z }));
-      }
-    if (i && frame.id === bricks[i - 1]!.frame.id) continue;
-    for (const { cell, prop } of section.directory.anchors ?? []) {
-      arena.support(frame.id, prop);
-      runtime.support({ tile: i, x: cell[0]!, y: cell[1]!, z: cell[2]! });
+  for (const [tile, { trim }] of bricks.entries()) {
+    if (!trim) continue;
+    for (const [id, row] of trim.source.rows.entries()) {
+      arena.carriers(trim, id);
+      for (const [x, y, z] of row.cells) checkVoxel(runtime.support({ tile, x, y, z }));
     }
   }
 }
@@ -199,60 +204,251 @@ function voxelSectionOrder(a: VoxelResident, b: VoxelResident) {
 interface VoxelSight {
   eye: VoxelPoint;
   ahead?: VoxelPoint;
-  sees(at: VoxelPoint): boolean;
+  sees(at: VoxelPoint, max?: VoxelPoint): boolean;
+  position: VoxelPoint;
+  target?: VoxelPoint;
 }
 
-function voxelCover(residents: readonly VoxelResident[], keys: Set<string>, sight: VoxelSight) {
-  // Compare the intersected records, not the camera floats. Rotation can change
-  // the draw set without moving the eye or changing any horizontal tile.
+function voxelLocalView(transform: DataView, sight: VoxelSight) {
+  const yaw = transform.getUint8(20);
+  checkVoxel(yaw < 4);
+  const tx = transform.getInt32(8, true),
+    ty = transform.getInt32(12, true) / 2,
+    tz = transform.getInt32(16, true);
+  const local = ([x, y, z]: VoxelPoint): VoxelPoint => {
+    x -= tx;
+    z -= tz;
+    for (let i = 0; i < yaw; i++) [x, z] = [z, -x];
+    return [Math.floor(x / 16), Math.floor((y - ty) / 16), Math.floor(z / 16)];
+  };
+  const world = ([x, y, z]: VoxelPoint): VoxelPoint => {
+    for (let i = 0; i < yaw; i++) [x, z] = [-z, x];
+    return [(x + tx) / 16, (y + ty) / 16, (z + tz) / 16];
+  };
+  return {
+    eye: local(sight.position),
+    ahead: sight.target && local(sight.target),
+    world,
+  };
+}
+
+function voxelFragmentCover(
+  residents: readonly VoxelResident[],
+  keys: Set<string>,
+  sight: VoxelSight,
+  header: RegionalHeader,
+) {
+  let signature = '';
+  const side = header.tileBlocks;
+  const fragments = new Map<RegionalFragment, RegionalPlacement[]>();
+  const selected = new Map<string, RegionalFragment[]>();
+  const sees = (min: VoxelPoint, max: VoxelPoint) => {
+    const low: VoxelPoint = [min[0] / 16, min[1] / 16, min[2] / 16];
+    const high: VoxelPoint = [max[0] / 16, max[1] / 16, max[2] / 16];
+    return voxelIntersects(keys, side, low, high) && sight.sees(low, high);
+  };
+  for (const { placed, tile } of residents)
+    for (const p of tile ? (placed ?? []) : []) {
+      const design = header.archetypes[p.archetype]!;
+      if (!design.fragments) continue;
+      const rows = regionalFragmentView(
+        design,
+        p,
+        sight.position,
+        header.blockMeters,
+        sees,
+        true,
+        sight.target,
+      );
+      selected.set(p.id, rows);
+      signature += '|' + JSON.stringify(rows.map((f) => f.id));
+      for (const f of rows) {
+        const placements = fragments.get(f) ?? [];
+        placements.push(p);
+        fragments.set(f, placements);
+      }
+    }
+  return { fragments, selected, signature };
+}
+function voxelCover(
+  residents: readonly VoxelResident[],
+  keys: Set<string>,
+  sight: VoxelSight,
+  header: RegionalHeader,
+) {
   const visible = new Set<VoxelPoint>();
-  let signature = sight.eye.join() + '|' + (sight.ahead?.join() ?? '');
-  for (const { tile, directory } of residents) {
-    if (!tile || !keys.has(regionalTileKey(0, tile.x, tile.z))) continue;
-    signature += '|' + tile.x + ',' + tile.z;
-    for (const [index, { at }] of directory.bricks.entries()) {
-      if (!sight.sees(at)) continue;
-      visible.add(at);
-      signature += ':' + index;
+  const views = new Map<
+    DataView,
+    { eye: VoxelPoint; ahead: VoxelPoint | undefined; visible: Set<VoxelPoint> }
+  >();
+  let signature = JSON.stringify([sight.eye, sight.ahead]);
+  const side = header.tileBlocks;
+  const {
+    fragments,
+    selected,
+    signature: parts,
+  } = voxelFragmentCover(residents, keys, sight, header);
+  signature += parts;
+  for (const { tile, directory, placements, placed } of residents) {
+    if (tile && keys.has(regionalTileKey(0, tile.x, tile.z))) {
+      signature += '|' + tile.x + ',' + tile.z;
+      for (const [index, { at }] of directory.bricks.entries()) {
+        if (!sight.sees(at)) continue;
+        visible.add(at);
+        signature += ':' + index;
+      }
+    }
+    for (const [slot, transform] of (placements ?? []).entries()) {
+      const { eye, ahead, world } = voxelLocalView(transform, sight);
+      const seen = new Set<VoxelPoint>();
+      views.set(transform, { eye, ahead, visible: seen });
+      signature += JSON.stringify([eye, ahead]);
+      if (!selected.get(placed![slot]!.id)?.length) continue;
+      for (const [index, { at }] of directory.bricks.entries()) {
+        const [x, y, z] = world([at[0] * 16 + 8, at[1] * 16 + 8, at[2] * 16 + 8]);
+        const min: VoxelPoint = [x - 0.5, y - 0.5, z - 0.5];
+        if (!sight.sees(min) || !voxelIntersects(keys, side, min, [x + 0.5, y + 0.5, z + 0.5]))
+          continue;
+        seen.add(at);
+        signature += ':' + index;
+      }
     }
   }
-  return { keys, signature, visible, eye: sight.eye, ahead: sight.ahead };
+  return {
+    keys,
+    signature,
+    visible,
+    eye: sight.eye,
+    ahead: sight.ahead,
+    views,
+    fragments,
+    selected,
+  };
+}
+function voxelIntersects(keys: Set<string>, side: number, min: VoxelPoint, max: VoxelPoint) {
+  for (let x = Math.floor((min[0] * 16) / side); x < (max[0] * 16) / side; x++)
+    for (let z = Math.floor((min[2] * 16) / side); z < (max[2] * 16) / side; z++)
+      if (keys.has(regionalTileKey(0, x, z))) return true;
+  return false;
 }
 type VoxelCover = ReturnType<typeof voxelCover>;
 
-function voxelDemand(
-  runtime: VoxelRuntime,
+async function voxelSupports(
   residents: readonly VoxelResident[],
-  { keys, eye, ahead, visible }: VoxelCover,
-  previous?: VoxelRuntime,
+  cover: VoxelCover,
+  signal: AbortSignal,
 ) {
-  const edited = new Map<string, VoxelPoint>();
+  const carriers = new Map<RegionalFragment, Set<string>>();
+  const slices = new Map<RegionalFragment, DataView>();
+  const entries = residents
+    .filter((r) => r.placements)
+    .map((r) => {
+      const fragments = new Set(r.placed!.flatMap((p) => cover.selected.get(p.id) ?? []));
+      return { r, fragments, ids: new Set([...fragments].map((f) => f.trim!)) };
+    })
+    .filter((e) => e.ids.size);
+  await readRegionalInputs(
+    entries,
+    signal,
+    ({ r, ids }) => regionalVoxelBytes(r.directory, ids),
+    ({ r, ids }, scope) => r.fetch(ids, scope),
+    ({ r, fragments }, data) => {
+      for (const f of fragments) {
+        const bytes = data[f.trim!]!;
+        slices.set(f, bytes);
+        const cells = new Set<string>();
+        for (const row of voxelTrimTable(bytes, r.directory).rows)
+          for (const [x, y, z] of row.cells) cells.add([x >> 4, y >> 4, z >> 4].join());
+        carriers.set(f, cells);
+      }
+    },
+  );
+  return { carriers, slices };
+}
+function voxelChanges(previous?: VoxelRuntime) {
+  const changes = new Map<bigint, Map<string, VoxelPoint>>();
   for (const {
     placement,
     cell: [x, y, z],
   } of previous?.save().cells ?? []) {
-    if (placement) continue;
     const at: VoxelPoint = [x >> 4, y >> 4, z >> 4];
+    let edited = changes.get(placement);
+    if (!edited) changes.set(placement, (edited = new Map()));
     edited.set(at.join(), at);
   }
-  const leaves = residents.filter((r) => r.tile);
+  return changes;
+}
+function voxelDemand(
+  runtime: VoxelRuntime,
+  residents: readonly VoxelResident[],
+  cover: VoxelCover,
+  carriers: Map<RegionalFragment, Set<string>>,
+  previous?: VoxelRuntime,
+) {
+  const changes = voxelChanges(previous);
+  const plans = new Map<VoxelResident, Uint8Array[]>();
+  for (const r of residents)
+    if (r.placements)
+      plans.set(
+        r,
+        r.placements.map((transform, i) => {
+          const supports = new Set<string>();
+          for (const f of cover.selected.get(r.placed![i]!.id) ?? [])
+            for (const key of carriers.get(f)!) supports.add(key);
+          const plan = voxelPlan(
+            runtime,
+            [r],
+            cover.views.get(transform)!,
+            cover.keys,
+            changes.get(transform.getBigUint64(0, true)),
+            supports,
+          );
+          if (!cover.selected.get(r.placed![i]!.id)?.length)
+            for (let j = 0; j < plan.length; j++) plan[j] = Math.min(1, plan[j]!);
+          return plan;
+        }),
+      );
+  // The last call installs the terrain insertion halo for replay.
+  const terrain = residents.filter((r) => r.tile);
+  const baked = voxelPlan(runtime, terrain, cover, cover.keys, changes.get(0n));
+  let offset = 0;
+  for (const r of terrain) {
+    plans.set(r, [baked.subarray(offset, offset + r.directory.bricks.length)]);
+    offset += r.directory.bricks.length;
+  }
+  return residents.map((input) => voxelSlices(input, plans.get(input)!, cover));
+}
+
+function voxelPlan(
+  runtime: VoxelRuntime,
+  leaves: readonly VoxelResident[],
+  { eye, ahead, visible }: Pick<VoxelCover, 'eye' | 'ahead' | 'visible'>,
+  keys: Set<string>,
+  edited = new Map<string, VoxelPoint>(),
+  supports?: Set<string>,
+) {
   const count = leaves.reduce((n, r) => n + r.directory.bricks.length, 0);
-  const bytes = new Uint8Array(13 * (count + leaves.length + edited.size));
+  const ground = leaves[0]?.tile;
+  const prefix = ground ? leaves.length : 0;
+  const bytes = new Uint8Array(13 * (count + prefix + edited.size));
   const view = new DataView(bytes.buffer);
   const write = (index: number, at: VoxelPoint, flags: number) => {
     for (let i = 0; i < 3; i++) view.setInt32(index * 13 + 4 * i, at[i]!, true);
     bytes[index * 13 + 12] = flags;
   };
-  let cursor = leaves.length;
+  let cursor = prefix;
+  const near = (at: VoxelPoint, point: VoxelPoint) =>
+    at.every((v, i) => Math.abs(v - point[i]!) <= 1);
   for (const [index, r] of leaves.entries()) {
-    const { x, side, z } = r.tile!;
-    const active = keys.has(regionalTileKey(0, x, z));
-    // Even a leaf without a single brick certifies an editable air interval.
-    write(index, [x, side, z], 16 | Number(active));
+    const active = !!r.tile && keys.has(regionalTileKey(0, r.tile.x, r.tile.z));
+    if (r.tile) write(index, [r.tile.x, r.tile.side, r.tile.z], 16 | Number(active));
     for (const { at, solid } of r.directory.bricks) {
       const changed = edited.size > 0 && edited.delete(at.join());
-      const near = (point: VoxelPoint) => at.every((v, i) => Math.abs(v - point[i]!) <= 1);
-      const reachable = near(eye) || (ahead && near(ahead)) || (active && changed);
+      const reachable =
+        supports?.has(at.join()) ||
+        near(at, eye) ||
+        (ahead && near(at, ahead)) ||
+        (active && changed);
       write(
         cursor++,
         at,
@@ -263,14 +459,12 @@ function voxelDemand(
       );
     }
   }
-  // Remaining edits occupy air keys with no base range. They can still light
-  // a neighbour across the cover boundary, but never select a file row.
   for (const at of edited.values()) {
-    const side = leaves[0]!.tile!.side;
+    checkVoxel(ground);
     const key = regionalTileKey(
       0,
-      Math.floor((at[0] * 16) / side),
-      Math.floor((at[2] * 16) / side),
+      Math.floor((at[0] * 16) / ground.side),
+      Math.floor((at[2] * 16) / ground.side),
     );
     write(cursor++, at, 32 | 8 | (keys.has(key) ? 2 : 0));
   }
@@ -279,23 +473,26 @@ function voxelDemand(
   return new Uint8Array(abi.memory.buffer, start, count).slice();
 }
 
-function voxelSlices(input: VoxelResident, demand: Uint8Array) {
+function voxelSlices(input: VoxelResident, demands: Uint8Array[], cover: VoxelCover) {
   const { directory } = input;
   const ids = new Set<number>();
   const selected = new Set<number>();
+  const fragments = new Set<RegionalFragment>();
+  for (const i of (input.placements ?? []).keys()) {
+    const rows = cover.selected.get(input.placed![i]!.id) ?? [];
+    for (const f of rows) {
+      fragments.add(f);
+    }
+  }
   for (const [i, { palette, grid, light }] of directory.bricks.entries()) {
     ids.add(palette);
-    if (!demand[i]) continue;
+    if (!demands.some((d) => d[i])) continue;
     selected.add(i);
     ids.add(grid);
     ids.add(light);
   }
 
-  if (directory.trim) {
-    ids.add(directory.trim.exterior);
-    if (directory.trim.interior !== undefined) ids.add(directory.trim.interior);
-  }
-  return { input, demand, ids, selected };
+  return { input, demands, ids, selected, fragments: [...fragments] };
 }
 function bindVoxelDirectory(
   bricks: VoxelBrick[],
@@ -303,7 +500,6 @@ function bindVoxelDirectory(
   arena: VoxelArena,
   mapping: Map<number, Uint16Array>,
 ) {
-  const empty = new Uint8Array(21);
   bricks.sort((a, b) =>
     a.frame.id === b.frame.id
       ? a.at[0] - b.at[0] || a.at[1] - b.at[1] || a.at[2] - b.at[2]
@@ -315,7 +511,13 @@ function bindVoxelDirectory(
     runtime.tile(
       brick.at,
       brick.demand ? brick.palette : -1,
-      brick.demand ? voxelTileBytes(brick, mapping.get(brick.palette)!) : empty,
+      brick.demand
+        ? voxelTileBytes(brick, mapping.get(brick.palette)!)
+        : new Uint8Array(
+            brick.transform.buffer,
+            brick.transform.byteOffset,
+            brick.transform.byteLength,
+          ),
       brick.frame.id,
       brick.demand,
       brick.demand ? brick.section.slice(brick.light).byteLength : 0,
@@ -324,12 +526,35 @@ function bindVoxelDirectory(
     arena.add(brick);
   }
 }
+async function voxelPlacementTrims(
+  input: VoxelResident,
+  section: VoxelSection,
+  models: VoxelModels,
+  cover: VoxelCover,
+  demands: Uint8Array[],
+) {
+  const { directory } = input;
+  const trims = new Map<DataView, { source: VoxelTrimSource; at: VoxelPoint }>();
+  const shared = new Map<string, VoxelTrimSource | undefined>();
+  for (const [i, transform] of (input.placements ?? []).entries()) {
+    const rows = cover.selected.get(input.placed![i]!.id) ?? [];
+    if (!rows.length) continue;
+    const first = directory.bricks.find((_, index) => demands[i]![index] === 2);
+    const key = JSON.stringify([first?.at, rows.map((f) => f.id)]);
+    if (!shared.has(key))
+      shared.set(key, await voxelTrims(directory, section.trim, models, rows, first?.at));
+    const source = shared.get(key);
+    if (source) trims.set(transform, { source, at: first!.at });
+  }
+  return trims;
+}
 async function openVoxelRegion(
   module: BufferSource,
   generation: VoxelGeneration,
   mount: VoxelMount,
   residents: readonly VoxelResident[],
   cover: VoxelCover,
+  models: VoxelModels,
   signal: AbortSignal,
   previous?: VoxelRuntime,
 ) {
@@ -345,40 +570,36 @@ async function openVoxelRegion(
     const terrain = new Set<number>(),
       archetype = new Set<number>();
     const ordered = [...residents].sort(voxelSectionOrder);
-    const plan = voxelDemand(runtime, ordered, cover, previous);
-    let start = 0;
+    const { carriers, slices } = await voxelSupports(ordered, cover, signal);
+    const inputs = voxelDemand(runtime, ordered, cover, carriers, previous);
     const held: (DataView | undefined)[][] = [];
-    const inputs = ordered.map((input) => {
-      const n = input.directory.bricks.length;
-      const demand = input.tile ? plan.subarray(start, start + n) : new Uint8Array(n).fill(2);
-      if (input.tile) start += n;
-      return voxelSlices(input, demand);
-    });
     await readRegionalInputs(
       inputs,
       signal,
       ({ input, ids }) => regionalVoxelBytes(input.directory, ids),
       ({ input, ids }, scope) => input.fetch(ids, scope),
-      async ({ input, demand, selected }, data) => {
+      async ({ input, demands, selected, fragments }, data) => {
         const { directory } = input;
         for (const { transform } of directory.placements ?? [])
           data[transform] = input.transforms![transform];
+        for (const f of fragments) data[f.trim!] = slices.get(f)!;
         held.push(data);
         checkVoxel(mount.current());
         const section = readVoxelRecords(
           runtime.abi,
-          { directory, selected, data },
+          { directory, selected, data, fragments },
           input.layers,
           input.tile,
           faces.length,
         );
         const layers = input.tile ? terrain : archetype;
-        for (const { layer } of section.directory.materials) if (layer != null) layers.add(layer);
+        for (const [i, { palette }] of directory.bricks.entries()) {
+          if (!demands.some((d) => d[i] === 2)) continue;
+          for (const layer of section.palettes.get(palette)!.layers) layers.add(layer);
+        }
         voxelCatalog(section, faces, blocks, mapping);
-        const trim = input.tile
-          ? undefined
-          : await voxelTrims(section.directory, section.trim!, input.models!);
-        voxelBricks(runtime, input, section, bricks, arena, demand, trim);
+        const trims = await voxelPlacementTrims(input, section, models, cover, demands);
+        voxelBricks(runtime, input, section, bricks, arena, demands, trims);
       },
     );
     linkVoxelBlocks(runtime, blocks);

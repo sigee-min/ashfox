@@ -97,7 +97,11 @@ export interface ThreeSkyEnvironmentBaker {
 
 export type TerrainAtlasImageSource =
   | TexImageSource
-  | { readonly data: ArrayBufferView; readonly width: number; readonly height: number };
+  | {
+      readonly data: ArrayBufferView;
+      readonly width: number;
+      readonly height: number;
+    };
 
 export interface TerrainArrayUploadSpec {
   readonly source: TerrainAtlasImageSource;
@@ -123,6 +127,7 @@ export interface ThreeArrayTextureHandle {
 
 /** Material program hooks, environment prefiltering, cascaded shadows and array textures. */
 export interface ThreeMaterialHookBridge {
+  voxelPane(): THREE.Material;
   bindPaint(material: THREE.Material): void;
   read(material: THREE.Material): ThreeProgramHook;
   readDefaults(): ThreeProgramHook;

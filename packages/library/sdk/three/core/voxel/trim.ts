@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { RegionalVoxelDirectory } from '../../../spec/regionalIndex';
+import type { RegionalVoxelDirectory, RegionalFragment } from '../../../spec/regionalIndex';
 import {
   checkVoxel,
   voxelTrimDigest,
@@ -10,7 +10,7 @@ import {
 import type { ThreeGltf } from '../adapter';
 import { verifiedRegionalFile } from '../regionalSource';
 
-type VoxelModels = { exterior: ThreeGltf; interior?: ThreeGltf };
+type VoxelModels = ReadonlyMap<RegionalFragment, ThreeGltf>;
 interface VoxelTrimSource {
   points: THREE.DataTexture;
   triangles: number;
@@ -103,36 +103,42 @@ function writeVoxelTrim(
 
 // Upload one immutable view of just the authored trim ranges for all occurrences.
 // The existing opaque draw pulls a triangle with a degenerate fourth corner.
-async function voxelTrims(d: RegionalVoxelDirectory, tables: VoxelTrimTables, models: VoxelModels) {
-  checkVoxel(models.exterior && d.bricks.length);
+async function voxelTrims(
+  d: RegionalVoxelDirectory,
+  tables: VoxelTrimTables,
+  models: VoxelModels,
+  fragments: readonly RegionalFragment[],
+  owner?: readonly [number, number, number],
+) {
   const rows: VoxelTrimSource['rows'] = [];
   let count = 0;
   const [width, , depth] = d.size!;
-  const [x, y, z] = d.bricks[0]!.at;
+  const [x, y, z] = owner ?? [0, 0, 0];
   const origin = new THREE.Matrix4().makeTranslation(
     width / 2 - 16 * x,
     -d.originY! - 16 * y,
     depth / 2 - 16 * z,
   );
-  for (const role of ['exterior', 'interior'] as const) {
-    const model = models[role];
-    const table = tables[role];
-    checkVoxel(!!model === !!table);
-    if (!table || !model) continue;
+  for (const f of fragments) {
+    const model = models.get(f);
+    const table = tables.get(f.id);
+
+    checkVoxel(table && model);
     const { buffer, byteOffset, byteLength } = table.data;
     const bytes = new Uint8Array(buffer as ArrayBuffer, byteOffset, byteLength);
     await verifiedRegionalFile(bytes, 'sha256:' + voxelTrimDigest(model.parser.json), 'voxel trim');
     count += voxelTrimRuns(table, model.parser.json);
   }
   if (!count) return;
+  checkVoxel(owner);
   const height = Math.ceil((count * 5) / 1024);
   const data = new Float32Array(height * 4096),
     bounds = new THREE.Box3();
   let k = 0;
-  for (const role of ['exterior', 'interior'] as const) {
-    const table = tables[role],
-      model = models[role];
-    if (!table || !model) continue;
+  for (const f of fragments) {
+    const table = tables.get(f.id),
+      model = models.get(f);
+    checkVoxel(table && model);
     const parts = new Map<number, ReturnType<typeof voxelTrimPart>>();
     model.scene.traverse((node) => {
       const mesh = node as THREE.Mesh;

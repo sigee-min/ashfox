@@ -85,7 +85,7 @@ impl Eye {
         let away = DVec3::ZERO.clamp(low, high).length();
         (away, self.intersects(header, low, high))
     }
-    fn intersects(&self, header: &RegionalHeader, low: DVec3, high: DVec3) -> bool {
+    pub(super) fn intersects(&self, header: &RegionalHeader, low: DVec3, high: DVec3) -> bool {
         !self.view.as_ref().is_some_and(|view| {
             view.half_spaces.iter().any(|plane| {
                 let normal = plane.normal().as_dvec3();
@@ -115,7 +115,10 @@ pub(crate) struct OpenWorld {
     pub(crate) loading: Option<Task<Result<super::spatial::Cells, String>>>,
     pub(crate) cover: Option<super::voxels::Cover>,
     pub(crate) incoming: Option<(super::voxels::Cover, super::voxels::Resident)>,
+    pub(crate) rejected: Option<(super::voxels::Cover, String)>,
     requested: Option<super::voxels::Cover>,
+    frames: Option<Arc<super::voxels::Instances>>,
+    reading_frames: Option<Task<Result<Arc<super::voxels::Instances>, String>>>,
     pub(super) collision: super::spatial::Collision,
     pub(super) installed: bool,
     pub(crate) announced: bool,
@@ -194,6 +197,9 @@ impl OpenWorld {
             cover: None,
             incoming: None,
             requested: None,
+            rejected: None,
+            frames: None,
+            reading_frames: None,
             voxels: None,
             scratch: Default::default(),
             base,
@@ -249,6 +255,26 @@ impl OpenWorld {
         if !self.index.tiles.values().any(|t| t.voxels.is_some()) {
             return true;
         }
+        if self.frames.is_none() {
+            let task = self.reading_frames.get_or_insert_with(|| {
+                IoTaskPool::get().spawn(super::voxels::Instances::read(
+                    self.source.clone(),
+                    self.index.clone(),
+                ))
+            });
+            let Some(result) = block_on(poll_once(task)) else {
+                return false;
+            };
+            self.reading_frames = None;
+            match result {
+                Ok(frames) => self.frames = Some(frames),
+                Err(e) => {
+                    self.failure = Some(e);
+                    return false;
+                }
+            }
+        }
+        let frames = self.frames.as_ref().unwrap();
         let keys = self.stream.coverage();
         let mut visible = std::collections::BTreeSet::new();
         for key in &keys {
@@ -266,12 +292,58 @@ impl OpenWorld {
             }
         }
         let brick = |eye: Eye| (eye.at / 16.).floor().as_ivec3().to_array();
+        let mut parts = std::collections::BTreeMap::new();
+        let structures = frames
+            .0
+            .iter()
+            .map(|(&id, (_, row, _))| {
+                let model = &self.index.header.archetypes[row.archetype];
+                let view = super::voxels::LocalView::new(
+                    row,
+                    model,
+                    &self.index.header,
+                    &keys,
+                    by.eye,
+                    predicted,
+                );
+                if by.draw && !view.fragments.is_empty() {
+                    parts.insert(row.id.clone(), (row.archetype, view.fragments.clone()));
+                }
+                (id, view)
+            })
+            .collect();
+        if by.draw {
+            for row in &frames.1 {
+                let model = &self.index.header.archetypes[row.archetype];
+                let view = super::voxels::LocalView::new(
+                    row,
+                    model,
+                    &self.index.header,
+                    &keys,
+                    by.eye,
+                    predicted,
+                );
+                if !view.fragments.is_empty() {
+                    parts.insert(row.id.clone(), (row.archetype, view.fragments));
+                }
+            }
+        }
         let cover = super::voxels::Cover {
+            structures,
+            parts,
             eye: brick(by.eye),
             keys,
             visible,
             ahead: predicted.map(brick),
         };
+        if self
+            .rejected
+            .as_ref()
+            .is_some_and(|(failed, _)| failed == &cover)
+        {
+            return false;
+        }
+        self.rejected = None;
         if self.requested.as_ref().is_some_and(|r| r != &cover) {
             self.loading = None;
             self.requested = None;
@@ -295,6 +367,8 @@ impl OpenWorld {
                 Err(why) => {
                     if self.voxels.is_none() {
                         self.failure = Some(why);
+                    } else {
+                        self.rejected = Some((cover, why));
                     }
                     return false;
                 }
@@ -331,6 +405,7 @@ impl OpenWorld {
             self.index.clone(),
             self.base.clone(),
             cover.clone(),
+            frames.clone(),
             self.voxels.clone(),
         ));
         self.requested = Some(cover);

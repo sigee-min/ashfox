@@ -59,6 +59,7 @@ impl Files {
                 return Err(format!("duplicate {role}"));
             }
             Ok(RegionalFileRef {
+                parts: None,
                 path: f.path.clone(),
                 bytes: f.bytes,
                 sha256: f.sha256.clone(),

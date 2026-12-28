@@ -446,9 +446,41 @@ impl RegionalSource {
         let server = self.server.clone();
         let digest = file.sha256.clone();
         let size = file.bytes;
+        let parts = file
+            .parts
+            .as_ref()
+            .map(|hashes| {
+                hashes
+                    .iter()
+                    .enumerate()
+                    .map(|(i, hash)| {
+                        Ok((
+                            self.path(&format!("{}.part-{i:03}.bin", file.path))?,
+                            hash.clone(),
+                        ))
+                    })
+                    .collect::<Result<Vec<_>, String>>()
+            })
+            .transpose()?;
         let bytes = self
             .acquire(digest.clone(), size, async move {
-                let data = Self::read(&server, &path, size, true).await?;
+                let data = if let Some(parts) = parts {
+                    const PART: u64 = 16 * 1024 * 1024;
+                    if size > 128 * 1024 * 1024 || parts.len() as u64 != size.div_ceil(PART) {
+                        return Err("invalid regional part count".into());
+                    }
+                    let mut data = Vec::with_capacity(size as usize);
+                    for (piece, hash) in parts {
+                        let n = PART.min(size - data.len() as u64);
+                        let bytes = Self::read(&server, &piece, n, true).await?;
+                        verify_regional_bytes(&bytes, &hash, &piece.to_string())
+                            .map_err(|e| e.to_string())?;
+                        data.extend(bytes);
+                    }
+                    data
+                } else {
+                    Self::read(&server, &path, size, true).await?
+                };
                 verify_regional_bytes(&data, &digest, &path.to_string())
                     .map_err(|e| e.to_string())?;
                 Ok(data)

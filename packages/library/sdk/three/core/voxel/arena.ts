@@ -28,7 +28,6 @@ interface VoxelMount {
   layers(name: 'terrain' | 'archetype', indices: readonly number[]): Promise<void>;
   prepare(mesh: THREE.Mesh, bind: () => void): void;
   terrain(at: VoxelPoint): { group: THREE.Group; release(): void };
-  anchor(placement: bigint, prop: number): (shown: boolean) => void;
 }
 function voxelTexture(renderer: THREE.WebGLRenderer, table: boolean, height: number) {
   const tex = table
@@ -339,10 +338,6 @@ class VoxelArena implements VoxelPageSink {
     private readonly capacity: number,
   ) {
     this.gl = mount.renderer.getContext() as WebGL2RenderingContext;
-  }
-  support(placement: bigint, prop: number) {
-    this.anchors.push(this.mount.anchor(placement, prop));
-    this.visibility.push(0);
   }
   trim(source: VoxelTrimSource) {
     const gl = this.gl;

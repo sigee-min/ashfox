@@ -175,16 +175,32 @@ fn regional_vectors_take_memory_in_one_order() {
             }
         }
     }
+    let part = |role: &str| {
+        serde_json::json!({"id":format!("{role}/0/0/0"),"min":[0,0,0],"max":[16,16,16],"layers":[],
+        "file":{"path":format!("{role}.glb"),"bytes":1,"sha256":format!("sha256:{}","0".repeat(64))}})
+    };
+    let fragments = serde_json::json!({"exterior":[part("exterior")],"interior":[],"distant":[part("distant")]});
     // A building names what stands in it by the number of an archetype.
     for (prop, shell, held) in [(0, false, true), (1, false, false), (0, true, false)] {
         let inside = serde_json::json!({ "shell":shell,"origin":[0,0,0],"rooms":[], "props": [{ "archetype": prop, "position": [1, 0, 1],
             "rotation": 90 }] });
         let mut furnished = header.clone();
         furnished["archetypes"] = serde_json::json!([{ "id": "house", "pivot": [0, 0],
-            "bounds": { "min": [0, 0, 0], "max": [1, 1, 1] }, "files": [], "interior": inside }]);
+            "bounds": { "min": [0, 0, 0], "max": [1, 1, 1] }, "files": [], "fragments":fragments,"interior": inside }]);
         let lines = [&[furnished.to_string()], &lines[1..]].concat();
         let read = read_regional_index(&lines.join("\n"));
         assert_eq!(read.is_ok(), held, "a prop of archetype {prop}");
+        if held {
+            for bad in [
+                serde_json::json!([part("exterior"), part("exterior")]),
+                serde_json::json!([{ "min":[1,0,0], "max":[16,16,16], "id":"exterior/0/0/0",
+                  "file":part("exterior")["file"], "layers":[] }]),
+            ] {
+                furnished["archetypes"][0]["fragments"]["exterior"] = bad;
+                let input = [&[furnished.to_string()], &lines[1..]].concat().join("\n");
+                assert!(read_regional_index(&input).is_err());
+            }
+        }
     }
     let base = serde_json::json!({"id":"hall","acousticSpace":"stone_hall","clear":[0,16,0,32,48,32],
         "slab":{"owner":"hall","box":[0,0,0,32,16,32]},"ceiling":[],"walls":[],"openings":[],
@@ -211,14 +227,13 @@ fn regional_vectors_take_memory_in_one_order() {
         }
         let mut furnished = header.clone();
         furnished["archetypes"] = serde_json::json!([{"id":"house","pivot":[0,0],"files":[],
-            "bounds":{"min":[0,0,0],"max":[2,6,2]},"interior":{"shell":false,"origin":[-0.5,0,-0.5],"props":[],"rooms":[hall,loft]}}]);
+            "bounds":{"min":[0,0,0],"max":[2,6,2]},"fragments":fragments,"interior":{"shell":false,"origin":[-0.5,0,-0.5],"props":[],"rooms":[hall,loft]}}]);
         let input = [&[furnished.to_string()], &lines[1..]].concat().join("\n");
         assert_eq!(read_regional_index(&input).is_ok(), valid, "{peer} {area}");
         if valid && area > 0 {
             let mut missing = furnished.clone();
             let house = &mut missing["archetypes"][0];
-            house["files"] = serde_json::json!([{"role":"exterior.glb","path":"lamp.glb","bytes":1,"sha256":"sha256:0"}]);
-            house["targets"] = serde_json::json!([{"key":"wick","role":"exterior","faces":[],"exclude":[],"joints":[]}]);
+            house["targets"] = serde_json::json!([{"key":"wick","role":"exterior","fragment":"exterior/0/0/0","faces":[],"exclude":[],"joints":[]}]);
             house["interior"]["rooms"][0]["emitters"] =
                 serde_json::json!([{"id":"wick","at":[16,32,16],"defaultOn":false}]);
             let input = [&[missing.to_string()], &lines[1..]].concat().join("\n");
@@ -685,7 +700,7 @@ fn harbor_cover() {
                     bevy::tasks::futures_lite::future::yield_now().await;
                 }
             }
-            if p.ends_with("28_interior.glb") {
+            if p.ends_with("archetypes/28_interior/0/0/0.glb") {
                 SHELL.fetch_add(1, Relaxed);
                 return Err(Error::NotFound(p.into()));
             }
