@@ -1,5 +1,6 @@
 ashfox 1
 model lurker {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -14,13 +15,13 @@ model lurker {
     texture atlas {
       density = 2; background = ink; background_alpha = 255;
       palette {
-        coat = ramp(#654765, cool);
-        trim = ramp(#bc6244, warm);
-        cloth = ramp(#30293f, cool);
-        skin = ramp(#80957e, cool);
-        scar = ramp(#682e42, warm);
-        ink = ramp(#211e2b, cool);
-        ivory = ramp(#e6d390, warm);
+        coat = ramp(#654765, ramps.cool);
+        trim = ramp(#bc6244, ramps.warm);
+        cloth = ramp(#30293f, ramps.cool);
+        skin = ramp(#80957e, ramps.cool);
+        scar = ramp(#682e42, ramps.warm);
+        ink = ramp(#211e2b, ramps.cool);
+        ivory = ramp(#e6d390, ramps.warm);
       }
       chart hips : finish.shaded_cloth { fill = cloth; }
       chart sash : finish.shaded_cloth { fill = trim; }
@@ -184,7 +185,7 @@ model lurker {
     texture atlas {
       density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#80957e, warm); accent = #63483e; blush = ramp(#888070, warm);
+        skin = ramp(#80957e, ramps.warm); accent = #63483e; blush = ramp(#888070, ramps.warm);
         x = #392236; y = #392236;
         b = #392236; t = #392236; h = #392236; d = #6b6e61;
         a = #241a29; u = #241a29; e = #241a29;
@@ -212,7 +213,7 @@ model lurker {
     texture atlas {
       render_mode = emissive; density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#211323, warm); k = #211323; s = #5b6959; d = #474b45; p = #281527; i = #fa8a17; c = #fff775;
+        skin = ramp(#211323, ramps.warm); k = #211323; s = #5b6959; d = #474b45; p = #281527; i = #fa8a17; c = #fff775;
       }
       chart light { layout = box; fill = skin; }
     }

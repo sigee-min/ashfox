@@ -1,5 +1,6 @@
 ashfox 1
 module expedition {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/face/portrait" as portrait;
   import "std/core/material/finish" as finish;
   import "std/model/anatomy/human_body" as body;
@@ -9,9 +10,9 @@ module expedition {
     texture atlas {
       density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
       palette {
-        void = #151e2c; coat = ramp(#236375, cool); canvas = ramp(#496473, cool);
-        hide = ramp(#744331, warm); gold = ramp(#db9e4a, warm);
-        boot = ramp(#322830, cool);
+        void = #151e2c; coat = ramp(#236375, ramps.cool); canvas = ramp(#496473, ramps.cool);
+        hide = ramp(#744331, ramps.warm); gold = ramp(#db9e4a, ramps.warm);
+        boot = ramp(#322830, ramps.cool);
       }
       chart pelvis : finish.shaded_cloth { fill = canvas; }
       chart belt : finish.shaded_leather { fill = hide; }
@@ -34,7 +35,7 @@ module expedition {
     texture atlas {
       density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#bc7b58, warm); trace = #efaf85; blush = ramp(#c37855, warm);
+        skin = ramp(#bc7b58, ramps.warm); trace = #efaf85; blush = ramp(#c37855, ramps.warm);
         x = #1d1221; y = #1d1221;
         b = #1d1221; t = #1d1221; h = #bc7b58; d = #954b3a;
         a = #ffffff; u = #fff5de; e = #237e83;
@@ -61,7 +62,7 @@ module expedition {
     texture atlas {
       density = 2; atlas = (128px, 128px); background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#bc7b58, warm); hair = ramp(#40252a, warm); shade = ramp(#241724, warm);
+        skin = ramp(#bc7b58, ramps.warm); hair = ramp(#40252a, ramps.warm); shade = ramp(#241724, ramps.warm);
       }
       chart neck : portrait.relief { fill = skin; }
       chart head : finish.skin_finish { fill = skin; }

@@ -1,5 +1,6 @@
 ashfox 1
 model storm_griffin {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/winged_quadruped" as rig;
   import "std/model/motion/encounters" as moves;
   import "std/core/material/finish" as finish;
@@ -8,7 +9,7 @@ model storm_griffin {
     material opaque { edge_wear = 0; }
     texture atlas {
       density = 2; background = dark; background_alpha = 255;
-      palette { dark = ramp(#25233d, warm); bronze = ramp(#aa6233, warm); cream = ramp(#f5dab0, warm); gold = ramp(#efac45, warm); indigo = ramp(#555381, warm); }
+      palette { dark = ramp(#25233d, ramps.warm); bronze = ramp(#aa6233, ramps.warm); cream = ramp(#f5dab0, ramps.warm); gold = ramp(#efac45, ramps.warm); indigo = ramp(#555381, ramps.warm); }
       chart bronze_10x10x22 : finish.shaded_leather { fill = bronze; }
       chart cream_9x5x8 : finish.shaded_leather { fill = cream; }
       chart cream_8x7x8 : finish.shaded_leather { fill = cream; }

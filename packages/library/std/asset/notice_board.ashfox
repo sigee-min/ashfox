@@ -1,5 +1,6 @@
 ashfox 1
 model notice_board {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/rigid" as rigid;
 
   style cedar { fill = cedar; surface_role = prop_wood_plank; roughness = 0.77;
@@ -19,10 +20,10 @@ model notice_board {
     texture atlas {
       density = 2; background = seam; background_alpha = 255;
       palette {
-        seam = ramp(#392021, cool);
-        amber = ramp(#b9733b, cool);
-        cream = ramp(#ffe8ac, cool);
-        wax = ramp(#d23e2c, cool);
+        seam = ramp(#392021, ramps.cool);
+        amber = ramp(#b9733b, ramps.cool);
+        cream = ramp(#ffe8ac, ramps.cool);
+        wax = ramp(#d23e2c, ramps.cool);
         cedar = (#462827, #75432b, #ab7042);
         cork = (#37201b, #573328, #83563c);
         paper = (#b68a59, #e4bf7a, #ffe1ae);

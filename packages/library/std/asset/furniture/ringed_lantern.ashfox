@@ -1,5 +1,6 @@
 ashfox 1
 model ringed_lantern {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/core/material/metal" { worn_steel };
@@ -10,7 +11,7 @@ model ringed_lantern {
     material = opaque;
     texture cage {
       density = 2; background = base; background_alpha = 255;
-      palette { base = ramp(#2a1d19, warm); }
+      palette { base = ramp(#2a1d19, ramps.warm); }
       chart base_x : frame.spruce {}
       chart base_z : frame.spruce {}
       chart base_hub : frame.spruce {}

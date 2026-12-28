@@ -1,5 +1,6 @@
 ashfox 1
 module metal {
+  import "std/core/palette/ramps" as ramps;
   import "std/core/material/finish" as finish;
   export resource Finish : surface_contract {
     chart palm { layout = box; }
@@ -20,10 +21,10 @@ module metal {
       background = black;
       background_alpha = 255;
       palette {
-        black = ramp(#192331, cool);
-        edge = ramp(#a2c0c7, cool);
-        grip = ramp(#723c32, cool);
-        steel = ramp(#36495a, cool);
+        black = ramp(#192331, ramps.cool);
+        edge = ramp(#a2c0c7, ramps.cool);
+        grip = ramp(#723c32, ramps.cool);
+        steel = ramp(#36495a, ramps.cool);
       }
       chart palm : finish.shaded_leather { fill = grip; }
       chart housing : finish.shaded_leather { fill = steel; }

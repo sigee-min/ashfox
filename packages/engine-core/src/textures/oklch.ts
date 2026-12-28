@@ -1,22 +1,7 @@
+import type { TypedDesign } from '../project/program/syntax/schemas';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { parseHexRgb } from './color';
 import { linearChannelToSrgb, srgbChannelToLinear } from './colorSpace';
-
-export type RampPreset =
-  'warm' | 'cool' | 'metal' | 'gem' | 'wood' | 'stone' | 'organic' | 'cloth' | 'emissive' | 'vivid';
-
-export const RAMP_PRESETS: readonly RampPreset[] = Object.freeze([
-  'warm',
-  'cool',
-  'metal',
-  'gem',
-  'wood',
-  'stone',
-  'organic',
-  'cloth',
-  'emissive',
-  'vivid',
-]);
 
 export interface OklchColor {
   readonly l: number;
@@ -141,75 +126,24 @@ export const mixOklabHex = (leftHex: string, rightHex: string, t: number): strin
   });
 };
 
-interface PresetProfile {
-  readonly hueThreshold: number;
-  readonly tintGain: number;
-  readonly tintLimit: number;
-  readonly shadowHueTarget: number;
-  readonly shadowHuePull: number;
-  readonly lightHueTarget: number;
-  readonly lightHuePull: number;
-  readonly shadowDrop: number;
-  readonly lightLift: number;
-  readonly shadowChromaScale: number;
-  readonly lightChromaScale: number;
-}
-
-const makeProfile = (
-  shadowHueTarget: number,
-  shadowHuePull: number,
-  lightHueTarget: number,
-  lightHuePull: number,
-  shadowDrop: number,
-  lightLift: number,
-  shadowChromaScale: number,
-  lightChromaScale: number,
-  hueThreshold = 0.02,
-  tintGain = 0,
-  tintLimit = 0,
-): PresetProfile => ({
-  hueThreshold,
-  tintGain,
-  tintLimit,
-  shadowHueTarget,
-  shadowHuePull,
-  lightHueTarget,
-  lightHuePull,
-  shadowDrop,
-  lightLift,
-  shadowChromaScale,
-  lightChromaScale,
-});
-
-export const PRESET_PROFILES: Readonly<Record<RampPreset, PresetProfile>> = {
-  warm: makeProfile(355, 0.28, 78, 0.24, 0.32, 0.38, 0.72, 0.72),
-  cool: makeProfile(260, 0.28, 195, 0.22, 0.31, 0.38, 0.74, 0.7),
-  metal: makeProfile(252, 0.28, 205, 0.18, 0.36, 0.42, 0.76, 0.44),
-  gem: makeProfile(270, 0.24, 190, 0.22, 0.34, 0.4, 0.78, 0.58),
-  wood: makeProfile(38, 0.24, 82, 0.22, 0.32, 0.35, 0.68, 0.72),
-  stone: makeProfile(250, 0.2, 215, 0.18, 0.31, 0.34, 0.66, 0.72, ACHROMATIC_CHROMA, 2, 0.03),
-  organic: makeProfile(210, 0.22, 98, 0.24, 0.23, 0.33, 0.72, 0.76),
-  cloth: makeProfile(275, 0.22, 82, 0.18, 0.3, 0.35, 0.7, 0.7),
-  emissive: makeProfile(285, 0.14, 88, 0.24, 0.31, 0.4, 0.74, 0.62),
-  vivid: makeProfile(275, 0.24, 75, 0.28, 0.32, 0.38, 0.78, 0.74),
-};
+type RampProfile = Extract<TypedDesign, { schema: 'ramp_profile' }>['value'];
 
 export const rampFromProfile = (
   baseHex: string,
-  p: PresetProfile,
+  p: RampProfile,
 ): readonly [string, string, string] => {
   const raw = hexToOklch(baseHex);
-  const neutral = raw.c < p.hueThreshold;
-  const tint = neutral ? 0 : Math.min(p.tintLimit, raw.c * p.tintGain);
+  const neutral = raw.c < p.hue_threshold;
+  const tint = neutral ? 0 : Math.min(p.tint_limit, raw.c * p.tint_gain);
   const shadow = oklchToHex({
-    l: raw.l * (1 - p.shadowDrop),
-    c: Math.min(0.32, Math.max(tint, raw.c * p.shadowChromaScale)),
-    h: neutral ? raw.h : shiftHueToward(raw.h, p.shadowHueTarget, p.shadowHuePull),
+    l: raw.l * (1 - p.shadow_drop),
+    c: Math.min(0.32, Math.max(tint, raw.c * p.shadow_chroma_scale)),
+    h: neutral ? raw.h : shiftHueToward(raw.h, p.shadow_hue_target, p.shadow_hue_pull),
   });
   const light = oklchToHex({
-    l: raw.l + p.lightLift * (1 - raw.l),
-    c: Math.min(0.32, raw.c * p.lightChromaScale),
-    h: neutral ? raw.h : shiftHueToward(raw.h, p.lightHueTarget, p.lightHuePull),
+    l: raw.l + p.light_lift * (1 - raw.l),
+    c: Math.min(0.32, raw.c * p.light_chroma_scale),
+    h: neutral ? raw.h : shiftHueToward(raw.h, p.light_hue_target, p.light_hue_pull),
   });
   return Object.freeze([shadow, baseHex.toLowerCase(), light]);
 };

@@ -1,5 +1,6 @@
 ashfox 1
 model sentinel {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -13,11 +14,11 @@ model sentinel {
     texture uniform {
       density = 2; background = boot; background_alpha = 255;
       palette {
-        coat = ramp(#20446d, cool);
-        cloth = ramp(#455d77, cool);
-        hide = ramp(#624531, warm);
-        trim = ramp(#eab45b, warm);
-        boot = ramp(#232634, cool);
+        coat = ramp(#20446d, ramps.cool);
+        cloth = ramp(#455d77, ramps.cool);
+        hide = ramp(#624531, ramps.warm);
+        trim = ramp(#eab45b, ramps.warm);
+        boot = ramp(#232634, ramps.cool);
       }
       chart pelvis : finish.shaded_cloth { fill = cloth; }
       chart belt : finish.shaded_leather { fill = hide; }
@@ -40,11 +41,11 @@ model sentinel {
     texture details {
       density = 2; background = boot; background_alpha = 255;
       palette {
-        coat = ramp(#20446d, cool);
-        trim = ramp(#eab45b, warm);
-        boot = ramp(#232634, cool);
-        steel = ramp(#95b7ca, cool);
-        ivory = ramp(#f7edd2, warm);
+        coat = ramp(#20446d, ramps.cool);
+        trim = ramp(#eab45b, ramps.warm);
+        boot = ramp(#232634, ramps.cool);
+        steel = ramp(#95b7ca, ramps.cool);
+        ivory = ramp(#f7edd2, ramps.warm);
       }
       stamp watch_cross {
         size = (8px, 14px);
@@ -112,7 +113,7 @@ model sentinel {
     texture atlas {
       density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#935837, warm); blush = ramp(#9b4329, warm);
+        skin = ramp(#935837, ramps.warm); blush = ramp(#9b4329, ramps.warm);
         x = #201f2a; y = #201f2a;
         b = #201f2a; t = #201f2a; h = #935837; d = #7e311a;
         a = #ffffff; u = #fff5de; e = #2671a4;
@@ -132,7 +133,7 @@ model sentinel {
     texture atlas {
       density = 2; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#935837, warm); silver = ramp(#948782, cool); hair = ramp(#202535, warm); shade = ramp(#201f2a, warm);
+        skin = ramp(#935837, ramps.warm); silver = ramp(#948782, ramps.cool); hair = ramp(#202535, ramps.warm); shade = ramp(#201f2a, ramps.warm);
       }
       chart neck : portrait.relief { fill = skin; }
       chart head : finish.skin_finish { fill = skin; }

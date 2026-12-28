@@ -1,5 +1,6 @@
 ashfox 1
 model brazier {
+  import "std/core/palette/ramps" as ramps;
   import "std/asset/furniture/firelight" as firelight;
   import "std/model/rig/flame" as fire;
   import "std/core/palette/element" as element;
@@ -15,10 +16,10 @@ model brazier {
       emission_only = element.FlamePalette.gain;
       density = 2; background = edge; background_alpha = 255;
       palette {
-        foot = ramp(element.FlamePalette.foot, emissive);
-        core = ramp(element.FlamePalette.body, emissive);
-        mid = ramp(element.FlamePalette.upper, emissive);
-        edge = ramp(element.FlamePalette.tip, emissive);
+        foot = ramp(element.FlamePalette.foot, ramps.emissive);
+        core = ramp(element.FlamePalette.body, ramps.emissive);
+        mid = ramp(element.FlamePalette.upper, ramps.emissive);
+        edge = ramp(element.FlamePalette.tip, ramps.emissive);
       }
       chart tall_base { layout = box; fill = foot; pattern gradient { to = core; axis = y; space = local; soft = 0.5; } }
       chart tall_mid { layout = box; fill = core; pattern gradient { to = mid; axis = y; space = local; soft = 0.5; } }

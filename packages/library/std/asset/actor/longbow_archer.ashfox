@@ -1,5 +1,6 @@
 ashfox 1
 model longbow_archer {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -12,7 +13,7 @@ model longbow_archer {
     material opaque { edge_wear = 0; }
     texture gear {
       density = 2; atlas = (128px, 128px); background = iron; background_alpha = 255;
-      palette { wood = ramp(#935b38, warm); guard = ramp(#eeb755, warm); leather = ramp(#5e342b, warm); iron = ramp(#243548, warm); }
+      palette { wood = ramp(#935b38, ramps.warm); guard = ramp(#eeb755, ramps.warm); leather = ramp(#5e342b, ramps.warm); iron = ramp(#243548, ramps.warm); }
       chart leather_1x6x1 : finish.shaded_leather { fill = leather; }
       chart wood_1x6x1 : finish.shaded_leather { fill = wood; }
       chart guard_1x1x3 : finish.shaded_leather { fill = guard; }
@@ -38,7 +39,7 @@ model longbow_archer {
     texture atlas {
       density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#e6ad80, warm); accent = #ad653d; blush = ramp(#e39471, warm);
+        skin = ramp(#e6ad80, ramps.warm); accent = #ad653d; blush = ramp(#e39471, ramps.warm);
         x = #543029; y = #e6ad80;
         b = #543029; t = #e6ad80; h = #e6ad80; d = #b55c46;
         a = #ffffff; u = #fff5de; e = #47896c;
@@ -66,7 +67,7 @@ model longbow_archer {
     texture atlas {
       density = 2; atlas = (128px, 128px); background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#e6ad80, warm); hair = ramp(#92542a, warm); shade = ramp(#543029, warm);
+        skin = ramp(#e6ad80, ramps.warm); hair = ramp(#92542a, ramps.warm); shade = ramp(#543029, ramps.warm);
       }
       chart neck : portrait.relief { fill = skin; }
       chart head : finish.skin_finish { fill = skin; }

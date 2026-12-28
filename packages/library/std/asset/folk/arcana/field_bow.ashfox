@@ -1,5 +1,6 @@
 ashfox 1
 model field_bow {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/weapon/bow" as bow;
   import "std/model/motion/archery" as string;
 
@@ -11,9 +12,9 @@ model field_bow {
     texture atlas {
       density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
       palette {
-        void = #192634; hide = ramp(#462435, warm); wood = ramp(#b56632, warm);
-        brass = ramp(#f7be67, warm); cord = ramp(#fff4cf, warm);
-        vane = ramp(#ff8243, warm); steel = ramp(#7392ad, cool);
+        void = #192634; hide = ramp(#462435, ramps.warm); wood = ramp(#b56632, ramps.warm);
+        brass = ramp(#f7be67, ramps.warm); cord = ramp(#fff4cf, ramps.warm);
+        vane = ramp(#ff8243, ramps.warm); steel = ramp(#7392ad, ramps.cool);
       }
       chart grip : finish.shaded_leather { fill = hide; }
       chart riser : finish.shaded_leather { fill = wood; }

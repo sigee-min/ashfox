@@ -1,5 +1,6 @@
 ashfox 1
 model ridge_eagle {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/grain" as grain;
   import "std/model/rig/winged" as rig;
   import "std/model/motion/winged" as moves;
@@ -12,7 +13,7 @@ model ridge_eagle {
     material opaque { edge_wear = 0; }
     texture coat {
       density = 2; background = dark; background_alpha = 255;
-      palette { dark = ramp(#302637, warm); cream = ramp(#f8ebcd, warm); umber = ramp(#845035, warm); gold = ramp(#e9a430, warm); }
+      palette { dark = ramp(#302637, ramps.warm); cream = ramp(#f8ebcd, ramps.warm); umber = ramp(#845035, ramps.warm); gold = ramp(#e9a430, ramps.warm); }
       chart umber_8x8x14 : umber {}
       chart cream_6x4x1 : cream {}
       chart cream_6x6x6 : cream {}

@@ -1,5 +1,6 @@
 ashfox 1
 model ember_kite {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/winged" as rig;
   import "std/model/motion/winged" as moves;
   import "std/core/material/finish" as finish;
@@ -9,11 +10,11 @@ model ember_kite {
     texture atlas {
       density = 2; background = ink; background_alpha = 255;
       palette {
-        ink = ramp(#33233e, warm);
-        coat = ramp(#a93747, warm);
-        bright = ramp(#f56231, warm);
-        trim = ramp(#f9bb28, warm);
-        pale = ramp(#fff2cd, warm);
+        ink = ramp(#33233e, ramps.warm);
+        coat = ramp(#a93747, ramps.warm);
+        bright = ramp(#f56231, ramps.warm);
+        trim = ramp(#f9bb28, ramps.warm);
+        pale = ramp(#fff2cd, ramps.warm);
       }
       chart coat_8x8x14 : finish.shaded_leather { fill = coat; }
       chart pale_6x5x2 : finish.shaded_leather { fill = pale; }

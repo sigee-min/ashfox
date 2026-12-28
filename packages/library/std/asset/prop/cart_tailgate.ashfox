@@ -1,5 +1,6 @@
 ashfox 1
 model cart_tailgate {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/rigid" as rigid;
   import "std/model/prop/joinery" as shop;
   traits { tags = [tailgate]; }
@@ -15,8 +16,8 @@ model cart_tailgate {
     texture atlas {
       density = 2; background = seam; background_alpha = 255;
       palette {
-        seam = ramp(#171f2b, cool);
-        glint = ramp(#fdd775, cool);
+        seam = ramp(#171f2b, ramps.cool);
+        glint = ramp(#fdd775, ramps.cool);
         strap = (#18212d, #364958, #73909a);
         brass = (#8c4c18, #dd9536, #ffdf7c);
       }

@@ -1,5 +1,6 @@
 ashfox 1
 model clutcher {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -16,13 +17,13 @@ model clutcher {
     texture atlas {
       density = 2; background = ink; background_alpha = 255;
       palette {
-        coat = ramp(#d7c9a0, cool);
-        trim = ramp(#9e393b, warm);
-        cloth = ramp(#414757, cool);
-        skin = ramp(#a5b39b, cool);
-        scar = ramp(#703446, warm);
-        ink = ramp(#211e2b, cool);
-        ivory = ramp(#e6d390, warm);
+        coat = ramp(#d7c9a0, ramps.cool);
+        trim = ramp(#9e393b, ramps.warm);
+        cloth = ramp(#414757, ramps.cool);
+        skin = ramp(#a5b39b, ramps.cool);
+        scar = ramp(#703446, ramps.warm);
+        ink = ramp(#211e2b, ramps.cool);
+        ivory = ramp(#e6d390, ramps.warm);
       }
       chart hips : finish.shaded_cloth { fill = cloth; }
       chart apron : finish.shaded_cloth { fill = coat; }
@@ -189,7 +190,7 @@ model clutcher {
     texture atlas {
       density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#a5b39b, warm); accent = #795046; blush = ramp(#ad9e8d, warm);
+        skin = ramp(#a5b39b, ramps.warm); accent = #795046; blush = ramp(#ad9e8d, ramps.warm);
         x = #58383a; y = #58383a;
         b = #58383a; t = #58383a; h = #58383a; d = #908c7e;
         a = #241a29; u = #241a29; e = #241a29;
@@ -220,7 +221,7 @@ model clutcher {
     texture atlas {
       render_mode = emissive; density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#211323, warm); k = #211323; s = #747c68; d = #63574e; p = #281527; i = #60d645; c = #e3ff5a;
+        skin = ramp(#211323, ramps.warm); k = #211323; s = #747c68; d = #63574e; p = #281527; i = #60d645; c = #e3ff5a;
       }
       chart light { layout = box; fill = skin; }
     }

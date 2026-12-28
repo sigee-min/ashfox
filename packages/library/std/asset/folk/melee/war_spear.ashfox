@@ -1,5 +1,6 @@
 ashfox 1
 model war_spear {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/prop/weapon" as arms;
   import "std/core/hook/combat" as combat;
   import "std/core/material/finish" as finish;
@@ -12,10 +13,10 @@ model war_spear {
       background = iron;
       background_alpha = 255;
       palette {
-        iron = ramp(#34465c, warm);
-        blade = ramp(#d3edfa, cool);
-        gold = ramp(#ed7638, warm);
-        wood = ramp(#ae7544, warm);
+        iron = ramp(#34465c, ramps.warm);
+        blade = ramp(#d3edfa, ramps.cool);
+        gold = ramp(#ed7638, ramps.warm);
+        wood = ramp(#ae7544, ramps.warm);
       }
       chart war_spear_butt : finish.shaded_leather { fill = gold; }
       chart war_spear_haft : finish.shaded_leather { fill = wood; }

@@ -416,6 +416,7 @@ const blockRecipes = loadRecipes('packages/library/std/structure/surface/blocks.
     contrast: 1,
     relief: 0.02,
     slope_strength: 1,
+    profile: undefined,
     metallic: 0,
     layers: [],
   };
@@ -733,6 +734,7 @@ for (const rows of [8, 12, 5]) {
     contrast: 1,
     relief: 0.03,
     slope_strength: 1,
+    profile: undefined,
     metallic: 0,
   };
   const samp = surfaceSampler(recipe);

@@ -1,5 +1,6 @@
 ashfox 1
 module gliding_ray_finish{
+  import "std/core/palette/ramps" as ramps;
 import "std/core/material/natural"{natural_coat,natural_light,natural_shade,natural_trim};
 import "std/model/grain" as grains;
 export surface hero_paint{
@@ -7,17 +8,17 @@ export surface hero_paint{
  texture atlas{
   density=2;background=ink;background_alpha=255;
   palette{
-   s=ramp(#304c74,stone);
-   c=ramp(#3f7399,organic);
-   l=ramp(#c1e1da,warm);
-   i=ramp(#243451,cool);
-   t=ramp(#77bdb5,organic);
-   ink=ramp(#243451,cool);
-   coat=ramp(#3f7399,organic);
-   light=ramp(#c1e1da,warm);
-   trim=ramp(#77bdb5,organic);
-   signal=ramp(#d8a462,vivid);
-   shade=ramp(#304c74,stone);
+   s=ramp(#304c74,ramps.stone);
+   c=ramp(#3f7399,ramps.organic);
+   l=ramp(#c1e1da,ramps.warm);
+   i=ramp(#243451,ramps.cool);
+   t=ramp(#77bdb5,ramps.organic);
+   ink=ramp(#243451,ramps.cool);
+   coat=ramp(#3f7399,ramps.organic);
+   light=ramp(#c1e1da,ramps.warm);
+   trim=ramp(#77bdb5,ramps.organic);
+   signal=ramp(#d8a462,ramps.vivid);
+   shade=ramp(#304c74,ramps.stone);
   }
 
 

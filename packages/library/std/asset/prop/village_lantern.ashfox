@@ -1,5 +1,6 @@
 ashfox 1
 model village_lantern{
+  import "std/core/palette/ramps" as ramps;
 import "std/model/rig/rigid" as rigid;
 import "std/core/material/metal"{buoy_dark,buoy_flame,buoy_patina};
 traits{tags=[lantern,lighting,metal];}
@@ -8,7 +9,7 @@ traits{tags=[lantern,lighting,metal];}
   material=opaque;
   texture metalwork{
    density=2;background=dark;background_alpha=255;
-   palette{dark=ramp(#1c1e2a,cool);patina=ramp(#276664,metal);brass=ramp(#d88d36,metal);}
+   palette{dark=ramp(#1c1e2a,ramps.cool);patina=ramp(#276664,ramps.metal);brass=ramp(#d88d36,ramps.metal);}
    chart copper:buoy_patina{paint_key=verdigris_a1e3d0724313__copper;roughness=0.26;metallic=0.88;roughness_variation=0.1;normal_strength=0.26;}
    chart ring:buoy_patina{paint_key=verdigris_a1e3d0724313__ring;}
    chart foot:buoy_patina{paint_key=verdigris_a1e3d0724313__foot;}
@@ -35,7 +36,7 @@ traits{tags=[lantern,lighting,metal];}
   material=opaque;
   texture fresnel{
    density=2;background=flame;background_alpha=255;render_mode=emissive;
-   palette{flame=ramp(#ffd86b,warm);gold=ramp(#ff8c1a,warm);}
+   palette{flame=ramp(#ffd86b,ramps.warm);gold=ramp(#ff8c1a,ramps.warm);}
    chart lens:buoy_flame{paint_key=amber_glow_917cabdb9bf8__lens;roughness=0.18;metallic=0.08;roughness_variation=0.02;}
   }
  }

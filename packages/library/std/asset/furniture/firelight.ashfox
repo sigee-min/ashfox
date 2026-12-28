@@ -1,5 +1,6 @@
 ashfox 1
 module firelight {
+  import "std/core/palette/ramps" as ramps;
   import "std/core/palette/element" as element;
   export surface FlameGlow {
     material = opaque;
@@ -7,9 +8,9 @@ module firelight {
       emission_only = element.FlamePalette.gain;
       density = 2; background = edge; background_alpha = 255;
       palette {
-        core = ramp(element.FlamePalette.body, emissive);
-        mid = ramp(element.FlamePalette.upper, emissive);
-        edge = ramp(element.FlamePalette.tip, emissive);
+        core = ramp(element.FlamePalette.body, ramps.emissive);
+        mid = ramp(element.FlamePalette.upper, ramps.emissive);
+        edge = ramp(element.FlamePalette.tip, ramps.emissive);
       }
       chart flame_body { layout = box; fill = core; pattern gradient { to = mid; axis = y; space = local; soft = 0.5; } }
       chart flame_tip { layout = box; fill = mid; pattern gradient { to = edge; axis = y; space = local; soft = 0.5; } }
@@ -21,8 +22,8 @@ module firelight {
       render_mode = emissive;
       density = 2; background = edge; background_alpha = 255;
       palette {
-        mid = ramp(element.FlamePalette.flame_mid, emissive);
-        edge = ramp(element.FlamePalette.flame_edge, emissive);
+        mid = ramp(element.FlamePalette.flame_mid, ramps.emissive);
+        edge = ramp(element.FlamePalette.flame_edge, ramps.emissive);
       }
       chart ember { layout = box; fill = edge; pattern blotch { paint = mid; scale = (2, 2, 2); density = 0.4; } }
     }

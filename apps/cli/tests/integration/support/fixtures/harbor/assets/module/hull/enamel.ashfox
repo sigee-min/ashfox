@@ -1,5 +1,6 @@
 ashfox 1
 module enamel {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/grain" as grains;
   export resource PolarFrame : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
@@ -26,8 +27,8 @@ module enamel {
     texture shell {
       density = 2; background = carbon; background_alpha = 255;
       palette {
-        carbon = ramp(#223447, metal); pearl = ramp(#e6ebe4, warm);
-        plasma = ramp(#4cd7d0, metal); flare = ramp(#d97343, warm);
+        carbon = ramp(#223447, ramps.metal); pearl = ramp(#e6ebe4, ramps.warm);
+        plasma = ramp(#4cd7d0, ramps.metal); flare = ramp(#d97343, ramps.warm);
       }
       chart rail0 : rail {}
       chart casing0 : casing {}
@@ -39,8 +40,8 @@ module enamel {
     texture shell {
       density = 2; background = carbon; background_alpha = 255;
       palette {
-        carbon = ramp(#223447, metal); pearl = ramp(#e6ebe4, warm);
-        plasma = ramp(#4cd7d0, metal); flare = ramp(#d97343, warm);
+        carbon = ramp(#223447, ramps.metal); pearl = ramp(#e6ebe4, ramps.warm);
+        plasma = ramp(#4cd7d0, ramps.metal); flare = ramp(#d97343, ramps.warm);
       }
       chart rail0 : rail {}
       chart band0 : band {}
@@ -52,8 +53,8 @@ module enamel {
     texture shell {
       density = 2; background = carbon; background_alpha = 255;
       palette {
-        carbon = ramp(#223447, metal); pearl = ramp(#e6ebe4, warm);
-        plasma = ramp(#4cd7d0, metal); flare = ramp(#d97343, warm);
+        carbon = ramp(#223447, ramps.metal); pearl = ramp(#e6ebe4, ramps.warm);
+        plasma = ramp(#4cd7d0, ramps.metal); flare = ramp(#d97343, ramps.warm);
       }
       chart rail0 : rail {}
       chart casing0 : casing {}
@@ -66,8 +67,8 @@ module enamel {
     texture shell {
       density = 2; background = carbon; background_alpha = 255;
       palette {
-        carbon = ramp(#223447, metal); pearl = ramp(#e6ebe4, warm);
-        plasma = ramp(#4cd7d0, metal); flare = ramp(#d97343, warm);
+        carbon = ramp(#223447, ramps.metal); pearl = ramp(#e6ebe4, ramps.warm);
+        plasma = ramp(#4cd7d0, ramps.metal); flare = ramp(#d97343, ramps.warm);
       }
       chart rail0 : rail {}
       chart band0 : band {}
@@ -78,7 +79,7 @@ module enamel {
     texture glow {
       render_mode = emissive;
       density = 2; background = plasma; background_alpha = 255;
-      palette { plasma = ramp(#4cd7d0, metal); }
+      palette { plasma = ramp(#4cd7d0, ramps.metal); }
       chart diode0 : diode {}
     }
   }
@@ -87,8 +88,8 @@ module enamel {
     texture shell {
       density = 2; background = carbon; background_alpha = 255;
       palette {
-        carbon = ramp(#223447, metal); pearl = ramp(#e6ebe4, warm);
-        plasma = ramp(#4cd7d0, metal); flare = ramp(#d97343, warm);
+        carbon = ramp(#223447, ramps.metal); pearl = ramp(#e6ebe4, ramps.warm);
+        plasma = ramp(#4cd7d0, ramps.metal); flare = ramp(#d97343, ramps.warm);
       }
       chart rail0 : rail {}
       chart casing0 : casing {}
@@ -100,8 +101,8 @@ module enamel {
     texture shell {
       density = 2; background = carbon; background_alpha = 255;
       palette {
-        carbon = ramp(#223447, metal); pearl = ramp(#e6ebe4, warm);
-        plasma = ramp(#4cd7d0, metal); flare = ramp(#d97343, warm);
+        carbon = ramp(#223447, ramps.metal); pearl = ramp(#e6ebe4, ramps.warm);
+        plasma = ramp(#4cd7d0, ramps.metal); flare = ramp(#d97343, ramps.warm);
       }
       chart rail0 : rail {}
       chart casing0 : casing {}
@@ -113,8 +114,8 @@ module enamel {
     texture shell {
       density = 2; background = carbon; background_alpha = 255;
       palette {
-        carbon = ramp(#223447, metal); pearl = ramp(#e6ebe4, warm);
-        plasma = ramp(#4cd7d0, metal); flare = ramp(#d97343, warm);
+        carbon = ramp(#223447, ramps.metal); pearl = ramp(#e6ebe4, ramps.warm);
+        plasma = ramp(#4cd7d0, ramps.metal); flare = ramp(#d97343, ramps.warm);
       }
       chart rail0 : rail {}
       chart band0 : band {}
@@ -127,8 +128,8 @@ module enamel {
     texture shell {
       density = 2; background = carbon; background_alpha = 255;
       palette {
-        carbon = ramp(#223447, metal); pearl = ramp(#e6ebe4, warm);
-        plasma = ramp(#4cd7d0, metal); flare = ramp(#d97343, warm);
+        carbon = ramp(#223447, ramps.metal); pearl = ramp(#e6ebe4, ramps.warm);
+        plasma = ramp(#4cd7d0, ramps.metal); flare = ramp(#d97343, ramps.warm);
       }
       chart rail0 : rail {}
       chart casing0 : casing {}
@@ -140,8 +141,8 @@ module enamel {
     texture shell {
       density = 2; background = carbon; background_alpha = 255;
       palette {
-        carbon = ramp(#223447, metal); pearl = ramp(#e6ebe4, warm);
-        plasma = ramp(#4cd7d0, metal); flare = ramp(#d97343, warm);
+        carbon = ramp(#223447, ramps.metal); pearl = ramp(#e6ebe4, ramps.warm);
+        plasma = ramp(#4cd7d0, ramps.metal); flare = ramp(#d97343, ramps.warm);
       }
       chart rail0 : rail {}
       chart band0 : band {}
@@ -153,8 +154,8 @@ module enamel {
     texture shell {
       density = 2; background = carbon; background_alpha = 255;
       palette {
-        carbon = ramp(#223447, metal); pearl = ramp(#e6ebe4, warm);
-        plasma = ramp(#4cd7d0, metal); flare = ramp(#d97343, warm);
+        carbon = ramp(#223447, ramps.metal); pearl = ramp(#e6ebe4, ramps.warm);
+        plasma = ramp(#4cd7d0, ramps.metal); flare = ramp(#d97343, ramps.warm);
       }
       chart rail0 : rail {}
       chart casing0 : casing {}

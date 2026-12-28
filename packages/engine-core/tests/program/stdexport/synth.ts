@@ -26,16 +26,16 @@ export interface SynthEntry {
 
 type Modules = ReadonlyMap<string, StdModule>;
 
-const TONE =
-  'palette { k = #171b24; w = #f0ebe2; i = #6a4139; a = #805031; ink = ramp(#182030, cool); void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); }';
+const tone = (imports: Imports) =>
+  `palette { k = #171b24; w = #f0ebe2; i = #6a4139; a = #805031; ink = ramp(#182030, ${imports.ref({ spec: 'std/core/palette/ramps', name: 'cool' })}); void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); }`;
 const FRAME =
   'frame { at = (0u, 0u, 0u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }';
 const HOST_RIG =
   'resource HostRig : rig_contract { joint root { parent = none; role = root; channels = rotation; } }\n' +
   '  skeleton HostSkeleton : HostRig { bind root { parent_origin = (0u, 0u, 0u); } }';
-const HOST_SURFACE =
+const hostSurface = (imports: Imports) =>
   'resource HostSurface : surface_contract { chart b { layout = box; coverage = opaque; } material = opaque; }\n' +
-  `  surface host_skin: HostSurface { material = opaque; texture atlas { density = 2; atlas = (256px, 256px); background = void; background_alpha = 255; ${TONE} chart b { layout = box; fill = tone; } } }`;
+  `  surface host_skin: HostSurface { material = opaque; texture atlas { density = 2; atlas = (256px, 256px); background = void; background_alpha = 255; ${tone(imports)} chart b { layout = box; fill = tone; } } }`;
 
 class Imports {
   private readonly aliases = new Map<string, string>();
@@ -77,7 +77,7 @@ const surfaceInstance = (imports: Imports, id: string, surface: StdExport) => {
       return `chart ${chart} { layout = ${kind}; ${mask}fill = tone; }`;
     })
     .join(' ');
-  return `  surface ${id}: ${imports.ref(surface)} { material = ${material}; texture atlas { density = 2; atlas = (256px, 256px); background = void; background_alpha = 255; ${TONE} ${fills} } }`;
+  return `  surface ${id}: ${imports.ref(surface)} { material = ${material}; texture atlas { density = 2; atlas = (256px, 256px); background = void; background_alpha = 255; ${tone(imports)} ${fills} } }`;
 };
 
 interface RigChoice {
@@ -192,7 +192,7 @@ const componentEntry = (modules: Modules, decls: readonly StdExport[], name: str
   const needsHost = sockets.length > 0 || !rigRef || surfaces.size === 0;
   const body = [
     rig.decls,
-    ...(needsHost ? [`  ${HOST_SURFACE}`] : []),
+    ...(needsHost ? [`  ${hostSurface(imports)}`] : []),
     ...surfaceDecls,
     ...(needsHost ? [hostComponent(rig, sockets)] : []),
     ...uses,
@@ -235,7 +235,12 @@ const motionEntry = (modules: Modules, decl: StdExport, name: string): string =>
   const imports = new Imports();
   const rig = rigChoice(modules, imports, decl.forRef, true);
   const ref = imports.ref({ spec: decl.spec, name: decl.name });
-  const body = [rig.decls, `  motions = [a=${ref}];`, `  ${HOST_SURFACE}`, hostComponent(rig, [])];
+  const body = [
+    rig.decls,
+    `  motions = [a=${ref}];`,
+    `  ${hostSurface(imports)}`,
+    hostComponent(rig, []),
+  ];
   return modelEntry(name, imports, body.join('\n'));
 };
 

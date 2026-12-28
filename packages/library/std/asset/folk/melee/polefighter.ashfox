@@ -1,5 +1,6 @@
 ashfox 1
 model polefighter {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -14,11 +15,11 @@ model polefighter {
     texture uniform {
       density = 2; background = boot; background_alpha = 255;
       palette {
-        coat = ramp(#9f392d, cool);
-        cloth = ramp(#34394c, cool);
-        hide = ramp(#663622, warm);
-        trim = ramp(#f1b44f, warm);
-        boot = ramp(#241e2a, cool);
+        coat = ramp(#9f392d, ramps.cool);
+        cloth = ramp(#34394c, ramps.cool);
+        hide = ramp(#663622, ramps.warm);
+        trim = ramp(#f1b44f, ramps.warm);
+        boot = ramp(#241e2a, ramps.cool);
       }
       chart pelvis : finish.shaded_cloth { fill = cloth; }
       chart belt : finish.shaded_leather { fill = hide; }
@@ -41,11 +42,11 @@ model polefighter {
     texture details {
       density = 2; background = boot; background_alpha = 255;
       palette {
-        coat = ramp(#9f392d, cool);
-        hide = ramp(#663622, warm);
-        trim = ramp(#f1b44f, warm);
-        boot = ramp(#241e2a, cool);
-        steel = ramp(#b9ced3, cool);
+        coat = ramp(#9f392d, ramps.cool);
+        hide = ramp(#663622, ramps.warm);
+        trim = ramp(#f1b44f, ramps.warm);
+        boot = ramp(#241e2a, ramps.cool);
+        steel = ramp(#b9ced3, ramps.cool);
       }
       chart cheek : finish.metal_finish { fill = steel; }
       chart crest : finish.shaded_cloth { fill = coat; }
@@ -114,7 +115,7 @@ model polefighter {
     texture atlas {
       density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#cf9068, warm); blush = ramp(#d77b5a, warm);
+        skin = ramp(#cf9068, ramps.warm); blush = ramp(#d77b5a, ramps.warm);
         x = #cf9068; y = #cf9068;
         b = #3c2436; t = #3c2436; h = #cf9068; d = #ba694b;
         a = #ffffff; u = #fff5de; e = #77362b;
@@ -134,7 +135,7 @@ model polefighter {
     texture atlas {
       density = 2; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#cf9068, warm); hair = ramp(#382336, warm); shade = ramp(#3c2436, warm);
+        skin = ramp(#cf9068, ramps.warm); hair = ramp(#382336, ramps.warm); shade = ramp(#3c2436, ramps.warm);
       }
       chart neck : portrait.relief { fill = skin; }
       chart head : finish.skin_finish { fill = skin; }

@@ -1,6 +1,7 @@
 ashfox 1
 // A broad-backed gull with a hooked bill and spotted primary feathers.
 model harbor_gull {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/winged" as rig;
   import "std/model/motion/flight" as moves;
   import "std/model/motion/winged" as soar;
@@ -11,14 +12,14 @@ model harbor_gull {
     texture atlas {
       density = 2; background = snow; background_alpha = 255;
       palette {
-        snow = ramp(#f7f2dd, warm);
-        mist = ramp(#97b2bf, cool);
-        slate = ramp(#536d88, cool);
-        ink = ramp(#1b2339, cool);
-        eye = ramp(#130f21, cool);
-        gold = ramp(#f5ab25, warm);
-        coral = ramp(#df4b29, warm);
-        glint = ramp(#fff6cd, warm);
+        snow = ramp(#f7f2dd, ramps.warm);
+        mist = ramp(#97b2bf, ramps.cool);
+        slate = ramp(#536d88, ramps.cool);
+        ink = ramp(#1b2339, ramps.cool);
+        eye = ramp(#130f21, ramps.cool);
+        gold = ramp(#f5ab25, ramps.warm);
+        coral = ramp(#df4b29, ramps.warm);
+        glint = ramp(#fff6cd, ramps.warm);
       }
       stamp eye_corner {
         size = (2px, 2px);

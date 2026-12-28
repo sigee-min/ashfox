@@ -4,6 +4,7 @@ import {
   T_BOOL,
   T_COLOR,
   T_STR,
+  T_TAG,
   def,
   enm,
   lst,
@@ -16,6 +17,26 @@ import {
 const kinds = ['module'] as const;
 const scalar = (min: number, max: number, unit: 'none' | 'texel' = 'none', integer = false) =>
   ({ kind: 'number', unit, min, max, integer }) as const;
+
+const rampProfile = modSchema(
+  'ramp_profile',
+  'OKLCH shadow and light response.',
+  'shadow_hue_target = 355; shadow_hue_pull = 0.28; light_hue_target = 78; light_hue_pull = 0.24; shadow_drop = 0.32; light_lift = 0.38; shadow_chroma_scale = 0.72; light_chroma_scale = 0.72; hue_threshold = 0.02; tint_gain = 0; tint_limit = 0;',
+  {
+    shadow_hue_target: req(scalar(0, 360), 'Shadow hue target in degrees.'),
+    shadow_hue_pull: req(scalar(0, 1), 'Shadow hue pull.'),
+    light_hue_target: req(scalar(0, 360), 'Light hue target in degrees.'),
+    light_hue_pull: req(scalar(0, 1), 'Light hue pull.'),
+    shadow_drop: req(scalar(0, 1), 'Shadow drop.'),
+    light_lift: req(scalar(0, 1), 'Light lift.'),
+    shadow_chroma_scale: req(scalar(0, 4), 'Shadow chroma scale.'),
+    light_chroma_scale: req(scalar(0, 4), 'Light chroma scale.'),
+    hue_threshold: req(scalar(0, 1), 'Hue threshold.'),
+    tint_gain: req(scalar(0, 4), 'Tint gain.'),
+    tint_limit: req(scalar(0, 1), 'Tint limit.'),
+  },
+  { kinds: ['module', 'sprite', 'model'], name: 'copper' },
+);
 
 const layer = modSchema(
   'texture_layer',
@@ -107,6 +128,7 @@ const texture = modSchema(
     ),
     size: def(scalar(1, MAX_SURFACE_TILE_PX, 'texel', true), 128, 'Texels per block edge.'),
     seed: req(scalar(0, 2147483647, 'none', true), 'Repeatable pattern seed (procedural).'),
+    profile: opt(T_TAG, 'Local or imported ramp profile for a single base colour.'),
     ramp: req(lst(T_COLOR, 16), 'Shadow to highlight colours (procedural).'),
     layers: req(lst(rec('texture_layer'), 16), 'Weighted height operations (procedural).'),
     roughness: req(rec('texture_roughness'), 'Roughness parameters (procedural).'),
@@ -149,6 +171,7 @@ const leafCluster = modSchema(
     density: def(scalar(0.3, 1), 0.72, 'Target interior foliage coverage.'),
     leaf_scale: def(scalar(0.4, 2), 1, 'Relative leaf blade size.'),
     ramp: texture.fields.ramp,
+    profile: texture.fields.profile,
     roughness: texture.fields.roughness,
     relief: texture.fields.relief,
     slope_strength: texture.fields.slope_strength,
@@ -159,6 +182,7 @@ const leafCluster = modSchema(
 );
 
 export const textureSchemas = {
+  ramp_profile: rampProfile,
   leaf_cluster: leafCluster,
   texture_layer: layer,
   texture_pbr_maps: pbrMaps,

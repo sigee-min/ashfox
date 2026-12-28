@@ -644,6 +644,7 @@ Species leaf cluster maps
 | `density` | `{"kind":"number","unit":"none","min":0.3,"max":1,"integer":false}` | true | `0.72` | Target interior foliage coverage. |
 | `leaf_scale` | `{"kind":"number","unit":"none","min":0.4,"max":2,"integer":false}` | true | `1` | Relative leaf blade size. |
 | `ramp` | `{"kind":"list","of":{"kind":"color"},"maxItems":16}` | false | — | Shadow to highlight colours (procedural). |
+| `profile` | `{"kind":"tag"}` | true | — | Local or imported ramp profile for a single base colour. |
 | `roughness` | `{"kind":"record","schema":"texture_roughness"}` | false | — | Roughness parameters (procedural). |
 | `relief` | `{"kind":"number","unit":"none","min":0,"max":0.05,"integer":false}` | true | `0` | Relief depth in metres. Omit for a flat tile. |
 | `slope_strength` | `{"kind":"number","unit":"none","min":0,"max":4,"integer":false}` | true | `1` | Multiplier for the tangent-space slope. |
@@ -819,6 +820,24 @@ Profile box
 | `role` | `{"kind":"enum","values":["trim","overhead","truss","grate","divider","door","rail","inset","recess"]}` | true | — | Collision and clearance role. |
 | `shade` | `{"kind":"bool"}` | true | `false` | Take contact shading. |
 | `flat` | `{"kind":"bool"}` | true | `false` | Draw only the top and bottom faces of a thin box. |
+
+### `ramp_profile`
+
+OKLCH shadow and light response.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `shadow_hue_target` | `{"kind":"number","unit":"none","min":0,"max":360,"integer":false}` | false | — | Shadow hue target in degrees. |
+| `shadow_hue_pull` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | false | — | Shadow hue pull. |
+| `light_hue_target` | `{"kind":"number","unit":"none","min":0,"max":360,"integer":false}` | false | — | Light hue target in degrees. |
+| `light_hue_pull` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | false | — | Light hue pull. |
+| `shadow_drop` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | false | — | Shadow drop. |
+| `light_lift` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | false | — | Light lift. |
+| `shadow_chroma_scale` | `{"kind":"number","unit":"none","min":0,"max":4,"integer":false}` | false | — | Shadow chroma scale. |
+| `light_chroma_scale` | `{"kind":"number","unit":"none","min":0,"max":4,"integer":false}` | false | — | Light chroma scale. |
+| `hue_threshold` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | false | — | Hue threshold. |
+| `tint_gain` | `{"kind":"number","unit":"none","min":0,"max":4,"integer":false}` | false | — | Tint gain. |
+| `tint_limit` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | false | — | Tint limit. |
 
 ### `resident`
 
@@ -1030,6 +1049,7 @@ Seamless maps
 | `source` | `{"kind":"enum","values":["procedural","pbr_maps"]}` | true | `"procedural"` | Texture source: procedural recipe or project-relative PNG PBR map set. |
 | `size` | `{"kind":"number","unit":"texel","min":1,"max":512,"integer":true}` | true | `128` | Texels per block edge. |
 | `seed` | `{"kind":"number","unit":"none","min":0,"max":2147483647,"integer":true}` | false | — | Repeatable pattern seed (procedural). |
+| `profile` | `{"kind":"tag"}` | true | — | Local or imported ramp profile for a single base colour. |
 | `ramp` | `{"kind":"list","of":{"kind":"color"},"maxItems":16}` | false | — | Shadow to highlight colours (procedural). |
 | `layers` | `{"kind":"list","of":{"kind":"record","schema":"texture_layer"},"maxItems":16}` | false | — | Weighted height operations (procedural). |
 | `roughness` | `{"kind":"record","schema":"texture_roughness"}` | false | — | Roughness parameters (procedural). |

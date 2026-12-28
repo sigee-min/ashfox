@@ -1,5 +1,6 @@
 ashfox 1
 model test_plinth {
+  import "std/core/palette/ramps" as ramps;
   resource Stand : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
   skeleton Fixed : Stand { bind root { parent_origin = (0u, 0u, 0u); } }
   resource Stone : surface_contract { chart slab { layout = box; coverage = opaque; } material = opaque; }
@@ -7,7 +8,7 @@ model test_plinth {
     material = opaque;
     texture tile {
       background = gray; background_alpha = 255;
-      palette { gray = ramp(#858892, cool); }
+      palette { gray = ramp(#858892, ramps.cool); }
       chart slab { layout = box; fill = gray; }
     }
   }

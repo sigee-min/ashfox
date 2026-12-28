@@ -139,6 +139,20 @@ const recordNameDep = (node: Record<string, unknown>, refs: FileRefSet): void =>
   recordQNameDep({ kind: 'qualified-name', segments, span: value.span }, refs);
 };
 
+const recordExprDep = (expr: ProgramExpr, refs: FileRefSet): void => {
+  if (expr.kind === 'call' && expr.name === 'ramp') {
+    const profile = expr.args[1];
+    if (profile?.kind === 'name')
+      recordQNameDep(
+        { kind: 'qualified-name', segments: profile.value.split('.'), span: profile.span },
+        refs,
+      );
+  } else if (expr.kind === 'name' || expr.kind === 'member') {
+    const dotted = dottedExprName(expr);
+    if (dotted !== null) recordDottedRef(dotted, refs);
+  }
+};
+
 const walkAst = (value: unknown, refs: FileRefSet, scope?: unknown): void => {
   if (value === null || typeof value !== 'object') return;
   if (Array.isArray(value)) {
@@ -149,10 +163,7 @@ const walkAst = (value: unknown, refs: FileRefSet, scope?: unknown): void => {
   const kind = node.kind;
   if (typeof kind === 'string' && EXPR_KINDS.has(kind)) {
     const expr = value as ProgramExpr;
-    if (expr.kind === 'name' || expr.kind === 'member') {
-      const dotted = dottedExprName(expr);
-      if (dotted !== null) recordDottedRef(dotted, refs);
-    }
+    recordExprDep(expr, refs);
     for (const child of exprChildren(expr)) walkAst(child, refs);
     return;
   }

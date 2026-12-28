@@ -1,6 +1,7 @@
 ashfox 1
 // A few meadow flowers on short stalks for one cell.
 model meadow_flowers {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/rigid" as rigid;
   import "std/model/grain" as grains;
   traits { tags = [flora, flower]; }
@@ -13,10 +14,10 @@ model meadow_flowers {
     texture petals {
       density = 2; background = leaf; background_alpha = 255;
       palette {
-        leaf = ramp(#5f7a46, warm);
-        amber = ramp(#ffba24, warm);
-        white = ramp(#ece9dc, warm);
-        red = ramp(#d84345, warm);
+        leaf = ramp(#5f7a46, ramps.warm);
+        amber = ramp(#ffba24, ramps.warm);
+        white = ramp(#ece9dc, ramps.warm);
+        red = ramp(#d84345, ramps.warm);
       }
       chart stalk_6x1x1 : stalk {}
       chart stalk_1x1x3 : stalk {}

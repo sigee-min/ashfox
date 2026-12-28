@@ -1,5 +1,6 @@
 ashfox 1
 model long_axe {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/prop/weapon" as arms;
   import "std/core/hook/combat" as combat;
   import "std/core/material/finish" as finish;
@@ -12,10 +13,10 @@ model long_axe {
       background = iron;
       background_alpha = 255;
       palette {
-        iron = ramp(#47515a, warm);
-        blade = ramp(#d3edfa, cool);
-        gold = ramp(#f6b84e, warm);
-        wood = ramp(#703c2e, warm);
+        iron = ramp(#47515a, ramps.warm);
+        blade = ramp(#d3edfa, ramps.cool);
+        gold = ramp(#f6b84e, ramps.warm);
+        wood = ramp(#703c2e, ramps.warm);
       }
       chart long_axe_shaft : finish.shaded_leather { fill = wood; }
       chart long_axe_collar : finish.shaded_leather { fill = gold; }

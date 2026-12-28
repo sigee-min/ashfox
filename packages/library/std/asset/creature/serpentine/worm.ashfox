@@ -1,5 +1,6 @@
 ashfox 1
 model worm {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/serpentine" as rig;
   import "std/model/motion/serpentine/actions" as moves;
   import "std/core/material/finish" as finish;
@@ -9,11 +10,11 @@ model worm {
     texture atlas {
       density = 2; background = ink; background_alpha = 255;
       palette {
-        ink = ramp(#361d33, warm);
-        deep = ramp(#934055, warm);
-        mid = ramp(#cd6e58, warm);
-        glow = ramp(#ed9c42, warm);
-        milk = ramp(#ffd898, warm);
+        ink = ramp(#361d33, ramps.warm);
+        deep = ramp(#934055, ramps.warm);
+        mid = ramp(#cd6e58, ramps.warm);
+        glow = ramp(#ed9c42, ramps.warm);
+        milk = ramp(#ffd898, ramps.warm);
       }
       chart deep_4x3x3 : finish.shaded_leather { fill = deep; }
       chart milk_2x1x1 : finish.shaded_leather { fill = milk; }

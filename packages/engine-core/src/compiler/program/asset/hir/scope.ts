@@ -36,7 +36,7 @@ import {
   type TypedSurface,
   type TypedSurfaceContract,
 } from '../ir';
-import { isFillToneProperty } from '../textureBinding';
+import { isFillToneProperty, type ResolvedDesignExpr } from '../textureBinding';
 import {
   dottedExprName,
   evaluateAssetExpression,
@@ -502,35 +502,31 @@ export const indexDesignDecl = (
   return { file, declaration: decl, fields: new Map(decl.fields.map((f) => [f.id, f])) };
 };
 
+const designTarget = (state: DesignEvalState, source: BuildState, segments: string[]) => {
+  const head = segments[0]!;
+  const local = source.designs.get(head);
+  if (local) return { owner: local, fieldIndex: 1 };
+  const target = importedState(state.states, source, head);
+  const fieldIndex = source.direct.has(head) ? 1 : 2;
+  const id = segments[fieldIndex - 1];
+  const design = id && target?.designs.get(id);
+  return { owner: design && design.declaration.exported ? design : undefined, fieldIndex, target };
+};
+
 const resolveDesignRefExpr = (
   state: DesignEvalState,
   ownerState: BuildState,
   expr: ProgramExpr,
-): ProgramExpr | null => {
+): ResolvedDesignExpr | null => {
   const raw = dottedExprName(expr);
-  if (raw === null || !raw.includes('.')) return null;
+  if (raw === null) return null;
   const segments = raw.split('.');
-  const head = segments[0]!;
-  let owner = ownerState.designs.get(head);
-  let fieldIndex = 1;
-  const local = owner !== undefined;
-  let target: BuildState | undefined;
-  if (!local) {
-    target = importedState(state.states, ownerState, head);
-    if (target && ownerState.direct.has(head)) owner = target.designs.get(head);
-    else {
-      fieldIndex = 2;
-      owner =
-        segments.length === 2 && target?.symbols.has(segments[1]!)
-          ? undefined
-          : target?.designs.get(segments[1]!);
-    }
-  }
+  const { owner, fieldIndex, target } = designTarget(state, ownerState, segments);
   const refError = (msg: string) => (
     state.issue(ownerState.path, expr.span, 'asset.design-reference', msg),
     null
   );
-  if (owner === undefined || (!local && !owner.declaration.exported)) {
+  if (owner === undefined) {
     const isSymbolOrAxis =
       segments.length === 2 &&
       (target?.symbols.has(segments[1]!) || (target === undefined && isAxis(segments[1])));
@@ -538,6 +534,9 @@ const resolveDesignRefExpr = (
       ? refError(`Cannot resolve exported design reference "${raw}".`)
       : null;
   }
+  if (segments.length === fieldIndex && owner.declaration.typedDesign)
+    return { kind: 'name', value: raw, span: expr.span, design: owner.declaration.typedDesign };
+  if (segments.length === 1) return null;
   const field = owner.fields.get(segments[fieldIndex]!);
   const suffix = segments.slice(fieldIndex + 1);
   if (field === undefined || suffix.length > 1 || (suffix.length === 1 && !isAxis(suffix[0])))

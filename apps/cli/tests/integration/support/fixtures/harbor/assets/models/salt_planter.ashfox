@@ -1,6 +1,7 @@
 ashfox 1
 // A salt aloe in a white enamel trough, one block across.
 model salt_planter {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/rigid" as rigid;
   import "std/model/grain" as grains;
   import "hull/enamel" as ink;
@@ -12,8 +13,8 @@ model salt_planter {
     texture shell {
       density = 2; background = carbon; background_alpha = 255;
       palette {
-        carbon = ramp(#223447, metal); pearl = ramp(#e6ebe4, warm);
-        jade = ramp(#6b9f93, cool); flare = ramp(#d97343, warm);
+        carbon = ramp(#223447, ramps.metal); pearl = ramp(#e6ebe4, ramps.warm);
+        jade = ramp(#6b9f93, ramps.cool); flare = ramp(#d97343, ramps.warm);
       }
       chart foot : ink.rail {}
       chart bowl : ink.casing {}

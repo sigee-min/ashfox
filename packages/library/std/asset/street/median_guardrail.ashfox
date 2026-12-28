@@ -1,5 +1,6 @@
 ashfox 1
 model median_guardrail {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/rigid" as rigid;
 
   traits { tags = [median_guardrail, street]; contact = metal; }
@@ -28,9 +29,9 @@ model median_guardrail {
     texture atlas {
       density = 2; background = seam; background_alpha = 255;
       palette {
-        seam = ramp(#233345, cool);
-        zinc = ramp(#c2d1db, cool);
-        sun = ramp(#fff19b, cool);
+        seam = ramp(#233345, ramps.cool);
+        zinc = ramp(#c2d1db, ramps.cool);
+        sun = ramp(#fff19b, ramps.cool);
         steel = (#526479, #889bad, #cfdce0);
         boot = (#132337, #294258, #446074);
         marker = (#9c410d, #fa8816, #ffd15a);

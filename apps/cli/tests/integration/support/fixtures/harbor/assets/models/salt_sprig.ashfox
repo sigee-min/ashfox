@@ -1,6 +1,7 @@
 ashfox 1
 // A few needles of salt on one cell of the flats.
 model salt_sprig {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/grain" as grains;
   traits { tags = [flora, coastal_station]; }
   resource SprigRig : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
@@ -10,7 +11,7 @@ model salt_sprig {
     material opaque { edge_wear = 0; }
     texture shards {
       density = 2; background = salt; background_alpha = 255;
-      palette { salt = ramp(#e8d8cc, warm); }
+      palette { salt = ramp(#e8d8cc, ramps.warm); }
       chart crystal_2x5x2 : crystal {}
       chart crystal_2x3x2 : crystal {}
     }
