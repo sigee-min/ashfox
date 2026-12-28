@@ -13,6 +13,9 @@ import type {
   StructureBakedBatch,
   StructureProduct,
 } from '../../../../compiler/structure/contract';
+import { buildPackedStructureAtlases } from '../../../../compiler/structure/mesh/atlasSheet';
+import { isGlazedPane } from '../../../../compiler/structure/tiles';
+import { surfaceOf } from '../../../../compiler/surface/surfaceLookup';
 import { appendRepeatBounds } from '../../../../compiler/structure/mesh/atlasTiles';
 import { structureFaceSampler } from '../../../../compiler/structure/mesh/lighting';
 import { prepareStructureLightBake } from '../../../../compiler/structure/mesh/lightBake';
@@ -496,6 +499,25 @@ const planFaces = (product: StructureProduct) => {
       for (const quad of outside)
         for (let i = quad * 12; i < quad * 12 + 12; i++) positions.push(batch.positions[i]!);
     }
+  }
+  // Room glazing suppresses covered pane quads. Their cells still reference the
+  // glowing surface when an adjacent cell changes.
+  const missing = new Set<string>();
+  for (const { descriptor } of product.grid.states) {
+    if (!isGlazedPane(descriptor)) continue;
+    const tile = descriptor.paneGlow;
+    const surface = surfaceOf(product, tile).id;
+    if (!tiles.tiles.some((t) => t.glows && t.surface === surface)) missing.add(tile);
+  }
+  if (missing.size) {
+    const { textures } = buildPackedStructureAtlases(
+      [...missing].map((tileId) => ({ layer: 'emissive', tileId })),
+      product,
+      product.blockSettings,
+      'pane',
+    );
+    for (const texture of Object.values(textures))
+      texture.surfaceTiles!.forEach((_, i) => tiles.tileOf(texture, i, { glows: true }));
   }
   return {
     tiles: tiles.tiles,

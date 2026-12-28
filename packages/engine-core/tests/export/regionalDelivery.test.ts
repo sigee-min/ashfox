@@ -25,6 +25,7 @@ import * as compiler from '../../src/exports/regional';
 import { openWorkspace } from '../../src/compiler/directory/packWorkspace';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { regionalSource } from '../support/regionalworld';
+import { worldGenerationFiles } from '../../../asset-build/src/node/regionalBuild';
 import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
 import {
@@ -1406,6 +1407,20 @@ const run = async (root: string): Promise<void> => {
     path === file ? crate.product.model : post,
   );
   const cache = regionalCache(createDiskCache(root, 'memory', { noCache: true }));
+  const archive = regionalSource({
+    'a/kit.ashfox': BANDED.replace('export prop post = "./post.ashfox";', ''),
+    'a/w.ashfox': WORLD.replace(/populate lamps[^}]+}/, '').replace('count = 4', 'count = 1'),
+    'a/kiln.ashfox': readFileSync(
+      join(__dirname, '../../../../docs/showcase/assets/structures/cliff_archive.ashfox'),
+      'utf8',
+    ).replace('../module/quay/', './'),
+    'a/quay.ashfox': access.read('a/quay/quay.ashfox')!,
+  });
+  const published = await worldGenerationFiles(
+    compiler.openRegionalWorld(archive, worldContent()),
+    { jobs: 1 },
+  );
+  assert.ok(published.files.some(({ path }) => path === 'current.json'));
   const arm = access.read(virtualLibraryLogicalPath('std/asset/street/arm_post'))!;
   const directions = ['north', 'east', 'south', 'west'];
   const posts = [...directions, 'modern_streetlight', 'wall_lantern'];
