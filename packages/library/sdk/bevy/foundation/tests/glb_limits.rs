@@ -232,7 +232,7 @@ fn glb_reader_and_decode_budgets() {
             }
         }
     }
-    let inst = |n: usize| {
+    let source = |n: usize| {
         let mut b = (0..n).flat_map(|i| [i as f32, 0., 0.]).collect::<Vec<_>>();
         b.extend(std::iter::repeat_n([0., 0., 0., 1.], n).flatten());
         b.extend(std::iter::repeat_n([1.; 3], n).flatten());
@@ -241,9 +241,31 @@ fn glb_reader_and_decode_budgets() {
         let j = format!(
             r#"{{"asset":{{"version":"2.0"}},"nodes":[{{"mesh":0,"extensions":{{"EXT_mesh_gpu_instancing":{{"attributes":{{"TRANSLATION":0,"ROTATION":1,"SCALE":2}}}}}}}}],"meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}}}}]}}],"buffers":[{{"byteLength":{bl}}}],"bufferViews":[{{"buffer":0,"byteOffset":0,"byteLength":{bl}}}],"accessors":[{{"bufferView":0,"byteOffset":0,"componentType":5126,"count":{n},"type":"VEC3"}},{{"bufferView":0,"byteOffset":{o1},"componentType":5126,"count":{n},"type":"VEC4"}},{{"bufferView":0,"byteOffset":{o2},"componentType":5126,"count":{n},"type":"VEC3"}}],"extensionsUsed":["EXT_mesh_gpu_instancing"],"extensionsRequired":["EXT_mesh_gpu_instancing"]}}"#
         );
-        glb(&j, &b)
+        (j, b)
     };
     let mut jl = GlbDecodeLimits::default();
+    let (j, b) = source(256);
+    let mut d: serde_json::Value = serde_json::from_str(&j).unwrap();
+    let clip = serde_json::json!({"channels":[{"target":{"node":0,"path":"weights"},"sampler":0}],"samplers":[{"input":0,"output":0}]});
+    for clips in [256, 257] {
+        d["animations"] = vec![clip.clone(); clips].into();
+        let input = glb(&d.to_string(), &b);
+        let result = normalize_glb(&input, "weights", &jl);
+        if clips == 256 {
+            let out = result.unwrap();
+            assert!(out.peak_bytes > out.bytes.len());
+            let mut small = jl;
+            small.max_json_bytes = input.len() * 2;
+            let err = normalize_glb(&input, "weights", &small).unwrap_err();
+            assert!(err.to_string().contains("expanded JSON"));
+        } else {
+            assert!(result.unwrap_err().to_string().contains("channel count"));
+        }
+    }
+    let inst = |n| {
+        let (j, b) = source(n);
+        glb(&j, &b)
+    };
     let pk = [1, 64, 1024].map(|n| normalize_glb(&inst(n), "i", &jl).unwrap().peak_bytes);
     jl.max_json_bytes = 1024;
     let e = normalize_glb(&inst(64), "i", &jl).unwrap_err().to_string();
