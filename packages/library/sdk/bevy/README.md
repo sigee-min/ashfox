@@ -19,9 +19,10 @@ dependency graph with a renderer-free server profile and an optional native clie
 | Server (`MinimalPlugins` + `AssetPlugin`) | default / `--no-default-features` | No |
 | Native Client | `--features client` | Yes (`ashfox-bevy-foundation/client`, `ashfox-bevy-look/render`, glTF, PBR, Atmosphere, Metal/wgpu) |
 
-> **Client plugin ordering note:** call `register_ashfox_glb_source` before adding `AssetPlugin`
-> so original Ashfox CLI GLBs (`EXT_meshopt_compression`, `KHR_mesh_quantization`,
-> `KHR_texture_transform`) normalize asynchronously ahead of `bevy_gltf`, and add `AshfoxPlugins`
+> Load `current.json` and `manifest.json` through the ordinary asset source. The game asset loader
+> verifies original GLB bytes before decoding effects and checking switch bindings. For direct
+> GLB loads, call `register_ashfox_glb_source` with a separate source name before adding
+> `AssetPlugin` so CLI GLBs normalize asynchronously ahead of `bevy_gltf`. Add `AshfoxPlugins`
 > after `AssetPlugin` and before `CorePipelinePlugin` / `PbrPlugin` so `ashfox-bevy-look`'s
 > `init_asset::<Image>()` does not reset `TonemappingLuts` placeholders created by
 > `CorePipelinePlugin`.
