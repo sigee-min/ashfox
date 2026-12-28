@@ -165,12 +165,14 @@ function createManifestLoader(
     return manifestPromise;
   };
   const { loadImpacts, clearImpacts } = createImpactLoader(opts, getManifest, fetchFn, isDisposed);
+  const spriteHandlers = createSpriteHandlers(opts, getManifest, fetchFn, isDisposed);
   const invalidateManifest = () => {
     if (opts.manifestUrl && fetchFn) {
       manifestPromise = null;
       readSupplied = false;
     }
     clearImpacts();
+    spriteHandlers.unloadUi();
   };
   const findModel = async (id: string) => {
     const manifest = await getManifest();
@@ -180,7 +182,7 @@ function createManifestLoader(
     return { asset, base, url: resolveRelUrl(asset.model, base) };
   };
 
-  return { getManifest, findModel, loadImpacts, clearImpacts, invalidateManifest };
+  return { getManifest, findModel, loadImpacts, spriteHandlers, invalidateManifest };
 }
 function createImpactLoader(
   opts: AshfoxRuntimeOptions,
@@ -238,7 +240,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
       ? fetch
       : undefined);
   let disposed = false;
-  const { getManifest, findModel, loadImpacts, clearImpacts, invalidateManifest } =
+  const { getManifest, findModel, loadImpacts, spriteHandlers, invalidateManifest } =
     createManifestLoader(opts, fetchFn, () => disposed);
   const templates = createTemplateCache(gltfLoader);
   const releaseSkyBake = registerSkyBakeOwner(opts.renderer);
@@ -343,7 +345,6 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     return group;
   };
 
-  const { loadSprite, loadSpriteAtlas } = createSpriteHandlers(opts, getManifest, fetchFn);
   const loadWorld = createRuntimeWorldLoader(opts, {
     getManifest,
     fetchFn,
@@ -440,8 +441,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     loadWorld,
     feedback: services.feedback,
     spawnVfx: (id, anchor, spawn) => services.spawnVfx(id, anchor, null, spawn),
-    loadSprite,
-    loadSpriteAtlas,
+    ...spriteHandlers,
     ...services.feedback.impacts.register(loadImpacts),
     update(dt, cameraOrPos) {
       const camPos = cameraOrPos ? resolveWorldPos(cameraOrPos, CAM_SCRATCH) : undefined;
@@ -458,7 +458,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     enableHotReload,
     dispose() {
       disposed = true;
-      clearImpacts();
+      invalidateManifest();
       for (const h of [...hotReloadHandles]) h.close();
       hotReloadHandles.clear();
       for (const w of [...worlds]) w.dispose();

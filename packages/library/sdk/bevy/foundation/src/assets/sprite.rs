@@ -77,7 +77,7 @@ pub struct Rect {
     pub h: u32,
 }
 impl Rect {
-    fn fits(&self, w: u32, h: u32, p: u32) -> bool {
+    pub(super) fn fits(&self, w: u32, h: u32, p: u32) -> bool {
         self.w > 0
             && self.h > 0
             && self.x >= p
@@ -263,15 +263,7 @@ impl SpriteAtlas {
     /// Decode verified bytes once for an in-memory pack.
     #[cfg(feature = "client")]
     pub fn decode_image(&self) -> Result<Image> {
-        let mut image = Image::from_buffer(
-            &self.png,
-            ImageType::Extension("png"),
-            CompressedImageFormats::NONE,
-            true,
-            ImageSampler::nearest(),
-            RenderAssetUsages::default(),
-        )
-        .map_err(|e| invalid(e.to_string()))?;
+        let mut image = decode_png(&self.png)?;
         // Native sprites blend in linear light. Decode the light transmitted
         // through black, keeping the straight RGB and the shared PNG intact.
         if image.texture_descriptor.format.is_srgb()
@@ -434,9 +426,33 @@ impl SpriteAtlas {
         Ok(())
     }
 }
-fn verify_file(file: &GameFileRecord, bytes: &[u8]) -> Result<()> {
+#[cfg(feature = "client")]
+pub(super) fn decode_png(png: &[u8]) -> Result<Image> {
+    Image::from_buffer(
+        png,
+        ImageType::Extension("png"),
+        CompressedImageFormats::NONE,
+        true,
+        ImageSampler::nearest(),
+        RenderAssetUsages::default(),
+    )
+    .map_err(|e| invalid(e.to_string()))
+}
+
+pub(super) fn png_size(png: &[u8]) -> Result<(u32, u32)> {
+    if png.len() < 33 || !png.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR") {
+        return Err(invalid("sprite atlas PNG mismatch"));
+    }
+    let w = u32::from_be_bytes(png[16..20].try_into().unwrap());
+    let h = u32::from_be_bytes(png[20..24].try_into().unwrap());
+    if !(1..=2048).contains(&w) || !(1..=2048).contains(&h) {
+        return Err(invalid("sprite PNG bounds"));
+    }
+    Ok((w, h))
+}
+pub(super) fn verify_file(file: &GameFileRecord, bytes: &[u8]) -> Result<()> {
     if bytes.len() as u64 != file.byte_length || sha256_hex(bytes) != file.sha256 {
-        return Err(invalid("sprite atlas integrity mismatch"));
+        return Err(invalid("game file integrity mismatch"));
     }
     Ok(())
 }
@@ -466,11 +482,7 @@ impl AshfoxGameManifest {
         doc.validate_clips()?;
         doc.validate_bindings()?;
         verify_file(&record.image, &png)?;
-        if png.len() < 33
-            || !png.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
-            || png[16..20] != doc.width.to_be_bytes()
-            || png[20..24] != doc.height.to_be_bytes()
-        {
+        if png_size(&png)? != (doc.width, doc.height) {
             return Err(invalid("sprite atlas PNG mismatch"));
         }
         doc.png = png;
@@ -496,28 +508,7 @@ impl AssetLoader for SpriteAtlasLoader {
         reader.read_to_end(&mut bytes).await?;
         let path = context.path().clone_owned();
         let game = parse_game_manifest(&bytes, &path)?;
-        let record = game
-            .sprite_atlas
-            .as_ref()
-            .ok_or_else(|| invalid("missing sprite atlas"))?;
-        let mut read = async |file: &GameFileRecord| {
-            let at = resolve_manifest_relative(&path, &file.path)?;
-            context
-                .read_asset_bytes(at)
-                .await
-                .map_err(|e| invalid(e.to_string()))
-        };
-        let json = read(&record.manifest).await?;
-        let png = read(&record.image).await?;
-        let atlas = game.read_sprite_atlas(&json, png)?;
-        #[cfg(feature = "client")]
-        let atlas = {
-            let mut atlas = atlas;
-            atlas.texture = Some(context.add_labeled_asset("image", atlas.decode_image()?));
-            atlas.png = Vec::new();
-            atlas
-        };
-        Ok(atlas)
+        game.load_atlas(context).await
     }
     fn extensions(&self) -> &[&str] {
         &[]
@@ -529,3 +520,33 @@ impl AssetLoader for SpriteAtlasLoader {
 mod draw;
 #[cfg(feature = "client")]
 pub use draw::{SpriteDraw, SpriteView};
+
+pub(super) async fn read_file(
+    context: &mut LoadContext<'_>,
+    file: &GameFileRecord,
+) -> Result<Vec<u8>> {
+    let at = resolve_manifest_relative(context.path(), &file.path)?;
+    context
+        .read_asset_bytes(at)
+        .await
+        .map_err(|e| invalid(e.to_string()))
+}
+impl AshfoxGameManifest {
+    pub(super) async fn load_atlas(&self, context: &mut LoadContext<'_>) -> Result<SpriteAtlas> {
+        let record = self
+            .sprite_atlas
+            .as_ref()
+            .ok_or_else(|| invalid("missing sprite atlas"))?;
+        let json = read_file(context, &record.manifest).await?;
+        let png = read_file(context, &record.image).await?;
+        let atlas = self.read_sprite_atlas(&json, png)?;
+        #[cfg(feature = "client")]
+        let atlas = {
+            let mut atlas = atlas;
+            atlas.texture = Some(context.add_labeled_asset("image", atlas.decode_image()?));
+            atlas.png = Vec::new();
+            atlas
+        };
+        Ok(atlas)
+    }
+}

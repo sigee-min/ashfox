@@ -100,7 +100,11 @@ const config = {
         themes: [{ id: 'dark_gold' }],
         roles: { panel: { sprite: 'panel_base', font: 'body', color: 'border.4', frame: 'ready' } },
         fonts: {
+          korean: { source: 'std/sprite/ui/hangul' },
           body: {
+            fallbacks: ['korean'],
+            ranges: [[32, 126]],
+            samples: ['항구 장비'],
             source: 'std/sprite/ui/type',
             labels: Object.fromEntries(
               Object.entries(labels).map(([key, value]) => ['label_' + key, value]),

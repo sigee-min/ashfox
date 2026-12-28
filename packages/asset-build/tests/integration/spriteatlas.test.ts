@@ -1,4 +1,7 @@
 'use strict';
+import * as THREE from 'three';
+import { createAshfoxRuntime } from '../../../library/sdk/three/adapters/v185';
+import vectors from '../../../library/sdk/spec/bitmapVectors.json';
 import {
   spriteBindings,
   resolveSpriteLayout,
@@ -127,7 +130,7 @@ const main = async () => {
   const panelRole = { sprite: 'ui.panel', font: 'body', color: 'accent.2' };
   const body = {
     source: 'std/sprite/ui/hangul',
-    samples: ['가각간갈감강 🌙'],
+    samples: ['가각간갈감강 🌙장비To'],
     ranges: [[48, 48]],
     fallbacks: ['hud', 'latin'],
     pageSize: 32,
@@ -151,6 +154,45 @@ const main = async () => {
     JSON.parse(Buffer.from(file('manifest.json')).toString()),
     file,
   );
+  let released = 0;
+  let rejectPage = true;
+  const runtime = createAshfoxRuntime({
+    scene: new THREE.Scene(),
+    manifestUrl: 'renamed/manifest.json',
+    fetchFn: async (path) => {
+      const name = String(path).slice('renamed/'.length);
+      return new Response(
+        rejectPage && name.startsWith('shared/') ? 'broken' : Buffer.from(file(name)),
+      );
+    },
+    textureLoader: {
+      async loadAsync(url) {
+        const png = decodePackPng(new Uint8Array(await (await fetch(url)).arrayBuffer()))!;
+        const texture = new THREE.Texture();
+        texture.image = png;
+        texture.addEventListener('dispose', () => released++);
+        return texture;
+      },
+    },
+  });
+  await assert.rejects(runtime.loadUi(), /integrity/);
+  assert.equal(released, 1);
+  rejectPage = false;
+  const loaded = (await runtime.loadUi())!;
+  assert.equal(await runtime.loadUi(), loaded);
+  assert.equal(loaded.tokens.themes.winter!.spacing!.gap, 0);
+  for (const { text, size, origins } of vectors) {
+    const run = loaded.measure('body', text);
+    assert.deepEqual([run.width, run.height], size);
+    assert.deepEqual(
+      run.ink.map((g) => [g.x, g.y]),
+      origins,
+    );
+  }
+  assert.equal(loaded.measure('body', '🌙').ink.length, 1);
+  assert.throws(() => loaded.measure('body', '雪'), /MissingGlyph U\+96EA/);
+  runtime.dispose();
+  assert.equal(released, uiManifest.sharedTextures!.length + 2);
   const tokens = JSON.parse(Buffer.from(file(uiManifest.uiTokens!.path)).toString());
   assert.equal(tokens.themes.winter.spacing.gap, 0);
   assert.equal(tokens.themes.modern.roles.panel.states.normal, 'modern:ui.panel');
@@ -159,12 +201,12 @@ const main = async () => {
   assert.ok(pages.length > 1);
   assert.deepEqual(
     glyphs.map((g: { scalar: number }) => g.scalar),
-    Array.from(' 0가각간갈감강🌙', (c) => c.codePointAt(0)),
+    Array.from(' 0To가각간갈감강비장🌙', (c) => c.codePointAt(0)),
   );
   assert.deepEqual(glyphs[0], { scalar: 32, advance: 4 });
   assert.equal(glyphs[1].advance, 6);
   for (const scale of [1, 2]) assert.equal((baseline - glyphs[1].bearing.y) * scale, 3 * scale);
-  body.samples = ['🌙 강감갈간각가가'];
+  body.samples = ['🌙 강감갈간각가가장비To'];
   writeWorkspace(project, config);
   const again = await build();
   for (const path of [uiManifest.uiTokens!.path, ...pages])

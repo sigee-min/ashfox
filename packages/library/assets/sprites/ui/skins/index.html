@@ -17,127 +17,114 @@
   </style>
   <p></p>
   <script type="module">
+    import {
+      createAshfoxRuntime,
+      Scene,
+      WebGLRenderer,
+      OrthographicCamera,
+      Mesh,
+      MeshBasicMaterial,
+      PlaneGeometry,
+    } from './dist/sdk.js';
     const { bundleHash } = await fetch('dist/build/current.json').then((r) => r.json());
-    const root = `dist/skins/bundles/${bundleHash}/game-assets/`;
-    const json = (path) => fetch(root + path).then((r) => r.json());
-    const manifest = await json('manifest.json');
-    const tokens = await json(manifest.uiTokens.path);
+    const scene = new Scene(),
+      camera = new OrthographicCamera(0, 768, 0, -784, 0, 10);
+    camera.position.z = 1;
+    const renderer = new WebGLRenderer({ alpha: true });
+    renderer.setSize(768, 784);
+    document.body.append(renderer.domElement);
+    const runtime = createAshfoxRuntime({
+      scene,
+      manifestUrl: new URL(
+        `dist/skins/bundles/${bundleHash}/game-assets/manifest.json`,
+        location.href,
+      ).href,
+    });
+    const ui = await runtime.loadUi();
+    const { atlas, tokens } = ui;
     const lines = await fetch('dist/skins.json').then((r) => r.json());
-    const pages = new Map();
-    for (const font of Object.values(tokens.fonts)) {
-      for (const path of font.pages) {
-        const page = new Image();
-        page.src = root + path;
-        await page.decode();
-        pages.set(path, page);
-      }
-    }
-    const atlas = await json(tokens.atlas);
-    const image = new Image();
-    image.src = root + atlas.image;
-    await image.decode();
     const id = location.search.slice(1) || tokens.defaultTheme;
     const { roles, spacing } = tokens.themes[id];
     const states = ['normal', 'hover', 'pressed', 'focused', 'disabled'];
-    document.querySelector('p').textContent = [id, '1× / 2×', ...states].join('  ·  ');
-    for (const scale of [1, 2]) {
-      const canvas = document.createElement('canvas');
-      canvas.width = 240 * scale;
-      canvas.height = 376 * scale;
-      document.body.append(canvas);
-      const ctx = canvas.getContext('2d');
-      ctx.imageSmoothingEnabled = false;
-      ctx.scale(scale, scale);
-
+    document.querySelector('p').textContent = [id, '1× / 2× / 3×', ...states].join('  ·  ');
+    const screen = atlas.createScreen(16),
+      labels = [];
+    scene.add(screen.mesh);
+    let slot = 0;
+    const backgrounds = [];
+    for (const [scale, x0] of [
+      [1, 0],
+      [2, 256],
+    ]) {
       function draw(frame, x, y, w, h) {
-        const { packed: p, trim: t, nineSlice: s } = atlas.sprites[frame];
-        if (!s) {
-          ctx.drawImage(image, p.x, p.y, p.w, p.h, x + t.x, y + t.y, p.w, p.h);
-          return;
-        }
-        const xs = [0, s.left, p.w - s.right, p.w],
-          ys = [0, s.top, p.h - s.bottom, p.h];
-        const dx = [0, s.left, w - s.right, w],
-          dy = [0, s.top, h - s.bottom, h];
-        for (let i = 0; i < 3; i++)
-          for (let j = 0; j < 3; j++) {
-            ctx.drawImage(
-              image,
-              p.x + xs[i],
-              p.y + ys[j],
-              xs[i + 1] - xs[i],
-              ys[j + 1] - ys[j],
-              x + dx[i],
-              y + dy[j],
-              dx[i + 1] - dx[i],
-              dy[j + 1] - dy[j],
-            );
-          }
+        screen.put(slot++, frame, { x: x + x0 / scale, y, w, h, scale });
       }
-      const { panel, slot, gauge, button } = roles;
-      draw(panel.states.normal, 0, 0, 240, 376);
+      const { panel, slot: cell, gauge, button } = roles;
       const [top, right, , left] = panel.padding;
-      draw(slot.states.normal, left, top);
-      draw(gauge.states.normal, left + 44, top + 12);
-      const w = 240 - left - right;
+      const width = 240 - left - right;
+      draw(panel.states.normal, 0, 0, 240, 376);
+      draw(cell.states.normal, left, top, 36, 36);
+      draw(gauge.states.normal, left + 44, top + 12, 128, 12);
       const [t, r, b, l] = button.padding;
-      function text(font, line, x, y, center = false) {
-        let pen = 0,
-          prev;
-        const run = Array.from(line, (c) => {
-          const g = font.glyphs.find((g) => g.scalar === c.codePointAt(0));
-          pen += font.kerning.find((k) => k.left === prev && k.right === g.scalar)?.adjust ?? 0;
-          prev = g.scalar;
-          const dx = pen + (g.bearing?.x ?? 0);
-          pen += g.advance;
-          return { g, dx, dy: font.baseline - (g.bearing?.y ?? 0) };
-        }).filter(({ g }) => g.rect);
-        if (center) {
-          const left = Math.min(...run.map(({ dx }) => dx));
-          const right = Math.max(...run.map(({ dx, g }) => dx + g.rect.w));
-          const top = Math.min(...run.map(({ dy }) => dy));
-          const bottom = Math.max(...run.map(({ dy, g }) => dy + g.rect.h));
-          x -= Math.ceil((left + right) / 2);
-          y -= Math.ceil((top + bottom) / 2);
-        }
-        for (const { g, dx, dy } of run) {
-          const p = g.rect;
-          ctx.drawImage(
-            pages.get(font.pages[g.page]),
-            p.x,
-            p.y,
-            p.w,
-            p.h,
-            x + dx,
-            y + dy,
-            p.w,
-            p.h,
-          );
-        }
-      }
-      const font = tokens.fonts[button.font];
       states.forEach((state, row) => {
         const y = top + 40 + row * (32 + spacing.gap);
-        draw(button.states[state], left, y, w, 32);
-        text(
-          font,
-          '장비 EQUIP',
-          left + Math.floor((w + l - r) / 2),
-          y + Math.floor((32 + t - b) / 2),
-          true,
-        );
+        draw(button.states[state], left, y, width, 32);
+        const run = ui.measure(button.font, '장비 EQUIP');
+        labels.push({
+          run,
+          x: x0 + (left + Math.floor((width + l - r) / 2) - Math.ceil(run.width / 2)) * scale,
+          y: (y + Math.floor((32 + t - b) / 2) - Math.ceil(run.height / 2)) * scale,
+          scale,
+        });
       });
       let y = 230;
-      for (const [id, content] of lines) {
-        const face = tokens.fonts[id];
-        text(face, content, left, y);
+      for (const [id, text] of lines) {
+        const run = ui.measure(id, text);
+        labels.push({ run, x: x0 + left * scale, y: y * scale, scale });
         if (id === 'damage') {
-          ctx.fillStyle = '#e4ddcf';
-          ctx.fillRect(120, y - 2, w / 2, face.baseline + face.descent + 4);
-          text(face, content, 122, y);
+          const w = (width / 2) * scale,
+            h = (run.height + 4) * scale;
+          const bg = new Mesh(
+            new PlaneGeometry(w, h),
+            new MeshBasicMaterial({
+              color: 0xe4ddcf,
+              transparent: true,
+              depthTest: false,
+            }),
+          );
+          bg.position.set(x0 + 120 * scale + w / 2, -((y - 2) * scale + h / 2), 0);
+          bg.renderOrder = 0.5;
+          scene.add(bg);
+          backgrounds.push(bg);
+          labels.push({ run, x: x0 + 122 * scale, y: y * scale, scale });
         }
-        y += face.lineAdvance;
+        y += tokens.fonts[id].lineAdvance;
       }
     }
+    const run = ui.measure('body', '장비 To LY');
+    labels.push(
+      { run, x: 8, y: 400, scale: 3, tint: 0x83dffd },
+      {
+        run,
+        x: 8,
+        y: 452,
+        scale: 3,
+        tint: 0xffcf80,
+        clip: { x: 16, y: 452, w: 117, h: 39 },
+      },
+    );
+    const text = ui.draw(labels);
+    scene.add(text);
+    renderer.render(scene, camera);
+    addEventListener('pagehide', () => {
+      text.geometry.dispose();
+      for (const bg of backgrounds) {
+        bg.material.dispose();
+        bg.geometry.dispose();
+      }
+      screen.dispose();
+      runtime.dispose();
+      renderer.dispose();
+    });
   </script>
 </html>

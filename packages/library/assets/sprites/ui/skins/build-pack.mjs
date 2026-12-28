@@ -1,3 +1,4 @@
+import { buildSync } from 'esbuild';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
@@ -15,9 +16,23 @@ copyFileSync('pack.mjs', 'dist/.ashfoxworkspace.mjs');
 for (const [font, text] of lines) (ui.fonts[font].samples ??= []).push(text);
 writeFileSync('dist/ui.json', JSON.stringify(ui));
 const { result } = JSON.parse(
-  execFileSync(process.execPath, [cli, 'build', 'dist/.ashfoxworkspace.mjs', '--json'], {
-    encoding: 'utf8',
-  }),
+  execFileSync(
+    process.execPath,
+    [cli, 'build', 'dist/.ashfoxworkspace.mjs', '--sdk', 'three', '--json'],
+    {
+      encoding: 'utf8',
+    },
+  ),
 );
+buildSync({
+  stdin: {
+    contents: `export {createAshfoxRuntime} from '#ashfox-three'; export {Scene,WebGLRenderer,OrthographicCamera,Mesh,MeshBasicMaterial,PlaneGeometry} from 'three';`,
+    resolveDir: process.cwd(),
+  },
+  alias: { '#ashfox-three': resolve('dist/build/sdk/ashfox-three.ts') },
+  bundle: true,
+  format: 'esm',
+  outfile: resolve('dist/sdk.js'),
+});
 const pack = result.exports.find((entry) => entry.id === 'skins');
 process.stdout.write(pack.directory + '/game-assets\n');

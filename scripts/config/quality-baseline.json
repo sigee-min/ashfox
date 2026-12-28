@@ -357,7 +357,7 @@
       "cognitive": 33
     },
     "packages/library/sdk/three/core/runtime.ts::createAshfoxRuntime": {
-      "lines": 247,
+      "lines": 245,
       "cognitive": 65
     },
     "packages/library/sdk/three/core/temporalCamera/frameBindings.ts::createPhase2FrameController": {

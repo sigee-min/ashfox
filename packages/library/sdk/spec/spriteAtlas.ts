@@ -67,7 +67,7 @@ function checkSpriteRecord(value: unknown, table: WireTable, label: string) {
   const error = wireRecordError(value, table, label, true);
   if (error) throw new Error('Sprite atlas: ' + error);
 }
-function checkSpriteRect(
+export function checkSpriteRect(
   rect: SpriteRect,
   bounds: { width: number; height: number },
   label: string,

@@ -4,6 +4,8 @@
 pub mod impact;
 #[path = "sprite.rs"]
 pub mod sprite;
+#[path = "ui.rs"]
+pub mod ui;
 use super::{
     AshfoxManifestError, check_non_empty, check_positive_finite, invalid, resolve_manifest_relative,
 };
@@ -684,6 +686,10 @@ pub struct AshfoxGameManifest {
     pub assets: Vec<GameAssetEntry>,
     /// Optional lazy response table relative to this manifest.
     pub impacts: Option<GameFileRecord>,
+    /// Optional UI sidecar, relative to this manifest.
+    pub ui_tokens: Option<GameFileRecord>,
+    /// File records for shared textures, including baked font pages.
+    pub shared_textures: Vec<GameFileRecord>,
     /// Atlas files relative to this manifest.
     pub sprite_atlas: Option<GameSpriteAtlasWire>,
     /// Shared texture dependency paths resolved relative to the owning manifest.
@@ -1128,6 +1134,8 @@ pub fn parse_game_manifest(
         version: wire.version,
         assets: wire.assets,
         impacts: wire.impacts,
+        ui_tokens: wire.ui_tokens,
+        shared_textures: wire.shared_textures.unwrap_or_default(),
         sprite_atlas: wire.sprite_atlas,
         shared_texture_paths,
         resolved_dependencies,

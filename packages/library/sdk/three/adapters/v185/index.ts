@@ -76,3 +76,5 @@ export { CAMERA_LENS_LIMITS } from '../../../spec/camera';
 export * from '../../core/gameplay/interact/sweep';
 export type { LocalTravel } from '../../../language/motion';
 export type { GameSpace } from '../../../spec/gameNested';
+export type { AshfoxUi } from '../../core/bitmap';
+export { MissingGlyph } from '../../../spec/bitmap';

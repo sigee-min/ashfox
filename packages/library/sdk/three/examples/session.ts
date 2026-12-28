@@ -12,7 +12,8 @@ import * as THREE from 'three';
 import {
   createAshfoxRuntime,
   type AshfoxRegionalWorldHandle,
-  type AshfoxSpriteAtlas,
+  type AshfoxUi,
+  MissingGlyph,
 } from '../adapters/v185';
 type Point = [number, number, number];
 interface Harbor {
@@ -294,7 +295,7 @@ class HarborView {
       this.mode = choice;
       host.message =
         choice === 'Inspect'
-          ? host.slots[1]!.quantity + ' coins · ' + (host.built ? 'Crate ready' : 'No crate')
+          ? host.slots[1]!.quantity + ' coins - ' + (host.built ? 'Crate ready' : 'No crate')
           : choice;
     }
     if (phase !== 'press' || !focus.playing) return;
@@ -438,7 +439,11 @@ type Paint = ReturnType<TradingPost['step']>;
 class Overlay {
   readonly scene = new THREE.Scene();
   readonly screen;
-  readonly labels: HTMLSpanElement[] = [];
+  readonly camera = new THREE.OrthographicCamera(0, 1, 0, -1, 0, 10);
+  readonly labels: Parameters<AshfoxUi['draw']>[0][number][] = [];
+  readonly keys: string[] = [];
+  private dirty = false;
+  textMesh?: ReturnType<AshfoxUi['draw']>;
   readonly boxes: string[] = [];
   count = 0;
   words = 0;
@@ -446,11 +451,11 @@ class Overlay {
   left = 0;
   top = 0;
   constructor(
-    readonly parent: HTMLElement,
-    atlas: AshfoxSpriteAtlas,
+    readonly ui: AshfoxUi,
     readonly data: Harbor,
   ) {
-    this.screen = atlas.createScreen(32);
+    this.camera.position.z = 1;
+    this.screen = ui.atlas.createScreen(32);
     this.scene.add(this.screen.mesh);
   }
   sprite(role: string, x: number, y: number, w: number, h: number) {
@@ -463,35 +468,36 @@ class Overlay {
     this.boxes[slot] = key;
     this.screen.put(slot, this.data.art[role]!, { x, y, w, h, scale });
   }
-  span(text: string) {
-    const i = this.words++;
-    if (!this.labels[i]) {
-      const node = this.parent.appendChild(document.createElement('span'));
-      node.style.cssText =
-        'pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
-      this.labels[i] = node;
+  label(text: string, cx: number, y: number, width: number, gold = false) {
+    const i = this.words++,
+      scale = this.scale;
+    const key = [cx, y, width, gold, this.left, this.top, scale, text].join('/');
+    if (this.keys[i] === key) return;
+    this.keys[i] = key;
+    this.dirty = true;
+    let run;
+    try {
+      run = this.ui.measure('body', text);
+    } catch (error) {
+      if (!(error instanceof MissingGlyph)) throw error;
+      run = this.ui.measure('body', error.message);
     }
-    const node = this.labels[i]!;
-    if (node.hidden) node.hidden = false;
-    if (node.textContent !== text) node.textContent = text;
-    return node;
+    const top = (this.top + y) * scale;
+    this.labels[i] = {
+      run,
+      x: Math.floor((this.left + cx - run.width / 2) * scale),
+      y: top,
+      scale,
+      tint: gold ? 0xf4d58a : 0xf4f0e3,
+      clip: {
+        x: (this.left + cx - width / 2) * scale,
+        y: top,
+        w: width * scale,
+        h: 13 * scale,
+      },
+    };
   }
-  label(text: string | HTMLInputElement, cx: number, y: number, width: number, gold = false) {
-    const node = typeof text === 'string' ? this.span(text) : text;
-    const s = this.scale;
-    const key = [cx, y, width, gold, this.left, this.top, s].join('/');
-    if (node.dataset.layout === key) return;
-    node.dataset.layout = key;
-    const style = node.style;
-    style.position = 'absolute';
-    style.textAlign = 'center';
-    style.color = gold ? '#f4d58a' : '#f4f0e3';
-    style.font = '600 ' + s * 9 + 'px/' + s * 12 + 'px system-ui, sans-serif';
-    style.left = (this.left + cx - width / 2) * s + 'px';
-    style.top = (this.top + y) * s + 'px';
-    style.width = width * s + 'px';
-  }
-  ribbon(text: string | HTMLInputElement, cx: number, y: number, w: number, gold = false) {
+  ribbon(text: string, cx: number, y: number, w: number, gold = false) {
     this.sprite('ribbon', cx - w / 2, y, w, 24);
     this.label(text, cx, y + 6, w - 10, gold);
   }
@@ -521,7 +527,7 @@ class Overlay {
       this.label(String(c.quantity), x + 18, y + 21, 28, true);
     });
     const status = paint.ghost
-      ? 'Holding ' + paint.ghost.quantity + ' · Select destination'
+      ? 'Holding ' + paint.ghost.quantity + ' - Select destination'
       : host.pending.length
         ? 'Waiting for confirmation'
         : host.message;
@@ -593,8 +599,11 @@ class Overlay {
       this.label('Paused', 107, 84, 74, true);
       this.hints('pause');
     } else if (host.open) this.inventory(view, paint);
-    else if (!view.field.hidden) this.ribbon(view.field, 160, 148, 260);
-    else if (view.ring) this.radial(view);
+    else if (!view.field.hidden) {
+      const { value, selectionStart } = view.field;
+      const caret = selectionStart ?? value.length;
+      this.ribbon(value.slice(0, caret) + '|' + value.slice(caret), 160, 148, 260);
+    } else if (view.ring) this.radial(view);
     else if (focus.resumeRequired) this.ribbon('Click to aim', 160, 78, 140, true);
     else if (focus.playing) {
       this.sprite('aim', 152, 82, 16, 16);
@@ -614,8 +623,23 @@ class Overlay {
       this.boxes.pop();
       this.screen.remove(this.boxes.length);
     }
-    for (let i = this.words; i < this.labels.length; i++) this.labels[i]!.hidden = true;
+    this.flushText(v);
     this.screen.advance(1 / rate);
+  }
+  private flushText(v: GridFrame['viewport']) {
+    if (this.dirty || this.words !== this.labels.length) {
+      this.labels.length = this.keys.length = this.words;
+      this.dirty = false;
+      this.textMesh?.removeFromParent();
+      this.textMesh?.geometry.dispose();
+      this.textMesh = this.ui.draw(this.labels);
+      this.scene.add(this.textMesh);
+    }
+    if (this.camera.right !== v.width || this.camera.bottom !== -v.height) {
+      this.camera.right = v.width;
+      this.camera.bottom = -v.height;
+      this.camera.updateProjectionMatrix();
+    }
   }
 }
 
@@ -677,14 +701,14 @@ export async function playHarbor(parent: HTMLElement, root: URL, scenario: URL, 
   world.setTimeStage(stage);
   await world.spatial.load(0, -1);
   await world.spatial.load(0, 0);
-  const atlas = await runtime.loadSpriteAtlas();
+  const ui = await runtime.loadUi();
+  if (!ui) throw new Error('Quay UI required');
   const canvas = parent.appendChild(renderer.domElement);
   const field = parent.appendChild(document.createElement('input'));
-  field.style.cssText =
-    'appearance:none;margin:0;padding:0;background:transparent;border:0;outline:none;height:1lh';
+  field.style.cssText = 'position:absolute;left:50%;top:85%;opacity:0;pointer-events:none';
   field.placeholder = 'Enter a message';
   const view = new HarborView(data, field),
-    hud = new Overlay(parent, atlas, data);
+    hud = new Overlay(ui, data);
   const { focus, input } = view;
   const listeners = attach(view, canvas);
   const ghost = placementPose(
@@ -728,7 +752,7 @@ export async function playHarbor(parent: HTMLElement, root: URL, scenario: URL, 
     world.render(camera);
     hud.draw(view, paint, viewport);
     renderer.autoClear = false;
-    renderer.render(hud.scene, camera);
+    renderer.render(hud.scene, hud.camera);
     renderer.autoClear = true;
   });
   return () => {
@@ -739,11 +763,10 @@ export async function playHarbor(parent: HTMLElement, root: URL, scenario: URL, 
     view.feedback.dispose();
     hud.screen.dispose();
     scene.remove(ghost);
-    atlas.texture.dispose();
+    hud.textMesh?.geometry.dispose();
     runtime.dispose();
     renderer.dispose();
     canvas.remove();
     field.remove();
-    hud.labels.forEach((node) => node.remove());
   };
 }
