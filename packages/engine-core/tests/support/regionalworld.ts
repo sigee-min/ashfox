@@ -171,21 +171,25 @@ export const runHallScene = async (scene: string): Promise<void> => {
     import { createAshfoxRuntime, createWorldWeatherController } from './packages/library/sdk/three/adapters/v185';
     ${THREE_TEST_PRELUDE}
     ${REGIONAL_PAGE}
-    // The box of one hall of the shown tiles, in the space of the scene.
-    const hallBox = (root: THREE.Object3D, slot = 0) => {
-      const box = new THREE.Box3(), at = new THREE.Matrix4();
-      root.updateMatrixWorld(true);
-      root.getObjectByName('kit.hall')!.traverse((o) => {
-        const mesh = o as THREE.InstancedMesh;
-        if (!mesh.isInstancedMesh || !mesh.count) return;
-        mesh.geometry.computeBoundingBox();
-        mesh.getMatrixAt(slot, at);
-        box.union(mesh.geometry.boundingBox!.clone().applyMatrix4(at.premultiply(mesh.matrixWorld)));
-      });
-      return box;
-    };
     export async function run(p: any) {
       const { fetchFn, transcoder, files } = await regionalPage(p.fixture);
+      // Camera targets belong to placements, independent of which fragments are resident.
+      const index = [...files.keys()].find(k => k.endsWith('/index.jsonl'))!;
+      const json = (data: Uint8Array) => new TextDecoder().decode(data);
+      const [header, ...records] = json(files.get(index)!).trim().split(String.fromCharCode(10)).map(line=>JSON.parse(line));
+      const halls = records.flatMap(tile => {
+        const range = tile.sections?.placements;
+        if (!range) return [];
+        const pack = files.get(index.slice(0, index.lastIndexOf('/') + 1) + tile.pack.path)!;
+        return JSON.parse(json(pack.subarray(range.offset, range.offset + range.length)));
+      }).filter(p => header.archetypes[p.archetype].id === 'kit.hall');
+      const hallBox = (root: THREE.Object3D, slot = 0) => {
+        const {x,y,z,turn,archetype} = halls[slot], {min,max} = header.archetypes[archetype].bounds;
+        const pose = new THREE.Matrix4().makeRotationY(turn*Math.PI/2).setPosition(x,y/2,z);
+        pose.premultiply(new THREE.Matrix4().makeScale(header.blockMeters,header.blockMeters,header.blockMeters));
+        root.updateWorldMatrix(true,false);
+        return new THREE.Box3(new THREE.Vector3(...min),new THREE.Vector3(...max)).applyMatrix4(pose.premultiply(root.matrixWorld));
+      };
       const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
       renderer.setSize(64, 64, false);
       const gl = renderer.getContext();
