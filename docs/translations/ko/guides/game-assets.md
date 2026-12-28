@@ -118,8 +118,13 @@ model travel_flask {
   import "std/asset/furniture/decor_finishes" as finishes;
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use flask : vessel.Vessel {
-    height = 5u;
+  use flask : vessel.HandledJugBase {
+    frame = rigid.RigidRig;
+    skin = finishes.HandledJugFinish;
+  }
+  use shell : vessel.HandledVessel {
+    height = 5u; depth = 3u; shoulder = 3u;
+    hardware = vessel.GripFinish;
     frame = rigid.RigidRig;
     skin = finishes.HandledJugFinish;
   }

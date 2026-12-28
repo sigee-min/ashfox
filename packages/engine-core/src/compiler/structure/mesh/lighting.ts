@@ -769,7 +769,7 @@ export const collectBlockLights = (
   return lights;
 };
 
-export const collectStructureLights = (
+const collectStructureLights = (
   grid: StructureGrid,
   descs: readonly BlockDescriptor[],
   emissiveAliases: EmissiveAliases,

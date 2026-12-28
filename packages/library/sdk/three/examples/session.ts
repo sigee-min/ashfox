@@ -27,6 +27,7 @@ interface Harbor {
   turns: WorldPlacement['turns'];
   wheel: [string, number, number][];
   door: Point;
+  panels: Point[];
   cell: Point;
   title: string;
   bank: string[];
@@ -380,8 +381,16 @@ class HarborView {
     if (pending) {
       this.pending = undefined;
       this.sequence++;
-      if (result.results[0]?.status === 'accepted') this.accept(verb);
-      else host.message = 'Access denied';
+      if (result.results[0]?.status === 'accepted') {
+        if (verb === 'Open') {
+          const edits = data.panels.flatMap(([x, y, z]) => {
+            const hit = world.pickBlock([x + 0.5, y + 0.5, z + 1], [0, 0, -1]);
+            return hit && hit.cell[2] === z ? [{ ...hit, state: 1 }] : [];
+          });
+          if (edits.length) world.applyEdits(world.revision, edits);
+        }
+        this.accept(verb);
+      } else host.message = 'Access denied';
     }
     const shown = this.prompt.present(
       focus,

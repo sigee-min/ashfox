@@ -145,16 +145,14 @@ export const readRegionalWorld = (source: RegionalWorldSource) => {
     return { kind, prepared: prepareVfxEntry(entry, filesByPath, packages).prepared };
   };
   const placeable = () =>
-    dependencies.sources.filter(
-      (path) => {
-        if (readTopKind(path, read(path) ?? '', cache.topKinds) !== 'model') return false;
-        const unit = compile(path);
-        return (
-          unit.kind === 'model' &&
-          !!(unit.product.model.states || unit.product.hooks?.colliders?.profile === 'block')
-        );
-      },
-    );
+    dependencies.sources.filter((path) => {
+      if (readTopKind(path, read(path) ?? '', cache.topKinds) !== 'model') return false;
+      const unit = compile(path);
+      return (
+        unit.kind === 'model' &&
+        !!(unit.product.model.states || unit.product.hooks?.colliders?.profile === 'block')
+      );
+    });
   const laid = { layOut, records, refuse, cue, placeable };
   return { intent, input, dependencies, inputDigest, read, gridOf, compile, ...laid };
 };

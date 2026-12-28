@@ -65,6 +65,7 @@ struct Harbor {
     wheel: Vec<(String, i32, i32)>,
     turns: u8,
     door: [f64; 3],
+    panels: Vec<[i32; 3]>,
     cell: [i32; 3],
     title: String,
     bank: Vec<String>,
@@ -451,6 +452,7 @@ impl Session {
         world: &mut SpatialWorld,
         credit: &mut SpatialAllowance,
         logic: &mut Interactions,
+        commands: &mut Commands,
         forward: V,
     ) {
         let data = &self.host.data;
@@ -572,6 +574,29 @@ impl Session {
         if let Some(r) = result.results.first() {
             self.sequence += 1;
             if r.status == InteractionStatus::Accepted {
+                if verb == "Open" {
+                    let panels = data.panels.clone();
+                    commands.queue(move |world: &mut World| {
+                        let state = world.resource::<AshfoxRegionalState>();
+                        let Some(base) = state.revision().cloned() else {
+                            return;
+                        };
+                        let edits: Vec<_> = panels
+                            .into_iter()
+                            .filter_map(|cell| {
+                                let [x, y, z] = cell.map(f64::from);
+                                let mut hit = state
+                                    .pick_block([x + 0.5, y + 0.5, z + 1.], [0., 0., -1.])
+                                    .ok()??;
+                                hit.value.state = 1;
+                                (hit.cell == cell).then_some(hit)
+                            })
+                            .collect();
+                        if !edits.is_empty() {
+                            let _ = world.apply_edits(&base, &edits, &[]);
+                        }
+                    });
+                }
                 self.accept(verb, focus)
             } else {
                 self.host.message = "Access denied".into()
@@ -680,6 +705,7 @@ fn advance(
     mut world: ResMut<SpatialWorld>,
     mut credit: ResMut<SpatialAllowance>,
     mut logic: ResMut<Interactions>,
+    mut commands: Commands,
 ) {
     let g = &mut *game;
     let (window, cursor) = &mut *window;
@@ -735,6 +761,7 @@ fn advance(
         &mut world,
         &mut credit,
         &mut logic,
+        &mut commands,
         pose.forward().as_dvec3(),
     );
     window.ime_enabled = g.entry.active(&focus);

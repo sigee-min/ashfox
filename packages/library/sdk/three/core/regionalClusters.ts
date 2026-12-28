@@ -204,7 +204,7 @@ const clusterLayout = (source: THREE.BufferGeometry) => {
   return geometry;
 };
 
-export const caster = (material: THREE.Material | undefined) => {
+const caster = (material: THREE.Material | undefined) => {
   if (!material) return;
   const copy = material.clone();
   const hooks = threeAdapter().materialHooks;

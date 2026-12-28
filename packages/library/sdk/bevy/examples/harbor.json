@@ -2,9 +2,10 @@
   "eye": [14.5, 8.5, 1],
   "door": [14.5, 8, -6.23],
   "cell": [14, 6, -5],
-  "placement": "lot:714:w:714:fantasy_harbor/place:quay_homes:10:-13",
-  "leaf": "door/4/1/6",
-  "pivot": [14, 7, -6.25],
+  "panels": [
+    [14, 7, -7],
+    [14, 8, -7]
+  ],
   "delay": 3,
   "cost": 6,
   "title": "Quayside stores",
