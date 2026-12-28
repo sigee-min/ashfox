@@ -23,6 +23,7 @@ interface VoxelPageSink {
     bytes: number,
     at: VoxelPoint,
     empty: boolean,
+    ends: number,
   ): boolean;
   anchor(id: number, visible: boolean): void;
   current(): boolean;
@@ -255,6 +256,7 @@ class VoxelRuntime {
     y: number,
     z: number,
     empty: number,
+    ends: number,
   ) {
     this.refresh();
     const n = this.words.byteLength;
@@ -263,6 +265,7 @@ class VoxelRuntime {
       ranks > 63 ||
       rows > 2048 ||
       !voxelRange(n, words, count * 8, 4) ||
+      (words !== 0 && !voxelRange(n, ends, 13 * 4, 4)) ||
       !voxelRange(n, fractions, ranks * 4, 4) ||
       !voxelRange(n, faces, rows * 12, 4) ||
       !voxelRange(n, light, 4096, 1) ||
@@ -285,6 +288,7 @@ class VoxelRuntime {
         bytes,
         [x, y, z],
         !!empty,
+        ends,
       );
     } catch {
       return false;

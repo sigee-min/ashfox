@@ -51,6 +51,7 @@ where
 }
 /// Register the native draw materials during regional plugin setup.
 pub fn install(app: &mut App) {
+    app.add_systems(Last, select_faces);
     super::trim::install(app);
     app.world_mut()
         .resource_mut::<Assets<Shader>>()
@@ -119,12 +120,83 @@ fn mesh(quads: u32) -> Mesh {
     .with_inserted_indices(Indices::U32(indices))
 }
 
-use super::voxel::Draw;
+use super::voxel::{Draw, GLASS};
 use ashfox_voxel_core::{Error, Tile};
 use bevy::{
     camera::{primitives::Aabb, visibility::NoAutoAabb},
     math::DVec3,
 };
+
+// The shader rotates positions within the brick before applying its transform.
+#[derive(Component)]
+struct FacePlane {
+    normal: Vec3,
+    minimum: f32,
+}
+
+#[derive(Component)]
+struct CasterRange;
+
+impl FacePlane {
+    fn new(group: usize, yaw: u8) -> Self {
+        let mut normal = Vec3::AXES[group % 6 / 2];
+        if group.is_multiple_of(2) {
+            normal = -normal;
+        }
+        for _ in 0..yaw {
+            normal = Vec3::new(-normal.z, normal.y, normal.x);
+        }
+        Self {
+            normal,
+            minimum: if group.is_multiple_of(2) { -16. } else { 0. },
+        }
+    }
+}
+
+// The native visibility and occlusion policies see one mesh per material.
+// Expand camera ranges only after PostUpdate, leaving the light lists intact.
+fn select_faces(
+    mut views: Query<(
+        &GlobalTransform,
+        &Projection,
+        &mut bevy::camera::visibility::VisibleEntities,
+    )>,
+    spans: Query<(&GlobalTransform, &FacePlane)>,
+    casters: Query<(), With<CasterRange>>,
+) {
+    let class = std::any::TypeId::of::<FacePlane>();
+    for (camera, projection, mut visible) in &mut views {
+        let mesh = std::any::TypeId::of::<Mesh3d>();
+        let [Some(meshes), Some(faces)] = visible.entities.get_disjoint_mut([&mesh, &class]) else {
+            continue;
+        };
+        if faces.is_empty() {
+            continue;
+        }
+        meshes.retain(|&id| !casters.contains(id));
+        meshes.extend(faces.drain(..).filter(|&id| {
+            let Ok((transform, plane)) = spans.get(id) else {
+                return false;
+            };
+            let local = transform.affine().inverse();
+            let distance = match projection {
+                Projection::Perspective(_) => {
+                    plane
+                        .normal
+                        .dot(local.transform_point3(camera.translation()))
+                        - plane.minimum
+                }
+                Projection::Orthographic(_) => {
+                    plane.normal.dot(local.transform_vector3(*camera.back()))
+                }
+                _ => return true,
+            };
+            !distance.is_finite() || distance >= -32. * f32::EPSILON
+        }));
+        // Bevy diffs sorted visible entity lists during extraction.
+        meshes.sort_unstable();
+    }
+}
 
 /// One native indexed mesh per size class, irrespective of the placement,
 /// palette and generation. Only terrain and glass keep full brick bounds.
@@ -196,6 +268,18 @@ impl Buckets {
                 },
             ))
             .id();
+        if group < GLASS {
+            let mut classes = world
+                .get_mut::<bevy::camera::visibility::VisibilityClass>(id)
+                .unwrap();
+            classes.clear();
+            classes.push(std::any::TypeId::of::<FacePlane>());
+            world
+                .entity_mut(id)
+                .insert((FacePlane::new(group, yaw), bevy::light::NotShadowCaster));
+        } else if group > GLASS {
+            world.entity_mut(id).insert(CasterRange);
+        }
         Ok(id)
     }
     /// Switch the mesh size, tag and visibility after a successful commit.

@@ -4,7 +4,7 @@
 use super::trim::{DetailSet, VisibilityPage};
 use crate::regional::voxels::{Layout, Section};
 use ashfox_voxel_core::{
-    Bounds, Brick, Budget, CELLS, Error, Lighting, Pending, Quad, Revision, Tile, World,
+    Bounds, Budget, CELLS, Error, Geometry, Lighting, Pending, Quad, Revision, Tile, World,
     ground_vertices,
 };
 use bevy::{
@@ -21,7 +21,17 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
-const GROUPS: usize = 3;
+pub(super) const GLASS: usize = 12;
+const CASTERS: usize = GLASS + 1;
+const GROUPS: usize = CASTERS + 2;
+
+fn material(group: usize) -> usize {
+    if group >= CASTERS {
+        group - CASTERS
+    } else {
+        group / 6
+    }
+}
 const SHORE: usize = 17 * 17;
 const HEADER: usize = GROUPS * 4 + 1;
 const FACES: usize = HEADER + 64;
@@ -36,14 +46,14 @@ pub struct Draw {
     shore: u32,
     end: usize,
     address: u32,
-    /// Quad counts for opaque, cutout and glass passes, respectively.
+    /// Six spans per solid material, glass, then two coalesced caster ranges.
     pub counts: [u32; GROUPS],
     light: usize,
     shell: Option<[Aabb; 2]>,
 }
 impl Draw {
     pub(super) fn bounds(&self, group: usize) -> Option<Aabb> {
-        self.shell.as_ref()?.get(group).copied()
+        self.shell.as_ref()?.get(material(group)).copied()
     }
 
     pub(super) fn tag(&self, group: usize) -> MeshTag {
@@ -197,7 +207,7 @@ impl Arena {
             let mut prefix = 0;
             let mut count = 0;
             for &i in remaining {
-                let (brick, quads) = world.geometry(i).ok_or(Error::Unavailable)?;
+                let (brick, quads, _) = world.geometry(i).ok_or(Error::Unavailable)?;
                 let ground = matches!(
                     world.tile(i).ok_or(Error::Unavailable)?.lighting,
                     Lighting::Ground(_)
@@ -300,8 +310,7 @@ impl Arena {
     fn geometry(
         &mut self,
         tile: usize,
-        brick: &Brick,
-        quads: &[Quad],
+        (brick, quads, ends): Geometry<'_>,
         rows: &[u32],
         record: &Tile,
     ) -> Result<Draw, Error> {
@@ -328,44 +337,43 @@ impl Arena {
             self.write(old.bank, at + size, &[0; SHORE * 4]);
         }
         let light = at + first + 2 * quads.len();
-        let mut counts = [0u32; GROUPS];
-        // All terrain uses one material. Preserve core quad order for the corner samples.
-        let group = |quad: &Quad| {
-            if ground {
-                0
-            } else {
-                palette.faces()[(quad[1] >> 21) as usize].rule.min(2) as usize
-            }
-        };
         let shell = if ground {
-            counts[0] = quads.len() as u32;
             None
         } else {
             let mut bounds = [QuadBounds {
                 low: UVec3::MAX,
                 high: UVec3::ZERO,
             }; 2];
-            for q in quads {
-                let g = group(q);
-                counts[g] += 1;
-                if let Some(b) = bounds.get_mut(g) {
-                    b.include(*q);
+            for (group, range) in [0..ends[5], ends[5]..ends[11]].into_iter().enumerate() {
+                for q in &quads[range.start as usize..range.end as usize] {
+                    bounds[group].include(*q);
                 }
             }
             Some(bounds.map(|b| b.local(palette.fractions(), yaw)))
         };
-        let mut cursor = [0; GROUPS];
-        let mut start = first;
         let mut put =
             |i: usize, n: u32| self.scratch[4 * i..4 * i + 4].copy_from_slice(&n.to_le_bytes());
-        for g in 0..GROUPS {
-            cursor[g] = start;
-            put(4 * g, counts[g]);
-            put(4 * g + 1, (at + start) as u32);
+        let counts = std::array::from_fn(|g| {
+            // Shadow cascades use the entire contiguous material, never a camera subset.
+            let (first_span, last_span) = if g >= CASTERS {
+                let base = material(g) * 6;
+                (base, base + 5)
+            } else {
+                (g, g)
+            };
+            let start = if first_span == 0 {
+                0
+            } else {
+                ends[first_span - 1]
+            };
+            let count = ends[last_span] - start;
+            let samples = light as u32 + if ground { 4 * start } else { 0 };
+            put(4 * g, count);
+            put(4 * g + 1, (at + first) as u32 + 2 * start);
             put(4 * g + 2, (at + HEADER) as u32);
-            put(4 * g + 3, light as u32 | u32::from(yaw) << 30);
-            start += counts[g] as usize * 2;
-        }
+            put(4 * g + 3, samples | u32::from(yaw) << 30);
+            count
+        });
         put(HEADER - 1, old.shore);
         put(HEADER, 0);
         for (i, f) in palette.fractions().iter().enumerate() {
@@ -383,13 +391,10 @@ impl Arena {
             };
             put(FACES + i, surface | f.uv << 31 | (f.uv & 128) << 8);
         }
-        for q in quads {
-            let next = &mut cursor[group(q)];
-            put(*next, q[0]);
-            put(*next + 1, q[1]);
-            *next += 2;
+        for (i, &word) in quads.as_flattened().iter().enumerate() {
+            put(first + i, word);
         }
-        self.write(old.bank, at, &self.scratch[..4 * start]);
+        self.write(old.bank, at, &self.scratch[..4 * (light - at)]);
         Ok(Draw {
             bank: old.bank,
             shore: old.shore,
@@ -446,13 +451,9 @@ impl Arena {
         self.reset();
         for i in 0..world.tile_count() {
             let draw = match world.geometry(i) {
-                Some((brick, quads)) => self.geometry(
-                    i,
-                    brick,
-                    quads,
-                    materials,
-                    world.tile(i).ok_or(Error::Unavailable)?,
-                )?,
+                Some(page) => {
+                    self.geometry(i, page, materials, world.tile(i).ok_or(Error::Unavailable)?)?
+                }
                 None => self.active[i],
             };
             self.next.push((i, draw));
@@ -519,17 +520,17 @@ impl Arena {
             if !tile.draw {
                 continue;
             }
-            let (brick, quads) = if d.geometry {
+            let page = if d.geometry {
                 pending.geometry(slot)
             } else {
                 pending.current().geometry(i)
             }
             .ok_or(Error::Unavailable)?;
-            let draw = self.geometry(i, brick, quads, materials, tile)?;
+            let draw = self.geometry(i, page, materials, tile)?;
             self.light(
                 &draw,
                 tile.lighting,
-                quads,
+                page.1,
                 |out| pending.shade(slot, out),
                 |at, f| pending.corner(slot, at, f),
             )?;
@@ -583,7 +584,7 @@ pub(crate) struct Picture {
     surfaces: Vec<Surface>,
     owners: Vec<Option<TileKey>>,
     side: i32,
-    draws: Vec<[Option<Entity>; 3]>,
+    draws: Vec<[Option<Entity>; GROUPS]>,
     pub(super) retained: super::trim::Retained,
     bindings: super::trim::Bindings,
     pub(super) details: HashMap<u64, ([BankPage; 2], usize)>,
@@ -709,7 +710,7 @@ impl Picture {
             retained: HashMap::new(),
             bindings: super::trim::Bindings::new(ecs),
             details,
-            draws: vec![[None; 3]; world.tile_count()],
+            draws: vec![[None; GROUPS]; world.tile_count()],
         })
     }
 
@@ -737,12 +738,12 @@ impl Picture {
                 let b = &self.buckets;
                 *entity = Some(if tile.placement.id == 0 {
                     b.spawn(ecs, surface.terrain.clone(), tile, draw, group, meters)?
-                } else if group == 2 {
+                } else if group == GLASS {
                     b.spawn(ecs, surface.glass.clone(), tile, draw, group, meters)?
                 } else {
                     b.spawn(
                         ecs,
-                        if group == 0 {
+                        if material(group) == 0 {
                             surface.opaque.clone()
                         } else {
                             surface.cut.clone()
@@ -793,7 +794,7 @@ impl Picture {
             self.bindings.select(ecs, revision.generation, id, slot);
         }
         self.owners.resize(self.arena.active.len(), None);
-        self.draws.resize(self.arena.active.len(), [None; 3]);
+        self.draws.resize(self.arena.active.len(), [None; GROUPS]);
         for (i, tile) in records {
             if !tile.draw {
                 continue;

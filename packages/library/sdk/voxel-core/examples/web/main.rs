@@ -24,6 +24,7 @@ unsafe extern "C" {
         y: i32,
         z: i32,
         empty: bool,
+        ends: *const u32,
     ) -> bool;
     fn anchor(id: u32, visible: bool);
     fn ready() -> bool;
@@ -282,12 +283,12 @@ pub extern "C" fn tile(
 fn upload(
     tile: usize,
     [x, y, z]: [i32; 3],
-    geometry: Option<(&Brick, &[Quad])>,
+    geometry: Option<Geometry<'_>>,
     light: &[u8],
     shade: &[u8],
     faces: &mut Vec<[u32; 3]>,
 ) -> Result<(), Error> {
-    let (quads, ranks): (&[Quad], &[f32]) = if let Some((b, q)) = geometry {
+    let (quads, ranks): (&[Quad], &[f32]) = if let Some((b, q, _)) = geometry {
         let p = b.palette();
         faces.clear();
         faces.extend(p.faces().iter().map(|f| [f.material, f.uv, f.rule]));
@@ -320,7 +321,8 @@ fn upload(
             x,
             y,
             z,
-            geometry.is_some_and(|(b, _)| b.occupancy().iter().all(|&word| word == 0)),
+            geometry.is_some_and(|(b, _, _)| b.occupancy().iter().all(|&word| word == 0)),
+            geometry.map_or(std::ptr::null(), |(_, _, ends)| ends.as_ptr()),
         )
     } {
         Ok(())
@@ -413,7 +415,7 @@ pub extern "C" fn open(
         s.edits.reserve(edits);
         s.delta.reserve(edits);
         for i in 0..w.tile_count() {
-            let Some((brick, quads)) = w.geometry(i) else {
+            let Some(page @ (_, quads, _)) = w.geometry(i) else {
                 continue;
             };
             if quads.is_empty() {
@@ -436,7 +438,7 @@ pub extern "C" fn open(
             upload(
                 i,
                 tile.key,
-                Some((brick, quads)),
+                Some(page),
                 w.light_page(i).unwrap(),
                 shade,
                 &mut s.faces,

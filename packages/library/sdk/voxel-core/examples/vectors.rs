@@ -121,6 +121,20 @@ fn main() -> Result<(), Error> {
         generation: 1,
         revision: 0,
     };
+    let mut mixed = base.clone();
+    mixed.set(2, 2)?;
+    mixed.set(4, 3)?;
+    let rows = [
+        blocks[0],
+        Block::link("wall_cutout", &pal, 4, &[1], &[light], [0, 0])?,
+        Block::link("wall_pane", &pal, 3, &[1], &[light], [0, 0])?,
+    ];
+    let mut batch = tiles;
+    batch[0].base = Some(mixed.cells());
+    let scene = World::open(expected, &rows, &batch, budget)?;
+    let (_, quads, ends) = scene.geometry(0).unwrap();
+    assert_eq!(ends, &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 18]);
+    assert_eq!(quads.len(), 18);
     let mut terrain = tiles;
     let proxy = Block::resolved("wall", &pal, 1, 1, light, [0, 0], Surface::default())?
         .with_boxes(&[[-8., -8., -8., 24., 24., 24.]])?;
@@ -152,7 +166,7 @@ fn main() -> Result<(), Error> {
     for (state, phase) in [(1, 0), (5, 128)] {
         let rows = [Block::link("wall", &pal, state, &[1], &[light], [0, 0])?];
         let ground = World::open(expected, &rows, &terrain, budget)?;
-        let (brick, quads) = ground.geometry(0).unwrap();
+        let (brick, quads, _) = ground.geometry(0).unwrap();
         let side = quads.iter().find(|q| q[0] >> 30 == 2).unwrap();
         assert_eq!(brick.palette().faces()[(side[1] >> 21) as usize].uv, phase);
     }
@@ -270,7 +284,19 @@ fn main() -> Result<(), Error> {
         expected = w.stage(cmd, &[e], &[], run)?.commit(1, &[])?;
         assert!(w.stage(cmd, &[e], &[], run).is_err());
         assert_eq!(w.cell(cell)?, after);
-        let (brick, quads) = w.geometry(0).unwrap();
+        let (brick, quads, ends) = w.geometry(0).unwrap();
+        let mut start = 0;
+        for (span, &end) in ends.iter().enumerate() {
+            for &[lo, hi] in &quads[start..end as usize] {
+                let rule = brick.palette().faces()[(hi >> 21) as usize].rule;
+                assert_eq!(span / 6, rule.min(2) as usize);
+                if rule < 2 {
+                    assert_eq!(span % 6, ((lo >> 30) * 2 + ((hi >> 20) & 1)) as usize);
+                }
+            }
+            start = end as usize;
+        }
+        assert_eq!(start, quads.len());
         assert_eq!(brick.cells()[CELLS - 1], after);
         assert_eq!(brick.palette().fractions(), pal.fractions());
         compare(brick, false, quads);
