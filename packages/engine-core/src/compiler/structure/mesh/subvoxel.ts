@@ -131,23 +131,6 @@ export const writeOutwardBoxSpec = (
   out.to[u] = u1;
 };
 
-export const writeStripSpec = (
-  out: {
-    from: [number, number, number];
-    to: [number, number, number];
-    tileOverride?: string;
-    layer?: BlockRenderLayer;
-  },
-  dir: CardinalFacing,
-  depth: number,
-  u0: number,
-  u1: number,
-  y0: number,
-  y1: number,
-  tileId: string,
-  layer: BlockRenderLayer = 'opaque',
-): void => writeOutwardBoxSpec(out, dir, 0, depth, u0, u1, y0, y1, tileId, layer);
-
 const isTimberWallTile = ({ plank, plaster }: BlockDescriptor): boolean => plank || plaster;
 
 const addUpperLevels = <T>(levels: Set<number>, items: readonly T[], yOf: (item: T) => number) => {

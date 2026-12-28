@@ -4,7 +4,7 @@ import { GrowableFloat64, GrowableUint32 } from '../../../math/typedBuffer';
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { QuadOwner, UvRemapRect } from '../contract';
 
-export interface MeshBatchBuffers<Float = ArrayLike<number>, Index = Float> {
+interface MeshBatchBuffers<Float = ArrayLike<number>, Index = Float> {
   owners?: Record<number, QuadOwner>;
   readonly positions: Float;
   readonly normals: Float;

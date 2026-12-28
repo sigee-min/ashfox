@@ -14,9 +14,10 @@ import {
   createBatchDraft,
   finalizeBatchDraft,
   pushQuad,
+  writeSpecBoxBounds,
 } from './batch';
 import { computeFaceShade, type MutableFaceShadeInfo } from './lightBake';
-import { type LocalBoxSpec, setVec3, slabBoxSpec } from './shapes';
+import { type LocalBoxSpec, slabBoxSpec } from './shapes';
 import { packStructureBatches } from './atlasPack';
 import { isBoxBoundaryOccluded, type P3 } from './greedyMask';
 import type { CompiledModel } from '../../../model/compiled';
@@ -46,7 +47,12 @@ import { shapeBoxSpecs, shapeRecipeRequirements } from './subvoxel';
 import { FACE_BASIS, isInsideEnclosedRoom, isNearEnclosedRoom } from './lighting';
 import { CARDINALS, DIRS6, northForwardInstanceYaw } from '../spatial';
 import { describeBlockState, type BlockDescriptor, type BlockRenderLayer } from '../tiles';
-import { buildCoarseLeafCells, emitVoxelFoliageBatch, type CoarseLeafCells } from './foliageBatch';
+import {
+  buildCoarseLeafCells,
+  emitVoxelFoliageBatch,
+  forEachCoarseLeafCell,
+  isCoarseLeafOccupied,
+} from './foliageBatch';
 import type { SurfaceCatalog } from '../../surface/surfaceLookup';
 
 type Vec3Mut = [number, number, number];
@@ -83,8 +89,7 @@ interface LodCtx {
 }
 
 const DEFAULT_ALBEDO: P3 = [0.5, 0.5, 0.5];
-const ZERO_FROM: P3 = [0, 0, 0];
-const FULL_TO: P3 = [16, 16, 16];
+const FULL_BOX_SPEC = { from: [0, 0, 0] as P3, to: [16, 16, 16] as P3 };
 const S45 = Math.SQRT1_2;
 
 const shadeCell = (
@@ -371,13 +376,8 @@ const emitQuads = (
   dirs: readonly CubeFaceDirection[],
   spec?: LocalBoxSpec,
 ): number => {
-  const f = spec ? spec.from : ZERO_FROM;
-  const t = spec ? spec.to : FULL_TO;
   const sz = ctx.grid.size;
-  const hw = sz[0] / 2;
-  const hd = sz[2] / 2;
-  setVec3(ctx.from, x + f[0] / 16 - hw, y + f[1] / 16, z + f[2] / 16 - hd);
-  setVec3(ctx.to, x + t[0] / 16 - hw, y + t[1] / 16, z + t[2] / 16 - hd);
+  writeSpecBoxBounds(ctx.from, ctx.to, [x, y, z], spec ?? FULL_BOX_SPEC, sz[0] / 2, sz[2] / 2);
   const own = ctx.descs[readCell(ctx.grid.voxels, (y * sz[2] + z) * sz[0] + x)]!;
   let count = 0;
   for (const dir of dirs) {
@@ -511,48 +511,6 @@ const emitStair = (
 
 const COARSE_LOD_FOLIAGE_FACTOR = 2;
 
-const isCoarseOccupied = (coarse: CoarseLeafCells, cx: number, cy: number, cz: number): boolean =>
-  cx >= 0 &&
-  cx < coarse.cw &&
-  cy >= 0 &&
-  cy < coarse.ch &&
-  cz >= 0 &&
-  cz < coarse.cd &&
-  coarse.repIdx.has((cy * coarse.cd + cz) * coarse.cw + cx);
-
-const emitCoarseHorizonCell = (
-  ctx: LodCtx,
-  coarse: CoarseLeafCells,
-  cx: number,
-  cy: number,
-  cz: number,
-  rep: number,
-): void => {
-  const [w, h, d] = ctx.grid.size;
-  const f = coarse.factor;
-  const ry = Math.floor(rep / ctx.strides[1]);
-  const rem = rep - ry * ctx.strides[1];
-  const rz = Math.floor(rem / w);
-  const rx = rem - rz * w;
-  const tile = ctx.descs[readCell(ctx.grid.voxels, rep)]!.side;
-  setVec3(ctx.from, cx * f - w * 0.5, cy * f, cz * f - d * 0.5);
-  setVec3(
-    ctx.to,
-    Math.min(w, (cx + 1) * f) - w * 0.5,
-    Math.min(h, (cy + 1) * f),
-    Math.min(d, (cz + 1) * f) - d * 0.5,
-  );
-  const batch = batchFor(ctx, 'opaque', tile, false);
-  for (const dir of DIRS6) {
-    const n = FACE_BASIS[dir].normal;
-    if (isCoarseOccupied(coarse, cx + n[0], cy + n[1], cz + n[2])) continue;
-    const flip = shadeCell(ctx, rx, ry, rz, dir, tile, false, true);
-    pushLodQuad(ctx, batch, dir, flip);
-    ctx.raw += 1;
-    ctx.merged += 1;
-  }
-};
-
 const emitCoarseHorizonLeaves = (ctx: LodCtx): void => {
   const coarse = buildCoarseLeafCells(
     ctx.grid,
@@ -560,15 +518,25 @@ const emitCoarseHorizonLeaves = (ctx: LodCtx): void => {
     ctx.grid.size[1],
     COARSE_LOD_FOLIAGE_FACTOR,
   );
-  for (const [i, rep] of coarse.repIdx)
-    emitCoarseHorizonCell(
-      ctx,
-      coarse,
-      i % coarse.cw,
-      Math.floor(i / (coarse.cw * coarse.cd)),
-      Math.floor(i / coarse.cw) % coarse.cd,
-      rep,
-    );
+  forEachCoarseLeafCell(
+    ctx.grid,
+    coarse,
+    ctx.grid.size[1],
+    ctx.from,
+    ctx.to,
+    (cx, cy, cz, rx, ry, rz, rep) => {
+      const tile = ctx.descs[readCell(ctx.grid.voxels, rep)]!.side;
+      const batch = batchFor(ctx, 'opaque', tile, false);
+      for (const dir of DIRS6) {
+        const n = FACE_BASIS[dir].normal;
+        if (isCoarseLeafOccupied(coarse, cx + n[0], cy + n[1], cz + n[2])) continue;
+        const flip = shadeCell(ctx, rx, ry, rz, dir, tile, false, true);
+        pushLodQuad(ctx, batch, dir, flip);
+        ctx.raw += 1;
+        ctx.merged += 1;
+      }
+    },
+  );
 };
 
 const emitNonFull = (ctx: LodCtx, vis: BrickField, idx: number): void => {
