@@ -178,7 +178,9 @@ const readBack = async (root: string): Promise<void> => {
     departing.abort();
     await assert.rejects(neighbour);
     await staying;
-    assert.equal(spatial.query(ground).status, 'hit');
+    const support = spatial.query(ground);
+    assert.equal(support.status, 'hit');
+    assert.equal(support.hits[0]!.surface, 6);
     const homes = [];
     let chests = 0;
     for (const tile of source.index.tiles.values()) {
@@ -197,7 +199,14 @@ const readBack = async (root: string): Promise<void> => {
     const [home, peer] = homes;
     const placement = home!.id,
       generation = spatial.revision.generation;
-    const leaf = source.index.header.archetypes[home!.archetype]!.leaves![0]!.id;
+    const hall = source.index.header.archetypes[home!.archetype]!;
+    const file = hall.files.find((f) => f.role === 'spatial.json')!;
+    const [port] = readSpatial(await source.file(file)).ports;
+    assert.deepEqual(
+      [port!.id, port!.schema, port!.position, port!.normal],
+      ['entrance', 'std.entry', [0, 1, 3.5], 'south'],
+    );
+    const leaf = hall.leaves![0]!.id;
     const pose = { placement, generation, leaf, value: 45, expectedRevision: 0 };
     assert.equal(spatial.poseLeaf({ ...pose, generation: generation + 1 }), undefined);
     assert.equal(spatial.poseLeaf(pose), 1);
@@ -255,7 +264,6 @@ const readBack = async (root: string): Promise<void> => {
     flip = true;
     await assert.rejects(reader.ring([0, 0, 0]), /index.jsonl/);
     flip = false;
-    const hall = source.index.header.archetypes.find((a) => a.id === 'kit.hall')!;
     const shell = hall.files.find((f) => f.role === 'interior.glb')!;
     const inside = new Set([source.index.header.archetypes.indexOf(hall)]);
     const room = await reader.ring([0, 0, 0], { inside });
@@ -975,6 +983,25 @@ const run = async (root: string): Promise<void> => {
     assert.deepEqual(answerRegionalCase(movement.actor, step), step.expect, step.name);
   }
   const { revision, root: frame, body, cases: queries } = vectors.spatial;
+  const socket = { id: 'a', schema: 'b', position: [0, 0, 0] };
+  for (const [surface, normal, valid] of [
+    [0, 'north', true],
+    [0xffffffff, 'south', true],
+    ['oak', 'east', true],
+    [1, 'west', true],
+    [-1, 'north', false],
+    [0x100000000, 'south', false],
+    [1.5, 'west', false],
+    ['', 'east', false],
+    [0, undefined, false],
+    [0, '', false],
+    [0, 'up', false],
+  ] as const) {
+    const boxes = [['terrain', surface, 0, 0, 0, 16, 16, 16]];
+    const bytes = Buffer.from(JSON.stringify({ ...body, boxes, ports: [{ ...socket, normal }] }));
+    if (valid) assert.equal(readSpatial(bytes).boxes[0]![1], surface);
+    else assert.throws(() => readSpatial(bytes));
+  }
   const decoded = readSpatial(Buffer.from(JSON.stringify(body)));
   const entity: SpatialInstance = {
     id: 'e',
