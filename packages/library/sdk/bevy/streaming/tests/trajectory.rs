@@ -1,12 +1,47 @@
 //! Regional streaming contracts and native playback against a CLI export.
 
 use ashfox_bevy_streaming::regional::*;
-use bevy::asset::io::{AssetSourceBuilder, AssetSourceId, memory::*};
+use bevy::asset::io::{AssetReaderError as Error, PathStream, memory::*, *};
 use bevy::asset::{AssetApp, AssetPlugin, AssetServer};
 use bevy::ecs::{observer::On, resource::Resource, system::ResMut};
 use bevy::{MinimalPlugins, app::App, state::state::NextState};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use {AshfoxAssetTracker as Tr, AshfoxWorldPhase as Ph, FloatingOriginObserver as Fo};
 use {ashfox_bevy_foundation::*, std::path::Path};
+static STEP: AtomicUsize = AtomicUsize::new(0);
+static BLOCKED: AtomicUsize = AtomicUsize::new(0);
+static SHELL: AtomicUsize = AtomicUsize::new(0);
+static READS: AtomicUsize = AtomicUsize::new(0);
+struct Delay<R>(R);
+impl<R: AssetReader> AssetReader for Delay<R> {
+    async fn read<'a>(&'a self, p: &'a Path) -> Result<impl Reader + 'a, Error> {
+        if p.ends_with("retry") {
+            let first = READS.fetch_add(1, Relaxed) == 0;
+            let file = if first { "wrong" } else { "correct" };
+            return self.0.read(Path::new(file)).await;
+        }
+        let gates = ["tiles/1_0_-2.pack", "tiles/1_-2_0.pack", "tiles/4_1_0.pack"];
+        for (i, file) in gates.iter().enumerate() {
+            while p.ends_with(file) && STEP.load(Relaxed) <= i {
+                BLOCKED.store(1, Relaxed);
+                bevy::tasks::futures_lite::future::yield_now().await;
+            }
+        }
+        if p.ends_with("archetypes/28_interior/0/0/0.glb") && SHELL.fetch_add(1, Relaxed) != 1 {
+            return Err(Error::NotFound(p.into()));
+        }
+        self.0.read(p.strip_prefix("next").unwrap_or(p)).await
+    }
+    async fn read_meta<'a>(&'a self, p: &'a Path) -> Result<impl Reader + 'a, Error> {
+        self.0.read_meta(p).await
+    }
+    async fn read_directory<'a>(&'a self, p: &'a Path) -> Result<Box<PathStream>, Error> {
+        self.0.read_directory(p).await
+    }
+    async fn is_directory<'a>(&'a self, p: &'a Path) -> Result<bool, Error> {
+        self.0.is_directory(p).await
+    }
+}
 #[derive(Resource, Default)]
 struct Log(Vec<(i32, i32)>, bool);
 fn rs<T: Resource>(a: &App) -> &T {
@@ -474,12 +509,16 @@ fn regional_vectors_take_memory_in_one_order() {
     publish("first", &header, &lines);
     let mut a = App::new();
     let root = dir.clone();
-    let source = move || Box::new(MemoryAssetReader { root: root.clone() }) as _;
+    let source = move || Box::new(Delay(MemoryAssetReader { root: root.clone() })) as _;
     a.register_asset_source(AssetSourceId::Default, AssetSourceBuilder::new(source));
     a.add_plugins((MinimalPlugins, AssetPlugin::default(), AshfoxRegionalPlugin));
     a.init_resource::<Log>();
     a.add_observer(|_: On<AshfoxRegionalWorldReady>, mut log: ResMut<Log>| log.1 = true);
     a.add_observer(|e: On<AshfoxTileFailed>, mut l: ResMut<Log>| {
+        if (e.key.x, e.key.z) == (-1, 0) {
+            assert!(e.message.contains("retry placements is not the bytes"));
+            assert!(!l.0.contains(&(-1, 0)), "retried rejected bytes");
+        }
         l.0.push((e.key.x, e.key.z));
     });
     a.world_mut().resource_mut::<NextState<_>>().set(Ph::Active);
@@ -615,7 +654,6 @@ fn regional_vectors_take_memory_in_one_order() {
         }
     }
 
-    #[cfg(feature = "render")]
     {
         a.world_mut().remove_resource::<AshfoxRegionalWorld>();
         tick(&mut a, 1);
@@ -628,15 +666,26 @@ fn regional_vectors_take_memory_in_one_order() {
         lines.pop();
         tiles[0]["minTick"] = 20.into();
         tiles[0]["maxTick"] = 21.into();
-        lines[1] = tiles[0].to_string();
+        let live: serde_json::Value = serde_json::from_str(&lines[1]).unwrap();
+        let ground = tiles.iter().take_while(|t| t["level"] == 0);
+        for (line, mut tile) in lines[1..].iter_mut().zip(ground.cloned()) {
+            tile["pack"] = live["pack"].clone();
+            tile["sections"] = live["sections"].clone();
+            *line = tile.to_string();
+        }
         let leaves = [(-2, 0), (-1, 0), (-2, 1), (-1, 1), (0, 1), (1, 1)];
         for (x, z) in leaves {
             let mut leaf = tiles[1].clone();
             leaf["level"] = 1.into();
             leaf["x"] = x.into();
             leaf["z"] = z.into();
-            if x < 0 {
-                leaf["sections"]["placements"] = section.clone();
+            if (x, z) == (-1, 0) {
+                dir.insert_asset_text(Path::new("wrong"), "[}");
+                dir.insert_asset_text(Path::new("correct"), "[]");
+                let digest = format!("sha256:{}", sha256_hex(b"[]"));
+                leaf["pack"] = serde_json::json!({"path":"retry","bytes":2,"sha256":digest});
+                leaf["sections"]["placements"] =
+                    serde_json::json!({"offset":0,"length":2,"sha256":digest});
             }
             lines.push(leaf.to_string());
         }
@@ -651,25 +700,37 @@ fn regional_vectors_take_memory_in_one_order() {
         config.still = false;
         config.budget.requests = 1;
         config.reach = 1;
+        #[cfg(feature = "render")]
         let lens = bevy::camera::PerspectiveProjection {
             far: 18.,
             ..Default::default()
         };
         a.world_mut().entity_mut(eye).insert((
+            #[cfg(feature = "render")]
             bevy::camera::Projection::Perspective(lens),
             CellLocalOffset(bevy::math::DVec3::new(2.5, 0., 31.)),
         ));
+        a.insert_resource(Log::default());
         publish("rank", &header, &lines);
         a.world_mut().resource_mut::<Tr>().reload(&server, &key);
         until(&mut a, &|a| {
-            revision(a).as_deref() == Some("rank") && regional(a).shown_tiles().len() == 5
+            revision(a).as_deref() == Some("rank")
+                && regional(a).shown_tiles().len() == 5
+                && rs::<Log>(a).1
         });
         a.world_mut().resource_mut::<Log>().0.clear();
         a.world_mut().resource_mut::<AshfoxRegionalConfig>().reach = 6;
         until(&mut a, &|a| rs::<Log>(a).0.len() >= 3);
         // Looking down -Z from (5,0,62) blocks: visible west box (centre behind),
         // visible high ground, then the nearer box wholly behind the eye.
+        #[cfg(feature = "render")]
         assert_eq!(rs::<Log>(&a).0, [(-1, 0), (0, 0), (0, 1)]);
+        let child = TileKey::new(1, -1, 0);
+        assert!(regional(&a).shown_tiles().contains(&child.parent()));
+        assert_eq!(READS.load(Relaxed), 1);
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        until(&mut a, &|a| regional(a).shown_tiles().contains(&child));
+        assert_eq!(READS.load(Relaxed), 2);
     }
 }
 
@@ -706,38 +767,7 @@ fn render_world(a: &mut App) -> bevy::prelude::Entity {
 #[ignore = "requires a GPU and ASHFOX_REAL_EXPORT_DIR with the fantasy_harbor regional export"]
 fn harbor_cover() {
     use ashfox_bevy_foundation::regional::TileKey;
-    use bevy::asset::io::{AssetReader, PathStream, Reader};
-    use bevy::asset::io::{AssetReaderError as Error, file::FileAssetReader};
-    use bevy::{camera::RenderTarget, prelude::*};
-    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
-    static STEP: AtomicUsize = AtomicUsize::new(0);
-    static BLOCKED: AtomicUsize = AtomicUsize::new(0);
-    static SHELL: AtomicUsize = AtomicUsize::new(0);
-    struct Delay(FileAssetReader);
-    impl AssetReader for Delay {
-        async fn read<'a>(&'a self, p: &'a Path) -> Result<impl Reader + 'a, Error> {
-            let gates = ["tiles/1_0_-2.pack", "tiles/1_-2_0.pack", "tiles/4_1_0.pack"];
-            for (i, file) in gates.iter().enumerate() {
-                while p.ends_with(file) && STEP.load(Relaxed) <= i {
-                    BLOCKED.store(1, Relaxed);
-                    bevy::tasks::futures_lite::future::yield_now().await;
-                }
-            }
-            if p.ends_with("archetypes/28_interior/0/0/0.glb") && SHELL.fetch_add(1, Relaxed) != 1 {
-                return Err(Error::NotFound(p.into()));
-            }
-            self.0.read(p.strip_prefix("next").unwrap_or(p)).await
-        }
-        async fn read_meta<'a>(&'a self, p: &'a Path) -> Result<impl Reader + 'a, Error> {
-            self.0.read_meta(p).await
-        }
-        async fn read_directory<'a>(&'a self, p: &'a Path) -> Result<Box<PathStream>, Error> {
-            self.0.read_directory(p).await
-        }
-        async fn is_directory<'a>(&'a self, p: &'a Path) -> Result<bool, Error> {
-            self.0.is_directory(p).await
-        }
-    }
+    use bevy::{asset::io::file::FileAssetReader, camera::RenderTarget, prelude::*};
     let mut a = App::new();
     let dir = std::env::var("ASHFOX_REAL_EXPORT_DIR").unwrap();
     let source = move || Box::new(Delay(FileAssetReader::new(&dir))) as _;

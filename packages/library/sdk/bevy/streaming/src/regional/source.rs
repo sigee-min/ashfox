@@ -99,6 +99,8 @@ struct Cache {
     active: usize,
     in_flight: u64,
     entries: HashMap<Key, Entry>,
+    // A rejected prefix is unreachable by key, but another verified section can still pin it.
+    rejected: Vec<(std::sync::Weak<Vec<u8>>, u64)>,
     clock: u64,
     bytes: u64,
 }
@@ -159,7 +161,36 @@ impl Cache {
         Some(admitted)
     }
 
+    fn reject(&mut self, id: String, bytes: &Arc<Vec<u8>>) {
+        let key = (TypeId::of::<Vec<u8>>(), id);
+        let Some(entry) = self.entries.get(&key) else {
+            return;
+        };
+        let Some(Ok(value)) = entry.shared.result.get() else {
+            return;
+        };
+        // An older waiter can finish verifying after a replacement under this key.
+        if value
+            .downcast_ref::<Vec<u8>>()
+            .is_some_and(|v| std::ptr::eq(v, bytes.as_ref()))
+        {
+            self.rejected.push((Arc::downgrade(bytes), entry.bytes));
+            self.entries.remove(&key);
+        }
+    }
+
+    fn reclaim(&mut self) {
+        self.rejected.retain(|(prefix, bytes)| {
+            if prefix.strong_count() > 0 {
+                return true;
+            }
+            self.bytes -= bytes;
+            false
+        });
+    }
+
     fn reserve(&mut self, bytes: u64) -> Result<(), String> {
+        self.reclaim();
         let limit = self.budget.resident_bytes;
         while bytes > limit.saturating_sub(self.bytes) {
             let oldest = self
@@ -225,6 +256,7 @@ impl RegionalSource {
                 budget,
                 waiting: Default::default(),
                 entries: Default::default(),
+                rejected: Vec::new(),
                 active: 0,
                 in_flight: 0,
                 clock: 0,
@@ -310,6 +342,7 @@ impl RegionalSource {
 
     pub(super) fn collect(&self) {
         let mut cache = self.cache.lock().unwrap();
+        cache.reclaim();
         let abandoned: Vec<_> = cache
             .entries
             .iter()
@@ -423,8 +456,9 @@ impl RegionalSource {
         let end = prefix_bytes(tile, names);
         let server = self.server.clone();
         let at = path.clone();
+        let id = format!("{}:{end}", tile.pack.sha256);
         let bytes = self
-            .acquire(format!("{}:{end}", tile.pack.sha256), end, async move {
+            .acquire(id.clone(), end, async move {
                 Self::read(&server, &at, end, false).await
             })
             .await?;
@@ -435,9 +469,17 @@ impl RegionalSource {
             };
             let start = range.offset as usize;
             let span = start..start + range.length as usize;
-            let section = bytes.get(span.clone()).ok_or("section past its read")?;
-            verify_regional_bytes(section, &range.sha256, &format!("{path} {name}"))
-                .map_err(|e| e.to_string())?;
+            let verified = bytes
+                .get(span.clone())
+                .ok_or_else(|| "section past its read".to_owned())
+                .and_then(|section| {
+                    verify_regional_bytes(section, &range.sha256, &format!("{path} {name}"))
+                        .map_err(|e| e.to_string())
+                });
+            if let Err(why) = verified {
+                self.cache.lock().unwrap().reject(id, &bytes);
+                return Err(why);
+            }
             ranges.insert((*name).to_owned(), span);
         }
         Ok(RegionalSections { bytes, ranges })
