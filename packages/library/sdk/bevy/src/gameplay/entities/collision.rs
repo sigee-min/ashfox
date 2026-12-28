@@ -44,11 +44,8 @@ impl Collision<'_, '_> {
     fn sync(&mut self, world: &mut SpatialWorld) {
         let members = &mut self.members.0;
         let active = || {
-            self.roots.iter().filter(|(_, instance, body, spin, ..)| {
-                body.velocity.is_finite()
-                    && spin.is_none_or(|s| s.0.is_finite())
-                    && self.map.is_ready(&instance.key)
-                    && self.map.resident(instance)
+            self.roots.iter().filter(|(_, instance, ..)| {
+                self.map.is_ready(&instance.key) && self.map.resident(instance)
             })
         };
         if members.is_empty() && self.roots.is_empty() {
