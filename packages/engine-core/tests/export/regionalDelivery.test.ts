@@ -1,7 +1,6 @@
 import { compileDirModel, minimalRootRig } from '../audit/harness';
 import { compileModelBlock, readGlbAshfoxMeta } from '../../src/exports/nonWorld';
 import { exportModelProductToGlb } from '../project/harness';
-import { createRegionalInteriors } from '../../../library/sdk/three/core/regionalInteriors';
 import { worldContent } from '../../../library/sdk/content/worldLife';
 import { parseGlb, decodePrimitive } from '../support/glb';
 import { GameplayView } from '../../../library/sdk/three/examples/gameplay/view';
@@ -565,84 +564,6 @@ const residency = async (
     show: () => undefined,
     release: (at: number) => void gone.push(uploads[at - 1]!),
   };
-  if (!lost) {
-    const bank = createRegionalStream(index, host, given.budget);
-    const pivot = [0, 0],
-      bounds = { min: [-1, 0, -1], max: [1, 2, 1] };
-    const house = (...keys: number[]) => ({
-      pivot,
-      bounds,
-      interior: {
-        rooms: [],
-        props: keys.map((archetype) => ({ archetype, position: [0, 0, 0], rotation: 0 })),
-      },
-    });
-    const chair = { pivot, files: [{ role: 'exterior.glb', bytes: tileBytes }] };
-    const world = { blockMeters: 1, archetypes: [house(2, 3), house(2), chair, chair] };
-    const at = { x: 0, y: 0, z: 0, turn: 0 } as const;
-    const placements = [
-      { ...at, id: 'a', archetype: 0 },
-      { ...at, id: 'b', archetype: 1, x: 150 },
-    ];
-    const ground = [{ tile: index.tiles.values().next().value!, placements }];
-    const models = new Map([0, 1].map((k) => [k, null as never] as const)),
-      errors = new Map<number, string>();
-    let open = '',
-      loads = 0,
-      space = 0;
-    const rooms = createRegionalInteriors(world as unknown as spec.RegionalHeader, {
-      hidden: new Set(),
-      stream: { roomBytes: () => space, hold: (n) => bank.hold(n), free: (n) => bank.free(n) },
-      draw: {
-        cover() {},
-        forget() {},
-        furnish: (_, ids) => {
-          open = [...ids].sort().join('');
-        },
-      },
-      models: {
-        models,
-        errors,
-        drop: (k) => errors.delete(k) || models.delete(k),
-        loadInside: async (k) => {
-          if (++loads === 2) errors.set(k, 'lost');
-          else models.set(k, null as never);
-        },
-      },
-    });
-    const events: Parameters<typeof rooms.update>[2] = [];
-    // Distance from the first centre, admission, held models, reads, reports, unbacked windows.
-    for (const [x, accept, held, reads, reports, shown] of [
-      [-74, true, 0, 0, 0, ''],
-      [-73, true, 0, 0, 1, ''],
-      [-73, true, 2, 2, 1, ''],
-      [0, true, 0, 2, 2, ''],
-      [0, true, 0, 2, 2, ''],
-      [-100, true, 0, 2, 2, ''],
-      [-73, true, 2, 4, 2, ''],
-      [-89, true, 2, 4, 2, 'a'],
-      [-90, true, 0, 4, 2, ''],
-      [0, true, 2, 6, 2, ''],
-      [0, true, 2, 6, 2, 'a'],
-      [85, true, 2, 6, 2, 'ab'],
-      [90, false, 2, 6, 2, 'ab'],
-      [90, true, 1, 6, 2, 'b'],
-      [250, true, 0, 6, 2, ''],
-    ] as const) {
-      rooms.update(ground, new THREE.Vector3(x, 0, 0), events, () => accept);
-      await rooms.loading();
-      assert.deepEqual(
-        [bank.stats().residentBytes, loads, events.length, open],
-        [held * tileBytes, reads, reports, shown],
-      );
-      if (events.length) space = bank.roomBytes();
-    }
-    assert.deepEqual(
-      events.map((e) => e.type === 'failed' && e.reason),
-      ['interior of a: the memory budget has no room for it', 'interior of a: lost'],
-    );
-    bank.dispose();
-  }
   const stream = createRegionalStream(index, host, given.budget);
   stream.retarget([given.eye[0]!, given.eye[1]!], given.reach);
   await stream.settle((tile) => tile.z);

@@ -155,6 +155,7 @@ fn material(
             uv_scale: arrays.uv_scale,
             glow_from: arrays.glow_from,
             glow_gain: 1.,
+            emission_gain: f32::from_bits(surface.emission),
             flora: surface.flora.map(f32::from_bits).into(),
             surfaces: arrays.surfaces,
             ..default()
@@ -165,6 +166,13 @@ fn material(
         base: ExtendedMaterial { base, extension },
         extension: ClusterExtension { corners, rows },
     }
+}
+
+pub(super) type CellBatches = std::collections::BTreeMap<usize, Vec<[i32; 4]>>;
+
+pub(super) enum Submission<'a> {
+    Tile(&'a mut Raising),
+    Cells(Entity, &'a CellBatches, f64),
 }
 
 impl Clusters {
@@ -368,7 +376,7 @@ impl Clusters {
 
     pub fn prepare(
         &mut self,
-        tile: &mut Raising,
+        submission: Submission,
         commands: &mut Commands,
         origin: DVec3,
         assets: &mut ClusterAssets,
@@ -388,22 +396,59 @@ impl Clusters {
         let (cell, _) = normalize_cell_local(GridCell::default(), origin, size).ok()?;
         let cell_origin = cell.0.as_dvec3() * size;
         let mut groups = Groups::default();
-        tile.wanted.retain_mut(|(at, place, id, fixture)| {
-            let Some(shape) = self.shapes.get(at) else {
-                return true;
-            };
-            groups.add(*at, shape, *place, id.take(), *fixture);
-            false
-        });
-        tile.plants.retain(|(at, places)| {
-            let Some(shape) = self.shapes.get(at) else {
-                return true;
-            };
-            for place in places {
-                groups.add(*at, shape, *place, None, None);
+        let (root, mut waiting) = match submission {
+            Submission::Cells(root, batches, metres) => {
+                for (&at, batch) in batches {
+                    let shape = self.shapes.get(&at)?;
+                    for &[x, y, z, bits] in batch {
+                        let pos = DVec3::new(x as f64 + 0.5, y as f64 * 0.5, z as f64 + 0.5);
+                        let place = Transform::from_translation((pos * metres - origin).as_vec3())
+                            .with_rotation(super::spawn::quarter((4 - (bits & 3)) as u8 & 3));
+                        for row in &shape.rows {
+                            let place = row.driver.map_or(place, |part| {
+                                place.mul_transform(shape.poses[((bits >> 2) & 15) as usize][part])
+                            });
+                            groups
+                                .rows
+                                .entry((row.surface, row.shadow, None))
+                                .or_default()
+                                .push((
+                                    place,
+                                    row,
+                                    None,
+                                    if bits & 64 == 0 {
+                                        0
+                                    } else if bits & 60 == 0 {
+                                        2
+                                    } else {
+                                        1
+                                    },
+                                ));
+                        }
+                    }
+                }
+                (root, None)
             }
-            false
-        });
+            Submission::Tile(tile) => {
+                tile.wanted.retain_mut(|(at, place, id, fixture)| {
+                    let Some(shape) = self.shapes.get(at) else {
+                        return true;
+                    };
+                    groups.add(*at, shape, *place, id.take(), *fixture);
+                    false
+                });
+                tile.plants.retain(|(at, places)| {
+                    let Some(shape) = self.shapes.get(at) else {
+                        return true;
+                    };
+                    for place in places {
+                        groups.add(*at, shape, *place, None, None);
+                    }
+                    false
+                });
+                (tile.root, Some(&mut tile.assets))
+            }
+        };
         if groups.rows.is_empty() {
             return None;
         }
@@ -447,7 +492,9 @@ impl Clusters {
                     rows.clone(),
                 ))
             });
-            tile.assets.materials.push(handle.id().untyped());
+            if let Some(w) = waiting.as_mut() {
+                w.materials.push(handle.id().untyped());
+            }
             let material = handle.clone();
             // Preserve the depth-tie order of 32-row vegetation groups within a
             // surface. Read groups back to front, keeping authored rows in order.
@@ -474,8 +521,12 @@ impl Clusters {
                 let mut min = Vec3::splat(f32::INFINITY);
                 let mut max = Vec3::splat(f32::NEG_INFINITY);
                 let mut ranges = Vec::new();
-                for &(place, row, fixture) in ordered.by_ref().take(block.len()) {
-                    let axis = place.rotation * Vec3::X;
+                for &(place, row, fixture, state) in ordered.by_ref().take(block.len()) {
+                    // Stereographic projection keeps all three rotation axes in the
+                    // existing row, including half turns without cancellation.
+                    let q = place.rotation;
+                    let turn = q.xyz() * (q.w.signum() / (1. + q.w.abs()));
+                    let header = (span.offset() / 32 + 1) as u32;
                     let center = place.transform_point(row.bounds.center.into()) + delta;
                     let half = Mat3::from_quat(place.rotation).abs()
                         * Vec3::from(row.bounds.half_extents)
@@ -488,12 +539,8 @@ impl Clusters {
                     }
                     slots.push([
                         place.translation.extend(f32::from_bits(row.tag)).to_array(),
-                        [
-                            axis.x,
-                            axis.z,
-                            0.,
-                            f32::from_bits((span.offset() / 32 + 1) as u32),
-                        ],
+                        turn.extend(f32::from_bits(header | (state << 30)))
+                            .to_array(),
                     ]);
                 }
                 let bounds = Aabb::from_min_max(min, max);
@@ -575,12 +622,12 @@ impl Clusters {
             assets,
             (self.blocks.len() * BLOCK * 32) as u64,
         );
-        tile.assets.meshes.push(self.mesh.as_ref().unwrap().id());
-        tile.assets
-            .meshes
-            .push(self.shadow_mesh.as_ref().unwrap().id());
+        if let Some(w) = waiting {
+            w.meshes.push(self.mesh.as_ref().unwrap().id());
+            w.meshes.push(self.shadow_mesh.as_ref().unwrap().id());
+        }
         Some(TileRows {
-            root: tile.root,
+            root,
             shown: None,
             visible: false,
             draws,
@@ -701,7 +748,12 @@ pub(super) struct TileRows {
     draws: Vec<Draw>,
     moving: Vec<Placement>,
 }
-type Entries<'a> = Vec<(Transform, &'a super::cluster_shape::Row, Option<Entity>)>;
+type Entries<'a> = Vec<(
+    Transform,
+    &'a super::cluster_shape::Row,
+    Option<Entity>,
+    u32,
+)>;
 #[derive(Default)]
 struct Groups<'a> {
     moving: Vec<Placement>,
@@ -733,6 +785,7 @@ impl<'a> Groups<'a> {
                     },
                     row,
                     fixture,
+                    0,
                 ));
         }
     }

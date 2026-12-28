@@ -128,7 +128,10 @@ async fn read_model(
     source: RegionalSource,
     file: RegionalFileRef,
     maps: Vec<RegionalMaps>,
-    batch: Option<ashfox_bevy_foundation::regional::RegionalBatch>,
+    batch: Option<(
+        ashfox_bevy_foundation::regional::RegionalBatch,
+        Option<ashfox_bevy_foundation::assets::game::PackBlock>,
+    )>,
     actor: Option<Files>,
     (leaves, spatial, fragment): (
         Vec<ashfox_bevy_foundation::regional::RegionalLeaf>,
@@ -207,7 +210,10 @@ async fn read_model(
                 }
             }
             let shape = batch
-                .map(|b| cluster_shape::decode(&glb.0, &b).ok_or("invalid prop cluster ranges"))
+                .map(|(b, block)| {
+                    cluster_shape::decode(&glb.0, &b, block.as_ref())
+                        .ok_or("invalid prop cluster ranges")
+                })
                 .transpose()?;
             let timing = if bat.is_some() { None } else { glb.1 };
             Ok((glb.0.clone(), maps, timing, shape, bat, rest))
@@ -239,7 +245,14 @@ fn start(
     } else {
         return Model::Missing("missing model geometry".into());
     };
-    let batch = a.batch.clone().filter(|_| near.is_none());
+    let batch = a.batch.clone().filter(|_| near.is_none()).map(|b| {
+        let block = source
+            .blocks
+            .iter()
+            .find(|block| block.name == a.id)
+            .cloned();
+        (b, block)
+    });
     let id = fragment.map(|f| f.id.clone());
     let targets = a
         .targets
@@ -949,7 +962,7 @@ fn raise(
         }
         let resident = picture.resident.get_mut(&key).unwrap();
         resident.rows = picture.clusters.prepare(
-            tile,
+            super::clusters::Submission::Tile(tile),
             commands,
             resident.origin,
             assets,

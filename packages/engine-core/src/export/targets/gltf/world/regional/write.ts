@@ -494,7 +494,6 @@ async function* writeArchetypes(
     const layers = array.placed.slice(taken, (taken += tiles[at]!.length));
     const design = scene.designs.get(id);
     const eligible =
-      at < own.length &&
       !structures.has(id) &&
       !moving.has(id) &&
       !design?.behaviour &&

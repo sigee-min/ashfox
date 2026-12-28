@@ -289,10 +289,20 @@ fn record_at(i: u32) -> vec4<f32> {
     return textureLoad(room_records, vec2<u32>(i % 256u, i / 256u), 0);
 }
 
-fn fixture_state(tag: u32, emitter: f32) -> f32 {
+fn fixture_state(tag: u32, uv: vec2<f32>) -> f32 {
+    @if(ASHFOX_INSTANCE_FACTORS) {
+        let code = u32(round(uv.y)) >> 16u;
+        return select(f32(code), -1.0, code == 2u);
+    } @else {
+    let emitter = uv.x;
     if tag < layers.room_end || tag == 0u || (tag >> 31u) != 0u || emitter <= 0.5 { return 0.0; }
     let slot = u32(round(emitter)) - 1u;
     return record_at(tag + slot/4u)[slot%4u];
+    }
+}
+
+fn surface_emission(state: f32, color: vec3<f32>, gain: f32) -> vec3<f32> {
+    return color * select(0.0, gain, state >= 0.0);
 }
 "#;
 
@@ -309,9 +319,11 @@ import bevy_pbr::render::pbr_bindings::material;
 fn cut(in: VertexOutput) {
     if layers.emission_gain > 0.0 {
         @if(VERTEX_UVS_B) {
-            if fixture_state(get_tag(in.instance_index), in.uv_b.x) < 0.0 { discard; }
+            if fixture_state(get_tag(in.instance_index), in.uv_b) < 0.0 { discard; }
         }
-        prepass_sample_color_and_alpha_discard(in);
+        @if(!ASHFOX_INSTANCE_FACTORS) {
+            prepass_sample_color_and_alpha_discard(in);
+        }
         return;
     }
     @if(MAY_DISCARD && VERTEX_UVS_A && VERTEX_COLORS) {
@@ -392,8 +404,13 @@ fn fragment(
     let room = room_at(in.world_position.xyz, in.world_normal);
     var basin = 0.0;
     let tag = get_tag(in.instance_index);
+    var state = 0.0;
+    @if(VERTEX_UVS_B) {
+        state = fixture_state(tag, in.uv_b);
+    }
     @if(ASHFOX_INSTANCE_FACTORS) {
-        let source = u32(round(in.uv_b.x)) + (u32(round(in.uv_b.y)) << 16u);
+        let high = u32(round(in.uv_b.y)) & 65535u;
+        let source = u32(round(in.uv_b.x)) + (high << 16u);
         let factors = instance_factors[source * 4u];
         pbr_input.material.emissive = vec4<f32>(factors.xyz, 1.0);
         pbr_input.material.perceptual_roughness = factors.w;
@@ -452,7 +469,8 @@ fn fragment(
             pbr_input.material.perceptual_roughness *= mr.g;
             pbr_input.material.metallic *= mr.b;
             let fixture = layer >= layers.glow_from;
-            let gain = select(0.0, layers.glow_gain, fixture && room == layers.room_end);
+            let stage = select(0.0, layers.glow_gain, fixture && room == layers.room_end);
+            let gain = select(stage, 1.0, state != 0.0 || layers.emission_gain > 0.0);
             let glow = pbr_input.material.emissive.rgb * base.rgb * gain;
             pbr_input.material.emissive = vec4<f32>(glow, 1.0);
             if traits.w != 0.0 && traits.z == 0.0 {
@@ -462,15 +480,15 @@ fn fragment(
             }
         }
     }
-    @if(VERTEX_UVS_B && !ASHFOX_INSTANCE_FACTORS) {
-        let state = fixture_state(tag, in.uv_b.x);
-        if state < 0.0 {
-            if layers.emission_gain > 0.0 { discard; }
-            pbr_input.material.emissive = vec4(0.0);
-        } else if state > 0.0 && layers.uv_scale > 0.0 {
+    @if(!ASHFOX_INSTANCE_FACTORS) {
+        if state > 0.0 && layers.uv_scale > 0.0 {
             pbr_input.material.emissive = vec4(pbr_input.material.base_color.rgb,1.0);
         }
     }
+    let only = layers.emission_gain > 0.0;
+    if only && state < 0.0 { discard; }
+    let gain = select(1.0, layers.emission_gain, only);
+    pbr_input.material.emissive = vec4(surface_emission(state, pbr_input.material.emissive.rgb, gain), 1.0);
     pbr_input.material.base_color = alpha_discard(
         pbr_input.material.flags,
         pbr_input.material.alpha_cutoff,
@@ -478,7 +496,7 @@ fn fragment(
     );
     if layers.emission_gain > 0.0 {
         var result: FragmentOutput;
-        let emitted = pbr_input.material.emissive.rgb * layers.emission_gain * view.exposure;
+        let emitted = pbr_input.material.emissive.rgb * view.exposure;
         result.color = main_pass_post_lighting_processing(pbr_input, vec4(emitted, pbr_input.material.base_color.a));
         return result;
     }

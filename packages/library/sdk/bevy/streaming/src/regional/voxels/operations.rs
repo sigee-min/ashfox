@@ -326,10 +326,6 @@ fn publish(
             }
             drop(resident);
             open.collision.publish(_ecs, &open.base);
-            #[cfg(feature = "render")]
-            if let Some(cells) = &open.voxels {
-                open.picture.interiors.sync_anchors(_ecs, cells);
-            }
             Ok(open.base.clone())
         })
         .ok_or(Error::Unavailable)??;

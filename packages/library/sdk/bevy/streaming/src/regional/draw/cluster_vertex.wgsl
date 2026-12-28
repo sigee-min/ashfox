@@ -23,7 +23,8 @@ fn vertex(@builtin(instance_index) instance: u32, @location(0) ordinal: vec3<f32
     let row = rows[(tag >> 7u) + offset / 128u];
     let source = bitcast<u32>(row.at.w);
     var out: VertexOutput;
-    let first = bitcast<u32>(row.turn.w);
+    let flags = bitcast<u32>(row.turn.w);
+    let first = flags & 0x3fffffffu;
     if first == 0u || rows[first - 1u].turn.z == 0.0 {
         out.position = vec4<f32>(0., 0., 0., 1.);
         return out;
@@ -33,8 +34,13 @@ fn vertex(@builtin(instance_index) instance: u32, @location(0) ordinal: vec3<f32
     let at = (source - back) * 4u;
     let v = Corner(bitcast<vec4<f32>>(corners[at]), bitcast<vec4<f32>>(corners[at + 1u]),
         bitcast<vec4<f32>>(corners[at + 2u]), bitcast<vec4<f32>>(corners[at + 3u]));
-    let axis = vec3<f32>(row.turn.x, 0., row.turn.y);
-    let rotation = mat3x3<f32>(axis,vec3<f32>(0.,1.,0.),vec3<f32>(-axis.z,0.,axis.x));
+    let p = row.turn.xyz;
+    let s = 2.0 / (1.0 + dot(p, p));
+    let q = vec4<f32>(p * s, s - 1.0);
+    let rotation = mat3x3<f32>(
+        vec3<f32>(1.,0.,0.) + 2. * (q.x * q.xyz + q.w * vec3<f32>(0.,q.z,-q.y) - vec3<f32>(dot(q.xyz,q.xyz),0.,0.)),
+        vec3<f32>(0.,1.,0.) + 2. * (q.y * q.xyz + q.w * vec3<f32>(-q.z,0.,q.x) - vec3<f32>(0.,dot(q.xyz,q.xyz),0.)),
+        vec3<f32>(0.,0.,1.) + 2. * (q.z * q.xyz + q.w * vec3<f32>(q.y,-q.x,0.) - vec3<f32>(0.,0.,dot(q.xyz,q.xyz))));
     let origin = vec4<f32>(rows[first - 1u].at.xyz, 0.0);
     var model = mesh_functions::get_world_from_local(instance);
     model[3] += origin;
@@ -48,7 +54,8 @@ fn vertex(@builtin(instance_index) instance: u32, @location(0) ordinal: vec3<f32
     }
     out.uv = vec2<f32>(v.position.w, v.normal.w);
     out.color = v.color;
-    out.uv_b = vec2<f32>(f32(source & 65535u), f32(source >> 16u));
+    let high = f32(source >> 16u);
+    out.uv_b = vec2<f32>(f32(source & 65535u), high + 65536. * f32(flags >> 30u));
     @if(PREPASS_PIPELINE && UNCLIPPED_DEPTH_ORTHO_EMULATION) {
         out.unclipped_depth = out.position.z;
         out.position.z = min(out.position.z, 1.0);

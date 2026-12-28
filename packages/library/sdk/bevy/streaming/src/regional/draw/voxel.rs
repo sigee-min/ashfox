@@ -664,7 +664,7 @@ pub(crate) struct Picture {
     pub(super) details: HashMap<u64, ([BankPage; 2], usize)>,
 }
 
-fn terrain_owner(tile: &Tile, side: i32) -> TileKey {
+pub(super) fn terrain_owner(tile: &Tile, side: i32) -> TileKey {
     TileKey::new(
         0,
         tile.key[0].div_euclid(side),

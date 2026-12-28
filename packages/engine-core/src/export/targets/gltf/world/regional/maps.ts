@@ -402,18 +402,20 @@ const batchRuns = (
 ): RegionalClusterRun[] | undefined => {
   const nodes = document.nodes ?? [];
   const channels = propChannels(document);
-  if (channels.some((c) => !['rotation', 'translation'].includes(c.target.path))) return;
+  const stationary = !!document.extras?.ashfox?.states;
+  if (!stationary && channels.some((c) => !['rotation', 'translation'].includes(c.target.path)))
+    return;
   if (document.samplers?.some((s) => s.wrapS !== 10497 || s.wrapT !== 10497)) return;
   if (
     document.materials?.some(
       (m) =>
         m.alphaMode === 'BLEND' ||
         m.extensions?.KHR_materials_unlit ||
-        m.extras?.ashfoxEmissionOnly,
+        (!stationary && m.extras?.ashfoxEmissionOnly),
     )
   )
     return;
-  const driver = driverOf(document);
+  const driver = driverOf(document, stationary ? new Set<number>() : undefined);
   const runs: RegionalClusterRun[] = [];
   for (const node of worldsOf(document).keys()) {
     const mesh = nodes[node]!.mesh;
