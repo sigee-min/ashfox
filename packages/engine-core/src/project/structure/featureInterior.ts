@@ -1,83 +1,32 @@
-import { blockSchema } from '@ashfox/internal-contracts';
 import { enumField } from '../program/syntax/domainFields';
 import type { AshfoxNamedBlock } from '../program/syntax/blockAst';
 
-import type { SourceSpan } from '../source/contract';
 import { DECK_ROOF_STYLES, OPTIONAL_ROOF_MATERIALS } from './contract';
 import type {
-  MirrorAxis,
   RoofChimneySpec,
   RoofDormerSpec,
-  RoofPitch,
   RoofStyle,
-  StairStyle,
   StructureOpBody,
   StructureDesignRef,
 } from './contract';
 import {
-  asBool,
-  asFacing,
-  asOptFacing,
-  asInt,
-  asIntVec2,
-  asScalar,
-  asStr,
-  asVec2,
-  asVec3,
-  designReference,
+  fields,
+  type Field,
+  bool,
+  facing,
+  int,
+  material,
+  nestedBlocks,
+  optional,
+  pair,
+  sameFields,
+  scalar,
+  text,
+  vec2,
+  vec3,
   failAst,
-  pickMaterials,
-  pickOptStrs,
-  readMaterial,
-  attributes,
-  splitBlockParts,
-  type AttrEntry,
 } from './grammar';
-const fields = {
-  stair: blockSchema(
-    'stair',
-    [],
-    [
-      'in_room',
-      'style',
-      'at',
-      'y_from',
-      'y_to',
-      'facing',
-      'width',
-      'stair',
-      'landing',
-      'rail',
-      'headroom',
-    ],
-  ),
-  dormer: blockSchema('dormer', [], ['wall', 'offset', 'size', 'window']),
-  chimney: blockSchema(
-    'chimney',
-    [],
-    ['room', 'corner', 'offset', 'width', 'rise', 'block', 'cap'],
-  ),
-  roof: blockSchema(
-    'roof',
-    [],
-    [
-      'on',
-      'style',
-      'axis',
-      'from',
-      'to',
-      'overhang',
-      'pitch',
-      'stair',
-      'ridge',
-      ...OPTIONAL_ROOF_MATERIALS,
-      'under_eave',
-      'battlement',
-    ],
-  ),
-};
-
-const STAIR_STYLES = new Set(['straight', 'l_turn', 'u_turn', 'spiral']);
+const STAIR_STYLES = ['straight', 'l_turn', 'u_turn', 'spiral'] as const;
 export const ROOF_STYLES = new Set<RoofStyle>([
   'gable',
   'hip',
@@ -86,89 +35,132 @@ export const ROOF_STYLES = new Set<RoofStyle>([
   ...DECK_ROOF_STYLES,
 ]);
 
+const staircase = fields({
+  in_room: text,
+  style: (f: Field) =>
+    enumField(text(f), STAIR_STYLES, f.file, f.owner, STAIR_STYLES.join('|'), failAst),
+  at: vec2,
+  y_from: scalar,
+  y_to: scalar,
+  facing,
+  width: int,
+  stair: text,
+  landing: text,
+  rail: text,
+  headroom: int,
+});
+const dormer = fields({ wall: facing, offset: int, size: pair, window: material });
+const chimney = fields({
+  room: text,
+  corner: (f: Field) => {
+    const value = text(f);
+    if (!['nw', 'ne', 'sw', 'se', 'center'].includes(value))
+      return failAst(f.file, f.owner, 'corner = nw|ne|sw|se|center', value);
+    return value as RoofChimneySpec['corner'];
+  },
+  offset: pair,
+  width: int,
+  rise: int,
+  block: material,
+  cap: bool,
+});
+const roof = fields({
+  on: text,
+  style: (f: Field) => {
+    const v = material(f);
+    return typeof v === 'string'
+      ? enumField(v, ROOF_STYLES, f.file, f.span, 'roof style', failAst)
+      : v;
+  },
+  axis: (f: Field) =>
+    enumField(String(f.value), ['x', 'z'] as const, f.file, f.owner, 'roof axis = x|z', failAst),
+  from: vec3,
+  to: vec3,
+  overhang: int,
+  pitch: (f: Field) =>
+    enumField(
+      String(f.value),
+      ['shallow', 'standard', 'steep'] as const,
+      f.file,
+      f.owner,
+      'pitch',
+      failAst,
+    ),
+  stair: material,
+  ridge: material,
+  ...sameFields(OPTIONAL_ROOF_MATERIALS, material),
+  under_eave: bool,
+  battlement: bool,
+});
 export const parseStaircaseOp = (stmt: AshfoxNamedBlock, file: string): StructureOpBody => {
-  const attrs = attributes(stmt.block, file, fields.stair);
-  const style = enumField(
-    asStr(file, stmt.span, attrs.style, 'style'),
-    STAIR_STYLES,
-    file,
-    stmt.span,
-    'straight|l_turn|u_turn|spiral',
-    failAst,
-  ) as StairStyle;
-  const width = attrs.width === undefined ? 1 : asInt(file, stmt.span, attrs.width, 'width');
-  const headroom =
-    attrs.headroom === undefined ? 3 : asInt(file, stmt.span, attrs.headroom, 'headroom');
-  if (width < 1 || width > 4 || headroom < 2) {
+  const { values: v, required, pick } = staircase(stmt, file);
+  const style = required('style'),
+    width = v.width ?? 1,
+    headroom = v.headroom ?? 3;
+  if (width < 1 || width > 4 || headroom < 2)
     failAst(file, stmt.span, 'width 1..4 and headroom >= 2', `${width}/${headroom}`);
-  }
   return {
     op: 'staircase',
     style,
-    at: asVec2(file, stmt.span, attrs.at, 'at'),
-    facing: asOptFacing(file, stmt.span, attrs.facing) ?? 'north',
+    at: required('at'),
+    facing: v.facing ?? 'north',
     width,
-    stair: asStr(file, stmt.span, attrs.stair, 'stair'),
+    stair: required('stair'),
     headroom,
-    ...pickOptStrs(file, stmt.span, attrs, [
-      ['in_room', 'inRoom'],
-      ['landing', 'landing'],
-      ['rail', 'rail'],
-    ]),
-    ...(attrs.y_from ? { yFrom: asScalar(file, stmt.span, attrs.y_from, 'y_from') } : {}),
-    ...(attrs.y_to ? { yTo: asScalar(file, stmt.span, attrs.y_to, 'y_to') } : {}),
+    ...optional('inRoom', v.in_room),
+    ...pick('landing', 'rail'),
+    ...optional('yFrom', v.y_from),
+    ...optional('yTo', v.y_to),
   };
 };
-
 const parseRoofDormer = (
   stmt: AshfoxNamedBlock,
   file: string,
 ): RoofDormerSpec<StructureDesignRef> => {
-  const attrs = attributes(stmt.block, file, fields.dormer);
-  const [width, height] = asIntVec2(file, stmt.span, attrs.size, 'size');
+  const { required, values } = dormer(stmt, file);
+  const [width, height] = required('size');
   if (width < 1 || height < 2) failAst(file, stmt.span, 'dormer width >= 1, height >= 2', 'bad');
   return {
-    wall: asFacing(file, stmt.span, attrs.wall),
-    offset: attrs.offset === undefined ? 0 : asInt(file, stmt.span, attrs.offset, 'offset'),
+    wall: required('wall'),
+    offset: values.offset ?? 0,
     width,
     height,
-    ...(attrs.window ? { windowBlock: readMaterial(file, stmt.span, attrs, 'window') } : {}),
+    ...optional('windowBlock', values.window),
   };
 };
-
 const parseRoofChimney = (
   stmt: AshfoxNamedBlock,
   file: string,
 ): RoofChimneySpec<StructureDesignRef> => {
-  const attrs = attributes(stmt.block, file, fields.chimney);
-  const corner = attrs.corner ? asStr(file, stmt.span, attrs.corner, 'corner') : 'nw';
-  if (!['nw', 'ne', 'sw', 'se', 'center'].includes(corner)) {
-    failAst(file, stmt.span, 'corner = nw|ne|sw|se|center', corner);
-  }
-  const width = attrs.width ? asInt(file, stmt.span, attrs.width, 'width') : 1;
-  const rise = attrs.rise ? asInt(file, stmt.span, attrs.rise, 'rise') : 3;
-  if (width < 1 || width > 4 || rise < 1) {
+  const { required, values: v, pick } = chimney(stmt, file);
+  const corner = v.corner ?? 'nw',
+    width = v.width ?? 1,
+    rise = v.rise ?? 3;
+  if (width < 1 || width > 4 || rise < 1)
     failAst(file, stmt.span, 'chimney width 1..4, rise >= 1', `${width}/${rise}`);
-  }
   return {
-    ...pickOptStrs(file, stmt.span, attrs, [['room', 'room']]),
-    corner: corner as RoofChimneySpec['corner'],
-    offset:
-      attrs.offset === undefined ? [0, 0] : asIntVec2(file, stmt.span, attrs.offset, 'offset'),
+    ...pick('room'),
+    corner,
+    offset: v.offset ?? [0, 0],
     width,
     rise,
-    block: readMaterial(file, stmt.span, attrs, 'block'),
-    cap: attrs.cap === undefined ? true : asBool(file, stmt.span, attrs.cap, 'cap'),
+    block: required('block'),
+    cap: v.cap ?? true,
   };
 };
-
-const readRoofBlocks = (
-  blocks: readonly AshfoxNamedBlock[],
+export const parseRoofOp = (
+  stmt: AshfoxNamedBlock,
   file: string,
-): {
-  readonly dormers: readonly RoofDormerSpec<StructureDesignRef>[];
-  readonly chimneys: readonly RoofChimneySpec<StructureDesignRef>[];
-} => {
+): StructureOpBody<StructureDesignRef> => {
+  const blocks: AshfoxNamedBlock[] = [];
+  const { values: v, required, pick } = roof(stmt, file, nestedBlocks(file, blocks));
+  const style = required('style'),
+    axis = v.axis ?? 'z',
+    pitch = v.pitch ?? 'standard';
+  if (!('on' in v) && (!('from' in v) || !('to' in v)))
+    failAst(file, stmt.span, 'roof on or from/to', 'missing');
+  const overhang = v.overhang ?? 0;
+  if (overhang < 0 || overhang > 3) failAst(file, stmt.span, 'overhang 0..3', String(overhang));
   const dormers: RoofDormerSpec<StructureDesignRef>[] = [];
   const chimneys: RoofChimneySpec<StructureDesignRef>[] = [];
   for (const sub of blocks) {
@@ -176,59 +168,11 @@ const readRoofBlocks = (
     else if (sub.blockKind === 'chimney') chimneys.push(parseRoofChimney(sub, file));
     else failAst(file, sub.span, 'dormer or chimney', sub.blockKind);
   }
-  return { dormers, chimneys };
-};
-
-const parseRoofHeader = (
-  attrs: Record<string, AttrEntry>,
-  file: string,
-  span: SourceSpan,
-): {
-  readonly style: RoofStyle | StructureDesignRef;
-  readonly axis: MirrorAxis;
-  readonly pitch: RoofPitch;
-  readonly overhang: number;
-} => {
-  const rawStyle = asStr(file, span, attrs.style, 'style');
-  const style =
-    (attrs.style && designReference(attrs.style.source)) ??
-    enumField(rawStyle, ROOF_STYLES, file, attrs.style?.span ?? span, 'roof style', failAst);
-  const axis = enumField(
-    String(attrs.axis?.value ?? 'z'),
-    ['x', 'z'] as const,
-    file,
-    span,
-    'roof axis = x|z',
-    failAst,
-  ) as MirrorAxis;
-  const pitch = enumField(
-    String(attrs.pitch?.value ?? 'standard'),
-    ['shallow', 'standard', 'steep'] as const,
-    file,
-    span,
-    'pitch',
-    failAst,
-  ) as RoofPitch;
-  if (attrs.on === undefined && (attrs.from === undefined || attrs.to === undefined)) {
-    failAst(file, span, 'roof on or from/to', 'missing');
-  }
-  const overhang = attrs.overhang ? asInt(file, span, attrs.overhang, 'overhang') : 0;
-  if (overhang < 0 || overhang > 3) failAst(file, span, 'overhang 0..3', String(overhang));
-  return { style, axis, pitch, overhang };
-};
-
-export const parseRoofOp = (
-  stmt: AshfoxNamedBlock,
-  file: string,
-): StructureOpBody<StructureDesignRef> => {
-  const { attrs, blocks } = splitBlockParts(stmt.block, file, fields.roof);
-  const { style, axis, pitch, overhang } = parseRoofHeader(attrs, file, stmt.span);
-  const { dormers, chimneys } = readRoofBlocks(blocks, file);
-  const ridge = readMaterial(file, stmt.span, attrs, 'ridge');
+  const ridge = required('ridge');
   const stair =
-    !attrs.stair && (style === 'flat_parapet' || style === 'cantilever')
+    !('stair' in v) && (style === 'flat_parapet' || style === 'cantilever')
       ? ridge
-      : readMaterial(file, stmt.span, attrs, 'stair');
+      : required('stair');
   return {
     op: 'roof',
     style,
@@ -237,17 +181,10 @@ export const parseRoofOp = (
     overhang,
     stair,
     ridge,
-    ...pickOptStrs(file, stmt.span, attrs, [['on', 'on']]),
-    ...pickMaterials(file, stmt.span, attrs, OPTIONAL_ROOF_MATERIALS),
-    ...(attrs.from ? { from: asVec3(file, stmt.span, attrs.from, 'from') } : {}),
-    ...(attrs.to ? { to: asVec3(file, stmt.span, attrs.to, 'to') } : {}),
-    ...(attrs.under_eave
-      ? { underEave: asBool(file, stmt.span, attrs.under_eave, 'under_eave') }
-      : {}),
-    ...(attrs.battlement
-      ? { battlement: asBool(file, stmt.span, attrs.battlement, 'battlement') }
-      : {}),
-    ...(dormers.length > 0 ? { dormers } : {}),
-    ...(chimneys.length > 0 ? { chimneys } : {}),
+    ...pick('on', ...OPTIONAL_ROOF_MATERIALS, 'from', 'to'),
+    ...optional('underEave', v.under_eave),
+    ...pick('battlement'),
+    ...(dormers.length ? { dormers } : {}),
+    ...(chimneys.length ? { chimneys } : {}),
   };
 };

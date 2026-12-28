@@ -1,73 +1,8 @@
-import { blockSchema, type DeclSchema } from '@ashfox/internal-contracts';
 import { enumField, readQuery } from '../program/syntax/domainFields';
-import type { AshfoxBlock, AshfoxNamedBlock, AshfoxBareStmt } from '../program/syntax/blockAst';
-
-import type { SourceSpan } from '../source/contract';
-import { asFacing, asInt, asNum, asStr, failAst, attributes, type AttrEntry } from './grammar';
+import type { AshfoxNamedBlock } from '../program/syntax/blockAst';
+import { type Field, fields, facing, int, num, text, failAst, optional } from './grammar';
 import { MAX_STRUCTURE_DIM } from './contract';
-import { type InteriorAnchor, type InteriorPropAst } from './interiorDef';
-const placeFields = blockSchema(
-  'place',
-  [],
-  ['asset', 'query', 'at', 'facing', 'against', 'group', 'rotate'],
-);
-export const parsePlace = (
-  stmt: AshfoxNamedBlock,
-  file: string,
-  seq: { count: number },
-): InteriorPropAst => {
-  const attrs = attributes(stmt.block, file, placeFields);
-  const { span } = stmt;
-  if (Boolean(attrs.asset) === Boolean(attrs.query))
-    return failAst(file, span, 'exactly one of asset or query', Object.keys(attrs).join(', '));
-  if (attrs.against)
-    enumField(
-      asStr(file, span, attrs.against, 'against'),
-      ['wall'],
-      file,
-      attrs.against.span,
-      'against',
-      failAst,
-    );
-  const query = attrs.query?.source;
-  if (attrs.rotate && asNum(file, span, attrs.rotate, 'rotate') % 90 !== 0)
-    return failAst(file, attrs.rotate.span, 'rotate in quarter turns', String(attrs.rotate.value));
-  const placement: InteriorPropAst = {
-    kind: 'place',
-    id: nextId(seq, 'place', stmt.name),
-    source: { file, span },
-    ...(attrs.at ? { at: asNumVec3(file, span, attrs.at, 'at') } : {}),
-    ...(attrs.facing ? { facing: asFacing(file, span, attrs.facing) } : {}),
-    ...(attrs.rotate ? { rotation_deg: asNum(file, span, attrs.rotate, 'rotate') } : {}),
-    ...(attrs.group ? { arrangement: asStr(file, span, attrs.group, 'group') } : {}),
-    ...(attrs.against ? { against: 'wall' } : {}),
-  };
-  if (!query) return { ...placement, model: asStr(file, span, attrs.asset, 'asset') };
-  return { query: readQuery(query, file, failAst), ...placement };
-};
-
-const scatterFields = blockSchema('scatter', [], ['query', 'on', 'count']);
-export const parseScatter = (
-  stmt: AshfoxNamedBlock,
-  file: string,
-  seq: { count: number },
-): InteriorPropAst => {
-  const { query, on, count } = attributes(stmt.block, file, scatterFields);
-  const { span } = stmt;
-  if (!query?.source || !count || !on)
-    return failAst(file, span, 'query, on and count', 'incomplete scatter');
-  return {
-    kind: 'place',
-    id: nextId(seq, 'scatter', stmt.name),
-    source: { file, span },
-    query: readQuery(query.source, file, failAst),
-    scatter: {
-      on: asStr(file, span, on, 'on'),
-      count: readBoundedInt(file, span, count, 'count', MAX_STRUCTURE_DIM),
-    },
-  };
-};
-
+import type { InteriorAnchor, InteriorPropAst } from './interiorDef';
 const ANCHORS = new Set<string>([
   'north',
   'south',
@@ -85,58 +20,89 @@ export const nextId = (seq: { count: number }, prefix: string, name: string | nu
   return name ?? `${prefix}_${seq.count}`;
 };
 
-export const asNumVec3 = (
-  file: string,
-  span: SourceSpan,
-  entry: AttrEntry | undefined,
-  k: string,
-): readonly [number, number, number] => {
-  const v = entry?.value;
-  if (!Array.isArray(v) || v.length !== 3 || v.some((x) => typeof x !== 'number')) {
-    failAst(file, entry?.span ?? span, `${k} = (x, y, z)`, String(v));
-  }
-  return v as readonly [number, number, number];
+export const numericVector = ({
+  value,
+  file,
+  span,
+  name,
+}: Field): readonly [number, number, number] => {
+  if (!Array.isArray(value) || value.length !== 3 || value.some((x) => typeof x !== 'number'))
+    return failAst(file, span, `${name} = (x, y, z)`, String(value));
+  return [value[0], value[1], value[2]];
 };
-
-export const asAnchor = (
-  file: string,
-  span: SourceSpan,
-  entry: AttrEntry | undefined,
-): InteriorAnchor => {
-  const s = asStr(file, span, entry, 'anchor');
-  if (!ANCHORS.has(s)) failAst(file, entry?.span ?? span, 'anchor', s);
+export const anchor = (f: Field): InteriorAnchor => {
+  const s = text({ ...f, name: 'anchor' });
+  if (!ANCHORS.has(s)) failAst(f.file, f.span, 'anchor', s);
   return s as InteriorAnchor;
 };
-
-export const asAnchorList = (
-  file: string,
-  entry: AttrEntry | undefined,
-): readonly InteriorAnchor[] => {
-  if (!entry) return ['center'];
-  const raw = Array.isArray(entry.value) ? entry.value : [entry.value];
-  return raw.map((item) =>
+export const anchors = ({ value, file, span }: Field): readonly InteriorAnchor[] =>
+  (Array.isArray(value) ? value : [value]).map((item) =>
     typeof item === 'string' && ANCHORS.has(item)
       ? (item as InteriorAnchor)
-      : failAst(file, entry.span, 'anchor or anchor list', String(item)),
+      : failAst(file, span, 'anchor or anchor list', String(item)),
   );
-};
-
-export const splitInteriorBlock = (block: AshfoxBlock, file: string, schema: DeclSchema) => {
-  const nested: (AshfoxNamedBlock | AshfoxBareStmt)[] = [];
-  const attrs = attributes(block, file, schema, (stmt) => {
-    if (stmt.kind === 'named-block' || stmt.kind === 'bare') nested.push(stmt);
-    else failAst(file, stmt.span, 'property or nested block', stmt.kind);
-  });
-  return { attrs, nested };
-};
-const readBoundedInt = (
+const query = (f: Field) => readQuery(f.source!, f.file, failAst);
+const place = fields({
+  asset: text,
+  query,
+  at: numericVector,
+  facing,
+  against: (f: Field) => enumField(text(f), ['wall'] as const, f.file, f.span, 'against', failAst),
+  group: text,
+  rotate: (f: Field) => {
+    const value = num(f);
+    if (value % 90 !== 0) failAst(f.file, f.span, 'rotate in quarter turns', String(value));
+    return value;
+  },
+});
+const scatter = fields({
+  query,
+  on: text,
+  count: (f: Field) => {
+    const value = int(f);
+    if (value < 1 || value > MAX_STRUCTURE_DIM)
+      failAst(f.file, f.owner, `count within 1..${MAX_STRUCTURE_DIM}`, String(value));
+    return value;
+  },
+});
+export const parsePlace = (
+  stmt: AshfoxNamedBlock,
   file: string,
-  span: SourceSpan,
-  entry: AttrEntry,
-  name: string,
-  max: number,
-): number => {
-  const v = asInt(file, span, entry, name);
-  if (v < 1 || v > max) failAst(file, span, `${name} within 1..${max}`, `${v}`);
-  return v;
+  seq: { count: number },
+): InteriorPropAst => {
+  const { values: v, required, pick } = place(stmt, file);
+  const { span } = stmt;
+  if (Object.hasOwn(v, 'asset') === Object.hasOwn(v, 'query'))
+    return failAst(file, span, 'exactly one of asset or query', Object.keys(v).join(', '));
+  const against = v.against,
+    rotation = v.rotate;
+  const placement: InteriorPropAst = {
+    kind: 'place',
+    id: nextId(seq, 'place', stmt.name),
+    source: { file, span },
+    ...pick('at', 'facing'),
+    ...optional('rotation_deg', rotation),
+    ...optional('arrangement', v.group),
+    ...optional('against', against),
+  };
+  return 'query' in v
+    ? { query: v.query, ...placement }
+    : { ...placement, model: required('asset') };
+};
+export const parseScatter = (
+  stmt: AshfoxNamedBlock,
+  file: string,
+  seq: { count: number },
+): InteriorPropAst => {
+  const { values: v } = scatter(stmt, file);
+  const { span } = stmt;
+  if (!('query' in v && 'count' in v && 'on' in v))
+    return failAst(file, span, 'query, on and count', 'incomplete scatter');
+  return {
+    kind: 'place',
+    id: nextId(seq, 'scatter', stmt.name),
+    source: { file, span },
+    query: v.query,
+    scatter: { on: v.on!, count: v.count! },
+  };
 };

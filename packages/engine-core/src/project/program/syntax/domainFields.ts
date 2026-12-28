@@ -35,6 +35,7 @@ export const bindFields = (
   file: string,
   fail: Fail,
   child?: (stmt: Exclude<AshfoxStatement, AshfoxAssignStmt>) => void,
+  bind?: (stmt: AshfoxAssignStmt) => void,
 ) => {
   const entries: AshfoxAssignStmt[] = [];
   for (const stmt of block.statements) {
@@ -45,9 +46,16 @@ export const bindFields = (
     else return fail(file, stmt.span, 'property assignment', stmt.kind);
   }
   const { diagnostics } = readDeclaration(schema, { entries, span: block.span }, scope, {
-    keyOf: (stmt) => stmt.path,
+    keyOf: (stmt) => {
+      if (schema === openExpressions) bind?.(stmt);
+      return stmt.path;
+    },
     isExpression: () => schema === openExpressions,
-    input: (stmt) => stmt.value,
+    input: (stmt, key) => {
+      // A spelling repair probes a different key. Only bind authored assignments.
+      if (key === stmt.path) bind?.(stmt);
+      return stmt.value;
+    },
   });
   const issue = diagnostics[0];
   if (issue) {

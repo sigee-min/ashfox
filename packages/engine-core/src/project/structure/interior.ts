@@ -1,8 +1,6 @@
-import { blockSchema } from '@ashfox/internal-contracts';
 import type { AshfoxNamedBlock, AshfoxStatement } from '../program/syntax/blockAst';
 
-import type { SourceSpan } from '../source/contract';
-import { asBool, asNum, asOptStr, failAst, attributes } from './grammar';
+import { type Field, fields, sameFields, optional, bool, num, text, failAst } from './grammar';
 import {
   type InteriorArchAst,
   type InteriorDnaAst,
@@ -25,27 +23,7 @@ import {
   parsePlatformOrSunken,
   parseStory,
 } from './interiorItems';
-import { parsePlace, parseScatter, asNumVec3 } from './interiorProps';
-const fields = {
-  arch: blockSchema(
-    'arch',
-    [],
-    [
-      'floor_pattern',
-      'baseboard',
-      'wainscot',
-      'molding',
-      'ceiling',
-      'trim_tile',
-      'accent_color',
-      'strip_light_color',
-    ],
-  ),
-  lighting: blockSchema('lighting', [], ['contact_ao_strength']),
-  sunshaft: blockSchema('sunshaft', [], ['enabled', 'sun_dir', 'intensity', 'shaft_length']),
-  dna: blockSchema('dna', [], ['arch', 'furn', 'mood', 'organic']),
-};
-
+import { parsePlace, parseScatter, numericVector } from './interiorProps';
 interface InteriorDraft {
   readonly file: string;
   readonly seq: { count: number };
@@ -61,43 +39,6 @@ interface InteriorDraft {
   sunShaft?: InteriorSunShaftAst;
 }
 
-const parseDnaRecord = (
-  raw: Record<string, unknown>,
-  file: string,
-  span: SourceSpan,
-): InteriorDnaAst => {
-  const key = (name: string) => {
-    const value = raw[name];
-    if (value === undefined && name !== 'arch') return undefined;
-    if (typeof value !== 'string' || !value)
-      return failAst(file, span, 'dna.' + name, String(value));
-    return value;
-  };
-  const arch = key('arch'),
-    furn = key('furn'),
-    mood = key('mood');
-  const oRaw = raw.organic;
-  const organic =
-    oRaw === undefined
-      ? undefined
-      : typeof oRaw === 'number' && oRaw >= 0 && oRaw <= 1
-        ? oRaw
-        : failAst(file, span, 'dna.organic in 0..1', String(oRaw));
-  return {
-    arch: arch!,
-    ...(furn ? { furn } : {}),
-    ...(mood ? { mood } : {}),
-    ...(organic !== undefined ? { organic } : {}),
-  };
-};
-
-const parseDnaBlock = (stmt: AshfoxNamedBlock, file: string): InteriorDnaAst => {
-  const raw: Record<string, unknown> = {};
-  for (const [k, entry] of Object.entries(attributes(stmt.block, file, fields.dna)))
-    raw[k] = entry.value;
-  return parseDnaRecord(raw, file, stmt.span);
-};
-
 const PROFILE_KEYS = [
   'floor_pattern',
   'baseboard',
@@ -109,43 +50,39 @@ const PROFILE_KEYS = [
   'strip_light_color',
 ] as const;
 
-const parseArchBlock = (stmt: AshfoxNamedBlock, file: string): InteriorArchAst => {
-  const attrs = attributes(stmt.block, file, fields.arch);
-  const named = PROFILE_KEYS.map((key) => [key, asOptStr(file, stmt.span, attrs[key], key)]);
-  return {
-    ...(Object.fromEntries(named.filter(([, value]) => value)) as InteriorArchAst),
-    source: { file, span: stmt.span },
-  };
+const dnaName = (f: Field) => text({ ...f, span: f.owner, name: 'dna.' + f.name });
+const dna = fields({
+  arch: dnaName,
+  furn: dnaName,
+  mood: dnaName,
+  organic: ({ value, file, owner }: Field) =>
+    typeof value === 'number' && value >= 0 && value <= 1
+      ? value
+      : failAst(file, owner, 'dna.organic in 0..1', String(value)),
+});
+const arch = fields(sameFields(PROFILE_KEYS, text));
+const lighting = fields({ contact_ao_strength: num });
+const sunShaft = fields({
+  enabled: bool,
+  sun_dir: numericVector,
+  intensity: num,
+  shaft_length: num,
+});
+const parseDnaBlock = (stmt: AshfoxNamedBlock, file: string): InteriorDnaAst => {
+  const { required, pick } = dna(stmt, file);
+  return { arch: required('arch'), ...pick('furn', 'mood', 'organic') };
 };
-
-const parseLighting = (stmt: AshfoxNamedBlock, file: string): InteriorLightingAst => {
-  const attrs = attributes(stmt.block, file, fields.lighting);
-  return {
-    ...(attrs.contact_ao_strength
-      ? {
-          contact_ao_strength: asNum(
-            file,
-            stmt.span,
-            attrs.contact_ao_strength,
-            'contact_ao_strength',
-          ),
-        }
-      : {}),
-  };
-};
-
+const parseArchBlock = (stmt: AshfoxNamedBlock, file: string): InteriorArchAst => ({
+  ...arch(stmt, file).pick(...PROFILE_KEYS),
+  source: { file, span: stmt.span },
+});
 const parseSunShaft = (stmt: AshfoxNamedBlock, file: string): InteriorSunShaftAst => {
-  const attrs = attributes(stmt.block, file, fields.sunshaft);
+  const { pick, values } = sunShaft(stmt, file);
   return {
-    ...(attrs.enabled ? { enabled: asBool(file, stmt.span, attrs.enabled, 'enabled') } : {}),
-    ...(attrs.sun_dir ? { sun_dir: asNumVec3(file, stmt.span, attrs.sun_dir, 'sun_dir') } : {}),
-    ...(attrs.intensity ? { intensity: asNum(file, stmt.span, attrs.intensity, 'intensity') } : {}),
-    ...(attrs.shaft_length
-      ? { shaft_length_b: asNum(file, stmt.span, attrs.shaft_length, 'shaft_length') }
-      : {}),
+    ...pick('enabled', 'sun_dir', 'intensity'),
+    ...optional('shaft_length_b', values.shaft_length),
   };
 };
-
 const BLOCK_DISPATCH: Readonly<Record<string, (stmt: AshfoxNamedBlock, d: InteriorDraft) => void>> =
   {
     place: (s, d) => {
@@ -174,7 +111,7 @@ const BLOCK_DISPATCH: Readonly<Record<string, (stmt: AshfoxNamedBlock, d: Interi
     story: (s, d) => d.stories.push(parseStory(s, d.file, d.seq)),
     lighting: (s, d) => {
       if (d.lighting !== undefined) failAst(d.file, s.span, 'single lighting', s.blockKind);
-      d.lighting = parseLighting(s, d.file);
+      d.lighting = lighting(s, d.file).pick('contact_ao_strength');
     },
     sun_shaft: (s, d) => {
       if (d.sunShaft !== undefined) failAst(d.file, s.span, 'single sun_shaft', s.blockKind);

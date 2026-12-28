@@ -1,12 +1,10 @@
 import { HOOK_PASS_KINDS } from '@ashfox/internal-contracts/program';
-import { blockSchema, type DeclSchema } from '@ashfox/internal-contracts';
-import { openExpressions, enumField } from '../program/syntax/domainFields';
-import type { AshfoxBlock, AshfoxNamedBlock, AshfoxStatement } from '../program/syntax/blockAst';
+import { enumField } from '../program/syntax/domainFields';
+import type { AshfoxNamedBlock, AshfoxStatement } from '../program/syntax/blockAst';
 import {
   isSocketSchema,
   ROOM_MATERIALS,
-  type StructureCanopyOp,
-  type StructureLimbOp,
+  type CardinalFacing,
   type StructureDesignRef,
   type StructureOpBody,
   type StructureSourceOp,
@@ -16,114 +14,136 @@ import { parseFacadeOp, parseWeatheringOp } from './feature';
 import { parseRoofOp, parseStaircaseOp } from './featureInterior';
 import { parseInteriorOp } from './interior';
 import {
-  asFacing,
-  asInt,
-  asOptFacing,
-  asOptStr,
-  asRotate,
-  asScalar,
-  asStr,
-  asVec2,
-  asVec3,
+  fields,
+  type Field,
+  facing,
+  int,
+  text,
+  material,
+  optional,
+  rotate,
+  sameFields,
+  scalar,
+  vec2,
+  vec3,
   failAst,
-  parseFloorJetty,
-  pickOptStrs,
-  pickMaterials,
-  readMaterial,
-  attributes,
-  type AttrEntry,
 } from './grammar';
-const fields = {
-  set: blockSchema('set', [], ['at', 'block', 'facing']),
-  carve: blockSchema('carve', [], ['from', 'to']),
-  box: blockSchema('box', [], ['from', 'to', 'block']),
-  place: blockSchema('place', [], ['at', 'rotate']),
-  room: blockSchema('room', [], ['from', 'size', 'kind', 'shape', 'program', ...ROOM_MATERIALS]),
-  floor: blockSchema(
-    'floor',
-    [],
-    ['at', 'height', 'jetty', 'jetty_n', 'jetty_s', 'jetty_e', 'jetty_w'],
-  ),
-  repeat: blockSchema('repeat', [], ['axis', 'count', 'step']),
-  mirror: blockSchema('mirror', [], ['axis', 'at']),
-  limb: blockSchema('limb', [], ['from', 'to', 'mid', 'radius', 'end_radius', 'block']),
-  canopy: blockSchema('canopy', [], ['at', 'radii', 'block', 'density', 'hollow', 'droop']),
+const limb = fields({
+  from: vec3,
+  to: vec3,
+  mid: vec3,
+  radius: scalar,
+  end_radius: scalar,
+  block: text,
+});
+const canopy = fields({
+  at: vec3,
+  radii: vec3,
+  block: text,
+  density: scalar,
+  hollow: scalar,
+  droop: scalar,
+});
+const set = fields({ at: vec3, block: material, facing });
+const bounds = { from: vec3, to: vec3 };
+const carve = fields(bounds);
+const box = fields({ ...bounds, block: material });
+const place = fields({ at: vec3, rotate });
+const room = fields({
+  from: vec2,
+  size: vec2,
+  kind: text,
+  shape: (f: Field) =>
+    enumField(
+      text(f),
+      ['rect', 'octagon'] as const,
+      f.file,
+      f.span,
+      'shape = rect|octagon',
+      failAst,
+    ),
+  program: text,
+  ...sameFields(ROOM_MATERIALS, material),
+});
+const anchor = fields(
+  { at: vec3, wall: facing, facing, room: text, pool: text, target: text },
+  true,
+);
+const jettyAmount = (f: Field) => {
+  const n = int(f);
+  if (n < 0 || n > 2) failAst(f.file, f.span, `${f.name} within 0..2`, String(n));
+  return n;
 };
-
-const parseLimbOp = (stmt: AshfoxNamedBlock, file: string): StructureLimbOp => {
-  const attrs = attributes(stmt.block, file, fields.limb);
+const floor = fields({
+  at: scalar,
+  height: scalar,
+  ...sameFields(['jetty', 'jetty_n', 'jetty_s', 'jetty_e', 'jetty_w'] as const, jettyAmount),
+});
+const repeat = fields({
+  axis: (f: Field) =>
+    enumField(
+      String(f.value ?? ''),
+      ['x', 'y', 'z'] as const,
+      f.file,
+      f.span,
+      'axis=x|y|z',
+      failAst,
+    ),
+  count: scalar,
+  step: int,
+});
+const mirror = fields({
+  axis: (f: Field) =>
+    enumField(String(f.value ?? ''), ['x', 'z'] as const, f.file, f.span, 'axis = x|z', failAst),
+  at: int,
+});
+type Unplaced = StructureOpBody<StructureDesignRef>;
+const parseLimbOp = (stmt: AshfoxNamedBlock, file: string): Unplaced => {
+  const { required, values, pick } = limb(stmt, file);
   return {
     op: 'limb',
-    from: asVec3(file, stmt.span, attrs.from, 'from'),
-    to: asVec3(file, stmt.span, attrs.to, 'to'),
-    ...(attrs.mid ? { mid: asVec3(file, stmt.span, attrs.mid, 'mid') } : {}),
-    radius: asScalar(file, stmt.span, attrs.radius, 'radius'),
-    ...(attrs.end_radius
-      ? { endRadius: asScalar(file, stmt.span, attrs.end_radius, 'end_radius') }
-      : {}),
-    block: asStr(file, stmt.span, attrs.block, 'block'),
+    from: required('from'),
+    to: required('to'),
+    ...pick('mid'),
+    radius: required('radius'),
+    ...optional('endRadius', values.end_radius),
+    block: required('block'),
   };
 };
-
-const parseCanopyOp = (stmt: AshfoxNamedBlock, file: string): StructureCanopyOp => {
-  const attrs = attributes(stmt.block, file, fields.canopy);
+const parseCanopyOp = (stmt: AshfoxNamedBlock, file: string): Unplaced => {
+  const { required, pick } = canopy(stmt, file);
   return {
     op: 'canopy',
-    center: asVec3(file, stmt.span, attrs.at, 'at'),
-    radii: asVec3(file, stmt.span, attrs.radii, 'radii'),
-    block: asStr(file, stmt.span, attrs.block, 'block'),
-    ...(attrs.density ? { density: asScalar(file, stmt.span, attrs.density, 'density') } : {}),
-    ...(attrs.hollow ? { hollow: asScalar(file, stmt.span, attrs.hollow, 'hollow') } : {}),
-    ...(attrs.droop ? { droop: asScalar(file, stmt.span, attrs.droop, 'droop') } : {}),
+    center: required('at'),
+    radii: required('radii'),
+    block: required('block'),
+    ...pick('density', 'hollow', 'droop'),
   };
 };
-
-type Unplaced = StructureOpBody<StructureDesignRef>;
-
 const SIMPLE_OPS = new Set(['set', 'carve', 'box', 'hollow', 'walls', 'frame']);
-
 const parseSimpleOp = (stmt: AshfoxNamedBlock, file: string): Unplaced => {
   const op = stmt.blockKind;
-  const attrs = attributes(
-    stmt.block,
-    file,
-    op === 'set' ? fields.set : op === 'carve' ? fields.carve : fields.box,
-  );
   if (op === 'set') {
-    return {
-      op: 'set',
-      at: asVec3(file, stmt.span, attrs.at, 'at'),
-      block: readMaterial(file, stmt.span, attrs, 'block'),
-      facing: asOptFacing(file, stmt.span, attrs.facing),
-    };
+    const { required, values } = set(stmt, file);
+    return { op, at: required('at'), block: required('block'), facing: values.facing };
   }
   if (op === 'carve') {
-    return {
-      op: 'carve',
-      from: asVec3(file, stmt.span, attrs.from, 'from'),
-      to: asVec3(file, stmt.span, attrs.to, 'to'),
-    };
+    const { required } = carve(stmt, file);
+    return { op, from: required('from'), to: required('to') };
   }
-
+  const { required } = box(stmt, file);
   return {
     op: op as 'box' | 'hollow' | 'walls' | 'frame',
-    from: asVec3(file, stmt.span, attrs.from, 'from'),
-    to: asVec3(file, stmt.span, attrs.to, 'to'),
-    block: readMaterial(file, stmt.span, attrs, 'block'),
+    from: required('from'),
+    to: required('to'),
+    block: required('block'),
   };
 };
-
 const parsePlaceOp = (stmt: AshfoxNamedBlock, file: string): Unplaced => {
   if (!stmt.name) return failAst(file, stmt.span, 'place <prefab> { ... }', 'unnamed place');
-  const attrs = attributes(stmt.block, file, fields.place);
-  return {
-    op: 'place',
-    prefab: stmt.name,
-    at: asVec3(file, stmt.span, attrs.at, 'at'),
-    rotate: asRotate(file, attrs.rotate),
-  };
+  const { required, values } = place(stmt, file);
+  return { op: 'place', prefab: stmt.name, at: required('at'), rotate: values.rotate ?? 0 };
 };
-
 const readRoomChildBlock = (
   child: AshfoxNamedBlock,
   roomName: string,
@@ -142,162 +162,94 @@ const readRoomChildBlock = (
   return current;
 };
 
-const splitRoomBlock = (
-  block: AshfoxBlock,
-  roomName: string,
-  file: string,
-  depth: number,
-): {
-  readonly attrs: Record<string, AttrEntry>;
-  readonly interior?: InteriorRoomOp;
-} => {
-  let interior: InteriorRoomOp | undefined;
-  const attrs = attributes(block, file, fields.room, (child) => {
-    if (child.kind === 'named-block') {
-      interior = readRoomChildBlock(child, roomName, file, depth, interior);
-    } else {
-      failAst(file, child.span, 'property or operation', child.kind);
-    }
-  });
-  return { attrs, ...(interior ? { interior } : {}) };
-};
-
 const parseRoomOp = (stmt: AshfoxNamedBlock, file: string, depth: number): Unplaced => {
-  if (!stmt.name) return failAst(file, stmt.span, 'room <name> { ... }', 'unnamed room');
-  const { attrs, interior } = splitRoomBlock(stmt.block, stmt.name, file, depth);
-
-  const schema = stmt.typeRef ?? undefined;
-  const kind =
-    asOptStr(file, stmt.span, attrs.kind, 'kind') ??
-    (schema === 'std.courtyard' ? 'courtyard' : 'room');
-  const shape = asOptStr(file, stmt.span, attrs.shape, 'shape');
-  if (shape !== undefined) {
-    enumField(
-      shape,
-      ['rect', 'octagon'] as const,
-      file,
-      attrs.shape?.span ?? stmt.span,
-      'shape = rect|octagon',
-      failAst,
-    );
-  }
+  const name = stmt.name;
+  if (!name) return failAst(file, stmt.span, 'room <name> { ... }', 'unnamed room');
+  let interior: InteriorRoomOp | undefined;
+  const { values, pick, required } = room(stmt, file, (child) => {
+    if (child.kind !== 'named-block')
+      return failAst(file, child.span, 'property or operation', child.kind);
+    interior = readRoomChildBlock(child, name, file, depth, interior);
+  });
+  const schema = stmt.typeRef;
+  const kind = values.kind ?? (schema === 'std.courtyard' ? 'courtyard' : 'room');
+  const shape = values.shape;
   return {
     op: 'room',
-    ...pickOptStrs(file, stmt.span, attrs, [['program', 'program']]),
-    name: stmt.name,
-    from: asVec2(file, stmt.span, attrs.from, 'from'),
-    size: asVec2(file, stmt.span, attrs.size, 'size'),
+    ...pick('program'),
+    name,
+    from: required('from'),
+    size: required('size'),
     kind,
     ...(schema ? { schema } : {}),
-    ...(shape ? { shape: shape as 'rect' | 'octagon' } : {}),
-    ...pickMaterials(file, stmt.span, attrs, ROOM_MATERIALS),
+    ...optional('shape', shape),
+    ...pick(...ROOM_MATERIALS),
     ...(interior ? { interior } : {}),
   };
 };
-
 const parseAnchorOp = (stmt: AshfoxNamedBlock, file: string): Unplaced => {
   if (!stmt.name || !stmt.typeRef) {
     return failAst(file, stmt.span, 'anchor <name> : <schema> { ... }', stmt.name ?? 'unnamed');
   }
   if (!isSocketSchema(stmt.typeRef)) return { op: 'hook_decl' };
-  const attrs = attributes(stmt.block, file, openExpressions);
-  const hasFacingOrWall = attrs.facing !== undefined || attrs.wall !== undefined;
-  if (attrs.at === undefined && (attrs.room === undefined || !hasFacingOrWall)) {
+  const { values, pick } = anchor(stmt, file);
+  if (!('at' in values) && (!('room' in values) || !('wall' in values || 'facing' in values)))
     failAst(file, stmt.span, 'anchor at or room/facing', 'missing');
-  }
   return {
     op: 'anchor',
     name: stmt.name,
     schema: stmt.typeRef,
-    ...(attrs.at ? { at: asVec3(file, stmt.span, attrs.at, 'at') } : {}),
-    ...(attrs.wall ? { wall: asFacing(file, stmt.span, attrs.wall) } : {}),
-    ...(attrs.facing ? { facing: asFacing(file, stmt.span, attrs.facing) } : {}),
-    ...pickOptStrs(file, stmt.span, attrs, [
-      ['room', 'room'],
-      ['pool', 'pool'],
-      ['target', 'target'],
-    ]),
+    ...pick('at', 'wall', 'facing', 'room', 'pool', 'target'),
   };
 };
-
-const splitOpContainer = (
-  schema: DeclSchema,
-  block: AshfoxBlock,
-  file: string,
-  depth: number,
-): {
-  readonly attrs: Record<string, AttrEntry>;
-  readonly ops: readonly StructureSourceOp[];
-} => {
-  const ops: StructureSourceOp[] = [];
-  const attrs = attributes(block, file, schema, (child) => {
-    if (child.kind === 'named-block') {
-      ops.push(parseSingleOp(child, file, depth + 1));
-    } else {
-      failAst(file, child.span, 'property or operation', child.kind);
-    }
-  });
-  return { attrs, ops };
-};
-
+const children =
+  (file: string, depth: number, ops: StructureSourceOp[]) => (child: AshfoxStatement) => {
+    if (child.kind !== 'named-block')
+      return failAst(file, child.span, 'property or operation', child.kind);
+    ops.push(parseSingleOp(child, file, depth + 1));
+  };
 const parseFloorOp = (stmt: AshfoxNamedBlock, file: string, depth: number): Unplaced => {
   if (!stmt.name) return failAst(file, stmt.span, 'floor <name> { ... }', 'unnamed floor');
-  const { attrs, ops } = splitOpContainer(fields.floor, stmt.block, file, depth);
-
-  const jetty = parseFloorJetty(file, stmt.span, attrs);
+  const ops: StructureSourceOp[] = [];
+  const { values, required } = floor(stmt, file, children(file, depth, ops));
+  const base = values.jetty ?? 0;
+  const jetty: Partial<Record<CardinalFacing, number>> = {};
+  for (const [key, dir] of [
+    ['jetty_n', 'north'],
+    ['jetty_e', 'east'],
+    ['jetty_s', 'south'],
+    ['jetty_w', 'west'],
+  ] as const) {
+    const amount = values[key] ?? base;
+    if (amount) jetty[dir] = amount;
+  }
   return {
     op: 'floor',
     name: stmt.name,
-    y: asScalar(file, stmt.span, attrs.at, 'at'),
-    height: asScalar(file, stmt.span, attrs.height, 'height'),
-    ...(jetty ? { jetty } : {}),
+    y: required('at'),
+    height: required('height'),
+    ...(Object.keys(jetty).length ? { jetty } : {}),
     ops,
   };
 };
-
 const parseRepeatOrMirror = (stmt: AshfoxNamedBlock, file: string, depth: number): Unplaced => {
-  const { attrs, ops } = splitOpContainer(
-    stmt.blockKind === 'repeat' ? fields.repeat : fields.mirror,
-    stmt.block,
-    file,
-    depth,
-  );
-  if (stmt.blockKind === 'repeat') {
-    const axis = enumField(
-      String(attrs.axis?.value ?? ''),
-      ['x', 'y', 'z'] as const,
-      file,
-      attrs.axis?.span ?? stmt.span,
-      'axis=x|y|z',
-      failAst,
-    );
-    const count = asScalar(file, stmt.span, attrs.count, 'count');
-    const step = attrs.step ? asInt(file, stmt.span, attrs.step, 'step') : 1;
-    if (
-      (typeof count === 'number' && (!Number.isInteger(count) || count < 0 || count > 64)) ||
-      step === 0
-    ) {
-      failAst(file, stmt.span, 'count 0..64 and non-zero step', `${count}/${step}`);
-    }
-    return { op: 'repeat', axis, count, step, ops };
+  const ops: StructureSourceOp[] = [];
+  const child = children(file, depth, ops);
+  if (stmt.blockKind === 'mirror') {
+    const { required } = mirror(stmt, file, child);
+    return { op: 'mirror', axis: required('axis'), center: required('at'), ops };
   }
-
-  const axis = enumField(
-    String(attrs.axis?.value ?? ''),
-    ['x', 'z'] as const,
-    file,
-    attrs.axis?.span ?? stmt.span,
-    'axis = x|z',
-    failAst,
-  );
-  return {
-    op: 'mirror',
-    axis,
-    center: asInt(file, stmt.span, attrs.at, 'at'),
-    ops,
-  };
+  const { required, values } = repeat(stmt, file, child);
+  const axis = required('axis'),
+    count = required('count'),
+    step = values.step ?? 1;
+  if (
+    (typeof count === 'number' && (!Number.isInteger(count) || count < 0 || count > 64)) ||
+    step === 0
+  )
+    failAst(file, stmt.span, 'count 0..64 and non-zero step', `${count}/${step}`);
+  return { op: 'repeat', axis, count, step, ops };
 };
-
 export const STRUCTURE_OP_KINDS = new Set([
   'set',
   'carve',
