@@ -3,6 +3,7 @@ import { reliefLimit } from '../../procedural/relief';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { ART_DIRECTION_BOUNDS } from '../../../../../library/sdk/spec/artDirection';
 import { hash2d } from '../../../math/noise';
+import { weightedSrgbLuminance } from '../../color';
 import type { LinearTriple } from '../../procedural/contract';
 import { fract, mixRgb } from '../../procedural/noise';
 
@@ -379,13 +380,6 @@ export const clampDryReflectance = (rgb: LinearTriple): LinearTriple => {
   return r === rgb[0] && g === rgb[1] && b === rgb[2] ? rgb : [r, g, b];
 };
 
-/** Precomputed tile-invariant properties of a linear color ramp. */
-interface RampMeta {
-  readonly isNeutralMultiplier: boolean;
-}
-
-const rampMetaCache = new WeakMap<readonly LinearTriple[], RampMeta>();
-
 export const wrapIdx = (value: number, mod: number): number => {
   if (value >= 0) {
     if (value < mod) return value + 0;
@@ -417,10 +411,10 @@ export const shiftRgbWarmth = (c: LinearTriple, warm: number, value: number): Li
     c[2] * value * (1 - warm * 0.14),
   );
 
-export const rgbLuma = (c: LinearTriple): number => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+export const rgbLuma = (c: LinearTriple): number => weightedSrgbLuminance(c[0], c[1], c[2]);
 
 /** Detects neutral high-value multiplier ramps used by vertex-tinted props. */
-const isNeutralMultiplierRamp = (colors: readonly LinearTriple[]): boolean => {
+export const isNeutralMultiplierRamp = (colors: readonly LinearTriple[]): boolean => {
   let lumaSum = 0;
   for (const c of colors) {
     const hi = Math.max(c[0], c[1], c[2]);
@@ -429,23 +423,6 @@ const isNeutralMultiplierRamp = (colors: readonly LinearTriple[]): boolean => {
     lumaSum += rgbLuma(c);
   }
   return lumaSum / Math.max(1, colors.length) > 0.45;
-};
-
-let lastRampColors: readonly LinearTriple[] | undefined;
-let lastRampMeta: RampMeta | undefined;
-
-/** Returns cached tile-invariant metadata for a linear color ramp. */
-export const getRampMeta = (colors: readonly LinearTriple[]): RampMeta => {
-  if (colors === lastRampColors) return lastRampMeta!;
-  let meta = rampMetaCache.get(colors);
-  if (!meta) {
-    const isNeutralMultiplier = isNeutralMultiplierRamp(colors);
-    meta = { isNeutralMultiplier };
-    rampMetaCache.set(colors, meta);
-  }
-  lastRampColors = colors;
-  lastRampMeta = meta;
-  return meta;
 };
 
 /** Clamps a noise frequency safely below the tile's Nyquist limit to prevent aliasing. */
@@ -462,9 +439,9 @@ export const microWear = (
 ): number => {
   const fPit = nyquistFreq(112, size, 0.32);
   const fFine = nyquistFreq(180, size, 0.42);
-  const pit = sampleNoiseRow(wearPitRow, u, v, fPit, fPit, seed + 409, c4) - 0.5;
+  const pit = tileNoiseInt(u, v, fPit, fPit, seed + 409, c4) - 0.5;
   const scratchY = c4 ? fFine : Math.max(4, Math.floor(fFine * 0.35));
-  const scratch = sampleNoiseRow(wearFineRow, u, v, fFine, scratchY, seed + 467, c4) - 0.5;
+  const scratch = tileNoiseInt(u, v, fFine, scratchY, seed + 467, c4) - 0.5;
   return (pit * 0.65 + scratch * 0.35) * 2;
 };
 
@@ -480,16 +457,16 @@ export const mineralAggregate = (
   const f1 = nyquistFreq(baseFreq, size, 0.24);
   const f2 = nyquistFreq(baseFreq * 2.1, size, 0.32);
   const f3 = nyquistFreq(baseFreq * 3.8, size, 0.42);
-  const n1 = sampleNoiseRow(aggRow1, u, v, f1, f1, seed + 17, c4) - 0.5;
-  const n2 = sampleNoiseRow(aggRow2, u, v, f2, f2, seed + 83, c4) - 0.5;
-  const n3 = sampleNoiseRow(aggRow3, u, v, f3, f3, seed + 193, c4) - 0.5;
+  const n1 = tileNoiseInt(u, v, f1, f1, seed + 17, c4) - 0.5;
+  const n2 = tileNoiseInt(u, v, f2, f2, seed + 83, c4) - 0.5;
+  const n3 = tileNoiseInt(u, v, f3, f3, seed + 193, c4) - 0.5;
   return (n1 * 0.5 + n2 * 0.32 + n3 * 0.18) * 2;
 };
 
 export const sampleRamp = (
   colors: readonly LinearTriple[],
   t: number,
-  quantizeSteps: number,
+  quantizeSteps = 0,
 ): LinearTriple => {
   const clamped = clamp01(t);
   const q = quantizeSteps > 0 ? Math.round(clamped * quantizeSteps) / quantizeSteps : clamped;
@@ -506,79 +483,6 @@ export const quantizeRgb = (rgb: LinearTriple, steps: number): LinearTriple => {
     Math.round(clamp01(rgb[2]) * steps) / steps,
   ];
 };
-
-interface NoiseRowSlot {
-  px: number;
-  py: number;
-  seed: number;
-  c4: boolean;
-  v: number;
-  row: Float64Array;
-}
-
-const makeNoiseRowSlot = (maxPeriod: number): NoiseRowSlot => ({
-  px: -1,
-  py: -1,
-  seed: 0,
-  c4: false,
-  v: NaN,
-  row: new Float64Array(maxPeriod + 1),
-});
-
-const fillNoiseRow = (
-  slot: NoiseRowSlot,
-  v: number,
-  px: number,
-  py: number,
-  seed: number,
-  c4: boolean,
-): void => {
-  const fy = (v - Math.floor(v)) * py;
-  const y0 = Math.floor(fy);
-  const ty = fy - y0;
-  const sy = ty * ty * ty * (ty * (ty * 6 - 15) + 10);
-  const iy0 = y0 >= py ? 0 : y0;
-  const iy1 = iy0 + 1 >= py ? 0 : iy0 + 1;
-  if (slot.row.length <= px) slot.row = new Float64Array(px + 1);
-  const row = slot.row;
-  for (let ix = 0; ix < px; ix += 1) {
-    const a = vertexHash(ix, iy0, px, py, seed, c4);
-    row[ix] = a + (vertexHash(ix, iy1, px, py, seed, c4) - a) * sy;
-  }
-  row[px] = row[0]!;
-  slot.px = px;
-  slot.py = py;
-  slot.seed = seed;
-  slot.c4 = c4;
-  slot.v = v;
-};
-
-const sampleNoiseRow = (
-  slot: NoiseRowSlot,
-  u: number,
-  v: number,
-  px: number,
-  py: number,
-  seed: number,
-  c4 = false,
-): number => {
-  if (slot.px !== px || slot.py !== py || slot.seed !== seed || slot.c4 !== c4 || slot.v !== v) {
-    fillNoiseRow(slot, v, px, py, seed, c4);
-  }
-  const fx = (u >= 0 && u < 1 ? u : u - Math.floor(u)) * px;
-  const x0 = fx | 0;
-  const tx = fx - x0;
-  const sx = tx * tx * tx * (tx * (tx * 6 - 15) + 10);
-  const ix0 = x0 >= px ? 0 : x0;
-  const a = slot.row[ix0]!;
-  return a + (slot.row[ix0 + 1]! - a) * sx;
-};
-
-const wearPitRow = makeNoiseRowSlot(256);
-const wearFineRow = makeNoiseRowSlot(256);
-const aggRow1 = makeNoiseRowSlot(256);
-const aggRow2 = makeNoiseRowSlot(256);
-const aggRow3 = makeNoiseRowSlot(256);
 
 interface TileNoiseRowSlot {
   px: number;
@@ -794,6 +698,24 @@ export const getVoronoiGrid = (
   return grid;
 };
 
+const writeVoronoiOut = (
+  grid: VoronoiGrid,
+  out: VoronoiOut,
+  f1Sq: number,
+  f2Sq: number,
+  bestIdx: number,
+  withF1: boolean,
+): void => {
+  const f1 = Math.sqrt(f1Sq);
+  const f2 = Math.sqrt(f2Sq);
+  out.f1Sq = f1Sq;
+  out.f2Sq = f2Sq;
+  out.f1 = withF1 ? f1 : 0;
+  out.edge = f2 - f1;
+  out.cellHash = grid.h1[bestIdx]!;
+  out.cellHash2 = grid.h2[bestIdx]!;
+};
+
 const evalVoronoiWrap = (
   gx: number,
   gy: number,
@@ -803,7 +725,7 @@ const evalVoronoiWrap = (
   out: VoronoiOut,
   withF1: boolean,
 ): void => {
-  const { cellsX, cellsY, dxOff, dyOff, h1, h2 } = grid;
+  const { cellsX, cellsY, dxOff, dyOff } = grid;
   let f1Sq = 81;
   let f2Sq = 81;
   let bestIdx = 0;
@@ -828,14 +750,7 @@ const evalVoronoiWrap = (
       }
     }
   }
-  const f1 = Math.sqrt(f1Sq);
-  const f2 = Math.sqrt(f2Sq);
-  out.f1Sq = f1Sq;
-  out.f2Sq = f2Sq;
-  out.f1 = withF1 ? f1 : 0;
-  out.edge = f2 - f1;
-  out.cellHash = h1[bestIdx]!;
-  out.cellHash2 = h2[bestIdx]!;
+  writeVoronoiOut(grid, out, f1Sq, f2Sq, bestIdx, withF1);
 };
 
 /** Zero-allocation toroidal Voronoi query using a precomputed `VoronoiGrid`. */
@@ -846,7 +761,7 @@ export const evalVoronoiGrid = (
   out: VoronoiOut,
   withF1 = false,
 ): void => {
-  const { cellsX, cellsY, dxOff, dyOff, h1, h2 } = grid;
+  const { cellsX, cellsY, dxOff, dyOff } = grid;
   const gx = (u >= 0 && u < 1 ? u : u - Math.floor(u)) * cellsX;
   const gy = (v >= 0 && v < 1 ? v : v - Math.floor(v)) * cellsY;
   const cx = gx | 0;
@@ -877,12 +792,5 @@ export const evalVoronoiGrid = (
       }
     }
   }
-  const f1 = Math.sqrt(f1Sq);
-  const f2 = Math.sqrt(f2Sq);
-  out.f1Sq = f1Sq;
-  out.f2Sq = f2Sq;
-  out.f1 = withF1 ? f1 : 0;
-  out.edge = f2 - f1;
-  out.cellHash = h1[bestIdx]!;
-  out.cellHash2 = h2[bestIdx]!;
+  writeVoronoiOut(grid, out, f1Sq, f2Sq, bestIdx, withF1);
 };

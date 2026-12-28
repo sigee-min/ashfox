@@ -15,7 +15,7 @@ import {
   clampDryRoughness,
   classifyMaterialSymmetry,
   evalVoronoiGrid,
-  getRampMeta,
+  isNeutralMultiplierRamp,
   getVoronoiGrid,
   isDryNonmetal,
   type MaterialContext,
@@ -361,7 +361,7 @@ const buildOverhangSampler = (
   const { colors } = baseCtx;
   const overhangLayer = layers[overhangIdx]!;
   const overhangSeed = recipe.seed + overhangIdx * 103;
-  const isNeutral = getRampMeta(colors).isNeutralMultiplier;
+  const isNeutral = isNeutralMultiplierRamp(colors);
   const turfDryRough = isDryNonmetal(recipe.metallic, recipe.roughness.base);
   const turfControls: SurfaceControls = {
     profile: baseCtx.profile,
@@ -381,7 +381,7 @@ const buildOverhangSampler = (
   const under = recipe.substrate;
   if (!under) throw new RangeError('An overhang needs a substrate');
   const underRamp = under.ramp.map((c) => toLinear(srgbFromHex(c)));
-  const underNeutral = getRampMeta(underRamp).isNeutralMultiplier;
+  const underNeutral = isNeutralMultiplierRamp(underRamp);
   const soilDryRough = isDryNonmetal(under.metallic, under.roughness.base);
   const turfRgbOf = (rgb: LinearTriple) =>
     turfDryRough && !isNeutral ? clampDryReflectance(rgb) : rgb;
@@ -489,7 +489,7 @@ export const surfaceSampler = (
   }
 
   const dryRough = isDryNonmetal(recipe.metallic, base);
-  const dryRgb = dryRough && !getRampMeta(colors).isNeutralMultiplier;
+  const dryRgb = dryRough && !isNeutralMultiplierRamp(colors);
   return compileWithControls(layers, baseCtx, totalWeight, {
     profile,
     contrast: recipe.contrast,

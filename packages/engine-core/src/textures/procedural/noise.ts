@@ -1,25 +1,11 @@
 import { filterRelief } from './relief';
 import { clamp01 } from '@ashfox/internal-contracts';
-import { linearChannelToSrgb } from '../colorSpace';
-import type {
-  LinearTriple,
-  ProceduralSurface,
-  ProceduralTileFn,
-  ProceduralTileSize,
-  TexelSample,
-} from './contract';
+import type { SurfaceTilePx } from '../../../../library/sdk/spec/surface';
+import { hash2d } from '../../math/noise';
+import { linearToSrgbByte } from '../colorSpace';
+import type { LinearTriple, ProceduralSurface, ProceduralTileFn, TexelSample } from './contract';
 
 export const fract = (x: number): number => x - Math.floor(x);
-
-const UINT32_RANGE = 4294967296;
-
-const latticeHash = (x: number, y: number, seed: number): number => {
-  let h =
-    (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(seed | 0, 1442695041)) |
-    0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / UINT32_RANGE;
-};
 
 export const mixRgb = (a: LinearTriple, b: LinearTriple, t: number): LinearTriple => [
   a[0] + (b[0] - a[0]) * t,
@@ -57,10 +43,10 @@ export const periodicFbm2 = (
     const iy0 = y0 >= py ? 0 : y0;
     const iy1 = iy0 + 1 >= py ? 0 : iy0 + 1;
     const s = seed + o * 101;
-    const a = latticeHash(ix0, iy0, s);
-    const b = latticeHash(ix1, iy0, s);
-    const c = latticeHash(ix0, iy1, s);
-    const d = latticeHash(ix1, iy1, s);
+    const a = hash2d(ix0, iy0, s);
+    const b = hash2d(ix1, iy0, s);
+    const c = hash2d(ix0, iy1, s);
+    const d = hash2d(ix1, iy1, s);
     const r0 = a + (b - a) * sx;
     const r1 = c + (d - c) * sx;
     sum += (r0 + (r1 - r0) * sy) * amp;
@@ -84,7 +70,7 @@ const axisSign = (i: number, n: number, borderSafe: boolean): number =>
   !borderSafe ? 1 : i === 0 ? 0 : i === n - 1 ? -1 : 1;
 
 const jitterCoord = (sign: number, mx: number, my: number, jitter: number, seed: number): number =>
-  sign === 0 ? 0.5 : 0.5 + (latticeHash(mx, my, seed) - 0.5) * jitter * sign;
+  sign === 0 ? 0.5 : 0.5 + (hash2d(mx, my, seed) - 0.5) * jitter * sign;
 
 const buildBandWraps = (radii: Int32Array, size: number) => {
   const count = radii.length;
@@ -154,8 +140,8 @@ const periodicVoronoiBorderSafe = (
     f1,
     f2,
     edge: f2 - f1,
-    cellHash: latticeHash(bestIx, bestIy, seed + 193),
-    cellHash2: latticeHash(bestIx, bestIy, seed + 311),
+    cellHash: hash2d(bestIx, bestIy, seed + 193),
+    cellHash2: hash2d(bestIx, bestIy, seed + 311),
   };
 };
 
@@ -186,8 +172,8 @@ export const periodicVoronoi2 = (
     for (let ox = -1; ox <= 1; ox += 1) {
       const rx = cx + ox;
       const ix = rx < 0 ? rx + cellsX : rx >= cellsX ? rx - cellsX : rx;
-      const dx = rx + 0.5 + (latticeHash(ix, iy, seed) - 0.5) * jitter - gx;
-      const dy = dyBase + 0.5 + (latticeHash(ix, iy, seedY) - 0.5) * jitter;
+      const dx = rx + 0.5 + (hash2d(ix, iy, seed) - 0.5) * jitter - gx;
+      const dy = dyBase + 0.5 + (hash2d(ix, iy, seedY) - 0.5) * jitter;
       const d2 = dx * dx + dy * dy;
       if (d2 < f1Sq) {
         f2Sq = f1Sq;
@@ -205,8 +191,8 @@ export const periodicVoronoi2 = (
     f1,
     f2,
     edge: f2 - f1,
-    cellHash: latticeHash(bestIx, bestIy, seed + 193),
-    cellHash2: latticeHash(bestIx, bestIy, seed + 311),
+    cellHash: hash2d(bestIx, bestIy, seed + 193),
+    cellHash2: hash2d(bestIx, bestIy, seed + 311),
   };
 };
 
@@ -234,10 +220,12 @@ export const writeSobelNormal = (
 
 const CAVITY_REF_SIZE = 128;
 const CAVITY_REF_RADII = [1, 4, 8] as const;
+const CAVITY_512_RADII = [4, 12, 24, 48] as const;
 const CAVITY_AO_FLOOR = 0.35;
 
 /** Distinct integer sample radii scaled from 128 px `[1, 4, 8]`, deduplicated to prevent double counting. */
-const scaledCavityRadii = (size: number): number[] => {
+const scaledCavityRadii = (size: number): readonly number[] => {
+  if (size === 512) return CAVITY_512_RADII;
   const radii: number[] = [];
   for (const ref of CAVITY_REF_RADII) {
     const r = Math.max(1, Math.round((ref * size) / CAVITY_REF_SIZE));
@@ -392,7 +380,7 @@ export const bakeBasinPotential = (height: Float32Array, depthM: number): Float3
 
 /** Bakes a continuous procedural texel sampler into RGBA8 sRGB, height, cavity AO, basin potential, and roughness. */
 export const bakeProceduralSurface = (
-  size: ProceduralTileSize,
+  size: SurfaceTilePx,
   metallic: number,
   defaultRegion: string,
   reliefDepthM: number,
@@ -409,10 +397,10 @@ export const bakeProceduralSurface = (
     for (let x = 0; x < size; x += 1) {
       const px: TexelSample = sample((x + 0.5) / size, v, size);
       const i = y * size + x;
-      rgba[i * 4] = Math.round(linearChannelToSrgb(px.rgb[0]) * 255);
-      rgba[i * 4 + 1] = Math.round(linearChannelToSrgb(px.rgb[1]) * 255);
-      rgba[i * 4 + 2] = Math.round(linearChannelToSrgb(px.rgb[2]) * 255);
-      rgba[i * 4 + 3] = Math.round(clamp01(px.alpha ?? 1) * 255);
+      rgba[i * 4] = linearToSrgbByte(px.rgb[0]);
+      rgba[i * 4 + 1] = linearToSrgbByte(px.rgb[1]);
+      rgba[i * 4 + 2] = linearToSrgbByte(px.rgb[2]);
+      rgba[i * 4 + 3] = px.alpha === undefined ? 255 : Math.round(clamp01(px.alpha) * 255);
       height[i] = clamp01(px.height);
       roughness[i] = clamp01(px.roughness);
       regions[i] = px.region ?? defaultRegion;

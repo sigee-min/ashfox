@@ -2,10 +2,17 @@ import { clamp01, smoothstep } from '@ashfox/internal-contracts';
 import { ART_DIRECTION_BOUNDS } from '../../../../library/sdk/spec/artDirection';
 import type { SurfaceTilePx } from '../../../../library/sdk/spec/surface';
 import type { RecordEntry } from '../../project/stdlib/records';
-import { linearChannelToSrgb, srgbFromHex, toLinear } from '../colorSpace';
+import { linearToSrgbByte, srgbFromHex, toLinear } from '../colorSpace';
 import type { LinearTriple } from '../procedural/contract';
 import { visitNearest } from '../procedural/cutout';
-import { clampDryReflectance, clampDryRoughness, isDryNonmetal, rgbLuma } from './materials/shared';
+import {
+  clampDryReflectance,
+  clampDryRoughness,
+  isDryNonmetal,
+  rgbLuma,
+  sampleRamp,
+  wrapIdx,
+} from './materials/shared';
 import { sampleLeafBlade, type LeafShapeKind } from './leafShapes';
 
 type LeafCluster = RecordEntry<'leaf_cluster'>['value'];
@@ -29,11 +36,6 @@ interface ShootSeg {
   readonly angle: number;
 }
 
-const wrapCoord = (v: number, size: number): number => {
-  const m = v % size;
-  return m < 0 ? m + size : m;
-};
-
 const nextRand = (state: { s: number }): number => {
   state.s = (state.s + 0x6d2b79f5) | 0;
   let t = Math.imul(state.s ^ (state.s >>> 15), 1 | state.s);
@@ -42,18 +44,6 @@ const nextRand = (state: { s: number }): number => {
 };
 
 const toLinearHex = (hex: string): LinearTriple => toLinear(srgbFromHex(hex));
-
-const encodeSrgbByte = (linear: number): number =>
-  Math.round(linearChannelToSrgb(clamp01(linear)) * 255);
-
-const sampleRamp = (ramp: readonly LinearTriple[], t: number): LinearTriple => {
-  const pos = clamp01(t) * (ramp.length - 1);
-  const lo = Math.min(Math.floor(pos), ramp.length - 2);
-  const f = pos - lo;
-  const a = ramp[lo]!;
-  const b = ramp[lo + 1]!;
-  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
-};
 
 // Scale the whole blade colour to preserve the hue of shaded greens.
 const leafReflectance = (rgb: LinearTriple): LinearTriple => {
@@ -82,9 +72,9 @@ const writeTexel = (
   c.normals[idx * 3] = nx * nz;
   c.normals[idx * 3 + 1] = ny * nz;
   c.normals[idx * 3 + 2] = nz;
-  c.rgba[o4] = encodeSrgbByte(rgb[0]);
-  c.rgba[o4 + 1] = encodeSrgbByte(rgb[1]);
-  c.rgba[o4 + 2] = encodeSrgbByte(rgb[2]);
+  c.rgba[o4] = linearToSrgbByte(rgb[0]);
+  c.rgba[o4 + 1] = linearToSrgbByte(rgb[1]);
+  c.rgba[o4 + 2] = linearToSrgbByte(rgb[2]);
   c.rgba[o4 + 3] = 255;
   c.zBuf[idx] = depth;
   c.ao[idx] = clamp01(ao);
@@ -158,7 +148,7 @@ const paintTwigs = (c: LeafCanvas, cluster: LeafCluster, shoots: readonly ShootS
     const minY = Math.floor(Math.min(s.y0, s.y1) - radius - 1);
     const maxY = Math.ceil(Math.max(s.y0, s.y1) + radius + 1);
     for (let y = minY; y <= maxY; y += 1) {
-      const wy = wrapCoord(y, size);
+      const wy = wrapIdx(y, size);
       for (let x = minX; x <= maxX; x += 1) {
         const t = clamp01(((x - s.x0) * dx + (y - s.y0) * dy) / lenSq);
         const px = s.x0 + dx * t;
@@ -166,7 +156,7 @@ const paintTwigs = (c: LeafCanvas, cluster: LeafCluster, shoots: readonly ShootS
         const dist = Math.hypot(x - px, y - py);
         const rLocal = radius * (1 - 0.45 * t);
         if (dist > rLocal) continue;
-        const idx = wy * size + wrapCoord(x, size);
+        const idx = wy * size + wrapIdx(x, size);
         if (c.zBuf[idx]! > depth) continue;
         const shade = 0.88 + 0.12 * (1 - dist / Math.max(0.5, rLocal));
         writeTexel(
@@ -218,14 +208,14 @@ const paintBladeRaster = (
   const hit = { inside: false, edge: 0, cross: 0, along: 0, vein: 0 };
   for (let y = minY; y <= maxY; y += 1) {
     const dy = y - cy;
-    const rowOff = wrapCoord(y, size) * size;
+    const rowOff = wrapIdx(y, size) * size;
     const uBase = dy * sin * invLength + 0.14;
     const vBase = dy * cos * invHalfWidth;
     for (let x = minX; x <= maxX; x += 1) {
       const dx = x - cx;
       sampleLeafBlade(shape, dx * cos * invLength + uBase, -dx * sin * invHalfWidth + vBase, hit);
       if (!hit.inside) continue;
-      const idx = rowOff + wrapCoord(x, size);
+      const idx = rowOff + wrapIdx(x, size);
       const prevZ = c.zBuf[idx]!;
       const localDepth = clamp01(depth + hit.edge * 0.055 + hit.vein * 0.025);
       if (prevZ >= localDepth) continue;
@@ -313,8 +303,8 @@ const paintBlades = (
     const seg = shoots[i % shoots.length]!;
     const jitter = 0.14 + nextRand(rng) * 0.72;
     const jitterY = 0.14 + nextRand(rng) * 0.72;
-    const px = wrapCoord((gx + jitter) * cell, size);
-    const py = wrapCoord((gy + jitterY) * cell, size);
+    const px = wrapIdx((gx + jitter) * cell, size);
+    const py = wrapIdx((gy + jitterY) * cell, size);
     const side = i % 2 === 0 ? 1 : -1;
     const angle = sampleBladeAngle(shape, seg.angle, side, rng);
     const sizeVar = 0.8 + nextRand(rng) * 0.4;
@@ -362,7 +352,7 @@ const paintBerry = (
 ): void => {
   const n = c.size;
   for (let y = Math.floor(by - r - 1); y <= Math.ceil(by + r + 1); y += 1) {
-    const wy = wrapCoord(y, n);
+    const wy = wrapIdx(y, n);
     for (let x = Math.floor(bx - r - 1); x <= Math.ceil(bx + r + 1); x += 1) {
       const dx = (x - bx) / r;
       const dy = (y - by) / r;
@@ -370,7 +360,7 @@ const paintBerry = (
       if (d2 > 1) continue;
       const nz = Math.sqrt(Math.max(0.05, 1 - d2));
       const rgb = sampleRamp(ramp, clamp01(0.28 + nz * 0.55 - dy * 0.25 - dx * 0.15));
-      writeTexel(c, wy * n + wrapCoord(x, n), rgb, 0.98, 0.78 + 0.22 * nz, 0.36);
+      writeTexel(c, wy * n + wrapIdx(x, n), rgb, 0.98, 0.78 + 0.22 * nz, 0.36);
     }
   }
 };
