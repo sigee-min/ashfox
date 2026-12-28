@@ -1,6 +1,6 @@
 import { particleQuad, particleMesh } from './worldParticlePass';
 import * as THREE from 'three';
-import { compileWorldPass } from './regionalPrograms';
+import { compileWorldPass, disposeWorldPassMaterial } from './regionalPrograms';
 import {
   environment,
   WEATHER_TUNING,
@@ -576,11 +576,12 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
     delete (this.group.userData as { __ashfoxWeatherPrewarm?: unknown }).__ashfoxWeatherPrewarm;
     this.unsubscribeBudget();
     this.budget.reserveWeather(0);
-    this.precipLayer?.geometry.dispose();
-    this.precipLayer?.material.dispose();
+    for (const layer of [this.precipLayer, this.splashLayer]) {
+      if (!layer) continue;
+      layer.geometry.dispose();
+      disposeWorldPassMaterial(layer.material);
+    }
     this.precipLayer = undefined;
-    this.splashLayer?.geometry.dispose();
-    this.splashLayer?.material.dispose();
     this.splashLayer = undefined;
     this.occlusion.dispose();
     this.group.removeFromParent();
