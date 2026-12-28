@@ -2,9 +2,9 @@
 use ashfox_bevy::{animation::*, foundation::*, *};
 use bevy::{math::DVec3, prelude::*, state::state_scoped::DespawnOnExit};
 use gameplay::entities::{EntityCommand::*, *};
+use std::time::Duration;
 use {AnimationPlayer as Ap, AshfoxAnimationActor as Act, AshfoxGraphCache as Gc};
 use {AshfoxChangeQueue as CQ, AshfoxInstanceMap as IM, AshfoxSet as S, AshfoxWorldPhase::*};
-use {JointRole::*, LimbKind::Leg, std::time::Duration};
 #[derive(Resource, Default)]
 struct Log(Vec<usize>, Vec<String>, usize);
 fn rs<T: Resource>(a: &App) -> &T {
@@ -19,10 +19,10 @@ fn go(a: &mut App, p: AshfoxWorldPhase, n: usize) {
 }
 #[test]
 fn plugin_group_schedule_lifecycle_actors_origin() {
+    use S::*;
     use {AshfoxAnimationPlugin as An, AshfoxAssetsPlugin as As};
     use {AshfoxLookPlugin as Lk, AshfoxOriginPlugin as Or, AshfoxRuntimePlugin as Rt};
     use {AshfoxRegionalPlugin as St, AshfoxSocketAttachment as Att, JointDef as J};
-    use {S::*, UpperLimb as U};
     let k = |s: &str| AssetKey::new(s).unwrap();
     let md = bevy::time::TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(0.4));
     let ps = (bevy::MinimalPlugins, AssetPlugin::default(), AshfoxPlugins);
@@ -115,7 +115,7 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     cl.add_curve_to_target(target, curve);
     let handle = a.world_mut().resource_mut::<Assets<_>>().add(cl);
     let j = J::new;
-    let jts = vec![j("r", Root, None), j("p", Hips, None), j("l", U, Some(Leg))];
+    let jts = vec![j("r"), j("p"), j("l")];
     let mut c = ClipSpec {
         travel: None,
         id: "track".into(),

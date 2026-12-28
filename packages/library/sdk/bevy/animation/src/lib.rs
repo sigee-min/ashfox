@@ -134,52 +134,6 @@ pub enum MotionPurpose {
     Aim,
 }
 
-/// Nominal joint roles matching Ashfox `rig_contract` declarations.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum JointRole {
-    /// Root joint.
-    Root,
-    /// Pelvis / hips joint.
-    Hips,
-    /// Spine joint.
-    Spine,
-    /// Chest joint.
-    Chest,
-    /// Neck joint.
-    Neck,
-    /// Head joint.
-    Head,
-    /// Upper limb segment.
-    UpperLimb,
-    /// Lower limb segment.
-    LowerLimb,
-    /// Terminal limb segment.
-    EndLimb,
-    /// Digit / ear / jaw accessory joint.
-    Digit,
-    /// Tail segment.
-    Tail,
-    /// Wing joint, distinct from a segment of a wing limb.
-    Wing,
-    /// Held prop / weapon joint.
-    Prop,
-}
-
-/// Limb kind disambiguating upper vs lower limb segments.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LimbKind {
-    /// Arm limb (upper body).
-    Arm,
-    /// Leg limb (base/lower body).
-    Leg,
-    /// Tentacle limb without an implicit layer.
-    Tentacle,
-    /// Wing limb (upper body).
-    Wing,
-}
-
 /// Authored identity and optional semantics on a glTF node.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -204,7 +158,7 @@ pub struct JointDef {
 
 impl JointDef {
     /// Creates a validated joint definition deriving [`AnimationTargetId`] from its name.
-    pub fn new(id: impl Into<String>, _role: JointRole, _limb: Option<LimbKind>) -> Self {
+    pub fn new(id: impl Into<String>) -> Self {
         let id = id.into();
         let target_id = AnimationTargetId::from_iter([id.as_str()]);
         Self {
@@ -290,6 +244,11 @@ impl SkeletonSchema {
         (1..=self.masks.len())
             .map(ActorLayer)
             .chain([ActorLayer::FULL])
+    }
+
+    /// Returns all validated joints in declaration order.
+    pub fn joints(&self) -> &[JointDef] {
+        &self.joints
     }
 
     fn role_mask(&self, layer: ActorLayer) -> &HashSet<String> {
@@ -565,7 +524,7 @@ impl GraphCacheKey {
         clips: &[ClipSpec],
         source: impl Fn(&ClipSpec) -> ClipSource,
     ) -> Self {
-        let mut rig = schema.joints.clone();
+        let mut rig = schema.joints().to_vec();
         rig.sort_by(|a, b| a.binding.id.cmp(&b.binding.id));
         let mut selection: Vec<_> = clips
             .iter()
@@ -1172,7 +1131,7 @@ impl AshfoxGraphCache {
             return Err(AnimationError::Binding("Too many mask groups".into()));
         }
         for (i, (mask, members)) in schema.masks.iter().enumerate() {
-            for joint in &schema.joints {
+            for joint in schema.joints() {
                 if mask.ordered || !members.contains(&joint.binding.id) {
                     graph.add_target_to_mask_group(joint.target_id, i as u32);
                 }
