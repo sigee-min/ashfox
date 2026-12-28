@@ -211,6 +211,12 @@ impl AshfoxRegionalState {
             ) = o.source.usage();
             #[cfg(feature = "render")]
             if !o.stream.query_only {
+                let rooms = &o.picture.interiors;
+                stats.ready_for_view &= !rooms.inside_pending;
+                stats.failed += rooms.failed.len();
+                if stats.last_error.is_none() {
+                    stats.last_error = rooms.failed.values().next().cloned();
+                }
                 stats.settled &= o.picture.complete() && stats.dependencies == 0;
             }
             stats
@@ -515,6 +521,10 @@ fn drive_regional_world(
             next.failure = Some(why);
         }
         next.stream.hold = live && !next.collision.ready;
+        #[cfg(feature = "render")]
+        {
+            next.stream.hold |= next.picture.interiors.pending;
+        }
         failed = drive(&mut next, &mut commands);
         if let Some(why) = next.failure.take() {
             next.close(&mut commands);

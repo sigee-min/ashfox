@@ -55,7 +55,7 @@ pub struct RegionalStreamStats {
     pub ready: usize,
     /// Tiles queued or being read.
     pub loading: usize,
-    /// Wanted tiles whose last load failed.
+    /// Wanted tiles and nearby interiors whose last load failed.
     pub failed: usize,
     /// Message of the latest failure.
     pub last_error: Option<String>,
@@ -125,7 +125,7 @@ pub struct RegionalStream {
     nodes: HashMap<TileKey, Node>,
     shown: BTreeSet<TileKey>,
     roots: HashSet<TileKey>,
-    entry: HashSet<TileKey>,
+    pub(super) entry: HashSet<TileKey>,
     pub(super) hold: bool,
     ring: HashSet<TileKey>,
     age: HashMap<TileKey, u64>,
@@ -318,23 +318,26 @@ impl RegionalStream {
         self.entry.contains(&key)
     }
 
-    fn uncovered(&self) -> Vec<TileKey> {
-        let mut above = HashSet::new();
-        for mut k in self.shown.iter().copied() {
-            while k.level < self.index.header.root_level {
-                k = k.parent();
-                if !above.insert(k) {
-                    break;
-                }
-            }
+    // A partial set of siblings leaves the rest of the branch uncovered.
+    fn covered_below(&self, key: TileKey) -> bool {
+        if self.shown.contains(&key) {
+            return true;
         }
-        self.target
-            .iter()
+        let mask = self.record(key).children;
+        key.level != 0 && mask != 0 && key.children(mask).all(|child| self.covered_below(child))
+    }
+
+    fn covered(&self, key: TileKey) -> bool {
+        self.covered_below(key) || self.ancestor(key, |up| self.shown.contains(&up)).is_some()
+    }
+
+    fn uncovered(&self) -> Vec<TileKey> {
+        // Fill visible holes at the minimum cut before asking for detail there.
+        self.entry
+            .union(&self.target)
             .copied()
-            .filter(|k| {
-                !above.contains(k)
-                    && !self.shown.contains(k)
-                    && self.ancestor(*k, |p| self.shown.contains(&p)).is_none()
+            .filter(|&key| {
+                !self.covered(key) && self.ancestor(key, |up| self.entry.contains(&up)).is_none()
             })
             .collect()
     }
@@ -451,9 +454,11 @@ impl RegionalStream {
     }
 
     fn coarsen(&mut self, to: TileKey, step: &mut RegionalStep) {
-        for old in self.shown.clone() {
-            if self.ancestor(old, |up| up == to).is_some() {
-                self.set_shown(old, false, step);
+        if self.record(to).children != 0 {
+            for old in self.shown.clone() {
+                if self.ancestor(old, |up| up == to).is_some() {
+                    self.set_shown(old, false, step);
+                }
             }
         }
         self.set_shown(to, true, step);
@@ -487,12 +492,14 @@ impl RegionalStream {
             self.coarsen(root, step);
             return;
         }
+        // A newly admitted parent cannot also leave in the same presentation.
+        let previous = self.shown.clone();
         for key in self.uncovered() {
             if self.is_ready(key) {
-                self.set_shown(key, true, step);
+                self.coarsen(key, step);
             }
         }
-        for key in self.shown.clone() {
+        for key in previous {
             if !self.shown.contains(&key) || (recovering && !self.exceeds(key)) {
                 continue;
             }
@@ -710,6 +717,7 @@ impl RegionalStream {
             let overdue = self.admissions - since >= self.budget.requests as u64 * 2;
             (
                 !self.ring.contains(key),
+                !self.entry.contains(key),
                 !overdue,
                 if overdue { since } else { 0 },
             )
@@ -862,6 +870,7 @@ impl RegionalStream {
             ready_for_view: verified
                 && !self.shown.is_empty()
                 && self.ring.iter().all(|k| self.shown.contains(k))
+                && self.entry.iter().all(|&key| self.covered(key))
                 && over == 0
                 && failed == 0
                 && self.blocked.is_none(),

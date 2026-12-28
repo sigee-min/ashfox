@@ -141,9 +141,9 @@ pub(crate) struct Interiors {
     held: HashMap<Part, u64>,
     /// Placements that were told to have no room in the budget.
     crowded: HashSet<String>,
-    failed: HashSet<String>,
-    pub(super) inside_pending: bool,
-    pub(super) pending: bool,
+    pub(crate) failed: HashMap<String, String>,
+    pub(crate) inside_pending: bool,
+    pub(crate) pending: bool,
 }
 
 impl Interiors {
@@ -242,12 +242,16 @@ pub(crate) fn furnish(
     mut state: ResMut<AshfoxRegionalState>,
 ) {
     let state = &mut *state;
-    for open in state.open.iter_mut().chain(&mut state.next) {
+    for (world, staged) in [(&mut state.open, false), (&mut state.next, true)] {
+        let Some(open) = world else { continue };
         let look = Dress {
             key: scenes.look.key.clone(),
             arrays: open.picture.arrays.clone(),
         };
-        for (key, message) in furnish_world(open, &mut commands, &scenes, &look) {
+        for (key, message) in furnish_world(open, staged, &mut commands, &scenes, &look) {
+            if staged {
+                open.failure = Some(message.clone());
+            }
             commands.trigger(AshfoxTileFailed { key, message });
         }
     }
@@ -255,6 +259,7 @@ pub(crate) fn furnish(
 
 fn furnish_world(
     open: &mut OpenWorld,
+    staged: bool,
     commands: &mut Commands,
     scenes: &Scenes,
     look: &Dress,
@@ -267,7 +272,13 @@ fn furnish_world(
     inside.pending = false;
     inside.inside_pending = false;
     // Only the finest tiles own placements a room can be entered at.
-    for &key in open.picture.shown.iter().filter(|key| key.level == 0) {
+    // A replacement furnishes its hidden entry tiles before publishing them.
+    let tiles = if staged {
+        &open.stream.entry
+    } else {
+        &open.picture.shown
+    };
+    for &key in tiles.iter().filter(|key| key.level == 0) {
         let current = open.tiles.get(&key).zip(open.picture.resident.get(&key));
         if let Some((tile, resident)) = current {
             let origin = resident.origin;
@@ -301,10 +312,10 @@ fn furnish_world(
                         .rooms
                         .get(&id)
                         .is_some_and(|room| room.progress.is_some());
-                    inside.pending |= !ready;
+                    inside.pending |= !ready && !inside.failed.contains_key(&p.id);
                     if metres == 0. && !ready {
                         inside.inside_pending = true;
-                        if inside.failed.contains(&p.id) || inside.crowded.contains(&p.id) {
+                        if inside.failed.contains_key(&p.id) || inside.crowded.contains(&p.id) {
                             open.failure =
                                 Some(format!("required interior {} unavailable in {key:?}", p.id));
                         }
@@ -321,7 +332,7 @@ fn furnish_world(
     for id in gone.cloned().collect::<Vec<_>>() {
         inside.empty(&id, commands);
     }
-    inside.failed.retain(|id| ids.contains(id.as_str()));
+    inside.failed.retain(|id, _| ids.contains(id.as_str()));
     inside.crowded.retain(|id| ids.contains(id.as_str()));
     let (stream, models) = (&mut open.stream, &mut open.picture.models);
     inside.release(header, stream, models, &scenes.memory);
@@ -331,7 +342,7 @@ fn furnish_world(
         let Some(interior) = &header.archetypes[at].interior else {
             continue;
         };
-        if inside.failed.contains(&p.id) {
+        if inside.failed.contains_key(&p.id) {
             continue;
         }
         if !inside.rooms.contains_key(&id) {
@@ -380,8 +391,9 @@ fn furnish_world(
         });
         let parts = shell.into_iter().chain(props).collect::<Vec<_>>();
         if let Some(message) = parts.iter().flatten().find_map(|(m, _)| m.err()) {
-            failed.push((key, format!("interior of {}: {message}", p.id)));
-            inside.failed.insert(p.id.clone());
+            let message = format!("interior of {}: {message}", p.id);
+            inside.failed.insert(p.id.clone(), message.clone());
+            failed.push((key, message));
             inside.empty(&id, commands);
             continue;
         }
