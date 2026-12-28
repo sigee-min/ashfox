@@ -45,12 +45,11 @@ const cases: readonly object[] = [
     model: 'string',
     pitch: 240,
     damping: 0.25,
-    stiffness: 0.2,
     brightness: 0.7,
   },
   { kind: 'waveguide', model: 'blade', pitch: 320 },
   { kind: 'waveguide', model: 'creak', pitch: 220 },
-  { kind: 'waveguide', model: 'pipe', pitch: 330, damping: 0.2, stiffness: 0.1, brightness: 0.6 },
+  { kind: 'waveguide', model: 'pipe', pitch: 330, damping: 0.2, brightness: 0.6 },
   {
     kind: 'shockwave',
     pitch: 55,
@@ -103,6 +102,22 @@ for (const source of cases) {
     const custom = STD_BANKS.map((b) => ({ ...b, source: rename(b.source) }));
     assert.deepEqual(compileSoundSource(rename(src), 'renamed', custom)[0]!.wav, first.wav);
     assert.ok(first.rms > 0 && first.peak < 1);
+    if ('model' in source) {
+      const override = (key: string) =>
+        compileSoundSource(src.replace('pitch =', `${key} = 0.9; pitch =`), 'voice', STD_BANKS)[0]!
+          .wav;
+      if (source.model === 'pipe') {
+        assert.throws(() => override('stiffness'), /stiffness/);
+        const invalid = STD_BANKS.map((b) => ({
+          ...b,
+          source: b.source.replace('jet_delay =', 'stiffness = 0; jet_delay ='),
+        }));
+        assert.throws(() => compileSoundSource(src, 'bank', invalid), /stiffness/);
+      } else assert.notDeepEqual(override('stiffness'), first.wav);
+      if (source.model === 'pipe' || source.model === 'creak')
+        assert.notDeepEqual(override('bow_pressure'), first.wav);
+      else assert.throws(() => override('bow_pressure'), /bowPressure/);
+    }
     if ('model' in source && source.model === 'blade') {
       const changed = custom.map((b) => ({
         ...b,

@@ -53,7 +53,7 @@ module standard {
     friction = 0.55; pressure = 0.6;
   }
   export instrument pipe {
-    damping = 0.22; stiffness = 0; brightness = 0.6;
+    damping = 0.22; brightness = 0.6;
     jet_delay = 0.45; pressure = 0.6;
   }
 

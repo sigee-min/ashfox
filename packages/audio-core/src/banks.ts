@@ -77,11 +77,12 @@ export const readBank = <K extends Exclude<BankKind, 'ambience'>>(
     const sustained = Number(data.jetDelay !== undefined) + Number(data.friction !== undefined);
     if (sustained + Number(data.burstMs !== undefined) !== 1)
       fail(path, 'choose one excitation using burst_ms, friction or jet_delay');
-    if (
-      (data.pressure !== undefined) !== Boolean(sustained) ||
-      (sustained && data.coupling !== undefined)
-    )
-      fail(path, 'pressure requires sustained excitation and coupling requires a burst');
+    if ((data.stiffness !== undefined) !== (data.jetDelay === undefined))
+      fail(`${path}.stiffness`, 'stiffness is required only for burst and friction excitation');
+    if ((data.pressure !== undefined) !== Boolean(sustained))
+      fail(`${path}.pressure`, 'pressure is required only for friction and jet excitation');
+    if (sustained && data.coupling !== undefined)
+      fail(`${path}.coupling`, 'coupling requires a burst');
   }
   if (kind === 'boundary') {
     const absorption = data.absorption as number[];

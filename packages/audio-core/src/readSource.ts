@@ -215,9 +215,14 @@ const readWhooshSource = (s: Record<string, unknown>, path: string): WhooshSourc
 
 const readWaveguideSource = (s: Record<string, unknown>, path: string): WaveguideSource => {
   soundBlock(s, soundSchemas.waveguide, path);
+  const model = readBank('instrument', s.model, `${path}.model`);
+  if (s.stiffness !== undefined && model.stiffness === undefined)
+    fail(`${path}.stiffness`, 'instrument has no dispersion');
+  if (s.bowPressure !== undefined && model.pressure === undefined)
+    fail(`${path}.bowPressure`, 'instrument has no sustained excitation');
   return {
     kind: 'waveguide',
-    model: readBank('instrument', s.model, `${path}.model`),
+    model,
     pitch: readControl(s.pitch, 20, 8000, `${path}.pitch`),
     ...readOptNums(s, path, [
       ['damping', 0, 1],
