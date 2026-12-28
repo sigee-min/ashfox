@@ -1,5 +1,6 @@
 ashfox 1
 model cross_lamp {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/rigid" as rigid;
   import "std/model/grain" as grains;
   import "std/asset/furniture/frame" as fittings;
@@ -13,10 +14,10 @@ model cross_lamp {
     texture tones {
       density = 2; background = oak; background_alpha = 255;
       palette {
-        oak = ramp(#825130, warm);
-        iron = ramp(#403436, warm);
-        gold = ramp(#bb7639, warm);
-        stone = ramp(#80746a, warm);
+        oak = ramp(#825130, ramps.warm);
+        iron = ramp(#403436, ramps.warm);
+        gold = ramp(#bb7639, ramps.warm);
+        stone = ramp(#80746a, ramps.warm);
       }
       chart stone_24x3x24 : stone {}
       chart stone_18x5x18 : stone {}

@@ -1,5 +1,6 @@
 ashfox 1
 model worker {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -14,11 +15,11 @@ model worker {
     texture uniform {
       density = 2; background = boot; background_alpha = 255;
       palette {
-        coat = ramp(#d89838, cool);
-        cloth = ramp(#344d60, cool);
-        hide = ramp(#82472c, warm);
-        trim = ramp(#ffc74c, warm);
-        boot = ramp(#302833, cool);
+        coat = ramp(#d89838, ramps.cool);
+        cloth = ramp(#344d60, ramps.cool);
+        hide = ramp(#82472c, ramps.warm);
+        trim = ramp(#ffc74c, ramps.warm);
+        boot = ramp(#302833, ramps.cool);
       }
       chart pelvis : finish.shaded_cloth { fill = cloth; }
       chart belt : finish.shaded_leather { fill = hide; }
@@ -41,12 +42,12 @@ model worker {
     texture details {
       density = 2; background = boot; background_alpha = 255;
       palette {
-        coat = ramp(#d89838, cool);
-        hide = ramp(#82472c, warm);
-        trim = ramp(#ffc74c, warm);
-        boot = ramp(#302833, cool);
-        steel = ramp(#97adb9, cool);
-        ivory = ramp(#ffeabb, warm);
+        coat = ramp(#d89838, ramps.cool);
+        hide = ramp(#82472c, ramps.warm);
+        trim = ramp(#ffc74c, ramps.warm);
+        boot = ramp(#302833, ramps.cool);
+        steel = ramp(#97adb9, ramps.cool);
+        ivory = ramp(#ffeabb, ramps.warm);
       }
       stamp lamp {
         size = (18px, 2px);
@@ -110,7 +111,7 @@ model worker {
     texture atlas {
       density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#975336, warm); blush = ramp(#b85944, warm);
+        skin = ramp(#975336, ramps.warm); blush = ramp(#b85944, ramps.warm);
         x = #372335; y = #372335;
         b = #372335; t = #372335; h = #975336; d = #822c19;
         a = #ffffff; u = #fff5de; e = #328587;
@@ -130,7 +131,7 @@ model worker {
     texture atlas {
       density = 2; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#975336, warm); hair = ramp(#492d25, warm); shade = ramp(#372335, warm);
+        skin = ramp(#975336, ramps.warm); hair = ramp(#492d25, ramps.warm); shade = ramp(#372335, ramps.warm);
       }
       chart neck : portrait.relief { fill = skin; }
       chart head : finish.skin_finish { fill = skin; }

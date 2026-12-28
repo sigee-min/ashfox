@@ -91,9 +91,6 @@
     "packages/engine-core/src/compiler/program/asset/compile.ts::compileWorkspaceCandidate": {
       "cognitive": 27
     },
-    "packages/engine-core/src/compiler/program/asset/compile.ts::walkAst": {
-      "cognitive": 31
-    },
     "packages/engine-core/src/compiler/program/asset/geometry.ts::lowerIndexedAssetGeometry": {
       "cognitive": 29
     },
@@ -120,9 +117,6 @@
     },
     "packages/engine-core/src/compiler/program/asset/hir/scope.ts::resolveClosureDesigns": {
       "cognitive": 30
-    },
-    "packages/engine-core/src/compiler/program/asset/hir/scope.ts::resolveDesignRefExpr": {
-      "cognitive": 27
     },
     "packages/engine-core/src/compiler/program/asset/hir/surface.ts::buildComponent": {
       "cognitive": 35

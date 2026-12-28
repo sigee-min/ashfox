@@ -1,3 +1,5 @@
+import { rampFromProfile } from '../../textures/oklch';
+import { expandRampFive } from '../../textures/paletteRamp';
 import { lowerDesignValue } from '../../project/program/syntax/designBuiltins';
 import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/designResolve';
 import {
@@ -231,6 +233,36 @@ const resolveSpriteGraph = (
   return graph;
 };
 
+const resolveMaterialRamp = (
+  graph: SpriteGraph,
+  path: string,
+  material: Record<string, unknown>,
+) => {
+  const { profile, ramp, ...fields } = material;
+  if (profile === undefined) return material;
+  if (
+    typeof profile !== 'string' ||
+    !Array.isArray(ramp) ||
+    ramp.length !== 1 ||
+    typeof ramp[0] !== 'string' ||
+    !/^#[0-9a-f]{6}$/i.test(ramp[0])
+  )
+    throw spriteSyntaxError(
+      'sprite.contract',
+      path,
+      'profile and one base colour',
+      String(material.id),
+    );
+  const parts = profile.split('.');
+  const alias = parts.length === 2 ? parts[0] : undefined;
+  const owner = alias ? graph.spriteLookups.get(path)!.importTargets.get(alias) : path;
+  const design = owner && graph.units.get(owner)?.typedDesigns.get(parts.at(-1)!);
+  if (!design || design.schema !== 'ramp_profile' || parts.length > 2)
+    throw spriteSyntaxError('sprite.contract', path, 'local or imported ramp_profile', profile);
+  if (alias) recordImportUse(graph.usedImports, path, alias);
+  return { ...fields, ramp: expandRampFive(rampFromProfile(ramp[0], design.value)) };
+};
+
 const buildRawSpriteDocument = (graph: SpriteGraph) => {
   const { entry } = graph;
   const { item: baseItem } = graph.units.get(entry)!;
@@ -256,7 +288,8 @@ const buildRawSpriteDocument = (graph: SpriteGraph) => {
       for (const item of exp[kind]) {
         // Resolve references for module-wide import hygiene, but only materialize used resources.
         const resolved = resolveSpriteDesigns(graph, p, item) as Record<string, unknown>;
-        if (selected[kind].has(item.id)) resources[kind].push(resolved);
+        const resource = kind === 'materials' ? resolveMaterialRamp(graph, p, resolved) : resolved;
+        if (selected[kind].has(item.id)) resources[kind].push(resource);
       }
     }
   }

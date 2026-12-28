@@ -1,5 +1,6 @@
 ashfox 1
 model sapper {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -13,9 +14,9 @@ model sapper {
     texture atlas {
       density = 2; background = void; background_alpha = 255;
       palette {
-        void = #151e2c; coat = ramp(#cb7627, cool); canvas = ramp(#4b4c4b, cool);
-        hide = ramp(#70412d, warm); gold = ramp(#ffd35a, warm);
-        boot = ramp(#34303a, cool);
+        void = #151e2c; coat = ramp(#cb7627, ramps.cool); canvas = ramp(#4b4c4b, ramps.cool);
+        hide = ramp(#70412d, ramps.warm); gold = ramp(#ffd35a, ramps.warm);
+        boot = ramp(#34303a, ramps.cool);
       }
       chart pelvis : finish.shaded_cloth { fill = canvas; }
       chart belt : finish.shaded_leather { fill = hide; }
@@ -38,12 +39,12 @@ model sapper {
     texture trim {
       density = 2; background = boot; background_alpha = 255;
       palette {
-        hide = ramp(#70412d, warm);
-        gold = ramp(#ffd35a, warm);
-        hair = ramp(#48424a, cool);
-        skin = ramp(#88a657, cool);
-        boot = ramp(#34303a, cool);
-        copper = ramp(#ee832d, warm);
+        hide = ramp(#70412d, ramps.warm);
+        gold = ramp(#ffd35a, ramps.warm);
+        hair = ramp(#48424a, ramps.cool);
+        skin = ramp(#88a657, ramps.cool);
+        boot = ramp(#34303a, ramps.cool);
+        copper = ramp(#ee832d, ramps.warm);
         glass = #427887; glint = #bcf5e9;
       }
       stamp lens {
@@ -100,7 +101,7 @@ model sapper {
     texture atlas {
       density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#88a657, warm); accent = #40312b; blush = ramp(#909149, warm);
+        skin = ramp(#88a657, ramps.warm); accent = #40312b; blush = ramp(#909149, ramps.warm);
         x = #252033; y = #252033;
         b = #252033; t = #252033; h = #252033; d = #737f3a;
         a = #ffffff; u = #fff5de; e = #f99014;
@@ -130,7 +131,7 @@ model sapper {
     texture atlas {
       density = 2; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#88a657, warm); hair = ramp(#48424a, warm); shade = ramp(#252033, warm);
+        skin = ramp(#88a657, ramps.warm); hair = ramp(#48424a, ramps.warm); shade = ramp(#252033, ramps.warm);
       }
       chart neck : portrait.relief { fill = skin; }
       chart head : finish.skin_finish { fill = skin; }

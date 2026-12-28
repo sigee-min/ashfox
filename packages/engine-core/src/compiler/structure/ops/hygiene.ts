@@ -119,6 +119,8 @@ const checkUnitHygiene = (
       markAliases(imports, mood, floor_pattern, baseboard, wainscot, molding, ceiling, truss);
     }
     if (record.schema === 'asset_ref') imports.add(record.value.source);
+    if (record.schema === 'surface_texture' || record.schema === 'leaf_cluster')
+      markAliases(imports, record.value.profile);
     if (record.schema === 'surface') {
       const { texture, side, border } = record.value;
       markAliases(imports, texture, side, border);

@@ -1,5 +1,6 @@
 ashfox 1
 model beacon_warden {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/boss_multi" as rig;
   import "std/model/motion/encounters" as moves;
   import "std/core/material/finish" as finish;
@@ -8,7 +9,7 @@ model beacon_warden {
     material opaque { edge_wear = 0; }
     texture atlas {
       density = 2; background = dark; background_alpha = 255;
-      palette { dark = ramp(#263249, warm); stone = ramp(#758fa4, warm); copper = ramp(#d78745, warm); gold = ramp(#ffd879, warm); teal = ramp(#287578, warm); }
+      palette { dark = ramp(#263249, ramps.warm); stone = ramp(#758fa4, ramps.warm); copper = ramp(#d78745, ramps.warm); gold = ramp(#ffd879, ramps.warm); teal = ramp(#287578, ramps.warm); }
       chart copper_16x5x8 : finish.shaded_leather { fill = copper; }
       chart teal_18x14x10 : finish.shaded_leather { fill = teal; }
       chart dark_10x9x1 : finish.shaded_leather { fill = dark; }

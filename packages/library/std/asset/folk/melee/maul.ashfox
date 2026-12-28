@@ -1,5 +1,6 @@
 ashfox 1
 model maul {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/prop/weapon" as arms;
   import "std/core/hook/combat" as combat;
   import "std/core/material/finish" as finish;
@@ -12,10 +13,10 @@ model maul {
       background = iron;
       background_alpha = 255;
       palette {
-        iron = ramp(#253143, warm);
-        blade = ramp(#d3edfa, cool);
-        gold = ramp(#d38542, warm);
-        wood = ramp(#5f3520, warm);
+        iron = ramp(#253143, ramps.warm);
+        blade = ramp(#d3edfa, ramps.cool);
+        gold = ramp(#d38542, ramps.warm);
+        wood = ramp(#5f3520, ramps.warm);
       }
       chart maul_haft : finish.shaded_leather { fill = wood; }
       chart maul_ferrule : finish.shaded_leather { fill = gold; }

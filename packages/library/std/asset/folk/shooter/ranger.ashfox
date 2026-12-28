@@ -1,5 +1,6 @@
 ashfox 1
 model ranger {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -18,9 +19,9 @@ model ranger {
     texture atlas {
       density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
       palette {
-        void = #151e2c; coat = ramp(#396451, cool); canvas = ramp(#75654b, cool);
-        hide = ramp(#794735, warm); gold = ramp(#e6b656, warm);
-        boot = ramp(#322d2c, cool);
+        void = #151e2c; coat = ramp(#396451, ramps.cool); canvas = ramp(#75654b, ramps.cool);
+        hide = ramp(#794735, ramps.warm); gold = ramp(#e6b656, ramps.warm);
+        boot = ramp(#322d2c, ramps.cool);
       }
       chart pelvis : finish.shaded_cloth { fill = canvas; }
       chart belt : finish.shaded_leather { fill = hide; }
@@ -43,11 +44,11 @@ model ranger {
     texture trim {
       density = 2; atlas = (128px, 128px); background = boot; background_alpha = 255;
       palette {
-        coat = ramp(#396451, cool);
-        canvas = ramp(#75654b, cool);
-        hide = ramp(#794735, warm);
-        gold = ramp(#e6b656, warm);
-        boot = ramp(#322d2c, cool);
+        coat = ramp(#396451, ramps.cool);
+        canvas = ramp(#75654b, ramps.cool);
+        hide = ramp(#794735, ramps.warm);
+        gold = ramp(#e6b656, ramps.warm);
+        boot = ramp(#322d2c, ramps.cool);
       }
       chart brim : finish.shaded_leather { fill = hide; }
       chart fold : finish.shaded_cloth { fill = coat; }
@@ -92,7 +93,7 @@ model ranger {
     texture atlas {
       density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#d89764, warm); accent = #884932; blush = ramp(#e08256, warm);
+        skin = ramp(#d89764, ramps.warm); accent = #884932; blush = ramp(#e08256, ramps.warm);
         x = #46292a; y = #d89764;
         b = #46292a; t = #d89764; h = #d89764; d = #c37047;
         a = #ffffff; u = #fff5de; e = #904530;
@@ -119,7 +120,7 @@ model ranger {
     texture atlas {
       density = 2; atlas = (128px, 128px); background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#d89764, warm); hair = ramp(#482e27, warm); shade = ramp(#46292a, warm);
+        skin = ramp(#d89764, ramps.warm); hair = ramp(#482e27, ramps.warm); shade = ramp(#46292a, ramps.warm);
       }
       chart neck : portrait.relief { fill = skin; }
       chart head : finish.skin_finish { fill = skin; }

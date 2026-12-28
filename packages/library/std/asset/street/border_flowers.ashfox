@@ -1,5 +1,6 @@
 ashfox 1
 model border_flowers {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/rigid" as rigid;
   import "std/model/grain" as grains;
   traits { tags = [flora, flower]; }
@@ -16,14 +17,14 @@ model border_flowers {
     texture tones {
       density = 2; background = stem; background_alpha = 255;
       palette {
-        stem = ramp(#426231, warm);
-        leaf = ramp(#74963d, warm);
-        shade = ramp(#34542d, warm);
-        rose = ramp(#db3931, warm);
-        cream = ramp(#fff3df, warm);
-        lilac = ramp(#ac72df, warm);
-        gold = ramp(#f7ae23, warm);
-        pollen = ramp(#ffda56, warm);
+        stem = ramp(#426231, ramps.warm);
+        leaf = ramp(#74963d, ramps.warm);
+        shade = ramp(#34542d, ramps.warm);
+        rose = ramp(#db3931, ramps.warm);
+        cream = ramp(#fff3df, ramps.warm);
+        lilac = ramp(#ac72df, ramps.warm);
+        gold = ramp(#f7ae23, ramps.warm);
+        pollen = ramp(#ffda56, ramps.warm);
       }
       chart stem_1x9x1 : stem {}
       chart rose_3x2x3 : rose {}

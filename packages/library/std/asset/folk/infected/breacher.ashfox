@@ -1,5 +1,6 @@
 ashfox 1
 model breacher {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -15,12 +16,12 @@ model breacher {
     texture atlas {
       density = 2; background = ink; background_alpha = 255;
       palette {
-        coat = ramp(#d4692a, cool);
-        trim = ramp(#f5bb4e, warm);
-        cloth = ramp(#394454, cool);
-        skin = ramp(#829486, cool);
-        scar = ramp(#6c2932, warm);
-        ink = ramp(#211e2b, cool);
+        coat = ramp(#d4692a, ramps.cool);
+        trim = ramp(#f5bb4e, ramps.warm);
+        cloth = ramp(#394454, ramps.cool);
+        skin = ramp(#829486, ramps.cool);
+        scar = ramp(#6c2932, ramps.warm);
+        ink = ramp(#211e2b, ramps.cool);
       }
       chart hips : finish.shaded_cloth { fill = cloth; }
       chart girdle : finish.shaded_leather { fill = ink; }
@@ -174,7 +175,7 @@ model breacher {
     texture atlas {
       density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#829486, warm); accent = #763642; blush = ramp(#8a7f78, warm);
+        skin = ramp(#829486, ramps.warm); accent = #763642; blush = ramp(#8a7f78, ramps.warm);
         x = #272633; y = #272633;
         b = #272633; t = #272633; h = #272633; d = #6d6d69;
         a = #241a29; u = #241a29; e = #241a29;
@@ -205,7 +206,7 @@ model breacher {
     texture atlas {
       render_mode = emissive; density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#211323, warm); k = #211323; s = #566663; d = #454549; p = #281527; i = #ef2e27; c = #ff9923;
+        skin = ramp(#211323, ramps.warm); k = #211323; s = #566663; d = #454549; p = #281527; i = #ef2e27; c = #ff9923;
       }
       chart light { layout = box; fill = skin; }
     }

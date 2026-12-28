@@ -1,5 +1,6 @@
 ashfox 1
 model arm_post {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/rigid" as rigid;
   import "std/model/prop/lantern" as lamp;
   import "std/asset/furniture/frame" as frame;
@@ -19,9 +20,9 @@ model arm_post {
     texture atlas {
       density = 2; background = seam; background_alpha = 255;
       palette {
-        seam = ramp(#162137, cool);
-        blue_steel = ramp(#406d95, cool);
-        buff = ramp(#ffca66, cool);
+        seam = ramp(#162137, ramps.cool);
+        blue_steel = ramp(#406d95, ramps.cool);
+        buff = ramp(#ffca66, ramps.cool);
         navy = (#112038, #203d5c, #3a6186);
         gilt = (#87461d, #d7903e, #f7c968);
       }

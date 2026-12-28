@@ -1,6 +1,7 @@
 ashfox 1
 // 5.16m modern LED streetlight with galvanized pole, enamel arm and emissive LED head from std/model/prop/modern_urban.
 model modern_streetlight {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/rigid" as rigid;
   import "std/model/prop/modern_urban" as prop;
   import "std/model/prop/street_finish" as glow_kit;
@@ -36,8 +37,8 @@ model modern_streetlight {
     texture atlas {
       density = 2; background = seam; background_alpha = 255;
       palette {
-        seam = ramp(#162b40, cool);
-        pearl = ramp(#e1edf2, cool);
+        seam = ramp(#162b40, ramps.cool);
+        pearl = ramp(#e1edf2, ramps.cool);
         galvanized = (#455364, #748a9c, #bdcdda);
         marine = (#102c49, #145e86, #3ba0af);
         ceramic = (#aad1dc, #dcebe6, #fffbe8);

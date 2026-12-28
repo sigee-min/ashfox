@@ -1,5 +1,6 @@
 ashfox 1
 model reef_drake {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/winged_quadruped" as rig;
   import "std/model/motion/classic/drake" as moves;
   import "std/core/material/finish" as finish;
@@ -9,11 +10,11 @@ model reef_drake {
     texture atlas {
       density = 2; background = ink; background_alpha = 255;
       palette {
-        ink = ramp(#192642, warm);
-        coat = ramp(#23737a, warm);
-        bright = ramp(#34c6ac, warm);
-        trim = ramp(#ffac31, warm);
-        pale = ramp(#f9e6ae, warm);
+        ink = ramp(#192642, ramps.warm);
+        coat = ramp(#23737a, ramps.warm);
+        bright = ramp(#34c6ac, ramps.warm);
+        trim = ramp(#ffac31, ramps.warm);
+        pale = ramp(#f9e6ae, ramps.warm);
       }
       chart coat_10x10x22 : finish.shaded_leather { fill = coat; }
       chart pale_6x7x2 : finish.shaded_leather { fill = pale; }

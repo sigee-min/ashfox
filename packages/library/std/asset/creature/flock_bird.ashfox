@@ -1,6 +1,7 @@
 ashfox 1
 // A black-capped tern with a forked tail and pointed wings.
 model flock_bird {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/winged" as rig;
   import "std/model/motion/flight" as moves;
   import "std/model/motion/winged" as soar;
@@ -11,13 +12,13 @@ model flock_bird {
     texture atlas {
       density = 2; background = snow; background_alpha = 255;
       palette {
-        snow = ramp(#f7f2dd, warm);
-        mist = ramp(#97b2bf, cool);
-        slate = ramp(#536d88, cool);
-        ink = ramp(#1b2339, cool);
-        eye = ramp(#130f21, cool);
-        coral = ramp(#df4b29, warm);
-        glint = ramp(#fff6cd, warm);
+        snow = ramp(#f7f2dd, ramps.warm);
+        mist = ramp(#97b2bf, ramps.cool);
+        slate = ramp(#536d88, ramps.cool);
+        ink = ramp(#1b2339, ramps.cool);
+        eye = ramp(#130f21, ramps.cool);
+        coral = ramp(#df4b29, ramps.warm);
+        glint = ramp(#fff6cd, ramps.warm);
       }
       stamp eye_stripe {
         size = (2px, 2px);

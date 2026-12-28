@@ -1,3 +1,4 @@
+import { rampFromProfile } from '../../textures/oklch';
 import { isSurfaceTilePx } from '../../../../library/sdk/spec/surface';
 import type { RecordEntry, RecordRegistry } from '../../project/stdlib/records';
 import { SourceFailureError } from '../../project/source/failure';
@@ -152,18 +153,46 @@ export const resolveSurfaces = (
   records: RecordRegistry,
   pbrAssets?: ReadonlyMap<string, WorkspacePbrAsset>,
 ): readonly WorldSurface[] => {
+  const recipes = new Map<WorldSurface['recipe'], WorldSurface['recipe']>();
+  const resolveRecipe = <T extends WorldSurface['recipe']>(record: T): T => {
+    assertTexelGrid(record);
+    const { profile, ramp } = record.value;
+    if (profile === undefined) return record;
+    if (
+      ramp.length !== 1 ||
+      (record.schema === 'surface_texture' && record.value.source === 'pbr_maps')
+    )
+      throw new SourceFailureError([
+        {
+          file: record.file,
+          code: 'surface.recipe',
+          message: record.id + ' needs a single procedural base colour with profile.',
+        },
+      ]);
+    const design = records.get('ramp_profile', {
+      file: record.file,
+      id: profile,
+      span: record.span,
+      ...(!profile.includes('.') && { target: record.file }),
+    });
+    const recipe = {
+      ...record,
+      value: { ...record.value, profile: undefined, ramp: rampFromProfile(ramp[0]!, design.value) },
+    };
+    recipes.set(record, recipe);
+    return recipe;
+  };
   const resolvedMapsByTex = new Map<string, ResolvedPbrMapSet>();
-  for (const rec of records.all('surface_texture')) {
-    assertTexelGrid(rec);
+  for (const source of records.all('surface_texture')) {
+    const rec = resolveRecipe(source);
     if (rec.value.source === 'pbr_maps') {
       resolvedMapsByTex.set(`${rec.file}#${rec.id}`, resolvePbrRecipeMaps(rec, pbrAssets));
     } else {
       validateProceduralRecipe(rec);
     }
   }
-  for (const record of records.all('leaf_cluster')) {
-    const { file, id, value } = record;
-    assertTexelGrid(record);
+  for (const source of records.all('leaf_cluster')) {
+    const { file, id, value } = resolveRecipe(source);
     if (value.ramp.length < 2)
       throw new SourceFailureError([
         {
@@ -184,7 +213,8 @@ export const resolveSurfaces = (
   const surfaces = records.all('surface').map((record) => {
     const id = record.value.texture;
     const ref = { file: record.file, id, span: record.span };
-    const recipe = records.get(['leaf_cluster', 'surface_texture'], ref);
+    const source = records.get(['leaf_cluster', 'surface_texture'], ref);
+    const recipe = recipes.get(source) ?? source;
     const pbrMaps =
       recipe.schema === 'surface_texture'
         ? resolvedMapsByTex.get(`${recipe.file}#${recipe.id}`)

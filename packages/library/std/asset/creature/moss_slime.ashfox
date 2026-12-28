@@ -1,5 +1,6 @@
 ashfox 1
 model moss_slime {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/slime" as rig;
   import "std/model/motion/encounters" as moves;
   import "std/core/material/finish" as finish;
@@ -8,7 +9,7 @@ model moss_slime {
     material opaque { edge_wear = 0; }
     texture atlas {
       density = 2; background = dark; background_alpha = 255;
-      palette { dark = ramp(#182e30, warm); mint = ramp(#a1e897, warm); fern = ramp(#105445, warm); gold = ramp(#ffcc5d, warm); }
+      palette { dark = ramp(#182e30, ramps.warm); mint = ramp(#a1e897, ramps.warm); fern = ramp(#105445, ramps.warm); gold = ramp(#ffcc5d, ramps.warm); }
       chart fern_12x3x10 : finish.shaded_leather { fill = fern; }
       chart mint_10x6x8 : finish.shaded_leather { fill = mint; }
       chart dark_1x2x1 : finish.shaded_leather { fill = dark; }

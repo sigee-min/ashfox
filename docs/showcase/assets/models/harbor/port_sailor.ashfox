@@ -1,5 +1,6 @@
 ashfox 1
 model port_sailor {
+  import "std/core/palette/ramps" as ramps;
   import "std/core/material/finish" as finish;
   import "std/model/motion/humanoid/locomotion" as move;
   import "std/model/face/portrait" as portrait;
@@ -31,12 +32,12 @@ model port_sailor {
       background = cap;
       background_alpha = 255;
       palette {
-        navy = ramp(#1f3c5c, cool);
-        navy_dark = ramp(#182e47, cool);
-        gold = ramp(#e0ad48, metal);
-        bark = ramp(#3b2a1e, warm);
-        cap = ramp(#2a2e38, cool);
-        slate_mid = ramp(#39404f, cool);
+        navy = ramp(#1f3c5c, ramps.cool);
+        navy_dark = ramp(#182e47, ramps.cool);
+        gold = ramp(#e0ad48, ramps.metal);
+        bark = ramp(#3b2a1e, ramps.warm);
+        cap = ramp(#2a2e38, ramps.cool);
+        slate_mid = ramp(#39404f, ramps.cool);
       }
       chart pelvis : finish.shaded_cloth { fill = cap; }
       chart belt : brass {}
@@ -62,9 +63,9 @@ model port_sailor {
       background = cap;
       background_alpha = 255;
       palette {
-        cap = ramp(#2a2e38, cool);
-        navy = ramp(#1f3c5c, cool);
-        gold = ramp(#e0ad48, metal);
+        cap = ramp(#2a2e38, ramps.cool);
+        navy = ramp(#1f3c5c, ramps.cool);
+        gold = ramp(#e0ad48, ramps.metal);
       }
       chart crown : finish.shaded_cloth { fill = navy; }
       chart band : brass {}
@@ -92,8 +93,8 @@ model port_sailor {
     texture atlas {
       density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
       palette {
-        stubble = ramp(#995044, warm);
-        skin = ramp(#d7a98c, warm); blush = ramp(#d07c67, warm);
+        stubble = ramp(#995044, ramps.warm);
+        skin = ramp(#d7a98c, ramps.warm); blush = ramp(#d07c67, ramps.warm);
         x = #382831; y = #382831;
         b = #382831; t = #382831; h = #d7a98c; d = #995044;
         a = #ffffff; u = #fff5de; e = #387ca0;
@@ -113,7 +114,7 @@ model port_sailor {
     texture atlas {
       density = 2; atlas = (128px, 128px); background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#d7a98c, warm); hair = ramp(#543c34, warm); shade = ramp(#382831, warm);
+        skin = ramp(#d7a98c, ramps.warm); hair = ramp(#543c34, ramps.warm); shade = ramp(#382831, ramps.warm);
       }
       chart neck : portrait.relief { fill = skin; }
       chart head : finish.skin_finish { fill = skin; }

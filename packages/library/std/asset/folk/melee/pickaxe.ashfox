@@ -1,5 +1,6 @@
 ashfox 1
 model pickaxe {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/prop/weapon" as arms;
   import "std/core/material/finish" as finish;
 
@@ -11,10 +12,10 @@ model pickaxe {
       background = iron;
       background_alpha = 255;
       palette {
-        iron = ramp(#525063, warm);
-        blade = ramp(#d3edfa, cool);
-        gold = ramp(#f6b84e, warm);
-        wood = ramp(#703c2e, warm);
+        iron = ramp(#525063, ramps.warm);
+        blade = ramp(#d3edfa, ramps.cool);
+        gold = ramp(#f6b84e, ramps.warm);
+        wood = ramp(#703c2e, ramps.warm);
       }
       chart shaft : finish.shaded_leather { fill = wood; }
       chart collar : finish.shaded_leather { fill = gold; }

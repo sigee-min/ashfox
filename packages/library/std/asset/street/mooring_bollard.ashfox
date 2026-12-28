@@ -1,6 +1,7 @@
 ashfox 1
 // A cast-iron T head on a square foot, with a worn brass collar.
 model mooring_bollard {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/rigid" as rigid;
   import "std/model/grain" as grains;
 
@@ -13,7 +14,7 @@ model mooring_bollard {
     material opaque { edge_wear = 0.12; }
     texture metal {
       density = 2; background = iron; background_alpha = 255;
-      palette { iron = ramp(#38404a, metal); brass = ramp(#b38447, metal); }
+      palette { iron = ramp(#38404a, ramps.metal); brass = ramp(#b38447, ramps.metal); }
       chart plate : cast {}
       chart neck : cast {}
       chart head : cast {}

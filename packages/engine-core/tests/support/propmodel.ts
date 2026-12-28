@@ -12,7 +12,7 @@ const units = (metres: number) => Number((metres * 16).toFixed(4));
 const finish = (name: string, lit: boolean) => `texture ${name} {
  density = 2; background = base; background_alpha = 255;
  ${lit ? 'render_mode = emissive; surface_role = prop_glass_glow;' : 'tone painterly; surface_role = prop_stone_cut;'}
- palette { rim = ramp(#faf1cc, warm); base = ramp(#40283b, warm); coat = ramp(${lit ? '#ffe37a' : '#84cfc8'}, metal); }
+ palette { rim = ramp(#faf1cc, ramps.warm); base = ramp(#40283b, ramps.warm); coat = ramp(${lit ? '#ffe37a' : '#84cfc8'}, ramps.metal); }
  ${name === 'body' ? 'chart brace { layout = box; fill = coat; grain = grains.soft; surface_role = prop_metal; pattern border { paint = base; width = 1px; edges = bottom; } pattern ao { strength = 0.4; radius = 1u; } } chart post { layout = box; fill = base; grain = grains.clustered; surface_role = prop_wood_plank; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.6u; } }' : ''}
  chart ${name} { layout = box; fill = coat; grain = grains.soft; pattern gradient { to = base; axis = y; soft = 0.2; } pattern border { paint = rim; width = 1px; edges = bottom; } pattern ao { strength = 0.4; radius = 1u; } }
 }`;
@@ -64,6 +64,7 @@ const finishFile = () => ({
 module finish {
   import "./marker.ashfox" as shape;
   import "std/model/grain" as grains;
+  import "std/core/palette/ramps" as ramps;
   export surface paint: shape.Skin {
     material = opaque;
     ${finish('body', false)}

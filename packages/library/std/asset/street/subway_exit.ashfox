@@ -1,5 +1,6 @@
 ashfox 1
 model subway_exit {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/rigid" as rigid;
   import "std/model/prop/modern_urban" as urban;
   import "std/model/prop/street_finish" as finish;
@@ -51,10 +52,10 @@ model subway_exit {
     texture atlas {
       density = 2; background = seam; background_alpha = 255;
       palette {
-        seam = ramp(#162434, cool);
-        frost = ramp(#d2f4fd, cool);
-        honey = ramp(#ffe890, cool);
-        slate = ramp(#485860, cool);
+        seam = ramp(#162434, ramps.cool);
+        frost = ramp(#d2f4fd, ramps.cool);
+        honey = ramp(#ffe890, ramps.cool);
+        slate = ramp(#485860, ramps.cool);
         blue = (#0c2944, #0f557c, #1580a0);
         steel = (#65717c, #90a1a8, #dae5e8);
         glazing = (#347994, #78c3d3, #b4e2e7);

@@ -1,5 +1,6 @@
 ashfox 1
 module bow{
+  import "std/core/palette/ramps" as ramps;
 import "std/core/material/finish" as finish;
 import "std/model/prop/weapon" as arms;
 import "std/model/rig/biped" as biped;
@@ -87,7 +88,7 @@ cube broadhead{at=(-1u,-1u,-15.75u);size=(2u,2u,3u);surface=skin.head;}
     material opaque { edge_wear = 0; }
     texture gear {
       density = 2; atlas = (128px, 128px); background = leather; background_alpha = 255;
-      palette { wood = ramp(#edb879, warm); guard = ramp(#ff8243, warm); leather = ramp(#462435, warm); }
+      palette { wood = ramp(#edb879, ramps.warm); guard = ramp(#ff8243, ramps.warm); leather = ramp(#462435, ramps.warm); }
       chart case_hide : finish.shaded_leather { fill = leather; }
       chart shaft : finish.shaded_leather { fill = wood; }
       chart rim : finish.shaded_leather { fill = guard; }

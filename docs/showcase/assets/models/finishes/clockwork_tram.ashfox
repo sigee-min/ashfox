@@ -1,5 +1,6 @@
 ashfox 1
 module clockwork_tram_finish{
+  import "std/core/palette/ramps" as ramps;
 import "std/core/material/finish" as finish;
 import "std/core/material/metal"{enamel_coat,enamel_ink,enamel_light,enamel_shade,enamel_signal,polished_trim};
 import "std/model/grain" as grains;
@@ -8,12 +9,12 @@ export surface hero_paint{
  texture atlas{
   density=2;background=ink;background_alpha=255;
   palette{
-   ink=ramp(#383838,cool);
+   ink=ramp(#383838,ramps.cool);
    coat=(#803b35,#a45348,#df957c);
-   light=ramp(#eae0cb,warm);
-   trim=ramp(#bc884d,metal);
-   signal=ramp(#d79949,vivid);
-   shade=ramp(#693b32,warm);
+   light=ramp(#eae0cb,ramps.warm);
+   trim=ramp(#bc884d,ramps.metal);
+   signal=ramp(#d79949,ramps.vivid);
+   shade=ramp(#693b32,ramps.warm);
   }
   chart deck:enamel_ink{paint_key=hero_paint_c57416ed87bc__deck;}
   chart sill:enamel_coat{paint_key=hero_paint_c57416ed87bc__sill;}

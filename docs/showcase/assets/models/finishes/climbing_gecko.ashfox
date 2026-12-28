@@ -1,5 +1,6 @@
 ashfox 1
 module climbing_gecko_finish{
+  import "std/core/palette/ramps" as ramps;
 import "std/core/material/natural"{natural_coat,natural_light,natural_shade,natural_signal,natural_trim};
 import "std/model/grain" as grains;
 style dorsal_coat : natural_coat {
@@ -10,17 +11,17 @@ export surface hero_paint{
  texture atlas{
   density=2;background=ink;background_alpha=255;
   palette{
-   c=ramp(#789951,organic);
-   l=ramp(#e6dfbf,warm);
-   i=ramp(#22402c,cool);
+   c=ramp(#789951,ramps.organic);
+   l=ramp(#e6dfbf,ramps.warm);
+   i=ramp(#22402c,ramps.cool);
    a=#c28b55;
-   ink=ramp(#22402c,cool);
-   coat=ramp(#789951,organic);
-   light=ramp(#e6dfbf,warm);
+   ink=ramp(#22402c,ramps.cool);
+   coat=ramp(#789951,ramps.organic);
+   light=ramp(#e6dfbf,ramps.warm);
    amber=#c28b55;
-   trim=ramp(#c79b60,organic);
-   signal=ramp(#d17d41,vivid);
-   shade=ramp(#396d47,stone);
+   trim=ramp(#c79b60,ramps.organic);
+   signal=ramp(#d17d41,ramps.vivid);
+   shade=ramp(#396d47,ramps.stone);
   }
 
 

@@ -1,6 +1,7 @@
 ashfox 1
 // A blocky sheep that grazes.
 model sheep {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/quadruped" as rig;
   import "std/model/motion/grazing" as moves;
   import "std/model/motion/quadruped" as travel;
@@ -13,7 +14,7 @@ model sheep {
     material opaque { edge_wear = 0; }
     texture coat {
       density = 2; background = wool; background_alpha = 255;
-      palette { wool = ramp(#dcd6c8, warm); face = ramp(#71554b, warm); coal = ramp(#261e25, warm); blush = ramp(#e0a38b, warm); }
+      palette { wool = ramp(#dcd6c8, ramps.warm); face = ramp(#71554b, ramps.warm); coal = ramp(#261e25, ramps.warm); blush = ramp(#e0a38b, ramps.warm); }
       chart fleece_10x7x14 : fleece {}
       chart fleece_8x1x12 : fleece {}
       chart dark_3x2x3 : dark {}

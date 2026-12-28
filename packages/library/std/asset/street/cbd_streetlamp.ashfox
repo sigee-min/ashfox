@@ -1,5 +1,6 @@
 ashfox 1
 model cbd_streetlamp {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/rigid" as rigid;
   import "std/model/prop/modern_urban" as urban;
   import "std/model/prop/street_finish" as finish;
@@ -37,9 +38,9 @@ model cbd_streetlamp {
     texture atlas {
       density = 2; background = seam; background_alpha = 255;
       palette {
-        seam = ramp(#1d2533, cool);
-        silver = ramp(#c2d4de, cool);
-        honey = ramp(#f3be54, cool);
+        seam = ramp(#1d2533, ramps.cool);
+        silver = ramp(#c2d4de, ramps.cool);
+        honey = ramp(#f3be54, ramps.cool);
         enamel = (#0a2338, #104b6b, #246889);
         steel = (#465664, #8293a8, #e1eced);
         bronze = (#884e22, #c28336, #f4d28c);

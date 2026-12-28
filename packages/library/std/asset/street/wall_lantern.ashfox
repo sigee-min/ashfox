@@ -1,5 +1,6 @@
 ashfox 1
 model wall_lantern {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/rigid" as rigid;
   import "std/model/prop/lantern" as lamp;
   import "std/asset/furniture/frame" as frame;
@@ -19,9 +20,9 @@ model wall_lantern {
     texture atlas {
       density = 2; background = seam; background_alpha = 255;
       palette {
-        seam = ramp(#101c25, cool);
-        verdigris = ramp(#39706d, cool);
-        buff = ramp(#ffdc83, cool);
+        seam = ramp(#101c25, ramps.cool);
+        verdigris = ramp(#39706d, ramps.cool);
+        buff = ramp(#ffdc83, ramps.cool);
         patina = (#10242c, #193b43, #38737a);
         gilt = (#87461d, #d7903e, #f7c968);
       }

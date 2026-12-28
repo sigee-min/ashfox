@@ -1,5 +1,6 @@
 ashfox 1
 model spider {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/arthropod" as rig;
   import "std/model/motion/arthropod/actions" as moves;
   import "std/core/material/finish" as finish;
@@ -9,11 +10,11 @@ model spider {
     texture atlas {
       density = 2; background = ink; background_alpha = 255;
       palette {
-        ink = ramp(#19152e, warm);
-        deep = ramp(#3d284a, warm);
-        mid = ramp(#98576b, warm);
-        glow = ramp(#f95436, warm);
-        milk = ramp(#ffe3a4, warm);
+        ink = ramp(#19152e, ramps.warm);
+        deep = ramp(#3d284a, ramps.warm);
+        mid = ramp(#98576b, ramps.warm);
+        glow = ramp(#f95436, ramps.warm);
+        milk = ramp(#ffe3a4, ramps.warm);
       }
       chart mid_10x2x2 : finish.shaded_leather { fill = mid; }
       chart deep_8x3x11 : finish.shaded_leather { fill = deep; }
