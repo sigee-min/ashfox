@@ -519,6 +519,36 @@ fn regional_vectors_select_and_walk_alike() {
     let q = from_value(s["cases"][5]["query"].clone()).unwrap();
     world.refit(1., |_, key| (e[0].frame(key), DVec3::ZERO));
     assert!((world.query(&q, &mut scratch, &mut credit).hits[0].distance - 1.25).abs() < 1e-10);
+    let pivot = world.query(&q, &mut scratch, &mut credit).hits[0].point - 2. * DVec3::X;
+    let other = Instance::new("a".into(), &body, Frame::IDENTITY);
+    world.pose([&e[0], &other], 0., |_, _| DVec3::NAN);
+    assert_eq!(world.query(&q, &mut scratch, &mut credit).status, "miss");
+    let (x, y, z, zero) = (DVec3::X, DVec3::Y, DVec3::Z, DVec3::ZERO);
+    for (linear, angular_velocity, pivot, expected) in [
+        (zero, 2. * y, pivot, &[y, -4. * z][..]),
+        (zero, DVec3::NAN, pivot, &[y]),
+        (x, zero, pivot, &[y, x]),
+        (x, zero, DVec3::INFINITY, &[y]),
+        (x, zero, pivot, &[y, x]),
+        (DVec3::NAN, zero, pivot, &[y]),
+        (zero, y * f64::MAX, pivot, &[]),
+    ] {
+        let epoch = world.epoch();
+        let motion = spatial::RigidVelocity {
+            linear,
+            angular_velocity,
+            pivot,
+        };
+        world.refit(0., |id, key| {
+            (e[0].frame(key), if id == "a" { y.into() } else { motion })
+        });
+        assert!(world.epoch() > epoch);
+        let answer = world.query(&q, &mut scratch, &mut credit);
+        let empty = expected.is_empty();
+        assert_eq!(answer.status, if empty { "truncated" } else { "hit" });
+        let velocities = answer.hits.iter().map(|h| h.velocity);
+        assert!(velocities.eq(expected.iter().copied()));
+    }
     let budget = spatial::SpatialBudget {
         frame: 3,
         ..Default::default()

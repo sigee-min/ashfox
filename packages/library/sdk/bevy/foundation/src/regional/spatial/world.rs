@@ -16,7 +16,7 @@ type SharedHit = Hit<Arc<str>, Arc<Surface>>;
 pub struct SpatialAnswer<'a> {
     /// All inspected products belong to this revision.
     pub revision: &'a RegionalRevision,
-    /// Shared query status. `truncated` with no hits means work or scratch ran out.
+    /// `truncated` with no hits means exhausted work or scratch, or unrepresentable contact velocity.
     pub status: &'static str,
     /// Nearest results in canonical order. Only `miss` certifies free space.
     pub hits: &'a [SharedHit],
@@ -241,7 +241,18 @@ struct Feature<P = Vec<V>> {
     hit: SharedHit,
 }
 impl Feature {
-    fn place(&mut self, frame: Frame, velocity: V, seconds: f64) {
+    fn place(&mut self, frame: Frame, motion: impl Into<RigidVelocity>, seconds: f64) -> bool {
+        let motion = motion.into();
+        // Empty bounds exclude the part from the tree until a valid refit.
+        self.min = V::INFINITY;
+        self.max = V::NEG_INFINITY;
+        if !motion.linear.is_finite()
+            || !motion.angular_velocity.is_finite()
+            || !motion.pivot.is_finite()
+        {
+            return false;
+        }
+        let velocity = motion.linear;
         self.frame = frame;
         self.hit.velocity = velocity;
         let delta = velocity * seconds;
@@ -252,8 +263,6 @@ impl Feature {
             .map(|axis| V::from(axis).cmpne(V::ZERO).bitmask());
         axes.sort_unstable();
         self.aligned = axes == [1, 2, 4] && self.canonical;
-        self.min = V::INFINITY;
-        self.max = V::NEG_INFINITY;
         for &p in &self.points {
             let point = frame.point(p);
             self.min = self.min.min(point);
@@ -261,6 +270,7 @@ impl Feature {
         }
         self.min += delta.min(V::ZERO);
         self.max += delta.max(V::ZERO);
+        true
     }
 }
 struct Node {
@@ -1082,7 +1092,7 @@ impl SpatialWorld {
     }
     /// Update existing parts in place each simulation step. Supply the world transform and
     /// linear velocity per part or one rigid root velocity shared by all its parts.
-    /// Call `pose` on membership changes.
+    /// Non-finite motion leaves the part inactive until corrected. Call `pose` on membership changes.
     pub fn refit<M: Into<RigidVelocity>>(
         &mut self,
         seconds: f64,
@@ -1091,19 +1101,20 @@ impl SpatialWorld {
         let mut changed = self.seconds != seconds;
         self.seconds = seconds;
         for feature in &mut self.moving.features {
-            let entity = &feature.hit.entity;
-            let (frame, motion) = sample(entity, feature.hit.frame.as_deref());
+            let (frame, motion) = sample(&feature.hit.entity, feature.hit.frame.as_deref());
             let motion = motion.into();
-            let velocity = motion.linear;
-            if motion.angular_velocity != V::ZERO {
+            let was_active = feature.min != V::INFINITY;
+            let moved = feature.frame.pos != frame.pos
+                || feature.frame.basis != frame.basis
+                || feature.hit.velocity != motion.linear;
+            let active = feature.place(frame, motion, seconds);
+            changed |= was_active != active || (active && moved);
+            let entity = &feature.hit.entity;
+            if active && motion.angular_velocity != V::ZERO {
                 changed |= self.rotations.insert(entity.clone(), motion) != Some(motion);
             } else if !self.rotations.is_empty() {
                 changed |= self.rotations.remove(entity).is_some();
             }
-            changed |= feature.frame.pos != frame.pos
-                || feature.frame.basis != frame.basis
-                || feature.hit.velocity != velocity;
-            feature.place(frame, velocity, seconds);
         }
         if changed {
             self.epoch += 1;
@@ -1255,6 +1266,16 @@ impl SpatialWorld {
                     s.truncated = false;
                 }
             }
+            if !self.rotations.is_empty() {
+                for hit in &mut s.hits {
+                    if let Some(motion) = self.rotations.get(&hit.entity) {
+                        hit.velocity = motion.velocity_at(hit.point);
+                        if !hit.velocity.is_finite() {
+                            return None;
+                        }
+                    }
+                }
+            }
             Some(if s.truncated {
                 "truncated"
             } else if s.hits.is_empty() {
@@ -1266,12 +1287,6 @@ impl SpatialWorld {
         allowance.remaining -= allowed - s.remaining;
         if matches!(status, Some("unknown") | None) {
             s.hits.clear();
-        } else if !self.rotations.is_empty() {
-            for hit in &mut s.hits {
-                if let Some(motion) = self.rotations.get(&hit.entity) {
-                    hit.velocity = motion.velocity_at(hit.point);
-                }
-            }
         }
         SpatialAnswer {
             revision: &self.revision,
