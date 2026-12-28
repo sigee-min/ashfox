@@ -109,7 +109,7 @@ world seed and volume name determine the noise. Renaming a box keeps its place i
 
 #### Blend terrain sources
 
-Place up to 15 more terrain rectangles inside the first terrain. Give each one a world-space
+Place up to 15 more terrain rectangles inside the domain terrain. Give each one a world-space
 centre with `at` and `frame = world`. The lower X and Z edges belong to the rectangle and the
 upper edges fall outside it. Zones named with `on` use their source's footprint. Put all
 `volume` operations on the world domain. They run in written order after blending.

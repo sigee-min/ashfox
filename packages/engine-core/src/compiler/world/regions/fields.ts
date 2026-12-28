@@ -86,13 +86,15 @@ export function contributors(
     const weight = influence(source, x, z, seed);
     if (!weight) continue;
     const height = elevation(source, x, z, seed);
+    // Depth grows down. At cell centres [near, far) in depth becomes
+    // (height - far, height - near] in altitude. Keep density continuous.
     const low = Math.max(
       source.altitude?.[0] ?? -Infinity,
-      source.depth ? height - source.depth[1] : -Infinity,
+      source.depth ? Math.floor(height - source.depth[1] + 0.5) : -Infinity,
     );
     const high = Math.min(
       source.altitude?.[1] ?? Infinity,
-      source.depth ? height - source.depth[0] : Infinity,
+      source.depth ? Math.floor(height - source.depth[0] + 0.5) : Infinity,
     );
     if (low < high) samples.push({ source, weight, height, low, high });
   }

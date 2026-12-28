@@ -89,7 +89,7 @@ const waterOf = (input: RegionalInput, plan: RegionalPlan, sources: RegionalSour
 const soundscapeOf = (input: RegionalInput, plan: RegionalPlan, sources: RegionalSources) => {
   const { ambience } = resolveWorldAmbience(input.intent.sourcePath, sources.read, sources.scope);
   const { records } = sources.scope;
-  const rules = plan.ambience.map((rule) => {
+  const rules = plan.field.ambience.map((rule) => {
     const { path, name } = rule.preset;
     const preset = records.get('ambience_preset', { file: path, id: name, target: path });
     return { ...rule, preset: presetLabel(records.binding(preset)) };

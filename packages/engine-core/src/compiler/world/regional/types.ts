@@ -276,16 +276,18 @@ export interface TileContent {
 }
 
 export interface RegionalPlan {
-  readonly field: TerrainField;
+  /** Weather and ambience apply to every contributor with their full combined weight. */
+  readonly field: TerrainField & {
+    /** Of the look, as written there. */
+    readonly weather?: LookWeatherSpec;
+    /** The rules of the world audio, as written there. */
+    readonly ambience: readonly WorldAmbienceRule[];
+  };
   readonly seed: number;
   readonly terrain: RegionTerrainSpec;
   readonly summary: CatchmentSummary;
   readonly surfaces: readonly PlanSurface[];
   readonly ground: PlanGround;
-  /** Of the look, as written there. */
-  readonly weather?: LookWeatherSpec;
-  /** The rules of the world audio, as written there. */
-  readonly ambience: readonly WorldAmbienceRule[];
   /** What the author should hear about; none of it stops the build. */
   readonly warnings: readonly {
     readonly severity: 'warning';

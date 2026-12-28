@@ -18,6 +18,8 @@ world traverse {
   terrain reeds {
     preset = p.marsh; size = (100m, 96m); at = (-62m, 0m, -46m); frame = world;
     priority = 4; transition = 22b; climate = (0, 76); erosion = 0.7;
+    axis_x = [-45b, -20b, 16b, 29b]; axis_z = [-37b, -6b, 6b, 38b];
+    width = [13b, 25b, 18b, 9b]; relief = [-12b, -15b, -14b, -10b]; falloff = [1, 0.42, 0.6, 1];
   }
   terrain channel {
     preset = p.outcrop; size = (144m, 192m); at = (38m, 8m, 0m); frame = world;

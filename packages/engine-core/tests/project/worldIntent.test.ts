@@ -311,6 +311,14 @@ const run = async (): Promise<void> => {
     [B.replace('frame = zone;', ''), 'world.missing-frame', [P, A]],
     [B.replace('at = (0b, 0b); frame = zone;', 'frame = zone;'), 'world.orphan-frame', [P, A]],
     [B.replace('at = (0b, 0b); frame = zone;', ''), 'world.missing-field', [P, A]],
+    [B.replace(/priority = 1;[^}]+}/, '}'), 'world.terrain-domain', [P, A]],
+    [
+      B.replace(/terrain g2 [^}]+}/, (row) =>
+        Array.from({ length: 16 }, (_, i) => row.replace('g2', 'extra' + i)).join(' '),
+      ),
+      'world.invalid-terrain',
+      [P, A],
+    ],
     [B.replace('weight = 0', 'weight = -1'), 'world.out-of-range', [P, A]],
     [B.replace('phase = 0b', 'phase = 4b'), 'world.invalid-terrain', [P, A]],
     [B.replace('[1, 2]', '[1]'), 'world.invalid-terrain', [P, A]],

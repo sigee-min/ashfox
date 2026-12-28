@@ -249,7 +249,7 @@ function layersOf(
     const samples = contributors(sources, x, z, seed);
     const cuts = new Set([floor, 32767]);
     for (const s of samples) {
-      for (const y of [s.low, s.high]) if (y > floor && y < 32767) cuts.add(Math.ceil(y - 0.5));
+      for (const y of [s.low, s.high]) if (y > floor && y < 32767) cuts.add(y);
     }
     if (cuts.size === 2 && !samples.some((s) => s.source.altitude || s.source.depth)) return [];
     const sorted = [...cuts].sort((a, b) => a - b);

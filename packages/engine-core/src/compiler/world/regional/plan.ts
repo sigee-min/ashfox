@@ -49,7 +49,7 @@ const waterKindsOf = ({ spec, summary }: ReturnType<typeof resolveTerrain>): Wat
 /** Sound rules that no listener of this world can satisfy, at whatever height it is. */
 const unheardRules = (
   { intent }: RegionalInput,
-  { ambience, waterKinds, tiles }: Pick<RegionalPlan, 'ambience' | 'waterKinds' | 'tiles'>,
+  { field: { ambience }, waterKinds, tiles }: Pick<RegionalPlan, 'field' | 'waterKinds' | 'tiles'>,
 ): RegionalPlan['warnings'] => {
   const built = () => [...tiles.values()].some((tile) => tile.structures.length > 0);
   return ambience.flatMap((rule) => {
@@ -77,7 +77,7 @@ const scaledPlants = (surfaces: RegionalPlan['surfaces'], factor = 1): RegionalP
 export const planRegionalWorld = (input: RegionalInput): RegionalResult => {
   try {
     const terrain = resolveTerrain(input.intent, input.packs);
-    const facts = { ...planGround(input, terrain.spec.id), ...factsOf(input) };
+    const { ground, surfaces } = planGround(input, terrain.spec.id);
     const stats: ZoneStats = {
       frontageSolves: 0,
       portChanges: 0,
@@ -99,10 +99,10 @@ export const planRegionalWorld = (input: RegionalInput): RegionalResult => {
     const laidOut = {
       seed: terrain.seed,
       terrain: terrain.spec,
-      field: terrain.field,
+      field: { ...terrain.field, ...factsOf(input) },
       summary: terrain.summary,
-      ...facts,
-      surfaces: scaledPlants(facts.surfaces, input.floraDensity),
+      ground,
+      surfaces: scaledPlants(surfaces, input.floraDensity),
       zones,
       start: planStart(input.intent, zones),
       waterKinds: waterKindsOf(terrain),

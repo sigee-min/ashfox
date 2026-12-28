@@ -10,6 +10,8 @@ module profiles {
 
   export terrain pasture {
     base = 16m; relief = 3m; sea = 4m;
+    landform inlet { kind = basin; at = (-127m, -18m); radius = 97m; delta = 2m; retain_water = false; }
+    landform outlet { kind = basin; at = (36m, 8m); radius = 84m; delta = 1m; retain_water = false; }
     top = land.meadow; soil = land.earth; soil_depth = 2m;
     rock = land.rock; rock_slope = 1;
     shore = land.beach; shore_width = 2b; bed = land.pebble_bed;
@@ -21,7 +23,7 @@ module profiles {
     shore = land.beach; shore_width = 2b; bed = land.pebble_bed;
   }
   export terrain marsh {
-    base = 4m; relief = 2m; sea = 4m;
+    base = 15m; relief = 3m; sea = 4m;
     top = natural.MossSurface; soil = land.earth; soil_depth = 2m;
     shore = land.pebble_bed; shore_width = 2b; bed = land.pebble_bed;
   }
