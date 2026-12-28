@@ -85,7 +85,8 @@ function voxelCatalog(
   for (const material of d.materials) {
     const rgb = material.tint && parseInt(material.tint.slice(1), 16);
     faces.push({
-      layer: material.layer ?? 0,
+      ground: !d.size,
+      layer: material.layer,
       uv,
       tint:
         typeof rgb === 'number' ? ((rgb & 255) << 16) | (rgb & 0xff00) | (rgb >>> 16) : undefined,
@@ -608,10 +609,8 @@ async function openVoxelRegion(
           faces.length,
         );
         const layers = input.tile ? terrain : archetype;
-        for (const [i, { palette }] of directory.bricks.entries()) {
-          if (!demands.some((d) => d[i] === 2)) continue;
-          for (const layer of section.palettes.get(palette)!.layers) layers.add(layer);
-        }
+        for (const palette of section.palettes.values())
+          for (const layer of palette.layers) layers.add(layer);
         voxelCatalog(section, faces, rows, mapping);
         const trims = await voxelPlacementTrims(input, section, models, cover, demands);
         voxelBricks(runtime, input, section, bricks, arena, demands, trims);
@@ -620,11 +619,12 @@ async function openVoxelRegion(
     const blocks = linkVoxelBlocks(runtime, rows, generation.blocks ?? []);
     bindVoxelDirectory(bricks, runtime, arena, mapping);
     for (const data of held) data.length = 0;
-    // The static entry cover can finish later or omit layers used by editable pages.
-    await Promise.all([
-      mount.layers('terrain', [...terrain]),
-      mount.layers('archetype', [...archetype]),
-    ]);
+    // Any linked state can enter a drawable brick through a synchronous edit.
+    if (bricks.some((brick) => brick.demand === 2))
+      await Promise.all([
+        mount.layers('terrain', [...terrain]),
+        mount.layers('archetype', [...archetype]),
+      ]);
     checkVoxel(mount.current());
     runtime.open(previous);
     linkVoxelAnchors(runtime, arena, bricks);

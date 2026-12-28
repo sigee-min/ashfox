@@ -103,7 +103,7 @@ if(VOXEL_TERRAIN){
   _light_st.x=mod(_light_st.x,64.);
 }
 voxelTint=vec4(vec3(uvec3(face.z,face.z>>8u,face.z>>16u)&255u)/255.,1.);
-if((face.w>1u)!=VOXEL_PANE)position=vec3(0.);
+if(face.w!=VOXEL_SURFACE)position=vec3(0.);
 #ifdef VOXEL_TRIM
 if(quad>=voxelCount){
   int k=((quad-voxelCount)*3+min(2,corner))*5;
@@ -207,25 +207,26 @@ function voxelShadowMask(
 function bindVoxelProgram(
   mesh: THREE.Mesh,
   tables: VoxelTables,
-  pane: boolean,
+  surface: number,
   terrain: boolean,
   mask: number,
   at: readonly number[],
   owner?: { id: string; lights: readonly RegionalLight[] },
 ) {
   const material = mesh.material as THREE.Material;
-  const key = '|voxel:' + Number(pane) + Number(terrain) + ':' + (terrain ? 0 : mask);
+  const pane = surface === 3;
+  const key = '|voxel:' + surface + Number(terrain) + ':' + (terrain ? 0 : mask);
   const voxelUvScale = { value: getArraySurface(material)?.uvScale ?? 1 };
   const bridge = threeAdapter().materialHooks;
   const lighting = (terrain ? '' : '#define ASHFOX_VOXEL_SHELL\n') + voxelLighting;
   const visibility = terrain ? '1.' : '(voxelTint.a==0.?1.:voxelVisibility())';
   function vertex(
     shader: Pick<THREE.WebGLProgramParametersWithUniforms, 'uniforms' | 'vertexShader'>,
-    ground = terrain,
+    corners = terrain,
   ) {
     Object.assign(shader.uniforms, tables, { voxelUvScale });
     shader.vertexShader =
-      (mask && !ground ? '#define VOXEL_TRIM ' + mask + '\n' : '') +
+      (mask && !corners ? '#define VOXEL_TRIM ' + mask + '\n' : '') +
       voxelDeclarations +
       shader.vertexShader.replace(
         /void main\s*\(\s*\)\s*\{/,
@@ -233,7 +234,8 @@ function bindVoxelProgram(
           match +
           voxelVertex
             .replaceAll('VOXEL_PANE', String(pane))
-            .replace('VOXEL_TERRAIN', String(ground)),
+            .replace('VOXEL_SURFACE', surface + 'u')
+            .replace('VOXEL_TERRAIN', String(corners)),
       );
   }
   function install(

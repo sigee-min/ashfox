@@ -21,9 +21,9 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
-pub(super) const GLASS: usize = 12;
+pub(super) const GLASS: usize = 18;
 const CASTERS: usize = GLASS + 1;
-const GROUPS: usize = CASTERS + 2;
+const GROUPS: usize = CASTERS + 3;
 
 fn material(group: usize) -> usize {
     if group >= CASTERS {
@@ -46,14 +46,17 @@ pub struct Draw {
     shore: u32,
     end: usize,
     address: u32,
-    /// Six spans per solid material, glass, then two coalesced caster ranges.
+    /// Six spans each for terrain, opaque and masked blocks, glass, then solid casters.
     pub counts: [u32; GROUPS],
     light: usize,
     shell: Option<[Aabb; 2]>,
 }
 impl Draw {
     pub(super) fn bounds(&self, group: usize) -> Option<Aabb> {
-        self.shell.as_ref()?.get(material(group)).copied()
+        self.shell
+            .as_ref()?
+            .get(material(group).checked_sub(1)?)
+            .copied()
     }
 
     pub(super) fn tag(&self, group: usize) -> MeshTag {
@@ -155,6 +158,53 @@ fn words(faces: usize, count: usize, ground: bool) -> usize {
     FACES + faces + 2 * count + if ground { 4 * count } else { SHELL_WORDS }
 }
 
+const TERRAIN: u32 = 1 << 16;
+
+// Only opaque faces can mix arrays within a signed span. Keep a permutation
+// just for that prefix so the very same order addresses the four light samples.
+fn ranges((brick, quads, ends): Geometry<'_>, rows: &[u32]) -> ([u32; GLASS + 1], Vec<usize>) {
+    let faces = brick.palette().faces();
+    let ground =
+        |i: usize| rows[faces[(quads[i][1] >> 21) as usize].material as usize] & TERRAIN != 0;
+    let opaque = ends[5] as usize;
+    let mut out = [0; GLASS + 1];
+    out[6..].copy_from_slice(ends);
+    let soil = if faces
+        .iter()
+        .all(|f| rows[f.material as usize] & TERRAIN == 0)
+    {
+        0
+    } else if faces
+        .iter()
+        .all(|f| rows[f.material as usize] & TERRAIN != 0)
+    {
+        opaque
+    } else {
+        (0..opaque).filter(|&i| ground(i)).count()
+    };
+    if soil == 0 {
+        return (out, Vec::new());
+    }
+    if soil == opaque {
+        out[..6].copy_from_slice(&ends[..6]);
+        out[6..12].fill(ends[5]);
+        return (out, Vec::new());
+    }
+    let mut order = vec![0; opaque];
+    let (mut a, mut b, mut start) = (0, soil, 0);
+    for (dir, &end) in ends[..6].iter().enumerate() {
+        for i in start..end as usize {
+            let slot = if ground(i) { &mut a } else { &mut b };
+            order[*slot] = i;
+            *slot += 1;
+        }
+        start = end as usize;
+        out[dir] = a as u32;
+        out[dir + 6] = b as u32;
+    }
+    (out, order)
+}
+
 /// Variable-length native draw ranges with bounded edit staging.
 pub struct Arena {
     /// Storage binding shared by all material groups of this arena.
@@ -169,6 +219,7 @@ pub struct Arena {
     active: Vec<Draw>,
     initial: usize,
     next: Vec<(usize, Draw)>,
+    orders: HashMap<usize, Vec<usize>>,
     details: Vec<DetailSet>,
     switched: Vec<(u64, usize)>,
     device: RenderDevice,
@@ -257,6 +308,7 @@ impl Arena {
             initial: tiles,
             active,
             next: Vec::with_capacity(drawable.len()),
+            orders: HashMap::new(),
             details: Vec::new(),
             switched: Vec::new(),
             device: device.clone(),
@@ -353,6 +405,24 @@ impl Arena {
         };
         let mut put =
             |i: usize, n: u32| self.scratch[4 * i..4 * i + 4].copy_from_slice(&n.to_le_bytes());
+        put(HEADER - 1, old.shore);
+        put(HEADER, 0);
+        for (i, f) in palette.fractions().iter().enumerate() {
+            put(HEADER + 1 + i, f.to_bits())
+        }
+        for (i, f) in palette.faces().iter().enumerate() {
+            let material = *rows.get(f.material as usize).ok_or(Error::Palette)?;
+            if !matches!(f.uv, 0 | 1 | 128) {
+                return Err(Error::Palette);
+            }
+            let surface = if f.rule > 1 {
+                (f.rule - 2) | (1 << 30)
+            } else {
+                material & 255
+            };
+            put(FACES + i, surface | f.uv << 31 | (f.uv & 128) << 8);
+        }
+        let (ends, order) = ranges((brick, quads, ends), rows);
         let counts = std::array::from_fn(|g| {
             // Shadow cascades use the entire contiguous material, never a camera subset.
             let (first_span, last_span) = if g >= CASTERS {
@@ -374,25 +444,13 @@ impl Arena {
             put(4 * g + 3, samples | u32::from(yaw) << 30);
             count
         });
-        put(HEADER - 1, old.shore);
-        put(HEADER, 0);
-        for (i, f) in palette.fractions().iter().enumerate() {
-            put(HEADER + 1 + i, f.to_bits())
+        for (i, q) in quads.iter().enumerate() {
+            let [lo, hi] = order.get(i).map_or(*q, |&source| quads[source]);
+            put(first + i * 2, lo);
+            put(first + i * 2 + 1, hi);
         }
-        for (i, f) in palette.faces().iter().enumerate() {
-            let material = *rows.get(f.material as usize).ok_or(Error::Palette)?;
-            if !matches!(f.uv, 0 | 1 | 128) {
-                return Err(Error::Palette);
-            }
-            let surface = if f.rule > 1 {
-                (f.rule - 2) | (1 << 30)
-            } else {
-                material
-            };
-            put(FACES + i, surface | f.uv << 31 | (f.uv & 128) << 8);
-        }
-        for (i, &word) in quads.as_flattened().iter().enumerate() {
-            put(first + i, word);
+        if ground && !order.is_empty() {
+            self.orders.insert(tile, order);
         }
         self.write(old.bank, at, &self.scratch[..4 * (light - at)]);
         Ok(Draw {
@@ -406,8 +464,26 @@ impl Arena {
         })
     }
 
+    fn write_corners(&self, tile: usize, draw: &Draw, bytes: &[u8]) {
+        if let Some(order) = self.orders.get(&tile) {
+            let mut prefix = Vec::with_capacity(order.len() * 16);
+            for &q in order {
+                prefix.extend_from_slice(&bytes[q * 16..q * 16 + 16]);
+            }
+            self.write(draw.bank, draw.light, &prefix);
+            self.write(
+                draw.bank,
+                draw.light + prefix.len() / 4,
+                &bytes[prefix.len()..],
+            );
+        } else {
+            self.write(draw.bank, draw.light, bytes);
+        }
+    }
+
     fn light(
         &mut self,
+        tile: usize,
         draw: &Draw,
         lighting: Lighting,
         quads: &[Quad],
@@ -420,11 +496,7 @@ impl Arena {
         match lighting {
             Lighting::Ground(_) => {
                 ground_vertices(&mut self.terrain, quads, corner)?;
-                self.write(
-                    draw.bank,
-                    draw.light,
-                    self.terrain[..quads.len() * 4].as_flattened(),
-                );
+                self.write_corners(tile, draw, self.terrain[..quads.len() * 4].as_flattened());
             }
             Lighting::Structure { .. } => {
                 shade(&mut self.shell)?;
@@ -460,7 +532,7 @@ impl Arena {
         }
         layout.illuminate(world, |i, bytes| {
             let draw = self.next[i].1;
-            self.write(draw.bank, draw.light, bytes);
+            self.write_corners(i, &draw, bytes);
             Ok(())
         })?;
         self.flush()?;
@@ -471,12 +543,14 @@ impl Arena {
 
     fn reset(&mut self) {
         self.next.clear();
+        self.orders.clear();
         for bank in &mut self.banks {
             bank.reset();
         }
     }
 
     fn exchange(&mut self) {
+        self.orders.clear();
         let mut fence = None;
         for &(i, draw) in &self.next {
             if i >= self.active.len() {
@@ -528,6 +602,7 @@ impl Arena {
             .ok_or(Error::Unavailable)?;
             let draw = self.geometry(i, page, materials, tile)?;
             self.light(
+                i,
                 &draw,
                 tile.lighting,
                 page.1,
@@ -558,7 +633,7 @@ impl Arena {
 
 use super::{
     trim::VisibilityPage as BankPage,
-    voxel_material::{Buckets, Ground, Pages, Pane, Shell},
+    voxel_material::{Buckets, Ground, Pages, Pane, Shading, Shell},
 };
 use crate::regional::{
     AshfoxRegionalState,
@@ -572,9 +647,8 @@ use std::collections::HashMap;
 
 struct Surface {
     terrain: Handle<Ground>,
-    opaque: Handle<Shell>,
-    cut: Handle<Shell>,
-    glass: Handle<Pane>,
+    solids: [[Handle<Shell>; 2]; 2],
+    glass: [Handle<Pane>; 2],
 }
 pub(crate) struct Picture {
     retired: Arc<AtomicBool>,
@@ -614,8 +688,14 @@ impl Picture {
             .data
             .materials
             .iter()
-            .map(|m| u32::from(m.layer.unwrap_or_default()))
-            .collect();
+            .enumerate()
+            .map(|(i, m)| match m.layer {
+                Some(layer) if i >= linked.block_materials => Ok(TERRAIN | u32::from(layer)),
+                Some(layer) if open.picture.arrays.is_some() => Ok(u32::from(layer)),
+                None if m.tint.is_some() => Ok(0),
+                _ => Err(Error::Palette),
+            })
+            .collect::<Result<_, _>>()?;
         let mut arena = Arena::new(ecs.resource(), ecs.resource(), world, BUDGET)?;
         let mut details = HashMap::new();
         {
@@ -660,29 +740,28 @@ impl Picture {
             .buffers
             .iter()
             .map(|buffer| {
-                let pages = Pages {
+                let pages = |shading| Pages {
                     data: buffer.clone(),
-                    ground: false,
+                    shading,
                 };
                 Surface {
                     terrain: ecs.resource_mut::<Assets<Ground>>().add(Ground {
                         base: ground.clone(),
-                        extension: Pages {
-                            ground: true,
-                            ..pages.clone()
-                        },
+                        extension: pages(Shading::Ground),
                     }),
-                    opaque: ecs.resource_mut::<Assets<Shell>>().add(Shell {
-                        base: base.clone(),
-                        extension: pages.clone(),
+                    solids: [Shading::Shell, Shading::Block].map(|mode| {
+                        [&base, &mask].map(|value| {
+                            ecs.resource_mut::<Assets<Shell>>().add(Shell {
+                                base: value.clone(),
+                                extension: pages(mode),
+                            })
+                        })
                     }),
-                    cut: ecs.resource_mut::<Assets<Shell>>().add(Shell {
-                        base: mask.clone(),
-                        extension: pages.clone(),
-                    }),
-                    glass: ecs.resource_mut::<Assets<Pane>>().add(Pane {
-                        base: pane.clone(),
-                        extension: pages,
+                    glass: [Shading::Shell, Shading::Pane].map(|mode| {
+                        ecs.resource_mut::<Assets<Pane>>().add(Pane {
+                            base: pane.clone(),
+                            extension: pages(mode),
+                        })
                     }),
                 }
             })
@@ -736,18 +815,22 @@ impl Picture {
                 }
             } else if shown && draw.counts[group] > 0 {
                 let b = &self.buckets;
-                *entity = Some(if tile.placement.id == 0 {
+                let corners = usize::from(matches!(tile.lighting, Lighting::Ground(_)));
+                *entity = Some(if material(group) == 0 {
                     b.spawn(ecs, surface.terrain.clone(), tile, draw, group, meters)?
                 } else if group == GLASS {
-                    b.spawn(ecs, surface.glass.clone(), tile, draw, group, meters)?
+                    b.spawn(
+                        ecs,
+                        surface.glass[corners].clone(),
+                        tile,
+                        draw,
+                        group,
+                        meters,
+                    )?
                 } else {
                     b.spawn(
                         ecs,
-                        if material(group) == 0 {
-                            surface.opaque.clone()
-                        } else {
-                            surface.cut.clone()
-                        },
+                        surface.solids[corners][material(group) - 1].clone(),
                         tile,
                         draw,
                         group,

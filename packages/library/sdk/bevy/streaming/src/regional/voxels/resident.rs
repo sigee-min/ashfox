@@ -67,6 +67,8 @@ pub(crate) struct Input {
 pub(crate) struct Linked<'a> {
     #[cfg(feature = "render")]
     pub textures: BTreeSet<(usize, u32)>,
+    #[cfg(feature = "render")]
+    pub block_materials: usize,
     pub data: Generation<'a>,
     pub demands: &'a BTreeMap<u64, Vec<Demand>>,
     pub instances: Vec<(usize, Placement)>,
@@ -293,6 +295,9 @@ impl Input {
             }
             sections.insert(at, section);
         }
+        // Sections append their face materials in link order.
+        #[cfg(feature = "render")]
+        let block_materials = data.materials.len();
         for (key, payload) in &self.ground {
             let s = data.read(payload, self.layers[0])?;
             ground.push(*key);
@@ -305,27 +310,28 @@ impl Input {
             owners.insert(id, (*key, row.id.clone(), section));
             instances.push((section, *p));
         }
-        // A draw brick can expose any palette face after an edit. Halo-only
-        // bricks and unplaced structure definitions own no texture slices.
+        // A synchronous edit can introduce any linked palette into a draw brick.
         #[cfg(feature = "render")]
         let mut textures = BTreeSet::new();
         #[cfg(feature = "render")]
-        for section in instances.iter().map(|(s, _)| *s).collect::<BTreeSet<_>>() {
-            for brick in data.sections[section].bricks.iter().filter(|b| b.draw) {
-                let page = usize::from(matches!(
-                    brick.lighting,
-                    super::core::Lighting::Structure { .. }
-                ));
+        if data
+            .sections
+            .iter()
+            .any(|s| s.bricks.iter().any(|b| b.draw))
+        {
+            for brick in data.sections.iter().flat_map(|s| &s.bricks) {
                 for face in brick.palette.faces().iter().filter(|f| f.rule <= 1) {
-                    if let Some(id) = data.materials[face.material as usize].layer {
-                        textures.insert((page, u32::from(id)));
-                    }
+                    let index = face.material as usize;
+                    let id = data.materials[index].layer.ok_or(Error::Palette)?;
+                    textures.insert((usize::from(index < block_materials), u32::from(id)));
                 }
             }
         }
         Ok(Linked {
             #[cfg(feature = "render")]
             textures,
+            #[cfg(feature = "render")]
+            block_materials,
             data,
             demands: &self.demands,
             instances,
