@@ -641,18 +641,7 @@ const ringReader =
     for (const flock of flights) owners.add(flock.archetype);
     const archetypes = await catalog('archetypes', owners);
     const inside = options.inside ?? new Set<number>();
-    const names = new Set<string>();
-    for (const owner of inside) {
-      const design = archetypes.get(owner);
-      if (!design?.interior) failSource('missing spawn interior');
-      for (const name of design?.voxels?.blocks ?? []) names.add(name);
-    }
-    const furniture = new Map<number, RegionalArchetype>();
-    if (names.size) {
-      for (const [i, kind] of await catalog('archetypes'))
-        if (names.has(kind.id)) furniture.set(i, kind);
-      if (furniture.size !== names.size) failSource('missing block archetype');
-    }
+    const furniture = await installedArchetypes(archetypes, inside, () => catalog('archetypes'));
     const surfaces = [...archetypes.values()].flatMap((a) => a.batch?.surfaces ?? []);
     const props = await catalog('propPages', new Set(surfaces.map((s) => s.page)));
     const selected = regionalEntryFragments(
@@ -704,4 +693,23 @@ export async function regionalPlacements(
   );
   if (rows.length !== tile.placements) throw new Error('Incomplete placement range');
   return rows;
+}
+
+async function installedArchetypes(
+  archetypes: ReadonlyMap<number, RegionalArchetype>,
+  inside: ReadonlySet<number>,
+  all: () => Promise<ReadonlyMap<number, RegionalArchetype>>,
+) {
+  const names = new Set<string>();
+  for (const owner of inside) {
+    const design = archetypes.get(owner);
+    if (!design?.interior) failSource('missing spawn interior');
+    for (const name of design?.voxels?.blocks ?? []) names.add(name);
+  }
+  const furniture = new Map<number, RegionalArchetype>();
+  if (names.size) {
+    for (const [i, kind] of await all()) if (names.has(kind.id)) furniture.set(i, kind);
+    if (furniture.size !== names.size) failSource('missing block archetype');
+  }
+  return furniture;
 }

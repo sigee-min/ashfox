@@ -1340,39 +1340,7 @@ class RegionalDraw {
   /** Puts the instances of a model on its meshes, or on their stand-ins when far. */
   private place(model: RegionalArchetypeModel, set: InstanceSet): void {
     const packed = this.furnished.get(this.header.archetypes.indexOf(model.design));
-    if (packed) {
-      const spot = this.worldPlaced;
-      set.meshes.forEach((mesh, i) => {
-        const part = model.parts[i]!;
-        mesh.renderOrder = -6;
-        let count = 0;
-        for (let j = 0; j < packed.length; j += 4) {
-          const bits = packed[j + 3]!;
-          if (part.emissionTarget !== undefined && bits & 64) continue;
-          spot
-            .makeRotationY((-(bits & 3) * Math.PI) / 2)
-            .setPosition(packed[j]!, packed[j + 1]!, packed[j + 2]!);
-          const values =
-            part.sample && this.deps.sample(packed[j]!, packed[j + 1]!, packed[j + 2]!);
-          mesh.setMatrixAt(
-            count++,
-            this.instance.multiplyMatrices(
-              spot,
-              values ? part.sample!(values) : (part.held?.[(bits >> 2) & 15] ?? part.matrix),
-            ),
-          );
-        }
-        if (part.emissionTarget === undefined) updateEmission(mesh, undefined, packed);
-        this.visibility.bind(mesh, count, part);
-        mesh.count = count;
-        mesh.visible = count > 0;
-        mesh.instanceMatrix.needsUpdate = true;
-        mesh.computeBoundingSphere();
-        const far = set.far[i];
-        if (far) far.visible = false;
-      });
-      return;
-    }
+    if (packed) return this.placeCells(model, set, packed);
     const near: THREE.Matrix4[] = [],
       far: THREE.Matrix4[] = [];
     for (const spot of set.spots) {
@@ -1402,6 +1370,37 @@ class RegionalDraw {
     });
   }
 
+  private placeCells(model: RegionalArchetypeModel, set: InstanceSet, packed: readonly number[]) {
+    const spot = this.worldPlaced;
+    set.meshes.forEach((mesh, i) => {
+      const part = model.parts[i]!;
+      mesh.renderOrder = -6;
+      let count = 0;
+      for (let j = 0; j < packed.length; j += 4) {
+        const bits = packed[j + 3]!;
+        if (part.emissionTarget !== undefined && bits & 64) continue;
+        spot
+          .makeRotationY((-(bits & 3) * Math.PI) / 2)
+          .setPosition(packed[j]!, packed[j + 1]!, packed[j + 2]!);
+        const values = part.sample && this.deps.sample(packed[j]!, packed[j + 1]!, packed[j + 2]!);
+        mesh.setMatrixAt(
+          count++,
+          this.instance.multiplyMatrices(
+            spot,
+            values ? part.sample!(values) : (part.held?.[(bits >> 2) & 15] ?? part.matrix),
+          ),
+        );
+      }
+      if (part.emissionTarget === undefined) updateEmission(mesh, undefined, packed);
+      this.visibility.bind(mesh, count, part);
+      mesh.count = count;
+      mesh.visible = count > 0;
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+      const far = set.far[i];
+      if (far) far.visible = false;
+    });
+  }
   private fill(
     mesh: THREE.InstancedMesh,
     part: RegionalArchetypePart,

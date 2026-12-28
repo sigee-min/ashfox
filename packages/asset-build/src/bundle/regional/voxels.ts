@@ -75,7 +75,7 @@ export function voxelInputOf(
   });
   return { directory, data };
 }
-export function voxelGate(header: RegionalHeader, read: (path: string) => Uint8Array) {
+function blockMasks(header: RegionalHeader, read: (path: string) => Uint8Array) {
   const masks = new Map<string, number>();
   const manifests = header.archetypes
     .flatMap((a) => a.files)
@@ -91,6 +91,11 @@ export function voxelGate(header: RegionalHeader, read: (path: string) => Uint8A
         if (block) masks.set(asset.id, block.mask);
       }
     });
+  return masks;
+}
+
+export function voxelGate(header: RegionalHeader, read: (path: string) => Uint8Array) {
+  const masks = blockMasks(header, read);
   const origins = new Map<string, number>();
   const ids = new Set<bigint>();
   for (const model of header.archetypes) {

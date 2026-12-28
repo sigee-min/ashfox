@@ -152,6 +152,40 @@ const createReports = ({ models }: RegionalInteriorsDeps) => {
  * cannot be had does not stand: its building keeps the backings of its windows.
  */
 type BindRooms = (placements: readonly RegionalPlacement[]) => boolean;
+function roomCover(
+  active: readonly Near[],
+  still: boolean,
+  previous: Map<string, number>,
+  glazed: (key: number) => number | undefined,
+) {
+  const progress = new Map<string, number>();
+  const standing = new Set<string>();
+  const opacity = new Map<string, number>();
+  for (const { at, away } of active) {
+    const target = (REGIONAL_INTERIOR_LOAD_METERS - away) / REGIONAL_INTERIOR_HYSTERESIS_METERS;
+    // A late load can miss the beginning of the band. Limit catch-up to half
+    // a metre per frame, without delaying a view opened inside the building.
+    const start = still ? 1 : (previous.get(at.id) ?? (target >= 1 ? 1 : 0));
+    const t = Math.min(target, start + 0.5 / REGIONAL_INTERIOR_HYSTERESIS_METERS, 1);
+    progress.set(at.id, t);
+    if (!glazed(at.archetype) || t === 1) standing.add(at.id);
+    else opacity.set(at.id, 1 - t * t * (3 - 2 * t));
+  }
+  return { standing, opacity, progress };
+}
+function roomInstances(rows: RegionalBlockBatches, available: boolean, active: readonly Near[]) {
+  const packed = new Map<number, number[]>();
+  const append = (id: string) => {
+    for (const [key, values] of rows.get(id) ?? []) {
+      let target = packed.get(key);
+      if (!target) packed.set(key, (target = []));
+      for (const value of values) target.push(value);
+    }
+  };
+  if (available) append('');
+  for (const room of active) append(room.at.id);
+  return packed;
+}
 const createStanding = (
   header: RegionalHeader,
   { draw, batches, models }: RegionalInteriorsDeps,
@@ -175,20 +209,12 @@ const createStanding = (
     const rows = batches();
     if ((stated !== furnished || rows !== prior) && bind && !bind(active.map(({ at }) => at)))
       return false;
-    const previous = progress;
-    progress = new Map();
-    const standing = new Set<string>();
-    const opacity = new Map<string, number>();
-    for (const { at, away } of active) {
-      const target = (REGIONAL_INTERIOR_LOAD_METERS - away) / REGIONAL_INTERIOR_HYSTERESIS_METERS;
-      // A late load can miss the beginning of the band. Limit catch-up to half
-      // a metre per frame, without delaying a view opened inside the building.
-      const start = still ? 1 : (previous.get(at.id) ?? (target >= 1 ? 1 : 0));
-      const t = Math.min(target, start + 0.5 / REGIONAL_INTERIOR_HYSTERESIS_METERS, 1);
-      progress.set(at.id, t);
-      if (!glazed(at.archetype) || t === 1) standing.add(at.id);
-      else opacity.set(at.id, 1 - t * t * (3 - 2 * t));
-    }
+    const {
+      standing,
+      opacity,
+      progress: nextProgress,
+    } = roomCover(active, still, progress, glazed);
+    progress = nextProgress;
     draw.cover(opacity);
     const terrain = rows.get('');
     const available = !terrain || [...terrain.keys()].every((k) => models.models.has(k));
@@ -198,16 +224,7 @@ const createStanding = (
       open = next;
       prior = rows;
       terrainReady = available;
-      const packed = new Map<number, number[]>();
-      const append = (id: string) => {
-        for (const [key, values] of rows.get(id) ?? []) {
-          let target = packed.get(key);
-          if (!target) packed.set(key, (target = []));
-          for (const value of values) target.push(value);
-        }
-      };
-      if (available) append('');
-      for (const room of active) append(room.at.id);
+      const packed = roomInstances(rows, available, active);
       draw.furnish(packed, standing);
     }
     return true;
@@ -215,18 +232,20 @@ const createStanding = (
   return { stand, furnishedAt: (id: string) => progress.has(id) };
 };
 
+const roomModelSizes = (header: RegionalHeader) =>
+  header.archetypes.map(({ files, maps }) =>
+    [
+      ...files.filter((f) => f.role === 'exterior.glb'),
+      ...(maps ?? []).flatMap(({ base, mr, normal }) => [base, mr, normal]),
+    ].reduce((sum, f) => sum + (f?.bytes ?? 0), 0),
+  );
 /** Decide the whole view before releasing anything, counting common models only once. */
 const createRoomPlan = (
   header: RegionalHeader,
   { stream, models, batches }: RegionalInteriorsDeps,
   reports: ReturnType<typeof createReports>,
 ) => {
-  const sizes = header.archetypes.map(({ files, maps }) =>
-    [
-      ...files.filter((f) => f.role === 'exterior.glb'),
-      ...(maps ?? []).flatMap(({ base, mr, normal }) => [base, mr, normal]),
-    ].reduce((sum, f) => sum + (f?.bytes ?? 0), 0),
-  );
+  const sizes = roomModelSizes(header);
   const parts = (id: string) => {
     const files = new Map<number, number>();
     for (const key of batches().get(id)?.keys() ?? []) files.set(key, sizes[key]!);

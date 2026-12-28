@@ -1,3 +1,4 @@
+import type { BlockCue } from '../../spec/gameplay/edits';
 import type { AshfoxServices } from './vfx';
 import type { AshfoxManifest } from './types';
 import { validSwitchBinding, readGameAssetsManifest } from '../../spec/gameManifest';
@@ -613,6 +614,22 @@ class RegionalWorld {
     return this.frustum.intersectsBox(this.boxScratch.applyMatrix4(this.root.matrixWorld));
   };
 
+  private playBlockCues(cues: readonly BlockCue[]) {
+    const { options, root, source } = this;
+    const { playback, localPack } = options;
+    if (playback)
+      for (const { cell, kind, name } of cues) {
+        const position = new THREE.Vector3(...cell)
+          .addScalar(0.5)
+          .multiplyScalar(source.index.header.blockMeters);
+        const at = {
+          position,
+          pack: localPack?.assets.some((a) => a.id === name) ? localPack : options.pack,
+        };
+        if (kind === 'sound') void playback.playSound(name, root, root, {}, at);
+        else void playback.spawnVfx(name, root, root, { attach: 'world' }, undefined, at);
+      }
+  }
   async open(): Promise<AshfoxRegionalWorldHandle> {
     const { options, source, root, handle } = this;
     const { scene, signal } = options;
@@ -690,19 +707,7 @@ class RegionalWorld {
       this.voxels.show(this.stream.shown());
       this.compile(this.voxels.entryMeshes());
       this.voxels.operations.subscribe((_, cues) => {
-        const { playback, localPack } = options;
-        if (playback)
-          for (const { cell, kind, name } of cues) {
-            const position = new THREE.Vector3(...cell)
-              .addScalar(0.5)
-              .multiplyScalar(source.index.header.blockMeters);
-            const at = {
-              position,
-              pack: localPack?.assets.some((a) => a.id === name) ? localPack : options.pack,
-            };
-            if (kind === 'sound') void playback.playSound(name, root, root, {}, at);
-            else void playback.spawnVfx(name, root, root, { attach: 'world' }, undefined, at);
-          }
+        this.playBlockCues(cues);
         if (this.voxels!.contacts.fixturesChanged) {
           this.syncLights(this.draw.placements());
           this.furnish();

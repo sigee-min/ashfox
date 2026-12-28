@@ -324,6 +324,11 @@ const insideOf = (
   shell: fragments.some((f) => f.role === 'interior'),
 });
 
+function installedDesign(model: RegionalModel, scene: RegionalWrite['scene']) {
+  return 'files' in model && model.block?.lamps.length
+    ? { lights: blockLights(model.block.lamps, scene.fixtures) }
+    : {};
+}
 const placedDesign = (
   design: Parameters<typeof fromPivot>[0],
   model: RegionalModel,
@@ -460,11 +465,7 @@ async function* writeArchetypes(
       targets: targets?.length ? targets : undefined,
       maps,
       batch,
-      ...(at < own.length
-        ? placedDesign(design!, model, pivot)
-        : 'files' in model && model.block?.lamps.length
-          ? { lights: blockLights(model.block.lamps, scene.fixtures) }
-          : {}),
+      ...(at < own.length ? placedDesign(design!, model, pivot) : installedDesign(model, scene)),
       ...(inside ? { interior: inside } : {}),
     });
   }

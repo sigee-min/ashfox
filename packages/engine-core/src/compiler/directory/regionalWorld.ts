@@ -48,10 +48,40 @@ const recordModulesOf = (packs: readonly RegionalPack[]): readonly string[] =>
     }),
   );
 
+function bindWorldCues(
+  loaded: readonly RegionalPack[],
+  { read, cache, packages, filesByPath }: ReturnType<typeof openWorkspace>,
+) {
+  const cue = (id: string, kind: 'sound' | 'vfx', edge: string) => {
+    const paths = new Set(
+      loaded.flatMap(({ module }) => {
+        const path = module.imports && Object.hasOwn(module.imports, id) && module.imports[id];
+        return path ? [path] : [];
+      }),
+    );
+    const [path] = paths;
+    if (paths.size !== 1 || !path || readTopKind(path, read(path) ?? '', cache.topKinds) !== kind)
+      throw new Error(edge + ': expected one ' + kind + ' binding for ' + id);
+    if (kind === 'sound')
+      return {
+        kind,
+        sounds: compilePreparedSound(prepareDirectorySound(filesByPath, path), path).sounds,
+      };
+    const owner = packages.find((p) =>
+      [...p.manifest.modules, ...p.manifest.entries].some(
+        (f) => [p.root, f.path].filter(Boolean).join('/') === path,
+      ),
+    )!;
+    const entry = { path, entry: { packageName: owner.name, entryName: id } };
+    return { kind, prepared: prepareVfxEntry(entry, filesByPath, packages).prepared };
+  };
+  return cue;
+}
+
 export const readRegionalWorld = (source: RegionalWorldSource) => {
   const { entryPath } = source;
-  const { config, filesByPath, read, gridOf, loadPack, packages, cache, compile } =
-    openWorkspace(source);
+  const workspace = openWorkspace(source);
+  const { config, filesByPath, read, gridOf, loadPack, packages, cache, compile } = workspace;
   const world = read(entryPath);
   if (world === undefined) throw new Error(`Missing world source: ${entryPath}`);
   const parsed = parseWorldIntent(world, entryPath);
@@ -121,29 +151,7 @@ export const readRegionalWorld = (source: RegionalWorldSource) => {
       [...whole].sort(compareText).map((path) => [path, sha256Digest(read(path)!)]),
     ]),
   );
-  const cue = (id: string, kind: 'sound' | 'vfx', edge: string) => {
-    const paths = new Set(
-      loaded.flatMap(({ module }) => {
-        const path = module.imports && Object.hasOwn(module.imports, id) && module.imports[id];
-        return path ? [path] : [];
-      }),
-    );
-    const [path] = paths;
-    if (paths.size !== 1 || !path || readTopKind(path, read(path) ?? '', cache.topKinds) !== kind)
-      throw new Error(edge + ': expected one ' + kind + ' binding for ' + id);
-    if (kind === 'sound')
-      return {
-        kind,
-        sounds: compilePreparedSound(prepareDirectorySound(filesByPath, path), path).sounds,
-      };
-    const owner = packages.find((p) =>
-      [...p.manifest.modules, ...p.manifest.entries].some(
-        (f) => [p.root, f.path].filter(Boolean).join('/') === path,
-      ),
-    )!;
-    const entry = { path, entry: { packageName: owner.name, entryName: id } };
-    return { kind, prepared: prepareVfxEntry(entry, filesByPath, packages).prepared };
-  };
+  const cue = bindWorldCues(loaded, workspace);
   const placeable = () =>
     dependencies.sources.filter((path) => {
       if (readTopKind(path, read(path) ?? '', cache.topKinds) !== 'model') return false;

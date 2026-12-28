@@ -215,6 +215,7 @@ const within = ([x, y, w, h]: SurfaceTile['rect'], u: number, v: number): boolea
   u >= x && v >= y && u <= x + w && v <= y + h;
 
 /** The quads of a batch by the tile they show, their UVs counting that tile. */
+const isPanel = (key: unknown) => !!key && typeof key === 'object' && 'panel' in key;
 const quadsByTile = (
   batch: StructureBakedBatch,
   texture: TextureAsset,
@@ -229,10 +230,10 @@ const quadsByTile = (
   const byTile = new Map<number, [number[], number[]]>();
   const add = (tile: number, quad: number): void => {
     const owner = batch.owners?.[quad];
-    if (typeof owner === 'object' && 'panel' in owner) return;
+    if (isPanel(owner)) return;
     if (tile < 0) throw new Error(`A face of "${texture.id}" lies in no surface`);
-    let list = byTile.get(tile);
-    if (!list) byTile.set(tile, (list = [[], []]));
+    const list = byTile.get(tile) ?? [[], []];
+    byTile.set(tile, list);
     list[Number(hidden(quad))]!.push(quad);
   };
   const repeated = new Set<number>();

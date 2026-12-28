@@ -149,6 +149,41 @@ export function regionalBlockModels(
 
 type Panels = Parameters<NonNullable<RegionalWrite['blockFiles']>>[0];
 type RegionalBlockSource = { product: Product; bytes: Uint8Array };
+async function addBlockCues(
+  world: Pick<RegionalWorld, 'cue'>,
+  blocks: ReadonlyMap<string, RegionalBlockSource>,
+  bindings: Map<string, string>,
+  add: (id: string, asset: CatalogMetadata, files: readonly Artifact[]) => void,
+  { model, sourcePath }: Product,
+) {
+  for (const edge of model.states?.transitions ?? [])
+    for (const { kind, name } of edge.cues) {
+      const where = sourcePath + ' ' + edge.from + ' -> ' + edge.to;
+      if (blocks.has(name) || (bindings.has(name) && bindings.get(name) !== kind))
+        throw new Error(where + ': ambiguous binding ' + name);
+      if (bindings.has(name)) continue;
+      bindings.set(name, kind);
+      const cue = world.cue(name, kind, where);
+      if (cue.sounds) {
+        assertSoundGate(name, cue.sounds);
+        add(
+          name,
+          { kind: 'sound', metadata: buildSoundMetadata(cue.sounds) },
+          compileSoundArtifacts(name, cue.sounds),
+        );
+      } else {
+        const effect = exportPreparedVfx(cue.prepared);
+        vfxDeliveryStrategy.assertGate(name, effect);
+        const { files } = await vfxDeliveryStrategy.compileArtifacts(
+          { name, format: 'glb' },
+          effect,
+          { buildKey: NO_BUILD },
+        );
+        add(name, { kind: 'vfx', metadata: vfxDeliveryStrategy.buildMetadata(effect) }, files);
+      }
+    }
+}
+
 async function regionalBlocks(
   world: Pick<RegionalWorld, 'name' | 'cue'>,
   blocks: ReadonlyMap<string, RegionalBlockSource>,
@@ -173,7 +208,7 @@ async function regionalBlocks(
       { path: id + '.hooks.json', bytes: encodeUtf8(json({ colliders })) },
     ]);
   for (const [id, { product, bytes }] of blocks) {
-    const { model, sourcePath, hooks } = product;
+    const { sourcePath, hooks } = product;
     if (!hooks?.colliders) throw new Error(sourcePath + ' requires a block proxy');
     add(id, { kind: 'model', metadata: modelDeliveryStrategy.buildMetadata(product) }, [
       { path: id + '.glb', bytes },
@@ -182,32 +217,7 @@ async function regionalBlocks(
         bytes: encodeUtf8(json({ ...hooks, colliders: { ...hooks.colliders, profile: 'block' } })),
       },
     ]);
-    for (const edge of model.states?.transitions ?? [])
-      for (const { kind, name } of edge.cues) {
-        const where = sourcePath + ' ' + edge.from + ' -> ' + edge.to;
-        if (blocks.has(name) || (bindings.has(name) && bindings.get(name) !== kind))
-          throw new Error(where + ': ambiguous binding ' + name);
-        if (bindings.has(name)) continue;
-        bindings.set(name, kind);
-        const cue = world.cue(name, kind, where);
-        if (cue.sounds) {
-          assertSoundGate(name, cue.sounds);
-          add(
-            name,
-            { kind: 'sound', metadata: buildSoundMetadata(cue.sounds) },
-            compileSoundArtifacts(name, cue.sounds),
-          );
-        } else {
-          const effect = exportPreparedVfx(cue.prepared);
-          vfxDeliveryStrategy.assertGate(name, effect);
-          const { files } = await vfxDeliveryStrategy.compileArtifacts(
-            { name, format: 'glb' },
-            effect,
-            { buildKey: NO_BUILD },
-          );
-          add(name, { kind: 'vfx', metadata: vfxDeliveryStrategy.buildMetadata(effect) }, files);
-        }
-      }
+    await addBlockCues(world, blocks, bindings, add, product);
   }
   return compileGamePack(
     {

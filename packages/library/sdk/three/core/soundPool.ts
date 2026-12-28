@@ -287,6 +287,17 @@ async function deliverSound(
   mixer.release(v);
 }
 
+function soundDistance(
+  listener: THREE.AudioListener | undefined,
+  anchor: THREE.Object3D,
+  point: THREE.Vector3,
+  ear: THREE.Vector3,
+  at?: THREE.Vector3,
+) {
+  if (!listener) return 0;
+  const source = at ? anchor.localToWorld(point.copy(at)) : anchor.getWorldPosition(point);
+  return listener.getWorldPosition(ear).distanceTo(source);
+}
 export function createSoundService(
   opts: AshfoxRuntimeOptions,
   getManifest: () => Promise<AshfoxManifest>,
@@ -344,12 +355,7 @@ export function createSoundService(
       return;
     }
     const distance =
-      listener && layer.category !== 'UI'
-        ? (at
-            ? anchor.localToWorld(point.copy(at.position))
-            : anchor.getWorldPosition(point)
-          ).distanceTo(listener.getWorldPosition(ear))
-        : 0;
+      layer.category === 'UI' ? 0 : soundDistance(listener, anchor, point, ear, at?.position);
     const pick = mixer.admit(
       owner ?? anchor,
       layer,

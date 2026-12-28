@@ -76,64 +76,61 @@ class VoxelContacts {
     this.kinds = new Map(header.archetypes.map((a, i) => [a.id, i]));
   }
   private readModels(world: string) {
-    const { bricks, blocks, runtime } = this.linked;
+    const { runtime } = this.linked;
     this.batches = new Map();
     this.proxies.clear();
     this.openings.clear();
     this.designs.clear();
     this.lamps.clear();
-    const meters = this.header.blockMeters;
     for (let tile = 0; ; tile++) {
       const offset = runtime.abi.model_page(tile);
       if (offset < 0) break;
       if (!offset) continue;
-      const frame = bricks[tile]?.frame;
-      const owner = frame?.id ? this.names.get(frame.id)! : '';
-      const yaw = frame?.yaw ?? 0;
-      const cells = new Uint16Array(runtime.abi.memory.buffer, offset, 4096);
-      const group = this.batches.get(owner) ?? new Map<number, number[]>();
-      this.batches.set(owner, group);
-      const [ox, oy, oz] = [
-        runtime.output[10]! * 16,
-        runtime.output[11]! * 16,
-        runtime.output[12]! * 16,
-      ];
-      for (let i = 0; i < cells.length; i++) {
-        const value = blocks[cells[i]! - 1];
-        if (!value || !('block' in value)) continue;
-        const key = this.kinds.get(value.name);
-        if (key === undefined) throw new Error('Missing block archetype ' + value.name);
-        const x = ox + (i & 15),
-          z = oz + ((i >> 4) & 15),
-          y = oy + (i >> 8);
-        let wx = x + 0.5,
-          wz = z + 0.5;
-        for (let n = 0; n < yaw; n++) [wx, wz] = [-wz, wx];
-        let batch = group.get(key);
-        if (!batch) group.set(key, (batch = []));
-        batch.push(
-          (wx + (frame?.x ?? 0)) * meters,
-          (y + (frame?.y ?? 0) * 0.5) * meters,
-          (wz + (frame?.z ?? 0)) * meters,
-          (value.bits & 60) |
-            ((value.bits + yaw) & 3) |
-            (value.states?.parts.length === 0 && value.bits < 4 ? 64 : 0),
-        );
-        if (this.header.archetypes[key]!.lights?.length) {
-          let lamps = this.lamps.get(owner);
-          if (!lamps) this.lamps.set(owner, (lamps = []));
-          lamps.push(
-            key,
-            x,
-            y,
-            z,
-            value.bits | (value.states?.parts.length === 0 && value.bits < 4 ? 64 : 0),
-          );
-        }
-        this.modelBoxes(world, tile, owner, x, y, z, value);
-      }
+      this.readModelPage(world, tile, offset);
     }
     this.fixturesChanged ||= this.proxies.size > 0;
+  }
+  private readModelPage(world: string, tile: number, offset: number) {
+    const { bricks, blocks, runtime } = this.linked;
+    const meters = this.header.blockMeters;
+    const frame = bricks[tile]?.frame;
+    const owner = frame?.id ? this.names.get(frame.id)! : '';
+    const yaw = frame?.yaw ?? 0;
+    const cells = new Uint16Array(runtime.abi.memory.buffer, offset, 4096);
+    const group = this.batches.get(owner) ?? new Map<number, number[]>();
+    this.batches.set(owner, group);
+    const [ox, oy, oz] = [
+      runtime.output[10]! * 16,
+      runtime.output[11]! * 16,
+      runtime.output[12]! * 16,
+    ];
+    for (let i = 0; i < cells.length; i++) {
+      const value = blocks[cells[i]! - 1];
+      if (!value || !('block' in value)) continue;
+      const key = this.kinds.get(value.name);
+      if (key === undefined) throw new Error('Missing block archetype ' + value.name);
+      const x = ox + (i & 15),
+        z = oz + ((i >> 4) & 15),
+        y = oy + (i >> 8);
+      let wx = x + 0.5,
+        wz = z + 0.5;
+      for (let n = 0; n < yaw; n++) [wx, wz] = [-wz, wx];
+      let batch = group.get(key);
+      if (!batch) group.set(key, (batch = []));
+      const off = value.states?.parts.length === 0 && value.bits < 4 ? 64 : 0;
+      batch.push(
+        (wx + (frame?.x ?? 0)) * meters,
+        (y + (frame?.y ?? 0) * 0.5) * meters,
+        (wz + (frame?.z ?? 0)) * meters,
+        (value.bits & 60) | ((value.bits + yaw) & 3) | off,
+      );
+      if (this.header.archetypes[key]!.lights?.length) {
+        let lamps = this.lamps.get(owner);
+        if (!lamps) this.lamps.set(owner, (lamps = []));
+        lamps.push(key, x, y, z, value.bits | off);
+      }
+      this.modelBoxes(world, tile, owner, x, y, z, value);
+    }
   }
   private modelBoxes(
     world: string,
@@ -231,15 +228,21 @@ class VoxelContacts {
         });
       }
     }
+    this.scaleRooms(id, inside, lights, sources.length);
+    return lights.filter((_, i) => !off.has(i));
+  }
+  private scaleRooms(
+    id: string,
+    inside: RegionalArchetype['interior'],
+    lights: RegionalLight[],
+    fixed: number,
+  ) {
     for (const room of inside?.rooms ?? []) {
       let power = 0;
       const slots: number[] = [];
       for (let i = 0; i < lights.length; i++) {
         const light = lights[i]!;
-        if (
-          light.room !== room.id ||
-          (i < sources.length && !room.emitters.some((e) => e.id === light.id))
-        )
+        if (light.room !== room.id || (i < fixed && !room.emitters.some((e) => e.id === light.id)))
           continue;
         slots.push(i);
         power += light.intensity;
@@ -248,7 +251,6 @@ class VoxelContacts {
       const scale = this.cavityLightScale(id + '/' + room.id, room.clear, power);
       for (const i of slots) lights[i] = { ...lights[i]!, intensity: lights[i]!.intensity * scale };
     }
-    return lights.filter((_, i) => !off.has(i));
   }
   covers(
     { bounds: { min, max }, direction, travel, count, radius }: SpatialSweep,

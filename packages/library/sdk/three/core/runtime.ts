@@ -113,6 +113,9 @@ async function findWorld(
   };
 }
 
+function bindWorldEntity(world: AshfoxEntityWorld, root: THREE.Object3D) {
+  return { world, unbind: world.bindDynamicEntity(root) };
+}
 function createRuntimeWorldLoader(
   opts: AshfoxRuntimeOptions,
   deps: RuntimeWorldDeps,
@@ -255,14 +258,11 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
   const instancedGroups = new Set<AshfoxInstancedGroup>();
   const crowds = new Set<AshfoxCrowdHandle>();
   const worlds = new Set<AshfoxRegionalWorldHandle>();
-  const entityBindings = new Map<
-    THREE.Object3D,
-    { world: AshfoxEntityWorld; unbind: () => void }
-  >();
+  const entityBindings = new Map<THREE.Object3D, ReturnType<typeof bindWorldEntity>>();
   const services = registerFeedback(playback, actorEngines, entityBindings);
   const hotReloadHandles = new Set<AshfoxHotReloadHandle>();
   const bindEntity = (root: THREE.Object3D, world: AshfoxEntityWorld): void => {
-    entityBindings.set(root, { world, unbind: world.bindDynamicEntity(root) });
+    entityBindings.set(root, bindWorldEntity(world, root));
   };
   const unbindEntity = (root: THREE.Object3D): void => {
     entityBindings.get(root)?.unbind();

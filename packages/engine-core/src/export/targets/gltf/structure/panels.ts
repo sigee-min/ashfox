@@ -93,7 +93,9 @@ function panelMaterial(
   }
   if (policy.color) {
     const material = buildGltfMaterial(policy, textureId, { base: 0 });
-    material.pbrMetallicRoughness.baseColorTexture = { index: image(1, 1, [255, 255, 255, 255]) };
+    material.pbrMetallicRoughness.baseColorTexture = {
+      index: image(4, 4, new Uint8Array(4 * 4 * 4).fill(255)),
+    };
     return material;
   }
   const { baseColor, metallicRoughness, normal } = texture.pbr!;
@@ -179,9 +181,63 @@ function encodePanel(product: StructureProduct, id: string, shape: Shape): Panel
   return { bytes, colliders };
 }
 
+function doorPanel(
+  grid: StructureProduct['grid'],
+  i: number,
+  trim: ReturnType<typeof resolveStructureTrimProfile>,
+  place: Place,
+) {
+  const [w, , d] = grid.size;
+  const s = grid.states[readCell(grid.voxels, i)]!;
+  const desc = s.descriptor;
+  const lid = desc.shape === 'trapdoor';
+  const cell: Vec3 = [i % w, Math.floor(i / (w * d)), Math.floor(i / w) % d];
+  const { parsed, facing } = cacheBlockState(s);
+  const p = parsed.properties,
+    top = p.half === 'top',
+    right = p.hinge === 'right';
+  const slide = !lid && grid.slidingDoors?.has(i);
+  const motion = lid ? 'hinge_x' : slide ? 'slide_x' : 'hinge_y';
+  const tile = lid
+    ? desc.side
+    : (desc.doorParts!.trim ?? resolveTrimProfileAt(grid, ...cell, trim).mullionTile);
+  const key = stateKey({
+    block: s.block,
+    properties: {
+      half: p.half ?? (lid ? 'bottom' : 'lower'),
+      hinge: right ? 'right' : 'left',
+      motion,
+      trim: tile,
+    },
+  });
+  const id = 'panel.' + sha256Digest(key).slice(-64);
+  const raw = shapeBoxSpecs(
+    { ...desc, doorOpen: false },
+    { ...parsed, properties: { ...p, open: 'false' } },
+    'north',
+    false,
+    tile,
+  );
+  const boxes = raw.map((b) => ({
+    ...b,
+    tileOverride: tileForBoxFace(desc, b, 'north', { axis: 'y', facing: 'north' }),
+    layer: b.layer ?? desc.layer,
+  }));
+  const proxy: LocalBoxSpec = lid
+    ? boxes[0]!
+    : { from: [0, 0, DOOR_LEAF_CENTER - 1.5], to: [16, 16, DOOR_LEAF_CENTER + 1.5] };
+  place(id, cell, northForwardInstanceYaw(facing), Number(p.open === 'true'), {
+    boxes,
+    proxy,
+    motion,
+    pivot: lid ? trapdoorPivot('north', top) : [right ? 14.5 : 1.5, 0, DOOR_LEAF_CENTER],
+    travel: (lid ? top : right) ? (slide ? -16 : -90) : slide ? 16 : 90,
+  });
+}
+
+type Place = (source: string, cell: Vec3, rotation: number, state: number, shape: Shape) => void;
 export function panelBlocks(product: StructureProduct) {
   const { grid } = product;
-  const [w, , d] = grid.size;
   const offset = structureFrameOffset(grid);
   const trim = resolveStructureTrimProfile(grid);
   const definitions = new Map<string, () => PanelModel>();
@@ -196,48 +252,7 @@ export function panelBlocks(product: StructureProduct) {
     const desc = s.descriptor;
     const lid = desc.shape === 'trapdoor';
     if ((!lid && desc.shape !== 'door') || grid.customTags.has(i)) continue;
-    const cell: Vec3 = [i % w, Math.floor(i / (w * d)), Math.floor(i / w) % d];
-    const { parsed, facing } = cacheBlockState(s);
-    const p = parsed.properties,
-      top = p.half === 'top',
-      right = p.hinge === 'right';
-    const slide = !lid && grid.slidingDoors?.has(i);
-    const motion = lid ? 'hinge_x' : slide ? 'slide_x' : 'hinge_y';
-    const tile = lid
-      ? desc.side
-      : (desc.doorParts!.trim ?? resolveTrimProfileAt(grid, ...cell, trim).mullionTile);
-    const key = stateKey({
-      block: s.block,
-      properties: {
-        half: p.half ?? (lid ? 'bottom' : 'lower'),
-        hinge: right ? 'right' : 'left',
-        motion,
-        trim: tile,
-      },
-    });
-    const id = 'panel.' + sha256Digest(key).slice(-64);
-    const raw = shapeBoxSpecs(
-      { ...desc, doorOpen: false },
-      { ...parsed, properties: { ...p, open: 'false' } },
-      'north',
-      false,
-      tile,
-    );
-    const boxes = raw.map((b) => ({
-      ...b,
-      tileOverride: tileForBoxFace(desc, b, 'north', { axis: 'y', facing: 'north' }),
-      layer: b.layer ?? desc.layer,
-    }));
-    const proxy: LocalBoxSpec = lid
-      ? boxes[0]!
-      : { from: [0, 0, DOOR_LEAF_CENTER - 1.5], to: [16, 16, DOOR_LEAF_CENTER + 1.5] };
-    place(id, cell, northForwardInstanceYaw(facing), Number(p.open === 'true'), {
-      boxes,
-      proxy,
-      motion,
-      pivot: lid ? trapdoorPivot('north', top) : [right ? 14.5 : 1.5, 0, DOOR_LEAF_CENTER],
-      travel: (lid ? top : right) ? (slide ? -16 : -90) : slide ? 16 : 90,
-    });
+    doorPanel(grid, i, trim, place);
   }
   for (const room of grid.interiors ?? [])
     for (const b of room.ir.boxes) {

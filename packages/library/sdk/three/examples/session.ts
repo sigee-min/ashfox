@@ -382,13 +382,7 @@ class HarborView {
       this.pending = undefined;
       this.sequence++;
       if (result.results[0]?.status === 'accepted') {
-        if (verb === 'Open') {
-          const edits = data.panels.flatMap(([x, y, z]) => {
-            const hit = world.pickBlock([x + 0.5, y + 0.5, z + 1], [0, 0, -1]);
-            return hit && hit.cell[2] === z ? [{ ...hit, state: 1 }] : [];
-          });
-          if (edits.length) world.applyEdits(world.revision, edits);
-        }
+        if (verb === 'Open') this.openDoor(world);
         this.accept(verb);
       } else host.message = 'Access denied';
     }
@@ -406,6 +400,13 @@ class HarborView {
     );
     this.verb = this.time < this.noticeEnd ? '' : (shown?.verb ?? '');
     return shown?.placement;
+  }
+  openDoor(world: AshfoxRegionalWorldHandle) {
+    const edits = this.data.panels.flatMap(([x, y, z]) => {
+      const hit = world.pickBlock([x + 0.5, y + 0.5, z + 1], [0, 0, -1]);
+      return hit && hit.cell[2] === z ? [{ ...hit, state: 1 }] : [];
+    });
+    if (edits.length) world.applyEdits(world.revision, edits);
   }
   accept(verb: string) {
     const { host, focus } = this;

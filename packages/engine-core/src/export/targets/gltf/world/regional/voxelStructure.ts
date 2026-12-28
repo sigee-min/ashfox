@@ -250,18 +250,19 @@ function* structurePages(
     custom?.forEach((value, slot) => {
       if (value) cells[slot] = values[value - 1]!;
     });
-    for (let y = oy; y < Math.min(h, oy + 16); y++)
-      for (let z = oz; z < Math.min(d, oz + 16); z++)
-        for (let x = ox; x < Math.min(w, ox + 16); x++) {
-          const i = (y * d + z) * w + x,
-            v = readCell(voxels, i);
-          if (v <= 0 || grid.customTags.has(i)) continue;
-          const shape = grid.states[v]!.descriptor.shape;
-          if (shape === 'door' || shape === 'trapdoor') continue;
-          const slot = (y - oy) * 256 + (z - oz) * 16 + x - ox;
-          if (cells[slot]) throw new Error(grid.id + ' occupied structure cell at ' + [x, y, z]);
-          cells[slot] = cell(v, x, y, z);
-        }
+    for (let slot = 0; slot < 4096; slot++) {
+      const x = ox + (slot & 15),
+        y = oy + (slot >> 8),
+        z = oz + ((slot >> 4) & 15);
+      if (x >= w || y >= h || z >= d) continue;
+      const i = (y * d + z) * w + x,
+        v = readCell(voxels, i);
+      if (v <= 0 || grid.customTags.has(i)) continue;
+      const shape = grid.states[v]!.descriptor.shape;
+      if (shape === 'door' || shape === 'trapdoor') continue;
+      if (cells[slot]) throw new Error(grid.id + ' occupied structure cell at ' + [x, y, z]);
+      cells[slot] = cell(v, x, y, z);
+    }
     if (cells.length) yield { at: [ox >> 4, oy >> 4, oz >> 4], cells };
   }
 }

@@ -134,6 +134,23 @@ const attachGridExtras = (
   ...(state.shafts.length > 0 ? { chimneyTops: state.shafts.map((s) => s.top) } : {}),
 });
 
+function doorMotion(grid: StructureGrid, state: EvalState) {
+  const interiors = grid.interiors ?? [];
+  const openings = state.openingPlan.committed;
+  const [w, , d] = grid.size;
+  const slidingDoors = new Set<number>();
+  for (const { input } of interiors) {
+    if (!state.catalog.style(input.style_dna.arch).sliding_doors) continue;
+    for (const op of openings) {
+      if (op.kind !== 'door' || op.room !== input.room_id) continue;
+      for (let y = op.from[1]; y <= op.to[1]; y++)
+        for (let z = op.from[2]; z <= op.to[2]; z++)
+          for (let x = op.from[0]; x <= op.to[0]; x++) slidingDoors.add((y * d + z) * w + x);
+    }
+  }
+  return slidingDoors.size ? { ...grid, slidingDoors } : grid;
+}
+
 const finalizeEvalResult = (
   rootPath: string,
   root: ResolvedStructureUnit,
@@ -191,20 +208,9 @@ const finalizeEvalResult = (
       ? structureFault(grid, state.catalog, state.shafts)
       : undefined;
   if (fault) fail(fault);
-  const [w, , d] = grid.size;
-  const slidingDoors = new Set<number>();
-  for (const { input } of interiors) {
-    if (!state.catalog.style(input.style_dna.arch).sliding_doors) continue;
-    for (const op of openings) {
-      if (op.kind !== 'door' || op.room !== input.room_id) continue;
-      for (let y = op.from[1]; y <= op.to[1]; y++)
-        for (let z = op.from[2]; z <= op.to[2]; z++)
-          for (let x = op.from[0]; x <= op.to[0]; x++) slidingDoors.add((y * d + z) * w + x);
-    }
-  }
   return {
     unit: root,
-    grid: slidingDoors.size ? { ...grid, slidingDoors } : grid,
+    grid: doorMotion(grid, state),
     prefabUses: state.prefabUses,
   };
 };
