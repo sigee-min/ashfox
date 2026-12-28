@@ -1,9 +1,9 @@
-import { readCell } from '../bricks';
+import { cellIndices,readCell } from '../bricks';
 import { clamp01 } from '@ashfox/internal-contracts';
 import {
   computeCanopyVolumeField,
   retainCanopyContact,
-  type CanopyVolumeField,
+  CANOPY_MAX_DEPTH,
 } from '../../../../../library/sdk/spec/voxelGi';
 import { hash3d } from '../../../math/noise';
 import type { TextureAsset } from '../../../model/texture';
@@ -95,41 +95,16 @@ export interface CoarseLeafCells {
   readonly cd: number;
   readonly factor: number;
   /** Representative fine voxel index per coarse cell, or `-1` when below threshold. */
-  readonly repIdx: Int32Array;
+  readonly repIdx: ReadonlyMap<number,number>;
 }
 
-const sampleCoarseLeafCell = (
-  grid: StructureGrid,
-  descriptors: readonly BlockDescriptor[],
-  maxY: number,
-  cx: number,
-  cy: number,
-  cz: number,
-  factor: number,
-): number => {
-  const [w, , d] = grid.size;
-  const x0 = cx * factor;
-  const y0 = cy * factor;
-  const z0 = cz * factor;
-  const x1 = Math.min(w, x0 + factor);
-  const y1 = Math.min(maxY, y0 + factor);
-  const z1 = Math.min(d, z0 + factor);
-  let hits = 0;
-  let first = -1;
-  for (let y = y0; y < y1; y += 1) {
-    for (let z = z0; z < z1; z += 1) {
-      const row = (y * d + z) * w;
-      for (let x = x0; x < x1; x += 1) {
-        const idx = row + x;
-        const v = readCell(grid.voxels,idx);
-        if (v <= 0 || (grid.customTags.get(idx) ?? null) !== null || !descriptors[v]!.foliage) continue;
-        if (first < 0) first = idx;
-        if ((hits += 1) >= COARSE_LEAF_THRESHOLD) return first;
-      }
-    }
-  }
-  return -1;
-};
+function* foliageIndices(grid:StructureGrid,descriptors:readonly BlockDescriptor[],maxY:number){
+ const [w,,d]=grid.size;
+ for(const idx of cellIndices(grid.voxels,1)){
+ if(idx>=maxY*w*d)break;
+ if(!grid.customTags.has(idx)&&descriptors[readCell(grid.voxels,idx)]!.foliage)yield idx;
+ }
+}
 
 /**
  * Downsamples fine foliage cells into `factor`-metre coarse cells using the canonical
@@ -146,16 +121,20 @@ export const buildCoarseLeafCells = (
   const cw = Math.ceil(w / factor);
   const ch = Math.ceil(maxY / factor);
   const cd = Math.ceil(d / factor);
-  const repIdx = new Int32Array(cw * ch * cd).fill(-1);
-  for (let cy = 0; cy < ch; cy += 1) {
-    for (let cz = 0; cz < cd; cz += 1) {
-      const row = (cy * cd + cz) * cw;
-      for (let cx = 0; cx < cw; cx += 1) {
-        repIdx[row + cx] = sampleCoarseLeafCell(grid, descriptors, maxY, cx, cy, cz, factor);
-      }
-    }
+  const hits=new Map<number,{count:number;first:number}>();
+  for(const i of foliageIndices(grid,descriptors,maxY)){
+   const cx=Math.floor(i%w/factor),cz=Math.floor(Math.floor(i/w)%d/factor),cy=Math.floor(i/(w*d*factor));
+   const k=(cy*cd+cz)*cw+cx;
+   const old=hits.get(k);
+   if(old)old.count++;
+   else hits.set(k,{count:1,first:i});
   }
-  return { cw, ch, cd, factor, repIdx };
+  const repIdx=new Map<number,number>();
+  for(const i of [...hits.keys()].sort((a,b)=>a-b)){
+    const {count,first}=hits.get(i)!;
+    if(count>=COARSE_LEAF_THRESHOLD)repIdx.set(i,first);
+  }
+  return {cw,ch,cd,factor,repIdx};
 };
 
 interface FoliageEmitCtx {
@@ -166,7 +145,7 @@ interface FoliageEmitCtx {
   readonly hw: number;
   readonly hd: number;
   readonly originY: number;
-  readonly canopy: CanopyVolumeField;
+  readonly canopy:ReturnType<typeof buildFoliageCanopy>;
   readonly store: BatchStore;
   readonly colors: number[];
   readonly shadeScratch: MutableFaceShadeInfo;
@@ -187,9 +166,9 @@ const resolveFoliageContact = (
   interiorAo: number,
 ): number | null => {
   if (n[0] + n[1] + n[2] < 0) return null;
-  const nIdx = (nz * ctx.canopy.strideX + nx) * ctx.canopy.height + ny;
-  if (!retainCanopyContact(ctx.canopy.depth[cIdx]!, ctx.canopy.depth[nIdx]!)) return null;
-  return 0.5 * (interiorAo + ctx.canopy.interiorAo[nIdx]!);
+  const other=ctx.canopy(nx,ny,nz);
+  if(!retainCanopyContact(cIdx,other.depth))return null;
+  return 0.5*(interiorAo+other.ao);
 };
 
 const emitFoliageCellFaces = (
@@ -205,8 +184,7 @@ const emitFoliageCellFaces = (
   ctx.to[0] = x + 1 - ctx.hw;
   ctx.to[1] = y + 1;
   ctx.to[2] = z + 1 - ctx.hd;
-  const cIdx = (z * ctx.canopy.strideX + x) * ctx.canopy.height + y;
-  const interiorAo = ctx.canopy.interiorAo[cIdx]!;
+  const {depth:cIdx,ao:interiorAo}=ctx.canopy(x,y,z);
   let emitted = 0;
   for (const dir of DIRS6) {
     const n = FACE_BASIS[dir].normal;
@@ -340,8 +318,7 @@ const emitCoarseFoliageCellFaces = (
   const rz = Math.floor(rem / w);
   const rx = rem - rz * w;
   const desc = ctx.descriptors[readCell(ctx.grid.voxels,repIdx)]!;
-  const cIdx = (cz * ctx.canopy.strideX + cx) * ctx.canopy.height + cy;
-  const interiorAo = ctx.canopy.interiorAo[cIdx]!;
+  const {ao:interiorAo}=ctx.canopy(cx,cy,cz);
   let emitted = 0;
   for (const dir of DIRS6) {
     const n = FACE_BASIS[dir].normal;
@@ -355,7 +332,7 @@ const emitCoarseFoliageCellFaces = (
       ncy < coarse.ch &&
       ncz >= 0 &&
       ncz < coarse.cd &&
-      coarse.repIdx[(ncy * coarse.cd + ncz) * coarse.cw + ncx]! >= 0
+      coarse.repIdx.has((ncy * coarse.cd + ncz) * coarse.cw + ncx)
     ) {
       continue;
     }
@@ -406,63 +383,45 @@ const buildFoliageCanopy = (
   descriptors: readonly BlockDescriptor[],
   maxY: number,
   coarse: CoarseLeafCells | null,
-): CanopyVolumeField => {
-  if (coarse) {
-    return computeCanopyVolumeField(
-      coarse.cw,
-      coarse.ch,
-      coarse.cd,
-      (x, y, z) => coarse.repIdx[(y * coarse.cd + z) * coarse.cw + x]! >= 0,
-      () => false,
-    );
+) => {
+ const [w,h,d]=coarse?[coarse.cw,coarse.ch,coarse.cd] as const:[grid.size[0],maxY,grid.size[2]] as const;
+ const bins=new Map<string,number[]>();
+ const leaves=coarse?coarse.repIdx.keys():foliageIndices(grid,descriptors,maxY);
+ for(const i of leaves){
+  const k=[(i%w)>>4,Math.floor(i/(w*d))>>4,(Math.floor(i/w)%d)>>4].join();
+  let list=bins.get(k);
+  if(!list)bins.set(k,list=[]);
+  list.push(i);
+ }
+ const result=new Map<number,{depth:number;ao:number}>();
+ for(const list of bins.values()){
+  const first=list[0]!,r=CANOPY_MAX_DEPTH+1;
+  const ox=(first%w)&~15,oy=Math.floor(first/(w*d))&~15,oz=(Math.floor(first/w)%d)&~15;
+  const x0=Math.max(0,ox-r),y0=Math.max(0,oy-r),z0=Math.max(0,oz-r);
+  const idx=(x:number,y:number,z:number)=>((y+y0)*d+z+z0)*w+x+x0;
+  const desc=(i:number)=>grid.customTags.has(i)?undefined:descriptors[readCell(grid.voxels,i)];
+  const window=computeCanopyVolumeField(Math.min(w,ox+16+r)-x0,Math.min(h,oy+16+r)-y0,Math.min(d,oz+16+r)-z0,
+  (x,y,z)=>coarse?coarse.repIdx.has(idx(x,y,z)):!!desc(idx(x,y,z))?.foliage,
+  (x,y,z)=>!coarse&&!!desc(idx(x,y,z))?.solidOpaque);
+  for(const i of list){
+   const x=i%w-x0,z=Math.floor(i/w)%d-z0,y=Math.floor(i/(w*d))-y0;
+   const j=(z*window.strideX+x)*window.height+y;
+   result.set(i,{depth:window.depth[j]!,ao:window.interiorAo[j]!});
   }
-  const [w, , d] = grid.size;
-  return computeCanopyVolumeField(
-    w,
-    maxY,
-    d,
-    (x, y, z) => {
-      const idx = (y * d + z) * w + x;
-      const v = readCell(grid.voxels,idx);
-      return v > 0 && (grid.customTags.get(idx) ?? null) === null && descriptors[v]!.foliage;
-    },
-    (x, y, z) => {
-      const idx = (y * d + z) * w + x;
-      const v = readCell(grid.voxels,idx);
-      return v > 0 && (grid.customTags.get(idx) ?? null) === null && descriptors[v]!.solidOpaque;
-    },
-  );
+ }
+ return (x:number,y:number,z:number)=>result.get((y*d+z)*w+x)!;
 };
 
-const emitAllCoarseFoliageFaces = (ctx: FoliageEmitCtx, coarse: CoarseLeafCells): number => {
-  let faceCount = 0;
-  for (let cy = 0; cy < coarse.ch; cy += 1) {
-    for (let cz = 0; cz < coarse.cd; cz += 1) {
-      const row = (cy * coarse.cd + cz) * coarse.cw;
-      for (let cx = 0; cx < coarse.cw; cx += 1) {
-        const rep = coarse.repIdx[row + cx]!;
-        if (rep >= 0) faceCount += emitCoarseFoliageCellFaces(ctx, coarse, cx, cy, cz, rep);
-      }
-    }
-  }
-  return faceCount;
+const emitAllCoarseFoliageFaces=(ctx:FoliageEmitCtx,coarse:CoarseLeafCells)=>{
+ let count=0;
+ for(const [i,rep] of coarse.repIdx)count+=emitCoarseFoliageCellFaces(ctx,coarse,i%coarse.cw,Math.floor(i/(coarse.cw*coarse.cd)),Math.floor(i/coarse.cw)%coarse.cd,rep);
+ return count;
 };
-
-const emitAllFineFoliageFaces = (ctx: FoliageEmitCtx): number => {
-  const [w, , d] = ctx.grid.size;
-  let faceCount = 0;
-  for (let y = 0; y < ctx.maxY; y += 1) {
-    for (let z = 0; z < d; z += 1) {
-      const row = (y * d + z) * w;
-      for (let x = 0; x < w; x += 1) {
-        const idx = row + x;
-        const v = readCell(ctx.grid.voxels,idx);
-        if (v <= 0 || (ctx.grid.customTags.get(idx) ?? null) !== null || !ctx.descriptors[v]!.foliage) continue;
-        faceCount += emitFoliageCellFaces(ctx, x, y, z, ctx.descriptors[v]!);
-      }
-    }
-  }
-  return faceCount;
+const emitAllFineFoliageFaces=(ctx:FoliageEmitCtx)=>{
+ const [w,,d]=ctx.grid.size;
+ let count=0;
+ for(const i of foliageIndices(ctx.grid,ctx.descriptors,ctx.maxY))count+=emitFoliageCellFaces(ctx,i%w,Math.floor(i/(w*d)),Math.floor(i/w)%d,ctx.descriptors[readCell(ctx.grid.voxels,i)]!);
+ return count;
 };
 
 /**

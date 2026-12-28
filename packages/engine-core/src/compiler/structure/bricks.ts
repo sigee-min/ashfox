@@ -117,3 +117,20 @@ function fillBin(f:BrickField,[x,y,z]:IntVec3,[right,top,back]:IntVec3,value:num
   }
   for(let j=y;j<top;j++)for(let k=z;k<back;k++)writeRun(f,x,j,k,right-x,value,budget);
 }
+
+/** Occupied horizontal intervals of each 16-slice slab, shared by both meshers. */
+export function planeRows(field:BrickField,axes:readonly number[]){
+ const slabs=new Map<number,Map<number,number[]>>();
+ for(const key of field.pages.keys()){
+  const at=[key%field.stride,Math.floor(key/field.layer),Math.floor((key%field.layer)/field.stride)];
+  const s=at[axes[0]!]!,v=at[axes[2]!]!,u=at[axes[1]!]!;
+  let rows=slabs.get(s);
+  if(!rows)slabs.set(s,rows=new Map());
+  let list=rows.get(v);
+  if(!list)rows.set(v,list=[]);
+  list.push(u*16);
+ }
+ for(const rows of slabs.values())for(const list of rows.values())list.sort((a,b)=>a-b);
+ return (s:number,v:number)=>slabs.get(s>>4)?.get(v>>4)??EMPTY;
+}
+const EMPTY:readonly number[]=[];

@@ -1,5 +1,6 @@
+import { planeRows,brickField,cellIndices,readCell,writeCell,type BrickField } from '../bricks';
 import { skyValue } from './lighting';
-import { readCell,type BrickField } from '../bricks';
+
 
 import { emissionEmitsPointLight } from '../../../project/program/syntax/emission';
 import { cellLightId } from './lighting';
@@ -135,7 +136,11 @@ interface GreedyState {
   readonly capTileFor?: (tileId: string) => string;
 }
 
+function* activeRow(starts:readonly number[],limit:number){
+ for(const start of starts)for(let i=start;i<Math.min(limit,start+16);i++)yield i;
+}
 const fillSliceRow = (
+ starts:readonly number[],
   g: GreedyState,
   dir: CubeFaceDirection,
   dirIdx: number,
@@ -152,7 +157,7 @@ const fillSliceRow = (
   const customTags = grid.customTags;
   const isFull = g.tiles.isFull;
   const vStep = axis === 0 ? w : 1;
-  let vIdx = sliceRowStart(axis, s, v, w, d);
+  const start = sliceRowStart(axis, s, v, w, d);
   const x0 = axis === 0 ? s : 0;
   const y = axis === 1 ? s : v;
   const z0 = axis === 2 ? s : axis === 0 ? 0 : v;
@@ -164,7 +169,8 @@ const fillSliceRow = (
   let minU = -1;
   let maxU = -1;
   let rowFaces = 0;
-  for (let u = 0; u < dims.uLen; u += 1, vIdx += vStep) {
+  for(const u of activeRow(starts,dims.uLen)){
+ const vIdx=start+u*vStep;
     const voxel = readCell(voxels,vIdx);
     if (
       voxel <= 0 ||
@@ -389,6 +395,7 @@ const emitMergedSliceQuads = (
 };
 
 function meshPlane(
+ rows:ReturnType<typeof planeRows>,
   g: GreedyState,
   dirIdx: number,
   s: number,
@@ -400,7 +407,7 @@ function meshPlane(
   let minV = dims.vLen;
   let maxV = -1;
   for (let v = 0; v < dims.vLen; v += 1) {
-    const rowFaces = fillSliceRow(g, dir, dirIdx, s, v, dims, slice);
+    const rowFaces = fillSliceRow(rows(s,v),g, dir, dirIdx, s, v, dims, slice);
     if (rowFaces > 0) {
       rawFaces += rowFaces;
       if (g.plane) g.plane.raw += rowFaces;
@@ -438,6 +445,7 @@ const greedyMeshFullBlocks = (g: GreedyState, base?: StructureGrid) => {
   let mergedQuads = 0;
   for (let dirIdx = 0; dirIdx < 6; dirIdx += 1) {
     const dir = DIRS6[dirIdx]!;
+    const rows=planeRows(grid.voxels,FACE_BASIS[dir].axes);
     const dims = sliceDimsFor(dir, w, g.ctx.maxY, d);
     const slice = ensureSliceScratch(dims.uLen, dims.vLen);
     slice.meta.fill(0, 0, dims.uLen * dims.vLen);
@@ -455,7 +463,7 @@ const greedyMeshFullBlocks = (g: GreedyState, base?: StructureGrid) => {
         g.plane = { raw: 0, spans: [], culled: [] };
         capture[dirIdx]!.push(g.plane);
       }
-      const counts = meshPlane(g, dirIdx, s, dims, slice);
+      const counts = meshPlane(rows,g, dirIdx, s, dims, slice);
       rawFaces += counts.rawFaces;
       mergedQuads += counts.mergedQuads;
     }
@@ -466,7 +474,7 @@ const greedyMeshFullBlocks = (g: GreedyState, base?: StructureGrid) => {
 
 const scanGridShapeRun = (
   ctx: MeshCtx,
-  visited: Uint8Array,
+  visited: BrickField,
   v: number,
   desc: BlockDescriptor,
   cached: CachedBlockState,
@@ -488,10 +496,10 @@ const scanGridShapeRun = (
   let len = 1;
   while (len < limit) {
     const nIdx = baseIdx + len * stride;
-    if (visited[nIdx] !== 0 || readCell(ctx.grid.voxels,nIdx) !== v || (ctx.grid.customTags.get(nIdx) ?? null) !== null)
+    if (readCell(visited,nIdx) !== 0 || readCell(ctx.grid.voxels,nIdx) !== v || (ctx.grid.customTags.get(nIdx) ?? null) !== null)
       break;
     if (!samePerpNeighbors(ctx, cx, cz, x, y, z, x + len * stepX, z + len * stepZ)) break;
-    visited[nIdx] = 1;
+    writeCell(visited,nIdx,1);
     len += 1;
   }
   return { axis, len };
@@ -519,7 +527,7 @@ const emitNonFullBlocks = (
   const [w, _h, d] = ctx.grid.size;
   const boxesAt = createShapeLookup(ctx, baseProfile);
   const total = ctx.maxY * d * w;
-  const visited = new Uint8Array(total);
+  const visited = brickField(ctx.grid.size);
   const emitShellQuad = makeEmitQuad(g.fullBatches, ctx.batches, g.repeatingKeys, g.capTileFor);
   const emitIntQuad = makeEmitQuad(
     g.intFullBatches,
@@ -529,8 +537,8 @@ const emitNonFullBlocks = (
   );
   const { voxels, customTags } = ctx.grid;
   let count = 0;
-  for (let idx = 0; idx < total; idx += 1) {
-    if (visited[idx] !== 0) continue;
+  for(const idx of cellIndices(voxels,1)){if(idx>=total)break;
+    if (readCell(visited,idx) !== 0) continue;
     const v = readCell(voxels,idx);
     if (v <= 0 || g.tiles.isFull[v] === 1 || (customTags.get(idx) ?? null) !== null) continue;
     const [x, row] = [idx % w, (idx / w) | 0];
@@ -539,7 +547,7 @@ const emitNonFullBlocks = (
     const cached = ctx.parsedStates[v]!;
     const interior = isInteriorVoxelDescriptor(desc);
     if (desc.shape === 'stair' || desc.shape === 'slab') {
-      visited[idx] = 1;
+      writeCell(visited,idx,1);
       const run = scanGridShapeRun(ctx, visited, v, desc, cached, x, y, z);
       count += emitCulledGridShape(
         ctx,

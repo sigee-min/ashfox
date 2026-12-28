@@ -1,5 +1,6 @@
+import { planeRows,brickField,cellIndices,readCell,writeCell,type BrickField } from '../bricks';
 import { skyValue } from './lighting';
-import { readCell } from '../bricks';
+
 import {
   type BatchDraft,
   BatchStore,
@@ -51,7 +52,7 @@ interface LodCtx {
   descs: readonly BlockDescriptor[];
   states: readonly CachedBlockState[];
   light: StructureLightingField;
-  ext: Uint8Array;
+  ext:(idx:number)=>boolean;
   full: BatchStore;
   rep: Set<string>;
   nonRep: BatchStore;
@@ -120,48 +121,44 @@ const shadeCell = (
   return ctx.shade.flip;
 };
 
-/** Flood-fills sky-connected exterior air cells to cull occluded interior rooms in LOD1/LOD2. */
-const buildExtMask = (g: StructureGrid, l: StructureLightingField, hasEnc: boolean): Uint8Array => {
-  const [w, h, d] = g.size;
-  const layer = w * d;
-  const vol = layer * h;
-  const voxels = g.voxels;
-  const sky = l.sky;
-  const mask = new Uint8Array(vol);
-  const q = new Int32Array(vol);
-  let head = 0;
-  let tail = 0;
-  const push = (x: number, y: number, z: number, idx: number, flood: boolean): void => {
-    if (flood && (mask[idx] !== 0 || skyValue(sky,idx) < 64)) return;
-    if (readCell(voxels,idx) > 0 || (hasEnc && isInsideEnclosedRoom(g, x, y, z))) return;
-    mask[idx] = 1;
-    q[tail++] = idx;
-  };
-  const xEdgeStep = w > 1 ? w - 1 : 1;
-  for (let y = 0; y < h; y += 1) {
-    const yOff = y * layer;
-    for (let z = 0; z < d; z += 1) {
-      const zOff = yOff + z * w;
-      const step = y === h - 1 || z === 0 || z === d - 1 ? 1 : xEdgeStep;
-      for (let x = 0; x < w; x += step) push(x, y, z, zOff + x, false);
-    }
-  }
-  while (head < tail) {
-    const cur = q[head++]!;
-    const cy = Math.floor(cur / layer);
-    const rem = cur - cy * layer;
-    const cz = Math.floor(rem / w);
-    const cx = rem - cz * w;
-    // Exact DIRS6 order: north (-z), south (+z), east (+x), west (-x), up (+y), down (-y).
-    if (cz > 0) push(cx, cy, cz - 1, cur - w, true);
-    if (cz + 1 < d) push(cx, cy, cz + 1, cur + w, true);
-    if (cx + 1 < w) push(cx + 1, cy, cz, cur + 1, true);
-    if (cx > 0) push(cx - 1, cy, cz, cur - 1, true);
-    if (cy + 1 < h) push(cx, cy + 1, cz, cur + layer, true);
-    if (cy > 0) push(cx, cy - 1, cz, cur - layer, true);
-  }
-  return mask;
-};
+/** Resolve exterior connectivity only from exposed faces. Unblocked shafts
+ * above the last occupied cell connect directly to the upper boundary. */
+function buildExtMask(g:StructureGrid,l:StructureLightingField,hasEnc:boolean){
+ const [w,h,d]=g.size,area=w*d;
+ const top=new Map<number,number>();
+ for(const i of cellIndices(g.voxels,1))top.set(i%area,Math.floor(i/area));
+ const ceiling=hasEnc?g.rooms.reduce((y,r)=>r.enclosed?Math.max(y,r.to[1]):y,-1):-1;
+ const marked=brickField(g.size);
+ const classify=(i:number)=>{
+  if(readCell(g.voxels,i)>0)return -1;
+  const x=i%w,z=Math.floor(i/w)%d,y=Math.floor(i/area);
+  if(hasEnc&&isInsideEnclosedRoom(g,x,y,z))return -1;
+  if(x===0||x===w-1||z===0||z===d-1||y===h-1)return 1;
+  if(skyValue(l.sky,i)<64)return -1;
+  if(y>ceiling&&y>(top.get(i%area)??-1))return 1;
+  return readCell(marked,i);
+ };
+ return (start:number)=>{
+ const first=classify(start);
+ if(first)return first===1;
+ const queue=[start];
+ writeCell(marked,start,-1);
+ for(let k=0;k<queue.length;k++){
+ const i=queue[k]!;
+ for(const n of [i+area,i+1,i-1,i+w,i-w,i-area]){
+ if(n<0)continue;
+ const known=classify(n);
+ if(known===1){
+ for(const j of queue)writeCell(marked,j,1);
+ return true;
+ }
+ if(known!==0)continue;
+ writeCell(marked,n,-1);queue.push(n);
+ }
+ }
+ return false;
+ };
+}
 
 const shadesLeaves = (d: BlockDescriptor) => d.foliage || d.clinging;
 
@@ -177,7 +174,7 @@ const isExt = (
   if (ny < 0) return false;
   if (nx < 0 || nx >= s[0] || ny >= s[1] || nz < 0 || nz >= s[2]) return true;
   const nIdx = (ny * s[2] + nz) * s[0] + nx;
-  if (ctx.ext[nIdx] === 1) return true;
+  if (ctx.ext(nIdx)) return true;
   if (ctx.hasEnc && isInsideEnclosedRoom(ctx.grid, nx, ny, nz)) return false;
   const nv = readCell(ctx.grid.voxels,nIdx);
   if (nv <= 0 || (ctx.grid.customTags.get(nIdx) ?? null) !== null) return false;
@@ -222,7 +219,7 @@ const resolveKeyId = (ctx: LodCtx, vox: number, dir: CubeFaceDirection, dirIdx: 
   return (ctx.voxDirKey[slot] = id);
 };
 
-const fillSlice = (ctx: LodCtx, dir: CubeFaceDirection, dirIdx: number, s: number): number => {
+const fillSlice = (rows:ReturnType<typeof planeRows>,ctx: LodCtx, dir: CubeFaceDirection, dirIdx: number, s: number): number => {
   const { mask, descs, strides, pos } = ctx;
   const { voxels, customTags: tags, size } = ctx.grid;
   const axes = CUBE_FACE_FRAMES[dir].axes;
@@ -241,7 +238,7 @@ const fillSlice = (ctx: LodCtx, dir: CubeFaceDirection, dirIdx: number, s: numbe
     pos[vAx] = v;
     const rowIdx = s * sS + v * vS;
     const rowMask = v * uLen;
-    for (let u = 0; u < uLen; u += 1) {
+    for(const start of rows(s,v))for(let u=start;u<Math.min(start+16,uLen);u++){
       pos[uAx] = u;
       const idx = rowIdx + u * uS;
       const vox = readCell(voxels,idx);
@@ -255,8 +252,8 @@ const fillSlice = (ctx: LodCtx, dir: CubeFaceDirection, dirIdx: number, s: numbe
 };
 
 /** Greedily merges and emits exterior full-block quads for one slice along `dir`. */
-const emitSlice = (ctx: LodCtx, dir: CubeFaceDirection, dirIdx: number, s: number): void => {
-  const raw = fillSlice(ctx, dir, dirIdx, s);
+const emitSlice = (rows:ReturnType<typeof planeRows>,ctx: LodCtx, dir: CubeFaceDirection, dirIdx: number, s: number): void => {
+  const raw = fillSlice(rows,ctx, dir, dirIdx, s);
   if (raw === 0) return;
   ctx.raw += raw;
   const { mask, descs, offs, pos, from, to } = ctx;
@@ -273,7 +270,7 @@ const emitSlice = (ctx: LodCtx, dir: CubeFaceDirection, dirIdx: number, s: numbe
   pos[ax] = s;
   for (let v = 0; v < vLen; v += 1) {
     const rowMask = v * uLen;
-    for (let u = 0; u < uLen; u += 1) {
+    for(const start of rows(s,v))for(let u=start;u<Math.min(start+16,uLen);u++){
       const k = mask[rowMask + u]!;
       if (k === 0) continue;
       let mw = 1;
@@ -404,15 +401,15 @@ const isEligibleNonFull = (ctx: LodCtx, idx: number, x: number, y: number, z: nu
 
 const emitStair = (
   ctx: LodCtx,
-  vis: Uint8Array,
+  vis: BrickField,
   idx: number,
   x: number,
   y: number,
   z: number,
 ): void => {
   const v = readCell(ctx.grid.voxels,idx);
-  if (vis[idx] !== 0 || !isEligibleNonFull(ctx, idx, x, y, z)) return;
-  vis[idx] = 1;
+  if (readCell(vis,idx) !== 0 || !isEligibleNonFull(ctx, idx, x, y, z)) return;
+  writeCell(vis,idx,1);
   const [desc, st] = [ctx.descs[v]!, ctx.states[v]!];
   const [f, top] = [st.facing, st.parsed.properties.half === 'top'];
   const [ax, back] = [f === 'north' || f === 'south', f === 'south' || f === 'east'];
@@ -421,9 +418,9 @@ const emitStair = (
   let len = 1;
   for (let nx = x + dx, nz = z + dz; nx < sz[0] && nz < sz[2]; nx += dx, nz += dz) {
     const nIdx = (y * sz[2] + nz) * sz[0] + nx;
-    if (vis[nIdx] !== 0 || readCell(ctx.grid.voxels,nIdx) !== v || !isEligibleNonFull(ctx, nIdx, nx, y, nz))
+    if (readCell(vis,nIdx) !== 0 || readCell(ctx.grid.voxels,nIdx) !== v || !isEligibleNonFull(ctx, nIdx, nx, y, nz))
       break;
-    vis[nIdx] = 1;
+    writeCell(vis,nIdx,1);
     len += 1;
   }
   const [xs, zs] = [x - sz[0] / 2, z - sz[2] / 2];
@@ -469,7 +466,7 @@ const isCoarseOccupied = (coarse: CoarseLeafCells, cx: number, cy: number, cz: n
   cy < coarse.ch &&
   cz >= 0 &&
   cz < coarse.cd &&
-  coarse.repIdx[(cy * coarse.cd + cz) * coarse.cw + cx]! >= 0;
+  coarse.repIdx.has((cy * coarse.cd + cz) * coarse.cw + cx);
 
 const emitCoarseHorizonCell = (
   ctx: LodCtx,
@@ -511,18 +508,10 @@ const emitCoarseHorizonLeaves = (ctx: LodCtx): void => {
     ctx.grid.size[1],
     COARSE_LOD_FOLIAGE_FACTOR,
   );
-  for (let cy = 0; cy < coarse.ch; cy += 1) {
-    for (let cz = 0; cz < coarse.cd; cz += 1) {
-      const row = (cy * coarse.cd + cz) * coarse.cw;
-      for (let cx = 0; cx < coarse.cw; cx += 1) {
-        const rep = coarse.repIdx[row + cx]!;
-        if (rep >= 0) emitCoarseHorizonCell(ctx, coarse, cx, cy, cz, rep);
-      }
-    }
-  }
+  for(const [i,rep] of coarse.repIdx)emitCoarseHorizonCell(ctx,coarse,i%coarse.cw,Math.floor(i/(coarse.cw*coarse.cd)),Math.floor(i/coarse.cw)%coarse.cd,rep);
 };
 
-const emitNonFull = (ctx: LodCtx, vis: Uint8Array, idx: number): void => {
+const emitNonFull = (ctx: LodCtx, vis: BrickField, idx: number): void => {
   const v = readCell(ctx.grid.voxels,idx);
   if (v <= 0 || ctx.descs[v]!.shape === 'full') return;
   const y = Math.floor(idx / ctx.strides[1]);
@@ -602,10 +591,9 @@ export const buildStructureLodLevels = (
   const blockSettings = options?.blockSettings ?? DEFAULT_ASHFOX_SETTINGS.blocks;
   const [w, h, d] = grid.size;
   const layerSize = w * d;
-  const vol = layerSize * h;
   const hasEnc = grid.rooms.some((r) => r.enclosed);
   const ext = buildExtMask(grid, lighting, hasEnc);
-  const vis = new Uint8Array(vol);
+  const vis = brickField(grid.size);
   const ctx: LodCtx = {
     catalog,
     grid,
@@ -649,13 +637,14 @@ export const buildStructureLodLevels = (
     ctx.keyRot.length = 1;
     ctx.raw = 0;
     ctx.merged = 0;
-    vis.fill(0);
+    vis.pages.clear();
     for (let dirIdx = 0; dirIdx < DIRS6.length; dirIdx += 1) {
       const dir = DIRS6[dirIdx]!;
+      const rows=planeRows(grid.voxels,CUBE_FACE_FRAMES[dir].axes);
       const sliceLen = grid.size[CUBE_FACE_FRAMES[dir].axes[0]];
-      for (let s = 0; s < sliceLen; s += 1) emitSlice(ctx, dir, dirIdx, s);
+      for (let s = 0; s < sliceLen; s += 1) emitSlice(rows,ctx, dir, dirIdx, s);
     }
-    for (let i = 0; i < vol; i += 1) emitNonFull(ctx, vis, i);
+    for(const i of cellIndices(grid.voxels,1)) emitNonFull(ctx, vis, i);
     if (horizon) {
       emitCoarseHorizonLeaves(ctx);
       return {
