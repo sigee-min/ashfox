@@ -793,7 +793,7 @@ struct Draw {
     bounds: Aabb,
 }
 pub(super) struct TileRows {
-    animated: Vec<([i32; 3], usize, Transform, u64, u32, u32)>,
+    pub(super) animated: Vec<([i32; 3], usize, Transform, u64, u32, u32)>,
     root: Entity,
     shown: Option<Entity>,
     visible: bool,

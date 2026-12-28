@@ -91,7 +91,7 @@ impl WorldPrompt {
         let f = focus.filter(|f| input.playing() && f.phase != InteractionPhase::Exit)?;
         let state = interactions.state(&f.target)?;
         let item = step.targets.iter().find(|t| same(&t.target, &f.target))?;
-        if state.moving || item.occupied || (item.exclusive && state.active) {
+        if item.occupied || (item.exclusive && state.active) {
             return None;
         }
         let command = InteractionCommand {

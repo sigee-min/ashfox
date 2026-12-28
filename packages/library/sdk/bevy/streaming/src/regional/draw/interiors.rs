@@ -447,14 +447,17 @@ fn furnish_world(
         }
         for id in inside
             .rows
-            .keys()
-            .filter(|id| {
-                inside
-                    .rooms
-                    .get(*id)
-                    .is_some_and(|r| changed.contains(&(r.key, id.1.clone())))
+            .iter()
+            .filter(|(id, rows)| {
+                rows.animated
+                    .iter()
+                    .any(|row| !inside.motions.contains_key(&row.0))
+                    || inside
+                        .rooms
+                        .get(*id)
+                        .is_some_and(|r| changed.contains(&(r.key, id.1.clone())))
             })
-            .cloned()
+            .map(|(id, _)| id.clone())
             .collect::<Vec<_>>()
         {
             clusters.release(inside.rows.remove(&id), &assets.changes, commands);

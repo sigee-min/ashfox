@@ -530,7 +530,7 @@ impl Session {
             min_cosine: 0.65,
         }];
         let pending = self.pending.take();
-        let commands = pending
+        let requests = pending
             .as_ref()
             .map_or(&[][..], |p| std::slice::from_ref(&p.command));
         let permit = |_: &InteractionCommand| {
@@ -542,7 +542,7 @@ impl Session {
             tick: self.tick,
             views: &views,
             targets: &targets,
-            commands,
+            commands: requests,
             permit: &permit,
         };
         let result = logic

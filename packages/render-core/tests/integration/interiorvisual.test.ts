@@ -237,7 +237,13 @@ test('a kiln lights its own room by day and night with no shadow slots', async (
       ok(stats.shown && !stats.failed && !stats.loading && !stats.uploads, JSON.stringify(stats));
       const draw = (stage, lot, on) => {
         world.setTimeStage(stage);
-        world.setLightEnabled(lot.id, 'gallery:kiln:glow', on);
+        const origin = new THREE.Vector3(3, 2.85, 8)
+          .applyAxisAngle(new THREE.Vector3(0, 1, 0), lot.turn * Math.PI / 2)
+          .add(new THREE.Vector3(lot.x, lot.y / 2, lot.z));
+        const hit = world.pickBlock(origin.toArray(), [0, -1.9, 0]);
+        eq(hit?.blockId, world.blockId('fireplace'), 'hearth');
+        const result = world.applyEdits(world.revision, [{ ...hit, state: Number(on) }]);
+        ok(result.revision, JSON.stringify(result));
         world.updateStill(expCam, 1);
         const frame = captureLinear(renderer, 64, 48, () => renderer.render(scene, expCam));
         eq(gl.getError(), gl.NO_ERROR, 'kiln readback');
