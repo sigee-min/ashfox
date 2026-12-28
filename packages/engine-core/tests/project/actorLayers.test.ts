@@ -483,6 +483,38 @@ actor.play('walk', { layer: 'base' });
 actor.play('slash', { layer: 'upper' });
 assert.deepEqual(tick(1), ['base:0:footstep_l@0.4', ...hit, 'base:0:footstep_r@0.9']);
 actor.stop();
+for (const weight of [0, 1])
+  for (const advance of [false, true]) {
+    actor.play('full_a', { weight: 1 - weight, timeScale: 2, owner: { priority: 10, allow: [] } });
+    actor.setLayerWeight('full', weight, 0);
+    if (advance) tick(0.01);
+    actor.play('full_b');
+    const live = actor.getLayerState('full');
+    assert.deepEqual([live.clip, live.timeScale], weight ? ['full_a', 2] : ['full_b', 1]);
+    actor.stop();
+  }
+for (const [name, point, first, second] of [
+  ['walk', 'footstep_l', hit.join(','), 'base:0:footstep_l@0.4,base:0:footstep_r@0.9'],
+  [
+    'timeline',
+    'bolt',
+    `0:start:point,0:a:open,${hit.join(',')},0:a:close,0:b:open,0:b:close:seek`,
+    '0:a:open,0:a:close,0:b:open,0:p:point,0:b:close,0:end:point,1:start:point',
+  ],
+] as const) {
+  let calls = 0;
+  const off = actor.onCue(point, () => {
+    calls++;
+    actor.seekLayer('base', 0.1);
+  });
+  actor.play(name, { layer: 'base' });
+  actor.play('slash', { layer: 'upper' });
+  assert.equal(tick(1.01).join(','), first);
+  assert.equal(calls, 1);
+  off();
+  assert.equal(tick(0.91).join(','), second);
+  actor.stop();
+}
 actor.play('full_a', { owner: { priority: 1, allow: ['reaction:stagger'] } });
 assert.equal(actor.play('full_b'), null);
 const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 1);

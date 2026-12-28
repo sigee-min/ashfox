@@ -214,6 +214,40 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
         };
         w.world_mut().run_system_once(sys).unwrap()
     };
+    for (weight, winner, rate) in [(0., "full_b", 1.), (1., "full_a", 2.)] {
+        for advance in [false, true] {
+            stop(&mut app);
+            app.world_mut()
+                .run_system_once(move |mut q: AQ, cache: Res<AshfoxGraphCache>| {
+                    let (mut actor, mut player) = q.get_mut(a).unwrap();
+                    let opts = PlayOptions {
+                        layer: full,
+                        weight: 1. - weight,
+                        priority: 10,
+                        time_scale: 2.,
+                        ..Default::default()
+                    };
+                    actor.play("full_a", opts, &cache, &mut player).unwrap();
+                    actor.controls.aim.x = 7.;
+                    actor
+                        .set_layer_weight(full, weight, 0., &mut player)
+                        .unwrap();
+                })
+                .unwrap();
+            if advance {
+                step(&mut app, 0.01);
+            }
+            pl(&mut app, "full_b", full, 0., false, 1.).unwrap();
+            let actor = app.world().get::<A>(a).unwrap();
+            assert_eq!(actor.controls.aim.x, 7. * weight);
+            let live = actor.layer_state(full);
+            assert_eq!(
+                (live.clip.as_deref(), live.time_scale),
+                (Some(winner), rate)
+            );
+        }
+    }
+    stop(&mut app);
     pl(&mut app, "cut", full, 0., false, 1.).unwrap();
     assert_eq!(step(&mut app, 0.01), "full:0:one@0.01");
     let cut = app.world().get::<A>(a).unwrap().action_position().unwrap();
@@ -326,6 +360,37 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
         .unwrap();
     assert_eq!(st(&app).cycle, 1);
     assert_eq!(step(&mut app, 0.5), "base:1:footstep_l@0.4");
+    for (clip, point, first, second) in [
+        (
+            "walk",
+            "footstep_l",
+            "base:0:footstep_l@0.4,upper:0:hitstop@0.42,upper:0:melee_slash@0.42",
+            "base:0:footstep_l@0.4,base:0:footstep_r@0.9",
+        ),
+        (
+            "timeline",
+            "bolt",
+            "0:start:point,0:a:open,upper:0:hitstop@0.42,upper:0:melee_slash@0.42,0:a:close,0:b:open,0:p:point,0:b:close:seek",
+            "0:a:open,0:a:close,0:b:open,0:p:point,0:b:close,0:end:point,1:start:point",
+        ),
+    ] {
+        stop(&mut app);
+        let obs = app
+            .world_mut()
+            .add_observer(move |e: On<AshfoxAnimationCue>, mut q: AQ| {
+                if e.name.as_str() == point {
+                    let (mut actor, mut player) = q.get_mut(e.instance).unwrap();
+                    actor.seek_layer(base, 0.1, &mut player).unwrap();
+                }
+            })
+            .id();
+        pl(&mut app, clip, base, 0., false, 1.).unwrap();
+        pl(&mut app, "slash", upper, 0., false, 1.).unwrap();
+        assert_eq!(step(&mut app, 1.01), first);
+        app.world_mut().despawn(obs);
+        assert_eq!(step(&mut app, 0.91), second);
+    }
+    stop(&mut app);
     let observer = app
         .world_mut()
         .add_observer(
