@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import {
   decidePreview,
   evaluatePreview,
-  PR_PREVIEW_VIEWS,
+  previewManifest,
   resolvePreviewPr,
 } from './prPreviewGate.mjs';
 import release from '../release/repository.js';
@@ -66,13 +66,31 @@ test('every ineligible trust, relationship and path boundary skips with a reason
   }
 });
 
-test('the canonical view list matches declared showcase previews', () => {
-  assert.equal(PR_PREVIEW_VIEWS.length, 2);
-  assert.notEqual(PR_PREVIEW_VIEWS[0].view, PR_PREVIEW_VIEWS[1].view);
-  for (const { world, view } of PR_PREVIEW_VIEWS) {
-    const source = readFileSync(new URL(`../../${world}`, import.meta.url), 'utf8');
-    assert.match(source, new RegExp(`^\\s*preview\\s+${view}\\s*\\{`, 'm'), world);
-  }
+test('the manifest selects two declared previews from the supplied checkout', () => {
+  const read = (file) => readFileSync(new URL('../../' + file, import.meta.url));
+  const select = (paths, source = read) =>
+    previewManifest({ sha }, (file) =>
+      file.endsWith('.ashfoxworkspace')
+        ? Buffer.from(
+            JSON.stringify({
+              packages: [
+                {
+                  name: 'worlds',
+                  root: 'assets/worlds',
+                  manifest: { entries: paths.map((path) => ({ path })) },
+                },
+              ],
+            }),
+          )
+        : source(file),
+    ).views.map((v) => v.view);
+  const harbor = 'fantasy_harbor.ashfox';
+  assert.deepEqual(select([harbor]), ['harbor_panorama', 'alley_night']);
+  assert.deepEqual(select([harbor, 'watershed_frontier.ashfox']), ['harbor_panorama', 'upstream']);
+  for (const text of ['preview only {}', 'preview bad-view {}\npreview a {}\npreview b {}'])
+    assert.throws(() => select([harbor], () => Buffer.from(text)));
+  for (const paths of [[], ['../' + harbor], ['missing.ashfox'], [harbor, harbor]])
+    assert.throws(() => select(paths));
 });
 
 test('workflow preserves the read-only render and trusted write-job boundary', () => {

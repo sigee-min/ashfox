@@ -1,5 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  lstatSync,
+  realpathSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const GLOBAL_INPUTS = new Set(['package.json', 'package-lock.json', 'tsconfig.json']);
@@ -70,32 +77,44 @@ const classifyPreviewScope = (files) => ({
 
 const TRUSTED_PR_AUTHORS = Object.freeze(['sigee-min', 'nAhYUN22']);
 
-const previewViews = () => {
-  const root = new URL('../../docs/showcase/', import.meta.url);
-  const workspace = JSON.parse(readFileSync(new URL('.ashfoxworkspace', root), 'utf8'));
-  const worlds = workspace.packages.find((pkg) => pkg.name === 'worlds');
+const MAX_SOURCE = 1024 * 1024;
+const previewViews = (read) => {
+  const source = (file) => {
+    const bytes = read(file);
+    if (bytes.length > MAX_SOURCE) throw new Error('Preview declaration too large');
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  };
+  const workspace = JSON.parse(source('docs/showcase/.ashfoxworkspace'));
+  const packages = workspace.packages.filter((pkg) => pkg.name === 'worlds');
+  const worlds = packages[0];
+  if (packages.length !== 1 || worlds.root !== 'assets/worlds')
+    throw new Error('Invalid preview world package');
   const entries = worlds.manifest.entries;
-  if (!entries.length) throw new Error('Preview needs at least one world');
-  if (entries.length === 1) {
-    const world = path.posix.join('docs/showcase', worlds.root, entries[0].path);
-    const source = readFileSync(new URL(`../../${world}`, import.meta.url), 'utf8');
+  if (
+    !Array.isArray(entries) ||
+    !entries.length ||
+    entries.some(({ path }) => typeof path !== 'string' || !/^[\w-]{1,100}\.ashfox$/u.test(path)) ||
+    new Set(entries.map((entry) => entry.path)).size !== entries.length
+  )
+    throw new Error('Invalid preview world entries');
+  const declarations = ({ path }) => {
+    const world = 'docs/showcase/assets/worlds/' + path;
     const views = [
-      ...new Set([...source.matchAll(/^\s*preview\s+(\w+)\s*\{/gmu)].map((m) => m[1])),
-    ];
-    if (views.length < 2) throw new Error(`Preview needs two distinct views in ${world}`);
-    return views.slice(0, 2).map((view) => Object.freeze({ world, view }));
-  }
-  return [entries[0], entries.at(-1)].map((entry, index) => {
-    const world = path.posix.join('docs/showcase', worlds.root, entry.path);
-    const source = readFileSync(new URL(`../../${world}`, import.meta.url), 'utf8');
-    const views = [...source.matchAll(/^\s*preview\s+(\w+)\s*\{/gmu)];
-    const view = views[index]?.[1];
-    if (!view) throw new Error(`Missing preview ${index + 1} in ${world}`);
-    return Object.freeze({ world, view });
-  });
+      ...source(world).matchAll(/^[ \t]*preview\b(?:\s+([a-zA-Z_]\w{0,99})\s*\{)?/gmu),
+    ].map((m) => m[1]);
+    if (views.includes(undefined)) throw new Error('Invalid preview declaration');
+    return { world, views };
+  };
+  const first = declarations(entries[0]);
+  const last = entries.length === 1 ? first : declarations(entries.at(-1));
+  const second =
+    first === last ? last.views.find((view) => view !== first.views[0]) : last.views[1];
+  if (!first.views[0] || !second) throw new Error('Missing preview declarations');
+  return [
+    { world: first.world, view: first.views[0] },
+    { world: last.world, view: second },
+  ];
 };
-
-export const PR_PREVIEW_VIEWS = Object.freeze(previewViews());
 
 const skip = (reason) => ({ run: false, reason, issueNumbers: [] });
 
@@ -123,11 +142,11 @@ export const previewShortSha = (sha) => sha.slice(0, 12);
 export const previewFilename = (sha, { world, view }) =>
   `${previewShortSha(sha)}-${path.basename(world, '.ashfox')}-${view}.png`;
 
-export const previewManifest = ({ pr, sha, issueNumbers }, status = 'failed') => ({
+export const previewManifest = ({ pr, sha, issueNumbers }, read, status = 'failed') => ({
   pr,
   sha,
   issueNumbers,
-  views: PR_PREVIEW_VIEWS.map(({ world, view }) => ({ world, view, status })),
+  views: previewViews(read).map(({ world, view }) => ({ world, view, status })),
 });
 
 export const runGh = (args) =>
@@ -278,11 +297,21 @@ const gate = (env) => {
 
 const render = (env) => {
   const dir = env.PREVIEW_DIR;
-  const manifest = previewManifest({
-    pr: Number(env.PREVIEW_PR),
-    sha: env.PREVIEW_SHA,
-    issueNumbers: JSON.parse(env.PREVIEW_ISSUES),
-  });
+  if (execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim() !== env.PREVIEW_SHA)
+    throw new Error('Unexpected preview checkout');
+  const manifest = previewManifest(
+    {
+      pr: Number(env.PREVIEW_PR),
+      sha: env.PREVIEW_SHA,
+      issueNumbers: JSON.parse(env.PREVIEW_ISSUES),
+    },
+    (file) => {
+      const stat = lstatSync(file);
+      if (!stat.isFile() || stat.size > MAX_SOURCE || realpathSync(file) !== path.resolve(file))
+        throw new Error('Invalid preview declaration');
+      return readFileSync(file);
+    },
+  );
   mkdirSync(dir, { recursive: true });
   writeManifest(dir, manifest);
   for (const entry of manifest.views) {
