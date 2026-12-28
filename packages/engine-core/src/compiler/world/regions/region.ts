@@ -33,6 +33,7 @@ import {
   type RegionTerrainSpec,
   type RegionTile,
   type SignedTile,
+  type SignedCell,
   type WaterKind,
 } from './types';
 
@@ -606,21 +607,146 @@ const scanBorder = (
   }
 };
 
+export interface WaterSpan {
+  readonly level: number;
+  readonly kind: WaterKind;
+  readonly flow: number;
+  readonly root: number;
+}
 interface Projection {
   readonly floor: number;
   readonly height: (x: number, z: number) => number | undefined;
+  readonly water: ReadonlyMap<string, WaterSpan>;
+  readonly ceiling: (x: number, z: number) => number;
+}
+
+// Read the same contour and stream stamps as the padded ground, including across a tile edge.
+function waterSampler(s: CatchmentSummary, tile: SignedTile, band: number) {
+  const T = s.tileBlocks,
+    size = T + 2 * band;
+  const ox = tile.tx * T - band,
+    oz = tile.tz * T - band;
+  const streams = rasterizeStreams(s, nodeWindow(tile, T, s, band), ox, oz, size);
+  const square: SquareState = { kind: WATER_NONE, level: 0, root: -1, rim: -INF };
+  return (x: number, z: number): WaterSpan | undefined => {
+    evalSquareRim(s, x, z, square);
+    const { kind, level, root } = square;
+    if (kind !== WATER_NONE) return { kind, level, root, flow: root < 0 ? 0 : s.flowM2[root]! };
+    const i = (z - oz) * size + x - ox;
+    if (streams.level[i]! < INF)
+      return { kind: WATER_STREAM, root: -1, level: streams.level[i]!, flow: streams.flow[i]! };
+  };
+}
+
+function held(
+  projection: Projection,
+  x: number,
+  z: number,
+  h: number | undefined,
+  original: WaterSpan | undefined,
+) {
+  if (h !== undefined && h <= projection.floor) return;
+  if (original && (h === undefined || h < original.level)) return original;
+  return projection.water.get(`${x},${z}`);
+}
+
+// A breach can expose an existing low pocket beyond the footprint of the cut.
+// Visit only tiles the water reaches and stop at the signed domain boundary.
+function openGround(s: CatchmentSummary, spec: RegionTerrainSpec, projection: Projection) {
+  const terrain = normalizeTerrain(spec);
+  const tiles = new Map<string, RegionTile>();
+  const side = s.tileBlocks;
+  return (x: number, z: number, level: number) => {
+    const tx = floorDiv(x, side),
+      tz = floorDiv(z, side);
+    if (tx < terrain.minTx || tx >= terrain.maxTx || tz < terrain.minTz || tz >= terrain.maxTz)
+      return false;
+    const key = `${tx},${tz}`;
+    let tile = tiles.get(key);
+    if (!tile) {
+      tile = region(s.seed, spec, { tx, tz }, { number: 0, edits: [] }, s);
+      tiles.set(key, tile);
+    }
+    const i = (z - tile.minZ) * side + x - tile.minX;
+    const h = projection.height(x, z) ?? tile.heights[i]!;
+    return (
+      !tile.waterKind[i] && h > projection.floor && h < level && level <= projection.ceiling(x, z)
+    );
+  };
+}
+
+function fillOpening(
+  open: ReturnType<typeof openGround>,
+  filled: Map<string, WaterSpan>,
+  start: SignedCell,
+  water: WaterSpan,
+) {
+  const queue: [number, number][] = [];
+  const visit = (x: number, z: number) => {
+    const key = `${x},${z}`;
+    if (filled.has(key) || !open(x, z, water.level)) return;
+    filled.set(key, water);
+    queue.push([x, z]);
+  };
+  visit(start.x, start.z);
+  for (const [x, z] of queue) for (const [, dx, dz] of CARDINAL_DIRS) visit(x + dx, z + dz);
+}
+
+// Seed only breaches in existing banks. The lowest connected outlet owns a shared cut.
+export function floodCuts(
+  s: CatchmentSummary,
+  spec: RegionTerrainSpec,
+  projection: Projection,
+  cuts: readonly SignedCell[],
+) {
+  const open = openGround(s, spec, projection);
+  const sources: { cut: SignedCell; water: WaterSpan }[] = [];
+  let last: string | undefined, sample: ReturnType<typeof waterSampler>;
+  for (const cut of cuts) {
+    const { x, z } = cut;
+    const tx = floorDiv(x, s.tileBlocks),
+      tz = floorDiv(z, s.tileBlocks);
+    if (last !== `${tx},${tz}`) {
+      last = `${tx},${tz}`;
+      sample = waterSampler(s, { tx, tz }, 1);
+    }
+    if (sample!(x, z)) continue;
+
+    for (const [, dx, dz] of CARDINAL_DIRS) {
+      const u = x + dx,
+        v = z + dz;
+      const water = sample!(u, v);
+      if (!water) continue;
+      const h = projection.height(u, v);
+      if (held(projection, u, v, h, water)) sources.push({ cut, water });
+    }
+  }
+  const filled = new Map<string, WaterSpan>();
+  sources.sort((a, b) => a.water.level - b.water.level || a.cut.z - b.cut.z || a.cut.x - b.cut.x);
+  for (const { cut, water } of sources) fillOpening(open, filled, cut, water);
+  return filled;
 }
 
 function projectGround(square: PaddedTile, minX: number, minZ: number, projection: Projection) {
   const { size, heights, waterKinds, waterLevels, flows, lakeRoots } = square;
   for (let i = 0; i < heights.length; i++) {
-    const h = projection.height(minX + (i % size) - 1, minZ + Math.floor(i / size) - 1);
-    if (h === undefined) continue;
-    heights[i] = h;
-    if (h > projection.floor && waterKinds[i] && h < waterLevels[i]!) continue;
-    waterLevels[i] = h;
-    waterKinds[i] = flows[i] = 0;
-    lakeRoots[i] = -1;
+    const x = minX + (i % size) - 1,
+      z = minZ + Math.floor(i / size) - 1;
+    const h = projection.height(x, z);
+    if (h === undefined && !projection.water.size) continue;
+    if (h !== undefined) heights[i] = h;
+    const kind = waterKinds[i]! as WaterKind;
+    const water = held(
+      projection,
+      x,
+      z,
+      h,
+      kind ? { kind, level: waterLevels[i]!, flow: flows[i]!, root: lakeRoots[i]! } : undefined,
+    );
+    waterLevels[i] = water?.level ?? heights[i]!;
+    waterKinds[i] = water?.kind ?? WATER_NONE;
+    flows[i] = water?.flow ?? 0;
+    lakeRoots[i] = water?.root ?? -1;
   }
 }
 
@@ -634,21 +760,17 @@ const shoreSamples = (
   projection?: Projection,
 ): Uint16Array => {
   const T = terrain.tileBlocks;
-  const [minX, minZ, size] = [tile.tx * T, tile.tz * T, T + band * 2];
-  const window = nodeWindow(tile, T, s, band);
-  const streams = band > 0 ? rasterizeStreams(s, window, minX - band, minZ - band, size) : null;
-  const square: SquareState = { kind: WATER_NONE, level: 0, root: -1, rim: -INF };
+  const [minX, minZ] = [tile.tx * T, tile.tz * T];
+  const sample = band > 0 ? waterSampler(s, tile, band) : undefined;
   return waterDistances(T, band, (x, z) => {
     if (x >= 0 && z >= 0 && x < T && z < T) return waterKind[z * T + x] !== WATER_NONE;
     const [wx, wz] = [minX + x, minZ + z];
     // Beyond the domain there are no tiles, so no water.
     if (wx < terrain.minTx * T || wx >= terrain.maxTx * T) return false;
     if (wz < terrain.minTz * T || wz >= terrain.maxTz * T) return false;
-    evalSquareRim(s, wx, wz, square);
+    const original = sample!(wx, wz);
     const h = projection?.height(wx, wz);
-    const level =
-      square.kind !== WATER_NONE ? square.level : streams!.level[(z + band) * size + x + band]!;
-    return level < INF && (h === undefined || (h > projection!.floor && h < level));
+    return !!(projection ? held(projection, wx, wz, h, original) : original);
   });
 };
 

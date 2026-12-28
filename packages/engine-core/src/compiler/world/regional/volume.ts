@@ -2,7 +2,14 @@
  * A run is half open. No row or iterator represents a gap between runs. */
 import { blockSalt, worldBlockHash } from '../../../math/blockHash';
 import type { WorldBlockIntent } from '../../../project/world/intent';
-import { floorDiv, region, type CatchmentSummary, type RegionTerrainSpec } from '../regions';
+import {
+  floorDiv,
+  region,
+  type CatchmentSummary,
+  type RegionTerrainSpec,
+  type SignedCell,
+} from '../regions';
+import { floodCuts, type WaterSpan } from '../regions/region';
 
 export interface Run {
   readonly low: number;
@@ -142,6 +149,7 @@ export interface TerrainField {
   readonly floor: number;
   readonly top: number;
   readonly clipped: boolean;
+  readonly water: ReadonlyMap<string, WaterSpan>;
   readonly tiles: ReadonlyMap<string, ReadonlyMap<number, readonly Run[]>>;
 }
 
@@ -215,6 +223,7 @@ export function terrainField(
 ): TerrainField {
   const { bins, intersections } = binVolumes(block, seed, side);
   const tiles = new Map<string, Map<number, readonly Run[]>>();
+  const cuts: SignedCell[] = [];
   let top = floor;
   for (const [key, boxes] of bins) {
     const [tx, tz] = key.split(',').map(Number) as [number, number];
@@ -231,23 +240,42 @@ export function terrainField(
       );
       if (!runs) continue;
       rows.set(i, runs);
+      const base = runs[0];
+      if (base?.low === floor && base.high < tile.heights[i]!)
+        cuts.push({
+          x: tile.minX + (i % side),
+          z: tile.minZ + Math.floor(i / side),
+        });
       top = Math.max(top, runs.at(-1)?.high ?? -Infinity);
     }
     tiles.set(key, rows);
   }
-  return { floor, top, tiles, clipped: intersections > 0 };
+  const field = {
+    floor,
+    top,
+    tiles,
+    clipped: intersections > 0,
+    water: new Map<string, WaterSpan>(),
+  };
+  if (cuts.length) field.water = floodCuts(summary, spec, projectTerrain(field, side)!, cuts);
+  return field;
 }
 
 /** A missing row keeps the preset unless an intersection clipped the whole field.
  * A ground face belongs only to the span connected to the original base. */
 export function projectTerrain(field: TerrainField, side: number) {
   if (!field.tiles.size) return;
+  const runsAt = (x: number, z: number) => {
+    const tx = floorDiv(x, side),
+      tz = floorDiv(z, side);
+    return field.tiles.get(`${tx},${tz}`)?.get((z - tz * side) * side + x - tx * side);
+  };
   return {
+    ceiling: (x: number, z: number) => runsAt(x, z)?.[1]?.low ?? Infinity,
     floor: field.floor,
+    water: field.water,
     height(x: number, z: number, eyeTick?: number) {
-      const tx = floorDiv(x, side),
-        tz = floorDiv(z, side);
-      const runs = field.tiles.get(`${tx},${tz}`)?.get((z - tz * side) * side + x - tx * side);
+      const runs = runsAt(x, z);
       if (!runs && !field.clipped) return;
       if (eyeTick !== undefined)
         return runs?.reduce((y, s) => (s.high <= eyeTick ? s.high : y), field.floor) ?? field.floor;
