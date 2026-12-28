@@ -19,6 +19,7 @@ import {
   readRegionalScene,
   type RegionalTileRecord,
 } from '../../spec/regionalIndex';
+import type { AshfoxRuntimeOptions } from './types';
 import type { LookQualityTier } from '../../spec/look';
 import type { ResolvedCamera } from '../../spec/camera';
 import {
@@ -94,6 +95,7 @@ export interface AshfoxRegionalWorldOptions extends AshfoxRegionalWorldLoadOptio
   readonly scene: THREE.Scene;
   /** Picks the compressed format of the textures and takes their upload. */
   readonly renderer: THREE.WebGLRenderer;
+  readonly onDiagnostic?: AshfoxRuntimeOptions['onDiagnostic'];
   readonly fetchFn?: typeof fetch;
   readonly ambiencePool?: Parameters<typeof createWorldAmbience>[0];
 }
@@ -223,6 +225,7 @@ class RegionalWorld {
   private reader: ReturnType<typeof createRegionalTileReader> | undefined;
   private ambience: Awaited<ReturnType<typeof createWorldAmbience>> | undefined;
   private renderer: THREE.WebGLRenderer;
+  private warnedShadows = false;
   private post?: AshfoxPostGraph;
   private frameDelta = 0;
   private pendingExposureCut = false;
@@ -550,7 +553,7 @@ class RegionalWorld {
       this.textures.bind(root);
       // The bake links go ahead of the post queue. Read the ring while both link.
       this.skyReady = this.prepareSky();
-      this.ensureProducers();
+      this.ensureProducers(options.enableAtmosphere ?? true);
       if (options.camera instanceof THREE.PerspectiveCamera && 'isWebGLRenderer' in this.renderer)
         this.preparation = this.ensurePost().prewarm(scene, options.camera, {
           producers: this.producers,
@@ -896,7 +899,16 @@ class RegionalWorld {
     return this.viewed && !this.frustum.intersectsBox(box) ? away * 2 + side : away;
   };
 
-  private ensureProducers(): void {
+  private ensureProducers(sun: boolean): void {
+    const point = this.lighting.hasPointShadows();
+    if (!this.warnedShadows && this.renderer.shadowMap?.enabled === false && (sun || point)) {
+      this.warnedShadows = true;
+      const lights = sun && point ? 'sun and point' : sun ? 'sun' : 'point';
+      const message = `World ${lights} shadows are off. Set renderer.shadowMap.enabled = true before creating the runtime to enable them.`;
+      if (this.options.onDiagnostic)
+        this.options.onDiagnostic({ code: 'world.shadows_disabled', message });
+      else THREE.warn(message);
+    }
     if (this.producers) return;
     this.producers = createPhase2FrameController({
       roomField: this.lighting.rooms,
@@ -1173,10 +1185,11 @@ class RegionalWorld {
     if (nextRenderer && nextRenderer !== this.renderer) {
       this.releasePost();
       this.renderer = nextRenderer;
+      this.warnedShadows = false;
     }
     this.attachedCamera = camera ?? this.attachedCamera;
     if (this.activeCamera) applyWorldLens(this.attachedCamera, this.activeCamera);
-    this.ensureProducers();
+    this.ensureProducers(enabled);
     const atmosphere = this.atmosphere ?? this.createAtmosphere(camera, enabled);
     this.syncWaterAtmo();
     return atmosphere;

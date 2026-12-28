@@ -255,7 +255,12 @@ export interface AshfoxVfxHandle {
 }
 
 export interface AshfoxRuntimeDiagnostic {
-  readonly code: 'vfx.unresolved' | 'vfx.timing' | 'vfx.load_failed' | 'vfx.depth_missing';
+  readonly code:
+    | 'vfx.unresolved'
+    | 'vfx.timing'
+    | 'vfx.load_failed'
+    | 'vfx.depth_missing'
+    | 'world.shadows_disabled';
   readonly message: string;
   readonly assetId?: string;
 }

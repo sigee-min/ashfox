@@ -71,8 +71,10 @@ registerTest(
           eq(worldParent.children.length, 0, 'failed world load leaves nothing');
           badRt.dispose();
 
-          const rt = createAshfoxRuntime({ scene, renderer, fetchFn });
-          const world = await mount(rt, { parent: worldParent, quality: 'mobile' });
+          const warnings: string[] = [];
+          const rt = createAshfoxRuntime({ scene, renderer, fetchFn, onDiagnostic: d => warnings.push(d.message) });
+          const world = await mount(rt, { parent: worldParent, quality: 'mobile', lighting: { shadowLights: 2 } });
+          eq(warnings.length, 0, 'mobile without atmosphere has no shadow slots');
           const hall = hallBox(world.root), mid = hall.getCenter(new THREE.Vector3());
           cam.position.set(mid.x + 10, hall.max.y + 4, mid.z + 10); cam.lookAt(mid);
           await world.streamAround(cam);
@@ -98,7 +100,8 @@ registerTest(
           world.dispose();
 
           // Remount on same parent produces deterministic frame & tears down cleanly.
-          const remount = await mount(rt, { parent: worldParent, quality: 'mobile' });
+          const remount = await mount(rt, { parent: worldParent, lighting: { shadowLights: 1 } });
+          ok(warnings.length === 1 && warnings[0].includes('point') && !warnings[0].includes('sun'), 'point only');
           remount.setWeather('rain'); remount.update(10, rigCam);
           ok(renderSum(scene, rigCam).lit > 0, 'remounted shifted world rendered');
           remount.dispose(); rt.dispose();
@@ -106,8 +109,12 @@ registerTest(
 
         // 2e. Live atmosphere + weather transition agrees on fog/wet reflections & recovers on clear.
         {
-          const scene = new THREE.Scene(), rt = createAshfoxRuntime({ scene, renderer, fetchFn });
+          const warnings: string[] = [], scene = new THREE.Scene();
+          const rt = createAshfoxRuntime({ scene, renderer, fetchFn, onDiagnostic: d => warnings.push(d.message) });
           const world = await mount(rt, { camera: cam, enableAtmosphere: true });
+          world.attachAtmosphere(renderer, cam);
+          ok(warnings[0]?.includes('sun') && !warnings[0].includes('point') &&
+            warnings[0].includes('renderer.shadowMap.enabled = true'), 'sun only');
           const fog = () => (scene.fog as THREE.FogExp2).density, env = () => world.atmosphere!.getWaterEnv();
           world.setWeather('clear'); world.update(1, cam); const [dryFog, dryEnv] = [fog(), env().rainIntensity];
           world.setWeather('rain'); world.update(2, cam); const [rainFog, rainEnv] = [fog(), env().rainIntensity];
@@ -115,6 +122,8 @@ registerTest(
           world.setWeather('clear'); world.update(3, cam);
           ok(Math.abs(fog() - dryFog) < 1e-6 && env().rainIntensity < rainEnv, 'fog recovered & rain decaying');
           world.update(30, cam); ok(Math.abs(env().rainIntensity - dryEnv) < 1e-3, 'water env rain recovered');
+          eq(warnings.length, 1, 'one warning per attachment');
+          eq(renderer.shadowMap.enabled, false, 'host owns shadows');
           world.dispose(); rt.dispose();
         }
 `),

@@ -473,8 +473,8 @@ export function createWorldLighting(
     forEachPointLight: (visitor: (light: THREE.PointLight) => void) => visitPoints(slots, visitor),
     forEachHaloLight: (visitor: (light: THREE.PointLight) => void) =>
       visitPoints(slots, visitor, true),
-    forEachAreaLight: (visitor: Parameters<typeof emitAreaLights>[1]): void =>
-      emitAreaLights(slots, visitor),
+    forEachAreaLight: (visit: Parameters<typeof emitAreaLights>[1]) => emitAreaLights(slots, visit),
+    hasPointShadows: () => shadows > 0,
     attachPointShadows(scene: THREE.Scene) {
       attachedScene = scene;
       pointShadows.attach(scene);

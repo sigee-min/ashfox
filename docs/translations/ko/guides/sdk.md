@@ -16,12 +16,12 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 
 | 타겟    | 생성 파일                                                                                                                                         | 런타임 역할                                                                                                                                  |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `three` | `ashfox-three.ts`, `examples/`, `basis_transcoder.js`, `basis_transcoder.wasm`, `THIRD_PARTY_NOTICES.basis-transcoder.md`                                      | `GLTFLoader` + `MeshoptDecoder`, LOD, 훅, 큐, 풀링된 3D 오디오·VFX, GPU-BAT 군중, 스트리밍 월드, 대기·후처리 파이프라인, `getStats()` |
+| `three` | `ashfox-three.ts`, `examples/`, `ashfox-voxel.wasm`, `basis_transcoder.js`, `basis_transcoder.wasm`, `THIRD_PARTY_NOTICES.basis-transcoder.md`                                      | `GLTFLoader` + `MeshoptDecoder`, LOD, 훅, 큐, 풀링된 3D 오디오·VFX, GPU-BAT 군중, 스트리밍 월드, 대기·후처리 파이프라인, `getStats()` |
 | `bevy`  | `bevy/` 워크스페이스(`Cargo.toml`, `Cargo.lock`, `src/lib.rs`, `src/hooks.rs`, `foundation/`, `streaming/`, `look/`, `animation/`, `examples/`) | Bevy `=0.20.1`용 `AshfoxPlugins`, 기본 헤드리스 서버 프로필, GLB 정규화와 네이티브 룩 바인딩을 포함하는 선택적 `client` 기능                 |
 
 ### Three.js
 
-`<build.directory>/sdk/`의 `ashfox-three.ts`를 임포트하세요. 외부 런타임 의존성은 `three`뿐입니다. KTX2 텍스처를 쓰는 월드를 불러올 때는 `basis_transcoder.js`와 `basis_transcoder.wasm`을 앱 옆에서 함께 제공하세요.
+`<build.directory>/sdk/`의 `ashfox-three.ts`를 임포트하세요. 외부 런타임 의존성은 `three`뿐입니다. SDK를 포함한 자바스크립트 모듈과 같은 경로에 `ashfox-voxel.wasm`, `basis_transcoder.js`, `basis_transcoder.wasm`을 두세요.
 
 ### Bevy 0.20.1
 
@@ -40,7 +40,11 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 
 ### Three.js
 
+페이지와 같은 경로에 배포한 월드의 `current.json`과 `generations/`를 두세요. 이 예제의 카메라는 `fantasy_harbor`의 거리를 바라봅니다. 자신의 월드에 맞게 카메라 위치와 바라볼 지점을 정하세요.
+
 {{source-code:2}}
+
+그림자 맵을 사용하면 렌더링 패스가 늘어나고 GPU 메모리가 더 필요합니다. 그림자를 끄려면 `renderer.shadowMap.enabled`를 false로 두세요. 그림자를 요청했지만 렌더러에서 꺼 둔 경우 Ashfox는 렌더러를 연결할 때마다 `onDiagnostic`이나 Three.js 경고로 한 번 알리고 호스트 설정은 그대로 둡니다. `lighting.shadowLights`는 점광원의 그림자 수만 제한합니다. 대기를 켜면 모바일 품질에서도 태양 그림자 캐스케이드 하나를 사용합니다.
 
 - `actor.anchors`와 `actor.getAnchor(id)`는 GLB의 `anchor_<id>` 노드를 반환합니다([엔진 계약](#engine-contract) 참고).
 - `actor.colliders`는 [게임 매니페스트](game-assets.md)에서 모델의 충돌 부품과 선택적 `spaces`를 읽습니다.
