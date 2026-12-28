@@ -112,7 +112,7 @@ registerTest(
           eq(world.weather!.isOccludedAt(mid.x, top - 1, mid.z), true, 'roof occluded');
           eq(world.weather!.isOccludedAt(mid.x, top + 1, mid.z), false, 'above the roof wet');
           ok(renderSum(scene, cam).lit > 0, 'occluded world rendered');
-          // Two halls share a pendant batch. The clustered lanterns see both complete pendants.
+          // Two halls share a pendant batch. The clustered lanterns see both housings.
           // The indoor source sees only the other pendant.
           renderer.shadowMap.enabled = true;
           world.setTimeStage('night');
@@ -173,8 +173,8 @@ registerTest(
               world.update(0.1, cam);
               renderer.render(scene, cam);
             }
-            // Three complete copies with 366 housing and 72 flame indices each.
-            eq([...casts.values()].map(s => s.size).sort().join(','), '438,438,438', 'pendant shadow coverage');
+            // Only the 366 housing indices cast in each copy. The flame and tip stay visible.
+            eq([...casts.values()].map(s => s.size).sort().join(','), '366,366,366', 'pendant shadow coverage');
           }
           eq(voxelDepth.size, 2, 'wall and terrain shadow draws');
           ok(sunlight > 0, 'sunlight casts through the day and night cycle');

@@ -163,10 +163,17 @@ registerTest(
       fireplace: loadStdLibsCached().get('std/asset/furniture/fireplace')!,
     });
     const { gltf } = await exportModelProductToGlb(hearth!);
-    const glow = gltf.materials!.filter((m) => m.emissiveFactor);
-    assert.equal(glow.length, 1);
-    const only = glow[0]!.extras?.ashfoxEmissionOnly;
-    assert.ok(only && only.gain === 12000 && only.bounds[2] - only.bounds[0] < 1);
+    const glow = new Set<number>();
+    for (const node of gltf.nodes) {
+      if (node.mesh === undefined || node.extras?.ashfoxTier === 2) continue;
+      for (const { material } of gltf.meshes![node.mesh]!.primitives) {
+        const surface = gltf.materials![material!]!;
+        const volume = surface.extras?.ashfoxEmissionOnly;
+        assert.equal(node.extras?.ashfoxCastShadow === false, !!volume, surface.name);
+        if (surface.emissiveFactor) glow.add(volume?.gain ?? 0);
+      }
+    }
+    assert.deepEqual(glow, new Set([0, 12000]), 'solid embers and luminous flames');
     const actors = new Map(compileActors().map((p) => [p.entry.entryName, p]));
     const footman = await exportModelProductToGlb(actors.get('bipedskeleton')!);
     for (const [slotId, boneId] of Object.entries(armorJoints('biped'))) {
