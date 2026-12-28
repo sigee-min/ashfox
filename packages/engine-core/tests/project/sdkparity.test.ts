@@ -851,15 +851,39 @@ registerTest(
       `import * as THREE from 'three';
       import { LookPostOutput } from './packages/render-core/src/lookPost';
       import { AshfoxPostGraph } from './packages/library/sdk/three/adapters/v185';
+      import { createKtx2Reader } from './packages/library/sdk/three/adapters/v185/ktx2Reader';
       import { CapsuleMotion, CapsuleControl } from './packages/library/sdk/three/examples/gameplay/control';
       import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
       import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
       ${REGIONAL_PAGE}
       export async function run(p: { activeJs: string; emptyJs: string; noneJs: string; fixture: any }) {
-        const { fetchFn, transcoder } = await regionalPage(p.fixture);
+        const { fetchFn, transcoder, files } = await regionalPage(p.fixture);
         const renderer = new THREE.WebGLRenderer({ antialias: false });
         renderer.setSize(8, 8, false);
         const gl = renderer.getContext();
+        const valid = [...files].find(([path]) => path.endsWith('.ktx2'))![1];
+        const bad = valid.slice(0, 12);
+        const wasmUrl = URL.createObjectURL(new Blob([bad]));
+        const brokenReader = createKtx2Reader(renderer, { ...transcoder, wasmUrl, maxWorkers: 1 });
+        const read = (reader, bytes = valid) => reader.read(bytes, { srgb: true });
+        const expectFailure = async () => {
+          const message = await read(brokenReader).then(() => '', e => e.message);
+          if (!/wasm|WebAssembly/i.test(message)) throw Error('Expected Basis failure, received ' + message);
+        };
+        try {
+          await Promise.all([expectFailure(), expectFailure()]);
+          await expectFailure();
+        } finally { brokenReader.dispose(); URL.revokeObjectURL(wasmUrl); }
+        const healthy = createKtx2Reader(renderer, { ...transcoder, maxWorkers: 1 });
+        try {
+          const message = await read(healthy, bad).then(() => '', e => e.message);
+          if (message !== 'Invalid KTX2 payload') throw Error('Expected payload failure, received ' + message);
+          (await read(healthy)).dispose();
+        } finally { healthy.dispose(); }
+        const stopped = createKtx2Reader(renderer, transcoder);
+        const pending = read(stopped).catch(e => e.name);
+        stopped.dispose();
+        if (await pending !== 'AbortError') throw Error('Expected cancellation');
         const maxUnits = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS);
         let err = '';
         renderer.debug.onShaderError = (g, pr, v, f) => { err = (g.getProgramInfoLog(pr) || '') + ' ' + (g.getShaderInfoLog(f) || '') + ' ' + (g.getShaderInfoLog(v) || ''); };
