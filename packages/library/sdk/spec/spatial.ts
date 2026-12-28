@@ -70,12 +70,23 @@ const layers: readonly Layer[] = [
   'water',
   'trigger',
 ];
+const spatialName = (value: unknown) => typeof value === 'string' && value.length > 0;
+function validSpatialPort(p: SpatialBody['ports'][number]) {
+  return (
+    finite(p.position) &&
+    spatialName(p.id) &&
+    spatialName(p.schema) &&
+    ['north', 'south', 'east', 'west'].includes(p.normal)
+  );
+}
 function validSpatialBox(b: SpatialBox) {
   const [layer, surface, x, y, z, u, v, w, frame] = b;
   return (
     (b.length === 8 || b.length === 9) &&
     layers.includes(layer) &&
-    (typeof surface === 'string' ? !!surface : Number.isSafeInteger(surface)) &&
+    (typeof surface === 'number'
+      ? Number.isInteger(surface) && surface >= 0 && surface <= 0xffffffff
+      : spatialName(surface)) &&
     ordered([x, y, z], [u, v, w]) &&
     (frame === undefined || typeof frame === 'string')
   );
@@ -84,7 +95,7 @@ export function readSpatial(bytes: Uint8Array): SpatialBody {
   const body: SpatialBody = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   const has = (key: string) => Object.hasOwn(body.frames, key);
   if (
-    !body.ports.every((p) => finite(p.position) && !!p.id && !!p.schema) ||
+    !body.ports.every(validSpatialPort) ||
     !body.boxes.every((b) => validSpatialBox(b) && (b[8] === undefined || has(b[8]))) ||
     !Object.values(body.frames).every(
       (f) => finite(f.pos) && f.basis.length === 3 && f.basis.every(finite),

@@ -80,7 +80,18 @@ pub enum Surface {
     /// Material name or bone.
     Name(String),
     /// Array layer or water kind.
-    Index(u32),
+    Index(#[serde(deserialize_with = "surface_index")] u32),
+}
+
+// JSON numbers such as 1.0 and 1e0 have the same value as 1 in JavaScript.
+fn surface_index<'de, D: serde::Deserializer<'de>>(input: D) -> Result<u32, D::Error> {
+    let value = f64::deserialize(input)?;
+    let index = value as u32;
+    if f64::from(index) == value {
+        Ok(index)
+    } else {
+        Err(serde::de::Error::custom("invalid surface index"))
+    }
 }
 
 /// Local bounds in sixteenths of a block, with an optional frame.
@@ -134,18 +145,21 @@ pub fn read_spatial(bytes: &[u8]) -> Result<SpatialBody, RegionalError> {
     if !b
         .boxes
         .iter()
-        .all(|SpatialBox(_, _, x, y, z, u, v, w, key)| {
-            valid([*x, *y, *z], [*u, *v, *w]) && key.as_ref().is_none_or(has)
+        .all(|SpatialBox(_, surface, x, y, z, u, v, w, key)| {
+            !matches!(surface, Surface::Name(name) if name.is_empty())
+                && valid([*x, *y, *z], [*u, *v, *w])
+                && key.as_ref().is_none_or(has)
         })
         || !b.solids.iter().all(|s| match s {
             GameSolid::Box { bone, min, max } => has(bone) && valid(*min, *max),
             GameSolid::Convex { bone, vertices } => has(bone) && vertices.len() >= 4,
         })
         || !b.sockets.iter().all(|s| has(&s.bone))
-        || !b
-            .ports
-            .iter()
-            .all(|p| !p.id.is_empty() && !p.schema.is_empty())
+        || !b.ports.iter().all(|p| {
+            !p.id.is_empty()
+                && !p.schema.is_empty()
+                && matches!(p.normal.as_str(), "north" | "south" | "east" | "west")
+        })
     {
         return fail("invalid spatial body");
     }

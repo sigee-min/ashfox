@@ -305,6 +305,25 @@ fn regional_vectors_select_and_walk_alike() {
         Frame, Instance, SpatialAllowance, SpatialPlugin, SpatialQuery, SpatialWorld, read_spatial,
     };
     let s = &vectors["spatial"];
+    for (surface, normal, valid) in [
+        (json!(0), "north", true),
+        (json!(u32::MAX), "south", true),
+        (json!("oak"), "east", true),
+        (json!(1.0), "west", true),
+        (json!(-1), "north", false),
+        (json!(4294967296_u64), "south", false),
+        (json!(1.5), "west", false),
+        (json!(""), "east", false),
+        (json!(0), "", false),
+        (json!(0), "up", false),
+    ] {
+        let mut sample = s["body"].clone();
+        sample["boxes"] = json!([["terrain", surface, 0, 0, 0, 16, 16, 16]]);
+        sample["ports"] = json!([{"id":"a","schema":"b","position":[0,0,0],"normal":normal}]);
+        assert_eq!(read_spatial(sample.to_string().as_bytes()).is_ok(), valid);
+        sample["ports"][0].as_object_mut().unwrap().remove("normal");
+        assert!(read_spatial(sample.to_string().as_bytes()).is_err());
+    }
     let body = read_spatial(s["body"].to_string().as_bytes()).unwrap();
     let revision: RegionalRevision = from_value(s["revision"].clone()).unwrap();
     let e = [Instance::new("e".into(), &body, Frame::IDENTITY)];
