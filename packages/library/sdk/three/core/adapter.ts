@@ -1,9 +1,8 @@
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import type { CSM } from 'three/examples/jsm/csm/CSM.js';
 import type { GLTF, GLTFLoaderPlugin, GLTFParser } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { AmbientTuningSpec } from '../../spec/ambient';
 import type { LookQualitySpec } from '../../spec/look';
-import type { ThreeVersionAdapter } from '../../spec/runtime';
 import type { WaterTuningSpec } from '../../spec/water';
 import type { WorldLightBakeSpec } from '../../spec/lightBake';
 
@@ -175,6 +174,7 @@ export interface ThreeAerialChunks {
 
 /** Flora sway, distance fade and foliage lighting chunks. */
 export interface ThreeFloraChunks {
+  patchMap(shader: THREE.WebGLProgramParametersWithUniforms): void;
   readonly vertPars: string;
   readonly vertBody: string;
   readonly fadeVertPars: string;
@@ -237,6 +237,45 @@ export interface ThreeShaderBridge {
   ): ThreeShaderSources;
 }
 
+/** Shader dialect of the Three.js material programs. */
+export type AshfoxShaderDialect = 'glsl';
+
+/** Uniform payload for Three.js shader hooks. */
+export type AshfoxUniformValue = number | readonly number[];
+
+/** Renderer uniforms for Three.js material hooks. */
+export interface AshfoxRendererAdapter {
+  readonly dialect: AshfoxShaderDialect;
+  setGlobalUniform(name: string, value: AshfoxUniformValue): void;
+}
+
+/** Splices shader-core modules into engine materials without owning engine I/O. */
+export interface AshfoxMaterialHookAdapter<TMaterial> {
+  attach(material: TMaterial, modules: readonly string[]): TMaterial;
+  detach(material: TMaterial): void;
+}
+
+/**
+ * Revision bridge a Layer 3 Three.js adapter (`packages/library/sdk/three/adapters/v<rev>/`) implements.
+ * The version-agnostic Layer 2 runtime (`packages/library/sdk/three/core/`) reaches renderer, material
+ * hook, loader and shader-dialect primitives only through this surface, so a Three.js revision
+ * bump replaces one adapter instead of touching the runtime.
+ */
+export interface ThreeVersionAdapter<TRenderer, TMaterialHooks, TLoader, TShaders> {
+  readonly revision: number;
+  /** Distinct Three.js layer indices reserved by the host before creating any worlds. */
+  readonly layers: {
+    readonly water: number;
+    readonly motion: number;
+    readonly continuation: number;
+  };
+  readonly dialect: AshfoxShaderDialect;
+  readonly renderer: TRenderer;
+  readonly materialHooks: TMaterialHooks;
+  readonly loader: TLoader;
+  readonly shaders: TShaders;
+}
+
 export type ThreeRuntimeAdapter = ThreeVersionAdapter<
   ThreeRendererBridge,
   ThreeMaterialHookBridge,
@@ -248,7 +287,23 @@ let boundThreeAdapter: ThreeRuntimeAdapter | null = null;
 
 /** Binds the Layer 3 revision adapter the version-agnostic runtime resolves primitives through. */
 export function bindThreeAdapter(adapter: ThreeRuntimeAdapter): void {
-  boundThreeAdapter = adapter;
+  if (String(adapter.revision) !== THREE.REVISION) {
+    throw new Error(
+      `Unsupported Three.js revision ${THREE.REVISION} for adapter r${adapter.revision}`,
+    );
+  }
+  if (adapter.dialect !== 'glsl') {
+    throw new Error(`Unsupported Three.js shader dialect ${adapter.dialect}`);
+  }
+  const layers = Object.freeze({ ...adapter.layers });
+  const indices = [layers.water, layers.motion, layers.continuation];
+  if (
+    indices.some((n) => !Number.isInteger(n) || n < 1 || n > 31) ||
+    new Set(indices).size !== indices.length
+  ) {
+    throw new Error('Three.js water, motion and continuation require distinct layers from 1 to 31');
+  }
+  boundThreeAdapter = Object.freeze({ ...adapter, layers });
 }
 
 /** The bound revision adapter; fails closed when the runtime is loaded without one. */

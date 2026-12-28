@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FOLIAGE_MAX_LOD } from '../../../spec/foliage';
 import { getArtDirectionMaterial } from '../../../spec/artDirection';
 import type { AmbientTuningSpec } from '../../../spec/ambient';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec } from '../../../spec/look';
@@ -12,9 +13,6 @@ import {
 import {
   WORLD_WATER_TUNING,
   deriveLightBakeRanges,
-  waterShaderValues,
-  type WaterShaderKey,
-  type WaterShaderValue,
   type WaterTuningSpec,
 } from '../../../spec/water';
 import { WETNESS_TUNING } from '../../../spec/wetness';
@@ -68,6 +66,53 @@ function fmtVec3(rgb: readonly [number, number, number]): string {
 function defineBlock(entries: readonly (readonly [string, string])[]): string {
   return entries.map(([name, val]) => `#define ${name} ${val}`).join('\n') + '\n';
 }
+
+export type WaterShaderValue = number | WaterTuningSpec['baseColor'];
+
+/** Three.js water program constants derived from {@link WaterTuningSpec}. */
+export function waterShaderValues(t: WaterTuningSpec = WORLD_WATER_TUNING) {
+  return {
+    WATER_UV_METRES: t.uvMetres,
+    FLOW_PHASE_RATE: t.flowPhaseRate,
+    FLOW_ALONG_FREQ: t.flowAlongFreq,
+    FLOW_ACROSS_FREQ: t.flowAcrossFreq,
+    FLOW_STRIDE_M: t.flowStrideMeters,
+    TOKSVIG_DIST_M: t.toksvigDistMeters,
+    FALL_VERT_MIN: t.fallVertMin,
+    FALL_VERT_MAX: t.fallVertMax,
+    DEFAULT_CAUSTICS_STRENGTH: t.defaultCausticsStrength,
+    DEFAULT_GOD_RAY_STRENGTH: t.defaultGodRayStrength,
+    WATER_F0: ((t.ior - 1) / (t.ior + 1)) ** 2,
+    WATER_MIN_ALPHA: t.minSurfaceAlpha,
+    WATER_ROUGHNESS: t.roughness,
+    WATER_EXTINCTION_RGB: t.extinctionPerMeter,
+    WATER_MARINE_EXTINCTION_RGB: t.marineExtinctionPerMeter,
+    WATER_SHALLOW_SCATTER_RGB: t.shallowScatter,
+    WATER_DEEP_SCATTER_RGB: t.deepScatter,
+    WATER_SSS_TINT_RGB: t.sssTint,
+    DEFAULT_CLARITY: t.defaultClarity,
+    TOKSVIG_ROUGHNESS_GAIN: t.toksvigRoughnessGain,
+    STREAK_ALONG_FREQ: t.streakAlongFreq,
+    STREAK_ACROSS_FREQ: t.streakAcrossFreq,
+    STREAK_HIGHLIGHT_GAIN: t.streakHighlightGain,
+    RAPIDS_SLOPE_MIN: t.rapidsSlopeMin,
+    RAPIDS_SLOPE_MAX: t.rapidsSlopeMax,
+    RAPIDS_FLOW_MIN: t.rapidsFlowMin,
+    RAPIDS_FLOW_MAX: t.rapidsFlowMax,
+    RAPIDS_MACRO_FREQ: t.rapidsMacroFreq,
+    RAPIDS_DETAIL_FREQ: t.rapidsDetailFreq,
+    RAPIDS_THRESHOLD_MIN: t.rapidsThresholdMin,
+    RAPIDS_THRESHOLD_MAX: t.rapidsThresholdMax,
+    CONTACT_FOAM_DEPTH_M: t.contactFoamDepthM,
+    DEFAULT_FOAM_STRENGTH: t.defaultFoamStrength,
+    CASCADE_CORE_ALPHA_MIN: t.cascadeCoreAlphaMin,
+    CASCADE_CORE_ALPHA_MAX: t.cascadeCoreAlphaMax,
+    WATER_IOR: t.ior,
+    BLOOM_SAFE_MAX_LUM: t.bloomSafeMaxLum,
+  } as const;
+}
+
+export type WaterShaderKey = keyof ReturnType<typeof waterShaderValues>;
 
 const THREE_EXCLUDED_WATER_KEYS: ReadonlySet<WaterShaderKey> = new Set<WaterShaderKey>([
   'FLOW_ALONG_FREQ',
@@ -202,6 +247,39 @@ function buildLightBakeHeader(bake: WorldLightBakeSpec = WORLD_LIGHT_BAKE): stri
     ['ASHFOX_LIGHT_BAKE_TINT_MAX', fmtFloat(tintMax)],
   ]);
 }
+
+/** Padded bilinear mip sampling blended in premultiplied alpha space, returning straight albedo. */
+export function foliageSampler(): string {
+  return `
+vec4 ashfoxFoliageLevel(vec2 pixels, float level) {
+  vec2 levelUv = pixels / vec2(textureSize(map, 0));
+  return textureLod(map, levelUv, level);
+}
+vec4 ashfoxFoliageSample(vec2 atlasUv) {
+  vec2 pixels = atlasUv * vec2(textureSize(map, 0));
+  float footprint = max(length(dFdx(pixels)), length(dFdy(pixels)));
+  float lod = min(log2(max(footprint, 1.0)), ${FOLIAGE_MAX_LOD}.0);
+  float lo = floor(lod);
+  vec4 a = ashfoxFoliageLevel(pixels, lo);
+  vec4 b = ashfoxFoliageLevel(pixels, ceil(lod));
+  float coverage = mix(a.a, b.a, lod - lo);
+  vec3 rgb = mix(a.rgb * a.a, b.rgb * b.a, lod - lo);
+  return vec4(rgb / max(coverage, 0.00001), coverage);
+}`;
+}
+
+const patchFoliageMap = (shader: THREE.WebGLProgramParametersWithUniforms): void => {
+  if (typeof shader.fragmentShader !== 'string') return;
+  shader.fragmentShader = shader.fragmentShader
+    .replace(
+      '#include <map_pars_fragment>',
+      `#include <map_pars_fragment>\n#ifdef USE_MAP\n${foliageSampler()}\n#endif`,
+    )
+    .replace(
+      '#include <map_fragment>',
+      '\n#ifdef USE_MAP\n diffuseColor *= ashfoxFoliageSample(vMapUv);\n#endif',
+    );
+};
 
 const scatterChunks = parseGlslSections(scatterGlsl);
 const patchScatterGrid: ThreeShaderBridge['patchScatterGrid'] = (shader, grid) => {
@@ -414,6 +492,7 @@ export const THREE_V185_SHADERS: ThreeShaderBridge = Object.freeze({
     fragBody: WORLD_AERIAL_FRAG_BODY,
   }),
   flora: Object.freeze({
+    patchMap: patchFoliageMap,
     vertPars: WORLD_FLORA_VERT_PARS,
     vertBody: WORLD_FLORA_VERT_BODY,
     fadeVertPars: WORLD_FLORA_FADE_VERT_PARS,

@@ -179,11 +179,24 @@ vec4 ashfoxTestWaveSurface() {
     }>(
       `
       import * as THREE from 'three';
-      import { ASHFOX_WATER_COMPOSITE_LAYER } from './packages/library/sdk/spec/water';
       import { mountWater } from './packages/engine-core/tests/support/watermount';
-      import { createAshfoxRuntime, createAshfoxWaterMaterial, waterMaterialForGeometry } from './packages/library/sdk/three/adapters/v185';
+      import { bindThreeAdapter, THREE_V185_ADAPTER, createAshfoxRuntime, createAshfoxWaterMaterial, waterMaterialForGeometry } from './packages/library/sdk/three/adapters/v185';
       ${REGIONAL_PAGE}
       export async function run(fixture: any) {
+        const layers = { water: 7, motion: 8, continuation: 9 };
+        for (const invalid of [
+          { layers: { ...layers, water: 8 } },
+          { layers: { ...layers, water: 0 } },
+          { layers: { ...layers, continuation: 32 } },
+          { revision: -1 },
+          { dialect: 'wgsl' },
+        ]) {
+          let diagnostic = '';
+          try { bindThreeAdapter({ ...THREE_V185_ADAPTER, ...invalid }); }
+          catch (error) { diagnostic = String(error); }
+          if (!diagnostic.includes(Object.keys(invalid)[0])) throw new Error('missing adapter diagnostic');
+        }
+        bindThreeAdapter({ ...THREE_V185_ADAPTER, layers });
         const { fetchFn, transcoder } = await regionalPage(fixture);
         const renderer = new THREE.WebGLRenderer({ antialias: false });
         renderer.setSize(32, 32);
@@ -257,7 +270,7 @@ vec4 ashfoxTestWaveSurface() {
         const world = await runtime.loadWorld('current.json', { quality: 'high', transcoder, enableAtmosphere: false });
         await world.streamAround(wCam);
         // Measure the water pass alone. A foreground draw can mask both the cut and the reflection.
-        wCam.layers.set(ASHFOX_WATER_COMPOSITE_LAYER);
+        wCam.layers.set(layers.water);
         const waterOf = (root: THREE.Object3D) => {
           const found = new Set<any>();
           root.traverse((o: any) => { if (o.material?.uniforms?.uBodyMotion) found.add(o.material.uniforms); });

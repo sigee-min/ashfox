@@ -23,8 +23,4 @@ export {
   MAX_SURFACE_TILE_PX,
   isSurfaceTilePx,
 } from '../../../../packages/library/sdk/spec/surface';
-export {
-  WORLD_ATMO_TUNING,
-  ASHFOX_WATER_COMPOSITE_LAYER,
-  WORLD_WATER_TUNING,
-} from '../../../../packages/library/sdk/spec';
+export { WORLD_ATMO_TUNING, WORLD_WATER_TUNING } from '../../../../packages/library/sdk/spec';

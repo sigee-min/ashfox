@@ -23,9 +23,20 @@ function initMeshoptWorkers(): void {
   meshoptDecoder?.useWorkers?.(Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 4) >> 1)));
 }
 
+/** Three.js layer index reserved by default for water composition (`1 << 2`). */
+export const ASHFOX_WATER_COMPOSITE_LAYER = 2;
+
+const continuationLayer = 30;
+export const CONTINUATION_LAYER_BIT = 1 << continuationLayer;
+
 /** Three.js r185 Layer 3 bridge composed from the renderer, material hook, loader and GLSL adapters. */
 export const THREE_V185_ADAPTER: ThreeRuntimeAdapter = Object.freeze({
   revision: 185,
+  layers: Object.freeze({
+    water: ASHFOX_WATER_COMPOSITE_LAYER,
+    motion: 29,
+    continuation: continuationLayer,
+  }),
   dialect: 'glsl',
   renderer: Object.freeze({
     createPointShadowRenderer,

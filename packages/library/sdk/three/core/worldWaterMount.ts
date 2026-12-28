@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../spec/look';
-import { ASHFOX_WATER_COMPOSITE_LAYER, WORLD_WATER_DEFAULT_SETTINGS } from '../../spec/water';
+import { threeAdapter } from './adapter';
+import { WORLD_WATER_DEFAULT_SETTINGS } from '../../spec/water';
 import type { ResolvedWater } from '../../spec/waterWire';
 import { collectRootMeshes } from './helpers';
 import { WorldFrameClock } from './worldFrame';
@@ -164,7 +165,7 @@ export function bindWaterMeshes(
       obj.material = customMat;
     }
     obj.layers.enable(0);
-    obj.layers.enable(ASHFOX_WATER_COMPOSITE_LAYER);
+    obj.layers.enable(threeAdapter().layers.water);
     bound.push(obj);
   }
   for (const obj of bound) targetSet.add(obj);
@@ -610,7 +611,7 @@ const assignWaterMaterials = (
   }
   for (const mesh of meshes) {
     mesh.layers.enable(0);
-    mesh.layers.enable(ASHFOX_WATER_COMPOSITE_LAYER);
+    mesh.layers.enable(threeAdapter().layers.water);
   }
 };
 
