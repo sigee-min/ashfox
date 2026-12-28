@@ -325,6 +325,35 @@ const checkManifestCase = async ({
         assert.deepEqual([gauge.live, gauge.trail], [live, trail]);
       }
       screen.dispose();
+      const origin = { x: 0, y: 0, w, h };
+      for (const invalid of [{ x: 0.5 }, { scale: 0 }, { clip: { ...origin, w: -1 } }]) {
+        const screens = [atlas.createScreen(1), atlas.createScreen(1)];
+        const bars = screens.map((s) => s.gauge(0, 'ui.panel', origin));
+        const compare = () => {
+          const [actual, control] = screens.map(({ mesh: { geometry } }, i) => [
+            bars[i]!.live,
+            bars[i]!.trail,
+            geometry.instanceCount,
+            geometry.getAttribute('bounds').array,
+          ]);
+          assert.deepEqual(actual, control);
+        };
+        for (const value of [6, 2]) {
+          for (const bar of bars) bar.update(value, 6);
+          compare();
+          assert.throws(
+            () => bars[0]!.place({ ...origin, ...invalid }),
+            /Invalid screen rectangle/,
+          );
+          compare();
+        }
+        for (const s of screens) s.advance(2 / 12);
+        assert.equal(bars[0]!.trail, 4);
+        compare();
+        for (const bar of bars) bar.place({ ...origin, x: 12 });
+        compare();
+        for (const s of screens) s.dispose();
+      }
       assert.equal(panel.hit(5, 2), false);
       const pulse = atlas.doc.clips['ui.panel#pulse'];
       const clips = Object.fromEntries(
