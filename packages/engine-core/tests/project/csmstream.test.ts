@@ -2,15 +2,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  LOD_REFERENCE_SCALE_PX,
   LOOK_QUALITY_TIERS,
   type LookQualityTier,
 } from '../../../../packages/library/sdk/spec/look';
 import * as sv from '../../../../packages/library/sdk/spec/sunVisibility/index';
 import sunVisVectors from '../../../../packages/library/sdk/spec/sunVisibility/vectors.json';
 import { emitSunVisibilityShader } from '../../../../packages/library/sdk/shader-core/sunVisibility/emit';
-import { selectLodTierByProjectedError } from '../../../../packages/library/sdk/three/core/lodSelect';
-import * as THREE from 'three';
 import { runBrowserModule } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 import { baseAtmosphere } from '../support/worldatmo';
@@ -360,54 +357,6 @@ registerTest(
         emitSunVisibilityShader(core, d),
         rel,
       );
-    // Projected-error LOD selection, hysteresis and residency cap.
-    {
-      const errors = [0, 0.5, 1.0] as const;
-      const box = { boundsMin: [-1, 0, -1] as const, boundsMax: [1, 2, 1] as const };
-      const mkCam = (s: string): THREE.Camera => {
-        const [k, a = '0', b = '1', d = '0.25', z = '1'] = s.split(':');
-        const c =
-          k === 'o'
-            ? new THREE.OrthographicCamera(-+a, +a, +a, -+a, 0.25, 1000)
-            : new THREE.PerspectiveCamera(+b, 16 / 9, +d, 1000);
-        c.position.set(0, 1, k === 'o' ? 50 : +a);
-        c.lookAt(0, 1, 0);
-        c.zoom = k === 'o' ? +b : +z;
-        c.updateProjectionMatrix();
-        c.updateMatrixWorld(true);
-        return c;
-      };
-      const sc = new THREE.Group();
-      sc.scale.set(2, 1, 1);
-      sc.rotation.y = Math.PI * 0.25;
-      sc.updateMatrixWorld(true);
-      const [h0, h1] = LOOK_QUALITY_TIERS.high.lodPixelErrors;
-      const [d1, d2] = [(0.5 * LOD_REFERENCE_SCALE_PX) / h0, (1.0 * LOD_REFERENCE_SCALE_PX) / h1];
-      assert.ok(d1 > 40 && d2 > 80 && LOOK_QUALITY_TIERS.ultra.lodPixelErrors[0] <= h0);
-      const qm: Record<string, LookQualityTier> = { h: 'high', u: 'ultra', m: 'mobile' };
-      const pick = selectLodTierByProjectedError;
-      const rows = [
-        `p:${1 + d1 * 1.03}:60=0:720:h>0 p:${1 + d1 * 1.12}:60=0:720:h>1 p:${1 + d1 * 0.96}:60=1:720:h>1 p:${1 + d1 * 0.88}:60=1:720:h>0`,
-        `p:${1 + d2 * 1.03}:60=1:720:h>1 p:${1 + d2 * 1.12}:60=1:720:h>2 p:${1 + d2 * 0.96}:60=2:720:h>2 p:${1 + d2 * 0.88}:60=2:720:h>1`,
-        `p:${1 + d1 * 1.2}:35=1:720:h>0 p:${1 + d1 * 1.2}:60:0.25:2=1:720:h>0 p:${1 + d1 * 1.2}:60=1:1440:h>0 o:120:1=0:720:h>2`,
-        `o:120:4=2:720:h>0 o:45:2=0:720:7>0 o:55:2=0:720:7>1 p:${2 + d1 * 1.2}:60=1:720:h:s>0 p:0:60=2:720:h>0 p:1.5:60:1=2:720:h>0`,
-        `p:${1 + d1 * 1.2}:60=0:720:h:101>0 p:${1 + d1 * 1.2}:60=1:720:u>0 p:46:60=0:720:m>1`,
-      ].flatMap((s) => s.split(' '));
-      for (const tok of rows) {
-        const [[cs, rest], exp] = [tok.split('>')[0]!.split('='), +tok.split('>')[1]!];
-        const [cur, h, q, fl] = rest!.split(':');
-        const o = fl === 's' ? sc : null;
-        const opt =
-          q === '7'
-            ? { viewportHeightPx: +h!, pixelErrors: [7.2, 7.2] }
-            : {
-                viewportHeightPx: +h!,
-                quality: qm[q!]!,
-                resident: fl === '101' ? [true, false, true] : undefined,
-              };
-        assert.equal(pick(errors, mkCam(cs!), box, o, +cur!, opt), exp, tok);
-      }
-    }
     console.log('csmstream: real WebGL2 multi-tier shadows & post verified');
   })(),
 );

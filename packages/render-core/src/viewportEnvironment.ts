@@ -3,15 +3,17 @@ import type { StudioOptions } from './observation/contract';
 import { LightProbeGrid } from 'three/examples/jsm/lighting/LightProbeGrid.js';
 import { LookPostOutput } from './lookPost';
 import { lampChromaticity } from '../../library/sdk/three/core/worldInteriorLighting';
-import { setWorldCamera } from '../../library/sdk/three/core/worldIntent';
 import type { ResolvedCamera } from '../../library/sdk/spec/camera';
 import {
   computeRenderedSceneBounds,
   createAshfoxWorldAtmosphere,
+  prepareStudioSky,
   registerSkyBakeOwner,
+  sceneExposure,
+  setWorldCamera,
+  studioSkyKeys,
+  type AshfoxAerialUniforms,
 } from '../../../packages/library/sdk/three/adapters/v185';
-
-export { registerSkyBakeOwner };
 import {
   LOOK_QUALITY_TIERS,
   type LookQualityTier,
@@ -19,12 +21,6 @@ import {
 } from '../../../packages/library/sdk/spec/look';
 import { createRegionalPrograms } from '../../library/sdk/three/core/regionalPrograms';
 import { getWorldSunVisibilityPass } from '../../library/sdk/three/core/sunVisibility';
-import {
-  prepareStudioSky,
-  sceneExposure,
-  studioSkyKeys,
-  type AshfoxAerialUniforms,
-} from '../../../packages/library/sdk/three/core/worldAtmo';
 import {
   atmosphereFromLook,
   deriveTimeStages,
@@ -725,27 +721,6 @@ const mountStudio = (
   } catch (error) {
     dispose();
     throw error;
-  }
-};
-
-export const fitDirectionalShadowBounds = (scene: THREE.Scene, bounds: THREE.Box3): void => {
-  if (bounds.isEmpty()) return;
-  const target = bounds.getCenter(new THREE.Vector3());
-  const span = Math.max(bounds.getSize(new THREE.Vector3()).length() * 0.85, 3.5);
-  for (const child of scene.children) {
-    if (!(child instanceof THREE.DirectionalLight && child.castShadow)) continue;
-    child.shadow.camera.left = -span;
-    child.shadow.camera.right = span;
-    child.shadow.camera.top = span;
-    child.shadow.camera.bottom = -span;
-    child.shadow.camera.near = 0.1;
-    child.shadow.camera.far = Math.max(24, span * 4.5);
-    child.shadow.bias = -0.0005;
-    child.shadow.normalBias = 0.018;
-    child.shadow.camera.updateProjectionMatrix();
-    child.position.copy(target).add(new THREE.Vector3(span * 0.56, span * 1.04, -span * 0.72));
-    child.target.position.copy(target);
-    child.target.updateMatrixWorld();
   }
 };
 

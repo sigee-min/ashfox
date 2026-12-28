@@ -5,7 +5,6 @@ import { applyCameraPreset, applySignedProjectViewPreset } from '../cameraPreset
 import { replayClipTime, STILL_FRAME_PLAN, type ReplayFramePlan } from '../capture/replayTiming';
 import { type createCaptureSurface } from '../captureSurface';
 import type { GlbModelHandle } from '../glbModel';
-import { fitDirectionalShadowBounds } from '../viewportEnvironment';
 import type { ViewOptions } from './contract';
 
 type ModelPoseTarget = Pick<GlbModelHandle, 'root' | 'poseAt'>;
@@ -83,7 +82,6 @@ export const computeTargetFraming = (
     );
   else applyCameraPreset(surface.camera, v.camera, bounds, model.settings.forward);
   const distance = surface.camera.position.distanceTo(target) / v.zoom;
-  fitDirectionalShadowBounds(surface.scene, bounds);
   surface.environment.prepare(modelHandle.root);
   return { target, distance };
 };

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { configureStudioRenderer, registerSkyBakeOwner } from '../viewportEnvironment';
+import { registerSkyBakeOwner } from '../../../../packages/library/sdk/three/adapters/v185';
+import { configureStudioRenderer } from '../viewportEnvironment';
 
 export interface ViewportHostOptions {
   readonly createRenderer?: () => THREE.WebGLRenderer;
