@@ -303,6 +303,12 @@ struct Playing {
     elapsed: f64,
 }
 
+pub(crate) fn playing_one_shot(world: &World, effect: Entity) -> bool {
+    world
+        .get::<Playing>(effect)
+        .is_some_and(|p| !p.source.repeat)
+}
+
 // The only changing GPU data is one scalar per live clock. Stable indices let
 // different activations batch without changing mesh tags or rebuilding materials.
 #[derive(Resource, Default)]

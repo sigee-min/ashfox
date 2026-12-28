@@ -339,9 +339,14 @@ export class SoundMixer {
     for (const v of this.active.values()) if (!v.slot) this.release(v);
   }
   retire(owner: object) {
-    for (const v of [...this.active.values(), ...this.tails])
-      if (v.owner === owner && (v.loop || v.stream || !v.slot)) this.release(v);
+    let ringing = false;
+    for (const v of [...this.active.values(), ...this.tails]) {
+      if (v.owner !== owner) continue;
+      if (v.loop || v.stream || !v.slot) this.release(v);
+      else ringing = true;
+    }
     this.emitters.delete(owner);
+    return ringing;
   }
   dispose() {
     for (const v of [...this.active.values(), ...this.tails]) this.release(v);

@@ -143,7 +143,7 @@ fn retire(world: &mut World, id: Entity) {
     #[cfg(feature = "client")]
     if let Some(&Visual(effect)) = world.get::<Visual>(id) {
         if world.get::<Feedback>(id).is_some_and(|f| !f.request.follow)
-            && world.get::<AnimationPlayer>(effect).is_some()
+            && crate::vfx::playing_one_shot(world, effect)
         {
             return;
         }

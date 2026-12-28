@@ -35,7 +35,7 @@ export function registerFeedback(
     },
     retireOwner(owner: object, stop = false) {
       feedback.retire(owner, stop);
-      playback.retireOwner(owner);
+      return playback.retireOwner(owner);
     },
     dispose() {
       feedback.impacts.dispose();
@@ -46,6 +46,7 @@ export function registerFeedback(
 }
 type LiveFeedback = FeedbackHandle & {
   until: number;
+  flash: boolean;
   owner?: object;
   world?: AshfoxEntityWorld;
 };
@@ -100,6 +101,7 @@ class ActorFeedback {
     const handle = {
       ...ownership,
       until: this.time + lifetime,
+      flash: !!cancelFlash,
       stop: () => {
         if (!this.active.delete(handle)) return;
         cancelFlash?.();
@@ -253,7 +255,7 @@ class ActorFeedback {
       if (stop) handle.stop();
       else {
         handle.owner = undefined;
-        this.playback.retireOwner(handle);
+        if (!this.playback.retireOwner(handle) && !handle.flash) this.active.delete(handle);
       }
     }
   }
