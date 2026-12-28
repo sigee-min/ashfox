@@ -9,44 +9,6 @@ export design SoftLids {
   reopen: second = 0.204s;
 }
 
-export resource eyes_neutral : stamp { params { lash = color; iris = color; glint = color; }
-size=(10px,3px);
-rect lash{at=(0px, 0px);size=(2px, 1px);mirror=x;fill=lash;}
-dot lash_2{at=(0px,1px);mirror=x;fill=lash;}
-rect glint{at=(1px, 1px);size=(1px, 2px);mirror=x;fill=glint;}
-rect iris{at=(2px, 1px);size=(1px, 2px);mirror=x;fill=iris;}
-}
-export resource eyes_blink : stamp { params { lash = color; }
-size=(10px,3px);
-rect lash{at=(0px, 1px);size=(3px, 1px);mirror=x;fill=lash;}
-dot lash_2{at=(1px,2px);mirror=x;fill=lash;}
-}
-export resource eyes_happy : stamp { params { lash = color; mouth = color; }
-size=(10px,3px);
-dot lash{at=(2px,0px);mirror=x;fill=lash;}
-dot lash_2{at=(1px,1px);mirror=x;fill=lash;}
-dot lash_3{at=(3px,1px);mirror=x;fill=lash;}
-rect mouth{at=(2px, 2px);size=(6px, 1px);fill=mouth;}
-}
-export resource eyes_angry : stamp { params { lash = color; iris = color; glint = color; mouth = color; }
-size=(10px,3px);
-dot lash{at=(0px,0px);mirror=x;fill=lash;}
-dot lash_2{at=(1px,1px);mirror=x;fill=lash;}
-dot glint{at=(2px,1px);mirror=x;fill=glint;}
-dot iris{at=(3px,1px);mirror=x;fill=iris;}
-rect mouth{at=(3px, 2px);size=(4px, 1px);fill=mouth;}
-}
-export resource eyes_hurt : stamp { params { lash = color; hurt_red = color; }
-size=(10px,3px);
-dot lash{at=(0px,0px);mirror=x;fill=lash;}
-dot lash_2{at=(2px,0px);mirror=x;fill=lash;}
-dot lash_3{at=(1px,1px);mirror=x;fill=lash;}
-rect hurt_red{at=(2px, 2px);size=(6px, 1px);fill=hurt_red;}
-}
-export resource mouth_neutral : stamp { params { mouth = color; }
-size=(5px,1px);
-rect mouth{at=(0px, 0px);size=(5px, 1px);fill=mouth;}
-}
 export resource bird_blink : stamp { params { eye = color; }
 size=(6px,4px);
 rect eye{at=(0px, 3px);size=(6px, 1px);fill=eye;}
@@ -54,10 +16,5 @@ rect eye{at=(0px, 3px);size=(6px, 1px);fill=eye;}
 export resource fox_blink : stamp { params { eye_dark = color; }
 size=(12px,4px);
 rect eye_dark{at=(0px, 3px);size=(3px, 1px);mirror=x;fill=eye_dark;}
-}
-export resource brow_blink : stamp { params { brow = color; lash = color; }
-size=(10px,2px);
-rect brow{at=(0px, 0px);size=(3px, 1px);mirror=x;fill=brow;}
-rect lash{at=(1px, 1px);size=(2px, 1px);mirror=x;fill=lash;}
 }
 }

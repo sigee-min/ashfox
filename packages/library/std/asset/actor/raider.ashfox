@@ -1,5 +1,6 @@
 ashfox 1
 model raider {
+  import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
   import "std/core/material/finish" as finish;
@@ -12,13 +13,10 @@ model raider {
     texture uniform {
       density = 2; background = boot; background_alpha = 255;
       palette {
-        k = #191923; w = #fff3d5; i = #54322c;
         coat = ramp(#a43928, cool);
         cloth = ramp(#473441, cool);
         hide = ramp(#613727, warm);
         trim = ramp(#ed862d, warm);
-        hair = ramp(#342132, warm);
-        skin = ramp(#8aa34a, warm);
         boot = ramp(#251e29, cool);
       }
       chart pelvis : finish.shaded_cloth { fill = cloth; }
@@ -27,18 +25,8 @@ model raider {
       chart chest : finish.shaded_cloth { fill = coat; }
       chart chest_detail : finish.shaded_cloth { fill = cloth; }
       chart shoulder : finish.shaded_cloth { fill = coat; }
-      chart neck : finish.skin_finish { fill = skin; }
-      chart head : finish.skin_finish {
-        fill = hair;
-        face north { fill = skin; }
-      }
-      chart jaw : finish.skin_finish { fill = skin; }
-      chart brow : finish.shaded_cloth { fill = hair; }
-      chart ear : finish.skin_finish { fill = skin; }
       chart upper_arm : finish.shaded_cloth { fill = coat; }
       chart forearm : finish.shaded_leather { fill = hide; }
-      chart hand : finish.skin_finish { fill = skin; }
-      chart thumb : finish.skin_finish { fill = skin; }
       chart thigh : finish.shaded_cloth { fill = cloth; }
       chart shin : finish.shaded_cloth { fill = cloth; }
       chart boot_cuff : finish.shaded_leather { fill = hide; }
@@ -62,7 +50,6 @@ model raider {
       }
       chart ear : finish.skin_finish { fill = skin; }
       chart ear_tip : finish.skin_finish { fill = skin; }
-      chart tusk : finish.leather_finish { fill = ivory; }
       chart temple : finish.shaded_leather { fill = boot; }
       chart band : finish.shaded_cloth { fill = coat; }
       chart harness : finish.shaded_leather { fill = hide; }
@@ -91,9 +78,8 @@ model raider {
       bone head {
         cube ear { at = (-6u, 27u, -1u); size = (2u, 2u, 2u); mirror_x = ear_r; surface = finish_map.ear; collision { mode = exclude; } }
         cube ear_tip { at = (-7u, 28u, 0); size = (1u, 1u, 1u); mirror_x = ear_tip_r; surface = finish_map.ear_tip; collision { mode = exclude; } }
-        cube tusk { at = (-3u, 24u, -4.125u); size = (1u, 2u, 1u); mirror_x = tusk_r; surface = finish_map.tusk; collision { mode = exclude; } }
         cube temple { at = (-5u, 30u, -3u); size = (1u, 2u, 6u); mirror_x = temple_r; surface = finish_map.temple; collision { mode = exclude; } }
-        cube band { at = (-4.5u, 30.85u, -4.125u); size = (9u, 1u, 1u); surface = finish_map.band; collision { mode = exclude; } }
+        cube band { at = (-4.5u, 30.85u, -5.5u); size = (9u, 1u, 1u); surface = finish_map.band; collision { mode = exclude; } }
       }
       bone chest {
         cube harness { at = (-4u, 20u, -3u); size = (8u, 2u, 1u); surface = finish_map.harness; collision { mode = exclude; } }
@@ -118,6 +104,60 @@ model raider {
     }
   }
 
+  surface Portrait : portrait.Features {
+    material = double;
+    texture atlas {
+      density = 4; background = skin; background_alpha = 255;
+      palette {
+        skin = ramp(#8aa34a, warm); trace = #b74029; blush = ramp(#928e3c, warm);
+        x = #1a1322; y = #1a1322;
+        b = #1a1322; t = #1a1322; h = #1a1322; d = #757c2d;
+        a = #ffffff; u = #fff5de; e = #dd6e14;
+        v = #241a29; j = #8aa34a;
+        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
+        i = #dd6e14; c = #fff241; m = #361724; l = #473521;
+      }
+      stamp warpaint {
+        size = (4px, 4px);
+        dot fleck0 { at = (0px, 0px); fill = trace; }
+        dot fleck1 { at = (1px, 0px); fill = trace; }
+        dot fleck2 { at = (1px, 1px); fill = trace; }
+        dot fleck3 { at = (2px, 1px); fill = trace; }
+        dot fleck4 { at = (2px, 2px); fill = trace; }
+        dot fleck5 { at = (3px, 2px); fill = trace; }
+      }
+      chart features : finish.skin_finish { fill = skin; }
+      chart nose : portrait.relief { fill = skin; }
+      chart cheek : portrait.relief { fill = blush; face north { stamp warpaint { at = (0px, 0px); protect = true; } } }
+      chart other_cheek : portrait.relief { fill = blush; face north { stamp warpaint { at = (0px, 0px); protect = true; } } }
+      chart chin : portrait.relief { fill = skin; }
+    }
+  }
+  surface Skin : human.Complexion {
+    material = double;
+    texture atlas {
+      density = 2; background = skin; background_alpha = 255;
+      palette {
+        skin = ramp(#8aa34a, warm); hair = ramp(#342132, warm); shade = ramp(#261a2b, warm);
+      }
+      chart neck : portrait.relief { fill = skin; }
+      chart head : finish.skin_finish { fill = skin; }
+      chart jaw : portrait.relief { fill = skin; }
+      chart fringe : finish.skin_finish { fill = hair; }
+      chart ear : portrait.relief { fill = skin; }
+      chart hand : portrait.relief { fill = skin; }
+      chart thumb : portrait.relief { fill = skin; }
+      chart sideburn : portrait.strands { fill = hair; }
+      chart sweep : portrait.strands { fill = hair; }
+      chart crest : portrait.strands { fill = hair; }
+      chart crown : portrait.strands { fill = hair; }
+      chart fall : portrait.strands { fill = shade; }
+      chart temple : portrait.strands { fill = shade; }
+      chart lock : portrait.strands { fill = hair; }
+      chart tip : portrait.strands { fill = hair; }
+    }
+  }
+
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.GoblinBipedSkeleton;
   motions = [ambient = human.rest_lids,
@@ -126,6 +166,9 @@ model raider {
     barricade_bash = horde.barricade_bash,
     sprint_frenzy = infected.sprint_frenzy
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = Breach; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = Breach; complexion = Skin; }
   use kit : BreachKit { frame = rig.BipedRig; finish_map = Equipment; }
+  use hair : portrait.Haircut { part = -2.125u; sweep = 0.625u; crop = 2u; length = 3u; drop = 1u; frame = rig.BipedRig; paint = Skin; }
+  use tusks : portrait.Fangs { frame = rig.BipedRig; paint = portrait.ivory; }
+  use look : portrait.Face { frame = rig.BipedRig; paint = Portrait; }
 }

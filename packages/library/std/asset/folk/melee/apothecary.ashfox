@@ -43,6 +43,7 @@ model apothecary {
       density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
       palette {
         skin = ramp(#f2bf93, warm); trace = #a45138; blush = ramp(#ef9475, warm);
+        x = #572121; y = #f2bf93;
         b = #572121; t = #f2bf93; h = #f2bf93; d = #c77156;
         a = #ffffff; u = #fff5de; e = #478546;
         v = #f2bf93; j = #522835;

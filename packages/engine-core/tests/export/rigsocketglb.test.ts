@@ -248,35 +248,47 @@ registerTest(
     assert.equal(walk?.ashfoxPurpose, 'stride');
     assert.ok(walk!.ashfoxTravel!.cycle.translation[2] < 0);
     assert.ok(walk!.ashfoxTravel!.contacts.left_foot?.length);
-    const [sentinel] = compileActors({
-      sentinel: loadStdLibsCached().get('std/asset/folk/melee/sentinel')!,
-    });
-    const { bytes, gltf: exported } = await exportModelProductToGlb(sentinel!);
-    const ambient = exported.animations!.find((a) => a.extras?.ashfoxActions?.includes('ambient'))!;
-    await glbDecoderReady;
-    const { doc: scene, bin } = parseGlb(bytes);
-    for (const time of [0, 2.16, 2.6]) {
-      const active = ambient.channels.filter(({ sampler }) => {
-        const { input, output, interpolation } = ambient.samplers[sampler]!;
-        assert.equal(interpolation, 'STEP');
-        const index = readAccessor(scene, bin, input).filter((t) => t <= time).length - 1;
-        return readAccessor(scene, bin, output)[3 * index] === 1;
-      });
-      assert.equal(active.length, 1);
-      assert.equal(exported.nodes[active[0]!.target.node]!.mesh, undefined);
+    for (const [path, tracks] of [
+      ['melee/sentinel', 1],
+      ['villager', 1],
+      ['infected/drifter', 3],
+    ] as const) {
+      const name = path.split('/').at(-1)!;
+      const [actor] = compileActors({ [name]: loadStdLibsCached().get('std/asset/folk/' + path)! });
+      const { bytes, gltf: exported } = await exportModelProductToGlb(actor!);
+      const ambient = exported.animations!.find((a) =>
+        a.extras?.ashfoxActions?.includes('ambient'),
+      )!;
+      await glbDecoderReady;
+      const { doc: scene, bin } = parseGlb(bytes);
+      for (const time of [0, 2.16, 2.6]) {
+        const active = ambient.channels.filter(({ sampler }) => {
+          const { input, output, interpolation } = ambient.samplers[sampler]!;
+          assert.equal(interpolation, 'STEP');
+          const index = readAccessor(scene, bin, input).filter((t) => t <= time).length - 1;
+          return readAccessor(scene, bin, output)[3 * index] === 1;
+        });
+        assert.equal(active.length, tracks);
+        for (const { target } of active) {
+          const node = exported.nodes[target.node]!;
+          assert.equal(node.mesh, undefined);
+          assert.equal(node.name?.split('/').at(-1), time === 2.16 ? 'blink' : 'neutral');
+        }
+      }
+      if (name !== 'sentinel') continue;
+      const roll = exported.animations?.find((a) =>
+        a.extras?.ashfoxActions?.includes('roll'),
+      )?.extras;
+      assert.deepEqual(roll?.ashfoxTravel?.cycle.translation, [0, 0, -1.5]);
+      assert.deepEqual(roll?.ashfoxTravel?.contacts.left_foot, [
+        { start: 0, end: 0.2 },
+        { start: 0.8, end: 1 },
+      ]);
+      assert.deepEqual(
+        roll?.ashfoxCues?.filter((c) => c.semantic === 'i_frame').map((c) => c.phase),
+        [0.2, 0.7],
+      );
     }
-    const roll = exported.animations?.find((a) =>
-      a.extras?.ashfoxActions?.includes('roll'),
-    )?.extras;
-    assert.deepEqual(roll?.ashfoxTravel?.cycle.translation, [0, 0, -1.5]);
-    assert.deepEqual(roll?.ashfoxTravel?.contacts.left_foot, [
-      { start: 0, end: 0.2 },
-      { start: 0.8, end: 1 },
-    ]);
-    assert.deepEqual(
-      roll?.ashfoxCues?.filter((c) => c.semantic === 'i_frame').map((c) => c.phase),
-      [0.2, 0.7],
-    );
     for (const [name, action, frame] of [
       ['ranger', 'reload', 30],
       ['breacher', 'insert_shell', 12],

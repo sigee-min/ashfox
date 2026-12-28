@@ -1,5 +1,6 @@
 ashfox 1
 model sentinel {
+  import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
   import "std/core/material/finish" as finish;
@@ -12,13 +13,10 @@ model sentinel {
     texture uniform {
       density = 2; background = boot; background_alpha = 255;
       palette {
-        k = #191923; w = #fff3d5; i = #54322c;
         coat = ramp(#20446d, cool);
         cloth = ramp(#455d77, cool);
         hide = ramp(#624531, warm);
         trim = ramp(#eab45b, warm);
-        hair = ramp(#202535, warm);
-        skin = ramp(#935837, warm);
         boot = ramp(#232634, cool);
       }
       chart pelvis : finish.shaded_cloth { fill = cloth; }
@@ -27,18 +25,8 @@ model sentinel {
       chart chest : finish.shaded_cloth { fill = coat; }
       chart chest_detail : finish.shaded_cloth { fill = cloth; }
       chart shoulder : finish.shaded_cloth { fill = coat; }
-      chart neck : finish.skin_finish { fill = skin; }
-      chart head : finish.skin_finish {
-        fill = cloth;
-        face north { fill = skin; }
-      }
-      chart jaw : finish.skin_finish { fill = skin; }
-      chart brow : finish.shaded_cloth { fill = hair; }
-      chart ear : finish.skin_finish { fill = skin; }
       chart upper_arm : finish.shaded_cloth { fill = coat; }
       chart forearm : finish.shaded_leather { fill = hide; }
-      chart hand : finish.skin_finish { fill = skin; }
-      chart thumb : finish.skin_finish { fill = skin; }
       chart thigh : finish.shaded_cloth { fill = cloth; }
       chart shin : finish.shaded_cloth { fill = cloth; }
       chart boot_cuff : finish.shaded_leather { fill = hide; }
@@ -96,7 +84,7 @@ model sentinel {
         cube kettle { at = (-6u, 29u, -3.5u); size = (2u, 2u, 7u); mirror_x = kettle_r; surface = finish_map.kettle; collision { mode = exclude; } }
         cube cap { at = (-5u, 31u, -3u); size = (1u, 1u, 6u); mirror_x = cap_r; surface = finish_map.cap; collision { mode = exclude; } }
         cube guard { at = (-5u, 25u, -3u); size = (1u, 4u, 5u); mirror_x = guard_r; surface = finish_map.guard; collision { mode = exclude; } }
-        cube brow { at = (-4.5u, 31u, -4.125u); size = (9u, 1u, 1u); surface = finish_map.brow; collision { mode = exclude; } }
+        cube brow { at = (-4.5u, 31u, -5.5u); size = (9u, 1u, 1u); surface = finish_map.brow; collision { mode = exclude; } }
       }
       bone chest {
         cube gorget { at = (-4u, 22u, -3.125u); size = (8u, 2u, 6u); surface = finish_map.gorget; collision { mode = exclude; } }
@@ -116,6 +104,51 @@ model sentinel {
         cube field { at = (-7.5u, 10u, -2.25u); size = (4u, 7u, 1u); surface = finish_map.field; collision { mode = exclude; } }
         cube toe { at = (-7u, 9u, -2.25u); size = (3u, 1u, 1u); surface = finish_map.toe; collision { mode = exclude; } }
       }
+    }
+  }
+
+  surface Portrait : portrait.Features {
+    material = double;
+    texture atlas {
+      density = 4; background = skin; background_alpha = 255;
+      palette {
+        skin = ramp(#935837, warm); blush = ramp(#9b4329, warm);
+        x = #201f2a; y = #201f2a;
+        b = #201f2a; t = #201f2a; h = #935837; d = #7e311a;
+        a = #ffffff; u = #fff5de; e = #2671a4;
+        v = #935837; j = #935837;
+        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
+        i = #2671a4; c = #78d2e5; m = #361724; l = #7e311a;
+      }
+      chart features : finish.skin_finish { fill = skin; }
+      chart nose : portrait.relief { fill = skin; }
+      chart cheek : portrait.relief { fill = blush; }
+      chart other_cheek : portrait.relief { fill = blush; }
+      chart chin : portrait.relief { fill = skin; }
+    }
+  }
+  surface Skin : human.Complexion {
+    material = double;
+    texture atlas {
+      density = 2; background = skin; background_alpha = 255;
+      palette {
+        skin = ramp(#935837, warm); silver = ramp(#948782, cool); hair = ramp(#202535, warm); shade = ramp(#201f2a, warm);
+      }
+      chart neck : portrait.relief { fill = skin; }
+      chart head : finish.skin_finish { fill = skin; }
+      chart jaw : portrait.relief { fill = skin; }
+      chart fringe : finish.skin_finish { fill = hair; }
+      chart ear : portrait.relief { fill = skin; }
+      chart hand : portrait.relief { fill = skin; }
+      chart thumb : portrait.relief { fill = skin; }
+      chart sideburn : portrait.strands { fill = silver; }
+      chart sweep : portrait.strands { fill = hair; }
+      chart crest : portrait.strands { fill = hair; }
+      chart crown : portrait.strands { fill = hair; }
+      chart fall : portrait.strands { fill = shade; }
+      chart temple : portrait.strands { fill = shade; }
+      chart lock : portrait.strands { fill = hair; }
+      chart tip : portrait.strands { fill = hair; }
     }
   }
 
@@ -145,6 +178,8 @@ model sentinel {
     death_front = life.biped_death_front,
     death_back = life.biped_death_back
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = Watch; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = Watch; complexion = Skin; }
   use kit : WatchKit { frame = rig.BipedRig; finish_map = Equipment; }
+  use hair : portrait.Haircut { sweep = -3.625u; crest = 1u; part = 0.75u; crop = 3u; length = 6u; frame = rig.BipedRig; paint = Skin; }
+  use look : portrait.Face { frame = rig.BipedRig; paint = Portrait; }
 }

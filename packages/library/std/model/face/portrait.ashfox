@@ -41,7 +41,7 @@ module portrait {
           patch face {
             face = north; at = (0px, 0px); initial = neutral;
             variant neutral { rows = [
-              "..tttttt........tttttt..", ".bbbbbbbb......bbbbbbbb.",
+              "..tttttt........tttytt..", ".bbbbbbbb......bbbbxbbb.",
               "bb......bb....bb......bb", ".......hhh....hhh.......",
               ".kkkkkkkk......kkkkkkkk.", "kkuaepeuk......kwgpiiwkk",
               ".kwippiwk......kwippiwk.", ".swippiwv......vwippiws.",
@@ -51,7 +51,7 @@ module portrait {
               ".........llllll.........", "........................"
             ]; }
             variant lowered { rows = [
-              "..tttttt........tttttt..", ".bbbbbbbb......bbbbbbbb.",
+              "..tttttt........tttytt..", ".bbbbbbbb......bbbbxbbb.",
               "bb......bb....bb......bb", ".......hhh....hhh.......",
               "..ddddddd......ddddddd..", ".kkkkkkkk......kkkkkkkk.",
               ".kwippiwk......kwippiwk.", ".swippiwv......vwippiws.",
@@ -61,7 +61,7 @@ module portrait {
               ".........llllll.........", "........................"
             ]; }
             variant half { rows = [
-              "..tttttt........tttttt..", ".bbbbbbbb......bbbbbbbb.",
+              "..tttttt........tttytt..", ".bbbbbbbb......bbbbxbbb.",
               "bb......bb....bb......bb", ".......hhh....hhh.......",
               "........................", "........................",
               "..ddddddd......ddddddd..", ".kkkkkkkk......kkkkkkkk.",
@@ -71,7 +71,7 @@ module portrait {
               ".........llllll.........", "........................"
             ]; }
             variant slit { rows = [
-              "..tttttt........tttttt..", ".bbbbbbbb......bbbbbbbb.",
+              "..tttttt........tttytt..", ".bbbbbbbb......bbbbxbbb.",
               "bb......bb....bb......bb", ".......hhh....hhh.......",
               "........................", "........................",
               "........................", "..ddddddd......ddddddd..",
@@ -81,8 +81,8 @@ module portrait {
               ".........llllll.........", "........................"
             ]; }
             variant blink { rows = [
-              "........................", "..tttttt........tttttt..",
-              ".bbbbbbbb......bbbbbbbb.", "bb......bb....bb......bb",
+              "........................", "..tttttt........tttytt..",
+              ".bbbbbbbb......bbbbxbbb.", "bb......bb....bb......bb",
               ".......hhh....hhh.......", "........................",
               "........................", "..dddddd........dddddd..",
               ".kkddddkk......kkddddkk.", "..kkkkkk........kkkkkk..",
@@ -91,7 +91,7 @@ module portrait {
               ".........llllll.........", "........................"
             ]; }
             variant happy { rows = [
-              "...bbbbbb......bbbbbb...", ".bbb....bb....bb....bbb.",
+              "...bbbbbb......bbbbxb...", ".bbb....bb....bb....bbb.",
               "bb....................bb", "........................",
               ".kkkkkkkk......kkkkkkkk.", "kkuaepeuk......kwgpiiwkk",
               ".kwippiwk......kwippiwk.", ".swippiwv......vwippiws.",
@@ -102,7 +102,7 @@ module portrait {
             ]; }
             variant angry { rows = [
               ".bbb................bbb.", "bbbbbb............bbbbbb",
-              "...bbbbb........bbbbb...", ".....bbbbb....bbbbb.....",
+              "...bbbbb........bbbxb...", ".....bbbbb....bbbbb.....",
               ".kkkkkkbbb....bbbkkkkkk.", "kkuaepeukk....kkwgpiiwkk",
               ".kwippiwk......kwippiwk.", ".swippiwv......vwippiws.",
               ".swiiiiwv......vwiiiiws.", "..sccccs........sccccs..",
@@ -136,13 +136,14 @@ module portrait {
     param drop : unit = 2u;
     param sweep : unit = 0.5u;
     param crest : unit = 1u;
+    param crest_base : unit = 32u;
     requires rig frame : rig.BipedRig;
     requires surface paint : human.Complexion;
     bind bone head to frame.head;
     geometry {
       bone head {
         cube crown { at = (-4.25u, 30.625u, -4.375u); size = (9u, 2u, 9u); surface = paint.crown; collision { mode = exclude; } }
-        cube crest { at = (part - 0.5u, 32u, -4.5u); size = (4u, crest, 6u); surface = paint.crest; collision { mode = exclude; } }
+        cube crest { at = (part - 0.5u, crest_base, -4.5u); size = (4u, crest, 6u); surface = paint.crest; collision { mode = exclude; } }
         cube fall { at = (-4.375u, 30.75u - length, 2.5u); size = (9u, length, 2u); surface = paint.fall; collision { mode = exclude; } }
         cube temple { at = (-4.375u, 30.875u - crop, -4.25u); size = (1u, crop, 4u); mirror_x = temple_r; surface = paint.temple; collision { mode = exclude; } }
         cube sideburn { at = (-4.5u, 29.875u - crop, -3.25u); size = (1u, crop, 2u); mirror_x = sideburn_r; surface = paint.sideburn; collision { mode = exclude; } }

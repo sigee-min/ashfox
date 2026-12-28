@@ -1,6 +1,7 @@
 ashfox 1
 model fencer {
   import "std/core/material/finish" as finish;
+  import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
   import "std/model/anatomy/expedition" as kit;
@@ -62,6 +63,55 @@ model fencer {
     }
   }
 
+  surface Portrait : portrait.Features {
+    material = double;
+    texture atlas {
+      density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
+      palette {
+        skin = ramp(#eec3a2, warm); accent = #562333; blush = ramp(#ea987d, warm);
+        x = #291831; y = #eec3a2;
+        b = #291831; t = #eec3a2; h = #eec3a2; d = #c67f66;
+        a = #ffffff; u = #fff5de; e = #6551ba;
+        v = #eec3a2; j = #eec3a2;
+        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
+        i = #6551ba; c = #b9aeff; m = #361724; l = #c67f66;
+      }
+      stamp mole {
+        size = (4px, 4px);
+        dot spot0 { at = (1px, 2px); fill = accent; }
+      }
+      chart features : finish.skin_finish { fill = skin; }
+      chart nose : portrait.relief { fill = skin; }
+      chart cheek : portrait.relief { fill = blush; }
+      chart other_cheek : portrait.relief { fill = blush; face north { stamp mole { at = (0px, 0px); protect = true; } } }
+      chart chin : portrait.relief { fill = skin; }
+    }
+  }
+  surface Skin : human.Complexion {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = skin; background_alpha = 255;
+      palette {
+        skin = ramp(#eec3a2, warm); hair = ramp(#382736, warm); shade = ramp(#291831, warm);
+      }
+      chart neck : portrait.relief { fill = skin; }
+      chart head : finish.skin_finish { fill = skin; }
+      chart jaw : portrait.relief { fill = skin; }
+      chart fringe : finish.skin_finish { fill = hair; }
+      chart ear : portrait.relief { fill = skin; }
+      chart hand : portrait.relief { fill = skin; }
+      chart thumb : portrait.relief { fill = skin; }
+      chart sideburn : portrait.strands { fill = hair; }
+      chart sweep : portrait.strands { fill = hair; }
+      chart crest : portrait.strands { fill = hair; }
+      chart crown : portrait.strands { fill = hair; }
+      chart fall : portrait.strands { fill = shade; }
+      chart temple : portrait.strands { fill = shade; }
+      chart lock : portrait.strands { fill = hair; }
+      chart tip : portrait.strands { fill = hair; }
+    }
+  }
+
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
   hitzone hand_left { bone = left_hand; }
@@ -83,6 +133,8 @@ model fencer {
     lunge = stance.lunge,
     parry_brace = stance.parry_brace
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; complexion = Skin; }
   use arms : Sidearms { frame = rig.BipedRig; skin = Arms; }
+  use hair : portrait.Haircut { sweep = -3.625u; crest = 2u; part = 0.75u; crop = 4u; length = 5u; frame = rig.BipedRig; paint = Skin; }
+  use look : portrait.Face { frame = rig.BipedRig; paint = Portrait; }
 }

@@ -35,6 +35,7 @@ module expedition {
       density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
       palette {
         skin = ramp(#bc7b58, warm); trace = #efaf85; blush = ramp(#c37855, warm);
+        x = #1d1221; y = #1d1221;
         b = #1d1221; t = #1d1221; h = #bc7b58; d = #954b3a;
         a = #ffffff; u = #fff5de; e = #237e83;
         v = #bc7b58; j = #bc7b58;

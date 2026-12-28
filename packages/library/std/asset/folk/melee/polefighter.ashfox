@@ -1,5 +1,6 @@
 ashfox 1
 model polefighter {
+  import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
   import "std/core/material/finish" as finish;
@@ -13,13 +14,10 @@ model polefighter {
     texture uniform {
       density = 2; background = boot; background_alpha = 255;
       palette {
-        k = #191923; w = #fff3d5; i = #54322c;
         coat = ramp(#9f392d, cool);
         cloth = ramp(#34394c, cool);
         hide = ramp(#663622, warm);
         trim = ramp(#f1b44f, warm);
-        hair = ramp(#382336, warm);
-        skin = ramp(#cf9068, warm);
         boot = ramp(#241e2a, cool);
       }
       chart pelvis : finish.shaded_cloth { fill = cloth; }
@@ -28,18 +26,8 @@ model polefighter {
       chart chest : finish.shaded_cloth { fill = coat; }
       chart chest_detail : finish.shaded_cloth { fill = cloth; }
       chart shoulder : finish.shaded_cloth { fill = coat; }
-      chart neck : finish.skin_finish { fill = skin; }
-      chart head : finish.skin_finish {
-        fill = boot;
-        face north { fill = skin; }
-      }
-      chart jaw : finish.skin_finish { fill = skin; }
-      chart brow : finish.shaded_cloth { fill = hair; }
-      chart ear : finish.skin_finish { fill = skin; }
       chart upper_arm : finish.shaded_cloth { fill = coat; }
       chart forearm : finish.shaded_leather { fill = hide; }
-      chart hand : finish.skin_finish { fill = skin; }
-      chart thumb : finish.skin_finish { fill = skin; }
       chart thigh : finish.shaded_cloth { fill = cloth; }
       chart shin : finish.shaded_cloth { fill = cloth; }
       chart boot_cuff : finish.shaded_leather { fill = hide; }
@@ -94,7 +82,7 @@ model polefighter {
         cube crest { at = (-6u, 29u, -2u); size = (1u, 3u, 3u); mirror_x = crest_r; surface = finish_map.crest; collision { mode = exclude; } }
         cube flare { at = (-7u, 30u, -1u); size = (1u, 2u, 2u); mirror_x = flare_r; surface = finish_map.flare; collision { mode = exclude; } }
         cube rail { at = (-5u, 30u, -3u); size = (1u, 2u, 6u); mirror_x = rail_r; surface = finish_map.rail; collision { mode = exclude; } }
-        cube brow { at = (-4.5u, 31u, -4.125u); size = (9u, 1u, 1u); surface = finish_map.brow; collision { mode = exclude; } }
+        cube brow { at = (-4.5u, 31u, -5.5u); size = (9u, 1u, 1u); surface = finish_map.brow; collision { mode = exclude; } }
       }
       bone chest {
         cube collar { at = (-4u, 22u, -3u); size = (8u, 1u, 6u); surface = finish_map.collar; collision { mode = exclude; } }
@@ -121,6 +109,51 @@ model polefighter {
     }
   }
 
+  surface Portrait : portrait.Features {
+    material = double;
+    texture atlas {
+      density = 4; background = skin; background_alpha = 255;
+      palette {
+        skin = ramp(#cf9068, warm); blush = ramp(#d77b5a, warm);
+        x = #cf9068; y = #cf9068;
+        b = #3c2436; t = #3c2436; h = #cf9068; d = #ba694b;
+        a = #ffffff; u = #fff5de; e = #77362b;
+        v = #cf9068; j = #cf9068;
+        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
+        i = #77362b; c = #fe9b48; m = #361724; l = #ba694b;
+      }
+      chart features : finish.skin_finish { fill = skin; }
+      chart nose : portrait.relief { fill = skin; }
+      chart cheek : portrait.relief { fill = blush; }
+      chart other_cheek : portrait.relief { fill = blush; }
+      chart chin : portrait.relief { fill = skin; }
+    }
+  }
+  surface Skin : human.Complexion {
+    material = double;
+    texture atlas {
+      density = 2; background = skin; background_alpha = 255;
+      palette {
+        skin = ramp(#cf9068, warm); hair = ramp(#382336, warm); shade = ramp(#3c2436, warm);
+      }
+      chart neck : portrait.relief { fill = skin; }
+      chart head : finish.skin_finish { fill = skin; }
+      chart jaw : portrait.relief { fill = skin; }
+      chart fringe : finish.skin_finish { fill = hair; }
+      chart ear : portrait.relief { fill = skin; }
+      chart hand : portrait.relief { fill = skin; }
+      chart thumb : portrait.relief { fill = skin; }
+      chart sideburn : portrait.strands { fill = hair; }
+      chart sweep : portrait.strands { fill = hair; }
+      chart crest : portrait.strands { fill = hair; }
+      chart crown : portrait.strands { fill = hair; }
+      chart fall : portrait.strands { fill = shade; }
+      chart temple : portrait.strands { fill = shade; }
+      chart lock : portrait.strands { fill = hair; }
+      chart tip : portrait.strands { fill = hair; }
+    }
+  }
+
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
   motions = [ambient = human.rest_lids,
@@ -139,6 +172,8 @@ model polefighter {
     axe_chop = shaft.axe_chop,
     hammer_slam = shaft.hammer_slam
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = PikeGuard; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = PikeGuard; complexion = Skin; }
   use kit : PikeGuardKit { frame = rig.BipedRig; finish_map = Equipment; }
+  use hair : portrait.Haircut { sweep = 0.625u; crest = 1u; part = -1.75u; crop = 2u; length = 5u; frame = rig.BipedRig; paint = Skin; }
+  use look : portrait.Face { frame = rig.BipedRig; paint = Portrait; }
 }

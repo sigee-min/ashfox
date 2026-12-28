@@ -1,5 +1,6 @@
 ashfox 1
 model trail_scout {
+  import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
   import "std/core/material/finish" as finish;
@@ -11,13 +12,10 @@ model trail_scout {
     texture uniform {
       density = 2; background = boot; background_alpha = 255;
       palette {
-        k = #191923; w = #fff3d5; i = #54322c;
         coat = ramp(#426d43, cool);
         cloth = ramp(#364639, cool);
         hide = ramp(#8a4c29, warm);
         trim = ramp(#d7732f, warm);
-        hair = ramp(#4b3130, warm);
-        skin = ramp(#d59b6e, warm);
         boot = ramp(#292331, cool);
       }
       chart pelvis : finish.shaded_cloth { fill = cloth; }
@@ -26,18 +24,8 @@ model trail_scout {
       chart chest : finish.shaded_cloth { fill = coat; }
       chart chest_detail : finish.shaded_cloth { fill = cloth; }
       chart shoulder : finish.shaded_cloth { fill = coat; }
-      chart neck : finish.skin_finish { fill = skin; }
-      chart head : finish.skin_finish {
-        fill = coat;
-        face north { fill = skin; }
-      }
-      chart jaw : finish.skin_finish { fill = skin; }
-      chart brow : finish.shaded_cloth { fill = hair; }
-      chart ear : finish.shaded_cloth { fill = coat; }
       chart upper_arm : finish.shaded_cloth { fill = coat; }
       chart forearm : finish.shaded_leather { fill = hide; }
-      chart hand : finish.skin_finish { fill = skin; }
-      chart thumb : finish.skin_finish { fill = skin; }
       chart thigh : finish.shaded_cloth { fill = cloth; }
       chart shin : finish.shaded_cloth { fill = cloth; }
       chart boot_cuff : finish.shaded_leather { fill = hide; }
@@ -88,7 +76,7 @@ model trail_scout {
       bone head {
         cube hood { at = (-5u, 25u, -3.5u); size = (1u, 7u, 7u); mirror_x = hood_r; surface = finish_map.hood; collision { mode = exclude; } }
         cube fold { at = (-6u, 25u, -1u); size = (1u, 3u, 4u); mirror_x = fold_r; surface = finish_map.fold; collision { mode = exclude; } }
-        cube bill { at = (-4.5u, 30.9u, -4.125u); size = (9u, 1u, 1u); surface = finish_map.bill; collision { mode = exclude; } }
+        cube bill { at = (-4.5u, 30.9u, -5.5u); size = (9u, 1u, 1u); surface = finish_map.bill; collision { mode = exclude; } }
       }
       bone chest {
         cube mantle { at = (-6u, 22u, -3u); size = (12u, 2u, 5u); surface = finish_map.mantle; collision { mode = exclude; } }
@@ -112,6 +100,57 @@ model trail_scout {
     }
   }
 
+  surface Portrait : portrait.Features {
+    material = double;
+    texture atlas {
+      density = 4; background = skin; background_alpha = 255;
+      palette {
+        skin = ramp(#d59b6e, warm); accent = #914130; blush = ramp(#dd8660, warm);
+        x = #4d2827; y = #d59b6e;
+        b = #4d2827; t = #d59b6e; h = #d59b6e; d = #c07451;
+        a = #ffffff; u = #fff5de; e = #238366;
+        v = #d59b6e; j = #361724;
+        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
+        i = #238366; c = #92e472; m = #361724; l = #c07451;
+      }
+      stamp scratch {
+        size = (4px, 4px);
+        dot spot0 { at = (2px, 0px); fill = accent; }
+        dot spot1 { at = (1px, 1px); fill = accent; }
+        dot spot2 { at = (0px, 2px); fill = accent; }
+      }
+      chart features : finish.skin_finish { fill = skin; }
+      chart nose : portrait.relief { fill = skin; }
+      chart cheek : portrait.relief { fill = blush; }
+      chart other_cheek : portrait.relief { fill = blush; face north { stamp scratch { at = (0px, 0px); protect = true; } } }
+      chart chin : portrait.relief { fill = skin; }
+    }
+  }
+  surface Skin : human.Complexion {
+    material = double;
+    texture atlas {
+      density = 2; background = skin; background_alpha = 255;
+      palette {
+        skin = ramp(#d59b6e, warm); hair = ramp(#4b3130, warm); shade = ramp(#4d2827, warm);
+      }
+      chart neck : portrait.relief { fill = skin; }
+      chart head : finish.skin_finish { fill = skin; }
+      chart jaw : portrait.relief { fill = skin; }
+      chart fringe : finish.skin_finish { fill = hair; }
+      chart ear : portrait.relief { fill = skin; }
+      chart hand : portrait.relief { fill = skin; }
+      chart thumb : portrait.relief { fill = skin; }
+      chart sideburn : portrait.strands { fill = hair; }
+      chart sweep : portrait.strands { fill = hair; }
+      chart crest : portrait.strands { fill = hair; }
+      chart crown : portrait.strands { fill = hair; }
+      chart fall : portrait.strands { fill = shade; }
+      chart temple : portrait.strands { fill = shade; }
+      chart lock : portrait.strands { fill = hair; }
+      chart tip : portrait.strands { fill = hair; }
+    }
+  }
+
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
   motions = [ambient = human.rest_lids,
@@ -132,6 +171,8 @@ model trail_scout {
     point_command = gesture.biped_point_command,
     war_cry = gesture.biped_war_cry
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = Wayfinder; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = Wayfinder; complexion = Skin; }
   use kit : WayfinderKit { frame = rig.BipedRig; finish_map = Equipment; }
+  use hair : portrait.Haircut { sweep = -3.625u; crest = 1u; part = -0.5u; crop = 2u; length = 6u; frame = rig.BipedRig; paint = Skin; }
+  use look : portrait.Face { frame = rig.BipedRig; paint = Portrait; }
 }

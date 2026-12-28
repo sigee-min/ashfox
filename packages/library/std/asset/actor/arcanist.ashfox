@@ -39,6 +39,7 @@ model arcanist {
       density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
       palette {
         skin = ramp(#865146, warm); blush = ramp(#9e584b, warm);
+        x = #312036; y = #865146;
         b = #312036; t = #865146; h = #865146; d = #683337;
         a = #ffffff; u = #fff5de; e = #7951be;
         v = #865146; j = #865146;

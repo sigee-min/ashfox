@@ -1,5 +1,6 @@
 ashfox 1
 model lurker {
+  import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
   import "std/core/material/finish" as finish;
@@ -13,7 +14,6 @@ model lurker {
     texture atlas {
       density = 2; background = ink; background_alpha = 255;
       palette {
-        k = #211e2b; w = #fff19a; i = #ad4430;
         coat = ramp(#654765, cool);
         trim = ramp(#bc6244, warm);
         cloth = ramp(#30293f, cool);
@@ -100,19 +100,7 @@ model lurker {
               bone neck {
                 cube throat { at = (-1.5u, 23u, -1.5u); size = (3u, 2u, 3u); surface = skin.throat; }
                 bone head {
-                  cube skull { at = (-4u, 24.4u, -4.18u); size = (8u, 4u, 6u); surface = skin.skull;
-                    patch face {
-                      face = north; at = (2px, 2px); initial = neutral;
-                      variant neutral { rows = ["kk........kk", "kww......wwk", "kik......kik", ".kk......kk."]; }
-                      variant lowered { rows = ["............", "kkk......kkk", "kww......wwk", ".kk......kk."]; }
-                      variant half { rows = ["............", "............", "kkk......kkk", ".ik......ki."]; }
-                      variant slit { rows = ["............", "............", ".kk......kk.", "..k......k.."]; }
-                      variant blink { rows = ["............", "............", "k..........k", ".kk......kk."]; }
-                      variant happy { rows = ["............", ".k........k.", "k.k......k.k", "............"]; }
-                      variant angry { rows = ["kk........kk", "..k......k..", "kww......wwk", ".kk......kk."]; }
-                      variant hurt { rows = ["k.k......k.k", ".k........k.", "k.k......k.k", "............"]; }
-                    }
-                  }
+                  cube skull { at = (-4u, 24.4u, -4.18u); size = (8u, 4u, 6u); surface = skin.skull; }
                   cube scruff { at = (-3.5u, 24.7u, 1u); size = (7u, 3u, 3u); surface = skin.scruff; }
                   cube mane { at = (-4.9271u, 28.4u, -3u); size = (9u, 1u, 7u); surface = skin.mane; }
                   cube left_tuft { at = (-4.5u, 29.4u, -2u); size = (2u, 3u, 3u); surface = skin.left_tuft; }
@@ -191,6 +179,45 @@ model lurker {
     }
   }
 
+  surface Portrait : portrait.Features {
+    material = double;
+    texture atlas {
+      density = 4; background = skin; background_alpha = 255;
+      palette {
+        skin = ramp(#80957e, warm); accent = #63483e; blush = ramp(#888070, warm);
+        x = #392236; y = #392236;
+        b = #392236; t = #392236; h = #392236; d = #6b6e61;
+        a = #241a29; u = #241a29; e = #241a29;
+        v = #241a29; j = #80957e;
+        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
+        i = #fa8a17; c = #fff775; m = #361724; l = #6b6e61;
+      }
+      stamp bite {
+        size = (4px, 4px);
+        dot spot0 { at = (0px, 0px); fill = accent; }
+        dot spot1 { at = (0px, 1px); fill = accent; }
+        dot spot2 { at = (1px, 2px); fill = accent; }
+        dot spot3 { at = (0px, 3px); fill = accent; }
+        dot spot4 { at = (2px, 3px); fill = accent; }
+      }
+      chart features : finish.skin_finish { fill = skin; }
+      chart nose : portrait.relief { fill = skin; }
+      chart cheek : portrait.relief { fill = blush; }
+      chart other_cheek : portrait.relief { fill = blush; face north { stamp bite { at = (0px, 0px); protect = true; } } }
+      chart chin : portrait.relief { fill = skin; }
+    }
+  }
+  surface Fire : portrait.Ember {
+    material = double;
+    texture atlas {
+      render_mode = emissive; density = 4; background = skin; background_alpha = 255;
+      palette {
+        skin = ramp(#211323, warm); k = #211323; s = #5b6959; d = #474b45; p = #281527; i = #fa8a17; c = #fff775;
+      }
+      chart light { layout = box; fill = skin; }
+    }
+  }
+
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.GoblinBipedSkeleton;
   motions = [ambient = human.rest_lids,
@@ -201,4 +228,7 @@ model lurker {
     death_back = life.biped_death_back
   ];
   use body : LurkerForm { skeleton = rig.BipedRig; skin = LurkerFinish; }
+  use glow_l : portrait.IrisLight { base = 24.5u; front = -4.375u; eye = -2.1875u; frame = rig.BipedRig; paint = Fire; }
+  use glow_r : portrait.IrisLight { base = 24.5u; front = -4.375u; eye = 1.3125u; frame = rig.BipedRig; paint = Fire; }
+  use look : portrait.Face { base = 24.5u; front = -4.375u; offset = 0.0625u; frame = rig.BipedRig; paint = Portrait; }
 }

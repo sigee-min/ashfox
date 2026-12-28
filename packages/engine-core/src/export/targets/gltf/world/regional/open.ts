@@ -49,6 +49,7 @@ export const openRegionalWorld = (source: RegionalWorldSource, content: WorldCon
         id,
         content.motions[role],
         Object.values(object.product.model.animations),
+        ['ambient'],
       );
       return { file: found.file, object, actions };
     };

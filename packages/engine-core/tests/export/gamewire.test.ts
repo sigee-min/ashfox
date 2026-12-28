@@ -7,6 +7,7 @@ import { readGameAssetManifest, packGameSpriteAtlas } from '@ashfox/asset-build'
 import { encodePackPng } from '../../../asset-build/src/packs/game/raster';
 import { createAshfoxRuntime } from '../../../../packages/library/sdk/three/adapters/v185';
 import { resolveImpact } from '../../../library/sdk/spec/impact';
+import { worldModelBinding } from '../../../library/sdk/spec/lifeModels';
 import { impactEventFixture } from '../support/impact/replay';
 import { VALID, manifestCases, type ManifestCase } from '../support/gamecases';
 import { compiledManifests } from '../support/compiledwire';
@@ -29,6 +30,16 @@ import {
 
 type Doc = Record<string, unknown>;
 const MANIFEST_URL = 'https://fixture.invalid/manifest.json';
+
+{
+  const walk = { id: 'stride', actions: ['walk'] };
+  const lids = { id: 'blink', actions: ['ambient'] };
+  const bind = (...clips: (typeof walk)[]) =>
+    worldModelBinding('resident', ['walk'], [walk, ...clips], ['ambient']).actions;
+  assert.deepEqual(bind(lids), { walk: 'stride', ambient: 'blink' });
+  assert.deepEqual(bind(), { walk: 'stride' });
+  assert.throws(() => bind(lids, lids), /ambiguous action ambient/);
+}
 
 const ATLAS = packGameSpriteAtlas([
   {

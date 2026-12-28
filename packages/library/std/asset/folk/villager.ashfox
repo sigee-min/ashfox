@@ -152,6 +152,7 @@ model villager {
       density = 4; background = skin; background_alpha = 255;
       palette {
         skin = ramp(#e4a17b, warm); blush = ramp(#e48264, warm);
+        x = #381625; y = #381625;
         b = #381625; t = #381625; h = #e4a17b; d = #bc6950;
         a = #ffffff; u = #fff5de; e = #138582;
         v = #e4a17b; j = #522835;

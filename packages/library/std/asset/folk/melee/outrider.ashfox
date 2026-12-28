@@ -1,5 +1,6 @@
 ashfox 1
 model outrider {
+  import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
   import "std/core/material/finish" as finish;
@@ -11,13 +12,10 @@ model outrider {
     texture uniform {
       density = 2; background = boot; background_alpha = 255;
       palette {
-        k = #191923; w = #fff3d5; i = #54322c;
         coat = ramp(#256677, cool);
         cloth = ramp(#414653, cool);
         hide = ramp(#853f25, warm);
         trim = ramp(#ff962f, warm);
-        hair = ramp(#382b2c, warm);
-        skin = ramp(#93b85b, warm);
         boot = ramp(#282334, cool);
       }
       chart pelvis : finish.shaded_cloth { fill = cloth; }
@@ -26,18 +24,8 @@ model outrider {
       chart chest : finish.shaded_cloth { fill = coat; }
       chart chest_detail : finish.shaded_cloth { fill = cloth; }
       chart shoulder : finish.shaded_cloth { fill = coat; }
-      chart neck : finish.skin_finish { fill = skin; }
-      chart head : finish.skin_finish {
-        fill = hide;
-        face north { fill = skin; }
-      }
-      chart jaw : finish.skin_finish { fill = skin; }
-      chart brow : finish.shaded_cloth { fill = hair; }
-      chart ear : finish.skin_finish { fill = skin; }
       chart upper_arm : finish.shaded_cloth { fill = coat; }
       chart forearm : finish.shaded_leather { fill = hide; }
-      chart hand : finish.skin_finish { fill = skin; }
-      chart thumb : finish.skin_finish { fill = skin; }
       chart thigh : finish.shaded_cloth { fill = cloth; }
       chart shin : finish.shaded_cloth { fill = cloth; }
       chart boot_cuff : finish.shaded_leather { fill = hide; }
@@ -96,7 +84,7 @@ model outrider {
         cube ear { at = (-6.5u, 27u, -1u); size = (3u, 2u, 3u); mirror_x = ear_r; surface = finish_map.ear; collision { mode = exclude; } }
         cube tip { at = (-7.5u, 28u, 0); size = (1u, 3u, 2u); mirror_x = tip_r; surface = finish_map.tip; collision { mode = exclude; } }
         cube cap { at = (-5u, 29u, -3u); size = (1u, 3u, 6u); mirror_x = cap_r; surface = finish_map.cap; collision { mode = exclude; } }
-        cube rim { at = (-3.5u, 30u, -4.125u); size = (3u, 2u, 1u); mirror_x = rim_r; surface = finish_map.rim; collision { mode = exclude; } }
+        cube rim { at = (-3.5u, 30u, -5.5u); size = (3u, 2u, 1u); mirror_x = rim_r; surface = finish_map.rim; collision { mode = exclude; } }
         cube strap { at = (-5u, 30u, -4u); size = (1u, 1u, 1u); mirror_x = strap_r; surface = finish_map.strap; collision { mode = exclude; } }
       }
       bone chest {
@@ -119,6 +107,60 @@ model outrider {
     }
   }
 
+  surface Portrait : portrait.Features {
+    material = double;
+    texture atlas {
+      density = 4; background = skin; background_alpha = 255;
+      palette {
+        skin = ramp(#93b85b, warm); accent = #eade96; blush = ramp(#9ba34d, warm);
+        x = #42292c; y = #42292c;
+        b = #42292c; t = #42292c; h = #42292c; d = #7e913e;
+        a = #ffffff; u = #fff5de; e = #c87c11;
+        v = #241a29; j = #93b85b;
+        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
+        i = #c87c11; c = #fff879; m = #361724; l = #7e913e;
+      }
+      stamp slash {
+        size = (4px, 4px);
+        dot spot0 { at = (0px, 0px); fill = accent; }
+        dot spot1 { at = (0px, 1px); fill = accent; }
+        dot spot2 { at = (1px, 1px); fill = accent; }
+        dot spot3 { at = (1px, 2px); fill = accent; }
+        dot spot4 { at = (2px, 2px); fill = accent; }
+        dot spot5 { at = (2px, 3px); fill = accent; }
+      }
+      chart features : finish.skin_finish { fill = skin; }
+      chart nose : portrait.relief { fill = skin; }
+      chart cheek : portrait.relief { fill = blush; face north { stamp slash { at = (0px, 0px); protect = true; } } }
+      chart other_cheek : portrait.relief { fill = blush; }
+      chart chin : portrait.relief { fill = skin; }
+    }
+  }
+  surface Skin : human.Complexion {
+    material = double;
+    texture atlas {
+      density = 2; background = skin; background_alpha = 255;
+      palette {
+        skin = ramp(#93b85b, warm); hair = ramp(#382b2c, warm); shade = ramp(#42292c, warm);
+      }
+      chart neck : portrait.relief { fill = skin; }
+      chart head : finish.skin_finish { fill = skin; }
+      chart jaw : portrait.relief { fill = skin; }
+      chart fringe : finish.skin_finish { fill = hair; }
+      chart ear : portrait.relief { fill = skin; }
+      chart hand : portrait.relief { fill = skin; }
+      chart thumb : portrait.relief { fill = skin; }
+      chart sideburn : portrait.strands { fill = hair; }
+      chart sweep : portrait.strands { fill = hair; }
+      chart crest : portrait.strands { fill = hair; }
+      chart crown : portrait.strands { fill = hair; }
+      chart fall : portrait.strands { fill = shade; }
+      chart temple : portrait.strands { fill = shade; }
+      chart lock : portrait.strands { fill = hair; }
+      chart tip : portrait.strands { fill = hair; }
+    }
+  }
+
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.GoblinBipedSkeleton;
   motions = [ambient = human.rest_lids,
@@ -128,6 +170,9 @@ model outrider {
     hit_arm = impact.hit_arm,
     hit_head = impact.hit_head
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = Courier; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = Courier; complexion = Skin; }
   use kit : CourierKit { frame = rig.BipedRig; finish_map = Equipment; }
+  use hair : portrait.Haircut { sweep = -3.625u; crest = 1u; part = 0.75u; crop = 4u; length = 5u; frame = rig.BipedRig; paint = Skin; }
+  use tusks : portrait.Fangs { frame = rig.BipedRig; paint = portrait.ivory; }
+  use look : portrait.Face { frame = rig.BipedRig; paint = Portrait; }
 }
