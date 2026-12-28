@@ -322,12 +322,6 @@ const readGround = (block: AshfoxNamedBlock | undefined, file: string, env?: Vfx
 
 export const VFX_BLENDS: readonly VfxBlendMode[] = ['additive', 'blend'];
 
-const readBlendMode = (
-  expr: AshfoxExpr | undefined,
-  file: string,
-  env?: VfxParamEnv,
-): VfxBlendMode | undefined => (expr ? asChoice(expr, VFX_BLENDS, file, env) : undefined);
-
 function readSecondary(expr: AshfoxExpr, file: string, env?: VfxParamEnv) {
   if (
     expr.kind !== 'call' ||
@@ -348,7 +342,6 @@ const readEmitterOptional = (
   const turbulence = readTurbulence(props.get('turbulence'), file, env);
   const vortex = readVortex(vortexBlock, file, env);
   const ground = readGround(groundBlock, file, env);
-  const blendMode = readBlendMode(props.get('blend'), file, env);
   return {
     ...(turbulence ? { turbulence } : {}),
     ...(vortex ? { vortex } : {}),
@@ -356,7 +349,6 @@ const readEmitterOptional = (
     ...(props.has('secondary')
       ? { secondary: readSecondary(props.get('secondary')!, file, env) }
       : {}),
-    ...(blendMode ? { blendMode } : {}),
   };
 };
 
@@ -414,17 +406,11 @@ export const readVfxEmitter = (
   const stretchExpr = props.get('velocity_stretch');
   const spinExpr = props.get('spin_speed');
   const particleExpr = props.get('particle');
-  const optional = readEmitterOptional(props, ground, vortex, file, env);
+  const blend = props.get('blend');
+  const blendMode = blend ? asChoice(blend, VFX_BLENDS, file, env) : 'additive';
   const authored = blocks.get('texture');
   const texture =
-    authored &&
-    readLayerTexture(
-      '',
-      authored,
-      optional.blendMode ?? 'blend',
-      { stmt, file },
-      { env, textures },
-    );
+    authored && readLayerTexture('', authored, blendMode, { stmt, file }, { env, textures });
   if (texture === null) return null;
   return {
     id,
@@ -446,7 +432,8 @@ export const readVfxEmitter = (
     colorOverLife: colorExpr ? asColorRoleList(colorExpr, file, env) : ['core', 'mid', 'edge'],
     ...(stretchExpr ? { velocityStretch: asNumber(stretchExpr, file, env) } : {}),
     ...(spinExpr ? { spinSpeedDeg: asNumber(spinExpr, file, env) } : {}),
-    ...optional,
+    blendMode,
+    ...readEmitterOptional(props, ground, vortex, file, env),
     ...(texture ? { texture } : {}),
     ...(props.has('frame_size') ? { frameSize: numOr(props, 'frame_size', 64, file, env) } : {}),
   };

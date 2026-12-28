@@ -55,7 +55,7 @@ export interface BedrockParticlePack {
 
 const safeToken = (value: string): string => value.toLowerCase().replace(/[^a-z0-9_]/g, '_');
 
-const bedrockMaterial = (blend: VfxBlendMode | undefined): 'particles_add' | 'particles_alpha' => {
+const bedrockMaterial = (blend: VfxBlendMode): 'particles_add' | 'particles_alpha' => {
   if (blend === 'blend') return 'particles_alpha';
   return 'particles_add';
 };
