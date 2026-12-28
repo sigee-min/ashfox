@@ -79,7 +79,16 @@ const gridDesign = (
     collectBlockLights(grid, grid.states.map(describeBlockState), {}),
     true,
   );
-  const smokes = initial.some(({ kind }) => kind === HEARTH_LIGHT_KIND);
+  const smokes =
+    initial.some(({ kind }) => kind === HEARTH_LIGHT_KIND) ||
+    grid.interiors?.some((room) =>
+      room.playable_meta.hooks.some(
+        (hook) =>
+          hook.kind === 'toggle_light' &&
+          hook.default_on &&
+          hook.emission?.kind === HEARTH_LIGHT_KIND,
+      ),
+    );
   const [ox, oy, oz] = structureFrameOffset(grid);
   const tops = smokes ? (grid.chimneyTops ?? []) : [];
   const emitters = tops.map(([x, y, z]): RegionalEmitter => ({
