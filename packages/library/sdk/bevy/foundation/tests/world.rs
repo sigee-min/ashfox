@@ -329,11 +329,32 @@ fn regional_vectors_select_and_walk_alike() {
     let e = [Instance::new("e".into(), &body, Frame::IDENTITY)];
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, SpatialPlugin));
-    let (mut world, mut credit) =
-        SpatialWorld::new(revision.clone(), 1., 64, Default::default()).unwrap();
+    let budget = spatial::SpatialBudget {
+        call: 16384,
+        ..Default::default()
+    };
+    let (mut world, mut credit) = SpatialWorld::new(revision.clone(), 1., 64, budget).unwrap();
     let mut scratch = world.scratch();
     let mut readers = [world.scratch(), world.scratch()];
-    for row in list(&s["cases"]) {
+    let mut prop = s["body"].clone();
+    prop["boxes"] = json!([]);
+    let vertices: Vec<_> = (0..16)
+        .map(|i| {
+            let (z, x) = (f64::from(i % 8) * std::f64::consts::FRAC_PI_4).sin_cos();
+            [x, f64::from(i / 8), z]
+        })
+        .collect();
+    prop["solids"] = json!([{"shape":"convex","bone":"shell","vertices":vertices}]);
+    let prop = read_spatial(prop.to_string().as_bytes()).unwrap();
+    let props = [Instance::new("e".into(), &prop, Frame::IDENTITY)];
+    let casts = [(0., 4., "hit"), (0.95, 1.1, "miss")].map(|(z, travel, status)| {
+        json!({"name":"octagon","status":status,"query":{"origin":[2,0.5,z],"limit":1,
+            "probe":{"kind":"box","half":[0.05,0.05,0.05]},
+            "path":{"kind":"cast","direction":[1,0,0],"travel":travel}}})
+    });
+    for row in casts.into_iter().chain(list(&s["cases"])) {
+        let octagon = row["name"] == "octagon";
+        let e = if octagon { &props } else { &e };
         let q: SpatialQuery = from_value(row["query"].clone()).unwrap();
         let chunk = |k: &str| (row["missing"] != k).then_some(e.as_slice());
         let result = q.query(&revision, 1., 64, chunk, |_| DVec3::ZERO);
@@ -360,6 +381,10 @@ fn regional_vectors_select_and_walk_alike() {
                 probe.obstructed(&world, &mut credit, ear, DVec3::new(1.5, 0.5, 0.5)),
                 known.then_some(true)
             );
+        }
+        if octagon {
+            let small = world.query(&q, &mut scratch, &mut credit.split(64));
+            assert_eq!(small.status, "truncated");
         }
         let before = credit.remaining();
         let answer = world.query(&q, &mut scratch, &mut credit);
@@ -389,6 +414,9 @@ fn regional_vectors_select_and_walk_alike() {
         assert_eq!(answer.hits.len(), result.hits.len());
         for (hit, expected) in answer.hits.iter().zip(&result.hits) {
             assert_eq!(&*hit.id, expected.id);
+            if octagon {
+                assert_eq!(hit.normal, expected.normal);
+            }
             assert!((hit.distance - expected.distance).abs() < 1e-10);
         }
         assert_eq!(result.status, row["status"], "{}", row["name"]);
@@ -434,6 +462,18 @@ fn regional_vectors_select_and_walk_alike() {
     assert!(world.publish(current.prepare(&e)));
     world.pose(&e, 1., |_, _| -DVec3::X * 2.);
     let q = from_value(s["cases"][5]["query"].clone()).unwrap();
+    for (x, status) in [(-1., "miss"), (0.25, "hit"), (0.3, "hit")] {
+        let mut now = s["cases"][5]["query"].clone();
+        now["origin"][0] = json!(x);
+        now["path"]["travel"] = json!(0.);
+        for path in [now["path"].clone(), json!({"kind":"overlap"})] {
+            now["path"] = path;
+            let query = from_value(now.clone()).unwrap();
+            let answer = world.query(&query, &mut scratch, &mut credit);
+            assert_eq!(answer.status, status, "door at {x}");
+            assert!(answer.hits.iter().all(|h| h.start_overlap));
+        }
+    }
     let initial = credit.remaining();
     let hit = &world.query(&q, &mut scratch, &mut credit).hits[0];
     assert!((hit.distance - 0.625).abs() < 1e-10);
