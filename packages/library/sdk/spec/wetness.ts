@@ -85,7 +85,11 @@ export const weatherRainTarget = ({
   precipKind,
   precipIntensity,
 }: WeatherTarget): number =>
-  response ? toUnit(response.wetness, 0) : precipKind === 'rain' ? toUnit(precipIntensity, 1) : 0;
+  response && Object.hasOwn(response, 'rain') && response.rain !== undefined
+    ? toUnit(response.rain, 0)
+    : precipKind === 'rain'
+      ? toUnit(precipIntensity, 1)
+      : 0;
 
 export const weatherSnowTarget = ({ precipKind, precipIntensity }: WeatherTarget): number =>
   precipKind === 'snow' ? toUnit(precipIntensity, 1) : 0;
@@ -178,16 +182,28 @@ export const stepWetnessState = (
 ): AshfoxWetnessState => {
   const current = normalizeWetnessState(state);
   if (!Number.isFinite(dt) || dt <= 0) return current;
-  const t = dynamics;
-  const targetRain = toUnit(targetRainIntensity, 0);
+  const target = toUnit(targetRainIntensity, 0);
+  return advanceWetness(current, target, current.rainIntensity, target, dt, dynamics, puddleTarget)
+    .state;
+};
+
+const advanceWetness = (
+  current: AshfoxWetnessState,
+  targetRain: number,
+  drive: number,
+  targetDrive: number,
+  dt: number,
+  t: WetnessDynamicsSpec,
+  puddleTarget?: number,
+) => {
   const targetPuddle =
     typeof puddleTarget === 'number' && Number.isFinite(puddleTarget)
       ? toUnit(puddleTarget, 0)
       : undefined;
-  const rainAt = (elapsed: number): number =>
-    targetRain + (current.rainIntensity - targetRain) * Math.exp(-elapsed / t.rainRampSec);
+  const driveAt = (elapsed: number): number =>
+    targetDrive + (drive - targetDrive) * Math.exp(-elapsed / t.rainRampSec);
   const wetTargetAt = (elapsed: number): number =>
-    Math.min(1, rainAt(elapsed) / t.wetSaturationRain);
+    Math.min(1, driveAt(elapsed) / t.wetSaturationRain);
   const steps = Math.min(WETNESS_MAX_SUBSTEPS, Math.max(1, Math.ceil(dt / WETNESS_SUBSTEP_SEC)));
   const h = dt / steps;
   let wetness = current.surfaceWetness;
@@ -214,12 +230,14 @@ export const stepWetnessState = (
     );
     if (targetPuddle === undefined) puddles = advancePuddles(puddles, w0, wetness, h, t);
   }
-  return Object.freeze({
+  const decay = Math.exp(-dt / t.rainRampSec);
+  const state = Object.freeze({
     ...current,
-    rainIntensity: rainAt(dt),
+    rainIntensity: targetRain + (current.rainIntensity - targetRain) * decay,
     surfaceWetness: Math.min(1, Math.max(0, wetness)),
     puddleCoverage: Math.min(1, Math.max(0, puddles)),
   });
+  return { state, drive: targetDrive + (drive - targetDrive) * decay, decay };
 };
 
 const WETNESS_RIPPLE_WRAP_SEC = 3600;
@@ -232,8 +250,9 @@ export class WetnessController {
   private state: AshfoxWetnessState;
   private targetRain: number;
   private puddleTarget: number | undefined;
-  private drops = 0;
-  private targetDrops = 0;
+  // A weather profile can wet the ground without falling rain, or rain without soaking it.
+  private wettingDrive: number;
+  private targetDrive: number;
   private snowIntensity = 0;
   private targetSnow = 0;
   private ashIntensity = 0;
@@ -246,7 +265,7 @@ export class WetnessController {
     dynamics: WetnessDynamicsSpec = WETNESS_TUNING,
   ) {
     this.state = normalizeWetnessState(initial);
-    this.drops = this.targetDrops = this.targetRain = this.state.rainIntensity;
+    this.wettingDrive = this.targetDrive = this.targetRain = this.state.rainIntensity;
     this.dynamics = dynamics;
   }
 
@@ -260,20 +279,12 @@ export class WetnessController {
     return this.rippleTime;
   }
   getRippleRate(): number {
-    return this.state.rippleRate ?? (this.targetDrops > 0 ? WETNESS_TUNING.rippleSpeed : 0);
-  }
-  getDropIntensity(): number {
-    return this.drops;
+    return this.state.rippleRate ?? (this.targetRain > 0 ? WETNESS_TUNING.rippleSpeed : 0);
   }
 
   applyProfile(row: WeatherTarget): void {
     this.ashIntensity = row.precipKind === 'ash' ? toUnit(row.precipIntensity, 1) : 0;
-    const rainTarget =
-      row.response && Object.hasOwn(row.response, 'rain') && row.response.rain !== undefined
-        ? toUnit(row.response.rain, 0)
-        : row.precipKind === 'rain'
-          ? toUnit(row.precipIntensity, 1)
-          : 0;
+    const rain = weatherRainTarget(row);
     this.state = normalizeWetnessState({ ...this.state, rippleRate: row.response?.rippleRate });
     const puddle =
       row.response && Object.hasOwn(row.response, 'puddleLevel')
@@ -281,7 +292,7 @@ export class WetnessController {
         : undefined;
     this.puddleTarget =
       typeof puddle === 'number' && Number.isFinite(puddle) ? toUnit(puddle, 0) : undefined;
-    this.setTargetRain(weatherRainTarget(row), rainTarget);
+    this.setTargetRain(row.response?.wetness ?? rain, rain);
     this.setTargetSnow(weatherSnowTarget(row));
   }
 
@@ -289,20 +300,21 @@ export class WetnessController {
     hint: WorldPrecipKind | undefined,
     epsilon: number,
   ): { readonly kind: WorldPrecipKind; readonly intensity: number } {
+    const { rainIntensity } = this.state;
     if (this.ashIntensity > epsilon) return { kind: 'ash', intensity: this.ashIntensity };
-    if (this.drops <= epsilon && this.snowIntensity <= epsilon)
+    if (rainIntensity <= epsilon && this.snowIntensity <= epsilon)
       return { kind: 'none', intensity: 0 };
     const useSnow =
       (hint === 'snow' && this.snowIntensity > epsilon) ||
-      (!(hint === 'rain' && this.drops > epsilon) && this.snowIntensity > this.drops);
+      (!(hint === 'rain' && rainIntensity > epsilon) && this.snowIntensity > rainIntensity);
     return useSnow
       ? { kind: 'snow', intensity: this.snowIntensity }
-      : { kind: 'rain', intensity: this.drops };
+      : { kind: 'rain', intensity: rainIntensity };
   }
 
-  setTargetRain(intensity: number, drops = intensity): void {
-    this.targetRain = toUnit(intensity, 0);
-    this.targetDrops = toUnit(drops, 0);
+  setTargetRain(wettingDrive: number, rain = wettingDrive): void {
+    this.targetDrive = toUnit(wettingDrive, 0);
+    this.targetRain = toUnit(rain, 0);
   }
 
   setTargetSnow(intensity: number): void {
@@ -312,22 +324,24 @@ export class WetnessController {
   setWetness(partial: Partial<AshfoxWetnessState>): AshfoxWetnessState {
     this.state = normalizeWetnessState(partial, this.state);
     if (typeof partial.rainIntensity === 'number' && Number.isFinite(partial.rainIntensity)) {
-      this.drops = this.targetDrops = this.targetRain = this.state.rainIntensity;
+      this.wettingDrive = this.targetDrive = this.targetRain = this.state.rainIntensity;
     }
     return this.state;
   }
 
   update(dt: number): AshfoxWetnessState {
     if (!Number.isFinite(dt) || dt <= 0) return this.state;
-    const decay = Math.exp(-dt / this.dynamics.rainRampSec);
-    this.state = stepWetnessState(
+    const { state, drive, decay } = advanceWetness(
       this.state,
       this.targetRain,
+      this.wettingDrive,
+      this.targetDrive,
       dt,
       this.dynamics,
       this.puddleTarget,
     );
-    this.drops = this.targetDrops + (this.drops - this.targetDrops) * decay;
+    this.state = state;
+    this.wettingDrive = drive;
     if (this.snowIntensity !== this.targetSnow) {
       this.snowIntensity = this.targetSnow + (this.snowIntensity - this.targetSnow) * decay;
       if (Math.abs(this.snowIntensity - this.targetSnow) < 1e-6) {
@@ -335,7 +349,7 @@ export class WetnessController {
       }
     }
     const rate = this.getRippleRate();
-    if (rate > 0 && (this.state.rainIntensity > 0 || this.state.surfaceWetness > 0)) {
+    if (rate > 0 && this.state.rainIntensity > 0) {
       this.rippleTime = (this.rippleTime + dt) % WETNESS_RIPPLE_WRAP_SEC;
     }
     return this.state;

@@ -57,6 +57,19 @@ import { STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles'
     }
   }
 
+  for (const [rain, wetness] of [
+    [1, 0],
+    [0, 1],
+  ] as const) {
+    const weather = new WetnessController();
+    weather.applyProfile({ precipKind: 'rain', response: { rain, wetness, rippleRate: 2 } });
+    const state = weather.update(240);
+    assert.equal(state.rainIntensity, rain);
+    assert.equal(state.surfaceWetness > 0.95, wetness === 1);
+    assert.equal(state.puddleCoverage > 0.5, wetness === 1);
+    assert.equal(weather.getRippleTime(), 240 * rain);
+  }
+
   // N3: omission, explicit zero, bounds/wire diagnostics, round-trip & native emitters.
   const ex = presetSchemas.look_preset.example;
   const base = ex.replace(/^\s*grade_(sat|shadow|highlight|contrast)\w* = .*;\n/gm, '');

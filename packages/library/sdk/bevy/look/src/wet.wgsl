@@ -136,7 +136,9 @@ fn ashfox_wet_pool_normal(world_xz: vec2<f32>, ripple_time: f32, rain_intensity:
     let local = fract(world_xz * 0.9) - vec2<f32>(0.5);
     let phase = fract(ashfox_wet_hash21(cell) + ripple_time);
     let d = length(local);
-    let ring = sin((d - phase * 0.45) * 42.0)
+    // The wavefront reaches 0.45. Fade only its tail before the next cell takes over.
+    let edge = 1.0 - smoothstep(0.45, 0.5, d);
+    let ring = edge * sin((d - phase * 0.45) * 42.0)
         * exp(-abs(d - phase * 0.45) * 14.0)
         * (1.0 - phase)
         * rain
