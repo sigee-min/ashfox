@@ -1558,7 +1558,7 @@ fn on_look_root_removed(
 
 fn on_look_camera_removed(
     removed: On<Remove<AshfoxLookCamera>>,
-    mut pools: ResMut<crate::impact_lights::PointPools>,
+    mut impacts: Query<&mut crate::impact_lights::AshfoxImpactLights>,
     cameras: Query<(Entity, &AshfoxLookCamera)>,
     mut cache: ResMut<AshfoxMaterialCache>,
     mut commands: Commands,
@@ -1569,7 +1569,9 @@ fn on_look_camera_removed(
         .try_remove::<LastCameraBinding>();
     if let Some(key) = take_last_key(removed.entity, &cameras, |c| &c.key) {
         cache.sky_cubemaps.remove(&key);
-        pools.release(&key, &mut commands);
+    }
+    if let Ok(mut lights) = impacts.get_mut(removed.entity) {
+        lights.clear();
     }
 }
 

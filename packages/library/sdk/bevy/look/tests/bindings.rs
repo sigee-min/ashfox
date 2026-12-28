@@ -458,19 +458,16 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         lumens: 100.,
         ticks: 2,
     };
+    let hit = |id| ImpactLight {
+        id,
+        flash: &flash,
+        point: Vec3::ZERO,
+        normal: Vec3::Z,
+        intensity: id as f32 / 20.,
+    };
     let mut pulses = AshfoxImpactLights::default();
     for id in 1..=20 {
-        pulses.play(
-            ImpactLight {
-                id,
-                flash: &flash,
-                point: Vec3::ZERO,
-                normal: Vec3::Z,
-                intensity: id as f32 / 20.,
-            },
-            20.,
-            &[],
-        );
+        pulses.play(hit(id), 20., &[]);
     }
     a.world_mut().entity_mut(cam).insert(pulses);
     for (ms, expected) in [(250, 195.), (0, 195.), (50, 23.75), (50, 0.)] {
@@ -500,6 +497,85 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         depth(&a),
         ClusterFarZMode::MaxClusterableObjectRange
     ));
+    use bevy::prelude::Visibility;
+    for name in ["bay", "port"] {
+        let p = pr(name, b"{}", Some(Noon)).unwrap();
+        a.world_mut()
+            .resource_mut::<AshfoxLookRegistry>()
+            .set(p)
+            .unwrap();
+    }
+    let slots = |a: &mut App, key: &str| {
+        let w = a.world_mut();
+        let mut slots = w
+            .query::<(&AshfoxLookPointLight, &PointLight, &Visibility)>()
+            .iter(w)
+            .filter(|(l, _, _)| l.key.as_str() == key)
+            .map(|(_, l, v)| (l.intensity, *v == Visibility::Hidden))
+            .collect::<Vec<_>>();
+        slots.sort_by(|a, b| a.0.total_cmp(&b.0));
+        slots
+    };
+    let dark = [(0., true); 2];
+    for reverse in [true, false] {
+        let view = || {
+            (
+                AshfoxLookCamera { key: k("bay") },
+                AshfoxImpactLights::default(),
+            )
+        };
+        let w = a.world_mut();
+        let [one, two] = [(); 2].map(|_| w.spawn(view()).id());
+        let (owner, other) = if reverse { (two, one) } else { (one, two) };
+        if !reverse {
+            w.entity_mut(other).remove::<AshfoxImpactLights>();
+        }
+        let burst = |app: &mut App, entity, id| {
+            let mut lights = app
+                .world_mut()
+                .get_mut::<AshfoxImpactLights>(entity)
+                .unwrap();
+            lights.play(hit(id), 20., &[]);
+        };
+        burst(&mut a, owner, 20);
+        a.update();
+        assert_eq!(slots(&mut a, "bay"), [(0., true), (100., false)]);
+        a.world_mut()
+            .get_mut::<AshfoxImpactLights>(owner)
+            .unwrap()
+            .cancel(20);
+        a.update();
+        assert_eq!(slots(&mut a, "bay"), dark);
+        burst(&mut a, owner, 20);
+        if reverse {
+            burst(&mut a, other, 19);
+        }
+        a.update();
+        a.update();
+        let second = if reverse { (23.75, false) } else { (0., true) };
+        assert_eq!(slots(&mut a, "bay"), [second, (25., false)]);
+        a.update();
+        if !reverse {
+            a.world_mut().despawn(other);
+        }
+        a.update();
+        assert_eq!(slots(&mut a, "bay"), dark);
+        burst(&mut a, owner, 20);
+        a.update();
+        a.world_mut()
+            .get_mut::<AshfoxLookCamera>(owner)
+            .unwrap()
+            .key = k("port");
+        a.update();
+        assert_eq!(slots(&mut a, "bay"), if reverse { &dark[..] } else { &[] });
+        assert_eq!(slots(&mut a, "port"), dark);
+        a.world_mut().despawn(owner);
+        if reverse {
+            a.world_mut().despawn(other);
+        }
+        a.update();
+        assert!(slots(&mut a, "bay").is_empty() && slots(&mut a, "port").is_empty());
+    }
     let late = (lc, on.clone(), mk(Some(norm.clone()), Some(mr.clone())));
     let cam2 = a.world_mut().spawn(late).id();
     a.update();
