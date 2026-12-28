@@ -1,5 +1,6 @@
 ashfox 1
 model post {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/rigid" as rigid;
   import "std/model/grain" as grains;
   import "std/asset/furniture/frame" as fittings;
@@ -12,9 +13,9 @@ model post {
     texture tones {
       density = 2; background = oak; background_alpha = 255;
       palette {
-        oak = ramp(#825130, warm);
-        iron = ramp(#403436, warm);
-        gold = ramp(#bb7639, warm);
+        oak = ramp(#825130, ramps.warm);
+        iron = ramp(#403436, ramps.warm);
+        gold = ramp(#bb7639, ramps.warm);
       }
       chart iron_6x3x6 : iron {}
       chart oak_4x12x4 : oak {}

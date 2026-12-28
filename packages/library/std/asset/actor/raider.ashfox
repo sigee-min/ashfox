@@ -1,5 +1,6 @@
 ashfox 1
 model raider {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -13,11 +14,11 @@ model raider {
     texture uniform {
       density = 2; background = boot; background_alpha = 255;
       palette {
-        coat = ramp(#a43928, cool);
-        cloth = ramp(#473441, cool);
-        hide = ramp(#613727, warm);
-        trim = ramp(#ed862d, warm);
-        boot = ramp(#251e29, cool);
+        coat = ramp(#a43928, ramps.cool);
+        cloth = ramp(#473441, ramps.cool);
+        hide = ramp(#613727, ramps.warm);
+        trim = ramp(#ed862d, ramps.warm);
+        boot = ramp(#251e29, ramps.cool);
       }
       chart pelvis : finish.shaded_cloth { fill = cloth; }
       chart belt : finish.shaded_leather { fill = hide; }
@@ -40,13 +41,13 @@ model raider {
     texture details {
       density = 2; background = boot; background_alpha = 255;
       palette {
-        coat = ramp(#a43928, cool);
-        hide = ramp(#613727, warm);
-        trim = ramp(#ed862d, warm);
-        skin = ramp(#8aa34a, warm);
-        boot = ramp(#251e29, cool);
-        steel = ramp(#a7babe, cool);
-        ivory = ramp(#f5dfaa, warm);
+        coat = ramp(#a43928, ramps.cool);
+        hide = ramp(#613727, ramps.warm);
+        trim = ramp(#ed862d, ramps.warm);
+        skin = ramp(#8aa34a, ramps.warm);
+        boot = ramp(#251e29, ramps.cool);
+        steel = ramp(#a7babe, ramps.cool);
+        ivory = ramp(#f5dfaa, ramps.warm);
       }
       chart ear : finish.skin_finish { fill = skin; }
       chart ear_tip : finish.skin_finish { fill = skin; }
@@ -109,7 +110,7 @@ model raider {
     texture atlas {
       density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#8aa34a, warm); trace = #b74029; blush = ramp(#928e3c, warm);
+        skin = ramp(#8aa34a, ramps.warm); trace = #b74029; blush = ramp(#928e3c, ramps.warm);
         x = #1a1322; y = #1a1322;
         b = #1a1322; t = #1a1322; h = #1a1322; d = #757c2d;
         a = #ffffff; u = #fff5de; e = #dd6e14;
@@ -138,7 +139,7 @@ model raider {
     texture atlas {
       density = 2; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#8aa34a, warm); hair = ramp(#342132, warm); shade = ramp(#261a2b, warm);
+        skin = ramp(#8aa34a, ramps.warm); hair = ramp(#342132, ramps.warm); shade = ramp(#261a2b, ramps.warm);
       }
       chart neck : portrait.relief { fill = skin; }
       chart head : finish.skin_finish { fill = skin; }

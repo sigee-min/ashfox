@@ -1,5 +1,6 @@
 ashfox 1
 module orchard_automaton_finish{
+  import "std/core/palette/ramps" as ramps;
 import "std/core/material/finish" as finish;
 import "std/core/material/metal"{enamel_coat,enamel_ink,enamel_light,enamel_shade,enamel_signal,polished_trim};
 import "std/model/grain" as grains;
@@ -8,17 +9,17 @@ export surface hero_paint{
  texture atlas{
   density=2;background=ink;background_alpha=255;
   palette{
-   i=ramp(#343434,cool);
-   c=ramp(#438462,organic);
-   l=ramp(#e0d0b0,warm);
+   i=ramp(#343434,ramps.cool);
+   c=ramp(#438462,ramps.organic);
+   l=ramp(#e0d0b0,ramps.warm);
    a=#c28b55;
-   ink=ramp(#343434,cool);
-   coat=ramp(#438462,organic);
-   light=ramp(#e0d0b0,warm);
+   ink=ramp(#343434,ramps.cool);
+   coat=ramp(#438462,ramps.organic);
+   light=ramp(#e0d0b0,ramps.warm);
    amber=#c28b55;
-   trim=ramp(#b87a43,metal);
-   signal=ramp(#d45c42,vivid);
-   shade=ramp(#714831,stone);
+   trim=ramp(#b87a43,ramps.metal);
+   signal=ramp(#d45c42,ramps.vivid);
+   shade=ramp(#714831,ramps.stone);
   }
 
 

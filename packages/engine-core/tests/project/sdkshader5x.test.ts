@@ -66,6 +66,7 @@ for (const sym of [
     contrast: 1,
     relief: 0.02,
     slope_strength: 1,
+    profile: undefined,
     metallic: 0,
     roughness: { base: 0.88, from_height: 0 },
     layers: [

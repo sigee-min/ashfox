@@ -1,5 +1,6 @@
 ashfox 1
 model tideline_heron {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/winged" as rig;
   import "std/model/motion/wading" as moves;
 
@@ -10,16 +11,16 @@ model tideline_heron {
    texture atlas{
     density = 2;background=ink;background_alpha=255;
     palette{
-   l=ramp(#f1ede0,warm);
-   i=ramp(#24364b,cool);
+   l=ramp(#f1ede0,ramps.warm);
+   i=ramp(#24364b,ramps.cool);
    a=#c28b55;
-     ink=ramp(#24364b,cool);
-     coat=ramp(#82adc5,organic);
-     light=ramp(#f1ede0,warm);
+     ink=ramp(#24364b,ramps.cool);
+     coat=ramp(#82adc5,ramps.organic);
+     light=ramp(#f1ede0,ramps.warm);
      amber=#c28b55;
-     trim=ramp(#c48e52,organic);
-     signal=ramp(#dcb660,vivid);
-     shade=ramp(#405d80,stone);
+     trim=ramp(#c48e52,ramps.organic);
+     signal=ramp(#dcb660,ramps.vivid);
+     shade=ramp(#405d80,ramps.stone);
     }
 
 

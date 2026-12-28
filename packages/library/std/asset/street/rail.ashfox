@@ -1,5 +1,6 @@
 ashfox 1
 model rail {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/rigid" as rigid;
   import "std/model/grain" as grains;
   import "std/model/prop/rail" as fence;
@@ -12,9 +13,9 @@ model rail {
     texture tones {
       density = 2; background = oak; background_alpha = 255;
       palette {
-        oak = ramp(#865433, warm);
-        end = ramp(#bc8954, warm);
-        iron = ramp(#463934, warm);
+        oak = ramp(#865433, ramps.warm);
+        end = ramp(#bc8954, ramps.warm);
+        iron = ramp(#463934, ramps.warm);
       }
       chart upright : oak {}
       chart cap : end {}

@@ -1,5 +1,6 @@
 ashfox 1
 model slug {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/gastropod" as rig;
   import "std/model/motion/gastropod/actions" as moves;
   import "std/core/material/finish" as finish;
@@ -9,11 +10,11 @@ model slug {
     texture atlas {
       density = 2; background = ink; background_alpha = 255;
       palette {
-        ink = ramp(#251d40, warm);
-        deep = ramp(#522967, warm);
-        mid = ramp(#a14f91, warm);
-        glow = ramp(#ff965a, warm);
-        milk = ramp(#fff59f, warm);
+        ink = ramp(#251d40, ramps.warm);
+        deep = ramp(#522967, ramps.warm);
+        mid = ramp(#a14f91, ramps.warm);
+        glow = ramp(#ff965a, ramps.warm);
+        milk = ramp(#fff59f, ramps.warm);
       }
       chart deep_6x2x16 : finish.shaded_leather { fill = deep; }
       chart mid_8x3x13 : finish.shaded_leather { fill = mid; }

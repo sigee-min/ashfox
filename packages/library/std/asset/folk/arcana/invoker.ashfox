@@ -1,5 +1,6 @@
 ashfox 1
 model invoker {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -13,9 +14,9 @@ model invoker {
     texture atlas {
       density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
       palette {
-        void = #151e2c; coat = ramp(#663989, cool); canvas = ramp(#313351, cool);
-        hide = ramp(#512d6b, warm); gold = ramp(#f7bd57, warm);
-        boot = ramp(#27223e, cool);
+        void = #151e2c; coat = ramp(#663989, ramps.cool); canvas = ramp(#313351, ramps.cool);
+        hide = ramp(#512d6b, ramps.warm); gold = ramp(#f7bd57, ramps.warm);
+        boot = ramp(#27223e, ramps.cool);
       }
       chart pelvis : finish.shaded_cloth { fill = canvas; }
       chart belt : finish.shaded_leather { fill = hide; }
@@ -38,11 +39,11 @@ model invoker {
     texture trim {
       density = 2; atlas = (128px, 128px); background = boot; background_alpha = 255;
       palette {
-        coat = ramp(#663989, cool);
-        hide = ramp(#512d6b, warm);
-        gold = ramp(#f7bd57, warm);
-        hair = ramp(#37254e, cool);
-        boot = ramp(#27223e, cool);
+        coat = ramp(#663989, ramps.cool);
+        hide = ramp(#512d6b, ramps.warm);
+        gold = ramp(#f7bd57, ramps.warm);
+        hair = ramp(#37254e, ramps.cool);
+        boot = ramp(#27223e, ramps.cool);
       }
       chart diadem : finish.leather_finish { fill = gold; }
       chart horn : finish.shaded_leather { fill = hide; }
@@ -93,7 +94,7 @@ model invoker {
     texture atlas {
       density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#965246, warm); accent = #e296fc; blush = ramp(#9e3d38, warm);
+        skin = ramp(#965246, ramps.warm); accent = #e296fc; blush = ramp(#9e3d38, ramps.warm);
         x = #24163b; y = #965246;
         b = #24163b; t = #965246; h = #965246; d = #812b29;
         a = #ffffff; u = #fff5de; e = #8e46bd;
@@ -121,7 +122,7 @@ model invoker {
     texture atlas {
       density = 2; atlas = (128px, 128px); background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#965246, warm); hair = ramp(#37254e, warm); shade = ramp(#24163b, warm);
+        skin = ramp(#965246, ramps.warm); hair = ramp(#37254e, ramps.warm); shade = ramp(#24163b, ramps.warm);
       }
       chart neck : portrait.relief { fill = skin; }
       chart head : finish.skin_finish { fill = skin; }

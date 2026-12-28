@@ -1,5 +1,6 @@
 ashfox 1
 model marsh_reeds {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/nature/foliage" as plant;
   import "std/model/motion/nature" as wind;
 
@@ -11,7 +12,7 @@ model marsh_reeds {
     material = double;
     texture atlas {
       density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
-      palette { void = #232030; stalk = ramp(#b1c65b, warm); cattail = ramp(#884421, warm); blade = ramp(#306539, warm); }
+      palette { void = #232030; stalk = ramp(#b1c65b, ramps.warm); cattail = ramp(#884421, ramps.warm); blade = ramp(#306539, ramps.warm); }
       chart stalk : finish.shaded_leather { fill = stalk; }
       chart short_stalk : finish.shaded_leather { fill = stalk; }
       chart cattail : finish.shaded_leather { fill = cattail; }

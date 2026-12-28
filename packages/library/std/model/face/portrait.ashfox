@@ -1,5 +1,6 @@
 ashfox 1
 module portrait {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/biped" as rig;
   import "std/core/material/finish" as finish;
   import "std/model/anatomy/human_body" as human;
@@ -196,7 +197,7 @@ module portrait {
     material = double;
     texture atlas {
       density = 4; background = bone; background_alpha = 255;
-      palette { bone = ramp(#ffe4a2, warm); }
+      palette { bone = ramp(#ffe4a2, ramps.warm); }
       chart ivory : relief { fill = bone; }
     }
   }

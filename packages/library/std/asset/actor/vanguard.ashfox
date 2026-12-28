@@ -1,5 +1,6 @@
 ashfox 1
 model vanguard {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -12,11 +13,11 @@ model vanguard {
     texture uniform {
       density = 2; background = boot; background_alpha = 255;
       palette {
-        coat = ramp(#742642, cool);
-        cloth = ramp(#344057, cool);
-        hide = ramp(#603834, warm);
-        trim = ramp(#f7b648, warm);
-        boot = ramp(#222333, cool);
+        coat = ramp(#742642, ramps.cool);
+        cloth = ramp(#344057, ramps.cool);
+        hide = ramp(#603834, ramps.warm);
+        trim = ramp(#f7b648, ramps.warm);
+        boot = ramp(#222333, ramps.cool);
       }
       chart pelvis : finish.shaded_cloth { fill = cloth; }
       chart belt : finish.shaded_leather { fill = hide; }
@@ -39,10 +40,10 @@ model vanguard {
     texture details {
       density = 2; background = boot; background_alpha = 255;
       palette {
-        coat = ramp(#742642, cool);
-        trim = ramp(#f7b648, warm);
-        boot = ramp(#222333, cool);
-        steel = ramp(#adbfcf, cool);
+        coat = ramp(#742642, ramps.cool);
+        trim = ramp(#f7b648, ramps.warm);
+        boot = ramp(#222333, ramps.cool);
+        steel = ramp(#adbfcf, ramps.cool);
       }
       chart circlet : finish.shaded_cloth { fill = trim; }
       chart visor : finish.metal_finish { fill = steel; }
@@ -114,8 +115,8 @@ model vanguard {
     texture atlas {
       density = 4; background = skin; background_alpha = 255;
       palette {
-        stubble = ramp(#493130, warm);
-        skin = ramp(#b67852, warm); blush = ramp(#be6344, warm);
+        stubble = ramp(#493130, ramps.warm);
+        skin = ramp(#b67852, ramps.warm); blush = ramp(#be6344, ramps.warm);
         x = #30203a; y = #b67852;
         b = #30203a; t = #b67852; h = #b67852; d = #a15135;
         a = #ffffff; u = #fff5de; e = #926324;
@@ -135,7 +136,7 @@ model vanguard {
     texture atlas {
       density = 2; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#b67852, warm); hair = ramp(#312439, warm); shade = ramp(#30203a, warm);
+        skin = ramp(#b67852, ramps.warm); hair = ramp(#312439, ramps.warm); shade = ramp(#30203a, ramps.warm);
       }
       chart neck : portrait.relief { fill = skin; }
       chart head : finish.skin_finish { fill = skin; }

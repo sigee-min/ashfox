@@ -1,5 +1,6 @@
 ashfox 1
 model duelist {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -13,7 +14,7 @@ model duelist {
     material opaque { edge_wear = 0; }
     texture gear {
       density = 2; atlas = (128px, 128px); background = iron; background_alpha = 255;
-      palette { steel = ramp(#88aabb, warm); guard = ramp(#eeb755, warm); leather = ramp(#5e342b, warm); iron = ramp(#243548, warm); }
+      palette { steel = ramp(#88aabb, ramps.warm); guard = ramp(#eeb755, ramps.warm); leather = ramp(#5e342b, ramps.warm); iron = ramp(#243548, ramps.warm); }
       chart steel_5x1x5 : finish.shaded_leather { fill = steel; }
       chart guard_3x1x3 : finish.shaded_leather { fill = guard; }
       chart leather_1x1x5 : finish.shaded_leather { fill = leather; }

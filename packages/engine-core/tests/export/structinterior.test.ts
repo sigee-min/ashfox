@@ -201,6 +201,7 @@ const assertRejectedTarget = (
 const testInteriorTargetValidation = (): void => {
   // The front flap swings past its cell halfway through, then returns inside it.
   const bench = `ashfox 1 model bench {
+  import "std/core/palette/ramps" as ramps;
    resource Rig : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
     joint lid { parent = root; leaf = hinge_x; role = prop; channels = rotation; }
@@ -210,7 +211,7 @@ const testInteriorTargetValidation = (): void => {
     track lid.rotation { key 0s = (0,0,0) linear; key 1s = (90deg,0,0) linear; } }
    resource Wood : surface_contract { chart board { layout = box; } chart top { layout = box; } material = opaque; }
    surface oak : Wood { material = opaque; texture tile { background = wood; background_alpha = 255;
-    palette { wood = ramp(#a96532, warm); } chart board { layout = box; fill = wood; } chart top { layout = box; fill = wood; } } }
+    palette { wood = ramp(#a96532, ramps.warm); } chart board { layout = box; fill = wood; } chart top { layout = box; fill = wood; } } }
    component Box {
     requires rig rigging : Rig; requires surface skin : Wood;
     bind bone root to rigging.root; bind bone lid to rigging.lid;

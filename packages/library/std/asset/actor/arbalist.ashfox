@@ -1,5 +1,6 @@
 ashfox 1
 model arbalist {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -12,7 +13,7 @@ model arbalist {
     material opaque { edge_wear = 0; }
     texture gear {
       density = 2; atlas = (128px, 128px); background = iron; background_alpha = 255;
-      palette { wood = ramp(#935b38, warm); steel = ramp(#88aabb, warm); guard = ramp(#eeb755, warm); iron = ramp(#243548, warm); }
+      palette { wood = ramp(#935b38, ramps.warm); steel = ramp(#88aabb, ramps.warm); guard = ramp(#eeb755, ramps.warm); iron = ramp(#243548, ramps.warm); }
       chart wood_2x2x14 : finish.shaded_leather { fill = wood; }
       chart iron_1x1x10 : finish.shaded_leather { fill = iron; }
       chart steel_14x1x2 : finish.shaded_leather { fill = steel; }
@@ -39,8 +40,8 @@ model arbalist {
     texture atlas {
       density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
       palette {
-        stubble = ramp(#874533, warm);
-        skin = ramp(#a56449, warm); blush = ramp(#b97352, warm);
+        stubble = ramp(#874533, ramps.warm);
+        skin = ramp(#a56449, ramps.warm); blush = ramp(#b97352, ramps.warm);
         x = #311f2b; y = #311f2b;
         b = #311f2b; t = #311f2b; h = #a56449; d = #874533;
         a = #ffffff; u = #fff5de; e = #42819a;
@@ -60,7 +61,7 @@ model arbalist {
     texture atlas {
       density = 2; atlas = (128px, 128px); background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#a56449, warm); hair = ramp(#523634, warm); shade = ramp(#311f2b, warm);
+        skin = ramp(#a56449, ramps.warm); hair = ramp(#523634, ramps.warm); shade = ramp(#311f2b, ramps.warm);
       }
       chart neck : portrait.relief { fill = skin; }
       chart head : finish.skin_finish { fill = skin; }

@@ -1,0 +1,73 @@
+ashfox 1
+module ramps {
+  export design warm : ramp_profile {
+    shadow_hue_target = 355; shadow_hue_pull = 0.28;
+    light_hue_target = 78; light_hue_pull = 0.24;
+    shadow_drop = 0.32; light_lift = 0.38;
+    shadow_chroma_scale = 0.72; light_chroma_scale = 0.72;
+    hue_threshold = 0.02; tint_gain = 0; tint_limit = 0;
+  }
+  export design cool : ramp_profile {
+    shadow_hue_target = 260; shadow_hue_pull = 0.28;
+    light_hue_target = 195; light_hue_pull = 0.22;
+    shadow_drop = 0.31; light_lift = 0.38;
+    shadow_chroma_scale = 0.74; light_chroma_scale = 0.7;
+    hue_threshold = 0.02; tint_gain = 0; tint_limit = 0;
+  }
+  export design metal : ramp_profile {
+    shadow_hue_target = 252; shadow_hue_pull = 0.28;
+    light_hue_target = 205; light_hue_pull = 0.18;
+    shadow_drop = 0.36; light_lift = 0.42;
+    shadow_chroma_scale = 0.76; light_chroma_scale = 0.44;
+    hue_threshold = 0.02; tint_gain = 0; tint_limit = 0;
+  }
+  export design gem : ramp_profile {
+    shadow_hue_target = 270; shadow_hue_pull = 0.24;
+    light_hue_target = 190; light_hue_pull = 0.22;
+    shadow_drop = 0.34; light_lift = 0.4;
+    shadow_chroma_scale = 0.78; light_chroma_scale = 0.58;
+    hue_threshold = 0.02; tint_gain = 0; tint_limit = 0;
+  }
+  export design wood : ramp_profile {
+    shadow_hue_target = 38; shadow_hue_pull = 0.24;
+    light_hue_target = 82; light_hue_pull = 0.22;
+    shadow_drop = 0.32; light_lift = 0.35;
+    shadow_chroma_scale = 0.68; light_chroma_scale = 0.72;
+    hue_threshold = 0.02; tint_gain = 0; tint_limit = 0;
+  }
+  export design stone : ramp_profile {
+    shadow_hue_target = 250; shadow_hue_pull = 0.2;
+    light_hue_target = 215; light_hue_pull = 0.18;
+    shadow_drop = 0.31; light_lift = 0.34;
+    shadow_chroma_scale = 0.66; light_chroma_scale = 0.72;
+    hue_threshold = 0.000001; tint_gain = 2; tint_limit = 0.03;
+  }
+  export design organic : ramp_profile {
+    shadow_hue_target = 210; shadow_hue_pull = 0.22;
+    light_hue_target = 98; light_hue_pull = 0.24;
+    shadow_drop = 0.23; light_lift = 0.33;
+    shadow_chroma_scale = 0.72; light_chroma_scale = 0.76;
+    hue_threshold = 0.02; tint_gain = 0; tint_limit = 0;
+  }
+  export design cloth : ramp_profile {
+    shadow_hue_target = 275; shadow_hue_pull = 0.22;
+    light_hue_target = 82; light_hue_pull = 0.18;
+    shadow_drop = 0.3; light_lift = 0.35;
+    shadow_chroma_scale = 0.7; light_chroma_scale = 0.7;
+    hue_threshold = 0.02; tint_gain = 0; tint_limit = 0;
+  }
+  export design emissive : ramp_profile {
+    shadow_hue_target = 285; shadow_hue_pull = 0.14;
+    light_hue_target = 88; light_hue_pull = 0.24;
+    shadow_drop = 0.31; light_lift = 0.4;
+    shadow_chroma_scale = 0.74; light_chroma_scale = 0.62;
+    hue_threshold = 0.02; tint_gain = 0; tint_limit = 0;
+  }
+  export design vivid : ramp_profile {
+    shadow_hue_target = 275; shadow_hue_pull = 0.24;
+    light_hue_target = 75; light_hue_pull = 0.28;
+    shadow_drop = 0.32; light_lift = 0.38;
+    shadow_chroma_scale = 0.78; light_chroma_scale = 0.74;
+    hue_threshold = 0.02; tint_gain = 0; tint_limit = 0;
+  }
+}

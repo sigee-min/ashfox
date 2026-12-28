@@ -1,5 +1,6 @@
 ashfox 1
 model greatblade {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/prop/weapon" as arms;
   import "std/core/hook/combat" as combat;
   import "std/core/material/finish" as finish;
@@ -12,10 +13,10 @@ model greatblade {
       background = iron;
       background_alpha = 255;
       palette {
-        iron = ramp(#34465c, warm);
-        blade = ramp(#d3edfa, cool);
-        gold = ramp(#f6b84e, warm);
-        wood = ramp(#93452a, warm);
+        iron = ramp(#34465c, ramps.warm);
+        blade = ramp(#d3edfa, ramps.cool);
+        gold = ramp(#f6b84e, ramps.warm);
+        wood = ramp(#93452a, ramps.warm);
       }
       chart greatblade_pommel : finish.shaded_leather { fill = gold; }
       chart greatblade_wrap : finish.shaded_leather { fill = wood; }

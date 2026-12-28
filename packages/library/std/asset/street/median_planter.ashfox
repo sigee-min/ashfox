@@ -1,5 +1,6 @@
 ashfox 1
 model median_planter {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/rigid" as rigid;
 
   traits { tags = [median_planter, street]; contact = metal; }
@@ -35,11 +36,11 @@ model median_planter {
     texture atlas {
       density = 2; background = seam; background_alpha = 255;
       palette {
-        seam = ramp(#193949, cool);
-        silver = ramp(#a5b8bd, cool);
-        lime = ramp(#bad467, cool);
-        peat = ramp(#2f211f, cool);
-        apricot = ramp(#ffcc7b, cool);
+        seam = ramp(#193949, ramps.cool);
+        silver = ramp(#a5b8bd, ramps.cool);
+        lime = ramp(#bad467, ramps.cool);
+        peat = ramp(#2f211f, ramps.cool);
+        apricot = ramp(#ffcc7b, ramps.cool);
         slate = (#163448, #226380, #458eaa);
         zinc = (#576b79, #8098a4, #bbcccc);
         mulch = (#352621, #5e4332, #886343);

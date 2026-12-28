@@ -16,6 +16,7 @@ const compileModel = (y: number, waiver = '') => {
   const source = `ashfox 1
 model threshold_block {
   import "std/model/grain" as grains;
+  import "std/core/palette/ramps" as paints;
   ${waiver}
   ${minimalRootRig()}
   resource Skin : surface_contract { chart body { layout = box; coverage = opaque; } material = opaque; }
@@ -23,7 +24,7 @@ model threshold_block {
     material = opaque;
     texture atlas {
       atlas = (64px, 64px); density = 1; background = base; background_alpha = 255;
-      palette { base = (#51565e, #7c828a, #aeb5bf); trim = (#3f444c, #5f6670, #c2c8d1); }
+      palette { base = ramp(#7c828a, paints.cool); trim = (#3f444c, #5f6670, #c2c8d1); }
       chart body { layout = box; fill = base; grain = grains.clustered; pattern border { paint = trim; width = 1px; edges = top; } }
       grain grains.clustered { seed = 101; }
     }
@@ -102,7 +103,8 @@ for (const metal of [1, 0.5]) {
     {
       path: `assets/structures/${name}_ink.ashfox`,
       source: `ashfox 1 module ${name}_ink {
-      export design ink : surface_texture { size = 16px; seed = 7; ramp = [#602942, #d9855a];
+      import "std/core/palette/ramps" as tones;
+      export design ink : surface_texture { size = 16px; seed = 7; profile = tones.warm; ramp = [#d9855a];
         layers = [{ kernel = fbm; scale = 4; }]; roughness = { base = 0.9; }; metallic = 1; }
       export design face : surface { texture = ink; tiles = [sample]; flags = { architecture = true; };
         roughness = ${name === 'iron' ? 0.8 : 0.2}; metallic = ${name === 'iron' ? metal : 0}; }
@@ -119,6 +121,48 @@ for (const metal of [1, 0.5]) {
     assert.equal(texture.pbr!.pomDepthM, 0);
     const iron = product.entry.entryName === 'iron';
     assert.deepEqual([roughness, metallic], iron ? [204, Math.round(metal * 255)] : [51, 0]);
+  }
+}
+
+const hues = loadStdLibsCached().get('std/core/palette/ramps')!;
+const spriteConfig = makeDirectoryConfig({
+  name: 'tones',
+  root: 'assets/sprites',
+  entries: names.map((name) => ({ name, path: name + '.ashfox' })),
+  modules: names.map((name) => ({
+    subpath: './' + name + '_colors',
+    path: name + '_colors.ashfox',
+  })),
+});
+for (const drop of [0.32, 0.6]) {
+  const result = compileDirectoryWorkspace(
+    spriteConfig,
+    names.flatMap((name) => [
+      {
+        path: `assets/sprites/${name}_colors.ashfox`,
+        source: hues
+          .replace('module ramps', 'module ' + name + '_colors')
+          .replace('shadow_drop = 0.32;', 'shadow_drop = ' + (name === 'iron' ? drop : 0.32) + ';'),
+      },
+      {
+        path: `assets/sprites/${name}.ashfox`,
+        source: `ashfox 1 sprite ${name} {
+      import "./${name}_colors.ashfox" as ${name}_palette; profile = icon; canvas = (16px,16px);
+      export resource ink : material { profile = ${name}_palette.warm; ramp = [#88aabb]; }
+      fill tile { material = ink; tone = 0; } }`,
+      },
+    ]),
+    loadStdLibsCached(),
+  );
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+  assert.equal(result.products.length, names.length);
+  for (const product of result.products) {
+    assert.ok(product.kind === 'sprite');
+    const shadow = decodePngBytesRgba(product.sprite.png)!.rgba.slice(0, 3);
+    assert.deepEqual(
+      [...shadow],
+      product.entry.entryName === 'iron' && drop === 0.6 ? [28, 45, 58] : [81, 99, 113],
+    );
   }
 }
 

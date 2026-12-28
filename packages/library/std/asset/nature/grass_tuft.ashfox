@@ -1,6 +1,7 @@
 ashfox 1
 // A loose tuft of grass for one cell of meadow.
 model grass_tuft {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/rigid" as rigid;
   import "std/model/grain" as grains;
   traits { tags = [flora, grass]; }
@@ -9,7 +10,7 @@ model grass_tuft {
     material opaque { edge_wear = 0; }
     texture blades {
       density = 2; background = leaf; background_alpha = 255;
-      palette { leaf = ramp(#536e50, warm); shoot = ramp(#779268, warm); }
+      palette { leaf = ramp(#536e50, ramps.warm); shoot = ramp(#779268, ramps.warm); }
       chart blade_2x3x1 : blade {}
       chart blade_1x3x2 : blade {}
       chart blade_1x5x1 : blade {}

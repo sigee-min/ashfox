@@ -1,5 +1,6 @@
 ashfox 1
 model twin_blades {
+  import "std/core/palette/ramps" as ramps;
   import "std/core/material/finish" as finish;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
@@ -17,9 +18,9 @@ model twin_blades {
       background = grip;
       background_alpha = 255;
       palette {
-        grip = ramp(#3c2020, warm);
-        edge = ramp(#d7f9fc, cool);
-        guard = ramp(#eab257, warm);
+        grip = ramp(#3c2020, ramps.warm);
+        edge = ramp(#d7f9fc, ramps.cool);
+        guard = ramp(#eab257, ramps.warm);
       }
       chart wrap : finish.shaded_leather { fill = grip; }
       chart bar : finish.shaded_leather { fill = guard; }
@@ -53,7 +54,7 @@ model twin_blades {
     texture atlas {
       density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#d38f61, warm); accent = #903632; blush = ramp(#d57455, warm);
+        skin = ramp(#d38f61, ramps.warm); accent = #903632; blush = ramp(#d57455, ramps.warm);
         x = #211e39; y = #d38f61;
         b = #211e39; t = #d38f61; h = #d38f61; d = #914636;
         a = #ffffff; u = #fff5de; e = #3282af;
@@ -84,7 +85,7 @@ model twin_blades {
     texture atlas {
       density = 2; atlas = (128px, 128px); background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#d38f61, warm); hair = ramp(#283547, warm); shade = ramp(#211e39, warm);
+        skin = ramp(#d38f61, ramps.warm); hair = ramp(#283547, ramps.warm); shade = ramp(#211e39, ramps.warm);
       }
       chart neck : portrait.relief { fill = skin; }
       chart head : finish.skin_finish { fill = skin; }

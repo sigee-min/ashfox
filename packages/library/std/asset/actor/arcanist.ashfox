@@ -1,5 +1,6 @@
 ashfox 1
 model arcanist {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -12,7 +13,7 @@ model arcanist {
     material opaque { edge_wear = 0; }
     texture gear {
       density = 2; atlas = (128px, 128px); background = iron; background_alpha = 255;
-      palette { wood = ramp(#935b38, warm); guard = ramp(#eeb755, warm); gem = ramp(#36cfd1, warm); iron = ramp(#243548, warm); }
+      palette { wood = ramp(#935b38, ramps.warm); guard = ramp(#eeb755, ramps.warm); gem = ramp(#36cfd1, ramps.warm); iron = ramp(#243548, ramps.warm); }
       chart wood_1x1x20 : finish.shaded_leather { fill = wood; }
       chart guard_2x2x2 : finish.shaded_leather { fill = guard; }
       chart gem_3x3x3 : finish.shaded_leather { fill = gem; }
@@ -38,7 +39,7 @@ model arcanist {
     texture atlas {
       density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#865146, warm); blush = ramp(#9e584b, warm);
+        skin = ramp(#865146, ramps.warm); blush = ramp(#9e584b, ramps.warm);
         x = #312036; y = #865146;
         b = #312036; t = #865146; h = #865146; d = #683337;
         a = #ffffff; u = #fff5de; e = #7951be;
@@ -58,7 +59,7 @@ model arcanist {
     texture atlas {
       density = 2; atlas = (128px, 128px); background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#865146, warm); hair = ramp(#eadbdc, warm); shade = ramp(#624e6c, warm);
+        skin = ramp(#865146, ramps.warm); hair = ramp(#eadbdc, ramps.warm); shade = ramp(#624e6c, ramps.warm);
       }
       chart neck : portrait.relief { fill = skin; }
       chart head : finish.skin_finish { fill = skin; }

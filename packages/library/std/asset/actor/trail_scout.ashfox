@@ -1,5 +1,6 @@
 ashfox 1
 model trail_scout {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -12,11 +13,11 @@ model trail_scout {
     texture uniform {
       density = 2; background = boot; background_alpha = 255;
       palette {
-        coat = ramp(#426d43, cool);
-        cloth = ramp(#364639, cool);
-        hide = ramp(#8a4c29, warm);
-        trim = ramp(#d7732f, warm);
-        boot = ramp(#292331, cool);
+        coat = ramp(#426d43, ramps.cool);
+        cloth = ramp(#364639, ramps.cool);
+        hide = ramp(#8a4c29, ramps.warm);
+        trim = ramp(#d7732f, ramps.warm);
+        boot = ramp(#292331, ramps.cool);
       }
       chart pelvis : finish.shaded_cloth { fill = cloth; }
       chart belt : finish.shaded_leather { fill = hide; }
@@ -39,12 +40,12 @@ model trail_scout {
     texture details {
       density = 2; background = boot; background_alpha = 255;
       palette {
-        coat = ramp(#426d43, cool);
-        cloth = ramp(#364639, cool);
-        hide = ramp(#8a4c29, warm);
-        trim = ramp(#d7732f, warm);
-        boot = ramp(#292331, cool);
-        ivory = ramp(#f5dba1, warm);
+        coat = ramp(#426d43, ramps.cool);
+        cloth = ramp(#364639, ramps.cool);
+        hide = ramp(#8a4c29, ramps.warm);
+        trim = ramp(#d7732f, ramps.warm);
+        boot = ramp(#292331, ramps.cool);
+        ivory = ramp(#f5dba1, ramps.warm);
       }
       chart hood : finish.shaded_cloth { fill = coat; }
       chart fold : finish.shaded_cloth { fill = cloth; }
@@ -105,7 +106,7 @@ model trail_scout {
     texture atlas {
       density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#d59b6e, warm); accent = #914130; blush = ramp(#dd8660, warm);
+        skin = ramp(#d59b6e, ramps.warm); accent = #914130; blush = ramp(#dd8660, ramps.warm);
         x = #4d2827; y = #d59b6e;
         b = #4d2827; t = #d59b6e; h = #d59b6e; d = #c07451;
         a = #ffffff; u = #fff5de; e = #238366;
@@ -131,7 +132,7 @@ model trail_scout {
     texture atlas {
       density = 2; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#d59b6e, warm); hair = ramp(#4b3130, warm); shade = ramp(#4d2827, warm);
+        skin = ramp(#d59b6e, ramps.warm); hair = ramp(#4b3130, ramps.warm); shade = ramp(#4d2827, ramps.warm);
       }
       chart neck : portrait.relief { fill = skin; }
       chart head : finish.skin_finish { fill = skin; }

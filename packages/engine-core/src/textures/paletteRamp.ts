@@ -1,14 +1,4 @@
-import { type RampPreset, rampFromProfile, PRESET_PROFILES, mixOklabHex } from './oklch';
-
-/**
- * Generate a hue-shifted 3-stop [shadow, base, light] ramp in OKLCH space. The authored
- * base is the ramp anchor and is returned unchanged; shadow and light are derived from
- * its own lightness, never from a clamped or contrast-lifted copy.
- */
-export const generateHueShiftedRamp = (
-  baseHex: string,
-  preset: RampPreset,
-): readonly [string, string, string] => rampFromProfile(baseHex, PRESET_PROFILES[preset]);
+import { mixOklabHex } from './oklch';
 
 /** The one 5-tone expansion: OKLab midpoints between [shadow, base, light]. */
 export const expandRampFive = (

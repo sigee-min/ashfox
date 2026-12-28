@@ -1,5 +1,6 @@
 ashfox 1
 model signal_charge {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/weapon/throwable" as thrown;
   import "std/model/prop/weapon" as arms;
   import "std/core/hook/combat" as combat;
@@ -13,10 +14,10 @@ model signal_charge {
       background = steel;
       background_alpha = 255;
       palette {
-        steel = ramp(#404757, cool);
-        pin = ramp(#fbc449, warm);
-        body = ramp(#21746f, cool);
-        hot = ramp(#ff552e, warm);
+        steel = ramp(#404757, ramps.cool);
+        pin = ramp(#fbc449, ramps.warm);
+        body = ramp(#21746f, ramps.cool);
+        hot = ramp(#ff552e, ramps.warm);
       }
       chart foot : finish.shaded_leather { fill = steel; metallic = 0.56; roughness = 0.37; }
       chart housing : finish.shaded_leather { fill = body; pattern border { paint = steel; width = 1px; edges = top; } }

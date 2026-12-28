@@ -1,5 +1,6 @@
 ashfox 1
 model ember_cap {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/grain" as grain;
   import "std/model/rig/mushroom" as rig;
   import "std/model/motion/monster_cute" as moves;
@@ -12,7 +13,7 @@ model ember_cap {
     material opaque { edge_wear = 0; }
     texture coat {
       density = 2; background = dark; background_alpha = 255;
-      palette { dark = ramp(#36242a, warm); cream = ramp(#ffe5ac, warm); red = ramp(#bc392c, warm); gold = ramp(#ef9043, warm); }
+      palette { dark = ramp(#36242a, ramps.warm); cream = ramp(#ffe5ac, ramps.warm); red = ramp(#bc392c, ramps.warm); gold = ramp(#ef9043, ramps.warm); }
       chart cream_6x6x6 : cream {}
       chart dark_1x2x1 : dark {}
       chart gold_12x1x12 : gold {}

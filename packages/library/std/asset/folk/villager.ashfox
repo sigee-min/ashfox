@@ -1,6 +1,7 @@
 ashfox 1
 // A market hand in a knotted scarf, canvas apron and work boots.
 model villager {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/anatomy/human_body" as human;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
@@ -12,15 +13,15 @@ model villager {
     texture atlas {
       density = 2; background = indigo; background_alpha = 255;
       palette {
-        indigo = ramp(#254765, cool);
-        sea = ramp(#358486, cool);
-        linen = ramp(#f6d59e, warm);
-        rust = ramp(#c54e29, warm);
-        hide = ramp(#79422b, warm);
-        sole = ramp(#382939, cool);
-        brass = ramp(#f8ad43, warm);
-        skin = ramp(#e4a17b, warm);
-        hair = ramp(#4a2930, warm);
+        indigo = ramp(#254765, ramps.cool);
+        sea = ramp(#358486, ramps.cool);
+        linen = ramp(#f6d59e, ramps.warm);
+        rust = ramp(#c54e29, ramps.warm);
+        hide = ramp(#79422b, ramps.warm);
+        sole = ramp(#382939, ramps.cool);
+        brass = ramp(#f8ad43, ramps.warm);
+        skin = ramp(#e4a17b, ramps.warm);
+        hair = ramp(#4a2930, ramps.warm);
       }
       chart sea_8x9x4 : finish.shaded_cloth { fill = sea; }
       chart rust_8x2x6 : finish.shaded_cloth { fill = rust; }
@@ -151,7 +152,7 @@ model villager {
     texture atlas {
       density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#e4a17b, warm); blush = ramp(#e48264, warm);
+        skin = ramp(#e4a17b, ramps.warm); blush = ramp(#e48264, ramps.warm);
         x = #381625; y = #381625;
         b = #381625; t = #381625; h = #e4a17b; d = #bc6950;
         a = #ffffff; u = #fff5de; e = #138582;

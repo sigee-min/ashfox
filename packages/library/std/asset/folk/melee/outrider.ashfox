@@ -1,5 +1,6 @@
 ashfox 1
 model outrider {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -12,11 +13,11 @@ model outrider {
     texture uniform {
       density = 2; background = boot; background_alpha = 255;
       palette {
-        coat = ramp(#256677, cool);
-        cloth = ramp(#414653, cool);
-        hide = ramp(#853f25, warm);
-        trim = ramp(#ff962f, warm);
-        boot = ramp(#282334, cool);
+        coat = ramp(#256677, ramps.cool);
+        cloth = ramp(#414653, ramps.cool);
+        hide = ramp(#853f25, ramps.warm);
+        trim = ramp(#ff962f, ramps.warm);
+        boot = ramp(#282334, ramps.cool);
       }
       chart pelvis : finish.shaded_cloth { fill = cloth; }
       chart belt : finish.shaded_leather { fill = hide; }
@@ -39,12 +40,12 @@ model outrider {
     texture details {
       density = 2; background = boot; background_alpha = 255;
       palette {
-        coat = ramp(#256677, cool);
-        hide = ramp(#853f25, warm);
-        trim = ramp(#ff962f, warm);
-        skin = ramp(#93b85b, warm);
-        boot = ramp(#282334, cool);
-        ivory = ramp(#f6e2b6, warm);
+        coat = ramp(#256677, ramps.cool);
+        hide = ramp(#853f25, ramps.warm);
+        trim = ramp(#ff962f, ramps.warm);
+        skin = ramp(#93b85b, ramps.warm);
+        boot = ramp(#282334, ramps.cool);
+        ivory = ramp(#f6e2b6, ramps.warm);
       }
       stamp lens {
         size = (6px, 4px);
@@ -112,7 +113,7 @@ model outrider {
     texture atlas {
       density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#93b85b, warm); accent = #eade96; blush = ramp(#9ba34d, warm);
+        skin = ramp(#93b85b, ramps.warm); accent = #eade96; blush = ramp(#9ba34d, ramps.warm);
         x = #42292c; y = #42292c;
         b = #42292c; t = #42292c; h = #42292c; d = #7e913e;
         a = #ffffff; u = #fff5de; e = #c87c11;
@@ -141,7 +142,7 @@ model outrider {
     texture atlas {
       density = 2; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#93b85b, warm); hair = ramp(#382b2c, warm); shade = ramp(#42292c, warm);
+        skin = ramp(#93b85b, ramps.warm); hair = ramp(#382b2c, ramps.warm); shade = ramp(#42292c, ramps.warm);
       }
       chart neck : portrait.relief { fill = skin; }
       chart head : finish.skin_finish { fill = skin; }

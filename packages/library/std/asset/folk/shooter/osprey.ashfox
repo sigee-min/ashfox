@@ -1,5 +1,6 @@
 ashfox 1
 model osprey {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/weapon/firearms/receiver" as gun;
   import "std/model/weapon/firearms/metal" as metal;
   import "std/core/material/finish" as finish;
@@ -14,11 +15,11 @@ model osprey {
       background = black;
       background_alpha = 255;
       palette {
-        black = ramp(#192331, cool);
-        casework = ramp(#568681, cool);
-        grip = ramp(#723c32, cool);
-        mark = ramp(#ffae32, cool);
-        steel = ramp(#36495a, cool);
+        black = ramp(#192331, ramps.cool);
+        casework = ramp(#568681, ramps.cool);
+        grip = ramp(#723c32, ramps.cool);
+        mark = ramp(#ffae32, ramps.cool);
+        steel = ramp(#36495a, ramps.cool);
       }
       chart bore : finish.shaded_leather { fill = black; }
       chart bead : finish.shaded_leather { fill = mark; }

@@ -1,5 +1,6 @@
 ashfox 1
 model bay_courser {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/quadruped" as rig;
   import "std/model/anatomy/quadruped_body" as coat;
   import "std/model/anatomy/equine_body" as anatomy;
@@ -10,10 +11,10 @@ model bay_courser {
     texture coat_hair {
       atlas = (124px, 124px); density = 2; background = black; background_alpha = 0;
       palette { k = #241923; w = #ffe7bd; a = #754526;
-        bay = ramp(#984426, warm);
-        copper = ramp(#bb6530, warm);
-        black = ramp(#291b23, cool);
-        white = ramp(#fbe5bc, warm);
+        bay = ramp(#984426, ramps.warm);
+        copper = ramp(#bb6530, ramps.warm);
+        black = ramp(#291b23, ramps.cool);
+        white = ramp(#fbe5bc, ramps.warm);
       }
       chart pelvis { layout = box; fill = bay; pattern gradient { to = copper; axis = y; soft = 0.2; } }
       chart spine { layout = box; fill = bay; pattern gradient { to = copper; axis = y; soft = 0.2; } }
@@ -43,10 +44,10 @@ model bay_courser {
     texture saddlery {
       atlas = (124px, 124px); density = 2; background = hide; background_alpha = 255;
       palette {
-        hide = ramp(#482632, warm);
-        seat = ramp(#92472a, warm);
-        trim = ramp(#edb24e, warm);
-        wool = ramp(#206275, cool);
+        hide = ramp(#482632, ramps.warm);
+        seat = ramp(#92472a, ramps.warm);
+        trim = ramp(#edb24e, ramps.warm);
+        wool = ramp(#206275, ramps.cool);
       }
       chart pad { layout = box; fill = wool; pattern gradient { to = hide; axis = y; soft = 0.25; } }
       chart skirt { layout = box; fill = wool; pattern gradient { to = hide; axis = y; soft = 0.25; } }

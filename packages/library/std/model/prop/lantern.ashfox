@@ -1,5 +1,6 @@
 ashfox 1
 module lantern {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/core/material/metal" { brass, worn_steel };
@@ -8,7 +9,7 @@ module lantern {
     material = opaque;
     texture cage {
       density = 2; background = base; background_alpha = 255;
-      palette { base = ramp(#222633, cool); }
+      palette { base = ramp(#222633, ramps.cool); }
       chart rim_x : brass {}
       chart rim_z : brass {}
       chart bar_x : brass {}
@@ -60,7 +61,7 @@ module lantern {
     material = opaque;
     texture metal {
       density = 1; background = base; background_alpha = 255;
-      palette { base = ramp(#31333a, cool); }
+      palette { base = ramp(#31333a, ramps.cool); }
       chart foot : worn_steel {}
       chart back : worn_steel {}
       chart arm : worn_steel {}

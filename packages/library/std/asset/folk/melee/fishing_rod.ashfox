@@ -1,5 +1,6 @@
 ashfox 1
 model fishing_rod {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/prop/weapon" as arms;
   import "std/core/material/finish" as finish;
 
@@ -11,10 +12,10 @@ model fishing_rod {
       background = iron;
       background_alpha = 255;
       palette {
-        iron = ramp(#36504d, warm);
-        blade = ramp(#d3edfa, cool);
-        gold = ramp(#ed7638, warm);
-        wood = ramp(#ae7544, warm);
+        iron = ramp(#36504d, ramps.warm);
+        blade = ramp(#d3edfa, ramps.cool);
+        gold = ramp(#ed7638, ramps.warm);
+        wood = ramp(#ae7544, ramps.warm);
       }
       chart cork : finish.shaded_leather { fill = wood; }
       chart rod : finish.shaded_leather { fill = iron; }

@@ -1,5 +1,6 @@
 ashfox 1
 model drifter {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -12,12 +13,12 @@ model drifter {
     texture atlas {
       density = 2; background = ink; background_alpha = 255;
       palette {
-        coat = ramp(#4c8388, cool);
-        trim = ramp(#cd8450, warm);
-        cloth = ramp(#334559, cool);
-        skin = ramp(#98ac90, cool);
-        scar = ramp(#743745, warm);
-        ink = ramp(#211e2b, cool);
+        coat = ramp(#4c8388, ramps.cool);
+        trim = ramp(#cd8450, ramps.warm);
+        cloth = ramp(#334559, ramps.cool);
+        skin = ramp(#98ac90, ramps.cool);
+        scar = ramp(#743745, ramps.warm);
+        ink = ramp(#211e2b, ramps.cool);
       }
       chart hips : finish.shaded_cloth { fill = cloth; }
       chart coat_tail : finish.shaded_cloth { fill = coat; }
@@ -175,7 +176,7 @@ model drifter {
     texture atlas {
       density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#98ac90, warm); trace = #743745; blush = ramp(#a09782, warm);
+        skin = ramp(#98ac90, ramps.warm); trace = #743745; blush = ramp(#a09782, ramps.warm);
         x = #2f1c2b; y = #2f1c2b;
         b = #2f1c2b; t = #2f1c2b; h = #2f1c2b; d = #838573;
         a = #241a29; u = #241a29; e = #241a29;
@@ -204,7 +205,7 @@ model drifter {
     texture atlas {
       render_mode = emissive; density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#211323, warm); k = #211323; s = #69785f; d = #59674f; p = #281527; i = #ff5a18; c = #ffff52;
+        skin = ramp(#211323, ramps.warm); k = #211323; s = #69785f; d = #59674f; p = #281527; i = #ff5a18; c = #ffff52;
       }
       chart light { layout = box; fill = skin; }
     }

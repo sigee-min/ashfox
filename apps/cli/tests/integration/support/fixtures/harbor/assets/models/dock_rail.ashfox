@@ -1,5 +1,6 @@
 ashfox 1
 model dock_rail {
+  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/rigid" as rigid;
   import "std/model/prop/rail" as fence;
   import "hull/enamel" as ink;
@@ -10,8 +11,8 @@ model dock_rail {
     texture shell {
       density = 2; background = carbon; background_alpha = 255;
       palette {
-        carbon = ramp(#223447, metal); pearl = ramp(#e6ebe4, warm);
-        plasma = ramp(#4cd7d0, metal);
+        carbon = ramp(#223447, ramps.metal); pearl = ramp(#e6ebe4, ramps.warm);
+        plasma = ramp(#4cd7d0, ramps.metal);
       }
       chart upright : ink.rail {}
       chart cap : ink.casing {}

@@ -1,6 +1,7 @@
 import { HOOK_PASS_KINDS } from '@ashfox/internal-contracts/program';
 import { SourceFailureError } from '../source/failure';
 import { spriteSchemas } from './schema';
+import type { TypedDesign } from '../program/syntax/schemas';
 import type { SourceImport } from '../program/syntax/blockAst';
 import { SHAPE_KEYS_BY_KIND, normalizeShapeBlock } from '../../textures/shape/source';
 import { deepFreeze } from '../../immutable';
@@ -42,6 +43,7 @@ export interface SpriteSourceUnit {
   readonly materials: readonly Record<string, unknown>[];
   readonly finishes: readonly Record<string, unknown>[];
   readonly designs?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  readonly typedDesigns: ReadonlyMap<string, TypedDesign>;
   readonly rawDesigns?: Readonly<Record<string, Readonly<Record<string, AshfoxExpr>>>>;
   readonly designChecks?: Readonly<Record<string, readonly DesignCheck[]>>;
   readonly item: Readonly<Record<string, unknown>> | null;
@@ -375,11 +377,13 @@ const collectSpriteDesigns = (
   statements: readonly AshfoxStatement[],
   file: string,
   members: ParsedMembers,
-): Record<string, readonly DesignCheck[]> => {
-  const { designs: extracted, checks } = extractExportedDesignData(
-    statements,
-    (design, check, span) =>
-      failSyntax(file, span, `passing design check "${design}.${check}"`, 'failed'),
+) => {
+  const {
+    designs: extracted,
+    checks,
+    typedDesigns,
+  } = extractExportedDesignData(statements, (design, check, span) =>
+    failSyntax(file, span, `passing design check "${design}.${check}"`, 'failed'),
   );
   for (const [designName, fields] of extracted) {
     const record: Record<string, unknown> = {};
@@ -390,7 +394,7 @@ const collectSpriteDesigns = (
     members.designs[designName] = record;
     members.rawDesigns[designName] = Object.fromEntries(fields.entries());
   }
-  return checks;
+  return { checks, typedDesigns };
 };
 
 /** Native `ashfox 1` syntax for sprites and reusable sprite modules. */
@@ -426,7 +430,11 @@ export const lowerSpriteSource = (
   SourceFailureError.readStatements(top.block.statements, (stmt) =>
     handleTopStatement(members, stmt),
   );
-  const designChecks = collectSpriteDesigns(top.block.statements, file, members);
+  const { checks: designChecks, typedDesigns } = collectSpriteDesigns(
+    top.block.statements,
+    file,
+    members,
+  );
   const hookAliases = [
     ...collectUsedHookAliases(parseHooksSource(source, file, { allowHostStatements: true }).unit),
   ];
@@ -440,6 +448,7 @@ export const lowerSpriteSource = (
     parts: members.parts,
     masks: members.masks,
     materials: members.materials,
+    typedDesigns,
     finishes: members.finishes,
     ...(Object.keys(members.designs).length > 0 ? { designs: members.designs } : {}),
     ...(Object.keys(members.rawDesigns).length > 0 ? { rawDesigns: members.rawDesigns } : {}),

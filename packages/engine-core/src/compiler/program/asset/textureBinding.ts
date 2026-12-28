@@ -1,3 +1,4 @@
+import type { TypedDesign } from '../../../project/program/syntax/schemas';
 import { choices, type DiagnosticDetails } from '@ashfox/internal-contracts';
 import type {
   ProgramChartStatement,
@@ -10,8 +11,8 @@ import { PBR_PROPERTY } from '../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../project/source/contract';
 import { docsHint } from '../../../project/source/suggest';
 import { MAX_TEXTURE_WORK, TEXTURE_MAX_RESOLUTION } from '../../../textures/limits';
-import { RAMP_PRESETS, relativeLuminance, type RampPreset } from '../../../textures/oklch';
-import { expandRampFive, generateHueShiftedRamp } from '../../../textures/paletteRamp';
+import { rampFromProfile, relativeLuminance } from '../../../textures/oklch';
+import { expandRampFive } from '../../../textures/paletteRamp';
 import type { AssetIssue, AssetTexelValue, TypedSurface } from './ir';
 import {
   MAX_SAFE,
@@ -358,6 +359,8 @@ const rampRole = (
   tones: expandRampFive([shadow, base, light]),
 });
 
+export type ResolvedDesignExpr = ProgramExpr & { readonly design?: TypedDesign };
+
 const readPaletteRole = (
   entry: ProgramProperty,
   context: TextureExpressionContext,
@@ -369,25 +372,25 @@ const readPaletteRole = (
       return report.fail(
         expr.span,
         'asset.texture.invalid-color',
-        'ramp() requires (baseColor, preset).',
+        'ramp() requires (baseColor, profile).',
       );
     const baseVal = context.evaluate(expr.args[0]!, 'color');
-    const presetExpr = expr.args[1]!;
+    const profileExpr: ResolvedDesignExpr = expr.args[1]!;
     if (baseVal?.kind !== 'color' || !COLOR_LITERAL.test(baseVal.value))
       return report.fail(
         expr.args[0]!.span,
         'asset.texture.invalid-color',
         'ramp() base must be #RRGGBB.',
       );
-    if (presetExpr.kind !== 'name' || !RAMP_PRESETS.includes(presetExpr.value as RampPreset))
+    if (profileExpr.kind !== 'name' || profileExpr.design?.schema !== 'ramp_profile')
       return report.fail(
-        presetExpr.span,
+        profileExpr.span,
         'asset.texture.invalid-ramp',
-        `ramp() preset must be one of ${RAMP_PRESETS.join(', ')}.`,
+        'ramp() requires a local or imported ramp_profile.',
       );
-    const [shadow, base, light] = generateHueShiftedRamp(
+    const [shadow, base, light] = rampFromProfile(
       baseVal.value.toLowerCase(),
-      presetExpr.value as RampPreset,
+      profileExpr.design.value,
     );
     return rampRole(shadow, base, light);
   }
