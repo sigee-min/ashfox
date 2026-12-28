@@ -5,8 +5,8 @@
  * drawn, so no frame links it a second time, and a wait ends once nothing is left to link, whatever
  * was disposed or lost meanwhile.
  *
- * The wait does not use `compileAsync`, which throws from its own timer when a material it waits
- * for is disposed, as happens to a load that is cancelled or overtaken.
+ * Poll the submitted programs directly. Three’s material timer can outlive the context and read
+ * a current program that no longer exists.
  */
 import * as THREE from 'three';
 import { withRenderState } from './adapter';
@@ -66,22 +66,97 @@ function verifyRegionalLink(renderer: THREE.WebGLRenderer, entry: RegionalProgra
   return true;
 }
 
-// Without parallel shader completion queries, let the command stream reach a fence
-// before asking for final link status. Never wait on a GPU command on this thread.
-async function waitForRegionalCommands(gl: WebGL2RenderingContext, current: () => boolean) {
-  const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-  if (!fence) throw new RegionalLinkError('Could not queue shader completion fence');
-  try {
-    gl.flush();
-    while (current()) {
-      await new Promise((resolve) => setTimeout(resolve));
-      const status = gl.clientWaitSync(fence, 0, 0);
-      if (status === gl.WAIT_FAILED) throw new RegionalLinkError('Shader completion fence failed');
-      if (status !== gl.TIMEOUT_EXPIRED) return;
-    }
-  } finally {
-    gl.deleteSync(fence);
+// One loss listener for all pending links on a renderer. A restored context
+// starts with an empty set, and an idle renderer keeps no listener.
+class RegionalLinkEpoch extends Set<() => void> {
+  readonly end = () => {
+    for (const settle of this) settle();
+  };
+}
+
+const regionalEpochs = new WeakMap<THREE.WebGLRenderer, RegionalLinkEpoch>();
+
+function watchRegionalLinks(renderer: THREE.WebGLRenderer, finish: () => void) {
+  const epoch = regionalEpochs.get(renderer) ?? new RegionalLinkEpoch();
+  if (!epoch.size) {
+    regionalEpochs.set(renderer, epoch);
+    renderer.domElement?.addEventListener('webglcontextlost', epoch.end);
   }
+  epoch.add(finish);
+  return () => {
+    epoch.delete(finish);
+    if (!epoch.size) {
+      renderer.domElement?.removeEventListener('webglcontextlost', epoch.end);
+      regionalEpochs.delete(renderer);
+    }
+  };
+}
+
+function waitForRegionalLinks(
+  renderer: THREE.WebGLRenderer,
+  pending: Set<RegionalProgram>,
+  current: () => boolean = () => true,
+  firstDraw?: Map<RegionalProgram, () => void>,
+): Promise<void> | undefined {
+  if (!pending.size) return;
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  if (gl.isContextLost()) return;
+  const poll = renderer.extensions.has('KHR_parallel_shader_compile');
+  const check = () => {
+    for (const entry of pending) {
+      if (!verifyRegionalLink(renderer, entry, poll)) continue;
+      pending.delete(entry);
+      const draw = firstDraw?.get(entry);
+      firstDraw?.delete(entry);
+      if (draw && entry.usedTimes !== 0 && current()) draw();
+    }
+    return pending.size === 0;
+  };
+  try {
+    if (poll && check()) return;
+  } catch (error) {
+    return Promise.reject(error);
+  }
+  return pollRegionalLinks(renderer, poll, check);
+}
+
+function pollRegionalLinks(renderer: THREE.WebGLRenderer, poll: boolean, check: () => boolean) {
+  return new Promise<void>((resolve, reject) => {
+    const gl = renderer.getContext() as WebGL2RenderingContext;
+    // Without parallel completion queries wait for a fence before reflection.
+    const fence = poll ? null : gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!poll && !fence) throw new RegionalLinkError('Could not queue shader completion fence');
+    if (fence) gl.flush();
+    let timer: ReturnType<typeof setTimeout>;
+    const cleanup = () => {
+      clearTimeout(timer);
+      unwatch();
+      if (fence) gl.deleteSync(fence);
+    };
+    const finish = () => {
+      cleanup();
+      resolve();
+    };
+    const tick = () => {
+      if (gl.isContextLost()) return finish();
+      try {
+        if (regionalFenceReady(gl, fence) && check()) return finish();
+        timer = setTimeout(tick);
+      } catch (error) {
+        cleanup();
+        reject(error);
+      }
+    };
+    const unwatch = watchRegionalLinks(renderer, finish);
+    timer = setTimeout(tick);
+  });
+}
+
+function regionalFenceReady(gl: WebGL2RenderingContext, fence: WebGLSync | null) {
+  if (!fence) return true;
+  const status = gl.clientWaitSync(fence, 0, 0);
+  if (status === gl.WAIT_FAILED) throw new RegionalLinkError('Shader completion fence failed');
+  return status !== gl.TIMEOUT_EXPIRED;
 }
 
 function collectWorldPrograms(
@@ -107,7 +182,7 @@ export function verifyWorldPrograms(
   for (const entry of entries) verifyRegionalLink(renderer, entry);
 }
 
-// Three polls each material's current program. Overlapping warmups can settle out of order.
+// Metal Chrome reports GL 1281 later if a program is deleted during its link.
 const passLinks = new WeakMap<THREE.Material, Set<Promise<void>>>();
 
 export function disposeWorldPassMaterial(material: THREE.Material) {
@@ -116,29 +191,36 @@ export function disposeWorldPassMaterial(material: THREE.Material) {
   else material.dispose();
 }
 
-/** Private pass scenes can swap their quad material as soon as compileAsync returns. */
-export function compileWorldPass(
+/** Capture the compiled programs before a private pass swaps its quad material. */
+export async function compileWorldPass(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   camera: THREE.Camera,
 ) {
-  const ready = renderer.compileAsync(scene, camera);
+  await linkWorldMaterials(renderer, renderer.compile(scene, camera));
+}
+
+// A cancelled mount no longer needs its first draw, but deletion still has to wait for the driver.
+function linkWorldMaterials(
+  renderer: THREE.WebGLRenderer,
+  materials: Set<THREE.Material>,
+  current?: () => boolean,
+  firstDraw?: Map<RegionalProgram, () => void>,
+) {
   const entries = new Set<RegionalProgram>();
-  const linked = ready.then(() => {
-    for (const entry of entries) verifyRegionalLink(renderer, entry);
-  });
-  scene.traverse((object) => {
-    if (!(object instanceof THREE.Mesh)) return;
-    const materials = [object.material].flat();
-    collectWorldPrograms(renderer, entries, materials);
-    for (const material of materials) {
-      const pending = passLinks.get(material) ?? new Set<Promise<void>>();
-      passLinks.set(material, pending);
-      pending.add(linked);
-      const release = () => pending.delete(linked);
-      void linked.then(release, release);
-    }
-  });
+  collectWorldPrograms(renderer, entries, materials);
+  const linked = waitForRegionalLinks(renderer, entries, current, firstDraw);
+  if (!linked) return;
+  for (const material of materials) {
+    const pending = passLinks.get(material) ?? new Set<Promise<void>>();
+    passLinks.set(material, pending);
+    pending.add(linked);
+    const release = () => {
+      pending.delete(linked);
+      if (!pending.size) passLinks.delete(material);
+    };
+    void linked.then(release, release);
+  }
   return linked;
 }
 
@@ -202,7 +284,7 @@ class RegionalPrograms {
   private readonly depths = new Map<string, THREE.MeshDepthMaterial>();
   /** A shadow map is a render target, so its programs write linear colour without tone mapping. */
   private readonly target = new THREE.WebGLRenderTarget(1, 1);
-  private batch = new Set<RegionalProgram>();
+  private batch = new Set<THREE.Material>();
   private readonly firstDraw = new Map<RegionalProgram, () => void>();
   private hdr?: THREE.WebGLRenderTarget;
   private shadow?: THREE.WebGLRenderTarget;
@@ -266,6 +348,8 @@ class RegionalPrograms {
     private readonly signal: AbortSignal,
   ) {}
 
+  disposed = false;
+
   /** Starts the programs that draw `holder`, and the depth of its casters in the sun's shadow. */
   start(holder: THREE.Object3D, camera: THREE.Camera, linear = false): void {
     const { renderer } = this;
@@ -294,14 +378,14 @@ class RegionalPrograms {
 
   /** One material may have both front and back passes or more than one instancing variant. */
   track(materials: Iterable<THREE.Material> | undefined): void {
-    if (materials) collectWorldPrograms(this.renderer, this.batch, materials);
+    if (materials) for (const material of materials) this.batch.add(material);
   }
 
   /** Quality changes replace live materials synchronously, even between two draws. */
   finish(): void {
     const pending = this.batch;
     this.batch = new Set();
-    for (const entry of pending) verifyRegionalLink(this.renderer, entry);
+    verifyWorldPrograms(this.renderer, pending);
   }
 
   /** Seal just this mount, including shared programs whose earlier mount is still waiting. */
@@ -309,41 +393,18 @@ class RegionalPrograms {
     const pending = this.batch;
     if (!pending.size) return;
     this.batch = new Set();
-    const gl = this.renderer.getContext();
-    const poll = this.renderer.extensions.has('KHR_parallel_shader_compile');
-    const check = (): boolean => {
-      if (this.signal.aborted || !current()) return true;
-      if (gl.isContextLost()) throw new RegionalLinkError('Context lost during shader link');
-      for (const entry of pending) {
-        if (!verifyRegionalLink(this.renderer, entry, poll)) continue;
-        pending.delete(entry);
-        const draw = this.firstDraw.get(entry);
-        this.firstDraw.delete(entry);
-        if (draw && entry.usedTimes !== 0) draw();
-      }
-      return pending.size === 0;
-    };
-    if (!poll)
-      return waitForRegionalCommands(
-        gl as WebGL2RenderingContext,
-        () => !this.signal.aborted && current(),
-      ).then(() => {
-        check();
-      });
-    try {
-      if (check()) return;
-    } catch (error) {
-      return Promise.reject(error);
-    }
-    return (async () => {
-      do {
-        await new Promise((resolve) => setTimeout(resolve));
-      } while (!check());
-    })();
+    return linkWorldMaterials(
+      this.renderer,
+      pending,
+      () => !this.signal.aborted && current(),
+      this.firstDraw,
+    );
   }
 
   dispose(): void {
-    for (const depth of this.depths.values()) depth.dispose();
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const depth of this.depths.values()) disposeWorldPassMaterial(depth);
     this.firstDraw.clear();
     this.shadow?.dispose();
     this.hdr?.dispose();

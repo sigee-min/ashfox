@@ -138,6 +138,9 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
   private prewarmedRenderer: THREE.WebGLRenderer | null = null;
   private disposed = false;
   private readonly onPrewarmLost = (): void => {
+    this.precipLayer?.geometry.dispose();
+    this.splashLayer?.geometry.dispose();
+    this.occlusion.dispose();
     this.prewarmCtxLost = true;
     this.prewarmCtxGen += 1;
     this.clearPrewarm();
@@ -497,7 +500,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
     if (
       this.disposed ||
       this.syncPrewarmContext(renderer) ||
-      typeof renderer.compileAsync !== 'function'
+      typeof renderer.compile !== 'function'
     ) {
       return Promise.resolve();
     }

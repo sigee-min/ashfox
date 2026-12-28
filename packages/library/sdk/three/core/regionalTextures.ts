@@ -272,8 +272,11 @@ export const createRegionalTextures = (
     release(textures: readonly THREE.Texture[]): void {
       for (const texture of textures) if (held.delete(texture)) texture.dispose();
     },
-    dispose(): void {
+    releaseContext(): void {
       for (const texture of held) texture.dispose();
+    },
+    dispose(): void {
+      this.releaseContext();
       held.clear();
       uploads.dispose();
       slots.clear();

@@ -6,6 +6,7 @@
  * Owner: three/core. A tile is drawn hidden or shown; which one is the stream's decision.
  */
 import * as THREE from 'three';
+import { disposeWorldPassMaterial } from './regionalPrograms';
 
 import {
   checkRegionalGeometry,
@@ -21,6 +22,7 @@ import {
   bindEmission,
   indexEmission,
   powered,
+  releaseEmission,
   resolveEmission,
   updateEmission,
 } from './regionalEmission';
@@ -84,7 +86,7 @@ const meshesOf = (root: THREE.Object3D): THREE.Mesh[] => {
 /** A material with every texture it holds: nothing else draws with them. */
 export const disposeRegionalMaterial = (material: THREE.Material): void => {
   for (const texture of texturesOf(material)) texture.dispose();
-  material.dispose();
+  disposeWorldPassMaterial(material);
 };
 
 const lit = (deps: RegionalDrawDeps, holder: THREE.Object3D, meshes: THREE.Mesh[]): void => {
@@ -1292,6 +1294,20 @@ class RegionalDraw {
           );
       });
     }
+  }
+
+  releaseContext(): void {
+    this.slots.dispose();
+    const geometries = new Set<THREE.BufferGeometry>();
+    for (const mesh of meshesOf(this.deps.root)) {
+      geometries.add(mesh.geometry);
+      if (mesh instanceof THREE.InstancedMesh) {
+        releaseEmission(mesh.material as THREE.Material);
+        regionalPoses.get(mesh)?.dispose();
+        mesh.dispose();
+      }
+    }
+    for (const geometry of geometries) geometry.dispose();
   }
 
   /** Drops the instances of a model that is about to be released. */

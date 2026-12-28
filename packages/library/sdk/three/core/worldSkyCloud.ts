@@ -205,6 +205,7 @@ export function createSkyDome(
   const material = createSkyDomeMaterial({ ...uniforms, ...clouds.uniforms });
   const envMaterial = createSkyMaterial(uniforms);
   const sky = new THREE.Mesh(new THREE.SphereGeometry(radius, 32, 16), material);
+  sky.geometry.addEventListener('dispose', clouds.dispose);
   sky.name = 'ashfoxWorldSky';
   sky.frustumCulled = false;
   sky.renderOrder = 900;
@@ -224,7 +225,6 @@ export function createSkyDome(
       sky.geometry.dispose();
       material.dispose();
       envMaterial.dispose();
-      clouds.dispose();
     },
   };
 }

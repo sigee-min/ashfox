@@ -57,9 +57,13 @@ const run = async (): Promise<void> => {
           world.update(0.016, camera);
           return world;
         };
+        const unopened = await rtA.loadWorld('current.json', { camera: cA, quality: 'high', transcoder, lighting: { maxLights: 2 } });
+        const links = skyCompiles;
+        unopened.dispose();
+        eq(skyCompiles, links, 'closing before the first frame submits no sky programs');
+        skyCompiles = 0;
         let firstPx: Uint8Array | null = null, idleRef: ReturnType<typeof snap> | null = null;
         for (let i = 0; i < 4; i++) {
-          if (i === 1) skyCompiles = 0;
           const w = await mount(rtA, cA);
           const px = draw(rA, glA, sA, cA);
           if (!firstPx) firstPx = px;
@@ -80,10 +84,19 @@ const run = async (): Promise<void> => {
         const wB = await mount(rtB, cB);
         draw(rB, glB, sB, cB);
         const envB0 = sB.environment;
+        const siblingScene = new THREE.Scene();
+        const sibling = createAshfoxRuntime({ scene: siblingScene, renderer: rA, fetchFn });
+        const siblingWorld = await mount(sibling, cA);
         const wR = await mount(rtA, cA);
         draw(rA, glA, sA, cA);
+        const groundCam = cA.clone(); groundCam.lookAt(0, 10, 0);
+        siblingWorld.updateStill(groundCam, 0); rA.render(siblingScene, groundCam);
+        eq(glA.getError(), 0, 'fully drawn sibling');
+        rA.domElement.addEventListener('webglcontextlost', () => sibling.dispose(), { once: true });
         const probe = new THREE.Mesh(new THREE.SphereGeometry(4, 16, 12), new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.08 }));
         probe.position.copy(cA.position).addScaledVector(cA.getWorldDirection(new THREE.Vector3()), 18); sA.add(probe);
+        const releaseProbe = () => probe.geometry.dispose();
+        rA.domElement.addEventListener('webglcontextlost', releaseProbe);
         const probePx = draw(rA, glA, sA, cA), probeRef = luma(probePx), env0 = sA.environment;
         envBakes = 0;
         wR.atmosphere!.setEnabled(false); eq(sA.environment, null, 'disabled restores host env');
@@ -95,7 +108,7 @@ const run = async (): Promise<void> => {
         wR.atmosphere!.setEnabled(true); wR.update(0.016, cA);
         ok(sA.environment && sA.environment !== env0, 'disabled restore replaces stale envRT');
         eq(envBakes, 1, 'disabled restore bakes env once');
-        while (glA.getError());
+        eq(glA.getError(), 0, 'restore while disabled');
         ok(Math.abs(luma(draw(rA, glA, sA, cA)) - probeRef) < 12, 'restored env produces valid lighting');
         eq(glA.getError(), 0, 'restored frame has zero GL errors');
         wR.update(0.016, cA); draw(rA, glA, sA, cA); eq(envBakes, 1, 'unchanged frame skips rebake');
@@ -105,8 +118,11 @@ const run = async (): Promise<void> => {
         eq(envBakes, 2, 'active restore bakes env once');
         wR.update(0.016, cA); eq(envBakes, 2, 'active unchanged frame skips rebake');
         eq(sB.environment, envB0, 'rB unaffected by rA restore');
+        rA.domElement.removeEventListener('webglcontextlost', releaseProbe);
         sA.remove(probe); probe.geometry.dispose(); probe.material.dispose(); wR.dispose();
         rtA.dispose();
+        // Restored GI materials outlive the scene only while their programs link.
+        for (let i = 0; i < 60 && snap(rA).p > baseA.p; i++) await new Promise(requestAnimationFrame);
         eq(idleRef!.t, 1, 'idle A holds only DFG_LUT'); eq(snap(rA).t, baseA.t, 'rtA textures back to base'); eq(snap(rA).g, baseA.g, 'rtA geometries'); eq(snap(rA).p, baseA.p, 'rtA programs');
         wB.dispose(); const idleB = snap(rB);
         eq(idleB.t, 1, 'idle B holds only DFG_LUT'); eq(onlyDfgB(), dfgKey, 'idle B DFG_LUT'); ok(idleB.p > baseB.p, 'independent renderer B keeps own pool');
@@ -114,8 +130,7 @@ const run = async (): Promise<void> => {
         eq(snap(rB).p, baseB.p, 'context loss releases idle pool'); eq(snap(rB).t, idleB.t, 'context loss leaves only DFG_LUT');
         rtB.dispose();
         eq(snap(rB).t, idleB.t, 'rtB textures unchanged'); eq(onlyDfgB(), dfgKey, 'rtB DFG_LUT'); eq(snap(rB).g, baseB.g, 'rtB geometries'); eq(snap(rB).p, baseB.p, 'rtB programs');
-        // Clear GL_INVALID_OPERATION left when Three disposes pre-loss handles on the restored context.
-        while (glA.getError());
+        eq(glA.getError(), 0, 'release after repeated restore');
         draw(rB, glB, sB, cB);
         return { ok: true, glErr: glA.getError() || glB.getError() };
       } finally { THREE.PMREMGenerator.prototype.fromCubemap = oFC; rA.dispose(); rA.forceContextLoss(); rB.dispose(); rB.forceContextLoss(); }

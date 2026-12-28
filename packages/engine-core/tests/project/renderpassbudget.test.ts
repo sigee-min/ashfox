@@ -51,11 +51,9 @@ export async function run() {
   const mipDirect = scratch !== fA && scratch !== fB && oGet(gl.READ_FRAMEBUFFER_BINDING) === scratch && oGet(gl.DRAW_FRAMEBUFFER_BINDING) === scratch;
   const mipNested = withRenderPassState(renderer, () => { withDepthBlitState(renderer, gl, fA, fB, () => {}); return oGet(gl.READ_FRAMEBUFFER_BINDING) === scratch && oGet(gl.DRAW_FRAMEBUFFER_BINDING) === scratch && withDepthBlitState(renderer, gl, fA, fB, () => oGet(gl.READ_FRAMEBUFFER_BINDING) === fA); });
   const dead = mkRt(16, 16); renderer.setRenderTarget(dead);
-  const oComp = renderer.compileAsync.bind(renderer); let done!: () => void;
-  renderer.compileAsync = () => new Promise<void>((res) => { done = res; });
   const wd = createWorldWeatherController(new THREE.Group(), { wetness: new WetnessController(), quality: 'high' });
-  const pd = wd.prewarm(renderer, persp); dead.dispose(); renderer.setRenderTarget(null); done(); await pd;
-  renderer.compileAsync = oComp; const deadOk = !renderer.properties.has(dead); wd.dispose();
+  const pd = wd.prewarm(renderer, persp); dead.dispose(); renderer.setRenderTarget(null); await pd;
+  const deadOk = !renderer.properties.has(dead); wd.dispose();
   const glErr = gl.getError();
   const qMat = new THREE.MeshBasicMaterial({ color: 0x00ff00, depthTest: false, depthWrite: false });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), qMat), qScene = new THREE.Scene();
