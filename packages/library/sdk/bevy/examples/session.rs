@@ -2,7 +2,10 @@
 mod image_node;
 use ashfox_bevy::{
     foundation::{
-        assets::game::sprite::{SpriteDraw, SpriteView},
+        assets::game::{
+            sprite::{SpriteDraw, SpriteView},
+            ui::{BitmapRun, Face},
+        },
         regional::{
             LeafMotion,
             spatial::{Path, Probe, SpatialAllowance, SpatialQuery, SpatialScratch, SpatialWorld},
@@ -921,10 +924,23 @@ struct Overlay {
     rows: Vec<Row>,
     live: Vec<(Row, Entity)>,
     layout: [i32; 3],
+    widths: BTreeMap<String, i32>,
+}
+struct OverlayFrame<'a> {
+    rows: &'a mut Vec<Row>,
+    widths: &'a mut BTreeMap<String, i32>,
+    face: &'a Face,
     pad: usize,
     gap: i32,
+    key_padding: i32,
 }
-impl Overlay {
+fn measure<'a>(face: &'a Face, text: &str) -> BitmapRun<'a> {
+    face.measure(text).unwrap_or_else(|error| {
+        warn!("{error}");
+        face.measure(&error.to_string()).unwrap()
+    })
+}
+impl OverlayFrame<'_> {
     fn art(&mut self, id: &str, x: i32, y: i32, w: i32, h: i32) {
         self.rows.push(Row {
             part: Part::Art(id.into()),
@@ -941,11 +957,21 @@ impl Overlay {
         self.art("ribbon", cx - w / 2, y, w, 24);
         self.label(text, cx, y + 6, w - 10, gold)
     }
+    fn hint_width(&mut self, text: &str) -> i32 {
+        if let Some(&width) = self.widths.get(text) {
+            return width;
+        }
+        let width = measure(self.face, text).width as i32;
+        self.widths.insert(text.into(), width);
+        width
+    }
     fn hint(&mut self, key: &str, word: &str, x: i32, y: i32, w: i32) {
-        let cap = 18.max(self.gap + key.len() as i32 * 6);
-        self.art("cap", x, y, cap, 16);
-        self.label(key, x + cap / 2, y + 2, cap - 2, true);
-        self.label(word, x + cap + (w - cap) / 2, y + 2, w - cap, false);
+        let cap = self.hint_width(key) + 2 * self.key_padding;
+        let width = self.hint_width(word);
+        let left = x + (w - cap - self.gap - width).div_euclid(2);
+        self.art("cap", left, y, cap, 16);
+        self.label(key, left + cap / 2, y + 2, cap, true);
+        self.label(word, left + cap + self.gap + width / 2, y + 2, width, false);
     }
     fn hints(&mut self, data: &Harbor, id: &str) {
         for (action, word, x, y, w) in &data.hints[id] {
@@ -1021,7 +1047,6 @@ impl Overlay {
         }
     }
     fn paint(&mut self, g: &mut Session, focus: &InputFocus) {
-        self.pad = usize::from(g.pad);
         let host = &g.host;
         if focus.target() == Some("pause") {
             self.art("ribbon", 56, 78, 208, 24);
@@ -1122,9 +1147,18 @@ fn draw(
     };
     let assets = product.0.as_ref().expect("Quay UI");
     let atlas = &assets.atlas;
-    ui.gap = assets.tokens.themes[&assets.tokens.default_theme].spacing["gap"] as i32;
-    ui.paint(&mut game, &focus);
     let ui = &mut *ui;
+    let face = &assets.tokens.fonts["body"];
+    let spacing = &assets.tokens.themes[&assets.tokens.default_theme].spacing;
+    OverlayFrame {
+        rows: &mut ui.rows,
+        widths: &mut ui.widths,
+        face,
+        pad: usize::from(game.pad),
+        gap: spacing["gap"] as i32,
+        key_padding: spacing["key_padding"] as i32,
+    }
+    .paint(&mut game, &focus);
     let v = &game.host.data.grid.viewport;
     let layout = [v.insets[0] as i32, v.insets[1] as i32, v.scale as i32];
     let [left, top, s] = layout;
@@ -1168,11 +1202,7 @@ fn draw(
                 } else {
                     Color::srgb_u8(244, 240, 227)
                 };
-                let face = &assets.tokens.fonts["body"];
-                let run = face.measure(text).unwrap_or_else(|error| {
-                    warn!("{error}");
-                    face.measure(&error.to_string()).unwrap()
-                });
+                let run = measure(face, text);
                 let origin = Vec2::new(((w * s - run.width as i32 * s) / 2) as f32, 0.);
                 let glyphs = assets.draw(&run, origin, s as u32, color, None).unwrap();
                 commands

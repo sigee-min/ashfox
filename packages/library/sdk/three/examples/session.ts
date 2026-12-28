@@ -360,7 +360,11 @@ class HarborView {
         limit: 1,
       }).status === 'hit';
     const proposal: WorldPlacement | undefined = place
-      ? { cell: data.cell, turns: data.turns, verdict: valid() ? 'valid' : 'denied' }
+      ? {
+          cell: data.cell,
+          turns: data.turns,
+          verdict: valid() ? 'valid' : 'denied',
+        }
       : undefined;
     const step: InteractionStep = {
       tick: this.tick,
@@ -444,6 +448,7 @@ class Overlay {
   readonly keys: string[] = [];
   private dirty = false;
   textMesh?: ReturnType<AshfoxUi['draw']>;
+  readonly hintRuns = new Map<string, ReturnType<AshfoxUi['measure']>>();
   readonly boxes: string[] = [];
   count = 0;
   words = 0;
@@ -475,13 +480,7 @@ class Overlay {
     if (this.keys[i] === key) return;
     this.keys[i] = key;
     this.dirty = true;
-    let run;
-    try {
-      run = this.ui.measure('body', text);
-    } catch (error) {
-      if (!(error instanceof MissingGlyph)) throw error;
-      run = this.ui.measure('body', error.message);
-    }
+    const run = this.hintRuns.get(text) ?? this.measure(text);
     const top = (this.top + y) * scale;
     this.labels[i] = {
       run,
@@ -502,13 +501,33 @@ class Overlay {
     this.label(text, cx, y + 6, w - 10, gold);
   }
   pad = false;
+  measure(text: string) {
+    try {
+      return this.ui.measure('body', text);
+    } catch (error) {
+      if (!(error instanceof MissingGlyph)) throw error;
+      return this.ui.measure('body', error.message);
+    }
+  }
+  hintWidth(text: string) {
+    let run = this.hintRuns.get(text);
+    if (!run) {
+      run = this.measure(text);
+      this.hintRuns.set(text, run);
+    }
+    return run.width;
+  }
   hint(action: string, word: string, x: number, y: number, w: number) {
     const key = this.data.keysShown[action]![Number(this.pad)];
     const { themes, defaultTheme } = this.ui.tokens;
-    const cap = Math.max(18, themes[defaultTheme]!.spacing!.gap! + key.length * 6);
-    this.sprite('cap', x, y, cap, 16);
-    this.label(key, x + cap / 2, y + 2, cap - 2, true);
-    this.label(word, x + cap + (w - cap) / 2, y + 2, w - cap);
+    const spacing = themes[defaultTheme]!.spacing!;
+    const gap = spacing.gap!;
+    const cap = this.hintWidth(key) + 2 * spacing.key_padding!;
+    const width = this.hintWidth(word);
+    const left = x + Math.floor((w - cap - gap - width) / 2);
+    this.sprite('cap', left, y, cap, 16);
+    this.label(key, left + cap / 2, y + 2, cap, true);
+    this.label(word, left + cap + gap + width / 2, y + 2, width);
   }
   hints(id: string) {
     for (const hint of this.data.hints[id]!) this.hint(...hint);
