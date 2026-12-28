@@ -29,6 +29,7 @@ export interface FlyController {
 export interface OrbitControllerOptions {
   readonly host: HTMLElement;
   readonly reducedMotionQuery?: ReducedMotionLike;
+  readonly onWake?: () => void;
   readonly onStateChange?: () => void;
   readonly onClick?: (clientX: number, clientY: number) => void;
   readonly enableDblClickReset?: boolean;
@@ -37,6 +38,7 @@ export interface OrbitControllerOptions {
     readonly camera: THREE.PerspectiveCamera;
     readonly host: HTMLElement;
     readonly reducedQuery: ReducedMotionLike;
+    readonly onWake?: () => void;
     readonly onStateChange: () => void;
   }) => FlyController;
 }
@@ -167,6 +169,7 @@ class OrbitCameraController {
         camera: this.camera,
         host: opts.host,
         reducedQuery: this.rq,
+        onWake: opts.onWake,
         onStateChange: () => opts.onStateChange?.(),
       }) ?? null;
     this.controls.addEventListener('start', this.onStart);
@@ -213,6 +216,7 @@ class OrbitCameraController {
   private resetView() {
     this.setPreset('reset', false);
     if (this.mode === 'orbit') this.opts.onStateChange?.();
+    this.opts.onWake?.();
   }
   private viewport(width?: number, height?: number) {
     const { host } = this.opts;
@@ -247,6 +251,7 @@ class OrbitCameraController {
     winListen(bind, 'pointercancel', this.onUp);
     if (bind) {
       host.addEventListener('pointerdown', this.onDown, { capture: true });
+      if (this.opts.onWake) this.controls.addEventListener('change', this.opts.onWake);
       this.controls.connect(host);
       this.controls.enabled = true;
       return this.syncAutoRotate();
@@ -258,6 +263,7 @@ class OrbitCameraController {
       this.controls.enablePan = this.basePan;
     }
     this.controls.removeEventListener('start', this.onStart);
+    if (this.opts.onWake) this.controls.removeEventListener('change', this.opts.onWake);
     this.controls.dispose();
     for (const id of this.pointers)
       if (host.hasPointerCapture?.(id)) host.releasePointerCapture(id);
@@ -455,7 +461,7 @@ class OrbitCameraController {
   }
   setSpeedMultiplier = (mult: number) => this.fly?.setSpeedMultiplier(mult) ?? 1;
   update(delta: number) {
-    if (this.mode === 'fly' && this.fly) return void this.fly.update(delta);
+    if (this.mode === 'fly' && this.fly) return this.fly.update(delta);
     const { camera, controls, transition } = this;
     if (transition) {
       const a = 1 - Math.exp(-10 * Math.max(delta, 0.001));
@@ -472,6 +478,7 @@ class OrbitCameraController {
       }
     }
     controls.update(delta);
+    return controls.autoRotate || this.transition !== null;
   }
   getPose = () => {
     const { position: p, fov, near, far, aspect } = this.camera;

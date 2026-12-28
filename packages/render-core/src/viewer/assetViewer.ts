@@ -41,7 +41,6 @@ import {
   createViewportHost,
   runWithSharedRenderer,
   withViewportRenderer,
-  wakeViewportScheduler,
 } from './viewportHost';
 
 interface MediaQueryLike extends ReducedMotionLike {
@@ -52,7 +51,7 @@ interface MediaQueryLike extends ReducedMotionLike {
 type AssetViewerOptions = Partial<
   Omit<ViewportHostOptions, 'canDraw' | 'onTick' | 'onFrame' | 'onContextLost'>
 > &
-  Partial<Omit<OrbitControllerOptions, 'host' | 'eventTarget' | 'reducedMotionQuery'>> & {
+  Partial<Omit<OrbitControllerOptions, 'host' | 'reducedMotionQuery' | 'onWake'>> & {
     readonly createStudioEnvironment?: typeof defaultCreateStudioEnvironment;
     readonly reducedMotionQuery?: MediaQueryLike;
     readonly onAfterRender?: (info: {
@@ -221,7 +220,6 @@ export class AssetViewer {
       onResize: (w, h) => {
         const next = this.orbit.resize(w, h);
         opts.onResize?.(next.w, next.h);
-        this.renderIfLive();
       },
       onTick: (delta) => this.tick(delta),
       onFrame: (delta, r) => this.renderFrame(delta, r),
@@ -236,7 +234,12 @@ export class AssetViewer {
       },
     });
     try {
-      this.orbit = createOrbitController({ ...opts, host, reducedMotionQuery: this.rq });
+      this.orbit = createOrbitController({
+        ...opts,
+        host,
+        reducedMotionQuery: this.rq,
+        onWake: this.renderIfLive,
+      });
     } catch (error) {
       this.viewport.dispose();
       throw error;
@@ -248,7 +251,7 @@ export class AssetViewer {
     this.orbit.syncAutoRotate();
     this.playback.syncReducedMotion();
     this.opts.onStateChange?.();
-    wakeViewportScheduler();
+    this.renderIfLive();
   };
 
   private tick(delta: number): number | false {
@@ -272,14 +275,16 @@ export class AssetViewer {
     const dt = this.world ? delta : Math.min(delta, 0.05);
     const wasPlaying = this.playback.getState().playing;
     this.playback.update(dt);
-    if (!this.world || delta === 0) this.orbit.update(delta);
+    const moving = (!this.world || delta === 0) && this.orbit.update(delta);
     this.world?.update(dt, cam);
     const lodChanged = this.lod.update(cam, { renderer: r });
     if (this.world) renderWorld(this.world, cam);
     else if (this.environment) this.environment.render(cam, dt);
     else r.render(this.scene, cam);
     this.renderedFrames += 1;
-    this.opts.onAfterRender?.({ lodChanged, wasPlaying, playback: this.playback.getState() });
+    const playback = this.playback.getState();
+    if (this.world || moving || playback.playing) this.viewport.requestFrame();
+    this.opts.onAfterRender?.({ lodChanged, wasPlaying, playback });
   }
 
   get renderer() {
@@ -289,7 +294,7 @@ export class AssetViewer {
     return this.orbit.camera;
   }
   renderIfLive = (): void => {
-    if (!this.disposed && this.ready) this.viewport.renderNow(0);
+    if (this.ready) this.viewport.requestFrame();
   };
   isCurrentLoad = (token: number): boolean => !this.disposed && this.loadToken === token;
   renderNow = (delta = 0): void => {
@@ -396,7 +401,6 @@ export class AssetViewer {
     this.ready = true;
     this.orbit.attachInput();
     this.viewport.setPaused(false);
-    this.viewport.renderNow(0);
     return bounds;
   }
 
@@ -409,6 +413,7 @@ export class AssetViewer {
   setBackdrop(color?: THREE.Color): void {
     if (this.ground && this.background === color) return;
     this.background = color;
+    this.renderIfLive();
     this.environment?.setBackdrop(color ? 'neutral' : 'sky', color);
     if (this.world) {
       const sky = this.scene.getObjectByName('ashfoxWorldSky');
@@ -423,6 +428,7 @@ export class AssetViewer {
 
   setLod = (mode: string): void => {
     this.lod.setLod(mode);
+    this.renderIfLive();
   };
 
   private clearCut(): void {
@@ -849,6 +855,7 @@ export const mountWorldBackdrop = async (
       place(delta);
       active.world.update(delta, camera);
       renderWorld(active.world, camera);
+      vp.requestFrame();
     },
   });
   const dispose = () => {
