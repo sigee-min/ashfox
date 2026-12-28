@@ -1,4 +1,5 @@
 import { lerp, smoothstep01 } from '@ashfox/internal-contracts';
+import type { Vec3 } from '../model/identity';
 
 const UINT32_MAX = 4294967295;
 const UINT32_RANGE = 4294967296;
@@ -108,4 +109,46 @@ export const fbm2d = (
     freq *= lacunarity;
   }
   return norm > 0 ? sum / norm : 0;
+};
+
+/** Smooth 3D signed value noise in `[-1, 1]` over the inclusive `hash3d` lattice. */
+export const valueNoise3d = (x: number, y: number, z: number, seed: number): number => {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const iz = Math.floor(z);
+  const fx = smoothstep01(x - ix);
+  const fy = smoothstep01(y - iy);
+  const fz = smoothstep01(z - iz);
+  const x00 = lerp(hash3d(ix, iy, iz, seed, true), hash3d(ix + 1, iy, iz, seed, true), fx);
+  const x10 = lerp(hash3d(ix, iy + 1, iz, seed, true), hash3d(ix + 1, iy + 1, iz, seed, true), fx);
+  const x01 = lerp(hash3d(ix, iy, iz + 1, seed, true), hash3d(ix + 1, iy, iz + 1, seed, true), fx);
+  const x11 = lerp(
+    hash3d(ix, iy + 1, iz + 1, seed, true),
+    hash3d(ix + 1, iy + 1, iz + 1, seed, true),
+    fx,
+  );
+  return lerp(lerp(x00, x10, fy), lerp(x01, x11, fy), fz) * 2 - 1;
+};
+
+const potential3d = (x: number, y: number, z: number, seed: number): Vec3 => [
+  valueNoise3d(x, y, z, seed),
+  valueNoise3d(x + 19.3, y + 7.1, z + 31.7, seed + 131),
+  valueNoise3d(x + 41.9, y + 53.2, z + 11.4, seed + 263),
+];
+
+/** Divergence-free 3D curl-noise turbulence field via central finite differences. */
+export const curlNoise3d = (x: number, y: number, z: number, seed: number): Vec3 => {
+  const eps = 0.02;
+  const inv2Eps = 1 / (2 * eps);
+  const px1 = potential3d(x + eps, y, z, seed);
+  const px0 = potential3d(x - eps, y, z, seed);
+  const py1 = potential3d(x, y + eps, z, seed);
+  const py0 = potential3d(x, y - eps, z, seed);
+  const pz1 = potential3d(x, y, z + eps, seed);
+  const pz0 = potential3d(x, y, z - eps, seed);
+  return [
+    (py1[2] - py0[2]) * inv2Eps - (pz1[1] - pz0[1]) * inv2Eps,
+    (pz1[0] - pz0[0]) * inv2Eps - (px1[2] - px0[2]) * inv2Eps,
+    (px1[1] - px0[1]) * inv2Eps - (py1[0] - py0[0]) * inv2Eps,
+  ];
 };

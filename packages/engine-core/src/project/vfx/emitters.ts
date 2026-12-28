@@ -1,13 +1,14 @@
 import { readLayerTexture, type VfxTextureLookup } from './texture';
-import { SLASH_ARC, VFX_PRIMITIVES } from '../../vfx/primitiveKinds';
 import type { Vec3 } from '../../model/identity';
-import type {
-  VfxBlendMode,
-  VfxEmitterShape,
-  VfxEmitterShapeParams,
-  VfxEmitterSpec,
-  VfxParticleShape,
-  VfxPrimitiveSpec,
+import {
+  SLASH_ARC,
+  VFX_PRIMITIVES,
+  type VfxBlendMode,
+  type VfxEmitterShape,
+  type VfxEmitterShapeParams,
+  type VfxEmitterSpec,
+  type VfxParticleShape,
+  type VfxPrimitiveSpec,
 } from '../../vfx/contract';
 import type { AshfoxExpr, AshfoxNamedBlock, AshfoxUnit } from '../program/syntax/blockAst';
 import { assertClosedChoice } from '../program/syntax/blockLowering';

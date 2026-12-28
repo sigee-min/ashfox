@@ -1,5 +1,12 @@
-import { applyEasing } from '@ashfox/internal-contracts';
-import type { CompiledVfxElement, VfxElementSpec, VfxLifeStop } from './contract';
+import { applyEasing, clamp01 } from '@ashfox/internal-contracts';
+import { mixOklabHex } from '../textures/oklch';
+import type {
+  CompiledVfxElement,
+  VfxElementSpec,
+  VfxLifeStop,
+  VfxPalette,
+  VfxPaletteRole,
+} from './contract';
 
 /** Evaluate a piecewise scalar life curve over normalized age t in [0, 1]. */
 export const evalScalarLifeCurve = (stops: readonly VfxLifeStop<number>[], t: number): number => {
@@ -117,4 +124,30 @@ export const scaleStopsToTrack = (
     values.push(0, 0, 0, 0, 0, 0);
   }
   return { times, values };
+};
+
+/**
+ * The one colour-over-life sampling every VFX target ships: two OKLab-blended stops per role.
+ * Targets that interpolate linearly between keys (Bedrock tinting, baked GLB colours) receive
+ * identical pre-sampled stops.
+ */
+export const paletteRampStops = (
+  palette: VfxPalette,
+  roles: readonly VfxPaletteRole[],
+): readonly { readonly t: number; readonly hex: string }[] => {
+  const count = Math.max(2, roles.length * 2);
+  const out: { readonly t: number; readonly hex: string }[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const t = i / (count - 1);
+    let hex: string;
+    if (roles.length === 0) hex = palette.core;
+    else if (roles.length === 1) hex = palette[roles[0]!];
+    else {
+      const u = clamp01(t) * (roles.length - 1);
+      const idx = Math.min(roles.length - 2, Math.floor(u));
+      hex = mixOklabHex(palette[roles[idx]!], palette[roles[idx + 1]!], u - idx);
+    }
+    out.push(Object.freeze({ t, hex }));
+  }
+  return Object.freeze(out);
 };

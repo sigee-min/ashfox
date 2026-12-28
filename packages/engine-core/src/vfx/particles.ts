@@ -1,22 +1,23 @@
-import { mulQuat, quatBetweenVectors, quatFromAxisAngle } from '../animation/quat';
-import { isFragment } from './flipbook';
-import { burstAtlas } from './textures';
-import { add3, cross3, length3, normalize3, scale3, sub3 } from '../math/vec3';
-import type { Vec3 } from '../model/identity';
-import type {
-  VfxBakedBurst,
-  VfxEmitterSpec,
-  VfxPalette,
-  VfxParticleTrack,
-  VfxQuat,
-} from './contract';
+import { rdpCollectIndices } from '../animation/bakeDecimate';
+import type { Quat } from '../animation/contract';
+import {
+  IDENTITY_QUAT,
+  mulQuat,
+  nlerpQuat,
+  quatAngleDeg,
+  quatBetweenVectors,
+  quatFromAxisAngle,
+} from '../animation/quat';
+import { curlNoise3d } from '../math/noise';
 import { createMulberry32 } from '../math/rng';
-import { curlNoise3D } from './noise';
-import { paletteRampStops } from './oklch';
-import { emissionStops, evalScalarLifeCurve } from './particleCurves';
-import { vfxClipSpans, type VfxParticleClip } from './particleLife';
+import { add3, cross3, dot3, length3, lerp3, normalize3, scale3, sub3 } from '../math/vec3';
+import type { Vec3 } from '../model/identity';
+import type { VfxBakedBurst, VfxEmitterSpec, VfxPalette, VfxParticleTrack } from './contract';
 import { resolveEmitterShape, type ResolvedEmitterShape } from './emitterShape';
-import { rdpSimplifyQuat, rdpSimplifyVec3 } from './rdp';
+import { isFragment } from './flipbook';
+import { emissionStops, evalScalarLifeCurve, paletteRampStops } from './particleCurves';
+import { vfxClipSpans, type VfxParticleClip } from './particleLife';
+import { burstAtlas } from './textures';
 
 const SIM_HZ = 120;
 /** Gap between a hidden (zero-scale) key and the first/last live key; well above float32 ulp. */
@@ -101,7 +102,7 @@ const stepVelocityForces = (
   let vz = vel[2];
   if (spec.turbulence) {
     const freq = spec.turbulence.freq;
-    const curl = curlNoise3D(pos[0] * freq, pos[1] * freq, pos[2] * freq, seed);
+    const curl = curlNoise3d(pos[0] * freq, pos[1] * freq, pos[2] * freq, seed);
     vx += curl[0] * spec.turbulence.amp * dt;
     vy += curl[1] * spec.turbulence.amp * dt;
     vz += curl[2] * spec.turbulence.amp * dt;
@@ -165,7 +166,7 @@ interface Keys<T> {
 
 interface SegmentKeys {
   readonly pos: Keys<Vec3>;
-  readonly rot: Keys<VfxQuat>;
+  readonly rot: Keys<Quat>;
   readonly scl: Keys<Vec3>;
 }
 
@@ -213,11 +214,37 @@ const simulateLife = (
   return samples;
 };
 
-const lerp3 = (a: Vec3, b: Vec3, k: number): Vec3 => [
-  a[0] + (b[0] - a[0]) * k,
-  a[1] + (b[1] - a[1]) * k,
-  a[2] + (b[2] - a[2]) * k,
-];
+const simplifyTrack = <T>(
+  times: readonly number[],
+  values: readonly T[],
+  tol: number,
+  errorFn: (mid: T, a: T, b: T, frac: number) => number,
+): Keys<T> => {
+  if (times.length <= 2) return { times: [...times], values: [...values] };
+  const keep = new Set<number>([0, times.length - 1]);
+  rdpCollectIndices(
+    0,
+    times.length - 1,
+    (index) => times[index]!,
+    (lo, hi, index, frac) => errorFn(values[index]!, values[lo]!, values[hi]!, frac),
+    tol,
+    keep,
+  );
+  const outTimes: number[] = [];
+  const outValues: T[] = [];
+  for (let i = 0; i < times.length; i += 1) {
+    if (keep.has(i)) {
+      outTimes.push(times[i]!);
+      outValues.push(values[i]!);
+    }
+  }
+  return { times: outTimes, values: outValues };
+};
+
+const vec3LerpErrorSq = (mid: Vec3, a: Vec3, b: Vec3, frac: number): number => {
+  const d = sub3(mid, lerp3(a, b, frac));
+  return dot3(d, d);
+};
 
 /** The life sample exactly at absolute time `t` (linear between the neighbouring steps). */
 const sampleAt = (samples: readonly LifeSample[], t: number): LifeSample => {
@@ -262,17 +289,17 @@ const segmentKeys = (
   const scl = cut.map((s) =>
     buildScaleVec(evalScalarLifeCurve(spec.sizeOverLife, s.u), length3(s.vel), stretch),
   );
-  const p = rdpSimplifyVec3(
-    times,
-    cut.map((s) => s.pos),
-    0.015,
-  );
-  const r = rdpSimplifyQuat(axis ? times : [], rot, 1.5);
-  const sc = rdpSimplifyVec3(times, scl, 0.01);
   return {
-    pos: { times: [...p.times], values: [...p.values] },
-    rot: { times: [...r.times], values: [...r.values] },
-    scl: { times: [...sc.times], values: [...sc.values] },
+    pos: simplifyTrack(
+      times,
+      cut.map((s) => s.pos),
+      0.015 * 0.015,
+      vec3LerpErrorSq,
+    ),
+    rot: simplifyTrack(axis ? times : [], rot, 1.5, (mid, a, b, frac) =>
+      quatAngleDeg(mid, nlerpQuat(a, b, frac)),
+    ),
+    scl: simplifyTrack(times, scl, 0.01 * 0.01, vec3LerpErrorSq),
   };
 };
 
@@ -421,7 +448,7 @@ const simulateOneParticle = (
   const rotTrack = axis
     ? holdKeys(
         parts.map((p) => p.rot),
-        [0, 0, 0, 1] as VfxQuat,
+        IDENTITY_QUAT,
         duration,
       )
     : null;

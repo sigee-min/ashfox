@@ -1,5 +1,5 @@
 import { GrowableFloat32, GrowableFloat64, GrowableUint32 } from '../math/typedBuffer';
-import { add3, cross3, normalize3, scale3, sub3 } from '../math/vec3';
+import { add3, cross3, dot3, length3, normalize3, scale3, sub3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
 import type { VfxDomeSpec, VfxPrimitiveKind, VfxPrimitiveMesh } from './contract';
 
@@ -84,11 +84,8 @@ export const buildFrameFromTangent = (
 ): { readonly tangent: Vec3; readonly normal: Vec3; readonly binormal: Vec3 } => {
   const t = normalize3(tangent);
   if (prevNormal !== undefined) {
-    const projected = sub3(
-      prevNormal,
-      scale3(t, prevNormal[0] * t[0] + prevNormal[1] * t[1] + prevNormal[2] * t[2]),
-    );
-    const len = Math.hypot(projected[0], projected[1], projected[2]);
+    const projected = sub3(prevNormal, scale3(t, dot3(prevNormal, t)));
+    const len = length3(projected);
     if (len > 1e-4) {
       const n = scale3(projected, 1 / len);
       return { tangent: t, normal: n, binormal: normalize3(cross3(t, n)) };

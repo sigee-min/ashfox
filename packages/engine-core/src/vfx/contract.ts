@@ -1,4 +1,4 @@
-import { SLASH_ARC, VFX_PRIMITIVES } from './primitiveKinds';
+import type { Quat } from '../animation/contract';
 import type { Vec3 } from '../model/identity';
 
 export const VFX_SCHEMA_VERSION = 'ashfox 1' as const;
@@ -62,7 +62,8 @@ export interface VfxDissolveSpec {
   readonly directionDeg?: number;
 }
 
-export { SLASH_ARC };
+export const SLASH_ARC = 'slash_arc' as const;
+export const VFX_PRIMITIVES = [SLASH_ARC, 'ribbon', 'ring', 'flash', 'beam', 'dome'] as const;
 export type VfxPrimitiveKind = (typeof VFX_PRIMITIVES)[number];
 
 export interface VfxSlashArcSpec {
@@ -210,17 +211,9 @@ export interface VfxEmitterSpec extends VfxEmission {
   readonly blendMode: VfxBlendMode;
 }
 
-export type VfxQuat = readonly [number, number, number, number];
-
-interface VfxVec3Track {
+interface VfxTrack<T> {
   readonly times: readonly number[];
-  readonly values: readonly Vec3[];
-  readonly interpolation: 'LINEAR';
-}
-
-interface VfxQuatTrack {
-  readonly times: readonly number[];
-  readonly values: readonly VfxQuat[];
+  readonly values: readonly T[];
   readonly interpolation: 'LINEAR';
 }
 
@@ -230,9 +223,9 @@ export interface VfxParticleTrack {
   readonly birthTime: number;
   /** Authored death (`birthTime + life`); may pass the clip end. See `vfxClipSpans`. */
   readonly deathTime: number;
-  readonly position: VfxVec3Track;
-  readonly rotation: VfxQuatTrack | null;
-  readonly scale: VfxVec3Track;
+  readonly position: VfxTrack<Vec3>;
+  readonly rotation: VfxTrack<Quat> | null;
+  readonly scale: VfxTrack<Vec3>;
 }
 
 export interface VfxBakedBurst {

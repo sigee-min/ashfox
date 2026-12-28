@@ -15,7 +15,6 @@ import {
   type VfxRuntimeStats,
 } from './contract';
 import { cardOutline, isFragment, planVfxFlipbook } from './flipbook';
-import { resolvePaletteHex } from './oklch';
 import { emissionStops } from './particleCurves';
 import { simulateVoxelBurst } from './particles';
 import { buildVfxPrimitive } from './primitives';
@@ -267,11 +266,11 @@ const compileElement = (el: VfxElementSpec, palette: VfxPalette): CompiledVfxEle
       ? {
           dissolve: {
             ...el.dissolve,
-            edgeHex: resolvePaletteHex(palette, el.dissolve.edgeGlowRole),
+            edgeHex: palette[el.dissolve.edgeGlowRole],
           },
         }
       : {}),
-    colorHex: resolvePaletteHex(palette, el.colorRole),
+    colorHex: palette[el.colorRole],
     ...(el.texture.tintRole ? { tintHex: palette[el.texture.tintRole] } : {}),
     ...(el.position ? { position: el.position } : {}),
     ...(el.rotationDeg ? { rotationDeg: el.rotationDeg } : {}),
