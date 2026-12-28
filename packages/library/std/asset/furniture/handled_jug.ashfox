@@ -37,6 +37,8 @@ model handled_jug {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : vessel.Vessel { height = 5u; frame = rigid.RigidRig; skin = HandledJugFinish; }
-  use handle : vessel.Handle { height = 5u; frame = rigid.RigidRig; skin = vessel.GripFinish; }
+  use body : vessel.HandledVessel {
+    height = 5u; foot = 2u; depth = 3u; shoulder = 3u;
+    frame = rigid.RigidRig; skin = HandledJugFinish; hardware = vessel.GripFinish;
+  }
 }

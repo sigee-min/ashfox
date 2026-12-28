@@ -6,20 +6,59 @@ model framed_painting {
 
   traits { tags = [painting, art]; access = [north]; activities = [inspect]; contact = wood; mount = wall; }
   anchor inspect : frame.Examine { at = (0u, 13u, 0u); action = "inspect"; }
+  surface Seascape {
+    material opaque { edge_wear = 0.05; }
+    texture canvas {
+      density = 2; background = sky; background_alpha = 255;
+      palette {
+        sky = #65a1b0; haze = #efc78c; sea = #28677d; foam = #a4d5ca;
+        headland = #3e5362; hull = #492f34; sail = #fff0c7; jib = #dc633c; sun = #ffdb67;
+      }
+      stamp harbor {
+        size = (32px, 24px);
+        rect sunset { at = (0px, 9px); size = (32px, 6px); fill = haze; }
+        rect disc { at = (22px, 3px); size = (4px, 6px); fill = sun; }
+        rect glow { at = (21px, 4px); size = (6px, 4px); fill = sun; }
+        rect cloud { at = (3px, 4px); size = (6px, 1px); fill = sail; }
+        rect mist { at = (6px, 5px); size = (5px, 1px); fill = sail; }
+        rect cliff { at = (26px, 11px); size = (6px, 4px); fill = headland; }
+        rect point { at = (22px, 13px); size = (4px, 2px); fill = headland; }
+        rect water { at = (0px, 15px); size = (32px, 9px); fill = sea; }
+        rect glint { at = (23px, 16px); size = (6px, 1px); fill = foam; }
+        rect wave { at = (20px, 20px); size = (5px, 1px); fill = foam; }
+        rect mast { at = (13px, 3px); size = (1px, 15px); fill = hull; }
+        rect main { at = (10px, 6px); size = (3px, 9px); fill = sail; }
+        rect middle { at = (8px, 9px); size = (2px, 6px); fill = sail; }
+        rect foot { at = (6px, 12px); size = (2px, 3px); fill = sail; }
+        rect foresail { at = (15px, 7px); size = (2px, 8px); fill = jib; }
+        rect clew { at = (17px, 11px); size = (2px, 4px); fill = jib; }
+        rect gunwale { at = (4px, 17px); size = (17px, 1px); fill = hull; }
+        rect keel { at = (6px, 18px); size = (13px, 2px); fill = hull; }
+        rect wake { at = (3px, 20px); size = (11px, 1px); fill = foam; }
+      }
+      chart scene : frame.birch {
+        grain = none;
+        face north { stamp harbor { at = (0px, 0px); } }
+      }
+    }
+  }
   component FramedPainting {
     requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.HandledAmphoraFinish;
+    requires surface paint : Seascape;
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube frame { at = (-9u, 0u, 0u); size = (18u, 14u, 1u); surface = skin.spruce1; }
-        cube sky { at = (-8u, 7u, -1u); size = (16u, 6u, 1u); surface = skin.birch1; }
-        cube hill { at = (-8u, 1u, -1u); size = (16u, 6u, 1u); surface = skin.hide1; }
-        cube sun { at = (2u, 9u, -2u); size = (2u, 2u, 1u); surface = skin.brass1; }
+        cube back { at = (-9u, 0u, 0u); size = (18u, 13u, 1u); surface = skin.spruce1; }
+        cube rail { at = (-9u, 13u, 0u); size = (18u, 1u, 1u); surface = skin.birch1; }
+        cube canvas { at = (-8u, 1u, -1u); size = (16u, 12u, 1u); surface = paint.scene; }
+        cube bottom { at = (-9u, 0u, -2u); size = (18u, 1u, 2u); surface = skin.hide1; }
+        cube top { at = (-9u, 13u, -2u); size = (18u, 1u, 2u); surface = skin.hide1; }
+        cube left { at = (-9u, 1u, -2u); size = (1u, 12u, 2u); mirror_x = right; surface = skin.brass1; }
       }
     }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : FramedPainting { rigging = rigid.RigidRig; skin = finishes.HandledAmphoraFinish; }
+  use body : FramedPainting { rigging = rigid.RigidRig; skin = finishes.HandledAmphoraFinish; paint = Seascape; }
 }

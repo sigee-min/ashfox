@@ -47,14 +47,39 @@ module vessel {
       chart grip : brass {}
     }
   }
-  export component Handle {
+  export component HandledVessel {
     param height : unit = 4u;
+    param foot : unit = 3u;
+    param depth : unit = 4u;
+    param shoulder : unit = 2u;
+    param mouth : unit = 3u;
+    param spout : unit = 0.5u;
     requires rig frame : rigid.RigidRig;
-    requires surface skin : VesselGrip;
+    requires surface skin : VesselSurface;
+    requires surface hardware : VesselGrip;
     bind bone root to frame.root;
     geometry {
       bone root {
-        cube grip { at = (2u, 1u, -1u); size = (1u, height - 1u, 2u); surface = skin.grip; }
+        cube foot { at = (-foot / 2, 0u, -foot / 2); size = (foot, 1u, foot); surface = skin.foot; }
+        cube belly { at = (-2u, 1u, -depth / 2); size = (4u, 1u, depth); surface = skin.bottom; }
+        cube front { at = (-shoulder / 2, 2u, -2u); size = (shoulder, height - 1u, 1u); surface = skin.side; }
+        cube back { at = (-shoulder / 2, 2u, 1u); size = (shoulder, height - 1u, 1u); surface = skin.side; }
+        cube west { at = (-2u, 2u, -1u); size = (1u, height - 1u, 2u); mirror_x = east; surface = skin.end; }
+        cube rim { at = (-mouth / 2, height + 1u, -mouth / 2); size = (mouth, 1u, 1u); surface = skin.rim; }
+        cube rear { at = (-mouth / 2, height + 1u, mouth / 2 - 1u); size = (mouth, 1u, 1u); surface = skin.rim; }
+        cube lip { at = (-mouth / 2 - spout, height + 1u, 1u - mouth / 2); size = (1u, 1u, mouth - 2u); surface = skin.lip; }
+        cube returnLip { at = (1u - spout, height + 1u, 1u - mouth / 2); size = (1u, 1u, mouth - 2u); surface = skin.lip; }
+        cube lower { at = (2u, height - 3u, -0.5u); size = (1u, 1u, 1u); surface = hardware.grip; }
+        cube heel { at = (2.25u, height - 2.25u, -0.5u); size = (1u, 1u, 1u); inflate = -0.25u; surface = hardware.grip; }
+        cube grip { at = (2.25u, height - 1.75u, -0.5u); size = (1u, 1u, 1u); inflate = -0.25u; surface = hardware.grip; }
+        cube stem { at = (2.25u, height - 1.25u, -0.5u); size = (1u, 1u, 1u); inflate = -0.25u; surface = hardware.grip; }
+        cube bend { at = (2.25u, height - 0.75u, -0.5u); size = (1u, 1u, 1u); inflate = -0.25u; surface = hardware.grip; }
+        cube upper { at = (2u, height, -0.5u); size = (1u, 1u, 1u); surface = hardware.grip; }
+        locator neck {
+          role = "cargo"; at = (0u, 2u, 0u);
+          capacity = (2u, height - 1u, 2u); load = (1u, 2u, 1u);
+          entry = (0u, height + 1u, 0u); exit = (0u, height + 1u, 0u);
+        }
       }
     }
   }

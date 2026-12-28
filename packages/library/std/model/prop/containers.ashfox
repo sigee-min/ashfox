@@ -158,14 +158,13 @@ module containers {
     chart fruit { layout = box; }
   }
   export component Fruit {
-    param height : unit = 2u;
-    param level : unit = 0u;
     requires rig rigging : rigid.RigidRig;
     requires surface skin : FruitSurface;
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube fruit { at = (-1u, level, -1u); size = (2u, height, 2u); surface = skin.fruit; }
+        cube apple { at = (-1.25u, 2u, -1u); size = (1u, 1u, 1u); surface = skin.fruit; }
+        cube pear { at = (0.25u, 2u, -1u); size = (1u, 1u, 1u); surface = skin.fruit; }
       }
     }
   }

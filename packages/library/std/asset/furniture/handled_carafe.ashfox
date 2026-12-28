@@ -9,6 +9,8 @@ model handled_carafe {
   anchor inspect : frame.Examine { at = (0u, 5u, 0u); action = "pour"; }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : vessel.Vessel { height = 4u; frame = rigid.RigidRig; skin = finishes.HandledCarafeFinish; }
-  use handle : vessel.Handle { height = 4u; frame = rigid.RigidRig; skin = vessel.GripFinish; }
+  use body : vessel.HandledVessel {
+    shoulder = 4u; spout = 0u;
+    frame = rigid.RigidRig; skin = finishes.HandledCarafeFinish; hardware = vessel.GripFinish;
+  }
 }

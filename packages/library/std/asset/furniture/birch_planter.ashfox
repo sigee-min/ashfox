@@ -3,23 +3,45 @@ model birch_planter {
   import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/decor_finishes" as finishes;
+  import "std/core/palette/nature" as nature;
 
   traits { tags = [desk_planter, plant]; access = [north]; activities = [inspect]; contact = foliage; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 6u, 0u); action = "inspect"; }
+  surface Leaves {
+    material opaque { edge_wear = 0.1; }
+    texture atlas {
+      density = 2; background = green; background_alpha = 255;
+      palette {
+        green = (nature.WoodlandFoliage.canopy_shadow, nature.WoodlandFoliage.canopy_base, nature.WoodlandFoliage.canopy_light);
+      }
+      chart crown { layout = box; fill = green; pattern border { paint = fill.light; width = 1px; edges = top; } }
+      chart canopy {
+        layout = box; fill = green;
+        pattern gradient { to = fill.light; axis = y; space = model; soft = 0.6; }
+        pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+      }
+    }
+  }
   component BirchPlanter {
     requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.BirchPlanterFinish;
+    requires surface foliage : Leaves;
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube pot { at = (-2u, 0u, -2u); size = (4u, 2u, 4u); surface = skin.hide1; }
-        cube trunk { at = (0u, 2u, 0u); size = (1u, 3u, 1u); surface = skin.spruce1; }
-        cube leaf { at = (-2u, 3u, -1u); size = (2u, 1u, 2u); surface = skin.birch1; }
-        cube crown { at = (-1u, 5u, -1u); size = (3u, 2u, 3u); surface = skin.birch2; }
+        cube pot { at = (-1.5u, 0u, -1.5u); size = (3u, 1u, 3u); surface = skin.hide1; }
+        cube rim { at = (-2u, 1u, -2u); size = (4u, 1u, 4u); surface = skin.birch2; }
+        cube stem { at = (-0.5u, 2u, -0.5u); size = (1u, 3u, 1u); surface = skin.birch1; }
+        cube branch { at = (-1.5u, 3u, -0.5u); size = (1u, 1u, 1u); surface = skin.spruce1; }
+        cube spray { at = (-2u, 4u, -1u); size = (1u, 1u, 2u); surface = foliage.canopy; }
+        cube twig { at = (0.5u, 4u, 0u); size = (1u, 1u, 1u); surface = skin.spruce1; }
+        cube bough { at = (1u, 5u, -0.5u); size = (1u, 1u, 2u); surface = foliage.canopy; }
+        cube crown { at = (-1u, 5u, -1.5u); size = (2u, 1u, 3u); surface = foliage.crown; }
+        cube tip { at = (-0.5u, 6u, -1u); size = (1u, 1u, 2u); surface = foliage.canopy; }
       }
     }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : BirchPlanter { rigging = rigid.RigidRig; skin = finishes.BirchPlanterFinish; }
+  use body : BirchPlanter { rigging = rigid.RigidRig; skin = finishes.BirchPlanterFinish; foliage = Leaves; }
 }

@@ -11,18 +11,32 @@ model mounted_astrolabe {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 4; background = base; background_alpha = 255;
-      palette { base = wood.WoodParams.oak_shadow; }
+      palette { base = wood.WoodParams.oak_shadow; ink = #53301b; gleam = #ffdb78; }
+      stamp ticks {
+        size = (4px, 4px);
+        rect long { at = (0px, 0px); size = (1px, 2px); fill = ink; }
+        dot short { at = (2px, 0px); fill = ink; }
+      }
+      stamp pin { size = (4px, 4px); rect boss { at = (1px, 1px); size = (2px, 2px); fill = gleam; } }
       chart basalt1 : frame.basalt {
         pattern gradient { to = fill.light; axis = y; space = model; soft = 0.7; }
         pattern border { paint = fill.light; width = 1px; edges = top; }
+        face north { stamp pin { at = (0px, 0px); } }
       }
       chart birch1 : frame.birch {
         pattern border { paint = fill.light; width = 1px; edges = top; }
+        face north {
+          stamp ticks { at = (0px, 0px); }
+          stamp ticks { at = (4px, 0px); }
+          stamp ticks { at = (8px, 0px); }
+          stamp ticks { at = (12px, 0px); }
+        }
       }
       chart brass1 : brass {
         pattern gradient { to = fill.light; axis = y; space = model; soft = 0.7; }
         pattern stripe { paint = fill.shadow; axis = u; period = 8px; width = 2px; }
       }
+      chart ring : brass {}
       chart spruce1 : frame.spruce {}
     }
   }
@@ -32,10 +46,12 @@ model mounted_astrolabe {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube base { at = (-3u, 0u, -1u); size = (6u, 1u, 2u); surface = skin.spruce1; }
-        cube dial { at = (-2u, 1u, 0u); size = (4u, 4u, 1u); surface = skin.brass1; }
-        cube axis { at = (0u, 1u, -1u); size = (1u, 4u, 1u); surface = skin.basalt1; }
-        cube pointer { at = (-2u, 3u, -2u); size = (4u, 1u, 1u); surface = skin.birch1; }
+        cube foot { at = (-3u, 0u, -1u); size = (6u, 1u, 2u); surface = skin.spruce1; }
+        cube lower { at = (-1.5u, 1u, 0u); size = (3u, 1u, 1u); surface = skin.brass1; }
+        cube upper { at = (-1.5u, 4u, 0u); size = (3u, 1u, 1u); surface = skin.brass1; }
+        cube west { at = (-2u, 2u, 0u); size = (1u, 2u, 1u); mirror_x = east; surface = skin.ring; }
+        cube pointer { at = (-2u, 2.5u, -1u); size = (4u, 1u, 1u); surface = skin.birch1; }
+        cube pivot { at = (-0.5u, 2.5u, -2u); size = (1u, 1u, 1u); surface = skin.basalt1; }
       }
     }
   }

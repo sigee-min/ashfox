@@ -6,20 +6,34 @@ model potted_bonsai {
 
   traits { tags = [bonsai_dish, plant]; access = [north]; activities = [inspect]; contact = foliage; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 6u, 0u); action = "inspect"; }
+  surface Detail {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = #562f20; }
+      chart tray : frame.hide {}
+      chart branch : frame.spruce {}
+    }
+  }
   component PottedBonsai {
     requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.PottedBonsaiFinish;
+    requires surface detail : Detail;
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube pot { at = (-2u, 0u, -2u); size = (4u, 2u, 4u); surface = skin.hide1; }
-        cube trunk { at = (0u, 2u, 0u); size = (1u, 3u, 1u); surface = skin.spruce1; }
-        cube leaf { at = (-2u, 3u, -1u); size = (2u, 1u, 2u); surface = skin.crimson1; }
-        cube crown { at = (-1u, 5u, -1u); size = (3u, 2u, 3u); surface = skin.crimson2; }
+        cube foot { at = (-1.5u, 0u, -1.5u); size = (3u, 1u, 3u); surface = skin.hide1; }
+        cube dish { at = (-2u, 1u, -2u); size = (4u, 1u, 4u); surface = detail.tray; }
+        cube root { at = (-1u, 2u, -0.5u); size = (1u, 1u, 1u); surface = skin.spruce1; }
+        cube bend { at = (-1u, 3u, -0.5u); size = (2u, 1u, 1u); surface = detail.branch; }
+        cube trunk { at = (0u, 4u, -0.5u); size = (1u, 1u, 1u); surface = skin.spruce1; }
+        cube left { at = (-2u, 4u, -1.5u); size = (2u, 1u, 2u); surface = skin.crimson1; }
+        cube right { at = (0u, 5u, -0.5u); size = (2u, 1u, 2u); surface = skin.crimson1; }
+        cube crown { at = (-1.5u, 6u, -1u); size = (3u, 1u, 2u); surface = skin.crimson2; }
       }
     }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : PottedBonsai { rigging = rigid.RigidRig; skin = finishes.PottedBonsaiFinish; }
+  use body : PottedBonsai { rigging = rigid.RigidRig; skin = finishes.PottedBonsaiFinish; detail = Detail; }
 }
