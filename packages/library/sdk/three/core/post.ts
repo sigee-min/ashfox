@@ -119,7 +119,6 @@ export class AshfoxPostGraph {
   private lastSurfaceWetness = 0;
   private lastPuddleCoverage = 0;
   private readonly prewarmPasses = makePrewarmSlot();
-  private passCompiles = 0;
   private readonly prewarmSun = makePrewarmSlot();
   private readonly prewarmWeather = makePrewarmSlot();
   private readonly prewarmPoint = makePrewarmSlot();
@@ -705,6 +704,7 @@ export class AshfoxPostGraph {
           slot.promise = null;
           slot.key = '';
         }
+        if (slot === this.prewarmPasses) throw err;
         if (
           !this.disposed &&
           slot.gen === gen &&
@@ -764,14 +764,9 @@ export class AshfoxPostGraph {
 
   private compilePasses(w: number, h: number, exposure: boolean) {
     this.ensureTargets(w, h);
-    const pending = withRenderPassState(this.renderer, () =>
+    return withRenderPassState(this.renderer, () =>
       this.pipe.compilePasses(this.warmTarget(), exposure),
     );
-    this.passCompiles++;
-    return pending.finally(() => {
-      this.passCompiles--;
-      if (this.disposed && !this.passCompiles) this.pipe.dispose();
-    });
   }
 
   private prewarmKey(scene: THREE.Scene, w: number, h: number) {
@@ -944,8 +939,7 @@ export class AshfoxPostGraph {
     this.prewarmWeatherGroup = undefined;
     this.invalidatePrewarm(true);
     this.continuationDepth.dispose();
-    // Three polls the material's current program until compileAsync settles.
-    if (!this.passCompiles) this.pipe.dispose();
+    this.pipe.dispose();
   }
 }
 

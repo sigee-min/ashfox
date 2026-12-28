@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { threeAdapter } from '../adapter';
 import { getWorldSunVisibilityPass } from '../sunVisibility';
-import { compileWorldPass } from '../regionalPrograms';
+import { compileWorldPass, disposeWorldPassMaterial } from '../regionalPrograms';
 import type { LookQualityTier } from '../../../spec/look';
 import {
   POST_BLOOM,
@@ -320,20 +320,20 @@ export class PostPipeline {
     );
   }
 
+  private get quadMaterials() {
+    return [...this.mats.all, ...this.motion.quadMaterials, ...this.screenLighting.quadMaterials];
+  }
+
   /** Submit both target variants before polling either. No pass runs, no
    * history or motion state advances, and the real materials own the programs. */
   compilePasses(target: THREE.WebGLRenderTarget, exposure: boolean) {
     const { renderer, quadMesh, quadScene, quadCam, mats } = this;
-    const { composite, all, lumaInit, lumaDown, lumaAdapt } = mats;
+    const { composite, lumaInit, lumaDown, lumaAdapt } = mats;
     const skip = exposure ? [composite] : [composite, lumaInit, lumaDown, lumaAdapt];
     const original = quadMesh.material;
     try {
       renderer.setRenderTarget(target);
-      quadMesh.material = [
-        ...all.filter((mat) => !skip.includes(mat)),
-        ...this.motion.quadMaterials,
-        ...this.screenLighting.quadMaterials,
-      ];
+      quadMesh.material = this.quadMaterials.filter((mat) => !skip.includes(mat));
       const intermediate = compileWorldPass(renderer, quadScene, quadCam);
       renderer.setRenderTarget(null);
       quadMesh.material = composite;
@@ -1025,13 +1025,13 @@ export class PostPipeline {
   dispose(): void {
     this.gbuffer.dispose();
     this.motion.dispose();
-    this.screenLighting.dispose();
     this.targets.release();
     uniformsOf(this.mats.composite).uEmissiveTex!.value = this.emptyEmissiveTex;
     this.quadGeo.dispose();
     this.fallbackRay3D.dispose();
     this.fallbackTex.dispose();
     this.emptyEmissiveTex.dispose();
-    for (let i = 0; i < this.mats.all.length; i += 1) this.mats.all[i]!.dispose();
+    // Three polls only the current program of each submitted material.
+    for (const material of this.quadMaterials) disposeWorldPassMaterial(material);
   }
 }
