@@ -111,6 +111,23 @@ registerTest(
     assert.equal(actual.generation, control.generation);
     const flat = KIT.replace('relief = 10m', 'relief = 0m').replace(/landform bay [^}]+}/, '');
     const plain = NEAR.replace(/zone core[^]*?preview/, 'preview');
+    // Removing the stream bed at x=63 exposes the lower outlet across the tile edge.
+    const reach = 'volume reach { op = subtract; low = (60b, 0b, -2b); high = (97b, 22b, 35b); }';
+    const flooded = deliveryWorld(
+      plain
+        .replaceAll('192m', '640m')
+        .replace('seed = 3', 'seed = 417')
+        .replace('terrain ground {', `terrain ground { ${reach}`),
+      flat.replace('relief = 0m', 'relief = 5m'),
+    );
+    for (const tx of [0, 1, 1, 0]) {
+      const t = regionalTile(flooded.plan, { tx, tz: 0 }).terrain;
+      const i = 32 * 64 + (tx ? 0 : 63);
+      assert.deepEqual(
+        [t.heights[i], t.waterKind[i], t.waterLevelTicks[i], t.waterDistance[i]],
+        [0, 1, 14, 0],
+      );
+    }
     const carved = deliveryWorld(
       plain.replace(
         'terrain ground {',

@@ -646,21 +646,29 @@ function held(
   original: WaterSpan | undefined,
 ) {
   if (h !== undefined && h <= projection.floor) return;
-  if (original && (h === undefined || h < original.level)) return original;
-  return projection.water.get(`${x},${z}`);
+  return (
+    projection.water.get(`${x},${z}`) ??
+    (original && (h === undefined || h < original.level) ? original : undefined)
+  );
 }
 
 // A breach can expose an existing low pocket beyond the footprint of the cut.
 // Visit only tiles the water reaches and stop at the signed domain boundary.
-function openGround(s: CatchmentSummary, spec: RegionTerrainSpec, projection: Projection) {
+function groundAt(s: CatchmentSummary, spec: RegionTerrainSpec, projection: Projection) {
   const terrain = normalizeTerrain(spec);
   const tiles = new Map<string, RegionTile>();
   const side = s.tileBlocks;
-  return (x: number, z: number, level: number) => {
+  const square: SquareState = {
+    kind: WATER_NONE,
+    level: 0,
+    root: -1,
+    rim: -INF,
+  };
+  return (x: number, z: number) => {
     const tx = floorDiv(x, side),
       tz = floorDiv(z, side);
     if (tx < terrain.minTx || tx >= terrain.maxTx || tz < terrain.minTz || tz >= terrain.maxTz)
-      return false;
+      return;
     const key = `${tx},${tz}`;
     let tile = tiles.get(key);
     if (!tile) {
@@ -668,15 +676,27 @@ function openGround(s: CatchmentSummary, spec: RegionTerrainSpec, projection: Pr
       tiles.set(key, tile);
     }
     const i = (z - tile.minZ) * side + x - tile.minX;
-    const h = projection.height(x, z) ?? tile.heights[i]!;
-    return (
-      !tile.waterKind[i] && h > projection.floor && h < level && level <= projection.ceiling(x, z)
-    );
+    const bed = tile.heights[i]!;
+    const h = projection.height(x, z) ?? bed;
+    if (h <= projection.floor) return;
+    const kind = tile.waterKind[i]! as WaterKind;
+    const level = tile.waterLevelTicks[i]!;
+    if (!kind || h >= level) return { h };
+    const flow = tile.flow[i]!;
+    // Lowered beds can receive water but cannot seed a flood from their old surface.
+    if (h < bed) {
+      if (kind !== WATER_STREAM) return { h };
+      const surface = Math.min(h + (level - bed), projection.ceiling(x, z));
+      return { h, stream: { kind, level: surface, flow, root: -1 } };
+    }
+    if (kind === WATER_LAKE) evalSquareRim(s, x, z, square);
+    const root = kind === WATER_LAKE ? square.root : -1;
+    return { h, water: { kind, level, flow, root } };
   };
 }
 
 function fillOpening(
-  open: ReturnType<typeof openGround>,
+  open: (x: number, z: number, level: number) => boolean,
   filled: Map<string, WaterSpan>,
   start: SignedCell,
   water: WaterSpan,
@@ -699,31 +719,27 @@ export function floodCuts(
   projection: Projection,
   cuts: readonly SignedCell[],
 ) {
-  const open = openGround(s, spec, projection);
+  const sample = groundAt(s, spec, projection);
+  const open = (x: number, z: number, level: number) => {
+    const cell = sample(x, z);
+    return !!cell && !cell.water && cell.h < level && level <= projection.ceiling(x, z);
+  };
   const sources: { cut: SignedCell; water: WaterSpan }[] = [];
-  let last: string | undefined, sample: ReturnType<typeof waterSampler>;
+  const streams = new Map<string, WaterSpan>();
   for (const cut of cuts) {
     const { x, z } = cut;
-    const tx = floorDiv(x, s.tileBlocks),
-      tz = floorDiv(z, s.tileBlocks);
-    if (last !== `${tx},${tz}`) {
-      last = `${tx},${tz}`;
-      sample = waterSampler(s, { tx, tz }, 1);
-    }
-    if (sample!(x, z)) continue;
-
+    const cell = sample(x, z);
+    if (!cell || cell.water) continue;
+    if (cell.stream) streams.set(`${x},${z}`, cell.stream);
     for (const [, dx, dz] of CARDINAL_DIRS) {
-      const u = x + dx,
-        v = z + dz;
-      const water = sample!(u, v);
-      if (!water) continue;
-      const h = projection.height(u, v);
-      if (held(projection, u, v, h, water)) sources.push({ cut, water });
+      const water = sample(x + dx, z + dz)?.water;
+      if (water) sources.push({ cut, water });
     }
   }
   const filled = new Map<string, WaterSpan>();
   sources.sort((a, b) => a.water.level - b.water.level || a.cut.z - b.cut.z || a.cut.x - b.cut.x);
   for (const { cut, water } of sources) fillOpening(open, filled, cut, water);
+  for (const [key, stream] of streams) if (!filled.has(key)) filled.set(key, stream);
   return filled;
 }
 
