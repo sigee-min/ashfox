@@ -1,10 +1,9 @@
 import { evaluateNumeric } from '../program/syntax/exprCore';
-import { bindFields, enumField } from '../program/syntax/domainFields';
-import { type DeclSchema, ashfoxNumberRatio } from '@ashfox/internal-contracts';
+import { bindFields, enumField, openExpressions } from '../program/syntax/domainFields';
+import { blockSchema, ashfoxNumberRatio } from '@ashfox/internal-contracts';
 import { CARDINAL_FACINGS, CARDINAL_LABEL } from './facings';
 import type {
   AshfoxAssignStmt,
-  AshfoxBlock,
   AshfoxExpr,
   AshfoxNamedBlock,
   AshfoxUnit,
@@ -20,7 +19,6 @@ import {
   type ExprVec3,
   type IntVec2,
   type StructureDesignRef,
-  type MaterialFields,
   type StructureScalarExpr,
 } from './contract';
 
@@ -33,13 +31,6 @@ export const designReference = (expr: AshfoxExpr): StructureDesignRef | undefine
   const [alias, design, field] = expr.segments;
   return { kind: 'design-ref', alias, design, field, span: expr.span };
 };
-
-export interface AttrEntry {
-  readonly source: AshfoxExpr;
-  readonly value: unknown;
-  readonly span: SourceSpan;
-  readonly unit?: AshfoxUnit;
-}
 
 const NUM_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'block', 'degree']);
 const NUM_PCT_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'block', 'degree', 'ratio']);
@@ -62,7 +53,7 @@ const deferred = (
   value !== null &&
   'kind' in value &&
   (value.kind === 'binary' || value.kind === 'unary' || value.kind === 'call');
-const exprToAttrValue = (expr: AshfoxExpr, file: string): unknown => {
+const literalValue = (expr: AshfoxExpr, file: string): unknown => {
   if (
     expr.kind === 'path' ||
     expr.kind === 'string' ||
@@ -71,11 +62,11 @@ const exprToAttrValue = (expr: AshfoxExpr, file: string): unknown => {
   )
     return expr.value;
   if (expr.kind === 'tuple' || expr.kind === 'list') {
-    return expr.elements.map((e) => exprToAttrValue(e, file));
+    return expr.elements.map((e) => literalValue(e, file));
   }
   if (expr.kind === 'map') {
     const out: Record<string, unknown> = {};
-    for (const entry of expr.entries) out[entry.key] = exprToAttrValue(entry.value, file);
+    for (const entry of expr.entries) out[entry.key] = literalValue(entry.value, file);
     return out;
   }
   if (expr.kind === 'number') {
@@ -90,318 +81,160 @@ const exprToAttrValue = (expr: AshfoxExpr, file: string): unknown => {
   return failAst(file, expr.span, 'scalar expression', expr.kind);
 };
 
-const readUnitNumber = (
-  expr: AshfoxExpr,
-): { readonly value: number; readonly unit: AshfoxUnit } | null => {
-  if (expr.kind === 'number' && expr.unit === 'unit') {
-    return { value: ashfoxNumberRatio(expr), unit: 'unit' };
-  }
-  if (expr.kind === 'unary' && expr.operand.kind === 'number' && expr.operand.unit === 'unit') {
-    const mag = ashfoxNumberRatio(expr.operand);
-    return { value: expr.operator === '-' ? -mag : mag, unit: 'unit' };
-  }
-  return null;
+export interface Field {
+  file: string;
+  name: string;
+  owner: SourceSpan;
+  span: SourceSpan;
+  source?: AshfoxExpr;
+  value: unknown;
+  unit?: AshfoxUnit;
+}
+type Reader = (field: Field) => unknown;
+type Child = Parameters<typeof bindFields>[4];
+
+const assignmentLiteral = (expr: AshfoxExpr, file: string) => {
+  const number = expr.kind === 'unary' ? expr.operand : expr;
+  const unit = number.kind === 'number' ? number.unit : undefined;
+  const value =
+    number.kind === 'number' && unit === 'unit'
+      ? ashfoxNumberRatio(number) * (expr.kind === 'unary' && expr.operator === '-' ? -1 : 1)
+      : literalValue(expr, file);
+  return { value, unit };
 };
 
-const directNumberUnit = (expr: AshfoxExpr): AshfoxUnit | undefined => {
-  if (expr.kind === 'number') return expr.unit;
-  if (expr.kind === 'unary' && expr.operand.kind === 'number') return expr.operand.unit;
-  return undefined;
+type Values<R extends Record<string, Reader>> = { [K in keyof R]: ReturnType<R[K]> };
+
+// A placement may ignore a mutually exclusive field. Surface conversion failures
+// only when construction consumes that field, in the same order as missing fields.
+const bindValue = <R extends Record<string, Reader>>(
+  readers: R,
+  values: Partial<Values<R>>,
+  field: Field,
+) => {
+  const { name } = field;
+  if (!Object.hasOwn(readers, name)) return;
+  try {
+    values[name as keyof R] = readers[name]!(field) as Values<R>[keyof R];
+  } catch (error) {
+    if (!(error instanceof StructureInputError)) throw error;
+    Object.defineProperty(values, name, {
+      enumerable: true,
+      get() {
+        throw error;
+      },
+    });
+  }
 };
 
-const readAssignEntry = (stmt: AshfoxAssignStmt, file: string): AttrEntry => {
-  const unitNum = readUnitNumber(stmt.value);
-  if (unitNum)
-    return {
-      source: stmt.value,
-      value: unitNum.value,
-      span: stmt.span,
-      unit: unitNum.unit,
+export const fields = <R extends Record<string, Reader>>(readers: R, open = false) => {
+  const schema = open ? openExpressions : blockSchema('structure', [], Object.keys(readers));
+  return (stmt: AshfoxNamedBlock, file: string, child?: Child) => {
+    const values: Partial<Values<R>> = Object.create(null);
+    const owner = stmt.span;
+    let invalid: StructureInputError | undefined;
+    // A duplicate or unknown key takes precedence over literal errors.
+    const bind = ({ path: name, value: source, span }: AshfoxAssignStmt) => {
+      if (invalid || (open && Object.hasOwn(values, name))) return;
+      let decoded;
+      try {
+        decoded = assignmentLiteral(source, file);
+      } catch (error) {
+        if (!(error instanceof StructureInputError)) throw error;
+        invalid = error;
+        return;
+      }
+      bindValue(readers, values, { file, name, owner, source, span, ...decoded });
     };
-  const unit = directNumberUnit(stmt.value);
-  return {
-    source: stmt.value,
-    value: exprToAttrValue(stmt.value, file),
-    span: stmt.span,
-    ...(unit ? { unit } : {}),
+    bindFields(schema, stmt.block, file, failAst, child, bind);
+    if (invalid) throw invalid;
+    const required = <K extends keyof R & string>(name: K): Values<R>[K] =>
+      values[name] ??
+      (readers[name]!({ file, name, owner, span: owner, value: undefined }) as Values<R>[K]);
+    const pick = <K extends keyof R>(...keys: K[]) => {
+      const out: Partial<Pick<Values<R>, K>> = {};
+      for (const key of keys) if (Object.hasOwn(values, key)) out[key] = values[key]!;
+      return out;
+    };
+    return { values, required, pick };
   };
 };
 
-export const attributes = (
-  block: AshfoxBlock,
-  file: string,
-  schema: DeclSchema,
-  child?: Parameters<typeof bindFields>[4],
-): Record<string, AttrEntry> => {
-  const attrs: Record<string, AttrEntry> = Object.create(null);
-  for (const stmt of bindFields(schema, block, file, failAst, child))
-    attrs[stmt.path] = readAssignEntry(stmt, file);
-  return attrs;
-};
+export const sameFields = <K extends string, T extends Reader>(keys: readonly K[], read: T) =>
+  Object.fromEntries(keys.map((k) => [k, read])) as Record<K, T>;
 
-export const splitBlockParts = (block: AshfoxBlock, file: string, schema: DeclSchema) => {
-  const blocks: AshfoxNamedBlock[] = [];
-  const attrs = attributes(block, file, schema, (stmt) => {
-    if (stmt.kind !== 'named-block')
-      return failAst(file, stmt.span, 'attribute or nested block', stmt.kind);
-    blocks.push(stmt);
-  });
-  return { attrs, blocks };
-};
+export const optional = <K extends string, T>(name: K, value: T | undefined) =>
+  (value === undefined ? {} : { [name]: value }) as Partial<Record<K, T>>;
 
-export const asScalar = (
-  file: string,
-  span: SourceSpan,
-  entry: AttrEntry | undefined,
-  name: string,
-): StructureScalarExpr => {
-  if (entry?.unit === 'unit') {
-    return failAst(file, entry.span, `${name} in blocks (b), not sub-voxel units (u)`, 'u');
-  }
-  return asScalarComponent(file, span, entry, name, entry?.value);
-};
+export const nestedBlocks =
+  (file: string, blocks: AshfoxNamedBlock[]): Child =>
+  (child) => {
+    if (child.kind !== 'named-block')
+      return failAst(file, child.span, 'attribute or nested block', child.kind);
+    blocks.push(child);
+  };
 
-const asScalarComponent = (
-  file: string,
-  span: SourceSpan,
-  entry: AttrEntry | undefined,
-  name: string,
-  value: unknown,
-): StructureScalarExpr =>
+const rejectUnit = ({ unit, file, span, name }: Field) => {
+  if (unit === 'unit') failAst(file, span, `${name} in blocks (b), not sub-voxel units (u)`, 'u');
+};
+const component = ({ file, span, name }: Field, value: unknown): StructureScalarExpr =>
   (typeof value === 'number' && Number.isFinite(value)) ||
   (typeof value === 'string' && value.length > 0) ||
   deferred(value)
     ? value
-    : failAst(file, entry?.span ?? span, `${name} component`, String(value));
+    : failAst(file, span, `${name} component`, String(value));
 
-export const asVec2 = (
-  file: string,
-  span: SourceSpan,
-  entry: AttrEntry | undefined,
-  name: string,
-): ExprVec2 => {
-  const val = entry?.value;
-  if (!Array.isArray(val) || val.length !== 2) {
-    failAst(file, entry?.span ?? span, `${name} = (x, z)`, String(val));
-  }
-  const arr = val as readonly unknown[];
-  return [
-    asScalarComponent(file, span, entry, name, arr[0]),
-    asScalarComponent(file, span, entry, name, arr[1]),
-  ];
+export const scalar = (f: Field) => {
+  rejectUnit(f);
+  return component(f, f.value);
 };
-
-export const asVec3 = (
-  file: string,
-  span: SourceSpan,
-  entry: AttrEntry | undefined,
-  name: string,
-): ExprVec3 =>
+export const vec2 = (f: Field): ExprVec2 => {
+  const v = f.value;
+  if (!Array.isArray(v) || v.length !== 2)
+    return failAst(f.file, f.span, `${f.name} = (x, z)`, String(v));
+  return [component(f, v[0]), component(f, v[1])];
+};
+export const vec3 = (f: Field): ExprVec3 =>
   readVec3(
-    entry?.value,
-    (x) => asScalarComponent(file, span, entry, name, x),
-    () => failAst(file, entry?.span ?? span, `${name} = (x, y, z)`, String(entry?.value)),
+    f.value,
+    (x) => component(f, x),
+    () => failAst(f.file, f.span, `${f.name} = (x, y, z)`, String(f.value)),
   );
-
-export const asIntVec2 = (
-  file: string,
-  span: SourceSpan,
-  entry: AttrEntry | undefined,
-  name: string,
-): IntVec2 => {
-  const val = entry?.value;
-  if (!Array.isArray(val) || val.length !== 2) {
-    failAst(file, entry?.span ?? span, `${name} = (x, z)`, String(val));
-  }
-  const [a, b] = val as readonly unknown[];
-  if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b)) {
-    failAst(file, entry?.span ?? span, `${name} = (int, int)`, String(val));
-  }
-  return [a as number, b as number];
+export const pair = ({ value: v, file, span, name }: Field): IntVec2 => {
+  if (!Array.isArray(v) || v.length !== 2)
+    return failAst(file, span, `${name} = (x, z)`, String(v));
+  if (!v.every(Number.isSafeInteger)) return failAst(file, span, `${name} = (int, int)`, String(v));
+  return [v[0], v[1]];
 };
-
-export const asBool = (
-  file: string,
-  span: SourceSpan,
-  entry: AttrEntry | undefined,
-  k: string,
-): boolean =>
-  typeof entry?.value === 'boolean'
-    ? entry.value
-    : failAst(file, entry?.span ?? span, `${k} = true|false`, String(entry?.value));
-
-export const asStr = (
-  file: string,
-  span: SourceSpan,
-  entry: AttrEntry | undefined,
-  expected: string,
-): string => {
-  const val = entry?.value;
-  return typeof val === 'string' && val.length > 0
-    ? val
-    : failAst(file, entry?.span ?? span, expected, String(val));
-};
-
-export const asOptStr = (
-  file: string,
-  span: SourceSpan,
-  entry: AttrEntry | undefined,
-  expected: string,
-): string | undefined => (entry === undefined ? undefined : asStr(file, span, entry, expected));
-
-export const asInt = (
-  file: string,
-  span: SourceSpan,
-  entry: AttrEntry | undefined,
-  name: string,
-): number => {
-  if (entry?.unit === 'unit') {
-    return failAst(file, entry.span, `${name} in blocks (b), not sub-voxel units (u)`, 'u');
-  }
-  const val = entry?.value;
-  return typeof val === 'number' && Number.isSafeInteger(val)
-    ? val
-    : failAst(file, entry?.span ?? span, `${name} = <int>`, String(val));
-};
-
-export const asNum = (
-  file: string,
-  span: SourceSpan,
-  entry: AttrEntry | undefined,
-  name: string,
-): number => {
-  if (entry?.unit === 'unit') {
-    return failAst(file, entry.span, `${name} in blocks (b), not sub-voxel units (u)`, 'u');
-  }
-  const val = entry?.value;
-  return typeof val === 'number' && Number.isFinite(val)
-    ? val
-    : failAst(file, entry?.span ?? span, `${name} = <number>`, String(val));
-};
-
-export const asSubvoxel16 = (
-  file: string,
-  span: SourceSpan,
-  entry: AttrEntry | undefined,
-  name: string,
-): number => {
-  if (!entry || typeof entry.value !== 'number' || !Number.isFinite(entry.value)) {
-    return failAst(
-      file,
-      entry?.span ?? span,
-      `${name} = <number>b or <number>u`,
-      String(entry?.value),
-    );
-  }
-  if (entry.unit === 'block') return Math.round(entry.value * 16);
-  if (entry.unit === 'unit') return Math.round(entry.value);
-  return failAst(
-    file,
-    entry.span,
-    `${name} with explicit unit b or u (e.g. 0.25b or 4u)`,
-    String(entry.value),
-  );
-};
-
-export const asFacing = (
-  file: string,
-  span: SourceSpan,
-  entry: AttrEntry | undefined,
-): CardinalFacing =>
+export const bool = ({ value, file, span, name }: Field) =>
+  typeof value === 'boolean' ? value : failAst(file, span, `${name} = true|false`, String(value));
+export const text = ({ value, file, span, name }: Field) =>
+  typeof value === 'string' && value.length ? value : failAst(file, span, name, String(value));
+export const material = (f: Field) => (f.source && designReference(f.source)) ?? text(f);
+export const facing = (f: Field): CardinalFacing =>
   enumField(
-    asStr(file, span, entry, `scalar ${CARDINAL_LABEL}`),
+    text({ ...f, name: 'scalar ' + CARDINAL_LABEL }),
     CARDINAL_FACINGS,
-    file,
-    entry?.span ?? span,
+    f.file,
+    f.span,
     CARDINAL_LABEL,
     failAst,
   );
-
-export const asOptFacing = (
-  file: string,
-  span: SourceSpan,
-  entry: AttrEntry | undefined,
-): CardinalFacing | undefined =>
-  entry === undefined ? undefined : asFacing(file, entry.span ?? span, entry);
-
-export const asRotate = (file: string, entry: AttrEntry | undefined): BlockRotation => {
-  if (entry === undefined) return 0;
-  const val = entry.value;
-  return val === 0 || val === 90 || val === 180 || val === 270
-    ? val
-    : failAst(file, entry.span, 'rotate = 0|90|180|270', String(val));
+const numeric = (f: Field, label: string, valid: (n: number) => boolean) => {
+  rejectUnit(f);
+  return typeof f.value === 'number' && valid(f.value)
+    ? f.value
+    : failAst(f.file, f.span, `${f.name} = <${label}>`, String(f.value));
 };
-
-export const readMaterial = (
-  file: string,
-  span: SourceSpan,
-  attrs: Record<string, AttrEntry>,
-  key: string,
-): string | StructureDesignRef => {
-  const entry = attrs[key];
-  return (entry && designReference(entry.source)) ?? asStr(file, span, entry, key);
+export const int = (f: Field) => numeric(f, 'int', Number.isSafeInteger);
+export const num = (f: Field) => numeric(f, 'number', Number.isFinite);
+export const subvoxel = ({ value, unit, name, file, span }: Field) => {
+  if (typeof value !== 'number' || !Number.isFinite(value))
+    return failAst(file, span, `${name} = <number>b or <number>u`, String(value));
+  if (unit === 'block' || unit === 'unit') return Math.round(value * (unit === 'block' ? 16 : 1));
+  return failAst(file, span, `${name} with explicit unit b or u (e.g. 0.25b or 4u)`, String(value));
 };
-
-export const pickMaterials = <K extends string>(
-  file: string,
-  span: SourceSpan,
-  attrs: Record<string, AttrEntry>,
-  keys: readonly K[],
-): MaterialFields<K, StructureDesignRef> => {
-  const out: Partial<Record<K, string | StructureDesignRef>> = {};
-  for (const key of keys) {
-    if (attrs[key]) out[key] = readMaterial(file, span, attrs, key);
-  }
-  return out;
-};
-
-export const pickOptStrs = (
-  file: string,
-  span: SourceSpan,
-  attrs: Record<string, AttrEntry>,
-  keys: readonly (readonly [string, string])[],
-): Record<string, string> => {
-  const out: Record<string, string> = {};
-  for (const [src, dst] of keys) {
-    if (attrs[src] !== undefined) out[dst] = asStr(file, span, attrs[src], src);
-  }
-  return out;
-};
-
-const JETTY_ATTR_DIRS: readonly (readonly [string, CardinalFacing])[] = [
-  ['jetty_n', 'north'],
-  ['jetty_e', 'east'],
-  ['jetty_s', 'south'],
-  ['jetty_w', 'west'],
-];
-
-const readJettyAmount = (file: string, span: SourceSpan, entry: AttrEntry, key: string): number => {
-  const n = asInt(file, span, entry, key);
-  if (n < 0 || n > 2) failAst(file, entry.span, `${key} within 0..2`, String(n));
-  return n;
-};
-
-export const parseFloorJetty = (
-  file: string,
-  span: SourceSpan,
-  attrs: Record<string, AttrEntry>,
-): Readonly<Partial<Record<CardinalFacing, number>>> | undefined => {
-  const out: Partial<Record<CardinalFacing, number>> = {};
-  if (attrs.jetty !== undefined) {
-    const base = readJettyAmount(file, span, attrs.jetty, 'jetty');
-    if (base > 0) {
-      out.north = base;
-      out.east = base;
-      out.south = base;
-      out.west = base;
-    }
-  }
-  for (const [key, dir] of JETTY_ATTR_DIRS) {
-    const entry = attrs[key];
-    if (entry === undefined) continue;
-    const val = readJettyAmount(file, span, entry, key);
-    if (val > 0) out[dir] = val;
-    else delete out[dir];
-  }
-  return Object.keys(out).length > 0 ? out : undefined;
-};
+export const rotate = ({ value, file, span }: Field): BlockRotation =>
+  value === 0 || value === 90 || value === 180 || value === 270
+    ? value
+    : failAst(file, span, 'rotate = 0|90|180|270', String(value));

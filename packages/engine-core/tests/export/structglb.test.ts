@@ -84,6 +84,27 @@ const structure = compileStructureUnits(
   const parse = (s: string) => parseStructureSource(s, 'keep.ashfox');
   for (const key of ['absent', 'glass'])
     assert.throws(() => parse(source.replace('collision oak', 'collision ' + key)), /collision/);
+  const malformed = source.replace(
+    '  box',
+    '  box { from = false; from = 1; } floor f { height = false; set { at = true; } } box',
+  );
+  assert.throws(
+    () => parse(malformed),
+    (error) => {
+      assert.ok(error instanceof StructureInputError);
+      assert.deepEqual(
+        error.diagnostics.map(({ message, location }) => {
+          const { start, end } = location!.span!;
+          return [message, malformed.slice(start.offset, end.offset)];
+        }),
+        [
+          ['expected unique property "from"; got from', 'from = 1;'],
+          ['expected at = (x, y, z); got true', 'at = true;'],
+        ],
+      );
+      return true;
+    },
+  );
   const result = compileStructureUnits(
     testStructureCatalog,
     'keep.ashfox',
