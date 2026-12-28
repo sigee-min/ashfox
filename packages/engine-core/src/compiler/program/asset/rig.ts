@@ -1,12 +1,11 @@
 import { compareText } from '@ashfox/internal-contracts';
-import { bakeClip } from '../../../animation/bake';
+import { bakeClipWithFootLockSpecs } from '../../../animation/bake';
 import type {
   BakedChannel,
   BakedClip,
   BakedKey,
   ClipSpec,
   JointChannelKind,
-  IkLimbSpec,
   LayerSpec,
   PoseKeyframe,
   Quat,
@@ -14,9 +13,8 @@ import type {
   RigSpec,
   TransformKeyframe as BakeKey,
 } from '../../../animation/contract';
-import { resolveGaitContactSchedule } from '../../../animation/gait';
-import { deriveGaitRigMetrics } from '../../../animation/layers';
 import { hasLargeEulerStep } from '../../../animation/layerSample';
+import { quaternionToEulerXyzDegrees } from '../../../animation/numericChannel';
 import {
   conjugateQuat,
   IDENTITY_QUAT,
@@ -26,7 +24,6 @@ import {
   quatFromEulerXyzDeg,
 } from '../../../animation/quat';
 import { IkConstraintError } from '../../../animation/ik';
-import { buildRigJointIndex, computeWorldTransforms } from '../../../animation/rigIndex';
 import { evaluateFootLockGates, type FootLockGateSpec } from '../../../animation/footLock';
 import { bindRetarget } from '../../../animation/retarget';
 import { MotionBakeBudgetError } from '../../../animation/schedule';
@@ -427,24 +424,8 @@ const lowerStaticChannel = (
 
 // ── Motion baking ────────────────────────────────────────────────────────────────────────────
 
+const round4 = (n: number): number => (Math.abs(n) < 1e-6 ? 0 : Number(n.toFixed(4)));
 const round6 = (n: number): number => (Math.abs(n) < 1e-6 ? 0 : Number(n.toFixed(6)));
-
-const quatToEulerDeg = (q: Quat): Vec3 => {
-  const [x, y, z, w] = normalizeQuat(q);
-  const sinY = Math.max(-1, Math.min(1, 2 * (w * y + x * z)));
-  const ry = Math.asin(sinY);
-  const rx =
-    Math.abs(sinY) < 0.99999
-      ? Math.atan2(2 * (w * x - y * z), 1 - 2 * (x * x + y * y))
-      : Math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + z * z));
-  const rz =
-    Math.abs(sinY) < 0.99999 ? Math.atan2(2 * (w * z - x * y), 1 - 2 * (y * y + z * z)) : 0;
-  const clean = (v: number): number => {
-    const deg = (v * 180) / Math.PI;
-    return Math.abs(deg) < 1e-6 ? 0 : Number(deg.toFixed(4));
-  };
-  return [clean(rx), clean(ry), clean(rz)];
-};
 
 const toVec3 = (
   val: TypedMotionKey['value'],
@@ -491,39 +472,6 @@ const toLayerSpec = (
     curve: pk.curve,
   })),
 });
-
-const attachGaitIkSchedules = (
-  rigBase: RigSpec,
-  motion: TypedMotion,
-  duration: number,
-): RigSpec => {
-  const activeGaits = motion.layers.filter((l) => l.gait && l.weight > 0);
-  if (activeGaits.length === 0) return rigBase;
-  const gaitRig = deriveGaitRigMetrics(rigBase);
-  const bindings = new Map<
-    string,
-    Pick<IkLimbSpec, 'footLockWindows' | 'groundVelocity' | 'yawRate'>
-  >();
-  const loop = motion.loop === 'loop';
-  for (const layer of activeGaits) {
-    const gait = layer.gait!;
-    const schedule = resolveGaitContactSchedule(gait, duration, loop, gaitRig);
-    for (const [id, footLockWindows] of Object.entries(schedule.windows)) {
-      bindings.set(id, {
-        footLockWindows,
-        groundVelocity: schedule.groundVelocity,
-        yawRate: schedule.yawRate,
-      });
-    }
-  }
-  return {
-    ...rigBase,
-    ikLimbs: (rigBase.ikLimbs ?? []).map((ik) => ({
-      ...ik,
-      ...bindings.get(ik.id),
-    })),
-  };
-};
 
 const buildRigSpec = (
   rig: TypedRigContract,
@@ -609,10 +557,11 @@ const lowerBakedKey = (
 ): TransformKeyframe => {
   if (property === 'rotation') {
     const rel = normalizeQuat(mulQuat(invRest, k.value as Quat));
+    const [rx, ry, rz] = quaternionToEulerXyzDegrees(rel);
     return {
       id: keyId,
       timeSeconds: k.time,
-      value: quatToEulerDeg(rel),
+      value: [round4(rx), round4(ry), round4(rz)],
       quaternion: [round6(rel[0]), round6(rel[1]), round6(rel[2]), round6(rel[3])],
       interpolation: k.interpolation,
     };
@@ -741,35 +690,10 @@ const lowerClipKeyValue = (
   return [restScale[0] * v[0], restScale[1] * v[1], restScale[2] * v[2]];
 };
 
-const buildFootLockGateSpecs = (rigSpec: RigSpec): readonly FootLockGateSpec[] => {
-  const rigIndex = buildRigJointIndex(rigSpec.joints);
-  const restPose = Object.fromEntries(
-    rigSpec.joints.map((j) => [
-      j.id,
-      { position: j.restPosition, rotation: j.restRotation, scale: j.restScale },
-    ]),
-  );
-  const restWorld = computeWorldTransforms(rigIndex, restPose);
-  const specs: FootLockGateSpec[] = [];
-  for (const ik of rigSpec.ikLimbs ?? []) {
-    if (!ik.footLockWindows?.length) continue;
-    const endJoint = rigIndex.byId.get(ik.endEffectorId);
-    const upperJoint = rigIndex.byId.get(ik.chain[0]);
-    const groundY = ik.ground ?? 0;
-    const restEndY = restWorld.get(ik.endEffectorId)?.pos[1] ?? groundY;
-    specs.push({
-      limbId: ik.id,
-      side: endJoint?.side ?? upperJoint?.side ?? ik.id,
-      endEffectorId: ik.endEffectorId,
-      groundY,
-      soleOffsetY: restEndY - groundY,
-      windows: ik.footLockWindows,
-      yawRate: ik.yawRate,
-      ...(ik.groundVelocity ? { groundVelocity: ik.groundVelocity } : {}),
-    });
-  }
-  return specs;
-};
+interface FootLockGatePlan {
+  readonly joints: readonly RigJoint[];
+  readonly specs: readonly FootLockGateSpec[];
+}
 
 const handleLoweringError = (c: RigMotionCtx, error: unknown): null => {
   if (error instanceof IkConstraintError) {
@@ -783,15 +707,15 @@ const handleLoweringError = (c: RigMotionCtx, error: unknown): null => {
 
 const finalizeMotionClip = (
   c: RigMotionCtx,
-  bones: readonly BoneNode[],
   motion: TypedMotion,
   clip: AnimationClip,
   initialDiagnostics: number,
+  gate?: FootLockGatePlan,
 ): AnimationClip | null => {
   try {
     const hasGait = motion.layers.some((l) => l.gait !== null && l.weight > 0);
     const finalClip = c.retarget?.(clip, motion.iks.length > 0 || hasGait) ?? clip;
-    verifyFinalFootLockGates(c, bones, motion, finalClip);
+    if (gate && gate.specs.length > 0) verifyFinalFootLockGates(c, gate, finalClip);
     return c.diagnostics.length === initialDiagnostics ? finalClip : null;
   } catch (error) {
     return handleLoweringError(c, error);
@@ -804,7 +728,10 @@ const bakeMotion = (
   motion: TypedMotion,
   clipId: string,
   timing: MotionTiming,
-): AnimationClip | null => {
+): {
+  readonly clip: AnimationClip | null;
+  readonly gate?: FootLockGatePlan;
+} => {
   const rigSpec = buildRigSpec(c.rig, bones, motion, timing.duration);
   const layers: LayerSpec[] = [
     ...(motion.tracks.length || motion.waves.length || motion.poseKeys.length
@@ -843,11 +770,12 @@ const bakeMotion = (
     combat: motion.combat,
     cues: motion.cues,
   };
-  let baked: ReturnType<typeof bakeClip>;
+  let baked: BakedClip;
+  let footLockSpecs: readonly FootLockGateSpec[];
   try {
-    baked = bakeClip(clipSpec);
+    ({ baked, footLockSpecs } = bakeClipWithFootLockSpecs(clipSpec));
   } catch (error) {
-    return handleBakeError(c, error);
+    return { clip: handleBakeError(c, error) };
   }
   const jointById = new Map(rigSpec.joints.map((j) => [j.id, j]));
   const authored = new Set(motion.tracks.map((t) => `${t.target}:${t.property}`));
@@ -862,14 +790,17 @@ const bakeMotion = (
     const lowered = lowerBakedChannel(c, ch, joint, motion.symbol.key);
     if (lowered) channels.push(lowered);
   }
-  return makeClip(
-    clipId,
-    motion,
-    timing,
-    channels.sort((a, b) => compareText(a.id, b.id)),
-    baked.cues,
-    baked.travel,
-  );
+  return {
+    clip: makeClip(
+      clipId,
+      motion,
+      timing,
+      channels.sort((a, b) => compareText(a.id, b.id)),
+      baked.cues,
+      baked.travel,
+    ),
+    gate: { joints: rigSpec.joints, specs: footLockSpecs },
+  };
 };
 
 // ── Top-level rig & motion lowering ──────────────────────────────────────────────────────────
@@ -886,20 +817,10 @@ type CanonicalRigLoweringResult =
 
 const verifyFinalFootLockGates = (
   c: RigMotionCtx,
-  bones: readonly BoneNode[],
-  motion: TypedMotion,
+  gate: FootLockGatePlan,
   clip: AnimationClip,
 ): void => {
-  const hasGait = motion.layers.some((l) => l.gait !== null && l.weight > 0);
-  if (motion.iks.length === 0 && !hasGait) return;
-  const rigSpec = attachGaitIkSchedules(
-    buildRigSpec(c.rig, bones, motion, clip.durationSeconds),
-    motion,
-    clip.durationSeconds,
-  );
-  const specs = buildFootLockGateSpecs(rigSpec);
-  if (specs.length === 0) return;
-  const jointById = new Map(rigSpec.joints.map((j) => [j.id, j]));
+  const jointById = new Map(gate.joints.map((j) => [j.id, j]));
   const bakedClip: BakedClip = {
     id: clip.id,
     name: clip.name,
@@ -920,7 +841,7 @@ const verifyFinalFootLockGates = (
     cues: clip.cues ?? [],
     sampledFrames: Math.max(2, Math.round(clip.durationSeconds * clip.fps)),
   };
-  for (const failure of evaluateFootLockGates(bakedClip, rigSpec.joints, specs)) {
+  for (const failure of evaluateFootLockGates(bakedClip, gate.joints, gate.specs)) {
     addIssue(c.diagnostics, c.loc, 'asset.motion-ik-gate', failure);
   }
 };
@@ -967,8 +888,9 @@ const lowerSingleMotion = (
   }
   if (exprSpecs.length > 0) expressionSpecsByClipId[clipId] = exprSpecs;
   let clip: AnimationClip | null = null;
+  let gate: FootLockGatePlan | undefined;
   if (shouldUseMotionBake(motion)) {
-    clip = bakeMotion(c, bones, motion, clipId, timing);
+    ({ clip, gate } = bakeMotion(c, bones, motion, clipId, timing));
   } else if (
     (!Array.isArray(motion.tracks) || motion.tracks.length === 0) &&
     (motion.expressions?.length ?? 0) === 0
@@ -995,7 +917,7 @@ const lowerSingleMotion = (
       );
   }
   if (c.diagnostics.length !== initialDiagnostics || !clip) return null;
-  return finalizeMotionClip(c, bones, motion, clip, initialDiagnostics);
+  return finalizeMotionClip(c, motion, clip, initialDiagnostics, gate);
 };
 
 export const lowerAssetRigAndMotions = (

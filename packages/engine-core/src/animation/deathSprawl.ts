@@ -48,7 +48,7 @@ const collectSubtreeIds = (
   return out;
 };
 
-const findLowestVertex = (
+export const findLowestVertex = (
   boneIds: readonly string[],
   boundsByBone: ReadonlyMap<string, readonly Vec3[]>,
   world: ReadonlyMap<string, WorldPose>,

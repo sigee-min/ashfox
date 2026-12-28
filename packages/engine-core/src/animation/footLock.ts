@@ -1,10 +1,10 @@
 import { add3, length3, normalize3, scale3, sub3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
-import type { BakedClip, FootLockWindow, Quat, RigJoint } from './contract';
+import type { BakedClip, FootLockWindow, IkLimbSpec, Quat, RigJoint } from './contract';
 import { clampCos, computeSoftReach, orthogonalPole } from './ellipsoidReach';
 import { prepareBakedChannels } from './numericChannel';
 import { IDENTITY_QUAT, quatBetweenVectors } from './quat';
-import { buildRigJointIndex, computeWorldTransforms } from './rigIndex';
+import { buildRigJointIndex, computeRestWorldTransforms, type RigJointIndex } from './rigIndex';
 import { prepareBakedWorldSampler, type BakedWorldSampler, type WorldPose } from './worldPose';
 
 export const EPS = 1e-6;
@@ -211,7 +211,11 @@ const activeFootLockWindow = (
   for (let i = 0; i < windows.length; i += 1) {
     const w = windows[i]!;
     if (phase >= w.start - EPS && phase <= w.end + EPS) {
-      return { index: i, group: meta.groups[i]!, cycleOffset: meta.wrappedHead[i] ? 1 : 0 };
+      return {
+        index: i,
+        group: meta.groups[i]!,
+        cycleOffset: meta.wrappedHead[i] ? 1 : 0,
+      };
     }
   }
   return { index: -1, group: -1, cycleOffset: 0 };
@@ -279,6 +283,41 @@ export interface FootLockGateSpec {
   readonly yawRate?: number;
   readonly groundVelocity?: readonly [number, number, number];
 }
+
+export const buildFootLockGateSpecs = (
+  rigIndex: RigJointIndex,
+  entries: readonly {
+    readonly limb: IkLimbSpec;
+    readonly constraints: readonly {
+      readonly kind: 'gait' | 'explicit';
+      readonly windows: readonly FootLockWindow[];
+      readonly groundVelocity?: Vec3;
+      readonly yawRate?: number;
+    }[];
+  }[],
+  restWorld: ReadonlyMap<string, WorldPose> = computeRestWorldTransforms(rigIndex),
+): readonly FootLockGateSpec[] => {
+  const specs: FootLockGateSpec[] = [];
+  for (const { limb, constraints } of entries) {
+    const constraint = constraints.at(-1);
+    if (!constraint || constraint.windows.length === 0) continue;
+    const endJoint = rigIndex.byId.get(limb.endEffectorId);
+    const upperJoint = rigIndex.byId.get(limb.chain[0]);
+    const groundY = limb.ground ?? 0;
+    const restEndY = restWorld.get(limb.endEffectorId)?.pos[1] ?? groundY;
+    specs.push({
+      limbId: limb.id,
+      side: endJoint?.side ?? upperJoint?.side ?? limb.id,
+      endEffectorId: limb.endEffectorId,
+      groundY,
+      soleOffsetY: restEndY - groundY,
+      windows: constraint.windows,
+      yawRate: constraint.kind === 'gait' ? constraint.yawRate : limb.yawRate,
+      ...(constraint.groundVelocity ? { groundVelocity: constraint.groundVelocity } : {}),
+    });
+  }
+  return specs;
+};
 
 const collectLockSampleTimes = (clip: BakedClip): readonly number[] => {
   const times = new Set<number>([0, clip.duration]);
@@ -361,15 +400,7 @@ export const evaluateFootLockGates = (
   const sampleWorld = prepareBakedWorldSampler(joints, clip.channels, samplers);
   const times = collectLockSampleTimes(clip);
   const loop = clip.loop === 'loop';
-  const restWorld: Map<string, WorldPose> = computeWorldTransforms(
-    buildRigJointIndex(joints),
-    Object.fromEntries(
-      joints.map((j) => [
-        j.id,
-        { position: j.restPosition, rotation: j.restRotation, scale: j.restScale },
-      ]),
-    ),
-  );
+  const restWorld: Map<string, WorldPose> = computeRestWorldTransforms(buildRigJointIndex(joints));
   for (const spec of specs) {
     checkSingleFootLockSpec(clip, spec, times, sampleWorld, restWorld, loop, failures);
   }

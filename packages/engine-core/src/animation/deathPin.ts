@@ -11,7 +11,7 @@ import {
   type DecimateQuatFn,
   type DecimateVec3Fn,
 } from './deathPinChannels';
-import { solveFloorSprawl, type SprawlFrameState } from './deathSprawl';
+import { findLowestVertex, solveFloorSprawl, type SprawlFrameState } from './deathSprawl';
 import {
   sampleComposedNumericTransformChannel,
   sampleComposedQuaternionChannel,
@@ -22,7 +22,6 @@ import {
   IDENTITY_WORLD,
   composeWorldPose,
   localVectorOf,
-  worldPointOf,
   worldPoseFromTrs,
   type WorldPose,
 } from './worldPose';
@@ -72,17 +71,14 @@ const collapseBlendWeight = (time: number, duration: number): number => {
 
 const computeMinMeshY = (
   skinBounds: readonly SkinBonePoints[],
+  boundsByBone: ReadonlyMap<string, readonly Vec3[]>,
   world: ReadonlyMap<string, WorldPose>,
 ): number => {
-  let minY = Infinity;
-  for (const entry of skinBounds) {
-    const pose = world.get(entry.boneId);
-    if (!pose) continue;
-    for (const pt of entry.localPoints) {
-      const y = worldPointOf(pose, pt)[1];
-      if (y < minY) minY = y;
-    }
-  }
+  const { minY } = findLowestVertex(
+    skinBounds.map((b) => b.boneId),
+    boundsByBone,
+    world,
+  );
   return Number.isFinite(minY) ? minY : 0;
 };
 
@@ -180,8 +176,8 @@ const pinSingleClip = (
   );
   const rows = frames.map((fw) => ({
     time: fw.time,
-    minBodyY: computeMinMeshY(body, fw.world),
-    minCoreY: computeMinMeshY(core, fw.world),
+    minBodyY: computeMinMeshY(body, boundsByBone, fw.world),
+    minCoreY: computeMinMeshY(core, boundsByBone, fw.world),
     relPos: sampleVec3Ch(posCh, fw.time, [0, 0, 0]),
   }));
   const hasPelvis = pinBone.role === 'hips';
@@ -273,6 +269,7 @@ export const pinDeathAnimationsToGround = (
   const boundsByBone = new Map(skinBounds.map((b) => [b.boneId, b.localPoints]));
   const restMinBodyY = computeMinMeshY(
     body,
+    boundsByBone,
     sampleClipFrame(allBones, boneMap, new Map(), 0, 0).world,
   );
   const pinBone =

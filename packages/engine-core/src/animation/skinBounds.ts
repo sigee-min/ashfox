@@ -5,14 +5,7 @@ import { localCorners } from '../model/measurement/geometry';
 import { nodeOrigin, type BoneNode, type SceneNode } from '../model/scene';
 import { canonicalRotatePoint } from '../model/transform';
 import type { SkinBonePoints } from './contract';
-import { quatFromEulerXyzDeg } from './quat';
-import {
-  IDENTITY_WORLD,
-  composeWorldPose,
-  localVectorOf,
-  worldPoseFromTrs,
-  type WorldPose,
-} from './worldPose';
+import { localVectorOf, poseBonesAt, type WorldPose } from './worldPose';
 
 export { nodeOrigin } from '../model/scene';
 
@@ -31,32 +24,6 @@ const toRestWorld = (localPt: Vec3, chain: readonly SceneNode[]): Vec3 => {
     );
   }
   return pt;
-};
-
-const resolveSceneBoneRest = (
-  id: string,
-  boneMap: ReadonlyMap<string, BoneNode>,
-  out: Map<string, WorldPose>,
-  visiting: Set<string>,
-): WorldPose => {
-  const cached = out.get(id);
-  if (cached) return cached;
-  const bone = boneMap.get(id);
-  if (!bone || visiting.has(id)) return IDENTITY_WORLD;
-  const parent = bone.parentId ? boneMap.get(bone.parentId) : undefined;
-  const localPos = parent ? sub3(nodeOrigin(bone), nodeOrigin(parent)) : nodeOrigin(bone);
-  const localQuat = quatFromEulerXyzDeg(bone.transform.rotation);
-  if (!parent) {
-    const val = worldPoseFromTrs(localPos, localQuat, bone.transform.scale);
-    out.set(id, val);
-    return val;
-  }
-  visiting.add(id);
-  const p = resolveSceneBoneRest(parent.id, boneMap, out, visiting);
-  visiting.delete(id);
-  const val = composeWorldPose(p, localPos, localQuat, bone.transform.scale);
-  out.set(id, val);
-  return val;
 };
 
 const findOwningBoneChain = (
@@ -108,8 +75,7 @@ export const collectSceneSkinBounds = (
     nodeMap.set(n.id, n);
     if (n.kind === 'bone') boneMap.set(n.id, n);
   }
-  const restWorld = new Map<string, WorldPose>();
-  for (const b of boneMap.values()) resolveSceneBoneRest(b.id, boneMap, restWorld, new Set());
+  const restWorld = poseBonesAt(Object.fromEntries(boneMap), new Map(), 0);
   const byBone = new Map<string, Vec3[]>();
   for (const node of geomNodes) appendNodeBounds(node, nodeMap, boneMap, restWorld, byBone);
   return [...byBone.entries()].map(([boneId, localPoints]) => ({ boneId, localPoints }));
