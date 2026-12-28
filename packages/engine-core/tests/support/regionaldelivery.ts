@@ -320,7 +320,8 @@ export const hosted = async (root: string, banded = false): Promise<void> => {
     check(2);
     const below = Array.from({ length: 37 }, (_, i) => dig(1 - i));
     await world.streamAround([0.5, -24, 56.5]);
-    assert.ok('revision' in world.applyEdits(world.revision, below));
+    const excavation = world.applyEdits(world.revision, below);
+    assert.ok('revision' in excavation, JSON.stringify(excavation));
     check();
     assert.ok('revision' in world.restore(world.revision, empty));
     await world.streamAround([0.5, 8, 0.5]);
@@ -390,7 +391,15 @@ export const deliveryWorld = (
   assert.ok(planned.ok, planned.ok ? '' : planned.error.message);
   const { plan } = planned;
   const scene = delivery.resolveRegionalScene(input, plan, { scope, read: access.read, gridOf });
-  const world = { input, plan, surfaces: skin, scene, revision: 'test', ...kinds };
+  const world = {
+    input,
+    plan,
+    surfaces: skin,
+    scene,
+    revision: 'test',
+    voxelModule: loadVoxelModule(),
+    ...kinds,
+  };
   return { pack, input, plan, scene, world };
 };
 /** The things a tile lists as standing on it. */

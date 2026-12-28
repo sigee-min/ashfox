@@ -47,6 +47,7 @@ interface VoxelAbi extends VoxelRecordAbi {
     b: number,
     nameLength: number,
   ): number;
+  deck(x: number, y: number, z: number, u: number, v: number, w: number): number;
   demand(x: number, y: number, z: number): number;
   tile(
     x: number,
@@ -158,6 +159,7 @@ export interface VoxelModelBlock {
   block: ModelBlock;
 }
 interface VoxelGeneration extends VoxelBudget {
+  decks?: readonly [number, number, number, number, number, number][];
   blocks?: readonly VoxelModelBlock[];
   world: string;
   digest: string;
@@ -385,6 +387,7 @@ class VoxelRuntime {
     }
     const { world, digest, generation, pages, quads, edits, steps } = this.generation;
     for (const n of [pages, quads, edits, steps]) voxelInteger(n, 1, 0x7fffffff);
+    for (const deck of this.generation.decks ?? []) voxelResult(this.abi.deck(...deck));
     const abi = voxelInput(this.abi, this.encoder.encode(world + digest));
     this.offset = voxelResult(
       abi.open(

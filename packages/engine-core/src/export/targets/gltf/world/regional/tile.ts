@@ -27,7 +27,7 @@ import { spatialTerrain } from './spatial';
 import { buildSidecars } from './sidecars';
 import { COLUMN_FLAG } from './types';
 import type { BuiltTile, Columns, LeafInput, Light, RegionalContext, RegionalJob } from './types';
-import { buildVolume, type LocalVolume } from './volume';
+import { buildVolume, windowAt, type LocalVolume } from './volume';
 import { meshWalls } from './walls';
 
 const meshColumns = (
@@ -61,11 +61,7 @@ const finestView = (input: LeafInput, context: RegionalContext): Columns => {
   return view;
 };
 
-const buildLeaf = (
-  input: LeafInput,
-  context: RegionalContext,
-  scratch?: Parameters<typeof bakeTile>[2],
-): BuiltTile => {
+const buildLeaf = (input: LeafInput, context: RegionalContext): BuiltTile => {
   const { columns, placements } = input;
   const originX = input.tx * columns.side;
   const originZ = input.tz * columns.side;
@@ -90,9 +86,13 @@ const buildLeaf = (
   };
   const volume = buildVolume(input, context);
   const view = finestView(input, context);
+  stamped.ground.forEach((y, i) => {
+    const w = windowAt(volume, y);
+    stamped.sky[i] = w ? w.sky[i * w.height + y - w.y0]! : 0;
+  });
   const mesh = tileGlb(
     `tile_0_${input.tx}_${input.tz}`,
-    meshColumns(spec, view, bakeTile(volume, context, scratch), volume),
+    meshColumns(spec, view, bakeTile(volume, context), volume),
     context,
   );
   return {

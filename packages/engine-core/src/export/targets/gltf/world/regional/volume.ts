@@ -8,14 +8,8 @@ import { brickOrigin, cellIndices, readCell } from '../../../../../compiler/stru
 import { LIGHT_SOLID, propagateBlockLight } from '../../../../../lighting/voxelLight';
 import { skinAt, cellOf, columnAt, eachDug, groundBand, turnFaces } from './columns';
 import { CELL_FLAG, COLUMN_FLAG } from './types';
-import type { Columns, LeafInput, Placement, RegionalContext, Solid } from './types';
+import type { LeafInput, Placement, RegionalContext, Solid } from './types';
 
-/** Block-light levels a cell of sky loses per block sideways under cover. */
-export const SKY_STEP = 2;
-/** Sky kept deep under cover, of 255. */
-export const SKY_FLOOR = 56;
-/** What is left of it below the ground, where neither weather nor daylight goes: 3 percent. */
-const SKY_BELOW_GROUND = 8;
 const AIR_ABOVE = 2;
 /** Layers under the lowest content, so that whatever lies below the volume is rock. */
 const ROCK_BELOW = 4;
@@ -66,8 +60,8 @@ function overlapsTile(
 function windowsOf({ tx, tz, columns, placements }: LeafInput, context: RegionalContext) {
   const intervals = new Map<number, number>();
   function include(low: number, high: number) {
-    const start = ROWS * (Math.floor(low / ROWS) - ROCK_BELOW);
-    const end = ROWS * (Math.ceil(high / ROWS) + AIR_ABOVE);
+    const start = 32 * Math.floor((low - ROWS * ROCK_BELOW) / 32);
+    const end = 32 * Math.ceil((high + ROWS * AIR_ABOVE) / 32);
     intervals.set(start, Math.max(intervals.get(start) ?? -Infinity, end));
   }
   for (let at = 0; at < columns.solids.length; at++) {
@@ -132,8 +126,8 @@ const fillTerrain = ({ volume }: Cells, input: LeafInput, context: RegionalConte
         }
       }
       if (!(columns.flags[at]! & COLUMN_FLAG.bridge)) continue;
-      const deck = columns.top[at]! - ROWS - y0;
-      for (let y = Math.max(0, deck); y < Math.min(height, deck + ROWS); y += 1) {
+      const deck = columns.base[at]! - y0;
+      for (let y = Math.max(0, deck); y < Math.min(height, columns.top[at]! - y0); y += 1) {
         codes[base + y] = 1 + columns.roof[at]!;
         closed[base + y] = LIGHT_SOLID;
       }
@@ -182,49 +176,49 @@ const fillPlacement = (cells: Cells, placement: Placement, solid: Solid): void =
   }
 };
 
-/** Open cells see all of the sky; it floods sideways under what covers the rest. */
-const seeSky = (volume: LightWindow, columns: Columns, blocked: Uint8Array): void => {
-  const { size, pad, height, y0, codes, flags, sky, open } = volume;
-  // Light only has to travel under what covers: the flood is shut out of open cells too, and
-  // starts at those of them that are beside covered ones.
-  const shut = new Uint8Array(codes.length);
-  const tops = new Int32Array(size * size);
-  for (let column = 0; column < size * size; column += 1) {
-    let top = -1;
-    for (let y = 0; y < height; y += 1) {
-      const at = column * height + y;
-      if (!(flags[codes[at]!]! & CELL_FLAG.opaque)) continue;
-      shut[at] = 1;
-      top = y;
-    }
-    top = Math.max(top, blocked[column]! * height - 1);
-    blocked[column] = Number(top >= 0);
-    tops[column] = top;
-    open.fill(1, column * height + top + 1, (column + 1) * height);
-    shut.fill(1, column * height + top + 1, (column + 1) * height);
+interface SkyModule {
+  memory: WebAssembly.Memory;
+  reserve(bytes: number): number;
+  diffuse(side: number, height: number): number;
+}
+const modules = new WeakMap<Uint8Array, SkyModule>();
+function bakeSky(volume: LightWindow, blocked: Uint8Array, bytes: Uint8Array) {
+  let api = modules.get(bytes);
+  if (!api) {
+    const unused = () => {
+      throw new Error('Unexpected voxel transaction during bake');
+    };
+    const wasm = new WebAssembly.Module(new Uint8Array(bytes));
+    api = new WebAssembly.Instance(wasm, { arena: { anchor: unused, page: unused, ready: unused } })
+      .exports as WebAssembly.Exports & SkyModule;
+    modules.set(bytes, api);
   }
-  // Only open cells beside a higher column can carry light under anything.
-  const seeds: number[] = [];
-  for (let column = 0; column < size * size; column += 1) {
-    const x = column % size;
-    const near = [x > 0 ? -1 : 0, x < size - 1 ? 1 : 0, -size, size];
-    const reach = Math.max(...near.map((step) => tops[column + step] ?? -1), tops[column]! + 1);
-    for (let y = tops[column]! + 1; y <= Math.min(reach, height - 1); y += 1) {
-      seeds.push(column * height + y);
+  const { codes, flags, size, height, sky } = volume;
+  const length = codes.length + blocked.length;
+  const ptr = api.reserve(length);
+  if (ptr < 0) throw new RangeError('Sky window exceeds voxel memory');
+  const input = new Uint8Array(api.memory.buffer, ptr, length);
+  for (let i = 0; i < codes.length; i++) input[i] = flags[codes[i]!]! & CELL_FLAG.opaque;
+  input.set(blocked, codes.length);
+  if (api.diffuse(size, height) !== 0) throw new RangeError('Invalid sky window');
+  const output = new Uint8Array(api.memory.buffer, ptr, length);
+  sky.set(output.subarray(0, codes.length));
+  blocked.set(output.subarray(codes.length));
+}
+
+function rainExposure({ height, codes, flags, open }: LightWindow, blocked: Uint8Array) {
+  for (let column = 0; column < blocked.length; column++) {
+    if (blocked[column]) continue;
+    const start = column * height;
+    for (let i = start + height - 1; i >= start; i--) {
+      if (flags[codes[i]!]! & CELL_FLAG.opaque) {
+        blocked[column] = 1;
+        break;
+      }
+      open[i] = 1;
     }
   }
-  const level = propagateBlockLight([size, height, size], shut, seeds, SKY_STEP, ROWS);
-  for (let column = 0; column < size * size; column += 1) {
-    const [x, z] = [(column % size) - pad, Math.floor(column / size) - pad];
-    const ground = columns.ground[columnAt(columns, x, z)]! - y0;
-    for (let y = 0; y < height; y += 1) {
-      const at = column * height + y;
-      const kept = y < ground ? SKY_BELOW_GROUND : SKY_FLOOR;
-      if (open[at]) sky[at] = 255;
-      else if (!shut[at]) sky[at] = kept + Math.round((level[at]! * (255 - kept)) / 15);
-    }
-  }
-};
+}
 
 const blockLight = (volume: LightWindow, blockMeters: number): void => {
   const { size, height, codes, flags, closed } = volume;
@@ -237,10 +231,11 @@ const blockLight = (volume: LightWindow, blockMeters: number): void => {
 
 export const buildVolume = (input: LeafInput, context: RegionalContext): LocalVolume => {
   const size = input.columns.side + 2 * input.columns.pad;
-  const blocked = new Uint8Array(size * size);
+  const blocked = new Uint8Array(size * size),
+    rain = blocked.slice();
   return windowsOf(input, context)
     .reverse()
-    .map(({ y0, height }) => buildWindow(input, context, y0, height, blocked))
+    .map(({ y0, height }) => buildWindow(input, context, y0, height, blocked, rain))
     .reverse();
 };
 
@@ -250,6 +245,7 @@ function buildWindow(
   y0: number,
   height: number,
   blocked: Uint8Array,
+  rain: Uint8Array,
 ): LightWindow {
   const { side, pad } = input.columns;
   const size = side + 2 * pad;
@@ -272,9 +268,15 @@ function buildWindow(
   const cells = { volume, originX: input.tx * side, originZ: input.tz * side };
   fillTerrain(cells, input, context);
   for (const placement of input.placements) {
-    fillPlacement(cells, placement, context.solids.get(placement.packId)!);
+    if (placement.kind === 'structure')
+      fillPlacement(cells, placement, context.solids.get(placement.packId)!);
   }
-  seeSky(volume, input.columns, blocked);
+  bakeSky(volume, blocked, context.voxelModule);
+  for (const placement of input.placements) {
+    if (placement.kind !== 'structure')
+      fillPlacement(cells, placement, context.solids.get(placement.packId)!);
+  }
+  rainExposure(volume, rain);
   blockLight(volume, context.blockMeters);
   return volume;
 }

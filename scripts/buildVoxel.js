@@ -57,11 +57,13 @@ function instantiate(bytes, arena) {
   assert(api.memory instanceof WebAssembly.Memory);
   const arity = {
     reserve: 1,
+    diffuse: 2,
     palette: 2,
     summary: 0,
     grid: 7,
     placement: 0,
     block: 12,
+    deck: 6,
     demand: 3,
     tile: 9,
     open: 9,

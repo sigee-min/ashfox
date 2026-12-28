@@ -183,7 +183,7 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
         assert.ok(on(column(cell), floor) && clear, `no standing room in ${key} at ${cell}`);
         const lit = sub.readUInt8(at + ASUB_WIRE.skyOff);
         assert.ok(
-          top === Infinity ? lit === 255 : lit <= 8,
+          top === Infinity ? lit > 0 && lit < 255 : lit === 0,
           `the cellar at ${column(cell)} in ${key} sees ${lit} of the sky`,
         );
         cellars.push([...column(cell), top]);

@@ -13,6 +13,7 @@
  * - A failure or a cancel leaves `current.json` as it was, with no worker or staging left behind.
  * - The caller holds the output lock of the root it publishes into.
  */
+import { loadVoxelModule } from '../bundle/sdk';
 import { worldContent } from '../../../library/sdk/content/worldLife';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
@@ -197,6 +198,7 @@ const prepareWorld = async (
     return model;
   };
   const write: RegionalWrite = {
+    voxelModule: loadVoxelModule(),
     input,
     plan,
     surfaces,

@@ -21,6 +21,7 @@ mod wire;
 
 use alloc::sync::Arc;
 pub use delta::*;
+pub use ground::diffuse_sky;
 pub use lattice::ground_vertices;
 pub use light::Light;
 pub use mesh::{Mesher, Quad};

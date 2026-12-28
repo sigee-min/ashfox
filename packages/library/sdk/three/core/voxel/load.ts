@@ -1,3 +1,4 @@
+import { readSpatial } from '../../../spec/spatial';
 import type { VoxelModelBlock } from './runtime';
 import * as THREE from 'three';
 import { threeAdapter, sdkModuleBaseUrl } from '../adapter';
@@ -43,6 +44,7 @@ function voxelFrameId(source: RegionalSource, placement: RegionalPlacement, view
 async function voxelResidents(source: RegionalSource, signal: AbortSignal) {
   const { header, tiles } = source.index;
   const { arrays, tileBlocks: side } = header;
+  const decks: [number, number, number, number, number, number][] = [];
   const residents: Parameters<VoxelReader['openVoxels']>[3][number][] = [];
   const models = new Map<number, { view: DataView; placement: RegionalPlacement }[]>(),
     names = new Map<bigint, string>();
@@ -69,16 +71,29 @@ async function voxelResidents(source: RegionalSource, signal: AbortSignal) {
       };
     });
   await readRegionalInputs(
-    leaves.filter(({ tile, rows }) => rows.length || tile.placements),
+    leaves.filter(({ tile, rows }) => rows.length || tile.placements || tile.deckIndices),
     signal,
     ({ directory, ids, tile }) =>
-      regionalVoxelBytes(directory, ids) + (tile.sections.placements?.length ?? 0),
+      regionalVoxelBytes(directory, ids) +
+      (tile.sections.placements?.length ?? 0) +
+      (tile.deckIndices ? tile.sections.spatial!.length : 0),
     ({ directory, ids, tile }, scope) =>
       Promise.all([
         source.voxelRanges(directory, ids, scope),
         regionalPlacements(source, tile, scope),
+        tile.deckIndices ? source.sections(tile, ['spatial'], scope) : undefined,
       ]),
-    ({ leaf, rows }, [data, owned]) => {
+    ({ leaf, rows, tile }, [data, owned, sections]) => {
+      if (sections) {
+        const spatial = sections.get('spatial');
+        checkVoxel(spatial);
+        for (const [layer, , x, y, z, u, v, w] of readSpatial(spatial).boxes)
+          if (layer === 'bridge') {
+            const a = tile.x * side,
+              b = tile.z * side;
+            decks.push([a + x / 16, y / 8, b + z / 16, a + u / 16, v / 8, b + w / 16]);
+          }
+      }
       leaf.transforms = data;
       leaf.placed = owned;
       for (const { id, transform } of rows) {
@@ -107,7 +122,7 @@ async function voxelResidents(source: RegionalSource, signal: AbortSignal) {
       model: id,
     });
   }
-  return { residents, names, sources };
+  return { residents, names, sources, decks };
 }
 
 type FragmentModels = ReturnType<typeof createRegionalModels>;
@@ -321,7 +336,7 @@ async function loadRegionalVoxels(
   const response = await fetchFn(voxelModuleUrl, { signal });
   if (!response.ok) throw new Error('Cannot load ' + voxelModuleUrl + ' (' + response.status + ')');
   const module = await response.arrayBuffer();
-  const { residents, names, sources } = await voxelResidents(source, signal);
+  const { residents, names, sources, decks } = await voxelResidents(source, signal);
   const { world, baseDigest: digest, generation } = spatial.revision;
   const { blockMeters: meters, tileBlocks } = source.index.header;
   const current = () =>
@@ -351,6 +366,7 @@ async function loadRegionalVoxels(
           digest,
           generation,
           blocks,
+          decks,
           pages: 32,
           quads: 4096,
           edits: 4096,

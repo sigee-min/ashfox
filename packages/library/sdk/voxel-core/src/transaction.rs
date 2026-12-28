@@ -277,8 +277,9 @@ pub struct World<'a> {
     pub(crate) baked: usize,
     // Indexed by X,Z,Y for vertical successor queries independent of empty height.
     pub(crate) terrain: BTreeMap<[i32; 3], Option<usize>>,
-    leaves: Vec<GroundLeaf>,
-    provisional: Vec<usize>,
+    pub(crate) leaves: Vec<GroundLeaf>,
+    pub(crate) provisional: Vec<usize>,
+    pub(crate) occluders: ground::Occluders,
     revision: Revision<'a>,
     pub(crate) budget: Budget,
     pub(crate) live: Pages<'a>,
@@ -417,6 +418,7 @@ impl<'a> World<'a> {
                 .collect(),
             leaves: Vec::new(),
             provisional: Vec::new(),
+            occluders: ground::Occluders::index(tiles)?,
             budget,
             live,
             staged: (0..n)
@@ -445,7 +447,8 @@ impl<'a> World<'a> {
     /// Storage actually retained by live pages. The caller owns the immutable
     /// IDs, baked slices, directory and the transaction scratch reservation.
     pub fn page_bytes(&self) -> usize {
-        self.tiles.capacity() * size_of::<Tile>()
+        self.occluders.bytes()
+            + self.tiles.capacity() * size_of::<Tile>()
             + self.terrain.len() * size_of::<([i32; 3], Option<usize>)>()
             + self
                 .live
@@ -560,7 +563,7 @@ impl<'a> World<'a> {
             placement: self.frame(0)?,
             draw,
             base: Some(&[0; CELLS]),
-            lighting: Lighting::Ground(&[255, 16]),
+            lighting: Lighting::Ground(&[0, 0]),
         };
         let mut page = Page::new(0)?;
         tile.lighting.load(&mut page)?;
@@ -857,6 +860,7 @@ impl<'a> World<'a> {
             .ok_or(Error::Capacity)?;
         let mut next = World::open(self.revision, self.blocks, tiles, budget)?
             .with_ground(self.leaves.clone())?;
+        next.occluders.decks.clone_from(&self.occluders.decks);
         next.budget = self.budget;
         let halo = self.tiles[self.baked..]
             .iter()

@@ -481,8 +481,7 @@ vec4 ashfoxTestWaveSurface() {
         pWorld.setWeather('fog'); const poseWeather = Number((pScene.fog!.density / noon.fogDensity).toFixed(4));
         // Looking elsewhere let the cellar's ground go, so it is streamed again.
         await pWorld.streamAround(cellar.toArray());
-        // What the public query says of the cellar's sky is what the water is told. The producer keeps
-        // some sky in any cellar, so the fog is asked for over it, under the roof.
+        // The sealed cellar excludes weather fog. Water takes its sky access from the public query.
         const span = pWorld.sampleVerticalSpanAt(cellar.x, cellar.z, cellar.y)!;
         const underground = Number((1 - span.skyAccess).toFixed(4)), roofed = cellar.clone().setY(span.ceilingY + 1.5);
         rigAt(roofed); pWorld.update(0.016, pCam); const poseParentIn = snap();
@@ -556,7 +555,7 @@ vec4 ashfoxTestWaveSurface() {
       `env validity clear->overcast->clear: ${pixels.envValid}`,
     );
     assert.ok(pixels.underground > 0.5, `a cellar is mostly without sky: ${pixels.underground}`);
-    assert.deepEqual(pixels.poseCellar, [4, pixels.underground], 'the camera in a cellar');
+    assert.deepEqual(pixels.poseCellar, [1, pixels.underground], 'the camera in a cellar');
     const inPose = [1, 0];
     const outPose = [4, 0];
     assert.equal(pixels.poseWeather, 4, 'standalone setWeather uses world camera pose');

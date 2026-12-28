@@ -38,6 +38,7 @@ struct Runtime {
     blocks: Vec<Block<'static>>,
     names: Vec<&'static str>,
     leaves: Vec<GroundLeaf>,
+    decks: Vec<[i32; 6]>,
     halo: std::collections::BTreeSet<[i32; 3]>,
     tiles: Vec<Tile<'static>>,
     anchors: Vec<Anchor>,
@@ -168,6 +169,15 @@ pub extern "C" fn block(
         s.blocks.push(linked);
         s.names.push(name);
         Ok(s.blocks.len())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn deck(x: i32, y: i32, z: i32, u: i32, v: i32, w: i32) -> i32 {
+    run(|s| {
+        s.building()?;
+        s.decks.push([x, y, z, u, v, w]);
+        Ok(0)
     })
 }
 
@@ -391,6 +401,7 @@ pub extern "C" fn open(
             budget,
         )?
         .with_ground(std::mem::take(&mut s.leaves))?
+        .with_decks(&s.decks)?
         .resume(revision, cut as u64, &s.edits, &s.halo, &mut || false)?;
         s.faces.reserve(2048);
         // Three extra RGBA8 rows hold the halo and the authored foundation layer.
@@ -585,5 +596,14 @@ pub extern "C" fn apply(revision: f64, cut: f64) -> i32 {
         pending.commit(count, &s.bounds)?;
         s.seen.resize(w.resident() * 64, 0);
         Ok(count)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn diffuse(side: usize, height: usize) -> i32 {
+    run(|s| {
+        s.building()?;
+        diffuse_sky(&mut s.input, side, height)?;
+        Ok(0)
     })
 }

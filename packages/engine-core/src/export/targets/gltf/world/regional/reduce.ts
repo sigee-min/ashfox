@@ -164,6 +164,9 @@ export const reduceColumns = (children: readonly Columns[]): Reduced => {
         columns.water[at] = NO_WATER;
         continue;
       }
+      columns.sky[at] = Math.round(
+        cells.reduce((sum, c) => sum + c.from.sky[c.at]!, 0) / cells.length,
+      );
       drift = Math.max(drift, reduceGround(cells, columns, at));
       drift = Math.max(drift, reduceCover(cells, columns, at));
     }

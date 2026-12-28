@@ -1,4 +1,174 @@
 use crate::*;
+use alloc::{
+    collections::{BTreeMap, BTreeSet},
+    vec,
+    vec::Vec,
+};
+
+// Equal projected area on a disk, rotated by the golden angle. Generate the
+// signed cell offsets at compile time. No trigonometry or ray march at runtime.
+const RADIUS: usize = 12;
+const WIDTH: usize = 2 * RADIUS + 1;
+const SUPPORT: usize = WIDTH * WIDTH;
+const RAIN: u16 = 1 << 12;
+const ENVIRONMENT: u16 = RAIN | 255;
+struct Direction {
+    samples: [[i8; 3]; 48],
+    len: usize,
+}
+const fn root(x: f64) -> f64 {
+    let mut r = 1.;
+    let mut i = 0;
+    while i < 10 {
+        r = (r + x / r) * 0.5;
+        i += 1;
+    }
+    r
+}
+static SKY: [Direction; 64] = {
+    let mut dirs = [const {
+        Direction {
+            samples: [[0; 3]; 48],
+            len: 0,
+        }
+    }; 64];
+    let (mut x, mut z) = (0.36237488995402817, 0.9320324238623923);
+    let (c, s) = (-0.7373688782616119, 0.675490294061441);
+    let mut i = 0;
+    while i < 64 {
+        let u = (i as f64 + 0.5) / 64.;
+        let mut j = 0;
+        let dir = &mut dirs[i];
+        while j < 48 {
+            let d = (j as f64 + 0.5) * 0.25;
+            // Shift into the positive quadrant before truncating to floor.
+            let p = [
+                (12.5 + d * x * root(u)) as i8 - 12,
+                (0.1 + 2. * d * root(1. - u)) as i8,
+                (12.5 + d * z * root(u)) as i8 - 12,
+            ];
+            let [a, b, h] = dir.samples[dir.len.saturating_sub(1)];
+            if dir.len == 0 || p[0] != a || p[1] != b || p[2] != h {
+                dir.samples[dir.len] = p;
+                dir.len += 1;
+            }
+            j += 1;
+        }
+        (x, z) = (c * x - s * z, s * x + c * z);
+        i += 1;
+    }
+    dirs
+};
+
+#[derive(Clone, Copy, Default)]
+struct Column {
+    solid: u64,
+    covered: u64,
+}
+impl Column {
+    fn new(solid: u64, above: bool) -> Self {
+        Self {
+            solid,
+            covered: if above {
+                u64::MAX
+            } else {
+                u64::MAX.checked_shr(solid.leading_zeros()).unwrap_or(0)
+            },
+        }
+    }
+}
+
+// One bit per half-block height. Each shift tests 32 origins at once, with
+// 24 bits of headroom. Endpoints must also connect vertically to the sky.
+fn visibility(cols: &[Column], side: usize, at: usize) -> [u8; 32] {
+    let mut counts = [0u32; 7];
+    for dir in &SKY {
+        let samples = &dir.samples[..dir.len];
+        let index =
+            |[x, _, z]: [i8; 3]| at.wrapping_add_signed(x as isize + z as isize * side as isize);
+        let end = samples[dir.len - 1];
+        let mut blocked = (cols[index(end)].covered >> end[1]) as u32;
+        for &p in samples {
+            if blocked == u32::MAX {
+                break;
+            }
+            blocked |= (cols[index(p)].solid >> p[1]) as u32;
+        }
+        let mut carry = !blocked;
+        for bits in &mut counts {
+            if carry == 0 {
+                break;
+            }
+            let next = *bits & carry;
+            *bits ^= carry;
+            carry = next;
+        }
+    }
+    core::array::from_fn(|y| {
+        let mut clear = 0;
+        for (i, b) in counts.iter().enumerate() {
+            clear |= ((b >> y) & 1) << i;
+        }
+        ((255 * clear + 32) / 64) as u8
+    })
+}
+
+/// Column-major opacity followed by one bit-valued byte per column for
+/// occluders above this sparse window. Replace opacity with diffuse bytes.
+pub fn diffuse_sky(data: &mut [u8], side: usize, height: usize) -> Result<(), Error> {
+    let area = side.checked_mul(side).ok_or(Error::Capacity)?;
+    if height == 0
+        || side <= 2 * RADIUS
+        || height.checked_add(1).and_then(|h| h.checked_mul(area)) != Some(data.len())
+    {
+        return Err(Error::Length);
+    }
+    let (cells, above) = data.split_at_mut(area * height);
+    let mut cols = vec![Column::default(); area];
+    let tops: Vec<_> = cells
+        .chunks_exact(height)
+        .zip(above.iter())
+        .map(|(c, &a)| {
+            if a != 0 {
+                usize::MAX
+            } else {
+                c.iter().rposition(|&b| b != 0).map_or(0, |v| v + 1)
+            }
+        })
+        .collect();
+    let ceiling = tops.iter().copied().max().unwrap_or(0);
+    // Ascending bands keep unread occupancy above the output intact.
+    for y in (0..height).step_by(32) {
+        if y < ceiling {
+            for (i, c) in cells.chunks_exact(height).enumerate() {
+                let mut mask = 0;
+                for (b, &v) in c[y..].iter().take(64).enumerate() {
+                    mask |= u64::from(v != 0) << b;
+                }
+                cols[i] = Column::new(mask, tops[i] > y + 64);
+            }
+        }
+        let n = (height - y).min(32);
+        for i in 0..area {
+            let out = &mut cells[i * height + y..][..n];
+            if !(RADIUS..side - RADIUS).contains(&(i % side))
+                || !(RADIUS..side - RADIUS).contains(&(i / side))
+                || (y < ceiling && cols[i].solid as u32 == u32::MAX)
+            {
+                out.fill(0);
+            } else if y >= ceiling {
+                // No ray can reach a blocker above the highest occupied tick.
+                out.fill(255);
+            } else {
+                out.copy_from_slice(&visibility(&cols, side, i)[..n]);
+            }
+        }
+    }
+    for (a, t) in above.iter_mut().zip(tops) {
+        *a = u8::from(t != 0);
+    }
+    Ok(())
+}
 
 type Tick = [i32; 3];
 
@@ -13,37 +183,17 @@ fn address_tick(p: Tick) -> (Cell, usize) {
     (k, j % 256 + 256 * (p[1] as usize & 31))
 }
 impl World<'_> {
-    fn tick(&self, p: Tick, pending: bool) -> Result<(u16, u16), Error> {
-        if let Some(sample) = self.near_tick(p, pending, usize::MAX)? {
-            return Ok(sample);
-        }
-        self.air_light(p, pending)
-    }
-    // Called only inside a verified gap. Direct sky crosses it without
-    // attenuation. A whole missing brick extinguishes local block light.
-    fn across_gap(&self, p: Tick, up: bool) -> Result<Option<Tick>, Error> {
+    fn below_gap(&self, p: Tick) -> Result<Option<Tick>, Error> {
         let [x, y, z] = address_tick(p).0.1;
-        let next = if up {
-            self.terrain.range([x, z, y]..=[x, z, i32::MAX]).next()
-        } else {
-            self.terrain.range([x, z, i32::MIN]..=[x, z, y]).next_back()
-        };
-        let Some((&[_, _, key], _)) = next else {
+        let Some((&[_, _, key], _)) = self.terrain.range([x, z, i32::MIN]..=[x, z, y]).next_back()
+        else {
             return Ok(None);
         };
-        let bottom = key.checked_mul(32).ok_or(Error::Coordinate)?;
-        Ok(Some([p[0], if up { bottom } else { bottom + 31 }, p[2]]))
-    }
-    fn air_light(&self, p: Tick, pending: bool) -> Result<(u16, u16), Error> {
-        if let Some(q) = self.across_gap(p, true)? {
-            let (word, id) = self
-                .near_tick(q, pending, usize::MAX)?
-                .ok_or(Error::Unavailable)?;
-            if id != 0 || word & 4096 == 0 {
-                return Ok((56, 0));
-            }
-        }
-        Ok((0x10ff, 0))
+        Ok(Some([
+            p[0],
+            key.checked_mul(32).ok_or(Error::Coordinate)? + 31,
+            p[2],
+        ]))
     }
     #[inline]
     fn near_tick(&self, p: Tick, pending: bool, tile: usize) -> Result<Option<(u16, u16)>, Error> {
@@ -72,7 +222,7 @@ impl World<'_> {
     fn ground_below(&self, mut p: Tick, pending: bool, tile: usize) -> Result<u16, Error> {
         for _ in 0..self.budget.steps {
             let Some((_, id)) = self.near_tick(p, pending, tile)? else {
-                let Some(next) = self.across_gap(p, false)? else {
+                let Some(next) = self.below_gap(p)? else {
                     return Ok(0);
                 };
                 p = next;
@@ -168,7 +318,7 @@ impl World<'_> {
             if id != 0 && (face == 3 || (axis != 1 && i & 2 == 0)) {
                 higher |= 1 << i;
             }
-            if id != 0 || word & 255 == 0 {
+            if id != 0 {
                 continue;
             }
             count += 1;
@@ -210,111 +360,220 @@ impl Pending<'_, '_> {
 fn half_level(word: u16) -> u16 {
     ((word >> 8) & 15) * 2 + ((word >> 13) & 1)
 }
-// The baker maps fifteen sky levels into two different byte ranges.
-// Excavation under the original terrain keeps 8, covered air above it keeps 56.
-// Keep the distinction for newly excavated ticks, even at the shared byte 189.
-const EXCAVATED: u16 = 1 << 14;
-fn sky_byte(level: u16, floor: u16) -> u16 {
-    floor + (level * (255 - floor) + 7) / 15
-}
-fn sky_floor(word: u16) -> u16 {
-    let sky = word & 255;
-    let level = (sky.saturating_sub(56) * 15 + 99) / 199;
-    if word & EXCAVATED == 0 && sky_byte(level, 56) == sky {
-        56
-    } else {
-        8
-    }
-}
 fn affects(old: u16, from: u16, to: u16, loss: u16) -> bool {
     let before = from.saturating_sub(loss);
     let after = to.saturating_sub(loss);
     after > old || (before == old && after < old)
 }
-fn sky_level(word: u16) -> u16 {
-    let floor = sky_floor(word);
-    let span = 255 - floor;
-    ((word & 255).saturating_sub(floor) * 15 + span / 2) / span
+
+// World-space brick columns, including the fractional Y translation of each
+// placement. Keys are independent of draw ownership and directory order.
+#[derive(Default)]
+pub(crate) struct Occluders {
+    placed: BTreeMap<[i32; 2], Vec<usize>>,
+    pub(crate) decks: BTreeMap<[i32; 2], [i32; 2]>,
 }
-impl World<'_> {
-    fn tick_value(&self, p: Tick, id: u16, floor: u16) -> Result<u16, Error> {
-        if id != 0 {
-            return Ok(0);
-        }
-        let open = self.tick(shift(p, 3)?, true)?.0 & 4096 != 0;
-        let mut sky = 0;
-        let mut block = 0;
-        for d in 0..6 {
-            let Some((v, other)) = self.near_tick(shift(p, d)?, true, usize::MAX)? else {
+impl Occluders {
+    pub(crate) fn index(tiles: &[Tile]) -> Result<Self, Error> {
+        let mut result = Self::default();
+        for (i, t) in tiles.iter().enumerate() {
+            if t.placement.id == 0 {
                 continue;
-            };
-            let vertical = d / 2 == 1;
-            sky = sky.max(sky_level(v).saturating_sub(if vertical { 1 } else { 2 }));
-            let source = if other == 0 {
-                half_level(v)
-            } else {
-                u16::from(self.blocks[other as usize - 1].light.emission.min(15)) * 2
-            };
-            block = block.max(source.saturating_sub(if vertical { 1 } else { 2 }));
+            }
+            let [x, _, z] = t.placement.world_cell(t.key.map(|v| v * 16))?;
+            let [u, _, w] = t.placement.world_cell(t.key.map(|v| v * 16 + 15))?;
+            for bx in x.min(u) >> 4..=x.max(u) >> 4 {
+                for bz in z.min(w) >> 4..=z.max(w) >> 4 {
+                    result.placed.entry([bx, bz]).or_default().push(i);
+                }
+            }
         }
-        let light = if open {
-            0x10ff
-        } else {
-            sky_byte(sky, floor) | if floor == 8 { EXCAVATED } else { 0 }
-        };
-        Ok(light | ((block / 2) << 8) | ((block & 1) << 13))
+        Ok(result)
+    }
+    pub(crate) fn bytes(&self) -> usize {
+        self.decks.len() * 16
+            + self
+                .placed
+                .values()
+                .map(|v| 32 + v.capacity() * size_of::<usize>())
+                .sum::<usize>()
+    }
+}
+
+fn spend(left: &mut usize, n: usize) -> Result<(), Error> {
+    *left = left.checked_sub(n).ok_or(Error::Capacity)?;
+    Ok(())
+}
+
+impl World<'_> {
+    /// Authenticated bridge spans, in world columns and half-block ticks.
+    pub fn with_decks(mut self, spans: &[[i32; 6]]) -> Result<Self, Error> {
+        for &[x, y, z, u, v, w] in spans {
+            if u <= x || w <= z || v <= y || u.abs_diff(x) > 256 || w.abs_diff(z) > 256 {
+                return Err(Error::Coordinate);
+            }
+            for a in x..u {
+                for b in z..w {
+                    self.occluders.decks.insert([a, b], [y, v]);
+                }
+            }
+        }
+        Ok(self)
     }
 
-    fn relax_tick(&mut self, p: Tick, incoming: Option<(usize, u16, u16)>) -> Result<(), Error> {
-        let (key, j) = address_tick(p);
-        let Some(i) = self.lookup(key)? else {
-            if let Some((2, from, to)) = incoming
-                && (from ^ to) & 4096 != 0
-                && let Some(q) = self.across_gap(p, false)?
-            {
-                return self.relax_tick(q, Some((2, from & 0x10ff, to & 0x10ff)));
-            }
-            return Ok(());
+    fn opaque(&self, id: u16) -> u32 {
+        if id == 0 {
+            return 0;
+        }
+        let b = &self.blocks[id as usize - 1];
+        // The product gives foliage partial transmission and open media unit loss.
+        if b.surface.flags & 2 != 0 || b.light.loss > 1 {
+            u32::from(b.halves)
+        } else {
+            0
+        }
+    }
+
+    fn column_bits(&self, i: usize, j: usize, pending: bool) -> Result<u32, Error> {
+        self.tiles[i].base.ok_or(Error::Unavailable)?;
+        let ids = if pending {
+            &self.page(i).ids
+        } else {
+            &self.live[i].ids
         };
-        let (old, id) = self.near_tick(p, true, i)?.ok_or(Error::Invalid)?;
-        if incoming.is_some() && (id != 0 || old & 255 == 0 || half_level(old) == 30) {
-            return Ok(());
+        let mut mask = 0;
+        for y in 0..16 {
+            mask |= self.opaque(ids[j + 256 * y]) << (2 * y);
         }
-        // A surviving stronger source stops that channel at the frontier.
-        let mut mask = u16::MAX;
-        if let Some((d, from, to)) = incoming {
-            mask = 0;
-            let loss = if d / 2 == 1 { 1 } else { 2 };
-            if d == 2 && (from ^ to) & 4096 != 0
-                || affects(sky_level(old), sky_level(from), sky_level(to), loss)
-            {
-                mask |= 0x50ff;
+        Ok(mask)
+    }
+
+    fn outside_ground(&self, p: Tick) -> bool {
+        !self.leaves.is_empty() && self.air_owner(address_tick(p).0).is_none()
+    }
+
+    fn sky_column(
+        &self,
+        [x, y, z]: Tick,
+        pending: bool,
+        left: &mut usize,
+    ) -> Result<Column, Error> {
+        let (a, b) = (x >> 4, z >> 4);
+        if self.outside_ground([x, y, z]) {
+            return Ok(Column::new(u64::MAX, true));
+        }
+        let j = ((z & 15) * 16 + (x & 15)) as usize;
+        let mut solid = 0u64;
+        let mut above = false;
+        let mut merge = |bits: u32, dy: i64| {
+            if bits == 0 {
+                return;
             }
-            if affects(half_level(old), half_level(from), half_level(to), loss) {
-                mask |= 0x2f00;
+            if dy < 0 {
+                solid |= u64::from(bits) >> -dy;
+            } else if dy >= 64 {
+                above = true;
+            } else {
+                let shifted = u128::from(bits) << dy;
+                solid |= shifted as u64;
+                above |= shifted >> 64 != 0;
             }
-            if mask == 0 {
-                return Ok(());
+        };
+        for (&[_, _, layer], &i) in self.terrain.range([a, b, y >> 5]..=[a, b, i32::MAX]) {
+            spend(left, 1)?;
+            let i = i.ok_or(Error::Unavailable)?;
+            merge(
+                self.column_bits(i, j, pending)?,
+                i64::from(layer) * 32 - i64::from(y),
+            );
+        }
+        if let Some(&[lo, hi]) = self.occluders.decks.get(&[x, z]) {
+            let start = (i64::from(lo) - i64::from(y)).clamp(0, 64);
+            let end = (i64::from(hi) - i64::from(y)).clamp(0, 65);
+            let bits = (1u128 << end) - (1u128 << start);
+            merge(bits as u32, 0);
+            merge((bits >> 32) as u32, 32);
+            merge((bits >> 64) as u32, 64);
+        }
+        if let Some(list) = self.occluders.placed.get(&[a, b]) {
+            for &i in list {
+                spend(left, 1)?;
+                let t = self.tiles[i];
+                let [tx, ty, tz] = t.placement.translation;
+                let dy = i64::from(t.key[1]) * 32 + i64::from(ty) - i64::from(y);
+                if dy <= -32 {
+                    continue;
+                }
+                let (mut dx, mut dz) = (i64::from(x) - i64::from(tx), i64::from(z) - i64::from(tz));
+                for _ in 0..t.placement.yaw() {
+                    (dx, dz) = (dz, !dx);
+                }
+                if dx >> 4 != i64::from(t.key[0]) || dz >> 4 != i64::from(t.key[2]) {
+                    continue;
+                }
+                merge(
+                    self.column_bits(i, ((dz & 15) * 16 + (dx & 15)) as usize, pending)?,
+                    dy,
+                );
             }
         }
+        Ok(Column::new(solid, above))
+    }
+
+    fn sky_window(
+        &self,
+        [x, y, z]: Tick,
+        side: usize,
+        pending: bool,
+        left: &mut usize,
+    ) -> Result<Vec<Column>, Error> {
+        spend(left, side * side)?;
+        let mut cols = Vec::with_capacity(side * side);
+        for dz in 0..side as i32 {
+            for dx in 0..side as i32 {
+                cols.push(self.sky_column(
+                    [
+                        x.checked_add(dx).ok_or(Error::Coordinate)?,
+                        y,
+                        z.checked_add(dz).ok_or(Error::Coordinate)?,
+                    ],
+                    pending,
+                    left,
+                )?);
+            }
+        }
+        Ok(cols)
+    }
+
+    fn air_light(&self, [x, y, z]: Tick, pending: bool) -> Result<(u16, u16), Error> {
+        // Every direction starts in the origin column. Outside the published
+        // leaves that sample is solid, so no other page can affect the result.
+        if self.outside_ground([x, y, z]) {
+            return Ok((0, 0));
+        }
+        let mut left = self.budget.steps;
+        let cols = self.sky_window(
+            [
+                x.checked_sub(12).ok_or(Error::Coordinate)?,
+                y,
+                z.checked_sub(12).ok_or(Error::Coordinate)?,
+            ],
+            WIDTH,
+            pending,
+            &mut left,
+        )?;
+        let at = cols.len() / 2;
+        let sky = visibility(&cols, WIDTH, at)[0];
+        Ok((
+            u16::from(sky) | (u16::from(cols[at].covered & 1 == 0) << 12),
+            0,
+        ))
+    }
+
+    fn ground_values(&mut self, i: usize) -> Result<&mut [u16], Error> {
         let Lighting::Ground(bytes) = self.tiles[i].lighting else {
             return Err(Error::Invalid);
         };
-        let k = 2 * j % bytes.len();
-        let baked = u16::from_le_bytes([bytes[k], bytes[k + 1]]);
-        let mut next = self.tick_value(p, id, sky_floor(baked))?;
-        // Baked block light is quantized to whole levels. Recovering an odd
-        // remainder within the same bin is not a change to the baked field.
-        if (next ^ baked) & 0x0f00 == 0 && baked & 255 != 0 {
-            next &= !(1 << 13);
-        }
-        if (next ^ baked) & 0x10ff == 0 {
-            next &= !EXCAVATED;
-        }
-        next = (next & mask) | (old & !mask);
-        if old == next {
-            return Ok(());
-        }
         let values = self
             .touch(i, false)?
             .ground
@@ -332,14 +591,260 @@ impl World<'_> {
                     .map(|p| u16::from_le_bytes([p[0], p[1]])),
             );
         }
-        values[j] = next;
+        Ok(values)
+    }
+
+    fn write_tick(&mut self, i: usize, j: usize, next: u16) -> Result<(), Error> {
+        self.ground_values(i)?[j] = next;
+        // A tick on a brick boundary contributes to the neighbouring lattice
+        // on each incident axis, including diagonal edges and corners.
+        let neighbours = |v: usize, end| -i32::from(v == 0)..=i32::from(v == end);
+        let [x, y, z] = self.tiles[i].key;
+        for dx in neighbours(j % 16, 15) {
+            for dz in neighbours(j / 16 % 16, 15) {
+                for dy in neighbours(j / 256, 31) {
+                    if [dx, dy, dz] != [0; 3]
+                        && let Some(t) = self.lookup(Cell(0, [x + dx, y + dy, z + dz]))?
+                    {
+                        self.touch(t, false)?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn sky_band(
+        &mut self,
+        [x, y, z]: Tick,
+        first: i32,
+        layer: i32,
+        low: i32,
+        left: &mut usize,
+    ) -> Result<(), Error> {
+        let bottom = layer.checked_mul(32).ok_or(Error::Coordinate)?;
+        // Reverse the bounded stencil for the two changed halves. Only the
+        // final offsets depend on the vertical shaft below the changed cell.
+        let mut dirty = [0u32; SUPPORT];
+        for dir in &SKY {
+            spend(left, dir.len)?;
+            for (n, &[dx, dy, dz]) in dir.samples[..dir.len].iter().enumerate() {
+                let at = (12 - i32::from(dx) + 25 * (12 - i32::from(dz))) as usize;
+                let high = i64::from(y) + 2 - i64::from(dy) - i64::from(bottom);
+                let start = if n + 1 == dir.len {
+                    i64::from(low) - i64::from(dy) - i64::from(bottom)
+                } else {
+                    i64::from(first) - i64::from(dy) - i64::from(bottom)
+                };
+                dirty[at] |= ((1u64 << high.clamp(0, 32)) - (1u64 << start.clamp(0, 32))) as u32;
+            }
+        }
+        dirty[SUPPORT / 2] |= ((1u64 << (i64::from(y) + 2 - i64::from(bottom)).clamp(0, 32))
+            - (1u64 << (i64::from(low) - i64::from(bottom)).clamp(0, 32)))
+            as u32;
+        // A deep shaft can have just one air column. Discard buried origins
+        // before requesting their halo, which may be outside the resident set.
+        let mut origins = Vec::new();
+        let mut extent = 0;
+        for (k, mut mask) in dirty.into_iter().enumerate() {
+            if mask == 0 {
+                continue;
+            }
+            let (a, b) = (k % WIDTH, k / WIDTH);
+            let p = [x - 12 + a as i32, bottom, z - 12 + b as i32];
+            let (key, j) = address_tick(p);
+            spend(left, 1)?;
+            let Some(i) = self.lookup(key)? else { continue };
+            if k != SUPPORT / 2 {
+                mask &= !self.column_bits(i, j, true)?;
+            }
+            if mask != 0 {
+                extent = extent.max(a.abs_diff(RADIUS)).max(b.abs_diff(RADIUS));
+                origins.push((p, i, j, mask));
+            }
+        }
+        if origins.is_empty() {
+            return Ok(());
+        }
+        let reach = (extent + RADIUS) as i32;
+        let side = WIDTH + 2 * extent;
+        let cols = self.sky_window([x - reach, bottom, z - reach], side, true, left)?;
+        for (p, i, j, mut mask) in origins {
+            let at = (p[0] - x + reach) as usize + side * (p[2] - z + reach) as usize;
+            spend(left, SKY.len() + mask.count_ones() as usize)?;
+            let bytes = visibility(&cols, side, at);
+            while mask != 0 {
+                let h = mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+                let q = [p[0], bottom + h as i32, p[2]];
+                let old = self.near_tick(q, true, i)?.ok_or(Error::Unavailable)?.0;
+                let rain = if at == cols.len() / 2 {
+                    u16::from(cols[at].covered >> h & 1 == 0) << 12
+                } else {
+                    old & RAIN
+                };
+                let next = old & !ENVIRONMENT | rain | u16::from(bytes[h]);
+                if next != old {
+                    self.write_tick(i, j + 256 * h, next)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn edit_sky(
+        &mut self,
+        p: Tick,
+        first: i32,
+        left: &mut usize,
+        cancel: &mut dyn FnMut() -> bool,
+    ) -> Result<(), Error> {
+        let [x, y, z] = p;
+        if x.checked_add(24).is_none()
+            || x.checked_sub(24).is_none()
+            || z.checked_add(24).is_none()
+            || z.checked_sub(24).is_none()
+        {
+            return Err(Error::Coordinate);
+        }
+        let mut low = i32::MIN;
+        for (&[_, _, layer], &i) in self
+            .terrain
+            .range([x >> 4, z >> 4, i32::MIN]..=[x >> 4, z >> 4, first >> 5])
+            .rev()
+        {
+            spend(left, 1)?;
+            let bottom = layer.checked_mul(32).ok_or(Error::Coordinate)?;
+            let bits = self.column_bits(
+                i.ok_or(Error::Unavailable)?,
+                ((z & 15) * 16 + (x & 15)) as usize,
+                true,
+            )?;
+            let below = bits & ((1u64 << (first.abs_diff(bottom).min(32))) - 1) as u32;
+            if below != 0 {
+                low = bottom + 32 - below.leading_zeros() as i32;
+                break;
+            }
+        }
+        let mut layers = BTreeSet::new();
+        for a in (x - 12) >> 4..=(x + 12) >> 4 {
+            for b in (z - 12) >> 4..=(z + 12) >> 4 {
+                for (&[_, _, layer], _) in self
+                    .terrain
+                    .range([a, b, low.saturating_sub(24) >> 5]..=[a, b, y.saturating_add(1) >> 5])
+                {
+                    spend(left, 1)?;
+                    layers.insert(layer);
+                }
+            }
+        }
+        for layer in layers {
+            if cancel() {
+                return Err(Error::Cancelled);
+            }
+            self.sky_band(p, first, layer, low, left)?;
+        }
+        Ok(())
+    }
+
+    fn init_ground(&mut self, i: usize, left: &mut usize) -> Result<(), Error> {
+        let [x, y, z] = self.tiles[i].key;
+        let start = |v: i32| {
+            v.checked_mul(16)
+                .and_then(|a| a.checked_sub(12))
+                .ok_or(Error::Coordinate)
+        };
+        let cols = self.sky_window([start(x)?, y * 32, start(z)?], 40, true, left)?;
+        let values = self.ground_values(i)?;
+        for j in 0..256 {
+            spend(left, 64)?;
+            let at = j % 16 + 12 + 40 * (j / 16 + 12);
+            let bytes = visibility(&cols, 40, at);
+            for (h, sky) in bytes.into_iter().enumerate() {
+                let rain = u16::from(cols[at].covered >> h & 1 == 0) << 12;
+                values[j + 256 * h] = rain | u16::from(sky);
+            }
+        }
+        Ok(())
+    }
+}
+impl World<'_> {
+    fn tick_value(&self, p: Tick, id: u16) -> Result<u16, Error> {
+        if id != 0 {
+            return Ok(0);
+        }
+
+        let mut block = 0;
+        for d in 0..6 {
+            let Some((v, other)) = self.near_tick(shift(p, d)?, true, usize::MAX)? else {
+                continue;
+            };
+            let vertical = d / 2 == 1;
+
+            let source = if other == 0 {
+                half_level(v)
+            } else {
+                u16::from(self.blocks[other as usize - 1].light.emission.min(15)) * 2
+            };
+            block = block.max(source.saturating_sub(if vertical { 1 } else { 2 }));
+        }
+        Ok(((block / 2) << 8) | ((block & 1) << 13))
+    }
+
+    fn relax_tick(&mut self, p: Tick, incoming: Option<(usize, u16, u16)>) -> Result<(), Error> {
+        let (key, j) = address_tick(p);
+        let Some(i) = self.lookup(key)? else {
+            return Ok(());
+        };
+        let (old, id) = self.near_tick(p, true, i)?.ok_or(Error::Invalid)?;
+        if let Some((d, from, to)) = incoming {
+            let loss = if d / 2 == 1 { 1 } else { 2 };
+            if id != 0
+                || half_level(old) == 30
+                || !affects(half_level(old), half_level(from), half_level(to), loss)
+            {
+                return Ok(());
+            }
+        }
+        let Lighting::Ground(bytes) = self.tiles[i].lighting else {
+            return Err(Error::Invalid);
+        };
+        let k = 2 * j % bytes.len();
+        let baked = u16::from_le_bytes([bytes[k], bytes[k + 1]]);
+        let mut next = self.tick_value(p, id)?;
+        // Baked block light is quantized to whole levels. Recovering an odd
+        // remainder within the same bin is not a change to the baked field.
+        if (next ^ baked) & 0x0f00 == 0 {
+            next &= !(1 << 13);
+        }
+        next |= old & ENVIRONMENT;
+        if next == old {
+            return Ok(());
+        }
+        self.write_tick(i, j, next)?;
         self.enqueue(Cell(0, p), old)
     }
     pub(crate) fn relight_ground(&mut self, cancel: &mut dyn FnMut() -> bool) -> Result<(), Error> {
+        let mut left = self.budget.steps;
+        for n in 0..self.provisional.len() {
+            self.init_ground(self.provisional[n], &mut left)?;
+        }
+        // A shaft dug in one transaction shares one reverse stencil per band.
+        let mut shafts = BTreeMap::new();
         self.queue.clear();
         for n in 0..self.edits.len() {
             let cell = self.edits[n].cell;
             let i = self.lookup(cell.address().0)?.ok_or(Error::Unavailable)?;
+            let edit = self.edits[n];
+            if !self.terrain.is_empty()
+                && self.opaque(edit.before) != self.opaque(edit.after)
+                && !matches!(self.tiles[i].lighting, Lighting::Unlit)
+            {
+                let [x, y, z] = self.tiles[i].placement.world_cell(cell.1)?;
+                let span = shafts.entry([x, z]).or_insert([y, y]);
+                span[0] = span[0].min(y);
+                span[1] = span[1].max(y);
+            }
             if !matches!(self.tiles[i].lighting, Lighting::Ground(_)) {
                 continue;
             }
@@ -349,13 +854,20 @@ impl World<'_> {
                 self.relax_tick([x, tick, z], None)?
             }
         }
+        for ([x, z], [first, last]) in shafts {
+            self.edit_sky([x, last, z], first, &mut left, cancel)?;
+        }
         let mut head = 0;
         while head < self.queue.len() {
+            spend(&mut left, 1)?;
             if cancel() {
                 return Err(Error::Cancelled);
             }
             let (Cell(_, p), from) = self.queue[head];
-            let to = self.tick(p, true)?.0;
+            let to = self
+                .near_tick(p, true, usize::MAX)?
+                .ok_or(Error::Unavailable)?
+                .0;
             head += 1;
             for d in 0..6 {
                 self.relax_tick(shift(p, d)?, Some((d, from, to)))?;
