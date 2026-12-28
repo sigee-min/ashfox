@@ -35,10 +35,13 @@ function orthographic(view: View, direction: number) {
   );
   camera.lookAt(0, 0, 0);
   camera.updateMatrixWorld();
-  const project = (point: THREE.Vector3, margin = 0) => {
-    point.project(camera);
-    const x = ((1 + point.x) * width) / 2,
+  const screen = (point: THREE.Vector3, margin = 0, edge = false) => {
+    let x = ((1 + point.x) * width) / 2,
       y = ((1 - point.y) * height) / 2;
+    if (edge) {
+      x = stableEdge(x);
+      y = stableEdge(y);
+    }
     if (!(
       x >= margin &&
       x <= width - margin &&
@@ -49,27 +52,51 @@ function orthographic(view: View, direction: number) {
       throw new Error('Clipped model, outline, socket or hit volume in direction ' + direction);
     return { x, y };
   };
-  return { camera, project };
+  const clip = new THREE.Matrix4().multiplyMatrices(
+    camera.projectionMatrix,
+    camera.matrixWorldInverse,
+  );
+  return {
+    camera,
+    project: (point: THREE.Vector3, margin = 0) => screen(point.project(camera), margin),
+    bounds: (node: THREE.Object3D) => hitBounds(node, clip, (point) => screen(point, 0, true)),
+  };
 }
 
-type Project = ReturnType<typeof orthographic>['project'];
-function hitBounds(node: THREE.Object3D, project: Project) {
-  const { size, radius, height } = node.userData.ashfox.hitzone;
-  const [w, h, d] = size ?? [2 * radius, height ?? 2 * radius, 2 * radius];
-  const bounds = new THREE.Box2();
-  for (const dx of [-w / 2, w / 2])
-    for (const dy of [-h / 2, h / 2])
-      for (const dz of [-d / 2, d / 2]) {
-        const point = project(new THREE.Vector3(dx, dy, dz).applyMatrix4(node.matrixWorld));
-        bounds.expandByPoint(new THREE.Vector2(point.x, point.y));
-      }
-  const { x, y } = bounds.min.floor();
+// Integer pixel edges can drift by a few ulps after the camera translation cancels.
+const stableEdge = (value: number) =>
+  Math.abs(value - Math.round(value)) < 1e-9 ? Math.round(value) : value;
+
+function hitBounds(
+  node: THREE.Object3D,
+  clip: THREE.Matrix4,
+  screen: (p: THREE.Vector3) => { x: number; y: number },
+) {
+  const { shape, size, radius, height } = node.userData.ashfox.hitzone;
+  const matrix = new THREE.Matrix4().multiplyMatrices(clip, node.matrixWorld);
+  const center = new THREE.Vector3().setFromMatrixPosition(matrix);
+  // Each row is a clip axis expressed in local coordinates, including parent scale.
+  const extent = (i: number) => {
+    const e = matrix.elements;
+    const x = Math.abs(e[i]!),
+      y = Math.abs(e[i + 4]!),
+      z = Math.abs(e[i + 8]!);
+    if (shape === 'box') return (x * size[0] + y * size[1] + z * size[2]) / 2;
+    const segment = shape === 'capsule' ? height / 2 - radius : 0;
+    return radius * Math.hypot(x, y, z) + y * segment;
+  };
+  const reach = new THREE.Vector3(extent(0), extent(1), extent(2));
+
+  const lo = screen(center.clone().sub(reach));
+  const hi = screen(center.add(reach));
+  const x = Math.floor(lo.x),
+    y = Math.floor(hi.y);
   return {
     kind: 'hurt' as const,
     x,
     y,
-    w: Math.ceil(bounds.max.x) - x,
-    h: Math.ceil(bounds.max.y) - y,
+    w: Math.ceil(hi.x) - x,
+    h: Math.ceil(lo.y) - y,
   };
 }
 
@@ -109,7 +136,7 @@ function guides(root: THREE.Group, cues: readonly CueBoundary[]) {
       throw new Error('Missing or ambiguous cue anchor ' + anchor);
     if (joint) anchors[anchor] = joint;
   }
-  return (project: Project, margin: number) => {
+  return ({ project, bounds }: ReturnType<typeof orthographic>, margin: number) => {
     const p = new THREE.Vector3();
     root.traverseVisible((node) => {
       if (!(node instanceof THREE.Mesh)) return;
@@ -119,7 +146,7 @@ function guides(root: THREE.Group, cues: readonly CueBoundary[]) {
     const sockets = Object.fromEntries(
       Object.entries(anchors).map(([id, node]) => [id, project(node.getWorldPosition(p))]),
     );
-    return { sockets, hitboxes: zones.map((node) => hitBounds(node, project)) };
+    return { sockets, hitboxes: zones.map(bounds) };
   };
 }
 
@@ -144,11 +171,11 @@ export async function sampleModelSprites(input: {
     const pixels = new Uint8Array(width * height * 4);
     const frames = [];
     for (let direction = 0; direction < view.directions; direction++) {
-      const { camera, project } = orthographic(view, direction);
+      const projection = orthographic(view, direction);
       for (const tick of view.ticks) {
         model.poseAt(clip.name, tick / view.ticksPerSecond);
-        const geometry = projectGuides(project, view.outline ? 1 : 0);
-        renderer.render(scene, camera);
+        const geometry = projectGuides(projection, view.outline ? 1 : 0);
+        renderer.render(scene, projection.camera);
         gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
         if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR)
           throw new Error('Sprite readback failed');

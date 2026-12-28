@@ -831,6 +831,54 @@ async function testModelSheetEncodes(browser: ChromeRenderer) {
 }
 
 async function testCliGroup() {
+  const probe = path.join(temp, 'box_demo.ashfox');
+  fs.writeFileSync(
+    probe,
+    inlineBoxSource
+      .replace('resource Rig', 'resource Pin : socket_contract {} resource Rig')
+      .replace(
+        'joint root',
+        'socket tip : Pin { joint = root; capacity = one; frame { at = (1u, 4u, 0u); x_axis = (1,0,0); y_axis = (0,1,0); z_axis = (0,0,1); } } joint root',
+      )
+      .replace('(-4u, 0u, -4u)', '(-2u, 0u, -2u)')
+      .replace('(8u, 8u, 8u)', '(4u, 8u, 4u)')
+      .replace(
+        'settings {',
+        'hitzone ball { bone = root; shape = sphere; } hitzone bar { bone = root; shape = capsule; } hitzone block { bone = root; shape = box; } settings {',
+      ),
+  );
+  const bake =
+    '--clip idle --rate 10 --ticks 0,50 --camera 0,0 --directions 8 --scale 2 --canvas 20,32 --anchor 10,24 --palette #081222,#485572,#9199bc,#fff8cf --output probe';
+  const result = await runAsync(['bake', probe, ...bake.split(' ')]);
+  assert.equal(result.status, 0, result.stderr.toString());
+  const atlas = JSON.parse(
+    fs.readFileSync(path.join(temp, 'probe/game-assets/sprites/atlas.json'), 'utf8'),
+  );
+  for (let d = 0; d < 8; d++) {
+    const frames = atlas.clips['box_demo#idle.' + d].frames;
+    for (const [i, { frame, duration }] of frames.entries()) {
+      const { hitboxes, pivot, sockets } = atlas.sprites[frame];
+      const hurt = { kind: 'hurt', x: 6, y: 8, w: 8, h: 16 };
+      assert.deepEqual(hitboxes, [
+        { ...hurt, x: 2, w: 16 },
+        hurt,
+        d % 2 ? { ...hurt, x: 4, w: 12 } : hurt,
+      ]);
+      assert.deepEqual(pivot, { x: 10, y: 24 });
+      assert.equal(duration, 50);
+      if (!d) assert.ok(Math.abs(sockets.tip.x - (i ? 8 : 12)) < 1e-6);
+    }
+  }
+  const clipped = await runAsync([
+    'bake',
+    probe,
+    ...bake.replace('10,24', '7,24').replace('probe', 'clipped').split(' '),
+  ]);
+  assert.notEqual(clipped.status, 0);
+  assert.match(clipped.stderr.toString(), /Clipped/);
+  assert.ok(!fs.existsSync(path.join(temp, 'clipped')));
+  fs.rmSync(probe);
+  fs.rmSync(path.join(temp, 'probe'), { recursive: true });
   const retired = [
     ['render', heron, '--camera', 'left'],
     ['render', heron, '--gif'],
