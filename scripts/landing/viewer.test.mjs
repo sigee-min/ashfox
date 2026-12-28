@@ -196,13 +196,54 @@ try {
     import * as THREE from 'three';
     import { createViewportHost, getViewportLifecycleStats, runWithSharedRenderer } from './packages/render-core/src/viewer/viewportHost';
     import { createStudioEnvironment } from './packages/render-core/src/viewportEnvironment';
-    import { assertValidWorldHandle, createStudioStage } from './scripts/landing/viewer/scene.js';
+    import { createAshfoxAssetFetch } from './packages/library/sdk/three/adapters/v185/index';
+    import { acquireWorldSession, disposeWorldSessions, getWorldAcquisitionStats, assertValidWorldHandle, createStudioStage } from './scripts/landing/viewer/scene.js';
     declare const ASHFOX_DEFAULT_LOOK: any;
     const eq = (a: unknown, b: unknown, m: string) => { if (a !== b) throw new Error(m + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
     const ok = (c: unknown, m: string) => { if (!c) throw new Error(m); };
     const throws = (fn: () => void, re: RegExp, m: string) => { try { fn(); throw new Error(m + ': did not throw'); } catch (e) { ok(re.test(String(e)), m + ': ' + e); } };
     const mkHost = () => Object.assign(document.body.appendChild(document.createElement('div')), { style: 'position:fixed;left:0;top:0;width:64px;height:64px;' });
     export async function run() {
+      const original = window.fetch, url = 'a.bin?v=1', key = 'a.bin?v=2', failure = e => e.name;
+      for (const landing of [true, false]) {
+        const life = new AbortController(), local = new AbortController();
+        const late = Promise.withResolvers<Response>(), stale = Promise.withResolvers<Response>();
+        const unavailable = () => new Response(null, { status: 503 });
+        const broken = new Response(new ReadableStream({ start(c) { c.error(Error('body')); } }));
+        const replies = [unavailable(), new Response('ok'), broken, new Response('peer'), late.promise, new Response('fresh'), stale.promise, new Response('new')];
+        let calls = 0;
+        window.fetch = async () => replies[calls++];
+        let lease = landing && await acquireWorldSession(url);
+        let read = lease ? lease.fetchFn : createAshfoxAssetFetch(life.signal);
+        const failed = await Promise.all([read(url), read(url)]);
+        eq(failed.map(r => r.status).join(), '503,503', 'shared failure');
+        if (lease) { lease.loaded(); lease.release(); lease = await acquireWorldSession(url); read = lease.fetchFn; }
+        for (const r of [await read(url), await read(url)]) eq(r.status + await r.text(), '200ok', 'independent bytes');
+        eq(calls, 2, 'only explicit recovery');
+        eq(await read(key).catch(failure), 'TypeError', 'body rejection');
+        const waiter = read(key, { signal: local.signal }).catch(failure), peer = read(key);
+        local.abort();
+        eq(await waiter, 'AbortError', 'local cancellation');
+        eq(await (await peer).text(), 'peer', 'peer recovered');
+        const old = read('race');
+        await read('race', { cache: 'reload' });
+        late.resolve(unavailable());
+        eq((await old).status, 503, 'late failure');
+        eq(calls, 6, 'two race requests');
+        const hit = read('race');
+        eq(calls, 6, 'reload survives old failure');
+        eq(await (await hit).text(), 'fresh', 'replacement bytes');
+        const pending = read('pending').catch(failure);
+        life.abort(); disposeWorldSessions();
+        if (lease) { lease.release(); lease = await acquireWorldSession(url); }
+        read = lease ? lease.fetchFn : createAshfoxAssetFetch(new AbortController().signal);
+        stale.resolve(new Response('stale'));
+        eq(await pending, 'AbortError', 'disposed read');
+        eq(await (await read('pending')).text(), 'new', 'new owner');
+        if (lease) lease.release();
+        eq(getWorldAcquisitionStats().activeLeases + getWorldAcquisitionStats().warmSessions, 0, 'released');
+      }
+      window.fetch = original;
       throws(() => assertValidWorldHandle({}, 'w'), /root\\/userData/, 'missing root');
       throws(() => assertValidWorldHandle({ root: new THREE.Group() }, 'w'), /worldMeta/, 'missing worldMeta');
       const sized = Object.assign(new THREE.Group(), { userData: { worldMeta: { size: 64 } } });
@@ -612,7 +653,11 @@ try {
           const navP = viewer.mountBackdrop(navHero, '/test-assets/race-3/current.json');
           await waitFor(3);
           eq(viewer.getLifecycleStats().worlds.activeLeases, 1, 'nav acquire holds lease');
-          viewer.disposeWorldSessions();
+          worldHost.dataset.stageModel = '/test-assets/race-4/current.json';
+          worldHost.closest('[data-stage]').querySelector('[data-stage-toggle]').click();
+          await waitFor(4);
+          eq(fetches.length, 4, 'page stage pending');
+          for (const event of ['pagehide', 'pageshow']) window.dispatchEvent(new PageTransitionEvent(event, { persisted: true }));
           navRace = await navP;
           eq(navRace, null, 'nav abort returns null');
           heldRace.splice(0).forEach((fn) => fn());

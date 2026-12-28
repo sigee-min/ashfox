@@ -1,5 +1,8 @@
 import * as THREE from 'three';
-import { createAshfoxRuntime } from '../../../packages/library/sdk/three/adapters/v185/index.ts';
+import {
+  createAshfoxAssetFetch,
+  createAshfoxRuntime,
+} from '../../../packages/library/sdk/three/adapters/v185/index.ts';
 import { disposeGlbTree as disposeObjectResources } from '../../../packages/render-core/src/glbLoad.ts';
 import { computeAssetBounds } from '../../../packages/render-core/src/viewer/assetViewer.ts';
 import {
@@ -62,35 +65,11 @@ export const getWorldAcquisitionStats = () => ({
   manifestFetches,
 });
 
-const waitOnShared = (session, promise, signal) => {
-  if (signal?.aborted || session.controller.signal.aborted) return Promise.reject(abortError());
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const leave = () => {
-      if (settled) return false;
-      settled = true;
-      signal?.removeEventListener('abort', onAbort);
-      session.controller.signal.removeEventListener('abort', onAbort);
-      return true;
-    };
-    const onAbort = () => {
-      if (leave()) reject(abortError());
-    };
-    signal?.addEventListener('abort', onAbort, { once: true });
-    session.controller.signal.addEventListener('abort', onAbort, { once: true });
-    promise.then(
-      (value) => leave() && resolve(value),
-      (err) => leave() && reject(err),
-    );
-  });
-};
-
 const destroyWorldSession = (session) => {
   if (session.disposed) return;
   session.disposed = true;
   if (worldSessions.get(session.src) === session) worldSessions.delete(session.src);
   session.controller.abort();
-  session.files.clear();
 };
 
 const evictIdleSessions = () => {
@@ -117,37 +96,6 @@ const releaseWorldSession = (session) => {
   else evictIdleSessions();
 };
 
-/**
- * Keeps each whole file of a world once. A range of a tile pack and the answer of a failed request
- * are not kept, so a retry asks the server again.
- */
-const createSessionFetch =
-  (session) =>
-  async (input, init = {}) => {
-    const url = String(input);
-    const own = session.controller.signal;
-    if (init.headers?.Range) {
-      return fetch(url, { ...init, signal: AbortSignal.any([own, init.signal].filter(Boolean)) });
-    }
-    let entry = init.cache === 'reload' ? undefined : session.files.get(url);
-    if (!entry) {
-      if (url.split('?')[0].endsWith('/current.json')) manifestFetches += 1;
-      entry = fetch(url, { signal: own })
-        .then(async (res) => {
-          if (res.ok) return { status: 200, bytes: await res.arrayBuffer() };
-          session.files.delete(url);
-          return { status: res.status, bytes: null };
-        })
-        .catch((err) => {
-          session.files.delete(url);
-          throw err;
-        });
-      session.files.set(url, entry);
-    }
-    const { status, bytes } = await waitOnShared(session, entry, init.signal);
-    return new Response(bytes, { status });
-  };
-
 export const acquireWorldSession = async (src, { signal } = {}) => {
   if (signal?.aborted) throw abortError();
   let session = worldSessions.get(src);
@@ -155,13 +103,17 @@ export const acquireWorldSession = async (src, { signal } = {}) => {
     sessionReused += 1;
   } else {
     sessionCreated += 1;
+    const controller = new AbortController();
     session = {
       src,
-      controller: new AbortController(),
+      controller,
+      fetchFn: createAshfoxAssetFetch(controller.signal, (input, init) => {
+        if (String(input).split('?')[0].endsWith('/current.json')) manifestFetches += 1;
+        return fetch(input, init);
+      }),
       refs: 0,
       ready: false,
       disposed: false,
-      files: new Map(),
     };
   }
   session.refs += 1;
@@ -171,7 +123,7 @@ export const acquireWorldSession = async (src, { signal } = {}) => {
   worldSessions.set(src, session);
   let released = false;
   return {
-    fetchFn: createSessionFetch(session),
+    fetchFn: session.fetchFn,
     loaded: () => {
       session.ready = true;
     },

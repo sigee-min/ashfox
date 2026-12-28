@@ -6,9 +6,57 @@ import type {
   ThreeGltfLoaderPlugin,
   ThreeGltfParser,
 } from './adapter';
+import { regionalWait } from './regionalResidency';
 import { prepareAshfoxTemplate } from './glbPrepare';
 import { texSamplerSig, texViewSig } from './helpers';
 import type { AshfoxHooksDoc, AshfoxInstancedGroup } from './types';
+
+/**
+ * Pass as fetchFn for immutable asset URLs within one delivery lifetime.
+ * The owner signal drops all files. Each request signal only stops its own wait.
+ * Ranges and customized requests stay with the supplied transport.
+ */
+export function createAshfoxAssetFetch(
+  owner: AbortSignal,
+  transport: typeof fetch = fetch,
+): typeof fetch {
+  const files = new Map<string, Promise<() => Response>>();
+  owner.addEventListener('abort', () => files.clear(), { once: true });
+  return async (input, init = {}) => {
+    const { signal, headers, cache = 'default', ...options } = init;
+    const caller = signal ?? (input instanceof Request ? input.signal : undefined);
+    const wait = caller ? AbortSignal.any([owner, caller]) : owner;
+    wait.throwIfAborted();
+    if (
+      input instanceof Request ||
+      headers ||
+      Object.keys(options).length ||
+      (cache !== 'default' && cache !== 'reload')
+    ) {
+      return transport(input, { ...init, signal: wait });
+    }
+    const key = String(input);
+    let entry = cache === 'reload' ? undefined : files.get(key);
+    if (!entry) {
+      const forget = () => {
+        if (files.get(key) === entry) files.delete(key);
+      };
+      entry = transport(input, { ...init, signal: owner }).then(async (response) => {
+        if (!response.ok || response.status === 206) {
+          forget();
+          return () => response.clone();
+        }
+        const bytes = response.body && (await response.arrayBuffer());
+        return () => new Response(bytes, response);
+      });
+      files.set(key, entry);
+      entry.catch(forget);
+    }
+    const respond = await regionalWait(entry, wait);
+    wait.throwIfAborted();
+    return respond();
+  };
+}
 
 /** Stable placement phase in cycles. A reload at the same transform resumes the same clock. */
 export function placementPhase(matrix: THREE.Matrix4): number {
