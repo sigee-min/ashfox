@@ -210,7 +210,6 @@ pub struct World<'a> {
     /// Extra cell reach for boxes crossing their owner's boundary.
     pub overhang: Bounds,
     pub(crate) fence: f64,
-    pub(crate) sky: sky::Sky,
     pub(crate) blocks: &'a [Block<'a>],
     pub(crate) frames: Vec<Placement>,
     pub(crate) tiles: Vec<Tile<'a>>,
@@ -273,7 +272,6 @@ impl<'a> World<'a> {
         live.slots
             .try_reserve_exact(tiles.len())
             .map_err(|_| Error::Capacity)?;
-        let mut sky_capacity = 0;
         let mut frames: Vec<Placement> = Vec::new();
         let mut section_state = 0;
         for (i, tile) in tiles.iter().enumerate() {
@@ -310,7 +308,7 @@ impl<'a> World<'a> {
                 if ids.iter().any(|&v| v as usize > blocks.len()) {
                     return Err(Error::Palette);
                 }
-                sky_capacity = sky_capacity.max(tile.lighting.load(&mut page)?);
+                tile.lighting.load(&mut page)?;
                 page.section_state = section_state;
                 page.ids = Cow::Borrowed(ids);
                 page.repack(blocks, &[])?;
@@ -338,7 +336,6 @@ impl<'a> World<'a> {
             } else {
                 0.
             },
-            sky: sky::Sky::new(sky_capacity, budget.steps)?,
             frames,
             revision,
             blocks,

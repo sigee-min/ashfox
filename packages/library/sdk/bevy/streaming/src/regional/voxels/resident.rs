@@ -4,7 +4,7 @@ use super::{
     Catalogue, Generation, Instances, Layout, LocalView,
     core::{
         Budget, CELLS, Coverage, Demand, Error, GroundLeaf, Placement, Revision, World,
-        terrain_demand,
+        structure_demand, terrain_demand,
     },
 };
 use crate::regional::{source::RegionalSource, spatial::Cells};
@@ -233,7 +233,7 @@ impl Input {
                                 .any(|eye| (0..3).all(|i| b.at[i].abs_diff(eye[i]) <= 1)),
                     })
                     .collect();
-                let mut plan = terrain_demand(&rows, rows.len(), view.eye)
+                let mut plan = structure_demand(&rows, view.eye)
                     .map_err(|e| format!("invalid structure cover: {e:?}"))?;
                 if view.fragments.is_empty() {
                     for demand in &mut plan.baked {

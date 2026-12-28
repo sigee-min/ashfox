@@ -199,7 +199,11 @@ pub extern "C" fn demand(x: i32, y: i32, z: i32) -> i32 {
                 edited: b[12] & 8 != 0,
             })
             .collect();
-        let plan = terrain_demand(&rows, real, [x, y, z])?;
+        let plan = if split == 0 {
+            structure_demand(&rows, [x, y, z])?
+        } else {
+            terrain_demand(&rows, real, [x, y, z])?
+        };
         s.halo = plan.replay;
         s.input.clear();
         s.input.extend(plan.baked.into_iter().map(|d| d as u8));

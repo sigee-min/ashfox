@@ -143,3 +143,27 @@ fn halo(
         }
     }
 }
+
+/// Direct sky can cross an arbitrary air gap. A local edit needs the columns
+/// around it, including one page for the flood and one for lattice samples.
+pub fn structure_demand(rows: &[Coverage], eye: [i32; 3]) -> Result<TerrainPlan, Error> {
+    let mut plan = terrain_demand(rows, rows.len(), eye)?;
+    let mut columns = BTreeSet::new();
+    for (r, demand) in rows.iter().zip(&plan.baked) {
+        if !(r.reachable || r.edited && *demand != Demand::Absent) {
+            continue;
+        }
+        let [x, _, z] = r.key;
+        for a in x - 2..=x + 2 {
+            for b in z - 2..=z + 2 {
+                columns.insert([a, b]);
+            }
+        }
+    }
+    for (r, demand) in rows.iter().zip(&mut plan.baked) {
+        if columns.contains(&[r.key[0], r.key[2]]) {
+            *demand = (*demand).max(Demand::Halo);
+        }
+    }
+    Ok(plan)
+}
