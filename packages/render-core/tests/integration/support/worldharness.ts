@@ -287,19 +287,12 @@ const readFreshWaterFrame = async (
 };
 
 /** Shares the opaque/transparent captures between ripple disposal and fresh-frame parity. */
-export const verifyWaterScopeTextureDisposal = async (
+export async function* verifyWaterScopeTextureDisposal(
   opaquePayload: WorldObservationPayload,
   transparentPayload: WorldObservationPayload,
   width: number,
   height: number,
-): Promise<{
-  readonly hasRipple: boolean;
-  readonly disposedDuringReuse: number;
-  readonly disposedAfterScopeChange: number;
-  readonly opaquePng: string;
-  readonly reusedPng: string;
-  readonly freshPng: string;
-}> => {
+) {
   const obs = new WorldObservationRenderer(threeSdk, width, height);
   let hasRipple = false;
   let trackedTex: THREE.Texture | null = null;
@@ -322,25 +315,22 @@ export const verifyWaterScopeTextureDisposal = async (
         });
       },
     });
-    const reused = await obs.capture(transparentPayload, width, height);
+    yield opaque.data;
+    yield (await obs.capture(transparentPayload, width, height)).data;
+    yield (await obs.capture(opaquePayload, width, height)).data;
     const disposedDuringReuse = disposedCount;
-    const freshPng = await readFreshWaterFrame(transparentPayload, width, height);
+    yield await readFreshWaterFrame(transparentPayload, width, height);
     // The manifest URL identifies a scope. The query selects a new scope on the same asset server.
     const replacement = new URL(transparentPayload.manifestUrl);
     replacement.searchParams.set('scope', 'replacement');
-    await obs.capture({ ...transparentPayload, manifestUrl: replacement.href }, width, height);
-    return {
-      hasRipple,
-      disposedDuringReuse,
-      disposedAfterScopeChange: disposedCount,
-      opaquePng: opaque.data,
-      reusedPng: reused.data,
-      freshPng,
-    };
+    yield (
+      await obs.capture({ ...transparentPayload, manifestUrl: replacement.href }, width, height)
+    ).data;
+    return { hasRipple, disposedDuringReuse, disposedAfterScopeChange: disposedCount };
   } finally {
     obs.dispose();
   }
-};
+}
 
 /** Verify hidden materials stay out of depth/G-buffer and post passes restore state on throw. */
 export const verifyPostState = (): boolean => {

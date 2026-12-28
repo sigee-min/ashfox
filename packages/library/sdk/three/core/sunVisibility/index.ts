@@ -723,7 +723,6 @@ export class SunVisibilityPass {
         cam.near,
         cam.far,
       );
-      this.cascadeMatrices[i]!.copy(light.shadow.matrix);
       const frac = csm.breaks[i];
       if (typeof frac === 'number') splitArr[i] = frac * csm.maxFar;
     }
@@ -741,7 +740,8 @@ export class SunVisibilityPass {
   ): number {
     let synced = 0;
     for (let i = 0; i < count; i++) {
-      const srcMap = csm.lights[i]!.shadow.map;
+      const shadow = csm.lights[i]!.shadow;
+      const srcMap = shadow.map;
       if (!(srcMap instanceof THREE.WebGLRenderTarget)) continue;
       const need =
         !this.depthSyncedOnce || this.syncedMaps[i] !== srcMap || (dirtyMask & (1 << i)) !== 0;
@@ -773,6 +773,8 @@ export class SunVisibilityPass {
           gl.NEAREST,
         );
       });
+      // Three updates the matrix during the shadow pass. Keep it with the depth we sampled.
+      this.cascadeMatrices[i]!.copy(shadow.matrix);
       this.syncedMaps[i] = srcMap;
       synced += 1;
     }
