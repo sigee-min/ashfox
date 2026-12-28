@@ -1,4 +1,4 @@
-import { RENDER_QUALITY } from '../observation/contract';
+import { RENDER_QUALITY, type StudioOptions } from '../observation/contract';
 import { createLodController } from '../lodController';
 import { loadGlbFromCache } from '../glbCache';
 import { disposeGlbTree } from '../glbLoad';
@@ -17,7 +17,6 @@ import {
 } from '../../../../packages/library/sdk/three/adapters/v185';
 import {
   type StudioEnvironment,
-  type StudioOptions,
   createStudioEnvironment as defaultCreateStudioEnvironment,
   fitDirectionalShadowBounds,
   glbLook,

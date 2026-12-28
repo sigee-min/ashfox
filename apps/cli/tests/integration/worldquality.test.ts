@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { decodePngBytesRgba, waitForMeshoptEncoder } from '@ashfox/engine-core';
-import { LOOK_QUALITY_TIERS } from '@ashfox/engine-core/exports/worldSdk';
+import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import { DEFAULT_VIEW } from '@ashfox/render-core/observation/contract';
 import { validateSinglePreview } from '../../../../packages/engine-core/src/project/directory/previewDecl';
 import { ChromeRenderer } from '../../src/observe/chrome';

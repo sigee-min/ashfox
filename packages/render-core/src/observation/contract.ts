@@ -1,4 +1,8 @@
-import { type ResolvedLook } from '../../../../packages/library/sdk/spec/look';
+import {
+  LOOK_QUALITY_TIERS,
+  type LookQualityTier,
+  type ResolvedLook,
+} from '../../../../packages/library/sdk/spec/look';
 import {
   readCameraOverrides,
   unknownCameraField,
@@ -6,11 +10,8 @@ import {
   type ResolvedCamera,
 } from '../../../../packages/library/sdk/spec/camera';
 import type { DeclaredPreviewSpec } from '@ashfox/engine-core';
-import {
-  LOOK_QUALITY_TIERS,
-  environment,
-  type WorldTimeStage,
-} from '@ashfox/engine-core/exports/worldSdk';
+import { environment } from '../../../library/sdk/spec/ambient';
+import type { WorldTimeStage } from '../../../library/sdk/spec/timeStages';
 
 export interface ViewOptions {
   readonly width: number;
@@ -155,7 +156,16 @@ export const DEFAULT_VIEW: ViewOptions = {
   mode: 'motion',
 };
 
+export interface StudioOptions {
+  readonly resolvedCamera?: ResolvedCamera;
+  readonly quality: LookQualityTier;
+  readonly backdrop: 'sky' | 'neutral';
+  readonly look: ResolvedLook;
+  /** Light rooms only through real openings and emitters, and encode through the HDR post graph. */
+  readonly enclosed?: boolean;
+}
+
 export interface StudioView extends ViewOptions {
-  readonly studio: import('../viewportEnvironment').StudioOptions;
-  readonly twilight?: import('../viewportEnvironment').StudioOptions['look'];
+  readonly studio: StudioOptions;
+  readonly twilight?: StudioOptions['look'];
 }

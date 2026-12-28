@@ -3,18 +3,15 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { environment } from '../../../packages/library/sdk/spec/ambient';
 import { atmosphereFromLook } from '../../../packages/library/sdk/spec/lookAtmosphere';
 import { puddleTargetFor } from '../../../packages/library/sdk/spec/wetness';
-import { setWorldCamera, setWorldQuality } from '../../library/sdk/three/core/worldIntent';
-import {
-  computeWorldFrustumPlanes,
-  createAshfoxRuntime,
-  type AshfoxRegionalWorldHandle,
-  type AshfoxRuntime,
-  type AshfoxWorldStateMeta,
-  type AshfoxWorldRenderOptions,
-} from '../../../packages/library/sdk/three/adapters/v185';
+import type * as ThreeSdk from '../../library/sdk/three/adapters/v185';
 import { captureWorldState } from './captureStages';
 import { attachMeshoptDecoder } from './meshoptDecoder';
 import type { WorldObservationLook, WorldObservationPayload } from './observation/contract';
+
+type ObservationSdk = Pick<
+  typeof ThreeSdk,
+  'computeWorldFrustumPlanes' | 'createAshfoxRuntime' | 'setWorldCamera' | 'setWorldQuality'
+>;
 
 const createWorldRenderer = (
   canvas: HTMLCanvasElement,
@@ -54,11 +51,12 @@ const createWorldGlbLoader = (): GLTFLoader => {
 };
 
 const buildObservationCamera = (
+  sdk: ObservationSdk,
   worldRoot: THREE.Object3D,
   payload: WorldObservationPayload,
   aspect: number,
 ): THREE.PerspectiveCamera => {
-  const frustum = computeWorldFrustumPlanes(worldRoot);
+  const frustum = sdk.computeWorldFrustumPlanes(worldRoot);
   const camera = new THREE.PerspectiveCamera(
     payload.resolvedCamera.fov,
     aspect,
@@ -90,24 +88,25 @@ type WorldPreparedHook = (frame: {
   readonly worldRoot: THREE.Group;
   readonly lifeGroup: THREE.Group;
   readonly weatherGroup?: THREE.Group;
-  readonly world: AshfoxRegionalWorldHandle;
+  readonly world: ThreeSdk.AshfoxRegionalWorldHandle;
 }) => void;
 
 interface CaptureHooks {
   readonly onPrepared?: WorldPreparedHook;
-  readonly post?: Omit<AshfoxWorldRenderOptions, 'transparent'>;
+  readonly post?: Omit<ThreeSdk.AshfoxWorldRenderOptions, 'transparent'>;
 }
 
 interface WorldRenderHost {
+  readonly sdk: ObservationSdk;
   readonly quality: WorldObservationLook['quality'];
   readonly scene: THREE.Scene;
   readonly renderer: THREE.WebGLRenderer;
-  readonly runtime: AshfoxRuntime;
+  readonly runtime: ThreeSdk.AshfoxRuntime;
 }
 
 const withObservationWeather = (
-  presets: AshfoxWorldStateMeta['weatherPresets'],
-): AshfoxWorldStateMeta['weatherPresets'] => {
+  presets: ThreeSdk.AshfoxWorldStateMeta['weatherPresets'],
+): ThreeSdk.AshfoxWorldStateMeta['weatherPresets'] => {
   const existing = new Set(presets.map((p) => p.preset));
   const extra = Object.values(environment.profiles).filter((p) => !existing.has(p.preset));
   return extra.length ? [...presets, ...extra] : presets;
@@ -116,13 +115,13 @@ const withObservationWeather = (
 class ObservationWorld {
   private activeLook?: string;
   private readonly originalMeta: Readonly<Record<string, unknown>>;
-  private activeState?: AshfoxWorldStateMeta;
+  private activeState?: ThreeSdk.AshfoxWorldStateMeta;
   private attached = false;
 
   constructor(
     readonly manifestUrl: string,
     private readonly host: WorldRenderHost,
-    private readonly handle: AshfoxRegionalWorldHandle,
+    private readonly handle: ThreeSdk.AshfoxRegionalWorldHandle,
   ) {
     const meta = (handle?.root?.userData as { worldMeta?: Record<string, unknown> } | undefined)
       ?.worldMeta;
@@ -130,7 +129,7 @@ class ObservationWorld {
       throw new Error(`World manifest ${manifestUrl} produced invalid root worldMeta`);
     }
     this.originalMeta = meta;
-    this.activeState = meta.worldState as AshfoxWorldStateMeta;
+    this.activeState = meta.worldState as ThreeSdk.AshfoxWorldStateMeta;
   }
 
   static async load(
@@ -155,7 +154,10 @@ class ObservationWorld {
     const key = JSON.stringify(look);
     if (this.activeLook === key) return false;
     this.activeLook = key;
-    const staged = captureWorldState(this.originalMeta.worldState as AshfoxWorldStateMeta, look);
+    const staged = captureWorldState(
+      this.originalMeta.worldState as ThreeSdk.AshfoxWorldStateMeta,
+      look,
+    );
     this.activeState = {
       ...staged,
       weatherPresets: withObservationWeather(staged.weatherPresets),
@@ -192,9 +194,9 @@ class ObservationWorld {
     const onPrepared = hooks?.onPrepared;
     const { renderer } = this.host;
     const lookChanged = this.selectLook(payload);
-    const camera = buildObservationCamera(this.handle.root, payload, aspect);
+    const camera = buildObservationCamera(this.host.sdk, this.handle.root, payload, aspect);
     this.handle.setCamera(payload.resolvedCamera);
-    setWorldCamera(this.handle.root, payload.resolvedCamera, camera, payload.lookAt);
+    this.host.sdk.setWorldCamera(this.handle.root, payload.resolvedCamera, camera, payload.lookAt);
     const first = !this.attached;
     if (first) {
       this.handle.attachAtmosphere(renderer, camera);
@@ -242,7 +244,11 @@ export class WorldObservationRenderer {
   private host?: WorldRenderHost;
   private world?: ObservationWorld;
 
-  constructor(width: number, height: number) {
+  constructor(
+    private readonly sdk: ObservationSdk,
+    width: number,
+    height: number,
+  ) {
     this.renderer = createWorldRenderer(this.canvas, width, height);
   }
 
@@ -250,14 +256,14 @@ export class WorldObservationRenderer {
     if (this.host?.quality === quality) return this.host;
     this.releaseHost();
     const scene = new THREE.Scene();
-    const runtime = createAshfoxRuntime({
+    const runtime = this.sdk.createAshfoxRuntime({
       scene,
       renderer: this.renderer,
       quality,
       loader: this.loader,
       fetchFn: fetch,
     });
-    this.host = { quality, scene, renderer: this.renderer, runtime };
+    this.host = { sdk: this.sdk, quality, scene, renderer: this.renderer, runtime };
     return this.host;
   }
 
@@ -270,7 +276,7 @@ export class WorldObservationRenderer {
     try {
       if (this.canvas.width !== width || this.canvas.height !== height)
         this.renderer.setSize(width, height, false);
-      const host = setWorldQuality(payload.look.quality, (tier) => this.setQuality(tier));
+      const host = this.sdk.setWorldQuality(payload.look.quality, (tier) => this.setQuality(tier));
       if (this.world?.manifestUrl !== payload.manifestUrl) {
         this.releaseWorld();
         await attachMeshoptDecoder(this.loader);

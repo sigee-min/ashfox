@@ -47,6 +47,7 @@ bindKtx2Reader(createKtx2Reader);
 export * from '../../core/regionalZip';
 export * from '../../core/worldFlora';
 export { worldLightFixtures } from '../../../spec/lightFixtures';
+export { setWorldCamera, setWorldQuality } from '../../core/worldIntent';
 export * from '../../core/worldLights';
 export * from '../../core/worldParticles';
 export * from '../../core/worldSubQuery';

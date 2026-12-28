@@ -4,7 +4,7 @@ import {
   validateCapturePreview,
   validateModelBuildPreview,
 } from '@ashfox/engine-core';
-import { WORLD_TIME_STAGES } from '@ashfox/engine-core/exports/worldSdk';
+import { WORLD_TIME_STAGES } from '../../../../packages/library/sdk/spec/timeStages';
 import {
   DEFAULT_VIEW,
   type RenderControls,

@@ -1,3 +1,4 @@
+import type { StudioOptions } from './observation/contract';
 import * as THREE from 'three';
 
 import type { ProjectDocument, ProjectForwardDirection } from '@ashfox/engine-core';
@@ -7,7 +8,6 @@ import { applyCameraPreset } from './cameraPresets';
 import {
   createStudioEnvironment,
   createGroundContactShadow,
-  type StudioOptions,
   type StudioEnvironment,
 } from './viewportEnvironment';
 
