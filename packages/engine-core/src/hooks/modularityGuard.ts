@@ -1,54 +1,38 @@
 import { isLibraryLogicalPath } from '../project/stdlib/resolve';
 import { compareText } from '@ashfox/internal-contracts';
-import type { HookDiagnostic, HookSourceSpan, HookSourceUnit } from './contract';
+import { createHookDiagnostic, type HookDiagnostic, type HookSourceSpan } from './contract';
 import {
   analyzeModularityFile,
-  hookGuardDiag,
+  MIN_BOILERPLATE_TOKENS,
   normalizeWorkspacePath,
   type FileFacts,
   type SchemaRec,
 } from './modularityScan';
 
-export type BoilerplateBlockKind = string;
-
-export interface ModularityFileInput {
+interface ModularityFileInput {
   readonly path: string;
   readonly source: string;
-  readonly parsedUnit?: HookSourceUnit;
 }
 
-export interface ModularityGuardOptions {
-  readonly minBoilerplateTokens?: number;
-  readonly duplicateSeverity?: 'error' | 'warning';
-  readonly unusedSeverity?: 'error' | 'warning';
-  readonly ignoreUnreferencedModuleExportsWhenNoEntries?: boolean;
-}
-
-export interface BoilerplateOccurrence {
+interface BoilerplateOccurrence {
   readonly file: string;
-  readonly kind: BoilerplateBlockKind;
+  readonly kind: string;
   readonly id: string;
   readonly line: number;
   readonly column: number;
   readonly span: HookSourceSpan;
 }
 
-export interface DuplicateBoilerplateGroup {
+interface DuplicateBoilerplateGroup {
   readonly hash: string;
-  readonly kind: BoilerplateBlockKind;
+  readonly kind: string;
   readonly occurrences: readonly BoilerplateOccurrence[];
 }
 
-export interface ModularityGuardResult {
+interface ModularityGuardResult {
   readonly ok: boolean;
   readonly diagnostics: readonly HookDiagnostic[];
   readonly duplicateGroups: readonly DuplicateBoilerplateGroup[];
-  readonly summary: Readonly<{
-    readonly filesScanned: number;
-    readonly errorCount: number;
-    readonly warningCount: number;
-    readonly duplicateGroupCount: number;
-  }>;
 }
 
 const inferStdDomain = (file: string, blockKind: string): string => {
@@ -67,15 +51,11 @@ const inferStdDomain = (file: string, blockKind: string): string => {
   return 'core';
 };
 
-const collectDuplicates = (
-  facts: readonly FileFacts[],
-  minTokens: number,
-  sev: 'error' | 'warning',
-) => {
+const collectDuplicates = (facts: readonly FileFacts[]) => {
   const buckets = new Map<string, { kind: string; items: BoilerplateOccurrence[] }>();
   for (const f of facts) {
     for (const b of f.blocks) {
-      if (b.count < minTokens) continue;
+      if (b.count < MIN_BOILERPLATE_TOKENS) continue;
       const entry = buckets.get(b.hash) ?? { kind: b.kind, items: [] };
       const s = b.span.start;
       entry.items.push({
@@ -106,13 +86,12 @@ const collectDuplicates = (
       const hint = `Run 'ashfox library std list ${domain}' to reuse an existing standard module.`;
       const msg = `Duplicate inline ${o.kind} block (${hash.slice(0, 15)}) across files (${peers}); extract into a shared module and import it. Hint: ashfox library std list ${domain}.`;
       diagnostics.push(
-        hookGuardDiag(
-          sev,
+        createHookDiagnostic(
           'modular.duplicate-boilerplate',
           msg,
-          `${o.file}#${o.kind}:${o.id}`,
           o.span,
-          hint,
+          `${o.file}#${o.kind}:${o.id}`,
+          { hint },
         ),
       );
     }
@@ -151,8 +130,7 @@ const fileHygiene = (
   uses: {
     readonly qualified: ReadonlySet<string>;
     readonly importedByModule: ReadonlyMap<string, ReadonlySet<string>>;
-  } | null,
-  sev: 'error' | 'warning',
+  },
 ): readonly HookDiagnostic[] => {
   const out: HookDiagnostic[] = [];
   const isStdLib = isLibraryLogicalPath(f.file);
@@ -160,16 +138,14 @@ const fileHygiene = (
     if (s.inline) {
       const m = `Inline schema "${s.name}" is forbidden in ${f.unitKind} file "${f.file}"; move it to a module with "export schema" and import it.`;
       out.push(
-        hookGuardDiag(
-          'error',
+        createHookDiagnostic(
           'hooks.inline-schema-forbidden',
           m,
-          `${f.file}#schema:${s.name}`,
           s.span,
+          `${f.file}#schema:${s.name}`,
         ),
       );
     } else if (
-      uses &&
       !isStdLib &&
       !(
         f.localRefs.has(s.name) ||
@@ -179,12 +155,12 @@ const fileHygiene = (
     ) {
       const q = schemaQualifiedName(s);
       out.push(
-        hookGuardDiag(
-          sev,
+        createHookDiagnostic(
           'modular.unused-schema',
           `Unused schema "${q}" declared in "${f.file}".`,
-          `${f.file}#schema:${q}`,
           s.span,
+          `${f.file}#schema:${q}`,
+          { severity: 'warning' },
         ),
       );
     }
@@ -192,12 +168,12 @@ const fileHygiene = (
   for (const i of f.imports) {
     if (!f.usedAliases.has(i.alias)) {
       out.push(
-        hookGuardDiag(
-          sev,
+        createHookDiagnostic(
           'modular.unused-import',
           `Unused import "${i.path}" (alias "${i.alias}") in "${f.file}".`,
-          `${f.file}#import:${i.alias}`,
           i.span,
+          `${f.file}#import:${i.alias}`,
+          { severity: 'warning' },
         ),
       );
     }
@@ -213,31 +189,16 @@ const cmpDiag = (a: HookDiagnostic, b: HookDiagnostic): number =>
 
 export const checkWorkspaceModularity = (
   files: readonly ModularityFileInput[],
-  options?: ModularityGuardOptions,
 ): ModularityGuardResult => {
   const known = new Set(files.map((f) => normalizeWorkspacePath(f.path)));
   const facts = files.map((file) => analyzeModularityFile(file, known));
-  const dup = collectDuplicates(
-    facts,
-    options?.minBoilerplateTokens ?? 10,
-    options?.duplicateSeverity ?? 'error',
-  );
-  const checkSchemas =
-    !(options?.ignoreUnreferencedModuleExportsWhenNoEntries ?? false) ||
-    facts.some((f) => f.unitKind !== 'module');
-  const uses = checkSchemas ? indexSchemaUses(facts) : null;
-  const hygiene = facts.flatMap((f) => fileHygiene(f, uses, options?.unusedSeverity ?? 'warning'));
+  const dup = collectDuplicates(facts);
+  const uses = indexSchemaUses(facts);
+  const hygiene = facts.flatMap((f) => fileHygiene(f, uses));
   const diagnostics = Object.freeze([...dup.diagnostics, ...hygiene].sort(cmpDiag));
-  const errorCount = diagnostics.filter((d) => d.severity === 'error').length;
   return Object.freeze({
-    ok: errorCount === 0,
+    ok: !diagnostics.some((d) => d.severity === 'error'),
     diagnostics,
     duplicateGroups: Object.freeze(dup.groups),
-    summary: Object.freeze({
-      filesScanned: facts.length,
-      errorCount,
-      warningCount: diagnostics.length - errorCount,
-      duplicateGroupCount: dup.groups.length,
-    }),
   });
 };

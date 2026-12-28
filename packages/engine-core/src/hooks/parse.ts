@@ -1,15 +1,12 @@
+import { rootDiagnostics, type DiagnosticDetails } from '@ashfox/internal-contracts';
 import {
-  rootDiagnostics,
-  diagnosticDetails,
-  type DiagnosticDetails,
-} from '@ashfox/internal-contracts';
-import type {
-  HookDiagnostic,
-  HookEnclosure,
-  HookParseResult,
-  HookSourceSpan,
-  HookSourceUnit,
-  HookUnitKind,
+  createHookDiagnostic,
+  type HookDiagnostic,
+  type HookEnclosure,
+  type HookParseResult,
+  type HookSourceSpan,
+  type HookSourceUnit,
+  type HookUnitKind,
 } from './contract';
 import { lexProgramSource } from '../project/program/syntax/lex';
 import { expandStaticForTokens } from '@ashfox/internal-contracts/program';
@@ -29,7 +26,7 @@ import {
   type ParseState,
 } from './parseHelpers';
 
-export interface HookParseOptions {
+interface HookParseOptions {
   readonly allowHostStatements?: boolean;
 }
 
@@ -211,7 +208,6 @@ const DECL_PARSERS: Readonly<Record<string, (state: ParseState) => void>> = {
       }),
     );
   },
-  mc_block: (state) => fail(state, 'hooks.syntax', 'Use target <id> { minecraft = "..."; }.'),
 };
 
 const parseStatement = (state: ParseState): void => {
@@ -284,17 +280,13 @@ const toHookDiags = (
   })[],
 ): HookDiagnostic[] =>
   diags.map((d) =>
-    Object.freeze({
-      severity: 'error' as const,
-      ...diagnosticDetails(d),
-      code: d.code,
-      message: d.message,
-      file,
-      line: d.span.start.line,
-      column: d.span.start.column,
-      token: source.slice(d.span.start.offset, d.span.end.offset) || 'EOF',
-      span: toHookSpan(file, d.span),
-    }),
+    createHookDiagnostic(
+      d.code,
+      d.message,
+      toHookSpan(file, d.span),
+      source.slice(d.span.start.offset, d.span.end.offset) || 'EOF',
+      { details: d },
+    ),
   );
 
 /** Parse hooks declarations, schema exports, zones, and target overrides from `ashfox 1` source. */

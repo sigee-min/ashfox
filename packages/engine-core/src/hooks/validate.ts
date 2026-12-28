@@ -212,24 +212,8 @@ const compileMeta = (
   checkUniqueId(ctx, seenIds, m.id, m.span);
   const compiled = compilePropsAgainstSchema(ctx, m.schema, 'meta', m.props, m.span);
   if (isArmorPieceMetaSchema(compiled.canonicalSchema)) {
-    const rig = typeof compiled.props.rig === 'string' ? compiled.props.rig : undefined;
-    const slot = typeof compiled.props.slot === 'string' ? compiled.props.slot : undefined;
     const clearanceU =
       typeof compiled.props.clearance_u === 'number' ? compiled.props.clearance_u : undefined;
-    if (
-      ctx.options.armorSlots &&
-      rig !== undefined &&
-      slot !== undefined &&
-      !ctx.options.armorSlots.get(rig)?.has(slot)
-    ) {
-      pushDiag(
-        ctx,
-        'armor.unsupported-slot',
-        `Armor slot "${slot}" is not declared on rig contract "${rig}".`,
-        m.span,
-        slot,
-      );
-    }
     if (clearanceU !== undefined) {
       const issue = validateArmorClearance(clearanceU);
       if (issue) pushDiag(ctx, issue.code, issue.message, m.span, String(clearanceU));

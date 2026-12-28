@@ -16,14 +16,10 @@ import type { Vec3 } from '../model/identity';
 import { cleanVec3, cleanZero, length3, normalize3, scale3, sub3 } from '../math/vec3';
 import type {
   CompiledAnchor,
-  CompiledVolume,
   CompiledVolumeObb,
-  CompiledZone,
   HookBoneTransform,
   HookFacing,
-  HookFloorFrame,
   HookParentRef,
-  HookRoomBounds,
   HooksDocument,
   HookTransformContext,
   HookTransformStep,
@@ -61,17 +57,10 @@ const composeSteps = (steps: readonly HookTransformStep[]): Affine3 => {
     let cur: Affine3;
     if (step.kind === 'translate') {
       cur = { pos: step.offset, linear: IDENTITY_MAT3 };
-    } else if (step.kind === 'rotate') {
+    } else {
       const linear = rotationMat3XYZ(step.degrees);
       const pivot = step.pivot ?? [0, 0, 0];
       cur = { pos: sub3(pivot, mulMat3Vec3(linear, pivot)), linear };
-    } else {
-      const axisIndex = step.axis === 'x' ? 0 : step.axis === 'y' ? 1 : 2;
-      const pos: [number, number, number] = [0, 0, 0];
-      pos[axisIndex] = 2 * step.center;
-      const s: [number, number, number] = [1, 1, 1];
-      s[axisIndex] = -1;
-      cur = { pos, linear: [s[0], 0, 0, 0, s[1], 0, 0, 0, s[2]] };
     }
     acc = composeAffine3(cur, acc);
   }
@@ -107,50 +96,22 @@ const resolveBoneTransform = (
   return composeAffine3(resolveBoneTransform(bone.parentId, bones, visited), local);
 };
 
-const resolveRoomTransform = (
-  id: string,
-  context: HookTransformContext,
-  visited: Set<string>,
-): Affine3 => {
-  if (visited.has(`room:${id}`)) return IDENTITY_AFFINE3;
-  const room: HookRoomBounds | undefined = context.rooms?.[id];
-  if (!room) return IDENTITY_AFFINE3;
-  visited.add(`room:${id}`);
-  const local: Affine3 = { pos: room.min, linear: IDENTITY_MAT3 };
-  if (!room.parentId) return local;
-  const parent =
-    context.floors?.[room.parentId] !== undefined
-      ? resolveFloorTransform(room.parentId, context, visited)
-      : resolveRoomTransform(room.parentId, context, visited);
-  return composeAffine3(parent, local);
-};
-
-const resolveFloorTransform = (
-  id: string,
-  context: HookTransformContext,
-  visited: Set<string>,
-): Affine3 => {
-  if (visited.has(`floor:${id}`)) return IDENTITY_AFFINE3;
-  const floor: HookFloorFrame | undefined = context.floors?.[id];
-  if (!floor) return IDENTITY_AFFINE3;
-  visited.add(`floor:${id}`);
-  const off = floor.offset ?? [0, 0, 0];
-  const local: Affine3 = { pos: [off[0], floor.y + off[1], off[2]], linear: IDENTITY_MAT3 };
-  if (!floor.parentId) return local;
-  return composeAffine3(resolveFloorTransform(floor.parentId, context, visited), local);
-};
-
 const resolveParentAffine = (
   parent: HookParentRef | undefined,
   context: HookTransformContext,
 ): Affine3 => {
   if (!parent || parent.kind === 'root' || parent.kind === 'surface') return IDENTITY_AFFINE3;
-  const visited = new Set<string>();
   if (parent.kind === 'bone' && context.bones) {
-    return resolveBoneTransform(parent.id, context.bones, visited);
+    return resolveBoneTransform(parent.id, context.bones, new Set<string>());
   }
-  if (parent.kind === 'room') return resolveRoomTransform(parent.id, context, visited);
-  if (parent.kind === 'floor') return resolveFloorTransform(parent.id, context, visited);
+  if (parent.kind === 'room') {
+    const room = context.rooms?.[parent.id];
+    return room ? { pos: room.min, linear: IDENTITY_MAT3 } : IDENTITY_AFFINE3;
+  }
+  if (parent.kind === 'floor') {
+    const floor = context.floors?.[parent.id];
+    return floor ? { pos: [0, floor.y, 0], linear: IDENTITY_MAT3 } : IDENTITY_AFFINE3;
+  }
   return IDENTITY_AFFINE3;
 };
 
@@ -239,10 +200,6 @@ export { obbToAabb };
 export const transformPoint = (point: Vec3, steps: readonly HookTransformStep[]): Vec3 =>
   cleanVec3(applyAffine3(composeSteps(steps), point), HOOK_CLEAN);
 
-/** Transform and normalize a 3D direction vector through a sequence of hook transform steps. */
-export const transformDirection = (dir: Vec3, steps: readonly HookTransformStep[]): Vec3 =>
-  transformNormal(composeSteps(steps).linear, dir);
-
 /** Propagate parent and post transforms onto a compiled anchor. */
 export const transformAnchor = (
   anchor: CompiledAnchor,
@@ -273,18 +230,6 @@ const transformBounded = <
   return Object.freeze({ ...item, obb, min, max });
 };
 
-/** Propagate parent and post transforms onto a compiled volume's OBB and AABB bounds. */
-export const transformVolume = (
-  volume: CompiledVolume,
-  context: HookTransformContext = {},
-): CompiledVolume => transformBounded(volume, context);
-
-/** Propagate parent and post transforms onto a compiled zone's OBB and AABB bounds. */
-export const transformZone = (
-  zone: CompiledZone,
-  context: HookTransformContext = {},
-): CompiledZone => transformBounded(zone, context);
-
 /** Propagate deterministic parent and placement transforms across an entire compiled hooks document. */
 export const propagateHooksTransforms = (
   doc: HooksDocument,
@@ -293,33 +238,6 @@ export const propagateHooksTransforms = (
   Object.freeze({
     ...doc,
     anchors: Object.freeze(doc.anchors.map((a) => transformAnchor(a, context))),
-    volumes: Object.freeze(doc.volumes.map((v) => transformVolume(v, context))),
-    zones: Object.freeze(doc.zones.map((z) => transformZone(z, context))),
+    volumes: Object.freeze(doc.volumes.map((v) => transformBounded(v, context))),
+    zones: Object.freeze(doc.zones.map((z) => transformBounded(z, context))),
   });
-
-/** Detect parent-chain cycles in a transform context (bones, rooms, floors). */
-export const detectTransformCycles = (context: HookTransformContext): readonly string[] => {
-  const cycles: string[] = [];
-  const checkMap = <T extends { readonly parentId?: string }>(
-    prefix: string,
-    items: Readonly<Record<string, T>> | undefined,
-  ): void => {
-    if (!items) return;
-    for (const id of Object.keys(items)) {
-      const seen = new Set<string>();
-      let cur: string | undefined = id;
-      while (cur && items[cur]) {
-        if (seen.has(cur)) {
-          cycles.push(`${prefix}:${id}`);
-          break;
-        }
-        seen.add(cur);
-        cur = items[cur]!.parentId;
-      }
-    }
-  };
-  checkMap('bone', context.bones);
-  checkMap('room', context.rooms);
-  checkMap('floor', context.floors);
-  return Object.freeze(cycles);
-};

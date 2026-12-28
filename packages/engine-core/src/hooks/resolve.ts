@@ -1,9 +1,9 @@
-import { declFailure } from '@ashfox/internal-contracts';
+import { compareText } from '@ashfox/internal-contracts';
 import { packageTarget } from '../project/workspace/graph/libraries';
 import type { Bindings } from '../project/stdlib/defaults';
-import { compareText } from '@ashfox/internal-contracts';
 import { nodeOrigin, type SceneNode } from '../model/scene';
 import {
+  createHookDiagnostic,
   HOOKS_DOCUMENT_SCHEMA_VERSION,
   type HookAstValue,
   type HookBoneTransform,
@@ -31,7 +31,7 @@ export type WorkspaceHookSourceReader = (file: WorkspaceHookFile) => HookParseRe
 const readWorkspaceHookSource: WorkspaceHookSourceReader = (file) =>
   parseHooksSource(file.source, file.path, { allowHostStatements: true });
 
-export interface CompiledWorkspaceHooksResult {
+interface CompiledWorkspaceHooksResult {
   readonly ok: boolean;
   readonly unit: HookSourceUnit;
   readonly document: HooksDocument;
@@ -129,15 +129,9 @@ export const collectWorkspaceHookSchemas = (
         'Rename one module or schema, or align both schema declarations so every emitted workspace hook schema ID has one canonical contract.';
       return {
         ok: false,
-        diagnostics: [first, second].map((schema) => ({
-          ...declFailure('hooks.schema.conflict', message, schema.span),
-          file: schema.span.file,
-          hint,
-          line: schema.span.start.line,
-          column: schema.span.start.column,
-          token: schema.id,
-          span: schema.span,
-        })),
+        diagnostics: [first, second].map((schema) =>
+          createHookDiagnostic('hooks.schema.conflict', message, schema.span, schema.id, { hint }),
+        ),
       };
     }
   }
@@ -243,8 +237,6 @@ const collectUnitClosure = (
 };
 
 const buildImportedUnitsForEntry = (
-  entryUnit: HookSourceUnit,
-  entryPath: string,
   unitsByPath: ReadonlyMap<string, HookSourceUnit>,
   packages?: Bindings['packages'],
 ): Readonly<Record<string, HookSourceUnit>> => {
@@ -252,12 +244,6 @@ const buildImportedUnitsForEntry = (
   for (const [ownerPath, ownerUnit] of unitsByPath) {
     for (const imp of ownerUnit.imports) {
       const targetUnit = unitsByPath.get(resolveHookImportTarget(ownerPath, imp.path, packages));
-      if (targetUnit) imported[imp.path] = targetUnit;
-    }
-  }
-  if (!unitsByPath.has(entryPath)) {
-    for (const imp of entryUnit.imports) {
-      const targetUnit = unitsByPath.get(resolveHookImportTarget(entryPath, imp.path, packages));
       if (targetUnit) imported[imp.path] = targetUnit;
     }
   }
@@ -323,7 +309,7 @@ export const compileHooksForWorkspaceFile = (
   const unit =
     unitsByPath.get(normalizedEntry) ??
     readWorkspaceHookSource({ path: normalizedEntry, source: '' }).unit;
-  const importedUnits = buildImportedUnitsForEntry(unit, normalizedEntry, unitsByPath, packages);
+  const importedUnits = buildImportedUnitsForEntry(unitsByPath, packages);
   const validated = validateHooksUnit(unit, {
     importedUnits,
     validParentIds: parentIdsFromContext(context),

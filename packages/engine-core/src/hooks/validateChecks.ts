@@ -1,25 +1,27 @@
-import { declFailure, type DiagnosticDetails, choices } from '@ashfox/internal-contracts';
 import {
+  choices,
   compareText,
   readDeclaration,
   type DeclarationExpression,
   type DeclSchema,
+  type DiagnosticDetails,
 } from '@ashfox/internal-contracts';
 import type { Vec2, Vec3 } from '../model/identity';
 import { ASHFOX_UNITS, docsHint, suggestUnit } from '../project/source/suggest';
-import type {
-  HookAstValue,
-  HookCompiledValue,
-  HookDiagnostic,
-  HookNumberUnit,
-  HookParentRef,
-  HookPropAssignment,
-  HookSchemaDecl,
-  HookSchemaField,
-  HookSourceSpan,
-  HookSourceUnit,
-  HookTargetKind,
-  HookValidationOptions,
+import {
+  createHookDiagnostic,
+  type HookAstValue,
+  type HookCompiledValue,
+  type HookDiagnostic,
+  type HookNumberUnit,
+  type HookParentRef,
+  type HookPropAssignment,
+  type HookSchemaDecl,
+  type HookSchemaField,
+  type HookSourceSpan,
+  type HookSourceUnit,
+  type HookTargetKind,
+  type HookValidationOptions,
 } from './contract';
 import { STD_SCHEMAS } from './stdSchemas';
 import { convertHookNumber } from './units';
@@ -47,34 +49,27 @@ export const pushDiag = (
   hint = docsHint('hooks'),
   details?: DiagnosticDetails,
 ): void => {
-  const issue = declFailure(code, message, span, details);
-  const {
-    file,
-    start: { line, column },
-  } = span;
-  ctx.diagnostics.push(Object.freeze({ ...issue, hint, file, line, column, token, span }));
+  ctx.diagnostics.push(
+    createHookDiagnostic(code, message, span, token, {
+      hint,
+      ...(details !== undefined ? { details } : {}),
+    }),
+  );
 };
 
-export const isValidAssetReference = (raw: string): boolean => {
+const isValidAssetReference = (raw: string): boolean => {
   if (!raw || /\s/.test(raw)) return false;
   if (raw.includes('..') && !ASSET_REF_PATH_RE.test(raw)) return false;
   return ASSET_REF_IDENT_RE.test(raw) || ASSET_REF_PATH_RE.test(raw) || ASSET_REF_URI_RE.test(raw);
 };
 
 export const isValidMcBlockState = (raw: string): boolean => MC_BLOCK_STATE_RE.test(raw);
-export const isValidMcBlockTemplate = (raw: string): boolean => MC_BLOCK_TEMPLATE_RE.test(raw);
+const isValidMcBlockTemplate = (raw: string): boolean => MC_BLOCK_TEMPLATE_RE.test(raw);
 
-const checkAssetValue = (ctx: ValidationContext, val: HookAstValue, propName: string): boolean => {
-  if (val.kind !== 'ref' && val.kind !== 'string') {
-    pushDiag(
-      ctx,
-      'hooks.invalid-property-type',
-      `Property "${propName}" must be an asset.`,
-      val.span,
-      propName,
-    );
-    return false;
-  }
+const checkAssetValue = (
+  ctx: ValidationContext,
+  val: Extract<HookAstValue, { kind: 'ref' | 'string' }>,
+): void => {
   if (!isValidAssetReference(val.value)) {
     pushDiag(
       ctx,
@@ -83,7 +78,7 @@ const checkAssetValue = (ctx: ValidationContext, val: HookAstValue, propName: st
       val.span,
       val.value,
     );
-    return false;
+    return;
   }
   if (val.kind === 'ref' && ctx.unit.imports.length > 0 && ctx.options.importedUnits) {
     const head = val.value.split('.')[0]!;
@@ -95,10 +90,8 @@ const checkAssetValue = (ctx: ValidationContext, val: HookAstValue, propName: st
         val.span,
         val.value,
       );
-      return false;
     }
   }
-  return true;
 };
 
 const pushInvalidUnit = (
@@ -264,7 +257,7 @@ const hookValues = (
       byName.get(prop.name)?.type.kind === 'asset' &&
       (prop.value.kind === 'ref' || prop.value.kind === 'string')
     )
-      checkAssetValue(ctx, prop.value, prop.name);
+      checkAssetValue(ctx, prop.value);
     const span = { ...prop.span };
     const value = {
       ...hookInput(ctx, byName.get(prop.name), prop.value),
@@ -400,10 +393,7 @@ const registerImportedSchemas = (ctx: ValidationContext): void => {
 };
 
 export const registerSchemas = (ctx: ValidationContext): void => {
-  if (ctx.options.includeStdSchemas !== false) {
-    for (const s of STD_SCHEMAS) ctx.schemas.set(s.id, s);
-  }
-  for (const s of ctx.options.schemas ?? []) ctx.schemas.set(s.id, s);
+  for (const s of STD_SCHEMAS) ctx.schemas.set(s.id, s);
   registerImportedSchemas(ctx);
   checkImportCycles(ctx);
   for (const schema of ctx.unit.schemas) {
@@ -437,7 +427,6 @@ export const checkParentValid = (
     bone: valid.bones,
     room: valid.rooms,
     floor: valid.floors,
-    surface: valid.surfaces,
   };
   const allowed = listMap[parent.kind];
   if (allowed && !allowed.includes(parent.id)) {
