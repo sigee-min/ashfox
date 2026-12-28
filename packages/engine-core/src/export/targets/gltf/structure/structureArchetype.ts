@@ -849,7 +849,10 @@ export const structureArchetype = (
   if (!lod) throw new Error(product.id + ' missing distant mesh');
   const reduced = planFaces(product, atlas, lod).exterior;
   // A coarse foliage cell can lose its only leaf below the density threshold.
-  const distant = reduced.length ? reduced : exterior;
+  // Window light is seen past the near range. Keep each pane at its authored opening.
+  const distant = reduced.length
+    ? [...reduced.filter((g) => !g.policy.color), ...exterior.filter((g) => g.policy.color)]
+    : exterior;
   const { bins, leaves } = partitionFaces(
     product.grid,
     { exterior, interior, distant },

@@ -139,12 +139,13 @@ export function partitionFaces(
   }
   for (const role of ['exterior', 'interior', 'distant'] as const)
     for (const group of roles[role]) split(role, group, origin, leaves, owner);
-  for (const backing of backings) {
-    const bin = owner('exterior', corner(backing.positions, 0, origin));
-    for (let k = 0; k < backing.positions.length; k += 3)
-      include(bin, corner(backing.positions, k, origin));
-    bin.backings.push(backing);
-  }
+  for (const role of ['exterior', 'distant'] as const)
+    for (const backing of backings) {
+      const bin = owner(role, corner(backing.positions, 0, origin));
+      for (let k = 0; k < backing.positions.length; k += 3)
+        include(bin, corner(backing.positions, k, origin));
+      bin.backings.push(backing);
+    }
   return {
     bins: [...bins.values()],
     leaves: grid.leaves?.map((leaf) => {
