@@ -16,19 +16,31 @@ const SHADER: Handle<Shader> = uuid_handle!("d83b05bf-0865-4f1a-8ee5-c0c07b51ef5
 pub(super) const ORDINAL: MeshVertexAttribute =
     MeshVertexAttribute::new("Quad", 168028, VertexFormat::Uint32);
 
+/// Surface inputs for the shared packed vertex stream.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Shading {
+    /// Terrain layer with shore and sky samples.
+    Ground,
+    /// Wet block layer with terrain corner lighting.
+    Block,
+    /// Glass tint with terrain corner lighting.
+    Pane,
+    /// Structure-local lighting and glass.
+    Shell,
+}
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
-#[bind_group_data(bool)]
+#[bind_group_data(Shading)]
 /// Native storage and shader variant shared by one draw group.
 pub struct Pages {
     #[storage(109, read_only, buffer, visibility(vertex, fragment))]
     /// Buffer owned by the resident arena.
     pub data: Buffer,
-    /// Use the half-tick terrain corner lattice instead of structure shading.
-    pub ground: bool,
+    /// Lighting layout and native surface inputs.
+    pub shading: Shading,
 }
-impl From<&Pages> for bool {
+impl From<&Pages> for Shading {
     fn from(p: &Pages) -> Self {
-        p.ground
+        p.shading
     }
 }
 /// Opaque or alpha-tested surfaces with the native room and wetness model.
@@ -96,9 +108,16 @@ impl MaterialExtension for Pages {
                 f.shader_defs.push(flag.into())
             }
         }
-        if key.bind_group_data {
-            desc.vertex.shader_defs.push("ASHFOX_GROUND".into())
-        } else if let Some(fragment) = &mut desc.fragment {
+        let mode = key.bind_group_data;
+        if mode != Shading::Shell {
+            desc.vertex.shader_defs.push("ASHFOX_CORNERS".into());
+        }
+        if mode == Shading::Ground {
+            desc.vertex.shader_defs.push("ASHFOX_GROUND".into());
+        }
+        if matches!(mode, Shading::Shell | Shading::Pane)
+            && let Some(fragment) = &mut desc.fragment
+        {
             fragment.shader_defs.push("ASHFOX_VOXEL_PAGES".into());
         }
         Ok(())
@@ -277,7 +296,9 @@ impl Buckets {
             world
                 .entity_mut(id)
                 .insert((FacePlane::new(group, yaw), bevy::light::NotShadowCaster));
-        } else if group > GLASS {
+        } else if group == GLASS {
+            world.entity_mut(id).insert(bevy::light::NotShadowCaster);
+        } else {
             world.entity_mut(id).insert(CasterRange);
         }
         Ok(id)

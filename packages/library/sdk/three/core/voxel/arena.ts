@@ -7,7 +7,8 @@ import { bindVoxelProgram, type VoxelTables } from './program';
 import type { VoxelPageSink, VoxelPoint } from './runtime';
 
 interface VoxelFace {
-  layer: number;
+  ground: boolean;
+  layer: number | null;
   tint?: number;
   uv: readonly number[];
 }
@@ -75,7 +76,7 @@ function voxelWrite(
   }
 }
 
-function voxelLayout(capacity: number, draws: readonly VoxelDraw[], faces: readonly VoxelFace[]) {
+function voxelLayout(capacity: number, draws: readonly VoxelDraw[]) {
   // Every placement is known before the first page. Size both vertex inputs once
   // for the largest live trim, keeping the actual mask upload local to each draw.
   let triangles = 0,
@@ -104,7 +105,6 @@ function voxelLayout(capacity: number, draws: readonly VoxelDraw[], faces: reado
   }))
     attributes[name] = new THREE.BufferAttribute(new Float32Array(quads * 4 * size), size);
   return {
-    panes: faces.some((face) => face.tint !== undefined),
     mask,
     index: new THREE.BufferAttribute(indices, 1),
     attributes,
@@ -114,9 +114,19 @@ function voxelLayout(capacity: number, draws: readonly VoxelDraw[], faces: reado
 class VoxelBank {
   readonly geometry = new THREE.BufferGeometry();
   count = 0;
-  readonly ends = new Uint32Array(13);
-  get panes() {
-    return this.ends[12]! - this.ends[11]!;
+  // Ground, opaque blocks, masked blocks, then the unsorted pane range.
+  readonly ends = new Uint32Array(19);
+  // Only the opaque prefix can mix arrays. Each entry retains the source quad
+  // ordinal for all four corner samples, including later light-only edits.
+  order?: Uint32Array;
+  sources = 0;
+  has(surface: number) {
+    if (surface === 0) return this.ends[5]! > 0;
+    if (surface === 3) return this.ends[18]! > this.ends[17]! || !!this.trim?.panes;
+    // Both block spans sample the same array. A mask only costs a discard
+    // on pages that contain cutouts, never an extra draw on a structure.
+    if (this.ends[17]! > this.ends[11]!) return surface === 2;
+    return surface === 1 && (this.ends[11]! > this.ends[5]! || !!this.trim?.opaque);
   }
   readonly rows: THREE.DataTexture;
   light: THREE.DataTexture;
@@ -127,7 +137,7 @@ class VoxelBank {
     renderer: THREE.WebGLRenderer,
     count: number,
     readonly first: number,
-    terrain: boolean,
+    private readonly terrain: boolean,
     layout: ReturnType<typeof voxelLayout>,
     readonly trim?: VoxelTrimPlacement,
   ) {
@@ -147,8 +157,45 @@ class VoxelBank {
       for (const name of ['_sky_edge', '_light_st'])
         this.geometry.setAttribute(name, layout.lighting);
   }
-  range(memory: Uint32Array, ends: number, count: number) {
-    this.ends.set(memory.subarray(ends, ends + 13));
+  private splitOpaque(memory: Uint32Array, words: number) {
+    const opaque = this.ends[11]!;
+    const data = this.rows.image.data!;
+    const ground = (q: number) => data[(64 + (memory[words + 2 * q + 1]! >>> 21)) * 4 + 3] === 0;
+    let soil = this.sources === 1 ? opaque : 0;
+    if (this.sources === 3) for (let q = 0; q < opaque; q++) if (ground(q)) soil++;
+    if (!soil) return;
+    if (soil === opaque) {
+      this.ends.copyWithin(0, 6, 12);
+      this.ends.fill(opaque, 6, 12);
+      return;
+    }
+    const order = new Uint32Array(opaque);
+    let start = 0,
+      terrain = 0,
+      blocks = soil;
+    for (let i = 0; i < 6; i++) {
+      const end = this.ends[i + 6]!;
+      for (let q = start; q < end; q++) order[ground(q) ? terrain++ : blocks++] = q;
+      this.ends[i] = terrain;
+      this.ends[i + 6] = blocks;
+      start = end;
+    }
+    return order;
+  }
+  range(memory: Uint32Array, ends: number, count: number, words: number) {
+    this.ends.fill(0, 0, 6);
+    this.ends.set(memory.subarray(ends, ends + 13), 6);
+    const data = this.rows.image.data!;
+    const first = this.first * 256;
+    const order = this.splitOpaque(memory, words);
+    const sorted = order?.length ?? 0;
+    for (let q = 0; q < sorted; q++) {
+      const src = words + 2 * order![q]!;
+      data[first + q * 2] = memory[src]!;
+      data[first + q * 2 + 1] = memory[src + 1]!;
+    }
+    data.set(memory.subarray(words + sorted * 2, words + count * 2), first + sorted * 2);
+    this.order = this.terrain ? order : undefined;
     this.count = count + (this.trim?.source.triangles ?? 0);
     this.geometry.setDrawRange(0, this.count * 6);
   }
@@ -193,7 +240,7 @@ function voxelDirections(camera: THREE.Camera, world: THREE.Matrix4) {
   return mask;
 }
 class VoxelSlot {
-  readonly meshes: THREE.Mesh[] = [];
+  readonly meshes = new Map<number, THREE.Mesh>();
   readonly tables: VoxelTables;
   live: VoxelBank;
   private reserve?: VoxelBank;
@@ -254,67 +301,86 @@ class VoxelSlot {
       // Plain pages end at voxelCount. Keep the unused trim sampler on a float texture.
       this.tables.voxelTrim = this.tables.voxelLight;
     }
+    if (draw.trim)
+      draw.trim.changed = (bounds) => {
+        this.show();
+        const solid = this.meshes.get(this.live.has(2) ? 2 : 1);
+        if (solid && !bounds.isEmpty()) publishPageCaster(solid, bounds);
+      };
+    if (draw.terrain) this.terrain = mount.terrain(draw.at);
+  }
+  prepare() {
+    if (!this.geometry) return;
+    for (let surface = 0; surface < 4; surface++)
+      if (this.spare.has(surface) && !this.meshes.has(surface))
+        this.meshes.set(surface, this.addMesh(surface));
+  }
+  private addMesh(surface: number) {
+    const pane = surface === 3;
+    const { draw, mount, layout } = this;
     const { frame } = draw;
     const { yaw } = frame;
     const [x, y, z] = draw.at;
     const px = [x, -z, -x, z][yaw]!,
       pz = [z, x, -z, -x][yaw]!;
-    if (draw.trim)
-      draw.trim.changed = (bounds) => {
-        this.show();
-        if (!bounds.isEmpty()) publishPageCaster(this.meshes[0]!, bounds);
-      };
-    for (const pane of layout.panes || draw.trim?.panes ? [false, true] : [false]) {
-      const mesh = new THREE.Mesh(this.live.geometry, mount.material(draw.terrain, pane));
-      mesh.position
-        .set(frame.x + px * 16, frame.y * 0.5 + y * 16, frame.z + pz * 16)
-        .multiplyScalar(mount.meters);
-      mesh.rotation.y = (-yaw * Math.PI) / 2;
-      mesh.scale.setScalar(mount.meters);
-      mesh.castShadow = !pane;
-      mesh.receiveShadow = true;
-      mount.prepare(mesh, () =>
-        bindVoxelProgram(
-          mesh,
-          this.tables,
-          pane,
-          draw.terrain,
-          layout.mask,
-          draw.at,
-          mount.sources.get(frame.id),
-        ),
-      );
-      this.bindRanges(mesh, pane);
-      this.meshes.push(mesh);
-    }
-    if (draw.terrain) this.terrain = mount.terrain(draw.at);
+    const mesh = new THREE.Mesh(this.live.geometry, mount.material(surface === 0, pane));
+    if (surface === 2) mesh.material.alphaTest = 0.5;
+    mesh.position
+      .set(frame.x + px * 16, frame.y * 0.5 + y * 16, frame.z + pz * 16)
+      .multiplyScalar(mount.meters);
+    mesh.rotation.y = (-yaw * Math.PI) / 2;
+    mesh.scale.setScalar(mount.meters);
+    mesh.castShadow = !pane;
+    mesh.receiveShadow = true;
+    mount.prepare(mesh, () =>
+      bindVoxelProgram(
+        mesh,
+        this.tables,
+        surface === 2 ? 1 : surface,
+        draw.terrain,
+        layout.mask,
+        draw.at,
+        mount.sources.get(frame.id),
+      ),
+    );
+    this.bindRanges(mesh, surface);
+    return mesh;
   }
-  private bindRanges(mesh: THREE.Mesh, pane: boolean) {
+  private bindRanges(mesh: THREE.Mesh, surface: number) {
     const material = mesh.material as THREE.Material;
     const before = material.onBeforeRender;
     const gaps = this.tables.voxelGaps.value;
     material.onBeforeRender = (renderer, scene, camera, geometry, object, group) => {
       before.call(material, renderer, scene, camera, geometry, object, group);
       const { ends, count } = this.live;
-      if (pane) {
-        geometry.setDrawRange(ends[11]! * 6, (count - ends[11]!) * 6);
+      if (surface === 3) {
+        geometry.setDrawRange(ends[17]! * 6, (count - ends[17]!) * 6);
         return;
       }
       const visible =
         material.side === THREE.FrontSide ? voxelDirections(camera, object.matrixWorld) : 63;
-      // At most one sign per axis per solid material, plus the glass range.
-      // Compact the ordinals only. Trim still follows the last voxel quad.
-      let skipped = 0,
+      const base = surface === 0 ? 0 : 6;
+      const first = base ? ends[base - 1]! : 0;
+      const end = surface === 0 ? 6 : 18;
+      const last = ends[end - 1]!;
+      let limit = last,
+        skipped = 0,
         cursor = 0;
-      for (let i = 0; i < ends.length; i++) {
+      for (let i = base; i < end; i++) {
         const start = i ? ends[i - 1]! : 0;
         const length = ends[i]! - start;
-        if (!length || (i < 12 && visible & (1 << (i % 6)))) continue;
+        if (!length || visible & (1 << (i % 6))) continue;
         gaps[cursor++] = start;
         gaps[cursor++] = length;
         skipped += length;
       }
-      geometry.setDrawRange(0, (count - skipped) * 6);
+      // Solid trim follows the packed quads, after panes.
+      if (surface !== 0 && this.live.trim?.opaque) {
+        gaps[cursor++] = last;
+        gaps[cursor] = ends[18]! - last;
+        limit += count - ends[18]!;
+      }
+      geometry.setDrawRange(first * 6, (limit - first - skipped) * 6);
     };
     const after = mesh.onAfterRender;
     mesh.onAfterRender = (...args) => {
@@ -324,15 +390,14 @@ class VoxelSlot {
     };
   }
   private show() {
-    const { panes, trim } = this.live;
-    this.meshes[0]!.visible = this.tables.voxelCount.value > panes || !!trim?.opaque;
-    if (this.meshes[1]) this.meshes[1].visible = panes > 0 || !!trim?.panes;
+    for (const [surface, mesh] of this.meshes) mesh.visible = this.live.has(surface);
   }
   publish() {
     const old = this.live;
     if (this.geometry) {
       this.live = this.spare;
-      publishPageCaster(this.meshes[0]!, brickCasterBounds);
+      for (const mesh of this.meshes.values())
+        if (mesh.castShadow) publishPageCaster(mesh, brickCasterBounds);
       this.reserve = old === this.live ? undefined : old;
     } else {
       const light = old.light;
@@ -345,13 +410,13 @@ class VoxelSlot {
     this.tables.voxelRows.value = this.live.rows;
     this.tables.voxelLight.value = this.live.light;
     this.show();
-    for (const mesh of this.meshes) {
+    for (const mesh of this.meshes.values()) {
       mesh.geometry = this.live.geometry;
       if (!mesh.parent) this.root.add(mesh);
     }
   }
   dispose(gl: WebGL2RenderingContext) {
-    for (const mesh of this.meshes) {
+    for (const mesh of this.meshes.values()) {
       mesh.removeFromParent();
       (mesh.material as THREE.Material).dispose();
       mesh.customDepthMaterial?.dispose();
@@ -442,7 +507,7 @@ class VoxelArena implements VoxelPageSink {
     }
     // Buried pages allocate their first texture only on exposure.
     if (draw.terrain && !count && !bytes && !this.slots[tile]) return true;
-    this.layout ??= voxelLayout(this.capacity, this.draws, this.faces);
+    this.layout ??= voxelLayout(this.capacity, this.draws);
     // A light-only update must match the geometry it will shade.
     const prior = words ? undefined : this.slots[tile]?.live;
     const first = prior?.first ?? 1 + Math.ceil(rows / 64);
@@ -458,9 +523,10 @@ class VoxelArena implements VoxelPageSink {
       !this.geometry(bank, memory, words, count, fractions, ranks, faces, rows, ends)
     )
       return false;
+    slot.prepare();
     if (bytes && bytes !== (draw.terrain ? size * 16 : 195 * 256)) return false;
     if (draw.terrain && !bytes) return true;
-    return this.lattice(bank, memory, shade || light, bytes || 4096);
+    return this.lattice(bank, memory, shade || light, bytes || 4096, (prior ?? bank).order);
   }
   private geometry(
     bank: VoxelBank,
@@ -473,18 +539,15 @@ class VoxelArena implements VoxelPageSink {
     rows: number,
     ends: number,
   ) {
+    if (!this.palette(bank, memory, fractions / 4, ranks, faces / 4, rows)) return false;
+    bank.range(memory, ends / 4, count, words / 4);
     if (count) {
       // Two packed quads per RGBA32UI texel after the face palette.
       const height = Math.ceil(count / 128);
-      bank.rows.image.data!.set(
-        memory.subarray(words / 4, words / 4 + count * 2),
-        bank.first * 256,
-      );
       if (!voxelWrite(this.mount.renderer, bank.rows, height, bank.first)) return false;
       this.uploaded += height * 1024;
     }
-    bank.range(memory, ends / 4, count);
-    return this.palette(bank, memory, fractions / 4, ranks, faces / 4, rows);
+    return true;
   }
   private palette(
     bank: VoxelBank,
@@ -505,6 +568,7 @@ class VoxelArena implements VoxelPageSink {
       first = 0;
       end = Math.max(end, 1);
     }
+    bank.sources = 0;
     for (let i = 0; i < rows; i++) {
       const src = faces + i * 3,
         dst = (64 + i) * 4;
@@ -513,17 +577,20 @@ class VoxelArena implements VoxelPageSink {
       const packed = memory[src + 1]!,
         uv = face.uv[packed & 1]! | (packed & 128),
         rule = memory[src + 2]!;
+      const surface = rule > 1 ? 3 : face.ground ? 0 : 1;
+      if (rule === 0) bank.sources |= 1 << surface;
+      const layer = face.layer ?? 0; // A pane carries tint instead of a layer.
       if (
-        table[dst] === face.layer &&
+        table[dst] === layer &&
         table[dst + 1] === uv &&
         table[dst + 2] === tint &&
-        table[dst + 3] === rule
+        table[dst + 3] === surface
       )
         continue;
-      table[dst] = face.layer;
+      table[dst] = layer;
       table[dst + 1] = uv;
       table[dst + 2] = tint;
-      table[dst + 3] = rule;
+      table[dst + 3] = surface;
       first = Math.min(first, 1 + (i >> 6));
       end = Math.max(end, 2 + (i >> 6));
     }
@@ -532,13 +599,20 @@ class VoxelArena implements VoxelPageSink {
     bank.rowsValid = voxelWrite(this.mount.renderer, bank.rows, end - first, first);
     return bank.rowsValid;
   }
-  private lattice(bank: VoxelBank, memory: Uint32Array, offset: number, length: number) {
+  private lattice(
+    bank: VoxelBank,
+    memory: Uint32Array,
+    offset: number,
+    length: number,
+    order?: Uint32Array,
+  ) {
     if (this.bytes.buffer !== memory.buffer) this.bytes = new Uint8Array(memory.buffer);
     const lattice = bank.light.image.data!;
     let first = bank.lightValid ? length : 0,
       end = bank.lightValid ? 0 : length;
     for (let i = 0; i < length; i++) {
-      const value = this.bytes[offset + i]!;
+      const src = order && i < order.length * 16 ? order[i >>> 4]! * 16 + (i & 15) : i;
+      const value = this.bytes[offset + src]!;
       if (lattice[i] === value) continue;
       first = Math.min(first, i);
       end = i + 1;
@@ -584,7 +658,7 @@ class VoxelArena implements VoxelPageSink {
     const start = this.retired.size === 0;
     for (const tile of this.retiring) {
       const slot = this.slots[tile]!;
-      for (const mesh of slot.meshes) mesh.removeFromParent();
+      for (const mesh of slot.meshes.values()) mesh.removeFromParent();
       this.retired.add(slot);
       delete this.slots[tile];
     }

@@ -65,29 +65,38 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
     let layer = material & 255u;
     let face = axis*2u + select(0u,1u,positive);
     let base = info & 1073741823u;
-    @if(ASHFOX_GROUND) {
-        let tick = vec3<u32>(round(p * vec3<f32>(1.,2.,1.)));
-        @if(!PREPASS_PIPELINE) {
-            let bank = pages[pages[table - 1u] + tick.x + 17u * tick.z];
-            let coverage = f32(bank & 1u);
-            let height = f32(bitcast<i32>(bank) >> 1u) * 0.5 * model[1].y + model[3].y;
-            out.world_tangent = vec4<f32>(height * coverage, coverage, 0., 0.);
-        }
+    var visibility = 1.;
+    @if(ASHFOX_CORNERS) {
         let high_u = (corner == 1u || corner == 2u) == (tangent[u] > 0.);
         let high_v = (corner >= 2u) == (across[v] > 0.);
         let sample = pages[base + 4u * quad + select(0u,1u,high_u) + select(0u,2u,high_v)];
-        let tint = (vec3<u32>(sample) >> vec3<u32>(16u,18u,20u)) & vec3<u32>(3u);
-        out.uv = vec2<f32>(f32(sample & 255u) / 255.,f32((sample >> 8u) & 1u));
+        let sky = f32(sample & 255u) / 255.;
         let contact = 1. - f32((sample >> 22u) & 3u) * 0.2;
-        out.uv_b = vec2<f32>((0.5 + contact * 15.) / 16.,f32((layer << 8u) | ((material >> 8u) & 128u)));
-        out.color = vec4<f32>(1. + vec3<f32>(tint)*0.175,0.);
-    } @else {
+        visibility = contact * sky;
+        @if(ASHFOX_GROUND) {
+            let tick = vec3<u32>(round(p * vec3<f32>(1.,2.,1.)));
+            @if(!PREPASS_PIPELINE) {
+                let bank = pages[pages[table - 1u] + tick.x + 17u * tick.z];
+                let coverage = f32(bank & 1u);
+                let height = f32(bitcast<i32>(bank) >> 1u) * 0.5 * model[1].y + model[3].y;
+                out.world_tangent = vec4<f32>(height * coverage, coverage, 0., 0.);
+            }
+            let tint = (vec3<u32>(sample) >> vec3<u32>(16u,18u,20u)) & vec3<u32>(3u);
+            out.uv = vec2<f32>(sky,f32((sample >> 8u) & 1u));
+            out.uv_b = vec2<f32>((0.5 + contact * 15.) / 16.,f32((layer << 8u) | ((material >> 8u) & 128u)));
+            out.color = vec4<f32>(1. + vec3<f32>(tint)*0.175,0.);
+        }
+    }
+    @if(!ASHFOX_GROUND) {
         out.uv = select(uv,vec2<f32>(-uv.y,uv.x),rotated);
         out.uv_b = vec2<f32>(0.,f32(face));
         var shade_point = p;
+        @if(ASHFOX_CORNERS) {
+            shade_point = vec3<f32>(visibility);
+        }
         if (material & 1073741824u) != 0u {
             let srgb = vec3<f32>((vec3<u32>(material) >> vec3<u32>(16u,8u,0u)) & vec3<u32>(255u)) / 255.;
-            shade_point = max(vec3<f32>(0.01),select(pow((srgb + 0.055) / 1.055,vec3<f32>(2.4)),srgb / 12.92,srgb <= vec3<f32>(0.04045)));
+            shade_point = visibility * max(vec3<f32>(0.01),select(pow((srgb + 0.055) / 1.055,vec3<f32>(2.4)),srgb / 12.92,srgb <= vec3<f32>(0.04045)));
         }
         out.color = vec4<f32>(shade_point,f32(layer) / 255.);
     }
