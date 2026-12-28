@@ -122,9 +122,6 @@ pub(super) struct RigPose {
 
 #[cfg(feature = "client")]
 impl RigPose {
-    pub(super) fn has_bone(&self, id: &str) -> bool {
-        self.bones.contains_key(id)
-    }
     pub(super) fn socket(&mut self, hook: &serde_json::Value) -> Result<(), AnimationError> {
         if hook["schema"] != "rig.socket" {
             return Ok(());
@@ -354,39 +351,62 @@ pub(super) fn compose_masks(
         let Some(graph) = graphs.get(handle) else {
             continue;
         };
+        let remaining = 1. - actor.full_override();
         let AshfoxAnimationActor {
             layers,
+            full,
             graph_key,
             saved,
             ..
         } = &mut *actor;
-        for (slot, mask) in layers.iter().zip(graph_key.masks.iter()) {
-            if !mask.ordered || slot.active_node.is_none() {
+        for (i, slot) in layers.iter().chain([&*full]).enumerate() {
+            let mask = graph_key.masks.get(i);
+            if slot.active_node.is_none() || !(slot.narrowed() || mask.is_some_and(|m| m.ordered)) {
                 continue;
             }
-            let sample = |idx: Option<AnimationNodeIndex>| {
+            let scale = mask.map_or(1., |m| f32::from_bits(m.weight) * remaining);
+            let sample = |idx: Option<AnimationNodeIndex>, weight: f32| {
+                if weight * scale <= 0. {
+                    return None;
+                }
                 let index = idx?;
                 let AnimationNodeType::Clip(h) = &graph.get(index)?.node_type else {
                     return None;
                 };
                 let anim = player.animation(index)?;
-                (anim.weight() > 0.).then_some((clips.get(h)?, anim.seek_time(), anim.weight()))
+                Some((clips.get(h)?, anim.seek_time(), weight * scale))
             };
-            let samples = [sample(slot.active_node), sample(slot.outgoing_node)];
+            let (incoming, outgoing) = slot.contributions();
+            let samples = [
+                sample(slot.active_node, incoming),
+                sample(slot.outgoing_node, outgoing),
+            ];
             if samples.iter().all(Option::is_none) {
                 continue;
             }
-            for joint in &mask.joints {
+            let compose = |joint: &String| {
+                let [mut a, mut b] = samples;
+                if slot.selection.as_ref().is_some_and(|m| !m.contains(joint)) {
+                    a = None;
+                }
+                if slot
+                    .outgoing_selection
+                    .as_ref()
+                    .is_some_and(|m| !m.contains(joint))
+                {
+                    b = None;
+                }
+                let samples = [a, b];
                 let Some(&entity) = map.joints.get(joint) else {
-                    continue;
+                    return;
                 };
                 let Some(bone) = map.pose.bones.get(joint) else {
-                    continue;
+                    return;
                 };
                 let Ok((mut t, _)) = locals.get_mut(entity) else {
-                    continue;
+                    return;
                 };
-                let reference = if mask.mode == PoseBlend::Additive {
+                let reference = if mask.is_some_and(|m| m.mode == PoseBlend::Additive) {
                     bone.rest
                 } else {
                     *t
@@ -395,6 +415,11 @@ pub(super) fn compose_masks(
                     saved.push((entity, *t));
                     *t = pose;
                 }
+            };
+            if let Some(mask) = mask {
+                mask.joints.iter().for_each(compose);
+            } else {
+                map.pose.bones.keys().for_each(compose);
             }
         }
     }

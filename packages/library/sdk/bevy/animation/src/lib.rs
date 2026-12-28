@@ -235,6 +235,7 @@ impl JointDef {
 #[derive(Clone, Debug)]
 pub struct SkeletonSchema {
     all: HashSet<String>,
+    paint_masks: Arc<[(String, u32)]>,
     masks: Vec<(PoseMask, HashSet<String>)>,
     joints: Vec<JointDef>,
 }
@@ -275,7 +276,12 @@ impl SkeletonSchema {
                 || !members.is_disjoint(&covered);
             covered.extend(members.iter().cloned());
         }
-        Ok(Self { all, masks, joints })
+        Ok(Self {
+            all,
+            masks,
+            joints,
+            paint_masks: Arc::default(),
+        })
     }
     /// Resolve a mask ID once before playback.
     pub fn layer(&self, id: &str) -> Option<ActorLayer> {
@@ -357,11 +363,8 @@ impl SkeletonSchema {
         explicit: Option<&[String]>,
     ) -> Result<(), AnimationError> {
         self.validate_mask(layer, explicit)?;
-        let allowed = self.role_mask(layer);
-
         for joint in targets {
-            let in_mask = explicit.map_or_else(|| allowed.contains(joint), |m| m.contains(joint));
-            if !self.all.contains(joint) || explicit.is_some() && !in_mask {
+            if !self.all.contains(joint) {
                 return Err(AnimationError::ChannelOutsideMask {
                     clip: clip_name.to_owned(),
                     joint: joint.clone(),
@@ -369,7 +372,7 @@ impl SkeletonSchema {
                 });
             }
         }
-        if !self.applies_to_layer(layer, targets) {
+        if !self.applies_to_layer(layer, targets, explicit) {
             return Err(AnimationError::ChannelOutsideMask {
                 clip: clip_name.to_owned(),
                 joint: targets[0].clone(),
@@ -379,9 +382,27 @@ impl SkeletonSchema {
         Ok(())
     }
 
-    fn applies_to_layer(&self, layer: ActorLayer, targets: &[String]) -> bool {
-        let allowed = self.role_mask(layer);
-        targets.is_empty() || targets.iter().any(|j| allowed.contains(j))
+    fn selected(&self, layer: ActorLayer, explicit: Option<&[String]>, joint: &String) -> bool {
+        explicit.map_or_else(
+            || self.role_mask(layer).contains(joint),
+            |members| members.contains(joint),
+        )
+    }
+
+    fn paint_mask(&self, layer: ActorLayer, explicit: Option<&[String]>) -> u32 {
+        self.paint_masks
+            .iter()
+            .filter(|(joint, _)| self.selected(layer, explicit, joint))
+            .fold(0, |mask, (_, bits)| mask | bits)
+    }
+
+    fn applies_to_layer(
+        &self,
+        layer: ActorLayer,
+        targets: &[String],
+        explicit: Option<&[String]>,
+    ) -> bool {
+        targets.is_empty() || targets.iter().any(|j| self.selected(layer, explicit, j))
     }
 }
 
@@ -543,6 +564,7 @@ pub struct GraphCacheKey {
     pub archetype: AssetKey,
     masks: Arc<[PoseMask]>,
     rig: Arc<[JointDef]>,
+    paint_masks: Arc<[(String, u32)]>,
     clips: Arc<[BoundClip]>,
 }
 
@@ -579,6 +601,7 @@ impl GraphCacheKey {
             archetype,
             masks: schema.masks.iter().map(|(m, _)| m.clone()).collect(),
             rig: rig.into(),
+            paint_masks: schema.paint_masks.clone(),
             clips: selection.into(),
         }
     }
@@ -627,11 +650,12 @@ pub mod gltf {
                     let layer = rig
                         .schema
                         .layers()
-                        .find(|&l| rig.schema.applies_to_layer(l, &clip.target_joints))?;
+                        .find(|&l| rig.schema.applies_to_layer(l, &clip.target_joints, None))?;
                     Some((
                         clip.id.clone(),
                         PlaybackCursor {
                             layer,
+                            paint_mask: rig.schema.paint_mask(layer, None),
                             duration: clip.duration,
                             mode: clip.mode,
                             clip_id: Arc::from(clip.id.as_str()),
@@ -876,9 +900,7 @@ pub mod gltf {
             let Some(contract) = meta["ashfox"]["rig"]["contract"].as_str() else {
                 return;
             };
-            let mut nodes =
-                world.query::<(Entity, &GltfExtras, Option<&AnimationTargetId>, &Transform)>();
-            match bind(self, context, contract, nodes.iter(world)) {
+            match bind(self, context, contract, world) {
                 Ok(binding) => {
                     world.entity_mut(root).insert(binding);
                 }
@@ -979,26 +1001,22 @@ pub mod gltf {
         travel: Option<Arc<TravelCurve>>,
     }
 
-    fn bind<'a>(
+    fn bind(
         loader: &Loader,
         context: &mut LoadContext,
         contract: &str,
-        nodes: impl IntoIterator<
-            Item = (
-                Entity,
-                &'a GltfExtras,
-                Option<&'a AnimationTargetId>,
-                &'a Transform,
-            ),
-        >,
+        world: &mut World,
     ) -> Result<Binding, AnimationError> {
+        let mut nodes =
+            world.query::<(Entity, &GltfExtras, Option<&AnimationTargetId>, &Transform)>();
         let mut sockets = AshfoxSocketMap::new();
         let mut joints = Vec::new();
         let mut targets = HashMap::new();
 
+        let mut patches = Vec::new();
         let mut pose = pose::RigPose::default();
         let mut requires_support = false;
-        for (entity, extras, target, rest) in nodes {
+        for (entity, extras, target, rest) in nodes.iter(world) {
             let invalid = |e| AnimationError::Binding(format!("node {entity} extras: {e}"));
             let node: serde_json::Value = serde_json::from_str(&extras.value).map_err(invalid)?;
             let data = &node["ashfox"];
@@ -1020,13 +1038,10 @@ pub mod gltf {
                 let joint = serde_json::from_value(data.clone()).map_err(invalid)?;
                 pose.bone(&joint, target_id, *rest, data)?;
                 joint
-            } else if node.get("ashfoxPatch").is_some() {
-                let id = node["ashfoxId"].as_str().unwrap_or_default().to_owned();
-
-                JointBinding {
-                    id,
-                    ..Default::default()
-                }
+            } else if let Some(raw) = node.get("ashfoxPatch") {
+                let choice: PaintChoice = serde_json::from_value(raw.clone()).map_err(invalid)?;
+                patches.push((target_id, entity, choice.mask));
+                continue;
             } else {
                 continue;
             };
@@ -1041,7 +1056,23 @@ pub mod gltf {
         }
         pose.validate_support(requires_support)?;
         sockets.pose = Arc::new(pose);
-        let schema = SkeletonSchema::new(joints)?;
+        let mut schema = SkeletonSchema::new(joints)?;
+        let mut paint_masks = std::collections::BTreeMap::new();
+        for (target, entity, bits) in patches {
+            let joint = world
+                .get::<ChildOf>(entity)
+                .and_then(|p| world.get::<AnimationTargetId>(p.parent()))
+                .and_then(|parent| targets.get(parent))
+                .ok_or_else(|| AnimationError::Binding(format!("Unbound expression at {entity}")))?
+                .clone();
+            *paint_masks.entry(joint.clone()).or_insert(0) |= bits;
+            if targets.insert(target, joint).is_some() {
+                return Err(AnimationError::Binding(format!(
+                    "Ambiguous expression at {entity}"
+                )));
+            }
+        }
+        schema.paint_masks = paint_masks.into_iter().collect();
         let mut clips = Vec::new();
         for (index, (name, raw, curves)) in loader.clips.iter().enumerate() {
             let error = |detail: &str| {
@@ -1050,13 +1081,12 @@ pub mod gltf {
             let handle = context.get_label_handle(GltfAssetLabel::Animation(index).to_string());
             let extras: ClipExtras =
                 serde_json::from_str(raw).map_err(|e| error(&e.to_string()))?;
-            // Face expression tracks are masked by the graph, not skeletal layer requirements.
             let mut target_joints = Vec::with_capacity(curves.len());
             for target in curves {
                 let id = targets
                     .get(target)
                     .ok_or_else(|| error(&format!("unbound target {target:?}")))?;
-                if sockets.pose.has_bone(id) {
+                if !target_joints.contains(id) {
                     target_joints.push(id.clone());
                 }
             }
@@ -1200,7 +1230,7 @@ impl AshfoxGraphCache {
                 });
             }
             for layer in schema.layers() {
-                if !schema.applies_to_layer(layer, &clip.target_joints) {
+                if !schema.applies_to_layer(layer, &clip.target_joints, None) {
                     continue;
                 }
                 let mask = if layer == ActorLayer::FULL {
@@ -1598,6 +1628,9 @@ impl PaintPlayback {
     fn select(&self, cursor: &PlaybackCursor, mut word: u32) -> u32 {
         if let Some(tracks) = self.tracks.get(cursor.clip_id.as_ref()) {
             for (choice, keys) in tracks {
+                if choice.mask & cursor.paint_mask == 0 {
+                    continue;
+                }
                 let end = keys.partition_point(|(t, _)| *t <= cursor.seconds());
                 if end > 0 && keys[end - 1].1 {
                     word = (word & !choice.mask) | choice.value;
@@ -1615,6 +1648,7 @@ impl PaintPlayback {
 #[derive(Clone, Debug)]
 pub struct PlaybackCursor {
     paint: Option<Box<PaintPlayback>>,
+    paint_mask: u32,
     layer: ActorLayer,
     cues: Arc<[Arc<CueRecord>]>,
     clip_id: Arc<str>,
@@ -1634,6 +1668,7 @@ impl Default for PlaybackCursor {
     fn default() -> Self {
         Self {
             paint: None,
+            paint_mask: u32::MAX,
             layer: ActorLayer::FULL,
             cues: Arc::default(),
             clip_id: Arc::default(),
@@ -1710,6 +1745,8 @@ impl LayerStart {
 #[derive(Clone, Debug)]
 struct LayerSlot {
     cursor: PlaybackCursor,
+    selection: Option<Vec<String>>,
+    outgoing_selection: Option<Vec<String>>,
     clip_name: Option<String>,
     active_node: Option<AnimationNodeIndex>,
     slot_index: usize,
@@ -1738,6 +1775,8 @@ impl LayerSlot {
                 layer,
                 ..Default::default()
             },
+            selection: None,
+            outgoing_selection: None,
             clip_name: None,
             active_node: None,
             slot_index: 0,
@@ -1767,6 +1806,8 @@ impl LayerSlot {
         if let Some(node) = self.outgoing_node.take() {
             player.stop(node);
         }
+        self.selection = None;
+        self.outgoing_selection = None;
         self.clip_name = None;
         self.outgoing_name = None;
         self.cursor.interrupt();
@@ -1834,6 +1875,7 @@ impl LayerSlot {
                 if let Some(out) = self.outgoing_node.take() {
                     player.stop(out);
                 }
+                self.outgoing_selection = None;
                 self.outgoing_name = None;
             }
         }
@@ -1853,8 +1895,13 @@ impl LayerSlot {
         (incoming, outgoing)
     }
 
+    fn narrowed(&self) -> bool {
+        self.selection.is_some() || self.outgoing_selection.is_some()
+    }
+
     fn apply_player_state(&self, player: &mut AnimationPlayer, scale: f32) {
         let (incoming, outgoing) = self.contributions();
+        let scale = if self.narrowed() { 0. } else { scale };
         if let Some(node) = self.active_node
             && let Some(anim) = player.animation_mut(node)
         {
@@ -1987,7 +2034,7 @@ impl AshfoxAnimationActor {
         let layer = graph
             .schema
             .layers()
-            .find(|&l| graph.schema.applies_to_layer(l, &meta.target_joints))
+            .find(|&l| graph.schema.applies_to_layer(l, &meta.target_joints, None))
             .ok_or_else(|| AnimationError::Binding(format!("unbound joints in '{action}'")))?;
         if let Some(old) = previous {
             for other in graph.schema.layers() {
@@ -2266,6 +2313,9 @@ impl AshfoxAnimationActor {
         slot.cursor.cues = meta.cues.clone();
         slot.cursor.travel = meta.travel.clone().filter(|_| opts.extract_travel);
         slot.cursor.individual = opts.mask.is_some() || opts.allow.grip;
+        slot.cursor.paint_mask = graph.schema.paint_mask(layer, opts.mask.as_deref());
+        slot.outgoing_selection = slot.outgoing_node.and(slot.selection.take());
+        slot.selection = opts.mask;
         slot.cursor.pending.reserve(slot.cursor.cues.len());
         slot.cursor.time = f64::from(next_time);
         slot.cursor.duration = meta.duration.max(0.0);

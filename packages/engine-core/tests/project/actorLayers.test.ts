@@ -18,11 +18,12 @@ import { DeltaSession } from '../../../library/sdk/three/examples/gameplay/delta
 const ROWS = [
   'walk|1|1|stride|pivot,left_leg|footstep_l@0.4,footstep_r@0.9',
   'run|0.8|1|symmetric_stride|pivot,left_leg|footstep_l@0.32,footstep_r@0.72',
-  'slash|0.7|0|action|chest,right_arm,weapon|hitstop@0.42,melee_slash@0.42',
+  'slash|0.7|0|action|chest,right_arm,weapon,iris|hitstop@0.42,melee_slash@0.42',
   'finish|0.6|hold|collapse|pivot,chest|collapse_end@0.5',
   'bad_upper|0.5|0|action|left_leg|',
   'unbound|0.5|0|action|root|',
   'timeline|1|1|stride|pivot|',
+  'blink|1|1|action|iris|',
   'rep|0.7|0|action|chest|impact@0.42,impact@0.42',
   'full_a|1|1|action|pivot,chest|',
   'full_b|1|1|action|pivot,chest|',
@@ -51,9 +52,13 @@ for (const [id, mode, priority] of [
   ['steady', 'override', 2],
 ] as const)
   root.userData.ashfox.masks.push({ id, mode, priority, weight: 0.5, joints: ['joint_pivot'] });
+root.userData.ashfox.masks.push({ ...root.userData.ashfox.masks[1], id: 'gesture', priority: 4 });
 const pivot = mk(root, 'pivot', 1);
 mk(pivot, 'left_leg', -0.5);
 const chest = mk(pivot, 'chest', 0.5);
+const face = new THREE.Mesh();
+chest.add(face);
+mk(chest, 'iris', 0).userData = { ashfoxId: 'iris', ashfoxPatch: { mask: 3, value: 2 } };
 const arm = mk(chest, 'right_arm', 0.2);
 const w = mk(arm, 'weapon', 0.3);
 const hand = mk(w, 'mount', 0.1);
@@ -78,7 +83,18 @@ const clips = ROWS.map((row) => {
         };
       })
     : [];
-  const tr: THREE.KeyframeTrack[] = jS!.split(',').map((k) => q(k, d));
+  const tr: THREE.KeyframeTrack[] = jS!
+    .split(',')
+    .map((k) =>
+      k === 'iris'
+        ? new THREE.VectorKeyframeTrack(
+            'iris.scale',
+            [0, 0.25],
+            [0, 0, 0, 1, 1, 1],
+            THREE.InterpolateDiscrete,
+          )
+        : q(k, d),
+    );
   if (name === 'timeline')
     tr.push(new THREE.VectorKeyframeTrack('pivot.position', [0, 1], [1, 1, 0, 2, 1, 0]));
   const clip = new THREE.AnimationClip('track_' + name, name === 'timeline' ? 1.0000001 : d, tr);
@@ -356,6 +372,20 @@ batch.dispose();
 assert.equal(batch.drawCalls, 0);
 
 const actor = spawn();
+for (const [name, mask, word] of [
+  ['slash', ['joint_right_arm'], 0],
+  ['slash', ['joint_chest'], 2],
+  ['blink', undefined, 2],
+] as const) {
+  actor.play(name, { layer: 'gesture', mask });
+  actor.update(0.24);
+  assert.equal(face.userData.ashfoxChoice, 0);
+  actor.update(0.02);
+  assert.equal(face.userData.ashfoxChoice, word);
+  actor.stopLayer('gesture', 0);
+  assert.equal(face.userData.ashfoxChoice, 0);
+}
+assert.throws(() => actor.play('blink', { layer: 'base' }), /No eligible tracks/);
 const trace: string[] = [];
 actor.onCue('*', (e: AshfoxCueEvent) => {
   if (e.cue?.clip === 'track_timeline') {

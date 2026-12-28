@@ -551,6 +551,7 @@ fn client_gltf_label_helper_and_exit_cleanup() {
         }
     }
     let find = |name| rs::<IM>(a).entity(&k(name));
+    let archer = find("longbow_archer.glb");
     let ranger = find("ranger.glb");
     if let (Some(host), Some(tool)) = (ranger, find("osprey.glb")) {
         equipped_grip(a.world_mut(), host, tool);
@@ -639,6 +640,44 @@ fn client_gltf_label_helper_and_exit_cleanup() {
                         );
                         assert!(t.rotation.abs_diff_eq(Quat::from_rotation_x(f), 1e-5));
                     }
+                }
+            }
+        }
+    }
+    if let Some(host) = archer {
+        let w = a.world_mut();
+        let key = w.get::<Act>(host).unwrap().graph_key();
+        let schema = &w.resource::<Gc>().get(key).unwrap().schema;
+        let [base, upper] = ["base", "upper"].map(|id| schema.layer(id).unwrap());
+        w.insert_resource(Time::<Fixed>::from_seconds(0.02));
+        for (layer, mask, word) in [
+            (ActorLayer::FULL, None, 1),
+            (upper, None, 1),
+            (upper, Some(vec!["spine".into()]), 0),
+        ] {
+            for (name, ticks) in [
+                ("walk", None),
+                ("draw", Some([(12, 0), (1, word)])),
+                ("release", Some([(13, word), (2, 0)])),
+            ] {
+                w.resource_scope(|w, cache: Mut<Gc>| {
+                    let (mut actor, mut player) =
+                        w.query::<(&mut Act, &mut Ap)>().get_mut(w, host).unwrap();
+                    let mut opts = PlayOptions::default();
+                    if ticks.is_none() {
+                        actor.stop(&mut player);
+                        opts.layer = base;
+                    } else {
+                        opts.layer = layer;
+                        opts.mask = mask.clone();
+                    }
+                    actor.play(name, opts, &cache, &mut player).unwrap();
+                });
+                for (count, expected) in ticks.into_iter().flatten() {
+                    (0..count).for_each(|_| w.run_schedule(FixedUpdate));
+                    let actor = w.get::<Act>(host).unwrap();
+                    assert_eq!(actor.paint_word(), Some(expected));
+                    assert!(actor.layer_state(base).time > 0.23);
                 }
             }
         }
