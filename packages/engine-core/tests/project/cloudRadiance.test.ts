@@ -52,7 +52,30 @@ const run = async (): Promise<void> => {
     }
     return vec2(worst, edges);
   }`;
-  const [rows, rim] = await runWebgl2Probes([
+  // Camera, base, coverage, vertical cosine and forward distances from concentric spheres
+  // of radii 18000 + base and 18000 + base + 145 * (1 + coverage), capped at 1800 m travel.
+  const eyes = [
+    [1060, 900, 1, 1, 0, 130],
+    [-300, 178, 0.42, 1, 478, 683.9],
+    [1200, 900, 1, 1, 0, 0],
+    [10, 220, 0.6, 1, 210, 442],
+    [186, 220, 0.6, 0.02, 806.791, 2606.791],
+    [188, 220, 0.6, 0.02, 775.265, 2575.265],
+  ] as const;
+  const [ascent, rows, rim] = await runWebgl2Probes([
+    {
+      label: 'cloud deck ascent',
+      glsl: skyGlsl,
+      count: eyes.length * 64,
+      main: `vec4 eye;
+        ${eyes.map((e, i) => `if (id / 64 == ${i}) eye = vec4(${e.slice(0, 4).map(gf)});`).join('\n')}
+        vec3 ray = vec3(0.0, eye.w, sqrt(1.0 - eye.w * eye.w));
+        vec3 pos = vec3(float(id % 64) * 80.0, eye.x, 80.0);
+        vec2 span = ashfoxCloudShellSpan(ray.y, pos.y, eye.y, 145.0 * (1.0 + eye.z));
+        vec4 cloud = ashfoxEvalCloudTransport(48,4,pos,ray,vec3(0.0,-1.0,0.0),
+          vec3(0.0),vec3(0.2),vec3(0.2),eye.z,1.15,1.25,eye.y,0.0,vec2(1.0,0.0),7.5,0.36,0.0,0.01,0.0,3);
+        _ashfoxOut = vec4(span, cloud.a, 1.0);`,
+    },
     {
       label: 'cloud-radiance-3435',
       glsl: `${skyGlsl}\n${edgeRise}`,
@@ -68,6 +91,16 @@ const run = async (): Promise<void> => {
           vec3(0.0),vec3(0.2),vec3(0.2),0.42,1.15,1.25,178.0,0.0,vec2(1.0,0.0),7.5,0.36,0.0,0.01,0.0,3);`,
     },
   ]);
+  eyes.forEach(([y, , , , entry, exit], i) => {
+    const samples = ascent!.slice(i * 64, (i + 1) * 64);
+    const [start, end] = samples[0]!;
+    assert.ok(
+      Math.abs(start! - entry) < 0.05 && Math.abs(end! - exit) < 0.05,
+      `shell at ${y}: ${start}–${end}`,
+    );
+    const peak = Math.max(...samples.map((p) => p[2]!));
+    assert.equal(peak > 0.01, exit > entry, `cloud at ${y}: ${peak}`);
+  });
   // A vertical scan across thin clouds must retain the lobes without repeated opacity reversals.
   const opacity = rim!.map((row) => row[3]!);
   const variation = opacity.slice(1).reduce((sum, a, i) => sum + Math.abs(a - opacity[i]!), 0);

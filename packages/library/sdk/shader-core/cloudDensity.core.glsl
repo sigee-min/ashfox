@@ -174,15 +174,19 @@ float ashfoxCloudShellAlt(vec3 worldP, vec3 camPos) {
 // Analytic concentric spherical-shell intersection [tEnter, tExit] eliminating flat 2D horizon rings.
 vec2 ashfoxCloudShellSpan(float dirY, float camY, float baseAlt, float slabThick) {
   float rPlanet = 18000.0;
-  float rOrigin = rPlanet + clamp(camY, 0.0, baseAlt * 0.85);
+  // Sky transport only follows upward rays. Inside the deck the eye is the entry.
+  if (camY >= baseAlt + slabThick) return vec2(0.0, 0.0);
+  float rOrigin = rPlanet + camY;
   float rInner = rPlanet + baseAlt;
   float rOuter = rInner + slabThick;
   float mu = clamp(dirY, -1.0, 1.0);
-  float tInner = -rOrigin * mu + sqrt(max(rOrigin * rOrigin * (mu * mu - 1.0) + rInner * rInner, 0.0));
-  float tOuter = -rOrigin * mu + sqrt(max(rOrigin * rOrigin * (mu * mu - 1.0) + rOuter * rOuter, 0.0));
-  float tEnter = max(0.0, tInner);
-  float tExit = max(tEnter, min(tOuter, tEnter + 1800.0));
-  return vec2(tEnter, tExit);
+  float along = rOrigin * mu;
+  float tEnter = 0.0;
+  if (camY < baseAlt) {
+    tEnter = sqrt(along * along + (rInner - rOrigin) * (rInner + rOrigin)) - along;
+  }
+  float tOuter = sqrt(along * along + (rOuter - rOrigin) * (rOuter + rOrigin)) - along;
+  return vec2(tEnter, min(tOuter, tEnter + 1800.0));
 }
 
 // Shared effective cloud deck parameters: (effCover, effDensity, effContrast, slabThickM).

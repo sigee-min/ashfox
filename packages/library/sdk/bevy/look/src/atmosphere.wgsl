@@ -175,15 +175,19 @@ fn ashfoxCloudShellAlt(worldP: vec3<f32>, camPos: vec3<f32>) -> f32 {
 // Analytic concentric spherical-shell intersection [tEnter, tExit] eliminating flat 2D horizon rings.
 fn ashfoxCloudShellSpan(dirY: f32, camY: f32, baseAlt: f32, slabThick: f32) -> vec2<f32> {
   var rPlanet: f32 = 18000.0;
-  var rOrigin: f32 = rPlanet + clamp(camY, 0.0, baseAlt * 0.85);
+  // Sky transport only follows upward rays. Inside the deck the eye is the entry.
+  if (camY >= baseAlt + slabThick) { return vec2<f32>(0.0, 0.0); }
+  var rOrigin: f32 = rPlanet + camY;
   var rInner: f32 = rPlanet + baseAlt;
   var rOuter: f32 = rInner + slabThick;
   var mu: f32 = clamp(dirY, -1.0, 1.0);
-  var tInner: f32 = -rOrigin * mu + sqrt(max(rOrigin * rOrigin * (mu * mu - 1.0) + rInner * rInner, 0.0));
-  var tOuter: f32 = -rOrigin * mu + sqrt(max(rOrigin * rOrigin * (mu * mu - 1.0) + rOuter * rOuter, 0.0));
-  var tEnter: f32 = max(0.0, tInner);
-  var tExit: f32 = max(tEnter, min(tOuter, tEnter + 1800.0));
-  return vec2<f32>(tEnter, tExit);
+  var along: f32 = rOrigin * mu;
+  var tEnter: f32 = 0.0;
+  if (camY < baseAlt) {
+    tEnter = sqrt(along * along + (rInner - rOrigin) * (rInner + rOrigin)) - along;
+  }
+  var tOuter: f32 = sqrt(along * along + (rOuter - rOrigin) * (rOuter + rOrigin)) - along;
+  return vec2<f32>(tEnter, min(tOuter, tEnter + 1800.0));
 }
 
 // Shared effective cloud deck parameters: (effCover, effDensity, effContrast, slabThickM).
@@ -631,14 +635,16 @@ fn ashfoxEvalCloudTransportSlab(viewSteps: i32, lightSteps: i32, camPos: vec3<f3
   var cell: f32 = clamp(0.008 / sigmaRef, 0.055, 0.09) / invScale;
   // Keep adjacent rays on the same camera-centred shells. Restarting the grid
   // at each ray's slab entry drags the samples sideways across thin cloud rims.
-  // The flat slab bounds the exit/entry ratio from above, so geometric spacing
-  // keeps the curved slab within the tap budget. Use equal cells up close.
-  var clearance: f32 = baseAlt - clamp(camPos.y, 0.0, baseAlt * 0.85);
+  // Below the deck the flat slab bounds the exit/entry ratio. Limit spacing
+  // growth within one cell of entry without moving the ray origin.
+  var clearance: f32 = max(baseAlt - camPos.y, cell);
   var logStep: f32 = log(1.0 + slabThick / clearance) / f32(steps);
   var growth: f32 = exp(logStep);
   var pivot: f32 = cell / (growth - 1.0);
   var nextT: f32 = pivot + ceil((span.x - pivot) / cell) * cell;
-  if (span.x > pivot) {
+  if (span.x == 0.0) {
+    nextT = 0.0;
+  } else if (span.x > pivot) {
     nextT = pivot * exp(ceil(log(span.x / pivot) / logStep) * logStep);
   }
   var lightDir: vec3<f32> = vec3<f32>(0.0, 1.0, 0.0);
@@ -689,8 +695,7 @@ fn ashfoxEvalCloudTransportSlab(viewSteps: i32, lightSteps: i32, camPos: vec3<f3
     if (trans < stopTrans || i >= steps || nextT >= span.y) { break; }
     var t: f32 = nextT;
     nextT = max(t + cell, t * growth);
-    // Density vanishes at both shell boundaries. Each tap contributes its two
-    // adjacent half intervals, including the first and last partial intervals.
+    // Half intervals meet at each tap. Inside the deck the first tap is at the eye.
     var width: f32 = 0.5 * (min(nextT, span.y) - prevT);
     prevT = t;
     var relR2: f32 = max(rCam2 + (twoRCamMu + t) * t, 0.0);
