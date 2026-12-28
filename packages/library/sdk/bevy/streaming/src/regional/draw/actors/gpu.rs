@@ -36,30 +36,26 @@ pub(in crate::regional::draw) fn install(app: &mut App) {
         .insert(SHADER.id(), shader)
         .unwrap();
     let wet = ashfox_bevy_look::wet_material::build_wet_extension_shader();
-    let fragment=wet.source.as_str().replace("let room = room_at",r#"
+    let fragment=wet.source.as_str().replace("var pbr_input = pbr_input_from_standard_material",r#"
         @if(VERTEX_UVS_A) {
             let index=(get_tag(in.instance_index)&0x7fffffffu)>>8u;
             @if(ASHFOX_CROWD)
             let word=actor_frames[3u*index+2u];
             @else
             let word=actor_frames[index];
-            let dx=dpdx(in.uv);
-            let dy=dpdy(in.uv);
             if word!=0u {
                 for(var i=0u;i<arrayLength(&tiles);i++){
                     let tile=tiles[i];
                     if ((word & tile.mask)==tile.value && all(in.uv>=tile.rect.xy) && all(in.uv<tile.rect.zw)){
-                        pbr_input.material.base_color=pbr_bindings::material.base_color*textureSampleGrad(pbr_bindings::base_color_texture,pbr_bindings::base_color_sampler,in.uv+tile.offset,dx,dy);
-                        @if(VERTEX_COLORS){pbr_input.material.base_color*=in.color;}
+                        in.uv += tile.offset;
                         break;
                     }
                 }
             }
         }
-        let room = room_at"#);
+        var pbr_input = pbr_input_from_standard_material"#);
     let source = format!(
-        r#"import bevy_pbr::render::pbr_bindings;
-{fragment}
+        r#"{fragment}
 struct Tile {{rect:vec4<f32>,offset:vec2<f32>,mask:u32,value:u32}}
 @group(3) @binding(109) var<storage,read> actor_frames:array<u32>;
 @group(3) @binding(111) var<storage,read> tiles:array<Tile>;"#

@@ -685,11 +685,25 @@ function bindPaint(material: THREE.Material) {
  ` +
       shader.fragmentShader.replace(
         '#include <map_fragment>',
-        THREE.ShaderChunk.map_fragment.replace(
-          'texture2D( map, vMapUv )',
-          'textureGrad(map,ashfoxSelectUv(vMapUv),dFdx(vMapUv),dFdy(vMapUv))',
+        'vec2 ashfoxAtlasUv = ashfoxSelectUv(vMapUv);\n#include <map_fragment>',
+      );
+    // All exported actor maps share UV0. Keep the original derivatives across tile boundaries.
+    for (const chunk of [
+      'map_fragment',
+      'emissivemap_fragment',
+      'roughnessmap_fragment',
+      'metalnessmap_fragment',
+      'normal_fragment_maps',
+      'aomap_fragment',
+    ] as const) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        `#include <${chunk}>`,
+        THREE.ShaderChunk[chunk].replaceAll(
+          /texture2D\( (\w+), v\w+Uv \)/g,
+          'textureGrad($1,ashfoxAtlasUv,dFdx(vMapUv),dFdy(vMapUv))',
         ),
       );
+    }
   };
 }
 
