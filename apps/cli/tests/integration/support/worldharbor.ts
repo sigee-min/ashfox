@@ -60,6 +60,11 @@ export const testWorldHarbor = async (): Promise<void> => {
   const names = Object.keys(SHOTS) as [string, ...string[]];
   const prepared = await prepareObservation(sealObservation({ file }), { previewViews: names });
   const { files, facts, selections } = prepared.worldView!;
+  const scene = files.get(`generations/${facts.generation}/scene.json`)!;
+  const { timeStages } = JSON.parse(new TextDecoder().decode(scene)).worldState;
+  const elevation = (name: string) =>
+    timeStages.find(({ stage }: { stage: string }) => stage === name).sunElevationDeg;
+  assert.ok(elevation('noon') > elevation('golden_hour'), 'Harbor noon sun above golden hour');
   const pier = [...files]
     .filter(([name]) => name.endsWith('_spatial.json'))
     .map(([, bytes]) => readSpatial(bytes))
