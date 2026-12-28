@@ -2,9 +2,130 @@ ashfox 1
 model outrider {
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
-  import "std/model/anatomy/expedition" as kit;
+  import "std/core/material/finish" as finish;
   import "std/model/motion/humanoid/locomotion" as move;
   import "std/model/motion/humanoid/impacts" as impact;
+
+  surface Courier : human.HumanBodySurface {
+    material = double;
+    texture uniform {
+      density = 2; background = boot; background_alpha = 255;
+      palette {
+        k = #191923; w = #fff3d5; i = #54322c;
+        coat = ramp(#256677, cool);
+        cloth = ramp(#414653, cool);
+        hide = ramp(#853f25, warm);
+        trim = ramp(#ff962f, warm);
+        hair = ramp(#382b2c, warm);
+        skin = ramp(#93b85b, warm);
+        boot = ramp(#282334, cool);
+      }
+      chart pelvis : finish.shaded_cloth { fill = cloth; }
+      chart belt : finish.shaded_leather { fill = hide; }
+      chart waist : finish.shaded_cloth { fill = trim; }
+      chart chest : finish.shaded_cloth { fill = coat; }
+      chart chest_detail : finish.shaded_cloth { fill = cloth; }
+      chart shoulder : finish.shaded_cloth { fill = coat; }
+      chart neck : finish.skin_finish { fill = skin; }
+      chart head : finish.skin_finish {
+        fill = hide;
+        face north { fill = skin; }
+      }
+      chart jaw : finish.skin_finish { fill = skin; }
+      chart brow : finish.shaded_cloth { fill = hair; }
+      chart ear : finish.skin_finish { fill = skin; }
+      chart upper_arm : finish.shaded_cloth { fill = coat; }
+      chart forearm : finish.shaded_leather { fill = hide; }
+      chart hand : finish.skin_finish { fill = skin; }
+      chart thumb : finish.skin_finish { fill = skin; }
+      chart thigh : finish.shaded_cloth { fill = cloth; }
+      chart shin : finish.shaded_cloth { fill = cloth; }
+      chart boot_cuff : finish.shaded_leather { fill = hide; }
+      chart boot : finish.shaded_leather { fill = boot; }
+      chart sole : finish.shaded_leather { fill = boot; }
+    }
+  }
+
+  surface Equipment {
+    material = double;
+    texture details {
+      density = 2; background = boot; background_alpha = 255;
+      palette {
+        coat = ramp(#256677, cool);
+        hide = ramp(#853f25, warm);
+        trim = ramp(#ff962f, warm);
+        skin = ramp(#93b85b, warm);
+        boot = ramp(#282334, cool);
+        ivory = ramp(#f6e2b6, warm);
+      }
+      stamp lens {
+        size = (6px, 4px);
+        rect glass { at = (1px, 1px); size = (4px, 2px); fill = coat; }
+        rect glint { at = (1px, 1px); size = (1px, 1px); fill = ivory; }
+      }
+      chart ear : finish.skin_finish { fill = skin; }
+      chart tip : finish.skin_finish { fill = skin; }
+      chart cap : finish.shaded_leather { fill = hide; }
+      chart rim : finish.shaded_cloth { fill = trim;
+        face north { stamp lens { at = (0px, 0px); protect = true; } }
+      }
+      chart strap : finish.shaded_leather { fill = boot; }
+      chart scarf : finish.shaded_cloth { fill = trim; }
+      chart knot : finish.shaded_cloth { fill = trim; }
+      chart tail : finish.shaded_cloth { fill = trim; }
+      chart fork : finish.shaded_cloth { fill = trim; }
+      chart harness : finish.shaded_leather { fill = hide; }
+      chart roll : finish.shaded_leather { fill = hide; }
+      chart lashing : finish.shaded_leather { fill = boot; }
+      chart end : finish.leather_finish { fill = ivory; }
+      chart pouch : finish.shaded_leather { fill = hide; }
+      chart snap : finish.shaded_cloth { fill = trim; }
+      chart bracer : finish.shaded_leather { fill = boot; }
+    }
+  }
+
+  component CourierKit {
+    requires rig frame : rig.BipedRig;
+    requires surface finish_map : Equipment;
+    bind bone head to frame.head;
+    bind bone chest to frame.chest;
+    bind bone pelvis to frame.pelvis;
+    bind bone right_forearm to frame.right_forearm;
+    geometry {
+      bone head {
+        bone head_gear {
+          cube ear { at = (-6.5u, 27u, -1u); size = (3u, 2u, 3u); mirror_x = ear_r; surface = finish_map.ear; collision { mode = exclude; } }
+          cube tip { at = (-7.5u, 28u, 0); size = (1u, 3u, 2u); mirror_x = tip_r; surface = finish_map.tip; collision { mode = exclude; } }
+          cube cap { at = (-5u, 29u, -3u); size = (1u, 3u, 6u); mirror_x = cap_r; surface = finish_map.cap; collision { mode = exclude; } }
+          cube rim { at = (-3.5u, 30u, -4.125u); size = (3u, 2u, 1u); mirror_x = rim_r; surface = finish_map.rim; collision { mode = exclude; } }
+          cube strap { at = (-5u, 30u, -4u); size = (1u, 1u, 1u); mirror_x = strap_r; surface = finish_map.strap; collision { mode = exclude; } }
+        }
+      }
+      bone chest {
+        bone chest_gear {
+          cube scarf { at = (-5u, 22u, -3u); size = (10u, 2u, 6u); surface = finish_map.scarf; collision { mode = exclude; } }
+          cube knot { at = (-6u, 21u, 2u); size = (2u, 2u, 2u); surface = finish_map.knot; collision { mode = exclude; } }
+          cube tail { at = (-7u, 19u, 3u); size = (2u, 2u, 1u); surface = finish_map.tail; collision { mode = exclude; } }
+          cube fork { at = (-7.5u, 16u, 3u); size = (1u, 3u, 1u); surface = finish_map.fork; collision { mode = exclude; } }
+          cube harness { at = (1.5u, 18u, -3u); size = (2u, 4u, 1u); surface = finish_map.harness; collision { mode = exclude; } }
+          cube roll { at = (-5u, 17u, 2u); size = (10u, 3u, 2u); surface = finish_map.roll; collision { mode = exclude; } }
+          cube lashing { at = (-3u, 16.5u, 1.5u); size = (1u, 4u, 2u); mirror_x = lashing_r; surface = finish_map.lashing; collision { mode = exclude; } }
+          cube end { at = (-6u, 17.5u, 2u); size = (1u, 2u, 1u); mirror_x = end_r; surface = finish_map.end; collision { mode = exclude; } }
+        }
+      }
+      bone pelvis {
+        bone pelvis_gear {
+          cube pouch { at = (-4u, 13u, -3u); size = (4u, 3u, 2u); surface = finish_map.pouch; collision { mode = exclude; } }
+          cube snap { at = (-3u, 14u, -4u); size = (2u, 1u, 1u); surface = finish_map.snap; collision { mode = exclude; } }
+        }
+      }
+      bone right_forearm {
+        bone right_forearm_gear {
+          cube bracer { at = (4.5u, 13u, -2u); size = (3u, 2u, 4u); surface = finish_map.bracer; collision { mode = exclude; } }
+        }
+      }
+    }
+  }
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.GoblinBipedSkeleton;
@@ -15,5 +136,6 @@ model outrider {
     hit_arm = impact.hit_arm,
     hit_head = impact.hit_head
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = Courier; }
+  use kit : CourierKit { frame = rig.BipedRig; finish_map = Equipment; }
 }
