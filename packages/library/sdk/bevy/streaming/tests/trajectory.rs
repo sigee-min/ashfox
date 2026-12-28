@@ -266,6 +266,20 @@ fn regional_vectors_take_memory_in_one_order() {
     let bytes = case["tileBytes"].as_u64().unwrap();
     let eye = [0, 1].map(|at| case["eye"][at].as_i64().unwrap());
     let reach = case["reach"].as_u64().unwrap() as u32;
+    // A drain may accelerate entry, but never admits a tile larger than the transfer limit.
+    let mut limited = RegionalStream::new(
+        index.clone(),
+        RegionalBudget {
+            upload_bytes: bytes - 1,
+            ..budget
+        },
+    );
+    let now = std::time::Duration::ZERO;
+    for ticket in limited.step(now, true, |_| bytes, |_| 0).request {
+        limited.loaded(now, ticket, Ok(bytes));
+    }
+    assert!(limited.step(now, true, |_| bytes, |_| 0).upload.is_empty());
+    assert!(limited.stats().budget_blocked);
     // The case ends every read before the next step. One read a step, a child of each root in
     // turn, holds parts of both sets unless the later ones give way. A child whose read fails
     // leaves its root in place.
@@ -285,6 +299,11 @@ fn regional_vectors_take_memory_in_one_order() {
                 .get_mut(&TileKey::new(1, 0, 0))
                 .unwrap()
                 .way_edge_error_blocks = -1;
+        }
+        let mut budget = budget;
+        if !one_a_step && !broken && !rooms && !rest {
+            budget.uploads = 2;
+            budget.upload_bytes = bytes + bytes / 2;
         }
         let mut stream = RegionalStream::new(source, budget);
         let mut at = eye;
@@ -307,6 +326,7 @@ fn regional_vectors_take_memory_in_one_order() {
             stream.retarget(at, reach, |_| f64::INFINITY);
             let now = std::time::Duration::from_millis(frame);
             let step = stream.step(now, false, |_| bytes, |tile| f64::from(tile.z));
+            assert!(step.upload.len() as u64 * bytes <= budget.upload_bytes);
             if rest && (20..=30).contains(&frame) {
                 let s = stream.stats();
                 assert!(
@@ -704,14 +724,19 @@ fn harbor_cover() {
     move_to(&mut a, dock, Vec3::NEG_Z);
     until(&mut a, &|a| state(a).stats().is_some_and(|s| s.ready > 0));
     assert!(!ready(&a) && state(&a).shown_tiles().is_empty());
+    type Water = MeshMaterial3d<ashfox_bevy_look::AshfoxWaterMaterial>;
+    let mut water = a.world_mut().query_filtered::<&Visibility, With<Water>>();
+    assert!(water.iter(a.world()).all(|v| *v == Visibility::Hidden));
     move_to(&mut a, dock, Vec3::Z);
     until(&mut a, &paced);
+    assert!(water.iter(a.world()).any(|v| *v != Visibility::Hidden));
     let world = a
         .world_mut()
         .remove_resource::<AshfoxRegionalWorld>()
         .unwrap();
     tick(&mut a, 1);
     assert!(state(&a).stats().is_none());
+    assert!(water.iter(a.world()).next().is_none());
     a.insert_resource(world);
     until(&mut a, &ready);
     for (i, at, dir, x, z) in [

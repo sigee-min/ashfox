@@ -3,7 +3,7 @@
 use super::cluster_shape::{CLUSTER, Shape, Surface};
 use super::models::{Models, Placement, Raising};
 use super::{
-    pool::Changes,
+    ready::Changes,
     spawn::{Origin, place},
 };
 use ashfox_bevy_foundation::{FloatingOriginRoot, GridCell, normalize_cell_local};
@@ -106,7 +106,6 @@ impl MaterialExtension for ClusterExtension {
 #[derive(SystemParam)]
 pub(super) struct ClusterAssets<'w> {
     pub changes: Res<'w, Changes>,
-    pub device: Res<'w, bevy::render::renderer::RenderDevice>,
     pub origin: Origin<'w>,
     buffers: ResMut<'w, Assets<ShaderBuffer>>,
     materials: ResMut<'w, Assets<ClusterMaterial>>,
@@ -614,7 +613,19 @@ struct Block {
 impl Block {
     fn visibility(&mut self, show: bool, commands: &mut Commands) {
         if let Some(entity) = self.entity {
-            super::pool::visibility(commands, entity, &mut self.visible, show);
+            let before = self.visible;
+            if show {
+                self.visible += 1;
+            } else {
+                self.visible -= 1;
+            }
+            if (before == 0) != (self.visible == 0) {
+                commands.entity(entity).insert(if show {
+                    Visibility::Inherited
+                } else {
+                    Visibility::Hidden
+                });
+            }
         }
     }
 }

@@ -3,9 +3,7 @@
 //! materials, over the arrays of the world or the textures of the model itself. A tile waits for
 //! its models, so it never comes on screen half built.
 //!
-//! A placement is a scene of its own. Small plants are too many for that, and too many for an
-//! entity each: one hidden template per kind is dressed once, and a tile gathers its plants of a
-//! kind into one mesh for each part the template shows.
+//! Residual plants instance the mesh and material of a hidden template per kind.
 
 use super::actors::bat::{Bat, Files};
 use super::cluster_shape::{self, Shape};
@@ -23,9 +21,10 @@ use ashfox_bevy_foundation::{AshfoxWorldPhase, AssetKey, GlbDecodeLimits, normal
 use ashfox_bevy_look::interiors::RoomLighting;
 use ashfox_bevy_look::layers::AshfoxLayerArrays;
 use ashfox_bevy_look::render::AshfoxLookSceneRoot;
+use ashfox_bevy_look::{AshfoxGlassMaterial, AshfoxWaterMaterial, AshfoxWetMaterial};
 use bevy::animation::graph::AnimationGraph;
 use bevy::asset::io::embedded::EmbeddedAssetRegistry;
-use bevy::asset::{AssetServer, Assets, Handle, LoadState, RenderAssetUsages};
+use bevy::asset::{AssetServer, Assets, Handle, LoadState};
 use bevy::camera::visibility::Visibility;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::{ChildOf, Children};
@@ -33,6 +32,7 @@ use bevy::ecs::system::{Commands, EntityCommands, Query, Res, ResMut, SystemPara
 use bevy::gltf::{Gltf, GltfExtras};
 use bevy::log::error;
 use bevy::mesh::{Mesh, Mesh3d};
+use bevy::pbr::{MeshMaterial3d, StandardMaterial};
 use bevy::prelude::{DetectChanges, DetectChangesMut};
 use bevy::state::state_scoped::DespawnOnExit;
 use bevy::tasks::{AsyncComputeTaskPool, IoTaskPool, Task, block_on, poll_once};
@@ -559,6 +559,14 @@ pub(super) fn remember_switches(
     }
 }
 
+type ScenePart = (
+    &'static Mesh3d,
+    Option<&'static MeshMaterial3d<StandardMaterial>>,
+    Option<&'static MeshMaterial3d<AshfoxWetMaterial>>,
+    Option<&'static MeshMaterial3d<AshfoxGlassMaterial>>,
+    Option<&'static MeshMaterial3d<AshfoxWaterMaterial>>,
+);
+
 #[derive(SystemParam)]
 pub(crate) struct Scenes<'w, 's> {
     server: Res<'w, AssetServer>,
@@ -570,7 +578,7 @@ pub(crate) struct Scenes<'w, 's> {
     extras: Query<'w, 's, &'static GltfExtras>,
     instances: Query<'w, 's, &'static WorldInstance>,
     children: Query<'w, 's, &'static Children>,
-    meshes: Query<'w, 's, &'static Mesh3d>,
+    meshes: Query<'w, 's, ScenePart>,
     places: Query<'w, 's, &'static Transform>,
 }
 
@@ -605,11 +613,21 @@ impl Scenes<'_, '_> {
         Some((root, pane))
     }
 
-    fn meshes_under(&self, root: Entity, waiting: &mut Waiting) {
-        let held = self.parts_under(root).into_iter();
-        waiting
-            .meshes
-            .extend(held.filter_map(|(e, _)| self.meshes.get(e).ok().map(|m| m.id())));
+    fn wait_for_part(&self, entity: Entity, waiting: &mut Waiting) {
+        let Ok((mesh, plain, wet, glass, water)) = self.meshes.get(entity) else {
+            return;
+        };
+        waiting.meshes.push(mesh.id());
+        waiting.materials.extend(
+            [
+                plain.map(|m| m.0.id().untyped()),
+                wet.map(|m| m.0.id().untyped()),
+                glass.map(|m| m.0.id().untyped()),
+                water.map(|m| m.0.id().untyped()),
+            ]
+            .into_iter()
+            .flatten(),
+        );
     }
 
     pub(crate) fn stands(&self, entity: Entity) -> bool {
@@ -636,19 +654,6 @@ impl Scenes<'_, '_> {
         }
         parts
     }
-}
-
-/// One mesh for the plants that show the same part of their model, each in its place.
-fn gathered(part: &Mesh, from: Transform, places: &[Transform]) -> Option<Mesh> {
-    let mut pieces = places
-        .iter()
-        .map(|&place| part.clone().try_transformed_by(place * from));
-    let mut all = pieces.next()?.ok()?;
-    for piece in pieces {
-        all.merge(&piece.ok()?).ok()?;
-    }
-    all.asset_usage = RenderAssetUsages::RENDER_WORLD;
-    Some(all)
 }
 
 /// Stands the models of waiting tiles and hands the complete ones to the GPU check.
@@ -712,14 +717,7 @@ pub(crate) fn raise_models(
             key: scenes.look.key.clone(),
             arrays: picture.arrays.clone(),
         };
-        for (key, tile) in raise(
-            open,
-            &mut commands,
-            &scenes,
-            &look,
-            &mut shapes,
-            &mut cluster_assets,
-        ) {
+        for (key, tile) in raise(open, &mut commands, &scenes, &look, &mut cluster_assets) {
             uploads.wait((serial, key), tile);
         }
     }
@@ -731,7 +729,6 @@ fn raise(
     commands: &mut Commands,
     scenes: &Scenes,
     look: &Dress,
-    shapes: &mut Assets<Mesh>,
     assets: &mut ClusterAssets,
 ) -> Vec<(TileKey, Waiting)> {
     let index = &open.index;
@@ -846,33 +843,14 @@ fn raise(
                 .into_iter()
                 .flatten()
             {
-                let shape = scenes
-                    .meshes
-                    .get(part)
-                    .ok()
-                    .and_then(|m| shapes.get(m.id()));
-                let Some(mesh) = shape.and_then(|m| gathered(m, from, &places)) else {
-                    error!("[ashfox-bevy] regional model {at}: its plants cannot be gathered");
-                    continue;
-                };
-                let mut batch = super::pool::Batch {
-                    commands,
-                    meshes: shapes,
-                    device: &assets.device,
-                    changes: &assets.changes,
-                    config: assets.origin.config(),
-                    anchor: assets.origin.anchor_cell(),
-                };
-                let (slot, id) = picture.pool.upload(
-                    &mut batch,
-                    key,
-                    resident.origin,
-                    mesh,
-                    super::pool::Surface::Plant(part),
-                    (bevy::math::Vec3::ONE, &[]),
-                );
-                resident.plants.push(slot);
-                tile.assets.meshes.push(id);
+                scenes.wait_for_part(part, &mut tile.assets);
+                for place in &places {
+                    commands.entity(part).clone_and_spawn().insert((
+                        ChildOf(tile.root),
+                        *place * from,
+                        Visibility::Inherited,
+                    ));
+                }
             }
         }
         tile.stood = true;
@@ -881,7 +859,9 @@ fn raise(
     for key in complete {
         if let Some(mut tile) = picture.raising.remove(&key) {
             for &entity in &tile.raised {
-                scenes.meshes_under(entity, &mut tile.assets);
+                for (part, _) in scenes.parts_under(entity) {
+                    scenes.wait_for_part(part, &mut tile.assets);
+                }
             }
             stood.push((key, tile.assets));
         }

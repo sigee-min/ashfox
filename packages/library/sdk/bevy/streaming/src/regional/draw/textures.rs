@@ -177,7 +177,7 @@ impl Layers {
         source: &RegionalSource,
         images: &mut Assets<Image>,
         index: &Arc<RegionalIndex>,
-        changes: &super::pool::Changes,
+        changes: &super::ready::Changes,
         stream: &mut crate::regional::stream::RegionalStream,
     ) -> Result<(), String> {
         // A layer already in the array costs nothing extra to keep. Cancel any
@@ -284,7 +284,7 @@ impl Transfer {
             let width = size.width.div_ceil(bw) * bw;
             let height = size.height.div_ceil(bh) * bh;
             let pitch = width / bw * block;
-            let rows = (height / bh - self.row).min((super::pool::SLICE as u32 / pitch).max(1));
+            let rows = (height / bh - self.row).min((super::ready::SLICE as u32 / pitch).max(1));
             let end = self.offset + (pitch * rows) as usize;
             let mut dst = gpu.texture.as_image_copy();
             dst.origin.z = self.layer;

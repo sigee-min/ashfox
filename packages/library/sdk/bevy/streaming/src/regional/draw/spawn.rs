@@ -6,8 +6,7 @@ use super::interiors::Interiors;
 use super::lamps;
 use super::material::{RegionalTerrainMaterial, terrain_material, water_material};
 use super::models::{Models, Raising};
-use super::pool::{Batch, Changes, Pool, Slot, Surface};
-use super::ready::{Uploads, Waiting};
+use super::ready::{Changes, Uploads, Waiting};
 use super::textures::{Layers, layer_arrays};
 use crate::regional::plugin::AshfoxRegionalState;
 use crate::regional::world::{AshfoxTile, OpenWorld};
@@ -24,8 +23,11 @@ use bevy::ecs::system::{Commands, Res, ResMut, SystemParam};
 use bevy::image::{CompressedImageFormats, Image};
 use bevy::prelude::{Changed, Entity, Query, RemovedComponents};
 
+use bevy::camera::visibility::NoAutoAabb;
+use bevy::light::NotShadowCaster;
 use bevy::math::{DVec3, Quat, Vec3};
-use bevy::mesh::Mesh;
+use bevy::mesh::{Mesh, Mesh3d, MeshTag};
+use bevy::pbr::MeshMaterial3d;
 use bevy::render::renderer::RenderDevice;
 
 use bevy::transform::components::Transform;
@@ -40,14 +42,19 @@ pub(crate) struct Surfaces {
     pub(crate) water: Handle<AshfoxWaterMaterial>,
 }
 
+pub(super) struct Part {
+    entity: Entity,
+    neighbour: Option<TileKey>,
+    visible: bool,
+}
+
 /// Static geometry owned by a residency marker.
 pub(super) struct Resident {
     // The host marker is a generational Bevy entity. Its index alone cannot
     // distinguish a late visibility update from a new occupant of this tile.
     generation: Entity,
-    terrain: Vec<Slot>,
+    parts: Vec<Part>,
     pub(super) kinds: Vec<usize>,
-    pub plants: Vec<Slot>,
     pub origin: DVec3,
     pub root: Option<Entity>,
     pub rows: Option<super::clusters::TileRows>,
@@ -57,8 +64,6 @@ pub(crate) struct WorldPicture {
     pub(crate) pages: Option<super::voxel::Picture>,
     pub(super) presented: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub(super) surfaces: Option<Surfaces>,
-    pub(super) pool: Pool,
-    pub(crate) retired_slots: u64,
     pub(super) resident: HashMap<TileKey, Resident>,
     hidden: HashSet<TileKey>,
     visible: HashSet<TileKey>,
@@ -93,9 +98,8 @@ impl WorldPicture {
             pages.close(commands);
         }
         self.clusters.clear(commands);
-        self.pool.clear(commands);
-        for root in self.resident.into_values().filter_map(|tile| tile.root) {
-            commands.entity(root).try_despawn();
+        for tile in self.resident.into_values() {
+            tile.despawn(commands);
         }
         self.models.clear(commands);
         self.actors.clear(commands);
@@ -273,20 +277,19 @@ pub(crate) fn draw_tiles(
     uploads: Res<Uploads>,
     mut state: ResMut<AshfoxRegionalState>,
     mut meshes: ResMut<Assets<Mesh>>,
-    (device, changes): (Res<RenderDevice>, Res<Changes>),
+    changes: Res<Changes>,
 ) {
-    let anchor = origin.anchor_cell();
     let state = &mut *state;
     for open in state.open.iter_mut().chain(&mut state.next) {
-        let mut batch = Batch {
-            commands: &mut commands,
-            meshes: &mut meshes,
-            device: &device,
-            changes: &changes,
-            config: &origin.config,
-            anchor,
-        };
-        follow(open, &mut batch, &uploads, &look.key);
+        follow(
+            open,
+            &mut commands,
+            &mut meshes,
+            &origin,
+            &changes,
+            &uploads,
+            &look.key,
+        );
     }
     for (serial, key) in uploads.take() {
         let mut worlds = state.open.iter_mut().chain(&mut state.next);
@@ -306,7 +309,10 @@ pub(crate) fn draw_tiles(
 
 fn follow(
     open: &mut OpenWorld,
-    batch: &mut Batch,
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    origin: &Origin,
+    changes: &Changes,
     uploads: &Uploads,
     look: &ashfox_bevy_foundation::AssetKey,
 ) {
@@ -317,8 +323,9 @@ fn follow(
         draw.raising.remove(key);
         draw.hidden.remove(key);
         draw.visible.remove(key);
-        if let Some(tile) = draw.resident.remove(key) {
-            draw.retire(tile, batch);
+        if let Some(mut tile) = draw.resident.remove(key) {
+            draw.clusters.release(tile.rows.take(), changes, commands);
+            tile.despawn(commands);
         }
     }
     if open.failure.is_some() {
@@ -337,32 +344,56 @@ fn follow(
             meshes: Vec::new(),
             materials: Vec::new(),
         };
-        let mut slots = Vec::new();
-        if let Some(mesh) = picture.terrain {
-            let (slot, id) = draw.pool.upload(
-                batch,
-                key,
-                picture.origin,
-                mesh,
-                Surface::Ground(surfaces.terrain.clone(), header.tile_blocks),
-                (picture.scale, &picture.closing),
-            );
-            slots.push(slot);
-            assets.meshes.push(id);
+        let Some(placed) = place(picture.origin, origin.config(), origin.anchor_cell()) else {
+            open.failure = Some("tile outside the floating origin grid".into());
+            return;
+        };
+        let mut parts =
+            Vec::with_capacity(picture.terrain.len() + usize::from(picture.water.is_some()));
+        if !picture.terrain.is_empty() {
             assets.materials.push(surfaces.terrain.id().untyped());
         }
+        for (neighbour, mesh) in picture.terrain {
+            let bounds = super::mesh::bounds(&mesh, picture.scale);
+            let handle = meshes.add(mesh);
+            assets.meshes.push(handle.id());
+            let entity = commands
+                .spawn((
+                    Mesh3d(handle),
+                    placed,
+                    FloatingOriginRoot,
+                    Visibility::Hidden,
+                    bounds,
+                    NoAutoAabb,
+                    MeshMaterial3d(surfaces.terrain.clone()),
+                    MeshTag::new(picture.scale.y.to_bits()),
+                ))
+                .id();
+            parts.push(Part {
+                entity,
+                neighbour,
+                visible: false,
+            });
+        }
         if let Some(mesh) = picture.water {
-            let (slot, id) = draw.pool.upload(
-                batch,
-                key,
-                picture.origin,
-                mesh,
-                Surface::Water(surfaces.water.clone()),
-                (picture.scale, &[]),
-            );
-            slots.push(slot);
-            assets.meshes.push(id);
+            let handle = meshes.add(mesh);
+            assets.meshes.push(handle.id());
             assets.materials.push(surfaces.water.id().untyped());
+            let entity = commands
+                .spawn((
+                    Mesh3d(handle),
+                    placed,
+                    FloatingOriginRoot,
+                    Visibility::Hidden,
+                    MeshMaterial3d(surfaces.water.clone()),
+                    NotShadowCaster,
+                ))
+                .id();
+            parts.push(Part {
+                entity,
+                neighbour: None,
+                visible: false,
+            });
         }
         let dynamic = tile.ground.placements.iter().any(|p| {
             let a = &header.archetypes[p.archetype];
@@ -371,18 +402,14 @@ fn follow(
                     .as_ref()
                     .is_none_or(|b| b.runs.iter().any(|r| r.driver.is_some()))
         });
-        let animated_plant = picture.plants.iter().any(|p| {
+        let plant_root = picture.plants.iter().any(|p| {
             header.archetypes[p.archetype]
                 .batch
                 .as_ref()
-                .is_some_and(|b| b.runs.iter().any(|r| r.driver.is_some()))
+                .is_none_or(|b| b.runs.iter().any(|r| r.driver.is_some()))
         });
-        let root = if dynamic || animated_plant {
-            let Some(placed) = place(picture.origin, batch.config, batch.anchor) else {
-                continue;
-            };
-            batch
-                .commands
+        let root = if dynamic || plant_root {
+            commands
                 .spawn((placed, Visibility::Hidden, FloatingOriginRoot))
                 .id()
         } else {
@@ -394,7 +421,7 @@ fn follow(
                 generation: open.entities[&key],
                 origin: picture.origin,
                 root: (root != open.entities[&key]).then_some(root),
-                terrain: slots,
+                parts,
                 kinds: tile
                     .ground
                     .placements
@@ -404,12 +431,11 @@ fn follow(
                     .collect::<std::collections::BTreeSet<_>>()
                     .into_iter()
                     .collect(),
-                plants: Vec::new(),
                 rows: None,
             },
         );
         let wanted = tile.ground.placements.iter().filter_map(|p| {
-            let fixture = lamps::hang(batch.commands, root, look, header, p, picture.origin);
+            let fixture = lamps::hang(commands, root, look, header, p, picture.origin);
             if header.archetypes[p.archetype].behaviour.is_some() {
                 return None;
             }
@@ -463,22 +489,23 @@ fn follow(
         .chain(&open.step.show)
         .chain(&open.step.release)
     {
-        draw.visibility(key, batch.commands, batch.changes);
+        draw.visibility(key, commands, changes);
+    }
+}
+
+impl Resident {
+    fn despawn(self, commands: &mut Commands) {
+        for entity in self
+            .root
+            .into_iter()
+            .chain(self.parts.into_iter().map(|p| p.entity))
+        {
+            commands.entity(entity).try_despawn();
+        }
     }
 }
 
 impl WorldPicture {
-    fn retire(&mut self, tile: Resident, batch: &mut Batch) {
-        self.clusters
-            .release(tile.rows, batch.changes, batch.commands);
-        if let Some(root) = tile.root {
-            batch.commands.entity(root).try_despawn();
-        }
-        for slot in tile.terrain.into_iter().chain(tile.plants) {
-            self.retired_slots += 1;
-            self.pool.retire(slot, batch);
-        }
-    }
     fn visibility(&mut self, key: TileKey, commands: &mut Commands, changes: &Changes) {
         let visible = self.shown.contains(&key) && !self.hidden.contains(&key);
         if visible {
@@ -500,14 +527,17 @@ impl WorldPicture {
         for (x, z) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
             let k = TileKey::new(key.level, key.x.saturating_add(x), key.z.saturating_add(z));
             if let Some(tile) = self.resident.get_mut(&k) {
-                for slot in tile.terrain.iter_mut().chain(&mut tile.plants) {
-                    self.pool.show(
-                        slot,
-                        self.visible.contains(&k),
-                        &self.visible,
-                        changes,
-                        commands,
-                    );
+                for part in &mut tile.parts {
+                    let show = self.visible.contains(&k)
+                        && part.neighbour.is_none_or(|n| !self.visible.contains(&n));
+                    if part.visible != show {
+                        part.visible = show;
+                        commands.entity(part.entity).insert(if show {
+                            Visibility::Inherited
+                        } else {
+                            Visibility::Hidden
+                        });
+                    }
                 }
             }
         }

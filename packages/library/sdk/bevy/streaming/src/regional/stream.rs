@@ -69,7 +69,7 @@ pub struct RegionalStreamStats {
     pub request_bytes: u64,
     /// Distinct dependency reads and decodes pending for this generation.
     pub dependencies: usize,
-    /// Bytes reserved by active dependency work.
+    /// Decoded tiles awaiting upload and bytes reserved by active dependency work.
     pub staging_bytes: u64,
     /// Shared encoded and decoded payloads, including reservations.
     pub dependency_bytes: u64,
@@ -123,6 +123,12 @@ struct Node {
     used: u64,
 }
 
+#[derive(Debug, Clone, Copy)]
+enum Blocked {
+    Upload(TileKey, u64),
+    Resident(TileKey, u128),
+}
+
 /// The tile state of one world.
 #[derive(Debug)]
 pub struct RegionalStream {
@@ -141,7 +147,7 @@ pub struct RegionalStream {
     pub(crate) projected: bool,
     pub(crate) query_only: bool,
     pub(crate) apply: bool,
-    blocked: Option<(TileKey, u128)>,
+    blocked: Option<Blocked>,
     eye: Option<[i64; 2]>,
     moving: bool,
     pub(super) progressed: bool,
@@ -496,7 +502,7 @@ impl RegionalStream {
         }
         // A changed minimum may need space occupied by stationary detail. Return
         // one branch to its pinned cover before evicting its children next step.
-        if let Some((missing, _)) = self.blocked
+        if let Some(Blocked::Resident(missing, _)) = self.blocked
             && self.preparation.is_none()
             && self
                 .ancestor(missing, |up| self.roots.contains(&up))
@@ -599,16 +605,20 @@ impl RegionalStream {
         order
     }
 
+    fn pinned(&self, key: &TileKey) -> bool {
+        self.roots.contains(key)
+            || self.shown.contains(key)
+            || self
+                .preparation
+                .as_ref()
+                .is_some_and(|keys| keys.contains(key))
+    }
+
     /// Releases one hidden tile: the unwanted one shown least recently, else the last of the
     /// wanted ones `behind` the tile that needs the room. False when there is none.
     fn evict(&mut self, keep: &HashSet<TileKey>, behind: &[(bool, TileKey)]) -> bool {
         let spare = |key: &TileKey| {
-            !self.roots.contains(key)
-                && !self
-                    .preparation
-                    .as_ref()
-                    .is_some_and(|keys| keys.contains(key))
-                && !self.shown.contains(key)
+            !self.pinned(key)
                 && matches!(
                     self.nodes.get(key).map(|n| n.phase),
                     Some(Phase::Uploaded { .. })
@@ -658,7 +668,14 @@ impl RegionalStream {
             let Some(Phase::Loaded { resident } | Phase::Evicted { resident }) = phase else {
                 continue;
             };
-            let full = self.uploads >= self.budget.uploads || bytes >= self.budget.upload_bytes;
+            // Entry and still frames can drain several tiles, but no individual
+            // transfer may exceed the limit, even during a drain.
+            if resident > self.budget.upload_bytes {
+                self.blocked = Some(Blocked::Upload(key, resident));
+                return;
+            }
+            let full = self.uploads >= self.budget.uploads
+                || resident > self.budget.upload_bytes.saturating_sub(bytes);
             if !flush && full {
                 break;
             }
@@ -667,7 +684,10 @@ impl RegionalStream {
                 if refines && self.margin {
                     self.margin = false;
                 } else if !reserve {
-                    self.blocked = Some((key, u128::from(self.resident) + u128::from(resident)));
+                    self.blocked = Some(Blocked::Resident(
+                        key,
+                        u128::from(self.resident) + u128::from(resident),
+                    ));
                 }
                 return;
             }
@@ -749,7 +769,9 @@ impl RegionalStream {
             .nodes
             .iter()
             .filter(|(key, node)| {
-                !keep.contains(key) && !matches!(node.phase, Phase::Uploaded { .. })
+                // Release the old cover only on the step after its complete swap.
+                !keep.contains(key)
+                    && (!matches!(node.phase, Phase::Uploaded { .. }) || !self.pinned(key))
             })
             .map(|(key, _)| *key)
             .collect();
@@ -760,7 +782,7 @@ impl RegionalStream {
         self.moving = false;
         self.swap(&mut step);
         // A pending swap may release its parent. Report only a stable obstruction.
-        if self.blocked.is_some()
+        if matches!(self.blocked, Some(Blocked::Resident(..)))
             && (!step.show.is_empty()
                 || self.wanted.iter().any(|k| {
                     matches!(
@@ -774,14 +796,22 @@ impl RegionalStream {
         // The renderer's source dispatches the next queued read on completion, within
         // both limits. Queue the first cover by bytes so it need not wait for another frame.
         let queue_entry = flush && self.shown.is_empty() && !self.entry.is_empty();
+        // Keep backpressure on reads while a paced upload queue drains.
+        let staged = self.staged();
         for key in self.wanted.clone() {
             let node = self.nodes.get(&key);
             if node.is_some_and(|n| !matches!(n.phase, Phase::Idle) || now < n.retry_at) {
                 continue;
             }
             let size = request_bytes(self.record(key));
-            let over = self.in_bytes + size > self.budget.request_bytes;
-            if (!queue_entry && self.loading >= self.budget.requests) || (self.loading > 0 && over)
+            let over = size
+                > self
+                    .budget
+                    .request_bytes
+                    .saturating_sub(self.in_bytes)
+                    .saturating_sub(staged);
+            if (!queue_entry && self.loading >= self.budget.requests)
+                || ((self.loading > 0 || staged > 0) && over)
             {
                 break;
             }
@@ -798,6 +828,16 @@ impl RegionalStream {
         }
         step.release = std::mem::take(&mut self.release);
         step
+    }
+
+    fn staged(&self) -> u64 {
+        self.nodes
+            .values()
+            .filter_map(|node| match node.phase {
+                Phase::Loaded { resident } => Some(resident),
+                _ => None,
+            })
+            .sum()
     }
 
     /// The result of a request: the bytes the tile will hold once uploaded, or why it failed.
@@ -904,12 +944,20 @@ impl RegionalStream {
             ready: self.nodes.values().filter(ready).count(),
             loading: self.loading,
             failed,
-            last_error: self.blocked.map(|(key, needed)| format!(
-                "Regional tile {key:?} needs {needed} bytes resident, budget allows {} bytes", self.budget.resident_bytes
-            )).or_else(|| self.last_error.clone()),
+            last_error: match self.blocked {
+                Some(Blocked::Upload(key, needed)) => Some(format!(
+                    "Regional tile {key:?} needs {needed} bytes in one upload, budget allows {} bytes",
+                    self.budget.upload_bytes
+                )),
+                Some(Blocked::Resident(key, needed)) => Some(format!(
+                    "Regional tile {key:?} needs {needed} bytes resident, budget allows {} bytes",
+                    self.budget.resident_bytes
+                )),
+                None => self.last_error.clone(),
+            },
             request_bytes: self.in_bytes,
             dependencies: 0,
-            staging_bytes: 0,
+            staging_bytes: self.staged(),
             dependency_bytes: 0,
             resident_bytes: self.resident,
             uploads: self.uploads,
