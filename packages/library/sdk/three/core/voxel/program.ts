@@ -201,23 +201,23 @@ function bindVoxelProgram(
   tables: VoxelTables,
   pane: boolean,
   terrain: boolean,
+  mask: number,
   at: readonly number[],
   owner?: { id: string; lights: readonly RegionalLight[] },
 ) {
-  const excluded = !pane && owner ? voxelShadowMask(mesh, at, owner) : undefined;
   const material = mesh.material as THREE.Material;
-  const mask = (tables.voxelHidden?.value.length ?? 0) / 4;
-  const key = '|voxel:' + Number(pane) + Number(terrain) + ':' + mask;
+  const key = '|voxel:' + Number(pane) + Number(terrain) + ':' + (terrain ? 0 : mask);
   const voxelUvScale = { value: getArraySurface(material)?.uvScale ?? 1 };
   const bridge = threeAdapter().materialHooks;
   const lighting = (terrain ? '' : '#define ASHFOX_VOXEL_SHELL\n') + voxelLighting;
   const visibility = terrain ? '1.' : '(voxelTint.a==0.?1.:voxelVisibility())';
   function vertex(
     shader: Pick<THREE.WebGLProgramParametersWithUniforms, 'uniforms' | 'vertexShader'>,
+    ground = terrain,
   ) {
     Object.assign(shader.uniforms, tables, { voxelUvScale });
     shader.vertexShader =
-      (mask ? '#define VOXEL_TRIM ' + mask + '\n' : '') +
+      (mask && !ground ? '#define VOXEL_TRIM ' + mask + '\n' : '') +
       voxelDeclarations +
       shader.vertexShader.replace(
         /void main\s*\(\s*\)\s*\{/,
@@ -225,12 +225,15 @@ function bindVoxelProgram(
           match +
           voxelVertex
             .replaceAll('VOXEL_PANE', String(pane))
-            .replace('VOXEL_TERRAIN', String(terrain)),
+            .replace('VOXEL_TERRAIN', String(ground)),
       );
   }
-  function install(target: THREE.Material, shadow: boolean) {
+  function install(
+    target: THREE.Material,
+    shadow: boolean,
+    distanceMask?: ReturnType<typeof voxelShadowMask>,
+  ) {
     const previous = bridge.read(target);
-    const distanceMask = target === mesh.customDistanceMaterial && excluded;
     bridge.install(target, {
       cacheKey: () => previous.cacheKey?.call(target) + key + (distanceMask ? '|excluded' : ''),
       compile(shader, renderer) {
@@ -273,16 +276,13 @@ function bindVoxelProgram(
     });
   }
   install(material, false);
-  const proxy = (shader: THREE.ShaderMaterial) => {
-    vertex(shader);
-    const previous = shader.customProgramCacheKey();
-    shader.customProgramCacheKey = () => previous + key;
-  };
   bindGbufferProgram(material, (shader) => {
-    proxy(shader);
+    vertex(shader);
     if (!terrain) shader.fragmentShader = lighting + shader.fragmentShader;
   });
-  clusterIds.set(mesh, { span: 1, bind: proxy });
+  // ShaderMaterial keys include the actual source. IDs need position and UV only,
+  // so a ground page uses the same unlit vertex inputs as an untrimmed wall.
+  clusterIds.set(mesh, { span: 1, bind: (shader) => vertex(shader, false) });
   if (!pane) {
     mesh.customDepthMaterial = new THREE.MeshDepthMaterial({
       depthPacking: THREE.RGBADepthPacking,
@@ -292,7 +292,7 @@ function bindVoxelProgram(
       alphaTest: material.alphaTest,
     });
     install(mesh.customDepthMaterial, true);
-    install(mesh.customDistanceMaterial, true);
+    install(mesh.customDistanceMaterial, true, owner && voxelShadowMask(mesh, at, owner));
   }
 }
 export { bindVoxelProgram };
