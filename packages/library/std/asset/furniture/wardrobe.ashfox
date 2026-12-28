@@ -53,21 +53,21 @@ model wardrobe {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube frontFoot { at = (-12u, 0u, -7u); size = (3u, 1u, 3u); mirror_x = frontRight; surface = skin.frontFoot; }
-        cube rearFoot { at = (-12u, 0u, 4u); size = (3u, 1u, 3u); mirror_x = rearRight; surface = skin.frontFoot; }
-        cube plinth { at = (-12u, 1u, -7u); size = (24u, 1u, 14u); surface = skin.plinth; }
-        cube cap { at = (-12u, 30u, -7u); size = (24u, 1u, 14u); surface = skin.cap; }
+        cube frontFoot { collision { mode = exclude; } at = (-12u, 0u, -7u); size = (3u, 1u, 3u); mirror_x = frontRight; surface = skin.frontFoot; }
+        cube rearFoot { collision { mode = exclude; } at = (-12u, 0u, 4u); size = (3u, 1u, 3u); mirror_x = rearRight; surface = skin.frontFoot; }
+        cube plinth { collision { mode = proxy; box { from = (0u, 0u, 0u); to = (24u, 30u, 14u); } } at = (-12u, 1u, -7u); size = (24u, 1u, 14u); surface = skin.plinth; }
+        cube cap { collision { mode = exclude; } at = (-12u, 30u, -7u); size = (24u, 1u, 14u); surface = skin.cap; }
         cube crown { at = (-10u, 31u, -6u); size = (20u, 1u, 12u); surface = skin.crown; }
-        cube back { at = (-10u, 2u, 6u); size = (20u, 28u, 1u); surface = skin.back; }
-        cube west { at = (-11u, 2u, -7u); size = (1u, 28u, 14u); mirror_x = east; surface = skin.west; }
-        cube post { at = (-12u, 2u, -7u); size = (1u, 28u, 2u); mirror_x = postRight; surface = skin.post; }
-        cube rearPost { at = (-12u, 2u, 5u); size = (1u, 28u, 2u); mirror_x = rearPostRight; surface = skin.post; }
-        cube left { at = (-10u, 2u, -7u); size = (10u, 28u, 1u); mirror_x = right; surface = skin.left; }
-        cube leftPull { at = (-2u, 16u, -8u); size = (1u, 3u, 1u); mirror_x = rightPull; surface = skin.leftPull; }
-        cube topRail { at = (-10u, 27u, -8u); size = (9u, 2u, 1u); mirror_x = topRailRight; surface = skin.topRail; }
-        cube lowRail { at = (-10u, 3u, -8u); size = (9u, 2u, 1u); mirror_x = lowRailRight; surface = skin.topRail; }
-        cube stile { at = (-10u, 5u, -8u); size = (1u, 22u, 1u); mirror_x = stileRight; surface = skin.stile; }
-        cube inner { at = (-3u, 5u, -8u); size = (1u, 22u, 1u); mirror_x = innerRight; surface = skin.stile; }
+        cube back { collision { mode = exclude; } at = (-10u, 2u, 6u); size = (20u, 28u, 1u); surface = skin.back; }
+        cube west { collision { mode = exclude; } at = (-11u, 2u, -7u); size = (1u, 28u, 14u); mirror_x = east; surface = skin.west; }
+        cube post { collision { mode = exclude; } at = (-12u, 2u, -7u); size = (1u, 28u, 2u); mirror_x = postRight; surface = skin.post; }
+        cube rearPost { collision { mode = exclude; } at = (-12u, 2u, 5u); size = (1u, 28u, 2u); mirror_x = rearPostRight; surface = skin.post; }
+        cube left { collision { mode = exclude; } at = (-10u, 2u, -7u); size = (10u, 28u, 1u); mirror_x = right; surface = skin.left; }
+        cube leftPull { collision { mode = exclude; } at = (-2u, 16u, -8u); size = (1u, 3u, 1u); mirror_x = rightPull; surface = skin.leftPull; }
+        cube topRail { collision { mode = exclude; } at = (-10u, 27u, -8u); size = (9u, 2u, 1u); mirror_x = topRailRight; surface = skin.topRail; }
+        cube lowRail { collision { mode = exclude; } at = (-10u, 3u, -8u); size = (9u, 2u, 1u); mirror_x = lowRailRight; surface = skin.topRail; }
+        cube stile { collision { mode = exclude; } at = (-10u, 5u, -8u); size = (1u, 22u, 1u); mirror_x = stileRight; surface = skin.stile; }
+        cube inner { collision { mode = exclude; } at = (-3u, 5u, -8u); size = (1u, 22u, 1u); mirror_x = innerRight; surface = skin.stile; }
       }
     }
   }

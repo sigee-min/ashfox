@@ -11,12 +11,12 @@ model low_table {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube leftFront { at = (-10u, 0u, -6u); size = (2u, 6u, 2u); surface = skin.spruce1; }
-        cube leftRear { at = (-10u, 0u, 4u); size = (2u, 6u, 2u); surface = skin.spruce1; }
-        cube rightFront { at = (8u, 0u, -6u); size = (2u, 6u, 2u); surface = skin.spruce1; }
-        cube rightRear { at = (8u, 0u, 4u); size = (2u, 6u, 2u); surface = skin.spruce1; }
+        cube leftFront { collision { mode = exclude; } at = (-10u, 0u, -6u); size = (2u, 6u, 2u); surface = skin.spruce1; }
+        cube leftRear { collision { mode = exclude; } at = (-10u, 0u, 4u); size = (2u, 6u, 2u); surface = skin.spruce1; }
+        cube rightFront { collision { mode = exclude; } at = (8u, 0u, -6u); size = (2u, 6u, 2u); surface = skin.spruce1; }
+        cube rightRear { collision { mode = exclude; } at = (8u, 0u, 4u); size = (2u, 6u, 2u); surface = skin.spruce1; }
         cube top { at = (-12u, 6u, -8u); size = (24u, 2u, 16u); surface = skin.oak1; }
-        cube apron { at = (-8u, 3u, -6u); size = (16u, 3u, 2u); surface = skin.birch1; }
+        cube apron { collision { mode = exclude; } at = (-8u, 3u, -6u); size = (16u, 3u, 2u); surface = skin.birch1; }
       }
     }
   }

@@ -25,24 +25,24 @@ model woodpile {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube bark0 { at = (-8u, 0u, -5u); size = (4u, 4u, 9u); surface = skin.bark0; }
-        cube cut0 { at = (-7.5u, 0.5u, -6u); size = (3u, 3u, 1u); surface = skin.cut0; }
-        cube bark1 { at = (-4u, 0u, -4u); size = (4u, 4u, 9u); surface = skin.bark0; }
-        cube cut1 { at = (-3.5u, 0.5u, -5u); size = (3u, 3u, 1u); surface = skin.cut0; }
-        cube bark2 { at = (0u, 0u, -3u); size = (4u, 4u, 9u); surface = skin.bark0; }
-        cube cut2 { at = (0.5u, 0.5u, -4u); size = (3u, 3u, 1u); surface = skin.cut0; }
-        cube bark3 { at = (4u, 0u, -5u); size = (4u, 4u, 9u); surface = skin.bark0; }
-        cube cut3 { at = (4.5u, 0.5u, -6u); size = (3u, 3u, 1u); surface = skin.cut0; }
-        cube bark4 { at = (-6u, 4u, -3u); size = (4u, 4u, 9u); surface = skin.bark4; }
-        cube cut4 { at = (-5.5u, 4.5u, -4u); size = (3u, 3u, 1u); surface = skin.cut0; }
-        cube bark5 { at = (-2u, 4u, -4u); size = (4u, 4u, 9u); surface = skin.bark4; }
-        cube cut5 { at = (-1.5u, 4.5u, -5u); size = (3u, 3u, 1u); surface = skin.cut0; }
-        cube bark6 { at = (2u, 4u, -4u); size = (4u, 4u, 9u); surface = skin.bark4; }
-        cube cut6 { at = (2.5u, 4.5u, -5u); size = (3u, 3u, 1u); surface = skin.cut0; }
-        cube bark7 { at = (-4u, 8u, -4u); size = (4u, 4u, 8u); surface = skin.bark7; }
-        cube cut7 { at = (-3.5u, 8.5u, -5u); size = (3u, 3u, 1u); surface = skin.cut0; }
-        cube bark8 { at = (0u, 8u, -3u); size = (4u, 4u, 8u); surface = skin.bark7; }
-        cube cut8 { at = (0.5u, 8.5u, -4u); size = (3u, 3u, 1u); surface = skin.cut0; }
+        cube bark0 { collision { mode = proxy; box { from = (0u, 0u, -1u); to = (16u, 8u, 11u); } } at = (-8u, 0u, -5u); size = (4u, 4u, 9u); surface = skin.bark0; }
+        cube cut0 { collision { mode = exclude; } at = (-7.5u, 0.5u, -6u); size = (3u, 3u, 1u); surface = skin.cut0; }
+        cube bark1 { collision { mode = exclude; } at = (-4u, 0u, -4u); size = (4u, 4u, 9u); surface = skin.bark0; }
+        cube cut1 { collision { mode = exclude; } at = (-3.5u, 0.5u, -5u); size = (3u, 3u, 1u); surface = skin.cut0; }
+        cube bark2 { collision { mode = exclude; } at = (0u, 0u, -3u); size = (4u, 4u, 9u); surface = skin.bark0; }
+        cube cut2 { collision { mode = exclude; } at = (0.5u, 0.5u, -4u); size = (3u, 3u, 1u); surface = skin.cut0; }
+        cube bark3 { collision { mode = exclude; } at = (4u, 0u, -5u); size = (4u, 4u, 9u); surface = skin.bark0; }
+        cube cut3 { collision { mode = exclude; } at = (4.5u, 0.5u, -6u); size = (3u, 3u, 1u); surface = skin.cut0; }
+        cube bark4 { collision { mode = exclude; } at = (-6u, 4u, -3u); size = (4u, 4u, 9u); surface = skin.bark4; }
+        cube cut4 { collision { mode = exclude; } at = (-5.5u, 4.5u, -4u); size = (3u, 3u, 1u); surface = skin.cut0; }
+        cube bark5 { collision { mode = exclude; } at = (-2u, 4u, -4u); size = (4u, 4u, 9u); surface = skin.bark4; }
+        cube cut5 { collision { mode = exclude; } at = (-1.5u, 4.5u, -5u); size = (3u, 3u, 1u); surface = skin.cut0; }
+        cube bark6 { collision { mode = exclude; } at = (2u, 4u, -4u); size = (4u, 4u, 9u); surface = skin.bark4; }
+        cube cut6 { collision { mode = exclude; } at = (2.5u, 4.5u, -5u); size = (3u, 3u, 1u); surface = skin.cut0; }
+        cube bark7 { collision { mode = proxy; box { from = (0u, 0u, -1u); to = (8u, 4u, 9u); } } at = (-4u, 8u, -4u); size = (4u, 4u, 8u); surface = skin.bark7; }
+        cube cut7 { collision { mode = exclude; } at = (-3.5u, 8.5u, -5u); size = (3u, 3u, 1u); surface = skin.cut0; }
+        cube bark8 { collision { mode = exclude; } at = (0u, 8u, -3u); size = (4u, 4u, 8u); surface = skin.bark7; }
+        cube cut8 { collision { mode = exclude; } at = (0.5u, 8.5u, -4u); size = (3u, 3u, 1u); surface = skin.cut0; }
       }
     }
   }
