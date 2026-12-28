@@ -4,50 +4,58 @@ model modern_streetlight {
   import "std/model/rig/rigid" as rigid;
   import "std/model/prop/modern_urban" as prop;
   import "std/model/prop/street_finish" as glow_kit;
-  import "std/model/grain" as grains;
 
   traits { tags = [modern_streetlight, street]; contact = metal; }
 
+  style galvanized { fill = galvanized; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+    pattern gradient { to = pearl; axis = y; space = local; soft = 0.35; }
+    pattern border { paint = seam; width = 1px; edges = all; } }
+  style marine { fill = marine; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+    pattern gradient { to = seam; axis = y; space = local; soft = 0.35; }
+    pattern ao { strength = 0.36; radius = 0.8u; } }
+  style ceramic { fill = ceramic; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+    pattern gradient { to = pearl; axis = y; space = local; soft = 0.35; }
+    pattern ao { strength = 0.36; radius = 0.8u; } }
   export resource StreetlightFrame : surface_contract {
     chart footing { layout = box; coverage = opaque; }
+    chart pedestal { layout = box; coverage = opaque; }
+    chart door { layout = box; coverage = opaque; }
+    chart band { layout = box; coverage = opaque; }
+    chart lower { layout = box; coverage = opaque; }
+    chart joint { layout = box; coverage = opaque; }
     chart pole { layout = box; coverage = opaque; }
+    chart neck { layout = box; coverage = opaque; }
     chart arm { layout = box; coverage = opaque; }
-    chart head { layout = box; coverage = opaque; }
+    chart housing { layout = box; coverage = opaque; }
+    chart heat_sink { layout = box; coverage = opaque; }
+    chart reflector { layout = box; coverage = opaque; }
     material = opaque;
   }
-
-  surface frame_skin: StreetlightFrame {
+  surface Finish : StreetlightFrame {
     material = opaque;
     texture atlas {
-      density = 2;
-      background = void; background_alpha = 255; surface_role = prop_metal;
+      density = 2; background = seam; background_alpha = 255;
       palette {
-        void = prop.ModernUrbanParams.rubber_base;
-        aluminum = (prop.ModernUrbanParams.aluminum_shadow, prop.ModernUrbanParams.aluminum_base, prop.ModernUrbanParams.aluminum_highlight);
-        enamel = (prop.ModernUrbanParams.enamel_shadow, prop.ModernUrbanParams.enamel_base, prop.ModernUrbanParams.enamel_highlight);
-        paint = (#2d3136, #41474e, #5c646c);
-        rubber = (prop.ModernUrbanParams.rubber_shadow, prop.ModernUrbanParams.rubber_base, prop.ModernUrbanParams.rubber_highlight);
-        steel = (prop.ModernUrbanParams.steel_shadow, prop.ModernUrbanParams.steel_base, prop.ModernUrbanParams.steel_highlight);
+        seam = ramp(#162b40, cool);
+        pearl = ramp(#e1edf2, cool);
+        galvanized = (#455364, #748a9c, #bdcdda);
+        marine = (#102c49, #145e86, #3ba0af);
+        ceramic = (#aad1dc, #dcebe6, #fffbe8);
       }
-      chart footing { layout = box; fill = rubber; roughness = 0.88; metallic = 0.00; grain = grains.soft; surface_role = prop_stone_cut;
-        pattern gradient { to = steel; axis = y; space = model; soft = 0.35; }
-        pattern stripe { paint = steel; axis = y; period = 4px; width = 1px; }
-        pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart pole { layout = box; fill = steel; roughness = 0.38; metallic = 0.58; grain = grains.brushed;
-        pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; }
-        pattern border { paint = enamel; width = 1px; edges = all; }
-        pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart arm { layout = box; fill = enamel; roughness = 0.32; metallic = 0.12; grain = grains.soft;
-        pattern gradient { to = steel; axis = y; space = model; soft = 0.35; }
-        pattern border { paint = steel; width = 1px; edges = all; }
-        pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart head { layout = box; fill = paint; roughness = 0.85; metallic = 0.00; grain = grains.soft;
-        pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; }
-        pattern border { paint = aluminum; width = 1px; edges = all; }
-        pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart footing : galvanized {}
+      chart pedestal : marine {}
+      chart door : galvanized {}
+      chart band : ceramic {}
+      chart lower : marine {}
+      chart joint : galvanized {}
+      chart pole : galvanized {}
+      chart neck : marine {}
+      chart arm : galvanized {}
+      chart housing : marine {}
+      chart heat_sink : galvanized {}
+      chart reflector : ceramic {}
     }
   }
-
   component Streetlight {
     requires rig skeleton: rigid.RigidRig;
     requires surface skin: StreetlightFrame;
@@ -55,10 +63,18 @@ model modern_streetlight {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cylinder footing { at = (0u, 0u, 0u); radius = 4u; radius_top = 3u; height = 4u; sides = 8; axis = y; surface = skin.footing; }
-        cylinder pole { at = (0u, 4u, 0u); radius = 1.8u; radius_top = 1.2u; height = 77u; sides = 8; axis = y; surface = skin.pole; }
-        cube arm { at = (-1u, 79u, -5u); size = (2u, 2u, 6u); surface = skin.arm; }
-        cube head { at = (-4u, 78.56u, -10.5u); size = (8u, 4u, 8u); surface = skin.head; }
+        cube footing { at = (-4u, 0u, -4u); size = (8u, 3u, 8u); surface = skin.footing; }
+        cube pedestal { at = (-3u, 3u, -3u); size = (6u, 10u, 6u); surface = skin.pedestal; }
+        cube door { at = (-2u, 5u, -4u); size = (4u, 6u, 1u); surface = skin.door; }
+        cube band { at = (-3u, 13u, -3u); size = (6u, 1u, 6u); surface = skin.band; }
+        cube lower { at = (-2u, 14u, -2u); size = (4u, 23u, 4u); surface = skin.lower; }
+        cube joint { at = (-2.5u, 37u, -2.5u); size = (5u, 2u, 5u); surface = skin.joint; }
+        cube pole { at = (-1.5u, 39u, -1.5u); size = (3u, 36u, 3u); surface = skin.pole; }
+        cube neck { at = (-2u, 75u, -2u); size = (4u, 4u, 4u); surface = skin.neck; }
+        cube arm { at = (-1u, 79u, -2.5u); size = (2u, 2u, 4u); surface = skin.arm; }
+        cube housing { at = (-4u, 79.56u, -10.5u); size = (8u, 2u, 8u); surface = skin.housing; }
+        cube heat_sink { at = (-3u, 81.56u, -9.5u); size = (6u, 1u, 6u); surface = skin.heat_sink; }
+        cube reflector { at = (-4u, 78.56u, -10.5u); size = (8u, 1u, 8u); surface = skin.reflector; }
         cube lens { at = (-3u, 77.56u, -9.5u); size = (6u, 1u, 6u); surface = glow.led; }
       }
     }
@@ -66,7 +82,7 @@ model modern_streetlight {
 
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : Streetlight { skeleton = rigid.RigidRig; skin = frame_skin; glow = glow_kit.urban_led_glow; }
+  use body : Streetlight { skeleton = rigid.RigidRig; skin = Finish; glow = glow_kit.urban_led_glow; }
 
   preview default { azimuth = 35; elevation = 18; size = (720, 720); }
 }

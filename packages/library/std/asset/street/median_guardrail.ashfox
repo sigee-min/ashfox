@@ -1,30 +1,47 @@
 ashfox 1
 model median_guardrail {
   import "std/model/rig/rigid" as rigid;
-  import "std/model/grain" as grains;
 
   traits { tags = [median_guardrail, street]; contact = metal; }
+
+  style steel { fill = steel; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+    pattern gradient { to = zinc; axis = y; space = local; soft = 0.35; }
+    pattern border { paint = seam; width = 1px; edges = all; } }
+  style boot { fill = boot; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+    pattern gradient { to = seam; axis = y; space = local; soft = 0.35; }
+    pattern ao { strength = 0.37; radius = 0.75u; } }
+  style marker { fill = marker; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+    pattern gradient { to = sun; axis = y; space = local; soft = 0.35; }
+    pattern ao { strength = 0.37; radius = 0.75u; } }
   export resource MedianGuardrailFrame : surface_contract {
+    chart foot { layout = box; coverage = opaque; }
     chart post { layout = box; coverage = opaque; }
     chart cap { layout = box; coverage = opaque; }
-    chart beam { layout = box; coverage = opaque; }
-    chart inset { layout = box; coverage = opaque; }
+    chart channel { layout = box; coverage = opaque; }
+    chart flange { layout = box; coverage = opaque; }
+    chart terminal { layout = box; coverage = opaque; }
+    chart reflector { layout = box; coverage = opaque; }
     material = opaque;
   }
-  surface frame_skin : MedianGuardrailFrame {
+  surface Finish : MedianGuardrailFrame {
     material = opaque;
     texture atlas {
-      density = 1; background = void; background_alpha = 255; surface_role = prop_metal;
+      density = 2; background = seam; background_alpha = 255;
       palette {
-        void = #212936;
-        enamel = (#174364, #205a83, #3988b2);
-        rubber = (#1a202c, #262e39, #354357);
-        steel = (#626e81, #8d9cb0, #c1cbd6);
+        seam = ramp(#233345, cool);
+        zinc = ramp(#c2d1db, cool);
+        sun = ramp(#fff19b, cool);
+        steel = (#526479, #889bad, #cfdce0);
+        boot = (#132337, #294258, #446074);
+        marker = (#9c410d, #fa8816, #ffd15a);
       }
-      chart post { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
-      chart cap { layout = box; fill = rubber; surface_role = prop_stone_cut; }
-      chart beam { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
-      chart inset { layout = box; fill = enamel; roughness = 0.28; }
+      chart foot : boot {}
+      chart post : steel {}
+      chart cap : boot {}
+      chart channel : boot {}
+      chart flange : steel {}
+      chart terminal : boot {}
+      chart reflector : marker {}
     }
   }
   component Fixture {
@@ -33,10 +50,15 @@ model median_guardrail {
     bind bone root to frame.root;
     geometry {
       bone root {
-        cube post { at = (-19u, 0u, -1.5u); size = (3u, 15u, 3u); mirror_x = post_right; surface = skin.post; }
-        cube cap { at = (-20u, 15u, -2.5u); size = (5u, 1u, 5u); mirror_x = cap_right; surface = skin.cap; }
-        cube beam { at = (-22u, 8u, -2u); size = (44u, 5u, 4u); surface = skin.beam; }
-        cube inset { at = (-21u, 9u, -2.5u); size = (42u, 2u, 5u); surface = skin.inset; }
+        cube foot { at = (-20u, 0u, -2.5u); size = (5u, 2u, 5u); mirror_x = foot_right; surface = skin.foot; }
+        cube post { at = (-19u, 2u, -1.5u); size = (3u, 12u, 3u); mirror_x = post_right; surface = skin.post; }
+        cube cap { at = (-19.5u, 14u, -2u); size = (4u, 2u, 4u); mirror_x = cap_right; surface = skin.cap; }
+        cube channel { at = (-16u, 8u, -1u); size = (32u, 4u, 2u); surface = skin.channel; }
+        cube flange_0 { at = (-16u, 7u, -2u); size = (32u, 1u, 4u); surface = skin.flange; }
+        cube flange_1 { at = (-16u, 12u, -2u); size = (32u, 1u, 4u); surface = skin.flange; }
+        cube terminal { at = (-22u, 7u, -2.5u); size = (3u, 7u, 5u); mirror_x = terminal_right; surface = skin.terminal; }
+        cube reflector { at = (-19u, 8u, -2.5u); size = (3u, 5u, 1u); mirror_x = reflector_right; surface = skin.reflector; }
+        cube rear_marker { at = (-19u, 8u, 1.5u); size = (3u, 5u, 1u); mirror_x = rear_marker_right; surface = skin.reflector; }
       }
     }
   }
@@ -44,6 +66,6 @@ model median_guardrail {
   skeleton = rigid.RigidRoot;
   use body : Fixture {
     frame = rigid.RigidRig;
-    skin = frame_skin;
+    skin = Finish;
   }
 }

@@ -1,43 +1,70 @@
 ashfox 1
 model notice_board {
   import "std/model/rig/rigid" as rigid;
-  import "std/model/grain" as grains;
-  resource NoticeSkin : surface_contract {
-    chart post { layout = box; coverage = opaque; }
-    chart board { layout = box; coverage = opaque; }
-    chart rail { layout = box; coverage = opaque; }
-    chart bracket { layout = box; coverage = opaque; }
+
+  style cedar { fill = cedar; surface_role = prop_wood_plank; roughness = 0.77;
+    pattern gradient { to = amber; axis = y; space = local; soft = 0.35; }
+    pattern border { paint = seam; width = 1px; edges = all; } }
+  style cork { fill = cork; surface_role = prop_wood_plank; roughness = 0.88;
+    pattern gradient { to = seam; axis = y; space = local; soft = 0.35; }
+    pattern ao { strength = 0.37; radius = 0.75u; } }
+  style paper { fill = paper; surface_role = prop_fabric; roughness = 0.92;
+    pattern gradient { to = cream; axis = y; space = local; soft = 0.35; }
+    pattern ao { strength = 0.37; radius = 0.75u; } }
+  style seal { fill = seal; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+    pattern gradient { to = wax; axis = y; space = local; soft = 0.35; }
+    pattern ao { strength = 0.37; radius = 0.75u; } }
+  surface Finish {
     material = opaque;
-  }
-  surface masonry : NoticeSkin {
-    material = opaque;
-    texture t {
-      density = 1; atlas = (128px, 128px);
-      background = base; background_alpha = 255; surface_role = prop_wood_plank;
-      palette { base = #483124; timber = (#483124, #855535, #c99659); }
-      chart post { layout = box; fill = timber; }
-      chart board { layout = box; fill = timber; }
-      chart rail { layout = box; fill = timber; }
-      chart bracket { layout = box; fill = timber; }
-      grain grains.clustered { seed = 17; }
+    texture atlas {
+      density = 2; background = seam; background_alpha = 255;
+      palette {
+        seam = ramp(#392021, cool);
+        amber = ramp(#b9733b, cool);
+        cream = ramp(#ffe8ac, cool);
+        wax = ramp(#d23e2c, cool);
+        cedar = (#462827, #75432b, #ab7042);
+        cork = (#37201b, #573328, #83563c);
+        paper = (#b68a59, #e4bf7a, #ffe1ae);
+        seal = (#771824, #b92022, #fc6635);
+      }
+      chart post : cedar {}
+      chart sill : cedar {}
+      chart board : cork {}
+      chart stile : cedar {}
+      chart bill_0 : paper {}
+      chart pin : seal {}
+      chart headline : cork {}
+      chart bill_1 : paper {}
+      chart bill_2 : paper {}
+      chart stamp : seal {}
     }
   }
   component NoticeBlock {
     requires rig frame : rigid.RigidRig;
-    requires surface skin : NoticeSkin;
+    requires surface skin : Finish;
     bind bone root to frame.root;
     geometry {
       bone root {
-        cube board { at = (-12u, 14u, -1u); size = (24u, 12u, 2u); surface = skin.board; }
-        cube mounting_rail { at = (-14u, 12u, -2u); size = (28u, 2u, 4u); surface = skin.rail; }
-        cube bracket_w { at = (-14u, 14u, -2u); size = (2u, 12u, 4u); surface = skin.bracket; }
-        cube bracket_e { at = (12u, 14u, -2u); size = (2u, 12u, 4u); surface = skin.bracket; }
-        cube cap { at = (-14u, 26u, -2u); size = (28u, 2u, 4u); surface = skin.rail; }
         cube post { at = (-2u, 0u, -1u); size = (4u, 12u, 2u); surface = skin.post; }
+        cube sill { at = (-14u, 12u, -2u); size = (28u, 2u, 4u); surface = skin.sill; }
+        cube board { at = (-12u, 14u, 0u); size = (24u, 12u, 1u); surface = skin.board; }
+        cube stile { at = (-14u, 14u, -2u); size = (2u, 12u, 4u); mirror_x = stile_right; surface = skin.stile; }
+        cube cap { at = (-14u, 26u, -2u); size = (28u, 2u, 4u); surface = skin.sill; }
+        cube bill_0 { at = (-10u, 16u, -1u); size = (6u, 8u, 1u); surface = skin.bill_0; }
+        cube pin_0 { at = (-8u, 23u, -2u); size = (1u, 1u, 1u); surface = skin.pin; }
+        cube headline_0 { at = (-9u, 21u, -2u); size = (3u, 1u, 1u); surface = skin.headline; }
+        cube bill_1 { at = (-2u, 18u, -1u); size = (5u, 6u, 1u); surface = skin.bill_1; }
+        cube pin_1 { at = (0u, 23u, -2u); size = (1u, 1u, 1u); surface = skin.pin; }
+        cube headline_1 { at = (-1u, 21u, -2u); size = (3u, 1u, 1u); surface = skin.headline; }
+        cube bill_2 { at = (5u, 15u, -1u); size = (5u, 8u, 1u); surface = skin.bill_2; }
+        cube pin_2 { at = (7u, 22u, -2u); size = (1u, 1u, 1u); surface = skin.pin; }
+        cube headline_2 { at = (6u, 20u, -2u); size = (3u, 1u, 1u); surface = skin.headline; }
+        cube stamp { at = (-7u, 17u, -2u); size = (2u, 2u, 1u); surface = skin.stamp; }
       }
     }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use block : NoticeBlock { frame = rigid.RigidRig; skin = masonry; }
+  use block : NoticeBlock { frame = rigid.RigidRig; skin = Finish; }
 }

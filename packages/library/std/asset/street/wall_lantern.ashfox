@@ -7,23 +7,60 @@ model wall_lantern {
   traits { tags = [lantern, light]; contact = metal; mount = wall; }
   // The cage bars stand around the light and would shade what it lights.
   anchor glow : std.toggle_light { at = (0u, 45u, -5u); }
+
+  style patina { fill = patina; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+    pattern gradient { to = verdigris; axis = y; space = local; soft = 0.35; }
+    pattern border { paint = seam; width = 1px; edges = all; } }
+  style gilt { fill = gilt; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+    pattern gradient { to = buff; axis = y; space = local; soft = 0.35; }
+    pattern ao { strength = 0.36; radius = 0.8u; } }
+  surface Finish {
+    material = opaque;
+    texture atlas {
+      density = 2; background = seam; background_alpha = 255;
+      palette {
+        seam = ramp(#101c25, cool);
+        verdigris = ramp(#39706d, cool);
+        buff = ramp(#ffdc83, cool);
+        patina = (#10242c, #193b43, #38737a);
+        gilt = (#87461d, #d7903e, #f7c968);
+      }
+      chart clip : patina {}
+      chart plate : patina {}
+      chart knee : gilt {}
+      chart spandrel : patina {}
+      chart cantilever : patina {}
+      chart hanger : gilt {}
+      chart finial : gilt {}
+    }
+  }
   component Carrier {
     requires rig rigging : rigid.RigidRig;
     requires surface iron : lamp.Mount;
+    requires surface skin : Finish;
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube cap { at = (-3u, 57u, 6u); size = (6u, 1u, 2u); surface = iron.foot; }
-        cube plate { at = (-1.5u, 0u, 6u); size = (3u, 57u, 2u); surface = iron.back; }
-        cube brace { at = (-1u, 50u, 1u); size = (2u, 4u, 5u); surface = iron.brace; }
-        cube arm { at = (-1u, 54u, -8u); size = (2u, 2u, 14u); surface = iron.arm; }
-        cube hook { at = (-1u, 50u, -6u); size = (2u, 4u, 2u); surface = iron.hook; }
+        cube junction { at = (-1.5u, 0u, 6u); size = (3u, 4u, 2u); surface = iron.foot; }
+        cube conduit { at = (-0.5u, 4u, 7u); size = (1u, 39u, 1u); surface = iron.back; }
+        cube clip_0 { at = (-1.5u, 4u, 6u); size = (3u, 1u, 1u); surface = skin.clip; }
+        cube clip_1 { at = (-1.5u, 23u, 6u); size = (3u, 1u, 1u); surface = skin.clip; }
+        cube clip_2 { at = (-1.5u, 42u, 6u); size = (3u, 1u, 1u); surface = skin.clip; }
+        cube plate { at = (-2u, 43u, 6u); size = (4u, 13u, 2u); surface = skin.plate; }
+        cube crown { at = (-3u, 56u, 6u); size = (6u, 2u, 2u); surface = iron.arm; }
+        cube anchor { at = (-1u, 44u, 5u); size = (2u, 2u, 1u); surface = iron.hook; }
+        cube heel { at = (-1u, 47u, 4u); size = (2u, 3u, 2u); surface = iron.brace; }
+        cube knee { at = (-1u, 50u, 2u); size = (2u, 2u, 4u); surface = skin.knee; }
+        cube spandrel { at = (-1u, 52u, 0u); size = (2u, 2u, 6u); surface = skin.spandrel; }
+        cube cantilever { at = (-1u, 54u, -8u); size = (2u, 2u, 14u); surface = skin.cantilever; }
+        cube hanger { at = (-1u, 50u, -6u); size = (2u, 4u, 2u); surface = skin.hanger; }
+        cube finial { at = (-1u, 56u, -6u); size = (2u, 1u, 2u); surface = skin.finial; }
       }
     }
   }
   settings { density = 16; forward = south; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use support : Carrier { rigging = rigid.RigidRig; iron = lamp.Mount; }
+  use support : Carrier { rigging = rigid.RigidRig; skin = Finish; iron = lamp.Mount; }
   use cage : lamp.Lantern {
     offset = (0u, 40u, -5u);
     rigging = rigid.RigidRig; skin = lamp.LanternCage; glow = frame.Lamplight;

@@ -3,21 +3,38 @@ model subway_exit {
   import "std/model/rig/rigid" as rigid;
   import "std/model/prop/modern_urban" as urban;
   import "std/model/prop/street_finish" as finish;
-  import "std/model/grain" as grains;
 
   traits { tags = [subway_exit, street]; contact = metal; }
+
+  style blue { fill = blue; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+    pattern gradient { to = seam; axis = y; space = local; soft = 0.35; }
+    pattern border { paint = seam; width = 1px; edges = all; } }
+  style steel { fill = steel; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+    pattern gradient { to = frost; axis = y; space = local; soft = 0.35; }
+    pattern ao { strength = 0.37; radius = 0.75u; } }
+  style glazing { fill = glazing; surface_role = prop_glass_glow; roughness = 0.12;
+    pattern gradient { to = frost; axis = y; space = local; soft = 0.35; }
+    pattern stripe { paint = blue; axis = x; period = 24px; width = 2px; } }
+  style paving { fill = paving; surface_role = prop_stone_cut; roughness = 0.8;
+    pattern gradient { to = slate; axis = y; space = local; soft = 0.35; }
+    pattern stripe { paint = honey; axis = x; period = 16px; width = 2px; } }
+  style wayfinding { fill = wayfinding; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+    pattern gradient { to = honey; axis = y; space = local; soft = 0.35; }
+    pattern ao { strength = 0.37; radius = 0.75u; } }
   export resource SubwayExitFrame : surface_contract {
     chart threshold { layout = box; coverage = opaque; }
     chart sill { layout = box; coverage = opaque; }
-    chart back { layout = box; coverage = opaque; }
     chart post { layout = box; coverage = opaque; }
-    chart rear { layout = box; coverage = opaque; }
-    chart lintel { layout = box; coverage = opaque; }
-    chart ridge { layout = box; coverage = opaque; }
-    chart glass { layout = box; coverage = opaque; }
+    chart beam { layout = box; coverage = opaque; }
     chart rail { layout = box; coverage = opaque; }
-    chart handrail { layout = box; coverage = opaque; }
+    chart upright_1 { layout = box; coverage = opaque; }
+    chart upright_2 { layout = box; coverage = opaque; }
+    chart roof { layout = box; coverage = opaque; }
+    chart eave { layout = box; coverage = opaque; }
     chart sign { layout = box; coverage = opaque; }
+    chart shaft { layout = box; coverage = opaque; }
+    chart barb { layout = box; coverage = opaque; }
+    chart bar { layout = box; coverage = opaque; }
     chart tread_0 { layout = box; coverage = opaque; }
     chart tread_1 { layout = box; coverage = opaque; }
     chart tread_2 { layout = box; coverage = opaque; }
@@ -29,37 +46,43 @@ model subway_exit {
     chart tread_8 { layout = box; coverage = opaque; }
     material = opaque;
   }
-  surface frame_skin : SubwayExitFrame {
+  surface Finish : SubwayExitFrame {
     material = opaque;
     texture atlas {
-      density = 1; background = void; background_alpha = 255; surface_role = prop_metal;
+      density = 2; background = seam; background_alpha = 255;
       palette {
-        void = #212936;
-        enamel = (#174364, #205a83, #3988b2);
-        glass = (#62adc4, #8dcadf, #d7eff5);
-        rubber = (#1a202c, #262e39, #354357);
-        steel = (#626e81, #8d9cb0, #c1cbd6);
+        seam = ramp(#162434, cool);
+        frost = ramp(#d2f4fd, cool);
+        honey = ramp(#ffe890, cool);
+        slate = ramp(#485860, cool);
+        blue = (#0c2944, #0f557c, #1580a0);
+        steel = (#65717c, #90a1a8, #dae5e8);
+        glazing = (#347994, #78c3d3, #b4e2e7);
+        paving = (#303747, #5a6674, #8b95a3);
+        wayfinding = (#bf6116, #f7ad24, #ffe277);
       }
-      chart threshold { layout = box; fill = rubber; surface_role = prop_stone_cut; }
-      chart sill { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
-      chart back { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
-      chart post { layout = box; fill = enamel; roughness = 0.28; }
-      chart rear { layout = box; fill = enamel; roughness = 0.28; }
-      chart lintel { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
-      chart ridge { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
-      chart glass { layout = box; fill = glass; roughness = 0.08; surface_role = prop_glass_glow; pattern stripe { paint = steel; axis = x; period = 16px; width = 1px; } }
-      chart rail { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
-      chart handrail { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
-      chart sign { layout = box; fill = enamel; roughness = 0.28; }
-      chart tread_0 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
-      chart tread_1 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
-      chart tread_2 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
-      chart tread_3 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
-      chart tread_4 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
-      chart tread_5 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
-      chart tread_6 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
-      chart tread_7 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
-      chart tread_8 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = grains.brushed; }
+      chart threshold : blue {}
+      chart sill : blue {}
+      chart post : blue {}
+      chart beam : blue {}
+      chart rail : steel {}
+      chart upright_1 : blue {}
+      chart upright_2 : blue {}
+      chart roof : glazing {}
+      chart eave : steel {}
+      chart sign : blue {}
+      chart shaft : wayfinding {}
+      chart barb : wayfinding {}
+      chart bar : wayfinding {}
+      chart tread_0 : paving {}
+      chart tread_1 : paving {}
+      chart tread_2 : paving {}
+      chart tread_3 : paving {}
+      chart tread_4 : paving {}
+      chart tread_5 : paving {}
+      chart tread_6 : paving {}
+      chart tread_7 : paving {}
+      chart tread_8 : paving {}
     }
   }
   component Fixture {
@@ -70,17 +93,33 @@ model subway_exit {
     geometry {
       bone root {
         cube threshold { at = (-40u, 0u, -12u); size = (80u, 1u, 24u); surface = skin.threshold; }
-        cube sill { at = (-40u, 1u, -12u); size = (80u, 4u, 2u); surface = skin.sill; }
-        cube back { at = (-40u, 1u, 10u); size = (80u, 4u, 2u); surface = skin.back; }
-        cube post { at = (-38u, 5u, -12u); size = (2u, 38u, 2u); mirror_x = post_right; surface = skin.post; }
-        cube rear { at = (-38u, 5u, 10u); size = (2u, 38u, 2u); mirror_x = rear_right; surface = skin.rear; }
-        cube lintel { at = (-40u, 43u, -12u); size = (80u, 3u, 2u); surface = skin.lintel; }
-        cube ridge { at = (-40u, 43u, 10u); size = (80u, 3u, 2u); surface = skin.ridge; }
-        cube glass { at = (-40u, 46u, -12u); size = (80u, 1u, 24u); surface = skin.glass; }
-        cube rail { at = (-36u, 18u, -12u); size = (72u, 2u, 2u); surface = skin.rail; }
-        cube handrail { at = (-36u, 18u, 10u); size = (72u, 2u, 2u); surface = skin.handrail; }
-        cube sign { at = (29u, 35u, -10u); size = (9u, 8u, 20u); surface = skin.sign; }
-        cube strip { at = (38u, 38u, -9u); size = (1u, 2u, 18u); surface = glow.led; }
+        cube near_sill { at = (-40u, 1u, -12u); size = (80u, 4u, 2u); surface = skin.sill; }
+        cube near_post { at = (-38u, 5u, -12u); size = (2u, 38u, 2u); mirror_x = near_post_right; surface = skin.post; }
+        cube near_beam { at = (-40u, 43u, -12u); size = (80u, 2u, 2u); surface = skin.beam; }
+        cube near_rail_0 { at = (-36u, 15u, -12u); size = (24u, 2u, 2u); surface = skin.rail; }
+        cube near_rail_1 { at = (-12u, 18u, -12u); size = (24u, 2u, 2u); surface = skin.rail; }
+        cube near_support_1 { at = (-12u, 5u, -12u); size = (2u, 13u, 2u); surface = skin.upright_1; }
+        cube near_rail_2 { at = (12u, 21u, -12u); size = (24u, 2u, 2u); surface = skin.rail; }
+        cube near_support_2 { at = (12u, 5u, -12u); size = (2u, 16u, 2u); surface = skin.upright_2; }
+        cube far_sill { at = (-40u, 1u, 10u); size = (80u, 4u, 2u); surface = skin.sill; }
+        cube far_post { at = (-38u, 5u, 10u); size = (2u, 38u, 2u); mirror_x = far_post_right; surface = skin.post; }
+        cube far_beam { at = (-40u, 43u, 10u); size = (80u, 2u, 2u); surface = skin.beam; }
+        cube far_rail_0 { at = (-36u, 15u, 10u); size = (24u, 2u, 2u); surface = skin.rail; }
+        cube far_rail_1 { at = (-12u, 18u, 10u); size = (24u, 2u, 2u); surface = skin.rail; }
+        cube far_support_1 { at = (-12u, 5u, 10u); size = (2u, 13u, 2u); surface = skin.upright_1; }
+        cube far_rail_2 { at = (12u, 21u, 10u); size = (24u, 2u, 2u); surface = skin.rail; }
+        cube far_support_2 { at = (12u, 5u, 10u); size = (2u, 16u, 2u); surface = skin.upright_2; }
+        cube roof { at = (-40u, 46u, -9u); size = (80u, 1u, 18u); surface = skin.roof; }
+        cube front_eave { at = (-40u, 45u, -12u); size = (80u, 1u, 4u); surface = skin.eave; }
+        cube rear_eave { at = (-40u, 45u, 8u); size = (80u, 1u, 4u); surface = skin.eave; }
+        cube sign { at = (35u, 35u, -10u); size = (3u, 8u, 20u); surface = skin.sign; }
+        cube strip { at = (38u, 41u, -9u); size = (1u, 2u, 18u); surface = glow.led; }
+        cube shaft { at = (38u, 37u, -1u); size = (1u, 4u, 2u); surface = skin.shaft; }
+        cube west_barb { at = (38u, 38u, -3u); size = (1u, 1u, 2u); surface = skin.barb; }
+        cube east_barb { at = (38u, 38u, 1u); size = (1u, 1u, 2u); surface = skin.barb; }
+        cube tip { at = (38u, 36u, -1u); size = (1u, 1u, 2u); surface = skin.barb; }
+        cube bar { at = (38u, 37u, -2u); size = (1u, 1u, 1u); surface = skin.bar; }
+        cube end { at = (38u, 37u, 1u); size = (1u, 1u, 1u); surface = skin.bar; }
         cube tread_0 { at = (-39u, 1u, -10u); size = (8u, 1u, 20u); surface = skin.tread_0; }
         cube tread_1 { at = (-31u, 1u, -10u); size = (8u, 2u, 20u); surface = skin.tread_1; }
         cube tread_2 { at = (-23u, 1u, -10u); size = (8u, 3u, 20u); surface = skin.tread_2; }
@@ -97,7 +136,7 @@ model subway_exit {
   skeleton = rigid.RigidRoot;
   use body : Fixture {
     frame = rigid.RigidRig;
-    skin = frame_skin;
+    skin = Finish;
     glow = finish.urban_led_glow;
   }
 }
