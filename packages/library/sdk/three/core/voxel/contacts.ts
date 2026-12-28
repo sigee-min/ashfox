@@ -1,4 +1,9 @@
-import type { SpatialBox, SpatialInstance, SpatialPoint } from '../../../spec/spatial';
+import type {
+  SpatialBox,
+  SpatialInstance,
+  SpatialPoint,
+  SpatialSweep,
+} from '../../../spec/spatial';
 import { regionalChunkKey } from '../../../spec/regionalIndex';
 import { absoluteVoxelCell, type openVoxelRegion } from './region';
 
@@ -54,16 +59,23 @@ class VoxelContacts {
     private readonly hidden: ReadonlySet<string>,
     private readonly side: number,
   ) {}
-  covers(min: readonly number[], max: readonly number[], meters: number) {
-    return (
-      this.linked.runtime.abi.known(
-        Math.ceil(min[0]! / meters) - 1,
-        Math.ceil(min[1]! / meters - 0.5) - 1,
-        Math.ceil(min[2]! / meters) - 1,
-        Math.floor(max[0]! / meters),
-        Math.floor(max[1]! / meters),
-        Math.floor(max[2]! / meters),
-      ) === 1
+  covers(
+    { bounds: { min, max }, direction, travel, count, radius }: SpatialSweep,
+    meters: number,
+    stop: number,
+  ) {
+    return this.linked.runtime.abi.known(
+      min[0] / meters,
+      min[1] / meters,
+      min[2] / meters,
+      max[0] / meters,
+      max[1] / meters,
+      max[2] / meters,
+      (direction[0] * travel) / meters,
+      (direction[1] * travel) / meters,
+      (direction[2] * travel) / meters,
+      count !== 1 || radius > 0,
+      stop,
     );
   }
   private boxes(

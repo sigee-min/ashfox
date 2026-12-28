@@ -141,18 +141,14 @@ fn main() -> Result<(), Error> {
         let side = quads.iter().find(|q| q[0] >> 30 == 2).unwrap();
         assert_eq!(brick.palette().faces()[(side[1] >> 21) as usize].uv, phase);
     }
-    let missing = Tile {
-        key: [1, 0, 0],
-        base: None,
-        ..tiles[0]
-    };
-    let sparse = [
-        Tile {
-            draw: false,
-            ..tiles[0]
-        },
-        missing,
-    ];
+    let mut surface = tiles[0];
+    surface.draw = false;
+    let mut missing = surface;
+    missing.base = None;
+    let evicted = [missing];
+    missing.key = [1, 0, 0];
+    let mut sparse = [missing, surface, missing];
+    sparse[0].key = [0, -1, 0];
     let mut w = World::open(expected, &blocks, &tiles, budget)?;
     {
         let incomplete = [tiles[0], missing];
@@ -166,16 +162,29 @@ fn main() -> Result<(), Error> {
         assert_eq!(cast, Err(Error::Unavailable));
         let mut local = World::open(expected, &blocks, &sparse, budget)?;
         assert_eq!(local.resident(), 1);
+        let min = [-0.5, 40., 0.5];
+        let probe = Bounds {
+            min,
+            max: min.map(|x| x + 0.1),
+        };
+        let down = [0., -200., 0.];
+        assert_eq!(local.sweep(probe, down, 1)?.unwrap().time, 30.5 / 200.);
+        assert_eq!(local.ray(min, down, 1)?.unwrap().time, 30.5 / 200.);
+        let mut absent = sparse;
+        absent[1].base = None;
+        let cold = World::open(expected, &blocks, &absent, budget)?;
+        assert_eq!(cold.ray(min, down, 1), Err(Error::Unavailable));
+        assert_eq!(cold.ray(min, [0., -10., 0.], 1)?, None);
+        assert_eq!(cold.sweep(probe, down, 1), Err(Error::Unavailable));
+        assert_eq!(cold.sweep(probe, [0., -10., 0.], 1)?, None);
 
         let edge = Edit {
             cell: Cell(raised.id, [15, 0, 0]),
             before: 0,
             after: 1,
         };
-        let cmd = Command {
-            expected,
-            sequence: 1,
-        };
+        let sequence = 1;
+        let cmd = Command { expected, sequence };
         assert!(matches!(
             local.stage(cmd, &[edge], &[], &mut || false),
             Err(Error::Unavailable)
@@ -186,10 +195,8 @@ fn main() -> Result<(), Error> {
             Err(Error::Unavailable)
         );
         assert_eq!(local.cell(Cell(raised.id, [32, 0, 0])), Ok(0));
-        let full = Budget {
-            resident: 0,
-            ..budget
-        };
+        let mut full = budget;
+        full.resident = 0;
         assert!(matches!(
             World::open(expected, &blocks, &sparse, full),
             Err(Error::Capacity)
@@ -223,27 +230,12 @@ fn main() -> Result<(), Error> {
         let hit = w.ray([-15.5, 23.75, 14.5], [0., 0., 2.], 1)?;
         assert_eq!(hit.map(|h| h.time), (after == 1).then_some(0.25));
     }
-    let evicted = [Tile {
-        draw: false,
-        base: None,
-        ..tiles[0]
-    }];
-    assert!(matches!(
-        w.replacement(
-            Revision {
-                generation: 2,
-                ..expected
-            },
-            &evicted,
-            &mut || false
-        ),
-        Err(Error::Stale)
-    ));
-    assert!(matches!(
-        w.replacement(expected, &evicted, &mut || true),
-        Err(Error::Cancelled)
-    ));
-    let away = w.replacement(expected, &evicted, &mut || false)?;
+    let mut stale = expected;
+    stale.generation += 1;
+    let replace = |revision, cancel| w.replacement(revision, &evicted, &mut || cancel);
+    assert_eq!(replace(stale, false).err(), Some(Error::Stale));
+    assert_eq!(replace(expected, true).err(), Some(Error::Cancelled));
+    let away = replace(expected, false)?;
     assert_eq!(away.cell(cell), Err(Error::Unavailable));
     let min = [-15.5, 23.75, 14.5];
     let v = [0., 0., 2.];
@@ -257,10 +249,7 @@ fn main() -> Result<(), Error> {
         away.links(cell, Network::Navigation),
         Err(Error::Unavailable)
     );
-    assert_eq!(
-        away.delta().collect::<Vec<_>>(),
-        w.delta().collect::<Vec<_>>()
-    );
+    assert!(away.delta().eq(w.delta()));
     let back = away.replacement(expected, &tiles, &mut || false)?;
     assert_eq!(back.cell(cell), w.cell(cell));
     assert_eq!(back.light_page(0), w.light_page(0));

@@ -13,26 +13,35 @@ impl Runtime {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn known(x: i32, y: i32, z: i32, a: i32, b: i32, c: i32) -> i32 {
-    run(|s| {
-        let w = s.world()?;
-        let mut credit = s.visits.len();
-        let range = |lo: i32, hi: i32, extra| {
-            lo.saturating_sub(extra).div_euclid(16)..=hi.saturating_add(extra).div_euclid(16)
+pub extern "C" fn known(
+    x: f64,
+    y: f64,
+    z: f64,
+    a: f64,
+    b: f64,
+    c: f64,
+    dx: f64,
+    dy: f64,
+    dz: f64,
+    movement: bool,
+    stop: f64,
+) -> f64 {
+    STATE.with_borrow(|s| {
+        let Some(world) = s.world.as_ref() else {
+            return 0.;
         };
-        for i in range(x, a, w.overhang[0]) {
-            for j in range(y, b, w.overhang[1]) {
-                for k in range(z, c, w.overhang[2]) {
-                    credit = credit.checked_sub(1).ok_or(Error::Capacity)?;
-                    let mut p = [i, j, k];
-                    for v in &mut p {
-                        *v = v.checked_mul(16).ok_or(Error::Coordinate)?;
-                    }
-                    w.cell(Cell(0, p))?;
-                }
-            }
+        let mut path = Traversal::new(stop, movement, s.visits.len());
+        let d = [dx, dy, dz];
+        let bounds = Bounds {
+            min: [x, y, z],
+            max: [a, b, c],
         }
-        Ok(1)
+        .initial(d);
+        if path.terrain(world, bounds, d).is_err() {
+            0.
+        } else {
+            path.unknown()
+        }
     })
 }
 

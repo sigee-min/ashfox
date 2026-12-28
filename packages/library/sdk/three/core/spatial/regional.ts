@@ -141,7 +141,7 @@ export class RegionalSpatial extends SpatialWorld {
   private contacts?: VoxelContacts;
   reindex(contacts: VoxelContacts) {
     this.contacts = contacts;
-    this.available = ({ min, max }) => contacts.covers(min, max, this.blockMeters);
+    this.available = (sweep, stop) => contacts.covers(sweep, this.blockMeters, stop);
     for (const refresh of this.installed.values()) refresh();
   }
   private closed = false;

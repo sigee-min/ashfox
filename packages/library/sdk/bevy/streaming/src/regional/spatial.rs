@@ -308,7 +308,7 @@ impl OpenWorld {
 
 use super::voxels::{
     Resident,
-    core::{Anchor, Cell, Error, Lighting, Placement},
+    core::{Anchor, Bounds, Cell, Error, Lighting, Placement, Traversal},
 };
 use ashfox_bevy_foundation::regional::{
     RegionalRevision,
@@ -399,18 +399,18 @@ impl SpatialVoxels for Cells {
 
     fn visit(
         &self,
-        min: DVec3,
-        max: DVec3,
+        [min, max]: [DVec3; 2],
         displacement: DVec3,
         movement: bool,
         limit: usize,
-        visit: &mut dyn FnMut(VoxelBox) -> Option<()>,
-    ) -> Option<usize> {
+        stop: f64,
+        visit: &mut dyn FnMut(VoxelBox) -> Option<f64>,
+    ) -> Option<(usize, f64)> {
         let live = self.live.read().ok()?;
         let catalogue = live.borrow_catalogue();
         let linked = live.borrow_linked();
         let world = live.borrow_world();
-        let mut cost = 0;
+        let mut path = Traversal::new(stop, movement, limit);
         for &(p, size) in &self.frames {
             let [tx, ty, tz] = p.translation.map(f64::from);
             let origin = DVec3::new(tx, ty * 0.5, tz);
@@ -423,107 +423,75 @@ impl SpatialVoxels for Cells {
             let a = local(min / self.meters - origin);
             let b = local(max / self.meters - origin);
             let delta = local(displacement / self.meters);
-            let extra = DVec3::from_array(world.overhang.map(f64::from));
-            let low = a.min(b) - extra - DVec3::Y * if movement { 0.5 } else { 0. };
-            let high = a.max(b) + extra;
-            // Clip each slab on the longest axis to the time the probe occupies it.
-            // Each owner occurs once, including when contact spans several cells.
-            let axis = delta.abs().max_position();
-            let u = (axis + 1) % 3;
-            let v = (axis + 2) % 3;
-            let range = |i: usize, enter: f64, leave: f64| {
-                let d = delta[i];
-                let first = low[i] + d.max(0.) * enter - d.min(0.) * (1. - leave);
-                let last = high[i] + d.min(0.) * enter - d.max(0.) * (1. - leave);
-                let mut lo = (first.ceil() as i32).saturating_sub(1);
-                let mut hi = last.floor() as i32;
-                if let Some(size) = size {
-                    lo = lo.max(0);
-                    hi = hi.min(size[i] - 1);
-                }
-                lo..=hi
-            };
-            if (0..3).any(|i| range(i, 0., 1.).is_empty()) {
-                continue;
+            let bounds = Bounds {
+                min: a.min(b).to_array(),
+                max: a.max(b).to_array(),
             }
-            for slab in range(axis, 0., 1.) {
-                let d = delta[axis];
-                let (enter, leave) = if d == 0. {
-                    (0., 1.)
-                } else {
-                    let first = (f64::from(slab) - high[axis] + d.max(0.)) / d;
-                    let last = (f64::from(slab) + 1. - low[axis] + d.min(0.)) / d;
-                    (first.min(last).max(0.), first.max(last).min(1.))
-                };
-                let columns = range(v, enter, leave);
-                if columns.is_empty() {
-                    continue;
-                }
-                let mut cell = [0; 3];
-                cell[axis] = slab;
-                for row in range(u, enter, leave) {
-                    cell[u] = row;
-                    for column in columns.clone() {
-                        cost += 1;
-                        if cost > limit {
-                            return None;
+            .initial(delta.to_array());
+            path.visit(
+                world,
+                p.id,
+                bounds,
+                delta.to_array(),
+                size,
+                |Cell(_, cell), id| {
+                    let [x, y, z] = cell;
+                    let mut stop = f64::INFINITY;
+                    let shape = &catalogue.collision[usize::from(id) - 1];
+                    let flags = shape.flags;
+                    let surface = &shape.surface;
+                    if flags & 16 == 0 {
+                        return Ok(stop);
+                    }
+                    let (owner, layer) = if p.id == 0 {
+                        (
+                            self.ground
+                                .get(&[x.div_euclid(self.side), z.div_euclid(self.side)])
+                                .ok_or(Error::Invalid)?,
+                            Layer::Terrain,
+                        )
+                    } else {
+                        (
+                            &linked.owners.get(&p.id).ok_or(Error::Invalid)?.1,
+                            Layer::Structure,
+                        )
+                    };
+                    let corner = |r: [f64; 3]| {
+                        let mut a = DVec3::from_array(cell.map(f64::from)) + DVec3::from_array(r);
+                        for _ in 0..p.yaw() {
+                            a = DVec3::new(-a.z, a.y, a.x)
                         }
-                        cell[v] = column;
-                        let [x, y, z] = cell;
-                        let id = world.cell(Cell(p.id, cell)).ok()?;
-                        if id == 0 {
-                            continue;
-                        }
-                        let shape = &catalogue.collision[usize::from(id) - 1];
-                        let flags = shape.flags;
-                        let surface = &shape.surface;
-                        if flags & 16 == 0 {
-                            continue;
-                        }
-                        let (owner, layer) = if p.id == 0 {
-                            (
-                                self.ground
-                                    .get(&[x.div_euclid(self.side), z.div_euclid(self.side)])?,
-                                Layer::Terrain,
-                            )
-                        } else {
-                            (&linked.owners.get(&p.id)?.1, Layer::Structure)
+                        (a + origin) * self.meters
+                    };
+                    for part in 0.. {
+                        let Some(shape) = world.cell_box(Cell(p.id, cell), part)? else {
+                            break;
                         };
-                        let corner = |r: [f64; 3]| {
-                            let mut a =
-                                DVec3::from_array(cell.map(f64::from)) + DVec3::from_array(r);
-                            for _ in 0..p.yaw() {
-                                a = DVec3::new(-a.z, a.y, a.x)
-                            }
-                            (a + origin) * self.meters
-                        };
-                        for part in 0.. {
-                            let Some(shape) = world.cell_box(Cell(p.id, cell), part).ok()? else {
-                                break;
-                            };
-                            let (lo, hi) = (corner(shape.min), corner(shape.max));
-                            let mut top = lo.max(hi);
-                            if movement && flags & 32 != 0 {
-                                top.y = (origin.y + f64::from(y) + 1.5) * self.meters
-                            }
-                            let bottom = lo.min(hi);
-                            if bottom.cmple(max).all() && top.cmpge(min).all() {
-                                visit(VoxelBox {
-                                    owner,
-                                    cell,
-                                    part,
-                                    surface,
-                                    layer,
-                                    min: bottom,
-                                    max: top,
-                                })?;
-                            }
+                        let (lo, hi) = (corner(shape.min), corner(shape.max));
+                        let mut top = lo.max(hi);
+                        if movement && flags & 32 != 0 {
+                            top.y = (origin.y + f64::from(y) + 1.5) * self.meters
+                        }
+                        let bottom = lo.min(hi);
+                        if bottom.cmple(max).all() && top.cmpge(min).all() {
+                            stop = visit(VoxelBox {
+                                owner,
+                                cell,
+                                part,
+                                surface,
+                                layer,
+                                min: bottom,
+                                max: top,
+                            })
+                            .ok_or(Error::Capacity)?;
                         }
                     }
-                }
-            }
+                    Ok(stop)
+                },
+            )
+            .ok()?;
         }
-        Some(cost)
+        Some((limit - path.remaining(), path.unknown()))
     }
 }
 impl Collision {

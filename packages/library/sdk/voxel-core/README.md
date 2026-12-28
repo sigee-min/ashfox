@@ -145,6 +145,10 @@ Discard stale completions. A residency change preserves the edit ordinal.
 `Cell(id, xyz)` always names a placement-local cell. Sweep and ray inputs use world
 blocks and a displacement over time 0…1. Hits report local identity and a world
 normal. A stationary sweep checks overlap. Material masks select solid cuboids.
+Traversal stops at the nearest certain contact. An unloaded owner, including
+one whose collision boxes reach across a brick boundary, makes the result
+unavailable if it could tie or precede that contact. A miss requires a known
+path through the endpoint. The directory's solid flag only guides residency.
 Light and route searches cross touching placement faces in their local frames.
 A half-height offset connects both overlapping rows across a horizontal step.
 `route` writes a predecessor tree into borrowed scratch. Follow the returned row

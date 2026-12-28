@@ -70,7 +70,7 @@ function instantiate(bytes, arena) {
     occupant: 6,
     change: 7,
     apply: 2,
-    known: 6,
+    known: 11,
     inspect: 4,
     cell_box: 5,
     trace: 11,

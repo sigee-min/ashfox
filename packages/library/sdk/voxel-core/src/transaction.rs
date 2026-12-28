@@ -195,7 +195,8 @@ impl core::ops::IndexMut<usize> for Pages<'_> {
 }
 pub struct World<'a> {
     /// Extra cell reach for boxes crossing their owner's boundary.
-    pub overhang: [i32; 3],
+    pub overhang: Bounds,
+    pub(crate) fence: f64,
     pub(crate) sky: sky::Sky,
     pub(crate) blocks: &'a [Block<'a>],
     pub(crate) frames: Vec<Placement>,
@@ -302,17 +303,23 @@ impl<'a> World<'a> {
             }
         }
         let n = budget.pages.min(count);
-        let mut overhang = [0; 3];
+        let mut overhang = Bounds {
+            min: [0.; 3],
+            max: [0.; 3],
+        };
         for b in blocks.iter().flat_map(|b| b.boxes) {
             for i in 0..3 {
-                let extra = (-b[i]).max(b[i + 3] - 16.) / 16.;
-                let whole = extra as i32;
-                overhang[i] =
-                    overhang[i].max(whole.saturating_add(i32::from(extra > f64::from(whole))));
+                overhang.min[i] = overhang.min[i].min(b[i] / 16.);
+                overhang.max[i] = overhang.max[i].max(b[i + 3] / 16. - 1.);
             }
         }
         let mut world = Self {
             overhang,
+            fence: if blocks.iter().any(|b| b.surface.flags & 32 != 0) {
+                0.5
+            } else {
+                0.
+            },
             sky: sky::Sky::new(sky_capacity, budget.steps)?,
             frames,
             revision,

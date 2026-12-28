@@ -80,7 +80,19 @@ interface VoxelAbi extends VoxelRecordAbi {
   ): number;
   apply(revision: number, cut: number): number;
   cell_box(tile: number, x: number, y: number, z: number, index: number): number;
-  known(x: number, y: number, z: number, a: number, b: number, c: number): number;
+  known(
+    x: number,
+    y: number,
+    z: number,
+    a: number,
+    b: number,
+    c: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    movement: boolean,
+    stop: number,
+  ): number;
   inspect(tile: number, x: number, y: number, z: number): number;
   trace(
     ray: number,
