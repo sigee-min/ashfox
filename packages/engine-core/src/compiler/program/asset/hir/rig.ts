@@ -1178,8 +1178,7 @@ function buildStates(s: LowerScope, source: StateSource, rig: TypedRigContract):
   const parts = Object.values(rig.joints).flatMap((j) =>
     j.leaf ? [{ joint: j.id, motion: j.leaf }] : [],
   );
-  if (!parts.length || parts.length > 16)
-    s.badProp(source.span, 'States require 1..16 rigid parts.');
+  if (parts.length > 16) s.badProp(source.span, 'States support at most 16 rigid parts.');
   const codes = new Map<string, number>();
   const used = new Set<number>();
   const poses = source.poses.map((pose) => {

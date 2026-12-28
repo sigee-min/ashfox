@@ -27,7 +27,7 @@ impl AshfoxStateBinding {
         table: Arc<ModelStates>,
         mut resolve: impl FnMut(&str) -> Option<Entity>,
     ) -> Option<Self> {
-        if !table.valid() || world.get_entity(root).is_err() {
+        if !table.valid() || table.parts.is_empty() || world.get_entity(root).is_err() {
             return None;
         }
         let mut parts = Vec::new();

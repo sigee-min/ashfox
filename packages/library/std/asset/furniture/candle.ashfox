@@ -20,10 +20,10 @@ model candle {
         cube wax { at = (-1u, 1u, -1u); size = (2u, 4u, 2u); surface = skin.birch1; }
       }
       bone flame {
-        cube flame_base { at = (-0.5u, 5u, -0.5u); size = (1u, 2u, 1u); surface = glow.flame_body; }
+        cube flame_base { collision { mode = exclude; } at = (-0.5u, 5u, -0.5u); size = (1u, 2u, 1u); surface = glow.flame_body; }
       }
       bone tip {
-        cube flame_top { at = (-0.5u, 7u, -0.5u); size = (1u, 1u, 1u); surface = glow.flame_tip; }
+        cube flame_top { collision { mode = exclude; } at = (-0.5u, 7u, -0.5u); size = (1u, 1u, 1u); surface = glow.flame_tip; }
       }
     }
   }
@@ -34,6 +34,7 @@ model candle {
     track tip.position { key 0s = (0u, 0u, 0u) linear; key 0.2s = (0.3u, 0.3u, 0u) linear; key 0.5s = (-0.3u, -0.3u, 0u) linear; key 0.8s = (0u, 0u, 0u) linear; }
   }
   settings { density = 16; forward = north; profile = prop; }
+  states { initial = on; state off = 0 {} state on = 1 {} }
   motions = [burn = burn];
   skeleton = fire.CandleFrame;
   use body : Candle { rigging = fire.FlameRig; skin = finishes.CandleFinish; glow = firelight.FlameGlow; }

@@ -489,8 +489,15 @@ pub struct PackBlock {
     pub model: String,
     /// Resolved geometry.
     pub definition: std::sync::Arc<ModelBlock>,
+    switch_bound: bool,
     /// Shared held endpoints.
     pub states: Option<std::sync::Arc<ModelStates>>,
+}
+impl PackBlock {
+    /// A bare state table cannot authorize a switch without the model's light hook.
+    pub fn ready(&self) -> bool {
+        self.states.as_ref().is_none_or(|s| !s.parts.is_empty()) || self.switch_bound
+    }
 }
 /// Immutable block definitions shared by the worlds of a pack.
 pub type PackBlocks = std::sync::Arc<[PackBlock]>;
@@ -515,7 +522,13 @@ impl ModelStates {
         let mut names = HashSet::new();
         let mut codes = HashSet::new();
         let mut edges = HashSet::new();
-        (1..=16).contains(&self.parts.len())
+        self.parts.len() <= 16
+            && (!self.parts.is_empty()
+                || (self.poses.len() == 2
+                    && self
+                        .poses
+                        .iter()
+                        .all(|p| matches!((p.name.as_str(), p.code), ("off", 0) | ("on", 1)))))
             && self
                 .parts
                 .iter()
@@ -1138,6 +1151,7 @@ fn check_state_links(assets: &[GameAssetEntry]) -> Result<PackBlocks, AshfoxMani
                 return Err(invalid("Invalid block definition"));
             }
             blocks.push(PackBlock {
+                switch_bound: false,
                 name: asset.id().as_str().to_owned(),
                 model: model.clone(),
                 definition: definition.clone(),
@@ -1280,6 +1294,76 @@ pub fn parse_game_manifest(
     })
 }
 
+fn switch_matches(bytes: &[u8], initial: u8) -> bool {
+    let Some(header) = bytes.get(..20) else {
+        return false;
+    };
+    let word = |i| u32::from_le_bytes(header[i..i + 4].try_into().unwrap()) as usize;
+    if &header[..4] != b"glTF" || word(4) != 2 || word(8) != bytes.len() || &header[16..] != b"JSON"
+    {
+        return false;
+    }
+    let Some(json) = bytes[20..].get(..word(12)) else {
+        return false;
+    };
+    let Ok(doc) = serde_json::from_slice::<Value>(json) else {
+        return false;
+    };
+    let Some(anchors) = doc
+        .pointer("/extras/ashfox/hooks/anchors")
+        .and_then(Value::as_array)
+    else {
+        return false;
+    };
+    let mut lights = anchors.iter().filter(|a| a["schema"] == "std.toggle_light");
+    lights
+        .next()
+        .is_some_and(|a| a["props"]["default_on"].as_bool() == Some(initial == 1))
+        && lights.next().is_none()
+}
+
+pub(super) async fn load_bound_pack(
+    bytes: &[u8],
+    owner: &AssetPath<'_>,
+    context: &mut LoadContext<'_>,
+) -> Result<AshfoxGameManifest, AshfoxManifestError> {
+    let mut pack = parse_game_manifest(bytes, owner)?;
+    if pack.blocks.iter().all(PackBlock::ready) {
+        return Ok(pack);
+    }
+    let mut blocks = pack.blocks.to_vec();
+    for block in blocks.iter_mut().filter(|b| !b.ready()) {
+        let missing = || invalid(format!("invalid switch binding {}", block.name));
+        let entry = pack
+            .assets
+            .iter()
+            .find(|a| a.id().as_str() == block.name)
+            .ok_or_else(missing)?;
+        let path = pack.file(entry, &block.model).ok_or_else(missing)?;
+        let model = context
+            .read_asset_bytes(path)
+            .await
+            .map_err(|_| missing())?;
+        let file = entry
+            .files()
+            .iter()
+            .find(|f| f.path == block.model)
+            .ok_or_else(missing)?;
+        if model.len() as u64 != file.byte_length
+            || super::sha256::sha256_hex(&model) != file.sha256
+            || !switch_matches(&model, block.states.as_ref().unwrap().initial)
+        {
+            return Err(missing());
+        }
+        block.switch_bound = true;
+    }
+    pack.blocks = blocks.into();
+    for entry in pack.worlds.values_mut() {
+        entry.blocks = pack.blocks.clone();
+    }
+    Ok(pack)
+}
+
 /// Custom async [`AssetLoader`] for `manifest.json` (`ashfox-game-assets`).
 ///
 /// Registers no bare `.json` extension so unrelated JSON files are never captured.
@@ -1299,7 +1383,7 @@ impl AssetLoader for AshfoxGameManifestLoader {
     ) -> Result<Self::Asset, Self::Error> {
         let mut bytes = Vec::new();
         reader.read_to_end(&mut bytes).await?;
-        parse_game_manifest(&bytes, &load_context.path().clone_owned())
+        load_bound_pack(&bytes, &load_context.path().clone_owned(), load_context).await
     }
 
     fn extensions(&self) -> &[&str] {

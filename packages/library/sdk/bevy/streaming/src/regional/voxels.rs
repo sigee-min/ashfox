@@ -300,8 +300,11 @@ impl Generation<'_> {
                                 if !matches!(lighting, Lighting::Structure { .. }) {
                                     return Err(Error::Palette);
                                 }
-                                let name = section.blocks.get(state.collision as usize).ok_or(Error::Palette)?;
-                                installed.push((slot,name.as_str(), state.transmission as u8));
+                                let name = section
+                                    .blocks
+                                    .get(state.collision as usize)
+                                    .ok_or(Error::Palette)?;
+                                installed.push((slot, name.as_str(), state.transmission as u8));
                                 continue;
                             }
                             let collision = section
@@ -372,6 +375,9 @@ impl Generation<'_> {
             }
         }
         for item in self.blocks {
+            if !item.ready() {
+                return Err(Error::Invalid);
+            }
             let d = &item.definition;
             let surface = Arc::new(ContactSurface::Name(item.name.clone()));
             for block in Block::custom(&item.name, d.mask, &d.boxes)? {
@@ -390,18 +396,18 @@ impl Generation<'_> {
         let mut variants = BTreeMap::new();
         let mut blocks = Vec::with_capacity(rows.len());
         let mut collision = Vec::with_capacity(rows.len());
-        for ((name,_), old, block, shape) in rows {
+        for ((name, _), old, block, shape) in rows {
             collision.push(shape);
             blocks.push(block);
             let id = blocks.len().try_into().map_err(|_| Error::Capacity)?;
             if let Some(slot) = old {
                 remap[slot] = id;
-            } else if variants.insert((name,block.pose().unwrap()),id).is_some() {
+            } else if variants.insert((name, block.pose().unwrap()), id).is_some() {
                 return Err(Error::Palette);
             }
         }
-        for (slot,name,bits) in installed {
-            remap[slot] = *variants.get(&(name,bits)).ok_or(Error::Palette)?;
+        for (slot, name, bits) in installed {
+            remap[slot] = *variants.get(&(name, bits)).ok_or(Error::Palette)?;
         }
         let grids = grids
             .into_iter()

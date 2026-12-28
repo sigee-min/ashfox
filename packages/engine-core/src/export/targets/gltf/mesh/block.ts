@@ -1,5 +1,8 @@
 import type { ModelBlock, ModelStates } from '../../../../../../library/sdk/spec/gameNested';
-import { validModelStates } from '../../../../../../library/sdk/spec/gameManifest';
+import {
+  validModelStates,
+  validSwitchBinding,
+} from '../../../../../../library/sdk/spec/gameManifest';
 import { driverOf, posesOf, primitiveRuns, worldsOf } from '../world/regional/maps';
 import {
   cofactors3x3,
@@ -123,6 +126,7 @@ export function compileModelBlock(
   const parsed = parseGlbContainer<GltfDocument>(bytes);
   requireBlock(parsed && solids && solids.colliders.length >= 1 && solids.colliders.length <= 2);
   const { gltf, binChunk } = parsed;
+  requireBlock(validSwitchBinding(states, gltf.extras?.ashfox?.hooks?.anchors));
   const links = blockFrames(gltf, states);
   const poses = states
     ? [...states.poses].sort((a, b) => a.code - b.code)

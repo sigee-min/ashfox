@@ -106,7 +106,11 @@ async function findWorld(
   );
   if (!entry) return { url: idOrUrl };
   const base = manifest!.baseUrl ?? opts.manifestUrl;
-  return { url: resolveRelUrl(entry.meta!, base), sha256: entry.files[0]!.sha256, pack: manifest! };
+  return {
+    url: resolveRelUrl(entry.meta!, base),
+    sha256: entry.files[0]!.sha256,
+    pack: { ...manifest!, baseUrl: base },
+  };
 }
 
 function createRuntimeWorldLoader(

@@ -3,7 +3,7 @@
 //! bytes whose digest is the generation and the scene the bytes the index names; anything else
 //! fails the load with its reason.
 
-use super::game::{AshfoxGameManifest, parse_game_manifest};
+use super::game::{AshfoxGameManifest, load_bound_pack};
 use super::sha256::sha256_hex;
 use super::{AshfoxManifestError, invalid, resolve_manifest_relative};
 use crate::regional::{REGIONAL_INDEX_FILE, RegionalIndex, read_regional_index};
@@ -253,7 +253,7 @@ impl AssetLoader for AshfoxRegionalGenerationLoader {
             if bytes.len() as u64 != file.bytes {
                 return Err(invalid("game manifest length"));
             }
-            let pack = parse_game_manifest(&bytes, &at)?;
+            let pack = load_bound_pack(&bytes, &at, load_context).await?;
             let files = index
                 .header
                 .archetypes
