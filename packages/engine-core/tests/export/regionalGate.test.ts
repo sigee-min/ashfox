@@ -10,7 +10,7 @@ import { createWorldGate } from '../../../asset-build/src/bundle/regional/gate';
 import { readAsubSubData } from '../../../library/sdk/spec/worldWire';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
 import * as regional from '../../src/compiler/world/regional';
-import { normalizeTerrain } from '../../src/compiler/world/regions';
+import { buildCatchmentSummary, normalizeTerrain } from '../../src/compiler/world/regions';
 import { sampleBaseTicks } from '../../src/compiler/world/regions/catchment';
 import { encodeGlbContainer, parseGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import { checkRegionalGround } from '../../src/export/targets/gltf/world/regional/check';
@@ -250,6 +250,29 @@ const limits = async (published: string, root: string): Promise<void> => {
  * int16 holds: it passes the gate, and every column is drawn on ground the ring read for it.
  */
 const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext): void => {
+  {
+    const terrain = {
+      ...plan.terrain,
+      widthMeters: 384,
+      depthMeters: 384,
+      blockMeters: 0.5,
+      seaLevelMeters: 0,
+      baseElevationMeters: 10,
+      reliefMeters: 0,
+      landforms: [],
+    };
+    const summary = buildCatchmentSummary(plan.seed, normalizeTerrain(terrain), []);
+    const flat = exteriorOf({ ...plan, terrain, summary }, context, 512);
+    const input = cutLeaf([-2, -4], flat.slice, context);
+    const tile = delivery.runRegionalJob(
+      { kind: 'leaf', input },
+      { ...context, blockMeters: 0.5, floorTick: 8 },
+    );
+    assert.ok(
+      'floor' in checkRegionalGround({ mesh: tile.glb, side: input.columns.side, cell: 1 }),
+      'joined quads retain their triangle pairs',
+    );
+  }
   const terrain = normalizeTerrain(plan.terrain);
   const [side, cell, bm] = [terrain.tileBlocks, 2 ** 9, terrain.blockMeters];
   const floor = -912;

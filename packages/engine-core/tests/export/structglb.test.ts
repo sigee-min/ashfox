@@ -903,6 +903,23 @@ structure jamb_cut {
       `ashfox 1\nstructure stepped_subvoxel { size = (15b, 14b, 12b); palette { stone = stone_bricks; plaster = oak_planks; board = spruce_planks; post = spruce_log(axis = y); glass = glass_pane; rail = oak_fence; stair = oak_stairs; slab = oak_slab(type = bottom); door = oak_door(facing = south, half = lower, hinge = left, open = false); ${d ? 'wall_rail = cobblestone_wall; lamp = lantern(hanging = true); stand = lantern(hanging = false); rod = chain; lad = ladder(facing = north);' : ''} } floor ground { at = 0b; height = 5b; room hall { from = (2b, 2b); size = (11b, 8b); kind = hall; wall = stone; floor = board; ceiling = board; frame = post; } facade hall.south { door { at = center; size = (1b, 2b); block = door; } } facade hall.east { window { at = center; size = (3b, 2b); y_offset = 1b; glass = glass; } } facade hall.west { arch { at = center; size = (3b, 3b); frame = stone; } } } floor upper { at = 5b; height = 4b; jetty_s = 1; room loft { from = (2b, 2b); size = (11b, 8b); kind = hall; wall = plaster; floor = board; ceiling = board; frame = post; } facade loft.south { window { at = center; size = (3b, 2b); y_offset = 1b; glass = glass; } } } roof { on = loft; style = gable; axis = x; overhang = 1b; stair = stair; ridge = slab; under_eave = true; } staircase { in_room = hall; style = straight; at = (5b, 4b); y_from = 0b; y_to = 5b; facing = east; stair = stair; landing = slab; rail = rail; } ${d ? 'set { at = (5b, 2b, 10b); block = stone; } set { at = (9b, 2b, 10b); block = stone; } set { at = (11b, 2b, 10b); block = stone; } set { at = (7b, 4b, 10b); block = lamp; } set { at = (5b, 2b, 11b); block = stand; } set { at = (9b, 2b, 11b); block = rod; } set { at = (11b, 2b, 11b); block = lad; } box { from = (1b, 1b, 10b); to = (3b, 1b, 10b); block = rail; } box { from = (11b, 1b, 10b); to = (13b, 1b, 10b); block = wall_rail; }' : ''} }`;
     const u = (m: string, f = new Map([['s', parseStructureSource(m, 's')]])) =>
       compileStructureUnits(testStructureCatalog, 's', f, {}, relativePosix);
+    const hedge = structureArchetype(
+      u(
+        'ashfox 1 structure hedge { size = (1b,1b,1b); palette { leaf = oak_leaves; } set { at = (0b,0b,0b); block = leaf; } }',
+      ),
+      {},
+    );
+    const far = hedge.fragments.find((f) => f.role === 'distant')!;
+    assert.ok(
+      parseGlb(
+        (
+          await far.encode(
+            hedge.tiles.map((_, i) => i),
+            false,
+          )
+        ).bytes,
+      ).doc.meshes.length,
+    );
     const tower = (body: string) =>
       u(`ashfox 1 structure tower { size = (300b,250b,300b); origin_y = -16;
       palette { stone = stone_bricks; } ${body} }`);
