@@ -90,12 +90,6 @@ impl Material for EffectSurface {
         // layer order so Bevy can instance adjacent meshes without moving vertices.
         self.order as f32 * (16. * f32::EPSILON)
     }
-    fn enable_shadows() -> bool {
-        false
-    }
-    fn enable_prepass() -> bool {
-        false
-    }
     fn specialize(
         _: &MaterialPipeline,
         descriptor: &mut RenderPipelineDescriptor,

@@ -927,6 +927,13 @@ impl<const STANDARD: bool> AsBindGroup for Air<STANDARD> {
     }
 }
 impl<const STANDARD: bool> bevy::pbr::MaterialExtension for Air<STANDARD> {
+    fn enable_shadows() -> bool {
+        STANDARD
+    }
+    fn enable_prepass() -> bool {
+        STANDARD
+    }
+
     fn fragment_shader() -> bevy::shader::ShaderRef {
         if STANDARD {
             AIR_SHADER.clone().into()
