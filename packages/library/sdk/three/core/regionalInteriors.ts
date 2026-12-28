@@ -7,6 +7,7 @@
  * and one that cannot be had is one event while the building keeps its outside.
  */
 import * as THREE from 'three';
+import type {RegionalBlockBatches} from './voxel/load';
 
 import {
   REGIONAL_INTERIOR_HYSTERESIS_METERS,
@@ -27,7 +28,7 @@ type RegionalShown = readonly {
 }[];
 
 interface RegionalInteriorsDeps {
-  readonly hidden: ReadonlySet<string>;
+  batches():RegionalBlockBatches;
   readonly stream: {
     roomBytes(): number;
     hold(bytes: number): boolean | 'pending';
@@ -39,7 +40,7 @@ interface RegionalInteriorsDeps {
   >;
   readonly draw: {
     furnish(
-      spots: ReadonlyMap<number, readonly THREE.Matrix4[]>,
+      spots: ReadonlyMap<number, readonly number[]>,
       standing: ReadonlySet<string>,
     ): void;
     cover(opacity: ReadonlyMap<string, number>): void;
@@ -217,7 +218,9 @@ const createReports = ({ models }: RegionalInteriorsDeps) => {
  * cannot be had does not stand: its building keeps the backings of its windows.
  */
 type BindRooms = (placements: readonly RegionalPlacement[]) => boolean;
-const createStanding = (header: RegionalHeader, { draw, hidden }: RegionalInteriorsDeps) => {
+const createStanding = (header: RegionalHeader, { draw, batches,models }: RegionalInteriorsDeps) => {
+  let prior:RegionalBlockBatches|undefined;
+  let terrainReady=false;
   let furnished = '';
   let open = '';
   let progress = new Map<string, number>();
@@ -248,11 +251,26 @@ const createStanding = (header: RegionalHeader, { draw, hidden }: RegionalInteri
       else opacity.set(at.id, 1 - t * t * (3 - 2 * t));
     }
     draw.cover(opacity);
-    const next = [...standing].sort().join() + '|' + [...hidden].join();
-    if (stated !== furnished || next !== open) {
+    const rows=batches();
+    const terrain=rows.get('');
+    const available= !terrain || [...terrain.keys()].every(k=>models.models.has(k));
+    const next = [...standing].sort().join();
+    if (stated !== furnished || next !== open || rows!==prior || terrainReady!==available) {
       furnished = stated;
       open = next;
-      draw.furnish(spotsOf(header, active, hidden), standing);
+      prior=rows;
+      terrainReady=available;
+      const packed=new Map<number,number[]>();
+      const append=(id:string)=>{
+        for(const [key,values] of rows.get(id)??[]){
+          let target=packed.get(key);
+          if(!target)packed.set(key,target=[]);
+          for(const value of values)target.push(value);
+        }
+      };
+      if(available)append('');
+      for(const room of active)append(room.at.id);
+      draw.furnish(packed,standing);
     }
     return true;
   };
@@ -262,23 +280,23 @@ const createStanding = (header: RegionalHeader, { draw, hidden }: RegionalInteri
 /** Decide the whole view before releasing anything, counting common models only once. */
 const createRoomPlan = (
   header: RegionalHeader,
-  { stream, models }: RegionalInteriorsDeps,
+  { stream, models, batches }: RegionalInteriorsDeps,
   reports: ReturnType<typeof createReports>,
 ) => {
-  const cache = new WeakMap<RegionalArchetype, ReturnType<typeof partsOf>>();
-  const parts = (key: number) => {
-    const design = header.archetypes[key]!;
-    const files = cache.get(design) ?? partsOf(header.archetypes, key);
-    cache.set(design, files);
+  const sizes=header.archetypes.map(({files,maps})=>
+    [...files.filter(f=>f.role==='exterior.glb'),...(maps??[]).flatMap(({base,mr,normal})=>[base,mr,normal])].reduce((sum,f)=>sum+(f?.bytes??0),0));
+  const parts=(id:string)=>{
+    const files=new Map<number,number>();
+    for(const key of batches().get(id)?.keys()??[])files.set(key,sizes[key]!);
     return files;
   };
   const select = (near: readonly Near[], events: AshfoxTileEvent[]) => {
-    const needed = new Map<number, number>();
-    let left = stream.roomBytes();
+    const needed=parts('');
+    let left=stream.roomBytes()-[...needed.values()].reduce((a,b)=>a+b,0);
     const selected = near.filter((room) => {
-      const { id, archetype } = room.at;
+      const { id } = room.at;
       if (reports.issues.get(id)?.retry === false) return false;
-      const files = [...parts(archetype)];
+      const files = [...parts(id)];
       for (const [key] of files) {
         const why = models.errors.get(key);
         if (why === undefined) continue;
@@ -324,14 +342,14 @@ export const createRegionalInteriors = (header: RegionalHeader, deps: RegionalIn
       reports.keep(new Set(near.map(({ at }) => at.id)));
       const { selected, needed } = select(near, events);
       const ready = selected.filter(({ at }) =>
-        [...parts(at.archetype).keys()].every(held.arrived),
+        [...parts(at.id).keys()].every(held.arrived),
       );
       // Keep the published models charged until lighting accepts their replacement and
       // furnish restores the departing windows' backings.
       const published = stand(ready, still, bind);
       // Only occupied buildings are required. A time-sliced lighting bind can
       // leave the previous furnishings on screen after every model has linked.
-      readyForView = near.every(
+      readyForView = [...parts('').keys()].every(held.arrived) && near.every(
         (room) => room.away > 0 || (ready.includes(room) && furnishedAt(room.at.id)),
       );
       if (!published) return;

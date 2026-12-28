@@ -309,6 +309,48 @@ function voxelTerrainGroups(root: THREE.Group, tileBlocks: number) {
   return { groups, terrain, shown };
 }
 
+// A batch is a packed sequence of x,y,z in metres and the oriented state code.
+export type RegionalBlockBatches=ReadonlyMap<string,ReadonlyMap<number,readonly number[]>>;
+function committedBlockBatches(linked:VoxelView,names:ReadonlyMap<bigint,string>,source:RegionalSource){
+ const keys=new Map(source.index.header.archetypes.map(({id},key)=>[id,key]));
+ const meters=source.index.header.blockMeters;
+ let current:VoxelView['runtime']|undefined;
+ let revision=-1;
+ let batches=new Map<string,Map<number,number[]>>();
+ return ():RegionalBlockBatches=>{
+   const {bricks,blocks,runtime}=linked;
+   if(runtime===current && runtime.revision===revision)return batches;
+   current=runtime;
+   revision=runtime.revision;
+   batches=new Map();
+   for(let tile=0;;tile++){
+    const offset=runtime.abi.model_page(tile);
+    if(offset<0)break;
+    if(!offset)continue;
+    const frame=bricks[tile]?.frame;
+    const owner=frame?.id?names.get(frame.id)!:'';
+    const yaw=frame?.yaw??0;
+    const memory=runtime.output;
+    const cells=new Uint16Array(runtime.abi.memory.buffer,offset,4096);
+    const group=batches.get(owner)??new Map<number,number[]>();
+    batches.set(owner,group);
+    for(let i=0;i<cells.length;i++){
+      const value=blocks[cells[i]!-1];
+      if(!value||!('block' in value))continue;
+      const key=keys.get(value.name);
+      checkVoxel(key!==undefined);
+      let x=16*memory[10]!+(i&15)+0.5,z=16*memory[12]!+((i>>4)&15)+0.5;
+      for(let n=0;n<yaw;n++) [x,z]=[-z,x];
+      const y=16*memory[11]!+(i>>8);
+      let batch=group.get(key);
+      if(!batch)group.set(key,batch=[]);
+      batch.push((x+(frame?.x??0))*meters,(y+(frame?.y??0)*0.5)*meters,(z+(frame?.z??0))*meters,(value.bits&60)|((value.bits+yaw)&3)|(value.states?.parts.length===0&&value.bits<4?64:0));
+    }
+   }
+   return batches;
+ };
+}
+
 async function loadRegionalVoxels(
   source: RegionalSource,
   palette: RegionalScene['artDirection']['palette'],
@@ -417,6 +459,7 @@ async function loadRegionalVoxels(
   const operations = new VoxelOperations(linked, spatial, meters, contacts);
   return {
     operations,
+    batches:committedBlockBatches(linked,names,source),
     contacts,
     ...stageVoxelCover(linked, open, active, select, current, renderer, signal, operations),
     stats: () => ({
