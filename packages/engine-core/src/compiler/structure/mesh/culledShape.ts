@@ -1,7 +1,7 @@
 import { readCell } from '../bricks';
 import { shapeBoxSpecs } from './subvoxel';
 import { type LocalBoxSpec } from './shapes';
-import { type StructureGrid, type StructureLightingField } from '../contract';
+import { type MeshCtx, type NonFullScratch } from './batch';
 import { computeFaceShade } from './lightBake';
 import {
   GRID_SLICE_AXES,
@@ -27,7 +27,7 @@ export type EmitCulledQuadFn = (
 ) => void;
 
 const readNeighborFaceMask = (
-  ctx: CulledShapeContext,
+  ctx: MeshCtx,
   nx: number,
   ny: number,
   nz: number,
@@ -114,13 +114,13 @@ const clearSpan4 = (u: number, v: number, mw: number, mh: number): void => {
 };
 
 interface AxisEmitJob {
-  readonly ctx: CulledShapeContext;
+  readonly ctx: MeshCtx;
   readonly emitQuad: EmitCulledQuadFn;
   readonly cfg: CubeFaceFrame;
   readonly origin: readonly [number, number, number];
   readonly layer: BlockRenderLayer;
   readonly tileId: string;
-  readonly scratch: CulledShapeScratch;
+  readonly scratch: NonFullScratch;
   readonly run?: GridRunSpan;
 }
 
@@ -204,13 +204,13 @@ const sliceWindow = (cfg: CubeFaceFrame, run?: GridRunSpan) => {
 };
 
 const emitGridAxisSlices = (
-  ctx: CulledShapeContext,
+  ctx: MeshCtx,
   emitQuad: EmitCulledQuadFn,
   desc: BlockDescriptor,
   cached: CachedBlockState,
   cfg: CubeFaceFrame,
   pos: readonly [number, number, number],
-  scratch: CulledShapeScratch,
+  scratch: NonFullScratch,
   run?: GridRunSpan,
 ): number => {
   const { rAx, shift, s0, s1, mid } = sliceWindow(cfg, run);
@@ -254,14 +254,14 @@ const emitGridAxisSlices = (
 
 /** Emits 4x4x4-culled faces for stairs and slabs (internal + neighbor + run merge). */
 export const emitCulledGridShape = (
-  ctx: CulledShapeContext,
+  ctx: MeshCtx,
   emitQuad: EmitCulledQuadFn,
   desc: BlockDescriptor,
   cached: CachedBlockState,
   x: number,
   y: number,
   z: number,
-  scratch: CulledShapeScratch,
+  scratch: NonFullScratch,
   run?: GridRunSpan,
 ): number => {
   fillVoxelGrid4(shapeBoxSpecs(desc, cached.parsed, cached.facing), SELF_OCC_SCRATCH);
@@ -289,21 +289,6 @@ const fillVoxelGrid4 = (specs: readonly LocalBoxSpec[], out: Uint8Array): void =
         for (let x = s.from[0] >> 2; x < s.to[0] >> 2; x += 1) out[(y * 4 + z) * 4 + x] = 1;
   }
 };
-
-interface CulledShapeContext {
-  readonly grid: StructureGrid;
-  readonly descriptors: readonly BlockDescriptor[];
-  readonly parsedStates: readonly CachedBlockState[];
-  readonly lighting: StructureLightingField;
-  readonly maxY: number;
-}
-
-interface CulledShapeScratch {
-  readonly from: [number, number, number];
-  readonly to: [number, number, number];
-  readonly uvs: number[];
-  readonly colors: number[];
-}
 
 interface GridRunSpan {
   readonly axis: 0 | 2;

@@ -14,12 +14,7 @@ import { type TrimProfile } from './profile';
 import { resolveTrimProfileAt, type TrimCtx, type TrimStrutEmitter, type V3 } from './context';
 import { CUBE_FACE_FRAMES, mapCubeFaces } from '../../../model/scene';
 import { writeSpecBoxUv } from '../mesh/atlasTiles';
-import {
-  isSolidOpaqueAt,
-  isTrueAirAt,
-  writeOutwardBoxSpec,
-  writeStripSpec,
-} from '../mesh/subvoxel';
+import { isSolidOpaqueAt, isTrueAirAt, writeOutwardBoxSpec } from '../mesh/subvoxel';
 import type { BlockRenderLayer } from '../tiles';
 
 export const DIR_BIT = mapCubeFaces((dir) => CUBE_FACE_FRAMES[dir].bit);
@@ -324,12 +319,14 @@ export const emitTrimStrip = (
   dir: CardinalFacing,
   s: StripSpec,
   smp?: V3,
-): number => {
-  const [ox, oz] = OUTWARD[dir];
-  writeStripSpec(STRIP_SCRATCH, dir, s[0], s[1], s[2], s[3], s[4], s[5], s[7] ?? 'opaque');
-  const sPos = smp ?? ([pos[0] + ox, pos[1], pos[2] + oz] as const);
-  return emitTrimBox(t, pos, sPos, STRIP_SCRATCH, DIR_BIT[OPPOSITE[dir]] | (s[6] ?? 0));
-};
+): number =>
+  emitOutwardBox(
+    t,
+    pos,
+    dir,
+    [0, s[0], s[1], s[2], s[3], s[4], s[5], DIR_BIT[OPPOSITE[dir]] | (s[6] ?? 0), s[7]],
+    smp,
+  );
 
 export const scanTrimDirRows = (
   w: number,

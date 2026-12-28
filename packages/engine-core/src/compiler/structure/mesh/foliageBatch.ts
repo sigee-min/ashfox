@@ -89,7 +89,7 @@ const leafUvs = (seed: number, x: number, y: number, z: number, dir: (typeof DIR
 
 const COARSE_LEAF_THRESHOLD = 2;
 
-export interface CoarseLeafCells {
+interface CoarseLeafCells {
   readonly cw: number;
   readonly ch: number;
   readonly cd: number;
@@ -143,6 +143,60 @@ export const buildCoarseLeafCells = (
   return { cw, ch, cd, factor, repIdx };
 };
 
+export const isCoarseLeafOccupied = (
+  coarse: CoarseLeafCells,
+  cx: number,
+  cy: number,
+  cz: number,
+): boolean =>
+  cx >= 0 &&
+  cx < coarse.cw &&
+  cy >= 0 &&
+  cy < coarse.ch &&
+  cz >= 0 &&
+  cz < coarse.cd &&
+  coarse.repIdx.has((cy * coarse.cd + cz) * coarse.cw + cx);
+
+export const forEachCoarseLeafCell = (
+  grid: StructureGrid,
+  coarse: CoarseLeafCells,
+  maxY: number,
+  from: [number, number, number],
+  to: [number, number, number],
+  visit: (
+    cx: number,
+    cy: number,
+    cz: number,
+    rx: number,
+    ry: number,
+    rz: number,
+    repIdx: number,
+  ) => void,
+): void => {
+  const [w, , d] = grid.size;
+  const hw = w * 0.5;
+  const hd = d * 0.5;
+  const f = coarse.factor;
+  const layerSize = w * d;
+  const coarseLayer = coarse.cw * coarse.cd;
+  for (const [i, repIdx] of coarse.repIdx) {
+    const cx = i % coarse.cw;
+    const cy = Math.floor(i / coarseLayer);
+    const cz = Math.floor(i / coarse.cw) % coarse.cd;
+    const ry = Math.floor(repIdx / layerSize);
+    const rem = repIdx - ry * layerSize;
+    const rz = Math.floor(rem / w);
+    const rx = rem - rz * w;
+    from[0] = cx * f - hw;
+    from[1] = cy * f;
+    from[2] = cz * f - hd;
+    to[0] = Math.min(w, (cx + 1) * f) - hw;
+    to[1] = Math.min(maxY, (cy + 1) * f);
+    to[2] = Math.min(d, (cz + 1) * f) - hd;
+    visit(cx, cy, cz, rx, ry, rz, repIdx);
+  }
+};
+
 interface FoliageEmitCtx {
   readonly grid: StructureGrid;
   readonly lighting: StructureLightingField;
@@ -177,6 +231,54 @@ const resolveFoliageContact = (
   return 0.5 * (interiorAo + other.ao);
 };
 
+const emitFoliageFace = (
+  ctx: FoliageEmitCtx,
+  dir: (typeof DIRS6)[number],
+  desc: BlockDescriptor,
+  sx: number,
+  sy: number,
+  sz: number,
+  interiorAo: number,
+): void => {
+  const tileId = dir === 'up' ? desc.top : dir === 'down' ? desc.bottom : desc.side;
+  const shade = computeFaceShade(
+    ctx.grid,
+    ctx.descriptors,
+    ctx.lighting,
+    sx,
+    sy,
+    sz,
+    dir,
+    false,
+    ctx.maxY,
+    true,
+    ctx.colors,
+    ctx.shadeScratch,
+  );
+  for (let i = 0; i < 12; i += 1) ctx.colors[i] = ctx.colors[i]! * interiorAo;
+  const draft = ctx.store.get('cutout', tileId);
+  if (!ctx.seenTiles.has(tileId)) {
+    ctx.seenTiles.add(tileId);
+    ctx.requests.push({ layer: 'cutout', tileId });
+  }
+  pushQuad(
+    draft,
+    dir,
+    ctx.from,
+    ctx.to,
+    leafUvs(ctx.grid.seed, sx, sy, sz, dir),
+    ctx.colors,
+    shade.flip,
+  );
+  const key = tileLayerKey('cutout', tileId);
+  let uv1 = ctx.uv1ByKey.get(key);
+  if (!uv1) {
+    uv1 = [];
+    ctx.uv1ByKey.set(key, uv1);
+  }
+  writeLeafSwayUv1(uv1, ctx.from[1] + ctx.originY, ctx.to[1] + ctx.originY, dir, 0, ctx.grid.seed);
+};
+
 const emitFoliageCellFaces = (
   ctx: FoliageEmitCtx,
   x: number,
@@ -201,43 +303,7 @@ const emitFoliageCellFaces = (
     const faceInteriorAo =
       kind === 'leaf' ? resolveFoliageContact(ctx, cIdx, nx, ny, nz, n, interiorAo) : interiorAo;
     if (faceInteriorAo === null) continue;
-    const tileId = dir === 'up' ? desc.top : dir === 'down' ? desc.bottom : desc.side;
-    const shade = computeFaceShade(
-      ctx.grid,
-      ctx.descriptors,
-      ctx.lighting,
-      x,
-      y,
-      z,
-      dir,
-      false,
-      ctx.maxY,
-      true,
-      ctx.colors,
-      ctx.shadeScratch,
-    );
-    for (let i = 0; i < 12; i += 1) ctx.colors[i] = ctx.colors[i]! * faceInteriorAo;
-    const draft = ctx.store.get('cutout', tileId);
-    if (!ctx.seenTiles.has(tileId)) {
-      ctx.seenTiles.add(tileId);
-      ctx.requests.push({ layer: 'cutout', tileId });
-    }
-    pushQuad(
-      draft,
-      dir,
-      ctx.from,
-      ctx.to,
-      leafUvs(ctx.grid.seed, x, y, z, dir),
-      ctx.colors,
-      shade.flip,
-    );
-    const key = tileLayerKey('cutout', tileId);
-    let uv1 = ctx.uv1ByKey.get(key);
-    if (!uv1) {
-      uv1 = [];
-      ctx.uv1ByKey.set(key, uv1);
-    }
-    writeLeafSwayUv1(uv1, y + ctx.originY, y + 1 + ctx.originY, dir, 0, ctx.grid.seed);
+    emitFoliageFace(ctx, dir, desc, x, y, z, faceInteriorAo);
     emitted += 1;
   }
   return emitted;
@@ -301,89 +367,6 @@ const packFoliageDrafts = (
   };
 };
 
-const emitCoarseFoliageCellFaces = (
-  ctx: FoliageEmitCtx,
-  coarse: CoarseLeafCells,
-  cx: number,
-  cy: number,
-  cz: number,
-  repIdx: number,
-): number => {
-  const [w, , d] = ctx.grid.size;
-  const f = coarse.factor;
-  const y0 = cy * f;
-  const y1 = Math.min(ctx.maxY, y0 + f);
-  ctx.from[0] = cx * f - ctx.hw;
-  ctx.from[1] = y0;
-  ctx.from[2] = cz * f - ctx.hd;
-  ctx.to[0] = Math.min(w, (cx + 1) * f) - ctx.hw;
-  ctx.to[1] = y1;
-  ctx.to[2] = Math.min(d, (cz + 1) * f) - ctx.hd;
-  const ry = Math.floor(repIdx / (w * d));
-  const rem = repIdx - ry * w * d;
-  const rz = Math.floor(rem / w);
-  const rx = rem - rz * w;
-  const desc = ctx.descriptors[readCell(ctx.grid.voxels, repIdx)]!;
-  const { ao: interiorAo } = ctx.canopy(cx, cy, cz);
-  let emitted = 0;
-  for (const dir of DIRS6) {
-    const n = FACE_BASIS[dir].normal;
-    const ncx = cx + n[0];
-    const ncy = cy + n[1];
-    const ncz = cz + n[2];
-    if (
-      ncx >= 0 &&
-      ncx < coarse.cw &&
-      ncy >= 0 &&
-      ncy < coarse.ch &&
-      ncz >= 0 &&
-      ncz < coarse.cd &&
-      coarse.repIdx.has((ncy * coarse.cd + ncz) * coarse.cw + ncx)
-    ) {
-      continue;
-    }
-    const tileId = dir === 'up' ? desc.top : dir === 'down' ? desc.bottom : desc.side;
-    const shade = computeFaceShade(
-      ctx.grid,
-      ctx.descriptors,
-      ctx.lighting,
-      rx,
-      ry,
-      rz,
-      dir,
-      false,
-      ctx.maxY,
-      true,
-      ctx.colors,
-      ctx.shadeScratch,
-    );
-    for (let i = 0; i < 12; i += 1) ctx.colors[i] = ctx.colors[i]! * interiorAo;
-    const draft = ctx.store.get('cutout', tileId);
-    if (!ctx.seenTiles.has(tileId)) {
-      ctx.seenTiles.add(tileId);
-      ctx.requests.push({ layer: 'cutout', tileId });
-    }
-    pushQuad(
-      draft,
-      dir,
-      ctx.from,
-      ctx.to,
-      leafUvs(ctx.grid.seed, rx, ry, rz, dir),
-      ctx.colors,
-      shade.flip,
-    );
-    const key = tileLayerKey('cutout', tileId);
-    let uv1 = ctx.uv1ByKey.get(key);
-    if (!uv1) {
-      uv1 = [];
-      ctx.uv1ByKey.set(key, uv1);
-    }
-    writeLeafSwayUv1(uv1, y0 + ctx.originY, y1 + ctx.originY, dir, 0, ctx.grid.seed);
-    emitted += 1;
-  }
-  return emitted;
-};
-
 const buildFoliageCanopy = (
   grid: StructureGrid,
   descriptors: readonly BlockDescriptor[],
@@ -434,15 +417,23 @@ const buildFoliageCanopy = (
 
 const emitAllCoarseFoliageFaces = (ctx: FoliageEmitCtx, coarse: CoarseLeafCells) => {
   let count = 0;
-  for (const [i, rep] of coarse.repIdx)
-    count += emitCoarseFoliageCellFaces(
-      ctx,
-      coarse,
-      i % coarse.cw,
-      Math.floor(i / (coarse.cw * coarse.cd)),
-      Math.floor(i / coarse.cw) % coarse.cd,
-      rep,
-    );
+  forEachCoarseLeafCell(
+    ctx.grid,
+    coarse,
+    ctx.maxY,
+    ctx.from,
+    ctx.to,
+    (cx, cy, cz, rx, ry, rz, repIdx) => {
+      const desc = ctx.descriptors[readCell(ctx.grid.voxels, repIdx)]!;
+      const { ao: interiorAo } = ctx.canopy(cx, cy, cz);
+      for (const dir of DIRS6) {
+        const n = FACE_BASIS[dir].normal;
+        if (isCoarseLeafOccupied(coarse, cx + n[0], cy + n[1], cz + n[2])) continue;
+        emitFoliageFace(ctx, dir, desc, rx, ry, rz, interiorAo);
+        count += 1;
+      }
+    },
+  );
   return count;
 };
 const emitAllFineFoliageFaces = (ctx: FoliageEmitCtx) => {
