@@ -1,3 +1,4 @@
+import { worldContent } from '../../../../packages/library/sdk/content/worldLife';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
@@ -206,7 +207,7 @@ const prepareWorld = async (
   const source = regionalSourceOf(snapshot, entry.path, settings);
   const request = options?.previewViews !== undefined ? options : { previewViews: [] };
   const { declarations, selections, usesChrome } = resolveViews(source, request);
-  const world = openRegionalWorld(source);
+  const world = openRegionalWorld(source, worldContent());
   if (options?.previewViews !== undefined && options.warmupChannel && usesChrome)
     notifyRendererWarmup(options.warmupChannel);
   const { files: artifacts, warnings } = await worldGenerationFiles(world, { signal });

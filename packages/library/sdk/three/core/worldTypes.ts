@@ -1,6 +1,7 @@
 import type { WorldWeatherEffect } from '../../spec/ambient';
 import type { RegionalScene } from '../../spec/regionalIndex';
-import type { WorldLightFixture, WorldLightEnclosure } from '../../spec/lightFixtures';
+import type { WorldLightFixture } from '../../content/lightRegistry';
+import type { WorldLightEnclosure } from '../../spec/lightFixtures';
 import type { WorldStagePolicy } from '../../spec/timeStages';
 import type * as THREE from 'three';
 import type { AshfoxWaterElevationGrid } from './worldWaterMath';

@@ -7,6 +7,7 @@ import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import { WetnessController } from '../../../../packages/library/sdk/spec/wetness';
 import { createWorldWeatherController } from '../../../../packages/library/sdk/three/adapters/v185';
 import { projectSdkEnvironment } from '../../src/compiler/world/ambientDesign';
+import { worldContent } from '../../../library/sdk/content/worldLife';
 import { openRegionalWorld } from '../../src/export/targets/gltf/world/regional/open';
 import type { AshfoxWorldStateMeta } from '../../../../packages/library/sdk/three/core/worldTypes';
 import { WorldInputError } from '../../src/project/world/failure';
@@ -310,6 +311,7 @@ const runAudioChecks = async (): Promise<void> => {
         },
         new Map([[ambientSpec, ruled(`effect = ${effect};`)]]),
       ),
+      worldContent(),
     ).layOut().scene;
     const state: AshfoxWorldStateMeta = JSON.parse(JSON.stringify(scene.worldState));
     assert.equal(state.weatherPresets.find((w) => w.preset === 'rain')?.precipPreset, effect);

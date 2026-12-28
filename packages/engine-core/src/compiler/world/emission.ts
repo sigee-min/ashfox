@@ -3,7 +3,6 @@ import { hexToLinearRgb, linearRgbToHex } from '../../project/program/syntax/emi
 import {
   WORLD_POINT_LIGHT,
   type WorldLightEnclosure,
-  type WorldLightFixture,
 } from '../../../../library/sdk/spec/lightFixtures';
 import { HEARTH_LIGHT_KIND } from '../structure/mesh/lighting';
 
@@ -11,7 +10,7 @@ interface WorldNightLight {
   readonly room?: string;
   readonly id: string;
   readonly sourceKind: 'building' | 'poi' | 'landmark' | 'cave';
-  readonly fixture: WorldLightFixture;
+  readonly fixture: string;
   readonly position: readonly [number, number, number];
   readonly color: string;
   readonly radius: number;

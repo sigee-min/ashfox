@@ -4,7 +4,6 @@
  * moves them to the pivot of the archetype.
  */
 import { spatialGrid } from '../../../../../compiler/structure/meta/spatial';
-import { worldLightFixtures } from '../../../../../../../library/sdk/spec/lightFixtures';
 import type {
   RegionalDesign,
   RegionalEmitter,
@@ -47,7 +46,7 @@ const gridLights = (grid: StructureGrid, found: readonly PlayableLight[]): Regio
     const box = enclosure(position);
     const effects = buildingLightEffects(kind, undefined);
     const room = box?.room ? { min: box.from, max: box.to } : undefined;
-    const fixture = worldLightFixtures.require(room ? 'interior' : 'accent').id;
+    const fixture = room ? 'interior' : 'accent';
     const shared = { id, sourceKind: 'building' as const, fixture, position, color };
     return {
       ...shared,
@@ -103,8 +102,7 @@ const modelLamps = (
   const spec = Object.hasOwn(fixtures, asset) ? fixtures[asset] : undefined;
   const declared = spec && resolveFixtureLight(spec, asset, heads);
   if (!declared) {
-    const fixture = worldLightFixtures.require('accent').id;
-    const faint = { fixture, color: LAMP_COLOUR, radius: 10, intensity: 1.1 };
+    const faint = { fixture: 'accent', color: LAMP_COLOUR, radius: 10, intensity: 1.1 };
     return heads.map((position) => ({ position, ...faint }));
   }
   const { offsets, fixture, color, radius, intensity, shadow } = declared;
