@@ -2,7 +2,7 @@
  * A run is half open. No row or iterator represents a gap between runs. */
 import { blockSalt, worldBlockHash } from '../../../math/blockHash';
 import type { WorldBlockIntent } from '../../../project/world/intent';
-import { blendHeight, contributors, fieldHeight } from '../regions/fields';
+import { blendHeight, contributors, presetTicks } from '../regions/fields';
 import {
   floorDiv,
   normalizeTerrain,
@@ -250,7 +250,7 @@ function layersOf(
   const bands = sources.filter((s) => s.weight && (s.altitude || s.depth));
   if (!bands.length) return;
   addBandTiles(bands, bins, side);
-  const domain = normalizeTerrain({ ...spec, sources: undefined });
+  const domain = normalizeTerrain(spec);
   return (x: number, z: number, top: number) => {
     const samples = contributors(sources, x, z, seed);
     const cuts = new Set([floor, 32767]);
@@ -259,7 +259,7 @@ function layersOf(
     }
     if (cuts.size === 2 && !samples.some((s) => s.source.altitude || s.source.depth)) return [];
     const sorted = [...cuts].sort((a, b) => a - b);
-    const base = fieldHeight(x, z, seed, domain, 1);
+    const base = presetTicks(x, z, seed, domain, 1);
     const shift = top - Math.round(blendHeight(base, samples));
     const layers: Operand[] = [];
     for (let i = 1; i < sorted.length; i++) {
@@ -304,11 +304,7 @@ export function terrainField(
       if (!runs) continue;
       rows.set(i, runs);
       const base = runs[0];
-      if (base?.low === floor && base.high < tile.heights[i]!)
-        cuts.push({
-          x: tile.minX + (i % side),
-          z: tile.minZ + Math.floor(i / side),
-        });
+      if (base?.low === floor && base.high < tile.heights[i]!) cuts.push({ x, z });
       top = Math.max(top, runs.at(-1)?.high ?? -Infinity);
     }
     tiles.set(key, rows);

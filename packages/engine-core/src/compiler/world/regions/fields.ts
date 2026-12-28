@@ -7,7 +7,7 @@ const NOISE_SCALE = 1 / 128;
  * Pure point-evaluated base ground elevation in integer half-block ticks. Where the columns drawn
  * stand `step` blocks apart, noise with a lattice finer than two steps is left out.
  */
-const presetTicks = (
+export const presetTicks = (
   x: number,
   z: number,
   seed: number,
@@ -22,7 +22,10 @@ const presetTicks = (
     h += Math.round(relief * terrain.reliefTicks);
   }
   for (const lf of terrain.landforms) {
-    const dist = Math.hypot(x - lf.x, z - lf.z);
+    const dx = x - lf.x,
+      dz = z - lf.z;
+    if (Math.abs(dx) >= lf.radiusBlocks || Math.abs(dz) >= lf.radiusBlocks) continue;
+    const dist = Math.hypot(dx, dz);
     if (dist >= lf.radiusBlocks) continue;
     const t = 1 - dist / lf.radiusBlocks;
     const mag = Math.round(lf.deltaTicks * t * t * (3 - 2 * t));
@@ -150,16 +153,4 @@ export function weightsAt(samples: readonly Sample[], y?: number) {
 export function blendHeight(base: number, samples: readonly Sample[], y?: number) {
   const { active } = weightsAt(samples, y);
   return active.reduce((h, s) => h + (s.height - base) * s.weight, base);
-}
-
-export function fieldHeight(
-  x: number,
-  z: number,
-  seed: number,
-  terrain: NormalizedTerrain,
-  step: number,
-) {
-  const base = presetTicks(x, z, seed, terrain, step);
-  if (!terrain.sources?.length) return base;
-  return blendHeight(base, contributors(terrain.sources, x, z, seed));
 }

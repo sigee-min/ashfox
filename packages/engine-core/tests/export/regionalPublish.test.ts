@@ -29,7 +29,11 @@ const CASES: readonly (readonly [string, RegExp, Fault])[] = [
 
 registerTest(
   withDelivery(async (root) => {
-    const { world } = deliveryWorld(NEAR);
+    const source = `terrain alpine { preset = k.coast; size = (16m, 16m);
+      at = (0m, 24m, 0m); frame = world; priority = 0; weight = 3; transition = 6b;
+      altitude = (20b, 32b); depth = (0b, 12b); climate = (0, 100); }`;
+    const edge = source.replace('(0m, 24m, 0m)', '(72m, 24m, 72m)');
+    const { world } = deliveryWorld(NEAR.replace('terrain ground', edge + ' terrain ground'));
     // A fault of the bytes is put into those of this publication: the writer does not run again.
     const written: spec.RegionalOutput[] = [];
     async function* kept() {
@@ -66,7 +70,8 @@ registerTest(
     const text = delivery.writeRegional({ ...world, archetypeOf: async () => ({ files }) });
     await assert.rejects(publishRegional(root, text), /"kit\.hall" has no exterior\.glb model/);
     const counted = (given: delivery.RegionalContext) => poolOf(Infinity)(given);
-    const fourWorkers = delivery.writeRegional({ ...world, poolOf: counted });
+    const reordered = deliveryWorld(NEAR.replace('zone core', edge + ' zone core'));
+    const fourWorkers = delivery.writeRegional({ ...reordered.world, poolOf: counted });
     const again = await publishRegional(root, fourWorkers);
     assert.equal(again.generation, first.generation, 'four workers wrote other bytes');
     assert.equal(again.written, 0, 'an unchanged file was written again');
@@ -105,9 +110,6 @@ registerTest(
     );
     assert.equal(actual.generation, control.generation);
     const flat = KIT.replace('relief = 10m', 'relief = 0m').replace(/landform bay [^}]+}/, '');
-    const source = `terrain alpine { preset = k.coast; size = (16m, 16m);
-      at = (0m, 24m, 0m); frame = world; priority = 0; weight = 3; transition = 6b;
-      altitude = (20b, 32b); depth = (0b, 12b); climate = (0, 100); }`;
     const plain = NEAR.replace(/zone core[^]*?preview/, 'preview');
     const before = deliveryWorld(plain.replace('terrain ground', source + ' terrain ground'), flat);
     const after = deliveryWorld(plain.replace('preview', source + ' preview'), flat);
@@ -123,11 +125,5 @@ registerTest(
       assert.deepEqual(a.columns, b.columns);
       assert.deepEqual(a.decorations, b.decorations);
     }
-    const serial = await publishRegional(root, delivery.writeRegional(before.world));
-    const parallel = await publishRegional(
-      root,
-      delivery.writeRegional({ ...after.world, poolOf: counted }),
-    );
-    assert.equal(serial.generation, parallel.generation);
   }),
 );

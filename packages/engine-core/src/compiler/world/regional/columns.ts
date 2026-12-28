@@ -129,7 +129,6 @@ function familyAt(
   samples: ReturnType<typeof contributors>,
 ) {
   const { domain, families } = plan.ground;
-  if (!samples.length) return domain;
   const mix = weightsAt(samples, y);
   const weights = new Map([[domain, mix.domain]]);
   for (const { source, weight } of mix.active) {
@@ -187,11 +186,15 @@ function choose(
   low: number,
   samples: ReturnType<typeof contributors>,
 ): GroundChoice {
-  const family = familyAt(plan, x, z, high - 0.5, samples);
+  let family = plan.ground.domain;
+  let { soil: soilId, rock: rockId } = family.surfaceOf;
+  if (samples.length) {
+    family = familyAt(plan, x, z, high - 0.5, samples);
+    // Sample the first half-cell of each underlying band below the one-block skin.
+    soilId = familyAt(plan, x, z, high - 2.5, samples).surfaceOf.soil;
+    rockId = familyAt(plan, x, z, high - 2.5 - family.soilDepthTicks, samples).surfaceOf.rock;
+  }
   const { surfaceOf, shoreBlocks, rockSlope, soilDepthTicks: soilDepth } = family;
-  // Sample the first half-cell of each underlying band below the one-block skin.
-  const soilId = familyAt(plan, x, z, high - 2.5, samples).surfaceOf.soil;
-  const rockId = familyAt(plan, x, z, high - 2.5 - soilDepth, samples).surfaceOf.rock;
   const pick = (surface: number) => {
     const mix = plan.surfaces[surface]!;
     return mix.layers.length > 1 ? mixLayer(plan.seed, mix, x, z, 0) : 0;
@@ -203,7 +206,9 @@ function choose(
   if (base && terrain.waterKind[at]) role = 'bed';
   const rock = pick(rockId);
   return {
-    beds: rockBeds(plan, samples, x, z, high - 2 - soilDepth, low, rockId, rock),
+    beds: samples.length
+      ? rockBeds(plan, samples, x, z, high - 2 - soilDepth, low, rockId, rock)
+      : undefined,
     soilId,
     rockId,
     soilDepth,
@@ -221,7 +226,8 @@ export const tileColumns = (
   content: TileContent | undefined,
 ): TileColumns => {
   const { minX, minZ, tileBlocks, stride = 1 } = terrain;
-  const sources = plan.terrain.sources ?? [];
+  const sources = plan.terrain.sources;
+  const empty: ReturnType<typeof contributors> = [];
   const rows = plan.field.tiles.get(`${terrain.tile.tx},${terrain.tile.tz}`);
   const strata = new Map<number, Map<number, GroundChoice>>();
   const size = tileBlocks * tileBlocks;
@@ -239,7 +245,7 @@ export const tileColumns = (
   for (let at = 0; at < size; at += 1) {
     const x = minX + (at % tileBlocks) * stride;
     const z = minZ + Math.floor(at / tileBlocks) * stride;
-    const samples = contributors(sources, x, z, plan.seed);
+    const samples = sources?.length ? contributors(sources, x, z, plan.seed) : empty;
     const top = terrain.heights[at]!;
     const choice = choose(plan, terrain, at, x, z, top, top - terrain.slope[at]!, samples);
     if (choice.beds) strata.set(at, new Map([[top, choice]]));

@@ -6,7 +6,7 @@
  * basin without water retention holds water only below sea level, on the same drainage tree.
  */
 
-import { fieldHeight } from './fields';
+import { blendHeight, contributors, presetTicks } from './fields';
 import { formatId, tileOfBlock } from './coords';
 import {
   MAX_NODE_DIM,
@@ -289,7 +289,9 @@ export function sampleBaseTicks(
   edits: readonly RegionEdit[],
   step = 1,
 ) {
-  let h = Math.round(fieldHeight(x, z, seed, terrain, step));
+  let h = presetTicks(x, z, seed, terrain, step);
+  if (terrain.sources?.length)
+    h = Math.round(blendHeight(h, contributors(terrain.sources, x, z, seed)));
   for (const e of edits) {
     if (e.deltaTicks === 0) continue;
     const dist = Math.max(Math.abs(x - e.x), Math.abs(z - e.z));
