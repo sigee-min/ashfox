@@ -113,9 +113,35 @@ export const regionalModel = async (
 
 type Product = Extract<CompiledObject, { kind: 'model' }>['product'];
 
-export type RegionalBlockSource = { product: Product; bytes: Uint8Array };
-export async function regionalBlocks(
-  world: RegionalWorld,
+export function regionalBlockModels(
+  world: Pick<RegionalWorld, 'name' | 'cue'>,
+  modelAt: (file: string) => CompiledObject,
+  load: (
+    file: string,
+    object: CompiledObject,
+    models: Map<string, Promise<RegionalModel>>,
+  ) => Promise<RegionalModel>,
+) {
+  const blocks = new Map<string, RegionalBlockSource>();
+  return {
+    propOf: async (file: string, models = new Map<string, Promise<RegionalModel>>()) => {
+      const object = modelAt(file);
+      const model = await load(file, object, models);
+      if (object.kind !== 'model' || !('files' in model)) throw new Error('Expected model ' + file);
+      const product = object.product;
+      const id = product.entry.entryName;
+      if (blocks.has(id) && blocks.get(id)!.product !== product)
+        throw new Error('Ambiguous block ' + id);
+      blocks.set(id, { product, bytes: model.files.find((f) => f.role === 'exterior.glb')!.bytes });
+      return { ...model, block: { id, state: product.model.states?.initial ?? 0 } };
+    },
+    blockFiles: () => regionalBlocks(world, blocks),
+  };
+}
+
+type RegionalBlockSource = { product: Product; bytes: Uint8Array };
+async function regionalBlocks(
+  world: Pick<RegionalWorld, 'name' | 'cue'>,
   blocks: ReadonlyMap<string, RegionalBlockSource>,
 ) {
   if (!blocks.size) return [];

@@ -2,6 +2,14 @@
  * The one small world of the delivery, publication and gate suites of the regional writer: a
  * hall with a cellar, a lamp post and a coast, with stand-ins for its textures and props.
  */
+import {
+  regionalBlockModels,
+  regionalModel,
+} from '../../../asset-build/src/node/regionalArchetype';
+import { regionalCache } from '../../../asset-build/src/node/regionalCache';
+import { createDiskCache } from '../../../asset-build/src/node/diskCache';
+import { readRegionalWorld } from '../../src/compiler/directory/regionalWorld';
+import { regionalSource, STREETS } from './regionalworld';
 import { loadVoxelModule } from '../../../asset-build/src/bundle/sdk';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
@@ -33,7 +41,13 @@ const files = new Map<string, { path: string; source: string }>();
 const put = (path: string, source: string) => files.set(path, { path, source });
 for (const [name, source] of loadStdLibsCached()) put(virtualLibraryLogicalPath(name), source);
 const hearth = virtualLibraryLogicalPath('std/asset/furniture/fireplace');
-put(hearth, files.get(hearth)!.source.replace('default_on = true', 'default_on = false'));
+put(
+  hearth,
+  files
+    .get(hearth)!
+    .source.replace('default_on = true', 'default_on = false')
+    .replace('initial = on', 'initial = off'),
+);
 const kiln = require.resolve('../../../../docs/showcase/assets/structures/kiln_hall.ashfox');
 const cellar = `carve { from = (0b,-3b,0b); to = (0b,-1b,0b); } floor vault { at = -3b; height = 3b;
   room pit { from = (2b, 2b); size = (13b, 9b); kind = storage; } } floor ground {`;
@@ -63,13 +77,6 @@ put(
   box { from = (0b, 0b, 0b); to = (0b, 17b, 0b); block = post; }
   ${MAST_LAMPS.map((y) => `set { at = (0b, ${y}b, 0b); block = lamp; }`).join(' ')} }`,
 );
-/** What a gravel kit states for the density of its zones, its streets and its squares. */
-export const STREETS = `
-  export curve inner { distance = [0b]; cover = [0.6]; between = step; }
-  export street lane { width = 3b; bend = 5b; grade = 0.5; headroom = 3b; setback = (0b, 2b);
-    shore_limit = 1b; shore_wish = 4b; turn_cost = 4b; span = 24b; shoulder { width = 1b; surface = gravel; } junction = gravel; crossing = gravel; stair = gravel;
-    steps { flight = 8b; landing = (3b, 7b); bank = gravel; } end { square = yard; size = (7b, 7b); } }
-  export square yard { field = gravel; }`;
 export const KIT = `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
   export terrain coast { base = 7m; relief = 10m; sea = 4m; top = ground.GrassTopSurface;
     landform bay { kind = basin; at = (90m, 0m); radius = 100m; delta = 16m; } }
@@ -140,12 +147,9 @@ export const cube = (side: number) => {
   const targets = ['glow', 'light_0_1_0'].map((key) => ({ ...target, key }));
   return { targets, files: [{ role: 'exterior.glb', bytes }] };
 };
-/** The hearth of a hall is one model and the rest of its furniture another. */
-const propOf = async (file: string) => cube(file.includes('fireplace') ? 2 : 1);
 const beacon = structureOf('a/beacon.ashfox');
 const kinds = {
   encode,
-  propOf,
   archetypeOf: async (id: string) => ({ structure: id.startsWith('kit.post') ? beacon : built }),
 };
 /** Four workers whose results arrive out of order; they die after `jobs`. */
@@ -399,6 +403,24 @@ export const deliveryWorld = (
   assert.ok(planned.ok, planned.ok ? '' : planned.error.message);
   const { plan } = planned;
   const scene = delivery.resolveRegionalScene(input, plan, { scope, read: access.read, gridOf });
+  const sourceWorld = readRegionalWorld(
+    regionalSource(
+      {
+        'a/w.ashfox': WORLD,
+        'a/kit.ashfox': KIT,
+        'a/kiln.ashfox': hall.replace('./quay/', './'),
+        'a/quay.ashfox': files.get('a/quay/quay.ashfox')!.source,
+        'a/post.ashfox': files.get('a/post.ashfox')!.source,
+      },
+      new Map([['std/asset/furniture/fireplace', files.get(hearth)!.source]]),
+    ),
+  );
+  const cache = regionalCache(createDiskCache('.', 'memory', { noCache: true }));
+  const blocks = regionalBlockModels(
+    { name: sourceWorld.intent.name, cue: sourceWorld.cue },
+    sourceWorld.compile,
+    (_, object) => regionalModel(cache, object, false),
+  );
   const world = {
     input,
     plan,
@@ -407,6 +429,7 @@ export const deliveryWorld = (
     revision: 'test',
     voxelModule: loadVoxelModule(),
     ...kinds,
+    ...blocks,
   };
   return { pack, input, plan, scene, world };
 };

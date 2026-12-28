@@ -450,7 +450,7 @@ const run = async (): Promise<void> => {
       gltf.nodes[0].name = 'é'.repeat((size - encodeGlbContainer(gltf, binary).length) / 2);
       model.files[0]!.bytes = encodeGlbContainer(gltf, binary);
       assert.equal(model.files[0]!.bytes.length, size);
-      return model;
+      return { ...model, block: (await world.propOf(file)).block };
     };
     const published = delivery.writeRegional({ ...world, propOf, poolOf: counted });
     const first = await publishRegional(root, published);

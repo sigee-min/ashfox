@@ -57,7 +57,7 @@ import {
 } from './diskCache';
 import { cachedTiles, regionalCache, regionalCounters } from './regionalCache';
 import { contained } from './paths';
-import { regionalModel, regionalBlocks, type RegionalBlockSource } from './regionalArchetype';
+import { regionalModel, regionalBlockModels } from './regionalArchetype';
 import { createRegionalEncoder } from './regionalTextures';
 import {
   runRegionalTileTask,
@@ -197,7 +197,6 @@ const prepareWorld = async (
     if (!model) built.set(key, (model = regionalModel(work, object, delivered.has(file), actions)));
     return model;
   };
-  const blocks = new Map<string, RegionalBlockSource>();
   const write: RegionalWrite = {
     voxelModule: loadVoxelModule(),
     input,
@@ -209,19 +208,8 @@ const prepareWorld = async (
       const { file, object, actions } = objectOf(id);
       return modelOf(models, file, object, actions);
     },
-    propOf: async (file, models) => {
-      const object = modelAt(file);
-      const model = await modelOf(models, file, object);
-      if (object.kind !== 'model' || !('files' in model)) throw new Error('Expected model ' + file);
-      const product = object.product;
-      const id = product.entry.entryName;
-      if (blocks.has(id) && blocks.get(id)!.product !== product)
-        throw new Error('Ambiguous block ' + id);
-      blocks.set(id, { product, bytes: model.files.find((f) => f.role === 'exterior.glb')!.bytes });
-      return { ...model, block: { id, state: product.model.states?.initial ?? 0 } };
-    },
+    ...regionalBlockModels(world, modelAt, (file, object, models) => modelOf(models, file, object)),
     placeable: world.placeable(),
-    blockFiles: () => regionalBlocks(world, blocks),
     encode: encoder.encode,
     poolOf: (context, inline) =>
       cachedTiles(work, context, jobs.size > 1 ? tilePool(jobs)(context) : inline),

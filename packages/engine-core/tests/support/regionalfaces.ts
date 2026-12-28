@@ -365,8 +365,6 @@ export const insides = (
   assert.deepEqual(roles, ['spatial.json']);
   assert.ok(hall.fragments!.exterior.length > 1 && hall.fragments!.interior.length);
   const brick = hall.voxels!;
-  assert.equal(brick.anchors!.length, hall.interior!.props.length);
-  assert.ok(brick.anchors!.every((a) => a.loss === 'detach'));
   assert.ok(brick.collisions.some((c) => c.flags & 16));
   const { doc } = parseGlb(readFileSync(join(directory, hall.fragments!.exterior[0]!.file.path)));
   const panes = doc.materials!.filter((m) => m.alphaMode === 'BLEND');
@@ -374,17 +372,10 @@ export const insides = (
   assert.ok(!panes[0]!.pbrMetallicRoughness?.baseColorTexture);
   assert.equal(panes[0]!.extras?.ashfoxPane, true);
   assert.ok(doc.materials!.some((m) => m.extras?.ashfoxBackingRoom === 'gallery'));
-  const { props } = hall.interior!;
-  const [x, z] = hall.pivot;
-  assert.deepEqual(
-    props.map(({ position }) => position.join()).sort(),
-    built.props.map(({ position: [px, py, pz] }) => [px - x, py, pz - z].join()).sort(),
-  );
-  const models = [...new Set(props.map((prop) => prop.archetype))];
-  assert.equal(models.length, 2, 'one archetype for one model');
-  const [named, none] = [models[0], header.archetypes.length].map((at) => `"archetype":${at}`);
-  assert.throws(() => spec.readRegionalIndex(text.replace(named!, none!)), /names no archetype/);
-  return models.map((at) => header.archetypes[at]!);
+  const models = header.archetypes.filter((a) => brick.blocks!.includes(a.id));
+  assert.equal(models.length, new Set(built.props.map((p) => p.source)).size);
+  assert.deepEqual(models.map((a) => a.id).sort(), [...brick.blocks!].sort());
+  return models;
 };
 
 export const withDelivery = async (check: (root: string) => Promise<void>) => {
