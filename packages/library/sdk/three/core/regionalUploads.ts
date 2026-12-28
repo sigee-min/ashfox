@@ -80,8 +80,14 @@ export class RegionalUploads {
   }
 
   resume() {
+    if (this.disposed) return;
     this.paused = false;
-    if (this.pending.size) this.frame ??= requestAnimationFrame(this.advance);
+    this.schedule();
+  }
+
+  private schedule() {
+    if (!this.paused && (this.pending.size || this.spent))
+      this.frame ??= requestAnimationFrame(this.advance);
   }
 
   get available() {
@@ -112,7 +118,6 @@ export class RegionalUploads {
 
   measure<T>(run: () => T): T {
     if (this.paused || typeof requestAnimationFrame === 'undefined') return run();
-    this.frame ??= requestAnimationFrame(this.advance);
     const start = performance.now();
     try {
       return run();
@@ -121,6 +126,7 @@ export class RegionalUploads {
       this.spent += performance.now() - start;
       this.largest = Math.max(this.largest, this.spent);
       if (before <= 4 && this.spent > 4) this.overruns++;
+      this.schedule();
     }
   }
 
@@ -140,6 +146,7 @@ export class RegionalUploads {
       };
       if (this.available || signal.aborted || this.disposed) return resume();
       this.pending.add(resume);
+      this.schedule();
       signal.addEventListener('abort', resume, { once: true });
     });
   }
