@@ -5,7 +5,10 @@ use crate::{AshfoxOriginConfig, AshfoxSet, OriginAnchor};
 use bevy::prelude::{
     App, Commands, First, IntoScheduleConfigs, Plugin, Res, ResMut, Resource, Update,
 };
-use std::sync::Arc;
+use std::{
+    borrow::Cow,
+    sync::{Arc, LazyLock},
+};
 
 type SharedHit = Hit<Arc<str>, Arc<Surface>>;
 
@@ -22,7 +25,8 @@ pub struct SpatialAnswer<'a> {
 }
 
 /// Charge one unit per call, layer, cell, BVH node and candidate.
-/// Aligned contacts cost four units. Hulls reserve their expanded vertices,
+/// Aligned contacts cost four units. Box casts reserve a support scan, six
+/// planes, edge traversal and witness clipping. Other hulls reserve expanded vertices,
 /// pairs for supporting planes and, for rounded probes, edge and vertex tests.
 #[derive(Clone, Copy)]
 pub struct SpatialBudget {
@@ -43,10 +47,195 @@ impl Default for SpatialBudget {
     }
 }
 
+// A directed edge and the opposite vertex on each incident triangle.
+// Grow the local hull once at insertion. Visible faces cancel their shared
+// edges, leaving only the horizon to join to the new point.
+type Edge = [usize; 4];
+fn topology(points: &[V]) -> Vec<Edge> {
+    let a = points[0];
+    let farthest = |score: &dyn Fn(V) -> f64| {
+        (1..points.len())
+            .max_by(|&i, &j| score(points[i] - a).total_cmp(&score(points[j] - a)))
+            .unwrap()
+    };
+    let b = farthest(&V::length_squared);
+    let ab = points[b] - a;
+    let c = farthest(&|p| ab.cross(p).length_squared());
+    let Some(normal) = ab.cross(points[c] - a).try_normalize() else {
+        let end = (0..points.len())
+            .min_by(|&i, &j| ab.dot(points[i]).total_cmp(&ab.dot(points[j])))
+            .unwrap();
+        return vec![[end, b, end, b]];
+    };
+    // Seed a volume before processing coplanar vertices. For a flat input,
+    // discard the temporary apex and keep both sides of the base.
+    let d = farthest(&|p| normal.dot(p).abs());
+    let flat = normal.dot(points[d] - a).abs() <= EPS;
+    let first = if flat { points.len() } else { d };
+    let vertex = |i: usize| {
+        if i == points.len() {
+            a + normal
+        } else {
+            points[i]
+        }
+    };
+    let mut faces = vec![[0, b, c], [0, c, b]];
+    let mut edges = BTreeMap::new();
+    let sides = |[i, j, k]: [usize; 3]| [(i, j, k), (j, k, i), (k, i, j)];
+    for index in std::iter::once(first).chain(0..points.len()) {
+        let p = vertex(index);
+        faces.retain(|&face| {
+            let [u, v, w] = face.map(vertex);
+            let n = (v - u).cross(w - u);
+            if n.dot(p - u) <= EPS * n.length() {
+                return true;
+            }
+            for (i, j, _) in sides(face) {
+                if edges.remove(&(j, i)).is_none() {
+                    edges.insert((i, j), index);
+                }
+            }
+            false
+        });
+        faces.extend(edges.keys().map(|&(i, j)| [i, j, index]));
+        edges.clear();
+    }
+    if flat {
+        faces.retain(|f| !f.contains(&first));
+        for i in 0..faces.len() {
+            let [a, b, c] = faces[i];
+            faces.push([a, c, b]);
+        }
+    }
+    let mut hull = Vec::with_capacity(faces.len() * 3 / 2);
+    for (i, j, k) in faces.into_iter().flat_map(sides) {
+        if let Some(l) = edges.remove(&(j, i)) {
+            hull.push([i, j, k, l]);
+        } else {
+            edges.insert((i, j), k);
+        }
+    }
+    hull
+}
+
+// Clip the centre line against the faces of the Minkowski sum. Besides
+// the two sets of face normals, only silhouette edges can supply a plane
+// when the solid is extruded along a box axis.
+fn convex_box(points: &[V], edges: &[Edge], frame: Frame, cast: &Cast) -> Option<Contact> {
+    let half = cast.offsets[0].abs();
+    let point = |i: usize| frame.point(points[i]);
+    let mut near = f64::NEG_INFINITY;
+    let mut far = cast.travel;
+    let mut inner = None;
+    let mut normal = V::ZERO;
+    let mut plane = |n: V, p: V| {
+        let depth = n.dot(p) + n.abs().dot(half);
+        let speed = n.dot(cast.direction);
+        if depth >= 0. {
+            better(
+                &mut inner,
+                Contact {
+                    distance: 0.,
+                    normal: n,
+                    point: V::ZERO,
+                    depth,
+                },
+            );
+        } else if speed >= 0. {
+            return None;
+        }
+        if speed < 0. {
+            let t = depth / speed;
+            if t > near || t == near && n.to_array() < normal.to_array() {
+                near = t;
+                normal = n;
+            }
+        } else if speed > 0. {
+            far = far.min(depth / speed);
+        }
+        (near <= far).then_some(())
+    };
+    let (mut lo, mut hi) = (V::INFINITY, V::NEG_INFINITY);
+    for &p in points {
+        let p = frame.point(p);
+        lo = lo.min(p);
+        hi = hi.max(p);
+    }
+    for axis in V::AXES {
+        plane(-axis, lo)?;
+        plane(axis, hi)?;
+    }
+    let winding = DMat3::from_cols_array_2d(&frame.basis)
+        .determinant()
+        .signum();
+    for &[i, j, k, l] in edges {
+        let a = point(i);
+        let edge = point(j) - a;
+        let left = edge.cross(point(k) - a);
+        let right = (point(l) - a).cross(edge);
+        // Visit each outward triangle once, at its least index.
+        if i < j
+            && i < k
+            && let Some(n) = left.try_normalize()
+        {
+            plane(n * winding, a)?;
+        }
+        if j < i
+            && j < l
+            && let Some(n) = right.try_normalize()
+        {
+            plane(n * winding, a)?;
+        }
+        for axis in V::AXES {
+            let side = left.dot(axis);
+            if side * right.dot(axis) < 0. {
+                plane(edge.cross(axis).normalize() * side.signum(), a)?;
+            } else if k == i
+                && l == j
+                && let Some(n) = edge.cross(axis).try_normalize()
+            {
+                plane(n, a)?;
+                plane(-n, a)?;
+            }
+        }
+    }
+    let mut hit = if near > 0. {
+        Contact {
+            distance: near,
+            normal,
+            point: V::ZERO,
+            depth: 0.,
+        }
+    } else {
+        inner?
+    };
+    let center = cast.direction * hit.distance + hit.normal * hit.depth;
+    // At contact either a solid edge intersects the box or the supporting
+    // box feature lies entirely in a solid face. Recover a solid witness.
+    hit.point = center
+        - V::select(
+            hit.normal.cmpeq(V::ZERO),
+            V::ZERO,
+            hit.normal.signum() * half,
+        );
+    for &[i, j, _, _] in edges {
+        let a = point(i);
+        let delta = point(j) - a;
+        let gap = center - a;
+        if let Some((start, end, _)) = slab(gap - half, gap + half, delta, 1., EPS) {
+            hit.point = a + delta * ((start + end) * 0.5);
+            break;
+        }
+    }
+    Some(hit)
+}
+
 struct Feature<P = Vec<V>> {
     min: V,
     max: V,
     points: P,
+    edges: Cow<'static, [Edge]>,
+    canonical: bool,
     aligned: bool,
     frame: Frame,
     hit: SharedHit,
@@ -62,9 +251,7 @@ impl Feature {
             .basis
             .map(|axis| V::from(axis).cmpne(V::ZERO).bitmask());
         axes.sort_unstable();
-        self.aligned = axes == [1, 2, 4]
-            && self.points.len() == 8
-            && self.points == corners(self.points[0], self.points[7]);
+        self.aligned = axes == [1, 2, 4] && self.canonical;
         self.min = V::INFINITY;
         self.max = V::NEG_INFINITY;
         for &p in &self.points {
@@ -149,9 +336,18 @@ impl Tree {
                 start_overlap: false,
                 velocity,
             };
+            static BOX_EDGES: LazyLock<Vec<Edge>> =
+                LazyLock::new(|| topology(&corners(V::ZERO, V::ONE)));
+            let canonical = points.len() == 8 && points == corners(points[0], points[7]);
             let mut feature = Feature {
                 min: V::ZERO,
                 max: V::ZERO,
+                canonical,
+                edges: if canonical {
+                    Cow::Borrowed(&BOX_EDGES)
+                } else {
+                    Cow::Owned(topology(&points))
+                },
                 points,
                 aligned: false,
                 frame,
@@ -199,20 +395,25 @@ fn box_contact(min: V, max: V, cast: &Cast) -> Option<Contact> {
     } else if cast.radius > 0. {
         rounded_box(lo, hi, cast)?
     } else {
-        slab(lo, hi, cast)?
+        let (distance, _, normal) = slab(lo, hi, cast.direction, cast.travel, 0.)?;
+        Contact {
+            distance,
+            normal,
+            point: cast.direction * distance,
+            depth: 0.,
+        }
     };
     hit.point = hit.point.clamp(min, max);
     Some(hit)
 }
 
-fn slab(lo: V, hi: V, cast: &Cast) -> Option<Contact> {
+fn slab(lo: V, hi: V, direction: V, mut far: f64, tolerance: f64) -> Option<(f64, f64, V)> {
     let mut distance = f64::NEG_INFINITY;
-    let mut far = cast.travel;
     let mut normal = V::ZERO;
     for i in 0..3 {
-        let v = cast.direction[i];
+        let v = direction[i];
         if v == 0. {
-            if lo[i] > 0. || hi[i] < 0. {
+            if lo[i] > tolerance || hi[i] < -tolerance {
                 return None;
             }
             continue;
@@ -226,12 +427,8 @@ fn slab(lo: V, hi: V, cast: &Cast) -> Option<Contact> {
             normal = n;
         }
     }
-    (0. ..=far).contains(&distance).then_some(Contact {
-        distance,
-        normal,
-        point: cast.direction * distance,
-        depth: 0.,
-    })
+    let start = distance.max(0.);
+    (start <= far + tolerance).then_some((start, far, normal))
 }
 
 // Between slab crossings the clamped axes are constant, so squared
@@ -422,6 +619,13 @@ impl SpatialScratch {
             let a = frame.point(points[0]);
             let b = frame.point(points[7]);
             box_contact(a.min(b), a.max(b), &relative)
+        } else if matches!(q.probe, Probe::Box { .. }) {
+            let edges = &f.edges;
+            // Six axial planes and a transformed bounds scan. Per edge:
+            // four transforms, two incident faces, three silhouette tests,
+            // then two transforms and three slabs for the witness.
+            self.charge(6 + points.len() + 14 * edges.len())?;
+            convex_box(points, edges, frame, &relative)
         } else {
             let n = points.len().checked_mul(cast.count)?;
             let cost = n.checked_mul(n.checked_add(1)?)?;
@@ -987,6 +1191,8 @@ impl SpatialWorld {
                             min: b.min,
                             max: b.max,
                             points: corners(b.min, b.max),
+                            canonical: true,
+                            edges: Cow::Borrowed(&[]),
                             aligned: true,
                             frame: Frame::IDENTITY,
                             hit,

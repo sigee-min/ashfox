@@ -329,10 +329,7 @@ fn regional_vectors_select_and_walk_alike() {
     let e = [Instance::new("e".into(), &body, Frame::IDENTITY)];
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, SpatialPlugin));
-    let budget = spatial::SpatialBudget {
-        call: 16384,
-        ..Default::default()
-    };
+    let budget = spatial::SpatialBudget::default();
     let (mut world, mut credit) = SpatialWorld::new(revision.clone(), 1., 64, budget).unwrap();
     let mut scratch = world.scratch();
     let mut readers = [world.scratch(), world.scratch()];
