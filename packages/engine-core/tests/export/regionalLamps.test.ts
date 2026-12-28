@@ -140,8 +140,23 @@ const run = async (): Promise<void> => {
         interior:{origin:[0,1,0],rooms:[{id:'r',clear:[0,16,0,64,80,64],
           openings:[{kind:'window',transmits:true,beyond:'exterior',clearArea:256,outward:[0,0,1]}],
           emitters:[{id,at:[24,40,24],defaultOn:false}]}]}}]};
-      const models = createRegionalModels({residency:new RegionalResidency(bytes.byteLength),index:{header},file:()=>new Uint8Array(bytes)},
+      const residency = new RegionalResidency(2 * bytes.byteLength);
+      let fail = true;
+      const file = () => { if (fail) throw Error('lost'); return new Uint8Array(bytes); };
+      const models = createRegionalModels({residency,index:{header},file},
         {release:noop,layers:noop},(_,err)=>{throw err},new AbortController().signal,noop,noop);
+      const owner = new AbortController();
+      for (const role of ['exterior','interior']) {
+        const part = {id:role+'/0/0/0',layers:[],file:{bytes:bytes.byteLength}};
+        const load = () => models.fragment(0,part,owner.signal);
+        fail = true;
+        await load().then(()=>{throw Error('missing failure')},e=>{if(e.message!=='lost')throw e});
+        fail = false;
+        await load();
+      }
+      if (residency.bytes!==2*bytes.byteLength) throw Error('fragment charge');
+      owner.abort();
+      if (residency.bytes!==0) throw Error('fragment release');
       await models.load(0);
       const root = new T.Scene(), renderer = new T.WebGLRenderer();
       const draw = createRegionalDraw({root,atmosphere:noop,bindFlora:noop,

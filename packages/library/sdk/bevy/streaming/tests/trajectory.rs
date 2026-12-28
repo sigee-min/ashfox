@@ -700,8 +700,7 @@ fn harbor_cover() {
                     bevy::tasks::futures_lite::future::yield_now().await;
                 }
             }
-            if p.ends_with("archetypes/28_interior/0/0/0.glb") {
-                SHELL.fetch_add(1, Relaxed);
+            if p.ends_with("archetypes/28_interior/0/0/0.glb") && SHELL.fetch_add(1, Relaxed) != 1 {
                 return Err(Error::NotFound(p.into()));
             }
             self.0.read(p.strip_prefix("next").unwrap_or(p)).await
@@ -781,9 +780,23 @@ fn harbor_cover() {
         move_to(&mut a, at, Vec3::NEG_X);
         tick(&mut a, 2);
         until(&mut a, &|a| state(a).stats().unwrap().settled);
-        assert_eq!(state(&a).stats().unwrap().failed > 0, at == near);
+        assert_eq!(
+            state(&a).stats().unwrap().failed > 0,
+            at == near && reads == 1
+        );
         assert_eq!(SHELL.load(Relaxed), reads);
     }
+    let index = state(&a).index().unwrap();
+    let parts = index.header.archetypes[28].fragments.as_ref().unwrap();
+    let outside = parts.exterior[0].file.bytes;
+    let inside = parts.interior[0].file.bytes;
+    assert!(state(&a).stats().unwrap().resident_bytes >= outside + inside);
+    let mut bank = RegionalStream::new(index.clone(), budget);
+    assert!(bank.hold(outside) && bank.hold(inside));
+    assert_eq!(bank.stats().resident_bytes, outside + inside);
+    bank.free(outside);
+    bank.free(inside);
+    assert_eq!(bank.stats().resident_bytes, 0);
     let base = state(&a).revision().unwrap().clone();
     a.world_mut().resource_mut::<AshfoxRegionalWorld>().current = "next/current.json".into();
     until(&mut a, &|a| {
