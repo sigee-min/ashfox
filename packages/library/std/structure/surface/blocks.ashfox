@@ -61,31 +61,31 @@ module blocks {
     roughness = { base = 0.91; from_height = -0.04; };
   }
   export design block_light_gray_concrete : surface_texture {
-    seed = 324;
+    seed = 324; relief = 0.02;
     ramp = [#acaeae, #bebfc0, #d0d0d2];
     layers = [{ kernel = tiles; scale = 2; width = 7px; amount = 0.6; }];
     roughness = { base = 0.87; from_height = -0.04; };
   }
   export design block_gray_concrete : surface_texture {
-    seed = 325;
+    seed = 325; relief = 0.02;
     ramp = [#9197a1, #a0a6b0, #afb5bf];
     layers = [{ kernel = tiles; scale = 2; width = 7px; amount = 0.6; }];
     roughness = { base = 0.87; from_height = -0.04; };
   }
   export design block_black_concrete : surface_texture {
-    seed = 326;
+    seed = 326; relief = 0.02;
     ramp = [#9297a3, #a0a6b4, #adb5c4];
     layers = [{ kernel = tiles; scale = 2; width = 7px; amount = 0.6; }];
     roughness = { base = 0.87; from_height = -0.04; };
   }
   export design block_white_concrete : surface_texture {
-    seed = 327;
+    seed = 327; relief = 0.02;
     ramp = [#b1b2b1, #c5c3c5, #d4d4d4];
     layers = [{ kernel = tiles; scale = 2; width = 7px; amount = 0.6; }];
     roughness = { base = 0.89; from_height = -0.04; };
   }
   export design block_cyan_concrete : surface_texture {
-    seed = 328;
+    seed = 328; relief = 0.02;
     ramp = [#70a6b2, #7cb6c3, #86c7d4];
     layers = [{ kernel = tiles; scale = 2; width = 7px; amount = 0.6; }];
     roughness = { base = 0.87; from_height = -0.04; };

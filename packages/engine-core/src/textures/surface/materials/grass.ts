@@ -67,7 +67,7 @@ const buildBladePass = (
 };
 
 export const buildGrass = (scale: number, phase: number, width: number, ctx: MaterialContext) => {
-  const { seed, size, noiseScale } = ctx;
+  const { seed, size } = ctx;
   const baseCells = Math.max(1, Math.round(scale * 0.8));
   const thatchFreq = nyquistFreq(baseCells * 2, size, 0.34);
   const gritF1 = nyquistFreq(baseCells * 3, size, 0.36);
@@ -85,10 +85,8 @@ export const buildGrass = (scale: number, phase: number, width: number, ctx: Mat
     const n1 = tileNoiseInt(fu, fv, gritF1, gritF1, seed + 257);
     const grit =
       gritF2 > gritF1
-        ? (n1 * 0.62 + tileNoiseInt(fu, fv, gritF2, gritF2, seed + 330) * 0.38 - 0.5) *
-          2 *
-          noiseScale
-        : (n1 - 0.5) * 2 * noiseScale;
+        ? (n1 * 0.62 + tileNoiseInt(fu, fv, gritF2, gritF2, seed + 330) * 0.38 - 0.5) * 2
+        : (n1 - 0.5) * 2;
     const baseH = 0.22 + thatch * 0.08 - 0.23 * (1 - smoothstep(0.05, 0.25, thatch)) + grit * 0.018;
 
     const acc: BladeAccum = { cov: 0, height: 0, tint: 0, tip: 0, dry: 0 };

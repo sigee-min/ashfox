@@ -52,7 +52,6 @@ export interface MaterialContext {
   readonly seed: number;
   readonly size: number;
   readonly quantizeSteps: number;
-  readonly noiseScale: number;
   readonly surfaceMaterial?: string;
   readonly masonryCap?: boolean;
   readonly reliefDepthM: number;
@@ -433,10 +432,7 @@ const evalMicroReliefGrid = (grid: MicroReliefGrid, u: number, v: number): numbe
 };
 
 /**
- * Samples the zero-mean unit-RMS periodic band-limited micro-relief signal scaled by
- * `noiseScale` without per-texel allocation using the precomputed discrete Laplacian lattice.
- * C4 symmetry when isotropic, and zero when `noiseScale === 0`
- * or `profile.policy === 'none'`.
+ * Samples a zero-mean unit-RMS periodic signal on the discrete Laplacian lattice.
  */
 export const sampleMicroRelief = (
   u: number,
@@ -445,10 +441,8 @@ export const sampleMicroRelief = (
   size: number,
   profile: BoundMaterialProfile,
   c4 = false,
-  noiseScale = 1,
   repeatExtentM = TILE_REPEAT_EXTENT_M,
 ): number => {
-  if (noiseScale === 0) return 0;
   const { relief } = profile;
   if (relief.policy === 'none' || relief.rmsHeightM <= 0) return 0;
   // Scale the pair together so a capped cross-grain axis still leaves
@@ -458,19 +452,18 @@ export const sampleMicroRelief = (
   const fx = physicalCyclesPerTile(relief.freqUCyclesPerM * multiplier, size, repeatExtentM);
   const fy = physicalCyclesPerTile(relief.freqVCyclesPerM * multiplier, size, repeatExtentM);
   if (fx <= 0 || fy <= 0) return 0;
-  const raw = evalMicroReliefGrid(
+  return evalMicroReliefGrid(
     getMicroReliefGrid(fx, fy, seed + MICRO_RELIEF_SEED_OFFSET, c4 && fx === fy),
     u,
     v,
   );
-  return noiseScale === 1 ? raw : raw * noiseScale;
 };
 
 /** Converts a scaled unit-RMS relief signal to normalized `[0, 1]` tile height units. */
 export const microSignalHeightDelta = (
   signal: number,
   profile: BoundMaterialProfile,
-  reliefDepthM = 0.02,
+  reliefDepthM: number,
 ): number => (reliefDepthM > 0 ? (signal * profile.relief.rmsHeightM) / reliefDepthM : 0);
 
 /**

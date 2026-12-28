@@ -118,29 +118,20 @@ const ovBright = {
   layers: [{ ...ovRepro.layers[0]!, under_ramp: ['#f0d0b0', '#f5dec0', '#faecc8'] }],
 };
 const defB = DEFAULT_ASHFOX_SETTINGS.blocks;
-const hiB = { ...defB, groundContrastMax: defB.groundContrastMax * 2, maxColors: 6 };
-const hiQ = { ...hiB, maxColors: 5 };
+const hiQ = { ...defB, maxColors: 5 };
 const neut = ['#d8d8d8', '#e8e8e8', '#f5f5f5'];
 const allNeut = { ...ovRepro, ramp: neut, layers: [{ ...ovRepro.layers[0]!, under_ramp: neut }] };
 const ovChecks = [
   [128, defB, [0, 30, 32], ovRepro, true],
   [512, defB, [0, 122, 128], ovRepro, true],
-  [128, hiB, [0, 30, 32], ovRepro, true],
-  [512, hiB, [0, 122, 128], ovRepro, true],
   [128, hiQ, [0, 30, 32], ovRepro, true],
   [512, hiQ, [0, 122, 128], ovRepro, true],
   [128, defB, [0, 30, 32], ovDark, true],
   [512, defB, [0, 122, 128], ovDark, true],
-  [128, hiB, [0, 30, 32], ovDark, true],
-  [512, hiB, [0, 122, 128], ovDark, true],
   [128, defB, [0, 30, 32], ovBright, true],
   [512, defB, [0, 122, 128], ovBright, true],
-  [128, hiB, [0, 30, 32], ovBright, true],
-  [512, hiB, [0, 122, 128], ovBright, true],
   [128, defB, [0, 30, 64], baseOv.value, true],
   [512, defB, [0, 122, 256], baseOv.value, true],
-  [128, hiB, [0, 30, 64], baseOv.value, true],
-  [512, hiB, [0, 122, 256], baseOv.value, true],
   [128, defB, [32], { ...ovRepro, metallic: 0.9 }, false],
   [128, defB, [0], { ...ovRepro, ramp: neut }, false],
   [128, defB, [0, 32], allNeut, false],

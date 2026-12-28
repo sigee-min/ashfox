@@ -5,9 +5,6 @@ export type TerrainTilePx = SurfaceTilePx;
 
 export interface AshfoxBlockSettings {
   readonly maxColors: number;
-  readonly noiseStrength: number;
-  readonly groundContrastMax: number;
-  readonly normalStrength: number;
 }
 
 export interface AshfoxWaterSettings {
@@ -77,9 +74,6 @@ export class SettingsInputError extends Error {
 export const DEFAULT_ASHFOX_SETTINGS: AshfoxSettings = deepFreeze({
   blocks: {
     maxColors: 6,
-    noiseStrength: 0.25,
-    groundContrastMax: 0.14,
-    normalStrength: 0.35,
   },
   water: {},
   audit: {

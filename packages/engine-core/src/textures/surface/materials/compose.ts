@@ -36,6 +36,7 @@ interface Response {
   readonly rise: number;
   readonly joint: number;
   readonly variation: number;
+  readonly flat?: boolean;
   readonly detailGain: number;
   readonly contrast?: number;
 }
@@ -68,7 +69,7 @@ export const compose = (
   response: Response,
   geometry: (u: number, v: number) => Geometry,
 ) => {
-  const { colors, quantizeSteps, seed, size, noiseScale } = ctx;
+  const { colors, quantizeSteps, seed, size } = ctx;
   const { profile } = ctx;
   // A smoother finish exposes less of the aggregate and deepens the face colour.
   const stone = bindMaterialProfile('wall_stone');
@@ -77,12 +78,12 @@ export const compose = (
     (1 -
       profile.relief.rmsHeightM / stone.relief.rmsHeightM +
       0.25 * (stone.roughness - profile.roughness));
-  const grainScale = noiseScale * (1 - polish * 0.38);
+  const grainScale = 1 - polish * 0.38;
 
   const joint = colors[0]!;
   return (u: number, v: number, delta = 0): MaterialSample => {
     const g = geometry(u, v);
-    const micro = sampleMicroRelief(u, v, seed, size, profile, c4, noiseScale);
+    const micro = response.flat ? 0 : sampleMicroRelief(u, v, seed, size, profile, c4);
     const relief = microSignalHeightDelta(micro, profile, ctx.reliefDepthM);
     const aggregate =
       response.aggregate &&

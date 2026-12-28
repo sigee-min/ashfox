@@ -19,9 +19,7 @@ import {
   getRampMeta,
   getVoronoiGrid,
   isDryNonmetal,
-  quantizeRgb,
   resolveCanonicalMaterialId,
-  sampleRamp,
   type MaterialContext,
   type Layer,
   type BoundMaterialProfile,
@@ -199,7 +197,6 @@ const wrapCoordinate = (value: number, span: number) => {
   return t < 0.5 ? eased : 1 - eased;
 };
 
-const NOISE_KERNELS: ReadonlySet<Layer['kernel']> = new Set(['fbm', 'speckle', 'blotch', 'fibers']);
 const isPeriodicLayer = (layer: Layer) =>
   Number.isInteger(layer.scale) &&
   (layer.kernel !== 'stripes' || (layer.pattern !== 'dashed' && layer.pattern !== 'rings'));
@@ -260,6 +257,7 @@ const SUBSTRATE_LAYER_BASE = {
   under_ramp: undefined,
   under_roughness: undefined,
   under_seed: undefined,
+  under_relief: undefined,
   under_contrast: 1.35,
   border: 0.14,
   recess: 0.42,
@@ -278,7 +276,6 @@ const weightedField = (
   indices: readonly number[],
   seed: number,
   size: number,
-  noiseScale: number,
   c4 = false,
 ): Field => {
   const entries = indices.map((idx) => {
@@ -294,14 +291,13 @@ const weightedField = (
     const field = build(layer, layerSeed, w, c4);
     return {
       weight: layer.amount,
-      isNoise: NOISE_KERNELS.has(layer.kernel),
       isExact: isPeriodicLayer(layer),
       field,
     };
   });
   const total = entries.reduce((sum, entry) => sum + entry.weight, 0);
   const needsWrap = entries.some((entry) => !entry.isExact);
-  if (entries.length === 1 && !needsWrap && noiseScale === 1) {
+  if (entries.length === 1 && !needsWrap) {
     const field = entries[0]!.field;
     return (u, v) => field(u - Math.floor(u), v - Math.floor(v));
   }
@@ -314,8 +310,7 @@ const weightedField = (
     let height = 0;
     for (const entry of entries) {
       const raw = entry.isExact ? entry.field(rx, ry) : entry.field(wx, wy);
-      const val = noiseScale !== 1 && entry.isNoise ? 0.5 + (raw - 0.5) * noiseScale : raw;
-      height += entry.weight * val;
+      height += entry.weight * raw;
     }
     return height / total;
   };
@@ -335,33 +330,13 @@ interface SurfaceControls {
   readonly contrast: number;
   readonly roughBase: number;
   readonly roughFromHeight: number;
-  readonly rgbMid: LinearTriple | undefined;
-  readonly contrastScale: number;
-  readonly quantizeSteps: number;
   readonly clampDryRoughness?: boolean;
   readonly clampDryRgb?: boolean;
 }
 
-const scaleRgbContrast = (
-  rgb: LinearTriple,
-  midRgb: LinearTriple,
-  contrastScale: number,
-  quantizeSteps: number,
-): LinearTriple =>
-  quantizeRgb(
-    [
-      clamp01(midRgb[0] + (rgb[0] - midRgb[0]) * contrastScale),
-      clamp01(midRgb[1] + (rgb[1] - midRgb[1]) * contrastScale),
-      clamp01(midRgb[2] + (rgb[2] - midRgb[2]) * contrastScale),
-    ],
-    quantizeSteps,
-  );
-
 const applySurfaceControls = (sample: MaterialSample, c: SurfaceControls): MaterialSample => {
   const height = applyHeightContrast(sample.height, c.contrast);
-  const rawRgb = c.rgbMid
-    ? scaleRgbContrast(sample.rgb, c.rgbMid, c.contrastScale, c.quantizeSteps)
-    : sample.rgb;
+  const rawRgb = sample.rgb;
   const rgb = c.clampDryRgb ? clampDryReflectance(rawRgb) : rawRgb;
   const ref = c.profile.roughness;
   const ratio = c.profile.relief.policy === 'none' || ref <= 0 ? 1 : sample.roughness / ref;
@@ -384,19 +359,13 @@ const compileWithControls = (
       layers.map((_, i) => i),
       ctx.seed,
       ctx.size,
-      ctx.noiseScale,
       c4,
     );
     const flat = layers.every((l) => l.kernel === 'stripes' && l.width === 0);
-    const sample = compose(
-      flat ? { ...ctx, noiseScale: 0 } : ctx,
-      c4,
-      { ...natural, detailGain: controls.contrast },
-      (u, v) => {
-        const elevation = field(u, v);
-        return { elevation, detail: elevation - 0.5 };
-      },
-    );
+    const sample = compose(ctx, c4, { ...natural, detailGain: controls.contrast, flat }, (u, v) => {
+      const elevation = field(u, v);
+      return { elevation, detail: elevation - 0.5 };
+    });
     return (u, v) => applySurfaceControls(sample(u, v), controls);
   }
   if (compiled.residualIndices.length === 0) {
@@ -405,52 +374,20 @@ const compileWithControls = (
   const residualWeight = compiled.residualIndices.reduce((sum, i) => sum + layers[i]!.amount, 0);
   const blend = residualWeight / totalWeight;
   const { c4 } = compiled;
-  const residualField = weightedField(
-    layers,
-    compiled.residualIndices,
-    ctx.seed,
-    ctx.size,
-    ctx.noiseScale,
-    c4,
-  );
+  const residualField = weightedField(layers, compiled.residualIndices, ctx.seed, ctx.size, c4);
   return (u, v) => {
     const delta = (residualField(u, v) - 0.5) * blend;
     return applySurfaceControls(compiled.sample(u, v, delta), controls);
   };
 };
 
-interface OverhangOutputPolicy {
-  readonly contrastScale: number;
-  readonly quantizeSteps: number;
-  readonly turfMidRgb: LinearTriple | undefined;
-  readonly underMidRgb: LinearTriple | undefined;
-  readonly turfDryRgb: boolean;
-  readonly soilDryRgb: boolean;
-}
-
-const resolveOverhangRgb = (
-  rgb: LinearTriple,
-  midRgb: LinearTriple | undefined,
-  clampDry: boolean,
-  policy: OverhangOutputPolicy,
-): LinearTriple => {
-  const out = midRgb
-    ? scaleRgbContrast(rgb, midRgb, policy.contrastScale, policy.quantizeSteps)
-    : rgb;
-  return clampDry ? clampDryReflectance(out) : out;
-};
-
-const resolveOverhangHeight = (height: number, contrastScale: number): number =>
-  contrastScale === 1 ? height : clamp01(0.5 + (height - 0.5) * contrastScale);
-
 const buildOverhangSampler = (
   layers: readonly Layer[],
   overhangIdx: number,
   recipe: RecipeInput,
   baseCtx: MaterialContext,
-  contrastScale: number,
 ) => {
-  const { colors, quantizeSteps } = baseCtx;
+  const { colors } = baseCtx;
   const overhangLayer = layers[overhangIdx]!;
   const overhangSeed = recipe.seed + overhangIdx * 103;
   const isNeutral = getRampMeta(colors).isNeutralMultiplier;
@@ -462,9 +399,6 @@ const buildOverhangSampler = (
     contrast: recipe.contrast,
     roughBase: recipe.roughness.base,
     roughFromHeight: recipe.roughness.from_height,
-    rgbMid: undefined,
-    contrastScale: 1,
-    quantizeSteps,
     clampDryRoughness: turfDryRough,
   };
   const top = layers.filter((_, i) => i !== overhangIdx);
@@ -481,19 +415,13 @@ const buildOverhangSampler = (
   const underNeutral = getRampMeta(underRamp).isNeutralMultiplier;
   const soilDryRough = isDryNonmetal(recipe.metallic, underRough.base);
   const soilProfile = bindMaterialProfile('terrain_soil');
-  const outPolicy: OverhangOutputPolicy = {
-    contrastScale,
-    quantizeSteps,
-    turfMidRgb: contrastScale !== 1 ? sampleRamp(colors, 0.5, quantizeSteps) : undefined,
-    underMidRgb: contrastScale !== 1 ? sampleRamp(underRamp, 0.5, quantizeSteps) : undefined,
-    turfDryRgb: turfDryRough && !isNeutral,
-    soilDryRgb: soilDryRough && !underNeutral,
-  };
+  const turfRgbOf = (rgb: LinearTriple) =>
+    turfDryRough && !isNeutral ? clampDryReflectance(rgb) : rgb;
   const underCtx: MaterialContext = {
     ...baseCtx,
     colors: underRamp,
+    reliefDepthM: overhangLayer.under_relief ?? baseCtx.reliefDepthM,
     seed: overhangLayer.under_seed ?? recipe.seed + 307,
-    reliefDepthM: 0.02,
     profile: soilProfile,
   };
   const soilSample = compileWithControls(SUBSTRATE_LAYERS, underCtx, 1, {
@@ -501,9 +429,6 @@ const buildOverhangSampler = (
     contrast: overhangLayer.under_contrast,
     roughBase: underRough.base,
     roughFromHeight: underRough.from_height,
-    rgbMid: undefined,
-    contrastScale: 1,
-    quantizeSteps,
     clampDryRoughness: soilDryRough,
   });
   const lipCache = new Map<number, number>();
@@ -521,8 +446,8 @@ const buildOverhangSampler = (
       const lipCurl = 0.08 * smoothstep(Math.max(0, lipY - 0.05), lipY, v);
       const turfOutH = Math.min(0.96, 0.44 + 0.48 * clamp01(turfPbr.height + lipCurl));
       return {
-        height: resolveOverhangHeight(turfOutH, contrastScale),
-        rgb: resolveOverhangRgb(turfPbr.rgb, outPolicy.turfMidRgb, outPolicy.turfDryRgb, outPolicy),
+        height: turfOutH,
+        rgb: turfRgbOf(turfPbr.rgb),
         roughness: turfPbr.roughness,
       };
     }
@@ -533,15 +458,10 @@ const buildOverhangSampler = (
     const shade = 1 - 0.08 * lipShadow;
     const dirtRgb: LinearTriple =
       shade === 1 ? soil.rgb : [soil.rgb[0] * shade, soil.rgb[1] * shade, soil.rgb[2] * shade];
-    const soilRgb = resolveOverhangRgb(
-      dirtRgb,
-      outPolicy.underMidRgb,
-      outPolicy.soilDryRgb,
-      outPolicy,
-    );
+    const soilRgb = soilDryRough && !underNeutral ? clampDryReflectance(dirtRgb) : dirtRgb;
     if (mask <= 0) {
       return {
-        height: resolveOverhangHeight(dirtOutH, contrastScale),
+        height: dirtOutH,
         rgb: soilRgb,
         roughness: soil.roughness,
       };
@@ -549,14 +469,9 @@ const buildOverhangSampler = (
     const turfPbr = sampleTurf(u, v);
     const lipCurl = 0.08 * smoothstep(Math.max(0, lipY - 0.05), lipY, v);
     const turfOutH = Math.min(0.96, 0.44 + 0.48 * clamp01(turfPbr.height + lipCurl));
-    const turfRgb = resolveOverhangRgb(
-      turfPbr.rgb,
-      outPolicy.turfMidRgb,
-      outPolicy.turfDryRgb,
-      outPolicy,
-    );
+    const turfRgb = turfRgbOf(turfPbr.rgb);
     return {
-      height: resolveOverhangHeight(clamp01(lerp(dirtOutH, turfOutH, mask)), contrastScale),
+      height: clamp01(lerp(dirtOutH, turfOutH, mask)),
       rgb: mixRgb(soilRgb, turfRgb, mask),
       roughness: clamp01(lerp(soil.roughness, turfPbr.roughness, mask)),
     };
@@ -583,14 +498,6 @@ export const surfaceSampler = (
   const { base, from_height } = recipe.roughness;
   const defaults = DEFAULT_ASHFOX_SETTINGS.blocks;
   const quantizeSteps = blocks.maxColors === defaults.maxColors ? 0 : blocks.maxColors - 1;
-  const noiseScale =
-    blocks.noiseStrength === defaults.noiseStrength
-      ? 1
-      : blocks.noiseStrength / defaults.noiseStrength;
-  const contrastScale =
-    blocks.groundContrastMax === defaults.groundContrastMax
-      ? 1
-      : blocks.groundContrastMax / defaults.groundContrastMax;
   const effectiveSize = targetSize ?? recipe.size;
   const overhangIdx = layers.findIndex((layer) => layer.kernel === 'overhang');
   const profile = bindMaterialProfile(
@@ -603,7 +510,6 @@ export const surfaceSampler = (
     seed: recipe.seed,
     size: effectiveSize,
     quantizeSteps,
-    noiseScale,
     surfaceMaterial,
     masonryCap,
     reliefDepthM: recipe.relief,
@@ -612,20 +518,16 @@ export const surfaceSampler = (
   };
 
   if (overhangIdx >= 0) {
-    return buildOverhangSampler(layers, overhangIdx, recipe, baseCtx, contrastScale);
+    return buildOverhangSampler(layers, overhangIdx, recipe, baseCtx);
   }
 
   const dryRough = isDryNonmetal(recipe.metallic, base);
   const dryRgb = dryRough && !getRampMeta(colors).isNeutralMultiplier;
-  const contrast = recipe.contrast * contrastScale;
   return compileWithControls(layers, baseCtx, totalWeight, {
     profile,
-    contrast,
+    contrast: recipe.contrast,
     roughBase: base,
     roughFromHeight: from_height,
-    rgbMid: contrastScale === 1 ? undefined : sampleRamp(colors, 0.5, quantizeSteps),
-    contrastScale,
-    quantizeSteps,
     clampDryRoughness: dryRough,
     clampDryRgb: dryRgb,
   });

@@ -65,6 +65,7 @@ for (const sym of [
     ramp: ['#000000', '#ffffff'],
     contrast: 1,
     relief: 0.02,
+    slope_strength: 1,
     metallic: 0,
     roughness: { base: 0.88, from_height: 0 },
     layers: [
@@ -84,6 +85,7 @@ for (const sym of [
         under_ramp: undefined,
         under_roughness: undefined,
         under_seed: undefined,
+        under_relief: undefined,
         under_contrast: 1.35,
         border: 0.14,
         recess: 0.42,

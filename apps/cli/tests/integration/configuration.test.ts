@@ -169,7 +169,7 @@ void (async () => {
       jsonWorkspace,
       JSON.stringify({
         ...baseJsonConfig,
-        settings: { blocks: { maxColors: 4, noiseStrength: 0 }, water: { flowSpeed: 0 } },
+        settings: { blocks: { maxColors: 4 }, water: { flowSpeed: 0 } },
       }),
     );
     assert.equal((await run('check', jsonWorkspace)).status, 0);

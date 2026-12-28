@@ -3,6 +3,7 @@ import {
   validPomDepth,
   type SurfaceTilePx,
 } from '../../../../library/sdk/spec/surface';
+import { tileSurfaceNormals } from '../../textures/surface/normals';
 import type { AshfoxBlockSettings } from '../../settings';
 import { bakePbrSurfaceTile, resolvePbrMapPack } from '../../textures/surface/pbrPack';
 import { classifyMaterialSymmetry } from '../../textures/surface/materials/shared';
@@ -31,11 +32,10 @@ export const resolveLayer = (indices: ReadonlyMap<string, number>, id: string) =
 };
 
 /** Validates and lowers one surface declaration into its typed physical descriptor. */
-export const resolveSurfaceDescriptor = (record: Surface) => {
+const lowerDescriptor = (record: Surface) => {
   const { value, recipe, id, file } = record;
   const { flags, material } = value;
   assertUnitField(file, id, 'porosity', value.porosity);
-  assertUnitField(file, id, 'height', value.height);
   const reliefDepthM = value.relief_depth ?? recipe.value.relief;
   if (!validPomDepth(reliefDepthM)) {
     throw new SourceFailureError([
@@ -46,8 +46,6 @@ export const resolveSurfaceDescriptor = (record: Surface) => {
       },
     ]);
   }
-  // Keep legacy dimensionless `height` strictly distinct from metric `relief_depth`.
-  const legacyHeightScale = value.relief_depth !== undefined ? 1 : (value.height ?? 1);
   const surfaceClass = flags.water
     ? 'glass'
     : flags.foliage
@@ -57,10 +55,22 @@ export const resolveSurfaceDescriptor = (record: Surface) => {
   return {
     surfaceClass,
     reliefDepthM,
-    legacyHeightScale,
+    slopeStrength: recipe.value.slope_strength,
+    roughness: value.roughness,
     porosity: value.porosity ?? spec.porosity,
     weatheringClass: spec.weatheringClass,
   };
+};
+
+// The same immutable binding supplies layer metadata, atlas identity and the bake.
+const descriptors = new WeakMap<Surface, ReturnType<typeof lowerDescriptor>>();
+export const resolveSurfaceDescriptor = (record: Surface) => {
+  let descriptor = descriptors.get(record);
+  if (!descriptor) {
+    descriptor = lowerDescriptor(record);
+    descriptors.set(record, descriptor);
+  }
+  return descriptor;
 };
 
 /** Resolves a surface record's PBR tile from validated map bytes or its procedural/leaf recipe. */
@@ -68,20 +78,21 @@ export const resolveSurfaceTile = (
   record: Surface,
   tilePx: SurfaceTilePx,
   blocks: AshfoxBlockSettings,
-  descriptor = resolveSurfaceDescriptor(record),
+  descriptor: ReturnType<typeof lowerDescriptor>,
   masonryCap = false,
 ) => {
   const { recipe, value, pbrMaps } = record;
-  if (pbrMaps) {
-    return resolvePbrMapPack(
-      pbrMaps.bytes,
-      tilePx,
-      descriptor.reliefDepthM,
-      descriptor.legacyHeightScale,
-    );
-  }
-  const bakeScale = (descriptor.reliefDepthM * descriptor.legacyHeightScale) / recipe.value.relief;
-  return bakePbrSurfaceTile(recipe.value, tilePx, blocks, bakeScale, value.material, masonryCap);
+  const tile = pbrMaps
+    ? resolvePbrMapPack(pbrMaps.bytes, tilePx, descriptor.reliefDepthM)
+    : bakePbrSurfaceTile(
+        { ...recipe.value, relief: descriptor.reliefDepthM },
+        tilePx,
+        blocks,
+        value.material,
+        masonryCap,
+      );
+  if (descriptor.roughness !== undefined) tile.roughness.fill(descriptor.roughness);
+  return { ...tile, normals: tileSurfaceNormals(tile, descriptor.slopeStrength) };
 };
 
 export const layerMetadata = (record: Surface, indices: ReadonlyMap<string, number>) => {
@@ -111,8 +122,6 @@ export const layerMetadata = (record: Surface, indices: ReadonlyMap<string, numb
     wetDarkening: record.value.wet_darkening,
     wetRoughnessFloor: record.value.wet_roughness_floor,
     wallCoating: record.value.wall_coating,
-
-    legacyHeightScale: descriptor.legacyHeightScale,
     porosity: descriptor.porosity,
   };
 };

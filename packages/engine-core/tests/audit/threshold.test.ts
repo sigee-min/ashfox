@@ -8,10 +8,8 @@ import {
   evaluateSpriteQuality,
   parseSpriteSource,
 } from '../../src';
-import { packSurfaceAtlas } from '../../src/export/targets/gltf/world/worldAtlasCustom';
 import { makeDirectoryConfig } from '../project/harness';
 import { loadStdLibsCached } from '../support/stdlibs';
-import { testSurfaceCatalog } from '../support/look';
 import { compileDirModel, minimalRootRig } from './harness';
 
 const compileModel = (y: number, waiver = '') => {
@@ -74,25 +72,17 @@ for (const size of [16, 24, 32, 48, 64]) {
   assert.deepEqual(sprite.frames[0]!.nineSlice, { left: 2, right: 2, top: 2, bottom: 2 });
   assert.equal(decodePngBytesRgba(sprite.png)!.rgba[3], 209);
   const audit = evaluateSpriteQuality(sprite);
+  assert.deepEqual(evaluateSpriteQuality(sprite, { settings: DEFAULT_ASHFOX_SETTINGS }), audit);
+  assert.equal(
+    evaluateSpriteQuality(sprite, { settings: { audit: { spriteColorLimit: 2 } } }).passed,
+    true,
+  );
   assert.deepEqual([audit.colors, audit.passed, audit.diagnostics.length], [2, true, 0]);
   assert.equal(
     evaluateSpriteQuality(sprite, { settings: { audit: { spriteColorLimit: 1 } } }).passed,
     false,
   );
 }
-// Terracotta uses only noise, so zero strength must produce a single colour.
-const tiles = [testSurfaceCatalog.surfaces.find((e) => e.value.tiles.includes('terracotta'))!];
-const defPng = packSurfaceAtlas(tiles).baseColorPng.bytes;
-assert.deepEqual(defPng, packSurfaceAtlas(tiles, DEFAULT_ASHFOX_SETTINGS).baseColorPng.bytes);
-const decoded = decodePngBytesRgba(
-  packSurfaceAtlas(tiles, { blocks: { noiseStrength: 0 } }).baseColorPng.bytes,
-)!;
-const colors = new Set<number>();
-for (let i = 0; i < decoded.rgba.length; i += 4) {
-  colors.add((decoded.rgba[i]! << 16) | (decoded.rgba[i + 1]! << 8) | decoded.rgba[i + 2]!);
-}
-assert.equal(colors.size, 1);
-
 // Two structures use the same local names. Editing one pack changes only its metal channel.
 const names = ['iron', 'pine'];
 const config = makeDirectoryConfig({
@@ -126,6 +116,7 @@ for (const metal of [1, 0.5]) {
     assert.ok(product.kind === 'structure');
     const texture = Object.values(product.structure.bakedMesh.textures)[0]!;
     const [, roughness, metallic] = texture.pbr!.metallicRoughness!.rgba;
+    assert.equal(texture.pbr!.pomDepthM, 0);
     const iron = product.entry.entryName === 'iron';
     assert.deepEqual([roughness, metallic], iron ? [204, Math.round(metal * 255)] : [51, 0]);
   }

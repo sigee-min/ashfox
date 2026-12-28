@@ -122,7 +122,7 @@ module textures {
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_iron_bars_texture : surface_texture {
-    seed = 75; metallic = 0.9;
+    seed = 75; relief = 0.02; metallic = 0.9;
     ramp = [#282e38, #474d57, #666c76];
     layers = [{ kernel = stripes; scale = 8; width = 8px; amount = 0.65; }];
     roughness = { base = 0.4; from_height = -0.12; };
@@ -200,7 +200,7 @@ module textures {
     roughness = { base = 0.88; from_height = -0.04; };
   }
   export design arch_iron_texture : surface_texture {
-    seed = 87; metallic = 0.9;
+    seed = 87; relief = 0.02; metallic = 0.9;
     ramp = [#838b94, #a2aab3, #c1c9d2];
     layers = [{ kernel = fbm; scale = 4; octaves = 2; amount = 0.6; }, { kernel = fbm; scale = 8; octaves = 2; amount = 0.4; }];
     roughness = { base = 0.4; from_height = -0.12; };
@@ -224,13 +224,13 @@ module textures {
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_concrete_raw_texture : surface_texture {
-    seed = 91;
+    seed = 91; relief = 0.02;
     ramp = [#9ca2ab, #a8aeb7, #b2b8c1];
     layers = [{ kernel = fbm; scale = 4; octaves = 2; amount = 0.6; }, { kernel = fbm; scale = 8; octaves = 2; amount = 0.4; }];
     roughness = { base = 0.88; from_height = -0.05; };
   }
   export design arch_concrete_panel_texture : surface_texture {
-    seed = 92;
+    seed = 92; relief = 0.02;
     ramp = [#aeaeb0, #c0bfc2, #ced0d0];
     layers = [{ kernel = tiles; scale = 3; width = 4px; amount = 0.65; }];
     roughness = { base = 0.88; from_height = -0.04; };

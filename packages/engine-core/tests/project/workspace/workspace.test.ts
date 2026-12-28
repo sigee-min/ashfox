@@ -458,15 +458,11 @@ const sel = (entryName = 'main', packageName = 'dragon') => ({ packageName, entr
   const sARepeat = compileStruct(undefined);
   const sDefault = compileStruct(undefined, { blocks: { maxColors: 6 } });
   const sFew = compileStruct(undefined, { blocks: { maxColors: 4 } });
-  const sFewEquiv = compileStruct(undefined, {
-    blocks: { maxColors: 4, noiseStrength: DEFAULT_ASHFOX_SETTINGS.blocks.noiseStrength },
-  });
   const sWater = compileStruct(undefined, { water: { flowSpeed: 2 } });
   const sWorld = compileStruct(undefined, { world: { floraDensity: 0.2 } });
   const sAudit = compileStruct(undefined, { audit: { spriteColorLimit: 4 } });
   assert.deepEqual(sARepeat, sA);
   assert.deepEqual(sDefault, sA);
-  assert.deepEqual(sFewEquiv, sFew);
   assert.deepEqual(sWater, sA);
   assert.deepEqual(sWorld, sA);
   assert.deepEqual(sAudit, sA);

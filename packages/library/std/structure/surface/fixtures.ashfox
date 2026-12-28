@@ -31,7 +31,7 @@ module fixtures {
     roughness = { base = 0.9; from_height = -0.1; };
   }
   export design block_flower_pot : surface_texture {
-    contrast = 1; seed = 364;
+    contrast = 1; seed = 364; relief = 0.02;
     ramp = [#281005, #3c2419, #50382d];
     layers = [{ kernel = fbm; scale = 4; octaves = 2; amount = 0.6; }, { kernel = fbm; scale = 8; octaves = 2; amount = 0.4; }];
     roughness = { base = 0.86; from_height = -0.1; };
@@ -61,7 +61,7 @@ module fixtures {
     roughness = { base = 0.86; from_height = -0.1; };
   }
   export design block_campfire : surface_texture {
-    contrast = 1; seed = 369;
+    contrast = 1; seed = 369; relief = 0.02;
     ramp = [#eb7a28, #f6912d, #ffbe59];
     layers = [{ kernel = fbm; scale = 4; octaves = 2; amount = 0.6; }, { kernel = fbm; scale = 8; octaves = 2; amount = 0.4; }];
     roughness = { base = 0.83; from_height = -0.1; };
@@ -73,7 +73,7 @@ module fixtures {
     roughness = { base = 0.83; from_height = -0.1; };
   }
   export design block_gold_block : surface_texture {
-    contrast = 1; seed = 377; metallic = 0.94;
+    contrast = 1; seed = 377; relief = 0.02; metallic = 0.94;
     ramp = [#a97812, #bd8c26, #d1a03a];
     layers = [{ kernel = fibers; scale = 2; amount = 0.78; }, { kernel = fbm; scale = 12; octaves = 3; amount = 0.22; }];
     roughness = { base = 0.177; from_height = -0.1; };
@@ -85,7 +85,7 @@ module fixtures {
     roughness = { base = 0.323; from_height = -0.1; };
   }
   export design block_scifi_rib : surface_texture {
-    contrast = 1; seed = 379; metallic = 0.92;
+    contrast = 1; seed = 379; relief = 0.02; metallic = 0.92;
     ramp = [#464f5c, #5a6370, #6e7784];
     layers = [{ kernel = fibers; scale = 2; amount = 0.78; }, { kernel = fbm; scale = 12; octaves = 3; amount = 0.22; }];
     roughness = { base = 0.279; from_height = -0.1; };
