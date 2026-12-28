@@ -526,6 +526,28 @@ const connectedGroups = (parts: Region[]) => {
   return groups;
 };
 
+// Spend contacts away from the feet first, then minimise the added silhouette.
+// Traversal follows the canonical scene order, including equal-cost ties.
+const mergeContact = (groups: Region[][]) => {
+  let best: { into: Region[]; index: number; cost: number; support: boolean } | undefined;
+  const bounds = groups.map(envelope);
+  for (const [i, into] of groups.entries()) {
+    for (let j = i + 1; j < groups.length; j++) {
+      const other = groups[j]!;
+      if (!into.some((p) => other.some((q) => touches(p, q)))) continue;
+      const a = bounds[i]!,
+        b = bounds[j]!;
+      const cost = area(envelope([a, b])) - area(a) - area(b);
+      const support = [...into, ...other].some((p) => p.joint.limb === 'leg');
+      if (!best || (best.support === support ? cost < best.cost : best.support))
+        best = { into, index: j, cost, support };
+    }
+  }
+  if (!best) return false;
+  best.into.push(...groups.splice(best.index, 1)[0]!);
+  return true;
+};
+
 const appendActor = (ctx: Lod2Ctx, parts: Region[], budget: number) => {
   const legs = new Map<string, Region[]>();
   const body: Region[] = [],
@@ -551,7 +573,7 @@ const appendActor = (ctx: Lod2Ctx, parts: Region[], budget: number) => {
     feet.every((group) => touches(envelope(group), envelope(body)))
   ) {
     appendQuadruped(ctx, feet, body, head);
-    return;
+    return true;
   }
   const groups = [...feet, [...body, ...arms], head].filter((g) => g.length);
   if (!groups.length) groups.push(parts);
@@ -561,9 +583,7 @@ const appendActor = (ctx: Lod2Ctx, parts: Region[], budget: number) => {
   // across a real contact when the relative budget demands it.
   const boxes = groups.flatMap(connectedGroups);
   while (boxes.length > capacity) {
-    const last = boxes.pop()!;
-    const neighbour = boxes.find((group) => last.some((p) => group.some((q) => touches(p, q))));
-    neighbour?.push(...last);
+    if (!mergeContact(boxes)) return false;
   }
   for (const group of boxes) {
     let box = envelope(group);
@@ -574,6 +594,7 @@ const appendActor = (ctx: Lod2Ctx, parts: Region[], budget: number) => {
     }
     boxFaces(ctx, box, regionColor(ctx, group));
   }
+  return true;
 };
 
 const retainedPartsDocument = (
@@ -587,7 +608,7 @@ const retainedPartsDocument = (
 };
 
 /** Builds a baked vertex-colored LOD2 silhouette mesh for a ProjectDocument. */
-export const buildModelLod2Mesh = (document: ProjectDocument): ModelLod2Mesh => {
+export const buildModelLod2Mesh = (document: ProjectDocument): ModelLod2Mesh | undefined => {
   const a = computeModelBoundsAndPartSizes(document);
   const regions = actorRegions(document, a);
   const budget = Math.min(a.lod0TriCount * LOD1_TRIS, LOD2_MAX_TRIS);
@@ -607,8 +628,9 @@ export const buildModelLod2Mesh = (document: ProjectDocument): ModelLod2Mesh => 
     colors: [],
     indices: [],
   };
-  if (regions) appendActor(ctx, regions, budget);
-  else
+  if (regions) {
+    if (!appendActor(ctx, regions, budget)) return;
+  } else
     for (const id of a.parts.keys()) {
       const node = document.scene.nodes[id]!;
       if (kept.has(id) && isLodPart(node)) appendLod2Prims(ctx, node, a.worlds.get(id)!);

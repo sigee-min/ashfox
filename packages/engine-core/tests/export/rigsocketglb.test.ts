@@ -608,6 +608,73 @@ model b {
     const shared = 'hitzone core { bone = root; shape = sphere; multiplier = 2; }';
     const rigZone = (text: string) => custom.replace('rig_contract {', 'rig_contract {' + text);
     const build = (b: string) => compileActors({ b })[0]!;
+    for (const gap of [2, 0, 4])
+      for (const reverse of [false, true]) {
+        const pieces = [
+          ['left_leg', -8, 0, 6, gap === 4 ? 10 : 12],
+          ['right_leg', 2, 0, 6, gap === 4 ? 10 : 12],
+          ['pelvis', -8, 12, 16, 12],
+          ['pelvis', -12, 13, 4, 10],
+          ['pelvis', 8, 13, 4, 10],
+          ['head', -5, 24 + gap, 10, 10],
+        ] as const;
+        const bones = ['left_leg', 'right_leg', 'pelvis', 'head'];
+        const geometry = bones.map(
+          (b) =>
+            `bone ${b} { ${pieces
+              .map(([joint, x, y, w, h], i) =>
+                joint === b
+                  ? `cube p${i} { at = (${x}u,${y}u,0); size = (${w}u,${h}u,16u); surface = sf.c${i}; }`
+                  : '',
+              )
+              .join(' ')} }`,
+        );
+        const actor = custom
+          .replace(/chart c {[^}]+}/g, (chart) =>
+            pieces.map((_, i) => chart.replace('chart c', 'chart c' + i)).join(' '),
+          )
+          .replace(
+            'ik_limb',
+            `joint right_leg { parent = pelvis; role = upper_limb; limb = leg; side = right; channels = rotation; }
+        joint head { parent = pelvis; role = head; channels = rotation; } ik_limb`,
+          )
+          .replace(
+            'bind left_leg',
+            'bind right_leg { parent_origin = (0,0,0); } bind head { parent_origin = (0,0,0); } bind left_leg',
+          )
+          .replace(
+            /bind bone root.*\n/,
+            bones.map((b) => `bind bone ${b} to sk.${b};`).join(' ') +
+              ` geometry { ${(reverse ? geometry.reverse() : geometry).join(' ')} } }\n`,
+          );
+        const { bytes } = await exportProductGlb(build(actor), {
+          exportOptions: { includeLods: true },
+        });
+        const { doc, bin } = parseGlb(bytes);
+        if (gap === 4) {
+          assert.ok(doc.nodes.every((n) => n.extras?.ashfoxTier === undefined));
+          continue;
+        }
+        const far = doc.nodes.find((n) => n.extras?.ashfoxTier === 2)!;
+        const { positions, indices } = decodePrimitive(doc, bin, far, 0);
+        assert.ok(indices.length / 3 <= Math.min(60, 72 * 0.55));
+        const ys = Array.from(indices, (i) => Math.round(positions[3 * i + 1]! * 16));
+        assert.equal(Math.max(...ys), 34 + gap);
+        assert.equal(Math.min(...ys), 0);
+        const supports = new Set<number>();
+        let crown = false;
+        for (let i = 0; i < ys.length; i += 3) {
+          const tri = ys.slice(i, i + 3);
+          const xs = Array.from(indices.slice(i, i + 3), (k) => Math.round(positions[3 * k]! * 16));
+          assert.ok(!gap || Math.max(...tri) <= 24 || Math.min(...tri) >= 24 + gap);
+          if (Math.max(...tri) === 0)
+            for (const x of [-5, 5])
+              if (Math.min(...xs) < x && Math.max(...xs) > x) supports.add(x);
+          if (Math.min(...tri) === 34 + gap && Math.min(...xs) < 0 && Math.max(...xs) > 0)
+            crown = true;
+        }
+        assert.ok(crown && supports.size === 2);
+      }
     const hip = 'hitzone hip { bone = pelvis; }';
     const modelZone = (text: string) => custom.replace('settings', text + 'settings');
     const inherited = build(rigZone(shared + hip));
