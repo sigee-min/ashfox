@@ -82,7 +82,15 @@ function encodeGrid(grid: Grid, fractions: number[], place: string) {
     throw new Error(
       `${place} brick ${grid.at} exceeds voxel capacity (${fractions.length} fractions, ${faces.rows.length} faces, ${Math.max(...states.rows.map((s) => s.boxes.length))} boxes per state)`,
     );
-  return { palette: encodePalette(fractions, faces, states.rows, count), bytes };
+  const solid =
+    bytes.subarray(0, 512).every((b) => b === 255) &&
+    states.rows.every(
+      ({ boxes }) =>
+        boxes.length === 1 &&
+        boxes[0]!.low.every((v) => v === 0) &&
+        boxes[0]!.high.every((v) => v === 1),
+    );
+  return { palette: encodePalette(fractions, faces, states.rows, count), bytes, solid };
 }
 
 function encodePalette(
@@ -160,39 +168,44 @@ export function voxelSection(place: string) {
   ) {
     // All ground leaves share the world tick lattice, even across unloaded borders.
     const fractions = metadata.placements ? [0.5] : fractionsOf(grids.values());
+    // Transforms and trim already occupy the prefix. Keep dictionaries next
+    // so a remote leaf needs only one contiguous palette read.
+    const shared = new Set(slices.keys());
     const bricks = Array.from(grids.values(), (grid) => {
-      const { palette, bytes } = encodeGrid(grid, fractions, place);
+      const { palette, bytes, solid } = encodeGrid(grid, fractions, place);
+      const id = slice(palette);
+      shared.add(id);
       return {
         at: grid.at,
-        palette: slice(palette),
+        solid,
+        palette: id,
         grid: slice(bytes),
         light: slice(lightPage(grid.at)),
       };
     });
-    const directory = new TextEncoder().encode(
-      JSON.stringify({
-        ...metadata,
-        materials: materials.rows,
-        uv: [
-          [1, 0, 0, 1, 0, 0],
-          [0, 1, -1, 0, 0, 0],
-        ],
-        collisions: collisions.rows,
-        transmissions: transmissions.rows,
-        bricks,
-        lengths: slices.map((s) => s.length),
-      } satisfies Directory),
-    );
-    const output = new Uint8Array(
-      4 + directory.length + slices.reduce((sum, s) => sum + s.length, 0),
-    );
-    new DataView(output.buffer).setUint32(0, directory.length, true);
-    let p = 4;
-    for (const s of [directory, ...slices]) {
-      output.set(s, p);
-      p += s.length;
+    const order = [...shared, ...Array.from(slices.keys()).filter((i) => !shared.has(i))];
+    const remap = new Uint32Array(order.length);
+    order.forEach((id, i) => {
+      remap[id] = i;
+    });
+    for (const row of bricks) {
+      row.palette = remap[row.palette]!;
+      row.grid = remap[row.grid]!;
+      row.light = remap[row.light]!;
     }
-    return output;
+    const directory: Directory = {
+      ...metadata,
+      materials: materials.rows,
+      uv: [
+        [1, 0, 0, 1, 0, 0],
+        [0, 1, -1, 0, 0, 0],
+      ],
+      collisions: collisions.rows,
+      transmissions: transmissions.rows,
+      bricks,
+      packs: [],
+    };
+    return { directory, slices: order.map((id) => slices[id]!) };
   }
   return {
     set,

@@ -1,7 +1,7 @@
 import { sha256Digest } from '../../../../../provenance/digest';
 import type { LocalVolume } from './volume';
 import { columnAt, groundBand, turned } from './columns';
-import type { Columns, LeafInput, Placement, RegionalContext, Sidecar } from './types';
+import type { Columns, LeafInput, Placement, RegionalContext } from './types';
 import { voxelSection, type CellState, type CellBox } from './voxelSection';
 
 function transform(p: Placement, originY: number) {
@@ -48,11 +48,7 @@ function terrainStates(section: ReturnType<typeof voxelSection>, context: Region
     };
     const boxes =
       bottom === upper ? [box(low, high, bottom)] : [box(0, 1, bottom), box(1, 2, upper)];
-    const collision = section.collision({
-      material: block,
-      flags: 1 | 2 | 16,
-      standable: true,
-    });
+    const collision = section.collision({ material: block, flags: 1 | 2 | 16, standable: true });
     const state = { collision, transmission, boxes };
     states.set(key, state);
     return state;
@@ -86,7 +82,7 @@ export function voxelTerrain(
   input: LeafInput,
   context: RegionalContext,
   volume: LocalVolume,
-): Sidecar {
+) {
   const { tx, tz } = input;
   const { side } = view;
   const { floorTick: floor, ground } = context;
@@ -117,11 +113,8 @@ export function voxelTerrain(
       id: p.id,
       transform: section.slice(transform(p, context.solids.get(p.packId)!.originY)),
     }));
-  return {
-    role: 'bricks',
-    bytes: section.finish(groundLight(volume, input), {
-      placements,
-      supportLoss: { prop: 'detach', actor: 'release' },
-    }),
-  };
+  return section.finish(groundLight(volume, input), {
+    placements,
+    supportLoss: { prop: 'detach', actor: 'release' },
+  });
 }

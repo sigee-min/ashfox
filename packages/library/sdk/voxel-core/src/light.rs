@@ -52,11 +52,14 @@ impl World<'_> {
     ) -> Result<(), Error> {
         self.queue.clear();
         if initial {
-            for i in 0..self.live.len() {
+            for i in 0..self.tiles.len() {
+                if self.tiles[i].base.is_none() {
+                    continue;
+                }
                 for j in 0..CELLS {
                     let level = self.optical(self.live[i].ids[j]).emission;
                     if level != 0 {
-                        self.live[i].light[j] = level;
+                        self.live[i].light.to_mut()[j] = level;
                         self.enqueue(position(self.tiles[i].index(), j), level.into())?;
                     }
                 }
@@ -89,7 +92,7 @@ impl World<'_> {
                         } else {
                             self.touch(t, false)?
                         };
-                        target.light[k] = value;
+                        target.light.to_mut()[k] = value;
                         self.enqueue(q, value.into())?;
                     }
                 }
@@ -102,7 +105,7 @@ impl World<'_> {
             let p = self.edits[n].cell;
             let (i, j) = self.locate(p, false)?.unwrap();
             let old = self.page(i).light[j];
-            self.touch(i, false)?.light[j] = 0;
+            self.touch(i, false)?.light.to_mut()[j] = 0;
             self.enqueue(p, old.into())?;
         }
         let mut head = 0;
@@ -121,7 +124,7 @@ impl World<'_> {
                     let (i, j) = self.locate(q, false)?.unwrap();
                     let level = self.page(i).light[j];
                     if level != 0 && u16::from(level) < old {
-                        self.touch(i, false)?.light[j] = 0;
+                        self.touch(i, false)?.light.to_mut()[j] = 0;
                         self.enqueue(q, level.into())?;
                     }
                 }
@@ -142,7 +145,7 @@ impl World<'_> {
                     }
                 }
             }
-            self.touch(i, false)?.light[j] = level;
+            self.touch(i, false)?.light.to_mut()[j] = level;
         }
         Ok(())
     }

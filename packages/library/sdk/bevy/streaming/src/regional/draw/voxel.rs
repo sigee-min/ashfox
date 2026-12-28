@@ -1,11 +1,11 @@
-//! One arena per resident generation. A mesh tag selects one of two geometry
-//! ranges and independently one of two light ranges. Never overwrite a range
-//! referenced by the current picture. Bevy owns view, shadow and depth draws.
+//! A mesh tag selects a packed range with geometry and its light samples.
+//! Never overwrite a range referenced by the current picture.
+//! Bevy owns view, shadow and depth draws.
 use super::trim::{DetailSet, VisibilityPage};
 use crate::regional::voxels::{Layout, Section};
 use ashfox_voxel_core::{
-    Bounds, Brick, Budget, CELLS, Error, GROUND_CORNERS, Lighting, Pending, Quad, Revision, Tile,
-    World, ground_lattice,
+    Bounds, Brick, Budget, CELLS, Error, Lighting, Pending, Quad, Revision, Tile, World,
+    ground_vertices,
 };
 use bevy::{
     mesh::MeshTag,
@@ -13,6 +13,11 @@ use bevy::{
         render_resource::{Buffer, BufferDescriptor, BufferUsages, PollType},
         renderer::{RenderDevice, RenderQueue},
     },
+};
+use std::ops::Range;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, AtomicU64, Ordering},
 };
 const GROUPS: usize = 3;
 const SHORE: usize = 17 * 17;
@@ -27,7 +32,7 @@ pub struct Draw {
     /// Index into Arena::buffers, fixed for the lifetime of this tile.
     pub bank: usize,
     shore: u32,
-    base: Option<usize>,
+    end: usize,
     address: u32,
     /// Quad counts for opaque, cutout and glass passes, respectively.
     pub counts: [u32; GROUPS],
@@ -35,37 +40,58 @@ pub struct Draw {
 }
 impl Draw {
     pub(super) fn tag(&self, group: usize) -> MeshTag {
-        MeshTag::new(((self.address + 4 * group as u32) << 1) | self.light as u32)
+        MeshTag::new(self.address + 4 * group as u32)
     }
 }
 
-/// Free ranges stay on the stack until the whole revision commits.
-#[derive(Default)]
+// Reserve only the records being written. The live free list is unchanged
+// until the revision commits, so a refused upload needs no rollback.
 struct Bank {
-    free: Vec<usize>,
-    reserved: usize,
+    free: Vec<Range<usize>>,
+    pending: Vec<Range<usize>>,
 }
-
 impl Bank {
-    fn take(&mut self) -> Result<usize, Error> {
-        let i = self
-            .free
-            .len()
-            .checked_sub(self.reserved + 1)
+    fn take(&mut self, words: usize) -> Result<usize, Error> {
+        let span = self
+            .pending
+            .iter_mut()
+            .find(|r| r.len() >= words)
             .ok_or(Error::Capacity)?;
-        self.reserved += 1;
-        Ok(self.free[i])
+        let at = span.start;
+        span.start += words;
+        Ok(at)
+    }
+    fn commit(&mut self) {
+        self.pending.sort_unstable_by_key(|r| r.start);
+        self.free.clear();
+        for span in self.pending.drain(..).filter(|r| !r.is_empty()) {
+            if let Some(last) = self.free.last_mut()
+                && last.end == span.start
+            {
+                last.end = span.end;
+            } else {
+                self.free.push(span);
+            }
+        }
     }
 }
 
-/// Double-buffered native page storage for a resident set of tiles.
+fn words(faces: usize, count: usize, ground: bool) -> usize {
+    if count == 0 {
+        return 0;
+    }
+    FACES + faces + 2 * count + if ground { 4 * count } else { SHELL_WORDS }
+}
+
+/// Variable-length native draw ranges with bounded edit staging.
 pub struct Arena {
     /// Storage binding shared by all material groups of this arena.
     pub buffers: Vec<Buffer>,
+    writes: AtomicU64,
+    upload_peak: AtomicU64,
     banks: Vec<Bank>,
-    stride: usize,
+    quads: usize,
     scratch: Vec<u8>,
-    light_words: usize,
     shell: Vec<[u8; 2]>,
     terrain: Vec<[u8; 4]>,
     active: Vec<Draw>,
@@ -78,7 +104,7 @@ pub struct Arena {
 }
 
 impl Arena {
-    /// Reserve both complete ranges per tile before accepting any edit.
+    /// Pack the current meshes and reserve one edit transaction per binding.
     pub fn new(
         device: &RenderDevice,
         queue: &RenderQueue,
@@ -87,67 +113,73 @@ impl Arena {
         budget: Budget,
     ) -> Result<Self, Error> {
         let tiles = records.len();
-        let ground = records
-            .iter()
-            .any(|t| matches!(t.lighting, Lighting::Ground(_)));
-        let light_words = if ground { GROUND_CORNERS } else { SHELL_WORDS };
-        let stride = budget
-            .quads
-            .checked_mul(2)
-            .and_then(|n| n.checked_add(QUADS + light_words))
-            .ok_or(Error::Capacity)?;
         let limits = device.limits();
-        let max = limits
+        let capacity = limits
             .max_buffer_size
             .min(limits.max_storage_buffer_binding_size)
-            .min(u32::MAX as u64);
-        let bytes = stride.checked_mul(8).ok_or(Error::Capacity)?;
-        let capacity = max as usize / (bytes + if ground { SHORE * 4 } else { 0 });
-        if tiles == 0 || capacity == 0 || budget.quads == 0 {
+            .min(u32::MAX as u64) as usize
+            / 4;
+        if tiles == 0 || budget.quads == 0 || budget.quads > capacity / 6 {
             return Err(Error::Capacity);
         }
-        // Hidden bricks need no GPU range until an edit exposes them. Keep
-        // spare ranges in each binding so the tile's material never changes.
+        let largest = words(2048, budget.quads, true).max(words(2048, budget.quads, false));
         let mut active = vec![Draw::default(); tiles];
         let mut banks = Vec::new();
         let mut buffers = Vec::new();
-        for group in active.chunks_mut(capacity) {
-            let first = banks.len() * capacity;
-            let visible = (first..first + group.len())
-                .filter(|&i| world.geometry(i).is_some_and(|(_, q)| !q.is_empty()))
-                .count();
-            let slots = visible.saturating_add(budget.pages).clamp(1, group.len());
-            // Water is immutable across edits. Reserve one horizontal corner
-            // table even for buried ground that has no draw range yet.
+        let drawable: Vec<_> = records
+            .iter()
+            .enumerate()
+            .filter_map(|(i, t)| t.draw.then_some(i))
+            .collect();
+        let mut remaining = &drawable[..];
+        while !remaining.is_empty() {
+            let mut size = 0;
             let mut prefix = 0;
-            for (draw, t) in group.iter_mut().zip(&records[first..]) {
-                draw.bank = banks.len();
-                if matches!(t.lighting, Lighting::Ground(_)) {
-                    draw.shore = prefix as u32;
+            let mut count = 0;
+            for &i in remaining {
+                let (brick, quads) = world.geometry(i).ok_or(Error::Unavailable)?;
+                let ground = matches!(records[i].lighting, Lighting::Ground(_));
+                let record = words(brick.palette().faces().len(), quads.len(), ground);
+                let extra = record
+                    + if ground { SHORE } else { 0 }
+                    + if count < budget.pages { largest } else { 0 };
+                if size + extra > capacity {
+                    break;
+                }
+                active[i].bank = banks.len();
+                if ground {
+                    active[i].shore = prefix as u32;
                     prefix += SHORE;
                 }
+                count += 1;
+                size += extra;
             }
+            if count == 0 {
+                return Err(Error::Capacity);
+            }
+            remaining = &remaining[count..];
             banks.push(Bank {
-                free: (0..slots).rev().map(|i| prefix + i * 2 * stride).collect(),
-                reserved: 0,
+                free: std::iter::once(prefix..size).collect(),
+                pending: Vec::new(),
             });
             buffers.push(device.create_buffer(&BufferDescriptor {
                 label: Some("regional voxel pages"),
-                size: (prefix * 4 + slots * bytes) as u64,
+                size: (size * 4) as u64,
                 usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }));
         }
         Ok(Self {
             buffers,
+            writes: AtomicU64::new(0),
+            upload_peak: AtomicU64::new(0),
             banks,
-            stride,
-            scratch: vec![0; (stride - light_words) * 4],
-            light_words,
+            quads: budget.quads,
+            scratch: vec![0; (QUADS + budget.quads * 2) * 4],
             shell: vec![[0; 2]; 6 * CELLS],
-            terrain: vec![[0; 4]; if ground { GROUND_CORNERS } else { 0 }],
+            terrain: vec![[0; 4]; 4 * budget.quads],
             active,
-            next: Vec::with_capacity(tiles),
+            next: Vec::with_capacity(drawable.len()),
             details: Vec::new(),
             switched: Vec::new(),
             device: device.clone(),
@@ -179,6 +211,7 @@ impl Arena {
 
     fn write(&self, bank: usize, word: usize, bytes: &[u8]) {
         if !bytes.is_empty() {
+            self.writes.fetch_add(bytes.len() as u64, Ordering::Relaxed);
             self.queue
                 .write_buffer(&self.buffers[bank], word as u64 * 4, bytes);
         }
@@ -188,6 +221,8 @@ impl Arena {
     // copies after earlier draws of the retired bank and before any draw
     // of the replacement. A CPU wait here also blocks on unrelated frames.
     fn flush(&self) -> Result<(), Error> {
+        self.upload_peak
+            .fetch_max(self.writes.swap(0, Ordering::Relaxed), Ordering::Relaxed);
         self.queue.submit([]);
         self.device
             .poll(PollType::Poll)
@@ -201,7 +236,7 @@ impl Arena {
         brick: &Brick,
         quads: &[Quad],
         rows: &[u32],
-        yaw: u8,
+        record: &Tile,
     ) -> Result<Draw, Error> {
         let old = self.active[tile];
         if quads.is_empty() {
@@ -211,24 +246,30 @@ impl Arena {
                 ..Default::default()
             });
         }
-        let base = match old.base {
-            Some(base) => base,
-            None => self.banks[old.bank].take()?,
-        };
-        let at =
-            base + usize::from(old.address as usize == base) * (self.stride - self.light_words);
-        let light = base + 2 * (self.stride - self.light_words);
-        if quads.len() > (self.stride - self.light_words - QUADS) / 2 {
+        if quads.len() > self.quads {
             return Err(Error::Capacity);
         }
+        let yaw = record.placement.yaw();
+        let ground = matches!(record.lighting, Lighting::Ground(_));
         let palette = brick.palette();
+        let first = FACES + palette.faces().len();
+        let size = words(palette.faces().len(), quads.len(), ground);
+        let at = self.banks[old.bank].take(size)?;
+        let light = at + first + 2 * quads.len();
         let mut counts = [0u32; GROUPS];
-        let group = |quad: &Quad| palette.faces()[(quad[1] >> 21) as usize].rule.min(2) as usize;
+        // All terrain uses one material. Preserve core quad order for the corner samples.
+        let group = |quad: &Quad| {
+            if ground {
+                0
+            } else {
+                palette.faces()[(quad[1] >> 21) as usize].rule.min(2) as usize
+            }
+        };
         for q in quads {
             counts[group(q)] += 1
         }
         let mut cursor = [0; GROUPS];
-        let mut start = QUADS;
+        let mut start = first;
         let mut put =
             |i: usize, n: u32| self.scratch[4 * i..4 * i + 4].copy_from_slice(&n.to_le_bytes());
         for g in 0..GROUPS {
@@ -262,27 +303,20 @@ impl Arena {
             put(*next + 1, q[1]);
             *next += 2;
         }
-        let end = HEADER + 1 + palette.fractions().len();
-        self.write(old.bank, at, &self.scratch[..4 * end]);
-        self.write(
-            old.bank,
-            at + FACES,
-            &self.scratch[4 * FACES..4 * (FACES + palette.faces().len())],
-        );
-        self.write(old.bank, at + QUADS, &self.scratch[4 * QUADS..4 * start]);
+        self.write(old.bank, at, &self.scratch[..4 * start]);
         Ok(Draw {
             bank: old.bank,
             shore: old.shore,
-            base: Some(base),
+            end: at + size,
             address: at as u32,
             counts,
-            light: old.light,
+            light,
         })
     }
 
     fn light(
         &mut self,
-        draw: &mut Draw,
+        draw: &Draw,
         lighting: Lighting,
         quads: &[Quad],
         shade: impl FnOnce(&mut [[u8; 2]]) -> Result<(), Error>,
@@ -291,24 +325,18 @@ impl Arena {
         if quads.is_empty() {
             return Ok(());
         }
-        draw.light ^= 1;
-        let base = draw.base.ok_or(Error::Unavailable)? + 2 * (self.stride - self.light_words);
         match lighting {
             Lighting::Ground(_) => {
-                ground_lattice(&mut self.terrain, quads, corner)?;
+                ground_vertices(&mut self.terrain, quads, corner)?;
                 self.write(
                     draw.bank,
-                    base + draw.light * GROUND_CORNERS,
-                    self.terrain.as_flattened(),
+                    draw.light,
+                    self.terrain[..quads.len() * 4].as_flattened(),
                 );
             }
             Lighting::Structure { .. } => {
                 shade(&mut self.shell)?;
-                self.write(
-                    draw.bank,
-                    base + draw.light * SHELL_WORDS,
-                    self.shell.as_flattened(),
-                );
+                self.write(draw.bank, draw.light, self.shell.as_flattened());
             }
             Lighting::Unlit => return Err(Error::Invalid),
         }
@@ -331,17 +359,14 @@ impl Arena {
         self.reset();
         for (i, t) in layout.tiles.iter().enumerate() {
             let draw = match world.geometry(i) {
-                Some((brick, quads)) => {
-                    self.geometry(i, brick, quads, materials, t.placement.yaw())?
-                }
+                Some((brick, quads)) => self.geometry(i, brick, quads, materials, t)?,
                 None => self.active[i],
             };
             self.next.push((i, draw));
         }
         layout.illuminate(world, |i, bytes| {
             let draw = self.next[i].1;
-            let base = draw.base.ok_or(Error::Unavailable)? + 2 * (self.stride - self.light_words);
-            self.write(draw.bank, base, bytes);
+            self.write(draw.bank, draw.light, bytes);
             Ok(())
         })?;
         self.flush()?;
@@ -353,21 +378,21 @@ impl Arena {
     fn reset(&mut self) {
         self.next.clear();
         for bank in &mut self.banks {
-            bank.reserved = 0;
+            bank.pending.clone_from(&bank.free);
         }
     }
 
     fn exchange(&mut self) {
-        for bank in &mut self.banks {
-            bank.free.truncate(bank.free.len() - bank.reserved);
-        }
         for &(i, draw) in &self.next {
-            if draw.base.is_none()
-                && let Some(base) = self.active[i].base
-            {
-                self.banks[draw.bank].free.push(base);
+            let old = std::mem::replace(&mut self.active[i], draw);
+            if old.end > 0 {
+                self.banks[old.bank]
+                    .pending
+                    .push(old.address as usize..old.end);
             }
-            self.active[i] = draw;
+        }
+        for bank in &mut self.banks {
+            bank.commit();
         }
     }
 
@@ -390,19 +415,18 @@ impl Arena {
         self.reset();
         for (slot, d) in pending.dirty().iter().enumerate() {
             let i = d.tile;
-            let mut draw = *self.active.get(i).ok_or(Error::Unavailable)?;
-            if d.geometry {
-                let (brick, quads) = pending.geometry(slot).ok_or(Error::Unavailable)?;
-                draw = self.geometry(i, brick, quads, materials, tiles[i].placement.yaw())?;
+            if !tiles[i].draw {
+                continue;
             }
-            let (_, quads) = if d.geometry {
+            let (brick, quads) = if d.geometry {
                 pending.geometry(slot)
             } else {
                 pending.current().geometry(i)
             }
             .ok_or(Error::Unavailable)?;
+            let draw = self.geometry(i, brick, quads, materials, &tiles[i])?;
             self.light(
-                &mut draw,
+                &draw,
                 tiles[i].lighting,
                 quads,
                 |out| pending.shade(slot, out),
@@ -417,7 +441,8 @@ impl Arena {
                 .filter_map(|s| s.stage(&self.queue, &pending)),
         );
         self.flush()?;
-        let committed = pending.commit(self.next.len(), occupants)?;
+        let complete = pending.dirty().len();
+        let committed = pending.commit(complete, occupants)?;
         self.exchange();
         self.revision = Some((committed.generation, committed.revision));
         for &(id, slot) in &self.switched {
@@ -450,6 +475,7 @@ struct Surface {
     glass: Handle<Pane>,
 }
 pub(crate) struct Picture {
+    retired: Arc<AtomicBool>,
     arena: Arena,
     buckets: Buckets,
     materials: Vec<u32>,
@@ -462,6 +488,13 @@ pub(crate) struct Picture {
 }
 
 impl Picture {
+    pub(crate) fn usage(&self) -> (u64, u64) {
+        (
+            self.arena.buffers.iter().map(|b| b.size()).sum(),
+            self.arena.upload_peak.load(Ordering::Relaxed),
+        )
+    }
+
     fn new(ecs: &mut Ecs, open: &OpenWorld, live: &Resident) -> Result<Self, Error> {
         let layout = live.borrow_layout();
         let linked = live.borrow_linked();
@@ -474,9 +507,11 @@ impl Picture {
             .collect();
         let mut arena = Arena::new(ecs.resource(), ecs.resource(), &layout.tiles, world, BUDGET)?;
         let mut details = HashMap::new();
-        for (&id, (_, _, section)) in &linked.owners {
-            let pages = arena.bind_details(world, &linked.data.sections[*section], id)?;
-            details.insert(id, (pages, 0));
+        if open.picture.pages.is_none() {
+            for (&id, (_, _, section)) in &linked.owners {
+                let pages = arena.bind_details(world, &linked.data.sections[*section], id)?;
+                details.insert(id, (pages, 0));
+            }
         }
         arena.populate(world, layout, &materials)?;
         let buckets = Buckets::new(&mut ecs.resource_mut(), BUDGET.quads)?;
@@ -552,6 +587,7 @@ impl Picture {
             }
         }
         Ok(Self {
+            retired: Arc::new(AtomicBool::new(true)),
             arena,
             buckets,
             materials,
@@ -573,6 +609,9 @@ impl Picture {
         shown: bool,
     ) -> Result<(), Error> {
         let draw = self.arena.active[i];
+        if !tiles[i].draw {
+            return Ok(());
+        }
         let surface = &self.surfaces[draw.bank];
         let tile = &tiles[i];
         for (group, entity) in self.draws[i].iter_mut().enumerate() {
@@ -649,6 +688,51 @@ pub(super) fn sync(ecs: &mut Ecs) {
         let state = &mut *state;
         for open in state.open.iter_mut().chain(&mut state.next) {
             let Some(live) = &open.voxels else { continue };
+            let mut swapped = false;
+            if let Some((cover, candidate)) = open.incoming.take() {
+                let revision = candidate.borrow_world().revision();
+                if revision.generation != open.base.generation
+                    || revision.revision != open.base.revision
+                    || revision.digest != open.base.base_digest
+                {
+                    continue;
+                }
+                // wgpu owns submitted buffers until completion. Keep at most one
+                // retired bank in flight, and acquire the reader lock before upload.
+                if open
+                    .picture
+                    .pages
+                    .as_ref()
+                    .is_some_and(|p| !p.retired.load(Ordering::Acquire))
+                {
+                    open.incoming = Some((cover, candidate));
+                    continue;
+                }
+                let Ok(mut guard) = live.live.try_write() else {
+                    open.incoming = Some((cover, candidate));
+                    continue;
+                };
+                let Ok(mut next) = Picture::new(ecs, open, &candidate) else {
+                    continue;
+                };
+                if let Some(mut old) = open.picture.pages.take() {
+                    let done = next.retired.clone();
+                    done.store(false, Ordering::Release);
+                    old.arena
+                        .queue
+                        .on_submitted_work_done(move || done.store(true, Ordering::Release));
+                    next.details = std::mem::take(&mut old.details);
+                    next.arena.details = std::mem::take(&mut old.arena.details);
+                    next.retained = std::mem::take(&mut old.retained);
+                    for id in old.draws.into_iter().flatten().flatten() {
+                        ecs.despawn(id);
+                    }
+                }
+                open.picture.pages = Some(next);
+                *guard = candidate;
+                open.cover = Some(cover);
+                swapped = true;
+            }
             let live = live.live.read().unwrap();
             if open.failure.is_some() {
                 continue;
@@ -663,7 +747,12 @@ pub(super) fn sync(ecs: &mut Ecs) {
                 }
             }
             let pages = open.picture.pages.as_mut().unwrap();
-            for key in &open.step.upload {
+            let keys: Vec<_> = if swapped {
+                open.tiles.keys().copied().collect()
+            } else {
+                open.step.upload.clone()
+            };
+            for key in &keys {
                 let Some(mesh) = open.tiles[key]
                     .picture
                     .as_ref()
@@ -674,7 +763,7 @@ pub(super) fn sync(ecs: &mut Ecs) {
                 let heights = super::mesh::water_heights(mesh.water.as_ref(), mesh.scale);
                 let meters = open.index.header.block_meters;
                 for (i, tile) in live.borrow_layout().tiles.iter().enumerate() {
-                    if pages.owners[i] != *key || tile.placement.id != 0 {
+                    if !tile.draw || pages.owners[i] != *key || tile.placement.id != 0 {
                         continue;
                     }
                     let origin =
@@ -699,12 +788,12 @@ pub(super) fn sync(ecs: &mut Ecs) {
                         .write(draw.bank, draw.shore as usize, table.as_flattened());
                 }
             }
-            if open.step.show.is_empty() && open.step.hide.is_empty() {
+            if !swapped && open.step.show.is_empty() && open.step.hide.is_empty() {
                 continue;
             }
             for i in 0..pages.owners.len() {
                 let key = pages.owners[i];
-                if (open.step.show.contains(&key) || open.step.hide.contains(&key))
+                if (swapped || open.step.show.contains(&key) || open.step.hide.contains(&key))
                     && let Err(why) = pages.show(
                         ecs,
                         &live.borrow_layout().tiles,

@@ -18,6 +18,7 @@ interface VoxelDraw {
   trim?: VoxelTrimPlacement;
 }
 interface VoxelMount {
+  eye(): VoxelPoint;
   renderer: THREE.WebGLRenderer;
   root: THREE.Object3D;
   sources: ReadonlyMap<bigint, { id: string; lights: readonly RegionalLight[] }>;
@@ -51,9 +52,7 @@ function voxelWrite(
   first = 0,
 ) {
   const gl = renderer.getContext() as WebGL2RenderingContext;
-  const props = renderer.properties.get(tex) as {
-    __webglTexture?: WebGLTexture;
-  };
+  const props = renderer.properties.get(tex) as { __webglTexture?: WebGLTexture };
   if (!props.__webglTexture || gl.isContextLost()) return false;
   renderer.state.bindTexture(gl.TEXTURE_2D, props.__webglTexture);
   try {
@@ -121,7 +120,8 @@ class VoxelBank {
   lightValid = true;
   constructor(
     renderer: THREE.WebGLRenderer,
-    capacity: number,
+    count: number,
+    readonly first: number,
     terrain: boolean,
     layout: ReturnType<typeof voxelLayout>,
     readonly trim?: VoxelTrimPlacement,
@@ -135,11 +135,15 @@ class VoxelBank {
       this.geometry.boundingBox.getBoundingSphere(this.geometry.boundingSphere);
     }
     this.geometry.setDrawRange(0, 0);
-    this.rows = voxelTexture(renderer, true, 33 + Math.ceil(capacity / 128));
-    this.light = voxelTexture(renderer, false, terrain ? Math.ceil(capacity / 16) : 195);
+    this.rows = voxelTexture(renderer, true, first + Math.max(1, Math.ceil(count / 128)));
+    this.rows.image.data![1] = first;
+    this.light = voxelTexture(renderer, false, terrain ? Math.max(1, Math.ceil(count / 16)) : 195);
     if (terrain)
       for (const name of ['_sky_edge', '_light_st'])
         this.geometry.setAttribute(name, layout.lighting);
+  }
+  get gpuBytes() {
+    return this.rows.image.data!.byteLength + this.light.image.data!.byteLength;
   }
   free(gl: WebGL2RenderingContext) {
     if (!this.fence) return true;
@@ -161,14 +165,35 @@ class VoxelSlot {
   readonly tables: VoxelTables;
   live: VoxelBank;
   private reserve?: VoxelBank;
+  get gpuBytes() {
+    return (
+      this.live.gpuBytes + (this.reserve && this.reserve !== this.live ? this.reserve.gpuBytes : 0)
+    );
+  }
   get spare() {
-    return (this.reserve ??= new VoxelBank(
+    return this.reserve!;
+  }
+  stage(gl: WebGL2RenderingContext, count: number, first: number) {
+    const bank = this.reserve;
+    if (bank) {
+      if (!bank.free(gl)) return false;
+      if (
+        bank.first === first &&
+        bank.rows.image.height === first + Math.max(1, Math.ceil(count / 128)) &&
+        (!this.draw.terrain || bank.light.image.height === Math.max(1, Math.ceil(count / 16)))
+      )
+        return true;
+      bank.dispose(gl);
+    }
+    this.reserve = new VoxelBank(
       this.mount.renderer,
-      this.capacity,
+      count,
+      first,
       this.draw.terrain,
       this.layout,
       this.draw.trim,
-    ));
+    );
+    return true;
   }
   geometry = false;
   readonly root: THREE.Object3D;
@@ -176,10 +201,11 @@ class VoxelSlot {
     private readonly mount: VoxelMount,
     private readonly draw: VoxelDraw,
     private readonly layout: ReturnType<typeof voxelLayout>,
-    private readonly capacity: number,
+    count: number,
+    first: number,
   ) {
     this.root = draw.terrain ? mount.rootFor(draw.at) : mount.root;
-    this.live = new VoxelBank(mount.renderer, capacity, draw.terrain, layout, draw.trim);
+    this.live = new VoxelBank(mount.renderer, count, first, draw.terrain, layout, draw.trim);
     this.reserve = this.live;
     this.tables = {
       voxelCount: { value: 0 },
@@ -272,6 +298,11 @@ class VoxelArena implements VoxelPageSink {
   };
   private initial = true;
   uploaded = 0;
+  private previousUpload = 0;
+  uploadPeak = 0;
+  get gpuBytes() {
+    return this.slots.reduce((sum, slot) => sum + slot.gpuBytes, 0);
+  }
   constructor(
     private readonly mount: VoxelMount,
     private readonly faces: readonly VoxelFace[],
@@ -319,12 +350,15 @@ class VoxelArena implements VoxelPageSink {
   ) {
     const draw = this.draws[tile];
     if (!draw || this.disposed || this.lost || this.gl.isContextLost()) return false;
-    // Buried pages have no exposed geometry or light samples. Their first
-    // exposure reserves the same fixed banks as a newly resident surface.
+    // Buried pages allocate their first texture only on exposure.
     if (draw.terrain && !count && !bytes && !this.slots[tile]) return true;
     this.layout ??= voxelLayout(this.capacity, this.draws);
-    const slot = (this.slots[tile] ??= new VoxelSlot(this.mount, draw, this.layout, this.capacity));
-    if (!slot.spare.free(this.gl)) return false;
+    // A light-only update must match the geometry it will shade.
+    const prior = words ? undefined : this.slots[tile]?.live;
+    const first = prior?.first ?? 1 + Math.ceil(rows / 64);
+    const size = prior ? prior.count - (prior.trim?.source.triangles ?? 0) : count;
+    const slot = (this.slots[tile] ??= new VoxelSlot(this.mount, draw, this.layout, size, first));
+    if (!slot.stage(this.gl, size, first)) return false;
     const bank = slot.spare;
     slot.geometry = words !== 0;
     this.pending[this.count++] = slot;
@@ -332,19 +366,18 @@ class VoxelArena implements VoxelPageSink {
       if (count) {
         // Two packed quads per RGBA32UI texel after the face palette.
         const height = Math.ceil(count / 128);
-        bank.rows.image.data!.set(memory.subarray(words / 4, words / 4 + count * 2), 33 * 256);
-        if (!voxelWrite(this.mount.renderer, bank.rows, height, 33)) return false;
+        bank.rows.image.data!.set(
+          memory.subarray(words / 4, words / 4 + count * 2),
+          bank.first * 256,
+        );
+        if (!voxelWrite(this.mount.renderer, bank.rows, height, bank.first)) return false;
         this.uploaded += height * 1024;
       }
       bank.count = count + (bank.trim?.source.triangles ?? 0);
       bank.geometry.setDrawRange(0, bank.count * 6);
       if (!this.palette(bank, memory, fractions / 4, ranks, faces / 4, rows)) return false;
     }
-    if (
-      bytes !== 0 &&
-      bytes !== (draw.terrain ? (slot.geometry ? count : slot.live.count) * 16 : 195 * 256)
-    )
-      return false;
+    if (bytes && bytes !== (draw.terrain ? size * 16 : 195 * 256)) return false;
     if (draw.terrain && !bytes) return true;
     return this.lattice(bank, memory, shade || light, bytes || 4096);
   }
@@ -357,7 +390,7 @@ class VoxelArena implements VoxelPageSink {
     rows: number,
   ) {
     const table = bank.rows.image.data!;
-    let first = bank.rowsValid ? 33 : 0,
+    let first = bank.rowsValid ? bank.first : 0,
       end = bank.rowsValid ? 0 : 1 + Math.ceil(rows / 64);
     for (let i = 0; i < ranks; i++) {
       const dst = (i + 1) * 4,
@@ -417,7 +450,7 @@ class VoxelArena implements VoxelPageSink {
   }
   current() {
     if (this.disposed || this.lost || !this.mount.current()) return false;
-    return !this.disposed && !this.gl.isContextLost();
+    return !this.disposed && this.mount.current() && !this.gl.isContextLost();
   }
   ready() {
     const gl = this.gl;
@@ -432,6 +465,8 @@ class VoxelArena implements VoxelPageSink {
     return true;
   }
   publish() {
+    this.uploadPeak = Math.max(this.uploadPeak, this.uploaded - this.previousUpload);
+    this.previousUpload = this.uploaded;
     for (let i = 0; i < this.count; i++) this.pending[i]!.publish();
     for (let i = 0; i < this.visibility.length; i++) {
       if (!this.visibility[i]) continue;

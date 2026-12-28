@@ -71,6 +71,7 @@ function* replyByteViews(value: WorkerTaskResult): IterableIterator<Uint8Array> 
     case 'build-regional-tile':
       // Only the receiving walk retains the tile. Pool jobs have no edit history.
       yield value.built.glb;
+      if (value.built.voxels) yield* value.built.voxels.slices;
       for (const file of value.built.sidecars) yield file.bytes;
       return;
     case 'build-entry':

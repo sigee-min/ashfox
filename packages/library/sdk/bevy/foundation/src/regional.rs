@@ -15,13 +15,14 @@ pub use arrays::{RegionalArrays, RegionalGlow, RegionalLayer, RegionalMaps, Regi
 pub use index::{
     Box16, LeafMotion, OpeningKind, REGIONAL_INDEX_FILE, REGIONAL_INDEX_FORMAT,
     REGIONAL_INTERIOR_HYSTERESIS_METERS, REGIONAL_INTERIOR_LOAD_METERS, RegionalArchetype,
-    RegionalArchetypeFile, RegionalBatch, RegionalBounds, RegionalBox, RegionalClosing,
-    RegionalClusterRun, RegionalDecoration, RegionalDrawRange, RegionalError, RegionalExtent,
-    RegionalFileRef, RegionalFlight, RegionalHeader, RegionalIndex, RegionalInterior, RegionalLeaf,
-    RegionalLight, RegionalLightMember, RegionalLightWhen, RegionalPlacement, RegionalPoint,
-    RegionalProp, RegionalPropLayer, RegionalPropPage, RegionalRange, RegionalRevision,
-    RegionalTarget, RegionalTileRecord, RoomEmitter, RoomOpeningRecord, RoomSupport, RoomSurface,
-    RoomWall, StructureRoomRecord, TileKey, read_regional_index,
+    RegionalArchetypeFile, RegionalBatch, RegionalBounds, RegionalBox, RegionalBrick,
+    RegionalBrickPack, RegionalClosing, RegionalClusterRun, RegionalDecoration, RegionalDrawRange,
+    RegionalError, RegionalExtent, RegionalFileRef, RegionalFlight, RegionalHeader, RegionalIndex,
+    RegionalInterior, RegionalLeaf, RegionalLight, RegionalLightMember, RegionalLightWhen,
+    RegionalPlacement, RegionalPoint, RegionalProp, RegionalPropLayer, RegionalPropPage,
+    RegionalRange, RegionalRevision, RegionalTarget, RegionalTileRecord, RegionalVoxelDirectory,
+    RoomEmitter, RoomOpeningRecord, RoomSupport, RoomSurface, RoomWall, StructureRoomRecord,
+    TileKey, read_regional_index,
 };
 pub use movement::{
     REGIONAL_WALK_RADIUS, RegionalCell, RegionalFlightPose, RegionalGroundFn, RegionalPose,

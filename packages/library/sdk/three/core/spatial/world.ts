@@ -70,6 +70,7 @@ export class SpatialWorld {
     return this.changes;
   }
   private movers?: SpatialTree;
+  protected available?: (bounds: SpatialSweep['bounds']) => boolean;
   private readonly sweep = new SpatialSweep();
   private readonly hull = new SpatialHull();
   private readonly pool: ContactSlot[];
@@ -323,6 +324,7 @@ export class SpatialWorld {
     const cells = (x1 - x0 + 1) * (z1 - z0 + 1);
     if (cells > 4096) return 'unknown';
     if (!this.charge(cells)) return 'truncated';
+    if (this.available && !this.available(this.sweep.bounds)) return 'unknown';
     for (let z = z0; z <= z1; z++)
       for (let x = x0; x <= x1; x++) if (!this.rows.get(z)?.has(x)) return 'unknown';
     for (let z = z0; z <= z1; z++)

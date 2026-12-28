@@ -160,15 +160,11 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
       addGround(level, faces, 1);
       const height = cut('height');
       const side = header.tileBlocks;
-      const bytes = cut('bricks');
-      const start = 4 + bytes.readUInt32LE();
-      const directory: spec.RegionalVoxelDirectory = JSON.parse(bytes.toString('utf8', 4, start));
-      const grids = new Map(
-        directory.bricks.map(({ at, grid }) => [
-          at.join(),
-          start + directory.lengths.slice(0, grid).reduce((n, v) => n + v, 0),
-        ]),
-      );
+      const slices = tile.voxels!.packs.flatMap(({ file, ranges }) => {
+        const b = readFileSync(join(directory, file.path));
+        return ranges.map(({ offset, length }) => b.subarray(offset, offset + length));
+      });
+      const grids = new Map(tile.voxels!.bricks.map(({ at, grid }) => [at.join(), slices[grid]!]));
       const column = (cell: number) =>
         [tile.x * side + (cell % side), tile.z * side + Math.floor(cell / side)] as const;
       const on = ([x, z]: readonly [number, number], y: number) =>
@@ -196,7 +192,7 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
             const grid = grids.get([wx >> 4, wy >> 4, wz >> 4].join());
             const i = (wx & 15) + 16 * (wz & 15) + 256 * (wy & 15);
             assert.equal(
-              grid === undefined ? 0 : (bytes[grid + (i >> 3)]! >> (i & 7)) & 1,
+              grid === undefined ? 0 : (grid[i >> 3]! >> (i & 7)) & 1,
               Number(wy * 2 < y && wy * 2 + 2 > header.floorTick),
             );
           }
@@ -360,11 +356,8 @@ export const insides = (
 ): readonly spec.RegionalArchetype[] => {
   const hall = header.archetypes.find(({ id }) => id === 'kit.hall')!;
   const roles = hall.files.map(({ role }) => role);
-  assert.deepEqual(roles, ['exterior.glb', 'interior.glb', 'spatial.json', 'bricks.bin']);
-  const bytes = readFileSync(join(directory, hall.files.at(-1)!.path));
-  const brick: spec.RegionalVoxelDirectory = JSON.parse(
-    bytes.toString('utf8', 4, 4 + bytes.readUInt32LE()),
-  );
+  assert.deepEqual(roles, ['exterior.glb', 'interior.glb', 'spatial.json']);
+  const brick = hall.voxels!;
   assert.equal(brick.anchors!.length, hall.interior!.props.length);
   assert.ok(brick.anchors!.every((a) => a.loss === 'detach'));
   assert.ok(brick.collisions.some((c) => c.flags & 16));

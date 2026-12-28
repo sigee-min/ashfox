@@ -87,12 +87,14 @@ fn main() -> Result<(), Error> {
     let mut base = empty.clone();
     base.set(0, 1)?;
     let tiles = [Tile {
+        draw: true,
         key: [0; 3],
         placement: raised,
         lighting: Lighting::Unlit,
         base: Some(base.cells()),
     }];
     let budget = Budget {
+        resident: 2,
         pages: 1,
         quads: out.len(),
         edits: 2,
@@ -112,7 +114,7 @@ fn main() -> Result<(), Error> {
         placement: Placement::decode(&[0; 21])?,
         ..tiles[0]
     }];
-    let world = World::new(expected, &rows, &flat, budget)?;
+    let world = World::open(expected, &rows, &flat, budget)?;
     let diagonal = [64. / 3f64.sqrt(); 3];
     assert_eq!(world.ray([2.; 3], diagonal, 1)?, None);
     let hit = world.ray([-36.5; 3], diagonal, 1)?.unwrap();
@@ -134,12 +136,65 @@ fn main() -> Result<(), Error> {
     terrain[0].lighting = Lighting::Ground(&[0, 0]);
     for (state, phase) in [(1, 0), (5, 128)] {
         let rows = [Block::link("wall", &pal, state, &[1], &[light], [0, 0])?];
-        let ground = World::new(expected, &rows, &terrain, budget)?;
+        let ground = World::open(expected, &rows, &terrain, budget)?;
         let (brick, quads) = ground.geometry(0).unwrap();
         let side = quads.iter().find(|q| q[0] >> 30 == 2).unwrap();
         assert_eq!(brick.palette().faces()[(side[1] >> 21) as usize].uv, phase);
     }
-    let mut w = World::new(expected, &blocks, &tiles, budget)?;
+    let missing = Tile {
+        key: [1, 0, 0],
+        base: None,
+        ..tiles[0]
+    };
+    let sparse = [
+        Tile {
+            draw: false,
+            ..tiles[0]
+        },
+        missing,
+    ];
+    let mut w = World::open(expected, &blocks, &tiles, budget)?;
+    {
+        let incomplete = [tiles[0], missing];
+        assert!(matches!(
+            World::open(expected, &blocks, &incomplete, budget),
+            Err(Error::Unavailable)
+        ));
+        let all = [blocks[0], proxy];
+        let reach = World::open(expected, &all, &sparse, budget)?;
+        let cast = reach.ray([-0.5, 9., 15.5], [0., 0.25, 0.], 1);
+        assert_eq!(cast, Err(Error::Unavailable));
+        let mut local = World::open(expected, &blocks, &sparse, budget)?;
+        assert_eq!(local.resident(), 1);
+
+        let edge = Edit {
+            cell: Cell(raised.id, [15, 0, 0]),
+            before: 0,
+            after: 1,
+        };
+        let cmd = Command {
+            expected,
+            sequence: 1,
+        };
+        assert!(matches!(
+            local.stage(cmd, &[edge], &[], &mut || false),
+            Err(Error::Unavailable)
+        ));
+        assert_eq!(local.cell(edge.cell), Ok(0));
+        assert_eq!(
+            local.cell(Cell(raised.id, [16, 0, 0])),
+            Err(Error::Unavailable)
+        );
+        assert_eq!(local.cell(Cell(raised.id, [32, 0, 0])), Ok(0));
+        let full = Budget {
+            resident: 0,
+            ..budget
+        };
+        assert!(matches!(
+            World::open(expected, &blocks, &sparse, full),
+            Err(Error::Capacity)
+        ));
+    }
     let cell = Cell(raised.id, [15; 3]);
     for (sequence, before, after) in [(1, 0, 1), (2, 1, 0), (3, 0, 1)] {
         let cmd = Command { expected, sequence };
@@ -168,6 +223,55 @@ fn main() -> Result<(), Error> {
         let hit = w.ray([-15.5, 23.75, 14.5], [0., 0., 2.], 1)?;
         assert_eq!(hit.map(|h| h.time), (after == 1).then_some(0.25));
     }
+    let evicted = [Tile {
+        draw: false,
+        base: None,
+        ..tiles[0]
+    }];
+    assert!(matches!(
+        w.replacement(
+            Revision {
+                generation: 2,
+                ..expected
+            },
+            &evicted,
+            &mut || false
+        ),
+        Err(Error::Stale)
+    ));
+    assert!(matches!(
+        w.replacement(expected, &evicted, &mut || true),
+        Err(Error::Cancelled)
+    ));
+    let away = w.replacement(expected, &evicted, &mut || false)?;
+    assert_eq!(away.cell(cell), Err(Error::Unavailable));
+    let min = [-15.5, 23.75, 14.5];
+    let v = [0., 0., 2.];
+    let bounds = Bounds {
+        min,
+        max: min.map(|x| x + 0.1),
+    };
+    assert_eq!(away.ray(min, v, 1), Err(Error::Unavailable));
+    assert_eq!(away.sweep(bounds, v, 1), Err(Error::Unavailable));
+    assert_eq!(
+        away.links(cell, Network::Navigation),
+        Err(Error::Unavailable)
+    );
+    assert_eq!(
+        away.delta().collect::<Vec<_>>(),
+        w.delta().collect::<Vec<_>>()
+    );
+    let back = away.replacement(expected, &tiles, &mut || false)?;
+    assert_eq!(back.cell(cell), w.cell(cell));
+    assert_eq!(back.light_page(0), w.light_page(0));
+    assert_eq!(back.geometry(0).unwrap().1, w.geometry(0).unwrap().1);
+    assert_eq!(
+        back.links(cell, Network::Navigation)?,
+        w.links(cell, Network::Navigation)?
+    );
+    assert_eq!(back.ray(min, v, 1)?, w.ray(min, v, 1)?);
+    assert_eq!(back.sweep(bounds, v, 1)?, w.sweep(bounds, v, 1)?);
+    assert_eq!(back.revision(), expected);
     Ok(())
 }
 

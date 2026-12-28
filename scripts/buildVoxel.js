@@ -62,13 +62,15 @@ function instantiate(bytes, arena) {
     grid: 7,
     placement: 0,
     block: 12,
-    tile: 8,
-    open: 6,
+    demand: 3,
+    tile: 9,
+    open: 9,
     support: 4,
     begin: 0,
     occupant: 6,
     change: 7,
     apply: 2,
+    known: 6,
     inspect: 4,
     cell_box: 5,
     trace: 11,
@@ -157,9 +159,9 @@ function replay(bytes, [palette, ...steps]) {
   tile[12] = 17;
   tile[20] = 1;
   input(tile);
-  assert.equal(api.tile(0, 0, 0, 0, 0, 0, 0, 0), 0);
+  assert.equal(api.tile(0, 0, 0, 0, 2, 0, 0, 0, 0), 0);
   input(Buffer.from('wd'));
-  const result = api.open(1, 1, 1, 4096 * 12, 2, 4096);
+  const result = api.open(1, 1, 1, 4096 * 12, 2, 4096, 0, 0, 0);
   assert(result > 0);
   for (const [seq, before, after, expected] of steps) {
     api.begin();

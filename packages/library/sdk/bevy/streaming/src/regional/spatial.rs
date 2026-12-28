@@ -42,13 +42,7 @@ impl OpenWorld {
         at: DVec3,
         current: Option<&mut SpatialWorld>,
     ) -> Result<(), String> {
-        if self.voxels.is_none()
-            && self
-                .index
-                .tiles
-                .values()
-                .any(|t| t.sections.contains_key("bricks"))
-        {
+        if self.voxels.is_none() && self.index.tiles.values().any(|t| t.voxels.is_some()) {
             return Ok(());
         }
         let mut collision = std::mem::take(&mut self.collision);
@@ -268,11 +262,7 @@ impl OpenWorld {
                     bytes: file.bytes,
                     sha256: file.sha256.clone(),
                 };
-                let editable = voxels
-                    && header.archetypes[at]
-                        .files
-                        .iter()
-                        .any(|f| f.role == "bricks.bin");
+                let editable = voxels && header.archetypes[at].voxels.is_some();
                 let data = source.file(&file).await?;
                 let body = source
                     .acquire(file.sha256, file.bytes, async move {
@@ -356,7 +346,7 @@ impl Cells {
             if let Some((_, name, section)) = linked.owners.get(&p.id) {
                 for a in &linked.data.sections[*section].anchors {
                     let support = Cell(p.id, a.cell);
-                    let required = resident.borrow_world().cell(support)?;
+                    let required = resident.borrow_world().base(support)?;
                     // A prop on another prop or on retained detail has no
                     // editable support. The core never detaches such a prop.
                     if required == 0 {

@@ -13,6 +13,30 @@ impl Runtime {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn known(x: i32, y: i32, z: i32, a: i32, b: i32, c: i32) -> i32 {
+    run(|s| {
+        let w = s.world()?;
+        let mut credit = s.visits.len();
+        let range = |lo: i32, hi: i32, extra| {
+            lo.saturating_sub(extra).div_euclid(16)..=hi.saturating_add(extra).div_euclid(16)
+        };
+        for i in range(x, a, w.overhang[0]) {
+            for j in range(y, b, w.overhang[1]) {
+                for k in range(z, c, w.overhang[2]) {
+                    credit = credit.checked_sub(1).ok_or(Error::Capacity)?;
+                    let mut p = [i, j, k];
+                    for v in &mut p {
+                        *v = v.checked_mul(16).ok_or(Error::Coordinate)?;
+                    }
+                    w.cell(Cell(0, p))?;
+                }
+            }
+        }
+        Ok(1)
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn inspect(tile: usize, x: i32, y: i32, z: i32) -> i32 {
     run(|s| {
         let cell = s.cell(tile, x, y, z)?;
@@ -121,11 +145,9 @@ pub extern "C" fn save(index: usize) -> i32 {
         let w = s.world()?;
         let count = w.delta().len();
         let cut = w.cut();
-        let row = w.delta().nth(index);
+        let row = w.changes().get(index).copied();
         if let Some(row) = row {
-            let id =
-                |name: Option<&str>| name.map_or(0, |n| s.names.binary_search(&n).unwrap() + 1);
-            let ids = [id(row.before), id(row.after)];
+            let ids = [row.before, row.after];
             s.output_cell(row.cell)?;
             s.output[4..6].copy_from_slice(&ids.map(|n| n as f64));
         }

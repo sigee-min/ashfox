@@ -1,6 +1,7 @@
 /** The pack of one tile, its index record and the other files of a generation. */
 import {
   REGIONAL_SECTION_ORDER,
+  REGIONAL_PACK_BYTES,
   splitRegionalFile,
 } from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
 import type {
@@ -71,14 +72,36 @@ const heightsOf = (columns: Columns) => {
     high = Math.max(high, ground, cover, level);
     if (level !== NO_WATER && level > ground) water.add(level);
   }
-  return {
-    minTick: low,
-    maxTick: high,
-    water: [...water].sort((a, b) => a - b),
-  };
+  return { minTick: low, maxTick: high, water: [...water].sort((a, b) => a - b) };
 };
 
+export function packVoxels(
+  path: string,
+  { directory, slices }: NonNullable<WalkedTile['built']['voxels']>,
+) {
+  const files: RegionalFile[] = [];
+  const packs: typeof directory.packs = [];
+  for (let i = 0; i < slices.length;) {
+    const first = i;
+    let size = 0;
+    const ranges: RegionalRange[] = [];
+    while (i < slices.length && size + slices[i]!.length <= REGIONAL_PACK_BYTES) {
+      const slice = slices[i++]!;
+      ranges.push({ offset: size, length: slice.length, sha256: sha256ByteDigest(slice) });
+      size += slice.length;
+    }
+    if (first === i) throw new Error('Voxel range exceeds pack capacity');
+    const bytes = new Uint8Array(size);
+    for (let j = first; j < i; j++) bytes.set(slices[j]!, ranges[j - first]!.offset);
+    const file = { path: path + '_' + files.length + '.pack', bytes };
+    files.push(file);
+    packs.push({ file: fileRef(file), ranges });
+  }
+  return { files, voxels: { ...directory, packs } };
+}
+
 interface PackedTile {
+  readonly bricks: RegionalFile[];
   readonly file: RegionalFile;
   readonly record: RegionalTileRecord;
 }
@@ -110,18 +133,17 @@ export const packTile = (
   let offset = 0;
   for (const [name, part] of sections) {
     bytes.set(part, offset);
-    ranges[name] = {
-      offset,
-      length: part.length,
-      sha256: sha256ByteDigest(part),
-    };
+    ranges[name] = { offset, length: part.length, sha256: sha256ByteDigest(part) };
     offset += part.length;
   }
   const path = `tiles/${level}_${x}_${z}.pack`;
   const file = { path, bytes };
+  const packed = built.voxels && packVoxels(`bricks/${x}_${z}`, built.voxels);
   return {
     file,
+    bricks: packed?.files ?? [],
     record: {
+      voxels: packed?.voxels,
       level,
       x,
       z,

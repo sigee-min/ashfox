@@ -99,12 +99,7 @@ export interface AshfoxRegionalWorldOptions extends AshfoxRegionalWorldLoadOptio
 }
 
 /** Blocks of distance for each tick a tile may be off, before it gives way to its children. */
-const REACH: Record<LookQualityTier, number> = {
-  mobile: 4,
-  balanced: 6,
-  high: 8,
-  ultra: 10,
-};
+const REACH: Record<LookQualityTier, number> = { mobile: 4, balanced: 6, high: 8, ultra: 10 };
 const RESIDENT_MB: Record<LookQualityTier, number> = {
   mobile: 64,
   balanced: 128,
@@ -586,11 +581,19 @@ class RegionalWorld {
             );
             this.atmosphere?.prepareRoot(mesh, [mesh]);
           },
+          () =>
+            this.eyePoint
+              .clone()
+              .divideScalar(16 * this.extent.bm)
+              .floor()
+              .toArray(),
+          () => this.stream.coverage(),
         ),
         this.queueEntry(),
         skyLinks,
         this.preparation,
       ]);
+      this.stream.pages = this.voxels;
       this.voxels.show(this.stream.shown());
       this.voxels.operations.subscribe(() => {
         if (this.voxels!.contacts.fixturesChanged) {
@@ -601,9 +604,7 @@ class RegionalWorld {
       });
       this.skyReady = undefined;
       if (this.post && options.camera instanceof THREE.PerspectiveCamera)
-        this.preparation = this.post.prewarm(scene, options.camera, {
-          producers: this.producers,
-        });
+        this.preparation = this.post.prewarm(scene, options.camera, { producers: this.producers });
       this.entered = true;
       await this.appear();
       signal?.throwIfAborted();
@@ -1081,6 +1082,7 @@ class RegionalWorld {
   private stats(): RegionalStreamStats {
     const stats = {
       ...this.stream.stats(),
+      ...this.voxels?.stats(),
       ...this.textures.uploads.stats(),
       dependencyBytes: this.source.residency.bytes,
       retiredSlots: this.draw.slots.retired,

@@ -1,8 +1,5 @@
 use crate::{CELLS, Error, Lighting, Quad, World};
 
-const LATTICE: usize = 17 * 33 * 17;
-pub const GROUND_CORNERS: usize = 6 * LATTICE;
-
 struct Span {
     face: usize,
     u: usize,
@@ -75,45 +72,6 @@ pub fn ground_vertices<'a>(
     Ok(rows)
 }
 
-/// Fill only the lattice points addressed by this brick's exposed face spans.
-pub fn ground_lattice<'a>(
-    out: &'a mut [[u8; 4]],
-    quads: &[Quad],
-    mut corner: impl FnMut([i32; 3], usize) -> Result<[u8; 4], Error>,
-) -> Result<&'a [[u8; 4]], Error> {
-    let out = out.get_mut(..GROUND_CORNERS).ok_or(Error::Capacity)?;
-    if quads.is_empty() {
-        return Ok(&[]);
-    }
-    // Unreferenced points are never sampled. A bit per corner costs 7 KiB
-    // and avoids clearing the entire caller-owned RGBA page for sparse spans.
-    let mut seen = [0u64; GROUND_CORNERS.div_ceil(64)];
-    for &[a, b] in quads {
-        let Span {
-            face,
-            u,
-            v,
-            mut at,
-            end,
-        } = span([a, b])?;
-        let start = at[v];
-        for x in at[u]..=end[u] {
-            at[u] = x;
-            for y in start..=end[v] {
-                at[v] = y;
-                let i = face * LATTICE + (at[0] + 17 * at[2] + 289 * at[1]) as usize;
-                let row = out.get_mut(i).ok_or(Error::Coordinate)?;
-                let mask = 1u64 << (i & 63);
-                if seen[i >> 6] & mask == 0 {
-                    seen[i >> 6] |= mask;
-                    *row = corner(at, face)?
-                }
-            }
-        }
-    }
-    Ok(out)
-}
-
 impl World<'_> {
     /// Resolve a section against the entire resident generation. Each worker
     /// lends its own scratch and consumes the borrowed bytes before returning.
@@ -133,7 +91,7 @@ impl World<'_> {
             }
             let bytes = match self.tiles[i].lighting {
                 Lighting::Ground(_) => {
-                    ground_lattice(terrain, quads, |at, face| self.corner(i, at, face))?
+                    ground_vertices(terrain, quads, |at, face| self.corner(i, at, face))?
                         .as_flattened()
                 }
                 Lighting::Structure { .. } => {

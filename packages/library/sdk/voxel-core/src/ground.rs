@@ -29,7 +29,15 @@ impl World<'_> {
             return Ok(None);
         };
         let page = if pending { self.page(i) } else { &self.live[i] };
-        let word = *page.ground.get(j).ok_or(Error::Invalid)?;
+        let word = if let Some(&value) = page.ground.as_ref().and_then(|v| v.get(j)) {
+            value
+        } else {
+            let Lighting::Ground(bytes) = self.tiles[i].lighting else {
+                return Err(Error::Invalid);
+            };
+            let k = 2 * j % bytes.len();
+            u16::from_le_bytes([bytes[k], bytes[k + 1]])
+        };
         let id = page.ids[j % 256 + j / 512 * 256];
         let full = id != 0 && self.blocks[id as usize - 1].halves & (1 << (p[1] & 1)) != 0;
         Ok(Some((word, if full { id } else { 0 })))
@@ -88,6 +96,9 @@ impl World<'_> {
         pending: bool,
     ) -> Result<[u8; 4], Error> {
         let t = self.tiles.get(tile).ok_or(Error::Coordinate)?;
+        if t.base.is_none() {
+            return Err(Error::Unavailable);
+        }
         if !matches!(t.lighting, Lighting::Ground(_)) || face >= 6 {
             return Err(Error::Invalid);
         }
@@ -264,7 +275,24 @@ impl World<'_> {
         if old == next {
             return Ok(());
         }
-        self.touch(i, false)?.ground[j] = next;
+        let values = self
+            .touch(i, false)?
+            .ground
+            .as_mut()
+            .ok_or(Error::Invalid)?;
+        if values.is_empty() {
+            values
+                .try_reserve_exact(2 * CELLS)
+                .map_err(|_| Error::Capacity)?;
+            values.extend(
+                bytes
+                    .chunks_exact(2)
+                    .cycle()
+                    .take(2 * CELLS)
+                    .map(|p| u16::from_le_bytes([p[0], p[1]])),
+            );
+        }
+        values[j] = next;
         self.enqueue(Cell(0, p), old)
     }
     pub(crate) fn relight_ground(&mut self, cancel: &mut dyn FnMut() -> bool) -> Result<(), Error> {

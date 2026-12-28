@@ -65,7 +65,7 @@ impl World<'_> {
         })?;
         Ok(links)
     }
-    /// Scratch is one bit per indexed cell and one row per visited node.
+    /// Scratch is one bit per resident cell and one row per visited node.
     /// Follow parent indices from the returned goal row back to the origin.
     pub fn route(
         &self,
@@ -81,10 +81,10 @@ impl World<'_> {
         if self.ports(from, network)? == 0 || self.ports(to, network)? == 0 {
             return Ok(None);
         }
-        let words = self.tiles.len().checked_mul(WORDS).ok_or(Error::Capacity)?;
+        let words = self.resident().checked_mul(WORDS).ok_or(Error::Capacity)?;
         let seen = seen.get_mut(..words).ok_or(Error::Capacity)?;
         seen.fill(0);
-        seen[k * WORDS + i / 64] |= 1 << (i % 64);
+        seen[self.live.slots[k] as usize * WORDS + i / 64] |= 1 << (i % 64);
         *queue.first_mut().ok_or(Error::Capacity)? = Visit {
             cell: from,
             parent: None,
@@ -100,7 +100,7 @@ impl World<'_> {
             }
             self.connections(p, network, |_, q| {
                 let (t, j) = self.locate(q, false)?.unwrap();
-                let word = &mut seen[t * WORDS + j / 64];
+                let word = &mut seen[self.live.slots[t] as usize * WORDS + j / 64];
                 let bit = 1 << (j % 64);
                 if *word & bit == 0 {
                     *word |= bit;

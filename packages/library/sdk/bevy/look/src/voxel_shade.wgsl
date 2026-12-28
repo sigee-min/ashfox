@@ -11,8 +11,8 @@ fn voxel_visibility(tag: u32, point: vec3<f32>, face: u32) -> vec2<f32> {
     normal[axis] = sign;
     let cell = clamp(floor(point - normal * 0.0001),vec3<f32>(0.),vec3<f32>(15.));
     let i = u32(cell.x + cell.z * 16. + cell.y * 256.);
-    let start = voxel_pages[(tag >> 1u) + 3u] & 1073741823u;
-    let pair = voxel_pages[start + (tag & 1u) * 12288u + face * 2048u + i / 2u];
+    let start = voxel_pages[tag + 3u] & 1073741823u;
+    let pair = voxel_pages[start + face * 2048u + i / 2u];
     let sample = pair >> (16u * (i & 1u));
     let sky = 0.35 + 0.65 * f32(sample & 254u) / 254.;
     let ao = vec4<f32>((vec4<u32>(sample) >> vec4<u32>(8u,10u,12u,14u)) & vec4<u32>(3u));

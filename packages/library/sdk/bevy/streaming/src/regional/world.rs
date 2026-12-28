@@ -110,7 +110,10 @@ pub(crate) struct OpenWorld {
     pub(super) base: ashfox_bevy_foundation::regional::RegionalRevision,
     pub(crate) scratch: super::voxels::Scratch,
     pub(crate) voxels: Option<Arc<super::spatial::Cells>>,
-    loading: Option<Task<Result<super::spatial::Cells, String>>>,
+    pub(crate) loading: Option<Task<Result<super::spatial::Cells, String>>>,
+    pub(crate) cover: Option<super::voxels::Cover>,
+    pub(crate) incoming: Option<(super::voxels::Cover, super::voxels::Resident)>,
+    requested: Option<super::voxels::Cover>,
     pub(super) collision: super::spatial::Collision,
     pub(super) installed: bool,
     pub(crate) announced: bool,
@@ -185,18 +188,10 @@ impl OpenWorld {
             installed: false,
             announced: false,
             failure: None,
-            loading: generation
-                .index
-                .tiles
-                .values()
-                .any(|t| t.sections.contains_key("bricks"))
-                .then(|| {
-                    super::voxels::Resident::load(
-                        source.clone(),
-                        generation.index.clone(),
-                        base.clone(),
-                    )
-                }),
+            loading: None,
+            cover: None,
+            incoming: None,
+            requested: None,
             voxels: None,
             scratch: Default::default(),
             base,
@@ -248,21 +243,77 @@ impl OpenWorld {
 
     /// Takes in finished reads, then carries one step of the stream out. Answers the tiles whose
     /// read failed, each with why.
-    pub(crate) fn drive(&mut self, commands: &mut Commands, by: Drive) -> Vec<(TileKey, String)> {
-        self.source.collect();
+    fn ready_pages(&mut self, by: &Drive) -> bool {
+        if !self.index.tiles.values().any(|t| t.voxels.is_some()) {
+            return true;
+        }
+        let cover = super::voxels::Cover {
+            eye: (by.eye.at / 16.).floor().as_ivec3().to_array(),
+            keys: self.stream.coverage(),
+        };
+        if let Some((pending, _)) = &self.incoming {
+            if pending == &cover {
+                return false;
+            }
+            self.incoming = None;
+        }
         if let Some(job) = &mut self.loading {
             let Some(result) = block_on(poll_once(job)) else {
-                return Vec::new();
+                return false;
             };
             self.loading = None;
-            match result {
-                Ok(cells) => self.voxels = Some(Arc::new(cells)),
-                Err(why) => {
-                    self.failure = Some(why);
-                    return Vec::new();
-                }
+            if self.requested.take().as_ref() != Some(&cover) {
+                return false;
             }
+            let cells = match result {
+                Ok(c) => c,
+                Err(why) => {
+                    if self.voxels.is_none() {
+                        self.failure = Some(why);
+                    }
+                    return false;
+                }
+            };
+            if cells
+                .live
+                .read()
+                .unwrap()
+                .borrow_world()
+                .revision()
+                .revision
+                != self.base.revision
+            {
+                return false;
+            }
+            if let Some(old) = &self.voxels {
+                let resident = cells.live.into_inner().unwrap();
+                if by.draw {
+                    self.incoming = Some((cover, resident));
+                    return false;
+                }
+                *old.live.write().unwrap() = resident;
+            } else {
+                self.voxels = Some(Arc::new(cells));
+            }
+            self.cover = Some(cover);
+            return true;
         }
+        if self.cover.as_ref() == Some(&cover) {
+            return true;
+        }
+        self.loading = Some(super::voxels::Resident::load(
+            self.source.clone(),
+            self.index.clone(),
+            self.base.clone(),
+            cover.clone(),
+            self.voxels.clone(),
+        ));
+        self.requested = Some(cover);
+        false
+    }
+
+    pub(crate) fn drive(&mut self, commands: &mut Commands, by: Drive) -> Vec<(TileKey, String)> {
+        self.source.collect();
         let now = self.since.elapsed();
         let done: Vec<_> = self
             .reads
@@ -313,6 +364,10 @@ impl OpenWorld {
                 by.still || eye.distance(h, tile).1
             });
         }
+        if !self.ready_pages(&by) {
+            return failed;
+        }
+        let h = &self.index.header;
         let predicted = Eye {
             at: by.eye.at + movement.normalize_or_zero() * f64::from(h.tile_blocks),
             view: None,

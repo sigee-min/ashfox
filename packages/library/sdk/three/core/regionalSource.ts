@@ -24,6 +24,7 @@ import {
   type RegionalPointer,
   type RegionalPlacement,
   type RegionalRange,
+  type RegionalVoxelDirectory,
   type RegionalTileRecord,
 } from '../../spec/regionalIndex';
 import { spawnRing } from '../../spec/streaming/index';
@@ -47,6 +48,11 @@ export interface RegionalSource {
    * Those of the named sections that the tile holds, adjoining ones in one range request. Each is
    * a view on the bytes of its request.
    */
+  readonly voxelRanges: (
+    directory: RegionalVoxelDirectory,
+    ids: ReadonlySet<number>,
+    signal: AbortSignal,
+  ) => Promise<(DataView | undefined)[]>;
   readonly sections: (
     tile: RegionalTileRecord,
     names: readonly string[],
@@ -166,18 +172,60 @@ const requestFrom =
     range?: Pick<Run, 'offset' | 'length'>,
     cache?: RequestCache,
   ): Promise<Bytes> => {
-    const headers = range && {
-      Range: `bytes=${range.offset}-${range.offset + range.length - 1}`,
-    };
+    const headers = range && { Range: `bytes=${range.offset}-${range.offset + range.length - 1}` };
     signal?.throwIfAborted();
     const request = fetchFn(from, { signal, headers, cache }).then(async (response) => {
       const body = await readBody(response, from, signal);
       // A server that ignores Range answers 200 with the whole file.
-      if (!range || response.status === 206) return body;
-      return body.subarray(range.offset, range.offset + range.length);
+      if (!range) return body;
+      if (response.status === 206) {
+        const span = response.headers.get('Content-Range');
+        if (
+          span &&
+          !span.startsWith('bytes ' + range.offset + '-' + (range.offset + range.length - 1) + '/')
+        )
+          failSource('wrong range for ' + from);
+        return body;
+      }
+      return body.slice(range.offset, range.offset + range.length);
     });
     return signal ? regionalWait(request, signal) : request;
   };
+
+async function readBrickRanges(
+  directory: RegionalVoxelDirectory,
+  ids: ReadonlySet<number>,
+  signal: AbortSignal,
+  get: ReturnType<typeof requestFrom>,
+  at: (path: string) => string,
+) {
+  const slices: (DataView | undefined)[] = [];
+  for (const { file, ranges } of directory.packs) {
+    const first = slices.length;
+    slices.length += ranges.length;
+    for (let i = 0; i < ranges.length;) {
+      if (!ids.has(first + i)) {
+        i++;
+        continue;
+      }
+      const start = i;
+      const offset = ranges[i]!.offset;
+      let length = 0;
+      while (i < ranges.length && ids.has(first + i)) length += ranges[i++]!.length;
+      const bytes = await get(at(file.path), signal, { offset, length });
+      if (bytes.length !== length) failSource('invalid brick range length');
+      await Promise.all(
+        ranges.slice(start, i).map(async (r, k) => {
+          const part = bytes.subarray(r.offset - offset, r.offset - offset + r.length);
+          await verifiedRegionalFile(part, r.sha256, file.path);
+          slices[first + start + k] = new DataView(part.buffer, part.byteOffset, part.byteLength);
+        }),
+      );
+      signal.throwIfAborted();
+    }
+  }
+  return slices;
+}
 
 /** `url` is the `current.json` of the published world, `sha256` what a manifest records of it. */
 const openRegionalPages = async (
@@ -270,6 +318,7 @@ const openRegionalPages = async (
     indexParts,
     stored,
     file: whole,
+    voxelRanges: (directory, ids, signal) => readBrickRanges(directory, ids, signal, get, at),
     sections: async (tile, names, signal) => {
       signal?.throwIfAborted();
       const found = new Map<string, Bytes>();

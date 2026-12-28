@@ -16,12 +16,12 @@ import type {
   RegionalPlacement,
   RegionalTileRecord,
 } from '../../../../library/sdk/spec/regionalIndex';
-import { voxelGate } from './voxels';
+import { REGIONAL_PACK_BYTES } from '../../../../library/sdk/spec/regionalIndex';
+import { voxelGate, type voxelInputOf } from './voxels';
 import { BuildFailure } from '../contract';
 
 /** Draws of a finest tile without its buildings and residents. */
 const MAX_TILE_DRAWS = 16;
-const MAX_PACK_BYTES = 2 * 1024 * 1024;
 const MAX_TERRAIN_VERTICES = 262144;
 /** A GLB of this size or more is meshopt-compressed. */
 const MESHOPT_BYTES = 2048;
@@ -196,20 +196,25 @@ export const createWorldGate = (header: RegionalHeader, read: (path: string) => 
     Math.max(...[min[0], min[2], max[0], max[2]].map(Math.abs)),
   );
   /** Returns the buildings a finest tile places, however far they reach. */
-  return (tile: RegionalTileRecord, pack: Uint8Array, finest: boolean): Built[] => {
+  return (
+    tile: RegionalTileRecord,
+    pack: Uint8Array,
+    voxels: ReturnType<typeof voxelInputOf> | undefined,
+  ): Built[] => {
     const name = tile.pack.path;
-    if (pack.length > MAX_PACK_BYTES) refuseWorld(`${name} is over ${MAX_PACK_BYTES} bytes`);
+    if (pack.length > REGIONAL_PACK_BYTES)
+      refuseWorld(`${name} is over ${REGIONAL_PACK_BYTES} bytes`);
     const cut = (section: string): Uint8Array | undefined => {
       const range = tile.sections[section];
       return range && pack.subarray(range.offset, range.offset + range.length);
     };
     const terrain = terrainDraws(name, cut('mesh')!);
-    if (!finest) return [];
+    if (!voxels) return [];
     checkHeights(name, cut('height')!, header);
     const list = <T>(section: string): readonly T[] =>
       JSON.parse(new TextDecoder().decode(cut(section) ?? new TextEncoder().encode('[]'))) as T[];
     const placements = list<RegionalPlacement>('placements');
-    checkVoxels(tile, cut('bricks')!, placements);
+    checkVoxels(tile, voxels, placements);
     const scatter = placements.filter(
       ({ id, archetype }) => !id.startsWith('lot:') && !header.archetypes[archetype]!.behaviour,
     );

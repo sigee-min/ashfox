@@ -6,7 +6,7 @@
 use super::stream::RegionalBudget;
 use ashfox_bevy_foundation::regional::{RegionalFileRef, RegionalTileRecord};
 use ashfox_bevy_foundation::{regional_file_path, verify_regional_bytes};
-use bevy::asset::{AssetPath, AssetServer, AsyncReadExt};
+use bevy::asset::{AssetPath, AssetServer, AsyncReadExt, AsyncSeekExt};
 use bevy::tasks::{IoTaskPool, Task};
 use std::any::{Any, TypeId};
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -358,6 +358,56 @@ impl RegionalSource {
             return Err(format!("{path}: incorrect length"));
         }
         Ok(bytes)
+    }
+
+    pub(crate) async fn voxel_ranges(
+        &self,
+        d: &ashfox_bevy_foundation::regional::RegionalVoxelDirectory,
+        needed: &[bool],
+    ) -> Result<Vec<Option<Vec<u8>>>, String> {
+        let mut out = Vec::with_capacity(needed.len());
+        for pack in &d.packs {
+            let at = out.len();
+            if !needed[at..at + pack.ranges.len()].contains(&true) {
+                out.resize_with(at + pack.ranges.len(), || None);
+                continue;
+            }
+            let path = self.path(&pack.file.path)?;
+            let source = self
+                .server
+                .get_source(path.source())
+                .map_err(|e| e.to_string())?;
+            let mut reader = source
+                .reader()
+                .read(path.path())
+                .await
+                .map_err(|e| e.to_string())?;
+            let mut cursor = 0;
+            for r in &pack.ranges {
+                if !needed[out.len()] {
+                    out.push(None);
+                    continue;
+                }
+                if cursor != r.offset {
+                    reader
+                        .seekable()
+                        .map_err(|e| e.to_string())?
+                        .seek(std::io::SeekFrom::Start(r.offset))
+                        .await
+                        .map_err(|e| e.to_string())?;
+                }
+                let mut bytes = vec![0; r.length as usize];
+                reader
+                    .read_exact(&mut bytes)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                cursor = r.offset + r.length;
+                verify_regional_bytes(&bytes, &r.sha256, &pack.file.path)
+                    .map_err(|e| e.to_string())?;
+                out.push(Some(bytes));
+            }
+        }
+        Ok(out)
     }
 
     /// Those of the named sections that the tile holds, from one read of the front of its pack.

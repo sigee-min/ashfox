@@ -24,6 +24,7 @@ import type {
   RegionalPointer,
   RegionalTileRecord,
 } from '../../../../library/sdk/spec/regionalIndex';
+import { voxelInputOf } from './voxels';
 import { refuse } from './files';
 import { assertGrounds, checkGroundHere, createWorldGate } from './gate';
 import type { CheckGround, Built, GroundTask } from './gate';
@@ -66,13 +67,16 @@ const checkTile = (
   gate: ReturnType<typeof createWorldGate> | undefined,
 ): Built[] => {
   const pack = readChecked(directory, tile.pack);
-  const inside = checkRegionalSections(tile, bounds);
+  checkRegionalSections(tile, bounds);
   for (const [name, { offset, length, sha256 }] of Object.entries(tile.sections)) {
     const digest =
       length === pack.length ? tile.pack.sha256 : sha256Of(pack.subarray(offset, offset + length));
     if (digest !== sha256) refuse(`${tile.pack.path} has a broken ${name} section`);
   }
-  return gate?.(tile, pack, inside) ?? [];
+  const d = tile.voxels;
+  const refs = new Map(d?.packs.map(({ file }) => [file.path, file]));
+  const input = d && voxelInputOf(d, (path) => readChecked(directory, refs.get(path)!));
+  return gate?.(tile, pack, input) ?? [];
 };
 
 /**
@@ -134,7 +138,7 @@ export const verifyGeneration = async (
     const side = header.tileBlocks;
     grounds.push({ kind: 'check-regional-ground', file, tile: record.tile, side });
     tiles += 1;
-    files += 1;
+    files += 1 + (record.tile.voxels?.packs.length ?? 0);
   }
   if (!header || !ended) return refuse('the index is cut off');
   if (hash.digest('hex') !== generation) refuse('the index is not the one its generation names');

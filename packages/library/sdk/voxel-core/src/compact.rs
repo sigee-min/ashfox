@@ -72,7 +72,7 @@ fn plane(d: usize) -> impl Iterator<Item = usize> {
     let stride = [1, 256, 16][d / 2];
     (0..CELLS).filter(move |i| i / stride % 16 == if d.is_multiple_of(2) { 15 } else { 0 })
 }
-impl Page {
+impl Page<'_> {
     pub(super) fn update(&mut self, edits: &[Edit], key: Cell) -> Result<bool, Error> {
         for e in edits {
             let (k, j) = e.cell.address();
@@ -95,7 +95,7 @@ impl Page {
             states: Vec::new(),
         };
         out.fractions.extend_from_slice(extra);
-        for &id in &self.ids {
+        for &id in self.ids.iter() {
             if !self.mapping.iter().any(|p| p.0 == id) {
                 let b = blocks[id as usize - 1];
                 collect(
@@ -108,7 +108,7 @@ impl Page {
         }
         let ranks = if let Some(base) = self.section_state.checked_sub(1) {
             blocks[base as usize].palette.fractions()
-        } else if !self.ground.is_empty() {
+        } else if self.ground.is_some() {
             &[0.5][..]
         } else {
             &[]
@@ -167,7 +167,7 @@ impl Page {
             .try_reserve_exact(quads.len())
             .map_err(|_| Error::Capacity)?;
         self.quads.extend_from_slice(quads);
-        if !self.ground.is_empty() {
+        if self.ground.is_some() {
             self.ground_sides(halos[3].as_ref())?;
         }
         Ok(())

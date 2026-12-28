@@ -798,7 +798,7 @@ fn raise(
                 entity.insert(ashfox_bevy_look::impact_lights::FixtureCaster(owner));
             }
             if let Some(id) = id {
-                if key.level == 0 && design.files.iter().any(|f| f.role == "bricks.bin") {
+                if key.level == 0 && design.voxels.is_some() {
                     entity.insert(super::trim::Partition(
                         open.base.generation,
                         id.clone(),

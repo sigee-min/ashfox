@@ -89,6 +89,11 @@ export interface RegionalStreamStats {
   readonly dependencyBytes?: number;
   /** Tile slots submitted for fenced retirement in this generation. */
   readonly retiredSlots?: number;
+  /** Editable pages and their halo, independent of the regional tile pools. */
+  readonly voxelPages?: number;
+  readonly voxelGpuBytes?: number;
+  readonly voxelWasmBytes?: number;
+  readonly voxelUploadPeak?: number;
 }
 
 interface Node<Loaded, Mounted> {
@@ -181,7 +186,17 @@ class RegionalStream<Loaded, Mounted> {
     this.budgetBlocked = false;
   }
 
-  private ready = (key: string) => this.nodes.get(key)?.mounted?.linking === false;
+  pages?: { stage(keys: Set<string>): Promise<void> | undefined; has(key: string): boolean };
+  private staging?: Promise<void>;
+  coverage(wanted: Iterable<string> = this.target) {
+    const keys = new Set<string>();
+    for (const group of [this.visible, wanted, this.target])
+      for (const k of group) if (this.index.tiles.get(k)?.voxels) keys.add(k);
+    return keys;
+  }
+  private ready = (key: string) =>
+    this.nodes.get(key)?.mounted?.linking === false &&
+    (!this.pages || !this.index.tiles.get(key)?.voxels || this.pages.has(key));
 
   private error(key: string): number {
     const tile = this.index.tiles.get(key)!;
@@ -292,6 +307,13 @@ class RegionalStream<Loaded, Mounted> {
     // intact, request the required children first and expose the pending transition.
     this.budgetBlocked = false;
     const keys = this.wants();
+    const staging = this.pages?.stage(this.coverage(keys));
+    if (staging && staging !== this.staging) {
+      this.staging = staging;
+      staging.catch((error) => {
+        this.lastError = String(error);
+      });
+    }
     this.wanted = [...keys]
       .map((key) => this.nodeOf(key))
       .sort(
@@ -314,6 +336,11 @@ class RegionalStream<Loaded, Mounted> {
       if (this.disposed) return;
       if (before !== this.clock) afterSwap?.();
       const waited = [...this.pending, ...this.linking];
+      if (this.staging) {
+        await this.staging;
+        this.staging = undefined;
+        continue;
+      }
       if (waited.length > 0) await Promise.race(waited);
       else if (this.clock === before) return;
     }

@@ -54,12 +54,47 @@ class VoxelContacts {
     private readonly hidden: ReadonlySet<string>,
     private readonly side: number,
   ) {}
+  covers(min: readonly number[], max: readonly number[], meters: number) {
+    return (
+      this.linked.runtime.abi.known(
+        Math.ceil(min[0]! / meters) - 1,
+        Math.ceil(min[1]! / meters - 0.5) - 1,
+        Math.ceil(min[2]! / meters) - 1,
+        Math.floor(max[0]! / meters),
+        Math.floor(max[1]! / meters),
+        Math.floor(max[2]! / meters),
+      ) === 1
+    );
+  }
+  private boxes(
+    at: { tile: number; x: number; y: number; z: number },
+    state: { material: string; layer: number },
+    boxes: SpatialBox[],
+    origin: SpatialPoint,
+    layer: VoxelContact['layer'],
+  ) {
+    for (let i = 0; ; i++) {
+      const b = this.linked.runtime.bounds(at, i);
+      if (!b) break;
+      boxes.push([
+        layer,
+        layer === 'structure' ? state.material : state.layer,
+        origin[0] + b[0]! * 16,
+        origin[1] + b[1]! * 16,
+        origin[2] + b[2]! * 16,
+        origin[0] + b[3]! * 16,
+        origin[1] + b[4]! * 16,
+        origin[2] + b[5]! * 16,
+      ]);
+    }
+  }
   refresh(owners: ReadonlyMap<bigint, number>) {
     this.fixturesChanged = this.removed.size > 0 || this.hidden.size > 0 || this.propsHidden;
     this.propsHidden = this.hidden.size > 0;
     this.touched.clear();
     for (const id of this.changes.keys()) this.touched.add(id);
     this.removed.clear();
+    const prior = new Map(this.changes);
     this.changes.clear();
     this.columns.clear();
     const { runtime, bricks, blocks } = this.linked;
@@ -80,9 +115,13 @@ class VoxelContacts {
         ? [(x - size[0] / 2) * 16, (y + originY!) * 16, (z - size[2] / 2) * 16]
         : [(x - tx * this.side) * 16, y * 16, (z - tz * this.side) * 16];
       const layer = placement ? 'structure' : 'terrain';
-      const boxes: SpatialBox[] = [];
       const at = { tile, x, y, z };
-      const state = blocks[runtime.inspect(at) - 1];
+      const value = runtime.sample(at);
+      const boxes: SpatialBox[] =
+        value === undefined
+          ? (prior.get(id)?.find((c) => c.origin.every((v, i) => v === origin[i]))?.boxes ?? [])
+          : [];
+      const state = blocks[(value ?? 0) - 1];
       if (
         placement &&
         before &&
@@ -92,20 +131,7 @@ class VoxelContacts {
         this.removed.add(id + '/light_' + x + '_' + y + '_' + z);
         this.fixturesChanged = true;
       }
-      for (let i = 0; state; i++) {
-        const b = runtime.bounds(at, i);
-        if (!b) break;
-        boxes.push([
-          layer,
-          placement ? state.material : state.layer,
-          origin[0] + b[0]! * 16,
-          origin[1] + b[1]! * 16,
-          origin[2] + b[2]! * 16,
-          origin[0] + b[3]! * 16,
-          origin[1] + b[4]! * 16,
-          origin[2] + b[5]! * 16,
-        ]);
-      }
+      if (state) this.boxes(at, state, boxes, origin, layer);
       const changes = this.changes.get(id) ?? [];
       changes.push({ origin, layer, boxes });
       this.changes.set(id, changes);
@@ -149,7 +175,7 @@ class VoxelContacts {
     }
     const foot = ticks / 2;
     const hit = runtime.trace([x + 0.5, foot + 1.001, z + 0.5], undefined, [0, 1, 0], 1);
-    return { ticks, walkable: !hit };
+    return { ticks: hit === undefined ? null : ticks, walkable: hit === 0 };
   }
 }
 export { VoxelContacts };

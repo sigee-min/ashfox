@@ -13,14 +13,14 @@ pub enum Lighting<'a> {
     Structure { sky: &'a [u8], size: [i32; 3] },
     Ground(&'a [u8]),
 }
-impl Lighting<'_> {
-    pub(crate) fn load(self, page: &mut transaction::Page) -> Result<usize, Error> {
+impl<'a> Lighting<'a> {
+    pub(crate) fn load(self, page: &mut transaction::Page<'a>) -> Result<usize, Error> {
         match self {
             Self::Unlit => Ok(0),
             Self::Structure { sky, size } => {
                 match sky.len() {
-                    1 => page.sky.fill(sky[0]),
-                    CELLS => page.sky.copy_from_slice(sky),
+                    1 => page.sky.to_mut().fill(sky[0]),
+                    CELLS => page.sky = alloc::borrow::Cow::Borrowed(sky),
                     _ => return Err(Error::Length),
                 }
                 size.into_iter().try_fold(1usize, |n, x| {
@@ -34,15 +34,13 @@ impl Lighting<'_> {
                 if bytes.len() != 2 && bytes.len() != 4 * CELLS {
                     return Err(Error::Length);
                 }
-                page.ground.reserve(CELLS * 2);
-                for i in 0..CELLS * 2 {
-                    let j = (i * 2) % bytes.len();
-                    let word = u16::from_le_bytes([bytes[j], bytes[j + 1]]);
-                    if word > 0x1fff {
-                        return Err(Error::Invalid);
-                    }
-                    page.ground.push(word);
+                if bytes
+                    .chunks_exact(2)
+                    .any(|p| u16::from_le_bytes([p[0], p[1]]) > 0x1fff)
+                {
+                    return Err(Error::Invalid);
                 }
+                page.ground = Some(Vec::new());
                 Ok(0)
             }
         }
@@ -151,6 +149,9 @@ impl World<'_> {
             let Lighting::Structure { size, .. } = self.tiles[start].lighting else {
                 continue;
             };
+            if self.tiles[start..end].iter().any(|t| t.base.is_none()) {
+                return Err(Error::Unavailable);
+            }
             self.sky.flags.fill(0);
             for t in start..end {
                 let key = self.tiles[t].index();
@@ -172,7 +173,7 @@ impl World<'_> {
                     };
                     let v = self.sky.values[idx];
                     if self.page(t).sky[j] != v {
-                        self.touch(t, false)?.sky[j] = v
+                        self.touch(t, false)?.sky.to_mut()[j] = v
                     }
                 }
             }
