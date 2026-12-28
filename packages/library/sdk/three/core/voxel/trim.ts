@@ -14,9 +14,8 @@ type VoxelModels = { exterior: ThreeGltf; interior?: ThreeGltf };
 interface VoxelTrimSource {
   points: THREE.DataTexture;
   triangles: number;
-  panes: boolean;
   bounds: THREE.Box3;
-  rows: VoxelTrim[];
+  rows: (VoxelTrim & { panes: number; opaque: number })[];
 }
 
 // GLTFLoader keeps the quantization transform on joint zero for leaf rigs.
@@ -104,7 +103,7 @@ function writeVoxelTrim(
 // The existing opaque draw pulls a triangle with a degenerate fourth corner.
 async function voxelTrims(d: RegionalVoxelDirectory, tables: VoxelTrimTables, models: VoxelModels) {
   checkVoxel(models.exterior && d.bricks.length);
-  const rows: VoxelTrim[] = [];
+  const rows: VoxelTrimSource['rows'] = [];
   let count = 0;
   const [width, , depth] = d.size!;
   const [x, y, z] = d.bricks[0]!.at;
@@ -127,8 +126,7 @@ async function voxelTrims(d: RegionalVoxelDirectory, tables: VoxelTrimTables, mo
   const height = Math.ceil((count * 5) / 1024);
   const data = new Float32Array(height * 4096),
     bounds = new THREE.Box3();
-  let k = 0,
-    panes = false;
+  let k = 0;
   for (const role of ['exterior', 'interior'] as const) {
     const table = tables[role],
       model = models[role];
@@ -141,22 +139,29 @@ async function voxelTrims(d: RegionalVoxelDirectory, tables: VoxelTrimTables, mo
       parts.set(ref.meshes * 65536 + ref.primitives, voxelTrimPart(mesh, origin));
     });
     const base = rows.length;
-    for (const row of table.rows) rows.push(row);
+    for (const row of table.rows) rows.push({ ...row, panes: 0, opaque: 0 });
     voxelTrimRuns(table, model.parser.json, (key, start, n, id) => {
       const part = parts.get(key);
       checkVoxel(part);
-      panes ||= part.pane;
+      rows[base + id]![part.pane ? 'panes' : 'opaque'] += n / 3;
       k = writeVoxelTrim(data, k, part, start, n, base + id, bounds);
     });
   }
   const points = new THREE.DataTexture(data, 1024, height, THREE.RGBAFormat, THREE.FloatType);
   points.needsUpdate = true;
-  return { points, panes, triangles: count / 3, bounds, rows };
+  return { points, triangles: count / 3, bounds, rows };
 }
 
 class VoxelTrimPlacement {
   readonly hidden: Uint32Array;
+  panes = 0;
+  opaque = 0;
+  changed?: () => void;
   constructor(readonly source: VoxelTrimSource) {
+    for (const row of source.rows) {
+      this.panes += row.panes;
+      this.opaque += row.opaque;
+    }
     this.hidden = new Uint32Array(4 * Math.ceil(source.rows.length / 128));
   }
   carrier(id: number) {
@@ -164,9 +169,15 @@ class VoxelTrimPlacement {
       bit = 1 << (id & 31);
     let missing = 0;
     return (shown: boolean) => {
+      const visible = missing === 0;
       missing += shown ? -1 : 1;
+      if (visible === (missing === 0)) return;
+      const row = this.source.rows[id]!;
+      this.panes += shown ? row.panes : -row.panes;
+      this.opaque += shown ? row.opaque : -row.opaque;
       if (missing) this.hidden[word]! |= bit;
       else this.hidden[word]! &= ~bit;
+      this.changed?.();
     };
   }
 }

@@ -41,7 +41,10 @@ export const hall = readFileSync(kiln, 'utf8').replace('"../module/', '"./');
 const lanterns = 'box { from = (5b, 1b, 4b); to = (7b, 3b, 5b); block = lamp; }';
 put(
   'a/kiln.ashfox',
-  hall.replace('floor ground {', cellar).replace('  roof {', lanterns + ' roof {'),
+  hall
+    .replace('palette {', 'palette { glass = solids.block_glass;')
+    .replace('floor ground {', cellar)
+    .replace('  roof {', lanterns + ' set { at = (3b, 1b, 3b); block = glass; } roof {'),
 );
 put('a/quay/quay.ashfox', readFileSync(join(kiln, '../../module/quay/quay.ashfox'), 'utf8'));
 put('a/post.ashfox', 'ashfox 1 model post {}');
@@ -242,6 +245,25 @@ export const hosted = async (root: string, banded = false): Promise<void> => {
   assert.equal(world.stats().residentBytes, resident);
   stop();
   if (banded) {
+    const panes = () => {
+      let draws = 0;
+      world.root.traverse((mesh) => {
+        if (mesh instanceof THREE.Mesh && mesh.visible && mesh.material.name === 'voxel_pane')
+          draws++;
+      });
+      return draws;
+    };
+    const baseline = panes();
+    const glass = { ...place[0], material: 'glass' };
+    assert.ok('revision' in world.restore(world.revision, empty));
+    assert.ok('revision' in world.applyEdits(world.revision, [glass]));
+    const glazed = world.save();
+    assert.equal(panes(), baseline + 1);
+    assert.ok('revision' in world.applyEdits(world.revision, [{ ...glass, action: 'break' }]));
+    assert.equal(panes(), baseline);
+    assert.ok('revision' in world.restore(world.revision, glazed));
+    assert.equal(panes(), baseline + 1);
+    assert.ok('revision' in world.restore(world.revision, changed));
     const rock = 'terrain.GrassTopSurface';
     // At the tile seam, read both blocks below the lip and the first deep block.
     for (const [z, band] of [
