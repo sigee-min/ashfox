@@ -33,5 +33,3 @@ export {
   type RegionalGroundCheck,
 } from '../export/targets/gltf/world/regional/check';
 export { regionalModelDraws } from '../export/targets/gltf/world/regional/maps';
-export { buildBlockHost } from '../export/targets/gltf/world/regional/host';
-export type { BlockHost, BlockHostOptions, openBlockHost as OpenBlockHost } from './blockHost';

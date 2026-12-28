@@ -81,10 +81,7 @@ vec2 bytes = round(_sky_edge.zw * 255.0);
 uint word = uint(dot(bytes, vec2(1.0, 256.0)));
 uvec4 shifts = uvec4(0u, 1u, 2u, 3u) * ASHFOX_EDGE_BITS;
 vAshfoxKinds = (uvec4(word) >> shifts) & ((1u << ASHFOX_EDGE_BITS) - 1u);
-bool contact = any(equal(vAshfoxKinds, uvec4(ASHFOX_GROUND))) || any(equal(vAshfoxKinds, uvec4(ASHFOX_WATER)));
-// 0 = unclassified geometry, 1 = dry face, 2 = contact gradient candidate.
-float faceState = min(_light_st.z, _light_st.w) > 0.0 ? (contact ? 2.0 : 1.0) : 0.0;
-vAshfoxFace = vec4(_light_st.zw, faceState, _sky_edge.y);
+vAshfoxFace = vec4(_light_st.zw, float(min(_light_st.z, _light_st.w) > 0.0), _sky_edge.x);
 #endif
 #ifndef ASHFOX_ATLAS_COUNT
 #ifdef ASHFOX_SCATTER_COLS
@@ -337,6 +334,29 @@ vec4 ashfoxLayerMeta = ashfoxArrLayer < 0.0 ? vec4(0.,0.,-1.,0.) : uAshfoxSurfac
 vec4 edgeDist = max(vec4(0.0), vec4(vAshfoxTerrainUv, vAshfoxFace.xy - vAshfoxTerrainUv).xzyw);
 bool hasFace = vAshfoxFace.z >= 0.5;
 uvec4 edgeKinds = hasFace ? vAshfoxKinds : uvec4(ASHFOX_CONTINUE);
+float faceSky = vAshfoxFace.w;
+#ifdef ASHFOX_VOXEL_SHELL
+  if (voxelTint.a > 0.0 && any(notEqual(voxelAxis, vec3(0.0)))) {
+    vec3 n = voxelOutward, u = voxelAxis, v = cross(u, n);
+    vec3 cell = clamp(floor(voxelLocal - n * 0.0001), vec3(0.0), vec3(15.0));
+    vec3 q = voxelLocal - cell - 0.5;
+    vec2 st = vec2(dot(q, u), dot(q, v)) + 0.5;
+    edgeDist = max(vec4(0.0), vec4(st, 1.0 - st).xzyw);
+    vec3 stride = vec3(1.0, 324.0, 18.0);
+    int center = 343 + int(dot(cell, stride));
+    int front = int(dot(n, stride));
+    for (int i = 0; i < 4; i++) {
+      vec3 dir = (i < 2 ? u : v) * ((i & 1) == 0 ? -1.0 : 1.0);
+      int next = center + int(dot(dir, stride));
+      if (dir.y < 0.0 && int(cell.y) == int(voxelByte(729))) edgeKinds[i] = ASHFOX_GROUND;
+      else if (edgeDist[i] < ASHFOX_EDGE_WIDTH) {
+        if (voxelFilled(next + front)) edgeKinds[i] = ASHFOX_CONCAVE;
+        else if (!voxelFilled(next)) edgeKinds[i] = voxelFilled(center - front) ? ASHFOX_CONVEX : ASHFOX_OPEN;
+      }
+    }
+  }
+  if (voxelTint.a > 0.0) faceSky = floor(voxelFaceLight().x * 127.5 + 0.25) / 127.0;
+#endif
 bool nearEdge = any(lessThan(edgeDist, vec4(ASHFOX_EDGE_WIDTH)));
 float ashfoxCavity = nearEdge ? ashfoxEdgeBand(ashfoxNearest(edgeDist, edgeKinds, ASHFOX_CONCAVE), ASHFOX_BORDER_WIDTH) : 0.0;
 #if ASHFOX_BORDERS
@@ -360,7 +380,7 @@ vec2 ashfoxBevelTiltUv = nearEdge ? ashfoxPomExposedBevel(edgeDist, edgeKinds, A
 vec3 ashfoxEdgeTilt = ashfoxTilt(ashfoxBevelTiltUv);
 #endif
 #if ASHFOX_WEATHERING
-vec4 ashfoxWeather = hasFace ? ashfoxWeatherResponse(edgeDist, edgeKinds, ashfoxCavity, int(ashfoxLayerMeta.y)) : vec4(0.0);
+vec4 ashfoxWeather = hasFace ? ashfoxWeatherResponse(edgeDist, edgeKinds, ashfoxCavity, int(ashfoxLayerMeta.y), faceSky) : vec4(0.0);
 #endif
 #endif
 #ifndef ASHFOX_ATLAS_COUNT

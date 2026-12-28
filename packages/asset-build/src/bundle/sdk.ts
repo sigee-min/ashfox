@@ -29,13 +29,13 @@ export const normalizeSdkTargets = (targets: readonly SdkTarget[]): readonly Sdk
   return SDK_TARGETS.filter((target) => chosen.has(target));
 };
 
-/** The Basis transcoder a Three.js page reads KTX2 textures with, where this build carries it. */
-export const threeTranscoderFiles = (): readonly BundleSdkFile[] => {
-  if (typeof ASHFOX_LOAD_THREE_TRANSCODER !== 'function') return [];
-  return ASHFOX_LOAD_THREE_TRANSCODER().map((file) => ({
-    target: 'three' as const,
-    fileName: file.fileName,
-    content: file.content,
+/** Browser dependencies shared by installed SDKs and the observation server. */
+export const threeRuntimeFiles = (): readonly BundleSdkFile[] => {
+  const basis =
+    typeof ASHFOX_LOAD_THREE_TRANSCODER === 'function' ? ASHFOX_LOAD_THREE_TRANSCODER() : [];
+  return [...basis, { fileName: 'ashfox-voxel.wasm', content: loadVoxelModule() }].map((file) => ({
+    target: 'three',
+    ...file,
   }));
 };
 
@@ -54,11 +54,6 @@ export const generateBundleRuntimeSdk = (
   const files: BundleSdkFile[] = orderedTargets.flatMap((target) =>
     generateRuntimeSdk(target, assetIds, hookSchemas.length > 0 ? { hookSchemas } : undefined),
   );
-  if (orderedTargets.includes('three'))
-    files.push(...threeTranscoderFiles(), {
-      target: 'three',
-      fileName: 'ashfox-voxel.wasm',
-      content: loadVoxelModule(),
-    });
+  if (orderedTargets.includes('three')) files.push(...threeRuntimeFiles());
   return files;
 };

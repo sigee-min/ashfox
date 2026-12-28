@@ -301,7 +301,7 @@ const collectVolumeSupports = (bounds: InteriorBounds, volumeBoxes: readonly Sub
   return { floorSupports, ceilingSupports };
 };
 
-export const shellLayout = (room: InteriorRoomInput, shape?: StructureRoomMeta['shape']) => {
+const shellLayout = (room: InteriorRoomInput, shape?: StructureRoomMeta['shape']) => {
   const bounds: InteriorBounds = {
     x0: room.bounds_from[0] + 1,
     x1: room.bounds_to[0] - 1,

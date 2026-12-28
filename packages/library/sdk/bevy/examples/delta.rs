@@ -1,4 +1,4 @@
-use ashfox_bevy::{BlockAction, BlockEdit, gameplay::delta::*};
+use ashfox_bevy::{RegionalVoxels, gameplay::delta::*};
 use std::collections::BTreeMap;
 type Check<T> = Result<T, DeltaError>;
 fn require(ok: bool) -> Check<()> {
@@ -84,22 +84,15 @@ pub struct DeltaBindings {
 }
 impl DeltaBindings {
     /// Capture live SDK owners after fixed dispatch. Supply the verified host asset
-    /// binding and consume all outstanding edit receipts before calling.
+    /// binding for the current world.
     pub fn capture(
         world: &World,
         base: &impl DeltaBase,
-        blocks: &DeltaBlocks,
         host: &impl crate::MountHost,
         asset: impl Fn(&AssetKey) -> String,
     ) -> Check<DeltaDocument> {
-        let (r, cut) = blocks.settled()?;
-        if world
-            .get_resource::<crate::AshfoxRegionalState>()
-            .and_then(|s| s.revision())
-            .is_some_and(|revision| revision != r)
-        {
-            return Err(Busy);
-        }
+        let cut = world.save().map_err(|_| Busy)?;
+        let r = base.revision();
         let (bindings, rows) = DeltaBindings::settled(world, asset)?;
         let tick = world.resource::<EntityTick>().0;
         let period = world.resource::<Time<Fixed>>().timestep().as_secs_f64();
@@ -135,19 +128,20 @@ impl DeltaBindings {
             entities.push(row)
         }
         require(links.is_empty())?;
-        Ok(DeltaDocument {
+        DeltaDocument {
             world: r.world.clone(),
             base_digest: r.base_digest.clone(),
-            revision: cut,
+            revision: 0,
             tick,
             period,
-            cells: blocks.cells(),
+            cells: vec![],
             removed,
             entities,
             interactions,
             sequences,
             windows,
-        })
+        }
+        .with_voxel_cut(&cut)
     }
 }
 impl DeltaBindings {
@@ -270,8 +264,8 @@ impl DeltaBindings {
 pub trait DeltaCandidate: Sized {
     /// Read after fixed dispatch, returning Busy during any pending change.
     fn read(&self) -> Check<DeltaDocument>;
-    /// Rebuild through ordinary BlockTransaction publication and wait for its receipt.
-    fn publish(&mut self, batch: Vec<BlockEdit>) -> Check<()>;
+    /// Restore the validated projection in the isolated regional world.
+    fn restore_voxels(&mut self, bytes: &[u8]) -> Check<()>;
     /// Bind a fresh identity, absolute frame and silent action.
     fn spawn(&mut self, entity: &DeltaEntity) -> Check<()>;
     /// Resolve a socket after all identities have been created.
@@ -296,27 +290,7 @@ pub trait DeltaCandidate: Sized {
             return Err(DeltaError::Stale);
         }
         let mut next = open()?;
-        for action in [BlockAction::Break, BlockAction::Place] {
-            let batch: Vec<_> = doc
-                .cells
-                .iter()
-                .filter_map(|c| {
-                    let material = if action == BlockAction::Break {
-                        &c.before
-                    } else {
-                        &c.after
-                    };
-                    Some(BlockEdit {
-                        cell: c.cell,
-                        action,
-                        material: material.clone()?,
-                    })
-                })
-                .collect();
-            if !batch.is_empty() {
-                next.publish(batch)?;
-            }
-        }
+        next.restore_voxels(&doc.voxel_projection()?)?;
         for row in &actors {
             next.spawn(row)?;
         }

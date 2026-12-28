@@ -7,7 +7,6 @@ mod cluster_shape;
 mod clusters;
 mod interiors;
 mod lamps;
-mod live;
 mod look;
 mod maps;
 mod material;
@@ -58,7 +57,7 @@ pub(crate) fn with_picture(
 ) -> Result<RegionalTile, String> {
     let bytes = sections.get("mesh").ok_or("a tile needs a mesh")?;
     // Point lights reach the finest tiles; the baked lamp light stands in for them beyond.
-    let mut picture = mesh::read_meshes(bytes, record.key(), &record.closing, bodies)?;
+    let mut picture = mesh::read_meshes(bytes, record, bodies)?;
     picture.plants = read_list(sections.get("decoration"))?;
     let cells = (header.tile_blocks as usize).pow(2);
     let held = |p: &RegionalDecoration| {
@@ -109,6 +108,11 @@ impl Plugin for RegionalDrawPlugin {
         if app.get_sub_app(RenderApp).is_none() {
             return;
         }
+        voxel_material::install(app);
+        app.add_systems(
+            bevy::app::PostUpdate,
+            trim::attach.before(bevy::transform::TransformSystems::Propagate),
+        );
         clusters::install(app);
         actors::install(app);
         let uploads = ready::Uploads::default();
@@ -156,6 +160,12 @@ impl Plugin for RegionalDrawPlugin {
             Update,
             models::remember_switches.before(AshfoxSet::StreamDiff),
         )
+        .add_systems(
+            bevy::app::PostUpdate,
+            material::sync_surfaces
+                .after(ashfox_bevy_look::interiors::SyncRoomFields)
+                .before(bevy::asset::AssetEventSystems),
+        )
         .insert_resource(RegionalRenderer)
         .init_resource::<pool::Changes>()
         .insert_resource(uploads)
@@ -163,23 +173,20 @@ impl Plugin for RegionalDrawPlugin {
         .add_systems(
             Update,
             (
-                (
-                    look::bind_look,
-                    spawn::open_surfaces,
-                    spawn::draw_tiles,
-                    models::raise_models,
-                    interiors::furnish,
-                    live::update,
-                    playback::structures,
-                    playback::switch_joints,
-                    playback::animate,
-                    actors::move_actors,
-                    spawn::marker_visibility,
-                )
-                    .chain()
-                    .in_set(AshfoxSet::SpawnBudget),
-                material::sync_surfaces.in_set(AshfoxSet::LookBind),
-            ),
+                look::bind_look,
+                spawn::open_surfaces,
+                voxel::sync,
+                spawn::draw_tiles,
+                models::raise_models,
+                interiors::furnish,
+                playback::structures,
+                playback::switch_joints,
+                playback::animate,
+                actors::move_actors,
+                spawn::marker_visibility,
+            )
+                .chain()
+                .in_set(AshfoxSet::SpawnBudget),
         );
     }
 }

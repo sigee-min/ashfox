@@ -1,22 +1,20 @@
 //! Link verified regional sections once. The core borrows the resulting catalogue and grids.
 //! No renderer, asset server or compiler is needed to query a resident generation.
-#[cfg(feature = "render")]
-pub use super::draw::{
-    trim::{Detail, VisibilityPage, Window},
-    voxel::{Arena, Draw, Upload},
-    voxel_material::{Buckets, Ground, Pages, Pane, Shell, ground, install},
-};
 pub use ashfox_voxel_core as core;
 
+use ashfox_bevy_foundation::regional::spatial::Surface as ContactSurface;
 use ashfox_voxel_core::{
     Block, Brick, CELLS, Error, Light, Lighting, Palette, Placement, Surface, Tile,
 };
 use serde::Deserialize;
 use std::sync::Arc;
 
+mod operations;
+pub(crate) use operations::Scratch;
+pub use operations::{RegionalVoxels, VoxelAction, VoxelEdit, VoxelError, VoxelRevision};
 mod resident;
 mod trim;
-pub use resident::{Input, Resident, Work, prepare};
+pub(crate) use resident::{BUDGET, Resident};
 pub use trim::Role;
 
 #[derive(Deserialize)]
@@ -47,47 +45,74 @@ struct Instance {
     transform: usize,
 }
 #[derive(Deserialize)]
+/// An authored prop and the block supporting it.
 pub struct Support {
+    /// Index in the interior prop list.
     pub prop: usize,
+    /// Support in placement-local blocks.
     pub cell: [i32; 3],
 }
 #[derive(Deserialize)]
+/// One entry in the regional face material table.
 pub struct Material {
+    /// Logical block identifier used in saves.
     pub block: String,
+    /// Ground reflectance used by the light lattice.
     pub albedo: Option<[f32; 3]>,
+    /// Index in the texture array for this section.
     pub layer: Option<u8>,
+    /// Solid colour when the face has no texture layer.
     pub tint: Option<String>,
+    /// Optional light emitted by this face.
     pub emission: Option<Emission>,
 }
 #[derive(Deserialize)]
+/// Light attached to a named joint.
 pub struct Emission {
+    /// Joint in the authored model.
     pub joint: String,
+    /// Photometric data for a local light.
     pub source: Option<Source>,
 }
 #[derive(Deserialize)]
+/// Light colour and extent in the section.
 pub struct Source {
+    /// RGB components.
     pub color: [f32; 3],
+    /// Strength of the light.
     pub intensity: f32,
+    /// Radius in blocks.
     pub radius: f32,
 }
 #[derive(Deserialize)]
+/// Contact properties of one palette state.
 pub struct Collision {
+    /// Surface material identifier.
     pub material: String,
+    /// Packed collision flags.
     pub flags: u8,
     #[serde(default)]
+    /// Whether the surface permits climbing.
     pub climbable: bool,
     #[serde(default)]
+    /// Whether the surface supports standing.
     pub standable: bool,
 }
 #[derive(Default)]
+/// Verified brick sections of one immutable delivery.
 pub struct Generation<'a> {
+    /// Sections in decode order.
     pub sections: Vec<Section<'a>>,
+    /// Face materials addressed by linked palettes.
     pub materials: Vec<Material>,
 }
+/// Borrowed brick data for ground or a shared structure.
 pub struct Section<'a> {
     bytes: &'a [u8],
     pub(crate) trim: trim::Trim<'a>,
+    /// Stable placement identities and block transforms.
     pub placements: Vec<(String, Placement)>,
+    /// Prop supports in this section.
     pub anchors: Vec<Support>,
     bricks: Vec<([i32; 3], Brick, Lighting<'a>)>,
     collisions: Vec<Collision>,
@@ -230,7 +255,15 @@ struct Grid<'a> {
     lighting: Lighting<'a>,
 }
 
+pub(crate) struct Collider {
+    pub flags: u8,
+    pub surface: Arc<ContactSurface>,
+}
+
+/// Block states shared by all instances of a generation.
 pub struct Catalogue<'a> {
+    pub(crate) collision: Vec<Collider>,
+    /// Canonical block table passed to the transaction core.
     pub blocks: Vec<Block<'a>>,
     grids: Vec<Grid<'a>>,
 }
@@ -303,7 +336,21 @@ impl Generation<'_> {
                                 ports,
                                 surface,
                             )?;
-                            rows.push(((&m.block, rank[index]), rows.len(), block));
+                            rows.push((
+                                (&m.block, rank[index]),
+                                rows.len(),
+                                block,
+                                Collider {
+                                    flags: collision.flags,
+                                    surface: Arc::new(if matches!(lighting, Lighting::Ground(_)) {
+                                        ContactSurface::Index(u32::from(
+                                            m.layer.ok_or(Error::Palette)?,
+                                        ))
+                                    } else {
+                                        ContactSurface::Name(m.block.clone())
+                                    }),
+                                },
+                            ));
                         }
                         *e.insert(offset)
                     }
@@ -314,7 +361,9 @@ impl Generation<'_> {
         rows.sort_by_key(|r| r.0);
         let mut remap = vec![0; rows.len()];
         let mut blocks = Vec::with_capacity(rows.len());
-        for (_, old, block) in rows {
+        let mut collision = Vec::with_capacity(rows.len());
+        for (_, old, block, shape) in rows {
+            collision.push(shape);
             blocks.push(block);
             remap[old] = blocks.len().try_into().map_err(|_| Error::Capacity)?;
         }
@@ -335,15 +384,22 @@ impl Generation<'_> {
                 }
             })
             .collect();
-        Ok(Catalogue { blocks, grids })
+        Ok(Catalogue {
+            blocks,
+            grids,
+            collision,
+        })
     }
 }
+/// Placed bricks in the order required by the transaction core.
 pub struct Layout<'a> {
+    /// Bricks sorted by placement and brick key.
     pub tiles: Vec<Tile<'a>>,
-    sections: Vec<Vec<usize>>,
+    pub(crate) sections: Vec<Vec<usize>>,
 }
 
 impl Catalogue<'_> {
+    /// Place a list of decoded sections at the supplied transforms.
     pub fn layout(&self, placements: &[(usize, Placement)]) -> Result<Layout<'_>, Error> {
         let mut tiles = Vec::new();
         for &(section, placement) in placements {

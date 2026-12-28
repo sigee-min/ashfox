@@ -6,9 +6,7 @@
  * triangles or render LODs participate. A sphere is a capsule with a zero axis.
  *
  * Read the finest tile's spatial range and each referenced spatial.json with
- * readSpatial. Index spatialLeaf by regionalChunkKey. On RegionalEdits commit,
- * discard the before ranges of each RegionalDirty and load after.spatial and
- * after.placements together. Never mix instances from different generations.
+ * readSpatial. Index spatialLeaf by regionalChunkKey.
  *
  * Spawn readiness uses querySpatial(snapshot, { origin, probe: capsule, limit,
  * path: { kind: 'ground', travel: drop } }) for support and a second call with
@@ -654,7 +652,7 @@ export function querySpatial(snapshot: SpatialSnapshot, query: SpatialQuery): Sp
 
 /** Build a leaf from its range and the existing placement ranges in the 3x3
  * compiler neighbourhood. Missing ranges fail closed. Pass [] for known empty lists.
- * A spatial range in RegionalDirty invalidates this leaf atomically with placements. */
+ * Resolve all placement references from the same generation. */
 export function spatialLeaf(
   revision: RegionalRevision,
   tile: { readonly x: number; readonly z: number },

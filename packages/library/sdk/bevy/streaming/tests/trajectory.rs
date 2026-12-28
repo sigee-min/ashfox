@@ -20,6 +20,45 @@ fn regional_vectors_take_memory_in_one_order() {
     use ashfox_bevy_streaming::regional::{RegionalBudget, RegionalStream};
     let vectors: serde_json::Value =
         serde_json::from_str(include_str!("../../../spec/regionalVectors.json")).unwrap();
+    // Shared AFXD cut. The application owns the lever and fixed-step clock.
+    use ashfox_bevy_streaming::delta::{DeltaCell, DeltaDocument, DeltaError, DeltaInteraction};
+    let full = DeltaDocument {
+        world: "lane".into(),
+        base_digest: "a".repeat(64),
+        revision: 1,
+        tick: 27,
+        period: 0.05,
+        cells: vec![DeltaCell {
+            cell: [-1, 1, 0],
+            before: Some("stone".into()),
+            after: None,
+        }],
+        interactions: vec![DeltaInteraction {
+            id: "lever".into(),
+            revision: 1,
+            active: true,
+            blocked: false,
+            value: 0.5,
+        }],
+        removed: vec![],
+        entities: vec![],
+        sequences: vec![],
+        windows: vec![],
+    };
+    let bytes = full.serialize().unwrap();
+    let cut = full.voxel_projection().unwrap();
+    assert_eq!(
+        sha256_hex(&cut),
+        "b53b3236477e09df8d12c89c979d208d5c396e91c443dc0803d9d7b32708aedd"
+    );
+    assert_eq!(
+        full.clone().with_voxel_cut(&bytes).unwrap_err(),
+        DeltaError::ApplicationContent
+    );
+    assert_eq!(
+        full.with_voxel_cut(&cut).unwrap().serialize().unwrap(),
+        bytes
+    );
     let case = &vectors["residency"];
     let file = serde_json::json!({ "path": "p", "bytes": 1, "sha256": "sha256:0" });
     let layer = serde_json::json!({ "wet": true, "snow": true, "triplanar": false,
@@ -46,52 +85,12 @@ fn regional_vectors_take_memory_in_one_order() {
         record.remove("key");
         let rest = serde_json::json!({ "neighbours": 0, "minTick": 0, "maxTick": 1, "water": [],
             "triangles": 0, "placements": 0, "pack": file, "sections": {"mesh": section},
-            "closing": { "east": none, "west": none, "south": none, "north": none } });
+            "deckIndices":0,"closing": { "east": none, "west": none, "south": none, "north": none } });
         record.extend(rest.as_object().unwrap().clone());
         lines.push(tile.to_string());
     }
     lines.push(serde_json::json!({ "tiles": tiles.len() }).to_string());
     let index = std::sync::Arc::new(read_regional_index(&lines.join("\n")).unwrap());
-    {
-        use ashfox_bevy_foundation::regional::{RegionalCompletion, RegionalEdits};
-        let mut outer = header.clone();
-        outer["bounds"]["maxTx"] = 0.into();
-        let text = [&[outer.to_string()], &lines[1..]].concat().join("\n");
-        let mut edits = RegionalEdits::open("w", 1, &text, tiles.len(), text.len()).unwrap();
-        let columns = [serde_json::from_value(case["eye"].clone()).unwrap()];
-        let keys = edits.dependencies(&columns).unwrap();
-        assert_eq!(
-            keys,
-            [
-                "w/0/1/0", "w/0/1/1", "w/0/2/0", "w/0/2/1", "w/1/0/0", "w/1/1/0"
-            ]
-        );
-        let mut ticket = edits.revision().clone();
-        ticket.revision += 1;
-        let records: Vec<_> = keys
-            .iter()
-            .map(|key| {
-                let mut tile = edits.tile(key).unwrap().clone();
-                tile.pack.sha256 = tile.sections["mesh"].sha256.clone();
-                tile
-            })
-            .collect();
-        for data in *b"yxx" {
-            let replies = keys
-                .iter()
-                .rev()
-                .map(|key| RegionalCompletion {
-                    key: key.clone(),
-                    ticket: ticket.clone(),
-                    bytes: vec![data],
-                })
-                .collect();
-            let before = edits.revision().revision;
-            let result = edits.swap(ticket.clone(), &columns, records.clone(), replies);
-            assert_eq!(result.is_ok(), data == b'x' && before == 0);
-        }
-        assert_eq!(edits.revision(), &ticket);
-    }
     for (at, wrong) in [
         ("tilePx", "3"),
         ("layers/0/borderLayer", "1"),
@@ -531,49 +530,8 @@ fn regional_vectors_take_memory_in_one_order() {
             assert_eq!(ground.walkable_at(x, z, None), None);
         }
         if name == "live" {
-            use ashfox_bevy_foundation::regional::spatial::SpatialWorld;
             until(&mut a, &|a| rs::<Log>(a).1);
             a.world_mut().resource_mut::<AshfoxRegionalConfig>().still = true;
-            use ashfox_bevy_foundation::regional::RegionalCompletion;
-            let mut state = a.world_mut().resource_mut::<AshfoxRegionalState>();
-            state
-                .enable_edits(tiles.len(), lines.iter().map(String::len).sum())
-                .unwrap();
-            for corrupt in [false, true, false] {
-                let mut state = a.world_mut().resource_mut::<AshfoxRegionalState>();
-                let columns = [[224, 32]];
-                let mut ticket = state.revision().unwrap().clone();
-                ticket.revision += 1;
-                let mut records = Vec::new();
-                let mut replies = Vec::new();
-                let leaf = TileKey::new(0, 3, 0);
-                for k in [leaf, TileKey::new(1, 1, 0)] {
-                    let mut record = index.tiles[&k].clone();
-                    record.pack.sha256 = record.sections["mesh"].sha256.clone();
-                    records.push(record);
-                    replies.push(RegionalCompletion {
-                        ticket: ticket.clone(),
-                        key: k.chunk_key("w"),
-                        bytes: vec![if corrupt { b'!' } else { b'x' }],
-                    });
-                }
-                state
-                    .stage_revision(ticket.clone(), &columns, records, replies)
-                    .unwrap();
-                let previous = ticket.revision - 1;
-                assert_eq!(state.revision().unwrap().revision, previous);
-                if corrupt {
-                    until(&mut a, &|a| regional(a).revision_error().is_some());
-                    assert_eq!(regional(&a).revision().unwrap().revision, previous);
-                    continue;
-                }
-                until(&mut a, &|a| regional(a).revision() == Some(&ticket));
-                let state = regional(&a);
-                assert!(!state.stats().unwrap().settled);
-                assert_eq!(rs::<SpatialWorld>(&a).revision(), &ticket);
-                let current = state.tile_record(leaf).unwrap();
-                assert_eq!(current.pack.sha256, current.sections["mesh"].sha256);
-            }
         }
     }
 

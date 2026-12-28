@@ -8,8 +8,10 @@
 use super::models::{Dress, Models, Scenes};
 use super::spawn::{anchor_of, quarter, stand};
 use crate::regional::plugin::{AshfoxRegionalState, AshfoxTileFailed};
+use crate::regional::spatial::Cells;
 use crate::regional::stream::RegionalStream;
 use crate::regional::world::OpenWorld;
+use ashfox_bevy_foundation::regional::spatial::SpatialVoxels;
 use ashfox_bevy_foundation::regional::{
     REGIONAL_INTERIOR_HYSTERESIS_METERS, REGIONAL_INTERIOR_LOAD_METERS, RegionalArchetype,
     RegionalHeader, RegionalPlacement, RegionalProp, TileKey,
@@ -21,6 +23,7 @@ use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::ChildOf;
 use bevy::ecs::system::{Commands, ResMut};
 use bevy::math::{DVec3, Quat, Vec3};
+use bevy::prelude::DetectChangesMut;
 use bevy::transform::components::Transform;
 use bevy::world_serialization::WorldAssetRoot;
 use std::collections::{HashMap, HashSet};
@@ -29,7 +32,7 @@ use std::collections::{HashMap, HashSet};
 struct Room {
     archetype: usize,
     /// A room carried by the exterior needs no additional entities.
-    entities: Vec<Entity>,
+    entities: Vec<(Entity, Option<String>)>,
     progress: Option<f64>,
     backing: Option<(Entity, Option<Entity>)>,
 }
@@ -48,6 +51,7 @@ impl Room {
         building: Entity,
         pane: Option<Entity>,
         metres: f64,
+        cells: Option<&Cells>,
     ) {
         // The outer hysteresis band holds files only. Inside the admission radius
         // use the same smooth curve in both directions, before pane transmission.
@@ -80,8 +84,13 @@ impl Room {
             }
         }
         if (previous == 0.) != (t == 0.) {
-            for &entity in &self.entities {
-                commands.entity(entity).insert(visibility(t == 0.));
+            for (entity, id) in &self.entities {
+                let detached = cells
+                    .zip(id.as_deref())
+                    .is_some_and(|(c, id)| !c.attached(id));
+                commands
+                    .entity(*entity)
+                    .insert(visibility(t == 0. || detached));
             }
         }
     }
@@ -138,6 +147,26 @@ pub(crate) struct Interiors {
 }
 
 impl Interiors {
+    pub(crate) fn sync_anchors(&self, ecs: &mut bevy::prelude::World, cells: &Cells) {
+        for room in self
+            .rooms
+            .values()
+            .filter(|r| r.progress.is_some_and(|t| t > 0.))
+        {
+            for (entity, id) in &room.entities {
+                if let Some(id) = id
+                    && let Some(mut visible) = ecs.get_mut::<Visibility>(*entity)
+                {
+                    visible.set_if_neq(if cells.attached(id) {
+                        Visibility::Inherited
+                    } else {
+                        Visibility::Hidden
+                    });
+                }
+            }
+        }
+    }
+
     pub(super) fn uses(&self, at: usize) -> bool {
         self.held.contains_key(&Part::Prop(at))
     }
@@ -159,7 +188,7 @@ impl Interiors {
                 commands.entity(backing).try_insert(Visibility::Inherited);
             }
         }
-        for entity in room.entities {
+        for (entity, _) in room.entities {
             commands.entity(entity).try_despawn();
         }
     }
@@ -230,14 +259,8 @@ fn furnish_world(
     scenes: &Scenes,
     look: &Dress,
 ) -> Vec<(TileKey, String)> {
-    let index = open
-        .pending
-        .as_ref()
-        .map_or(&open.index, |p| &p.index)
-        .clone();
-    let source = open.pending.as_ref().map_or(&open.source, |p| &p.source);
-    let mut waiting = false;
-    let mut error = None;
+    let index = &open.index;
+    let source = &open.source;
     let header = &index.header;
     let inside = &mut open.picture.interiors;
     let mut near = Vec::new();
@@ -246,15 +269,7 @@ fn furnish_world(
     // Only the finest tiles own placements a room can be entered at.
     for &key in open.picture.shown.iter().filter(|key| key.level == 0) {
         let current = open.tiles.get(&key).zip(open.picture.resident.get(&key));
-        let next = open
-            .pending
-            .as_ref()
-            .and_then(|p| p.tiles.get(&key))
-            .zip(open.picture.staged.get(&key));
-        for (staged, (tile, resident)) in [(false, current), (true, next)]
-            .into_iter()
-            .filter_map(|(s, pair)| pair.map(|v| (s, v)))
-        {
+        if let Some((tile, resident)) = current {
             let origin = resident.origin;
             let Some(root) = resident.root else {
                 continue;
@@ -270,10 +285,7 @@ fn furnish_world(
                 }
                 // No exterior entity will ever arrive. Excluding this placement before
                 // release also returns any parts that no surviving room still needs.
-                if matches!(
-                    open.picture.models.settled(source.authored(p.archetype)),
-                    Some(Err(_))
-                ) {
+                if matches!(open.picture.models.settled(p.archetype), Some(Err(_))) {
                     continue;
                 }
                 let id = (root, p.id.clone());
@@ -289,21 +301,15 @@ fn furnish_world(
                         .rooms
                         .get(&id)
                         .is_some_and(|room| room.progress.is_some());
-                    if staged {
-                        waiting |= !ready;
-                    } else {
-                        inside.pending |= !ready;
-                        if metres == 0. && !ready {
-                            inside.inside_pending = true;
-                            if inside.failed.contains(&p.id) || inside.crowded.contains(&p.id) {
-                                open.failure = Some(format!(
-                                    "required interior {} unavailable in {key:?}",
-                                    p.id
-                                ));
-                            }
+                    inside.pending |= !ready;
+                    if metres == 0. && !ready {
+                        inside.inside_pending = true;
+                        if inside.failed.contains(&p.id) || inside.crowded.contains(&p.id) {
+                            open.failure =
+                                Some(format!("required interior {} unavailable in {key:?}", p.id));
                         }
                     }
-                    near.push((metres, key, root, origin, p, id, staged));
+                    near.push((metres, key, root, origin, p, id));
                 }
             }
         }
@@ -320,12 +326,12 @@ fn furnish_world(
     let (stream, models) = (&mut open.stream, &mut open.picture.models);
     inside.release(header, stream, models, &scenes.memory);
     let mut failed = Vec::new();
-    for (metres, key, root, origin, p, id, staged) in near {
-        let at = source.authored(p.archetype);
+    for (metres, key, root, origin, p, id) in near {
+        let at = p.archetype;
         let Some(interior) = &header.archetypes[at].interior else {
             continue;
         };
-        if !staged && inside.failed.contains(&p.id) {
+        if inside.failed.contains(&p.id) {
             continue;
         }
         if !inside.rooms.contains_key(&id) {
@@ -333,10 +339,6 @@ fn furnish_world(
             let need: HashSet<Part> = need.collect();
             let bytes = need.iter().map(|&part| weight(header, part)).sum();
             if bytes > 0 && !stream.hold(bytes) {
-                if staged {
-                    error = Some("interior budget exceeded".into());
-                    continue;
-                }
                 if inside.crowded.insert(p.id.clone()) {
                     let why = "the memory budget has no room for it";
                     failed.push((key, format!("interior of {}: {why}", p.id)));
@@ -355,12 +357,8 @@ fn furnish_world(
         });
         // Until every scene is ready the backing alone covers the opening.
         if let Some((building, pane)) = room.backing {
-            // Hidden replacement geometry must not illuminate the live room.
-            if !staged && open.replaced.contains(&key) {
-                enable_room_light(commands, building);
-            }
-            if room.progress.is_some() || room.entities.iter().all(|&e| scenes.stands(e)) {
-                room.reveal(commands, building, pane, metres);
+            if room.progress.is_some() || room.entities.iter().all(|&(e, _)| scenes.stands(e)) {
+                room.reveal(commands, building, pane, metres, open.voxels.as_deref());
             }
             continue;
         }
@@ -382,10 +380,6 @@ fn furnish_world(
         });
         let parts = shell.into_iter().chain(props).collect::<Vec<_>>();
         if let Some(message) = parts.iter().flatten().find_map(|(m, _)| m.err()) {
-            if staged {
-                error = Some(message.to_string());
-                continue;
-            }
             failed.push((key, format!("interior of {}: {message}", p.id)));
             inside.failed.insert(p.id.clone());
             inside.empty(&id, commands);
@@ -400,26 +394,26 @@ fn furnish_world(
             continue;
         };
         room.backing = Some((building, pane));
-        if !staged {
-            enable_room_light(commands, building);
-        }
+        enable_room_light(commands, building);
         for (slot, (model, place)) in parts.into_iter().flatten().enumerate() {
             let held = WorldAssetRoot(model.unwrap().clone());
             let mut entity = commands.spawn((held, place, ChildOf(root), Visibility::Hidden));
             look.apply(&mut entity);
+            let mut anchor = None;
             if let Some(prop) = interior
                 .props
                 .get(slot.wrapping_sub(usize::from(interior.shell)))
             {
                 let index = slot - usize::from(interior.shell);
+                let id = serde_json::json!([p.id, index]).to_string();
                 if !header.archetypes[prop.archetype].leaves.is_empty() {
-                    let id = serde_json::json!([p.id, index]).to_string();
                     entity.insert(super::models::LeafRig::new(
                         &id,
                         prop.archetype,
-                        open.serial,
+                        open.base.generation,
                     ));
                 }
+                anchor = Some(id);
                 models.play(prop.archetype, &mut entity, &p.id, slot);
                 models.fixtures(
                     &mut entity,
@@ -430,9 +424,14 @@ fn furnish_world(
                     false,
                 );
             } else {
-                entity.insert(super::live::Placement::new(&p.id, open.serial, true));
+                entity.insert(super::trim::Partition(
+                    open.base.generation,
+                    p.id.clone(),
+                    at,
+                    crate::regional::voxels::Role::Interior,
+                ));
                 if !header.archetypes[at].leaves.is_empty() {
-                    entity.insert(super::models::LeafRig::new(&p.id, at, open.serial));
+                    entity.insert(super::models::LeafRig::new(&p.id, at, open.base.generation));
                 }
                 models.fixtures(
                     &mut entity,
@@ -443,13 +442,7 @@ fn furnish_world(
                     true,
                 );
             }
-            room.entities.push(entity.id());
-        }
-    }
-    if let Some(p) = open.pending.as_mut() {
-        p.rooms_waiting = waiting;
-        if error.is_some() {
-            p.failure = error;
+            room.entities.push((entity.id(), anchor));
         }
     }
     if !failed.is_empty() {

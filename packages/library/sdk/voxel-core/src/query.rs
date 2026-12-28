@@ -70,6 +70,22 @@ impl Bounds {
     }
 }
 impl World<'_> {
+    /// Local solid bounds for exact shape queries in an engine's spatial index.
+    pub fn cell_box(&self, cell: Cell, index: usize) -> Result<Option<Bounds>, Error> {
+        let Some(i) = self.cell(cell)?.checked_sub(1) else {
+            return Ok(None);
+        };
+        let block = self.blocks[i as usize];
+        if block.mask == 0 {
+            return Ok(None);
+        }
+        let state = block.palette.state(block.state).ok_or(Error::Palette)?;
+        let point = |r: [u8; 3]| r.map(|rank| f64::from(fraction(block.palette, rank)));
+        Ok(state.boxes().get(index).map(|shape| Bounds {
+            min: point(shape.low),
+            max: point(shape.high),
+        }))
+    }
     fn intersect(
         &self,
         id: u16,

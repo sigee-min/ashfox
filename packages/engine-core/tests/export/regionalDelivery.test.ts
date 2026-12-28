@@ -61,7 +61,6 @@ import { sampleBaseTicks } from '../../src/compiler/world/regions/catchment';
 import { propagateBlockLight } from '../../src/lighting/voxelLight';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { buildRayPayload } from '../../src/export/targets/gltf/world/regional/bricks';
-import { captureQuads, liveQuads } from '../../src/export/targets/gltf/world/regional/quads';
 import { turned } from '../../src/export/targets/gltf/world/regional/columns';
 import { CELL_FLAG } from '../../src/export/targets/gltf/world/regional/types';
 import { createRecordScope } from '../../src/project/stdlib/records';
@@ -69,7 +68,6 @@ import { checkDelivery, insides, withDelivery } from '../support/regionalfaces';
 import { registerTest } from '../support/pending';
 import {
   initialLights,
-  kilnStructure,
   KIT,
   WORLD,
   post,
@@ -744,6 +742,7 @@ const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) =
     let standing: readonly string[] = [];
     let lit: string[] = [];
     const interiors = createRegionalInteriors(world, {
+      hidden: new Set(),
       stream,
       draw: {
         cover: (next) => (opacity = next),
@@ -1435,178 +1434,8 @@ const run = async (root: string): Promise<void> => {
   assert.match(refusal({ eye_above: undefined }, 1e-4)!, /haze never hides the ground/);
   // The reader states a length in millimetres.
   assert.match(refusal({ eye_above: 4000 })!, /Preview "gate" stands .* over eye_above = 4m/);
-  const build = compiler.buildBlockHost({ ...world, archetypeOf }, () => ({
-    kind: 'structure',
-    product: kilnStructure.structure,
-    modelSources: kilnStructure.modelSources,
-  }));
-  const first = await publishRegional(root, build.outputs);
-  const { header, tiles: kept, halls, text } = checkDelivery(first.directory, plan);
-  const edits = await spec.RegionalEdits.open('w', 1, text, kept.size, first.writtenBytes);
-  {
-    const live = await openRegionalSource('current.json', {
-      fetchFn: async (url) => new Response(readFileSync(join(root, String(url)))),
-    });
-    const blocks = new RegionalSpatial(live, 'w');
-    const signal = new AbortController().signal;
-    const budget = first.writtenBytes;
-    const overlay = await live.edits('w', blocks.revision.generation, budget, signal);
-    const editor = await build.open('w', blocks.revision.generation, budget);
-    const at = plan.zones[0]!.structures[1]!;
-    const placement = halls.find((p) => p.id === at.id)!;
-    const base = live.index.header.archetypes[placement.archetype]!;
-    const { x, y, z } = at.origin;
-    await blocks.load(Math.floor(x / header.tileBlocks), Math.floor(z / header.tileBlocks));
-    const wall = {
-      origin: [x - 4, y / 2 + 1.5, z + 4.5],
-      probe: { kind: 'point' },
-      path: { kind: 'cast', direction: [1, 0, 0], travel: 4 },
-      limit: 4,
-    } as const;
-    const host = { limit: 2, permit: () => true, occupants: () => [] };
-    const firstCut = new Map<string, string>();
-    for (const [n, offset] of [4, 5, 5, 4].entries()) {
-      const action = n < 2 ? ('break' as const) : ('place' as const);
-      const cell = [x - 2, y / 2 + 1, z + offset] as const;
-      const changes = [{ cell, action, material: 'bricks' }];
-      const command = { expected: blocks.revision, commandId: String(n), changes };
-      const slot = header.archetypes.length + (n % 2);
-      if (!n) await assert.rejects(editor.prepare(command, AbortSignal.abort()));
-      const product = await editor.prepare(command);
-      assert.throws(() => editor.discard({ ...command, commandId: 'other' }, 'rejected'));
-      await assert.rejects(editor.prepare(command));
-      const prepare = (reply = product) => blocks.prepareBlocks(command, reply, host, budget);
-      if (!n) {
-        for (const file of base.files.filter((f) => f.role.endsWith('.glb')))
-          captureQuads(base, readFileSync(join(first.directory, file.path)));
-        for (const geometry of [{}, undefined]) {
-          const { bytes } = liveQuads(product.placements[0]!, base, base, geometry, base.bounds);
-          const size = new DataView(bytes.buffer).getUint32(0, true);
-          const { runs } = JSON.parse(new TextDecoder().decode(bytes.slice(4, 4 + size)));
-          const roles = new Set();
-          for (const run of runs) {
-            roles.add(run.role);
-            assert.deepEqual([run.removed, run.indices, run.vertices], [[0, run.count], 0, 0]);
-          }
-          assert.deepEqual(roles, new Set(geometry ? ['exterior', 'interior'] : []));
-        }
-      }
-      const wrong = { ...product.placements[0]!, placement: at.id + '-other' };
-      for (const { key, bytes } of product.completed) {
-        const record = product.records.find((r) => spec.regionalChunkKey('w', r) === key)!;
-        const prior = overlay.tile(key)!;
-        assert.equal(record.sections.placements?.sha256, prior.sections.placements?.sha256);
-        // Restoring the second column must reproduce the first cut across the
-        // seam, including light in leaves that do not own this placement.
-        if (n === 0) firstCut.set(key, record.pack.sha256);
-        if (n === 2 && firstCut.has(key)) assert.equal(record.pack.sha256, firstCut.get(key));
-        if (n === 3) {
-          const authored = kept.get(spec.regionalTileKey(record.level, record.x, record.z))!;
-          for (const [role, section] of Object.entries(authored.sections))
-            assert.equal(record.sections[role]?.sha256, section.sha256, role);
-        }
-        assert.equal(bytes.length === 0, JSON.stringify(prior) === JSON.stringify(record));
-        if (bytes.length && overlay.payload(key)) {
-          const changed = Object.entries(record.sections).filter(
-            ([role, section]) => prior.sections[role]?.sha256 !== section.sha256,
-          );
-          assert.equal(
-            bytes.length,
-            changed.reduce((sum, [, section]) => sum + section.length, 0),
-          );
-        }
-      }
-      const empty = product.completed.map((c) => ({ ...c, bytes: new Uint8Array() }));
-      const corrupt = structuredClone(product.placements);
-      corrupt[0]!.files.at(-1)!.fill(0);
-      for (const invalid of [
-        { placements: [wrong] },
-        { placements: corrupt },
-        { completed: [] },
-        { completed: empty },
-      ])
-        assert.deepEqual((await prepare({ ...product, ...invalid }))(), { failure: 'unavailable' });
-      if (!n) {
-        const completed = product.completed.filter((_, i) => !product.records[i]!.level);
-        const records = product.records.filter((r) => !r.level);
-        assert.deepEqual((await prepare({ ...product, records, completed }))(), {
-          failure: 'unavailable',
-        });
-      }
-      const commit = await prepare();
-      assert.deepEqual((await prepare())(), { failure: 'unavailable' });
-      assert.equal(blocks.query(wall).status, n === 0 ? 'hit' : 'miss');
-      const receipt = commit();
-      nav.advance(blocks, 0);
-      assert.deepEqual(receipt, { command, revision: product.ticket });
-      assert.ok('revision' in receipt);
-      assert.throws(() => editor.confirm({ command, revision: command.expected }));
-      if (!n) {
-        editor.discard(command, 'uncertain');
-        await assert.rejects(editor.prepare(command));
-        assert.throws(() => editor.confirm(receipt));
-        editor.resynchronise(receipt);
-      } else editor.confirm(receipt);
-      assert.deepEqual(editor.state.revision, blocks.revision);
-      assert.throws(() => editor.confirm(receipt));
-      await assert.rejects(editor.prepare({ ...command, commandId: 'old' }));
-      assert.deepEqual(commit(), { failure: 'stale' });
-      assert.equal(blocks.query(wall).status, n === 3 ? 'hit' : 'miss');
-      assert.equal(live.index.header.archetypes[placement.archetype], base);
-      const design = live.index.header.archetypes[slot]!;
-      const restored = design.files.every((f, i) => f.sha256 === base.files[i]!.sha256);
-      assert.equal(restored, n === 3);
-      const payload = product.placements[0]!.files;
-      assert.ok(payload.at(-1)!.length);
-      assert.equal(
-        payload.slice(0, -1).every((f) => !f.length),
-        restored,
-      );
-      const holes = design.interior!.rooms.flatMap((r) => r.openings);
-      assert.equal(
-        holes.some((o) => o.id === 'north_arch_4_4_2'),
-        n !== 3,
-      );
-    }
-    editor.close();
-    blocks.dispose();
-    live.residency.dispose();
-  }
-  const columns = [[-1, -1]] as const;
-  const keys = edits.dependencies(columns);
-  assert.deepEqual(keys.slice(0, 4), ['w/0/-1/-1', 'w/0/-1/0', 'w/0/0/-1', 'w/0/0/0']);
-  const records = keys.map((key) => edits.tile(key)!);
-  const ticket = { ...edits.revision, revision: 1 };
-  const replies = records
-    .map((record) => ({
-      ticket: { ...ticket },
-      key: spec.regionalChunkKey('w', record),
-      bytes: readFileSync(join(first.directory, record.pack.path)),
-    }))
-    .reverse();
-  const prepare = () => edits.prepare(ticket, columns, records, replies);
-  await assert.rejects(edits.prepare(ticket, columns, records, replies.slice(1)));
-  const reply = replies[0]!;
-  reply.ticket.generation--;
-  await assert.rejects(prepare());
-  reply.ticket.generation++;
-  reply.bytes[0]! ^= 1;
-  await assert.rejects(prepare());
-  reply.bytes[0]! ^= 1;
-  const reuse = replies.map((c) => ({ ...c, bytes: new Uint8Array() }));
-  const retained = await edits.prepare(ticket, columns, records, reuse);
-  const swap = await prepare();
-  assert.equal(edits.revision.revision, 0);
-  assert.deepEqual(
-    swap().map((d) => d.key),
-    keys,
-  );
-  assert.throws(swap);
-  assert.throws(retained);
-  assert.equal(
-    (await publishRegional(root, { edits, sourceRevision: header.revision })).generation,
-    first.generation,
-  );
+  const first = await publishRegional(root, compiler.writeRegional({ ...world, archetypeOf }));
+  const { header, tiles: kept, text } = checkDelivery(first.directory, plan);
   const finestTile = [...kept.values()].find((tile) => tile.level === 0)!;
   const parent = [...kept.values()].find(
     (tile) => tile.level === 1 && tile.wayEdgeErrorBlocks === -1,

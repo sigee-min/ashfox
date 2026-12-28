@@ -143,19 +143,11 @@ pub struct AshfoxRegionalState {
 }
 
 impl OpenWorld {
-    fn publish_collision(&mut self, commands: &mut Commands, previous: Option<&mut SpatialWorld>) {
-        if let Some((mut world, allowance)) = self.collision.staged.take() {
-            if let Some(old) = previous
-                && self.installed
-            {
-                world.inherit_motion(old);
-            }
+    fn publish_collision(&mut self, commands: &mut Commands) {
+        if let Some((world, allowance)) = self.collision.staged.take() {
             commands.insert_resource(world);
             commands.insert_resource(allowance);
             self.installed = true;
-            if let Some(committed) = self.committed.take() {
-                commands.queue(committed);
-            }
         }
     }
 }
@@ -471,7 +463,6 @@ fn drive_regional_world(
     let state = &mut *state;
     for world in state.open.iter_mut().chain(&mut state.next) {
         world.step = Default::default();
-        world.replaced.clear();
     }
     let Some(observer) = host.observer.iter().next() else {
         return;
@@ -530,7 +521,7 @@ fn drive_regional_world(
             state.fail(&mut commands, why);
         } else if next.covers() {
             state.drop_open(&mut commands);
-            next.publish_collision(&mut commands, None);
+            next.publish_collision(&mut commands);
             state.open = Some(next);
             arrived = true;
         } else {
@@ -555,16 +546,11 @@ fn drive_regional_world(
         commands.trigger(AshfoxTileFailed { key, message });
     }
     if arrived {
-        ground.open(&open.index.header);
+        ground.open(&open.index.header, open.voxels.clone());
     }
     for &key in &open.step.hide {
         ground.hide(key);
         commands.trigger(AshfoxTileLeft { key });
-    }
-    for &key in &open.replaced {
-        if open.stream.is_shown(key) {
-            ground.show(key, open.tiles[&key].ground.clone());
-        }
     }
     for &key in &open.step.show {
         if let Some(tile) = open.tiles.get(&key) {
@@ -595,7 +581,7 @@ fn drive_regional_world(
     #[cfg(feature = "render")]
     let view = view && (!host.config.still || open.stream.query_only || open.picture.complete());
     if open.collision.ready && (open.announced || view && (!host.config.still || stats.settled)) {
-        open.publish_collision(&mut commands, spatial.as_deref_mut());
+        open.publish_collision(&mut commands);
         if !open.announced {
             open.announced = true;
             commands.trigger(AshfoxRegionalWorldReady);

@@ -11,6 +11,19 @@ const SDK_BUNDLE_EXTENSIONS = Object.freeze(['.ts', ...SDK_TEXT_EXTENSIONS]);
 const SDK_TEXT_LOADERS = Object.freeze({ '.glsl': 'text' });
 const PUBLIC_SDK_DIRS = Object.freeze(['content', 'language', 'shader-core', 'spec', 'three']);
 
+/** Sibling files a bundled Three.js world player fetches at runtime. */
+const threeRuntimePaths = (root) => {
+  const basis = path.join(root, 'node_modules/three/examples/jsm/libs/basis');
+  return {
+    'basis_transcoder.js': path.join(basis, 'basis_transcoder.js'),
+    'basis_transcoder.wasm': path.join(basis, 'basis_transcoder.wasm'),
+    'ashfox-voxel.wasm': path.join(
+      root,
+      'packages/library/sdk/voxel-core/generated/ashfox-voxel.wasm',
+    ),
+  };
+};
+
 const readText = (filename) => fs.readFileSync(filename, 'utf8').replace(/\r\n/g, '\n');
 
 const readBevyAllowlist = (repoRoot) => {
@@ -73,6 +86,7 @@ const registerSdkTextExtensions = (repoRoot) => {
 };
 
 module.exports = Object.freeze({
+  threeRuntimePaths,
   SDK_TEXT_EXTENSIONS,
   SDK_TEXT_LOADERS,
   loadSdkLibraryBundle,

@@ -47,8 +47,7 @@ import { isAshfoxLoopClip } from './glbPrepare';
 import type { RegionalSource } from './regionalSource';
 import type { RegionalTextures } from './regionalTextures';
 import { RegionalSlots } from './regionalSlots';
-import { livePlacements } from './gameplay/edits/catalog';
-import { placementBuffer, regionalGeometry } from './regionalGeometry';
+import { regionalGeometry } from './regionalGeometry';
 import type { RegionalTileData } from './regionalTile';
 import type { AshfoxCrowdMeta } from './types';
 import { windowRadiance, type WindowLighting } from './worldInteriorLighting';
@@ -475,42 +474,18 @@ function bindDrivers(
     if (target !== undefined && target >= 0) driven.set(part.joint.driver, target);
   }
 }
-function placementTemplate(part: RegionalArchetypePart, m: number, p: number) {
-  const geometry = new THREE.BufferGeometry();
-  geometry.setIndex(part.geometry.index);
-  for (const [name, attr] of Object.entries(part.geometry.attributes))
-    geometry.setAttribute(name, attr);
-  const buffer = placementBuffer(geometry);
-  const material = part.material.clone();
-  return { m, p, part, buffer, material };
+function retainMovingJoints(part: RegionalArchetypePart) {
+  // Only moving joints survive. The voxel pages own fixed walls and their trim.
+  const joints = part.geometry.getAttribute('skinIndex'),
+    index = part.geometry.index!;
+  if (!part.leaves || !joints) return false;
+  const elements: number[] = [];
+  for (let i = 0; i < index.count; i++)
+    if (part.leaves[joints.getX(index.getX(i))]) elements.push(i);
+  if (!elements.length) return false;
+  Object.assign(part, subset(part, elements));
+  return true;
 }
-
-const templates = new WeakMap<
-  readonly RegionalArchetypePart[],
-  ReturnType<typeof placementTemplate>[]
->();
-const recycleLive = new WeakMap<THREE.BufferGeometry, ReturnType<typeof placementBuffer>>();
-
-function editedParts(base: RegionalArchetypeModel, design: RegionalArchetype, inside: boolean) {
-  const role = inside ? 'interior' : 'exterior';
-  const pending = new Set(livePlacements.get(design)!.parts.filter((run) => run.role === role));
-  const originals = templates.get(base.parts);
-  if (!originals) throw new Error('Missing placement template');
-  const parts = originals.flatMap(({ m, p, part, buffer, material }) => {
-    const run = [...pending].find((run) => run.m === m && run.p === p);
-    if (run) pending.delete(run);
-    const geometry = buffer.edit(run);
-    const index = geometry.index;
-    const cuts = casterRanges(design.targets, inside, m, p);
-    indexEmission(geometry, casterRanges(design.targets, inside, m, p, 'faces'));
-    if (geometry.index === index) recycleLive.set(geometry, buffer);
-    const copy = { ...part, geometry, cuts, material: material.clone(), far: undefined };
-    return part.leaves ? [copy] : emissionParts(copy);
-  });
-  if (pending.size) throw new Error('Missing authored primitive');
-  return { parts };
-}
-
 async function exteriorParts(
   gltf: ThreeGltf,
   textures: RegionalTextures,
@@ -520,6 +495,7 @@ async function exteriorParts(
 ) {
   const batch = inside ? undefined : archetype.batch;
   const motion = propMotion(gltf);
+  const voxel = archetype.files.some((file) => file.role === 'bricks.bin');
 
   const split = motion && batch && publishedParts(gltf, batch.runs);
   const surfaces = await Promise.all(
@@ -528,11 +504,9 @@ async function exteriorParts(
       page: await textures.page(layer.page, layer.layer, signal),
     })),
   );
-  const originals: ReturnType<typeof placementTemplate>[] = [];
   const parts = meshesOf(gltf.scene).flatMap((mesh) => {
     const part = partOf(mesh);
     const ref = gltf.parser.associations.get(mesh) as { meshes: number; primitives: number };
-    if (archetype.interior) originals.push(placementTemplate(part, ref.meshes, ref.primitives));
     part.cuts = casterRanges(archetype.targets, inside, ref.meshes, ref.primitives);
     indexEmission(
       part.geometry,
@@ -544,13 +518,13 @@ async function exteriorParts(
         throw new Error('Regional prop material has no surface');
       part.surface = surfaces[material];
     }
+    if (voxel && !part.backing && !retainMovingJoints(part)) return [];
     if (part.leaves) return [part];
     if (split) return split(mesh, part);
     const skin = mesh as THREE.SkinnedMesh;
     const rigid = motion && skin.isSkinnedMesh ? jointParts(skin, part, motion) : [part];
     return rigid.flatMap(emissionParts);
   });
-  if (originals.length) templates.set(parts, originals);
   bindDrivers(parts, gltf, archetype, inside);
   return { parts, motion };
 }
@@ -619,14 +593,8 @@ const uploadInTurns = async (
 
 /** Model maps belong to the load, even when several material slots sample one map. */
 const releaseModel = (model: RegionalArchetypeModel, textures: RegionalTextures): void => {
-  for (const { buffer, material } of templates.get(model.parts) ?? []) {
-    buffer.dispose();
-    material.dispose();
-  }
   for (const { geometry, material, far } of model.parts) {
-    const buffer = recycleLive.get(geometry);
-    if (buffer) buffer.release(geometry);
-    else geometry.dispose();
+    geometry.dispose();
     far?.dispose();
     material.dispose();
   }
@@ -647,7 +615,7 @@ function modelReservation(key: number, design: RegionalArchetype) {
     .reduce((n, file) => n + file.bytes, 0);
   return {
     bytes,
-    id: 'model/' + key + '/' + (livePlacements.get(design)?.path ?? design.files[0]!.sha256),
+    id: 'model/' + key + '/' + design.files[0]!.sha256,
   };
 }
 
@@ -667,25 +635,6 @@ async function modelLeaves(
     await regionalBody(source, archetypeOf(key), scope),
     source.index.header.blockMeters,
   );
-}
-
-async function readPlacement(
-  files: RegionalSource,
-  textures: RegionalTextures,
-  loader: ReturnType<typeof regionalGeometry>,
-  archetype: RegionalArchetype,
-  scope: AbortSignal,
-  key: number,
-  own: THREE.Texture[],
-  models: Map<number, RegionalArchetypeModel>,
-  load: (k: number, scope: AbortSignal, outside: boolean, files: RegionalSource) => Promise<void>,
-) {
-  const live = livePlacements.get(archetype);
-  if (!live) return readModel(files, textures, loader, archetype, scope, key < 0, own);
-  const original = key < 0 ? insideKey(live.source) : live.source;
-  await load(original, scope, false, files);
-  scope.throwIfAborted();
-  return editedParts(models.get(original)!, archetype, key < 0);
 }
 
 /** A model is held by every tile, room or flight that references it. */
@@ -720,17 +669,7 @@ export const createRegionalModels = (
     const own: THREE.Texture[] = [];
     let model: RegionalArchetypeModel | undefined;
     try {
-      const parts = await readPlacement(
-        files,
-        textures,
-        loader,
-        archetype,
-        scope,
-        key,
-        own,
-        models,
-        load,
-      );
+      const parts = await readModel(files, textures, loader, archetype, scope, key < 0, own);
       const leaves = await modelLeaves(files, key, archetype, scope);
       model = {
         ...parts,
@@ -870,21 +809,6 @@ export const regionalPlacementMatrix = (
     -sin, 0, cos, z * blockMeters + sin * px - cos * pz,
     0, 0, 0, 1,
   ); // prettier-ignore
-};
-
-/** The side of a tile is open to a wall while its neighbour is not shown at the same level. */
-const closeSides = (held: ReadonlyMap<string, RegionalTileData>): void => {
-  for (const data of held.values()) {
-    const { level, x, z } = data.tile;
-    // East, west, south and north, as `REGIONAL_SIDES` lists them.
-    const beside = [
-      regionalTileKey(level, x + 1, z),
-      regionalTileKey(level, x - 1, z),
-      regionalTileKey(level, x, z + 1),
-      regionalTileKey(level, x, z - 1),
-    ];
-    data.closeSides?.(beside.reduce((open, key, side) => open | (+!held.has(key) << side), 0));
-  }
 };
 
 /** The depth and distance materials of the see-through array materials. */
@@ -1100,17 +1024,15 @@ class RegionalDraw {
     const set = this.setFor(key, model, 1);
     let ready = false;
     try {
-      if (!livePlacements.has(model.design)) {
-        this.deps.compile(set.holder);
-        await linked(current);
-      }
+      this.deps.compile(set.holder);
+      await linked(current);
       ready = current();
     } finally {
       if (!ready && this.sets.get(key) === set) this.forget(key);
     }
   }
 
-  show(data: RegionalTileData, shown: boolean, other?: RegionalTileData): void {
+  show(data: RegionalTileData, shown: boolean): void {
     data.root.visible = shown;
     const water = bindWaterMeshes(
       data.root,
@@ -1124,25 +1046,16 @@ class RegionalDraw {
     const { level, x, z } = data.tile;
     const key = regionalTileKey(level, x, z);
     if (shown) this.shownTiles.set(key, data);
-    else if (!other) this.shownTiles.delete(key);
+    else this.shownTiles.delete(key);
     this.moved = true;
-    if (data.placements !== other?.placements) this.changeSpots(data.placements, shown);
-    if (data.plants !== other?.plants) this.changeSpots(data.plants, shown);
+    this.changeSpots(data.placements, shown);
+    this.changeSpots(data.plants, shown);
   }
 
   private changeSpots(list: readonly RegionalPlacement[], shown: boolean) {
     const include = shown ? this.additions : this.removals;
     const exclude = shown ? this.removals : this.additions;
     for (const p of list) if (!exclude.delete(p)) include.add(p);
-  }
-
-  replace(old: RegionalTileData, next: RegionalTileData) {
-    const shown = old.root.visible;
-    if (shown) this.show(old, false, next);
-    if (old.root === next.root) this.pairsOf.set(next, this.pairsOf.get(old)!);
-    else this.detach(old);
-    this.slots.replace(old, next);
-    if (shown) this.show(next, true, old);
   }
 
   detach(data: RegionalTileData) {
@@ -1160,7 +1073,6 @@ class RegionalDraw {
     this.slots.collect();
     if (!this.moved) return false;
     this.moved = false;
-    closeSides(this.shownTiles);
     this.updateClusters();
     for (const archetype of this.dirty) this.rebuild(archetype);
     this.dirty.clear();

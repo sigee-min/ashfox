@@ -30,7 +30,7 @@ impl World<'_> {
         let (k, j) = p.address();
         Ok(self.lookup(k)?.map_or(0, |i| self.live[i].light[j]))
     }
-    pub(crate) fn enqueue(&mut self, p: Cell, old: u8) -> Result<(), Error> {
+    pub(crate) fn enqueue(&mut self, p: Cell, old: u16) -> Result<(), Error> {
         if self.queue.len() >= self.budget.steps {
             return Err(Error::Capacity);
         }
@@ -57,7 +57,7 @@ impl World<'_> {
                     let level = self.optical(self.live[i].ids[j]).emission;
                     if level != 0 {
                         self.live[i].light[j] = level;
-                        self.enqueue(position(self.tiles[i].index(), j), level)?;
+                        self.enqueue(position(self.tiles[i].index(), j), level.into())?;
                     }
                 }
             }
@@ -90,7 +90,7 @@ impl World<'_> {
                             self.touch(t, false)?
                         };
                         target.light[k] = value;
-                        self.enqueue(q, value)?;
+                        self.enqueue(q, value.into())?;
                     }
                 }
             }
@@ -103,7 +103,7 @@ impl World<'_> {
             let (i, j) = self.locate(p, false)?.unwrap();
             let old = self.page(i).light[j];
             self.touch(i, false)?.light[j] = 0;
-            self.enqueue(p, old)?;
+            self.enqueue(p, old.into())?;
         }
         let mut head = 0;
         while head < self.queue.len() {
@@ -120,9 +120,9 @@ impl World<'_> {
                 while let Some((q, _)) = neighbors.next(self)? {
                     let (i, j) = self.locate(q, false)?.unwrap();
                     let level = self.page(i).light[j];
-                    if level != 0 && level < old {
+                    if level != 0 && u16::from(level) < old {
                         self.touch(i, false)?.light[j] = 0;
-                        self.enqueue(q, level)?;
+                        self.enqueue(q, level.into())?;
                     }
                 }
             }

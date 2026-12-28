@@ -67,12 +67,18 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
     let base = info & 1073741823u;
     @if(ASHFOX_GROUND) {
         let tick = vec3<u32>(round(p * vec3<f32>(1.,2.,1.)));
+        @if(!PREPASS_PIPELINE) {
+            let bank = pages[pages[table - 1u] + tick.x + 17u * tick.z];
+            let coverage = f32(bank & 1u);
+            let height = f32(bitcast<i32>(bank) >> 1u) * 0.5 * model[1].y + model[3].y;
+            out.world_tangent = vec4<f32>(height * coverage, coverage, 0., 0.);
+        }
         let address = face * 9537u + tick.x + 17u*tick.z + 289u*tick.y;
         let sample = pages[base + (tag & 1u)*57222u + address];
         let tint = (vec3<u32>(sample) >> vec3<u32>(16u,18u,20u)) & vec3<u32>(3u);
         out.uv = vec2<f32>(f32(sample & 255u) / 255.,f32((sample >> 8u) & 1u));
         let contact = 1. - f32((sample >> 22u) & 3u) * 0.2;
-        out.uv_b = vec2<f32>((0.5 + contact * 15.) / 16.,f32(layer << 8u));
+        out.uv_b = vec2<f32>((0.5 + contact * 15.) / 16.,f32((layer << 8u) | ((material >> 8u) & 128u)));
         out.color = vec4<f32>(1. + vec3<f32>(tint)*0.175,0.);
     } @else {
         out.uv = select(uv,vec2<f32>(-uv.y,uv.x),rotated);

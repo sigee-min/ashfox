@@ -172,7 +172,7 @@ pub struct World<'a> {
     pub(crate) patch: Vec<Edit>,
     pub(crate) next: Vec<Edit>,
     pub(crate) cut: u64,
-    pub(crate) queue: Vec<(Cell, u8)>,
+    pub(crate) queue: Vec<(Cell, u16)>,
 }
 pub(crate) fn adjacent(mut p: Cell, d: usize) -> Result<Cell, Error> {
     let v = &mut p.1[d / 2];
@@ -235,7 +235,9 @@ impl<'a> World<'a> {
                     return Err(Error::Palette);
                 }
             }
-            let mut page = Page::new(if tile.base.is_some() { budget.quads } else { 0 })?;
+            // Reserve edited pages at the transaction ceiling. Immutable pages
+            // begin with just their exposed faces, including none underground.
+            let mut page = Page::new(0)?;
             if let Some(ids) = tile.base {
                 if ids.iter().any(|&v| v as usize > blocks.len()) {
                     return Err(Error::Palette);

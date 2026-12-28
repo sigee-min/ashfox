@@ -186,25 +186,6 @@ pub(crate) struct RegionalSections {
 }
 
 impl RegionalSections {
-    /// Snapshot only the requested ranges of a pack verified by RegionalEdits::swap.
-    pub(crate) fn committed(tile: &RegionalTileRecord, pack: &[u8], names: &[&str]) -> Self {
-        let mut bytes = Vec::new();
-        let mut ranges = BTreeMap::new();
-        for &name in names {
-            if let Some(range) = tile.sections.get(name) {
-                let start = bytes.len();
-                bytes.extend_from_slice(
-                    &pack[range.offset as usize..(range.offset + range.length) as usize],
-                );
-                ranges.insert(name.to_owned(), start..bytes.len());
-            }
-        }
-        Self {
-            bytes: Arc::new(bytes),
-            ranges,
-        }
-    }
-
     pub(crate) fn get(&self, name: &str) -> Option<&[u8]> {
         self.bytes.get(self.ranges.get(name)?.clone())
     }
@@ -221,9 +202,6 @@ pub(crate) fn prefix_bytes(tile: &RegionalTileRecord, names: &[&str]) -> u64 {
 pub(crate) struct RegionalSource {
     #[cfg(feature = "render")]
     pub(crate) formats: bevy::image::CompressedImageFormats,
-    pub(super) files: HashMap<String, Arc<Vec<u8>>>,
-    pub(super) active: HashMap<String, usize>,
-    pub(super) live: HashMap<usize, Arc<super::quads::LiveModel>>,
     cache: Arc<Mutex<Cache>>,
     server: AssetServer,
     current: AssetPath<'static>,
@@ -231,11 +209,6 @@ pub(crate) struct RegionalSource {
 }
 
 impl RegionalSource {
-    #[cfg(feature = "render")]
-    pub(super) fn authored(&self, slot: usize) -> usize {
-        self.live.get(&slot).map_or(slot, |model| model.source)
-    }
-
     pub(crate) fn new(
         budget: RegionalBudget,
         server: AssetServer,
@@ -245,9 +218,6 @@ impl RegionalSource {
         Self {
             #[cfg(feature = "render")]
             formats: bevy::image::CompressedImageFormats::NONE,
-            files: HashMap::new(),
-            active: HashMap::new(),
-            live: HashMap::new(),
             cache: Arc::new(Mutex::new(Cache {
                 budget,
                 waiting: Default::default(),
@@ -397,18 +367,7 @@ impl RegionalSource {
         names: &[&str],
     ) -> Result<RegionalSections, String> {
         let path = self.path(&tile.pack.path)?;
-        let end = prefix_bytes(
-            tile,
-            &[
-                "mesh",
-                "height",
-                "nav",
-                "sub",
-                "spatial",
-                "placements",
-                "decoration",
-            ],
-        );
+        let end = prefix_bytes(tile, names);
         let server = self.server.clone();
         let at = path.clone();
         let bytes = self
@@ -433,9 +392,6 @@ impl RegionalSource {
 
     /// A whole file of the generation, verified.
     pub(crate) async fn file(&self, file: &RegionalFileRef) -> Result<Arc<Vec<u8>>, String> {
-        if let Some(bytes) = self.files.get(&file.path) {
-            return Ok(bytes.clone());
-        }
         let path = self.path(&file.path)?;
         let server = self.server.clone();
         let digest = file.sha256.clone();

@@ -29,6 +29,19 @@ pub extern "C" fn inspect(tile: usize, x: i32, y: i32, z: i32) -> i32 {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn cell_box(tile: usize, x: i32, y: i32, z: i32, index: usize) -> i32 {
+    run(|s| {
+        let cell = s.cell(tile, x, y, z)?;
+        let Some(b) = s.world()?.cell_box(cell, index)? else {
+            return Ok(0);
+        };
+        s.output[..3].copy_from_slice(&b.min);
+        s.output[3..6].copy_from_slice(&b.max);
+        Ok(1)
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn trace(
     ray: bool,
     x: f64,

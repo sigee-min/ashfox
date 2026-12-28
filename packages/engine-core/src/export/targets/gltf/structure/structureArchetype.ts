@@ -824,23 +824,6 @@ const propsOf = (
   });
 
 /** A structure's blocks and models, and the surface tiles its blocks show. */
-export function editGeometry(
-  product: StructureProduct,
-  layersFor: (tiles: readonly ArrayTile[]) => readonly number[],
-) {
-  const { tiles, materials, inside } = collectFaces(product);
-  const layers = layersFor(tiles);
-  const { center, halfExtent } = computePositionsBounds(materials.map((f) => f.positions));
-  return {
-    min: center.map((v, i) => v - halfExtent[i]!),
-    max: center.map((v, i) => v + halfExtent[i]!),
-    exterior: structureGeometry(product.id, materials, layers, backingsOf(product)),
-    interior: inside.length
-      ? structureGeometry(product.id + '_interior', inside, layers)
-      : undefined,
-  };
-}
-
 export const structureArchetype = (
   product: StructureProduct,
   sources: Readonly<Record<string, string>>,

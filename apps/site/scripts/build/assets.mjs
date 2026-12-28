@@ -119,22 +119,7 @@ const EXCLUDED_CATALOG_FILES = new Set([
   'basis_transcoder.wasm',
 ]);
 
-const copyBasisTranscoderBesideBundles = async (repoRoot, bundles) => {
-  const srcDir = path.join(repoRoot, 'node_modules/three/examples/jsm/libs/basis');
-  const seen = new Set();
-  const copies = [];
-  for (const { outPath, bytes } of bundles) {
-    for (const [, name] of bytes
-      .toString('utf8')
-      .matchAll(/new URL\(["']\.\/(basis_transcoder\.(?:js|wasm))["']/g)) {
-      const dest = path.join(path.dirname(outPath), name);
-      if (seen.has(dest)) continue;
-      seen.add(dest);
-      copies.push(cp(path.join(srcDir, name), dest));
-    }
-  }
-  await Promise.all(copies);
-};
+const { threeRuntimePaths } = require('../../../../scripts/shared/sdkLibrary');
 
 export const bundleLandingAndStudio = async ({
   repoRoot,
@@ -161,10 +146,9 @@ export const bundleLandingAndStudio = async ({
   await Promise.all([
     writeFile(viewerOutPath, viewerBytes),
     writeFile(studioOutPath, studioBytes),
-    copyBasisTranscoderBesideBundles(repoRoot, [
-      { outPath: viewerOutPath, bytes: viewerBytes },
-      { outPath: studioOutPath, bytes: studioBytes },
-    ]),
+    ...Object.entries(threeRuntimePaths(repoRoot)).map(([name, source]) =>
+      cp(source, path.join(outputRoot, 'static', name)),
+    ),
     cp(path.join(repoRoot, 'dist/landing'), path.join(outputRoot, 'media/catalog'), {
       recursive: true,
       filter: (source) => !EXCLUDED_CATALOG_FILES.has(path.basename(source)),

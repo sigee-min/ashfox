@@ -5,8 +5,6 @@ import type {
   DeltaEntity,
   DeltaWindow,
 } from '../../../../spec/gameplay/delta';
-import type { BlockCommand } from '../../../../spec/gameplay/edits';
-import type { RegionalRevision } from '../../../../spec/regionalIndex';
 import { deltaRequire, encodeDelta, decodeDelta, copyDelta } from './codec';
 
 function deltaCompare(a: string, b: string) {
@@ -120,71 +118,50 @@ export function deltaCheck(doc: DeltaDocument, base: DeltaBase) {
   return deltaResolve(actors, base);
 }
 
-/** Fold only a successful regional receipt, cancelling undo pairs against the immutable base. */
-export class DeltaBlocks {
-  private readonly patch = new Map<string, DeltaCell>();
-  private pending = false;
-  private cut: number;
-  constructor(
-    private runtime: RegionalRevision,
-    saved?: DeltaDocument,
-  ) {
-    if (saved)
-      deltaRequire(
-        saved.world === runtime.world && saved.baseDigest === runtime.baseDigest,
-        'stale',
-      );
-    this.cut = saved?.revision ?? runtime.revision;
-    for (const c of saved?.cells ?? []) this.patch.set(c.cell.join(), c);
-  }
-  get revision() {
-    return { ...this.runtime, revision: this.cut };
-  }
-  get busy() {
-    return this.pending;
-  }
-  /** Call before staging and release with committed or cancelled at the fixed boundary. */
-  begin() {
-    deltaRequire(!this.pending, 'busy');
-    this.pending = true;
-  }
-  cancelled() {
-    this.pending = false;
-  }
-  committed(command: BlockCommand, next: RegionalRevision) {
-    const r = this.runtime;
-    deltaRequire(Number.isSafeInteger(this.cut + 1), 'stale');
-    for (const t of [command.expected, next])
-      deltaRequire(
-        t.world === r.world && t.generation === r.generation && t.baseDigest === r.baseDigest,
-        'stale',
-      );
-    deltaRequire(
-      command.expected.revision === r.revision && next.revision === r.revision + 1,
-      'stale',
-    );
-    const changes = new Map<string, DeltaCell>();
-    for (const { cell, action, material } of command.changes) {
-      const key = cell.join(),
-        old = this.patch.get(key),
-        from = action === 'break' ? material : undefined;
-      deltaRequire(!changes.has(key) && (!old || old.after === from));
-      changes.set(key, {
-        cell,
-        before: old ? old.before : from,
-        after: action === 'place' ? material : undefined,
-      });
-    }
-    for (const [k, c] of changes)
-      if (c.before === c.after) this.patch.delete(k);
-      else this.patch.set(k, c);
-    this.runtime = next;
-    this.cut++;
-    this.pending = false;
-  }
-  cells() {
-    return Array.from(this.patch.values());
-  }
+export function voxelProjection({
+  world,
+  baseDigest,
+  revision,
+  cells,
+}: Pick<DeltaDocument, 'world' | 'baseDigest' | 'revision' | 'cells'>) {
+  return serializeDelta({
+    world,
+    baseDigest,
+    revision,
+    cells,
+    tick: 0,
+    period: 1,
+    removed: [],
+    entities: [],
+    interactions: [],
+    sequences: [],
+    windows: [],
+  });
+}
+
+function readVoxelCut(bytes: Uint8Array) {
+  const doc = decodeDelta(bytes);
+  deltaCanonical(doc, false);
+  deltaRequire(
+    doc.tick === 0 &&
+      doc.period === 1 &&
+      !doc.removed.length &&
+      !doc.entities.length &&
+      !doc.interactions.length &&
+      !doc.sequences.length &&
+      !doc.windows.length,
+    'application',
+  );
+  deltaRequire(
+    (doc.revision > 0 || !doc.cells.length) && doc.cells.every((c) => c.before !== c.after),
+  );
+  return doc;
+}
+
+export function withVoxelCut(doc: DeltaDocument, bytes: Uint8Array): DeltaDocument {
+  const cut = readVoxelCut(bytes);
+  deltaRequire(doc.world === cut.world && doc.baseDigest === cut.baseDigest, 'stale');
+  return { ...doc, revision: cut.revision, cells: cut.cells };
 }
 
 export function serializeDelta(document: DeltaDocument) {
@@ -198,3 +175,5 @@ export function validateDelta(bytes: Uint8Array, base: DeltaBase) {
   deltaCheck(doc, base);
   return doc;
 }
+
+export { readVoxelCut };

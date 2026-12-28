@@ -1,11 +1,4 @@
-import type {
-  BlockAuthority,
-  BlockCommand,
-  BlockProduct,
-  BlockResult,
-} from '../../../spec/gameplay/edits';
-import { BlockTransaction } from '../gameplay/edits';
-import { BlockCatalog } from '../gameplay/edits/catalog';
+import type { VoxelContacts } from '../voxel/contacts';
 import type { StructurePose } from '../regionalTypes';
 import * as THREE from 'three';
 import { composeSpatialFrame, type SpatialInstance } from '../../../spec/spatial';
@@ -15,14 +8,12 @@ import {
   type RegionalLeaf,
   type Box16,
   regionalChunkKey,
-  type RegionalTileRecord,
   regionalTileKey,
-  type RegionalDirty,
-  type RegionalEdits,
   type RegionalPlacement,
 } from '../../../spec/regionalIndex';
 import { readSpatial, spatialLeaf, type SpatialBody } from '../../../spec/spatial';
 import { regionalPlacements, type RegionalSource } from '../regionalSource';
+import { combineTrees, type SpatialTree } from './tree';
 import { SpatialWorld, type SpatialBudget } from './world';
 
 export async function regionalBody(source: RegionalSource, index: number, signal: AbortSignal) {
@@ -150,20 +141,18 @@ export class RegionalSpatial extends SpatialWorld {
   >();
   private readonly pending = new Map<string, AbortController>();
   private readonly pins = new Map<string, AbortController>();
-  private edits?: RegionalEdits;
-  private catalog: BlockCatalog;
+  private readonly installed = new Map<string, () => void>();
+  private contacts?: VoxelContacts;
+  reindex(contacts: VoxelContacts) {
+    this.contacts = contacts;
+    for (const refresh of this.installed.values()) refresh();
+  }
   private closed = false;
   constructor(
     private readonly source: RegionalSource,
     world: string,
     budget?: SpatialBudget,
     private readonly onPose?: (key: number, id: string, state: PlacementLeaves) => void,
-    private readonly stageView?: (
-      source: RegionalSource,
-      records: BlockProduct['records'],
-      packs: ReadonlyMap<string, Uint8Array<ArrayBuffer>>,
-      scope: AbortSignal,
-    ) => Promise<{ check(): void; publish(): void }>,
   ) {
     const { blockMeters, tileBlocks } = source.index.header;
     super(
@@ -172,7 +161,6 @@ export class RegionalSpatial extends SpatialWorld {
       tileBlocks,
       budget,
     );
-    this.catalog = new BlockCatalog(source.index.header);
   }
 
   private async owners(x: number, z: number, signal: AbortSignal, source: RegionalSource) {
@@ -237,8 +225,7 @@ export class RegionalSpatial extends SpatialWorld {
       this.owners(x, z, signal, source),
     ]);
     signal.throwIfAborted();
-    if (revision !== this.revision || (this.edits && this.edits.revision !== revision))
-      throw new Error('Stale spatial load');
+    if (revision !== this.revision) throw new Error('Stale spatial load');
     const data = spatialLeaf(
       revision,
       { x, z },
@@ -249,6 +236,31 @@ export class RegionalSpatial extends SpatialWorld {
     );
     if (!data) throw new Error('Incomplete spatial leaf');
     return this.prepareLeaf(x, z, source, states, data);
+  }
+  private collisionIndex(x: number, z: number, data: readonly SpatialInstance[]) {
+    // Instances are local to this leaf. Preserve each immutable subtree so a
+    // single edit never rebuilds terrain and every neighbouring placement.
+    const base = new Map(data.map((item) => [item, this.buildLeaf(x, z, [item])]));
+    const doors = new Map(data.map((item) => [item.id, base.get(item)!.doors]));
+    const leaf = this.buildLeaf(x, z, []);
+    const refresh = (initial = false) => {
+      if (!initial && !this.contacts?.affects(data)) return;
+      const trees: SpatialTree[] = [];
+      const current = this.contacts?.instances(data) ?? data;
+      leaf.doors.clear();
+      leaf.rooms.clear();
+      for (const item of current) {
+        const part = base.get(item) ?? this.buildLeaf(x, z, [item]);
+        if (part.tree) trees.push(part.tree);
+        // Voxel cuts never replace moving shapes. Keep the same refitted door
+        // tree while a wall is changed and when the original wall returns.
+        for (const [id, tree] of doors.get(item.id)!) leaf.doors.set(id, tree);
+        for (const [id, room] of part.rooms) leaf.rooms.set(id, room);
+      }
+      leaf.tree = combineTrees(trees);
+    };
+    refresh(true);
+    return { leaf, refresh };
   }
   private prepareLeaf(
     x: number,
@@ -285,9 +297,10 @@ export class RegionalSpatial extends SpatialWorld {
       Object.assign(item, { poses: saved.state.world });
       items.push({ id: item.id, root: item.root, archetype: item.archetype, saved });
     }
-    const leaf = this.buildLeaf(x, z, data);
+    const { leaf, refresh } = this.collisionIndex(x, z, data);
     return () => {
       this.release(key);
+      this.installed.set(key, refresh);
       this.cells.set(
         key,
         items.map((item) => item.id),
@@ -364,6 +377,7 @@ export class RegionalSpatial extends SpatialWorld {
         this.saved.get(id)!.revision++;
       }
     }
+    this.installed.delete(key);
     this.cells.delete(key);
   }
   override evict(x: number, z: number) {
@@ -375,176 +389,17 @@ export class RegionalSpatial extends SpatialWorld {
     this.pins.delete(key);
   }
 
-  private edit?: AbortController;
-  async prepareBlocks(
-    command: BlockCommand,
-    product: BlockProduct,
-    authority: BlockAuthority,
-    limit: number,
-    signal?: AbortSignal,
-  ): Promise<() => BlockResult> {
-    const tx = BlockTransaction.begin(command, this.revision, this.blockMeters, authority);
-    if (typeof tx === 'string') return () => ({ failure: tx });
-    try {
-      const columns = tx.dependencies(product);
-      if (!columns) return () => ({ failure: 'stale' });
-      const change = await this.prepareChange(
-        [product.ticket, columns, product.records, product.completed],
-        limit,
-        signal,
-        tx,
-        product.placements,
-      );
-      return () => {
-        const failure = tx.check(this.revision);
-        if (failure) {
-          change.cancel();
-          return { failure };
-        }
-        try {
-          change.commit();
-          return { command: tx.command, revision: this.revision };
-        } catch {
-          return { failure: change.signal.aborted ? 'cancelled' : 'unavailable' };
-        } finally {
-          change.cancel();
-        }
-      };
-    } catch {
-      return () => ({ failure: signal?.aborted ? 'cancelled' : 'unavailable' });
-    }
-  }
-
-  private changedLeaves(
-    dependencies: BlockProduct['records'],
-    touched: ReadonlySet<RegionalTileRecord>,
-  ) {
-    // Each collision leaf uses the terrain at its own address and the
-    // placements of all nine owners, including retained neighbour packs.
-    const changed = (tile: (typeof dependencies)[number], section: string) => {
-      const before = this.source.index.tiles.get(regionalTileKey(tile.level, tile.x, tile.z));
-      return before?.sections[section]?.sha256 !== tile.sections[section]?.sha256;
-    };
-    const owners = dependencies.filter((t) => !t.level && touched.has(t));
-    return dependencies.filter(
-      (t) =>
-        !t.level &&
-        (changed(t, 'spatial') ||
-          owners.some((p) => Math.abs(p.x - t.x) <= 1 && Math.abs(p.z - t.z) <= 1)),
-    );
-  }
-
-  async prepareChange(
-    input: Parameters<RegionalEdits['prepare']>,
-    limit: number,
-    signal?: AbortSignal,
-    tx?: BlockTransaction,
-    placements: BlockProduct['placements'] = [],
-  ) {
-    const { source, revision } = this;
-    let bytes = 0;
-    for (const c of input[3]) bytes += c.bytes.length;
-    for (const p of placements) for (const f of p.files) bytes += f.length;
-    if (bytes > limit || this.closed) throw new Error('Unavailable regional edit');
-    const [ticket, columns, dependencies, completed] = structuredClone(input);
-    const copies = structuredClone(placements);
-    if (tx && this.edit && !this.edit.signal.aborted) throw new Error('Revision in flight');
-    this.edit?.abort();
-    const edit = (this.edit = new AbortController());
-    const scope = edit.signal;
-    const cancel = () => edit.abort();
-    if (signal?.aborted) cancel();
-    else signal?.addEventListener('abort', cancel, { once: true, signal: edit.signal });
-    try {
-      scope.throwIfAborted();
-      const valid = dependencies
-        .filter((t) => !t.level)
-        .map((t) => {
-          const key = regionalTileKey(0, t.x, t.z),
-            pin = this.pins.get(key);
-          return () => this.pins.get(key) === pin;
-        });
-      const edits = await source.edits(revision.world, revision.generation, limit, scope);
-      const swap = await edits.prepare(ticket, columns, dependencies, completed);
-      scope.throwIfAborted();
-      const packs = swap.staged();
-      const { staged, next, owners, records } = await this.catalog.stage(
-        source,
-        ticket,
-        tx?.command.commandId ?? '',
-        copies,
-        dependencies,
-        packs,
-        limit,
-        scope,
-      );
-      const leaves = this.changedLeaves(dependencies, owners);
-      const states = new Map<string, RegionalLeafState>();
-      const installs: (() => void)[] = [];
-      for (const { x, z } of leaves) {
-        const key = regionalTileKey(0, x, z);
-        const old = this.pins.get(key);
-        if (!old) continue;
-        for (const id of this.cells.get(key) ?? []) {
-          const before = this.leafRevision(id);
-          valid.push(() => before === this.leafRevision(id));
-        }
-        const pin = new AbortController();
-        const drop = () => pin.abort();
-        scope.throwIfAborted();
-        scope.addEventListener('abort', drop, { once: true });
-        const install = await this.leaf(x, z, pin.signal, staged, states);
-        installs.push(() => {
-          scope.removeEventListener('abort', drop);
-          this.pins.set(key, pin);
-          install();
-        });
-      }
-      const view = await this.stageView?.(staged, records, packs, scope);
-      scope.throwIfAborted();
-      return {
-        signal: scope,
-        cancel,
-        commit: () => {
-          scope.throwIfAborted();
-          if (this.closed || valid.some((check) => !check()) || this.revision !== revision)
-            throw new Error('Stale spatial edit');
-          view?.check();
-          const dirty = this.commit(edits, swap);
-          this.catalog = next;
-          source.publishCatalog(next.files, staged.index.header);
-          for (const tile of records) source.publish(tile);
-          for (const install of installs) install();
-          view?.publish();
-          return dirty;
-        },
-      };
-    } catch (error) {
-      cancel();
-      throw error;
-    }
-  }
-
-  private commit(edits: RegionalEdits, swap: () => readonly RegionalDirty[]) {
-    this.writable();
-    const dirty = swap();
-    this.advance(edits.revision, dirty);
-    this.edits = edits;
-    for (const controller of this.pending.values()) controller.abort();
-    return dirty;
-  }
-
   override dispose() {
-    this.edit?.abort();
     super.dispose();
     this.closed = true;
     this.cells.clear();
+    this.installed.clear();
+    this.contacts = undefined;
     this.structures.clear();
     this.saved.clear();
     for (const controller of this.pending.values()) controller.abort();
     this.pending.clear();
     for (const pin of this.pins.values()) pin.abort();
     this.pins.clear();
-    this.edits = undefined;
   }
 }

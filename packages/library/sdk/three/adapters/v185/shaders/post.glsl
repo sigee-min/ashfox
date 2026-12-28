@@ -864,7 +864,11 @@ void main() {
     reflectMask = 1.0;
   } else {
     float upFacing = clamp(normalize(vWorldNormal).y, -1.0, 1.0);
+    #ifdef ASHFOX_VOXEL_SHELL
+    float skyExp = voxelExposure();
+    #else
     float skyExp = uWetExposureMode > 0.5 ? clamp(vSkyExposure, 0.0, 1.0) : 1.0;
+    #endif
     float rainWet = ashfoxWetSkyMask(skyExp, uSurfaceWetness, uWetDryCutoff);
     float porosity = uHasLayerWetTex > 0.5 && vAtlasLayer >= -0.25
       ? lpPorosity

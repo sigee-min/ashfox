@@ -49,7 +49,7 @@ pub(crate) fn terrain_shader() -> Shader {
 #[derive(Clone, Copy, Debug, ShaderType)]
 pub(crate) struct TerrainParams {
     lamp: Vec4,
-    /// x: weight of the bounce tint, y: gain of what layers give off, z: tiles per metre, w: tile side in metres.
+    /// x: weight of the bounce tint, y: gain of what layers give off, z: tiles per metre.
     tint: Vec4,
     layers: SurfaceTable,
     /// What a layer gives off per texel.
@@ -92,7 +92,7 @@ impl MaterialExtension for RegionalTerrain {
         layout: &MeshVertexBufferLayoutRef,
         _key: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
-        use super::mesh::{BANK, GRID, LIGHT, SURFACE};
+        use super::mesh::{GRID, LIGHT, SURFACE};
         if layout.0.contains(super::voxel_material::ORDINAL) {
             return Ok(());
         }
@@ -100,7 +100,6 @@ impl MaterialExtension for RegionalTerrain {
             GRID.at_shader_location(0),
             SURFACE.at_shader_location(1),
             LIGHT.at_shader_location(2),
-            BANK.at_shader_location(3),
         ])?];
         // Native forward and prepass varyings for the decoded values.
         for flag in [
@@ -143,7 +142,6 @@ fn layer_table(layers: &[RegionalLayer]) -> (SurfaceTable, [Vec4; 255]) {
 pub(crate) fn terrain_material(
     array: &RegionalTextureArray,
     block_meters: f64,
-    tile_blocks: u32,
     [base, mr, normal]: [Handle<Image>; 3],
 ) -> RegionalTerrainMaterial {
     let (layers, glow) = layer_table(&array.layers);
@@ -157,12 +155,7 @@ pub(crate) fn terrain_material(
         extension: RegionalTerrain {
             params: TerrainParams {
                 lamp: Vec4::ZERO,
-                tint: Vec4::new(
-                    0.0,
-                    0.0,
-                    block_meters.recip() as f32,
-                    (block_meters * f64::from(tile_blocks)) as f32,
-                ),
+                tint: Vec4::new(0.0, 0.0, block_meters.recip() as f32, 0.0),
                 layers,
                 glow,
             },
@@ -187,6 +180,7 @@ pub(crate) fn water_material() -> AshfoxWaterMaterial {
 
 #[derive(bevy::ecs::system::SystemParam)]
 pub(crate) struct Surfaces<'w> {
+    rooms: Option<Res<'w, ashfox_bevy_look::interiors::RoomFields>>,
     terrain: Option<ResMut<'w, Assets<RegionalTerrainMaterial>>>,
     clusters: Option<ResMut<'w, Assets<super::clusters::ClusterMaterial>>>,
     water: Option<ResMut<'w, Assets<AshfoxWaterMaterial>>>,
@@ -213,7 +207,13 @@ pub(crate) fn sync_surfaces(
     };
     let seconds = time.map_or(0.0, |t| t.elapsed_secs());
     let weather = weather.map_or_else(|| AshfoxWetnessState::from_plan(plan), |w| *w);
+    let rooms = assets
+        .rooms
+        .as_ref()
+        .map(|r| r.binding(&look.key))
+        .unwrap_or_default();
     let update = |material: &mut ashfox_bevy_look::AshfoxWetMaterial| {
+        (material.extension.layers.room_end, material.extension.rooms) = rooms.clone();
         material.extension.layers.glow_gain = plan.emissive.stage_gain;
         material
             .extension

@@ -1,7 +1,6 @@
 //! Host-driven fixed simulation.
 pub mod control;
-pub mod delta;
-pub mod edits;
+pub use ashfox_bevy_streaming::delta;
 pub mod entities;
 pub mod feedback;
 pub mod interact;

@@ -11,14 +11,9 @@ use crate::{AshfoxLookPlan, AshfoxWaterBody};
 use bevy::asset::{Asset, Handle, uuid_handle};
 use bevy::material::AlphaMode;
 use bevy::math::Vec3;
-use bevy::mesh::{Mesh, MeshVertexAttribute, MeshVertexBufferLayoutRef};
 use bevy::pbr::{ExtendedMaterial, MaterialExtension, StandardMaterial};
-use bevy::pbr::{MaterialExtensionKey, MaterialExtensionPipeline};
 use bevy::reflect::TypePath;
 use bevy::render::render_resource::{AsBindGroup, ShaderType};
-use bevy::render::render_resource::{
-    RenderPipelineDescriptor, SpecializedMeshPipelineError, VertexFormat,
-};
 use bevy::shader::{Shader, ShaderRef};
 
 /// Fixed internal handle for the Bevy `MaterialExtension` shader built from `water.wgsl`.
@@ -197,32 +192,7 @@ impl AshfoxWaterExtension {
     }
 }
 
-/// Optional packed sky access, rain exposure and edge bits on regional water.
-pub const WATER_SKY: MeshVertexAttribute =
-    MeshVertexAttribute::new("_SKY_EDGE", 103, VertexFormat::Uint8x4);
-
 impl MaterialExtension for AshfoxWaterExtension {
-    fn specialize(
-        _: &MaterialExtensionPipeline,
-        desc: &mut RenderPipelineDescriptor,
-        layout: &MeshVertexBufferLayoutRef,
-        _: MaterialExtensionKey<Self>,
-    ) -> Result<(), SpecializedMeshPipelineError> {
-        if layout.0.contains(WATER_SKY) {
-            let attributes = [
-                Mesh::ATTRIBUTE_POSITION.at_shader_location(0),
-                Mesh::ATTRIBUTE_NORMAL.at_shader_location(1),
-                Mesh::ATTRIBUTE_UV_0.at_shader_location(2),
-                Mesh::ATTRIBUTE_UV_1.at_shader_location(3),
-                Mesh::ATTRIBUTE_COLOR.at_shader_location(5),
-                WATER_SKY.at_shader_location(8),
-            ];
-            desc.vertex.buffers = vec![layout.0.get_layout(&attributes)?];
-            desc.vertex.shader_defs.push("WATER_SKY".into());
-        }
-        Ok(())
-    }
-
     fn vertex_shader() -> ShaderRef {
         WATER_EXT_SHADER_HANDLE.clone().into()
     }
@@ -265,18 +235,19 @@ struct WaterSurface {
 }
 
 @vertex
-fn vertex(input: Vertex, @if(WATER_SKY) @location(8) sky: vec4<u32>) -> WaterSurface {
+fn vertex(input: Vertex) -> WaterSurface {
     let local = decompress_vertex(input, input.instance_index);
     let transform = mesh_functions::get_world_from_local(input.instance_index);
     var out: WaterSurface;
     out.world = mesh_functions::mesh_position_local_to_world(transform, vec4<f32>(local.position, 1.0));
     out.normal = mesh_functions::mesh_normal_local_to_world(local.normal, input.instance_index);
     out.sky = vec4<f32>(1.0, 1.0, 0.0, 0.0);
-    @if(WATER_SKY)
-    out.sky = vec4<f32>(sky) / 255.0;
     out.slot = water.body_index;
     @if(VERTEX_UVS_B && VERTEX_COLORS) {
-        out.slot = u32(round(local.uv_b.y));
+        let packed = u32(round(local.uv_b.y));
+        out.slot = packed & 255u;
+        let sky = (~vec2<u32>(packed) >> vec2<u32>(8u, 16u)) & vec2<u32>(255u);
+        out.sky = vec4<f32>(vec2<f32>(sky) / 255.0, 0.0, 0.0);
         let angle = local.uv_b.x * 6.2831853;
         out.flow = select(vec2<f32>(0.0), vec2<f32>(cos(angle), sin(angle)), local.uv_b.x > 0.0);
         out.channels = local.color;

@@ -3,9 +3,12 @@
 use super::{Section, core::Error};
 use serde::Deserialize;
 
-#[derive(Copy, Clone, Eq, PartialEq)]
+#[derive(Copy, Clone, Eq, Hash, PartialEq)]
+/// The GLB containing the retained detail.
 pub enum Role {
+    /// Outside structure surfaces.
     Exterior,
+    /// Furnished shell surfaces.
     Interior,
 }
 
@@ -197,6 +200,18 @@ impl<'a> Trim<'a> {
     }
 }
 impl Section<'_> {
+    pub(crate) fn check_digest(&self, role: Role, extras: &serde_json::Value) -> Result<(), Error> {
+        let doc = self
+            .trim
+            .documents
+            .iter()
+            .find(|d| d.role == role)
+            .ok_or(Error::Invalid)?;
+        if extras["ashfoxTrim"] != ashfox_bevy_foundation::sha256_hex(doc.bytes) {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
     /// Check the independently delivered GLB digest and exact primitive coverage.
     pub fn verify_trim(&self, role: Role, document: &serde_json::Value) -> Result<(), Error> {
         let doc = self
@@ -206,9 +221,7 @@ impl Section<'_> {
             .find(|d| d.role == role)
             .ok_or(Error::Invalid)?;
         let meshes = &document["meshes"];
-        if meshes[0]["extras"]["ashfoxTrim"] != ashfox_bevy_foundation::sha256_hex(doc.bytes) {
-            return Err(Error::Invalid);
-        }
+        self.check_digest(role, &meshes[0]["extras"])?;
         for group in &doc.groups {
             let (m, p) = group.key;
             let id = meshes[m]["primitives"][p]["indices"]

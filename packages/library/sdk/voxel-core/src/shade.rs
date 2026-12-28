@@ -33,7 +33,9 @@ impl World<'_> {
         // Diagonal AO samples can cross two or three brick planes at a corner.
         for n in 0..self.edits.len() {
             let e = self.edits[n];
-            if (self.flags(e.before) ^ self.flags(e.after)) & 1 == 0 {
+            if (self.flags(e.before) ^ self.flags(e.after)) & 1 == 0
+                && (e.before == 0) == (e.after == 0)
+            {
                 continue;
             }
             for x in -1..=1 {
@@ -61,7 +63,12 @@ impl World<'_> {
         let Lighting::Structure { size, .. } = tile.lighting else {
             return Err(Error::Invalid);
         };
-        let out = out.get_mut(..6 * CELLS).ok_or(Error::Capacity)?;
+        let (out, extra) = out.split_at_mut_checked(6 * CELLS).ok_or(Error::Capacity)?;
+        // The web player appends a bit per halo cell to the six light planes.
+        let mut halo = extra.as_flattened_mut().get_mut(..729);
+        if let Some(bits) = &mut halo {
+            bits.fill(0);
+        }
         let mut flags = [0u8; 18 * 18 * 18];
         let mut sky = [255u8; 18 * 18 * 18];
         let origin = position(tile.index(), 0);
@@ -85,6 +92,9 @@ impl World<'_> {
                 let id = page.ids[j];
                 if id != 0 {
                     flags[k] = self.flags(id) | 128;
+                    if let Some(bits) = &mut halo {
+                        bits[k / 8] |= 1 << (k % 8);
+                    }
                 }
                 sky[k] = page.sky[j];
             }
@@ -102,14 +112,21 @@ impl World<'_> {
                 let i = 343 + (j % 16 + 18 * (j / 16 % 16) + 324 * (j / 256)) as i32;
                 let state = flags[i as usize];
                 let p = i + normal;
-                *sample = if state == 0 || state & 64 != 0 {
-                    [255, 0]
+                // Only an unattenuated seed admits rain. A wall flush with an
+                // awning also needs open air above its own cell, or a continuing wall.
+                let above = (i + STRIDE[1]) as usize;
+                let rain = face != 2
+                    && sky[p as usize] == 255
+                    && (face == 3 || flags[above] != 0 || sky[above] == 255);
+                let (access, ao) = if state == 0 || state & 64 != 0 {
+                    (255, 0)
                 } else {
-                    [
+                    (
                         sky[if state & 8 != 0 { i } else { p } as usize],
                         corners(&flags, p, u, v),
-                    ]
+                    )
                 };
+                *sample = [(access & 254) | u8::from(rain), ao];
             }
         }
         Ok(())

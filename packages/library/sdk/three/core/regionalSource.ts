@@ -9,8 +9,6 @@
 import {
   joinRegionalFile,
   readRegionalIndex,
-  regionalChunkKey,
-  RegionalEdits,
   readRegionalLine,
   checkRegionalSections,
   readRegionalCatalog,
@@ -34,18 +32,8 @@ import { resolveRelUrl } from './helpers';
 
 type Bytes = Uint8Array<ArrayBuffer>;
 
-export const activeDesigns = new WeakMap<RegionalHeader, ReadonlyMap<string, number>>();
-
 export interface RegionalSource {
   readonly residency: RegionalResidency;
-  readonly edits: (
-    world: string,
-    epoch: number,
-    limit: number,
-    signal: AbortSignal,
-  ) => Promise<RegionalEdits>;
-  readonly publish: (tile: RegionalTileRecord) => void;
-  readonly publishCatalog: (next: ReadonlyMap<string, Bytes>, staged: RegionalHeader) => void;
   readonly index: RegionalIndex;
   /** The bytes of `current.json`, the generation it names and the parts of its index. */
   readonly pointer: Bytes;
@@ -67,10 +55,7 @@ export interface RegionalSource {
 }
 
 /** What every reader of a generation has, also one that opened only its directory. */
-type PublishedFiles = Omit<
-  RegionalSource,
-  'index' | 'edits' | 'publishCatalog' | 'publish' | 'residency'
->;
+type PublishedFiles = Omit<RegionalSource, 'index' | 'residency'>;
 
 const failSource = (message: string): never => {
   throw new Error(`Regional world: ${message}`);
@@ -172,20 +157,6 @@ const readBody = async (response: Response, from: string, signal?: AbortSignal):
   }
   return bytes;
 };
-
-/** The stage A pack and each of its ranges have already passed digest checks. */
-export function regionalSections(
-  tile: RegionalTileRecord,
-  bytes: Bytes,
-  names = Object.keys(tile.sections) as readonly string[],
-) {
-  const result = new Map<string, Bytes>();
-  for (const name of names) {
-    const range = tile.sections[name];
-    if (range) result.set(name, bytes.subarray(range.offset, range.offset + range.length));
-  }
-  return result;
-}
 
 const requestFrom =
   (fetchFn: typeof fetch) =>
@@ -316,48 +287,12 @@ const openRegionalPages = async (
     ...files,
     pages,
     readPage: (at: number) => readPage(pages[at] ?? failSource('missing page')),
-    all: async () =>
-      editable(files, await all(), (signal) => whole(listed, signal), options.residentBytes),
+    all: async () => ({
+      ...files,
+      index: await all(),
+      residency: new RegionalResidency(options.residentBytes ?? 128 << 20),
+    }),
     ring: ringReader(pages, readPage, files, options.signal),
-  };
-};
-
-/** Adds the resident edits. A replaced tile answers from memory, every other from its pack. */
-const editable = (
-  files: PublishedFiles,
-  { header, tiles: published }: RegionalIndex,
-  read: (signal: AbortSignal) => Promise<Bytes>,
-  limit = 128 << 20,
-): RegionalSource => {
-  const tiles = new Map(published);
-  let edits: RegionalEdits | undefined;
-  let catalog: ReadonlyMap<string, Bytes> = new Map();
-  return {
-    ...files,
-    residency: new RegionalResidency(limit),
-    index: { header, tiles },
-    publishCatalog(next, staged) {
-      catalog = next;
-      activeDesigns.set(header, activeDesigns.get(staged)!);
-      Object.assign(header, { archetypes: staged.archetypes });
-    },
-    file: async (ref, scope) => catalog.get(ref.path) ?? files.file(ref, scope),
-    edits: async (world, epoch, limit, signal) =>
-      (edits ??= await RegionalEdits.open(
-        world,
-        epoch,
-        new TextDecoder().decode(await read(signal)),
-        tiles.size,
-        limit,
-      )),
-    publish: (tile) => {
-      tiles.set(regionalTileKey(tile.level, tile.x, tile.z), tile);
-    },
-    sections: async (tile, names, signal) => {
-      signal?.throwIfAborted();
-      const changed = edits?.payload(regionalChunkKey(edits.revision.world, tile));
-      return changed ? regionalSections(tile, changed, names) : files.sections(tile, names, signal);
-    },
   };
 };
 
@@ -562,8 +497,5 @@ export async function regionalPlacements(
     },
   );
   if (rows.length !== tile.placements) throw new Error('Incomplete placement range');
-  const active = activeDesigns.get(source.index.header);
-  return active?.size
-    ? rows.map((p) => (active.has(p.id) ? { ...p, archetype: active.get(p.id)! } : p))
-    : rows;
+  return rows;
 }

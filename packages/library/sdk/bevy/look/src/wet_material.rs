@@ -382,13 +382,16 @@ fn fragment(
     @builtin(front_facing) is_front: bool,
 ) -> FragmentOutput {
     var in = vertex_output;
+    var here = wet;
     @if(ASHFOX_VOXEL_PAGES) {
         let visibility = voxel_visibility(get_tag(in.instance_index), in.color.rgb, u32(round(in.uv_b.y)));
-        in.color = vec4<f32>(vec3<f32>(visibility), in.color.a);
+        in.color = vec4<f32>(vec3<f32>(visibility.x), in.color.a);
+        here.surface_wetness *= visibility.y;
+        here.puddle_coverage *= visibility.y;
+        here.rain_intensity *= visibility.y;
     }
     var pbr_input = pbr_input_from_standard_material(in, is_front);
     let room = room_at(in.world_position.xyz, in.world_normal);
-    var here = wet;
     var basin = 0.0;
     let tag = get_tag(in.instance_index);
     @if(ASHFOX_INSTANCE_FACTORS) {

@@ -29,7 +29,6 @@ export interface RegionalRead {
 
 interface RegionalHost<Loaded, Mounted> {
   /** Bytes that loading the tile fetches. */
-  readonly retain?: (data: Mounted, user: AbortSignal) => void;
   readonly resume?: () => Promise<void>;
   readonly available?: () => boolean;
   readonly requestBytes: (tile: RegionalTileRecord) => number;
@@ -327,40 +326,6 @@ class RegionalStream<Loaded, Mounted> {
   /** The mounted value of a shown tile. */
   mountedOf(key: string): Mounted | undefined {
     return this.visible.has(key) ? this.nodes.get(key)!.mounted!.value : undefined;
-  }
-
-  /** An edit covers hidden resident ancestors too. A completion for a superseded
-   * record must not be able to enter the upload queue after publication. */
-  residentOf(key: string) {
-    return this.nodes.get(key)?.mounted?.value;
-  }
-
-  checkEdit(deltas: ReadonlyMap<string, number>) {
-    let bytes = this.resident;
-    for (const [key, size] of deltas) {
-      const mounted = this.nodes.get(key)?.mounted;
-      if (!mounted || mounted.linking) throw new Error('Regional edit lost its resident tile');
-      bytes += size - mounted.bytes;
-    }
-    if (bytes > this.budget.residentBytes) throw new Error('Regional edit exceeds resident budget');
-  }
-
-  revise(key: string, tile: RegionalTileRecord, replacement?: { value: Mounted; bytes: number }) {
-    this.pixels.delete(key);
-    const node = this.nodes.get(key);
-    if (!node) return;
-    const previous = node.abort;
-    node.abort = replacement ? new AbortController() : undefined;
-    if (replacement && node.abort) this.host.retain?.(replacement.value, node.abort.signal);
-    previous?.abort();
-    node.loaded = undefined;
-    node.failures = node.retryAt = 0;
-    node.tile = tile;
-    if (replacement) {
-      this.resident += replacement.bytes - node.mounted!.bytes;
-      node.mounted = { ...replacement, linking: false };
-      node.used = ++this.clock;
-    }
   }
 
   stats(): RegionalStreamStats {

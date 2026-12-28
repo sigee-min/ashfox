@@ -38,21 +38,18 @@ pub type Ground = ExtendedMaterial<RegionalTerrainMaterial, Pages>;
 /// Transmitting panes with the native glass model.
 pub type Pane = ExtendedMaterial<AshfoxGlassMaterial, Pages>;
 
-/// Bind a terrain bank to the regional material and its exact world scale.
-pub fn ground(
-    data: Buffer,
-    array: &ashfox_bevy_foundation::regional::RegionalTextureArray,
-    meters: f64,
-    blocks: u32,
-    channels: [Handle<Image>; 3],
-) -> Ground {
-    Ground {
-        base: super::material::terrain_material(array, meters, blocks, channels),
-        extension: Pages { data, ground: true },
-    }
+pub(super) fn register<M: Material>(app: &mut App)
+where
+    M::Data: Eq + std::hash::Hash + Clone,
+{
+    use bevy::render::erased_render_asset::ErasedRenderAssetPlugin;
+    Plugin::build(&MaterialPlugin::<M>::default(), app);
+    Plugin::finish(
+        &ErasedRenderAssetPlugin::<MeshMaterial3d<M>>::default(),
+        app,
+    );
 }
-
-/// Register the optional draw materials before Bevy finishes plugin setup.
+/// Register the native draw materials during regional plugin setup.
 pub fn install(app: &mut App) {
     super::trim::install(app);
     app.world_mut()
@@ -62,11 +59,9 @@ pub fn install(app: &mut App) {
             Shader::from_wesl(include_str!("voxel.wgsl"), "ashfox_voxel.wesl"),
         )
         .unwrap();
-    app.add_plugins((
-        MaterialPlugin::<Shell>::default(),
-        MaterialPlugin::<Ground>::default(),
-        MaterialPlugin::<Pane>::default(),
-    ));
+    super::voxel_material::register::<Shell>(app);
+    super::voxel_material::register::<Ground>(app);
+    super::voxel_material::register::<Pane>(app);
 }
 
 impl MaterialExtension for Pages {

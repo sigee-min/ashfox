@@ -5,7 +5,11 @@
  */
 import * as THREE from 'three';
 
-import type { ThreeKtx2Reader, ThreeKtx2Transcoder } from '../../core/adapter';
+import {
+  sdkModuleBaseUrl,
+  type ThreeKtx2Reader,
+  type ThreeKtx2Transcoder,
+} from '../../core/adapter';
 import { createKtx2TranscodeWorkerUrl, type TranscodeWorkerResponse } from './ktx2TranscodeWorker';
 
 interface Ktx2Level {
@@ -34,16 +38,6 @@ const selectKtx2Target = (gl: WebGL2RenderingContext | null): Ktx2Target =>
     basisFormat: 13,
     format: THREE.RGBAFormat,
   };
-
-let sdkModuleBaseUrl =
-  typeof document !== 'undefined' && (document.currentScript as HTMLScriptElement | null)?.src
-    ? (document.currentScript as HTMLScriptElement).src
-    : '';
-
-/** Sets the SDK module base URL used when deriving sibling `basis_transcoder.{js,wasm}` URLs. */
-export const setKtx2TranscoderBaseUrl = (url: string): void => {
-  if (url) sdkModuleBaseUrl = url;
-};
 
 const resolveTranscoderUrls = ({
   jsUrl,

@@ -118,7 +118,7 @@ const READERS: Readonly<Record<number, [number, (view: DataView, at: number) => 
 };
 
 /** The elements of an accessor as numbers. */
-export const accessorValues = (document: GltfDocument, binary: Uint8Array, index: number) => {
+const accessorValues = (document: GltfDocument, binary: Uint8Array, index: number) => {
   const accessor = document.accessors![index]!;
   const view = document.bufferViews![accessor.bufferView!]!;
   const packed = view.extensions?.EXT_meshopt_compression;

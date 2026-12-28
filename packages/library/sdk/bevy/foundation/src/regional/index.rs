@@ -3,7 +3,6 @@
 use super::arrays::{RegionalArraySlot, RegionalArrays, RegionalMaps};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Arc;
 use thiserror::Error;
 
 /// Value of the `format` field of a header.
@@ -566,27 +565,10 @@ impl RoomOpeningRecord {
         room: &StructureRoomRecord,
         rooms: &HashMap<&str, &StructureRoomRecord>,
         flight: &mut Vec<Box16>,
-        live: bool,
     ) -> bool {
         let [x, y, z, u, v, w] = self.rect.map(i128::from);
         let area = (u - x) * (v - y) * (w - z) / 16;
         let stair = self.kind == OpeningKind::Stair;
-        let [left, _, front, right, top, back] = room.clear.map(i128::from);
-        let roof = live
-            && self.kind == OpeningKind::Arch
-            && self.beyond == "exterior"
-            && self.side == "up"
-            && x >= left
-            && z >= front
-            && u <= right
-            && w <= back
-            && y == top
-            && u - x == 16
-            && v - y == 16
-            && w - z == 16
-            && self.clear_area == 256
-            && self.blockers.is_empty()
-            && self.leaf_ids.is_empty();
         !self.id.is_empty()
             && valid_box(&self.rect)
             && self.blockers.iter().all(valid_box)
@@ -595,7 +577,7 @@ impl RoomOpeningRecord {
             && (0.0..=1.0).contains(&self.reveal_split)
             && (self.beyond == "exterior" || self.reveal_split == 0.5)
             && i128::from(self.clear_area) <= area
-            && (stair || roof) == (self.side == "up")
+            && stair == (self.side == "up")
             && (stair || (self.recesses.is_none() && self.treads.is_none()))
             && (!stair
                 || (rooms.get(self.beyond.as_str()).is_some_and(|upper| {
@@ -611,7 +593,7 @@ impl RoomOpeningRecord {
 }
 
 impl StructureRoomRecord {
-    fn valid(&self, ids: &HashMap<&str, &StructureRoomRecord>, live: bool) -> bool {
+    fn valid(&self, ids: &HashMap<&str, &StructureRoomRecord>) -> bool {
         let known = |id: &str| id == "exterior" || ids.contains_key(id);
         let mut seen = HashSet::new();
         let mut flight = Vec::new();
@@ -633,7 +615,7 @@ impl StructureRoomRecord {
             && self.occluders.iter().all(valid_box)
             && self.adjacent.iter().all(|id| ids.contains_key(id.as_str()))
             && self.openings.iter().all(|o| {
-                o.valid(self, ids, &mut flight, live)
+                o.valid(self, ids, &mut flight)
                     && known(&o.beyond)
                     && o.beyond != self.id
                     && seen.insert(&o.id)
@@ -659,12 +641,12 @@ impl RoomEmitter {
 
 impl RegionalArchetype {
     /// Validate a placement-local design against the same catalogue as the base.
-    pub fn check_rooms_and_targets(&self, kinds: &[Self], live: bool) -> Result<(), RegionalError> {
-        self.check_interior(live)?;
+    fn check_rooms_and_targets(&self, kinds: &[Self]) -> Result<(), RegionalError> {
+        self.check_interior()?;
         self.check_targets(kinds)
     }
 
-    fn check_interior(&self, live: bool) -> Result<(), RegionalError> {
+    fn check_interior(&self) -> Result<(), RegionalError> {
         let shells = self
             .files
             .iter()
@@ -717,7 +699,7 @@ impl RegionalArchetype {
         }
         let mut seen = HashSet::new();
         for room in rooms {
-            if !room.valid(&ids, live) {
+            if !room.valid(&ids) {
                 return fail(format!("{} invalid room {}", self.id, room.id));
             }
             for e in &room.emitters {
@@ -1140,6 +1122,8 @@ pub struct RegionalTileRecord {
     pub terrain_layers: Vec<u8>,
     /// Placements it owns.
     pub placements: u32,
+    /// Final bridge deck indices immediately before the closing walls.
+    pub deck_indices: u32,
     /// Walls of its border that a neighbour of the same level hides.
     pub closing: RegionalClosing,
     /// The file of its sections.
@@ -1206,7 +1190,7 @@ fn read_header(line: &str) -> Result<RegionalHeader, RegionalError> {
         return fail("a flight names no archetype");
     }
     for kind in &header.archetypes {
-        kind.check_rooms_and_targets(&header.archetypes, false)?;
+        kind.check_rooms_and_targets(&header.archetypes)?;
         if let Some(batch) = &kind.batch {
             batch.check(&header.prop_pages)?;
         }
@@ -1225,6 +1209,12 @@ fn read_tile(value: serde_json::Value) -> Result<RegionalTileRecord, RegionalErr
 }
 
 fn check_tile(tile: &RegionalTileRecord) -> Result<(), RegionalError> {
+    if !tile.deck_indices.is_multiple_of(6)
+        || tile.deck_indices > tile.closing.east.first
+        || tile.level > 0 && tile.deck_indices != 0
+    {
+        return fail("invalid bridge deck range");
+    }
     let error = tile.way_edge_error_blocks;
     if error < -1
         || i64::from(error) > 1_i64 << tile.level.min(31)
@@ -1299,23 +1289,6 @@ pub fn read_regional_index(text: &str) -> Result<RegionalIndex, RegionalError> {
     Ok(RegionalIndex { header, tiles })
 }
 
-// Keep the halo in lockstep with the leaf cutter (REGIONAL_LEAF_PAD).
-const REGIONAL_LEAF_PAD: i64 = 16;
-
-/// The order in which packs store their sections, including optional ones.
-const REGIONAL_SECTION_ORDER: [&str; 10] = [
-    "mesh",
-    "height",
-    "nav",
-    "sub",
-    "spatial",
-    "placements",
-    "decoration",
-    "gi",
-    "ray",
-    "bricks",
-];
-
 impl TileKey {
     /// World-scoped identity. Content and runtime epoch are deliberately separate.
     pub fn chunk_key(self, world: &str) -> String {
@@ -1335,402 +1308,4 @@ pub struct RegionalRevision {
     pub generation: u64,
     /// Ordinal within this epoch.
     pub revision: u64,
-}
-
-/// A worker result. The planner supplies the expected record separately.
-pub struct RegionalCompletion {
-    /// Target revision.
-    pub ticket: RegionalRevision,
-    /// World-scoped chunk.
-    pub key: String,
-    /// First pack or changed sections in pack order. Empty retains an identical record.
-    pub bytes: Vec<u8>,
-}
-
-/// Both ranges must be invalidated together. A removal has only a before range.
-pub struct RegionalDirty {
-    /// World-scoped chunk.
-    pub key: String,
-    /// Ranges before the frame boundary.
-    pub before: BTreeMap<String, RegionalRange>,
-    /// Ranges after the frame boundary.
-    pub after: BTreeMap<String, RegionalRange>,
-}
-
-type Packs = HashMap<TileKey, (RegionalTileRecord, Vec<u8>)>;
-
-/// A bounded overlay on one verified generation. No second durable index.
-#[derive(Debug)]
-pub struct RegionalEdits {
-    base: Arc<RegionalIndex>,
-    pending: Option<Prepared>,
-    revision: RegionalRevision,
-    changes: Arc<Packs>,
-    tiles: usize,
-    bytes: usize,
-}
-
-#[derive(Debug)]
-struct Prepared {
-    revision: RegionalRevision,
-    packs: Packs,
-}
-
-fn restore_pack(
-    record: &RegionalTileRecord,
-    bytes: Vec<u8>,
-    previous: Option<&(RegionalTileRecord, Vec<u8>)>,
-) -> Result<Vec<u8>, RegionalError> {
-    if bytes.len() as u64 == record.pack.bytes {
-        return Ok(bytes);
-    }
-    let Some((old, verified)) = previous.filter(|_| !bytes.is_empty()) else {
-        return fail("missing pack");
-    };
-    let mut pack = Vec::new();
-    let mut input = bytes.as_slice();
-    for name in REGIONAL_SECTION_ORDER {
-        let Some(range) = record.sections.get(name) else {
-            continue;
-        };
-        if let Some(prior) = old
-            .sections
-            .get(name)
-            .filter(|r| r.sha256 == range.sha256 && r.length == range.length)
-        {
-            pack.extend_from_slice(
-                &verified[prior.offset as usize..(prior.offset + prior.length) as usize],
-            );
-        } else if let Some((section, rest)) = input.split_at_checked(range.length as usize) {
-            pack.extend_from_slice(section);
-            input = rest;
-        } else {
-            return fail("short section");
-        }
-    }
-    if !input.is_empty() {
-        return fail("excess sections");
-    }
-    Ok(pack)
-}
-
-fn verify_pack(
-    header: &RegionalHeader,
-    tile: &RegionalTileRecord,
-    bytes: &[u8],
-) -> Result<(), RegionalError> {
-    let check = |data: &[u8], hash: &str| {
-        crate::verify_regional_bytes(data, hash, &tile.pack.path)
-            .map_err(|e| RegionalError::Invalid(e.to_string()))
-    };
-    if tile.pack.bytes != bytes.len() as u64 {
-        return fail("wrong pack size");
-    }
-    check(bytes, &tile.pack.sha256)?;
-    let b = &header.bounds;
-    let inside = tile.level == 0
-        && (b.min_tx..b.max_tx).contains(&tile.x)
-        && (b.min_tz..b.max_tz).contains(&tile.z);
-    let mut end = 0;
-    let mut count = 0;
-    for name in REGIONAL_SECTION_ORDER {
-        let Some(range) = tile.sections.get(name) else {
-            if name == "mesh"
-                || inside && matches!(name, "height" | "nav" | "spatial" | "gi" | "ray")
-                || name == "placements" && tile.placements > 0
-            {
-                return fail("missing section");
-            }
-            continue;
-        };
-        if range.offset != end {
-            return fail("invalid section order");
-        }
-        end += range.length;
-        check(&bytes[range.offset as usize..end as usize], &range.sha256)?;
-        count += 1;
-    }
-    if count != tile.sections.len() || end != tile.pack.bytes {
-        return fail("invalid pack coverage");
-    }
-    Ok(())
-}
-
-impl RegionalEdits {
-    /// Open with hard limits on dependency count and payload bytes.
-    pub fn open(
-        world: &str,
-        generation: u64,
-        text: &str,
-        tiles: usize,
-        bytes: usize,
-    ) -> Result<Self, RegionalError> {
-        Self::from_index(
-            world,
-            generation,
-            Arc::new(read_regional_index(text)?),
-            crate::sha256_hex(text.as_bytes()),
-            tiles,
-            bytes,
-        )
-    }
-
-    /// Share the loader's verified index and its generation digest.
-    pub fn from_index(
-        world: &str,
-        generation: u64,
-        base: Arc<RegionalIndex>,
-        base_digest: String,
-        tiles: usize,
-        bytes: usize,
-    ) -> Result<Self, RegionalError> {
-        if world.is_empty() || generation > 9_007_199_254_740_991 {
-            return fail("invalid edit epoch");
-        }
-        let revision = RegionalRevision {
-            world: world.into(),
-            generation,
-            revision: 0,
-            base_digest,
-        };
-        Ok(Self {
-            base,
-            pending: None,
-            revision,
-            changes: Arc::default(),
-            tiles,
-            bytes,
-        })
-    }
-
-    /// Current committed revision.
-    pub fn revision(&self) -> &RegionalRevision {
-        &self.revision
-    }
-
-    fn local(&self, key: &str) -> Option<TileKey> {
-        let mut parts = key
-            .strip_prefix(&self.revision.world)?
-            .strip_prefix('/')?
-            .split('/');
-        let tile = TileKey::new(
-            parts.next()?.parse().ok()?,
-            parts.next()?.parse().ok()?,
-            parts.next()?.parse().ok()?,
-        );
-        (tile.chunk_key(&self.revision.world) == key).then_some(tile)
-    }
-
-    /// Resolve current metadata without a world scan.
-    pub fn tile(&self, key: &str) -> Option<&RegionalTileRecord> {
-        self.record(self.local(key)?)
-    }
-
-    /// Current metadata by local address for selection and scheduling.
-    pub fn record(&self, tile: TileKey) -> Option<&RegionalTileRecord> {
-        self.changes
-            .get(&tile)
-            .map(|e| &e.0)
-            .or_else(|| self.base.tiles.get(&tile))
-    }
-
-    /// A changed pack, or None to use the base generation.
-    pub fn payload(&self, key: &str) -> Option<&[u8]> {
-        Some(&self.changes.get(&self.local(key)?)?.1)
-    }
-
-    /// Union old and new columns including placement and vegetation owners and
-    /// any distant receivers. Include the full baked halo and every ancestor.
-    pub fn dependencies(&self, columns: &[[i32; 2]]) -> Result<Vec<String>, RegionalError> {
-        if columns.is_empty() || columns.len() > self.tiles {
-            return fail("invalid edit footprint");
-        }
-        let header = &self.base.header;
-        let at = |p: i32, d: i64| (i64::from(p) + d).div_euclid(i64::from(header.tile_blocks));
-        let mut keys = std::collections::BTreeSet::new();
-        for &[x, z] in columns {
-            let owner = TileKey::new(0, at(x, 0) as i32, at(z, 0) as i32);
-            if !self.base.tiles.contains_key(&owner) {
-                return fail("missing edit owner");
-            }
-            for i in at(x, -REGIONAL_LEAF_PAD)..=at(x, REGIONAL_LEAF_PAD) {
-                for j in at(z, -REGIONAL_LEAF_PAD)..=at(z, REGIONAL_LEAF_PAD) {
-                    let (Ok(tx), Ok(tz)) = (i32::try_from(i), i32::try_from(j)) else {
-                        continue;
-                    };
-                    let mut tile = TileKey::new(0, tx, tz);
-                    if !self.base.tiles.contains_key(&tile) {
-                        continue;
-                    }
-                    while keys.insert(tile.chunk_key(&self.revision.world)) {
-                        if keys.len() > self.tiles {
-                            return fail("too many dependencies");
-                        }
-                        if tile.level == header.root_level {
-                            break;
-                        }
-                        tile = tile.parent();
-                        if !self.base.tiles.contains_key(&tile) {
-                            return fail("missing edit parent");
-                        }
-                    }
-                }
-            }
-        }
-        Ok(keys.into_iter().collect())
-    }
-
-    /// At the frame boundary, take all completed packs or retain the prior view.
-    /// The trusted planner owns columns and records independently of worker results.
-    pub fn swap(
-        &mut self,
-        ticket: RegionalRevision,
-        columns: &[[i32; 2]],
-        records: Vec<RegionalTileRecord>,
-        completed: Vec<RegionalCompletion>,
-    ) -> Result<Vec<RegionalDirty>, RegionalError> {
-        let dirty = self.stage(ticket, columns, records, completed)?;
-        self.publish();
-        Ok(dirty)
-    }
-
-    /// Verify a complete revision without exposing it to readers.
-    pub fn stage(
-        &mut self,
-        ticket: RegionalRevision,
-        columns: &[[i32; 2]],
-        records: Vec<RegionalTileRecord>,
-        completed: Vec<RegionalCompletion>,
-    ) -> Result<Vec<RegionalDirty>, RegionalError> {
-        if self.pending.is_some() {
-            return fail("pending revision");
-        }
-        let mut expected = self.revision.clone();
-        expected.revision += 1;
-        if ticket != expected || ticket.revision > 9_007_199_254_740_991 {
-            return fail("stale revision");
-        }
-        let keys = self.dependencies(columns)?;
-        if keys.len() != records.len() || keys.len() != completed.len() {
-            return fail("incomplete change");
-        }
-        let mut pending = HashMap::new();
-        let mut remaining = self.bytes;
-        for result in completed {
-            if result.ticket != ticket || result.bytes.len() > remaining {
-                return fail("unexpected or oversized completion");
-            }
-            remaining -= result.bytes.len();
-            pending.insert(result.key, result.bytes);
-        }
-        let mut next = HashMap::new();
-        let mut retained = std::collections::HashSet::new();
-        let mut staged = self.bytes as u64;
-        for record in records {
-            let key = record.key();
-            let Some(old) = self.base.tiles.get(&key) else {
-                return fail("unknown chunk");
-            };
-            let Some(bytes) = pending.remove(&key.chunk_key(&ticket.world)) else {
-                return fail("missing completion");
-            };
-            if bytes.is_empty() && self.record(key) == Some(&record) {
-                retained.insert(key);
-                continue;
-            }
-            if old.pack.path != record.pack.path
-                || old.children != record.children
-                || old.neighbours != record.neighbours
-            {
-                return fail("changed topology");
-            }
-            check_tile(&record)?;
-            let Some(left) = staged.checked_sub(record.pack.bytes) else {
-                return fail("oversized packs");
-            };
-            staged = left;
-            let bytes = restore_pack(&record, bytes, self.changes.get(&key))?;
-            verify_pack(&self.base.header, &record, &bytes)?;
-            next.insert(key, (record, bytes));
-        }
-        let mut dirty = Vec::new();
-        let mut held = self.changes.len();
-        let mut size = self
-            .changes
-            .iter()
-            .filter(|(k, _)| !next.contains_key(k))
-            .map(|(_, e)| e.1.len())
-            .sum::<usize>();
-        for key in keys {
-            let Some(before) = self.tile(&key) else {
-                return fail("missing tile");
-            };
-            let k = before.key();
-            check_children(next.get(&k).map_or(before, |entry| &entry.0), |child| {
-                next.get(&child)
-                    .or_else(|| self.changes.get(&child))
-                    .map(|e| &e.0)
-                    .or_else(|| self.base.tiles.get(&child))
-            })?;
-            if retained.contains(&k) {
-                continue;
-            }
-            let Some((after, bytes)) = next.get(&k) else {
-                return fail("missing dependency");
-            };
-            held -= usize::from(self.changes.contains_key(&k));
-            if after != &self.base.tiles[&k] {
-                held += 1;
-                size = size.saturating_add(bytes.len());
-            }
-            dirty.push(RegionalDirty {
-                key,
-                before: before.sections.clone(),
-                after: after.sections.clone(),
-            });
-        }
-        if held > self.tiles || size > self.bytes {
-            return fail("too many retained chunks or bytes");
-        }
-        self.pending = Some(Prepared {
-            revision: ticket,
-            packs: next,
-        });
-        Ok(dirty)
-    }
-
-    /// Verified input for a consumer preparing its next frame.
-    pub fn staged(&self, key: TileKey) -> Option<(&RegionalTileRecord, &[u8])> {
-        let (record, bytes) = self.pending.as_ref()?.packs.get(&key)?;
-        Some((record, bytes))
-    }
-
-    /// Share the committed packs with a preparation worker. Dropping a failed
-    /// preparation leaves the published revision intact.
-    pub fn snapshot(&self) -> Self {
-        Self {
-            base: self.base.clone(),
-            changes: self.changes.clone(),
-            revision: self.revision.clone(),
-            tiles: self.tiles,
-            bytes: self.bytes,
-            pending: None,
-        }
-    }
-
-    /// Commit the verified packs together once every consumer is ready.
-    pub fn publish(&mut self) {
-        let Some(pending) = self.pending.take() else {
-            return;
-        };
-        let changes = Arc::make_mut(&mut self.changes);
-        for (key, entry) in pending.packs {
-            if self.base.tiles[&key] == entry.0 {
-                changes.remove(&key);
-            } else {
-                changes.insert(key, entry);
-            }
-        }
-        self.revision = pending.revision;
-    }
 }

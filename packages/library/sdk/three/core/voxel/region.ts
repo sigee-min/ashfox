@@ -18,6 +18,7 @@ interface VoxelResident {
   placements?: readonly DataView[];
 }
 interface VoxelBlockRow {
+  layer: number;
   name: string;
   palette: number;
   state: number;
@@ -40,6 +41,10 @@ interface VoxelBrick {
   terrain: boolean;
   panes: boolean;
   trim?: VoxelTrimPlacement;
+}
+function absoluteVoxelCell({ frame }: VoxelBrick, [x, y, z]: VoxelPoint): VoxelPoint {
+  for (let i = 0; i < frame.yaw; i++) [x, z] = [-1 - z, x];
+  return [x + frame.x, y + Math.floor(frame.y / 2), z + frame.z];
 }
 function voxelCatalog(
   section: VoxelSection,
@@ -72,6 +77,7 @@ function voxelCatalog(
       const source = material.emission?.source;
       blocks.push({
         name: material.block,
+        layer: material.layer ?? 0,
         palette: id,
         state: i + 1,
         solid: !!(collision.flags & 16),
@@ -190,6 +196,8 @@ async function openVoxelRegion(
   let runtime: VoxelRuntime | undefined;
   try {
     runtime = new VoxelRuntime(module, generation, arena);
+    const terrain = new Set<number>(),
+      archetype = new Set<number>();
     for (const input of [...residents].sort(voxelSectionOrder)) {
       const section = readVoxelRecords(
         runtime.abi,
@@ -198,6 +206,8 @@ async function openVoxelRegion(
         input.tile,
         faces.length,
       );
+      const layers = input.tile ? terrain : archetype;
+      for (const { layer } of section.directory.materials) if (layer != null) layers.add(layer);
       voxelCatalog(section, faces, blocks, mapping);
       const trim = input.tile
         ? undefined
@@ -223,6 +233,11 @@ async function openVoxelRegion(
       );
       arena.add(brick);
     }
+    // The static entry cover can finish later or omit layers used by editable pages.
+    await Promise.all([
+      mount.layers('terrain', [...terrain]),
+      mount.layers('archetype', [...archetype]),
+    ]);
     runtime.open();
     linkVoxelAnchors(runtime, arena, bricks);
     return { runtime, arena, bricks, blocks };
@@ -232,4 +247,4 @@ async function openVoxelRegion(
     throw error;
   }
 }
-export { openVoxelRegion };
+export { absoluteVoxelCell, openVoxelRegion };

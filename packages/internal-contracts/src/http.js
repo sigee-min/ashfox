@@ -29,6 +29,7 @@ const MIME_BY_EXT = Object.freeze({
   '.tgz': 'application/gzip',
   '.ts': 'text/typescript; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
+  '.wasm': 'application/wasm',
   '.wav': 'audio/wav',
   '.webp': 'image/webp',
   '.zip': 'application/zip',

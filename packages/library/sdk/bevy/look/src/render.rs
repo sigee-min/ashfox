@@ -725,7 +725,8 @@ pub fn resolve_gltf_materials(
 }
 
 pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) {
-    app.init_resource::<crate::interiors::RoomWrites>();
+    app.init_resource::<crate::interiors::RoomWrites>()
+        .init_resource::<crate::interiors::RoomFields>();
     install_post_plugin(app);
     if app.get_sub_app(RenderApp).is_some() && !app.is_plugin_added::<SmaaPlugin>() {
         app.add_plugins(SmaaPlugin);
@@ -812,6 +813,7 @@ pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) 
         .add_systems(
             bevy::app::PostUpdate,
             (sync_wet_materials, sync_camera_medium)
+                .in_set(crate::interiors::SyncRoomFields)
                 .after(bevy::transform::TransformSystems::Propagate)
                 .before(bevy::asset::AssetEventSystems),
         )
@@ -1292,7 +1294,7 @@ fn sync_wet_materials(
                 .unwrap_or_else(|| AshfoxWetnessState::from_plan(plan));
             mat.extension.params.apply_state(plan, wet, t);
             mat.extension.layers.glow_gain = plan.emissive.stage_gain;
-            (mat.extension.layers.room_end, mat.extension.rooms) = rooms.binding(ck.key());
+            (mat.extension.layers.room_end, mat.extension.rooms) = rooms.fields.binding(ck.key());
         }
     }
 }

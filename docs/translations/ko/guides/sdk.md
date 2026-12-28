@@ -88,33 +88,29 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 
 ## 플레이 세션 저장과 복원
 
-두 엔진에서 같은 검증된 지역 인덱스를 사용합니다. 호스트가 확인한 월드 ID, 인덱스 다이제스트와 예상 편집 리비전을 `base`에 지정합니다. 초기 액터 맵과 셀, 에셋, 액션 큐, 소켓 용량, 상호작용 대상을 부작용 없이 검사하는 함수를 제공합니다. 저장소는 게임에서 관리합니다.
+`ashfox-voxel.wasm`을 `ashfox-three.ts` 옆에 둡니다. 불러온 월드의 부호 있는 블록 좌표와 재질 이름을 사용하세요. 한 묶음은 브릭과 타일 경계를 넘을 수 있으며 각 셀은 한 번만 지정합니다. 제거하려면 재질이 일치해야 합니다. 빈 셀에 배치하면 사용 가능한 첫 번째 기본 상태를 선택합니다. 점유 영역을 월드 좌표계의 미터 단위로 전달하면 그 안에 고체를 놓을 수 없습니다. 요청을 거절하면 리비전은 그대로이고 이벤트도 발생하지 않습니다.
 
-편집을 준비하기 전에 `blocks.begin()`을 호출합니다. 성공한 결과만 `blocks.committed`에 넘기고 거절된 요청은 `blocks.cancelled()`로 마칩니다. 고정 스텝의 이벤트 전달이 끝난 뒤 저장합니다. 처리 중이면 명령과 예약, 문짝 이동이 끝난 뒤 다시 시도합니다.
+두 엔진에서 검증된 동일한 지역 인덱스를 사용합니다. 전체 AFXD v1 저장본을 읽을 때는 월드 ID, 인덱스 다이제스트, 저장한 리비전, 초기 액터와 셀, 에셋, 액션 큐, 소켓, 상호작용 검사 함수를 `DeltaBase`에 지정합니다. 저장소는 애플리케이션이 관리합니다.
 
 ```ts
-import { serializeDelta, validateDelta } from './ashfox-three';
-import { captureDelta, DeltaSession } from './examples/gameplay/delta';
+import { serializeDelta, validateDelta, voxelProjection, withVoxelCut } from './ashfox-three';
 
-const session = new DeltaSession(game, (g) =>
-  captureDelta(base, g.blocks, {
-    ...g,
-    tick: g.sim.tick,
-    period: g.sim.period,
-    entities: g.sim.settled(g.assetFor),
-  }),
-);
-const bytes = serializeDelta(session.snapshot(base));
-await storage.put(slot, bytes);
-const saved = await storage.get(slot);
-validateDelta(saved, base);
-const previous = await session.restore(saved, base, openIsolatedGame);
-previous.dispose();
+const stop = world.onRevision((revision) => console.log(revision.revision));
+const result = world.applyEdits(world.revision, [
+  { cell: [-1, 1, 0], action: 'break', material: 'stone' },
+], occupants);
+if ('failure' in result) console.warn(result.failure);
+stop();
+
+const full = validateDelta(bytes, base);
+const restored = world.restore(world.revision, voxelProjection(full), occupants);
+if ('failure' in restored) throw new Error(restored.failure);
+await storage.put(slot, serializeDelta(withVoxelCut(full, world.save())));
 ```
 
-`openIsolatedGame`은 같은 원본에서 별도 인스턴스를 엽니다. 지역 편집 API로 각 변경 묶음을 반영하고 액터를 불러온 다음 장비, 좌석, 화물 연결을 복원합니다. 새 핸들로 상호작용과 전투 상태를 복원하고 `new DeltaBlocks(world.revision, document)`로 편집 상태를 초기화합니다. 실패한 인스턴스는 `discard`에서 정리합니다. 교체 후에는 `session.current`를 사용합니다.
+월드는 복셀 데이터만 담은 문서를 받습니다. 빈 애플리케이션 목록과 틱 0, 주기 1은 게임 상태를 나타내지 않습니다. 별도 인스턴스에 복셀을 먼저 복원한 뒤 액터와 장비를 연결하세요. 모든 연결이 성공할 때까지 기존 인스턴스를 유지합니다. `examples/gameplay/delta.ts`를 참고하세요.
 
-Bevy에서는 `examples/delta.rs`를 참고해 세션 소유자에 `DeltaCandidate`를 구현합니다. `read`에서 `DeltaBindings::capture`를 호출하고 새 루트와 소켓에는 `DeltaBindings`를, 별도 월드의 편집에는 `BlockTransaction::stage`를 사용합니다. 이벤트 전달 후 `snapshot(&base)?.serialize()?`를 호출하고 세션을 단독으로 제어할 때 `restore(&bytes, &base, open_isolated_game)?`를 호출합니다. 성공하면 이전 세션이 반환됩니다.
+Bevy에서는 `RegionalVoxels`를 가져와 월드에서 `apply_edits`, `save`, `restore`를 호출합니다. 성공한 변경은 `VoxelRevision` 이벤트로 확인합니다. `examples/delta.rs`와 같이 `DeltaDocument::voxel_projection`과 `with_voxel_cut`을 사용합니다.
 
 ## 이동 중 활쏘기와 주문 시전
 

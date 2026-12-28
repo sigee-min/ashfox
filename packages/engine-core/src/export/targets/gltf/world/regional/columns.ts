@@ -3,7 +3,7 @@
  * of the world up to its ground, and may hold spans over it.
  */
 import { LIGHT_SOLID, lightFace } from '../../../../../lighting/voxelLight';
-import { combine, FULL, NO_SPANS, type Stack } from './spans';
+import { combine, FULL, NO_SPANS } from './spans';
 import { COLUMN_FLAG, LIP_TICKS, NO_WATER } from './types';
 import type { Columns, Light, Placement, Solid } from './types';
 
@@ -17,6 +17,8 @@ export const createColumns = (side: number, pad: number): Columns => {
     pad,
     ground: new Int16Array(count),
     surface: new Uint8Array(count),
+    surfaceId: new Uint8Array(count),
+    facingId: new Int16Array(count).fill(-1),
     lip: new Uint8Array(count),
     soil: new Uint8Array(count),
     rock: new Uint8Array(count),
@@ -37,15 +39,9 @@ export const columnAt = (columns: Columns, x: number, z: number): number =>
   (z + columns.pad) * (columns.side + 2 * columns.pad) + x + columns.pad;
 
 /** Depth in ticks from the exposed top, including partial blocks of soil. */
-export const groundLayer = (
-  columns: Columns,
-  at: number,
-  depth: number,
-  soilDepthTicks: number,
-  skin: 'surface' | 'lip',
-): number => {
-  if (depth <= LIP_TICKS) return columns[skin][at]!;
-  return depth <= LIP_TICKS + soilDepthTicks ? columns.soil[at]! : columns.rock[at]!;
+export const groundBand = (depth: number, soilDepthTicks: number): 'lip' | 'soil' | 'rock' => {
+  if (depth <= LIP_TICKS) return 'lip';
+  return depth <= LIP_TICKS + soilDepthTicks ? 'soil' : 'rock';
 };
 
 const holds = (columns: Columns, x: number, z: number): boolean => {
@@ -56,6 +52,8 @@ const holds = (columns: Columns, x: number, z: number): boolean => {
 const COLUMN_ARRAYS = [
   'ground',
   'surface',
+  'surfaceId',
+  'facingId',
   'lip',
   'soil',
   'rock',
@@ -68,23 +66,6 @@ const COLUMN_ARRAYS = [
   'roof',
   'wall',
 ] as const;
-
-// Terrain edits change ground and surface. Structure edits can also move an
-// enclosing span beyond the edited column. Prop lights and bridge decks are fixed.
-export function sameCover(old: Columns, next: Columns) {
-  for (const key of COLUMN_ARRAYS) {
-    if (old[key].some((n, i) => n !== next[key][i])) return false;
-  }
-  return old.spans.every((stack, i) => sameStack(stack, next.spans[i]!));
-}
-
-export const sameStack = (stack: Stack, other: Stack) =>
-  stack === other ||
-  (stack.length === other.length &&
-    stack.every(
-      ({ low, high, share }, j) =>
-        low === other[j]!.low && high === other[j]!.high && share === other[j]!.share,
-    ));
 
 /** Copies a run of columns from one square to another. */
 export const copyRun = (

@@ -40,6 +40,7 @@ struct Runtime {
     bounds: Vec<Bounds>,
     faces: Vec<[u32; 3]>,
     shade: Vec<[u8; 2]>,
+    floors: Vec<u8>,
     terrain: Vec<[u8; 4]>,
     seen: Vec<u64>,
     visits: Vec<Visit>,
@@ -268,7 +269,7 @@ pub extern "C" fn open(
         let bytes = (slots + 1)
             .saturating_mul(quads as u64 * 8)
             .saturating_add(slots * (CELLS as u64 * 6))
-            .saturating_add(steps as u64 * (size_of::<Visit>() + size_of::<(Cell, u8)>()) as u64)
+            .saturating_add(steps as u64 * (size_of::<Visit>() + size_of::<(Cell, u16)>()) as u64)
             .saturating_add(edits as u64 * (size_of::<Edit>() * 4 + size_of::<DeltaCell>()) as u64);
         if bytes > (1u64 << 29).saturating_sub(core::arch::wasm32::memory_size(0) as u64 * 65536) {
             return Err(Error::Capacity);
@@ -286,31 +287,58 @@ pub extern "C" fn open(
             budget,
         )?;
         s.faces.reserve(2048);
-        s.shade.resize(6 * CELLS, [0; 2]);
+        // Three extra RGBA8 rows hold the halo and the authored foundation layer.
+        s.shade.resize(6 * CELLS + 384, [0; 2]);
+        for group in s.tiles.chunk_by(|a, b| a.placement.id == b.placement.id) {
+            let floor = group
+                .iter()
+                .filter(|t| matches!(t.lighting, Lighting::Structure { .. }))
+                .filter_map(|t| {
+                    let j = t.base?.iter().position(|&id| id != 0)?;
+                    Some(t.key[1] * 16 + (j / 256) as i32)
+                })
+                .min()
+                .unwrap_or(0);
+            s.floors.extend(group.iter().map(|t| {
+                let y = floor.saturating_sub(t.key[1] * 16);
+                if (0..16).contains(&y) { y as u8 } else { 255 }
+            }));
+        }
         if s.tiles
             .iter()
             .any(|t| matches!(t.lighting, Lighting::Ground(_)))
         {
-            s.terrain.resize(GROUND_CORNERS, [0; 4]);
+            s.terrain.resize(4 * quads, [0; 4]);
         }
         s.seen.resize(s.tiles.len() * 64, 0);
         s.visits.resize(steps, Visit::default());
         s.edits.reserve(edits);
         s.delta.reserve(edits);
         for i in 0..s.tiles.len() {
-            w.light_section(
-                std::slice::from_ref(&i),
-                &mut s.shade,
-                &mut s.terrain,
-                |tile, shade| {
-                    upload(
-                        tile,
-                        w.geometry(tile),
-                        w.light_page(tile).unwrap(),
-                        shade,
-                        &mut s.faces,
-                    )
-                },
+            let Some((brick, quads)) = w.geometry(i) else {
+                continue;
+            };
+            if quads.is_empty() {
+                continue;
+            }
+            let shade = match s.tiles[i].lighting {
+                Lighting::Ground(_) => {
+                    ground_vertices(&mut s.terrain, quads, |at, face| w.corner(i, at, face))?
+                        .as_flattened()
+                }
+                Lighting::Structure { .. } => {
+                    w.shade(i, &mut s.shade)?;
+                    s.shade.as_flattened_mut()[12 * CELLS + 729] = s.floors[i];
+                    s.shade.as_flattened()
+                }
+                Lighting::Unlit => &[],
+            };
+            upload(
+                i,
+                Some((brick, quads)),
+                w.light_page(i).unwrap(),
+                shade,
+                &mut s.faces,
             )?;
         }
         s.world = Some(w);
@@ -412,9 +440,10 @@ pub extern "C" fn apply(revision: f64, cut: f64) -> i32 {
         for (slot, d) in pending.dirty().iter().enumerate() {
             let shade = if matches!(s.tiles[d.tile].lighting, Lighting::Structure { .. }) {
                 pending.shade(slot, &mut s.shade)?;
+                s.shade.as_flattened_mut()[12 * CELLS + 729] = s.floors[d.tile];
                 s.shade.as_flattened()
             } else if matches!(s.tiles[d.tile].lighting, Lighting::Ground(_)) {
-                ground_lattice(
+                ground_vertices(
                     &mut s.terrain,
                     pending.geometry(slot).unwrap().1,
                     |at, face| pending.corner(slot, at, face),

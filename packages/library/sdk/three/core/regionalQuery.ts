@@ -59,10 +59,16 @@ const findSurfacePath = (
   };
 };
 
-export const createRegionalQueries = (
+type RegionalColumnChange = (
+  x: number,
+  z: number,
+  ticks: number,
+) => { ticks: number | null; walkable: boolean } | undefined;
+const regionalColumnReader = (
   { blockMeters, tileBlocks }: Pick<RegionalHeader, 'blockMeters' | 'tileBlocks'>,
   /** `null` where the world has no tile, `undefined` while its finest tile is not loaded. */
   finestAt: (tx: number, tz: number) => RegionalColumnData | null | undefined,
+  changed?: RegionalColumnChange,
 ) => {
   const column = (wx: number, wz: number) => {
     const bx = Math.floor(wx / blockMeters);
@@ -71,14 +77,30 @@ export const createRegionalQueries = (
     const tz = Math.floor(bz / tileBlocks);
     const data = finestAt(tx, tz);
     const cell = (bz - tz * tileBlocks) * tileBlocks + bx - tx * tileBlocks;
-    const ticks = data?.height?.[cell];
+    const base = data?.height?.[cell];
+    const live = base === undefined ? undefined : changed?.(bx, bz, base);
+    const ticks = live === undefined ? base : (live.ticks ?? undefined);
     return {
       cell,
       data,
+      ticks,
+      walkable:
+        live?.walkable ??
+        (data?.nav ? ((data.nav[cell >> 3]! >> (cell & 7)) & 1) === 1 : undefined),
       surfaceY: ticks === undefined ? undefined : ticks * 0.5 * blockMeters,
     };
   };
 
+  return column;
+};
+
+export const createRegionalQueries = (
+  { blockMeters, tileBlocks }: Pick<RegionalHeader, 'blockMeters' | 'tileBlocks'>,
+  /** `null` where the world has no tile, `undefined` while its finest tile is not loaded. */
+  finestAt: (tx: number, tz: number) => RegionalColumnData | null | undefined,
+  changed?: RegionalColumnChange,
+) => {
+  const column = regionalColumnReader({ blockMeters, tileBlocks }, finestAt, changed);
   const span = (
     wx: number,
     wz: number,
@@ -95,14 +117,10 @@ export const createRegionalQueries = (
     return { floorY: surfaceY, ceilingY: Infinity, subterranean: false, skyAccess: 1 };
   };
 
-  const walkable = (data: RegionalColumnData, cell: number): boolean =>
-    ((data.nav![cell >> 3]! >> (cell & 7)) & 1) === 1;
-
   const ground: RegionalGround = (bx, bz) => {
-    const { cell, data } = column((bx + 0.5) * blockMeters, (bz + 0.5) * blockMeters);
-    if (data === null) return null;
-    if (!data?.nav || !data.height) return undefined;
-    return walkable(data, cell) ? data.height[cell] : null;
+    const { data, ticks, walkable } = column((bx + 0.5) * blockMeters, (bz + 0.5) * blockMeters);
+    if (data === null || walkable === false) return null;
+    return walkable ? ticks : undefined;
   };
 
   return {
@@ -114,12 +132,12 @@ export const createRegionalQueries = (
     heightAt: (wx: number, wz: number, refY?: number): number | undefined =>
       refY === undefined ? column(wx, wz).surfaceY : span(wx, wz, refY, true)?.floorY,
     isWalkableAt(wx: number, wz: number, refY?: number): boolean | undefined {
-      const { cell, data, surfaceY } = column(wx, wz);
+      const { cell, data, surfaceY, walkable } = column(wx, wz);
       if (refY !== undefined) {
         const sub = pickAshfoxSubSpan(data?.sub?.byCell.get(cell), surfaceY, refY, false);
         if (sub) return sub.walkable;
       }
-      return data?.nav ? walkable(data, cell) : undefined;
+      return walkable;
     },
     /** How far underground the point is, from 0 to 1. */
     subterraneanFactor(x: number, y: number, z: number): number {

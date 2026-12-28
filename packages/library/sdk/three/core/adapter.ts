@@ -7,6 +7,16 @@ import type { ThreeVersionAdapter } from '../../spec/runtime';
 import type { WaterTuningSpec } from '../../spec/water';
 import type { WorldLightBakeSpec } from '../../spec/lightBake';
 
+export let sdkModuleBaseUrl =
+  typeof document !== 'undefined' && (document.currentScript as HTMLScriptElement | null)?.src
+    ? (document.currentScript as HTMLScriptElement).src
+    : '';
+
+/** Sets the SDK module base URL for the sibling voxel module and Basis transcoder. */
+export const setThreeModuleBaseUrl = (url: string): void => {
+  if (url) sdkModuleBaseUrl = url;
+};
+
 /** Capacity of the per-world terrain surface layer table uniform (`uAshfoxSurfaceLayers`). */
 export const MAX_ASHFOX_SURFACE_LAYERS = 255;
 /** Fixed number of canonical surface optical classes in `SURFACE_CLASSES`. */

@@ -153,33 +153,29 @@ For a second skin, copy the sprite sources referenced in `art` into a user pack 
 
 ## Save and restore a play session
 
-Use the same verified regional index in both engines. Bind `base` to the world ID, index digest and expected edit revision from the host. Supply the initial actor map and pure checks for cells, assets, action cues, socket capacity and interaction targets. Keep storage in the game.
+Keep `ashfox-voxel.wasm` beside `ashfox-three.ts`. Use signed block coordinates and material names from the loaded world. Each cell appears once in a batch, which can cross brick and tile borders. Break requires the named material. Place requires air and chooses the first available canonical state. Pass occupant bounds in world metres to prevent placing solids inside them. A refusal leaves the revision unchanged and sends no event.
 
-Call `blocks.begin()` before preparing edits. Pass only successful receipts to `blocks.committed` and release rejected attempts with `blocks.cancelled()`. Capture after fixed dispatch. Retry a busy cut after pending commands, reservations and leaf motion settle.
+Use the same verified regional index in both engines. For a full AFXD v1 save, supply `DeltaBase` with the world ID, index digest, saved revision, initial actors and checks for cells, assets, action cues, sockets and interactions. The application owns storage.
 
 ```ts
-import { serializeDelta, validateDelta } from './ashfox-three';
-import { captureDelta, DeltaSession } from './examples/gameplay/delta';
+import { serializeDelta, validateDelta, voxelProjection, withVoxelCut } from './ashfox-three';
 
-const session = new DeltaSession(game, (g) =>
-  captureDelta(base, g.blocks, {
-    ...g,
-    tick: g.sim.tick,
-    period: g.sim.period,
-    entities: g.sim.settled(g.assetFor),
-  }),
-);
-const bytes = serializeDelta(session.snapshot(base));
-await storage.put(slot, bytes);
-const saved = await storage.get(slot);
-validateDelta(saved, base);
-const previous = await session.restore(saved, base, openIsolatedGame);
-previous.dispose();
+const stop = world.onRevision((revision) => console.log(revision.revision));
+const result = world.applyEdits(world.revision, [
+  { cell: [-1, 1, 0], action: 'break', material: 'stone' },
+], occupants);
+if ('failure' in result) console.warn(result.failure);
+stop();
+
+const full = validateDelta(bytes, base);
+const restored = world.restore(world.revision, voxelProjection(full), occupants);
+if ('failure' in restored) throw new Error(restored.failure);
+await storage.put(slot, serializeDelta(withVoxelCut(full, world.save())));
 ```
 
-`openIsolatedGame` opens a fresh instance of that base. Its candidate publishes each batch through the regional edit API, loads the actors, then resolves equipment, seats and cargo. Finish by hydrating interactions and combat with the new handles and seeding `new DeltaBlocks(world.revision, document)`. Dispose of failed candidates in `discard`. Read `session.current` after the swap.
+The world accepts only the voxel projection. Its empty application lists, tick 0 and period 1 carry no game state. Restore it in an isolated instance before binding actors and equipment. Keep the live instance until every binding succeeds. See `examples/gameplay/delta.ts`.
 
-In Bevy use `examples/delta.rs` and implement `DeltaCandidate` on the session owner. Use `DeltaBindings::capture` from `read`, `DeltaBindings` for new roots and sockets, and `BlockTransaction::stage` for the isolated world. Call `snapshot(&base)?.serialize()?` after dispatch and `restore(&bytes, &base, open_isolated_game)?` at an exclusive boundary. The previous session is returned on success.
+In Bevy import `RegionalVoxels` and use `apply_edits`, `save` and `restore` on the world. Observe `VoxelRevision` for accepted changes. Use `DeltaDocument::voxel_projection` and `with_voxel_cut` as in `examples/delta.rs`.
 
 ## Shoot and cast on the move
 

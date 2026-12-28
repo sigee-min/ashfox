@@ -17,7 +17,7 @@ export {
 export { loadWorkspaceConfig, readSnapshot } from './node/snapshot';
 export { checkSnapshot } from './bundle/compile';
 export { WORLD_HOSTED_MAX_FILE_BYTES } from '../../library/sdk/spec/worldDelivery';
-export { threeTranscoderFiles } from './bundle/sdk';
+export { threeRuntimeFiles } from './bundle/sdk';
 export { verifyBundle, verifyCurrent, type VerifyBundleOptions } from './node/verify';
 export { verifyWorkspaceCueLinks } from './node/verifyMeta';
 export { publishBundle, withOutputLocks } from './node/publish';
@@ -64,7 +64,6 @@ export { runJob, WORKER_JOB_TIMEOUT_SECONDS } from './node/job';
 export { executeWorkerTask, startPoolWorker } from './node/workerTask';
 export {
   buildRegionalWorld,
-  openBlockHost,
   regionalSourceOf,
   worldGenerationFiles,
   type RegionalBuildResult,

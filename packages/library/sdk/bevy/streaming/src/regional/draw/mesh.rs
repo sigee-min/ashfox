@@ -1,7 +1,9 @@
 //! The mesh section of a tile as Bevy meshes. The pack already holds every attribute: this moves
 //! ground codes into integer vertex inputs. Water uses native mesh attributes.
 
-use ashfox_bevy_foundation::regional::{RegionalClosing, RegionalDecoration, TileKey};
+use ashfox_bevy_foundation::regional::{
+    RegionalClosing, RegionalDecoration, RegionalTileRecord, TileKey,
+};
 use ashfox_bevy_foundation::{GlbDecodeLimits, glb::QuantizedGlb};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::primitives::Aabb;
@@ -13,17 +15,17 @@ use bevy::mesh::{
 use bevy::render::render_resource::VertexFormat;
 use serde_json::Value;
 
-// 16 bytes. Grid.w holds the axis, level and layer. Surface.y addresses the tile.
+// 16 bytes. Grid.w holds the axis, level and layer. Surface.y holds the bank height.
 pub(super) const GRID: Attribute = Attribute::new("Grid", 100, VertexFormat::Sint16x4);
 pub(super) const SURFACE: Attribute = Attribute::new("Surface", 101, VertexFormat::Uint16x2);
-pub(super) const BANK: Attribute = Attribute::new("Bank", 104, VertexFormat::Uint16x2);
 pub(super) const LIGHT: Attribute = Attribute::new("Light", 102, VertexFormat::Uint8x4);
 
-/// Match the vertex shader when extending the native page bounds.
-pub(super) fn bounds(mesh: &Mesh, scale: Vec3) -> Aabb {
-    let Some(Values::Sint16x4(grid)) = mesh.attribute(GRID) else {
-        unreachable!()
-    };
+/// Rebase horizontal half-column ticks into the page before measuring its bounds.
+pub(super) fn rebase(grid: &mut [[i16; 4]], scale: Vec3, [dx, dz]: [i64; 2]) -> Aabb {
+    for [x, _, z, _] in &mut *grid {
+        *x = (i64::from(*x) + dx) as i16;
+        *z = (i64::from(*z) + dz) as i16;
+    }
     let points = grid.iter().map(|&[x, y, z, _]| {
         let p = Vec3::new(f32::from(x), f32::from(y), f32::from(z));
         (p / 32767.0).max(Vec3::NEG_ONE) * scale
@@ -161,20 +163,17 @@ fn mesh(
                 return None;
             }
         }
-        // Every water page shares one stride. Absent sky data means open sky.
-        let sky = if let Some(id) = a.get("_SKY_EDGE") {
+        // A float holds three bytes exactly. Above the body slot store the
+        // complements of sky and rain so an ordinary slot means open sky.
+        if let Some(id) = a.get("_SKY_EDGE") {
             let bytes = glb.elements(id, 5121, 4, true)?;
             if bytes.len() != count {
                 return None;
             }
-            bytes.map(|v| [v[0], v[1], v[2], v[3]]).collect()
-        } else {
-            vec![[255, 255, 0, 0]; count]
-        };
-        mesh.insert_attribute(
-            ashfox_bevy_look::water_material::WATER_SKY,
-            Values::Uint8x4(sky),
-        );
+            for (flow, sky) in currents.iter_mut().zip(bytes) {
+                flow[1] += f32::from(!u16::from_le_bytes([sky[0], sky[1]])) * 256.;
+            }
+        }
         mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, surface);
         mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, currents);
         mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, channels);
@@ -201,7 +200,7 @@ fn mesh(
             return None;
         }
         let flags = i16::from_le_bytes([axis(n)? | ((level as u8) << 3), uv[2]]);
-        grid.push([x, y, z, flags]);
+        grid.push([x.max(-32767), y, z.max(-32767), flags]);
         // The contact ramp lands on multiples of 1/32. Its high byte leaves room
         // for the fractional part of V, in 1/256 m, without growing the vertex.
         let contact = u16::from_le_bytes([uv[0], uv[1]]).saturating_add(128) & 0xff00;
@@ -244,10 +243,10 @@ fn closing_runs(
 
 /// The two primitives share the tile transform. Keep the local water height at
 /// touching corners so a tall wall dries above the band, even on a stepped river.
-fn bank_heights(ground: &mut Mesh, water: Option<&Mesh>, scale: Vec3) {
-    let Some(Values::Sint16x4(grid)) = ground.attribute(GRID) else {
-        return;
-    };
+pub(super) fn water_heights(
+    water: Option<&Mesh>,
+    scale: Vec3,
+) -> std::collections::HashMap<(i32, i32), i32> {
     let mut heights = std::collections::HashMap::new();
     if let Some(water) = water
         && let Some(Values::Float32x3(points)) = water.attribute(Mesh::ATTRIBUTE_POSITION)
@@ -267,25 +266,38 @@ fn bank_heights(ground: &mut Mesh, water: Option<&Mesh>, scale: Vec3) {
                 .or_insert(y);
         }
     }
-    let values = grid
-        .iter()
-        .map(|&[x, _, z, _]| {
-            let key = (i32::from(x).max(-32767), i32::from(z).max(-32767));
-            heights
-                .get(&key)
-                .map_or([0, 0], |y| [(y + 32767) as u16, 1])
-        })
-        .collect();
-    ground.insert_attribute(BANK, Values::Uint16x2(values));
+    heights
+}
+
+fn bank_heights(ground: &mut Mesh, water: Option<&Mesh>, scale: Vec3) {
+    let heights = water_heights(water, scale);
+    if heights.is_empty() {
+        return;
+    }
+    let Some(Values::Uint16x2(mut params)) = ground.remove_attribute(SURFACE) else {
+        unreachable!()
+    };
+    let Some(Values::Sint16x4(grid)) = ground.attribute(GRID) else {
+        unreachable!()
+    };
+    for (&[x, _, z, _], pair) in grid.iter().zip(&mut params) {
+        let key = (i32::from(x), i32::from(z));
+        // SNORM maps both negative endpoints to -32767, leaving zero for dry corners.
+        if let Some(y) = heights.get(&key) {
+            pair[1] = (y + 32768) as u16;
+        }
+    }
+    ground.insert_attribute(SURFACE, Values::Uint16x2(params));
 }
 
 /// Reads the mesh section. The level gives the horizontal grid step.
 pub(crate) fn read_meshes(
     bytes: &[u8],
-    key: TileKey,
-    closing: &RegionalClosing,
+    record: &RegionalTileRecord,
     bodies: usize,
 ) -> Result<TileMeshes, String> {
+    let key = record.key();
+    let closing = &record.closing;
     let glb = QuantizedGlb::open(bytes, "tile.glb", &GlbDecodeLimits::default())
         .map_err(|e| e.to_string())?;
     let node = &glb.document()["nodes"][0];
@@ -311,8 +323,27 @@ pub(crate) fn read_meshes(
             extras["ashfoxWater"].is_object(),
         ) {
             (Some("terrain"), false) => {
-                let mesh = mesh(Some(key.level))?;
-                meshes.closing = closing_runs(key, &mesh, closing)?;
+                let mut mesh = mesh(Some(key.level))?;
+                let sides = closing_runs(key, &mesh, closing)?;
+                if record.sections.contains_key("bricks") {
+                    let end = closing.east.first as usize;
+                    let start = end
+                        .checked_sub(record.deck_indices as usize)
+                        .ok_or_else(broken)?;
+                    let indices = mesh.indices_mut().ok_or_else(broken)?;
+                    if end > indices.len() {
+                        return Err(broken());
+                    }
+                    if start == end {
+                        continue;
+                    }
+                    match indices {
+                        Indices::U16(v) => *v = v[start..end].to_vec(),
+                        Indices::U32(v) => *v = v[start..end].to_vec(),
+                    }
+                } else {
+                    meshes.closing = sides;
+                }
                 meshes.terrain = Some(mesh);
             }
             (None, true) if meshes.water.is_none() => meshes.water = Some(mesh(None)?),

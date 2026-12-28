@@ -142,6 +142,9 @@ export interface Columns {
   readonly ground: Int16Array;
   /** Layer of the top face, of the block face under it, and of the soil and rock further down. */
   readonly surface: Uint8Array;
+  /** Authored surfaces can share texture layers. A facing replaces the buried layers. */
+  readonly surfaceId: Uint8Array;
+  readonly facingId: Int16Array;
   readonly lip: Uint8Array;
   readonly soil: Uint8Array;
   readonly rock: Uint8Array;
@@ -216,6 +219,7 @@ export interface BuiltTile {
   readonly glb: Uint8Array;
   readonly triangles: number;
   readonly terrainLayers: readonly number[];
+  readonly deckIndices: number;
   readonly closing: RegionalTileRecord['closing'];
   /** How far, in ticks, the tile may stand off the finest tiles under it. */
   readonly errorTicks: number;
