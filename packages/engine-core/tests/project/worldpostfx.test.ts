@@ -1367,7 +1367,7 @@ const runSkyWebgl = async (): Promise<void> => {
       `${isoA}` !== `${isoB}` &&
       gNear(auth[1]!, [55, 46, 42]) &&
       gNear(auth[2]!, [159, 138, 116]) &&
-      gNear(auth[3]!, [234, 227, 214]),
+      gNear(auth[3]!, [235, 226, 208]),
     mid: def[2]![0]! > def[1]![0]! && def[3]![0]! > def[2]![0]!,
     wf:
       [0, 0.12, 0.35].every(

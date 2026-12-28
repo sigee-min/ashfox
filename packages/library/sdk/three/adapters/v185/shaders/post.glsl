@@ -217,18 +217,32 @@ vec3 ashfoxPostAgxContrast(vec3 x) {
 }
 
 vec3 ashfoxPostAgxLinear(vec3 colorLinear, float exposureMul) {
-  vec3 c = max(colorLinear * exposureMul, vec3(0.0));
-  c = ashfoxPostAgxInset(c);
-  c = max(c, vec3(1e-10));
-  c = log2(c);
-  c = (c - vec3(-12.47393)) / (4.026069 - (-12.47393));
-  // Fit over-range highlights to the AgX ceiling without clipping RGB independently.
-  c -= vec3(max(max(c.r, max(c.g, c.b)) - 1.0, 0.0));
-  c = max(c, vec3(0.0));
-  c = ashfoxPostAgxContrast(c);
-  c = ashfoxPostAgxOutset(c);
-  c = max(c, vec3(0.0));
-  return clamp(pow(c, vec3(2.2)), vec3(0.0), vec3(1.0));
+  vec3 scene = max(colorLinear * exposureMul, vec3(0.0));
+  float peak = max(scene.r, max(scene.g, scene.b));
+  // Fit the whole ray to the AgX ceiling before the log. Equal colours at
+  // different over-range exposures then reach the same curve coordinates.
+  float scale = max(1.0, peak);
+  vec3 c = ashfoxPostAgxInset(scene / scale);
+  float limit = exp2(4.026069) / max(max(c.r, max(c.g, c.b)), 1e-10);
+  c = log2(max(c * min(scale, limit), vec3(1e-10)));
+  c = max((c + 12.47393) / (4.026069 - (-12.47393)), vec3(0.0));
+  c = max(ashfoxPostAgxOutset(ashfoxPostAgxContrast(c)), vec3(0.0));
+  c = min(pow(c, vec3(2.2)), vec3(1.0));
+  if (peak <= 0.5) return c;
+
+  // Recover only chroma lost in the shoulder, along the AgX hue direction.
+  // The geometric mean of input and display saturation stays in gamut.
+  float saturation = 1.0 - min(scene.r, min(scene.g, scene.b)) / peak;
+  float high = max(c.r, max(c.g, c.b));
+  float low = min(c.r, min(c.g, c.b));
+  float gain = sqrt(max(1.0, saturation * high / max(high - low, 1e-6)));
+  float stops = log2(peak);
+  float weight = smoothstep(-1.0, 2.0, stops) * (1.0 - smoothstep(3.0, 14.0, stops));
+  // Preserve luminance until the peak needs headroom. Reserve the rest for
+  // increasing brightness, including on saturated primary ramps.
+  float extra = 0.8 * weight * (gain - 1.0);
+  float lift = min(extra * (high - ashfoxPostLuma(c)), 0.4 * (1.0 - high));
+  return c + vec3(lift) - (vec3(high) - c) * extra;
 }
 
 vec3 ashfoxPostLinearToSrgb(vec3 c) {
