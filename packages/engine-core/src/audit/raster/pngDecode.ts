@@ -1,4 +1,4 @@
-import { inflateZlibParts, pngFilterPred } from '../../textures/textureRecipe/pngHuffman';
+import { inflatePngScanlines, pngPredictors } from '../../textures/textureRecipe/pngHuffman';
 import { preparePng, type ParsedPngChunks, type PngDecodePlan } from './pngLayout';
 
 interface DecodedPngRgba {
@@ -6,11 +6,6 @@ interface DecodedPngRgba {
   readonly height: number;
   readonly rgba: Uint8Array;
 }
-
-const inflateZlib = (parsed: ParsedPngChunks, maxBytes: number): Uint8Array => {
-  if (parsed.idatBytes < 6) throw new Error('Truncated zlib stream.');
-  return inflateZlibParts(parsed.idatParts, maxBytes);
-};
 
 const unfilterRow = (
   raw: Uint8Array,
@@ -21,13 +16,13 @@ const unfilterRow = (
   outBase: number,
   plan: PngDecodePlan,
 ): void => {
-  const filter = raw[rowOffset]!;
+  const predict = pngPredictors[raw[rowOffset]!]!;
   const inBase = rowOffset + 1;
   for (let x = 0; x < plan.rowBytes; x += 1) {
     const a = x >= plan.bpp ? out[outBase + x - plan.bpp]! : 0;
     const b = prev ? prev[prevBase + x]! : 0;
     const c = x >= plan.bpp && prev ? prev[prevBase + x - plan.bpp]! : 0;
-    out[outBase + x] = (raw[inBase + x]! + pngFilterPred(filter, a, b, c)) & 0xff;
+    out[outBase + x] = (raw[inBase + x]! + predict(a, b, c)) & 0xff;
   }
 };
 
@@ -118,8 +113,9 @@ const readPngScanlines = (bytes: Uint8Array) => {
   const prepared = preparePng(bytes);
   if (prepared === null) return null;
   const { parsed, plan } = prepared;
-  const raw = inflateZlib(parsed, plan.expectedBytes);
-  return raw.length < plan.expectedBytes ? null : { parsed, plan, raw };
+  if (parsed.idatBytes < 6) return null;
+  const raw = inflatePngScanlines(parsed.idatParts, plan.expectedBytes, plan.rowBytes + 1);
+  return { parsed, plan, raw };
 };
 
 /** Check the same structure, budgets and scanlines as the decoder without expanding to RGBA8. */
