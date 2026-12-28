@@ -150,9 +150,10 @@ registerTest(
           for (const slot of [0, 1, 0]) {
             const box = hallBox(world.root, slot), centre = box.getCenter(new THREE.Vector3());
             cam.position.set(centre.x, box.min.y + 6, centre.z);
-            // Keep both pendant pages in the current view while switching the shadow owner.
-            cam.lookAt(hallBox(world.root, 1 - slot).getCenter(new THREE.Vector3()));
-            await world.streamAround(cam); world.updateStill(cam); casts.clear();
+            cam.lookAt(centre.x, box.min.y, centre.z - 2);
+            // Load the full ring for this point so the second pendant also casts behind the camera.
+            await world.streamAround(cam.position.toArray());
+            world.updateStill(cam); casts.clear();
             for (let i = 0; i < 8 && casts.size < 3; i++) {
               world.update(0.1, cam);
               renderer.render(scene, cam);
