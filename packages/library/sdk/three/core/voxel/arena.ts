@@ -7,14 +7,13 @@ import type { VoxelPageSink, VoxelPoint } from './runtime';
 
 interface VoxelFace {
   layer: number;
-  tint: number;
+  tint?: number;
   uv: readonly number[];
 }
 interface VoxelDraw {
   at: VoxelPoint;
   frame: { id: bigint; x: number; y: number; z: number; yaw: number };
   terrain: boolean;
-  panes: boolean;
   trim?: VoxelTrimPlacement;
 }
 interface VoxelMount {
@@ -75,7 +74,7 @@ function voxelWrite(
   }
 }
 
-function voxelLayout(capacity: number, draws: readonly VoxelDraw[]) {
+function voxelLayout(capacity: number, draws: readonly VoxelDraw[], faces: readonly VoxelFace[]) {
   // Every placement is known before the first page. Size both vertex inputs once
   // for the largest live trim, keeping the actual mask upload local to each draw.
   let triangles = 0,
@@ -104,6 +103,7 @@ function voxelLayout(capacity: number, draws: readonly VoxelDraw[]) {
   }))
     attributes[name] = new THREE.BufferAttribute(new Float32Array(quads * 4 * size), size);
   return {
+    panes: faces.some((face) => face.tint !== undefined),
     mask,
     index: new THREE.BufferAttribute(indices, 1),
     attributes,
@@ -113,6 +113,7 @@ function voxelLayout(capacity: number, draws: readonly VoxelDraw[]) {
 class VoxelBank {
   readonly geometry = new THREE.BufferGeometry();
   count = 0;
+  panes = 0;
   readonly rows: THREE.DataTexture;
   light: THREE.DataTexture;
   fence: WebGLSync | null = null;
@@ -141,6 +142,16 @@ class VoxelBank {
     if (terrain)
       for (const name of ['_sky_edge', '_light_st'])
         this.geometry.setAttribute(name, layout.lighting);
+  }
+  range(memory: Uint32Array, words: number, count: number, faces: number) {
+    // Count only emitted quads. An imported palette row can outlive its final face.
+    this.panes = 0;
+    for (let i = 0; i < count; i++) {
+      const row = memory[words + i * 2 + 1]! >>> 21;
+      if (memory[faces + row * 3 + 2]! > 1) this.panes++;
+    }
+    this.count = count + (this.trim?.source.triangles ?? 0);
+    this.geometry.setDrawRange(0, this.count * 6);
   }
   get gpuBytes() {
     return this.rows.image.data!.byteLength + this.light.image.data!.byteLength;
@@ -224,7 +235,8 @@ class VoxelSlot {
     const [x, y, z] = draw.at;
     const px = [x, -z, -x, z][yaw]!,
       pz = [z, x, -z, -x][yaw]!;
-    for (const pane of draw.panes ? [false, true] : [false]) {
+    if (draw.trim) draw.trim.changed = () => this.show();
+    for (const pane of layout.panes || draw.trim?.panes ? [false, true] : [false]) {
       const mesh = new THREE.Mesh(this.live.geometry, mount.material(draw.terrain, pane));
       mesh.position
         .set(frame.x + px * 16, frame.y * 0.5 + y * 16, frame.z + pz * 16)
@@ -247,6 +259,11 @@ class VoxelSlot {
       this.meshes.push(mesh);
     }
   }
+  private show() {
+    const { panes, trim } = this.live;
+    this.meshes[0]!.visible = this.tables.voxelCount.value > panes || !!trim?.opaque;
+    if (this.meshes[1]) this.meshes[1].visible = panes > 0 || !!trim?.panes;
+  }
   publish() {
     const old = this.live;
     if (this.geometry) {
@@ -262,10 +279,9 @@ class VoxelSlot {
     this.tables.voxelCount.value = this.live.count - (this.live.trim?.source.triangles ?? 0);
     this.tables.voxelRows.value = this.live.rows;
     this.tables.voxelLight.value = this.live.light;
-    for (let i = 0; i < this.meshes.length; i++) {
-      const mesh = this.meshes[i]!;
+    this.show();
+    for (const mesh of this.meshes) {
       mesh.geometry = this.live.geometry;
-      mesh.visible = this.live.count > 0;
       if (!mesh.parent) this.root.add(mesh);
     }
   }
@@ -353,7 +369,7 @@ class VoxelArena implements VoxelPageSink {
     if (!draw || this.disposed || this.lost || this.gl.isContextLost()) return false;
     // Buried pages allocate their first texture only on exposure.
     if (draw.terrain && !count && !bytes && !this.slots[tile]) return true;
-    this.layout ??= voxelLayout(this.capacity, this.draws);
+    this.layout ??= voxelLayout(this.capacity, this.draws, this.faces);
     // A light-only update must match the geometry it will shade.
     const prior = words ? undefined : this.slots[tile]?.live;
     const first = prior?.first ?? 1 + Math.ceil(rows / 64);
@@ -374,8 +390,7 @@ class VoxelArena implements VoxelPageSink {
         if (!voxelWrite(this.mount.renderer, bank.rows, height, bank.first)) return false;
         this.uploaded += height * 1024;
       }
-      bank.count = count + (bank.trim?.source.triangles ?? 0);
-      bank.geometry.setDrawRange(0, bank.count * 6);
+      bank.range(memory, words / 4, count, faces / 4);
       if (!this.palette(bank, memory, fractions / 4, ranks, faces / 4, rows)) return false;
     }
     if (bytes && bytes !== (draw.terrain ? size * 16 : 195 * 256)) return false;
@@ -405,19 +420,20 @@ class VoxelArena implements VoxelPageSink {
       const src = faces + i * 3,
         dst = (64 + i) * 4;
       const face = this.faces[memory[src]!]!;
+      const tint = face.tint ?? 0xffffff;
       const packed = memory[src + 1]!,
         uv = face.uv[packed & 1]! | (packed & 128),
         rule = memory[src + 2]!;
       if (
         table[dst] === face.layer &&
         table[dst + 1] === uv &&
-        table[dst + 2] === face.tint &&
+        table[dst + 2] === tint &&
         table[dst + 3] === rule
       )
         continue;
       table[dst] = face.layer;
       table[dst + 1] = uv;
-      table[dst + 2] = face.tint;
+      table[dst + 2] = tint;
       table[dst + 3] = rule;
       first = Math.min(first, 1 + (i >> 6));
       end = Math.max(end, 2 + (i >> 6));

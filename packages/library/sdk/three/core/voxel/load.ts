@@ -118,10 +118,10 @@ function voxelMaterials(wall?: THREE.Material, pane?: THREE.Material) {
   const terrain = new THREE.MeshStandardMaterial();
   terrain.userData.ashfoxArray = 'terrain';
   return (ground: boolean, glass: boolean) => {
-    const m = (ground ? terrain : glass ? (pane ?? wall!) : wall!).clone();
+    const m = (glass ? pane! : ground ? terrain : wall!).clone();
     // A page surface is shared across archetypes. The template label
     // belongs to the first decoded building, not the voxel program.
-    m.name = ground ? 'voxel_ground' : glass ? 'voxel_pane' : 'voxel_wall';
+    m.name = glass ? 'voxel_pane' : ground ? 'voxel_ground' : 'voxel_wall';
     m.vertexColors = false;
     return m;
   };

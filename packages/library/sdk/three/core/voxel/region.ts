@@ -52,7 +52,6 @@ interface VoxelBrick {
   light: number;
   palette: number;
   terrain: boolean;
-  panes: boolean;
   trim?: VoxelTrimPlacement;
 }
 function absoluteVoxelCell({ frame }: VoxelBrick, [x, y, z]: VoxelPoint): VoxelPoint {
@@ -73,11 +72,12 @@ function voxelCatalog(
     return Number(turned);
   });
   for (const material of d.materials) {
-    const rgb = material.tint ? parseInt(material.tint.slice(1), 16) : 0xffffff;
+    const rgb = material.tint && parseInt(material.tint.slice(1), 16);
     faces.push({
       layer: material.layer ?? 0,
       uv,
-      tint: ((rgb & 255) << 16) | (rgb & 0xff00) | (rgb >>> 16),
+      tint:
+        typeof rgb === 'number' ? ((rgb & 255) << 16) | (rgb & 0xff00) | (rgb >>> 16) : undefined,
     });
   }
   for (const { id, refs } of section.palettes.values()) {
@@ -115,7 +115,6 @@ function voxelBricks(
   trim?: VoxelTrimSource,
 ) {
   const terrain = !!input.tile;
-  const panes = section.directory.materials.some((m) => !!m.tint);
   const placements = terrain ? [new DataView(new ArrayBuffer(21))] : input.placements;
   checkVoxel(placements?.length);
   for (const transform of placements!) {
@@ -133,12 +132,8 @@ function voxelBricks(
         grid,
         light,
         terrain,
-        panes,
       });
-    if (trim) {
-      bricks[start]!.trim = arena.trim(trim);
-      bricks[start]!.panes ||= trim.panes;
-    }
+    if (trim) bricks[start]!.trim = arena.trim(trim);
   }
   for (const p of section.directory.placements ?? [])
     voxelPlacement(runtime.abi, section.slice(p.transform));
