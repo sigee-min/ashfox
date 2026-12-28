@@ -185,7 +185,7 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
             .unwrap()
     };
     let st = |w: &App| w.world().get::<A>(a).unwrap().layer_state(base);
-    let pl = |w: &mut App, n: &str, l, td, pm, wt| {
+    let play_on = |a, w: &mut App, n: &str, l, td, pm, wt| {
         let (nm, lp) = (n.trim_end_matches('+').to_owned(), n.ends_with('+'));
         let o = PlayOptions {
             layer: l,
@@ -214,6 +214,7 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
         };
         w.world_mut().run_system_once(sys).unwrap()
     };
+    let pl = |w: &mut App, n: &str, l, td, pm, wt| play_on(a, w, n, l, td, pm, wt);
     for (weight, winner, rate) in [(0., "full_b", 1.), (1., "full_a", 2.)] {
         for advance in [false, true] {
             stop(&mut app);
@@ -390,6 +391,59 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
         app.world_mut().despawn(obs);
         assert_eq!(step(&mut app, 0.91), second);
     }
+    stop(&mut app);
+    let graph = shared_actor_graph_handle(&mut app.world_mut().resource_mut(), &k).unwrap();
+    let b = app
+        .world_mut()
+        .spawn((A::new(k.clone()), AnimationPlayer::default(), graph))
+        .id();
+    for (clip, dt, to, expected) in [
+        (
+            "walk",
+            1.01,
+            0.1,
+            "base:0:footstep_l@0.4,upper:0:hitstop@0.42,upper:0:melee_slash@0.42,base:0:footstep_r@0.9,upper:0:hitstop@0.42,upper:0:melee_slash@0.42",
+        ),
+        (
+            "timeline",
+            0.16,
+            0.6,
+            "base:0:footstep_l@0.4,0:a:close:seek,0:b:open:seek",
+        ),
+    ] {
+        for (id, name) in [(a, "walk"), (b, clip)] {
+            play_on(id, &mut app, name, base, 0., false, 1.).unwrap();
+            if clip == "walk" {
+                play_on(id, &mut app, "slash", upper, 0., false, 1.).unwrap();
+            }
+        }
+        if clip == "timeline" {
+            assert_eq!(step(&mut app, 0.25), "0:start:point,0:a:open");
+        }
+        let mut first = true;
+        let obs = app
+            .world_mut()
+            .add_observer(move |e: On<AshfoxAnimationCue>, mut q: AQ| {
+                if e.name == "footstep_l" && std::mem::take(&mut first) {
+                    let other = if e.instance == a { b } else { a };
+                    let (mut actor, mut player) = q.get_mut(other).unwrap();
+                    actor.seek_layer(base, to, &mut player).unwrap();
+                }
+            })
+            .id();
+        assert_eq!(step(&mut app, dt), expected);
+        app.world_mut().despawn(obs);
+        assert_eq!(
+            step(&mut app, 0.31),
+            if clip == "walk" {
+                "base:0:footstep_l@0.4"
+            } else {
+                ""
+            }
+        );
+    }
+    app.world_mut().despawn(b);
+    step(&mut app, 0.);
     stop(&mut app);
     let observer = app
         .world_mut()

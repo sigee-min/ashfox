@@ -2495,6 +2495,10 @@ impl AshfoxAnimationActor {
         Ok(())
     }
 
+    fn has_seek(&self) -> bool {
+        self.full.seeked || self.layers.iter().any(|slot| slot.seeked)
+    }
+
     // A callback can seek before the remaining crossings reach observers. Reconcile
     // against delivered windows, not the interval end already reached by the clock.
     fn reconcile_seeks(&mut self, id: Entity, queue: &mut Vec<AshfoxAnimationCue>) {
@@ -3098,17 +3102,32 @@ fn pose_cue(world: &bevy::ecs::world::World, cue: &mut AshfoxAnimationCue) {
     cue.world_position = cue.world_transform.map(|t| t.translation());
 }
 
-fn dispatch_cues(world: &mut bevy::ecs::world::World) {
+fn dispatch_cues(
+    world: &mut bevy::ecs::world::World,
+    actors: &mut bevy::ecs::query::QueryState<(Entity, &mut AshfoxAnimationActor)>,
+) {
     if world.resource::<PendingCues>().0.is_empty() {
         return;
     }
     let mut queue = std::mem::take(&mut world.resource_mut::<PendingCues>().0);
     queue.reverse();
-    while let Some(mut cue) = queue.pop() {
+    loop {
+        let Some(mut cue) = queue.pop() else {
+            // A callback can also seek a destination with no crossing left.
+            // Sweep once per drained batch, never once per event.
+            for (id, mut actor) in actors.iter_mut(world) {
+                if actor.has_seek() {
+                    actor.reconcile_seeks(id, &mut queue);
+                }
+            }
+            if queue.is_empty() {
+                break;
+            }
+            continue;
+        };
         let id = cue.instance;
-        let crowd = cue.target;
-        pose_cue(world, &mut cue);
-        if let Some(anchor) = crowd {
+        if let Some(anchor) = cue.target {
+            pose_cue(world, &mut cue);
             if world.entities().contains(id) {
                 world.trigger(cue);
                 world.flush();
@@ -3123,6 +3142,11 @@ fn dispatch_cues(world: &mut bevy::ecs::world::World) {
         let Some(mut actor) = world.get_mut::<AshfoxAnimationActor>(id) else {
             continue;
         };
+        if actor.has_seek() {
+            queue.push(cue);
+            actor.reconcile_seeks(id, &mut queue);
+            continue;
+        }
         let slot = actor.slot(cue.layer);
         let reconciling = cue.reason == Some(CueReason::Interrupt);
         if !reconciling && (slot.cursor.generation != cue.generation || !slot.cursor.owns_cues) {
@@ -3142,21 +3166,17 @@ fn dispatch_cues(world: &mut bevy::ecs::world::World) {
             }
             CueEdge::Point => {}
         }
+        pose_cue(world, &mut cue);
         world.trigger(cue);
         world.flush();
-        reconcile_callback(world, id, &mut queue);
+        reconcile_callback(world, id);
     }
     world.resource_mut::<PendingCues>().0 = queue;
 }
 
-fn reconcile_callback(
-    world: &mut bevy::ecs::world::World,
-    id: Entity,
-    queue: &mut Vec<AshfoxAnimationCue>,
-) {
+fn reconcile_callback(world: &mut bevy::ecs::world::World, id: Entity) {
     // A callback can replace the action after the clock crossed an entire window.
     while let Some(mut actor) = world.get_mut::<AshfoxAnimationActor>(id) {
-        actor.reconcile_seeks(id, queue);
         let Some(i) = actor.observed.iter().position(|e| {
             let slot = actor.slot(e.layer);
             slot.cursor.generation != e.generation || !slot.cursor.owns_cues
