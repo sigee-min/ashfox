@@ -218,7 +218,7 @@ fn mesh(
         // for the fractional part of V, in 1/256 m, without growing the vertex.
         let contact = u16::from_le_bytes([uv[0], uv[1]]).saturating_add(128) & 0xff00;
         params.push([contact | u16::from(pattern.next()?[2]), 0]);
-        lamps.push([s[0], s[1], l[0], l[1]]);
+        lamps.push(super::super::light::bind_light_st(l, [s[0], s[1]])?);
     }
     mesh.insert_attribute(GRID, Values::Sint16x4(grid));
     mesh.insert_attribute(SURFACE, Values::Uint16x2(params));

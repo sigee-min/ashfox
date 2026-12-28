@@ -3,14 +3,9 @@
 /**
  * SDK conformance and generated-block parity gate.
  *
- * 1. Re-emits every still-shipped `// @ashfox:generated-start <module>` block
- *    under `packages/library/sdk/three/` from `packages/library/sdk/shader-core/`
- *    and fails on any byte drift (`--write` regenerates the blocks in place).
- * 2. Re-projects the generated `environment` block in
- *    `packages/library/sdk/spec/ambient.ts` from live `std` imports.
- * 3. Verifies that every required portable manifest binding owned by
- *    `packages/library/sdk/spec/lightBake.ts` and every retained public
- *    interface binding is emitted by the supported SDKs (`three`, `bevy`).
+ * Each backend owns its opted-in generated blocks. The shared checks cover
+ * portable wire data, required readers and public interfaces. Rendering choices
+ * and outputs are independent.
  */
 
 const fs = require('node:fs');
@@ -20,6 +15,8 @@ const {
   ENGINE_FILE_EXTENSIONS,
   REPO_ROOT,
   boundTuningKeys,
+  checkRustBindings,
+  lightVectors,
   createSourceReader,
   emittedSdkOutputs,
   engineSources,
@@ -87,19 +84,29 @@ const checkGeneratedBlocks = ({ ctx, write, emitter }) => {
 
 const checkSpecContract = ({ ctx, contract, read, output }) => {
   const errors = [...output.errors];
-  for (const [engine, { checkSpec }] of Object.entries(ENGINES)) {
-    if (!checkSpec) continue;
-    const sources = engineSources(ctx, engine, read);
-    for (const [group, entry] of Object.entries(contract)) {
-      const keys = boundTuningKeys(sources, entry);
-      for (const symbol of entry.symbols) {
-        if (!keys.has(symbol)) {
-          errors.push(`${engine}: spec ${group} ${entry.kind} '${symbol}' is not bound by the SDK`);
+  const unsupported = [];
+  const native = [];
+  const sources = engineSources(ctx, 'three', read);
+  for (const [group, entry] of Object.entries(contract)) {
+    const keys = boundTuningKeys(sources, entry);
+    for (const field of Object.keys(entry.values)) {
+      const name = `${group} key '${field}'`;
+      for (const engine of Object.keys(ENGINES)) {
+        const capability = entry.engines?.[engine];
+        if (capability === 'unsupported') {
+          unsupported.push(`${engine}: spec ${name} explicitly unsupported`);
+        } else if (capability !== 'required') {
+          errors.push(`${engine}: spec ${name} missing capability declaration`);
+        } else if (engine === 'bevy') {
+          native.push({ name, group, field, value: entry.values[field] });
+        } else if (!keys.has(field)) {
+          errors.push(`${engine}: spec ${name} is not bound by the SDK`);
         }
       }
     }
   }
-  return { errors };
+  errors.push(...checkRustBindings(output.files.bevy, contract, native));
+  return { errors, unsupported };
 };
 
 const checkGeneratedEnvironment = ({ root, write }) => {
@@ -153,6 +160,28 @@ const runSdkParity = (options = {}) => {
   const requiredInterface =
     options.requiredInterface ?? (root === REPO_ROOT ? REQUIRED_INTERFACE_METHODS : {});
   const output = emittedSdkOutputs(root);
+  if (root === REPO_ROOT) {
+    const vectors = require('../../packages/library/sdk/spec/regionalVectors.json');
+    if (JSON.stringify(vectors.light) !== JSON.stringify(lightVectors(contract))) {
+      output.errors.push('bevy: spec lightBake and lightTint regional vectors drifted');
+    }
+    const binding = output.files.bevy.find(
+      (f) => f.fileName === 'bevy/streaming/src/regional/light_spec.rs',
+    );
+    if (binding) {
+      const file = path.join(root, 'packages/library/sdk', binding.fileName);
+      if (!fs.existsSync(file) || binding.content !== fs.readFileSync(file, 'utf8')) {
+        if (options.write) {
+          fs.writeFileSync(file, binding.content);
+          blocks.written.push(binding.fileName);
+        } else {
+          output.errors.push(
+            'bevy: spec lightBake and lightTint bindings drifted; run npm run check:sdk-parity -- --write',
+          );
+        }
+      }
+    }
+  }
   const read = createSourceReader(ctx);
   const spec = checkSpecContract({ ctx, contract, read, output });
   const iface = checkInterfaceMethods({ emittedFiles: output.files, requiredInterface });
@@ -161,6 +190,7 @@ const runSdkParity = (options = {}) => {
     written: [...envBlock.written, ...blocks.written],
     blockFiles: envBlock.blockFiles + blocks.blockFiles,
     sourceReads: read.reads(),
+    unsupported: spec.unsupported,
   };
 };
 
@@ -168,6 +198,7 @@ const main = () => {
   const started = process.hrtime.bigint();
   const result = runSdkParity({ write: process.argv.includes('--write') });
   const ms = Number(process.hrtime.bigint() - started) / 1e6;
+  for (const note of result.unsupported) process.stdout.write(`sdk-parity: ${note}\n`);
   for (const file of result.written) process.stdout.write(`sdk-parity: regenerated ${file}\n`);
   if (result.errors.length > 0) {
     for (const error of result.errors) process.stderr.write(`sdk-parity: ${error}\n`);

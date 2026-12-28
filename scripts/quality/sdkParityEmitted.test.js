@@ -38,7 +38,11 @@ assert.deepEqual(runSdkParity({ root: throwing, contract: {} }).errors, [
 // 2. Cross-engine required public interface gate.
 const ifaceError = (engine, owner, method) =>
   `${engine}: required cross-engine interface method '${owner}.${method}' is missing from emitted SDK`;
-const runInterfaceFixture = (emittedByEngine, requiredInterface = REQUIRED_INTERFACE_METHODS) => {
+const runInterfaceFixture = (
+  emittedByEngine,
+  requiredInterface = REQUIRED_INTERFACE_METHODS,
+  contract = {},
+) => {
   const root = makeFixture();
   writeFile(
     root,
@@ -46,7 +50,7 @@ const runInterfaceFixture = (emittedByEngine, requiredInterface = REQUIRED_INTER
     `const EMITTED = ${JSON.stringify(emittedByEngine)};\n` +
       'export const generateRuntimeSdk = (target: string) => EMITTED[target as keyof typeof EMITTED] ?? [];\n',
   );
-  return runSdkParity({ root, contract: {}, requiredInterface });
+  return runSdkParity({ root, contract, requiredInterface });
 };
 const threeSdk =
   'export interface AshfoxActor { equip(socket: string): void; setDamageState(s: string): void; }\n' +
@@ -82,5 +86,29 @@ assert.deepEqual(
   }).errors,
   [],
 );
+
+const { WORLD_LIGHT_BINDINGS } = require('../../packages/library/sdk/spec/lightBake.ts');
+const { generateRuntimeSdk } = require('../../packages/engine-core/src');
+const light = generateRuntimeSdk('bevy').filter((f) => /\/light(_spec)?\.rs$/.test(f.fileName));
+const step = 'LIGHT_BAKE_TINT_STEP';
+const declaration = light
+  .flatMap((f) => f.content.split('\n'))
+  .find((line) => line.includes(`const ${step}:`));
+const value = WORLD_LIGHT_BINDINGS.lightBake.values.tintStep;
+for (const [from, to, diagnostic] of [
+  [declaration, '// $&', /cannot find/],
+  [declaration, 'const _: &str = "$&";', /cannot find/],
+  [declaration, '$& $&', /defined multiple times/],
+  [declaration, declaration.replace(String(value), String(value * 2)), /drifted lightBake/],
+  ['index as f32', 'index as f32 * 2.', /incorrect light sample/],
+  [`* ${step}`, `* ${value}; let _ = ${step}`, /ignored lightBake/],
+]) {
+  const bevy = light.map((f) => ({ ...f, content: f.content.replace(from, to) }));
+  const error = runInterfaceFixture({ bevy }, {}, WORLD_LIGHT_BINDINGS).errors.find((e) =>
+    e.startsWith('bevy:'),
+  );
+  assert.match(error, /lightBake key 'tintStep'/);
+  assert.match(error, diagnostic);
+}
 
 process.stdout.write('sdkParityEmitted tests passed\n');

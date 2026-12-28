@@ -3,6 +3,8 @@
 
 #[cfg(feature = "render")]
 mod draw;
+mod light;
+mod light_spec;
 mod plugin;
 mod query;
 mod source;
@@ -15,6 +17,7 @@ mod world;
 
 #[cfg(feature = "render")]
 pub use draw::AshfoxRegionalLook;
+pub use light::read_light_st;
 pub use plugin::{
     AshfoxRegionalConfig, AshfoxRegionalPlugin, AshfoxRegionalState, AshfoxRegionalWorld,
     AshfoxRegionalWorldFailed, AshfoxRegionalWorldReady, AshfoxTileFailed, AshfoxTileLeft,

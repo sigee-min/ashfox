@@ -31,6 +31,11 @@ fn regional_vectors_take_memory_in_one_order() {
     use ashfox_bevy_foundation::regional::{REGIONAL_INDEX_FORMAT, TileKey, read_regional_index};
     let vectors: serde_json::Value =
         serde_json::from_str(include_str!("../../../spec/regionalVectors.json")).unwrap();
+    for row in vectors["light"].as_array().unwrap() {
+        let (bytes, expected): ([u8; 4], Option<[f32; 4]>) =
+            serde_json::from_value(row.clone()).unwrap();
+        assert_eq!(read_light_st(&bytes), expected, "{bytes:?}");
+    }
     // Shared AFXD cut. The application owns the lever and fixed-step clock.
     use ashfox_bevy_streaming::delta::{DeltaCell, DeltaDocument, DeltaError, DeltaInteraction};
     let full = DeltaDocument {
