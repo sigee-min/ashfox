@@ -56,13 +56,11 @@ function resolveThemes(ui: Ui, source: string, path: string) {
     const parent = base !== undefined ? resolve(base) : undefined;
     const fields = { ...parent?.fields, ...values };
     applyRamps(fields, override?.ramps);
+    const { gap, ...spacing } = override?.spacing ?? {};
+    if (gap !== undefined) fields.gap = gap;
     const result = {
       fields,
-      spacing: {
-        ...(typeof fields.gap === 'number' ? { gap: fields.gap } : {}),
-        ...parent?.spacing,
-        ...override?.spacing,
-      },
+      spacing: { ...parent?.spacing, ...spacing },
       padding: { ...parent?.padding, ...override?.padding },
     };
     resolving.delete(id);
@@ -171,7 +169,7 @@ export function bakeUi(
       id,
       {
         colors: Object.fromEntries(colors),
-        spacing,
+        spacing: typeof fields.gap === 'number' ? { gap: fields.gap, ...spacing } : spacing,
         roles: Object.fromEntries(roles),
       },
     ];
