@@ -18,6 +18,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { serialize } from 'node:v8';
+import { isMainThread, workerData } from 'node:worker_threads';
 import {
   waitForMeshoptEncoder,
   workspaceEntryDeclarations,
@@ -40,7 +41,7 @@ import {
   type DiskCacheContext,
 } from '../bundle/contract';
 import { currentOf, publishRegional } from '../bundle/regional/publish';
-import { checkGroundHere, runGroundTask } from '../bundle/regional/gate';
+import { runGroundTask } from '../bundle/regional/gate';
 import type { CheckGround } from '../bundle/regional/gate';
 import { verifyGeneration } from '../bundle/regional/verify';
 import { compareText } from '@ashfox/internal-contracts';
@@ -68,6 +69,7 @@ import {
   createWorkerPool,
   getPoolWorkerPath,
   resolveWorkerCount,
+  runOnSibling,
 } from './workerPool';
 
 export interface RegionalBuildResult {
@@ -101,39 +103,57 @@ const isKept = (value: unknown): value is Kept => {
   return typeof kept?.generation === 'string' && Array.isArray(kept.warnings);
 };
 
+const regionalJobs = (requested: number, signal?: AbortSignal) => {
+  const size = resolveWorkerCount(requested);
+  const nested = !isMainThread && workerData?.ashfoxPoolWorker;
+  const pool =
+    !nested && size > 1 ? createWorkerPool(getPoolWorkerPath(), size, signal, size) : undefined;
+  return {
+    size,
+    run: async <I, O>(task: I, local: (task: I) => O): Promise<O> => {
+      assertNotAborted(signal);
+      if (pool) return (await pool.run<I, O>([task], local))[0]!;
+      return size > 1 ? runOnSibling(task, local) : local(task);
+    },
+    close: async () => pool?.close(),
+  };
+};
+
 const tilePool =
-  (size: number, signal?: AbortSignal) =>
+  (jobs: ReturnType<typeof regionalJobs>) =>
   (context: RegionalContext): RegionalPool => {
     const bytes = serialize(context);
     const shared = new SharedArrayBuffer(bytes.length);
     new Uint8Array(shared).set(bytes);
     const key = randomUUID();
-    const pool = createWorkerPool(getPoolWorkerPath(), size, signal, size);
     return {
-      size,
+      size: jobs.size,
       run: async (job) => {
         const task: RegionalTileTask = { kind: 'build-regional-tile', key, context: shared, job };
-        const [reply] = await pool.run<RegionalTileTask, RegionalTileReply>(
-          [task],
+        const reply = await jobs.run<RegionalTileTask, RegionalTileReply>(
+          task,
           runRegionalTileTask,
         );
-        return reply!.built;
+        return reply.built;
       },
-      close: pool.close,
+      close: async () => {},
     };
   };
 
-/** The geometry checks of a generation, on workers where there are more than one. */
+// Bound the number of requests and surface the first failure in tile order.
 const groundPool =
-  (size: number, signal?: AbortSignal): CheckGround =>
+  (jobs: ReturnType<typeof regionalJobs>): CheckGround =>
   async (tasks) => {
-    if (size <= 1) return checkGroundHere(tasks);
-    const pool = createWorkerPool(getPoolWorkerPath(), size, signal, size);
-    try {
-      return await pool.run(tasks, runGroundTask);
-    } finally {
-      await pool.close();
+    const results = [];
+    for (let start = 0; start < tasks.length; start += jobs.size) {
+      const chunk = tasks.slice(start, start + jobs.size);
+      const replies = await Promise.allSettled(chunk.map((task) => jobs.run(task, runGroundTask)));
+      for (const reply of replies) {
+        if (reply.status === 'rejected') throw reply.reason;
+        results.push(reply.value);
+      }
     }
+    return results;
   };
 
 interface Publication {
@@ -148,7 +168,8 @@ interface Publication {
 
 const prepareWorld = async (
   world: RegionalWorld,
-  { delivered, cache, jobs, signal }: Publication,
+  { delivered, cache, signal }: Publication,
+  jobs: ReturnType<typeof regionalJobs>,
 ) => {
   await waitForMeshoptEncoder();
   assertNotAborted(signal);
@@ -187,7 +208,7 @@ const prepareWorld = async (
     propOf: async (file) => modelOf(file, modelAt(file)),
     encode: encoder.encode,
     poolOf: (context, inline) =>
-      cachedTiles(work, context, jobs > 1 ? tilePool(jobs, signal)(context) : inline),
+      cachedTiles(work, context, jobs.size > 1 ? tilePool(jobs)(context) : inline),
     signal,
   };
   return { write, encoder, work };
@@ -195,8 +216,9 @@ const prepareWorld = async (
 
 /** Lays a world out and publishes it under `root`. */
 const publishWorld = async (root: string, world: RegionalWorld, options: Publication) => {
-  const { cache, jobs, signal, check } = options;
-  const { write, encoder, work } = await prepareWorld(world, options);
+  const { cache, signal, check } = options;
+  const jobs = regionalJobs(options.jobs, signal);
+  const { write, encoder, work } = await prepareWorld(world, options, jobs);
   const { plan } = write;
   const outputs = writeRegional(write);
   let report: RegionalReport | undefined;
@@ -205,7 +227,7 @@ const publishWorld = async (root: string, world: RegionalWorld, options: Publica
     check?.(plan.warnings);
   };
   try {
-    const checkGround = groundPool(jobs, signal);
+    const checkGround = groundPool(jobs);
     const published = await publishRegional(root, checked(), {
       signal,
       checkGround,
@@ -222,6 +244,7 @@ const publishWorld = async (root: string, world: RegionalWorld, options: Publica
     const cause = (error as Error).cause;
     throw cause instanceof BuildFailure ? cause : error;
   } finally {
+    await jobs.close();
     await encoder.close();
     pruneDiskCache(cache);
   }

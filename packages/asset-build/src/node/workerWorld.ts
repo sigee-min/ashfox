@@ -13,7 +13,7 @@ import type { BuildWorldTaskInput, NonWorldWorkerTaskResult } from './workerCore
 export const runBuildWorldTask = async (
   task: BuildWorldTaskInput,
 ): Promise<NonWorldWorkerTaskResult> => {
-  const { entry, entryPath, targets, cache, tileWorkers: jobs } = task;
+  const { entry, entryPath, targets, cache } = task;
   const world = openRegionalWorld({
     settings: task.settings,
     configuration: task.configuration,
@@ -29,7 +29,7 @@ export const runBuildWorldTask = async (
     const { warnings } = world.layOut().plan;
     return { kind: 'check-entry', productKind: 'world', entry, warnings };
   }
-  const { files, warnings } = await worldGenerationFiles(world, { cache, jobs });
+  const { files, warnings } = await worldGenerationFiles(world, { cache });
   return {
     warnings,
     kind: 'build-entry',

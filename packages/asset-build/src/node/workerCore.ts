@@ -1,4 +1,4 @@
-import { parentPort } from 'node:worker_threads';
+import { parentPort, type MessagePort } from 'node:worker_threads';
 import { compileSoundRecipe, type SoundProduct } from '@ashfox/audio-core';
 import type {
   AshfoxSettingsOverride,
@@ -76,7 +76,6 @@ export interface BuildWorldTaskInput extends TargetTaskBase {
   readonly entryPath: string;
   readonly settings?: AshfoxSettingsOverride;
   readonly cache: DiskCacheContext;
-  readonly tileWorkers: number;
 }
 
 export type EntryWorkerTaskInput = NonWorldWorkerTaskInput | BuildWorldTaskInput;
@@ -171,19 +170,22 @@ export const startEntryPoolWorker = <TTask, TResult>(
   byteViews: (value: TResult) => Iterable<Uint8Array>,
 ): void => {
   if (!parentPort) return;
-  parentPort.on('message', (msg: { id: number; payload: TTask }) => {
+  parentPort.on('message', async (msg: { id: number; payload: TTask; port?: MessagePort }) => {
+    const { id, port } = msg;
     const emitEvent: WorkerEventEmitter = (event, value) => {
-      parentPort!.postMessage({ id: msg.id, event, value });
+      parentPort!.postMessage({ id, event, value });
     };
-    void execute(msg.payload, emitEvent).then(
-      (value) => {
-        parentPort!.postMessage(
-          { id: msg.id, ok: true, value },
-          collectOwnedTransfers(byteViews(value)),
-        );
-      },
-      (error: unknown) =>
-        parentPort!.postMessage({ id: msg.id, ok: false, ...failureMessage(error) }),
-    );
+    const reply = port ?? parentPort!;
+    try {
+      const value = await execute(msg.payload, emitEvent);
+      reply.postMessage({ id, ok: true, value }, collectOwnedTransfers(byteViews(value)));
+    } catch (error) {
+      reply.postMessage({ id, ok: false, ...failureMessage(error) });
+    } finally {
+      if (port) {
+        port.close();
+        parentPort!.postMessage({ id });
+      }
+    }
   });
 };
