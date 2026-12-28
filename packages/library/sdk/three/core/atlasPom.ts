@@ -1,8 +1,4 @@
-import {
-  ASHFOX_SURFACE_CLASS_UNIFORMS,
-  packSurfaceResponse,
-  packTerrainSurfaceLayerUniforms,
-} from './worldSurface';
+import { packSurfaceResponse, packTerrainSurfaceLayerUniforms } from './worldSurface';
 import type { AshfoxTerrainSurfaceLayerMeta } from './worldSurface';
 import * as THREE from 'three';
 import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../spec/look';
@@ -22,6 +18,7 @@ interface AtlasSettings {
   sunElevation: { value: number };
   depth: number;
   surface: AtlasSurface | undefined;
+  table: ReturnType<typeof packTerrainSurfaceLayerUniforms> | undefined;
 }
 
 interface PomBinding {
@@ -119,13 +116,15 @@ function bindAtlasPom(
     return;
   }
   const water = options?.waterTuning ?? WORLD_WATER_TUNING;
-  const tag = `atlas|layers:${surface?.layers.length ?? 0}|pom:${quality.pomSteps}:${quality.pomShadowSteps}:${tier}:${water.pomMidTierMaxM}`;
+  const table = surface && packTerrainSurfaceLayerUniforms(surface.layers);
+  const tag = `atlas|${table?.key}|layers:${surface?.layers.length ?? 0}|pom:${quality.pomSteps}:${quality.pomShadowSteps}:${tier}:${water.pomMidTierMaxM}`;
   const previous = pomBindings.get(mat);
   const settings = {
     quality: tier,
     waterTuning: water,
     sunElevation: options?.sunElevation ?? previous?.atlas?.sunElevation ?? { value: 1 },
     depth,
+    table,
     surface,
   };
   if (previous?.atlas && previous.tag() === tag) {
@@ -144,13 +143,13 @@ function patchAtlasShader(
   shader: THREE.WebGLProgramParametersWithUniforms,
   settings: AtlasSettings,
 ) {
-  const surface = settings.surface;
+  const { surface, table } = settings;
   const response = surface && packSurfaceResponse(surface.layers, surface.layers.length);
-  if (surface)
+  if (surface && table)
     Object.assign(shader.uniforms, {
       uAshfoxRects: { value: surface.rects.map((r) => new THREE.Vector4(...r)) },
-      uAshfoxSurfaceLayers: { value: packTerrainSurfaceLayerUniforms(surface.layers) },
-      uAshfoxSurfaceClasses: { value: ASHFOX_SURFACE_CLASS_UNIFORMS },
+      uAshfoxSurfaceLayers: { value: table.packed },
+      uAshfoxSurfaceClasses: { value: table.optics },
       uAshfoxHasOrmhArr: { value: 1 },
       uAshfoxHasNormArr: { value: 1 },
     });
@@ -170,6 +169,7 @@ function patchAtlasShader(
       settings.waterTuning,
       LOOK_QUALITY_TIERS[settings.quality],
       surface?.layers.length,
+      table?.families,
     ),
   );
 }
@@ -293,7 +293,10 @@ interface AtlasSurface {
 }
 export function atlasSurface(mat: THREE.Material): AtlasSurface | undefined {
   const meta = mat.userData.ashfoxTerrainArray as AtlasSurface | undefined;
-  return meta?.rects ? meta : undefined;
+  if (!meta?.rects) return;
+  if (meta.layers?.length !== meta.rects.length)
+    throw new Error('Invalid atlas surface layer count');
+  return meta;
 }
 // Packs may mix tile sizes. Bin by the smallest tile and list each tile in every
 // bin it covers, so a sub-face never needs to scan the layer table.

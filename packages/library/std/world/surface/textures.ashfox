@@ -214,7 +214,7 @@ module textures {
   export design grass_side_texture : surface_texture {
     seed = 42; relief = 0.025;
     ramp = [#657651, #687a54, #6b7d56, #6e8058];
-    layers = [{ kernel = overhang; scale = 12; lip = 0.40; joint_depth = 0.65; under_seed = 30; under_relief = 0.02; under_contrast = 1; under_ramp = [#7b654f, #7f6953, #846d56]; under_roughness = { base = 0.94; from_height = -0.04; }; amount = 0.85; }, { kernel = turf; scale = 12; width = 2px; amount = 0.15; }];
+    layers = [{ kernel = overhang; scale = 12; lip = 0.40; joint_depth = 0.65; amount = 0.85; }, { kernel = turf; scale = 12; width = 2px; amount = 0.15; }];
     roughness = { base = 0.88; from_height = -0.04; };
   }
   export design grass_top_tropical_texture : surface_texture {

@@ -34,12 +34,7 @@ import {
 } from './assets';
 import { collectRootMeshes } from './helpers';
 import { WORLD_WATER_TUNING, type WaterTuningSpec } from '../../spec/water';
-import {
-  ASHFOX_SURFACE_CLASS_UNIFORMS,
-  packTerrainSurfaceLayerUniforms,
-  packSurfaceResponse,
-  type AshfoxTerrainSurfaceLayerMeta,
-} from './worldSurface';
+import { packTerrainSurfaceLayerUniforms, packSurfaceResponse } from './worldSurface';
 import {
   packTerrainLayerEmission,
   checkTerrainAtlasGrid,
@@ -68,7 +63,7 @@ export interface AshfoxTerrainArrayBundle {
     'layer' | 'rgb' | 'intensity'
   >[];
   readonly response?: Float32Array;
-  readonly surfaceLayers?: readonly THREE.Vector4[];
+  readonly surfaceLayers: ReturnType<typeof packTerrainSurfaceLayerUniforms>;
 }
 
 export interface LeafArrayBinding {
@@ -736,30 +731,6 @@ function buildAshfoxArrayTex(
   return handle.texture;
 }
 
-function resolveSurfaceLayerTable(
-  layers: readonly AshfoxTerrainSurfaceLayerMeta[] | undefined,
-  worldRoot?: THREE.Object3D | null,
-): THREE.Vector4[] {
-  if (worldRoot) {
-    const ud = worldRoot.userData as {
-      __ashfoxSurfaceLayerTable?: THREE.Vector4[];
-      __ashfoxSurfaceLayerCount?: number;
-    };
-    const nextCount = layers?.length ?? 0;
-    if (
-      ud.__ashfoxSurfaceLayerTable &&
-      (ud.__ashfoxSurfaceLayerCount === nextCount || nextCount === 0)
-    ) {
-      return ud.__ashfoxSurfaceLayerTable;
-    }
-    const packed = packTerrainSurfaceLayerUniforms(layers);
-    ud.__ashfoxSurfaceLayerTable = packed;
-    ud.__ashfoxSurfaceLayerCount = nextCount;
-    return packed;
-  }
-  return packTerrainSurfaceLayerUniforms(layers);
-}
-
 export function injectAshfoxTerrainArrayShader(
   shader: THREE.WebGLProgramParametersWithUniforms,
   bundle: AshfoxTerrainArrayBundle,
@@ -783,7 +754,7 @@ function patchTerrainProgram(
   const { waterTuning, quality } = settings;
   const depth = new Float32Array(Math.ceil(MAX_ASHFOX_SURFACE_LAYERS / 4) * 4);
   depth.set(bundle.pomDepthM);
-  const surfaceLayers = bundle.surfaceLayers ?? packTerrainSurfaceLayerUniforms();
+  const surfaceLayers = bundle.surfaceLayers;
   Object.assign(shader.uniforms, {
     uAshfoxTerrainBaseArr: { value: bundle.base },
     uAshfoxTerrainOrmhArr: { value: bundle.ormh ?? bundle.base },
@@ -803,14 +774,15 @@ function patchTerrainProgram(
         bundle.pomDepthM.length,
       ),
     },
-    uAshfoxSurfaceLayers: { value: surfaceLayers },
-    uAshfoxSurfaceClasses: { value: ASHFOX_SURFACE_CLASS_UNIFORMS },
+    uAshfoxSurfaceLayers: { value: surfaceLayers.packed },
+    uAshfoxSurfaceClasses: { value: surfaceLayers.optics },
   });
   const patched = threeAdapter().shaders.patchTerrainArray(
     shader.vertexShader,
     shader.fragmentShader,
     waterTuning,
     bundle.ormh ? quality : { ...quality, pomSteps: 0, pomShadowSteps: 0 },
+    surfaceLayers.families,
   );
   // 2D atlas slots are detached so Three.js skips redundant 2D uploads; enable array map/normal branches directly.
   let vert = patched.vertexShader;
@@ -1332,7 +1304,7 @@ function installTerrainBundleHooks(
     : '';
   installPomMaterialHook(
     physical,
-    () => program.tag() + emTag,
+    () => program.tag() + emTag + bundle.surfaceLayers.key,
     (shader) =>
       patchTerrainProgram(shader, bundle, {
         ...program,
@@ -1447,6 +1419,8 @@ function bindWorldMaterialPom(
     !depths.every(validPomDepth)
   )
     throw new Error('Invalid terrain layer relief depths');
+  if (meta.layers?.length !== depths.length) throw new Error('Invalid terrain layer count');
+  const surfaceLayers = packTerrainSurfaceLayerUniforms(meta.layers);
   const normalSrc =
     std.normalMap ??
     (std.userData as { __ashfoxNormalTex?: THREE.Texture } | undefined)?.__ashfoxNormalTex;
@@ -1454,7 +1428,7 @@ function bindWorldMaterialPom(
   if (!triple) return mat;
   const { base, ormhTex, normTex } = triple;
   const emissiveSampling = readEmissiveSampling(std, std.map, [meta.cols, meta.rows]);
-  const bundleKey = `${base.uuid}|${ormhTex?.uuid ?? ''}|${normTex?.uuid ?? ''}|${emissiveSamplingKey(emissiveSampling)}|s:${meta.scatter ? `${meta.cols}x${meta.rows}` : ''}`;
+  const bundleKey = `${surfaceLayers.key}|${base.uuid}|${ormhTex?.uuid ?? ''}|${normTex?.uuid ?? ''}|${emissiveSamplingKey(emissiveSampling)}|s:${meta.scatter ? `${meta.cols}x${meta.rows}` : ''}`;
   const bundle: AshfoxTerrainArrayBundle = {
     key: bundleKey,
     pomDepthM: depths,
@@ -1467,7 +1441,7 @@ function bindWorldMaterialPom(
     normalScale: std.normalScale.clone(),
     emissiveLayers: meta.emissiveLayers ?? [],
     response: packSurfaceResponse(meta.layers, depths.length),
-    surfaceLayers: resolveSurfaceLayerTable(meta.layers, worldRoot),
+    surfaceLayers,
   };
   const physical = terrainPhysicalMaterial(std);
   saveTerrainUvKey(std, physical);

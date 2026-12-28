@@ -16,6 +16,60 @@ pub struct RegionalGlow {
     pub intensity: f32,
 }
 
+/// Physical family and weather response for a loaded layer.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SurfaceFamily {
+    id: String,
+    f0: Reflectance,
+    clearcoat: f64,
+    clearcoat_roughness: f64,
+    micro_roughness_amp: f64,
+    /// Use transmission on leaves.
+    pub foliage: bool,
+    weathering_class: String,
+    response: [f64; 4],
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(untagged)]
+enum Reflectance {
+    Value(f64),
+    Source(String),
+}
+
+impl SurfaceFamily {
+    fn same_response(&self, other: &Self) -> bool {
+        self.f0 == other.f0
+            && self.clearcoat == other.clearcoat
+            && self.clearcoat_roughness == other.clearcoat_roughness
+            && self.micro_roughness_amp == other.micro_roughness_amp
+            && self.foliage == other.foliage
+            && self.weathering_class == other.weathering_class
+            && self.response == other.response
+    }
+    fn valid(&self) -> bool {
+        !self.id.is_empty()
+            && self.id.trim() == self.id
+            && match &self.f0 {
+                Reflectance::Value(v) => (0.0..=1.).contains(v),
+                Reflectance::Source(s) => s == "albedo",
+            }
+            && [
+                self.clearcoat,
+                self.clearcoat_roughness,
+                self.micro_roughness_amp,
+            ]
+            .iter()
+            .all(|v| (0.0..=1.).contains(v))
+            && matches!(
+                self.weathering_class.as_str(),
+                "moss" | "grime" | "damp" | "dust" | "none"
+            )
+            && self.response.iter().all(|v| (-1.0..=1.).contains(v))
+    }
+}
+
 /// What a layer of an array is beyond its pixels.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -29,7 +83,7 @@ pub struct RegionalLayer {
     /// How its tile may be turned from block to block.
     pub variation: String,
     /// Kind of surface.
-    pub surface_class: String,
+    pub family: SurfaceFamily,
     /// Fraction of incident light transmitted through foliage.
     #[serde(default)]
     pub translucency: f32,
@@ -184,7 +238,14 @@ impl RegionalTextureArray {
             slot.check(self.layers.len())?;
         }
         let count = self.layers.len();
+        let mut families: Vec<&SurfaceFamily> = Vec::new();
         let layers = self.layers.iter().all(|layer| {
+            if !families.iter().any(|f| f.same_response(&layer.family)) {
+                if families.len() == 10 {
+                    return false;
+                }
+                families.push(&layer.family);
+            }
             let shares = [
                 layer.porosity,
                 layer.translucency,
@@ -193,9 +254,10 @@ impl RegionalTextureArray {
                 layer.wet_roughness_floor,
                 layer.wall_coating,
             ];
-            layer
-                .pattern_scale
-                .is_none_or(|s| s * self.tile_px as f32 >= 1. && s <= 1. && s.log2().fract() == 0.)
+            layer.family.valid()
+                && layer.pattern_scale.is_none_or(|s| {
+                    s * self.tile_px as f32 >= 1. && s <= 1. && s.log2().fract() == 0.
+                })
                 && (-1..count as i32).contains(&layer.border_layer)
                 && shares.iter().all(|v| (0.0..=1.0).contains(v))
                 && (0.0..=0.05).contains(&layer.relief_depth_m)

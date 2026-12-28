@@ -11,9 +11,11 @@ mod ray;
 mod select;
 pub mod spatial;
 
-pub use arrays::{RegionalArrays, RegionalGlow, RegionalLayer, RegionalMaps, RegionalTextureArray};
+pub use arrays::{
+    RegionalArrays, RegionalGlow, RegionalLayer, RegionalMaps, RegionalTextureArray, SurfaceFamily,
+};
 pub use index::{
-    Box16, LeafMotion, OpeningKind, REGIONAL_INDEX_FILE, REGIONAL_INDEX_FORMAT,
+    Box16, LeafMotion, LightAppearance, OpeningKind, REGIONAL_INDEX_FILE, REGIONAL_INDEX_FORMAT,
     REGIONAL_INTERIOR_HYSTERESIS_METERS, REGIONAL_INTERIOR_LOAD_METERS, RegionalArchetype,
     RegionalArchetypeFile, RegionalBatch, RegionalBounds, RegionalBox, RegionalBrick,
     RegionalBrickPack, RegionalClosing, RegionalClusterRun, RegionalDecoration, RegionalDrawRange,

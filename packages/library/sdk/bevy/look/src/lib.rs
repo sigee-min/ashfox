@@ -460,9 +460,8 @@ pub struct LookLightInput {
     pub intensity: f64,
     /// Light cutoff radius in meters (`> 0`).
     pub radius: f64,
-    /// Fixture category (e.g. `street_lamp`, `interior`).
-    #[serde(default)]
-    pub fixture: Option<String>,
+    /// Resolved pack appearance for an authored fixture.
+    pub appearance: Option<ashfox_bevy_foundation::regional::LightAppearance>,
     /// Optional shadow-casting flag.
     #[serde(default)]
     pub shadow: Option<bool>,
@@ -661,6 +660,7 @@ struct RegionalLife {
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct RawWorldState {
+    snow_material: Option<usize>,
     weather_presets: Option<Vec<Profile>>,
     life: Option<RegionalLife>,
     default_stage: Option<String>,
@@ -727,6 +727,7 @@ impl RawWorldLook {
             soundscape: Some(sound),
             atmosphere: Some(_),
             water: Some(_),
+            art_direction: Some(art),
             world_state: ws,
             ..
         } = self
@@ -737,6 +738,7 @@ impl RawWorldLook {
             return Err(incomplete());
         };
         if id.trim().is_empty()
+            || ws.snow_material.is_none_or(|i| i >= art.palette.len())
             || ws.urban_stage_lighting.is_none()
             || ws.default_stage.is_none()
             || ws.time_stages.is_empty()

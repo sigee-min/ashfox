@@ -141,7 +141,7 @@ const buildBranchShoots = (
 };
 
 const paintTwigs = (c: LeafCanvas, cluster: LeafCluster, shoots: readonly ShootSeg[]): void => {
-  const bark = toLinearHex(cluster.twig_color ?? '#433324');
+  const bark = toLinearHex(cluster.twig_color ?? cluster.ramp[0]!);
   const shadow = toLinearHex(cluster.ramp[0]!);
   const twigRgb = bark.map((channel, i) => channel * 0.35 + shadow[i]! * 0.65);
   const rad = Math.max(0.5, c.size * 0.0055);

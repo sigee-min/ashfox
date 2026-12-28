@@ -67,19 +67,6 @@ const addBevyAllowlist = (repoRoot, entries) => {
 /** Distribution bundle for CLI and runtime packages: public SDKs and the allowlisted Bevy workspace. */
 const loadPublishedLibraryBundle = (repoRoot) => {
   const entries = loadSdkLibraryBundle(repoRoot);
-  // Snapshot registrations when the host reads the SDK, including those made after startup.
-  Object.defineProperty(entries, 'content/lightFixtures.ts', {
-    enumerable: true,
-    get() {
-      const { worldLightFixtures } = require(
-        path.join(repoRoot, 'packages/library/sdk/content/lightRegistry.ts'),
-      );
-      const fixtures = worldLightFixtures
-        .entries()
-        .map(([id, weight]) => [id, weight, worldLightFixtures.require(id).halo]);
-      return `const WORLD_LIGHT_SEED = ${JSON.stringify(fixtures)} as const;`;
-    },
-  });
   addBevyAllowlist(repoRoot, entries);
   return entries;
 };

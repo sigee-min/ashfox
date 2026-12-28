@@ -1,0 +1,15 @@
+ashfox 1
+module families {
+  import "std/core/look/weathering" as climate;
+  import "std/core/material/pigments" as paints;
+  export design stone : material_family { implicit = true; f0 = 0.04; coat = 0; coat_roughness = 0.8; micro_roughness = 0.1; porosity = 0.45; weather = climate.moss; pigment = paints.wall_stone; }
+  export design brick : material_family { f0 = 0.04; coat = 0; coat_roughness = 0.8; micro_roughness = 0.1; porosity = 0.65; weather = climate.grime; pigment = paints.wall_brick; }
+  export design cobble : material_family { f0 = 0.04; coat = 0; coat_roughness = 0.7; micro_roughness = 0.12; porosity = 0.42; weather = climate.moss; pigment = paints.road_cobble; }
+  export design plaster : material_family { f0 = 0.03; coat = 0; coat_roughness = 0.9; micro_roughness = 0.06; porosity = 0.6; weather = climate.damp; pigment = paints.wall_plaster; }
+  export design wood : material_family { f0 = 0.04; coat = 0; coat_roughness = 0.6; micro_roughness = 0.08; porosity = 0.58; weather = climate.damp; pigment = paints.wall_timber; }
+  export design metal : material_family { coat = 0.2; coat_roughness = 0.3; micro_roughness = 0.04; porosity = 0.05; weather = climate.grime; pigment = paints.metal_iron; }
+  export design glass : material_family { f0 = 0.04; coat = 0.6; coat_roughness = 0.08; micro_roughness = 0; porosity = 0; weather = climate.none; pigment = paints.glass_clear; }
+  export design ceramic_tile : material_family { f0 = 0.05; coat = 0; coat_roughness = 0.25; micro_roughness = 0.03; porosity = 0.08; weather = climate.dust; pigment = paints.roof_terracotta; }
+  export design soil : material_family { f0 = 0.02; coat = 0; coat_roughness = 1; micro_roughness = 0.12; porosity = 0.82; weather = climate.damp; pigment = paints.terrain_soil; }
+  export design foliage : material_family { foliage = true; f0 = 0.04; coat = 0; coat_roughness = 0.5; micro_roughness = 0.04; porosity = 0.35; weather = climate.none; pigment = paints.terrain_meadow; }
+}

@@ -30,6 +30,7 @@ import { resolveWorldWaterModule } from '../../../../../compiler/world/waterLibr
 import { applyBodyWaterSettings } from '../../../../../compiler/world/waterLook';
 import { bindLookBlock } from '../../../../../project/directory/lookDecl';
 import { capabilityPath } from '../../../../../project/stdlib/defaults';
+import { resolveArtDirection } from '../../../../../compiler/surface/palette';
 import type { RecordScope } from '../../../../../project/stdlib/records';
 import { failWorld } from '../../../../../project/world/failure';
 import {
@@ -165,7 +166,9 @@ export const resolveRegionalScene = (
   );
   const ambientPresets = pickWorldAmbientPresets(ambient, emitters, weatherPresets);
   const previews = previewsOf(input, sources);
+  const { artDirection, snowMaterial } = resolveArtDirection(sources.scope.records);
   const file: RegionalScene = {
+    artDirection,
     id: name,
     atmosphere: atmosphereFromLook(look),
     seaLevel: plan.terrain.seaLevelMeters,
@@ -173,6 +176,7 @@ export const resolveRegionalScene = (
     previews,
     start: startOf(input, plan, sources, previews),
     worldState: {
+      snowMaterial,
       urbanStageLighting: false,
       defaultStage: look.anchorStage,
       timeStages: deriveTimeStages(look),

@@ -1,0 +1,23 @@
+ashfox 1
+module pigments {
+  export design roof_slate : palette_material { band = roofs; area = secondary; state = dry; albedo = [0.09, 0.1, 0.12]; roughness = 0.88; frequency = [32, 32]; rms_height = 0.0004; relief_roughness = 0.018; polish = 0.459166666667; directional = true; }
+  export design roof_terracotta : palette_material { band = roofs; area = secondary; state = dry; albedo = [0.18, 0.1, 0.08]; roughness = 0.86; frequency = [40, 40]; rms_height = 0.00035; relief_roughness = 0.02; polish = 0.530833333333; directional = true; clay = true; }
+  export design roof_thatch : palette_material { band = roofs; area = secondary; state = dry; albedo = [0.15, 0.13, 0.08]; roughness = 0.93; frequency = [48, 12]; rms_height = 0.00065; relief_roughness = 0.022; polish = 0.113333333333; }
+  export design terrain_meadow : palette_material { band = terrain; area = primary; state = dry; albedo = [0.14, 0.2, 0.11]; roughness = 0.92; frequency = [64, 64]; rms_height = 0.00045; relief_roughness = 0.022; polish = 0.3825; }
+  export design terrain_soil : palette_material { band = terrain; area = primary; state = dry; albedo = [0.18, 0.15, 0.1]; roughness = 0.94; frequency = [32, 32]; rms_height = 0.00055; relief_roughness = 0.018; polish = 0.244166666667; }
+  export design terrain_rock : palette_material { band = terrain; area = primary; state = dry; albedo = [0.21, 0.22, 0.23]; roughness = 0.87; frequency = [24, 24]; rms_height = 0.00075; relief_roughness = 0.024; polish = -0.005; }
+  export design foliage_canopy : palette_material { band = terrain; area = primary; state = dry; albedo = [0.12, 0.19, 0.1]; roughness = 0.9; }
+  export design wood_bark : palette_material { band = terrain; area = primary; state = dry; albedo = [0.17, 0.14, 0.11]; roughness = 0.91; frequency = [32, 8]; rms_height = 0.0006; relief_roughness = 0.022; polish = 0.185; }
+  export design road_cobble : palette_material { band = roads; area = secondary; state = dry; albedo = [0.3, 0.3, 0.29]; roughness = 0.82; frequency = [24, 24]; rms_height = 0.00095; relief_roughness = 0.022; polish = -0.259166666667; }
+  export design road_dirt : palette_material { band = roads; area = secondary; state = dry; albedo = [0.34, 0.29, 0.22]; roughness = 0.9; frequency = [32, 32]; rms_height = 0.0005; relief_roughness = 0.018; polish = 0.320833333333; }
+  export design road_asphalt : palette_material { band = roads; area = secondary; state = dry; albedo = [0.27, 0.28, 0.3]; roughness = 0.84; frequency = [48, 48]; rms_height = 0.0004; relief_roughness = 0.02; polish = 0.469166666667; }
+  export design wall_stone : palette_material { band = walls; area = accent; state = dry; albedo = [0.42, 0.42, 0.4]; roughness = 0.85; frequency = [24, 24]; rms_height = 0.00075; relief_roughness = 0.022; }
+  export design wall_plaster : palette_material { band = walls; area = accent; state = dry; albedo = [0.55, 0.52, 0.46]; roughness = 0.89; frequency = [40, 40]; rms_height = 0.00025; relief_roughness = 0.015; polish = 0.656666666667; }
+  export design wall_brick : palette_material { band = walls; area = accent; state = dry; albedo = [0.48, 0.38, 0.33]; roughness = 0.86; frequency = [48, 48]; rms_height = 0.00055; relief_roughness = 0.022; polish = 0.264166666667; }
+  export design wall_timber : palette_material { band = walls; area = secondary; state = dry; albedo = [0.43, 0.39, 0.33]; roughness = 0.83; frequency = [8, 32]; rms_height = 0.00035; relief_roughness = 0.02; polish = 0.538333333333; }
+  export design metal_iron : palette_material { area = accent; state = metal; albedo = [0.56, 0.57, 0.58]; roughness = 0.32; metallic = 1; frequency = [64, 64]; rms_height = 0.00004; relief_roughness = 0.008; polish = 1.079166666667; plate = true; variation = 0.68; }
+  export design glass_clear : palette_material { area = accent; state = glass; albedo = [0.85, 0.9, 0.92]; roughness = 0.06; coat = 0.6; alpha = 0.35; transmission = 0.9; }
+  export design water_surface : palette_material { area = primary; state = water; albedo = [0.06, 0.14, 0.18]; roughness = 0.05; coat = 0.8; alpha = 0.82; ior = 1.333; transmission = 0.85; }
+  export design wet_stone : palette_material { area = secondary; state = wet; albedo = [0.22, 0.22, 0.21]; roughness = 0.28; coat = 0.65; frequency = [24, 24]; rms_height = 0.00075; relief_roughness = 0.022; polish = 0.1425; }
+  export design terrain_snow : palette_material { snow = true; band = terrain; area = primary; state = dry; albedo = [0.24, 0.25, 0.27]; roughness = 0.78; frequency = [48, 48]; rms_height = 0.0003; relief_roughness = 0.015; polish = 0.6175; }
+}

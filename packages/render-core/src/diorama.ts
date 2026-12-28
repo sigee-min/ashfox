@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 
 import { rasterSurfaceAtlas, type StructureProduct } from '@ashfox/engine-core';
-import type { SurfaceClassId } from '../../../packages/library/sdk/spec/surface';
 import { bindWorldRootPom } from '../../../packages/library/sdk/three/adapters/v185';
 
 type PlayableMeta = StructureProduct['playableMeta'];
@@ -12,15 +11,6 @@ const FACING_DELTA: Readonly<Record<CardinalFacing, readonly [number, number]>> 
   east: [1, 0],
   west: [-1, 0],
 };
-
-const resolveDioramaSurfaceClass = (
-  record: StructureProduct['surfaces'][number],
-): SurfaceClassId =>
-  record.value.flags.water
-    ? 'glass'
-    : record.value.flags.foliage
-      ? 'foliage'
-      : (record.value.material as SurfaceClassId);
 
 const createSurfaceMaterial = (
   surfaces: StructureProduct['surfaces'],
@@ -61,10 +51,10 @@ const createSurfaceMaterial = (
     layers: [
       {
         variation: record.value.variation,
-        surfaceClass: resolveDioramaSurfaceClass(record),
+        family: record.family,
+        porosity: record.porosity,
         borderLayer: -1,
         connectClass: 0,
-        weatheringClass: 'none',
       },
     ],
     rects: [[0, 0, 1, 1]],

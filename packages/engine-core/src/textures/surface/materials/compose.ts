@@ -2,7 +2,6 @@ import { clamp01, lerp, smoothstep } from '@ashfox/internal-contracts';
 import {
   DRY_ROUGHNESS_MAX,
   DRY_ROUGHNESS_MIN,
-  bindMaterialProfile,
   calibrateMicroRoughness,
   quantizeRgb,
   microSignalHeightDelta,
@@ -72,12 +71,7 @@ export const compose = (
   const { colors, quantizeSteps, seed, size } = ctx;
   const { profile } = ctx;
   // A smoother finish exposes less of the aggregate and deepens the face colour.
-  const stone = bindMaterialProfile('wall_stone');
-  const polish =
-    response.aggregate *
-    (1 -
-      profile.relief.rmsHeightM / stone.relief.rmsHeightM +
-      0.25 * (stone.roughness - profile.roughness));
+  const polish = response.aggregate * (profile?.polish ?? 0);
   const grainScale = 1 - polish * 0.38;
 
   const joint = colors[0]!;

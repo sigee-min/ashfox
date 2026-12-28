@@ -1,5 +1,17 @@
 ashfox 1
 module fixtures {
+  export design street_lamp : fixture_appearance { weight = 4; halo = true; }
+  export design hearth : fixture_appearance { weight = 4; halo = true; }
+  export design beacon : fixture_appearance { weight = 4; halo = false; }
+  export design neon : fixture_appearance { weight = 2.5; halo = false; }
+  export design door_lantern : fixture_appearance { weight = 1; halo = true; }
+  export design accent : fixture_appearance { weight = 1.5; halo = false; }
+  export design interior : fixture_appearance { weight = 1; halo = true; }
+  export design cave : fixture_appearance { weight = 1; halo = false; }
+  export design Lamps : fixture_roles {
+    enclosed = interior; outside = accent;
+    socket = { fixture = accent; shadow = true; colors = [#ffd28a]; radius = 10; intensity = 1.1; };
+  }
   export design VillageFountainFixture : world_fixture { asset = village_fountain; }
   export design VillageHearthFixture : world_fixture { asset = village_hearth; }
   export design VillageLanternFixture : world_fixture { asset = village_lantern;

@@ -3,7 +3,7 @@ import type { WorldSurface } from '../../../../compiler/surface/surfaces';
 import { resolveSurfaceDescriptor, resolveSurfaceTile } from '../../../../compiler/surface/layer';
 import { resolveSettings, type AshfoxSettingsOverride } from '../../../../settings';
 import { assertSurfaceTilePx } from '../../../../textures/surface/pbrPack';
-import { baseTileId, isMasonryCapTile } from '../../../../textures/surface/materials/shared';
+import { isMasonryCapTile } from '../../../../textures/surface/materials/shared';
 import { zlibDeflateFixed } from '../../../../textures/textureRecipe/pngDeflate';
 import { encodeAtlasPng } from '../material/atlasPack';
 import {
@@ -194,12 +194,17 @@ const tileKeyOf = (
   desc: ReturnType<typeof resolveSurfaceDescriptor>,
   tilePx: number,
 ): string => {
-  const { recipe, value, pbrMaps } = record;
-  const mapSig = pbrMaps
-    ? `maps\u0000${JSON.stringify([pbrMaps.digests.albedo, pbrMaps.digests.normal, pbrMaps.digests.height, pbrMaps.digests.orm])}`
-    : `proc\u0000${value.material === undefined ? '' : `mat:${value.material}`}`;
-  const capTag = isMasonryCapTile(record.id) ? 'cap' : 'wall';
-  return `${recipe.file}#${baseTileId(recipe.id)}\u0000${capTag}\u0000${desc.reliefDepthM}\u0000${desc.slopeStrength}\u0000${desc.roughness}\u0000${tilePx}\u0000${mapSig}`;
+  const { recipe, pbrMaps } = record;
+  return JSON.stringify([
+    recipe.schema,
+    recipe.value,
+    isMasonryCapTile(record.id),
+    desc.reliefDepthM,
+    desc.slopeStrength,
+    desc.roughness,
+    tilePx,
+    pbrMaps?.digests,
+  ]);
 };
 
 const releaseAtlasSource = (

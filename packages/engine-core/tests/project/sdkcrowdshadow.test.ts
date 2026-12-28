@@ -249,7 +249,7 @@ for (const [bad, token] of [
 const lA = {
   id: 'a',
   sourceKind: 'poi' as const,
-  fixture: 'door_lantern',
+  appearance: { id: 'door_lantern', weight: 1, halo: true },
   position: [0, 2, 0] as const,
   color: '#ff8800',
   radius: 8,
@@ -284,7 +284,12 @@ const elBin = binWorldLights({
   nightLights: clusterWorldLights([
     lA,
     { ...lA, id: 'opt', shadow: false },
-    { ...lA, id: 'neon_unset', fixture: 'neon' },
+    {
+      ...lA,
+      id: 'neon_unset',
+      appearance: { id: 'neon', weight: 2.5, halo: false },
+      shadow: false,
+    },
     { ...lA, id: 'zero_r', radius: 0 },
   ]),
 });
@@ -297,7 +302,7 @@ for (const [x, z, radius] of [
   const room = [...'abcdefghi'].map((id, i) => ({
     id,
     sourceKind: 'building' as const,
-    fixture: 'interior',
+    appearance: { id: 'interior', weight: 1, halo: true },
     room: 'hall',
     enclosure: { min: [0, 0, 0] as const, max: [20, 5, 20] as const },
     position: id === 'i' ? ([x, 2, z] as const) : ([1, 2, id === 'h' ? 1 : 10 + i] as const),

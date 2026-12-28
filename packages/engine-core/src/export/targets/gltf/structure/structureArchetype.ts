@@ -167,7 +167,7 @@ const createTiles = () => {
       Math.round(rect[0] * baseColor.width),
       Math.round(rect[1] * baseColor.height),
     ] as const;
-    const foliage = layer.surfaceClass === 'foliage';
+    const foliage = layer.family.foliage;
     const depth = foliage ? 0 : layer.reliefDepthM!;
     const border =
       layer.borderLayer < 0
@@ -186,7 +186,7 @@ const createTiles = () => {
         snow: layer.snow,
         triplanar: !foliage && layer.triplanar,
         variation: foliage ? 'none' : layer.variation,
-        surfaceClass: layer.surfaceClass,
+        family: layer.family,
         connectClass: layer.connectClass!,
         reliefSteps: layer.reliefSteps!,
         reliefFadeStartM: layer.reliefFadeStartM!,

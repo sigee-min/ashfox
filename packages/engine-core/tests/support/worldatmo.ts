@@ -85,7 +85,7 @@ export const makeStreetLamps = (
   Array.from({ length: count }, (_, i) => ({
     id: `lamp_${i}`,
     sourceKind: 'poi',
-    fixture: 'street_lamp',
+    appearance: { id: 'street_lamp', weight: 4, halo: true },
     position: [i % 2 ? 3 : -3, 3, 6 + i * 1.2],
     color: '#ffc27a',
     radius: 12,

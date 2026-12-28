@@ -28,14 +28,16 @@ import { regionalModelFrame, sourcesOf, type PlacedSource } from './context';
 
 type Point = readonly [number, number, number];
 
-const LAMP_COLOUR = '#ffd28a';
-
 /**
  * Lights of a grid as its own frame has them. A lamp in an enclosed room keeps that room and is
  * merged where many glow close together in it; one in no room, or on a porch, is an outside lamp
  * and stays where it burns.
  */
-const gridLights = (grid: StructureGrid, found: readonly PlayableLight[]): RegionalLight[] => {
+const gridLights = (
+  grid: StructureGrid,
+  found: readonly PlayableLight[],
+  fixtures: FixtureCatalog,
+): RegionalLight[] => {
   if (found.length === 0) return [];
   const enclosure = indexLightEnclosures(grid);
   const switched = new Map(
@@ -45,8 +47,8 @@ const gridLights = (grid: StructureGrid, found: readonly PlayableLight[]): Regio
     const box = enclosure(position);
     const effects = buildingLightEffects(kind, undefined);
     const room = box?.room ? { min: box.from, max: box.to } : undefined;
-    const fixture = room ? 'interior' : 'accent';
-    const shared = { id, sourceKind: 'building' as const, fixture, position, color };
+    const appearance = room ? fixtures.enclosed : fixtures.outside;
+    const shared = { id, sourceKind: 'building' as const, appearance, position, color };
     return {
       ...shared,
       intensity,
@@ -64,7 +66,12 @@ const gridLights = (grid: StructureGrid, found: readonly PlayableLight[]): Regio
 };
 
 /** A house with a fire in it smokes from its chimneys. */
-const gridDesign = (grid: StructureGrid, ambient: AmbientEffects, meters: number) => {
+const gridDesign = (
+  grid: StructureGrid,
+  ambient: AmbientEffects,
+  meters: number,
+  fixtures: FixtureCatalog,
+) => {
   const { initial, all } = collectStructureLights(grid, grid.states.map(describeBlockState), {});
   const smokes = initial.some(({ kind }) => kind === HEARTH_LIGHT_KIND);
   const [ox, oy, oz] = structureFrameOffset(grid);
@@ -77,7 +84,7 @@ const gridDesign = (grid: StructureGrid, ambient: AmbientEffects, meters: number
   const rooms = grid.roomRecords ?? [];
   if (rooms.length !== grid.rooms.length) throw new Error(`${grid.id} lacks compiled rooms`);
   return {
-    lights: gridLights(grid, all),
+    lights: gridLights(grid, all, fixtures),
     emitters,
     interior: { origin: [ox, oy, oz] as const, rooms },
     spatial: spatialGrid(grid, meters),
@@ -86,7 +93,7 @@ const gridDesign = (grid: StructureGrid, ambient: AmbientEffects, meters: number
 
 type ModelLamp = Pick<
   RegionalLight,
-  'position' | 'fixture' | 'color' | 'radius' | 'intensity' | 'shadow'
+  'position' | 'appearance' | 'color' | 'radius' | 'intensity' | 'shadow'
 >;
 
 /**
@@ -98,14 +105,12 @@ const modelLamps = (
   asset: string,
   heads: readonly Point[],
 ): readonly ModelLamp[] => {
-  const spec = Object.hasOwn(fixtures, asset) ? fixtures[asset] : undefined;
-  const declared = spec && resolveFixtureLight(spec, asset, heads);
-  if (!declared) {
-    const faint = { fixture: 'accent', color: LAMP_COLOUR, radius: 10, intensity: 1.1 };
-    return heads.map((position) => ({ position, ...faint }));
-  }
-  const { offsets, fixture, color, radius, intensity, shadow } = declared;
-  return offsets.map((position) => ({ position, fixture, color, radius, intensity, shadow }));
+  const spec = fixtures.assets.get(asset);
+  if (!spec?.light && !heads.length) return [];
+  const declared = resolveFixtureLight(spec?.light ? spec : fixtures.socket, asset, heads);
+  if (!declared) return [];
+  const { offsets, ...properties } = declared;
+  return offsets.map((position) => ({ position, ...properties }));
 };
 
 const modelDesign = (
@@ -162,7 +167,7 @@ export const resolveDesigns = (
     [...sourcesOf(input, plan)].map(([id, source]) => {
       const design =
         'voxels' in source.object
-          ? gridDesign(gridOf(source.file), ambient, blockMeters)
+          ? gridDesign(gridOf(source.file), ambient, blockMeters, fixtures)
           : modelDesign(source, ambient, fixtures, blockMeters);
       const behaviour = behaviourOf(plan, id);
       return [id, behaviour ? { ...design, behaviour } : design];

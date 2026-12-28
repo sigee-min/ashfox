@@ -1,30 +1,15 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import { testSurfaceCatalog } from '../support/look';
 import {
   ART_DIRECTION_BOUNDS as B,
   ART_DIRECTION_LUMINANCE_BANDS as BANDS,
   type ArtDirectionBandId,
 } from '../../../library/sdk/spec/artDirection';
-import { SURFACE_CLASSES, SURFACE_CLASS_IDS } from '../../../library/sdk/spec/surface';
-import { readRecordModule } from '../../src/project/stdlib/records';
 import { DEFAULT_ASHFOX_SETTINGS } from '../../src/settings';
 import { srgbChannelToLinear } from '../../src/textures/colorSpace';
 import { bakePbrSurfaceTile } from '../../src/textures/surface/pbrPack';
 
-for (const id of SURFACE_CLASS_IDS)
-  assert.equal(SURFACE_CLASSES[id].clearcoat === B.dryCoatMax, id !== 'glass' && id !== 'metal');
-const load = (d: string) => {
-  const p = `packages/library/std/${d}.ashfox`;
-  return [...readRecordModule(p, fs.readFileSync(p, 'utf8')).typedDesigns];
-};
-const recipes = new Map(
-  [
-    ...load('world/surface/textures'),
-    ...load('structure/surface/textures'),
-    ...load('structure/surface/blocks'),
-    ...load('world/leaf/canopy'),
-  ].filter(([, e]) => e.schema === 'surface_texture' || e.schema === 'leaf_cluster'),
-);
+const recipes = new Map(testSurfaceCatalog.surfaces.map(({ recipe }) => [recipe.id, recipe]));
 for (const [id, e] of recipes)
   if (e.schema === 'surface_texture') assert.equal(e.value.contrast, 1, `${id}.contrast`);
 const bands = {
@@ -97,8 +82,11 @@ const [r, t, rd, w] = (['roofs', 'terrain', 'roads', 'walls'] as const).map(
 assert.ok(r! < t! && t! < rd! && rd! < w!);
 const baseOv = recipes.get('grass_side_texture')!;
 assert.equal(baseOv.schema, 'surface_texture');
+const substrate = recipes.get('dirt_texture')!;
+assert.equal(substrate.schema, 'surface_texture');
 const ovRepro = {
   ...baseOv.value,
+  substrate: { ...substrate.value, ramp: ['#121212', '#222222', '#292929'] },
   layers: [
     {
       ...baseOv.value.layers[0]!,
@@ -106,21 +94,21 @@ const ovRepro = {
       amplitude: 0,
       width: 0,
       phase: 0,
-      under_ramp: ['#121212', '#222222', '#292929'],
       amount: 1,
     },
+    ...baseOv.value.layers.slice(1),
   ],
 };
 const ovDark = { ...ovRepro, ramp: ['#101812', '#18241a', '#202e22', '#263628'] };
 const ovBright = {
   ...ovRepro,
   ramp: ['#f2d8c0', '#f6e4d0', '#faf0dc'],
-  layers: [{ ...ovRepro.layers[0]!, under_ramp: ['#f0d0b0', '#f5dec0', '#faecc8'] }],
+  substrate: { ...substrate.value, ramp: ['#f0d0b0', '#f5dec0', '#faecc8'] },
 };
 const defB = DEFAULT_ASHFOX_SETTINGS.blocks;
 const hiQ = { ...defB, maxColors: 5 };
 const neut = ['#d8d8d8', '#e8e8e8', '#f5f5f5'];
-const allNeut = { ...ovRepro, ramp: neut, layers: [{ ...ovRepro.layers[0]!, under_ramp: neut }] };
+const allNeut = { ...ovRepro, ramp: neut, substrate: { ...substrate.value, ramp: neut } };
 const ovChecks = [
   [128, defB, [0, 30, 32], ovRepro, true],
   [512, defB, [0, 122, 128], ovRepro, true],
@@ -132,7 +120,13 @@ const ovChecks = [
   [512, defB, [0, 122, 128], ovBright, true],
   [128, defB, [0, 30, 64], baseOv.value, true],
   [512, defB, [0, 122, 256], baseOv.value, true],
-  [128, defB, [32], { ...ovRepro, metallic: 0.9 }, false],
+  [
+    128,
+    defB,
+    [32],
+    { ...ovRepro, metallic: 0.9, substrate: { ...ovRepro.substrate, metallic: 0.9 } },
+    false,
+  ],
   [128, defB, [0], { ...ovRepro, ramp: neut }, false],
   [128, defB, [0, 32], allNeut, false],
   [512, defB, [0, 128], allNeut, false],
@@ -172,19 +166,20 @@ for (const [px, blocks, rows, rec, clamped] of ovChecks) {
   for (const row of rows) assert.equal(b.rgba[row * px * 4 + 3], 255);
 }
 for (const [px, blocks, lip, turf, soil, nearR, midR, neutR, ceil] of [
-  [128, defB, 0.2365, neut, ovRepro.layers[0]!.under_ramp, 31, 30, 0, true],
-  [128, hiQ, 0.2365, neut, ovRepro.layers[0]!.under_ramp, 31, 30, 0, true],
-  [512, defB, 0.23685, neut, ovRepro.layers[0]!.under_ramp, 122, 121, 0, true],
-  [512, hiQ, 0.23685, neut, ovRepro.layers[0]!.under_ramp, 122, 121, 0, true],
+  [128, defB, 0.2365, neut, ovRepro.substrate.ramp, 31, 30, 0, true],
+  [128, hiQ, 0.2365, neut, ovRepro.substrate.ramp, 31, 30, 0, true],
+  [512, defB, 0.23685, neut, ovRepro.substrate.ramp, 122, 121, 0, true],
+  [512, hiQ, 0.23685, neut, ovRepro.substrate.ramp, 122, 121, 0, true],
   [128, defB, 0.24, ovDark.ramp, neut, 29, 30, 32, true],
   [128, hiQ, 0.24, ovDark.ramp, neut, 29, 30, 32, false],
   [512, defB, 0.23775, ovDark.ramp, neut, 120, 121, 128, true],
   [512, hiQ, 0.23775, ovDark.ramp, neut, 120, 121, 128, false],
 ] as const) {
-  const rec = {
+  const rec: Parameters<typeof bakePbrSurfaceTile>[0] = {
     ...ovRepro,
     ramp: turf,
-    layers: [{ ...ovRepro.layers[0]!, lip, under_ramp: soil }],
+    layers: [{ ...ovRepro.layers[0]!, lip }, ...ovRepro.layers.slice(1)],
+    substrate: { ...substrate.value, ramp: soil },
   };
   const b = bakePbrSurfaceTile(rec, px, blocks);
   assert.deepEqual(b.rgba, bakePbrSurfaceTile(rec, px, blocks).rgba, `mix:${px}:${lip}`);

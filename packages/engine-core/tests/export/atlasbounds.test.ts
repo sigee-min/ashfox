@@ -793,22 +793,29 @@ registerTest(
       );
     }
   });
-  // #3411: procedural atlas source identity includes value.material across orders, gutters, and overrides.
+  // #3411: procedural atlas source identity includes the resolved pigment across orders, gutters, and overrides.
   const tBase = testSurfaceCatalog.surfaces.find(
     (e) => e.recipe.id === 'arch_deepslate_tile_texture',
   )!;
   assert.ok(tBase && tBase.recipe.schema === 'surface_texture');
   const tPx = 128 as const;
-  const tRec = tBase.recipe.value;
+  const baseRecipe = tBase.recipe;
+  const tRec = baseRecipe.value;
+  const recipeFor = (material: string) => ({
+    ...tRec,
+    pigment: testSurfaceCatalog.surfaces.find((r) => r.family.id === material)!.recipe.value
+      .pigment,
+  });
   const mkT = (id: string, material: string, over?: { roughness?: number; metallic?: number }) => ({
     ...tBase,
     id,
+    recipe: { ...baseRecipe, value: recipeFor(material) },
     value: { ...tBase.value, material, ...over },
   });
-  const [cer, stn] = [mkT('t_cer', 'ceramic_tile'), mkT('t_stn', 'stone')];
-  const cerOv = mkT('t_cer_ov', 'ceramic_tile', { roughness: 0.25, metallic: 0.5 });
+  const [cer, stn] = [mkT('t_cer', 'brick'), mkT('t_stn', 'stone')];
+  const cerOv = mkT('t_cer_ov', 'brick', { roughness: 0.25, metallic: 0.5 });
   const bakeRef = (mat: string) => {
-    const s = bakePbrSurfaceTile(tRec, tPx, DEFAULT_ASHFOX_SETTINGS.blocks, mat, false);
+    const s = bakePbrSurfaceTile(recipeFor(mat), tPx, DEFAULT_ASHFOX_SETTINGS.blocks, false);
     const n = tileSurfaceNormals(s);
     const [mr, norm] = [new Uint8Array(tPx * tPx * 4), new Uint8Array(tPx * tPx * 4)];
     const invR = 1 / tRec.relief;
@@ -833,11 +840,11 @@ registerTest(
     return [s.rgba, mr, norm] as const;
   };
   const refs = new Map([
-    ['ceramic_tile', bakeRef('ceramic_tile')],
+    ['brick', bakeRef('brick')],
     ['stone', bakeRef('stone')],
   ]);
   for (let ch = 0; ch < 3; ch += 1)
-    assert.notDeepEqual(refs.get('ceramic_tile')![ch], refs.get('stone')![ch]);
+    assert.notDeepEqual(refs.get('brick')![ch], refs.get('stone')![ch]);
   for (const g of [0, 4]) {
     for (const recs of [
       [cer, stn],
@@ -878,7 +885,7 @@ registerTest(
     assert.deepEqual([width, height], [128, 256]);
     assert.deepEqual(rgba.subarray(0, rgba.length / 2), rgba.subarray(rgba.length / 2));
   }
-  const pmCer = { ...pbrRec, id: 'pm_cer', value: { ...pbrRec.value, material: 'ceramic_tile' } };
+  const pmCer = { ...pbrRec, id: 'pm_cer', value: { ...pbrRec.value, material: 'brick' } };
   const pmStn = { ...pbrRec, id: 'pm_stn', value: { ...pbrRec.value, material: 'stone' } };
   assert.deepEqual(
     packSurfaceAtlas([pmCer, pmStn]),
@@ -905,7 +912,7 @@ registerTest(
   const rdCat = { ...testSurfaceCatalog, surfaces: [...testSurfaceCatalog.surfaces, ...rdRecs] };
   const rdRef = new Map<string, { s: ReturnType<typeof bakePbrSurfaceTile>; n: Float32Array }>(
     rdRows.map(([t, eff]) => {
-      const s = bakePbrSurfaceTile({ ...tRec, relief: eff }, tPx, rdB, 'stone', false);
+      const s = bakePbrSurfaceTile({ ...tRec, relief: eff }, tPx, rdB, false);
       return [t, { s, n: tileSurfaceNormals(s) }] as const;
     }),
   );

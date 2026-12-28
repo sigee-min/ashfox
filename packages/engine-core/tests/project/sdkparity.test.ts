@@ -46,10 +46,14 @@ import { registerTest } from '../support/pending';
 import { regionalFixture, REGIONAL_PAGE } from '../support/regionalworld';
 import { readRepo } from './harness';
 
+import { testSurfaceCatalog } from '../support/look';
 // 1. Terrain POM shader contract & texture validation.
 const { fragmentShader: threePom } = patchThreeTerrainArrayShaderSource(
   THREE.ShaderLib.standard.vertexShader,
   THREE.ShaderLib.standard.fragmentShader,
+  undefined,
+  undefined,
+  [testSurfaceCatalog.surfaces[0]!.family],
 );
 checkLayerDecoder(threePom);
 
@@ -728,7 +732,7 @@ registerTest(
             const map = new THREE.DataTexture(new Uint8Array(64).fill(180), 4, 4);
             map.needsUpdate = true;
             const mat = new THREE.MeshPhysicalMaterial({ map, roughnessMap: map });
-            mat.userData.ashfoxTerrainArray = { cols: 2, rows: 2, tilePx: 2, layerCount: 2, pomDepthM: [0.05, 0.015] };
+            mat.userData.ashfoxTerrainArray = { cols: 2, rows: 2, tilePx: 2, layerCount: 2, layers:Array(2).fill({family:${JSON.stringify(testSurfaceCatalog.surfaces[0]!.family)}}), pomDepthM: [0.05, 0.015] };
             const mesh = new THREE.Mesh(new THREE.BoxGeometry(), mat);
             const scene = new THREE.Scene(); scene.add(new THREE.DirectionalLight(0xffffff, 1)); scene.add(mesh);
             bindWorldRootPom(mesh, mesh, { quality: tier });
@@ -743,7 +747,7 @@ registerTest(
               amat.userData.pomDepthM = 0.04;
               if (withLayers) {
                 amat.userData.ashfoxTerrainArray = {
-                  layers: [{ variation: 'none', surfaceClass: 'stone', borderLayer: -1, connectClass: 0, weatheringClass: 'none' }],
+                  layers: [{ variation: 'none', family:{id:'shale',f0:0.04,clearcoat:0,clearcoatRoughness:0.8,microRoughnessAmp:0.1,foliage:false,weatheringClass:'none',response:[0,0,0,0]},borderLayer:-1,connectClass:0 }],
                   rects: [[0, 0, 1, 1]],
                 };
               }
@@ -760,7 +764,7 @@ registerTest(
           try {
             const map = new THREE.DataTexture(new Uint8Array(64), 4, 4);
             const mat = new THREE.MeshPhysicalMaterial({ map, roughnessMap: map });
-            mat.userData.ashfoxTerrainArray = { cols: 2, rows: 2, tilePx: 2, layerCount: 2, pomDepthM: [0.0501, 0.015] };
+            mat.userData.ashfoxTerrainArray = { cols: 2, rows: 2, tilePx: 2, layerCount: 2, layers:Array(2).fill({family:${JSON.stringify(testSurfaceCatalog.surfaces[0]!.family)}}), pomDepthM: [0.0501, 0.015] };
             bindWorldRootPom(new THREE.Mesh(new THREE.BoxGeometry(), mat), new THREE.Group(), { quality: 'high' });
           } catch (err) { threwBadDepth = /Invalid terrain layer relief depths/.test(String(err)); }
 

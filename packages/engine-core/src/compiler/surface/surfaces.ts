@@ -149,12 +149,87 @@ export const surfaceBinding = (
   return records.binding(records.get('surface', ref));
 };
 
+const bindFamilies = (records: RecordRegistry) => {
+  const families = records.all('material_family');
+  const defaults = families.filter((row) => row.value.implicit);
+  const bindings = new Map(
+    families.map((row) => {
+      const { file, span, value } = row;
+      const weather = records.get('weather_response', { file, span, id: value.weather }).value;
+      const pigment = records.get('palette_material', { file, span, id: value.pigment }).value;
+      const family: WorldSurface['family'] = {
+        id: records.binding(row),
+        f0: value.f0 ?? 'albedo',
+        clearcoat: value.coat,
+        clearcoatRoughness: value.coat_roughness,
+        microRoughnessAmp: value.micro_roughness,
+        foliage: value.foliage,
+        weatheringClass: weather.channel,
+        response: [...weather.rgb, weather.roughness],
+      };
+      return [row, { family, pigment, porosity: value.porosity }] as const;
+    }),
+  );
+  return ({ file, span, value }: RecordEntry<'surface'>) => {
+    const row =
+      value.material === undefined
+        ? defaults.length === 1 && defaults[0]
+        : records.get('material_family', { file, span, id: value.material });
+    if (!row)
+      throw new SourceFailureError([
+        {
+          file,
+          code: 'surface.material',
+          message: 'A surface without a material needs one implicit material family.',
+        },
+      ]);
+    const binding = bindings.get(row)!;
+    return value.pigment
+      ? {
+          ...binding,
+          pigment: records.get('palette_material', { file, span, id: value.pigment }).value,
+        }
+      : binding;
+  };
+};
+
+type TextureRecord = RecordEntry<'surface_texture' | 'leaf_cluster'>;
+
+const bindSubstrate = (
+  record: RecordEntry<'surface'>,
+  recipe: WorldSurface['recipe'],
+  under: WorldSurface['recipe'] | undefined,
+): WorldSurface['recipe'] => {
+  const overhang =
+    recipe.schema === 'surface_texture' &&
+    recipe.value.layers.some((l) => l.kernel === 'overhang' && l.amount > 0);
+  if (
+    overhang !== !!under ||
+    (under &&
+      (under.schema !== 'surface_texture' ||
+        under.value.source === 'pbr_maps' ||
+        under.value.layers.some((l) => l.kernel === 'overhang')))
+  )
+    throw new SourceFailureError([
+      {
+        file: record.file,
+        code: 'surface.substrate',
+        message:
+          record.id +
+          ' requires a single non-recursive procedural substrate exactly when using overhang.',
+      },
+    ]);
+  if (!under || under.schema !== 'surface_texture' || recipe.schema !== 'surface_texture')
+    return recipe;
+  return { ...recipe, value: { ...recipe.value, substrate: under.value } };
+};
+
 export const resolveSurfaces = (
   records: RecordRegistry,
   pbrAssets?: ReadonlyMap<string, WorkspacePbrAsset>,
 ): readonly WorldSurface[] => {
-  const recipes = new Map<WorldSurface['recipe'], WorldSurface['recipe']>();
-  const resolveRecipe = <T extends WorldSurface['recipe']>(record: T): T => {
+  const recipes = new Map<TextureRecord, TextureRecord>();
+  const resolveRecipe = <T extends TextureRecord>(record: T): T => {
     assertTexelGrid(record);
     const { profile, ramp } = record.value;
     if (profile === undefined) return record;
@@ -182,11 +257,11 @@ export const resolveSurfaces = (
     recipes.set(record, recipe);
     return recipe;
   };
-  const resolvedMapsByTex = new Map<string, ResolvedPbrMapSet>();
+  const resolvedMapsByTex = new Map<TextureRecord, ResolvedPbrMapSet>();
   for (const source of records.all('surface_texture')) {
     const rec = resolveRecipe(source);
     if (rec.value.source === 'pbr_maps') {
-      resolvedMapsByTex.set(`${rec.file}#${rec.id}`, resolvePbrRecipeMaps(rec, pbrAssets));
+      resolvedMapsByTex.set(source, resolvePbrRecipeMaps(rec, pbrAssets));
     } else {
       validateProceduralRecipe(rec);
     }
@@ -210,26 +285,47 @@ export const resolveSurfaces = (
         },
       ]);
   }
-  const surfaces = records.all('surface').map((record) => {
-    const id = record.value.texture;
-    const ref = { file: record.file, id, span: record.span };
-    const source = records.get(['leaf_cluster', 'surface_texture'], ref);
-    const recipe = recipes.get(source) ?? source;
-    const pbrMaps =
-      recipe.schema === 'surface_texture'
-        ? resolvedMapsByTex.get(`${recipe.file}#${recipe.id}`)
-        : undefined;
+  const materialOf = bindFamilies(records);
+  const bindings = new Map(
+    records.all('surface').map((record) => {
+      const { family, pigment, porosity } = materialOf(record);
+      const source = records.get(['leaf_cluster', 'surface_texture'], {
+        file: record.file,
+        id: record.value.texture,
+        span: record.span,
+      });
+      const texture = recipes.get(source) ?? source;
+      const recipe: WorldSurface['recipe'] = {
+        ...texture,
+        value: { ...texture.value, pigment },
+      } as WorldSurface['recipe'];
+      return [
+        record,
+        { family, recipe, porosity, pbrMaps: resolvedMapsByTex.get(source) },
+      ] as const;
+    }),
+  );
+  const surfaces = [...bindings].map(([record, { family, recipe, porosity, pbrMaps }]) => {
+    const { substrate } = record.value;
+    const under = substrate
+      ? bindings.get(
+          records.get('surface', { file: record.file, id: substrate, span: record.span }),
+        )?.recipe
+      : undefined;
     const { side, border } = record.value;
     const resolved: WorldSurface = {
       ...record,
       id: records.binding(record),
       value: {
         ...record.value,
+        material: record.value.material && family.id,
         ...(side && { side: surfaceBinding(records, record, side) }),
         ...(border && { border: surfaceBinding(records, record, border) }),
       },
-      recipe,
-      ...(pbrMaps && { pbrMaps }),
+      family,
+      porosity: record.value.porosity ?? porosity,
+      recipe: bindSubstrate(record, recipe, under),
+      pbrMaps,
     };
     resolveSurfaceDescriptor(resolved);
     return resolved;

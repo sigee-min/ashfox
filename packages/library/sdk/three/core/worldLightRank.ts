@@ -1,5 +1,4 @@
-import { worldLightFixtures } from '../../content/lightRegistry';
-import { WORLD_POINT_LIGHT } from '../../spec/lightFixtures';
+import { isLightAppearance, WORLD_POINT_LIGHT } from '../../spec/lightFixtures';
 import * as THREE from 'three';
 import type { AshfoxWorldNightLight, AshfoxWorldStateMeta } from './worldTypes';
 
@@ -146,16 +145,9 @@ export function isLightPosition(value: unknown): value is AshfoxWorldNightLight[
 
 type LightField = 'nightLights' | 'interiorLights' | 'subterraneanLights';
 
-/**
- * Rejects a manifest light the pool cannot rank: JSON is not type-checked, so a manifest from an
- * older compiler can lack `fixture` (or name one this runtime does not know) and would otherwise
- * rank on a NaN score. Recompile the world to regenerate its lights.
- */
 function resolveLightFixture(light: AshfoxWorldNightLight, field: LightField) {
   const name = `World light "${String(light.id)}" in worldState.${field}`;
-  if (light.fixture === undefined)
-    throw new Error(`${name} is missing "fixture"; recompile the world manifest`);
-  const fixture = worldLightFixtures.require(light.fixture, name);
+  if (!isLightAppearance(light.appearance)) throw new Error(name + ' has invalid appearance');
   const enclosure = light.enclosure;
   if (
     enclosure !== undefined &&
@@ -163,7 +155,7 @@ function resolveLightFixture(light: AshfoxWorldNightLight, field: LightField) {
   ) {
     throw new Error(`${name} has an invalid "enclosure"; expected { min, max } of three numbers`);
   }
-  return fixture;
+  return light.appearance;
 }
 
 export function hasLightPower(data: Pick<AshfoxWorldNightLight, 'radius' | 'intensity'>): boolean {

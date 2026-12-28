@@ -1,0 +1,8 @@
+ashfox 1
+module weathering {
+  export design moss : weather_response { channel = moss; rgb = [-0.33, 0.12, -0.4]; roughness = 0.13; }
+  export design grime : weather_response { channel = grime; rgb = [-0.32, -0.34, -0.35]; roughness = 0.1; }
+  export design damp : weather_response { channel = damp; rgb = [-0.27, -0.24, -0.2]; roughness = -0.22; }
+  export design dust : weather_response { channel = dust; rgb = [0.24, 0.18, 0.09]; roughness = 0.12; }
+  export design none : weather_response { channel = none; rgb = [0, 0, 0]; roughness = 0; }
+}

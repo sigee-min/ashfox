@@ -1,3 +1,4 @@
+import { testSurfaceCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { generateAllRuntimeSdks } from '../../src';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
@@ -25,7 +26,7 @@ const run = async (): Promise<void> => {
         const aMap = new THREE.Texture(bmp); aMap.needsUpdate = true; aMap.flipY = false;
         const aNorm = new THREE.Texture(bmp); aNorm.needsUpdate = true; aNorm.flipY = false;
         const mOwner = new THREE.MeshStandardMaterial({ map: aMap, roughnessMap: aMap, metalnessMap: aMap, normalMap: aNorm });
-        mOwner.userData.ashfoxTerrainArray = { cols: 2, rows: 1, tilePx: 2, layerCount: 2, pomDepthM: [0.03, 0.03] };
+        mOwner.userData.ashfoxTerrainArray = { cols: 2, rows: 1, tilePx: 2, layerCount: 2, layers:Array(2).fill({family:${JSON.stringify(testSurfaceCatalog.surfaces[0]!.family)}}), pomDepthM: [0.03, 0.03] };
         const mProt = new THREE.MeshStandardMaterial({ map: aMap });
         const tr = new THREE.Group(); const tm = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mOwner); const pm = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mProt);
         pm.visible = false; tr.add(tm, pm);
@@ -55,7 +56,7 @@ const run = async (): Promise<void> => {
         gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, nGl, 1, 0); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, sample); ok(sample[0]! > 80 && sample[1]! > 80 && sample[2]! > 30, 'layer0 mip1 generated ' + Array.from(sample).join(','));
         gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fbo);
         const flipped = new THREE.Texture(bmp); flipped.flipY = true;
-        const mFlip = new THREE.MeshStandardMaterial({ map: flipped }); mFlip.userData.ashfoxTerrainArray = { cols: 2, rows: 1, tilePx: 2, layerCount: 2, pomDepthM: [0.03, 0.03] };
+        const mFlip = new THREE.MeshStandardMaterial({ map: flipped }); mFlip.userData.ashfoxTerrainArray = { cols: 2, rows: 1, tilePx: 2, layerCount: 2, layers:Array(2).fill({family:${JSON.stringify(testSurfaceCatalog.surfaces[0]!.family)}}), pomDepthM: [0.03, 0.03] };
         const fr = new THREE.Group().add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mFlip)); bindWorldRootPom(fr, tr, { quality: 'high' });
         ok((tr.userData.__ashfoxArrCache as Map<string, THREE.DataArrayTexture>).size >= 4, 'key separation for flipY');
         eq(bmpCloses, 0, 'borrowed bitmap never closed');
@@ -79,7 +80,7 @@ const run = async (): Promise<void> => {
           const nb = new THREE.DataTexture(new Uint8Array(rgba), 4, 2); nb.needsUpdate = true; nb.flipY = false;
           const bb = new THREE.DataTexture(new Uint8Array(32).fill(200), 4, 2); bb.needsUpdate = true; bb.flipY = false;
           const tm2 = new THREE.MeshStandardMaterial({ name: 'world_voxel_terrain_pbr', map: bb });
-          tm2.userData.__ashfoxNormalTex = nb; tm2.userData.ashfoxTerrainArray = { cols: 2, rows: 1, tilePx: 2, layerCount: 2, pomDepthM: [0.03, 0.03] };
+          tm2.userData.__ashfoxNormalTex = nb; tm2.userData.ashfoxTerrainArray = { cols: 2, rows: 1, tilePx: 2, layerCount: 2, layers:Array(2).fill({family:${JSON.stringify(testSurfaceCatalog.surfaces[0]!.family)}}), pomDepthM: [0.03, 0.03] };
           const g2 = new THREE.Group().add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), tm2)); bindWorldRootPom(g2, g2, { quality: 'high' });
           const sc2 = new THREE.Scene(), dl = new THREE.DirectionalLight(0xffffff, 3); dl.position.set(2, 0, 1); sc2.add(g2, dl);
           r.render(sc2, tc); const p = new Uint8Array(S * S * 4); gl.readPixels(0, 0, S, S, gl.RGBA, gl.UNSIGNED_BYTE, p);
@@ -93,7 +94,7 @@ const run = async (): Promise<void> => {
         // Emissive array parity: preserves emissiveMap UV transform + sRGB decode + intensity=0 zero.
         const emMap = new THREE.DataTexture(new Uint8Array([88,88,88,255, 88,88,88,255, 255,255,255,255, 255,255,255,255, 88,88,88,255, 88,88,88,255, 255,255,255,255, 255,255,255,255]), 4, 2); emMap.colorSpace = THREE.SRGBColorSpace; emMap.flipY = false; emMap.needsUpdate = true;
         const emTx = emMap.clone(); emTx.repeat.set(0, 0); emTx.offset.set(0.25, 0.5); emTx.needsUpdate = true;
-        const emSrc = new THREE.MeshStandardMaterial({ name: 'world_scatter_emissive', color: 0x000000, map: emMap, emissive: 0xffffff, emissiveMap: emTx, emissiveIntensity: 1 }); emSrc.userData.ashfoxTerrainArray = { cols: 2, rows: 1, tilePx: 2, layerCount: 2, pomDepthM: [0.03, 0.03], scatter: true, uvScale: 1, emissiveLayers: [{ layer: 1, role: 'w', rgb: [1, 1, 1], intensity: 2 }] };
+        const emSrc = new THREE.MeshStandardMaterial({ name: 'world_scatter_emissive', color: 0x000000, map: emMap, emissive: 0xffffff, emissiveMap: emTx, emissiveIntensity: 1 }); emSrc.userData.ashfoxTerrainArray = { cols: 2, rows: 1, tilePx: 2, layerCount: 2, layers:Array(2).fill({family:${JSON.stringify(testSurfaceCatalog.surfaces[0]!.family)}}), pomDepthM: [0.03, 0.03], scatter: true, uvScale: 1, emissiveLayers: [{ layer: 1, role: 'w', rgb: [1, 1, 1], intensity: 2 }] };
         const emGeo = new THREE.PlaneGeometry(2, 2); const emUv = emGeo.getAttribute('uv'); for (let i = 0; i < emUv.count; i++) emUv.setX(i, 0.55 + emUv.getX(i) * 0.4);
         const emGrp = new THREE.Group().add(new THREE.Mesh(emGeo, emSrc)); bindWorldRootPom(emGrp, emGrp, { quality: 'high' }); const emMat = (emGrp.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial, emSc = new THREE.Scene().add(emGrp), ep = new Uint8Array(S * S * 4);
         r.render(emSc, tc); gl.readPixels(16, 16, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, ep); ok(Math.abs(ep[0]! - 88) <= 4, 'emissive parity sRGB ' + ep[0]);
@@ -115,7 +116,7 @@ const run = async (): Promise<void> => {
           let p: any; const parser: any = { options: { manager: new THREE.LoadingManager(), path: '' }, textureLoader: Object.assign(new THREE.ImageBitmapLoader(), { isImageBitmapLoader: true }), json: { textures: [{ source: 0 }], images: [{ uri }], samplers: [] }, parse: (d: any) => d({}), loadTextureImage: async () => { const t = new THREE.Texture(b0); return ((t.flipY = false), (t.needsUpdate = true), t); } };
           registerSharedTextures({ register: (fn: any) => { p = fn(parser); }, loadAsync: async () => ({}) });
           const lt: THREE.Texture = await p.loadTexture(0), mat = new THREE.MeshStandardMaterial({ map: lt });
-          mat.userData.ashfoxTerrainArray = { cols: 2, rows: 1, tilePx: 2, layerCount: 2, pomDepthM: [0.03, 0.03] };
+          mat.userData.ashfoxTerrainArray = { cols: 2, rows: 1, tilePx: 2, layerCount: 2, layers:Array(2).fill({family:${JSON.stringify(testSurfaceCatalog.surfaces[0]!.family)}}), pomDepthM: [0.03, 0.03] };
           const grp = new THREE.Group().add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat)), sc = new THREE.Scene().add(grp);
           return { lt, grp, sc, mat, dispose: () => { for (const t of (grp.userData.__ashfoxArrCache?.values() ?? []) as Iterable<THREE.Texture>) t.dispose(); (grp.children[0] as THREE.Mesh).geometry.dispose(); ((grp.children[0] as THREE.Mesh).material as THREE.Material).dispose(); lt.dispose(); } };
         };
@@ -162,7 +163,22 @@ const run = async (): Promise<void> => {
           g2.readPixels(1, 1, 1, 1, g2.RGBA, g2.UNSIGNED_BYTE, dPx); eq(Array.from(dPx).join(','), '128,200,255,255', 'dual layer1 far');
           g2.framebufferTextureLayer(g2.FRAMEBUFFER, g2.COLOR_ATTACHMENT0, dGl, 1, 0); g2.readPixels(0, 0, 1, 1, g2.RGBA, g2.UNSIGNED_BYTE, dPx); ok(dPx[0]! > 80 && dPx[1]! > 80 && dPx[2]! > 30, 'dual mip1 ' + Array.from(dPx).join(','));
           g2.bindFramebuffer(g2.FRAMEBUFFER, null); g2.deleteFramebuffer(dFbo);
-          const beforeSwap = liveL; for (let i = 0; i < 4; i++) { const sw = await mkSlot('https://ashfox.invalid/swap_' + i + '.png'); bindWorldRootPom(sw.grp, sw.grp, { quality: 'high' }); r2.render(sw.sc, tc); sw.dispose(); }
+          const beforeSwap = liveL;
+          for (const i of [0,1,0,1]) {
+            const sw = await mkSlot('https://ashfox.invalid/swap_' + i + '.png');
+            const family=sw.mat.userData.ashfoxTerrainArray.layers[0].family;
+            Object.assign(family,{id:'glaze',f0:i?0.15:0.07,weatheringClass:'moss',response:[i?0.127:0.251,0,0,0]});
+            bindWorldRootPom(sw.grp, sw.grp, {quality:'high'}); r2.render(sw.sc,tc);
+            const program=(r2.properties.get((sw.grp.children[0] as THREE.Mesh).material) as any).currentProgram.program;
+            const optics=g2.getUniform(program,g2.getUniformLocation(program,'uAshfoxSurfaceClasses[0]')!);
+            ok(Math.abs(optics[0]-family.f0)<1e-6,'pack reflectance');
+            ok(g2.getAttachedShaders(program)!.some(shader=>g2.getShaderSource(shader)?.includes(String(family.response[0]))),'pack weather');
+            const lamp={sourceKind:'poi',color:'#ffffff',radius:8,intensity:2,position:[0,0,-2]};
+            const nightLights=[{...lamp,id:'a',appearance:{id:'pendant',weight:i?3:1,halo:!!i}},{...lamp,id:'b',appearance:{id:'marker',weight:2,halo:false}}];
+            const top=selectNearbyLights(binWorldLights({nightLights} as any),new THREE.Vector3(),new THREE.Vector3(0,0,-1),1,1)[0]!.source;
+            eq(top.data.id,i?'a':'b','pack ranking'); eq(top.halo,!!i,'pack halo');
+            sw.dispose();
+          }
           eq(liveL, beforeSwap, 'zero listener growth across slot swaps');
           dual.dispose(); r2.dispose(); r2.forceContextLoss(); r1.forceContextLoss(); eq(bmpClosed, bmpOpen, 'balanced reloaded bitmap closes');
         } finally { globalThis.fetch = oFetch; globalThis.createImageBitmap = oCib; THREE.Cache.enabled = prevCache; }

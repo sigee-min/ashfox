@@ -387,6 +387,36 @@ fn animated(doc: &serde_json::Value, joint: u32) -> bool {
     })
 }
 
+/// Resolved fixture appearance in the current pack.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LightAppearance {
+    /// Module-scoped identity.
+    #[serde(deserialize_with = "appearance_id")]
+    pub id: String,
+    /// Relative importance.
+    #[serde(deserialize_with = "appearance_weight")]
+    pub weight: f64,
+    /// Eligible for a halo.
+    pub halo: bool,
+}
+
+fn appearance_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let id = String::deserialize(d)?;
+    if id.is_empty() || id.trim() != id {
+        return Err(serde::de::Error::custom("invalid appearance id"));
+    }
+    Ok(id)
+}
+
+fn appearance_weight<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    let w = f64::deserialize(d)?;
+    if !w.is_finite() || w <= 0. {
+        return Err(serde::de::Error::custom("invalid appearance weight"));
+    }
+    Ok(w)
+}
+
 /// A lamp of a design. The light of a world is this moved by one placement.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -398,7 +428,7 @@ pub struct RegionalLight {
     /// `building` or `poi`.
     pub source_kind: String,
     /// Kind of fitting.
-    pub fixture: String,
+    pub appearance: LightAppearance,
     /// Blocks from the pivot.
     pub position: [f64; 3],
     /// `#rrggbb`.

@@ -4,19 +4,21 @@ import { LOOK_QUALITY_TIERS } from '../../../../../packages/library/sdk/spec/loo
 import {
   injectAshfoxTerrainArrayShader,
   packTerrainSurfaceLayerUniforms,
-  type AshfoxTerrainSurfaceClassId,
 } from '../../../../../packages/library/sdk/three/adapters/v185';
 
-const classes: readonly AshfoxTerrainSurfaceClassId[] = [
-  'brick',
-  'stone',
-  'plaster',
-  'ceramic_tile',
-  'glass',
-];
+const classes = ['brick', 'stone', 'plaster', 'ceramic_tile', 'glass'];
 const layers = packTerrainSurfaceLayerUniforms(
-  classes.map((surfaceClass, i) => ({
-    surfaceClass,
+  classes.map((id, i) => ({
+    family: {
+      id,
+      f0: 0.04,
+      clearcoat: 0,
+      clearcoatRoughness: 0.8,
+      microRoughnessAmp: 0.1,
+      foliage: false,
+      weatheringClass: 'none',
+      response: [0, 0, 0, 0],
+    },
     wet: true,
     snow: true,
     triplanar: false,

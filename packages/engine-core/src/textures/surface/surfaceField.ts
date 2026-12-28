@@ -10,7 +10,6 @@ import { compileStructuredMaterial } from './materials';
 import {
   edgeDist as edge,
   wrapIdx,
-  bindMaterialProfile,
   c4Fbm2,
   clampDryReflectance,
   clampDryRoughness,
@@ -19,7 +18,6 @@ import {
   getRampMeta,
   getVoronoiGrid,
   isDryNonmetal,
-  resolveCanonicalMaterialId,
   type MaterialContext,
   type Layer,
   type BoundMaterialProfile,
@@ -28,8 +26,10 @@ import {
 } from './materials/shared';
 
 type Recipe = RecordEntry<'surface_texture'>['value'];
-type RecipeInput = Omit<Recipe, 'layers' | 'source' | 'maps'> & {
+export type RecipeInput = Omit<Recipe, 'layers' | 'source' | 'maps'> & {
   readonly layers: readonly Layer[];
+  readonly pigment?: BoundMaterialProfile;
+  readonly substrate?: RecipeInput;
 };
 export type Texture = RecipeInput | RecordEntry<'leaf_cluster'>['value'];
 type Field = (u: number, v: number) => number;
@@ -239,37 +239,8 @@ const validateLayer = (layer: Layer): void => {
   if (layer.kernel === 'overhang') {
     if (layer.amplitude < 0 || layer.amplitude >= layer.lip)
       throw new RangeError('overhang requires 0 <= amplitude < lip');
-    if (!layer.under_ramp || layer.under_ramp.length < 2)
-      throw new RangeError('overhang requires under_ramp with at least two colours');
-    if (!layer.under_roughness) throw new RangeError('overhang requires under_roughness');
   }
 };
-
-const SUBSTRATE_LAYER_BASE = {
-  rows: undefined,
-  octaves: 3,
-  phase: 0,
-  pattern: 'vertical',
-  joint_depth: 0.5,
-  stagger: 0.5,
-  lip: 0.22,
-  amplitude: 0.08,
-  under_ramp: undefined,
-  under_roughness: undefined,
-  under_seed: undefined,
-  under_relief: undefined,
-  under_contrast: 1.35,
-  border: 0.14,
-  recess: 0.42,
-  bevel: 0.08,
-  fracture_density: 0.35,
-  nails: true,
-} as const;
-
-const SUBSTRATE_LAYERS: readonly Layer[] = [
-  { ...SUBSTRATE_LAYER_BASE, kernel: 'speckle', scale: 48, width: 2, amount: 0.65 },
-  { ...SUBSTRATE_LAYER_BASE, kernel: 'fbm', scale: 25, width: 1, amount: 0.35 },
-];
 
 const weightedField = (
   layers: readonly Layer[],
@@ -326,7 +297,7 @@ const applyHeightContrast = (height: number, contrast: number): number => {
 };
 
 interface SurfaceControls {
-  readonly profile: BoundMaterialProfile;
+  readonly profile?: BoundMaterialProfile;
   readonly contrast: number;
   readonly roughBase: number;
   readonly roughFromHeight: number;
@@ -338,8 +309,8 @@ const applySurfaceControls = (sample: MaterialSample, c: SurfaceControls): Mater
   const height = applyHeightContrast(sample.height, c.contrast);
   const rawRgb = sample.rgb;
   const rgb = c.clampDryRgb ? clampDryReflectance(rawRgb) : rawRgb;
-  const ref = c.profile.roughness;
-  const ratio = c.profile.relief.policy === 'none' || ref <= 0 ? 1 : sample.roughness / ref;
+  const ref = c.profile?.roughness;
+  const ratio = !c.profile?.rms_height || !ref ? 1 : sample.roughness / ref;
   const scaledR = clamp01((c.roughBase + height * c.roughFromHeight) * ratio);
   const roughness = c.clampDryRoughness ? clampDryRoughness(scaledR) : scaledR;
   return { height, rgb, roughness };
@@ -353,7 +324,7 @@ const compileWithControls = (
 ): ((u: number, v: number) => MaterialSample) => {
   const compiled = compileStructuredMaterial(layers, ctx);
   if (!compiled) {
-    const c4 = classifyMaterialSymmetry(layers, ctx.surfaceMaterial) === 'neutral';
+    const c4 = classifyMaterialSymmetry(layers, ctx.profile?.directional) === 'neutral';
     const field = weightedField(
       layers,
       layers.map((_, i) => i),
@@ -392,45 +363,47 @@ const buildOverhangSampler = (
   const overhangSeed = recipe.seed + overhangIdx * 103;
   const isNeutral = getRampMeta(colors).isNeutralMultiplier;
   const turfDryRough = isDryNonmetal(recipe.metallic, recipe.roughness.base);
-  const turfProfile = bindMaterialProfile('terrain_meadow');
-  const turfCtx: MaterialContext = { ...baseCtx, profile: turfProfile };
   const turfControls: SurfaceControls = {
-    profile: turfProfile,
+    profile: baseCtx.profile,
     contrast: recipe.contrast,
     roughBase: recipe.roughness.base,
     roughFromHeight: recipe.roughness.from_height,
     clampDryRoughness: turfDryRough,
   };
   const top = layers.filter((_, i) => i !== overhangIdx);
-  if (!top.some((l) => l.kernel === 'turf'))
-    top.unshift({ ...overhangLayer, kernel: 'turf', width: 2 });
+  if (!top.length) throw new RangeError('An overhang needs a top layer');
   const sampleTurf = compileWithControls(
     top,
-    turfCtx,
+    baseCtx,
     top.reduce((sum, l) => sum + l.amount, 0),
     turfControls,
   );
-  const underRamp = overhangLayer.under_ramp!.map((c) => toLinear(srgbFromHex(c)));
-  const underRough = overhangLayer.under_roughness!;
+  const under = recipe.substrate;
+  if (!under) throw new RangeError('An overhang needs a substrate');
+  const underRamp = under.ramp.map((c) => toLinear(srgbFromHex(c)));
   const underNeutral = getRampMeta(underRamp).isNeutralMultiplier;
-  const soilDryRough = isDryNonmetal(recipe.metallic, underRough.base);
-  const soilProfile = bindMaterialProfile('terrain_soil');
+  const soilDryRough = isDryNonmetal(under.metallic, under.roughness.base);
   const turfRgbOf = (rgb: LinearTriple) =>
     turfDryRough && !isNeutral ? clampDryReflectance(rgb) : rgb;
   const underCtx: MaterialContext = {
     ...baseCtx,
     colors: underRamp,
-    reliefDepthM: overhangLayer.under_relief ?? baseCtx.reliefDepthM,
-    seed: overhangLayer.under_seed ?? recipe.seed + 307,
-    profile: soilProfile,
+    reliefDepthM: under.relief,
+    seed: under.seed,
+    profile: under.pigment,
   };
-  const soilSample = compileWithControls(SUBSTRATE_LAYERS, underCtx, 1, {
-    profile: soilProfile,
-    contrast: overhangLayer.under_contrast,
-    roughBase: underRough.base,
-    roughFromHeight: underRough.from_height,
-    clampDryRoughness: soilDryRough,
-  });
+  const soilSample = compileWithControls(
+    under.layers,
+    underCtx,
+    under.layers.reduce((sum, l) => sum + l.amount, 0),
+    {
+      profile: under.pigment,
+      contrast: under.contrast,
+      roughBase: under.roughness.base,
+      roughFromHeight: under.roughness.from_height,
+      clampDryRoughness: soilDryRough,
+    },
+  );
   const lipCache = new Map<number, number>();
   return (u: number, v: number, size: number = recipe.size) => {
     const fu = fract(u);
@@ -482,7 +455,6 @@ export const surfaceSampler = (
   recipe: RecipeInput,
   blocks: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
   targetSize?: number,
-  surfaceMaterial?: string,
   masonryCap = false,
 ) => {
   for (const layer of recipe.layers) validateLayer(layer);
@@ -500,17 +472,12 @@ export const surfaceSampler = (
   const quantizeSteps = blocks.maxColors === defaults.maxColors ? 0 : blocks.maxColors - 1;
   const effectiveSize = targetSize ?? recipe.size;
   const overhangIdx = layers.findIndex((layer) => layer.kernel === 'overhang');
-  const profile = bindMaterialProfile(
-    overhangIdx >= 0
-      ? 'terrain_meadow'
-      : resolveCanonicalMaterialId(layers, colors, recipe.metallic, surfaceMaterial),
-  );
+  const profile = recipe.pigment;
   const baseCtx: MaterialContext = {
     colors,
     seed: recipe.seed,
     size: effectiveSize,
     quantizeSteps,
-    surfaceMaterial,
     masonryCap,
     reliefDepthM: recipe.relief,
 

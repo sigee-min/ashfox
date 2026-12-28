@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getArtDirectionMaterial } from '../../../spec/artDirection';
+import type { ArtDirectionMaterialSpec } from '../../../spec/artDirection';
 import { CSM } from 'three/examples/jsm/csm/CSM.js';
 import type {
   TerrainArrayUploadSpec,
@@ -712,8 +712,7 @@ function bindPaint(material: THREE.Material) {
 
 /** r185 `onBeforeCompile` / `customProgramCacheKey` chaining, PMREM, CSM and array textures. */
 export const THREE_V185_MATERIAL_HOOKS: ThreeMaterialHookBridge = Object.freeze({
-  voxelPane() {
-    const { ior, roughness, albedoLinear } = getArtDirectionMaterial('glass_clear');
+  voxelPane({ ior, roughness, albedoLinear }: ArtDirectionMaterialSpec) {
     const reflectance = ((ior - 1) / (ior + 1)) ** 2;
     const pane = new PaneMaterial({
       color: new THREE.Color().fromArray(albedoLinear),

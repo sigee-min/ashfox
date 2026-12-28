@@ -28,7 +28,7 @@ import {
   type BufferViewCache,
   type GlbDoc,
 } from '../support/glb';
-import { getArtDirectionMaterial } from '../../../library/sdk/spec/artDirection';
+import { testArtDirection, testSurfaceCatalog } from '../support/look';
 import { testStructureCatalog } from '../support/look';
 import { registerTest } from '../support/pending';
 import { loadStdLibsCached } from '../support/stdlibs';
@@ -491,7 +491,7 @@ structure mini_oak {
     ] as const;
     // The panes of these rows by their glass tile, whatever their material says of itself.
     const isPane = (name = '') => /^struct_(cutout|translucent)_(\w+_stained_)?glass$/.test(name);
-    const clearGlass = getArtDirectionMaterial('glass_clear');
+    const clearGlass = testArtDirection.palette.find((m) => m.id === 'glass_clear')!;
     const texelPack = (size: number) => `ashfox 1 module pack {
   export design p_tex : surface_texture { size = ${size}px; seed = 3; relief = 0.02; ramp = [#7a7d80, #94979a]; layers = [{ kernel = fbm; scale = 4; amount = 0.6; }]; roughness = { base = 0.8; from_height = 0; }; }
   export design p_face : surface { tiles = [p_tile]; finish = stone; relief_pattern = none; contact = stone; texture = p_tex; material = stone; flags = { architecture = true; }; }
@@ -700,7 +700,13 @@ structure mini_oak {
       );
       geometry.setAttribute(POM_BOUNDS_ATTRIBUTE.toLowerCase(), bounds);
       const material = new THREE.MeshStandardMaterial({ roughnessMap: new THREE.Texture() });
-      material.userData = { pomDepthM: 0.02, ashfoxTerrainArray: { layers: [], rects } };
+      material.userData = {
+        pomDepthM: 0.02,
+        ashfoxTerrainArray: {
+          layers: rects.map(() => ({ family: testSurfaceCatalog.surfaces[0]!.family })),
+          rects,
+        },
+      };
       const mesh = new THREE.Mesh(geometry, material);
       const root = new THREE.Group().add(mesh);
       bindWorldRootPom(root, root);

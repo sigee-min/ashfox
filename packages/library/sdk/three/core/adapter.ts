@@ -1,3 +1,5 @@
+import type { ArtDirectionMaterialSpec } from '../../spec/artDirection';
+import type { SurfaceFamily } from '../../spec/surface';
 import * as THREE from 'three';
 import type { CSM } from 'three/examples/jsm/csm/CSM.js';
 import type { GLTF, GLTFLoaderPlugin, GLTFParser } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -18,8 +20,6 @@ export const setThreeModuleBaseUrl = (url: string): void => {
 
 /** Capacity of the per-world terrain surface layer table uniform (`uAshfoxSurfaceLayers`). */
 export const MAX_ASHFOX_SURFACE_LAYERS = 255;
-/** Fixed number of canonical surface optical classes in `SURFACE_CLASSES`. */
-export const ASHFOX_SURFACE_CLASS_COUNT = 10;
 
 /** Cascaded shadow map controller of the bound revision. */
 export type ThreeCsm = CSM;
@@ -127,7 +127,7 @@ export interface ThreeArrayTextureHandle {
 
 /** Material program hooks, environment prefiltering, cascaded shadows and array textures. */
 export interface ThreeMaterialHookBridge {
-  voxelPane(): THREE.Material;
+  voxelPane(material: ArtDirectionMaterialSpec): THREE.Material;
   bindPaint(material: THREE.Material): void;
   read(material: THREE.Material): ThreeProgramHook;
   readDefaults(): ThreeProgramHook;
@@ -234,12 +234,14 @@ export interface ThreeShaderBridge {
     water: WaterTuningSpec,
     quality: LookQualitySpec,
     layers?: number,
+    families?: readonly SurfaceFamily[],
   ): ThreeShaderSources;
   patchTerrainArray(
     vertexShader: string,
     fragmentShader: string,
     water?: WaterTuningSpec,
     quality?: LookQualitySpec,
+    families?: readonly SurfaceFamily[],
   ): ThreeShaderSources;
 }
 

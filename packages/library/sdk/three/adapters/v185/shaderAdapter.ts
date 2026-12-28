@@ -1,14 +1,12 @@
 import * as THREE from 'three';
 import { FOLIAGE_MAX_LOD } from '../../../spec/foliage';
-import { getArtDirectionMaterial } from '../../../spec/artDirection';
 import type { AmbientTuningSpec } from '../../../spec/ambient';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec } from '../../../spec/look';
 import {
   POM_BOUNDS_ATTRIBUTE,
-  SURFACE_CLASSES,
   SURFACE_TUNING,
   WEATHERING_CLASSES,
-  type SurfaceClassSpec,
+  type SurfaceFamily,
 } from '../../../spec/surface';
 import {
   WORLD_WATER_TUNING,
@@ -22,17 +20,12 @@ import {
   type WorldLightBakeSpec,
 } from '../../../spec/lightBake';
 import {
-  ASHFOX_SURFACE_CLASS_COUNT,
   MAX_ASHFOX_SURFACE_LAYERS,
   type ThreeShaderBridge,
   type ThreeShaderSources,
 } from '../../core/adapter';
 import { parseGlslSections } from '../../core/glslSections';
-import {
-  terrainSurfaceClassIndex,
-  terrainVariationToMask,
-  type AshfoxTerrainSurfaceClassId,
-} from '../../core/worldSurface';
+import { terrainVariationToMask } from '../../core/worldSurface';
 import crowdSkinGlsl from './shaders/crowdSkin.glsl';
 import scatterGlsl from './shaders/worldScatter.glsl';
 import worldAerialGlsl from './shaders/worldAerial.glsl';
@@ -148,19 +141,13 @@ function buildWaterTuningHeader(water: WaterTuningSpec): string {
   ]);
 }
 
-function terrainEdgeHeader(quality: LookQualitySpec): string {
+function terrainEdgeHeader(quality: LookQualitySpec, families: readonly SurfaceFamily[]): string {
   const t = SURFACE_TUNING;
   const e = WORLD_FACE_EDGE;
   const kinds = WEATHERING_CLASSES;
-  const classes = Object.keys(SURFACE_CLASSES) as AshfoxTerrainSurfaceClassId[];
-  const weatherIndex = (spec: SurfaceClassSpec<number | 'albedo'>) =>
-    kinds.indexOf(spec.weatheringClass);
-  const indices = classes
-    .sort((a, b) => terrainSurfaceClassIndex(a) - terrainSurfaceClassIndex(b))
-    .map((id) => weatherIndex(SURFACE_CLASSES[id]));
-  const response = kinds.map(
-    (kind) => 'vec4(' + t.weatherResponse[kind].map(fmtFloat).join(',') + ')',
-  );
+  if (!families.length) throw new Error('Terrain needs a resolved surface family');
+  const indices = families.map((f) => kinds.indexOf(f.weatheringClass));
+  const response = families.map((f) => 'vec4(' + f.response.map(fmtFloat).join(',') + ')');
   return defineBlock([
     ['ASHFOX_BEVEL', String(Number(quality.surfaceBevel))],
     ['ASHFOX_BORDERS', String(Number(quality.surfaceBorders))],
@@ -191,6 +178,11 @@ function terrainEdgeHeader(quality: LookQualitySpec): string {
         [t.mossHeightM, t.grimeHeightM, t.dampHeightM, t.dustHeightM].map(fmtFloat).join(',') +
         ')',
     ],
+    ['ASHFOX_SURFACE_CLASS_COUNT', String(families.length)],
+    [
+      'ASHFOX_FOLIAGE_MASK',
+      families.reduce((mask, f, i) => (f.foliage ? mask | (1 << i) : mask), 0) + 'u',
+    ],
     ['ASHFOX_WEATHER_IDS', 'int[](' + indices.join(',') + ')'],
     ['ASHFOX_WEATHER_RESPONSE', 'vec4[](' + response.join(',') + ')'],
   ]);
@@ -211,8 +203,6 @@ function buildPomTuningHeader(
       ['ASHFOX_POM_SHADOW_STEPS', String(quality.pomShadowSteps)],
       ['ASHFOX_POM_DEPTH_WRITE', quality.pomSteps > 0 ? '1' : '0'],
       ['ASHFOX_POM_MID_TIER_MAX_M', fmtFloat(water.pomMidTierMaxM)],
-      ['ASHFOX_SURFACE_CLASS_COUNT', String(ASHFOX_SURFACE_CLASS_COUNT)],
-      ['ASHFOX_FOLIAGE_CLASS', String(terrainSurfaceClassIndex('foliage'))],
       ['ASHFOX_SURFACE_CLEARCOAT', quality.surfaceClearcoat ? '1' : '0'],
       ['ASHFOX_SURFACE_VARIATION', quality.surfaceVariation ? '1' : '0'],
       [
@@ -336,10 +326,10 @@ const SHARED_WETNESS = AERIAL_SECTIONS.wetness!;
 const SHARED_SURFACE_FILM = `${SHARED_NOISE}\n${SHARED_SURFACE}\n${SHARED_WETNESS}\n${surfaceFilmGlsl}`;
 export const WORLD_AERIAL_VERT_PARS = AERIAL_SECTIONS.vert_pars!;
 export const WORLD_AERIAL_VERT_BODY = AERIAL_SECTIONS.vert_body!;
-const SNOW_MAT = getArtDirectionMaterial('terrain_snow');
 const SNOW_DEFINES = [
-  `#define ASHFOX_SNOW_ALBEDO vec3(${SNOW_MAT.albedoLinear.join(', ')})`,
-  `#define ASHFOX_SNOW_ROUGHNESS ${SNOW_MAT.roughness.toFixed(4)}`,
+  'uniform vec4 uAshfoxSnowMaterial;',
+  '#define ASHFOX_SNOW_ALBEDO uAshfoxSnowMaterial.rgb',
+  '#define ASHFOX_SNOW_ROUGHNESS uAshfoxSnowMaterial.a',
   `#define ASHFOX_WET_FLOOR ${fmtFloat(WETNESS_TUNING.wetRoughnessFloor)}`,
 ].join('\n');
 export const WORLD_AERIAL_FRAG_PARS = `${waterMedium}${fog}${SHARED_SURFACE_FILM}\n${SNOW_DEFINES}\n${AERIAL_SECTIONS.room_lookup!}\n${AERIAL_SECTIONS.frag_pars!}`;
@@ -363,10 +353,12 @@ export function patchThreeTerrainArrayShaderSource(
   fragmentShader: string,
   waterTuning: WaterTuningSpec = WORLD_WATER_TUNING,
   quality: LookQualitySpec = LOOK_QUALITY_TIERS.balanced,
+  families: readonly SurfaceFamily[] = [],
   layers?: number,
 ): ThreeShaderSources {
   const edges =
-    terrainEdgeHeader(quality) + (layers ? '#define ASHFOX_ATLAS_COUNT ' + layers + '\n' : '');
+    terrainEdgeHeader(quality, families) +
+    (layers ? '#define ASHFOX_ATLAS_COUNT ' + layers + '\n' : '');
   const atlas = layers ? ATLAS_SECTIONS.atlas_surface! : '';
   const vertPars = edges + regionalNormal + POM_SECTIONS.arr_vert_pars!;
   const header = edges + buildPomTuningHeader(waterTuning, quality);
@@ -425,9 +417,17 @@ function patchAtlasPom(
   water: WaterTuningSpec,
   quality: LookQualitySpec,
   layers?: number,
+  families?: readonly SurfaceFamily[],
 ): ThreeShaderSources {
   if (layers)
-    return patchThreeTerrainArrayShaderSource(vertexShader, fragmentShader, water, quality, layers);
+    return patchThreeTerrainArrayShaderSource(
+      vertexShader,
+      fragmentShader,
+      water,
+      quality,
+      families,
+      layers,
+    );
   const attribute = POM_BOUNDS_ATTRIBUTE.toLowerCase();
   const surfacePars = [
     buildPomTuningHeader(water, quality),

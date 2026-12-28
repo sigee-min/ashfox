@@ -301,8 +301,10 @@ class RegionalWorld {
     this.root.name = `world_${world.id}`;
     // The contract names only what selects a stage or a weather; the file holds them whole.
     const { timeStages, weatherPresets } = world.worldState;
+    const snow = world.artDirection.palette[world.worldState.snowMaterial]!;
     this.worldState = {
       ...world.worldState,
+      snowMaterial: [...snow.albedoLinear, snow.roughness],
       timeStages: timeStages as readonly (AshfoxWorldTimeStage & (typeof timeStages)[number])[],
       weatherPresets: weatherPresets as readonly AshfoxWorldWeatherPreset[],
       life: undefined,
@@ -573,6 +575,7 @@ class RegionalWorld {
       [this.voxels] = await Promise.all([
         loadRegionalVoxels(
           source,
+          this.world.artDirection.palette,
           this.reader.loader,
           this.spatial,
           root,

@@ -2,12 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { ART_DIRECTION_BOUNDS } from '../../../library/sdk/spec/artDirection';
 import {
-  ASHFOX_SURFACE_CLASS_UNIFORMS,
   packTerrainSurfaceLayerUniforms,
-  terrainSurfaceClassIndex,
   terrainVariationToMask,
 } from '../../../../packages/library/sdk/three/adapters/v185';
-import { SURFACE_CLASS_IDS, SURFACE_VARIATION_MASK } from '../../../library/sdk/spec/surface';
+import { SURFACE_VARIATION_MASK } from '../../../library/sdk/spec/surface';
 import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import { readRecordModule, type RecordEntry } from '../../src/project/stdlib/records';
 import { DEFAULT_ASHFOX_SETTINGS } from '../../src/settings';
@@ -16,10 +14,8 @@ import { surfaceSampler } from '../../src/textures/surface/surfaceField';
 import { bakePbrSurfaceTile } from '../../src/textures/surface/pbrPack';
 import { tileSurfaceNormals } from '../../src/textures/surface/normals';
 import {
-  bindMaterialProfile,
   classifyMaterialSymmetry,
   hasMasonryCapSurface,
-  sampleMicroRelief,
 } from '../../src/textures/surface/materials/shared';
 import { srgbChannelToLinear } from '../../src/textures/colorSpace';
 import { writeSobelNormal } from '../../src/textures/procedural/noise';
@@ -41,35 +37,9 @@ const full = Array.from({ length: 255 }, (_, index) => ({
   ...testLayers[0]!,
   borderLayer: index,
 }));
-assert.equal(packTerrainSurfaceLayerUniforms(full).length, 255);
+assert.equal(packTerrainSurfaceLayerUniforms(full).packed.length, 255);
 assert.throws(() => packTerrainSurfaceLayerUniforms([...full, full[0]!]), /255/);
 
-const expectedClasses = [
-  ['stone', 0, [0.04, 0.1, 0, 0.8], 0],
-  ['brick', 1, [0.04, 0.1, 0, 0.8], 1],
-  ['cobble', 2, [0.04, 0.12, 0, 0.7], 0],
-  ['plaster', 3, [0.03, 0.06, 0, 0.9], 2],
-  ['wood', 4, [0.04, 0.08, 0, 0.6], 2],
-  ['metal', 5, [-1, 0.04, 0.2, 0.3], 1],
-  ['glass', 6, [0.04, 0, 0.6, 0.08], 4],
-  ['ceramic_tile', 7, [0.05, 0.03, 0, 0.25], 3],
-  ['soil', 8, [0.02, 0.12, 0, 1], 2],
-  ['foliage', 9, [0.04, 0.04, 0, 0.5], 4],
-] as const;
-assert.deepEqual(
-  SURFACE_CLASS_IDS,
-  expectedClasses.map(([id]) => id),
-);
-assert.equal(ASHFOX_SURFACE_CLASS_UNIFORMS.length, expectedClasses.length);
-for (const [id, index, vec] of expectedClasses) {
-  assert.equal(terrainSurfaceClassIndex(id), index);
-  const u = ASHFOX_SURFACE_CLASS_UNIFORMS[index]!;
-  assert.deepEqual([u.x, u.y, u.z, u.w], [...vec]);
-}
-for (const bad of [undefined, 'bogus', 'toString'] as const) {
-  assert.equal(terrainSurfaceClassIndex(bad as never), 0);
-  assert.equal(terrainVariationToMask(bad as never), 0);
-}
 const expectedMasks = { none: 0, rot4: 1, mirror: 2, offset: 4 } as const;
 assert.deepEqual(SURFACE_VARIATION_MASK, expectedMasks);
 for (const [variation, mask] of Object.entries(expectedMasks) as [
@@ -86,15 +56,15 @@ for (const [variation, mask] of Object.entries(expectedMasks) as [
             snow,
             triplanar,
             variation,
-            surfaceClass: 'metal',
+            family: testLayers[0]!.family,
             borderLayer: wet ? 3 : Number.NaN,
             patternScale: snow ? 0.25 : 1,
           },
-        ]);
+        ]).packed;
         const expectedFlags = mask | (wet ? 0 : 8) | (snow ? 0 : 16) | (triplanar ? 32 : 0);
         assert.deepEqual(
           [packed!.x, packed!.y, packed!.z, packed!.w],
-          [expectedFlags, 5, wet ? 3 : -1, snow ? 0.25 : 1],
+          [expectedFlags, 0, wet ? 3 : -1, snow ? 0.25 : 1],
         );
         assert.deepEqual([pad!.x, pad!.y, pad!.z, pad!.w], [0, 0, -1, 0]);
       }
@@ -288,6 +258,8 @@ const loadRecipes = (relPath: string): Map<string, RecordEntry<'surface_texture'
   for (const [id, design] of mod.typedDesigns) {
     if (design.schema === 'surface_texture') map.set(id, design.value);
   }
+  for (const { recipe } of testSurfaceCatalog.surfaces)
+    if (recipe.schema === 'surface_texture' && map.has(recipe.id)) map.set(recipe.id, recipe.value);
   return map;
 };
 
@@ -340,21 +312,9 @@ const blockRecipes = loadRecipes('packages/library/std/structure/surface/blocks.
   assert.throws(() =>
     surfaceSampler({ ...overhangBase, layers: [{ ...ovLayer, lip: 0.15, amplitude: 0.15 }] }),
   );
-  assert.throws(() =>
-    surfaceSampler({ ...overhangBase, layers: [{ ...ovLayer, under_ramp: ['#5b3a22'] }] }),
-  );
-  assert.throws(() =>
-    surfaceSampler({ ...overhangBase, layers: [{ ...ovLayer, under_roughness: undefined }] }),
-  );
   assert.throws(() => surfaceSampler({ ...overhangBase, layers: [ovLayer, ovLayer] }));
   assert.throws(() =>
     surfaceSampler({ ...overhangBase, layers: [{ ...ovLayer, amount: 0 }, ovLayer] }),
-  );
-  assert.throws(() =>
-    surfaceSampler({
-      ...overhangBase,
-      layers: [{ ...ovLayer, amount: 0, under_roughness: undefined }],
-    }),
   );
 }
 
@@ -368,6 +328,7 @@ const blockRecipes = loadRecipes('packages/library/std/structure/surface/blocks.
   const afterSamp = surfaceSampler({ ...grass, layers: [...grass.layers, zeroOverhang] });
   const activeSamp = surfaceSampler({
     ...grass,
+    substrate: worldRecipes.get('dirt_texture')!,
     layers: [...grass.layers, { ...ovLayer, amount: 0.5 }],
   });
   for (const [u, v] of [
@@ -404,9 +365,6 @@ const blockRecipes = loadRecipes('packages/library/std/structure/surface/blocks.
     octaves: 3,
     phase: 0,
     amount: 0,
-    under_ramp: undefined,
-    under_roughness: undefined,
-    under_seed: undefined,
   };
   const recipe = {
     size: 64 as const,
@@ -455,9 +413,7 @@ const blockRecipes = loadRecipes('packages/library/std/structure/surface/blocks.
   }
   const fullFbm = bake([{ ...fbmLayer, amount: 1 }]);
   assert.deepEqual(bake([{ ...fbmLayer, amount: 1 }, zeroOverhang]), fullFbm);
-  const fullOverhang = bake([{ ...ovLayer, amount: 1 }]);
-  assert.equal(fullOverhang.size, 64);
-  assert.deepEqual(bake([{ ...ovLayer, amount: 1 }, fbmLayer]), fullOverhang);
+  assert.throws(() => bake([{ ...ovLayer, amount: 1 }]), /top layer/);
   // #3167: joint_depth, independent roughness (base, from_height), midpoint contrast, secondary layer.
   for (const k of ['plank_grain', 'masonry_bevel'] as const) {
     const rOf = (o: Partial<typeof recipe>, l: Record<string, unknown> = {}) => ({
@@ -718,11 +674,6 @@ for (const rows of [8, 12, 5]) {
         joint_depth: 0.4,
         lip: 0.22,
         amplitude: 0.08,
-        under_ramp: undefined,
-        under_roughness: undefined,
-        under_seed: undefined,
-        under_relief: undefined,
-        under_contrast: 1.35,
         border: 0.14,
         recess: 0.42,
         bevel: undefined,
@@ -1003,10 +954,12 @@ for (const rows of [8, 12, 5]) {
       id,
     );
     if (rec.recipe.schema === 'leaf_cluster') continue;
-    const s = bakePbrSurfaceTile(rec.recipe.value, 512, undefined, rec.value.material, isCap);
+    const s = bakePbrSurfaceTile(rec.recipe.value, 512, undefined, isCap);
     const nrm = tileSurfaceNormals(s);
     assert.equal(
-      isCap || classifyMaterialSymmetry(rec.recipe.value.layers, rec.value.material) === 'neutral',
+      isCap ||
+        classifyMaterialSymmetry(rec.recipe.value.layers, rec.recipe.value.pigment.directional) ===
+          'neutral',
       true,
     );
     // Course interiors have distinct seeds. Quarter turns must still preserve the joint at the border.
@@ -1090,24 +1043,6 @@ for (const rows of [8, 12, 5]) {
   const ln = bakePbrSurfaceTile(oak.value, 64).normals!;
   for (let i = 0; i < 4096; i++)
     assert.ok(Math.abs(Math.hypot(ln[i * 3]!, ln[i * 3 + 1]!, ln[i * 3 + 2]!) - 1) < 1e-4);
-  assert.throws(() => surfaceSampler(worldRecipes.get('dirt_texture')!, undefined, 64, 'bad_id'));
-  const specs =
-    'wall_timber,0.00035,5e-5;wall_brick,0.00055,5e-5;road_cobble,0.00095,5e-5;terrain_meadow,0.00045,5e-5;metal_iron,0.00004,1e-5;glass_clear,0,1e-9';
-  for (const row of specs.split(';')) {
-    const [id, want, tol] = row.split(',');
-    const pr = bindMaterialProfile(id!);
-    const iso = pr.relief.freqUCyclesPerM === pr.relief.freqVCyclesPerM;
-    let [s2, uD, vD] = [0, 0, 0];
-    for (let i = 0; i < 16384; i++) {
-      const [u, v, m] = [((i & 127) + 0.5) / 128, ((i >> 7) + 0.5) / 128, pr.relief.rmsHeightM];
-      const a = sampleMicroRelief(u, v, 7, 128, pr, iso) * m;
-      s2 += a * a;
-      uD += Math.abs(sampleMicroRelief(u + 1 / 128, v, 7, 128, pr, iso) * m - a);
-      vD += Math.abs(sampleMicroRelief(u, v + 1 / 128, 7, 128, pr, iso) * m - a);
-    }
-    assert.ok(Math.abs(Math.sqrt(s2 / 16384) - +want!) <= +tol!, id);
-    if (id === 'wall_timber') assert.ok(vD > uD * 2, 'timber aniso');
-  }
   const wet = worldRecipes.get('cobble_road_texture')!;
   for (const base of [0.04, 0.16]) {
     const { height } = bakePbrSurfaceTile({ ...wet, roughness: { base, from_height: 0 } }, 128);

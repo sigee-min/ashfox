@@ -1,3 +1,23 @@
+export interface WorldLightAppearance {
+  readonly id: string;
+  readonly weight: number;
+  readonly halo: boolean;
+}
+
+export const isLightAppearance = (value: unknown): value is WorldLightAppearance => {
+  if (!value || typeof value !== 'object' || Object.keys(value).length !== 3) return false;
+  const { id, weight, halo } = value as Partial<WorldLightAppearance>;
+  return (
+    typeof id === 'string' &&
+    id.length > 0 &&
+    id.trim() === id &&
+    typeof weight === 'number' &&
+    Number.isFinite(weight) &&
+    weight > 0 &&
+    typeof halo === 'boolean'
+  );
+};
+
 /** World-space box a viewer stands inside to be in the room or cave stretch a light serves. */
 export interface WorldLightEnclosure {
   readonly min: readonly [number, number, number];

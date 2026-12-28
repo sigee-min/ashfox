@@ -1,7 +1,19 @@
 import type { RegisteredSchema } from '@ashfox/internal-contracts';
-import { MAX_SURFACE_TILE_PX, SURFACE_SOURCE_KINDS } from '../../../../library/sdk/spec/surface';
+import {
+  ART_DIRECTION_BAND_ORDER,
+  ART_DIRECTION_SURFACE_STATES,
+  ART_DIRECTION_AREA_CLASSES,
+} from '../../../../library/sdk/spec/artDirection';
+import {
+  MAX_SURFACE_TILE_PX,
+  SURFACE_SOURCE_KINDS,
+  WEATHERING_CLASSES,
+} from '../../../../library/sdk/spec/surface';
 import {
   T_BOOL,
+  T_RATIO,
+  flag,
+  num,
   T_COLOR,
   T_STR,
   T_TAG,
@@ -78,11 +90,6 @@ const layer = modSchema(
     joint_depth: def(scalar(0, 1), 0.5, 'Joint or groove depth.'),
     lip: def(scalar(0.05, 0.8), 0.22, 'Mean overhang lip depth from the top edge.'),
     amplitude: def(scalar(0, 0.5), 0.08, 'Overhang lip wave amplitude in tile fraction.'),
-    under_ramp: opt(lst(T_COLOR, 16), 'Substrate shadow-to-highlight colours for overhang.'),
-    under_roughness: opt(rec('texture_roughness'), 'Substrate roughness for overhang.'),
-    under_relief: opt(scalar(0, 0.05), 'Substrate relief in metres for overhang.'),
-    under_seed: opt(scalar(0, 2147483647, 'none', true), 'Substrate pattern seed for overhang.'),
-    under_contrast: def(scalar(0.1, 8), 1.35, 'Substrate height contrast for overhang.'),
     border: def(scalar(0.02, 0.45), 0.14, 'Bevel frame border width in tile fraction.'),
     recess: def(scalar(0, 1), 0.42, 'Bevel frame inner panel recess depth.'),
     bevel: opt(scalar(0.01, 0.3), 'Chamfer width fraction per masonry block.'),
@@ -183,6 +190,65 @@ const leafCluster = modSchema(
 
 export const textureSchemas = {
   ramp_profile: rampProfile,
+  weather_response: modSchema(
+    'weather_response',
+    'Surface weather mask and signed response',
+    'channel = damp; rgb = [-0.27, -0.24, -0.2]; roughness = -0.22;',
+    {
+      channel: req(enm(WEATHERING_CLASSES), 'Weather mask channel.'),
+      rgb: req(lst(num(-1, 1), 3, 3), 'Relative linear RGB change at full coverage.'),
+      roughness: req(num(-1, 1), 'Additive roughness change at full coverage.'),
+    },
+  ),
+  material_family: modSchema(
+    'material_family',
+    'Surface optics and weather response',
+    'f0 = 0.04; coat = 0; coat_roughness = 0.8; micro_roughness = 0.1; porosity = 0.45; weather = moss; pigment = basalt;',
+    {
+      implicit: flag('Use for surfaces omitting their material.'),
+      f0: opt(
+        T_RATIO,
+        'Linear dielectric reflectance. Omit for a conductor whose albedo supplies reflectance.',
+      ),
+      coat: req(T_RATIO, 'Clearcoat fraction.'),
+      coat_roughness: req(T_RATIO, 'Clearcoat roughness.'),
+      micro_roughness: req(T_RATIO, 'Roughness variation amplitude.'),
+      porosity: req(T_RATIO, 'Pore fraction.'),
+      foliage: flag('Use leaf transmission.'),
+      weather: req(T_TAG, 'Weather response design.'),
+      pigment: req(T_TAG, 'Palette material for the texture.'),
+    },
+  ),
+  palette_material: modSchema(
+    'palette_material',
+    'Linear optics and micro-relief',
+    'area = primary; state = dry; albedo = [0.24, 0.25, 0.27]; roughness = 0.78;',
+    {
+      band: opt(enm(ART_DIRECTION_BAND_ORDER), 'Luminance band.'),
+      area: req(enm(ART_DIRECTION_AREA_CLASSES), 'Area mask.'),
+      state: req(enm(ART_DIRECTION_SURFACE_STATES), 'Surface state.'),
+      albedo: req(lst(T_RATIO, 3, 3), 'Linear Rec. 709 reflectance.'),
+      roughness: req(T_RATIO, 'Perceptual roughness.'),
+      metallic: def(T_RATIO, 0, 'Metal fraction.'),
+      coat: def(T_RATIO, 0, 'Clearcoat fraction.'),
+      alpha: def(T_RATIO, 1, 'Opacity.'),
+      emission: opt(lst(num(0, Number.MAX_VALUE), 3, 3), 'Linear emitted light.'),
+      ior: def(num(1, 4), 1.5, 'Refractive index.'),
+      transmission: def(T_RATIO, 0, 'Transmitted light fraction.'),
+      frequency: opt(
+        lst(num(0, MAX_SURFACE_TILE_PX / 2), 2, 2),
+        'Micro-relief cycles per metre along each axis.',
+      ),
+      rms_height: def(num(0, 0.05), 0, 'RMS micro-height in metres.'),
+      relief_roughness: def(T_RATIO, 0, 'Roughness change per unit RMS relief.'),
+      polish: def(num(-2, 2), 0, 'Signed aggregate polish.'),
+      snow: flag('Use for deposited snow.'),
+      plate: flag('Use plate geometry for fibres.'),
+      variation: def(T_RATIO, 0.12, 'Fracture tone variation.'),
+      directional: flag('Lay tiles in directional courses.'),
+      clay: flag('Use the curved tile cross section.'),
+    },
+  ),
   leaf_cluster: leafCluster,
   texture_layer: layer,
   texture_pbr_maps: pbrMaps,

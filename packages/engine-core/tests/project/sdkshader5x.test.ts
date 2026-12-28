@@ -1,3 +1,4 @@
+import { testSurfaceCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as THREE from 'three';
@@ -83,11 +84,6 @@ for (const sym of [
         joint_depth: 0.5,
         lip: 0.22,
         amplitude: 0.08,
-        under_ramp: undefined,
-        under_roughness: undefined,
-        under_seed: undefined,
-        under_relief: undefined,
-        under_contrast: 1.35,
         border: 0.14,
         recess: 0.42,
       },
@@ -299,9 +295,9 @@ export function run() {
   const sc = new THREE.Scene(), st = createPomPassState(), rig = new THREE.Group(), look = [92.5, 0, -2.5] as const, pCam = () => new THREE.PerspectiveCamera(60, 64 / 720, 0.1, 200);
   const rigCam = pCam(), freeCam = pCam(), ortho = new THREE.OrthographicCamera(-5, 5, 5, -5, 0.1, 400), cube = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), mat({ pomDepthM: 0.03 }));
   cube.geometry.setAttribute(POM_BOUNDS_ATTRIBUTE.toLowerCase(), new THREE.Uint16BufferAttribute(new Uint16Array(cube.geometry.attributes.position.count * 4), 4, true));
-  // Cover the default 32 m relief fade without an authored layer table.
+  // Cover the default 32 m relief fade without a custom relief policy.
   const tileGeo = new THREE.PlaneGeometry(64, 64, 32, 32).rotateX(-Math.PI / 2); tileGeo.setAttribute('uv1', new THREE.BufferAttribute(new Float32Array(tileGeo.attributes.position.count * 2), 2));
-  const ashfoxTerrainArray = { cols: 1, rows: 1, tilePx: 16, layerCount: 1, pomDepthM: [0.03] };
+  const ashfoxTerrainArray = { cols: 1, rows: 1, tilePx: 16, layerCount: 1, layers:Array(1).fill({family:${JSON.stringify(testSurfaceCatalog.surfaces[0]!.family)}}), pomDepthM: [0.03] };
   const tile = new THREE.Mesh(tileGeo, mat({ ashfoxTerrainArray }));
   const probe = new THREE.Mesh(new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x00ff00 }));
   cube.position.set(100, 0, 0); tile.position.set(100, 0, 0); probe.position.set(92.5, -0.015, -2.5); rig.rotation.y = Math.PI / 2; rig.add(rigCam, ortho); sc.add(cube, tile, probe, rig, new THREE.AmbientLight(0xffffff, Math.PI));
