@@ -473,14 +473,13 @@ class BatCrowd implements AshfoxCrowdHandle {
       throw new Error('Missing default action ' + name);
     const identity = new THREE.Matrix4();
     for (let i = 0; i < capacity; i++) {
-      this.setMatrix(i, identity);
       if (name !== undefined) this.play(i, name);
-      else if (this.paint && this.actions.has('ambient'))
-        this.member(i).ambient = ambientLayer(this.actions, i + 1);
+      else this.setMatrix(i, identity);
     }
     this.commit();
     // Three uploads the full buffer at creation without clearing queued ranges.
     this.frame.clearUpdateRanges();
+    this.paint?.clearUpdateRanges();
     for (const mesh of this.meshes) mesh.instanceMatrix.clearUpdateRanges();
   }
 
@@ -490,7 +489,7 @@ class BatCrowd implements AshfoxCrowdHandle {
 
   setMatrix = (index: number, matrix: THREE.Matrix4): void => {
     if (this.disposed || !validCrowdSlot(index, this.capacity)) return;
-    const member = this.member(index);
+    const member = this.members[index] ?? this.createMember(index);
     member.root.matrix.copy(matrix);
     if (member.actor) {
       member.actor.root.matrix.copy(matrix);
@@ -511,30 +510,29 @@ class BatCrowd implements AshfoxCrowdHandle {
     this.setMatrix(index, s.matrix.compose(s.pos, s.quat, s.scale));
   };
 
-  private member(index: number) {
-    let member = this.members[index];
-    if (!member) {
-      const root = new THREE.Object3D();
-      root.matrixAutoUpdate = false;
-      root.matrixWorldAutoUpdate = false;
-      const listeners = new Map<string, Set<AshfoxCueCallback>>();
-      const receive = this.options?.onCue;
-      if (receive) listeners.set('*', new Set([(event) => receive(index, event)]));
-      member = {
-        root,
-        listeners,
-        actorTime: 0,
-        generation: 0,
-        cueOwner: {},
-        services: this.host?.services,
-        vPos: this.vPos,
-        vDir: this.vDir,
-        slot: createCrowdLayer(),
-        seed: 0,
-        locked: false,
-      };
-      this.members[index] = member;
-    }
+  private createMember(index: number, seed = index + 1) {
+    const root = new THREE.Object3D();
+    root.matrixAutoUpdate = false;
+    root.matrixWorldAutoUpdate = false;
+    const listeners = new Map<string, Set<AshfoxCueCallback>>();
+    const receive = this.options?.onCue;
+    if (receive) listeners.set('*', new Set([(event) => receive(index, event)]));
+    const member: CrowdMember = {
+      root,
+      ambient: this.paint && ambientLayer(this.actions, seed),
+      listeners,
+      actorTime: 0,
+      generation: 0,
+      cueOwner: {},
+      services: this.host?.services,
+      vPos: this.vPos,
+      vDir: this.vDir,
+      slot: createCrowdLayer(),
+      seed: 0,
+      locked: false,
+    };
+    if (member.ambient) this.sample(index, member);
+    this.members[index] = member;
     return member;
   }
 
@@ -545,16 +543,16 @@ class BatCrowd implements AshfoxCrowdHandle {
     this.dirtyFrame = true;
   }
 
+  private writePaint(index: number, word: number) {
+    if (!this.paint || word === this.paint.getX(index)) return;
+    this.paint.setX(index, word);
+    queueCrowdSlot(this.paint, index);
+    this.paint.needsUpdate = true;
+  }
+
   private sample(index: number, member: CrowdMember, interrupt = false) {
     const { slot, actor, root } = member;
-    if (this.paint && !actor) {
-      const word = paintWord(slot, member.ambient);
-      if (word !== this.paint.getX(index)) {
-        this.paint.setX(index, word);
-        queueCrowdSlot(this.paint, index);
-        this.paint.needsUpdate = true;
-      }
-    }
+    if (this.paint && !actor) this.writePaint(index, paintWord(slot, member.ambient));
     if (!slot.clipName) return;
     const clip = this.clips.get(slot.clipName!)!;
     const frame =
@@ -697,6 +695,7 @@ class BatCrowd implements AshfoxCrowdHandle {
     member.services?.retireOwner(member.cueOwner);
     this.instances.setMatrix(index, this.hidden);
     this.writeFrame(index, -1);
+    this.writePaint(index, 0);
     this.setInstanceColor(index, 1, 1, 1);
   }
 
@@ -726,13 +725,14 @@ class BatCrowd implements AshfoxCrowdHandle {
       locked || current?.actor
         ? this.prepareMount(current?.actor, source, duration, opts?.mask)
         : undefined;
-    const member = current ?? this.member(index);
+    const member = current ?? this.createMember(index, opts?.seed);
     if (prepared && !member.actor) this.mount(index, member, prepared.actor);
     else if (!current) this.instances.setMatrix(index, member.root.matrix);
     const slot = member.slot;
     this.stop(index, member);
     if (member.actor) detachCrowdLayer(member.actor);
-    if (!member.generation) member.ambient = ambientLayer(this.actions, opts?.seed ?? index + 1);
+    if (current && !member.generation && opts?.seed !== undefined)
+      member.ambient = ambientLayer(this.actions, opts.seed);
     member.seed = seed;
     member.locked = locked;
     Object.assign(slot, {
