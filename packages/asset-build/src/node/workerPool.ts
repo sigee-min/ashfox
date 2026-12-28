@@ -4,6 +4,9 @@ import * as path from 'node:path';
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import {
   Worker,
+  MessageChannel,
+  type MessagePort,
+  parentPort,
   isMainThread,
   isMarkedAsUntransferable,
   workerData,
@@ -67,72 +70,9 @@ export const collectOwnedTransfers = (views: Iterable<Uint8Array>): ArrayBuffer[
 const tsBundleCache = new Map<string, string>();
 let registeredWorkerPath: string | null = null;
 
-// Shared cross-thread slot budget: [activeWorkers, maxWorkers, peakActiveWorkers].
-const SLOT_ACTIVE = 0;
-const SLOT_LIMIT = 1;
-const SLOT_PEAK = 2;
-
-const isNestedPoolWorker = (): boolean =>
-  !isMainThread &&
-  typeof workerData === 'object' &&
-  workerData !== null &&
-  (workerData as { ashfoxPoolWorker?: unknown }).ashfoxPoolWorker === true;
-
-const createInitialSlotBuffer = (): SharedArrayBuffer => {
-  if (
-    !isMainThread &&
-    typeof workerData === 'object' &&
-    workerData !== null &&
-    (workerData as { slotBuffer?: unknown }).slotBuffer instanceof SharedArrayBuffer
-  ) {
-    return (workerData as { slotBuffer: SharedArrayBuffer }).slotBuffer;
-  }
-  const buffer = new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT * 3);
-  const view = new Int32Array(buffer);
-  Atomics.store(view, SLOT_LIMIT, Math.max(1, os.cpus().length));
-  return buffer;
-};
-
-const slotBuffer = createInitialSlotBuffer();
-const slotView = new Int32Array(slotBuffer);
-
-const recordPeakSlots = (value: number): void => {
-  let prev = Atomics.load(slotView, SLOT_PEAK);
-  while (value > prev) {
-    const observed = Atomics.compareExchange(slotView, SLOT_PEAK, prev, value);
-    if (observed === prev) break;
-    prev = observed;
-  }
-};
-
-const acquireWorkerSlots = (desired: number, limit: number): number => {
-  if (desired <= 0) return 0;
-  const nested = isNestedPoolWorker();
-  if (!nested) Atomics.store(slotView, SLOT_LIMIT, Math.max(1, limit));
-  const sharedLimit = Atomics.load(slotView, SLOT_LIMIT);
-  const effectiveLimit = Math.max(1, nested ? Math.min(limit, sharedLimit) : limit);
-  while (true) {
-    const current = Atomics.load(slotView, SLOT_ACTIVE);
-    const free = effectiveLimit - current;
-    if (free <= 0) return 0;
-    const grant = Math.min(desired, free);
-    const next = current + grant;
-    if (Atomics.compareExchange(slotView, SLOT_ACTIVE, current, next) === current) {
-      recordPeakSlots(next);
-      return grant;
-    }
-  }
-};
-
-const releaseWorkerSlots = (count: number): void => {
-  if (count > 0) Atomics.sub(slotView, SLOT_ACTIVE, count);
-};
-
-const readPeakWorkerCount = (): number => Atomics.load(slotView, SLOT_PEAK);
-
-const resetPeakWorkerCount = (): void => {
-  Atomics.store(slotView, SLOT_PEAK, Atomics.load(slotView, SLOT_ACTIVE));
-};
+// Only the owner creates workers. Concurrent builds share the process budget.
+let activeWorkers = 0;
+let peakWorkers = 0;
 
 export const registerPoolWorkerPath = (workerPath: string): void => {
   if (workerPath === '[worker eval]') return;
@@ -207,7 +147,7 @@ const tryCompileTsWorkerBundle = (workerModulePath: string): string | null => {
 const createPoolWorker = (workerModulePath: string): Worker => {
   if (!workerModulePath.endsWith('.ts')) {
     return new Worker(workerModulePath, {
-      workerData: { ashfoxPoolWorker: true, slotBuffer },
+      workerData: { ashfoxPoolWorker: true },
       resourceLimits: { maxOldGenerationSizeMb: 512 },
     });
   }
@@ -218,7 +158,7 @@ const createPoolWorker = (workerModulePath: string): Worker => {
     const bootstrap = `(function (require, __dirname) {\n${compiled}\nmodule.exports.startPoolWorker();\n})(require('node:module').createRequire(${JSON.stringify(workerModulePath)}), ${JSON.stringify(path.dirname(workerModulePath))});`;
     return new Worker(bootstrap, {
       eval: true,
-      workerData: { ashfoxPoolWorker: true, workerModulePath, slotBuffer },
+      workerData: { ashfoxPoolWorker: true, workerModulePath },
       resourceLimits: { maxOldGenerationSizeMb: 512 },
     });
   }
@@ -236,7 +176,7 @@ const createPoolWorker = (workerModulePath: string): Worker => {
   ].join('\n');
   return new Worker(bootstrap, {
     eval: true,
-    workerData: { ashfoxPoolWorker: true, workerModulePath, slotBuffer },
+    workerData: { ashfoxPoolWorker: true, workerModulePath },
     resourceLimits: { maxOldGenerationSizeMb: 512 },
   });
 };
@@ -293,13 +233,14 @@ interface PoolContext {
   readonly workerModulePath: string;
   workers: Worker[] | null;
   idleWorkers: Worker[];
-  acquiredSlots: number;
+  readonly limit: number;
   readonly pendingBatches: BatchState[];
-  readonly inFlight: Map<number, InFlightSlot>;
+  readonly inFlight: Map<Worker, { id: number; slot?: InFlightSlot }>;
   closure: {
     readonly reason: unknown;
     readonly completion: Promise<void>;
   } | null;
+  failure?: { id: number; error: BuildFailure };
   nextBatchOffset: number;
 }
 
@@ -326,13 +267,13 @@ const nextReadyBatch = (ctx: PoolContext): BatchState | null => {
 };
 
 const drainPoolQueue = (ctx: PoolContext): void => {
-  while (!ctx.closure && ctx.idleWorkers.length > 0) {
+  while (!ctx.closure && !ctx.failure && ctx.idleWorkers.length > 0) {
     const batch = nextReadyBatch(ctx);
     if (!batch) break;
     const worker = ctx.idleWorkers.pop()!;
     const idx = batch.nextIndex++;
     const id = batch.offset + idx;
-    ctx.inFlight.set(id, { batch, index: idx });
+    ctx.inFlight.set(worker, { id, slot: { batch, index: idx } });
     postTaskToWorker(worker, id, batch.tasks[idx], batch.getTransferables);
   }
 };
@@ -361,14 +302,12 @@ const closePoolContext = (ctx: PoolContext, reason: unknown): Promise<void> => {
   }
   const list = ctx.workers;
   ctx.workers = null;
-  const releasedSlots = ctx.acquiredSlots;
-  ctx.acquiredSlots = 0;
   // Publish the closure and its reason before termination can emit worker events.
   const completion = Promise.resolve().then(async () => {
     try {
       if (list) await Promise.allSettled(list.map(async (worker) => worker.terminate()));
     } finally {
-      releaseWorkerSlots(releasedSlots);
+      activeWorkers -= list?.length ?? 0;
     }
     for (const batch of toReject) batch.reject(reason);
   });
@@ -377,7 +316,9 @@ const closePoolContext = (ctx: PoolContext, reason: unknown): Promise<void> => {
 };
 
 const handlePoolReply = (ctx: PoolContext, worker: Worker, reply: PoolReply<unknown>): void => {
-  const slot = ctx.inFlight.get(reply.id);
+  const current = ctx.inFlight.get(worker);
+  if (!current || current.id !== reply.id) return;
+  const { slot } = current;
   if (reply.event !== undefined) {
     if (slot && !slot.batch.settled && slot.batch.onEvent) {
       try {
@@ -388,15 +329,23 @@ const handlePoolReply = (ctx: PoolContext, worker: Worker, reply: PoolReply<unkn
     }
     return;
   }
-  ctx.inFlight.delete(reply.id);
+  ctx.inFlight.delete(worker);
   if (!ctx.closure) ctx.idleWorkers.push(worker);
   if (!slot || slot.batch.settled) {
     drainPoolQueue(ctx);
     return;
   }
   const { batch, index } = slot;
-  if (!reply.ok) {
-    void closePoolContext(ctx, fromFailureMessage(reply, 'Worker task failed'));
+  // Earlier requests may still produce a more specific first diagnostic. Stop
+  // taking new entries, but keep lending workers to finish those requests.
+  if (!reply.ok && (!ctx.failure || reply.id < ctx.failure.id)) {
+    ctx.failure = { id: reply.id, error: fromFailureMessage(reply, 'Worker task failed') };
+  }
+  if (ctx.failure) {
+    const { id, error } = ctx.failure;
+    if (![...ctx.inFlight.values()].some((job) => job.slot && job.id < id)) {
+      void closePoolContext(ctx, error);
+    }
     return;
   }
   batch.results[index] = reply.value;
@@ -405,18 +354,42 @@ const handlePoolReply = (ctx: PoolContext, worker: Worker, reply: PoolReply<unkn
   drainPoolQueue(ctx);
 };
 
-const ensurePoolWorkers = (ctx: PoolContext, targetCount: number, globalLimit: number): number => {
-  const currentCount = ctx.workers?.length ?? 0;
-  const needed = targetCount - currentCount;
-  if (needed <= 0) return currentCount;
-  const granted = acquireWorkerSlots(needed, globalLimit);
-  if (granted <= 0) return currentCount;
-  ctx.acquiredSlots += granted;
+interface NestedRequest {
+  readonly port: MessagePort;
+  readonly payload: unknown;
+}
+
+// Never enqueue behind a waiting entry. A declined request runs on its caller.
+const lendWorker = (ctx: PoolContext, request: NestedRequest): void => {
+  const { port, payload } = request;
+  if (ctx.closure) return port.close();
+  try {
+    if (!ctx.idleWorkers.length) ensurePoolWorkers(ctx, (ctx.workers?.length ?? 0) + 1);
+    const worker = ctx.idleWorkers.pop();
+    if (!worker) {
+      port.postMessage(null);
+      port.close();
+      return;
+    }
+    const id = ctx.nextBatchOffset++;
+    ctx.inFlight.set(worker, { id });
+    worker.postMessage({ id, payload, port }, [port]);
+  } catch (error) {
+    port.close();
+    void closePoolContext(ctx, error);
+  }
+};
+
+const ensurePoolWorkers = (ctx: PoolContext, targetCount: number): number => {
   const list = ctx.workers ?? (ctx.workers = []);
-  for (let index = 0; index < granted; index += 1) {
+  while (list.length < targetCount && activeWorkers < ctx.limit) {
     const worker = createPoolWorker(ctx.workerModulePath);
     list.push(worker);
-    worker.on('message', (reply: PoolReply<unknown>) => handlePoolReply(ctx, worker, reply));
+    peakWorkers = Math.max(peakWorkers, ++activeWorkers);
+    worker.on('message', (reply: PoolReply<unknown> | NestedRequest) => {
+      if ('port' in reply) lendWorker(ctx, reply);
+      else handlePoolReply(ctx, worker, reply);
+    });
     worker.once('error', (error) => {
       void closePoolContext(ctx, error);
     });
@@ -482,7 +455,7 @@ export const createWorkerPool = (
     workerModulePath,
     workers: null,
     idleWorkers: [],
-    acquiredSlots: 0,
+    limit: Math.min(resolveWorkerCount(Infinity), Math.max(1, maxWorkers ?? Infinity)),
     pendingBatches: [],
     inFlight: new Map(),
     closure: null,
@@ -503,29 +476,16 @@ export const createWorkerPool = (
         throw ctx.closure.reason;
       }
       if (tasks.length === 0) return [];
-      const effectiveTaskCount = Math.max(
-        tasks.length,
-        maxTaskCount,
-        allowSingleTaskWorker ? 2 : 0,
-      );
-      const rawLimit = resolveWorkerCount(Number.MAX_SAFE_INTEGER);
-      const globalLimit =
-        maxWorkers !== undefined ? Math.min(rawLimit, Math.max(1, maxWorkers)) : rawLimit;
-      const desired = Math.min(resolveWorkerCount(effectiveTaskCount), globalLimit);
-      // An offloading pool (the dev server) keeps one worker even at ASHFOX_JOBS=1, so
-      // compilation never blocks the caller's event loop.
-      if (
-        !allowSingleTaskWorker &&
-        (desired <= 1 || (tasks.length <= 1 && maxTaskCount <= 1 && !ctx.workers))
-      ) {
-        return runSequential(tasks, runLocal, sig);
-      }
-      let active: number;
-      try {
-        active = ensurePoolWorkers(ctx, desired, globalLimit);
-      } catch (error) {
-        await closePoolContext(ctx, error);
-        throw error;
+      const desired = Math.min(Math.max(tasks.length, maxTaskCount), ctx.limit);
+      // The dev server offloads even a single job so its event loop stays responsive.
+      let active = 0;
+      if (allowSingleTaskWorker || desired > 1) {
+        try {
+          active = ensurePoolWorkers(ctx, desired);
+        } catch (error) {
+          await closePoolContext(ctx, error);
+          throw error;
+        }
       }
       if (active === 0) {
         return runSequential(tasks, runLocal, sig);
@@ -533,7 +493,26 @@ export const createWorkerPool = (
       return runPoolBatch<I, O>(ctx, tasks, sig, getTransferables, onEvent);
     },
     close: () => closePoolContext(ctx, createPoolClosedError()),
-    readPeakWorkers: readPeakWorkerCount,
-    resetPeakWorkers: resetPeakWorkerCount,
+    readPeakWorkers: () => peakWorkers,
+    resetPeakWorkers: () => {
+      peakWorkers = activeWorkers;
+    },
   };
 };
+
+// Each request owns a one-shot return channel. The sibling transfers its result
+// straight to the walk, so the scheduler never retains or copies tile outputs.
+export const runOnSibling = <I, O>(payload: I, local: (task: I) => O): Promise<O> =>
+  new Promise((resolve, reject) => {
+    const { port1, port2 } = new MessageChannel();
+    const onClose = () => reject(createPoolClosedError());
+    port1.once('message', (reply: PoolReply<O> | null) => {
+      port1.off('close', onClose);
+      port1.close();
+      if (!reply) resolve(Promise.resolve().then(() => local(payload)));
+      else if (reply.ok) resolve(reply.value!);
+      else reject(fromFailureMessage(reply, 'Worker task failed'));
+    });
+    port1.once('close', onClose);
+    parentPort!.postMessage({ payload, port: port2 }, [port2]);
+  });

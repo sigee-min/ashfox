@@ -297,7 +297,6 @@ const main = async () => {
       entryPath: wEntry.sourcePath,
       targets: [{ name: 'mini', format: 'glb' }],
       cache,
-      tileWorkers: 4,
     };
     const soundSrc = fs.readFileSync(path.join(root, 'docs/showcase', soundPath), 'utf8');
     const soundTask = {
@@ -311,14 +310,34 @@ const main = async () => {
       process.env.ASHFOX_JOBS = jobs;
       const pool = wp.createWorkerPool(wp.getPoolWorkerPath(), 4, undefined, Number(jobs));
       pool.resetPeakWorkers();
+      const { Worker } = require('node:worker_threads');
+      const send = Worker.prototype.postMessage;
+      const siblings = new Set();
+      const nested = new Set();
+      Worker.prototype.postMessage = function (message, ...args) {
+        const kind = message.payload?.kind;
+        if (kind === 'check-entry') siblings.add(this);
+        if (siblings.has(this)) nested.add(kind);
+        return send.call(this, message, ...args);
+      };
       try {
-        const [built] = await pool.run([worldTask, soundTask], executeWorkerTask);
+        const [built, checked] = await pool.run([worldTask, soundTask], executeWorkerTask);
+        assert.equal(checked.productKind, 'sound');
+        if (jobs === '2') {
+          assert.ok(nested.has('build-regional-tile'));
+          assert.ok(nested.has('check-regional-ground'));
+          const reused = pool.run([soundTask, soundTask], executeWorkerTask);
+          const [sibling] = siblings;
+          void sibling.terminate();
+          await assert.rejects(reused, /Pool worker exited/);
+        }
         const names = built.targets[0].files.map((file) => file.path);
         assert.ok(
           names.some((name) => name.endsWith('current.json')),
           names.join(),
         );
       } finally {
+        Worker.prototype.postMessage = send;
         await pool.close();
       }
       assert.ok(pool.readPeakWorkers() <= Number(jobs), `peak exceeded ASHFOX_JOBS=${jobs}`);
@@ -334,6 +353,14 @@ const main = async () => {
         ),
         files: libraryFiles([{ path: 'assets/structures/bad.ashfox', source: badStr }]),
       };
+      process.env.ASHFOX_JOBS = '2';
+      const ordered = wp.createWorkerPool(wp.getPoolWorkerPath(), 2);
+      try {
+        const later = { ...badTask, configuration: 'invalid' };
+        await assert.rejects(ordered.run([badTask, later], executeWorkerTask), /no_block/);
+      } finally {
+        await ordered.close();
+      }
       for (const res of await Promise.allSettled([
         failPool.run([badTask], executeWorkerTask),
         failPool.run([soundTask], executeWorkerTask),

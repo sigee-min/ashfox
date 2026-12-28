@@ -18,12 +18,7 @@ import type { AssetBuildKind } from '../entries/table';
 import type { PlannedEntry, WorkspaceExecutionPlan } from './entryPlan';
 import { entrySelectorKey } from './planLayout';
 import { resolveUncachedSoundBuilds } from './soundCompile';
-import {
-  assertNotAborted,
-  createWorkerPool,
-  resolveWorkerCount,
-  type WorkerPoolHandle,
-} from './workerPool';
+import { assertNotAborted, createWorkerPool, type WorkerPoolHandle } from './workerPool';
 import type {
   DomainBuildExecutor,
   EntryWorkerTaskInput,
@@ -92,8 +87,7 @@ export const resolveUncachedCheckOthers = async (
   settings?: AshfoxSettingsOverride,
 ): Promise<void> => {
   if (uncachedOther.length === 0) return;
-  // A check writes nothing, so a world needs no workers for its tiles.
-  const tasks = uncachedOther.map((e) => buildEntryTask(e, [], cache, 1, settings));
+  const tasks = uncachedOther.map((e) => buildEntryTask(e, [], cache, settings));
   const replies = await pool.run(tasks, executeTask, signal);
   uncachedOther.forEach((entry, idx) => {
     const reply = replies[idx];
@@ -133,7 +127,6 @@ const buildEntryTask = (
   entry: PlannedEntry,
   targets: readonly TargetExportSpec[],
   cache: DiskCacheContext,
-  tileWorkers: number,
   settings?: AshfoxSettingsOverride,
 ): EntryWorkerTaskInput => {
   if (entry.kind === 'vfx') {
@@ -155,7 +148,6 @@ const buildEntryTask = (
       entryPath: entry.sourcePath,
       targets,
       cache,
-      tileWorkers,
       ...(settings && { settings }),
     };
   }
@@ -316,9 +308,6 @@ const scheduleBuildJobs = (
     list.push(entry);
     byKind.set(entry.kind, list);
   }
-  // The worlds built at once share the workers that build their tiles.
-  const worlds = byKind.get('world')?.length ?? 1;
-  const tileWorkers = Math.max(1, Math.floor(resolveWorkerCount(Number.MAX_SAFE_INTEGER) / worlds));
   return BUILD_SCHEDULING_ORDER.map(async (kind) => {
     const entries = byKind.get(kind);
     if (!entries?.length) return;
@@ -332,13 +321,7 @@ const scheduleBuildJobs = (
         batchSignal,
       );
     const tasks = entries.map((e) =>
-      buildEntryTask(
-        e,
-        targetsByEntry.get(entrySelectorKey(e.entry)) ?? [],
-        cache,
-        tileWorkers,
-        settings,
-      ),
+      buildEntryTask(e, targetsByEntry.get(entrySelectorKey(e.entry)) ?? [], cache, settings),
     );
     const replies = await pool.run(tasks, executor.executeWorkerTask, batchSignal);
     assertNotAborted(outerSignal);
