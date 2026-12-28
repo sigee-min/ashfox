@@ -17,6 +17,8 @@ import {
 import {
   type AshfoxCrowdMeta,
   createCrowdGroup,
+  createInstancedGroup,
+  prepareAshfoxTemplate,
 } from '../../../../packages/library/sdk/three/adapters/v185';
 
 // BAT crowd shadow casters and disposal contract for createCrowdGroup.
@@ -72,7 +74,7 @@ const skinnedBox = (mat: THREE.Material, name: string): THREE.SkinnedMesh => {
   for (let i = 0; i < n; i += 1) weights[i * 4] = 1;
   geom.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
   const mesh = new THREE.SkinnedMesh(geom, mat);
-  mesh.name = name;
+  mesh.name = geom.name = name;
   return mesh;
 };
 
@@ -100,11 +102,44 @@ idle.userData = {
 };
 const root = new THREE.Group();
 root.name = 'world_root';
+const words = new Uint16Array(CROWD.width * CROWD.height * 4);
+for (const name of ['hero_LOD1', 'hero']) {
+  const scene = new THREE.Group();
+  const body = skinnedBox(bodyMat, 'hero');
+  body.userData.ashfoxTier = 2;
+  const hero = new THREE.Group().add(body);
+  hero.name = name;
+  hero.userData.ashfoxTier = 0;
+  hero.position.x = 3;
+  const proxy = new THREE.Group().add(skinnedBox(bodyMat, 'proxy'));
+  proxy.name = 'proxy';
+  proxy.userData.ashfoxTier = 1;
+  const hidden = new THREE.Group().add(skinnedBox(bodyMat, 'a'), skinnedBox(bodyMat, 'b'));
+  hidden.visible = false;
+  scene.add(hero, proxy, hidden, skinnedBox(faceMat, 'face'));
+  prepareAshfoxTemplate(scene);
+  if (name === 'hero') proxy.visible = true;
+  const source = { scene, animations: [idle] };
+  for (const group of [
+    createInstancedGroup('npc', source, 1, root),
+    createCrowdGroup('npc', source, CROWD, words, 1, root),
+  ]) {
+    assert.deepEqual(
+      group.meshes.map((m) => m.geometry.name),
+      ['hero', 'face'],
+    );
+    assert.deepEqual(
+      group.meshes.map((m) => m.instanceMatrix.array[12]),
+      [3, 0],
+    );
+    group.dispose();
+  }
+}
 const crowd = createCrowdGroup(
   'npc',
   { scene: template, animations: [idle] },
   CROWD,
-  new Uint16Array(CROWD.width * CROWD.height * 4),
+  words,
   2,
   root,
 );

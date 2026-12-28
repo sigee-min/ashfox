@@ -383,22 +383,46 @@ function resolveAshfoxLodTier(obj: THREE.Object3D): 0 | 1 | 2 | null {
   return tier === 0 || tier === 1 || tier === 2 ? tier : null;
 }
 
-/** Walks children of `root`, stopping descent at any canonical `ashfoxTier` tier root. */
+/** Stop at the outermost tier. Its subtree belongs to that tier regardless of nested tags. */
+function walkTemplateTiers(
+  root: THREE.Object3D,
+  visit: (obj: THREE.Object3D, tier: 0 | 1 | 2 | null) => boolean,
+): void {
+  const stack: THREE.Object3D[] = [root];
+  while (stack.length > 0) {
+    const obj = stack.pop()!;
+    const tier = obj === root ? null : resolveAshfoxLodTier(obj);
+    if (!visit(obj, tier) || tier !== null) continue;
+    for (let i = obj.children.length - 1; i >= 0; i -= 1) stack.push(obj.children[i]!);
+  }
+}
+
 export function visitTierRoots(
   root: THREE.Object3D,
   onTier: (obj: THREE.Object3D, tier: 0 | 1 | 2) => void,
 ): void {
-  const stack: THREE.Object3D[] = [root];
-  while (stack.length > 0) {
-    const obj = stack.pop();
-    if (!obj) continue;
-    const tier = obj === root ? null : resolveAshfoxLodTier(obj);
-    if (tier !== null) {
-      onTier(obj, tier);
-      continue;
-    }
-    for (let i = obj.children.length - 1; i >= 0; i -= 1) stack.push(obj.children[i]!);
-  }
+  walkTemplateTiers(root, (obj, tier) => {
+    if (tier !== null) onTier(obj, tier);
+    return true;
+  });
+}
+
+export function visitTemplateMeshes(
+  root: THREE.Object3D,
+  visit: (mesh: THREE.Mesh, offset: THREE.Matrix4) => void,
+): void {
+  root.updateMatrixWorld(true);
+  const toRoot = root.matrixWorld.clone().invert();
+  const source = (obj: THREE.Object3D) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.isMesh) visit(mesh, toRoot.clone().multiply(mesh.matrixWorld));
+  };
+  walkTemplateTiers(root, (obj, tier) => {
+    if (!obj.visible) return false;
+    if (tier === null) source(obj);
+    else if (tier === 0) obj.traverseVisible(source);
+    return true;
+  });
 }
 
 /** Sets initial LOD0 visibility on outermost canonical `ashfoxTier` tier roots. */

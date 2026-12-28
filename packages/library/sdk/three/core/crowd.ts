@@ -26,8 +26,8 @@ import {
 import { CrowdBounds } from './crowdBounds';
 import { bindPointCasterBox, markPointCasterDynamic, markPointCasterMotion } from './shadowCasters';
 import { threeAdapter, type ThreeProgramHook } from './adapter';
-import { INSTANCE_SCRATCH, isSecondaryLod, type AshfoxTemplate } from './assets';
-import { collectAnchors, splitAerialMaterialState } from './helpers';
+import { INSTANCE_SCRATCH, type AshfoxTemplate } from './assets';
+import { collectAnchors, splitAerialMaterialState, visitTemplateMeshes } from './helpers';
 import { commitCrowdMatrix, ensureInstancedWetExposureAttr } from './worldWetExposure';
 import type { AshfoxCrowdHandle, AshfoxCrowdMeta, AshfoxCrowdOptions } from './types';
 
@@ -442,11 +442,7 @@ class BatCrowd implements AshfoxCrowdHandle {
     this.instances = new CrowdInstances(capacity, binding, this.frame, this.paint);
     this.meshes = this.instances.meshes;
     this.root.name = id + '_crowd';
-    template.scene.updateMatrixWorld(true);
-    const toRoot = template.scene.matrixWorld.clone().invert();
-    template.scene.traverse((obj) => {
-      const mesh = obj as THREE.Mesh;
-      if (!mesh.isMesh || !obj.visible || isSecondaryLod(obj, template.scene)) return;
+    visitTemplateMeshes(template.scene, (mesh, offset) => {
       const skeleton = (mesh as THREE.SkinnedMesh).skeleton;
       skeleton?.bones.forEach((joint, index) => {
         const id = joint.userData.ashfoxId ?? joint.userData.ashfox?.id;
@@ -456,12 +452,7 @@ class BatCrowd implements AshfoxCrowdHandle {
             bind: skeleton.boneInverses[index]!.clone().invert(),
           });
       });
-      this.instances.add(
-        mesh,
-        toRoot.clone().multiply(mesh.matrixWorld),
-        (mesh.name || id) + '_crowd_instances',
-        this.root,
-      );
+      this.instances.add(mesh, offset, (mesh.name || id) + '_crowd_instances', this.root);
     });
 
     // Rigid sockets inherit the joint sample and its authored local offset.

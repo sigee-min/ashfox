@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyWorldInitialLod0 } from './helpers';
 import { threeAdapter } from './adapter';
 import { VFX_RUNTIME_BLEND, type VfxRuntimeBlendMode } from '../../spec/vfx';
 
@@ -60,28 +61,18 @@ function prepareMaterial(mat: THREE.Material): void {
   }
 }
 
-function prepareNode(obj: THREE.Object3D, isRoot: boolean, isInsideTier: boolean): void {
+function prepareNode(obj: THREE.Object3D): void {
   const mesh = obj as THREE.Mesh;
   if (mesh.isMesh && mesh.material) {
     if (Array.isArray(mesh.material)) {
       for (let i = 0; i < mesh.material.length; i += 1) prepareMaterial(mesh.material[i]!);
     } else prepareMaterial(mesh.material);
   }
-  let nextInsideTier = isInsideTier;
-  if (!isRoot && !isInsideTier) {
-    const tier = (obj.userData as { ashfoxTier?: unknown } | undefined)?.ashfoxTier;
-    if (tier === 0 || tier === 1 || tier === 2) {
-      obj.visible = tier === 0;
-      nextInsideTier = true;
-    }
-  }
   if ((obj as THREE.InstancedMesh).isInstancedMesh) {
     const inst = obj as THREE.InstancedMesh;
     inst.computeBoundingBox();
     inst.computeBoundingSphere();
   }
-  const { children } = obj;
-  for (let i = 0; i < children.length; i += 1) prepareNode(children[i]!, false, nextInsideTier);
 }
 
 /** One-time template preparation shared by every clone: material flags, initial LOD0 visibility, and InstancedMesh bounds. */
@@ -93,7 +84,8 @@ export function prepareAshfoxTemplate(root: THREE.Object3D): void {
     while (owner && owner.parent?.userData.ashfoxRole !== 'interior_props') owner = owner.parent;
     if (owner && owner !== node) owner.add(node);
   }
-  prepareNode(root, true, false);
+  applyWorldInitialLod0(root);
+  root.traverse(prepareNode);
 }
 
 export function animationActions(clips: readonly THREE.AnimationClip[]) {

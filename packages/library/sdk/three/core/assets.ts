@@ -8,7 +8,7 @@ import type {
 } from './adapter';
 import { regionalWait } from './regionalResidency';
 import { prepareAshfoxTemplate } from './glbPrepare';
-import { texSamplerSig, texViewSig } from './helpers';
+import { texSamplerSig, texViewSig, visitTemplateMeshes } from './helpers';
 import type { AshfoxHooksDoc, AshfoxInstancedGroup } from './types';
 
 /**
@@ -1461,14 +1461,6 @@ export const INSTANCE_SCRATCH = {
   scale: new THREE.Vector3(),
 };
 
-export function isSecondaryLod(obj: THREE.Object3D, root: THREE.Object3D): boolean {
-  for (let cur: THREE.Object3D | null = obj; cur && cur !== root; cur = cur.parent) {
-    const m = /_LOD([0-9]+)$/i.exec(cur.name);
-    if (m && Number(m[1]) > 0) return true;
-  }
-  return false;
-}
-
 export function createInstancedGroup(
   id: string,
   template: AshfoxTemplate,
@@ -1479,15 +1471,11 @@ export function createInstancedGroup(
   root.name = `${id}_instanced`;
   const meshes: THREE.InstancedMesh[] = [];
   const offsets: THREE.Matrix4[] = [];
-  template.scene.updateMatrixWorld(true);
-  const toRoot = template.scene.matrixWorld.clone().invert();
-  template.scene.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh || !obj.visible || isSecondaryLod(obj, template.scene)) return;
+  visitTemplateMeshes(template.scene, (mesh, offset) => {
     const inst = new THREE.InstancedMesh(mesh.geometry, mesh.material, count);
     inst.name = `${mesh.name || id}_instances`;
     meshes.push(inst);
-    offsets.push(toRoot.clone().multiply(mesh.matrixWorld));
+    offsets.push(offset);
     root.add(inst);
   });
   const setMatrix = (index: number, matrix: THREE.Matrix4): void => {
