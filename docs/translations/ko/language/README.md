@@ -938,15 +938,6 @@ Surface selectors
 | `opening_style` | `{"kind":"tag"}` | true | — | Local opening_style record. |
 | `wall_decor` | `{"kind":"tag"}` | true | — | Local wall_decor record. |
 
-### `room_light`
-
-Lighting targets
-
-| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
-| --- | --- | --- | --- | --- |
-| `level` | `{"kind":"number","unit":"none","min":0}` | false | — | Target light level. |
-| `warmth` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Warm light fraction. |
-
 ### `room_program`
 
 Room furnishings
@@ -955,7 +946,6 @@ Room furnishings
 | --- | --- | --- | --- | --- |
 | `slots` | `{"kind":"list","of":{"kind":"record","schema":"room_slot"},"maxItems":64}` | true | `[]` | Furniture slots. |
 | `finish` | `{"kind":"record","schema":"room_finish"}` | true | — | Surface finish. |
-| `light` | `{"kind":"record","schema":"room_light"}` | true | — | Lighting targets. |
 
 ### `room_slot`
 

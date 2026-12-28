@@ -30,33 +30,6 @@ import { isStandCell } from './physics';
 
 // --- Interior lights & playable structure metadata ---
 
-const tintHexWarm = (color: string, warmth: number) => {
-  if (!warmth || !/^#[0-9a-f]{6}$/i.test(color)) return color;
-  const ch = (start: number, loss: number) =>
-    Math.round(parseInt(color.slice(start, start + 2), 16) * (1 - warmth * loss))
-      .toString(16)
-      .padStart(2, '0');
-  return color.slice(0, 3) + ch(3, 0.2) + ch(5, 0.5);
-};
-
-const applyRoomLightTarget = (
-  out: PlayableLight[],
-  start: number,
-  target: { readonly level: number; readonly warmth: number },
-): void => {
-  let total = 0;
-  for (let n = start; n < out.length; n++) total += out[n]!.intensity;
-  if (!total) return;
-  for (let n = start; n < out.length; n++) {
-    const light = out[n]!;
-    out[n] = {
-      ...light,
-      color: tintHexWarm(light.color, target.warmth),
-      intensity: target.level * (light.intensity / total),
-    };
-  }
-};
-
 export const collectInteriorLights = (grid: StructureGrid, existing: readonly PlayableLight[]) => {
   const [dx, dy, dz] = structureFrameOffset(grid);
   const seen = new Set(existing.map((l) => l.id));
@@ -78,16 +51,13 @@ export const collectInteriorLights = (grid: StructureGrid, existing: readonly Pl
         color: hook.color,
       });
     }
-    if (room.input.program?.light) applyRoomLightTarget(out, start, room.input.program.light);
-    else {
-      let total = 0;
-      for (let n = start; n < out.length; n++) total += out[n]!.intensity;
-      const scale = cavityLightScale(room.input.bounds_from, room.input.bounds_to, total);
-      if (scale < 1) {
-        for (let n = start; n < out.length; n++) {
-          const light = out[n]!;
-          out[n] = { ...light, intensity: light.intensity * scale };
-        }
+    let total = 0;
+    for (let n = start; n < out.length; n++) total += out[n]!.intensity;
+    const scale = cavityLightScale(room.input.bounds_from, room.input.bounds_to, total);
+    if (scale < 1) {
+      for (let n = start; n < out.length; n++) {
+        const light = out[n]!;
+        out[n] = { ...light, intensity: light.intensity * scale };
       }
     }
   }

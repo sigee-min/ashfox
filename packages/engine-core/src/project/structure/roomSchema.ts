@@ -263,10 +263,6 @@ export const roomSchemas = {
     opening_style: opt(T_TAG, 'Local opening_style record.'),
     wall_decor: opt(T_TAG, 'Local wall_decor record.'),
   }),
-  room_light: modSchema('room_light', 'Lighting targets', 'level = 120; warmth = 0.7;', {
-    level: req(num(0), 'Target light level.'),
-    warmth: req(T_RATIO, 'Warm light fraction.'),
-  }),
   room_program: modSchema(
     'room_program',
     'Room furnishings',
@@ -274,7 +270,6 @@ export const roomSchemas = {
     {
       slots: def(lst(rec('room_slot'), 64), [] as const, 'Furniture slots.'),
       finish: opt(rec('room_finish'), 'Surface finish.'),
-      light: opt(rec('room_light'), 'Lighting targets.'),
     },
   ),
 } as const satisfies Record<string, RegisteredSchema>;
