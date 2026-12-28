@@ -113,15 +113,12 @@ class EmissionMaterial extends THREE.MeshStandardMaterial {
   }
 
   override onBeforeCompile(shader: THREE.WebGLProgramParametersWithUniforms): void {
-    const { gain, bounds } = this.userData.ashfoxEmissionOnly;
-    shader.uniforms.ashfoxEmissionBounds = { value: bounds };
-    shader.uniforms.ashfoxEmissionGain = { value: gain };
+    shader.uniforms.ashfoxEmissionGain = { value: this.userData.ashfoxEmissionOnly.gain };
     shader.fragmentShader =
-      'uniform vec4 ashfoxEmissionBounds; uniform float ashfoxEmissionGain;\n' +
+      'uniform float ashfoxEmissionGain;\n' +
       shader.fragmentShader.replace(
         '#include <opaque_fragment>',
-        `if(all(greaterThanEqual(vMapUv,ashfoxEmissionBounds.xy)) && all(lessThanEqual(vMapUv,ashfoxEmissionBounds.zw)))
-        outgoingLight = totalEmissiveRadiance * ashfoxEmissionGain;
+        `outgoingLight = totalEmissiveRadiance * ashfoxEmissionGain;
       #include <opaque_fragment>`,
       );
   }

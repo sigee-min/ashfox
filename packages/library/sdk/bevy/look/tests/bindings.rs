@@ -1133,7 +1133,7 @@ fn water_attenuates_the_bed_once_per_channel() {
             MeshMaterial3d(fire),
             GltfMaterialName("face".into()),
             bevy::gltf::GltfMaterialExtras {
-                value: r#"{"ashfoxEmissionOnly":{"gain":3,"bounds":[0,0,1,1]}}"#.into(),
+                value: r#"{"ashfoxEmissionOnly":{"gain":3}}"#.into(),
             },
             ashfox_bevy_look::interiors::FixtureSurface {
                 building: owner,

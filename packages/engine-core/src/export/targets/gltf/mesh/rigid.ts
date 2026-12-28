@@ -168,21 +168,50 @@ const buildSkinForMesh = (
   };
 };
 
+// Both consumers inherit shadow eligibility from the node. Split after quantization
+// so the two meshes share the original transform, skin and joint indices.
+const emitMeshNodes = (
+  meshes: GltfMesh[],
+  primitives: GltfMesh['primitives'],
+  volumes: ReadonlySet<number>,
+  meshName: string,
+  nodeName: string,
+  pose: Pick<GltfNode, 'skin' | 'translation' | 'scale'>,
+): GltfNode[] => {
+  const solid: GltfMesh['primitives'] = [];
+  const volume: GltfMesh['primitives'] = [];
+  for (const primitive of primitives) {
+    const only = primitive.material !== undefined && volumes.has(primitive.material);
+    (only ? volume : solid).push(primitive);
+  }
+  const nodes: GltfNode[] = [];
+  for (const group of [solid, volume]) {
+    if (!group.length) continue;
+    const suffix = group === volume ? '_volume' : '';
+    const mesh = meshes.push({ name: meshName + suffix, primitives: group }) - 1;
+    nodes.push({
+      name: nodeName + suffix,
+      mesh,
+      ...pose,
+      ...(group === volume ? { extras: { ashfoxCastShadow: false } } : {}),
+    });
+  }
+  return nodes;
+};
+
 const emitQuantizedStaticMesh = (
   prims: readonly GltfPrimitiveData[],
   meshName: string,
   nodeName: string,
   meshes: GltfMesh[],
   opts: GltfSceneCompileOptions,
-): GltfNode => {
+  volumes: ReadonlySet<number>,
+): GltfNode[] => {
   const { primitives, bounds } = compileQuantizedGroups(buildMergedGroups(prims, undefined), opts);
-  const meshIdx = meshes.push({ name: meshName, primitives }) - 1;
-  return {
-    name: nodeName,
-    mesh: meshIdx,
-    translation: [bounds.center[0], bounds.center[1], bounds.center[2]],
-    scale: [bounds.halfExtent[0], bounds.halfExtent[1], bounds.halfExtent[2]],
-  };
+  return emitMeshNodes(meshes, primitives, volumes, meshName, nodeName, {
+    translation: [...bounds.center],
+    scale: [...bounds.halfExtent],
+  });
 };
 
 type RigidPrimitive = GltfPrimitiveData & { readonly jointId: string | null };
@@ -224,19 +253,23 @@ const assignDrivers = (
   }
 };
 
-const luminousMaterials = (doc: ProjectDocument, opts: GltfSceneCompileOptions) => {
+const emissionMaterials = (doc: ProjectDocument, opts: GltfSceneCompileOptions) => {
   const luminous = new Set<number>();
-  if (opts.owners?.size)
-    for (const t of Object.values(doc.textures)) {
-      if (t.renderMode !== 'emissive') continue;
-      for (const index of [
-        opts.materialByTextureId.get(t.id),
-        opts.singleSidedMaterialByTextureId.get(t.id),
-      ])
-        if (index !== undefined) luminous.add(index);
+  const volumes = new Set<number>();
+  for (const t of Object.values(doc.textures)) {
+    if (t.renderMode !== 'emissive' && !t.emissionOnly) continue;
+    for (const index of [
+      opts.materialByTextureId.get(t.id),
+      opts.singleSidedMaterialByTextureId.get(t.id),
+    ]) {
+      if (index === undefined) continue;
+      if (t.renderMode === 'emissive') luminous.add(index);
+      if (t.emissionOnly) volumes.add(index);
     }
-  return luminous;
+  }
+  return { luminous, volumes };
 };
+
 const modelPrimitives = (
   doc: ProjectDocument,
   nodes: readonly SceneNode[],
@@ -245,7 +278,7 @@ const modelPrimitives = (
   animated: ReadonlySet<string>,
   opts: GltfSceneCompileOptions,
 ) => {
-  const luminous = luminousMaterials(doc, opts);
+  const { luminous, volumes } = emissionMaterials(doc, opts);
   const allPrimitives: RigidPrimitive[] = [];
   for (const node of nodes) {
     if (node.kind === 'bone' || node.kind === 'locator') continue;
@@ -266,7 +299,7 @@ const modelPrimitives = (
   }
   if (!opts.leaves && opts.owners?.size && animated.size)
     assignDrivers(doc, allPrimitives, animated, nodeIdx);
-  return allPrimitives;
+  return { allPrimitives, volumes };
 };
 
 /** Merges model geometry into rigid static and skinned glTF mesh batches. */
@@ -279,7 +312,7 @@ export const compileMergedModelGltf = (
   opts: GltfSceneCompileOptions,
 ): CompiledModelGltf => {
   const [meshes, skins, meshNodes] = [[] as GltfMesh[], [] as GltfSkin[], [] as GltfNode[]];
-  const allPrimitives = modelPrimitives(doc, nodes, worlds, nodeIdx, animated, opts);
+  const { allPrimitives, volumes } = modelPrimitives(doc, nodes, worlds, nodeIdx, animated, opts);
   let skinned = allPrimitives.filter((p) => p.jointId !== null);
   let statics = allPrimitives.filter((p) => p.jointId === null);
   const rootBoneId =
@@ -307,18 +340,28 @@ export const compileMergedModelGltf = (
     );
     const skinIdx =
       skins.push(buildSkinForMesh(doc, usedJointIds, nodeIdx, worlds, bounds, opts)) - 1;
-    const meshIdx = meshes.push({ name: `${doc.name}_skinned`, primitives }) - 1;
-    meshNodes.push({ name: `${doc.name}_mesh`, mesh: meshIdx, skin: skinIdx });
+    meshNodes.push(
+      ...emitMeshNodes(meshes, primitives, volumes, `${doc.name}_skinned`, `${doc.name}_mesh`, {
+        skin: skinIdx,
+      }),
+    );
   }
   if (statics.length > 0) {
     meshNodes.push(
-      emitQuantizedStaticMesh(statics, `${doc.name}_static`, `${doc.name}_static`, meshes, opts),
+      ...emitQuantizedStaticMesh(
+        statics,
+        `${doc.name}_static`,
+        `${doc.name}_static`,
+        meshes,
+        opts,
+        volumes,
+      ),
     );
   }
   return { meshes, skins, meshNodes };
 };
 
-/** Emits one child mesh node per drawable node so build replay can reveal individual parts. */
+/** Keeps each drawable node’s geometry under its own parent so build replay can reveal individual parts. */
 export const compilePerPartModelGltf = (
   doc: ProjectDocument,
   keptNodes: readonly SceneNode[],
@@ -328,18 +371,25 @@ export const compilePerPartModelGltf = (
 ): { readonly meshes: GltfMesh[]; readonly childMeshNodes: GltfNode[] } => {
   const meshes: GltfMesh[] = [];
   const childMeshNodes: GltfNode[] = [];
+  const { volumes } = emissionMaterials(doc, opts);
   for (const node of keptNodes) {
     if (node.kind === 'bone' || node.kind === 'locator') continue;
     const prims = primitiveDataForGltfNode(doc, node, opts);
     if (prims.length === 0) continue;
     const childIndex = gltfNodes.length + childMeshNodes.length;
-    childMeshNodes.push(
-      emitQuantizedStaticMesh(prims, `${node.name}_mesh`, `${node.name}_prim`, meshes, opts),
+    const children = emitQuantizedStaticMesh(
+      prims,
+      `${node.name}_mesh`,
+      `${node.name}_prim`,
+      meshes,
+      opts,
+      volumes,
     );
+    childMeshNodes.push(...children);
     const parentIdx = nodeIdx.get(node.id);
     if (parentIdx !== undefined) {
       const parent = gltfNodes[parentIdx]!;
-      parent.children = [...(parent.children ?? []), childIndex];
+      parent.children = [...(parent.children ?? []), ...children.map((_, i) => childIndex + i)];
     }
   }
   return { meshes, childMeshNodes };

@@ -34,8 +34,7 @@ interface GltfMaterialTextureIndices {
 }
 
 const buildMaterialExtras = (policy: MaterialPolicy): Record<string, unknown> | undefined => {
-  if (policy.emissionOnly)
-    return { ashfoxEmissionOnly: { gain: policy.emissionOnly, bounds: [0, 0, 1, 1] } };
+  if (policy.emissionOnly) return { ashfoxEmissionOnly: { gain: policy.emissionOnly } };
   if (!policy.blendMode && !policy.pomDepthM) return undefined;
   return {
     ...(policy.blendMode ? { ashfoxBlendMode: policy.blendMode } : {}),

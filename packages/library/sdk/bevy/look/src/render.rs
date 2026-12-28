@@ -341,7 +341,6 @@ pub struct AshfoxMaterialCache {
 #[derive(serde::Deserialize)]
 struct EmissionOnly {
     gain: f32,
-    bounds: [f32; 4],
 }
 
 impl AshfoxMaterialCache {
@@ -555,7 +554,6 @@ impl AshfoxMaterialCache {
                 base.alpha_mode = AlphaMode::Mask(0.);
             }
             layers.emission_gain = only.gain;
-            layers.emission_bounds = only.bounds.into();
         }
         let mut params = AshfoxWetParams::default();
         params.apply_state(plan, wet, 0.0);

@@ -53,23 +53,23 @@ const run = async (): Promise<void> => {
           const ember = { emissiveFactor: [0.16, 0.025, 0] };
           const { parser } = await loader.parseAsync(JSON.stringify({ asset: { version: '2.0' },
             materials: [glass, { ...glass, extras: p.pane.extras },
-              ...['blue', 'clear'].map(name => ({ ...p.pane, name })), { ...ember, extras: { ashfoxEmissionOnly: { gain: 3, bounds: [0, 0, 0.5, 1] } } }] }), '');
-          const [prop, pane, original, twin, fire] = await parser.getDependencies('material');
+              ...['blue', 'clear'].map(name => ({ ...p.pane, name })), ember, { ...ember, extras: { ashfoxEmissionOnly: { gain: 3 } } }] }), '');
+          const [prop, pane, original, twin, coal, fire] = await parser.getDependencies('material');
           ok(original.forceSinglePass && twin.forceSinglePass && !prop.forceSinglePass, 'only panes blend once');
           const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 4);
           cam.position.z = 2;
           const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2, 2).toNonIndexed(), pane);
           scene.background = new THREE.Color(0x808080);
           scene.add(mesh);
-          fire.map = new THREE.DataTexture(new Uint8Array(4).fill(255), 1, 1);
-          fire.map.needsUpdate = true; mesh.material = fire;
+          mesh.geometry.addGroup(0, 6, 0); mesh.geometry.addGroup(6, 6, 1);
+          mesh.material = [fire, coal];
           const before = readFrame(scene, cam).px;
           const key = new THREE.DirectionalLight(0xffffff, 2);
           key.position.set(0, 0, 1); scene.add(key);
           const after = readFrame(scene, cam).px;
           ok(before[32] > 160 && before[32] === after[32], 'flame keeps its gain under light');
-          ok(after[96] > before[96], 'coal on the same atlas reflects');
-          scene.remove(key); fire.map.dispose(); fire.dispose();
+          ok(after[96] > before[96], 'solid embers reflect');
+          scene.remove(key); coal.dispose(); fire.dispose();
           mesh.material = original;
           const frame = readFrame(scene, cam);
           mesh.material = twin;
