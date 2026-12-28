@@ -12,17 +12,25 @@ registerTest(
         // 2b. Placed buildings stay packed & occluded on GPU.
         {
           const scene = new THREE.Scene();
-          const rt = createAshfoxRuntime({ scene, renderer, fetchFn });
-          // The atmosphere comes after the buildings stand, as a still of a world does it.
-          const world = await mount(rt, { camera: cam, quality: 'high', enableAtmosphere: false, lighting: {maxLights:2, shadowLights:2} });
+          let shell = '', fail = false;
+          const gate = Promise.withResolvers<void>();
+          const rt = createAshfoxRuntime({ scene, renderer, fetchFn: async (url, init) => {
+            if (url === shell) {
+              await gate.promise;
+              if (fail) throw new Error('hall delivery failed');
+            }
+            return fetchFn(url, init);
+          } });
+          // Attach the atmosphere after loading. Pass cameras per view to avoid warming unused programs.
+          const world = await mount(rt, { quality: 'high', enableAtmosphere: false, lighting: {maxLights:2, shadowLights:2} });
           const hall = hallBox(world.root), mid = hall.getCenter(new THREE.Vector3()), top = hall.max.y;
           cam.position.set(mid.x + 10, top + 4, mid.z + 10); cam.lookAt(mid.x, top, mid.z);
-          await world.streamAround(cam);
           const prefix = 'generations/' + world.revision.baseDigest + '/';
           const text = new TextDecoder().decode(files.get(prefix + 'index.jsonl'));
           const { createRoomLight } = await import('./packages/library/sdk/three/core/worldInteriorLighting');
           const rooms = createRoomLight(() => []);
-          const interior = JSON.parse(text.split(String.fromCharCode(10))[0]).archetypes.find(a => a.interior?.rooms.length).interior;
+          const building = JSON.parse(text.split(String.fromCharCode(10))[0]).archetypes.find(a => a.interior?.rooms.length);
+          const { interior } = building;
           const op = interior.rooms.flatMap(r => r.openings).find(o => o.kind === 'window' && o.beyond === 'exterior');
           for (const yaw of [0, Math.PI]) {
             const matrix = new THREE.Matrix4().makeRotationY(yaw);
@@ -37,7 +45,52 @@ registerTest(
             }
           }
           rooms.dispose();
-          world.attachAtmosphere(renderer, cam);
+          const glass: THREE.Mesh[] = [];
+          world.root.traverse((o) => {
+            const extras = ((o as THREE.Mesh).material as THREE.Material | undefined)?.userData;
+            if (extras?.ashfoxPane || extras?.ashfoxBackingRoom) glass.push(o as THREE.Mesh);
+          });
+          ok(glass.length >= 2 && glass.every((m) => !m.castShadow), 'neither pane nor backing casts: ' + glass.map((m) => +m.castShadow));
+          const inside = cam.clone(), far = cam.clone();
+          inside.position.set(mid.x, hall.min.y + 6, mid.z); far.position.y = top + 160;
+          world.updateStill(far);
+          shell = prefix + building.files.find(f => f.role === 'interior.glb').path;
+          world.updateStill(cam);
+          ok(world.stats().readyForView, 'prefetch is optional');
+          world.updateStill(inside);
+          ok(!world.stats().readyForView, 'pending hall furniture');
+          world.updateStill(far); world.updateStill(inside);
+          fail = true; gate.resolve();
+          const failed = await world.streamAround(inside);
+          ok(!failed.readyForView && failed.lastError?.includes('hall delivery failed'), 'required hall failure');
+          world.updateStill(far); fail = false;
+          const pane = glass.find(m => m.material.userData.ashfoxBackingRoom === 'gallery') as THREE.InstancedMesh;
+          const band = cam.clone(); band.position.set(mid.x, top + 64, mid.z);
+          const cover = () => pane.geometry.getAttribute('color').getW(0);
+          await world.streamAround(band);
+          const cold = cover();
+          ok((await world.streamAround(inside)).readyForView, 'prepared hall recovered');
+          world.updateStill(band);
+          ok(cold > 0 && cold < 1 && cold === cover(), 'still window coverage ' + [cold, cover()]);
+          world.updateStill(cam);
+          // Submit one-pixel frames for exposure stats. Resume rasterization for the rain picture.
+          renderer.setSize(1, 1, false);
+          world.attachAtmosphere(renderer);
+          const direct = renderer.renderBufferDirect;
+          renderer.renderBufferDirect = () => {};
+          world.updateStill(inside); world.render(inside);
+          const target = world.postStats!.exposureEv;
+          world.updateStill(far); world.update(1/30, inside);
+          ok(world.render(inside, { cameraCut: true }) && !world.stats().readyForView, 'cut while loading');
+          const outdoor = world.postStats!.exposureEv;
+          await world.streamAround(inside);
+          world.update(1/30, inside); world.render(inside);
+          ok(world.stats().readyForView && world.postStats!.exposureEv === target, 'first ready exposure');
+          world.update(1/30, cam); world.render(cam);
+          const moving = world.postStats!.exposureEv;
+          ok(outdoor < moving && moving < target, 'ordinary exposure adapts ' + [outdoor, moving, target]);
+          renderer.renderBufferDirect = direct;
+          renderer.setSize(64, 64, false);
           world.setWeather('rain');
           world.update(10, cam);
           const u = ((world.weather!.group.getObjectByName('ashfoxWorldWeather_precip') as THREE.Mesh).material as THREE.ShaderMaterial).uniforms;
@@ -52,26 +105,21 @@ registerTest(
           eq(world.weather!.isOccludedAt(mid.x, top - 1, mid.z), true, 'roof occluded');
           eq(world.weather!.isOccludedAt(mid.x, top + 1, mid.z), false, 'above the roof wet');
           ok(renderSum(scene, cam).lit > 0, 'occluded world rendered');
-          const glass: THREE.Mesh[] = [];
-          world.root.traverse((o) => {
-            const extras = ((o as THREE.Mesh).material as THREE.Material | undefined)?.userData;
-            if (extras?.ashfoxPane || extras?.ashfoxBackingRoom) glass.push(o as THREE.Mesh);
-          });
-          ok(glass.length >= 2 && glass.every((m) => !m.castShadow), 'neither pane nor backing casts: ' + glass.map((m) => +m.castShadow));
           // Two halls share a pendant batch. The clustered lanterns see both complete pendants.
           // The indoor source sees only the other pendant.
           renderer.shadowMap.enabled = true;
           world.setTimeStage('night');
           cam.position.set(mid.x, hall.min.y + 6, mid.z); cam.lookAt(mid.x, hall.min.y, mid.z - 2);
-          await world.streamAround(cam);
+          world.updateStill(cam);
           const pendants = world.root.getObjectByName('library/std/asset/furniture/pendant.ashfox')!.children;
           let sunlight = 0;
           const casts = new Map<string, Set<string>>();
-          const pose = new THREE.Matrix4(), direct = renderer.renderBufferDirect;
+          const pose = new THREE.Matrix4();
           const skyward = cam.clone();
           skyward.position.set(mid.x, top + 10, mid.z);
           const ground = new Map<THREE.Mesh, number>();
-          renderer.renderBufferDirect = function(camera, scene, geometry, material, object, group) {
+          // Stop at draw submission for the ground and shadow counts. Only rain and panes need pixels.
+          renderer.renderBufferDirect = function(camera, scene, geometry, material, object) {
             if (camera === skyward && object.parent?.name.startsWith('tile_') && material.name !== 'world_water')
               ground.set(object, Math.min(geometry.drawRange.count, geometry.index.count));
             if (material.isMeshDepthMaterial && object.castShadow) sunlight++;
@@ -87,7 +135,6 @@ registerTest(
                   casts.get(copy).add(geometry.id + '/' + j);
               }
             }
-            direct.call(this, camera, scene, geometry, material, object, group);
           };
           skyward.lookAt(mid);
           renderer.render(scene, skyward);
@@ -108,7 +155,6 @@ registerTest(
             const box = hallBox(world.root, slot), centre = box.getCenter(new THREE.Vector3());
             cam.position.set(centre.x, box.min.y + 6, centre.z);
             cam.lookAt(centre.x, box.min.y, centre.z - 2);
-            await world.streamAround(cam);
             world.updateStill(cam); casts.clear();
             for (let i = 0; i < 8 && casts.size < 3; i++) {
               world.update(0.1, cam);
@@ -125,7 +171,6 @@ registerTest(
           // Resolve HDR radiance before checking for clipping on the 8-bit canvas.
           renderer.toneMapping = THREE.AgXToneMapping;
           cam.position.set(mid.x, top, mid.z + 114); await world.streamAround(cam);
-          const pane = glass.find(m => m.material.userData.ashfoxBackingRoom === 'gallery') as THREE.InstancedMesh;
           // By day the gallery that looks to -x is the cool one; the view ends before the other hall.
           const at = new THREE.Matrix4();
           for (let n = 0; n < pane.count && !(pane.getMatrixAt(n, at), at.elements[0]! < 0); n++);

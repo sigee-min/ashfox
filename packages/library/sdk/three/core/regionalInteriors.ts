@@ -219,7 +219,7 @@ const createStanding = (header: RegionalHeader, { draw, hidden }: RegionalInteri
   let open = '';
   let progress = new Map<string, number>();
   const glazed = (key: number) => header.archetypes[key]!.interior?.rooms.length;
-  return (ready: readonly Near[], bind?: BindRooms) => {
+  const stand = (ready: readonly Near[], still: boolean, bind?: BindRooms) => {
     // Hysteresis holds the files, not a second draw. Fade on the loaded side of the
     // admission radius so approach and retreat follow the same curve.
     const active = ready.filter(
@@ -238,7 +238,7 @@ const createStanding = (header: RegionalHeader, { draw, hidden }: RegionalInteri
       const target = (REGIONAL_INTERIOR_LOAD_METERS - away) / REGIONAL_INTERIOR_HYSTERESIS_METERS;
       // A late load can miss the beginning of the band. Limit catch-up to half
       // a metre per frame, without delaying a view opened inside the building.
-      const start = previous.get(at.id) ?? (target >= 1 ? 1 : 0);
+      const start = still ? 1 : (previous.get(at.id) ?? (target >= 1 ? 1 : 0));
       const t = Math.min(target, start + 0.5 / REGIONAL_INTERIOR_HYSTERESIS_METERS, 1);
       progress.set(at.id, t);
       if (!glazed(at.archetype) || t === 1) standing.add(at.id);
@@ -253,6 +253,7 @@ const createStanding = (header: RegionalHeader, { draw, hidden }: RegionalInteri
     }
     return true;
   };
+  return { stand, furnishedAt: (id: string) => progress.has(id) };
 };
 
 /** Decide the whole view before releasing anything, counting common models only once. */
@@ -301,7 +302,8 @@ export const createRegionalInteriors = (header: RegionalHeader, deps: RegionalIn
   const reports = createReports(deps);
   const nearOf = createReach(header, rooms, reports);
   const held = createHeldModels(deps);
-  const stand = createStanding(header, deps);
+  const { stand, furnishedAt } = createStanding(header, deps);
+  let readyForView = true;
 
   const { select, parts } = createRoomPlan(header, deps, reports);
 
@@ -313,6 +315,7 @@ export const createRegionalInteriors = (header: RegionalHeader, deps: RegionalIn
       events: AshfoxTileEvent[],
       bind?: BindRooms,
       insideOnly = false,
+      still = false,
     ) {
       const near = nearOf(ground, eye, events).filter((room) => !insideOnly || room.away === 0);
       reports.keep(new Set(near.map(({ at }) => at.id)));
@@ -322,7 +325,13 @@ export const createRegionalInteriors = (header: RegionalHeader, deps: RegionalIn
       );
       // Keep the published models charged until lighting accepts their replacement and
       // furnish restores the departing windows' backings.
-      if (!stand(ready, bind)) return;
+      const published = stand(ready, still, bind);
+      // Only occupied buildings are required. A time-sliced lighting bind can
+      // leave the previous furnishings on screen after every model has linked.
+      readyForView = near.every(
+        (room) => room.away > 0 || (ready.includes(room) && furnishedAt(room.at.id)),
+      );
+      if (!published) return;
       const reserved = held.reserve(needed);
       rooms.clear();
       for (const { at } of ready) rooms.add(at.id);
@@ -336,6 +345,9 @@ export const createRegionalInteriors = (header: RegionalHeader, deps: RegionalIn
     },
     /** Resolves once what is loading has arrived; `null` when nothing is. */
     loading: held.loading,
+    get readyForView() {
+      return readyForView;
+    },
     issues: reports.issues,
   };
 };
