@@ -410,9 +410,8 @@ const equipmentExtras = (finalHooks: HooksDocument | undefined, contract?: strin
   const hasOffhandGrip =
     finalHooks?.anchors.some((a) => a.schema === 'rig.socket' && a.props.role === 'support') ??
     false;
-  const hands = hasOffhandGrip ? 2 : 1;
   const weapon = weaponMeta
-    ? { ...weaponMeta.props, hands, twoHanded: hasOffhandGrip, hasOffhandGrip }
+    ? { ...weaponMeta.props, twoHanded: weaponMeta.props.hands === 2, hasOffhandGrip }
     : undefined;
   const rig: ModelRigMeta | undefined = contract
     ? {
