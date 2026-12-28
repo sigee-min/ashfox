@@ -1,6 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
-import { visibleModelParts } from '../../../model/collider';
+import { contributesToHitZone, visibleModelParts } from '../../../model/collider';
 import type { CompiledModel } from '../../../model/compiled';
 import type { ExpressionPlan } from '../../../model/expression';
 import type { CompiledHitZone } from '../../../model/hitzone';
@@ -308,7 +308,11 @@ export const finalizeCompiledModel = (
   };
   const hitzones: CompiledHitZone[] = [];
   if (ir.hitzones?.length) {
-    const occupied = new Set(visibleModelParts(scene).map((node) => node.parentId));
+    const occupied = new Set(
+      visibleModelParts(scene)
+        .filter(contributesToHitZone)
+        .map((node) => node.parentId),
+    );
     for (const { inherited, span, ...zone } of ir.hitzones) {
       if (occupied.has(zone.bone)) hitzones.push(zone);
       else if (!inherited)
@@ -316,7 +320,7 @@ export const finalizeCompiledModel = (
           rootDiagnostic(
             { ...location, span },
             'asset.empty-hitzone-bone',
-            `Hitzone "${zone.id}" references bone "${zone.bone}" without visible geometry.`,
+            `Hitzone "${zone.id}" references bone "${zone.bone}" without eligible visible geometry.`,
           ),
         );
     }

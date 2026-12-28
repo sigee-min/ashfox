@@ -194,11 +194,13 @@ export const measureModelPhysics = (model: ColliderInput, telemetry?: AssetAutho
   return { parts, colliders: fitColliders(model, parts, telemetry?.spaces) };
 };
 
+export const contributesToHitZone = (node: SceneNode) => node.collision?.length !== 0;
+
 const fitHitZones = (model: ColliderInput, parts: readonly MeasuredPart[]) => {
   if (!model.hitzones?.length) return [];
   const points = new Map<string, Vec3[]>();
   for (const { node, box } of parts) {
-    if (!node.parentId) continue;
+    if (!node.parentId || !contributesToHitZone(node)) continue;
     const row = points.get(node.parentId);
     if (row) row.push(box.min, box.max);
     else points.set(node.parentId, [box.min, box.max]);

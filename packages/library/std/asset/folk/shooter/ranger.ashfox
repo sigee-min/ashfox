@@ -79,23 +79,19 @@ model ranger {
     bind bone chest to frame.chest;
     geometry {
       bone head {
-        bone head_gear {
-          cube brim { at = (-7.5u, 29.5u, -4.125u); size = (15u, 1u, 8u); surface = skin.brim; collision { mode = exclude; } }
-          cube fold { at = (4u, 30.5u, -3u); size = (2u, 1u, 6u); mirror_x = fold_pair; surface = skin.fold; collision { mode = exclude; } }
-          cube badge { at = (-1u, 30.5u, -4.125u); size = (2u, 1u, 1u); surface = skin.badge; collision { mode = exclude; } }
-          cube tie { at = (4u, 24.5u, -1u); size = (1u, 5u, 1u); mirror_x = tie_pair; surface = skin.tie; collision { mode = exclude; } }
-        }
+        cube brim { at = (-7.5u, 29.5u, -4.125u); size = (15u, 1u, 8u); surface = skin.brim; collision { mode = exclude; } }
+        cube fold { at = (4u, 30.5u, -3u); size = (2u, 1u, 6u); mirror_x = fold_pair; surface = skin.fold; collision { mode = exclude; } }
+        cube badge { at = (-1u, 30.5u, -4.125u); size = (2u, 1u, 1u); surface = skin.badge; collision { mode = exclude; } }
+        cube tie { at = (4u, 24.5u, -1u); size = (1u, 5u, 1u); mirror_x = tie_pair; surface = skin.tie; collision { mode = exclude; } }
       }
       bone chest {
-        bone chest_gear {
-          cube kerchief { at = (-4.5u, 22.5u, -3u); size = (9u, 2u, 5u); surface = skin.kerchief; collision { mode = exclude; } }
-          cube knot { at = (-1u, 21.5u, -3.5u); size = (2u, 1u, 1u); surface = skin.knot; collision { mode = exclude; } }
-          cube roll { at = (-4.5u, 21u, 2u); size = (9u, 2u, 2u); surface = skin.roll; collision { mode = exclude; } }
-          cube pack { at = (-3.5u, 16u, 2u); size = (7u, 5u, 2u); surface = skin.pack; collision { mode = exclude; } }
-          cube brace { at = (2u, 18.5u, -3u); size = (1u, 4u, 1u); mirror_x = brace_pair; surface = skin.brace; collision { mode = exclude; } }
-          cube pouch { at = (0.5u, 16u, -3.25u); size = (3u, 3u, 2u); mirror_x = pouch_pair; surface = skin.pouch; collision { mode = exclude; } }
-          cube clasp { at = (1.5u, 17u, -4u); size = (1u, 1u, 1u); mirror_x = clasp_pair; surface = skin.clasp; collision { mode = exclude; } }
-        }
+        cube kerchief { at = (-4.5u, 22.5u, -3u); size = (9u, 2u, 5u); surface = skin.kerchief; collision { mode = exclude; } }
+        cube knot { at = (-1u, 21.5u, -3.5u); size = (2u, 1u, 1u); surface = skin.knot; collision { mode = exclude; } }
+        cube roll { at = (-4.5u, 21u, 2u); size = (9u, 2u, 2u); surface = skin.roll; collision { mode = exclude; } }
+        cube pack { at = (-3.5u, 16u, 2u); size = (7u, 5u, 2u); surface = skin.pack; collision { mode = exclude; } }
+        cube brace { at = (2u, 18.5u, -3u); size = (1u, 4u, 1u); mirror_x = brace_pair; surface = skin.brace; collision { mode = exclude; } }
+        cube pouch { at = (0.5u, 16u, -3.25u); size = (3u, 3u, 2u); mirror_x = pouch_pair; surface = skin.pouch; collision { mode = exclude; } }
+        cube clasp { at = (1.5u, 17u, -4u); size = (1u, 1u, 1u); mirror_x = clasp_pair; surface = skin.clasp; collision { mode = exclude; } }
       }
     }
   }

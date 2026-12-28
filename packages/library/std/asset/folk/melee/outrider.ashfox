@@ -93,36 +93,28 @@ model outrider {
     bind bone right_forearm to frame.right_forearm;
     geometry {
       bone head {
-        bone head_gear {
-          cube ear { at = (-6.5u, 27u, -1u); size = (3u, 2u, 3u); mirror_x = ear_r; surface = finish_map.ear; collision { mode = exclude; } }
-          cube tip { at = (-7.5u, 28u, 0); size = (1u, 3u, 2u); mirror_x = tip_r; surface = finish_map.tip; collision { mode = exclude; } }
-          cube cap { at = (-5u, 29u, -3u); size = (1u, 3u, 6u); mirror_x = cap_r; surface = finish_map.cap; collision { mode = exclude; } }
-          cube rim { at = (-3.5u, 30u, -4.125u); size = (3u, 2u, 1u); mirror_x = rim_r; surface = finish_map.rim; collision { mode = exclude; } }
-          cube strap { at = (-5u, 30u, -4u); size = (1u, 1u, 1u); mirror_x = strap_r; surface = finish_map.strap; collision { mode = exclude; } }
-        }
+        cube ear { at = (-6.5u, 27u, -1u); size = (3u, 2u, 3u); mirror_x = ear_r; surface = finish_map.ear; collision { mode = exclude; } }
+        cube tip { at = (-7.5u, 28u, 0); size = (1u, 3u, 2u); mirror_x = tip_r; surface = finish_map.tip; collision { mode = exclude; } }
+        cube cap { at = (-5u, 29u, -3u); size = (1u, 3u, 6u); mirror_x = cap_r; surface = finish_map.cap; collision { mode = exclude; } }
+        cube rim { at = (-3.5u, 30u, -4.125u); size = (3u, 2u, 1u); mirror_x = rim_r; surface = finish_map.rim; collision { mode = exclude; } }
+        cube strap { at = (-5u, 30u, -4u); size = (1u, 1u, 1u); mirror_x = strap_r; surface = finish_map.strap; collision { mode = exclude; } }
       }
       bone chest {
-        bone chest_gear {
-          cube scarf { at = (-5u, 22u, -3u); size = (10u, 2u, 6u); surface = finish_map.scarf; collision { mode = exclude; } }
-          cube knot { at = (-6u, 21u, 2u); size = (2u, 2u, 2u); surface = finish_map.knot; collision { mode = exclude; } }
-          cube tail { at = (-7u, 19u, 3u); size = (2u, 2u, 1u); surface = finish_map.tail; collision { mode = exclude; } }
-          cube fork { at = (-7.5u, 16u, 3u); size = (1u, 3u, 1u); surface = finish_map.fork; collision { mode = exclude; } }
-          cube harness { at = (1.5u, 18u, -3u); size = (2u, 4u, 1u); surface = finish_map.harness; collision { mode = exclude; } }
-          cube roll { at = (-5u, 17u, 2u); size = (10u, 3u, 2u); surface = finish_map.roll; collision { mode = exclude; } }
-          cube lashing { at = (-3u, 16.5u, 1.5u); size = (1u, 4u, 2u); mirror_x = lashing_r; surface = finish_map.lashing; collision { mode = exclude; } }
-          cube end { at = (-6u, 17.5u, 2u); size = (1u, 2u, 1u); mirror_x = end_r; surface = finish_map.end; collision { mode = exclude; } }
-        }
+        cube scarf { at = (-5u, 22u, -3u); size = (10u, 2u, 6u); surface = finish_map.scarf; collision { mode = exclude; } }
+        cube knot { at = (-6u, 21u, 2u); size = (2u, 2u, 2u); surface = finish_map.knot; collision { mode = exclude; } }
+        cube tail { at = (-7u, 19u, 3u); size = (2u, 2u, 1u); surface = finish_map.tail; collision { mode = exclude; } }
+        cube fork { at = (-7.5u, 16u, 3u); size = (1u, 3u, 1u); surface = finish_map.fork; collision { mode = exclude; } }
+        cube harness { at = (1.5u, 18u, -3u); size = (2u, 4u, 1u); surface = finish_map.harness; collision { mode = exclude; } }
+        cube roll { at = (-5u, 17u, 2u); size = (10u, 3u, 2u); surface = finish_map.roll; collision { mode = exclude; } }
+        cube lashing { at = (-3u, 16.5u, 1.5u); size = (1u, 4u, 2u); mirror_x = lashing_r; surface = finish_map.lashing; collision { mode = exclude; } }
+        cube end { at = (-6u, 17.5u, 2u); size = (1u, 2u, 1u); mirror_x = end_r; surface = finish_map.end; collision { mode = exclude; } }
       }
       bone pelvis {
-        bone pelvis_gear {
-          cube pouch { at = (-4u, 13u, -3u); size = (4u, 3u, 2u); surface = finish_map.pouch; collision { mode = exclude; } }
-          cube snap { at = (-3u, 14u, -4u); size = (2u, 1u, 1u); surface = finish_map.snap; collision { mode = exclude; } }
-        }
+        cube pouch { at = (-4u, 13u, -3u); size = (4u, 3u, 2u); surface = finish_map.pouch; collision { mode = exclude; } }
+        cube snap { at = (-3u, 14u, -4u); size = (2u, 1u, 1u); surface = finish_map.snap; collision { mode = exclude; } }
       }
       bone right_forearm {
-        bone right_forearm_gear {
-          cube bracer { at = (4.5u, 13u, -2u); size = (3u, 2u, 4u); surface = finish_map.bracer; collision { mode = exclude; } }
-        }
+        cube bracer { at = (4.5u, 13u, -2u); size = (3u, 2u, 4u); surface = finish_map.bracer; collision { mode = exclude; } }
       }
     }
   }

@@ -76,23 +76,19 @@ model breacher {
     bind bone chest to frame.chest;
     geometry {
       bone head {
-        bone head_gear {
-          cube helmet { at = (4u, 25.25u, -3.5u); size = (2u, 6u, 7u); mirror_x = helmet_pair; surface = skin.helmet; collision { mode = exclude; } }
-          cube baffle { at = (6u, 26u, -2u); size = (1u, 4u, 4u); mirror_x = baffle_pair; surface = skin.baffle; collision { mode = exclude; } }
-          cube earbolt { at = (6.5u, 27u, -1u); size = (1u, 1u, 2u); mirror_x = earbolt_pair; surface = skin.earbolt; collision { mode = exclude; } }
-          cube visor { at = (-5u, 30.9u, -4.125u); size = (10u, 1u, 1u); surface = skin.visor; collision { mode = exclude; } }
-          cube mask { at = (-4.5u, 24.5u, -4.125u); size = (9u, 2u, 1u); surface = skin.mask; collision { mode = exclude; } }
-        }
+        cube helmet { at = (4u, 25.25u, -3.5u); size = (2u, 6u, 7u); mirror_x = helmet_pair; surface = skin.helmet; collision { mode = exclude; } }
+        cube baffle { at = (6u, 26u, -2u); size = (1u, 4u, 4u); mirror_x = baffle_pair; surface = skin.baffle; collision { mode = exclude; } }
+        cube earbolt { at = (6.5u, 27u, -1u); size = (1u, 1u, 2u); mirror_x = earbolt_pair; surface = skin.earbolt; collision { mode = exclude; } }
+        cube visor { at = (-5u, 30.9u, -4.125u); size = (10u, 1u, 1u); surface = skin.visor; collision { mode = exclude; } }
+        cube mask { at = (-4.5u, 24.5u, -4.125u); size = (9u, 2u, 1u); surface = skin.mask; collision { mode = exclude; } }
       }
       bone chest {
-        bone chest_gear {
-          cube plate { at = (-3u, 18.25u, -3.25u); size = (6u, 4u, 1u); surface = skin.plate; collision { mode = exclude; } }
-          cube shell { at = (1.5u, 19u, -4u); size = (1u, 2u, 1u); mirror_x = shell_pair; surface = skin.shell; collision { mode = exclude; } }
-          cube shell_mid { at = (-0.5u, 19u, -4u); size = (1u, 2u, 1u); surface = skin.shell; collision { mode = exclude; } }
-          cube cap { at = (1.5u, 21u, -4u); size = (1u, 1u, 1u); mirror_x = cap_pair; surface = skin.cap; collision { mode = exclude; } }
-          cube cap_mid { at = (-0.5u, 21u, -4u); size = (1u, 1u, 1u); surface = skin.cap; collision { mode = exclude; } }
-          cube rear_plate { at = (-3.5u, 18u, 2u); size = (7u, 5u, 1u); surface = skin.rear_plate; collision { mode = exclude; } }
-        }
+        cube plate { at = (-3u, 18.25u, -3.25u); size = (6u, 4u, 1u); surface = skin.plate; collision { mode = exclude; } }
+        cube shell { at = (1.5u, 19u, -4u); size = (1u, 2u, 1u); mirror_x = shell_pair; surface = skin.shell; collision { mode = exclude; } }
+        cube shell_mid { at = (-0.5u, 19u, -4u); size = (1u, 2u, 1u); surface = skin.shell; collision { mode = exclude; } }
+        cube cap { at = (1.5u, 21u, -4u); size = (1u, 1u, 1u); mirror_x = cap_pair; surface = skin.cap; collision { mode = exclude; } }
+        cube cap_mid { at = (-0.5u, 21u, -4u); size = (1u, 1u, 1u); surface = skin.cap; collision { mode = exclude; } }
+        cube rear_plate { at = (-3.5u, 18u, 2u); size = (7u, 5u, 1u); surface = skin.rear_plate; collision { mode = exclude; } }
       }
     }
   }

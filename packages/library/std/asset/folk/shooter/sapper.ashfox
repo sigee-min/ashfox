@@ -75,24 +75,20 @@ model sapper {
     bind bone chest to frame.chest;
     geometry {
       bone head {
-        bone head_gear {
-          cube ear { at = (4u, 26.5u, -1.5u); size = (2u, 2u, 3u); mirror_x = ear_pair; surface = skin.ear; collision { mode = exclude; } }
-          cube tip { at = (6u, 27.5u, -1.5u); size = (1u, 2u, 2u); mirror_x = tip_pair; surface = skin.tip; collision { mode = exclude; } }
-          cube cup { at = (4u, 26.5u, -3.5u); size = (1u, 3u, 2u); mirror_x = cup_pair; surface = skin.cup; collision { mode = exclude; } }
-          cube goggle { at = (1u, 30.25u, -4.125u); size = (2u, 2u, 2u); mirror_x = goggle_pair; surface = skin.goggle; collision { mode = exclude; } }
-          cube band { at = (4u, 30.5u, -3.5u); size = (1u, 1u, 7u); mirror_x = band_pair; surface = skin.band; collision { mode = exclude; } }
-        }
+        cube ear { at = (4u, 26.5u, -1.5u); size = (2u, 2u, 3u); mirror_x = ear_pair; surface = skin.ear; collision { mode = exclude; } }
+        cube tip { at = (6u, 27.5u, -1.5u); size = (1u, 2u, 2u); mirror_x = tip_pair; surface = skin.tip; collision { mode = exclude; } }
+        cube cup { at = (4u, 26.5u, -3.5u); size = (1u, 3u, 2u); mirror_x = cup_pair; surface = skin.cup; collision { mode = exclude; } }
+        cube goggle { at = (1u, 30.25u, -4.125u); size = (2u, 2u, 2u); mirror_x = goggle_pair; surface = skin.goggle; collision { mode = exclude; } }
+        cube band { at = (4u, 30.5u, -3.5u); size = (1u, 1u, 7u); mirror_x = band_pair; surface = skin.band; collision { mode = exclude; } }
       }
       bone chest {
-        bone chest_gear {
-          cube apron { at = (-3u, 15u, -3u); size = (6u, 5u, 1u); surface = skin.apron; collision { mode = exclude; } }
-          cube pocket { at = (-2.5u, 16u, -4u); size = (5u, 2u, 1u); surface = skin.pocket; collision { mode = exclude; } }
-          cube bolt { at = (1u, 18u, -4u); size = (1u, 1u, 1u); mirror_x = bolt_pair; surface = skin.bolt; collision { mode = exclude; } }
-          cube tank { at = (-3.5u, 16u, 2u); size = (7u, 7u, 2u); surface = skin.tank; collision { mode = exclude; } }
-          cube loop_band { at = (3.5u, 20u, 2u); size = (3u, 2u, 2u); surface = skin.loop_band; collision { mode = exclude; } }
-          cube shaft { at = (5u, 18.25u, 2.5u); size = (1u, 7u, 1u); surface = skin.shaft; collision { mode = exclude; } }
-          cube hammer { at = (4.5u, 25.25u, 2u); size = (3u, 2u, 2u); surface = skin.hammer; collision { mode = exclude; } }
-        }
+        cube apron { at = (-3u, 15u, -3u); size = (6u, 5u, 1u); surface = skin.apron; collision { mode = exclude; } }
+        cube pocket { at = (-2.5u, 16u, -4u); size = (5u, 2u, 1u); surface = skin.pocket; collision { mode = exclude; } }
+        cube bolt { at = (1u, 18u, -4u); size = (1u, 1u, 1u); mirror_x = bolt_pair; surface = skin.bolt; collision { mode = exclude; } }
+        cube tank { at = (-3.5u, 16u, 2u); size = (7u, 7u, 2u); surface = skin.tank; collision { mode = exclude; } }
+        cube loop_band { at = (3.5u, 20u, 2u); size = (3u, 2u, 2u); surface = skin.loop_band; collision { mode = exclude; } }
+        cube shaft { at = (5u, 18.25u, 2.5u); size = (1u, 7u, 1u); surface = skin.shaft; collision { mode = exclude; } }
+        cube hammer { at = (4.5u, 25.25u, 2u); size = (3u, 2u, 2u); surface = skin.hammer; collision { mode = exclude; } }
       }
     }
   }
