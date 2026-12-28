@@ -1,5 +1,5 @@
 {
-  "revision": "29d0f10419a17053ec975d6ce7af8377a4185565",
+  "revision": "cd13e3817b4d000f89add246daea7b26f18b36be",
   "command": "ashfox render <source> --view still --output <id>.png",
   "capture": {
     "size": [
@@ -15,8 +15,8 @@
       "sourceDigest": "e00e3b6ec2d0f1ee4f07bca917c36988200dd64128773c9d053d11605bdcdc7c",
       "view": "time = 0.87s; azimuth = 26; elevation = 27;",
       "files": {
-        "/assets-previews/aurora-pulse.webp": "e9afa952b9383c1f52278ddebad636f9fb0f31e8b2c8e58fa13a2784a44af39b",
-        "/assets-previews/aurora-pulse-thumb.webp": "2e3c94c5270ba4e90055e8cd68e174737f68e85218d24940d13d1e529ea08472"
+        "/assets-previews/aurora-pulse.webp": "d880a5825a79401381614a402bdc2136d22232fcbefad9cd8b7714e2c081ad4d",
+        "/assets-previews/aurora-pulse-thumb.webp": "43b9848d93757260f4b60c71ecc421fcb6ebf25ecccfe9c2a1dcc9cb169ea10d"
       }
     },
     "carousel_pavilion": {
@@ -123,8 +123,8 @@
       "sourceDigest": "e1019a61bbcddbdba5f85a8a5eca9de0a8b66e46e2d632f30a04b182676a87b1",
       "view": "time = 0.48s; azimuth = 26; elevation = 27;",
       "files": {
-        "/assets-previews/prismatic-ripple.webp": "2c9dd6f024bb073805757e89057773c10962e9797883323b8dc753005e6235e0",
-        "/assets-previews/prismatic-ripple-thumb.webp": "f163a998ff07a3c203775f300ebcebc4ffca3f492460fac4b9e16e39678ad384"
+        "/assets-previews/prismatic-ripple.webp": "194e0a2cd99559d866105b22ae5d55b2824a87480a0b5c12888c0da5eac3d226",
+        "/assets-previews/prismatic-ripple-thumb.webp": "22392d409a527ed02c3909ef451d525813f31488f3bd07ec6d6a02966d57ce9a"
       }
     },
     "sand_eddy": {
@@ -132,8 +132,8 @@
       "sourceDigest": "1ee03c025d86f7c7c88b44f5c6165148c2e01ae89126c018737980e74c70a4a3",
       "view": "time = 0.52s; azimuth = 26; elevation = 27;",
       "files": {
-        "/assets-previews/sand-eddy.webp": "96ed70bc2440aa95505546e8214d8ea86fe6f626411fa5a03b3de282e5862b8a",
-        "/assets-previews/sand-eddy-thumb.webp": "f04a1a9854e1bc58644288306bebb169ab6ef14fa7d3c48b54aa5c9b95b90b6d"
+        "/assets-previews/sand-eddy.webp": "8429a779fdc12b955339714e1d3eeae3478829bd5e10b7f81e4f40bc96e0d238",
+        "/assets-previews/sand-eddy-thumb.webp": "cdf4301ba849f65175ffa390fbdc18212450e6f9c4feb7851a929fcc39c70072"
       }
     },
     "spore_bloom": {
