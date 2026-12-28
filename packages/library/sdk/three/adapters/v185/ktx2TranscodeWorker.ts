@@ -104,52 +104,30 @@ function transcodeKtx2File(
   }
 }
 
-interface BasisModuleInit extends Partial<BasisTranscoderModule> {
-  readonly wasmBinary: ArrayBuffer;
-  onRuntimeInitialized: () => void;
-}
-
 /** Self-contained worker body (references only `transcodeKtx2File` serialized beside it). */
 function transcodeKtx2WorkerEntry(scope: WorkerScopeLike): void {
   let modPromise: Promise<BasisTranscoderModule> | null = null;
-  const initMod = (assets: TranscodeWorkerRequest['assets']): Promise<BasisTranscoderModule> => {
-    if (!modPromise) {
-      if (!assets) throw new Error('Missing Basis transcoder');
-      const { jsText, wasmBytes } = assets;
-      modPromise = new Promise<BasisTranscoderModule>((resolve, reject) => {
-        const getFactory = new Function(
-          `${jsText}; return typeof BASIS !== "undefined" ? BASIS : self.BASIS;`,
-        ) as () => (opts: BasisModuleInit) => unknown;
-        const factory = getFactory();
-        if (typeof factory !== 'function') {
-          reject(new Error('Basis transcoder factory (BASIS) not found'));
-          return;
-        }
-        const basisModule: BasisModuleInit = {
-          wasmBinary: wasmBytes,
-          onRuntimeInitialized: () => {
-            try {
-              if (!basisModule.KTX2File || !basisModule.initializeBasis) {
-                throw new Error('Basis transcoder runtime missing exports');
-              }
-              basisModule.initializeBasis();
-              resolve({
-                KTX2File: basisModule.KTX2File,
-                initializeBasis: basisModule.initializeBasis,
-              });
-            } catch (err) {
-              reject(err);
-            }
-          },
-        };
-        factory(basisModule);
-      });
+  const initMod = async (
+    assets: TranscodeWorkerRequest['assets'],
+  ): Promise<BasisTranscoderModule> => {
+    if (!assets) throw new Error('Missing Basis transcoder');
+    const getFactory = new Function(
+      `${assets.jsText}; return typeof BASIS !== "undefined" ? BASIS : self.BASIS;`,
+    ) as () => (opts: { wasmBinary: ArrayBuffer }) => Promise<BasisTranscoderModule>;
+    const factory = getFactory();
+    if (typeof factory !== 'function')
+      throw new Error('Basis transcoder factory (BASIS) not found');
+    const mod = await factory({ wasmBinary: assets.wasmBytes });
+    if (!mod?.KTX2File || !mod.initializeBasis) {
+      throw new Error('Basis transcoder runtime missing exports');
     }
-    return modPromise;
+    mod.initializeBasis();
+    return mod;
   };
   scope.onmessage = async (ev: MessageEvent<TranscodeWorkerRequest>): Promise<void> => {
     try {
-      const mod = await initMod(ev.data.assets);
+      modPromise ??= initMod(ev.data.assets);
+      const mod = await modPromise;
       const { levels, transfers } = transcodeKtx2File(mod, ev.data);
       scope.postMessage({ id: ev.data.id, levels }, transfers);
     } catch (err) {
