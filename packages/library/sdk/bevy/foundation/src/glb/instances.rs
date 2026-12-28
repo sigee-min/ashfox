@@ -8,6 +8,8 @@ use serde_json::{Map, Value};
 
 /// Hard ceiling on total nodes after expanding `EXT_mesh_gpu_instancing`.
 const MAX_EXPANDED_NODES: usize = 65_536;
+/// Cap the cross product of animated weights and generated children across clips.
+const MAX_EXPANDED_CHANNELS: usize = 65_536;
 
 /// Returns true if any node declares `EXT_mesh_gpu_instancing`.
 pub(crate) fn has_gpu_instancing(doc: &Value) -> bool {
@@ -32,6 +34,7 @@ struct InstAttrs {
 
 struct NodePlan {
     node_idx: usize,
+    first_child: usize,
     mesh_idx: usize,
     weights: Option<Value>,
     attrs: InstAttrs,
@@ -326,10 +329,88 @@ fn build_instance_node(
     Ok(Value::Object(obj))
 }
 
+/// Plan each redirect before allocating expanded nodes or cloning channel metadata.
+/// Node plans are in source index order. Generated ranges exclude existing children.
+fn weight_channels(
+    doc: &Value,
+    plans: &[NodePlan],
+    added_json: &mut usize,
+    path: &str,
+) -> Result<Vec<WeightChannel>, GlbNormalizeError> {
+    let mut redirects = Vec::new();
+    let mut count = 0usize;
+    let overflow = || {
+        limit_err(
+            path,
+            EXT_GPU_INSTANCING,
+            "expanded animation channel overflow",
+        )
+    };
+    for (clip, animation) in doc["animations"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        let Some(channels) = animation["channels"].as_array() else {
+            continue;
+        };
+        for (index, channel) in channels.iter().enumerate() {
+            let target = &channel["target"];
+            if target["path"] != "weights" {
+                continue;
+            }
+            let Some(node) = target["node"]
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+            else {
+                continue;
+            };
+            let Ok(i) = plans.binary_search_by_key(&node, |plan| plan.node_idx) else {
+                continue;
+            };
+            let plan = &plans[i];
+            let copies = plan.attrs.count - 1;
+            count = count.checked_add(plan.attrs.count).ok_or_else(overflow)?;
+            if count > MAX_EXPANDED_CHANNELS {
+                return Err(limit_err(
+                    path,
+                    EXT_GPU_INSTANCING,
+                    "expanded animation channel count exceeds limit",
+                ));
+            }
+            // Include the comma for each copy and allow the widest child index,
+            // including the replacement in the original channel.
+            let bytes = serde_json::to_vec(channel)
+                .map_err(|e| invalid_container(path, format!("JSON serialize failed: {e}")))?
+                .len();
+            let growth = decimal_digits(plan.first_child + copies) - decimal_digits(node);
+            let extra = bytes
+                .checked_add(1)
+                .and_then(|n| n.checked_mul(copies))
+                .and_then(|n| n.checked_add(growth.checked_mul(plan.attrs.count)?))
+                .ok_or_else(overflow)?;
+            *added_json = added_json.checked_add(extra).ok_or_else(overflow)?;
+            redirects.push(WeightChannel {
+                clip,
+                index,
+                children: plan.first_child..plan.first_child + plan.attrs.count,
+            });
+        }
+    }
+    Ok(redirects)
+}
+
+struct WeightChannel {
+    clip: usize,
+    index: usize,
+    children: std::ops::Range<usize>,
+}
+
 /// Validates and expands all `EXT_mesh_gpu_instancing` nodes into shared-mesh child nodes.
 ///
 /// The original node retains its transform, name, extras, ordinary children, camera, scene
-/// membership, and animation targets; its `mesh` (and any `weights`) move onto the `count`
+/// membership, and transform tracks; its `mesh`, `weights`, and weight tracks move onto the `count`
 /// child nodes so no extra origin copy is created and mesh geometry is never duplicated.
 pub(crate) fn expand_gpu_instancing(
     doc: &mut Value,
@@ -430,6 +511,7 @@ pub(crate) fn expand_gpu_instancing(
             total_est_bytes = next_est;
             plans.push(NodePlan {
                 node_idx,
+                first_child: projected_nodes - attrs.count,
                 mesh_idx,
                 weights,
                 attrs,
@@ -441,6 +523,7 @@ pub(crate) fn expand_gpu_instancing(
         return Ok(0);
     }
 
+    let redirects = weight_channels(doc, &plans, &mut total_est_bytes, path)?;
     let base_json_bytes = serde_json::to_vec(doc)
         .map_err(|e| invalid_container(path, format!("JSON serialize failed: {e}")))?
         .len();
@@ -459,16 +542,26 @@ pub(crate) fn expand_gpu_instancing(
     }
 
     peak.add(total_est_bytes);
+    for redirect in redirects {
+        let channels = doc["animations"][redirect.clip]["channels"]
+            .as_array_mut()
+            .expect("planned channels");
+        let index = redirect.index;
+        channels[index]["target"]["node"] = redirect.children.start.into();
+        for child in redirect.children.skip(1) {
+            let mut copy = channels[index].clone();
+            copy["target"]["node"] = child.into();
+            channels.push(copy);
+        }
+    }
     let nodes = doc
         .get_mut("nodes")
         .and_then(Value::as_array_mut)
         .ok_or_else(|| invalid_container(path, "missing nodes array"))?;
     nodes.reserve(total_new_nodes);
 
-    let mut total_expanded = 0usize;
     for plan in &plans {
         let ctx = format!("nodes[{}]", plan.node_idx);
-        let first_child = nodes.len();
         for i in 0..plan.attrs.count {
             nodes.push(build_instance_node(bin, plan, i, path, &ctx)?);
         }
@@ -494,11 +587,10 @@ pub(crate) fn expand_gpu_instancing(
             })?;
             arr.reserve(plan.attrs.count);
             for offset in 0..plan.attrs.count {
-                arr.push(Value::from(first_child + offset));
+                arr.push(Value::from(plan.first_child + offset));
             }
         }
-        total_expanded += plan.attrs.count;
     }
 
-    Ok(total_expanded)
+    Ok(total_new_nodes)
 }

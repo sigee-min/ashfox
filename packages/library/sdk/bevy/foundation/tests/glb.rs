@@ -169,6 +169,78 @@ fn glb_normalize_contract_matrix() {
         }
         (d, bb)
     };
+    let (mut d, b) = mk(2, &[ext], &[], false);
+    d["nodes"][1]["weights"] = json!([0.]);
+    d["meshes"][0]["primitives"][0]["targets"] = json!([{"POSITION":0}]);
+    // Reuse triangle floats for times/weights [0,1] and cubic triples [1,0,0], [0,1,0].
+    let accessors = d["accessors"].as_array_mut().unwrap();
+    accessors.push(json!({"bufferView":0,"byteOffset":8,"componentType":5126,"type":"SCALAR","count":2,"min":[0],"max":[1]}));
+    accessors.push(
+        json!({"bufferView":0,"byteOffset":12,"componentType":5126,"type":"SCALAR","count":6}),
+    );
+    d["animations"] = Value::Array(["LINEAR","STEP","CUBICSPLINE"].map(|mode| json!({
+        "samplers":[{"input":5,"output":if mode=="CUBICSPLINE"{6}else{5},"interpolation":mode},
+                    {"input":5,"output":2},{"input":5,"output":4}],
+        "channels":[{"sampler":0,"target":{"node":1,"path":"weights"},"extras":{"tag":1}},
+                    {"sampler":1,"target":{"node":1,"path":"translation"}},
+                    {"sampler":2,"target":{"node":2,"path":"scale"}}]
+    })).into());
+    let input = glb(&d.to_string(), &b);
+    let out = normalize_glb(&input, "pose.glb", &lim).unwrap();
+    let n = u32::from_le_bytes(out.bytes[12..16].try_into().unwrap()) as usize;
+    let doc: Value = serde_json::from_slice(&out.bytes[20..20 + n]).unwrap();
+    for child in [3, 4] {
+        assert_eq!(doc["nodes"][child]["weights"], d["nodes"][1]["weights"]);
+    }
+    d["nodes"][1].as_object_mut().unwrap().remove("extensions");
+    d.as_object_mut().unwrap().remove("extensionsUsed");
+    let plain = glb(&d.to_string(), &b);
+    assert_eq!(normalize_glb(&plain, "plain", &lim).unwrap().bytes, plain);
+    let mut reference = Vec::new();
+    for (copies, bytes) in [(1, plain), (2, input)] {
+        let dir = Dir::default();
+        dir.insert_asset(Path::new("pose.glb"), bytes);
+        let (mut app, handles) = load(Some(dir), None, &["pose.glb".into()]);
+        let gltf = res::<Gltf>(&app).get(&handles[0]).unwrap();
+        let (graph, indices) = AnimationGraph::from_clips(gltf.animations.clone());
+        let w = app.world_mut();
+        let graph = w.resource_mut::<Assets<AnimationGraph>>().add(graph);
+        let mut players = w.query::<(Entity, &mut AnimationPlayer)>();
+        let entity = players.single(w).unwrap().0;
+        w.entity_mut(entity).insert(AnimationGraphHandle(graph));
+        let mut weights = w.query::<&bevy::mesh::morph::MorphWeights>();
+        // Bevy 0.20.1 panics at exact cubic keys even on the uninstanced source.
+        let times = [[0., 0.25, 1.], [0., 0.25, 1.], [0.25, 0.5, 0.75]];
+        assert_eq!(indices.len(), times.len());
+        for (index, row) in indices.into_iter().zip(times) {
+            for t in row {
+                let (_, mut player) = players.single_mut(app.world_mut()).unwrap();
+                player.stop_all().play(index).pause().set_seek_time(t);
+                app.update();
+                let values = weights
+                    .iter(app.world())
+                    .map(|m| m.weights()[0])
+                    .collect::<Vec<_>>();
+                if copies == 1 {
+                    reference.push(values[0]);
+                } else {
+                    assert_eq!(values, [reference.remove(0); 2]);
+                }
+            }
+        }
+        if copies == 1 {
+            assert_eq!(reference[..6], [0., 0.25, 1., 0., 0., 1.]);
+        }
+    }
+    for i in 0..3 {
+        let original = &d["animations"][i];
+        let mut expected = original.clone();
+        expected["channels"][0]["target"]["node"] = 3.into();
+        let mut copy = original["channels"][0].clone();
+        copy["target"]["node"] = 4.into();
+        expected["channels"].as_array_mut().unwrap().push(copy);
+        assert_eq!(doc["animations"][i], expected);
+    }
     let valid = [
         ("o.glb", 2, 1, 0),
         ("r.glb", 2, 1, 1),
