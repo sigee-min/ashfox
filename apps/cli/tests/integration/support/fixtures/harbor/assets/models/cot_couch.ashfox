@@ -7,10 +7,10 @@ model cot_couch {
     bind bone root to frame.root;
     geometry {
       bone root {
-        cube frame { at = (-5u, 0u, -10u); size = (10u, 4u, 20u); surface = coat.rail0; }
-        cube pad { at = (-4u, 4u, -9u); size = (8u, 2u, 18u); surface = coat.casing0; }
+        cube frame { collision { mode = proxy; box { from = (0u, 0u, 0u); to = (10u, 6u, 20u); } } at = (-5u, 0u, -10u); size = (10u, 4u, 20u); surface = coat.rail0; }
+        cube pad { collision { mode = exclude; } at = (-4u, 4u, -9u); size = (8u, 2u, 18u); surface = coat.casing0; }
         cube pillow { at = (-4u, 6u, -8u); size = (8u, 2u, 4u); surface = coat.band0; }
-        cube light { at = (-1u, 6u, -10u); size = (2u, 1u, 1u); surface = coat.diode0; }
+        cube light { collision { mode = exclude; } at = (-1u, 6u, -10u); size = (2u, 1u, 1u); surface = coat.diode0; }
       }
     }
   }

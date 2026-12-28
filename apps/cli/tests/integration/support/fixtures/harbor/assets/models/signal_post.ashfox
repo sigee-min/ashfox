@@ -8,8 +8,8 @@ model signal_post {
     geometry {
       bone root {
         cube plinth { at = (-5u, 0u, -5u); size = (10u, 4u, 10u); surface = coat.rail0; }
-        cube mast { at = (-2u, 4u, -2u); size = (4u, 18u, 4u); surface = coat.casing0; }
-        cube lens { at = (-3u, 22u, -3u); size = (6u, 4u, 6u); surface = coat.diode0; }
+        cube mast { collision { mode = proxy; box { from = (0u, 0u, 0u); to = (4u, 22u, 4u); } } at = (-2u, 4u, -2u); size = (4u, 18u, 4u); surface = coat.casing0; }
+        cube lens { collision { mode = exclude; } at = (-3u, 22u, -3u); size = (6u, 4u, 6u); surface = coat.diode0; }
       }
     }
   }
