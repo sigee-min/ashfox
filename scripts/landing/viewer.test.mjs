@@ -266,6 +266,26 @@ try {
       eq(framesA, 2, 'outgoing re-renders before handoff');
       await runWithSharedRenderer((r) => { eq(r, vpA.renderer, 'borrow reuses shared WebGL2'); r.setSize(32, 32, false); });
       eq(sharedDom.parentNode, hostB, 'vpB leases');
+      const cube = new THREE.WebGLCubeRenderTarget(16, { generateMipmaps: true });
+      const r = vpB.renderer, ctx = r.getContext(), pixel = new Uint8Array(4);
+      for (const target of [cube, null]) for (const fail of [false, true]) {
+        r.setRenderTarget(target, target ? 3 : 0, target ? 1 : 0);
+        r.shadowMap.type = THREE.VSMShadowMap;
+        const before = [r.getActiveCubeFace(), r.getActiveMipmapLevel(), r.shadowMap.type];
+        const capture = runWithSharedRenderer(renderer => {
+          renderer.shadowMap.type = THREE.PCFShadowMap;
+          renderer.setRenderTarget(null);
+          if (fail) throw Error('capture');
+        });
+        eq(await capture.then(() => false, e => e.message === 'capture'), fail, 'borrow result');
+        eq(r.getRenderTarget(), target, 'borrow target');
+        eq([r.getActiveCubeFace(), r.getActiveMipmapLevel(), r.shadowMap.type].join(), before.join(), 'surface and filter');
+        r.setClearColor(fail ? 0x00ff00 : 0xff0000, 1); r.clear();
+        r.setRenderTarget(target, target ? 3 : 0, target ? 1 : 0);
+        ctx.readPixels(0, 0, 1, 1, ctx.RGBA, ctx.UNSIGNED_BYTE, pixel);
+        eq(pixel.join(), fail ? '0,255,0,255' : '255,0,0,255', 'next clear hits original surface');
+      }
+      cube.dispose(); r.shadowMap.type = THREE.PCFShadowMap;
       const snap = hostA.children[0] as HTMLCanvasElement;
       const px = snap.getContext('2d')!.getImageData(8, 8, 1, 1).data;
       ok(snap !== sharedDom && px[1]! > 100 && px[3]! > 200, 'fallback copied WebGL pixels');
