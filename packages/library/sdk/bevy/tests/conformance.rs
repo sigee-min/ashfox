@@ -551,8 +551,97 @@ fn client_gltf_label_helper_and_exit_cleanup() {
         }
     }
     let find = |name| rs::<IM>(a).entity(&k(name));
-    if let (Some(host), Some(tool)) = (find("ranger.glb"), find("osprey.glb")) {
+    let ranger = find("ranger.glb");
+    if let (Some(host), Some(tool)) = (ranger, find("osprey.glb")) {
         equipped_grip(a.world_mut(), host, tool);
+    }
+    if let Some(host) = ranger {
+        use bevy::animation::{animated_field, animation_curves::AnimatableKeyframeCurve};
+        let w = a.world_mut();
+        let names = ["left_arm", "right_arm"];
+        let sockets = w.get::<AshfoxSocketMap>(host).unwrap();
+        let arms = names.map(|n| sockets.cue_target(n).unwrap());
+        let rest = arms.map(|arm| w.get::<Transform>(arm).unwrap().translation);
+        let graph = w.get::<Act>(host).unwrap().graph_key();
+        let schema = &w.resource::<Gc>().get(graph).unwrap().schema;
+        let mut joints = schema.joints().to_vec();
+        let mut add = PoseMask::new("offset", &names);
+        add.mode = PoseBlend::Additive;
+        add.priority = 3;
+        let mut over = PoseMask::new("reach", &names);
+        over.priority = 2;
+        joints[0].binding.masks.extend([over, add]);
+        let schema = SkeletonSchema::new(joints).unwrap();
+        let layers = ["reach", "offset"].map(|n| schema.layer(n).unwrap());
+        let mut clips = vec![];
+        for (i, arm) in arms.into_iter().enumerate() {
+            let name = names[i];
+            let mut clip = AnimationClip::default();
+            let id = *w.get::<bevy::animation::AnimationTargetId>(arm).unwrap();
+            let pos = rest[i] + Vec3::Z;
+            let q = Quat::from_rotation_x(1.);
+            let keys = AnimatableKeyframeCurve::new([(0., pos), (1., pos)]).unwrap();
+            clip.add_curve_to_target(
+                id,
+                AnimatableCurve::new(animated_field!(Transform::translation), keys),
+            );
+            let keys = AnimatableKeyframeCurve::new([(0., q), (1., q)]).unwrap();
+            clip.add_curve_to_target(
+                id,
+                AnimatableCurve::new(animated_field!(Transform::rotation), keys),
+            );
+            clips.push(ClipSpec {
+                id: name.into(),
+                actions: vec![name.into()],
+                target_joints: vec![name.into()],
+                duration: 1.,
+                mode: ClipMode::Loop,
+                purpose: None,
+                travel: None,
+                cues: vec![],
+                handle: w.resource_mut::<Assets<_>>().add(clip),
+            });
+        }
+        let key = w.resource_scope(|w, mut gc: Mut<Gc>| {
+            gc.register_archetype(k("arms"), schema, clips, &mut w.resource_mut())
+                .unwrap()
+        });
+        let gh = shared_actor_graph_handle(&mut w.resource_mut(), &key).unwrap();
+        w.entity_mut(host)
+            .insert((Act::new(key), Ap::default(), gh));
+        w.insert_resource(Time::<Fixed>::from_seconds(0.125));
+        for (layer, weight) in [(layers[0], 1.), (layers[0], 0.5), (layers[1], 1.)] {
+            for (name, fade, mid) in [(0, 0., 1.), (1, 0.25, 0.5), (0, 0.25, 0.5), (0, 0.25, 1.)] {
+                w.resource_scope(|w, cache: Mut<Gc>| {
+                    let (mut actor, mut player) =
+                        w.query::<(&mut Act, &mut Ap)>().get_mut(w, host).unwrap();
+                    if fade == 0. {
+                        actor.stop(&mut player);
+                    }
+                    let opts = PlayOptions {
+                        layer,
+                        weight,
+                        transition_duration: fade,
+                        ..default()
+                    };
+                    actor.play(names[name], opts, &cache, &mut player).unwrap();
+                });
+                let end = [1., 0.][name];
+                for left in [mid, end, end] {
+                    w.run_schedule(FixedUpdate);
+                    for (j, arm) in arms.into_iter().enumerate() {
+                        let t = w.get::<Transform>(arm).unwrap();
+                        let f = weight * [left, 1. - left][j];
+                        let expected = rest[j] + Vec3::Z * f;
+                        assert!(
+                            t.translation.abs_diff_eq(expected, 1e-5),
+                            "{t:?} != {expected}"
+                        );
+                        assert!(t.rotation.abs_diff_eq(Quat::from_rotation_x(f), 1e-5));
+                    }
+                }
+            }
+        }
     }
     go(a, Idle, 2);
     assert!(rs::<AshfoxGraphCache>(a).is_empty());
