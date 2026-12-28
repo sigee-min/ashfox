@@ -156,7 +156,7 @@ const writeLimbVoxel = (state: EvalState, idx: number, stateIdx: number): void =
   // Deterministic overlap priority: bark beats leaves; earlier bark & authored solids win.
   if (existing > 0 && !state.states[existing]!.descriptor.foliage) return;
   writeCell(state.voxels, idx, stateIdx, state.budget);
-  state.customTags.delete(idx);
+  state.writeTag(idx, null);
 };
 
 const stampLimbSphere = (
@@ -336,7 +336,7 @@ const stampCanopyDroop = (
       )
         break;
       writeCell(state.voxels, index, stateIdx, state.budget);
-      state.customTags.delete(index);
+      state.writeTag(index, null);
     }
   }
 };
@@ -402,7 +402,7 @@ export const rasterizeCanopyIntoVoxels = (
           continue;
         }
         writeCell(state.voxels, index, stateIdx, state.budget);
-        state.customTags.delete(index);
+        state.writeTag(index, null);
         recordLowest(lowest, w, gx, gy, gz);
       }
     }
@@ -410,7 +410,7 @@ export const rasterizeCanopyIntoVoxels = (
   for (const [gx, gy, gz, index] of deferredFeather) {
     if (readCell(state.voxels, index) > 0 || !hasSolidNeighbor6(state, gx, gy, gz)) continue;
     writeCell(state.voxels, index, stateIdx, state.budget);
-    state.customTags.delete(index);
+    state.writeTag(index, null);
     recordLowest(lowest, w, gx, gy, gz);
   }
   const droop = Math.round(droopM);

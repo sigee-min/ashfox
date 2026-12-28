@@ -89,8 +89,10 @@ function writeRun(
     const old = page?.[0] ?? f.fill;
     if (old === value) return;
     budget?.reserve(4096 * 4);
-    page = new Int32Array(4096).fill(old);
-    f.pages.set(key, page);
+    const dense = new Int32Array(4096).fill(old);
+    f.pages.set(key, dense);
+    if (page) budget?.release(page.byteLength);
+    page = dense;
   }
   const at = offset(x, y, z);
   page.fill(value, at, at + n);
@@ -185,12 +187,15 @@ function fillBin(
   const page = f.pages.get(key);
   if (!page && f.fill === value) return;
   if (right - x === 16 && top - y === 16 && back - z === 16) {
-    if (!page) budget?.reserve(4);
-    else budget?.release(page.byteLength - 4);
-    if (value === f.fill) {
-      f.pages.delete(key);
-      budget?.release(4);
-    } else f.pages.set(key, Int32Array.of(value));
+    if (value === f.fill) f.pages.delete(key);
+    else if (page?.length === 1) {
+      page[0] = value;
+      return;
+    } else {
+      budget?.reserve(Int32Array.BYTES_PER_ELEMENT);
+      f.pages.set(key, Int32Array.of(value));
+    }
+    if (page) budget?.release(page.byteLength);
     return;
   }
   for (let j = y; j < top; j++)

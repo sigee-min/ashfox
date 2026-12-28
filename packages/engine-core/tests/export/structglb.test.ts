@@ -929,6 +929,41 @@ structure jamb_cut {
       ),
     );
     assert.throws(() => tower(line(line(layer))), /expanded operations/);
+    const tagged = (ops: string, size = '64b,64b,64b') =>
+      u(`ashfox 1 structure tagged { import "./stand.ashfox" as stand; import "./post.ashfox" as post;
+        size = (${size}); palette { tag = asset(stand, oak_leaves); other = asset(post, oak_leaves); } ${ops} }`);
+    const box = 'box { from = (0b,0b,0b); to = (63b,63b,63b); block = tag; }';
+    const one = 'set { at = (0b,0b,0b); block = tag; }';
+    const air = box.replace('tag', 'air');
+    const finish =
+      ['1b,0b,0b', '0b,1b,0b', '0b,0b,1b'].map((from) => air.replace('0b,0b,0b', from)).join('') +
+      'set { at = (1b,0b,0b); block = stone; }';
+    const other = one.replace('tag', 'other');
+    const once = tagged(other + box + finish);
+    const repeated = tagged(other + box.repeat(43) + finish);
+    assert.deepEqual(repeated.grid.customTags, new Map([[0, 's#stand']]));
+    assert.deepEqual(repeated.grid.customTags, once.grid.customTags);
+    assert.deepEqual(buildStructureGlbBytes(repeated), buildStructureGlbBytes(once));
+    // Oversized mesh slices expose the live storage total before any output is built.
+    const resident = (ops: string) => {
+      try {
+        tagged(ops, '3000b,64b,3000b');
+        assert.fail('expected mesh admission to fail');
+      } catch (error) {
+        assert.ok(error instanceof StructureInputError);
+        assert.match(error.message, /resident bytes/);
+        return error.message;
+      }
+    };
+    const cell = box.replaceAll('63b', '0b');
+    const limb = 'limb { from = (0b,0b,0b); to = (0b,3b,0b); radius = 0.5; block = oak_log; }';
+    const carve = 'carve { from = (0b,0b,0b); to = (15b,15b,15b); }';
+    assert.equal(resident(one), resident(cell));
+    assert.equal(resident(other + cell), resident(one));
+    assert.notEqual(resident(one), resident(limb));
+    assert.equal(resident(cell + limb), resident(limb));
+    assert.equal(resident(carve + one + air), resident(air));
+    assert.throws(() => tower(air.replaceAll('63b', '239b').repeat(20)), /cell work/);
     const [a, b, bare] = [s(true), s(true), s(false)].map((m) => u(m));
     const tc = (r: StructureProduct) =>
       r.lodLevels!.lod1.batches.reduce((n, t) => n + t.indices.length / 3, 0);
