@@ -66,6 +66,7 @@ import { createRegionalTileReader } from '../../../library/sdk/three/core/region
 import { createRegionalStream } from '../../../library/sdk/three/core/regionalStream';
 import { VoxelRayGridResidency } from '../../../library/sdk/three/core/voxelGi/rayGrid';
 import { regionalFacts } from '../../src/export/regionalFacts';
+import { regionalTile } from '../../src/compiler/world/regional';
 import { exteriorSampler, normalizeTerrain } from '../../src/compiler/world/regions';
 import { sampleBaseTicks } from '../../src/compiler/world/regions/catchment';
 import { propagateBlockLight } from '../../src/lighting/voxelLight';
@@ -89,6 +90,33 @@ import {
   MAST_LAMPS,
   placementsOf,
 } from '../support/regionaldelivery';
+
+// A cut crosses a river and the z = -64 tile edge. Only the connected hollow fills.
+const hollow = deliveryWorld(
+  WORLD.replace('seed = 3', 'seed = 417')
+    .replaceAll('192m', '256m')
+    .replace(/zone core[^]*?preview/, 'preview')
+    .replace(
+      'terrain ground {',
+      `terrain ground {
+    volume pit { op = subtract; low = (37b, -12b, -78b); high = (58b, 25b, -55b); }
+    volume dry { op = subtract; low = (33b, -12b, -66b); high = (35b, 25b, -63b); }`,
+    ),
+  KIT.replace('base = 7m; relief = 10m', 'base = 20m; relief = 1m').replace(
+    /landform bay [^}]+}/,
+    'landform bay { kind = basin; at = (44m, -30m); radius = 40m; delta = 36m; retain_water = false; }',
+  ),
+);
+for (const tz of [-2, -1]) {
+  const { terrain: t } = regionalTile(hollow.plan, { tx: 0, tz });
+  const i = tz === -2 ? 63 * 64 : 0;
+  assert.equal(t.waterKind[i + 33], 0);
+  for (let x = 37; x < 58; x++)
+    assert.deepEqual(
+      [t.heights[i + x], t.waterLevelTicks[i + x], t.waterDistance[i + x]],
+      [-24, 8, 0],
+    );
+}
 
 /** What a regional world delivers, and how the runtime reads and streams it (#3720). */
 // Every block is drawn, also one tagged for interiors such as the lantern on this post.
