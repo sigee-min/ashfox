@@ -396,6 +396,14 @@ impl SkeletonSchema {
             .fold(0, |mask, (_, bits)| mask | bits)
     }
 
+    // The loader maps expression curves to their owning joints alongside pose curves.
+    fn automatic_layer(&self, targets: &[String]) -> Option<ActorLayer> {
+        self.layers().find(|&layer| {
+            let members = self.role_mask(layer);
+            targets.iter().all(|joint| members.contains(joint))
+        })
+    }
+
     fn applies_to_layer(
         &self,
         layer: ActorLayer,
@@ -650,10 +658,7 @@ pub mod gltf {
                 .clips
                 .iter()
                 .filter_map(|clip| {
-                    let layer = rig
-                        .schema
-                        .layers()
-                        .find(|&l| rig.schema.applies_to_layer(l, &clip.target_joints, None))?;
+                    let layer = rig.schema.automatic_layer(&clip.target_joints)?;
                     Some((
                         clip.id.clone(),
                         PlaybackCursor {
@@ -2018,7 +2023,7 @@ impl AshfoxAnimationActor {
         }
     }
 
-    /// Starts a regional action on its narrowest compatible layer. An initial offset
+    /// Starts a regional action on the first layer covering every target. An initial offset
     /// skips past cues without replaying them. Subsequent strides retain their phase.
     pub fn follow(
         &mut self,
@@ -2042,8 +2047,7 @@ impl AshfoxAnimationActor {
         let meta = &graph.clips[clip];
         let layer = graph
             .schema
-            .layers()
-            .find(|&l| graph.schema.applies_to_layer(l, &meta.target_joints, None))
+            .automatic_layer(&meta.target_joints)
             .ok_or_else(|| AnimationError::Binding(format!("unbound joints in '{action}'")))?;
         if let Some(old) = previous {
             for other in graph.schema.layers() {
