@@ -216,6 +216,7 @@ pub(crate) fn open_surfaces(
                 &changes,
                 &mut open.stream,
                 open.eye,
+                open.incoming.is_some(),
                 assets.device.limits().max_texture_array_layers,
                 |old, binding| {
                     for arrays in picture.arrays.iter_mut().chain(&mut picture.clusters.pages) {

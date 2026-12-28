@@ -219,6 +219,8 @@ impl AshfoxRegionalState {
     pub fn stats(&self) -> Option<RegionalStreamStats> {
         self.open.as_ref().map(|o| {
             let mut stats = o.stream.stats();
+            // A frame waiting for voxel pages has no tile step to upload.
+            stats.uploads = o.step.upload.len();
             let (dependencies, staging, held) = o.source.usage();
             stats.dependencies = dependencies;
             stats.staging_bytes += staging;
