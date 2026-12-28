@@ -144,8 +144,8 @@ impl World<'_> {
                 continue;
             }
             previous = Some(e.cell.0);
-            let start = self.tiles.partition_point(|t| t.placement.id < e.cell.0);
-            let end = self.tiles.partition_point(|t| t.placement.id <= e.cell.0);
+            let start = self.tiles[..self.baked].partition_point(|t| t.placement.id < e.cell.0);
+            let end = self.tiles[..self.baked].partition_point(|t| t.placement.id <= e.cell.0);
             let Lighting::Structure { size, .. } = self.tiles[start].lighting else {
                 continue;
             };

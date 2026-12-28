@@ -38,8 +38,11 @@ impl<'a> World<'a> {
     }
     pub fn base(&self, p: Cell) -> Result<u16, Error> {
         let (k, j) = p.address();
-        let i = self.lookup(k)?.ok_or(Error::Unavailable)?;
-        Ok(self.tiles[i].base.unwrap()[j])
+        match self.lookup(k)? {
+            Some(i) => Ok(self.tiles[i].base.unwrap()[j]),
+            None if self.air_owner(k) == Some(true) => Ok(0),
+            None => Err(Error::Unavailable),
+        }
     }
     pub fn cut(&self) -> u64 {
         self.cut

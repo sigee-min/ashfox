@@ -141,6 +141,44 @@ fn main() -> Result<(), Error> {
         let side = quads.iter().find(|q| q[0] >> 30 == 2).unwrap();
         assert_eq!(brick.palette().faces()[(side[1] >> 21) as usize].uv, phase);
     }
+    let mut floating = flat;
+    floating[0].lighting = Lighting::Ground(&[255, 16]);
+    let mut sparse_world =
+        World::open(expected, &blocks, &floating, Budget { pages: 2, ..budget })?.with_ground(
+            vec![GroundLeaf {
+                at: [0, 0],
+                side: 16,
+                active: true,
+            }],
+        )?;
+    let cell = Cell(0, [8, 8192, 8]);
+    for (before, after) in [(0, 1), (1, 0)] {
+        let rev = sparse_world.revision();
+        let cmd = Command {
+            expected: rev,
+            sequence: rev.revision + 1,
+        };
+        let edit = Edit {
+            cell,
+            before,
+            after,
+        };
+        let pending = sparse_world.stage(cmd, &[edit], &[], &mut || false)?;
+        assert_eq!(pending.commit(0, &[]), Err(Error::Cancelled));
+        assert_eq!(sparse_world.cell(cell)?, before);
+        let pending = sparse_world.stage(cmd, &[edit], &[], &mut || false)?;
+        let n = pending.dirty().len();
+        pending.commit(n, &[])?;
+        assert_eq!(sparse_world.cell(cell)?, after);
+        assert_eq!(sparse_world.corner(0, [8, 31, 8], 3)?[0] < 255, after != 0);
+        assert_eq!(sparse_world.resident(), 1 + usize::from(after));
+        assert_eq!(
+            sparse_world
+                .ray([8.5, 9000., 8.5], [0., -9001., 0.], 1)?
+                .map(|h| h.cell),
+            (after == 1).then_some(cell)
+        );
+    }
     let mut surface = tiles[0];
     surface.draw = false;
     let mut missing = surface;

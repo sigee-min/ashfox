@@ -14,9 +14,36 @@ fn address_tick(p: Tick) -> (Cell, usize) {
 }
 impl World<'_> {
     fn tick(&self, p: Tick, pending: bool) -> Result<(u16, u16), Error> {
-        Ok(self
-            .near_tick(p, pending, usize::MAX)?
-            .unwrap_or((0x10ff, 0)))
+        if let Some(sample) = self.near_tick(p, pending, usize::MAX)? {
+            return Ok(sample);
+        }
+        self.air_light(p, pending)
+    }
+    // Called only inside a verified gap. Direct sky crosses it without
+    // attenuation. A whole missing brick extinguishes local block light.
+    fn across_gap(&self, p: Tick, up: bool) -> Result<Option<Tick>, Error> {
+        let [x, y, z] = address_tick(p).0.1;
+        let next = if up {
+            self.terrain.range([x, z, y]..=[x, z, i32::MAX]).next()
+        } else {
+            self.terrain.range([x, z, i32::MIN]..=[x, z, y]).next_back()
+        };
+        let Some((&[_, _, key], _)) = next else {
+            return Ok(None);
+        };
+        let bottom = key.checked_mul(32).ok_or(Error::Coordinate)?;
+        Ok(Some([p[0], if up { bottom } else { bottom + 31 }, p[2]]))
+    }
+    fn air_light(&self, p: Tick, pending: bool) -> Result<(u16, u16), Error> {
+        if let Some(q) = self.across_gap(p, true)? {
+            let (word, id) = self
+                .near_tick(q, pending, usize::MAX)?
+                .ok_or(Error::Unavailable)?;
+            if id != 0 || word & 4096 == 0 {
+                return Ok((56, 0));
+            }
+        }
+        Ok((0x10ff, 0))
     }
     #[inline]
     fn near_tick(&self, p: Tick, pending: bool, tile: usize) -> Result<Option<(u16, u16)>, Error> {
@@ -45,7 +72,11 @@ impl World<'_> {
     fn ground_below(&self, mut p: Tick, pending: bool, tile: usize) -> Result<u16, Error> {
         for _ in 0..self.budget.steps {
             let Some((_, id)) = self.near_tick(p, pending, tile)? else {
-                return Ok(0);
+                let Some(next) = self.across_gap(p, false)? else {
+                    return Ok(0);
+                };
+                p = next;
+                continue;
             };
             if id != 0 {
                 return Ok(id);
@@ -130,7 +161,10 @@ impl World<'_> {
                     *v = v.checked_sub(1).ok_or(Error::Coordinate)?;
                 }
             }
-            let (word, id) = self.near_tick(q, pending, tile)?.unwrap_or((0x10ff, 0));
+            let (word, id) = match self.near_tick(q, pending, tile)? {
+                Some(v) => v,
+                None => self.air_light(q, pending)?,
+            };
             if id != 0 && (face == 3 || (axis != 1 && i & 2 == 0)) {
                 higher |= 1 << i;
             }
@@ -234,6 +268,12 @@ impl World<'_> {
     fn relax_tick(&mut self, p: Tick, incoming: Option<(usize, u16, u16)>) -> Result<(), Error> {
         let (key, j) = address_tick(p);
         let Some(i) = self.lookup(key)? else {
+            if let Some((2, from, to)) = incoming
+                && (from ^ to) & 4096 != 0
+                && let Some(q) = self.across_gap(p, false)?
+            {
+                return self.relax_tick(q, Some((2, from & 0x10ff, to & 0x10ff)));
+            }
             return Ok(());
         };
         let (old, id) = self.near_tick(p, true, i)?.ok_or(Error::Invalid)?;

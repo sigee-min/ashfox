@@ -1,5 +1,5 @@
 use crate::*;
-use alloc::{borrow::Cow, vec, vec::Vec};
+use alloc::{borrow::Cow, collections::BTreeMap, vec, vec::Vec};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Revision<'a> {
@@ -193,6 +193,14 @@ impl core::ops::IndexMut<usize> for Pages<'_> {
         &mut self.data[self.slots[index] as usize]
     }
 }
+/// One verified leaf, including leaves with no occupied bricks.
+#[derive(Clone, Copy)]
+pub struct GroundLeaf {
+    pub at: [i32; 2],
+    pub side: i32,
+    pub active: bool,
+}
+
 pub struct World<'a> {
     /// Extra cell reach for boxes crossing their owner's boundary.
     pub overhang: Bounds,
@@ -200,7 +208,12 @@ pub struct World<'a> {
     pub(crate) sky: sky::Sky,
     pub(crate) blocks: &'a [Block<'a>],
     pub(crate) frames: Vec<Placement>,
-    pub(crate) tiles: &'a [Tile<'a>],
+    pub(crate) tiles: Vec<Tile<'a>>,
+    pub(crate) baked: usize,
+    // Indexed by X,Z,Y for vertical successor queries independent of empty height.
+    pub(crate) terrain: BTreeMap<[i32; 3], Option<usize>>,
+    leaves: Vec<GroundLeaf>,
+    provisional: Vec<usize>,
     revision: Revision<'a>,
     pub(crate) budget: Budget,
     pub(crate) live: Pages<'a>,
@@ -229,7 +242,7 @@ impl<'a> World<'a> {
     pub fn open(
         revision: Revision<'a>,
         blocks: &'a [Block<'a>],
-        tiles: &'a [Tile<'a>],
+        tiles: &[Tile<'a>],
         budget: Budget,
     ) -> Result<Self, Error> {
         if revision.revision >= 1 << 53
@@ -324,7 +337,19 @@ impl<'a> World<'a> {
             frames,
             revision,
             blocks,
-            tiles,
+            tiles: tiles.to_vec(),
+            baked: tiles.len(),
+            terrain: tiles
+                .iter()
+                .enumerate()
+                .filter(|(_, t)| t.placement.id == 0)
+                .map(|(i, t)| {
+                    let [x, y, z] = t.key;
+                    ([x, z, y], Some(i))
+                })
+                .collect(),
+            leaves: Vec::new(),
+            provisional: Vec::new(),
             budget,
             live,
             staged: (0..n)
@@ -353,42 +378,54 @@ impl<'a> World<'a> {
     /// Storage actually retained by live pages. The caller owns the immutable
     /// IDs, baked slices, directory and the transaction scratch reservation.
     pub fn page_bytes(&self) -> usize {
-        fn owned<T: Clone>(data: &Cow<'_, [T]>) -> usize {
-            match data {
-                Cow::Borrowed(_) => 0,
-                Cow::Owned(values) => values.capacity() * size_of::<T>(),
-            }
-        }
-        self.live
-            .data
-            .iter()
-            .map(|page| {
-                let palette = &page.brick.palette;
-                size_of::<Page>()
-                    + size_of::<Grid>()
-                    + size_of::<Palette>()
-                    + palette.fractions.capacity() * size_of::<f32>()
-                    + palette.faces.capacity() * size_of::<Face>()
-                    + palette.states.capacity() * size_of::<State>()
-                    + palette
-                        .states
-                        .iter()
-                        .map(|s| s.boxes.capacity() * size_of::<Cuboid>())
-                        .sum::<usize>()
-                    + page.mapping.capacity() * size_of::<(u16, u16)>()
-                    + page.quads.capacity() * size_of::<Quad>()
-                    + owned(&page.ids)
-                    + owned(&page.sky)
-                    + owned(&page.light)
-                    + page
-                        .ground
-                        .as_ref()
-                        .map_or(0, |g| g.capacity() * size_of::<u16>())
-            })
-            .sum()
+        self.tiles.capacity() * size_of::<Tile>()
+            + self.terrain.len() * size_of::<([i32; 3], Option<usize>)>()
+            + self
+                .live
+                .data
+                .iter()
+                .map(|page| {
+                    let palette = &page.brick.palette;
+                    size_of::<Page>()
+                        + size_of::<Grid>()
+                        + size_of::<Palette>()
+                        + palette.fractions.capacity() * size_of::<f32>()
+                        + palette.faces.capacity() * size_of::<Face>()
+                        + palette.states.capacity() * size_of::<State>()
+                        + palette
+                            .states
+                            .iter()
+                            .map(|s| s.boxes.capacity() * size_of::<Cuboid>())
+                            .sum::<usize>()
+                        + page.mapping.capacity() * size_of::<(u16, u16)>()
+                        + page.quads.capacity() * size_of::<Quad>()
+                        + match &page.ids {
+                            Cow::Owned(ids) => ids.capacity() * size_of::<u16>(),
+                            Cow::Borrowed(_) => 0,
+                        }
+                        + [&page.sky, &page.light]
+                            .into_iter()
+                            .map(|data| match data {
+                                Cow::Owned(bytes) => bytes.capacity(),
+                                Cow::Borrowed(_) => 0,
+                            })
+                            .sum::<usize>()
+                        + page
+                            .ground
+                            .as_ref()
+                            .map_or(0, |g| g.capacity() * size_of::<u16>())
+                })
+                .sum::<usize>()
     }
     pub fn revision(&self) -> Revision<'a> {
         self.revision
+    }
+    /// Includes holes so live draw ordinals stay stable through retirement.
+    pub fn tile_count(&self) -> usize {
+        self.tiles.len()
+    }
+    pub fn tile(&self, i: usize) -> Option<&Tile<'a>> {
+        self.tiles.get(i).filter(|t| t.base.is_some())
     }
     pub fn geometry(&self, tile: usize) -> Option<(&Brick, &[Quad])> {
         self.tiles.get(tile)?.base?;
@@ -403,10 +440,112 @@ impl<'a> World<'a> {
         Some(&self.live[tile].light)
     }
     pub(crate) fn lookup(&self, key: Cell) -> Result<Option<usize>, Error> {
-        match self.tiles.binary_search_by_key(&key, |t| t.index()) {
+        if let Cell(0, [x, y, z]) = key
+            && let Some(&i) = self.terrain.get(&[x, z, y])
+        {
+            let i = i.ok_or(Error::Unavailable)?;
+            return self.tiles[i]
+                .base
+                .map(|_| Some(i))
+                .ok_or(Error::Unavailable);
+        }
+        match self.tiles[..self.baked].binary_search_by_key(&key, |t| t.index()) {
             Ok(i) if self.tiles[i].base.is_none() => Err(Error::Unavailable),
             Ok(i) => Ok(Some(i)),
             Err(_) => Ok(None),
+        }
+    }
+    /// Called before replay. Missing brick keys have a zero base only inside
+    /// an authenticated leaf. An inactive leaf retains its patch off-cover.
+    pub fn with_ground(mut self, mut leaves: Vec<GroundLeaf>) -> Result<Self, Error> {
+        if let Some(first) = leaves.first() {
+            let side = first.side;
+            leaves.sort_unstable_by_key(|l| l.at);
+            if side <= 0
+                || side % 16 != 0
+                || leaves.iter().any(|l| l.side != side)
+                || leaves.windows(2).any(|w| w[0].at == w[1].at)
+            {
+                return Err(Error::Invalid);
+            }
+            if self.frames.first().is_none_or(|f| f.id != 0) {
+                self.frames.insert(0, Placement::decode(&[0; 21])?);
+            }
+        }
+        self.leaves = leaves;
+        Ok(self)
+    }
+    pub(crate) fn air_owner(&self, key: Cell) -> Option<bool> {
+        let Cell(0, [x, _, z]) = key else { return None };
+        let side = self.leaves.first()?.side / 16;
+        let at = [x.div_euclid(side), z.div_euclid(side)];
+        let i = self.leaves.binary_search_by_key(&at, |l| l.at).ok()?;
+        Some(self.leaves[i].active)
+    }
+    fn insert_page(&mut self, key: Cell) -> Result<usize, Error> {
+        if self.air_owner(key) != Some(true) {
+            return Err(Error::Unavailable);
+        }
+        if self.resident() >= self.budget.resident || self.resident() >= u32::MAX as usize {
+            return Err(Error::Capacity);
+        }
+        let [x, y, z] = key.1;
+        y.checked_mul(32).ok_or(Error::Coordinate)?;
+        let tile = Tile {
+            key: key.1,
+            placement: self.frame(0)?,
+            draw: true,
+            base: Some(&[0; CELLS]),
+            lighting: Lighting::Ground(&[255, 16]),
+        };
+        let mut page = Page::new(0)?;
+        tile.lighting.load(&mut page)?;
+        page.repack(self.blocks, &[])?;
+        if self.staged.len() < self.budget.pages && self.staged.len() <= self.resident() {
+            self.staged.push(Page::new(self.budget.quads)?);
+        }
+        let i = match self.tiles[self.baked..]
+            .iter()
+            .position(|t| t.base.is_none())
+        {
+            Some(free) => {
+                let i = free + self.baked;
+                self.tiles[i] = tile;
+                i
+            }
+            None => {
+                self.tiles.push(tile);
+                self.live.slots.push(u32::MAX);
+                self.tiles.len() - 1
+            }
+        };
+        self.live.slots[i] = self.resident() as u32;
+        self.live.data.push(page);
+        self.slots.push(None);
+        self.terrain.insert([x, z, y], Some(i));
+        self.provisional.push(i);
+        Ok(i)
+    }
+    fn release_page(&mut self, i: usize) {
+        let [x, y, z] = self.tiles[i].key;
+        self.terrain.remove(&[x, z, y]);
+        self.tiles[i].base = None;
+        self.tiles[i].draw = false;
+        let slot = core::mem::replace(&mut self.live.slots[i], u32::MAX) as usize;
+        self.live.data.swap_remove(slot);
+        self.slots.swap_remove(slot);
+        if slot < self.resident() {
+            let old = self.resident() as u32;
+            let moved = self.live.slots.iter_mut().find(|s| **s == old).unwrap();
+            *moved = slot as u32;
+        }
+    }
+    fn discard(&mut self) {
+        for d in self.dirty.drain(..) {
+            self.slots[self.live.slots[d.tile] as usize] = None;
+        }
+        while let Some(i) = self.provisional.pop() {
+            self.release_page(i)
         }
     }
     pub fn cell(&self, p: Cell) -> Result<u16, Error> {
@@ -489,6 +628,19 @@ impl<'a> World<'a> {
         occupants: &[Bounds],
         cancel: &mut dyn FnMut() -> bool,
     ) -> Result<Pending<'_, 'a>, Error> {
+        let pending = Pending {
+            world: self,
+            restore,
+        };
+        pending.world.apply(restore, occupants, cancel)?;
+        Ok(pending)
+    }
+    fn apply(
+        &mut self,
+        restore: Option<u64>,
+        occupants: &[Bounds],
+        cancel: &mut dyn FnMut() -> bool,
+    ) -> Result<(), Error> {
         if cancel() {
             return Err(Error::Cancelled);
         }
@@ -496,9 +648,6 @@ impl<'a> World<'a> {
             return Err(Error::Capacity);
         }
         self.edits.sort_unstable_by_key(|e| e.cell);
-        for d in self.dirty.drain(..) {
-            self.slots[self.live.slots[d.tile] as usize] = None;
-        }
         for idx in 0..self.edits.len() {
             let e = self.edits[idx];
             if cancel() {
@@ -514,7 +663,11 @@ impl<'a> World<'a> {
                 return Err(Error::Stale);
             }
             let (k, j) = e.cell.address();
-            let i = self.lookup(k)?.ok_or(Error::Unavailable)?;
+            let i = match self.lookup(k)? {
+                Some(i) => i,
+                None if e.after != 0 => self.insert_page(k)?,
+                None => return Err(Error::Unavailable),
+            };
             let base = self.tiles[i].base.unwrap()[j];
             let after = self.resolve(self.logical(e.after), base)?;
             self.edits[idx].after = after;
@@ -553,10 +706,12 @@ impl<'a> World<'a> {
         self.relight_ground(cancel)?;
         self.touch_lattice()?;
         self.reserve_patch()?;
-        Ok(Pending {
-            world: self,
-            restore,
-        })
+        Ok(())
+    }
+}
+impl Drop for Pending<'_, '_> {
+    fn drop(&mut self) {
+        self.world.discard()
     }
 }
 impl<'a> Pending<'_, 'a> {
@@ -579,7 +734,7 @@ impl<'a> Pending<'_, 'a> {
         Some(&self.world.staged[slot].light)
     }
     pub fn commit(self, uploaded: usize, occupants: &[Bounds]) -> Result<Revision<'a>, Error> {
-        let w = self.world;
+        let w = &mut *self.world;
         if uploaded != w.dirty.len() {
             return Err(Error::Cancelled);
         }
@@ -587,6 +742,15 @@ impl<'a> Pending<'_, 'a> {
         for (s, d) in w.dirty.drain(..).enumerate() {
             core::mem::swap(&mut w.live[d.tile], &mut w.staged[s]);
             w.slots[w.live.slots[d.tile] as usize] = None;
+        }
+        w.provisional.clear();
+        // The upload fence has been acknowledged. Preserve all other draw ordinals.
+        for i in w.baked..w.tiles.len() {
+            if w.tiles[i].base.is_some()
+                && w.live[i].brick.occupancy().iter().all(|&word| word == 0)
+            {
+                w.release_page(i);
+            }
         }
         core::mem::swap(&mut w.patch, &mut w.next);
         w.cut = self.restore.unwrap_or(w.cut + 1);
@@ -600,13 +764,13 @@ impl<'a> World<'a> {
     pub fn replacement<'b>(
         &self,
         expected: Revision<'_>,
-        tiles: &'b [Tile<'b>],
+        tiles: &[Tile<'b>],
         cancel: &mut dyn FnMut() -> bool,
     ) -> Result<World<'b>, Error>
     where
         'a: 'b,
     {
-        if expected != self.revision || tiles.len() != self.tiles.len() {
+        if expected != self.revision || tiles.len() != self.baked {
             return Err(Error::Stale);
         }
         for (old, new) in self.tiles.iter().zip(tiles) {
@@ -625,7 +789,8 @@ impl<'a> World<'a> {
             .resident
             .checked_sub(self.resident())
             .ok_or(Error::Capacity)?;
-        let mut next = World::open(self.revision, self.blocks, tiles, budget)?;
+        let mut next = World::open(self.revision, self.blocks, tiles, budget)?
+            .with_ground(self.leaves.clone())?;
         next.budget = self.budget;
         next.resume(expected, self.cut, &self.patch, cancel)
     }
@@ -666,10 +831,18 @@ impl<'a> World<'a> {
                 return Err(Error::Palette);
             }
             let (key, j) = e.cell.address();
-            let i = self
-                .tiles
-                .binary_search_by_key(&key, |t| t.index())
-                .map_err(|_| Error::Stale)?;
+            let Ok(i) = self.tiles[..self.baked].binary_search_by_key(&key, |t| t.index()) else {
+                if key.0 != 0 || e.before != 0 || e.after == 0 {
+                    return Err(Error::Stale);
+                }
+                if self.air_owner(key).ok_or(Error::Stale)? {
+                    self.edits.push(*e)
+                } else {
+                    let [x, y, z] = key.1;
+                    self.terrain.insert([x, z, y], None);
+                }
+                continue;
+            };
             if let Some(base) = self.tiles[i].base {
                 if base[j] != e.before {
                     return Err(Error::Stale);

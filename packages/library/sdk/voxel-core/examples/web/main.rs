@@ -20,6 +20,10 @@ unsafe extern "C" {
         light: *const u8,
         shade: *const u8,
         bytes: usize,
+        x: i32,
+        y: i32,
+        z: i32,
+        empty: bool,
     ) -> bool;
     fn anchor(id: u32, visible: bool);
     fn ready() -> bool;
@@ -32,6 +36,7 @@ struct Runtime {
     palettes: Vec<&'static Arc<Palette>>,
     blocks: Vec<Block<'static>>,
     names: Vec<&'static str>,
+    leaves: Vec<GroundLeaf>,
     tiles: Vec<Tile<'static>>,
     anchors: Vec<Anchor>,
     world: Option<World<'static>>,
@@ -169,7 +174,18 @@ pub extern "C" fn demand(x: i32, y: i32, z: i32) -> i32 {
         if !tail.is_empty() {
             return Err(Error::Length);
         }
-        let rows: Vec<_> = rows
+        let split = rows.partition_point(|b| b[12] & 16 != 0);
+        for b in &rows[..split] {
+            let [x, side, z] = core::array::from_fn(|i| {
+                i32::from_le_bytes(b[i * 4..i * 4 + 4].try_into().unwrap())
+            });
+            s.leaves.push(GroundLeaf {
+                at: [x, z],
+                side,
+                active: b[12] & 1 != 0,
+            });
+        }
+        let rows: Vec<_> = rows[split..]
             .iter()
             .map(|b| Coverage {
                 key: core::array::from_fn(|i| {
@@ -255,6 +271,7 @@ pub extern "C" fn tile(
 
 fn upload(
     tile: usize,
+    [x, y, z]: [i32; 3],
     geometry: Option<(&Brick, &[Quad])>,
     light: &[u8],
     shade: &[u8],
@@ -290,6 +307,10 @@ fn upload(
                 shade.as_ptr()
             },
             shade.len(),
+            x,
+            y,
+            z,
+            geometry.is_some_and(|(b, _)| b.occupancy().iter().all(|&word| word == 0)),
         )
     } {
         Ok(())
@@ -324,13 +345,17 @@ pub extern "C" fn open(
         let resident = s.tiles.iter().filter(|t| t.base.is_some()).count();
         // Immutable IDs and baked light are borrowed. Charge the compact grid,
         // navigation and mutable storage for the bounded edit transaction.
+        let terrain = !s.leaves.is_empty();
+        let extra = if terrain { pages.min(edits) } else { 0 };
+        let resident = resident.checked_add(extra).ok_or(Error::Capacity)?;
         let scratch = pages.min(resident) as u64;
         let grids = resident as u64 * (CELLS as u64 * 3 + 1024 + CELLS as u64 / 8)
             + scratch * (CELLS as u64 * 10 + 1024);
         let draws = s.tiles.iter().filter(|t| t.draw).count() as u64;
-        let bytes = (draws + pages.min(resident) as u64 + 1)
+        let bytes = (draws + extra as u64 + scratch + 1)
             .saturating_mul(quads as u64 * 8)
             .saturating_add(grids)
+            .saturating_add(extra as u64 * (CELLS as u64 * 6))
             .saturating_add(steps as u64 * (size_of::<Visit>() + size_of::<(Cell, u16)>()) as u64)
             .saturating_add(edits as u64 * (size_of::<Edit>() * 4 + size_of::<DeltaCell>()) as u64);
         if bytes
@@ -350,9 +375,10 @@ pub extern "C" fn open(
         let w = World::open(
             revision,
             std::mem::take(&mut s.blocks).leak(),
-            s.tiles.clone().leak(),
+            &s.tiles,
             budget,
         )?
+        .with_ground(std::mem::take(&mut s.leaves))?
         .resume(revision, cut as u64, &s.edits, &mut || false)?;
         s.faces.reserve(2048);
         // Three extra RGBA8 rows hold the halo and the authored foundation layer.
@@ -372,25 +398,21 @@ pub extern "C" fn open(
                 if (0..16).contains(&y) { y as u8 } else { 255 }
             }));
         }
-        if s.tiles
-            .iter()
-            .any(|t| matches!(t.lighting, Lighting::Ground(_)))
-        {
-            s.terrain.resize(4 * quads, [0; 4]);
-        }
         s.seen.resize(w.resident() * 64, 0);
         s.visits.resize(steps, Visit::default());
         s.edits.reserve(edits);
         s.delta.reserve(edits);
-        for i in 0..s.tiles.len() {
+        for i in 0..w.tile_count() {
             let Some((brick, quads)) = w.geometry(i) else {
                 continue;
             };
             if quads.is_empty() {
                 continue;
             }
-            let shade = match s.tiles[i].lighting {
+            let tile = w.tile(i).ok_or(Error::Unavailable)?;
+            let shade = match tile.lighting {
                 Lighting::Ground(_) => {
+                    s.terrain.resize(4 * quads.len(), [0; 4]);
                     ground_vertices(&mut s.terrain, quads, |at, face| w.corner(i, at, face))?
                         .as_flattened()
                 }
@@ -403,6 +425,7 @@ pub extern "C" fn open(
             };
             upload(
                 i,
+                tile.key,
                 Some((brick, quads)),
                 w.light_page(i).unwrap(),
                 shade,
@@ -510,25 +533,27 @@ pub extern "C" fn apply(revision: f64, cut: f64) -> i32 {
         };
         let count = pending.dirty().len();
         for (slot, d) in pending.dirty().iter().enumerate() {
-            if !s.tiles[d.tile].draw {
+            let tile = pending.current().tile(d.tile).ok_or(Error::Unavailable)?;
+            if !tile.draw {
                 continue;
             }
-            let shade = if matches!(s.tiles[d.tile].lighting, Lighting::Structure { .. }) {
+            let shade = if matches!(tile.lighting, Lighting::Structure { .. }) {
                 pending.shade(slot, &mut s.shade)?;
                 s.shade.as_flattened_mut()[12 * CELLS + 729] = s.floors[d.tile];
                 s.shade.as_flattened()
-            } else if matches!(s.tiles[d.tile].lighting, Lighting::Ground(_)) {
-                ground_vertices(
-                    &mut s.terrain,
-                    pending.geometry(slot).unwrap().1,
-                    |at, face| pending.corner(slot, at, face),
-                )?
+            } else if matches!(tile.lighting, Lighting::Ground(_)) {
+                let quads = pending.geometry(slot).unwrap().1;
+                s.terrain.resize(4 * quads.len(), [0; 4]);
+                ground_vertices(&mut s.terrain, quads, |at, face| {
+                    pending.corner(slot, at, face)
+                })?
                 .as_flattened()
             } else {
                 &[]
             };
             upload(
                 d.tile,
+                tile.key,
                 if d.geometry {
                     pending.geometry(slot)
                 } else {
@@ -546,6 +571,7 @@ pub extern "C" fn apply(revision: f64, cut: f64) -> i32 {
             return Err(Error::Cancelled);
         }
         pending.commit(count, &s.bounds)?;
+        s.seen.resize(w.resident() * 64, 0);
         Ok(count)
     })
 }
