@@ -22,10 +22,9 @@ registerTest(
             return fetchFn(url, init);
           } });
           // The atmosphere comes after the buildings stand, as a still of a world does it.
-          const world = await mount(rt, { camera: cam, quality: 'high', enableAtmosphere: false, lighting: {maxLights:2, shadowLights:2} });
+          const world = await mount(rt, { quality: 'high', enableAtmosphere: false, lighting: {maxLights:2, shadowLights:2} });
           const hall = hallBox(world.root), mid = hall.getCenter(new THREE.Vector3()), top = hall.max.y;
           cam.position.set(mid.x + 10, top + 4, mid.z + 10); cam.lookAt(mid.x, top, mid.z);
-          await world.streamAround(cam);
           const prefix = 'generations/' + world.revision.baseDigest + '/';
           const text = new TextDecoder().decode(files.get(prefix + 'index.jsonl'));
           const { createRoomLight } = await import('./packages/library/sdk/three/core/worldInteriorLighting');
@@ -74,6 +73,8 @@ registerTest(
           world.updateStill(band);
           ok(cold > 0 && cold < 1 && cold === cover(), 'still window coverage ' + [cold, cover()]);
           world.updateStill(cam);
+          // Meter the cut on one pixel before restoring the canvas for the picture checks.
+          renderer.setSize(1, 1, false);
           world.attachAtmosphere(renderer, cam);
           world.updateStill(inside); world.render(inside);
           const target = world.postStats!.exposureEv;
@@ -86,6 +87,7 @@ registerTest(
           world.update(1/30, cam); world.render(cam);
           const moving = world.postStats!.exposureEv;
           ok(outdoor < moving && moving < target, 'ordinary exposure adapts ' + [outdoor, moving, target]);
+          renderer.setSize(64, 64, false);
           world.setWeather('rain');
           world.update(10, cam);
           const u = ((world.weather!.group.getObjectByName('ashfoxWorldWeather_precip') as THREE.Mesh).material as THREE.ShaderMaterial).uniforms;
@@ -105,7 +107,7 @@ registerTest(
           renderer.shadowMap.enabled = true;
           world.setTimeStage('night');
           cam.position.set(mid.x, hall.min.y + 6, mid.z); cam.lookAt(mid.x, hall.min.y, mid.z - 2);
-          await world.streamAround(cam);
+          world.updateStill(cam);
           const pendants = world.root.getObjectByName('library/std/asset/furniture/pendant.ashfox')!.children;
           let sunlight = 0;
           const casts = new Map<string, Set<string>>();
@@ -113,7 +115,8 @@ registerTest(
           const skyward = cam.clone();
           skyward.position.set(mid.x, top + 10, mid.z);
           const ground = new Map<THREE.Mesh, number>();
-          renderer.renderBufferDirect = function(camera, scene, geometry, material, object, group) {
+          // Stop at draw submission for the ground and shadow counts. Only rain and panes need pixels.
+          renderer.renderBufferDirect = function(camera, scene, geometry, material, object) {
             if (camera === skyward && object.parent?.name.startsWith('tile_') && material.name !== 'world_water')
               ground.set(object, Math.min(geometry.drawRange.count, geometry.index.count));
             if (material.isMeshDepthMaterial && object.castShadow) sunlight++;
@@ -129,7 +132,6 @@ registerTest(
                   casts.get(copy).add(geometry.id + '/' + j);
               }
             }
-            direct.call(this, camera, scene, geometry, material, object, group);
           };
           skyward.lookAt(mid);
           renderer.render(scene, skyward);
@@ -150,7 +152,6 @@ registerTest(
             const box = hallBox(world.root, slot), centre = box.getCenter(new THREE.Vector3());
             cam.position.set(centre.x, box.min.y + 6, centre.z);
             cam.lookAt(centre.x, box.min.y, centre.z - 2);
-            await world.streamAround(cam);
             world.updateStill(cam); casts.clear();
             for (let i = 0; i < 8 && casts.size < 3; i++) {
               world.update(0.1, cam);
