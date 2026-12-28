@@ -156,23 +156,7 @@ export class ChromeRenderer {
     child.once('exit', () => this.fail(new Error('Renderer process exited')));
     try {
       if (this.options?.observerBundle !== null) {
-        const target = await this.call(
-          'Target.createTarget',
-          { url: 'about:blank' },
-          undefined,
-          'start',
-        );
-        const attached = await this.call(
-          'Target.attachToTarget',
-          {
-            targetId: target.targetId,
-            flatten: true,
-          },
-          undefined,
-          'start',
-        );
-        this.session = String(attached.sessionId);
-        await this.call('Runtime.enable', {}, this.session, 'start');
+        this.session = (await this.openTarget('start')).sessionId;
         await this.installObserver();
       }
       void traceRender('browser ready');
@@ -312,24 +296,28 @@ export class ChromeRenderer {
   evaluate(expression: string): Promise<unknown> {
     return this.evaluateIn(this.session, expression);
   }
-  async withPage<T = unknown>(fn: (page: ChromePageSession) => Promise<T>): Promise<T> {
-    await this.start();
-    const target = await this.call(
-      'Target.createTarget',
-      { url: 'about:blank' },
-      undefined,
-      'page',
-    );
+  private async openTarget(phase: string): Promise<{ targetId: string; sessionId: string }> {
+    const target = await this.call('Target.createTarget', { url: 'about:blank' }, undefined, phase);
     const targetId = String(target.targetId);
     try {
       const attached = await this.call(
         'Target.attachToTarget',
         { targetId, flatten: true },
         undefined,
-        'page',
+        phase,
       );
       const sessionId = String(attached.sessionId);
-      await this.call('Runtime.enable', {}, sessionId, 'page');
+      await this.call('Runtime.enable', {}, sessionId, phase);
+      return { targetId, sessionId };
+    } catch (error) {
+      await this.call('Target.closeTarget', { targetId }, undefined, 'close').catch(() => {});
+      throw error;
+    }
+  }
+  async withPage<T = unknown>(fn: (page: ChromePageSession) => Promise<T>): Promise<T> {
+    await this.start();
+    const { targetId, sessionId } = await this.openTarget('page');
+    try {
       const page: ChromePageSession = {
         evaluate: <R = unknown>(expression: string) =>
           this.evaluateIn(sessionId, expression) as Promise<R>,
