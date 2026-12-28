@@ -209,6 +209,7 @@ export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary,
     stride: number,
     shoreBlocks: number,
     column: number,
+    footprint: 'full' | 'rim',
   ) => {
     const span = side * stride;
     const tile = { tx: minX / span, tz: minZ / span };
@@ -229,7 +230,7 @@ export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary,
             floor: new Int32Array(open).fill(-0x3fffffff),
             ceil: new Int32Array(open).fill(0x3fffffff),
           };
-    const square = { minX: x0, minZ: z0, side, margin, column };
+    const square = { minX: x0, minZ: z0, side, margin, column, footprint };
     // Include the padded samples and the grid nodes on both sides of each contour.
     const edge = margin * stride + s.stepBlocks;
     const landforms = terrain.landforms.filter(({ x, z, radiusBlocks }) => {
@@ -253,6 +254,7 @@ export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary,
       stride,
       shoreBlocks,
       column,
+      'full',
     );
     const cells = side * side;
     const [heights, waterLevelTicks] = [new Int32Array(cells), new Int32Array(cells)];
@@ -289,5 +291,9 @@ export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary,
       slope,
     };
   };
-  return { ground, paddedAtScale };
+  const rim = (minX: number, minZ: number, step: number) => {
+    const { heights, waterLevels } = paddedAtScale(minX, minZ, step, 0, step, 'rim').padded;
+    return { heights, waterLevels };
+  };
+  return { ground, rim };
 };

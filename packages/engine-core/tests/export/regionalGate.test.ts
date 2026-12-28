@@ -247,6 +247,22 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
   input.columns.lip.fill(grass.side);
   input.columns.rock.fill(context.layers.bridge);
   const slope = delivery.runRegionalJob({ kind: 'leaf', input }, context);
+  // The first column spans y = -17 through 16, including the two partial end bricks.
+  const { directory, slices } = delivery.runRegionalJob(
+    { kind: 'leaf', input: { ...input, tx: -1, tz: -1 } },
+    { ...context, floorTick: -33 },
+  ).voxels!;
+  const occupied = directory.bricks.flatMap(({ at: [x, y, z], grid }) =>
+    x === -side / 16 && z === -side / 16
+      ? Array.from({ length: 16 }, (_, i) => i)
+          .filter((i) => slices[grid]![32 * i]! & 1)
+          .map((i) => 16 * y + i)
+      : [],
+  );
+  assert.deepEqual(
+    occupied,
+    Array.from({ length: 34 }, (_, i) => i - 17),
+  );
   // One half-block of soil must reach both editable terrain and bounced light.
   const soil = delivery.runRegionalJob(
     { kind: 'leaf', input },
