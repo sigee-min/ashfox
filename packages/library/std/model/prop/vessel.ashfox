@@ -12,26 +12,211 @@ module vessel {
     chart rim { layout = box; }
     chart lip { layout = box; }
   }
+  export component HandledJugBase {
+    requires rig frame : rigid.RigidRig;
+    requires surface skin : VesselSurface;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube foot {
+          collision {
+            mode = proxy;
+            box { from = (-0.5u, 2u, -1u); to = (2.5u, 6u, 0u); }
+            box { from = (-0.5u, 2u, 2u); to = (2.5u, 6u, 3u); }
+            box { from = (-1u, 1u, -0.5u); to = (3u, 2u, 2.5u); }
+            box { from = (3.5u, 3u, 0.75u); to = (4u, 5u, 1.25u); }
+            box { from = (-1u, 2u, 0u); to = (0u, 6u, 2u); }
+            box { from = (2u, 2u, 0u); to = (3u, 6u, 2u); }
+            box { from = (0u, 0u, 0u); to = (2u, 1u, 2u); }
+            box { from = (-1u, 6u, 0.5u); to = (0u, 7u, 1.5u); }
+            box { from = (1.5u, 6u, 0.5u); to = (2.5u, 7u, 1.5u); }
+            box { from = (3u, 2u, 0.5u); to = (4u, 3u, 1.5u); }
+            box { from = (3u, 5u, 0.5u); to = (4u, 6u, 1.5u); }
+            box { from = (-0.5u, 6u, -0.5u); to = (2.5u, 7u, 0.5u); }
+            box { from = (-0.5u, 6u, 1.5u); to = (2.5u, 7u, 2.5u); }
+          }
+          at = (-1u, 0u, -1u); size = (2u, 1u, 2u); surface = skin.foot;
+        }
+        locator neck {
+          role = "cargo"; at = (0u, 2u, 0u);
+          capacity = (2u, 4u, 2u); load = (1u, 2u, 1u);
+          entry = (0u, 6u, 0u); exit = (0u, 6u, 0u);
+        }
+      }
+    }
+  }
+  export component HandledAmphoraBase {
+    requires rig frame : rigid.RigidRig;
+    requires surface skin : VesselSurface;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube foot {
+          collision {
+            mode = proxy;
+            box { from = (0u, 2u, -1u); to = (2u, 6u, 0u); }
+            box { from = (0u, 2u, 2u); to = (2u, 6u, 3u); }
+            box { from = (-1u, 1u, -0.5u); to = (3u, 2u, 2.5u); }
+            box { from = (3.5u, 3u, 0.75u); to = (4u, 5u, 1.25u); }
+            box { from = (-1u, 2u, 0u); to = (0u, 7u, 2u); }
+            box { from = (2u, 2u, 0u); to = (3u, 7u, 2u); }
+            box { from = (0u, 0u, 0u); to = (2u, 1u, 2u); }
+            box { from = (3u, 2u, 0.5u); to = (4u, 3u, 1.5u); }
+            box { from = (3u, 5u, 0.5u); to = (4u, 6u, 1.5u); }
+            box { from = (-1u, 6u, -1u); to = (3u, 7u, 0u); }
+            box { from = (-1u, 6u, 2u); to = (3u, 7u, 3u); }
+          }
+          at = (-1u, 0u, -1u); size = (2u, 1u, 2u); surface = skin.foot;
+        }
+        locator neck {
+          role = "cargo"; at = (0u, 2u, 0u);
+          capacity = (2u, 4u, 2u); load = (1u, 2u, 1u);
+          entry = (0u, 6u, 0u); exit = (0u, 6u, 0u);
+        }
+      }
+    }
+  }
+  export component HandledPitcherBase {
+    requires rig frame : rigid.RigidRig;
+    requires surface skin : VesselSurface;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube foot {
+          collision {
+            mode = proxy;
+            box { from = (0.5u, 2u, -0.5u); to = (2.5u, 5u, 0.5u); }
+            box { from = (0.5u, 2u, 2.5u); to = (2.5u, 5u, 3.5u); }
+            box { from = (-0.5u, 1u, -0.5u); to = (3.5u, 2u, 3.5u); }
+            box { from = (4u, 2u, 1.25u); to = (4.5u, 4u, 1.75u); }
+            box { from = (-0.5u, 2u, 0.5u); to = (0.5u, 5u, 2.5u); }
+            box { from = (2.5u, 2u, 0.5u); to = (3.5u, 5u, 2.5u); }
+            box { from = (0u, 0u, 0u); to = (3u, 1u, 3u); }
+            box { from = (-0.5u, 5u, 1u); to = (0.5u, 6u, 2u); }
+            box { from = (2u, 5u, 1u); to = (3u, 6u, 2u); }
+            box { from = (3.5u, 1u, 1u); to = (4.5u, 2u, 2u); }
+            box { from = (3.5u, 4u, 1u); to = (4.5u, 5u, 2u); }
+            box { from = (0u, 5u, 0u); to = (3u, 6u, 1u); }
+            box { from = (0u, 5u, 2u); to = (3u, 6u, 3u); }
+          }
+          at = (-1.5u, 0u, -1.5u); size = (3u, 1u, 3u); surface = skin.foot;
+        }
+        locator neck {
+          role = "cargo"; at = (0u, 2u, 0u);
+          capacity = (2u, 3u, 2u); load = (1u, 2u, 1u);
+          entry = (0u, 5u, 0u); exit = (0u, 5u, 0u);
+        }
+      }
+    }
+  }
+  export component HandledCarafeBase {
+    requires rig frame : rigid.RigidRig;
+    requires surface skin : VesselSurface;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube foot {
+          collision {
+            mode = proxy;
+            box { from = (-0.5u, 2u, -0.5u); to = (3.5u, 5u, 0.5u); }
+            box { from = (-0.5u, 2u, 2.5u); to = (3.5u, 5u, 3.5u); }
+            box { from = (-0.5u, 1u, -0.5u); to = (3.5u, 2u, 3.5u); }
+            box { from = (4u, 2u, 1.25u); to = (4.5u, 4u, 1.75u); }
+            box { from = (-0.5u, 2u, 0.5u); to = (0.5u, 5u, 2.5u); }
+            box { from = (2.5u, 2u, 0.5u); to = (3.5u, 5u, 2.5u); }
+            box { from = (0u, 0u, 0u); to = (3u, 1u, 3u); }
+            box { from = (0u, 5u, 1u); to = (1u, 6u, 2u); }
+            box { from = (2.5u, 5u, 1u); to = (3.5u, 6u, 2u); }
+            box { from = (3.5u, 1u, 1u); to = (4.5u, 2u, 2u); }
+            box { from = (3.5u, 4u, 1u); to = (4.5u, 5u, 2u); }
+            box { from = (0u, 5u, 0u); to = (3u, 6u, 1u); }
+            box { from = (0u, 5u, 2u); to = (3u, 6u, 3u); }
+          }
+          at = (-1.5u, 0u, -1.5u); size = (3u, 1u, 3u); surface = skin.foot;
+        }
+        locator neck {
+          role = "cargo"; at = (0u, 2u, 0u);
+          capacity = (2u, 3u, 2u); load = (1u, 2u, 1u);
+          entry = (0u, 5u, 0u); exit = (0u, 5u, 0u);
+        }
+      }
+    }
+  }
+  export component FootedVaseBase {
+    requires rig frame : rigid.RigidRig;
+    requires surface skin : VesselSurface;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube foot {
+          collision {
+            mode = proxy;
+            box { from = (-1u, 2u, -1u); to = (3u, 5u, 0u); }
+            box { from = (-1u, 2u, 2u); to = (3u, 5u, 3u); }
+            box { from = (-1u, 1u, -1u); to = (3u, 2u, 3u); }
+            box { from = (-0.5u, 5u, 0.5u); to = (0.5u, 6u, 1.5u); }
+            box { from = (1.5u, 5u, 0.5u); to = (2.5u, 6u, 1.5u); }
+            box { from = (0u, 0u, 0u); to = (2u, 1u, 2u); }
+            box { from = (-1u, 2u, 0u); to = (0u, 5u, 2u); }
+            box { from = (2u, 2u, 0u); to = (3u, 5u, 2u); }
+            box { from = (-0.5u, 5u, -0.5u); to = (2.5u, 6u, 0.5u); }
+            box { from = (-0.5u, 5u, 1.5u); to = (2.5u, 6u, 2.5u); }
+          }
+          at = (-1u, 0u, -1u); size = (2u, 1u, 2u); surface = skin.foot;
+        }
+        locator neck {
+          role = "cargo"; at = (0u, 2u, 0u);
+          capacity = (2u, 3u, 2u); load = (1u, 2u, 1u);
+          entry = (0u, 5u, 0u); exit = (0u, 5u, 0u);
+        }
+      }
+    }
+  }
+  export component FootedHerbJarBase {
+    requires rig frame : rigid.RigidRig;
+    requires surface skin : VesselSurface;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube foot {
+          collision {
+            mode = proxy;
+            box { from = (-1u, 2u, -1u); to = (3u, 4u, 0u); }
+            box { from = (-1u, 2u, 2u); to = (3u, 4u, 3u); }
+            box { from = (-1u, 1u, -1u); to = (3u, 2u, 3u); }
+            box { from = (-0.5u, 4u, 0.5u); to = (0.5u, 5u, 1.5u); }
+            box { from = (1.5u, 4u, 0.5u); to = (2.5u, 5u, 1.5u); }
+            box { from = (0u, 0u, 0u); to = (2u, 1u, 2u); }
+            box { from = (-1u, 2u, 0u); to = (0u, 4u, 2u); }
+            box { from = (2u, 2u, 0u); to = (3u, 4u, 2u); }
+            box { from = (-0.5u, 4u, -0.5u); to = (2.5u, 5u, 0.5u); }
+            box { from = (-0.5u, 4u, 1.5u); to = (2.5u, 5u, 2.5u); }
+          }
+          at = (-1u, 0u, -1u); size = (2u, 1u, 2u); surface = skin.foot;
+        }
+        locator neck {
+          role = "cargo"; at = (0u, 2u, 0u);
+          capacity = (2u, 2u, 2u); load = (1u, 2u, 1u);
+          entry = (0u, 4u, 0u); exit = (0u, 4u, 0u);
+        }
+      }
+    }
+  }
   export component Vessel {
+    param offset : unit = 0u;
     param height : unit = 4u;
     requires rig frame : rigid.RigidRig;
     requires surface skin : VesselSurface;
     bind bone root to frame.root;
     geometry {
       bone root {
-        cube foot { at = (-1u, 0u, -1u); size = (2u, 1u, 2u); surface = skin.foot; }
-        cube bottom { at = (-2u, 1u, -2u); size = (4u, 1u, 4u); surface = skin.bottom; }
-        cube front { at = (-2u, 2u, -2u); size = (4u, height - 1u, 1u); surface = skin.side; }
-        cube back { at = (-2u, 2u, 1u); size = (4u, height - 1u, 1u); surface = skin.side; }
-        cube left { at = (-2u, 2u, -1u); size = (1u, height - 1u, 2u); mirror_x = right; surface = skin.end; }
-        cube north { at = (-1.5u, height + 1u, -1.5u); size = (3u, 1u, 1u); surface = skin.rim; }
-        cube south { at = (-1.5u, height + 1u, 0.5u); size = (3u, 1u, 1u); surface = skin.rim; }
-        cube west { at = (-1.5u, height + 1u, -0.5u); size = (1u, 1u, 1u); mirror_x = east; surface = skin.lip; }
-        locator neck {
-          role = "cargo"; at = (0u, 2u, 0u);
-          capacity = (2u, height - 1u, 2u); load = (1u, 2u, 1u);
-          entry = (0u, height + 1u, 0u); exit = (0u, height + 1u, 0u);
-        }
+        cube bottom { collision { mode = exclude; } at = (-2u, 1u, -2u + offset); size = (4u, 1u, 4u); surface = skin.bottom; }
+        cube front { collision { mode = exclude; } at = (-2u, 2u, -2u + offset); size = (4u, height - 1u, 1u); surface = skin.side; }
+        cube back { collision { mode = exclude; } at = (-2u, 2u, 1u + offset); size = (4u, height - 1u, 1u); surface = skin.side; }
+        cube left { collision { mode = exclude; } at = (-2u, 2u, -1u + offset); size = (1u, height - 1u, 2u); mirror_x = right; surface = skin.end; }
+        cube north { collision { mode = exclude; } at = (-1.5u, height + 1u, -1.5u + offset); size = (3u, 1u, 1u); surface = skin.rim; }
+        cube south { collision { mode = exclude; } at = (-1.5u, height + 1u, 0.5u + offset); size = (3u, 1u, 1u); surface = skin.rim; }
+        cube west { collision { mode = exclude; } at = (-1.5u, height + 1u, -0.5u + offset); size = (1u, 1u, 1u); mirror_x = east; surface = skin.lip; }
       }
     }
   }
@@ -48,8 +233,8 @@ module vessel {
     }
   }
   export component HandledVessel {
+    param offset : unit = 0u;
     param height : unit = 4u;
-    param foot : unit = 3u;
     param depth : unit = 4u;
     param shoulder : unit = 2u;
     param mouth : unit = 3u;
@@ -60,26 +245,20 @@ module vessel {
     bind bone root to frame.root;
     geometry {
       bone root {
-        cube foot { at = (-foot / 2, 0u, -foot / 2); size = (foot, 1u, foot); surface = skin.foot; }
-        cube belly { at = (-2u, 1u, -depth / 2); size = (4u, 1u, depth); surface = skin.bottom; }
-        cube front { at = (-shoulder / 2, 2u, -2u); size = (shoulder, height - 1u, 1u); surface = skin.side; }
-        cube back { at = (-shoulder / 2, 2u, 1u); size = (shoulder, height - 1u, 1u); surface = skin.side; }
-        cube west { at = (-2u, 2u, -1u); size = (1u, height - 1u, 2u); mirror_x = east; surface = skin.end; }
-        cube rim { at = (-mouth / 2, height + 1u, -mouth / 2); size = (mouth, 1u, 1u); surface = skin.rim; }
-        cube rear { at = (-mouth / 2, height + 1u, mouth / 2 - 1u); size = (mouth, 1u, 1u); surface = skin.rim; }
-        cube lip { at = (-mouth / 2 - spout, height + 1u, 1u - mouth / 2); size = (1u, 1u, mouth - 2u); surface = skin.lip; }
-        cube returnLip { at = (1u - spout, height + 1u, 1u - mouth / 2); size = (1u, 1u, mouth - 2u); surface = skin.lip; }
-        cube lower { at = (2u, height - 3u, -0.5u); size = (1u, 1u, 1u); surface = hardware.grip; }
-        cube heel { at = (2.25u, height - 2.25u, -0.5u); size = (1u, 1u, 1u); inflate = -0.25u; surface = hardware.grip; }
-        cube grip { at = (2.25u, height - 1.75u, -0.5u); size = (1u, 1u, 1u); inflate = -0.25u; surface = hardware.grip; }
-        cube stem { at = (2.25u, height - 1.25u, -0.5u); size = (1u, 1u, 1u); inflate = -0.25u; surface = hardware.grip; }
-        cube bend { at = (2.25u, height - 0.75u, -0.5u); size = (1u, 1u, 1u); inflate = -0.25u; surface = hardware.grip; }
-        cube upper { at = (2u, height, -0.5u); size = (1u, 1u, 1u); surface = hardware.grip; }
-        locator neck {
-          role = "cargo"; at = (0u, 2u, 0u);
-          capacity = (2u, height - 1u, 2u); load = (1u, 2u, 1u);
-          entry = (0u, height + 1u, 0u); exit = (0u, height + 1u, 0u);
-        }
+        cube belly { collision { mode = exclude; } at = (-2u, 1u, -depth / 2 + offset); size = (4u, 1u, depth); surface = skin.bottom; }
+        cube front { collision { mode = exclude; } at = (-shoulder / 2, 2u, -2u + offset); size = (shoulder, height - 1u, 1u); surface = skin.side; }
+        cube back { collision { mode = exclude; } at = (-shoulder / 2, 2u, 1u + offset); size = (shoulder, height - 1u, 1u); surface = skin.side; }
+        cube west { collision { mode = exclude; } at = (-2u, 2u, -1u + offset); size = (1u, height - 1u, 2u); mirror_x = east; surface = skin.end; }
+        cube rim { collision { mode = exclude; } at = (-mouth / 2, height + 1u, -mouth / 2 + offset); size = (mouth, 1u, 1u); surface = skin.rim; }
+        cube rear { collision { mode = exclude; } at = (-mouth / 2, height + 1u, mouth / 2 - 1u + offset); size = (mouth, 1u, 1u); surface = skin.rim; }
+        cube lip { collision { mode = exclude; } at = (-mouth / 2 - spout, height + 1u, 1u - mouth / 2 + offset); size = (1u, 1u, mouth - 2u); surface = skin.lip; }
+        cube returnLip { collision { mode = exclude; } at = (1u - spout, height + 1u, 1u - mouth / 2 + offset); size = (1u, 1u, mouth - 2u); surface = skin.lip; }
+        cube lower { collision { mode = exclude; } at = (2u, height - 3u, -0.5u + offset); size = (1u, 1u, 1u); surface = hardware.grip; }
+        cube heel { collision { mode = exclude; } at = (2.25u, height - 2.25u, -0.5u + offset); size = (1u, 1u, 1u); inflate = -0.25u; surface = hardware.grip; }
+        cube grip { collision { mode = exclude; } at = (2.25u, height - 1.75u, -0.5u + offset); size = (1u, 1u, 1u); inflate = -0.25u; surface = hardware.grip; }
+        cube stem { collision { mode = exclude; } at = (2.25u, height - 1.25u, -0.5u + offset); size = (1u, 1u, 1u); inflate = -0.25u; surface = hardware.grip; }
+        cube bend { collision { mode = exclude; } at = (2.25u, height - 0.75u, -0.5u + offset); size = (1u, 1u, 1u); inflate = -0.25u; surface = hardware.grip; }
+        cube upper { collision { mode = exclude; } at = (2u, height, -0.5u + offset); size = (1u, 1u, 1u); surface = hardware.grip; }
       }
     }
   }

@@ -37,5 +37,6 @@ model footed_vase {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : vessel.Vessel { height = 4u; frame = rigid.RigidRig; skin = FootedVaseFinish; }
+  use body : vessel.FootedVaseBase { frame = rigid.RigidRig; skin = FootedVaseFinish; }
+  use shell : vessel.Vessel { height = 4u; frame = rigid.RigidRig; skin = FootedVaseFinish; }
 }

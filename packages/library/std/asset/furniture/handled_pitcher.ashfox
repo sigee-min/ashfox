@@ -9,7 +9,8 @@ model handled_pitcher {
   anchor inspect : frame.Examine { at = (0u, 5u, 0u); action = "pour"; }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : vessel.HandledVessel {
+  use body : vessel.HandledPitcherBase { frame = rigid.RigidRig; skin = finishes.HandledPitcherFinish; }
+  use shell : vessel.HandledVessel {
     frame = rigid.RigidRig; skin = finishes.HandledPitcherFinish; hardware = vessel.GripFinish;
   }
 }
