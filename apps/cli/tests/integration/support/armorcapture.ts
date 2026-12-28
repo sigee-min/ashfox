@@ -69,8 +69,7 @@ export const verifyRigTracking = async (
   expectedRig: string,
   expectedSetId: string,
   clips: readonly string[],
-  outDir: string,
-): Promise<Record<string, string>> => {
+): Promise<void> => {
   const prepared = prepare(sealObservation({ file: hostFile }));
   assert.ok(prepared.product?.kind === 'model' && prepared.document);
   const equipment = await resolveRenderEquipment(
@@ -130,7 +129,6 @@ export const verifyRigTracking = async (
   } finally {
     handle.dispose();
   }
-  return writeEquipmentGlbs(equipment, outDir, expectedSetId);
 };
 
 export const countDiffPixels = (equippedPng: Buffer, basePng: Buffer, minDelta = 24): number => {
@@ -257,11 +255,11 @@ export const verifyCrossRigNegatives = async (dir: string, runAsync?: RunCli): P
     const mismatch = (error: unknown) =>
       error instanceof AshfoxEquipError && error.code === 'equip.rig-mismatch';
     await assert.rejects(
-      verifyRigTracking(human, { armor_head: quad.armor_head! }, 'BipedRig', 'pair', [], dir),
+      verifyRigTracking(human, { armor_head: quad.armor_head! }, 'BipedRig', 'pair', []),
       mismatch,
     );
     await assert.rejects(
-      verifyRigTracking(horse, { armor_head: biped.armor_head! }, 'QuadrupedRig', 'herd', [], dir),
+      verifyRigTracking(horse, { armor_head: biped.armor_head! }, 'QuadrupedRig', 'herd', []),
       mismatch,
     );
     return;
@@ -294,33 +292,27 @@ const captureArmorSet = async (
   rig: 'BipedRig' | 'QuadrupedRig',
   setId: string,
   views: readonly CaptureViewSpec[],
-  clips?: readonly string[],
 ): Promise<void> =>
   withTempDir('ashfox-armor-glbs-', async (glbDir) => {
     const { host, slots } = writeArmorFixture(glbDir, rig, setId);
-    const glbs = clips
-      ? await verifyRigTracking(host, slots, rig, setId, clips, glbDir)
-      : writeEquipmentGlbs(
-          (await resolveRenderEquipment(
-            { file: host, equipment: slots },
-            CLI_BIN,
-            new AbortController().signal,
-          ))!,
-          glbDir,
-          setId,
-        );
+    const glbs = writeEquipmentGlbs(
+      (await resolveRenderEquipment(
+        { file: host, equipment: slots },
+        CLI_BIN,
+        new AbortController().signal,
+      ))!,
+      glbDir,
+      setId,
+    );
     await verifyEquippedViews(tools, host, equipArgs(glbs), views);
   });
 
 export const testKnightArmorCapture = (tools: ArmorCaptureTools): Promise<void> =>
-  captureArmorSet(tools, 'BipedRig', 'pair', KNIGHT_CAPTURE_VIEWS.slice(0, 1), ['walk', 'reach']);
+  captureArmorSet(tools, 'BipedRig', 'pair', KNIGHT_CAPTURE_VIEWS.slice(0, 1));
 export const testKnightFlipbookCapture = (tools: ArmorCaptureTools): Promise<void> =>
   captureArmorSet(tools, 'BipedRig', 'pair', KNIGHT_CAPTURE_VIEWS.slice(1));
 export const testBardingArmorCapture = async (tools: ArmorCaptureTools): Promise<void> => {
-  await captureArmorSet(tools, 'QuadrupedRig', 'herd', BARDING_CAPTURE_VIEWS.slice(0, 1), [
-    'walk',
-    'gallop',
-  ]);
+  await captureArmorSet(tools, 'QuadrupedRig', 'herd', BARDING_CAPTURE_VIEWS.slice(0, 1));
   await withTempDir('ashfox-armor-glbs-', (dir) => verifyCrossRigNegatives(dir, tools.runAsync));
 };
 export const testBardingFlipbookCapture = (tools: ArmorCaptureTools): Promise<void> =>

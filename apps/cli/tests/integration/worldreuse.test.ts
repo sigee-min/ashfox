@@ -8,10 +8,10 @@ import { KIT, WORLD } from './support/multiviewworld';
 import { withTempDir, writeAssetFixture } from './support/observecheck';
 import { assertWorldPng } from './support/worldframe';
 import { baseAtmosphere } from '../../../../packages/engine-core/tests/support/worldatmo';
-import { bundleWorldHarness, withObserverBundle } from './support/observer';
+import { withWorldHarness } from './support/observer';
 
 const main = async (): Promise<void> =>
-  withObserverBundle(await bundleWorldHarness(), async (browser) => {
+  withWorldHarness(async (browser) => {
     await withTempDir('ashfox-reuse-', async (dir) => {
       const file = writeAssetFixture(
         dir,

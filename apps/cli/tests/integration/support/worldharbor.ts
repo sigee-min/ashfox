@@ -8,7 +8,7 @@ import { resolveWorldObservationLook } from '@ashfox/render-core/observation/con
 import { prepareObservation, sealObservation } from '../../../src/observe/prepare';
 import { startWorldAssetServer } from '../../../src/observe/worldAssets';
 import { resolveWorldViewCamera, worldIntent } from '../../../src/observe/worldView';
-import { bundleWorldHarness, withObserverBundle } from './observer';
+import { withWorldHarness } from './observer';
 
 const SHOWCASE = path.resolve(__dirname, '../../../../../docs/showcase');
 const DOCK = 'at = (18m, 10m, 80m); target = (-6m, 5m, 36m); stage =';
@@ -84,7 +84,7 @@ export const testWorldHarbor = async (): Promise<void> => {
       'pier exit',
     );
   }
-  await withObserverBundle(await bundleWorldHarness(), async (browser) => {
+  await withWorldHarness(async (browser) => {
     const server = await browser.worldAssets(files, () => startWorldAssetServer(files));
     const shoot = async (name: keyof typeof SHOTS, withoutLife = false) => {
       const view = selections.get(name)!.view;

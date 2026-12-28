@@ -167,7 +167,7 @@ const verifyCrossRigCliErrorDecode = async (dir: string): Promise<void> => {
   ] as const) {
     await withGlbDir(async (dir) => {
       const { host, slots } = writeArmorFixture(dir, rig, set);
-      await verifyRigTracking(host, slots, rig, set, [...clips], dir);
+      await verifyRigTracking(host, slots, rig, set, [...clips]);
     });
   }
 })().catch((error) => {
