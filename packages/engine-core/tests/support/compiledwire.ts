@@ -7,8 +7,15 @@ import { buildStandaloneWorkspace } from '../../src/project/directory/slice';
 import { compileDirectoryWorkspace } from './camera';
 import { loadStdLibsCached } from './stdlibs';
 import type { ManifestCase } from './gamecases';
+import { parseGlbJson } from './glb';
+import type { GltfDocument } from '../../src/export/targets/gltf/contract';
 
 const REPO = path.resolve(__dirname, '../../../..');
+const weapons = [
+  ['signal_charge', 1, false],
+  ['kestrel', 1, true],
+  ['osprey', 2, true],
+] as const;
 const copySources = (root: string) => {
   const source = (kind: string, name: string, format: string, id: string) => {
     const rel = `assets/${kind}/${name}.ashfox`;
@@ -119,6 +126,14 @@ const copySources = (root: string) => {
   );
   return [
     ...holds,
+    ...weapons.map(([name, hands]) => {
+      const model = loadStdLibsCached().get('std/asset/folk/shooter/' + name)!;
+      fs.writeFileSync(
+        path.join(root, 'assets/models', name + '.ashfox'),
+        model.replace('hands = 2', 'hands = ' + hands),
+      );
+      return { kind: 'models', name, format: 'glb', id: name };
+    }),
     source('models', 'tideline_heron', 'glb', 'bird.heron'),
     { kind: 'sprites', name: 'stitched_panel', format: 'png', id: 'ui.panel' },
     source('structures', 'kiln_hall', 'glb', 'structure.kiln'),
@@ -257,6 +272,18 @@ export const compiledManifests = async (): Promise<readonly ManifestCase[]> => {
       }
       const json = new TextDecoder().decode(file.bytes);
       const manifest = readGameAssetManifest(JSON.parse(json));
+      for (const [id, hands, hasOffhandGrip] of weapons) {
+        const item = manifest.assets.find((a) => a.id === id);
+        assert.ok(item?.kind === 'model');
+        const path = `assets/wire_${audio}/game-assets/${item.model}`;
+        const gltf = parseGlbJson<GltfDocument>(original.get(path)!);
+        const root = gltf.extras!.ashfox!;
+        const props = root.hooks!.meta.find((m) => m.id === 'weapon')!.props;
+        assert.equal(props.hands, hands);
+        assert.deepEqual(root.weapon, { ...props, twoHanded: hands === 2, hasOffhandGrip });
+        const node = gltf.nodes[gltf.scenes[0]!.nodes[0]!]!;
+        assert.deepEqual(node.extras!.ashfox!.weapon, root.weapon);
+      }
       assert.deepEqual(
         new Set(manifest.assets.map((asset) => asset.id)),
         new Set(sources.map((s) => s.id)),
