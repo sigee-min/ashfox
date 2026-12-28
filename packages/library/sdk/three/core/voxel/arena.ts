@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { publishPageCaster } from '../shadowCasters';
 import type { RegionalLight } from '../../../spec/regionalIndex';
 import { VoxelTrimPlacement, type VoxelTrimSource } from './trim';
 
@@ -170,6 +171,9 @@ class VoxelBank {
     this.light.dispose();
   }
 }
+// A page replacement changes the brick. Authored trim extending beyond it is
+// published separately by the exact carrier row that changed.
+const brickCasterBounds = new THREE.Box3(new THREE.Vector3(), new THREE.Vector3(16, 16, 16));
 class VoxelSlot {
   readonly meshes: THREE.Mesh[] = [];
   readonly tables: VoxelTables;
@@ -236,7 +240,11 @@ class VoxelSlot {
     const [x, y, z] = draw.at;
     const px = [x, -z, -x, z][yaw]!,
       pz = [z, x, -z, -x][yaw]!;
-    if (draw.trim) draw.trim.changed = () => this.show();
+    if (draw.trim)
+      draw.trim.changed = (bounds) => {
+        this.show();
+        if (!bounds.isEmpty()) publishPageCaster(this.meshes[0]!, bounds);
+      };
     for (const pane of layout.panes || draw.trim?.panes ? [false, true] : [false]) {
       const mesh = new THREE.Mesh(this.live.geometry, mount.material(draw.terrain, pane));
       mesh.position
@@ -270,6 +278,7 @@ class VoxelSlot {
     const old = this.live;
     if (this.geometry) {
       this.live = this.spare;
+      publishPageCaster(this.meshes[0]!, brickCasterBounds);
       this.reserve = old === this.live ? undefined : old;
     } else {
       const light = old.light;

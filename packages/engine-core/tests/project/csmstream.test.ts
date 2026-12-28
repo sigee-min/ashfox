@@ -194,6 +194,18 @@ export async function run(arg: { worldState: any }) {
         atmo.update(camera, 1 / 60); lighting.renderPointShadows(renderer, scene, camera); renderer.render(scene, camera);
       }
       completedFullShadow = previouslyShadowed.every((l) => l.shadow.intensity === 1 && !l.shadow.needsUpdate);
+      if (tier === 'balanced') {
+        const draws = [0, 0];
+        casters.forEach((mesh, i) => mesh.onBeforeShadow = (_r, _s, _v, light) => {
+          if (light instanceof THREE.OrthographicCamera) draws[i]++;
+        });
+        for (const [x, fixed, moving] of [[2,1,1], [3,2,2], [4,1,2], [5,1,2]]) {
+          casters[1].position.x = x;
+          draws.fill(0);
+          atmo.update(camera, 1/60); renderer.render(scene, camera);
+          ok(draws[0] === fixed && draws[1] === moving, 'sun caster draws ' + [x,...draws]);
+        }
+      }
       const priorPos = previouslyShadowed.map((l) => l.position.toArray());
       const priorMaps = previouslyShadowed.map((l) => l.shadow.map);
       camera.position.z = 25; camera.lookAt(0, 0, 0);

@@ -360,11 +360,8 @@
       "lines": 247,
       "cognitive": 65
     },
-    "packages/library/sdk/three/core/shadowCasters.ts::createPointCasterIndex": {
-      "cognitive": 50
-    },
     "packages/library/sdk/three/core/temporalCamera/frameBindings.ts::createPhase2FrameController": {
-      "lines": 233,
+      "lines": 232,
       "cognitive": 68
     },
     "packages/library/sdk/three/core/vfx.ts::createVfxService": {
@@ -374,8 +371,8 @@
       "cognitive": 29
     },
     "packages/library/sdk/three/core/worldAtmo.ts::createAshfoxWorldAtmosphere": {
-      "lines": 538,
-      "cognitive": 163
+      "lines": 532,
+      "cognitive": 156
     },
     "packages/library/sdk/three/core/worldAtmoMaterials.ts::bindAerialWorldMaterial": {
       "cognitive": 39

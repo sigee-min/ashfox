@@ -48,8 +48,6 @@ import {
   deduplicateWorldMaterials,
   releaseFloraDepthMaterials,
 } from '../../../library/sdk/three/core/worldFlora';
-import { createPointCasterIndex } from '../../../library/sdk/three/core/shadowCasters';
-import { WorldCascades } from '../../../library/sdk/three/core/worldCascades';
 import { binaryFiles, exportProject } from './fixture';
 
 const relativePosix = (owner: string, spec: string): string =>
@@ -1698,42 +1696,6 @@ structure jamb_cut {
           for (const c of [c0!, c1!, alt!]) [c.m, c.map].forEach((r) => r.dispose());
         }
       }
-      const [pScene, pCam] = [new THREE.Scene(), new THREE.PerspectiveCamera()];
-      const pMesh = Object.assign(ms[0]!, { castShadow: true, customDepthMaterial: dLeaf });
-      pScene.add(pMesh);
-      const idx = createPointCasterIndex();
-      let pDirty = 0;
-      const bump = () => void (pDirty += 1);
-      idx.collect(pScene, pCam, bump);
-      idx.collect(pScene, pCam, bump);
-      dLeaf.alphaTest = 0.25;
-      idx.collect(pScene, pCam, bump);
-      assert.equal(pDirty, 2);
-      const pts = (z: number) =>
-        [-1, 1].flatMap((x) => [-1, 1].map((y) => new THREE.Vector3(x, y, z)));
-      const casc = new WorldCascades();
-      const csm = {
-        camera: pCam,
-        lightDirection: new THREE.Vector3(0, -1, 0),
-        lightMargin: 10,
-        shadowMapSize: 1024,
-        lights: [new THREE.DirectionalLight(), new THREE.DirectionalLight()],
-        frustums: [0, 1].map(() => ({ vertices: { near: pts(-1), far: pts(1) } })),
-        updateFrustums() {},
-      };
-      pCam.updateMatrixWorld();
-      casc.update(csm as never, pCam);
-      assert.equal(casc.getDirtyMask(), 3);
-      csm.lights[1]!.shadow.needsUpdate = false;
-      for (let f = 0; f < 2; f++) {
-        casc.update(csm as never, pCam);
-        assert.equal(casc.getDirtyMask(), 1);
-        assert.equal(csm.lights[1]!.shadow.needsUpdate, false);
-      }
-      casc.invalidate();
-      casc.update(csm as never, pCam);
-      assert.equal(casc.getDirtyMask(), 3);
-      assert.equal(csm.lights[1]!.shadow.needsUpdate, true);
       releaseFloraDepthMaterials(clk);
       geo.dispose();
       tex.dispose();

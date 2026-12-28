@@ -1538,8 +1538,6 @@ class RegionalWorld {
     this.actors.reset();
     this.particles?.reset();
     this.frame(time, camera, true);
-    // A still needs fresh cascades even when the host throttles shadow updates.
-    if (this.renderer?.shadowMap) this.renderer.shadowMap.needsUpdate = true;
   }
 
   private dispose(): void {

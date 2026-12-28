@@ -1,205 +1,324 @@
 import * as THREE from 'three';
+import type { PointShadowBounds } from '../../spec/pointShadows';
 import type { ThreeCsm } from './adapter';
+import {
+  ensureTargetFramebuffer,
+  withDepthBlitState,
+  withRenderPassState,
+} from './depthSurface/index';
+import { createShadowCasterIndex } from './shadowCasters';
 import { refreshWorldTransform } from './worldFrame';
 
-const FAR_MOVE_SQ = 2.5 * 2.5;
-const MAX_CASCADES = 4;
-const CASCADE_BIAS_SCALE = 0.85;
-const CASCADE_NORMAL_BIAS_TEXELS = 1.1;
+const sunRevisions = new WeakMap<THREE.DirectionalLightShadow, number>();
 
-function cascadeDepthBias(texelWidthM: number, depthSpanM: number): number {
-  const span = Math.max(depthSpanM, 0.001);
-  return Math.max(0.00005, (Math.max(texelWidthM, 0) * CASCADE_BIAS_SCALE) / span);
+export function sunDepthRevision(shadow: THREE.DirectionalLightShadow): number {
+  return sunRevisions.get(shadow) ?? 0;
+}
+
+function advanceSunDepth(shadow: THREE.DirectionalLightShadow) {
+  sunRevisions.set(shadow, sunDepthRevision(shadow) + 1);
+}
+
+function copySunDepth(
+  renderer: THREE.WebGLRenderer,
+  src: THREE.WebGLRenderTarget,
+  dst: THREE.WebGLRenderTarget,
+) {
+  const read = ensureTargetFramebuffer(renderer, src);
+  const draw = ensureTargetFramebuffer(renderer, dst);
+  if (!read || !draw) throw new Error('Sun shadow depth attachment unavailable');
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  withDepthBlitState(renderer, gl, read, draw, () => {
+    gl.blitFramebuffer(
+      0,
+      0,
+      src.width,
+      src.height,
+      0,
+      0,
+      dst.width,
+      dst.height,
+      gl.DEPTH_BUFFER_BIT,
+      gl.NEAREST,
+    );
+  });
+}
+
+// Keep native shadow material selection, skinning, layers and off-camera culling.
+// The flat lists borrow objects without reparenting them or visiting descendants twice.
+function drawSunCasters(
+  renderer: THREE.WebGLRenderer,
+  light: THREE.DirectionalLight,
+  pass: THREE.Scene,
+  camera: THREE.Camera,
+  base?: THREE.WebGLRenderTarget,
+) {
+  const { shadow } = light;
+  const update = shadow.updateMatrices;
+  const children = new Map<THREE.Object3D, THREE.Object3D[]>();
+  try {
+    for (const object of pass.children) {
+      if (!object.children.length) continue;
+      children.set(object, object.children);
+      object.children = [];
+    }
+    // Three clears its target immediately before updating the light matrices.
+    if (base)
+      shadow.updateMatrices = function (source) {
+        update.call(this, source);
+        copySunDepth(renderer, base, this.map as THREE.WebGLRenderTarget);
+      };
+    renderer.shadowMap.needsUpdate = true;
+    shadow.needsUpdate = true;
+    renderer.shadowMap.render([light], pass, camera);
+  } finally {
+    shadow.updateMatrices = update;
+    shadow.needsUpdate = false;
+    for (const [object, list] of children) object.children = list;
+  }
+}
+
+class SunSplit {
+  readonly coverage = new THREE.Box3();
+  private base?: THREE.WebGLRenderTarget;
+  private composed = false;
+  private map: THREE.RenderTarget | null = null;
+  private filter?: THREE.ShadowMapType;
+  constructor(readonly light: THREE.DirectionalLight) {}
+
+  invalidate() {
+    this.map = null;
+  }
+
+  dispose() {
+    this.base?.dispose();
+    this.base = undefined;
+    this.invalidate();
+  }
+
+  touches(box: THREE.Box3) {
+    return this.map && this.light.shadow.getFrustum().intersectsBox(box);
+  }
+
+  resize() {
+    const { shadow } = this.light;
+    const { map, mapSize } = shadow;
+    if (!map || (map.width === mapSize.x && map.height === mapSize.y)) return;
+    this.coverage.makeEmpty();
+    this.releaseMap();
+  }
+
+  private releaseMap() {
+    const { shadow } = this.light;
+    this.dispose();
+    shadow.dispose();
+    shadow.map = shadow.mapPass = null;
+  }
+
+  private saveDepth(renderer: THREE.WebGLRenderer, map: THREE.WebGLRenderTarget) {
+    this.base ??= new THREE.WebGLRenderTarget(map.width, map.height, {
+      format: THREE.RedFormat,
+      depthTexture: new THREE.DepthTexture(map.width, map.height, map.depthTexture!.type),
+    });
+    copySunDepth(renderer, map, this.base);
+  }
+
+  private drawStatic(renderer: THREE.WebGLRenderer, fixed: THREE.Scene, camera: THREE.Camera) {
+    const { shadow } = this.light;
+    const bind = renderer.setRenderTarget;
+    try {
+      // Three's horizontal variance blur clears the original depth. Take it when
+      // Three leaves the caster target for the first blur pass.
+      if (renderer.shadowMap.type === THREE.VSMShadowMap)
+        renderer.setRenderTarget = (target, face, mip) => {
+          if (
+            target &&
+            target === shadow.mapPass &&
+            shadow.map instanceof THREE.WebGLRenderTarget
+          ) {
+            renderer.setRenderTarget = bind;
+            this.saveDepth(renderer, shadow.map);
+          }
+          bind.call(renderer, target, face, mip);
+        };
+      drawSunCasters(renderer, this.light, fixed, camera);
+    } finally {
+      renderer.setRenderTarget = bind;
+    }
+  }
+
+  render(
+    renderer: THREE.WebGLRenderer,
+    camera: THREE.Camera,
+    fixed: THREE.Scene,
+    moving: THREE.Scene,
+  ) {
+    const { shadow } = this.light;
+    const type = renderer.shadowMap.type;
+    if (shadow.map && type !== this.filter) this.releaseMap();
+    const stale =
+      !this.map ||
+      this.map !== shadow.map ||
+      !renderer.properties.has(this.map) ||
+      (this.composed && !renderer.properties.has(this.base!));
+    if (stale) {
+      this.invalidate();
+      this.drawStatic(renderer, fixed, camera);
+      this.composed = false;
+      this.filter = type;
+    }
+    const map = shadow.map;
+    if (!(map instanceof THREE.WebGLRenderTarget)) return;
+    const overlay = moving.children.some(
+      (mesh) => !mesh.frustumCulled || shadow.getFrustum().intersectsObject(mesh),
+    );
+    if (!stale && !overlay && !this.composed) return;
+    this.invalidate();
+    if (overlay || (this.composed && type === THREE.VSMShadowMap)) {
+      if (!this.composed && type !== THREE.VSMShadowMap) this.saveDepth(renderer, map);
+      drawSunCasters(renderer, this.light, moving, camera, this.base);
+    } else if (this.composed) copySunDepth(renderer, this.base!, map);
+    this.composed = overlay;
+    this.map = shadow.map;
+    advanceSunDepth(shadow);
+  }
 }
 
 export class WorldCascades {
-  private frame = 0;
-  private valid = false;
-  private complete = false;
-  private dirtyMask = 0;
   private readonly origin = new THREE.Vector3();
   private readonly up = new THREE.Vector3(0, 1, 0);
   private readonly direction = new THREE.Vector3();
   private readonly basis = new THREE.Matrix4();
   private readonly inverse = new THREE.Matrix4();
   private readonly cameraToLight = new THREE.Matrix4();
-  private readonly lastMatrix = new THREE.Matrix4();
   private readonly lastProjection = new THREE.Matrix4();
-  private readonly position = new THREE.Vector3();
   private readonly corner = new THREE.Vector3();
   private readonly bounds = new THREE.Box3();
-  private readonly orthoWidth = new Float32Array(MAX_CASCADES);
-  private readonly orthoHeight = new Float32Array(MAX_CASCADES);
-  private readonly depthNear = new Float32Array(MAX_CASCADES);
-  private readonly depthFar = new Float32Array(MAX_CASCADES);
-  private readonly placed = new Uint8Array(MAX_CASCADES);
-  private readonly placedFrame = new Int32Array(MAX_CASCADES);
-  private readonly placedPosX = new Float64Array(MAX_CASCADES);
-  private readonly placedPosY = new Float64Array(MAX_CASCADES);
-  private readonly placedPosZ = new Float64Array(MAX_CASCADES);
-  private readonly placedMinX = new Float64Array(MAX_CASCADES);
-  private readonly placedMaxX = new Float64Array(MAX_CASCADES);
-  private readonly placedMinY = new Float64Array(MAX_CASCADES);
-  private readonly placedMaxY = new Float64Array(MAX_CASCADES);
-  private readonly placedMinZ = new Float64Array(MAX_CASCADES);
-  private readonly placedMaxZ = new Float64Array(MAX_CASCADES);
+  private readonly splits: SunSplit[] = [];
+  private readonly casters = createShadowCasterIndex('sun');
+  private readonly fixed = new THREE.Scene();
+  private readonly moving = new THREE.Scene();
+  private recenter = false;
 
-  invalidate(): void {
-    this.valid = false;
-    this.complete = false;
-    this.placed.fill(0);
+  constructor(private readonly renderer?: THREE.WebGLRenderer) {}
+
+  attach(csm: ThreeCsm, scene: THREE.Scene) {
+    const { renderer } = this;
+    for (const light of csm.lights) this.splits.push(new SunSplit(light));
+    const near = csm.lights[0]!.shadow;
+    const update = near.updateMatrices.bind(near);
+    for (const split of this.splits.slice(1)) split.light.shadow.autoUpdate = !renderer;
+    // At this point Three has updated the whole scene, including animated casters,
+    // and has a live render state. Finish far maps before it binds the light uniforms.
+    near.updateMatrices = (light) => {
+      if (renderer && this.splits.length > 1) this.renderFar(renderer, scene, csm.camera);
+      update(light);
+      advanceSunDepth(near);
+    };
   }
 
-  reset(): void {
-    this.frame = 0;
-    this.dirtyMask = 0;
-    this.invalidate();
+  dispose() {
+    for (const split of this.splits) split.dispose();
+    this.splits.length = 0;
+    this.casters.clear();
     this.lastProjection.identity();
   }
 
-  still(camera: THREE.Camera): void {
-    this.lastProjection.copy(camera.projectionMatrix);
-    this.invalidate();
+  private invalidateBounds(bounds?: PointShadowBounds) {
+    if (!bounds) return;
+    this.bounds.min.fromArray(bounds.min);
+    this.bounds.max.fromArray(bounds.max);
+    for (const split of this.splits) if (split.touches(this.bounds)) split.invalidate();
   }
 
-  getDirtyMask(): number {
-    return this.dirtyMask;
-  }
-
-  getCascadeOrtho(index: number, out: THREE.Vector4): THREE.Vector4 {
-    const i = index < 0 ? 0 : index > 3 ? 3 : index;
-    return out.set(
-      this.orthoWidth[i]!,
-      this.orthoHeight[i]!,
-      this.depthNear[i]!,
-      this.depthFar[i]!,
+  private renderFar(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) {
+    const entries = this.casters.collect(
+      scene,
+      camera,
+      (before, after, kind) => {
+        if (kind === 'dynamic') return;
+        this.invalidateBounds(before);
+        this.invalidateBounds(after);
+      },
+      renderer.shadowMap.type === THREE.VSMShadowMap,
     );
-  }
-
-  private expandFrustumBox(csm: ThreeCsm, index: number): THREE.Box3 {
-    const { near, far } = csm.frustums[index]!.vertices;
-    const box = this.bounds.makeEmpty();
-    for (let i = 0; i < 4; i++) {
-      box.expandByPoint(this.corner.copy(near[i]!).applyMatrix4(this.cameraToLight));
-      box.expandByPoint(this.corner.copy(far[i]!).applyMatrix4(this.cameraToLight));
+    for (const { caster, dynamic } of entries)
+      (dynamic ? this.moving : this.fixed).children.push(caster);
+    const { needsUpdate, type } = renderer.shadowMap;
+    try {
+      withRenderPassState(renderer, () => {
+        for (let i = 1; i < this.splits.length; i++)
+          this.splits[i]!.render(renderer, camera, this.fixed, this.moving);
+      });
+    } finally {
+      renderer.shadowMap.needsUpdate = needsUpdate;
+      renderer.shadowMap.type = type;
+      this.fixed.children.length = this.moving.children.length = 0;
     }
-    return box;
   }
 
-  private isCovered(index: number, box: THREE.Box3): boolean {
-    return (
-      this.placed[index] === 1 &&
-      box.min.x >= this.placedMinX[index]! &&
-      box.max.x <= this.placedMaxX[index]! &&
-      box.min.y >= this.placedMinY[index]! &&
-      box.max.y <= this.placedMaxY[index]! &&
-      box.min.z >= this.placedMinZ[index]! &&
-      box.max.z <= this.placedMaxZ[index]!
-    );
+  still(camera: THREE.Camera) {
+    if (!this.lastProjection.equals(camera.projectionMatrix)) this.resetCoverage(camera);
+    this.recenter = true;
   }
 
-  private movedPastThreshold(index: number): boolean {
-    const dx = this.position.x - this.placedPosX[index]!;
-    const dy = this.position.y - this.placedPosY[index]!;
-    const dz = this.position.z - this.placedPosZ[index]!;
-    return dx * dx + dy * dy + dz * dz > FAR_MOVE_SQ;
+  private resetCoverage(camera: THREE.Camera) {
+    this.lastProjection.copy(camera.projectionMatrix);
+    for (const split of this.splits) split.coverage.makeEmpty();
   }
 
   update(csm: ThreeCsm, camera: THREE.Camera): void {
     refreshWorldTransform(camera);
-    // Repartition only when the camera projection changes. The tier owns the split callback.
+    const shadows = this.renderer?.shadowMap;
+    if (shadows && !shadows.autoUpdate) shadows.needsUpdate = true;
     if (csm.camera !== camera || !this.lastProjection.equals(camera.projectionMatrix)) {
       csm.camera = camera;
       csm.updateFrustums();
-      this.still(camera);
+      this.resetCoverage(camera);
     }
     if (!this.direction.equals(csm.lightDirection)) {
       this.direction.copy(csm.lightDirection);
       this.basis.lookAt(this.origin, this.direction, this.up);
       this.inverse.copy(this.basis).invert();
-      this.invalidate();
+      this.resetCoverage(camera);
     }
-    const frame = this.frame++;
-    const count = Math.min(MAX_CASCADES, csm.lights.length);
-    if (this.valid && this.complete && this.lastMatrix.equals(camera.matrixWorld)) {
-      this.dirtyMask = 1;
-      return;
-    }
-    this.position.setFromMatrixPosition(camera.matrixWorld);
     this.cameraToLight.multiplyMatrices(this.inverse, camera.matrixWorld);
-    let mask = 1;
-    let routinePick = -1;
-    let routineAge = -1;
-    let routineCount = 0;
-    let urgentMask = 0;
-    for (let i = 1; i < count; i++) {
-      const box = this.expandFrustumBox(csm, i);
-      if (!this.valid || !this.isCovered(i, box)) {
-        urgentMask |= 1 << i;
-        continue;
+    for (let i = 0; i < this.splits.length; i++) {
+      const { near, far } = csm.frustums[i]!.vertices;
+      const box = this.bounds.makeEmpty();
+      for (let j = 0; j < 4; j++) {
+        box.expandByPoint(this.corner.copy(near[j]!).applyMatrix4(this.cameraToLight));
+        box.expandByPoint(this.corner.copy(far[j]!).applyMatrix4(this.cameraToLight));
       }
-      if (this.movedPastThreshold(i)) {
-        routineCount += 1;
-        const age = frame - this.placedFrame[i]!;
-        if (age > routineAge) {
-          routineAge = age;
-          routinePick = i;
-        }
-      }
+      const split = this.splits[i]!;
+      split.resize();
+      if (!i || this.recenter || !split.coverage.containsBox(box)) this.place(csm, split, box);
     }
-    this.place(csm, 0, frame);
-    for (let i = 1; i < count; i++) {
-      const refresh = (urgentMask & (1 << i)) !== 0 || i === routinePick;
-      if (refresh) {
-        csm.lights[i]!.shadow.needsUpdate = true;
-        this.place(csm, i, frame);
-        mask |= 1 << i;
-      }
-    }
-    this.dirtyMask = mask;
-    this.complete = routineCount <= (routinePick >= 1 ? 1 : 0);
-    if (this.complete) this.lastMatrix.copy(camera.matrixWorld);
-    this.valid = true;
+    this.recenter = false;
   }
 
-  private place(csm: ThreeCsm, index: number, frame: number): void {
-    const box = this.expandFrustumBox(csm, index);
-    const light = csm.lights[index]!;
+  private place(csm: ThreeCsm, split: SunSplit, box: THREE.Box3) {
+    const { light, coverage } = split;
     const camera = light.shadow.camera;
     const spanW = Math.abs(camera.right - camera.left);
     const spanH = Math.abs(camera.top - camera.bottom);
-    const width = spanW / csm.shadowMapSize;
-    const height = spanH / csm.shadowMapSize;
-    // Stabilize lateral X/Y and depth Z axes to whole shadow texels to eliminate shimmer.
+    const width = spanW / light.shadow.mapSize.x;
+    const height = spanH / light.shadow.mapSize.y;
     const center = box.getCenter(this.corner);
     const cx = Math.floor(center.x / width) * width;
     const cy = Math.floor(center.y / height) * height;
     const cz = Math.round((box.max.z + csm.lightMargin) / width) * width;
     center.set(cx, cy, cz).applyMatrix4(this.basis);
+    if (!coverage.isEmpty() && light.position.equals(center)) return;
+    split.invalidate();
     light.position.copy(center);
     light.target.position.copy(center).add(this.direction);
     light.updateMatrixWorld();
     light.target.updateMatrixWorld();
-    // Stabilized per-cascade depth and normal bias scaled to texel size in metres.
-    const depthSpan = Math.max(camera.far - camera.near, 1);
-    light.shadow.bias = -cascadeDepthBias(Math.max(width, height), depthSpan);
-    light.shadow.normalBias = Math.max(width, height) * CASCADE_NORMAL_BIAS_TEXELS;
-    if (index >= 0 && index < MAX_CASCADES) {
-      this.orthoWidth[index] = spanW;
-      this.orthoHeight[index] = spanH;
-      this.depthNear[index] = camera.near;
-      this.depthFar[index] = camera.far;
-      this.placed[index] = 1;
-      this.placedFrame[index] = frame;
-      this.placedPosX[index] = this.position.x;
-      this.placedPosY[index] = this.position.y;
-      this.placedPosZ[index] = this.position.z;
-      this.placedMinX[index] = cx - spanW * 0.5 + width;
-      this.placedMaxX[index] = cx + spanW * 0.5 - width;
-      this.placedMinY[index] = cy - spanH * 0.5 + height;
-      this.placedMaxY[index] = cy + spanH * 0.5 - height;
-      this.placedMinZ[index] = cz - camera.far + width;
-      this.placedMaxZ[index] = cz - camera.near;
-    }
+    const texel = Math.max(width, height);
+    light.shadow.bias = -Math.max(0.00005, (texel * 0.85) / Math.max(camera.far - camera.near, 1));
+    light.shadow.normalBias = texel * 1.1;
+    coverage.min.set(cx - spanW / 2 + width, cy - spanH / 2 + height, cz - camera.far + width);
+    coverage.max.set(cx + spanW / 2 - width, cy + spanH / 2 - height, cz - camera.near);
   }
 }

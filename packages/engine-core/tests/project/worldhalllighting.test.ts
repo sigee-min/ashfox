@@ -164,6 +164,31 @@ registerTest(
             eq([...casts.values()].map(s => s.size).sort().join(','), '438,438,438', 'pendant shadow coverage');
           }
           ok(sunlight > 0, 'sunlight casts through the day and night cycle');
+          const farSplits = [];
+          scene.traverse(o => { if (o.isDirectionalLight && o.castShadow) farSplits.push(o.shadow.camera); });
+          farSplits.shift();
+          let pages = 0;
+          renderer.renderBufferDirect = (camera, _, geometry, material) => {
+            if (farSplits.includes(camera) && material.isMeshDepthMaterial && geometry.attributes._sky_edge) pages++;
+          };
+          cam.position.set(0, 30, 12); cam.lookAt(0, 5, 0); await world.streamAround(cam);
+          world.updateStill(cam); renderSum(scene, cam);
+          const cell = [-1, Math.ceil(world.heightAt(-1, 0)), 0];
+          for (const action of ['place', 'break']) {
+            const apply = () => world.applyEdits(world.revision, [{ action, cell, material: 'terrain.GrassTopSurface' }]);
+            let edit = apply();
+            // The previous edit's page can still be in use by the GPU.
+            for (let i = 0; edit.failure === 'unavailable' && i < 60; i++) {
+              await new Promise(requestAnimationFrame);
+              edit = apply();
+            }
+            ok('revision' in edit, action + ' terrain edit');
+            for (const changed of [true, false]) {
+              pages = 0;
+              world.update(0, cam); renderSum(scene, cam);
+              eq(pages > 0, changed, action + ' static sun pages');
+            }
+          }
           renderer.renderBufferDirect = direct;
           renderer.shadowMap.enabled = false;
           // Clear the rain so the cool daylight stays distinct from the warm lamps.

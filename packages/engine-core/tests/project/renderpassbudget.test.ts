@@ -9,7 +9,6 @@ import '../../../../packages/library/sdk/three/adapters/v185';
 import { ContinuationDepthResolver, withDepthBlitState, withRenderPassState } from '../../../../packages/library/sdk/three/core/depthSurface/index';
 import { SunVisibilityPass } from '../../../../packages/library/sdk/three/core/sunVisibility/index';
 import { createPointShadowRenderer } from '../../../../packages/library/sdk/three/adapters/v185/pointShadowFace';
-import { WorldCascades } from '../../../../packages/library/sdk/three/core/worldCascades';
 import { createWorldWeatherController } from '../../../../packages/library/sdk/three/core/worldWeather';
 import { WetnessController } from '../../../../packages/library/sdk/spec/wetness';
 ${THREE_TEST_PRELUDE}
@@ -26,9 +25,9 @@ export async function run() {
   const lamp = new THREE.PointLight(0xffffff, 1, 10); lamp.shadow.mapSize.set(32, 32);
   const [persp, scene, g] = [new THREE.PerspectiveCamera(45, 1, 0.25, 100), new THREE.Scene(), new THREE.Group()];
   sv.attachToGroup(g); scene.add(g);
-  sv.updateFromAtmosphere(csm as never, 0b11, new THREE.Vector3(0, 1, 0), new THREE.Color(1, 1, 1), 1, { altitudeM: 100, coverage: 0, density: 0, storm: 0, clockS: 0, windScaleX: 1, windScaleZ: 1, cloudLayers: 1 }, renderer);
+  sv.updateFromAtmosphere(csm as never, new THREE.Vector3(0, 1, 0), new THREE.Color(1, 1, 1), 1, { altitudeM: 100, coverage: 0, density: 0, storm: 0, clockS: 0, windScaleX: 1, windScaleZ: 1, cloudLayers: 1 }, renderer);
   const mesh = g.getObjectByName('ashfoxSunShaftsComposite') as THREE.Mesh;
-  const step = () => { sv.syncCascadeDepth(renderer, csm as never, 0b11); dr.resolve(renderer, src, 32, 32); pt.copyStaticFace(renderer, lamp, 0); renderer.setRenderTarget(sc); mesh.onBeforeRender(renderer, scene, persp, mesh.geometry, mesh.material as THREE.Material, null as never); };
+  const step = () => { sv.syncCascadeDepth(renderer, csm as never); dr.resolve(renderer, src, 32, 32); pt.copyStaticFace(renderer, lamp, 0); renderer.setRenderTarget(sc); mesh.onBeforeRender(renderer, scene, persp, mesh.geometry, mesh.material as THREE.Material, null as never); };
   pt.prepareCube(renderer, lamp); step();
   let gets = 0, en = 0, chk = 0;
   const [oGet, oEn, oChk] = [gl.getParameter.bind(gl), gl.isEnabled.bind(gl), gl.checkFramebufferStatus.bind(gl)];
@@ -41,15 +40,8 @@ export async function run() {
   try { withDepthBlitState(renderer, gl, fA, fB, () => { withRenderPassState(renderer, () => { renderer.setRenderTarget(m0); throw new Error('abort'); }); }); } catch { threw = true; }
   const b = oGet(gl.SCISSOR_BOX) as Int32Array;
   const nestedOk = threw && oEn(gl.SCISSOR_TEST) && b[0] === 2 && b[1] === 3 && b[2] === 4 && b[3] === 5 && oGet(gl.READ_FRAMEBUFFER_BINDING) === fB && oGet(gl.DRAW_FRAMEBUFFER_BINDING) === fB && renderer.getRenderTarget() === sc;
-  const casc = new WorldCascades(), cam = new THREE.PerspectiveCamera(45, 1, 0.25, 100);
-  const pts = (z: number) => [-1, 1].flatMap((x) => [-1, 1].map((y) => new THREE.Vector3(x, y, z)));
-  const mkL = () => { const l = new THREE.DirectionalLight(); Object.assign(l.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, near: 0.5, far: 200 }); return l; };
-  const csmC = { camera: cam, lightDirection: new THREE.Vector3(0, -1, 0), lightMargin: 10, shadowMapSize: 512, lights: [mkL(), mkL(), mkL()], frustums: [0, 1, 2].map(() => ({ vertices: { near: pts(-1), far: pts(1) } })), updateFrustums() {} };
-  const stepC = (x: number) => { cam.position.set(x, 0, 0); cam.updateMatrixWorld(); casc.update(csmC as never, cam); return casc.getDirtyMask(); };
-  stepC(0);
-  const [smallMask, step1Mask, step2Mask, teleMask] = [stepC(1.5), stepC(3), stepC(3), stepC(80)];
   const w = createWorldWeatherController(new THREE.Group(), { wetness: new WetnessController(), quality: 'high' });
-  const [p1, p2] = [w.prewarm(renderer, cam), w.prewarm(renderer, cam)];
+  const [p1, p2] = [w.prewarm(renderer, persp), w.prewarm(renderer, persp)];
   const wOk = p1 === p2 && w.group.children.length === 0;
   await p1; w.dispose();
   const mipRt = new THREE.WebGLRenderTarget(16, 16, { generateMipmaps: true });
@@ -62,7 +54,7 @@ export async function run() {
   const oComp = renderer.compileAsync.bind(renderer); let done!: () => void;
   renderer.compileAsync = () => new Promise<void>((res) => { done = res; });
   const wd = createWorldWeatherController(new THREE.Group(), { wetness: new WetnessController(), quality: 'high' });
-  const pd = wd.prewarm(renderer, cam); dead.dispose(); renderer.setRenderTarget(null); done(); await pd;
+  const pd = wd.prewarm(renderer, persp); dead.dispose(); renderer.setRenderTarget(null); done(); await pd;
   renderer.compileAsync = oComp; const deadOk = !renderer.properties.has(dead); wd.dispose();
   const glErr = gl.getError();
   const qMat = new THREE.MeshBasicMaterial({ color: 0x00ff00, depthTest: false, depthWrite: false });
@@ -117,7 +109,7 @@ export async function run() {
   sv.dispose(); dr.dispose(); pt.dispose(); lamp.dispose(); mipRt.dispose();
   for (const rt of [src, m0, m1, sc]) { rt.depthTexture?.dispose(); rt.dispose(); }
   renderer.dispose();
-  return [gets, en, chk, nestedOk, mipDirect && mipNested, deadOk, scissorOk, rdOk && rdRestore && depthOk && resetOk, smallMask, step1Mask, step2Mask, teleMask, wOk, glErr];
+  return [gets, en, chk, nestedOk, mipDirect && mipNested, deadOk, scissorOk, rdOk && rdRestore && depthOk && resetOk, wOk, glErr];
 }`;
 
 registerTest(
@@ -127,13 +119,10 @@ registerTest(
       {},
       path.resolve(__dirname, '../support'),
     );
-    const [gets, en, chk, nestedOk, mipOk, deadOk, scOk, rdOk, small, s1m, s2m, tele, wOk, glErr] =
-      r;
+    const [gets, en, chk, nestedOk, mipOk, deadOk, scOk, rdOk, wOk, glErr] = r;
     assert.deepEqual(
-      [gets, en, chk, nestedOk, mipOk, deadOk, scOk, rdOk, small, tele, wOk, glErr],
-      [0, 0, 0, true, true, true, true, true, 1, 0b111, true, 0],
+      [gets, en, chk, nestedOk, mipOk, deadOk, scOk, rdOk, wOk, glErr],
+      [0, 0, 0, true, true, true, true, true, true, 0],
     );
-    const s1 = Number(s1m) & 0b110;
-    assert.ok(s1 !== 0 && (s1 & (s1 - 1)) === 0 && (Number(s2m) & 0b110) !== 0 && s2m !== s1m);
   })(),
 );
