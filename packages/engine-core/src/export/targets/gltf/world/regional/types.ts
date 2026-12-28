@@ -144,7 +144,8 @@ export interface Columns {
   readonly surface: Uint8Array;
   /** Authored surfaces can share texture layers. A facing replaces the buried layers. */
   readonly surfaceId: Uint8Array;
-  readonly facingId: Int16Array;
+  readonly soilId: Uint8Array;
+  readonly rockId: Uint8Array;
   readonly lip: Uint8Array;
   readonly soil: Uint8Array;
   readonly rock: Uint8Array;

@@ -92,6 +92,7 @@ export function voxelTerrain(
   const { floorTick: floor, ground } = context;
   const section = voxelSection(`tile ${tx},${tz}`);
   const state = terrainStates(section, context);
+  const owners = { lip: view.surfaceId, soil: view.soilId, rock: view.rockId };
   for (let z = 0; z < side; z++)
     for (let x = 0; x < side; x++) {
       const i = columnAt(view, x, z);
@@ -104,9 +105,7 @@ export function voxelTerrain(
         const topBand = band(2 * y + high - 1);
         const bottom = view[band(2 * y + low)][i]!,
           upper = view[topBand][i]!;
-        const facing = view.facingId[i]!;
-        const owner =
-          topBand === 'lip' ? view.surfaceId[i]! : facing >= 0 ? facing : ground[topBand];
+        const owner = owners[topBand][i]!;
         const top = 2 * y + high === height ? view.surface[i]! : upper;
         section.set(tx * side + x, y, tz * side + z, state(low, high, bottom, upper, top, owner));
       }

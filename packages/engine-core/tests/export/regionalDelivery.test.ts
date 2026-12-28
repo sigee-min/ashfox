@@ -69,6 +69,7 @@ import { registerTest } from '../support/pending';
 import {
   initialLights,
   KIT,
+  BANDED,
   WORLD,
   post,
   structureOf,
@@ -1386,7 +1387,7 @@ const run = async (root: string): Promise<void> => {
   banked();
   buried();
   const chestPath = 'std/asset/furniture/spruce_chest';
-  const kit = KIT.replace('export prop', `export prop chest = "${chestPath}"; export prop`);
+  const kit = BANDED.replace('export prop', `export prop chest = "${chestPath}"; export prop`);
   const crates = 'populate crates { along = main; use = k.chest; count = 1; }';
   const village = WORLD.replace('preview gate', crates + ' preview gate');
   const workspace = openWorkspace(regionalSource({ 'a/kit.ashfox': kit, 'a/w.ashfox': village }));
@@ -1582,7 +1583,7 @@ const run = async (root: string): Promise<void> => {
     );
   bricksInWindow();
   await readBack(root);
-  await hosted(root);
+  await hosted(root, true);
 };
 
 registerTest(withDelivery(run));
