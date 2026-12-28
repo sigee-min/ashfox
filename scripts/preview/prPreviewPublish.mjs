@@ -1,11 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { lstatSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { lstatSync, readdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import {
-  PR_PREVIEW_VIEWS,
   previewFilename,
   previewManifest,
   previewShortSha,
@@ -69,22 +68,59 @@ const readBounded = (file, maxBytes) => {
   return readFileSync(file);
 };
 
+const readDeclaration = ({ repo, sha }, gh, file) => {
+  const [owner, name] = repo.split('/');
+  const query = `query($owner:String!, $name:String!, $expression:String!) {
+    repository(owner:$owner, name:$name) {
+      object(expression:$expression) { ... on Blob { byteSize isTruncated isBinary text } }
+    }
+  }`;
+  const result = gh([
+    'api',
+    'graphql',
+    '-f',
+    `query=${query}`,
+    '-f',
+    `owner=${owner}`,
+    '-f',
+    `name=${name}`,
+    '-f',
+    `expression=${sha}:${file}`,
+  ]);
+  const blob = result.data.repository.object;
+  if (
+    result.errors ||
+    blob?.isTruncated !== false ||
+    blob.isBinary !== false ||
+    typeof blob.text !== 'string' ||
+    blob.byteSize !== Buffer.byteLength(blob.text)
+  )
+    throw new Error('Invalid preview source blob');
+  return Buffer.from(blob.text);
+};
+
 // Artifacts originate in a job that executes PR code. Accept only canonical filenames,
 // a manifest matching the trusted gate output, and bounded regular PNG files. Never
 // execute or extract any artifact-provided path into the trusted checkout or Git index.
-const readImages = (context) => {
+const readImages = (context, gh) => {
   if (context.renderResult !== 'success') return null;
   try {
     const dir = context.artifactDir;
     if (!lstatSync(dir).isDirectory()) return null;
+    const expected = previewManifest(
+      context,
+      (file) => readDeclaration(context, gh, file),
+      'rendered',
+    );
+    if (readdirSync(dir).length !== expected.views.length + 1) return null;
     const manifest = JSON.parse(readBounded(path.join(dir, 'preview.json'), 4096).toString('utf8'));
-    if (!isDeepStrictEqual(manifest, previewManifest(context, 'rendered'))) return null;
-    return PR_PREVIEW_VIEWS.map((entry) => {
+    if (!isDeepStrictEqual(manifest, expected)) return null;
+    return expected.views.map((entry) => {
       const filename = previewFilename(context.sha, entry);
       const bytes = readBounded(path.join(dir, filename), MAX_PNG_BYTES);
       if (!bytes.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE))
         throw new Error('Invalid PNG');
-      return { filename, bytes };
+      return { filename, bytes, entry };
     });
   } catch {
     return null;
@@ -151,10 +187,10 @@ const updateBranch = ({ git, mutate, message, squash = false, current = () => tr
   }
 };
 
-const commentBody = ({ repo, pr, sha, issueNumbers, runId }, rendered) => {
-  const images = PR_PREVIEW_VIEWS.map((entry) => {
+const commentBody = ({ repo, pr, sha, issueNumbers, runId }, images) => {
+  const links = images?.map(({ filename, entry }) => {
     const world = path.basename(entry.world, '.ashfox');
-    const url = `https://raw.githubusercontent.com/${repo}/pr-previews/${prFolder(pr)}/${previewFilename(sha, entry)}`;
+    const url = `https://raw.githubusercontent.com/${repo}/pr-previews/${prFolder(pr)}/${filename}`;
     return `![${world} ${entry.view}](${url})`;
   });
   return [
@@ -164,9 +200,9 @@ const commentBody = ({ repo, pr, sha, issueNumbers, runId }, rendered) => {
     `Feature issues: ${issueNumbers.map((number) => `#${number}`).join(', ')}.`,
     `[Render run](https://github.com/${repo}/actions/runs/${runId})`,
     '',
-    ...(rendered
-      ? images
-      : ['Showcase preview rendering failed. Previously published images were left unchanged.']),
+    ...(links ?? [
+      'Showcase preview rendering failed. Previously published images were left unchanged.',
+    ]),
   ].join('\n');
 };
 
@@ -195,7 +231,7 @@ export const publishPreview = (context, { git = runGit, gh = runGh } = {}) => {
   validateContext(context);
   const current = () => isCurrent(context, gh);
   if (!current()) return false;
-  const images = readImages(context);
+  const images = readImages(context, gh);
   if (images) {
     const changed = updateBranch({
       git,
@@ -210,7 +246,7 @@ export const publishPreview = (context, { git = runGit, gh = runGh } = {}) => {
     if (!changed) return false;
   }
   if (!current()) return false;
-  return upsertComment(context, commentBody(context, Boolean(images)), gh, current);
+  return upsertComment(context, commentBody(context, images), gh, current);
 };
 
 const removeClosedFolders = (git, env, head, repo, gh) => {

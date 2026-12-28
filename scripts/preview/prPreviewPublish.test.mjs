@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, rmSync, symlinkSync, truncateSync, writeFileSyn
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { PR_PREVIEW_VIEWS, previewFilename, previewManifest } from './prPreviewGate.mjs';
+import { previewFilename } from './prPreviewGate.mjs';
 import { cleanupPreviews, publishPreview } from './prPreviewPublish.mjs';
 import release from '../release/repository.js';
 
@@ -19,8 +19,19 @@ const png = Buffer.from(
   'base64',
 );
 
+const harbor = 'docs/showcase/assets/worlds/fantasy_harbor.ashfox';
+const frontier = 'docs/showcase/assets/worlds/watershed_frontier.ashfox';
+const views = (sha) => [
+  { world: harbor, view: 'harbor_panorama', status: 'rendered' },
+  sha === shaA
+    ? { world: harbor, view: 'alley_night', status: 'rendered' }
+    : { world: frontier, view: 'upstream', status: 'rendered' },
+];
+const manifest = ({ pr, sha, issueNumbers }) => ({ pr, sha, issueNumbers, views: views(sha) });
 const names = (pr, sha) =>
-  PR_PREVIEW_VIEWS.map((entry) => `pr-${pr}/${previewFilename(sha, entry)}`).sort();
+  views(sha)
+    .map((entry) => `pr-${pr}/${previewFilename(sha, entry)}`)
+    .sort();
 
 const fixture = (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'preview-tests-'));
@@ -59,6 +70,27 @@ const fixture = (t) => {
   const states = new Map();
   const commentCalls = [];
   const gh = (args) => {
+    if (args[1] === 'graphql') {
+      const [sha, file] = args.at(-1).slice('expression='.length).split(':');
+      assert.ok([shaA, shaB].includes(sha));
+      const entries = [...new Set(views(sha).map((v) => path.basename(v.world)))].map((path) => ({
+        path,
+      }));
+      const text = {
+        'docs/showcase/.ashfoxworkspace': JSON.stringify({
+          packages: [{ name: 'worlds', root: 'assets/worlds', manifest: { entries } }],
+        }),
+        [harbor]: 'preview harbor_panorama {}\npreview alley_night {}',
+        [frontier]: 'preview rowan_evening {}\npreview upstream {}',
+      }[file];
+      return {
+        data: {
+          repository: {
+            object: { text, byteSize: text.length, isTruncated: false, isBinary: false },
+          },
+        },
+      };
+    }
     const read = args[1]?.match(/\/pulls\/(\d+)$/u);
     if (read) return states.get(Number(read[1]));
     const list = args[3]?.match(/\/issues\/(\d+)\/comments\?/u);
@@ -85,11 +117,8 @@ const fixture = (t) => {
   const context = (pr, sha, renderResult = 'success') => {
     const artifactDir = mkdtempSync(path.join(dir, 'artifact-'));
     const ctx = { repo, pr, sha, issueNumbers: [789, 790], runId: '42', artifactDir, renderResult };
-    writeFileSync(
-      path.join(artifactDir, 'preview.json'),
-      JSON.stringify(previewManifest(ctx, 'rendered')),
-    );
-    for (const entry of PR_PREVIEW_VIEWS)
+    writeFileSync(path.join(artifactDir, 'preview.json'), JSON.stringify(manifest(ctx)));
+    for (const entry of views(sha))
       writeFileSync(path.join(artifactDir, previewFilename(sha, entry)), png);
     return ctx;
   };
@@ -115,6 +144,7 @@ test('first publication creates an orphan branch; later heads replace the folder
   f.state(1, shaB);
   assert.equal(publishPreview(f.context(1, shaB), f), true);
   assert.deepEqual(f.files(), [...names(1, shaB), ...names(2, shaA)]);
+  for (const file of names(1, shaB)) assert.ok(first.body.includes(file));
   assert.equal(f.comments.get(1).length, 3);
   assert.equal(userComment.body, `${marker}\nUser text`);
   assert.equal(f.comments.get(1)[1].body, 'Unrelated bot comment');
@@ -197,30 +227,44 @@ test('failed render, missing or untrusted artifacts update only the failure comm
   publishPreview(f.context(1, shaA), f);
   const original = f.head();
   f.state(1, shaB);
+  const gh = (args) => {
+    const result = f.gh(args);
+    if (args[1] === 'graphql') result.data.repository.object.isTruncated = true;
+    return result;
+  };
+  assert.equal(publishPreview(f.context(1, shaB), { ...f, gh }), true);
+  assert.equal(f.head(), original);
   const failure = f.context(1, shaB, 'failure');
   const wrongManifest = f.context(1, shaB);
   writeFileSync(
     path.join(wrongManifest.artifactDir, 'preview.json'),
-    JSON.stringify(previewManifest({ ...wrongManifest, pr: 2 }, 'rendered')),
+    JSON.stringify(manifest({ ...wrongManifest, pr: 2 })),
   );
   const symlink = f.context(1, shaB);
-  const file = path.join(symlink.artifactDir, previewFilename(shaB, PR_PREVIEW_VIEWS[0]));
+  const file = path.join(symlink.artifactDir, previewFilename(shaB, views(shaB)[0]));
   rmSync(file);
-  symlinkSync(path.join(failure.artifactDir, previewFilename(shaB, PR_PREVIEW_VIEWS[0])), file);
+  symlinkSync(path.join(failure.artifactDir, previewFilename(shaB, views(shaB)[0])), file);
   const missing = f.context(1, shaB);
   rmSync(missing.artifactDir, { recursive: true });
   const partial = f.context(1, shaB);
-  const partialManifest = previewManifest(partial, 'rendered');
+  const partialManifest = manifest(partial);
   partialManifest.views[1].status = 'failed';
   writeFileSync(path.join(partial.artifactDir, 'preview.json'), JSON.stringify(partialManifest));
+  const extra = f.context(1, shaB);
+  writeFileSync(path.join(extra.artifactDir, 'unexpected.png'), png);
+  const forged = f.context(1, shaB);
+  writeFileSync(
+    path.join(forged.artifactDir, 'preview.json'),
+    JSON.stringify({ ...manifest(forged), views: views(shaA) }),
+  );
   const invalidPng = f.context(1, shaB);
   writeFileSync(
-    path.join(invalidPng.artifactDir, previewFilename(shaB, PR_PREVIEW_VIEWS[0])),
+    path.join(invalidPng.artifactDir, previewFilename(shaB, views(shaB)[0])),
     'not PNG',
   );
   const oversized = f.context(1, shaB);
   truncateSync(
-    path.join(oversized.artifactDir, previewFilename(shaB, PR_PREVIEW_VIEWS[0])),
+    path.join(oversized.artifactDir, previewFilename(shaB, views(shaB)[0])),
     17 * 1024 * 1024,
   );
   for (const context of [
@@ -231,6 +275,8 @@ test('failed render, missing or untrusted artifacts update only the failure comm
     partial,
     invalidPng,
     oversized,
+    extra,
+    forged,
   ]) {
     const forbidden = () => assert.fail('Failed render must not touch Git');
     assert.equal(publishPreview(context, { ...f, git: forbidden }), true);
