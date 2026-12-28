@@ -1571,7 +1571,7 @@ fn on_look_camera_removed(
         cache.sky_cubemaps.remove(&key);
     }
     if let Ok(mut lights) = impacts.get_mut(removed.entity) {
-        lights.clear();
+        lights.unbind();
     }
 }
 
