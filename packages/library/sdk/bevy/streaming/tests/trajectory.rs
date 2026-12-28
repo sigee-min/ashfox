@@ -491,17 +491,21 @@ fn regional_vectors_take_memory_in_one_order() {
         }
     }
     // The same index published, without the finest ground, so those tiles fail.
-    let (dir, scene) = (Dir::default(), sha256_hex(b"{}"));
+    let scene_json = r#"{"id":"published"}"#;
+    let (dir, scene) = (Dir::default(), sha256_hex(scene_json.as_bytes()));
     let body = r#"{"boxes":[],"solids":[],"ports":[],"sockets":[],"frames":{}}"#;
     let pack = format!("x{body}");
     let publish = |revision: &str, header: &serde_json::Value, lines: &[String]| {
         let mut header = header.clone();
         header["revision"] = revision.into();
-        header["scene"] =
-            serde_json::json!({ "path": "s", "bytes": 2, "sha256": format!("sha256:{scene}") });
+        header["scene"] = serde_json::json!({ "path": "s", "bytes": scene_json.len(), "sha256": format!("sha256:{scene}") });
         let text = [&[header.to_string()], &lines[1..]].concat().join("\n");
         let name = sha256_hex(text.as_bytes());
-        for (at, bytes) in [("index.jsonl", text.as_str()), ("s", "{}"), ("p", &pack)] {
+        for (at, bytes) in [
+            ("index.jsonl", text.as_str()),
+            ("s", scene_json),
+            ("p", &pack),
+        ] {
             dir.insert_asset_text(Path::new(&format!("w/generations/{name}/{at}")), bytes);
         }
         let current = serde_json::json!({"generation":name,"pages":[{"kind":"metadata","offset":0,"length":text.len(),"sha256":format!("sha256:{name}")}]}).to_string();
@@ -639,6 +643,7 @@ fn regional_vectors_take_memory_in_one_order() {
         tick(&mut a, 1);
         let state = regional(&a);
         assert_eq!(state.stats().unwrap().failed, failed, "{name}");
+        assert_eq!(state.revision().unwrap().world, "published");
         assert!(rs::<Log>(&a).0.contains(&(x, z)));
         assert!(state.shown_tiles().contains(&TileKey::new(1, x / 2, 0)));
         assert_eq!(state.shown_tiles().len(), if failed == 1 { 5 } else { 2 });
