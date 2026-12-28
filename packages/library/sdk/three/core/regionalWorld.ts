@@ -1,6 +1,6 @@
 import type { AshfoxServices } from './vfx';
 import type { AshfoxManifest } from './types';
-import { readGameAssetsManifest } from '../../spec/gameManifest';
+import { validSwitchBinding, readGameAssetsManifest } from '../../spec/gameManifest';
 import { resolveRelUrl } from './helpers';
 /**
  * A regional world in a three.js scene: it streams tiles around the camera and runs sky, water,
@@ -42,7 +42,7 @@ import { RegionalSpatial } from './spatial/regional';
 import { createRegionalBricks } from './regionalBricks';
 import { createRegionalShore } from './regionalShore';
 import { createRegionalSound } from './regionalSound';
-import { openRegionalSource, type RegionalSource } from './regionalSource';
+import { openRegionalSource, verifiedRegionalFile, type RegionalSource } from './regionalSource';
 import { REGIONAL_REQUEST_BYTES } from './regionalResidency';
 import { createRegionalTextures } from './regionalTextures';
 import { createRegionalStream, type RegionalStreamStats } from './regionalStream';
@@ -231,6 +231,46 @@ async function regionalPack(
     ...pack,
     baseUrl: resolveRelUrl('generations/' + source.generation + '/' + ref.path, url),
   };
+}
+
+async function regionalBlocksFromPack(
+  pack: AshfoxManifest | undefined,
+  fetchFn: typeof fetch,
+  signal: AbortSignal,
+) {
+  const blocks = [];
+  for (const { id, model, states, block, files } of pack?.assets ?? []) {
+    if (!block) continue;
+    const url = resolveRelUrl(model!, pack?.baseUrl);
+    if (states?.parts.length === 0) {
+      const file = files.find((f) => f.path === model)!;
+      const res = await fetchFn(url, { signal });
+      if (!res.ok) throw new Error('Missing block model ' + id);
+      const bytes = await verifiedRegionalFile(
+        new Uint8Array(await res.arrayBuffer()),
+        'sha256:' + file.sha256,
+        url,
+      );
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      if (
+        bytes.length !== file.byteLength ||
+        view.getUint32(0, true) !== 0x46546c67 ||
+        view.getUint32(4, true) !== 2 ||
+        view.getUint32(8, true) !== bytes.length ||
+        view.getUint32(16, true) !== 0x4e4f534a
+      )
+        throw new Error('Invalid block model ' + id);
+      const doc = JSON.parse(
+        new TextDecoder('utf-8', { fatal: true }).decode(
+          new Uint8Array(bytes.buffer, bytes.byteOffset + 20, view.getUint32(12, true)),
+        ),
+      );
+      if (!validSwitchBinding(states, doc.extras?.ashfox?.hooks?.anchors))
+        throw new Error('Invalid switch binding ' + id);
+    }
+    blocks.push({ name: id, model: url, states, block });
+  }
+  return blocks;
 }
 
 class RegionalWorld {
@@ -643,14 +683,13 @@ class RegionalWorld {
           () => this.stream.coverage(),
           this.models,
           (cover) => this.draw.publishFragments(cover),
-          [options.localPack, options.pack].flatMap(
-            (pack) =>
-              pack?.assets.flatMap(({ id, model, states, block }) =>
-                block
-                  ? [{ name: id, model: resolveRelUrl(model!, pack.baseUrl), states, block }]
-                  : [],
-              ) ?? [],
-          ),
+          (
+            await Promise.all(
+              [options.localPack, options.pack].map((pack) =>
+                regionalBlocksFromPack(pack, options.fetchFn ?? fetch, signal!),
+              ),
+            )
+          ).flat(),
         ),
         entry,
         skyLinks,
