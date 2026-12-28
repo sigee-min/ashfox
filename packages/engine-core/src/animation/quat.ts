@@ -100,6 +100,17 @@ export const slerpQuat = (a: Quat, b: Quat, t: number): Quat => {
   ]);
 };
 
+/** Shortest-arc normalized linear interpolation between two quaternions. */
+export const nlerpQuat = (a: Quat, b: Quat, t: number): Quat => {
+  const qb = alignQuatHemisphere(a, b);
+  return normalizeQuat([
+    a[0] + (qb[0] - a[0]) * t,
+    a[1] + (qb[1] - a[1]) * t,
+    a[2] + (qb[2] - a[2]) * t,
+    a[3] + (qb[3] - a[3]) * t,
+  ]);
+};
+
 const quatLog = (q: Quat): readonly [number, number, number] => {
   const nq = normalizeQuat(q);
   const sinHalf = Math.hypot(nq[0], nq[1], nq[2]);

@@ -15,7 +15,7 @@ const ACHROMATIC_CHROMA = 1e-6;
 const HEX_DIGITS = '0123456789abcdef';
 
 /** Parse a #rrggbb hex string to normalized [0..1] RGB triple. */
-export const hexToRgb01 = (hex: string): readonly [number, number, number] =>
+const hexToRgb01 = (hex: string): readonly [number, number, number] =>
   parseHexRgb(hex) ?? [0, 0, 0];
 
 const formatHexChannel = (v: number): string => {

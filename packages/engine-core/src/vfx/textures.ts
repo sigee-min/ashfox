@@ -1,11 +1,27 @@
+import { clamp01 } from '@ashfox/internal-contracts';
 import { particleSprite } from '../../../library/sdk/spec/vfx';
+import { valueNoise3d } from '../math/noise';
+import { parseHexRgbBytes } from '../textures/color';
+import type {
+  VfxBlendMode,
+  VfxEmitterSpec,
+  VfxPalette,
+  VfxTextureBuffer,
+  VfxTextureSpec,
+} from './contract';
 import { burstLayout, isFragment } from './flipbook';
-import { noise3D } from './noise';
-import type { VfxEmitterSpec } from './contract';
-import { hexToRgb01 } from '../textures/oklch';
-import type { VfxPalette, VfxTextureBuffer, VfxTextureSpec } from './contract';
-import { encodeVfxCoverageAlpha, writeVfxRgbaPixel } from './oklch';
 import { bindVfxSampler } from './sample';
+
+/**
+ * Straight-alpha coverage encoding, the single VFX texel alpha authority. Every VFX texture is
+ * stored with straight (non-premultiplied) alpha, as glTF requires; runtimes multiply by alpha
+ * exactly once in their blend state. `additive` shapes its glow through alpha (contribution
+ * `rgb * coverage^0.72`) so soft edges stay luminous under `SRC_ALPHA, ONE` blending.
+ */
+const encodeVfxCoverageAlpha = (coverage01: number, blendMode: VfxBlendMode): number => {
+  const a = clamp01(coverage01);
+  return blendMode === 'additive' ? Math.pow(a, 0.72) : a;
+};
 
 /** The single raster-size authority shared by synthesis and the pre-bake budget preflight. */
 export const planVfxRasterSize = (
@@ -37,11 +53,14 @@ export const synthesizeVfxTexture = (
         const at = `VFX texture "${spec.name}" at texel (${x}, ${y})`;
         throw new RangeError(`${at}: ${(error as Error).message}.`);
       }
-      writeVfxRgbaPixel(
-        rgba,
-        (y * width + x) * 4,
-        hexToRgb01(sample.hex),
-        encodeVfxCoverageAlpha(sample.alpha, spec.blendMode),
+      const offset = (y * width + x) * 4;
+      const [r, g, b] = parseHexRgbBytes(sample.hex) ?? [0, 0, 0];
+      rgba[offset] = r;
+      rgba[offset + 1] = g;
+      rgba[offset + 2] = b;
+      rgba[offset + 3] = Math.max(
+        0,
+        Math.min(255, Math.round(encodeVfxCoverageAlpha(sample.alpha, spec.blendMode) * 255)),
       );
     }
   }
@@ -69,9 +88,9 @@ function dustSheet(side: number, stride: number, seed: number) {
       const t = (Math.floor(x / stride) + 2 * Math.floor(y / stride)) / 3;
       const u = coord(x),
         v = coord(y);
-      const a = noise3D(3 * u, 3 * v + t, 0.8 * t, seed);
-      const b = noise3D(7 * u + a, 7 * v + t, 1 + t, seed);
-      const c = noise3D(16 * u + b, 16 * v + a, 2 + t, seed);
+      const a = valueNoise3d(3 * u, 3 * v + t, 0.8 * t, seed);
+      const b = valueNoise3d(7 * u + a, 7 * v + t, 1 + t, seed);
+      const c = valueNoise3d(16 * u + b, 16 * v + a, 2 + t, seed);
       const r = Math.hypot(u + 0.18 * a, v + 0.16 * b);
       const density = Math.min(
         1,

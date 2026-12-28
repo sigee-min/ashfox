@@ -1,4 +1,4 @@
-import { cleanVec3, cleanZero, length3, sub3 } from '../math/vec3';
+import { cleanVec3, cleanZero, length3, lerp3, sub3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
 import type { BakedKey, Quat } from './contract';
 import { quatAngleDeg, slerpQuat } from './quat';
@@ -15,9 +15,7 @@ const quatErr = (a: Quat, b: Quat, u: number, actual: Quat): number =>
   quatAngleDeg(actual, slerpQuat(a, b, u));
 
 const vec3Err = (a: Vec3, b: Vec3, u: number, actual: Vec3): number =>
-  length3(
-    sub3(actual, [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u]),
-  );
+  length3(sub3(actual, lerp3(a, b, u)));
 
 const cleanQuat = (q: Quat): Quat => [
   cleanZero(q[0], QUAT_CLEAN),
@@ -28,26 +26,26 @@ const cleanQuat = (q: Quat): Quat => [
 
 const cleanVec = (v: Vec3): Vec3 => cleanVec3(v, BAKE_CLEAN);
 
-const rdpCollect = <T>(
-  items: readonly TimedVal<T>[],
+/**
+ * Ramer-Douglas-Peucker index selection over a time-sampled sequence: splits `[lo, hi]`
+ * recursively while the worst interior sample's playback error exceeds `tol`.
+ */
+export const rdpCollectIndices = (
   lo: number,
   hi: number,
+  timeAt: (index: number) => number,
+  errorAt: (lo: number, hi: number, index: number, frac: number) => number,
   tol: number,
-  errorFn: (a: T, b: T, u: number, actual: T) => number,
   out: Set<number>,
 ): void => {
   if (hi - lo <= 1) return;
-  const start = items[lo]!;
-  const end = items[hi]!;
-  const span = end.time - start.time;
+  const t0 = timeAt(lo);
+  const span = timeAt(hi) - t0;
   if (span <= 0) return;
   let maxErr = -1;
   let maxIdx = -1;
   for (let i = lo + 1; i < hi; i += 1) {
-    const curr = items[i]!;
-    const err = Number(
-      errorFn(start.val, end.val, (curr.time - start.time) / span, curr.val).toFixed(6),
-    );
+    const err = errorAt(lo, hi, i, (timeAt(i) - t0) / span);
     if (err > maxErr) {
       maxErr = err;
       maxIdx = i;
@@ -55,10 +53,28 @@ const rdpCollect = <T>(
   }
   if (maxErr > tol && maxIdx > lo && maxIdx < hi) {
     out.add(maxIdx);
-    rdpCollect(items, lo, maxIdx, tol, errorFn, out);
-    rdpCollect(items, maxIdx, hi, tol, errorFn, out);
+    rdpCollectIndices(lo, maxIdx, timeAt, errorAt, tol, out);
+    rdpCollectIndices(maxIdx, hi, timeAt, errorAt, tol, out);
   }
 };
+
+const rdpCollect = <T>(
+  items: readonly TimedVal<T>[],
+  lo: number,
+  hi: number,
+  tol: number,
+  errorFn: (a: T, b: T, u: number, actual: T) => number,
+  out: Set<number>,
+): void =>
+  rdpCollectIndices(
+    lo,
+    hi,
+    (index) => items[index]!.time,
+    (start, end, index, frac) =>
+      Number(errorFn(items[start]!.val, items[end]!.val, frac, items[index]!.val).toFixed(6)),
+    tol,
+    out,
+  );
 
 const splitLargeQuatSpan = (
   samples: readonly TimedVal<Quat>[],

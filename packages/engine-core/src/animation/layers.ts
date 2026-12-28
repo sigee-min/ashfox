@@ -1,5 +1,5 @@
 import { TRANSFORM_CHANNELS } from '../model/motion';
-import { add3, mul3 } from '../math/vec3';
+import { add3, length3, lerp3, mul3 } from '../math/vec3';
 import type {
   ClipSpec,
   ContactCue,
@@ -13,7 +13,6 @@ import type {
 } from './contract';
 import type { Vec3 } from '../model/identity';
 import { compileGait, type FootTrajectory } from './gait';
-import { length3 } from '../math/vec3';
 import { buildRigJointIndex, computeRestWorldTransforms } from './rigIndex';
 import {
   applyPreparedWaves,
@@ -81,12 +80,6 @@ export type LimbConstraint =
 
 const includesJoint = (layer: PreparedLayer, id: string): boolean =>
   layer.maskSet === null || layer.maskSet.has(id);
-
-const lerpVec3 = (a: Vec3, b: Vec3, w: number): Vec3 => [
-  a[0] + (b[0] - a[0]) * w,
-  a[1] + (b[1] - a[1]) * w,
-  a[2] + (b[2] - a[2]) * w,
-];
 
 const collectLayerTouched = (
   layer: LayerSpec,
@@ -323,9 +316,9 @@ export const evaluateLayerStack = (ctx: PreparedClipEvaluator, time: number): Lo
           1 + (s.scale[2] - 1) * w,
         ]);
       } else {
-        if (b.touchesPos) basePos = lerpVec3(basePos, s.position, w);
+        if (b.touchesPos) basePos = lerp3(basePos, s.position, w);
         if (b.touchesRot) baseRot = slerpQuat(baseRot, s.rotation, w);
-        if (b.touchesScale) baseScale = lerpVec3(baseScale, s.scale, w);
+        if (b.touchesScale) baseScale = lerp3(baseScale, s.scale, w);
       }
     }
     result[plan.joint.id] = {

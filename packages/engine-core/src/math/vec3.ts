@@ -23,6 +23,13 @@ export const addScaled3 = (a: Vec3, b: Vec3, scalar: number): Vec3 => [
   a[2] + b[2] * scalar,
 ];
 
+/** Linearly interpolate between two 3D vectors (`a + (b - a) * t`). */
+export const lerp3 = (a: Vec3, b: Vec3, t: number): Vec3 => [
+  a[0] + (b[0] - a[0]) * t,
+  a[1] + (b[1] - a[1]) * t,
+  a[2] + (b[2] - a[2]) * t,
+];
+
 /** Compute the Euclidean dot product of two 3D vectors. */
 export const dot3 = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 

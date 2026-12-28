@@ -1,8 +1,9 @@
 import { clamp01, round2 } from '@ashfox/internal-contracts';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec } from '../../../library/sdk/spec/look';
-import type { CompiledVfx, CompiledVfxElement } from './contract';
 import { effectAtlasBytes } from '../../../library/sdk/spec/vfx';
-import { measurePaletteContrast } from './oklch';
+import { length3, sub3 } from '../math/vec3';
+import { hexToOklch } from '../textures/oklch';
+import type { CompiledVfx, CompiledVfxElement } from './contract';
 import { evalScalarLifeCurve } from './particleCurves';
 import { vfxParticleLifeAt } from './particleLife';
 
@@ -70,12 +71,14 @@ const evaluateTimingReadability = (compiled: CompiledVfx): VfxAuditMetric => {
 };
 
 const evaluateValueContrast = (compiled: CompiledVfx): VfxAuditMetric => {
-  const c = measurePaletteContrast(compiled.palette);
-  const coreOk = c.coreL >= 0.9;
-  const hierarchyOk = c.coreToMidDeltaL >= 0.12 && c.midToEdgeDeltaL >= 0.12;
-  const chromaOk = c.midChroma >= 0.08;
+  const core = hexToOklch(compiled.palette.core);
+  const mid = hexToOklch(compiled.palette.mid);
+  const edge = hexToOklch(compiled.palette.edge);
+  const coreOk = core.l >= 0.9;
+  const hierarchyOk = core.l - mid.l >= 0.12 && mid.l - edge.l >= 0.12;
+  const chromaOk = mid.c >= 0.08;
   const ratio =
-    (coreOk ? 0.45 : clamp01(c.coreL / 0.9) * 0.35) +
+    (coreOk ? 0.45 : clamp01(core.l / 0.9) * 0.35) +
     (hierarchyOk ? 0.35 : 0.15) +
     (chromaOk ? 0.2 : 0.05);
   return {
@@ -83,7 +86,7 @@ const evaluateValueContrast = (compiled: CompiledVfx): VfxAuditMetric => {
     score: round2(20 * ratio),
     maxScore: 20,
     passed: coreOk && hierarchyOk && chromaOk,
-    detail: `L_core=${round2(c.coreL)}, L_mid=${round2(c.midL)}, L_edge=${round2(c.edgeL)}, C_mid=${round2(c.midChroma)}`,
+    detail: `L_core=${round2(core.l)}, L_mid=${round2(mid.l)}, L_edge=${round2(edge.l)}, C_mid=${round2(mid.c)}`,
   };
 };
 
@@ -132,17 +135,8 @@ const evaluateSilhouetteClarity = (compiled: CompiledVfx): VfxAuditMetric => {
   const kinds = new Set<string>(compiled.elements.map((el) => el.mesh.kind));
   for (const b of compiled.particleBursts) kinds.add(b.particleShape);
   let maxExtent = 0;
-  for (const el of compiled.elements) {
-    const dx = el.mesh.boundsMax[0] - el.mesh.boundsMin[0];
-    const dy = el.mesh.boundsMax[1] - el.mesh.boundsMin[1];
-    const dz = el.mesh.boundsMax[2] - el.mesh.boundsMin[2];
-    maxExtent = Math.max(maxExtent, Math.hypot(dx, dy, dz));
-  }
-  for (const b of compiled.particleBursts) {
-    const dx = b.boundsMax[0] - b.boundsMin[0];
-    const dy = b.boundsMax[1] - b.boundsMin[1];
-    const dz = b.boundsMax[2] - b.boundsMin[2];
-    maxExtent = Math.max(maxExtent, Math.hypot(dx, dy, dz));
+  for (const box of [...compiled.elements.map((el) => el.mesh), ...compiled.particleBursts]) {
+    maxExtent = Math.max(maxExtent, length3(sub3(box.boundsMax, box.boundsMin)));
   }
   const hasContrastShapes = kinds.size >= 2;
   const hasReadableExtent = maxExtent >= 1.5;

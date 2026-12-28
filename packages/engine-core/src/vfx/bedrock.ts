@@ -5,7 +5,7 @@ import { encodeCanonicalPng } from '../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../textures/textureRecipe/raster';
 import { VFX_UNIT_SCALE, type VfxBlendMode, type VfxEmitterSpec, type VfxRecipe } from './contract';
 import { resolveEmitterShape, type ResolvedEmitterShape } from './emitterShape';
-import { paletteRampStops } from './oklch';
+import { paletteRampStops } from './particleCurves';
 import { bakedParticleCount } from './particles';
 import { num, bedrockSpawnWindow, lifeCurveMolang } from './particleTiming';
 
