@@ -27,7 +27,7 @@ const KIND_VIEWS = {
   structure: 'azimuth = 36; elevation = 22; zoom = 1.12;',
   vfx: 'azimuth = 26; elevation = 27;',
   world:
-    'camera = perspective; at = (92m, 34m, 96m); target = (-2m, 12m, 6m); camera { fov = 56; } stage = noon; weather = clear;',
+    'camera = perspective; at = (92m, 34m, 96m); target = (-2m, 12m, 6m); camera { fov = 56; } stage = golden_hour; weather = clear;',
 };
 // Long or tall bodies. Every still keeps its subject inside a centered square, the phone's stage.
 const VIEWS = {
