@@ -3,7 +3,8 @@
  * and sizes that `inspect`, the development viewer and an SDK export show.
  */
 import {
-  REGIONAL_INDEX_FILE,
+  regionalIndexFile,
+  regionalRecordFiles,
   joinRegionalFile,
   readRegionalIndex,
   regionalTopTick,
@@ -42,7 +43,7 @@ export const regionalFacts = (read: (path: string) => Uint8Array): RegionalFacts
   const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
   const { generation, indexParts } = JSON.parse(text(read('current.json'))) as RegionalPointer;
   const under = `generations/${generation}/`;
-  const index = { path: REGIONAL_INDEX_FILE, parts: indexParts };
+  const index = regionalIndexFile({ generation, indexParts });
   const lines = text(joinRegionalFile(index, (path) => read(under + path)));
   const { header, tiles } = readRegionalIndex(lines);
   const levels = Array.from({ length: header.rootLevel + 1 }, (_, level) => ({
@@ -58,8 +59,9 @@ export const regionalFacts = (read: (path: string) => Uint8Array): RegionalFacts
   for (const tile of tiles.values()) {
     const at = levels[tile.level]!;
     at.tiles += 1;
-    at.bytes += tile.pack.bytes;
-    at.largestTileBytes = Math.max(at.largestTileBytes, tile.pack.bytes);
+    const bytes = regionalRecordFiles(tile).reduce((sum, file) => sum + file.bytes, 0);
+    at.bytes += bytes;
+    at.largestTileBytes = Math.max(at.largestTileBytes, bytes);
     at.triangles += tile.triangles;
     for (const [name, { length }] of Object.entries(tile.sections)) {
       sectionBytes[name] = (sectionBytes[name] ?? 0) + length;

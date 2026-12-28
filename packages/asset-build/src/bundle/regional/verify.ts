@@ -9,12 +9,12 @@ import { createInterface } from 'node:readline';
 import { Readable } from 'node:stream';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import {
-  REGIONAL_INDEX_FILE,
+  regionalIndexFile,
   checkRegionalSections,
   joinRegionalFile,
   readRegionalHeader,
   readRegionalLine,
-  regionalHeaderFiles,
+  regionalRecordFiles,
   regionalPartPaths,
   regionalTileKey,
 } from '../../../../library/sdk/spec/regionalIndex';
@@ -61,12 +61,12 @@ const claim = (waiting: Set<string>, { level, x, z, children }: RegionalTileReco
 };
 
 const checkTile = (
-  directory: string,
+  named: ReadonlyMap<string, Uint8Array>,
   tile: RegionalTileRecord,
   bounds: RegionalHeader['bounds'],
   gate: ReturnType<typeof createWorldGate> | undefined,
 ): Built[] => {
-  const pack = readChecked(directory, tile.pack);
+  const pack = named.get(tile.pack.path)!;
   checkRegionalSections(tile, bounds);
   for (const [name, { offset, length, sha256 }] of Object.entries(tile.sections)) {
     const digest =
@@ -74,8 +74,7 @@ const checkTile = (
     if (digest !== sha256) refuse(`${tile.pack.path} has a broken ${name} section`);
   }
   const d = tile.voxels;
-  const refs = new Map(d?.packs.map(({ file }) => [file.path, file]));
-  const input = d && voxelInputOf(d, (path) => readChecked(directory, refs.get(path)!));
+  const input = d && voxelInputOf(d, (path) => named.get(path)!);
   return gate?.(tile, pack, input) ?? [];
 };
 
@@ -90,7 +89,7 @@ export const verifyGeneration = async (
   checkGround: CheckGround | null = checkGroundHere,
   signal?: AbortSignal,
 ): Promise<number> => {
-  const index = regionalPartPaths({ path: REGIONAL_INDEX_FILE, parts: indexParts });
+  const index = regionalPartPaths(regionalIndexFile({ generation, indexParts }));
   // The generation is the digest of its index, so that no line changes under its name.
   const hash = createHash('sha256');
   const pieces = function* () {
@@ -107,6 +106,14 @@ export const verifyGeneration = async (
   let header: RegionalHeader | null = null;
   let tiles = 0;
   let files = index.length;
+  const readFiles = (record: RegionalHeader | RegionalTileRecord) => {
+    const named = new Map<string, Uint8Array>();
+    for (const file of regionalRecordFiles(record)) {
+      named.set(file.path, readChecked(directory, file));
+      files += regionalPartPaths(file).length;
+    }
+    return named;
+  };
   let ended = false;
   const waiting = new Set<string>();
   let gate: ReturnType<typeof createWorldGate> | undefined;
@@ -116,11 +123,7 @@ export const verifyGeneration = async (
     if (ended) refuse('the index goes on after its end record');
     if (!header) {
       header = readRegionalHeader(line);
-      const named = new Map<string, Uint8Array>();
-      for (const file of regionalHeaderFiles(header)) {
-        named.set(file.path, readChecked(directory, file));
-        files += regionalPartPaths(file).length;
-      }
+      const named = readFiles(header);
       if (checkGround) gate = createWorldGate(header, (path) => named.get(path)!);
       continue;
     }
@@ -132,13 +135,12 @@ export const verifyGeneration = async (
     }
     // All of it reads on this thread: a turn per tile lets a cancel arrive.
     await nextTurn(undefined, { signal });
-    built.push(...checkTile(directory, record.tile, header.bounds, gate));
+    built.push(...checkTile(readFiles(record.tile), record.tile, header.bounds, gate));
     claim(waiting, record.tile);
     const file = join(directory, record.tile.pack.path);
     const side = header.tileBlocks;
     grounds.push({ kind: 'check-regional-ground', file, tile: record.tile, side });
     tiles += 1;
-    files += 1 + (record.tile.voxels?.packs.length ?? 0);
   }
   if (!header || !ended) return refuse('the index is cut off');
   if (hash.digest('hex') !== generation) refuse('the index is not the one its generation names');

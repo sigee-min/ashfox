@@ -2010,21 +2010,32 @@ export const regionalHeaderFiles = ({
   return [...new Map(refs.map((ref) => [ref.path, ref])).values()];
 };
 
-/**
- * Every file of a generation as it lies on disk, by its path in it: the index, what the header
- * names and the tile packs. Whoever copies, packs or checks a generation takes this list.
- */
+export const regionalIndexFile = ({
+  generation,
+  indexParts,
+}: Pick<RegionalPointer, 'generation' | 'indexParts'>) => ({
+  path: REGIONAL_INDEX_FILE,
+  sha256: `sha256:${generation}`,
+  parts: indexParts,
+});
+
+/** Enumerate one record at a time so publication can verify a streaming index. */
+export const regionalRecordFiles = (
+  record: RegionalHeader | RegionalTileRecord,
+): readonly RegionalFileRef[] =>
+  'pack' in record
+    ? [record.pack, ...(record.voxels?.packs.map(({ file }) => file) ?? [])]
+    : regionalHeaderFiles(record);
+
+/** Logical files in publication order, with whole-file and optional part digests. */
 export const regionalGenerationFiles = (
   { header, tiles }: RegionalIndex,
-  indexParts?: readonly string[],
-): readonly string[] => {
-  const index = { path: REGIONAL_INDEX_FILE, parts: indexParts };
-  const packs = [...tiles.values()].flatMap(({ pack, voxels }) => [
-    pack,
-    ...(voxels?.packs.map((p) => p.file) ?? []),
-  ]);
-  return [index, ...regionalHeaderFiles(header), ...packs].flatMap(regionalPartPaths);
-};
+  pointer: Pick<RegionalPointer, 'generation' | 'indexParts'>,
+) => [
+  regionalIndexFile(pointer),
+  ...regionalRecordFiles(header),
+  ...Array.from(tiles.values()).flatMap(regionalRecordFiles),
+];
 
 /**
  * The top tick of the authored world, from the finest tiles of its bounds: the roots reach past

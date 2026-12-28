@@ -48,8 +48,7 @@ export const inParts = (offset: -1 | 0 | 1) =>
       factsOf((path) => read[path]!),
       expected,
     );
-    if (!cut) return;
-    await hosted(out);
+    if (cut) await hosted(out);
     // The ZIP of the SDK holds the directory as it lies.
     const fetchFn = (async (url: string) =>
       new Response(readFileSync(join(out, url)))) as typeof fetch;
@@ -60,6 +59,7 @@ export const inParts = (offset: -1 | 0 | 1) =>
     const entries = unzipSync(new Uint8Array(await packed.arrayBuffer()));
     assert.deepEqual(Object.keys(entries).sort(), names.map((name) => `w/${name}`).sort());
     assert.ok(names.every((name) => readFileSync(join(out, name)).equals(entries[`w/${name}`]!)));
+    if (!cut) return;
     const [first, second] = ['000', '001'].map((at) => `scene.json.part-${at}.bin`);
     const parts = currentOf(out)!.indexParts;
     writeFileSync(join(directory, first!), 'x');

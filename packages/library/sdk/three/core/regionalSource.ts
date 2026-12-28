@@ -18,6 +18,7 @@ import {
   type RegionalIndexPage,
   type RegionalHeader,
   REGIONAL_INDEX_FILE,
+  regionalIndexFile,
   regionalPartPaths,
   type RegionalFileRef,
   type RegionalIndex,
@@ -267,7 +268,7 @@ const openRegionalPages = async (
     const joined = joinRegionalFile(file, (_, part) => pieces[part]!) as Bytes;
     return verifiedRegionalFile(joined, file.sha256, file.path);
   };
-  const listed = { path: REGIONAL_INDEX_FILE, sha256: `sha256:${generation}`, parts: indexParts };
+  const listed = regionalIndexFile({ generation, indexParts });
   const paths = regionalPartPaths(listed);
   const length = checkDirectory(pages, paths.length, partBytes);
   const readPage = async (page: RegionalIndexPage, joined?: Bytes) => {
