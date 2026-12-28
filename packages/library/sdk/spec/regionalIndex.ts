@@ -1792,6 +1792,7 @@ const readTile = (value: unknown): RegionalTileRecord => {
   }
   if (tile.voxels) checkBrickPacks(tile.voxels);
   const pack = checkFile(tile.pack, 'pack');
+  if (pack.bytes > REGIONAL_PACK_BYTES) fail(`oversized regional pack: ${pack.path}`);
   if (pack.parts) fail(`${pack.path} is read by ranges and cannot lie in parts`);
   const label = `tile ${tile.level}/${tile.x}/${tile.z}`;
   for (const side of REGIONAL_SIDES) {
@@ -1821,8 +1822,6 @@ const readTile = (value: unknown): RegionalTileRecord => {
       !range.sha256
     )
       fail(label + '.' + name + ' has an invalid dependency range');
-    if (name === 'ray' && range.length > WORLD_PART_MAX_BYTES)
-      fail(`${label}.ray exceeds one delivery part`);
     if (range.offset + range.length > pack.bytes) fail(`${label}.${name} runs past its pack`);
   }
   return tile;

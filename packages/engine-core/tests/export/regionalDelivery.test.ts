@@ -1517,6 +1517,24 @@ const run = async (root: string): Promise<void> => {
     const line = JSON.stringify({ ...tile, wayEdgeErrorBlocks: error });
     assert.throws(() => spec.readRegionalLine(line), /way edge error/);
   }
+  const limit = spec.REGIONAL_PACK_BYTES;
+  for (const [bytes, offset, failure] of [
+    [limit, limit - 1, null],
+    [
+      limit + 1,
+      limit,
+      { message: `Regional index: oversized regional pack: ${finestTile.pack.path}` },
+    ],
+    [limit, limit, /ray runs past its pack/],
+  ] as const) {
+    const pack = { ...finestTile.pack, bytes };
+    const mesh = { ...finestTile.sections.mesh!, offset: 0, length: offset };
+    const ray = { ...mesh, offset, length: 1 };
+    const tile = { ...finestTile, pack, sections: { mesh, ray } };
+    const read = () => spec.readRegionalLine(JSON.stringify(tile));
+    if (failure) assert.throws(read, failure);
+    else assert.deepEqual(read(), { tile });
+  }
   const hall = header.archetypes.find((a) => a.id === 'kit.hall')!;
   const inside = hall.interior!;
   const reject = (record: object, wrong: unknown, path: RegExp) => {

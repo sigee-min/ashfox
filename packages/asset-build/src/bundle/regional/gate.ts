@@ -16,7 +16,6 @@ import type {
   RegionalPlacement,
   RegionalTileRecord,
 } from '../../../../library/sdk/spec/regionalIndex';
-import { REGIONAL_PACK_BYTES } from '../../../../library/sdk/spec/regionalIndex';
 import { voxelGate, type voxelInputOf } from './voxels';
 import { BuildFailure } from '../contract';
 
@@ -202,8 +201,6 @@ export const createWorldGate = (header: RegionalHeader, read: (path: string) => 
     voxels: ReturnType<typeof voxelInputOf> | undefined,
   ): Built[] => {
     const name = tile.pack.path;
-    if (pack.length > REGIONAL_PACK_BYTES)
-      refuseWorld(`${name} is over ${REGIONAL_PACK_BYTES} bytes`);
     const cut = (section: string): Uint8Array | undefined => {
       const range = tile.sections[section];
       return range && pack.subarray(range.offset, range.offset + range.length);
