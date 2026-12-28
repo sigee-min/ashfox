@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { compileWorldPass } from './regionalPrograms';
+import { compileWorldPass, disposeWorldPassMaterial } from './regionalPrograms';
 import {
   createPointShadowSchedule,
   POINT_SHADOW_FADE_FRAMES,
@@ -270,7 +270,7 @@ function pointWarmKey(
   light: THREE.PointLight,
   cube: THREE.WebGLCubeRenderTarget,
   renderer: THREE.WebGLRenderer,
-  revDepth: number,
+  revDepth: boolean,
 ): string {
   const normShadowType =
     renderer.shadowMap.type === THREE.PCFSoftShadowMap
@@ -376,7 +376,7 @@ function createPointShadowPrewarm(
   const reset = (): void => {
     gen += 1;
     clearPending();
-    mat?.dispose();
+    if (mat) disposeWorldPassMaterial(mat);
     mat = null;
     geo?.dispose();
     geo = null;
@@ -398,7 +398,7 @@ function createPointShadowPrewarm(
     const target = resolveWarmPointTarget(renderer, faceRenderer, pooledSlots, active, isLiveOwner);
     if (!target) return Promise.resolve();
     const { light, cube } = target;
-    const revDepth = renderer.state.buffers.depth.getReversed() ? 1 : 0;
+    const revDepth = renderer.state.buffers.depth.getReversed();
     const ctxGen = ctxTracker.gen();
     const key = pointWarmKey(ctxGen, scene, light, cube, renderer, revDepth);
     if (promise && owner === renderer && activeKey === key) return promise;
@@ -414,7 +414,7 @@ function createPointShadowPrewarm(
     activeKey = key;
     activeLight = light;
     const shadowCam = light.shadow.camera;
-    Object.assign(shadowCam, { _reversedDepth: Boolean(revDepth) });
+    Object.assign(shadowCam, { _reversedDepth: revDepth });
     const clearIfCurrent = (): void => {
       if (gen === curGen) clearPending();
     };

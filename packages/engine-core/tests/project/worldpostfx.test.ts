@@ -861,6 +861,42 @@ export async function run(atmosphere) {
     const wMat2 = (wCtrl2.group.getObjectByName('ashfoxWorldWeather_precip') as THREE.Mesh).material as THREE.ShaderMaterial;
     const wMaskOk = wMat.colorWrite && !wMat.depthWrite, wThrowOk = wThrew && wMat2.colorWrite && !wMat2.depthWrite;
     wCtrl2.dispose(); wCtrl.dispose(); wRt.dispose();
+    // Hold both first submissions through a rejected second link on the same materials.
+    const has = renderer.extensions.has.bind(renderer.extensions), wait = gl.clientWaitSync.bind(gl), fence = gl.fenceSync.bind(gl);
+    for (const pending of [true, false]) {
+      const p = mkP(1), weather = createWorldWeatherController(wRoot, { wetness: wet, quality: 'high' });
+      const warm = () => [p.hook(renderer, cam), weather.prewarm(renderer, wCam, wSc)];
+      const releases = new Map<THREE.Material, number>(), target = renderer.getRenderTarget(), held = new Set<WebGLSync>();
+      renderer.compile = (...args) => {
+        const materials = oComp(...args);
+        for (const mat of materials) if (!releases.has(mat)) {
+          releases.set(mat, 0);
+          mat.addEventListener('dispose', () => releases.set(mat, releases.get(mat)! + 1));
+        }
+        return materials;
+      };
+      renderer.extensions.has = name => name !== 'KHR_parallel_shader_compile' && has(name);
+      gl.fenceSync = (...args) => { const sync = fence(...args)!; held.add(sync); return sync; };
+      gl.clientWaitSync = sync => held.has(sync) ? gl.TIMEOUT_EXPIRED : gl.WAIT_FAILED;
+      const early = warm();
+      gl.fenceSync = fence; renderer.shadowMap.type = THREE.PCFShadowMap;
+      const late = Promise.allSettled(warm());
+      if (!pending) {
+        ok((await late).every(r => r.status === 'rejected' && String(r.reason).includes('fence failed')), 'active failures');
+        gl.clientWaitSync = wait; await Promise.all(early); await Promise.all(warm());
+      }
+      renderer.render = () => { throw new Error('stale warm draw'); };
+      p.ctrl.dispose(); weather.dispose();
+      const check = (count: number) => eq([...releases.values()].join(), [count, count, count].join(), 'distance, precipitation and splash releases');
+      check(pending ? 0 : 1);
+      if (pending) {
+        ok((await late).every(r => r.status === 'fulfilled'), 'cancelled links'); check(0);
+        gl.clientWaitSync = wait; await Promise.all(early); check(1);
+      }
+      eq(renderer.getRenderTarget(), target, 'warm target'); eq(gl.getError(), 0, 'warm GL');
+      renderer.extensions.has = has; renderer.compile = oComp; renderer.render = oRen;
+      renderer.shadowMap.type = THREE.BasicShadowMap; p.pl.dispose(); p.geo.dispose(); p.mat.dispose();
+    }
     // 3. Post prewarm identity (A->B, C->D pending, dedup, late hooks, reject retry, simulated loss, real restore & hot GL=0).
     const pg = new AshfoxPostGraph(renderer, 'high'), pgSc = new THREE.Scene().add(new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({ color: 0x444444 })));
     const mkProd = (fn: () => Promise<void>) => ({ ids: ['sunVisibility'], giUniforms: { uAshfoxGiReady: { value: 0 }, uAshfoxGiPacked: { value: null } }, isDisposed: () => false, setTier() {}, updateAtmosphere() {}, syncGi() {}, syncSun() {}, trackWaterMaterials() {}, dispose() {}, sunVisibility: { prewarm: fn, uniforms: { uAshfoxSunVisReady: { value: 0 }, uAshfoxSunVisDir: { value: new THREE.Vector4() }, uAshfoxShaftParams: { value: new THREE.Vector4() } } } });
