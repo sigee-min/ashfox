@@ -7,6 +7,7 @@ import type { RegionalTileRecord } from '../../../../../../../library/sdk/spec/r
 import type { WorkspacePbrAsset } from '../../../../../project/workspace/pbrAssets';
 import type { RecordRegistry } from '../../../../../project/stdlib/records';
 import type { GltfMaterial } from '../../contract';
+import type { GroundChoice } from '../../../../../compiler/world/regional';
 import type { Run } from '../../../../../compiler/world/regional/volume';
 import type { Stack } from './spans';
 
@@ -135,6 +136,7 @@ export interface CellKinds {
  * ground. `side` columns per tile side, plus `pad` columns around it.
  */
 export interface ColumnSkin {
+  readonly beds?: GroundChoice['beds'];
   readonly surface: number;
   readonly surfaceId: number;
   readonly lip: number;

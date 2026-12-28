@@ -82,6 +82,11 @@ const skin = (columns: Columns, tile: RegionalTile, context: RegionalContext): v
     const top = skins[surfaceId]![layer]!;
     const exposed = role === ROCK;
     return {
+      beds: choice.beds?.map(({ high, rockId, rock }) => ({
+        high,
+        rockId,
+        rock: skins[rockId]![rock]!.side,
+      })),
       surfaceId,
       surface: top.top,
       lip: top.side,

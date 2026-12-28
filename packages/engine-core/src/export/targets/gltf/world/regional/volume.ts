@@ -127,8 +127,7 @@ const fillTerrain = ({ volume }: Cells, input: LeafInput, context: RegionalConte
         const skin = skinAt(columns, at, high);
         if (low === context.floorTick) volume.base[at] = 1;
         for (let y = Math.max(0, low - y0); y < Math.min(height, high - y0); y += 1) {
-          const band = groundBand(high - y0 - y, skin.soilDepth);
-          codes[base + y] = 1 + skin[band === 'lip' ? 'surface' : band];
+          codes[base + y] = 1 + groundBand(skin, high, y0 + y, skin.surface).layer;
           closed[base + y] = LIGHT_SOLID;
         }
       }

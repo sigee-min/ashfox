@@ -112,8 +112,15 @@ const bandsOf = (mesh: TileMesh, columns: Columns, at: number, steps: boolean): 
     const lip = ground - LIP_TICKS * (steps ? cell : 1);
     const skin = skinAt(columns, at, ground);
     const soil = lip - skin.soilDepth;
+    let high = soil,
+      layer = skin.rock;
+    for (const bed of skin.beds ?? []) {
+      bands.push({ low: Math.max(floorTick, bed.high), high, layer });
+      high = Math.min(high, bed.high);
+      layer = bed.rock;
+    }
     bands.push(
-      { low: floorTick, high: Math.min(ground, soil), layer: skin.rock },
+      { low: floorTick, high, layer },
       { low: Math.max(floorTick, soil), high: lip, layer: skin.soil },
       {
         low: Math.max(floorTick, lip),

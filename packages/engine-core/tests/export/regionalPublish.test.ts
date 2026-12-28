@@ -118,7 +118,7 @@ registerTest(
         { low: -18, high: 14 },
         { low: 40, high: 50 },
       ]);
-      assert.deepEqual(a.solids[tx === 0 ? 5 : 58], [{ low: -18, high: 14 }]);
+      assert.deepEqual(a.solids[tx === 0 ? 4 : 59], [{ low: -18, high: 14 }]);
       assert.deepEqual(a.solids, b.solids);
       assert.deepEqual(a.columns, b.columns);
       assert.deepEqual(a.decorations, b.decorations);

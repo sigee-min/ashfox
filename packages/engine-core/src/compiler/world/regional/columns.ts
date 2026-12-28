@@ -147,6 +147,36 @@ function familyAt(
   return domain;
 }
 
+// Trace only the rock a slope can expose. Project the authored surface patch
+// along dipping strata and keep just the changes, never one record per tick.
+function rockBeds(
+  plan: RegionalPlan,
+  samples: ReturnType<typeof contributors>,
+  x: number,
+  z: number,
+  high: number,
+  low: number,
+  rockId: number,
+  rock: number,
+) {
+  if (
+    high - low <= 2 ||
+    !samples.some((s) => plan.ground.families.get(s.source.preset.id) !== plan.ground.domain)
+  )
+    return;
+  const beds = [];
+  for (let y = high - 2; y > low; y -= 2) {
+    const id = familyAt(plan, x, z, y - 0.5, samples).surfaceOf.rock;
+    const mix = plan.surfaces[id]!;
+    const layer = mix.layers.length > 1 ? mixLayer(plan.seed, mix, x + y / 2, z - y / 4, 0) : 0;
+    if (rockId === id && rock === layer) continue;
+    rockId = id;
+    rock = layer;
+    beds.push({ high: y, rockId, rock });
+  }
+  return beds.length ? beds : undefined;
+}
+
 function choose(
   plan: RegionalPlan,
   terrain: RegionGround,
@@ -154,6 +184,7 @@ function choose(
   x: number,
   z: number,
   high: number,
+  low: number,
   samples: ReturnType<typeof contributors>,
 ): GroundChoice {
   const family = familyAt(plan, x, z, high - 0.5, samples);
@@ -170,7 +201,9 @@ function choose(
     base && rockSlope !== undefined && terrain.slope[at]! / 2 >= rockSlope ? 'rock' : 'top';
   if (base && terrain.waterDistance[at]! <= shoreBlocks) role = 'shore';
   if (base && terrain.waterKind[at]) role = 'bed';
+  const rock = pick(rockId);
   return {
+    beds: rockBeds(plan, samples, x, z, high - 2 - soilDepth, low, rockId, rock),
     soilId,
     rockId,
     soilDepth,
@@ -178,7 +211,7 @@ function choose(
     surface: surfaceOf[role],
     layer: pick(surfaceOf[role]),
     soil: pick(soilId),
-    rock: pick(rockId),
+    rock,
   };
 }
 
@@ -207,7 +240,9 @@ export const tileColumns = (
     const x = minX + (at % tileBlocks) * stride;
     const z = minZ + Math.floor(at / tileBlocks) * stride;
     const samples = contributors(sources, x, z, plan.seed);
-    const choice = choose(plan, terrain, at, x, z, terrain.heights[at]!, samples);
+    const top = terrain.heights[at]!;
+    const choice = choose(plan, terrain, at, x, z, top, top - terrain.slope[at]!, samples);
+    if (choice.beds) strata.set(at, new Map([[top, choice]]));
     for (const key of [
       'surface',
       'layer',
@@ -220,10 +255,10 @@ export const tileColumns = (
     ] as const)
       columns[key][at] = choice[key];
     if (!samples.length) continue;
-    for (const { high } of rows?.get(at) ?? []) {
+    for (const { low, high } of rows?.get(at) ?? []) {
       if (high === terrain.heights[at]) continue;
       if (!strata.has(at)) strata.set(at, new Map());
-      strata.get(at)!.set(high, choose(plan, terrain, at, x, z, high, samples));
+      strata.get(at)!.set(high, choose(plan, terrain, at, x, z, high, low, samples));
     }
   }
   // A bridge deck stands over its column; every other constructed surface is the column's skin.

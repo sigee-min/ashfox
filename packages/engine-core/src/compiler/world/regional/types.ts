@@ -171,6 +171,12 @@ export interface GroundFamily {
 
 /** One entry per column of a tile, row by row, `z * tileBlocks + x` from its least corner. */
 export interface GroundChoice {
+  /** Changes below the first rock band, ordered from top to bottom. */
+  readonly beds?: readonly {
+    readonly high: number;
+    readonly rockId: number;
+    readonly rock: number;
+  }[];
   readonly soilId: number;
   readonly rockId: number;
   readonly soilDepth: number;

@@ -1,6 +1,6 @@
 import { sha256Digest } from '../../../../../provenance/digest';
 import { windowAt, type LocalVolume } from './volume';
-import { skinAt, columnAt, groundBand, turned } from './columns';
+import { rockAt, skinAt, columnAt, groundBand, turned } from './columns';
 import type { Columns, LeafInput, Placement, RegionalContext } from './types';
 import { voxelSection, type CellState, type CellBox } from './voxelSection';
 
@@ -96,8 +96,6 @@ function groundLight(volume: LocalVolume, { tx, tz, columns: { side } }: LeafInp
   };
 }
 
-const bandOwner = { lip: 'surfaceId', soil: 'soilId', rock: 'rockId' } as const;
-
 /** Only the excavated ground owns cells. Decks, water, and instanced cover keep their own contacts. */
 export function voxelTerrain(
   view: Columns,
@@ -116,7 +114,6 @@ export function voxelTerrain(
       const i = columnAt(view, x, z);
       for (const { low: floor, high: height } of view.solids[i]!) {
         const skin = skinAt(view, i, height);
-        const band = (tick: number) => groundBand(height - tick, skin.soilDepth);
         section.column(
           tx * side + x,
           tz * side + z,
@@ -125,10 +122,8 @@ export function voxelTerrain(
           (y) => {
             const low = Math.max(floor - 2 * y, 0),
               high = Math.min(height - 2 * y, 2);
-            const topBand = band(2 * y + high - 1);
-            const bottom = skin[band(2 * y + low)],
-              upper = skin[topBand];
-            const owner = skin[bandOwner[topBand]];
+            const bottom = groundBand(skin, height, 2 * y + low).layer;
+            const { layer: upper, owner } = groundBand(skin, height, 2 * y + high - 1);
             const top = 2 * y + high === height ? skin.surface : upper;
             return state(
               low,
@@ -137,7 +132,9 @@ export function voxelTerrain(
               upper,
               top,
               owner,
-              2 * y + low === floor && floor !== context.floorTick ? skin.rock : bottom,
+              2 * y + low === floor && floor !== context.floorTick
+                ? rockAt(skin, floor).rock
+                : bottom,
             );
           },
         );
