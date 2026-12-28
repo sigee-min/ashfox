@@ -33,6 +33,7 @@ export interface CirculationResult {
   readonly accessibleDoorways: number;
   readonly accessibleDoorwayIds: readonly string[];
   readonly declaredDoorways: number;
+  readonly unreachableEntries: readonly string[];
   readonly unreachableRooms: readonly string[];
   readonly unreachableFloors: readonly string[];
   readonly verticalConnectors: number;
@@ -47,6 +48,7 @@ interface GridBfsState {
   readonly descs: readonly BlockDescriptor[];
   readonly states: readonly PhysicsState[];
   readonly interiorMask: BrickField;
+  readonly navigation?: BrickField;
   readonly groundY: number;
   readonly groundSeen: Uint8Array;
   readonly groundQueue: number[];
@@ -75,7 +77,7 @@ const isConnectorBlock = (meta: PaletteStateMeta | undefined): boolean =>
 
 const enqueueCell = (s: GridBfsState, x: number, y: number, z: number): void => {
   const next = voxelIdx(s.grid, x, y, z);
-  if (readCell(s.visited, next) !== 0) return;
+  if (readCell(s.visited, next) !== 0 || (s.navigation && !readCell(s.navigation, next))) return;
   writeCell(s.visited, next, 1);
   s.queue.push(next);
 };
@@ -121,6 +123,7 @@ const pushGroundCol = (s: GridBfsState, x: number, z: number): void => {
 };
 
 const seedGroundCell = (s: GridBfsState, x: number, y: number, z: number): void => {
+  if (s.navigation && s.queue.length) return;
   if (!isStandCell(s.grid, s.descs, x, y, z)) return;
   if (isExteriorCell(s, x, y, z) || isDoorAt(s, x, y, z)) enqueueCell(s, x, y, z);
 };
@@ -142,7 +145,10 @@ const isStepUpAllowed = (
   if (!isPassableAt(s.grid, s.paletteMeta, cx, cy + 2, cz)) return false;
   const st = readCell(s.grid.voxels, voxelIdx(s.grid, nx, cy, nz));
   if (st <= 0) return false;
-  if (s.paletteMeta[st]!.isLadder || readCell(s.interiorMask, voxelIdx(s.grid, cx, cy, cz)) === 0)
+  if (
+    s.paletteMeta[st]!.isLadder ||
+    (!s.navigation && readCell(s.interiorMask, voxelIdx(s.grid, cx, cy, cz)) === 0)
+  )
     return true;
   return stepRise(s.grid, s.descs, s.states, [cx, cy, cz], nx, nz, 1) <= MAX_STEP_HEIGHT;
 };
@@ -181,7 +187,8 @@ const tryCardinalStep = (
     enqueueCell(s, nx, cy + 1, nz);
   } else if (
     isPassableAt(s.grid, s.paletteMeta, nx, cy + 1, nz) &&
-    isStandCell(s.grid, s.descs, nx, cy - 1, nz)
+    isStandCell(s.grid, s.descs, nx, cy - 1, nz) &&
+    (!s.navigation || isStepUpAllowed(s, nx, cy - 1, nz, cx, cz))
   ) {
     enqueueCell(s, nx, cy - 1, nz);
   }
@@ -199,7 +206,7 @@ const expandCapsuleNeighbors = (s: GridBfsState, cur: number): void => {
     if (isStandCell(s.grid, s.descs, cx, cy - 1, cz)) enqueueCell(s, cx, cy - 1, cz);
   }
   for (const [dx, dz] of DIRS_4) tryCardinalStep(s, cx, cy, cz, cx + dx, cz + dz);
-  checkGroundReturn(s, cx, cy, cz, isLadder);
+  if (!s.navigation) checkGroundReturn(s, cx, cy, cz, isLadder);
 };
 
 const seedPerimeterAndSockets = (s: GridBfsState): void => {
@@ -212,6 +219,7 @@ const seedPerimeterAndSockets = (s: GridBfsState): void => {
     approachGroundCol(s, 0, z, true);
     if (w > 1) approachGroundCol(s, w - 1, z, true);
   }
+  if (s.navigation) return;
   for (const socket of s.grid.sockets) {
     if (socket.schema !== 'std.entry') continue;
     const [sx, sy, sz] = socket.position.map(Math.round) as [number, number, number];
@@ -410,6 +418,7 @@ const scanWalkableStats = (
   descs: readonly BlockDescriptor[],
   interiorMask: BrickField,
   walkableMask: BrickField,
+  navigation?: BrickField,
 ) => {
   const [w, h, d] = grid.size;
   let walkableCells = 0;
@@ -420,12 +429,16 @@ const scanWalkableStats = (
     if (y > 0 && y < h - 1 && isConnectorBlock(paletteMeta[readCell(grid.voxels, idx)]))
       verticalConnectors++;
   }
-  for (const idx of cellIndices(interiorMask, 1)) {
+  for (const idx of cellIndices(navigation ?? interiorMask, 1)) {
     const x = idx % w,
       y = Math.floor(idx / (w * d)),
       z = Math.floor(idx / w) % d;
-    if (!isWalkableInteriorCell(grid, paletteMeta, descs, interiorMask, x, y, z, idx)) continue;
-    writeCell(walkableMask, idx, 1);
+    if (
+      !navigation &&
+      !isWalkableInteriorCell(grid, paletteMeta, descs, interiorMask, x, y, z, idx)
+    )
+      continue;
+    if (!navigation) writeCell(walkableMask, idx, 1);
     walkableCells++;
     headroomSum += computeHeadroom(grid, paletteMeta, x, y, z);
   }
@@ -489,23 +502,42 @@ const requiredSpaces = (grid: StructureGrid) => {
   return { rooms, floors };
 };
 
+const missingEntries = (
+  grid: StructureGrid,
+  visited: (x: number, y: number, z: number) => boolean,
+) => {
+  const missing = grid.sockets
+    .filter((s) => s.schema === 'std.entry' && !visited(...s.position))
+    .map((s) => s.id);
+  for (const { kind, room, wall, from, to } of grid.openings) {
+    if (kind !== 'door' && kind !== 'arch' && kind !== 'arcade') continue;
+    let reached = false;
+    for (let x = from[0]; x <= to[0]; x++)
+      for (let z = from[2]; z <= to[2]; z++) if (visited(x, from[1], z)) reached = true;
+    if (!reached) missing.push(room + '.' + wall);
+  }
+  return missing;
+};
+
 /** Runs 1x2x1 player capsule 3D BFS through floors, doors, stairs, and ladders. */
 export const analyzeCirculation = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
   interiorMask: BrickField,
+  navigation?: BrickField,
 ): CirculationResult => {
   const [w, h, d] = grid.size;
   const descs = paletteMeta.map((m) => m.descriptor);
-  const walkableMask = brickField(grid.size);
+  const walkableMask = navigation ?? brickField(grid.size);
   const visited = brickField(grid.size);
-  const scan = scanWalkableStats(grid, paletteMeta, descs, interiorMask, walkableMask);
+  const scan = scanWalkableStats(grid, paletteMeta, descs, interiorMask, walkableMask, navigation);
   runCirculationBfs({
     grid,
     paletteMeta,
     descs,
     states: physicsStates(grid.states),
     interiorMask,
+    navigation,
     groundY: Math.max(0, -(grid.originY ?? 0)),
     groundSeen: new Uint8Array(w * d),
     groundQueue: [],
@@ -514,17 +546,18 @@ export const analyzeCirculation = (
   });
   const reached = tallyReachedAndDoors(grid, paletteMeta, walkableMask, visited);
   const required = requiredSpaces(grid);
+  const isVisited = (x: number, y: number, z: number) =>
+    x >= 0 &&
+    x < w &&
+    y >= 0 &&
+    y < h &&
+    z >= 0 &&
+    z < d &&
+    readCell(visited, voxelIdx(grid, x, y, z)) === 1;
   const stairGates = evaluateGridStairGates(
     grid,
     (x, y, z) => isStandCell(grid, descs, x, y, z),
-    (x, y, z) =>
-      x >= 0 &&
-      x < w &&
-      y >= 0 &&
-      y < h &&
-      z >= 0 &&
-      z < d &&
-      readCell(visited, voxelIdx(grid, x, y, z)) === 1,
+    isVisited,
   );
   return {
     walkableCells: scan.walkableCells,
@@ -535,6 +568,7 @@ export const analyzeCirculation = (
     accessibleDoorways: reached.accessibleDoorwayIds.length,
     accessibleDoorwayIds: reached.accessibleDoorwayIds,
     declaredDoorways: grid.openings.filter((o) => o.kind === 'door').length,
+    unreachableEntries: navigation ? missingEntries(grid, isVisited) : [],
     unreachableRooms: required.rooms
       .filter((r) => !isRoomReachable(grid, walkableMask, visited, r))
       .map((r) => r.name),

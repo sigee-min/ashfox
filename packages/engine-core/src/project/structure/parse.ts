@@ -67,6 +67,7 @@ interface StructureDraft {
   readonly ops: StructureSourceOp[];
   density: StructureDensity | null;
   seed: number | null;
+  enclosure?: StructureSourceUnit['enclosure'];
   style?: string;
   size: IntVec3 | null;
   originY: number | null;
@@ -119,6 +120,22 @@ const readSizeVec3 = (expr: AshfoxExpr, file: string): IntVec3 => {
 const SCALAR_HANDLERS: Readonly<
   Record<string, (stmt: AshfoxAssignStmt, draft: StructureDraft) => void>
 > = {
+  enclosure: (stmt, draft) => {
+    const value = stmt.value;
+    if (
+      draft.kind !== 'structure' ||
+      draft.enclosure ||
+      value.kind !== 'path' ||
+      (value.value !== 'enclosed' && value.value !== 'open')
+    )
+      return failAst(
+        draft.file,
+        stmt.span,
+        'one enclosure = enclosed | open on a structure',
+        value.kind === 'path' ? value.value : value.kind,
+      );
+    draft.enclosure = value.value;
+  },
   style: (stmt, draft) => {
     const expr = stmt.value;
     if (draft.style || expr.kind !== 'path' || expr.segments.length !== 2)
@@ -160,10 +177,13 @@ const SCALAR_HANDLERS: Readonly<
 const readScalarAssign = (stmt: AshfoxAssignStmt, draft: StructureDraft): void => {
   const handler = SCALAR_HANDLERS[stmt.path];
   if (!handler)
-    failAst(draft.file, stmt.span, 'size, style, density, seed, origin_y, or outputs', stmt.path, [
-      ...Object.keys(SCALAR_HANDLERS),
-      'outputs',
-    ]);
+    failAst(
+      draft.file,
+      stmt.span,
+      'size, enclosure, style, density, seed, origin_y, or outputs',
+      stmt.path,
+      [...Object.keys(SCALAR_HANDLERS), 'outputs'],
+    );
   handler(stmt, draft);
 };
 
@@ -345,6 +365,7 @@ const buildStructureUnit = (
     ...(designChecks ? { designChecks } : {}),
     density: draft.density ?? DEFAULT_STRUCTURE_DENSITY,
     seed: draft.seed ?? 1,
+    ...(draft.enclosure ? { enclosure: draft.enclosure } : {}),
     ...(draft.style ? { style: draft.style } : {}),
     size: draft.size,
     ...(draft.originY !== null && draft.originY < 0 ? { originY: draft.originY } : {}),

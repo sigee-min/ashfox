@@ -124,6 +124,7 @@ export interface StructureGrid {
   readonly originY?: number;
   /** Audit profile selected by the structure audit record (`tree` skips building-only checks). */
   readonly auditProfile?: StructureAuditProfile;
+  readonly enclosure?: StructureSourceUnit['enclosure'];
   /** Distinct canonical block states; index 0 is always air. */
   readonly states: readonly GridState[];
   /** XYZ-indexed voxel states (-1 = untouched outside air, 0 = carved air, >=1 = state index). */
@@ -328,6 +329,7 @@ export type StructureAuditEvaluator = (
   prefabUses: number,
   mesh: StructureBakedMesh,
   lights: readonly PlayableLight[],
+  walkable?: BrickField,
 ) => StructureAuditReport;
 
 export interface EvaluatedStructureResult {

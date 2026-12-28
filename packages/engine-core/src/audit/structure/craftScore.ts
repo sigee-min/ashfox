@@ -36,7 +36,9 @@ const craftRatios = (grid: StructureGrid, m: StructureAuditMetrics, mesh?: Struc
   const hasMeshStats = (mesh?.rawFaceCount ?? 0) > 0;
   const opt = hasMeshStats
     ? Math.min(1, ramp(1 - m.greedyCompressionRatio, 0.2, 0.6) + 0.2 * trimBonus)
-    : Math.min(1, 0.75 + 0.25 * trimBonus);
+    : grid.enclosure === 'open'
+      ? 0
+      : Math.min(1, 0.75 + 0.25 * trimBonus);
   const optDetail = hasMeshStats
     ? `${Math.round((1 - m.greedyCompressionRatio) * 100)}% quad reduction${trimCount > 0 ? `, ${trimCount} trims` : ''}`
     : trimCount > 0

@@ -148,7 +148,13 @@ const testStandaloneStructureChecks = async (temp: string): Promise<void> => {
   const structureDir = path.join(standaloneDir, 'assets/structures');
   const files = fs.readdirSync(structureDir).filter((file) => file.endsWith('.ashfox'));
   assert.equal(files.length, expectedStructures);
-  const check = async (file: string, files?: Record<string, string>) =>
+  const quay = {
+    'module/quay/quay.ashfox': fs.readFileSync(
+      path.join(standaloneDir, 'assets/module/quay/quay.ashfox'),
+      'utf8',
+    ),
+  };
+  const check = async (file: string, files: Record<string, string> = quay) =>
     JSON.parse(
       String(
         await checkOutput(
@@ -156,13 +162,7 @@ const testStandaloneStructureChecks = async (temp: string): Promise<void> => {
           JSON.stringify({
             name: 'structures/' + path.basename(file),
             source: fs.readFileSync(file, 'utf8'),
-            files: {
-              'module/quay/quay.ashfox': fs.readFileSync(
-                path.join(standaloneDir, 'assets/module/quay/quay.ashfox'),
-                'utf8',
-              ),
-              ...files,
-            },
+            files,
             libraries: [{ name: 'std' }],
           }),
         ),
@@ -197,8 +197,21 @@ const testStandaloneStructureChecks = async (temp: string): Promise<void> => {
         '  set { at = (0b, 0b, 0b); block = plaque; }\n  anchor entrance',
       ),
   );
-  const custom = await check(file, { 'structures/marker.ashfox': inlineBoxSource });
+  const custom = await check(file, { ...quay, 'structures/marker.ashfox': inlineBoxSource });
   assert.ok(custom.result.structure.customAssets.length >= 1);
+  fs.writeFileSync(
+    file,
+    `ashfox 1 structure deck {
+    import "std/structure/block/solids" as s; import "std/structure/block/shapes" as f;
+    enclosure = open; size = (6b,4b,3b);
+    palette { wood = s.block_oak_planks; step = f.block_oak_stairs(facing = east); }
+    box { from = (0b,0b,0b); to = (2b,0b,2b); block = wood; }
+    box { from = (2b,1b,0b); to = (2b,1b,2b); block = step; }
+    box { from = (3b,1b,0b); to = (5b,1b,2b); block = wood; } }`,
+  );
+  const { audit } = (await check(file, {})).result;
+  assert.equal(audit.passed, true);
+  assert.equal(audit.metrics.walkableCells, 18);
 };
 
 const testRejectsInvalidInteriorTargets = async (temp: string, seed: string): Promise<void> => {

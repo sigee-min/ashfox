@@ -100,8 +100,10 @@ export const analyzeConnectivity = (grid: StructureGrid): ConnectivityResult => 
     blockCount += 1;
     if (Math.floor(i / (w * d)) === 0) {
       grounded = true;
-      writeCell(visited, i, 1);
-      queue.push(i);
+      if (grid.enclosure !== 'open' || queue.length === 0) {
+        writeCell(visited, i, 1);
+        queue.push(i);
+      }
     }
   }
   let reached = 0;
@@ -400,7 +402,7 @@ const scanEnclosureInterior = (
         envelopeBreachTargets,
       );
     }
-  } else if (grid.rooms.length === 0) {
+  } else if (grid.rooms.length === 0 && grid.enclosure !== 'open') {
     checkedCells = scanVoxelLayers(
       grid,
       paletteMeta,

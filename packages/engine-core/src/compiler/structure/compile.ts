@@ -121,14 +121,13 @@ const attachGridExtras = (
   stairs: readonly StructureStairMeta[],
   state: EvalState,
   originY: number,
-  root: ResolvedStructureUnit,
+  tree: boolean,
+  enclosure: StructureSourceUnit['enclosure'],
 ): StructureGrid => ({
   ...baseGrid,
   ...(state.nbtSuspensions.length ? { nbtSuspensions: state.nbtSuspensions } : {}),
   ...(originY < 0 ? { originY } : {}),
-  ...(state.catalog.building(root.traits.tags).policy?.stamp === 'tree'
-    ? { auditProfile: 'tree' as const }
-    : {}),
+  ...(tree ? { auditProfile: 'tree' as const } : { enclosure: enclosure ?? 'enclosed' }),
   ...(stairs.length > 0 ? { stairs } : {}),
   ...(state.intentionalBreaches.length > 0
     ? { intentionalBreaches: state.intentionalBreaches }
@@ -143,6 +142,15 @@ const finalizeEvalResult = (
   originY: number,
   fail: (fault: StructureFault) => never,
 ): EvaluatedStructureResult => {
+  const tree = state.catalog.building(root.traits.tags).policy?.stamp === 'tree';
+  if (root.enclosure && tree)
+    throw new StructureInputError({
+      code: 'structure.enclosure',
+      file: rootPath,
+      pointer: 'enclosure',
+      expected: 'tree without an enclosure declaration',
+      actual: root.enclosure,
+    });
   state.budget.admitMesh(state.voxels);
   solveBlockConnections(
     state.catalog.blocks,
@@ -153,7 +161,10 @@ const finalizeEvalResult = (
   );
   const rooms = [...state.rooms.values()].map((r) => ({
     ...r,
-    enclosed: isRoomEnclosed(r, state.voxels, state.size),
+    enclosed:
+      root.enclosure === 'open'
+        ? r.kind !== 'courtyard'
+        : isRoomEnclosed(r, state.voxels, state.size),
   }));
   const openings = state.openingPlan.committed;
   const stairs = getStairMetas(state);
@@ -175,8 +186,11 @@ const finalizeEvalResult = (
     openings,
     interiors.length > 0 ? interiors : undefined,
   );
-  const grid = attachGridExtras(baseGrid, stairs, state, originY, root);
-  const fault = grid.rooms.length ? structureFault(grid, state.catalog, state.shafts) : undefined;
+  const grid = attachGridExtras(baseGrid, stairs, state, originY, tree, root.enclosure);
+  const fault =
+    grid.rooms.length || grid.enclosure === 'open'
+      ? structureFault(grid, state.catalog, state.shafts)
+      : undefined;
   if (fault) fail(fault);
   return {
     unit: root,
@@ -426,7 +440,12 @@ const compileEvaluatedStructure = (
   const options = { descriptors, tileTextureCache, blockSettings };
   const bakedMesh = buildStructureBakedMesh(surfaceCatalog, grid, lighting, customModels, options);
   const lodLevels = buildStructureLodLevels(surfaceCatalog, grid, lighting, customModels, options);
-  const playableMeta = buildPlayableStructureMeta(surfaceCatalog, grid, lights, descriptors);
+  const { playableMeta, walkable } = buildPlayableStructureMeta(
+    surfaceCatalog,
+    grid,
+    lights,
+    descriptors,
+  );
   return {
     id: root.id,
     assetProfile: buildAssetProfile(
@@ -453,7 +472,7 @@ const compileEvaluatedStructure = (
     playableMeta,
     ...(hasHooksContent(hooks) ? { hooks } : {}),
     document: buildStubStructureDocument(grid, customModels),
-    audit: evaluateAudit(grid, prefabUses, bakedMesh, playableMeta.lights),
+    audit: evaluateAudit(grid, prefabUses, bakedMesh, playableMeta.lights, walkable),
     ...(grid.interiors?.length ? { interiorAudits: grid.interiors.map((i) => i.audit) } : {}),
   };
 };
