@@ -11,7 +11,6 @@ import {
   prepareComposedQuaternionChannel,
 } from '../../../../animation/numericChannel';
 import {
-  collectAnimatedNodeIds,
   type AnimationClip,
   type ProjectDocument,
   type SceneNode,
@@ -30,14 +29,7 @@ import {
   type CrowdBatLayout,
 } from './crowdLayout';
 import { float32ToFloat16 } from './float16';
-import {
-  identityMat4,
-  invertAffineMat4,
-  multiplyMat4,
-  trsMat4,
-  type Mat4,
-} from '../../../../math/affine';
-import { findDrivingJointId } from '../mesh/transform';
+import { identityMat4, multiplyMat4, trsMat4, type Mat4 } from '../../../../math/affine';
 import { buildRestMaps, computeWorldMatrices } from '../scene';
 
 const GLTF_UNIT_SCALE = 1 / 16;
@@ -57,13 +49,7 @@ interface BakeCrowdBatOptions {
   readonly force?: boolean;
 }
 
-interface CompiledGltfSkinSource {
-  readonly document: CompiledGltf['document'];
-  readonly binary: CompiledGltf['binary'];
-}
-
 interface NodeRestMaps {
-  readonly orderedNodes: readonly SceneNode[];
   readonly byId: ReadonlyMap<string, SceneNode>;
   readonly restTranslationById: ReadonlyMap<string, [number, number, number]>;
   readonly restRotationById: ReadonlyMap<string, [number, number, number]>;
@@ -100,7 +86,6 @@ const buildNodeRestMaps = (document: ProjectDocument): NodeRestMaps => {
     restScaleById,
   );
   return {
-    orderedNodes,
     byId: new Map(orderedNodes.map((node) => [node.id, node])),
     restTranslationById,
     restRotationById,
@@ -110,7 +95,7 @@ const buildNodeRestMaps = (document: ProjectDocument): NodeRestMaps => {
 };
 
 const readCompiledInverseBindMatrices = (
-  compiledGltf: CompiledGltfSkinSource,
+  compiledGltf: CompiledGltf,
   accessorIndex: number,
   expectedCount: number,
 ): Mat4[] => {
@@ -163,7 +148,7 @@ const resolveSkinNormalScale = (
 
 const resolveSkinFromGltf = (
   rest: NodeRestMaps,
-  compiledGltf: CompiledGltfSkinSource,
+  compiledGltf: CompiledGltf,
 ): ResolvedCrowdSkin | null => {
   const skin = compiledGltf.document.skins?.[0];
   if (!skin || skin.joints.length === 0 || skin.inverseBindMatrices === undefined) return null;
@@ -184,33 +169,6 @@ const resolveSkinFromGltf = (
     inverseBindMatrices: ibms,
     ...(normalScale ? { normalScale } : {}),
   };
-};
-
-const resolveCrowdSkin = (
-  document: ProjectDocument,
-  rest: NodeRestMaps,
-  compiledGltf?: CompiledGltfSkinSource,
-): ResolvedCrowdSkin | null => {
-  if (compiledGltf) {
-    const fromGltf = resolveSkinFromGltf(rest, compiledGltf);
-    if (fromGltf) return fromGltf;
-  }
-  const animated = collectAnimatedNodeIds(document, true);
-  if (animated.size === 0) return null;
-  const usedSet = new Set<string>();
-  for (const node of rest.orderedNodes) {
-    if (node.kind === 'bone' || node.kind === 'locator') continue;
-    const jointId = findDrivingJointId(document, node, animated);
-    if (jointId !== null) usedSet.add(jointId);
-  }
-  const jointIds = rest.orderedNodes.filter((node) => usedSet.has(node.id)).map((node) => node.id);
-  if (jointIds.length === 0) return null;
-  const inverseBindMatrices = jointIds.map((id) => {
-    const inv = invertAffineMat4(rest.worldMatrixById.get(id) ?? identityMat4());
-    // Match glTF's IEEE-754 float32 inverseBindMatrices storage precision so uncompiled and compiled BATs match bit-for-bit.
-    return inv.map((v) => Math.fround(v));
-  });
-  return { jointIds, inverseBindMatrices };
 };
 
 interface CrowdRotationKey {
@@ -439,22 +397,21 @@ const buildBatMetadata = (
  */
 export const bakeModelCrowdBat = (
   document: ProjectDocument,
-  compiledGltf?: CompiledGltfSkinSource,
+  compiledGltf: CompiledGltf,
   options?: BakeCrowdBatOptions,
 ): BakedCrowdBat | null => {
   if (options?.force !== true && document.settings.crowd !== true) return null;
+  const gltf = compiledGltf.document;
+  if (!gltf.animations?.length) return null;
   const rest = buildNodeRestMaps(document);
-  const skin = resolveCrowdSkin(document, rest, compiledGltf);
+  const skin = resolveSkinFromGltf(rest, compiledGltf);
   if (!skin) return null;
-  const clips = Object.values(document.animations)
-    .filter((clip) => Object.values(clip.channels).some((ch) => ch.keys.length > 0))
-    .sort((a, b) => compareText(a.id, b.id));
-  if (clips.length === 0) return null;
   const layout = planCrowdBatLayout(
-    clips,
+    document.animations,
+    gltf.animations,
+    gltf.nodes,
     resolveBatFps(document, options),
     skin.jointIds.length,
-    document.scene.nodes,
   );
   const binary = renderBatBinary(rest, skin, layout);
   const metadata = buildBatMetadata(layout, skin.normalScale);
