@@ -199,10 +199,20 @@ const captureChromeMedia = async (
   );
   assertObservationActive(signal);
   void traceRender('payload loaded');
-  const reply = await renderer.evaluate(
+  let reply = await renderer.evaluate(
     'AshfoxObserver.capture(' + JSON.stringify(v) + ',' + gif + ')',
   );
   assertObservationActive(signal);
+  if (typeof reply === 'number' && Number.isSafeInteger(reply) && reply > 0) {
+    for (let i = 1; i <= reply; i++) {
+      const done = await renderer.evaluate('AshfoxObserver.waitBatch(' + i + ')');
+      assertObservationActive(signal);
+      if (done !== i) throw new BuildFailure('capture.render', 'Invalid capture batch', 3);
+      void traceRender('capture batch ' + i + '/' + reply);
+    }
+    reply = await renderer.evaluate('AshfoxObserver.readFrame()');
+    assertObservationActive(signal);
+  }
   if (
     !isClosedContractRecord(reply) ||
     !hasExactContractKeys(reply, CAPTURE_REPLY_KEYS) ||

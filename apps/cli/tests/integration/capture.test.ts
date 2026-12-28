@@ -80,7 +80,7 @@ fs.createReadStream(null, { fd: 3 }).on('data', (chunk) => {
     const msg = JSON.parse(buf.slice(0, i));
     buf = buf.slice(i + 1);
     if (msg.method === 'Browser.close') return process.exit(0);
-    if (msg.method === process.env.STALL_METHOD) continue;
+    if (msg.method === process.env.STALL_METHOD || msg.params?.expression === process.env.STALL_METHOD) continue;
     if (msg.method === 'Page.navigate') {
       const url = String(msg.params?.url ?? '');
       if (url.includes('early'))
@@ -112,6 +112,15 @@ fs.createReadStream(null, { fd: 3 }).on('data', (chunk) => {
         run: async (r: ChromeRenderer) => {
           await r.start();
           return r.evaluate('SECRET_PAYLOAD_DO_NOT_LOG');
+        },
+        code: 'capture.timeout',
+        want: /Runtime\.evaluate \(evaluate\)/,
+      },
+      {
+        stall: 'AshfoxObserver.waitBatch(1)',
+        run: async (r: ChromeRenderer) => {
+          await r.start();
+          return r.evaluate('AshfoxObserver.waitBatch(1)');
         },
         code: 'capture.timeout',
         want: /Runtime\.evaluate \(evaluate\)/,
@@ -520,27 +529,35 @@ async function testCutawayCapObserver(browser: ChromeRenderer) {
   await browser.evaluate(
     `AshfoxObserver.load(JSON.parse(${JSON.stringify(encodeTransportJson({ structure: basePayload, studio: view.studio }))}))`,
   );
-  const browserRaw = (await browser.evaluate(`(async () => ({
-    still: await AshfoxObserver.capture(${JSON.stringify(view)}, false),
-    gif: await AshfoxObserver.capture(${JSON.stringify(gifView)}, true),
-    low: await AshfoxObserver.capture(${JSON.stringify(lowView)}, false),
-    uncut: await AshfoxObserver.capture(${JSON.stringify(uncutView)}, false),
-  }))()`)) as {
-    still: { mime: string; data: string };
-    gif: { mime: string; data: string };
-    low: { mime: string; data: string };
-    uncut: { mime: string; data: string };
+  const still = async (input: unknown) => {
+    const count = await browser.evaluate(`AshfoxObserver.capture(${JSON.stringify(input)}, false)`);
+    assert.ok(typeof count === 'number' && count > 1);
+    for (let i = 1; i <= count; i++)
+      assert.equal(await browser.evaluate(`AshfoxObserver.waitBatch(${i})`), i);
+    return browser.evaluate('AshfoxObserver.readFrame()') as Promise<{
+      mime: string;
+      data: string;
+    }>;
+  };
+  const browserRaw = {
+    still: await still(view),
+    gif: (await browser.evaluate(`AshfoxObserver.capture(${JSON.stringify(gifView)}, true)`)) as {
+      mime: string;
+      data: string;
+    },
+    low: await still(lowView),
+    uncut: await still(uncutView),
   };
   await browser.evaluate(
     `AshfoxObserver.load(JSON.parse(${JSON.stringify(encodeTransportJson({ structure: { ...basePayload, glb: bakedSliceGlb, bakedCutawayY: 4 }, studio: view.studio }))}))`,
   );
+  const bakedStill = await still(view);
   const browserBaked = (await browser.evaluate(`(async () => {
     const captureErr = async (v, gif = false) => {
       try { await AshfoxObserver.capture(v, gif); return null; }
       catch (e) { return String(e); }
     };
     return {
-      still: await AshfoxObserver.capture(${JSON.stringify(view)}, false),
       mismatchHeight: await captureErr(${JSON.stringify(lowView)}),
       mismatchUncut: await captureErr(${JSON.stringify(uncutView)}),
       conflictExterior: await captureErr(${JSON.stringify({ ...view, sheet: 'exterior' })}),
@@ -548,7 +565,6 @@ async function testCutawayCapObserver(browser: ChromeRenderer) {
       conflictBuildGif: await captureErr(${JSON.stringify({ ...view, mode: 'build' })}, true),
     };
   })()`)) as {
-    still: { mime: string; data: string };
     mismatchHeight: string | null;
     mismatchUncut: string | null;
     conflictExterior: string | null;
@@ -584,17 +600,18 @@ async function testCutawayCapObserver(browser: ChromeRenderer) {
       const bakedScene = await inspectScene({ clipY: 4, glb: bakedGlb, bakedCutawayY: 4 });
       const mismatchScene = await inspectScene({ clipY: 2, glb: bakedGlb, bakedCutawayY: 4 });
       const uncutScene = await inspectScene({});
-      const controlStill = await CutCapHarness.captureStructureObservation(
+      const captureStill = async (...args) => (await CutCapHarness.captureStructureObservation(...args)).finish();
+      const controlStill = await captureStill(
         { ...payload, glb: bakedGlb, bakedCutawayY: 4 },
         view,
       );
-      const rawStill = await CutCapHarness.captureStructureObservation(payload, view);
-      const rawLowStill = await CutCapHarness.captureStructureObservation(
+      const rawStill = await captureStill(payload, view);
+      const rawLowStill = await captureStill(
         payload,
         ${JSON.stringify(lowView)},
       );
       const rawGif = await CutCapHarness.captureStructureGif(payload, ${JSON.stringify(gifView)});
-      const mixedSheet = await CutCapHarness.captureStructureObservation(
+      const mixedSheet = await captureStill(
         {
           ...payload,
           cutSlices: [
@@ -604,7 +621,7 @@ async function testCutawayCapObserver(browser: ChromeRenderer) {
         },
         { ...view, width: 256, height: 96, cutaway: undefined, sheet: 'cutaway' },
       );
-      const threeSliceSheet = await CutCapHarness.captureStructureObservation(
+      const threeSliceSheet = await captureStill(
         {
           ...payload,
           cutSlices: [
@@ -615,7 +632,7 @@ async function testCutawayCapObserver(browser: ChromeRenderer) {
         },
         { ...view, width: 256, height: 192, cutaway: undefined, sheet: 'cutaway' },
       );
-      const exteriorSheet = await CutCapHarness.captureStructureObservation(payload, {
+      const exteriorSheet = await captureStill(payload, {
         ...view,
         width: 256,
         height: 288,
@@ -673,7 +690,7 @@ async function testCutawayCapObserver(browser: ChromeRenderer) {
       0,
       'observer slice still must match single-cut control pixel-for-pixel',
     );
-    const browserBakedImg = decodePngBytesRgba(Buffer.from(browserBaked.still.data, 'base64'))!;
+    const browserBakedImg = decodePngBytesRgba(Buffer.from(bakedStill.data, 'base64'))!;
     assert.equal(
       Buffer.compare(browserBakedImg.rgba, stillImg.rgba),
       0,

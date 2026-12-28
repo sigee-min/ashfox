@@ -1,3 +1,4 @@
+import { FrameBatches } from './observation/frameBatches';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { environment } from '../../../packages/library/sdk/spec/ambient';
@@ -273,6 +274,15 @@ export class WorldObservationRenderer {
     height: number,
     options?: CaptureHooks,
   ): Promise<{ readonly mime: 'image/png'; readonly data: string }> {
+    return (await this.submit(payload, width, height, options)).finish();
+  }
+
+  async submit(
+    payload: WorldObservationPayload,
+    width: number,
+    height: number,
+    options?: CaptureHooks,
+  ): Promise<FrameBatches> {
     try {
       if (this.canvas.width !== width || this.canvas.height !== height)
         this.renderer.setSize(width, height, false);
@@ -282,11 +292,10 @@ export class WorldObservationRenderer {
         await attachMeshoptDecoder(this.loader);
         this.world = await ObservationWorld.load(host, payload);
       }
-      await this.world.render(payload, width / height, options);
-      return {
-        mime: 'image/png',
-        data: this.canvas.toDataURL('image/png').split(',')[1]!,
-      };
+      const world = this.world;
+      return await new FrameBatches(this.renderer, this.canvas).submit(() =>
+        world.render(payload, width / height, options),
+      );
     } catch (error) {
       this.releaseHost();
       throw error;
