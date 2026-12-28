@@ -78,6 +78,23 @@ renderer.setAnimationLoop((now) => {
 
 Shadow maps cost extra rendering passes and GPU memory. To leave shadows off, keep `renderer.shadowMap.enabled` false. Ashfox reports requested shadows once per affected renderer attachment through `onDiagnostic` or a Three.js warning and leaves the host setting alone. The `lighting.shadowLights` limit applies only to point lights. Even the mobile tier uses a sun cascade with the atmosphere enabled.
 
+Unzip the showcase’s `voxel_game.zip` into a `voxel_game/` folder beside the page. Replace the `runtime` and `world` declarations above with this block and keep the same render loop. The heron fishes until your game calls `await heron.setDamageState('damaged')`, which cues it to rest.
+
+```ts
+const runtime = createAshfoxRuntime({
+  scene,
+  renderer,
+  camera,
+  manifestUrl: './voxel_game/manifest.json',
+});
+const world = await runtime.loadWorld('./current.json');
+const heron = await runtime.spawn('models.tideline_heron', { world, position: [9, 6, -1] });
+heron.onCue('damage_state', ({ data }) => {
+  if (data.state === 'damaged') heron.play('idle');
+});
+heron.play('fish');
+```
+
 - `actor.anchors` and `actor.getAnchor(id)` resolve the GLB `anchor_<id>` nodes (see [Engine contract](#engine-contract)).
 - `actor.colliders` reads the model’s solid parts and optional `spaces` from [the game manifest](game-assets.md).
 - `actor.getHitZone(collider)` resolves the matching `hitzone` metadata (`id`, `bone`, `multiplier`, `tag`).
