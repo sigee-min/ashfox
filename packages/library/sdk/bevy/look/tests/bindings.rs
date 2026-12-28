@@ -660,22 +660,34 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     a.update();
     let w = a.world();
     assert!(w.get::<EMap>(cam).is_none() && w.get::<AEnv>(cam).is_none());
-    for (b, e, energy) in [
-        (sub(GR), [0.5, 0.65, 0.55, 1.0], 0.4),
+    for (b, e, energy, knee) in [
+        (sub(GR), [0.5, 0.65, 0.55, 1.0], 0.4, 0.25),
         (
             sub(r#""saturation":1.05|"contrast":1.5"#),
             [1.0, 0.0, 0.0, 1.5],
             0.,
+            0.,
         ),
-        ("{}".into(), [1.0, 0.0, 0.0, 1.0], 0.2),
+        ("{}".into(), [1.0, 0.0, 0.0, 1.0], 0.25, 0.),
     ] {
         let mut p = pr("harbor", b.as_bytes(), Some(Noon)).unwrap();
-        p.bloom.energy = energy;
+        p.bloom = BloomPlan {
+            onset: knee,
+            knee,
+            energy,
+        };
         let w = a.world_mut();
         w.resource_mut::<AshfoxLookRegistry>().set(p).unwrap();
         a.update();
         let bloom = a.world().get::<bevy::post_process::bloom::Bloom>(cam);
         assert_eq!(bloom.map(|b| b.intensity), (energy > 0.).then_some(energy));
+        if let Some(b) = bloom {
+            assert_eq!(b.prefilter.threshold, 2. * knee);
+            assert_eq!(
+                b.prefilter.threshold_softness,
+                if knee == 0. { 0. } else { 0.5 }
+            );
+        }
         let g = a.world().get::<AshfoxAerialAgxSettings>(cam).unwrap();
         let now = a.world().resource::<bevy::time::Time>().elapsed_secs();
         assert!(g.grade_params.to_array() == e && now > 0.0 && g.sky_extra.w == now);
