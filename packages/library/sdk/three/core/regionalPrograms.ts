@@ -89,6 +89,15 @@ export function verifyWorldPrograms(
   for (const entry of entries) verifyRegionalLink(renderer, entry);
 }
 
+// Three polls each material's current program. Overlapping warmups can settle out of order.
+const passLinks = new WeakMap<THREE.Material, Set<Promise<void>>>();
+
+export function disposeWorldPassMaterial(material: THREE.Material) {
+  const pending = passLinks.get(material);
+  if (pending?.size) void Promise.allSettled(pending).then(() => material.dispose());
+  else material.dispose();
+}
+
 /** Private pass scenes can swap their quad material as soon as compileAsync returns. */
 export function compileWorldPass(
   renderer: THREE.WebGLRenderer,
@@ -97,13 +106,22 @@ export function compileWorldPass(
 ) {
   const ready = renderer.compileAsync(scene, camera);
   const entries = new Set<RegionalProgram>();
-  scene.traverse((object) => {
-    if (object instanceof THREE.Mesh)
-      collectWorldPrograms(renderer, entries, [object.material].flat());
-  });
-  return ready.then(() => {
+  const linked = ready.then(() => {
     for (const entry of entries) verifyRegionalLink(renderer, entry);
   });
+  scene.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    const materials = [object.material].flat();
+    collectWorldPrograms(renderer, entries, materials);
+    for (const material of materials) {
+      const pending = passLinks.get(material) ?? new Set<Promise<void>>();
+      passLinks.set(material, pending);
+      pending.add(linked);
+      const release = () => pending.delete(linked);
+      void linked.then(release, release);
+    }
+  });
+  return linked;
 }
 
 // Snapshot the lights before the pending entry root is hidden.

@@ -4,7 +4,11 @@
  * shaders ONCE at creation: zero per-frame allocations, zero shader recompiles, zero FBO thrash.
  */
 import * as THREE from 'three';
-import { verifyWorldPrograms } from '../regionalPrograms';
+import {
+  compileWorldPass,
+  disposeWorldPassMaterial,
+  verifyWorldPrograms,
+} from '../regionalPrograms';
 import {
   VOXEL_GI_ATLAS_COLS,
   VOXEL_GI_ATLAS_HEIGHT,
@@ -193,7 +197,7 @@ export class VoxelGiConeTracePass {
   private compile(): void {
     this.renderer.setRenderTarget(this.packed2D);
     for (const scene of [this.bounceScene, this.mipScene, this.packScene])
-      this.renderer.compile(scene, this.orthoCam);
+      void compileWorldPass(this.renderer, scene, this.orthoCam);
   }
 
   getPackedTexture(): THREE.Texture {
@@ -291,8 +295,8 @@ export class VoxelGiConeTracePass {
     for (const mip of this.mips) mip.dispose();
     this.packed2D.dispose();
     this.quadGeo.dispose();
-    this.mipMat.dispose();
-    this.bounceMat.dispose();
-    this.packMat.dispose();
+    disposeWorldPassMaterial(this.mipMat);
+    disposeWorldPassMaterial(this.bounceMat);
+    disposeWorldPassMaterial(this.packMat);
   }
 }

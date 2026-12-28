@@ -1,5 +1,9 @@
 import * as THREE from 'three';
-import { compileWorldPass, verifyWorldPrograms } from '../regionalPrograms';
+import {
+  compileWorldPass,
+  disposeWorldPassMaterial,
+  verifyWorldPrograms,
+} from '../regionalPrograms';
 import type { LookQualityTier } from '../../../spec/look';
 import {
   SUN_VISIBILITY_DEFAULT_ANGULAR_RADIUS_RAD,
@@ -1091,7 +1095,7 @@ export class SunVisibilityPass {
     }
     this.cloudFieldTarget?.dispose();
     this.cloudFieldTarget = null;
-    this.cloudFieldMat?.dispose();
+    if (this.cloudFieldMat) disposeWorldPassMaterial(this.cloudFieldMat);
     this.cloudFieldMat = null;
     this.cloudFieldScene = null;
     this.cloudFieldCam = null;
@@ -1130,6 +1134,7 @@ export class SunVisibilityPass {
   }
 
   dispose(): void {
+    if (this.disposed) return;
     this.disposed = true;
     this.contextGen += 1;
     this.prewarmPromise = null;
@@ -1145,10 +1150,10 @@ export class SunVisibilityPass {
     this.shaftW = 0;
     this.shaftH = 0;
     this.quadGeo.dispose();
-    this.shaftMat?.dispose();
+    if (this.shaftMat) disposeWorldPassMaterial(this.shaftMat);
     this.shaftMat = null;
     this.upsampleMat.dispose();
-    this.compositeMat.dispose();
+    disposeWorldPassMaterial(this.compositeMat);
     this.fallbackDepth.dispose();
     this.shaftScene = null;
     this.shaftCam = null;
