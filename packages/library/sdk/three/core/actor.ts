@@ -423,16 +423,16 @@ const buildSkeletonMasks = (root: THREE.Object3D): SkeletonMasks => {
   const all = new Map<string, THREE.Object3D>();
   const raw: PoseMask[] = [];
   root.traverse((node) => {
-    const { ashfox, ashfoxPatch, ashfoxId } = node.userData;
-    const id = ashfox?.id ?? (ashfoxPatch ? ashfoxId : undefined);
+    const { ashfox, ashfoxPatch } = node.userData;
+    const id = ashfoxPatch ? node.parent?.userData.ashfox?.id : ashfox?.id;
     if (!id) return;
     const target = node.name || node.uuid;
-    if (all.has(id) || targets.has(target))
+    if ((!ashfoxPatch && all.has(id)) || targets.has(target))
       throw new Error(
         `Ambiguous animation target "${target}" for joint "${id}" on "${root.name}".`,
       );
     targets.set(target, id);
-    all.set(id, node);
+    if (!ashfoxPatch) all.set(id, node);
     if (ashfox?.masks) raw.push(...ashfox.masks);
   });
   return { targets, all, masks: bindPoseMasks(raw, all) };
@@ -683,11 +683,11 @@ const getCachedClip = (
   const key = JSON.stringify([clip.name, layer, slotIndex, explicit]);
   let cached = eng.clipCache.get(key);
   if (!cached) {
-    cached = new THREE.AnimationClip(
-      key,
-      duration,
-      actorTracks(clip, layer, eng.skeletonMasks, explicit),
-    );
+    const tracks = actorTracks(clip, layer, eng.skeletonMasks, explicit);
+    const paint = paintTracks.get(clip)?.filter(({ track }) => tracks.includes(track));
+    const curves = paint?.length ? tracks.filter((t) => !paint.some((p) => p.track === t)) : tracks;
+    cached = new THREE.AnimationClip(clip.name, duration, curves);
+    if (paint?.length) paintTracks.set(cached, paint);
     cached.userData = clip.userData;
     eng.clipCache.set(key, cached);
   }
@@ -1169,6 +1169,7 @@ export function prepareCrowdLayer(
   return (slot: LayerSlot, ambient: ReturnType<typeof ambientLayer>) => {
     eng.ambient = ambient;
     applyAshfoxLoop(action, slot.loop);
+    slot.sourceClip = cached;
     slot.action = action.reset().play();
     slot.cues = cues;
     eng.layers.full = slot;
@@ -1267,7 +1268,7 @@ const startEngineClip = (
   action.time = nextTime;
   action.play();
   slot.clipName = actionName;
-  slot.sourceClip = clip;
+  slot.sourceClip = cached;
   slot.action = action;
   slot.cues = cues;
   slot.time = nextTime;
