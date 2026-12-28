@@ -354,7 +354,11 @@ export class AshfoxPostGraph {
     this.lastValidEv = ev;
   }
 
-  private renderBypassComposite(ev: number, options?: PostRenderOptions): void {
+  private renderBypassComposite(
+    ev: number,
+    exposure: THREE.Texture | undefined,
+    options?: PostRenderOptions,
+  ): void {
     const cu = uniformsOf(this.pipe.mats.composite);
     cu.uSceneColorTex!.value = this.pipe.targets.scene!.texture;
     cu.uEmissiveTex!.value = this.pipe.emptyEmissiveTex;
@@ -364,9 +368,10 @@ export class AshfoxPostGraph {
       cu.uUseSsr!.value =
       cu.uUseBloom!.value =
       cu.uUseTaa!.value =
-      cu.uUseAutoExposure!.value =
       cu.uUseShafts!.value =
         0;
+    cu.uUseAutoExposure!.value = exposure ? 1 : 0;
+    cu.uExposureTex!.value = exposure ?? this.pipe.fallbackTex;
     cu.uUseAgx!.value = (options?.passes?.agx ?? DEFAULT_POST_PASS_FLAGS.agx) ? 1 : 0;
     bindFilmGradeUniforms(cu, options?.filmGrade);
     cu.uDebugView!.value = DEBUG_VIEW_INDEX[options?.debugView ?? 'final'];
@@ -374,7 +379,7 @@ export class AshfoxPostGraph {
   }
 
   private prepareFrameResets(
-    specEnabled: boolean,
+    runScreenPasses: boolean,
     useTaa: boolean,
     useAutoExp: boolean,
     resized: boolean,
@@ -405,10 +410,10 @@ export class AshfoxPostGraph {
       this.pipe.historyHasData = this.pipe.taaHistoryHasData = this.pipe.exposureHasData = false;
       this.pipe.invalidateTemporal();
     }
-    if (!specEnabled || !(options?.passes?.ssr ?? DEFAULT_POST_PASS_FLAGS.ssr) || wetToDry)
+    if (!runScreenPasses || !(options?.passes?.ssr ?? DEFAULT_POST_PASS_FLAGS.ssr) || wetToDry)
       this.pipe.historyHasData = false;
-    if (!specEnabled || !useTaa) this.pipe.taaHistoryHasData = false;
-    if (!specEnabled || !useAutoExp) this.pipe.exposureHasData = false;
+    if (!useTaa) this.pipe.taaHistoryHasData = false;
+    if (!useAutoExp) this.pipe.exposureHasData = false;
     const ssrReset = frameReset || !this.pipe.historyHasData;
     const taaReset = frameReset || !this.pipe.taaHistoryHasData;
     const resetMotion = frameReset || (!this.pipe.historyHasData && !this.pipe.taaHistoryHasData);
@@ -480,10 +485,10 @@ export class AshfoxPostGraph {
         options?.worldKey !== undefined &&
         this.lastWorldKey !== options.worldKey);
     this.ensureTargets(width, height);
-    const spec = POST_QUALITY_TIERS[this.tier];
+    const runScreenPasses = POST_QUALITY_TIERS[this.tier].enabled && options?.effectWeight !== 0;
     const camSpec = TEMPORAL_CAMERA_TIERS[this.tier];
     const useTaa = Boolean(
-      spec.enabled &&
+      runScreenPasses &&
       camSpec.enabled &&
       !options?.transparent &&
       (options?.taa ?? passFlag(options, 'taa')),
@@ -491,7 +496,7 @@ export class AshfoxPostGraph {
     const useAutoExp = usesAutoExposure(this.tier, options);
     const ae = resolveAutoExposureConfig(options?.autoExposure);
     const { frameReset, ssrReset, taaReset, resetMotion } = this.prepareFrameResets(
-      spec.enabled,
+      runScreenPasses,
       useTaa,
       useAutoExp,
       resized,
@@ -515,7 +520,7 @@ export class AshfoxPostGraph {
         width,
         height,
         ev,
-        spec.enabled,
+        runScreenPasses,
         camSpec.jitterFrames,
         ae,
         useTaa,
@@ -538,7 +543,7 @@ export class AshfoxPostGraph {
     width: number,
     height: number,
     ev: number,
-    specEnabled: boolean,
+    runScreenPasses: boolean,
     jitterFrames: number,
     ae: ReturnType<typeof resolveAutoExposureConfig>,
     useTaa: boolean,
@@ -578,15 +583,14 @@ export class AshfoxPostGraph {
           width,
           height,
           producers,
-          // Keep refraction during motion. Removing scene depth changes the water body instantly.
-          specEnabled || options?.effectWeight === 0,
+          POST_QUALITY_TIERS[this.tier].enabled,
           Boolean(options?.transparent),
-          specEnabled && passFlag(options, 'ssr'),
+          runScreenPasses && passFlag(options, 'ssr'),
           ssrReset,
           resetMotion,
           options,
         );
-        if (specEnabled) {
+        if (runScreenPasses) {
           this.stats = this.pipe.execute(
             scene,
             camera,
@@ -617,7 +621,16 @@ export class AshfoxPostGraph {
           this.lastProducers = producers;
           this.recordWetState(options);
         } else {
-          this.renderBypassComposite(ev, options);
+          const exposure = useAutoExp
+            ? this.pipe.runAutoExposure(
+                ae,
+                this.pipe.targets.scene!.texture,
+                ev,
+                frameReset,
+                options?.dtSeconds,
+              )
+            : undefined;
+          this.renderBypassComposite(ev, exposure?.tex, options);
           this.stats = makePostStats(
             this.pipe.targets.memory,
             this.tier,
@@ -625,8 +638,12 @@ export class AshfoxPostGraph {
             height,
             this.historyResets,
             this.targetAllocations,
-            2,
+            2 + (exposure?.passes ?? 0),
             ev,
+            0,
+            0,
+            0,
+            useAutoExp,
           );
         }
       } catch (err) {

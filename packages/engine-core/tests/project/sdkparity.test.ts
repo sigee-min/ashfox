@@ -1030,12 +1030,38 @@ registerTest(
           const held = gi.__uploads; await world.streamAround([4000, 50, 4000]); world.render(cam);
           const bricks: [boolean, boolean] = [held > 0, gi.__evicted.length > 0]; graph.dispose();
           world.setQuality('balanced');
-          for (let i=0;i<8;i++) { cam.rotateY(0.001); cam.updateMatrixWorld(true); world.update(1/30,cam); world.render(cam); }
-          if (world.postStats?.tier !== 'mobile') throw new Error('Slow motion did not shed screen passes');
-          for (let i=0;i<10;i++) { world.update(1/30,cam); world.render(cam); }
-          const idle = world.postStats;
-          if (idle.tier !== 'balanced' || !idle.taaActive || !idle.jitterIndex || idle.passesExecuted <= 2)
-            throw new Error('Ordinary idle frames did not restore post and history');
+          const stepPost = (dt: number, move = true, cameraCut = false) => {
+            if (move) cam.rotateY(0.001);
+            world.update(dt, cam); world.render(cam, { cameraCut, autoExposure: true });
+            return world.postStats;
+          };
+          for (const hz of [60, 120]) {
+            const warm = stepPost(1 / hz, false);
+            for (const [dt, frames, moving, shed] of [
+              [1 / hz, 8, true, false], [2 / hz, 12, true, true], [1 / hz, 20, true, false],
+              [2 / hz, 12, true, true], [0, 1, true, false], [1 / hz, 8, true, false],
+              [2 / hz, 12, true, true], [1 / hz, 20, false, false],
+            ] as const) {
+              let stats = warm;
+              for (let i = 0; i < frames; i++) stats = stepPost(dt, moving);
+              if (stats.tier !== 'balanced' || stats.targetAllocations !== warm.targetAllocations ||
+                  stats.historyResets !== warm.historyResets || stats.taaActive === shed ||
+                  stats.exposureMode !== 'auto' ||
+                  (stats.passesExecuted < warm.passesExecuted) !== shed)
+                throw Error('Unexpected post at ' + hz + ' Hz: ' + JSON.stringify(stats));
+            }
+            const cut = stepPost(1 / hz, true, true);
+            if (cut.historyResets <= warm.historyResets || cut.targetAllocations !== warm.targetAllocations)
+              throw Error('Cut must reject history without rebuilding');
+          }
+          const prior = world.postStats;
+          renderer.setSize(16, 16, false);
+          const resized = stepPost(1 / 60);
+          world.setQuality('mobile');
+          const mobile = stepPost(1 / 60);
+          if (resized.width !== 16 || resized.targetAllocations <= prior.targetAllocations ||
+              mobile.tier !== 'mobile' || mobile.targetAllocations <= resized.targetAllocations)
+            throw Error('Resize and explicit quality must replace the layout');
           world.dispose();
           const g0 = gi.__props; const s0 = sunSyncs; out.render(cam, { producers: stale, passes });
           const disposed: [number, number, number] = [gi.__props - g0, sunSyncs - s0, (scene.userData.__ashfoxBeforeRender ?? []).length];
