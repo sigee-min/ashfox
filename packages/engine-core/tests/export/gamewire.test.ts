@@ -313,8 +313,36 @@ const checkManifestCase = async ({
       const clips = Object.fromEntries(
         ['hover', 'focused'].map((state) => [state, { ...pulse, bind: { state } }]),
       );
+      for (const state of ['value', 'trail', 'loss', 'gain'])
+        Object.assign(clips, { [state]: atlas.doc.clips[state] });
       const bound = { ...atlas, doc: readSpriteAtlas({ ...atlas.doc, clips }) };
       const box = { x: 0, y: 0, w: 23, h: 31 };
+      for (const reverse of [false, true]) {
+        const pair = bound.createScreen(3);
+        const bar = pair.gauge(2, 'ui.panel', { x: 0, y: 0, w, h });
+        const a = pair.put(0, 'ui.panel', box);
+        const b = pair.put(1, 'ui.panel', box);
+        const markers: string[] = [];
+        a.onMarker = (_, name) => {
+          if (name !== 'b') return;
+          b.place({ ...box, x: 12 });
+          bar.place({ x: 12, y: 0, w, h });
+        };
+        b.onMarker = (_, name) => markers.push(name);
+        for (const sprite of reverse ? [b, a] : [a, b]) {
+          sprite.input({});
+          sprite.input({ hover: true });
+        }
+        bar.update(6, 6);
+        bar.update(2, 6);
+        pair.advance(2 / 12);
+        assert.equal(bar.trail, 4);
+        assert.equal(b.frame('hover'), step.frame);
+        assert.equal(b.hit(5, 2), false);
+        pair.advance(4 / 12);
+        assert.equal(markers.join(''), 'abcda');
+        pair.dispose();
+      }
       for (const mode of ['zero', 'remove', 'hide', 'dispose', 'input', 'replace', 'play']) {
         const hud = bound.createScreen(1);
         const control = hud.put(0, 'ui.panel', box);

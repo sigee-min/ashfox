@@ -523,19 +523,23 @@ class ScreenControl implements AshfoxSpriteControl {
     if (this.revision === revision) this.last = undefined;
   }
   private paint(force = false) {
-    if (!this.screen) return;
     let moving = false;
     for (let i = 0; i < spriteLayers; i++) {
       const t = this.tracks[i];
       if (t && t.state !== 'value' && !t.clock.stopped) moving = true;
       const pose = t?.clock.frame ?? (i === 0 && !this.tracks.length ? this.still : undefined);
-      this.screen.write(
+      this.screen!.write(
         this.slot * spriteLayers + i,
         this.visible ? pose : undefined,
         this.layout,
         force,
       );
     }
+    return moving;
+  }
+  private refreshPlayback() {
+    if (!this.screen) return;
+    const moving = this.paint();
     if (this.visible && moving && !this.last?.reducedMotion)
       this.screen.active.set(this.advance, this.screen.frame);
     else this.screen.active.delete(this.advance);
@@ -566,7 +570,7 @@ class ScreenControl implements AshfoxSpriteControl {
       if (t.clock.stopped && t.transient) this.tracks.pop();
       if (t.clock.stopped || before !== t.clock.frame) dirty = true;
     }
-    if (dirty) this.paint();
+    if (dirty) this.refreshPlayback();
   };
   private update(input: SpriteInput, edge?: Parameters<typeof resolveSpriteInput>[2]) {
     const resolved = resolveSpriteInput(input, this.result?.captured ?? false, edge);
@@ -596,7 +600,7 @@ class ScreenControl implements AshfoxSpriteControl {
     const cue = previous.find((t) => t.transient);
     if (cue && input.enabled && !input.reducedMotion && !resolved.action && !resolved.cut)
       this.tracks.push(cue);
-    this.paint();
+    this.refreshPlayback();
     for (const t of this.tracks) if (t.clock.starting && !this.step(t, 0, revision)) break;
     return resolved;
   }
@@ -656,7 +660,7 @@ class ScreenControl implements AshfoxSpriteControl {
     this.tracks.length = 0;
     this.last = undefined;
     this.result = undefined;
-    this.paint();
+    this.refreshPlayback();
   }
   frame(state: SpriteState) {
     return this.tracks.find((t) => t.state === state)?.clock.frame;
@@ -666,7 +670,7 @@ class ScreenControl implements AshfoxSpriteControl {
     if (!t) throw new Error('Inactive sprite state');
     t.clock.seek(tick);
     this.revision++;
-    this.paint();
+    this.refreshPlayback();
   }
 
   remove() {
@@ -741,17 +745,22 @@ class ScreenGauge {
   }
 
   private paint() {
-    const { rail, empty, value, trail } = this.gauge;
+    const { rail, empty, trail } = this.gauge;
     const pose = this.motion?.frame;
-    const counts = this.gauge.sample(this.losing ? pose : undefined);
-    this.live = counts.live;
-    this.trail = counts.trail;
-    this.fill.seek((this.live / rail.w) * value.end);
     this.write(0, empty);
     this.write(1, this.trail > this.live ? trail : undefined, this.trail);
     this.write(2, this.fill.frame, this.live);
     this.write(3, this.pulse?.frame);
     this.write(4, !this.losing && this.live < rail.w ? pose : undefined, rail.w, this.live);
+  }
+
+  private refreshPlayback() {
+    const { rail, value } = this.gauge;
+    const counts = this.gauge.sample(this.losing ? this.motion?.frame : undefined);
+    this.live = counts.live;
+    this.trail = counts.trail;
+    this.fill.seek((this.live / rail.w) * value.end);
+    this.paint();
     if (!this.reduced && (this.motion || this.pulse))
       this.screen.active.set(this.advance, this.screen.frame);
     else this.screen.active.delete(this.advance);
@@ -763,7 +772,7 @@ class ScreenGauge {
     this.motion?.advance(seconds);
     this.pulse?.advance(seconds);
     if (this.motion?.stopped) this.motion = undefined;
-    if (before !== this.motion?.frame || pulse !== this.pulse?.frame) this.paint();
+    if (before !== this.motion?.frame || pulse !== this.pulse?.frame) this.refreshPlayback();
   };
 
   place(box: AshfoxSpritePlacement) {
@@ -789,7 +798,7 @@ class ScreenGauge {
       this.pulse ??= this.screen.clock(this.warningId);
       if (reducedMotion) this.pulse.seek(0);
     }
-    this.paint();
+    this.refreshPlayback();
   }
   remove() {
     this.removed = true;
