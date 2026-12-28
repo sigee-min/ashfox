@@ -301,7 +301,36 @@ batch.play(0, 'timeline', {
 });
 batch.update(0.125);
 assert.equal(phases.splice(0).join(' '), timeline.steps[0]![2]);
-assert.equal(batch.promote(0).getLayerState('full').time, 0.25);
+assert.equal(batch.drawCalls, 1);
+const promoted = batch.promote(0);
+assert.equal(promoted.getLayerState('full').time, 0.25);
+assert.equal(batch.drawCalls, 2);
+const box = promoted.root.children.find((o): o is THREE.Mesh => o instanceof THREE.Mesh)!;
+const materials = [new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial()];
+box.material = materials;
+box.geometry = box.geometry.clone();
+for (const [start, count, visible, calls] of [
+  [0, 12, true, 3],
+  [0, 12, false, 2],
+  [6, 6, false, 1],
+  [0, 0, true, 1],
+] as const) {
+  box.geometry.setDrawRange(start, count);
+  materials[1]!.visible = visible;
+  assert.equal(batch.drawCalls, calls);
+}
+box.geometry.setDrawRange(0, 6);
+promoted.root.visible = false;
+assert.equal(batch.drawCalls, 1);
+batch.setCount(0);
+assert.equal(batch.drawCalls, 0);
+batch.setCount(2);
+assert.equal(batch.drawCalls, 2);
+for (const ancestor of [batch.root, batch.root.parent!]) {
+  ancestor.visible = false;
+  assert.equal(batch.drawCalls, 0);
+  ancestor.visible = true;
+}
 batch.remove(1);
 assert.throws(() => batch.play(1, 'timeline', { requires: ['contacts'] }), /capacity/);
 const hidden = new THREE.Matrix4();
@@ -311,6 +340,7 @@ assert.throws(() => batch.play(0, 'timeline', { mask: ['missing'] }), /Unknown s
 assert.equal(batch.playback(0)?.time, 0.25);
 batch.update(0.125);
 assert.ok(batch.demote(0));
+assert.equal(batch.drawCalls, 1);
 batch.setCount(0);
 batch.update(1);
 batch.setCount(1);
@@ -320,7 +350,10 @@ batch.remove(0);
 batch.play(0, 'timeline', { requires: ['grip'] });
 assert.equal(batch.playback(0)?.individual, true);
 assert.deepEqual(phases, ['2:b:close', '0:start:point']);
+batch.remove(0);
+assert.equal(batch.drawCalls, 1);
 batch.dispose();
+assert.equal(batch.drawCalls, 0);
 
 const actor = spawn();
 const trace: string[] = [];

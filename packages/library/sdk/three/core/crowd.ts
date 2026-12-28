@@ -379,8 +379,14 @@ class BatCrowd implements AshfoxCrowdHandle {
   readonly meshes: THREE.InstancedMesh[];
   readonly clipNames: string[];
   get drawCalls(): number {
-    if (!this.root.visible) return 0;
-    return this.meshes.reduce((calls, mesh) => calls + crowdDrawCalls(mesh), 0);
+    for (let parent = this.root.parent; parent; parent = parent.parent) {
+      if (!parent.visible) return 0;
+    }
+    let calls = 0;
+    this.root.traverseVisible((node) => {
+      if (node instanceof THREE.Mesh) calls += crowdDrawCalls(node);
+    });
+    return calls;
   }
   private readonly instances: CrowdInstances;
   private readonly binding: CrowdSkinBinding;
