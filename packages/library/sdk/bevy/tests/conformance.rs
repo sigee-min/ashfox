@@ -293,11 +293,16 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
         use audio::{Admission, AshfoxSounds, SoundDecision};
         let observer = w
             .add_observer(|e: On<SoundDecision>, mut log: ResMut<Log>| {
-                assert!(matches!(
-                    e.admission,
-                    Admission::Play { variant: 0, .. } | Admission::Missing
-                ));
-                log.1.push(e.sound.layer.sound.clone());
+                let name = match e.admission {
+                    Admission::Play {
+                        variant: 0,
+                        steal: None,
+                    }
+                    | Admission::Missing => &e.sound.layer.sound,
+                    Admission::Cooldown => "cooldown",
+                    outcome => panic!("{outcome:?}"),
+                };
+                log.1.push(name.to_owned());
             })
             .id();
         for (ids, cue, expected) in [
@@ -323,7 +328,7 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
             let handle = w
                 .resource_mut::<Assets<AshfoxGameManifest>>()
                 .add(pack.clone());
-            w.insert_resource(AshfoxSounds::new(handle));
+            w.insert_resource(AshfoxSounds::new(handle.clone()));
             let mut request = Feedback::at(default());
             request.request.sound = Some(cue.into());
             let emitter = w.spawn(request).id();
@@ -354,6 +359,44 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
                     entry.sound_variant(0).unwrap().id,
                     expected.replace('.', "_")
                 );
+            }
+            if ids == "step sfx.step" {
+                let other = voices[0].id;
+                for (tick, expected) in [(0, "step"), (1, "cooldown"), (2, "step")] {
+                    let GameAssetEntry::Sound { variants, .. } = &mut pack.assets[0] else {
+                        unreachable!()
+                    };
+                    if tick == 0 {
+                        variants.push(variants[0].clone());
+                        variants[1]["id"] = "right".into();
+                    } else {
+                        variants.truncate(1);
+                    }
+                    let mut assets = w.resource_mut::<Assets<AshfoxGameManifest>>();
+                    *assets.get_mut(&handle).unwrap() = pack.clone();
+                    let mut scene = w.resource_mut::<AshfoxSounds>();
+                    scene.tick = tick;
+                    let mut layer = audio::Layer::new("step");
+                    layer.cooldown_ticks = 2;
+                    scene.play(audio::Sound {
+                        emitter,
+                        target: None,
+                        point: Vec3::ZERO,
+                        layer,
+                        intensity: 1.,
+                        seed: 0,
+                        tick,
+                        deadline: tick,
+                    });
+                    w.run_schedule(Last);
+                    assert_eq!(w.resource_mut::<Log>().1.pop().unwrap(), expected);
+                    let active = w.resource::<AshfoxSounds>().pool.voices();
+                    assert_eq!(active[0].id, other);
+                    assert_eq!(active.len(), if tick == 1 { 1 } else { 2 });
+                    if tick == 0 {
+                        w.despawn(active[1].id);
+                    }
+                }
             }
             w.despawn(emitter);
             w.remove_resource::<AshfoxSounds>();
@@ -898,6 +941,31 @@ fn impact_voice_replay() {
     assert_eq!(pool.admit(voice.clone(), &variants, seed), Refused);
     pool.cancel(emitter);
     assert!(pool.voices().is_empty());
+    for (names, pick, expected) in [
+        ("a b", None, "a"),
+        ("a", None, "a"),
+        ("a b", None, "a"),
+        ("c d", None, "c"),
+        ("d c", None, "d"),
+        ("d c", None, "c"),
+        ("d c", None, "d"),
+        ("c d", Some("d"), "d"),
+        ("c d", None, "c"),
+    ] {
+        let names = names.split_whitespace().collect::<Vec<_>>();
+        voice.layer.variant = pick.map(String::from);
+        let Play {
+            variant,
+            steal: None,
+        } = pool.admit(voice.clone(), &names, 0)
+        else {
+            panic!()
+        };
+        assert_eq!(names.get(variant), Some(&expected));
+        pool.release(voice.id);
+        voice.tick += 2;
+    }
+    pool.cancel(emitter);
     voice.layer.variant = Some("b".into());
     assert_eq!(
         pool.admit(voice.clone(), &variants, seed),

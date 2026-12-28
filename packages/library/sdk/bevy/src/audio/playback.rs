@@ -313,7 +313,7 @@ fn admit(
             });
             continue;
         };
-        let names: Vec<_> = variants.iter().map(|v| v["id"].as_str().unwrap()).collect();
+        let names = variants.iter().map(|v| v["id"].as_str().unwrap());
         let point = position(sound.point, sound.target, &space.transforms);
         let mut layer = sound.layer.clone();
         layer.sound = id.as_str().to_owned();
@@ -329,7 +329,7 @@ fn admit(
                 tick: sound.tick,
                 distance,
             },
-            &names,
+            names,
             sound.seed,
             scope.map_or(usize::MAX, |s| s.limits[sound.layer.category as usize]),
         );

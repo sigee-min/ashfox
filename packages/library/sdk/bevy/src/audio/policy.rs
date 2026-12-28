@@ -97,18 +97,36 @@ pub enum Admission {
 
 #[derive(Default)]
 struct Bag {
+    variants: Vec<String>,
     last: Option<usize>,
     remaining: Vec<usize>,
     tick: Option<u64>,
 }
 
 impl Bag {
-    fn draw(&mut self, count: usize, mut seed: u32, explicit: Option<usize>) -> usize {
+    fn draw<'a>(
+        &mut self,
+        variants: impl ExactSizeIterator<Item = &'a str> + Clone,
+        mut seed: u32,
+        explicit: Option<usize>,
+    ) -> usize {
+        // Positions belong to one manifest order. Cooldown belongs to the sound.
+        if self
+            .variants
+            .iter()
+            .map(String::as_str)
+            .ne(variants.clone())
+        {
+            self.variants = variants.map(str::to_owned).collect();
+            self.remaining.clear();
+            self.last = None;
+        }
         let selected = if let Some(slot) = explicit {
             self.remaining.retain(|i| *i != slot);
             slot
         } else {
             if self.remaining.is_empty() {
+                let count = self.variants.len();
                 self.remaining.extend(0..count);
                 for i in (1..count).rev() {
                     seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
@@ -197,24 +215,24 @@ impl VoicePool {
         self.history.retain(|e, _| alive(*e));
         self.active.retain(|v| alive(v.emitter) && alive(v.id));
     }
-    /// Commit once in occurrence order against a stable manifest variant list.
+    /// Commit once in occurrence order against the current ordered variant list.
     pub fn admit(&mut self, next: Voice, variants: &[&str], seed: u32) -> Admission {
-        self.admit_scoped(next, variants, seed, usize::MAX)
+        self.admit_scoped(next, variants.iter().copied(), seed, usize::MAX)
     }
-    pub(super) fn admit_scoped(
+    pub(super) fn admit_scoped<'a>(
         &mut self,
         next: Voice,
-        variants: &[&str],
+        variants: impl ExactSizeIterator<Item = &'a str> + Clone,
         seed: u32,
         ceiling: usize,
     ) -> Admission {
         let layer = &next.layer;
         let explicit = match layer.variant.as_deref() {
-            Some(name) => match variants.iter().position(|id| *id == name) {
+            Some(name) => match variants.clone().position(|id| id == name) {
                 Some(i) => Some(i),
                 None => return Admission::Missing,
             },
-            None if variants.is_empty() => return Admission::Missing,
+            None if variants.len() == 0 => return Admission::Missing,
             None => None,
         };
         let bag = self
@@ -254,7 +272,7 @@ impl VoicePool {
         }
         let steal = victim.map(|v| v.id);
         bag.tick = Some(next.tick);
-        let variant = bag.draw(variants.len(), seed, explicit);
+        let variant = bag.draw(variants, seed, explicit);
         if let Some(id) = steal {
             self.release(id);
         }
