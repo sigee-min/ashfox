@@ -1,4 +1,4 @@
-import { compareText, declFailure } from '@ashfox/internal-contracts';
+import { declFailure } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
 import type { AssetId, TextureAsset } from '../../../model';
 import { sealCanonicalTextureRaster } from '../../../model/texture';
@@ -40,7 +40,6 @@ import {
   readPalette,
   readRole,
   readTexelVector,
-  surfacePayload,
   type TextureExpressionContext,
   type TextureReporter,
 } from './textureBinding';
@@ -100,47 +99,46 @@ const readTextureMode = (
   return renderMode && { renderMode };
 };
 
-const prepareTexture = (
-  payload: ProgramTextureDecl,
-  context: TextureExpressionContext,
-  contract: TypedSurfaceContract,
-  usages: readonly CollectedUsage[],
-  materialProperties?: readonly ProgramProperty[],
-): PreparedTexture | null => {
-  const { report } = context;
+const partitionTextureStatements = (payload: ProgramTextureDecl) => {
   const topProps: ProgramProperty[] = [];
   const palettes: ProgramTexturePalette[] = [];
   const grains: ProgramTextureGrain[] = [];
   const tones: Extract<ProgramTextureDecl['statements'][number], { kind: 'tone' }>[] = [];
   const stampDecls: ProgramTextureStampDecl[] = [];
   for (const s of payload.statements) {
-    switch (s.kind) {
-      case 'property':
-        topProps.push(s);
-        break;
-      case 'palette':
-        palettes.push(s);
-        break;
-      case 'grain':
-        grains.push(s);
-        break;
-      case 'tone':
-        tones.push(s);
-        break;
-      case 'stamp-decl':
-        stampDecls.push(s);
-        break;
-      case 'chart':
-        break;
-      default:
-        report.report(
-          payload.span,
-          'asset.texture.invalid-statement',
-          'Texture contains an unsupported top-level statement.',
-        );
-    }
+    if (s.kind === 'property') topProps.push(s);
+    else if (s.kind === 'palette') palettes.push(s);
+    else if (s.kind === 'grain') grains.push(s);
+    else if (s.kind === 'tone') tones.push(s);
+    else if (s.kind === 'stamp-decl') stampDecls.push(s);
   }
-  if (report.bad) return null;
+  return { topProps, palettes, grains, tones, stampDecls };
+};
+
+const readExplicitAtlas = (
+  prop: ProgramProperty | undefined,
+  context: TextureExpressionContext,
+): readonly [number, number] | null | undefined => {
+  if (prop === undefined) return undefined;
+  const val = readTexelVector(prop.value, context, 2, prop.span);
+  if (val === null || val.some((n) => n <= 0 || n > TEXTURE_MAX_RESOLUTION))
+    return context.report.fail(
+      prop.value.span,
+      'asset.texture.invalid-atlas',
+      `Texture atlas width and height must each be from 1 to ${TEXTURE_MAX_RESOLUTION} texels.`,
+    );
+  return [val[0]!, val[1]!] as const;
+};
+
+const prepareTexture = (
+  payload: ProgramTextureDecl,
+  context: TextureExpressionContext,
+  contract: TypedSurfaceContract,
+  usages: readonly CollectedUsage[],
+  materialProperties: readonly ProgramProperty[] | undefined,
+): PreparedTexture | null => {
+  const { report } = context;
+  const { topProps, palettes, grains, tones, stampDecls } = partitionTextureStatements(payload);
   const materialPbr = materialProperties?.length
     ? readPbrProperties(
         new Map(materialProperties.map((p) => [p.name, p])),
@@ -158,18 +156,9 @@ const prepareTexture = (
       'asset.texture.missing-property',
       'Texture requires background and background_alpha properties.',
     );
-  let explicitAtlas: readonly [number, number] | null = null;
-  const atlasProp = top.get('atlas');
-  if (atlasProp !== undefined) {
-    const val = readTexelVector(atlasProp.value, context, 2, atlasProp.span);
-    if (val === null || val.some((n) => n <= 0 || n > TEXTURE_MAX_RESOLUTION))
-      return report.fail(
-        atlasProp.value.span,
-        'asset.texture.invalid-atlas',
-        `Texture atlas width and height must each be from 1 to ${TEXTURE_MAX_RESOLUTION} texels.`,
-      );
-    explicitAtlas = [val[0]!, val[1]!] as const;
-  }
+  const atlasValue = readExplicitAtlas(top.get('atlas'), context);
+  if (atlasValue === null) return null;
+  const explicitAtlas = atlasValue ?? null;
   const backgroundAlpha = readAllowedInt(
     top,
     'background_alpha',
@@ -332,27 +321,8 @@ const prepareSurface = (
     withStyleSources(surface.textureSource, issue),
   );
   return withTextureDiagnostics(report, () => {
-    if (surface.material !== contract.material)
-      return report.fail(
-        surface.span,
-        'asset.texture.material-mismatch',
-        'Texture surface material must match its surface contract.',
-      );
-    let validUsages = true;
-    for (const usage of usages)
-      if (!Object.hasOwn(contract.charts, usage.chart)) {
-        report.issue(
-          usage.path,
-          usage.span,
-          'asset.texture.unknown-chart',
-          'Texture geometry usage names a chart outside the surface contract.',
-        );
-        validUsages = false;
-      }
-    if (!validUsages) return null;
-    const payload = surfacePayload(surface, report);
-    if (payload === null) return null;
-    const context = createTextureExpressionContext(surface.span, report);
+    const payload = surface.textureSource!.payload;
+    const context = createTextureExpressionContext(report);
     const prepared = prepareTexture(payload, context, contract, usages, surface.materialProperties);
     if (prepared === null) return null;
     for (const { paintKey } of prepared.charts)
@@ -458,26 +428,6 @@ const sharedTargetAtlas = (
   return [width, height];
 };
 
-const assetFallbackLocation = (
-  hir: TypedAssetHir,
-  ir: InstantiatedAssetIr,
-): { readonly path: string; readonly span: SourceSpan } => {
-  const asset =
-    hir.assets[ir.asset.key] ??
-    Object.values(hir.assets).sort((a, b) => compareText(a.symbol.key, b.symbol.key))[0];
-  if (asset !== undefined)
-    return { path: hir.modules[asset.symbol.modulePath]?.path ?? hir.rootPath, span: asset.span };
-  const instance = [...ir.instances].sort((a, b) => compareText(a.id, b.id))[0];
-  if (instance !== undefined) return { path: instance.sourcePath, span: instance.span };
-  const binding = [...ir.surfaces].sort((a, b) => compareText(a.surface.key, b.surface.key))[0];
-  if (binding !== undefined)
-    return {
-      path: hir.modules[binding.surface.modulePath]?.path ?? hir.rootPath,
-      span: binding.span,
-    };
-  throw new Error('Texture lowering requires a validated asset source span.');
-};
-
 const materializePreparedSurfaces = (
   entries: readonly PreparedSurface[],
   scene: TextureSceneContext,
@@ -524,45 +474,20 @@ export const lowerAssetTextures = (
   if (diagnostics.length > 0)
     return deepFreeze({ ok: false, diagnostics: [...diagnostics].sort(compareDiagnostics) });
   const bySurface = groupBy(usages, (u) => u.surfaceKey);
-  const selectedIds = new Set<string>();
-  const selected: {
-    binding: InstantiatedSurfaceBinding;
-    surface: TypedSurface;
-    contract: TypedSurfaceContract;
-    path: string;
-  }[] = [];
-  for (const binding of [...ir.surfaces].sort((a, b) =>
-    compareText(a.surface.key, b.surface.key),
-  )) {
+  const selected = ir.surfaces.flatMap((binding) => {
     const { key } = binding.surface;
-    if (selectedIds.has(key)) continue;
-    selectedIds.add(key);
     const surface = hir.surfaces[key];
     const contract = surface ? hir.surfaceContracts[surface.contract.key] : undefined;
-    if (!surface || !contract) continue;
-    selected.push({
-      binding,
-      surface,
-      contract,
-      path:
-        hir.modules[surface.symbol.modulePath]?.path ??
-        bySurface.get(key)?.[0]?.path ??
-        hir.rootPath,
-    });
-  }
-  for (const usage of usages)
-    if (!selectedIds.has(usage.surfaceKey))
-      issue(
-        usage.path,
-        usage.span,
-        'asset.texture.unselected-surface',
-        `Geometry selects surface "${usage.surfaceKey}" without an asset surface binding.`,
-      );
-  if (selected.length === 0 && diagnostics.length === 0) {
-    const fallback = assetFallbackLocation(hir, ir);
+    if (!surface || !contract) return [];
+    const path =
+      hir.modules[surface.symbol.modulePath]?.path ?? bySurface.get(key)?.[0]?.path ?? hir.rootPath;
+    return [{ binding, surface, contract, path }];
+  });
+  if (selected.length === 0) {
+    const asset = hir.assets[ir.asset.key]!;
     issue(
-      fallback.path,
-      fallback.span,
+      hir.modules[asset.symbol.modulePath]?.path ?? hir.rootPath,
+      asset.span,
       'asset.texture.missing',
       'The selected asset must materialize at least one surface texture.',
     );

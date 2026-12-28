@@ -47,11 +47,8 @@ export const compareUsage = (left: CollectedUsage, right: CollectedUsage): numbe
   compareText(JSON.stringify(left.shape), JSON.stringify(right.shape));
 
 const unitVector = (value: AssetValue, arity: 2 | 3): readonly AssetNumberValue[] | null =>
-  value &&
-  typeof value === 'object' &&
   value.kind === 'vector' &&
   value.type === (arity === 3 ? 'vec3<unit>' : 'vec2<unit>') &&
-  Array.isArray(value.values) &&
   value.values.length === arity &&
   value.values.every((entry) => entry.type === 'unit' && entry.value.unit === 'unit')
     ? value.values
@@ -99,8 +96,7 @@ const collectCylinderUsage = (
   issue: AssetIssue,
 ): CollectedUsage | null => {
   const { sourcePath: path, span } = node;
-  const props = Array.isArray(node.properties) ? node.properties : [];
-  const prop = (name: string) => props.find((p) => p.name === name)?.value;
+  const prop = (name: string) => node.properties.find((p) => p.name === name)?.value;
   const fail = (msg: string) => (issue(path, span, 'asset.texture.geometry-size', msg), null);
   const readDim = (v: AssetValue | undefined, min: number) =>
     readUnit(
@@ -141,9 +137,7 @@ const collectSurfaceNodeUsage = (
     issue(path, s, code, msg),
     null
   );
-  const sizes = (Array.isArray(node.properties) ? node.properties : []).filter(
-    (p) => p.name === 'size',
-  );
+  const sizes = node.properties.filter((p) => p.name === 'size');
   if (sizes.length !== 1) return fail(span, `A ${node.kind} requires exactly one size property.`);
   const size = sizes[0]!;
   const isBox = BOX_SHAPE_KINDS.has(node.kind);
@@ -174,17 +168,8 @@ const walkGeometryUsages = (
   for (const node of nodes) {
     if (diagnostics.length >= ASSET_BUDGET.diagnostics) return false;
     if (SURFACE_NODE_KINDS.has(node.kind)) {
-      if (!node.surface)
-        issue(
-          node.sourcePath,
-          node.span,
-          'asset.texture.surface-binding',
-          `Every ${node.kind} requires exactly one surface chart binding.`,
-        );
-      else {
-        const usage = collectSurfaceNodeUsage(node, issue);
-        if (usage !== null) usages.push(usage);
-      }
+      const usage = collectSurfaceNodeUsage(node, issue);
+      if (usage !== null) usages.push(usage);
     }
     if (node.children.length > 0 && !walkGeometryUsages(node.children, usages, diagnostics, issue))
       return false;

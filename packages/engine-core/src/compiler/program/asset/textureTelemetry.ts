@@ -88,6 +88,21 @@ export const tonalArea = (
   return Math.max(within, gradients);
 };
 
+const regionSymmetry = (grid: PaintGrid, r: TextureRegion): number => {
+  if (r.width <= 1) return 1;
+  let total = 0;
+  let matched = 0;
+  forEachRect(r.x, r.y, Math.floor(r.width / 2), r.height, grid.width, (x, y, leftIdx) => {
+    const rightIdx = (r.y + y) * grid.width + r.x + (r.width - 1 - x);
+    const lVal = grid.values[leftIdx]!;
+    const rVal = grid.values[rightIdx]!;
+    if (lVal === 0 && rVal === 0) return;
+    total += 1;
+    if (lVal === rVal && grid.tones[leftIdx] === grid.tones[rightIdx]) matched += 1;
+  });
+  return total === 0 ? 1 : matched / total;
+};
+
 export const snapshotChartPreGrain = (
   id: string,
   layout: 'box' | 'flat',
@@ -103,19 +118,7 @@ export const snapshotChartPreGrain = (
   const faceSymmetry: Record<string, number> = {};
   for (const r of regions) {
     const key: FaceDirection | 'flat' = r.direction ?? 'flat';
-    let symTotal = 0;
-    let symMatched = 0;
-    if (r.width > 1) {
-      forEachRect(r.x, r.y, Math.floor(r.width / 2), r.height, grid.width, (x, y, leftIdx) => {
-        const rightIdx = (r.y + y) * grid.width + r.x + (r.width - 1 - x);
-        const lVal = grid.values[leftIdx]!;
-        const rVal = grid.values[rightIdx]!;
-        if (lVal === 0 && rVal === 0) return;
-        symTotal += 1;
-        if (lVal === rVal && grid.tones[leftIdx] === grid.tones[rightIdx]) symMatched += 1;
-      });
-    }
-    faceSymmetry[key] = symTotal === 0 ? 1 : symMatched / symTotal;
+    faceSymmetry[key] = regionSymmetry(grid, r);
     forEachRect(r.x, r.y, r.width, r.height, grid.width, (_x, _y, idx) => {
       const role = grid.values[idx]!;
       if (role === 0) return;

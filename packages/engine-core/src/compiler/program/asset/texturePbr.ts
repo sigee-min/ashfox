@@ -113,6 +113,61 @@ const extrudePbrBorder = (
   }
 };
 
+const applyPbrRegion = (
+  width: number,
+  entry: ChartPbrGridEntry,
+  region: TextureRegion,
+  grain: GrainRecipe,
+  strength: number,
+  orm: Uint8Array | undefined,
+  ormAo: boolean,
+  heights: Float32Array | undefined,
+  metallicByte: number,
+): void => {
+  const [ox, oy] = entry.origin;
+  const { roughness, roughnessVariation, edgeWear } = entry.pbr;
+  const { ao } = entry.grid;
+  const cur = entry.curvature;
+  const span = 16 * (region.density ?? 1);
+  const sampleH =
+    strength > 0 || (orm && roughnessVariation > 0)
+      ? reliefField(grain.relief, entry.seed ?? 0)
+      : () => 0.5;
+  forEachRect(
+    ox + region.x,
+    oy + region.y,
+    region.width,
+    region.height,
+    width,
+    (lx, ly, atlasIdx) => {
+      const gx = region.x + lx;
+      const gy = region.y + ly;
+      const h = clamp01(sampleH((gx + 0.5) / span, (gy + 0.5) / span));
+      if (strength > 0 && heights) heights[atlasIdx] = h;
+      if (!orm) return;
+      const src = gy * entry.width + gx;
+      const varied =
+        roughnessVariation > 0 ? clamp01(roughness + (0.5 - h) * roughnessVariation) : roughness;
+      const aoByte = ormAo ? (AO_BYTES[ao[src]!] ?? AO_BYTES[2]) : 255;
+      const curved = applyCurvaturePbr(
+        varied,
+        aoByte,
+        cur?.convex[src] ?? 0,
+        cur?.concave[src] ?? 0,
+        edgeWear,
+      );
+      writeRgba(
+        orm,
+        atlasIdx * 4,
+        curved.aoByte,
+        clampByte(curved.roughness * 255),
+        metallicByte,
+        255,
+      );
+    },
+  );
+};
+
 const applyPbrEntry = (
   width: number,
   height: number,
@@ -123,10 +178,8 @@ const applyPbrEntry = (
   heights: Float32Array | undefined,
 ): Float32Array | undefined => {
   const [ox, oy] = entry.origin;
-  const { roughness, metallic, roughnessVariation, normalStrength, edgeWear } = entry.pbr;
+  const { metallic, normalStrength } = entry.pbr;
   const metallicByte = clampByte(metallic * 255);
-  const { ao } = entry.grid;
-  const cur = entry.curvature;
   if (orm) fillOrmRect(orm, width, [ox, oy, entry.width, entry.height], entry.pbr);
   for (let i = 0; i < entry.regions.length; i += 1) {
     const region = entry.regions[i]!;
@@ -143,44 +196,7 @@ const applyPbrEntry = (
       });
     }
     if (!orm && strength <= 0) continue;
-    const span = 16 * (region.density ?? 1);
-    const sampleH =
-      strength > 0 || (orm && roughnessVariation > 0)
-        ? reliefField(grain.relief, entry.seed ?? 0)
-        : () => 0.5;
-    forEachRect(
-      ox + region.x,
-      oy + region.y,
-      region.width,
-      region.height,
-      width,
-      (lx, ly, atlasIdx) => {
-        const gx = region.x + lx;
-        const gy = region.y + ly;
-        const h = clamp01(sampleH((gx + 0.5) / span, (gy + 0.5) / span));
-        if (strength > 0 && heights) heights[atlasIdx] = h;
-        if (!orm) return;
-        const src = gy * entry.width + gx;
-        const varied =
-          roughnessVariation > 0 ? clamp01(roughness + (0.5 - h) * roughnessVariation) : roughness;
-        const aoByte = ormAo ? (AO_BYTES[ao[src]!] ?? AO_BYTES[2]) : 255;
-        const curved = applyCurvaturePbr(
-          varied,
-          aoByte,
-          cur?.convex[src] ?? 0,
-          cur?.concave[src] ?? 0,
-          edgeWear,
-        );
-        writeRgba(
-          orm,
-          atlasIdx * 4,
-          curved.aoByte,
-          clampByte(curved.roughness * 255),
-          metallicByte,
-          255,
-        );
-      },
-    );
+    applyPbrRegion(width, entry, region, grain, strength, orm, ormAo, heights, metallicByte);
   }
   if (orm) extrudePbrBorder(orm, width, height, entry);
   return heights;
@@ -191,7 +207,7 @@ export const synthesizeAtlasPbr = (
   height: number,
   entries: readonly ChartPbrGridEntry[],
   defaults: ChartPbrSettings,
-  renderMode: 'default' | 'emissive' = 'default',
+  renderMode: 'default' | 'emissive',
 ): TexturePbrMaterial | undefined => {
   const first = entries[0]?.pbr;
   const ormAo = renderMode === 'default';

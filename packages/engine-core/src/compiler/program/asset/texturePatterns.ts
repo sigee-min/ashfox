@@ -47,6 +47,29 @@ const patBudget = (
   msg: string,
 ) => requireBudget(targets, cost, p.statement.span, msg, p.context.report);
 
+const collectBorderBands = (
+  regions: readonly TextureRegion[],
+  trim: number,
+  edges: 'all' | 'top' | 'bottom' | 'sides',
+) => {
+  const skipCap = regions.length > 1 && edges !== 'all';
+  const bands: { x: number; y: number; width: number; height: number }[] = [];
+  for (const reg of regions) {
+    if (skipCap && (reg.direction === 'up' || reg.direction === 'down')) continue;
+    const { x, y, width, height } = reg;
+    const caps = height > (edges === 'all' ? 2 * trim : trim);
+    if (caps && (edges === 'all' || edges === 'top')) bands.push({ x, y, width, height: trim });
+    if (caps && (edges === 'all' || edges === 'bottom'))
+      bands.push({ x, y: y + height - trim, width, height: trim });
+    if (width > 2 * trim && (edges === 'all' || edges === 'sides')) {
+      const inset = edges === 'all' && caps ? trim : 0;
+      const side = { y: y + inset, width: trim, height: height - 2 * inset };
+      bands.push({ x, ...side }, { x: x + width - trim, ...side });
+    }
+  }
+  return bands;
+};
+
 const applyBorderPattern = (p: PatternApplyCtx): boolean => {
   const { statement, entries, regions, palette, context, grid } = p;
   const { report } = context;
@@ -67,21 +90,7 @@ const applyBorderPattern = (p: PatternApplyCtx): boolean => {
     report,
   );
   if (id === null || trim === null || edges === null) return false;
-  const skipCap = regions.length > 1 && edges !== 'all';
-  const bands: { x: number; y: number; width: number; height: number }[] = [];
-  for (const reg of regions) {
-    if (skipCap && (reg.direction === 'up' || reg.direction === 'down')) continue;
-    const { x, y, width, height } = reg;
-    const caps = height > (edges === 'all' ? 2 * trim : trim);
-    if (caps && (edges === 'all' || edges === 'top')) bands.push({ x, y, width, height: trim });
-    if (caps && (edges === 'all' || edges === 'bottom'))
-      bands.push({ x, y: y + height - trim, width, height: trim });
-    if (width > 2 * trim && (edges === 'all' || edges === 'sides')) {
-      const inset = edges === 'all' && caps ? trim : 0;
-      const side = { y: y + inset, width: trim, height: height - 2 * inset };
-      bands.push({ x, ...side }, { x: x + width - trim, ...side });
-    }
-  }
+  const bands = collectBorderBands(regions, trim, edges);
   if (!patBudget(p, bands, 1, 'Border pattern exceeds the bounded work budget.')) return false;
   for (const band of bands) fill(grid, band.x, band.y, band.width, band.height, id, 2);
   return true;
@@ -183,6 +192,53 @@ const computeGradientRatio = (
       );
 };
 
+interface GradientStop {
+  readonly id: number;
+  readonly tone: PaintTone;
+}
+
+const paintGradientRegion = (
+  p: PatternApplyCtx,
+  reg: TextureRegion,
+  axis: (typeof AXES)[number],
+  space: 'local' | 'model',
+  from: GradientStop | null,
+  to: GradientStop,
+  soft: number,
+  sides: Uint8Array | null,
+): void => {
+  const { grid } = p;
+  if (sides === null) {
+    const startTone = from?.tone ?? 2;
+    const invSpan = 1 / (0.5 + soft * 0.5);
+    forEachRect(reg.x, reg.y, reg.width, reg.height, grid.width, (x, y) => {
+      const t = computeGradientRatio(p, reg, axis, space, x, y);
+      const ratio = Math.max(0, Math.min(1, (t - 0.5) * invSpan + 0.5));
+      paint(
+        grid,
+        reg.x + x,
+        reg.y + y,
+        to.id,
+        Math.round(startTone + ratio * (to.tone - startTone)) as PaintTone,
+      );
+    });
+    return;
+  }
+  const band = Math.max(0.06, soft * 0.35);
+  forEachRect(reg.x, reg.y, reg.width, reg.height, grid.width, (x, y, idx) => {
+    const t = computeGradientRatio(p, reg, axis, space, x, y);
+    const lower = t < 0.5;
+    const stop = lower ? from : to;
+    if (!stop) {
+      sides[idx] = 1;
+      return;
+    }
+    const tone = Math.abs(t - 0.5) < band && stop.tone === 2 ? (lower ? 3 : 1) : stop.tone;
+    paint(grid, reg.x + x, reg.y + y, stop.id, tone);
+    sides[idx] = lower ? 1 : 2;
+  });
+};
+
 const applyGradientPattern = (p: PatternApplyCtx): boolean => {
   const { statement, entries, regions, palette, context, grid } = p;
   const { report } = context;
@@ -214,48 +270,16 @@ const applyGradientPattern = (p: PatternApplyCtx): boolean => {
   const toId = readRampRoleId(toProp, palette, grid, report);
   const fromId = fromProp ? readRampRoleId(fromProp, palette, grid, report) : -1;
   if (toId === null || fromId === null) return false;
-  const to = { id: toId, tone: (toProp as PaintProperty).fillTone ?? (2 as PaintTone) };
-  const from = fromProp
-    ? { id: fromId, tone: (fromProp as PaintProperty).fillTone ?? (2 as PaintTone) }
+  const to: GradientStop = { id: toId, tone: (toProp as PaintProperty).fillTone ?? 2 };
+  const from: GradientStop | null = fromProp
+    ? { id: fromId, tone: (fromProp as PaintProperty).fillTone ?? 2 }
     : null;
   if (!patBudget(p, regions, 4, 'Texture gradient exceeds the bounded work budget.')) return false;
-  const band = Math.max(0.06, soft * 0.35);
-  const startTone = from?.tone ?? 2;
-  const invSpan = 1 / (0.5 + soft * 0.5);
   const sides =
     to.tone !== 2 && (!from || from.id === to.id)
       ? null
       : (grid.gradientSide ??= new Uint8Array(grid.values.length));
-  for (const reg of regions)
-    forEachRect(reg.x, reg.y, reg.width, reg.height, grid.width, (x, y, idx) => {
-      const t = computeGradientRatio(p, reg, axis, space, x, y);
-      if (sides === null) {
-        const ratio = Math.max(0, Math.min(1, (t - 0.5) * invSpan + 0.5));
-        paint(
-          grid,
-          reg.x + x,
-          reg.y + y,
-          to.id,
-          Math.round(startTone + ratio * (to.tone - startTone)) as PaintTone,
-        );
-        return;
-      }
-      const lower = t < 0.5;
-      const stop = lower ? from : to;
-      if (!stop) {
-        sides[idx] = 1;
-        return;
-      }
-      const midTone = lower ? 3 : 1;
-      paint(
-        grid,
-        reg.x + x,
-        reg.y + y,
-        stop.id,
-        Math.abs(t - 0.5) < band && stop.tone === 2 ? midTone : stop.tone,
-      );
-      sides[idx] = lower ? 1 : 2;
-    });
+  for (const reg of regions) paintGradientRegion(p, reg, axis, space, from, to, soft, sides);
   return true;
 };
 

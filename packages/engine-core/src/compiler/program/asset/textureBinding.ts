@@ -13,7 +13,7 @@ import { docsHint } from '../../../project/source/suggest';
 import { MAX_TEXTURE_WORK, TEXTURE_MAX_RESOLUTION } from '../../../textures/limits';
 import { rampFromProfile, relativeLuminance } from '../../../textures/oklch';
 import { expandRampFive } from '../../../textures/paletteRamp';
-import type { AssetIssue, AssetTexelValue, TypedSurface } from './ir';
+import type { AssetIssue, AssetTexelValue } from './ir';
 import {
   MAX_SAFE,
   evaluateAssetExpression,
@@ -33,7 +33,6 @@ type ReportFn<R> = (
 ) => R;
 
 export type TextureReporter = {
-  readonly path: string;
   readonly owner: SourceSpan;
   readonly issue: AssetIssue;
   bad: boolean;
@@ -49,7 +48,6 @@ export const createTextureReporter = (
   issue: AssetIssue,
 ): TextureReporter => {
   const r: TextureReporter = {
-    path,
     owner,
     bad: false,
     sinkFailed: false,
@@ -69,11 +67,6 @@ export const createTextureReporter = (
   return r;
 };
 
-export const ownEntries = <T>(value: Readonly<Record<string, T>>): readonly [string, T][] =>
-  Object.keys(value)
-    .sort()
-    .map((key) => [key, value[key]!] as [string, T]);
-
 const MAX_SAFE_BIGINT = BigInt(MAX_SAFE);
 const toSafeNumber = (value: bigint): number | null =>
   value < -MAX_SAFE_BIGINT || value > MAX_SAFE_BIGINT ? null : Number(value);
@@ -89,17 +82,6 @@ export const integerContract = (
     ? report.fail(span, 'asset.texture.invalid-contract', `${label} is outside the atlas limit.`)
     : n;
 };
-
-export const surfacePayload = (
-  surface: TypedSurface,
-  report: TextureReporter,
-): ProgramTextureDecl | null =>
-  surface.textureSource?.payload ??
-  report.fail(
-    surface.textureSource?.span ?? surface.span,
-    'asset.missing-surface-texture',
-    'A concrete surface must directly own a texture payload.',
-  );
 
 export const sampleBudget = (
   regions: readonly { readonly width: number; readonly height: number }[],
@@ -132,35 +114,31 @@ export interface TextureExpressionContext {
     expression: ProgramExpr,
     ...choices: readonly ['ratio', undefined] | readonly ['bool', 'texel']
   ) => AssetValue | null;
-  readonly ownerSpan: SourceSpan;
-  readonly values: ReadonlyMap<string, AssetValue>;
   readonly evaluate: (expression: ProgramExpr, expected?: AssetExpectedType) => AssetValue | null;
 }
 
+const EMPTY_VALUES: ReadonlyMap<string, AssetValue> = new Map();
+
 export const createTextureExpressionContext = (
-  ownerSpan: SourceSpan,
   report: TextureReporter,
 ): TextureExpressionContext => {
-  const values = new Map<string, AssetValue>();
   const attempt = (
     expression: ProgramExpr,
     expected?: AssetExpectedType,
   ): AssetExpressionEvaluationResult | null => {
     try {
-      return evaluateAssetExpression(expression, values, expected);
+      return evaluateAssetExpression(expression, EMPTY_VALUES, expected);
     } catch {
       return null;
     }
   };
   return {
     report,
-    ownerSpan,
-    values,
     evaluate: (expression, expected) => {
       const result = attempt(expression, expected);
       if (result === null)
         return report.fail(
-          ownerSpan,
+          report.owner,
           'asset.texture.invalid-expression',
           'Texture expression is malformed or exceeds the exact value boundary.',
         );
@@ -425,36 +403,23 @@ export const readPalette = (
   context: TextureExpressionContext,
 ): ReadonlyMap<string, PaletteRole> | null => {
   const { report } = context;
-  if (!declaration || typeof declaration !== 'object' || !Array.isArray(declaration.properties))
-    return report.fail(
-      context.ownerSpan,
-      'asset.texture.invalid-palette',
-      'Texture palette is malformed.',
-    );
   const result = new Map<string, PaletteRole>();
   const seen = new Set<string>();
   let valid = true;
   for (const entry of declaration.properties) {
-    if (!entry || typeof entry !== 'object' || typeof entry.name !== 'string') {
-      report.report(
-        declaration.span,
-        'asset.texture.invalid-palette-role',
-        'Palette role declaration is malformed.',
-      );
-      valid = false;
-    } else if (seen.has(entry.name)) {
+    if (seen.has(entry.name)) {
       report.report(
         entry.span,
         'asset.texture.duplicate-role',
         `Palette role "${entry.name}" is declared more than once.`,
       );
       valid = false;
-    } else {
-      seen.add(entry.name);
-      const role = readPaletteRole(entry, context);
-      if (role === null) valid = false;
-      else result.set(entry.name, role);
+      continue;
     }
+    seen.add(entry.name);
+    const role = readPaletteRole(entry, context);
+    if (role === null) valid = false;
+    else result.set(entry.name, role);
   }
   if (result.size === 0) {
     report.report(

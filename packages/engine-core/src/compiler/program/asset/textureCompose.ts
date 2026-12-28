@@ -1,3 +1,4 @@
+import { fnv1a32 } from '@ashfox/internal-contracts';
 import { createLazyValue } from '../../../lazy';
 import type { ChartAuthoringTelemetry } from '../../../model/telemetry';
 import type {
@@ -24,7 +25,6 @@ import {
   type PaletteRole,
   type TextureExpressionContext,
 } from './textureBinding';
-import { hashText } from './textureGrain';
 import { dispatchPattern } from './texturePatterns';
 import { synthesizeAtlasPbr, type ChartPbrGridEntry, type ChartPbrSettings } from './texturePbr';
 import {
@@ -38,7 +38,6 @@ import {
   forEachMutableRampTexel,
   gridDetails,
   maskFor,
-  roleId,
   shiftRampTone,
   stampUse,
   type FacePaint,
@@ -127,6 +126,57 @@ const emitGutterAlphaMasks = (
   );
 };
 
+const emitRowBleed = (
+  emit: EmitDetail,
+  owner: string,
+  ox: number,
+  w: number,
+  spans: readonly TextureCanvasDetail[],
+  targetY: number,
+  tag: string,
+): boolean =>
+  spans.every((span, i) => {
+    const extL = span.x === ox ? 1 : 0;
+    const extR = span.x + span.width === ox + w ? 1 : 0;
+    return emit(
+      freezeDetailSpan(
+        `${owner}:bleed:${tag}:${i}`,
+        span.color,
+        span.x - extL,
+        targetY,
+        span.width + extL + extR,
+        1,
+      ),
+    );
+  });
+
+const emitColBleed = (
+  emit: EmitDetail,
+  owner: string,
+  oy: number,
+  colors: readonly (string | undefined)[],
+  targetX: number,
+  tag: string,
+): boolean => {
+  for (let row = 0; row < colors.length;) {
+    const color = colors[row];
+    if (color === undefined) {
+      row += 1;
+      continue;
+    }
+    let end = row + 1;
+    while (end < colors.length && colors[end] === color) end += 1;
+    if (
+      !emit(
+        freezeDetailSpan(`${owner}:bleed:${tag}:${row}`, color, targetX, oy + row, 1, end - row),
+      )
+    )
+      return false;
+    row = end;
+  }
+  return true;
+};
+
 const createChartDetailEmitter = (
   chart: PreparedChart,
   atlasWidth: number,
@@ -147,40 +197,6 @@ const createChartDetailEmitter = (
   const bottomRow: TextureCanvasDetail[] = [];
   const leftColors = new Array<string | undefined>(h);
   const rightColors = new Array<string | undefined>(h);
-  const emitRow = (spans: readonly TextureCanvasDetail[], targetY: number, tag: string) =>
-    spans.every((span, i) => {
-      const extL = span.x === ox ? 1 : 0;
-      const extR = span.x + span.width === ox + w ? 1 : 0;
-      return emit(
-        freezeDetailSpan(
-          `${owner}:bleed:${tag}:${i}`,
-          span.color,
-          span.x - extL,
-          targetY,
-          span.width + extL + extR,
-          1,
-        ),
-      );
-    });
-  const emitCol = (colors: readonly (string | undefined)[], targetX: number, tag: string) => {
-    for (let row = 0; row < colors.length;) {
-      const color = colors[row];
-      if (color === undefined) {
-        row += 1;
-        continue;
-      }
-      let end = row + 1;
-      while (end < colors.length && colors[end] === color) end += 1;
-      if (
-        !emit(
-          freezeDetailSpan(`${owner}:bleed:${tag}:${row}`, color, targetX, oy + row, 1, end - row),
-        )
-      )
-        return false;
-      row = end;
-    }
-    return true;
-  };
   return {
     emitDetail: (detail) => {
       if (!emit(detail)) return false;
@@ -192,10 +208,10 @@ const createChartDetailEmitter = (
       return true;
     },
     emitGutter: () =>
-      emitRow(topRow, oy - 1, 'top') &&
-      emitRow(bottomRow, oy + h, 'bottom') &&
-      emitCol(leftColors, ox - 1, 'left') &&
-      emitCol(rightColors, ox + w, 'right'),
+      emitRowBleed(emit, owner, ox, w, topRow, oy - 1, 'top') &&
+      emitRowBleed(emit, owner, ox, w, bottomRow, oy + h, 'bottom') &&
+      emitColBleed(emit, owner, oy, leftColors, ox - 1, 'left') &&
+      emitColBleed(emit, owner, oy, rightColors, ox + w, 'right'),
   };
 };
 
@@ -230,6 +246,66 @@ interface ChartRunState {
   stampSeen: boolean;
 }
 
+const applyPatternStatement = (
+  statement: Extract<ChartStatement, { kind: 'pattern' }>,
+  state: ChartRunState,
+  regions: readonly TextureRegion[],
+  compose: ComposeContext,
+): boolean => {
+  if (state.stampSeen && statement.algorithm !== 'ao')
+    return compose.report.reject(
+      statement.span,
+      'asset.texture.order',
+      'Procedural patterns must precede stamp placement.',
+    );
+  const schema = modelSchemas.patterns[statement.algorithm] ?? modelSchemas.patterns.blotch!;
+  const entries = properties(
+    statement.properties,
+    Object.keys(schema.fields),
+    statement.span,
+    compose.report,
+  );
+  if (entries === null) return false;
+  const p: PatternApplyCtx = {
+    statement,
+    entries,
+    chartKey: `${compose.surfaceKey}\u0000${state.chart.id}`,
+    regions,
+    palette: compose.prepared.palette,
+    context: compose.context,
+    grid: state.grid,
+    scene: compose.scene,
+  };
+  return statement.algorithm === 'ao' ? applyAoPattern(p) : dispatchPattern(statement.algorithm, p);
+};
+
+const applyStampStatement = (
+  statement: Extract<ChartStatement, { kind: 'stamp' }>,
+  state: ChartRunState,
+  regions: readonly TextureRegion[],
+  compose: ComposeContext,
+  root: boolean,
+): boolean => {
+  state.stampSeen = true;
+  if (state.chart.layout === 'box' && root)
+    return compose.report.reject(
+      statement.span,
+      'asset.texture.invalid-scope',
+      'Box stamp placement must belong to a face scope.',
+    );
+  if (regions[0] === undefined) return false;
+  compose.usedStamps.add(statement.id);
+  stampUse(
+    statement,
+    regions[0],
+    compose.prepared.stamps,
+    compose.context,
+    state.grid,
+    compose.report,
+  );
+  return true;
+};
+
 const runSubStatements = (
   statements: readonly ChartStatement[],
   state: ChartRunState,
@@ -240,7 +316,7 @@ const runSubStatements = (
   let valid = true;
   for (const statement of statements) {
     let ok = true;
-    if (statement.kind === 'mask') {
+    if (statement.kind === 'mask')
       ok =
         root ||
         compose.report.reject(
@@ -248,60 +324,11 @@ const runSubStatements = (
           'asset.texture.invalid-face',
           'A mask belongs only to chart scope.',
         );
-    } else if (statement.kind === 'pattern') {
-      if (state.stampSeen && statement.algorithm !== 'ao')
-        ok = compose.report.reject(
-          statement.span,
-          'asset.texture.order',
-          'Procedural patterns must precede stamp placement.',
-        );
-      else {
-        const schema = modelSchemas.patterns[statement.algorithm] ?? modelSchemas.patterns.blotch!;
-        const entries = properties(
-          statement.properties,
-          Object.keys(schema.fields),
-          statement.span,
-          compose.report,
-        );
-        if (entries === null) ok = false;
-        else {
-          const p: PatternApplyCtx = {
-            statement,
-            entries,
-            chartKey: `${compose.surfaceKey}\u0000${state.chart.id}`,
-            regions,
-            palette: compose.prepared.palette,
-            context: compose.context,
-            grid: state.grid,
-            scene: compose.scene,
-          };
-          ok =
-            statement.algorithm === 'ao'
-              ? applyAoPattern(p)
-              : dispatchPattern(statement.algorithm, p);
-        }
-      }
-    } else if (statement.kind === 'stamp') {
-      state.stampSeen = true;
-      if (state.chart.layout === 'box' && root)
-        ok = compose.report.reject(
-          statement.span,
-          'asset.texture.invalid-scope',
-          'Box stamp placement must belong to a face scope.',
-        );
-      else if (regions[0] === undefined) ok = false;
-      else {
-        compose.usedStamps.add(statement.id);
-        stampUse(
-          statement,
-          regions[0],
-          compose.prepared.stamps,
-          compose.context,
-          state.grid,
-          compose.report,
-        );
-      }
-    } else if (statement.kind === 'face') ok = applyFaceStatement(statement, state, compose, root);
+    else if (statement.kind === 'pattern')
+      ok = applyPatternStatement(statement, state, regions, compose);
+    else if (statement.kind === 'stamp')
+      ok = applyStampStatement(statement, state, regions, compose, root);
+    else if (statement.kind === 'face') ok = applyFaceStatement(statement, state, compose, root);
     if (!ok) valid = false;
   }
   return valid;
@@ -529,7 +556,7 @@ const finalizeChart = (
       grid,
       regions: chart.regions,
       regionGrains: chart.regions.map(grainFor),
-      seed: (seed ^ hashText(chart.seedKey ?? chart.paintKey)) >>> 0,
+      seed: (seed ^ fnv1a32(chart.seedKey ?? chart.paintKey)) >>> 0,
       autoPacked: chart.autoPacked,
       isCutout: isCutoutChart(chart, prepared.backgroundAlpha),
       ...(curvature ? { curvature } : {}),
@@ -539,8 +566,8 @@ const finalizeChart = (
 
 const applyChart = (chart: PreparedChart, compose: ComposeContext, detailKey: string) => {
   const grid = compose.createGrid(chart.abiWidth, chart.abiHeight);
-  const baseRoleId = roleId(grid, chart.fillRole);
-  if (baseRoleId === null) throw new Error(`Missing prepared chart fill ${chart.fillRole}`);
+  const baseRoleId = grid.roleIds.get(chart.fillRole);
+  if (baseRoleId === undefined) throw new Error(`Missing prepared chart fill ${chart.fillRole}`);
   fill(grid, 0, 0, chart.abiWidth, chart.abiHeight, baseRoleId, 2);
   const state: ChartRunState = {
     chart: chart.chart,
@@ -585,9 +612,9 @@ export const composeTextureCharts = (
   prepared: PreparedTexture,
   context: TextureExpressionContext,
   owner: string,
-  surfaceKey = owner,
-  scene?: TextureSceneContext,
-  paintUses?: ReadonlyMap<string, number>,
+  surfaceKey: string,
+  scene: TextureSceneContext,
+  paintUses: ReadonlyMap<string, number>,
 ): Readonly<{
   readonly details: readonly TextureCanvasDetail[];
   readonly masks: readonly TextureAlphaMask[];

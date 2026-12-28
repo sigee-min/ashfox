@@ -196,6 +196,16 @@ const localPointAt = (obb: SceneObb, region: TextureRegion, x: number, y: number
       u[2] * du + v[2] * dv - normal[2] * obb.pivot[2],
     ];
   }
+  if (obb.cylinder !== undefined)
+    return sub3(
+      cylinderTexelToLocal(
+        obb.cylinder,
+        region.direction ?? 'north',
+        (x + 0.5) / region.width,
+        (y + 0.5) / region.height,
+      ).point,
+      obb.pivot,
+    );
   return sub3(add3(obb.origin, boxSurfacePoint(region, x, y)), obb.pivot);
 };
 
@@ -232,20 +242,9 @@ export const buildTextureSceneContext = (ir: InstantiatedAssetIr): TextureSceneC
     boundsMax: max,
     worldPointFor: (chartKey, region, x, y) => {
       const obb = byChart.get(chartKey)?.[0];
-      if (obb === undefined) return boxSurfacePoint(region, x, y);
-      const local =
-        obb.cylinder !== undefined && obb.planeBasis === undefined
-          ? sub3(
-              cylinderTexelToLocal(
-                obb.cylinder,
-                region.direction ?? 'north',
-                (x + 0.5) / region.width,
-                (y + 0.5) / region.height,
-              ).point,
-              obb.pivot,
-            )
-          : localPointAt(obb, region, x, y);
-      return transformPointByChain(local, obb.chain);
+      return obb === undefined
+        ? boxSurfacePoint(region, x, y)
+        : transformPointByChain(localPointAt(obb, region, x, y), obb.chain);
     },
   };
 };
@@ -278,6 +277,25 @@ const collectAoNeighbors = (
   return nearby;
 };
 
+const nearestObbDistance = (
+  [px, py, pz]: Vec3,
+  [nx, ny, nz]: Vec3,
+  hasBack: boolean,
+  nearby: readonly SceneObb[],
+  radius: number,
+): number => {
+  let nearest = Infinity;
+  for (const other of nearby) {
+    const front = distanceToObb(px + nx, py + ny, pz + nz, other, radius);
+    const dist = hasBack
+      ? Math.min(front, distanceToObb(px - nx, py - ny, pz - nz, other, radius))
+      : front;
+    if (dist < nearest) nearest = dist;
+    if (nearest === 0) break;
+  }
+  return nearest;
+};
+
 const sampleRegionAo = (
   regions: readonly TextureRegion[],
   stride: number,
@@ -288,9 +306,9 @@ const sampleRegionAo = (
   radius: number,
   write: (idx: number, nearest: number) => void,
 ): void => {
+  const isCyl = owner.planeBasis === undefined && owner.cylinder !== undefined;
   for (const r of regions) {
     const dir = r.direction ?? 'north';
-    const isCyl = owner.planeBasis === undefined && owner.cylinder !== undefined;
     const fn = isCyl
       ? ZERO3
       : scale3(
@@ -302,7 +320,7 @@ const sampleRegionAo = (
         );
     forEachRect(r.x, r.y, r.width, r.height, stride, (x, y, idx) => {
       let local: Vec3;
-      let [nx, ny, nz] = fn;
+      let normal = fn;
       if (isCyl) {
         const s = cylinderTexelToLocal(
           owner.cylinder!,
@@ -311,40 +329,44 @@ const sampleRegionAo = (
           (y + 0.5) / r.height,
         );
         local = sub3(s.point, owner.pivot);
-        [nx, ny, nz] = scale3(rotateDirByChain(s.normal, owner.chain), probeOffset);
+        normal = scale3(rotateDirByChain(s.normal, owner.chain), probeOffset);
       } else local = localPointAt(owner, r, x, y);
-      const [px, py, pz] = transformPointByChain(local, owner.chain);
-      let nearest = Infinity;
-      for (const other of nearby) {
-        const front = distanceToObb(px + nx, py + ny, pz + nz, other, radius);
-        const dist = hasBack
-          ? Math.min(front, distanceToObb(px - nx, py - ny, pz - nz, other, radius))
-          : front;
-        if (dist < nearest) nearest = dist;
-        if (nearest === 0) break;
-      }
-      write(idx, nearest);
+      write(
+        idx,
+        nearestObbDistance(
+          transformPointByChain(local, owner.chain),
+          normal,
+          hasBack,
+          nearby,
+          radius,
+        ),
+      );
     });
   }
+};
+
+const readAoRadius = (
+  entries: PatternApplyCtx['entries'],
+  context: PatternApplyCtx['context'],
+): number | null => {
+  const radProp = entries.get('radius');
+  if (radProp === undefined) return 1.5;
+  const val = context.evaluate(radProp.value);
+  const num = val?.kind === 'number' ? fractionToFloat(val.value) : NaN;
+  const err =
+    val?.kind !== 'number' || (val.value.unit !== 'unit' && val.value.unit !== 'texel')
+      ? 'AO radius requires a unit or texel scalar.'
+      : !Number.isFinite(num) || num <= 0 || num > 16
+        ? 'AO radius must be positive and at most 16.'
+        : undefined;
+  return err ? context.report.fail(radProp.value.span, 'asset.texture.invalid-pattern', err) : num;
 };
 
 export const applyAoPattern = (p: PatternApplyCtx): boolean => {
   const { statement, entries, chartKey, regions, context, grid, scene } = p;
   const { report } = context;
   const strength = readBoundedRatio(entries.get('strength'), 0.8, 'AO strength', context);
-  let radius: number | null = 1.5;
-  const radProp = entries.get('radius');
-  if (radProp !== undefined) {
-    const val = context.evaluate(radProp.value);
-    const num = val?.kind === 'number' ? fractionToFloat(val.value) : NaN;
-    const err =
-      val?.kind !== 'number' || (val.value.unit !== 'unit' && val.value.unit !== 'texel')
-        ? 'AO radius requires a unit or texel scalar.'
-        : !Number.isFinite(num) || num <= 0 || num > 16
-          ? 'AO radius must be positive and at most 16.'
-          : undefined;
-    radius = err ? report.fail(radProp.value.span, 'asset.texture.invalid-pattern', err) : num;
-  }
+  const radius = readAoRadius(entries, context);
   if (strength === null || radius === null) return false;
   const owner = scene?.byChart.get(chartKey)?.[0];
   const hasBack = owner?.planeBasis !== undefined;
