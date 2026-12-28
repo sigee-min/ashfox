@@ -1029,8 +1029,18 @@ registerTest(
           for (let i = 0; i < 200 && !gi.__uploads; i += 1) { await new Promise((res) => setTimeout(res, 10)); world.render(cam); }
           const held = gi.__uploads; await world.streamAround([4000, 50, 4000]); world.render(cam);
           const bricks: [boolean, boolean] = [held > 0, gi.__evicted.length > 0]; graph.dispose();
+          world.root.visible = false;
           world.setQuality('balanced');
-          const stepPost = (dt: number, move = true, cameraCut = false) => {
+          const post = mod.AshfoxPostGraph.prototype, drawPost = post.render;
+          const stepPost = (dt: number, move = true, cameraCut = false, frames = 1) => {
+            // Advance the host clock without drawing intermediate frames. Render every assertion.
+            post.render = () => {};
+            try {
+              for (let i = 1; i < frames; i++) {
+                if (move) cam.rotateY(0.001);
+                world.render(cam, { dtSeconds: dt });
+              }
+            } finally { post.render = drawPost; }
             if (move) cam.rotateY(0.001);
             world.update(dt, cam); world.render(cam, { cameraCut, autoExposure: true });
             return world.postStats;
@@ -1043,8 +1053,7 @@ registerTest(
               [2 / hz, 12, true, true], [1 / hz, 20, false, false],
               [1 / 25, 12, false, false], [1 / 25, 12, true, true], [1 / 25, 12, false, false],
             ] as const) {
-              let stats = warm;
-              for (let i = 0; i < frames; i++) stats = stepPost(dt, moving);
+              const stats = stepPost(dt, moving, false, frames);
               if (stats.tier !== 'balanced' || stats.targetAllocations !== warm.targetAllocations ||
                   stats.historyResets !== warm.historyResets || stats.taaActive === shed ||
                   stats.exposureMode !== 'auto' ||
