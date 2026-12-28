@@ -451,6 +451,38 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         .map(|(p, t)| p.intensity / (4. * std::f32::consts::PI * t.translation.length_squared()))
         .sum::<f32>();
     assert!((0.005 - kept).abs() < 1. / 255., "{kept}");
+    let mut ranked = w.resource_mut::<AshfoxLookRegistry>().remove(&hk).unwrap();
+    ranked.lights.truncate(15);
+    for (i, l) in ranked.lights.iter_mut().enumerate() {
+        l.intensity_lumens = 100.;
+        l.position = match i {
+            0 => [1., 0., -10.],
+            1 => [9., 0., -10.],
+            _ => [5., 0., -5.],
+        };
+    }
+    w.resource_mut::<AshfoxLookRegistry>().set(ranked).unwrap();
+    let rig = w.spawn(Transform::IDENTITY).id();
+    for (moving, x, winner) in [(cam, 10., 9.), (rig, 0., 1.), (rig, 10., 9.)] {
+        let w = a.world_mut();
+        if moving == rig {
+            w.entity_mut(cam)
+                .insert((Transform::IDENTITY, hierarchy::ChildOf(rig)));
+        }
+        w.entity_mut(moving).insert(Transform::from_xyz(x, 0., 0.));
+        a.update();
+        let w = a.world_mut();
+        let edge = w
+            .query::<(&PointLight, &Transform)>()
+            .iter(w)
+            .filter(|(p, t)| p.intensity > 0. && t.translation.z == -10.)
+            .map(|(_, t)| t.translation.x)
+            .collect::<Vec<_>>();
+        assert_eq!(edge, [winner]);
+    }
+    a.world_mut()
+        .entity_mut(cam)
+        .remove::<(hierarchy::ChildOf, Transform)>();
     set(&mut a, Noon, EnvironmentEnergySource::default());
     use impact_lights::{AshfoxImpactLights, ImpactLight};
     let flash = Flash {
@@ -560,6 +592,38 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         }
         a.update();
         assert_eq!(slots(&mut a, "bay"), dark);
+        a.world_mut()
+            .entity_mut(owner)
+            .insert((Transform::IDENTITY, hierarchy::ChildOf(rig)));
+        let mut lights = a.world_mut().get_mut::<AshfoxImpactLights>(owner).unwrap();
+        for (id, x) in [(1, 0.), (2, 9.), (4, 10.)] {
+            lights.play(
+                ImpactLight {
+                    point: Vec3::X * x,
+                    ..hit(id)
+                },
+                20.,
+                &[],
+            );
+        }
+        a.update();
+        assert_eq!(slots(&mut a, "bay"), [(10., false), (20., false)]);
+        for (x, power) in [(11., 25.), (111., 0.)] {
+            a.world_mut()
+                .get_mut::<AshfoxImpactLights>(owner)
+                .unwrap()
+                .clear();
+            burst(&mut a, owner, 20);
+            a.update();
+            a.world_mut()
+                .entity_mut(rig)
+                .insert(Transform::from_xyz(x, 0., 0.));
+            a.update();
+            assert_eq!(slots(&mut a, "bay"), [(0., true), (power, power == 0.)]);
+        }
+        a.world_mut()
+            .entity_mut(rig)
+            .insert(Transform::from_xyz(10., 0., 0.));
         burst(&mut a, owner, 20);
         a.update();
         a.world_mut()
@@ -569,6 +633,31 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         a.update();
         assert_eq!(slots(&mut a, "bay"), if reverse { &dark[..] } else { &[] });
         assert_eq!(slots(&mut a, "port"), dark);
+        burst(&mut a, owner, 19);
+        if reverse {
+            a.world_mut().entity_mut(owner).remove::<AshfoxLookCamera>();
+            a.world_mut()
+                .entity_mut(owner)
+                .insert(AshfoxLookCamera { key: k("bay") });
+        } else {
+            let w = a.world_mut();
+            w.get_mut::<AshfoxLookCamera>(owner).unwrap().key = k("bay");
+            let plan = w
+                .resource_mut::<AshfoxLookRegistry>()
+                .remove(&k("bay"))
+                .unwrap();
+            a.update();
+            a.world_mut()
+                .resource_mut::<AshfoxLookRegistry>()
+                .set(plan)
+                .unwrap();
+        }
+        burst(&mut a, owner, 20);
+        a.update();
+        assert_eq!(slots(&mut a, "bay"), [(0., true), (100., false)]);
+        a.update();
+        a.update();
+        assert_eq!(slots(&mut a, "bay"), dark);
         a.world_mut().despawn(owner);
         if reverse {
             a.world_mut().despawn(other);

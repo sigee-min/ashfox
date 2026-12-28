@@ -48,7 +48,7 @@ struct Pulse {
 pub struct AshfoxImpactLights {
     fixed_depth: bool,
     world: Option<AssetKey>,
-    pulses: [Option<Pulse>; 2],
+    pulses: Vec<Pulse>,
     eye: Vec3,
 }
 
@@ -98,10 +98,7 @@ impl AshfoxImpactLights {
             normal,
             intensity,
         } = hit;
-        if ticks_per_second <= 0.
-            || intensity <= 0.
-            || self.pulses.iter().flatten().any(|p| p.id == id)
-        {
+        if ticks_per_second <= 0. || intensity <= 0. || self.pulses.iter().any(|p| p.id == id) {
             return;
         }
         let at = point + normal * 0.25;
@@ -116,35 +113,33 @@ impl AshfoxImpactLights {
             range = range.min(distance + (max - min).min_element());
         }
         let power = flash.lumens as f32 * intensity;
-        let score = power / (1. + at.distance_squared(self.eye));
         let [r, g, b] = crate::lamp_chromaticity(flash.color.map(|v| v as f32));
-        select_pulse(
-            &mut self.pulses,
-            Pulse {
-                id,
-                at,
-                range,
-                power,
-                score,
-                color: Color::linear_rgb(r, g, b),
-                age: -1.,
-                duration: (flash.ticks as f32 / ticks_per_second).clamp(0.08, 0.2),
-            },
-        );
+        // Only LookBind knows this frame's eye. Rank the batch there.
+        self.pulses.push(Pulse {
+            id,
+            at,
+            range,
+            power,
+            score: 0.,
+            color: Color::linear_rgb(r, g, b),
+            age: -1.,
+            duration: (flash.ticks as f32 / ticks_per_second).clamp(0.08, 0.2),
+        });
     }
 
     /// Retire an occurrence before the next render.
     pub fn cancel(&mut self, id: u64) {
-        for p in &mut self.pulses {
-            if p.is_some_and(|p| p.id == id) {
-                *p = None;
-            }
-        }
+        self.pulses.retain(|p| p.id != id);
     }
 
     /// Retire every occurrence on seek or teleport.
     pub fn clear(&mut self) {
-        self.pulses.fill(None);
+        self.pulses.clear();
+    }
+
+    pub(crate) fn unbind(&mut self) {
+        self.clear();
+        self.world = None;
     }
 
     fn advance(&mut self, key: &AssetKey, eye: Vec3, dt: f32, pool: &mut Pool) {
@@ -156,18 +151,20 @@ impl AshfoxImpactLights {
         }
         let jumped = self.eye.distance_squared(eye) > LIGHT_RANGE_M * LIGHT_RANGE_M;
         self.eye = eye;
-        for slot in &mut self.pulses {
-            let Some(p) = slot else { continue };
+        let mut live = [None; 2];
+        for mut p in self.pulses.drain(..) {
             if p.age >= 0. && jumped {
-                *slot = None;
                 continue;
             }
             p.age = if p.age < 0. { 0. } else { p.age + dt };
-            if p.age + 1e-7 >= p.duration {
-                *slot = None;
-                continue;
+            if p.age + 1e-7 < p.duration {
+                p.score = p.power / (1. + p.at.distance_squared(eye));
+                select_pulse(&mut live, p);
             }
-            select_pulse(&mut pool.pulses, *p);
+        }
+        for p in live.into_iter().flatten() {
+            self.pulses.push(p);
+            select_pulse(&mut pool.pulses, p);
         }
     }
 }
@@ -244,7 +241,8 @@ impl Pool {
         key: &AssetKey,
         plan: &crate::AshfoxLookPlan,
         seconds: f32,
-        lamps: &Query<(&RegionalLamp, &GlobalTransform, &InheritedVisibility)>,
+        poses: &TransformHelper,
+        lamps: &Query<(&RegionalLamp, Entity, &InheritedVisibility)>,
     ) {
         let lights = &mut self.lights;
         lights.clear();
@@ -296,7 +294,10 @@ impl Pool {
             if gain <= 0. {
                 continue;
             }
-            let at = place.translation();
+            let Ok(pose) = poses.compute_global_transform(place) else {
+                continue;
+            };
+            let at = pose.translation();
             let rank = priority(at, lamp.point.intensity * gain, lamp.point.range);
             let phase = seconds * 7. + at.x + at.z * 3.;
             let waver = 0.5 + 0.25 * (phase.sin() + (phase * 2.3).sin());
@@ -331,7 +332,8 @@ impl Pool {
 
 type LightCamera = (
     &'static AshfoxLookCamera,
-    Option<&'static Transform>,
+    Entity,
+    Option<&'static Projection>,
     Option<&'static Frustum>,
     Option<&'static mut AshfoxImpactLights>,
     Option<&'static mut ClusterConfig>,
@@ -345,8 +347,11 @@ type NativePoint = (
 pub(crate) fn sync_look_point_lights(
     registry: Res<AshfoxLookRegistry>,
     mut cameras: Query<LightCamera, Without<AshfoxLookPointLight>>,
-    lamps: Query<(&RegionalLamp, &GlobalTransform, &InheritedVisibility)>,
-    mut points: Query<NativePoint, With<AshfoxLookPointLight>>,
+    lamps: Query<(&RegionalLamp, Entity, &InheritedVisibility)>,
+    mut poses: ParamSet<(
+        TransformHelper,
+        Query<NativePoint, With<AshfoxLookPointLight>>,
+    )>,
     mut pools: ResMut<PointPools>,
     time: Option<Res<Time>>,
     mut commands: Commands,
@@ -357,11 +362,11 @@ pub(crate) fn sync_look_point_lights(
         pool.warm = false;
     }
     let dt = time.as_ref().map_or(0., |t| t.delta_secs());
-    for (camera, tf, frustum, impacts, clusters) in &mut cameras {
+    for (camera, entity, projection, frustum, impacts, clusters) in &mut cameras {
         let key = &camera.key;
         if registry.get(key).is_none() {
             if let Some(mut i) = impacts {
-                i.clear();
+                i.unbind();
             }
             continue;
         }
@@ -370,8 +375,16 @@ pub(crate) fn sync_look_point_lights(
             .raw_entry_mut()
             .from_key(key)
             .or_insert_with(|| (key.clone(), Pool::default()));
-        let eye = tf.map_or(Vec3::ZERO, |t| t.translation);
-        pool.views.push((eye, frustum.copied()));
+        // LookBind precedes propagation. Marker-only views have no transform.
+        let pose = poses
+            .p0()
+            .compute_global_transform(entity)
+            .unwrap_or_default();
+        let eye = pose.translation();
+        let frustum = projection
+            .map(|p| p.compute_frustum(&pose))
+            .or_else(|| frustum.copied());
+        pool.views.push((eye, frustum));
         if let Some(mut i) = impacts {
             // Auto depth uses the preceding frame. In daylight a short pulse can be
             // the only light, collapsing far onto the first slice and log(far/near)
@@ -400,6 +413,7 @@ pub(crate) fn sync_look_point_lights(
             key,
             plan,
             time.as_ref().map_or(0., |t| t.elapsed_secs()),
+            &poses.p0(),
             &lamps,
         );
         let warm = (pool.lights.len() + if pool.warm { 2 } else { 0 }).min(plan.max_point_lights);
@@ -420,6 +434,7 @@ pub(crate) fn sync_look_point_lights(
                 },
             });
         }
+        let mut points = poses.p1();
         for (index, &e) in pool.slots.iter().enumerate() {
             let Ok((mut point, mut transform, mut visibility)) = points.get_mut(e) else {
                 continue;
