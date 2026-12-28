@@ -996,13 +996,18 @@ fn sync_look_cameras(
             // Bevy PBR has already applied view.exposure to the HDR attachment.
             let bloom = plan.bloom;
             if bloom.energy > 0. {
-                let threshold = bloom.onset + bloom.knee;
+                let knee = bloom.knee.max(0.);
+                let threshold = (bloom.onset.max(0.) + knee).min(f32::MAX);
                 cmd.insert(Bloom {
                     intensity: bloom.energy,
                     low_frequency_boost: 0.,
                     prefilter: BloomPrefilter {
                         threshold,
-                        threshold_softness: bloom.knee / threshold,
+                        threshold_softness: if threshold > 0. {
+                            knee.min(threshold) / threshold
+                        } else {
+                            0.
+                        },
                     },
                     composite_mode: BloomCompositeMode::Additive,
                     ..Default::default()
