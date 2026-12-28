@@ -1,10 +1,10 @@
+import type { AmbienceCompiledSound } from '@ashfox/engine-core';
 import type {
-  AmbienceCompiledSound,
   AmbiencePresetId,
   RoomProgram,
   WorldAmbiencePresetWire,
   WorldAmbienceWire,
-} from '@ashfox/engine-core';
+} from '../../../../library/sdk/spec/ambience';
 import { sourceReader, type GameAssetPack } from '@ashfox/engine-core/exports/nonWorld';
 import { decodeUtf8 } from '@ashfox/internal-contracts';
 import {

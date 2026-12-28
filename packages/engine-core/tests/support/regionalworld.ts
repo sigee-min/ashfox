@@ -2,6 +2,7 @@
  * The one small regional world of the Chrome tests of the SDK, published by the real writer and
  * encoder, and what a page needs to load it through the public `loadWorld`.
  */
+import { worldContent } from '../../../library/sdk/content/worldLife';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -101,7 +102,7 @@ export interface RegionalFixture {
 const publish = async (
   input: Parameters<typeof openRegionalWorld>[0],
 ): Promise<RegionalFixture> => {
-  const result = await worldGenerationFiles(openRegionalWorld(input), { jobs: 1 });
+  const result = await worldGenerationFiles(openRegionalWorld(input, worldContent()), { jobs: 1 });
   const files = [...result.files, { path: 'ashfox-voxel.wasm', bytes: loadVoxelModule() }];
   const base64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64');
   return {

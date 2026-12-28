@@ -13,6 +13,7 @@
  * - A failure or a cancel leaves `current.json` as it was, with no worker or staging left behind.
  * - The caller holds the output lock of the root it publishes into.
  */
+import { worldContent } from '../../../library/sdk/content/worldLife';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -308,7 +309,10 @@ export const regionalSourceOf = (
 
 const snapshotWorld = (snapshot: Snapshot, settings?: NodeBuildOptions['settings']) => {
   const entryPath = path.relative(snapshot.root, snapshot.input).split(path.sep).join('/');
-  return { entryPath, world: openRegionalWorld(regionalSourceOf(snapshot, entryPath, settings)) };
+  return {
+    entryPath,
+    world: openRegionalWorld(regionalSourceOf(snapshot, entryPath, settings), worldContent()),
+  };
 };
 
 export const buildRegionalWorld = async (

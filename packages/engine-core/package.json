@@ -11,8 +11,7 @@
     "./exports/providers": "./src/project/stdlib/providers.ts",
     "./exports/regional": "./src/exports/regional.ts",
     "./exports/std": "./src/exports/std.ts",
-    "./exports/workspace": "./src/exports/workspace.ts",
-    "./exports/worldSdk": "./src/exports/worldSdk.ts"
+    "./exports/workspace": "./src/exports/workspace.ts"
   },
   "scripts": {
     "test": "node run.js"

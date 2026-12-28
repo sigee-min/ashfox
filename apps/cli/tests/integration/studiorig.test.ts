@@ -3,7 +3,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import * as THREE from 'three';
 import { decodePngBytesRgba } from '@ashfox/engine-core';
-import { DEFAULT_VIEW } from '@ashfox/render-core/observation/contract';
+import { DEFAULT_VIEW, type StudioOptions } from '@ashfox/render-core/observation/contract';
 import { exportProject } from '../../../../packages/engine-core/tests/export/fixture';
 import {
   closeSharedChrome,
@@ -12,10 +12,7 @@ import {
 } from '../../../../packages/engine-core/tests/support/chromeHarness';
 import { loadModelGlbScene } from '../../../../packages/render-core/src/glbModel';
 import { isThreeMesh } from '../../../../packages/render-core/src/threeGuards';
-import {
-  glbLook,
-  type StudioOptions,
-} from '../../../../packages/render-core/src/viewportEnvironment';
+import { glbLook } from '../../../../packages/render-core/src/viewportEnvironment';
 import { runMediaCommand } from '../../src/observe/cli';
 import { captureStudio, presetLook } from '../../src/observe/studioLook';
 import { studioPresets } from './support/studiocapture';
@@ -34,7 +31,8 @@ assert.throws(
 const BROWSER_STUDIO_RIG = `
 import * as THREE from 'three';
 import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
-import { createStudioEnvironment, type StudioOptions } from '../../../../packages/render-core/src/viewportEnvironment';
+import type { StudioOptions } from '../../../../packages/render-core/src/observation/contract';
+import { createStudioEnvironment } from '../../../../packages/render-core/src/viewportEnvironment';
 function meanRgb(r: THREE.WebGLRenderer, w: number, h: number): [number, number, number] {
   const gl = r.getContext(), px = new Uint8Array(w * h * 4);
   gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
@@ -188,7 +186,7 @@ test('render CLI arguments and preservePartNodes contract', async () => {
 const BROWSER_MODEL_SHEETS = `
 import { waitForMeshoptEncoder } from '@ashfox/engine-core';
 import { capture, load } from '../../../../packages/render-core/src/observation/browser';
-import { DEFAULT_VIEW } from '../../../../packages/render-core/src/observation/contract';
+import { DEFAULT_VIEW, type StudioOptions } from '../../../../packages/render-core/src/observation/contract';
 export async function run(p: { document: any; studio: any }) {
   await waitForMeshoptEncoder();
   load({ document: p.document, studio: p.studio });

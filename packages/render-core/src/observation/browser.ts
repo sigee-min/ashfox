@@ -28,6 +28,7 @@ import {
 } from '../glbModel';
 import type { StructureObservationPayload } from '../glbStruct';
 import type { VfxObservationPayload } from '../glbVfx';
+import * as threeSdk from '../../../library/sdk/three/adapters/v185';
 import { WorldObservationRenderer } from '../worldRender';
 import type { StudioView, ViewOptions, WorldObservationPayload } from './contract';
 import {
@@ -297,7 +298,7 @@ export const capture = async (
   const failure = validateCapturePreview(kind, replay, v);
   if (failure) throw new Error(failure.message);
   if (loaded.world) {
-    worldRenderer ??= new WorldObservationRenderer(v.width, v.height);
+    worldRenderer ??= new WorldObservationRenderer(threeSdk, v.width, v.height);
     return worldRenderer.capture(loaded.world, v.width, v.height);
   }
   if (loaded.png) {

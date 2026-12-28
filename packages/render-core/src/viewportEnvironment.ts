@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { StudioOptions } from './observation/contract';
 import { LightProbeGrid } from 'three/examples/jsm/lighting/LightProbeGrid.js';
 import { LookPostOutput } from './lookPost';
 import { lampChromaticity } from '../../library/sdk/three/core/worldInteriorLighting';
@@ -21,15 +22,6 @@ import { atmosphereFromLook } from '../../../packages/library/sdk/spec/lookAtmos
 import { readResolvedLook } from '../../../packages/library/sdk/spec/lookWire';
 import { deriveTimeStages } from '../../engine-core/src/compiler/world/atmoLook';
 import { isThreeStandardMaterial } from './threeGuards';
-
-export interface StudioOptions {
-  readonly resolvedCamera?: ResolvedCamera;
-  readonly quality: LookQualityTier;
-  readonly backdrop: 'sky' | 'neutral';
-  readonly look: ResolvedLook;
-  /** Light rooms only through real openings and emitters, and encode through the HDR post graph. */
-  readonly enclosed?: boolean;
-}
 
 /** GLTFLoader exposes document extras on the GLTF result, separately from node extras. */
 export const glbLook = (gltf: {

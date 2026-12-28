@@ -4,6 +4,7 @@ import {
   type RegionalWorldSource,
 } from '../../../../../compiler/directory/regionalWorld';
 import { worldModelBinding } from '../../../../../../../../packages/library/sdk/spec/lifeModels';
+import type { RegionalDesign } from '../../../../../../../library/sdk/spec/regionalIndex';
 import { sourcesOf } from './context';
 import { coverageRefusal } from './coverage';
 import { resolveRegionalScene } from './scene';
@@ -11,13 +12,26 @@ import { resolveRegionalScene } from './scene';
 /** Ground of the things a plan builds that no pack states: blocks of the std library. */
 const SURFACE_BLOCKS = { bridge: 'oak_planks', lamp: 'glowstone' } as const;
 
-export const openRegionalWorld = (source: RegionalWorldSource) => {
+interface WorldContent {
+  readonly motions: Readonly<
+    Record<NonNullable<RegionalDesign['behaviour']>['actor'] | 'flight', readonly string[]>
+  >;
+  readonly fixtures: ReadonlySet<string>;
+}
+
+export const openRegionalWorld = (source: RegionalWorldSource, content: WorldContent) => {
   const world = readRegionalWorld(source);
   const layOut = () => {
     const { input, read, gridOf, compile } = world;
     const plan = world.layOut();
     const scope = world.records();
     const scene = resolveRegionalScene(input, plan, { scope, read, gridOf });
+    for (const { lights } of scene.designs.values()) {
+      for (const { fixture } of lights ?? []) {
+        if (!content.fixtures.has(fixture))
+          throw new Error('World light has unknown "fixture" ' + JSON.stringify(fixture));
+      }
+    }
     const refused = coverageRefusal(input, plan, scene);
     if (refused) world.refuse(refused);
     const surfaces = { records: scope.records, ...SURFACE_BLOCKS };
@@ -33,7 +47,7 @@ export const openRegionalWorld = (source: RegionalWorldSource) => {
       if (object.kind !== 'model') throw new Error('Invalid world actor ' + id);
       const { actions } = worldModelBinding(
         id,
-        role,
+        content.motions[role],
         Object.values(object.product.model.animations),
       );
       return { file: found.file, object, actions };

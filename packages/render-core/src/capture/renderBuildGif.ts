@@ -1,14 +1,11 @@
+import type { StudioOptions } from '../observation/contract';
 import type { ProjectDocument } from '@ashfox/engine-core';
 
 import { computeRenderedSceneBounds } from '../../../../packages/library/sdk/three/adapters/v185';
 import type { CameraMode } from '../cameraPresets';
 import { frameCaptureObject, requiredCaptureForward } from '../captureSurface';
 import { compileModelGlbScene, type GlbModelHandle } from '../glbModel';
-import {
-  createGroundContactShadow,
-  fitDirectionalShadowBounds,
-  type StudioOptions,
-} from '../viewportEnvironment';
+import { createGroundContactShadow, fitDirectionalShadowBounds } from '../viewportEnvironment';
 import { createBuildCapturePlan } from './buildCaptureTimeline';
 import {
   GIF_CAPTURE_HEIGHT,

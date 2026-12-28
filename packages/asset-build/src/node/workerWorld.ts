@@ -4,6 +4,7 @@
  *
  * Owner: asset-build/node.
  */
+import { worldContent } from '../../../library/sdk/content/worldLife';
 import './nodeHash';
 import { evaluateStructureQuality, openRegionalWorld } from '@ashfox/engine-core/exports/regional';
 import { BuildFailure } from '../bundle/contract';
@@ -14,14 +15,17 @@ export const runBuildWorldTask = async (
   task: BuildWorldTaskInput,
 ): Promise<NonWorldWorkerTaskResult> => {
   const { entry, entryPath, targets, cache } = task;
-  const world = openRegionalWorld({
-    settings: task.settings,
-    configuration: task.configuration,
-    files: task.files,
-    assetModules: task.assetModules,
-    entryPath,
-    evaluateStructureAudit: evaluateStructureQuality,
-  });
+  const world = openRegionalWorld(
+    {
+      settings: task.settings,
+      configuration: task.configuration,
+      files: task.files,
+      assetModules: task.assetModules,
+      entryPath,
+      evaluateStructureAudit: evaluateStructureQuality,
+    },
+    worldContent(),
+  );
   if (world.name !== entry.entryName) {
     throw new BuildFailure('source.entry', `Entry name must match world id: ${entryPath}`, 1);
   }

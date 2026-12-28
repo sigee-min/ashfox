@@ -1,4 +1,3 @@
-import { WORLD_LIFE_CATALOG } from '../content/worldLife.ts';
 import { failWorldWire } from './worldWire.ts';
 
 export interface WorldModelBinding {
@@ -9,7 +8,7 @@ export interface WorldModelBinding {
 /** Only the requested actions of a nominally resolved model enter world playback. */
 export function worldModelBinding(
   id: string,
-  role: keyof typeof WORLD_LIFE_CATALOG.motions,
+  required: readonly string[],
   clips: readonly { readonly id: string; readonly actions?: readonly string[] }[],
 ): WorldModelBinding {
   if (!id) return failWorldWire('Invalid world model ' + id);
@@ -20,7 +19,7 @@ export function worldModelBinding(
       bindings.set(action, clip.id);
     }
   const actions = Object.fromEntries(
-    WORLD_LIFE_CATALOG.motions[role].map((action) => {
+    required.map((action) => {
       const clip = bindings.get(action);
       if (!clip) return failWorldWire(id + ' lacks required action ' + action);
       return [action, clip];

@@ -1,10 +1,6 @@
 import type { Vec3 } from '../../model/identity';
 import { SourceFailureError } from '../../project/source/failure';
 import type { RecordRegistry, RecordEntry } from '../../project/stdlib/records';
-import {
-  worldLightFixtures,
-  type WorldLightFixture,
-} from '../../../../library/sdk/spec/lightFixtures';
 
 /** What a `world_fixture` states about one model. */
 export interface FixtureSpec {
@@ -40,7 +36,7 @@ interface FixtureLight {
   readonly intensity: number;
   /** Local-frame emitter sockets (metres, world/south basis, unscaled). */
   readonly offsets: readonly Vec3[];
-  readonly fixture: WorldLightFixture;
+  readonly fixture: string;
   readonly shadow: boolean;
 }
 
@@ -71,7 +67,7 @@ export const resolveFixtureLight = (
   return {
     color: colorOf(colors, asset),
     offsets,
-    fixture: worldLightFixtures.require(fixture).id,
+    fixture,
     radius,
     intensity,
     shadow,

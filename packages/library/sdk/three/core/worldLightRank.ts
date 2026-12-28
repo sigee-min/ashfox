@@ -1,4 +1,5 @@
-import { WORLD_POINT_LIGHT, worldLightFixtures } from '../../spec/lightFixtures';
+import { worldLightFixtures } from '../../content/lightRegistry';
+import { WORLD_POINT_LIGHT } from '../../spec/lightFixtures';
 import * as THREE from 'three';
 import type { AshfoxWorldNightLight, AshfoxWorldStateMeta } from './worldTypes';
 

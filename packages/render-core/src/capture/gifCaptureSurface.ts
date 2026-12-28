@@ -1,7 +1,7 @@
 import type { ProjectForwardDirection } from '@ashfox/engine-core';
 
 import type { CameraMode } from '../cameraPresets';
-import type { StudioOptions } from '../viewportEnvironment';
+import type { StudioOptions } from '../observation/contract';
 import {
   createCaptureSurface,
   disposeCaptureSurface,
