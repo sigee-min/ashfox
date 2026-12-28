@@ -170,21 +170,16 @@ impl Mesher {
     }
 
     // Stable counting scatter from the existing direction-ordered staging buffer.
-    // Ground has one surface. Glass stays in emission order for blending.
+    // Glass stays in emission order for blending.
     pub(super) fn page(
         &mut self,
         brick: &Brick,
         neighbors: [Option<&Brick>; 6],
-        ground: bool,
         out: &mut Vec<Quad>,
     ) -> Result<[u32; 13], Error> {
         let quads = self.build(brick, neighbors)?;
         let bucket = |[lo, hi]: Quad| {
-            let group = if ground {
-                0
-            } else {
-                brick.palette.faces[(hi >> 21) as usize].rule.min(2)
-            };
+            let group = brick.palette.faces[(hi >> 21) as usize].rule.min(2);
             (6 * group
                 + if group == 2 {
                     0

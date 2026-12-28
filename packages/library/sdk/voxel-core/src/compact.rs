@@ -165,7 +165,6 @@ impl Page<'_> {
         self.ends = mesher.page(
             &self.brick,
             halos.each_ref().map(Option::as_ref),
-            self.ground.is_some(),
             &mut self.quads,
         )?;
         if self.ground.is_some() {

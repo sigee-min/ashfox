@@ -131,10 +131,13 @@ fn main() -> Result<(), Error> {
     ];
     let mut batch = tiles;
     batch[0].base = Some(mixed.cells());
-    let scene = World::open(expected, &rows, &batch, budget)?;
-    let (_, quads, ends) = scene.geometry(0).unwrap();
-    assert_eq!(ends, &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 18]);
-    assert_eq!(quads.len(), 18);
+    for lighting in [Lighting::Unlit, Lighting::Ground(&[0, 0])] {
+        batch[0].lighting = lighting;
+        let scene = World::open(expected, &rows, &batch, budget)?;
+        let (_, quads, ends) = scene.geometry(0).unwrap();
+        assert_eq!(ends, &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 18]);
+        assert_eq!(quads.len(), 18);
+    }
     let mut terrain = tiles;
     let proxy = Block::resolved("wall", &pal, 1, 1, light, [0, 0], Surface::default())?
         .with_boxes(&[[-8., -8., -8., 24., 24., 24.]])?;
