@@ -493,6 +493,7 @@ class RegionalWorld {
     );
     this.interiors = createRegionalInteriors(header, {
       batches: () => this.voxels?.batches() ?? new Map(),
+      covered: () => this.voxels?.settled() ?? false,
       stream: this.stream,
       models: this.models,
       draw: this.draw,

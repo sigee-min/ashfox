@@ -27,7 +27,7 @@ registerTest(
           cam.position.set(mid.x + 10, top + 4, mid.z + 10); cam.lookAt(mid.x, top, mid.z);
           const prefix = 'generations/' + world.revision.baseDigest + '/';
           const text = new TextDecoder().decode(files.get(prefix + 'index.jsonl'));
-          const building = JSON.parse(text.split(String.fromCharCode(10))[0]).archetypes.find(a => a.interior?.rooms.length);
+          const pendant = JSON.parse(text.split(String.fromCharCode(10))[0]).archetypes.find(a => a.id === 'pendant');
           const glass: THREE.Mesh[] = [];
           world.root.traverse((o) => {
             const extras = ((o as THREE.Mesh).material as THREE.Material | undefined)?.userData;
@@ -37,7 +37,7 @@ registerTest(
           const inside = cam.clone(), far = cam.clone();
           inside.position.set(mid.x, hall.min.y + 6, mid.z); far.position.y = top + 160;
           world.updateStill(far);
-          shell = prefix + building.fragments.interior[0].file.path;
+          shell = prefix + pendant.files.find(f => f.role === 'exterior.glb').path;
           world.updateStill(cam);
           ok(world.stats().readyForView, 'prefetch is optional');
           world.updateStill(inside);
@@ -101,7 +101,7 @@ registerTest(
           world.setTimeStage('night');
           cam.position.set(mid.x, hall.min.y + 6, mid.z); cam.lookAt(mid.x, hall.min.y, mid.z - 2);
           world.updateStill(cam);
-          const pendants = world.root.getObjectByName('library/std/asset/furniture/pendant.ashfox')!.children;
+          const pendants = world.root.getObjectByName(pendant.id)!.children;
           const voxelDepth = new Set<string>();
           let sunlight = 0;
           const casts = new Map<string, Set<string>>();
@@ -151,7 +151,7 @@ registerTest(
             const box = hallBox(world.root, slot), centre = box.getCenter(new THREE.Vector3());
             cam.position.set(centre.x, box.min.y + 6, centre.z);
             cam.lookAt(centre.x, box.min.y, centre.z - 2);
-            world.updateStill(cam); casts.clear();
+            await world.streamAround(cam); world.updateStill(cam); casts.clear();
             for (let i = 0; i < 8 && casts.size < 3; i++) {
               world.update(0.1, cam);
               renderer.render(scene, cam);

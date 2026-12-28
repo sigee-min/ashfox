@@ -123,8 +123,12 @@ type Draw = { start: number; count: number };
 type Instances = Map<number, Draw[]>;
 const masks = new WeakMap<
   ThreePointShadowCaster,
-  { geometry: THREE.BufferGeometry; sources: Map<string, Instances> }
+  { geometry: THREE.BufferGeometry; sources: ReadonlyMap<string, Instances | number> }
 >();
+
+export function bindCellCasters(mesh: THREE.InstancedMesh, sources: ReadonlyMap<string, number>) {
+  masks.set(mesh, { geometry: mesh.geometry, sources });
+}
 
 export function bindCasterSlots(
   mesh: THREE.InstancedMesh,
@@ -191,16 +195,16 @@ export function appendPointCaster(
   caster: ThreePointShadowCaster,
   source: string | undefined,
 ) {
-  const layout = source && masks.get(caster);
+  const layout = source ? masks.get(caster) : undefined;
   const slots = layout && layout.sources.get(source!);
-  if (!slots || !(caster instanceof THREE.InstancedMesh)) {
+  if (!layout || slots === undefined || !(caster instanceof THREE.InstancedMesh)) {
     out.push(caster);
     return;
   }
   let batch = scratch.get(caster);
   if (!batch) scratch.set(caster, (batch = { runs: [] }));
   const { geometry, material } = caster;
-  if (slots.size < caster.count) {
+  if ((typeof slots === 'number' ? 1 : slots.size) < caster.count) {
     if (!batch.others) {
       const other = (batch.others = new THREE.InstancedMesh(
         geometry,
@@ -212,13 +216,15 @@ export function appendPointCaster(
     const other = batch.others;
     other.count = 0;
     for (let i = 0; i < caster.count; i++) {
-      if (!slots.has(i)) copyCaster(other, other.count++, caster, i);
+      if (typeof slots === 'number' ? slots !== i : !slots.has(i))
+        copyCaster(other, other.count++, caster, i);
     }
     other.instanceMatrix.needsUpdate = true;
     other.matrixWorld.copy(caster.matrixWorld);
     other.customDistanceMaterial = caster.customDistanceMaterial;
     out.push(other);
   }
+  if (typeof slots === 'number') return;
   let used = 0;
   for (const [slot, skip] of slots) {
     let start = 0;

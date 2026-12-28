@@ -6,6 +6,7 @@
  * Owner: three/core. A tile is drawn hidden or shown; which one is the stream's decision.
  */
 import * as THREE from 'three';
+import type { RegionalCellRows } from './voxel/contacts';
 import { disposeWorldPassMaterial } from './regionalPrograms';
 import type { AshfoxManifestAsset } from './types';
 
@@ -18,7 +19,13 @@ import {
   type RegionalHeader,
   type RegionalPlacement,
 } from '../../spec/regionalIndex';
-import { casterSpot, casterRanges, partitionCuts, bindCasterSlots } from './regionalCasters';
+import {
+  casterSpot,
+  casterRanges,
+  partitionCuts,
+  bindCasterSlots,
+  bindCellCasters,
+} from './regionalCasters';
 import {
   bindEmission,
   indexEmission,
@@ -995,7 +1002,7 @@ class RegionalDraw {
   /** Whether each instance was last drawn with depth written. */
   private readonly reached = new WeakMap<THREE.Matrix4, boolean>();
   /** What stands inside the buildings, by model key. */
-  private furnished: ReadonlyMap<number, readonly number[]> = new Map();
+  private furnished: ReadonlyMap<number, RegionalCellRows> = new Map();
   /** The placements whose interior stands. */
   private standing: ReadonlySet<string> = new Set();
   private opacity: ReadonlyMap<string, number> = new Map();
@@ -1229,7 +1236,7 @@ class RegionalDraw {
    * Stands what is inside buildings, in place of what stood there before; in the same call the
    * buildings of `standing` lose their window backings and the others have them.
    */
-  furnish(spots: ReadonlyMap<number, readonly number[]>, standing: ReadonlySet<string>): void {
+  furnish(spots: ReadonlyMap<number, RegionalCellRows>, standing: ReadonlySet<string>): void {
     const keys = new Set([...this.furnished.keys(), ...spots.keys()]);
     // An empty room can have windows without a shell or a prop model.
     for (const data of this.shownTiles.values()) {
@@ -1370,7 +1377,11 @@ class RegionalDraw {
     });
   }
 
-  private placeCells(model: RegionalArchetypeModel, set: InstanceSet, packed: readonly number[]) {
+  private placeCells(
+    model: RegionalArchetypeModel,
+    set: InstanceSet,
+    { values: packed, casters }: RegionalCellRows,
+  ) {
     const spot = this.worldPlaced;
     set.meshes.forEach((mesh, i) => {
       const part = model.parts[i]!;
@@ -1391,6 +1402,7 @@ class RegionalDraw {
           ),
         );
       }
+      if (casters && mesh.castShadow) bindCellCasters(mesh, casters);
       if (part.emissionTarget === undefined) updateEmission(mesh, undefined, packed);
       this.visibility.bind(mesh, count, part);
       mesh.count = count;
@@ -1679,7 +1691,7 @@ class RegionalDraw {
     const packed = this.furnished.get(key);
     if (packed) {
       const previous = this.sets.get(key)?.capacity ?? 0;
-      const set = this.setFor(key, model, packed.length / 4);
+      const set = this.setFor(key, model, packed.values.length / 4);
       this.placeCells(model, set, packed);
       if (set.capacity !== previous) this.deps.compile(set.holder);
       return;

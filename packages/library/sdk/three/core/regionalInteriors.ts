@@ -7,6 +7,7 @@
  * and one that cannot be had is one event while the building keeps its outside.
  */
 import * as THREE from 'three';
+import type { RegionalCellRows } from './voxel/contacts';
 import type { RegionalBlockBatches } from './voxel/load';
 
 import {
@@ -27,6 +28,7 @@ type RegionalShown = readonly {
 
 interface RegionalInteriorsDeps {
   batches(): RegionalBlockBatches;
+  covered(): boolean;
   readonly stream: {
     roomBytes(): number;
     hold(bytes: number): boolean | 'pending';
@@ -37,7 +39,7 @@ interface RegionalInteriorsDeps {
     'models' | 'errors' | 'loadInside' | 'drop'
   >;
   readonly draw: {
-    furnish(spots: ReadonlyMap<number, readonly number[]>, standing: ReadonlySet<string>): void;
+    furnish(spots: ReadonlyMap<number, RegionalCellRows>, standing: ReadonlySet<string>): void;
     cover(opacity: ReadonlyMap<string, number>): void;
     forget(key: number): void;
   };
@@ -174,12 +176,17 @@ function roomCover(
   return { standing, opacity, progress };
 }
 function roomInstances(rows: RegionalBlockBatches, available: boolean, active: readonly Near[]) {
-  const packed = new Map<number, number[]>();
+  const packed = new Map<number, RegionalCellRows>();
   const append = (id: string) => {
-    for (const [key, values] of rows.get(id) ?? []) {
+    for (const [key, { values, casters }] of rows.get(id) ?? []) {
       let target = packed.get(key);
-      if (!target) packed.set(key, (target = []));
-      for (const value of values) target.push(value);
+      if (!target) packed.set(key, (target = { values: [] }));
+      if (casters) {
+        const base = target.values.length / 4;
+        for (const [source, slot] of casters)
+          (target.casters ??= new Map()).set(source, base + slot);
+      }
+      for (const value of values) target.values.push(value);
     }
   };
   if (available) append('');
@@ -310,7 +317,10 @@ export const createRegionalInteriors = (header: RegionalHeader, deps: RegionalIn
       // leave the previous furnishings on screen after every model has linked.
       readyForView =
         [...parts('').keys()].every(held.arrived) &&
-        near.every((room) => room.away > 0 || (ready.includes(room) && furnishedAt(room.at.id)));
+        near.every(
+          (room) =>
+            room.away > 0 || (deps.covered() && ready.includes(room) && furnishedAt(room.at.id)),
+        );
       if (!published) return;
       const reserved = held.reserve(needed);
       rooms.clear();

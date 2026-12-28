@@ -53,9 +53,14 @@ function cutVoxelContact(box: SpatialBox, { origin, layer }: VoxelContact): Spat
   return pieces;
 }
 
+export interface RegionalCellRows {
+  values: number[];
+  casters?: Map<string, number>;
+}
+
 class VoxelContacts {
   fixturesChanged = false;
-  batches = new Map<string, Map<number, number[]>>();
+  batches = new Map<string, Map<number, RegionalCellRows>>();
   private readonly proxies = new Map<string, SpatialBox[]>();
   private readonly designs = new Map<string, RegionalArchetype>();
   private readonly lamps = new Map<string, number[]>();
@@ -97,7 +102,7 @@ class VoxelContacts {
     const owner = frame?.id ? this.names.get(frame.id)! : '';
     const yaw = frame?.yaw ?? 0;
     const cells = new Uint16Array(runtime.abi.memory.buffer, offset, 4096);
-    const group = this.batches.get(owner) ?? new Map<number, number[]>();
+    const group = this.batches.get(owner) ?? new Map<number, RegionalCellRows>();
     this.batches.set(owner, group);
     const [ox, oy, oz] = [
       runtime.output[10]! * 16,
@@ -116,15 +121,23 @@ class VoxelContacts {
         wz = z + 0.5;
       for (let n = 0; n < yaw; n++) [wx, wz] = [-wz, wx];
       let batch = group.get(key);
-      if (!batch) group.set(key, (batch = []));
+      if (!batch) group.set(key, (batch = { values: [] }));
       const off = value.states?.parts.length === 0 && value.bits < 4 ? 64 : 0;
-      batch.push(
+      batch.values.push(
         (wx + (frame?.x ?? 0)) * meters,
         (y + (frame?.y ?? 0) * 0.5) * meters,
         (wz + (frame?.z ?? 0)) * meters,
         (value.bits & 60) | ((value.bits + yaw) & 3) | off,
       );
-      if (this.header.archetypes[key]!.lights?.length) {
+      const heads = this.header.archetypes[key]!.lights;
+      if (heads?.length) {
+        for (const head of heads) {
+          const source = [x, y, z, head.id].join('/');
+          (batch.casters ??= new Map()).set(
+            owner ? owner + '/' + source : source,
+            batch.values.length / 4 - 1,
+          );
+        }
         let lamps = this.lamps.get(owner);
         if (!lamps) this.lamps.set(owner, (lamps = []));
         lamps.push(key, x, y, z, value.bits | off);

@@ -310,7 +310,7 @@ function voxelTerrainGroups(root: THREE.Group, tileBlocks: number) {
 }
 
 // A batch is a packed sequence of x,y,z in metres and the oriented state code.
-export type RegionalBlockBatches = ReadonlyMap<string, ReadonlyMap<number, readonly number[]>>;
+export type RegionalBlockBatches = VoxelContacts['batches'];
 async function loadRegionalVoxels(
   source: RegionalSource,
   palette: RegionalScene['artDirection']['palette'],
