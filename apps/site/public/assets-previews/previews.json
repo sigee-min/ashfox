@@ -1,5 +1,5 @@
 {
-  "revision": "f6e071c5f0d19664f76f87a9c66e8ee7ed151d5e",
+  "revision": "ffcb02846d316db597523cdb6a9ae17b9d1dcb3d",
   "command": "ashfox render <source> --view still --output <id>.png",
   "capture": {
     "size": [
@@ -24,8 +24,8 @@
       "sourceDigest": "4392ad70dce9af38f0e60f5d4d70a1dbb1323a8cf452f2302469e4f22ded5082",
       "view": "azimuth = 36; elevation = 22; zoom = 1.12;",
       "files": {
-        "/assets-previews/carousel-pavilion.webp": "3da6bf2609a68cf4a37527bd0eddfdc465f2bf749c6e9d20364df5a0573dff4f",
-        "/assets-previews/carousel-pavilion-thumb.webp": "c1cae18a923ba283ca794141591106a54b5250d34dec5f6fabf11f900baba62e"
+        "/assets-previews/carousel-pavilion.webp": "17d36b00af73e5e31cec47844f70f1d78e3b3c72595e3de9fcaf97444b658434",
+        "/assets-previews/carousel-pavilion-thumb.webp": "7cba3dddb3f3ceae3f234563760ccfba13f1c01ef9f9e2ffb1f9ca039695533e"
       }
     },
     "cliff_archive": {
@@ -33,8 +33,8 @@
       "sourceDigest": "9441fd635c8be0d5e74bb9d7e2b4e52aaa22a9adbd9eb5eb549e295d943b9b64",
       "view": "azimuth = 36; elevation = 22; zoom = 1.12;",
       "files": {
-        "/assets-previews/cliff-archive.webp": "fb261e71e420198d892a0ef22659bd975d28d24158f5ae7437d5ce5876ad5bc7",
-        "/assets-previews/cliff-archive-thumb.webp": "b2f592612e456106e8a799db398125514280d85640f6933209dd425dd46125f3"
+        "/assets-previews/cliff-archive.webp": "e9c331bb049b32835892f0a9df8bc6b702815f1008d40f6100277cd6e213a6d0",
+        "/assets-previews/cliff-archive-thumb.webp": "2097ad930f7cdcea7403103201e239953202014f29800e58948cffd7880fd617"
       }
     },
     "climbing_gecko": {
@@ -51,8 +51,8 @@
       "sourceDigest": "bf4780500c3d05565c6919af00b32603fa7c9b56d91f679e98baac1d8b733b7a",
       "view": "azimuth = 36; elevation = 18; zoom = 1.15;",
       "files": {
-        "/assets-previews/clockwork-tram.webp": "2d667dab942931ebd95340432725222b3234ba6d62c536ca3cf1000b560c3c34",
-        "/assets-previews/clockwork-tram-thumb.webp": "22fcc956158454c73592d0a409bcda8a95e53010d0063988920b86a078c9df0d"
+        "/assets-previews/clockwork-tram.webp": "f631de6a155fb34768f42598f4b7683f32e1f3fa565c32398a5b7edb348ad85f",
+        "/assets-previews/clockwork-tram-thumb.webp": "cb54681bcd155306f59ad1c060958b3675e1954078eae772681c5208f12cee24"
       }
     },
     "fantasy_harbor": {
@@ -60,8 +60,8 @@
       "sourceDigest": "33819ad2c3ed143de64085eb65ab6fc9ff46532d355d3f2612391b3b37644bce",
       "view": "camera = perspective; at = (92m, 34m, 96m); target = (-2m, 12m, 6m); camera { fov = 56; } stage = noon; weather = clear;",
       "files": {
-        "/assets-previews/fantasy-harbor.webp": "0ed6ae9dfed14ddf1283e682bb39c162243c7dcd4863df87e4a41359d406870f",
-        "/assets-previews/fantasy-harbor-thumb.webp": "3fec2bc48e120acb32454b96d0e772074c6944154b79fe779c1456603cc9397c"
+        "/assets-previews/fantasy-harbor.webp": "e827e2c84d159f4956a154f28ea3b08339a771b655dd5f01c14ccd4602f7c749",
+        "/assets-previews/fantasy-harbor-thumb.webp": "436d5c6d9f02024aea1974f4048e3a33677138517f09b0038754727410203ac9"
       }
     },
     "firefly_spiral": {
@@ -69,8 +69,8 @@
       "sourceDigest": "bfac91461d0525ed87b905e186d3a5d78c10047b370bb88a9baeb1676da01c4a",
       "view": "time = 0.86s; azimuth = 26; elevation = 27;",
       "files": {
-        "/assets-previews/firefly-spiral.webp": "afcddf3cc1e4d024444d2393bf57f2806b8d90aab21afdfcb5f0f7b606e29082",
-        "/assets-previews/firefly-spiral-thumb.webp": "422ce946027a6875cffd0b866393301c6cd98b53ced779f82cd27aa7ff44dec9"
+        "/assets-previews/firefly-spiral.webp": "024668fd8733097409de0172ec5a70ec6e71f257a99a46225270e1ad354f2a55",
+        "/assets-previews/firefly-spiral-thumb.webp": "d5f57cdc2447aa90db535761142766ded6b3f5e9c681713580646aa31d86fc3d"
       }
     },
     "gliding_ray": {
@@ -96,8 +96,8 @@
       "sourceDigest": "28ca80f6e38880b1d24d97fcc9822cce44e4a924b4d00b076ea8b0602462b708",
       "view": "azimuth = 36; elevation = 22; zoom = 1.12;",
       "files": {
-        "/assets-previews/kiln-hall.webp": "d67cf06db77d9391b097ebefee2224ac23775d395737bffb317c4f269beb4bb6",
-        "/assets-previews/kiln-hall-thumb.webp": "727c08e5e793c95c890baef3e38afdc2b527f14d2e8ee0bd1098c903fc313463"
+        "/assets-previews/kiln-hall.webp": "227c0921348c68cafc8d486881bd9cdbf57edb145184c41f28e9622bef54ce78",
+        "/assets-previews/kiln-hall-thumb.webp": "6794d4daeab9013b21c2bb8a67ebc1f6fac3bd806ac96a85647c71a927eab8d5"
       }
     },
     "orchard_automaton": {
@@ -123,8 +123,8 @@
       "sourceDigest": "e1019a61bbcddbdba5f85a8a5eca9de0a8b66e46e2d632f30a04b182676a87b1",
       "view": "time = 0.48s; azimuth = 26; elevation = 27;",
       "files": {
-        "/assets-previews/prismatic-ripple.webp": "a822eaf2fb895c3afc722ee68bb85da7b979ea94e6ff89347880869a157b28cf",
-        "/assets-previews/prismatic-ripple-thumb.webp": "1cc1d077f8373bef112a4efa1f3c9aa842358023a4161241763ec3ce9033df87"
+        "/assets-previews/prismatic-ripple.webp": "57e3526615f3d1da01dbf637d18af8ab58561b3eb2d27f23f848c63bb8c723ea",
+        "/assets-previews/prismatic-ripple-thumb.webp": "f75a2533a5e2044e43ec69cfb5bce496751bee12acdf3c06d5f6d7dc4f51d08d"
       }
     },
     "sand_eddy": {
@@ -141,8 +141,8 @@
       "sourceDigest": "9b076e71d85f6008dc4849eb580719712b3758cad854f57879d7ca86d583df01",
       "view": "time = 0.51s; azimuth = 26; elevation = 27;",
       "files": {
-        "/assets-previews/spore-bloom.webp": "070c43a81bf5dfc039a437faa24fc9c18f3e0b93b8facfe1cc4dcb9e22019ac6",
-        "/assets-previews/spore-bloom-thumb.webp": "8bafa62805c2975e4b68ae41b7a9eaf43de9cab02c8f206b6e0e1e79aff9baa9"
+        "/assets-previews/spore-bloom.webp": "7e8b120806421dbd41ec8a0f62980301e2e684a742c8d7787b88afb4fd7f6f3b",
+        "/assets-previews/spore-bloom-thumb.webp": "591512cffbebb1e4411639b1e1c02feb749cf975e783d56cbd327d691d4b2948"
       }
     },
     "tidal_observatory": {
@@ -150,8 +150,8 @@
       "sourceDigest": "109e52c48f04ebad9ab0c6d5c370fe1efe6d4c862a701579239955484eb2d999",
       "view": "azimuth = 36; elevation = 22; zoom = 1.12;",
       "files": {
-        "/assets-previews/tidal-observatory.webp": "e05809b22cf168ca4102d30f86113e1adacd3f57018b92967165116d1ba8355f",
-        "/assets-previews/tidal-observatory-thumb.webp": "e896bcf28725da506edd957291a9e6e6c27a8107482907c06691fc0fa80f31f2"
+        "/assets-previews/tidal-observatory.webp": "e05c82c8dadbf14981392be78d09707398bd3672d50cfb97605bf20a326ab93f",
+        "/assets-previews/tidal-observatory-thumb.webp": "fe3ce81c9a52f4b01ce397f7df07e27bb6e571a3db9cbb0a4f22ae9fa5759a00"
       }
     },
     "tideline_heron": {
