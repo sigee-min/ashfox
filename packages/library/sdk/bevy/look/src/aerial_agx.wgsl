@@ -43,7 +43,6 @@ struct AshfoxAerialAgxSettings {
     // The sky table: three terms for each elevation, then the sun disc.
     sky_table: array<vec4<f32>, ASHFOX_SKY_ROWS * 3u + 1u>,
     water_extinction: vec4<f32>,
-    water_albedo: vec4<f32>,
 }
 
 struct FullscreenVertexOutput {
@@ -291,6 +290,17 @@ fn shock_pixel(px: vec2<i32>, uv: vec2<f32>) -> vec2<i32> {
     return px;
 }
 
+// Blend 1-T against the attachment with the camera's scatter as the
+// constant factor. No scene color read or second full-size image.
+@fragment
+fn water_path(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
+    let depth = textureLoad(depth_texture, vec2<i32>(in.position.xy), 0);
+    if depth <= 0.0 { return vec4<f32>(1.0); }
+    let h = view.world_from_clip * vec4<f32>(in.uv * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0), depth, 1.0);
+    let tr = exp(-settings.water_extinction.rgb * distance(h.xyz / h.w, view.world_position));
+    return vec4<f32>(1.0 - tr, 0.0);
+}
+
 @fragment
 fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     @if(SHOCKS)
@@ -300,21 +310,12 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     var lit = max(hdr.rgb, vec3<f32>(0.0));
     let has_depth = settings.view_params.w > 0.5;
     let has_sky = settings.sky_extra.y > 0.5;
-    if has_depth {
+    if has_depth && settings.water_extinction.w == 0.0 {
         let px = vec2<i32>(in.position.xy);
         let depth = textureLoad(depth_texture, px, 0);
         let ray_dir = ashfox_ray_dir_from_uv(in.uv);
         // Bevy uses infinite reverse-Z: depth <= 0.0 is sky/far background.
-        if settings.water_extinction.w > 0.5 {
-            let sun = settings.direct_normal.xyz * (max(0.0, settings.sky_sun_dir.y) / 3.14159265);
-            let scatter = settings.water_albedo.rgb * (settings.sky_mean.rgb + sun) * view.exposure;
-            var tr = vec3<f32>(0.0);
-            if depth > 0.0 {
-                let h = view.world_from_clip * vec4<f32>(in.uv * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0), depth, 1.0);
-                tr = exp(-settings.water_extinction.rgb * distance(h.xyz / h.w, view.world_position));
-            }
-            lit = mix(scatter, lit, tr);
-        } else if depth <= 0.0 {
+        if depth <= 0.0 {
             if has_sky {
                 lit = ashfox_eval_sky_background(in.position.xy, ray_dir) * view.exposure;
             }

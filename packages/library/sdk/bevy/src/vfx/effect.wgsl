@@ -3,6 +3,7 @@ import bevy_pbr::render::{
     mesh_functions::{get_tag, get_world_from_local, mesh_normal_local_to_world},
     mesh_view_bindings::view,
 };
+@if(DISTANCE_FOG) import bevy_pbr::render::{mesh_view_bindings::fog, fog::atmospheric_fog};
 @if(FLASH_DEPTH && MULTISAMPLED) import bevy_pbr::render::mesh_view_bindings::depth_prepass_texture;
 @if(FLASH_DEPTH) import bevy_pbr::prepass::utils::prepass_depth;
 @if(TONEMAP_IN_SHADER) import bevy_core_pipeline::tonemapping::tone_mapping;
@@ -145,7 +146,9 @@ fn vertex(input: Vertex) -> Varyings {
         let normal = normalize(mesh_normal_local_to_world(n,instance));
         let light = 0.52+0.62*max(0.0,dot(normal,normalize(vec3f(-0.4,0.9,0.35))));
         out.color *= vec4f(vec3f(light),1.0);
-        out.position = view.clip_from_view*local_view*vec4f(p*header.w,1.0);
+        let point = local_view*vec4f(p*header.w,1.0);
+        out.eye = -point.xyz;
+        out.position = view.clip_from_view*point;
         out.uv = v.uv;
         return out;
     }
@@ -284,6 +287,11 @@ fn fragment(v: Varyings) -> @location(0) vec4f {
     if h < 1.0 { color = vec4f(mix(color.rgb,color.brg,h),color.a); }
     else if h < 2.0 { color = vec4f(mix(color.brg,color.gbr,h-1.0),color.a); }
     else { color = vec4f(mix(color.gbr,color.rgb,h-2.0),color.a); }
+    @if(DISTANCE_FOG) {
+        var medium = fog;
+        @if(BLEND_PREMULTIPLIED_ALPHA) { medium.base_color = vec4f(0.0, 0.0, 0.0, fog.base_color.a); }
+        color = atmospheric_fog(medium, color, length(v.eye), vec3f(0.0));
+    }
     @if(TONEMAP_IN_SHADER) { color = tone_mapping(color,view.color_grading); }
     // Bevy routes Add through its premultiplied pipeline. Blend takes straight RGBA.
     @if(BLEND_PREMULTIPLIED_ALPHA) { color = vec4f(color.rgb*color.a*v.copies,0.0); }

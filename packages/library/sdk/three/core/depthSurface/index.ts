@@ -3,6 +3,8 @@
  * for Three.js WebGL2 (Look P2-C), owning all per-instance POM scratch and depth proxies.
  */
 import * as THREE from 'three';
+import { threeAdapter } from '../adapter';
+import { bindWaterMedium, createWaterMedium, sceneWaterMedium } from '../worldUnderwater';
 import {
   createPomPassState,
   releaseDepthProxies,
@@ -525,6 +527,7 @@ export class ThreeWaterSnapshotPool {
   private view?: { scene: THREE.Scene; camera: THREE.Camera; water: readonly THREE.Object3D[] };
   private readonly invProjTmp = new THREE.Matrix4();
   private readonly resTmp = new THREE.Vector2();
+  private medium?: ReturnType<typeof createWaterMedium>;
   private blitScene?: THREE.Scene;
   private blitCam?: THREE.OrthographicCamera;
   private blitMat?: THREE.ShaderMaterial;
@@ -599,6 +602,9 @@ export class ThreeWaterSnapshotPool {
     this.view = undefined;
     collectBlended(scene, waterMeshes, this.blended);
     const restoreBlended = silenceBlended(this.blended);
+    this.medium = sceneWaterMedium(scene);
+    if (this.medium) this.medium.uAshfoxWaterCapture.value = true;
+    this.invProjTmp.copy(camera.projectionMatrixInverse);
     try {
       withRenderPassState(
         renderer,
@@ -646,6 +652,7 @@ export class ThreeWaterSnapshotPool {
         break;
       }
     } finally {
+      if (this.medium) this.medium.uAshfoxWaterCapture.value = false;
       restoreBlended();
       restorePomState(this.pomState);
       renderer.shadowMap.autoUpdate = prevShadowAutoUpdate;
@@ -701,14 +708,36 @@ export class ThreeWaterSnapshotPool {
       );
       const mat = new THREE.ShaderMaterial({
         uniforms: {
+          ...createWaterMedium(),
+          uInverse: { value: this.invProjTmp },
           uColor: { value: null },
           uDepth: { value: null },
         },
         glslVersion: THREE.GLSL3,
         vertexShader:
           'out vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-        fragmentShader:
-          'uniform sampler2D uColor; uniform sampler2D uDepth; in vec2 vUv; out vec4 outColor; void main() { outColor = texture(uColor, vUv); gl_FragDepth = texture(uDepth, vUv).r; }',
+        fragmentShader: `${threeAdapter().shaders.aerial.waterMedium}
+          uniform sampler2D uColor;
+          uniform sampler2D uDepth;
+          uniform mat4 uInverse;
+          in vec2 vUv;
+          out vec4 outColor;
+          void main() {
+            outColor = texture(uColor, vUv);
+            float depth = texture(uDepth, vUv).r;
+            gl_FragDepth = depth;
+            if (uAshfoxUnderwater > 0.0) {
+              #ifdef USE_REVERSED_DEPTH_BUFFER
+                float z = depth;
+                bool sky = depth == 0.0;
+              #else
+                float z = depth * 2.0 - 1.0;
+                bool sky = depth == 1.0;
+              #endif
+              vec4 p = uInverse * vec4(vUv * 2.0 - 1.0, z, 1.0);
+              outColor.rgb = sky ? uAshfoxWaterScatter : ashfoxWaterPath(outColor.rgb, length(p.xyz / p.w), 1.0);
+            }
+          }`,
         depthTest: true,
         depthFunc: THREE.AlwaysDepth,
         depthWrite: true,
@@ -736,6 +765,7 @@ export class ThreeWaterSnapshotPool {
   presentOpaque(renderer: THREE.WebGLRenderer): void {
     if (this.disposed || !this.target) return;
     this.ensureBlit();
+    bindWaterMedium(this.blitMat!.uniforms, this.medium);
     this.blitMat!.uniforms.uColor!.value = this.target.texture;
     this.blitMat!.uniforms.uDepth!.value = this.target.depthTexture;
     renderer.render(this.blitScene!, this.blitCam!);
@@ -754,6 +784,7 @@ export class ThreeWaterSnapshotPool {
     };
     const { autoUpdate, needsUpdate } = renderer.shadowMap;
     try {
+      if (this.medium) this.medium.uAshfoxWaterCapture.value = true;
       view.water.forEach(hide);
       view.scene.traverseVisible((obj) => {
         const material = (obj as THREE.Mesh).material;
@@ -774,6 +805,7 @@ export class ThreeWaterSnapshotPool {
         view.scene,
       );
     } finally {
+      if (this.medium) this.medium.uAshfoxWaterCapture.value = false;
       Object.assign(renderer.shadowMap, { autoUpdate, needsUpdate });
       for (const o of hidden) o.visible = true;
     }

@@ -68,6 +68,7 @@ import bevy_pbr::render::{
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::main_pass_post_lighting_processing,
 };
+@if(DISTANCE_FOG) import bevy_pbr::render::mesh_view_bindings::fog;
 
 "#;
 
@@ -110,7 +111,11 @@ fn fragment(
         cos_theta,
     );
     var out: FragmentOutput;
-    out.color = main_pass_post_lighting_processing(pbr_input, resolved + vec4<f32>(light.glint * view.exposure, 0.0));
+    var radiance = resolved + vec4<f32>(light.glint * view.exposure, 0.0);
+    // Native fog expects straight color. Restore premultiplication before blending.
+    @if(DISTANCE_FOG) { if fog.base_color.a > 0.0 { radiance = vec4<f32>(radiance.rgb / resolved.a, resolved.a); } }
+    out.color = main_pass_post_lighting_processing(pbr_input, radiance);
+    @if(DISTANCE_FOG) { if fog.base_color.a > 0.0 { out.color = vec4<f32>(out.color.rgb * resolved.a, resolved.a); } }
     return out;
 }
 "#;

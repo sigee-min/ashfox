@@ -378,7 +378,7 @@
       "cognitive": 39
     },
     "packages/library/sdk/three/core/worldAtmoMaterials.ts::createWorldMaterialStore": {
-      "cognitive": 109
+      "cognitive": 108
     },
     "packages/library/sdk/three/core/worldAtmoMath.ts::resolveWorldAtmoStage": {
       "cognitive": 26
@@ -400,8 +400,8 @@
       "cognitive": 100
     },
     "packages/library/sdk/three/core/worldParticles.ts::createWorldParticlesController": {
-      "lines": 342,
-      "cognitive": 104
+      "lines": 341,
+      "cognitive": 102
     },
     "packages/library/sdk/three/core/worldParticles.ts::cullAmbientEmitters": {
       "cognitive": 93
@@ -413,7 +413,7 @@
       "cognitive": 61
     },
     "packages/library/sdk/three/core/worldUnderwater.ts::createAshfoxUnderwaterController": {
-      "cognitive": 103
+      "cognitive": 77
     },
     "packages/library/sdk/three/core/worldWaterPom.ts::bindWorldRootPom": {
       "cognitive": 75

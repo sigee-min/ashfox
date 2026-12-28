@@ -6,6 +6,7 @@ varying vec3 vColor;
 varying float vAlpha;
 varying float vPhase;
 
+varying vec3 vWaterView;
 #include <fog_pars_fragment>
 
 // @ashfox:generated-start weatherMask
@@ -56,7 +57,11 @@ void main() {
   }
   float alpha = mask * vAlpha;
   gl_FragColor = vec4(color, alpha);
-  #include <fog_fragment>
+  if (uAshfoxUnderwater > 0.0) {
+    if (!uAshfoxWaterCapture) gl_FragColor.rgb = ashfoxWaterPath(gl_FragColor.rgb, length(vWaterView), 1.0);
+  } else {
+    #include <fog_fragment>
+  }
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }

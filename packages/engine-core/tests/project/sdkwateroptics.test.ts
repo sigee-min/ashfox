@@ -237,7 +237,7 @@ vec4 ashfoxTestWaveSurface() {
         mat.uniforms.uSunDir.value.set(0.3, 0.35, -0.8).normalize();
         mat.uniforms.uSunColor.value.set(1, 0.92, 0.82);
         const clearMiss = readCenter();
-        mat.uniforms.uIsUnderwater.value = 1;
+        mat.uniforms.uAshfoxUnderwater.value = 1;
         const snell = [-1, -5].flatMap(y => {
           cam.position.set(0, y, 3); cam.lookAt(0, 0, 0);
           return [0, 1].map(x => {
@@ -246,7 +246,7 @@ vec4 ashfoxTestWaveSurface() {
             return readCenter();
           });
         });
-        mat.uniforms.uIsUnderwater.value = 0;
+        mat.uniforms.uAshfoxUnderwater.value = 0;
         mat.uniforms.uSkyColor.value.set(0.047, 0.177, 0.543);
         mat.uniforms.uHorizonColor.value.set(0.624, 0.776, 0.93);
         cam.position.set(0, 0.65, 3.5); cam.lookAt(0, 0, -1.5);
@@ -308,7 +308,7 @@ vec4 ashfoxTestWaveSurface() {
         });
         // A striped landmark above two adjoining bodies. Vary only the right body's refraction.
         const marks = new THREE.DataTexture(Uint8Array.from({ length: 128 }, (_, i) => (i & 4 ? 255 : 0)), 32, 1);
-        marks.needsUpdate = true; u.uSceneColorMap.value = marks; u.uIsUnderwater.value = 1;
+        marks.needsUpdate = true; u.uSceneColorMap.value = marks; u.uAshfoxUnderwater.value = 1;
         cam.position.set(0, -2, 0); cam.lookAt(0, 0, -0.1);
         const other = new THREE.Mesh(geo.clone(), mat);
         other.geometry.setAttribute('uv1', new THREE.Float32BufferAttribute(Array(4).fill([0, 1 / 255]).flat(), 2));
@@ -327,7 +327,7 @@ vec4 ashfoxTestWaveSurface() {
           if (a.slice(64).some((x, i) => Math.abs(x - b[i + 64]) > 0.1) !== (slope > 0)) throw new Error('transmission slope ' + slope);
         }
         mesh.position.x = 0; scene.remove(other); other.geometry.dispose(); marks.dispose();
-        motion[0].copy(saved); u.uIsUnderwater.value = 0;
+        motion[0].copy(saved); u.uAshfoxUnderwater.value = 0;
         // A red wall crosses the reflected ray at the waterline, just above it and clear of it.
         cam.position.set(0, 0.65, 3.5); cam.lookAt(0, 0, -1.5);
         u.uBodyMotion.value[0].z = 0; u.uSceneColorMap.value = ssrTex;
@@ -353,7 +353,7 @@ vec4 ashfoxTestWaveSurface() {
         mounted.update(0, { cloudCoverage: 0.1, rainIntensity: 0, daylight: 1 });
         const vClear2 = m2.material.uniforms.uEnvMapValidity.value;
         // Aerial release: ashfall -> null -> old mutation -> new producer, miss+glint parity & streamed body.
-        const mkAer = (b: number[], d: number) => ({ uAerialHorizonBase: { value: new THREE.Vector3(...b) }, uAerialHorizonRayleigh: { value: new THREE.Vector3(6.6, 5.4, 3.7) }, uAerialHorizonMie: { value: new THREE.Vector3(2, 1, 1) }, uAerialUpperRayleigh: { value: new THREE.Vector3(4.2, 4.7, 4.2) }, uAerialSunDir: { value: new THREE.Vector3(0.3, 0.35, -0.8).normalize() }, uAerialFogDensity: { value: d }, uAerialHeightFalloff: { value: 0.04 }, uAerialRefY: { value: 2 }, uAerialMistAltitude: { value: 5 }, uAerialMistDensity: { value: 0.02 }, uCameraSubterraneanFactor: { value: 0.3 }, uAshfoxUnderwater: { value: 0.2 }, uAshfoxUnderwaterDensity: { value: 0.1 }, uAshfoxUnderwaterTint: { value: new THREE.Vector3(0.8, 0.1, 0.1) } });
+        const mkAer = (b: number[], d: number) => ({ uAerialHorizonBase: { value: new THREE.Vector3(...b) }, uAerialHorizonRayleigh: { value: new THREE.Vector3(6.6, 5.4, 3.7) }, uAerialHorizonMie: { value: new THREE.Vector3(2, 1, 1) }, uAerialUpperRayleigh: { value: new THREE.Vector3(4.2, 4.7, 4.2) }, uAerialSunDir: { value: new THREE.Vector3(0.3, 0.35, -0.8).normalize() }, uAerialFogDensity: { value: d }, uAerialHeightFalloff: { value: 0.04 }, uAerialRefY: { value: 2 }, uAerialMistAltitude: { value: 5 }, uAerialMistDensity: { value: 0.02 }, uCameraSubterraneanFactor: { value: 0.3 } });
         const snapAer = (u: any) => Object.fromEntries(Object.keys(prodA).map((k) => [k, u[k].value.isVector3 ? u[k].value.toArray() : u[k].value]));
         const rCam = new THREE.PerspectiveCamera(50, 1, 0.1, 100); rCam.position.set(0, 0.85, 3.5); rCam.lookAt(0, 0, -1.5);
         const mkWater = (g = geo.clone()) => { const r = new THREE.Group(), s = new THREE.Scene(), m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ name: 'world_water' })); r.add(m); s.add(r); return { r, s, m, ctl: mountWater(r) }; };
@@ -454,7 +454,7 @@ vec4 ashfoxTestWaveSurface() {
           throw new Error('no cellar');
         })();
         const open = new THREE.Vector3(48, 30, 60);
-        // The eye takes the clarity of the body it is in: a spot of each body with no other near.
+        // The eye takes the extinction of the body it is in: a spot of each body with no other near.
         const spots: [number, THREE.Vector3][] = [], near = new Map<string, Set<number>>();
         const cellOf = (v: THREE.Vector3, dx = 0, dz = 0) => (Math.floor(v.x / 8) + dx) + ',' + (Math.floor(v.z / 8) + dz);
         pWorld.root.updateWorldMatrix(true, true);
@@ -471,7 +471,7 @@ vec4 ashfoxTestWaveSurface() {
           const spot = spots.find((s) => s[0] === body && alone(s));
           if (!spot) return [];
           dCam.position.copy(spot[1]).y -= 1; pWorld.update(0.016, dCam);
-          return [[body, pScene.fog!.density.toFixed(5), (0.075 - meta.water[body].underwaterClarity * 0.045).toFixed(5)]];
+          return [[body, waterOf(pWorld.root)[0].uAshfoxWaterExtinction.value.toArray().join(), meta.water[body].extinctionPerMeter.join()]];
         });
         dCam.position.copy(open); pWorld.update(0.016, dCam);
         // Read anew each time: which water stands follows the eye.
@@ -565,7 +565,7 @@ vec4 ashfoxTestWaveSurface() {
     assert.deepEqual(pixels.poseStillIn, inPose, 'rotated parent still update under a roof');
     assert.deepEqual(pixels.poseParentOut, outPose, 'parent-only move live out into the open');
     assert.deepEqual(pixels.poseStillOut, outPose, 'parent-only move still out in the open');
-    assert.ok(new Set(pixels.under.map((u) => u[2])).size >= 2, `two clarities: ${pixels.under}`);
+    assert.ok(new Set(pixels.under.map((u) => u[2])).size >= 2, `two media: ${pixels.under}`);
     for (const [body, fog, own] of pixels.under) assert.equal(fog, own, `under body ${body}`);
     const a = pixels.aer as Record<string, unknown>;
     assert.deepEqual(a.liveA, [0.32, 0.3, 0.29], 'live vector update while attached');

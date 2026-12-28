@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../spec/look';
 import { threeAdapter } from './adapter';
-import { WORLD_WATER_DEFAULT_SETTINGS } from '../../spec/water';
 import type { ResolvedWater } from '../../spec/waterWire';
 import { collectRootMeshes } from './helpers';
 import { WorldFrameClock } from './worldFrame';
@@ -37,9 +36,6 @@ const AERIAL_KEY_MAP: Readonly<Record<AerialUniformKey, 1>> = {
   uAerialMistAltitude: 1,
   uAerialMistDensity: 1,
   uCameraSubterraneanFactor: 1,
-  uAshfoxUnderwater: 1,
-  uAshfoxUnderwaterDensity: 1,
-  uAshfoxUnderwaterTint: 1,
 };
 const AERIAL_UNIFORM_KEYS = Object.keys(AERIAL_KEY_MAP) as readonly AerialUniformKey[];
 
@@ -391,8 +387,8 @@ function syncWaterEnvUniforms(
   if (env.skyColor) (u.uSkyColor!.value as THREE.Color).copy(env.skyColor);
   if (env.horizonColor) (u.uHorizonColor!.value as THREE.Color).copy(env.horizonColor);
   if (env.aerial) {
-    for (const [name, uniform] of Object.entries(env.aerial)) {
-      if (u[name]) u[name].value = uniform.value;
+    for (const name of AERIAL_UNIFORM_KEYS) {
+      if (u[name]) u[name].value = env.aerial[name].value;
     }
   } else if (env.aerial === null) {
     restoreAerialDefaults(u, aerialReset);
@@ -602,12 +598,12 @@ const assignWaterMaterials = (
   if (meshes.size > 0 && customMat) {
     for (const mesh of meshes) mesh.material = customMat;
     const shader = customMat as THREE.ShaderMaterial;
-    if (shader.isShaderMaterial && shader.uniforms?.uIsUnderwater) activeMats.add(shader);
+    if (shader.isShaderMaterial && shader.uniforms?.uAshfoxUnderwater) activeMats.add(shader);
   } else if (meshes.size > 0) {
     for (const material of draw()) activeMats.add(material);
   }
   for (const material of previous) {
-    if (!activeMats.has(material)) material.uniforms.uIsUnderwater!.value = 0;
+    if (!activeMats.has(material)) material.uniforms.uAshfoxUnderwater!.value = 0;
   }
   for (const mesh of meshes) {
     mesh.layers.enable(0);
@@ -636,7 +632,7 @@ export function createWaterSurfaceRegistry(opts: {
 }) {
   const meshes = new Set<THREE.Mesh>();
   const activeMats = new Set<THREE.ShaderMaterial>();
-  const underwater = createAshfoxUnderwaterController(undefined, opts.gridBounds);
+  const underwater = createAshfoxUnderwaterController(opts.gridBounds);
   const time = new WorldFrameClock();
   const seaLevel = opts.seaLevel ?? 0;
   let customMat: THREE.Material | null = null;
@@ -652,11 +648,6 @@ export function createWaterSurfaceRegistry(opts: {
   const adoptExportedConfig = (cfg: AshfoxExportedWaterConfig): void => {
     exportedCfg = cfg;
   };
-  const clarityOf = (body: number): number =>
-    bodies[body]?.underwaterClarity ??
-    exportedCfg?.underwaterClarity ??
-    WORLD_WATER_DEFAULT_SETTINGS.underwaterClarity;
-
   const syncBinding = (): void => {
     assignWaterMaterials(meshes, activeMats, customMat, () =>
       water.draw(meshes, exportedCfg, time.value),
@@ -695,7 +686,7 @@ export function createWaterSurfaceRegistry(opts: {
     syncEnv: water.envState.syncEnv,
     setSubterraneanFactor: water.setSubterraneanFactor,
     updateUnderwater(scene: THREE.Scene, camera?: THREE.Camera, writeTime = false): number {
-      const uw = underwater.updateUnderwater(scene, camera, activeMats, clarityOf);
+      const uw = underwater.updateUnderwater(scene, camera, activeMats);
       if (camera) publishUnderwater(scene, uw, writeTime ? time.value : undefined);
       return uw;
     },
