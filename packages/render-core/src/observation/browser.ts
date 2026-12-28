@@ -345,3 +345,4 @@ export const capture = async (
   if (loaded.vfx) return captureVfxMedia(loaded.vfx, view, replay);
   return captureModelMedia(loaded.document!, view, replay);
 };
+export { sampleModelSprites } from '../capture/modelSprites';

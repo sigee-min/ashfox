@@ -10,6 +10,7 @@ import type {
   ModelDamageStateMeta,
   ModelRigMeta,
   SpriteNineSlice,
+  SpriteProduct,
 } from '@ashfox/engine-core/exports/nonWorld';
 import type {
   compileAmbienceSoundAssets,
@@ -101,7 +102,11 @@ export interface UiEntry {
   readonly files: readonly DirectoryFile[];
   readonly subConfigJson: string;
 }
+export type GameSpriteProduct = Pick<SpriteProduct, 'id' | 'frames' | 'clips'> & {
+  readonly receipt: Pick<SpriteProduct['receipt'], 'width' | 'height'>;
+};
 export interface GamePackOptions {
+  readonly sprites?: readonly GameSpriteProduct[];
   readonly fontSources?: ReadonlyMap<string, DirectoryFile>;
   readonly uiEntries?: ReadonlyMap<string, UiEntry>;
   readonly impacts?: ReturnType<typeof compileImpactModule>;

@@ -11,6 +11,7 @@
 | `doctor [--json]`                                                                                                                                                                        | 없음                                                                                                                                                            | 실행 환경 준비 상태·기계 판독 계약                                                                                                                                                                                 |
 | `check <input> [--json] [--no-cache] [--stdin] [--input-json] [--name <name>]`                                                                                                           | `.ashfox` 진입점, `.ashfoxworkspace`, `.ashfoxworkspace.mjs` 또는 빌드 디렉터리                                                                                 | 원본 검증·선언 검사·품질 감사 또는 빌드 무결성 검사                                                                                                                                                                |
 | `render <input> [--view <name> ...] [--camera <preset>] [--camera-set key=value] [--look <preset>] [--quality <tier>] [--output <file-or-dir>] [--stdin] [--input-json] [--name <name>]` | `.ashfox` 원본 (`--stdin` / `--input-json` 지원)                                                                                                                | 선언된 `preview [name]` 블록에서 렌더링한 PNG·GIF 또는 `<view>.png` 디렉터리                                                                                                                                       |
+| `bake <model> <options>` | 모델 파일과 선택한 네이티브 스프라이트 | 방향별 클립과 아틀라스를 담은 게임 팩 |
 | `build <input> [--json] [--no-cache] [--strict] [--sdk three\|bevy] [--set <key=value>]`                                                                                                | `.ashfox` 진입점, `.ashfoxworkspace` 또는 `.ashfoxworkspace.mjs`                                                                                                | `outputs { ... }` 선언 또는 워크스페이스 출력, `<target>.hooks.json` 및 선택적 런타임 SDK·훅 스키마 빌드                                                                                                           |
 | `dev <input> [--port 4173] [--no-open]`                                                                                                                                                  | `.ashfox` 진입점, `.ashfoxworkspace` 또는 `.ashfoxworkspace.mjs`                                                                                                | 감시 서버와 Three.js 뷰어 실행: 워크스페이스의 모든 진입점 선택(`?entry=package/entry`), 모델 클립·VFX·사운드 변형 재생, SSE 자동 새로고침과 클릭 검사. 저장할 때마다 바뀐 진입점만 서버 스레드 밖에서 다시 컴파일 |
 | `library <command> [args] [--json]`                                                                                                                                                      | `list`, `[ns] search <query> [--domain <d>] [--kind <k>] [--limit <n>]`, `<ns> list [prefix]`, `<ns> show <module>`, `<ns> eject <module> [--to dir] [--force]` | 내장 표준 라이브러리(`std/*`) 검색·목록 조회·원문 확인·`assets/module/`로 꺼내기(eject)                                                                                                                            |
@@ -95,6 +96,21 @@ Three.js 월드 지형에서 `balanced`, `high`, `ultra` 등급은 모서리 하
 `render`는 `--json`과 `--gif`, `--cutaway` 같은 에셋별 플래그를 거부합니다. 파이프로 전달하거나 코드에서 stdout 바이트를 캡처할 때는 `--output`을 생략하세요. 바이너리 데이터를 stdout으로 TTY에 직접 출력할 수는 없습니다. [렌더링과 확인](observe.md)을 참고하세요.
 
 번들 영수증과 해시를 검증하려면 내보내기 디렉터리가 아닌 `build.directory`를 `check`에 전달합니다. 번들 JSON 메타데이터는 BOM 없는 정규 UTF-8이어야 합니다. 잘못된 UTF-8은 `output.integrity`로 실패하며, 직접 작성한 U+FFFD 대체 문자를 포함한 정상 유니코드는 보존됩니다.
+
+## 모델을 스프라이트로 굽기
+
+`std` 라이브러리를 선언한 프로젝트에서 `std/asset/actor/lamplighter`를 꺼내 모델 항목으로 등록합니다. Chrome 또는 Chromium이 필요합니다. 일반 스프라이트 빌드는 렌더러를 시작하지 않습니다.
+
+```sh
+npx --no-install ashfox bake assets/models/lamplighter.ashfox \
+  --clip sweep --rate 1000000 --ticks 0,100000,200000,300000,400000,500000,600000,700000 \
+  --camera 180,12 --directions 8 --scale 2 --canvas 144,112 --anchor 72,80 \
+  --palette '#141024,#35244a,#603355,#99505b,#d87b56,#ffb65e,#ffdc8c,#fff6ce' --output lantern
+```
+
+카메라 각도는 +Z에서 +X 방향으로 잰 방위각과 지면 위 고도각입니다. 0번 방향에서 시작해 4방향 또는 8방향으로 균등하게 회전합니다. 배율은 복셀당 픽셀 수이고 앵커는 원본 캔버스 왼쪽 위에서 잰 지면 원점입니다. 가장 어두운 첫 색은 한 픽셀 외곽선에 씁니다. `--no-outline`으로 외곽선을 끄거나 `--sprite <file>`을 반복해 네이티브 스프라이트를 추가할 수 있습니다.
+
+틱은 0부터 증가하며 마지막 프레임은 클립 끝까지 유지됩니다. 모든 이벤트 시점을 정확히 표현할 수 있는 초당 틱 수를 지정합니다. 구간 이벤트 이름에는 `.open`과 `.close`가 붙습니다. 결과는 새 디렉터리의 `game-assets/manifest.json`에서 읽습니다. 첫 방향의 클립은 `lamplighter#sweep.0`입니다.
 
 ## 코드형 프로젝트 설정
 

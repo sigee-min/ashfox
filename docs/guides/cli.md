@@ -11,6 +11,7 @@ After [installation](install.md), use `ashfox` in the consuming project. All exa
 | `doctor [--json]`                                                                                                                                                                        | None                                                                                                                                                            | Runtime readiness and machine-readable contract                                                                                                                                                                                                 |
 | `check <input> [--json] [--no-cache] [--stdin] [--input-json] [--name <name>]`                                                                                                           | `.ashfox` entry, `.ashfoxworkspace`, `.ashfoxworkspace.mjs`, or build folder                                                                                    | Source validation, inspection, quality audit, or build integrity check                                                                                                                                                                          |
 | `render <input> [--view <name> ...] [--camera <preset>] [--camera-set key=value] [--look <preset>] [--quality <tier>] [--output <file-or-dir>] [--stdin] [--input-json] [--name <name>]` | `.ashfox` source (`--stdin` / `--input-json` supported)                                                                                                         | PNG still image, animated GIF, or `<view>.png` directory rendered from declared `preview [name]` blocks                                                                                                                                         |
+| `bake <model> <options>` | Model file and optional native sprites | Game pack with directional clips and a sprite atlas |
 | `build <input> [--json] [--no-cache] [--strict] [--sdk three\|bevy] [--set <key=value>]`                                                                                                | `.ashfox` entry, `.ashfoxworkspace`, `.ashfoxworkspace.mjs`                                                                                                     | Compiled outputs declared via `outputs { ... }` or workspace configuration, `<target>.hooks.json`, and optional runtime SDK + hook schemas                                                                                                      |
 | `dev <input> [--port 4173] [--no-open]`                                                                                                                                                  | `.ashfox` entry, `.ashfoxworkspace`, or `.ashfoxworkspace.mjs`                                                                                                  | Live watch server + Three.js viewer: pick any workspace entry (`?entry=package/entry`), play model clips, VFX and sound variants, SSE reload and click-to-inspect source refs; each save recompiles only changed entries, off the server thread |
 | `library <command> [args] [--json]`                                                                                                                                                      | `list`, `[ns] search <query> [--domain <d>] [--kind <k>] [--limit <n>]`, `<ns> list [prefix]`, `<ns> show <module>`, `<ns> eject <module> [--to dir] [--force]` | Browse, search, inspect, or eject embedded standard-library modules (`std/*`) into `assets/module/`                                                                                                                                             |
@@ -154,6 +155,21 @@ See [Render and check one asset](observe.md) for preview block declarations, mem
 | `build`  | Immutable bundle + configured GLB/glTF/PNG/WAV/Minecraft outputs | stdout JSON   |
 
 `render` rejects `--json` and asset-specific flags such as `--gif` and `--cutaway`. Omit `--output` when piping or capturing stdout bytes in code (binary stdout to a TTY is refused).
+
+## Bake a model into sprites
+
+In a workspace that declares the `std` library, eject `std/asset/actor/lamplighter` and register it as a model entry. Baking requires Chrome or Chromium. Ordinary sprite builds do not start a renderer.
+
+```sh
+npx --no-install ashfox bake assets/models/lamplighter.ashfox \
+  --clip sweep --rate 1000000 --ticks 0,100000,200000,300000,400000,500000,600000,700000 \
+  --camera 180,12 --directions 8 --scale 2 --canvas 144,112 --anchor 72,80 \
+  --palette '#141024,#35244a,#603355,#99505b,#d87b56,#ffb65e,#ffdc8c,#fff6ce' --output lantern
+```
+
+Camera angles are azimuth from +Z toward +X and elevation above ground, in degrees. Direction zero uses this view. Four or eight views are evenly spaced. Scale is pixels per voxel. The anchor places the ground origin in pixels from the top left of every source canvas. The darkest ramp entry supplies the one-pixel outline. Use `--no-outline` to disable it or repeat `--sprite <file>` to include native sprites.
+
+Ticks increase from zero. The last frame holds through the clip end. Choose a tick rate that represents every event time exactly. Window markers append `.open` and `.close` to the event name. Load `game-assets/manifest.json` from the new directory and play `lamplighter#sweep.0` for the first direction.
 
 ## Executable project configuration
 

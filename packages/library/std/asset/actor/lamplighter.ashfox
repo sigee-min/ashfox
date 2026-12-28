@@ -1,0 +1,39 @@
+ashfox 1
+model lamplighter {
+  import "std/model/rig/biped" as rig;
+  import "std/model/anatomy/human_body" as human;
+  import "std/model/anatomy/expedition" as kit;
+  import "std/model/motion/humanoid/locomotion" as travel;
+  import "std/model/motion/humanoid/onehand_melee" as sword;
+  import "std/core/material/finish" as finish;
+
+  surface Brass {
+    material opaque { edge_wear = 0; }
+    texture lamp {
+      density = 2; atlas = (128px, 128px); background = iron; background_alpha = 255;
+      palette { iron = ramp(#252038, warm); light = ramp(#ffdf78, warm); brass = ramp(#c47239, warm); }
+      chart shaft : finish.shaded_leather { fill = iron; }
+      chart cap : finish.shaded_leather { fill = brass; }
+      chart flame : finish.shaded_leather { fill = light; }
+    }
+  }
+  component Lantern {
+    requires rig frame : rig.BipedRig;
+    requires surface skin : Brass;
+    bind bone pole to frame.weapon;
+    geometry {
+      bone pole {
+        cube shaft { at = (5u, 10u, -12u); size = (1u, 1u, 15u); surface = skin.shaft; }
+        cube collar { at = (3.5u, 8.5u, -13u); size = (4u, 4u, 1u); surface = skin.cap; }
+        cube lamp { at = (4u, 9u, -16u); size = (3u, 3u, 3u); surface = skin.flame; }
+        cube finial { at = (3.5u, 8.5u, -17u); size = (4u, 4u, 1u); surface = skin.cap; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = rig.BipedSkeleton;
+  hitzone hand_left { bone = left_hand; }
+  motions = [ambient = human.rest_lids, walk = travel.biped_walk, sweep = sword.slash];
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
+  use light : Lantern { frame = rig.BipedRig; skin = Brass; }
+}

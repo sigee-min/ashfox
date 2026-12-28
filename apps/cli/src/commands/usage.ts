@@ -2,7 +2,8 @@
  * Single authority for verb usage: per-verb `--help`, the top-level command list, doctor's
  * `usage` string, and the docs/guides/cli.md command table (checked by the docs test).
  */
-export type CliVerb = 'init' | 'doctor' | 'check' | 'render' | 'build' | 'dev' | 'library' | 'docs';
+export type CliVerb =
+  'init' | 'doctor' | 'check' | 'render' | 'bake' | 'build' | 'dev' | 'library' | 'docs';
 
 interface VerbOption {
   readonly flag: string;
@@ -180,6 +181,36 @@ export const CLI_USAGE: Readonly<Record<CliVerb, VerbUsage>> = Object.freeze({
           'One view: new file instead of stdout; several views: required directory of <view>.png files',
       },
       ...SINGLE_ASSET,
+    ],
+  },
+  bake: {
+    synopsis: 'bake <model> <options>',
+    summary: 'Bake an authored model clip into a directional game sprite atlas',
+    options: [
+      { flag: '--clip <id>', description: 'Authored model clip' },
+      {
+        flag: '--ticks <0,...> --rate <ticks-per-second>',
+        description: 'Increasing sample ticks. The rate must represent all cue times exactly',
+      },
+      {
+        flag: '--camera <azimuth,elevation> --directions <4|8>',
+        description: 'Degrees from +Z toward +X, then above the ground',
+      },
+      {
+        flag: '--scale <pixels-per-voxel> --canvas <width,height>',
+        description: 'Fixed orthographic framing',
+      },
+      { flag: '--anchor <x,y>', description: 'Source pixel coordinates of the ground origin' },
+      {
+        flag: '--palette <#rrggbb,...>',
+        description: 'Dark-to-light ramp, first colour reserved for the outline',
+      },
+      { flag: '--no-outline', description: 'Use the entire ramp for shading' },
+      {
+        flag: '--sprite <file>',
+        description: 'Pack a native sprite alongside the model (repeatable)',
+      },
+      { flag: '--output <directory>', description: 'New game pack directory' },
     ],
   },
   build: {

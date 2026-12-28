@@ -166,7 +166,7 @@ function checkSpriteAtlasClip(
       { name: wireRequired('text'), offset: wireRequired('index') },
       id + '.events',
     );
-    if (event.offset < last || event.offset >= ticks) throw new Error(id + ' invalid event offset');
+    if (event.offset < last || event.offset > ticks) throw new Error(id + ' invalid event offset');
     last = event.offset;
   }
 }

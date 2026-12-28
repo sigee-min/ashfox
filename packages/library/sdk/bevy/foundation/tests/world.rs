@@ -606,7 +606,7 @@ fn sprite_atlas() {
     {"frame":"a","duration":1},{"frame":"b","duration":2},{"frame":"a","duration":1}]}}});
     doc["sprites"]["a"]["trim"] = json!({"x":4,"y":1,"w":1,"h":1});
     doc["sprites"]["a"]["packed"] = json!({"x":0,"y":0,"w":1,"h":1});
-    doc["clips"]["c"]["events"] = json!([{"name":"a","offset":0},{"name":"b","offset":1}]);
+    doc["clips"]["c"]["events"] = json!([{"name":"a","offset":0},{"name":"b","offset":4}]);
     #[cfg(feature = "client")]
     {
         use ashfox_bevy_foundation::assets::game::sprite::{SpriteDraw, SpriteView};
@@ -641,6 +641,18 @@ fn sprite_atlas() {
             assert!(at.iter().any(|v| v[..2] == tile), "{tile:?}");
         }
     }
+    doc["clips"]["c"]["loop"] = json!("loop");
+    let looping = load(&doc).unwrap();
+    let mut player = SpritePlayer::default();
+    player.play(&looping, "c").unwrap();
+    for (delta, expected) in [(0.5, "ba"), (1., "baba")] {
+        let sample = player.advance(&looping, delta, 1.).unwrap();
+        assert_eq!(
+            sample.events.map(|m| m.name.as_str()).collect::<String>(),
+            expected
+        );
+    }
+    doc["clips"]["c"]["loop"] = json!("once");
     doc["clips"]["enter"] = doc["clips"]["c"].clone();
     doc["clips"]["c"]["bind"] = json!({"state":"hover","enter":"enter"});
     doc["clips"]["c"]["frames"][2]["frame"] = json!("b");
@@ -712,13 +724,13 @@ fn sprite_atlas() {
             .unwrap();
         assert_eq!(control.layers().next().unwrap().1, frame);
     }
-    let mut player = ashfox_bevy_foundation::SpritePlayer::default();
     let start = player.play(&atlas, "c").unwrap();
     assert_eq!(start.events.count(), 1);
-    let end = player.advance(&atlas, 4., 1.).unwrap();
+    let end = player.advance(&atlas, 0.5, 1.).unwrap();
     assert!(end.stopped);
     assert_eq!(end.events.count(), 1);
     assert_eq!(player.advance(&atlas, 4., 1.).unwrap().events.count(), 0);
+    assert_eq!(player.seek(&atlas, 4.).unwrap().events.count(), 0);
     let back = player.seek(&atlas, 1.).unwrap();
     assert_eq!(back.frame, "b");
     assert_eq!(back.events.count(), 0);

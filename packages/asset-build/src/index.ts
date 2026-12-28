@@ -69,3 +69,4 @@ export {
   type RegionalBuildResult,
 } from './node/regionalBuild';
 export { createVorbisEncoder, decodeVorbis, readVorbisComments } from './node/vorbis';
+export { bakeModelSprites } from './node/modelSprites';

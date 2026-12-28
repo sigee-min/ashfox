@@ -43,14 +43,20 @@ const spriteArtifactPaths = (name: string) => ({
   frames: `${name}${SPRITE_ARTIFACT_SUFFIXES.frames}`,
 });
 
+export function assertSpriteQuality(
+  name: string,
+  art: Parameters<typeof evaluateSpriteQuality>[0],
+  options?: Parameters<typeof evaluateSpriteQuality>[1],
+) {
+  const audit = evaluateSpriteQuality(art, options);
+  if (!audit.passed)
+    throw new BuildFailure('quality.gate', formatSpriteGateFailure(name, audit), 3);
+}
+
 export const spriteDeliveryStrategy: ProductDeliveryStrategy<NonWorldProductByKind['sprite']> = {
   kind: 'sprite',
-  assertGate: (targetName, product, settings) => {
-    const audit = evaluateSpriteQuality(product.sprite, settings ? { settings } : undefined);
-    if (!audit.passed) {
-      throw new BuildFailure('quality.gate', formatSpriteGateFailure(targetName, audit), 3);
-    }
-  },
+  assertGate: (name, product, settings) =>
+    assertSpriteQuality(name, product.sprite, settings ? { settings } : undefined),
   compileArtifacts: (target, product) => {
     const paths = spriteArtifactPaths(target.name);
     const { frames, clips } = product.sprite;
