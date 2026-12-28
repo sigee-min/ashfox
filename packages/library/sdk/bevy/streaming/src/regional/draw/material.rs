@@ -203,6 +203,17 @@ pub(super) struct Bindings<'w, 's> {
     details: ResMut<'w, Assets<super::trim::Detail>>,
 }
 
+// Assets::iter_mut queues a material rebuild even when the value stays the same.
+fn update<M: Asset>(assets: &mut Assets<M>, matches: impl Fn(&M) -> bool, bind: impl Fn(&mut M)) {
+    let ids: Vec<_> = assets
+        .iter()
+        .filter_map(|(id, m)| matches(m).then_some(id))
+        .collect();
+    for id in ids {
+        bind(&mut assets.get_mut(id).unwrap());
+    }
+}
+
 impl Bindings<'_, '_> {
     pub fn publish(
         &mut self,
@@ -210,20 +221,6 @@ impl Bindings<'_, '_> {
         old: &Handle<Image>,
         binding: &super::textures::Binding,
     ) {
-        // Assets::iter_mut queues a material rebuild even for an unrelated array.
-        fn update<M: Asset>(
-            assets: &mut Assets<M>,
-            matches: impl Fn(&M) -> bool,
-            bind: impl Fn(&mut M),
-        ) {
-            let ids: Vec<_> = assets
-                .iter()
-                .filter_map(|(id, m)| matches(m).then_some(id))
-                .collect();
-            for id in ids {
-                bind(&mut assets.get_mut(id).unwrap());
-            }
-        }
         let ground = |m: &mut RegionalTerrain| {
             [m.base, m.mr, m.normal] = binding.handles.clone();
             m.physical = binding.physical;
@@ -285,28 +282,41 @@ pub(crate) fn sync_surfaces(
         .as_ref()
         .map(|r| r.binding(&look.key))
         .unwrap_or_default();
-    let update = |material: &mut ashfox_bevy_look::AshfoxWetMaterial| {
-        (material.extension.layers.room_end, material.extension.rooms) = rooms.clone();
-        material.extension.layers.glow_gain = plan.emissive.stage_gain;
-        material
-            .extension
-            .params
-            .apply_state(plan, weather, seconds);
+    // Only rain animates the wet shader's ripple phase. Water has its own clock.
+    let wet = |mut params: AshfoxWetParams| {
+        params.apply_state(
+            plan,
+            weather,
+            if weather.rain_intensity > 0. {
+                seconds
+            } else {
+                0.
+            },
+        );
+        params
+    };
+    let gain = plan.emissive.stage_gain;
+    let changed = |m: &ashfox_bevy_look::AshfoxWetMaterial| {
+        let e = &m.extension;
+        e.layers.room_end != rooms.0
+            || e.rooms != rooms.1
+            || e.layers.glow_gain != gain
+            || e.params != wet(e.params)
+    };
+    let bind = |m: &mut ashfox_bevy_look::AshfoxWetMaterial| {
+        let e = &mut m.extension;
+        (e.layers.room_end, e.rooms) = rooms.clone();
+        e.layers.glow_gain = gain;
+        e.params = wet(e.params);
     };
     if let Some(mut materials) = assets.clusters {
-        for (_, material) in materials.iter_mut() {
-            update(&mut material.base);
-        }
+        update(&mut materials, |m| changed(&m.base), |m| bind(&mut m.base));
     }
     if let Some(mut materials) = assets.shells {
-        for (_, material) in materials.iter_mut() {
-            update(&mut material.base);
-        }
+        update(&mut materials, |m| changed(&m.base), |m| bind(&mut m.base));
     }
     if let Some(mut materials) = assets.details {
-        for (_, material) in materials.iter_mut() {
-            update(&mut material.base);
-        }
+        update(&mut materials, |m| changed(&m.base), |m| bind(&mut m.base));
     }
     if let Some(mut materials) = assets.terrain
         && let Some(mut material) = materials.get_mut(&surfaces.terrain)
@@ -314,16 +324,27 @@ pub(crate) fn sync_surfaces(
         // A full baked pool is lit as by one candela at one metre, in the units of the lamps.
         let glow = plan.emissive.emission_level / PI;
         let [r, g, b] = plan.emissive.block_light_linear;
-        material.extension.params.lamp = Vec4::new(r, g, b, glow);
-        material.extension.params.tint.x = 1.0 - plan.emissive.emission_level;
-        material.extension.params.tint.y = plan.emissive.stage_gain;
-        material.extension.wet.apply_state(plan, weather, seconds);
+        let lamp = Vec4::new(r, g, b, glow);
+        let mut tint = material.extension.params.tint;
+        tint.x = 1.0 - plan.emissive.emission_level;
+        tint.y = gain;
+        let params = wet(material.extension.wet);
+        let changed =
+            |e: &RegionalTerrain| e.params.lamp != lamp || e.params.tint != tint || e.wet != params;
+        let bind = |e: &mut RegionalTerrain| {
+            e.params.lamp = lamp;
+            e.params.tint = tint;
+            e.wet = params;
+        };
+        if changed(&material.extension) {
+            bind(&mut material.extension);
+        }
         if let Some(mut pages) = assets.ground {
-            for (_, page) in pages.iter_mut() {
-                page.base.extension.params.lamp = material.extension.params.lamp;
-                page.base.extension.params.tint = material.extension.params.tint;
-                page.base.extension.wet = material.extension.wet;
-            }
+            update(
+                &mut pages,
+                |m| changed(&m.base.extension),
+                |m| bind(&mut m.base.extension),
+            );
         }
     }
     if let Some(mut materials) = assets.water

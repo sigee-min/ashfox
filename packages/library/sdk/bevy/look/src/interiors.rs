@@ -321,8 +321,7 @@ impl RoomLighting {
             for &b in &room.occluders {
                 rows.extend(self.bounds(at, b).map(|p| p.extend(0.)));
             }
-            // A pair of bounds skips a whole flight on a ray miss. The lower
-            // room sees the run, the upper only the part in its floor.
+            // The upper room sees only the steps intersecting its floor.
             for owner in self.rooms.iter() {
                 for o in &owner.openings {
                     let Some(treads) = &o.treads else { continue };
@@ -330,25 +329,13 @@ impl RoomLighting {
                     if !lower && o.beyond != room.id {
                         continue;
                     }
-                    let start = rows.len();
-                    let mut a = Vec3::INFINITY;
-                    let mut b = Vec3::NEG_INFINITY;
-                    for &t in treads {
-                        if !lower && t[4] <= o.rect[1] {
-                            continue;
-                        }
-                        if rows.len() == start {
-                            rows.extend([Vec4::ZERO; 2]);
-                        }
-                        let [lo, hi] = self.bounds(at, t);
-                        a = a.min(lo);
-                        b = b.max(hi);
-                        rows.extend([lo.extend(0.), hi.extend(0.)]);
-                    }
-                    if rows.len() > start {
-                        rows[start] = a.extend((rows.len() - start - 2) as f32);
-                        rows[start + 1] = b.extend(0.);
-                    }
+                    let mut flight: Vec<_> = treads
+                        .iter()
+                        .filter(|t| lower || t[4] > o.rect[1])
+                        .map(|&t| self.bounds(at, t))
+                        .collect();
+                    flight.sort_unstable_by(|a, b| a[0].y.total_cmp(&b[0].y));
+                    write_flight(rows, &flight);
                 }
             }
             receiver.portals = rows.len();
@@ -440,6 +427,34 @@ impl RoomLighting {
         }
         [low.extend(start as f32), high.extend(rows.len() as f32)]
     }
+}
+
+// The shadow walker skips a missed subtree in one jump. Group steps by
+// height so rays crossing a flight only visit the bands they can hit.
+fn write_flight(rows: &mut Vec<Vec4>, steps: &[[Vec3; 2]]) {
+    if steps.is_empty() {
+        return;
+    }
+    let start = rows.len();
+    rows.extend([Vec4::ZERO; 2]);
+    let mut min = Vec3::INFINITY;
+    let mut max = Vec3::NEG_INFINITY;
+    if steps.len() > 4 {
+        for band in steps.chunks(steps.len().div_ceil(4)) {
+            let at = rows.len();
+            write_flight(rows, band);
+            min = min.min(rows[at].truncate());
+            max = max.max(rows[at + 1].truncate());
+        }
+    } else {
+        for &[lo, hi] in steps {
+            min = min.min(lo);
+            max = max.max(hi);
+            rows.extend([lo.extend(0.), hi.extend(0.)]);
+        }
+    }
+    rows[start] = min.extend((rows.len() - start - 2) as f32);
+    rows[start + 1] = max.extend(0.);
 }
 
 // The same receiver header precedes occluders, portals and lamps for both

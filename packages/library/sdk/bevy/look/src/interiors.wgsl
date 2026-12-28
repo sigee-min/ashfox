@@ -143,9 +143,10 @@ fn room_light(i: u32, surface: PbrInput, emission: vec3<f32>) -> vec4<f32> {
         let d2 = max(dot(ray,ray),0.000001);
         let d = ray*inverseSqrt(d2);
         let area = a.w*max(dot(outward.xyz,d),0.0);
-        if !blocked(i+4u,u32(hi.w),p,ray) {
+        let cosine = max(dot(n,d),0.0);
+        if area > 0.0 && cosine > 0.0 && !blocked(i+4u,u32(hi.w),p,ray) {
             let omega = area / (d2+area/3.141593);
-            incident += source.xyz*omega*max(dot(n,d),0.0)/3.141593;
+            incident += source.xyz*omega*cosine/3.141593;
         }
         if outward.w > 0.0 && lights.n_directional_lights > 0u {
             let l = lights.directional_lights[0].direction_to_light;
