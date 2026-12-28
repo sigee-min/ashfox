@@ -1,4 +1,5 @@
-import { cellIndices, readCell } from '../bricks';
+import { ColliderBoundsIndex } from './colliderMerge';
+import { brickField, writeCell, cellIndices, readCell, type BrickField } from '../bricks';
 
 import type { Vec3 } from '../../../model/identity';
 import type { SurfaceCatalog } from '../../surface/surfaceLookup';
@@ -13,6 +14,8 @@ import type {
 } from '../contract';
 import { doorHingeCorner } from '../mesh/subvoxel';
 import {
+  classifyFootprintCell,
+  isEnclosedRoom,
   cavityLightScale,
   readFacing,
   socketFramePoint,
@@ -160,15 +163,47 @@ const buildInteractables = (
   return out;
 };
 
+const openObstructions = (grid: StructureGrid, interiors: PlayableStructureMeta['colliders']) => {
+  const [w, , d] = grid.size;
+  const obstacles = new ColliderBoundsIndex(interiors);
+  const rooms = grid.rooms.filter(isEnclosedRoom);
+  const floors = new Set(grid.floors.map((f) => f.y));
+  return (x: number, y: number, z: number) => {
+    // A room roof only serves as a deck when the author declares a floor there.
+    if (
+      !floors.has(y - 1) &&
+      rooms.some(
+        (r) => y > r.to[1] && classifyFootprintCell(x, z, r.from, r.to, r.shape) !== 'outside',
+      )
+    )
+      return true;
+    if (!interiors.length) return false;
+    const from: IntVec3 = [x - w / 2, y + (grid.originY ?? 0), z - d / 2];
+    const to: IntVec3 = [from[0] + 1, from[1] + 2, from[2] + 1];
+    return obstacles.some({ from, to }, 0, (i) =>
+      from.every((n, axis) => n < interiors[i]!.to[axis]! && to[axis]! > interiors[i]!.from[axis]!),
+    );
+  };
+};
+
 const buildNavigation = (
   grid: StructureGrid,
   descriptors: readonly BlockDescriptor[],
+  walkable: BrickField | undefined,
+  interiors: PlayableStructureMeta['colliders'],
 ): PlayableStructureMeta['navigation'] => {
   const [w, h, d] = grid.size;
   const originY = grid.originY ?? 0;
   const entryCells: IntVec3[] = [];
   const floorSet = new Set<number>(grid.floors.map((f) => f.y + originY));
   let walkableCellCount = 0;
+  const blocked = walkable && openObstructions(grid, interiors);
+  const record = (x: number, y: number, z: number) => {
+    if (!isStandCell(grid, descriptors, x, y, z) || blocked?.(x, y, z)) return;
+    if (walkable) writeCell(walkable, (y * d + z) * w + x, 1);
+    walkableCellCount++;
+    if (!grid.floors.length) floorSet.add(y - 1 + originY);
+  };
   for (const idx of cellIndices(grid.voxels, 1)) {
     const [x, z, y] = [idx % w, Math.floor(idx / w) % d, Math.floor(idx / (w * d))];
     const v = readCell(grid.voxels, idx);
@@ -179,19 +214,19 @@ const buildNavigation = (
       grid.states[v]!.properties?.half !== 'upper'
     )
       entryCells.push([x, y + originY, z]);
-    if (
-      y >= 1 &&
-      readCell(grid.voxels, idx - w * d) <= 0 &&
-      isStandCell(grid, descriptors, x, y, z)
-    ) {
-      walkableCellCount++;
-      if (!grid.floors.length) floorSet.add(y - 1 + originY);
-    }
-    if (isStandCell(grid, descriptors, x, y + 1, z)) {
-      walkableCellCount += 1;
-      if (grid.floors.length === 0) floorSet.add(y + originY);
-    }
+    if (y >= 1 && readCell(grid.voxels, idx - w * d) <= 0) record(x, y, z);
+    record(x, y + 1, z);
   }
+  if (walkable)
+    for (const {
+      schema,
+      position: [x, y, z],
+    } of grid.sockets)
+      if (
+        schema === 'std.entry' &&
+        !entryCells.some(([a, b, c]) => a === x && b === y + originY && c === z)
+      )
+        entryCells.push([x, y + originY, z]);
   if (floorSet.size === 0) floorSet.add(originY);
   return { entryCells, walkableCellCount, floorLevels: [...floorSet].sort((a, b) => a - b) };
 };
@@ -201,7 +236,7 @@ export const buildPlayableStructureMeta = (
   grid: StructureGrid,
   lights: readonly PlayableLight[],
   descriptors: readonly BlockDescriptor[] = grid.states.map(describeBlockState),
-): PlayableStructureMeta => {
+): { playableMeta: PlayableStructureMeta; walkable: BrickField | undefined } => {
   const [w, h, d] = grid.size;
   const originY = grid.originY ?? 0;
   const boundsMin: Vec3 = [-w / 2, originY, -d / 2];
@@ -223,21 +258,23 @@ export const buildPlayableStructureMeta = (
     const position = socketFramePoint(grid, s);
     return { ...s, position, ...(position[1] < 0 ? { subterranean: true } : {}) };
   });
+  const walkable = grid.enclosure === 'open' ? brickField(grid.size) : undefined;
+  const interiors = collectInteriorColliders(catalog, grid);
   return {
-    schemaVersion: 1,
-    id: grid.id,
-    unitsPerBlock: 1,
-    bounds: { min: boundsMin, max: boundsMax },
-    ...(subVols.length > 0 ? { subterraneanVolumes: subVols } : {}),
-    colliders: [
-      ...mergeGridColliders(grid, descriptors, false),
-      ...collectInteriorColliders(catalog, grid),
-    ],
-    zones,
-    lights,
-    interactables: buildInteractables(grid, descriptors),
-    sockets,
-    navigation: buildNavigation(grid, descriptors),
-    ...(grid.interiors?.length ? { interiors: grid.interiors.map((i) => i.playable_meta) } : {}),
+    walkable,
+    playableMeta: {
+      schemaVersion: 1,
+      id: grid.id,
+      unitsPerBlock: 1,
+      bounds: { min: boundsMin, max: boundsMax },
+      ...(subVols.length > 0 ? { subterraneanVolumes: subVols } : {}),
+      colliders: [...mergeGridColliders(grid, descriptors, false), ...interiors],
+      zones,
+      lights,
+      interactables: buildInteractables(grid, descriptors),
+      sockets,
+      navigation: buildNavigation(grid, descriptors, walkable, interiors),
+      ...(grid.interiors?.length ? { interiors: grid.interiors.map((i) => i.playable_meta) } : {}),
+    },
   };
 };

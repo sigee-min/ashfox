@@ -199,6 +199,43 @@ const assertRejectedTarget = (
 };
 
 const testInteriorTargetValidation = (): void => {
+  const rise = 'box { from = (4b,1b,0b); to = (7b,1b,2b); block = wood; }';
+  for (const [op, pass] of [
+    ['', true],
+    [rise + ' box { from = (4b,1b,0b); to = (4b,1b,2b); block = step; }', true],
+    [rise, false],
+    ['carve { from = (0b,0b,1b); to = (0b,0b,1b); }', false],
+    ['carve { from = (4b,0b,0b); to = (4b,0b,2b); }', false],
+    [
+      'box { from = (0b,1b,0b); to = (7b,2b,0b); block = wood; } box { from = (0b,2b,1b); to = (7b,2b,2b); block = wood; }',
+      false,
+    ],
+  ] as const) {
+    const { audit, playableMeta } =
+      compileInterior(`ashfox 1 structure target_room { size = (8b,5b,3b); enclosure = open;
+    palette { wood = oak_planks; ${op.includes('step') ? 'step = oak_stairs(facing = east);' : ''} }
+    box { from = (0b,0b,0b); to = (7b,0b,2b); block = wood; }
+    anchor entry : std.entry { at = (0b,1b,1b); normal = west; } ${op} }`);
+    assert.equal(audit.passed, pass, op);
+    assert.equal(audit.metrics.walkableCells, playableMeta.navigation.walkableCellCount);
+    if (pass) assert.equal(audit.metrics.walkableReachRatio, 1);
+  }
+  const leak = interiorSource('', 'carve { from = (4b,5b,4b); to = (4b,5b,4b); }');
+  for (const mode of ['open', 'enclosed']) {
+    const { audit } = compileUser(leak.replace('size =', `enclosure = ${mode}; size =`));
+    assert.ok(audit.hardGates.some((g) => g.id === 'weatherproof_enclosure' && !g.passed));
+  }
+  assert.deepEqual(
+    compileUser(leak).audit,
+    compileUser(leak.replace('size =', 'enclosure = enclosed; size =')).audit,
+  );
+  assert.throws(
+    () =>
+      compileInterior(
+        'ashfox 1 structure oak { traits { tags = [tree]; } enclosure = open; size = (3b,3b,3b); set { at = (0b,0b,0b); block = oak_log; } }',
+      ),
+    /enclosure/,
+  );
   // The front flap swings past its cell halfway through, then returns inside it.
   const bench = `ashfox 1 model bench {
   import "std/core/palette/ramps" as ramps;

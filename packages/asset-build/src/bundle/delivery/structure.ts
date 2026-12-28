@@ -66,9 +66,10 @@ export const assertStructureGate = (
   { audit }: NonWorldProductByKind['structure']['structure'],
 ): void => {
   if (audit.passed) return;
+  const failure = audit.hardGates.find((g) => !g.passed);
   throw new BuildFailure(
     'quality.gate',
-    `Structure "${targetName}" scored ${audit.score}/100 (requires >= ${audit.threshold}).`,
+    `Structure "${targetName}" scored ${audit.score}/100 (requires >= ${audit.threshold}).${failure ? ` ${failure.id}: ${failure.message} ${failure.fix}` : ''}`,
     3,
   );
 };

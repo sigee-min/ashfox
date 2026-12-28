@@ -261,7 +261,9 @@ export const projectSourceImports = (
     needsStructureDesigns:
       header.unitKind === 'structure' &&
       tokens.some(
-        (t) => t.kind === 'identifier' && ['room', 'place', 'traits', 'style'].includes(t.value),
+        (t) =>
+          t.kind === 'identifier' &&
+          ['room', 'place', 'traits', 'style', 'enclosure'].includes(t.value),
       ),
     // Header and import probes need camera defaults only.
     needsStructureSurfaces: header.unitKind === 'structure' && hasDeclarations,

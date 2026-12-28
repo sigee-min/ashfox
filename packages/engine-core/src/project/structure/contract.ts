@@ -321,6 +321,7 @@ export interface StructureSourceUnit<Ref extends StructureDesignRef = StructureD
   readonly designChecks?: Readonly<Record<string, readonly DesignCheck[]>>;
   readonly density: StructureDensity;
   readonly seed: number;
+  readonly enclosure?: 'enclosed' | 'open';
   readonly style?: string;
   readonly size: IntVec3 | null;
   /** Authored grid floor `origin_y <= 0`: author `y = origin_y` maps to grid `y = 0` (buried roots). */
