@@ -46,6 +46,10 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 
 그림자 맵을 사용하면 렌더링 패스가 늘어나고 GPU 메모리가 더 필요합니다. 그림자를 끄려면 `renderer.shadowMap.enabled`를 false로 두세요. 그림자를 요청했지만 렌더러에서 꺼 둔 경우 Ashfox는 렌더러를 연결할 때마다 `onDiagnostic`이나 Three.js 경고로 한 번 알리고 호스트 설정은 그대로 둡니다. `lighting.shadowLights`는 점광원의 그림자 수만 제한합니다. 대기를 켜면 모바일 품질에서도 태양 그림자 캐스케이드 하나를 사용합니다.
 
+페이지 옆의 `voxel_game/` 폴더에 쇼케이스의 `voxel_game.zip`을 풀고, 위 예제에서 `const runtime`부터 `const world`까지 두 줄을 아래 코드로 바꾸세요. 기존 렌더 루프는 그대로 둡니다. 왜가리는 낚시를 하다가 게임에서 `await heron.setDamageState('damaged')`를 호출하면 대기 동작으로 전환합니다.
+
+{{source-code:3}}
+
 - `actor.anchors`와 `actor.getAnchor(id)`는 GLB의 `anchor_<id>` 노드를 반환합니다([엔진 계약](#engine-contract) 참고).
 - `actor.colliders`는 [게임 매니페스트](game-assets.md)에서 모델의 충돌 부품과 선택적 `spaces`를 읽습니다.
 - `actor.getHitZone(collider)`는 해당하는 `hitzone` 메타데이터(`id`, `bone`, `multiplier`, `tag`)를 반환합니다.
@@ -62,11 +66,11 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 
 생성된 `bevy/` 워크스페이스에서 헤드리스 서버 프로필이나 네이티브 클라이언트 예제를 실행할 수 있습니다.
 
-{{source-code:3}}
+{{source-code:4}}
 
 헤드리스 프로필에서는 `build_server_app(asset_plugin)`이 `MinimalPlugins`, `AssetPlugin`, `AshfoxPlugins`를 구성합니다. 클라이언트 프로필에서는 `AssetPlugin`보다 먼저 정규화 GLB 소스를 등록하고, `AshfoxWorldPhase::Active`로 전환한 뒤 `spawn_gltf_instance`로 씬을 생성합니다.
 
-{{source-code:4}}
+{{source-code:5}}
 
 - `spawn_gltf_instance`는 `GltfAssetLabel::Scene(index).from_asset(path)`를 `WorldAssetRoot`로 불러와 `AshfoxInstanceMap`에 `AssetKey -> Entity`를 기록하고 `AshfoxInstanceReady`를 발생시킵니다.
 - 기존 `AssetKey`를 교체하면 단조 증가 소유자 토큰으로 이전 엔티티를 안전하게 디스폰합니다.
