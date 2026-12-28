@@ -63,6 +63,25 @@ export async function run(p: { postGlsl: string }) {
     cMat.uniforms.uBloomTex!.value = tex(v4(bl)); cMat.uniforms.uExposureMul!.value = ev; cMat.uniforms.uUseAgx!.value = agx;
     return render(cMat);
   });
+  for (const tint of [[1,.06,.06], [.45,.03,1], [.02,.65,1], [1,1,1]]) {
+    let last = 0, hue: number[] | undefined;
+    cMat.uniforms.uSceneColorTex!.value = tex(v4(tint.map(x => x * .5), .5));
+    for (const peak of [.25, 1, 2, 4, 8, 16, 64, 256]) {
+      cMat.uniforms.uExposureMul!.value = peak;
+      const rgb = render(cMat).map(x => 2 * x);
+      const low = Math.min(...rgb), chroma = Math.max(...rgb) - low;
+      const light = .2126 * rgb[0]! + .7152 * rgb[1]! + .0722 * rgb[2]!;
+      const label = 'HDR ' + tint + ' at ' + peak + ': ' + rgb;
+      ok(buf[3] === .5 && low >= 0 && Math.max(...rgb) <= 1 && light >= last, label);
+      last = light;
+      if (tint[1] === 1) ok(chroma < .001, label);
+      else {
+        if (peak === 2) hue = rgb.map(x => (x - low) / chroma);
+        ok(chroma > (peak <= 64 ? .20 : .15) &&
+          (!hue || rgb.every((x,i) => Math.abs((x - low) / chroma - hue![i]!) < .13)), label);
+      }
+    }
+  }
   const bMat = mk(core + '\\n' + sec(p.postGlsl, 'bloomExtractFrag'), { uSceneColorTex: { value: zero4 }, uExposureTex: { value: zero4 }, uThreshold: { value: ${POST_BLOOM.onset + POST_BLOOM.knee} }, uKnee: { value: ${POST_BLOOM.knee} }, uExposureMul: { value: 1 } });
   const bloomCases: [number | number[], number][] = [[[3.5,1.8,0.4],1],[0.5,2],[[4,3.6,2.8],1],[[1,0.9,0.7],4]];
   const bloom = bloomCases.map(([rgb, gain]) => { bMat.uniforms.uSceneColorTex!.value = tex(v4(rgb)); bMat.uniforms.uExposureMul!.value = gain; return render(bMat); });
