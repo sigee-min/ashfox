@@ -6,6 +6,7 @@ import {
   voxelInput,
   voxelResult,
 } from '../../../spec/voxelRecords';
+import { readRegionalInputs, regionalVoxelBytes } from '../regionalSource';
 import { VoxelRuntime, type VoxelGeneration, type VoxelPoint } from './runtime';
 import {
   voxelTrims,
@@ -17,7 +18,7 @@ import { VoxelArena, type VoxelFace, type VoxelMount } from './arena';
 
 interface VoxelResident {
   directory: VoxelInput['directory'];
-  fetch(ids: ReadonlySet<number>): Promise<(DataView | undefined)[]>;
+  fetch(ids: ReadonlySet<number>, scope: AbortSignal): Promise<(DataView | undefined)[]>;
   transforms?: (DataView | undefined)[];
   model?: number;
   layers: number;
@@ -236,7 +237,7 @@ function voxelDemand(
   return new Uint8Array(abi.memory.buffer, start, count).slice();
 }
 
-async function voxelSlices(input: VoxelResident, demand: Uint8Array) {
+function voxelSlices(input: VoxelResident, demand: Uint8Array) {
   const { directory } = input;
   const ids = new Set<number>();
   const selected = new Set<number>();
@@ -252,10 +253,7 @@ async function voxelSlices(input: VoxelResident, demand: Uint8Array) {
     ids.add(directory.trim.exterior);
     if (directory.trim.interior !== undefined) ids.add(directory.trim.interior);
   }
-  const data = await input.fetch(ids);
-  for (const { transform } of directory.placements ?? [])
-    data[transform] = input.transforms![transform];
-  return { directory, selected, data };
+  return { input, demand, ids, selected };
 }
 function bindVoxelDirectory(
   bricks: VoxelBrick[],
@@ -290,6 +288,7 @@ async function openVoxelRegion(
   mount: VoxelMount,
   residents: readonly VoxelResident[],
   visible: ReadonlySet<string>,
+  signal: AbortSignal,
   previous?: VoxelRuntime,
 ) {
   const faces: VoxelFace[] = [],
@@ -297,37 +296,49 @@ async function openVoxelRegion(
     bricks: VoxelBrick[] = [];
   const mapping = new Map<number, Uint16Array>();
   const arena = new VoxelArena(mount, faces, generation.quads);
-  let runtime: VoxelRuntime | undefined;
+  let owned: VoxelRuntime | VoxelArena = arena;
   try {
-    runtime = new VoxelRuntime(module, generation, arena);
+    const runtime = new VoxelRuntime(module, generation, arena);
+    owned = runtime;
     const terrain = new Set<number>(),
       archetype = new Set<number>();
     const ordered = [...residents].sort(voxelSectionOrder);
     const plan = voxelDemand(runtime, ordered, mount.eye(), visible, previous);
     let start = 0;
-    const held = [];
-    for (const input of ordered) {
+    const held: (DataView | undefined)[][] = [];
+    const inputs = ordered.map((input) => {
       const n = input.directory.bricks.length;
       const demand = input.tile ? plan.subarray(start, start + n) : new Uint8Array(n).fill(2);
       if (input.tile) start += n;
-      const records = await voxelSlices(input, demand);
-      held.push(records.data);
-      checkVoxel(mount.current());
-      const section = readVoxelRecords(
-        runtime.abi,
-        records,
-        input.layers,
-        input.tile,
-        faces.length,
-      );
-      const layers = input.tile ? terrain : archetype;
-      for (const { layer } of section.directory.materials) if (layer != null) layers.add(layer);
-      voxelCatalog(section, faces, blocks, mapping);
-      const trim = input.tile
-        ? undefined
-        : await voxelTrims(section.directory, section.trim!, input.models!);
-      voxelBricks(runtime, input, section, bricks, arena, demand, trim);
-    }
+      return voxelSlices(input, demand);
+    });
+    await readRegionalInputs(
+      inputs,
+      signal,
+      ({ input, ids }) => regionalVoxelBytes(input.directory, ids),
+      ({ input, ids }, scope) => input.fetch(ids, scope),
+      async ({ input, demand, selected }, data) => {
+        const { directory } = input;
+        for (const { transform } of directory.placements ?? [])
+          data[transform] = input.transforms![transform];
+        held.push(data);
+        checkVoxel(mount.current());
+        const section = readVoxelRecords(
+          runtime.abi,
+          { directory, selected, data },
+          input.layers,
+          input.tile,
+          faces.length,
+        );
+        const layers = input.tile ? terrain : archetype;
+        for (const { layer } of section.directory.materials) if (layer != null) layers.add(layer);
+        voxelCatalog(section, faces, blocks, mapping);
+        const trim = input.tile
+          ? undefined
+          : await voxelTrims(section.directory, section.trim!, input.models!);
+        voxelBricks(runtime, input, section, bricks, arena, demand, trim);
+      },
+    );
     linkVoxelBlocks(runtime, blocks);
     bindVoxelDirectory(bricks, runtime, arena, mapping);
     for (const data of held) data.length = 0;
@@ -341,8 +352,7 @@ async function openVoxelRegion(
     linkVoxelAnchors(runtime, arena, bricks);
     return { runtime, arena, bricks, blocks };
   } catch (error) {
-    if (runtime) runtime.dispose();
-    else arena.dispose();
+    owned.dispose();
     throw error;
   }
 }

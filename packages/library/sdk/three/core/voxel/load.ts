@@ -5,15 +5,18 @@ import {
   regionalTileKey,
   type RegionalTileRecord,
   type RegionalLight,
-  type RegionalVoxelDirectory,
 } from '../../../spec/regionalIndex';
-import { regionalPlacements, type RegionalSource } from '../regionalSource';
+import {
+  readRegionalInputs,
+  regionalVoxelBytes,
+  regionalPlacements,
+  type RegionalSource,
+} from '../regionalSource';
 import type { regionalGeometry } from '../regionalGeometry';
 import type { RegionalSpatial } from '../spatial/regional';
 import { VoxelContacts } from './contacts';
 import { VoxelOperations } from './operations';
 import type { VoxelMount } from './arena';
-import type { VoxelModels } from './trim';
 
 type VoxelReader = ReturnType<typeof regionalGeometry>;
 
@@ -24,29 +27,32 @@ async function voxelResidents(source: RegionalSource, reader: VoxelReader, signa
   const models = new Map<number, DataView[]>(),
     names = new Map<bigint, string>();
   const sources = new Map<bigint, { id: string; lights: readonly RegionalLight[] }>();
-  const payload = (directory: RegionalVoxelDirectory) => ({
-    directory,
-    fetch: (ids: ReadonlySet<number>) => source.voxelRanges(directory, ids, signal),
-  });
-  const leaves = [...tiles.values()].filter((t) => t.voxels);
-  let next = 0;
-  async function readLeaf() {
-    while (next < leaves.length) {
-      const tile = leaves[next++]!;
-      const { x, z } = tile;
+  const leaves = [...tiles.values()]
+    .filter((t) => t.voxels)
+    .map((tile) => {
       const directory = tile.voxels!;
+      const { x, z } = tile;
       const leaf: (typeof residents)[number] = {
-        ...payload(directory),
+        directory,
+        fetch: (ids, scope) => source.voxelRanges(directory, ids, scope),
         tile: { x, z, side },
         layers: arrays.terrain!.layers.length,
       };
       residents.push(leaf);
       const rows = directory.placements!;
-      if (!rows.length) continue;
-      const [data, owned] = await Promise.all([
-        source.voxelRanges(directory, new Set(rows.map((r) => r.transform)), signal),
+      return { tile, leaf, directory, rows, ids: new Set(rows.map((r) => r.transform)) };
+    });
+  await readRegionalInputs(
+    leaves.filter(({ rows }) => rows.length),
+    signal,
+    ({ directory, ids, tile }) =>
+      regionalVoxelBytes(directory, ids) + (tile.sections.placements?.length ?? 0),
+    ({ directory, ids, tile }, scope) =>
+      Promise.all([
+        source.voxelRanges(directory, ids, scope),
         regionalPlacements(source, tile, signal),
-      ]);
+      ]),
+    ({ leaf, rows }, [data, owned]) => {
       leaf.transforms = data;
       for (const { id, transform } of rows) {
         const { archetype } = owned.find((p) => p.id === id)!;
@@ -59,9 +65,8 @@ async function voxelResidents(source: RegionalSource, reader: VoxelReader, signa
         list.push(view);
         models.set(archetype, list);
       }
-    }
-  }
-  await Promise.all(Array.from({ length: 4 }, readLeaf));
+    },
+  );
   const { wall, pane } = await linkVoxelModels(models, source, reader, signal, residents);
   return { residents, wall, pane, names, sources };
 }
@@ -76,33 +81,36 @@ async function linkVoxelModels(
   const { header } = source.index;
   const { arrays } = header;
   let wall: THREE.Material | undefined, pane: THREE.Material | undefined;
-  for (const [id, placements] of models) {
-    const { files } = header.archetypes[id]!;
-    const read = async (role: string) =>
-      source.file(
-        files.find((f) => f.role === role)!,
-        signal,
-      );
-    const model = async (role: string) => {
-      const { gltf, meshes } = await reader.read(await read(role), signal);
+  const inputs = [...models].flatMap(([id, placements]) => {
+    const { files, voxels } = header.archetypes[id]!;
+    const exterior = files.find((f) => f.role === 'exterior.glb')!;
+    const interior = files.find((f) => f.role === 'interior.glb');
+    const resident: (typeof residents)[number] = {
+      placements,
+      layers: arrays.archetype!.layers.length,
+      directory: voxels!,
+      fetch: (ids, scope) => source.voxelRanges(voxels!, ids, scope),
+      model: id,
+    };
+    residents.push(resident);
+    return (interior ? [exterior, interior] : [exterior]).map((file) => ({ file, resident }));
+  });
+  await readRegionalInputs(
+    inputs,
+    signal,
+    ({ file }) => file.bytes,
+    ({ file }, scope) => source.file(file, scope),
+    async ({ resident }, bytes) => {
+      const { gltf, meshes } = await reader.read(bytes, signal);
       for (const mesh of meshes) {
         const m = mesh.material as THREE.Material;
         if (m.userData.ashfoxArray === 'archetype') wall ??= m;
         if (m.userData.ashfoxPane) pane ??= m;
       }
-      return gltf;
-    };
-    const parts: VoxelModels = { exterior: await model('exterior.glb') };
-    if (files.some((f) => f.role === 'interior.glb')) parts.interior = await model('interior.glb');
-    residents.push({
-      placements,
-      models: parts,
-      layers: arrays.archetype!.layers.length,
-      directory: header.archetypes[id]!.voxels!,
-      fetch: (ids) => source.voxelRanges(header.archetypes[id]!.voxels!, ids, signal),
-      model: id,
-    });
-  }
+      if (resident.models) resident.models.interior = gltf;
+      else resident.models = { exterior: gltf };
+    },
+  );
   return { wall, pane };
 }
 
@@ -233,6 +241,10 @@ async function loadRegionalVoxels(
   const current = () =>
     !signal.aborted && source.generation === digest && spatial.revision.generation === generation;
   checkVoxel(current());
+  // Keep buildings out of the static entry batch even if their pages arrive first.
+  const buildings = new THREE.Group();
+  buildings.visible = false;
+  root.add(buildings);
   const groups = new Map<string, THREE.Group>();
   const active = initial();
   const centre = eye();
@@ -246,7 +258,7 @@ async function loadRegionalVoxels(
       module,
       { world, digest, generation, pages: 32, quads: 4096, edits: 4096, steps: 65536 },
       {
-        root,
+        root: buildings,
         sources,
         layers,
         prepare,
@@ -280,6 +292,7 @@ async function loadRegionalVoxels(
       },
       residents,
       visible,
+      signal,
       previous,
     );
   const linked = await open(active, centre, current);
@@ -298,7 +311,16 @@ async function loadRegionalVoxels(
       voxelGpuBytes: linked.arena.gpuBytes,
       voxelUploadPeak: linked.arena.uploadPeak,
     }),
+    entryMeshes() {
+      const batch = new THREE.Group();
+      // Page groups own only meshes. Borrow them without changing their world parents.
+      [buildings, ...groups.values()].forEach((group) => {
+        if (group.visible) batch.children.push(...group.children.filter((mesh) => mesh.visible));
+      });
+      return batch;
+    },
     show(tiles: readonly RegionalTileRecord[]) {
+      buildings.visible = true;
       for (const group of groups.values()) group.visible = false;
       for (const tile of tiles)
         if (!tile.level) {

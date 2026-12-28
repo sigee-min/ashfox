@@ -128,20 +128,41 @@ const run = async (): Promise<void> => {
           const baseTex = renderer.info.memory.textures;
           const baseGeo = renderer.info.memory.geometries;
           const rtScene = new THREE.Scene();
-          let requested = false;
-          const rt = createAshfoxRuntime({ scene: rtScene, renderer, fetchFn: (url, init) => {
+          let requested = false, corrupt = true, reading = 0, peak = 0;
+          const bricks: string[] = [];
+          const rt = createAshfoxRuntime({ scene: rtScene, renderer, fetchFn: async (url, init) => {
             if (String(url).endsWith('.pack')) requested = true;
-            return fetchFn(url, init);
+            if (!String(url).includes('/bricks/')) return fetchFn(url, init);
+            const index = bricks.push(String(url));
+            peak = Math.max(peak, ++reading);
+            const response = await fetchFn(url, init);
+            if (index === 1) await new Promise(done => setTimeout(done, 0));
+            reading--;
+            if (!corrupt) return response;
+            const bytes = new Uint8Array(await response.arrayBuffer());
+            bytes.fill(0);
+            return new Response(bytes);
           } });
           const lens = new THREE.PerspectiveCamera(46, 1, 0.25, 4000);
           const mount = async (over: Record<string, unknown>) => {
             lens.position.set(48, 30, 60); lens.lookAt(0, 10, 0); lens.updateMatrixWorld(true);
             const world = await rt.loadWorld('current.json', { camera: lens, transcoder, lighting: { maxLights: 2, shadowLights: 0 }, ...over });
+            if (over.quality === 'mobile') {
+              const ready = new Set(renderer.info.programs);
+              world.update(0, lens); world.render(lens);
+              ok(renderer.info.programs!.every(p => !p.name.startsWith('voxel_') || ready.has(p)),
+                'entry draws reuse linked voxel programs');
+            }
             await world.streamAround(lens);
             return world;
           };
           const lights = () => rtScene.getObjectsByProperty('isPointLight', true).length;
+          await mount({ enableAtmosphere: false }).then(
+            () => ok(false, 'corrupt brick accepted'),
+            e => ok(String(e).includes(bricks[0]!.split('/').pop()!), 'first requested brick fails first'));
+          corrupt = false; bricks.length = 0;
           const unattached = await mount({ enableAtmosphere: false });
+          ok(peak > 1, 'independent bricks overlap');
           eq(unattached.atmosphere, undefined, 'unattached');
           for (const camSpec of cams) { unattached.setCamera(camSpec); eq(lens.fov, camSpec.fov, 'fov'); }
           for (const tier of ['mobile', 'high', 'mobile'] as const) {

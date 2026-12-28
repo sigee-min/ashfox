@@ -597,6 +597,7 @@ class RegionalWorld {
       ]);
       this.stream.pages = this.voxels;
       this.voxels.show(this.stream.shown());
+      this.compile(this.voxels.entryMeshes());
       this.voxels.operations.subscribe(() => {
         if (this.voxels!.contacts.fixturesChanged) {
           this.syncLights(this.draw.placements());
