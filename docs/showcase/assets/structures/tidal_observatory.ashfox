@@ -36,7 +36,6 @@ structure tidal_observatory {
     door = shapes.block_oak_door(facing = north, half = lower, hinge = left, open = false);
     tiles = shapes.block_polished_deepslate_stairs;
     lip = shapes.block_dark_oak_stairs;
-    crown = shapes.block_spruce_slab(type = bottom);
     lamp = lighting.block_lantern(hanging = false);
     step = shapes.block_cobblestone_stairs(facing = north, half = bottom);
   }
@@ -76,7 +75,7 @@ structure tidal_observatory {
 
   roof {
     on = gallery; style = spire; axis = x; pitch = steep; overhang = 1b;
-    stair = tiles; trim = lip; ridge = crown; gable = wall; under_eave = true;
+    stair = tiles; trim = lip; ridge = boards; gable = wall; under_eave = true;
     battlement = true;
   }
 
