@@ -51,7 +51,13 @@ export const openRegionalWorld = (source: RegionalWorldSource, content: WorldCon
     return { input, plan, surfaces, scene, revision, objectOf, modelAt: compile };
   };
   const { name } = world.intent;
-  return { name, inputDigest: world.inputDigest, layOut };
+  return {
+    name,
+    inputDigest: world.inputDigest,
+    layOut,
+    cue: world.cue,
+    placeable: world.placeable,
+  };
 };
 
 export type RegionalWorld = ReturnType<typeof openRegionalWorld>;
