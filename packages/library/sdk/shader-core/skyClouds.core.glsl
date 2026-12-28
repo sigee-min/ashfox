@@ -128,14 +128,16 @@ vec4 ashfoxEvalCloudTransportSlab(
   float cell = clamp(0.008 / sigmaRef, 0.055, 0.09) / invScale;
   // Keep adjacent rays on the same camera-centred shells. Restarting the grid
   // at each ray's slab entry drags the samples sideways across thin cloud rims.
-  // The flat slab bounds the exit/entry ratio from above, so geometric spacing
-  // keeps the curved slab within the tap budget. Use equal cells up close.
-  float clearance = baseAlt - clamp(camPos.y, 0.0, baseAlt * 0.85);
+  // Below the deck the flat slab bounds the exit/entry ratio. Limit spacing
+  // growth within one cell of entry without moving the ray origin.
+  float clearance = max(baseAlt - camPos.y, cell);
   float logStep = log(1.0 + slabThick / clearance) / float(steps);
   float growth = exp(logStep);
   float pivot = cell / (growth - 1.0);
   float nextT = pivot + ceil((span.x - pivot) / cell) * cell;
-  if (span.x > pivot) {
+  if (span.x == 0.0) {
+    nextT = 0.0;
+  } else if (span.x > pivot) {
     nextT = pivot * exp(ceil(log(span.x / pivot) / logStep) * logStep);
   }
   vec3 lightDir = vec3(0.0, 1.0, 0.0);
@@ -186,8 +188,7 @@ vec4 ashfoxEvalCloudTransportSlab(
     if (trans < stopTrans || i >= steps || nextT >= span.y) break;
     float t = nextT;
     nextT = max(t + cell, t * growth);
-    // Density vanishes at both shell boundaries. Each tap contributes its two
-    // adjacent half intervals, including the first and last partial intervals.
+    // Half intervals meet at each tap. Inside the deck the first tap is at the eye.
     float width = 0.5 * (min(nextT, span.y) - prevT);
     prevT = t;
     float relR2 = max(rCam2 + (twoRCamMu + t) * t, 0.0);
