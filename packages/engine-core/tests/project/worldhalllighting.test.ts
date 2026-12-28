@@ -21,7 +21,7 @@ registerTest(
             }
             return fetchFn(url, init);
           } });
-          // The atmosphere comes after the buildings stand, as a still of a world does it.
+          // Attach the atmosphere after loading. Pass cameras per view to avoid warming unused programs.
           const world = await mount(rt, { quality: 'high', enableAtmosphere: false, lighting: {maxLights:2, shadowLights:2} });
           const hall = hallBox(world.root), mid = hall.getCenter(new THREE.Vector3()), top = hall.max.y;
           cam.position.set(mid.x + 10, top + 4, mid.z + 10); cam.lookAt(mid.x, top, mid.z);
@@ -73,9 +73,11 @@ registerTest(
           world.updateStill(band);
           ok(cold > 0 && cold < 1 && cold === cover(), 'still window coverage ' + [cold, cover()]);
           world.updateStill(cam);
-          // Meter the cut on one pixel before restoring the canvas for the picture checks.
+          // Submit one-pixel frames for exposure stats. Resume rasterization for the rain picture.
           renderer.setSize(1, 1, false);
-          world.attachAtmosphere(renderer, cam);
+          world.attachAtmosphere(renderer);
+          const direct = renderer.renderBufferDirect;
+          renderer.renderBufferDirect = () => {};
           world.updateStill(inside); world.render(inside);
           const target = world.postStats!.exposureEv;
           world.updateStill(far); world.update(1/30, inside);
@@ -87,6 +89,7 @@ registerTest(
           world.update(1/30, cam); world.render(cam);
           const moving = world.postStats!.exposureEv;
           ok(outdoor < moving && moving < target, 'ordinary exposure adapts ' + [outdoor, moving, target]);
+          renderer.renderBufferDirect = direct;
           renderer.setSize(64, 64, false);
           world.setWeather('rain');
           world.update(10, cam);
@@ -111,7 +114,7 @@ registerTest(
           const pendants = world.root.getObjectByName('library/std/asset/furniture/pendant.ashfox')!.children;
           let sunlight = 0;
           const casts = new Map<string, Set<string>>();
-          const pose = new THREE.Matrix4(), direct = renderer.renderBufferDirect;
+          const pose = new THREE.Matrix4();
           const skyward = cam.clone();
           skyward.position.set(mid.x, top + 10, mid.z);
           const ground = new Map<THREE.Mesh, number>();
