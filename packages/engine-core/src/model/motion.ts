@@ -115,15 +115,19 @@ export interface AnimationClip {
   cues?: readonly MotionCue[];
 }
 
-/** Collects target node IDs referenced by animation channels (optionally requiring non-empty keys). */
+/** Collects held and animated target IDs (optionally requiring non-empty keys). */
 export const collectAnimatedNodeIds = (
-  source: { readonly animations: Readonly<Record<string, AnimationClip>> },
+  source: {
+    readonly states?: import('../../../library/sdk/spec/gameNested').ModelStates;
+    readonly animations: Readonly<Record<string, AnimationClip>>;
+  },
   requireKeys = false,
 ): ReadonlySet<string> =>
-  new Set(
-    Object.values(source.animations).flatMap((clip) =>
+  new Set([
+    ...(source.states?.parts.map((p) => p.joint) ?? []),
+    ...Object.values(source.animations).flatMap((clip) =>
       Object.values(clip.channels).flatMap((channel) =>
         !requireKeys || channel.keys.length > 0 ? [channel.targetNodeId] : [],
       ),
     ),
-  );
+  ]);

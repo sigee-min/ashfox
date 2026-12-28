@@ -410,6 +410,109 @@ The parent frame rotates or reflects this offset before placing the child.
 The ambiguous skeleton property `origin` is rejected; it has no alias.
 Geometry `at` and socket-frame `at` keep their own documented spaces.
 
+### Held part poses
+
+In a model's `states` block, give each local name a distinct integer code from 0 to 15. Each state sets every rigid `leaf` joint (1 to 16 parts) once. Use the local axis declared on the joint, with zeroes on the other two axes. Rotations range from −180 to 180 degrees and slides from −256u to 256u relative to the skeleton bind. Both `initial` and a locator's `state = "open";` must refer to declared states. Omit `clip` and `time` on that locator.
+
+A `transition` connects two different states in one direction. Its optional `duration` ranges from 0 to 10 seconds and defaults to zero. An undeclared direction snaps silently. Linear interpolation follows the authored numbers, so −170 to 170 degrees passes through zero. A reversal starts at the displayed pose and takes the full duration of its own edge. The model holds its destination until the next change.
+
+Use at most one `sound` and one `vfx` per edge. Both refer to one-shot game pack IDs. They start at the model root in declaration order once per successful change. Initial binding, repeated input, failure, seeking, restoration and interpolation completion are silent. The compiler rejects duplicate names, codes and edges, invalid joints or units and unknown states. Pack publication rejects missing or looping cues.
+
+Save these models as `spruce_chest.ashfox` and `signal_panel.ashfox`. Include `hinge_creak`, `latch_clack` and `spark` from the Quay example's `devices` folder with those same pack IDs. A game pack that includes `std/asset/furniture/spruce_chest` must provide the one-shot sounds `hinge_creak` and `latch_clack` under those IDs. The panel snaps silently from 5 back to 2.
+
+```ashfox
+ashfox 1
+model spruce_chest {
+  import "std/model/prop/container" as chest;
+  import "std/asset/furniture/finishes" as finishes;
+
+  traits { tags = [chest, storage]; access = [north]; activities = [store]; contact = wood; }
+  anchor use_point : std.station { at = (0u, 10u, 0u); facing = north; station_kind = "store"; }
+  component SpruceChest {
+    requires rig rigging : chest.ChestRig;
+    requires surface skin : finishes.SpruceChestFinish;
+    requires surface joinery : finishes.ChestLidFinish;
+    bind bone root to rigging.root;
+    bind bone lid to rigging.lid;
+    geometry {
+      bone root {
+        cube base { at = (-9u, 1u, -5u); size = (18u, 1u, 9u); surface = skin.spruce1; }
+        cube frontFoot { at = (-9u, 0u, -5u); size = (3u, 1u, 2u); mirror_x = frontFootRight; surface = joinery.foot; }
+        cube rearFoot { at = (-9u, 0u, 3u); size = (3u, 1u, 2u); mirror_x = rearFootRight; surface = joinery.foot; }
+        cube bodyBand { at = (-7u, 2u, -6u); size = (1u, 5u, 1u); mirror_x = bodyBandRight; surface = joinery.bodyBand; }
+        cube boxFront { at = (-8u, 2u, -5u); size = (16u, 5u, 1u); surface = skin.oak1; }
+        cube boxBack { at = (-8u, 2u, 3u); size = (16u, 5u, 1u); surface = skin.oak1; }
+        cube boxLeft { at = (-8u, 2u, -4u); size = (1u, 5u, 7u); surface = joinery.end; }
+        cube boxRight { at = (7u, 2u, -4u); size = (1u, 5u, 7u); surface = joinery.end; }
+        cube skirtBack { at = (-8u, 7u, 3u); size = (16u, 2u, 1u); surface = joinery.trim; }
+        cube hingeRail { at = (-9u, 9u, 3u); size = (18u, 1u, 1u); surface = joinery.rail; }
+        locator store {
+          role = "cargo"; at = (0u, 2u, -2u);
+          capacity = (14u, 5u, 4u); load = (4u, 3u, 4u);
+          entry = (0u, 16u, 0u); exit = (0u, 16u, 0u);
+          state = "open";
+        }
+      }
+      bone lid {
+        cube skirtFront { at = (-8u, 7u, -5u); size = (16u, 2u, 1u); surface = joinery.trim; }
+        cube skirtLeft { at = (-8u, 7u, -4u); size = (1u, 2u, 7u); surface = joinery.trimEnd; }
+        cube skirtRight { at = (7u, 7u, -4u); size = (1u, 2u, 7u); surface = joinery.trimEnd; }
+        cube lining { at = (-9u, 9u, -5u); size = (18u, 1u, 8u); surface = joinery.lining; }
+        cube lid { at = (-7u, 10u, -4u); size = (14u, 1u, 8u); surface = joinery.top; }
+        cube lidBand { at = (-7u, 7u, -6u); size = (1u, 3u, 1u); mirror_x = lidBandRight; surface = joinery.lidBand; }
+        cube lock { at = (-1u, 7u, -6u); size = (2u, 3u, 1u); surface = skin.brass1; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = chest.ChestSkeleton;
+  states {
+    initial = closed;
+    state closed = 0 { lid.rotation = (0deg,0deg,0deg); }
+    state open = 1 { lid.rotation = (86deg,0deg,0deg); }
+    transition closed to open { duration = 0.5s; sound = "hinge_creak"; }
+    transition open to closed { duration = 0.35s; sound = "latch_clack"; }
+  }
+  use body : SpruceChest { rigging = chest.ChestRig; skin = finishes.SpruceChestFinish; joinery = finishes.ChestLidFinish; }
+}
+```
+
+```ashfox
+ashfox 1
+model signal_panel {
+  import "std/asset/furniture/finishes" as finishes;
+  resource SignalRig : rig_contract {
+    joint root { parent = none; role = root; channels = rotation; }
+    joint panel { parent = root; role = prop; leaf = slide_x; channels = position; }
+  }
+  skeleton Frame : SignalRig {
+    bind root { parent_origin = (0u,0u,0u); }
+    bind panel { parent_origin = (0u,1u,0u); }
+  }
+  component Signal {
+    requires rig frame : SignalRig;
+    requires surface skin : finishes.SpruceChestFinish;
+    bind bone root to frame.root;
+    bind bone panel to frame.panel;
+    geometry {
+      bone root { cube stop { at = (-8u,1u,-2u); size = (1u,2u,4u); surface = skin.spruce1; } cube rail { at = (-8u,0u,-2u); size = (16u,1u,4u); surface = skin.oak1; } }
+      bone panel { cube sign { at = (-7u,1u,-1u); size = (6u,8u,2u); surface = skin.brass1; } }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = Frame;
+  states {
+    initial = docked;
+    state docked = 2 { panel.position = (0u,0u,0u); }
+    state raised = 5 { panel.position = (8u,0u,0u); }
+    transition docked to raised { duration = 0.25s; sound = "latch_clack"; vfx = "spark"; }
+  }
+  use body : Signal { frame = SignalRig; skin = finishes.SpruceChestFinish; }
+}
+```
+
+The manifest model and GLB `extras.ashfox` carry the same `states` table. In Three.js, call `await runtime.bindStates(id, root)` on the loaded model root, then use `change(code)`, `update(seconds)` and `seek(code)`. In Bevy, pass an `Arc<ModelStates>` and a joint ID to entity lookup to `animation::AshfoxStateBinding::bind(world, root, table, resolve)`. Pass `world` first on the same three methods. Rebinding the same root silently restores the initial pose relative to the original joint transforms.
+
 ## 5. Motions
 
 A motion names the rig contract it animates. Tracks address one joint and one

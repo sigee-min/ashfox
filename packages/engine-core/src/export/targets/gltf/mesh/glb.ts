@@ -101,17 +101,19 @@ export const readGlbRequiredExtensions = (bytes: Uint8Array): readonly string[] 
   [];
 
 interface GlbAshfoxMeta {
+  readonly states?: import('../../../../model/compiled').CompiledModel['states'];
   readonly rig?: ModelRigMeta;
   readonly armor?: ModelArmorMeta;
 }
 
-/** Reads `extras.ashfox.{rig, armor}` from a GLB container's JSON chunk without copying BIN data. */
+/** Reads `extras.ashfox.{states, rig, armor}` from a GLB container's JSON chunk without copying BIN data. */
 export const readGlbAshfoxMeta = (bytes: Uint8Array): GlbAshfoxMeta => {
   const ashfox = parseGlbContainer<{
-    extras?: { readonly ashfox?: { readonly rig?: ModelRigMeta; readonly armor?: ModelArmorMeta } };
+    extras?: { readonly ashfox?: GlbAshfoxMeta };
   }>(bytes)?.gltf.extras?.ashfox;
   if (!ashfox) return {};
   return {
+    ...(ashfox.states ? { states: ashfox.states } : {}),
     ...(ashfox.rig ? { rig: ashfox.rig } : {}),
     ...(ashfox.armor ? { armor: ashfox.armor } : {}),
   };

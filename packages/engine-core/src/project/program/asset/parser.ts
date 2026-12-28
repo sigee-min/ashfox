@@ -430,6 +430,7 @@ export class Parser implements AssetReader {
 
   private isAssemblyStatement(): boolean {
     return (
+      this.checkWord('states') ||
       this.checkWord('settings') ||
       this.checkWord('use') ||
       this.checkWord('connect') ||

@@ -316,7 +316,24 @@ export interface AssetMotionBinding {
   readonly span: SourceSpan;
 }
 
+export interface AssetStatesDecl {
+  readonly initial: string;
+  readonly poses: readonly {
+    name: string;
+    code: ProgramExpr;
+    entries: readonly import('./motionDecls').AssetPoseEntryDecl[];
+  }[];
+  readonly transitions: readonly {
+    from: string;
+    to: string;
+    properties: readonly AssetPropertyDecl[];
+    span: SourceSpan;
+  }[];
+  readonly span: SourceSpan;
+}
+
 export interface AssetAssemblyDecl {
+  readonly states?: AssetStatesDecl;
   readonly kind: 'asset';
   readonly exported: boolean;
   readonly id: string;

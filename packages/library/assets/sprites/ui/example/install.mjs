@@ -37,6 +37,17 @@ cpSync(
   '../../../../std/asset/furniture/spruce_chest.ashfox',
   root + '/assets/models/' + crate + '.ashfox',
 );
+const devices = [
+  { name: crate, family: 'models', format: 'glb' },
+  { name: 'signal_panel', family: 'models', format: 'glb' },
+  { name: 'hinge_creak', family: 'sounds', format: 'wav' },
+  { name: 'latch_clack', family: 'sounds', format: 'wav' },
+  { name: 'spark', family: 'vfx', format: 'glb' },
+];
+for (const { family, name } of devices.slice(1)) {
+  mkdirSync(root + '/assets/' + family, { recursive: true });
+  cpSync('devices/' + name + '.ashfox', root + '/assets/' + family + '/' + name + '.ashfox');
+}
 const config = {
   format: 'ashfox-workspace',
   version: 1,
@@ -54,7 +65,10 @@ const config = {
             name,
             path: 'sprites/' + path,
           })),
-          { name: crate, path: 'models/' + crate + '.ashfox' },
+          ...devices.map(({ name, family }) => ({
+            name,
+            path: family + '/' + name + '.ashfox',
+          })),
         ],
         modules: [{ subpath: './coast', path: 'sprites/coast.ashfox' }],
         dependencies: [],
@@ -64,10 +78,10 @@ const config = {
   include: ['assets/**/*.ashfox'],
   ignore: [],
   build: { directory: 'dist/build' },
-  exports: [...entries, { name: crate }].map(({ name }) => ({
+  exports: [...entries, ...devices].map(({ name, format = 'png' }) => ({
     name,
     entry: { packageName: 'ui', entryName: name },
-    format: name === crate ? 'glb' : 'png',
+    format,
     directory: 'dist/exports/' + name,
   })),
   packs: [
@@ -100,7 +114,11 @@ const config = {
           source: name,
           path: 'sprites/' + name,
         })),
-        { id: crate, source: crate, path: 'models/' + crate },
+        ...devices.map(({ name, family }) => ({
+          id: name,
+          source: name,
+          path: family + '/' + name,
+        })),
       ],
     },
   ],

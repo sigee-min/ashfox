@@ -198,7 +198,7 @@ Start with a floor. Fit separate boards around its edges and give the rim
 its own thickness. Each box has a textured inner face. Leave the centre
 empty all the way to the opening. A solid lid needs a clear pose before
 you can lift cargo through it. For example, the standard `spruce_chest`
-admits its load at 0.5 s in `lid_open`. The latch limits the route near
+admits its load in its held `open` state. The latch limits the route near
 the hinge, so the loading point sits toward the front.
 
 Save this as `travel_flask.ashfox`. It reuses the standard vessel’s foot,
@@ -246,7 +246,6 @@ and the zero-based index in `interior.props`, for example `JSON.stringify([house
 Pass the placement, generation, expected revision, leaf ID and value to
 `poseLeaf` in Three.js or `SpatialWorld::pose_leaf` in Bevy. Use the returned
 revision for the next sample. Hinges take degrees and slides take sixteenths.
-For `spruce_chest`, send `lid` values of 0, 36, 72 and 0 to open and close it.
 The game owns timing and clearance checks.
 
 Choose the asset that matches the scene.

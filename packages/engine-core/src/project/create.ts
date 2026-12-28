@@ -102,5 +102,6 @@ export const compiledModelToProjectDocument = (
   document.scene = model.scene;
   document.textures = options.copyTextures ? { ...model.textures } : model.textures;
   document.animations = model.animations;
+  if (model.states) document.states = model.states;
   return document;
 };

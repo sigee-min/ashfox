@@ -193,7 +193,7 @@ const readWaveBinding = (reader: AssetReader): AssetWaveBindingDecl => {
   });
 };
 
-const readPoseEntry = (reader: AssetReader): AssetPoseEntryDecl => {
+export const readPoseEntry = (reader: AssetReader): AssetPoseEntryDecl => {
   const start = reader.current();
   const target = readTargetPath(reader, 'Expected joint name in pose.');
   reader.expect('.', 'Pose entries require .position, .rotation, or .scale.');

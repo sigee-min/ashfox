@@ -1,12 +1,12 @@
 import {
   SOCKET_ROLES,
   JOINT_ROLES,
-  LEAF_MOTIONS,
   LIMBS,
   SIDES,
   LOCOMOTION,
   LIMB_PAIRS,
 } from '../../../model/joint';
+import { LEAF_MOTIONS } from '../../../../../library/sdk/spec/gameNested';
 import { MOTION_PURPOSES, CUE_SEMANTICS } from '../../../../../library/sdk/language/motion';
 import { TRANSFORM_CHANNELS } from '../../../model/motion';
 import { ASSET_VALUE_TYPES, ASSET_CURVES } from '../asset/baseTypes';
@@ -120,6 +120,11 @@ export const geometrySchemas = deepFreeze(
   ),
 );
 export const modelSchemas = deepFreeze({
+  transition: schema('transition', {
+    duration: expressionField,
+    sound: text,
+    vfx: text,
+  }),
   assembly: schema('model', {
     skeleton: { ...ref(), duplicate: 'duplicate-skeleton' },
     motions: {

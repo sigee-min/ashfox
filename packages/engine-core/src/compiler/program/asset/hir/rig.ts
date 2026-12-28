@@ -1118,6 +1118,87 @@ const bindActions = (s: LowerScope, decl: AssetAssemblyDecl, rig: TypedRigContra
   return result.ok ? result : s.fail(decl.span, result.code, result.message);
 };
 
+type StateSource = NonNullable<AssetAssemblyDecl['states']>;
+type States = NonNullable<TypedAssetAssembly['states']>;
+function stateValues(s: LowerScope, pose: StateSource['poses'][number], parts: States['parts']) {
+  const entries = new Map(pose.entries.map((e) => [e.target, e]));
+  if (entries.size !== parts.length || entries.size !== pose.entries.length)
+    s.badProp(pose.code.span, 'Specify each rigid part once.');
+  return parts.map(({ joint, motion }) => {
+    const entry = entries.get(joint);
+    const hinge = motion.startsWith('hinge');
+    if (!entry || entry.property !== (hinge ? 'rotation' : 'position')) {
+      s.badProp(pose.code.span, 'Missing or invalid rigid channel for ' + joint);
+      return 0;
+    }
+    const axis = 'xyz'.indexOf(motion.slice(-1));
+    const v = s.vec3(entry.value, hinge ? 'vec3<degree>' : 'vec3<unit>');
+    if (
+      !v ||
+      v.some((n, i) => !Number.isFinite(n) || Math.abs(n) > (i !== axis ? 0 : hinge ? 180 : 256))
+    )
+      s.badProp(entry.span, 'Invalid local displacement for ' + motion);
+    return v?.[axis] ?? 0;
+  });
+}
+
+function stateTransitions(
+  s: LowerScope,
+  source: StateSource,
+  codes: Map<string, number>,
+): States['transitions'] {
+  const seen = new Set<number>();
+  return source.transitions.map((edge) => {
+    const from = codes.get(edge.from) ?? -1,
+      to = codes.get(edge.to) ?? -1;
+    const id = from * 16 + to;
+    if (from < 0 || to < 0 || from === to || seen.has(id))
+      s.badProp(edge.span, 'Expected distinct known states and a unique directed edge.');
+    seen.add(id);
+    let duration = 0;
+    const cues: States['transitions'][number]['cues'][number][] = [];
+    for (const { name, value, span } of edge.properties) {
+      if (name === 'duration') duration = s.scalar(value, 'second') ?? 0;
+      else if (
+        (name === 'sound' || name === 'vfx') &&
+        value.kind === 'string' &&
+        value.value.trim()
+      )
+        cues.push({ kind: name, name: value.value });
+      else s.badProp(span, 'Expected a sound or VFX binding.');
+    }
+    if (!Number.isFinite(duration) || duration < 0 || duration > 10)
+      s.badProp(edge.span, 'Transition duration must be 0..10 seconds.');
+    return { from, to, duration, cues };
+  });
+}
+
+function buildStates(s: LowerScope, source: StateSource, rig: TypedRigContract): States {
+  const parts = Object.values(rig.joints).flatMap((j) =>
+    j.leaf ? [{ joint: j.id, motion: j.leaf }] : [],
+  );
+  if (!parts.length || parts.length > 16)
+    s.badProp(source.span, 'States require 1..16 rigid parts.');
+  const codes = new Map<string, number>();
+  const used = new Set<number>();
+  const poses = source.poses.map((pose) => {
+    const code = Number(exactInt(s.eval(pose.code, 'integer')) ?? -1n);
+    if (codes.has(pose.name) || used.has(code) || code < 0 || code > 15)
+      s.badProp(pose.code.span, 'Expected unique state name and code in 0..15.');
+    codes.set(pose.name, code);
+    used.add(code);
+    return { name: pose.name, code, values: stateValues(s, pose, parts) };
+  });
+  const initial = codes.get(source.initial);
+  if (initial === undefined) s.badProp(source.span, 'Expected a declared initial state.');
+  return {
+    initial: initial ?? 0,
+    parts,
+    poses,
+    transitions: stateTransitions(s, source, codes),
+  };
+}
+
 export const buildAssetAssembly = (
   s: LowerScope,
   entry: AssemblyEntry,
@@ -1162,6 +1243,7 @@ export const buildAssetAssembly = (
     settings,
     skeleton: skeleton.symbol,
     actions: selection.actions,
+    ...(decl.states ? { states: buildStates(s, decl.states, rig) } : {}),
     motions: selection.motions.map((m) => m.symbol),
     uses: typedUses,
     connections: buildAssemblyConnections(s, decl, instances, rig),

@@ -11,6 +11,7 @@ export {
   GAME_NESTED_WIRES,
   GAME_WIRE_LIMITS,
   isStreamedSoundVariant,
+  gameModelPayloadError,
   readGameAssetsManifest,
   spriteNineSliceError,
   type GameAssetWire,

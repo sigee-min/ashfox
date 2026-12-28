@@ -1,0 +1,31 @@
+ashfox 1
+model signal_panel {
+  import "std/asset/furniture/finishes" as finishes;
+  resource SignalRig : rig_contract {
+    joint root { parent = none; role = root; channels = rotation; }
+    joint panel { parent = root; role = prop; leaf = slide_x; channels = position; }
+  }
+  skeleton Frame : SignalRig {
+    bind root { parent_origin = (0u,0u,0u); }
+    bind panel { parent_origin = (0u,1u,0u); }
+  }
+  component Signal {
+    requires rig frame : SignalRig;
+    requires surface skin : finishes.SpruceChestFinish;
+    bind bone root to frame.root;
+    bind bone panel to frame.panel;
+    geometry {
+      bone root { cube stop { at = (-8u,1u,-2u); size = (1u,2u,4u); surface = skin.spruce1; } cube rail { at = (-8u,0u,-2u); size = (16u,1u,4u); surface = skin.oak1; } }
+      bone panel { cube sign { at = (-7u,1u,-1u); size = (6u,8u,2u); surface = skin.brass1; } }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = Frame;
+  states {
+    initial = docked;
+    state docked = 2 { panel.position = (0u,0u,0u); }
+    state raised = 5 { panel.position = (8u,0u,0u); }
+    transition docked to raised { duration = 0.25s; sound = "latch_clack"; vfx = "spark"; }
+  }
+  use body : Signal { frame = SignalRig; skin = finishes.SpruceChestFinish; }
+}

@@ -68,6 +68,16 @@ export const validateDocument = (document: ProjectDocument, add: FindingSink): v
       message: `Unsupported project schema version "${document.schemaVersion}".`,
       path: 'schemaVersion',
     });
+  for (const { joint, motion } of document.states?.parts ?? []) {
+    const node = document.scene.nodes[joint];
+    if (node?.kind !== 'bone' || node.leaf !== motion)
+      add({
+        code: 'document.required_value',
+        severity: 'error',
+        path: 'states.parts',
+        message: 'Invalid rigid target ' + joint,
+      });
+  }
   validateIdentity(document, add);
   validateSettings(document, add);
 };

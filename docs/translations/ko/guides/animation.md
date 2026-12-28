@@ -212,7 +212,7 @@ Bevy에서는 `ashfoxTravel`을 `ashfox_bevy::animation::TravelCurve`로 읽고 
 | `actor/arbalist`, `actor/arcanist`                                   | 석궁병은 `aim`, `fire`, `reload`를, 마법사는 `staff_cast`, `channel_loop`, `area_burst`를 재생하세요. |
 | `actor/raider`                                                       | `sprint_frenzy`, `barricade_bash`                                                                     |
 | `creature/timber_wolf`, `creature/ember_cap`, `creature/ridge_eagle` | 각각 `pounce`, `hop`, `glide`를 재생하세요.                                                           |
-| `prop/marsh_reeds`, `furniture/spruce_chest`                         | 각각 `sway`, `lid_open`을 재생하세요.                                                                 |
+| `prop/marsh_reeds`                         | `sway`                                                                 |
 
 더 작은 세트가 필요하면 리그가 호환되는 모델에 필요한 모션 모듈만 가져온 뒤 `motions`에 사용할 동작을 지정하세요. 두 동작이 같은 모션을 쓰더라도 내보내는 트랙은 하나입니다.
 
