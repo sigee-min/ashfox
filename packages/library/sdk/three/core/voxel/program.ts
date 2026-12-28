@@ -9,6 +9,7 @@ import { clusterIds } from '../post/motion';
 
 interface VoxelTables {
   voxelCount: { value: number };
+  voxelGaps: { value: Int32Array };
   voxelTrim?: { value: THREE.DataTexture };
   voxelHidden?: { value: Uint32Array };
   voxelRows: { value: THREE.DataTexture };
@@ -16,6 +17,7 @@ interface VoxelTables {
 }
 const voxelDeclarations = `
 uniform float voxelUvScale;
+uniform ivec2 voxelGaps[7];
 #ifdef VOXEL_TRIM
 uniform highp sampler2D voxelTrim;
 uniform int voxelCount;
@@ -37,6 +39,11 @@ out vec4 voxelTint;
 `;
 const voxelVertex = `
 int quad=gl_VertexID>>2;
+for(int i=0;i<7;i++){
+  ivec2 gap=voxelGaps[i];
+  if(gap.y==0 || quad<gap.x)break;
+  quad+=gap.y;
+}
 int address=quad;
 #ifdef VOXEL_TRIM
 if(quad>=voxelCount)address=0;

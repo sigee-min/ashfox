@@ -162,12 +162,11 @@ impl Page<'_> {
                 self.repack(blocks, extra)?;
             }
         }
-        let quads = mesher.build(&self.brick, halos.each_ref().map(Option::as_ref))?;
-        self.quads.clear();
-        self.quads
-            .try_reserve_exact(quads.len())
-            .map_err(|_| Error::Capacity)?;
-        self.quads.extend_from_slice(quads);
+        self.ends = mesher.page(
+            &self.brick,
+            halos.each_ref().map(Option::as_ref),
+            &mut self.quads,
+        )?;
         if self.ground.is_some() {
             self.ground_sides(halos[3].as_ref())?;
         }

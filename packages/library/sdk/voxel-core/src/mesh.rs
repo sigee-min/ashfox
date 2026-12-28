@@ -169,11 +169,47 @@ impl Mesher {
         Ok(quads.len())
     }
 
-    pub(super) fn build(
+    // Stable counting scatter from the existing direction-ordered staging buffer.
+    // Glass stays in emission order for blending.
+    pub(super) fn page(
         &mut self,
         brick: &Brick,
         neighbors: [Option<&Brick>; 6],
-    ) -> Result<&[Quad], Error> {
+        out: &mut Vec<Quad>,
+    ) -> Result<[u32; 13], Error> {
+        let quads = self.build(brick, neighbors)?;
+        let bucket = |[lo, hi]: Quad| {
+            let group = brick.palette.faces[(hi >> 21) as usize].rule.min(2);
+            (6 * group
+                + if group == 2 {
+                    0
+                } else {
+                    2 * (lo >> 30) + ((hi >> 20) & 1)
+                }) as usize
+        };
+        let mut ends = [0u32; 13];
+        for &q in quads {
+            ends[bucket(q)] += 1;
+        }
+        let mut start = 0;
+        for end in &mut ends {
+            let n = *end;
+            *end = start;
+            start += n;
+        }
+        out.clear();
+        out.try_reserve_exact(quads.len())
+            .map_err(|_| Error::Capacity)?;
+        out.resize(quads.len(), [0; 2]);
+        for &q in quads {
+            let cursor = &mut ends[bucket(q)];
+            out[*cursor as usize] = q;
+            *cursor += 1;
+        }
+        Ok(ends)
+    }
+
+    fn build(&mut self, brick: &Brick, neighbors: [Option<&Brick>; 6]) -> Result<&[Quad], Error> {
         self.staged.clear();
         for (face, halo) in neighbors.into_iter().enumerate() {
             self.direction(brick, halo, Direction::new(face))?;

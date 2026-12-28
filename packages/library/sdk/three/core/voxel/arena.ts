@@ -50,7 +50,9 @@ function voxelWrite(
   first = 0,
 ) {
   const gl = renderer.getContext() as WebGL2RenderingContext;
-  const props = renderer.properties.get(tex) as { __webglTexture?: WebGLTexture };
+  const props = renderer.properties.get(tex) as {
+    __webglTexture?: WebGLTexture;
+  };
   if (!props.__webglTexture || gl.isContextLost()) return false;
   renderer.state.bindTexture(gl.TEXTURE_2D, props.__webglTexture);
   try {
@@ -112,7 +114,10 @@ function voxelLayout(capacity: number, draws: readonly VoxelDraw[], faces: reado
 class VoxelBank {
   readonly geometry = new THREE.BufferGeometry();
   count = 0;
-  panes = 0;
+  readonly ends = new Uint32Array(13);
+  get panes() {
+    return this.ends[12]! - this.ends[11]!;
+  }
   readonly rows: THREE.DataTexture;
   light: THREE.DataTexture;
   fence: WebGLSync | null = null;
@@ -142,13 +147,8 @@ class VoxelBank {
       for (const name of ['_sky_edge', '_light_st'])
         this.geometry.setAttribute(name, layout.lighting);
   }
-  range(memory: Uint32Array, words: number, count: number, faces: number) {
-    // Count only emitted quads. An imported palette row can outlive its final face.
-    this.panes = 0;
-    for (let i = 0; i < count; i++) {
-      const row = memory[words + i * 2 + 1]! >>> 21;
-      if (memory[faces + row * 3 + 2]! > 1) this.panes++;
-    }
+  range(memory: Uint32Array, ends: number, count: number) {
+    this.ends.set(memory.subarray(ends, ends + 13));
     this.count = count + (this.trim?.source.triangles ?? 0);
     this.geometry.setDrawRange(0, this.count * 6);
   }
@@ -173,6 +173,25 @@ class VoxelBank {
 // A page replacement changes the brick. Authored trim extending beyond it is
 // published separately by the exact carrier row that changed.
 const brickCasterBounds = new THREE.Box3(new THREE.Vector3(), new THREE.Vector3(16, 16, 16));
+const voxelInverse = new THREE.Matrix4();
+const voxelEye = new THREE.Vector3();
+function voxelDirections(camera: THREE.Camera, world: THREE.Matrix4) {
+  const inverse = voxelInverse.copy(world).invert();
+  let high = 0;
+  if (camera instanceof THREE.PerspectiveCamera) {
+    voxelEye.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(inverse);
+    high = 16;
+  } else if (camera instanceof THREE.OrthographicCamera) {
+    voxelEye.setFromMatrixColumn(camera.matrixWorld, 2).transformDirection(inverse);
+  } else return 63;
+  let mask = 63;
+  for (let axis = 0; axis < 3; axis++) {
+    const eye = voxelEye.getComponent(axis);
+    if (eye < -1e-6) mask &= ~(2 << (axis * 2));
+    if (eye > high + 1e-6) mask &= ~(1 << (axis * 2));
+  }
+  return mask;
+}
 class VoxelSlot {
   readonly meshes: THREE.Mesh[] = [];
   readonly tables: VoxelTables;
@@ -224,6 +243,7 @@ class VoxelSlot {
     this.reserve = this.live;
     this.tables = {
       voxelCount: { value: 0 },
+      voxelGaps: { value: new Int32Array(14) },
       voxelRows: { value: this.live.rows },
       voxelLight: { value: this.live.light },
     };
@@ -264,9 +284,44 @@ class VoxelSlot {
           mount.sources.get(frame.id),
         ),
       );
+      this.bindRanges(mesh, pane);
       this.meshes.push(mesh);
     }
     if (draw.terrain) this.terrain = mount.terrain(draw.at);
+  }
+  private bindRanges(mesh: THREE.Mesh, pane: boolean) {
+    const material = mesh.material as THREE.Material;
+    const before = material.onBeforeRender;
+    const gaps = this.tables.voxelGaps.value;
+    material.onBeforeRender = (renderer, scene, camera, geometry, object, group) => {
+      before.call(material, renderer, scene, camera, geometry, object, group);
+      const { ends, count } = this.live;
+      if (pane) {
+        geometry.setDrawRange(ends[11]! * 6, (count - ends[11]!) * 6);
+        return;
+      }
+      const visible =
+        material.side === THREE.FrontSide ? voxelDirections(camera, object.matrixWorld) : 63;
+      // At most one sign per axis per solid material, plus the glass range.
+      // Compact the ordinals only. Trim still follows the last voxel quad.
+      let skipped = 0,
+        cursor = 0;
+      for (let i = 0; i < ends.length; i++) {
+        const start = i ? ends[i - 1]! : 0;
+        const length = ends[i]! - start;
+        if (!length || (i < 12 && visible & (1 << (i % 6)))) continue;
+        gaps[cursor++] = start;
+        gaps[cursor++] = length;
+        skipped += length;
+      }
+      geometry.setDrawRange(0, (count - skipped) * 6);
+    };
+    const after = mesh.onAfterRender;
+    mesh.onAfterRender = (...args) => {
+      gaps.fill(0);
+      mesh.geometry.setDrawRange(0, this.live.count * 6);
+      after.call(mesh, ...args);
+    };
   }
   private show() {
     const { panes, trim } = this.live;
@@ -373,6 +428,7 @@ class VoxelArena implements VoxelPageSink {
     bytes: number,
     at: VoxelPoint,
     empty: boolean,
+    ends: number,
   ) {
     if (this.disposed || this.gl.isContextLost()) return false;
     const draw = this.draws[tile] ?? {
@@ -397,7 +453,10 @@ class VoxelArena implements VoxelPageSink {
     const bank = slot.spare;
     slot.geometry = words !== 0;
     this.pending[this.count++] = slot;
-    if (slot.geometry && !this.geometry(bank, memory, words, count, fractions, ranks, faces, rows))
+    if (
+      slot.geometry &&
+      !this.geometry(bank, memory, words, count, fractions, ranks, faces, rows, ends)
+    )
       return false;
     if (bytes && bytes !== (draw.terrain ? size * 16 : 195 * 256)) return false;
     if (draw.terrain && !bytes) return true;
@@ -412,6 +471,7 @@ class VoxelArena implements VoxelPageSink {
     ranks: number,
     faces: number,
     rows: number,
+    ends: number,
   ) {
     if (count) {
       // Two packed quads per RGBA32UI texel after the face palette.
@@ -423,7 +483,7 @@ class VoxelArena implements VoxelPageSink {
       if (!voxelWrite(this.mount.renderer, bank.rows, height, bank.first)) return false;
       this.uploaded += height * 1024;
     }
-    bank.range(memory, words / 4, count, faces / 4);
+    bank.range(memory, ends / 4, count);
     return this.palette(bank, memory, fractions / 4, ranks, faces / 4, rows);
   }
   private palette(

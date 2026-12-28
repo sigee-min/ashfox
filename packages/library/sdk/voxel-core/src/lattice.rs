@@ -83,7 +83,7 @@ impl World<'_> {
         mut emit: impl FnMut(usize, &[u8]) -> Result<(), Error>,
     ) -> Result<(), Error> {
         for &i in indices {
-            let Some((_, quads)) = self.geometry(i) else {
+            let Some((_, quads, _)) = self.geometry(i) else {
                 continue;
             };
             if quads.is_empty() {

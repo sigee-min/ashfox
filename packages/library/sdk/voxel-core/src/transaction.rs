@@ -198,6 +198,10 @@ pub struct Dirty {
     pub tile: usize,
     pub geometry: bool,
 }
+/// Brick, packed quads and exclusive ends for six opaque directions, six
+/// cutout directions and one unsplit pane range, all from the same revision.
+pub type Geometry<'a> = (&'a Brick, &'a [Quad], &'a [u32; 13]);
+
 pub(crate) struct Page<'a> {
     pub section_state: u16,
     pub ids: Cow<'a, [u16]>,
@@ -207,6 +211,7 @@ pub(crate) struct Page<'a> {
     pub brick: Brick,
     pub mapping: Vec<(u16, u16)>,
     pub quads: Vec<Quad>,
+    pub ends: [u32; 13],
 }
 impl Page<'_> {
     fn new(cap: usize) -> Result<Self, Error> {
@@ -221,6 +226,7 @@ impl Page<'_> {
             brick: Brick::empty(Arc::new(Palette::decode(&[0; 5])?)),
             mapping: Vec::new(),
             quads,
+            ends: [0; 13],
         })
     }
     fn copy(&mut self, src: &Self) {
@@ -233,6 +239,7 @@ impl Page<'_> {
         Arc::make_mut(&mut self.brick.grid).clone_from(&src.brick.grid);
         self.mapping.clone_from(&src.mapping);
         self.quads.clone_from(&src.quads);
+        self.ends = src.ends;
     }
 }
 /// Stable directory ordinals never address page storage directly.
@@ -487,13 +494,13 @@ impl<'a> World<'a> {
     pub fn tile(&self, i: usize) -> Option<&Tile<'a>> {
         self.tiles.get(i).filter(|t| t.base.is_some())
     }
-    pub fn geometry(&self, tile: usize) -> Option<(&Brick, &[Quad])> {
+    pub fn geometry(&self, tile: usize) -> Option<Geometry<'_>> {
         self.tiles.get(tile)?.base?;
         if !self.tiles[tile].draw {
             return None;
         }
         let p = &self.live[tile];
-        Some((&p.brick, &p.quads))
+        Some((&p.brick, &p.quads, &p.ends))
     }
     pub fn light_page(&self, tile: usize) -> Option<&[u8]> {
         self.tiles.get(tile)?.base?;
@@ -783,10 +790,10 @@ impl<'a> Pending<'_, 'a> {
     pub fn dirty(&self) -> &[Dirty] {
         &self.world.dirty
     }
-    pub fn geometry(&self, slot: usize) -> Option<(&Brick, &[Quad])> {
+    pub fn geometry(&self, slot: usize) -> Option<Geometry<'_>> {
         self.dirty().get(slot)?;
         let p = &self.world.staged[slot];
-        Some((&p.brick, &p.quads))
+        Some((&p.brick, &p.quads, &p.ends))
     }
     pub fn light(&self, slot: usize) -> Option<&[u8]> {
         self.dirty().get(slot)?;
