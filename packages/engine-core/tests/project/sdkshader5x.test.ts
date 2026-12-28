@@ -138,7 +138,7 @@ export function run(brokenStock: boolean) {
   const hooks = load().THREE_V185_MATERIAL_HOOKS;
   // x, y, z, intensity, range: lit, off, out of range, lit just inside its range.
   const lamps = [[-3, 1, 0, 8, 6], [3, 1, 0, 0, 6], [0, 9, 0, 8, 2], [0, 1, 3, 60, 1.1]];
-  const draw = (cascaded: boolean, points: number[][], header = '', unpatched = false) => {
+  const draw = (cascaded: boolean, points: number[][], header = '', unpatched = false, paint?: number) => {
     const renderer = new THREE.WebGLRenderer({ preserveDrawingBuffer: true });
     renderer.setSize(64, 64, false);
     renderer.shadowMap.enabled = true;
@@ -150,6 +150,16 @@ export function run(brokenStock: boolean) {
     camera.updateMatrixWorld();
     const material = new THREE.MeshStandardMaterial();
     const ground = new THREE.Mesh(new THREE.BoxGeometry(12, 1, 12), material);
+    if (paint !== undefined) {
+      const atlas = new THREE.DataTexture(new Uint8Array([255,0,0,255, 0,0,0,255]), 2, 1);
+      atlas.needsUpdate = true;
+      atlas.repeat.x = 0.5;
+      material.map = material.emissiveMap = atlas;
+      material.emissive.set(0xffffff);
+      material.userData.ashfoxPatches = [{ mask: 1, value: 1, rect: [0,0,0.5,1], offset: [0.5,0] }];
+      ground.userData.ashfoxChoice = paint;
+      hooks.bindPaint(material);
+    }
     ground.receiveShadow = true;
     scene.add(ground);
     for (const [x, y, z, power, range] of points) {
@@ -163,7 +173,7 @@ export function run(brokenStock: boolean) {
       const csm = hooks.createCsm({ camera, parent: scene, cascades: 2, lightDirection: down });
       csm.setupMaterial(material);
       csm.update();
-    } else scene.add(new THREE.DirectionalLight(0xffffff, 2));
+    } else if (paint === undefined) scene.add(new THREE.DirectionalLight(0xffffff, 2));
     const compile = material.onBeforeCompile;
     material.onBeforeCompile = (shader, r) => {
       compile.call(material, shader, r);
@@ -180,6 +190,8 @@ export function run(brokenStock: boolean) {
     renderer.forceContextLoss();
     return { px, light: px.reduce((sum, v, i) => (i % 4 === 3 ? sum : sum + v), 0) };
   };
+  ok(draw(false, [], '', false, 0).light > 0, 'open iris emits');
+  eq(draw(false, [], '', false, 1).light, 0, 'closed lids select the dark emissive tile');
   const noSun = '#define ASHFOX_POM_SHADOW_STEPS 1\nfloat ashfoxSunTransmission = 0.0;\n';
   const pcssShadow = '#define ASHFOX_CSM_PCSS\nfloat ashfoxGetCsmShadowPcss(sampler2DShadow m, vec2 s, float i, float b, float r, vec4 c) { return 0.0; }\n';
   for (const cascaded of [false, true]) {
