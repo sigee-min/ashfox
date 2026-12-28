@@ -35,7 +35,7 @@ const VIEWS = {
   fantasy_harbor:
     'camera = perspective; at = (92m, 34m, 96m); target = (-2m, 12m, 6m); camera { fov = 56; } stage = golden_hour; weather = clear;',
   watershed_frontier:
-    'camera = perspective; at = (43m, 52m, -47m); target = (-8m, 31m, -91m); camera { fov = 58; } stage = noon; weather = clear;',
+    'camera = perspective; at = (19m, 24m, -57m); target = (-9m, 26m, -77m); camera { fov = 68; } stage = golden_hour; weather = clear;',
   climbing_gecko: 'azimuth = 52; elevation = 30; zoom = 0.74;',
   gliding_ray: 'azimuth = 36; elevation = 30; zoom = 1.15;',
   orchard_automaton: 'azimuth = 36; elevation = 18;',

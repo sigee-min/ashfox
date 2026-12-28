@@ -1,5 +1,5 @@
 {
-  "revision": "68adc80c3cb3a39dcfb84bca5c5a288f20fbc8d7",
+  "revision": "cfe881e71f429689470d3e9de4ffa8ec0e624c8b",
   "command": "ashfox render <source> --view still --output <id>.png",
   "capture": {
     "size": [
@@ -166,10 +166,10 @@
     "watershed_frontier": {
       "source": "docs/showcase/assets/worlds/watershed_frontier.ashfox",
       "sourceDigest": "351cb0051e66f91a772cfcfa0f24326a88b8e13fe5a5d45711d4ae6395f1064c",
-      "view": "camera = perspective; at = (43m, 52m, -47m); target = (-8m, 31m, -91m); camera { fov = 58; } stage = noon; weather = clear;",
+      "view": "camera = perspective; at = (19m, 24m, -57m); target = (-9m, 26m, -77m); camera { fov = 68; } stage = golden_hour; weather = clear;",
       "files": {
-        "/assets-previews/watershed-frontier.webp": "49755095f620172bed44bec11200c740ebd55791e5078297170baefe99ded61c",
-        "/assets-previews/watershed-frontier-thumb.webp": "a92dfc3867f96b67fda5361ae41e168467588bc190e6b1bf2418238babcbcf81"
+        "/assets-previews/watershed-frontier.webp": "6d9e1fc9f75c51c52f836d5f840ed9017c75871cd7fda6ef8e40b341cf07b760",
+        "/assets-previews/watershed-frontier-thumb.webp": "0d955194c2f0a65e268bc66b18757eb04f1812446905adbe9fdf183905c55452"
       }
     }
   }
