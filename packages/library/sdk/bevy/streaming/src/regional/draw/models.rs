@@ -296,15 +296,17 @@ struct FragmentSet {
     roots: Vec<Entity>,
 }
 
-fn stage_fragments(
-    open: &mut OpenWorld,
-    commands: &mut Commands,
-    scenes: &Scenes,
-    look: &Dress,
-) -> Result<(), String> {
+fn stage_fragments(open: &mut OpenWorld, commands: &mut Commands, scenes: &Scenes, look: &Dress) {
     let Some(cover) = open.incoming.as_ref().map(|c| &c.0).or(open.cover.as_ref()) else {
-        return Ok(());
+        return;
     };
+    if open
+        .rejected
+        .as_ref()
+        .is_some_and(|(failed, _)| failed == cover)
+    {
+        return;
+    }
     let models = &mut open.picture.models;
     let count = models.buildings.len();
     models
@@ -314,7 +316,7 @@ fn stage_fragments(
         models.prepared = None;
     }
     if models.prepared.as_ref() == Some(cover) {
-        return Ok(());
+        return;
     }
     models.prepared = None;
     let mut keep = HashSet::new();
@@ -398,7 +400,17 @@ fn stage_fragments(
         Ok(())
     })();
     models.buildings = buildings;
-    result?;
+    if let Err(why) = result {
+        let why = format!("structure fragment: {why}");
+        // A building can enter after the voxel cover that selected its fragments.
+        if open.announced {
+            open.rejected = Some((cover.clone(), why));
+            open.incoming = None;
+        } else {
+            open.failure = Some(why);
+        }
+        return;
+    }
     models.fragments.retain(|key, model| {
         if keep.contains(key) {
             return true;
@@ -410,7 +422,6 @@ fn stage_fragments(
         false
     });
     models.prepared = complete.then(|| cover.clone());
-    Ok(())
 }
 
 impl Models {
@@ -897,16 +908,7 @@ pub(crate) fn raise_models(
             key: scenes.look.key.clone(),
             arrays: picture.arrays.clone(),
         };
-        if let Err(why) = stage_fragments(open, &mut commands, &scenes, &look) {
-            let why = format!("structure fragment: {why}");
-            if open.announced
-                && let Some((cover, _)) = open.incoming.take()
-            {
-                open.rejected = Some((cover, why));
-            } else {
-                open.failure = Some(why);
-            }
-        }
+        stage_fragments(open, &mut commands, &scenes, &look);
         for (key, tile) in raise(open, &mut commands, &scenes, &look, &mut cluster_assets) {
             uploads.wait((serial, key), tile);
         }

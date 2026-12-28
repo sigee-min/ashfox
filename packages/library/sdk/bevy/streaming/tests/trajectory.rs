@@ -690,6 +690,7 @@ fn harbor_cover() {
     use bevy::{camera::RenderTarget, prelude::*};
     use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
     static STEP: AtomicUsize = AtomicUsize::new(0);
+    static BLOCKED: AtomicUsize = AtomicUsize::new(0);
     static SHELL: AtomicUsize = AtomicUsize::new(0);
     struct Delay(FileAssetReader);
     impl AssetReader for Delay {
@@ -697,6 +698,7 @@ fn harbor_cover() {
             let gates = ["tiles/1_0_-2.pack", "tiles/1_-2_0.pack", "tiles/4_1_0.pack"];
             for (i, file) in gates.iter().enumerate() {
                 while p.ends_with(file) && STEP.load(Relaxed) <= i {
+                    BLOCKED.store(1, Relaxed);
                     bevy::tasks::futures_lite::future::yield_now().await;
                 }
             }
@@ -741,7 +743,7 @@ fn harbor_cover() {
     };
     // Jump away from a held entry sibling before the first atomic swap.
     move_to(&mut a, dock, Vec3::NEG_Z);
-    until(&mut a, &|a| state(a).stats().is_some_and(|s| s.ready > 0));
+    until(&mut a, &|_| BLOCKED.load(Relaxed) > 0);
     assert!(!ready(&a) && state(&a).shown_tiles().is_empty());
     type Water = MeshMaterial3d<ashfox_bevy_look::AshfoxWaterMaterial>;
     let mut water = a.world_mut().query_filtered::<&Visibility, With<Water>>();
@@ -779,11 +781,12 @@ fn harbor_cover() {
     for (at, reads) in [(near, 1), (dock, 1), (near, 2)] {
         move_to(&mut a, at, Vec3::NEG_X);
         tick(&mut a, 2);
-        until(&mut a, &|a| state(a).stats().unwrap().settled);
-        assert_eq!(
-            state(&a).stats().unwrap().failed > 0,
-            at == near && reads == 1
-        );
+        until(&mut a, &|a| {
+            let s = state(a).stats().unwrap();
+            s.failed > 0 || s.settled
+        });
+        let failed = state(&a).stats().unwrap().failed;
+        assert_eq!(failed, usize::from(at == near && reads == 1));
         assert_eq!(SHELL.load(Relaxed), reads);
     }
     let index = state(&a).index().unwrap();
