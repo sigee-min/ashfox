@@ -134,12 +134,19 @@ export const workspace = (check: 'inputs' | 'files' | 'reuse') =>
         spec.checkRegionalArrayFile(read(path), array, path);
     }
     assert.equal(header.arrays.archetype?.uvScale, 65535 / 256, 'a UV step is 1/256 of a tile');
-    for (const { id, maps, files: own } of header.archetypes) {
-      const { doc } = parseGlb(read(own[0]!.path));
-      assert.ok(!('images' in doc) && !('textures' in doc), `${id} holds an image`);
-      for (const { attributes } of maps ? [] : doc.meshes!.flatMap((mesh) => mesh.primitives)) {
-        const uv = doc.accessors![attributes.TEXCOORD_0!]!;
-        assert.deepEqual([uv.componentType, uv.normalized], [5123, true], `${id} has float UVs`);
+    for (const { id, maps, files, fragments } of header.archetypes) {
+      const geometry = fragments
+        ? Object.values(fragments)
+            .flat()
+            .map((f) => f.file)
+        : files.filter((f) => f.role === 'exterior.glb');
+      for (const { path } of geometry) {
+        const { doc } = parseGlb(read(path));
+        assert.ok(!('images' in doc) && !('textures' in doc), `${id} holds an image`);
+        for (const { attributes } of maps ? [] : doc.meshes!.flatMap((mesh) => mesh.primitives)) {
+          const uv = doc.accessors![attributes.TEXCOORD_0!]!;
+          assert.deepEqual([uv.componentType, uv.normalized], [5123, true], `${id} has float UVs`);
+        }
       }
     }
     const lamp = header.archetypes.find((a) => a.id === 'kit.lamp')!;
@@ -174,7 +181,7 @@ export const workspace = (check: 'inputs' | 'files' | 'reuse') =>
       .flatMap((tile) => (tile.level ? [] : placementsOf(first.directory, tile)))
       .filter((placed) => placed.archetype === kind);
     assert.equal(standing.length, 3, 'trees placed');
-    const tree = parseGlb(read(header.archetypes[kind]!.files[0]!.path)).doc;
+    const tree = parseGlb(read(header.archetypes[kind]!.fragments!.distant[0]!.file.path)).doc;
     const leaves = tree.materials!.findIndex(
       (m) => m.name === 'world_leaf_block' && m.alphaMode === 'MASK',
     );
