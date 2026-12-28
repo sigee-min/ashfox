@@ -104,7 +104,7 @@ const renderSource = async (workRoot, source, shots) => {
   await writeFile(file, `${text.slice(0, -1)}${views.join('')}}\n`);
   const output = path.join(workRoot, 'png');
   // Several views in one command are for worlds only.
-  const batches = source === HARBOR ? [shots] : shots.map((shot) => [shot]);
+  const batches = source.startsWith('worlds/') ? [shots] : shots.map((shot) => [shot]);
   for (const batch of batches) {
     const target = batch.length > 1 ? output : path.join(output, `${viewName(batch[0][0])}.png`);
     cli(
