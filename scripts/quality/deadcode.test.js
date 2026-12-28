@@ -84,6 +84,7 @@ try {
   assert.deepStrictEqual(
     [...packageExportEntries(path.join(__dirname, '../../packages/render-core'))].sort(),
     [
+      'packages/render-core/src/build.ts',
       'packages/render-core/src/capture/buildCaptureTimeline.ts',
       'packages/render-core/src/capture/gifCaptureSurface.ts',
       'packages/render-core/src/index.ts',

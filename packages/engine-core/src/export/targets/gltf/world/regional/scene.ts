@@ -20,7 +20,6 @@ import {
   projectAmbienceLayerWire,
   resolveWorldAmbience,
 } from '../../../../../compiler/world/ambienceDesign';
-import { deriveTimeStages } from '../../../../../compiler/world/atmoLook';
 import type { StructureGrid } from '../../../../../compiler/structure/contract';
 import type { WalkCell } from '../../../../../compiler/world/access';
 import type { RegionalInput, RegionalPlan } from '../../../../../compiler/world/regional';
@@ -33,7 +32,10 @@ import { bindLookBlock } from '../../../../../project/directory/lookDecl';
 import { capabilityPath } from '../../../../../project/stdlib/defaults';
 import type { RecordScope } from '../../../../../project/stdlib/records';
 import { failWorld } from '../../../../../project/world/failure';
-import { atmosphereFromLook } from '../../../../../../../library/sdk/spec/lookAtmosphere';
+import {
+  atmosphereFromLook,
+  deriveTimeStages,
+} from '../../../../../../../library/sdk/spec/lookAtmosphere';
 import type { RegionalScene } from '../../../../../../../library/sdk/spec/regionalIndex';
 import { resolveDesigns } from './designs';
 

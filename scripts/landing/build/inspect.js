@@ -81,7 +81,7 @@ const writeWaveSvg = (outDir, peaks, svgName, color) => {
 
 const previewLooks = () => {
   ensureTsNode();
-  const { createStudioPresets } = require('@ashfox/render-core');
+  const { createStudioPresets } = require('@ashfox/render-core/build');
   const { loadLibraryCatalog } = require('@ashfox/asset-build');
   const catalog = loadLibraryCatalog();
   return createStudioPresets(() => catalog);
