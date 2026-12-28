@@ -130,10 +130,21 @@ struct Load {
     deadline: Option<std::time::Instant>,
 }
 
+// An entry belongs to one camera pose. Losing coverage later must never
+// restart the drain, even if the camera returns to that pose.
+#[derive(Default)]
+enum Entry {
+    #[default]
+    Done,
+    Waiting,
+    Filling(bevy::math::DVec3, bevy::math::DMat4, bevy::math::DVec2),
+}
+
 /// The regional world being streamed.
 #[derive(Resource, Default)]
 pub struct AshfoxRegionalState {
     load: Option<Load>,
+    entry: Entry,
     /// The world on screen, or the first one on its way there.
     pub(crate) open: Option<OpenWorld>,
     /// A replacement that does not cover its ground yet.
@@ -156,7 +167,7 @@ impl AshfoxRegionalState {
     /// Only the initial cover can drain uploads. A replacement still shares
     /// the frame with the world on screen.
     pub(super) fn filling_spawn(&self) -> bool {
-        self.open.as_ref().is_some_and(|open| !open.covers())
+        matches!(self.entry, Entry::Filling(..))
     }
 
     /// Stage a future host camera in metres and physical pixels on this generation.
@@ -263,11 +274,13 @@ impl AshfoxRegionalState {
     }
 
     pub(crate) fn fail(&mut self, commands: &mut Commands, message: String) {
+        self.entry = Entry::Done;
         self.error = Some(message.clone());
         commands.trigger(AshfoxRegionalWorldFailed { message });
     }
 
-    fn drop_next(&mut self, commands: &mut Commands) {
+    fn cancel_pending(&mut self, commands: &mut Commands) {
+        self.entry = Entry::Done;
         if let Some(next) = self.next.take() {
             next.close(commands);
         }
@@ -288,7 +301,7 @@ impl AshfoxRegionalState {
     }
 
     fn close(&mut self, commands: &mut Commands, tracker: &mut AshfoxAssetTracker) {
-        self.drop_next(commands);
+        self.cancel_pending(commands);
         self.drop_open(commands);
         if let Some(load) = self.load.take() {
             tracker.cancel(&load.key, commands);
@@ -330,7 +343,7 @@ fn follow_request(
         if let Some(old) = state.load.take().filter(|old| old.key != world.key) {
             tracker.cancel(&old.key, &mut commands);
         }
-        state.drop_next(&mut commands);
+        state.cancel_pending(&mut commands);
         state.error = None;
         let key = world.key.clone();
         tracker.request::<AshfoxRegionalGeneration>(&server, key.clone(), world.current.clone());
@@ -389,8 +402,11 @@ fn follow_request(
                 state.fail(&mut commands, message);
                 return;
             }
-            state.drop_next(&mut commands);
+            state.cancel_pending(&mut commands);
             state.error = None;
+            if state.open.is_none() {
+                state.entry = Entry::Waiting;
+            }
             let shown = state.open.as_ref();
             if shown.is_some_and(|o| o.source.is(current, &found.name)) {
                 return;
@@ -432,7 +448,7 @@ fn follow_request(
         }
         Some(&AshfoxAssetState::Cancelled { generation }) if generation != load.taken => {
             load.taken = generation;
-            state.drop_next(&mut commands);
+            state.cancel_pending(&mut commands);
         }
         _ => {}
     }
@@ -484,6 +500,9 @@ fn drive_regional_world(
         world.step = Default::default();
     }
     let Some(observer) = host.observer.iter().next() else {
+        if state.filling_spawn() {
+            state.entry = Entry::Done;
+        }
         return;
     };
     let metres = observer.cell.0.as_dvec3() * host.origin.cell_size_m + observer.local.0;
@@ -504,8 +523,21 @@ fn drive_regional_world(
         ))
     });
     #[cfg(not(feature = "render"))]
-    let screen = None;
-    let flush = host.config.still || (host.renderer.is_some() && state.filling_spawn());
+    let screen: Option<(bevy::math::DMat4, bevy::math::DVec2)> = None;
+    match (&state.entry, screen) {
+        (Entry::Waiting, Some((matrix, size)))
+            if host.renderer.is_some() && size.min_element() > 0. =>
+        {
+            state.entry = Entry::Filling(metres, matrix, size);
+        }
+        (Entry::Filling(at, matrix, size), now)
+            if *at != metres || now != Some((*matrix, *size)) =>
+        {
+            state.entry = Entry::Done;
+        }
+        _ => {}
+    }
+    let flush = host.config.still || state.filling_spawn();
     let by = |index: &RegionalIndex| Drive {
         eye: Eye {
             at: metres / index.header.block_meters,
@@ -593,6 +625,9 @@ fn drive_regional_world(
         return;
     }
     let stats = open.stream.stats();
+    if stats.ready_for_view || stats.budget_blocked || stats.failed > 0 {
+        state.entry = Entry::Done;
+    }
     #[cfg(not(feature = "render"))]
     let view = open.covers();
     #[cfg(feature = "render")]

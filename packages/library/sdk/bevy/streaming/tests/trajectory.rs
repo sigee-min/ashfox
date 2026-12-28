@@ -15,6 +15,7 @@ fn rs<T: Resource>(a: &App) -> &T {
 fn tick(a: &mut App, n: usize) {
     (0..n).for_each(|_| (a.update(), std::thread::yield_now()).1);
 }
+#[track_caller]
 fn until(a: &mut App, done: &dyn Fn(&App) -> bool) {
     for _ in 0..2000 {
         tick(a, 1);
@@ -293,7 +294,9 @@ fn regional_vectors_take_memory_in_one_order() {
             let step = stream.step(now, false, |_| bytes, |tile| f64::from(tile.z));
             if rest && (20..=30).contains(&frame) {
                 let s = stream.stats();
-                assert!(s.budget_blocked && !s.settled && step.release.is_empty());
+                assert!(
+                    s.budget_blocked && !s.ready_for_view && !s.settled && step.release.is_empty()
+                );
                 assert!(step.request.is_empty() && step.upload.is_empty());
                 let needed = limit + bytes;
                 let tile = TileKey::new(0, 3, 1);
@@ -636,7 +639,7 @@ fn harbor_cover() {
     struct Delay(FileAssetReader);
     impl AssetReader for Delay {
         async fn read<'a>(&'a self, p: &'a Path) -> Result<impl Reader + 'a, Error> {
-            let gates = ["1_0_-2.pack", "1_-2_0.pack", "4_1_-2.pack"];
+            let gates = ["tiles/1_0_-2.pack", "tiles/1_-2_0.pack", "tiles/4_1_0.pack"];
             for (i, file) in gates.iter().enumerate() {
                 while p.ends_with(file) && STEP.load(Relaxed) <= i {
                     bevy::tasks::futures_lite::future::yield_now().await;
@@ -676,7 +679,25 @@ fn harbor_cover() {
     };
     let dock = Vec3::new(18., 10., 80.);
     let ready = |a: &App| state(a).stats().is_some_and(|s| s.ready_for_view);
+    let budget = rs::<AshfoxRegionalConfig>(&a).budget;
+    let paced = |a: &App| {
+        let s = state(a).stats().unwrap();
+        assert!(s.uploads <= budget.uploads, "unexpected burst: {s:?}");
+        s.ready_for_view
+    };
+    // Jump away from a held entry sibling before the first atomic swap.
+    move_to(&mut a, dock, Vec3::NEG_Z);
+    until(&mut a, &|a| state(a).stats().is_some_and(|s| s.ready > 0));
+    assert!(!ready(&a) && state(&a).shown_tiles().is_empty());
     move_to(&mut a, dock, Vec3::Z);
+    until(&mut a, &paced);
+    let world = a
+        .world_mut()
+        .remove_resource::<AshfoxRegionalWorld>()
+        .unwrap();
+    tick(&mut a, 1);
+    assert!(state(&a).stats().is_none());
+    a.insert_resource(world);
     until(&mut a, &ready);
     for (i, at, dir, x, z) in [
         (1, dock, Vec3::NEG_Z, 0, -2),
@@ -686,11 +707,11 @@ fn harbor_cover() {
         let key = TileKey::new(1, x, z);
         until(&mut a, &|a| {
             let shown = state(a).shown_tiles();
-            assert!(!ready(a) && !shown.contains(&key));
+            assert!(!paced(a) && !shown.contains(&key));
             shown.iter().any(|k| k.parent() == key.parent())
         });
         STEP.store(i, Relaxed);
-        until(&mut a, &ready);
+        until(&mut a, &paced);
         assert!(state(&a).shown_tiles().contains(&key));
         assert!(state(&a).stats().unwrap().loading > 0);
     }
@@ -705,7 +726,10 @@ fn harbor_cover() {
     }
     let base = state(&a).revision().unwrap().clone();
     a.world_mut().resource_mut::<AshfoxRegionalWorld>().current = "next/current.json".into();
-    until(&mut a, &|a| state(a).error().is_some());
+    until(&mut a, &|a| {
+        paced(a);
+        state(a).error().is_some()
+    });
     assert_eq!(state(&a).revision(), Some(&base));
     assert!(state(&a).error().unwrap().contains("interior"));
     move_to(&mut a, Vec3::new(-40.5, 9.2, -42.), Vec3::Z);
