@@ -27,7 +27,7 @@ pub struct Edit {
 #[derive(Clone, Copy)]
 pub struct Block<'a> {
     pub(crate) name: &'a str,
-    pub(crate) palette: &'a Palette,
+    pub(crate) palette: Option<&'a Palette>,
     pub(crate) state: u16,
     pub(crate) mask: u32,
     pub(crate) boxes: &'a [[f64; 6]],
@@ -95,7 +95,7 @@ impl<'a> Block<'a> {
         }
         Ok(Self {
             name,
-            palette,
+            palette: Some(palette),
             state,
             mask,
             boxes: &[],
@@ -107,13 +107,67 @@ impl<'a> Block<'a> {
         })
     }
 
+    /// Custom rows borrow one or two boxes per code, in ascending bit order.
+    /// Their state word is the legal mask in place of a brick palette index.
+    pub fn custom(name: &'a str, codes: u16, boxes: &'a [[f64; 6]]) -> Result<Self, Error> {
+        let count = codes.count_ones() as usize;
+        if name.is_empty()
+            || name.len() > 1024
+            || count == 0
+            || !(boxes.len() == count || boxes.len() == 2 * count)
+        {
+            return Err(Error::Palette);
+        }
+        Self {
+            name,
+            palette: None,
+            state: codes,
+            mask: 1,
+            boxes: &[],
+            light: Light {
+                emission: 0,
+                loss: 1,
+            },
+            surface: Surface::default(),
+            halves: 0,
+            openings: 0,
+            navigation: 0,
+        }
+        .with_boxes(boxes)
+    }
+
+    /// Resolve a custom definition without materializing a placement. Low two
+    /// bits are the cardinal turn and the next four are the authored code.
+    pub fn pose(
+        &self,
+        facing: u8,
+        code: u8,
+    ) -> Result<(u8, impl Iterator<Item = [f64; 6]> + 'a), Error> {
+        if self.palette.is_some() || facing >= 4 || code >= 16 || self.state & (1 << code) == 0 {
+            return Err(Error::Palette);
+        }
+        let width = self.boxes.len() / self.state.count_ones() as usize;
+        let start = (self.state & ((1 << code) - 1)).count_ones() as usize * width;
+        let boxes = self.boxes[start..start + width]
+            .iter()
+            .copied()
+            .map(move |mut b| {
+                for _ in 0..facing {
+                    b = [16. - b[5], b[1], b[0], 16. - b[2], b[4], b[3]];
+                }
+                b
+            });
+        Ok((code << 2 | facing, boxes))
+    }
+
     pub fn with_boxes(mut self, boxes: &'a [[f64; 6]]) -> Result<Self, Error> {
-        if !boxes.is_empty()
-            && (self.mask == 0
-                || self.surface.flags & 32 != 0
-                || boxes.iter().any(|b| {
-                    !(0..3).all(|i| b[i].is_finite() && b[i + 3].is_finite() && b[i] < b[i + 3])
-                }))
+        if self.palette.is_none() && !self.boxes.is_empty()
+            || !boxes.is_empty()
+                && (self.mask == 0
+                    || self.surface.flags & 32 != 0
+                    || boxes.iter().any(|b| {
+                        !(0..3).all(|i| b[i].is_finite() && b[i + 3].is_finite() && b[i] < b[i + 3])
+                    }))
         {
             return Err(Error::Palette);
         }
@@ -323,7 +377,11 @@ impl<'a> World<'a> {
             min: [0.; 3],
             max: [0.; 3],
         };
-        for b in blocks.iter().flat_map(|b| b.boxes) {
+        for b in blocks
+            .iter()
+            .filter(|b| b.palette.is_some())
+            .flat_map(|b| b.boxes)
+        {
             for i in 0..3 {
                 overhang.min[i] = overhang.min[i].min(b[i] / 16.);
                 overhang.max[i] = overhang.max[i].max(b[i + 3] / 16. - 1.);

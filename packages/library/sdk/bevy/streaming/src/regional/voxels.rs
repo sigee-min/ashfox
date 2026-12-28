@@ -104,6 +104,8 @@ pub struct Collision {
 #[derive(Default)]
 /// Verified brick sections of one immutable delivery.
 pub struct Generation<'a> {
+    /// Pack definitions are independent of the resident section selection.
+    pub blocks: &'a [ashfox_bevy_foundation::assets::game::PackBlock],
     /// Sections in decode order.
     pub sections: Vec<Section<'a>>,
     /// Face materials addressed by linked palettes.
@@ -332,7 +334,7 @@ impl Generation<'_> {
                             )?
                             .with_boxes(&collision.boxes)?;
                             rows.push((
-                                (&m.block, index),
+                                (m.block.as_str(), index),
                                 rows.len(),
                                 block,
                                 Collider {
@@ -353,7 +355,26 @@ impl Generation<'_> {
                 grids.push((index, offset, source));
             }
         }
+        for item in self.blocks {
+            let d = &item.definition;
+            let block = Block::custom(&item.name, d.mask, &d.boxes)?;
+            rows.push((
+                (item.name.as_str(), usize::MAX),
+                rows.len(),
+                block,
+                Collider {
+                    flags: 16,
+                    surface: Arc::new(ContactSurface::Name(item.name.clone())),
+                },
+            ));
+        }
         rows.sort_by_key(|r| r.0);
+        if rows
+            .windows(2)
+            .any(|w| w[0].0.0 == w[1].0.0 && w[1].0.1 == usize::MAX)
+        {
+            return Err(Error::Palette);
+        }
         let mut remap = vec![0; rows.len()];
         let mut blocks = Vec::with_capacity(rows.len());
         let mut collision = Vec::with_capacity(rows.len());

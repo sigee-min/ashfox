@@ -1,6 +1,7 @@
 import { bakeUi, spriteFrameId } from './ui';
 import { readGameAssetManifest } from './read';
 import {
+  compileModelBlock,
   parseGlbContainer,
   readImpactMatrix,
   readGlbAshfoxMeta,
@@ -502,8 +503,18 @@ const finalizeGamePack = (
 ): readonly Artifact[] => {
   const transformed = transformGlbs(staged, propGlbPaths, deduplicate, packAtlases);
   const fileByPath = new Map(transformed.files.map((f) => [f.path, f]));
+  const bindings = new Map(pending.map(({ detail }, index) => [detail.id, index]));
   const runtime: RuntimeAsset[] = pending.map(({ detail, paths }) => ({
     ...detail,
+    ...(detail.kind === 'model' &&
+      (detail.states || detail.colliders?.profile === 'block') && {
+        block: compileModelBlock(
+          fileByPath.get(detail.model)!.bytes,
+          detail.colliders!,
+          bindings,
+          detail.states,
+        ),
+      }),
     files: paths.map((p) => toFileRecord(fileByPath.get(p)!)),
   }));
   const sharedFiles = [...transformed.sharedTextures, ...(atlas?.pages ?? [])].sort((a, b) =>

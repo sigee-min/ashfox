@@ -28,6 +28,7 @@ import type {
   GameCrowdMeta,
   GameSolid,
   GameSpace,
+  ModelBlock,
   ModelStates,
 } from '../../spec/gameNested';
 import type { LookQualityTier } from '../../spec/look';
@@ -201,6 +202,7 @@ export interface AshfoxManifestAsset {
   readonly colliders?: AshfoxColliderSet;
   readonly damageState?: AshfoxDamageStateMeta;
   readonly states?: ModelStates;
+  readonly block?: ModelBlock;
   readonly rig?: AshfoxRigMeta;
   readonly armor?: AshfoxArmorMeta;
   readonly crowd?: AshfoxCrowdMeta;

@@ -137,12 +137,15 @@ const mergeRows = (boxes: readonly Box[], axis: 0 | 1 | 2): Box[] => {
   return result;
 };
 
+const physicalParts = (part: MeasuredPart) =>
+  part.proxies ?? (part.node.kind === 'plane' ? [] : [part]);
+
 const solids = (parts: readonly MeasuredPart[]): ModelCollider[] => {
   let boxes: Box[] = [];
   const hulls: ModelCollider[] = [];
   for (const part of parts) {
     const { node, proxies } = part;
-    for (const { local } of proxies ?? (node.kind === 'plane' ? [] : [part])) {
+    for (const { local } of physicalParts(part)) {
       const bone = node.parentId ?? node.id;
       const vertices = local.map((v) => scale3(v, MODEL_UNIT_METERS));
       const bounds = partBounds(vertices);
@@ -191,7 +194,10 @@ type ColliderInput = Readonly<{
 
 export const measureModelPhysics = (model: ColliderInput, telemetry?: AssetAuthoringTelemetry) => {
   const parts = measureModelParts(model.scene);
-  return { parts, colliders: fitColliders(model, parts, telemetry?.spaces) };
+  const collisionBoxes = parts.some((p) => p.proxies)
+    ? parts.flatMap((p) => physicalParts(p).map((s) => s.box))
+    : undefined;
+  return { parts, collisionBoxes, colliders: fitColliders(model, parts, telemetry?.spaces) };
 };
 
 export const contributesToHitZone = (node: SceneNode) => node.collision?.length !== 0;

@@ -475,6 +475,7 @@ fn regional_vectors_take_memory_in_one_order() {
     config.timeout = timeout;
     let key = AssetKey::new("w").unwrap();
     let mut world = AshfoxRegionalWorld {
+        blocks: Default::default(),
         key: key.clone(),
         current: "w/current.json".into(),
         sha256: None,
@@ -671,6 +672,7 @@ fn render_world(a: &mut App) -> bevy::prelude::Entity {
     let eye = a.world_mut().spawn((Fo, camera, Transform::default())).id();
     a.world_mut().resource_mut::<NextState<_>>().set(Ph::Active);
     a.insert_resource(AshfoxRegionalWorld {
+        blocks: Default::default(),
         key,
         current: "current.json".into(),
         sha256: None,

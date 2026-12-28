@@ -83,8 +83,9 @@ impl Block<'_> {
                 max: core::array::from_fn(|i| b[i + 3] / 16.),
             });
         }
-        let shape = self.palette.state(self.state)?.boxes().get(index)?;
-        let point = |r: [u8; 3]| r.map(|rank| f64::from(fraction(self.palette, rank)));
+        let palette = self.palette?;
+        let shape = palette.state(self.state)?.boxes().get(index)?;
+        let point = |r: [u8; 3]| r.map(|rank| f64::from(fraction(palette, rank)));
         Some(Bounds {
             min: point(shape.low),
             max: point(shape.high),

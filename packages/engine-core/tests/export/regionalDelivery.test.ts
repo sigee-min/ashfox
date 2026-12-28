@@ -1,3 +1,6 @@
+import { compileDirModel, minimalRootRig } from '../audit/harness';
+import { compileModelBlock, readGlbAshfoxMeta } from '../../src/exports/nonWorld';
+import { exportModelProductToGlb } from '../project/harness';
 import { createRegionalInteriors } from '../../../library/sdk/three/core/regionalInteriors';
 import { worldContent } from '../../../library/sdk/content/worldLife';
 import { parseGlb, decodePrimitive } from '../support/glb';
@@ -118,13 +121,13 @@ const checkLid = async (
   const sight = {
     origin: [placed.x - dx, placed.y / 2 + 1.5, placed.z - dz],
     probe: { kind: 'point' },
-    path: { kind: 'cast', direction: [0, -1, 0], travel: 1.25 },
+    path: { kind: 'cast', direction: [0, -1, 0], travel: 1 },
     layers: ['model'],
     limit: 4,
   } as const;
   const hit = spatial.query(sight).hits[0]!;
   assert.equal(hit.frame, 'lid');
-  assert.ok(Math.abs(hit.fraction * 1.25 - (1.5 - 13 / 16)) < 1e-6);
+  assert.ok(Math.abs(hit.fraction - (1.5 - 11 / 16)) < 1e-6);
   assert.equal(spatial.poseLeaf(pose), 1);
   assert.equal(spatial.query(sight).status, 'miss');
   spatial.evict(neighbour, tile.z);
@@ -1395,20 +1398,96 @@ const run = async (root: string): Promise<void> => {
   const kit = BANDED.replace('export prop', `export prop chest = "${chestPath}"; export prop`);
   const crates = 'populate crates { along = main; use = k.chest; count = 1; }';
   const village = WORLD.replace('preview gate', crates + ' preview gate');
-  const chestSource = readFileSync(
-    join(__dirname, '../../../library', chestPath + '.ashfox'),
+  const panel = readFileSync(
+    join(__dirname, '../../../library/assets/sprites/ui/example/devices/signal_panel.ashfox'),
     'utf8',
   );
-  const lid = 'collision { mode = proxy; box { from = (0u,0u,0u); to = (14u,3u,8u); } }';
   const workspace = openWorkspace(
-    regionalSource(
-      { 'a/kit.ashfox': kit, 'a/w.ashfox': village },
-      new Map([[chestPath, chestSource.replace('cube lid {', 'cube lid { ' + lid)]]),
-    ),
+    regionalSource({ 'a/kit.ashfox': kit, 'a/w.ashfox': village, 'a/panel.ashfox': panel }),
   );
   const file = virtualLibraryLogicalPath(chestPath);
   const crate = workspace.compile(file);
   assert.equal(crate.kind, 'model');
+  const bindings = new Map(['hinge_creak', 'latch_clack', 'spark'].map((id, i) => [id, i]));
+  for (const [path, mask, refs] of [
+    [file, 3, [[0], [1]]],
+    ['a/panel.ashfox', 36, [[1, 2]]],
+  ] as const) {
+    const item = workspace.compile(path);
+    assert.equal(item.kind, 'model');
+    const { bytes } = await exportModelProductToGlb(item.product);
+    const { states } = readGlbAshfoxMeta(bytes);
+    assert.deepEqual(states, item.product.model.states);
+    const solids = item.product.hooks!.colliders!;
+    const definition = compileModelBlock(bytes, solids, bindings, states);
+    assert.deepEqual(compileModelBlock(bytes, solids, bindings, states), definition);
+    assert.equal(definition.mask, mask);
+    assert.deepEqual(definition.cues, refs);
+    assert.equal(definition.boxes.length, 4);
+    if (path === file) assert.deepEqual(definition.frames[0]!.slice(12, 15), [8, 10, 12]);
+    else
+      assert.deepEqual(
+        [definition.boxes[0], definition.boxes[2]],
+        [
+          [1, 1, 7, 7, 9, 9],
+          [9, 1, 7, 15, 9, 9],
+        ],
+      );
+    assert.throws(() =>
+      compileModelBlock(
+        bytes,
+        { ...solids, colliders: solids.colliders.concat(solids.colliders) },
+        bindings,
+        states,
+      ),
+    );
+    assert.throws(() => compileModelBlock(bytes, solids, bindings, { ...states!, initial: 16 }));
+  }
+  for (const [name, boxes] of [
+    ['door_lower', [[0, 0, 0, 16, 16, 2]]],
+    ['door_upper', [[0, 0, 0, 16, 16, 3]]],
+    [
+      'stairs',
+      [
+        [0, 0, 0, 16, 8, 16],
+        [0, 8, 8, 16, 16, 16],
+      ],
+    ],
+    [
+      'fence',
+      [
+        [6, 0, 6, 10, 16, 10],
+        [0, 8, 7, 16, 11, 9],
+      ],
+    ],
+    ['lamp', [[4, 0, 4, 12, 12, 12]]],
+  ] as const) {
+    const [module, finish, ...charts] =
+      boxes.length === 1
+        ? ['frame', 'Lamplight', 'core']
+        : ['finishes', 'WallShelfFinish', 'oak1', 'spruce1'];
+    const geometry = boxes
+      .map(
+        ([x, y, z, a, b, c], i) =>
+          `cube part${i} { at = (${x - 8}u,${y}u,${z - 8}u); size = (${a - x}u,${b - y}u,${c - z}u); surface = skin.${charts[i]}; }`,
+      )
+      .join(' ');
+    const product = compileDirModel(
+      `ashfox 1 model ${name} {
+      import "std/asset/furniture/${module}" as f;
+      ${minimalRootRig()}
+      component Body { requires rig skel: R; requires surface skin: f.${finish};
+        bind bone root to skel.root; geometry { bone root { ${geometry} } } }
+      settings { density = 16; forward = north; profile = block; }
+      skeleton = S; use body : Body { skel = R; skin = f.${finish}; }
+    }`,
+      { entryName: name },
+    );
+    const { bytes } = await exportModelProductToGlb(product);
+    const block = compileModelBlock(bytes, product.hooks!.colliders!, bindings);
+    assert.deepEqual(block.boxes, boxes, name);
+    assert.equal(block.mask, 1);
+  }
   const { input, plan, scene, world } = deliveryWorld(village, kit, (path) =>
     path === file ? crate.product.model : post,
   );

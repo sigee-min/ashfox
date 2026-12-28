@@ -23,6 +23,7 @@ import {
   GAME_WIRE_LIMITS,
   spaceListError,
   type GameSpace,
+  type ModelBlock,
   type ModelStates,
   type GameSolid,
 } from './gameNested.ts';
@@ -79,6 +80,7 @@ export const GAME_ASSET_WIRES = {
     colliders: wireOptional('record'),
     damageState: wireOptional('record'),
     states: wireOptional('record'),
+    block: wireOptional('record'),
     rig: wireOptional('record'),
     armor: wireOptional('record'),
     crowd: wireOptional('record'),
@@ -612,14 +614,80 @@ export function validModelStates(value: unknown): value is ModelStates {
   return codes.has(states.initial) && validStateEdges(states, codes);
 }
 
+const blockVector = (v: readonly number[], n: number) =>
+  Array.isArray(v) && v.length === n && v.every(Number.isFinite);
+
+function validRigidRuns(runs: ModelBlock['runs'], parts: number, meshes: number) {
+  if (!Array.isArray(runs) || !runs.length || runs.length > 65535) return false;
+  const used = new Set<number>();
+  let end = 0,
+    mesh = -1,
+    primitive = -1;
+  for (const run of runs) {
+    if (
+      !blockVector(run, 5) ||
+      !run.every((n: number) => Number.isInteger(n) && n >= 0 && n <= 0xffffffff)
+    )
+      return false;
+    const [m, p, start, count, id] = run;
+    if (m !== mesh || p !== primitive) {
+      if (m < mesh || (m === mesh && p < primitive)) return false;
+      if (mesh !== m) meshes--;
+      mesh = m;
+      primitive = p;
+      end = 0;
+    }
+    if (start + count > 0xffffffff || start !== end || !count || count % 3 || id > parts)
+      return false;
+    end += count;
+    if (id) used.add(id);
+  }
+  return meshes === 0 && used.size === parts;
+}
+
+function validModelBlock(
+  block: ModelBlock,
+  assets: readonly { id: string }[],
+  states?: ModelStates,
+) {
+  const edges = states?.transitions ?? [];
+  const { mask, boxes, frames, meshes, runs, cues } = block;
+  const codes = states?.poses.map((p) => p.code) ?? [0];
+  const parts = states?.parts.length ?? 0;
+  return (
+    Object.keys(block).length === 6 &&
+    mask === codes.reduce((m, c) => m | (1 << c), 0) &&
+    Array.isArray(frames) &&
+    frames.length === parts &&
+    frames.every((v) => blockVector(v, 16)) &&
+    Array.isArray(meshes) &&
+    meshes.every((v) => blockVector(v, 16)) &&
+    Array.isArray(boxes) &&
+    [1, 2].includes(boxes.length / codes.length) &&
+    boxes.every((b) => blockVector(b, 6) && b[0] < b[3] && b[1] < b[4] && b[2] < b[5]) &&
+    validRigidRuns(runs, parts, meshes.length) &&
+    Array.isArray(cues) &&
+    cues.length === edges.length &&
+    edges.every((edge, i) => {
+      const refs = cues[i];
+      return (
+        Array.isArray(refs) &&
+        refs.length === edge.cues.length &&
+        edge.cues.every((c, j) => Number.isInteger(refs[j]) && assets[refs[j]!]?.id === c.name)
+      );
+    })
+  );
+}
+
 function stateLinkError(
   assets: readonly {
     id: string;
     kind: string;
     states?: ModelStates;
+    block?: ModelBlock;
     loop?: string;
     variants?: GameSoundVariant[];
-    colliders?: { spaces?: GameSpace[] };
+    colliders?: { spaces?: GameSpace[]; profile?: string };
   }[],
 ) {
   const bindings = new Map<string, string>();
@@ -630,7 +698,7 @@ function stateLinkError(
     )
       bindings.set(asset.id, asset.kind);
   }
-  for (const { id, states, colliders } of assets) {
+  for (const { id, states, colliders, block } of assets) {
     if (states && !validModelStates(states)) return id + ' invalid held pose table';
     for (const edge of states?.transitions ?? []) {
       const cue = edge.cues.find((c) => bindings.get(c.name) !== c.kind);
@@ -639,6 +707,9 @@ function stateLinkError(
         return `${id} ${pose(edge.from)} -> ${pose(edge.to)}: unresolved one-shot ${cue.kind} ${cue.name}`;
       }
     }
+    const required = !!states || colliders?.profile === 'block';
+    if (required !== !!block || (block && !validModelBlock(block, assets, states)))
+      return id + ' invalid block definition';
     if (
       colliders?.spaces?.some(
         (s) => s.state !== undefined && !states?.poses.some((p) => p.name === s.state),

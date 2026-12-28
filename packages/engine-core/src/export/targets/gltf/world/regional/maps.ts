@@ -152,7 +152,7 @@ const elements = (document: GltfDocument, binary: Uint8Array, index: number): nu
 };
 
 /** The transform of every node of the scene. */
-const worldsOf = (document: GltfDocument): ReadonlyMap<number, Mat4> => {
+export const worldsOf = (document: GltfDocument): ReadonlyMap<number, Mat4> => {
   const worlds = new Map<number, Mat4>();
   const place = (index: number, parent: Mat4 | null): void => {
     if (worlds.has(index)) throw new Error('Repeated model node');
@@ -202,7 +202,7 @@ const skinned = (
 };
 
 /** The matrices of the joints of a skin at rest. */
-const posesOf = (
+export const posesOf = (
   document: GltfDocument,
   binary: Uint8Array,
   { joints, inverseBindMatrices }: GltfSkin,
@@ -244,7 +244,7 @@ type Primitive = GltfPrimitive & { targets?: unknown[] };
 
 /** Only one driver may act on an entire triangle. An unanimated ancestor is
  * folded into bind space. Splitting by contiguous runs keeps the GLB's shared index buffer. */
-const primitiveRuns = (
+export const primitiveRuns = (
   document: GltfDocument,
   binary: Uint8Array,
   node: number,
@@ -270,8 +270,14 @@ const primitiveRuns = (
   if (weights.some(([first, ...other]) => first !== 1 || other.some((value) => value !== 0)))
     return;
   const joints = document.skins![skinned]!.joints.map(driver);
-  const vertices = elements(document, binary, attributes.JOINTS_0).map(([joint]) => joints[joint!]);
-  const by = elements(document, binary, indices).map(([index]) => vertices[index!]);
+  const ids = elements(document, binary, attributes.JOINTS_0);
+  const order = elements(document, binary, indices);
+  if (
+    ids.some(([j]) => !Number.isInteger(j) || j! < 0 || j! >= joints.length) ||
+    order.some(([i]) => !Number.isInteger(i) || i! < 0 || i! >= ids.length)
+  )
+    return;
+  const by = order.map(([i]) => joints[ids[i!]![0]!]);
   const runs: RegionalClusterRun[] = [];
   for (let first = 0; first < count;) {
     let end = first + 1;
@@ -288,8 +294,10 @@ const propChannels = (doc: GltfDocument) =>
   doc.animations?.length === 1 ? doc.animations[0]!.channels : [];
 
 /** Drivers in the same order as the glTF skin. */
-const driverOf = (doc: GltfDocument) => {
-  const targets = new Set(propChannels(doc).map((c) => c.target.node));
+export const driverOf = (
+  doc: GltfDocument,
+  targets = new Set(propChannels(doc).map((c) => c.target.node)),
+) => {
   const parents = new Map<number, number>();
   doc.nodes?.forEach((n, i) => n.children?.forEach((c) => parents.set(c, i)));
   return (node: number) => {

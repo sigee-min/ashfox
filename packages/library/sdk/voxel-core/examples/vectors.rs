@@ -31,6 +31,21 @@ fn main() -> Result<(), Error> {
         bad[at] = v;
         assert!(Palette::decode(&bad).is_err());
     }
+    let boxes = [[1., 0., 3., 5., 6., 9.], [2., 1., 3., 8., 9., 10.]];
+    let panel = Block::custom("panel", 0x24, &boxes)?;
+    for (i, code) in [2, 5].into_iter().enumerate() {
+        let mut expected = boxes[i];
+        for facing in 0..4 {
+            let (bits, mut shape) = panel.pose(facing, code)?;
+            assert_eq!(bits, code * 4 + facing);
+            assert_eq!(shape.next(), Some(expected));
+            let [x, y, z, a, b, c] = expected;
+            expected = [16. - c, y, x, 16. - z, b, a];
+        }
+    }
+    assert!(panel.pose(4, 2).is_err() && panel.pose(0, 1).is_err());
+    assert!(Block::custom("bad", 0, &boxes).is_err());
+    assert!(Block::custom("bad", 1, &[[0.; 6]; 3]).is_err());
     let mut placement = [0; 21];
     placement[20] = 1;
     let turn = Placement::decode(&placement).unwrap();

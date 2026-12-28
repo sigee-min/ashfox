@@ -407,6 +407,94 @@ pub struct StateTransition {
     /// Root-relative point events in declaration order.
     pub cues: Vec<StateCue>,
 }
+/// Static geometry shared by every cell of a pack model.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelBlock {
+    /// Bit set for each legal pose.
+    pub mask: u16,
+    /// Column-major bind frames in part order, with pivots in cell sixteenths.
+    pub frames: Vec<[f64; 16]>,
+    /// Position decode transforms in distinct mesh order.
+    pub meshes: Vec<[f64; 16]>,
+    /// Local boxes in ascending code order, in sixteenths.
+    pub boxes: Vec<[f64; 6]>,
+    /// Mesh, primitive, first index, index count, rigid part (zero is fixed).
+    pub runs: Vec<[u32; 5]>,
+    /// Pack asset indices for each directed edge, in declaration order.
+    pub cues: Vec<Vec<u32>>,
+}
+
+impl ModelBlock {
+    fn valid(&self, states: Option<&ModelStates>, assets: &[GameAssetEntry]) -> bool {
+        let mask = states.map_or(1, |s| s.poses.iter().fold(0u16, |m, p| m | (1 << p.code)));
+        let parts = states.map_or(0, |s| s.parts.len());
+        let count = mask.count_ones() as usize;
+        let edges = states.map_or(&[][..], |s| s.transitions.as_slice());
+        if self.mask != mask
+            || self.frames.len() != parts
+            || !(self.boxes.len() == count || self.boxes.len() == 2 * count)
+            || self.boxes.iter().any(|b| (0..3).any(|i| b[i] >= b[i + 3]))
+            || !(1..=65535).contains(&self.runs.len())
+            || edges.len() != self.cues.len()
+        {
+            return false;
+        }
+        for (edge, ids) in edges.iter().zip(&self.cues) {
+            if edge.cues.len() != ids.len()
+                || edge.cues.iter().zip(ids).any(|(c, &i)| {
+                    assets
+                        .get(i as usize)
+                        .is_none_or(|a| a.id().as_str() != c.name)
+                })
+            {
+                return false;
+            }
+        }
+        let mut meshes = 0;
+        let mut used = 0u32;
+        let mut last = None;
+        let mut end = 0;
+        for &[mesh, primitive, start, n, id] in &self.runs {
+            let key = Some((mesh, primitive));
+            if key != last {
+                if key < last {
+                    return false;
+                }
+                if last.map(|(m, _)| m) != Some(mesh) {
+                    meshes += 1;
+                }
+                last = key;
+                end = 0;
+            }
+            if start != end || n == 0 || n % 3 != 0 || id as usize > parts {
+                return false;
+            }
+            let Some(next) = start.checked_add(n) else {
+                return false;
+            };
+            end = next;
+            used |= 1 << id;
+        }
+        meshes == self.meshes.len() && used >> 1 == (1 << parts) - 1
+    }
+}
+
+/// A model resolved by the pack, independent of the current resident bricks.
+#[derive(Clone, Debug)]
+pub struct PackBlock {
+    /// Pack ID.
+    pub name: String,
+    /// File within the pack.
+    pub model: String,
+    /// Resolved geometry.
+    pub definition: std::sync::Arc<ModelBlock>,
+    /// Shared held endpoints.
+    pub states: Option<std::sync::Arc<ModelStates>>,
+}
+/// Immutable block definitions shared by the worlds of a pack.
+pub type PackBlocks = std::sync::Arc<[PackBlock]>;
+
 /// Immutable model state definition.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -477,7 +565,10 @@ pub enum GameAssetEntry {
         units_per_meter: f64,
         /// Held local poses with directed one-shots.
         #[serde(default, deserialize_with = "sprite::present")]
-        states: Option<Box<ModelStates>>,
+        states: Option<std::sync::Arc<ModelStates>>,
+        /// Static rigid mesh ranges and committed collision shapes.
+        #[serde(default, deserialize_with = "sprite::present")]
+        block: Option<std::sync::Arc<ModelBlock>>,
         /// Baked clip descriptors.
         clips: Vec<GameModelClip>,
         /// Required glTF extension names.
@@ -667,8 +758,10 @@ struct GameAssetsWire {
 }
 
 /// Where the manifest says a regional world is published.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct AshfoxWorldEntry {
+    /// Pack models, including those absent at spawn.
+    pub blocks: PackBlocks,
     /// The world's `current.json`.
     pub current: AssetPath<'static>,
     /// Digest the manifest records for it; other bytes are a newer or a broken world.
@@ -956,7 +1049,14 @@ fn validate_entry(
             }
             let current = resolve_manifest_relative(owner, meta)?;
             let sha256 = record.sha256.clone();
-            worlds.insert(id.clone(), AshfoxWorldEntry { current, sha256 });
+            worlds.insert(
+                id.clone(),
+                AshfoxWorldEntry {
+                    current,
+                    sha256,
+                    blocks: Default::default(),
+                },
+            );
         }
         GameAssetEntry::Sound {
             codec, variants, ..
@@ -965,7 +1065,8 @@ fn validate_entry(
     Ok(())
 }
 
-fn check_state_links(assets: &[GameAssetEntry]) -> Result<(), AshfoxManifestError> {
+fn check_state_links(assets: &[GameAssetEntry]) -> Result<PackBlocks, AshfoxManifestError> {
+    let mut blocks = Vec::new();
     let mut bindings = HashMap::new();
     for a in assets {
         let kind = match a {
@@ -981,7 +1082,11 @@ fn check_state_links(assets: &[GameAssetEntry]) -> Result<(), AshfoxManifestErro
     }
     for asset in assets {
         let GameAssetEntry::Model {
-            states, colliders, ..
+            states,
+            colliders,
+            block,
+            model,
+            ..
         } = asset
         else {
             continue;
@@ -1011,6 +1116,24 @@ fn check_state_links(assets: &[GameAssetEntry]) -> Result<(), AshfoxManifestErro
                 }
             }
         }
+        let required = states.is_some()
+            || colliders
+                .as_ref()
+                .is_some_and(|c| matches!(c.profile, ColliderProfile::Block));
+        if required != block.is_some() {
+            return Err(invalid("Missing or unexpected block definition"));
+        }
+        if let Some(definition) = block {
+            if !definition.valid(states.as_deref(), assets) {
+                return Err(invalid("Invalid block definition"));
+            }
+            blocks.push(PackBlock {
+                name: asset.id().as_str().to_owned(),
+                model: model.clone(),
+                definition: definition.clone(),
+                states: states.clone(),
+            });
+        }
         for name in colliders
             .iter()
             .flat_map(|c| &c.spaces)
@@ -1024,7 +1147,7 @@ fn check_state_links(assets: &[GameAssetEntry]) -> Result<(), AshfoxManifestErro
             }
         }
     }
-    Ok(())
+    Ok(blocks.into())
 }
 
 /// Decode and validate a game product relative to its manifest path.
@@ -1128,7 +1251,10 @@ pub fn parse_game_manifest(
         validate_entry(owner, entry, &label, &mut worlds)?;
         resolved_dependencies.insert(id.clone(), deps);
     }
-    check_state_links(&wire.assets)?;
+    let blocks = check_state_links(&wire.assets)?;
+    for entry in worlds.values_mut() {
+        entry.blocks = blocks.clone();
+    }
     Ok(AshfoxGameManifest {
         format: wire.format,
         version: wire.version,

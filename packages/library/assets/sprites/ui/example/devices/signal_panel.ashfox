@@ -15,7 +15,7 @@ model signal_panel {
     bind bone root to frame.root;
     bind bone panel to frame.panel;
     geometry {
-      bone root { cube stop { at = (-8u,1u,-2u); size = (1u,2u,4u); surface = skin.spruce1; } cube rail { at = (-8u,0u,-2u); size = (16u,1u,4u); surface = skin.oak1; } }
+      bone root { cube stop { collision { mode = exclude; } at = (-8u,1u,-2u); size = (1u,2u,4u); surface = skin.spruce1; } cube rail { collision { mode = proxy; box { from = (0u,0u,0u); to = (16u,1u,4u); } } at = (-8u,0u,-2u); size = (16u,1u,4u); surface = skin.oak1; } }
       bone panel { cube sign { at = (-7u,1u,-1u); size = (6u,8u,2u); surface = skin.brass1; } }
     }
   }
