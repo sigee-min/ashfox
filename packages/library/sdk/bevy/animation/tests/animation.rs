@@ -1,5 +1,5 @@
 //! Bevy 0.20.1 masked layers, cue parity, sockets, and handle-sharing contract test.
-use ashfox_bevy_animation::{JointRole::*, LimbKind::*, *};
+use ashfox_bevy_animation::*;
 use ashfox_bevy_foundation::{AssetKey, SocketId};
 use bevy::animation::{
     AnimatedBy, AnimationClip, AnimationPlayer, AnimationTargetId, animated_field,
@@ -177,20 +177,20 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
             l.0.push(format!("{s}:{}:{}@{}", e.cue.cycle, e.name, e.time));
         },
     );
-    let mut root = JointDef::new("root", Root, None);
+    let mut root = JointDef::new("root");
     root.binding.masks = vec![
         PoseMask::new("base", &["root", "pelvis", "left_leg"]),
         PoseMask::new("upper", &["chest", "right_arm", "weapon", "fin"]),
     ];
     let bi = SkeletonSchema::new(vec![
         root,
-        JointDef::new("pelvis", Hips, None),
-        JointDef::new("left_leg", UpperLimb, Some(Leg)),
-        JointDef::new("chest", Chest, None),
-        JointDef::new("right_arm", UpperLimb, Some(Arm)),
-        JointDef::new("weapon", Prop, None),
-        JointDef::new("fin", JointRole::Wing, None),
-        JointDef::new("tip", EndLimb, Some(Tentacle)),
+        JointDef::new("pelvis"),
+        JointDef::new("left_leg"),
+        JointDef::new("chest"),
+        JointDef::new("right_arm"),
+        JointDef::new("weapon"),
+        JointDef::new("fin"),
+        JointDef::new("tip"),
     ])
     .unwrap();
     let base = bi.layer("base").unwrap();

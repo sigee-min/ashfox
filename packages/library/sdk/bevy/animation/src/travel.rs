@@ -20,6 +20,9 @@ impl LocalTravel {
             radians: self.radians + b.radians,
         }
     }
+    pub(super) fn accumulate(dst: &mut Option<Self>, step: Self) {
+        *dst = Some(dst.map_or(step, |prior| prior.compose(step)));
+    }
     fn finite(self) -> bool {
         self.translation.is_finite() && self.radians.is_finite()
     }
@@ -39,7 +42,13 @@ struct Contact {
 /// Neutral animation extras. Decode once and share the validated curve across instances.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", try_from = "RawTravel")]
-pub struct TravelCurve(RawTravel);
+pub struct TravelCurve {
+    duration_seconds: f64,
+    axis: DVec3,
+    speed: f64,
+    cycle: LocalTravel,
+    keys: Vec<Key>,
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -93,38 +102,31 @@ impl TryFrom<RawTravel> for TravelCurve {
         {
             return Err("invalid travel cycle or contact interval");
         }
-        Ok(Self(raw))
+        Ok(Self {
+            duration_seconds: raw.duration_seconds,
+            axis: raw.axis,
+            speed: raw.speed,
+            cycle: raw.cycle,
+            keys: raw.keys,
+        })
     }
 }
 
 impl TravelCurve {
     /// Calibrated mean metres per second.
     pub fn speed(&self) -> f64 {
-        self.0.speed
+        self.speed
     }
     /// Local travel axis.
     pub fn axis(&self) -> DVec3 {
-        self.0.axis
+        self.axis
     }
     /// Authored seconds per cycle.
     pub fn duration_seconds(&self) -> f64 {
-        self.0.duration_seconds
-    }
-    /// Largest per-step support fit error, after commanded slip.
-    pub fn residual_meters(&self) -> Option<f64> {
-        self.0.residual_meters
-    }
-    /// Planted phase intervals for one support.
-    pub fn contacts(&self, id: &str) -> impl Iterator<Item = (f64, f64)> + '_ {
-        self.0
-            .contacts
-            .get(id)
-            .into_iter()
-            .flatten()
-            .map(|w| (w.start, w.end))
+        self.duration_seconds
     }
     fn sample(&self, phase: f64) -> LocalTravel {
-        let keys = &self.0.keys;
+        let keys = &self.keys;
         let i = keys.partition_point(|k| k.phase < phase).max(1);
         let (a, b) = (&keys[i - 1], &keys[i]);
         let t = (phase - a.phase) / (b.phase - a.phase);
@@ -141,7 +143,7 @@ impl TravelCurve {
         }
         let a = self.sample(from);
         let mut b = self.sample(to);
-        let mut power = self.0.cycle;
+        let mut power = self.cycle;
         while wraps != 0 {
             if wraps % 2 == 1 {
                 b = power.compose(b);
