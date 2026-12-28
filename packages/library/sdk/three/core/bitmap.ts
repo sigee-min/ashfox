@@ -18,7 +18,11 @@ export interface AshfoxUi {
   readonly tokens: UiTokens;
   readonly atlas: AshfoxSpriteAtlas;
   measure(font: string, text: string): BitmapRun;
-  /** Top-left physical pixels, orthographic camera with Y up. Dispose the returned geometry on replacement. */
+  /**
+   * Top-left physical pixels, orthographic camera with Y up.
+   * Hosts detach meshes and dispose their geometry on replacement or unload, and call loadUi
+   * again in onAssetUpdated after hot reload invalidates the shared materials and textures.
+   */
   draw(
     labels: readonly BitmapPlacement[],
   ): THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial[]>;

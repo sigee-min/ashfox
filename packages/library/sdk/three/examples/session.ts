@@ -504,10 +504,11 @@ class Overlay {
   pad = false;
   hint(action: string, word: string, x: number, y: number, w: number) {
     const key = this.data.keysShown[action]![Number(this.pad)];
-    const cap = Math.max(18, 8 + key.length * 6);
+    const { themes, defaultTheme } = this.ui.tokens;
+    const cap = Math.max(18, themes[defaultTheme]!.spacing!.gap! + key.length * 6);
     this.sprite('cap', x, y, cap, 16);
     this.label(key, x + cap / 2, y + 2, cap - 2, true);
-    this.label(word, x + cap + (w - cap) / 2, y + 2, w - cap - 4);
+    this.label(word, x + cap + (w - cap) / 2, y + 2, w - cap);
   }
   hints(id: string) {
     for (const hint of this.data.hints[id]!) this.hint(...hint);
@@ -554,7 +555,7 @@ class Overlay {
       this.sprite(action, [152, 205, 152, 99][i]!, [29, 82, 135, 82][i]!, 16, 16),
     );
     if (selected != null && view.bank[selected])
-      this.label(view.bank[selected]!.action, 160, 84, 44, true);
+      this.ribbon(view.bank[selected]!.action, 160, 78, 64, true);
   }
   notices({ feedback, time, yaw }: HarborView) {
     const cues = feedback.present({

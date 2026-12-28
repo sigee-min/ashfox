@@ -922,6 +922,7 @@ struct Overlay {
     live: Vec<(Row, Entity)>,
     layout: [i32; 3],
     pad: usize,
+    gap: i32,
 }
 impl Overlay {
     fn art(&mut self, id: &str, x: i32, y: i32, w: i32, h: i32) {
@@ -941,10 +942,10 @@ impl Overlay {
         self.label(text, cx, y + 6, w - 10, gold)
     }
     fn hint(&mut self, key: &str, word: &str, x: i32, y: i32, w: i32) {
-        let cap = 18.max(8 + key.len() as i32 * 6);
+        let cap = 18.max(self.gap + key.len() as i32 * 6);
         self.art("cap", x, y, cap, 16);
         self.label(key, x + cap / 2, y + 2, cap - 2, true);
-        self.label(word, x + cap + (w - cap) / 2, y + 2, w - cap - 4, false);
+        self.label(word, x + cap + (w - cap) / 2, y + 2, w - cap, false);
     }
     fn hints(&mut self, data: &Harbor, id: &str) {
         for (action, word, x, y, w) in &data.hints[id] {
@@ -1016,7 +1017,7 @@ impl Overlay {
             )
         }
         if let Some(i) = selected {
-            self.label(&g.bank[i].action, 160, 84, 44, true)
+            self.ribbon(&g.bank[i].action, 160, 78, 64, true)
         }
     }
     fn paint(&mut self, g: &mut Session, focus: &InputFocus) {
@@ -1121,6 +1122,7 @@ fn draw(
     };
     let assets = product.0.as_ref().expect("Quay UI");
     let atlas = &assets.atlas;
+    ui.gap = assets.tokens.themes[&assets.tokens.default_theme].spacing["gap"] as i32;
     ui.paint(&mut game, &focus);
     let ui = &mut *ui;
     let v = &game.host.data.grid.viewport;
