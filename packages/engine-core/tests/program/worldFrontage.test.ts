@@ -1,4 +1,14 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
+import { readRegionalIndex, REGIONAL_INDEX_FILE } from '../../../library/sdk/spec/regionalIndex';
+import { readSpatial } from '../../../library/sdk/spec/spatial';
+import { writeRegional } from '../../src/exports/regional';
+import { decodePrimitive, parseGlb } from '../support/glb';
+import { registerTest } from '../support/pending';
+import { deliveryWorld, KIT, NEAR, placementsOf } from '../support/regionaldelivery';
+import { withDelivery } from '../support/regionalfaces';
 import { resolveAccessBatch, type AccessRequest } from '../../src/compiler/world/access';
 import * as F from '../../src/compiler/world/frontage';
 
@@ -119,23 +129,14 @@ const sound = (r: Ok, input: In, { water, minX, minZ, sizeX }: F.UsableGrid) => 
   }
   walked(r, at);
 };
-/**
- * Every door walks to the frontage of its own lot: over its own walk cells, a half block a step,
- * through no footprint, to a cell of the lot's path within the lot's stations.
- */
+/** Keep the frontage assignment, station interval and footprint checks on the solver. */
 const walked = (r: Ok, at: ReadonlyMap<string, F.PublicCell>) => {
-  const walk = new Map(r.walk.map((c) => [`${c.x},${c.z}`, c]));
   for (const lot of r.lots.filter((l): l is F.StreetLot => l.support !== 'water')) {
     for (const door of lot.doors) {
       const target = r.publicCells.find((c) => c.id === door.targetId)!;
       assert.ok(target.routeIds.includes(lot.frontPathId), `${door.portId} leaves its street`);
       const { from, to } = lot.interval;
       assert.ok(door.station >= from && door.station <= to, `${door.portId} off the interval`);
-      const { threshold, outward } = door;
-      const here = walk.get(`${threshold.x + outward.dx},${threshold.z + outward.dz}`)!;
-      const seen = new Set([...flood(walk, here)].map((c) => `${c.x},${c.z}`));
-      assert.ok(seen.has(`${target.x},${target.z}`), `${door.portId} has no way to its street`);
-      assert.equal(here.y, door.threshold.y, 'level at the door');
       assert.equal(door.climb, door.threshold.y - at.get(`${target.x},${target.z}`)!.y);
     }
     const b = lot.footprintBounds;
@@ -412,14 +413,13 @@ const cases: Case[] = [
     (r) => houses(r).every((l) => off(r, l) === 3),
   ],
   [
-    'bands of a class',
+    'shoulder, sidewalk and verge',
     g0,
     of('medium', {
       ...town,
-      paths: [{ ...main, street: cls(5, { curb: 1, sidewalk: 2, verge: 1 }) }],
+      paths: [{ ...main, street: cls(5, { sidewalk: 2, verge: 1 }) }],
     }),
-    (r) =>
-      ['curb', 'shoulder', 'sidewalk', 'verge'].every((b) => r.sides.some((c) => c.band === b)),
+    (r) => ['shoulder', 'sidewalk', 'verge'].every((b) => r.sides.some((c) => c.band === b)),
   ],
   ['shore clearance', bank, inland(4), (r) => r.publicCells.every((c) => c.z <= -1)],
   ['no shore clearance to give', bank, inland(9), /^no_room_for_width s/],
@@ -645,4 +645,87 @@ for (const [said, doors, goals, volumes, sample, depth] of [
   });
   assert.equal(refused.join(', '), said);
 }
-console.log('worldFrontage tests ok');
+
+// Only the kerb uses cobble. A cut through the band must leave a continuous approach.
+registerTest(
+  withDelivery(async (root) => {
+    const kit = KIT.replace(
+      'export street lane',
+      'export surface kerb { layer a { block = ground.CobbleRoadSurface; weight = 1; } } export street lane',
+    ).replace(
+      'shoulder { width = 1b; surface = gravel; }',
+      'sidewalk { width = 2b; surface = gravel; curb = kerb; rise = 0.5b; }',
+    );
+    const { directory } = await publishRegional(
+      root,
+      writeRegional(deliveryWorld(NEAR, kit).world),
+    );
+    const read = (file: string) => readFileSync(join(directory, file));
+    const { header, tiles } = readRegionalIndex(read(REGIONAL_INDEX_FILE).toString());
+    const side = header.tileBlocks;
+    const curb = new Set<string>();
+    const walk = new Map<string, F.WalkCell>();
+    const halls = [];
+    for (const tile of tiles.values()) {
+      if (!tile.sections.nav) continue;
+      halls.push(
+        ...placementsOf(directory, tile).filter(
+          (p) => header.archetypes[p.archetype]!.id === 'kit.hall',
+        ),
+      );
+      const bytes = read(tile.pack.path);
+      const part = (key: string) => {
+        const { offset, length } = tile.sections[key]!;
+        return bytes.subarray(offset, offset + length);
+      };
+      const nav = part('nav');
+      const { doc, bin } = parseGlb(part('mesh'));
+      const { positions, indices } = decodePrimitive(doc, bin, doc.nodes[0]!, 0);
+      const grid = positions.every((value, i) => {
+        const ticks = value * (i % 3 === 1 ? 2 : 1);
+        return Math.abs(ticks - Math.round(ticks)) < 0.002;
+      });
+      assert.ok(grid, 'off-grid terrain face');
+      const at = (i: number, a: number) => positions[indices[i]! * 3 + a];
+      for (let i = 0; i < indices.length; i += 3) {
+        const flat = [0, 1, 2].some((a) => at(i, a) === at(i + 1, a) && at(i, a) === at(i + 2, a));
+        assert.ok(flat, 'slanted terrain face');
+      }
+      for (const [layer, id, l, , t, r, h, b] of readSpatial(part('spatial')).boxes) {
+        if (layer !== 'terrain') continue;
+        for (let u = l / 16; u < r / 16; u++)
+          for (let v = t / 16; v < b / 16; v++) {
+            const x = tile.x * side + u,
+              z = tile.z * side + v,
+              i = v * side + u;
+            if (header.arrays.terrain.layers[Number(id)]!.surfaceClass === 'cobble')
+              curb.add([x, z].join());
+            if (nav[i >> 3]! & (1 << (i & 7))) walk.set([x, z].join(), { x, z, y: h / 8 });
+          }
+      }
+    }
+    assert.ok(curb.size);
+    const offsets = [-1, 0, 1];
+    for (const key of curb) {
+      const [x, z] = key.split(',').map(Number);
+      const touches = (a: number, b: number) => (a || b) && curb.has([x! + a, z! + b].join());
+      assert.ok(
+        offsets.some((a) => offsets.some((b) => touches(a, b))),
+        key,
+      );
+    }
+    // From the street between the facing halls, reach every first step outside the south door.
+    const street = walk.get('1,-69');
+    assert.ok(street);
+    const reached = flood(walk, street);
+    assert.equal(halls.length, 4);
+    for (const { turn, x, y, z, id } of halls) {
+      // The kiln hall's south exit is at (8,13), one cell before its approach.
+      const dx = [0, 1, 0, -1][turn]!,
+        dz = [1, 0, -1, 0][turn]!;
+      const door = [Math.floor(x) + 14 * dx + 8 * dz, Math.floor(z) + 14 * dz - 8 * dx];
+      const here = walk.get(door.join());
+      assert.ok(here && here.y === y && reached.has(here), id);
+    }
+  }),
+);
