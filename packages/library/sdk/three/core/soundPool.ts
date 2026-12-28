@@ -221,9 +221,25 @@ function soundMedia(url: string) {
   return el;
 }
 
+function resolveSoundAsset(manifest: AshfoxManifest, id: string) {
+  let candidate: AshfoxManifest['assets'][number] | undefined;
+  let ambiguous = false;
+  const bare = !id.includes('.');
+  for (const asset of manifest.assets) {
+    if (asset.kind !== 'sound') continue;
+    if (asset.id === id) return asset;
+    if (bare && (asset.id === `sfx.${id}` || asset.id === `sound.${id}`)) {
+      ambiguous = !!candidate;
+      candidate = asset;
+    }
+  }
+  return ambiguous ? undefined : candidate;
+}
+
 function notifySound(
   opts: AshfoxRuntimeOptions,
   id: string,
+  assetId: string,
   variant: AshfoxSoundVariant,
   object: THREE.Object3D,
 ) {
@@ -231,7 +247,7 @@ function notifySound(
   const loop = playback.kind === 'loop';
   const loopStart = loop ? playback.startFrame / sampleRate : 0;
   const loopEnd = loop ? playback.endFrame / sampleRate : 0;
-  opts.onSoundPlay?.({ id, variant, loopStart, loopEnd, loop, object });
+  opts.onSoundPlay?.({ id, assetId, variant, loopStart, loopEnd, loop, object });
 }
 
 async function deliverSound(
@@ -294,7 +310,7 @@ export function createSoundService(
       room !== mixer.room
     )
       return;
-    const asset = manifest.assets.find((a) => a.id === id || a.id === `sfx.${id}`);
+    const asset = resolveSoundAsset(manifest, id);
     if (!asset?.variants?.length) {
       mixer.counts.failed++;
       return;
@@ -314,6 +330,7 @@ export function createSoundService(
       notifySound(
         opts,
         id,
+        asset.id,
         asset.variants.find((v) => v.id === selected.last)!,
         anchor,
       );
@@ -336,7 +353,7 @@ export function createSoundService(
     if (!pick) return;
     const { variant, v } = pick;
     try {
-      notifySound(opts, id, variant, anchor);
+      notifySound(opts, id, asset.id, variant, anchor);
     } catch (error) {
       mixer.release(v);
       throw error;
