@@ -29,7 +29,7 @@ import {
   type RegionalTileRecord,
 } from '../../spec/regionalIndex';
 import { spawnRing } from '../../spec/streaming/index';
-import { RegionalResidency, regionalWait } from './regionalResidency';
+import { REGIONAL_REQUEST_BYTES, RegionalResidency, regionalWait } from './regionalResidency';
 import { resolveRelUrl } from './helpers';
 
 type Bytes = Uint8Array<ArrayBuffer>;
@@ -107,6 +107,53 @@ const runsOf = (tile: RegionalTileRecord, names: readonly string[]): Run[] => {
   }
   return runs;
 };
+
+/** Keep verified bytes charged through consumption. Only the front of the window
+ * can publish or fail, even when later reads settle first. */
+export async function readRegionalInputs<T, R>(
+  items: readonly T[],
+  signal: AbortSignal,
+  size: (item: T) => number,
+  read: (item: T, scope: AbortSignal) => Promise<R>,
+  consume: (item: T, result: R) => void | Promise<void>,
+) {
+  const owner = new AbortController();
+  const scope = AbortSignal.any([signal, owner.signal]);
+  const pending: { item: T; bytes: number; result: Promise<R> }[] = [];
+  let used = 0,
+    next = 0;
+  try {
+    while (next < items.length || pending.length) {
+      scope.throwIfAborted();
+      while (next < items.length && pending.length < 4) {
+        const item = items[next]!;
+        const bytes = size(item);
+        if (pending.length && used + bytes > REGIONAL_REQUEST_BYTES) break;
+        const result = read(item, scope);
+        // Observe speculative failures immediately, rethrow in request order below.
+        void result.catch(() => {});
+        pending.push({ item, bytes, result });
+        used += bytes;
+        next++;
+      }
+      const { item, bytes, result } = pending.shift()!;
+      const data = await result;
+      scope.throwIfAborted();
+      await consume(item, data);
+      used -= bytes;
+    }
+  } finally {
+    owner.abort();
+  }
+}
+
+export function regionalVoxelBytes(directory: RegionalVoxelDirectory, ids: ReadonlySet<number>) {
+  let index = 0,
+    bytes = 0;
+  for (const pack of directory.packs)
+    for (const range of pack.ranges) if (ids.has(index++)) bytes += range.length;
+  return bytes;
+}
 
 /** A failed part or range ends only the reads that belong to the same request. */
 const readTogether = async <T, R>(
