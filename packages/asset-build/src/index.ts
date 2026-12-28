@@ -7,14 +7,18 @@ export { BuildFailure } from './bundle/contract';
 export { failureMessage, toBuildFailure } from './bundle/failure';
 export {
   DEFAULT_WORKSPACE_EXCLUSIONS,
-  WORKSPACE_CONFIG_FILES,
   isExcludedWorkspaceSubtree,
   isIgnoredWorkspaceEvent,
   isWorkspaceConfigFile,
   workspaceExclusionsFromConfig,
   type WorkspaceExclusions,
 } from './shared/exclusions';
-export { loadWorkspaceConfig, readSnapshot } from './node/snapshot';
+export {
+  findAncestorWorkspaceConfig,
+  findWorkspaceConfigInDir,
+  loadWorkspaceConfig,
+  readSnapshot,
+} from './node/snapshot';
 export { checkSnapshot } from './bundle/compile';
 export { WORLD_HOSTED_MAX_FILE_BYTES } from '../../library/sdk/spec/worldDelivery';
 export { threeRuntimeFiles } from './bundle/sdk';
@@ -51,12 +55,9 @@ export { packGameSpriteAtlas, type SpriteAtlasInput } from './packs/game/spriteA
 export { inspectModelPerformance } from './bundle/delivery/model';
 export { readStandalone } from './node/standalone';
 export {
-  assertWorkspaceLayout,
   narrowSnapshotToEntries,
-  requireEntryClosure,
   resolveBuildOptions,
-  validateDeclaredSnapshotFiles,
-  validateModelEntryGraph,
+  resolveWorkspaceEntryClosures,
 } from './node/planLayout';
 export { loadLibraryCatalog } from './node/stdlib';
 

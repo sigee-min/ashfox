@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { inflateRawSync } from 'node:zlib';
 import { writeTree } from './write';
-import { emit, formatCliResult } from '../onboarding/cli';
+import { emitCliResult } from '../diagnostics';
 import { renderSchema } from './schema';
 
 declare const ASHFOX_DOCS: string;
@@ -70,7 +70,7 @@ export const runSkillsCommand = (args: readonly string[]) => {
       ...target,
       files: selected(target.client).map((file) => file.path),
     }));
-    emit(
+    emitCliResult(
       'skills',
       { name: 'ashfox', version, clients },
       json,
@@ -85,7 +85,7 @@ export const runSkillsCommand = (args: readonly string[]) => {
   }
   if (readOnly && action === 'show' && name === 'ashfox' && positionals.length === 2) {
     const markdown = skill.find((file) => file.path === 'SKILL.md')!.content;
-    emit('skills', { name: 'ashfox', version, markdown }, json, markdown);
+    emitCliResult('skills', { name: 'ashfox', version, markdown }, json, markdown);
     return;
   }
   const target = SKILL_INSTALL_TARGETS.find((t) => t.client === client);
@@ -109,7 +109,7 @@ export const runSkillsCommand = (args: readonly string[]) => {
     selected(target.client).map((file) => [file.path, file.content]),
   );
   const changed = writeTree(relative, files, { base, version, replace: replace ?? false });
-  emit(
+  emitCliResult(
     'skills',
     { version, client, scope, directory, files: Object.keys(files), changed },
     json,
@@ -140,7 +140,7 @@ export const runDocsCommand = (args: readonly string[]): void => {
       throw new BuildFailure('cli.arguments', 'Usage: ashfox docs export --out <directory>', 2);
     const { docs } = catalogue();
     writeTree(out, docs);
-    emit(
+    emitCliResult(
       'docs',
       { directory: out, version: ASHFOX_VERSION, files: Object.keys(docs) },
       json,
@@ -149,12 +149,11 @@ export const runDocsCommand = (args: readonly string[]): void => {
     return;
   }
   if (!topic) {
-    if (json) {
-      process.stdout.write(formatCliResult('docs', true, { topics: DOCS_TOPICS }));
-      return;
-    }
     const width = Math.max(...DOCS_TOPICS.map((t) => t.topic.length), 10);
-    process.stdout.write(
+    emitCliResult(
+      'docs',
+      { topics: DOCS_TOPICS },
+      json,
       [
         'Ashfox Documentation Topics:',
         '',
@@ -186,17 +185,16 @@ export const runDocsCommand = (args: readonly string[]): void => {
       3,
     );
   }
-  if (json) {
-    process.stdout.write(
-      formatCliResult('docs', true, {
-        topic: entry.topic,
-        title: entry.title,
-        description: entry.description,
-        source: entry.source,
-        markdown: content,
-      }),
-    );
-    return;
-  }
-  process.stdout.write(content.endsWith('\n') ? content : `${content}\n`);
+  emitCliResult(
+    'docs',
+    {
+      topic: entry.topic,
+      title: entry.title,
+      description: entry.description,
+      source: entry.source,
+      markdown: content,
+    },
+    json,
+    content.endsWith('\n') ? content : `${content}\n`,
+  );
 };

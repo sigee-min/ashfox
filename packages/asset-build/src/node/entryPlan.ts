@@ -14,7 +14,6 @@ import {
   isLibraryLogicalPath,
   summarizeSourceModularity,
   supportsDeliveryFormat,
-  workspaceEntryDeclarations,
   type DirectoryFile,
   type GameAssetPack,
   type DirectoryWorkspace,
@@ -33,11 +32,13 @@ import { cacheShape } from './cacheShape';
 import { readCacheJson, writeCacheJson } from './diskCache';
 import { createHookSourceCache, type HookSourceCache } from './hookCache';
 import {
+  assertAllSourcesReachable,
   assertWorkspaceLayout,
   buildSubConfigJson,
   entrySelectorKey,
   loadSourceMetadata,
   requireEntryClosure,
+  requireWorkspaceEntries,
   sliceModelEntryVariants,
   validateDeclaredSnapshotFiles,
   type AssetEntryKind,
@@ -444,19 +445,6 @@ const resolveBuildIdentityCached = (
   return identity;
 };
 
-const assertAllSourcesReachable = (
-  files: readonly DirectoryFile[],
-  reachable: ReadonlySet<string>,
-): void => {
-  const unreachable = files.find((f) => !reachable.has(f.path));
-  if (unreachable) {
-    const message = `Workspace source "${unreachable.path}" is not reachable from any declared entry`;
-    throw new BuildFailure('source.unused', message, 1, [
-      { severity: 'error', code: 'source.unused', file: unreachable.path, message },
-    ]);
-  }
-};
-
 export const planWorkspaceExecution = (
   snapshot: Snapshot,
   cache: DiskCacheContext,
@@ -470,12 +458,7 @@ export const planWorkspaceExecution = (
   const fileHashByPath = new Map(files.map((f) => [f.path, digest(f.source)]));
   const filesDigest = computeFilesDigest(files, fileHashByPath);
   assertModularityCached(files, fileHashByPath, filesDigest, cache);
-  const rawEntries = workspaceEntryDeclarations(config);
-  if (!rawEntries.length) {
-    throw new BuildFailure('source.entry', 'Workspace must declare an entry', 1, [
-      { severity: 'error', code: 'source.entry', message: 'Workspace must declare an entry' },
-    ]);
-  }
+  const rawEntries = requireWorkspaceEntries(config);
   const modules = createBuildModuleGraph(filesByPath, filesByPath.packages!);
   const metaByPath = loadSourceMetadata(files, cache, modules.inspect);
   assertWorkspaceLayout(

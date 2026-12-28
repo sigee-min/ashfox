@@ -10,30 +10,11 @@ const postWorkerFailure = (error: unknown, defaultCode: string, defaultExit: num
   parentPort!.postMessage({ ok: false, ...failureMessage(error, defaultCode, defaultExit) });
 };
 
-const runObserveWorker = async (
-  { snapshot, action }: ObservationJob,
-  signal: AbortSignal,
-): Promise<void> => {
+const runWorkerTask = async (task: () => Promise<unknown>, defaultCode: string): Promise<void> => {
   try {
-    const value =
-      action.kind === 'check'
-        ? await checkObservation(snapshot, action.settings, signal)
-        : await prepareObservation(snapshot, action.options, signal);
-    parentPort!.postMessage({ ok: true, value });
+    parentPort!.postMessage({ ok: true, value: await task() });
   } catch (error) {
-    postWorkerFailure(error, 'observe.compile', 1);
-  }
-};
-
-const runDevViewWorker = async (
-  job: { readonly input: string; readonly snapshot: Snapshot },
-  signal: AbortSignal,
-): Promise<void> => {
-  try {
-    const value = await buildDevView(job.input, job.snapshot, signal);
-    parentPort!.postMessage({ ok: true, value });
-  } catch (error) {
-    postWorkerFailure(error, 'dev.compile', 1);
+    postWorkerFailure(error, defaultCode, 1);
   }
 };
 
@@ -50,11 +31,19 @@ export const isPoolWorker = (): boolean =>
 export const executeWorker = async (signal: AbortSignal): Promise<void> => {
   await waitForMeshoptEncoder();
   if (workerData.observe) {
-    await runObserveWorker(workerData.observe, signal);
+    const { snapshot, action } = workerData.observe as ObservationJob;
+    await runWorkerTask(
+      () =>
+        action.kind === 'check'
+          ? checkObservation(snapshot, action.settings, signal)
+          : prepareObservation(snapshot, action.options, signal),
+      'observe.compile',
+    );
     return;
   }
   if (workerData.devView) {
-    await runDevViewWorker(workerData.devView, signal);
+    const job = workerData.devView as { readonly input: string; readonly snapshot: Snapshot };
+    await runWorkerTask(() => buildDevView(job.input, job.snapshot, signal), 'dev.compile');
     return;
   }
   postWorkerFailure(new Error('Unknown worker task payload'), 'build.worker', 3);

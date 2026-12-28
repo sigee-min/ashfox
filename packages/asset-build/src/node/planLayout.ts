@@ -219,7 +219,7 @@ export const sliceModelEntryVariants = (
 };
 
 /** Validates a model entry's sliced workspace through the same sealed graph used by compilation. */
-export const validateModelEntryGraph = (
+const validateModelEntryGraph = (
   config: DirectoryWorkspace,
   entry: WorkspaceEntrySelector,
   ownerPath: string,
@@ -247,6 +247,68 @@ export const validateModelEntryGraph = (
       new Set(slice.files.map((f) => f.path)),
     ).validate();
   }
+};
+
+export const requireWorkspaceEntries = (
+  config: DirectoryWorkspace,
+  file?: string,
+): readonly { readonly entry: WorkspaceEntrySelector; readonly path: string }[] => {
+  const entries = workspaceEntryDeclarations(config);
+  if (entries.length === 0) {
+    const message = 'Workspace must declare an entry';
+    throw new BuildFailure('source.entry', message, 1, [
+      { severity: 'error', code: 'source.entry', ...(file ? { file } : {}), message },
+    ]);
+  }
+  return entries;
+};
+
+export const assertAllSourcesReachable = (
+  files: readonly DirectoryFile[],
+  reachable: ReadonlySet<string>,
+): void => {
+  const unreachable = files.find((f) => !reachable.has(f.path));
+  if (unreachable) {
+    const message = `Workspace source "${unreachable.path}" is not reachable from any declared entry`;
+    throw new BuildFailure('source.unused', message, 1, [
+      { severity: 'error', code: 'source.unused', file: unreachable.path, message },
+    ]);
+  }
+};
+
+/** Validates a workspace snapshot and returns each declared entry's transitive source closure. */
+export const resolveWorkspaceEntryClosures = (snapshot: Snapshot) => {
+  const filesByPath = validateDeclaredSnapshotFiles(snapshot.config, snapshot.files);
+  const entries = requireWorkspaceEntries(snapshot.config, snapshot.input);
+  const metaByPath = loadSourceMetadata(snapshot.files);
+  assertWorkspaceLayout(
+    snapshot.config,
+    metaByPath,
+    entries.map((item) => item.path),
+  );
+  const reachable = new Set<string>();
+  const closures = entries.map((item) => {
+    const closure = requireEntryClosure(item.path, snapshot.config, metaByPath).paths;
+    for (const p of closure) reachable.add(p);
+    return {
+      packageName: item.entry.packageName,
+      entryName: item.entry.entryName,
+      entryPath: item.path,
+      closure,
+    };
+  });
+  assertAllSourcesReachable(snapshot.files, reachable);
+  for (const item of closures) {
+    if (metaByPath.get(item.entryPath)?.kind === 'model') {
+      validateModelEntryGraph(
+        snapshot.config,
+        { packageName: item.packageName, entryName: item.entryName },
+        item.entryPath,
+        item.closure.map((p) => filesByPath.get(p)!),
+      );
+    }
+  }
+  return closures;
 };
 
 export const requireEntryClosure = (

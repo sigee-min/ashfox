@@ -10,19 +10,15 @@ import {
   SPRITE_CANVAS_MAX,
 } from '@ashfox/engine-core';
 import { CLI_VERBS, commandList, formatVerbHelp, isCliVerb, usageSummary } from '../commands/usage';
+import { emitCliResult } from '../diagnostics';
 import { DEFAULT_VIEW } from '@ashfox/render-core/observation/contract';
-import { CHROME_COMMAND_TIMEOUT_SECONDS } from '../observe/chrome';
+import { CHROME_COMMAND_TIMEOUT_SECONDS, findChromeExecutable } from '../observe/chrome';
 import { STDIN_LIMIT_BYTES } from '../observe/cli';
 import { MEDIA_LIMIT_BYTES } from '../observe/operations';
-import { findChromeExecutable } from '../../../../scripts/shared/chrome';
 
 declare const ASHFOX_VERSION: string;
 declare const ASHFOX_STARTER: Readonly<Record<string, string>>;
 const cliVersion = typeof ASHFOX_VERSION === 'string' ? ASHFOX_VERSION : 'dev';
-export const isHelpOrVersion = (command: string): boolean =>
-  ['help', '--help', '-h', '--version'].includes(command);
-export const isOnboardingCommand = (command: string): boolean =>
-  isHelpOrVersion(command) || command === 'doctor' || command === 'init';
 const help = `Ashfox ${cliVersion} — game assets from code
 
 Start in your project folder:
@@ -38,24 +34,6 @@ ashfox <command> --help (or ashfox help <command>) prints that command's options
 Use -h after ashfox or a command to display the same help.
 Full options: https://ashfox.io/docs/guides/cli/
 `;
-export const formatCliResult = (
-  command: string,
-  ok: boolean,
-  result: unknown,
-  diagnostics: readonly unknown[] = [],
-): string =>
-  JSON.stringify({
-    format: 'ashfox-cli-result',
-    version: 1,
-    command,
-    ok,
-    diagnostics,
-    result,
-  }) + '\n';
-
-export const emit = (command: string, value: unknown, json: boolean, human: string): void => {
-  process.stdout.write(json ? formatCliResult(command, true, value) : human);
-};
 const commandPath = (file: string): string => {
   if (/^[a-zA-Z0-9_./:-]+$/u.test(file)) return file;
   // PowerShell doubles an apostrophe in a literal. POSIX shells close and reopen the literal.
@@ -90,7 +68,7 @@ const init = (folder: string, json: boolean): void => {
     fs.rmSync(target, { recursive: true, force: true });
     throw error;
   }
-  emit(
+  emitCliResult(
     'init',
     { directory: target, files: Object.keys(ASHFOX_STARTER), version: cliVersion },
     json,
@@ -194,7 +172,7 @@ const doctor = (json: boolean): void => {
     ? spawnSync(chrome, ['--version'], { timeout: 5000, encoding: 'utf8' })
     : undefined;
   const capture = browser?.status === 0;
-  emit(
+  emitCliResult(
     'doctor',
     doctorPayload(capture, chrome ?? null),
     json,
@@ -234,15 +212,16 @@ const helpOrVersion = (command: string, args: readonly string[]): string => {
   return command === '--version' ? cliVersion + '\n' : help;
 };
 
-export const runOnboarding = (args: readonly string[]): boolean => {
-  const command = args[0] ?? 'help';
-  if (!isOnboardingCommand(command)) return false;
-  if (isHelpOrVersion(command)) {
-    process.stdout.write(helpOrVersion(command, args));
-    return true;
-  }
-  const { positional, json } = parseJsonCommandArgs(command, args.slice(1));
-  if (command === 'init') init(positional[0], json);
-  else doctor(json);
-  return true;
+export const runHelpOrVersion = (command: string, args: readonly string[]): void => {
+  process.stdout.write(helpOrVersion(command, args));
+};
+
+export const runInitCommand = (args: readonly string[]): void => {
+  const { positional, json } = parseJsonCommandArgs('init', args.slice(1));
+  init(positional[0]!, json);
+};
+
+export const runDoctorCommand = (args: readonly string[]): void => {
+  const { json } = parseJsonCommandArgs('doctor', args.slice(1));
+  doctor(json);
 };
