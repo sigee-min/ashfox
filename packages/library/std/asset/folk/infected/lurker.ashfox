@@ -2,11 +2,210 @@ ashfox 1
 model lurker {
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
-  import "std/model/anatomy/expedition" as kit;
+  import "std/core/material/finish" as finish;
   import "std/model/motion/humanoid/locomotion" as gait;
   import "std/model/motion/humanoid/infected" as move;
   import "std/model/motion/humanoid/impacts" as impact;
   import "std/model/motion/humanoid/lifecycle" as life;
+
+  surface LurkerFinish {
+    material = double;
+    texture atlas {
+      density = 2; background = ink; background_alpha = 255;
+      palette {
+        k = #211e2b; w = #fff19a; i = #ad4430;
+        coat = ramp(#654765, cool);
+        trim = ramp(#bc6244, warm);
+        cloth = ramp(#30293f, cool);
+        skin = ramp(#80957e, cool);
+        scar = ramp(#682e42, warm);
+        ink = ramp(#211e2b, cool);
+        ivory = ramp(#e6d390, warm);
+      }
+      chart hips : finish.shaded_cloth { fill = cloth; }
+      chart sash : finish.shaded_cloth { fill = trim; }
+      chart rag : finish.shaded_cloth { fill = coat; }
+      chart waist : finish.shaded_cloth { fill = cloth; }
+      chart wrap : finish.shaded_cloth { fill = coat; }
+      chart throat : finish.skin_finish { fill = scar; }
+      chart hide : finish.skin_finish { fill = skin; }
+      chart mantle : finish.shaded_cloth { fill = coat; }
+      chart ruff : finish.shaded_cloth { fill = trim; }
+      chart ribs : finish.skin_finish { fill = scar; }
+      chart tear : finish.shaded_cloth { fill = coat; }
+      chart skull : finish.skin_finish { fill = skin; }
+      chart scruff : finish.shaded_leather { fill = ink; }
+      chart mane : finish.shaded_cloth { fill = coat; }
+      chart left_tuft : finish.shaded_cloth { fill = coat; }
+      chart right_tuft : finish.shaded_cloth { fill = coat; }
+      chart maw : finish.shaded_leather { fill = ink; }
+      chart tooth_0 : finish.shaded_cloth { fill = ivory; }
+      chart sleeve_l : finish.shaded_cloth { fill = cloth; }
+      chart bicep_l : finish.skin_finish { fill = scar; }
+      chart fray_l : finish.shaded_cloth { fill = trim; }
+      chart cuff_l : finish.skin_finish { fill = skin; }
+      chart wrist_l : finish.skin_finish { fill = scar; }
+      chart binding_l : finish.shaded_cloth { fill = trim; }
+      chart claw_l : finish.shaded_leather { fill = ink; }
+      chart nail_0_l : finish.shaded_cloth { fill = ivory; }
+      chart patch_l : finish.skin_finish { fill = scar; }
+      chart knee_l : finish.skin_finish { fill = skin; }
+      chart gaiter_l : finish.shaded_cloth { fill = coat; }
+      chart shank_l : finish.skin_finish { fill = skin; }
+      chart sole_l : finish.skin_finish { fill = skin; }
+      chart talon_l : finish.shaded_cloth { fill = ivory; }
+      chart sleeve_r : finish.shaded_cloth { fill = cloth; }
+      chart knee_r : finish.skin_finish { fill = scar; }
+      chart shank_r : finish.shaded_cloth { fill = cloth; }
+    }
+  }
+
+  component LurkerForm {
+    requires rig skeleton : rig.BipedRig;
+    requires surface skin : LurkerFinish;
+    provides socket head_wear : rig.HeadMount capacity = one;
+    provides socket back_cape : rig.CapeMount capacity = one;
+    provides socket main_hand : rig.HandGrip capacity = one;
+    provides socket off_hand : rig.HandGrip capacity = one;
+    bind bone root to skeleton.root;
+    bind bone pelvis to skeleton.pelvis;
+    bind bone spine to skeleton.spine;
+    bind bone chest to skeleton.chest;
+    bind bone neck to skeleton.neck;
+    bind bone head to skeleton.head;
+    bind bone left_arm to skeleton.left_arm;
+    bind bone left_forearm to skeleton.left_forearm;
+    bind bone left_hand to skeleton.left_hand;
+    bind bone right_arm to skeleton.right_arm;
+    bind bone right_forearm to skeleton.right_forearm;
+    bind bone right_hand to skeleton.right_hand;
+    bind bone weapon to skeleton.weapon;
+    bind bone left_leg to skeleton.left_leg;
+    bind bone left_shin to skeleton.left_shin;
+    bind bone left_foot to skeleton.left_foot;
+    bind bone right_leg to skeleton.right_leg;
+    bind bone right_shin to skeleton.right_shin;
+    bind bone right_foot to skeleton.right_foot;
+    bind socket head_wear to bone head {
+      frame { at = (0, 7u, 0); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    }
+    bind socket back_cape to bone chest {
+      frame { at = (0, 6u, 2.2u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    }
+    bind socket main_hand to bone right_hand {
+      frame { at = (0, -1.5u, -0.5u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    }
+    bind socket off_hand to bone left_hand {
+      frame { at = (-0.5u, -1.5u, -1.1u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    }
+    geometry {
+      bone root {
+        bone pelvis {
+          cube hips { at = (-3.5u, 11.8u, -1.5u); size = (7u, 2u, 3u); surface = skin.hips; }
+          cube sash { at = (-4.5u, 13.6u, -2.5u); size = (9u, 2u, 5u); surface = skin.sash; }
+          cube rag { at = (-2u, 12u, -2.45u); size = (1u, 2u, 1u); surface = skin.rag; }
+          bone spine {
+            cube waist { at = (-3.01u, 15.2u, -1.96u); size = (7u, 3u, 4u); surface = skin.waist; }
+            cube wrap { at = (-3.99u, 15.7u, -2.04u); size = (7u, 1u, 4u); surface = skin.wrap; }
+            bone chest {
+              cube hide { at = (-2.9u, 18u, -1.9u); size = (6u, 5u, 4u); surface = skin.hide; }
+              cube mantle { at = (-7.5u, 22u, -2.6226u); size = (15u, 2u, 4u); surface = skin.mantle; }
+              cube ruff { at = (-5u, 23.75u, -1.84u); size = (10u, 1u, 4u); surface = skin.ruff; }
+              cube ribs { at = (-2u, 20u, -2.5u); size = (4u, 1u, 1u); surface = skin.ribs; }
+              cube tear { at = (-2.65u, 21u, -2.5u); size = (2u, 1u, 1u); surface = skin.tear; }
+              bone neck {
+                cube throat { at = (-1.5u, 23u, -1.5u); size = (3u, 2u, 3u); surface = skin.throat; }
+                bone head {
+                  cube skull { at = (-4u, 24.4u, -4.18u); size = (8u, 4u, 6u); surface = skin.skull;
+                    patch face {
+                      face = north; at = (2px, 2px); initial = neutral;
+                      variant neutral { rows = ["kk........kk", "kww......wwk", "kik......kik", ".kk......kk."]; }
+                      variant lowered { rows = ["............", "kkk......kkk", "kww......wwk", ".kk......kk."]; }
+                      variant half { rows = ["............", "............", "kkk......kkk", ".ik......ki."]; }
+                      variant slit { rows = ["............", "............", ".kk......kk.", "..k......k.."]; }
+                      variant blink { rows = ["............", "............", "k..........k", ".kk......kk."]; }
+                      variant happy { rows = ["............", ".k........k.", "k.k......k.k", "............"]; }
+                      variant angry { rows = ["kk........kk", "..k......k..", "kww......wwk", ".kk......kk."]; }
+                      variant hurt { rows = ["k.k......k.k", ".k........k.", "k.k......k.k", "............"]; }
+                    }
+                  }
+                  cube scruff { at = (-3.5u, 24.7u, 1u); size = (7u, 3u, 3u); surface = skin.scruff; }
+                  cube mane { at = (-4.9271u, 28.4u, -3u); size = (9u, 1u, 7u); surface = skin.mane; }
+                  cube left_tuft { at = (-4.5u, 29.4u, -2u); size = (2u, 3u, 3u); surface = skin.left_tuft; }
+                  cube right_tuft { at = (2.9271u, 29.4u, -2u); size = (2u, 2u, 3u); surface = skin.right_tuft; }
+                  cube maw { at = (-3u, 23.4u, -4u); size = (6u, 1u, 3u); surface = skin.maw; }
+                  cube tooth_0 { at = (-2u, 23.6u, -4.12u); size = (1u, 1u, 1u); surface = skin.tooth_0; }
+                  cube tooth_1 { at = (1u, 23.6u, -4.12u); size = (1u, 1u, 1u); surface = skin.tooth_0; }
+                }
+              }
+              bone left_arm {
+                cube sleeve_l { at = (-7.6u, 21.8u, -2u); size = (4u, 1u, 4u); surface = skin.sleeve_l; }
+                cube bicep_l { at = (-7.15u, 16.8u, -1.5u); size = (3u, 5u, 3u); surface = skin.bicep_l; }
+                cube fray_l { at = (-7.6u, 19.6u, -1.2u); size = (1u, 2u, 2u); surface = skin.fray_l; }
+                bone left_forearm {
+                  cube cuff_l { at = (-7.37u, 15.6u, -1.23u); size = (3u, 2u, 3u); surface = skin.cuff_l; }
+                  cube wrist_l { at = (-6.83u, 12.6u, -1.77u); size = (2u, 3u, 2u); surface = skin.wrist_l; }
+                  cube binding_l { at = (-5.83u, 16.3u, -1.6u); size = (2u, 1u, 2u); surface = skin.binding_l; }
+                  bone left_hand {
+                    cube claw_l { at = (-7.1u, 10.2u, -0.6u); size = (3u, 3u, 2u); surface = skin.claw_l; }
+                    cube nail_0_l { at = (-4.2895u, 10.4u, -2.17645u); size = (1u, 1u, 2u); surface = skin.nail_0_l; }
+                    cube nail_1_l { at = (-6.8u, 10.4u, -2.17645u); size = (1u, 1u, 2u); surface = skin.nail_0_l; }
+                  }
+                }
+              }
+              bone right_arm {
+                cube sleeve_r { at = (3.6u, 20.8u, -2u); size = (4u, 2u, 4u); surface = skin.sleeve_r; }
+                cube bicep_r { at = (4.15u, 16.8u, -1.5u); size = (3u, 4u, 3u); surface = skin.shank_l; }
+                cube fray_r { at = (6.6u, 18.6u, -1.2u); size = (1u, 2u, 2u); surface = skin.fray_l; }
+                bone right_forearm {
+                  cube cuff_r { at = (4.37u, 15.6u, -1.23u); size = (3u, 2u, 3u); surface = skin.cuff_l; }
+                  cube wrist_r { at = (4.83u, 12.6u, -1.77u); size = (2u, 3u, 2u); surface = skin.wrist_l; }
+                  cube binding_r { at = (3.83u, 16.3u, -1.6u); size = (2u, 1u, 2u); surface = skin.binding_l; }
+                  bone right_hand {
+                    cube claw_r { at = (4.1u, 10.2u, -0.6u); size = (3u, 3u, 2u); surface = skin.claw_l; }
+                    cube nail_0_r { at = (3.2895u, 10.4u, -2.17645u); size = (1u, 1u, 2u); surface = skin.nail_0_l; }
+                    cube nail_1_r { at = (5.8u, 10.4u, -2.17645u); size = (1u, 1u, 2u); surface = skin.nail_0_l; }
+                    bone weapon {
+                    }
+                  }
+                }
+              }
+            }
+          }
+          bone left_leg {
+            cube trousers_l { at = (-4.22u, 11u, -1.88u); size = (4u, 1u, 4u); surface = skin.sleeve_l; }
+            cube patch_l { at = (-1.98u, 8.2u, -1.8u); size = (2u, 1u, 2u); surface = skin.patch_l; }
+            cube knee_l { at = (-3.22u, 6u, -2.12u); size = (3u, 5u, 3u); surface = skin.knee_l; }
+            bone left_shin {
+              cube gaiter_l { at = (-4.26u, 2.2u, -2.36u); size = (4u, 1u, 4u); surface = skin.gaiter_l; }
+              cube strap_l { at = (-1.94u, 4.7u, -1.7u); size = (2u, 1u, 2u); surface = skin.binding_l; }
+              cube shank_l { at = (-3.56u, 2.5u, -1.04u); size = (3u, 4u, 3u); surface = skin.shank_l; }
+              bone left_foot {
+                cube sole_l { at = (-4.1u, 0, -2.2u); size = (4u, 1u, 4u); surface = skin.sole_l; }
+                cube instep_l { at = (-3.6u, 1u, -1.85u); size = (3u, 2u, 3u); surface = skin.throat; }
+                cube talon_l { at = (-2.7u, 1.2u, -2.2u); size = (2u, 1u, 1u); surface = skin.talon_l; }
+              }
+            }
+          }
+          bone right_leg {
+            cube trousers_r { at = (0.219u, 10u, -1.88u); size = (4u, 2u, 4u); surface = skin.sleeve_r; }
+            cube patch_r { at = (-0.02u, 6.3u, -1.8u); size = (2u, 1u, 2u); surface = skin.patch_l; }
+            cube knee_r { at = (0.22u, 6u, -2.12u); size = (3u, 4u, 3u); surface = skin.knee_r; }
+            bone right_shin {
+              cube gaiter_r { at = (0.26u, 2.2u, -2.36u); size = (4u, 1u, 4u); surface = skin.gaiter_l; }
+              cube strap_r { at = (-0.06u, 2.6u, -1.7u); size = (2u, 1u, 2u); surface = skin.binding_l; }
+              cube shank_r { at = (0.56u, 2.5u, -1.04u); size = (3u, 4u, 3u); surface = skin.shank_r; }
+              bone right_foot {
+                cube sole_r { at = (0.1u, 0, -2.2u); size = (4u, 1u, 4u); surface = skin.sole_l; }
+                cube instep_r { at = (0.6u, 1u, -1.85u); size = (3u, 2u, 3u); surface = skin.throat; }
+                cube talon_r { at = (0.7u, 1.2u, -2.2u); size = (2u, 1u, 1u); surface = skin.talon_l; }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.GoblinBipedSkeleton;
@@ -17,5 +216,5 @@ model lurker {
     hit_head = impact.hit_head,
     death_back = life.biped_death_back
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
+  use body : LurkerForm { skeleton = rig.BipedRig; skin = LurkerFinish; }
 }
