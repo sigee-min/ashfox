@@ -28,7 +28,9 @@ import {
   type CompiledObject,
   type WorkspaceModuleSource,
 } from './packWorkspace';
-import { collectHookModuleClosure } from './units';
+import { collectHookModuleClosure, readTopKind } from './units';
+import { prepareDirectorySound, compilePreparedSound } from './sound';
+import { prepareVfxEntry } from './compile';
 
 export interface RegionalWorldSource extends WorkspaceModuleSource {
   /** Logical path of the world file. */
@@ -119,6 +121,40 @@ export const readRegionalWorld = (source: RegionalWorldSource) => {
       [...whole].sort(compareText).map((path) => [path, sha256Digest(read(path)!)]),
     ]),
   );
-  const laid = { layOut, records, refuse };
+  const cue = (id: string, kind: 'sound' | 'vfx', edge: string) => {
+    const paths = new Set(
+      loaded.flatMap(({ module }) => {
+        const path = module.imports && Object.hasOwn(module.imports, id) && module.imports[id];
+        return path ? [path] : [];
+      }),
+    );
+    const [path] = paths;
+    if (paths.size !== 1 || !path || readTopKind(path, read(path) ?? '', cache.topKinds) !== kind)
+      throw new Error(edge + ': expected one ' + kind + ' binding for ' + id);
+    if (kind === 'sound')
+      return {
+        kind,
+        sounds: compilePreparedSound(prepareDirectorySound(filesByPath, path), path).sounds,
+      };
+    const owner = packages.find((p) =>
+      [...p.manifest.modules, ...p.manifest.entries].some(
+        (f) => [p.root, f.path].filter(Boolean).join('/') === path,
+      ),
+    )!;
+    const entry = { path, entry: { packageName: owner.name, entryName: id } };
+    return { kind, prepared: prepareVfxEntry(entry, filesByPath, packages).prepared };
+  };
+  const placeable = () =>
+    dependencies.sources.filter(
+      (path) => {
+        if (readTopKind(path, read(path) ?? '', cache.topKinds) !== 'model') return false;
+        const unit = compile(path);
+        return (
+          unit.kind === 'model' &&
+          !!(unit.product.model.states || unit.product.hooks?.colliders?.profile === 'block')
+        );
+      },
+    );
+  const laid = { layOut, records, refuse, cue, placeable };
   return { intent, input, dependencies, inputDigest, read, gridOf, compile, ...laid };
 };

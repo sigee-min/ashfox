@@ -46,7 +46,8 @@ const devices = [
 ];
 for (const { family, name } of devices.slice(1)) {
   mkdirSync(root + '/assets/' + family, { recursive: true });
-  cpSync('devices/' + name + '.ashfox', root + '/assets/' + family + '/' + name + '.ashfox');
+  const source = family === 'sounds' ? '../../../../std/asset/furniture' : 'devices';
+  cpSync(source + '/' + name + '.ashfox', root + '/assets/' + family + '/' + name + '.ashfox');
 }
 const config = {
   format: 'ashfox-workspace',

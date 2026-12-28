@@ -450,12 +450,74 @@ impl Plugin for AshfoxRuntimePlugin {
         )
         .add_systems(OnExit(AshfoxWorldPhase::Active), cleanup_host_on_exit)
         .add_observer(on_instance_removed);
+        #[cfg(any(feature = "audio", feature = "client"))]
+        app.add_observer(block_cues);
         #[cfg(not(feature = "audio"))]
         app.add_systems(Update, audio::report_disabled);
         #[cfg(feature = "client")]
         app.add_observer(on_gltf_instance_ready)
             .add_systems(Update, failed_instances.in_set(AshfoxSet::AssetSync))
             .add_plugins(vfx::EffectsPlugin);
+    }
+}
+
+#[cfg(any(feature = "audio", feature = "client"))]
+fn block_cues(
+    event: On<VoxelRevision>,
+    state: bevy::prelude::Res<AshfoxRegionalState>,
+    origin: bevy::prelude::Res<OriginAnchor>,
+    config: bevy::prelude::Res<AshfoxOriginConfig>,
+    packs: bevy::prelude::Res<bevy::asset::Assets<AshfoxGameManifest>>,
+    mut commands: Commands,
+) {
+    use foundation::assets::game::StateCueKind;
+    let Some(index) = state.index() else { return };
+    let offset = origin.cell.0.as_dvec3() * config.cell_size_m;
+    for (cell, cue) in &event.1 {
+        let pack = state
+            .block_pack()
+            .filter(|handle| {
+                packs
+                    .get(*handle)
+                    .is_some_and(|p| p.assets.iter().any(|entry| entry.id().as_str() == cue.name))
+            })
+            .cloned();
+        let point = ((bevy::math::IVec3::from_array(*cell).as_dvec3() + 0.5)
+            * index.header.block_meters
+            - offset)
+            .as_vec3();
+        let name = cue.name.clone();
+        match cue.kind {
+            StateCueKind::Sound => {
+                #[cfg(feature = "audio")]
+                {
+                    let owner = event.observer();
+                    commands.queue(move |world: &mut bevy::prelude::World| {
+                        if !world.contains_resource::<audio::AshfoxSounds>()
+                            && let Some(handle) = &pack
+                        {
+                            world.insert_resource(audio::AshfoxSounds::new(handle.clone()));
+                        }
+                        if let Some(mut sounds) = world.get_resource_mut::<audio::AshfoxSounds>() {
+                            sounds.block(owner, point, name, pack.as_ref());
+                        }
+                    });
+                }
+            }
+            StateCueKind::Vfx => {
+                #[cfg(feature = "client")]
+                {
+                    let mut effect =
+                        commands.spawn(bevy::prelude::Transform::from_translation(point));
+                    let mut fx = AshfoxEffect::new(name, effect.id());
+                    fx.attach = AshfoxAttach::World;
+                    if let Some(handle) = pack {
+                        effect.insert(AshfoxEffects(handle));
+                    }
+                    effect.insert(fx);
+                }
+            }
+        }
     }
 }
 

@@ -820,28 +820,31 @@ function createVfxService(
     owner: object | null = null,
     spawn: AshfoxVfxSpawn = { attach: 'local' },
     ready?: () => Promise<boolean>,
+    at?: { position: THREE.Vector3; pack?: AshfoxManifest },
   ): Promise<AshfoxVfxHandle | null> => {
     const requested = generation;
     try {
       const pose = placement(opts.scene, anchor, spawn);
+      if (at) opts.scene.worldToLocal(anchor.localToWorld(pose.position.copy(at.position)));
       const stroke = impactStroke(opts.scene, pose.position, spawn);
       const tracked = spawn.attach === 'local' && attached(opts.scene, anchor) ? anchor : null;
       const current = () =>
         requested === generation && live(owner) && (!tracked || attached(opts.scene, tracked));
-      const manifest = await getManifest();
+      const manifest = at?.pack ?? (await getManifest());
       if (!current()) return null;
       const asset = resolveVfx(opts, manifest, id);
       if (!asset) return null;
       if (stroke && asset.loop === 'loop')
         throw new Error('Impact surfaces require a one-shot effect');
+      const key = at?.pack ? JSON.stringify([manifest.baseUrl, id]) : id;
       const inst =
-        (stroke ? undefined : vfxPool.get(id)?.pop()) ??
+        (stroke ? undefined : vfxPool.get(key)?.pop()) ??
         (await createVfxInstance(
           templates,
           capacity,
           missingDepth,
           generation,
-          id,
+          key,
           asset,
           manifest.baseUrl ?? opts.manifestUrl,
           stroke,

@@ -86,6 +86,7 @@ function bindCrowdExposure(handle: AshfoxCrowdHandle, release: () => void) {
 interface RuntimeWorldDeps {
   readonly getManifest: () => Promise<AshfoxManifest>;
   readonly fetchFn: typeof fetch | undefined;
+  readonly playback: AshfoxRegionalWorldOptions['playback'];
   readonly ambiencePool: AshfoxRegionalWorldOptions['ambiencePool'];
   readonly worlds: Set<AshfoxRegionalWorldHandle>;
   readonly isDisposed: () => boolean;
@@ -105,10 +106,7 @@ async function findWorld(
   );
   if (!entry) return { url: idOrUrl };
   const base = manifest!.baseUrl ?? opts.manifestUrl;
-  const blocks = manifest!.assets.flatMap(({ id, model, states, block }) =>
-    block ? [{ name: id, model: model!, states, block }] : [],
-  );
-  return { url: resolveRelUrl(entry.meta!, base), sha256: entry.files[0]!.sha256, blocks };
+  return { url: resolveRelUrl(entry.meta!, base), sha256: entry.files[0]!.sha256, pack: manifest! };
 }
 
 function createRuntimeWorldLoader(
@@ -128,6 +126,7 @@ function createRuntimeWorldLoader(
       quality,
       fetchFn: deps.fetchFn,
       ambiencePool: deps.ambiencePool,
+      playback: deps.playback,
       onDiagnostic: opts.onDiagnostic,
     });
     const release = world.dispose;
@@ -352,6 +351,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     getManifest,
     fetchFn,
     ambiencePool: services.ambience,
+    playback,
     worlds,
     isDisposed: () => disposed,
     disposeEntities: disposeWorldEntities,

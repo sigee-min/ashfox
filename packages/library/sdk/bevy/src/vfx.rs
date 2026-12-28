@@ -3,7 +3,7 @@
 mod draw;
 
 use crate::{AshfoxAnimationCue, AshfoxGameManifest, AshfoxPostSet, AshfoxWorldPhase, CueKind};
-use ashfox_bevy_foundation::{GameAssetEntry, resolve_manifest_relative};
+use ashfox_bevy_foundation::GameAssetEntry;
 use ashfox_bevy_look::post::AshfoxAirMaterial;
 use bevy::{
     asset::{DependencyLoadState, LoadState, RecursiveDependencyLoadState},
@@ -379,13 +379,18 @@ fn advance(
     time: Res<Time>,
     catalog: Option<Res<AshfoxEffects>>,
     mut clocks: ResMut<Playback>,
-    mut effects: Query<(Entity, &mut Playing, &mut AnimationPlayer)>,
+    mut effects: Query<(
+        Entity,
+        &mut Playing,
+        &mut AnimationPlayer,
+        Option<&AshfoxEffects>,
+    )>,
 ) {
-    for (entity, mut effect, mut player) in &mut effects {
+    for (entity, mut effect, mut player, local) in &mut effects {
         effect.elapsed += time.delta_secs_f64();
         let duration = effect.source.duration;
-        if catalog
-            .as_ref()
+        if local
+            .or(catalog.as_deref())
             .is_none_or(|c| c.0.id() != effect.source.catalog)
         {
             commands.entity(entity).despawn();
@@ -435,21 +440,22 @@ fn resolve(
         return Ok(None);
     }
     let manifest = manifests.get(&catalog.0).ok_or("Manifest unloaded")?;
-    let Some(GameAssetEntry::Vfx {
-        model,
-        duration_seconds,
-        mark_start_seconds,
-        loop_mode,
-        ..
-    }) = manifest.assets.iter().find(|a| {
+    let Some(
+        entry @ GameAssetEntry::Vfx {
+            model,
+            duration_seconds,
+            mark_start_seconds,
+            loop_mode,
+            ..
+        },
+    ) = manifest.assets.iter().find(|a| {
         let id = a.id().as_str();
         id == name || id.strip_prefix("vfx.") == Some(name)
     })
     else {
         return Err(format!("Unknown effect {name}"));
     };
-    let path = resolve_manifest_relative(catalog.0.path().ok_or("Missing manifest path")?, model)
-        .map_err(|e| e.to_string())?;
+    let path = manifest.file(entry, model).ok_or("Missing effect file")?;
     Ok(Some(Loading {
         catalog: catalog.0.id(),
         model: server.load(path),
@@ -465,6 +471,7 @@ type PendingEffect<'a> = (
     Option<&'a crate::impact::ImpactVisual>,
     Option<&'a Loading>,
     Option<&'a Stroke>,
+    Option<&'a AshfoxEffects>,
 );
 fn load(
     mut commands: Commands,
@@ -480,7 +487,7 @@ fn load(
     mut clocks: ResMut<Playback>,
 ) {
     let (catalog, server, manifests) = sources;
-    for (entity, request, impact, pending, stroke) in &requests {
+    for (entity, request, impact, pending, stroke, local) in &requests {
         if let Some(impact) = impact {
             let Ok(handle) = impacts.get(impact.0) else {
                 commands.entity(entity).despawn();
@@ -497,7 +504,7 @@ fn load(
             }
         }
         let mut start = || -> Result<(), String> {
-            let Some(catalog) = catalog.as_ref() else {
+            let Some(catalog) = local.or(catalog.as_deref()) else {
                 if pending.is_some() {
                     commands.entity(entity).despawn();
                     return Ok(());

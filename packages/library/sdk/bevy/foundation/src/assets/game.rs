@@ -775,6 +775,8 @@ pub struct AshfoxGameManifest {
     pub format: String,
     /// Schema version (`1`).
     pub version: u32,
+    /// All validated block models, even for packs without a world entry.
+    pub blocks: PackBlocks,
     /// Validated asset entries.
     pub assets: Vec<GameAssetEntry>,
     /// Optional lazy response table relative to this manifest.
@@ -791,6 +793,14 @@ pub struct AshfoxGameManifest {
     pub resolved_dependencies: HashMap<AssetKey, Vec<AssetPath<'static>>>,
     /// The regional worlds of the pack; loading the manifest loads none of them.
     pub worlds: HashMap<AssetKey, AshfoxWorldEntry>,
+}
+
+impl AshfoxGameManifest {
+    /// Look up a dependency by its manifest-relative name, including for labeled assets.
+    pub fn file(&self, entry: &GameAssetEntry, name: &str) -> Option<AssetPath<'static>> {
+        let i = entry.files().iter().position(|file| file.path == name)?;
+        self.resolved_dependencies.get(entry.id())?.get(i).cloned()
+    }
 }
 
 fn validate_files(
@@ -1256,6 +1266,7 @@ pub fn parse_game_manifest(
         entry.blocks = blocks.clone();
     }
     Ok(AshfoxGameManifest {
+        blocks,
         format: wire.format,
         version: wire.version,
         assets: wire.assets,

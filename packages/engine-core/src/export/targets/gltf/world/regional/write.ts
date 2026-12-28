@@ -59,6 +59,7 @@ export type RegionalModel = { readonly volumes?: Parameters<typeof spatialVolume
     | { readonly structure: StructureArchetype }
     /** A model with its own images: `exterior.glb` and the files beside it. */
     | {
+        readonly blockId?: string;
         readonly physics?: ReturnType<typeof spatialModel>;
         readonly actions?: WorldModelBinding['actions'];
         readonly targets?: readonly RegionalTarget[];
@@ -81,6 +82,9 @@ export interface RegionalWrite {
   readonly archetypeOf: (packId: string, models: ArchetypeModels) => Promise<RegionalModel>;
   /** The model in a file that a structure places. */
   readonly propOf: (file: string, models: ArchetypeModels) => Promise<RegionalModel>;
+  /** One verified game pack for this generation. */
+  readonly placeable?: readonly string[];
+  readonly blockFiles?: () => Promise<readonly { path: string; bytes: Uint8Array }[]>;
   /** Makes the KTX2 file of an array or of a map. */
   readonly encode: RegionalEncoder;
   /** Workers for this context; without it tiles are built here, one after the other. */
@@ -296,11 +300,14 @@ const propKinds = async (
   }
   const added = new Map<string, Kind>();
   const digests = new Map<string, string>();
-  for (const file of [...files.keys()].sort(compareText)) {
-    const { source, collision } = files.get(file)!;
+  for (const file of [...new Set([...files.keys(), ...(write.placeable ?? [])])].sort(
+    compareText,
+  )) {
+    const { source = file, collision } = files.get(file) ?? {};
     const whole = await modelOf(write.propOf, models, source);
     if ('structure' in whole) throw new Error(`A structure cannot stand in another: ${file}`);
     const model = {
+      blockId: whole.blockId,
       physics:
         collision && whole.physics
           ? {
@@ -460,6 +467,10 @@ async function* writeArchetypes(
   }
   const props = await propKinds(write, models, own);
   const kinds = [...own, ...props.kinds];
+  const blockFiles = (await write.blockFiles?.()) ?? [];
+  const sharedFiles: RegionalArchetype['files'][number][] = [];
+  for (const { path, bytes } of blockFiles)
+    sharedFiles.push({ role: path, ...(yield* output(path, bytes)) });
   const tiles = kinds.map(({ model }) => ('structure' in model ? model.structure.tiles : []));
   const array = archetypeArray(tiles.flat(), write.input.intent.sourcePath);
   let shared: RegionalArrays['archetype'];
@@ -488,7 +499,7 @@ async function* writeArchetypes(
       ('structure' in model || model.files.length === 1);
     const trim = structures.has(id) ? voxelSection(id) : undefined;
     const {
-      files,
+      files: sourceFiles,
       fragments,
       bounds,
       maps,
@@ -505,6 +516,8 @@ async function* writeArchetypes(
       furnished.has(at),
       trim,
     );
+    let files = sourceFiles;
+    if (!('structure' in model) && sharedFiles.length) files = [...files, ...sharedFiles.splice(0)];
     const [x, z] = pivot;
     const { min, max } = bounds;
     const propOrder: number[] = [];

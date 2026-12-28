@@ -229,7 +229,7 @@ rig contract는 관절 이름·부모 관계·로컬 프레임·허용 채널·�
 
 `sound`와 `vfx`에는 게임 팩의 일회성 사운드와 효과 ID를 하나씩 지정할 수 있습니다. 변경에 성공할 때 모델 루트에서 선언 순서대로 한 번씩 시작합니다. 초기화, 반복 입력, 실패, 탐색, 복원과 보간 종료는 큐를 발생시키지 않습니다. 중복 코드와 이름, 중복 전환, 잘못된 관절과 단위, 정의되지 않은 상태는 컴파일 오류입니다. 팩을 빌드할 때 누락된 큐와 반복 재생 자산을 거부합니다.
 
-아래 파일을 각각 `spruce_chest.ashfox`와 `signal_panel.ashfox`로 저장하세요. Quay 예제의 `devices` 폴더에 있는 `hinge_creak`, `latch_clack`, `spark`를 같은 ID로 팩에 추가합니다. 게임 팩에 `std/asset/furniture/spruce_chest`를 넣을 때는 한 번만 재생되는 소리 두 개를 `hinge_creak`과 `latch_clack`이라는 ID로 함께 넣어야 합니다. 패널은 5에서 2로 돌아올 때 즉시 조용히 이동합니다.
+아래 파일을 각각 `spruce_chest.ashfox`와 `signal_panel.ashfox`로 저장하세요. `std/asset/furniture`의 `hinge_creak`과 `latch_clack`, Quay 예제의 `devices` 폴더에 있는 `spark`를 사용하세요. 월드 팩에서는 전환에 지정한 ID로 한 번만 재생되는 에셋을 가져오세요. 게임 팩에 `std/asset/furniture/spruce_chest`를 넣을 때는 한 번만 재생되는 소리 두 개를 `hinge_creak`과 `latch_clack`이라는 ID로 함께 넣어야 합니다. 패널은 5에서 2로 돌아올 때 즉시 조용히 이동합니다.
 
 ```ashfox
 ashfox 1

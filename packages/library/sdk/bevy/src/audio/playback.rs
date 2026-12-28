@@ -10,7 +10,7 @@ use crate::foundation::regional::{
 };
 use crate::gameplay::entities::EntityTick;
 use crate::{AshfoxAnimationCue, AshfoxGameManifest, CueKind};
-use ashfox_bevy_foundation::{GameAssetEntry, resolve_manifest_relative};
+use ashfox_bevy_foundation::GameAssetEntry;
 use bevy::math::DVec3;
 use bevy::{
     asset::LoadState,
@@ -66,6 +66,7 @@ pub(crate) struct SoundScope {
 #[derive(Clone, Copy)]
 pub(crate) enum SoundClock {
     Host,
+    Block(AssetId<AshfoxGameManifest>),
     Feedback,
     Impact,
 }
@@ -73,7 +74,7 @@ pub(crate) enum SoundClock {
 impl SoundClock {
     fn now(self, host: u64, simulation: &EntityTick, occurrence: u64) -> u64 {
         match self {
-            Self::Host => host,
+            Self::Host | Self::Block(_) => host,
             // Fixed feedback is already due and has no loading deadline.
             Self::Feedback => occurrence,
             Self::Impact => simulation.0,
@@ -139,6 +140,29 @@ impl AshfoxSounds {
             queue: default(),
             room: default(),
         }
+    }
+    pub(crate) fn block(
+        &mut self,
+        emitter: Entity,
+        point: Vec3,
+        name: String,
+        pack: Option<&Handle<AshfoxGameManifest>>,
+    ) {
+        let seed = self.seed;
+        self.seed = seed.wrapping_add(1);
+        self.play_on(
+            Sound {
+                emitter,
+                target: None,
+                point,
+                layer: Layer::new(name),
+                intensity: 1.,
+                seed,
+                tick: self.tick,
+                deadline: u64::MAX,
+            },
+            pack.map_or(SoundClock::Host, |h| SoundClock::Block(h.id())),
+        );
     }
     /// Queue in crossing order. Admission precedes the asynchronous audio load.
     pub fn play(&mut self, sound: Sound) {
@@ -300,13 +324,18 @@ fn admit(
     if scene.queue.is_empty() {
         return;
     }
-    let manifest = manifests.get(&scene.manifest);
-    if manifest.is_none() && matches!(server.load_state(scene.manifest.id()), LoadState::Failed(_))
-    {
-        scene.queue.clear();
-        return;
-    }
     for (sound, clock) in std::mem::take(&mut scene.queue) {
+        let pack = match clock {
+            SoundClock::Block(id) => id,
+            _ => scene.manifest.id(),
+        };
+        let manifest = manifests.get(pack);
+        if manifest.is_none()
+            && (matches!(clock, SoundClock::Block(_))
+                || matches!(server.load_state(pack), LoadState::Failed(_)))
+        {
+            continue;
+        }
         if !space.alive(sound.emitter, sound.target) {
             continue;
         }
@@ -329,7 +358,7 @@ fn admit(
             Delivery::Play => {}
         }
         let manifest = manifest.unwrap();
-        let Some(GameAssetEntry::Sound { id, variants, .. }) =
+        let Some(entry @ GameAssetEntry::Sound { id, variants, .. }) =
             resolve_sound(&manifest.assets, &sound.layer.sound)
         else {
             commands.trigger(SoundDecision {
@@ -378,10 +407,9 @@ fn admit(
             let repeat = meta["playback"]["kind"] == "loop";
             let speed = (sound.layer.cents / 1200.).exp2();
             let loading = if output.is_some() {
-                let Some(path) = scene
-                    .manifest
-                    .path()
-                    .and_then(|p| resolve_manifest_relative(p, meta["file"].as_str()?).ok())
+                let Some(path) = meta["file"]
+                    .as_str()
+                    .and_then(|file| manifest.file(entry, file))
                 else {
                     scene.pool.release(id);
                     commands.entity(id).despawn();

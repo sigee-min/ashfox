@@ -1,5 +1,7 @@
 ashfox 1
 module buildings {
+  import "std/asset/furniture/hinge_creak" as hinge_creak;
+  import "std/asset/furniture/latch_clack" as latch_clack;
   import "std/world/surface/masonry" as paving;
 
   export structure corner_cafe = "std/asset/building/corner_cafe" {
