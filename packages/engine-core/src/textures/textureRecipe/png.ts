@@ -1,7 +1,7 @@
 import { crc32 } from '@ashfox/internal-contracts';
 import { sha256ByteDigest } from '../../provenance/digest';
 import { zlibDeflateFixed } from './pngDeflate';
-import { inflateZlibParts, pngFilterPred } from './pngHuffman';
+import { inflatePngScanlines, pngPredictors } from './pngHuffman';
 import {
   assertCanonicalTextureRaster,
   canonicalRgbaBackingBuffer,
@@ -404,14 +404,6 @@ export interface DecodedPbrPng {
 
 const PNG_SIG = [137, 80, 78, 71, 13, 10, 26, 10] as const;
 
-const inflatePngIdat = (parts: readonly Uint8Array[], expectedBytes: number): Uint8Array =>
-  inflateZlibParts(parts, expectedBytes, {
-    validateHeader: true,
-    exactBytes: true,
-    onError: (kind, message) =>
-      new PbrPngDecodeError(kind === 'budget' ? 'png.budget' : 'png.corrupt', message),
-  });
-
 interface ParsedPbrChunks {
   readonly width: number;
   readonly height: number;
@@ -567,15 +559,12 @@ const unfilterPbrRow = (
   curr: Uint8Array,
   prev: Uint8Array,
 ): void => {
-  const filter = raw[base]!;
-  if (filter > 4) {
-    throw new PbrPngDecodeError('png.corrupt', `Invalid PNG filter byte ${filter}.`);
-  }
+  const predict = pngPredictors[raw[base]!]!;
   for (let x = 0; x < rowBytes; x += 1) {
     const a = x >= bpp ? curr[x - bpp]! : 0;
     const b = hasPrev ? prev[x]! : 0;
     const c = x >= bpp && hasPrev ? prev[x - bpp]! : 0;
-    curr[x] = (raw[base + 1 + x]! + pngFilterPred(filter, a, b, c)) & 0xff;
+    curr[x] = (raw[base + 1 + x]! + predict(a, b, c)) & 0xff;
   }
 };
 
@@ -624,11 +613,16 @@ export const decodePbrPngMap = (
     parsed.bitDepth,
     parsed.width,
   );
-  const raw = inflatePngIdat(parsed.idatParts, (rowBytes + 1) * parsed.height);
+  const stride = rowBytes + 1;
+  const raw = inflatePngScanlines(parsed.idatParts, stride * parsed.height, stride, {
+    validateHeader: true,
+    preallocate: true,
+    onError: (kind, message) =>
+      new PbrPngDecodeError(kind === 'budget' ? 'png.budget' : 'png.corrupt', message),
+  });
   const rgba = new Uint8Array(parsed.width * parsed.height * 4);
   let curr = new Uint8Array(rowBytes);
   let prev = new Uint8Array(rowBytes);
-  const stride = rowBytes + 1;
   for (let y = 0; y < parsed.height; y += 1) {
     unfilterPbrRow(raw, y * stride, rowBytes, bpp, y > 0, curr, prev);
     expandPbrRow(curr, rgba, y * parsed.width * 4, parsed);

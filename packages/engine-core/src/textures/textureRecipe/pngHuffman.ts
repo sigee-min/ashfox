@@ -159,7 +159,7 @@ type DeflateErrorKind = 'corrupt' | 'budget';
 
 interface InflateZlibOptions {
   readonly validateHeader?: boolean;
-  readonly exactBytes?: boolean;
+  readonly preallocate?: boolean;
   readonly onError?: (kind: DeflateErrorKind, message: string) => Error;
 }
 
@@ -352,9 +352,10 @@ const inflateStoredBlock = (r: InflateBitReader, out: InflateOut): void => {
 };
 
 /** Inflate concatenated zlib-wrapped DEFLATE chunks with exact or progressive output allocation. */
-export const inflateZlibParts = (
+export const inflatePngScanlines = (
   parts: readonly Uint8Array[],
   maxBytes: number,
+  stride: number,
   options: InflateZlibOptions = {},
 ): Uint8Array => {
   const onError = options.onError ?? ((_, message) => new Error(message));
@@ -377,7 +378,7 @@ export const inflateZlibParts = (
   ) {
     fail('corrupt', 'Invalid PNG zlib stream header.');
   }
-  const initialCap = options.exactBytes ? maxBytes : Math.min(1024, Math.max(1, maxBytes));
+  const initialCap = options.preallocate ? maxBytes : Math.min(1024, Math.max(1, maxBytes));
   const out: InflateOut = {
     data: new Uint8Array(initialCap),
     len: 0,
@@ -394,10 +395,14 @@ export const inflateZlibParts = (
       inflateHuffmanBlock(reader, trees.lit, trees.dist, out);
     } else fail('corrupt', 'Unsupported PNG DEFLATE block type.');
   }
-  if (options.exactBytes && out.len !== maxBytes) {
+  if (out.len !== maxBytes) {
     fail('corrupt', 'PNG scanline byte count mismatch.');
   }
-  return out.len === out.data.length ? out.data : out.data.subarray(0, out.len);
+  for (let offset = 0; offset < out.len; offset += stride) {
+    const filter = out.data[offset]!;
+    if (!pngPredictors[filter]) fail('corrupt', `Invalid PNG filter byte ${filter}.`);
+  }
+  return out.data;
 };
 
 const paethPred = (a: number, b: number, c: number): number => {
@@ -408,11 +413,11 @@ const paethPred = (a: number, b: number, c: number): number => {
   return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
 };
 
-/** PNG scanline filter predictor (None, Sub, Up, Average, Paeth). */
-export const pngFilterPred = (filter: number, a: number, b: number, c: number): number => {
-  if (filter === 1) return a;
-  if (filter === 2) return b;
-  if (filter === 3) return (a + b) >> 1;
-  if (filter === 4) return paethPred(a, b, c);
-  return 0;
-};
+/** The PNG filter byte selects None, Sub, Up, Average or Paeth, in that order. */
+export const pngPredictors: readonly ((a: number, b: number, c: number) => number)[] = [
+  () => 0,
+  (a) => a,
+  (_, b) => b,
+  (a, b) => (a + b) >> 1,
+  paethPred,
+];

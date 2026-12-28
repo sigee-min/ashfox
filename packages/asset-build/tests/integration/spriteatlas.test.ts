@@ -9,6 +9,10 @@ import {
   readSpriteAtlas,
 } from '../../../library/sdk/spec/spriteAtlas';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { crc32, deflateSync } from 'node:zlib';
+import { validatePngBytes, readPngBytesDimensions } from '@ashfox/engine-core/exports/atlas';
+import { decodePbrPngMap } from '@ashfox/engine-core';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -399,23 +403,27 @@ const main = async () => {
       ),
     },
   ];
-  const packed = await compileGamePack(
-    gamePackSpec('run', [{ id: 'actor', source: 'pose', path: 'actors' }]),
-    [
-      {
-        id: 'pose',
-        kind: 'sprite',
-        directory: '',
-        metadata: { width: 9, height: 7, profile: 'item' },
-        files: files.map((f) => ({
-          path: f.path,
-          sha256: '0'.repeat(64),
-          byteLength: f.bytes.length,
-        })),
-      },
-    ],
-    files,
-  );
+  const record = (bytes: Uint8Array) => ({
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+    byteLength: bytes.length,
+  });
+  const pack = (input: typeof files, packAtlases = true) =>
+    compileGamePack(
+      gamePackSpec('run', [{ id: 'actor', source: 'pose', path: 'actors' }]),
+      [
+        {
+          id: 'pose',
+          kind: 'sprite',
+          directory: '',
+          metadata: { width: 9, height: 7, profile: 'item' },
+          files: input.map((f) => ({ path: f.path, ...record(f.bytes) })),
+        },
+      ],
+      input,
+      undefined,
+      { packAtlases },
+    );
+  const packed = await pack(files);
   const read = (p: string) => packed.find((f) => f.path === 'game-assets/' + p)!.bytes;
   const manifest = readGameAssetManifest(
     JSON.parse(Buffer.from(read('manifest.json')).toString()),
@@ -425,6 +433,65 @@ const main = async () => {
   assert.deepEqual(anim.sprites.actor.packed, anim.sprites['actor#twin'].packed);
   assert.equal(anim.sprites['actor#hold'].packed, undefined);
   assert.equal(anim.clips['actor#move'].frames[1].duration, 2);
+  const rows = (w: number, h: number, y: number, filter: number) => {
+    const chunk = (name: string, data: Buffer) => {
+      const out = Buffer.alloc(data.length + 12);
+      out.writeUInt32BE(data.length);
+      out.write(name, 4);
+      data.copy(out, 8);
+      out.writeUInt32BE(crc32(out.subarray(4, -4)), out.length - 4);
+      return out;
+    };
+    const header = Buffer.alloc(13),
+      raw = Buffer.alloc((w * 4 + 1) * h);
+    header.writeUInt32BE(w);
+    header.writeUInt32BE(h, 4);
+    header.set([8, 6], 8);
+    raw.set([12, 34, 56, 255], 1);
+    raw[y * (w * 4 + 1)] = filter;
+    return Buffer.concat([
+      Buffer.from('89504e470d0a1a0a', 'hex'),
+      chunk('IHDR', header),
+      chunk('IDAT', deflateSync(raw)),
+      chunk('IEND', Buffer.alloc(0)),
+    ]);
+  };
+  for (const y of [0, 1])
+    for (const filter of [0, 1, 2, 3, 4, 5, 255]) {
+      const bytes = rows(1, 2, y, filter);
+      assert.deepEqual(readPngBytesDimensions(bytes), { width: 1, height: 2 });
+      assert.equal(validatePngBytes(bytes), filter <= 4);
+      if (filter > 4) {
+        assert.equal(decodePackPng(bytes), null);
+        assert.throws(() => decodePbrPngMap(bytes), { code: 'png.corrupt' });
+      } else {
+        const pixel = [12, 34, 56, 255],
+          scale = y * [0, 0, 1, 0.5, 1][filter]!;
+        const expected = new Uint8Array([...pixel, ...pixel.map((v) => v * scale)]);
+        assert.deepEqual(decodePackPng(bytes)!.rgba, expected);
+        assert.deepEqual(decodePbrPngMap(bytes).rgba, expected);
+      }
+    }
+  const single = (filter: number) =>
+    pack(
+      [
+        { path: 'pose.png', bytes: rows(9, 7, 6, filter) },
+        {
+          path: 'pose.sprite.json',
+          bytes: Buffer.from(JSON.stringify({ frames: [{ ...source, id: 'pose' }], clips: {} })),
+        },
+      ],
+      false,
+    );
+  await single(0);
+  await assert.rejects(single(5), /Invalid sprite sheet/);
+  const bad = rows(anim.width, anim.height, 1, 255);
+  const entry = manifest.spriteAtlas!.image;
+  Object.assign(entry, record(bad));
+  assert.throws(
+    () => readGameAssetManifest(manifest, (p) => (p === entry.path ? bad : read(p))),
+    /Sprite atlas PNG mismatch/,
+  );
   console.log('sprite atlas ok');
 };
 
