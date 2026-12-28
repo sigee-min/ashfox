@@ -136,6 +136,8 @@ impl RegionalDirectory {
 /// One published generation of a regional world, loaded by the path of its `current.json`.
 #[derive(Asset, TypePath, Debug)]
 pub struct AshfoxRegionalGeneration {
+    /// Published scene identity used by edits and saves independently of the host asset key.
+    pub world: String,
     /// The digest of the index, which names the generation.
     pub name: String,
     /// Digest of the `current.json` that named it.
@@ -234,6 +236,12 @@ impl AssetLoader for AshfoxRegionalGenerationLoader {
             .await
             .map_err(|e| invalid(format!("{at}: {e}")))?;
         verify_regional_bytes(&scene, &file.sha256, &file.path)?;
+        #[derive(Deserialize)]
+        struct Scene {
+            id: String,
+        }
+        let Scene { id: world } = serde_json::from_slice(&scene)?;
+        super::check_non_empty(&world, "regional world")?;
         let mut manifests = index
             .header
             .archetypes
@@ -276,6 +284,7 @@ impl AssetLoader for AshfoxRegionalGenerationLoader {
             None
         };
         Ok(AshfoxRegionalGeneration {
+            world,
             pack,
             name: name.to_owned(),
             current_sha256: sha256_hex(&pointer),

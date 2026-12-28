@@ -462,7 +462,7 @@ fn follow_request(
             state.serial += 1;
             let new = OpenWorld::new(
                 state.serial,
-                world.key.as_str().to_owned(),
+                found.world.clone(),
                 source,
                 found,
                 #[cfg(feature = "render")]
