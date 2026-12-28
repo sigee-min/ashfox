@@ -12,6 +12,7 @@ import type {
 } from './types';
 
 import * as THREE from 'three';
+import { isAdditiveMaterial } from './glbPrepare';
 import { particleMesh } from './worldParticlePass';
 import { threeAdapter } from './adapter';
 import { LOOK_QUALITY_TIERS } from '../../spec/look';
@@ -85,11 +86,12 @@ function effectBatch(
   keys.needsUpdate = true;
   const shaders = threeAdapter().shaders;
   const side = controls.z < 0 ? THREE.FrontSide : THREE.DoubleSide;
+  const additive = isAdditiveMaterial(mat);
   const mesh = particleMesh(
     geometry,
     source.name,
-    mat.blending === THREE.AdditiveBlending ? 5 : 4,
-    mat.blending === THREE.AdditiveBlending,
+    additive ? 5 : 4,
+    additive,
     {
       vertexShader: shaders.effectVert,
       fragmentShader: shaders.effectFrag,

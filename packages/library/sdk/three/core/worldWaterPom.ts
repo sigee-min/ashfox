@@ -10,6 +10,7 @@ import {
 } from './atlasPom';
 import { bindPomTier, refreshPomTier, type BindWorldPomOptions } from './worldPomTier';
 import * as THREE from 'three';
+import { isAdditiveMaterial } from './glbPrepare';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec } from '../../spec/look';
 import { validPomDepth } from '../../spec/surface';
 import { setArraySurface, type ArraySurface } from './arraySurface';
@@ -1550,7 +1551,7 @@ export function bindWorldRootPom(
         excluded.add(mat);
         continue;
       }
-      if (mat.blending === THREE.AdditiveBlending) continue;
+      if (isAdditiveMaterial(mat)) continue;
       if (!isTerrain && (!validPomDepth(mat.userData.pomDepthM) || !hasAtlasBounds(mesh))) {
         unbindAtlasPom(mat);
         excluded.add(mat);

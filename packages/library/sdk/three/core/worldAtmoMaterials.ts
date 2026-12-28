@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isAdditiveMaterial } from './glbPrepare';
 import { WORLD_LIGHT_ST_ATTRIBUTE, WORLD_SKY_EDGE_ATTRIBUTE } from '../../spec/lightBake';
 import { threeAdapter, type ThreeCsm } from './adapter';
 import { installVariantHooks } from './atlasPom';
@@ -261,7 +262,7 @@ function resolveMeshCastShadow(mesh: THREE.Mesh, mats: readonly THREE.Material[]
     mats.some(
       (m) =>
         m &&
-        (m.blending === THREE.AdditiveBlending ||
+        (isAdditiveMaterial(m) ||
           (m.transparent && (m.opacity < 0.95 || m.depthWrite === false)) ||
           NO_SHADOW_MATERIALS.has(m.name)),
     )
@@ -421,14 +422,14 @@ export function createWorldMaterialStore(
     ): void {
       const mats = resolveVariants(mesh, ownerRoot);
       mesh.castShadow = resolveMeshCastShadow(mesh, mats);
-      mesh.receiveShadow = !mats.some((m) => m?.blending === THREE.AdditiveBlending);
+      mesh.receiveShadow = !mats.some(isAdditiveMaterial);
       for (const m of mats) {
         if (!m) continue;
         const std = m as THREE.MeshStandardMaterial;
         if ('envMapIntensity' in std) {
           std.envMapIntensity = /terrain|road/i.test(std.name) ? ENV_MAP_TERRAIN : ENV_MAP_DEFAULT;
         }
-        if (m.blending !== THREE.AdditiveBlending && !bound.has(m)) {
+        if (!isAdditiveMaterial(m) && !bound.has(m)) {
           bound.add(m);
           bindAerialWorldMaterial(m, csm, uniforms, usePcss);
         }

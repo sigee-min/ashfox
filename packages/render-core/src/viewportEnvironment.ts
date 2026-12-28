@@ -278,17 +278,35 @@ const showLamps = (lights: readonly THREE.PointLight[], from: number, size: numb
 
 type Override = <T extends object, K extends keyof T>(target: T, key: K, value: T[K]) => void;
 
-/** Surfaces stop glowing and unlit ones turn black, so a further pass adds lamp light only. */
-const muteGlow = (materials: readonly THREE.Material[], override: Override): void => {
+/** Further passes add lamp light only. The primary pass owns emission and sky reflections. */
+const isolateLampLight = (materials: readonly THREE.Material[], override: Override): void => {
   for (const material of materials) {
-    if (isThreeStandardMaterial(material)) override(material, 'emissiveIntensity', 0);
-    else override(material as THREE.MeshBasicMaterial, 'color', new THREE.Color(0));
+    if (isThreeStandardMaterial(material)) {
+      override(material, 'emissiveIntensity', 0);
+      if (material.envMap) override(material, 'envMapIntensity', 0);
+    } else override(material as THREE.MeshBasicMaterial, 'color', new THREE.Color(0));
   }
+};
+
+// A rebake replaces the sky texture. Only panes sample it directly, since probes light the room.
+const bindEnclosedSky = (
+  scene: THREE.Scene,
+  subject: EnclosedSubject,
+  previous: THREE.Texture | null,
+) => {
+  const sky = scene.environment ?? previous;
+  scene.environment = null;
+  for (const material of subject.materials) {
+    if (material.userData.ashfoxPane && isThreeStandardMaterial(material)) material.envMap = sky;
+  }
+  const aerial = scene.userData.__ashfoxAerial as AshfoxAerialUniforms;
+  aerial.uAerialFogDensity.value = aerial.uAerialMistDensity.value = 0;
+  return sky;
 };
 
 /**
  * Lights a model only through real openings and emitters: shadowed sun and lamps, sky and bounce
- * from a probe bake of the actual geometry, and no unoccluded fill, environment map or haze.
+ * from a probe bake of the actual geometry. Only dielectric panes reflect the sky map.
  */
 const createEnclosedRig = (
   renderer: THREE.WebGLRenderer,
@@ -312,6 +330,7 @@ const createEnclosedRig = (
   unlit.needsUpdate = true;
   const candela = new WeakMap<THREE.PointLight, number>();
   const subjects = new WeakMap<THREE.Object3D, EnclosedSubject>();
+  let paneSky = scene.environment;
   // One probe volume lives in the scene, so no earlier subject lights the next bake.
   let baked: { subject: EnclosedSubject; key: string; grid: LightProbeGrid } | undefined;
   const discardProbes = (): void => {
@@ -378,7 +397,7 @@ const createEnclosedRig = (
     override(sky, 'visible', false);
     override(baked!.grid, 'texture', unlit);
     override(scene, 'background', null);
-    muteGlow(subject.materials, override);
+    isolateLampLight(subject.materials, override);
     const uniform = add.material.uniforms.map!;
     try {
       renderer.setClearColor(0, 0);
@@ -424,9 +443,7 @@ const createEnclosedRig = (
       const inside = subject.bounds.containsPoint(view.position);
       const moonlit = !inside && look.anchorStage === 'night';
       fitSunShadow(sun, subject.bounds, LOOK_QUALITY_TIERS[quality].csmMapSize);
-      scene.environment = null;
-      const aerial = scene.userData.__ashfoxAerial as AshfoxAerialUniforms;
-      aerial.uAerialFogDensity.value = aerial.uAerialMistDensity.value = 0;
+      paneSky = bindEnclosedSky(scene, subject, paneSky);
       // A build replay moves its cut; the occluders are baked again every four blocks of it.
       const plane = subject.materials[0]?.clippingPlanes?.[0];
       const key = `${exposure}/${plane ? Math.floor(plane.constant / 4) : ''}`;

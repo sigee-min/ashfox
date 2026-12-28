@@ -1,4 +1,5 @@
 import { particleAtlas, AMBIENT_CELL_SIZE } from '../../spec/vfx';
+import { effectTint } from './glbPrepare';
 import { particleQuad, particleMesh } from './worldParticlePass';
 import * as THREE from 'three';
 import {
@@ -218,9 +219,10 @@ function packAmbientEmitter(
   const [minX, minY, minZ] = isPoint ? emitter.position : emitter.min;
   const [maxX, maxY, maxZ] = isPoint ? emitter.position : emitter.max;
   const m = emitter.stageMask;
-  c.set(preset.colorStart);
+  const additive = preset.blend === 'additive';
+  effectTint(c.set(preset.colorStart), additive);
   const [sr, sg, sb] = [c.r, c.g, c.b];
-  c.set(preset.colorEnd);
+  effectTint(c.set(preset.colorEnd), additive);
   data.set(
     [
       minX,

@@ -9,16 +9,20 @@ export type VfxRuntimeBlendMode = 'additive' | 'blend';
  * multiplies by alpha exactly once.
  */
 export interface VfxRuntimeBlend {
-  readonly three: 'AdditiveBlending' | 'NormalBlending';
+  /** Linear HDR units per unit of authored RGB, before gain, activation intensity and fade. */
+  readonly threeRadiance: number;
+  readonly three: 'CustomBlending' | 'NormalBlending';
 }
 
 export const VFX_RUNTIME_BLEND: Readonly<Record<VfxRuntimeBlendMode, VfxRuntimeBlend>> =
   Object.freeze({
     additive: Object.freeze({
-      three: 'AdditiveBlending',
+      three: 'CustomBlending',
+      threeRadiance: 4,
     } as const),
     blend: Object.freeze({
       three: 'NormalBlending',
+      threeRadiance: 1,
     } as const),
   });
 

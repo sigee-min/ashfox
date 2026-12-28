@@ -298,6 +298,7 @@ orbit.dispose();
 const ROOM = `
 import * as THREE from 'three';
 import { createStudioEnvironment } from '../../src/viewportEnvironment';
+import { prepareAshfoxTemplate } from '../../../library/sdk/three/adapters/v185';
 export async function run({ look, cases }) {
   const renderer = new THREE.WebGLRenderer();
   renderer.setSize(96, 64, false);
@@ -308,7 +309,7 @@ export async function run({ look, cases }) {
   camera.lookAt(0, 1, -0.8);
   const options = { look, quality: 'high', backdrop: 'sky', enclosed: true };
   const studio = createStudioEnvironment(renderer, scene, camera, options);
-  const rooms = cases.map(([board, lamp, far = []]) => {
+  const rooms = cases.map(([board, lamp, far = [], effect]) => {
     const root = new THREE.Group();
     const stone = new THREE.MeshStandardMaterial({ color: '#b0b0b0' });
     // Size and centre of the shell around a 2 x 1 window in the north wall; the board fills it.
@@ -321,6 +322,16 @@ export async function run({ look, cases }) {
       root.add(mesh);
     }
     const emitter = new THREE.PointLight('#ffb46b', lamp);
+    if (effect) {
+      const glow = new THREE.MeshBasicMaterial({
+        color: 0x00ffff, opacity: 0.5,
+      });
+      glow.userData.ashfoxBlendMode = effect;
+      const layer = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), glow);
+      layer.position.set(0, 2, 0);
+      prepareAshfoxTemplate(layer);
+      root.add(layer);
+    }
     emitter.position.set(0, 2.7, 0.3);
     root.add(emitter);
     scene.add(root);
@@ -342,7 +353,8 @@ export async function run({ look, cases }) {
       THREE.DataUtils.fromHalfFloat(half[i * 4 + 1]));
     const probes = scene.children.find((child) => child.isLightProbeGrid).boundingBox;
     const lit = { peak: Math.max(...green), mean: green.reduce((a, b) => a + b, 0) / green.length };
-    return { ...lit, covered: probes.containsBox(new THREE.Box3().setFromObject(root)) };
+    const alpha = green.map((_, i) => THREE.DataUtils.fromHalfFloat(half[i * 4 + 3]));
+    return { ...lit, alpha: Math.max(...alpha), covered: probes.containsBox(new THREE.Box3().setFromObject(root)) };
   });
   studio.dispose();
   return rooms;
@@ -359,14 +371,19 @@ test('a sealed room is dark; an opening or an emitter lights it', async () => {
     [false, 0],
     [true, 20],
     [true, 0, [[1, 1, 1, 6.8, 9.1, 7.2]]],
+    [true, 0, [], 'additive'],
+    [true, 0, [], 'blend'],
   ];
-  type Light = { peak: number; mean: number; covered: boolean };
-  const [sealed, opened, lamplit, wide] = await chrome.runBrowserModule<Light[], object>(
-    ROOM,
-    { look, cases },
-    __dirname,
-  );
+  type Light = { peak: number; mean: number; covered: boolean; alpha: number };
+  const [sealed, opened, lamplit, wide, glow, surface] = await chrome.runBrowserModule<
+    Light[],
+    object
+  >(ROOM, { look, cases }, __dirname);
   assert.ok(wide!.covered, 'the probe volume holds every corner of the bounds');
+  assert.ok(
+    glow!.peak === 2 && glow!.alpha === 1 && surface!.peak === 0.5 && surface!.alpha === 1,
+    'half coverage over an opaque wall preserves HDR emission and ordinary surface colour',
+  );
   // A boarded window with the lamp out is the control of both pairs.
   assert.ok(sealed!.peak < opened!.peak / 100, `opening: ${sealed!.peak} ${opened!.peak}`);
   assert.ok(sealed!.mean < lamplit!.mean / 100, `emitter: ${sealed!.mean} ${lamplit!.mean}`);
