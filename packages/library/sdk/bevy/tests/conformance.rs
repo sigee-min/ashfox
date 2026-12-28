@@ -934,6 +934,47 @@ fn client_gltf_label_helper_and_exit_cleanup() {
             }
         }
     }
+    if let Some(host) = rs::<IM>(a).entity(&k("vanguard.glb")) {
+        let w = a.world_mut();
+        let scenes = w.resource::<Assets<WorldAsset>>();
+        let scene = scenes.get(&w.get::<War>(host).unwrap().0).unwrap();
+        let rig = animation::gltf::CrowdRig::from_world(&scene.world).unwrap();
+        let action = "death_front";
+        let (clip, layer) = rig.clip(action).unwrap();
+        let mut cursor = None;
+        let mut cues = vec![];
+        rig.start(&mut cursor, action, 0., &default(), host, &mut cues)
+            .unwrap();
+        assert_eq!(cursor.as_ref().unwrap().paint_word(), 5);
+        assert_eq!(layer, ActorLayer::FULL);
+        let sockets = w.get::<AshfoxSocketMap>(host).unwrap();
+        let bones = ["pelvis", "head"].map(|id| sockets.cue_target(id).unwrap());
+        w.insert_resource(Time::<Fixed>::from_seconds(0.25));
+        let [reference, promoted] = [false, true].map(|automatic| {
+            w.resource_scope(|w, cache: Mut<Gc>| {
+                let (mut actor, mut player) =
+                    w.query::<(&mut Act, &mut Ap)>().get_mut(w, host).unwrap();
+                actor.stop(&mut player);
+                if automatic {
+                    actor
+                        .follow(None, (action, &clip.id), (0., None), &cache, &mut player)
+                        .unwrap();
+                    actor.resume_action(action, cursor.take().unwrap(), &mut player);
+                } else {
+                    actor.play(action, default(), &cache, &mut player).unwrap();
+                }
+            });
+            w.run_schedule(FixedUpdate);
+            assert_eq!(w.get::<Act>(host).unwrap().paint_word(), Some(5));
+            bones.map(|bone| *w.get::<Transform>(bone).unwrap())
+        });
+        assert_eq!(promoted, reference);
+        let mut actor = w.get_mut::<Act>(host).unwrap();
+        let mut returned = actor.crowd_cursor(action).unwrap();
+        assert_eq!(returned.seconds(), 0.25);
+        returned.advance(host, 0.45, &mut cues);
+        assert_eq!(returned.paint_word(), 2);
+    }
     go(a, Idle, 2);
     assert!(rs::<AshfoxGraphCache>(a).is_empty());
     println!("REAL_CLIENT_READY count={}", rels.len());
