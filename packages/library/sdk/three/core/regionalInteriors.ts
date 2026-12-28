@@ -95,7 +95,7 @@ const createReach = (
     box.min.set(x + min[0], min[1], z + min[2]).multiplyScalar(bm);
     box.max.set(x + max[0], max[1], z + max[2]).multiplyScalar(bm);
     return box
-      .applyMatrix4(regionalPlacementMatrix(header, archetype, at, matrix))
+      .applyMatrix4(regionalPlacementMatrix(header, { pivot: archetype.pivot }, at, matrix))
       .distanceToPoint(eye);
   };
   return (ground: RegionalShown, eye: THREE.Vector3, events: AshfoxTileEvent[]): Near[] => {
@@ -127,7 +127,12 @@ const spotsOf = (header: RegionalHeader, rooms: readonly Near[], hidden: Readonl
   };
   for (const { at } of rooms) {
     const building = archetypes[at.archetype]!;
-    const shell = regionalPlacementMatrix(header, building, at, new THREE.Matrix4());
+    const shell = regionalPlacementMatrix(
+      header,
+      { pivot: building.pivot },
+      at,
+      new THREE.Matrix4(),
+    );
     for (const [prop, { archetype, position, rotation }] of building.interior!.props.entries()) {
       if (hidden.has(JSON.stringify([at.id, prop]))) continue;
       const [px, pz] = archetypes[archetype]!.pivot;

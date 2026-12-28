@@ -691,7 +691,7 @@ export const createRegionalModels = (
         fragment,
         leaves,
         own,
-        bounds: boundsOf(archetype, blockMeters),
+        bounds: boundsOf(archetype, fragment ? 1 : blockMeters),
       };
       await uploadInTurns(model, scope, upload);
       scope.throwIfAborted();
@@ -815,19 +815,20 @@ interface InstanceSet {
 /** Where a placement puts the point `pivot` of its archetype file. */
 export const regionalPlacementMatrix = (
   { blockMeters }: Pick<RegionalHeader, 'blockMeters'>,
-  { pivot }: Pick<RegionalArchetype, 'pivot'>,
+  { pivot, fragments }: Pick<RegionalArchetype, 'pivot' | 'fragments'>,
   { x, y, z, turn }: RegionalPlacement,
   out: THREE.Matrix4,
 ): THREE.Matrix4 => {
   // Quarter turns about Y; turn 1 carries +Z to +X.
+  const unit = fragments ? blockMeters : 1;
   const cos = turn === 0 ? 1 : turn === 2 ? -1 : 0;
   const sin = turn === 1 ? 1 : turn === 3 ? -1 : 0;
   const px = pivot[0] * blockMeters;
   const pz = pivot[1] * blockMeters;
   return out.set(
-    cos, 0, sin, x * blockMeters - cos * px - sin * pz,
-    0, 1, 0, y * 0.5 * blockMeters,
-    -sin, 0, cos, z * blockMeters + sin * px - cos * pz,
+    cos * unit, 0, sin * unit, x * blockMeters - cos * px - sin * pz,
+    0, unit, 0, y * 0.5 * blockMeters,
+    -sin * unit, 0, cos * unit, z * blockMeters + sin * px - cos * pz,
     0, 0, 0, 1,
   ); // prettier-ignore
 };

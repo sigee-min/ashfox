@@ -321,11 +321,14 @@ pub(crate) fn stand(
     turn: u8,
 ) -> Transform {
     let turn = quarter(turn);
-    let [x, z] = header.archetypes[archetype]
-        .pivot
-        .map(|v| v * header.block_meters);
+    let design = &header.archetypes[archetype];
+    let [x, z] = design.pivot.map(|v| v * header.block_meters);
     let at = anchor - turn * DVec3::new(x, 0.0, z).as_vec3();
-    Transform::from_translation(at).with_rotation(turn)
+    let mut place = Transform::from_translation(at).with_rotation(turn);
+    if design.fragments.is_some() {
+        place.scale = Vec3::splat(header.block_meters as f32);
+    }
+    place
 }
 
 /// Uploads, shows, hides and releases tiles as the last step of each open world says.
