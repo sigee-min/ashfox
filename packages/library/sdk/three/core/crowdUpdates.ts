@@ -100,12 +100,13 @@ export function createCrowdBinding(
   };
 }
 
-export function crowdDrawCalls(mesh: THREE.InstancedMesh): number {
-  if (!mesh.visible || !mesh.count) return 0;
+export function crowdDrawCalls(mesh: THREE.Mesh): number {
+  if (mesh instanceof THREE.InstancedMesh && !mesh.count) return 0;
   const { geometry, material } = mesh;
-  const { start, count } = geometry.drawRange;
+  const { start: offset, count } = geometry.drawRange;
+  const start = Math.max(0, offset);
   const end = Math.min(
-    start + count,
+    offset + count,
     geometry.index?.count ?? geometry.attributes.position?.count ?? 0,
   );
   if (start >= end) return 0;
