@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
-import { generateAllRuntimeSdks } from '../../src';
+import { generateRuntimeSdk } from '../../src';
 import { testCamera } from '../support/worldatmo';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { built } from '../support/regionaldelivery';
 import { parseGlbJson } from '../support/glb';
 import { registerTest } from '../support/pending';
-import { regionalFixture, REGIONAL_PAGE } from '../support/regionalworld';
+import { publishedHall, REGIONAL_PAGE } from '../support/regionalworld';
 
 const run = async (): Promise<void> => {
-  const threeTs = generateAllRuntimeSdks(['world.alpine']).three[0]!.content;
+  const threeTs = generateRuntimeSdk('three', ['world.alpine'])[0]!.content;
   // Real Chrome WebGL2: regional world runtime intent, remount & GPU teardown.
   const gpu = await runBrowserModule<{ readonly ok: boolean; readonly glErr: number }, unknown>(
     `
@@ -144,24 +144,17 @@ const run = async (): Promise<void> => {
             return new Response(bytes);
           } });
           const lens = new THREE.PerspectiveCamera(46, 1, 0.25, 4000);
-          const mount = async (over: Record<string, unknown>) => {
+          // Pass a camera at load only for lens changes and first-frame program readiness.
+          const mount = (over: Record<string, unknown>) => {
             lens.position.set(48, 30, 60); lens.lookAt(0, 10, 0); lens.updateMatrixWorld(true);
-            const world = await rt.loadWorld('current.json', { camera: lens, transcoder, lighting: { maxLights: 2, shadowLights: 0 }, ...over });
-            if (over.quality === 'mobile') {
-              const ready = new Set(renderer.info.programs);
-              world.update(0, lens); world.render(lens);
-              ok(renderer.info.programs!.every(p => !p.name.startsWith('voxel_') || ready.has(p)),
-                'entry draws reuse linked voxel programs');
-            }
-            await world.streamAround(lens);
-            return world;
+            return rt.loadWorld('current.json', { transcoder, lighting: { maxLights: 2, shadowLights: 0 }, ...over });
           };
           const lights = () => rtScene.getObjectsByProperty('isPointLight', true).length;
           await mount({ enableAtmosphere: false }).then(
             () => ok(false, 'corrupt brick accepted'),
             e => ok(String(e).includes(bricks[0]!.split('/').pop()!), 'first requested brick fails first'));
           corrupt = false; bricks.length = 0;
-          const unattached = await mount({ enableAtmosphere: false });
+          const unattached = await mount({ camera: lens, enableAtmosphere: false });
           ok(peak > 1, 'independent bricks overlap');
           eq(unattached.atmosphere, undefined, 'unattached');
           for (const camSpec of cams) { unattached.setCamera(camSpec); eq(lens.fov, camSpec.fov, 'fov'); }
@@ -226,10 +219,15 @@ const run = async (): Promise<void> => {
           ok(samePixels(f1.px, f2.px), 'remounted world renders deterministic frame');
           remounted.dispose();
           renderer.shadowMap.enabled = true;
-          const cast = await mount({ quality: 'mobile' });
+          const cast = await mount({ camera: lens, quality: 'mobile' });
+          const ready = new Set(renderer.info.programs);
+          cast.update(0, lens); cast.render(lens);
+          ok(renderer.info.programs!.every(p => !p.name.startsWith('voxel_') || ready.has(p)),
+            'entry draws reuse linked voxel programs');
+          await cast.streamAround(lens);
           cast.update(0.016, lens);
           const started = renderer.info.programs!.length;
-          readFrame(rtScene, lens);
+          renderer.render(rtScene, lens);
           eq(renderer.info.programs!.length, started, 'the first frame of a loaded world starts no program');
           cast.dispose();
           const host = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshNormalMaterial());
@@ -301,7 +299,8 @@ const run = async (): Promise<void> => {
       pane: parseGlbJson(await built.glb(built.tiles.map((_, i) => i))).materials!.find(
         (m) => m.extras?.ashfoxPane,
       ),
-      fixture: await regionalFixture(),
+      // Keep the spawn ring and its streamed children on a coarser block grid.
+      fixture: await publishedHall({ block: 2 }),
       cams: [testCamera(0, { fov: 33 }).camera, testCamera(0, { fov: 70 }).camera],
     },
   );
