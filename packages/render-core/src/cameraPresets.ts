@@ -129,3 +129,18 @@ export const applyEyeLevelCamera = (
   camera.lookAt(lookAt[0], lookAt[1], lookAt[2]);
   camera.updateProjectionMatrix();
 };
+
+/** Spherical orbit offset vector from azimuth/elevation angles in degrees and distance. */
+export const orbitOffset = (
+  azimuthDeg: number,
+  elevationDeg: number,
+  distance: number,
+): THREE.Vector3 => {
+  const a = THREE.MathUtils.degToRad(azimuthDeg);
+  const e = THREE.MathUtils.degToRad(elevationDeg);
+  return new THREE.Vector3(
+    Math.sin(a) * Math.cos(e),
+    Math.sin(e),
+    -Math.cos(a) * Math.cos(e),
+  ).multiplyScalar(distance);
+};

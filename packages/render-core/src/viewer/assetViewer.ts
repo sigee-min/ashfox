@@ -64,10 +64,7 @@ type AssetViewerOptions = Partial<
 type StructureMeta = StructureProduct['playableMeta'];
 
 /** A standalone structure ships its playable metadata alongside its GLB. */
-export const loadStructureMeta = async (
-  src: string,
-  signal: AbortSignal,
-): Promise<StructureMeta> => {
+const loadStructureMeta = async (src: string, signal: AbortSignal): Promise<StructureMeta> => {
   const url = new URL(src, document.baseURI);
   url.pathname = url.pathname.replace(/\.glb$/u, '.structure.json');
   const response = await fetch(url, { signal });
@@ -112,7 +109,7 @@ export interface CommitAssetSpec {
 }
 
 /** Computes canonical rendered or playable world bounds with a unit fallback for empty scenes. */
-export const computeAssetBounds = (root: THREE.Object3D, domain = 'model'): THREE.Box3 => {
+const computeAssetBounds = (root: THREE.Object3D, domain = 'model'): THREE.Box3 => {
   root.updateMatrixWorld(true);
   const b =
     domain === 'world' ? computePlayableWorldBounds(root) : computeRenderedSceneBounds(root);
@@ -418,9 +415,9 @@ export class AssetViewer {
       this.scene.background = color ?? null;
     }
     if (!this.groundBounds) return;
-    this.clearGround();
-    this.ground = createGroundContactShadow(this.groundBounds, { studioStage: !color });
-    this.scene.add(this.ground.object);
+    this.ground ??= createGroundContactShadow();
+    const obj = this.ground.place(this.groundBounds, !color);
+    if (obj.parent !== this.scene) this.scene.add(obj);
   }
 
   setLod = (mode: string): void => {
@@ -618,7 +615,7 @@ const renderWorld = (world: AshfoxRegionalWorldHandle, camera: THREE.Camera): vo
   if (!world.render(camera)) throw new Error('World frame unavailable');
 };
 
-export interface PreviewLooks {
+interface PreviewLooks {
   readonly model: StudioOptions['look'];
   readonly vfx: StudioOptions['look'];
 }

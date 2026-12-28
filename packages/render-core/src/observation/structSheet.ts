@@ -4,7 +4,12 @@ import * as THREE from 'three';
 
 import { collectStructureCutBands } from '@ashfox/engine-core';
 import { applyEyeLevelCamera } from '../cameraPresets';
-import { createCaptureSurface, disposeCaptureSurface, resetCaptureView } from '../captureSurface';
+import {
+  createCanvas2d,
+  createCaptureSurface,
+  disposeCaptureSurface,
+  resetCaptureView,
+} from '../captureSurface';
 import {
   buildStructureScene,
   needsStructureClipPlane,
@@ -19,7 +24,7 @@ import { createStudioEnvironment } from '../viewportEnvironment';
 import type { StudioView } from './contract';
 import { GifFrameRecorder } from '../capture/gifRecorder';
 import { planReplayFrames } from '../capture/replayTiming';
-import { createCanvas2d, drawSheetDividers, drawTileLabel, fillBackground } from './modelRender';
+import { drawSheetDividers, drawTileLabel, fillBackground } from './modelRender';
 import {
   createInteriorCameraResolver,
   CUTAWAY_ELEVATION,
@@ -36,7 +41,7 @@ type SheetTileConfig = StructureSceneBuildOptions & {
     bounds: THREE.Box3,
     camera: THREE.PerspectiveCamera,
     root: THREE.Group,
-  ) => THREE.Vector3;
+  ) => void;
 };
 
 type SceneCacheEntry = {
@@ -125,7 +130,6 @@ const buildSheetPlan = (payload: StructureObservationPayload, v: StudioView): Sh
         resolveCamera ??= createInteriorCameraResolver(root, payload);
         const { eye, lookAt } = resolveCamera(tile);
         applyEyeLevelCamera(camera, eye, lookAt, fov);
-        return new THREE.Vector3(...lookAt);
       },
     }));
     const cols = tiles.length === 1 ? 1 : 2;
@@ -205,8 +209,8 @@ export const captureStructureObservation = async (
       surface.scene.add(hit.handle.root);
       try {
         surface.environment.prepare(hit.handle.root);
-        const target = tile.positionCamera(hit.handle.bounds, surface.camera, hit.handle.root);
-        surface.environment.render(surface.camera, 0, target);
+        tile.positionCamera(hit.handle.bounds, surface.camera, hit.handle.root);
+        surface.environment.render(surface.camera, 0);
         fillBackground(tileCanvas.context, tileW, tileH, bg);
         tileCanvas.context.drawImage(surface.renderCanvas, 0, 0);
       } finally {
@@ -261,14 +265,8 @@ export const captureStructureGif = async (
       v.cutaway === undefined ? handle.bounds : storeyBounds(payload, handle.root, v.cutaway);
     for (let i = 0; i < plan.frames; i += 1) {
       if (clipPlane) clipPlane.constant = 1 + (payload.size[1] * (i + 1)) / plan.frames;
-      const target = frameAngles(
-        surface.camera,
-        subject,
-        baseAz + (360 * i) / plan.frames,
-        el,
-        v.zoom,
-      );
-      surface.environment.render(surface.camera, 0, target);
+      frameAngles(surface.camera, subject, baseAz + (360 * i) / plan.frames, el, v.zoom);
+      surface.environment.render(surface.camera, 0);
       fillBackground(output.context, v.width, v.height, bg);
       output.context.drawImage(surface.renderCanvas, 0, 0);
       recorder.addFrame(output.context, plan.delaysMs[i]!);

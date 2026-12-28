@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import * as THREE from 'three';
 import * as chrome from '../../../../packages/engine-core/tests/support/chromeHarness';
-import { decodePngBytesRgba, packSurfaceAtlas } from '@ashfox/engine-core';
+import {
+  createPresetLookResolver,
+  decodePngBytesRgba,
+  packSurfaceAtlas,
+} from '@ashfox/engine-core';
 import { createObservationDiorama } from '../../src/diorama';
 import { repoSource, testSurfaceCatalog } from '../../../engine-core/tests/support/look';
-import { createPresetLookResolver } from '../../../../packages/engine-core/src/compiler/look/resolve';
 import type { StructureObservationPayload } from '../../../../packages/render-core/src/glbStruct';
 import {
   createInteriorCameraResolver,

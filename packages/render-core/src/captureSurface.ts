@@ -1,7 +1,7 @@
 import type { StudioOptions } from './observation/contract';
 import * as THREE from 'three';
 
-import type { ProjectDocument, ProjectForwardDirection } from '@ashfox/engine-core';
+import type { ProjectForwardDirection } from '@ashfox/engine-core';
 
 import type { CameraMode } from './cameraPresets';
 import { applyCameraPreset } from './cameraPresets';
@@ -16,9 +16,14 @@ export interface CaptureDimensions {
   height: number;
 }
 
-/** Deterministic exports must use the explicit authored forward, never a camera default. */
-export const requiredCaptureForward = (document: ProjectDocument): ProjectForwardDirection =>
-  document.settings.forward;
+export const createCanvas2d = (width: number, height: number) => {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) throw new Error('2D canvas is unavailable');
+  return { canvas, context };
+};
 
 export interface CaptureSurface extends CaptureDimensions {
   renderer: THREE.WebGLRenderer;
@@ -26,9 +31,8 @@ export interface CaptureSurface extends CaptureDimensions {
   camera: THREE.PerspectiveCamera;
   renderCanvas: HTMLCanvasElement;
   environment: StudioEnvironment;
-  readonly ground: ReturnType<typeof createCaptureGround>;
+  readonly ground: ReturnType<typeof createGroundContactShadow>;
   forward: ProjectForwardDirection;
-  readonly focusTarget: THREE.Vector3;
 }
 
 const captureCamera = (
@@ -55,26 +59,6 @@ export const resetCaptureView = (
   }
   surface.camera = captureCamera(width, height, 'perspective', surface.forward);
   surface.environment.setCamera(surface.camera, intent);
-};
-
-const createCaptureGround = () => {
-  let shadow: ReturnType<typeof createGroundContactShadow> | undefined;
-  let stage: boolean | undefined;
-  return {
-    place(bounds: THREE.Box3, studioStage: boolean) {
-      if (!shadow || stage !== studioStage) {
-        shadow?.dispose();
-        shadow = createGroundContactShadow(bounds, { studioStage });
-        stage = studioStage;
-      } else {
-        shadow.update(bounds);
-      }
-      return shadow.object;
-    },
-    dispose() {
-      shadow?.dispose();
-    },
-  };
 };
 
 export const createCaptureSurface = (
@@ -112,9 +96,8 @@ export const createCaptureSurface = (
     camera,
     renderCanvas,
     forward,
-    focusTarget: new THREE.Vector3(),
     environment,
-    ground: createCaptureGround(),
+    ground: createGroundContactShadow(),
     width: options.width,
     height: options.height,
   };
@@ -128,7 +111,6 @@ export const frameCaptureObject = (
   object: THREE.Object3D,
 ): void => {
   const target = applyCameraPreset(surface.camera, cameraMode, object, surface.forward);
-  surface.focusTarget.copy(target);
   const offset = surface.camera.position
     .clone()
     .sub(target)
@@ -136,10 +118,6 @@ export const frameCaptureObject = (
   surface.camera.position.copy(target).add(offset);
   surface.camera.lookAt(target);
   surface.camera.updateProjectionMatrix();
-};
-
-export const renderCaptureSurface = (surface: CaptureSurface): void => {
-  surface.environment.render(surface.camera, 0, surface.focusTarget);
 };
 
 export const disposeCaptureSurface = (surface: CaptureSurface): void => {

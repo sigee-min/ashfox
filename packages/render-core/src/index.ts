@@ -6,7 +6,16 @@ export {
 export { disposeGlbTree } from './glbLoad';
 export { groundContactY, createStudioEnvironment } from './viewportEnvironment';
 
-export * from './viewer/assetViewer';
+export {
+  AssetViewer,
+  acquireWorldSession,
+  createAssetViewer,
+  disposeWorldSessions,
+  getWorldAcquisitionStats,
+  loadPreview,
+  mountWorldBackdrop,
+  renderThumbnail,
+} from './viewer/assetViewer';
 export { loadModelGlbScene, type ModelEquipmentInput, type ModelGlbMetaOptions } from './glbModel';
 export { buildStructureScene } from './glbStruct';
 export { loadVfxGlbScene } from './glbVfx';

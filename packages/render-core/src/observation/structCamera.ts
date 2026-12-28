@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
 import { compareText } from '@ashfox/internal-contracts';
+import { orbitOffset } from '../cameraPresets';
 import type { StructureObservationPayload } from '../glbStruct';
 import { fitBoxDistance } from '../viewer/orbit';
 import type { ViewOptions } from './contract';
@@ -79,22 +80,16 @@ const insideBox = (p: readonly [number, number, number], b: WorldBox): boolean =
   p[2] >= b.minZ - 0.5 &&
   p[2] <= b.maxZ + 0.5;
 
-/** Stands `camera` at these angles where `box` fills the frame; returns the point looked at. */
+/** Stands `camera` at these angles where `box` fills the frame. */
 export const frameAngles = (
   camera: THREE.PerspectiveCamera,
   box: THREE.Box3,
   azimuth: number,
   elevation: number,
   zoom: number,
-): THREE.Vector3 => {
+): void => {
   const target = box.getCenter(new THREE.Vector3());
-  const az = THREE.MathUtils.degToRad(azimuth);
-  const el = THREE.MathUtils.degToRad(elevation);
-  const arm = new THREE.Vector3(
-    Math.sin(az) * Math.cos(el),
-    Math.sin(el),
-    -Math.cos(az) * Math.cos(el),
-  );
+  const arm = orbitOffset(azimuth, elevation, 1);
   camera.up.set(0, 1, 0);
   camera.near = 0.1;
   const distance = fitBoxDistance(camera, box, target, arm) / zoom;
@@ -102,7 +97,6 @@ export const frameAngles = (
   camera.position.copy(target).addScaledVector(arm, distance);
   camera.lookAt(target);
   camera.updateProjectionMatrix();
-  return target;
 };
 
 const scoreCameraRayClearance = (

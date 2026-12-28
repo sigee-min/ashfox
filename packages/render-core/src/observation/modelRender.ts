@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { ProjectDocument } from '@ashfox/engine-core';
 import { computeRenderedSceneBounds } from '../../../../packages/library/sdk/three/adapters/v185';
-import { applyCameraPreset, applySignedProjectViewPreset } from '../cameraPresets';
+import { applyCameraPreset, applySignedProjectViewPreset, orbitOffset } from '../cameraPresets';
 import { replayClipTime, STILL_FRAME_PLAN, type ReplayFramePlan } from '../capture/replayTiming';
 import { type createCaptureSurface } from '../captureSurface';
 import type { GlbModelHandle } from '../glbModel';
@@ -35,15 +35,6 @@ export const fillBackground = (
       context.fillStyle = ((x + y) / 16) % 2 ? '#bcbcbc' : '#dedede';
       context.fillRect(x, y, 16, 16);
     }
-};
-
-export const createCanvas2d = (width: number, height: number) => {
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext('2d', { willReadFrequently: true });
-  if (!context) throw new Error('2D canvas is unavailable');
-  return { canvas, context };
 };
 
 const sampleAnimatedBounds = (
@@ -84,20 +75,6 @@ export const computeTargetFraming = (
   const distance = surface.camera.position.distanceTo(target) / v.zoom;
   surface.environment.prepare(modelHandle.root);
   return { target, distance };
-};
-
-export const orbitOffset = (
-  azimuthDeg: number,
-  elevationDeg: number,
-  distance: number,
-): THREE.Vector3 => {
-  const a = THREE.MathUtils.degToRad(azimuthDeg);
-  const e = THREE.MathUtils.degToRad(elevationDeg);
-  return new THREE.Vector3(
-    Math.sin(a) * Math.cos(e),
-    Math.sin(e),
-    -Math.cos(a) * Math.cos(e),
-  ).multiplyScalar(distance);
 };
 
 export const drawTileLabel = (
@@ -193,7 +170,7 @@ export const paintModelFrames = (
         target,
         distance,
       );
-      surface.environment.render(surface.camera, 0, target);
+      surface.environment.render(surface.camera, 0);
       fillBackground(context, v.width, v.height, bg);
       context.drawImage(surface.renderCanvas, 0, 0);
       replay?.onFrame(plan.delaysMs[i]!);
