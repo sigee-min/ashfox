@@ -8,7 +8,7 @@ use super::{
 };
 use ashfox_bevy_foundation::{FloatingOriginRoot, GridCell, normalize_cell_local};
 use ashfox_bevy_look::{
-    impact_lights::FixtureCaster,
+    impact_lights::{Fitting, FixtureCaster},
     layers::AshfoxLayerArrays,
     wet_material::{AshfoxLayerParams, AshfoxWetExtension, AshfoxWetMaterial},
 };
@@ -453,7 +453,7 @@ impl Clusters {
                                 .push((
                                     place,
                                     row,
-                                    None,
+                                    (bits & 128 != 0).then_some(Fitting::Cell(root, cell)),
                                     if bits & 64 == 0 {
                                         0
                                     } else if bits & 60 == 0 {
@@ -753,7 +753,7 @@ impl Span {
 }
 const SHADOW_ROWS: usize = 32;
 struct ShadowRange {
-    fixture: Option<Entity>,
+    fixture: Option<Fitting>,
     region: DVec3,
     min: Vec3,
     max: Vec3,
@@ -765,7 +765,7 @@ impl ShadowRange {
         region: DVec3,
         center: Vec3,
         half: Vec3,
-        fixture: Option<Entity>,
+        fixture: Option<Fitting>,
     ) {
         if let Some(last) = ranges.last_mut()
             && last.region == region
@@ -803,7 +803,7 @@ pub(super) struct TileRows {
 type Entries<'a> = Vec<(
     Transform,
     &'a super::cluster_shape::Row,
-    Option<Entity>,
+    Option<Fitting>,
     u32,
     Option<([i32; 3], usize, Transform)>,
 )>;
@@ -819,7 +819,7 @@ impl<'a> Groups<'a> {
         shape: &'a Shape,
         place: Transform,
         id: Option<String>,
-        fixture: Option<Entity>,
+        fixture: Option<Fitting>,
     ) {
         let index = self.moving.len();
         if shape.rows.iter().any(|r| r.driver.is_some()) {

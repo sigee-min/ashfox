@@ -218,8 +218,20 @@ fn away(archetype: &RegionalArchetype, p: &RegionalPlacement, eye: DVec3) -> f64
     eye.distance(eye.clamp(anchor + a.min(b), anchor + a.max(b)))
 }
 
+fn room_at(
+    interior: &ashfox_bevy_foundation::regional::RegionalInterior,
+    cell: [i32; 3],
+) -> Option<&ashfox_bevy_foundation::regional::StructureRoomRecord> {
+    interior.rooms.iter().find(|r| {
+        cell.into_iter()
+            .enumerate()
+            .all(|(i, n)| n * 16 >= r.clear[i] && n * 16 < r.clear[i + 3])
+    })
+}
+
 fn committed_batches(
     cells: &Cells,
+    tiles: &HashMap<TileKey, crate::regional::tile::RegionalTile>,
     header: &RegionalHeader,
     bounds: &mut HashMap<String, Vec<[f64; 6]>>,
     lamps: &mut HashMap<String, CellBatches>,
@@ -256,6 +268,14 @@ fn committed_batches(
                 String::new(),
             )
         };
+        let interior = if frame.id == 0 {
+            None
+        } else {
+            tiles
+                .get(&key.0)
+                .and_then(|t| t.ground.placements.iter().find(|p| p.id == key.1))
+                .and_then(|p| header.archetypes[p.archetype].interior.as_ref())
+        };
         let boxes = bounds.entry(key.1.clone()).or_default();
         let lights = lamps.entry(key.1.clone()).or_default();
         let batch = out.entry(key).or_insert_with(CellBatches::new);
@@ -282,7 +302,9 @@ fn committed_batches(
                     }));
                 }
             }
-            if !header.archetypes[at].lights.is_empty() {
+            let emits = !header.archetypes[at].lights.is_empty();
+            let enclosed = emits && interior.and_then(|r| room_at(r, local)).is_some();
+            if enclosed {
                 let [x, y, z] = local;
                 lights.entry(at).or_default().push([
                     x,
@@ -293,7 +315,13 @@ fn committed_batches(
             }
             let [x, y, z] = frame.world_cell(local).unwrap();
             let bits = (v.facing + frame.yaw()) & 3 | (v.state << 2) | (u8::from(switch) << 6);
-            batch.entry(at).or_default().push([x, y, z, bits as i32]);
+            let outdoor = emits && !enclosed && (!switch || v.state != 0);
+            batch.entry(at).or_default().push([
+                x,
+                y,
+                z,
+                i32::from(bits) | (i32::from(outdoor) << 7),
+            ]);
         }
     }
     out
@@ -315,12 +343,7 @@ fn room_lights(
     let interior = base.interior.as_ref().unwrap();
     for (&key, rows) in cells.into_iter().flatten() {
         for &[x, y, z, bits] in rows {
-            let Some(room) = interior.rooms.iter().find(|r| {
-                [x, y, z]
-                    .into_iter()
-                    .enumerate()
-                    .all(|(i, n)| n * 16 >= r.clear[i] && n * 16 < r.clear[i + 3])
-            }) else {
+            let Some(room) = room_at(interior, [x, y, z]) else {
                 continue;
             };
             for lamp in &header.archetypes[key].lights {
@@ -359,11 +382,21 @@ pub(crate) fn furnish(
     scenes: Scenes,
     mut state: ResMut<AshfoxRegionalState>,
     mut assets: ClusterAssets,
+    look: bevy::prelude::Res<super::look::AshfoxRegionalLook>,
+    origin: super::spawn::Origin,
 ) {
     let state = &mut *state;
     for (world, staged) in [(&mut state.open, false), (&mut state.next, true)] {
         let Some(open) = world else { continue };
-        for (key, message) in furnish_world(open, staged, &mut commands, &scenes, &mut assets) {
+        for (key, message) in furnish_world(
+            open,
+            staged,
+            &mut commands,
+            &scenes,
+            &mut assets,
+            &look.key,
+            &origin,
+        ) {
             if staged {
                 open.failure = Some(message.clone());
             }
@@ -378,6 +411,8 @@ fn furnish_world(
     commands: &mut Commands,
     scenes: &Scenes,
     assets: &mut ClusterAssets,
+    look: &ashfox_bevy_foundation::AssetKey,
+    anchor: &super::spawn::Origin,
 ) -> Vec<(TileKey, String)> {
     let index = &open.index;
     let source = &open.source;
@@ -391,28 +426,94 @@ fn furnish_world(
         inside.cover.clone_from(&open.cover);
         inside.bounds.clear();
         inside.lamps.clear();
-        let next = committed_batches(cells, header, &mut inside.bounds, &mut inside.lamps);
+        let next = committed_batches(
+            cells,
+            &open.tiles,
+            header,
+            &mut inside.bounds,
+            &mut inside.lamps,
+        );
         let mut changed = HashSet::new();
         for (key, group) in inside.batches.iter().chain(next.iter()) {
             if inside.batches.get(key) != Some(group) || next.get(key) != Some(group) {
-                changed.insert(key.1.as_str());
+                changed.insert(key);
+                open.picture.lamp_updates.insert(key.0);
             }
         }
         for ((_, name), room) in &mut inside.rooms {
-            if changed.contains(name.as_str()) {
+            if changed.contains(&(room.key, name.clone())) {
                 room.backing = None;
             }
         }
         for id in inside
             .rows
             .keys()
-            .filter(|(_, name)| changed.contains(name.as_str()))
+            .filter(|id| {
+                inside
+                    .rooms
+                    .get(*id)
+                    .is_some_and(|r| changed.contains(&(r.key, id.1.clone())))
+            })
             .cloned()
             .collect::<Vec<_>>()
         {
             clusters.release(inside.rows.remove(&id), &assets.changes, commands);
         }
         inside.batches = next;
+    }
+    for key in open.picture.lamp_updates.drain() {
+        let Some((tile, resident)) = open
+            .tiles
+            .get(&key)
+            .zip(open.picture.resident.get_mut(&key))
+        else {
+            continue;
+        };
+        let terrain = inside.batches.get(&(key, String::new()));
+        if resident.root.is_none() && terrain.is_some() {
+            let Some(placed) =
+                super::spawn::place(resident.origin, anchor.config(), anchor.anchor_cell())
+            else {
+                return vec![(key, "tile outside the floating origin grid".into())];
+            };
+            let visible = if open.picture.visible.contains(&key) {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            };
+            resident.root = Some(
+                commands
+                    .spawn((placed, visible, ashfox_bevy_foundation::FloatingOriginRoot))
+                    .id(),
+            );
+        }
+        let Some(root) = resident.root else { continue };
+        let mut sources = super::lamps::Sources {
+            header,
+            catalog: &mut open.picture.lamps,
+            origin: resident.origin,
+            root,
+            tile: ashfox_bevy_look::impact_lights::RegionalLamps {
+                key: look.clone(),
+                heads: Vec::new(),
+            },
+        };
+        sources.placements(&tile.ground.placements);
+        if let Some(batch) = terrain {
+            sources.cells(batch);
+        }
+        for p in &tile.ground.placements {
+            if let Some(batch) = inside.batches.get(&(key, p.id.clone())) {
+                sources.cells(batch);
+            }
+        }
+        if sources.tile.heads.is_empty() {
+            commands
+                .entity(root)
+                .remove::<ashfox_bevy_look::impact_lights::RegionalLamps>();
+        } else {
+            commands.entity(root).insert(sources.tile);
+        }
     }
     let mut near = Vec::new();
     inside.pending = false;

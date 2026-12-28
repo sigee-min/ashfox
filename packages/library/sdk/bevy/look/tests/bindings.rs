@@ -544,8 +544,13 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
                 source["when"] = "night".into();
                 source["shadow"] = true.into();
                 let input = serde_json::from_value(source).unwrap();
-                let lamp = RegionalLamp::outdoor(&hk, &input).unwrap();
-                a.world_mut().entity_mut(pair[i]).insert(lamp);
+                let lamp = RegionalLamp::outdoor(&input).unwrap();
+                a.world_mut()
+                    .entity_mut(pair[i])
+                    .insert(impact_lights::RegionalLamps {
+                        key: hk.clone(),
+                        heads: vec![(Vec3::ZERO, None, lamp.into())],
+                    });
             }
         }
         let ranked = pr("harbor", &serde_json::to_vec(&scene).unwrap(), Some(Night)).unwrap();

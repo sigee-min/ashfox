@@ -1,44 +1,85 @@
-//! Outdoor points belong to the tile. Enclosed emitters travel with their furnished rooms.
-
+//! One packed list per lit tile. Head photometry belongs to the shared archetype.
 use super::spawn::{anchor_of, quarter};
-use ashfox_bevy_look::impact_lights::RegionalLamp;
-
 use ashfox_bevy_foundation::regional::{RegionalHeader, RegionalPlacement};
-use bevy::ecs::entity::Entity;
-use bevy::ecs::hierarchy::ChildOf;
-use bevy::ecs::system::Commands;
+use ashfox_bevy_look::impact_lights::{Fitting, RegionalLamp, RegionalLamps};
 use bevy::math::DVec3;
-use bevy::transform::components::Transform;
+use bevy::prelude::*;
+use std::{collections::HashMap, sync::Arc};
 
-/// Hangs the lamps of one placement under the root of its tile.
-pub(crate) fn hang(
-    commands: &mut Commands,
-    root: Entity,
-    key: &ashfox_bevy_foundation::AssetKey,
+pub(super) type Catalog = HashMap<usize, Vec<(Vec3, Arc<RegionalLamp>)>>;
+
+pub(super) fn fitting(
     header: &RegionalHeader,
-    placement: &RegionalPlacement,
-    origin: DVec3,
-) -> Option<Entity> {
-    let mut fixture = None;
-    let turn = quarter(placement.turn);
-    let anchor = anchor_of(header, placement, origin);
-    let metres = |blocks: [f64; 3]| (DVec3::from(blocks) * header.block_meters).as_vec3();
-    for light in &header.archetypes[placement.archetype].lights {
-        let Some(mut lamp) = RegionalLamp::outdoor(key, light) else {
-            continue;
-        };
-        let at = Transform::from_translation(anchor + turn * metres(light.position));
-        let mut entity = commands.spawn_empty();
-        if light.source_kind == "poi" {
-            fixture.get_or_insert(entity.id());
-        }
-        lamp.fixture = fixture;
-        entity.insert((
-            lamp,
-            at,
-            bevy::camera::visibility::Visibility::Inherited,
-            ChildOf(root),
-        ));
+    root: Entity,
+    index: usize,
+    p: &RegionalPlacement,
+) -> Option<Fitting> {
+    header.archetypes[p.archetype]
+        .lights
+        .iter()
+        .any(|l| l.source_kind == "poi" && l.room.is_none())
+        .then_some(Fitting::Placement(root, index))
+}
+
+pub(super) struct Sources<'a> {
+    pub header: &'a RegionalHeader,
+    pub catalog: &'a mut Catalog,
+    pub origin: DVec3,
+    pub root: Entity,
+    pub tile: RegionalLamps,
+}
+impl Sources<'_> {
+    fn add(&mut self, at: usize, anchor: Vec3, turn: Quat, fixture: Option<Fitting>) {
+        let definitions = self.catalog.entry(at).or_insert_with(|| {
+            self.header.archetypes[at]
+                .lights
+                .iter()
+                .filter_map(|l| {
+                    let lamp = RegionalLamp::outdoor(l)?;
+                    Some((
+                        (DVec3::from(l.position) * self.header.block_meters).as_vec3(),
+                        Arc::new(lamp),
+                    ))
+                })
+                .collect()
+        });
+        self.tile.heads.extend(
+            definitions
+                .iter()
+                .map(|(offset, lamp)| (anchor + turn * *offset, fixture, lamp.clone())),
+        );
     }
-    fixture
+    pub fn placements(&mut self, placements: &[RegionalPlacement]) {
+        for (index, p) in placements.iter().enumerate() {
+            if !self.header.archetypes[p.archetype].lights.is_empty() {
+                self.add(
+                    p.archetype,
+                    anchor_of(self.header, p, self.origin),
+                    quarter(p.turn),
+                    fitting(self.header, self.root, index, p),
+                );
+            }
+        }
+    }
+    pub fn cells(&mut self, batch: &super::clusters::CellBatches) {
+        for (&at, rows) in batch {
+            if self.header.archetypes[at].lights.is_empty() {
+                continue;
+            }
+            for &[x, y, z, bits] in rows {
+                if bits & 128 == 0 {
+                    continue;
+                }
+                let pos = DVec3::new(x as f64 + 0.5, y as f64 * 0.5, z as f64 + 0.5);
+                let anchor = (pos * self.header.block_meters - self.origin).as_vec3();
+                let fixture = Fitting::Cell(self.root, [x, y.div_euclid(2), z]);
+                self.add(
+                    at,
+                    anchor,
+                    quarter((4 - (bits & 3)) as u8 & 3),
+                    Some(fixture),
+                );
+            }
+        }
+    }
 }

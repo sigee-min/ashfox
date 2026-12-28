@@ -106,7 +106,12 @@ pub(crate) struct Models {
 }
 
 /// Archetype, local transform, placement ID and optional shadow owner.
-pub(crate) type Placement = (usize, Transform, Option<String>, Option<Entity>);
+pub(crate) type Placement = (
+    usize,
+    Transform,
+    Option<String>,
+    Option<ashfox_bevy_look::impact_lights::Fitting>,
+);
 
 /// A tile whose meshes exist and whose models are still on their way.
 pub(crate) struct Raising {
