@@ -20,27 +20,14 @@ export const armorJoints = (name: 'biped' | 'quadruped') => {
       .map((s) => [s.id, s.joint.segments.join('.')]),
   );
 };
-const finishes: Record<string, string> = {
-  belt: 'leather',
-  boot: 'leather',
-  boot_cuff: 'leather',
-  brow: 'skin',
-  jaw: 'skin',
-  upper_arm: 'cloth',
-  chest: 'fur',
-  chest_detail: 'fur',
-  ear: 'fur',
-  pelvis: 'fur',
-  shin: 'fur',
-  thigh: 'fur',
-};
 export const bipedSource = (
   skelName: string,
   name = skelName.toLowerCase(),
   motions?: string,
 ) => `ashfox 1
 model ${name} {
-  import "std/core/material/finish" as finish;
+  import "std/model/anatomy/expedition" as kit;
+  import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as biped; import "std/model/anatomy/human_body" as body_kit;
 ${
   motions
@@ -52,11 +39,9 @@ ${
 }
   settings { density = 16; forward = north; profile = creature; } skeleton = biped.${skelName};
   ${motions ?? 'motions = [biped_death_front = life.biped_death_front, biped_death_back = life.biped_death_back, biped_sprint = move.biped_sprint, biped_walk = move.biped_walk, onehand_idle = m1.onehand_idle, twohand_idle = m2.twohand_idle, biped_bow_aim_hold = mb.biped_bow_aim_hold, biped_crossbow_aim = mx.biped_crossbow_aim, staff_idle = ms.staff_idle, shield_block_hold = msh.shield_block_hold];'}
-  surface skin: body_kit.HumanBodySurface {
-    material = double;
-    texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 255; palette { k = #182230; w = #fff3d5; i = #744331; void = #22262e; tone = (#444c5c, #748096, #adb8cf); } ${['pelvis', 'belt', 'waist', 'chest', 'chest_detail', 'shoulder', 'neck', 'head', 'jaw', 'brow', 'ear', 'upper_arm', 'forearm', 'hand', 'thumb', 'thigh', 'shin', 'boot_cuff', 'boot', 'sole'].map((c) => `chart ${c}${finishes[c] ? ':finish.' + finishes[c] + '_finish' : ''} { layout = box; paint_key = actor__${c}; fill = tone; }`).join(' ')} }
-  }
-  use body : body_kit.HumanBody { skeleton = biped.BipedRig; skin = skin; }
+  use body : body_kit.HumanBody { skeleton = biped.BipedRig; skin = kit.uniform; complexion = kit.duelist_skin; }
+  use hair : portrait.Haircut { frame = biped.BipedRig; paint = kit.duelist_skin; }
+  use look : portrait.Face { frame = biped.BipedRig; paint = kit.duelist_face; }
 }`;
 
 export const quadrupedSource = (
