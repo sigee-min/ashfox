@@ -606,6 +606,7 @@ export async function run(manifest: Record<string, unknown>) {
         });
         const target = await rt.spawn('crowd.knight', { world: dryWorld });
         const control = await rt.spawn('crowd.knight', { world: dryWorld });
+        const placed = action === 'dispose' ? rt.feedback.play({ effect: id }, target.root, target) : null;
         target.play('cast');
         control.play('ctrl');
         rt.update(0.05);
@@ -626,6 +627,19 @@ export async function run(manifest: Record<string, unknown>) {
         const controlChildren = countVfxChildren(control.root);
         const activeAfter = rt.getStats().vfx.active;
         const pooledAfter = rt.getStats().vfx.pooled;
+        if (placed) {
+          const detached = order === 'after' && id === 'vfx.burst';
+          if (order === 'after' && !detached) {
+            const reused = await rt.spawnVfx(id, control.root);
+            placed.stop();
+            if (rt.getStats().vfx.active !== 2) throw new Error('Stale world handle stopped reuse');
+            reused!.stop();
+          }
+          if (detached) {
+            rt.update(0.6);
+            if (rt.getStats().vfx.active !== 1) throw new Error('Detached burst did not finish');
+          }
+        }
         // Repeated disposal must clean up once.
         target.dispose();
         target.dispose();
@@ -1116,8 +1130,16 @@ const runAll = async (): Promise<void> => {
     const after = row.key.endsWith(':after');
     assert.equal(row.targetChildren, 0, `${row.key}: target VFX child detached`);
     assert.equal(row.controlChildren, 1, `${row.key}: live control VFX kept`);
-    assert.equal(row.activeAfter, 1, `${row.key}: only live control active`);
-    assert.equal(row.pooledAfter, after ? 1 : 0, `${row.key}: pool state matches order`);
+    assert.equal(
+      row.activeAfter,
+      row.key === 'vfx.burst:dispose:after' ? 2 : 1,
+      `${row.key}: only live control and detached one-shot remain`,
+    );
+    assert.equal(
+      row.pooledAfter,
+      row.key === 'vfx.aura:dispose:after' ? 2 : Number(after),
+      `${row.key}: pool state matches order`,
+    );
     assert.equal(row.targetSpawned, after, `${row.key}: spawn callback matches order`);
     assert.equal(row.targetTplDisposed, 1, `${row.key}: target VFX template ref released`);
     assert.equal(row.controlTplDisposedBefore, 0, `${row.key}: live control template retained`);

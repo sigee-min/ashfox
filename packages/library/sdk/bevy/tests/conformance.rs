@@ -194,6 +194,22 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     #[cfg(feature = "client")]
     {
         use foundation::assets::game::impact::Flash;
+        w.insert_resource(AshfoxEffects(default()));
+        let owner = w.spawn_empty().id();
+        let mut pending = Feedback::at(default());
+        pending.owner = Some(owner);
+        pending.request.effect = Some("embers".into());
+        let handle = w.spawn(pending).id();
+        w.flush();
+        let visual = w
+            .query_filtered::<Entity, With<AshfoxEffect>>()
+            .single(w)
+            .unwrap();
+        w.entity_mut(visual).insert(AnimationPlayer::default());
+        w.despawn(owner);
+        w.flush();
+        assert!(!w.entities().contains(handle) && !w.entities().contains(visual));
+        w.remove_resource::<AshfoxEffects>();
         let key = k("view");
         let plan = plan_world_look_from_json(key.clone(), b"{}", None, default()).unwrap();
         w.resource_mut::<AshfoxLookRegistry>().set(plan).unwrap();

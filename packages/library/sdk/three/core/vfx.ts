@@ -610,6 +610,7 @@ interface VfxInstance {
   duration: number;
   markStart: number;
   loop: boolean;
+  detachable: boolean;
   activation: number;
   owner: object | null;
   anchor: THREE.Object3D | null;
@@ -736,6 +737,7 @@ async function createVfxInstance(
     duration: asset.durationSeconds!,
     markStart: stroke?.hasReceiver ? asset.markStartSeconds! : 0,
     loop,
+    detachable: false,
     activation: 0,
     owner: null,
     anchor: null,
@@ -756,6 +758,20 @@ function advanceEffect(inst: VfxInstance, dt: number, scene: THREE.Scene) {
   if (inst.action) inst.mixer.setTime(inst.elapsed);
   inst.effect.pose(inst.elapsed);
   return true;
+}
+
+function retireOwnedVfx(activeVfx: VfxInstance[], owner: object, retire: (index: number) => void) {
+  let detached = false;
+  for (let i = activeVfx.length - 1; i >= 0; i -= 1) {
+    const inst = activeVfx[i]!;
+    if (inst.owner !== owner) continue;
+    if (!inst.detachable) retire(i);
+    else {
+      inst.owner = null;
+      detached = true;
+    }
+  }
+  return detached;
 }
 
 function createVfxService(
@@ -840,7 +856,8 @@ function createVfxService(
       const activation = ++nextActivation;
       inst.activation = activation;
       inst.elapsed = 0;
-      inst.owner = pose.parent === opts.scene ? null : owner;
+      inst.owner = owner;
+      inst.detachable = spawn.attach === 'world' && !inst.loop;
       inst.anchor = tracked;
       inst.root.position.copy(pose.position);
       inst.root.quaternion.copy(pose.orientation);
@@ -899,11 +916,7 @@ function createVfxService(
       }
       surfaces?.publish();
     },
-    retire: (owner: object): void => {
-      for (let i = activeVfx.length - 1; i >= 0; i -= 1) {
-        if (activeVfx[i]!.owner === owner) retire(i);
-      }
-    },
+    retire: (owner: object) => retireOwnedVfx(activeVfx, owner, retire),
     invalidate,
     dispose: (): void => {
       invalidate();
@@ -925,7 +938,7 @@ export type AshfoxServices = {
   templates: AshfoxTemplateCache;
   spawnVfx: VfxService['spawnVfx'];
   updateVfx: VfxService['updateVfx'];
-  retireOwner: (owner: object) => void;
+  retireOwner: (owner: object) => boolean;
   ambience: SoundService['ambience'];
   playSound: SoundService['play'];
   invalidateSounds: SoundService['invalidate'];
@@ -945,10 +958,10 @@ export function createServices(
     templates,
     spawnVfx: vfx.spawnVfx,
     updateVfx: vfx.updateVfx,
-    retireOwner: (owner: object): void => {
-      if (!sound.live(owner)) return;
-      sound.retire(owner);
-      vfx.retire(owner);
+    retireOwner: (owner: object) => {
+      if (!sound.live(owner)) return false;
+      const ringing = sound.retire(owner);
+      return vfx.retire(owner) || ringing;
     },
     ambience: sound.ambience,
     playSound: sound.play,

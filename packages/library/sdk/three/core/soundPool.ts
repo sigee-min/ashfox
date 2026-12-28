@@ -366,7 +366,7 @@ export function createSoundService(
     live,
     retire: (owner: object) => {
       retired.add(owner);
-      mixer.retire(owner);
+      return mixer.retire(owner);
     },
     invalidate: () => {
       mixer.invalidate();
