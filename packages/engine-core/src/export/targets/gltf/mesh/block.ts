@@ -30,7 +30,7 @@ const cellFrame = trsMat4([8, 0, 8], [0, 0, 0, 1], [16, 16, 16]);
 // The same bind frame drives the local proxy and the rigid index ranges.
 // Part zero is fixed. Each other part uses its #4488 channel in bind space.
 function blockFrames(doc: GltfDocument, states?: ModelStates) {
-  const worlds = worldsOf(doc);
+  const worlds = worldsOf(doc, true);
   const joints = new Map<string, number>();
   for (const i of worlds.keys()) {
     const id = doc.nodes![i]!.extras?.ashfoxId;
@@ -64,11 +64,10 @@ function rigidRuns(doc: GltfDocument, bin: Uint8Array, links: ReturnType<typeof 
   const runs: ModelBlock['runs'][number][] = [];
   const meshes: Mat4[] = [];
   const used = new Set<number>();
-  const tiered = doc.nodes!.some((n) => n.extras?.ashfoxTier === 0);
   for (const [index, world] of links.worlds) {
     const node = doc.nodes![index]!;
     const m = node.mesh;
-    if (m === undefined || (tiered && node.extras?.ashfoxTier !== 0)) continue;
+    if (m === undefined) continue;
     const rest =
       node.skin === undefined ? world : posesOf(doc, bin, doc.skins![node.skin]!, links.worlds)[0]!;
     meshes.push(multiplyMat4(cellFrame, rest));

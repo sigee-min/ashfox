@@ -334,7 +334,7 @@ export const compileGltfScene = (
   );
   for (const meshNode of compiled.meshNodes) {
     if (options.leaves && meshNode.skin !== undefined)
-      meshNode.extras = { ashfoxRole: 'structure_rig' };
+      (meshNode.extras ??= {}).ashfoxRole = 'structure_rig';
     hierarchy.rootNodeIndices.push(hierarchy.nodes.length);
     hierarchy.nodes.push(meshNode);
   }

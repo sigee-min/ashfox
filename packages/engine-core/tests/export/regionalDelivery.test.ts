@@ -1352,7 +1352,25 @@ const run = async (root: string): Promise<void> => {
     'utf8',
   );
   const workspace = openWorkspace(
-    regionalSource({ 'a/kit.ashfox': kit, 'a/w.ashfox': village, 'a/panel.ashfox': panel }),
+    regionalSource({
+      'a/kit.ashfox': kit,
+      'a/w.ashfox': village,
+      'a/panel.ashfox': panel
+        .replace(
+          'resource SignalRig',
+          'import "std/asset/furniture/firelight" as light; resource SignalRig',
+        )
+        .replace(
+          'requires surface skin',
+          'requires surface lens : light.FlameGlow; requires surface skin',
+        )
+        .replace(
+          'cube sign',
+          `cube window { collision { mode = exclude; } at = (-6u,3u,-2u); size = (4u,4u,1u); surface = lens.flame_body; }
+        cube indicator { collision { mode = exclude; } at = (-5u,7u,-2u); size = (2u,1u,1u); surface = lens.flame_tip; } cube sign`,
+        )
+        .replace('skin = finishes.', 'lens = light.FlameGlow; skin = finishes.'),
+    }),
   );
   const file = virtualLibraryLogicalPath(chestPath);
   const crate = workspace.compile(file);
@@ -1374,7 +1392,13 @@ const run = async (root: string): Promise<void> => {
     assert.deepEqual(definition.cues, refs);
     assert.equal(definition.boxes.length, 4);
     if (path === file) assert.deepEqual(definition.frames[0]!.slice(12, 15), [8, 10, 12]);
-    else
+    else {
+      assert.deepEqual(definition.runs.map(([m, , , , id]) => [m, id]).sort(), [
+        [0, 0],
+        [0, 1],
+        [1, 1],
+      ]);
+      assert.deepEqual(definition.meshes[0], definition.meshes[1]);
       assert.deepEqual(
         [definition.boxes[0], definition.boxes[2]],
         [
@@ -1382,6 +1406,7 @@ const run = async (root: string): Promise<void> => {
           [9, 1, 7, 15, 9, 9],
         ],
       );
+    }
     assert.throws(() =>
       compileModelBlock(
         bytes,

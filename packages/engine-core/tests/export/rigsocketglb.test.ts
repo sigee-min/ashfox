@@ -162,7 +162,7 @@ registerTest(
     const [hearth] = compileActors({
       fireplace: loadStdLibsCached().get('std/asset/furniture/fireplace')!,
     });
-    const { gltf } = await exportModelProductToGlb(hearth!);
+    const { gltf, bytes: fire } = await exportModelProductToGlb(hearth!);
     const glow = new Set<number>();
     for (const node of gltf.nodes) {
       if (node.mesh === undefined || node.extras?.ashfoxTier === 2) continue;
@@ -444,6 +444,10 @@ registerTest(
     });
 
     // GameAssetManifest propagation & closed-contract rejection.
+    const light = [
+      { path: 'models/fire.glb', bytes: fire },
+      { path: 'models/fire.hooks.json', bytes: Buffer.from(JSON.stringify(hearth!.hooks)) },
+    ];
     const catalogAssets: CatalogAsset[] = [
       {
         id: 'footman',
@@ -471,6 +475,17 @@ registerTest(
         ],
         metadata: { clips: [] },
       },
+      {
+        id: 'fire',
+        kind: 'model',
+        directory: 'models',
+        files: light.map(({ path, bytes }) => ({
+          path,
+          sha256: digest(bytes),
+          byteLength: bytes.length,
+        })),
+        metadata: { clips: [] },
+      },
     ];
     const packed = await compileGamePack(
       {
@@ -485,18 +500,38 @@ registerTest(
         assets: [
           { source: 'footman', id: 'footman', path: 'models/footman' },
           { source: 'plate_chest', id: 'plate_chest', path: 'models/plate_chest' },
+          { source: 'fire', id: 'fire', path: 'models/fire' },
         ],
       },
       catalogAssets,
       [
         { path: 'models/footman.glb', bytes: footman.bytes },
         { path: 'models/plate_chest.glb', bytes: bipedPiece.bytes },
+        ...light,
       ],
     );
     const manifestJson = JSON.parse(
       Buffer.from(packed.find((f) => f.path.endsWith('manifest.json'))!.bytes).toString('utf8'),
     );
     const manifest = readGameAssetManifest(manifestJson);
+    const fixture = manifest.assets.find((a) => a.id === 'fire');
+    assert.ok(fixture?.kind === 'model' && fixture.block);
+    const fireRoot = gltf.nodes.find((n) => n.extras?.ashfoxTier === 0)!;
+    assert.equal(fireRoot.children!.length, 2);
+    assert.deepEqual(
+      fixture.block.runs,
+      fireRoot.children!.flatMap((i) => {
+        const mesh = gltf.nodes[i]!.mesh!;
+        return gltf.meshes![mesh]!.primitives.map((p, j) => [
+          mesh,
+          j,
+          0,
+          gltf.accessors![p.indices!]!.count,
+          0,
+        ]);
+      }),
+    );
+    assert.equal(fixture.block.meshes.length, 2);
     const footmanEntry = manifest.assets.find((a) => a.id === 'footman');
     const pieceEntry = manifest.assets.find((a) => a.id === 'plate_chest');
     assert.ok(footmanEntry?.kind === 'model' && pieceEntry?.kind === 'model');

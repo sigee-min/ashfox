@@ -152,7 +152,7 @@ const elements = (document: GltfDocument, binary: Uint8Array, index: number): nu
 };
 
 /** The transform of every node of the scene. */
-export const worldsOf = (document: GltfDocument): ReadonlyMap<number, Mat4> => {
+export const worldsOf = (document: GltfDocument, baseOnly = false): ReadonlyMap<number, Mat4> => {
   const worlds = new Map<number, Mat4>();
   const place = (index: number, parent: Mat4 | null): void => {
     if (worlds.has(index)) throw new Error('Repeated model node');
@@ -166,7 +166,10 @@ export const worldsOf = (document: GltfDocument): ReadonlyMap<number, Mat4> => {
     worlds.set(index, world);
     for (const child of node.children ?? []) place(child, world);
   };
-  for (const root of document.scenes![document.scene ?? 0]!.nodes ?? []) place(root, null);
+  // The exporter labels each outer LOD root, including meshless groups.
+  // Untiered roots also carry the skeleton shared by all tiers.
+  for (const root of document.scenes![document.scene ?? 0]!.nodes ?? [])
+    if (!baseOnly || !document.nodes![root]!.extras?.ashfoxTier) place(root, null);
   return worlds;
 };
 
