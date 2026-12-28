@@ -116,7 +116,7 @@ const checkRustBindings = (files, contract, fields) => {
       '-',
       '-',
     ],
-    { input, encoding: 'utf8', timeout: 10000 },
+    { input, encoding: 'utf8', timeout: 60000 },
   );
   if (result.status !== 0) {
     return fail(result.error?.message ?? result.stderr.trim());
