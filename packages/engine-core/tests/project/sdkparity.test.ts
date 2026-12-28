@@ -1041,6 +1041,7 @@ registerTest(
               [1 / hz, 8, true, false], [2 / hz, 12, true, true], [1 / hz, 20, true, false],
               [2 / hz, 12, true, true], [0, 1, true, false], [1 / hz, 8, true, false],
               [2 / hz, 12, true, true], [1 / hz, 20, false, false],
+              [1 / 25, 12, false, false], [1 / 25, 12, true, true], [1 / 25, 12, false, false],
             ] as const) {
               let stats = warm;
               for (let i = 0; i < frames; i++) stats = stepPost(dt, moving);

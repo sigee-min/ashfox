@@ -1432,9 +1432,9 @@ class RegionalWorld {
     }
     // Smooth the host's presentation interval, excluding missed frames during
     // a drag so sustained overload cannot become its own target.
-    if (!this.cadence) this.cadence = dt;
-    const late = dt > this.cadence * 1.5;
-    if (!moving || !late) this.cadence += (dt - this.cadence) / 4;
+    const target = this.cadence || 1 / 60;
+    const late = dt > target * 1.5;
+    if (!moving || !late) this.cadence = Math.min(1 / 60, target + (dt - target) / 4);
     this.slowFrames = moving ? THREE.MathUtils.clamp(this.slowFrames + (late ? 1 : -1), 0, 6) : 0;
 
     // Fade before skipping passes and give recovery the same hysteresis.
