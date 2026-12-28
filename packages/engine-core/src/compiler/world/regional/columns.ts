@@ -12,6 +12,7 @@ import { contributors, weightsAt } from '../regions/fields';
 import type { RegionGround } from '../regions';
 import { contentOf, sectionOf, squareOf, surfaceOf } from './lookup';
 import { measureObject } from './measure';
+import { volumeNoise } from './volume';
 import { mixLayer } from './surfaceMix';
 import {
   GROUND_ROLES,
@@ -135,7 +136,10 @@ function familyAt(
     const family = families.get(source.preset.id)!;
     weights.set(family, (weights.get(family) ?? 0) + weight);
   }
-  let draw = worldBlockHash(Math.floor(x / 4), 0, Math.floor(z / 4), plan.seed) / 2 ** 32;
+  // The angle of two independent fields keeps rare families in the draw.
+  // Each band samples the same volume at its own half-cell centre.
+  const field = (salt: number) => volumeNoise(x, y - 0.5, z, { period: 5, salt });
+  let draw = 0.5 + Math.atan2(field(plan.seed), field(plan.seed ^ 0x42bf)) / (2 * Math.PI);
   for (const [family, weight] of weights) {
     draw -= weight;
     if (draw <= 0) return family;

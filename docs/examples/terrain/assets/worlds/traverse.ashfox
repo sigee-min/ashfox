@@ -4,16 +4,16 @@ world traverse {
   seed = 417;
   block = 1m;
   eye_above = 96m;
-  travel = (384m, 192m);
+  travel = (640m, 640m);
   projection_scale = 850;
   look = p.day;
 
-  terrain ground { preset = p.pasture; size = (384m, 192m); }
+  terrain ground { preset = p.mainland; size = (640m, 640m); }
   terrain coast {
-    preset = p.outcrop; size = (116m, 192m); at = (-134m, 0m, 0m); frame = world;
+    preset = p.outcrop; size = (134m, 422m); at = (-143m, 0m, -30m); frame = world;
     priority = 3; transition = 20b;
-    axis_x = [-37b, -33b, -42b, -35b]; axis_z = [-96b, -38b, 20b, 96b];
-    width = [34b, 27b, 38b, 30b]; relief = [-32b, -30b, -33b, -32b]; falloff = [0.18, 0.22, 0.2, 0.18];
+    axis_x = [-39b, -38b, -31b, -40b, -37b, -45b, -42b, -39b]; axis_z = [-211b, -130b, -70b, -23b, 6b, 46b, 88b, 211b];
+    width = [103b, 67b, 38b, 62b, 39b, 49b, 76b, 102b]; relief = [-38b, -41b, -37b, -40b, -38b, -39b, -41b, -42b]; falloff = [0.17, 0.14, 0.11, 0.13, 0.12, 0.15, 0.17, 0.15];
   }
   terrain reeds {
     preset = p.marsh; size = (100m, 96m); at = (-62m, 0m, -46m); frame = world;

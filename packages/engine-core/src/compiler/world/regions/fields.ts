@@ -1,6 +1,7 @@
 import { fbm2d } from '../../../math/noise';
 import type { NormalizedTerrain, TerrainSource } from './types';
 
+const CLIMATE_PERIOD = 96;
 const NOISE_SCALE = 1 / 128;
 /**
  * Pure point-evaluated base ground elevation in integer half-block ticks. Where the columns drawn
@@ -65,14 +66,30 @@ function elevation(s: TerrainSource, x: number, z: number, seed: number) {
 }
 
 function influence(s: TerrainSource, x: number, z: number, seed: number) {
-  const edge = Math.min(x - s.minX + 0.5, s.maxX - x - 0.5, z - s.minZ + 0.5, s.maxZ - z - 0.5);
-  if (edge <= 0 || !s.weight) return 0;
+  const dx = Math.min(x - s.minX + 0.5, s.maxX - x - 0.5);
+  const dz = Math.min(z - s.minZ + 0.5, s.maxZ - z - 0.5);
+  if (dx <= 0 || dz <= 0 || !s.weight) return 0;
+  let margin = Infinity;
   if (s.climate) {
-    const value = 50 + 50 * fbm2d(x / 96, z / 96, seed ^ 0x34d2, 3);
-    if (value < s.climate[0] || value >= s.climate[1]) return 0;
+    const value = 50 + 50 * fbm2d(x / CLIMATE_PERIOD, z / CLIMATE_PERIOD, seed ^ 0x34d2, 3);
+    const [low, high] = s.climate;
+    if (value < low || value >= high) return 0;
+    // Convert climate units to blocks at the field's base wavelength.
+    margin =
+      (Math.min(low ? value - low : Infinity, high < 100 ? high - value : Infinity) *
+        CLIMATE_PERIOD) /
+      100;
   }
-  const t = s.transition ? Math.min(1, edge / s.transition) : 1;
-  return s.weight * t * t * (3 - 2 * t);
+  const width = s.transition;
+  if (!width || Math.min(dx, dz, margin) >= width) return 1;
+  // Warp the interior only. Both endpoints stay fixed, including at tile corners.
+  const warp = fbm2d(x / width, z / width, seed ^ 0x7ab1, 3);
+  const fade = (distance: number) => {
+    const u = Math.min(1, distance / width);
+    const t = u + warp * u * (1 - u);
+    return t * t * (3 - 2 * t);
+  };
+  return fade(dx) * fade(dz) * fade(margin);
 }
 
 export function contributors(
@@ -83,8 +100,8 @@ export function contributors(
 ) {
   const samples = [];
   for (const source of sources) {
-    const weight = influence(source, x, z, seed);
-    if (!weight) continue;
+    const fade = influence(source, x, z, seed);
+    if (!fade) continue;
     const height = elevation(source, x, z, seed);
     // Depth grows down. At cell centres [near, far) in depth becomes
     // (height - far, height - near] in altitude. Keep density continuous.
@@ -96,7 +113,7 @@ export function contributors(
       source.altitude?.[1] ?? Infinity,
       source.depth ? Math.floor(height - source.depth[0] + 0.5) : Infinity,
     );
-    if (low < high) samples.push({ source, weight, height, low, high });
+    if (low < high) samples.push({ source, fade, height, low, high });
   }
   return samples;
 }
@@ -109,8 +126,23 @@ export function weightsAt(samples: readonly Sample[], y?: number) {
   const active = samples.filter((s) =>
     y === undefined ? !s.source.altitude && !s.source.depth : y >= s.low && y < s.high,
   );
-  const total = active.reduce((sum, s) => sum + s.weight, 1);
-  return { domain: 1 / total, active: active.map((s) => ({ ...s, weight: s.weight / total })) };
+  // Each fade covers [0, fade] of the sample. Normalize full priority weights
+  // within each overlap before applying its coverage. A source entering at zero
+  // must not take weight from an existing neighbour along its entire rectangle.
+  const shares = active.map((s) => ({ ...s, weight: 0 }));
+  let start = 0;
+  for (const end of active.map((s) => s.fade).sort((a, b) => a - b)) {
+    if (end === start) continue;
+    let total = 1;
+    for (const s of active) if (s.fade >= end) total += s.source.weight;
+    for (const s of shares)
+      if (s.fade >= end) s.weight += (s.source.weight / total) * (end - start);
+    start = end;
+  }
+  return {
+    domain: shares.reduce((rest, s) => rest - s.weight, 1),
+    active: shares,
+  };
 }
 
 // Density is height minus sample elevation. Subtract the domain before mixing

@@ -106,7 +106,7 @@ registerTest(
     assert.equal(actual.generation, control.generation);
     const flat = KIT.replace('relief = 10m', 'relief = 0m').replace(/landform bay [^}]+}/, '');
     const source = `terrain alpine { preset = k.coast; size = (16m, 16m);
-      at = (0m, 24m, 0m); frame = world; priority = 0; weight = 3;
+      at = (0m, 24m, 0m); frame = world; priority = 0; weight = 3; transition = 6b;
       altitude = (20b, 32b); depth = (0b, 12b); climate = (0, 100); }`;
     const plain = NEAR.replace(/zone core[^]*?preview/, 'preview');
     const before = deliveryWorld(plain.replace('terrain ground', source + ' terrain ground'), flat);
@@ -118,6 +118,7 @@ registerTest(
         { low: -18, high: 14 },
         { low: 40, high: 50 },
       ]);
+      assert.deepEqual(a.solids[tx === 0 ? 5 : 58], [{ low: -18, high: 14 }]);
       assert.deepEqual(a.solids, b.solids);
       assert.deepEqual(a.columns, b.columns);
       assert.deepEqual(a.decorations, b.decorations);

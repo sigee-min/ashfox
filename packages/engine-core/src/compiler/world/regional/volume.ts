@@ -51,7 +51,12 @@ const primitives = {
   },
 };
 
-function noise(x: number, t: number, z: number, { period: p, salt }: Operand) {
+export function volumeNoise(
+  x: number,
+  t: number,
+  z: number,
+  { period: p, salt }: Pick<Operand, 'period' | 'salt'>,
+) {
   const side = 2 * p;
   const u = floorDiv(2 * x + 1, side),
     v = floorDiv(2 * t + 1, 2 * side),
@@ -92,7 +97,8 @@ function interval(ops: readonly Operand[], low: number, high: number) {
 function occupied(x: number, t: number, z: number, ops: readonly Operand[], solid: boolean) {
   let d = solid ? Infinity : -Infinity;
   for (const op of ops) {
-    const value = primitives[op.primitive].distance(op, t) + noise(x, t, z, op) * op.amplitude;
+    const value =
+      primitives[op.primitive].distance(op, t) + volumeNoise(x, t, z, op) * op.amplitude;
     d = op.op === 'union' ? Math.max(d, value) : Math.min(d, op.op === 'subtract' ? -value : value);
   }
   // The positive half of round-to-nearest (ties away from zero) at 1/256 block.

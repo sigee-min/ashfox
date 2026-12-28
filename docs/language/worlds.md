@@ -147,10 +147,14 @@ world pass {
 
 The domain has weight 1. Each additional source contributes `weight` (0 to 16, default 1)
 times two raised to `priority` (an integer from 0 to 16). Use zero weight to turn a source off.
-`transition` fades that influence inwards from each edge with a smooth step over the given
-whole blocks. Zero gives a sharp edge. The compiler normalizes the weights at each global
-sample. Equal weights contribute equally. With no active overlay the domain supplies the ground.
-Surface families, including their plants, share a stable patch draw in four-block squares.
+The compiler normalizes full weights before fading their shares. A `transition` of 20 blocks
+takes all 20 blocks to reach full strength, even at high priority. Seeded noise shifts the
+smooth step within that width. Both edges fade at corners. Climate limits fade inward too,
+using 100 climate units per 96 blocks. Zero width keeps a sharp boundary.
+Where fades overlap, each source covers a fraction of the sample from zero to its fade.
+The compiler mixes the sources covering each fraction in proportion to their full weights.
+The domain supplies the uncovered fraction. Surface families and their plants follow seeded
+three-dimensional patches sampled at the height of each skin, soil and rock band.
 Exact ties follow the domain and then source name order.
 
 - `climate` selects a range on a seeded noise field from 0 to 100. `altitude` measures
