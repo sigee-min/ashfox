@@ -11,14 +11,14 @@ model oak_chair {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube leftFront { at = (-5u, 0u, -5u); size = (2u, 6u, 2u); surface = skin.spruce1; }
-        cube leftRear { at = (-5u, 0u, 3u); size = (2u, 6u, 2u); surface = skin.spruce1; }
-        cube rightFront { at = (3u, 0u, -5u); size = (2u, 6u, 2u); surface = skin.spruce1; }
-        cube rightRear { at = (3u, 0u, 3u); size = (2u, 6u, 2u); surface = skin.spruce1; }
+        cube leftFront { collision { mode = exclude; } at = (-5u, 0u, -5u); size = (2u, 6u, 2u); surface = skin.spruce1; }
+        cube leftRear { collision { mode = exclude; } at = (-5u, 0u, 3u); size = (2u, 6u, 2u); surface = skin.spruce1; }
+        cube rightFront { collision { mode = exclude; } at = (3u, 0u, -5u); size = (2u, 6u, 2u); surface = skin.spruce1; }
+        cube rightRear { collision { mode = exclude; } at = (3u, 0u, 3u); size = (2u, 6u, 2u); surface = skin.spruce1; }
         cube seat { at = (-6u, 6u, -6u); size = (12u, 2u, 12u); surface = skin.oak1; }
-        cube leftPost { at = (-5u, 8u, 4u); size = (2u, 10u, 2u); surface = skin.spruce2; }
-        cube rightPost { at = (3u, 8u, 4u); size = (2u, 10u, 2u); surface = skin.spruce2; }
-        cube rail { at = (-3u, 13u, 4u); size = (6u, 4u, 2u); surface = skin.oak2; }
+        cube leftPost { collision { mode = exclude; } at = (-5u, 8u, 4u); size = (2u, 10u, 2u); surface = skin.spruce2; }
+        cube rightPost { collision { mode = exclude; } at = (3u, 8u, 4u); size = (2u, 10u, 2u); surface = skin.spruce2; }
+        cube rail { collision { mode = proxy; box { from = (-2u, 0u, 0u); to = (8u, 4u, 2u); } } at = (-3u, 13u, 4u); size = (6u, 4u, 2u); surface = skin.oak2; }
       }
     }
   }

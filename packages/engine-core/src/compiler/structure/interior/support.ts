@@ -20,7 +20,7 @@ import {
 import { type CellSolids } from '../meta/physics';
 import { northForwardInstanceYaw, failEval } from '../spatial';
 import { packCellKey } from '../tiles';
-import { scale3 } from '../../../math/vec3';
+import { add3, scale3 } from '../../../math/vec3';
 import { canonicalRotatePoint } from '../../../model/transform';
 import type { AssetProfile, SupportRect } from '../../assets/contract';
 
@@ -46,22 +46,32 @@ const topSurface = (profile: AssetProfile) => {
   return best;
 };
 
-const packRows = (surface: SupportRect) => {
-  let x = surface.minX;
-  let z = surface.minZ;
-  let end = z;
-  return ({ min, max }: AssetProfile['bounds']): Vec3 | undefined => {
-    const width = max[0] - min[0];
-    const depth = max[2] - min[2];
-    if (x + width > surface.maxX) {
-      x = surface.minX;
-      z = end;
-    }
-    if (width <= 0 || depth <= 0 || x + width > surface.maxX || z + depth > surface.maxZ) return;
-    const origin: Vec3 = [x - min[0], surface.y - min[1], z - min[2]];
-    x += width;
-    end = Math.max(end, z + depth);
-    return origin;
+const supportCells = (surface: SupportRect) => {
+  const occupied: AssetProfile['bounds'][] = [];
+  return (
+    { min, max }: AssetProfile['bounds'],
+    available: (point: Vec3) => boolean,
+  ): Vec3 | undefined => {
+    const y = surface.y - min[1];
+    if (!Number.isInteger(y)) return;
+    let best: Vec3 | undefined;
+    for (let z = Math.ceil(surface.minZ - min[2]); z + max[2] <= surface.maxZ; z++)
+      for (let x = Math.ceil(surface.minX - min[0]); x + max[0] <= surface.maxX; x++) {
+        if (best && x * x + z * z >= best[0] ** 2 + best[2] ** 2) continue;
+        if (
+          occupied.some(
+            (b) =>
+              x + min[0] < b.max[0] &&
+              x + max[0] > b.min[0] &&
+              z + min[2] < b.max[2] &&
+              z + max[2] > b.min[2],
+          )
+        )
+          continue;
+        if (available([x, y, z])) best = [x, y, z];
+      }
+    if (best) occupied.push({ min: add3(best, min), max: add3(best, max) });
+    return best;
   };
 };
 
@@ -77,7 +87,7 @@ export const scatterOnSupports = (
   const result = [...mounts];
   const models = new Map(specs.map((s) => [s.id, s.profile]));
   const parents = new Map(mounts.map((m) => [m.id, m]));
-  const space = new Map<string, ReturnType<typeof packRows>>();
+  const space = new Map<string, ReturnType<typeof supportCells>>();
   for (const item of items) {
     const { on } = item.scatter!;
     const mount = parents.get(on);
@@ -90,28 +100,28 @@ export const scatterOnSupports = (
       );
     if (!space.has(on)) {
       const rect = topSurface(profile);
-      if (rect) space.set(on, packRows(rect));
+      if (rect) space.set(on, supportCells(rect));
     }
-    const local = space.get(on)?.(item.profile.bounds);
+    const yaw = northForwardInstanceYaw(mount.facing, mount.rotation_y_deg);
+    const U = SUBVOXEL_UNITS_PER_BLOCK;
+    const world = (local: Vec3) =>
+      add3(mount.at_16, scale3(canonicalRotatePoint(local, [0, yaw, 0]), U));
+    const pose: InteriorPropSpec = { ...item, mount_on: 'counter_top', facing: mount.facing };
+    const local = space.get(on)?.(item.profile.bounds, (at) => {
+      const point = world(at);
+      return (
+        !result.some(({ at_16 }) => at_16.every((n, i) => n === point[i])) &&
+        !openings?.scatter(pose, point)
+      );
+    });
     if (!local)
       return failEval(source, 'structure.insufficient-support', item.id + ' cannot fit on ' + on);
-    const yaw = northForwardInstanceYaw(mount.facing, mount.rotation_y_deg);
-    const [rx, ry, rz] = canonicalRotatePoint(local, [0, yaw, 0]);
-    const U = SUBVOXEL_UNITS_PER_BLOCK;
-    const pivot: Vec3 = [mount.at_16[0] + rx * U, mount.at_16[1] + ry * U, mount.at_16[2] + rz * U];
+    const pivot = world(local);
     if (pivot[1] / U + item.profile.bounds.max[1] > room.bounds_to[1])
       return failEval(
         source,
         'structure.insufficient-support',
         item.id + ' exceeds the ceiling above ' + on,
-      );
-    const pose: InteriorPropSpec = { ...item, mount_on: 'counter_top', facing: mount.facing };
-    const obstacle = openings?.scatter(pose, pivot);
-    if (obstacle)
-      return failEval(
-        source,
-        'structure.interior-prop-collision',
-        `Room ${room.room_id}: opening conflict between ${pose.id} and ${obstacle}`,
       );
     result.push(...buildCustomMounts(pose, pivot, mount.rotation_y_deg));
   }

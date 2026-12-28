@@ -7,7 +7,7 @@ model shelving {
   import "std/core/material/fabric" { linen };
 
   traits { tags = [shelving, shelves]; access = [north]; activities = [store]; contact = wood; join = run; }
-  anchor use_point : std.station { at = (0u, 14u, 0u); facing = north; station_kind = "store"; }
+  anchor use_point : std.station { at = (0u, 14u, 3u); facing = north; station_kind = "store"; }
   surface ShelvingSkin {
     material opaque { edge_wear = 0.15; }
     texture atlas {
@@ -49,35 +49,35 @@ model shelving {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube runner { at = (-12u, 0u, -5u); size = (3u, 1u, 10u); mirror_x = runnerRight; surface = skin.runner; }
-        cube plinth { at = (-12u, 1u, -5u); size = (24u, 1u, 10u); surface = skin.spruce_1; }
-        cube cap_low { at = (-12u, 25u, -5u); size = (24u, 1u, 10u); surface = skin.oak_1; }
-        cube cap { at = (-11u, 26u, -4u); size = (22u, 2u, 8u); surface = skin.birch_1; }
-        cube back { at = (-10u, 2u, 4u); size = (20u, 23u, 1u); surface = skin.spruce_2; }
-        cube west { at = (-12u, 2u, -5u); size = (2u, 23u, 10u); surface = skin.oak_2; }
-        cube east { at = (10u, 2u, -5u); size = (2u, 23u, 10u); surface = skin.oak_2; }
-        cube divider { at = (-1u, 2u, -4u); size = (2u, 23u, 8u); surface = skin.spruce_3; }
-        cube shelf9_l { at = (-10u, 9u, -5u); size = (9u, 1u, 9u); surface = skin.oak_3; }
-        cube shelf9_r { at = (1u, 9u, -5u); size = (9u, 1u, 9u); surface = skin.oak_3; }
-        cube lip9 { at = (-10u, 10u, -5u); size = (20u, 1u, 1u); surface = skin.oak_4; }
-        cube shelf17_l { at = (-10u, 17u, -5u); size = (9u, 1u, 9u); surface = skin.oak_3; }
-        cube shelf17_r { at = (1u, 17u, -5u); size = (9u, 1u, 9u); surface = skin.oak_3; }
-        cube lip17 { at = (-10u, 18u, -5u); size = (20u, 1u, 1u); surface = skin.oak_4; }
-        cube crate_low { at = (-9u, 2u, -3u); size = (7u, 5u, 6u); surface = skin.spruce_4; }
-        cube crate_band { at = (-9u, 4u, -4u); size = (7u, 1u, 1u); surface = skin.hide_1; }
-        cube cloth_a { at = (2u, 2u, -3u); size = (6u, 2u, 5u); surface = skin.linen_1; }
-        cube cloth_b { at = (3u, 4u, -3u); size = (5u, 2u, 4u); surface = skin.crimson_1; }
-        cube book_a { at = (-9u, 10u, -3u); size = (2u, 5u, 5u); surface = skin.crimson_2; }
-        cube book_b { at = (-7u, 10u, -3u); size = (2u, 6u, 5u); surface = skin.hide_2; }
-        cube book_c { at = (-5u, 10u, -3u); size = (2u, 4u, 5u); surface = skin.birch_2; }
-        cube book_d { at = (-3u, 10u, -2u); size = (2u, 5u, 4u); surface = skin.spruce_5; }
-        cube jar_a { at = (2u, 10u, -3u); size = (3u, 5u, 3u); surface = skin.glaze_1; }
-        cube jar_a_lid { at = (2u, 15u, -3u); size = (3u, 1u, 3u); surface = skin.brass_1; }
-        cube jar_b { at = (6u, 10u, -2u); size = (3u, 4u, 3u); surface = skin.birch_3; }
-        cube book_e { at = (-8u, 18u, -3u); size = (5u, 2u, 5u); surface = skin.linen_2; }
-        cube book_f { at = (-8u, 20u, -2u); size = (4u, 2u, 4u); surface = skin.crimson_3; }
-        cube tin_a { at = (2u, 18u, -3u); size = (3u, 4u, 3u); surface = skin.brass_2; }
-        cube jug_a { at = (6u, 18u, -3u); size = (3u, 5u, 3u); surface = skin.glaze_1; }
+        cube runner { collision { mode = exclude; } at = (-12u, 0u, -2u); size = (3u, 1u, 10u); mirror_x = runnerRight; surface = skin.runner; }
+        cube plinth { at = (-12u, 1u, -2u); size = (24u, 1u, 10u); surface = skin.spruce_1; }
+        cube cap_low { collision { mode = exclude; } at = (-12u, 25u, -2u); size = (24u, 1u, 10u); surface = skin.oak_1; }
+        cube cap { collision { mode = exclude; } at = (-11u, 26u, -1u); size = (22u, 2u, 8u); surface = skin.birch_1; }
+        cube back { at = (-10u, 2u, 7u); size = (20u, 23u, 1u); surface = skin.spruce_2; }
+        cube west { collision { mode = exclude; } at = (-12u, 2u, -2u); size = (2u, 23u, 10u); surface = skin.oak_2; }
+        cube east { collision { mode = exclude; } at = (10u, 2u, -2u); size = (2u, 23u, 10u); surface = skin.oak_2; }
+        cube divider { collision { mode = exclude; } at = (-1u, 2u, -1u); size = (2u, 23u, 8u); surface = skin.spruce_3; }
+        cube shelf9_l { collision { mode = exclude; } at = (-10u, 9u, -2u); size = (9u, 1u, 9u); surface = skin.oak_3; }
+        cube shelf9_r { collision { mode = exclude; } at = (1u, 9u, -2u); size = (9u, 1u, 9u); surface = skin.oak_3; }
+        cube lip9 { collision { mode = exclude; } at = (-10u, 10u, -2u); size = (20u, 1u, 1u); surface = skin.oak_4; }
+        cube shelf17_l { collision { mode = exclude; } at = (-10u, 17u, -2u); size = (9u, 1u, 9u); surface = skin.oak_3; }
+        cube shelf17_r { collision { mode = exclude; } at = (1u, 17u, -2u); size = (9u, 1u, 9u); surface = skin.oak_3; }
+        cube lip17 { collision { mode = exclude; } at = (-10u, 18u, -2u); size = (20u, 1u, 1u); surface = skin.oak_4; }
+        cube crate_low { collision { mode = exclude; } at = (-9u, 2u, 0u); size = (7u, 5u, 6u); surface = skin.spruce_4; }
+        cube crate_band { collision { mode = exclude; } at = (-9u, 4u, -1u); size = (7u, 1u, 1u); surface = skin.hide_1; }
+        cube cloth_a { collision { mode = exclude; } at = (2u, 2u, 0u); size = (6u, 2u, 5u); surface = skin.linen_1; }
+        cube cloth_b { collision { mode = exclude; } at = (3u, 4u, 0u); size = (5u, 2u, 4u); surface = skin.crimson_1; }
+        cube book_a { collision { mode = exclude; } at = (-9u, 10u, 0u); size = (2u, 5u, 5u); surface = skin.crimson_2; }
+        cube book_b { collision { mode = exclude; } at = (-7u, 10u, 0u); size = (2u, 6u, 5u); surface = skin.hide_2; }
+        cube book_c { collision { mode = exclude; } at = (-5u, 10u, 0u); size = (2u, 4u, 5u); surface = skin.birch_2; }
+        cube book_d { collision { mode = exclude; } at = (-3u, 10u, 1u); size = (2u, 5u, 4u); surface = skin.spruce_5; }
+        cube jar_a { collision { mode = exclude; } at = (2u, 10u, 0u); size = (3u, 5u, 3u); surface = skin.glaze_1; }
+        cube jar_a_lid { collision { mode = exclude; } at = (2u, 15u, 0u); size = (3u, 1u, 3u); surface = skin.brass_1; }
+        cube jar_b { collision { mode = exclude; } at = (6u, 10u, 1u); size = (3u, 4u, 3u); surface = skin.birch_3; }
+        cube book_e { collision { mode = exclude; } at = (-8u, 18u, 0u); size = (5u, 2u, 5u); surface = skin.linen_2; }
+        cube book_f { collision { mode = exclude; } at = (-8u, 20u, 1u); size = (4u, 2u, 4u); surface = skin.crimson_3; }
+        cube tin_a { collision { mode = exclude; } at = (2u, 18u, 0u); size = (3u, 4u, 3u); surface = skin.brass_2; }
+        cube jug_a { collision { mode = exclude; } at = (6u, 18u, 0u); size = (3u, 5u, 3u); surface = skin.glaze_1; }
       }
     }
   }

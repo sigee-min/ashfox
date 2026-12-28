@@ -8,9 +8,9 @@ model fireplace {
   import "std/core/palette/element" as element;
 
   traits { tags = [fireplace, hearth]; access = [north]; activities = [warm]; contact = stone; exhaust = true; }
-  anchor use_point : std.station { at = (0u, 7u, 0u); facing = north; station_kind = "warm"; }
+  anchor use_point : std.station { at = (8u, 7u, 0u); facing = north; station_kind = "warm"; }
   // 2200 K, linear (1, 0.314, 0.028), open wood fire about a metre wide
-  anchor glow : std.toggle_light { at = (0u, 13u, -8u); emission = hearth; color = "#ff982f"; intensity = 16; radius = 15; default_on = true; emits = "body/root/ember_core body/tongue_l/l_foot body/tongue_l/l_body body/tongue_l/l_upper body/tongue_l/l_tip body/tongue_c/c_foot body/tongue_c/c_body body/tongue_c/c_upper body/tongue_c/c_tip body/tongue_r/r_foot body/tongue_r/r_body body/tongue_r/r_upper body/tongue_r/r_tip"; }
+  anchor glow : std.toggle_light { at = (8u, 13u, -8u); emission = hearth; color = "#ff982f"; intensity = 16; radius = 15; default_on = true; emits = "body/root/ember_core body/tongue_l/l_foot body/tongue_l/l_body body/tongue_l/l_upper body/tongue_l/l_tip body/tongue_c/c_foot body/tongue_c/c_body body/tongue_c/c_upper body/tongue_c/c_tip body/tongue_r/r_foot body/tongue_r/r_body body/tongue_r/r_upper body/tongue_r/r_tip"; }
   style coursed : basalt {
     pattern stripe { paint = fill.shadow; axis = y; period = 4px; width = 1px; }
     pattern blotch { paint = fill.light; scale = (3, 2, 3); density = 0.2; }
@@ -87,50 +87,50 @@ model fireplace {
     bind bone tongue_r to rigging.tongue_r;
     geometry {
       bone root {
-        cube hearth_pad { at = (-16u, 0u, -8u); size = (32u, 2u, 16u); surface = skin.basalt_1; }
-        cube hearth_lip { at = (-15u, 2u, -7u); size = (30u, 1u, 15u); surface = skin.basalt_2; }
-        cube back { at = (-12u, 3u, 5u); size = (24u, 16u, 3u); surface = skin.soot_back; }
-        cube ash_bed { at = (-10u, 3u, -2u); size = (20u, 1u, 7u); surface = skin.soot_ash; }
-        cube andiron_l { at = (-10u, 3u, -4u); size = (2u, 4u, 2u); surface = skin.worn_steel_1; }
-        cube andiron_r { at = (8u, 3u, -4u); size = (2u, 4u, 2u); surface = skin.worn_steel_1; }
-        cube grate_bar { at = (-8u, 4u, -4u); size = (16u, 1u, 1u); surface = skin.worn_steel_2; }
-        cube ember_core { at = (-8u, 4u, -2u); size = (16u, 1u, 6u); surface = bed.ember_bed; }
-        cube log_bot_l { at = (-9u, 5u, -1u); size = (8u, 2u, 3u); surface = skin.oak_1; }
-        cube log_bot_r { at = (2u, 5u, 1u); size = (7u, 2u, 3u); surface = skin.oak_5; }
-        cube log_top { at = (-5u, 7u, 0u); size = (10u, 2u, 3u); surface = skin.oak_2; }
-        cube jamb_l_base { at = (-16u, 3u, -6u); size = (4u, 4u, 14u); surface = skin.basalt_5; }
-        cube jamb_l { at = (-15u, 7u, -5u); size = (3u, 11u, 13u); surface = skin.basalt_6; }
-        cube jamb_l_cap { at = (-16u, 18u, -6u); size = (4u, 2u, 14u); surface = skin.basalt_7; }
-        cube jamb_r_base { at = (12u, 3u, -6u); size = (4u, 4u, 14u); surface = skin.basalt_5; }
-        cube jamb_r { at = (12u, 7u, -5u); size = (3u, 11u, 13u); surface = skin.basalt_6; }
-        cube jamb_r_cap { at = (12u, 18u, -6u); size = (4u, 2u, 14u); surface = skin.basalt_7; }
-        cube lintel { at = (-12u, 19u, -5u); size = (24u, 3u, 13u); surface = skin.basalt_8; }
-        cube keystone { at = (-3u, 18u, -6u); size = (6u, 4u, 1u); surface = skin.basalt_9; }
-        cube corbel_l { at = (-14u, 20u, -7u); size = (3u, 2u, 2u); surface = skin.oak_3; }
-        cube corbel_r { at = (11u, 20u, -7u); size = (3u, 2u, 2u); surface = skin.oak_3; }
-        cube mantle { at = (-16u, 22u, -8u); size = (32u, 3u, 16u); surface = skin.oak_4; }
-        cube hood_low { at = (-11u, 25u, -2u); size = (22u, 4u, 10u); surface = skin.basalt_10; }
-        cube hood_mid { at = (-9u, 29u, -1u); size = (18u, 3u, 9u); surface = skin.basalt_11; }
-        cube flue_collar { at = (-8u, 32u, -1u); size = (16u, 1u, 9u); surface = skin.worn_steel_3; }
-        cube vent { at = (-7u, 33u, 0u); size = (14u, 4u, 8u); surface = skin.basalt_12; }
+        cube hearth_pad { collision { mode = proxy; box { from = (0u, 0u, 0u); to = (32u, 3u, 16u); } } at = (-8u, 0u, -8u); size = (32u, 2u, 16u); surface = skin.basalt_1; }
+        cube hearth_lip { collision { mode = exclude; } at = (-7u, 2u, -7u); size = (30u, 1u, 15u); surface = skin.basalt_2; }
+        cube back { collision { mode = exclude; } at = (-4u, 3u, 5u); size = (24u, 16u, 3u); surface = skin.soot_back; }
+        cube ash_bed { collision { mode = exclude; } at = (-2u, 3u, -2u); size = (20u, 1u, 7u); surface = skin.soot_ash; }
+        cube andiron_l { collision { mode = exclude; } at = (-2u, 3u, -4u); size = (2u, 4u, 2u); surface = skin.worn_steel_1; }
+        cube andiron_r { collision { mode = exclude; } at = (16u, 3u, -4u); size = (2u, 4u, 2u); surface = skin.worn_steel_1; }
+        cube grate_bar { collision { mode = exclude; } at = (0u, 4u, -4u); size = (16u, 1u, 1u); surface = skin.worn_steel_2; }
+        cube ember_core { collision { mode = exclude; } at = (0u, 4u, -2u); size = (16u, 1u, 6u); surface = bed.ember_bed; }
+        cube log_bot_l { collision { mode = exclude; } at = (-1u, 5u, -1u); size = (8u, 2u, 3u); surface = skin.oak_1; }
+        cube log_bot_r { collision { mode = exclude; } at = (10u, 5u, 1u); size = (7u, 2u, 3u); surface = skin.oak_5; }
+        cube log_top { collision { mode = exclude; } at = (3u, 7u, 0u); size = (10u, 2u, 3u); surface = skin.oak_2; }
+        cube jamb_l_base { collision { mode = exclude; } at = (-8u, 3u, -6u); size = (4u, 4u, 14u); surface = skin.basalt_5; }
+        cube jamb_l { collision { mode = exclude; } at = (-7u, 7u, -5u); size = (3u, 11u, 13u); surface = skin.basalt_6; }
+        cube jamb_l_cap { collision { mode = exclude; } at = (-8u, 18u, -6u); size = (4u, 2u, 14u); surface = skin.basalt_7; }
+        cube jamb_r_base { collision { mode = exclude; } at = (20u, 3u, -6u); size = (4u, 4u, 14u); surface = skin.basalt_5; }
+        cube jamb_r { collision { mode = exclude; } at = (20u, 7u, -5u); size = (3u, 11u, 13u); surface = skin.basalt_6; }
+        cube jamb_r_cap { collision { mode = exclude; } at = (20u, 18u, -6u); size = (4u, 2u, 14u); surface = skin.basalt_7; }
+        cube lintel { collision { mode = exclude; } at = (-4u, 19u, -5u); size = (24u, 3u, 13u); surface = skin.basalt_8; }
+        cube keystone { collision { mode = exclude; } at = (5u, 18u, -6u); size = (6u, 4u, 1u); surface = skin.basalt_9; }
+        cube corbel_l { collision { mode = exclude; } at = (-6u, 20u, -7u); size = (3u, 2u, 2u); surface = skin.oak_3; }
+        cube corbel_r { collision { mode = exclude; } at = (19u, 20u, -7u); size = (3u, 2u, 2u); surface = skin.oak_3; }
+        cube mantle { collision { mode = proxy; box { from = (0u, -3u, 2u); to = (32u, 3u, 16u); } } at = (-8u, 22u, -8u); size = (32u, 3u, 16u); surface = skin.oak_4; }
+        cube hood_low { collision { mode = exclude; } at = (-3u, 25u, -2u); size = (22u, 4u, 10u); surface = skin.basalt_10; }
+        cube hood_mid { collision { mode = exclude; } at = (-1u, 29u, -1u); size = (18u, 3u, 9u); surface = skin.basalt_11; }
+        cube flue_collar { collision { mode = exclude; } at = (0u, 32u, -1u); size = (16u, 1u, 9u); surface = skin.worn_steel_3; }
+        cube vent { collision { mode = exclude; } at = (1u, 33u, 0u); size = (14u, 4u, 8u); surface = skin.basalt_12; }
       }
       bone tongue_l {
-        cube l_foot { at = (-8u, 7u, -2u); size = (4u, 3u, 2u); surface = glow.foot_side; }
-        cube l_body { at = (-7u, 10u, -2u); size = (3u, 3u, 2u); surface = glow.body_side; }
-        cube l_upper { at = (-7u, 13u, -1u); size = (2u, 3u, 1u); surface = glow.upper_side; }
-        cube l_tip { at = (-6u, 16u, -1u); size = (1u, 2u, 1u); surface = glow.tip_side; }
+        cube l_foot { collision { mode = exclude; } at = (0u, 7u, -2u); size = (4u, 3u, 2u); surface = glow.foot_side; }
+        cube l_body { collision { mode = exclude; } at = (1u, 10u, -2u); size = (3u, 3u, 2u); surface = glow.body_side; }
+        cube l_upper { collision { mode = exclude; } at = (1u, 13u, -1u); size = (2u, 3u, 1u); surface = glow.upper_side; }
+        cube l_tip { collision { mode = exclude; } at = (2u, 16u, -1u); size = (1u, 2u, 1u); surface = glow.tip_side; }
       }
       bone tongue_c {
-        cube c_foot { at = (-3u, 9u, -1u); size = (6u, 2u, 2u); surface = glow.foot_main; }
-        cube c_body { at = (-2u, 11u, -1u); size = (4u, 3u, 2u); surface = glow.body_main; }
-        cube c_upper { at = (-1u, 14u, 0u); size = (2u, 3u, 1u); surface = glow.upper_main; }
-        cube c_tip { at = (-1u, 17u, 0u); size = (1u, 2u, 1u); surface = glow.tip_main; }
+        cube c_foot { collision { mode = exclude; } at = (5u, 9u, -1u); size = (6u, 2u, 2u); surface = glow.foot_main; }
+        cube c_body { collision { mode = exclude; } at = (6u, 11u, -1u); size = (4u, 3u, 2u); surface = glow.body_main; }
+        cube c_upper { collision { mode = exclude; } at = (7u, 14u, 0u); size = (2u, 3u, 1u); surface = glow.upper_main; }
+        cube c_tip { collision { mode = exclude; } at = (7u, 17u, 0u); size = (1u, 2u, 1u); surface = glow.tip_main; }
       }
       bone tongue_r {
-        cube r_foot { at = (4u, 8u, -1u); size = (4u, 3u, 2u); surface = glow.foot_side; }
-        cube r_body { at = (4u, 11u, -1u); size = (3u, 3u, 2u); surface = glow.body_side; }
-        cube r_upper { at = (5u, 14u, 0u); size = (2u, 3u, 1u); surface = glow.upper_side; }
-        cube r_tip { at = (6u, 17u, 0u); size = (1u, 2u, 1u); surface = glow.tip_side; }
+        cube r_foot { collision { mode = exclude; } at = (12u, 8u, -1u); size = (4u, 3u, 2u); surface = glow.foot_side; }
+        cube r_body { collision { mode = exclude; } at = (12u, 11u, -1u); size = (3u, 3u, 2u); surface = glow.body_side; }
+        cube r_upper { collision { mode = exclude; } at = (13u, 14u, 0u); size = (2u, 3u, 1u); surface = glow.upper_side; }
+        cube r_tip { collision { mode = exclude; } at = (14u, 17u, 0u); size = (1u, 2u, 1u); surface = glow.tip_side; }
       }
     }
   }
@@ -143,6 +143,7 @@ model fireplace {
     track tongue_c.position { key 0s = (0u, 0u, 0u) linear; key 0.4s = (-1u, 0u, 0u) linear; key 0.8s = (0u, 0u, 0u) linear; }
     track tongue_r.position { key 0s = (0u, 0u, 0u) linear; key 0.5s = (-1u, 0u, 0u) linear; key 0.8s = (0u, 0u, 0u) linear; }
   }
+  states { initial = on; state off = 0 {} state on = 1 {} }
   settings { density = 16; forward = north; profile = prop; }
   motions = [burn = burn];
   skeleton = fire.FireplaceFrame;

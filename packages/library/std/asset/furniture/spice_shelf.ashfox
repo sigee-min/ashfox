@@ -4,21 +4,21 @@ model spice_shelf {
   import "std/asset/furniture/work_finishes" as finishes;
 
   traits { tags = [spice_shelf, shelf]; access = [north]; activities = [cook]; contact = wood; mount = wall; }
-  anchor use_point : std.station { at = (0u, 5u, 0u); facing = north; station_kind = "cook"; }
+  anchor use_point : std.station { at = (0u, 5u, 5u); facing = north; station_kind = "cook"; }
   component SpiceShelf {
     requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.SpiceShelfFinish;
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube board { at = (-8u, 0u, -3u); size = (16u, 2u, 6u); surface = skin.oak1; }
-        cube rail { at = (-8u, 2u, 2u); size = (16u, 4u, 1u); surface = skin.birch1; }
-        cube crimson0 { at = (-7u, 2u, -2u); size = (4u, 4u, 4u); surface = skin.crimson1; }
-        cube brass0 { at = (-6u, 6u, -2u); size = (2u, 1u, 4u); surface = skin.brass1; }
-        cube crimson8 { at = (-2u, 2u, -2u); size = (4u, 4u, 4u); surface = skin.crimson1; }
-        cube brass8 { at = (-1u, 6u, -2u); size = (2u, 1u, 4u); surface = skin.brass1; }
-        cube crimson16 { at = (3u, 2u, -2u); size = (4u, 4u, 4u); surface = skin.crimson1; }
-        cube brass16 { at = (4u, 6u, -2u); size = (2u, 1u, 4u); surface = skin.brass1; }
+        cube board { at = (-8u, 0u, 2u); size = (16u, 2u, 6u); surface = skin.oak1; }
+        cube rail { at = (-8u, 2u, 7u); size = (16u, 4u, 1u); surface = skin.birch1; }
+        cube crimson0 { collision { mode = exclude; } at = (-7u, 2u, 3u); size = (4u, 4u, 4u); surface = skin.crimson1; }
+        cube brass0 { collision { mode = exclude; } at = (-6u, 6u, 3u); size = (2u, 1u, 4u); surface = skin.brass1; }
+        cube crimson8 { collision { mode = exclude; } at = (-2u, 2u, 3u); size = (4u, 4u, 4u); surface = skin.crimson1; }
+        cube brass8 { collision { mode = exclude; } at = (-1u, 6u, 3u); size = (2u, 1u, 4u); surface = skin.brass1; }
+        cube crimson16 { collision { mode = exclude; } at = (3u, 2u, 3u); size = (4u, 4u, 4u); surface = skin.crimson1; }
+        cube brass16 { collision { mode = exclude; } at = (4u, 6u, 3u); size = (2u, 1u, 4u); surface = skin.brass1; }
       }
     }
   }

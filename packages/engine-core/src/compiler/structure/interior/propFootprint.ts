@@ -24,19 +24,17 @@ export const turnAngle = (placement: Placement): BlockRotation =>
 
 export const modelPivot = (profile: AssetProfile, placement: Placement): Vec3 => {
   const { min, max } = profile.bounds;
-  const width = Math.ceil(max[0] - min[0]);
-  const depth = Math.ceil(max[2] - min[2]);
   const angle = turnAngle(placement);
-  const sideways = angle === 90 || angle === 270;
+  const a = rotateCardinalPt(min, angle),
+    b = rotateCardinalPt(max, angle);
   const [x, y, z] = placement.at;
-  const center: Vec3 = [x + (sideways ? depth : width) / 2, y, z + (sideways ? width : depth) / 2];
-  const back = placement.mount_on === 'wall' || placement.against === 'wall';
-  const offset: Vec3 = [
-    -(min[0] + max[0]) / 2,
-    -min[1],
-    back ? depth / 2 - max[2] : -(min[2] + max[2]) / 2,
+  // Choose the cell whose authored model starts at this footprint corner.
+  const origin: Vec3 = [
+    x + Math.max(0, Math.floor(-Math.min(a[0], b[0]))) + 0.5,
+    y - min[1],
+    z + Math.max(0, Math.floor(-Math.min(a[2], b[2]))) + 0.5,
   ];
-  return scale3(add3(center, rotateCardinalPt(offset, angle)), SUBVOXEL_UNITS_PER_BLOCK);
+  return scale3(origin, SUBVOXEL_UNITS_PER_BLOCK);
 };
 
 const modelExtents = (profile: AssetProfile, placement: Placement) => {
