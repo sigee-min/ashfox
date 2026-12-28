@@ -43,11 +43,11 @@ model apothecary {
       density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
       palette {
         skin = ramp(#f2bf93, warm); trace = #a45138; blush = ramp(#ef9475, warm);
-        b = #732d26; t = #f2bf93; h = #f2bf93; d = #c77156;
+        b = #572121; t = #f2bf93; h = #f2bf93; d = #c77156;
         a = #ffffff; u = #fff5de; e = #478546;
         v = #f2bf93; j = #522835;
         k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
-        i = #478546; c = #b0e667; m = #522835; l = #c77156;
+        i = #478546; c = #b0e667; m = #361724; l = #863c36;
       }
       stamp freckles {
         size = (4px, 4px);

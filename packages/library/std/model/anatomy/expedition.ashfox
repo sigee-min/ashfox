@@ -35,11 +35,11 @@ module expedition {
       density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
       palette {
         skin = ramp(#bc7b58, warm); trace = #efaf85; blush = ramp(#c37855, warm);
-        b = #241724; t = #241724; h = #bc7b58; d = #954b3a;
+        b = #1d1221; t = #1d1221; h = #bc7b58; d = #954b3a;
         a = #ffffff; u = #fff5de; e = #237e83;
         v = #bc7b58; j = #bc7b58;
         k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
-        i = #237e83; c = #5ce5c9; m = #522835; l = #954b3a;
+        i = #237e83; c = #5ce5c9; m = #361724; l = #652a29;
       }
       stamp nick {
         size = (4px, 4px);

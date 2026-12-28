@@ -23,7 +23,7 @@ module portrait {
   }
   export component Face {
     param base : unit = 24.9u;
-    param front : unit = -4.125u;
+    param front : unit = -4.0625u;
     param projection : unit = 0.3125u;
     param offset : unit = 0u;
     requires rig frame : rig.BipedRig;
@@ -33,6 +33,11 @@ module portrait {
       bone head {
         cube features { at = (-3u + offset, base, front); size = (6u, 4u, 1u); surface = paint.features; collision { mode = exclude; }
           // One quarter-unit per texel. Lids close over fixed pupils and a shared mouth line.
+          face east { enabled = false; }
+          face west { enabled = false; }
+          face south { enabled = false; }
+          face up { enabled = false; }
+          face down { enabled = false; }
           patch face {
             face = north; at = (0px, 0px); initial = neutral;
             variant neutral { rows = [
@@ -43,7 +48,7 @@ module portrait {
               ".swiiiiwv......vwiiiiws.", "..sccccs........sccccs..",
               "...dddd..........dddd...", "........................",
               ".......j........j.......", "........mmmmmmmm........",
-              "..........llll..........", "........................"
+              ".........llllll.........", "........................"
             ]; }
             variant lowered { rows = [
               "..tttttt........tttttt..", ".bbbbbbbb......bbbbbbbb.",
@@ -53,7 +58,7 @@ module portrait {
               ".swiiiiwv......vwiiiiws.", "..sccccs........sccccs..",
               "...dddd..........dddd...", "........................",
               ".......j........j.......", "........mmmmmmmm........",
-              "..........llll..........", "........................"
+              ".........llllll.........", "........................"
             ]; }
             variant half { rows = [
               "..tttttt........tttttt..", ".bbbbbbbb......bbbbbbbb.",
@@ -63,7 +68,7 @@ module portrait {
               ".swiiiiwv......vwiiiiws.", "..sccccs........sccccs..",
               "...dddd..........dddd...", "........................",
               ".......j........j.......", "........mmmmmmmm........",
-              "..........llll..........", "........................"
+              ".........llllll.........", "........................"
             ]; }
             variant slit { rows = [
               "..tttttt........tttttt..", ".bbbbbbbb......bbbbbbbb.",
@@ -73,17 +78,17 @@ module portrait {
               ".kkkkkkkk......kkkkkkkk.", "..sccccs........sccccs..",
               "...dddd..........dddd...", "........................",
               ".......j........j.......", "........mmmmmmmm........",
-              "..........llll..........", "........................"
+              ".........llllll.........", "........................"
             ]; }
             variant blink { rows = [
-              "..tttttt........tttttt..", ".bbbbbbbb......bbbbbbbb.",
-              "bb......bb....bb......bb", ".......hhh....hhh.......",
+              "........................", "..tttttt........tttttt..",
+              ".bbbbbbbb......bbbbbbbb.", "bb......bb....bb......bb",
+              ".......hhh....hhh.......", "........................",
+              "........................", "..dddddd........dddddd..",
+              ".kkddddkk......kkddddkk.", "..kkkkkk........kkkkkk..",
               "........................", "........................",
-              "........................", "........................",
-              "..ddddddd......ddddddd..", ".kkdddddk......kdddddkk.",
-              "..kkkkkk........kkkkkk..", "........................",
               ".......j........j.......", "........mmmmmmmm........",
-              "..........llll..........", "........................"
+              ".........llllll.........", "........................"
             ]; }
             variant happy { rows = [
               "...bbbbbb......bbbbbb...", ".bbb....bb....bb....bbb.",
@@ -153,7 +158,7 @@ module portrait {
   }
   export component IrisLight {
     param base : unit = 24.75u;
-    param front : unit = -3.875u;
+    param front : unit = -3.7625u;
     param eye : unit = -2.1875u;
     requires rig frame : rig.BipedRig;
     requires surface paint : Ember;
@@ -161,13 +166,18 @@ module portrait {
     geometry {
       bone head {
         cube ember { at = (eye, base + 1.5u, front - 0.0625u); size = (1u, 1u, 1u); surface = paint.light; collision { mode = exclude; }
+          face east { enabled = false; }
+          face west { enabled = false; }
+          face south { enabled = false; }
+          face up { enabled = false; }
+          face down { enabled = false; }
           patch face {
             face = north; at = (0px, 0px); initial = neutral;
             variant neutral { rows = ["ippi", "ippi", "iiii", "cccc"]; }
             variant lowered { rows = ["ippi", "ippi", "iiii", "cccc"]; }
             variant half { rows = ["dddd", "kkkk", "iiii", "cccc"]; }
             variant slit { rows = ["ssss", "dddd", "kkkk", "cccc"]; }
-            variant blink { rows = ["ssss", "ssss", "dddd", "dddd"]; }
+            variant blink { rows = ["ssss", "dddd", "dddd", "kkkk"]; }
             variant happy { rows = ["ippi", "ippi", "iiii", "kccc"]; }
             variant angry { rows = ["ippi", "ippi", "iiii", "cccc"]; }
             variant hurt { rows = ["ddkk", "kkkk", "dddd", "ssss"]; }

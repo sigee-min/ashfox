@@ -152,11 +152,11 @@ model villager {
       density = 4; background = skin; background_alpha = 255;
       palette {
         skin = ramp(#e4a17b, warm); blush = ramp(#e48264, warm);
-        b = #49212b; t = #49212b; h = #e4a17b; d = #bc6950;
+        b = #381625; t = #381625; h = #e4a17b; d = #bc6950;
         a = #ffffff; u = #fff5de; e = #138582;
         v = #e4a17b; j = #522835;
         k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
-        i = #138582; c = #71efe2; m = #522835; l = #bc6950;
+        i = #138582; c = #71efe2; m = #361724; l = #834236;
       }
       chart features : finish.skin_finish { fill = skin; }
       chart nose : portrait.relief { fill = skin; }
