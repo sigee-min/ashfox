@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
+import { regionalTile } from '../../src/compiler/world/regional';
 import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { withDelivery } from '../support/regionalfaces';
@@ -69,5 +70,39 @@ registerTest(
     const again = await publishRegional(root, fourWorkers);
     assert.equal(again.generation, first.generation, 'four workers wrote other bytes');
     assert.equal(again.written, 0, 'an unchanged file was written again');
+    const clipped = (ops: string) =>
+      deliveryWorld(
+        NEAR.replace(
+          /; \}\s+zone core[^]*?preview/,
+          `; ${ops}
+      volume base { op = union; low = (-96b, -35b, -96b); high = (96b, 7b, 96b); } } preview`,
+        ),
+      );
+    const reset = 'volume east { op = intersection; low = (65b, 50b, 0b); high = (66b, 52b, 1b); }';
+    const cut = 'op = intersection; low = (-3b, 50b, 0b); high = (2b, 52b, 1b);';
+    const { world: result } = clipped(`
+      volume shelf { op = union; low = (-4b, 50b, 0b); high = (67b, 52b, 1b); }
+      volume west { ${cut} } volume again { ${cut} } ${reset}
+      volume restore { op = union; low = (-2b, 50b, 0b); high = (2b, 52b, 1b); noise = 2b; period = 1b; }`);
+    // At seed 3 only the two eastern top cells fall below the noise threshold.
+    const expected = clipped(`${reset}
+      volume left { op = union; low = (-2b, 50b, 0b); high = (0b, 52b, 1b); }
+      volume right { op = union; low = (0b, 50b, 0b); high = (2b, 51.5b, 1b); }`);
+    for (const tx of [-1, 0, 1]) {
+      const { solids, terrain } = regionalTile(result.plan, { tx, tz: 0 });
+      solids.forEach((runs, i) => {
+        const x = terrain.minX + i;
+        assert.deepEqual(
+          runs?.filter((r) => r.high > 14),
+          i < terrain.tileBlocks && x >= -2 && x < 2 ? [{ low: 100, high: x < 0 ? 104 : 103 }] : [],
+        );
+      });
+    }
+    const control = await publishRegional(root, delivery.writeRegional(expected.world));
+    const actual = await publishRegional(
+      root,
+      delivery.writeRegional({ ...result, poolOf: counted }),
+    );
+    assert.equal(actual.generation, control.generation);
   }),
 );

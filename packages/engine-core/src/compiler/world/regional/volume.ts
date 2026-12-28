@@ -37,11 +37,7 @@ const primitives = {
       return Math.min(b.edge, 2 * (t - b.low) + 1, 2 * (b.high - t) - 1);
     },
     certified(b: Operand, low: number, high: number) {
-      return (
-        high <= b.low ||
-        low >= b.high ||
-        Math.min(this.distance(b, low), this.distance(b, high - 1)) > b.amplitude
-      );
+      return Math.min(this.distance(b, low), this.distance(b, high - 1)) > b.amplitude;
     },
   },
 };
@@ -62,14 +58,32 @@ function noise(x: number, t: number, z: number, { period: p, salt }: Operand) {
   return (plane(w) * (side - dz) + plane(w + 1) * dz) / (2 * side ** 3 * 32768);
 }
 
-function occupied(x: number, t: number, z: number, ops: readonly Operand[]) {
-  let d = -Infinity;
+// Cuts partition the column into intervals with constant box membership.
+// Min and max commute with the final threshold. A certified positive operand
+// therefore fixes the prefix (union/subtract) or leaves it alone (intersection).
+function interval(ops: readonly Operand[], low: number, high: number) {
+  const boundary: Operand[] = [];
+  let solid = false;
+  for (let i = ops.length - 1; i >= 0; i--) {
+    const op = ops[i]!;
+    if (low < op.low || high > op.high) {
+      if (op.op === 'intersection') break;
+    } else if (!primitives[op.primitive].certified(op, low, high)) {
+      boundary.push(op);
+    } else if (op.op !== 'intersection') {
+      solid = op.op === 'union';
+      break;
+    }
+  }
+  // No subtraction or intersection can create support before the first union.
+  while (!solid && boundary.length && boundary.at(-1)!.op !== 'union') boundary.pop();
+  return { solid, boundary: boundary.reverse() };
+}
+
+function occupied(x: number, t: number, z: number, ops: readonly Operand[], solid: boolean) {
+  let d = solid ? Infinity : -Infinity;
   for (const op of ops) {
-    const inside = t >= op.low && t < op.high && op.edge > 0;
-    const value = inside
-      ? primitives[op.primitive].distance(op, t) +
-        (op.amplitude ? noise(x, t, z, op) * op.amplitude : 0)
-      : -Infinity;
+    const value = primitives[op.primitive].distance(op, t) + noise(x, t, z, op) * op.amplitude;
     d = op.op === 'union' ? Math.max(d, value) : Math.min(d, op.op === 'subtract' ? -value : value);
   }
   // The positive half of round-to-nearest (ties away from zero) at 1/256 block.
@@ -114,11 +128,11 @@ function evaluate(x: number, z: number, ops: readonly Operand[]): Run[] {
   for (let i = 1; i < cuts.length; i++) {
     const low = cuts[i - 1]!,
       high = cuts[i]!;
-    if (!ops.some((o) => o.op === 'union' && o.low <= low && high <= o.high)) continue;
-    if (ops.every((o) => primitives[o.primitive].certified(o, low, high))) {
-      if (occupied(x, low, z, ops)) add(low, high);
+    const { solid, boundary } = interval(ops, low, high);
+    if (!boundary.length) {
+      if (solid) add(low, high);
     } else {
-      for (let t = low; t < high; t++) if (occupied(x, t, z, ops)) add(t, t + 1);
+      for (let t = low; t < high; t++) if (occupied(x, t, z, boundary, solid)) add(t, t + 1);
     }
   }
   return runs;
@@ -132,33 +146,54 @@ export interface TerrainField {
 }
 
 type Box = ReturnType<typeof primitives.box.bounds> &
-  Pick<Operand, 'op' | 'salt' | 'amplitude' | 'period'>;
+  Pick<Operand, 'op' | 'salt' | 'amplitude' | 'period'> & { readonly epoch: number };
 
-function column(boxes: readonly Box[], x: number, z: number, floor: number, top: number) {
-  const ops = [surfaceOperand(floor, top)];
-  for (const b of boxes) {
+function column(
+  boxes: readonly Box[],
+  x: number,
+  z: number,
+  floor: number,
+  top: number,
+  epoch: number,
+) {
+  const ops: Operand[] = [];
+  // A missing intersection in the bin or outside this footprint resets all
+  // preceding density to -Infinity. Only the already collected suffix survives.
+  for (let i = boxes.length - 1; i >= 0; i--) {
+    const b = boxes[i]!;
+    if (b.epoch !== epoch) break;
     const edge =
       4 * Math.min(x - b.minX + 0.5, b.maxX - x - 0.5, z - b.minZ + 0.5, b.maxZ - z - 0.5);
-    if (edge > 0 || b.op === 'intersection') ops.push({ ...b, primitive: 'box', edge });
+    if (b.op === 'intersection') {
+      if (edge <= 0) break;
+      epoch--;
+    }
+    if (edge > 0) ops.push({ ...b, primitive: 'box', edge });
   }
-  return ops.length === 1 ? undefined : evaluate(x, z, ops);
+  if (!epoch) {
+    if (!ops.length) return;
+    ops.push(surfaceOperand(floor, top));
+  } else {
+    while (ops.length && ops.at(-1)!.op !== 'union') ops.pop();
+    if (!ops.length) return [];
+  }
+  return evaluate(x, z, ops.reverse());
 }
 
 function binVolumes(block: Terrain, seed: number, side: number) {
   const lift = block.datum + (block.at?.[1] ?? 0);
   const bins = new Map<string, Box[]>();
-  const all: Box[] = [];
-  let clipped = false;
+  let intersections = 0;
   for (const v of block.volumes ?? []) {
+    if (v.op === 'intersection') intersections++;
     const b = {
+      epoch: intersections,
       ...primitives.box.bounds(v, lift),
       op: v.op,
       salt: blockSalt(block.symbol + '/' + v.name, seed),
       amplitude: 2 * (v.noise ?? 0),
       period: v.period ?? 1,
     };
-    all.push(b);
-    clipped ||= b.op === 'intersection';
     for (let tz = floorDiv(b.minZ, side); tz <= floorDiv(b.maxZ - 1, side); tz++)
       for (let tx = floorDiv(b.minX, side); tx <= floorDiv(b.maxX - 1, side); tx++) {
         const key = `${tx},${tz}`;
@@ -167,7 +202,7 @@ function binVolumes(block: Terrain, seed: number, side: number) {
       }
   }
 
-  return { bins, all, clipped };
+  return { bins, intersections };
 }
 
 export function terrainField(
@@ -178,11 +213,10 @@ export function terrainField(
   floor: number,
   side: number,
 ): TerrainField {
-  const { bins, all, clipped } = binVolumes(block, seed, side);
+  const { bins, intersections } = binVolumes(block, seed, side);
   const tiles = new Map<string, Map<number, readonly Run[]>>();
   let top = floor;
-  for (const [key, local] of bins) {
-    const boxes = clipped ? all.filter((b) => b.op === 'intersection' || local.includes(b)) : local;
+  for (const [key, boxes] of bins) {
     const [tx, tz] = key.split(',').map(Number) as [number, number];
     const tile = region(seed, spec, { tx, tz }, { number: 0, edits: [] }, summary);
     const rows = new Map<number, readonly Run[]>();
@@ -193,6 +227,7 @@ export function terrainField(
         tile.minZ + Math.floor(i / side),
         floor,
         tile.heights[i]!,
+        intersections,
       );
       if (!runs) continue;
       rows.set(i, runs);
@@ -200,7 +235,7 @@ export function terrainField(
     }
     tiles.set(key, rows);
   }
-  return { floor, top, tiles, clipped };
+  return { floor, top, tiles, clipped: intersections > 0 };
 }
 
 /** A missing row keeps the preset unless an intersection clipped the whole field.
