@@ -101,6 +101,21 @@ fn regional_vectors_take_memory_in_one_order() {
     }
     lines.push(serde_json::json!({ "tiles": tiles.len() }).to_string());
     let index = std::sync::Arc::new(read_regional_index(&lines.join("\n")).unwrap());
+    for (bytes, offset, valid) in [
+        (2_097_152, 2_097_151, true),
+        (2_097_153, 2_097_152, false),
+        (2_097_152, 2_097_152, false),
+    ] {
+        let mut tile = tiles[0].clone();
+        tile["pack"]["bytes"] = bytes.into();
+        tile["sections"]["mesh"]["length"] = offset.into();
+        tile["sections"]["ray"] = section.clone();
+        tile["sections"]["ray"]["offset"] = offset.into();
+        let mut input = lines.clone();
+        input[1] = tile.to_string();
+        let read = read_regional_index(&input.join("\n"));
+        assert_eq!(read.is_ok(), valid, "{bytes} {offset}");
+    }
     for (at, wrong) in [
         ("tilePx", "3"),
         ("layers/0/borderLayer", "1"),
