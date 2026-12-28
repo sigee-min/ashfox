@@ -476,6 +476,28 @@ const trackQuads = (faces: MaterialFaces, batch: StructureBakedBatch, quads: rea
   }
 };
 
+function addPaneLayers(product: StructureProduct, tiles: ReturnType<typeof createTiles>) {
+  // Room glazing suppresses covered pane quads. Their cells still reference the
+  // glowing surface when an adjacent cell changes.
+  const missing = new Set<string>();
+  for (const { descriptor } of product.grid.states) {
+    if (!isGlazedPane(descriptor)) continue;
+    const tile = descriptor.paneGlow;
+    const surface = surfaceOf(product, tile).id;
+    if (!tiles.tiles.some((t) => t.glows && t.surface === surface)) missing.add(tile);
+  }
+  if (missing.size) {
+    const { textures } = buildPackedStructureAtlases(
+      [...missing].map((tileId) => ({ layer: 'emissive', tileId })),
+      product,
+      product.blockSettings,
+      'pane',
+    );
+    for (const texture of Object.values(textures))
+      texture.surfaceTiles!.forEach((_, i) => tiles.tileOf(texture, i, { glows: true }));
+  }
+}
+
 /** Assign shared layers before the writer requests either GLB. Keep only source quad references. */
 const planFaces = (product: StructureProduct) => {
   const tiles = createTiles();
@@ -500,25 +522,7 @@ const planFaces = (product: StructureProduct) => {
         for (let i = quad * 12; i < quad * 12 + 12; i++) positions.push(batch.positions[i]!);
     }
   }
-  // Room glazing suppresses covered pane quads. Their cells still reference the
-  // glowing surface when an adjacent cell changes.
-  const missing = new Set<string>();
-  for (const { descriptor } of product.grid.states) {
-    if (!isGlazedPane(descriptor)) continue;
-    const tile = descriptor.paneGlow;
-    const surface = surfaceOf(product, tile).id;
-    if (!tiles.tiles.some((t) => t.glows && t.surface === surface)) missing.add(tile);
-  }
-  if (missing.size) {
-    const { textures } = buildPackedStructureAtlases(
-      [...missing].map((tileId) => ({ layer: 'emissive', tileId })),
-      product,
-      product.blockSettings,
-      'pane',
-    );
-    for (const texture of Object.values(textures))
-      texture.surfaceTiles!.forEach((_, i) => tiles.tileOf(texture, i, { glows: true }));
-  }
+  addPaneLayers(product, tiles);
   return {
     tiles: tiles.tiles,
     exterior,

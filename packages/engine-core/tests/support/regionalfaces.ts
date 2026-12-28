@@ -292,11 +292,11 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
   assert.deepEqual(delivered.sort(), ids.sort(), 'delivered ids');
   const lamps = header.archetypes.flatMap((a) => (a.lights ?? []).map((l) => `${a.id} ${l.when}`));
   const lit = [
-    'fireplace interior',
+    'fireplace night',
     'kit.hall interior',
     'kit.hall night',
     'kit.post night',
-    'pendant interior',
+    'pendant night',
   ];
   assert.deepEqual([...new Set(lamps)].sort(), lit, 'lamps');
   const floored = [...tiles.values()].some((t) => t.sections.sub);

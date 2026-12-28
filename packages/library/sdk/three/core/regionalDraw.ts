@@ -1678,8 +1678,10 @@ class RegionalDraw {
     );
     const packed = this.furnished.get(key);
     if (packed) {
+      const previous = this.sets.get(key)?.capacity ?? 0;
       const set = this.setFor(key, model, packed.length / 4);
-      this.place(model, set);
+      this.placeCells(model, set, packed);
+      if (set.capacity !== previous) this.deps.compile(set.holder);
       return;
     }
     const spots = outside;
