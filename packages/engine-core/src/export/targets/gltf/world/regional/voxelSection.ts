@@ -149,7 +149,7 @@ export function voxelSection(place: string) {
     refs.set(hash, at);
     return at;
   }
-  function set(x: number, y: number, z: number, state: CellState) {
+  function cellsAt(x: number, y: number, z: number) {
     const at: Point = [x >> 4, y >> 4, z >> 4];
     const key = at.join();
     let grid = grids.get(key);
@@ -157,7 +157,18 @@ export function voxelSection(place: string) {
       grid = { at, cells: [] };
       grids.set(key, grid);
     }
-    grid.cells[(x & 15) + 16 * (z & 15) + 256 * (y & 15)] = state;
+    return grid.cells;
+  }
+  const index = (x: number, y: number, z: number) => (x & 15) + 16 * (z & 15) + 256 * (y & 15);
+  function set(x: number, y: number, z: number, state: CellState) {
+    cellsAt(x, y, z)[index(x, y, z)] = state;
+  }
+  function column(x: number, z: number, y: number, end: number, stateAt: (y: number) => CellState) {
+    while (y < end) {
+      const cells = cellsAt(x, y, z);
+      const stop = Math.min(end, y + 16 - (y & 15));
+      for (let i = index(x, y, z); y < stop; y++, i += 256) cells[i] = stateAt(y);
+    }
   }
   function finish(
     lightPage: (at: Point) => Uint8Array,
@@ -209,6 +220,7 @@ export function voxelSection(place: string) {
   }
   return {
     set,
+    column,
     slice,
     finish,
     material: materials.intern,

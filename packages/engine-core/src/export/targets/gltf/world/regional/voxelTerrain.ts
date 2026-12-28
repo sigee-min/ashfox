@@ -95,16 +95,22 @@ export function voxelTerrain(
       const height = view.ground[i]!;
       if (height <= floor) continue;
       const band = (tick: number) => groundBand(height - tick, ground.soilDepthTicks);
-      for (let y = Math.floor(floor / 2); 2 * y < height; y++) {
-        const low = Math.max(floor - 2 * y, 0),
-          high = Math.min(height - 2 * y, 2);
-        const topBand = band(2 * y + high - 1);
-        const bottom = view[band(2 * y + low)][i]!,
-          upper = view[topBand][i]!;
-        const owner = owners[topBand][i]!;
-        const top = 2 * y + high === height ? view.surface[i]! : upper;
-        section.set(tx * side + x, y, tz * side + z, state(low, high, bottom, upper, top, owner));
-      }
+      section.column(
+        tx * side + x,
+        tz * side + z,
+        Math.floor(floor / 2),
+        Math.ceil(height / 2),
+        (y) => {
+          const low = Math.max(floor - 2 * y, 0),
+            high = Math.min(height - 2 * y, 2);
+          const topBand = band(2 * y + high - 1);
+          const bottom = view[band(2 * y + low)][i]!,
+            upper = view[topBand][i]!;
+          const owner = owners[topBand][i]!;
+          const top = 2 * y + high === height ? view.surface[i]! : upper;
+          return state(low, high, bottom, upper, top, owner);
+        },
+      );
     }
   const owned = new Set(input.owned);
   const placements = input.placements

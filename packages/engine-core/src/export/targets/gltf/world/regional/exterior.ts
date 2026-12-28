@@ -58,7 +58,7 @@ export const exteriorOf = (plan: RegionalPlan, context: RegionalContext, reach: 
     [-1, 0],
     [0, 0],
   ];
-  const { ground: sample, paddedAtScale } = exteriorSampler(
+  const { ground: sample, rim } = exteriorSampler(
     terrain,
     plan.summary,
     2 ** rootLevel * tileBlocks,
@@ -98,10 +98,7 @@ export const exteriorOf = (plan: RegionalPlan, context: RegionalContext, reach: 
   const rimOf = (level: number, x: number, z: number) => {
     const step = 2 ** level;
     const span = step * tileBlocks;
-    const {
-      padded: { heights, waterLevels },
-    } = paddedAtScale(x * span, z * span, step, 0, step);
-    return { heights, waterLevels };
+    return rim(x * span, z * span, step);
   };
   /** The job of a coarse ring tile, from its four quarters. */
   const jobOf = (level: number, x: number, z: number): RegionalJob => {

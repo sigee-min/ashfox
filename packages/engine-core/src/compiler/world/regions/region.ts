@@ -456,6 +456,7 @@ interface SampleSquare {
   readonly margin: number;
   /** Blocks between the columns drawn from the samples; the stride when left out. */
   readonly column?: number;
+  readonly footprint?: 'full' | 'rim';
 }
 
 /** Assigns each sample of a padded square from lake/sea contours first, then rasterized streams, else base ground clamped between the lake rim and 1-tick/block bank bounds. */
@@ -463,7 +464,7 @@ export const evalPadded = (
   s: CatchmentSummary,
   terrain: NormalizedTerrain,
   edits: readonly RegionEdit[],
-  { minX, minZ, side, margin, column }: SampleSquare,
+  { minX, minZ, side, margin, column, footprint }: SampleSquare,
   buffer: StreamBuffer,
   banks: { floor: Int32Array; ceil: Int32Array },
   contour: typeof evalSquareRim = evalSquareRim,
@@ -483,7 +484,10 @@ export const evalPadded = (
     const wz = minZ + (pz - margin) * stride;
     const bRow = ((wz - buffer.originZ) / stride) * buffer.size;
     const pRow = pz * size;
+    // Each boundary vertex reads the columns immediately inside and outside the tile.
+    const skipMiddle = footprint === 'rim' && pz >= 2 && pz < size - 2;
     for (let px = 0; px < size; px += 1) {
+      if (skipMiddle && px === 2) px = size - 2;
       const wx = minX + (px - margin) * stride;
       const bi = bRow + (wx - buffer.originX) / stride;
       const pi = pRow + px;
