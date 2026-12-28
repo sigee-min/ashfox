@@ -452,21 +452,23 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     use ashfox_bevy_foundation::assets::game::impact::Flash;
     use bevy::{light::PointLight, math::Vec3};
     // At unit exposure each nearby white source is below one code, together they exceed it.
-    let mut night = pr("harbor", ATMO.as_bytes(), Some(Night)).unwrap();
-    for i in 0..20 {
-        let near = i < 2;
-        night.lights.push(LookLightPlan {
-            id: i.to_string(),
-            position: [0., 0., if near { 2. } else { 30. + i as f32 }],
-            color_linear: [1.; 3],
-            intensity_lumens: 4. * std::f32::consts::PI * if near { 0.01 } else { 5. },
-            range_m: 8.,
-            shadows_enabled: false,
-            outdoor: true,
-            enclosure: None,
-            flicker: 0.,
-        });
-    }
+    let mut scene: Value = serde_json::from_str(ATMO).unwrap();
+    let lamp = |i, x, z, intensity| {
+        serde_json::json!({
+            "id":format!("lamp-{i}"),"position":[x,0,z],"color":"#ffffff",
+            "intensity":intensity,"radius":8,"shadow":false
+        })
+    };
+    scene["worldState"]["nightLights"] = (0..20)
+        .map(|i| {
+            if i < 2 {
+                lamp(i, 0., 2., 0.01)
+            } else {
+                lamp(i, 0., 30. + i as f64, 5.)
+            }
+        })
+        .collect();
+    let night = pr("harbor", &serde_json::to_vec(&scene).unwrap(), Some(Night)).unwrap();
     a.world_mut()
         .resource_mut::<AshfoxLookRegistry>()
         .set(night)
@@ -480,20 +482,54 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         .map(|(p, t)| p.intensity / (4. * std::f32::consts::PI * t.translation.length_squared()))
         .sum::<f32>();
     assert!((0.005 - kept).abs() < 1. / 255., "{kept}");
-    let mut ranked = w.resource_mut::<AshfoxLookRegistry>().remove(&hk).unwrap();
-    ranked.lights.truncate(15);
-    for (i, l) in ranked.lights.iter_mut().enumerate() {
-        l.intensity_lumens = 100.;
-        l.position = match i {
-            0 => [1., 0., -10.],
-            1 => [9., 0., -10.],
-            _ => [5., 0., -5.],
-        };
-    }
-    w.resource_mut::<AshfoxLookRegistry>().set(ranked).unwrap();
     let rig = w.spawn(Transform::IDENTITY).id();
-    for (moving, x, winner) in [(cam, 10., 9.), (rig, 0., 1.), (rig, 10., 9.)] {
+    use bevy::camera::visibility::InheritedVisibility;
+    use impact_lights::RegionalLamp;
+    let pair = [1., 9.].map(|x| {
+        w.spawn((
+            Transform::from_xyz(x, 0., -10.),
+            InheritedVisibility::VISIBLE,
+        ))
+        .id()
+    });
+    // Thirteen neutral sources leave one resident slot after the impact reserve.
+    let tiny = f64::from_bits(1);
+    for (moving, x, weights, winner, regional) in [
+        (cam, 10., [1., 1.], 9., false),
+        (rig, 0., [1., 1.], 1., false),
+        (rig, 10., [1., 1.], 9., false),
+        (rig, 5., [4., 1.], 1., false),
+        (rig, 5., [1., 4.], 9., false),
+        (rig, 5., [tiny * 2., tiny], 1., false),
+        (rig, 5., [tiny, tiny * 2.], 9., false),
+        (rig, 5., [f64::MAX, 1e308], 1., false),
+        (rig, 5., [1e308, f64::MAX], 9., false),
+        (rig, 5., [4., 1.], 1., true),
+        (rig, 5., [1., 4.], 9., true),
+        (rig, 5., [1., 0.], 1., true),
+    ] {
+        let lights = &mut scene["worldState"]["nightLights"];
+        *lights = (2..15).map(|i| lamp(i, 5., 0., 1.)).collect();
+        for (i, weight) in weights.into_iter().enumerate() {
+            let mut source = lamp(i as i32, [1., 9.][i], -10., 1.);
+            source["appearance"] = serde_json::json!({"id":"street","weight":weight,"halo":false});
+            if !regional {
+                lights.as_array_mut().unwrap().push(source);
+            } else if weight == 0. {
+                a.world_mut().despawn(pair[i]);
+            } else {
+                source["members"] = serde_json::json!([{"id":source["id"],"target":i}]);
+                source["sourceKind"] = "poi".into();
+                source["when"] = "night".into();
+                source["shadow"] = true.into();
+                let input = serde_json::from_value(source).unwrap();
+                let lamp = RegionalLamp::outdoor(&hk, &input).unwrap();
+                a.world_mut().entity_mut(pair[i]).insert(lamp);
+            }
+        }
+        let ranked = pr("harbor", &serde_json::to_vec(&scene).unwrap(), Some(Night)).unwrap();
         let w = a.world_mut();
+        w.resource_mut::<AshfoxLookRegistry>().set(ranked).unwrap();
         if moving == rig {
             w.entity_mut(cam)
                 .insert((Transform::IDENTITY, hierarchy::ChildOf(rig)));
@@ -501,13 +537,14 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         w.entity_mut(moving).insert(Transform::from_xyz(x, 0., 0.));
         a.update();
         let w = a.world_mut();
-        let edge = w
-            .query::<(&PointLight, &Transform)>()
+        let mut points = w.query::<(&PointLight, &Transform)>();
+        assert_eq!(points.iter(w).filter(|(p, _)| p.intensity > 0.).count(), 14);
+        let edge = points
             .iter(w)
             .filter(|(p, t)| p.intensity > 0. && t.translation.z == -10.)
-            .map(|(_, t)| t.translation.x)
+            .map(|(p, t)| (t.translation.x, p.intensity, p.range, p.shadow_maps_enabled))
             .collect::<Vec<_>>();
-        assert_eq!(edge, [winner]);
+        assert_eq!(edge, [(winner, 4. * std::f32::consts::PI, 8., regional)]);
     }
     a.world_mut()
         .entity_mut(cam)

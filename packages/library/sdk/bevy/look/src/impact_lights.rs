@@ -3,7 +3,7 @@ use crate::{
     AshfoxLookRegistry,
     render::{AshfoxLookCamera, AshfoxLookPointLight},
 };
-use ashfox_bevy_foundation::regional::RegionalBox;
+use ashfox_bevy_foundation::regional::{RegionalBox, RegionalLight};
 use ashfox_bevy_foundation::{AssetKey, assets::game::impact::Flash, regional::RegionalLightWhen};
 use bevy::camera::primitives::{Frustum, Sphere};
 use bevy::ecs::{lifecycle::HookContext, world::DeferredWorld};
@@ -22,10 +22,43 @@ pub struct RegionalLamp {
     pub key: AssetKey,
     /// Linear colour and native cutoff, before applying the stage gain.
     pub point: PointLight,
+    /// Relative selection priority in the native point pool.
+    pub weight: f64,
     /// Authored flicker fraction.
     pub flicker: f32,
     /// Stage schedule.
     pub when: RegionalLightWhen,
+}
+
+impl RegionalLamp {
+    /// Builds the tile-owned source for an outdoor placement.
+    pub fn outdoor(key: &AssetKey, light: &RegionalLight) -> Option<Self> {
+        let srgb = crate::parse_hex_srgb(&light.color, "light.color").ok()?;
+        if light.room.is_some()
+            || light.enclosure.is_some()
+            || light.intensity <= 0.0
+            || light.radius <= 0.0
+        {
+            return None;
+        }
+        let [r, g, b] = crate::lamp_chromaticity(crate::srgb_bytes_to_linear(srgb));
+        let point = PointLight {
+            color: Color::linear_rgb(r, g, b),
+            intensity: light.intensity * 4. * std::f32::consts::PI,
+            shadow_maps_enabled: light.shadow.unwrap_or(true),
+            range: light.radius,
+            radius: 0.0,
+            ..Default::default()
+        };
+        Some(Self {
+            fixture: None,
+            key: key.clone(),
+            point,
+            weight: light.appearance.weight,
+            flicker: light.flicker,
+            when: light.when,
+        })
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -198,7 +231,8 @@ pub struct FixtureCaster(pub Entity);
 struct Source {
     fixture: Option<Entity>,
     at: Vec3,
-    rank: f32,
+    rank: f64,
+    weight: f64,
     point: PointLight,
 }
 
@@ -249,22 +283,38 @@ impl Pool {
         // Use the brightest adaptation to prioritize projected reach. No
         // camera-distance cutoff can prove that a visible receiver is dark.
         let exposure = 2_f32.powf(-plan.exposure.limits[0]) / 1.2;
-        let priority = |at: Vec3, lumens: f32, range: f32| {
+        let mut admit = |fixture, at: Vec3, mut point: PointLight, weight: f64, flicker: f32| {
+            let range = point.range;
             // Prefer sources whose full range intersects a visible receiver.
             let sphere = Sphere {
                 center: at.into(),
                 radius: range,
             };
-            let peak = lumens * exposure / (4. * std::f32::consts::PI);
-            self.views
+            let peak = point.intensity * exposure / (4. * std::f32::consts::PI);
+            let distance = self
+                .views
                 .iter()
                 .filter(|(_, f)| {
                     f.as_ref()
                         .is_none_or(|f| f.intersects_sphere(&sphere, true))
                 })
                 .map(|(eye, _)| eye.distance_squared(at))
-                .fold(f32::INFINITY, f32::min)
-                / (peak * 255.).min(range * range)
+                .fold(f32::INFINITY, f32::min);
+            // Subtract logs so division by even the smallest positive weight stays ordered.
+            let reach = (peak * 255.).min(range * range);
+            let rank = (f64::from(distance) / f64::from(reach)).log2() - weight.log2();
+            if flicker > 0. {
+                let phase = seconds * 7. + at.x + at.z * 3.;
+                let waver = 0.5 + 0.25 * (phase.sin() + (phase * 2.3).sin());
+                point.intensity *= 1. - flicker * waver;
+            }
+            lights.push(Source {
+                fixture,
+                at,
+                rank,
+                weight,
+                point,
+            });
         };
         for l in &plan.lights {
             if l.intensity_lumens <= 0. || l.enclosure.is_some() {
@@ -272,11 +322,10 @@ impl Pool {
             }
             let at = Vec3::from_array(l.position);
             let [r, g, b] = l.color_linear;
-            lights.push(Source {
-                fixture: None,
+            admit(
+                None,
                 at,
-                rank: priority(at, l.intensity_lumens, l.range_m),
-                point: PointLight {
+                PointLight {
                     color: Color::linear_rgb(r, g, b),
                     intensity: l.intensity_lumens,
                     range: l.range_m,
@@ -284,7 +333,9 @@ impl Pool {
                     shadow_maps_enabled: l.shadows_enabled,
                     ..default()
                 },
-            });
+                l.weight,
+                0.,
+            );
         }
         for (lamp, place, visible) in lamps {
             if &lamp.key != key || !visible.get() {
@@ -297,22 +348,23 @@ impl Pool {
             let Ok(pose) = poses.compute_global_transform(place) else {
                 continue;
             };
-            let at = pose.translation();
-            let rank = priority(at, lamp.point.intensity * gain, lamp.point.range);
-            let phase = seconds * 7. + at.x + at.z * 3.;
-            let waver = 0.5 + 0.25 * (phase.sin() + (phase * 2.3).sin());
             let mut point = lamp.point;
-            point.intensity *= gain * (1. - lamp.flicker * waver);
-            lights.push(Source {
-                at,
-                rank,
+            point.intensity *= gain;
+            admit(
+                lamp.fixture,
+                pose.translation(),
                 point,
-                fixture: lamp.fixture,
-            });
+                lamp.weight,
+                lamp.flicker,
+            );
         }
-        // Keep the nearest shadow owners at the front. Reserving headroom
-        // only trims the tail, never an owner's shadow or a live lamp on a hit.
-        lights.sort_unstable_by(|a, b| a.rank.total_cmp(&b.rank));
+        // Adjacent weights can have identical logarithms. Keep the exact weight for ties.
+        lights.sort_unstable_by(|a, b| {
+            a.rank
+                .total_cmp(&b.rank)
+                .then_with(|| b.weight.total_cmp(&a.weight))
+        });
+        // Keep eligible shadow owners at the front, ahead of the impact reserve.
         let limit = plan.max_point_lights;
         let mut shadows = 0;
         for index in 0..lights.len() {
@@ -425,6 +477,7 @@ pub(crate) fn sync_look_point_lights(
                 fixture: None,
                 at: p.at,
                 rank: 0.,
+                weight: 1.,
                 point: PointLight {
                     color: p.color,
                     range: p.range,
