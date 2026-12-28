@@ -33,13 +33,14 @@ import { baseAtmosphere } from '../support/worldatmo';
 // 2. Real Chrome WebGL2 execution: direct Three.js sky + AshfoxPostGraph auto-exposure/TAA/UI.
 const BROWSER_SKY = `
 import * as THREE from 'three';
-import { POST_QUALITY_TIERS, TEMPORAL_CAMERA_TIERS } from '../../../library/sdk/spec/post';
+import { POST_QUALITY_TIERS, TEMPORAL_CAMERA_TIERS, planPostTargets } from '../../../library/sdk/spec/post';
 import { renderSky, skyModes } from './skypixels';
 import { registerWorldSunVisibilityPass } from '../../../library/sdk/three/core/sunVisibility';
 import { ThreeWaterSnapshotPool } from '../../../library/sdk/three/core/depthSurface';
 import { AshfoxPostGraph, createCrowdGroup, createWorldWeatherController, withRenderState } from '../../../library/sdk/three/adapters/v185';
 import { createWorldPointShadows } from '../../../library/sdk/three/core/worldPointShadows';
 import { WetnessController } from '../../../library/sdk/spec/wetness';
+import { PostTargetPool } from '../../../library/sdk/three/core/postTargets';
 import { PostGbufferPass } from '../../../library/sdk/three/core/postGbuffer';
 import { WATER_BODY_KINDS } from '../../../library/sdk/spec/water';
 import {
@@ -134,16 +135,43 @@ export async function run(atmosphere) {
   }
   cam.fov = 70; cam.updateProjectionMatrix();
   const fovOk = drawOk();
-  pGraph.setTier('balanced');
-  for (const [w,h,scale] of [[32,24,1],[1920,1080,1],[2880,1800,2.5],[32,24,1]]) {
-    renderer.setSize(w,h,false); pGraph.render(scene,cam);
-    const cap = pGraph.getStats();
-    if (cap.tier !== 'balanced' || cap.width !== w || cap.height !== h || w !== gl.drawingBufferWidth || h !== gl.drawingBufferHeight ||
-        cap.budgetBytes !== POST_QUALITY_TIERS.balanced.transientBudgetMb * 2**20 * scale ||
-        cap.temporalBudgetBytes !== TEMPORAL_CAMERA_TIERS.balanced.extraBudgetMb * 2**20 * scale ||
-        cap.transientBytes > cap.budgetBytes || cap.temporalBytes > cap.temporalBudgetBytes ||
-        !cap.taaActive || (scale > 1 && cap.passesExecuted !== 24))
-      throw new Error('Missing full-size balanced passes or invalid budgets: ' + JSON.stringify(cap));
+  const postPool = new PostTargetPool();
+  for (const tier of ['high', 'ultra', 'mobile', 'balanced'] as const) {
+    pGraph.setTier(tier);
+    for (const [w,h] of [[1920,1080],[127,63],[1,1],tier === 'balanced' ? [2880,1800] : [2048,1080],[32,24]]) {
+      renderer.setSize(w,h,false); pGraph.render(scene,cam);
+      const cap = pGraph.getStats(), plan = planPostTargets(w,h,tier).memory;
+      const scale = Math.max(1,w*h/(1920*1080));
+      postPool.ensure(w,h,tier);
+      const history = new Set([postPool.taaHistoryA, postPool.taaHistoryB, postPool.historyA, postPool.historyB,
+        postPool.screenLightA, postPool.screenLightB, postPool.prevDepthNormal, postPool.currObjectId,
+        postPool.prevObjectId, postPool.exposureA, postPool.exposureB]);
+      const depths = new Set();
+      let transient = 0, temporal = 0;
+      for (const target of new Set(Object.values(postPool).flat())) {
+        if (!(target instanceof THREE.WebGLRenderTarget) || (tier === 'mobile' && target === postPool.scene)) continue;
+        const area = target.width * target.height;
+        for (const tex of target.textures) {
+          const bytes = area * (tex.type === THREE.HalfFloatType ? 2 : 1) * (tex.format === THREE.RGFormat ? 2 : 4);
+          if (history.has(target)) temporal += bytes;
+          else transient += bytes;
+        }
+        const depth = target.depthTexture ?? target;
+        if (target.depthBuffer && !depths.has(depth)) transient += area * 4;
+        depths.add(depth);
+      }
+      eq(plan.transientBytes, transient, 'Transient attachments');
+      eq(plan.temporalBytes, temporal, 'History attachments');
+      eq(postPool.bloomUp.length, Math.max(0, postPool.bloomDown.length - 1), 'Bloom reconstruction');
+      postPool.release();
+      if (cap.tier !== tier || cap.width !== w || cap.height !== h || w !== gl.drawingBufferWidth || h !== gl.drawingBufferHeight ||
+          cap.budgetBytes !== Math.floor(POST_QUALITY_TIERS[tier].transientBudgetMb * 2**20 * scale) ||
+          cap.temporalBudgetBytes !== Math.floor(TEMPORAL_CAMERA_TIERS[tier].extraBudgetMb * 2**20 * scale) ||
+          cap.transientBytes !== plan.transientBytes || cap.temporalBytes !== plan.temporalBytes ||
+          cap.transientBytes > cap.budgetBytes || cap.temporalBytes > cap.temporalBudgetBytes ||
+          cap.taaActive !== (tier !== 'mobile') || (tier === 'balanced' && scale > 1 && cap.passesExecuted !== 24))
+        throw new Error('Missing post passes or invalid budgets: ' + JSON.stringify(cap));
+    }
   }
   const limit = renderer.capabilities.maxTextureSize, allocations = gl.createTexture;
   let attempted = false;
@@ -667,12 +695,13 @@ export async function run(atmosphere) {
   const hbGeo = new THREE.PlaneGeometry(0.8, 0.8), hbMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 3, 1.5), toneMapped: false });
   hbSc.add(new THREE.Mesh(hbGeo, hbMat));
   const hbCam = new THREE.PerspectiveCamera(45, 4 / 3, 0.25, 100); hbCam.position.set(0, 0, 5); hbCam.lookAt(0, 0, 0); hbCam.updateMatrixWorld(true);
-  const hbRead = (w: number, h: number) => {
+  const hbRead = (w: number, h: number, passes: number) => {
     renderer.setSize(w, h);
     graph.render(hbSc, hbCam, { cameraCut: true, taa: false, passes: { gtao: false, ssr: false, bloom: true, agx: false }, debugView: 'bloom' });
+    eq(graph.getStats().passesExecuted, passes, 'Short bloom pyramid');
     return [mRead(Math.floor(w * 0.5), Math.floor(h * 0.5))[0]!, mRead(Math.floor(w * 0.62), Math.floor(h * 0.5))[0]!];
   };
-  const hbRes = [hbRead(64, 48), hbRead(128, 96)];
+  const hbRes = [hbRead(64, 48, 12), hbRead(128, 96, 14)];
   const glareCam = new THREE.PerspectiveCamera(90, 4 / 3, 0.1, 200);
   glareCam.position.z = 96; hbSc.background = new THREE.Color(0);
   const stripe = new THREE.Mesh(hbGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color().setScalar(0.25) }));
@@ -687,6 +716,7 @@ export async function run(atmosphere) {
     graph.render(hbSc, glareCam, { ...opts, debugView: 'bloom' });
     const radial = [0, 6, 12, 20, 32].map(x => mRead(128 + x, 96)[0]);
     graph.render(hbSc, glareCam, opts);
+    eq(graph.getStats().passesExecuted, 16, 'Full bloom pyramid');
     const pixels = new Uint8Array(256 * 192 * 4);
     gl.readPixels(0, 0, 256, 192, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
     hbRes.push([...radial, pixels.filter((v, i) => !(i % 4) && v === 255).length, mRead(152, 96)[0] - mRead(103, 96)[0]]);

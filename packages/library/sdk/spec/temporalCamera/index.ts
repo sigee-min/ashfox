@@ -201,27 +201,3 @@ export const shouldResetTemporalCamera = (params: {
   params.cameraCut ||
   Boolean(params.worldChanged) ||
   Boolean(params.invalidHistory);
-
-/** Computes exact Phase 2 extra resident GPU bytes for velocity, TAA history, and luminance metering. */
-export const estimateTemporalCameraBytes = (
-  width: number,
-  height: number,
-  tier: LookQualityTier,
-  ssrScale: number,
-): number => {
-  const spec = TEMPORAL_CAMERA_TIERS[tier];
-  if (!spec.enabled) return 0;
-  const w = Math.max(1, Math.floor(width));
-  const h = Math.max(1, Math.floor(height));
-  const sw = Math.max(1, Math.floor(w * ssrScale));
-  const sh = Math.max(1, Math.floor(h * ssrScale));
-
-  const velocityBytes = sw * sh * 8; // RGBA16F attachment at ssrScale
-  const taaHistoryBytes = w * h * 8 * 2; // RGBA16F full-res ping-pong (RGB=HDR, A=view depth)
-  let lumaBytes = 0;
-  for (const dim of LUMA_PYRAMID_SIZES) {
-    lumaBytes += dim * dim * 4; // RG16F
-  }
-  const exposureStateBytes = 8 * 2; // 1x1 RGBA16F ping-pong
-  return velocityBytes + taaHistoryBytes + lumaBytes + exposureStateBytes;
-};

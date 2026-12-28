@@ -471,7 +471,7 @@ export class PostPipeline {
     this.drawQuad(this.mats.bloomExtract, bloomDown[0]!);
     let passes = 1 + this.downPyramid(this.mats.bloomDown, 'uSourceTex', bloomDown);
     let tex = bloomDown[bloomDown.length - 1]!.texture;
-    for (let i = bloomUp.length - 2; i >= 0; i -= 1) {
+    for (let i = bloomDown.length - 2; i >= 0; i -= 1) {
       const low = bloomDown[i + 1]!;
       const uu = uniformsOf(this.mats.bloomUp);
       uu.uSourceTex!.value = tex;
