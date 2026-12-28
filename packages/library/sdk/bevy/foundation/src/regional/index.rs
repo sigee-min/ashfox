@@ -808,7 +808,7 @@ impl RegionalArchetype {
     }
 }
 
-/// What is inside a building besides the batches of its `interior.glb`.
+/// What is inside a building besides its interior fragments.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RegionalInterior {

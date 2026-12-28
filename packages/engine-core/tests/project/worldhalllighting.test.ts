@@ -54,7 +54,7 @@ registerTest(
           const inside = cam.clone(), far = cam.clone();
           inside.position.set(mid.x, hall.min.y + 6, mid.z); far.position.y = top + 160;
           world.updateStill(far);
-          shell = prefix + building.files.find(f => f.role === 'interior.glb').path;
+          shell = prefix + building.fragments.interior[0].file.path;
           world.updateStill(cam);
           ok(world.stats().readyForView, 'prefetch is optional');
           world.updateStill(inside);
