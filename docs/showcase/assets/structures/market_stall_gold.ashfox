@@ -1,10 +1,36 @@
 ashfox 1
 structure market_stall_gold {
-  import "std/structure/block/solids" as solids;
   import "../module/harbor/market_stall.ashfox" as market;
+  import "std/structure/block/lighting" as lighting;
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/shapes" as shapes;
   traits { tags = [prop, market]; }
   seed = 17;
   size = (5b, 4b, 3b);
-  palette { stripe = solids.block_terracotta; }
-  place market.MarketStall { at = (0b, 0b, 0b); }
+
+  palette {
+    post = shapes.block_dark_oak_fence;
+    barrel = solids.block_barrel;
+    board = shapes.block_birch_slab(type = top);
+    lamp = lighting.block_lantern(hanging = true);
+    urn = market.Urn;
+    shelf = market.CupShelf;
+    tile = solids.block_exposed_copper;
+    eave = shapes.block_dark_oak_slab(type = bottom);
+    crest = solids.block_gold_block;
+  }
+  box { from = (0b, 0b, 2b); to = (0b, 2b, 2b); block = post; }
+  box { from = (4b, 0b, 2b); to = (4b, 2b, 2b); block = post; }
+  set { at = (1b, 0b, 2b); block = barrel; }
+  set { at = (2b, 0b, 2b); block = board; }
+  set { at = (3b, 0b, 2b); block = barrel; }
+  set { at = (0b, 3b, 2b); block = eave; }
+  set { at = (1b, 3b, 2b); block = tile; }
+  set { at = (2b, 3b, 2b); block = crest; }
+  set { at = (3b, 3b, 2b); block = tile; }
+  set { at = (4b, 3b, 2b); block = eave; }
+  set { at = (1b, 2b, 2b); block = shelf; }
+  set { at = (2b, 2b, 2b); block = lamp; }
+  set { at = (3b, 2b, 2b); block = shelf; }
+  set { at = (2b, 1b, 2b); block = urn; }
 }

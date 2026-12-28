@@ -3,6 +3,7 @@ ashfox 1
 module corner_cafe {
   import "std/structure/block/shapes" as shapes;
   import "std/structure/block/solids" as solids;
+  import "std/structure/block/lighting" as lighting;
   import "std/structure/block/trees" as trees;
   import "std/asset/furniture/birch_planter" as f_birch_planter;
   import "std/asset/furniture/potted_bonsai" as f_potted_bonsai;
@@ -22,8 +23,10 @@ module corner_cafe {
   palette {
     stair_wood = shapes.block_quartz_stairs; rail = shapes.block_birch_fence;
     greenery = trees.block_shrub_leaves;
+    lamp = lighting.block_lantern(hanging = true);
     base = solids.block_polished_andesite;
-    wall = solids.block_light_gray_concrete;
+    wall = solids.block_calcite;
+    rib = solids.block_smooth_quartz;
     boards = solids.block_dark_oak_planks;
     post = solids.block_black_concrete;
     pane = shapes.block_glass_pane;
@@ -106,13 +109,29 @@ module corner_cafe {
     set { at = (4b, 6b, 4b); block = rail; }
     set { at = (5b, 6b, 4b); block = rail; }
     set { at = (6b, 6b, 4b); block = rail; }
-    // The street face carries the colour: a red floor band and two planters by the door.
-    box { from = (2b, 5b, 8b); to = (10b, 5b, 8b); block = trim; }
+    // The shop canopy turns the corner. Its center stays clear above the landing.
     box { from = (4b, 0b, 9b); to = (8b, 0b, 9b); block = base; }
     box { from = (5b, 0b, 10b); to = (7b, 0b, 10b); block = coping; }
     set { at = (4b, 1b, 9b); block = greenery; }
     set { at = (8b, 1b, 9b); block = greenery; }
+    box { from = (2b, 4b, 9b); to = (11b, 4b, 9b); block = trim; }
+    box { from = (11b, 4b, 3b); to = (11b, 4b, 8b); block = trim; }
+    set { at = (3b, 4b, 9b); block = rib; }
+    set { at = (9b, 4b, 9b); block = rib; }
+    box { from = (5b, 4b, 10b); to = (7b, 4b, 10b); block = coping; }
+    set { at = (4b, 3b, 9b); block = lamp; }
+    set { at = (8b, 3b, 9b); block = lamp; }
+
+    // Pale ribs and a recessed timber panel separate the flat from the shop.
+    box { from = (5b, 6b, 8b); to = (7b, 8b, 8b); block = boards; }
+    box { from = (5b, 6b, 9b); to = (5b, 8b, 9b); block = rib; }
+    box { from = (7b, 6b, 9b); to = (7b, 8b, 9b); block = rib; }
+    set { at = (6b, 6b, 9b); block = trim; }
+    set { at = (6b, 7b, 9b); block = greenery; }
     roof { on = flat; style = flat_parapet; axis = x; overhang = 0b; stair = coping; trim = trim; ridge = coping; gable = wall; }
+    box { from = (2b, 9b, 9b); to = (10b, 9b, 9b); block = ledge; }
+    box { from = (5b, 10b, 9b); to = (7b, 10b, 9b); block = trim; }
+    box { from = (5b, 11b, 9b); to = (7b, 11b, 9b); block = coping; }
     anchor entrance : std.entry { room = cafe; wall = south; normal = south; pool = "ashfox:streets"; target = "road_join"; }
   }
 }

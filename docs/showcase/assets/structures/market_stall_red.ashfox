@@ -1,10 +1,36 @@
 ashfox 1
 structure market_stall_red {
-  import "std/structure/block/solids" as solids;
   import "../module/harbor/market_stall.ashfox" as market;
+  import "std/structure/block/lighting" as lighting;
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/shapes" as shapes;
   traits { tags = [prop, market]; }
   seed = 17;
   size = (5b, 4b, 3b);
-  palette { stripe = solids.block_red_terracotta; }
-  place market.MarketStall { at = (0b, 0b, 0b); }
+
+  palette {
+    post = shapes.block_spruce_fence;
+    barrel = solids.block_barrel;
+    board = shapes.block_spruce_slab(type = top);
+    lamp = lighting.block_lantern(hanging = true);
+    fruit = market.FruitCrate;
+    greens = market.Greens;
+    red = market.Valance;
+    linen = market.Linen;
+    peak = market.Peak;
+  }
+  box { from = (0b, 0b, 2b); to = (0b, 2b, 2b); block = post; }
+  box { from = (4b, 0b, 2b); to = (4b, 2b, 2b); block = post; }
+  set { at = (1b, 0b, 2b); block = barrel; }
+  set { at = (2b, 0b, 2b); block = board; }
+  set { at = (3b, 0b, 2b); block = barrel; }
+  set { at = (0b, 3b, 2b); block = red; }
+  set { at = (1b, 3b, 2b); block = linen; }
+  set { at = (2b, 3b, 2b); block = peak; }
+  set { at = (3b, 3b, 2b); block = linen; }
+  set { at = (4b, 3b, 2b); block = red; }
+  set { at = (2b, 2b, 2b); block = lamp; }
+  set { at = (1b, 1b, 2b); block = fruit; }
+  set { at = (2b, 1b, 2b); block = greens; }
+  set { at = (3b, 1b, 2b); block = fruit; }
 }

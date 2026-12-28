@@ -1,24 +1,96 @@
 ashfox 1
-// A striped counter faces the square. The back two blocks of the lot stay open for vendors.
+// Stepped cloth, produce and pottery fit inside the street row above the two workstations.
 module market_stall {
-  import "std/structure/block/solids" as solids;
-  import "std/structure/block/shapes" as shapes;
-  palette {
-    post = shapes.block_spruce_fence;
-    cloth = solids.block_white_wool;
-    barrel = solids.block_barrel;
-    board = shapes.block_spruce_slab(type = top);
+  export design Valance : block {
+    form = boxes; surface = carpet_red; minecraft = "red_wool";
+    tags = [wood, framing];
+    boxes = [
+      { from = (0, 0, 1); to = (16, 4, 13); surface = dark_oak_planks; },
+      { from = (0, 4, 0); to = (16, 10, 8); },
+      { from = (0, 4, 8); to = (16, 8, 16); },
+      { from = (0, 1, 14); to = (16, 4, 16); },
+      { from = (3, 0, 14); to = (13, 1, 16); surface = plaster_cream; }
+    ];
   }
-  export prefab MarketStall {
-    box { from = (0b, 0b, 2b); to = (0b, 2b, 2b); block = post; }
-    box { from = (4b, 0b, 2b); to = (4b, 2b, 2b); block = post; }
-    set { at = (1b, 0b, 2b); block = barrel; }
-    set { at = (2b, 0b, 2b); block = board; }
-    set { at = (3b, 0b, 2b); block = barrel; }
-    set { at = (0b, 3b, 2b); block = stripe; }
-    set { at = (1b, 3b, 2b); block = cloth; }
-    set { at = (2b, 3b, 2b); block = stripe; }
-    set { at = (3b, 3b, 2b); block = cloth; }
-    set { at = (4b, 3b, 2b); block = stripe; }
+  export design Linen : block {
+    form = boxes; surface = plaster_white; minecraft = "white_wool";
+    tags = [wood, framing];
+    boxes = [
+      { from = (0, 0, 1); to = (16, 4, 13); surface = dark_oak_planks; },
+      { from = (0, 4, 0); to = (16, 10, 8); },
+      { from = (0, 4, 8); to = (16, 8, 16); },
+      { from = (0, 1, 14); to = (16, 4, 16); }
+    ];
+  }
+  export design Peak : block {
+    form = boxes; surface = carpet_red; minecraft = "red_wool";
+    tags = [wood, framing];
+    boxes = [
+      { from = (0, 0, 1); to = (16, 4, 13); surface = dark_oak_planks; },
+      { from = (0, 4, 0); to = (16, 12, 14); },
+      { from = (3, 12, 0); to = (13, 16, 16); },
+      { from = (0, 0, 14); to = (16, 10, 16); },
+      { from = (3, 10, 14); to = (13, 12, 16); surface = plaster_cream; }
+    ];
+  }
+  export design FruitCrate : block {
+    form = boxes; surface = oak_planks; minecraft = "composter";
+    tags = [wood, furniture]; passable = true;
+    boxes = [
+      { from = (1, 0, 1); to = (15, 2, 15); },
+      { from = (1, 2, 1); to = (3, 5, 15); },
+      { from = (13, 2, 1); to = (15, 5, 15); },
+      { from = (3, 2, 1); to = (13, 5, 3); },
+      { from = (3, 2, 13); to = (13, 5, 15); },
+      { from = (3, 2, 3); to = (8, 7, 8); surface = carpet_red; },
+      { from = (8, 2, 3); to = (13, 7, 8); surface = gold_block; },
+      { from = (3, 2, 8); to = (8, 7, 13); surface = gold_block; },
+      { from = (8, 2, 8); to = (13, 7, 13); surface = carpet_red; },
+      { from = (5, 7, 6); to = (11, 12, 12); surface = carpet_red; },
+      { from = (8, 12, 8); to = (9, 14, 9); surface = dark_oak_planks; },
+      { from = (9, 12, 8); to = (12, 13, 10); surface = carpet_moss; }
+    ];
+  }
+  export design Greens : block {
+    form = boxes; surface = spruce_planks; minecraft = "spruce_slab";
+    tags = [wood, furniture]; passable = true;
+    boxes = [
+      { from = (0, 0, 1); to = (16, 2, 15); },
+      { from = (1, 2, 5); to = (6, 6, 12); surface = carpet_moss; },
+      { from = (6, 2, 4); to = (11, 7, 10); surface = carpet_moss; },
+      { from = (11, 2, 6); to = (15, 6, 13); surface = carpet_moss; },
+      { from = (6, 2, 10); to = (11, 6, 14); surface = gold_block; }
+    ];
+  }
+  export design Urn : block {
+    form = boxes; surface = terracotta; minecraft = "decorated_pot";
+    tags = [stone, furniture]; passable = true;
+    boxes = [
+      { from = (4, 0, 4); to = (12, 2, 12); },
+      { from = (2, 2, 2); to = (14, 9, 14); },
+      { from = (2, 9, 2); to = (14, 11, 14); surface = plaster_cream; },
+      { from = (4, 11, 4); to = (12, 12, 12); },
+      { from = (5, 12, 5); to = (11, 14, 11); },
+      { from = (4, 14, 4); to = (12, 16, 6); },
+      { from = (4, 14, 10); to = (12, 16, 12); },
+      { from = (4, 14, 6); to = (6, 16, 10); },
+      { from = (10, 14, 6); to = (12, 16, 10); },
+      { from = (6, 14, 6); to = (10, 15, 10); surface = dark_oak_planks; }
+    ];
+  }
+  export design CupShelf : block {
+    form = boxes; surface = oxidized_copper; minecraft = "flower_pot";
+    tags = [stone, furniture]; passable = true;
+    boxes = [
+      { from = (0, 0, 1); to = (16, 2, 15); surface = birch_planks; },
+      { from = (0, 2, 6); to = (1, 16, 9); surface = dark_oak_planks; },
+      { from = (15, 2, 6); to = (16, 16, 9); surface = dark_oak_planks; },
+      { from = (1, 2, 4); to = (7, 7, 11); },
+      { from = (1, 7, 4); to = (7, 8, 11); surface = plaster_cream; },
+      { from = (9, 2, 5); to = (15, 7, 12); },
+      { from = (9, 7, 5); to = (15, 8, 12); surface = plaster_cream; },
+      { from = (2, 8, 5); to = (6, 9, 10); surface = dark_oak_planks; },
+      { from = (10, 8, 6); to = (14, 9, 11); surface = dark_oak_planks; }
+    ];
   }
 }
