@@ -19,11 +19,25 @@ export interface AuditDeductionRankable {
   readonly lostPoints: number;
 }
 
+export interface AuditSuggestedFix {
+  readonly target: string;
+  readonly field: string;
+  readonly delta?: readonly [number, number, number];
+  readonly hint: string;
+}
+
 export interface AuditGateResultShape<TGateId extends string = string> {
   readonly id: TGateId;
   readonly passed: boolean;
   readonly message: string;
   readonly fix: string;
+}
+
+export interface AuditGateBase<
+  TGateId extends string = string,
+> extends AuditGateResultShape<TGateId> {
+  readonly targets: readonly string[];
+  readonly suggestedFix?: AuditSuggestedFix;
 }
 
 export interface AuditPillarReportShape<TPillarId extends string = string> {
@@ -40,6 +54,13 @@ export interface AuditDeductionShape<
   readonly pillar: TPillarId | 'gate';
   readonly summary: string;
   readonly fix: string;
+}
+
+export interface AuditDeductionBase<
+  TPillarId extends string = string,
+> extends AuditDeductionShape<TPillarId> {
+  readonly targets: readonly string[];
+  readonly suggestedFix?: AuditSuggestedFix;
 }
 
 export interface AuditReportShape<

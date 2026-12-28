@@ -1,6 +1,6 @@
-import { compareText, round2 } from '@ashfox/internal-contracts';
+import { compareText, round2, type AuditSuggestedFix } from '@ashfox/internal-contracts';
 import { rotateVec3ByQuat } from '../../animation/quat';
-import { worldPointOf } from '../../animation/worldPose';
+import { poseBonesAt, worldPointOf, type WorldPose } from '../../animation/worldPose';
 import { add3 } from '../../math/vec3';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
@@ -12,14 +12,9 @@ import {
   closestPointOnObb,
   nearestObb,
 } from './solidDistance';
-import type { AuditGateId, AuditGateResult, AuditSuggestedFix } from '../contract';
+import type { AuditGateId, AuditGateResult } from '../contract';
 import type { AuditObb, AuditSceneGeometry } from './geometry';
-import {
-  findFirstPoseClearanceViolation,
-  inversePoseDelta,
-  poseBonesAt,
-  type PosedTransform,
-} from './poseObb';
+import { findFirstPoseClearanceViolation, inversePoseDelta } from './poseObb';
 
 interface SeatTarget {
   readonly label: string;
@@ -98,7 +93,7 @@ const obbExitDelta = (probe: Vec3, blocker: AuditObb): readonly [number, number,
 const checkSeatClearance = (
   seat: SeatTarget,
   opaqueSolids: readonly AuditObb[],
-  restWorld: ReadonlyMap<string, PosedTransform>,
+  restWorld: ReadonlyMap<string, WorldPose>,
 ): CabinIssue | null => {
   const pose = restWorld.get(seat.jointId);
   if (!pose) {
@@ -149,7 +144,7 @@ const collectSeatOccupantRoots = (rawTelemetry?: AssetAuthoringTelemetry): Reado
 const evaluateSeatCavityGate = (
   scene: AuditSceneGeometry,
   rawTelemetry: AssetAuthoringTelemetry | undefined,
-  restWorld: ReadonlyMap<string, PosedTransform>,
+  restWorld: ReadonlyMap<string, WorldPose>,
 ): AuditGateResult => {
   const fix =
     'Replace solid cab blocks with a hollow cabin shell (floor, firewall, pillars, roof) and align seat-role / SeatMount to open seat cushions.';
@@ -185,7 +180,7 @@ const checkDoorHingeTouch = (
   doorId: string,
   solids: readonly AuditObb[],
   boneParents: ReadonlyMap<string, string | null> | undefined,
-  restWorld: ReadonlyMap<string, PosedTransform>,
+  restWorld: ReadonlyMap<string, WorldPose>,
 ): CabinIssue | null => {
   const owned = solids.filter((s) => boneIsOrDescendsFrom(s.parentId, doorId, boneParents));
   if (owned.length === 0) {
@@ -222,7 +217,7 @@ const checkDoorHingeTouch = (
 const evaluateDoorHingeGate = (
   model: CompiledModel,
   scene: AuditSceneGeometry,
-  restWorld: ReadonlyMap<string, PosedTransform>,
+  restWorld: ReadonlyMap<string, WorldPose>,
 ): AuditGateResult => {
   const fix =
     'Align role = door parent_origin to the front A-pillar outer corner, touch door geometry to its hinge pivot, and clear cab walls/pillars through full swing.';
@@ -279,7 +274,7 @@ export const evaluateVehicleCabinGates = (
   model: CompiledModel,
   scene: AuditSceneGeometry,
   rawTelemetry?: AssetAuthoringTelemetry,
-  restWorld: ReadonlyMap<string, PosedTransform> = poseBonesAt(model.scene.nodes, new Map(), 0),
+  restWorld: ReadonlyMap<string, WorldPose> = poseBonesAt(model.scene.nodes, new Map(), 0),
 ): readonly [AuditGateResult, AuditGateResult] => [
   evaluateSeatCavityGate(scene, rawTelemetry, restWorld),
   evaluateDoorHingeGate(model, scene, restWorld),

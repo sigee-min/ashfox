@@ -7,10 +7,17 @@ import {
   mulMat3Vec3,
   type Mat3,
 } from '../math/affine';
-import { addScaled3, dot3, length3, scale3 } from '../math/vec3';
+import { addScaled3, dot3, length3, scale3, sub3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
-import type { Quat } from './contract';
-import { IDENTITY_QUAT, mulQuat } from './quat';
+import type { AnimationClip, TransformChannel } from '../model/motion';
+import { nodeOrigin, type SceneNode } from '../model/scene';
+import type { BakedChannel, Quat, RigJoint } from './contract';
+import {
+  prepareComposedNumericTransformChannel,
+  prepareComposedQuaternionChannel,
+  type PreparedBakedChannels,
+} from './numericChannel';
+import { IDENTITY_QUAT, mulQuat, quatFromEulerXyzDeg } from './quat';
 
 export { mulMat3Vec3, type Mat3 };
 
@@ -193,4 +200,154 @@ export const composeWorldPose = (
 export const localVectorOf = (pose: WorldPose, v: Vec3): Vec3 => {
   const inv = invertMat3(pose.linear);
   return inv ? mulMat3Vec3(inv, v) : pseudoinverseMat3Vec3(pose.linear, v);
+};
+
+type LocalPoseSampler = (time: number) => {
+  readonly pos: Vec3;
+  readonly quat: Quat;
+  readonly scale: Vec3;
+};
+
+const prepareLocalPose = (
+  node: SceneNode,
+  nodes: Readonly<Record<string, SceneNode>>,
+  channels: ReadonlyMap<string, TransformChannel>,
+): LocalPoseSampler => {
+  const parentNode = node.parentId ? nodes[node.parentId] : undefined;
+  const restPos = parentNode ? sub3(nodeOrigin(node), nodeOrigin(parentNode)) : nodeOrigin(node);
+  const restScale = node.transform.scale;
+  const restQuat = quatFromEulerXyzDeg(node.transform.rotation);
+  const posCh = channels.get(`${node.id}:position`);
+  const rotCh = channels.get(`${node.id}:rotation`);
+  const scaleCh = channels.get(`${node.id}:scale`);
+  const pos = posCh && prepareComposedNumericTransformChannel(posCh, { restValue: restPos });
+  const quat = rotCh && prepareComposedQuaternionChannel(rotCh, node.transform.rotation);
+  const scale =
+    scaleCh && prepareComposedNumericTransformChannel(scaleCh, { restValue: restScale });
+  return (time) => ({
+    pos: pos?.(time) ?? restPos,
+    quat: quat?.(time) ?? restQuat,
+    scale: scale?.(time) ?? restScale,
+  });
+};
+
+/** Index animation channels by `"<nodeId>:<property>"`. */
+export const buildChannelLookup = (
+  clip: AnimationClip | null,
+): ReadonlyMap<string, TransformChannel> => {
+  const map = new Map<string, TransformChannel>();
+  if (!clip) return map;
+  for (const ch of Object.values(clip.channels)) {
+    map.set(`${ch.targetNodeId}:${ch.property}`, ch);
+  }
+  return map;
+};
+
+const resolveBoneWorld = (
+  id: string,
+  nodes: Readonly<Record<string, SceneNode>>,
+  samplers: ReadonlyMap<string, LocalPoseSampler>,
+  t: number,
+  world: Map<string, WorldPose>,
+  visiting: Set<string>,
+): WorldPose => {
+  const cached = world.get(id);
+  if (cached) return cached;
+  const node = nodes[id];
+  if (visiting.has(id) || !node || node.kind !== 'bone') return IDENTITY_WORLD;
+  visiting.add(id);
+  const parentNode = node.parentId ? nodes[node.parentId] : undefined;
+  const p = parentNode
+    ? resolveBoneWorld(parentNode.id, nodes, samplers, t, world, visiting)
+    : null;
+  const { pos: lPos, quat: lQuat, scale: lScale } = samplers.get(id)!(t);
+  const out = p ? composeWorldPose(p, lPos, lQuat, lScale) : worldPoseFromTrs(lPos, lQuat, lScale);
+  visiting.delete(id);
+  world.set(id, out);
+  return out;
+};
+
+export type BonePoseSampler = (time: number) => ReadonlyMap<string, WorldPose>;
+
+/** Prepare local channels once before repeated world-space pose queries. */
+export const prepareBonePoseSampler = (
+  nodes: Readonly<Record<string, SceneNode>>,
+  chMap: ReadonlyMap<string, TransformChannel>,
+): BonePoseSampler => {
+  const bones = Object.values(nodes).filter((n) => n.kind === 'bone');
+  const samplers = new Map(bones.map((n) => [n.id, prepareLocalPose(n, nodes, chMap)]));
+  return (time) => {
+    const world = new Map<string, WorldPose>();
+    const visiting = new Set<string>();
+    for (const n of bones) resolveBoneWorld(n.id, nodes, samplers, time, world, visiting);
+    return world;
+  };
+};
+
+/** Compute world-space transforms for all bone nodes at a single clip time. */
+export const poseBonesAt = (
+  nodes: Readonly<Record<string, SceneNode>>,
+  chMap: ReadonlyMap<string, TransformChannel>,
+  t: number,
+): ReadonlyMap<string, WorldPose> => prepareBonePoseSampler(nodes, chMap)(t);
+
+const resolveBakedJointWorld = (
+  id: string,
+  jointMap: ReadonlyMap<string, RigJoint>,
+  chMap: ReadonlyMap<string, BakedChannel>,
+  time: number,
+  world: Map<string, WorldPose>,
+  visiting: Set<string>,
+  samplers: PreparedBakedChannels,
+): WorldPose => {
+  const cached = world.get(id);
+  if (cached) return cached;
+  const joint = jointMap.get(id);
+  if (!joint || visiting.has(id)) return IDENTITY_WORLD;
+  const lPos = samplers.sampleVec3(chMap.get(`${id}:position`), time, joint.restPosition);
+  const lQuat = samplers.sampleQuat(chMap.get(`${id}:rotation`), time, joint.restRotation);
+  const lScale = samplers.sampleVec3(chMap.get(`${id}:scale`), time, joint.restScale);
+  if (!joint.parentId) {
+    const val = worldPoseFromTrs(lPos, lQuat, lScale);
+    world.set(id, val);
+    return val;
+  }
+  visiting.add(id);
+  const p = resolveBakedJointWorld(
+    joint.parentId,
+    jointMap,
+    chMap,
+    time,
+    world,
+    visiting,
+    samplers,
+  );
+  visiting.delete(id);
+  const val = composeWorldPose(p, lPos, lQuat, lScale);
+  world.set(id, val);
+  return val;
+};
+
+export type BakedWorldSampler = (
+  time: number,
+  jointIds?: readonly string[],
+) => ReadonlyMap<string, WorldPose>;
+
+/** Prepare the joint and channel indexes once for a sequence of world-pose queries. */
+export const prepareBakedWorldSampler = (
+  joints: readonly RigJoint[],
+  channels: readonly BakedChannel[],
+  samplers: PreparedBakedChannels,
+): BakedWorldSampler => {
+  const jointMap = new Map(joints.map((j) => [j.id, j]));
+  const allJointIds = joints.map((j) => j.id);
+  const chMap = new Map(channels.map((c) => [`${c.jointId}:${c.property}`, c]));
+  return (time, jointIds = allJointIds) => {
+    const world = new Map<string, WorldPose>();
+    const visiting = new Set<string>();
+    for (const id of jointIds) {
+      resolveBakedJointWorld(id, jointMap, chMap, time, world, visiting, samplers);
+    }
+    return world;
+  };
 };

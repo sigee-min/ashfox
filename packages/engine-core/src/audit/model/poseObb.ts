@@ -1,31 +1,22 @@
-import {
-  prepareComposedNumericTransformChannel,
-  prepareComposedQuaternionChannel,
-} from '../../animation/numericChannel';
 import { conjugateQuat, quatFromEulerXyzDeg, rotateVec3ByQuat } from '../../animation/quat';
-import type { Quat } from '../../animation/contract';
 import {
-  IDENTITY_WORLD,
-  composeWorldPose,
+  buildChannelLookup,
   localVectorOf,
   mulMat3Vec3,
+  prepareBonePoseSampler,
   worldPointOf,
-  worldPoseFromTrs,
   type WorldPose,
 } from '../../animation/worldPose';
 import { add3, cross3, dot3, scale3, sub3 } from '../../math/vec3';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
-import type { AnimationClip, TransformChannel } from '../../model/motion';
-import { nodeOrigin, type SceneNode } from '../../model/scene';
+import type { AnimationClip } from '../../model/motion';
 import { obbCornersAndBounds, type AuditObb } from './geometry';
 import { obbPenetrationDepth, obbSeparationDelta } from './shearedBox';
 
-export type PosedTransform = WorldPose;
-
 const round2Clean = (v: number): number => Math.round(v * 100) / 100 || 0;
 
-const inversePoseRaw = (worldDelta: Vec3, pose: PosedTransform | undefined): Vec3 =>
+const inversePoseRaw = (worldDelta: Vec3, pose: WorldPose | undefined): Vec3 =>
   pose ? localVectorOf(pose, worldDelta) : worldDelta;
 
 const roundVec2 = (v: Vec3): readonly [number, number, number] => [
@@ -37,14 +28,14 @@ const roundVec2 = (v: Vec3): readonly [number, number, number] => [
 /** Convert a world-space delta vector into a posed joint's local space (inverse rotation and scale). */
 export const inversePoseDelta = (
   worldDelta: Vec3,
-  pose: PosedTransform | undefined,
+  pose: WorldPose | undefined,
 ): readonly [number, number, number] => roundVec2(inversePoseRaw(worldDelta, pose));
 
 /** Convert a world-space delta vector into a primitive's authored local `origin` space (joint + primitive rotation). */
 export const inverseObbOriginDelta = (
   worldDelta: Vec3,
   obb: AuditObb,
-  parentPose: PosedTransform | undefined,
+  parentPose: WorldPose | undefined,
 ): readonly [number, number, number] => {
   const inParent = inversePoseRaw(worldDelta, parentPose);
   if (!obb.primRotation || obb.primRotation.every((d) => Math.abs(d) <= 1e-6)) {
@@ -55,100 +46,11 @@ export const inverseObbOriginDelta = (
   );
 };
 
-type LocalPoseSampler = (time: number) => {
-  readonly pos: Vec3;
-  readonly quat: Quat;
-  readonly scale: Vec3;
-};
-
-const prepareLocalPose = (
-  node: SceneNode,
-  nodes: Readonly<Record<string, SceneNode>>,
-  channels: ReadonlyMap<string, TransformChannel>,
-): LocalPoseSampler => {
-  const parentNode = node.parentId ? nodes[node.parentId] : undefined;
-  const restPos = parentNode ? sub3(nodeOrigin(node), nodeOrigin(parentNode)) : nodeOrigin(node);
-  const restScale = node.transform.scale;
-  const restQuat = quatFromEulerXyzDeg(node.transform.rotation);
-  const posCh = channels.get(`${node.id}:position`);
-  const rotCh = channels.get(`${node.id}:rotation`);
-  const scaleCh = channels.get(`${node.id}:scale`);
-  const pos = posCh && prepareComposedNumericTransformChannel(posCh, { restValue: restPos });
-  const quat = rotCh && prepareComposedQuaternionChannel(rotCh, node.transform.rotation);
-  const scale =
-    scaleCh && prepareComposedNumericTransformChannel(scaleCh, { restValue: restScale });
-  return (time) => ({
-    pos: pos?.(time) ?? restPos,
-    quat: quat?.(time) ?? restQuat,
-    scale: scale?.(time) ?? restScale,
-  });
-};
-
-/** Index animation channels by `"<nodeId>:<property>"`. */
-export const buildChannelLookup = (
-  clip: AnimationClip | null,
-): ReadonlyMap<string, TransformChannel> => {
-  const map = new Map<string, TransformChannel>();
-  if (!clip) return map;
-  for (const ch of Object.values(clip.channels)) {
-    map.set(`${ch.targetNodeId}:${ch.property}`, ch);
-  }
-  return map;
-};
-
-const resolveBoneWorld = (
-  id: string,
-  nodes: Readonly<Record<string, SceneNode>>,
-  samplers: ReadonlyMap<string, LocalPoseSampler>,
-  t: number,
-  world: Map<string, PosedTransform>,
-  visiting: Set<string>,
-): PosedTransform => {
-  const cached = world.get(id);
-  if (cached) return cached;
-  const node = nodes[id];
-  if (visiting.has(id) || !node || node.kind !== 'bone') return IDENTITY_WORLD;
-  visiting.add(id);
-  const parentNode = node.parentId ? nodes[node.parentId] : undefined;
-  const p = parentNode
-    ? resolveBoneWorld(parentNode.id, nodes, samplers, t, world, visiting)
-    : null;
-  const { pos: lPos, quat: lQuat, scale: lScale } = samplers.get(id)!(t);
-  const out = p ? composeWorldPose(p, lPos, lQuat, lScale) : worldPoseFromTrs(lPos, lQuat, lScale);
-  visiting.delete(id);
-  world.set(id, out);
-  return out;
-};
-
-export type BonePoseSampler = (time: number) => ReadonlyMap<string, PosedTransform>;
-
-/** Prepare local channels once before repeated world-space pose queries. */
-export const prepareBonePoseSampler = (
-  nodes: Readonly<Record<string, SceneNode>>,
-  chMap: ReadonlyMap<string, TransformChannel>,
-): BonePoseSampler => {
-  const bones = Object.values(nodes).filter((n) => n.kind === 'bone');
-  const samplers = new Map(bones.map((n) => [n.id, prepareLocalPose(n, nodes, chMap)]));
-  return (time) => {
-    const world = new Map<string, PosedTransform>();
-    const visiting = new Set<string>();
-    for (const n of bones) resolveBoneWorld(n.id, nodes, samplers, time, world, visiting);
-    return world;
-  };
-};
-
-/** Compute world-space transforms for all bone nodes at a single clip time. */
-export const poseBonesAt = (
-  nodes: Readonly<Record<string, SceneNode>>,
-  chMap: ReadonlyMap<string, TransformChannel>,
-  t: number,
-): ReadonlyMap<string, PosedTransform> => prepareBonePoseSampler(nodes, chMap)(t);
-
 const transformBasisAxis = (
   axis: Vec3,
   half: number,
-  rw: PosedTransform,
-  pw: PosedTransform,
+  rw: WorldPose,
+  pw: WorldPose,
 ): { readonly dir: Vec3; readonly half: number } => {
   const localVec = localVectorOf(rw, [axis[0] * half, axis[1] * half, axis[2] * half]);
   const worldVec = mulMat3Vec3(pw.linear, localVec);
@@ -163,8 +65,8 @@ const transformBasisAxis = (
 /** Transform a rest-pose OBB into posed world coordinates using its owning bone transform. */
 export const transformObb = (
   obb: AuditObb,
-  restWorld: ReadonlyMap<string, PosedTransform>,
-  posedWorld: ReadonlyMap<string, PosedTransform>,
+  restWorld: ReadonlyMap<string, WorldPose>,
+  posedWorld: ReadonlyMap<string, WorldPose>,
 ): AuditObb => {
   if (!obb.parentId) return obb;
   const rw = restWorld.get(obb.parentId);
@@ -218,8 +120,8 @@ const firstPoseOverlap = (
   label: string,
   movingObbs: readonly AuditObb[],
   obstacleObbs: readonly AuditObb[],
-  restWorld: ReadonlyMap<string, PosedTransform>,
-  posedWorld: ReadonlyMap<string, PosedTransform>,
+  restWorld: ReadonlyMap<string, WorldPose>,
+  posedWorld: ReadonlyMap<string, WorldPose>,
   maxAllowed: number,
 ): PoseClearanceViolation | null => {
   const posedObstacles = obstacleObbs.map((o) => transformObb(o, restWorld, posedWorld));
@@ -245,7 +147,7 @@ export const findFirstPoseClearanceViolation = (
   model: CompiledModel,
   movingObbs: readonly AuditObb[],
   obstacleObbs: readonly AuditObb[],
-  restWorld: ReadonlyMap<string, PosedTransform>,
+  restWorld: ReadonlyMap<string, WorldPose>,
   restMaxDepth: number,
   clipMaxDepth: number,
 ): PoseClearanceViolation | null => {

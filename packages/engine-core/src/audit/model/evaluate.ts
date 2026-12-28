@@ -19,7 +19,7 @@ import { evaluateHardGates } from './hardGates';
 import { evaluateFormPillar } from './pillarForm';
 import { evaluateRigPillar } from './pillarRig';
 import { evaluateTexturePillar } from './pillarTexture';
-import { poseBonesAt } from './poseObb';
+import { poseBonesAt } from '../../animation/worldPose';
 
 const applyWaivers = (gates: readonly AuditGateResult[], waivers?: AuditWaivers) =>
   waivers

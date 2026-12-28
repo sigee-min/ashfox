@@ -1,30 +1,23 @@
-import type { BakedClip, FootLockWindow, Quat, RigJoint } from '../../animation/contract';
-import {
-  EPS,
-  travelPoint,
-  activeFootLockWindow,
-  classifyFootLockWindows,
-} from '../../animation/footLock';
+import type { BakedClip, Quat } from '../../animation/contract';
+import { EPS } from '../../animation/footLock';
 import { prepareBakedChannels } from '../../animation/numericChannel';
 import { quatAngleDeg, rotateVec3ByQuat } from '../../animation/quat';
-import { computeWorldTransforms, buildRigJointIndex } from '../../animation/rigIndex';
-import type { WorldPose } from '../../animation/worldPose';
+import {
+  buildChannelLookup,
+  poseBonesAt,
+  prepareBakedWorldSampler,
+  prepareBonePoseSampler,
+  type WorldPose,
+} from '../../animation/worldPose';
 import { createLazyValue } from '../../lazy';
 import {
   checkDeathGroundContact,
   motionBones,
   minSkinY,
-  prepareBakedWorldSampler,
   type MotionGateContext,
   type MotionClipPoses,
 } from './motionDeathGate';
-import {
-  buildChannelLookup,
-  poseBonesAt,
-  prepareBonePoseSampler,
-  transformObb,
-  type PosedTransform,
-} from './poseObb';
+import { transformObb } from './poseObb';
 import { checksAim, MAX_STANCE_TIP_BACKWARD_Z } from './weaponGripAxis';
 
 /** Max per-frame rotation delta on non-`step` tracks (degrees). */
@@ -34,20 +27,6 @@ const MAX_ANGULAR_VEL_DEG_S = 1800;
 /** Stance foot ground contact bounds: [-0.02m, +0.025m] = [-0.32u, +0.40u]. */
 const MIN_FOOT_Y_U = -0.32;
 const MAX_FOOT_Y_U = 0.4;
-/** Max planted foot drift & penetration on serialized IK lock windows (units). */
-const MAX_LOCK_DRIFT_U = 0.0005;
-const MAX_LOCK_PENETRATION_U = 0.0005;
-
-export interface FootLockGateSpec {
-  readonly limbId: string;
-  readonly side: string;
-  readonly endEffectorId: string;
-  readonly groundY: number;
-  readonly soleOffsetY: number;
-  readonly windows: readonly FootLockWindow[];
-  readonly yawRate?: number;
-  readonly groundVelocity?: readonly [number, number, number];
-}
 
 const sampleMinAcrossSteps = (duration: number, sampleY: (time: number) => number): number => {
   let minY = Infinity;
@@ -87,7 +66,7 @@ const checkFootGroundContact = (
   feet: ReadonlySet<string>,
   clip: BakedClip,
   ctx: MotionGateContext,
-  restWorld: ReadonlyMap<string, PosedTransform> | null,
+  restWorld: ReadonlyMap<string, WorldPose> | null,
   failures: string[],
   poses: MotionClipPoses,
 ): void => {
@@ -143,102 +122,6 @@ const checkWeaponStanceAimForward = (
       `weapon_forward_direction(${clip.name}@${worstT.toFixed(2)}s): dir.z=${worstZ.toFixed(2)} (> +${MAX_STANCE_TIP_BACKWARD_Z.toFixed(2)})`,
     );
   }
-};
-
-const collectLockSampleTimes = (clip: BakedClip): readonly number[] => {
-  const times = new Set<number>([0, clip.duration]);
-  for (let s = 0; s <= 64; s += 1) {
-    times.add((s / 64) * clip.duration);
-  }
-  for (const ch of clip.channels) {
-    for (let i = 0; i < ch.keys.length; i += 1) {
-      const t = ch.keys[i]!.time;
-      times.add(t);
-      if (i + 1 < ch.keys.length) {
-        times.add(0.5 * (t + ch.keys[i + 1]!.time));
-      }
-    }
-  }
-  return [...times].sort((a, b) => a - b);
-};
-
-const checkSingleFootLockSpec = (
-  clip: BakedClip,
-  spec: FootLockGateSpec,
-  times: readonly number[],
-  sampleWorld: ReturnType<typeof prepareBakedWorldSampler>,
-  restWorld: ReadonlyMap<string, WorldPose>,
-  loop: boolean,
-  failures: string[],
-): void => {
-  if (spec.windows.length === 0) return;
-  const meta = classifyFootLockWindows(spec.windows, loop);
-  const vel = spec.groundVelocity ?? ([0, 0, 0] as const);
-  const anchors = new Map<number, readonly [number, number, number]>();
-  const expectedY = spec.groundY + spec.soleOffsetY;
-  let worstDrift = 0;
-  let worstDriftT = 0;
-  let worstPen = 0;
-  let worstPenT = 0;
-  for (const t of times) {
-    const phase = t / clip.duration;
-    const hit = activeFootLockWindow(phase, spec.windows, meta);
-    if (hit.group < 0) continue;
-    const endPos = sampleWorld(t, [spec.endEffectorId]).get(spec.endEffectorId)?.pos;
-    if (!endPos) continue;
-    const travelT = (hit.cycleOffset + phase) * clip.duration;
-    const [groundX, , groundZ] = travelPoint(endPos, vel, spec.yawRate ?? 0, travelT);
-    let anchor = anchors.get(hit.group);
-    if (!anchor) {
-      anchor = [groundX, expectedY, groundZ];
-      anchors.set(hit.group, anchor);
-    }
-    const drift = Math.hypot(groundX - anchor[0], endPos[1] - anchor[1], groundZ - anchor[2]);
-    if (drift > worstDrift) [worstDrift, worstDriftT] = [drift, t];
-    const pen = expectedY - endPos[1];
-    if (pen > worstPen) [worstPen, worstPenT] = [pen, t];
-  }
-  if (worstDrift > MAX_LOCK_DRIFT_U) {
-    failures.push(
-      `foot_lock_drift(${clip.name}, ${spec.side}, limb=${spec.limbId}, sample=${worstDriftT.toFixed(4)}s): residual=${worstDrift.toFixed(5)}u (> ${MAX_LOCK_DRIFT_U}u)`,
-    );
-  }
-  if (worstPen > MAX_LOCK_PENETRATION_U) {
-    const restY = restWorld.get(spec.endEffectorId)?.pos[1] ?? expectedY;
-    failures.push(
-      `foot_lock_penetration(${clip.name}, ${spec.side}, limb=${spec.limbId}, sample=${worstPenT.toFixed(4)}s): residual=${worstPen.toFixed(5)}u (expectedY=${expectedY.toFixed(4)}u, restY=${restY.toFixed(4)}u)`,
-    );
-  }
-};
-
-/**
- * Re-verify planted sole drift and penetration on final decimated/retargeted transforms
- * at keys, between keys and across the loop seam.
- */
-export const evaluateFootLockGates = (
-  clip: BakedClip,
-  joints: readonly RigJoint[],
-  specs: readonly FootLockGateSpec[],
-  samplers = prepareBakedChannels(clip.channels),
-): readonly string[] => {
-  if (specs.length === 0 || clip.duration <= EPS) return [];
-  const failures: string[] = [];
-  const sampleWorld = prepareBakedWorldSampler(joints, clip.channels, samplers);
-  const times = collectLockSampleTimes(clip);
-  const loop = clip.loop === 'loop';
-  const restWorld: Map<string, WorldPose> = computeWorldTransforms(
-    buildRigJointIndex(joints),
-    Object.fromEntries(
-      joints.map((j) => [
-        j.id,
-        { position: j.restPosition, rotation: j.restRotation, scale: j.restScale },
-      ]),
-    ),
-  );
-  for (const spec of specs) {
-    checkSingleFootLockSpec(clip, spec, times, sampleWorld, restWorld, loop, failures);
-  }
-  return failures;
 };
 
 /** Evaluate hard motion physics and biomechanical gates across all clips. */

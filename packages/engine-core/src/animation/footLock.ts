@@ -1,8 +1,11 @@
 import { add3, length3, normalize3, scale3, sub3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
-import type { FootLockWindow, Quat } from './contract';
+import type { BakedClip, FootLockWindow, Quat, RigJoint } from './contract';
 import { clampCos, computeSoftReach, orthogonalPole } from './ellipsoidReach';
+import { prepareBakedChannels } from './numericChannel';
 import { IDENTITY_QUAT, quatBetweenVectors } from './quat';
+import { buildRigJointIndex, computeWorldTransforms } from './rigIndex';
+import { prepareBakedWorldSampler, type BakedWorldSampler, type WorldPose } from './worldPose';
 
 export const EPS = 1e-6;
 
@@ -173,7 +176,7 @@ interface FootLockWindowMeta {
  * Group windows so a loop-seam wrap (`end == 1` paired with `start == 0`) shares one anchor,
  * and mark head windows so cycle `k+1` pairs cleanly with the tail of cycle `k`.
  */
-export const classifyFootLockWindows = (
+const classifyFootLockWindows = (
   windows: readonly FootLockWindow[],
   loop: boolean,
 ): FootLockWindowMeta => {
@@ -196,7 +199,7 @@ export const classifyFootLockWindows = (
   return { groups, wrappedHead };
 };
 
-export const activeFootLockWindow = (
+const activeFootLockWindow = (
   phase: number,
   windows: readonly FootLockWindow[],
   meta: FootLockWindowMeta,
@@ -260,4 +263,115 @@ export const resolveFootLockTargets = (
       groupIndex: hit.group,
     };
   });
+};
+
+/** Max planted foot drift & penetration on serialized IK lock windows (units). */
+const MAX_LOCK_DRIFT_U = 0.0005;
+const MAX_LOCK_PENETRATION_U = 0.0005;
+
+export interface FootLockGateSpec {
+  readonly limbId: string;
+  readonly side: string;
+  readonly endEffectorId: string;
+  readonly groundY: number;
+  readonly soleOffsetY: number;
+  readonly windows: readonly FootLockWindow[];
+  readonly yawRate?: number;
+  readonly groundVelocity?: readonly [number, number, number];
+}
+
+const collectLockSampleTimes = (clip: BakedClip): readonly number[] => {
+  const times = new Set<number>([0, clip.duration]);
+  for (let s = 0; s <= 64; s += 1) {
+    times.add((s / 64) * clip.duration);
+  }
+  for (const ch of clip.channels) {
+    for (let i = 0; i < ch.keys.length; i += 1) {
+      const t = ch.keys[i]!.time;
+      times.add(t);
+      if (i + 1 < ch.keys.length) {
+        times.add(0.5 * (t + ch.keys[i + 1]!.time));
+      }
+    }
+  }
+  return [...times].sort((a, b) => a - b);
+};
+
+const checkSingleFootLockSpec = (
+  clip: BakedClip,
+  spec: FootLockGateSpec,
+  times: readonly number[],
+  sampleWorld: BakedWorldSampler,
+  restWorld: ReadonlyMap<string, WorldPose>,
+  loop: boolean,
+  failures: string[],
+): void => {
+  if (spec.windows.length === 0) return;
+  const meta = classifyFootLockWindows(spec.windows, loop);
+  const vel = spec.groundVelocity ?? ([0, 0, 0] as const);
+  const anchors = new Map<number, readonly [number, number, number]>();
+  const expectedY = spec.groundY + spec.soleOffsetY;
+  let worstDrift = 0;
+  let worstDriftT = 0;
+  let worstPen = 0;
+  let worstPenT = 0;
+  for (const t of times) {
+    const phase = t / clip.duration;
+    const hit = activeFootLockWindow(phase, spec.windows, meta);
+    if (hit.group < 0) continue;
+    const endPos = sampleWorld(t, [spec.endEffectorId]).get(spec.endEffectorId)?.pos;
+    if (!endPos) continue;
+    const travelT = (hit.cycleOffset + phase) * clip.duration;
+    const [groundX, , groundZ] = travelPoint(endPos, vel, spec.yawRate ?? 0, travelT);
+    let anchor = anchors.get(hit.group);
+    if (!anchor) {
+      anchor = [groundX, expectedY, groundZ];
+      anchors.set(hit.group, anchor);
+    }
+    const drift = Math.hypot(groundX - anchor[0], endPos[1] - anchor[1], groundZ - anchor[2]);
+    if (drift > worstDrift) [worstDrift, worstDriftT] = [drift, t];
+    const pen = expectedY - endPos[1];
+    if (pen > worstPen) [worstPen, worstPenT] = [pen, t];
+  }
+  if (worstDrift > MAX_LOCK_DRIFT_U) {
+    failures.push(
+      `foot_lock_drift(${clip.name}, ${spec.side}, limb=${spec.limbId}, sample=${worstDriftT.toFixed(4)}s): residual=${worstDrift.toFixed(5)}u (> ${MAX_LOCK_DRIFT_U}u)`,
+    );
+  }
+  if (worstPen > MAX_LOCK_PENETRATION_U) {
+    const restY = restWorld.get(spec.endEffectorId)?.pos[1] ?? expectedY;
+    failures.push(
+      `foot_lock_penetration(${clip.name}, ${spec.side}, limb=${spec.limbId}, sample=${worstPenT.toFixed(4)}s): residual=${worstPen.toFixed(5)}u (expectedY=${expectedY.toFixed(4)}u, restY=${restY.toFixed(4)}u)`,
+    );
+  }
+};
+
+/**
+ * Re-verify planted sole drift and penetration on final decimated/retargeted transforms
+ * at keys, between keys and across the loop seam.
+ */
+export const evaluateFootLockGates = (
+  clip: BakedClip,
+  joints: readonly RigJoint[],
+  specs: readonly FootLockGateSpec[],
+  samplers = prepareBakedChannels(clip.channels),
+): readonly string[] => {
+  if (specs.length === 0 || clip.duration <= EPS) return [];
+  const failures: string[] = [];
+  const sampleWorld = prepareBakedWorldSampler(joints, clip.channels, samplers);
+  const times = collectLockSampleTimes(clip);
+  const loop = clip.loop === 'loop';
+  const restWorld: Map<string, WorldPose> = computeWorldTransforms(
+    buildRigJointIndex(joints),
+    Object.fromEntries(
+      joints.map((j) => [
+        j.id,
+        { position: j.restPosition, rotation: j.restRotation, scale: j.restScale },
+      ]),
+    ),
+  );
+  for (const spec of specs) {
+    checkSingleFootLockSpec(clip, spec, times, sampleWorld, restWorld, loop, failures);
+  }
+  return failures;
 };

@@ -3,12 +3,13 @@ import {
   type GameSpace,
   type ModelStates,
 } from '../../../../../library/sdk/spec/gameNested';
-import { buildChannelLookup, poseBonesAt } from '../../../audit/model/poseObb';
 import { conjugateQuat, quatFromEulerXyzDeg, rotateVec3ByQuat } from '../../../animation/quat';
 import {
+  buildChannelLookup,
   composeWorldPose,
   invertMat3,
   mulMat3Vec3,
+  poseBonesAt,
   worldPointOf,
 } from '../../../animation/worldPose';
 import { add3, cross3, dot3, scale3, sub3 } from '../../../math/vec3';

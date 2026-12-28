@@ -1,5 +1,6 @@
 import { compareText, round2 } from '@ashfox/internal-contracts';
 import { rotateVec3ByQuat } from '../../animation/quat';
+import { poseBonesAt, type WorldPose } from '../../animation/worldPose';
 import { dot3 } from '../../math/vec3';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
@@ -17,8 +18,6 @@ import {
   findFirstPoseClearanceViolation,
   inverseObbOriginDelta,
   inversePoseDelta,
-  poseBonesAt,
-  type PosedTransform,
 } from './poseObb';
 import {
   checkStandaloneWeaponAxis,
@@ -67,7 +66,7 @@ const checkSocketHandTouch = (
   socketPos: Vec3,
   nodes: Readonly<Record<string, SceneNode>>,
   solids: readonly AuditObb[],
-  restWorld: ReadonlyMap<string, PosedTransform>,
+  restWorld: ReadonlyMap<string, WorldPose>,
 ): GripIssue | null => {
   const handOwner = resolveHandOwnerId(bone, nodes, solids);
   if (handOwner === null) return null;
@@ -93,7 +92,7 @@ const checkSocketHandTouch = (
 
 const checkSocketDorsalAlign = (
   bone: BoneNode,
-  restWorld: ReadonlyMap<string, PosedTransform>,
+  restWorld: ReadonlyMap<string, WorldPose>,
 ): GripIssue | null => {
   const childPose = restWorld.get(bone.id);
   const parentPose = bone.parentId ? restWorld.get(bone.parentId) : undefined;
@@ -119,7 +118,7 @@ const checkHandleAndHandAlignment = (
   nodes: Readonly<Record<string, SceneNode>>,
   solids: readonly AuditObb[],
   boneParents: ReadonlyMap<string, string | null> | undefined,
-  restWorld: ReadonlyMap<string, PosedTransform>,
+  restWorld: ReadonlyMap<string, WorldPose>,
 ): GripIssue | null => {
   const { bone } = socket;
   const weaponSolids = solids.filter((s) => boneIsOrDescendsFrom(s.parentId, bone.id, boneParents));
@@ -168,7 +167,7 @@ const checkWeaponBodyClearance = (
   sockets: readonly HandheldSocket[],
   solids: readonly AuditObb[],
   boneParents: ReadonlyMap<string, string | null> | undefined,
-  restWorld: ReadonlyMap<string, PosedTransform>,
+  restWorld: ReadonlyMap<string, WorldPose>,
 ): GripIssue | null => {
   const weaponRootIds = sockets.map((s) => s.bone.id);
   const weaponObbs = solids.filter((s) => boneOwnedByAny(s.parentId, weaponRootIds, boneParents));
@@ -202,7 +201,7 @@ export const evaluateHandheldGripGate = (
   model: CompiledModel,
   scene: AuditSceneGeometry,
   rawTelemetry?: AssetAuthoringTelemetry,
-  restWorld: ReadonlyMap<string, PosedTransform> = poseBonesAt(model.scene.nodes, new Map(), 0),
+  restWorld: ReadonlyMap<string, WorldPose> = poseBonesAt(model.scene.nodes, new Map(), 0),
 ): AuditGateResult => {
   const sockets = collectHandheldSockets(model.scene.nodes, rawTelemetry);
   const solids = scene.obbs.filter((o) => !o.isPlane);

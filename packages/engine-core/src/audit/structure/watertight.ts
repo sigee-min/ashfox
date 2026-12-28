@@ -1,7 +1,7 @@
 import { cellIndices, readCell, type BrickField } from '../../compiler/structure/bricks';
 
 import type { CardinalFacing } from '../../project/structure/contract';
-import type { AuditSuggestedFix } from '../contract';
+import type { AuditSuggestedFix } from '@ashfox/internal-contracts';
 import type { StructureGrid } from '../../compiler/structure/contract';
 import { classifyRoomCell, DIRS4, OPPOSITE, OUTWARD } from '../../compiler/structure/spatial';
 import { voxelMetaAt, type PaletteStateMeta, type StairInfo } from './paletteMeta';

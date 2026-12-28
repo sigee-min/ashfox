@@ -27,7 +27,7 @@ import {
 } from '../../../animation/quat';
 import { IkConstraintError } from '../../../animation/ik';
 import { buildRigJointIndex, computeWorldTransforms } from '../../../animation/rigIndex';
-import { evaluateFootLockGates, type FootLockGateSpec } from '../../../audit/model/motionGates';
+import { evaluateFootLockGates, type FootLockGateSpec } from '../../../animation/footLock';
 import { bindRetarget } from '../../../animation/retarget';
 import { MotionBakeBudgetError } from '../../../animation/schedule';
 import { MotionTimingError } from '../../../animation/timing';

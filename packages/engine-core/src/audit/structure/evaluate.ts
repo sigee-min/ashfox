@@ -5,6 +5,7 @@ import {
   gradeForAudit,
   rankTopAuditDeductions,
   round2,
+  type AuditSuggestedFix,
 } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../immutable';
 
@@ -13,7 +14,7 @@ import type {
   StructureAuditPillar,
   StructureBakedMesh,
 } from '../../compiler/structure/contract';
-import { failedGateDeductions, type AuditSuggestedFix } from '../contract';
+import { failedGateDeductions } from '../contract';
 import type {
   StructureAuditGate,
   StructureAuditMetrics,
