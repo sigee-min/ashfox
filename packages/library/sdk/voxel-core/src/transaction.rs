@@ -39,6 +39,10 @@ pub struct Block<'a> {
 }
 
 impl<'a> Block<'a> {
+    /// The packed facing and state for a custom variant.
+    pub fn pose(&self) -> Option<u8> {
+        self.palette.is_none().then_some(self.state as u8)
+    }
     /// Resolve the two external table references once at generation link time.
     pub fn link(
         name: &'a str,
@@ -76,6 +80,7 @@ impl<'a> Block<'a> {
         surface: Surface,
     ) -> Result<Self, Error> {
         let shape = palette.state(state).ok_or(Error::Palette)?;
+        if shape.boxes().is_empty() { return Err(Error::Palette); }
         let mut halves = 0;
         for b in shape.boxes() {
             let low = compact::fraction(palette, b.low[1]);
@@ -107,9 +112,12 @@ impl<'a> Block<'a> {
         })
     }
 
-    /// Custom rows borrow one or two boxes per code, in ascending bit order.
-    /// Their state word is the legal mask in place of a brick palette index.
-    pub fn custom(name: &'a str, codes: u16, boxes: &'a [[f64; 6]]) -> Result<Self, Error> {
+    /// Link each legal pose once. All four facings share the same proxy slice.
+    pub fn custom(
+        name: &'a str,
+        codes: u16,
+        boxes: &'a [[f64; 6]],
+    ) -> Result<impl Iterator<Item = Self> + 'a, Error> {
         let count = codes.count_ones() as usize;
         if name.is_empty()
             || name.len() > 1024
@@ -118,10 +126,10 @@ impl<'a> Block<'a> {
         {
             return Err(Error::Palette);
         }
-        Self {
+        let model = Self {
             name,
             palette: None,
-            state: codes,
+            state: 0,
             mask: 1,
             boxes: &[],
             light: Light {
@@ -133,31 +141,40 @@ impl<'a> Block<'a> {
             openings: 0,
             navigation: 0,
         }
-        .with_boxes(boxes)
-    }
-
-    /// Resolve a custom definition without materializing a placement. Low two
-    /// bits are the cardinal turn and the next four are the authored code.
-    pub fn pose(
-        &self,
-        facing: u8,
-        code: u8,
-    ) -> Result<(u8, impl Iterator<Item = [f64; 6]> + 'a), Error> {
-        if self.palette.is_some() || facing >= 4 || code >= 16 || self.state & (1 << code) == 0 {
-            return Err(Error::Palette);
-        }
-        let width = self.boxes.len() / self.state.count_ones() as usize;
-        let start = (self.state & ((1 << code) - 1)).count_ones() as usize * width;
-        let boxes = self.boxes[start..start + width]
-            .iter()
-            .copied()
-            .map(move |mut b| {
-                for _ in 0..facing {
-                    b = [16. - b[5], b[1], b[0], 16. - b[2], b[4], b[3]];
-                }
-                b
-            });
-        Ok((code << 2 | facing, boxes))
+        .with_boxes(boxes)?;
+        let width = boxes.len() / count;
+        Ok((0..16)
+            .filter(move |i| codes & (1 << i) != 0)
+            .zip(boxes.chunks_exact(width))
+            .flat_map(move |(code, boxes)| {
+                (0..4).map(move |turn| {
+                    let mut b = Self {
+                        state: code * 4 + turn,
+                        boxes,
+                        ..model
+                    };
+                    let mut ports = 63;
+                    for i in 0..boxes.len() {
+                        let bounds = b.bounds(i).unwrap();
+                        for axis in 0..3 {
+                            if (0..3)
+                                .filter(|&a| a != axis)
+                                .all(|a| bounds.min[a] <= 0.5 && bounds.max[a] >= 0.5)
+                            {
+                                if bounds.min[axis] <= 0.5 && bounds.max[axis] > 0. {
+                                    ports &= !(1 << (axis * 2));
+                                }
+                                if bounds.max[axis] >= 0.5 && bounds.min[axis] < 1. {
+                                    ports &= !(2 << (axis * 2));
+                                }
+                            }
+                        }
+                    }
+                    b.openings = ports;
+                    b.navigation = ports;
+                    b
+                })
+            }))
     }
 
     pub fn with_boxes(mut self, boxes: &'a [[f64; 6]]) -> Result<Self, Error> {
@@ -274,6 +291,7 @@ pub struct World<'a> {
     pub overhang: Bounds,
     pub(crate) fence: f64,
     pub(crate) blocks: &'a [Block<'a>],
+    pub(crate) definitions: Vec<u16>,
     pub(crate) frames: Vec<Placement>,
     pub(crate) tiles: Vec<Tile<'a>>,
     pub(crate) baked: usize,
@@ -325,6 +343,16 @@ impl<'a> World<'a> {
         {
             return Err(Error::Invalid);
         }
+        let mut definitions = Vec::new();
+        for (i, b) in blocks.iter().enumerate() {
+            if i == 0 || blocks[i - 1].name != b.name {
+                definitions.push(i as u16);
+            } else if b.palette.is_none() != blocks[i - 1].palette.is_none()
+                || b.palette.is_none() && blocks[i - 1].state >= b.state
+            {
+                return Err(Error::Palette);
+            }
+        }
         let count = tiles.iter().filter(|t| t.base.is_some()).count();
         if count > budget.resident || count >= u32::MAX as usize {
             return Err(Error::Capacity);
@@ -359,7 +387,12 @@ impl<'a> World<'a> {
                     .filter_map(|t| t.base)
                     .flatten()
                     .copied()
-                    .find(|&id| id != 0)
+                    .find(|&id| {
+                        id != 0
+                            && blocks
+                                .get(id as usize - 1)
+                                .is_some_and(|b| b.palette.is_some())
+                    })
                     .unwrap_or(0);
                 if section_state as usize > blocks.len() {
                     return Err(Error::Palette);
@@ -387,14 +420,13 @@ impl<'a> World<'a> {
             min: [0.; 3],
             max: [0.; 3],
         };
-        for b in blocks
-            .iter()
-            .filter(|b| b.palette.is_some())
-            .flat_map(|b| b.boxes)
-        {
-            for i in 0..3 {
-                overhang.min[i] = overhang.min[i].min(b[i] / 16.);
-                overhang.max[i] = overhang.max[i].max(b[i + 3] / 16. - 1.);
+        for block in blocks {
+            for index in 0..block.boxes.len() {
+                let b = block.bounds(index).ok_or(Error::Palette)?;
+                for i in 0..3 {
+                    overhang.min[i] = overhang.min[i].min(b.min[i]);
+                    overhang.max[i] = overhang.max[i].max(b.max[i] - 1.);
+                }
             }
         }
         let mut world = Self {
@@ -407,6 +439,7 @@ impl<'a> World<'a> {
             frames,
             revision,
             blocks,
+            definitions,
             tiles: tiles.to_vec(),
             baked: tiles.len(),
             terrain: tiles
@@ -459,6 +492,7 @@ impl<'a> World<'a> {
     pub fn page_bytes(&self) -> usize {
         self.occluders.bytes()
             + self.tiles.capacity() * size_of::<Tile>()
+            + self.definitions.capacity() * size_of::<u16>()
             + self.terrain.len() * size_of::<([i32; 3], Option<usize>)>()
             + self
                 .live
@@ -742,9 +776,7 @@ impl<'a> World<'a> {
             if cancel() {
                 return Err(Error::Cancelled);
             }
-            if e.after as usize > self.blocks.len()
-                || restore.is_none() && (e.before == 0) == (e.after == 0)
-                || idx > 0 && self.edits[idx - 1].cell == e.cell
+            if e.after as usize > self.blocks.len() || idx > 0 && self.edits[idx - 1].cell == e.cell
             {
                 return Err(Error::Invalid);
             }
@@ -760,7 +792,7 @@ impl<'a> World<'a> {
                 None => return Err(Error::Unavailable),
             };
             let base = self.tiles[i].base.unwrap()[j];
-            let after = self.resolve(self.logical(e.after), base)?;
+            let after = self.resolve(self.value(e.after)?, base)?;
             self.edits[idx].after = after;
             if restore.is_none() && !self.tiles[i].draw {
                 return Err(Error::Unavailable);
@@ -838,9 +870,7 @@ impl<'a> Pending<'_, 'a> {
         w.provisional.clear();
         // The upload fence has been acknowledged. Preserve all other draw ordinals.
         for i in w.baked..w.tiles.len() {
-            if w.tiles[i].base.is_some()
-                && w.live[i].brick.occupancy().iter().all(|&word| word == 0)
-            {
+            if w.tiles[i].base.is_some() && w.live[i].ids.iter().all(|&id| id == 0) {
                 w.release_page(i);
             }
         }
