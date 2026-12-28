@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {
+  IMPACT_REPLAY_LIMIT,
   impactDelivery,
   resolveImpact,
   type ImpactMatrix,
@@ -12,12 +13,12 @@ import type { FeedbackHandle, FeedbackRequest } from '../../../spec/gameplay/fee
 type ImpactRoute = Pick<PlayImpact, 'weapon' | 'surface' | 'speed' | 'intensity' | 'seed'> & {
   slack: number;
 };
-type ImpactStream = { generation: number; seen: Set<string>; owner?: object };
+type ImpactStream = { generation: number; seen: Map<string, number>; owner?: object };
 export type ImpactPlayback = {
   hit: ReturnType<typeof resolveImpact>;
   emitter: object;
   budgets: ImpactMatrix['budgets'];
-  ready(): boolean;
+  ready(): Promise<boolean>;
   end(): void;
 };
 type ImpactDispatch<ImpactOwner> = (
@@ -28,6 +29,37 @@ type ImpactDispatch<ImpactOwner> = (
   hz: number,
   scope: ImpactPlayback,
 ) => FeedbackHandle;
+
+function impactGate(delivery: () => ReturnType<typeof impactDelivery>, playing: () => boolean) {
+  let late = false;
+  let resume: (() => void) | undefined;
+  let waiting: Promise<void> | undefined;
+  const wake = () => {
+    resume?.();
+    waiting = resume = undefined;
+  };
+  const ready = async () => {
+    while (playing()) {
+      const decision = delivery();
+      if (decision === 'play') return true;
+      if (decision === 'expired') {
+        late = true;
+        break;
+      }
+      await (waiting ??= new Promise<void>((resolve) => {
+        resume = resolve;
+      }));
+    }
+    return false;
+  };
+  return {
+    ready,
+    wake,
+    get late() {
+      return late;
+    },
+  };
+}
 
 /** Advance the playback clock before dispatching cues. */
 export class AshfoxImpacts<ImpactOwner extends object> {
@@ -196,21 +228,24 @@ export class AshfoxImpacts<ImpactOwner extends object> {
     );
   }
   private claim(
-    { instance, generation, key }: ImpactPlayback['hit']['event'],
+    { instance, generation, key, deadline }: ImpactPlayback['hit']['event'],
     owner?: ImpactOwner,
   ) {
     let stream = this.streams.get(instance);
     if (stream && generation < stream.generation) return 'replaced' as const;
+    if (this.tick > deadline) return 'expired' as const;
     if (stream && stream.generation !== generation) {
       this.release(instance, stream.generation);
       stream = undefined;
     }
     if (!stream) {
-      stream = { generation, seen: new Set(), owner };
+      stream = { generation, seen: new Map(), owner };
       this.streams.set(instance, stream);
     }
-    if (stream.seen.has(key)) return 'duplicate' as const;
-    stream.seen.add(key);
+    for (const [id, until] of stream.seen) if (this.tick > until) stream.seen.delete(id);
+    if (stream.seen.has(key) || this.active.has(key)) return 'duplicate' as const;
+    if (stream.seen.size >= IMPACT_REPLAY_LIMIT) return 'unavailable' as const;
+    stream.seen.set(key, deadline);
     return stream;
   }
   playImpact(input: PlayImpact, owner?: ImpactOwner, anchor?: THREE.Object3D) {
@@ -219,10 +254,10 @@ export class AshfoxImpacts<ImpactOwner extends object> {
     const hit = resolveImpact(input, matrix.bindings, () => true); // mount only validated catalog bindings
     const { event, response } = hit;
     const { key, tick, seed, intensity } = event;
-    const stream = this.claim(event, owner);
-    if (typeof stream === 'string') return { status: stream };
     const world = event.attachment === 'world';
     if (!world && !anchor) return { status: 'unavailable' as const };
+    const stream = this.claim(event, owner);
+    if (typeof stream === 'string') return { status: stream };
     const point = world ? new THREE.Object3D() : anchor!;
     if (world) {
       point.position.fromArray(event.point);
@@ -232,18 +267,20 @@ export class AshfoxImpacts<ImpactOwner extends object> {
       );
     }
     let status: 'wait' | 'play' | 'expired' | 'cancelled' = 'wait';
-    let late = false;
     let playback: FeedbackHandle | undefined;
     let hz = this.hz;
+    const delivery = () => impactDelivery(event, this.tick, this.paused ? 'paused' : 'ready');
+    const gate = impactGate(delivery, () => status === 'play');
     const end = () => {
       if (this.active.get(key)?.handle === handle) this.active.delete(key);
       status = 'cancelled';
+      gate.wake();
     };
     const handle = {
       event,
       silent: response.sounds === null,
       get late() {
-        return late;
+        return gate.late;
       },
       get status() {
         return status;
@@ -258,17 +295,10 @@ export class AshfoxImpacts<ImpactOwner extends object> {
       },
       age: (fraction = 0) => (status === 'play' ? (this.tick - tick + fraction) / hz : Infinity),
     };
-    const ready = () => {
-      late = impactDelivery(event, this.tick, this.paused ? 'paused' : 'ready') !== 'play';
-      return status === 'play' && !late;
-    };
     const start = () => {
+      if (delivery() !== 'wait') gate.wake();
       if (status !== 'wait') return;
-      status = impactDelivery(
-        event,
-        this.tick,
-        this.paused ? 'paused' : 'ready',
-      ) as typeof handle.status;
+      status = delivery() as typeof handle.status;
       if (status === 'expired') this.active.delete(key);
       if (status !== 'play') return;
       hz = this.hz;
@@ -284,7 +314,7 @@ export class AshfoxImpacts<ImpactOwner extends object> {
         owner,
         tick,
         hz,
-        { hit, emitter: stream, budgets: matrix.budgets, ready, end },
+        { hit, emitter: stream, budgets: matrix.budgets, ready: gate.ready, end },
       );
     };
     this.active.set(key, { stream, ...this.ownership(owner), handle, start });

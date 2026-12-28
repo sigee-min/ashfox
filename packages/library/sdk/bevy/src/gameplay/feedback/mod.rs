@@ -352,7 +352,7 @@ fn dispatch(
 #[derive(bevy::ecs::system::SystemParam)]
 struct FeedbackVisuals<'w, 's> {
     effects: Option<Res<'w, crate::AshfoxEffects>>,
-    impacts: Query<'w, 's, &'static crate::impact::ImpactPlayback>,
+    impacts: Query<'w, 's, (), With<crate::impact::ImpactPlayback>>,
     fixed: Res<'w, Time<Fixed>>,
     cameras: Query<
         'w,
@@ -459,10 +459,10 @@ fn start(
                 ..crate::AshfoxEffect::new(effect, anchor)
             })
             .id();
-        if let Ok(control) = visuals.impacts.get(id) {
+        if visuals.impacts.contains(id) {
             commands
                 .entity(visual)
-                .insert(crate::impact::VisualDeadline(control.deadline, id));
+                .insert(crate::impact::ImpactVisual(id));
         }
         commands.entity(id).insert(Visual(visual));
     }

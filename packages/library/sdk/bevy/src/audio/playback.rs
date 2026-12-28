@@ -680,8 +680,7 @@ fn mix(
         {
             if paused { sink.pause() } else { sink.play() }
         }
-        if !paused
-            && voice.tick <= scene_tick
+        if delivery(voice.tick, state.deadline, scene_tick, !paused) == Delivery::Play
             && !output.start(
                 &mut state,
                 voice.layer.category != Bus::UI,

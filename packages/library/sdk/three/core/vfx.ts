@@ -493,7 +493,8 @@ function bladeSweep(
 }
 
 function impactStroke(scene: THREE.Scene, point: THREE.Vector3, spawn: AshfoxVfxSpawn) {
-  const face = impactSurface(point, spawn);
+  if (!spawn.blade && !spawn.receiver) return;
+  const face = impactSurface(scene.localToWorld(point.clone()), spawn);
   const blade = spawn.blade;
   if (!face && !blade) return;
   const sweep = blade && bladeSweep(scene, blade, spawn.intensity ?? 1);
@@ -816,21 +817,15 @@ function createVfxService(
     anchor: THREE.Object3D,
     owner: object | null = null,
     spawn: AshfoxVfxSpawn = { attach: 'local' },
-    ready: () => boolean = () => true,
+    ready?: () => Promise<boolean>,
   ): Promise<AshfoxVfxHandle | null> => {
     const requested = generation;
     try {
       const pose = placement(opts.scene, anchor, spawn);
-      const stroke =
-        spawn.blade || spawn.receiver
-          ? impactStroke(opts.scene, opts.scene.localToWorld(pose.position.clone()), spawn)
-          : undefined;
+      const stroke = impactStroke(opts.scene, pose.position, spawn);
       const tracked = spawn.attach === 'local' && attached(opts.scene, anchor) ? anchor : null;
       const current = () =>
-        requested === generation &&
-        live(owner) &&
-        ready() &&
-        (!tracked || attached(opts.scene, tracked));
+        requested === generation && live(owner) && (!tracked || attached(opts.scene, tracked));
       const manifest = await getManifest();
       if (!current()) return null;
       const asset = resolveVfx(opts, manifest, id);
@@ -849,7 +844,7 @@ function createVfxService(
           manifest.baseUrl ?? opts.manifestUrl,
           stroke,
         ));
-      if (!current()) {
+      if ((ready && !(await ready())) || !current()) {
         releaseVfxInst(inst);
         return null;
       }
