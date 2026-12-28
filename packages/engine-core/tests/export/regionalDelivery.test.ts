@@ -363,6 +363,20 @@ const readBack = async (root: string): Promise<void> => {
     for (const tile of source.index.tiles.values()) {
       await source.sections(tile, Object.keys(tile.sections));
     }
+    const tileReader = createRegionalTileReader(source, 1);
+    const groundTile = [...source.index.tiles.values()].find(
+      (t) => t.sections.height && t.sections.nav,
+    )!;
+    const { height, nav, decoration, ...mesh } = groundTile.sections;
+    const read = (sections: typeof mesh) =>
+      tileReader.read({ ...groundTile, sections }, new AbortController().signal);
+    const bare = await read(mesh);
+    assert.ok(bare.bytes > 0 && !bare.height);
+    const walk = await read({ ...mesh, nav: nav! });
+    assert.equal(walk.bytes - bare.bytes, nav!.length);
+    const full = await read(groundTile.sections);
+    assert.equal(full.bytes - walk.bytes, full.height!.byteLength);
+    tileReader.dispose();
     // Water that names a body the scene does not have is refused by name.
     await assert.rejects(async () => {
       const { read } = createRegionalTileReader(source, 0);
@@ -559,16 +573,44 @@ const residency = async (
     // The grandchildren rank nearer than their own cover, but only the cover fits.
     const root = { ...tiles[0]!, key: '2/0/0', level: 2, children: 3 };
     keyed.set(root.key, root);
+    const single = {
+      ...index,
+      header: { ...index.header, rootLevel: root.level, roots: [[0, 0] as const] },
+    };
+    const rank = (tile: spec.RegionalTileRecord) => tile.level;
+    for (const delta of [0, -1]) {
+      let facing = false;
+      const events: boolean[] = [];
+      const view = { ...host, show: (_: number, on: boolean) => void events.push(on) };
+      const budget = { ...given.budget, residentBytes: tileBytes + delta };
+      const restored = createRegionalStream(single, view, budget);
+      await restored.enter(new Set(), () => facing, rank);
+      facing = true;
+      restored.retarget([0, 0], 0, rank);
+      await restored.settle(rank);
+      assert.deepEqual(events, delta ? [] : [true]);
+      assert.equal(restored.stats().budgetBlocked, !!delta);
+      restored.dispose();
+      assert.equal(restored.stats().residentBytes, 0);
+    }
+    let eye = 0;
+    const cut = createRegionalStream(index, host, { ...given.budget, residentBytes: tileBytes });
+    await cut.enter(new Set(), (t) => t.x === eye, rank);
+    eye = 1;
+    cut.retarget([5000, 0], 0, rank);
+    await cut.settle(rank);
+    assert.deepEqual(cut.shown(), [left]);
+    assert.equal(cut.stats().readyForView, false);
+    cut.dispose();
     let reads = 0;
     const nested = createRegionalStream(
-      { ...index, header: { ...index.header, rootLevel: root.level, roots: [[0, 0]] } },
+      single,
       { ...host, load: (tile) => (++reads, host.load(tile)) },
       given.budget,
     );
     const held = room - tileBytes;
     assert.equal(nested.hold(held), true);
     nested.retarget([given.eye[0]!, given.eye[1]!], given.reach);
-    const rank = (tile: spec.RegionalTileRecord) => tile.level;
     await nested.settle(rank, () => assert.ok(reads <= keyed.size, 'cover requested again'));
     assert.deepEqual(nested.shown().map(rank), [1, 1]);
     assert.equal(nested.stats().loading, 0);

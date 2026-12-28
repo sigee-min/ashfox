@@ -215,6 +215,7 @@ export const hosted = async (root: string, banded = false): Promise<void> => {
     return runtime.loadWorld('current.json', { ...options, signal: cancel?.signal });
   };
   const world = await load();
+  const resident = world.stats().residentBytes;
   const initial = world.revision,
     empty = world.save();
   const height = world.heightAt(-1, 0)!;
@@ -238,6 +239,7 @@ export const hosted = async (root: string, banded = false): Promise<void> => {
   assert.ok('revision' in world.restore(world.revision, changed));
   assert.deepEqual(world.save(), changed);
   assert.equal(events, 3);
+  assert.equal(world.stats().residentBytes, resident);
   stop();
   if (banded) {
     const rock = 'terrain.GrassTopSurface';
@@ -314,6 +316,7 @@ export const hosted = async (root: string, banded = false): Promise<void> => {
   const out = world.findPath([west - 8, north - 8], [west - 24, north - 8]);
   assert.equal(out.status, 'no-path', 'a tile beyond the bounds answers a query');
   world.dispose();
+  assert.equal(world.stats().residentBytes, 0);
   assert.equal(held.size, 0, 'a released tile or its world holds on');
   await assert.rejects(load(new AbortController()), { name: 'AbortError' });
   assert.ok(stopped > 0);

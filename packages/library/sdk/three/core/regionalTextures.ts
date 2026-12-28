@@ -100,11 +100,10 @@ function regionalChannel(
   size: number,
 ) {
   const storageKey = ['array', size, srgb, ...slot.files.map((file) => file.sha256)].join('/');
-  let storage: Promise<THREE.CompressedArrayTexture> | undefined;
   const allocate = async (first: THREE.CompressedTexture) => {
     const depth = slot.files.length;
     const bytes = first.mipmaps.reduce((sum, mip) => sum + mip.data.byteLength * depth, 0);
-    return source.residency.acquire(storageKey, bytes, signal, async () => {
+    return source.residency.acquire(storageKey, bytes, signal, async (scope) => {
       const mipmaps = first.mipmaps.map(({ width, height, data }) => ({
         width,
         height,
@@ -119,15 +118,22 @@ function regionalChannel(
       texture.anisotropy = first.anisotropy;
       texture.source.dataReady = false;
       texture.needsUpdate = true;
-      held.add(texture);
-      await uploads.write(signal, () => renderer.initTexture(texture));
+      try {
+        await uploads.write(scope, () => renderer.initTexture(texture));
+        scope.throwIfAborted();
+        held.add(texture);
+      } catch (error) {
+        texture.dispose();
+        throw error;
+      }
       // A restored WebGL context replays the resident CPU planes.
       texture.source.dataReady = true;
       return texture;
     });
   };
   const copy = async (index: number, decoded: THREE.CompressedTexture, user: AbortSignal) => {
-    const texture = await (storage ??= allocate(decoded));
+    user.throwIfAborted();
+    const texture = await allocate(decoded);
     if (decoded.format !== texture.format || decoded.mipmaps.length !== texture.mipmaps.length)
       throw new Error('Inconsistent KTX2 layers');
     await writeRegionalLayer(renderer, uploads, user, texture, index, decoded);

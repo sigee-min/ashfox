@@ -50,7 +50,7 @@ async function voxelResidents(source: RegionalSource, reader: VoxelReader, signa
     ({ directory, ids, tile }, scope) =>
       Promise.all([
         source.voxelRanges(directory, ids, scope),
-        regionalPlacements(source, tile, signal),
+        regionalPlacements(source, tile, scope),
       ]),
     ({ leaf, rows }, [data, owned]) => {
       leaf.transforms = data;
