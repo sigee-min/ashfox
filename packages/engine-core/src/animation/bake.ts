@@ -20,6 +20,7 @@ import {
   decimateVec3Samples,
 } from './bakeDecimate';
 import { evaluateCombatForJoint, evaluateHitstop } from './combat';
+import { buildFootLockGateSpecs, type FootLockGateSpec } from './footLock';
 import { applyIkPass } from './ik';
 import { isRootOrHipsRole, trackKey } from './layerSample';
 import {
@@ -221,10 +222,15 @@ function resolveTravel(
 }
 
 /**
- * Full 120Hz deterministic Animation pipeline:
- * Layer Stack -> Multi-limb IK & Foot-Lock -> RK4 Secondary Physics -> Combat Ops -> Quat RDP Bake + Cues.
+ * Full 120Hz deterministic Animation pipeline returning both the baked clip and its resolved
+ * foot-lock gate specs so lowering verifies final clips without re-running gait/rest FK.
  */
-export const bakeClip = (clip: ClipSpec): BakedClip => {
+export const bakeClipWithFootLockSpecs = (
+  clip: ClipSpec,
+): {
+  readonly baked: BakedClip;
+  readonly footLockSpecs: readonly FootLockGateSpec[];
+} => {
   const evaluator = prepareLayerEvaluator(clip);
   const rigIndex = buildRigJointIndex(clip.rig.joints);
   const schedule = buildTransitionSchedule(clip, evaluator, rigIndex);
@@ -234,6 +240,7 @@ export const bakeClip = (clip: ClipSpec): BakedClip => {
     limb,
     constraints: resolveLimbConstraints(evaluator, limb),
   }));
+  const footLockSpecs = entries.length ? buildFootLockGateSpecs(rigIndex, entries) : [];
   const ikLocked = applyIkPass(frames, clip, entries, rigIndex);
   // Turn the tucked pose around the hips only in free flight, after ground-space IK.
   for (const layer of evaluator.layers) {
@@ -261,7 +268,7 @@ export const bakeClip = (clip: ClipSpec): BakedClip => {
     bakeJointChannels(j, frames, schedule, ikLocked.has(j.id)),
   );
 
-  return deepFreeze({
+  const baked = deepFreeze({
     id: clip.id,
     name: clip.name,
     ...(clip.purpose && { purpose: clip.purpose }),
@@ -274,4 +281,11 @@ export const bakeClip = (clip: ClipSpec): BakedClip => {
     ...(travel && { travel }),
     sampledFrames: frames.length,
   });
+  return { baked, footLockSpecs };
 };
+
+/**
+ * Full 120Hz deterministic Animation pipeline:
+ * Layer Stack -> Multi-limb IK & Foot-Lock -> RK4 Secondary Physics -> Combat Ops -> Quat RDP Bake + Cues.
+ */
+export const bakeClip = (clip: ClipSpec): BakedClip => bakeClipWithFootLockSpecs(clip).baked;

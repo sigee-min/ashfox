@@ -14,7 +14,7 @@ import type {
 import type { Vec3 } from '../model/identity';
 import { compileGait, type FootTrajectory } from './gait';
 import { length3 } from '../math/vec3';
-import { buildRigJointIndex, computeWorldTransforms } from './rigIndex';
+import { buildRigJointIndex, computeRestWorldTransforms } from './rigIndex';
 import {
   applyPreparedWaves,
   prepareJointTrackSamplers,
@@ -137,25 +137,14 @@ const evaluateBinding = (
   return applyPreparedWaves(b.waves, time, dur, raw);
 };
 
-export const deriveGaitRigMetrics = (rig: RigSpec) => {
+const deriveGaitRigMetrics = (rig: RigSpec) => {
   const legs = (rig.ikLimbs ?? []).filter((ik) => {
     const end = rig.joints.find((j) => j.id === ik.endEffectorId);
     return end?.limb === 'leg' && end.role === 'end_limb';
   });
   if (legs.length === 0) return undefined;
   const rigIndex = buildRigJointIndex(rig.joints);
-  const restPose: Record<
-    string,
-    { readonly position: Vec3; readonly rotation: Quat; readonly scale: Vec3 }
-  > = {};
-  for (const j of rig.joints) {
-    restPose[j.id] = {
-      position: j.restPosition,
-      rotation: j.restRotation,
-      scale: j.restScale,
-    };
-  }
-  const restWorld = computeWorldTransforms(rigIndex, restPose);
+  const restWorld = computeRestWorldTransforms(rigIndex);
   let sumLen = 0;
   let reference = 0;
   let sumHipX = 0;

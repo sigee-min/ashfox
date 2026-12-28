@@ -44,16 +44,10 @@ const addChannelBoundaryTimes = (
   times: Set<number>,
 ): void => {
   const existingKeys = sortedExistingKeys(ch);
-  for (let i = 0; i < existingKeys.length; i += 1) {
-    const k = existingKeys[i]!;
+  for (const k of existingKeys) {
     if (k.timeSeconds >= 0 && k.timeSeconds <= duration) times.add(k.timeSeconds);
-    if (k.interpolation === 'step' && i + 1 < existingKeys.length) {
-      const tNext = existingKeys[i + 1]!.timeSeconds;
-      if (tNext > 2e-4 && tNext <= duration + EPS && tNext - k.timeSeconds > 2e-4) {
-        times.add(Number((tNext - STEP_PRE_SAMPLE_SEC).toFixed(6)));
-      }
-    }
   }
+  for (const mark of collectStepBounds(existingKeys, duration)) times.add(mark);
 };
 
 /** Collect dense deterministic sample times preserving keyframe & step boundaries across channels. */

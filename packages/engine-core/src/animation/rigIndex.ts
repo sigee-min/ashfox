@@ -121,3 +121,23 @@ export const computeWorldTransforms = (
   localPose: Readonly<Record<string, LocalJointTrs>>,
 ): Map<string, WorldPose> =>
   writeWorldTransforms(rigIndex, localPose, new Map<string, WorldPose>());
+
+/** Evaluate parent-first rest-pose TRS world transforms in O(N) without allocating a pose map. */
+export const computeRestWorldTransforms = (
+  rigIndex: RigJointIndex,
+  out: Map<string, WorldPose> = new Map<string, WorldPose>(),
+): Map<string, WorldPose> => {
+  out.clear();
+  for (const { joint, parentId } of rigIndex.order) {
+    if (!joint.parentId) {
+      out.set(joint.id, worldPoseFromTrs(joint.restPosition, joint.restRotation, joint.restScale));
+      continue;
+    }
+    const parent = (parentId ? out.get(parentId) : undefined) ?? IDENTITY_WORLD;
+    out.set(
+      joint.id,
+      composeWorldPose(parent, joint.restPosition, joint.restRotation, joint.restScale),
+    );
+  }
+  return out;
+};
