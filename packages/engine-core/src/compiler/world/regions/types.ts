@@ -43,7 +43,33 @@ export interface RegionLandform {
 }
 
 /** Minimal terrain input record; source: #3715. */
+export interface TerrainSource {
+  readonly preset: NormalizedTerrain;
+  readonly x: number;
+  readonly z: number;
+  readonly minX: number;
+  readonly minZ: number;
+  readonly maxX: number;
+  readonly maxZ: number;
+  readonly weight: number;
+  readonly transition: number;
+  readonly climate?: readonly [number, number];
+  readonly altitude?: readonly [number, number];
+  readonly depth?: readonly [number, number];
+  readonly erosion: number;
+  readonly terrace: number;
+  readonly phase: number;
+  readonly axis: readonly {
+    x: number;
+    z: number;
+    radius: number;
+    relief: number;
+    falloff: number;
+  }[];
+}
+
 export interface RegionTerrainSpec {
+  readonly sources?: readonly TerrainSource[];
   readonly id: string;
   readonly blockMeters: number;
   readonly widthMeters: number;
@@ -70,6 +96,7 @@ export interface RegionRevision {
 }
 
 export interface NormalizedTerrain {
+  readonly sources?: readonly TerrainSource[];
   readonly id: string;
   readonly blockMeters: number;
   readonly tileBlocks: number;

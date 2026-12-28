@@ -1,6 +1,6 @@
 import { sha256Digest } from '../../../../../provenance/digest';
 import { windowAt, type LocalVolume } from './volume';
-import { columnAt, groundBand, turned } from './columns';
+import { rockAt, skinAt, columnAt, groundBand, turned } from './columns';
 import type { Columns, LeafInput, Placement, RegionalContext } from './types';
 import { voxelSection, type CellState, type CellBox } from './voxelSection';
 
@@ -105,15 +105,15 @@ export function voxelTerrain(
 ) {
   const { tx, tz } = input;
   const { side } = view;
-  const { ground } = context;
+
   const section = voxelSection(`tile ${tx},${tz}`);
   const state = terrainStates(section, context);
-  const owners = { lip: view.surfaceId, soil: view.soilId, rock: view.rockId };
+
   for (let z = 0; z < side; z++)
     for (let x = 0; x < side; x++) {
       const i = columnAt(view, x, z);
       for (const { low: floor, high: height } of view.solids[i]!) {
-        const band = (tick: number) => groundBand(height - tick, ground.soilDepthTicks);
+        const skin = skinAt(view, i, height);
         section.column(
           tx * side + x,
           tz * side + z,
@@ -122,11 +122,9 @@ export function voxelTerrain(
           (y) => {
             const low = Math.max(floor - 2 * y, 0),
               high = Math.min(height - 2 * y, 2);
-            const topBand = band(2 * y + high - 1);
-            const bottom = view[band(2 * y + low)][i]!,
-              upper = view[topBand][i]!;
-            const owner = owners[topBand][i]!;
-            const top = 2 * y + high === height ? view.surface[i]! : upper;
+            const bottom = groundBand(skin, height, 2 * y + low).layer;
+            const { layer: upper, owner } = groundBand(skin, height, 2 * y + high - 1);
+            const top = 2 * y + high === height ? skin.surface : upper;
             return state(
               low,
               high,
@@ -134,7 +132,9 @@ export function voxelTerrain(
               upper,
               top,
               owner,
-              2 * y + low === floor && floor !== context.floorTick ? view.rock[i]! : bottom,
+              2 * y + low === floor && floor !== context.floorTick
+                ? rockAt(skin, floor).rock
+                : bottom,
             );
           },
         );

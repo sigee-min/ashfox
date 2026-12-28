@@ -39,12 +39,15 @@ export interface ZoneStats extends LotStats {
 }
 
 const zoneBounds = (terrain: WorldTerrain, zone: Zone): Bounds2 => {
-  const all = terrain.bounds;
+  const host = terrain.spec.sources?.find((s) => s.preset.id === zone.on);
+  const all = host
+    ? { minX: host.minX, minZ: host.minZ, maxX: host.maxX - 1, maxZ: host.maxZ - 1 }
+    : terrain.bounds;
   const width = zone.size?.[0] ?? all.maxX - all.minX + 1;
   const depth = zone.size?.[1] ?? all.maxZ - all.minZ + 1;
   const world = zone.frame === 'world';
-  const x = (zone.at?.[0] ?? 0) - (world ? terrain.offsetX : 0);
-  const z = (zone.at?.[1] ?? 0) - (world ? terrain.offsetZ : 0);
+  const x = (zone.at?.[0] ?? 0) - (world ? terrain.offsetX : -(host?.x ?? 0));
+  const z = (zone.at?.[1] ?? 0) - (world ? terrain.offsetZ : -(host?.z ?? 0));
   const left = x - Math.floor(width / 2);
   const top = z - Math.floor(depth / 2);
   const bounds = {
@@ -79,16 +82,10 @@ const keepOff = (ground: ZoneGround, earlier: readonly ZonePlan[]): ZoneGround['
 };
 
 /** The quay a street builds. A shore steeper than what the terrain lets build on stays. */
-const waterfrontOf = ({ intent, packs }: RegionalInput, { waterfront }: WorldStreet) => {
+const waterfrontOf = (steep: number, { waterfront }: WorldStreet) => {
   if (!waterfront) return {};
-  const { preset, span } = intent.terrains[0]!;
-  const steep = contentOf(packs, preset, 'terrain', span).preset.maxBuildSlopeTicks;
   return { waterfront: { reach: waterfront.reach, steep } };
 };
-
-/** The quay of each path's class, by path. */
-const waterfrontsOf = (input: RegionalInput, paths: readonly WorldBlockIntent<'path'>[]) =>
-  new Map(paths.map((path) => [path.symbol, streetClass(input, path).waterfront]));
 
 /** What berths at the quays: the floating and shore things set along a street that states stairs. */
 const berthsOf = (
@@ -108,7 +105,11 @@ const berthsOf = (
   });
 
 /** A path's street class, as far as the street solver reads it. */
-const streetClass = (input: RegionalInput, path: WorldBlockIntent<'path'>): StreetClass => {
+const streetClass = (
+  input: RegionalInput,
+  path: WorldBlockIntent<'path'>,
+  steep: number,
+): StreetClass => {
   const street = contentOf(input.packs, path.street, 'street', path.span);
   const { sidewalk, junction_square: hub } = street;
   return {
@@ -120,7 +121,7 @@ const streetClass = (input: RegionalInput, path: WorldBlockIntent<'path'>): Stre
     setback: street.setback,
     shoreLimit: street.shore_limit,
     shoreWish: street.shore_wish,
-    ...waterfrontOf(input, street),
+    ...waterfrontOf(steep, street),
     turnCost: street.turn_cost,
     span: path.pier ? street.span : 0,
     crossingEvery: street.crossing_every,
@@ -223,19 +224,22 @@ export const planZone = (
   const mine = <T extends { readonly in: string }>(blocks: readonly T[]) =>
     blocks.filter((block) => block.in === zone.symbol);
   const bounds = zoneBounds(terrain, zone);
+  const steep =
+    terrain.spec.sources?.find((s) => s.preset.id === zone.on)?.preset.maxBuildSlopeTicks ??
+    terrain.spec.maxBuildSlopeTicks;
   const ground = sampleZone(terrain, bounds);
   stats.terrainTiles += ground.tiles;
   stats.largestZoneCells = Math.max(stats.largestZoneCells, ground.grid.usable.length);
   const paths = mine(intent.paths).map((path): PathInput => {
     const { symbol: id, rank, from, to, links } = path;
-    return { id, rank, street: streetClass(input, path), from, to, links };
+    return { id, rank, street: streetClass(input, path, steep), from, to, links };
   });
   const plazas = mine(intent.plazas).map((plaza) => plazaInput(terrain, zone, bounds, plaza));
   const places = mine(intent.places);
   const frontageInput: FrontageInput = {
     seed: intent.seed,
     tileBlocks: terrain.tileBlocks,
-    maxCutFill: terrain.spec.maxBuildSlopeTicks,
+    maxCutFill: steep,
     walkWidth: zone.walk_width,
     zone: {
       id: zone.symbol,
@@ -267,7 +271,11 @@ export const planZone = (
     .filter((block) => block.in === zone.symbol || targets.has(block.along ?? ''))
     .map((block) => populateItem(input, block));
   const streets = { paths: mine(intent.paths), plazas: mine(intent.plazas) };
-  const built = quayOf(ground, lots.frontage, waterfrontsOf(input, streets.paths));
+  const built = quayOf(
+    ground,
+    lots.frontage,
+    new Map(paths.map((path) => [path.id, path.street.waterfront])),
+  );
   const headroom = headroomOf(input, streets.paths, lots, built.cells);
   const reserved = reserveZone(ground, lots, earlier, built.cells, headroom);
   const context = { seed: intent.seed, reserved, publicCells: lots.frontage.publicCells };

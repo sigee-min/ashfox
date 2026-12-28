@@ -1,6 +1,6 @@
 /** Level ground and roofs merge into rectangles. Water shares the displaced grid. */
 import { CLASSES } from './bake';
-import { columnAt } from './columns';
+import { rockAt, skinAt, columnAt } from './columns';
 import { lightClass, maxRunOf, solidFace, headingOf, waterSlot } from './faces';
 import type { Facing, TileMesh } from './faces';
 import { flagsAt, type LocalVolume } from './volume';
@@ -107,8 +107,9 @@ const groundLayers = (mesh: TileMesh, columns: Columns) => {
       columns.solids[at]!.forEach(({ low, high }, i) => {
         const buried =
           columns.cover[at]! > 0 && columns.base[at]! <= high && columns.top[at]! > high;
-        if (!buried) add(2 * i, x, z, high, columns.surface[at]!);
-        if (low !== mesh.spec.floorTick) add(2 * i + 1, x, z, low, columns.rock[at]!);
+        const skin = skinAt(columns, at, high);
+        if (!buried) add(2 * i, x, z, high, skin.surface);
+        if (low !== mesh.spec.floorTick) add(2 * i + 1, x, z, low, rockAt(skin, low).rock);
       });
     }
   return layers;
@@ -130,7 +131,8 @@ const emitGround = (mesh: TileMesh, columns: Columns): void => {
         b1: z1,
       } as const;
       const code = mesh.spec.contact && !down ? contactCode(columns, x0, z0, height) : 0;
-      solidFace(mesh, face, down ? columns.rock[at]! : columns.surface[at]!, shadeOf(code));
+      const skin = skinAt(columns, at, span.high);
+      solidFace(mesh, face, down ? rockAt(skin, height).rock : skin.surface, shadeOf(code));
     }),
   );
 };

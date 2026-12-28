@@ -1,0 +1,72 @@
+{
+  "format": "ashfox-workspace",
+  "version": 1,
+  "name": "terrain_traverse",
+  "libraries": [
+    {
+      "name": "std"
+    }
+  ],
+  "packages": [
+    {
+      "name": "worlds",
+      "root": "assets/worlds",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [
+          {
+            "name": "traverse",
+            "path": "traverse.ashfox"
+          }
+        ],
+        "modules": [],
+        "dependencies": [
+          {
+            "name": "std"
+          }
+        ]
+      }
+    },
+    {
+      "name": "profiles",
+      "root": "assets/module",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [],
+        "modules": [
+          {
+            "subpath": "./profiles",
+            "path": "profiles.ashfox"
+          }
+        ],
+        "dependencies": [
+          {
+            "name": "std"
+          }
+        ]
+      }
+    }
+  ],
+  "include": [
+    "assets/**/*.ashfox"
+  ],
+  "ignore": [
+    "assets/drafts/**"
+  ],
+  "build": {
+    "directory": "dist/build"
+  },
+  "exports": [
+    {
+      "name": "traverse",
+      "entry": {
+        "packageName": "worlds",
+        "entryName": "traverse"
+      },
+      "format": "glb",
+      "directory": "dist/traverse"
+    }
+  ]
+}

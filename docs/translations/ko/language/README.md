@@ -1130,6 +1130,20 @@ Ground and water from a terrain export. Set at and frame together so the terrain
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
+| `priority` | `{"kind":"number","integer":true,"unit":"plain","min":0,"max":16}` | true | — | Relative influence in powers of two. A scoped terrain needs a world origin. When written, needs at. |
+| `weight` | `{"kind":"number","unit":"plain","min":0,"max":16}` | true | — | Nonnegative source multiplier. Zero disables the source. When written, needs priority. |
+| `transition` | `{"kind":"number","unit":"block","min":0,"max":32767}` | true | — | Inward fade width at each horizontal edge. When written, needs priority. |
+| `climate` | `{"kind":"vec2","unit":"plain","min":0,"max":100}` | true | — | Half-open interval on the seeded climate field. When written, needs priority. |
+| `altitude` | `{"kind":"vec2","unit":"block","min":-16383,"max":16383}` | true | — | Half-open height band in absolute blocks. When written, needs priority. |
+| `depth` | `{"kind":"vec2","unit":"block","min":0,"max":32767}` | true | — | Half-open band below the local surface. When written, needs priority. |
+| `erosion` | `{"kind":"number","unit":"plain","min":0,"max":1}` | true | — | Fraction of four-neighbour erosion. When written, needs priority. |
+| `terrace` | `{"kind":"number","unit":"block","min":0,"max":16383}` | true | — | Positive spacing of steps in elevation. When written, needs priority. |
+| `phase` | `{"kind":"number","unit":"block","min":0,"max":16383}` | true | — | Elevation of the first terrace within a step. When written, needs terrace. |
+| `axis_x` | `{"kind":"list","of":{"kind":"number","unit":"block","min":-65536,"max":65536},"maxItems":9007199254740991}` | true | — | Local X coordinates of the spline controls. When written, needs priority. |
+| `axis_z` | `{"kind":"list","of":{"kind":"number","unit":"block","min":-65536,"max":65536},"maxItems":9007199254740991}` | true | — | Local Z coordinates of the spline controls. When written, needs priority. |
+| `width` | `{"kind":"list","of":{"kind":"number","unit":"block","min":1,"max":65536},"maxItems":9007199254740991}` | true | — | Radius at each spline control. When written, needs priority. |
+| `relief` | `{"kind":"list","of":{"kind":"number","unit":"block","min":-16383,"max":16383},"maxItems":9007199254740991}` | true | — | Signed relief at each spline control. When written, needs priority. |
+| `falloff` | `{"kind":"list","of":{"kind":"number","unit":"plain","min":0,"max":16},"maxItems":9007199254740991}` | true | — | Positive radial falloff exponent at each control. When written, needs priority. |
 | `preset` | `{"kind":"ref","target":"export"}` | false | — | Pack export defining heights, sea level, and landforms. |
 | `size` | `{"kind":"vec2","unit":"metre","min":0,"max":65536}` | false | — | Terrain width and depth in metres, written as (w, d). |
 | `datum` | `{"kind":"number","unit":"metre","min":-1024,"max":1024}` | true | `"0m"` | Vertical reference height in metres on half-block ticks; defaults to 0m. |

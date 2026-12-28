@@ -6,7 +6,7 @@
  * basin without water retention holds water only below sea level, on the same drainage tree.
  */
 
-import { fbm2d } from '../../../math/noise';
+import { blendHeight, contributors, presetTicks } from './fields';
 import { formatId, tileOfBlock } from './coords';
 import {
   MAX_NODE_DIM,
@@ -16,7 +16,6 @@ import {
   type RegionEdit,
 } from './types';
 
-const NOISE_SCALE = 1 / 128;
 const D4: readonly (readonly [number, number])[] = [
   [1, 0],
   [-1, 0],
@@ -24,42 +23,6 @@ const D4: readonly (readonly [number, number])[] = [
   [0, -1],
 ];
 const D8: readonly (readonly [number, number])[] = [...D4, [1, 1], [-1, 1], [1, -1], [-1, -1]];
-
-/**
- * Pure point-evaluated base ground elevation in integer half-block ticks. Where the columns drawn
- * stand `step` blocks apart, noise with a lattice finer than two steps is left out.
- */
-export const sampleBaseTicks = (
-  x: number,
-  z: number,
-  seed: number,
-  terrain: NormalizedTerrain,
-  edits: readonly RegionEdit[],
-  step = 1,
-): number => {
-  let h = terrain.baseElevationTicks;
-  if (terrain.reliefTicks > 0) {
-    const scale = terrain.blockMeters * NOISE_SCALE;
-    const shown = { maxFrequency: 1 / (2 * step * scale) };
-    const relief = fbm2d(x * scale, z * scale, seed, 3, undefined, undefined, shown);
-    h += Math.round(relief * terrain.reliefTicks);
-  }
-  for (const lf of terrain.landforms) {
-    const dist = Math.hypot(x - lf.x, z - lf.z);
-    if (dist >= lf.radiusBlocks) continue;
-    const t = 1 - dist / lf.radiusBlocks;
-    const mag = Math.round(lf.deltaTicks * t * t * (3 - 2 * t));
-    h += lf.kind === 'basin' ? -mag : mag;
-  }
-  for (const e of edits) {
-    if (e.deltaTicks === 0) continue;
-    const dist = Math.max(Math.abs(x - e.x), Math.abs(z - e.z));
-    if (dist <= e.radiusBlocks) {
-      h += Math.trunc((e.deltaTicks * (e.radiusBlocks + 1 - dist)) / (e.radiusBlocks + 1));
-    }
-  }
-  return h;
-};
 
 const compareNodes = (a: number, b: number, levels: Int32Array, rawTicks: Int32Array): number =>
   levels[a]! - levels[b]! || rawTicks[a]! - rawTicks[b]! || a - b;
@@ -318,3 +281,23 @@ export const buildCatchmentSummary = (
     lakes: Object.freeze([...roots].sort((a, b) => a - b).map((r) => lakeAt(base, r))),
   });
 };
+export function sampleBaseTicks(
+  x: number,
+  z: number,
+  seed: number,
+  terrain: NormalizedTerrain,
+  edits: readonly RegionEdit[],
+  step = 1,
+) {
+  let h = presetTicks(x, z, seed, terrain, step);
+  if (terrain.sources?.length)
+    h = Math.round(blendHeight(h, contributors(terrain.sources, x, z, seed)));
+  for (const e of edits) {
+    if (e.deltaTicks === 0) continue;
+    const dist = Math.max(Math.abs(x - e.x), Math.abs(z - e.z));
+    if (dist <= e.radiusBlocks) {
+      h += Math.trunc((e.deltaTicks * (e.radiusBlocks + 1 - dist)) / (e.radiusBlocks + 1));
+    }
+  }
+  return h;
+}

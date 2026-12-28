@@ -81,6 +81,7 @@ export const normalizeTerrain = (spec: RegionTerrainSpec): NormalizedTerrain => 
   });
   return Object.freeze({
     id: spec.id,
+    sources: spec.sources,
     blockMeters: bm,
     tileBlocks,
     minTx: floorDiv(minX, tileBlocks),

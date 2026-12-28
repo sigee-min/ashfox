@@ -32,7 +32,6 @@ export interface MeshSpec {
   readonly originX: number;
   readonly originZ: number;
   readonly floorTick: number;
-  readonly soilDepthTicks: number;
   readonly layers: RegionalLayers;
   /** Corner contact shade, which needs columns around the tile. */
   readonly contact: boolean;

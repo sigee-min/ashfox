@@ -8,7 +8,7 @@ import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { withDelivery } from '../support/regionalfaces';
 import { registerTest } from '../support/pending';
-import { deliveryWorld, NEAR, poolOf } from '../support/regionaldelivery';
+import { KIT, deliveryWorld, NEAR, poolOf } from '../support/regionaldelivery';
 
 /** A publication of a regional world is atomic, and the same input gives the same bytes (#3720). */
 const unread = encodeGlbContainer({}, new Uint8Array(0)).subarray(1);
@@ -29,7 +29,11 @@ const CASES: readonly (readonly [string, RegExp, Fault])[] = [
 
 registerTest(
   withDelivery(async (root) => {
-    const { world } = deliveryWorld(NEAR);
+    const source = `terrain alpine { preset = k.coast; size = (16m, 16m);
+      at = (0m, 24m, 0m); frame = world; priority = 0; weight = 3; transition = 6b;
+      altitude = (20b, 32b); depth = (0b, 12b); climate = (0, 100); }`;
+    const edge = source.replace('(0m, 24m, 0m)', '(72m, 24m, 72m)');
+    const { world } = deliveryWorld(NEAR.replace('terrain ground', edge + ' terrain ground'));
     // A fault of the bytes is put into those of this publication: the writer does not run again.
     const written: spec.RegionalOutput[] = [];
     async function* kept() {
@@ -66,7 +70,8 @@ registerTest(
     const text = delivery.writeRegional({ ...world, archetypeOf: async () => ({ files }) });
     await assert.rejects(publishRegional(root, text), /"kit\.hall" has no exterior\.glb model/);
     const counted = (given: delivery.RegionalContext) => poolOf(Infinity)(given);
-    const fourWorkers = delivery.writeRegional({ ...world, poolOf: counted });
+    const reordered = deliveryWorld(NEAR.replace('zone core', edge + ' zone core'));
+    const fourWorkers = delivery.writeRegional({ ...reordered.world, poolOf: counted });
     const again = await publishRegional(root, fourWorkers);
     assert.equal(again.generation, first.generation, 'four workers wrote other bytes');
     assert.equal(again.written, 0, 'an unchanged file was written again');
@@ -104,5 +109,21 @@ registerTest(
       delivery.writeRegional({ ...result, poolOf: counted }),
     );
     assert.equal(actual.generation, control.generation);
+    const flat = KIT.replace('relief = 10m', 'relief = 0m').replace(/landform bay [^}]+}/, '');
+    const plain = NEAR.replace(/zone core[^]*?preview/, 'preview');
+    const before = deliveryWorld(plain.replace('terrain ground', source + ' terrain ground'), flat);
+    const after = deliveryWorld(plain.replace('preview', source + ' preview'), flat);
+    for (const tx of [0, -1]) {
+      const a = regionalTile(before.plan, { tx, tz: 0 });
+      const b = regionalTile(after.plan, { tx, tz: 0 });
+      assert.deepEqual(a.solids[tx === 0 ? 0 : 63], [
+        { low: -18, high: 14 },
+        { low: 40, high: 50 },
+      ]);
+      assert.deepEqual(a.solids[tx === 0 ? 4 : 59], [{ low: -18, high: 14 }]);
+      assert.deepEqual(a.solids, b.solids);
+      assert.deepEqual(a.columns, b.columns);
+      assert.deepEqual(a.decorations, b.decorations);
+    }
   }),
 );

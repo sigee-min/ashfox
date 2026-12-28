@@ -95,6 +95,76 @@ const WORLD_FIELD_TABLE = deepFreeze({
     ),
   },
   terrain: {
+    priority: field(
+      { valueKind: 'int', units: ['plain'], min: 0, max: 16, needs: ['at'] },
+      'Relative influence in powers of two. A scoped terrain needs a world origin.',
+    ),
+    weight: field(
+      { valueKind: 'number', units: ['plain'], min: 0, max: 16, needs: ['priority'] },
+      'Nonnegative source multiplier. Zero disables the source.',
+    ),
+    transition: field(
+      { valueKind: 'dist', units: ['block'], min: 0, max: 32767, needs: ['priority'] },
+      'Inward fade width at each horizontal edge.',
+    ),
+    climate: field(
+      { valueKind: 'range', units: ['plain'], min: 0, max: 100, needs: ['priority'] },
+      'Half-open interval on the seeded climate field.',
+    ),
+    altitude: field(
+      { valueKind: 'range', units: ['block'], min: -16383, max: 16383, needs: ['priority'] },
+      'Half-open height band in absolute blocks.',
+    ),
+    depth: field(
+      { valueKind: 'range', units: ['block'], min: 0, max: 32767, needs: ['priority'] },
+      'Half-open band below the local surface.',
+    ),
+    erosion: field(
+      { valueKind: 'number', units: ['plain'], min: 0, max: 1, needs: ['priority'] },
+      'Fraction of four-neighbour erosion.',
+    ),
+    terrace: field(
+      {
+        valueKind: 'height',
+        units: ['block'],
+        min: 0,
+        max: 16383,
+        minExclusive: true,
+        needs: ['priority'],
+      },
+      'Positive spacing of steps in elevation.',
+    ),
+    phase: field(
+      { valueKind: 'height', units: ['block'], min: 0, max: 16383, needs: ['terrace'] },
+      'Elevation of the first terrace within a step.',
+    ),
+    axis_x: field(
+      { valueKind: 'numberList', units: ['block'], min: -65536, max: 65536, needs: ['priority'] },
+      'Local X coordinates of the spline controls.',
+    ),
+    axis_z: field(
+      { valueKind: 'numberList', units: ['block'], min: -65536, max: 65536, needs: ['priority'] },
+      'Local Z coordinates of the spline controls.',
+    ),
+    width: field(
+      { valueKind: 'numberList', units: ['block'], min: 1, max: 65536, needs: ['priority'] },
+      'Radius at each spline control.',
+    ),
+    relief: field(
+      { valueKind: 'numberList', units: ['block'], min: -16383, max: 16383, needs: ['priority'] },
+      'Signed relief at each spline control.',
+    ),
+    falloff: field(
+      {
+        valueKind: 'numberList',
+        units: ['plain'],
+        min: 0,
+        max: 16,
+        minExclusive: true,
+        needs: ['priority'],
+      },
+      'Positive radial falloff exponent at each control.',
+    ),
     preset: packRef(['terrain'], 'Pack export defining heights, sea level, and landforms.', true),
     size: field(
       { valueKind: 'size2', units: METRE, min: 0, minExclusive: true, max: 65536, required: true },
@@ -291,27 +361,29 @@ type FieldValueType<F> = F extends {
   readonly valueKind: 'int' | 'number' | 'length' | 'height' | 'dist';
 }
   ? number
-  : F extends { readonly valueKind: 'size2' | 'coord2' }
-    ? readonly [number, number]
-    : F extends { readonly valueKind: 'coord3' }
-      ? readonly [number, number, number]
-      : F extends {
-            readonly valueKind: 'enum';
-            readonly enumValues: readonly (infer E extends string)[];
-          }
-        ? E
-        : F extends { readonly valueKind: 'refList' }
-          ? readonly string[]
-          : F extends { readonly valueKind: 'refOrList' }
-            ? readonly WorldResolvedRef[]
-            : F extends {
-                  readonly valueKind: 'ref';
-                  readonly packRefs: readonly [string, ...string[]];
-                }
-              ? WorldResolvedRef
-              : F extends { readonly valueKind: 'ref' }
-                ? string
-                : never;
+  : F extends { readonly valueKind: 'numberList' }
+    ? readonly number[]
+    : F extends { readonly valueKind: 'size2' | 'coord2' | 'range' }
+      ? readonly [number, number]
+      : F extends { readonly valueKind: 'coord3' }
+        ? readonly [number, number, number]
+        : F extends {
+              readonly valueKind: 'enum';
+              readonly enumValues: readonly (infer E extends string)[];
+            }
+          ? E
+          : F extends { readonly valueKind: 'refList' }
+            ? readonly string[]
+            : F extends { readonly valueKind: 'refOrList' }
+              ? readonly WorldResolvedRef[]
+              : F extends {
+                    readonly valueKind: 'ref';
+                    readonly packRefs: readonly [string, ...string[]];
+                  }
+                ? WorldResolvedRef
+                : F extends { readonly valueKind: 'ref' }
+                  ? string
+                  : never;
 
 type IsRequired<F> = F extends { readonly required: true }
   ? true

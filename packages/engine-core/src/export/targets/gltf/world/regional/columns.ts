@@ -6,7 +6,7 @@ import { LIGHT_SOLID, lightFace } from '../../../../../lighting/voxelLight';
 import { combine, FULL, NO_SPANS } from './spans';
 import { COLUMN_FLAG, LIP_TICKS, NO_WATER } from './types';
 import { surfaceRuns, type Run } from '../../../../../compiler/world/regional/volume';
-import type { Columns, PackedColumns, Light, Placement, Solid } from './types';
+import type { ColumnSkin, Columns, PackedColumns, Light, Placement, Solid } from './types';
 
 /** Shared with the walk and the parent, which can read the same child concurrently.
  * Records are [column, run count, low, high, ...]. Ordinary profiles take no space. */
@@ -66,6 +66,8 @@ export const createColumns = (side: number, pad: number): Columns => {
   return {
     side,
     pad,
+    strata: new Map(),
+    soilDepth: new Uint16Array(count),
     ground: new Int16Array(count),
     solids: [],
     surface: new Uint8Array(count),
@@ -92,10 +94,42 @@ export const columnAt = (columns: Columns, x: number, z: number): number =>
   (z + columns.pad) * (columns.side + 2 * columns.pad) + x + columns.pad;
 
 /** Depth in ticks from the exposed top, including partial blocks of soil. */
-export const groundBand = (depth: number, soilDepthTicks: number): 'lip' | 'soil' | 'rock' => {
-  if (depth <= LIP_TICKS) return 'lip';
-  return depth <= LIP_TICKS + soilDepthTicks ? 'soil' : 'rock';
-};
+export function groundBand(skin: ColumnSkin, high: number, tick: number, lip = skin.lip) {
+  const depth = high - tick;
+  if (depth <= LIP_TICKS) return { layer: lip, owner: skin.surfaceId };
+  if (depth <= LIP_TICKS + skin.soilDepth) return { layer: skin.soil, owner: skin.soilId };
+  const bed = rockAt(skin, tick);
+  return { layer: bed.rock, owner: bed.rockId };
+}
+
+export function skinAt(c: Columns, i: number, high: number): ColumnSkin {
+  const strata = c.strata.get(i)?.get(high);
+  if (strata && high !== c.ground[i]) return strata;
+  return {
+    surface: c.surface[i]!,
+    surfaceId: c.surfaceId[i]!,
+    lip: c.lip[i]!,
+    soil: c.soil[i]!,
+    soilId: c.soilId[i]!,
+    rock: c.rock[i]!,
+    rockId: c.rockId[i]!,
+    soilDepth: c.soilDepth[i]!,
+    beds: strata?.rockId === c.rockId[i] ? strata?.beds : undefined,
+  };
+}
+
+export function rockAt(skin: ColumnSkin, tick: number) {
+  const beds = skin.beds;
+  if (!beds) return skin;
+  let start = 0,
+    end = beds.length;
+  while (start < end) {
+    const mid = (start + end) >>> 1;
+    if (tick < beds[mid]!.high) start = mid + 1;
+    else end = mid;
+  }
+  return beds[start - 1] ?? skin;
+}
 
 const holds = (columns: Columns, x: number, z: number): boolean => {
   const end = columns.side + columns.pad;
@@ -105,6 +139,7 @@ const holds = (columns: Columns, x: number, z: number): boolean => {
 const COLUMN_ARRAYS = [
   'ground',
   'surface',
+  'soilDepth',
   'surfaceId',
   'soilId',
   'rockId',
@@ -131,6 +166,8 @@ export const copyRun = (
 ): void => {
   for (const name of COLUMN_ARRAYS) to[name].set(from[name].subarray(at, at + length), toAt);
   for (let step = 0; step < length; step += 1) {
+    const layers = from.strata.get(at + step);
+    if (layers) to.strata.set(toAt + step, layers);
     to.spans[toAt + step] = from.spans[at + step]!;
     if (from.solids[at + step]) to.solids[toAt + step] = from.solids[at + step]!;
   }

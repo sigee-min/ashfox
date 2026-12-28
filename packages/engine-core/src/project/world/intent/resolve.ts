@@ -132,6 +132,15 @@ const readNumber = (
   convert?: NumberConverter,
 ) => {
   const numeric = toFloat(value);
+  if (!Number.isFinite(numeric)) {
+    ctx.fail(
+      'world.out-of-range',
+      `Field ${label} must be finite.`,
+      value.span,
+      'Write a finite number.',
+    );
+    return;
+  }
   let valid = true;
   const belowMin =
     spec.min !== undefined && (spec.minExclusive ? numeric <= spec.min : numeric < spec.min);
@@ -450,7 +459,6 @@ function resolveVolumes(
   volumes: NonNullable<ParsedWorldDraft['blocks'][number]['volumes']>,
   fields: Record<string, unknown>,
 ) {
-  let work = 0;
   return volumes.map(({ name, span, fields: body }) => {
     const values = resolveFields(ctx, READERS, WORLD_VOLUME_TABLE, 'volume', body, span);
     const { low, high } = values;
@@ -473,14 +481,6 @@ function resolveVolumes(
           `Invalid bounds for volume "${name}".`,
           span,
           'Increase each axis within the terrain and signed tick range.',
-        );
-      work += (high[0] - low[0]) * (high[2] - low[2]) * (high[1] - low[1]);
-      if (!Number.isSafeInteger(work) || work > 2 ** 26)
-        ctx.fail(
-          'world.volume-work',
-          'Terrain volume bounds exceed the half-cell work budget.',
-          span,
-          'Reduce the volume bounds.',
         );
     }
     return { name, span, ...values };
@@ -566,5 +566,77 @@ export const resolveWorldIntent = (
     ...buckets,
     span: draft.span,
   } as WorldIntent;
-  return deepFreeze({ intent, diagnostics: [] });
+  checkTerrainSources(intent, fail);
+  return deepFreeze({ intent: diags.length ? null : intent, diagnostics: diags });
 };
+
+function checkTerrainSources({ terrains }: WorldIntent, fail: DiagSink) {
+  const domains = terrains.filter((s) => s.priority === undefined);
+  if (terrains.length && domains.length !== 1) {
+    const at = domains[1] ?? terrains.at(-1)!;
+    return fail(
+      'world.terrain-domain',
+      'Name one unscoped terrain as the world domain.',
+      at.span,
+      'Set priority and a world origin on each additional source.',
+    );
+  }
+  let work = 0;
+  for (const [index, source] of terrains.entries()) {
+    const { altitude, depth, span } = source;
+    const invalid = (reason: string) =>
+      fail(
+        'world.invalid-terrain',
+        `Terrain "${source.name}" ${reason}.`,
+        span,
+        'Check the source bounds and profile values.',
+      );
+    if (index >= 16) return invalid('exceeds the 16 contributor limit');
+    validateProfile(source, invalid);
+    if (source.priority !== undefined) {
+      const extent = (band?: readonly number[]) => (band ? 2 * (band[1]! - band[0]!) : Infinity);
+      work +=
+        source.size[0] *
+        source.size[1] *
+        Math.min(extent(altitude), extent(depth), altitude || depth ? Infinity : 1);
+    }
+    for (const { low, high } of source.volumes ?? [])
+      work += (high[0] - low[0]) * (high[2] - low[2]) * (high[1] - low[1]);
+    if (!Number.isSafeInteger(work) || work > 2 ** 26)
+      return fail(
+        'world.volume-work',
+        'Terrain volume bounds exceed the half-cell work budget.',
+        span,
+        'Reduce the volume bounds.',
+      );
+  }
+}
+
+function validateProfile(
+  source: WorldIntent['terrains'][number],
+  invalid: (reason: string) => void,
+) {
+  const { altitude, depth, climate, phase, terrace } = source;
+  for (const band of [altitude, depth, climate])
+    if (band && band[0] === band[1]) invalid('has an empty band');
+  if (phase !== undefined && phase >= terrace!) invalid('needs phase smaller than terrace');
+  checkAxis(source, invalid);
+  if (source.priority !== undefined) {
+    if (source.frame !== 'world' || source.volumes)
+      invalid('needs a world origin and cannot own volume operations');
+  }
+}
+
+function checkAxis(
+  { axis_x, axis_z, width, relief, falloff }: WorldIntent['terrains'][number],
+  invalid: (reason: string) => void,
+) {
+  const controls = [axis_x, axis_z, width, relief, falloff];
+  if (controls.some(Boolean)) {
+    const n = axis_x?.length ?? 0;
+    if (n < 2 || n > 16 || controls.some((row) => row?.length !== n))
+      return invalid('needs 2 to 16 matching controls');
+    else if (axis_x!.some((x, i) => i > 0 && x === axis_x![i - 1] && axis_z![i] === axis_z![i - 1]))
+      invalid('has coincident consecutive controls');
+  }
+}

@@ -8,15 +8,19 @@
 import { blockSalt, worldBlockHash } from '../../../math/blockHash';
 import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldDecoration } from '../../../project/world/intent';
+import { contributors, weightsAt } from '../regions/fields';
 import type { RegionGround } from '../regions';
 import { contentOf, sectionOf, squareOf, surfaceOf } from './lookup';
 import { measureObject } from './measure';
+import { volumeNoise } from './volume';
 import { mixLayer } from './surfaceMix';
 import {
   GROUND_ROLES,
   RegionalFailure,
   type DecorationGroup,
   type GroundRole,
+  type GroundFamily,
+  type GroundChoice,
   type PlanGround,
   type PlanSurface,
   type RegionalInput,
@@ -30,8 +34,8 @@ const BUILT = GROUND_ROLES.indexOf('built');
 /** A decoration is a small thing on its cell: one that is wider or has a crown is refused. */
 const checkSmall = (input: RegionalInput, decoration: WorldDecoration, span: SourceSpan) => {
   const source = input.objectOf(decoration.source);
-  const { sizeX, sizeZ, crown } = measureObject(source, input.intent.block / 1000);
-  if (sizeX === 1 && sizeZ === 1 && crown === 0) return;
+  const { sizeX, sizeZ, crown, heightTicks } = measureObject(source, input.intent.block / 1000);
+  if (sizeX === 1 && sizeZ === 1 && crown === 0) return heightTicks;
   const size = `${sizeX} by ${sizeZ} cells${crown ? ' with a crown' : ''}`;
   const message = `Decoration "${decoration.use.name}" takes ${size}; it must fit into one cell.`;
   throw new RegionalFailure({ code: 'world.decoration-too-large', message, span });
@@ -46,23 +50,52 @@ const foundationsOf = ({ intent, packs }: RegionalInput): PlanSurface[] =>
     }),
   );
 
+function groundFamilies(
+  input: RegionalInput,
+  domainId: string,
+  indexOf: (surface: PlanSurface) => number,
+): PlanGround {
+  const { intent, packs } = input;
+  const families = new Map<string, GroundFamily>();
+  const unique = new Map<string, GroundFamily>();
+  for (const block of intent.terrains) {
+    const { ground } = contentOf(packs, block.preset, 'terrain', block.span);
+    const roles = (['top', 'shore', 'rock', 'bed', 'soil'] as const).map((role) => {
+      const surface = surfaceOf(packs, ground[role], block.span);
+      const height = surface.decoration && checkSmall(input, surface.decoration, block.span);
+      return [role, indexOf(height ? { ...surface, decorationHeight: height } : surface)] as const;
+    });
+    const thresholds = block.preset.thresholds ?? {};
+    const family = {
+      surfaceOf: Object.fromEntries(roles) as GroundFamily['surfaceOf'],
+      soilDepthTicks: thresholds.soil_depth ?? 0,
+      shoreBlocks: thresholds.shore_width ?? 0,
+      rockSlope: thresholds.rock_slope,
+    };
+    const key = JSON.stringify(family);
+    if (!unique.has(key)) unique.set(key, family);
+    families.set(block.symbol, unique.get(key)!);
+  }
+  return {
+    domain: families.get(domainId)!,
+    families,
+    shoreBlocks: Math.max(...[...unique.values()].map((f) => f.shoreBlocks)),
+  };
+}
+
 /** The surfaces of a world, its ground roles first, then those of its paths, plazas and walks. */
 export const planGround = (
   input: RegionalInput,
+  domainId: string,
 ): { readonly surfaces: readonly PlanSurface[]; readonly ground: PlanGround } => {
   const { intent, packs } = input;
-  const block = intent.terrains[0]!;
-  const { ground } = contentOf(packs, block.preset, 'terrain', block.span);
+
   const surfaces = new Map<string, PlanSurface>();
   const indexOf = (surface: PlanSurface): number => {
     if (!surfaces.has(surface.id)) surfaces.set(surface.id, surface);
     return [...surfaces.keys()].indexOf(surface.id);
   };
-  const roles = (['top', 'shore', 'rock', 'bed', 'soil'] as const).map((role) => {
-    const surface = surfaceOf(packs, ground[role], block.span);
-    if (surface.decoration) checkSmall(input, surface.decoration, block.span);
-    return [role, indexOf(surface)] as const;
-  });
+  const ground = groundFamilies(input, domainId, indexOf);
   const walks = intent.zones.map((zone) => ({ surface: zone.walk_surface, span: zone.span }));
   for (const { surface: ref, span } of [...intent.paths, ...walks]) {
     if (ref) indexOf(surfaceOf(packs, { path: ref.packPath, name: ref.name }, span));
@@ -80,27 +113,129 @@ export const planGround = (
     for (const ring of rings) indexOf(ring.surface);
   }
   for (const surface of foundationsOf(input)) indexOf(surface);
-  const thresholds = block.preset.thresholds ?? {};
   return {
     surfaces: [...surfaces.values()],
-    ground: {
-      surfaceOf: Object.fromEntries(roles) as PlanGround['surfaceOf'],
-      soilDepthTicks: thresholds.soil_depth ?? 0,
-      shoreBlocks: thresholds.shore_width ?? 0,
-      rockSlope: thresholds.rock_slope,
-    },
+    ground,
   };
 };
+
+// Group identical families before drawing a patch. Splitting one source into
+// equal contributors cannot create a new material boundary.
+function familyAt(
+  plan: RegionalPlan,
+  x: number,
+  z: number,
+  y: number,
+  samples: ReturnType<typeof contributors>,
+) {
+  const { domain, families } = plan.ground;
+  const mix = weightsAt(samples, y);
+  const weights = new Map([[domain, mix.domain]]);
+  for (const { source, weight } of mix.active) {
+    const family = families.get(source.preset.id)!;
+    weights.set(family, (weights.get(family) ?? 0) + weight);
+  }
+  // The angle of two independent fields keeps rare families in the draw.
+  // Each band samples the same volume at its own half-cell centre.
+  const field = (salt: number) => volumeNoise(x, y - 0.5, z, { period: 5, salt });
+  let draw = 0.5 + Math.atan2(field(plan.seed), field(plan.seed ^ 0x42bf)) / (2 * Math.PI);
+  for (const [family, weight] of weights) {
+    draw -= weight;
+    if (draw <= 0) return family;
+  }
+  return domain;
+}
+
+// Trace only the rock a slope can expose. Project the authored surface patch
+// along dipping strata and keep just the changes, never one record per tick.
+function rockBeds(
+  plan: RegionalPlan,
+  samples: ReturnType<typeof contributors>,
+  x: number,
+  z: number,
+  high: number,
+  low: number,
+  rockId: number,
+  rock: number,
+) {
+  if (
+    high - low <= 2 ||
+    !samples.some((s) => plan.ground.families.get(s.source.preset.id) !== plan.ground.domain)
+  )
+    return;
+  const beds = [];
+  for (let y = high - 2; y > low; y -= 2) {
+    const id = familyAt(plan, x, z, y - 0.5, samples).surfaceOf.rock;
+    const mix = plan.surfaces[id]!;
+    const layer = mix.layers.length > 1 ? mixLayer(plan.seed, mix, x + y / 2, z - y / 4, 0) : 0;
+    if (rockId === id && rock === layer) continue;
+    rockId = id;
+    rock = layer;
+    beds.push({ high: y, rockId, rock });
+  }
+  return beds.length ? beds : undefined;
+}
+
+function choose(
+  plan: RegionalPlan,
+  terrain: RegionGround,
+  at: number,
+  x: number,
+  z: number,
+  high: number,
+  low: number,
+  samples: ReturnType<typeof contributors>,
+): GroundChoice {
+  let family = plan.ground.domain;
+  let { soil: soilId, rock: rockId } = family.surfaceOf;
+  if (samples.length) {
+    family = familyAt(plan, x, z, high - 0.5, samples);
+    // Sample the first half-cell of each underlying band below the one-block skin.
+    soilId = familyAt(plan, x, z, high - 2.5, samples).surfaceOf.soil;
+    rockId = familyAt(plan, x, z, high - 2.5 - family.soilDepthTicks, samples).surfaceOf.rock;
+  }
+  const { surfaceOf, shoreBlocks, rockSlope, soilDepthTicks: soilDepth } = family;
+  const pick = (surface: number) => {
+    const mix = plan.surfaces[surface]!;
+    return mix.layers.length > 1 ? mixLayer(plan.seed, mix, x, z, 0) : 0;
+  };
+  const base = high === terrain.heights[at];
+  let role: GroundRole =
+    base && rockSlope !== undefined && terrain.slope[at]! / 2 >= rockSlope ? 'rock' : 'top';
+  if (base && terrain.waterDistance[at]! <= shoreBlocks) role = 'shore';
+  if (base && terrain.waterKind[at]) role = 'bed';
+  const rock = pick(rockId);
+  return {
+    beds: samples.length
+      ? rockBeds(plan, samples, x, z, high - 2 - soilDepth, low, rockId, rock)
+      : undefined,
+    soilId,
+    rockId,
+    soilDepth,
+    role: GROUND_ROLES.indexOf(role),
+    surface: surfaceOf[role],
+    layer: pick(surfaceOf[role]),
+    soil: pick(soilId),
+    rock,
+  };
+}
 
 export const tileColumns = (
   plan: RegionalPlan,
   terrain: RegionGround,
   content: TileContent | undefined,
 ): TileColumns => {
-  const { minX, minZ, tileBlocks, waterKind, waterDistance, slope, stride = 1 } = terrain;
-  const { surfaceOf, shoreBlocks, rockSlope } = plan.ground;
+  const { minX, minZ, tileBlocks, stride = 1 } = terrain;
+  const sources = plan.terrain.sources;
+  const empty: ReturnType<typeof contributors> = [];
+  const rows = plan.field.tiles.get(`${terrain.tile.tx},${terrain.tile.tz}`);
+  const strata = new Map<number, Map<number, GroundChoice>>();
   const size = tileBlocks * tileBlocks;
   const columns = {
+    soilId: new Uint8Array(size),
+    rockId: new Uint8Array(size),
+    soilDepth: new Uint16Array(size),
+    strata,
     role: new Uint8Array(size),
     surface: new Uint8Array(size),
     layer: new Uint8Array(size),
@@ -110,20 +245,27 @@ export const tileColumns = (
   for (let at = 0; at < size; at += 1) {
     const x = minX + (at % tileBlocks) * stride;
     const z = minZ + Math.floor(at / tileBlocks) * stride;
-    const pick = (surface: number) => {
-      const mix = plan.surfaces[surface]!;
-      return mix.layers.length > 1 ? mixLayer(plan.seed, mix, x, z, 0) : 0;
-    };
-    // A slope is in ticks of half a block per block.
-    const steep = rockSlope !== undefined && slope[at]! / 2 >= rockSlope;
-    let role: GroundRole = steep ? 'rock' : 'top';
-    if (waterDistance[at]! <= shoreBlocks) role = 'shore';
-    if (waterKind[at]) role = 'bed';
-    columns.role[at] = GROUND_ROLES.indexOf(role);
-    columns.surface[at] = surfaceOf[role];
-    columns.layer[at] = pick(surfaceOf[role]);
-    columns.soil[at] = pick(surfaceOf.soil);
-    columns.rock[at] = pick(surfaceOf.rock);
+    const samples = sources?.length ? contributors(sources, x, z, plan.seed) : empty;
+    const top = terrain.heights[at]!;
+    const choice = choose(plan, terrain, at, x, z, top, top - terrain.slope[at]!, samples);
+    if (choice.beds) strata.set(at, new Map([[top, choice]]));
+    for (const key of [
+      'surface',
+      'layer',
+      'role',
+      'soil',
+      'rock',
+      'soilId',
+      'rockId',
+      'soilDepth',
+    ] as const)
+      columns[key][at] = choice[key];
+    if (!samples.length) continue;
+    for (const { low, high } of rows?.get(at) ?? []) {
+      if (high === terrain.heights[at]) continue;
+      if (!strata.has(at)) strata.set(at, new Map());
+      strata.get(at)!.set(high, choose(plan, terrain, at, x, z, high, low, samples));
+    }
   }
   // A bridge deck stands over its column; every other constructed surface is the column's skin.
   for (const cell of content?.ground ?? []) {
@@ -163,13 +305,16 @@ export const tileDecorations = (
       }
     }
   }
+  const rows = plan.field.tiles.get(`${terrain.tile.tx},${terrain.tile.tz}`);
   const salt = blockSalt('decoration', plan.seed);
   const groups = new Map<WorldDecoration, { cells: number[]; turns: number[] }>();
   for (let at = 0; at < taken.length; at += 1) {
-    const decoration = plan.surfaces[columns.surface[at]!]!.decoration;
+    const { decoration, decorationHeight } = plan.surfaces[columns.surface[at]!]!;
     if (terrain.heights[at] === plan.field.floor || taken[at] || !decoration) continue;
     const x = minX + (at % tileBlocks);
     const z = minZ + Math.floor(at / tileBlocks);
+    const base = terrain.heights[at]!;
+    if (rows?.get(at)?.some((r) => r.low >= base && r.low < base + decorationHeight!)) continue;
     const hash = worldBlockHash(x, 0, z, salt);
     if (hash / 0x100000000 >= decoration.density) continue;
     let group = groups.get(decoration);

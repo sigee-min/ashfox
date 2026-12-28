@@ -66,7 +66,7 @@ that no such view shows where it ends.
 
 ### terrain
 
-One terrain per world. `preset` and `size` are required.
+Give every terrain a name, a `preset` and a `size`. One terrain without `priority` sets the world bounds, sea level and reference frame.
 
 Add named `volume` blocks to the terrain to build an arch, a ledge or a detached island.
 Each box includes `low` and excludes `high`. Write X and Z in whole blocks from the terrain
@@ -106,6 +106,67 @@ Roads follow the ground connected to the base, so they pass under the arch.
 Use `noise` and `period` together to roughen a box inside its bounds. The amplitude takes
 half-block steps from zero to 16384 blocks. The period is 1 to 1024 whole blocks. The
 world seed and volume name determine the noise. Renaming a box keeps its place in the order.
+
+#### Blend terrain sources
+
+Place up to 15 more terrain rectangles inside the domain terrain. Give each one a world-space
+centre with `at` and `frame = world`. The lower X and Z edges belong to the rectangle and the
+upper edges fall outside it. Zones named with `on` use their source's footprint. Put all
+`volume` operations on the world domain. They run in written order after blending.
+
+```ashfox
+ashfox 1
+world pass {
+  import "std/world/terrain/landscapes" as land;
+  seed = 7;
+  block = 1m;
+  eye_above = 64m;
+  travel = (256m, 128m);
+  projection_scale = 1273;
+  terrain ground {
+    preset = land.open_plain;
+    size = (256m, 128m);
+    at = (0m, 0m, 0m); frame = world;
+  }
+  terrain spine {
+    preset = land.open_plain;
+    size = (128m, 128m);
+    at = (32m, 0m, 0m); frame = world;
+    priority = 1; weight = 2; transition = 16b;
+    climate = (0, 80); altitude = (-12b, 36b); depth = (0b, 48b);
+    erosion = 0.25; terrace = 3b; phase = 1b;
+    axis_x = [-56b, 0b, 48b]; axis_z = [-24b, 8b, 20b];
+    width = [8b, 14b, 20b]; relief = [4b, 20b, 12b]; falloff = [1, 2, 3];
+  }
+  preview pass_view {
+    camera = perspective; at = (0m, 34m, 45m); target = (0m, 12m, 0m);
+    size = (1280, 720);
+  }
+}
+```
+
+The domain has weight 1. Each additional source contributes `weight` (0 to 16, default 1)
+times two raised to `priority` (an integer from 0 to 16). Use zero weight to turn a source off.
+The compiler normalizes full weights before fading their shares. A `transition` of 20 blocks
+takes all 20 blocks to reach full strength, even at high priority. Seeded noise shifts the
+smooth step within that width. Both edges fade at corners. Climate limits fade inward too,
+using 100 climate units per 96 blocks. Zero width keeps a sharp boundary.
+Where fades overlap, each source covers a fraction of the sample from zero to its fade.
+The compiler mixes the sources covering each fraction in proportion to their full weights.
+The domain supplies the uncovered fraction. Surface families and their plants follow seeded
+three-dimensional patches sampled at the height of each skin, soil and rock band.
+Exact ties follow the domain and then source name order.
+
+- `climate` selects a range on a seeded noise field from 0 to 100. `altitude` measures
+  absolute height and `depth` measures down from the source surface, both in whole blocks.
+  All three ranges include the low end and exclude the high end. They must overlap at the sample.
+- Pair 2 to 16 local `axis_x` and `axis_z` controls with equally long lists of positive
+  `width` radii, signed `relief` and positive `falloff` exponents up to 16. The spline follows
+  the controls. Negative relief cuts a valley. Positive relief raises a ridge.
+- `erosion` mixes the height with its four immediate neighbours, from 0 to 1.
+  Positive `terrace` spacing and an optional `phase` from zero up to the spacing, exclusive,
+  set horizontal ledges. Both accept half-block steps. The compiler blends density before
+  choosing solid half-blocks. Each exposed span starts its own surface and soil layers.
 
 ### zone
 

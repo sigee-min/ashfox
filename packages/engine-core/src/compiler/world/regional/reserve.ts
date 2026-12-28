@@ -225,7 +225,7 @@ export const reserveZone = (
   const mask = new Uint8Array(sizeX * sizeZ);
   const level = Int32Array.from(ground.grid.heightTicks);
   const yard = new Uint8Array(mask.length);
-  const overhead = new Int32Array(mask.length).fill(0x7fffffff);
+  const { overhead } = ground;
   const index = (x: number, z: number) => {
     const inside = x >= minX && x < minX + sizeX && z >= minZ && z < minZ + sizeZ;
     return inside ? (z - minZ) * sizeX + (x - minX) : -1;

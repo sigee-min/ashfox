@@ -146,6 +146,7 @@ export interface PlanSurface {
   readonly patchBlocks: number;
   readonly layers: readonly WorldSurfaceLayer[];
   readonly decoration?: WorldDecoration;
+  readonly decorationHeight?: number;
 }
 
 /** What a column is, as the index in `TileColumns.role`; `built` holds a constructed surface. */
@@ -153,6 +154,11 @@ export const GROUND_ROLES = ['top', 'shore', 'rock', 'bed', 'built'] as const;
 export type GroundRole = Exclude<(typeof GROUND_ROLES)[number], 'built'>;
 
 export interface PlanGround {
+  readonly domain: GroundFamily;
+  readonly families: ReadonlyMap<string, GroundFamily>;
+  readonly shoreBlocks: number;
+}
+export interface GroundFamily {
   /** Index in `surfaces` of each role and of the soil under the skin. */
   readonly surfaceOf: Readonly<Record<GroundRole | 'soil', number>>;
   /** Depth of `soil` below the skin; further down lies the surface of `rock`. */
@@ -164,7 +170,28 @@ export interface PlanGround {
 }
 
 /** One entry per column of a tile, row by row, `z * tileBlocks + x` from its least corner. */
+export interface GroundChoice {
+  /** Changes below the first rock band, ordered from top to bottom. */
+  readonly beds?: readonly {
+    readonly high: number;
+    readonly rockId: number;
+    readonly rock: number;
+  }[];
+  readonly soilId: number;
+  readonly rockId: number;
+  readonly soilDepth: number;
+  readonly role: number;
+  readonly surface: number;
+  readonly layer: number;
+  readonly soil: number;
+  readonly rock: number;
+}
+
 export interface TileColumns {
+  readonly soilId: Uint8Array;
+  readonly rockId: Uint8Array;
+  readonly soilDepth: Uint16Array;
+  readonly strata: ReadonlyMap<number, ReadonlyMap<number, GroundChoice>>;
   /** Index in `GROUND_ROLES`. */
   readonly role: Uint8Array;
   /** Index in `surfaces` of the skin, and its layer. */
@@ -255,16 +282,18 @@ export interface TileContent {
 }
 
 export interface RegionalPlan {
-  readonly field: TerrainField;
+  /** Weather and ambience apply to every contributor with their full combined weight. */
+  readonly field: TerrainField & {
+    /** Of the look, as written there. */
+    readonly weather?: LookWeatherSpec;
+    /** The rules of the world audio, as written there. */
+    readonly ambience: readonly WorldAmbienceRule[];
+  };
   readonly seed: number;
   readonly terrain: RegionTerrainSpec;
   readonly summary: CatchmentSummary;
   readonly surfaces: readonly PlanSurface[];
   readonly ground: PlanGround;
-  /** Of the look, as written there. */
-  readonly weather?: LookWeatherSpec;
-  /** The rules of the world audio, as written there. */
-  readonly ambience: readonly WorldAmbienceRule[];
   /** What the author should hear about; none of it stops the build. */
   readonly warnings: readonly {
     readonly severity: 'warning';
