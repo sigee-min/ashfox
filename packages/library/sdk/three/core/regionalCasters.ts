@@ -190,19 +190,12 @@ function placeRange(draw: THREE.Mesh, caster: THREE.InstancedMesh, slot: number)
   }
 }
 
-export function appendPointCaster(
+function appendOtherCasters(
   out: ThreePointShadowCaster[],
-  caster: ThreePointShadowCaster,
-  source: string | undefined,
+  caster: THREE.InstancedMesh,
+  slots: Instances | number,
+  batch: { others?: THREE.InstancedMesh },
 ) {
-  const layout = source ? masks.get(caster) : undefined;
-  const slots = layout && layout.sources.get(source!);
-  if (!layout || slots === undefined || !(caster instanceof THREE.InstancedMesh)) {
-    out.push(caster);
-    return;
-  }
-  let batch = scratch.get(caster);
-  if (!batch) scratch.set(caster, (batch = { runs: [] }));
   const { geometry, material } = caster;
   if ((typeof slots === 'number' ? 1 : slots.size) < caster.count) {
     if (!batch.others) {
@@ -224,6 +217,22 @@ export function appendPointCaster(
     other.customDistanceMaterial = caster.customDistanceMaterial;
     out.push(other);
   }
+}
+export function appendPointCaster(
+  out: ThreePointShadowCaster[],
+  caster: ThreePointShadowCaster,
+  source: string | undefined,
+) {
+  const layout = source ? masks.get(caster) : undefined;
+  const slots = layout && layout.sources.get(source!);
+  if (!layout || slots === undefined || !(caster instanceof THREE.InstancedMesh)) {
+    out.push(caster);
+    return;
+  }
+  let batch = scratch.get(caster);
+  if (!batch) scratch.set(caster, (batch = { runs: [] }));
+  const { geometry } = caster;
+  appendOtherCasters(out, caster, slots, batch);
   if (typeof slots === 'number') return;
   let used = 0;
   for (const [slot, skip] of slots) {

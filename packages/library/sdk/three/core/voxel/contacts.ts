@@ -129,20 +129,31 @@ class VoxelContacts {
         (wz + (frame?.z ?? 0)) * meters,
         (value.bits & 60) | ((value.bits + yaw) & 3) | off,
       );
-      const heads = this.header.archetypes[key]!.lights;
-      if (heads?.length) {
-        for (const head of heads) {
-          const source = [x, y, z, head.id].join('/');
-          (batch.casters ??= new Map()).set(
-            owner ? owner + '/' + source : source,
-            batch.values.length / 4 - 1,
-          );
-        }
-        let lamps = this.lamps.get(owner);
-        if (!lamps) this.lamps.set(owner, (lamps = []));
-        lamps.push(key, x, y, z, value.bits | off);
-      }
+      this.recordLamp(batch, owner, key, x, y, z, value.bits | off);
       this.modelBoxes(world, tile, owner, x, y, z, value);
+    }
+  }
+  private recordLamp(
+    batch: RegionalCellRows,
+    owner: string,
+    key: number,
+    x: number,
+    y: number,
+    z: number,
+    bits: number,
+  ) {
+    const heads = this.header.archetypes[key]!.lights;
+    if (heads?.length) {
+      for (const head of heads) {
+        const source = [x, y, z, head.id].join('/');
+        (batch.casters ??= new Map()).set(
+          owner ? owner + '/' + source : source,
+          batch.values.length / 4 - 1,
+        );
+      }
+      let lamps = this.lamps.get(owner);
+      if (!lamps) this.lamps.set(owner, (lamps = []));
+      lamps.push(key, x, y, z, bits);
     }
   }
   private modelBoxes(
