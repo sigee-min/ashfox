@@ -32,7 +32,6 @@ export interface WaterPresetFields {
   readonly clarity: number;
   readonly foamColor: readonly [number, number, number];
   readonly godRayStrength: number;
-  readonly underwaterClarity: number;
 }
 
 interface ResolvedWorldWaterLibrary {
@@ -77,7 +76,6 @@ const projectWater = ({ id: design, value: v }: RecordEntry<'water_preset'>): Wa
     clarity: v.clarity,
     foamColor: Object.freeze([v.foam_r, v.foam_g, v.foam_b] as const),
     godRayStrength: v.god_rays,
-    underwaterClarity: v.underwater_clarity,
   });
 };
 

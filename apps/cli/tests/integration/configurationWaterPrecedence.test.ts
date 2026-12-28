@@ -21,6 +21,7 @@ void withTempDir('ashfox-config-water-set-', async (temp) => {
       {
         ASHFOX_WATER_WAVE_AMPLITUDE: '2.5',
         ASHFOX_WATER_FOAM_STRENGTH: '1.5',
+        ASHFOX_WATER_GOD_RAY_STRENGTH: '0.9',
         ASHFOX_WATER_REFRACTION: '1.4',
       },
     ),
@@ -31,6 +32,7 @@ void withTempDir('ashfox-config-water-set-', async (temp) => {
       [0.4, 2.5, 1.4, 0],
       body.id,
     );
+    assert.equal(body.godRayStrength, 0.9);
     assert.equal(body.causticStrength, 1.8);
     assert.equal(body.flowSpeedMps, plain.water[i]!.flowSpeedMps * 4);
     assert.equal(body.waveClock, 4);

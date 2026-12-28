@@ -47,7 +47,7 @@ const BODY_UNIFORMS = [
   'uBodyWaves',
   'uBodyMotion', // motion clock, flow speed (m/s), ripple slope, refraction
   'uBodyFoam', // strength, style, band width (m), persistence (s)
-  'uBodyLight', // clarity, caustics, god rays, underwater clarity
+  'uBodyLight', // clarity, caustics, god rays
   'uBodyFoamColor', // rgb, roughness
   'uBodyAbsorb', // rgb, toksvig distance (m)
   'uBodyShoreAbsorb', // rgb, toksvig roughness gain
@@ -162,7 +162,7 @@ export function applyWaterUniformConfig(
     resolved?.clarity ?? d.clarity,
     resolved?.causticStrength ?? d.causticsStrength,
     resolved?.godRayStrength ?? cfg?.godRayStrength ?? d.godRayStrength,
-    resolved?.underwaterClarity ?? cfg?.underwaterClarity ?? d.underwaterClarity,
+    0,
   );
   const foam = at('uBodyFoamColor');
   const [r, g, b] = resolved?.foamColor ?? WORLD_WATER_TUNING.foamColor;

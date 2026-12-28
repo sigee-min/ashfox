@@ -18,7 +18,6 @@ export interface AshfoxWaterSettings {
   readonly foamStrength: number;
   readonly causticsStrength: number;
   readonly godRayStrength: number;
-  readonly underwaterClarity: number;
 }
 
 export interface AshfoxAuditSettings {

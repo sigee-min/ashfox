@@ -67,8 +67,6 @@ pub struct AshfoxWaterOptics {
     pub clarity: f32,
     /// Authored god ray strength.
     pub god_ray_strength: f32,
-    /// Authored underwater clarity.
-    pub underwater_clarity: f32,
 }
 
 impl From<&AshfoxWaterBody> for AshfoxWaterOptics {
@@ -102,7 +100,6 @@ impl From<&AshfoxWaterBody> for AshfoxWaterOptics {
             wave_steepness: body.wave_steepness,
             clarity: body.clarity,
             god_ray_strength: body.god_ray_strength,
-            underwater_clarity: body.underwater_clarity,
         }
     }
 }

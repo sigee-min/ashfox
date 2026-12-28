@@ -27,7 +27,6 @@ struct AshfoxWaterOptics {
     wave_steepness: f32,
     clarity: f32,
     god_ray_strength: f32,
-    underwater_clarity: f32,
 }
 
 struct AshfoxWaterParams {

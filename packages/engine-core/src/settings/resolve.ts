@@ -58,7 +58,6 @@ export const SETTINGS_DESCRIPTORS: readonly SettingsDescriptor[] = Object.freeze
   descriptor('water.foamStrength', 'ASHFOX_WATER_FOAM_STRENGTH', numberField(0, 2)),
   descriptor('water.causticsStrength', 'ASHFOX_WATER_CAUSTICS_STRENGTH', numberField(0, 2)),
   descriptor('water.godRayStrength', 'ASHFOX_WATER_GOD_RAY_STRENGTH', numberField(0, 2)),
-  descriptor('water.underwaterClarity', 'ASHFOX_WATER_UNDERWATER_CLARITY', numberField(0, 1)),
   descriptor(
     'audit.spriteColorLimit',
     'ASHFOX_AUDIT_SPRITE_COLOR_LIMIT',

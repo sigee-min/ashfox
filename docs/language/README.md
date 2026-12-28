@@ -1355,7 +1355,6 @@ Water
 | `foam_g` | `{"kind":"number","unit":"ratio"}` | false | — | Foam colour, linear green. |
 | `foam_b` | `{"kind":"number","unit":"ratio"}` | false | — | Foam colour, linear blue. |
 | `god_rays` | `{"kind":"number","unit":"ratio","min":0,"max":2}` | false | — | Strength of light shafts seen under water. |
-| `underwater_clarity` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | false | — | Clarity of the view under water, 0 to 1. |
 | `shore_extinction_r` | `{"kind":"number","unit":"ratio"}` | true | — | Shore extinction r. |
 | `shore_extinction_g` | `{"kind":"number","unit":"ratio"}` | true | — | Shore extinction g. |
 | `shore_extinction_b` | `{"kind":"number","unit":"ratio"}` | true | — | Shore extinction b. |

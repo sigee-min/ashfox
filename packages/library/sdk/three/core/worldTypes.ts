@@ -41,7 +41,6 @@ export interface AshfoxWetnessUniforms {
 export interface AshfoxExportedWaterConfig {
   readonly flowSpeed?: number;
   readonly godRayStrength?: number;
-  readonly underwaterClarity?: number;
 }
 
 export interface AshfoxWorldWaterEnv {
