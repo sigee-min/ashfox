@@ -436,18 +436,19 @@ fn start(
         layer.priority = layer.priority.saturating_add(r.priority);
         let seed = r.seed.unwrap_or(scene.seed);
         scene.seed = scene.seed.wrapping_add(1);
-        // The fixed crossing is already due, even when the host does not drive deadlines.
-        scene.tick = scene.tick.max(f.tick);
-        scene.play(Sound {
-            emitter: id,
-            target: f.target.filter(|_| r.follow),
-            point: f.pose.translation,
-            layer,
-            intensity: 1.,
-            seed,
-            tick: f.tick,
-            deadline: u64::MAX,
-        });
+        scene.play_on(
+            Sound {
+                emitter: id,
+                target: f.target.filter(|_| r.follow),
+                point: f.pose.translation,
+                layer,
+                intensity: 1.,
+                seed,
+                tick: f.tick,
+                deadline: u64::MAX,
+            },
+            crate::audio::SoundClock::Feedback,
+        );
     }
     #[cfg(feature = "client")]
     if let (Some(_), Some(effect)) = (visuals.effects, &r.effect) {

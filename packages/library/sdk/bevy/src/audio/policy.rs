@@ -100,7 +100,8 @@ struct Bag {
     variants: Vec<String>,
     last: Option<usize>,
     remaining: Vec<usize>,
-    tick: Option<u64>,
+    host_tick: Option<u64>,
+    impact_tick: Option<(u64, u64)>,
 }
 
 impl Bag {
@@ -217,13 +218,14 @@ impl VoicePool {
     }
     /// Commit once in occurrence order against the current ordered variant list.
     pub fn admit(&mut self, next: Voice, variants: &[&str], seed: u32) -> Admission {
-        self.admit_scoped(next, variants.iter().copied(), seed, usize::MAX)
+        self.admit_scoped(next, variants.iter().copied(), seed, None, usize::MAX)
     }
     pub(super) fn admit_scoped<'a>(
         &mut self,
         next: Voice,
         variants: impl ExactSizeIterator<Item = &'a str> + Clone,
         seed: u32,
+        epoch: Option<u64>,
         ceiling: usize,
     ) -> Admission {
         let layer = &next.layer;
@@ -241,10 +243,14 @@ impl VoicePool {
             .or_default()
             .entry(layer.sound.clone())
             .or_default();
-        if bag
-            .tick
-            .is_some_and(|t| next.tick < t || next.tick - t < layer.cooldown_ticks)
-        {
+        let previous = match epoch {
+            None => bag.host_tick,
+            Some(epoch) => bag
+                .impact_tick
+                .filter(|(e, _)| *e == epoch)
+                .map(|(_, tick)| tick),
+        };
+        if previous.is_some_and(|t| next.tick < t || next.tick - t < layer.cooldown_ticks) {
             return Admission::Cooldown;
         }
         let category_limit = self.buses[layer.category as usize].limit.min(ceiling);
@@ -271,7 +277,10 @@ impl VoicePool {
             return Admission::Refused;
         }
         let steal = victim.map(|v| v.id);
-        bag.tick = Some(next.tick);
+        match epoch {
+            None => bag.host_tick = Some(next.tick),
+            Some(epoch) => bag.impact_tick = Some((epoch, next.tick)),
+        }
         let variant = bag.draw(variants, seed, explicit);
         if let Some(id) = steal {
             self.release(id);
