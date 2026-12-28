@@ -76,7 +76,7 @@ renderer.setAnimationLoop((now) => {
 });
 ```
 
-Shadow maps cost extra rendering passes and GPU memory. To leave shadows off, keep `renderer.shadowMap.enabled` false. Ashfox reports requested shadows once per affected renderer attachment through `onDiagnostic` or a Three.js warning and leaves the host setting alone. The `lighting.shadowLights` limit applies only to point lights. Even the mobile tier uses a sun cascade with the atmosphere enabled.
+Shadow maps cost extra rendering passes and GPU memory. To leave shadows off, keep `renderer.shadowMap.enabled` false. Ashfox reports requested shadows once per affected world through `onDiagnostic` or a Three.js warning and leaves the host setting alone. The `lighting.shadowLights` limit applies only to point lights. Even the mobile tier uses a sun cascade with the atmosphere enabled.
 
 Unzip the showcase’s `voxel_game.zip` into a `voxel_game/` folder beside the page. Replace the `runtime` and `world` declarations above with this block and keep the same render loop. The heron fishes until your game calls `await heron.setDamageState('damaged')`, which cues it to rest.
 
@@ -327,6 +327,7 @@ Enable `flags.wet` and set weather `wetness` and `puddle_level` in [0, 1]. An ex
 ### Three.js
 
 - `runtime.loadWorld(idOrUrl)` loads a published world by its manifest id or the URL of its `current.json`, and resolves once the view from its start stands.
+- A world keeps the renderer supplied to `loadWorld` or inherited from the runtime. Call `world.attachAtmosphere()` to use that renderer or `world.attachAtmosphere(renderer, camera)` to change cameras on it. Passing another renderer throws immediately and leaves the world unchanged. Open a new world on that renderer instead.
 - Tiles load and leave with the camera given to `world.update(dt, camera)`. `world.streamAround(cameraOrPos)` resolves once the view from there stands; `world.shownTiles()`, `world.onTile(listener)` and `world.stats()` report what is drawn.
 - Query `world.findPath`, `world.isWalkableAt`, `world.heightAt` and `world.sampleVerticalSpanAt` over the loaded finest ground.
 - `world.dispose()` unloads every tile and releases GPU resources.

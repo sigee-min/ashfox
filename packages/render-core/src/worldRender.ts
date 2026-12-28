@@ -98,7 +98,6 @@ interface WorldRenderHost {
   readonly sdk: ObservationSdk;
   readonly quality: WorldObservationLook['quality'];
   readonly scene: THREE.Scene;
-  readonly renderer: THREE.WebGLRenderer;
   readonly runtime: ThreeSdk.AshfoxRuntime;
 }
 
@@ -190,14 +189,13 @@ class ObservationWorld {
     hooks?: CaptureHooks,
   ): Promise<void> {
     const onPrepared = hooks?.onPrepared;
-    const { renderer } = this.host;
     const lookChanged = this.selectLook(payload);
     const camera = buildObservationCamera(this.host.sdk, this.handle.root, payload, aspect);
     this.handle.setCamera(payload.resolvedCamera);
     this.host.sdk.setWorldCamera(this.handle.root, payload.resolvedCamera, camera, payload.lookAt);
     const first = !this.attached;
     if (first) {
-      this.handle.attachAtmosphere(renderer, camera);
+      this.handle.attachAtmosphere(undefined, camera);
       this.attached = true;
     }
     this.applyStageAndWeather(payload, lookChanged);
@@ -261,7 +259,7 @@ export class WorldObservationRenderer {
       loader: this.loader,
       fetchFn: fetch,
     });
-    this.host = { sdk: this.sdk, quality, scene, renderer: this.renderer, runtime };
+    this.host = { sdk: this.sdk, quality, scene, runtime };
     return this.host;
   }
 

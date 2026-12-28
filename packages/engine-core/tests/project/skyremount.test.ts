@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { generateAllRuntimeSdks } from '../../src';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
+import { testCamera } from '../support/worldatmo';
 import { registerTest } from '../support/pending';
 import { regionalFixture, REGIONAL_PAGE } from '../support/regionalworld';
 
@@ -49,8 +50,12 @@ const run = async (): Promise<void> => {
         // Only the sky is under test, with what ground the bounds of the coarse tiles bring into view.
         cA.position.set(48, 30, 60); cA.lookAt(0, 200, 0);
         cB.position.copy(cA.position); cB.lookAt(0, 200, 0);
-        const rtA = createAshfoxRuntime({ scene: sA, renderer: rA, fetchFn });
-        const rtB = createAshfoxRuntime({ scene: sB, renderer: rB, fetchFn });
+        const warnings: string[] = [], onDiagnostic = d => warnings.push(d.code);
+        const rtA = createAshfoxRuntime({ scene: sA, renderer: rA, fetchFn, onDiagnostic });
+        const rtB = createAshfoxRuntime({ scene: sB, renderer: rB, fetchFn, onDiagnostic });
+        const second = createAshfoxRuntime({ scene: new THREE.Scene(), fetchFn });
+        await second.loadWorld('current.json').then(() => ok(false, 'renderer required'), e => ok(/needs a renderer/.test(String(e)), 'renderer required'));
+        second.dispose();
         const mount = async (rt: typeof rtA, camera: THREE.PerspectiveCamera) => {
           // Two lamp lights are enough to tell a sky program of a lit scene from one of an unlit one.
           const world = await rt.loadWorld('current.json', { camera, quality: 'high', transcoder, lighting: { maxLights: 2 } });
@@ -88,6 +93,21 @@ const run = async (): Promise<void> => {
         const sibling = createAshfoxRuntime({ scene: siblingScene, renderer: rA, fetchFn });
         const siblingWorld = await mount(sibling, cA);
         const wR = await mount(rtA, cA);
+        const lights = (scene: THREE.Scene) => scene.getObjectsByProperty('isLight', true).map(l => [l.type, l.castShadow]);
+        const state = () => JSON.stringify([rA.shadowMap.enabled, rB.shadowMap.enabled, snap(rA), snap(rB), rA.info.render.calls, rB.info.render.calls, lights(sA), lights(sB), warnings]);
+        const refuse = (w: typeof wR, other: THREE.WebGLRenderer, camera: THREE.Camera) => {
+          const before = state(), atmo = w.atmosphere, producers = w.producers, post = w.postStats; let error = '';
+          try { w.attachAtmosphere(other, camera); } catch (e) { error = String(e); }
+          ok(/open a new world/i.test(error), 'foreign renderer refused');
+          eq(state(), before, 'lights, diagnostics and resources unchanged'); eq(w.atmosphere, atmo, 'same atmosphere'); eq(w.producers, producers, 'same producers'); eq(w.postStats, post, 'same post');
+        };
+        const spare = cA.clone(); eq(wR.attachAtmosphere(rA, spare), wR.attachAtmosphere(), 'same renderer');
+        rB.shadowMap.enabled = true;
+        const pending = wR.streamAround(spare); refuse(wR, rB, cB); refuse(wB, rA, spare);
+        rB.shadowMap.enabled = false;
+        wR.setCamera(p.lens); eq(spare.fov, p.lens.fov, 'changed camera retained'); eq(cB.fov, 46, 'other lens untouched');
+        eq((await pending).failed, 0, 'pending preparation completed');
+        wR.attachAtmosphere(undefined, cA);
         draw(rA, glA, sA, cA);
         const groundCam = cA.clone(); groundCam.lookAt(0, 10, 0);
         siblingWorld.updateStill(groundCam, 0); rA.render(siblingScene, groundCam);
@@ -136,7 +156,7 @@ const run = async (): Promise<void> => {
       } finally { THREE.PMREMGenerator.prototype.fromCubemap = oFC; rA.dispose(); rA.forceContextLoss(); rB.dispose(); rB.forceContextLoss(); }
     }
     `,
-    await regionalFixture(),
+    { ...(await regionalFixture()), lens: testCamera(0, { fov: 33 }).camera },
   );
   assert.equal(res.ok, true);
   assert.equal(res.glErr, 0, 'zero WebGL2 errors in skyremount');

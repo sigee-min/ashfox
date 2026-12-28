@@ -230,7 +230,6 @@ class RegionalWorld {
   private incoming: AshfoxWorldParticlesController | undefined;
   private reader: ReturnType<typeof createRegionalTileReader> | undefined;
   private ambience: Awaited<ReturnType<typeof createWorldAmbience>> | undefined;
-  private renderer: THREE.WebGLRenderer;
   private warnedShadows = false;
   private post?: AshfoxPostGraph;
   private frameDelta = 0;
@@ -345,7 +344,6 @@ class RegionalWorld {
       worldState: this.worldState,
       heightRange: [heightMin, Math.max(heightMin + 1, heightMax)],
     });
-    this.renderer = options.renderer;
     this.attachedCamera = options.camera;
     this.water = createWaterSurfaceRegistry({
       seaLevel: world.seaLevel,
@@ -374,7 +372,7 @@ class RegionalWorld {
       this.textures,
       (archetype, error) => this.failures.push({ label: archetype.id, error }),
       life.signal,
-      (texture, signal) => this.textures.uploads.texture(this.renderer, texture, signal),
+      (texture, signal) => this.textures.uploads.texture(options.renderer, texture, signal),
       async (key, model, current) => {
         // Files and textures can arrive before the sky, but every instance
         // must receive the same atmospheric hooks when its material is bound.
@@ -411,7 +409,7 @@ class RegionalWorld {
         await Promise.all([
           this.entered && this.programs.linked(current),
           this.textures.uploads.geometry(
-            this.renderer,
+            options.renderer,
             data.meshes,
             signal,
             () => current() && valid(),
@@ -529,7 +527,7 @@ class RegionalWorld {
 
   private spawnCamera(position: [number, number, number]) {
     const { start } = this.world;
-    const size = this.renderer.getDrawingBufferSize?.(new THREE.Vector2());
+    const size = this.options.renderer.getDrawingBufferSize?.(new THREE.Vector2());
     const camera = new THREE.PerspectiveCamera(
       start.camera.fov,
       size?.y ? size.x / size.y : 1,
@@ -555,7 +553,12 @@ class RegionalWorld {
     const { options, source, root, handle } = this;
     const { scene, signal } = options;
     try {
-      this.listen();
+      options.renderer.domElement?.addEventListener('webglcontextlost', this.releaseContext, {
+        signal: this.life.signal,
+      });
+      options.renderer.domElement?.addEventListener('webglcontextrestored', this.restoreContext, {
+        signal: this.life.signal,
+      });
       this.weather.setOcclusionQuery((wx, wz) =>
         Math.max(this.roofAt(wx, wz), this.queries.heightAt(wx, wz) ?? -Infinity),
       );
@@ -565,7 +568,10 @@ class RegionalWorld {
       // The bake links go ahead of the post queue. Read the ring while both link.
       this.skyReady = this.prepareSky();
       this.ensureProducers(options.enableAtmosphere ?? true);
-      if (options.camera instanceof THREE.PerspectiveCamera && 'isWebGLRenderer' in this.renderer)
+      if (
+        options.camera instanceof THREE.PerspectiveCamera &&
+        'isWebGLRenderer' in options.renderer
+      )
         this.preparation = this.ensurePost().prewarm(scene, options.camera, {
           producers: this.producers,
         });
@@ -584,7 +590,7 @@ class RegionalWorld {
           this.reader.loader,
           this.spatial,
           root,
-          this.renderer,
+          options.renderer,
           options.fetchFn ?? fetch,
           this.life.signal,
           this.hiddenProps,
@@ -635,17 +641,14 @@ class RegionalWorld {
   }
 
   private async prepareSky(): Promise<void> {
-    const { options, renderer } = this;
+    const { options } = this;
+    const { renderer } = options;
     if (!(options.enableAtmosphere ?? Boolean(renderer))) return;
     this.releaseSky = registerSkyBakeOwner(renderer);
     this.programs.track(startSkyBakes(renderer));
     await this.programs.linked();
     this.life.signal.throwIfAborted();
-    await prepareWorldSky(
-      this.root,
-      () => this.attachAtmosphere(renderer, options.camera),
-      this.life.signal,
-    );
+    await prepareWorldSky(this.root, () => this.attachAtmosphere(options.camera), this.life.signal);
     this.life.signal.throwIfAborted();
   }
 
@@ -662,7 +665,7 @@ class RegionalWorld {
       {
         root: this.root,
         leaves: (id, base) => this.spatial.restored(id, base),
-        context: () => this.renderer.getContext?.() as WebGL2RenderingContext | undefined,
+        context: () => options.renderer.getContext?.() as WebGL2RenderingContext | undefined,
         waterMeshes: water.meshes,
         adoptWaterConfig: water.adoptExportedConfig,
         atmosphere: () => this.atmosphere,
@@ -915,7 +918,7 @@ class RegionalWorld {
     const model = this.root.matrixWorld.clone();
     const size = output
       ? new THREE.Vector2(...output)
-      : this.renderer.getDrawingBufferSize(new THREE.Vector2());
+      : this.options.renderer.getDrawingBufferSize(new THREE.Vector2());
     if (!(size.x > 0 && size.y > 0)) throw new RangeError('The physical viewport must be positive');
     this.prospective = { position, view, projection, model, size };
     const m = projection.clone().multiply(view).multiply(model);
@@ -929,7 +932,7 @@ class RegionalWorld {
 
   private retarget(reach: number): void {
     const camera = this.viewed;
-    const size = camera && this.renderer.getDrawingBufferSize?.(new THREE.Vector2());
+    const size = camera && this.options.renderer.getDrawingBufferSize?.(new THREE.Vector2());
     if (!camera || !size || !(size.x > 0 && size.y > 0)) {
       this.stream.retarget(this.eye, reach);
       return;
@@ -963,7 +966,11 @@ class RegionalWorld {
 
   private ensureProducers(sun: boolean): void {
     const point = this.lighting.hasPointShadows();
-    if (!this.warnedShadows && this.renderer.shadowMap?.enabled === false && (sun || point)) {
+    if (
+      !this.warnedShadows &&
+      this.options.renderer.shadowMap?.enabled === false &&
+      (sun || point)
+    ) {
       this.warnedShadows = true;
       const lights = sun && point ? 'sun and point' : sun ? 'sun' : 'point';
       const message = `World ${lights} shadows are off. Set renderer.shadowMap.enabled = true before creating the runtime to enable them.`;
@@ -975,7 +982,7 @@ class RegionalWorld {
     this.producers = createPhase2FrameController({
       roomField: this.lighting.rooms,
       root: this.root,
-      renderer: this.renderer,
+      renderer: this.options.renderer,
       tier: this.quality,
       getResidentChunks: this.bricks.resident,
       eye: this.eyePoint,
@@ -1240,18 +1247,7 @@ class RegionalWorld {
     this.options.scene.fog = new THREE.FogExp2(stage.fogColor, density);
   }
 
-  private attachAtmosphere(
-    nextRenderer?: THREE.WebGLRenderer,
-    camera?: THREE.Camera,
-    enabled = true,
-  ): AshfoxWorldAtmosphere {
-    if (nextRenderer && nextRenderer !== this.renderer) {
-      this.releasePost();
-      this.unlisten();
-      this.renderer = nextRenderer;
-      this.listen();
-      this.warnedShadows = false;
-    }
+  private attachAtmosphere(camera?: THREE.Camera, enabled = true): AshfoxWorldAtmosphere {
     this.attachedCamera = camera ?? this.attachedCamera;
     if (this.activeCamera) applyWorldLens(this.attachedCamera, this.activeCamera);
     this.ensureProducers(enabled);
@@ -1261,8 +1257,8 @@ class RegionalWorld {
   }
 
   private createAtmosphere(camera: THREE.Camera | undefined, enabled: boolean) {
-    this.releaseSky ??= registerSkyBakeOwner(this.renderer);
-    const atmosphere = createAshfoxWorldAtmosphere(this.options.scene, this.renderer, {
+    this.releaseSky ??= registerSkyBakeOwner(this.options.renderer);
+    const atmosphere = createAshfoxWorldAtmosphere(this.options.scene, this.options.renderer, {
       quality: this.quality,
       wetnessController: this.wetness,
       startSky: (sky, anchors, fill) => {
@@ -1407,7 +1403,7 @@ class RegionalWorld {
     this.slowFrames = 0;
     this.effectWeight = 1;
     this.post?.setTier(quality);
-    if (attached) this.attachAtmosphere(this.renderer, this.attachedCamera, enabled);
+    if (attached) this.attachAtmosphere(this.attachedCamera, enabled);
   }
 
   private setTimeStage(stage: string, fraction = 0) {
@@ -1466,16 +1462,6 @@ class RegionalWorld {
     };
   }
 
-  private listen(): void {
-    this.renderer.domElement?.addEventListener('webglcontextlost', this.releaseContext);
-    this.renderer.domElement?.addEventListener('webglcontextrestored', this.restoreContext);
-  }
-
-  private unlisten(): void {
-    this.renderer.domElement?.removeEventListener('webglcontextlost', this.releaseContext);
-    this.renderer.domElement?.removeEventListener('webglcontextrestored', this.restoreContext);
-  }
-
   // Three rebuilds its caches on restore. Retire their disposal listeners while
   // they still refer to this context, keeping the resident CPU data intact.
   private readonly releaseContext = (): void => {
@@ -1493,12 +1479,16 @@ class RegionalWorld {
 
   private readonly restoreContext = (): void => {
     this.textures.uploads.resume();
-    this.programs = createRegionalPrograms(this.renderer, this.options.scene, this.life.signal);
+    this.programs = createRegionalPrograms(
+      this.options.renderer,
+      this.options.scene,
+      this.life.signal,
+    );
     const active = this.atmosphere?.isActive() ?? false;
     if (active && this.sky)
       this.warmSky(
         anchorSkyPrograms(
-          this.renderer,
+          this.options.renderer,
           this.sky.geometry,
           this.options.scene,
           this.attachedCamera,
@@ -1520,17 +1510,13 @@ class RegionalWorld {
 
   private releasePasses(): void {
     this.programs.dispose();
-    this.releasePost();
+    this.post?.dispose();
+    this.post = undefined;
     const sceneData = this.sceneData();
     if (this.producers && sceneData.__ashfoxPhase2Producers === this.producers)
       delete sceneData.__ashfoxPhase2Producers;
     this.producers?.dispose();
     this.producers = undefined;
-  }
-
-  private releasePost(): void {
-    this.post?.dispose();
-    this.post = undefined;
   }
 
   private adaptPost(camera: THREE.Camera, dt: number, cut: boolean): number {
@@ -1557,11 +1543,12 @@ class RegionalWorld {
   }
 
   private ensurePost() {
-    return (this.post ??= new AshfoxPostGraph(this.renderer, this.quality));
+    return (this.post ??= new AshfoxPostGraph(this.options.renderer, this.quality));
   }
 
   private render(camera: THREE.Camera, options?: AshfoxWorldRenderOptions): boolean {
-    const { renderer, producers, root } = this;
+    const { producers, root } = this;
+    const { renderer } = this.options;
     if (this.disposed || !renderer || !(camera instanceof THREE.PerspectiveCamera)) return false;
     const gl = renderer.getContext?.();
     if (!gl || gl.isContextLost() || !producers || producers.isDisposed()) return false;
@@ -1617,7 +1604,6 @@ class RegionalWorld {
     this.life.abort();
     this.ambience?.dispose();
     this.bricks.dispose();
-    this.unlisten();
     this.releasePasses();
     // Release the models charged to the last visible rooms before retiring the stream.
     this.interiors.update([], this.eyePoint, this.events);
@@ -1741,7 +1727,13 @@ class RegionalWorld {
       updateFlora: (dt) => {
         if (!this.disposed && dt > 0) clock.advance(dt);
       },
-      attachAtmosphere: (nextRenderer, camera) => this.attachAtmosphere(nextRenderer, camera),
+      attachAtmosphere: (renderer, camera) => {
+        if (renderer !== undefined && renderer !== this.options.renderer)
+          throw new Error(
+            'Cannot change the renderer of a loaded world. Open a new world on that renderer.',
+          );
+        return this.attachAtmosphere(camera);
+      },
       render: (camera, options) => this.render(camera, options),
       update: (dt, camera) => {
         if (!this.disposed) this.frame(dt, camera, false);

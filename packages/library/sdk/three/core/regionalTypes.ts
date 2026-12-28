@@ -133,6 +133,8 @@ export interface AshfoxRegionalWorldHandle {
   setWaterMaterial(material: THREE.Material): void;
   updateWater(dt: number): void;
   updateFlora(dt: number): void;
+  /** Omit the renderer or pass the one used to open this world. Passing a different
+   * renderer throws before the camera changes. Open a new world to use it there. */
   attachAtmosphere(renderer?: THREE.WebGLRenderer, camera?: THREE.Camera): AshfoxWorldAtmosphere;
   /** Draw one graded frame. Returns false if the output is unavailable.
    * With post enabled, opening prepares world.render, while streamAround also
