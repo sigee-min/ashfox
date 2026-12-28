@@ -390,6 +390,9 @@ objectNormal = ashfoxNormal(objectNormal);`,
         '#include <shadowmap_vertex>',
         `#ifdef ASHFOX_INSTANCE_AXIS_BIAS
 bool ashfoxAxisBias = normal.x >= 8.0;
+#ifndef ASHFOX_POM_BEYOND_FADE
+ashfoxAxisBias = ashfoxAxisBias && !uAshfoxOpenAir;
+#endif
 ${arrayShadowVertex}
 #else
 #include <shadowmap_vertex>

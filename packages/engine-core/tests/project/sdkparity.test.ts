@@ -966,7 +966,7 @@ registerTest(
           doors.update(0, cam); doors.render(cam);
           const hall = cam.clone(), links = renderer.info.programs!.length;
           const shells = renderer.info.programs!.filter(p => p.name === 'kiln_hall_opaque');
-          if (shells.length !== 4) throw Error('Expected one shared hall program per relief and room state, got ' + shells.length);
+          if (shells.length !== 2) throw Error('Expected one shared hall program per relief mode, got ' + shells.length);
           if (doors.poseLeaf({ placement: 'lot:3:w:3:w/place:homes:-29:-50', leaf: 'door/8/4/10',
             generation: doors.spatial.revision.generation, expectedRevision: 0, value: 75 }) !== 1) throw Error('Hall door did not open');
           hall.position.set(-12.5, 7.5, -36.5); hall.lookAt(-12.5, 7.5, -37.5); hall.updateMatrixWorld(true);

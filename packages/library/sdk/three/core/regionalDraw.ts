@@ -30,12 +30,7 @@ import { bindInstanceProgram, bindLeafPalette, leafPalettes } from './regionalLe
 import { PlacementLeaves, regionalBody } from './spatial/regional';
 import { ClusterDraw, type ClusterSource, type RegionalArchetypePart } from './regionalClusters';
 import { threeAdapter, type ThreeGltf } from './adapter';
-import {
-  getArrayCutout,
-  getArraySurface,
-  patchArrayCutout,
-  type ArraySurface,
-} from './arraySurface';
+import { getArrayCutout, patchArrayCutout, type ArraySurface } from './arraySurface';
 import {
   createRegionalRelief,
   type RegionalRelief,
@@ -92,33 +87,8 @@ export const disposeRegionalMaterial = (material: THREE.Material): void => {
   material.dispose();
 };
 
-// Only a batch made entirely of closed exteriors can skip the room lookup.
-// A shared prop or facade returns to the room program as soon as one instance enters.
-const openAir = (mesh: THREE.Mesh, outdoor: boolean) => {
-  const { material } = mesh;
-  if (!(material instanceof THREE.MeshStandardMaterial)) return;
-  // Panes have no relief axes to specialize. A door only changes their room lookup.
-  if (material.transparent && !getArraySurface(material)) {
-    material.userData.__ashfoxOpenAir = outdoor;
-    return;
-  }
-  if (!!material.defines?.ASHFOX_OPEN_AIR === outdoor) return;
-  material.defines = { ...material.defines };
-  if (outdoor) material.defines.ASHFOX_OPEN_AIR = 1;
-  else delete material.defines.ASHFOX_OPEN_AIR;
-  material.needsUpdate = true;
-};
-
-const lit = (
-  deps: RegionalDrawDeps,
-  holder: THREE.Object3D,
-  meshes: THREE.Mesh[],
-  outdoor = true,
-): void => {
-  for (const mesh of meshes) {
-    mesh.castShadow = mesh.receiveShadow = true;
-    if (outdoor) openAir(mesh, true);
-  }
+const lit = (deps: RegionalDrawDeps, holder: THREE.Object3D, meshes: THREE.Mesh[]): void => {
+  for (const mesh of meshes) mesh.castShadow = mesh.receiveShadow = true;
   deps.atmosphere()?.prepareRoot(holder, meshes);
 };
 
@@ -148,6 +118,9 @@ const createTileBinder = (deps: RegionalDrawDeps, relief: RegionalRelief) => {
           made = { near, far: mesh.material as THREE.Material };
           relief.drop(made.far!);
         }
+        // Terrain tiles never enter a room. Keep the lookup out of both depth modes.
+        for (const material of [made.near, made.far])
+          if (material) material.defines = { ...material.defines, ASHFOX_TERRAIN_TILE: 1 };
         bound.set(source, made);
       }
       mesh.material = made.near;
@@ -1151,7 +1124,6 @@ class RegionalDraw {
           if (!far || active.has(near) === active.has(far)) return;
           const [mesh, other] = active.has(near) ? [near, far] : [far, near];
           saved.set(mesh, mesh.material);
-          openAir(other, true);
           mesh.material = other.material;
           doors.children.push(mesh);
         });
@@ -1304,11 +1276,9 @@ class RegionalDraw {
       ),
     );
     const fill = (mesh: THREE.InstancedMesh, at: number, list: readonly THREE.Matrix4[]) => {
-      if (list.length)
-        openAir(
-          mesh,
-          list.every((spot) => closed.has(spot)),
-        );
+      // A mixed batch needs the room lookup as soon as one instance enters.
+      if (list.length && mesh.material instanceof THREE.MeshStandardMaterial)
+        mesh.material.userData.__ashfoxOpenAir = list.every((spot) => closed.has(spot));
       this.fill(mesh, model.parts[at]!, list);
       leafPalettes.get(mesh)?.fill(list, (id) => this.deps.leaves?.(id, model.leaves));
       bindCasterSlots(mesh, model.parts[at]!.cuts, list);
@@ -1426,7 +1396,7 @@ class RegionalDraw {
       this.shadows.cut(mesh);
       bindEmission(mesh, model.design.targets?.length ?? 0);
     }
-    lit(deps, set.holder, all, false);
+    lit(deps, set.holder, all);
     model.parts.forEach((part, at) => {
       bindPart(set.meshes[at]!, part);
       if (set.far[at]) bindPart(set.far[at]!, part);
@@ -1586,7 +1556,7 @@ class RegionalDraw {
     }
     deps.bindFlora(holder, meshes);
     for (const part of meshes) this.shadows.cut(part);
-    lit(deps, holder, meshes, false);
+    lit(deps, holder, meshes);
     for (const part of meshes) {
       part.castShadow = sources[0]!.part.castShadow;
       cluster.bind(part);

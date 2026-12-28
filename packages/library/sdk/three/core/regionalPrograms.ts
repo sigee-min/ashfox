@@ -292,40 +292,6 @@ class RegionalPrograms {
     this.track(renderer.compile(batch, camera, scene));
   }
 
-  /** An exterior batch can become a room batch when its first door opens.
-   * Compile the same material in that state before any instance changes rooms. */
-  prepareRooms(holder: THREE.Object3D, camera: THREE.Camera) {
-    const batch = new THREE.Group();
-    const saved = new Map<THREE.MeshStandardMaterial, THREE.MeshStandardMaterial['defines']>();
-    const { renderer } = this;
-    const target = renderer.getRenderTarget();
-    const face = renderer.getActiveCubeFace();
-    const mip = renderer.getActiveMipmapLevel();
-    try {
-      holder.traverse((mesh) => {
-        if (!(mesh instanceof THREE.InstancedMesh)) return;
-        const { material } = mesh;
-        if (!(material instanceof THREE.MeshStandardMaterial)) return;
-        if (!saved.has(material)) {
-          if (!material.defines?.ASHFOX_OPEN_AIR) return;
-          saved.set(material, material.defines);
-          material.defines = { ...material.defines };
-          delete material.defines.ASHFOX_OPEN_AIR;
-        }
-        batch.children.push(mesh);
-      });
-      if (!batch.children.length) return;
-      renderer.setRenderTarget(this.target);
-      this.track(renderer.compile(batch, camera, this.scene));
-    } finally {
-      for (const [material, defines] of saved) {
-        material.defines = defines;
-        material.needsUpdate = true;
-      }
-      if (batch.children.length) renderer.setRenderTarget(target, face, mip);
-    }
-  }
-
   /** One material may have both front and back passes or more than one instancing variant. */
   track(materials: Iterable<THREE.Material> | undefined): void {
     if (materials) collectWorldPrograms(this.renderer, this.batch, materials);
