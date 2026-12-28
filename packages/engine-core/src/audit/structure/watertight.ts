@@ -3,28 +3,28 @@ import { cellIndices, readCell, type BrickField } from '../../compiler/structure
 import type { CardinalFacing } from '../../project/structure/contract';
 import type { AuditSuggestedFix } from '@ashfox/internal-contracts';
 import type { StructureGrid } from '../../compiler/structure/contract';
-import { classifyRoomCell, DIRS4, OPPOSITE, OUTWARD } from '../../compiler/structure/spatial';
-import { voxelMetaAt, type PaletteStateMeta, type StairInfo } from './paletteMeta';
+import {
+  classifyRoomCell,
+  DIRS4,
+  OPPOSITE,
+  OUTWARD,
+  TURN_LEFT,
+  TURN_RIGHT,
+  voxelAt,
+} from '../../compiler/structure/spatial';
+import {
+  voxelCoords,
+  voxelIdx,
+  voxelMetaAt,
+  type PaletteStateMeta,
+  type StairInfo,
+} from './paletteMeta';
 
 export interface WatertightResult {
   readonly leakCount: number;
   readonly leakTargets: readonly string[];
   readonly suggestedFix?: AuditSuggestedFix;
 }
-
-const TURN_LEFT: Readonly<Record<CardinalFacing, CardinalFacing>> = {
-  north: 'west',
-  west: 'south',
-  south: 'east',
-  east: 'north',
-};
-
-const TURN_RIGHT: Readonly<Record<CardinalFacing, CardinalFacing>> = {
-  north: 'east',
-  east: 'south',
-  south: 'west',
-  west: 'north',
-};
 
 const stairAt = (
   grid: StructureGrid,
@@ -69,11 +69,9 @@ const hasBuriedRoofGap = (
   z: number,
   info: StairInfo,
 ): boolean => {
-  if (info.half !== 'bottom' || y + 1 >= grid.size[1]) return false;
-  const [w, _h, d] = grid.size;
-  const aboveIdx = readCell(grid.voxels, ((y + 1) * d + z) * w + x);
-  if (aboveIdx <= 0) return false;
-  const aboveMeta = paletteMeta[aboveIdx]!;
+  if (info.half !== 'bottom') return false;
+  const aboveMeta = voxelMetaAt(grid, paletteMeta, x, y + 1, z);
+  if (!aboveMeta) return false;
   if (aboveMeta.isSlab) {
     return (
       !isSolidAt(grid, paletteMeta, x, y - 1, z) &&
@@ -115,12 +113,11 @@ const touchesOpenSkyAtY = (
   y: number,
   z: number,
 ): boolean => {
-  const [w, _h, d] = grid.size;
+  const [w, , d] = grid.size;
   for (const [dx, dz] of DIRS4) {
-    const nx = x + dx;
-    const nz = z + dz;
+    const [nx, nz] = [x + dx, z + dz];
     if (nx < 0 || nx >= w || nz < 0 || nz >= d) return true;
-    if (readCell(grid.voxels, (y * d + nz) * w + nx) <= 0 && topCoverY[nz * w + nx]! <= y)
+    if (readCell(grid.voxels, voxelIdx(grid, nx, y, nz)) <= 0 && topCoverY[nz * w + nx]! <= y)
       return true;
   }
   return false;
@@ -134,11 +131,9 @@ const isOpenPocketNeighbor = (
   nz: number,
   belowIsTopStair: boolean,
 ): boolean => {
-  const [w, _h, d] = grid.size;
+  const [w, , d] = grid.size;
   if (nx < 0 || nx >= w || nz < 0 || nz >= d) return false;
-  if (readCell(grid.voxels, ((y - 1) * d + nz) * w + nx) > 0 || topCoverY[nz * w + nx]! <= y - 1) {
-    return false;
-  }
+  if (voxelAt(grid, nx, y - 1, nz) > 0 || topCoverY[nz * w + nx]! <= y - 1) return false;
   return !belowIsTopStair || !touchesOpenSkyAtY(grid, topCoverY, nx, y - 1, nz);
 };
 
@@ -154,9 +149,7 @@ const hasUnbackedValleyPocket = (
   if (info.half !== 'bottom' || y < 1) return false;
   if (info.shape !== 'inner_left' && info.shape !== 'inner_right') return false;
   if (isSolidAt(grid, paletteMeta, x, y - 1, z)) return false;
-  const [w, _h, d] = grid.size;
-  const belowIdx = readCell(grid.voxels, ((y - 1) * d + z) * w + x);
-  const belowIsTopStair = belowIdx > 0 && paletteMeta[belowIdx]!.stairInfo?.half === 'top';
+  const belowIsTopStair = stairAt(grid, paletteMeta, x, y - 1, z)?.half === 'top';
   return DIRS4.some(([dx, dz]) =>
     isOpenPocketNeighbor(grid, topCoverY, x + dx, y, z + dz, belowIsTopStair),
   );
@@ -195,7 +188,7 @@ const isOpenRidgePocketDir = (
   const nx = x + dx;
   const nz = z + dz;
   if (nx < 0 || nx >= w || nz < 0 || nz >= d) return false;
-  if (readCell(grid.voxels, (y * d + nz) * w + nx) > 0) return false;
+  if (readCell(grid.voxels, voxelIdx(grid, nx, y, nz)) > 0) return false;
   if (!hasFlankingSlope(grid, paletteMeta, x, y, z, dx, dz)) return false;
   const cover = topCoverY[nz * w + nx]!;
   if (cover < 0 || cover > y - 2) return false;
@@ -237,8 +230,7 @@ const detectCellValleyFix = (
   y: number,
   z: number,
 ): AuditSuggestedFix | null => {
-  const [w, _h, d] = grid.size;
-  const idx = (y * d + z) * w + x;
+  const idx = voxelIdx(grid, x, y, z);
   const v = readCell(grid.voxels, idx);
   if (v <= 0) return null;
   const meta = paletteMeta[v]!;
@@ -297,12 +289,9 @@ export const analyzeRoofWatertightness = (
   interiorMask: BrickField,
   topCoverY: Int16Array,
 ): WatertightResult => {
-  const [w, , d] = grid.size;
   const acc: WatertightAcc = { leakCount: 0, targets: [] };
   for (const i of cellIndices(grid.voxels, 1)) {
-    const x = i % w,
-      y = Math.floor(i / (w * d)),
-      z = Math.floor(i / w) % d;
+    const [x, y, z] = voxelCoords(grid, i);
     if (!y) continue;
     const fix = detectCellValleyFix(grid, paletteMeta, interiorMask, topCoverY, x, y, z);
     if (!fix) continue;

@@ -12,14 +12,22 @@ import type {
   StructureOpeningMeta,
   StructureRoomMeta,
 } from '../../compiler/structure/contract';
-import { CARDINALS } from '../../compiler/structure/spatial';
 import {
+  CARDINALS,
+  DIR_OFFSETS6,
+  DIRS4,
   classifyFootprintCell,
-  classifyRoomCell,
   isEnclosedRoom,
 } from '../../compiler/structure/spatial';
 import { buildBreachSet, scanRoomEnvelopeBreaches } from './envelope';
-import type { PaletteStateMeta } from './paletteMeta';
+import {
+  floodSolidVoxels,
+  visitPerimeterCols,
+  visitRoomInterior,
+  voxelCoords,
+  voxelIdx,
+  type PaletteStateMeta,
+} from './paletteMeta';
 
 export interface ConnectivityResult {
   readonly blockCount: number;
@@ -42,47 +50,12 @@ export interface EnclosureResult {
   readonly envelopeBreachTargets: readonly string[];
 }
 
-const DIRS6: readonly [number, number, number][] = [
-  [1, 0, 0],
-  [-1, 0, 0],
-  [0, 1, 0],
-  [0, -1, 0],
-  [0, 0, 1],
-  [0, 0, -1],
-];
-
-const visitSolidNeighbors = (
-  grid: StructureGrid,
-  cur: number,
-  visited: BrickField,
-  queue: number[],
-): void => {
-  const [w, h, d] = grid.size;
-  const cx = cur % w;
-  const cz = Math.floor(cur / w) % d;
-  const cy = Math.floor(cur / (w * d));
-  for (const [dx, dy, dz] of DIRS6) {
-    const nx = cx + dx;
-    const ny = cy + dy;
-    const nz = cz + dz;
-    if (nx < 0 || nx >= w || ny < 0 || ny >= h || nz < 0 || nz >= d) continue;
-    const next = (ny * d + nz) * w + nx;
-    if (readCell(visited, next) === 0 && readCell(grid.voxels, next) > 0) {
-      writeCell(visited, next, 1);
-      queue.push(next);
-    }
-  }
-};
-
 const collectFloatingTargets = (grid: StructureGrid, visited: BrickField): readonly string[] => {
-  const [w, _h, d] = grid.size;
   const targets: string[] = [];
   for (const i of cellIndices(grid.voxels, 1)) {
     if (targets.length === 3) break;
     if (readCell(grid.voxels, i) <= 0 || readCell(visited, i) !== 0) continue;
-    const x = i % w;
-    const z = Math.floor(i / w) % d;
-    const y = Math.floor(i / (w * d));
+    const [x, y, z] = voxelCoords(grid, i);
     targets.push(`voxel(${x},${y},${z})`);
   }
   return targets;
@@ -106,11 +79,7 @@ export const analyzeConnectivity = (grid: StructureGrid): ConnectivityResult => 
       }
     }
   }
-  let reached = 0;
-  while (queue.length) {
-    visitSolidNeighbors(grid, queue.pop()!, visited, queue);
-    reached++;
-  }
+  const reached = floodSolidVoxels(grid, visited, queue, DIR_OFFSETS6);
   const singleComponent = blockCount > 0 && reached === blockCount;
   const floatingTargets = singleComponent ? [] : collectFloatingTargets(grid, visited);
   return { blockCount, grounded, singleComponent, floatingTargets };
@@ -137,10 +106,11 @@ const tryPushOutdoor2d = (
   y: number,
   z: number,
 ): void => {
-  const [w, _h, d] = grid.size;
+  const [w, , d] = grid.size;
+  if (x < 0 || x >= w || z < 0 || z >= d) return;
   const col = z * w + x;
   if (outdoor[col] !== 0) return;
-  const st = readCell(grid.voxels, (y * d + z) * w + x);
+  const st = readCell(grid.voxels, voxelIdx(grid, x, y, z));
   if (st > 0 && paletteMeta[st]!.isWallBarrier) return;
   outdoor[col] = 1;
   queue.push(col);
@@ -152,24 +122,14 @@ const floodOutdoorAtY = (
   y: number,
   outdoor: Uint8Array,
 ): void => {
-  const [w, _h, d] = grid.size;
+  const [w, , d] = grid.size;
   const queue: number[] = [];
-  for (let x = 0; x < w; x += 1) {
-    tryPushOutdoor2d(grid, paletteMeta, outdoor, queue, x, y, 0);
-    tryPushOutdoor2d(grid, paletteMeta, outdoor, queue, x, y, d - 1);
-  }
-  for (let z = 1; z < d - 1; z += 1) {
-    tryPushOutdoor2d(grid, paletteMeta, outdoor, queue, 0, y, z);
-    tryPushOutdoor2d(grid, paletteMeta, outdoor, queue, w - 1, y, z);
-  }
+  visitPerimeterCols(w, d, (x, z) => tryPushOutdoor2d(grid, paletteMeta, outdoor, queue, x, y, z));
   for (let head = 0; head < queue.length; head += 1) {
     const col = queue[head]!;
-    const cx = col % w;
-    const cz = Math.floor(col / w);
-    if (cx > 0) tryPushOutdoor2d(grid, paletteMeta, outdoor, queue, cx - 1, y, cz);
-    if (cx + 1 < w) tryPushOutdoor2d(grid, paletteMeta, outdoor, queue, cx + 1, y, cz);
-    if (cz > 0) tryPushOutdoor2d(grid, paletteMeta, outdoor, queue, cx, y, cz - 1);
-    if (cz + 1 < d) tryPushOutdoor2d(grid, paletteMeta, outdoor, queue, cx, y, cz + 1);
+    const [cx, cz] = [col % w, Math.floor(col / w)];
+    for (const [dx, dz] of DIRS4)
+      tryPushOutdoor2d(grid, paletteMeta, outdoor, queue, cx + dx, y, cz + dz);
   }
 };
 
@@ -184,12 +144,11 @@ const recordInteriorCell = (
   z: number,
   label: string,
 ): number => {
-  const [w, _h, d] = grid.size;
-  const idx = (y * d + z) * w + x;
+  const idx = voxelIdx(grid, x, y, z);
   const st = readCell(grid.voxels, idx);
   if (st > 0 && !paletteMeta[st]!.isPassable) return 0;
   writeCell(interiorMask, idx, 1);
-  const col = z * w + x;
+  const col = z * grid.size[0] + x;
   if (topCoverY[col]! <= y && !leakedCols.has(col)) leakedCols.set(col, label);
   return 1;
 };
@@ -202,32 +161,20 @@ const markRoomBounds = (
   interiorMask: BrickField,
   leakedCols: Map<number, string>,
 ): number => {
-  const [w, h, d] = grid.size;
   let checked = 0;
-  const x0 = Math.max(0, room.from[0] + 1);
-  const x1 = Math.min(w - 1, room.to[0] - 1);
-  const y0 = Math.max(1, room.from[1] + 1);
-  const y1 = Math.min(h - 2, room.to[1] - 1);
-  const z0 = Math.max(0, room.from[2] + 1);
-  const z1 = Math.min(d - 1, room.to[2] - 1);
-  for (let y = y0; y <= y1; y += 1) {
-    for (let z = z0; z <= z1; z += 1) {
-      for (let x = x0; x <= x1; x += 1) {
-        if (classifyRoomCell(room, x, y, z) !== 'interior') continue;
-        checked += recordInteriorCell(
-          grid,
-          paletteMeta,
-          topCoverY,
-          interiorMask,
-          leakedCols,
-          x,
-          y,
-          z,
-          `${room.name}(${x},${y},${z})`,
-        );
-      }
-    }
-  }
+  visitRoomInterior(grid, room, (x, y, z) => {
+    checked += recordInteriorCell(
+      grid,
+      paletteMeta,
+      topCoverY,
+      interiorMask,
+      leakedCols,
+      x,
+      y,
+      z,
+      `${room.name}(${x},${y},${z})`,
+    );
+  });
   return checked;
 };
 
@@ -321,7 +268,7 @@ const markRoomEnvelope = (
       )
         continue;
       for (let y = Math.max(0, from[1]); y <= Math.min(h - 1, to[1]); y += 1) {
-        writeCell(outdoorMask, (y * d + z) * w + x, 0);
+        writeCell(outdoorMask, voxelIdx(grid, x, y, z), 0);
       }
     }
   }
@@ -338,7 +285,7 @@ const markOpeningAir = (
   for (let y = Math.max(1, from[1]); y <= Math.min(h - 1, to[1]); y += 1) {
     for (let z = Math.max(0, from[2]); z <= Math.min(d - 1, to[2]); z += 1) {
       for (let x = Math.max(0, from[0]); x <= Math.min(w - 1, to[0]); x += 1) {
-        const idx = (y * d + z) * w + x;
+        const idx = voxelIdx(grid, x, y, z);
         if (readCell(grid.voxels, idx) === 0)
           writeCell(directions, idx, readCell(directions, idx) | face);
       }
@@ -366,14 +313,9 @@ export const isExteriorAir = (
   z: number,
 ): boolean => {
   const [w, , d] = grid.size;
-  return (
-    x < 0 ||
-    x >= w ||
-    z < 0 ||
-    z >= d ||
-    (readCell(outdoorMask, (y * d + z) * w + x) === 1 &&
-      readCell(grid.voxels, (y * d + z) * w + x) <= 0)
-  );
+  if (x < 0 || x >= w || z < 0 || z >= d) return true;
+  const idx = voxelIdx(grid, x, y, z);
+  return readCell(outdoorMask, idx) === 1 && readCell(grid.voxels, idx) <= 0;
 };
 
 const scanEnclosureInterior = (

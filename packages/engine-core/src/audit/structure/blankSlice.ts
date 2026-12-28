@@ -1,9 +1,9 @@
 import { readCell, type planeRows, type BrickField } from '../../compiler/structure/bricks';
-
+import { DIRS4 } from '../../compiler/structure/spatial';
 import type { CardinalFacing } from '../../project/structure/contract';
 import type { StructureGrid } from '../../compiler/structure/contract';
 import { isExteriorAir } from './enclosure';
-import { voxelMetaAt, type PaletteStateMeta } from './paletteMeta';
+import { voxelIdx, voxelMetaAt, type PaletteStateMeta } from './paletteMeta';
 
 export interface WallDirAxis {
   readonly dir: CardinalFacing;
@@ -17,13 +17,6 @@ export const WALL_DIRS: readonly WallDirAxis[] = [
   { dir: 'south', ox: 0, oz: 1, alongX: true },
   { dir: 'east', ox: 1, oz: 0, alongX: false },
   { dir: 'west', ox: -1, oz: 0, alongX: false },
-];
-
-const UV_OFFSETS: readonly (readonly [number, number])[] = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
 ];
 
 const OPENING_OFFSETS: readonly (readonly [number, number])[] = [
@@ -50,8 +43,7 @@ const readBlankCellGroup = (
   y: number,
   z: number,
 ): { readonly group: string; readonly isLight: boolean } | null => {
-  const [w, _h, d] = grid.size;
-  const idx = (y * d + z) * w + x;
+  const idx = voxelIdx(grid, x, y, z);
   const st = readCell(grid.voxels, idx);
   if (st <= 0 || grid.customTags.has(idx)) return null;
   const meta = paletteMeta[st]!;
@@ -222,7 +214,7 @@ export const floodComponent = (
     if (cu > maxU) maxU = cu;
     if (cy < minY) minY = cy;
     if (cy > maxY) maxY = cy;
-    for (const [du, dy] of UV_OFFSETS) {
+    for (const [du, dy] of DIRS4) {
       pushNeighbor(cu + du, cy + dy, uLen, h, target, buf, stack);
     }
   }

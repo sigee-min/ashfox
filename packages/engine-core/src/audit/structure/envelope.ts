@@ -3,14 +3,14 @@ import type {
   StructureOpeningMeta,
   StructureRoomMeta,
 } from '../../compiler/structure/contract';
-import { DIRS4 } from '../../compiler/structure/spatial';
 import {
+  DIRS4,
   classifyFootprintCell,
   classifyRoomCell,
   isEnclosedRoom,
   visitRoomPerimeter,
 } from '../../compiler/structure/spatial';
-import { voxelMetaAt, type PaletteStateMeta } from './paletteMeta';
+import { voxelIdx, voxelMetaAt, type PaletteStateMeta } from './paletteMeta';
 
 const isWallBarrierAt = (
   grid: StructureGrid,
@@ -45,9 +45,8 @@ const isInsideEnclosedRoom = (
 
 /** Builds a fast index set of intentional weathering wall-breach coordinates. */
 export const buildBreachSet = (grid: StructureGrid): ReadonlySet<number> => {
-  const [w, , d] = grid.size;
   const out = new Set<number>();
-  for (const [x, y, z] of grid.intentionalBreaches ?? []) out.add((y * d + z) * w + x);
+  for (const [x, y, z] of grid.intentionalBreaches ?? []) out.add(voxelIdx(grid, x, y, z));
   return out;
 };
 
@@ -61,8 +60,7 @@ const isEnvelopeBreachCell = (
   ox: number,
   oz: number,
 ): boolean => {
-  const [w, , d] = grid.size;
-  if (breachSet.has((y * d + z) * w + x)) return false;
+  if (breachSet.has(voxelIdx(grid, x, y, z))) return false;
   if (isWallBarrierAt(grid, paletteMeta, x, y, z)) return false;
   if (isCoveredByOpening(grid.openings, x, y, z)) return false;
   if (isInsideEnclosedRoom(grid.rooms, x + ox, y, z + oz)) return false;

@@ -8,22 +8,30 @@ import {
 
 import { round2, round4 } from '@ashfox/internal-contracts';
 import type { StructureGrid } from '../../compiler/structure/contract';
-import { DIRS4 as DIRS_4 } from '../../compiler/structure/spatial';
 import {
   isStandCell,
   MAX_STEP_HEIGHT,
   physicsStates,
   stepRise,
+  type PhysicsState,
 } from '../../compiler/structure/meta/physics';
-import type { PhysicsState } from '../../compiler/structure/meta/physics';
 import {
+  DIRS4 as DIRS_4,
   classifyFootprintCell,
   classifyRoomCell,
   isEnclosedRoom,
+  voxelAt,
 } from '../../compiler/structure/spatial';
 import type { BlockDescriptor } from '../../compiler/structure/tiles';
 import { stateParts } from '../../project/structure/block';
-import type { PaletteStateMeta } from './paletteMeta';
+import {
+  visitPerimeterCols,
+  visitRoomInterior,
+  voxelCoords,
+  voxelIdx,
+  voxelMetaAt,
+  type PaletteStateMeta,
+} from './paletteMeta';
 
 export interface CirculationResult {
   readonly walkableCells: number;
@@ -56,9 +64,6 @@ interface GridBfsState {
   readonly queue: number[];
 }
 
-const voxelIdx = (grid: StructureGrid, x: number, y: number, z: number): number =>
-  (y * grid.size[2] + z) * grid.size[0] + x;
-
 const isPassableAt = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
@@ -90,10 +95,8 @@ const isInsideEnclosedEnvelope = (grid: StructureGrid, x: number, y: number, z: 
       classifyFootprintCell(x, z, r.from, r.to, r.shape) === 'interior',
   );
 
-const isDoorAt = (s: GridBfsState, x: number, y: number, z: number): boolean => {
-  const st = readCell(s.grid.voxels, voxelIdx(s.grid, x, y, z));
-  return st > 0 && s.paletteMeta[st]!.isDoor;
-};
+const isDoorAt = (s: GridBfsState, x: number, y: number, z: number): boolean =>
+  voxelMetaAt(s.grid, s.paletteMeta, x, y, z)?.isDoor ?? false;
 
 const isExteriorCell = (s: GridBfsState, x: number, y: number, z: number): boolean =>
   readCell(s.interiorMask, voxelIdx(s.grid, x, y, z)) === 0 &&
@@ -195,10 +198,7 @@ const tryCardinalStep = (
 };
 
 const expandCapsuleNeighbors = (s: GridBfsState, cur: number): void => {
-  const [w, , d] = s.grid.size;
-  const cx = cur % w;
-  const cz = ((cur / w) | 0) % d;
-  const cy = (cur / (w * d)) | 0;
+  const [cx, cy, cz] = voxelCoords(s.grid, cur);
   const curSt = readCell(s.grid.voxels, cur);
   const isLadder = curSt > 0 && s.paletteMeta[curSt]!.isLadder;
   if (isLadder) {
@@ -210,15 +210,7 @@ const expandCapsuleNeighbors = (s: GridBfsState, cur: number): void => {
 };
 
 const seedPerimeterAndSockets = (s: GridBfsState): void => {
-  const [w, , d] = s.grid.size;
-  for (let x = 0; x < w; x += 1) {
-    approachGroundCol(s, x, 0, true);
-    if (d > 1) approachGroundCol(s, x, d - 1, true);
-  }
-  for (let z = 1; z < d - 1; z += 1) {
-    approachGroundCol(s, 0, z, true);
-    if (w > 1) approachGroundCol(s, w - 1, z, true);
-  }
+  visitPerimeterCols(s.grid.size[0], s.grid.size[2], (x, z) => approachGroundCol(s, x, z, true));
   if (s.navigation) return;
   for (const socket of s.grid.sockets) {
     if (socket.schema !== 'std.entry') continue;
@@ -260,12 +252,8 @@ const isNarrowCeilingBeam = (
   const below = readCell(grid.voxels, voxelIdx(grid, x, y - 1, z));
   if (isConnectorBlock(paletteMeta[st]) || isConnectorBlock(paletteMeta[below])) return false;
   if (grid.floors.length > 0) return !grid.floors.some((f) => y === f.y + 1);
-  const [w, , d] = grid.size;
-  const slab = (sx: number, sz: number) => {
-    if (sx < 0 || sx >= w || sz < 0 || sz >= d) return false;
-    const v = readCell(grid.voxels, voxelIdx(grid, sx, y - 1, sz));
-    return v > 0 && paletteMeta[v]!.canStandOn;
-  };
+  const slab = (sx: number, sz: number) =>
+    voxelMetaAt(grid, paletteMeta, sx, y - 1, sz)?.canStandOn ?? false;
   return !((slab(x - 1, z) || slab(x + 1, z)) && (slab(x, z - 1) || slab(x, z + 1)));
 };
 
@@ -274,23 +262,12 @@ const isRoomReachable = (
   walkableMask: BrickField,
   visited: BrickField,
   room: StructureGrid['rooms'][number],
-): boolean => {
-  const [w, h, d] = grid.size;
-  for (let y = Math.max(1, room.from[1] + 1); y <= Math.min(h - 2, room.to[1] - 1); y += 1) {
-    for (let z = Math.max(0, room.from[2]); z <= Math.min(d - 1, room.to[2]); z += 1) {
-      for (let x = Math.max(0, room.from[0]); x <= Math.min(w - 1, room.to[0]); x += 1) {
-        const idx = voxelIdx(grid, x, y, z);
-        if (
-          readCell(walkableMask, idx) === 1 &&
-          readCell(visited, idx) === 1 &&
-          classifyRoomCell(room, x, y, z) === 'interior'
-        )
-          return true;
-      }
-    }
-  }
-  return false;
-};
+): boolean =>
+  visitRoomInterior(
+    grid,
+    room,
+    (_x, _y, _z, idx) => readCell(walkableMask, idx) === 1 && readCell(visited, idx) === 1,
+  );
 
 const isFloorReachable = (
   grid: StructureGrid,
@@ -430,9 +407,7 @@ const scanWalkableStats = (
       verticalConnectors++;
   }
   for (const idx of cellIndices(navigation ?? interiorMask, 1)) {
-    const x = idx % w,
-      y = Math.floor(idx / (w * d)),
-      z = Math.floor(idx / w) % d;
+    const [x, y, z] = voxelCoords(grid, idx);
     if (
       !navigation &&
       !isWalkableInteriorCell(grid, paletteMeta, descs, interiorMask, x, y, z, idx)
@@ -479,9 +454,8 @@ const tallyReachedAndDoors = (
     if (readCell(visited, idx) !== 1) continue;
     if (readCell(walkableMask, idx) === 1) reachableCells += 1;
     if (isLowerDoorPortal(grid, paletteMeta, lowerDoorMask, idx, layerSize)) {
-      accessibleDoorwayIds.push(
-        `door(${idx % w},${Math.floor(idx / layerSize) + originY},${Math.floor(idx / w) % d})`,
-      );
+      const [x, y, z] = voxelCoords(grid, idx);
+      accessibleDoorwayIds.push(`door(${x},${y + originY},${z})`);
     }
   }
   return { reachableCells, accessibleDoorwayIds };
@@ -526,7 +500,7 @@ export const analyzeCirculation = (
   interiorMask: BrickField,
   navigation?: BrickField,
 ): CirculationResult => {
-  const [w, h, d] = grid.size;
+  const [w, , d] = grid.size;
   const descs = paletteMeta.map((m) => m.descriptor);
   const walkableMask = navigation ?? brickField(grid.size);
   const visited = brickField(grid.size);
@@ -547,13 +521,7 @@ export const analyzeCirculation = (
   const reached = tallyReachedAndDoors(grid, paletteMeta, walkableMask, visited);
   const required = requiredSpaces(grid);
   const isVisited = (x: number, y: number, z: number) =>
-    x >= 0 &&
-    x < w &&
-    y >= 0 &&
-    y < h &&
-    z >= 0 &&
-    z < d &&
-    readCell(visited, voxelIdx(grid, x, y, z)) === 1;
+    voxelAt({ size: grid.size, voxels: visited }, x, y, z) === 1;
   const stairGates = evaluateGridStairGates(
     grid,
     (x, y, z) => isStandCell(grid, descs, x, y, z),

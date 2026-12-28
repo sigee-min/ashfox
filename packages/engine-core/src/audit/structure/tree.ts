@@ -1,20 +1,6 @@
-import {
-  brickField,
-  cellIndices,
-  readCell,
-  writeCell,
-  type BrickField,
-} from '../../compiler/structure/bricks';
+import { brickField, cellIndices, readCell, writeCell } from '../../compiler/structure/bricks';
 
-import {
-  DEFAULT_AUDIT_THRESHOLD,
-  auditSubmetric,
-  clamp01,
-  gradeForAudit,
-  rankTopAuditDeductions,
-  round2,
-} from '@ashfox/internal-contracts';
-import { deepFreeze } from '../../immutable';
+import { auditSubmetric, clamp01, round2 } from '@ashfox/internal-contracts';
 import type {
   StructureAuditDeduction,
   StructureAuditGate,
@@ -23,8 +9,10 @@ import type {
   StructureBakedMesh,
   StructureGrid,
 } from '../../compiler/structure/contract';
-import { failedGateDeductions } from '../contract';
+import { voxelAt } from '../../compiler/structure/spatial';
+import { buildStructureAuditReport, makeStructureGate, makeStructurePillar } from '../contract';
 import { computeMeshAndSemanticRatios } from './craftScore';
+import { floodSolidVoxels, voxelCoords, voxelIdx } from './paletteMeta';
 
 /**
  * `tree`-tagged structure audit profile evaluated strictly against compiled `grid.voxels`:
@@ -64,31 +52,6 @@ const classifyState = ({ descriptor: d }: StructureGrid['states'][number]): Stat
 
 const groundRow = (grid: StructureGrid): number => -(grid.originY ?? 0);
 
-const countComponent = (
-  grid: StructureGrid,
-  start: number,
-  seen: BrickField,
-  queue: number[],
-): number => {
-  const [w, h, d] = grid.size;
-  queue.length = 0;
-  writeCell(seen, start, 1);
-  queue.push(start);
-  for (let head = 0; head < queue.length; head += 1) {
-    const i = queue[head]!;
-    const [x, y, z] = [i % w, Math.floor(i / (w * d)), Math.floor(i / w) % d];
-    for (const [dx, dy, dz] of NEIGHBORS_26) {
-      const [nx, ny, nz] = [x + dx, y + dy, z + dz];
-      if (nx < 0 || nx >= w || ny < 0 || ny >= h || nz < 0 || nz >= d) continue;
-      const j = (ny * d + nz) * w + nx;
-      if (readCell(seen, j) || readCell(grid.voxels, j) <= 0) continue;
-      writeCell(seen, j, 1);
-      queue.push(j);
-    }
-  }
-  return queue.length;
-};
-
 const collectGroundedConnectivity = (
   grid: StructureGrid,
   classes: readonly StateClass[],
@@ -101,7 +64,10 @@ const collectGroundedConnectivity = (
   let connectedLeaves = 0;
   for (let i = base; i < base + w * d; i += 1) {
     if (readCell(seen, i) || classes[readCell(grid.voxels, i)] !== 'bark') continue;
-    const size = countComponent(grid, i, seen, queue);
+    queue.length = 0;
+    writeCell(seen, i, 1);
+    queue.push(i);
+    const size = floodSolidVoxels(grid, seen, queue, NEIGHBORS_26);
     connectedTotal += size;
     for (let k = 0; k < size; k += 1) {
       if (classes[readCell(grid.voxels, queue[k]!)] === 'leaf') connectedLeaves += 1;
@@ -117,12 +83,10 @@ const countBarkNeighbors26 = (
   y: number,
   z: number,
 ): number => {
-  const [w, h, d] = grid.size;
   let count = 0;
   for (const [dx, dy, dz] of NEIGHBORS_26) {
-    const [nx, ny, nz] = [x + dx, y + dy, z + dz];
-    if (nx < 0 || nx >= w || ny < 0 || ny >= h || nz < 0 || nz >= d) continue;
-    if (classes[readCell(grid.voxels, (ny * d + nz) * w + nx)] === 'bark') count += 1;
+    const v = voxelAt(grid, x + dx, y + dy, z + dz);
+    if (v > 0 && classes[v] === 'bark') count += 1;
   }
   return count;
 };
@@ -131,7 +95,11 @@ const computeBarkBaseCenter = (
   grid: StructureGrid,
   classes: readonly StateClass[],
   gRow: number,
-): { readonly ax: number; readonly az: number; readonly trunkBaseCount: number } => {
+): {
+  readonly ax: number;
+  readonly az: number;
+  readonly trunkBaseCount: number;
+} => {
   const [w, h, d] = grid.size;
   if (gRow < 0 || gRow >= h) return { ax: w * 0.5 - 0.5, az: d * 0.5 - 0.5, trunkBaseCount: 0 };
   let sumX = 0;
@@ -139,7 +107,7 @@ const computeBarkBaseCenter = (
   let trunkBaseCount = 0;
   for (let z = 0; z < d; z += 1) {
     for (let x = 0; x < w; x += 1) {
-      if (classes[readCell(grid.voxels, (gRow * d + z) * w + x)] !== 'bark') continue;
+      if (classes[readCell(grid.voxels, voxelIdx(grid, x, gRow, z))] !== 'bark') continue;
       sumX += x;
       sumZ += z;
       trunkBaseCount += 1;
@@ -200,7 +168,6 @@ const computeVoxelBarkMetrics = (
   readonly crownSpreadM: number;
   readonly baseWidthM: number;
 } => {
-  const [w, , d] = grid.size;
   const { ax, az, trunkBaseCount } = computeBarkBaseCenter(grid, classes, gRow);
   const midY = gRow + Math.floor(Math.max(1, topRow - gRow + 1) * 0.5);
   const stats: BarkScanStats = {
@@ -219,7 +186,7 @@ const computeVoxelBarkMetrics = (
   for (const i of cellIndices(grid.voxels, 1)) {
     const v = readCell(grid.voxels, i);
     if (v <= 0) continue;
-    const [x, y, z] = [i % w, Math.floor(i / (w * d)), Math.floor(i / w) % d];
+    const [x, y, z] = voxelCoords(grid, i);
     if (y > gRow) {
       stats.minLX = Math.min(stats.minLX, x);
       stats.maxLX = Math.max(stats.maxLX, x);
@@ -325,47 +292,39 @@ const inspectTree = (grid: StructureGrid): TreeGeometryReport => {
   };
 };
 
-const gate = (
-  id: string,
-  passed: boolean,
-  message: string,
-  targets: readonly string[],
-  fix: string,
-): StructureAuditGate => ({ id, passed, message, targets, fix });
-
 const buildTreeGates = (
   grid: StructureGrid,
   r: TreeGeometryReport,
 ): readonly StructureAuditGate[] => [
-  gate(
+  makeStructureGate(
     'visible_geometry',
     r.partCount > 0,
     `Tree has ${r.partCount} voxel block(s).`,
     [],
     'Author trunk, branch, and canopy voxel elements.',
   ),
-  gate(
+  makeStructureGate(
     'tree_grounded',
     (grid.originY ?? 0) <= 0 && r.groundedBark > 0,
     `${r.groundedBark} bark block(s) contact the ground plane (authored y = 0).`,
     r.groundedBark > 0 ? [] : ['y=0'],
     'Carry the trunk and root flares through authored y = 0 (use origin_y for buried roots).',
   ),
-  gate(
+  makeStructureGate(
     'tree_trunk_mass',
     r.barkCount > 0,
     `Tree carries ${r.barkCount} species bark block(s).`,
     [],
     'Build the trunk with a species bark log.',
   ),
-  gate(
+  makeStructureGate(
     'tree_canopy',
     r.leafCount > 0 || r.deadwoodOnly,
     `Tree carries ${r.leafCount} crown foliage block(s).`,
     [],
     'Add attached canopy lobes of species leaves (only all-deadwood snags may be leafless).',
   ),
-  gate(
+  makeStructureGate(
     'tree_species_states',
     r.invalidStates.length === 0,
     r.invalidStates.length === 0
@@ -374,14 +333,14 @@ const buildTreeGates = (
     r.invalidStates,
     'Use only species bark logs, species leaves, or vines in a tree.',
   ),
-  gate(
+  makeStructureGate(
     'tree_connected',
     r.connectedRatio >= MIN_CONNECTED_RATIO,
     `${Math.round(r.connectedRatio * 100)}% of voxels connect to grounded bark.`,
     [],
     'Attach every branch to a grounded parent limb and support every canopy lobe with a branch.',
   ),
-  gate(
+  makeStructureGate(
     'tree_taper',
     r.trunkTapered && r.taperRatio >= 0.5,
     r.trunkTapered
@@ -442,18 +401,10 @@ const buildTreePillars = (r: TreeGeometryReport): readonly StructureAuditPillar[
       'score',
     ),
   ];
-  const pillar = (
-    id: StructureAuditPillar['id'],
-    label: string,
-    metrics: StructureAuditPillar['metrics'],
-  ): StructureAuditPillar => ({
-    id,
-    label,
-    score: metrics.reduce((sum, m) => sum + m.score, 0),
-    maxScore: metrics.reduce((sum, m) => sum + m.maxScore, 0),
-    metrics,
-  });
-  return [pillar('architecture', 'Tree anatomy', anatomy), pillar('craft', 'Organic craft', craft)];
+  return [
+    makeStructurePillar('architecture', 'Tree anatomy', anatomy),
+    makeStructurePillar('craft', 'Organic craft', craft),
+  ];
 };
 
 const pillarDeductions = (
@@ -482,37 +433,22 @@ export const evaluateTreeStructureQuality = (
   const gates = buildTreeGates(grid, report);
   const pillars = buildTreePillars(report);
   const raw = Math.round(pillars.reduce((sum, p) => sum + p.score, 0));
-  const allGatesPass = gates.every((g) => g.passed);
-  const score = Math.max(0, Math.min(allGatesPass ? 100 : 45, raw));
-  const passed = allGatesPass && score >= DEFAULT_AUDIT_THRESHOLD;
-  const ratios = computeMeshAndSemanticRatios(grid, mesh);
-  return deepFreeze({
-    schemaVersion: 1 as const,
-    profile: 'tree' as const,
-    threshold: DEFAULT_AUDIT_THRESHOLD,
-    passed,
-    score,
-    grade: gradeForAudit(allGatesPass, score, passed, DEFAULT_AUDIT_THRESHOLD),
-    hardGates: gates,
-    pillars,
-    topDeductions: rankTopAuditDeductions(failedGateDeductions(gates), pillarDeductions(pillars)),
-    metrics: {
-      blockCount: report.partCount,
-      interiorCells: 0,
-      walkableCells: 0,
-      walkableReachRatio: 0,
-      avgInteriorHeadroom: 0,
-      skyLeakRate: 0,
-      facadeReliefRatio: 0,
-      openingRatio: 0,
-      accessibleDoorways: 0,
-      lightSources: 0,
-      furnitureCount: 0,
-      distinctMaterials: report.speciesStates,
-      shapeKinds: 1,
-      prefabUses,
-      customAssetCount: 0,
-      ...ratios,
-    },
+  return buildStructureAuditReport('tree', gates, pillars, raw, pillarDeductions(pillars), {
+    blockCount: report.partCount,
+    interiorCells: 0,
+    walkableCells: 0,
+    walkableReachRatio: 0,
+    avgInteriorHeadroom: 0,
+    skyLeakRate: 0,
+    facadeReliefRatio: 0,
+    openingRatio: 0,
+    accessibleDoorways: 0,
+    lightSources: 0,
+    furnitureCount: 0,
+    distinctMaterials: report.speciesStates,
+    shapeKinds: 1,
+    prefabUses,
+    customAssetCount: 0,
+    ...computeMeshAndSemanticRatios(grid, mesh),
   });
 };
