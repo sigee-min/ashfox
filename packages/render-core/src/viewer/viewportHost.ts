@@ -41,7 +41,7 @@ let defaultToneMappingExposure = 1;
 let contextLost = false;
 const unavailable = (r: THREE.WebGLRenderer) => contextLost || r.getContext().isContextLost();
 let rafId = 0;
-let rrCursor = 0;
+const pending = new Set<ViewportHost>();
 let leased: ViewportHost | null = null;
 let rendererCreations = 0;
 let activeBorrows = 0;
@@ -95,8 +95,7 @@ const stopScheduler = (): void => {
 };
 
 const onDocumentVisibility = (): void => {
-  if (isDocumentHidden()) stopScheduler();
-  else wakeViewportScheduler();
+  for (const entry of entries) entry.restart();
 };
 
 const syncVisibilityListener = (): void => {
@@ -120,7 +119,7 @@ const ensureRenderer = (create?: () => THREE.WebGLRenderer): THREE.WebGLRenderer
       });
   try {
     configureStudioRenderer(r);
-    r.setPixelRatio(resolveDpr(2));
+    r.setPixelRatio(resolveDpr(1.5));
     sharedContextLostHandler = (e) => {
       e.preventDefault();
       contextLost = true;
@@ -129,8 +128,10 @@ const ensureRenderer = (create?: () => THREE.WebGLRenderer): THREE.WebGLRenderer
     };
     sharedContextRestoredHandler = () => {
       contextLost = false;
-      for (const entry of entries) entry.opts.onContextRestored?.();
-      wakeViewportScheduler();
+      for (const entry of entries) {
+        entry.opts.onContextRestored?.();
+        entry.restart();
+      }
     };
     r.domElement.addEventListener('webglcontextlost', sharedContextLostHandler);
     r.domElement.addEventListener('webglcontextrestored', sharedContextRestoredHandler);
@@ -156,40 +157,27 @@ const mountCanvas = (host: HTMLElement, c: HTMLCanvasElement, prepend: boolean):
   if (c.parentNode !== host) prepend ? host.prepend(c) : host.append(c);
 };
 
-const activePool = () => {
-  const ready = [...entries].filter((e) => e.canDrawNow());
-  const interactive = ready.filter((e) => !e.opts.isBackdrop);
-  return { ready, interactive };
+// A backdrop may claim the canvas only while interactive hosts have no drawable demand.
+const pendingPool = () => {
+  const ready = [...pending].filter((entry) => entry.canDrawNow());
+  const interactive = ready.filter((entry) => !entry.opts.isBackdrop);
+  return interactive.length ? interactive : ready;
 };
 
+// Consuming a request before drawing puts renewed demand at the back of the queue.
 const tick = (now: number): void => {
   rafId = 0;
-  if (entries.size === 0 || isDocumentHidden()) return;
-  const { ready, interactive } = activePool();
-  const pool = interactive.length > 0 ? interactive : ready;
-  if (pool.length === 0) return;
-  for (let i = 0; i < pool.length; i += 1) {
-    const c = pool[(rrCursor + i) % pool.length]!;
-    if (now - c.lastTickMs < (c.opts.minIntervalMs ?? (c.opts.isBackdrop ? 1000 / 30 : 0)))
-      continue;
-    const prev = c.lastTickMs || now;
-    c.lastTickMs = now;
-    const delta = Math.min(Math.max(0, (now - prev) / 1000), 0.1);
-    const frame = c.opts.onTick?.(delta) ?? delta;
-    if (frame === false) continue;
-    rrCursor = (rrCursor + i + 1) % pool.length;
-    c.draw(frame);
-    break;
+  if (isDocumentHidden()) return;
+  for (const entry of pendingPool()) {
+    if (entry.present(now)) break;
   }
-  wakeViewportScheduler();
+  syncScheduler();
 };
 
-/** Wakes the shared rAF loop when at least one visible, unpaused viewport can draw. */
-export const wakeViewportScheduler = (): void => {
-  if (rafId || entries.size === 0 || isDocumentHidden()) return;
-  if (typeof requestAnimationFrame !== 'function') return;
-  if (activePool().ready.length === 0) return;
-  rafId = requestAnimationFrame(tick);
+const syncScheduler = (): void => {
+  if (isDocumentHidden() || ![...pending].some((entry) => entry.canDrawNow()))
+    return stopScheduler();
+  if (!rafId && typeof requestAnimationFrame === 'function') rafId = requestAnimationFrame(tick);
 };
 
 /** Lifecycle metrics for renderer creation, context ownership, and active rAF loops. */
@@ -197,7 +185,7 @@ export const getViewportLifecycleStats = (): ViewportLifecycleStats => ({
   rendererCreations,
   activeContexts: sharedRenderer ? 1 : 0,
   activeEntries: entries.size,
-  drawableEntries: activePool().ready.length,
+  drawableEntries: [...entries].filter((entry) => entry.canDrawNow()).length,
   rafActive: rafId !== 0,
   borrowCount,
   hasLeasedHost: leased !== null,
@@ -216,6 +204,7 @@ interface SavedRendererState {
   readonly toneMappingExposure: number;
   readonly shadowEnabled: boolean;
   readonly shadowAutoUpdate: boolean;
+  readonly shadowNeedsUpdate: boolean;
   readonly localClippingEnabled: boolean;
   readonly outputColorSpace: string;
 }
@@ -233,6 +222,7 @@ const saveRendererState = (r: THREE.WebGLRenderer): SavedRendererState => ({
   toneMappingExposure: r.toneMappingExposure,
   shadowEnabled: r.shadowMap.enabled,
   shadowAutoUpdate: r.shadowMap.autoUpdate,
+  shadowNeedsUpdate: r.shadowMap.needsUpdate,
   localClippingEnabled: r.localClippingEnabled,
   outputColorSpace: r.outputColorSpace,
 });
@@ -249,6 +239,7 @@ const restoreRendererState = (r: THREE.WebGLRenderer, s: SavedRendererState): vo
   r.toneMappingExposure = s.toneMappingExposure;
   r.shadowMap.enabled = s.shadowEnabled;
   r.shadowMap.autoUpdate = s.shadowAutoUpdate;
+  r.shadowMap.needsUpdate = s.shadowNeedsUpdate;
   r.localClippingEnabled = s.localClippingEnabled;
   r.outputColorSpace = s.outputColorSpace;
 };
@@ -286,7 +277,7 @@ export const runWithSharedRenderer = <T>(
       } finally {
         if (!unavailable(r)) {
           restoreRendererState(r, saved);
-          leased?.redrawRestored(r);
+          leased?.redrawRestored();
         }
       }
     }, options?.createRenderer);
@@ -315,7 +306,8 @@ class ViewportHost {
   private renderedFrames = 0;
   private resizeObs: ResizeObserver | null = null;
   private visObs: IntersectionObserver | null = null;
-  lastTickMs = 0;
+  private lastTickMs = 0;
+  private captureDpr: number;
 
   constructor(
     readonly host: HTMLElement,
@@ -324,17 +316,22 @@ class ViewportHost {
     this.renderer = ensureRenderer(opts.createRenderer);
     this.ariaLabel = opts.ariaLabel || '';
     this.visible = isInitiallyVisible(host);
-    this.dpr = resolveDpr(opts.maxPixelRatio ?? (opts.isBackdrop ? 0.75 : 2));
+    this.captureDpr = resolveDpr(opts.maxPixelRatio ?? (opts.isBackdrop ? 0.75 : 2));
+    this.dpr = Math.min(1.5, this.captureDpr);
     if (opts.isBackdrop) {
       this.reduced = matchMedia('(prefers-reduced-motion: reduce)');
-      this.reduced.addEventListener('change', wakeViewportScheduler);
+      this.reduced.addEventListener('change', this.restart);
     }
     try {
       this.syncSize(host.clientWidth || 1, host.clientHeight || 1);
       if (typeof ResizeObserver !== 'undefined') {
         this.resizeObs = new ResizeObserver(() => {
-          this.syncSize(host.clientWidth || 1, host.clientHeight || 1);
-          opts.onResize?.(this.width, this.height);
+          const w = host.clientWidth || 1,
+            h = host.clientHeight || 1;
+          if (w === this.width && h === this.height) return;
+          this.syncSize(w, h);
+          opts.onResize?.(w, h);
+          this.requestFrame();
         });
         this.resizeObs.observe(host);
       }
@@ -351,7 +348,7 @@ class ViewportHost {
       entries.add(this);
       syncVisibilityListener();
       if (leased === null && this.visible && !this.contextLost) this.lease(this.renderer);
-      wakeViewportScheduler();
+      this.requestFrame();
     } catch (error) {
       this.dispose();
       throw error;
@@ -376,7 +373,7 @@ class ViewportHost {
     }
     this.visible = next;
     this.opts.onVisibilityChange?.(next);
-    if (next) wakeViewportScheduler();
+    this.restart();
   }
 
   private styleCanvas(c: HTMLCanvasElement): void {
@@ -412,11 +409,17 @@ class ViewportHost {
     this.snapshotFresh = true;
   }
 
-  private renderFrame(r: THREE.WebGLRenderer, delta: number): void {
+  private renderFrame(r: THREE.WebGLRenderer, delta: number, refreshShadows = false): void {
     if (r.getPixelRatio() !== this.dpr) r.setPixelRatio(this.dpr);
-    r.setSize(this.width, this.height, false);
+    if (
+      r.domElement.width !== Math.floor(this.width * this.dpr) ||
+      r.domElement.height !== Math.floor(this.height * this.dpr)
+    )
+      r.setSize(this.width, this.height, false);
     r.shadowMap.enabled = true;
-    r.shadowMap.autoUpdate = true;
+    const { autoUpdate, needsUpdate } = r.shadowMap;
+    r.shadowMap.autoUpdate = false;
+    r.shadowMap.needsUpdate = refreshShadows || needsUpdate;
     r.localClippingEnabled = this.localClipping;
     r.setClearColor(0x000000, this.opts.clearAlpha ?? (this.opts.isBackdrop ? 1 : 0));
     r.toneMapping = defaultToneMapping;
@@ -425,6 +428,8 @@ class ViewportHost {
       this.opts.onFrame?.(delta, r);
       this.renderedFrames += 1;
     } finally {
+      r.shadowMap.autoUpdate = autoUpdate;
+      r.shadowMap.needsUpdate = needsUpdate;
       r.toneMapping = defaultToneMapping;
       r.toneMappingExposure = defaultToneMappingExposure;
     }
@@ -466,24 +471,45 @@ class ViewportHost {
     this.host.isConnected &&
     (this.opts.canDraw?.() ?? true);
 
-  draw(delta: number): void {
+  requestFrame = (): void => {
+    if (this.disposed) return;
+    pending.add(this);
+    syncScheduler();
+  };
+
+  restart = (): void => {
+    this.lastTickMs = 0;
+    this.requestFrame();
+  };
+
+  present(now: number): boolean {
+    const interval = this.opts.minIntervalMs ?? (this.opts.isBackdrop ? 1000 / 30 : 0);
+    if (this.lastTickMs && now - this.lastTickMs < interval) return false;
+    const delta = Math.min(Math.max(0, (now - (this.lastTickMs || now)) / 1000), 0.1);
+    this.lastTickMs = now;
+    const frame = this.opts.onTick?.(delta) ?? delta;
+    if (frame === false) return false;
+    this.draw(frame, Math.min(this.captureDpr, 1.5));
+    return true;
+  }
+
+  private draw(delta: number, dpr: number, refreshShadows = true): void {
     if (this.disposed || this.contextLost) return;
+    pending.delete(this);
+    this.dpr = dpr;
     const r = this.renderer;
     this.lease(r);
     this.snapshotFresh = false;
-    this.renderFrame(r, delta);
-    const { ready, interactive } = activePool();
-    if (
-      this.opts.isBackdrop ? ready.length > 1 || interactive.length > 0 : interactive.length > 1
-    ) {
-      this.snapshot(r);
-    }
+    this.renderFrame(r, delta, refreshShadows);
+    if (!pending.has(this)) this.lastTickMs = 0;
+    if (pendingPool().some((other) => other !== this)) this.snapshot(r);
   }
 
-  redrawRestored(r: THREE.WebGLRenderer): void {
-    if (leased !== this || !this.canDrawNow()) return;
-    this.snapshotFresh = false;
-    this.renderFrame(r, 0);
+  redrawRestored(): void {
+    // A thumbnail can overwrite the canvas while the replacement asset is still loading.
+    if (!this.canDrawNow()) return this.requestFrame();
+    this.draw(0, this.dpr, pending.has(this));
+    syncScheduler();
   }
 
   get canvas(): HTMLCanvasElement | null {
@@ -500,26 +526,26 @@ class ViewportHost {
     if (this.fallback) setAria(this.fallback, label);
   };
   setWorldView = (world: boolean): void => {
-    this.dpr = resolveDpr(this.opts.maxPixelRatio ?? (world ? 1.5 : 2));
-    this.syncSize(this.width, this.height);
+    this.captureDpr = resolveDpr(this.opts.maxPixelRatio ?? (world ? 1.5 : 2));
   };
   setLocalClipping = (v: boolean): void => void (this.localClipping = Boolean(v));
   setPaused = (v: boolean): void => {
     this.paused = Boolean(v);
-    if (!this.paused) wakeViewportScheduler();
+    this.restart();
   };
   renderNow = (delta = 0): void => {
     if (this.disposed) return;
     this.lastTickMs = performance.now();
-    this.draw(delta);
-    wakeViewportScheduler();
+    this.draw(delta, this.captureDpr);
+    syncScheduler();
   };
   dispose = (): void => {
     if (this.disposed) return;
     this.disposed = true;
     entries.delete(this);
+    pending.delete(this);
     syncVisibilityListener();
-    this.reduced?.removeEventListener('change', wakeViewportScheduler);
+    this.reduced?.removeEventListener('change', this.restart);
     this.resizeObs?.disconnect();
     this.visObs?.disconnect();
     if (leased === this) {
@@ -528,7 +554,7 @@ class ViewportHost {
     }
     this.fallback?.remove();
     this.fallback = this.fallbackCtx = null;
-    if (!entries.size) stopScheduler();
+    syncScheduler();
     disposeSharedRendererIfIdle();
   };
 }

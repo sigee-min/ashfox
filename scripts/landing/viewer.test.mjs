@@ -260,7 +260,7 @@ try {
       const sharedDom = vpA.renderer.domElement;
       eq(sharedDom.parentNode, hostA, 'solo mount');
       vpA.renderNow(0.016);
-      const vpB = createViewportHost(hostB, { ariaLabel: 'Secondary', onFrame: (_dt, r) => { r.setClearColor(0x2244cc, 1); r.clear(); } });
+      const vpB = createViewportHost(hostB, { isBackdrop: true, minIntervalMs: 0, onFrame: (_dt, r) => { r.setClearColor(0x2244cc, 1); r.clear(); vpB.requestFrame(); } });
       eq(vpB.renderer, vpA.renderer, 'shared WebGL2');
       vpB.renderNow(0.016);
       eq(framesA, 2, 'outgoing re-renders before handoff');
@@ -269,6 +269,11 @@ try {
       const snap = hostA.children[0] as HTMLCanvasElement;
       const px = snap.getContext('2d')!.getImageData(8, 8, 1, 1).data;
       ok(snap !== sharedDom && px[1]! > 100 && px[3]! > 200, 'fallback copied WebGL pixels');
+      for (const dragging of [true, true, false]) {
+        if (dragging) vpA.requestFrame();
+        await new Promise(requestAnimationFrame);
+        eq(sharedDom.parentNode, dragging ? hostA : hostB, 'drag takes priority until settled');
+      }
       vpB.dispose(); vpA.renderNow(0.016); eq(sharedDom.parentNode, hostA, 'vpA reclaim');
       const fBeforeOut = framesA;
       vpA.renderer.setClearColor(0, 0); vpA.renderer.clear();
@@ -480,13 +485,28 @@ try {
           let writes = 0, snaps = 0;
           const obs = new MutationObserver(() => { writes += 1; });
           obs.observe(host, { attributes: true, attributeFilter: ['data-phase', 'data-ready'] });
-          const ctrl = await viewer.mount(host, '/test-assets/fox.glb', { domain: 'model', autoRotate: false, onState: () => { snaps += 1; } });
+          const ctrl = await viewer.mount(host, '/test-assets/fox.glb', { domain: 'model', enableZoom: true, autoRotate: false, onState: () => { snaps += 1; } });
           const modelLabel = host.querySelector('canvas')?.getAttribute('aria-label');
-          writes = 0; for (let i = 0; i < 4; i += 1) ctrl.setView('iso');
-          await new Promise((r) => setTimeout(r, 20));
+          const sendKey = (t, key, code) => {
+            const d = new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true });
+            t.dispatchEvent(d); t.dispatchEvent(new KeyboardEvent('keyup', { key, code, bubbles: true, cancelable: true }));
+            return d.defaultPrevented;
+          };
+          const frame = () => new Promise(requestAnimationFrame);
+          writes = 0; for (const view of ['iso', 'side']) ctrl.setView(view, true);
+          await frame(); await frame();
           const stationaryWrites = writes, frames = ctrl.getState().renderedFrames;
+          eq(frames, 1, 'startup commands share one presentation');
+          eq(viewer.getLifecycleStats().rafActive, false, 'stationary model sleeps');
+          eq(host.querySelector('canvas').width, Math.floor(host.clientWidth * 1.5), 'interactive DPR');
+          host.dispatchEvent(new WheelEvent('wheel', { deltaY: 50, bubbles: true }));
+          await frame(); eq(ctrl.getState().renderedFrames, frames + 1, 'wheel wakes orbit');
+          sendKey(host, 'r', 'KeyR');
+          await frame(); await frame();
+          ok(ctrl.getState().renderedFrames > frames + 2, 'keyboard wakes transition');
           obs.disconnect();
           await ctrl.load('/test-assets/current.json', { domain: 'world', cameraMode: 'orbit' });
+          await frame();
           const worldCanvasW = host.querySelector('canvas').width, worldHostW = host.clientWidth;
           const gl = host.querySelector('canvas').getContext('webgl2');
           const canvasDraws = [];
@@ -498,7 +518,7 @@ try {
               return draw(...args);
             };
           }
-          ctrl.setGrid(false);
+          ctrl.setGrid(false); await frame();
           for (const method of methods) delete gl[method];
           eq(canvasDraws.length, 1, 'one world composite to canvas');
           eq(canvasDraws[0], gl.TRIANGLES, 'full-screen output');
@@ -506,11 +526,6 @@ try {
           const png = await viewer.renderThumbnail({ src: '/test-assets/current.json', domain: 'world' }, { asDataUrl: true });
           ok(png?.startsWith('data:image/png'), 'world thumbnail');
           eq(viewer.getLifecycleStats().rendererCreations, creations, 'mounted world shares its context');
-          const sendKey = (t, key, code) => {
-            const d = new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true });
-            t.dispatchEvent(d); t.dispatchEvent(new KeyboardEvent('keyup', { key, code, bubbles: true, cancelable: true }));
-            return d.defaultPrevented;
-          };
           const inp = document.createElement('input'); stage.append(inp);
           eq(sendKey(inp, 'r', 'KeyR'), false, 'input ignores r');
           const before = snaps; eq(sendKey(stage, 'r', 'KeyR'), true, 'orbit owns r'); ok(snaps > before, 'r snap');
@@ -525,11 +540,11 @@ try {
           const remount = await viewer.mount(host, '/test-assets/fox.glb', { domain: 'model', autoRotate: false });
           const remounted = Boolean(remount && remount !== ctrl && remount.getState().ready);
           remount?.dispose();
-          return { modelLabel, stationaryWrites, frames, worldCanvasW, worldHostW, blankLabel, missingRes, remounted };
+          return { modelLabel, stationaryWrites, worldCanvasW, worldHostW, blankLabel, missingRes, remounted };
         })()`);
         assert.equal(s.modelLabel, `Tideline Heron ${suffix}`);
         assert.equal(s.stationaryWrites, 0);
-        assert.ok(s.frames >= 4 && Math.abs(s.worldCanvasW - Math.round(s.worldHostW * 1.5)) <= 2);
+        assert.ok(Math.abs(s.worldCanvasW - Math.round(s.worldHostW * 1.5)) <= 2);
         assert.deepEqual([s.blankLabel, s.missingRes, s.remounted], [generic, null, true]);
       });
     }
@@ -723,14 +738,25 @@ try {
         await new Promise((r) => setTimeout(r, 150));
         const stopped = snaps.filter((s) => !s.playing);
         eq(stopped.length, 1, 'one terminal snapshot'); eq(stopped[0].progress, 1, 'progress=1');
-        oneCtrl.setPlaying(true); eq(oneCtrl.getState().playing, true, 'restarts'); oneCtrl.dispose();
-        const loopSnaps = [];
-        const loopCtrl = await viewer.mountScene(host, '/test-assets/loop.glb', { domain: 'model', onState: (s) => loopSnaps.push({ at: performance.now(), playing: s.playing }) });
+        eq(viewer.getLifecycleStats().rafActive, false, 'completed effect sleeps');
+        oneCtrl.setPlaying(true); eq(oneCtrl.getState().playing, true, 'restarts');
+        oneCtrl.setPlaying(false); await frame();
+        eq(viewer.getLifecycleStats().rafActive, false, 'paused effect sleeps');
+        const loopSnaps = [], peer = mkBox(0);
+        const loopCtrl = await viewer.mountScene(peer, '/test-assets/loop.glb', { domain: 'model', onState: (s) => loopSnaps.push({ at: performance.now(), playing: s.playing }) });
+        await frame();
+        const handedOff = oneCtrl.getState().renderedFrames;
         loopSnaps.length = 0;
         for (const end = Date.now() + 3000; Date.now() < end && loopSnaps.length < 4;) await new Promise((r) => setTimeout(r, 25));
-        loopCtrl.dispose(); host.remove();
+        eq(oneCtrl.getState().renderedFrames, handedOff, 'active sibling leaves paused effect asleep');
         ok(loopSnaps.length >= 3 && loopSnaps.every((s) => s.playing), 'loop stays playing');
         for (let i = 1; i < loopSnaps.length; i += 1) ok(loopSnaps[i].at - loopSnaps[i - 1].at >= 75, 'throttled >= 75ms');
+        loopCtrl.setPlaying(false); await frame();
+        const paused = loopCtrl.getState().time;
+        await new Promise(r => setTimeout(r, 120));
+        loopCtrl.setPlaying(true); await frame();
+        eq(loopCtrl.getState().time, paused, 'resume excludes sleep time');
+        loopCtrl.dispose(); peer.remove(); oneCtrl.dispose(); host.remove();
       })()`);
 
       const loadCheck = page.evaluate(`(async () => {
@@ -740,12 +766,19 @@ try {
         const slowP = ctrl.load('/test-assets/held/slow.glb', { domain: 'model' });
         const midState = ctrl.getState();
         const slowRes = await slowP;
+        const frame = () => new Promise(requestAnimationFrame);
+        const thumb = () => viewer.renderThumbnail({ src: '/test-assets/loop.glb', domain: 'model' }, { asDataUrl: true });
+        await frame(); await thumb(); await frame();
+        const settled = ctrl.getState().renderedFrames;
         const abortedP = ctrl.load('/test-assets/held/aborted.glb', { domain: 'model' });
-        await new Promise((r) => setTimeout(r, 40));
+        await thumb(); await frame();
+        const loading = ctrl.getState().renderedFrames;
         const replaceRes = await ctrl.load('/test-assets/after.glb', { domain: 'model' });
         const abortedRes = await abortedP;
+        await frame();
+        const replaced = ctrl.getState().renderedFrames;
         ctrl.dispose(); host.remove();
-        return { midState, slowReady: slowRes?.ready, replaceReady: replaceRes?.ready, abortedRes };
+        return { settled, loading, replaced, midState, slowReady: slowRes?.ready, replaceReady: replaceRes?.ready, abortedRes };
       })()`);
       for (let i = 0; i < 250 && !held.has('slow.glb'); i += 1)
         await new Promise((r) => setTimeout(r, 20));
@@ -756,6 +789,7 @@ try {
       held.get('slow.glb').writeHead(200, { 'content-type': 'model/gltf-binary' }).end(plainGlb);
       held.delete('slow.glb');
       const r = await loadCheck;
+      assert.deepEqual([r.settled, r.loading, r.replaced], [2, 0, 1]);
       assert.deepEqual(
         [
           r.midState.ready,
