@@ -22,7 +22,13 @@ export type { AshfoxCameraTarget };
 import type { AshfoxImpacts } from './impact';
 import type { ImpactMatrix } from '../../spec/impact';
 import type { GameAssetsWire, GameFileWire, GameSoundVariant } from '../../spec/gameManifest';
-import type { GameCrowdClip, GameCrowdMeta, GameSolid, GameSpace } from '../../spec/gameNested';
+import type {
+  GameCrowdClip,
+  GameCrowdMeta,
+  GameSolid,
+  GameSpace,
+  ModelStates,
+} from '../../spec/gameNested';
 import type { LookQualityTier } from '../../spec/look';
 
 export type AshfoxCueRecord = CueBoundary;
@@ -193,6 +199,7 @@ export interface AshfoxManifestAsset {
   readonly variants?: readonly AshfoxSoundVariant[];
   readonly colliders?: AshfoxColliderSet;
   readonly damageState?: AshfoxDamageStateMeta;
+  readonly states?: ModelStates;
   readonly rig?: AshfoxRigMeta;
   readonly armor?: AshfoxArmorMeta;
   readonly crowd?: AshfoxCrowdMeta;
@@ -476,8 +483,16 @@ export interface AshfoxHotReloadHandle {
   readonly refresh: () => Promise<AshfoxAssetUpdateEvent | null>;
 }
 
+export interface AshfoxStateHandle {
+  readonly code: number;
+  seek(code: number): boolean;
+  change(code: number): boolean;
+  update(seconds: number): void;
+}
+
 export interface AshfoxRuntime {
   readonly feedback: FeedbackController<THREE.Object3D, AshfoxActor, AshfoxEntityWorld, THREE.Box3>;
+  bindStates(id: string, root: THREE.Object3D): Promise<AshfoxStateHandle>;
   spawn(id: string, opts: AshfoxSpawnOptions): Promise<AshfoxActor>;
   spawnInstanced(
     id: string,

@@ -1,4 +1,5 @@
-import { JOINT_ROLES, LEAF_MOTIONS, LIMBS, SIDES, LOCOMOTION, LIMB_PAIRS } from '../../model/joint';
+import { LEAF_MOTIONS } from '../../../../library/sdk/spec/gameNested';
+import { JOINT_ROLES, LIMBS, SIDES, LOCOMOTION, LIMB_PAIRS } from '../../model/joint';
 import { isClosedContractRecord } from '@ashfox/internal-contracts';
 import { CUBE_FACE_DIRECTIONS, PLANE_FACE_DIRECTIONS } from '../../model';
 import {

@@ -19,9 +19,11 @@ import { bakedPlaybackError, type SoundPlayback } from './playback.ts';
 
 import {
   GAME_NESTED_WIRES,
+  LEAF_MOTIONS,
   GAME_WIRE_LIMITS,
   spaceListError,
   type GameSpace,
+  type ModelStates,
   type GameSolid,
 } from './gameNested.ts';
 export { GAME_NESTED_WIRES, GAME_WIRE_LIMITS } from './gameNested.ts';
@@ -76,6 +78,7 @@ export const GAME_ASSET_WIRES = {
     requiredExtensions: wireRequired('texts'),
     colliders: wireOptional('record'),
     damageState: wireOptional('record'),
+    states: wireOptional('record'),
     rig: wireOptional('record'),
     armor: wireOptional('record'),
     crowd: wireOptional('record'),
@@ -320,7 +323,7 @@ export const crowdClipError = (clips: unknown, height: unknown, label: string): 
   return null;
 };
 
-const gameModelPayloadError = (
+export const gameModelPayloadError = (
   asset: Readonly<Record<string, unknown>>,
   label: string,
 ): string | null =>
@@ -487,6 +490,167 @@ function gameSidecarError(
     return 'Invalid ' + key + ' file';
   return null;
 }
+function validStateEdges(
+  states: ModelStates,
+  codes: Set<number>,
+  bindings?: ReadonlyMap<string, string>,
+) {
+  const seen = new Set<number>();
+  for (const edge of states.transitions) {
+    if (
+      wireRecordError(
+        edge,
+        {
+          from: wireRequired('index'),
+          to: wireRequired('index'),
+          duration: wireRequired('nonneg'),
+          cues: wireRequired('list'),
+        },
+        'edge',
+        true,
+      )
+    )
+      return false;
+    const { from, to, duration, cues } = edge;
+    const id = from * 16 + to;
+    if (
+      !codes.has(from) ||
+      !codes.has(to) ||
+      from === to ||
+      duration > 10 ||
+      seen.has(id) ||
+      cues.length > 2
+    )
+      return false;
+    seen.add(id);
+    const kinds = new Set<string>();
+    for (const cue of cues) {
+      if (
+        wireRecordError(
+          cue,
+          {
+            name: wireRequired('text'),
+            kind: wireRequired('enum', ['sound', 'vfx']),
+          },
+          'cue',
+          true,
+        ) ||
+        kinds.has(cue.kind) ||
+        (bindings !== undefined && bindings.get(cue.name) !== cue.kind)
+      )
+        return false;
+      kinds.add(cue.kind);
+    }
+  }
+  return true;
+}
+
+export function validModelStates(
+  value: unknown,
+  bindings?: ReadonlyMap<string, string>,
+): value is ModelStates {
+  const states = value as ModelStates;
+  if (
+    wireRecordError(
+      states,
+      {
+        initial: wireRequired('index'),
+        parts: wireRequired('list'),
+        poses: wireRequired('list'),
+        transitions: wireRequired('list'),
+      },
+      'states',
+      true,
+    )
+  )
+    return false;
+  const { parts, poses } = states;
+  if (!parts.length || parts.length > 16 || poses.length > 16 || states.transitions.length > 240)
+    return false;
+  const joints = new Set<string>();
+  for (const part of parts) {
+    if (
+      wireRecordError(
+        part,
+        {
+          joint: wireRequired('text'),
+          motion: wireRequired('enum', LEAF_MOTIONS),
+        },
+        'part',
+        true,
+      ) ||
+      joints.has(part.joint)
+    )
+      return false;
+    joints.add(part.joint);
+  }
+  const names = new Set<string>(),
+    codes = new Set<number>();
+  for (const pose of poses) {
+    if (
+      wireRecordError(
+        pose,
+        {
+          name: wireRequired('text'),
+          code: wireRequired('index'),
+          values: wireRequired('list'),
+        },
+        'pose',
+        true,
+      )
+    )
+      return false;
+    if (
+      pose.code > 15 ||
+      codes.has(pose.code) ||
+      names.has(pose.name) ||
+      pose.values.length !== parts.length
+    )
+      return false;
+    if (
+      pose.values.some(
+        (v, i) =>
+          !Number.isFinite(v) || Math.abs(v) > (parts[i]!.motion.startsWith('slide') ? 256 : 180),
+      )
+    )
+      return false;
+    codes.add(pose.code);
+    names.add(pose.name);
+  }
+  return codes.has(states.initial) && validStateEdges(states, codes, bindings);
+}
+
+function stateLinkError(
+  assets: readonly {
+    id: string;
+    kind: string;
+    states?: ModelStates;
+    loop?: string;
+    variants?: GameSoundVariant[];
+    colliders?: { spaces?: GameSpace[] };
+  }[],
+) {
+  const bindings = new Map<string, string>();
+  for (const asset of assets) {
+    if (
+      (asset.kind === 'vfx' && asset.loop === 'once') ||
+      (asset.kind === 'sound' && asset.variants?.every((v) => v.playback.kind === 'oneshot'))
+    )
+      bindings.set(asset.id, asset.kind);
+  }
+  for (const { id, states, colliders } of assets) {
+    if (states && !validModelStates(states, bindings))
+      return id + ' invalid held pose or unresolved one-shot cue';
+    if (
+      colliders?.spaces?.some(
+        (s) => s.state !== undefined && !states?.poses.some((p) => p.name === s.state),
+      )
+    )
+      return id + ' unknown access state';
+  }
+  return null;
+}
+
 const gameAssetsWireError = (value: unknown, soundAssets: number[]): string | null => {
   const error = wireRecordError(value, GAME_ASSETS_WIRE, 'manifest', true);
   if (error !== null || !isWireRecord(value)) return error;
@@ -524,7 +688,7 @@ const gameAssetsWireError = (value: unknown, soundAssets: number[]): string | nu
     ids.add(id);
     if (kind === 'sound') soundAssets.push(i);
   }
-  return null;
+  return stateLinkError(assets);
 };
 
 const failGameAssets = (message: string): never => {

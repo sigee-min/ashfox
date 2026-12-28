@@ -334,6 +334,7 @@ export interface GltfDocument {
   animations?: GltfAnimation[];
   extras?: {
     readonly ashfox?: {
+      readonly states?: import('../../../model/compiled').CompiledModel['states'];
       readonly camera?: ResolvedCamera;
       readonly look?: ResolvedLook;
       readonly hooks?: HooksDocument;

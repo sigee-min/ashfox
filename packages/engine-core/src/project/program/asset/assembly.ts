@@ -1,3 +1,5 @@
+import { readPoseEntry } from './motion';
+import type { AssetStatesDecl } from './contract';
 import { schemas, readFields } from '../syntax/modelReader';
 import type { SourceSpan } from '../../source/contract';
 import type {
@@ -113,7 +115,43 @@ const readSettings = (reader: AssetReader): AssetSettingsDecl => {
   });
 };
 
+function readStates(reader: AssetReader): AssetStatesDecl {
+  const { span } = reader.take();
+  const poses: AssetStatesDecl['poses'][number][] = [];
+  const transitions: AssetStatesDecl['transitions'][number][] = [];
+  let initial = '';
+  readBraced(reader, 'states', () => {
+    if (reader.checkWord('initial')) {
+      if (initial) reader.fail('asset.invalid-state', 'Duplicate initial state.');
+      reader.take();
+      reader.expect('=', 'Expected = before initial state.');
+      initial = reader.id().value;
+      reader.finish();
+    } else if (reader.checkWord('state')) {
+      reader.take();
+      const name = reader.id().value;
+      reader.expect('=', 'Expected = before state code.');
+      const code = reader.expression();
+      const entries: ReturnType<typeof readPoseEntry>[] = [];
+      readBraced(reader, 'state pose', () => {
+        entries.push(readPoseEntry(reader));
+      });
+      poses.push({ name, code, entries });
+    } else if (reader.checkWord('transition')) {
+      const start = reader.take();
+      const from = reader.id().value;
+      reader.expectWord('to', 'Expected to before destination.');
+      const to = reader.id().value;
+      const properties = readProperties(reader, 'transition');
+      readFields(reader, schemas.transition, properties, start.span);
+      transitions.push({ from, to, properties, span: start.span });
+    } else reader.scopeError('states');
+  });
+  return { initial, poses, transitions, span };
+}
+
 interface AssemblyState {
+  states?: AssetStatesDecl;
   settings: AssetSettingsDecl | null;
   settingsSeen: boolean;
   skeleton: AssetQualifiedName | null;
@@ -258,6 +296,11 @@ const readAssemblyHeaderEntry = (reader: AssetReader, state: AssemblyState): boo
 
 export const readAssemblyEntry = (reader: AssetReader, state: AssemblyState): void => {
   if (readAssemblyHeaderEntry(reader, state)) return;
+  if (reader.checkWord('states')) {
+    if (state.states) reader.fail('asset.invalid-state', 'Duplicate states block.');
+    state.states = readStates(reader);
+    return;
+  }
   if (reader.checkWord('use')) {
     state.uses.push(readAssemblyUse(reader));
     return;
@@ -290,6 +333,7 @@ export const buildAssemblyDecl = (
     exported,
     id,
     settings: state.settings,
+    ...(state.states ? { states: state.states } : {}),
     skeleton: state.skeleton,
     motions: Object.freeze(state.motions),
     uses: Object.freeze(state.uses),

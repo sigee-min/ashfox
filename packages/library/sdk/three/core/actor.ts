@@ -1,3 +1,5 @@
+import type { ModelStates } from '../../spec/gameNested';
+import { validModelStates } from '../../spec/gameManifest';
 import {
   gripActive,
   selectPoseOwner,
@@ -763,6 +765,109 @@ type CueContext = Pick<
   'root' | 'fixed' | 'listeners' | 'actorTime' | 'generation' | 'cueOwner' | 'vPos' | 'vDir'
 > & { services?: Pick<AshfoxServices, 'spawnVfx' | 'playSound'> };
 
+type StateCue = ModelStates['transitions'][number]['cues'][number];
+
+function playAssetCue(
+  services: CueContext['services'],
+  cue: Pick<BoundCue, 'kind' | 'name'>,
+  target: THREE.Object3D,
+  owner: object,
+) {
+  if (cue.kind === 'vfx') void services?.spawnVfx(cue.name, target, owner);
+  if (cue.kind === 'sound') void services?.playSound(cue.name, target, owner);
+}
+
+/** Bind a loaded model subtree once. No animation mixer or actor is required. */
+export class AshfoxStateBinding {
+  private readonly apply: ((value: number) => void)[];
+  private readonly displayed: number[];
+  private origin: number[];
+  private pose: ModelStates['poses'][number];
+  private duration = 0;
+  private elapsed = 0;
+
+  constructor(
+    root: THREE.Object3D,
+    private readonly table: ModelStates,
+    private readonly emit: (cue: StateCue) => void,
+  ) {
+    if (!validModelStates(table)) throw new Error('Invalid model states');
+    const joints = new Map<string, THREE.Object3D | null>();
+    root.traverse((node) => {
+      const id = node.userData.ashfoxId;
+      if (typeof id === 'string') joints.set(id, joints.has(id) ? null : node);
+    });
+    this.apply = table.parts.map(({ joint, motion }) => {
+      const node = joints.get(joint);
+      if (!node) throw new Error('Missing or ambiguous rigid joint ' + joint);
+      const axis = new THREE.Vector3().setComponent('xyz'.indexOf(motion.slice(-1)), 1);
+      const rest = node.quaternion.clone(),
+        position = node.position.clone();
+      if (motion.startsWith('slide')) {
+        axis.applyQuaternion(rest);
+        return (value) => {
+          node.position.copy(position).addScaledVector(axis, value / 16);
+          node.updateMatrix();
+        };
+      }
+      return (value) => {
+        node.quaternion.setFromAxisAngle(axis, (value * Math.PI) / 180).premultiply(rest);
+        node.updateMatrix();
+      };
+    });
+    this.pose = table.poses.find((p) => p.code === table.initial)!;
+    this.displayed = [...this.pose.values];
+    this.origin = [...this.displayed];
+    this.sample();
+  }
+  get code() {
+    return this.pose.code;
+  }
+  /** Restore or seek silently, including during a live transition. */
+  seek(code: number) {
+    return this.select(code, true);
+  }
+  change(code: number) {
+    return this.select(code, false);
+  }
+  private select(code: number, seek: boolean) {
+    const next = this.table.poses.find((p) => p.code === code);
+    if (!next || (!seek && next === this.pose)) return false;
+    const edge = seek
+      ? undefined
+      : this.table.transitions.find((e) => e.from === this.code && e.to === code);
+    this.origin = [...this.displayed];
+    this.pose = next;
+    this.duration = edge?.duration ?? 0;
+    this.elapsed = 0;
+    this.sample();
+    for (const cue of edge?.cues ?? []) this.emit(cue);
+    return true;
+  }
+  update(seconds: number) {
+    if (!Number.isFinite(seconds) || seconds < 0) throw new RangeError('Invalid state delta');
+    if (this.elapsed === this.duration) return;
+    this.elapsed = Math.min(this.duration, this.elapsed + seconds);
+    this.sample();
+  }
+  private sample() {
+    const t = this.duration ? this.elapsed / this.duration : 1;
+    for (const [i, apply] of this.apply.entries()) {
+      const value = this.pose.values[i]!;
+      this.displayed[i] = t === 1 ? value : this.origin[i]! * (1 - t) + value * t;
+      apply(this.displayed[i]!);
+    }
+  }
+}
+
+export function bindModelStates(
+  root: THREE.Object3D,
+  table: ModelStates,
+  services: AshfoxServices,
+) {
+  return new AshfoxStateBinding(root, table, (cue) => playAssetCue(services, cue, root, root));
+}
+
 const emitEngineCue = (
   eng: CueContext,
   cue: BoundCue,
@@ -777,12 +882,8 @@ const emitEngineCue = (
   if (slot && cue.edge === 'close' && !slot.open.delete(cue.eventId)) return;
   const revision = slot?.revision;
   const anchorObj = cue.target ?? eng.root;
-  if (!eng.fixed && cue.kind === 'vfx') {
-    void eng.services?.spawnVfx(cue.name, anchorObj, eng.cueOwner);
-  }
-  if (!eng.fixed && cue.semantic !== 'footstep' && cue.kind === 'sound') {
-    void eng.services?.playSound(cue.name, anchorObj, eng.cueOwner);
-  }
+  if (!eng.fixed && (cue.kind !== 'sound' || cue.semantic !== 'footstep'))
+    playAssetCue(eng.services, cue, anchorObj, eng.cueOwner);
   anchorObj.updateWorldMatrix(true, false);
   anchorObj.getWorldPosition(eng.vPos);
   anchorObj.getWorldDirection(eng.vDir);

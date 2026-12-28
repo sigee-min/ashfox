@@ -1,6 +1,6 @@
 import type * as THREE from 'three';
 import { registerFeedback } from './gameplay/feedback';
-import { actorEngines, createActorInstance, updateUnmanagedActor } from './actor';
+import { bindModelStates, actorEngines, createActorInstance, updateUnmanagedActor } from './actor';
 import { threeAdapter, type AshfoxGltfLoaderLike } from './adapter';
 import { cloneAshfoxScene, createInstancedGroup, createTemplateCache } from './assets';
 import { createCrowdGroup } from './crowd';
@@ -172,7 +172,15 @@ function createManifestLoader(
     }
     clearImpacts();
   };
-  return { getManifest, loadImpacts, clearImpacts, invalidateManifest };
+  const findModel = async (id: string) => {
+    const manifest = await getManifest();
+    const asset = manifest.assets.find((a) => a.id === id);
+    if (!asset || !asset.model) throw new Error(`Ashfox model asset not found: ${id}`);
+    const base = manifest.baseUrl ?? opts.manifestUrl;
+    return { asset, base, url: resolveRelUrl(asset.model, base) };
+  };
+
+  return { getManifest, findModel, loadImpacts, clearImpacts, invalidateManifest };
 }
 function createImpactLoader(
   opts: AshfoxRuntimeOptions,
@@ -230,11 +238,8 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
       ? fetch
       : undefined);
   let disposed = false;
-  const { getManifest, loadImpacts, clearImpacts, invalidateManifest } = createManifestLoader(
-    opts,
-    fetchFn,
-    () => disposed,
-  );
+  const { getManifest, findModel, loadImpacts, clearImpacts, invalidateManifest } =
+    createManifestLoader(opts, fetchFn, () => disposed);
   const templates = createTemplateCache(gltfLoader);
   const releaseSkyBake = registerSkyBakeOwner(opts.renderer);
   const playback = createServices(opts, getManifest, templates, fetchFn);
@@ -259,14 +264,6 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     services.feedback.stop(world);
     for (const entity of [...actors, ...crowds])
       if (entityBindings.get(entity.root)?.world === world) entity.dispose();
-  };
-
-  const findModel = async (id: string) => {
-    const manifest = await getManifest();
-    const asset = manifest.assets.find((a) => a.id === id);
-    if (!asset || !asset.model) throw new Error(`Ashfox model asset not found: ${id}`);
-    const base = manifest.baseUrl ?? opts.manifestUrl;
-    return { asset, base, url: resolveRelUrl(asset.model, base) };
   };
 
   const spawnActor = async (
@@ -433,6 +430,11 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
 
   return {
     spawn,
+    async bindStates(id, root) {
+      const { asset } = await findModel(id);
+      if (!asset.states) throw new Error('No authored states for ' + id);
+      return bindModelStates(root, asset.states, services);
+    },
     spawnInstanced,
     createCrowd,
     loadWorld,

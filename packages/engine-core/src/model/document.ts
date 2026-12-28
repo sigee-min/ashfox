@@ -5,6 +5,7 @@ import type { SceneGraph } from './scene';
 import type { TextureAsset } from './texture';
 
 export interface ProjectDocument {
+  states?: import('./compiled').CompiledModel['states'];
   schemaVersion: typeof PROJECT_DOCUMENT_SCHEMA_VERSION;
   id: ProjectId;
   name: string;

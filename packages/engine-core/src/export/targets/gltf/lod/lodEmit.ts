@@ -22,6 +22,7 @@ import {
   resolveLodFoliageMaterial,
   resolveLodMaterial as resolveMat,
 } from './lodMat';
+import { computeModelBoundsAndPartSizes } from './modelLodShell';
 import { buildModelLod1Document, buildModelLod2Mesh } from './modelLod';
 
 const DEFAULT_STRUCTURE_LOD_DISTANCES: readonly [number, number, number] = [0, 28, 75];
@@ -576,10 +577,8 @@ export const attachModelLods = (
   const st = initLodState(compiled, options);
   const baseById = new Map<string, number>();
   st.nodes.forEach((n, i) => n.extras?.ashfoxId && baseById.set(n.extras.ashfoxId, i));
-  const [l1Meshes, l2] = [
-    appendLod1Model(sourceDocument, st, baseById, compiled.atlasMeta),
-    buildModelLod2Mesh(sourceDocument),
-  ];
+  const l1Meshes = appendLod1Model(sourceDocument, st, baseById, compiled.atlasMeta);
+  const l2 = sourceDocument.states ? undefined : buildModelLod2Mesh(sourceDocument);
   const l1Idx =
     l1Meshes.length <= 1
       ? st.nodes.push({ ...(l1Meshes[0] ?? {}), name: `${sourceDocument.id}_LOD1` }) - 1
@@ -587,25 +586,35 @@ export const attachModelLods = (
           name: `${sourceDocument.id}_LOD1`,
           children: l1Meshes.map((m) => st.nodes.push({ ...m }) - 1),
         }) - 1;
-  st.nodes[l1Idx]!.extras = { ...(st.nodes[l1Idx]!.extras ?? {}), ashfoxTier: 1 };
-  const l2Res = buildColorLodMesh(
-    st,
-    `${sourceDocument.id}_lod2`,
-    `${sourceDocument.id}_lod2_proxy`,
-    l2.positions,
-    l2.normals,
-    l2.indices,
-    l2.colors,
-  );
+  st.nodes[l1Idx]!.extras = {
+    ...(st.nodes[l1Idx]!.extras ?? {}),
+    ashfoxTier: 1,
+  };
+  // Rigid poses share LOD1 meshes and joint indices at distance. A static proxy would reset the pose.
+  const l2Res = !l2
+    ? undefined
+    : buildColorLodMesh(
+        st,
+        `${sourceDocument.id}_lod2`,
+        `${sourceDocument.id}_lod2_proxy`,
+        l2.positions,
+        l2.normals,
+        l2.indices,
+        l2.colors,
+      );
   const l2Idx =
     st.nodes.push({
       name: `${sourceDocument.id}_LOD2`,
-      ...(l2Res ? { mesh: l2Res.meshIdx, ...lodTransformProps(l2Res.bounds) } : {}),
+      ...(sourceDocument.states
+        ? { children: l1Meshes.map((m) => st.nodes.push({ ...m }) - 1) }
+        : l2Res
+          ? { mesh: l2Res.meshIdx, ...lodTransformProps(l2Res.bounds) }
+          : {}),
       extras: { ashfoxTier: 2, ashfoxCastShadow: false },
     }) - 1;
   const meta = buildLodDocumentMetadata(
     options.distances ?? DEFAULT_MODEL_LOD_DISTANCES,
-    l2.sphere,
+    l2?.sphere ?? computeModelBoundsAndPartSizes(sourceDocument).sphere,
     options.hysteresis,
   );
   const roots = [...(compiled.document.scenes[0]?.nodes ?? [])];

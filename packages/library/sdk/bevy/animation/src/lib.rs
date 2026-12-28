@@ -500,7 +500,10 @@ mod pose;
 pub use pose::{LiveChannels, PoseControls, Reaction};
 mod timeline;
 mod travel;
-pub use timeline::{CueEdge, CuePayload, CuePosition, CueReason, CueRecord, CueSemantic, CueValue};
+pub use timeline::{
+    AshfoxStateBinding, CueEdge, CuePayload, CuePosition, CueReason, CueRecord, CueSemantic,
+    CueValue,
+};
 pub use travel::{LocalTravel, TravelCurve};
 
 /// Authored playback policy for a full-body gameplay action.

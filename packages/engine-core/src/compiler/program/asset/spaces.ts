@@ -1,7 +1,16 @@
-import { spaceFitError, type GameSpace } from '../../../../../library/sdk/spec/gameNested';
+import {
+  spaceFitError,
+  type GameSpace,
+  type ModelStates,
+} from '../../../../../library/sdk/spec/gameNested';
 import { buildChannelLookup, poseBonesAt } from '../../../audit/model/poseObb';
 import { conjugateQuat, quatFromEulerXyzDeg, rotateVec3ByQuat } from '../../../animation/quat';
-import { invertMat3, mulMat3Vec3, worldPointOf } from '../../../animation/worldPose';
+import {
+  composeWorldPose,
+  invertMat3,
+  mulMat3Vec3,
+  worldPointOf,
+} from '../../../animation/worldPose';
 import { add3, cross3, dot3, scale3, sub3 } from '../../../math/vec3';
 import {
   MODEL_UNIT_METERS,
@@ -23,6 +32,16 @@ import { NUMBER_BOUNDARY } from './value';
 
 const meters = (v: Vec3) => scale3(v, MODEL_UNIT_METERS);
 
+const spaceFields = (r: ReturnType<typeof nodeReader>) => ({
+  text(key: string) {
+    const value = r.props.get(key)?.value;
+    return value?.kind === 'string' ? value.value : undefined;
+  },
+  vector: (key: string) => meters(r.optVec3(key, 'vec3<unit>', null) ?? [0, 0, 0]),
+  number: (key: string, unit: 'unit' | 'second') =>
+    r.props.has(key) ? (r.num(r.props.get(key), unit, NUMBER_BOUNDARY) ?? 0) : 0,
+});
+
 export const lowerSpace = (
   ctx: GeometryContext,
   node: InstantiatedGeometryNode,
@@ -36,10 +55,7 @@ export const lowerSpace = (
     ctx.fail(node, 'asset.invalid-space', msg);
     return locator;
   };
-  const text = (key: string) => {
-    const value = r.props.get(key)?.value;
-    return value?.kind === 'string' ? value.value : undefined;
-  };
+  const { text, vector, number } = spaceFields(r);
   const role = text('role'),
     bone = locator.parentId;
   if (!bone || (role !== 'cargo' && role !== 'seat'))
@@ -65,10 +81,9 @@ export const lowerSpace = (
       scale: placed?.scale ?? transform.scale,
     };
   } else if (!r.props.has('at')) return fail('Supply the floor centre with at or a rig frame.');
-  const vector = (key: string) => meters(r.optVec3(key, 'vec3<unit>', null) ?? [0, 0, 0]);
-  const number = (key: string, unit: 'unit' | 'second') =>
-    r.props.has(key) ? (r.num(r.props.get(key), unit, NUMBER_BOUNDARY) ?? 0) : 0;
-  const clip = text('clip');
+  const clip = text('clip'),
+    state = text('state');
+  if (state !== undefined && r.props.has('time')) return fail('A state has no sample time.');
   const space: GameSpace = {
     id: locator.id,
     bone,
@@ -81,6 +96,7 @@ export const lowerSpace = (
     lift: number('lift', 'unit') * MODEL_UNIT_METERS,
     entry: vector('entry'),
     exit: vector('exit'),
+    ...(state !== undefined ? { state } : {}),
     ...(clip !== undefined ? { clip } : {}),
     time: number('time', 'second'),
   };
@@ -188,18 +204,47 @@ const uncover = (gaps: Polygon[], points: readonly Vec3[]) => {
   return gaps.flatMap((gap) => subtractFace(gap, top));
 };
 
-const checkSpace = (
+const spacePoses = (
   space: GameSpace,
   scene: SceneGraph,
   clips: Readonly<Record<string, AnimationClip>>,
-  parts: ReturnType<typeof measureModelParts>,
-): string | null => {
+  states?: ModelStates,
+) => {
   const clip = Object.values(clips).find(
     (c) => space.clip !== undefined && c.actions?.includes(space.clip),
   );
   if ((space.clip !== undefined && !clip) || space.time > (clip?.durationSeconds ?? 0))
     return 'Invalid access clip or time';
-  const poses = poseBonesAt(scene.nodes, buildChannelLookup(clip ?? null), space.time);
+  const poses = new Map(poseBonesAt(scene.nodes, buildChannelLookup(clip ?? null), space.time));
+  if (space.state !== undefined && !states) return 'Unknown access state';
+  if (!states || clip) return poses;
+  const held = states.poses.find((p) =>
+    space.state === undefined ? p.code === states.initial : p.name === space.state,
+  );
+  if (!held) return 'Unknown access state';
+  for (const [i, { joint, motion }] of states.parts.entries()) {
+    const base = poses.get(joint);
+    if (!base) return 'Missing rigid part';
+    const v: [number, number, number] = [0, 0, 0];
+    v['xyz'.indexOf(motion.slice(-1))] = held.values[i]!;
+    const slide = motion.startsWith('slide');
+    poses.set(
+      joint,
+      composeWorldPose(base, slide ? v : zero, quatFromEulerXyzDeg(slide ? zero : v), [1, 1, 1]),
+    );
+  }
+  return poses;
+};
+
+const checkSpace = (
+  space: GameSpace,
+  scene: SceneGraph,
+  clips: Readonly<Record<string, AnimationClip>>,
+  parts: ReturnType<typeof measureModelParts>,
+  states?: ModelStates,
+): string | null => {
+  const poses = spacePoses(space, scene, clips, states);
+  if (typeof poses === 'string') return poses;
   const parent = poses.get(space.bone);
   const inverse = parent && invertMat3(parent.linear);
   if (!parent || !inverse) return 'Missing or singular parent frame';
@@ -238,11 +283,12 @@ export const spaceIssue = (
   scene: SceneGraph,
   clips: Readonly<Record<string, AnimationClip>>,
   spaces: readonly GameSpace[],
+  states?: ModelStates,
 ) => {
   if (!spaces.length) return null;
   const parts = measureModelParts(scene);
   for (const space of spaces) {
-    const issue = checkSpace(space, scene, clips, parts);
+    const issue = checkSpace(space, scene, clips, parts, states);
     if (issue) return space.id + ': ' + issue;
   }
   return null;

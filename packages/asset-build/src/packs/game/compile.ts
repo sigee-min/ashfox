@@ -251,7 +251,7 @@ const compileModelGameAsset = (
     (catalogPath, targetName) =>
       catalogPath ? add(targetName, builder.bytes(catalogPath)) : undefined,
   );
-  const { rig, armor } = readGlbAshfoxMeta(data);
+  const { rig, armor, states } = readGlbAshfoxMeta(data);
   return {
     id: bindingId,
     kind: 'model',
@@ -262,6 +262,7 @@ const compileModelGameAsset = (
     clips: source.metadata.clips,
     ...(colliders !== undefined ? { colliders } : {}),
     ...(damageState !== undefined ? { damageState } : {}),
+    ...(states ? { states } : {}),
     ...(rig ? { rig } : {}),
     ...(armor ? { armor } : {}),
     ...(crowd ? { crowd } : {}),

@@ -1,5 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
 import {
+  collectAnimatedNodeIds,
   CUBE_FACE_DIRECTIONS,
   buildPrimitivePolygons,
   sealCanonicalBoneFrame,
@@ -88,9 +89,8 @@ const isLeafBone = (
 
 const collectProtectedBones = (document: ProjectDocument): Set<string> => {
   const protectedBones = new Set<string>();
-  const channels = Object.values(document.animations).flatMap((a) => Object.values(a.channels));
-  for (const ch of channels) {
-    let currId: string | null = ch.targetNodeId;
+  for (const target of collectAnimatedNodeIds(document)) {
+    let currId: string | null = target;
     while (currId !== null && !protectedBones.has(currId)) {
       protectedBones.add(currId);
       currId = document.scene.nodes[currId]?.parentId ?? null;

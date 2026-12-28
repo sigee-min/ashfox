@@ -1,3 +1,4 @@
+export type { ModelStates } from '../../../library/sdk/spec/gameNested';
 export { EXPORT_BUNDLE_SCHEMA_VERSION, type ExportBundle } from '../export/contract';
 export { requiredJavaResourcePackFormat } from '../export/targetPlan';
 export { compileProjectBundleResolved, exportProductionProjectResolved } from '../export/compile';
@@ -35,6 +36,7 @@ export {
   GAME_ASSETS_FORMAT,
   GAME_ASSETS_VERSION,
   isStreamedSoundVariant,
+  gameModelPayloadError,
   readGameAssetsManifest,
   readSpriteAtlas,
   spriteNineSliceError,

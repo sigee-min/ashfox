@@ -1,0 +1,10 @@
+ashfox 1
+sound latch_clack {
+  import "std/sound/foley/door" as door;
+  profile = foley; seed = 22; duration = 320ms;
+  seq play {
+    step catch { voice = door.latch_clack; at = 0ms; duration = 110ms; }
+    step wood { voice = door.timber_knock; at = 18ms; duration = 170ms; gain = 0.8; }
+  }
+  master { target = -19lufs; peak = -1.5db; limit = true; }
+}

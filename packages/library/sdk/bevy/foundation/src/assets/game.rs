@@ -158,7 +158,10 @@ pub struct GameSpace {
     pub entry: [f64; 3],
     /// Dismount point relative to the lifted socket in socket axes.
     pub exit: [f64; 3],
-    /// Access clip. Absence denotes rest.
+    /// Held access pose.
+    #[serde(default, deserialize_with = "sprite::present")]
+    pub state: Option<String>,
+    /// Access clip.
     #[serde(default, deserialize_with = "sprite::present")]
     pub clip: Option<String>,
     /// Access time in seconds.
@@ -192,6 +195,10 @@ impl GameSpace {
             && !self.bone.is_empty()
             && self.lift >= 0.
             && self.time >= 0.
+            && self
+                .state
+                .as_ref()
+                .is_none_or(|name| !name.is_empty() && self.clip.is_none())
             && self
                 .load
                 .iter()
@@ -316,6 +323,139 @@ impl GameColliderSet {
     }
 }
 
+/// A rigid local axis in the skeleton bind frame.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PartMotion {
+    /// Rotate about X.
+    HingeX,
+    /// Rotate about Y.
+    HingeY,
+    /// Rotate about Z.
+    HingeZ,
+    /// Translate along X.
+    SlideX,
+    /// Translate along Y.
+    SlideY,
+    /// Translate along Z.
+    SlideZ,
+}
+impl PartMotion {
+    /// Axis index and whether the value is a translation in model units.
+    pub fn axis(self) -> (usize, bool) {
+        use PartMotion::*;
+        match self {
+            HingeX => (0, false),
+            HingeY => (1, false),
+            HingeZ => (2, false),
+            SlideX => (0, true),
+            SlideY => (1, true),
+            SlideZ => (2, true),
+        }
+    }
+}
+/// One rigid joint.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StatePart {
+    /// Stable joint id.
+    pub joint: String,
+    /// Allowed local motion.
+    pub motion: PartMotion,
+}
+/// One held endpoint.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StatePose {
+    /// Local author name.
+    pub name: String,
+    /// Four-bit state.
+    pub code: u8,
+    /// In part order.
+    pub values: Vec<f64>,
+}
+/// A one-shot asset binding.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Hash, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum StateCueKind {
+    /// Audio.
+    Sound,
+    /// Visual effect.
+    Vfx,
+}
+/// Delivered once when a change commits.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StateCue {
+    /// Resource type.
+    pub kind: StateCueKind,
+    /// Manifest ID.
+    pub name: String,
+}
+/// A directed change.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StateTransition {
+    /// Source code.
+    pub from: u8,
+    /// Destination code.
+    pub to: u8,
+    /// Linear interpolation in seconds.
+    pub duration: f64,
+    /// Root-relative point events in declaration order.
+    pub cues: Vec<StateCue>,
+}
+/// Immutable model state definition.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelStates {
+    /// Initial code.
+    pub initial: u8,
+    /// Rigid targets.
+    pub parts: Vec<StatePart>,
+    /// Legal states.
+    pub poses: Vec<StatePose>,
+    /// Only explicitly declared edges.
+    pub transitions: Vec<StateTransition>,
+}
+impl ModelStates {
+    /// Validate the local definition before binding.
+    pub fn valid(&self) -> bool {
+        let mut joints = HashSet::new();
+        let mut names = HashSet::new();
+        let mut codes = HashSet::new();
+        let mut edges = HashSet::new();
+        (1..=16).contains(&self.parts.len())
+            && self
+                .parts
+                .iter()
+                .all(|p| !p.joint.is_empty() && joints.insert(&p.joint))
+            && self.poses.iter().all(|p| {
+                p.code < 16
+                    && codes.insert(p.code)
+                    && !p.name.is_empty()
+                    && names.insert(&p.name)
+                    && p.values.len() == self.parts.len()
+                    && p.values
+                        .iter()
+                        .zip(&self.parts)
+                        .all(|(v, part)| v.abs() <= if part.motion.axis().1 { 256. } else { 180. })
+            })
+            && codes.contains(&self.initial)
+            && self.transitions.iter().all(|e| {
+                let mut kinds = HashSet::new();
+                e.from != e.to
+                    && codes.contains(&e.from)
+                    && codes.contains(&e.to)
+                    && edges.insert((e.from, e.to))
+                    && (0.0..=10.).contains(&e.duration)
+                    && e.cues
+                        .iter()
+                        .all(|c| !c.name.is_empty() && kinds.insert(c.kind))
+            })
+    }
+}
+
 /// Closed per-kind entry inside `manifest.json` (`GAME_ASSET_WIRES`).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
@@ -333,6 +473,9 @@ pub enum GameAssetEntry {
         coordinate_system: String,
         /// Must be finite and `> 0`.
         units_per_meter: f64,
+        /// Held local poses with directed one-shots.
+        #[serde(default, deserialize_with = "sprite::present")]
+        states: Option<Box<ModelStates>>,
         /// Baked clip descriptors.
         clips: Vec<GameModelClip>,
         /// Required glTF extension names.
@@ -816,6 +959,53 @@ fn validate_entry(
     Ok(())
 }
 
+fn check_state_links(assets: &[GameAssetEntry]) -> Result<(), AshfoxManifestError> {
+    let mut bindings = HashMap::new();
+    for a in assets {
+        let kind = match a {
+            GameAssetEntry::Sound { variants, .. }
+                if variants.iter().all(|v| v["playback"]["kind"] == "oneshot") =>
+            {
+                StateCueKind::Sound
+            }
+            GameAssetEntry::Vfx { loop_mode, .. } if loop_mode == "once" => StateCueKind::Vfx,
+            _ => continue,
+        };
+        bindings.insert(a.id().as_str(), kind);
+    }
+    for asset in assets {
+        let GameAssetEntry::Model {
+            states, colliders, ..
+        } = asset
+        else {
+            continue;
+        };
+        if let Some(table) = states
+            && (!table.valid()
+                || table
+                    .transitions
+                    .iter()
+                    .flat_map(|e| &e.cues)
+                    .any(|c| bindings.get(c.name.as_str()) != Some(&c.kind)))
+        {
+            return Err(invalid("Invalid held pose or unresolved one-shot cue"));
+        }
+        for name in colliders
+            .iter()
+            .flat_map(|c| &c.spaces)
+            .filter_map(|s| s.state.as_ref())
+        {
+            if !states
+                .as_ref()
+                .is_some_and(|t| t.poses.iter().any(|p| p.name == *name))
+            {
+                return Err(invalid("Unknown access state"));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Decode and validate a game product relative to its manifest path.
 pub fn parse_game_manifest(
     bytes: &[u8],
@@ -917,6 +1107,7 @@ pub fn parse_game_manifest(
         validate_entry(owner, entry, &label, &mut worlds)?;
         resolved_dependencies.insert(id.clone(), deps);
     }
+    check_state_links(&wire.assets)?;
     Ok(AshfoxGameManifest {
         format: wire.format,
         version: wire.version,

@@ -92,6 +92,7 @@ export const buildGltf = (
     name: document.name,
     version: profile.version,
     copyright: profile.copyright,
+    ...(document.states ? { extras: { ashfox: { states: document.states } } } : {}),
     rootNodes: scene.rootNodeIndices,
     nodes: scene.nodes,
     meshes: scene.meshes,

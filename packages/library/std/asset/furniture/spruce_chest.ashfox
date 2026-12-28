@@ -27,7 +27,7 @@ model spruce_chest {
           role = "cargo"; at = (0u, 2u, -2u);
           capacity = (14u, 5u, 4u); load = (4u, 3u, 4u);
           entry = (0u, 16u, 0u); exit = (0u, 16u, 0u);
-          clip = "lid_open"; time = 0.5s;
+          state = "open";
         }
       }
       bone lid {
@@ -43,6 +43,12 @@ model spruce_chest {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = chest.ChestSkeleton;
-  motions = [lid_open = chest.lid_open];
+  states {
+    initial = closed;
+    state closed = 0 { lid.rotation = (0deg,0deg,0deg); }
+    state open = 1 { lid.rotation = (86deg,0deg,0deg); }
+    transition closed to open { duration = 0.5s; sound = "hinge_creak"; }
+    transition open to closed { duration = 0.35s; sound = "latch_clack"; }
+  }
   use body : SpruceChest { rigging = chest.ChestRig; skin = finishes.SpruceChestFinish; joinery = finishes.ChestLidFinish; }
 }

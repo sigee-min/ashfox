@@ -220,6 +220,109 @@ rig contract는 관절 이름·부모 관계·로컬 프레임·허용 채널·�
 
 바인딩의 **`parent_origin`**은 부모 관절 프레임 기준이고 루트는 모델 프레임입니다. 회전 없는 몸통 y가 `13u`, 어깨 모델 y가 `19.5u`, x가 `6.5u`라면 `(6.5u, 6.5u, 0u)`를 사용합니다. 부모 프레임은 자식 배치 전에 이 오프셋을 회전·반사합니다. skeleton에서는 `origin`을 `parent_origin`의 별칭으로 쓸 수 없습니다. 형상과 소켓 프레임의 `at`은 각각의 로컬 좌표계를 기준으로 합니다.
 
+### 유지되는 부품 자세
+
+모델의 `states`에 로컬 이름과 0~15의 고유한 정수 코드를 지정합니다. 상태마다 리그의 모든 `leaf` 관절(1~16개)을 한 번씩 지정하세요. 힌지는 로컬 축을 따라 ±180도, 슬라이드는 ±256u 범위이며 나머지 두 성분은 0입니다. 값은 스켈레톤 바인드 자세 기준입니다. `initial`과 적재 위치의 `state = "open";`은 선언한 상태를 가리켜야 합니다. 같은 위치에 `clip`이나 `time`을 함께 쓰지 마세요.
+
+`transition`은 서로 다른 두 상태 사이의 한 방향에만 적용합니다. `duration`은 0~10초이며 생략하면 0초입니다. 선언하지 않은 방향은 소리와 효과 없이 즉시 이동합니다. 수치를 선형 보간하므로 −170도에서 170도로 가면 0도를 지납니다. 도중에 방향을 바꾸면 화면에 보이는 자세에서 새 방향에 지정한 시간 전체를 사용합니다. 도착한 자세는 다음 변경까지 유지합니다.
+
+`sound`와 `vfx`에는 게임 팩의 일회성 사운드와 효과 ID를 하나씩 지정할 수 있습니다. 변경에 성공할 때 모델 루트에서 선언 순서대로 한 번씩 시작합니다. 초기화, 반복 입력, 실패, 탐색, 복원과 보간 종료는 큐를 발생시키지 않습니다. 중복 코드와 이름, 중복 전환, 잘못된 관절과 단위, 정의되지 않은 상태는 컴파일 오류입니다. 팩을 빌드할 때 누락된 큐와 반복 재생 자산을 거부합니다.
+
+아래 파일을 각각 `spruce_chest.ashfox`와 `signal_panel.ashfox`로 저장하세요. Quay 예제의 `devices` 폴더에 있는 `hinge_creak`, `latch_clack`, `spark`를 같은 ID로 팩에 추가합니다. 패널은 5에서 2로 돌아올 때 즉시 조용히 이동합니다.
+
+```ashfox
+ashfox 1
+model spruce_chest {
+  import "std/model/prop/container" as chest;
+  import "std/asset/furniture/finishes" as finishes;
+
+  traits { tags = [chest, storage]; access = [north]; activities = [store]; contact = wood; }
+  anchor use_point : std.station { at = (0u, 10u, 0u); facing = north; station_kind = "store"; }
+  component SpruceChest {
+    requires rig rigging : chest.ChestRig;
+    requires surface skin : finishes.SpruceChestFinish;
+    requires surface joinery : finishes.ChestLidFinish;
+    bind bone root to rigging.root;
+    bind bone lid to rigging.lid;
+    geometry {
+      bone root {
+        cube base { at = (-9u, 1u, -5u); size = (18u, 1u, 9u); surface = skin.spruce1; }
+        cube frontFoot { at = (-9u, 0u, -5u); size = (3u, 1u, 2u); mirror_x = frontFootRight; surface = joinery.foot; }
+        cube rearFoot { at = (-9u, 0u, 3u); size = (3u, 1u, 2u); mirror_x = rearFootRight; surface = joinery.foot; }
+        cube bodyBand { at = (-7u, 2u, -6u); size = (1u, 5u, 1u); mirror_x = bodyBandRight; surface = joinery.bodyBand; }
+        cube boxFront { at = (-8u, 2u, -5u); size = (16u, 5u, 1u); surface = skin.oak1; }
+        cube boxBack { at = (-8u, 2u, 3u); size = (16u, 5u, 1u); surface = skin.oak1; }
+        cube boxLeft { at = (-8u, 2u, -4u); size = (1u, 5u, 7u); surface = joinery.end; }
+        cube boxRight { at = (7u, 2u, -4u); size = (1u, 5u, 7u); surface = joinery.end; }
+        cube skirtBack { at = (-8u, 7u, 3u); size = (16u, 2u, 1u); surface = joinery.trim; }
+        cube hingeRail { at = (-9u, 9u, 3u); size = (18u, 1u, 1u); surface = joinery.rail; }
+        locator store {
+          role = "cargo"; at = (0u, 2u, -2u);
+          capacity = (14u, 5u, 4u); load = (4u, 3u, 4u);
+          entry = (0u, 16u, 0u); exit = (0u, 16u, 0u);
+          state = "open";
+        }
+      }
+      bone lid {
+        cube skirtFront { at = (-8u, 7u, -5u); size = (16u, 2u, 1u); surface = joinery.trim; }
+        cube skirtLeft { at = (-8u, 7u, -4u); size = (1u, 2u, 7u); surface = joinery.trimEnd; }
+        cube skirtRight { at = (7u, 7u, -4u); size = (1u, 2u, 7u); surface = joinery.trimEnd; }
+        cube lining { at = (-9u, 9u, -5u); size = (18u, 1u, 8u); surface = joinery.lining; }
+        cube lid { at = (-7u, 10u, -4u); size = (14u, 1u, 8u); surface = joinery.top; }
+        cube lidBand { at = (-7u, 7u, -6u); size = (1u, 3u, 1u); mirror_x = lidBandRight; surface = joinery.lidBand; }
+        cube lock { at = (-1u, 7u, -6u); size = (2u, 3u, 1u); surface = skin.brass1; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = chest.ChestSkeleton;
+  states {
+    initial = closed;
+    state closed = 0 { lid.rotation = (0deg,0deg,0deg); }
+    state open = 1 { lid.rotation = (86deg,0deg,0deg); }
+    transition closed to open { duration = 0.5s; sound = "hinge_creak"; }
+    transition open to closed { duration = 0.35s; sound = "latch_clack"; }
+  }
+  use body : SpruceChest { rigging = chest.ChestRig; skin = finishes.SpruceChestFinish; joinery = finishes.ChestLidFinish; }
+}
+```
+
+```ashfox
+ashfox 1
+model signal_panel {
+  import "std/asset/furniture/finishes" as finishes;
+  resource SignalRig : rig_contract {
+    joint root { parent = none; role = root; channels = rotation; }
+    joint panel { parent = root; role = prop; leaf = slide_x; channels = position; }
+  }
+  skeleton Frame : SignalRig {
+    bind root { parent_origin = (0u,0u,0u); }
+    bind panel { parent_origin = (0u,1u,0u); }
+  }
+  component Signal {
+    requires rig frame : SignalRig;
+    requires surface skin : finishes.SpruceChestFinish;
+    bind bone root to frame.root;
+    bind bone panel to frame.panel;
+    geometry {
+      bone root { cube stop { at = (-8u,1u,-2u); size = (1u,2u,4u); surface = skin.spruce1; } cube rail { at = (-8u,0u,-2u); size = (16u,1u,4u); surface = skin.oak1; } }
+      bone panel { cube sign { at = (-7u,1u,-1u); size = (6u,8u,2u); surface = skin.brass1; } }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = Frame;
+  states {
+    initial = docked;
+    state docked = 2 { panel.position = (0u,0u,0u); }
+    state raised = 5 { panel.position = (8u,0u,0u); }
+    transition docked to raised { duration = 0.25s; sound = "latch_clack"; vfx = "spark"; }
+  }
+  use body : Signal { frame = SignalRig; skin = finishes.SpruceChestFinish; }
+}
+```
+
+게임 매니페스트의 모델과 GLB의 `extras.ashfox`에 동일한 `states`가 있습니다. Three.js에서는 불러온 모델 루트에 `await runtime.bindStates(id, root)`를 호출한 뒤 `change(code)`, `update(seconds)`, `seek(code)`를 사용합니다. Bevy에서는 `animation::AshfoxStateBinding::bind(world, root, table, resolve)`에 `Arc<ModelStates>`와 관절 ID를 엔티티로 변환하는 함수를 넘깁니다. 같은 세 메서드의 첫 인수에 `world`를 추가하세요.
+
 ## 5. 동작
 
 motion은 움직일 rig contract를 이름으로 지정합니다. 트랙은 관절 하나의 `position`, `rotation` 또는 `scale`을 대상으로 합니다.

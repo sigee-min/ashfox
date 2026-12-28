@@ -714,6 +714,7 @@ export type TypedAssetAssembly = Readonly<{
   motions: readonly AssetSymbolId[];
   uses: readonly TypedAssetUse[];
   connections: readonly TypedAssemblyConnection[];
+  states?: import('../../../model/compiled').CompiledModel['states'];
   hitzones?: readonly TypedHitZone[];
   span: SourceSpan;
 }>;
@@ -813,6 +814,7 @@ export type InstantiatedAssetIr = Readonly<{
   connections: readonly InstantiatedSocketConnection[];
   actions: Readonly<Record<string, string>>;
   motions: readonly (TypedMotion & { readonly sourcePath: string })[];
+  states?: import('../../../model/compiled').CompiledModel['states'];
   hitzones?: readonly TypedHitZone[];
   motionKeysUsed: number;
 }>;

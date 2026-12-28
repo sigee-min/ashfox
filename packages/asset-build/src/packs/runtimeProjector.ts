@@ -1,9 +1,7 @@
 import {
-  GAME_ASSETS_FORMAT,
-  GAME_ASSETS_VERSION,
   GAME_WIRE_LIMITS,
   isStreamedSoundVariant,
-  readGameAssetsManifest,
+  gameModelPayloadError,
   type CrowdBatMetadata,
   type GameSoundVariant,
   type ModelColliderSet,
@@ -16,34 +14,9 @@ import type { RuntimeAsset } from './game/contract';
 
 export type SoundVariantMeta = CatalogAsset<'sound'>['metadata']['variants'][number];
 
-const validateModelMeta = (
-  source: string,
-  filePath: string,
-  byteLength: number,
-  extra: Readonly<Record<string, unknown>>,
-): void => {
-  readGameAssetsManifest(
-    {
-      format: GAME_ASSETS_FORMAT,
-      version: GAME_ASSETS_VERSION,
-      assets: [
-        {
-          id: 'meta',
-          kind: 'model',
-          files: [{ path: filePath, sha256: '0'.repeat(64), byteLength }],
-          model: 'model.glb',
-          coordinateSystem: 'gltf2',
-          unitsPerMeter: 1,
-          clips: [],
-          requiredExtensions: [],
-          ...extra,
-        },
-      ],
-    },
-    (message) => {
-      throw new BuildFailure('pack.source', `${source}: ${message}`);
-    },
-  );
+const validateModelMeta = (source: string, extra: Readonly<Record<string, unknown>>): void => {
+  const issue = gameModelPayloadError({ clips: [], ...extra }, source);
+  if (issue) throw new BuildFailure('pack.source', issue);
 };
 
 export const readCatalogHooksMeta = (
@@ -69,7 +42,7 @@ export const readCatalogHooksMeta = (
     ...(Object.hasOwn(record, 'damageState') ? { damageState: record.damageState } : {}),
   };
   if (Object.hasOwn(hooks, 'colliders') || Object.hasOwn(hooks, 'damageState')) {
-    validateModelMeta(hooksPath, hooksPath, bytes.byteLength, { ...hooks, clips });
+    validateModelMeta(hooksPath, { ...hooks, clips });
   }
   return hooks as {
     readonly colliders?: ModelColliderSet;
@@ -108,7 +81,7 @@ export const readCatalogCrowdMeta = (
   }
   const batBinTarget = `${sourceId}.bat.bin`;
   const batJsonTarget = `${sourceId}.bat.json`;
-  validateModelMeta(sourceId, batBinTarget, binBytes.byteLength, {
+  validateModelMeta(sourceId, {
     crowd: { ...parsed, texture: batBinTarget, meta: batJsonTarget },
   });
   const meta = parsed as CrowdBatMetadata;

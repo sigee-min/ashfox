@@ -1,0 +1,10 @@
+ashfox 1
+sound hinge_creak {
+  import "std/sound/foley/door" as door;
+  profile = foley; seed = 21; duration = 600ms;
+  seq play {
+    step hinge { voice = door.hinge_creak; at = 0ms; duration = 490ms; }
+    step wood { voice = door.timber_knock; at = 0ms; duration = 170ms; gain = 0.22; }
+  }
+  master { target = -19lufs; peak = -1.5db; limit = true; }
+}

@@ -32,6 +32,7 @@ export type RuntimeAsset = RuntimeAssetBase &
         clips: readonly Readonly<{ name: string; clipId: string; durationSeconds: number }>[];
         colliders?: ModelColliderSet;
         damageState?: ModelDamageStateMeta;
+        states?: import('@ashfox/engine-core/exports/nonWorld').ModelStates;
         rig?: ModelRigMeta;
         armor?: ModelArmorMeta;
         crowd?: CrowdBatMetadata & Readonly<{ texture: string; meta: string }>;

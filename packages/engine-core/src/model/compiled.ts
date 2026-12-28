@@ -12,6 +12,7 @@ export type AssetQualityProfile = 'creature' | 'prop' | 'block';
  * not cross this boundary.
  */
 export interface CompiledModel {
+  readonly states?: import('../../../library/sdk/spec/gameNested').ModelStates;
   readonly id: string;
   readonly name: string;
   readonly forward: ProjectForwardDirection;

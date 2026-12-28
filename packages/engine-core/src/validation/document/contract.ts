@@ -1,3 +1,4 @@
+import { validModelStates } from '../../../../library/sdk/spec/gameManifest';
 import { isCanonicalIsoDate } from '@ashfox/internal-contracts';
 
 import type { ProjectDocument } from '../../model';
@@ -35,7 +36,7 @@ export const validateProjectDocumentContract = (
       'createdAt',
       'updatedAt',
     ],
-    [],
+    ['states'],
     context,
   );
   if (!record) return false;
@@ -55,5 +56,7 @@ export const validateProjectDocumentContract = (
   validateScene(record.scene, context);
   validateTextures(record.textures, context);
   validateAnimations(record.animations, context);
+  if ('states' in record && !validModelStates(record.states))
+    reject(context, 'states', 'Invalid model states.');
   return context.valid;
 };

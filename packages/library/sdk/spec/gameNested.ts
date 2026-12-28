@@ -21,6 +21,37 @@ export const GAME_WIRE_LIMITS = {
   crowdBatMaxBytes: 64 * 1024 * 1024,
 } as const;
 
+export const LEAF_MOTIONS = [
+  'hinge_x',
+  'hinge_y',
+  'hinge_z',
+  'slide_x',
+  'slide_y',
+  'slide_z',
+] as const;
+
+export interface ModelStates {
+  readonly initial: number;
+  readonly parts: readonly {
+    readonly joint: string;
+    readonly motion: (typeof LEAF_MOTIONS)[number];
+  }[];
+  readonly poses: readonly {
+    readonly name: string;
+    readonly code: number;
+    readonly values: readonly number[];
+  }[];
+  readonly transitions: readonly {
+    readonly from: number;
+    readonly to: number;
+    readonly duration: number;
+    readonly cues: readonly {
+      readonly kind: 'sound' | 'vfx';
+      readonly name: string;
+    }[];
+  }[];
+}
+
 type GamePoint = readonly [number, number, number];
 
 /** Solid vertices and socket origins are in parent bone space, in metres. */
@@ -47,6 +78,7 @@ export interface GameSpace {
   readonly lift: number;
   readonly entry: GamePoint;
   readonly exit: GamePoint;
+  readonly state?: string;
   readonly clip?: string;
   readonly time: number;
 }
@@ -54,6 +86,8 @@ export interface GameSpace {
 /** A route lifts vertically then moves on one signed socket axis. */
 export const spaceFitError = (space: GameSpace): string | null => {
   const { capacity, load, lift, entry, exit } = space;
+  if (space.state !== undefined && (space.clip !== undefined || space.time !== 0))
+    return 'conflicting access poses';
   if (lift < 0 || space.time < 0) return 'lift and time must be nonnegative';
   if (!load.every((v, i) => v > 0 && v <= capacity[i]!))
     return 'load must be positive and fit capacity';
@@ -147,6 +181,7 @@ export const GAME_NESTED_WIRES = {
     lift: wireRequired('nonneg'),
     entry: wireRequired('vec3'),
     exit: wireRequired('vec3'),
+    state: wireOptional('text'),
     clip: wireOptional('text'),
     time: wireRequired('nonneg'),
   },

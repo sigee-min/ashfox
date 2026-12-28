@@ -47,6 +47,7 @@ const descriptors = {
       entry: 'vec3<unit>',
       exit: 'vec3<unit>',
       lift: 'unit',
+      state: 'string',
       clip: 'string',
       time: 'second',
     },

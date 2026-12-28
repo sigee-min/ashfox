@@ -1,3 +1,4 @@
+import type { LEAF_MOTIONS } from '../../../library/sdk/spec/gameNested';
 import type { PoseMask } from '../../../library/sdk/language/poseBindings';
 export const JOINT_ROLES = [
   'root',
@@ -22,15 +23,6 @@ export const LIMBS = ['arm', 'leg', 'wing', 'tentacle'] as const;
 export const SIDES = ['left', 'right', 'none'] as const;
 export const LOCOMOTION = ['biped', 'quadruped', 'flight', 'crawl', 'hop'] as const;
 export const LIMB_PAIRS = ['front', 'back'] as const;
-
-export const LEAF_MOTIONS = [
-  'hinge_x',
-  'hinge_y',
-  'hinge_z',
-  'slide_x',
-  'slide_y',
-  'slide_z',
-] as const;
 
 export interface JointBinding {
   readonly leaf?: (typeof LEAF_MOTIONS)[number];

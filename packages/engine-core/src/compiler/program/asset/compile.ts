@@ -712,7 +712,8 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
     expressions.plans,
   );
   if (!finalized.ok) return { ok: false, result: failWithDiagnostics(finalized.diagnostics) };
-  const issue = spaceIssue(finalized.model.scene, animations, geometry.spaces);
+  const { states } = instantiated.ir;
+  const issue = spaceIssue(finalized.model.scene, animations, geometry.spaces, states);
   if (issue)
     return {
       ok: false,
@@ -720,7 +721,7 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
     };
   return {
     ok: true,
-    model: finalized.model,
+    model: states ? { ...finalized.model, states } : finalized.model,
     telemetry: {
       ...(geometry.spaces.length ? { spaces: geometry.spaces } : {}),
       ...collectAuthoringTelemetry(

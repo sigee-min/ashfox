@@ -78,6 +78,30 @@ fn step(app: &mut App, dt: f32) -> String {
 
 #[test]
 fn parity_layers_cues_rejection_sockets_and_1000_handles() {
+    let mut w = World::new();
+    w.init_resource::<Log>();
+    w.add_observer(|e: On<AshfoxAnimationCue>, mut log: ResMut<Log>| log.0.push(e.name.clone()));
+    let root = w.spawn_empty().id();
+    let part = w.spawn(Transform::default()).id();
+    let table = serde_json::from_str(
+        r#"{"initial":2,"parts":[{"joint":"panel","motion":"slide_x"}],
+    "poses":[{"name":"a","code":2,"values":[0]},{"name":"b","code":5,"values":[8]}],
+    "transitions":[{"from":2,"to":5,"duration":0.25,"cues":[{"kind":"sound","name":"hit"},{"kind":"vfx","name":"spark"}]}]}"#,
+    )
+    .unwrap();
+    let mut model =
+        AshfoxStateBinding::bind(&mut w, root, std::sync::Arc::new(table), |_| Some(part)).unwrap();
+    assert!(model.change(&mut w, 5));
+    model.update(&mut w, 0.125);
+    let x = |w: &World| w.get::<Transform>(part).unwrap().translation.x;
+    assert_eq!(x(&w), 0.25);
+    assert!(!model.change(&mut w, 5) && !model.change(&mut w, 7));
+    assert!(model.change(&mut w, 2));
+    model.update(&mut w, 2.);
+    assert_eq!(x(&w), 0.);
+    model.seek(&mut w, 5);
+    assert_eq!(x(&w), 0.5);
+    assert_eq!(w.resource::<Log>().0, ["hit", "spark"]);
     let mut app = App::new();
     app.init_resource::<Time>().init_resource::<Log>();
     app.add_plugins((AssetPlugin::default(), AshfoxAnimationPlugin));

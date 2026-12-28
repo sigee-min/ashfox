@@ -1,3 +1,5 @@
+import * as THREE from 'three';
+import { AshfoxStateBinding } from '../../../library/sdk/three/core/actor';
 import { measureModelParts } from '../../src/model/collider';
 import { buildStandaloneWorkspace } from '../../src/project/directory/slice';
 import { compileDirectoryWorkspace } from '../support/camera';
@@ -87,7 +89,47 @@ const audit = (spec: string) => {
     const bay = product.telemetry?.spaces?.find((s) => s.role === 'cargo');
     assert.deepEqual(bay?.load, [4 / 16, 3 / 16, 4 / 16], name);
     if (name === 'spruce_chest') {
-      assert.deepEqual([bay?.clip, bay?.time], ['lid_open', 0.5]);
+      assert.equal(bay?.state, 'open');
+      const root = new THREE.Group(),
+        lid = new THREE.Bone(),
+        cues: string[] = [];
+      const table = product.model.states!;
+      assert.throws(() => new AshfoxStateBinding(root, table, () => {}), /joint/);
+      lid.userData.ashfoxId = 'lid';
+      root.add(lid);
+      const binding = new AshfoxStateBinding(root, table, (c) => cues.push(c.name));
+      assert.ok(binding.change(1));
+      binding.update(0.25);
+      const angle = () => Math.round(THREE.MathUtils.radToDeg(lid.rotation.x) * 10) / 10;
+      assert.equal(angle(), 43);
+      assert.ok(!binding.change(1) && !binding.change(9) && binding.change(0));
+      assert.equal(angle(), 43);
+      binding.update(0.175);
+      assert.equal(angle(), 21.5);
+      binding.update(5);
+      assert.ok(angle() === 0);
+      binding.seek(1);
+      binding.update(10);
+      assert.equal(angle(), 86);
+      assert.deepEqual(cues, ['hinge_creak', 'latch_clack']);
+      for (const [before, after] of [
+        ['lid.rotation', 'missing.rotation'],
+        ['open = 1', 'open = 0'],
+        ['open = 1', 'open = 16'],
+        ['state = "open"', 'state = "missing"'],
+        ['state = "open"', 'state = "closed"'],
+        ['86deg,0deg', '86deg,1deg'],
+        ['0.5s', '11s'],
+        ['0.5s;', '0.5s; sound = "echo";'],
+        ['open to closed', 'closed to open'],
+      ] as const) {
+        const bad = compileDirectoryWorkspace(
+          suite.configJson,
+          [{ path, source: source.replace(before, after) }],
+          library,
+        );
+        assert.equal(bad.ok, false, after);
+      }
     }
   }
   const { scene, animations } = product.model;

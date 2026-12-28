@@ -16,14 +16,6 @@ chart band { layout = box;}
 chart latch { layout = box;}
 material=opaque;
 }
-export motion lid_open : ChestRig{ purpose = action;
-duration=1s;fps=24;loop=once;
-track lid.rotation{
-key 0s=(0,0,0)catmullrom;
-key 0.5s=(86deg,0,0)catmullrom;
-key 1s=(0,0,0)catmullrom;
-}
-}
 export component StorageChest{
 requires rig skeleton:ChestRig;
 requires surface skin:ChestSurface;
