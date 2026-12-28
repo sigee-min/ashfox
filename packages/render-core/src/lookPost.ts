@@ -37,13 +37,17 @@ export class LookPostOutput {
     return this.post.getStats();
   }
 
-  render(camera: THREE.PerspectiveCamera, options?: PostRenderOptions): void {
+  private resolveOptions(options?: PostRenderOptions) {
     const filmGrade = options?.filmGrade ?? findSceneFilmGrade(this.scene);
-    this.post.render(
-      this.scene,
-      camera,
-      filmGrade && !options?.filmGrade ? { ...options, filmGrade } : options,
-    );
+    return filmGrade && !options?.filmGrade ? { ...options, filmGrade } : options;
+  }
+
+  prewarm(camera: THREE.PerspectiveCamera, options?: PostRenderOptions): Promise<void> {
+    return this.post.prewarm(this.scene, camera, this.resolveOptions(options));
+  }
+
+  render(camera: THREE.PerspectiveCamera, options?: PostRenderOptions): void {
+    this.post.render(this.scene, camera, this.resolveOptions(options));
   }
 
   dispose(): void {

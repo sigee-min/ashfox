@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { verifyWorldPrograms } from './regionalPrograms';
+import { createRegionalPrograms, verifyWorldPrograms } from './regionalPrograms';
 import { ART_DIRECTION_STAGES } from '../../spec/artDirection';
 import { WORLD_ATMO_TUNING, type AtmoTuningSpec } from '../../spec/atmo';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
@@ -22,6 +22,7 @@ import { getWorldLighting, worldCameraCompensation } from './worldLights';
 import {
   createSunVisUniforms,
   getWorldSunVisibilityPass,
+  registerWorldSunVisibilityPass,
   SunVisibilityPass,
   syncSunVisUniformValues,
 } from './sunVisibility/index';
@@ -165,6 +166,7 @@ const createSkyUniformStubs = (uniforms: SkyUniformMap): SkyUniformMap => {
 };
 
 interface RendererSkyBakePool {
+  readonly studios: Map<string, StudioSky>;
   refs: number;
   generation: number;
   disposed: boolean;
@@ -182,6 +184,12 @@ interface RendererSkyBakePool {
 const LIVE_SKY_BAKE_POOLS = new WeakMap<THREE.WebGLRenderer, RendererSkyBakePool>();
 
 function disposeSkyBakePoolIdle(pool: RendererSkyBakePool): void {
+  for (const entry of pool.studios.values()) disposeStudioSky(entry);
+  pool.studios.clear();
+  releaseSkyPrograms(pool);
+}
+
+function releaseSkyPrograms(pool: RendererSkyBakePool) {
   pool.lutMat?.dispose();
   pool.lutMat = null;
   pool.envSkyMat?.dispose();
@@ -202,6 +210,7 @@ export function registerSkyBakeOwner(renderer?: THREE.WebGLRenderer): () => void
   let pool = LIVE_SKY_BAKE_POOLS.get(renderer);
   if (!pool) {
     const next: RendererSkyBakePool = {
+      studios: new Map(),
       refs: 0,
       generation: 0,
       disposed: false,
@@ -295,7 +304,6 @@ function bakeEnvSceneWithPool(
   geometry: THREE.BufferGeometry,
   skyMat: THREE.ShaderMaterial,
   skyRadius: number,
-  fillSkyTable: () => void,
 ): THREE.WebGLRenderTarget {
   const envScene = new THREE.Scene();
   const envSky = new THREE.Mesh(geometry, skyMat);
@@ -315,7 +323,6 @@ function bakeEnvSceneWithPool(
     const anchor = LIVE_SKY_BAKE_POOLS.get(drawing)?.envSkyMat;
     if (anchor) verifyWorldPrograms(drawing, [anchor]);
   };
-  fillSkyTable();
   const lease = acquireSkyEnvBaker(renderer);
   try {
     return lease.value.bake(envScene);
@@ -417,42 +424,6 @@ function acquireSkyEnvBaker(renderer: THREE.WebGLRenderer): SkyBakeLease<ThreeSk
   };
 }
 
-const isEnvBakeStale = (
-  renderer: THREE.WebGLRenderer | undefined,
-  envContextDirty: boolean,
-  envRT: THREE.WebGLRenderTarget | null,
-  envBakerGen: number,
-): boolean =>
-  Boolean(
-    renderer && (envContextDirty || (envRT && envBakerGen !== getSkyBakeGeneration(renderer))),
-  );
-
-const restoreSkyIfNeeded = (
-  renderer: THREE.WebGLRenderer,
-  skyLut: {
-    readonly needsRestore: boolean;
-    ensureBaked(r: THREE.WebGLRenderer, force?: boolean): void;
-  },
-  envStale: boolean,
-  hasEnv: boolean,
-  bakeEnv: (force?: boolean) => void,
-  bindEnv: () => void,
-): void => {
-  const lutStale = skyLut.needsRestore;
-  if (lutStale) skyLut.ensureBaked(renderer, true);
-  if (envStale || (lutStale && !hasEnv)) {
-    bakeEnv(true);
-    bindEnv();
-  }
-};
-
-const canReuseEnvBake = (
-  force: boolean,
-  sameGen: boolean,
-  sameKey: boolean,
-  rt: THREE.WebGLRenderTarget | null,
-): boolean => !force && sameGen && sameKey && Boolean(rt);
-
 /** The inputs the sky table is made from. */
 interface SkyLutInputs {
   readonly uSunDir: { value: THREE.Vector3 };
@@ -533,7 +504,7 @@ const createSkyLutTarget = (): THREE.WebGLRenderTarget => {
 };
 
 /** The table's GPU side: two targets and the pass that draws one of them from a set of inputs. */
-function createSkyLutPass(onLost: () => void, onDetach: () => void) {
+function createSkyLutPass(onLost?: () => void, onDetach?: () => void) {
   let targets: readonly THREE.WebGLRenderTarget[] = [];
   let lutScene: THREE.Scene | null = null;
   let lutCam: THREE.OrthographicCamera | null = null;
@@ -551,8 +522,8 @@ function createSkyLutPass(onLost: () => void, onDetach: () => void) {
     uAlpenglow: uVal(0),
   };
   const detach = (): void => {
-    onDetach();
-    boundRenderer?.domElement?.removeEventListener('webglcontextlost', lose);
+    onDetach?.();
+    if (onLost) boundRenderer?.domElement?.removeEventListener('webglcontextlost', lose);
     boundRenderer = null;
     lutMat?.dispose();
     lutMat = null;
@@ -566,7 +537,7 @@ function createSkyLutPass(onLost: () => void, onDetach: () => void) {
   // Release the old context's handles before Three initializes its new WebGL state.
   const lose = (): void => {
     detach();
-    onLost();
+    onLost?.();
   };
   const ensure = (renderer: THREE.WebGLRenderer): void => {
     const gen = getSkyBakeGeneration(renderer);
@@ -574,10 +545,10 @@ function createSkyLutPass(onLost: () => void, onDetach: () => void) {
       detach();
       boundRenderer = renderer;
       boundGen = gen;
-      renderer.domElement?.addEventListener('webglcontextlost', lose);
+      if (onLost) renderer.domElement?.addEventListener('webglcontextlost', lose);
     }
     if (lutScene) return;
-    targets = [createSkyLutTarget(), createSkyLutTarget()];
+    targets = [createSkyLutTarget()];
     geo = new THREE.PlaneGeometry(2, 2);
     lutMat = createSkyLutMaterial({ ...inputs });
     const quad = new THREE.Mesh(geo, lutMat);
@@ -597,6 +568,7 @@ function createSkyLutPass(onLost: () => void, onDetach: () => void) {
     },
     draw(renderer: THREE.WebGLRenderer, source: SkyLutInputs, set: number): void {
       ensure(renderer);
+      if (set === 1 && !targets[1]) targets = [targets[0]!, createSkyLutTarget()];
       copySkyInputs(inputs, source);
       withRenderState(renderer, () => {
         renderer.autoClear = false;
@@ -618,7 +590,200 @@ function createSkyLutPass(onLost: () => void, onDetach: () => void) {
   };
 }
 
-/** A stage that waits for the fog row of its table. */
+/** Queue the row without leaving a pixel buffer bound on the shared renderer. */
+function readSkyRow(
+  renderer: THREE.WebGLRenderer,
+  target: THREE.WebGLRenderTarget,
+  row: Uint16Array,
+) {
+  const read = renderer.readRenderTargetPixelsAsync(
+    target,
+    0,
+    SKY_LUT_COLUMNS - 1,
+    SKY_STAGE_WIDTH,
+    1,
+    row,
+  );
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+  return read;
+}
+
+interface StudioSky {
+  readonly pass: ReturnType<typeof createSkyLutPass>;
+  readonly row: Uint16Array;
+  readonly life: AbortController;
+  refs: number;
+  ready: boolean;
+  pending?: Promise<void>;
+  environment?: THREE.WebGLRenderTarget;
+}
+
+function disposeStudioSky(entry: StudioSky) {
+  entry.life.abort();
+  entry.pass.dispose();
+  entry.environment?.dispose();
+}
+
+function trimStudioSkies(pool: RendererSkyBakePool) {
+  for (const [key, entry] of pool.studios) {
+    // Active views pin their textures. Keep at most three looks when the renderer is idle.
+    if (entry.refs || (entry.ready && pool.studios.size <= 3)) continue;
+    pool.studios.delete(key);
+    disposeStudioSky(entry);
+  }
+}
+
+function acquireStudioSky(renderer: THREE.WebGLRenderer, key: string): SkyBakeLease<StudioSky> {
+  const pool = LIVE_SKY_BAKE_POOLS.get(renderer)!;
+  const value = pool.studios.get(key) ?? {
+    pass: createSkyLutPass(),
+    row: new Uint16Array(4 * SKY_STAGE_WIDTH),
+    life: new AbortController(),
+    refs: 0,
+    ready: false,
+  };
+  pool.studios.delete(key);
+  pool.studios.set(key, value);
+  value.refs++;
+  return {
+    value,
+    release() {
+      value.refs--;
+      trimStudioSkies(pool);
+    },
+  };
+}
+
+function readStillSkyRow(
+  renderer: THREE.WebGLRenderer,
+  target: THREE.WebGLRenderTarget,
+  row: Uint16Array,
+) {
+  renderer.readRenderTargetPixels(target, 0, SKY_LUT_COLUMNS - 1, SKY_STAGE_WIDTH, 1, row);
+}
+
+function studioSkyBinding(sky: SkyLutUniformSource) {
+  let key: string | undefined;
+  let lease: SkyBakeLease<StudioSky> | undefined;
+  const release = () => {
+    lease?.release();
+    lease = undefined;
+  };
+  return {
+    release,
+    attach(root: THREE.Object3D) {
+      release();
+      key = studioSkyKeys.get(root);
+    },
+    get bound() {
+      return key !== undefined;
+    },
+    get value() {
+      return lease?.value;
+    },
+    bind(renderer: THREE.WebGLRenderer) {
+      if (!lease || lease.value.life.signal.aborted) {
+        release();
+        lease = acquireStudioSky(renderer, key!);
+      }
+      const entry = lease.value;
+      if (!entry.ready) {
+        entry.pass.draw(renderer, sky, 0);
+        readStillSkyRow(renderer, entry.pass.target(0), entry.row);
+        entry.ready = true;
+      }
+      sky.uSkyLut.value = entry.pass.target(0).texture;
+    },
+  };
+}
+
+const studioSkyKeys = new WeakMap<THREE.Object3D, string>();
+// Keep the synchronous atmosphere API for captures. During regional entry the owner waits
+// for the final selected stage after attach, before it publishes the world.
+const initialSkyReads = new WeakMap<THREE.Object3D, (signal: AbortSignal) => Promise<void>>();
+
+async function prepareWorldSky(root: THREE.Object3D, mount: () => void, signal: AbortSignal) {
+  initialSkyReads.set(root, async () => {
+    throw new Error('Missing atmosphere preparation');
+  });
+  try {
+    mount();
+    await initialSkyReads.get(root)!(signal);
+  } finally {
+    initialSkyReads.delete(root);
+  }
+}
+
+async function prepareStudioSky(
+  renderer: THREE.WebGLRenderer,
+  root: THREE.Object3D,
+  signal: AbortSignal,
+  borrow: (run: () => void) => Promise<void>,
+) {
+  signal.throwIfAborted();
+  const lease = acquireStudioSky(renderer, studioSkyKeys.get(root)!);
+  const entry = lease.value;
+  const release = () => lease.release();
+  signal.addEventListener('abort', release, { once: true });
+  try {
+    if (!entry.ready) entry.pending ??= warmStudioSky(renderer, root, entry, borrow);
+    await entry.pending;
+    signal.throwIfAborted();
+    entry.life.signal.throwIfAborted();
+    return lease;
+  } catch (error) {
+    if (!signal.aborted) release();
+    throw error;
+  } finally {
+    signal.removeEventListener('abort', release);
+  }
+}
+
+async function warmStudioSky(
+  renderer: THREE.WebGLRenderer,
+  root: THREE.Object3D,
+  entry: StudioSky,
+  borrow: (run: () => void) => Promise<void>,
+) {
+  const signal = entry.life.signal;
+  const scene = new THREE.Scene();
+  const programs = createRegionalPrograms(renderer, scene, signal);
+  try {
+    await borrow(() => {
+      signal.throwIfAborted();
+      programs.track(startSkyBakes(renderer));
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial());
+      anchorCloudPrograms(renderer, mesh, {}, (_, clouds) => programs.track(clouds));
+      anchorMainSkyProgram(renderer, new THREE.PerspectiveCamera(), mesh.geometry, {}, scene);
+      programs.track([LIVE_SKY_BAKE_POOLS.get(renderer)!.skyMat!]);
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    });
+    try {
+      await programs.linked();
+    } catch (error) {
+      const pool = LIVE_SKY_BAKE_POOLS.get(renderer);
+      if (pool && !signal.aborted) releaseSkyPrograms(pool);
+      throw error;
+    }
+    let read: Promise<unknown> | undefined;
+    await borrow(() => {
+      signal.throwIfAborted();
+      const { sky } = resolveStageLook(root.userData.worldMeta, WORLD_ATMO_TUNING);
+      entry.pass.draw(renderer, sky, 0);
+      read = readSkyRow(renderer, entry.pass.target(0), entry.row);
+    });
+    await read;
+    signal.throwIfAborted();
+    entry.ready = true;
+  } finally {
+    programs.dispose();
+  }
+}
+
+export { studioSkyKeys, prepareStudioSky, prepareWorldSky };
+
 interface SkyLutWait {
   readonly key: string;
   readonly texels: Uint16Array;
@@ -641,13 +806,26 @@ function createSkyLatch() {
   };
   return {
     cancel,
-    get busy(): boolean {
-      return waiting !== null;
-    },
-    hold(next: SkyLutStage): void {
-      later = next;
-    },
-    start(key: string, texels: Uint16Array, read: Promise<unknown>, commit: () => void): void {
+    stage(
+      renderer: THREE.WebGLRenderer | undefined,
+      next: SkyLutStage,
+      atOnce: boolean,
+      pass: ReturnType<typeof createSkyLutPass>,
+      front: number,
+      lastKey: string | null,
+    ) {
+      if (!renderer) return next.commit();
+      if (waiting && !atOnce) {
+        later = next;
+        return;
+      }
+      cancel();
+      const key = skyLutOpticalKey(next.source);
+      if (atOnce || lastKey === null || key === lastKey) return next.commit();
+      pass.draw(renderer, next.source, 1 - front);
+      const texels = new Uint16Array(4 * SKY_STAGE_WIDTH);
+      const read = readSkyRow(renderer, pass.target(1 - front), texels);
+      const { commit } = next;
       const started: SkyLutWait = { key, texels, commit, state: 'waiting' };
       waiting = started;
       read.then(
@@ -707,7 +885,12 @@ function createWorldSkyLut(
       rowKey = null;
     },
   );
+  const studio = studioSkyBinding(skyU);
   const bake = (renderer: THREE.WebGLRenderer, force = false): void => {
+    if (studio.bound) {
+      studio.bind(renderer);
+      return;
+    }
     const key = skyLutOpticalKey(skyU);
     if (force || pass.moved(renderer) || lastKey !== key) {
       pass.draw(renderer, skyU, front);
@@ -720,16 +903,9 @@ function createWorldSkyLut(
     bake(renderer, force);
     if (!fogDue) return;
     fogDue = false;
-    // Only a row that no table under way has delivered is read here, and that read waits.
-    if (rowKey !== lastKey) {
-      renderer.readRenderTargetPixels(
-        pass.target(front),
-        0,
-        SKY_LUT_COLUMNS - 1,
-        SKY_STAGE_WIDTH,
-        1,
-        row,
-      );
+    if (studio.value) row.set(studio.value.row);
+    else if (rowKey !== lastKey) {
+      readStillSkyRow(renderer, pass.target(front), row);
       rowKey = lastKey;
     }
     writeFogVectors(row, aerial, skyU);
@@ -744,22 +920,22 @@ function createWorldSkyLut(
     next: SkyLutStage,
     atOnce: boolean,
   ): void => {
-    if (!renderer) return next.commit();
-    if (latch.busy && !atOnce) return latch.hold(next);
-    latch.cancel();
-    const key = skyLutOpticalKey(next.source);
-    if (atOnce || lastKey === null || key === lastKey) return next.commit();
-    pass.draw(renderer, next.source, 1 - front);
-    const texels = new Uint16Array(4 * SKY_STAGE_WIDTH);
-    const back = pass.target(1 - front);
-    const row4 = SKY_LUT_COLUMNS - 1;
-    const read = renderer.readRenderTargetPixelsAsync(back, 0, row4, SKY_STAGE_WIDTH, 1, texels);
-    // Three leaves its pixel buffer bound while it waits, which fails the host's own reads.
-    const gl = renderer.getContext() as WebGL2RenderingContext;
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-    latch.start(key, texels, read, next.commit);
+    latch.stage(renderer, next, atOnce, pass, front, lastKey);
   };
   return {
+    attach: studio.attach,
+    get studio() {
+      return studio.value;
+    },
+    async prepare(renderer: THREE.WebGLRenderer) {
+      bake(renderer);
+      const key = lastKey;
+      await readSkyRow(renderer, pass.target(front), row);
+      if (key !== lastKey || pass.moved(renderer))
+        throw new Error('Sky changed during preparation');
+      rowKey = key;
+      ensureBaked(renderer);
+    },
     get needsRestore(): boolean {
       return contextDirty || pass.lost;
     },
@@ -800,6 +976,7 @@ function createWorldSkyLut(
     },
     dispose(): void {
       latch.cancel();
+      studio.release();
       pass.dispose();
       skyU.uSkyLut.value = null;
       contextDirty = false;
@@ -1428,6 +1605,90 @@ interface WorldAtmosphereOptions {
   readonly quality?: LookQualityTier;
 }
 
+function createAtmosphereLighting(
+  renderer: THREE.WebGLRenderer | undefined,
+  lut: ReturnType<typeof createWorldSkyLut>,
+  sky: THREE.Mesh,
+  material: THREE.ShaderMaterial,
+  radius: number,
+  bounce: THREE.Color,
+  ground: THREE.Color,
+) {
+  let target: THREE.WebGLRenderTarget | undefined;
+  let generation = 0;
+  let lastKey: string | undefined;
+  const clear = () => {
+    if (!lut.studio) target?.dispose();
+    target = undefined;
+    lastKey = undefined;
+  };
+  const bake = (force = false) => {
+    if (!renderer) return;
+    lut.ensureBaked(renderer, force);
+    const studio = lut.studio;
+    const key = studio ? undefined : envBakeKey(material.uniforms, bounce, ground);
+    if (!force && target && generation === getSkyBakeGeneration(renderer) && key === lastKey)
+      return;
+    clear();
+    target = studio?.environment ?? bakeEnvSceneWithPool(renderer, sky.geometry, material, radius);
+    if (studio) studio.environment = target;
+    generation = getSkyBakeGeneration(renderer);
+    lastKey = key;
+  };
+  return {
+    clear,
+    bake,
+    get texture() {
+      return target?.texture;
+    },
+    get stale() {
+      return lut.needsRestore || generation !== getSkyBakeGeneration(renderer);
+    },
+  };
+}
+
+function createAtmosphereSun(
+  scene: THREE.Scene,
+  group: THREE.Group,
+  sky: THREE.Mesh,
+  tier: LookQualityTier,
+  mirror: ReturnType<typeof createSunVisUniforms>,
+) {
+  let local: SunVisibilityPass | undefined;
+  let shared: SunVisibilityPass | undefined;
+  return {
+    resolve(root: THREE.Object3D | null) {
+      if (!root) return;
+      const registered = getWorldSunVisibilityPass(root);
+      if (registered !== shared) {
+        shared?.setUniformMirror(null);
+        shared = registered;
+        if (shared) {
+          local?.dispose();
+          local = undefined;
+          registerWorldSunVisibilityPass(scene, shared);
+          shared.setUniformMirror(mirror);
+        }
+      }
+      if (shared) return shared;
+      if (!local) {
+        local = new SunVisibilityPass(tier, () => sky.visible);
+        local.setUniformMirror(mirror);
+        local.attachToGroup(group);
+        if (studioSkyKeys.has(root)) registerWorldSunVisibilityPass(scene, local);
+      }
+      return local;
+    },
+    detach(csm: ThreeCsm | null) {
+      shared?.detachCsm(csm);
+      shared?.setUniformMirror(null);
+      shared = undefined;
+      local?.dispose();
+      local = undefined;
+    },
+  };
+}
+
 export function createAshfoxWorldAtmosphere(
   scene: THREE.Scene,
   renderer?: THREE.WebGLRenderer,
@@ -1437,36 +1698,10 @@ export function createAshfoxWorldAtmosphere(
   const tier: LookQualityTier = options?.quality ?? 'balanced';
   const qualitySpec: LookQualitySpec = LOOK_QUALITY_TIERS[tier];
   const aerial = createAerialUniforms(tuning);
-  let skyVisibleRef: THREE.Mesh | null = null;
-  let localSunVis: SunVisibilityPass | null = null;
-  let sharedSunVis: SunVisibilityPass | null = null;
   const sunVisUniforms = createSunVisUniforms(SUN_VISIBILITY_TIERS[tier]);
   const lampHazeUniforms = createLampHazeUniforms();
   const cloudVolumeUniforms = createCloudVolumeUniforms(tier);
   const worldMaterialAerial = { ...aerial, ...sunVisUniforms, ...lampHazeUniforms };
-  const resolveSunVis = (createIfMissing = false): SunVisibilityPass | null => {
-    const registered = worldRoot ? getWorldSunVisibilityPass(worldRoot) : undefined;
-    if (registered) {
-      if (localSunVis) {
-        localSunVis.dispose();
-        localSunVis = null;
-      }
-      if (sharedSunVis !== registered) {
-        sharedSunVis?.setUniformMirror(null);
-        sharedSunVis = registered;
-      }
-      registered.setUniformMirror(sunVisUniforms);
-      return registered;
-    }
-    sharedSunVis?.setUniformMirror(null);
-    sharedSunVis = null;
-    if (!localSunVis && createIfMissing) {
-      localSunVis = new SunVisibilityPass(tier, () => Boolean(skyVisibleRef?.visible));
-      localSunVis.setUniformMirror(sunVisUniforms);
-      localSunVis.attachToGroup(group);
-    }
-    return localSunVis;
-  };
   const skyU = {
     uZenith: uVal(new THREE.Color(tuning.fallbackSkyColor)),
     uHorizon: uVal(new THREE.Color(tuning.fallbackHorizonColor)),
@@ -1492,22 +1727,18 @@ export function createAshfoxWorldAtmosphere(
     uAshfoxUnderwaterTint: aerial.uAshfoxUnderwaterTint,
     ...createSkyPrecomputedUniforms(),
   };
-  let envContextDirty = false;
-  const skyLut = createWorldSkyLut(skyU, aerial, () => {
-    clearEnvBake(true);
-    envContextDirty = true;
-  });
+  const skyLut = createWorldSkyLut(skyU, aerial, () => lighting.clear());
   // Fresh private materials per mount; the first disposed mount anchors the live runtime's programs.
   const dome = createSkyDome(skyU, tuning.skyRadius, (drawing) => skyLut.ensureBaked(drawing));
   const { sky, material: skyMat, envMaterial: envSkyMat } = dome;
   let lastMainCam: THREE.Camera | null = null;
   bindSkyCameras(dome, scene, (cam) => (lastMainCam = cam));
-  skyVisibleRef = sky;
   const skyFrame = createSkyFrame(sky, cloudVolumeUniforms, lampHazeUniforms, aerial);
   const hemi = { color: new THREE.Color(), groundColor: new THREE.Color(), intensity: 0 };
   const group = new THREE.Group();
   group.name = 'ashfoxWorldAtmosphere';
   group.add(sky);
+  const visibility = createAtmosphereSun(scene, group, sky, tier, sunVisUniforms);
   group.visible = false;
   scene.add(group);
   const wTune = options?.wetnessTuning ?? WETNESS_TUNING;
@@ -1560,10 +1791,16 @@ export function createAshfoxWorldAtmosphere(
   let attached = false;
   let enabled = false;
   let fog: THREE.FogExp2 | null = null;
-  let envRT: THREE.WebGLRenderTarget | null = null;
-  let envBakerGen = 0;
-  let lastBakedKey: string | null = null;
-  let pendingBake = false;
+  const lighting = createAtmosphereLighting(
+    renderer,
+    skyLut,
+    sky,
+    envSkyMat,
+    tuning.skyRadius,
+    skyBounceColor,
+    groundBounceColor,
+  );
+  let entering = false;
   let savedState: {
     env: THREE.Texture | null;
     envIntensity: number;
@@ -1580,7 +1817,7 @@ export function createAshfoxWorldAtmosphere(
   let environmentIntensity = 0;
   const cascades = new WorldCascades();
   const syncSunVisibility = (): void => {
-    const sunVis = resolveSunVis();
+    const sunVis = visibility.resolve(worldRoot);
     if (!sunVis) return;
     const windScale = 1 + wetness.getState().rainIntensity * 2;
     const fogExt = aerial.uAerialFogDensity.value + aerial.uAerialMistDensity.value;
@@ -1592,37 +1829,10 @@ export function createAshfoxWorldAtmosphere(
       sunColor,
       sunIntensity,
       buildCloudInput(skyU, cloudVolumeUniforms, skyFrame.cam, windScale, sunVis),
-      renderer,
+      entering || (worldRoot && studioSkyKeys.has(worldRoot)) ? undefined : renderer,
     );
     syncSunVisUniformValues(sunVisUniforms, sunVis.uniforms);
   };
-  const clearEnvBake = (pending: boolean): void => {
-    envRT?.dispose();
-    envRT = null;
-    lastBakedKey = null;
-    pendingBake = pending;
-  };
-  const bakeEnvironment = (force = false): void => {
-    if (!renderer) return;
-    const gen = getSkyBakeGeneration(renderer);
-    const stale = envContextDirty || envBakerGen !== gen;
-    // Capture the effective shader inputs and look bounce tints, including weather.
-    const key = envBakeKey(envSkyMat.uniforms, skyBounceColor, groundBounceColor);
-    if (canReuseEnvBake(force, !stale, lastBakedKey === key, envRT)) {
-      pendingBake = false;
-      return;
-    }
-    envRT?.dispose();
-    envRT = null;
-    envRT = bakeEnvSceneWithPool(renderer, sky.geometry, envSkyMat, tuning.skyRadius, () =>
-      skyLut.ensureBaked(renderer),
-    );
-    envBakerGen = gen;
-    lastBakedKey = key;
-    envContextDirty = false;
-    pendingBake = false;
-  };
-
   const prepareMeshes = (root: THREE.Object3D, precollected?: readonly THREE.Mesh[]): void => {
     if (root === worldRoot && !('isMesh' in root)) {
       // Direct world children are the unloadable stream roots (or persistent world assets).
@@ -1705,7 +1915,7 @@ export function createAshfoxWorldAtmosphere(
       }
     });
     cascades.reset();
-    const sunVis = resolveSunVis(true);
+    const sunVis = visibility.resolve(worldRoot);
     if (renderer && sunVis) sunVis.ensureAtlas(renderer, csm);
     syncSunVisibility();
     if (worldRoot && attached) prepareMeshes(worldRoot);
@@ -1748,7 +1958,7 @@ export function createAshfoxWorldAtmosphere(
       tuning,
     );
     environmentIntensity = p.environmentIntensity;
-    if (attached && enabled && envRT) scene.environmentIntensity = environmentIntensity;
+    if (attached && enabled && lighting.texture) scene.environmentIntensity = environmentIntensity;
     if (csm) {
       csm.lightDirection.copy(lightDir).negate();
       csm.lights.forEach((l, idx) => {
@@ -1767,7 +1977,7 @@ export function createAshfoxWorldAtmosphere(
     skyU.uRainHaze.value = p.rainHaze;
     skyU.uAerialFogDensity.value = resolveDryFogDensity(resolved, metaProfile);
     syncSkyPrecomputed(skyU);
-    skyLut.setFog(p.rainHaze, p.horizonDaylight, renderer);
+    skyLut.setFog(p.rainHaze, p.horizonDaylight, entering ? undefined : renderer);
     syncAerialMeta(
       aerial,
       p.fogDensity,
@@ -1793,7 +2003,7 @@ export function createAshfoxWorldAtmosphere(
       p.horizonDaylight,
       p.rainHaze,
     );
-    if (attached && enabled && renderer) {
+    if (attached && enabled && renderer && !entering) {
       renderer.setClearColor(fog.color, 1);
       skyLut.ensureBaked(renderer);
     }
@@ -1814,11 +2024,9 @@ export function createAshfoxWorldAtmosphere(
         fog: scene.fog,
         host: renderer ? readHostState(renderer) : null,
       };
-      if (renderer) skyLut.ensureBaked(renderer);
-      if (pendingBake || !envRT || isEnvBakeStale(renderer, envContextDirty, envRT, envBakerGen))
-        bakeEnvironment();
-      if (envRT) {
-        scene.environment = envRT.texture;
+      if (!entering) lighting.bake();
+      if (lighting.texture) {
+        scene.environment = lighting.texture;
         scene.environmentIntensity = environmentIntensity;
       }
       scene.background = null;
@@ -1840,15 +2048,14 @@ export function createAshfoxWorldAtmosphere(
   };
 
   const scheduleBake = (force = false): void => {
+    if (entering) return;
     if (force) skyLut.flush();
     if (enabled) {
-      if (renderer) skyLut.ensureBaked(renderer, force);
-      bakeEnvironment(force);
+      if (force) lighting.bake(true);
       applyEnabled();
     } else {
       skyLut.invalidate();
-      if (force) lastBakedKey = null;
-      pendingBake = true;
+      if (force) lighting.clear();
     }
   };
 
@@ -1874,10 +2081,19 @@ export function createAshfoxWorldAtmosphere(
   const api: AshfoxWorldAtmosphere = {
     attach(root, camera) {
       worldRoot = root;
-      resolveSunVis(true);
       getWorldLighting(root)?.attachPointShadows(scene);
       fog = null;
-      clearEnvBake(true);
+      lighting.clear();
+      skyLut.attach(root);
+      entering = initialSkyReads.has(root);
+      if (entering && renderer)
+        initialSkyReads.set(root, async (signal) => {
+          await skyLut.prepare(renderer);
+          signal.throwIfAborted();
+          if (worldRoot !== root || !enabled) return;
+          entering = false;
+          applyEnabled();
+        });
       skyLut.cancel();
       anchorCloudPrograms(renderer, sky, skyMat.uniforms, (mesh, clouds) =>
         options?.startSky?.(mesh, clouds, hemi),
@@ -1905,15 +2121,10 @@ export function createAshfoxWorldAtmosphere(
       materials.dispose();
       worldRoot = null;
       fog = null;
-      clearEnvBake(false);
-      envContextDirty = false;
+      lighting.clear();
       delete sceneUd.__ashfoxPreExposure;
       skyLut.dispose();
-      sharedSunVis?.detachCsm(csm);
-      sharedSunVis?.setUniformMirror(null);
-      sharedSunVis = null;
-      localSunVis?.dispose();
-      localSunVis = null;
+      visibility.detach(csm);
       csm?.remove();
       for (const light of csm?.lights ?? []) light.dispose();
       csm?.dispose();
@@ -1928,17 +2139,9 @@ export function createAshfoxWorldAtmosphere(
     update(camera, delta = 0) {
       if (!attached || !enabled) return false;
       const took = skyLut.settle(renderer);
-      if (renderer) {
-        restoreSkyIfNeeded(
-          renderer,
-          skyLut,
-          isEnvBakeStale(renderer, envContextDirty, envRT, envBakerGen),
-          Boolean(envRT),
-          bakeEnvironment,
-          () => {
-            scene.environment = envRT?.texture ?? scene.environment;
-          },
-        );
+      if (lighting.stale) {
+        lighting.bake(true);
+        scene.environment = lighting.texture ?? scene.environment;
       }
       if (worldRoot) getWorldLighting(worldRoot)?.update(camera, delta, lampHazeUniforms);
       syncExposure();

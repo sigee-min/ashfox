@@ -230,7 +230,7 @@ const saveRendererState = (r: THREE.WebGLRenderer): SavedRendererState => ({
 const restoreRendererState = (r: THREE.WebGLRenderer, s: SavedRendererState): void => {
   r.setRenderTarget(s.renderTarget);
   if (r.getPixelRatio() !== s.pixelRatio) r.setPixelRatio(s.pixelRatio);
-  r.setSize(s.size.x, s.size.y, false);
+  if (!r.getSize(new THREE.Vector2()).equals(s.size)) r.setSize(s.size.x, s.size.y, false);
   r.setViewport(s.viewport);
   r.setScissor(s.scissor);
   r.setScissorTest(s.scissorTest);
