@@ -485,57 +485,78 @@ const trackQuads = (faces: MaterialFaces, batch: StructureBakedBatch, quads: rea
   }
 };
 
-const collectFaces = (product: StructureProduct) => {
+/** Assign shared layers before the writer requests either GLB. Keep only source quad references. */
+const planFaces = (product: StructureProduct) => {
   const { textures } = collectUsedTextures(product);
   const tiles = createTiles();
-  const outside = new Map<string, MaterialFaces>();
-  const within = new Map<string, MaterialFaces>();
-  const sampleFaces = structureFaceSampler(product);
-  const sampleLight = prepareStructureLightBake(product);
+  const exterior: FaceGroup[] = [];
+  const interior: FaceGroup[] = [];
+  const positions: number[] = [];
   for (const batch of product.bakedMesh.batches) {
     if (batch.indices.length === 0) continue;
     const texture = textures[batch.textureId];
     if (!texture) throw new Error(`Missing structure texture ${batch.textureId}`);
     const { policy, look } = lookOf(batch, texture);
-    const { foliage } = look;
     const hidden = withinRooms(product, batch, policy);
     const { uvs, byTile } = quadsByTile(batch, texture, hidden);
-    const parts = [...byTile].flatMap(([at, quads]) =>
-      [outside, within].flatMap((materials, i) => {
-        const own = quads[i]!;
-        return own.length ? [{ at, materials, own, part: select(batch, uvs, own) }] : [];
-      }),
-    );
-    for (const { at, materials, part, own } of parts) {
+    for (const [at, [outside, within]] of byTile) {
       const tile = faceTile(tiles, texture, at, look, policy);
-      const faces = facesOf(materials, policy, foliage);
-      trackQuads(faces, batch, own);
-      faces.glows ||= look.glows;
-      const uvs = fromZero(part.uvs);
-      // Relief may not leave its face, however many times the face repeats the tile.
-      if (tiles.tiles[tile]?.layer.reliefDepthM) appendRepeatBounds(faces.bounds, uvs);
-      const base = faces.positions.length / 3;
-      for (const index of part.indices) faces.indices.push(index + base);
-      append(faces.positions, part.positions);
-      append(faces.normals, part.normals);
-      append(faces.uvs, uvs);
-      append(faces.uv1, part.uv1);
-      append(faces.colors, part.colors);
-      for (let i = 0; i < part.positions.length / 3; i += 1) faces.tiles.push(tile);
-      if (foliage) continue;
-      append(faces.light, sampleLight(part));
-      const data = sampleFaces(part);
-      append(faces.access, data.access);
-      append(faces.exposure, data.exposure);
-      append(faces.faceEdge, data.faceEdge);
-      append(faces.faceSt, data.faceSt);
+      const group = { batch, uvs, tile, look, policy };
+      if (within.length) interior.push({ ...group, own: within });
+      if (outside.length) exterior.push({ ...group, own: outside });
+      for (const quad of outside)
+        for (let i = quad * 12; i < quad * 12 + 12; i++) positions.push(batch.positions[i]!);
     }
   }
   return {
     tiles: tiles.tiles,
-    materials: joinCutouts([...outside.values()], tiles.tiles),
-    inside: joinCutouts([...within.values()], tiles.tiles),
+    exterior,
+    interior,
+    bounds: computePositionsBounds([positions]),
   };
+};
+
+type FaceGroup = ReturnType<typeof lookOf> & {
+  readonly batch: StructureBakedBatch;
+  readonly uvs: Float64Array;
+  readonly tile: number;
+  readonly own: readonly number[];
+};
+
+const expandFaces = (
+  product: StructureProduct,
+  groups: readonly FaceGroup[],
+  tiles: readonly ArrayTile[],
+) => {
+  const materials = new Map<string, MaterialFaces>();
+  const sampleFaces = structureFaceSampler(product);
+  const sampleLight = prepareStructureLightBake(product);
+  for (const { batch, uvs: source, tile, own, look, policy } of groups) {
+    const { foliage } = look;
+    const part = select(batch, source, own);
+    const faces = facesOf(materials, policy, foliage);
+    trackQuads(faces, batch, own);
+    faces.glows ||= look.glows;
+    const uvs = fromZero(part.uvs);
+    // Relief may not leave its face, however many times the face repeats the tile.
+    if (tiles[tile]?.layer.reliefDepthM) appendRepeatBounds(faces.bounds, uvs);
+    const base = faces.positions.length / 3;
+    for (const index of part.indices) faces.indices.push(index + base);
+    append(faces.positions, part.positions);
+    append(faces.normals, part.normals);
+    append(faces.uvs, uvs);
+    append(faces.uv1, part.uv1);
+    append(faces.colors, part.colors);
+    for (let i = 0; i < part.positions.length / 3; i += 1) faces.tiles.push(tile);
+    if (foliage) continue;
+    append(faces.light, sampleLight(part));
+    const data = sampleFaces(part);
+    append(faces.access, data.access);
+    append(faces.exposure, data.exposure);
+    append(faces.faceEdge, data.faceEdge);
+    append(faces.faceSt, data.faceSt);
+  }
+  return joinCutouts([...materials.values()], tiles);
 };
 
 /** The openings of one room that show the same thing while its inside does not stand. */
@@ -832,9 +853,12 @@ export const structureArchetype = (
   product: StructureProduct,
   sources: Readonly<Record<string, string>>,
 ): StructureArchetype => {
-  const { tiles, materials, inside } = collectFaces(product);
-  const { center, halfExtent } = computePositionsBounds(materials.map((faces) => faces.positions));
-  const backings = backingsOf(product);
+  const {
+    tiles,
+    exterior,
+    interior,
+    bounds: { center, halfExtent },
+  } = planFaces(product);
   return {
     tiles,
     grid: product.grid,
@@ -849,20 +873,20 @@ export const structureArchetype = (
     glb: (layers, targets, trim) =>
       writeGlb(
         product,
-        materials,
+        expandFaces(product, exterior, tiles),
         layers,
         targets,
         'exterior',
-        backings,
+        backingsOf(product),
         product.bakedMesh.buriedLights,
         trim,
       ),
-    ...(inside.length
+    ...(interior.length
       ? {
           interior: (layers, targets, trim) =>
             writeGlb(
               { id: `${product.id}_interior`, grid: product.grid },
-              inside,
+              expandFaces(product, interior, tiles),
               layers,
               targets,
               'interior',
