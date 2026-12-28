@@ -25,6 +25,7 @@ module portrait {
     param base : unit = 24.9u;
     param front : unit = -4.0625u;
     param projection : unit = 0.3125u;
+    param chin_depth : unit = 0.1875u;
     param offset : unit = 0u;
     requires rig frame : rig.BipedRig;
     requires surface paint : Features;
@@ -125,7 +126,7 @@ module portrait {
         cube nose { at = (-0.5u + offset, base + 1.5u, front - projection); size = (1u, 1u, 1u); surface = paint.nose; collision { mode = exclude; } }
         cube cheek { at = (-3.25u + offset, base + 0.875u, front - 0.125u); size = (1u, 1u, 1u); surface = paint.cheek; collision { mode = exclude; } }
         cube cheek_r { at = (2.25u + offset, base + 0.875u, front - 0.125u); size = (1u, 1u, 1u); surface = paint.other_cheek; collision { mode = exclude; } }
-        cube chin { at = (-2u + offset, base - 0.9375u, front - 0.1875u); size = (4u, 1u, 1u); surface = paint.chin; collision { mode = exclude; } }
+        cube chin { at = (-2u + offset, base - 0.9375u, front - chin_depth); size = (4u, 1u, 1u); surface = paint.chin; collision { mode = exclude; } }
       }
     }
   }

@@ -47,7 +47,7 @@ model invoker {
       chart diadem : finish.leather_finish { fill = gold; }
       chart horn : finish.shaded_leather { fill = hide; }
       chart spire : finish.leather_finish { fill = gold; }
-      chart crown : finish.shaded_leather { fill = hide; }
+      chart crown : finish.shaded_leather { fill = coat; }
       chart jewel : finish.leather_finish { fill = gold; }
       chart collar : finish.shaded_leather { fill = hide; }
       chart stole : finish.shaded_cloth { fill = coat; }
@@ -70,8 +70,8 @@ model invoker {
         cube diadem { at = (4u, 27u, -1.5u); size = (1u, 3u, 3u); mirror_x = diadem_pair; surface = skin.diadem; collision { mode = exclude; } }
         cube horn { at = (5u, 28u, -1u); size = (2u, 2u, 2u); mirror_x = horn_pair; surface = skin.horn; collision { mode = exclude; } }
         cube spire { at = (6u, 30u, -1u); size = (1u, 2u, 2u); mirror_x = spire_pair; surface = skin.spire; collision { mode = exclude; } }
-        cube crown { at = (-4.5u, 30.9u, -5.5u); size = (9u, 1u, 1u); surface = skin.crown; collision { mode = exclude; } }
-        cube jewel { at = (-0.5u, 29.75u, -4.125u); size = (1u, 1u, 1u); surface = skin.jewel; collision { mode = exclude; } }
+        cube crown { at = (-4.5u, 30.375u, -5.25u); size = (9u, 1u, 1u); surface = skin.crown; collision { mode = exclude; } }
+        cube jewel { at = (-0.5u, 30.125u, -5.625u); size = (1u, 1u, 1u); surface = skin.jewel; collision { mode = exclude; } }
       }
       bone chest {
         cube collar { at = (4u, 23u, -2.5u); size = (2u, 4u, 5u); mirror_x = collar_pair; surface = skin.collar; collision { mode = exclude; } }

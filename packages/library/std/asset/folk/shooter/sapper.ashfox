@@ -43,12 +43,22 @@ model sapper {
         hair = ramp(#48424a, cool);
         skin = ramp(#88a657, cool);
         boot = ramp(#34303a, cool);
+        copper = ramp(#ee832d, warm);
+        glass = #427887; glint = #bcf5e9;
+      }
+      stamp lens {
+        size = (4px, 4px);
+        rect pane { at = (1px, 1px); size = (2px, 2px); fill = glass; }
+        dot flash { at = (1px, 1px); fill = glint; }
       }
       chart ear : finish.shaded_cloth { fill = skin; }
       chart tip : finish.shaded_cloth { fill = skin; }
       chart cup : finish.shaded_leather { fill = boot; }
-      chart goggle : finish.shaded_leather { fill = boot; }
-      chart band : finish.leather_finish { fill = gold; }
+      chart goggle : finish.metal_finish { fill = boot;
+        face north { stamp lens { at = (0px, 0px); protect = true; } }
+      }
+      chart band : finish.leather_finish { fill = copper; }
+      chart strap : finish.leather_finish { fill = copper; }
       chart apron : finish.shaded_leather { fill = hide; }
       chart pocket : finish.shaded_leather { fill = boot; }
       chart bolt : finish.leather_finish { fill = gold; }
@@ -69,8 +79,9 @@ model sapper {
         cube ear { at = (4u, 26.5u, -1.5u); size = (2u, 2u, 3u); mirror_x = ear_pair; surface = skin.ear; collision { mode = exclude; } }
         cube tip { at = (6u, 27.5u, -1.5u); size = (1u, 2u, 2u); mirror_x = tip_pair; surface = skin.tip; collision { mode = exclude; } }
         cube cup { at = (4u, 26.5u, -3.5u); size = (1u, 3u, 2u); mirror_x = cup_pair; surface = skin.cup; collision { mode = exclude; } }
-        cube goggle { at = (1u, 30.25u, -5.5u); size = (2u, 2u, 2u); mirror_x = goggle_pair; surface = skin.goggle; collision { mode = exclude; } }
-        cube band { at = (4u, 30.5u, -3.5u); size = (1u, 1u, 7u); mirror_x = band_pair; surface = skin.band; collision { mode = exclude; } }
+        cube goggle { at = (1u, 30.125u, -5.75u); size = (2u, 2u, 2u); mirror_x = goggle_pair; surface = skin.goggle; collision { mode = exclude; } }
+        cube strap { at = (-4.5u, 30.5u, -5u); size = (9u, 1u, 1u); surface = skin.strap; collision { mode = exclude; } }
+        cube band { at = (4u, 30.5u, -4u); size = (1u, 1u, 8u); mirror_x = band_pair; surface = skin.band; collision { mode = exclude; } }
       }
       bone chest {
         cube apron { at = (-3u, 15u, -3u); size = (6u, 5u, 1u); surface = skin.apron; collision { mode = exclude; } }

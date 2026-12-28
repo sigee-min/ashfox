@@ -230,5 +230,5 @@ model lurker {
   use body : LurkerForm { skeleton = rig.BipedRig; skin = LurkerFinish; }
   use glow_l : portrait.IrisLight { base = 24.5u; front = -4.375u; eye = -2.1875u; frame = rig.BipedRig; paint = Fire; }
   use glow_r : portrait.IrisLight { base = 24.5u; front = -4.375u; eye = 1.3125u; frame = rig.BipedRig; paint = Fire; }
-  use look : portrait.Face { base = 24.5u; front = -4.375u; offset = 0.0625u; frame = rig.BipedRig; paint = Portrait; }
+  use look : portrait.Face { base = 24.5u; front = -4.375u; offset = 0.0625u; chin_depth = -0.3125u; frame = rig.BipedRig; paint = Portrait; }
 }
