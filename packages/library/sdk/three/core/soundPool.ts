@@ -288,7 +288,7 @@ export function createSoundService(
     const requested = mixer.generation;
     const manifest = await getManifest();
     if (
-      (await options.scope?.ready()) === false ||
+      (options.scope && !(await options.scope.ready())) ||
       disposed ||
       requested !== mixer.generation ||
       room !== mixer.room
@@ -304,11 +304,12 @@ export function createSoundService(
     // A cue already sent to the host still reports its metadata after owner retirement.
     // It cannot reserve or steal a voice in a new generation.
     if (!live(owner)) {
+      const { seed = 0, variant } = options;
       const selected = impactVariant(
         asset.variants.map((v) => v.id),
-        options.seed ?? 0,
+        seed,
         undefined,
-        options.variant,
+        variant,
       );
       notifySound(
         opts,
