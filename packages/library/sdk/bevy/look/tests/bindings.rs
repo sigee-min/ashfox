@@ -1321,7 +1321,12 @@ fn water_attenuates_the_bed_once_per_channel() {
                 let cut = &mut pair.rooms[0].openings[0];
                 cut.rect = [16,-16,-24,24,16,24];
                 cut.recesses = Some(if step == 2 { vec![] } else { vec![[-16,0,-16,16,16,16]] });
-                cut.treads = Some(vec![if step == 1 { [-16,8,-16,16,12,16] } else { [-16,-8,-16,16,0,16] }]);
+                // The flight spans the ray, but only its middle step can block it.
+                cut.treads = Some(vec![
+                    [-24,0,-16,-16,4,16], [16,4,-16,24,8,16],
+                    if step == 1 { [-16,8,-16,16,12,16] } else { [-16,-8,-16,16,0,16] },
+                    [-24,12,-16,-16,16,16], [16,16,-16,24,20,16],
+                ]);
                 a.world_mut().entity_mut(owner).insert(RoomLighting::new(
                     key.clone(), &pair, std::slice::from_ref(&above), 1.,
                 ));
