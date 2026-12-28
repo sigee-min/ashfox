@@ -20,6 +20,7 @@ import {
   createStudioEnvironment as defaultCreateStudioEnvironment,
   fitDirectionalShadowBounds,
   glbLook,
+  prepareStudioLighting,
   configureStudioRenderer,
   createGroundContactShadow,
 } from '../viewportEnvironment';
@@ -662,9 +663,31 @@ export const loadPreview = async (
   }
   const gltf = await loadGlbFromCache(src, { signal, onProgress });
   const root = gltf.scene;
-  const dispose = () => disposeGlbTree(root);
+  const preparation = new AbortController();
+  let release: (() => void) | undefined;
+  const dispose = () => {
+    preparation.abort();
+    release?.();
+    disposeGlbTree(root);
+  };
   try {
-    const structure = domain === 'structure' ? await loadStructureMeta(src, signal) : undefined;
+    const look = previewLook(gltf, domain, looks);
+    const [structure] = await Promise.all([
+      domain === 'structure' ? loadStructureMeta(src, signal) : undefined,
+      prepareStudioLighting(
+        viewer.renderer,
+        scene,
+        camera,
+        root,
+        look,
+        'balanced',
+        AbortSignal.any([signal, preparation.signal]),
+        runWithSharedRenderer,
+      ).then((done) => {
+        release = done;
+      }),
+    ]);
+    signal.throwIfAborted();
     const bounds = computeAssetBounds(root, domain);
     return {
       root,
@@ -674,7 +697,7 @@ export const loadPreview = async (
       frameOptions,
       animations: gltf.animations,
       bounds,
-      look: previewLook(gltf, domain, looks),
+      look,
       groundBounds: domain === 'vfx' ? undefined : bounds,
     };
   } catch (error) {
@@ -751,19 +774,36 @@ export const renderThumbnail = async (
     camera.lookAt(target);
     camera.updateMatrixWorld(true);
     camera.updateProjectionMatrix();
-    await capturePreview(ctx, (renderer) => {
-      const studio = defaultCreateStudioEnvironment(renderer, scene, camera, {
-        quality: RENDER_QUALITY,
-        backdrop: 'neutral',
-        look: previewLook(gltf, domain, looks),
-      });
+    const look = previewLook(gltf, domain, looks);
+    await withViewportRenderer(async (renderer) => {
+      const release = await prepareStudioLighting(
+        renderer,
+        scene,
+        camera,
+        root,
+        look,
+        RENDER_QUALITY,
+        new AbortController().signal,
+        runWithSharedRenderer,
+      );
       try {
-        studio.prepare(root);
-        fitDirectionalShadowBounds(scene, bounds);
-        studio.setBackdrop('neutral', new THREE.Color(0x151a21));
-        studio.render(camera);
+        await capturePreview(ctx, (renderer) => {
+          const studio = defaultCreateStudioEnvironment(renderer, scene, camera, {
+            quality: RENDER_QUALITY,
+            backdrop: 'neutral',
+            look,
+          });
+          try {
+            studio.prepare(root);
+            fitDirectionalShadowBounds(scene, bounds);
+            studio.setBackdrop('neutral', new THREE.Color(0x151a21));
+            studio.render(camera);
+          } finally {
+            studio.dispose();
+          }
+        });
       } finally {
-        studio.dispose();
+        release();
       }
     });
   } finally {

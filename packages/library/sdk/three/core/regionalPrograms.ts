@@ -66,6 +66,24 @@ function verifyRegionalLink(renderer: THREE.WebGLRenderer, entry: RegionalProgra
   return true;
 }
 
+// Without parallel shader completion queries, let the command stream reach a fence
+// before asking for final link status. Never wait on a GPU command on this thread.
+async function waitForRegionalCommands(gl: WebGL2RenderingContext, current: () => boolean) {
+  const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (!fence) throw new RegionalLinkError('Could not queue shader completion fence');
+  try {
+    gl.flush();
+    while (current()) {
+      await new Promise((resolve) => setTimeout(resolve));
+      const status = gl.clientWaitSync(fence, 0, 0);
+      if (status === gl.WAIT_FAILED) throw new RegionalLinkError('Shader completion fence failed');
+      if (status !== gl.TIMEOUT_EXPIRED) return;
+    }
+  } finally {
+    gl.deleteSync(fence);
+  }
+}
+
 function collectWorldPrograms(
   renderer: THREE.WebGLRenderer,
   entries: Set<RegionalProgram>,
@@ -339,6 +357,13 @@ class RegionalPrograms {
       }
       return pending.size === 0;
     };
+    if (!poll)
+      return waitForRegionalCommands(
+        gl as WebGL2RenderingContext,
+        () => !this.signal.aborted && current(),
+      ).then(() => {
+        check();
+      });
     try {
       if (check()) return;
     } catch (error) {

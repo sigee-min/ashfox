@@ -58,6 +58,7 @@ import {
   registerSkyBakeOwner,
   sceneExposure,
   startSkyBakes,
+  prepareWorldSky,
   type SkyBounce,
 } from './worldAtmo';
 import { bindChunkFloraMeshes, releaseFloraDepthMaterials } from './worldFlora';
@@ -631,7 +632,12 @@ class RegionalWorld {
     this.programs.track(startSkyBakes(renderer));
     await this.programs.linked();
     this.life.signal.throwIfAborted();
-    this.attachAtmosphere(renderer, options.camera);
+    await prepareWorldSky(
+      this.root,
+      () => this.attachAtmosphere(renderer, options.camera),
+      this.life.signal,
+    );
+    this.life.signal.throwIfAborted();
   }
 
   private async queueEntry() {

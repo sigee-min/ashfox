@@ -3,6 +3,7 @@
  */
 import * as THREE from 'three';
 import { threeAdapter } from '../adapter';
+import { getWorldSunVisibilityPass } from '../sunVisibility';
 import { compileWorldPass } from '../regionalPrograms';
 import type { LookQualityTier } from '../../../spec/look';
 import {
@@ -685,9 +686,9 @@ export class PostPipeline {
     height: number,
     shaftIntensity: number,
     transparent: boolean,
-    producers?: Phase2ProducerBundle,
+    scene: THREE.Scene,
   ) {
-    const sunVis = producers && !producers.isDisposed() ? producers.sunVisibility : undefined;
+    const sunVis = getWorldSunVisibilityPass(scene);
     const depthTex = this.targets.scene!.depthTexture;
     if (
       sunVis?.active &&
@@ -957,7 +958,7 @@ export class PostPipeline {
       height,
       shaftIntensity,
       Boolean(options?.transparent),
-      producers,
+      scene,
     );
     const exp = useAutoExp
       ? this.runAutoExposure(

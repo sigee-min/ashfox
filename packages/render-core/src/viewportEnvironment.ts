@@ -17,7 +17,13 @@ import {
   type LookQualityTier,
   type ResolvedLook,
 } from '../../../packages/library/sdk/spec/look';
-import type { AshfoxAerialUniforms } from '../../../packages/library/sdk/three/core/worldAtmo';
+import { createRegionalPrograms } from '../../library/sdk/three/core/regionalPrograms';
+import { getWorldSunVisibilityPass } from '../../library/sdk/three/core/sunVisibility';
+import {
+  prepareStudioSky,
+  studioSkyKeys,
+  type AshfoxAerialUniforms,
+} from '../../../packages/library/sdk/three/core/worldAtmo';
 import { atmosphereFromLook } from '../../../packages/library/sdk/spec/lookAtmosphere';
 import { readResolvedLook } from '../../../packages/library/sdk/spec/lookWire';
 import { deriveTimeStages } from '../../engine-core/src/compiler/world/atmoLook';
@@ -40,8 +46,19 @@ export const configureStudioRenderer = (renderer: THREE.WebGLRenderer): void => 
   renderer.shadowMap.type = THREE.PCFShadowMap;
 };
 
-const studioRoot = (look: ResolvedLook) => {
+const studioRoot = (look: ResolvedLook, quality: LookQualityTier) => {
   const root = new THREE.Group();
+  // Equivalent wire records can arrive in different property orders.
+  const key = JSON.stringify([quality, look], (_, value) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map((name) => [name, value[name]]),
+        )
+      : value,
+  );
+  studioSkyKeys.set(root, key);
   root.userData.worldMeta = {
     atmosphere: atmosphereFromLook(look),
     worldState: {
@@ -67,6 +84,7 @@ const prepareStudioMaterials = (root: THREE.Object3D, run: () => void) => {
   const restore: Array<() => void> = [];
   const seen = new Set<THREE.Material>();
   let hasEffects = false;
+  let receivesSun = false;
   root.traverse((node) => {
     const raw = (node as THREE.Mesh).material;
     const mats = Array.isArray(raw) ? raw : raw ? [raw] : [];
@@ -74,6 +92,7 @@ const prepareStudioMaterials = (root: THREE.Object3D, run: () => void) => {
       if (!mat || seen.has(mat)) continue;
       seen.add(mat);
       hasEffects ||= Boolean(mat.userData.ashfoxEffect);
+      receivesSun ||= mat instanceof THREE.MeshStandardMaterial;
       const hadOwn = Object.prototype.hasOwnProperty.call(mat, 'clone');
       const prevDesc = hadOwn ? Object.getOwnPropertyDescriptor(mat, 'clone') : undefined;
       const origClone = mat.clone;
@@ -94,7 +113,7 @@ const prepareStudioMaterials = (root: THREE.Object3D, run: () => void) => {
   });
   try {
     run();
-    return { hasEffects };
+    return { hasEffects, receivesSun };
   } finally {
     for (let i = restore.length - 1; i >= 0; i -= 1) restore[i]!();
   }
@@ -466,23 +485,98 @@ const createEnclosedRig = (
 const hasFixedExposure = (camera?: ResolvedCamera) =>
   camera?.preset === 'fixed_exposure' || Boolean(camera?.exposure.evCompensation);
 
-/** One atmosphere bake per mounted look, shared across poses and sheet tiles. */
+type StudioMount = StudioEnvironment & {
+  enable(active: boolean): void;
+  prewarm(
+    programs: ReturnType<typeof createRegionalPrograms>,
+    subject: THREE.Object3D,
+  ): Promise<unknown>;
+};
+
+const stagedStudios = new WeakMap<
+  THREE.Scene,
+  {
+    renderer: THREE.WebGLRenderer;
+    look: ResolvedLook;
+    quality: LookQualityTier;
+    studio: StudioMount;
+  }
+>();
+
 export const createStudioEnvironment = (
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   camera: THREE.Camera,
-  { quality, look, backdrop, resolvedCamera, enclosed }: StudioOptions,
+  options: StudioOptions,
 ): StudioEnvironment => {
-  configureStudioRenderer(renderer);
-  // Without shadow maps the SDK attaches one unshadowed sun; the enclosed rig shadows that one.
-  const withSingleSun = (run: () => void) => {
-    renderer.shadowMap.enabled = !enclosed;
-    try {
-      run();
-    } finally {
-      renderer.shadowMap.enabled = true;
-    }
+  const ready = stagedStudios.get(scene);
+  if (
+    ready?.renderer === renderer &&
+    ready.look === options.look &&
+    ready.quality === options.quality
+  ) {
+    stagedStudios.delete(scene);
+    ready.studio.enable(true);
+    ready.studio.setBackdrop(options.backdrop);
+    return ready.studio;
+  }
+  return mountStudio(renderer, scene, camera, options);
+};
+
+/** Link the actual subject, lights and shadow casters. No renderer state crosses an await. */
+export async function prepareStudioLighting(
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  camera: THREE.Camera,
+  object: THREE.Object3D,
+  look: ResolvedLook,
+  quality: LookQualityTier,
+  signal: AbortSignal,
+  borrow: (run: (r: THREE.WebGLRenderer) => void) => Promise<void>,
+) {
+  const root = studioRoot(look, quality);
+  const lease = await prepareStudioSky(renderer, root, signal, borrow);
+  const programs = createRegionalPrograms(renderer, scene, signal);
+  let studio: StudioMount | undefined;
+  const cancel = () => {
+    if (stagedStudios.get(scene)?.studio === studio) stagedStudios.delete(scene);
+    studio?.dispose();
   };
+  try {
+    let passes: Promise<unknown> | undefined;
+    await borrow((drawing) => {
+      signal.throwIfAborted();
+      if (drawing !== renderer) throw new Error('Studio renderer changed during preparation');
+      lease.value.life.signal.throwIfAborted();
+      studio = mountStudio(renderer, scene, camera, { look, quality, backdrop: 'sky' }, root);
+      try {
+        studio.prepare(object);
+        passes = studio.prewarm(programs, object);
+      } finally {
+        studio.enable(false);
+      }
+    });
+    await Promise.all([programs.linked(), passes]);
+    signal.throwIfAborted();
+    lease.value.life.signal.throwIfAborted();
+    stagedStudios.set(scene, { renderer, look, quality, studio: studio! });
+    return () => {
+      if (stagedStudios.get(scene)?.studio === studio) cancel();
+    };
+  } catch (error) {
+    cancel();
+    throw error;
+  } finally {
+    programs.dispose();
+    lease.release();
+  }
+}
+
+function studioAtmosphere(
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  quality: LookQualityTier,
+) {
   const releaseSkyBake = registerSkyBakeOwner(renderer);
   const start = scene.children.length;
   let atmosphere: ReturnType<typeof createAshfoxWorldAtmosphere>;
@@ -501,6 +595,37 @@ export const createStudioEnvironment = (
     releaseSkyBake();
     throw new Error('Missing SDK sky');
   }
+  return { atmosphere, sky, group, releaseSkyBake };
+}
+
+const syncStudioSun = (
+  sun: ReturnType<typeof getWorldSunVisibilityPass>,
+  enclosed: boolean | undefined,
+  receivers: boolean,
+  output: LookPostOutput | undefined,
+  sky: THREE.Object3D,
+) => {
+  if (sun) sun.hookObject.visible = !enclosed && (receivers || Boolean(output && sky.visible));
+};
+
+const mountStudio = (
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  camera: THREE.Camera,
+  { quality, look, backdrop, resolvedCamera, enclosed }: StudioOptions,
+  root = studioRoot(look, quality),
+): StudioMount => {
+  configureStudioRenderer(renderer);
+  // Without shadow maps the SDK attaches one unshadowed sun; the enclosed rig shadows that one.
+  const withSingleSun = (run: () => void) => {
+    renderer.shadowMap.enabled = !enclosed;
+    try {
+      run();
+    } finally {
+      renderer.shadowMap.enabled = true;
+    }
+  };
+  const { atmosphere, sky, group, releaseSkyBake } = studioAtmosphere(renderer, scene, quality);
   let rig: ReturnType<typeof createEnclosedRig> | undefined;
   let output: LookPostOutput | undefined;
   const clearBackdrop = () => {
@@ -526,43 +651,59 @@ export const createStudioEnvironment = (
       if (intent) applyWorldLens(view, intent);
     };
     setCamera(camera, resolvedCamera);
-    withSingleSun(() => atmosphere.attach(studioRoot(look), camera));
+    withSingleSun(() => atmosphere.attach(root, camera));
     atmosphere.setEnabled(true);
     setBackdrop(backdrop);
     if (enclosed) rig = createEnclosedRig(renderer, scene, group, sky, quality, look);
     const prepared = new WeakSet<THREE.Object3D>();
+    const sun = getWorldSunVisibilityPass(scene);
+    let receivers = false;
+    const exposure = () => resolvedCamera?.exposure.targetEv ?? look.exposureEv ?? 0;
+    const postOptions = (autoExposure?: boolean) => ({
+      exposureEv: exposure(),
+      autoExposure,
+      filmGrade: look.grade,
+      transparent: !sky.visible && !scene.background,
+      cameraCut: true,
+      // SSR misses answer with a constant sky, and the G-buffer ignores clip planes.
+      passes: { gtao: Boolean(rig) && !renderer.localClippingEnabled, ssr: false, taa: false },
+    });
     return {
+      enable(active) {
+        atmosphere.setEnabled(active);
+      },
+      prewarm(programs, subject) {
+        programs.start(subject, camera, Boolean(output));
+        const size = new THREE.Vector2();
+        if (output) renderer.getDrawingBufferSize(size);
+        return Promise.all([
+          sun?.hookObject.visible ? sun.prewarm(renderer, size.x, size.y) : undefined,
+          output?.prewarm(camera as THREE.PerspectiveCamera, postOptions()),
+        ]);
+      },
       prepare(object) {
         if (prepared.has(object)) return;
-        const { hasEffects } = prepareStudioMaterials(object, () => atmosphere.prepareRoot(object));
+        const { hasEffects, receivesSun } = prepareStudioMaterials(object, () =>
+          atmosphere.prepareRoot(object),
+        );
+        receivers ||= receivesSun;
         rig?.prepare(object);
         // Unlit effect layers take their look from the film grade, independent of scene lights.
         if (rig || hasEffects) output ??= new LookPostOutput(renderer, scene, quality);
+        syncStudioSun(sun, enclosed, receivers, output, sky);
         prepared.add(object);
       },
       setCamera,
       render(view, delta = 0) {
+        syncStudioSun(sun, enclosed, receivers, output, sky);
         withSingleSun(() => atmosphere.update(view, delta));
-        const ev = resolvedCamera?.exposure.targetEv ?? look.exposureEv ?? 0;
         if (output) {
           const camera = view as THREE.PerspectiveCamera;
           const autoExposure = rig?.prepareFrame(camera, hasFixedExposure(resolvedCamera));
-          return output.render(camera, {
-            exposureEv: ev,
-            autoExposure,
-            filmGrade: look.grade,
-            transparent: !sky.visible && !scene.background,
-            cameraCut: true,
-            // SSR misses answer with a constant sky, and the G-buffer ignores clip planes.
-            passes: {
-              gtao: Boolean(rig) && !renderer.localClippingEnabled,
-              ssr: false,
-              taa: false,
-            },
-          });
+          return output.render(camera, postOptions(autoExposure));
         }
         const prevExposure = renderer.toneMappingExposure;
-        renderer.toneMappingExposure = 2 ** ev;
+        renderer.toneMappingExposure = 2 ** exposure();
         try {
           renderer.render(scene, view);
         } finally {

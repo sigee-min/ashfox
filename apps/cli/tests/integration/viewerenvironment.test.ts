@@ -52,7 +52,32 @@ const BROWSER_MODULE = `
     const soloScene = new THREE.Scene();
     const soloBox = mkBox();
     soloScene.add(soloBox);
+    // Three lazily uploads its shared DFG lookup on the first standard material draw.
+    const lens = new THREE.PerspectiveCamera();
+    lens.position.z = 2;
+    viewer.renderer.render(soloScene, lens);
+    const baseTextures = viewer.renderer.info.memory.textures;
+    const scratch = new Set<THREE.Texture>();
+    const select = viewer.renderer.setRenderTarget.bind(viewer.renderer);
+    viewer.renderer.setRenderTarget = (target, ...args) => {
+      if (target && (target.texture.isCubeTexture || target.texture.mapping === THREE.CubeUVReflectionMapping)) {
+        scratch.add(target.texture);
+        target.addEventListener('dispose', () => scratch.delete(target.texture));
+      }
+      select(target, ...args);
+    };
     const solo = createStudioEnvironment(viewer.renderer, soloScene, viewer.camera, { look: payload.look, backdrop: 'sky', quality: 'balanced' });
+    viewer.renderer.setRenderTarget = select;
+    scratch.delete(soloScene.environment!);
+    eq(scratch.size, 0, 'cube and filter scratch released before the first frame');
+    const peer = new THREE.Scene(), resident = viewer.renderer.info.memory.textures;
+    const other = createStudioEnvironment(viewer.renderer, peer, viewer.camera, { look: structuredClone(payload.look), quality: 'balanced', backdrop: 'neutral', enclosed: true });
+    const lut = (s: THREE.Scene) => s.getObjectByName('ashfoxWorldSky').material.uniforms.uSkyLut.value;
+    eq(peer.environment, soloScene.environment, 'equivalent looks share PMREM');
+    eq(lut(peer), lut(soloScene), 'equivalent looks share sky LUT');
+    eq(viewer.renderer.info.memory.textures, resident, 'no other shared texture');
+    const day = peer.environment;
+    other.dispose();
     const disposals: Record<string, number> = {};
     const trackDispose = (label: string, obj: { addEventListener: (t: string, fn: () => void) => void }) => {
       disposals[label] = 0;
@@ -86,7 +111,6 @@ const BROWSER_MODULE = `
     viewer.renderer.setClearColor(0x112233, 0.25);
     const baseRenderer = readRenderer(viewer.renderer);
     eq(baseRenderer, '1,#112233,0.25', 'initial renderer baseline');
-    const baseTextures = viewer.renderer.info.memory.textures;
     const readSun = (s: THREE.Scene) =>
       (s.getObjectsByProperty('isDirectionalLight', true) as THREE.DirectionalLight[]).map((l) => [l.intensity, ...l.color.toArray()]);
     const counts = { a: 0, b: 0, fail: 0, fresh: 0 };
@@ -96,7 +120,7 @@ const BROWSER_MODULE = `
       eq(viewer.scene, baseScene, 'commit A keeps caller scene');
       const envA = baseScene.environment as THREE.Texture;
       const fogA = baseScene.fog;
-      const texA = viewer.renderer.info.memory.textures;
+      eq(envA, day, 'lighting survives a switch with no attached scene');
       ok(envA instanceof THREE.Texture && envA !== baseEnv, 'commit A installs env');
       ok(fogA && fogA !== baseFog, 'commit A installs fog');
       eq(baseScene.background, null, 'commit A clears bg');
@@ -189,7 +213,7 @@ const BROWSER_MODULE = `
       eq(counts.b, 1, 'B disposed once on fresh scene commit');
       eq(disposals['B:geo'], 1, 'B sky geometry disposed once on fresh scene commit');
       eq(disposals['B:mat'], 1, 'B sky material disposed once on fresh scene commit');
-      eq(viewer.renderer.info.memory.textures, texA, 'day texture count stable across night');
+      eq(freshScene.environment, day, 'day survives night');
       const envFresh = freshScene.environment as THREE.Texture;
       ok(envFresh instanceof THREE.Texture && envFresh !== freshEnv && envFresh !== envB, 'fresh scene owns its env');
       trackSky('fresh', freshScene);

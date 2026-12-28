@@ -189,7 +189,10 @@ const run = async (): Promise<void> => {
             }
             draw.apply(this, args);
           };
+          const read = renderer.readRenderTargetPixels;
+          renderer.readRenderTargetPixels = () => { throw new Error('blocking world entry read'); };
           const attached = await mount({ quality: 'high' }).finally(() => { renderer.renderBufferDirect = draw; });
+          renderer.readRenderTargetPixels = read;
           ok(overlap, 'entry pack reads start before the sky bake');
           ok(conversionQueued, 'cube conversion queued before sky capture');
           attached.update(0.016, lens);

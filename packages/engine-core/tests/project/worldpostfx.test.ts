@@ -35,6 +35,7 @@ const BROWSER_SKY = `
 import * as THREE from 'three';
 import { POST_QUALITY_TIERS, TEMPORAL_CAMERA_TIERS } from '../../../library/sdk/spec/post';
 import { renderSky, skyModes } from './skypixels';
+import { registerWorldSunVisibilityPass } from '../../../library/sdk/three/core/sunVisibility';
 import { ThreeWaterSnapshotPool } from '../../../library/sdk/three/core/depthSurface';
 import { AshfoxPostGraph, createCrowdGroup, createWorldWeatherController, withRenderState } from '../../../library/sdk/three/adapters/v185';
 import { createWorldPointShadows } from '../../../library/sdk/three/core/worldPointShadows';
@@ -278,21 +279,19 @@ export async function run(atmosphere) {
   shaftTex.minFilter = THREE.LinearFilter; shaftTex.magFilter = THREE.LinearFilter; shaftTex.needsUpdate = true;
   Object.defineProperty(shaftRt, 'texture', { value: shaftTex });
   let shaftCompositeCalls = 0;
-  const svProducers = {
-    ...dsProducers, depthSurface: undefined, ids: ['sunVisibility'],
-    sunVisibility: {
-      active: true,
-      uniforms: { uAshfoxSunVisReady: { value: 1 }, uAshfoxSunVisDir: { value: new THREE.Vector4(0, 1, 0, 1) }, uAshfoxShaftParams: { value: new THREE.Vector4(1, 0, 50, 100) } },
-      renderShafts: () => shaftRt,
-      compositeShafts: () => { shaftCompositeCalls += 1; },
-      getShaftTarget: () => shaftRt,
-    },
-  };
   const svScene = new THREE.Scene();
+  registerWorldSunVisibilityPass(svScene, {
+    setPostManaged() {}, isDisposed: () => false,
+    active: true,
+    uniforms: { uAshfoxSunVisReady: { value: 1 }, uAshfoxSunVisDir: { value: new THREE.Vector4(0, 1, 0, 1) }, uAshfoxShaftParams: { value: new THREE.Vector4(1, 0, 50, 100) } },
+    renderShafts: () => shaftRt,
+    compositeShafts: () => { shaftCompositeCalls += 1; },
+    getShaftTarget: () => shaftRt,
+  } as never);
   svScene.add(new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshBasicMaterial({ color: 0 })));
-  graph.render(svScene, cam, { producers: svProducers as never, passes: { gtao: false, ssr: false, bloom: false, agx: false }, taa: false, cameraCut: true });
+  graph.render(svScene, cam, { passes: { gtao: false, ssr: false, bloom: false, agx: false }, taa: false, cameraCut: true });
   const svNoTaa = new Uint8Array(4); gl.readPixels(16, 12, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, svNoTaa);
-  graph.render(svScene, cam, { producers: svProducers as never, passes: { gtao: false, ssr: false, bloom: false, agx: false }, taa: true, cameraCut: true });
+  graph.render(svScene, cam, { passes: { gtao: false, ssr: false, bloom: false, agx: false }, taa: true, cameraCut: true });
   const svTaa = new Uint8Array(4); gl.readPixels(16, 12, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, svTaa);
   shaftTex.dispose(); shaftRt.dispose();
   (box.material as THREE.MeshBasicMaterial).color.setRGB(0.2, 0.1, 0.05);

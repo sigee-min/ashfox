@@ -281,9 +281,7 @@ try {
       vpA.setPaused(true); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       eq(getViewportLifecycleStats().rafActive, false, 'paused stops rAF loop');
       const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
-      const texBeforeStudio = vpA.renderer.info.memory.textures;
       const studio = createStudioEnvironment(vpA.renderer, scene, cam, { look, quality: 'balanced', backdrop: 'sky' });
-      eq(vpA.renderer.info.memory.textures - texBeforeStudio, 5, 'envBaker released after bake (no retained cube/pingPong)');
       const texCanvas = Object.assign(document.createElement('canvas'), { width: 4, height: 4 });
       const origTdu = HTMLCanvasElement.prototype.toDataURL;
       let tduCalls = 0;

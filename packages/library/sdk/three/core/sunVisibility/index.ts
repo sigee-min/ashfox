@@ -302,7 +302,7 @@ export class SunVisibilityPass {
   private cloudFieldCam: THREE.OrthographicCamera | null = null;
   private cloudFieldRenderer: THREE.WebGLRenderer | null = null;
   private cloudFieldKey = '';
-  private cloudFieldDirty = true;
+
   private readonly cloudCamScratch = new THREE.Vector3();
 
   private shaftDepthTarget: THREE.WebGLRenderTarget | null = null;
@@ -567,37 +567,34 @@ export class SunVisibilityPass {
     const a = this.uniforms.uAshfoxCloudAdvect.value;
     const win = this.uniforms.uAshfoxCloudFieldWindow.value;
     const d = this.uniforms.uAshfoxSunVisDir.value;
-    return `${s.x.toFixed(1)}|${s.y.toFixed(3)}|${s.z.toFixed(3)}|${s.w.toFixed(2)}|${w.z.toFixed(3)}|${a.x.toFixed(3)}|${a.y.toFixed(3)}|${a.z.toFixed(2)}|${a.w.toFixed(3)}|${win.x}|${win.y}|${d.x.toFixed(3)}|${d.y.toFixed(3)}|${d.z.toFixed(3)}`;
+    // At rest, time alone never invalidates the field. In motion keep the lag below half a texel.
+    const step = CLOUD_VOLUME_CONFIG.fieldSpanM / (2 * CLOUD_VOLUME_CONFIG.fieldSize);
+    const travel = Math.floor((s.w * Math.max(0, a.z)) / step);
+    return [s.x, s.y, s.z, travel, w.z, ...a, ...win, d.x, d.y, d.z].join('|');
+  }
+
+  private bindCloudField(texture?: THREE.Texture) {
+    this.uniforms.uAshfoxCloudFieldTex.value = texture ?? this.fallbackDepth;
+    this.uniforms.uAshfoxCloudFieldReady.value = texture ? 1 : 0;
+    if (this.uniformMirror) {
+      this.uniformMirror.uAshfoxCloudFieldTex.value = this.uniforms.uAshfoxCloudFieldTex.value;
+      this.uniformMirror.uAshfoxCloudFieldReady.value = this.uniforms.uAshfoxCloudFieldReady.value;
+    }
   }
 
   /** Bakes the bounded world-space 3D cloud transmittance cache only when cloud/sun/window state changes. */
   bakeCloudField(renderer: THREE.WebGLRenderer): boolean {
     if (!this.active || this.trackContext(renderer)) return false;
-    this.ensureCloudFieldResources(renderer);
     const cs = this.uniforms.uAshfoxCloudShadow.value;
     const sd = this.uniforms.uAshfoxSunVisDir.value;
     if (cs.y <= 0.001 || cs.z <= 0.001 || sd.y <= 0.004) {
-      this.uniforms.uAshfoxCloudFieldTex.value = this.fallbackDepth;
-      this.uniforms.uAshfoxCloudFieldReady.value = 0;
-      if (this.uniformMirror) {
-        this.uniformMirror.uAshfoxCloudFieldTex.value = this.fallbackDepth;
-        this.uniformMirror.uAshfoxCloudFieldReady.value = 0;
-      }
+      this.bindCloudField();
       return false;
     }
+    this.ensureCloudFieldResources(renderer);
     const key = this.computeCloudFieldKey();
-    if (
-      !this.cloudFieldDirty &&
-      this.cloudFieldRenderer === renderer &&
-      this.cloudFieldTarget &&
-      key === this.cloudFieldKey
-    ) {
-      this.uniforms.uAshfoxCloudFieldTex.value = this.cloudFieldTarget.texture;
-      this.uniforms.uAshfoxCloudFieldReady.value = 1;
-      if (this.uniformMirror) {
-        this.uniformMirror.uAshfoxCloudFieldTex.value = this.cloudFieldTarget.texture;
-        this.uniformMirror.uAshfoxCloudFieldReady.value = 1;
-      }
+    if (key === this.cloudFieldKey) {
+      this.bindCloudField(this.cloudFieldTarget?.texture);
       return false;
     }
     if (!this.cloudFieldTarget || !this.cloudFieldScene || !this.cloudFieldCam) return false;
@@ -612,14 +609,8 @@ export class SunVisibilityPass {
       renderer.render(scene, cam);
     });
     this.cloudFieldKey = key;
-    this.cloudFieldDirty = false;
     this.cloudFieldBakeCount += 1;
-    this.uniforms.uAshfoxCloudFieldTex.value = target.texture;
-    this.uniforms.uAshfoxCloudFieldReady.value = 1;
-    if (this.uniformMirror) {
-      this.uniformMirror.uAshfoxCloudFieldTex.value = target.texture;
-      this.uniformMirror.uAshfoxCloudFieldReady.value = 1;
-    }
+    this.bindCloudField(target.texture);
     return true;
   }
 
@@ -716,11 +707,7 @@ export class SunVisibilityPass {
     this.uniforms.uAshfoxSunVisSunColor.value
       .copy(sunColor)
       .multiplyScalar(Math.max(0, sunIntensity));
-    if (renderer && this.active) {
-      this.bakeCloudField(renderer);
-    } else {
-      this.cloudFieldDirty = true;
-    }
+    if (renderer && this.active) this.bakeCloudField(renderer);
     if (!this.active || !csm) return;
     if (renderer) this.ensureAtlas(renderer, csm);
     const count = Math.min(SUN_VIS_MAX_CASCADES, csm.lights.length);
@@ -968,7 +955,7 @@ export class SunVisibilityPass {
     fullHeight: number,
     options?: SunVisibilityShaftOptions,
   ): THREE.WebGLRenderTarget | null {
-    if (!this.active || this.trackContext(renderer)) return null;
+    if (!this.active || !this.isSkyVisible() || this.trackContext(renderer)) return null;
     this.ensureShaftResources(fullWidth, fullHeight);
     if (!this.shaftTarget || !this.shaftMat || !this.shaftScene || !this.shaftCam) return null;
     const p = this.uniforms.uAshfoxShaftParams.value;
@@ -997,10 +984,12 @@ export class SunVisibilityPass {
     if (!this.active || this.disposed || this.trackContext(renderer)) return Promise.resolve();
     const w = Math.max(1, Math.floor(width));
     const h = Math.max(1, Math.floor(height));
-    const key = `${this.contextGen}|${w}x${h}`;
+    // A surface-only view needs the cloud field but has no post target for shafts.
+    const shafts = width > 0 && height > 0 && this.isSkyVisible();
+    const key = `${this.contextGen}|${shafts ? w : 0}x${h}`;
     if (this.prewarmPromise && this.prewarmKey === key) return this.prewarmPromise;
     this.ensureCloudFieldResources(renderer);
-    this.ensureShaftResources(w, h);
+    if (shafts) this.ensureShaftResources(w, h);
     if (typeof renderer.compileAsync !== 'function') return Promise.resolve();
     const gen = this.contextGen;
     const tasks: Promise<unknown>[] = [];
@@ -1010,12 +999,13 @@ export class SunVisibilityPass {
         renderer.setRenderTarget(this.cloudFieldTarget);
         tasks.push(compileWorldPass(renderer, this.cloudFieldScene, this.cloudFieldCam));
       }
-      if (this.shaftScene && this.shaftCam) {
+      if (shafts && this.shaftScene && this.shaftCam) {
         renderer.setRenderTarget(this.shaftTarget);
         tasks.push(compileWorldPass(renderer, this.shaftScene, this.shaftCam));
       }
     });
-    tasks.push(compileWorldPass(renderer, this.compositeScene, this.compositeCam));
+    if (shafts && this.shaftCompositeMesh.visible)
+      tasks.push(compileWorldPass(renderer, this.compositeScene, this.compositeCam));
     this.prewarmKey = key;
     const pending = Promise.all(tasks).then(
       () => {
@@ -1087,12 +1077,7 @@ export class SunVisibilityPass {
   }
 
   private disposeCloudField(): void {
-    this.uniforms.uAshfoxCloudFieldTex.value = this.fallbackDepth;
-    this.uniforms.uAshfoxCloudFieldReady.value = 0;
-    if (this.uniformMirror) {
-      this.uniformMirror.uAshfoxCloudFieldTex.value = this.fallbackDepth;
-      this.uniformMirror.uAshfoxCloudFieldReady.value = 0;
-    }
+    this.bindCloudField();
     this.cloudFieldTarget?.dispose();
     this.cloudFieldTarget = null;
     if (this.cloudFieldMat) disposeWorldPassMaterial(this.cloudFieldMat);
@@ -1101,7 +1086,6 @@ export class SunVisibilityPass {
     this.cloudFieldCam = null;
     this.cloudFieldRenderer = null;
     this.cloudFieldKey = '';
-    this.cloudFieldDirty = true;
   }
 
   private disposeAtlas(): void {
