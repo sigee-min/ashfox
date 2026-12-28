@@ -52,12 +52,13 @@ class VoxelContacts {
   private readonly touched = new Set<string>();
   private readonly removed = new Set<string>();
   private readonly changes = new Map<string, VoxelContact[]>();
-  private readonly columns = new Map<string, number | null>();
+  private readonly columns = new Map<string, { bottom: number; top: number } | null>();
   constructor(
     private readonly linked: Awaited<ReturnType<typeof openVoxelRegion>>,
     private readonly names: ReadonlyMap<bigint, string>,
     private readonly hidden: ReadonlySet<string>,
     private readonly side: number,
+    private readonly floor: number,
   ) {}
   covers(
     { bounds: { min, max }, direction, travel, count, radius }: SpatialSweep,
@@ -114,6 +115,7 @@ class VoxelContacts {
     for (const {
       placement,
       before,
+      after,
       cell: [x, y, z],
     } of cells) {
       const tile = owners.get(placement)!;
@@ -148,10 +150,21 @@ class VoxelContacts {
       changes.push({ origin, layer, boxes });
       this.changes.set(id, changes);
       const [wx, , wz] = absoluteVoxelCell(bricks[tile]!, [x, y, z]);
-      const key = wx + ',' + wz;
-      if (!placement) this.columns.set(key, Math.max(y, this.columns.get(key) ?? -Infinity));
-      else if (!this.columns.has(key)) this.columns.set(key, null);
+      this.extendColumn(wx + ',' + wz, placement, y, after);
     }
+  }
+  private extendColumn(key: string, placement: bigint, y: number, after?: string) {
+    if (placement) {
+      if (!this.columns.has(key)) this.columns.set(key, null);
+      return;
+    }
+    // The bake bounds the original terrain. Only committed additions can extend it.
+    const span = this.columns.get(key) ?? { bottom: this.floor, top: -Infinity };
+    if (after) {
+      span.bottom = Math.min(span.bottom, y);
+      span.top = Math.max(span.top, y + 1);
+    }
+    this.columns.set(key, span);
   }
   affects(data: readonly SpatialInstance[]) {
     return (
@@ -179,15 +192,18 @@ class VoxelContacts {
     if (changed === undefined) return;
     const { runtime } = this.linked;
     if (changed !== null) {
-      const start = Math.max(changed + 1, ticks / 2) + 0.25;
-      const depth = start - Math.min(ticks / 2, changed) + 2;
+      const start = Math.max(changed.top, ticks / 2) + 0.25;
+      const depth = start - changed.bottom;
       const hit = runtime.trace([x + 0.5, start, z + 0.5], undefined, [0, -depth, 0], 1);
-      if (!hit) return { ticks: null, walkable: false };
+      if (!hit) return { ticks: null, walkable: hit === 0 ? false : undefined };
       ticks = Math.round((start - runtime.output[4]! * depth) * 2);
     }
     const foot = ticks / 2;
-    const hit = runtime.trace([x + 0.5, foot + 1.001, z + 0.5], undefined, [0, 1, 0], 1);
-    return { ticks: hit === undefined ? null : ticks, walkable: hit === 0 };
+    const hit = runtime.trace([x + 0.5, foot + 0.001, z + 0.5], undefined, [0, 2, 0], 1);
+    return {
+      ticks: hit === undefined ? null : ticks,
+      walkable: hit === undefined ? undefined : hit === 0,
+    };
   }
 }
 export { VoxelContacts };

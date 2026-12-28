@@ -259,6 +259,47 @@ export const hosted = async (root: string, banded = false): Promise<void> => {
         assert.deepEqual(world.save(), empty);
       }
     }
+    const dig = (y: number) => ({ action: 'break', cell: [0, y, 56], material: rock }) as const;
+    const pit = [5, 4, 3, 2].map(dig);
+    const check = (floor?: number, z = 56.5) => {
+      const hit = world.spatial.query({
+        origin: [0.5, 8, z],
+        probe: { kind: 'point' },
+        path: { kind: 'ground', travel: 45 },
+        layers: ['terrain'],
+        limit: 4,
+      });
+      assert.equal(hit.status, floor === undefined ? 'miss' : 'hit');
+      assert.equal(hit.hits[0]?.point[1], floor);
+      assert.equal(world.heightAt(0.5, z), floor);
+      assert.equal(world.sampleVerticalSpanAt(0.5, z, 8)?.floorY, floor);
+      assert.equal(world.isWalkableAt(0.5, z), floor !== undefined);
+    };
+    assert.ok('revision' in world.applyEdits(world.revision, pit));
+    check(2);
+    const dug = world.save();
+    await world.streamAround([100000, 100000, 100000]);
+    assert.equal(world.heightAt(0.5, 56.5), undefined);
+    assert.equal(world.isWalkableAt(0.5, 56.5), undefined);
+    assert.equal(world.sampleVerticalSpanAt(0.5, 56.5, 8), undefined);
+    await world.streamAround([0.5, 8, 56.5]);
+    check(2);
+    assert.ok('revision' in world.restore(world.revision, empty));
+    check(6);
+    for (const edit of pit) assert.ok('revision' in world.applyEdits(world.revision, [edit]));
+    check(2);
+    assert.ok('revision' in world.applyEdits(world.revision, [{ ...dig(4), action: 'place' }]));
+    check(5);
+    assert.ok('revision' in world.restore(world.revision, dug));
+    check(2);
+    const below = Array.from({ length: 37 }, (_, i) => dig(1 - i));
+    assert.ok('revision' in world.applyEdits(world.revision, below));
+    check();
+    assert.ok('revision' in world.restore(world.revision, empty));
+    const seam = { action: 'break', cell: [0, -1, 0], material: 'terrain.MossSurface' } as const;
+    assert.ok('revision' in world.applyEdits(world.revision, [seam]));
+    check(0.5, 0.5);
+    assert.ok('revision' in world.restore(world.revision, empty));
   }
   for (const tile of world.root.children.filter((child) => child.name.startsWith('tile_')))
     for (const mesh of tile.children) hold((mesh as THREE.Mesh).geometry);
