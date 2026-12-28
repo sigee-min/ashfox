@@ -422,6 +422,36 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     a.update();
     use ashfox_bevy_foundation::assets::game::impact::Flash;
     use bevy::{light::PointLight, math::Vec3};
+    // At unit exposure each nearby white source is below one code, together they exceed it.
+    let mut night = pr("harbor", ATMO.as_bytes(), Some(Night)).unwrap();
+    for i in 0..20 {
+        let near = i < 2;
+        night.lights.push(LookLightPlan {
+            id: i.to_string(),
+            position: [0., 0., if near { 2. } else { 30. + i as f32 }],
+            color_linear: [1.; 3],
+            intensity_lumens: 4. * std::f32::consts::PI * if near { 0.01 } else { 5. },
+            range_m: 8.,
+            shadows_enabled: false,
+            outdoor: true,
+            enclosure: None,
+            flicker: 0.,
+        });
+    }
+    a.world_mut()
+        .resource_mut::<AshfoxLookRegistry>()
+        .set(night)
+        .unwrap();
+    a.update();
+    let w = a.world_mut();
+    let kept = w
+        .query::<(&PointLight, &Transform)>()
+        .iter(w)
+        .filter(|(p, t)| t.translation.length() < p.range)
+        .map(|(p, t)| p.intensity / (4. * std::f32::consts::PI * t.translation.length_squared()))
+        .sum::<f32>();
+    assert!((0.005 - kept).abs() < 1. / 255., "{kept}");
+    set(&mut a, Noon, EnvironmentEnergySource::default());
     use impact_lights::{AshfoxImpactLights, ImpactLight};
     let flash = Flash {
         color: [1., 0.4, 0.1],

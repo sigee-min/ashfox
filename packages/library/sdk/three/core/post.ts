@@ -182,7 +182,6 @@ export class AshfoxPostGraph {
     this.lastPuddleCoverage = 0;
     this.pipe.invalidateTemporal();
     this.historyResets += 1;
-    this.lastProducers?.onInvalidate();
   }
 
   readExposureState() {
@@ -259,8 +258,6 @@ export class AshfoxPostGraph {
         }
         precomputedSsrSwaps = prepass.gbufferSwaps;
         handoff = { texture: prepass.texture, weight: options?.effectWeight ?? 1 };
-      } else if (!useSsr) {
-        producers.setSsrHandoff(null, 0);
       }
       try {
         ds.bindMaterials(this.waterMatsTmp, camera, handoff);
@@ -501,10 +498,6 @@ export class AshfoxPostGraph {
       worldChanged,
       options,
     );
-    if (ssrReset) {
-      this.lastProducers?.onInvalidate();
-      if (producers !== this.lastProducers) producers?.onInvalidate();
-    }
     const jitterIndex = useTaa ? this.pipe.frameIndex : 0;
 
     // Save caller render state and unjittered camera matrices before running passes.

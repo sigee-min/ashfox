@@ -529,9 +529,8 @@ export function createPhase2FrameController(
     false,
     false,
   ];
-  let [lastBrickCount, lastSsrWeight] = [0, 0];
+  let lastBrickCount = 0;
   let currentTier: LookQualityTier = ctx.tier;
-  let lastSsrTex: THREE.Texture | null = null;
   const resolveActiveGi = (): Phase2VoxelGiProducer | undefined =>
     disposed || currentTier === 'mobile'
       ? undefined
@@ -547,7 +546,6 @@ export function createPhase2FrameController(
   const glGate = createGlContextGate(ctx.renderer, () => {
     giDirty = true;
     rayTracker.restore();
-    onInvalidate();
   });
   const markGiDirty = (): void => {
     giDirty = true;
@@ -642,15 +640,10 @@ export function createPhase2FrameController(
     if (csm && sun.active) sun.syncCascadeDepth(renderer, csm);
     bindSunSceneMaterials(scene, sun.hookObject, sun.uniforms, boundSunShaderMats);
   };
-  const onInvalidate = (): void => {
-    lastSsrTex = null;
-    lastSsrWeight = 0;
-  };
   const setTier = (tier: LookQualityTier): void => {
     if (disposed) return;
     const prevTier = currentTier;
     currentTier = tier;
-    onInvalidate();
     applyControllerTier(tier, prevTier, runtime, rayTracker, rayUniforms, fallbackRay3D, {
       resetGiTracking,
       deactivateGi,
@@ -670,7 +663,6 @@ export function createPhase2FrameController(
     clearRayUniforms(rayUniforms, fallbackRay3D);
     fallbackRay3D.dispose();
     resetGiTracking();
-    onInvalidate();
     deactivateGi(true);
     boundGiShaderMats.clear();
     restoreHookedGiMaterials(hookedGiMats);
@@ -702,7 +694,6 @@ export function createPhase2FrameController(
     setAreaLights: (lights) => applyAreaLights(rayUniforms, lights),
     isDisposed: () => disposed,
     setTier,
-    onInvalidate,
     onChunkCommit,
     onChunkUnload,
     flushChanges: flushChanges(resolveActiveGi, residency, rayTracker, markGiDirty),
@@ -736,11 +727,6 @@ export function createPhase2FrameController(
     syncSun,
     trackWaterMaterials(materials) {
       for (const mat of materials) boundWaterMats.add(mat);
-    },
-    consumeSsrHandoff: () => ({ texture: lastSsrTex, weight: lastSsrWeight }),
-    setSsrHandoff(texture, weight = 1) {
-      lastSsrTex = texture;
-      lastSsrWeight = texture ? weight : 0;
     },
     dispose,
   };

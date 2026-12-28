@@ -655,7 +655,7 @@ export class ThreeWaterSnapshotPool {
     }
   }
 
-  /** Binds the captured snapshot and optional SSR buffer in place without allocating per frame. */
+  /** Binds the captured snapshot and optional SSR controls in place without allocating per frame. */
   bindMaterials(
     materials: readonly THREE.ShaderMaterial[],
     camera: THREE.Camera,
@@ -665,7 +665,6 @@ export class ThreeWaterSnapshotPool {
     this.invProjTmp.copy(camera.projectionMatrixInverse);
     this.resTmp.set(this.width, this.height);
     const hasSsr = Boolean(ssr?.texture);
-    const ssrTex = hasSsr ? ssr!.texture : null;
     const ssrWeight = ssr?.weight ?? 1;
     for (let i = 0; i < materials.length; i += 1) {
       const u = materials[i]!.uniforms;
@@ -673,7 +672,6 @@ export class ThreeWaterSnapshotPool {
       setU(u, 'uSceneColorMap', this.target.texture);
       setU(u, 'uSceneDepthMap', this.target.depthTexture);
       setU(u, 'uHasExternalSsr', hasSsr ? 1 : 0);
-      setU(u, 'uSsrColorMap', ssrTex);
       setU(u, 'uSsrWeight', ssrWeight);
       if (u.uSceneProjection)
         (u.uSceneProjection.value as THREE.Matrix4).copy(camera.projectionMatrix);
@@ -691,7 +689,6 @@ export class ThreeWaterSnapshotPool {
       setU(u, 'uSceneColorMap', null);
       setU(u, 'uSceneDepthMap', null);
       setU(u, 'uHasExternalSsr', 0);
-      setU(u, 'uSsrColorMap', null);
     }
   }
 

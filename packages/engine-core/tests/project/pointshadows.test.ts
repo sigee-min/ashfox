@@ -313,6 +313,18 @@ export async function run() {
     const cam = new THREE.PerspectiveCamera(46, 1, 0.25, 100);
     const lookAtZ = (z: number) => { cam.position.set(0, 2, z); cam.lookAt(0, 2, z + 10); cam.updateMatrixWorld(); };
     const lamp = (id: string, z: number, shadow: boolean) => ({ id, sourceKind: 'poi', fixture: 'street_lamp', position: [0, 3, z], color: '#ffc27a', radius: 12, intensity: 45, shadow, flicker: 0 });
+    // Two white lamps each below one code at unit exposure exceed it together.
+    const pair = mk(Array.from({length:20}, (_,i) => ({
+      ...lamp(String(i), i < 2 ? Math.sqrt(3) : 30 + i, false),
+      color: '#ffffff', radius: 8, intensity: i < 2 ? .01 : 5,
+    })), 16, 0);
+    lookAtZ(0); pair.l.update(cam, 0);
+    const kept = pair.slots.reduce((sum, p) => {
+      const d2 = p.position.distanceToSquared(cam.position);
+      return sum + (d2 < p.distance ** 2 ? p.intensity / d2 : 0);
+    }, 0);
+    if (!(Math.abs(.005 - kept) < 1 / 255)) throw Error('Aggregate lamp error: ' + kept);
+    pair.l.dispose();
     const burst = mk([lamp('steady', 8, true)], 16, 1);
     lookAtZ(0); burst.l.update(cam, 0);
     const wall = new THREE.Box3(new THREE.Vector3(-2,0,-1), new THREE.Vector3(2,4,0));

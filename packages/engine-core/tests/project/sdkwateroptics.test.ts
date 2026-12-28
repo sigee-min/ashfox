@@ -149,17 +149,10 @@ vec4 ashfoxTestWaveSurface() {
       ash: number[];
       ashReplay: number[];
       glint: number[];
-      waterState: string;
-      ssrFallback: number[];
-      ssrCut: number[];
-      ssrCut2: number[];
-      ssrSettled: number[];
-      ssrDepth: number[];
+      ssrDepth: number[][];
       foreground: number[][];
       snell: number[][];
       contact: number[];
-      worldValid: number[];
-      soloValid: number[];
       envValid: [number, number, number];
       poseWeather: number;
       underground: number;
@@ -256,7 +249,6 @@ vec4 ashfoxTestWaveSurface() {
         mat.uniforms.uSunColor.value.set(3.2, 2.8, 2.2);
         cam.position.set(0, 0.85, 3.5); cam.lookAt(0, 0, -1.5);
         const glint = readCenter();
-        // Real world update/still/before-render sequence gates external SSR without scene depth.
         const ssrTex = new THREE.DataTexture(new Uint8Array([255, 40, 20, 255]), 1, 1);
         ssrTex.needsUpdate = true;
         const wScene = new THREE.Scene(), rig = new THREE.Group(), wCam = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
@@ -268,50 +260,29 @@ vec4 ashfoxTestWaveSurface() {
         wCam.layers.set(ASHFOX_WATER_COMPOSITE_LAYER);
         const waterOf = (root: THREE.Object3D) => {
           const found = new Set<any>();
-          root.traverse((o: any) => { if (o.material?.uniforms?.uReflTemporalValid) found.add(o.material.uniforms); });
+          root.traverse((o: any) => { if (o.material?.uniforms?.uBodyMotion) found.add(o.material.uniforms); });
           if (!found.size) throw new Error('no world water');
           return [...found];
         };
-        const waters = waterOf(world.root), wu = waters[0];
+        const waters = waterOf(world.root);
         const setWater = (name: string, value: unknown) => {
-          for (const u of waters) { if (u[name].value?.copy) u[name].value.copy(value); else u[name].value = value; }
+          for (const u of waters) u[name].value = value;
         };
-        const runHooks = (s = wScene, c = wCam) => { for (const h of s.userData.__ashfoxBeforeRender ?? []) h(renderer, s, c); };
         for (const u of waters) u.uSunColor.value.set(0, 0, 0);
-        setWater('uSsrColorMap', ssrTex); setWater('uSsrWeight', 1);
-        const worldValid: number[] = [];
-        world.updateStill(wCam, 1); runHooks(); worldValid.push(wu.uReflTemporalValid.value);
-        setWater('uHasExternalSsr', 0);
-        const ssrFallback = readCenter(wScene, wCam);
-        const context = renderer.getContext(), visible: THREE.Mesh[] = [];
-        world.root.traverseVisible((o: any) => {
-          if (o.material?.uniforms?.uReflTemporalValid && o.layers.test(wCam.layers)) visible.push(o);
-        });
-        const ray = new THREE.Raycaster();
-        ray.layers.set(ASHFOX_WATER_COMPOSITE_LAYER);
-        ray.setFromCamera(new THREE.Vector2(1 / 32, 1 / 32), wCam);
-        const waterState = JSON.stringify({
-          shown: world.shownTiles().length, visibleComposite: visible.length,
-          waterY: ray.intersectObjects(visible, false)[0]?.point.y ?? null,
-          glError: context.getError(), contextLost: context.isContextLost(),
-          linking: renderer.info.programs?.filter(p => !p.isReady()).length,
-        });
-        setWater('uHasExternalSsr', 1);
-        const ssrCut = readCenter(wScene, wCam);
-        runHooks(); worldValid.push(wu.uReflTemporalValid.value);
-        const ssrCut2 = readCenter(wScene, wCam);
-        world.update(0.016, wCam); runHooks(); worldValid.push(wu.uReflTemporalValid.value);
-        world.update(0.016, wCam); world.update(0.016, wCam); runHooks(); worldValid.push(wu.uReflTemporalValid.value);
-        const ssrSettled = readCenter(wScene, wCam);
-        rig.position.x = 30; world.update(0.016, wCam); runHooks(); worldValid.push(wu.uReflTemporalValid.value);
+        rig.position.x = 30; world.update(0.016, wCam);
         rig.position.x = 0;
         const depthTex = new THREE.DataTexture(new Float32Array([0.5, 0, 0, 1]), 1, 1, THREE.RGBAFormat, THREE.FloatType); depthTex.needsUpdate = true;
-        world.updateStill(wCam, 1); runHooks();
+        world.updateStill(wCam, 1);
+        for (const h of wScene.userData.__ashfoxBeforeRender ?? []) h(renderer, wScene, wCam);
         setWater('uResolution', new THREE.Vector2(32, 32));
-        setWater('uHasSceneDepth', 1); setWater('uSceneDepthMap', depthTex); setWater('uSceneColorMap', ssrTex);
+        setWater('uHasSceneDepth', 1); setWater('uSceneDepthMap', depthTex);
         setWater('uSceneProjection', wCam.projectionMatrix); setWater('uSceneProjectionInverse', wCam.projectionMatrixInverse);
-        setWater('uHasExternalSsr', 0);
-        const ssrDepth = readCenter(wScene, wCam);
+        setWater('uHasExternalSsr', 1);
+        // Foreground depth leaves the reflected ray clear, even on the first draw after a cut.
+        const ssrDepth = [ssrTex, depthTex].map(tex => {
+          setWater('uSceneColorMap', tex);
+          return readCenter(wScene, wCam);
+        });
         // Change only opaque colour on each side of a known water plane.
         cam.position.set(0, 3, 4); cam.lookAt(0, 0, 0);
         const u = mat.uniforms;
@@ -324,21 +295,21 @@ vec4 ashfoxTestWaveSurface() {
         });
         // A red wall crosses the reflected ray at the waterline, just above it and clear of it.
         cam.position.set(0, 0.65, 3.5); cam.lookAt(0, 0, -1.5);
-        u.uBodyMotion.value[0].z = 0; u.uSsrWeight.value = 1; u.uSceneColorMap.value = ssrTex;
+        u.uBodyMotion.value[0].z = 0; u.uSceneColorMap.value = ssrTex;
         const contact = [5.58, 6.22, 7.15].map(distance => {
           depthTex.image.data[0] = new THREE.Vector3(0, 0, -distance).applyMatrix4(cam.projectionMatrix).z * 0.5 + 0.5;
           depthTex.needsUpdate = true;
           u.uHasExternalSsr.value = 0; const miss = readCenter();
-          u.uHasExternalSsr.value = 1; return Math.abs(readCenter()[1] - miss[1]);
+          u.uHasExternalSsr.value = 1; const hit = readCenter();
+          return Math.abs(hit[1] - miss[1]);
         });
-        u.uHasSceneDepth.value = 0;
-        // Clear -> overcast -> clear stale env-map validity and standalone temporal progression.
+        u.uHasExternalSsr.value = 0; u.uHasSceneDepth.value = 0;
+        // Clear -> overcast -> clear stale env-map validity.
         const envTex = new THREE.DataTexture(new Uint8Array([40, 90, 240, 255]), 1, 1);
         envTex.mapping = THREE.EquirectangularReflectionMapping; envTex.needsUpdate = true;
-        const root = new THREE.Group(), sScene = new THREE.Scene(), sRig = new THREE.Group(), sCam = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
-        sCam.position.set(0, 3, 4); sCam.lookAt(0, 0, 0); sRig.add(sCam); sScene.add(sRig);
+        const root = new THREE.Group();
         const m2 = new THREE.Mesh(geo.clone(), new THREE.MeshStandardMaterial({ name: 'world_water', envMap: envTex }));
-        root.add(m2); sScene.add(root);
+        root.add(m2);
         const mounted = mountWater(root);
         mounted.update(0, { envMap: envTex, cloudCoverage: 0.1, rainIntensity: 0, daylight: 1 });
         const vClear1 = m2.material.uniforms.uEnvMapValidity.value;
@@ -346,11 +317,6 @@ vec4 ashfoxTestWaveSurface() {
         const vOvercast = m2.material.uniforms.uEnvMapValidity.value;
         mounted.update(0, { cloudCoverage: 0.1, rainIntensity: 0, daylight: 1 });
         const vClear2 = m2.material.uniforms.uEnvMapValidity.value;
-        const soloValid: number[] = [];
-        mounted.prepareCamera(sScene, sCam); runHooks(sScene, sCam); soloValid.push(m2.material.uniforms.uReflTemporalValid.value);
-        mounted.update(0.016); mounted.prepareCamera(sScene, sCam); runHooks(sScene, sCam); soloValid.push(m2.material.uniforms.uReflTemporalValid.value);
-        mounted.update(0.016); mounted.prepareCamera(sScene, sCam); mounted.update(0.016); mounted.prepareCamera(sScene, sCam); soloValid.push(m2.material.uniforms.uReflTemporalValid.value);
-        sRig.position.x = 30; mounted.prepareCamera(sScene, sCam); soloValid.push(m2.material.uniforms.uReflTemporalValid.value);
         // Aerial release: ashfall -> null -> old mutation -> new producer, miss+glint parity & streamed body.
         const mkAer = (b: number[], d: number) => ({ uAerialHorizonBase: { value: new THREE.Vector3(...b) }, uAerialHorizonRayleigh: { value: new THREE.Vector3(6.6, 5.4, 3.7) }, uAerialHorizonMie: { value: new THREE.Vector3(2, 1, 1) }, uAerialUpperRayleigh: { value: new THREE.Vector3(4.2, 4.7, 4.2) }, uAerialSunDir: { value: new THREE.Vector3(0.3, 0.35, -0.8).normalize() }, uAerialFogDensity: { value: d }, uAerialHeightFalloff: { value: 0.04 }, uAerialRefY: { value: 2 }, uAerialMistAltitude: { value: 5 }, uAerialMistDensity: { value: 0.02 }, uCameraSubterraneanFactor: { value: 0.3 }, uAshfoxUnderwater: { value: 0.2 }, uAshfoxUnderwaterDensity: { value: 0.1 }, uAshfoxUnderwaterTint: { value: new THREE.Vector3(0.8, 0.1, 0.1) } });
         const snapAer = (u: any) => Object.fromEntries(Object.keys(prodA).map((k) => [k, u[k].value.isVector3 ? u[k].value.toArray() : u[k].value]));
@@ -367,7 +333,7 @@ vec4 ashfoxTestWaveSurface() {
         relW.ctl.update(0, { aerial: prodA }); const liveAScalar = relW.m.material.uniforms.uAerialFogDensity.value;
         const prodABefore = prodA.uAerialHorizonBase.value.toArray();
         relW.ctl.update(0, { aerial: null });
-        const envValidAfterNull = relW.m.material.uniforms.uEnvMapValidity.value, hasEnvAfterNull = relW.m.material.uniforms.uHasEnvMap.value, tempValidAfterNull = relW.m.material.uniforms.uReflTemporalValid.value;
+        const envValidAfterNull = relW.m.material.uniforms.uEnvMapValidity.value, hasEnvAfterNull = relW.m.material.uniforms.uHasEnvMap.value;
         relW.ctl.update(0, { envMap: null });
         const nullPx = readCenter(relW.s, rCam), nullAer = snapAer(relW.m.material.uniforms), wetKept = relW.m.material.uniforms.uWetness.value, skyKept = relW.m.material.uniforms.uSkyColor.value.toArray();
         const prodAAfter = prodA.uAerialHorizonBase.value.toArray();
@@ -381,7 +347,7 @@ vec4 ashfoxTestWaveSurface() {
         relW.ctl.update(0, { aerial: swapSame }); const idSwapValid = relW.m.material.uniforms.uEnvMapValidity.value;
         relW.ctl.update(0, { rainIntensity: 0, wetness: 0.4 }); const idSwapWetValid = relW.m.material.uniforms.uEnvMapValidity.value;
         relW.ctl.update(0, { envMap: envTex2 }); const idSwapNewMapValid = relW.m.material.uniforms.uEnvMapValidity.value;
-        const aer = { ctrlPx, nullPx, afterOldMutPx, ctrlAer, nullAer, streamAer, afterOldMut, afterOldMut2, prodABefore, prodAAfter, liveA, liveAScalar, wetKept, skyKept, envValidAfterNull, hasEnvAfterNull, tempValidAfterNull, liveB1: relW.m.material.uniforms.uAerialHorizonBase.value.x, liveB2: relM2.material.uniforms.uAerialHorizonBase.value.x, idSwap: [idSwapValid, idSwapWetValid, idSwapNewMapValid] };
+        const aer = { ctrlPx, nullPx, afterOldMutPx, ctrlAer, nullAer, streamAer, afterOldMut, afterOldMut2, prodABefore, prodAAfter, liveA, liveAScalar, wetKept, skyKept, envValidAfterNull, hasEnvAfterNull, liveB1: relW.m.material.uniforms.uAerialHorizonBase.value.x, liveB2: relM2.material.uniforms.uAerialHorizonBase.value.x, idSwap: [idSwapValid, idSwapWetValid, idSwapNewMapValid] };
         // Cloud optical density & contrast: forced reflection miss, shallow bed, partial updates, stale env, streamed replay.
         const readMean = (s: THREE.Scene, c: THREE.Camera) => {
           renderer.setRenderTarget(rt); renderer.render(s, c);
@@ -458,7 +424,7 @@ vec4 ashfoxTestWaveSurface() {
         const cellOf = (v: THREE.Vector3, dx = 0, dz = 0) => (Math.floor(v.x / 8) + dx) + ',' + (Math.floor(v.z / 8) + dz);
         pWorld.root.updateWorldMatrix(true, true);
         pWorld.root.traverseVisible((o: any) => {
-          if (!o.material?.uniforms?.uReflTemporalValid) return;
+          if (!o.material?.uniforms?.uBodyMotion) return;
           const at = o.geometry.getAttribute('position'), id = o.geometry.getAttribute('uv1');
           for (let i = 0; i < at.count; i += 1) {
             const v = new THREE.Vector3().fromBufferAttribute(at, i).applyMatrix4(o.matrixWorld), body = Math.round(id.getY(i) * 255);
@@ -522,7 +488,7 @@ vec4 ashfoxTestWaveSurface() {
         bed.geometry.dispose(); (bed.material as THREE.Material).dispose(); post.geometry.dispose(); (post.material as THREE.Material).dispose();
         for (const v of oVariants.values()) v.dispose(); oGeo.dispose();
         rt.dispose(); mat.dispose(); geo.dispose(); renderer.dispose();
-        return { underground, poseCellar, day, night, clearMiss, ash, ashReplay, glint, waterState, ssrFallback, ssrCut, ssrCut2, ssrSettled, ssrDepth, foreground, snell, contact, worldValid, soloValid, envValid: [vClear1, vOvercast, vClear2], poseWeather, poseParentIn, poseDirectIn, poseStillIn, poseParentOut, poseStillOut, under, aer, cloudOpt, cloudDetach, glsl3Out };
+        return { underground, poseCellar, day, night, clearMiss, ash, ashReplay, glint, ssrDepth, foreground, snell, contact, envValid: [vClear1, vOvercast, vClear2], poseWeather, poseParentIn, poseDirectIn, poseStillIn, poseParentOut, poseStillOut, under, aer, cloudOpt, cloudDetach, glsl3Out };
       }
     `,
       await regionalFixture(),
@@ -536,14 +502,6 @@ vec4 ashfoxTestWaveSurface() {
       `ashfall miss not blue: ash=${pixels.ash} clear=${pixels.clearMiss}`,
     );
     assert.ok(luma(pixels.glint) > 1.18, `HDR solar glint exceeds legacy cap: ${pixels.glint}`);
-    assert.deepEqual(pixels.worldValid, [0, 0, 0.35, 1, 0], `world valid: ${pixels.worldValid}`);
-    assert.deepEqual(pixels.soloValid, [0, 0.35, 1, 0], `solo valid: ${pixels.soloValid}`);
-    assert.deepEqual(pixels.ssrCut, pixels.ssrFallback, 'cut frame matches env fallback');
-    assert.deepEqual(pixels.ssrCut2, pixels.ssrFallback, 'repeated draw matches env fallback');
-    assert.ok(
-      pixels.ssrSettled[0]! > pixels.ssrCut[0]! + 0.05,
-      `temporal SSR gated on cut: cut=${pixels.ssrCut} settled=${pixels.ssrSettled} state=${pixels.waterState}`,
-    );
     const [foot, partial, clear] = pixels.contact;
     assert.ok(
       foot! < partial! && partial! < clear!,
@@ -555,7 +513,9 @@ vec4 ashfoxTestWaveSurface() {
     const [frontA, frontB, bedA, bedB] = pixels.foreground;
     assert.deepEqual(frontA, frontB, 'foreground colour cannot refract');
     assert.notDeepEqual(bedA, bedB, 'a visible bed does transmit colour');
-    assert.ok(pixels.ssrDepth.every(Number.isFinite), 'current-depth path renders finite pixels');
+    const [cut, replay] = pixels.ssrDepth;
+    assert.ok(cut!.every(Number.isFinite) && luma(cut!) > 0, 'water draws after a camera cut');
+    assert.deepEqual(cut, replay, 'a missed ray ignores foreground colour after a cut');
     assert.ok(
       pixels.envValid[0] > 0.9 && pixels.envValid[1] < 0.2 && pixels.envValid[2] > 0.9,
       `env validity clear->overcast->clear: ${pixels.envValid}`,
@@ -576,7 +536,6 @@ vec4 ashfoxTestWaveSurface() {
     assert.deepEqual(a.liveA, [0.32, 0.3, 0.29], 'live vector update while attached');
     assert.equal(a.liveAScalar, 0.0042, 'scalar update synced while attached');
     assert.deepEqual(a.prodAAfter, a.prodABefore, 'old producer vector not mutated');
-    assert.equal(a.tempValidAfterNull, 0, 'temporal validity reset on aerial transition');
     assert.ok(
       (a.envValidAfterNull as number) < 0.2 && a.hasEnvAfterNull === 1,
       'stale envMap invalidated while kept',

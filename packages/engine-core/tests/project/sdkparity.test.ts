@@ -981,7 +981,7 @@ registerTest(
           const r1: [number, number] = [gi.__props, sunSyncs]; const ord1 = order.splice(0);
           out.render(cam, { producers: world.producers, passes }); const r2: [number, number] = [gi.__props, sunSyncs];
           out.render(cam, { passes }); const implicit: [number, number] = [gi.__props, sunSyncs];
-          const alt = { ...world.producers, isDisposed: () => false, syncGi() { altSync += 1; }, syncSun() { altSync += 1; }, onInvalidate() {} };
+          const alt = { ...world.producers, isDisposed: () => false, syncGi() { altSync += 1; }, syncSun() { altSync += 1; } };
           out.render(cam, { producers: alt, passes }); const override: [number, number, number] = [gi.__props, sunSyncs, altSync];
           // A transparent world has no water continuation. Only the final composite reaches the canvas.
           order.length = 0;

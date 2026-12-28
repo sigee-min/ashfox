@@ -359,7 +359,6 @@ export interface Phase2ProducerBundle {
   readonly setAreaLights: (lights: readonly Phase2AreaLightInput[]) => void;
   readonly isDisposed: () => boolean;
   readonly setTier: (tier: LookQualityTier) => void;
-  readonly onInvalidate: () => void;
   readonly onChunkCommit: (chunk: Phase2VoxelGiChunkInput, prepared?: PreparedBricks) => void;
   readonly flushChanges: () => void;
   readonly onChunkUnload: (key: string) => void;
@@ -388,8 +387,6 @@ export interface Phase2ProducerBundle {
     csm: ThreeCsm | null,
   ) => void;
   readonly trackWaterMaterials: (materials: readonly THREE.ShaderMaterial[]) => void;
-  readonly consumeSsrHandoff: () => Phase2WaterSsrHandoff;
-  readonly setSsrHandoff: (texture: THREE.Texture | null, weight?: number) => void;
   readonly dispose: () => void;
 }
 

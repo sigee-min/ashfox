@@ -7,7 +7,6 @@ import {
 /** The water of a root as a regional world drives it: its meshes bound, then the sky, then the eye. */
 export const mountWater = (root: THREE.Object3D) => {
   const water = createWaterSurfaceRegistry({});
-  let advance = false;
   let seen: THREE.Scene | null = null;
   const bind = (): void => {
     const found = new Set<THREE.Mesh>();
@@ -22,14 +21,12 @@ export const mountWater = (root: THREE.Object3D) => {
     update(dt: number, env?: Parameters<typeof water.syncEnv>[0]): void {
       bind();
       water.advanceTime(dt);
-      advance = dt > 0;
       water.syncEnv(env);
     },
     prepareCamera(scene: THREE.Scene, camera: THREE.Camera): void {
       seen = scene;
       bind();
-      water.updateUnderwater(scene, camera, true, false, advance);
-      advance = false;
+      water.updateUnderwater(scene, camera, true);
     },
     dispose(): void {
       water.dispose(seen);

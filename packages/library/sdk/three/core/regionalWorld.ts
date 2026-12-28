@@ -1193,7 +1193,7 @@ class RegionalWorld {
       this.water.advanceTime(dt);
       this.clock.advance(dt);
     }
-    this.water.updateUnderwater(this.options.scene, camera, false, still, dt > 0);
+    this.water.updateUnderwater(this.options.scene, camera);
     if (camera) this.shelter(camera);
     if (!still) this.wetness.update(dt);
     this.updateSky(dt, camera, still);
