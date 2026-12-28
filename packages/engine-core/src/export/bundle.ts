@@ -333,6 +333,8 @@ interface ExportBundleContent<File = ExportFile> {
   rootPath: string;
   entrypoints: readonly string[];
   files: readonly File[];
+  /** Packed structure atlases belong to emitted GLB content, outside the canonical document. */
+  readonly bakedTextures?: ProjectDocument['textures'];
   readonly materialByTextureId?: BoundGltf['materialByTextureId'];
   readonly imageBindings?: BoundGltf['imageBindings'];
 }
@@ -447,8 +449,8 @@ const buildTextureLineageEntries = (
   content: ExportBundleContent,
   pathById: ReadonlyMap<string, string>,
 ) => {
-  const orderedTextures = Object.values(document.textures).sort((left, right) =>
-    compareText(left.id, right.id),
+  const orderedTextures = Object.values(content.bakedTextures ?? document.textures).sort(
+    (left, right) => compareText(left.id, right.id),
   );
   const embedded = embeddedImages(
     content,

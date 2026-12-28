@@ -3,9 +3,6 @@ import type { AssetId, ProjectDocument, TextureAsset } from '../../model';
 import type { TextureMapRole } from '../../model/texture';
 import { resourceToken } from '../../resourceToken';
 import type { ExportFormatProfile } from '../../model/exportFormat';
-import { exportProfileForAdapter } from '../targetPlan';
-import { readExportAdapterInput, type ExportAdapterInput } from '../../project/exportInput';
-import { bakeMirroredBoneFrames } from './mirrorBake';
 
 /** A transient Minecraft resource binding derived immediately for delivery. */
 export interface MinecraftTextureBinding {
@@ -33,15 +30,6 @@ export interface ExportAdaptedDocument extends Omit<ProjectDocument, 'textures'>
   };
 }
 
-export const assertCanonicalExportInput = (document: ProjectDocument): void => {
-  if (
-    'formatProfile' in document ||
-    'deliveryAdaptation' in document ||
-    Object.values(document.textures).some((texture) => 'minecraft' in texture)
-  )
-    throw new TypeError('Export requires a canonical project without delivery fields.');
-};
-
 /**
  * Canonical model space puts the floor at y=0 with x/z centred on the origin
  * (the glTF and Bedrock anchor). Java block space spans 0..16 from the block
@@ -49,9 +37,9 @@ export const assertCanonicalExportInput = (document: ProjectDocument): void => {
  * and off-centre placement is preserved; anything leaving -16..32 is reported
  * by the target check as format.coordinate_overflow instead of being moved.
  */
-const JAVA_BLOCK_SCENE_TRANSLATION = Object.freeze([8, 0, 8] as const);
+export const JAVA_BLOCK_SCENE_TRANSLATION = Object.freeze([8, 0, 8] as const);
 
-const javaBlockScene = (scene: ProjectDocument['scene']): ProjectDocument['scene'] => ({
+export const javaBlockScene = (scene: ProjectDocument['scene']): ProjectDocument['scene'] => ({
   ...scene,
   nodes: Object.fromEntries(
     Object.entries(scene.nodes).map(([id, node]) => {
@@ -81,7 +69,7 @@ const profileKind = (
       ? profile.geometryKind
       : profile.assetKind;
 
-const adapterTextures = (
+export const adapterTextures = (
   document: ProjectDocument,
   profile: ExportFormatProfile,
 ): ExportAdaptedDocument['textures'] => {
@@ -93,80 +81,32 @@ const adapterTextures = (
         id,
         {
           ...texture,
-          minecraft: createMinecraftTextureBinding(
-            {
-              namespace: profile.namespace,
-              kind: profileKind(profile),
-              modelPath: profile.modelPath,
-            },
-            id,
-            index,
-          ),
+          minecraft: createMinecraftTextureBinding(profile, id, index),
         },
       ]),
   );
 };
 
 const createMinecraftTextureBinding = (
-  location: {
-    namespace: string;
-    kind: 'block' | 'item' | 'entity';
-    modelPath: string;
-  },
+  profile: Exclude<ExportFormatProfile, { id: 'gltf.2' }>,
   id: string,
   ordinal: number,
 ): MinecraftTextureBinding => {
+  const kind = profileKind(profile);
   const token = resourceToken(id, 'texture');
   const suffix = ordinal === 0 ? '' : `_${token}`;
   // Block textures live under an ashfox-owned folder so a block id that matches a
   // vanilla one (minecraft:stone) never replaces the shared block/stone texture.
-  const folder = location.kind === 'block' ? 'block/ashfox' : location.kind;
+  const folder = kind === 'block' ? 'block/ashfox' : kind;
   return {
     mapRole: 'baseColor',
     sourceId: id,
     key: ordinal === 0 ? 'base' : `${token}_${ordinal}`,
     resource: {
-      namespace: location.namespace,
-      path: `${folder}/${location.modelPath}${suffix}`,
+      namespace: profile.namespace,
+      path: `${folder}/${profile.modelPath}${suffix}`,
     },
     extension: 'png',
     particle: ordinal === 0,
   };
 };
-
-/** Builds a non-persisted target view immediately before export. */
-export function adaptProjectForExport(
-  canonical: ProjectDocument,
-  input: ExportAdapterInput,
-): ExportAdaptedDocument {
-  if (arguments.length !== 2)
-    throw new TypeError('adaptProjectForExport expects a document and closed adapter input.');
-  assertCanonicalExportInput(canonical);
-  const profile = exportProfileForAdapter(readExportAdapterInput(input));
-  if (!profile) throw new TypeError('exportAdapter.target: Unsupported current target.');
-  const sceneTranslation =
-    profile.id === 'minecraft.java_block' ? JAVA_BLOCK_SCENE_TRANSLATION : null;
-  const actor = profile.id === 'minecraft.bedrock' || profile.id === 'minecraft.java.geckolib5';
-  const mirror = actor ? bakeMirroredBoneFrames(canonical) : null;
-  if (mirror && mirror.bakedBoneIds.length > 0) {
-    return {
-      ...mirror.document,
-      formatProfile: profile,
-      textures: adapterTextures(mirror.document, profile),
-      deliveryAdaptation: {
-        mirroredBoneIds: mirror.bakedBoneIds,
-      },
-    };
-  }
-  return {
-    ...canonical,
-    formatProfile: profile,
-    textures: adapterTextures(canonical, profile),
-    ...(sceneTranslation
-      ? {
-          scene: javaBlockScene(canonical.scene),
-          deliveryAdaptation: { sceneTranslation },
-        }
-      : {}),
-  };
-}

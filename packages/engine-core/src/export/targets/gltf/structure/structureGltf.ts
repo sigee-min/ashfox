@@ -1,6 +1,5 @@
 import type { ResolvedCamera } from '../../../../../../../packages/library/sdk/spec/camera';
 import type { ResolvedLook } from '../../../../../../../packages/library/sdk/spec/look';
-import { analyzeProjectAnimationCapabilities } from '../../../../animation/capability/project';
 import { canonicalJsonString } from '../../../../canonicalJson';
 import { structureFaceSampler } from '../../../../compiler/structure/mesh/lighting';
 import type {
@@ -23,7 +22,6 @@ import {
 import { computeEntryBuildKey } from '../../../../project/workspace/hash';
 import { sha256Digest } from '../../../../provenance/digest';
 import { compareText } from '@ashfox/internal-contracts';
-import { adaptProjectForExport } from '../../../adapter';
 import { assertExportBundleMatchesPreset } from '../../../targetPlan';
 import type { BlobResolver, ExportBundle } from '../../../contract';
 import {
@@ -503,6 +501,18 @@ export async function exportStructureGltfResolved(
     buildKey: computeEntryBuildKey(closureHash),
     compilerFingerprint: ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
   };
+  const bind = (document: ProjectDocument) =>
+    validateExportTarget(
+      document,
+      { target: 'glb', modelPath },
+      {
+        ...gltfValidationTarget,
+        snapshot: {
+          path: 'structure.document',
+          errorMessage: 'Structure document snapshot failed.',
+        },
+      },
+    );
   if ('bakedMesh' in input && 'playableMeta' in input) {
     await waitForMeshoptEncoder();
     const { camera, look } = structuredClone({ camera: options.camera, look: options.look });
@@ -513,10 +523,7 @@ export async function exportStructureGltfResolved(
       revision: input.document.revision,
       createdAt: input.document.createdAt,
     });
-    const adapted = adaptProjectForExport(
-      { ...docStub, settings: input.document.settings, textures },
-      { target: 'glb', modelPath },
-    );
+    const { validation } = bind({ ...docStub, settings: input.document.settings });
     const metaFile = createCompactJsonExportFile(
       'manifest',
       `${modelPath}.structure.json`,
@@ -534,23 +541,16 @@ export async function exportStructureGltfResolved(
       [metaFile],
     );
     const bundle = createExportBundle(
-      adapted,
+      validation.document,
       { ...identity, productHash: content.files[0].digest() as Sha256Digest },
-      [],
-      content,
-      analyzeProjectAnimationCapabilities(adapted, adapted.formatProfile.id),
+      validation.findings,
+      { ...content, bakedTextures: textures },
+      validation.animationCapabilities,
     );
     assertExportBundleMatchesPreset('glb', bundle);
     return bundle;
   }
-  const { canonical, validation } = validateExportTarget(
-    input,
-    { target: 'glb', modelPath },
-    {
-      ...gltfValidationTarget,
-      snapshot: { path: 'structure.document', errorMessage: 'Structure document snapshot failed.' },
-    },
-  );
+  const { canonical, validation } = bind(input);
   return exportValidatedGltf(
     validation,
     { ...identity, productHash: sha256Digest(canonicalJsonString(canonical)) as Sha256Digest },

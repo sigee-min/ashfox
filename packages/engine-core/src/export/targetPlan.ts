@@ -4,7 +4,7 @@ import {
   type ExportPreset,
   type ExportTargetDefinition,
 } from '../model/exportFormat';
-import { javaBlockModelOptions, type ExportAdapterInput } from '../project/exportInput';
+import type { ExportAdapterInput } from '../project/exportInput';
 import type { ExportBundle, ExportTargetId } from './contract';
 
 export type { ExportPreset };
@@ -48,29 +48,19 @@ export const requiredJavaResourcePackFormat = (
   return profile && 'resourcePackFormat' in profile ? [profile.resourcePackFormat, 0] : null;
 };
 
-export const exportProfileForAdapter = (input: ExportAdapterInput): ExportFormatProfile | null => {
-  const entry = findTarget(input.target);
-  if (!entry) return null;
-  if (input.target === 'glb') {
-    return {
-      ...(entry.profile as TargetEntryFor<'glb'>['profile']),
-      modelPath: input.modelPath,
-    };
-  }
-  if (input.target === 'java_block') {
-    return {
-      ...(entry.profile as TargetEntryFor<'java_block'>['profile']),
-      namespace: input.namespace,
-      modelPath: input.modelPath,
-      ...javaBlockModelOptions(input),
-    };
+export const exportProfileForAdapter = (input: ExportAdapterInput): ExportFormatProfile => {
+  const { target, modelPath } = input;
+  if (target === 'glb') return { ...findTarget(target)!.profile, modelPath };
+  if (target === 'java_block') {
+    const { target: preset, ...fields } = input;
+    return { ...findTarget(preset)!.profile, ...fields };
   }
   return {
-    ...(entry.profile as TargetEntryFor<'bedrock' | 'geckolib5'>['profile']),
+    ...findTarget(target)!.profile,
     namespace: input.namespace,
-    modelPath: input.modelPath,
-    animationPath: input.modelPath,
-    geometryIdentifier: `geometry.${input.modelPath.split('/').join('.')}`,
+    modelPath,
+    animationPath: modelPath,
+    geometryIdentifier: `geometry.${modelPath.split('/').join('.')}`,
   };
 };
 
@@ -94,18 +84,6 @@ export const exportTargetDescriptorForPreset = <TTarget extends ExportPreset>(pr
     }>;
     readonly artifact: TargetEntryFor<TTarget>['artifact'];
   }>;
-};
-
-export const exportPresetForProfile = (profile: ExportFormatProfile): ExportPreset => {
-  const entry =
-    typeof profile === 'object' && profile !== null ? findTargetById(profile.id) : undefined;
-  if (!entry) {
-    throw new ExportTargetContractError(
-      'formatProfile.id',
-      `Unknown export target id "${String((profile as { id?: unknown } | null)?.id)}".`,
-    );
-  }
-  return entry.target;
 };
 
 const INVALID_PRESET_MSG = 'Export files do not identify one current delivery preset.';
