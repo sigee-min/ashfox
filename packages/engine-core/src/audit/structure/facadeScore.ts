@@ -1,4 +1,4 @@
-import { readCell,type BrickField } from '../../compiler/structure/bricks';
+import { cellIndices,readCell,type BrickField } from '../../compiler/structure/bricks';
 
 import { ramp, round4 } from '@ashfox/internal-contracts';
 import type { GableCellKey, StructureGrid } from '../../compiler/structure/contract';
@@ -131,12 +131,8 @@ export const analyzeFacade = (
     exteriorAccents: 0,
     framingBlocks: 0,
   };
-  for (let y = 1; y < h; y += 1) {
-    for (let z = 0; z < d; z += 1) {
-      for (let x = 0; x < w; x += 1) {
-        accumulateFacadeCell(grid, paletteMeta, enclosure, roofMinY, x, y, z, acc);
-      }
-    }
+  for(const i of cellIndices(grid.voxels)){
+    if(i>=w*d)accumulateFacadeCell(grid,paletteMeta,enclosure,roofMinY,i%w,Math.floor(i/(w*d)),Math.floor(i/w)%d,acc);
   }
   const sil = analyzeHeightSilhouette(enclosure.topCoverY);
   const occupiedFacadeCells = acc.facadeCells - acc.openAirCells;

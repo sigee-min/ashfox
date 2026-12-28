@@ -61,9 +61,12 @@ export function writeCell(f:BrickField,i:number,value:number,budget?:StructureBu
 }
 
 /** Canonical Y/Z/X order independent of insertion order or worker count. */
-export function* cellIndices(f:BrickField,minimum=0):Generator<number> {
+export function brickOrigin(f:BrickField,key:number):IntVec3{
+ return [(key%f.stride)*16,Math.floor(key/f.layer)*16,Math.floor((key%f.layer)/f.stride)*16];
+}
+export function* cellIndices(f:BrickField,minimum=0,include?:(origin:IntVec3)=>boolean):Generator<number> {
   const [,h,d]=f.size;
-  const keys=[...f.pages.keys()].sort((a,b)=>a-b);
+  const keys=[...f.pages.keys()].filter(k=>!include||include(brickOrigin(f,k))).sort((a,b)=>a-b);
   for(let start=0;start<keys.length;){
     const layer=Math.floor(keys[start]!/f.layer);
     let end=start+1;
@@ -134,3 +137,18 @@ export function planeRows(field:BrickField,axes:readonly number[]){
  return (s:number,v:number)=>slabs.get(s>>4)?.get(v>>4)??EMPTY;
 }
 const EMPTY:readonly number[]=[];
+
+/** Occupied vertical runs, ordered by their lowest cell. */
+export function solidColumns(f:BrickField){
+ const area=f.size[0]*f.size[2];
+ const columns=new Map<number,{low:number;high:number}[]>();
+ for(const i of cellIndices(f,1)){
+ const col=i%area,y=Math.floor(i/area);
+ let spans=columns.get(col);
+ if(!spans)columns.set(col,spans=[]);
+ const last=spans[spans.length-1];
+ if(last?.high===y)last.high++;
+ else spans.push({low:y,high:y+1});
+ }
+ return columns;
+}

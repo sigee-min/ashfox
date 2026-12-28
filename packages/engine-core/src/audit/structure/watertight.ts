@@ -1,4 +1,4 @@
-import { readCell,type BrickField } from '../../compiler/structure/bricks';
+import { cellIndices,readCell,type BrickField } from '../../compiler/structure/bricks';
 
 import type { CardinalFacing } from '../../project/structure/contract';
 import type { AuditSuggestedFix } from '../contract';
@@ -289,25 +289,6 @@ interface WatertightAcc {
   suggestedFix?: AuditSuggestedFix;
 }
 
-const scanWatertightRow = (
-  grid: StructureGrid,
-  paletteMeta: readonly PaletteStateMeta[],
-  interiorMask: BrickField,
-  topCoverY: Int16Array,
-  y: number,
-  z: number,
-  acc: WatertightAcc,
-): void => {
-  const w = grid.size[0];
-  for (let x = 0; x < w; x += 1) {
-    const fix = detectCellValleyFix(grid, paletteMeta, interiorMask, topCoverY, x, y, z);
-    if (!fix) continue;
-    acc.leakCount += 1;
-    if (!acc.suggestedFix) acc.suggestedFix = fix;
-    if (acc.targets.length < 4) acc.targets.push(`valley(${x},${y},${z})`);
-  }
-};
-
 /** Detects open diagonal valley gaps, buried stair notches, and unmitered roof junctions. */
 export const analyzeRoofWatertightness = (
   grid: StructureGrid,
@@ -315,12 +296,16 @@ export const analyzeRoofWatertightness = (
   interiorMask: BrickField,
   topCoverY: Int16Array,
 ): WatertightResult => {
-  const [, h, d] = grid.size;
-  const acc: WatertightAcc = { leakCount: 0, targets: [] };
-  for (let y = 1; y < h; y += 1) {
-    for (let z = 0; z < d; z += 1) {
-      scanWatertightRow(grid, paletteMeta, interiorMask, topCoverY, y, z, acc);
-    }
+  const [w,,d]=grid.size;
+  const acc:WatertightAcc={leakCount:0,targets:[]};
+  for(const i of cellIndices(grid.voxels,1)){
+    const x=i%w,y=Math.floor(i/(w*d)),z=Math.floor(i/w)%d;
+    if(!y)continue;
+    const fix=detectCellValleyFix(grid,paletteMeta,interiorMask,topCoverY,x,y,z);
+    if(!fix)continue;
+    acc.leakCount++;
+    acc.suggestedFix??=fix;
+    if(acc.targets.length<4)acc.targets.push('valley('+[x,y,z]+')');
   }
   return {
     leakCount: acc.leakCount,

@@ -133,7 +133,13 @@ const fillPlacement = (cells: Cells, placement: Placement, solid: Solid): void =
     codes.fill(0, at + Math.max(0, ground + ROWS * layer), at + Math.min(ground, height));
     closed.fill(0, at + Math.max(0, ground + ROWS * layer), at + Math.min(ground, height));
   });
-  for (const index of cellIndices(solid.voxels,1)) {
+  const overlaps=([x,y,z]:readonly number[])=>{
+   const a=cellOf(placement,x!,z!),b=cellOf(placement,x!+15,z!+15);
+   return base+ROWS*y!<height&&base+ROWS*(y!+16)>0&&
+    Math.max(a[0],b[0])>=originX-pad&&Math.min(a[0],b[0])<originX-pad+size&&
+    Math.max(a[1],b[1])>=originZ-pad&&Math.min(a[1],b[1])<originZ-pad+size;
+  };
+  for (const index of cellIndices(solid.voxels,1,overlaps)) {
     const state = readCell(solid.voxels,index);
     if (state <= 0 || !(solid.code[ROWS * state]! | solid.code[ROWS * state + 1]!)) continue;
     const sx = index % width;

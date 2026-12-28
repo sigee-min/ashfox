@@ -28,14 +28,14 @@ function dictionary<T>() {
   return { rows, intern };
 }
 
-interface Grid {
+export interface Grid {
   at: Point;
   cells: CellState[];
 }
 
 function fractionsOf(grids: Iterable<Grid>) {
   const values = new Set<number>();
-  const seen = new Set<CellState>();
+  const seen = new WeakSet<CellState>();
   function add(state: CellState) {
     if (seen.has(state)) return;
     seen.add(state);
@@ -162,9 +162,6 @@ export function voxelSection(place: string) {
     return grid.cells;
   }
   const index = (x: number, y: number, z: number) => (x & 15) + 16 * (z & 15) + 256 * (y & 15);
-  function set(x: number, y: number, z: number, state: CellState) {
-    cellsAt(x, y, z)[index(x, y, z)] = state;
-  }
   function column(x: number, z: number, y: number, end: number, stateAt: (y: number) => CellState) {
     if (!Number.isSafeInteger(end) || end > 2147483648 || end <= y)
       throw new RangeError(`${place} invalid column bounds`);
@@ -180,13 +177,14 @@ export function voxelSection(place: string) {
       Directory,
       'anchors' | 'originY' | 'size' | 'placements' | 'supportLoss'
     >,
+    pages:()=>Iterable<Grid>=()=>grids.values(),
   ) {
     // All ground leaves share the world tick lattice, even across unloaded borders.
-    const fractions = metadata.placements ? [0.5] : fractionsOf(grids.values());
+    const fractions = metadata.placements ? [0.5] : fractionsOf(pages());
     // Transforms and trim already occupy the prefix. Keep dictionaries next
     // so a remote leaf needs only one contiguous palette read.
     const shared = new Set(slices.keys());
-    const bricks = Array.from(grids.values(), (grid) => {
+    const bricks = Array.from(pages(), (grid) => {
       const { palette, bytes, solid } = encodeGrid(grid, fractions, place);
       const id = slice(palette);
       shared.add(id);
@@ -223,7 +221,6 @@ export function voxelSection(place: string) {
     return { directory, slices: order.map((id) => slices[id]!) };
   }
   return {
-    set,
     column,
     slice,
     finish,
