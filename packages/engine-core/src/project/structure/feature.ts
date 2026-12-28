@@ -80,8 +80,16 @@ const porchFields = fields({ depth: int, floor: text, pillars: text, lamps: text
 const openingFields = fields({
   at: (f: Field) => (f.value === 'center' ? ('center' as const) : int(f)),
   offset: int,
-  repeat: int,
-  margin: int,
+  repeat: (f: Field) => {
+    const count = int(f);
+    if (count < 1) failAst(f.file, f.span, 'repeat >= 1 and margin >= 0', String(count));
+    return count;
+  },
+  margin: (f: Field) => {
+    const margin = int(f);
+    if (margin < 0) failAst(f.file, f.span, 'repeat >= 1 and margin >= 0', String(margin));
+    return margin;
+  },
   symmetric: int,
   size: pair,
   y_offset: int,
@@ -107,17 +115,30 @@ const parsePorchBlock = (stmt: AshfoxNamedBlock, file: string): PorchSpec => {
 const placement = (
   { values: v, pick }: ReturnType<typeof openingFields>,
   file: string,
-  span: SourceSpan,
+  stmt: AshfoxNamedBlock,
 ): OpeningPlacement => {
-  if (v.at !== undefined) return { mode: 'at', at: v.at, ...pick('offset') };
-  if (v.repeat !== undefined) {
-    const count = v.repeat,
-      margin = v.margin ?? 1;
-    if (count < 1 || margin < 0) failAst(file, span, 'repeat >= 1 and margin >= 0', String(count));
-    return { mode: 'repeat', count, margin };
+  let result: OpeningPlacement | undefined;
+  for (const field of stmt.block.statements) {
+    if (field.kind !== 'assign') continue;
+    const { path, span } = field;
+    if (path === 'offset' && !Object.hasOwn(v, 'at')) failAst(file, span, 'offset with at', path);
+    if (path === 'margin' && !Object.hasOwn(v, 'repeat'))
+      failAst(file, span, 'margin with repeat', path);
+    if (path !== 'at' && path !== 'repeat' && path !== 'symmetric') continue;
+    if (result) failAst(file, span, 'one of at, repeat, or symmetric', path);
+    switch (path) {
+      case 'at':
+        result = { mode: path, at: v.at!, ...pick('offset') };
+        break;
+      case 'repeat':
+        result = { mode: path, count: v.repeat!, margin: v.margin ?? 1 };
+        break;
+      case 'symmetric':
+        result = { mode: path, offset: v.symmetric! };
+        break;
+    }
   }
-  if (v.symmetric !== undefined) return { mode: 'symmetric', offset: v.symmetric };
-  return failAst(file, span, 'at, repeat, or symmetric placement', 'none');
+  return result ?? failAst(file, stmt.span, 'at, repeat, or symmetric placement', 'none');
 };
 const parseOpening = (
   stmt: AshfoxNamedBlock,
@@ -133,7 +154,7 @@ const parseOpening = (
   const hinge = v.hinge;
   return {
     kind,
-    placement: placement(bound, file, stmt.span),
+    placement: placement(bound, file, stmt),
     width,
     height,
     ...optional('yOffset', v.y_offset),
@@ -149,9 +170,12 @@ export const parseFacadeOp = (
 ): StructureOpBody<StructureDesignRef> => {
   const blocks: AshfoxNamedBlock[] = [];
   const { values } = facadeFields(stmt, file, nestedBlocks(file, blocks));
-  const targets = stmt.name?.includes('.')
-    ? [parseWallRef(stmt.name, file, stmt.span)]
-    : (values.on ?? []);
+  const dotted = stmt.name?.includes('.');
+  if (dotted && Object.hasOwn(values, 'on')) {
+    const on = stmt.block.statements.find((s) => s.kind === 'assign' && s.path === 'on')!;
+    failAst(file, on.span, 'one facade target source', 'on');
+  }
+  const targets = dotted ? [parseWallRef(stmt.name!, file, stmt.span)] : (values.on ?? []);
   if (!targets.length) failAst(file, stmt.span, 'facade room.wall or on = [...]', 'missing');
   const openings = blocks.map((sub) => {
     enumField(

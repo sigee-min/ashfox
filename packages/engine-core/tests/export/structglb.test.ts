@@ -911,6 +911,45 @@ structure jamb_cut {
         {},
         relativePosix,
       );
+    for (const [fields, bad] of [
+      ['at = center; repeat = 2;', 'repeat = 2;'],
+      ['repeat = 2; at = center;', 'at = center;'],
+      ['repeat = 0; at = center;', 'repeat = 0;'],
+      ['symmetric = 1; repeat = 2;', 'repeat = 2;'],
+      ['margin = 1; at = center;', 'margin = 1;'],
+      ['repeat = 2; offset = 1;', 'offset = 1;'],
+      ['on = hall.south;', 'on = hall.south;'],
+    ] as const) {
+      const source = fields.startsWith('on')
+        ? jambSrc.replace('door {', fields + ' door {')
+        : jambSrc.replace('at = center;', fields);
+      assert.throws(
+        () => jamb(source),
+        (e) => {
+          assert.ok(e instanceof StructureInputError);
+          const { start, end } = e.detail.span!;
+          return (
+            e.detail.code === 'structure.syntax' && source.slice(start.offset, end.offset) === bad
+          );
+        },
+      );
+    }
+    for (const [placement, xs] of [
+      ['at = center', [3]],
+      ['margin = 0; repeat = 2', [2, 4]],
+      ['symmetric = 0', [2, 4]],
+    ] as const) {
+      const product = jamb(
+        jambSrc
+          .replace('hall.north {', 'front { on = hall.north;')
+          .replace('at = center', placement),
+      );
+      assert.deepEqual(
+        product.grid.openings.map((o) => [o.wall, o.from[0]]),
+        xs.map((x) => ['north', x]),
+      );
+      parseGlb(buildStructureGlbBytes(product));
+    }
     const jambProduct = jamb(jambSrc);
     const gate = jambSrc
       .replace('(1b, 2b)', '(2b, 2b)')
