@@ -1,18 +1,17 @@
 import { compareText } from '@ashfox/internal-contracts';
+import {
+  buildChannelLookup,
+  poseBonesAt,
+  prepareBonePoseSampler,
+  type WorldPose,
+} from '../../animation/worldPose';
 import type { CompiledModel } from '../../model/compiled';
 import type { AnimationClip } from '../../model/motion';
 import type { BoneNode } from '../../model/scene';
 import type { AuditGateResult } from '../contract';
 import type { AuditSceneGeometry } from './geometry';
 import type { AuditObb } from './geometry';
-import {
-  buildChannelLookup,
-  collectClipSampleTimes,
-  poseBonesAt,
-  prepareBonePoseSampler,
-  transformObb,
-  type PosedTransform,
-} from './poseObb';
+import { collectClipSampleTimes, transformObb } from './poseObb';
 import { obbPenetrationDepth, obbsTouchWithin } from './shearedBox';
 
 const MAX_SEAM_GAP = 0.4;
@@ -128,12 +127,12 @@ interface AuditContext {
   readonly limbIds: readonly string[];
   readonly torsoIds: readonly string[];
   readonly solidsByBone: ReadonlyMap<string, readonly AuditObb[]>;
-  readonly restWorld: ReadonlyMap<string, PosedTransform>;
+  readonly restWorld: ReadonlyMap<string, WorldPose>;
 }
 
 const evaluateFrame = (
   label: string,
-  posedWorld: ReadonlyMap<string, PosedTransform>,
+  posedWorld: ReadonlyMap<string, WorldPose>,
   ctx: AuditContext,
 ): string | null => {
   const byBone = new Map<string, AuditObb[]>();
@@ -215,7 +214,7 @@ const findUngroundedPawIssue = (
 export const evaluateJointIntegrityGate = (
   model: CompiledModel | undefined,
   scene: AuditSceneGeometry,
-  restWorld?: ReadonlyMap<string, PosedTransform>,
+  restWorld?: ReadonlyMap<string, WorldPose>,
 ): AuditGateResult => {
   if (!model || model.profile !== 'creature') {
     return skipJointGate('Articulated joint integrity check applies to multi-segment creatures.');

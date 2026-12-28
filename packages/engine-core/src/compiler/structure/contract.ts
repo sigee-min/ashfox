@@ -1,6 +1,5 @@
 import type { LightEmission } from '../../project/structure/interiorKinds';
 import type { BrickField } from './bricks';
-import type { AuditDeductionBase, AuditGateBase } from '../../audit/contract';
 import type { HooksDocument } from '../../hooks/contract';
 import type { CompiledModel } from '../../model/compiled';
 import type { ProjectDocument } from '../../model/document';
@@ -25,7 +24,12 @@ import type {
 import type { EmissionRecord } from '../../project/program/syntax/emission';
 import type { RoomProgram } from '../../project/program/syntax/schemas';
 import type { AshfoxBlockSettings } from '../../settings';
-import type { AuditPillarReportShape, AuditReportShape } from '@ashfox/internal-contracts';
+import type {
+  AuditDeductionBase,
+  AuditGateBase,
+  AuditPillarReportShape,
+  AuditReportShape,
+} from '@ashfox/internal-contracts';
 import type { AssetProfile } from '../assets/contract';
 import type { WorldSurface } from '../surface/surfaceLookup';
 import type {

@@ -2,11 +2,12 @@ import type { AuditGateId } from './gates';
 import {
   auditSubmetric,
   round2,
-  type AuditDeductionShape,
-  type AuditGateResultShape,
+  type AuditDeductionBase,
+  type AuditGateBase,
   type AuditPillarReportShape,
   type AuditReportShape,
   type AuditSubmetricShape,
+  type AuditSuggestedFix,
 } from '@ashfox/internal-contracts';
 import type { AssetQualityProfile, CompiledModel } from '../model/compiled';
 import type { AssetAuthoringTelemetry } from '../model/telemetry';
@@ -16,32 +17,11 @@ type AuditPillarId = 'form' | 'texture' | 'rig';
 
 export type { AuditGateId };
 
-export interface AuditSuggestedFix {
-  readonly target: string;
-  readonly field: string;
-  readonly delta?: readonly [number, number, number];
-  readonly hint: string;
-}
-
-export interface AuditGateBase<
-  TGateId extends string = string,
-> extends AuditGateResultShape<TGateId> {
-  readonly targets: readonly string[];
-  readonly suggestedFix?: AuditSuggestedFix;
-}
-
 export interface AuditGateResult extends AuditGateBase<AuditGateId> {
   readonly waivedReason?: string;
 }
 
 export type AuditPillarReport = AuditPillarReportShape<AuditPillarId>;
-
-export interface AuditDeductionBase<
-  TPillarId extends string = string,
-> extends AuditDeductionShape<TPillarId> {
-  readonly targets: readonly string[];
-  readonly suggestedFix?: AuditSuggestedFix;
-}
 
 export type AuditDeduction = AuditDeductionBase<AuditPillarId>;
 

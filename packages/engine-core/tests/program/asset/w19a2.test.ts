@@ -3,7 +3,7 @@ import { evaluateAssetQuality, compiledModelToProjectDocument } from '../../../s
 import { evaluateProductionReadiness } from '../../../src/readiness/evaluate';
 import { evaluateWave } from '../../../src/animation/wave';
 
-import { evaluateFootLockGates } from '../../../src/audit/model/motionGates';
+import { evaluateFootLockGates } from '../../../src/animation/footLock';
 import { loopClipTransformChannelsClose } from '../../../src/animation/loopClosure';
 import { bipedSource, compileActors, quadrupedSource } from '../../support/actors';
 import { compileDirectoryWorkspace } from '../../support/camera';

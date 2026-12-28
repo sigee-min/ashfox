@@ -1,9 +1,9 @@
+import { ramp, round2, type AuditSuggestedFix } from '@ashfox/internal-contracts';
+import { poseBonesAt, type WorldPose } from '../../animation/worldPose';
 import type { CompiledModel } from '../../model/compiled';
-import type { AuditSuggestedFix } from '../contract';
-import { ramp, round2 } from '@ashfox/internal-contracts';
 import { forEachCandidatePair } from './broadPhase';
 import type { AuditObb, AuditSceneGeometry } from './geometry';
-import { inverseObbOriginDelta, poseBonesAt, type PosedTransform } from './poseObb';
+import { inverseObbOriginDelta } from './poseObb';
 
 export interface AuditAnatomyReport {
   readonly structuralObbs: readonly AuditObb[];
@@ -80,7 +80,7 @@ const aabbsDisjoint = (a: AuditObb, b: AuditObb, tol: number): boolean =>
 const buildOverlapSuggestedFix = (
   a: AuditObb,
   b: AuditObb,
-  restWorld: ReadonlyMap<string, PosedTransform>,
+  restWorld: ReadonlyMap<string, WorldPose>,
 ): AuditSuggestedFix => {
   const small = a.volume <= b.volume ? a : b;
   const large = a.volume <= b.volume ? b : a;
@@ -123,7 +123,7 @@ const buildOverlapSuggestedFix = (
 export const analyzeAnatomy = (
   scene: AuditSceneGeometry,
   model?: CompiledModel,
-  restWorld: ReadonlyMap<string, PosedTransform> = model
+  restWorld: ReadonlyMap<string, WorldPose> = model
     ? poseBonesAt(model.scene.nodes, new Map(), 0)
     : new Map(),
 ): AuditAnatomyReport => {

@@ -12,7 +12,7 @@ import {
   type AuditPillarReport,
 } from '../contract';
 import type { AuditSceneGeometry } from './geometry';
-import type { PosedTransform } from './poseObb';
+import type { WorldPose } from '../../animation/worldPose';
 import type { AuditRasterStats } from '../raster/rasterStats';
 
 const toBakedClips = (animations: Readonly<Record<string, AnimationClip>>): BakedClip[] =>
@@ -49,7 +49,7 @@ export const evaluateRigPillar = (
   model: CompiledModel,
   scene: AuditSceneGeometry,
   raster: AuditRasterStats,
-  restWorld?: ReadonlyMap<string, PosedTransform>,
+  restWorld?: ReadonlyMap<string, WorldPose>,
 ): { readonly pillar: AuditPillarReport; readonly deductions: readonly AuditDeduction[] } => {
   const w = PROFILE_WEIGHTS[profile];
   let ratio: number;

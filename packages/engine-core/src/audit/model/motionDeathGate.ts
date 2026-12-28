@@ -1,16 +1,16 @@
-import type { BakedChannel, BakedClip, RigJoint, SkinBonePoints } from '../../animation/contract';
+import type { BakedClip, RigJoint, SkinBonePoints } from '../../animation/contract';
 import { deathPartition, isDeathCollapseClip } from '../../animation/deathPin';
 import type { PreparedBakedChannels } from '../../animation/numericChannel';
 import {
-  IDENTITY_WORLD,
-  composeWorldPose,
+  prepareBakedWorldSampler,
   worldPointOf,
-  worldPoseFromTrs,
+  type BakedWorldSampler,
+  type BonePoseSampler,
   type WorldPose,
 } from '../../animation/worldPose';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
-import { transformObb, type BonePoseSampler, type PosedTransform } from './poseObb';
+import { transformObb } from './poseObb';
 import type { AuditObb } from './geometry';
 
 /** Max allowed upward pelvis pop above rest during death/collapse (+0.02m = +0.32u). */
@@ -27,71 +27,9 @@ export interface MotionGateContext {
   readonly joints?: readonly RigJoint[];
   readonly model?: CompiledModel;
   readonly obbs?: readonly AuditObb[];
-  readonly restWorld?: ReadonlyMap<string, PosedTransform>;
+  readonly restWorld?: ReadonlyMap<string, WorldPose>;
   readonly skinBounds?: readonly SkinBonePoints[];
 }
-
-/** Resolve posed world transform for one baked joint at a given time. */
-const resolveBakedJointWorld = (
-  id: string,
-  jointMap: ReadonlyMap<string, RigJoint>,
-  chMap: ReadonlyMap<string, BakedChannel>,
-  time: number,
-  world: Map<string, WorldPose>,
-  visiting: Set<string>,
-  samplers: PreparedBakedChannels,
-): WorldPose => {
-  const cached = world.get(id);
-  if (cached) return cached;
-  const joint = jointMap.get(id);
-  if (!joint || visiting.has(id)) return IDENTITY_WORLD;
-  const lPos = samplers.sampleVec3(chMap.get(`${id}:position`), time, joint.restPosition);
-  const lQuat = samplers.sampleQuat(chMap.get(`${id}:rotation`), time, joint.restRotation);
-  const lScale = samplers.sampleVec3(chMap.get(`${id}:scale`), time, joint.restScale);
-  if (!joint.parentId) {
-    const val = worldPoseFromTrs(lPos, lQuat, lScale);
-    world.set(id, val);
-    return val;
-  }
-  visiting.add(id);
-  const p = resolveBakedJointWorld(
-    joint.parentId,
-    jointMap,
-    chMap,
-    time,
-    world,
-    visiting,
-    samplers,
-  );
-  visiting.delete(id);
-  const val = composeWorldPose(p, lPos, lQuat, lScale);
-  world.set(id, val);
-  return val;
-};
-
-export type BakedWorldSampler = (
-  time: number,
-  jointIds?: readonly string[],
-) => ReadonlyMap<string, WorldPose>;
-
-/** Prepare the joint and channel indexes once for a sequence of world-pose queries. */
-export const prepareBakedWorldSampler = (
-  joints: readonly RigJoint[],
-  channels: readonly BakedChannel[],
-  samplers: PreparedBakedChannels,
-): BakedWorldSampler => {
-  const jointMap = new Map(joints.map((j) => [j.id, j]));
-  const allJointIds = joints.map((j) => j.id);
-  const chMap = new Map(channels.map((c) => [`${c.jointId}:${c.property}`, c]));
-  return (time, jointIds = allJointIds) => {
-    const world = new Map<string, WorldPose>();
-    const visiting = new Set<string>();
-    for (const id of jointIds) {
-      resolveBakedJointWorld(id, jointMap, chMap, time, world, visiting, samplers);
-    }
-    return world;
-  };
-};
 
 export interface MotionClipPoses {
   readonly source: { readonly duration: number; readonly sample: BonePoseSampler } | null;
@@ -176,8 +114,8 @@ const sampleDeathTimeline = (
 
 const sampleObbFrameMetrics = (
   obbs: readonly AuditObb[],
-  restWorld: ReadonlyMap<string, PosedTransform>,
-  posed: ReadonlyMap<string, PosedTransform>,
+  restWorld: ReadonlyMap<string, WorldPose>,
+  posed: ReadonlyMap<string, WorldPose>,
   roles: ReturnType<typeof deathPartition>,
   hasBody: boolean,
   hasCore: boolean,
@@ -197,13 +135,13 @@ const sampleObbFrameMetrics = (
 
 const sampleDeathObbMetrics = (
   obbs: readonly AuditObb[],
-  restWorld: ReadonlyMap<string, PosedTransform>,
+  restWorld: ReadonlyMap<string, WorldPose>,
   source: NonNullable<MotionClipPoses['source']>,
   roles: ReturnType<typeof deathPartition>,
 ): DeathMetrics => {
   const hasCore = obbs.some((o) => roles.isCore(o.parentId ?? ''));
   const hasBody = obbs.some((o) => !roles.isGear(o.parentId ?? ''));
-  const frameAt = (posed: ReadonlyMap<string, PosedTransform>) =>
+  const frameAt = (posed: ReadonlyMap<string, WorldPose>) =>
     sampleObbFrameMetrics(obbs, restWorld, posed, roles, hasBody, hasCore);
   return sampleDeathTimeline(source.duration, frameAt(restWorld).minBody, (t) =>
     frameAt(source.sample(t)),
@@ -237,7 +175,7 @@ const sampleDeathSkinMetrics = (
 export const checkDeathGroundContact = (
   clip: BakedClip,
   ctx: MotionGateContext,
-  restWorld: ReadonlyMap<string, PosedTransform> | null,
+  restWorld: ReadonlyMap<string, WorldPose> | null,
   failures: string[],
   poses: MotionClipPoses,
   samplers: PreparedBakedChannels,

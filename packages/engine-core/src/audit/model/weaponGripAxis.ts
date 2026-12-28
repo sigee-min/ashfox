@@ -1,18 +1,18 @@
+import type { AuditSuggestedFix } from '@ashfox/internal-contracts';
 import { rotateVec3ByQuat } from '../../animation/quat';
-import { localVectorOf } from '../../animation/worldPose';
+import {
+  buildChannelLookup,
+  localVectorOf,
+  prepareBonePoseSampler,
+  type WorldPose,
+} from '../../animation/worldPose';
 import { cross3, normalize3, dot3, sub3 } from '../../math/vec3';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
 import type { BoneNode } from '../../model/scene';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
-import type { AuditSuggestedFix } from '../contract';
 import type { AuditObb } from './geometry';
-import {
-  buildChannelLookup,
-  collectClipSampleTimes,
-  prepareBonePoseSampler,
-  type PosedTransform,
-} from './poseObb';
+import { collectClipSampleTimes } from './poseObb';
 
 export interface HandheldSocket {
   readonly bone: BoneNode;
@@ -37,7 +37,7 @@ interface GripFrame {
   readonly xAxis: Vec3;
   readonly yAxis: Vec3;
   readonly zAxis: Vec3;
-  readonly jointPose: PosedTransform | undefined;
+  readonly jointPose: WorldPose | undefined;
 }
 
 const IDENTITY_AXES = {
@@ -49,7 +49,7 @@ const IDENTITY_AXES = {
 const resolveStandaloneGripFrame = (
   sockets: readonly HandheldSocket[],
   rawTelemetry: AssetAuthoringTelemetry | undefined,
-  restWorld: ReadonlyMap<string, PosedTransform>,
+  restWorld: ReadonlyMap<string, WorldPose>,
 ): GripFrame => {
   if (rawTelemetry?.grip) {
     const { origin, normal } = rawTelemetry.grip;
@@ -97,7 +97,7 @@ export const checkStandaloneWeaponAxis = (
   model: CompiledModel,
   sockets: readonly HandheldSocket[],
   solids: readonly AuditObb[],
-  restWorld: ReadonlyMap<string, PosedTransform>,
+  restWorld: ReadonlyMap<string, WorldPose>,
   rawTelemetry?: AssetAuthoringTelemetry,
 ): GripIssue | null => {
   if (!isPrimaryAxisMainHandWeapon(model, sockets, rawTelemetry) || solids.length === 0) {

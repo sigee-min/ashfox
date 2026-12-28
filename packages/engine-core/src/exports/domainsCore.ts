@@ -24,7 +24,8 @@ export type { SpriteProduct } from '../compiler/sprite/contract';
 export { encodeRgbaBufferPng, spriteInspectSheetPng } from '../audit/sprite/sheet';
 export { parseSpriteSource } from '../project/sprite/source';
 export { evaluateSpriteQuality, formatSpriteGateFailure } from '../audit/sprite/evaluate';
-export { type AuditReport, type AuditSuggestedFix } from '../audit/contract';
+export type { AuditSuggestedFix } from '@ashfox/internal-contracts';
+export type { AuditReport } from '../audit/contract';
 export { evaluateAssetQuality, formatDeliveryGateFailure } from '../audit/model/evaluate';
 export {
   evaluateGlbPerformance,

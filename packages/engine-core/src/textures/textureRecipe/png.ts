@@ -1,6 +1,7 @@
 import { crc32 } from '@ashfox/internal-contracts';
 import { sha256ByteDigest } from '../../provenance/digest';
 import { zlibDeflateFixed } from './pngDeflate';
+import { inflateZlibParts, pngFilterPred } from './pngHuffman';
 import {
   assertCanonicalTextureRaster,
   canonicalRgbaBackingBuffer,
@@ -403,209 +404,13 @@ export interface DecodedPbrPng {
 
 const PNG_SIG = [137, 80, 78, 71, 13, 10, 26, 10] as const;
 
-const PNG_LEN_BASE = [
-  3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131,
-  163, 195, 227, 258,
-];
-const PNG_LEN_EXTRA = [
-  0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
-];
-const PNG_DIST_BASE = [
-  1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049,
-  3073, 4097, 6145, 8193, 12289, 16385, 24577,
-];
-const PNG_DIST_EXTRA = [
-  0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13,
-];
-const PNG_CL_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
-
-interface PngHuff {
-  readonly maxBits: number;
-  readonly counts: Uint16Array;
-  readonly symbols: Uint16Array;
-}
-
-interface PngBitReader {
-  readonly parts: readonly Uint8Array[];
-  partIdx: number;
-  partPos: number;
-  bitBuf: number;
-  bitCount: number;
-}
-
-const makeHuff = (lengths: Uint8Array): PngHuff => {
-  let maxBits = 0;
-  for (const l of lengths) if (l > maxBits) maxBits = l;
-  const counts = new Uint16Array(maxBits + 1);
-  for (const l of lengths) if (l > 0) counts[l]! += 1;
-  const offsets = new Uint16Array(maxBits + 1);
-  for (let b = 1; b < maxBits; b += 1) offsets[b + 1] = offsets[b]! + counts[b]!;
-  const symbols = new Uint16Array(lengths.length);
-  for (let s = 0; s < lengths.length; s += 1) {
-    const l = lengths[s]!;
-    if (l > 0) symbols[offsets[l]!++] = s;
-  }
-  return { maxBits, counts, symbols };
-};
-
-const PBR_FIXED_LIT = (() => {
-  const lens = new Uint8Array(288);
-  lens.fill(8, 0, 144);
-  lens.fill(9, 144, 256);
-  lens.fill(7, 256, 280);
-  lens.fill(8, 280, 288);
-  return makeHuff(lens);
-})();
-
-const PBR_FIXED_DIST = makeHuff(new Uint8Array(32).fill(5));
-
-const nextByte = (r: PngBitReader): number => {
-  while (r.partIdx < r.parts.length) {
-    const part = r.parts[r.partIdx]!;
-    if (r.partPos < part.length) return part[r.partPos++]!;
-    r.partIdx += 1;
-    r.partPos = 0;
-  }
-  throw new PbrPngDecodeError('png.corrupt', 'Unexpected end of PNG DEFLATE stream.');
-};
-
-const nextBits = (r: PngBitReader, n: number): number => {
-  let out = 0;
-  for (let i = 0; i < n; i += 1) {
-    if (r.bitCount === 0) {
-      r.bitBuf = nextByte(r);
-      r.bitCount = 8;
-    }
-    out |= (r.bitBuf & 1) << i;
-    r.bitBuf >>>= 1;
-    r.bitCount -= 1;
-  }
-  return out;
-};
-
-const readHuffSym = (r: PngBitReader, h: PngHuff): number => {
-  let code = 0;
-  let first = 0;
-  let idx = 0;
-  for (let len = 1; len <= h.maxBits; len += 1) {
-    code |= nextBits(r, 1);
-    const count = h.counts[len]!;
-    if (code - count < first) return h.symbols[idx + (code - first)]!;
-    idx += count;
-    first = (first + count) << 1;
-    code <<= 1;
-  }
-  throw new PbrPngDecodeError('png.corrupt', 'Invalid PNG DEFLATE Huffman symbol.');
-};
-
-const readDynHuff = (r: PngBitReader): { readonly lit: PngHuff; readonly dist: PngHuff } => {
-  const hlit = nextBits(r, 5) + 257;
-  const hdist = nextBits(r, 5) + 1;
-  const hclen = nextBits(r, 4) + 4;
-  const cl = new Uint8Array(19);
-  for (let i = 0; i < hclen; i += 1) cl[PNG_CL_ORDER[i]!] = nextBits(r, 3);
-  const tree = makeHuff(cl);
-  const lens = new Uint8Array(hlit + hdist);
-  let i = 0;
-  while (i < lens.length) {
-    const sym = readHuffSym(r, tree);
-    if (sym < 16) {
-      lens[i++] = sym;
-      continue;
-    }
-    const rep =
-      sym === 16 ? 3 + nextBits(r, 2) : sym === 17 ? 3 + nextBits(r, 3) : 11 + nextBits(r, 7);
-    if (sym === 16 && i === 0) {
-      throw new PbrPngDecodeError('png.corrupt', 'Invalid PNG DEFLATE repeat code.');
-    }
-    lens.fill(sym === 16 ? lens[i - 1]! : 0, i, Math.min(lens.length, i + rep));
-    i += rep;
-  }
-  return { lit: makeHuff(lens.subarray(0, hlit)), dist: makeHuff(lens.subarray(hlit)) };
-};
-
-const inflateStored = (r: PngBitReader, out: Uint8Array, pos: number, limit: number): number => {
-  r.bitBuf = 0;
-  r.bitCount = 0;
-  const len = nextByte(r) | (nextByte(r) << 8);
-  const nlen = nextByte(r) | (nextByte(r) << 8);
-  if ((len ^ nlen) !== 0xffff || pos + len > limit) {
-    throw new PbrPngDecodeError('png.corrupt', 'Corrupted PNG DEFLATE stored block.');
-  }
-  for (let i = 0; i < len; i += 1) out[pos++] = nextByte(r);
-  return pos;
-};
-
-const inflateBackRef = (
-  r: PngBitReader,
-  dist: PngHuff,
-  sym: number,
-  out: Uint8Array,
-  pos: number,
-  limit: number,
-): number => {
-  const lenIdx = sym - 257;
-  if (lenIdx < 0 || lenIdx >= PNG_LEN_BASE.length) {
-    throw new PbrPngDecodeError('png.corrupt', 'Invalid PNG DEFLATE length code.');
-  }
-  const length = PNG_LEN_BASE[lenIdx]! + nextBits(r, PNG_LEN_EXTRA[lenIdx]!);
-  const dSym = readHuffSym(r, dist);
-  if (dSym >= PNG_DIST_BASE.length) {
-    throw new PbrPngDecodeError('png.corrupt', 'Invalid PNG DEFLATE distance code.');
-  }
-  const distance = PNG_DIST_BASE[dSym]! + nextBits(r, PNG_DIST_EXTRA[dSym]!);
-  if (distance <= 0 || distance > pos || pos + length > limit) {
-    throw new PbrPngDecodeError('png.corrupt', 'Invalid PNG DEFLATE back-reference.');
-  }
-  for (let k = 0; k < length; k += 1) out[pos] = out[pos++ - distance]!;
-  return pos;
-};
-
-const inflateBlock = (
-  r: PngBitReader,
-  btype: number,
-  out: Uint8Array,
-  pos: number,
-  limit: number,
-): number => {
-  if (btype === 0) return inflateStored(r, out, pos, limit);
-  if (btype !== 1 && btype !== 2) {
-    throw new PbrPngDecodeError('png.corrupt', 'Unsupported PNG DEFLATE block type.');
-  }
-  const { lit, dist } = btype === 1 ? { lit: PBR_FIXED_LIT, dist: PBR_FIXED_DIST } : readDynHuff(r);
-  while (true) {
-    const sym = readHuffSym(r, lit);
-    if (sym === 256) return pos;
-    if (sym < 256) {
-      if (pos >= limit) {
-        throw new PbrPngDecodeError('png.budget', 'PNG DEFLATE output exceeds expected size.');
-      }
-      out[pos++] = sym;
-      continue;
-    }
-    pos = inflateBackRef(r, dist, sym, out, pos, limit);
-  }
-};
-
-const inflatePngIdat = (parts: readonly Uint8Array[], expectedBytes: number): Uint8Array => {
-  const reader: PngBitReader = { parts, partIdx: 0, partPos: 0, bitBuf: 0, bitCount: 0 };
-  const cmf = nextByte(reader);
-  const flg = nextByte(reader);
-  if ((cmf & 0x0f) !== 8 || ((cmf << 8) + flg) % 31 !== 0 || (flg & 0x20) !== 0) {
-    throw new PbrPngDecodeError('png.corrupt', 'Invalid PNG zlib stream header.');
-  }
-  const out = new Uint8Array(expectedBytes);
-  let pos = 0;
-  let final = 0;
-  while (final === 0) {
-    final = nextBits(reader, 1);
-    pos = inflateBlock(reader, nextBits(reader, 2), out, pos, expectedBytes);
-  }
-  if (pos !== expectedBytes) {
-    throw new PbrPngDecodeError('png.corrupt', 'PNG scanline byte count mismatch.');
-  }
-  return out;
-};
+const inflatePngIdat = (parts: readonly Uint8Array[], expectedBytes: number): Uint8Array =>
+  inflateZlibParts(parts, expectedBytes, {
+    validateHeader: true,
+    exactBytes: true,
+    onError: (kind, message) =>
+      new PbrPngDecodeError(kind === 'budget' ? 'png.budget' : 'png.corrupt', message),
+  });
 
 interface ParsedPbrChunks {
   readonly width: number;
@@ -709,14 +514,6 @@ const pbrScanlineLayout = (
   );
 };
 
-const paethPred = (a: number, b: number, c: number): number => {
-  const p = a + b - c;
-  const pa = Math.abs(p - a);
-  const pb = Math.abs(p - b);
-  const pc = Math.abs(p - c);
-  return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
-};
-
 const expandPbrRow = (
   row: Uint8Array,
   rgba: Uint8Array,
@@ -761,14 +558,6 @@ const expandPbrRow = (
   }
 };
 
-const filterBytePred = (filter: number, a: number, b: number, c: number): number => {
-  if (filter === 1) return a;
-  if (filter === 2) return b;
-  if (filter === 3) return (a + b) >> 1;
-  if (filter === 4) return paethPred(a, b, c);
-  return 0;
-};
-
 const unfilterPbrRow = (
   raw: Uint8Array,
   base: number,
@@ -786,7 +575,7 @@ const unfilterPbrRow = (
     const a = x >= bpp ? curr[x - bpp]! : 0;
     const b = hasPrev ? prev[x]! : 0;
     const c = x >= bpp && hasPrev ? prev[x - bpp]! : 0;
-    curr[x] = (raw[base + 1 + x]! + filterBytePred(filter, a, b, c)) & 0xff;
+    curr[x] = (raw[base + 1 + x]! + pngFilterPred(filter, a, b, c)) & 0xff;
   }
 };
 

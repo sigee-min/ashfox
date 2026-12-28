@@ -1,7 +1,7 @@
 import { parseGlbContainer } from '../../export/targets/gltf/mesh/glb';
 import type { StructureAuditProfile } from '../../compiler/structure/contract';
 import { MODEL_LOD, type ModelBudget } from '../../model/compiled';
-import type { AuditSuggestedFix } from '../contract';
+import type { AuditSuggestedFix } from '@ashfox/internal-contracts';
 
 type GlbPerformanceKind = ModelBudget['kind'] | 'structure' | 'tree';
 

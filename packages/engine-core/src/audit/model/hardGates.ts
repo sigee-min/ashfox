@@ -1,21 +1,22 @@
-import { round2 } from '@ashfox/internal-contracts';
+import { round2, type AuditSuggestedFix } from '@ashfox/internal-contracts';
+import { poseBonesAt, type WorldPose } from '../../animation/worldPose';
 import { firstSurfaceIssue } from '../../model/measurement/coplanar';
 import type { AssetQualityProfile, CompiledModel } from '../../model/compiled';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
-import type { AuditGateResult, AuditSuggestedFix } from '../contract';
+import type { AuditGateResult } from '../contract';
 import { closestPointOnObb, nearestObb } from './solidDistance';
 import type { AuditObb, AuditSceneGeometry } from './geometry';
 import type { AuditRasterStats } from '../raster/rasterStats';
 import { evaluateJointIntegrityGate } from './jointIntegrity';
 import { findEnclosingOpaqueSolid, findFloatingComponents, findBuriedCubes } from './silhouette';
-import { inverseObbOriginDelta, poseBonesAt, type PosedTransform } from './poseObb';
+import { inverseObbOriginDelta } from './poseObb';
 import { evaluateVehicleCabinGates } from './vehicleCabin';
 import { evaluateHandheldGripGate } from './weaponGrip';
 import { gripSocket } from './weaponGripAxis';
 
 const buildGroundSuggestedFix = (
   scene: AuditSceneGeometry,
-  restWorld: ReadonlyMap<string, PosedTransform>,
+  restWorld: ReadonlyMap<string, WorldPose>,
 ): { readonly suggestedFix: AuditSuggestedFix; readonly targets: readonly string[] } => {
   const groundDy = -scene.worldMin[1];
   const worldDelta: readonly [number, number, number] = [0, groundDy, 0];
@@ -66,7 +67,7 @@ const groundContactGate = (
   socketMounted: boolean,
   scene: AuditSceneGeometry,
   grounded: boolean,
-  restWorld: ReadonlyMap<string, PosedTransform>,
+  restWorld: ReadonlyMap<string, WorldPose>,
 ): AuditGateResult => {
   if (socketMounted) {
     return {
@@ -93,7 +94,7 @@ const groundContactGate = (
 const spatialGates = (
   profile: AssetQualityProfile,
   scene: AuditSceneGeometry,
-  restWorld: ReadonlyMap<string, PosedTransform>,
+  restWorld: ReadonlyMap<string, WorldPose>,
   rawTelemetry?: AssetAuthoringTelemetry,
 ): readonly AuditGateResult[] => {
   const floating = findFloatingComponents(scene.broadPhase, 0.15);
@@ -210,7 +211,7 @@ export const evaluateHardGates = (
   raster: AuditRasterStats,
   model: CompiledModel,
   rawTelemetry?: AssetAuthoringTelemetry,
-  restWorld: ReadonlyMap<string, PosedTransform> = poseBonesAt(model.scene.nodes, new Map(), 0),
+  restWorld: ReadonlyMap<string, WorldPose> = poseBonesAt(model.scene.nodes, new Map(), 0),
 ): readonly AuditGateResult[] => {
   const issue = firstSurfaceIssue(model.scene);
   const cleanNoise =

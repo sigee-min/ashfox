@@ -1,3 +1,21 @@
+export const DEFLATE_LEN_BASE: readonly number[] = [
+  3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131,
+  163, 195, 227, 258,
+];
+export const DEFLATE_LEN_EXTRA: readonly number[] = [
+  0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
+];
+export const DEFLATE_DIST_BASE: readonly number[] = [
+  1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049,
+  3073, 4097, 6145, 8193, 12289, 16385, 24577,
+];
+export const DEFLATE_DIST_EXTRA: readonly number[] = [
+  0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13,
+];
+export const DEFLATE_CL_ORDER: readonly number[] = [
+  16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
+];
+
 export const reverseBits = (value: number, bits: number): number => {
   let reversed = 0;
   for (let bit = 0; bit < bits; bit += 1) {
@@ -135,4 +153,246 @@ export const rleCodeLengths = (combined: Uint8Array): RleSym[] => {
     i += run;
   }
   return out;
+};
+
+type DeflateErrorKind = 'corrupt' | 'budget';
+
+interface InflateZlibOptions {
+  readonly validateHeader?: boolean;
+  readonly exactBytes?: boolean;
+  readonly onError?: (kind: DeflateErrorKind, message: string) => Error;
+}
+
+interface DecodeHuffTable {
+  readonly maxBits: number;
+  readonly counts: Uint16Array;
+  readonly symbols: Uint16Array;
+}
+
+interface InflateBitReader {
+  readonly parts: readonly Uint8Array[];
+  partIdx: number;
+  partPos: number;
+  bitBuf: number;
+  bitCount: number;
+  readonly fail: (kind: DeflateErrorKind, message: string) => never;
+}
+
+interface InflateOut {
+  data: Uint8Array;
+  len: number;
+  readonly maxBytes: number;
+}
+
+const buildDecodeHuff = (lengths: Uint8Array): DecodeHuffTable => {
+  let maxBits = 0;
+  for (const l of lengths) if (l > maxBits) maxBits = l;
+  const counts = new Uint16Array(maxBits + 1);
+  for (const l of lengths) if (l > 0) counts[l]! += 1;
+  const offsets = new Uint16Array(maxBits + 1);
+  for (let b = 1; b < maxBits; b += 1) offsets[b + 1] = offsets[b]! + counts[b]!;
+  const symbols = new Uint16Array(lengths.length);
+  for (let s = 0; s < lengths.length; s += 1) {
+    const l = lengths[s]!;
+    if (l > 0) symbols[offsets[l]!++] = s;
+  }
+  return { maxBits, counts, symbols };
+};
+
+const FIXED_DECODE_LIT = (() => {
+  const lens = new Uint8Array(288);
+  lens.fill(8, 0, 144);
+  lens.fill(9, 144, 256);
+  lens.fill(7, 256, 280);
+  lens.fill(8, 280, 288);
+  return buildDecodeHuff(lens);
+})();
+
+const FIXED_DECODE_DIST = buildDecodeHuff(new Uint8Array(32).fill(5));
+
+const readInflateByte = (r: InflateBitReader): number => {
+  while (r.partIdx < r.parts.length) {
+    const part = r.parts[r.partIdx]!;
+    if (r.partPos < part.length) return part[r.partPos++]!;
+    r.partIdx += 1;
+    r.partPos = 0;
+  }
+  r.fail('corrupt', 'Unexpected end of PNG DEFLATE stream.');
+};
+
+const readInflateBit = (r: InflateBitReader): number => {
+  if (r.bitCount === 0) {
+    r.bitBuf = readInflateByte(r);
+    r.bitCount = 8;
+  }
+  const bit = r.bitBuf & 1;
+  r.bitBuf >>>= 1;
+  r.bitCount -= 1;
+  return bit;
+};
+
+const readInflateBits = (r: InflateBitReader, count: number): number => {
+  let out = 0;
+  for (let i = 0; i < count; i += 1) out |= readInflateBit(r) << i;
+  return out;
+};
+
+const decodeHuffSym = (r: InflateBitReader, h: DecodeHuffTable): number => {
+  let code = 0;
+  let first = 0;
+  let idx = 0;
+  for (let len = 1; len <= h.maxBits; len += 1) {
+    code |= readInflateBit(r);
+    const count = h.counts[len]!;
+    if (code - count < first) return h.symbols[idx + (code - first)]!;
+    idx += count;
+    first = (first + count) << 1;
+    code <<= 1;
+  }
+  r.fail('corrupt', 'Invalid PNG DEFLATE Huffman symbol.');
+};
+
+const readDynamicHuff = (
+  r: InflateBitReader,
+): { readonly lit: DecodeHuffTable; readonly dist: DecodeHuffTable } => {
+  const hlit = readInflateBits(r, 5) + 257;
+  const hdist = readInflateBits(r, 5) + 1;
+  const hclen = readInflateBits(r, 4) + 4;
+  const clLens = new Uint8Array(19);
+  for (let i = 0; i < hclen; i += 1) clLens[DEFLATE_CL_ORDER[i]!] = readInflateBits(r, 3);
+  const clTree = buildDecodeHuff(clLens);
+  const combined = new Uint8Array(hlit + hdist);
+  let i = 0;
+  while (i < combined.length) {
+    const sym = decodeHuffSym(r, clTree);
+    if (sym < 16) {
+      combined[i++] = sym;
+      continue;
+    }
+    const repeat =
+      sym === 16
+        ? 3 + readInflateBits(r, 2)
+        : sym === 17
+          ? 3 + readInflateBits(r, 3)
+          : 11 + readInflateBits(r, 7);
+    if (sym === 16 && i === 0) r.fail('corrupt', 'Invalid PNG DEFLATE repeat code.');
+    const val = sym === 16 ? combined[i - 1]! : 0;
+    combined.fill(val, i, Math.min(combined.length, i + repeat));
+    i += repeat;
+  }
+  return {
+    lit: buildDecodeHuff(combined.subarray(0, hlit)),
+    dist: buildDecodeHuff(combined.subarray(hlit)),
+  };
+};
+
+const appendInflateByte = (r: InflateBitReader, buf: InflateOut, byte: number): void => {
+  if (buf.len >= buf.maxBytes) r.fail('budget', 'PNG DEFLATE output exceeds expected size.');
+  if (buf.len >= buf.data.length) {
+    const nextCap = Math.min(buf.maxBytes, Math.max(buf.len + 1, buf.data.length * 2));
+    const next = new Uint8Array(nextCap);
+    next.set(buf.data);
+    buf.data = next;
+  }
+  buf.data[buf.len++] = byte;
+};
+
+const inflateBackRef = (
+  r: InflateBitReader,
+  dist: DecodeHuffTable,
+  out: InflateOut,
+  sym: number,
+): void => {
+  const lenIdx = sym - 257;
+  if (lenIdx < 0 || lenIdx >= DEFLATE_LEN_BASE.length) {
+    r.fail('corrupt', 'Invalid PNG DEFLATE length code.');
+  }
+  const length = DEFLATE_LEN_BASE[lenIdx]! + readInflateBits(r, DEFLATE_LEN_EXTRA[lenIdx]!);
+  const dSym = decodeHuffSym(r, dist);
+  if (dSym >= DEFLATE_DIST_BASE.length) r.fail('corrupt', 'Invalid PNG DEFLATE distance code.');
+  const distance = DEFLATE_DIST_BASE[dSym]! + readInflateBits(r, DEFLATE_DIST_EXTRA[dSym]!);
+  if (distance <= 0 || distance > out.len || out.len + length > out.maxBytes) {
+    r.fail('corrupt', 'Invalid PNG DEFLATE back-reference.');
+  }
+  for (let k = 0; k < length; k += 1) appendInflateByte(r, out, out.data[out.len - distance]!);
+};
+
+const inflateHuffmanBlock = (
+  r: InflateBitReader,
+  lit: DecodeHuffTable,
+  dist: DecodeHuffTable,
+  out: InflateOut,
+): void => {
+  while (true) {
+    const sym = decodeHuffSym(r, lit);
+    if (sym === 256) break;
+    if (sym < 256) appendInflateByte(r, out, sym);
+    else inflateBackRef(r, dist, out, sym);
+  }
+};
+
+const inflateStoredBlock = (r: InflateBitReader, out: InflateOut): void => {
+  r.bitBuf = 0;
+  r.bitCount = 0;
+  const len = readInflateByte(r) | (readInflateByte(r) << 8);
+  const nlen = readInflateByte(r) | (readInflateByte(r) << 8);
+  if ((len ^ nlen) !== 0xffff || out.len + len > out.maxBytes) {
+    r.fail('corrupt', 'Corrupted PNG DEFLATE stored block.');
+  }
+  for (let i = 0; i < len; i += 1) appendInflateByte(r, out, readInflateByte(r));
+};
+
+/** Inflate concatenated zlib-wrapped DEFLATE chunks with bounded progressive output growth. */
+export const inflateZlibParts = (
+  parts: readonly Uint8Array[],
+  maxBytes: number,
+  options: InflateZlibOptions = {},
+): Uint8Array => {
+  const onError = options.onError ?? ((_, message) => new Error(message));
+  const fail = (kind: DeflateErrorKind, message: string): never => {
+    throw onError(kind, message);
+  };
+  const reader: InflateBitReader = { parts, partIdx: 0, partPos: 0, bitBuf: 0, bitCount: 0, fail };
+  const cmf = readInflateByte(reader);
+  const flg = readInflateByte(reader);
+  if (
+    options.validateHeader &&
+    ((cmf & 0x0f) !== 8 || ((cmf << 8) + flg) % 31 !== 0 || (flg & 0x20) !== 0)
+  ) {
+    fail('corrupt', 'Invalid PNG zlib stream header.');
+  }
+  const data = new Uint8Array(Math.min(1024, Math.max(1, maxBytes)));
+  const out: InflateOut = { data, len: 0, maxBytes };
+  let final = 0;
+  while (final === 0) {
+    final = readInflateBit(reader);
+    const btype = readInflateBits(reader, 2);
+    if (btype === 0) inflateStoredBlock(reader, out);
+    else if (btype === 1) inflateHuffmanBlock(reader, FIXED_DECODE_LIT, FIXED_DECODE_DIST, out);
+    else if (btype === 2) {
+      const trees = readDynamicHuff(reader);
+      inflateHuffmanBlock(reader, trees.lit, trees.dist, out);
+    } else fail('corrupt', 'Unsupported PNG DEFLATE block type.');
+  }
+  if (options.exactBytes && out.len !== maxBytes) {
+    fail('corrupt', 'PNG scanline byte count mismatch.');
+  }
+  return out.data.subarray(0, out.len);
+};
+
+const paethPred = (a: number, b: number, c: number): number => {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+};
+
+/** PNG scanline filter predictor (None, Sub, Up, Average, Paeth). */
+export const pngFilterPred = (filter: number, a: number, b: number, c: number): number => {
+  if (filter === 1) return a;
+  if (filter === 2) return b;
+  if (filter === 3) return (a + b) >> 1;
+  if (filter === 4) return paethPred(a, b, c);
+  return 0;
 };
