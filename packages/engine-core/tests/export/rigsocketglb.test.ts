@@ -532,6 +532,23 @@ registerTest(
         allowWarnings: false,
       });
     }
+    const point = contactMotion.replace('0.45s..0.95s', '0.45s..0.45s');
+    const [locked] = compileActors({ point: bipedSource('BipedSkeleton', 'point', point) });
+    const pose = Object.values(locked!.model.animations)[0]!;
+    assert.ok(
+      Object.values(pose.channels).some(
+        (c) => c.targetNodeId === 'right_foot' && c.keys.some((k) => k.timeSeconds === 0.45),
+      ),
+    );
+    const { gltf: planted } = await exportModelProductToGlb(locked!);
+    const stationary = planted.animations?.[0]?.extras?.ashfoxTravel;
+    assert.equal(stationary?.speed, 0);
+    assert.deepEqual(stationary?.contacts, {
+      left_foot: [
+        { start: 0, end: 0.45 },
+        { start: 0.95, end: 1 },
+      ],
+    });
     const breakSrc = (pole: string, ground: string, pelZ: string, lock: string) => `ashfox 1
 model b {
   resource R : rig_contract {

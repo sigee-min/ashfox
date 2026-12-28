@@ -192,12 +192,15 @@ function resolveTravel(
   const layers = evaluator.layers.filter((l) => l.gait && l.weight > 0);
   const gait = layers.length === 1 && layers[0]!.weight === 1 ? layers[0]!.gait : null;
   const explicit = !layers.length;
-  const supports = entries.filter((e) =>
-    e.constraints.some((c) => c.kind === (explicit ? 'explicit' : 'gait')),
-  );
-  const contacts = Object.fromEntries(
-    supports.map(({ limb, constraints }) => [limb.endEffectorId, constraints[0]!.windows]),
-  );
+  const supports = entries.flatMap(({ limb, constraints }) => {
+    const support = constraints.find((c) => c.kind === (explicit ? 'explicit' : 'gait'));
+    if (!support) return [];
+    if (support.kind === 'gait') return [[limb.endEffectorId, support.windows] as const];
+    // Point locks affect the sampled pose but occupy no time in stance.
+    const windows = support.windows.filter(({ start, end }) => start < end);
+    return windows.length ? [[limb.endEffectorId, windows] as const] : [];
+  });
+  const contacts = Object.fromEntries(supports);
   if (explicit && !clip.source && supports.length)
     return bakeTravel(
       [0, 1].map((phase) => ({ phase, translation: [0, 0, 0], radians: 0 })),
