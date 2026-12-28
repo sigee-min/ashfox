@@ -1,43 +1,60 @@
 import * as THREE from 'three';
 import { threeAdapter } from './adapter';
-import { VFX_RUNTIME_BLEND } from '../../spec/vfx';
+import { VFX_RUNTIME_BLEND, type VfxRuntimeBlendMode } from '../../spec/vfx';
 
-const THREE_BLENDING_BY_NAME: Readonly<
-  Record<'AdditiveBlending' | 'NormalBlending', THREE.Blending>
-> = {
-  AdditiveBlending: THREE.AdditiveBlending,
+const blendTypes = {
+  CustomBlending: THREE.CustomBlending,
   NormalBlending: THREE.NormalBlending,
 };
 
-const ASHFOX_VFX_BLENDING: Readonly<Record<string, THREE.Blending>> = Object.fromEntries(
-  Object.entries(VFX_RUNTIME_BLEND).map(([mode, blend]) => [
-    mode,
-    THREE_BLENDING_BY_NAME[blend.three],
-  ]),
-);
+// Straight-alpha texels add radiance. Coverage uses source-over so opaque HDR targets stay opaque.
+export const ASHFOX_VFX_BLENDING = {
+  additive: {
+    blending: blendTypes[VFX_RUNTIME_BLEND.additive.three],
+    blendSrc: THREE.SrcAlphaFactor,
+    blendDst: THREE.OneFactor,
+    blendSrcAlpha: THREE.OneFactor,
+    blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+  },
+  blend: { blending: blendTypes[VFX_RUNTIME_BLEND.blend.three] },
+} as const;
 
-const paintMaterials = new WeakSet<THREE.Material>();
+export function isAdditiveMaterial(mat: THREE.Material | null | undefined): boolean {
+  const additive = ASHFOX_VFX_BLENDING.additive;
+  return (
+    mat?.blending === THREE.AdditiveBlending ||
+    (mat?.blending === additive.blending &&
+      mat.blendEquation === THREE.AddEquation &&
+      mat.blendSrc === additive.blendSrc &&
+      mat.blendDst === additive.blendDst)
+  );
+}
+
+export function effectTint(color: THREE.Color, additive: boolean): THREE.Color {
+  return color.multiplyScalar(VFX_RUNTIME_BLEND[additive ? 'additive' : 'blend'].threeRadiance);
+}
+
+const preparedMaterials = new WeakSet<THREE.Material>();
 function prepareMaterial(mat: THREE.Material): void {
   const ud = mat.userData as
-    { ashfoxBlendMode?: string; KHR_materials_unlit?: unknown } | undefined;
-  if (mat.userData.ashfoxPatches && !paintMaterials.has(mat)) {
-    threeAdapter().materialHooks.bindPaint(mat);
-    paintMaterials.add(mat);
-  }
+    { ashfoxBlendMode?: VfxRuntimeBlendMode; KHR_materials_unlit?: unknown } | undefined;
+  if (preparedMaterials.has(mat)) return;
+  if (mat.userData.ashfoxPatches) threeAdapter().materialHooks.bindPaint(mat);
   const mode = ud?.ashfoxBlendMode;
   if (mode !== undefined) {
-    const blending = ASHFOX_VFX_BLENDING[mode];
-    if (blending === undefined) {
+    if (!Object.hasOwn(ASHFOX_VFX_BLENDING, mode)) {
       throw new Error(
         `ashfox: unknown ashfoxBlendMode "${mode}" on material "${mat.name}"; regenerate the SDK for this asset build`,
       );
     }
-    mat.blending = blending;
+    Object.assign(mat, ASHFOX_VFX_BLENDING[mode]);
+    if (mat instanceof THREE.MeshBasicMaterial) effectTint(mat.color, mode === 'additive');
     mat.premultipliedAlpha = false;
     mat.transparent = true;
     mat.depthWrite = false;
     mat.needsUpdate = true;
   }
+  if (mode !== undefined || mat.userData.ashfoxPatches) preparedMaterials.add(mat);
   if (ud?.KHR_materials_unlit !== undefined || mat.type === 'MeshBasicMaterial') {
     mat.toneMapped = false;
   }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ASHFOX_VFX_BLENDING } from './glbPrepare';
 
 export function particleQuad(): THREE.InstancedBufferGeometry {
   const quad = new THREE.PlaneGeometry(2, 2);
@@ -47,7 +48,7 @@ export function particleMesh(
     fog: true,
     transparent: true,
     depthWrite: false,
-    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+    ...ASHFOX_VFX_BLENDING[additive ? 'additive' : 'blend'],
   });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = name;

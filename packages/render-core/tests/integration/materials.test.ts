@@ -129,7 +129,7 @@ void (async () => {
   assert.ok(
     additive.transparent &&
       !additive.depthWrite &&
-      additive.blending === THREE.AdditiveBlending &&
+      additive.blending === THREE.CustomBlending &&
       !additive.toneMapped,
   );
 
