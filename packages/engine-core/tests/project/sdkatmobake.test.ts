@@ -15,6 +15,14 @@ const run = async () => {
       const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false, preserveDrawingBuffer: true });
       renderer.setSize(32, 32, false);
       const gl = renderer.getContext();
+      // Exercise all six faces and every PMREM texel at a small WebGL2 fixture size.
+      const capture = THREE.CubeCamera.prototype.update;
+      THREE.CubeCamera.prototype.update = function (drawing, scene) {
+        const target = this.renderTarget;
+        target.setSize(128, 128);
+        for (const face of target.texture.image) face.width = face.height = target.height;
+        capture.call(this, drawing, scene);
+      };
       try {
         // 2c. Cloud layers per tier + real GPU PMREM bake identity & invalidation.
         for (const [quality, layers] of [['mobile', 1], ['balanced', 2], ['high', 2], ['ultra', 3]] as const) {
@@ -76,9 +84,26 @@ const run = async () => {
             const state = () => JSON.stringify([sky.uSunDir.value, atmo.getSunColor(), atmo.getWaterEnv().aerial!.uAerialHorizonBase.value]);
             return { atmo, cam, state, scene, sky };
           };
+          // A moving day takes effect whole once its sky table's row has arrived; a still takes it at once.
+          const world = make(), still = make(), before = world.state();
+          const moved = { ...NOON, sunElevationDeg: 8 };
+          gl.getError();
+          world.atmo.setStage(moved); still.atmo.setStage(moved);
+          eq(world.state(), before, 'sun, sky and fog hold while the row is under way');
+          gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+          eq(gl.getError(), gl.NO_ERROR, 'the host reads pixels meanwhile');
+          still.atmo.updateStill(still.cam);
+          let took = false;
+          for (let i = 0; i < 500 && !took; i += 1) { await new Promise((r) => setTimeout(r, 4)); took = world.atmo.update(world.cam, 0); }
+          ok(took && still.state() !== before, 'the moved sky took effect');
+          eq(world.state(), still.state(), 'the same sky with and without frames');
+          world.atmo.setStage(NIGHT);
+          ok(world.state() !== still.state(), 'another stage reads at once');
+          // Only the sky table moved. Both independent noon probes are still at the origin.
+          world.atmo.setStage(NOON); still.atmo.setStage(NOON); still.atmo.updateStill(still.cam);
           let night;
-          for (const order of [[-8000, 8000], [8000, -8000]]) {
-            const { scene, sky, cam, atmo } = make();
+          for (const [view, order] of [[world, [-8000, 8000]], [still, [8000, -8000]]] as const) {
+            const { scene, sky, cam, atmo } = view;
             const eye = sky.uCloudCamPos.value;
             const live = () => ok(sky.uCloudCamPos.value === eye && eye.equals(cam.position), 'live cloud eye');
             ok(sky.uCloudSteps.value > 0 && sky.uCloudCover.value > 0 && sky.uCloudDensity.value > 0, 'active clouds');
@@ -115,26 +140,11 @@ const run = async () => {
             live();
             atmo.dispose();
           }
-          // A moving day takes effect whole once its sky table's row has arrived; a still takes it at once.
-          const world = make(), still = make(), before = world.state();
-          const moved = { ...NOON, sunElevationDeg: 8 };
-          gl.getError();
-          world.atmo.setStage(moved); still.atmo.setStage(moved);
-          eq(world.state(), before, 'sun, sky and fog hold while the row is under way');
-          gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
-          eq(gl.getError(), gl.NO_ERROR, 'the host reads pixels meanwhile');
-          still.atmo.updateStill(still.cam);
-          let took = false;
-          for (let i = 0; i < 500 && !took; i += 1) { await new Promise((r) => setTimeout(r, 4)); took = world.atmo.update(world.cam, 0); }
-          ok(took && still.state() !== before, 'the moved sky took effect');
-          eq(world.state(), still.state(), 'the same sky with and without frames');
-          world.atmo.setStage(NIGHT);
-          ok(world.state() !== still.state(), 'another stage reads at once');
-          world.atmo.dispose(); still.atmo.dispose();
         }
 
         return { ok: true, glErr: gl.getError() };
       } finally {
+        THREE.CubeCamera.prototype.update = capture;
         renderer.dispose();
         renderer.forceContextLoss();
       }

@@ -30,7 +30,7 @@ const library = (): ReadonlyMap<string, string> =>
     ]),
   );
 
-const source = (lanterns = ''): Parameters<typeof openRegionalWorld>[0] => {
+const source = (lanterns: string, block: number): Parameters<typeof openRegionalWorld>[0] => {
   const hall = readFileSync(join(STRUCTURES, 'structures/kiln_hall.ashfox'), 'utf8');
   // A floor below the ground gives the hall a cellar.
   const dug = hall
@@ -45,8 +45,8 @@ const source = (lanterns = ''): Parameters<typeof openRegionalWorld>[0] => {
         landform bay { kind = basin; at = (90m, 0m); radius = 100m; delta = 16m; } }
       export surface gravel { layer a { block = ground.GrassTopSurface; weight = 1; } }
       export structure hall = "./kiln.ashfox" { plinth = 2b; foundation = gravel; vines = []; } ${STREETS} }`,
-    'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 1m;
-      eye_above = 32m; travel = (192m, 192m); projection_scale = 16;
+    'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = ${block}m;
+      eye_above = ${32 * block}m; travel = (192m, 192m); projection_scale = 16;
       terrain ground { preset = k.coast; size = (192m, 192m); }
       zone core { on = ground; scale = medium; density = k.inner; loops = 0; walk_width = 2; walk_surface = k.gravel; }
       path main { in = core; rank = local; street = k.lane; surface = k.gravel; }
@@ -115,8 +115,11 @@ const publish = async (
   };
 };
 
-const publishedHall = async (lanterns = ''): Promise<RegionalFixture> => {
-  const input = source(lanterns);
+export const publishedHall = async ({
+  lanterns = '',
+  block = 1,
+} = {}): Promise<RegionalFixture> => {
+  const input = source(lanterns, block);
   const read = [input.configuration, input.files, [...input.virtualLibraries!]];
   const key = fixtureKey({
     content: createHash('sha256').update(JSON.stringify(read)).digest('hex'),
@@ -167,9 +170,9 @@ const regionalPage = async (fixture: any) => {
 
 /** Run one group of scenes with the same crowded halls and a fresh WebGL context. */
 export const runHallScene = async (scene: string): Promise<void> => {
-  const fixture = await publishedHall(
-    'box { from = (5b, 1b, 4b); to = (7b, 3b, 5b); block = lamp; }',
-  );
+  const fixture = await publishedHall({
+    lanterns: 'box { from = (5b, 1b, 4b); to = (7b, 3b, 5b); block = lamp; }',
+  });
   const res = await runBrowserModule<{ ok: boolean; glErr: number }, unknown>(
     `
     import * as THREE from 'three';
