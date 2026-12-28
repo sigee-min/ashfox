@@ -284,6 +284,10 @@
           {
             "name": "fantasy_harbor",
             "path": "fantasy_harbor.ashfox"
+          },
+          {
+            "name": "watershed_frontier",
+            "path": "watershed_frontier.ashfox"
           }
         ],
         "modules": [],
@@ -322,6 +326,22 @@
             "subpath": "./market_stall",
             "path": "market_stall.ashfox"
           },
+          {
+            "subpath": "./landscape",
+            "path": "landscape.ashfox"
+          }
+        ],
+        "dependencies": []
+      }
+    },
+    {
+      "name": "watershed",
+      "root": "assets/module/watershed",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [],
+        "modules": [
           {
             "subpath": "./landscape",
             "path": "landscape.ashfox"
@@ -628,6 +648,15 @@
       },
       "format": "glb",
       "directory": "dist/worlds/fantasy_harbor"
+    },
+    {
+      "name": "watershed_frontier",
+      "entry": {
+        "packageName": "worlds",
+        "entryName": "watershed_frontier"
+      },
+      "format": "glb",
+      "directory": "dist/worlds/watershed_frontier"
     }
   ],
   "packs": [

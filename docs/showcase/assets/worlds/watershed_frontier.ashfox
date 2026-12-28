@@ -1,0 +1,96 @@
+ashfox 1
+// Follow the west bank from the high tarn through Rowan and Saltern to the tidal flats.
+world watershed_frontier {
+  import "std/world/surface/paths" as paths;
+  import "std/world/surface/masonry" as masonry;
+  import "std/world/prop/countryside" as trees;
+  import "std/world/actor/folk" as folk;
+  import "std/world/audio/beds" as beds;
+  import "../module/harbor/theme.ashfox" as town;
+  import "../module/watershed/landscape.ashfox" as valley;
+
+  seed = 417;
+  block = 1m;
+  look = town.sky;
+  audio = beds.sea_coast;
+  eye_above = 256m;
+  travel = (256m, 384m);
+  projection_scale = 2121;
+  terrain ground { preset = valley.firth; size = (256m, 384m); }
+
+  // Both villages share one public way. Rowan faces the cascade. Saltern faces the bar.
+  zone bank { on = ground; walk_width = 2; walk_surface = paths.country_lane; scale = medium; density = paths.village; loops = 0; civic = rowan; size = (132b, 344b); at = (-53b, 4b); frame = terrain; }
+  plaza overlook { in = bank; size = (7b, 7b); at = (-38b, -118b); frame = terrain; tolerance = 20b; style = paths.clearing; }
+  plaza rowan { in = bank; size = (11b, 9b); at = (-28b, -65b); frame = terrain; tolerance = 20b; style = paths.yard; }
+  plaza fold { in = bank; size = (7b, 7b); at = (-79b, -68b); frame = terrain; tolerance = 20b; style = paths.clearing; }
+  plaza orchard { in = bank; size = (7b, 7b); at = (-17b, 8b); frame = terrain; tolerance = 20b; style = paths.clearing; }
+  plaza saltern { in = bank; size = (13b, 11b); at = (-41b, 80b); frame = terrain; tolerance = 20b; style = town.market; }
+  plaza kilns { in = bank; size = (9b, 9b); at = (-94b, 96b); frame = terrain; tolerance = 20b; style = paths.yard; }
+  plaza marsh { in = bank; size = (7b, 7b); at = (-53b, 143b); frame = terrain; tolerance = 20b; style = paths.clearing; }
+
+  path falls { in = bank; rank = access; from = rowan; to = overlook; street = town.cape_trail; surface = paths.country_lane; }
+  path crofts { in = bank; rank = local; from = fold; to = rowan; street = paths.lane; surface = paths.country_lane; }
+  path descent { in = bank; rank = local; from = rowan; to = orchard; street = town.cape_trail; surface = paths.country_lane; }
+  path low_road { in = bank; rank = local; from = orchard; to = saltern; street = town.cape_trail; surface = paths.country_lane; }
+  path salt_row { in = bank; rank = local; from = saltern; to = kilns; street = paths.lane; surface = paths.paved_street; }
+  path tideway { in = bank; rank = access; from = saltern; to = marsh; street = town.cape_trail; surface = paths.country_lane; pier = masonry.deck; }
+
+  place cottages { in = bank; use = [town.red, town.terra]; count = 4; front = crofts; }
+  place hall { in = bank; use = town.watchhall; count = 1; front = rowan; }
+  place salt_houses { in = bank; use = [town.blue, town.terra]; count = 4; front = salt_row; }
+  place inn { in = bank; use = town.inn; count = 1; front = saltern; }
+  place stalls { in = bank; use = [town.stall_gold, town.stall_red]; count = 2; front = saltern; }
+  populate shepherds { along = crofts; use = folk.villager; count = 5; }
+  populate traders { along = salt_row; use = town.sailor; count = 4; }
+  populate freight { along = salt_row; use = town.freight_cart; count = 1; }
+  populate grain { along = saltern; use = trees.sacks; count = 2; }
+  populate bloom { in = bank; use = town.maple; count = 7; }
+  populate gulls { in = bank; use = town.gull; count = 5; }
+
+  // Conifers give way to birch above the farms and broadleaf woods on the lower meadows.
+  zone timberline { on = ground; scale = small; density = paths.woodland; size = (142b, 94b); at = (-99b, -146b); frame = terrain; }
+  populate firs { in = timberline; use = trees.spruce; count = 27; }
+
+  zone east_slope { on = ground; scale = small; density = paths.woodland; size = (124b, 108b); at = (99b, -121b); frame = terrain; }
+  populate pines { in = east_slope; use = trees.pine; count = 44; }
+
+  zone birch_wood { on = ground; scale = small; density = paths.woodland; size = (64b, 124b); at = (-127b, -42b); frame = terrain; }
+  populate birches { in = birch_wood; use = trees.birch; count = 44; }
+  populate border_pines { in = birch_wood; use = trees.pine; count = 18; }
+
+  zone meadow { on = ground; scale = small; density = paths.woodland; size = (76b, 63b); at = (-62b, 11b); frame = terrain; }
+  populate apples { in = meadow; use = trees.fruit_tree; count = 9; }
+  populate sheep { in = meadow; use = folk.sheep; count = 11; }
+  populate hedge { in = meadow; use = trees.oak; count = 20; }
+  populate flowers { in = meadow; use = trees.flowers; count = 51; }
+
+  // The fruit trees frame an open stretch of the lower tread.
+  zone low_row { on = ground; scale = small; density = paths.woodland; size = (9b, 12b); at = (60b, -40b); frame = terrain; }
+  populate low_apples { in = low_row; use = town.orchard; count = 2; }
+  zone end_row { on = ground; scale = small; density = paths.woodland; size = (9b, 10b); at = (79b, -3b); frame = terrain; }
+  populate end_apples { in = end_row; use = town.orchard; count = 2; }
+  zone high_row { on = ground; scale = small; density = paths.woodland; size = (11b, 18b); at = (84b, -41b); frame = terrain; }
+  populate high_apples { in = high_row; use = town.orchard; count = 3; }
+  zone orchard_rim { on = ground; scale = small; density = paths.woodland; size = (18b, 31b); at = (115b, -48b); frame = terrain; }
+  populate forest_edge { in = orchard_rim; use = trees.birch; count = 9; }
+  zone gill { on = ground; scale = small; density = paths.woodland; size = (25b, 33b); at = (-114b, -130b); frame = terrain; }
+  populate gill_firs { in = gill; use = trees.spruce; count = 8; }
+  zone east_meadow { on = ground; scale = small; density = paths.woodland; size = (31b, 25b); at = (101b, 78b); frame = terrain; }
+  populate east_oaks { in = east_meadow; use = trees.oak; count = 9; }
+
+  zone copse { on = ground; scale = small; density = paths.woodland; size = (83b, 72b); at = (-115b, 91b); frame = terrain; }
+  populate oaks { in = copse; use = trees.oak; count = 21; }
+  populate pasture { in = copse; use = trees.flowers; count = 26; }
+
+  zone headland { on = ground; scale = small; density = paths.woodland; size = (79b, 76b); at = (-106b, 165b); frame = terrain; }
+  populate windbreak { in = headland; use = trees.pine; count = 18; }
+
+  preview rowan_evening {
+    camera = perspective; at = (-24m, 32m, -59m); target = (-52m, 32m, -68m);
+    camera { fov = 60; } stage = golden_hour; weather = clear; size = (1440, 900);
+  }
+  preview upstream {
+    camera = perspective; at = (6m, 34m, -108m); target = (14m, 35m, -134m);
+    camera { fov = 60; } stage = noon; weather = clear; size = (1280, 720);
+  }
+}
