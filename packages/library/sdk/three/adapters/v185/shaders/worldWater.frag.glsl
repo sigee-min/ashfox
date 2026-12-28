@@ -783,8 +783,8 @@ void main() {
   float vertDepthM = boundaryM;
   vec3 refrN = normalize(mix(surfN, N, uRefraction));
   bool below = uIsUnderwater > 0.5;
-  vec3 ray = below ? refract(-V, -N, ASHFOX_WATER_IOR)
-                   : refract(-V, faceforward(refrN, -V, refrN), 1.0 / ASHFOX_WATER_IOR);
+  vec3 ray = refract(-V, below ? -refrN : faceforward(refrN, -V, refrN),
+                     below ? ASHFOX_WATER_IOR : 1.0 / ASHFOX_WATER_IOR);
   float side = below ? -1.0 : 1.0;
   float down = max(abs(ray.y), 0.001);
   if (uHasSceneDepth > 0.5) {
@@ -978,7 +978,7 @@ void main() {
   if (uIsUnderwater > 0.0) {
     // refract returns zero under total internal reflection. On the air
     // side use the transmitted angle for Fresnel at the critical boundary.
-    float winMask = 1.0 - ashfoxSchlickFresnel(dot(ray, N), ASHFOX_WATER_F0);
+    float winMask = 1.0 - ashfoxSchlickFresnel(dot(ray, refrN), ASHFOX_WATER_F0);
     vec3 winSky = vec3(0.0);
     if (winMask > 0.0) winSky = bedVisible ? refrBedCol : sampleEnvReflection(ray);
     float godRayGain = uGodRayStrength / ASHFOX_DEFAULT_GOD_RAY_STRENGTH;

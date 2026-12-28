@@ -293,6 +293,28 @@ vec4 ashfoxTestWaveSurface() {
           depthTex.image.data[0] = z; depthTex.needsUpdate = true;
           return [ssrTex, depthTex].map(tex => { u.uSceneColorMap.value = tex; return readCenter(); });
         });
+        // A striped landmark above two adjoining bodies. Vary only the right body's refraction.
+        const marks = new THREE.DataTexture(Uint8Array.from({ length: 128 }, (_, i) => (i & 4 ? 255 : 0)), 32, 1);
+        marks.needsUpdate = true; u.uSceneColorMap.value = marks; u.uIsUnderwater.value = 1;
+        cam.position.set(0, -2, 0); cam.lookAt(0, 0, -0.1);
+        const other = new THREE.Mesh(geo.clone(), mat);
+        other.geometry.setAttribute('uv1', new THREE.Float32BufferAttribute(Array(4).fill([0, 1 / 255]).flat(), 2));
+        mesh.position.x = 4; other.position.x = -4; scene.add(other);
+        const motion = u.uBodyMotion.value;
+        motion[1].copy(motion[0]); const saved = motion[0].clone();
+        for (const slope of [0.2, 0]) {
+          motion[0].z = slope;
+          const [a, b] = [0, 1].map(strength => {
+            motion[0].w = strength; readCenter();
+            const row = new Float32Array(128);
+            renderer.readRenderTargetPixels(rt, 0, 16, 32, 1, row);
+            return row;
+          });
+          if (a.slice(0, 64).some((x, i) => x !== b[i])) throw new Error('neighbour changed');
+          if (a.slice(64).some((x, i) => Math.abs(x - b[i + 64]) > 0.1) !== (slope > 0)) throw new Error('transmission slope ' + slope);
+        }
+        mesh.position.x = 0; scene.remove(other); other.geometry.dispose(); marks.dispose();
+        motion[0].copy(saved); u.uIsUnderwater.value = 0;
         // A red wall crosses the reflected ray at the waterline, just above it and clear of it.
         cam.position.set(0, 0.65, 3.5); cam.lookAt(0, 0, -1.5);
         u.uBodyMotion.value[0].z = 0; u.uSceneColorMap.value = ssrTex;
