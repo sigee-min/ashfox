@@ -1,7 +1,5 @@
-import { isMainThread } from 'node:worker_threads';
 import {
   collectModelCueTarget,
-  waitForMeshoptEncoder,
   type AshfoxSettingsOverride,
   type DirectoryFile,
   type ModelDamageStateMeta,
@@ -14,27 +12,12 @@ import {
   deliverNonWorldTarget,
   prepareNonWorldDelivery,
 } from '../bundle/delivery/nonWorld';
-import { projectCheckReply } from './checkReply';
-import './nodeHash';
 import {
   LINEAGE_PLACEHOLDER_KEY,
-  replyNonWorldByteViews,
-  runBuildSoundTask,
-  startEntryPoolWorker,
-  type EntryWorkerTaskInput,
   type NonWorldWorkerTaskInput,
   type NonWorldWorkerTaskResult,
   type TargetOutput,
 } from './workerCore';
-
-if (!isMainThread) {
-  void waitForMeshoptEncoder();
-}
-
-const runCheckNonWorldTask = (
-  task: Extract<NonWorldWorkerTaskInput, { readonly kind: 'check-entry' }>,
-): NonWorldWorkerTaskResult =>
-  projectCheckReply(checkNonWorldSnapshot(task, task.settings).products[0]!);
 
 const deliverNonWorldTargets = async (
   audited: ReturnType<typeof prepareNonWorldDelivery>,
@@ -170,43 +153,6 @@ const runBuildModelTask = async (
   };
 };
 
-type BuildKind = Exclude<NonWorldWorkerTaskInput['kind'], 'check-entry'>;
-type BuildTask<K extends BuildKind> = Extract<NonWorldWorkerTaskInput, { readonly kind: K }>;
-type BuildHandler<K extends BuildKind> = (
-  task: BuildTask<K>,
-) => Promise<NonWorldWorkerTaskResult> | NonWorldWorkerTaskResult;
-
-const bindBuild = <K extends BuildKind>(kind: K, run: BuildHandler<NoInfer<K>>) =>
-  Object.freeze({ kind, run });
-
-export const modelBuild = bindBuild('build-model', runBuildModelTask);
-export const spriteBuild = bindBuild('build-sprite', runBuildSpriteTask);
-export const structureBuild = bindBuild('build-structure', runBuildStructureTask);
-export const soundBuild = bindBuild('build-sound', runBuildSoundTask);
-// Keep the VFX compiler out of every other narrow entry's dependency graph.
-export const bindVfxBuild = (run: BuildHandler<'build-vfx'>) => bindBuild('build-vfx', run);
-
-const matchesBuild = <K extends BuildKind>(
-  task: EntryWorkerTaskInput,
-  kind: K,
-): task is BuildTask<K> => task.kind === kind;
-
-export const createNonWorldWorker = <K extends BuildKind>(
-  build: Readonly<{ kind: K; run: BuildHandler<K> }>,
-) => {
-  const executeWorkerTask = async (
-    task: EntryWorkerTaskInput,
-  ): Promise<NonWorldWorkerTaskResult> => {
-    await waitForMeshoptEncoder();
-    if (task.kind === 'check-entry') return runCheckNonWorldTask(task);
-    if (matchesBuild(task, build.kind)) return build.run(task);
-    throw new BuildFailure(
-      'build.worker',
-      `Build entry does not support task kind "${task.kind}"`,
-      3,
-    );
-  };
-  const startPoolWorker = (): void =>
-    startEntryPoolWorker(executeWorkerTask, replyNonWorldByteViews);
-  return Object.freeze({ executeWorkerTask, startPoolWorker });
-};
+export const modelBuild = { 'build-model': runBuildModelTask };
+export const spriteBuild = { 'build-sprite': runBuildSpriteTask };
+export const structureBuild = { 'build-structure': runBuildStructureTask };

@@ -1,5 +1,10 @@
-import { parentPort, type MessagePort } from 'node:worker_threads';
+import { isMainThread, parentPort, type MessagePort } from 'node:worker_threads';
 import { compileSoundRecipe, type SoundProduct } from '@ashfox/audio-core';
+import {
+  waitForMeshoptEncoder,
+  collectModelCueTarget,
+  vfxExportWarnings,
+} from '@ashfox/engine-core/exports/nonWorld';
 import type {
   AshfoxSettingsOverride,
   DirectoryFile,
@@ -18,10 +23,18 @@ import {
   type MetadataByKind,
   type DiskCacheContext,
 } from '../bundle/contract';
-import type { DeliveryTarget, ProductKind } from '../bundle/delivery/contract';
+import type {
+  DeliveryTarget,
+  ProductKind,
+  NonWorldCompiledProduct,
+} from '../bundle/delivery/contract';
 import { assertSoundGate } from '../bundle/delivery/sound';
 import { failureMessage } from '../bundle/failure';
-import { collectOwnedTransfers, type WorkerEventEmitter } from './workerPool';
+import { collectOwnedTransfers } from './workerPool';
+import { checkNonWorldSnapshot } from '../bundle/compileCore';
+import './nodeHash';
+import type { GroundReply, GroundTask } from '../bundle/regional/gate';
+import type { RegionalTileReply, RegionalTileTask } from './regionalTileTask';
 
 export type TargetExportSpec = DeliveryTarget & Readonly<{ directory: string }>;
 
@@ -148,10 +161,92 @@ export const runBuildSoundTask = (task: BuildSoundTaskInput): NonWorldWorkerTask
   };
 };
 
-export function* replyNonWorldByteViews(
-  value: NonWorldWorkerTaskResult,
-): IterableIterator<Uint8Array> {
+export const projectCheckReply = (
+  product: NonWorldCompiledProduct,
+): Extract<NonWorldWorkerTaskResult, { readonly kind: 'check-entry' }> => {
+  return {
+    kind: 'check-entry',
+    productKind: product.kind,
+    entry: product.entry,
+    ...(product.kind === 'structure' ? { audit: product.structure.audit } : {}),
+    ...(product.kind === 'vfx' ? { warnings: vfxExportWarnings(product) } : {}),
+    ...(product.kind === 'model'
+      ? {
+          cueSummary: collectModelCueTarget(
+            product.entry.entryName,
+            product.sourcePath,
+            product.model,
+            product.hooks,
+            product.telemetry?.anchors?.map((a) => a.id),
+          ),
+        }
+      : {}),
+  };
+};
+
+export const soundBuild = { 'build-sound': runBuildSoundTask };
+
+export type WorkerTaskInput = EntryWorkerTaskInput | RegionalTileTask | GroundTask;
+type Reply<T extends WorkerTaskInput> = T extends GroundTask
+  ? GroundReply
+  : T extends RegionalTileTask
+    ? RegionalTileReply
+    : NonWorldWorkerTaskResult;
+type Handler<T extends WorkerTaskInput> = (task: T) => Reply<T> | Promise<Reply<T>>;
+type BuildHandlers = {
+  [T in Exclude<WorkerTaskInput, { kind: 'check-entry' }> as T['kind']]: Handler<T>;
+};
+
+export const createWorker = <T extends WorkerTaskInput = EntryWorkerTaskInput>(
+  builds: WorkerTaskInput extends T ? BuildHandlers : Partial<BuildHandlers>,
+) => {
+  if (!isMainThread) void waitForMeshoptEncoder();
+  const runCheckNonWorldTask = (task: Extract<WorkerTaskInput, { kind: 'check-entry' }>) =>
+    projectCheckReply(checkNonWorldSnapshot(task, task.settings).products[0]!);
+  const handlers = { ...builds, 'check-entry': runCheckNonWorldTask };
+  const executeWorkerTask = async (task: T): Promise<Reply<T>> => {
+    const kind = task?.kind;
+    if (typeof kind !== 'string' || !Object.hasOwn(handlers, kind))
+      throw new BuildFailure('build.worker', `Build entry does not support task kind "${kind}"`, 3);
+    await waitForMeshoptEncoder();
+    const run = handlers[kind] as Handler<T>;
+    return run(task);
+  };
+  const startPoolWorker = () => {
+    if (!parentPort) return;
+    const parent = parentPort;
+    parent.on(
+      'message',
+      async ({ id, payload, port }: { id: number; payload: T; port?: MessagePort }) => {
+        const reply = port ?? parent;
+        try {
+          const value = await executeWorkerTask(payload);
+          reply.postMessage({ id, ok: true, value }, collectOwnedTransfers(replyByteViews(value)));
+        } catch (error) {
+          reply.postMessage({ id, ok: false, ...failureMessage(error) });
+        } finally {
+          if (port) {
+            port.close();
+            parent.postMessage({ id });
+          }
+        }
+      },
+    );
+  };
+  return Object.freeze({ executeWorkerTask, startPoolWorker });
+};
+
+function* replyByteViews(value: Reply<WorkerTaskInput>): IterableIterator<Uint8Array> {
   switch (value.kind) {
+    case 'check-entry':
+    case 'check-regional-ground':
+      return;
+    case 'build-regional-tile':
+      // Only the receiving walk retains the tile. Pool jobs have no edit history.
+      yield value.built.glb;
+      if (value.built.voxels) yield* value.built.voxels.slices;
+      for (const file of value.built.sidecars) yield file.bytes;
+      return;
     case 'build-entry':
       for (const target of value.targets) {
         for (const file of target.files) yield file.bytes;
@@ -160,32 +255,9 @@ export function* replyNonWorldByteViews(
     case 'build-sound':
       for (const sound of value.sounds) yield sound.wav;
       return;
-    case 'check-entry':
-      return;
+    default: {
+      const unexpected: never = value;
+      throw new BuildFailure('build.worker', `Unexpected worker reply ${String(unexpected)}`, 3);
+    }
   }
 }
-
-export const startEntryPoolWorker = <TTask, TResult>(
-  execute: (task: TTask, emitEvent?: WorkerEventEmitter) => Promise<TResult>,
-  byteViews: (value: TResult) => Iterable<Uint8Array>,
-): void => {
-  if (!parentPort) return;
-  parentPort.on('message', async (msg: { id: number; payload: TTask; port?: MessagePort }) => {
-    const { id, port } = msg;
-    const emitEvent: WorkerEventEmitter = (event, value) => {
-      parentPort!.postMessage({ id, event, value });
-    };
-    const reply = port ?? parentPort!;
-    try {
-      const value = await execute(msg.payload, emitEvent);
-      reply.postMessage({ id, ok: true, value }, collectOwnedTransfers(byteViews(value)));
-    } catch (error) {
-      reply.postMessage({ id, ok: false, ...failureMessage(error) });
-    } finally {
-      if (port) {
-        port.close();
-        parentPort!.postMessage({ id });
-      }
-    }
-  });
-};

@@ -4,9 +4,11 @@ import path from 'node:path';
 import {
   checkNodeSnapshot,
   compileNodeBundle,
+  executeWorkerTask,
   readSnapshot,
   type CompiledBundle,
 } from '@ashfox/asset-build';
+import { executeWorkerTask as executeModel } from '@ashfox/asset-build/entries/model';
 import type { AshfoxSettingsOverride } from '@ashfox/engine-core/exports/nonWorld';
 import { compileDirectoryWorkspace } from '@ashfox/engine-core/exports/workspace';
 import { planWorkspaceExecution } from '../../src/node/entryPlan';
@@ -40,6 +42,18 @@ const cacheFiles = (dir: string): string[] =>
     .map((n) => path.join(dir, n));
 
 withTempDir('ashfox-cache-meta-', async (temp) => {
+  for (const payload of ['null', '{}', '{"kind":"constructor"}', '{"kind":"unknown"}']) {
+    await assert.rejects(executeWorkerTask(JSON.parse(payload)), { code: 'build.worker' });
+  }
+  await assert.rejects(
+    executeModel({
+      kind: 'build-sound',
+      entryPath: 'ignored',
+      auditTarget: null,
+      resolvedRecipe: {},
+    }),
+    { code: 'build.worker' },
+  );
   const snapshot = fixture(path.join(temp, 'workspace'), 'build');
   const buildDir = path.join(temp, 'build-cache');
   const options = {
