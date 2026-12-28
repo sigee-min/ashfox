@@ -306,6 +306,8 @@ fn masked_props_share_room_material_without_dressing_foliage() {
         let weather = wall.extension.params;
         assert_eq!((weather.daylight, weather.cloud_cover), sky);
         assert!(w.get::<MeshMaterial3d<StandardMaterial>>(leaf).is_some());
+        type Wet = Messages<AssetEvent<AshfoxWetMaterial>>;
+        let mut changes = w.resource::<Wet>().get_cursor_current();
         type Changes = Messages<AssetEvent<AshfoxGlassMaterial>>;
         let mut events = w.resource::<Changes>().get_cursor_current();
         app.update();
@@ -315,6 +317,7 @@ fn masked_props_share_room_material_without_dressing_foliage() {
                 .next()
                 .is_none()
         );
+        assert!(changes.read(app.world().resource::<Wet>()).next().is_none());
         if let Some(old) = previous.replace(root) {
             app.world_mut().despawn(old);
         }
@@ -333,6 +336,24 @@ fn masked_props_share_room_material_without_dressing_foliage() {
             bytes,
         );
         assert_eq!(held, *usage.get_or_insert(held));
+    }
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::from_millis(16),
+    ));
+    for rain in [0., 1.] {
+        app.insert_resource(AshfoxWetnessState {
+            rain_intensity: rain,
+            ..default()
+        });
+        app.update();
+        let params = |app: &App| {
+            let materials = app.world().resource::<Assets<AshfoxWetMaterial>>();
+            materials.iter().next().unwrap().1.extension.params
+        };
+        let before = params(&app);
+        app.update();
+        assert_eq!(before.rain_intensity, rain);
+        assert_eq!(params(&app).ripple_time > before.ripple_time, rain > 0.);
     }
     app.world_mut().despawn(previous.unwrap());
 }

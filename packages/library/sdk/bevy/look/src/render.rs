@@ -1390,9 +1390,23 @@ fn sync_wet_materials(
                 .as_deref()
                 .copied()
                 .unwrap_or_else(|| AshfoxWetnessState::from_plan(plan));
-            mat.extension.params.apply_state(plan, wet, t);
-            mat.extension.layers.glow_gain = plan.emissive.stage_gain;
-            (mat.extension.layers.room_end, mat.extension.rooms) = rooms.fields.binding(ck.key());
+            let current = &mat.extension;
+            let mut params = current.params;
+            params.apply_state(plan, wet, if wet.rain_intensity > 0. { t } else { 0. });
+            let gain = plan.emissive.stage_gain;
+            let (end, image) = rooms.fields.binding(ck.key());
+            // Dereferencing AssetMut mutably queues a full material rebuild, including layer tables.
+            if current.params != params
+                || current.layers.glow_gain != gain
+                || current.layers.room_end != end
+                || current.rooms != image
+            {
+                let extension = &mut mat.extension;
+                extension.params = params;
+                extension.layers.glow_gain = gain;
+                extension.layers.room_end = end;
+                extension.rooms = image;
+            }
         }
     }
 }
