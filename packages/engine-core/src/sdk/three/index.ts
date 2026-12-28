@@ -1,4 +1,3 @@
-import { worldLightFixtures } from '../../../../library/sdk/spec/lightFixtures';
 import {
   resolveSdkMajor,
   type GeneratedSdkFile,
@@ -28,7 +27,7 @@ const THREE_HEADER = [
 ].join('\n');
 
 /** Host-neutral spec modules inlined verbatim ahead of the Three.js runtime modules. */
-const THREE_SPEC_MODULES: readonly string[] = [
+const THREE_SPEC_INPUTS = [
   'ambience.ts',
   'timeStages.ts',
   'wire.ts',
@@ -38,7 +37,9 @@ const THREE_SPEC_MODULES: readonly string[] = [
   'atmo.ts',
   'look.ts',
   'temporalCamera/index.ts',
-  'post.ts',
+];
+
+const THREE_SPEC_MODULES = [
   'lightFixtures.ts',
   'pointShadows.ts',
   'surface.ts',
@@ -405,21 +406,18 @@ export const emitThreeSdk = (options?: SdkGenerationOptions): readonly Generated
   const shaders = createShaderTable(major, library);
   const strip = (source: string, key: string): string =>
     stripImportsAndCollectShaders(source, key, shaders);
-  const fixtureSeed = worldLightFixtures
-    .entries()
-    .map(([id, weight]) => [id, weight, worldLightFixtures.require(id).halo] as const);
   const inventory = discoverLookPhase2Inventory('three', major, library);
   const discoveredSpecs = inventory.producers.flatMap((p) => p.specs);
   const discoveredCore = inventory.producers.flatMap((p) => p.core);
-  const postSpecIdx = THREE_SPEC_MODULES.indexOf('post.ts');
-  const specBeforePost = THREE_SPEC_MODULES.slice(0, postSpecIdx);
-  const specFromPost = THREE_SPEC_MODULES.slice(postSpecIdx);
+  const spec = (file: string) => strip(readSdkSpecFile(file), `spec/${file}`);
   const moduleSections = [
     readEmbeddedSource('language/motion.ts'),
     strip(readEmbeddedSource('language/poseBindings.ts'), 'language/poseBindings.ts'),
-    ...specBeforePost.map((file) => strip(readSdkSpecFile(file), `spec/${file}`)),
+    ...THREE_SPEC_INPUTS.map(spec),
     ...discoveredSpecs.map((file) => strip(file.content, file.key)),
-    ...specFromPost.map((file) => strip(readSdkSpecFile(file), `spec/${file}`)),
+    spec('post.ts'),
+    strip(readEmbeddedSource('content/lightRegistry.ts'), 'content/lightRegistry.ts'),
+    ...THREE_SPEC_MODULES.map(spec),
     ...THREE_CORE_CONTRACT_MODULES.map((file) =>
       strip(readSdkCoreFile('three', file), `three/core/${file}`),
     ),
@@ -462,7 +460,7 @@ export const emitThreeSdk = (options?: SdkGenerationOptions): readonly Generated
     ].join('\n'),
   ];
   const bodyModules = [
-    `const WORLD_LIGHT_SEED = ${JSON.stringify(fixtureSeed)} as const;`,
+    readEmbeddedSource('content/lightFixtures.ts'),
     ...shaders.emit(),
     ...moduleSections,
   ];
