@@ -13,12 +13,12 @@ import { normalizeTerrain } from '../../src/compiler/world/regions';
 import { sampleBaseTicks } from '../../src/compiler/world/regions/catchment';
 import { encodeGlbContainer, parseGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import { checkRegionalGround } from '../../src/export/targets/gltf/world/regional/check';
-import { cutLeaf } from '../../src/export/targets/gltf/world/regional/leafInput';
+import { cutLeaf, sliceOf } from '../../src/export/targets/gltf/world/regional/leafInput';
 import { exteriorOf } from '../../src/export/targets/gltf/world/regional/exterior';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { decodePrimitive, parseGlb, readAccessor } from '../support/glb';
 import { registerTest } from '../support/pending';
-import { cube, poolOf, NEAR, deliveryWorld, ready } from '../support/regionaldelivery';
+import { BANDED, cube, poolOf, NEAR, deliveryWorld, ready } from '../support/regionaldelivery';
 
 /** Each hard limit of a finished regional world refuses bytes that pass it by (#3720). */
 type Edit = (bytes: Buffer) => Uint8Array;
@@ -239,6 +239,9 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
     const x = (i % (side + 2 * pad)) - pad;
     ground[i] = x < 10 ? 34 - x - Math.max(0, x - 5) : 10;
   }
+  const grass = context.ground.skins[context.ground.rock]![0]!;
+  input.columns.surface.fill(grass.top);
+  input.columns.lip.fill(grass.side);
   input.columns.rock.fill(context.layers.bridge);
   const slope = delivery.runRegionalJob({ kind: 'leaf', input }, context);
   // One half-block of soil must reach both editable terrain and bounced light.
@@ -269,6 +272,67 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
   assert.deepEqual(layers(4), new Set([input.columns.surface[start + 3]]));
   assert.deepEqual(layers(6), layers(4));
   assert.deepEqual(layers(10), new Set([input.columns.lip[start + 9], context.layers.bridge]));
+  // A tall cut in each kind of ground. Read the delivered wall and editable materials.
+  const base = regional.regionalTile(plan, { tx: 0, tz: 0 });
+  const cliff = regional.exteriorTile(plan, base.terrain);
+  const { ids, skins, soil: dirt, rock } = context.ground;
+  const top = plan.ground.surfaceOf.top,
+    paving = ids.indexOf('kit.gravel');
+  const sideOf = (id: number) => skins[id]![0]!.side;
+  const face = { paving: ids[paving]!, material: 0 };
+  const rows = [
+    ['rock', rock, rock, rock],
+    ['top', top, dirt, rock],
+    ['built', paving, paving, rock],
+    ['top', top, paving, paving],
+  ] as const;
+  cliff.terrain.waterKind.fill(0);
+  cliff.heights.fill(10);
+  const contacts: regional.ContactCell[] = [],
+    streets: regional.GroundCell[] = [];
+  for (const [j, [role, surface]] of rows.entries()) {
+    const x = 4 * j + 1;
+    for (const z of [2, 3])
+      for (const u of [x - 1, x]) {
+        const i = z * side + u;
+        cliff.heights[i] = 32;
+        cliff.columns.role[i] = regional.GROUND_ROLES.indexOf(role);
+        cliff.columns.surface[i] = surface;
+        const cell = { x: u, z, y: 32 };
+        if (j === 3) contacts.push({ ...cell, bearing: true, face });
+        if (role === 'built')
+          streets.push({ ...cell, ...face, surface: 'street', shape: 'block', facing: null });
+      }
+  }
+  const slice = sliceOf({ ...cliff, ground: streets, contacts }, context);
+  const cutInput = cutLeaf([0, 0], () => slice, context, new Set());
+  for (const soilDepthTicks of [0, 4]) {
+    const ctx = { ...context, ground: { ...context.ground, soilDepthTicks } };
+    const child = delivery.runRegionalJob({ kind: 'leaf', input: cutInput }, ctx);
+    const coarse = delivery.runRegionalJob(
+      { kind: 'parent', level: 1, x: 0, z: 0, children: Array(4).fill(child), rim },
+      ctx,
+    );
+    for (const { glb } of [child, coarse]) {
+      const { doc, bin } = parseGlb(glb);
+      const m = decodePrimitive(doc, bin, doc.nodes[0]!, 0);
+      for (const [j, [role, , band, deep]] of rows.entries()) {
+        const wall = new Map<number, number>();
+        for (let k = 0; k < m.indices.length; k += 6) {
+          const v = m.indices[k]!;
+          if (m.positions[3 * v] !== 4 * j + 2 || m.normals[3 * v] !== 1) continue;
+          const ys = Array.from(m.indices.slice(k, k + 6), (i) => m.positions[3 * i + 1]!);
+          for (let y = Math.min(...ys); y < Math.max(...ys); y++)
+            wall.set(y, Math.round(m.uv1[2 * v + 1]! * 255));
+        }
+        assert.deepEqual(
+          [wall.get(14), wall.get(13), wall.get(12)],
+          [soilDepthTicks ? band : deep, soilDepthTicks ? band : deep, deep].map(sideOf),
+          role,
+        );
+      }
+    }
+  }
   // A deep floor also puts the border walls beyond one integer UV span.
   const { glb } = delivery.runRegionalJob(ring.jobOf(9, 1, 1), {
     ...context,
@@ -326,7 +390,7 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
 
 const run = async (): Promise<void> => {
   await ready();
-  const { plan, world } = deliveryWorld(NEAR);
+  const { plan, world } = deliveryWorld(NEAR, BANDED);
   const root = mkdtempSync(join(tmpdir(), 'ashfox-gate-'));
   try {
     let context: delivery.RegionalContext | undefined;
@@ -365,7 +429,7 @@ const run = async (): Promise<void> => {
       assert.deepEqual([...readAccessor(doc, bin, 0)], [0, 0, 0, 1, 0, 0, 0, 1, 0]);
     }
     await limits(first.directory, root);
-    wideTile(plan, context!);
+    wideTile(plan, { ...context!, ground: { ...context!.ground, soilDepthTicks: 0 } });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

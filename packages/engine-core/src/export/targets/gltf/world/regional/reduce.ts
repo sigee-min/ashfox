@@ -78,8 +78,11 @@ const reduceGround = (cells: readonly Cell[], out: Columns, at: number): number 
   const { pick, wet, flags } = groundOf(cells);
   const ground = median(pick.map((cell) => cell.from.ground[cell.at]!));
   out.ground[at] = ground;
-  for (const skin of ['surface', 'lip', 'soil', 'rock'] as const) {
-    out[skin][at] = mostCommon(pick.map((cell) => cell.from[skin][cell.at]!));
+  // Keep the winning surface and its whole wall together, including authored facings.
+  const surface = mostCommon(pick.map((cell) => cell.from.surface[cell.at]!));
+  const chosen = pick.find((cell) => cell.from.surface[cell.at] === surface)!;
+  for (const skin of ['surface', 'lip', 'soil', 'rock', 'surfaceId', 'soilId', 'rockId'] as const) {
+    out[skin][at] = chosen.from[skin][chosen.at]!;
   }
   out.flags[at] = flags | (flagged(cells, COLUMN_FLAG.steep).length ? COLUMN_FLAG.steep : 0);
   if (wet.length > 0) {

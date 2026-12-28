@@ -76,6 +76,10 @@ export const KIT = `ashfox 1 module kit { import "std/world/surface/terrain" as 
   export design grit : surface { tiles = [grit]; texture = ink; flags = { natural = true; }; }
   export structure hall = "./kiln.ashfox" { plinth = 2b; foundation = gravel; vines = []; }
   export prop post = "./post.ashfox"; ${STREETS} }`;
+export const BANDED = KIT.replace(
+  'top = ground.GrassTopSurface;',
+  'top = ground.MossSurface; rock = ground.GrassTopSurface; rock_slope = 0.5; soil = ground.DirtSurface; soil_depth = 2m;',
+).replace('block = ground.GrassTopSurface;', 'block = ground.AlpineRockSurface;');
 export const WORLD = `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 1m;
   eye_above = 32m; travel = (192m, 192m); projection_scale = 107;
   terrain ground { preset = k.coast; size = (192m, 192m); }
@@ -153,7 +157,7 @@ export const poolOf = (jobs: number) => (context: delivery.RegionalContext) => {
   return { size: 4, run, close: async () => undefined };
 };
 /** The public loader over the published files; only the GPU and its texture reader are faked. */
-export const hosted = async (root: string): Promise<void> => {
+export const hosted = async (root: string, banded = false): Promise<void> => {
   const held = new Set<THREE.Texture | THREE.BufferGeometry>();
   const hold = <T extends THREE.Texture | THREE.BufferGeometry>(thing: T): T => {
     thing.addEventListener('dispose', () => held.delete(thing));
@@ -235,6 +239,27 @@ export const hosted = async (root: string): Promise<void> => {
   assert.deepEqual(world.save(), changed);
   assert.equal(events, 3);
   stop();
+  if (banded) {
+    const rock = 'terrain.GrassTopSurface';
+    // At the tile seam, read both blocks below the lip and the first deep block.
+    for (const [z, band] of [
+      [56, rock],
+      [-48, 'kit.gravel'],
+      [57, 'terrain.DirtSurface'],
+    ] as const) {
+      for (const y of [4, 3, 2]) {
+        const cell = [0, y, z] as const;
+        const material = y === 2 ? rock : band;
+        for (const action of ['break', 'place'] as const)
+          assert.ok(
+            'revision' in world.applyEdits(world.revision, [{ action, cell, material }]),
+            cell.join(),
+          );
+        assert.ok('revision' in world.restore(world.revision, empty));
+        assert.deepEqual(world.save(), empty);
+      }
+    }
+  }
   for (const tile of world.root.children.filter((child) => child.name.startsWith('tile_')))
     for (const mesh of tile.children) hold((mesh as THREE.Mesh).geometry);
   assert.ok(held.size > 3, 'nothing to release');

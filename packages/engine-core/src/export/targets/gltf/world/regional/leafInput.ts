@@ -4,7 +4,7 @@
  */
 import { REGIONAL_LEAF_PAD as LEAF_PAD } from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
 import type { CardinalDir } from '../../../../../compiler/world/access';
-import type { PlacedObject } from '../../../../../compiler/world/regional';
+import { GROUND_ROLES, type PlacedObject } from '../../../../../compiler/world/regional';
 import type { PlacedStructure, RegionalTile } from '../../../../../compiler/world/regional';
 import { columnAt, copyRun, createColumns, turned } from './columns';
 import { isWay } from './way';
@@ -61,7 +61,9 @@ const objectPlacement = (object: PlacedObject, context: RegionalContext): Placem
   };
 };
 
-/** Every column takes the skin, soil and rock the plan gives it. */
+const ROCK = GROUND_ROLES.indexOf('rock');
+
+/** A rock outcrop continues its chosen side down to the deep rock boundary. */
 const skin = (columns: Columns, tile: RegionalTile, context: RegionalContext): void => {
   const { skins, soil, rock } = context.ground;
   const planned = tile.columns;
@@ -70,7 +72,10 @@ const skin = (columns: Columns, tile: RegionalTile, context: RegionalContext): v
     columns.surfaceId[at] = planned.surface[at]!;
     columns.surface[at] = top.top;
     columns.lip[at] = top.side;
-    columns.soil[at] = skins[soil]![planned.soil[at]!]!.side;
+    const exposed = planned.role[at] === ROCK;
+    columns.soilId[at] = exposed ? planned.surface[at]! : soil;
+    columns.soil[at] = exposed ? top.side : skins[soil]![planned.soil[at]!]!.side;
+    columns.rockId[at] = rock;
     columns.rock[at] = skins[rock]![planned.rock[at]!]!.side;
   }
 };
@@ -81,12 +86,20 @@ const build = (columns: Columns, tile: RegionalTile, context: RegionalContext): 
   const { skins, ids } = context.ground;
   const facing = (at: number, face: NonNullable<RegionalTile['ground'][number]['face']>) => {
     const id = ids.indexOf(face.paving);
-    columns.facingId[at] = id;
+    columns.soilId[at] = id;
+    columns.rockId[at] = id;
     const side = skins[id]![face.material]!.side;
     columns.soil[at] = side;
     columns.rock[at] = side;
     return side;
   };
+  // Only a bound paving replaces soil. A bridge carries its paving on the deck.
+  for (const cell of tile.ground) {
+    if (cell.surface === 'bridge' || cell.paving === undefined) continue;
+    const at = columnAt(columns, cell.x - minX, cell.z - minZ);
+    columns.soilId[at] = columns.surfaceId[at]!;
+    columns.soil[at] = columns.lip[at]!;
+  }
   // A foundation shows from the top edge of its column; a quay face may take over below that.
   for (const cell of tile.contacts) {
     if (!cell.face) continue;
