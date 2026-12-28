@@ -1,27 +1,8 @@
-import * as THREE from 'three';
-import {
-  applyWorldInitialLod0,
-  computeRenderedSceneBounds,
-  computeWorldFrustumPlanes,
-  framePerspectiveOptically,
-} from '../../../packages/library/sdk/three/adapters/v185/index.ts';
-import { loadGlbFromCache } from '../../../packages/render-core/src/glbCache.ts';
-import { poseAssetForThumbnail } from '../../../packages/render-core/src/viewer/playback.ts';
-import {
-  createViewportHost,
-  runWithSharedRenderer,
-} from '../../../packages/render-core/src/viewer/viewportHost.ts';
-import {
-  configureStudioRenderer,
-  createStudioEnvironment,
-  fitDirectionalShadowBounds,
-} from '../../../packages/render-core/src/viewportEnvironment.ts';
-import { disposeObjectResources, landingLook, loadWorldRuntime, renderWorld } from './scene.js';
+import { renderThumbnail } from '@ashfox/render-core';
 import { normalizeThumbSpec, thumbSpecKey } from './thumbSpec.js';
 
 const THUMB_WIDTH = 640;
 const THUMB_HEIGHT = 480;
-const STUDIO_THUMB_BG = '#151a21';
 
 const snapCanvasOutput = (canvas, asDataUrl) =>
   asDataUrl || typeof canvas.toBlob !== 'function'
@@ -33,119 +14,12 @@ const snapCanvasOutput = (canvas, asDataUrl) =>
         ),
       );
 
-const captureInto2d = (captureCanvas, ctx2d, glCanvas, fillBg) => {
-  if (fillBg) {
-    ctx2d.fillStyle = fillBg;
-    ctx2d.fillRect(0, 0, THUMB_WIDTH, THUMB_HEIGHT);
-  } else {
-    ctx2d.clearRect(0, 0, THUMB_WIDTH, THUMB_HEIGHT);
-  }
-  ctx2d.drawImage(glCanvas, 0, 0, THUMB_WIDTH, THUMB_HEIGHT);
-  return captureCanvas;
-};
-
-const renderWorldThumb = async (captureCanvas, ctx2d, spec, asDataUrl) => {
-  const worldScene = new THREE.Scene();
-  const frustumCam = new THREE.PerspectiveCamera(46, THUMB_WIDTH / THUMB_HEIGHT, 0.25, 4000);
-  // A world loads against the shared renderer, which a host that never draws keeps alive. The load
-  // stays outside the borrow lock so frames stay responsive.
-  const keeper = createViewportHost(document.createElement('div'), { canDraw: () => false });
-  let prepared = null;
-  try {
-    const { runtime, world } = await loadWorldRuntime({
-      scene: worldScene,
-      renderer: keeper.renderer,
-      camera: frustumCam,
-      src: spec.src,
-    });
-    prepared = { runtime, world };
-    const spawn = world.root.userData.worldMeta.cameraSpawn;
-    const frustum = computeWorldFrustumPlanes(world.root);
-    frustumCam.near = frustum.near;
-    frustumCam.far = frustum.far;
-    frustumCam.position.set(...spawn.position);
-    frustumCam.lookAt(...spawn.target);
-    frustumCam.updateMatrixWorld(true);
-    frustumCam.updateProjectionMatrix();
-    const { failed, lastError } = await world.streamAround(frustumCam);
-    if (failed) throw new Error(`World ${spec.src} did not load: ${lastError}`);
-    await runWithSharedRenderer((renderer) => {
-      try {
-        configureStudioRenderer(renderer);
-        renderer.setPixelRatio(1);
-        renderer.setSize(THUMB_WIDTH, THUMB_HEIGHT, false);
-        renderer.setRenderTarget(null);
-        renderer.setViewport(0, 0, THUMB_WIDTH, THUMB_HEIGHT);
-        renderer.setScissorTest(false);
-        world.attachAtmosphere(renderer, frustumCam);
-        world.updateStill(frustumCam, 1.2);
-        renderWorld(world, frustumCam);
-        captureInto2d(captureCanvas, ctx2d, renderer.domElement, null);
-      } finally {
-        runtime.dispose();
-        prepared = null;
-      }
-    });
-    return await snapCanvasOutput(captureCanvas, asDataUrl);
-  } finally {
-    prepared?.runtime.dispose();
-    keeper.dispose();
-  }
-};
-
-const renderAssetThumb = async (captureCanvas, ctx2d, studioScene, camera, spec, asDataUrl) => {
-  const gltf = await loadGlbFromCache(spec.src);
-  let pose = null;
-  try {
-    studioScene.add(gltf.scene);
-    applyWorldInitialLod0(gltf.scene);
-    pose = poseAssetForThumbnail(gltf.scene, gltf.animations, spec.domain, spec.peakTimeSec);
-    const box = computeRenderedSceneBounds(gltf.scene);
-    framePerspectiveOptically(camera, box, {
-      azimuth: spec.domain === 'vfx' ? Math.PI + 0.58 : Math.PI + 0.65,
-      elevation: spec.domain === 'structure' ? 0.42 : 0.34,
-      padding: spec.domain === 'vfx' ? 1.16 : 1.14,
-    });
-    await runWithSharedRenderer((renderer) => {
-      let studio = null;
-      try {
-        configureStudioRenderer(renderer);
-        renderer.setPixelRatio(1);
-        renderer.setSize(THUMB_WIDTH, THUMB_HEIGHT, false);
-        studio = createStudioEnvironment(renderer, studioScene, camera, {
-          quality: 'high',
-          backdrop: 'neutral',
-          look: landingLook(gltf, spec.domain),
-        });
-        studio.prepare(gltf.scene);
-        fitDirectionalShadowBounds(studioScene, box);
-        studio.setBackdrop('neutral', new THREE.Color(STUDIO_THUMB_BG));
-        renderer.setRenderTarget(null);
-        renderer.setViewport(0, 0, THUMB_WIDTH, THUMB_HEIGHT);
-        renderer.setScissorTest(false);
-        studio.render(camera);
-        captureInto2d(captureCanvas, ctx2d, renderer.domElement, STUDIO_THUMB_BG);
-      } finally {
-        studio?.dispose();
-      }
-    });
-    return await snapCanvasOutput(captureCanvas, asDataUrl);
-  } finally {
-    pose?.dispose();
-    studioScene.remove(gltf.scene);
-    disposeObjectResources(gltf.scene);
-  }
-};
-
 /** Thumbnail generator sharing the single Flyweight WebGLRenderer from ViewportHost. */
 export const createThumbnailController = () => {
   let captureCanvas = null;
   let captureCtx = null;
-  const studioScene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(34, THUMB_WIDTH / THUMB_HEIGHT, 0.05, 500);
   const cache = new Map();
   const inflight = new Map();
-  const queue = [];
   let pending = Promise.resolve();
   let queueLength = 0;
 
@@ -161,9 +35,9 @@ export const createThumbnailController = () => {
   const renderThumb = (spec, asDataUrl) => {
     const cap = ensureCapture2d();
     if (!cap) return Promise.resolve(null);
-    return spec.domain === 'world'
-      ? renderWorldThumb(cap.captureCanvas, cap.captureCtx, spec, asDataUrl)
-      : renderAssetThumb(cap.captureCanvas, cap.captureCtx, studioScene, camera, spec, asDataUrl);
+    return renderThumbnail(cap.captureCtx, spec, ASHFOX_PREVIEW_LOOKS).then(() =>
+      snapCanvasOutput(cap.captureCanvas, asDataUrl),
+    );
   };
   const render = (spec, { asDataUrl = false } = {}) => {
     const normalized = normalizeThumbSpec(spec);

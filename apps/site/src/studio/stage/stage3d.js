@@ -1,6 +1,5 @@
 import { previewHref } from '../previews.js';
 
-const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 // Flying needs a keyboard and a mouse to look around.
 const canFly = window.matchMedia('(hover: hover) and (pointer: fine)');
 
@@ -88,7 +87,7 @@ export const createStage3dController = (els, hud, syncHud) => {
     syncHud({
       clips,
       activeClip: clips[0] ?? null,
-      playing: !reducedMotion.matches,
+      playing: false,
       lodMode: 'auto',
       availableLods: entry.meta.lods ?? [],
       triangles: entry.meta.triangles ?? 0,
@@ -114,7 +113,6 @@ export const createStage3dController = (els, hud, syncHud) => {
         grid: hud.grid,
         autoRotate: hud.autoRotate,
         backdrop: hud.backdrop,
-        maxPixelRatio: isWorld ? 1.5 : 2,
         signal,
         onProgress: (ratio) => seq === loadSeq && !controller && setProgress(ratio),
         onState: (next) => seq === loadSeq && controller && next && onState(next),

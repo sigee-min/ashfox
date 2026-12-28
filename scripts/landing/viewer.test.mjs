@@ -20,7 +20,7 @@ const {
   runBrowserModule,
 } = require('../../packages/engine-core/tests/support/chromeHarness.ts');
 const { serveStaticFile } = require('../shared/staticServer.js');
-const { landingLookDefines } = require('./build/inspect.js');
+const { previewLooks } = require('./build/inspect.js');
 const THREE = require('three');
 const { createLodController } = require('../../packages/render-core/src/lodController.ts');
 
@@ -194,16 +194,13 @@ try {
   const gpuRes = await runBrowserModule(
     `
     import * as THREE from 'three';
-    import { createViewportHost, getViewportLifecycleStats, runWithSharedRenderer } from './packages/render-core/src/viewer/viewportHost';
-    import { createStudioEnvironment } from './packages/render-core/src/viewportEnvironment';
+    import { createViewportHost, getViewportLifecycleStats, runWithSharedRenderer, createStudioEnvironment, acquireWorldSession, disposeWorldSessions, getWorldAcquisitionStats } from '@ashfox/render-core';
     import { createAshfoxAssetFetch } from './packages/library/sdk/three/adapters/v185/index';
-    import { acquireWorldSession, disposeWorldSessions, getWorldAcquisitionStats, assertValidWorldHandle, createStudioStage } from './scripts/landing/viewer/scene.js';
-    declare const ASHFOX_DEFAULT_LOOK: any;
     const eq = (a: unknown, b: unknown, m: string) => { if (a !== b) throw new Error(m + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
     const ok = (c: unknown, m: string) => { if (!c) throw new Error(m); };
     const throws = (fn: () => void, re: RegExp, m: string) => { try { fn(); throw new Error(m + ': did not throw'); } catch (e) { ok(re.test(String(e)), m + ': ' + e); } };
     const mkHost = () => Object.assign(document.body.appendChild(document.createElement('div')), { style: 'position:fixed;left:0;top:0;width:64px;height:64px;' });
-    export async function run() {
+    export async function run(look) {
       const original = window.fetch, url = 'a.bin?v=1', key = 'a.bin?v=2', failure = e => e.name;
       for (const landing of [true, false]) {
         const life = new AbortController(), local = new AbortController();
@@ -244,11 +241,6 @@ try {
         eq(getWorldAcquisitionStats().activeLeases + getWorldAcquisitionStats().warmSessions, 0, 'released');
       }
       window.fetch = original;
-      throws(() => assertValidWorldHandle({}, 'w'), /root\\/userData/, 'missing root');
-      throws(() => assertValidWorldHandle({ root: new THREE.Group() }, 'w'), /worldMeta/, 'missing worldMeta');
-      const sized = Object.assign(new THREE.Group(), { userData: { worldMeta: { size: 64 } } });
-      throws(() => assertValidWorldHandle({ root: sized, streamAround: () => {} }, 'w'), /streaming API/, 'missing stream');
-      throws(() => assertValidWorldHandle({ root: sized, streamAround: () => {}, shownTiles: () => [], world: {} }, 'w'), /start view/, 'missing start');
       const badR = new THREE.WebGLRenderer({ antialias: false });
       let badDisposed = false, threw = false;
       const origDispose = badR.dispose.bind(badR);
@@ -290,15 +282,8 @@ try {
       eq(getViewportLifecycleStats().rafActive, false, 'paused stops rAF loop');
       const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
       const texBeforeStudio = vpA.renderer.info.memory.textures;
-      const studio = createStudioEnvironment(vpA.renderer, scene, cam, { look: ASHFOX_DEFAULT_LOOK, quality: 'balanced', backdrop: 'sky' });
+      const studio = createStudioEnvironment(vpA.renderer, scene, cam, { look, quality: 'balanced', backdrop: 'sky' });
       eq(vpA.renderer.info.memory.textures - texBeforeStudio, 5, 'envBaker released after bake (no retained cube/pingPong)');
-      const dioRoot = new THREE.Group();
-      const dioHook = Object.assign(new THREE.Mesh(), { name: 'ashfoxSunDepthSync' });
-      dioRoot.add(dioHook);
-      const dioStage = createStudioStage(new THREE.Scene(), vpA.renderer, hostA);
-      dioStage.attachModel(dioRoot, 'structure', cam, new THREE.Box3(new THREE.Vector3(-1,0,-1), new THREE.Vector3(1,1,1)), ASHFOX_DEFAULT_LOOK, { root: dioRoot });
-      eq(dioHook.visible, false, 'diorama hides unused world ashfoxSunDepthSync');
-      dioStage.dispose();
       const texCanvas = Object.assign(document.createElement('canvas'), { width: 4, height: 4 });
       const origTdu = HTMLCanvasElement.prototype.toDataURL;
       let tduCalls = 0;
@@ -317,18 +302,22 @@ try {
       const once = (evt: string) => new Promise<void>((r) => sharedDom.addEventListener(evt, () => r(), { once: true }));
       const lostP = once('webglcontextlost'), restoredP = once('webglcontextrestored');
       loseExt!.loseContext(); await lostP; eq(lost, 1, 'lost');
+      const frozen = framesA;
+      vpA.renderNow();
+      eq(framesA, frozen, 'direct redraw blocked while lost');
       await new Promise((r) => setTimeout(r, 20));
       loseExt!.restoreContext(); await restoredP; eq(restored, 1, 'restored');
       studio.rebake(); ok(scene.environment instanceof THREE.Texture && scene.environment !== env1, 'rebake after restore');
+      const broken = createViewportHost(hostB, { onFrame: () => { throw Error('ordinary failure'); } });
+      throws(() => broken.renderNow(), /ordinary failure/, 'ordinary frame errors surface');
+      broken.dispose();
       studio.dispose(); eq(scene.environment, null, 'dispose env');
       vpA.dispose(); hostA.remove(); hostB.remove();
       eq(getViewportLifecycleStats().activeContexts, 0, 'idle shared renderer disposed');
       return { ok: true, glErr };
     }
     `,
-    undefined,
-    repoRoot,
-    landingLookDefines(),
+    previewLooks().model,
   );
   assert.deepEqual([gpuRes.ok, gpuRes.glErr], [true, 0]);
 
@@ -596,6 +585,40 @@ try {
         eq(viewer.getLifecycleStats().worlds.activeLeases, 1, 'remount holds single lease');
         remountWorld.dispose();
         eq(viewer.getLifecycleStats().worlds.activeLeases, 0, 'remount dispose releases lease');
+        const hero = Object.assign(document.body.appendChild(document.createElement('div')), { style: 'position:fixed;left:0;top:80px;width:96px;height:96px;' });
+        const live = await viewer.mountBackdrop(hero, '/test-assets/current.json');
+        eq(hero.dataset.ready, 'true', 'visible backdrop');
+        const canvas = hero.querySelector('canvas'), gl = canvas.getContext('webgl2'), ext = gl.getExtension('WEBGL_lose_context');
+        const once = name => new Promise(r => canvas.addEventListener(name, r, { once: true }));
+        const frame = () => new Promise(requestAnimationFrame);
+        let submissions = 0, errors = 0;
+        const onError = () => errors++;
+        window.addEventListener('error', onError);
+        const draw = gl.drawArrays.bind(gl);
+        gl.drawArrays = (...args) => { submissions++; return draw(...args); };
+        for (const dispose of [false, true]) {
+          const lost = once('webglcontextlost');
+          ext.loseContext(); await lost;
+          const before = submissions;
+          live.renderNow();
+          if (dispose) live.dispose();
+          await frame(); await frame();
+          eq(submissions, before, 'no lost draws');
+          eq(viewer.getLifecycleStats().rafActive, false, 'loop stopped');
+          const restored = once('webglcontextrestored');
+          const raf = window.requestAnimationFrame;
+          let wakes = 0;
+          window.requestAnimationFrame = cb => { wakes++; return raf(cb); };
+          ext.restoreContext(); await restored;
+          window.requestAnimationFrame = raf;
+          eq(wakes, dispose ? 0 : 1, 'one restore wake for a live backdrop');
+          for (let i = 0; !dispose && i < 12 && submissions === before; i++) await frame();
+          eq(viewer.getLifecycleStats().rafActive, !dispose, 'only live loop resumes');
+          if (!dispose) ok(submissions > before && canvas.parentNode === hero, 'same host resumed');
+        }
+        window.removeEventListener('error', onError);
+        eq(errors, 0, 'no uncaught frame error');
+        hero.remove();
         const offHero = Object.assign(document.body.appendChild(document.createElement('div')), { style: 'position:fixed;left:0;top:-2000px;width:64px;height:64px;' });
         offHero.dataset.ready = 'true';
         const bh = await viewer.mountBackdrop(offHero, '/test-assets/current.json');

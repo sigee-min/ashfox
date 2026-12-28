@@ -25,7 +25,7 @@ import {
 import { assertObservationActive } from './cancellation';
 import type { ChromeRenderer } from './chrome';
 import type { Media, Prepared } from './contract';
-import { captureStudio, presetLook, resolveStudioPresets } from './studioLook';
+import { captureStudio, presetLook, resolveStudioPresets, studioPresets } from './studioLook';
 import { traceRender } from './trace';
 import { resolveValidatedPreviewView } from './viewValidation';
 import { startWorldAssetServer } from './worldAssets';
@@ -104,7 +104,7 @@ export const projectVfxPayload = (
   product: Extract<NonNullable<Prepared['product']>, { kind: 'vfx' }>,
 ) =>
   ({
-    look: presetLook('moonlit_lantern'),
+    look: studioPresets.vfx,
     glb: product.glb,
     durationSeconds: product.vfx.durationSeconds,
     loop: product.vfx.loop,

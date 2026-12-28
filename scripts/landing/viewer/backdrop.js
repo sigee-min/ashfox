@@ -1,61 +1,12 @@
-import * as THREE from 'three';
-import { computeWorldFrustumPlanes } from '../../../packages/library/sdk/three/adapters/v185/index.ts';
-import {
-  createViewportHost,
-  wakeViewportScheduler,
-} from '../../../packages/render-core/src/viewer/viewportHost.ts';
-import { acquireWorldSession, loadWorldRuntime, renderWorld } from './scene.js';
+import { mountWorldBackdrop } from '@ashfox/render-core';
 
-/** Non-interactive world backdrop rendered through the shared Flyweight ViewportHost. */
-export const mountWorldBackdrop = async (host, src, options = {}) => {
+export const mountBackdrop = (host, src, options = {}) => {
   const swaySeconds = options.swaySeconds ?? 70;
   const swayRange = options.swayRange ?? 0.18;
   const distance = options.distance ?? 0.3;
   const elevation = options.elevation ?? 0.5;
   const baseAzimuth = options.azimuth ?? 2.3;
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(38, 1, 0.5, 4000);
-  let abort = null;
-  let loadSeq = 0;
-  let azimuth = baseAzimuth;
   let elapsed = 0;
-  let world = null;
-  let runtime = null;
-  let sharedSession = null;
-  let disposed = false;
-  let ready = false;
-  let parked = false;
-  let shadowFrames = 0;
-  const target = new THREE.Vector3();
-  let worldSize = 0;
-
-  const place = () => {
-    const r = worldSize * distance;
-    const horiz = r * Math.cos(elevation);
-    camera.position.set(
-      Math.sin(azimuth) * horiz,
-      target.y + r * Math.sin(elevation),
-      Math.cos(azimuth) * horiz,
-    );
-    camera.lookAt(target);
-    camera.updateMatrixWorld(true);
-  };
-  const releaseRuntime = () => {
-    loadSeq += 1;
-    abort?.abort();
-    abort = null;
-    ready = false;
-    delete host.dataset.ready;
-    runtime?.dispose();
-    runtime = world = null;
-    sharedSession?.release();
-    sharedSession = null;
-  };
-  const onReducedChange = () => {
-    if (ready && !disposed && !parked) wakeViewportScheduler();
-  };
-
   const headerPx =
     typeof window !== 'undefined' && typeof getComputedStyle === 'function'
       ? Math.max(
@@ -67,140 +18,29 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
           ),
         )
       : 0;
-  let loadWorld = async () => null;
-  const vp = createViewportHost(host, {
-    isBackdrop: true,
-    prepend: true,
-    ariaHidden: true,
-    clearAlpha: 1,
-    pixelRatio: 0.75,
-    shadowEnabled: true,
-    shadowAutoUpdate: false,
-    minIntervalMs: 1000 / 30,
+  return mountWorldBackdrop(host, src, {
     visibilityRootMargin: headerPx > 0 ? `-${headerPx}px 0px 0px 0px` : undefined,
     visibilityThreshold: 0.05,
-    canDraw: () => ready && !parked && !reduced.matches,
-    onResize: (w, h) => {
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
+    onReady: (ready) => {
+      if (ready) {
+        host.dataset.ready = 'true';
+        delete host.dataset.failed;
+      } else delete host.dataset.ready;
     },
-    onVisibilityChange: (visible) => {
-      if (disposed) return;
-      if (!visible) {
-        parked = true;
-        releaseRuntime();
-      } else if (parked) {
-        if (host.isConnected === false) return;
-        parked = false;
-        void loadWorld();
-      }
+    onError: () => {
+      host.dataset.failed = 'true';
     },
-    onFrame: (delta, renderer) => {
-      if (!ready || !world) return;
-      if (delta > 0) {
-        elapsed += delta;
-        azimuth = baseAzimuth + Math.sin((elapsed * Math.PI * 2) / swaySeconds) * swayRange;
-      }
-      if (shadowFrames++ % 30 === 0) renderer.shadowMap.needsUpdate = true;
-      place();
-      world.update(delta, camera);
-      renderWorld(world, camera);
+    place(camera, target, size, delta) {
+      elapsed += delta;
+      const azimuth = baseAzimuth + Math.sin((elapsed * Math.PI * 2) / swaySeconds) * swayRange;
+      const r = size * distance;
+      const horiz = r * Math.cos(elevation);
+      camera.position.set(
+        Math.sin(azimuth) * horiz,
+        target.y + r * Math.sin(elevation),
+        Math.cos(azimuth) * horiz,
+      );
+      camera.lookAt(target);
     },
   });
-  parked = !vp.isVisible;
-  reduced.addEventListener?.('change', onReducedChange);
-  const dispose = () => {
-    if (disposed) return;
-    disposed = true;
-    parked = true;
-    reduced.removeEventListener?.('change', onReducedChange);
-    releaseRuntime();
-    vp.dispose();
-  };
-  const handle = { dispose };
-
-  const ensureSession = async (signal, mySeq) => {
-    if (sharedSession) return sharedSession;
-    const session = await acquireWorldSession(src, { signal });
-    if (disposed || parked || signal?.aborted || mySeq !== loadSeq || sharedSession) {
-      session.release();
-      return null;
-    }
-    sharedSession = session;
-    return session;
-  };
-
-  loadWorld = async () => {
-    if (disposed || parked) return null;
-    const mySeq = ++loadSeq;
-    abort?.abort();
-    const myAbort = (abort = new AbortController());
-    let localRuntime = null;
-    try {
-      const session = await ensureSession(myAbort.signal, mySeq);
-      if (!session || disposed || parked || mySeq !== loadSeq) return null;
-      const loaded = await loadWorldRuntime({
-        scene,
-        renderer: vp.renderer,
-        camera,
-        src,
-        signal: myAbort.signal,
-        session,
-      });
-      localRuntime = loaded.runtime;
-      if (disposed || parked || mySeq !== loadSeq) {
-        localRuntime.dispose();
-        return null;
-      }
-      const spawnTarget = loaded.world.root.userData.worldMeta.cameraSpawn.target;
-      const frustum = computeWorldFrustumPlanes(loaded.world.root);
-      camera.near = frustum.near;
-      camera.far = frustum.far;
-      worldSize = frustum.size;
-      target.set(spawnTarget[0], spawnTarget[1], spawnTarget[2]);
-      const { w, h } = vp.getSize();
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      place();
-      await loaded.world.streamAround(camera);
-      if (disposed || parked || mySeq !== loadSeq) {
-        localRuntime.dispose();
-        return null;
-      }
-      runtime = loaded.runtime;
-      world = loaded.world;
-      world.attachAtmosphere(vp.renderer, camera);
-      ready = true;
-      shadowFrames = 0;
-      host.dataset.ready = 'true';
-      delete host.dataset.failed;
-      vp.renderNow(0);
-      wakeViewportScheduler();
-      return handle;
-    } catch (error) {
-      localRuntime?.dispose();
-      if (error?.name === 'AbortError' || mySeq !== loadSeq || disposed || parked) {
-        if (error?.name === 'AbortError' && !disposed && !parked && mySeq === loadSeq) dispose();
-        return null;
-      }
-      dispose();
-      host.dataset.failed = 'true';
-      if (
-        /missing its start view|missing valid worldMeta|missing required root/.test(
-          error?.message || '',
-        )
-      ) {
-        throw error;
-      }
-      return null;
-    }
-  };
-
-  if (parked) return handle;
-  const initialSeq = loadSeq + 1;
-  const mounted = await loadWorld();
-  if (disposed) return null;
-  if (mounted || parked || loadSeq !== initialSeq) return handle;
-  dispose();
-  return null;
 };

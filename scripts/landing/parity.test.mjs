@@ -13,6 +13,27 @@ const src = (rel) => JSON.stringify(path.join(repoRoot, rel));
 
 const tempDir = await mkdtemp(path.join(tmpdir(), 'ashfox-parity-test-'));
 try {
+  const viewer = buildSync({
+    entryPoints: ['scripts/landing/viewer.js'],
+    absWorkingDir: repoRoot,
+    bundle: true,
+    write: false,
+    metafile: true,
+    loader: SDK_TEXT_LOADERS,
+  });
+  for (const [file, input] of Object.entries(viewer.metafile.inputs)) {
+    if (!file.startsWith('scripts/landing/')) continue;
+    for (const { original } of input.imports) {
+      assert.doesNotMatch(
+        original,
+        /packages\/|apps\/cli|engine-core|asset-build|\/build\//u,
+        file,
+      );
+    }
+  }
+  for (const { id } of require('./catalog.js').ASSET_CATALOG) {
+    assert.doesNotMatch(viewer.outputFiles[0].text, new RegExp(id.replaceAll('_', '[-_]'), 'iu'));
+  }
   const outfile = path.join(tempDir, 'parity.bundle.mjs');
   buildSync({
     stdin: {
