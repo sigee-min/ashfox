@@ -18,6 +18,20 @@
       {
         "source": "guides/ai-agent-quick-start.md",
         "route": "/docs/guides/ai-agent-quick-start/"
+      },
+      {
+        "source": "agent.md",
+        "route": "/docs/agent/",
+        "topic": {
+          "topic": "agent",
+          "title": "Agent Quick Guide",
+          "description": "End-to-end coding agent setup, CLI loop, and delivery workflow",
+          "order": 0
+        }
+      },
+      {
+        "source": "skills/ashfox/SKILL.md",
+        "route": "/docs/skills/ashfox/"
       }
     ]
   },
@@ -60,7 +74,13 @@
       {
         "source": "guides/animation.md",
         "route": "/docs/guides/animation/",
-        "studioDomain": "model"
+        "studioDomain": "model",
+        "topic": {
+          "topic": "animation",
+          "title": "Animation and Motion",
+          "description": "Motions, curves, procedural waves, IK foot locking, secondary physics, combat, and cues",
+          "order": 5
+        }
       },
       {
         "source": "guides/authoring-and-review.md",
@@ -90,7 +110,13 @@
       },
       {
         "source": "guides/sdk.md",
-        "route": "/docs/guides/sdk/"
+        "route": "/docs/guides/sdk/",
+        "topic": {
+          "topic": "sdk",
+          "title": "Runtime SDKs (Three.js, Bevy)",
+          "description": "Zero-dependency runtime SDK codegen (--sdk three|bevy), anchors, cues, LODs, and audio loops",
+          "order": 12
+        }
       }
     ]
   },
@@ -126,7 +152,13 @@
     "pages": [
       {
         "source": "language/README.md",
-        "route": "/docs/language/reference/"
+        "route": "/docs/language/reference/",
+        "topic": {
+          "topic": "grammar",
+          "title": "DSL Overview",
+          "description": "Unified ashfox 1 source units, value types, and domain syntax summary",
+          "order": 1
+        }
       },
       {
         "source": "language/values.md",
@@ -134,45 +166,99 @@
       },
       {
         "source": "language/model.md",
-        "route": "/docs/language/syntax/"
+        "route": "/docs/language/syntax/",
+        "topic": {
+          "topic": "model",
+          "title": "Model Syntax",
+          "description": "3D geometry primitives (cube, plane, taper, wedge, cylinder), expressions, and assembly",
+          "order": 2
+        }
       },
       {
         "source": "language/components.md",
-        "route": "/docs/language/components/"
+        "route": "/docs/language/components/",
+        "topic": {
+          "topic": "rig",
+          "title": "Rigs, Components, and Sockets",
+          "description": "Rig contracts, skeleton parent_origin bindings, component ports, and socket frames",
+          "order": 3
+        }
       },
       {
         "source": "language/textures.md",
         "route": "/docs/language/textures/",
-        "studioDomain": "sprite"
+        "studioDomain": "sprite",
+        "topic": {
+          "topic": "surface",
+          "title": "Surfaces, Textures, and PBR",
+          "description": "Surface contracts, OKLCH ramps, charts, stamps, AO, and PBR roughness/metallic",
+          "order": 4
+        }
       },
       {
         "source": "language/sprites.md",
         "route": "/docs/language/sprites/",
-        "studioDomain": "sprite"
+        "studioDomain": "sprite",
+        "topic": {
+          "topic": "sprite",
+          "title": "Sprite Syntax",
+          "description": "2D item/tile/icon/decal sprites, OKLCH ramps, shapes, patterns, and selective outlines",
+          "order": 7
+        }
       },
       {
         "source": "language/sounds.md",
         "route": "/docs/language/sounds/",
-        "studioDomain": "sound"
+        "studioDomain": "sound",
+        "topic": {
+          "topic": "sound",
+          "title": "Sound Syntax",
+          "description": "True-stereo procedural audio synthesis, voices, sequences, gapless loops, and mastering",
+          "order": 8
+        }
       },
       {
         "source": "language/vfx.md",
         "route": "/docs/language/vfx/",
-        "studioDomain": "vfx"
+        "studioDomain": "vfx",
+        "topic": {
+          "topic": "vfx",
+          "title": "VFX Syntax",
+          "description": "Geometric VFX primitives, procedural textures, live erosion, and voxel_burst emitters",
+          "order": 6
+        }
       },
       {
         "source": "language/structures.md",
         "route": "/docs/language/structures/",
-        "studioDomain": "structure"
+        "studioDomain": "structure",
+        "topic": {
+          "topic": "structure",
+          "title": "Structure Syntax",
+          "description": "Buildings, furnished interiors, runtime lights, roofs, Minecraft .nbt, and GLB export",
+          "order": 9
+        }
       },
       {
         "source": "language/worlds.md",
         "route": "/docs/language/worlds/",
-        "studioDomain": "world"
+        "studioDomain": "world",
+        "topic": {
+          "topic": "world",
+          "title": "World Syntax",
+          "description": "Terrain, zones, paths, plazas, structures, props and actors planned from a seed, and world packs",
+          "order": 10
+        }
       },
       {
         "source": "language/hooks.md",
-        "route": "/docs/language/hooks/"
+        "route": "/docs/language/hooks/",
+        "topic": {
+          "topic": "hooks",
+          "title": "Hooks and Schemas",
+          "description": "Typed schema, anchor, volume, cue, meta, zone, .hooks.json, and engine bindings",
+          "order": 11
+        }
       }
     ]
   },

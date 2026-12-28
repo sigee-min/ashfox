@@ -7,10 +7,17 @@ const { spawn } = require('node:child_process');
 const { MAX_PUBLIC_ASSET_BYTES, checkPublicAssetSizes } = require('./build');
 const root = path.resolve(__dirname, '../..');
 const output = path.join(root, 'dist/public');
-const descriptor = JSON.parse(fs.readFileSync(path.join(output, 'skills/ashfox/latest.json')));
-assert.equal(descriptor.documentationUrl, 'https://ashfox.io/docs/guides/agent-workflow/');
-const skill = fs.readFileSync(path.join(output, 'skills/ashfox/files/SKILL.md'), 'utf8');
-assert.match(skill, /Ashfox CLI/);
+for (const name of ['agent.md', 'skills']) assert.ok(!fs.existsSync(path.join(output, name)));
+for (const prefix of ['', 'ko/']) {
+  assert.match(
+    fs.readFileSync(path.join(output, prefix + 'docs/skills/ashfox/index.html'), 'utf8'),
+    /ashfox docs schema/,
+  );
+  assert.match(
+    fs.readFileSync(path.join(output, prefix + 'docs/guides/install/index.html'), 'utf8'),
+    /ashfox skills install ashfox/,
+  );
+}
 const sizeReport = checkPublicAssetSizes(output, MAX_PUBLIC_ASSET_BYTES);
 assert.ok(sizeReport.largest.size <= MAX_PUBLIC_ASSET_BYTES);
 const tmpSizeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-public-cap-'));
@@ -52,14 +59,14 @@ const main = async () => {
         reject(new Error(`Preview exited: ${code}`));
       });
     });
-    const agentResponse = await fetch(origin + '/agent.md');
+    const agentResponse = await fetch(origin + '/docs/agent/');
     assert.equal(agentResponse.status, 200);
-    assert.match(agentResponse.headers.get('content-type'), /text\/markdown/);
+    assert.match(agentResponse.headers.get('content-type'), /text\/html/);
     const guide = await agentResponse.text();
     const stable = require('../release/stable').readStable(root);
     assert.ok(guide.includes(stable.cli));
     assert.doesNotMatch(guide, /\{\{stable/);
-    const guideDocPaths = [...guide.matchAll(/https:\/\/ashfox\.io(\/docs\/[^)\s]+)/g)];
+    const guideDocPaths = [...guide.matchAll(/https:\/\/ashfox\.io(\/docs\/[^"\s]+)/g)];
     await Promise.all([
       ...guideDocPaths.map(async (match) => {
         assert.equal((await fetch(origin + match[1])).status, 200, match[0]);
@@ -72,7 +79,7 @@ const main = async () => {
     const missing = await fetch(origin + '/missing-page');
     assert.equal(missing.status, 404);
     assert.match(await missing.text(), /Page not found/);
-    console.log('Public deployment: localized site and CLI skill served');
+    console.log('Public deployment: localized guides served');
   } finally {
     server.kill('SIGTERM');
   }

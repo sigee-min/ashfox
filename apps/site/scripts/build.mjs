@@ -1,7 +1,6 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
+import { cp, mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -9,7 +8,6 @@ import { promisify } from 'node:util';
 import stableRelease from '../../../scripts/release/stable.js';
 import { loadAllDocumentation } from '../src/docs.mjs';
 import { localeRegistry } from '../src/locales.mjs';
-import { agentGuidePath } from '../src/templates/shell.mjs';
 import {
   renderAssetsPage,
   renderDocumentationPage,
@@ -25,9 +23,7 @@ import {
 import { writeRoute, writeSiteControlFiles } from './build/metadata.mjs';
 import { copyNativeSources } from './build/showcase.mjs';
 
-const require = createRequire(import.meta.url);
 const execFileAsync = promisify(execFile);
-const { buildSkillRelease } = require('../../../scripts/skill/build.js');
 
 const siteRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = path.resolve(siteRoot, '..', '..');
@@ -121,21 +117,18 @@ const main = async () => {
 
   const config = { siteOrigin, stable: stableRelease.readStable(repoRoot) };
   const usePrebuiltDocs = hasCompletePrebuiltDocs(repoRoot);
-  const [, , , assets, documents, agentRaw] = await Promise.all([
+  const [, , , assets, documents] = await Promise.all([
     runNodeScript('scripts/docs/translations.mjs', ['--check']),
     usePrebuiltDocs ? Promise.resolve() : runNodeScript('scripts/docs/build.js'),
     buildLandingOutputs(repoRoot),
     buildBaseStaticAssets({ sourceRoot, outputRoot }),
     loadAllDocumentation(docsRoot),
-    readFile(path.join(docsRoot, agentGuidePath), 'utf8'),
     copyNativeSources(path.join(repoRoot, 'docs'), outputRoot, 'showcase'),
   ]);
-  const agentGuide = stableRelease.interpolateStableDocPlaceholders(agentRaw, config.stable);
 
   const [{ catalog }, docsByLocale] = await Promise.all([
     bundleLandingAndStudio({ repoRoot, outputRoot, assets, landingBuilt: true }),
     buildDocsSearch({ documents, locales: localeRegistry.locales, outputRoot, assets }),
-    writeFile(path.join(outputRoot, agentGuidePath), agentGuide),
   ]);
 
   await Promise.all([
@@ -143,7 +136,6 @@ const main = async () => {
     cp(publicRoot, outputRoot, { recursive: true }),
     cp(brandRoot, path.join(outputRoot, 'brand'), { recursive: true }),
   ]);
-  buildSkillRelease(outputRoot);
   await writeSiteControlFiles({
     outputRoot,
     siteOrigin,

@@ -2,27 +2,29 @@
 
 Node.js 24 이상과 npm이 필요합니다. 계정이나 API 키는 필요하지 않습니다.
 
-## 가장 빠른 시작: 프롬프트 한 줄 또는 스킬 바로 받기
-
-사용 중인 코딩 에이전트(Claude Code, Codex, Gemini CLI, Cursor 등)에 아래 한 줄 프롬프트를 붙여넣으면 설치부터 프로젝트 설정까지 자동으로 진행합니다.
-
-{{source-code:0}}
-
-원한다면 배포 경로에서 `ashfox` 스킬 파일을 직접 받거나 불러올 수도 있습니다.
-
-- 스킬 원문 (`SKILL.md`): `https://ashfox.io/skills/ashfox/files/SKILL.md`
-- 스킬 패키지 (`.skill` / `.zip`): [ashfox.skill](https://ashfox.io/skills/ashfox/ashfox.skill) · [ashfox.zip](https://ashfox.io/skills/ashfox/ashfox.zip)
-- 스킬 매니페스트 & 클라이언트별 설치 경로: `https://ashfox.io/skills/ashfox/latest.json`
+에이전트에게 설치를 맡기려면 Ashfox 홈페이지에서 설정 프롬프트를 복사해 프로젝트를 연 코딩 에이전트에 붙여 넣으세요.
 
 ## 프로젝트에 설치하기
 
 게임 또는 에셋 폴더에서 터미널을 열고 실행하세요.
 
-{{source-code:1}}
+{{source-code:0}}
 
 두 번째 명령은 설치된 제품 버전을 출력합니다. 선택 도구인 Chrome 지원 여부는 `npx --no-install ashfox doctor`로 확인합니다.
 
 패키지는 완전한 CLI를 포함하며 macOS·Linux·Windows PowerShell에서 Node.js 24 이상으로 동작합니다. 기존 프로젝트에 설치하고 `package.json`을 유지하며 갱신된 잠금 파일을 커밋하세요.
+
+## 설치한 버전에 맞는 에이전트 설정
+
+프로젝트 폴더에서 다음 명령을 실행하세요.
+[에이전트 가이드](../agent.md)와 [Ashfox 스킬](../skills/ashfox/SKILL.md)은 오프라인에서도 읽을 수 있습니다.
+
+{{source-code:1}}
+
+이 프로젝트의 Codex에 스킬을 설치하려면 `npx --no-install ashfox skills install ashfox --client codex --scope project`를 실행하세요. `ashfox skills`에 표시된 클라이언트를 선택하고 사용자 전체에 설치하려면 `--scope user`를 쓰세요.
+CLI를 업그레이드한 뒤 기존 스킬을 바꾸려면 설치 명령에 `--replace`를 추가하세요. 직접 수정한 파일은 유지됩니다.
+
+가이드를 새 폴더에 저장하려면 `npx --no-install ashfox docs export --out ashfox-docs`를 실행하세요.
 
 ## 첫 에셋 만들기
 

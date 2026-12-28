@@ -5,9 +5,6 @@ import { defaultLocale, localeRegistry } from '../locales.mjs';
 export const absoluteUrl = (origin, pathname) =>
   origin ? new URL(pathname, origin).toString() : pathname;
 
-export const agentGuidePath = '/agent.md';
-export const agentGuideUrl = (config) => absoluteUrl(config.siteOrigin, agentGuidePath);
-
 export const githubUrl = 'https://github.com/sigee-min/ashfox';
 /** The files a first screen always draws with, fetched beside the stylesheet so text does not reflow. */
 const preloadFonts = ({ fonts = {} }, locale) =>
@@ -109,7 +106,7 @@ export const pageShell = ({
     ${structuredDataScript(structuredData)}
     <title>${escapeHtml(pageTitle)}</title>
   </head>
-  <body${classAttr} data-site-copy="${escapeHtml(JSON.stringify(messages))}" data-agent-guide-url="${escapeHtml(agentGuideUrl(config))}">
+  <body${classAttr} data-site-copy="${escapeHtml(JSON.stringify(messages))}">
     <a class="skip-link" href="#main">${escapeHtml(locale.ui.skip)}</a>
     <header class="site-header">
       <div class="header-inner">

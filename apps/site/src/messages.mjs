@@ -1,3 +1,4 @@
+import { readStable } from '../../../scripts/release/stable.js';
 import { readFileSync } from 'node:fs';
 import { localeRegistry, validateTranslations } from './locales.mjs';
 
@@ -194,11 +195,11 @@ const plainKeys = [
   'yes',
 ];
 const placeholders = {
+  instruction: ['{install}'],
   docsFindCount: ['{count}'],
   factSeconds: ['{count}'],
   factTriangles: ['{count}'],
   fullSourceLines: ['{count}'],
-  instruction: ['{agentGuideUrl}'],
   markLabel: ['{line}'],
   previewAssetLabel: ['{title}'],
   studioDownload: ['{format}'],
@@ -207,12 +208,15 @@ const placeholders = {
   studioSubtitle: ['{count}'],
 };
 
+const install = `npm install --save-dev ${readStable().cli}`;
 const catalogs = new Map(
   localeRegistry.locales.map(({ code }) => {
     const catalog = JSON.parse(
       readFileSync(new URL(`./messages/${code}.json`, import.meta.url), 'utf8'),
     );
     validateTranslations(catalog, plainKeys, `messages/${code}.json`, placeholders);
+    catalog.instructionPreview = catalog.instruction.replace('{install}', '');
+    catalog.instruction = catalog.instruction.replace('{install}', ' (`' + install + '`)');
     return [code, Object.freeze(catalog)];
   }),
 );

@@ -3,7 +3,7 @@
  * `usage` string, and the docs/guides/cli.md command table (checked by the docs test).
  */
 export type CliVerb =
-  'init' | 'doctor' | 'check' | 'render' | 'bake' | 'build' | 'dev' | 'library' | 'docs';
+  'init' | 'doctor' | 'check' | 'render' | 'bake' | 'build' | 'dev' | 'library' | 'docs' | 'skills';
 
 interface VerbOption {
   readonly flag: string;
@@ -244,11 +244,25 @@ export const CLI_USAGE: Readonly<Record<CliVerb, VerbUsage>> = Object.freeze({
     summary: 'Browse, catalog, search, inspect, or eject built-in std library modules',
     options: deriveLibraryHelpOptions(),
   },
+  skills: {
+    synopsis: 'skills [show ashfox | install ashfox --client <id> --scope project|user] [--json]',
+    summary: 'List bundled skills and clients, read Markdown or install locally',
+    options: [
+      JSON_OPTION,
+      { flag: '--client <id>', description: 'Select a client listed by ashfox skills' },
+      {
+        flag: '--scope project|user',
+        description: 'Install under the working directory or user home',
+      },
+      { flag: '--replace', description: 'Replace an unmodified managed installation' },
+    ],
+  },
   docs: {
     synopsis: 'docs [topic] [--json]',
     summary: 'List topics, read Markdown or query schema [name] --json',
     options: [
       JSON_OPTION,
+      { flag: 'export --out <directory>', description: 'Write all public guides for offline use' },
       { flag: '--card <kind>', description: 'Print a compact grammar card with docs schema' },
     ],
   },

@@ -155,7 +155,6 @@ const createDownload = (link, copy) => {
 
 export const initInspector = (root, { lang, copy, onFilterTag }) => {
   const els = queryInspectorElements(root);
-  const agentGuideUrl = document.body.dataset.agentGuideUrl;
   const sourceCache = new Map();
   const mountCameraPanel = createCameraPanel(els.camera, {
     Preview: copy.cameraPreview,
@@ -218,7 +217,7 @@ export const initInspector = (root, { lang, copy, onFilterTag }) => {
   els.copyPromptBtn.addEventListener('click', () =>
     copyAndFlash(
       els.copyPromptBtn,
-      buildAgentPrompt(activeEntry, lang, agentGuideUrl),
+      buildAgentPrompt(activeEntry, copy, location.origin),
       copy,
       copy.studioCopyPrompt,
     ),
@@ -275,7 +274,7 @@ export const initInspector = (root, { lang, copy, onFilterTag }) => {
       );
       els.specsTags.replaceChildren(...[...new Set(entry.tags)].map(renderTag));
       els.useList.replaceChildren(
-        ...buildUseSnippets(entry, lang, copy, agentGuideUrl).map(renderSnippet),
+        ...buildUseSnippets(entry, copy, location.origin).map(renderSnippet),
       );
       els.body.scrollTop = 0;
       void loadSource(entry);

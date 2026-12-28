@@ -13,12 +13,8 @@ const checkSetupLayout = ({ w, d, q, check }) => {
     'Agent instruction hint must remain one small line',
   );
   check(
-    q('.prompt-text')?.textContent.includes('https://ashfox.io/agent.md'),
+    q('.prompt-text')?.textContent.includes('ashfox docs agent'),
     'One-line setup prompt must be visible',
-  );
-  check(
-    !q('a[href="/skills/ashfox/files/SKILL.md"]'),
-    'Skill link must not appear as a separate page link on landing',
   );
   const prefix = d.documentElement.lang === 'ko' ? '/ko' : '';
   const footerSetup = q(`.site-footer a[href="${prefix}/#start"]`);
@@ -59,7 +55,7 @@ const checkClipboardCopy = async ({ w, q, until, check, mockClipboard }) => {
   await until(() => setup.dataset.copied === 'true', 'Setup copy did not succeed');
   check(centered(), 'Copied label must stay centered');
   check(
-    copiedText === setup.dataset.instruction && copiedText.includes('https://ashfox.io/agent.md'),
+    copiedText === setup.dataset.instruction && copiedText.includes('ashfox docs agent'),
     'Wrong setup prompt copied',
   );
   w.navigator.clipboard.writeText = async () => {

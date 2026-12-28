@@ -20,11 +20,9 @@ npx --no-install ashfox doctor --json
 ```
 
 Use the installed CLI's capabilities. Chrome or Chromium is needed for PNG
-and GIF rendering. If blocked, report the missing prerequisite. The optional
-[Ashfox skill](https://ashfox.io/skills/ashfox/files/SKILL.md) is also available as
-[an Agent Skill](https://ashfox.io/skills/ashfox/ashfox.skill) or
-[a ZIP](https://ashfox.io/skills/ashfox/ashfox.zip).
-The [release descriptor](https://ashfox.io/skills/ashfox/latest.json) lists installation targets.
+and GIF rendering. If blocked, report the missing prerequisite.
+Read the [Ashfox skill](skills/ashfox/SKILL.md) with `ashfox skills show ashfox`.
+Use `ashfox skills` to list clients and install only when the user asks.
 
 ## Start with one card and one example
 

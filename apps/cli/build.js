@@ -4,8 +4,8 @@ const path = require('node:path');
 const fs = require('node:fs');
 const zlib = require('node:zlib');
 const esbuild = require('esbuild');
-const { DOCS_TOPICS } = require('@ashfox/internal-contracts');
-const { interpolateStableDocPlaceholders, readStable } = require('../../scripts/release/stable');
+const { buildCatalogue } = require('../../scripts/skill/build');
+const { version: productVersion } = require('../../package.json');
 const { collectDirectoryFiles } = require('../../scripts/shared');
 const {
   SDK_TEXT_LOADERS,
@@ -15,16 +15,6 @@ const {
 
 const repoRoot = path.resolve(__dirname, '../..');
 const distOutPath = path.join(__dirname, 'dist/ashfox.cjs');
-
-const loadDocsBundle = () => {
-  const stable = readStable(repoRoot);
-  const docs = {};
-  for (const { topic, source } of DOCS_TOPICS) {
-    const raw = fs.readFileSync(path.join(repoRoot, 'docs', source), 'utf8');
-    docs[topic] = interpolateStableDocPlaceholders(raw, stable);
-  }
-  return docs;
-};
 
 const loadLibraryCatalog = () => {
   const entries = {};
@@ -42,10 +32,10 @@ const loadLibraryCatalog = () => {
   return entries;
 };
 
-const commandGlobals = () => ({
-  ASHFOX_VERSION: require('../../package.json').version,
+const commandGlobals = (version = productVersion) => ({
+  ASHFOX_VERSION: version,
   ASHFOX_STARTER: require('../../scripts/release/project').projectFiles(repoRoot),
-  ASHFOX_DOCS: loadDocsBundle(),
+  ASHFOX_DOCS: zlib.deflateRawSync(JSON.stringify(buildCatalogue(version))).toString('base64'),
   ASHFOX_LIBRARY_CATALOG: loadLibraryCatalog(),
 });
 
@@ -122,8 +112,12 @@ const loadKtx2EncoderBundle = () => {
   return { workerBundle, lazyLoaderExpr, lazyTranscoderExpr, notice };
 };
 
-const buildCli = () => {
-  if (process.env.ASHFOX_CLI_PREBUILT === '1' && fs.existsSync(distOutPath)) {
+const buildCli = (output = distOutPath, version = productVersion) => {
+  if (
+    output === distOutPath &&
+    process.env.ASHFOX_CLI_PREBUILT === '1' &&
+    fs.existsSync(distOutPath)
+  ) {
     return;
   }
   const ktx2 = loadKtx2EncoderBundle();
@@ -143,8 +137,8 @@ const buildCli = () => {
     write: false,
     minify: true,
   });
-  const tempOutPath = path.join(__dirname, `dist/ashfox.cjs.tmp.${process.pid}`);
-  fs.mkdirSync(path.dirname(distOutPath), { recursive: true });
+  const tempOutPath = `${output}.tmp.${process.pid}`;
+  fs.mkdirSync(path.dirname(output), { recursive: true });
   esbuild.buildSync({
     entryPoints: [path.join(__dirname, 'src/main.ts')],
     outfile: tempOutPath,
@@ -155,7 +149,7 @@ const buildCli = () => {
     loader: SDK_TEXT_LOADERS,
     define: {
       ...Object.fromEntries(
-        Object.entries(commandGlobals()).map(([key, value]) => [key, JSON.stringify(value)]),
+        Object.entries(commandGlobals(version)).map(([key, value]) => [key, JSON.stringify(value)]),
       ),
       ASHFOX_OBSERVER_BUNDLE: JSON.stringify(observerBundle()),
       ASHFOX_DEV_VIEWER_BUNDLE: JSON.stringify(devViewer.outputFiles[0].text),
@@ -174,7 +168,7 @@ const buildCli = () => {
     },
   });
   fs.chmodSync(tempOutPath, 0o755);
-  fs.renameSync(tempOutPath, distOutPath);
+  fs.renameSync(tempOutPath, output);
 };
 
 if (require.main === module) buildCli();
