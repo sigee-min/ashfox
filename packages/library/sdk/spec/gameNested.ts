@@ -1,4 +1,4 @@
-import { wireOptional, wireRequired, type WireTable } from './wire.ts';
+import { wireRecordError, wireOptional, wireRequired, type WireTable } from './wire.ts';
 import { BAKED_PLAYBACK_WIRES, MIN_BAKED_LOOP_FRAMES } from './playback.ts';
 
 const GAME_SOUND_STREAM_MIN_SECONDS = 6;
@@ -66,6 +66,21 @@ export const spaceFitError = (space: GameSpace): string | null => {
         ? lift + offset[1] >= capacity[1]
         : Math.abs(offset[axis]!) >= (capacity[axis]! + load[axis]!) / 2;
     if (!outside) return 'port must clear the interior';
+  }
+  return null;
+};
+
+export const spaceListError = (raw: unknown, label: string): string | null => {
+  if (!Array.isArray(raw)) return label + ' must be a list';
+  const ids = new Set<string>();
+  for (const [i, space] of (raw as GameSpace[]).entries()) {
+    const error = wireRecordError(space, GAME_NESTED_WIRES.GameSpace, `${label}[${i}]`, true);
+    if (error) return error;
+    if (ids.has(space.id)) return label + ' repeats a socket';
+    ids.add(space.id);
+    const issue = spaceFitError(space);
+    if (issue) return label + ' ' + issue;
+    if (space.clip === undefined && space.time !== 0) return label + ' invalid access pose';
   }
   return null;
 };

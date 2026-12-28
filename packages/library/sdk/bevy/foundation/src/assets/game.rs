@@ -159,6 +159,7 @@ pub struct GameSpace {
     /// Dismount point relative to the lifted socket in socket axes.
     pub exit: [f64; 3],
     /// Access clip. Absence denotes rest.
+    #[serde(default, deserialize_with = "sprite::present")]
     pub clip: Option<String>,
     /// Access time in seconds.
     pub time: f64,
@@ -179,7 +180,14 @@ impl GameSpace {
         }
     }
 
-    fn valid(&self, clips: &[GameModelClip]) -> bool {
+    pub(crate) fn valid_list(spaces: &[Self]) -> bool {
+        let mut ids = HashSet::new();
+        spaces
+            .iter()
+            .all(|space| ids.insert(&space.id) && space.valid())
+    }
+
+    fn valid(&self) -> bool {
         !self.id.is_empty()
             && !self.bone.is_empty()
             && self.lift >= 0.
@@ -191,12 +199,10 @@ impl GameSpace {
                 .all(|(&l, c)| l > 0. && l <= c)
             && self.port_valid(self.entry)
             && self.port_valid(self.exit)
-            && match &self.clip {
-                None => self.time == 0.,
-                Some(name) => clips
-                    .iter()
-                    .any(|c| c.name == *name && self.time <= c.duration_seconds),
-            }
+            && self
+                .clip
+                .as_ref()
+                .map_or(self.time == 0., |name| !name.is_empty())
     }
 }
 
@@ -286,16 +292,19 @@ pub struct GameColliderSet {
 
 impl GameColliderSet {
     fn valid(&self, clips: &[GameModelClip]) -> bool {
-        let mut ids = HashSet::new();
         self.colliders.iter().all(|part| match part {
             GameSolid::Box { bone, min, max } => {
                 !bone.is_empty() && min.iter().zip(max).all(|(a, b)| a < b)
             }
             GameSolid::Convex { bone, vertices } => !bone.is_empty() && vertices.len() >= 4,
-        }) && self
-            .spaces
-            .iter()
-            .all(|s| ids.insert(&s.id) && s.valid(clips))
+        }) && GameSpace::valid_list(&self.spaces)
+            && self.spaces.iter().all(|s| {
+                s.clip.as_ref().is_none_or(|name| {
+                    clips
+                        .iter()
+                        .any(|c| c.name == *name && s.time <= c.duration_seconds)
+                })
+            })
             && self.hitzones.iter().all(|z| {
                 !z.id.is_empty()
                     && !z.bone.is_empty()

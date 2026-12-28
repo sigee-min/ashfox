@@ -19,7 +19,7 @@
  * before precision approaches the smallest feature or gap.
  */
 import { regionalChunkKey } from './regionalIndex.ts';
-import type { GameSolid, GameSpace } from './gameNested.ts';
+import { spaceListError, type GameSolid, type GameSpace } from './gameNested.ts';
 import type {
   Box16,
   RegionalArchetype,
@@ -107,7 +107,8 @@ export function readSpatial(bytes: Uint8Array): SpatialBody {
           ? ordered(s.min, s.max)
           : s.shape === 'convex' && s.vertices.length >= 4 && s.vertices.every(finite)),
     ) ||
-    !body.sockets.every((s) => has(s.bone) && finite(s.origin))
+    spaceListError(body.sockets, 'sockets') ||
+    !body.sockets.every((s) => has(s.bone))
   )
     throw new Error('Invalid spatial body');
   return body;

@@ -20,7 +20,7 @@ import { bakedPlaybackError, type SoundPlayback } from './playback.ts';
 import {
   GAME_NESTED_WIRES,
   GAME_WIRE_LIMITS,
-  spaceFitError,
+  spaceListError,
   type GameSpace,
   type GameSolid,
 } from './gameNested.ts';
@@ -213,29 +213,6 @@ const gameListError = (
   return null;
 };
 
-const spaceListError = (raw: unknown, label: string, clips: readonly unknown[]): string | null => {
-  if (!Array.isArray(raw)) return label + ' must be a list';
-  const err = gameListError(raw, GAME_NESTED_WIRES.GameSpace, label);
-  if (err) return err;
-  const ids = new Set<string>();
-  for (const space of raw as GameSpace[]) {
-    if (ids.has(space.id)) return label + ' repeats a socket';
-    ids.add(space.id);
-    const issue = spaceFitError(space);
-    if (issue) return label + ' ' + issue;
-    if (
-      space.clip === undefined
-        ? space.time !== 0
-        : !clips.some(
-            (c) =>
-              isWireRecord(c) && c.name === space.clip && Number(c.durationSeconds) >= space.time,
-          )
-    )
-      return label + ' invalid access pose';
-  }
-  return null;
-};
-
 const solidError = (item: unknown, label: string): string | null => {
   if (!isWireRecord(item)) return label + ' must be an object';
   const schema =
@@ -273,8 +250,18 @@ const gameCollidersError = (
     if (itemErr !== null) return itemErr;
   }
   if (Object.hasOwn(raw, 'spaces')) {
-    const issue = spaceListError(raw.spaces, label + '.spaces', clips);
+    const issue = spaceListError(raw.spaces, label + '.spaces');
     if (issue) return issue;
+    for (const space of raw.spaces as GameSpace[]) {
+      if (
+        space.clip !== undefined &&
+        !clips.some(
+          (c) =>
+            isWireRecord(c) && c.name === space.clip && Number(c.durationSeconds) >= space.time,
+        )
+      )
+        return label + '.spaces invalid access pose';
+    }
   }
   return Object.hasOwn(raw, 'hitzones')
     ? gameListError(
