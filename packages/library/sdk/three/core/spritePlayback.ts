@@ -688,11 +688,10 @@ function gaugeWriter(
   screen: SpriteScreenResources,
 ) {
   const prior: { frame?: string; pixels?: number; offset?: number }[] = [];
-  return function write(index: number, frame?: string, pixels?: number, offset?: number) {
+  function prepare(index: number, frame?: string, pixels?: number, offset?: number) {
     const last = prior[index];
     if (last && frame === last.frame && pixels === last.pixels && offset === last.offset) return;
-    prior[index] = { frame, pixels, offset };
-    if (!frame || pixels === 0) return screen.write(base + index);
+    if (!frame || pixels === 0) return { frame, pixels, offset, layout: undefined };
     const source = atlas.sprites[frame]!;
     const clip = box.clip ?? box;
     const left = box.x + rail.x,
@@ -715,14 +714,22 @@ function gaugeWriter(
               h: Math.max(0, Math.min(top + rail.h, clip.y + clip.h) - y),
             },
     });
-    screen.write(base + index, frame, layout, true);
-  };
+    return { frame, pixels, offset, layout };
+  }
+  function publish(layers: ReturnType<typeof prepare>[]) {
+    layers.forEach((layer, index) => {
+      if (!layer) return;
+      screen.write(base + index, layer.layout ? layer.frame : undefined, layer.layout, true);
+      prior[index] = layer;
+    });
+  }
+  return { prepare, publish };
 }
 
 class ScreenGauge {
   private readonly gauge: ReturnType<typeof spriteGauge>;
   private readonly fill: ReturnType<typeof spriteClock>;
-  private write!: ReturnType<typeof gaugeWriter>;
+  private writer!: ReturnType<typeof gaugeWriter>;
   private motion?: ReturnType<typeof spriteClock>;
   private pulse?: ReturnType<typeof spriteClock>;
   private warningId?: string;
@@ -744,14 +751,20 @@ class ScreenGauge {
     this.place(box);
   }
 
-  private paint() {
+  private paint({ prepare, publish } = this.writer) {
     const { rail, empty, trail } = this.gauge;
-    const pose = this.motion?.frame;
-    this.write(0, empty);
-    this.write(1, this.trail > this.live ? trail : undefined, this.trail);
-    this.write(2, this.fill.frame, this.live);
-    this.write(3, this.pulse?.frame);
-    this.write(4, !this.losing && this.live < rail.w ? pose : undefined, rail.w, this.live);
+    publish([
+      prepare(0, empty),
+      prepare(1, this.trail > this.live ? trail : undefined, this.trail),
+      prepare(2, this.fill.frame, this.live),
+      prepare(3, this.pulse?.frame),
+      prepare(
+        4,
+        !this.losing && this.live < rail.w ? this.motion?.frame : undefined,
+        rail.w,
+        this.live,
+      ),
+    ]);
   }
 
   private refreshPlayback() {
@@ -779,8 +792,9 @@ class ScreenGauge {
     const f = this.atlas.sprites[this.gauge.empty]!;
     if (this.removed || box.w !== f.width || box.h !== f.height)
       throw new RangeError('Invalid gauge placement');
-    this.write = gaugeWriter(this.atlas, this.base, box, this.gauge.rail, this.screen);
-    this.paint();
+    const writer = gaugeWriter(this.atlas, this.base, box, this.gauge.rail, this.screen);
+    this.paint(writer);
+    this.writer = writer;
   }
 
   update(current: number, maximum: number, warning = false, reducedMotion = false) {
