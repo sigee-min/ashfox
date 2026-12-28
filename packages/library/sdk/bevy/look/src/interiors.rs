@@ -93,7 +93,6 @@ pub struct RoomLighting {
     rooms: Arc<[StructureRoomRecord]>,
     apertures: HashMap<String, HashMap<String, Aperture>>,
     pose_revision: u64,
-    reserve: usize,
     lamps: Arc<[RegionalLight]>,
     scales: Vec<(f32, f32)>,
     overrides: HashMap<String, bool>,
@@ -117,7 +116,6 @@ impl RoomLighting {
             scales: vec![(0., 1.); interior.rooms.len()],
             apertures: Default::default(),
             pose_revision: 0,
-            reserve: 0,
             furnished: true,
             pivot: Vec3::ZERO,
             overrides: HashMap::default(),
@@ -217,11 +215,9 @@ impl RoomLighting {
     /// Replace the linked apertures on this placement only.
     pub fn update_openings(&mut self, boxes: &[[f64; 6]]) {
         self.pose_revision += 1;
-        self.reserve = 0;
         for room in self.rooms.iter() {
             for op in room.openings.iter().filter(|o| o.kind == OpeningKind::Door) {
                 let aperture = effective_opening(op, boxes);
-                self.reserve += 4 + 2 * aperture.blockers.len();
                 self.apertures
                     .entry(room.id.clone())
                     .or_default()
@@ -646,8 +642,8 @@ impl Field {
         rooms: &RoomLighting,
         at: &GlobalTransform,
         plan: &AshfoxLookPlan,
-        writes: &mut RoomWrites,
-    ) {
+        writes: &mut Vec<RoomWrite>,
+    ) -> bool {
         let start = self.rows[i * 2].w as usize;
         let mut data = Vec::new();
         let mut bounds = rooms.write(at, plan, &mut data);
@@ -663,7 +659,11 @@ impl Field {
             b.w += start as f32;
         }
         let end = start + data.len();
-        debug_assert!(end <= self.placements[i].2);
+        // An added lamp or a newly exposed aperture can grow this receiver.
+        // Repack the field before publishing any partial writes in that case.
+        if end > self.placements[i].2 {
+            return false;
+        }
         self.placements[i].1 = rooms.pose_revision;
         self.rows[start..end].copy_from_slice(&data);
         self.rows[2 * i..2 * i + 2].copy_from_slice(&bounds);
@@ -672,12 +672,9 @@ impl Field {
                 .iter()
                 .flat_map(|v| v.to_array().into_iter().flat_map(f32::to_ne_bytes))
                 .collect();
-            writes
-                .0
-                .get_mut()
-                .unwrap()
-                .push((self.image.clone().unwrap(), offset, bytes));
+            writes.push((self.image.clone().unwrap(), offset, bytes));
         }
+        true
     }
 
     fn upload(&mut self, images: &mut Assets<Image>) {
@@ -839,12 +836,15 @@ impl RoomBindings<'_, '_> {
                         || (r.is_changed() && (r.edited || revision == r.pose_revision))
                 });
             if !rebuild {
-                for (i, (_, r, t)) in placed.enumerate() {
-                    if r.is_changed() {
-                        field.patch(i, &r, &t, plan, &mut self.writes);
+                let mut pending = Vec::new();
+                if placed.clone().enumerate().all(|(i, (_, r, t))| {
+                    !r.is_changed() || field.patch(i, &r, &t, plan, &mut pending)
+                }) {
+                    if !pending.is_empty() {
+                        self.writes.0.get_mut().unwrap().extend(pending);
                     }
+                    continue;
                 }
-                continue;
             }
             {
                 field.placements.clear();
@@ -855,9 +855,9 @@ impl RoomBindings<'_, '_> {
                 for (index, (id, rooms, at)) in placed.enumerate() {
                     let bounds = rooms.write(&at, plan, &mut field.rows);
                     field.rows[index * 2..index * 2 + 2].copy_from_slice(&bounds);
-                    let end = field.rows.len() + rooms.reserve;
-                    field.rows.resize(end, Vec4::ZERO);
-                    field.placements.push((id, rooms.pose_revision, end));
+                    field
+                        .placements
+                        .push((id, rooms.pose_revision, field.rows.len()));
                 }
                 for (index, room) in rooms.iter().enumerate() {
                     let index = (count + index) * 2;
