@@ -357,6 +357,77 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
                 log.1.push(name.to_owned());
             })
             .id();
+        type Manifests = Assets<AshfoxGameManifest>;
+        let expiry = w
+            .add_observer(|_: On<impact::ImpactExpired>, mut log: ResMut<Log>| {
+                log.1.push("expired".into());
+            })
+            .id();
+        for (before, ready, reuse) in [
+            (10, 10, false),
+            (100, 10, false),
+            (100, 12, true),
+            (100, 13, true),
+        ] {
+            let handle = w.resource_mut::<Manifests>().add(sample.clone());
+            w.insert_resource(AshfoxSounds::new(handle.clone()));
+            let past = w.spawn_empty().id();
+            let emitter = if reuse { past } else { w.spawn_empty().id() };
+            w.resource_mut::<EntityTick>().0 = before;
+            let event = |emitter, tick| PlayImpact {
+                emitter,
+                tick,
+                ..strike()
+            };
+            let old = (before == 100).then(|| play_impact(w, event(past, before)).unwrap());
+            w.run_schedule(Update);
+            w.run_schedule(Last);
+            if old.is_some() {
+                assert_eq!(w.resource_mut::<Log>().1.pop().as_deref(), Some("step"));
+            }
+            w.resource_mut::<EntityTick>().0 = 10;
+            let hit = play_impact(w, event(emitter, 10)).unwrap();
+            w.run_schedule(Update);
+            if let Some(old) = old {
+                assert!(w.get_entity(old).is_err());
+                assert_eq!(
+                    play_impact(w, event(past, before)),
+                    Err(ImpactDrop::Duplicate)
+                );
+            }
+            let start = w.resource::<Log>().1.len();
+            if reuse {
+                w.resource_mut::<Time<Virtual>>().pause();
+                w.run_schedule(Last);
+                assert_eq!(w.resource::<Log>().1.len(), start);
+                w.resource_mut::<Time<Virtual>>().unpause();
+                let pack = w.resource_mut::<Manifests>().remove(handle.id()).unwrap();
+                w.run_schedule(Last);
+                w.resource_mut::<EntityTick>().0 = ready;
+                w.resource_mut::<Manifests>()
+                    .insert(handle.id(), pack)
+                    .unwrap();
+            }
+            w.run_schedule(Update);
+            w.run_schedule(Last);
+            w.run_schedule(Last);
+            assert_eq!(
+                &w.resource::<Log>().1[start..],
+                [if ready > 12 { "expired" } else { "step" }]
+            );
+            w.resource_mut::<Log>().1.truncate(start);
+            assert_eq!(
+                w.resource::<AshfoxSounds>().pool.voices().len(),
+                usize::from(ready <= 12)
+            );
+            w.despawn(hit);
+            w.despawn(past);
+            if !reuse {
+                w.despawn(emitter);
+            }
+        }
+        w.despawn(expiry);
+        w.resource_mut::<EntityTick>().0 = tick;
         for (ids, cue, expected) in [
             ("sound.step step", "step", "step"),
             ("step sound.step", "step", "step"),
@@ -440,6 +511,8 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
                         tick,
                         deadline: tick,
                     });
+                    w.resource_mut::<EntityTick>().0 = if tick == 0 { 100 } else { 10 };
+                    w.run_schedule(Update);
                     w.run_schedule(Last);
                     assert_eq!(w.resource_mut::<Log>().1.pop().unwrap(), expected);
                     let active = w.resource::<AshfoxSounds>().pool.voices();
@@ -453,6 +526,7 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
             w.despawn(emitter);
             w.remove_resource::<AshfoxSounds>();
         }
+        w.resource_mut::<EntityTick>().0 = tick;
         w.despawn(observer);
     }
     let mut refused = strike();

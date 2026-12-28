@@ -8,6 +8,7 @@ use crate::foundation::regional::{
     acoustics::{RoomProbe, RoomProgram, RoomState},
     spatial::{SpatialAllowance, SpatialWorld},
 };
+use crate::gameplay::entities::EntityTick;
 use crate::{AshfoxAnimationCue, AshfoxGameManifest, CueKind};
 use ashfox_bevy_foundation::{GameAssetEntry, resolve_manifest_relative};
 use bevy::math::DVec3;
@@ -48,7 +49,8 @@ impl Plugin for AshfoxAudioPlugin {
                 }
             },
         );
-        app.add_observer(cue)
+        app.init_resource::<EntityTick>()
+            .add_observer(cue)
             .add_systems(Last, (advance, admit, sample_room, mix).chain());
     }
 }
@@ -56,8 +58,27 @@ impl Plugin for AshfoxAudioPlugin {
 /// An occurrence owns cancellation while the emitter retains admission history.
 #[derive(Component)]
 pub(crate) struct SoundScope {
+    pub epoch: u64,
     pub emitter: Entity,
     pub limits: [usize; 5],
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum SoundClock {
+    Host,
+    Feedback,
+    Impact,
+}
+
+impl SoundClock {
+    fn now(self, host: u64, simulation: &EntityTick, occurrence: u64) -> u64 {
+        match self {
+            Self::Host => host,
+            // Fixed feedback is already due and has no loading deadline.
+            Self::Feedback => occurrence,
+            Self::Impact => simulation.0,
+        }
+    }
 }
 
 /// A host request. Each submission is a distinct occurrence.
@@ -102,7 +123,7 @@ pub struct AshfoxSounds {
     pub tick: u64,
     /// Initial seed for animation occurrences.
     pub seed: u32,
-    queue: Vec<Sound>,
+    queue: Vec<(Sound, SoundClock)>,
     room: ListenerRoom,
 }
 
@@ -121,7 +142,10 @@ impl AshfoxSounds {
     }
     /// Queue in crossing order. Admission precedes the asynchronous audio load.
     pub fn play(&mut self, sound: Sound) {
-        self.queue.push(sound);
+        self.play_on(sound, SoundClock::Host);
+    }
+    pub(crate) fn play_on(&mut self, sound: Sound, clock: SoundClock) {
+        self.queue.push((sound, clock));
     }
     /// Detach a started buffered one-shot at its last mixed position.
     pub(crate) fn detach_one_shot(&self, world: &mut World, emitter: Entity) -> bool {
@@ -144,7 +168,7 @@ impl AshfoxSounds {
 
     /// Stop active and pending work, including outstanding decode completions.
     pub fn cancel(&mut self, emitter: Entity) {
-        self.queue.retain(|s| s.emitter != emitter);
+        self.queue.retain(|(s, _)| s.emitter != emitter);
         self.pool.cancel(emitter);
     }
 }
@@ -215,6 +239,7 @@ fn cue(
 
 #[derive(Component)]
 struct Playing {
+    clock: SoundClock,
     owner: Entity,
     target: Option<Entity>,
     point: Vec3,
@@ -242,6 +267,7 @@ struct Space<'w, 's> {
     scale: Option<Res<'w, DefaultSpatialScale>>,
     entities: Query<'w, 's, ()>,
     scopes: Query<'w, 's, &'static SoundScope>,
+    simulation: Res<'w, EntityTick>,
 }
 
 impl Space<'_, '_> {
@@ -280,24 +306,24 @@ fn admit(
         scene.queue.clear();
         return;
     }
-    for sound in std::mem::take(&mut scene.queue) {
+    for (sound, clock) in std::mem::take(&mut scene.queue) {
         if !space.alive(sound.emitter, sound.target) {
             continue;
         }
         match delivery(
             sound.tick,
             sound.deadline,
-            scene.tick,
+            clock.now(scene.tick, &space.simulation, sound.tick),
             manifest.is_some() && !time.is_paused(),
         ) {
             Delivery::Expired => {
-                if space.scopes.contains(sound.emitter) {
+                if matches!(clock, SoundClock::Impact) {
                     commands.trigger(crate::impact::ImpactExpired(sound.emitter));
                 }
                 continue;
             }
             Delivery::Wait => {
-                scene.queue.push(sound);
+                scene.play_on(sound, clock);
                 continue;
             }
             Delivery::Play => {}
@@ -319,8 +345,16 @@ fn admit(
         layer.sound = id.as_str().to_owned();
         layer.gain *= sound.intensity.clamp(0., 1.);
         let distance = space.distance(point, layer.category);
+        let scope = match clock {
+            SoundClock::Impact => {
+                let Ok(scope) = space.scopes.get(sound.emitter) else {
+                    continue;
+                };
+                Some(scope)
+            }
+            _ => None,
+        };
         let id = commands.spawn_empty().id();
-        let scope = space.scopes.get(sound.emitter).ok();
         let admission = scene.pool.admit_scoped(
             Voice {
                 id,
@@ -331,6 +365,7 @@ fn admit(
             },
             names,
             sound.seed,
+            scope.map(|s| s.epoch),
             scope.map_or(usize::MAX, |s| s.limits[sound.layer.category as usize]),
         );
         let mut voice = None;
@@ -359,6 +394,7 @@ fn admit(
             commands.entity(id).insert((
                 GlobalTransform::from_translation(point),
                 Playing {
+                    clock,
                     owner: sound.emitter,
                     target: sound.target,
                     point: sound.point,
@@ -401,7 +437,7 @@ fn advance(
             commands.entity(id).despawn();
             continue;
         };
-        let now = scene.tick;
+        let host = scene.tick;
         let Some(voice) = scene.pool.active.iter_mut().find(|v| v.id == id) else {
             commands.entity(id).despawn();
             continue;
@@ -410,8 +446,13 @@ fn advance(
             state.remaining -= time.delta_secs();
         }
         let expired = state.loading.is_some()
-            && delivery(voice.tick, state.deadline, now, false) == Delivery::Expired;
-        if expired && space.scopes.contains(state.owner) {
+            && delivery(
+                voice.tick,
+                state.deadline,
+                state.clock.now(host, &space.simulation, voice.tick),
+                false,
+            ) == Delivery::Expired;
+        if expired && matches!(state.clock, SoundClock::Impact) {
             commands.trigger(crate::impact::ImpactExpired(state.owner));
         }
         if !space.alive(state.owner, state.target) || state.remaining <= 0. || expired {
@@ -647,6 +688,7 @@ fn sample_room(
 }
 
 fn mix(
+    simulation: Res<EntityTick>,
     scene: Option<ResMut<AshfoxSounds>>,
     time: Res<Time<Virtual>>,
     mut output: Output,
@@ -697,7 +739,13 @@ fn mix(
         {
             if paused { sink.pause() } else { sink.play() }
         }
-        if delivery(voice.tick, state.deadline, scene_tick, !paused) == Delivery::Play
+        if state.loading.is_some()
+            && delivery(
+                voice.tick,
+                state.deadline,
+                state.clock.now(scene_tick, &simulation, voice.tick),
+                !paused,
+            ) == Delivery::Play
             && !output.start(
                 &mut state,
                 voice.layer.category != Bus::UI,

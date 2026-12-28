@@ -255,25 +255,28 @@ fn layers(
             continue;
         }
         for l in band.sounds.iter().flatten() {
-            scene.play(Sound {
-                emitter: id,
-                target: hit.target,
-                point: hit.point,
-                layer: Layer {
-                    sound: l.sound.clone(),
-                    variant: l.variant.clone(),
-                    category: bus(l.category),
-                    gain: (l.gain * weight * hit.contact.intensity) as f32,
-                    cents: l.cents as f32,
-                    cooldown_ticks: l.cooldown_ticks,
-                    priority: l.priority.min(i32::MAX as u64) as i32,
-                    concurrency: l.concurrency as usize,
+            scene.play_on(
+                Sound {
+                    emitter: id,
+                    target: hit.target,
+                    point: hit.point,
+                    layer: Layer {
+                        sound: l.sound.clone(),
+                        variant: l.variant.clone(),
+                        category: bus(l.category),
+                        gain: (l.gain * weight * hit.contact.intensity) as f32,
+                        cents: l.cents as f32,
+                        cooldown_ticks: l.cooldown_ticks,
+                        priority: l.priority.min(i32::MAX as u64) as i32,
+                        concurrency: l.concurrency as usize,
+                    },
+                    intensity: 1.,
+                    seed: hit.contact.seed,
+                    tick: hit.tick,
+                    deadline: hit.tick.saturating_add(hit.contact.slack),
                 },
-                intensity: 1.,
-                seed: hit.contact.seed,
-                tick: hit.tick,
-                deadline: hit.tick.saturating_add(hit.contact.slack),
-            });
+                crate::audio::SoundClock::Impact,
+            );
         }
     }
 }
@@ -297,10 +300,6 @@ pub(crate) fn deliver(
     mut emitters: Query<&mut Seen>,
     #[cfg(feature = "audio")] mut sounds: Option<ResMut<crate::audio::AshfoxSounds>>,
 ) {
-    #[cfg(feature = "audio")]
-    if let Some(scene) = sounds.as_mut() {
-        scene.tick = scene.tick.max(clock.tick.0);
-    }
     for (id, owner, submitted, hit) in &handles {
         if !emitters
             .get_mut(owner.0)
@@ -357,6 +356,7 @@ pub(crate) fn deliver(
             }
             handle.insert(crate::audio::SoundScope {
                 emitter: hit.emitter,
+                epoch: submitted.epoch,
                 limits,
             });
             layers(scene, id, hit, [(lo, 1. - mix), (hi, mix)]);
