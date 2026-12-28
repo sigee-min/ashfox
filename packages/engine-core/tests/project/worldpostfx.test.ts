@@ -884,6 +884,36 @@ export async function run(atmosphere) {
     gl.getParameter = ((p: number) => (hotGets += 1, oGet(p))) as never; gl.isEnabled = ((c: number) => (hotEn += 1, oEn(c))) as never; gl.checkFramebufferStatus = ((t: number) => (hotChk += 1, oChk(t))) as never;
     pg.render(pgSc, cam, { producers: pE as never, cameraCut: true }); await pg.prewarm(pgSc, cam, { producers: pE as never });
     gl.getParameter = oGet; gl.isEnabled = oEn; gl.checkFramebufferStatus = oChk; renderer.compileAsync = oComp; pg.dispose();
+    for (const [mode, fail] of [['first', 0], ['second', 1], ['cancel', 0], ['success', -1], ['overlap', 3], ['throw', -1]] as const) {
+      const graph = new AshfoxPostGraph(renderer, 'high'), error = new Error(mode);
+      const links: PromiseWithResolvers<void>[] = [], releases = new Map<THREE.Material, number>();
+      renderer.compileAsync = (scene) => {
+        if (mode === 'throw' && links.length === 1) throw error;
+        scene.traverse(mesh => {
+          if (mesh instanceof THREE.Mesh) for (const mat of [mesh.material].flat()) {
+            if (releases.has(mat)) continue;
+            releases.set(mat, 0);
+            mat.addEventListener('dispose', () => releases.set(mat, releases.get(mat)! + 1));
+          }
+        });
+        const link = Promise.withResolvers<void>(); links.push(link); return link.promise;
+      };
+      const warm = async () => graph.prewarm(new THREE.Scene(), cam);
+      const first = warm(), last = mode === 'overlap' ? warm() : first;
+      if (mode === 'cancel' || mode === 'success') graph.dispose();
+      if (fail >= 0) links.splice(fail, 1)[0]!.reject(error);
+      if (mode !== 'success') eq(await last.catch(e => e), error, mode);
+      graph.dispose();
+      const pending = links.shift()!;
+      for (const link of links) link.resolve();
+      await new Promise(requestAnimationFrame);
+      ok(releases.size && [...releases.values()].every(n => n === 0), mode + ' retained');
+      pending.resolve();
+      if (mode === 'success' || mode === 'overlap') await first;
+      await new Promise(requestAnimationFrame);
+      ok([...releases.values()].every(n => n === 1), mode + ' released once');
+    }
+    renderer.compileAsync = oComp;
     const r2 = new THREE.WebGLRenderer({ antialias: false }); r2.setSize(16, 16);
     const ext = r2.getContext().getExtension('WEBGL_lose_context'), pg2 = new AshfoxPostGraph(r2, 'high'), pgSc2 = new THREE.Scene();
     let realHits = 0; const pRe = mkProd(async () => { realHits += 1; }); await pg2.prewarm(pgSc2, cam, { producers: pRe as never });
