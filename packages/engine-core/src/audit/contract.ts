@@ -1,6 +1,9 @@
 import type { AuditGateId } from './gates';
 import {
+  DEFAULT_AUDIT_THRESHOLD,
   auditSubmetric,
+  gradeForAudit,
+  rankTopAuditDeductions,
   round2,
   type AuditDeductionBase,
   type AuditGateBase,
@@ -9,6 +12,14 @@ import {
   type AuditSubmetricShape,
   type AuditSuggestedFix,
 } from '@ashfox/internal-contracts';
+import type {
+  StructureAuditDeduction,
+  StructureAuditGate,
+  StructureAuditMetrics,
+  StructureAuditPillar,
+  StructureAuditReport,
+} from '../compiler/structure/contract';
+import { deepFreeze } from '../immutable';
 import type { AssetQualityProfile, CompiledModel } from '../model/compiled';
 import type { AssetAuthoringTelemetry } from '../model/telemetry';
 
@@ -177,3 +188,57 @@ export const failedGateDeductions = (
       fix: g.fix,
       ...(g.suggestedFix ? { suggestedFix: g.suggestedFix } : {}),
     }));
+
+export const makeStructureGate = (
+  id: string,
+  passed: boolean,
+  message: string,
+  targets: readonly string[],
+  fix: string,
+  suggestedFix?: AuditSuggestedFix,
+): StructureAuditGate => ({
+  id,
+  passed,
+  message,
+  targets,
+  fix,
+  ...(suggestedFix ? { suggestedFix } : {}),
+});
+
+export const makeStructurePillar = (
+  id: StructureAuditPillar['id'],
+  label: string,
+  metrics: StructureAuditPillar['metrics'],
+  score = metrics.reduce((sum, m) => sum + m.score, 0),
+): StructureAuditPillar => ({
+  id,
+  label,
+  score,
+  maxScore: metrics.reduce((sum, m) => sum + m.maxScore, 0),
+  metrics,
+});
+
+export const buildStructureAuditReport = (
+  profile: StructureAuditReport['profile'],
+  gates: readonly StructureAuditGate[],
+  pillars: readonly StructureAuditPillar[],
+  rawScore: number,
+  deductions: readonly StructureAuditDeduction[],
+  metrics: StructureAuditMetrics,
+): StructureAuditReport => {
+  const allGatesPass = gates.every((g) => g.passed);
+  const score = Math.max(0, Math.min(allGatesPass ? 100 : 45, rawScore));
+  const passed = allGatesPass && score >= DEFAULT_AUDIT_THRESHOLD;
+  return deepFreeze({
+    schemaVersion: 1 as const,
+    profile,
+    threshold: DEFAULT_AUDIT_THRESHOLD,
+    passed,
+    score,
+    grade: gradeForAudit(allGatesPass, score, passed, DEFAULT_AUDIT_THRESHOLD),
+    hardGates: gates,
+    pillars,
+    topDeductions: rankTopAuditDeductions(failedGateDeductions(gates), deductions),
+    metrics,
+  });
+};

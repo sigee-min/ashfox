@@ -2,11 +2,10 @@ import { cellIndices, readCell, type BrickField } from '../../compiler/structure
 
 import { ramp, round4 } from '@ashfox/internal-contracts';
 import type { GableCellKey, StructureGrid } from '../../compiler/structure/contract';
-import { CARDINALS } from '../../compiler/structure/spatial';
-import { OUTWARD } from '../../compiler/structure/spatial';
+import { CARDINALS, OUTWARD } from '../../compiler/structure/spatial';
 import { analyzeBlankExteriorWalls, type BlankWallSummary } from './blankWall';
 import { isExteriorAir, type EnclosureResult } from './enclosure';
-import type { PaletteStateMeta } from './paletteMeta';
+import { voxelCoords, voxelIdx, type PaletteStateMeta } from './paletteMeta';
 import { scoreStructureSpecs } from '../contract';
 
 interface FacadeStats {
@@ -96,8 +95,7 @@ const accumulateFacadeCell = (
   z: number,
   acc: FacadeCounts,
 ): void => {
-  const [w, , d] = grid.size;
-  const idx = (y * d + z) * w + x;
+  const idx = voxelIdx(grid, x, y, z);
   const st = readCell(grid.voxels, idx);
   const meta = st > 0 ? paletteMeta[st]! : null;
   if (meta && y >= roofMinY && (meta.isStair || meta.isSlab)) acc.roofShapeBlocks += 1;
@@ -132,17 +130,10 @@ export const analyzeFacade = (
     framingBlocks: 0,
   };
   for (const i of cellIndices(grid.voxels)) {
-    if (i >= w * d)
-      accumulateFacadeCell(
-        grid,
-        paletteMeta,
-        enclosure,
-        roofMinY,
-        i % w,
-        Math.floor(i / (w * d)),
-        Math.floor(i / w) % d,
-        acc,
-      );
+    if (i >= w * d) {
+      const [x, y, z] = voxelCoords(grid, i);
+      accumulateFacadeCell(grid, paletteMeta, enclosure, roofMinY, x, y, z, acc);
+    }
   }
   const sil = analyzeHeightSilhouette(enclosure.topCoverY);
   const occupiedFacadeCells = acc.facadeCells - acc.openAirCells;

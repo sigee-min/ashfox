@@ -1,25 +1,21 @@
 import { brickField, cellIndices, readCell } from '../../compiler/structure/bricks';
 
-import {
-  DEFAULT_AUDIT_THRESHOLD,
-  gradeForAudit,
-  rankTopAuditDeductions,
-  round2,
-  type AuditSuggestedFix,
-} from '@ashfox/internal-contracts';
-import { deepFreeze } from '../../immutable';
+import { round2 } from '@ashfox/internal-contracts';
 
 import type {
   StructureAuditEvaluator,
-  StructureAuditPillar,
-  StructureBakedMesh,
-} from '../../compiler/structure/contract';
-import { failedGateDeductions, scoreStructureSpecs } from '../contract';
-import type {
   StructureAuditGate,
   StructureAuditMetrics,
+  StructureAuditPillar,
+  StructureBakedMesh,
   StructureGrid,
 } from '../../compiler/structure/contract';
+import {
+  buildStructureAuditReport,
+  makeStructureGate,
+  makeStructurePillar,
+  scoreStructureSpecs,
+} from '../contract';
 import { isEnclosedRoom } from '../../compiler/structure/spatial';
 import { analyzeCirculation, type CirculationResult } from './circulation';
 import { computeMeshAndSemanticRatios, evaluateCraftPillar } from './craftScore';
@@ -85,22 +81,6 @@ const circulationMessage = (circ: CirculationResult, open: boolean): string => {
   return `Capsule reach: ${Math.round(circ.walkableReachRatio * 100)}% (${circ.reachableCells}/${circ.walkableCells}).`;
 };
 
-const makeGate = (
-  id: string,
-  passed: boolean,
-  message: string,
-  targets: readonly string[],
-  fix: string,
-  suggestedFix?: AuditSuggestedFix,
-): StructureAuditGate => ({
-  id,
-  passed,
-  message,
-  targets,
-  fix,
-  ...(suggestedFix ? { suggestedFix } : {}),
-});
-
 const enclosureGateMessage = (enc: EnclosureResult): string => {
   if (enc.roofedInteriorChecked && enc.skyLeakCells === 0) {
     return 'Enclosed rooms are weatherproof with 0 vertical sky leaks.';
@@ -111,7 +91,7 @@ const enclosureGateMessage = (enc: EnclosureResult): string => {
 };
 
 const watertightGate = (water: WatertightResult): StructureAuditGate =>
-  makeGate(
+  makeStructureGate(
     'roof_watertight',
     water.leakCount === 0,
     water.leakCount === 0
@@ -123,7 +103,7 @@ const watertightGate = (water: WatertightResult): StructureAuditGate =>
   );
 
 const buildStairGates = (circ: CirculationResult): readonly StructureAuditGate[] => [
-  makeGate(
+  makeStructureGate(
     'stair_entry_blocked',
     circ.stairEntryBlocked.length === 0,
     circ.stairEntryBlocked.length === 0
@@ -132,7 +112,7 @@ const buildStairGates = (circ: CirculationResult): readonly StructureAuditGate[]
     circ.stairEntryBlocked,
     'Keep >= 2 walkable blocks clear in front of every staircase bottom entry.',
   ),
-  makeGate(
+  makeStructureGate(
     'stair_exit_blocked',
     circ.stairExitBlocked.length === 0,
     circ.stairExitBlocked.length === 0
@@ -141,7 +121,7 @@ const buildStairGates = (circ: CirculationResult): readonly StructureAuditGate[]
     circ.stairExitBlocked,
     'Keep >= 2 walkable blocks clear past every staircase top landing.',
   ),
-  makeGate(
+  makeStructureGate(
     'door_to_stair_disconnected',
     circ.doorToStairDisconnected.length === 0,
     circ.doorToStairDisconnected.length === 0
@@ -157,7 +137,7 @@ const blankWallGate = (facade: ReturnType<typeof analyzeFacade>): StructureAudit
   const failMsg = bw.isBlankGable
     ? `Blank unarticulated ${bw.material} gable triangle (${bw.rectW}x${bw.rectH}, ${bw.area} blocks) on ${bw.direction} elevation.`
     : `Large blank ${bw.material} exterior wall expanse (${bw.rectW}x${bw.rectH} rect, ${bw.area} blocks) on ${bw.direction} elevation.`;
-  return makeGate(
+  return makeStructureGate(
     'max_blank_exterior_wall',
     !bw.exceeded,
     bw.exceeded
@@ -169,7 +149,7 @@ const blankWallGate = (facade: ReturnType<typeof analyzeFacade>): StructureAudit
 };
 
 const envelopeGate = (enc: EnclosureResult): StructureAuditGate =>
-  makeGate(
+  makeStructureGate(
     'exterior_envelope_integrity',
     enc.envelopeBreachCells === 0,
     enc.envelopeBreachCells === 0
@@ -184,7 +164,7 @@ const validPaletteGate = (grid: StructureGrid): StructureAuditGate => {
   const idMsg = validIds
     ? 'All palette states match canonical Minecraft IDs.'
     : 'Invalid Minecraft block state detected.';
-  return makeGate(
+  return makeStructureGate(
     'valid_minecraft_ids',
     validIds,
     idMsg,
@@ -199,15 +179,15 @@ const buildConnectivityGates = (conn: ConnectivityResult): readonly StructureAud
     ? 'All blocks connect continuously to the foundation.'
     : 'Floating disconnected blocks detected.';
   return [
-    makeGate(
+    makeStructureGate(
       'visible_geometry',
       conn.blockCount > 0,
       `Placed ${conn.blockCount} blocks.`,
       [],
       'Add structure geometry.',
     ),
-    makeGate('ground_contact', conn.grounded, groundMsg, [], 'Place foundation on y = 0.'),
-    makeGate(
+    makeStructureGate('ground_contact', conn.grounded, groundMsg, [], 'Place foundation on y = 0.'),
+    makeStructureGate(
       'structural_continuity',
       conn.singleComponent,
       contMsg,
@@ -238,7 +218,7 @@ const buildGates = (
     [
       true,
       () => [
-        makeGate(
+        makeStructureGate(
           'playable_circulation',
           reachable,
           circulationMessage(circ, open),
@@ -252,7 +232,7 @@ const buildGates = (
     [
       open,
       () => [
-        makeGate(
+        makeStructureGate(
           'open_access',
           entries.length === 0 && circ.reachableCells > 0,
           entries.length
@@ -266,7 +246,7 @@ const buildGates = (
     [
       rooms,
       () => [
-        makeGate(
+        makeStructureGate(
           'weatherproof_enclosure',
           enc.roofedInteriorChecked && enc.skyLeakCells === 0,
           enclosureGateMessage(enc),
@@ -318,22 +298,6 @@ const buildMetrics = (
   semanticRatio: ratios.semanticRatio,
 });
 
-const toPillar = (
-  id: StructureAuditPillar['id'],
-  label: string,
-  maxScore: number,
-  res: {
-    readonly score: number;
-    readonly metrics: StructureAuditPillar['metrics'];
-  },
-): StructureAuditPillar => ({
-  id,
-  label,
-  score: round2(res.score),
-  maxScore,
-  metrics: res.metrics,
-});
-
 const evaluatePillars = (
   grid: StructureGrid,
   conn: ConnectivityResult,
@@ -371,9 +335,14 @@ const evaluatePillars = (
     ]);
     return {
       pillars: [
-        toPillar('architecture', 'Open surfaces', 40, surfaces),
-        toPillar('interior', 'Access', 40, access),
-        toPillar('craft', 'Modularity & Craft', 20, craft),
+        makeStructurePillar(
+          'architecture',
+          'Open surfaces',
+          surfaces.metrics,
+          round2(surfaces.score),
+        ),
+        makeStructurePillar('interior', 'Access', access.metrics, round2(access.score)),
+        makeStructurePillar('craft', 'Modularity & Craft', craft.metrics, round2(craft.score)),
       ],
       raw: Math.round(surfaces.score + access.score + craft.score),
       deductions: [...surfaces.deductions, ...access.deductions, ...craft.deductions],
@@ -390,10 +359,20 @@ const evaluatePillars = (
   const fac = evaluateFacade(grid, circ.accessibleDoorways, facade, mesh.trimCount ?? 0);
   const intr = evaluateInteriorPillar(grid, circ);
   const pillars: readonly StructureAuditPillar[] = [
-    toPillar('architecture', 'Architecture & Silhouette', 30, arch),
-    toPillar('facade', 'Facade Relief & Rhythm', 25, fac),
-    toPillar('interior', 'Interior Circulation & Support', 25, intr),
-    toPillar('craft', 'Modularity & Craft', 20, craft),
+    makeStructurePillar(
+      'architecture',
+      'Architecture & Silhouette',
+      arch.metrics,
+      round2(arch.score),
+    ),
+    makeStructurePillar('facade', 'Facade Relief & Rhythm', fac.metrics, round2(fac.score)),
+    makeStructurePillar(
+      'interior',
+      'Interior Circulation & Support',
+      intr.metrics,
+      round2(intr.score),
+    ),
+    makeStructurePillar('craft', 'Modularity & Craft', craft.metrics, round2(craft.score)),
   ];
   const raw = Math.round(arch.score + fac.score + intr.score + craft.score);
   const deductions = [
@@ -403,28 +382,6 @@ const evaluatePillars = (
     ...craft.deductions,
   ];
   return { pillars, raw, deductions };
-};
-
-const buildAuditReport = (
-  gates: readonly StructureAuditGate[],
-  pillarRes: ReturnType<typeof evaluatePillars>,
-  metrics: StructureAuditMetrics,
-): ReturnType<StructureAuditEvaluator> => {
-  const allGatesPass = gates.every((g) => g.passed);
-  const score = Math.max(0, Math.min(allGatesPass ? 100 : 45, pillarRes.raw));
-  const passed = allGatesPass && score >= DEFAULT_AUDIT_THRESHOLD;
-  return deepFreeze({
-    schemaVersion: 1 as const,
-    profile: 'structure' as const,
-    threshold: DEFAULT_AUDIT_THRESHOLD,
-    passed,
-    score,
-    grade: gradeForAudit(allGatesPass, score, passed, DEFAULT_AUDIT_THRESHOLD),
-    hardGates: gates,
-    pillars: pillarRes.pillars,
-    topDeductions: rankTopAuditDeductions(failedGateDeductions(gates), pillarRes.deductions),
-    metrics,
-  });
 };
 
 export const evaluateStructureQuality: StructureAuditEvaluator = (
@@ -455,5 +412,12 @@ export const evaluateStructureQuality: StructureAuditEvaluator = (
   );
   const gates = buildGates(grid, conn, enc, circ, water, facade);
   const pillarRes = evaluatePillars(grid, conn, enc, circ, facade, metrics, mesh);
-  return buildAuditReport(gates, pillarRes, metrics);
+  return buildStructureAuditReport(
+    'structure',
+    gates,
+    pillarRes.pillars,
+    pillarRes.raw,
+    pillarRes.deductions,
+    metrics,
+  );
 };

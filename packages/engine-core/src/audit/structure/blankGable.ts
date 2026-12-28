@@ -1,15 +1,7 @@
-import { readCell } from '../../compiler/structure/bricks';
 import { gableCellKey } from '../../compiler/structure/spatial';
-import type { CardinalFacing } from '../../project/structure/contract';
 import type { GableCellKey, StructureGrid } from '../../compiler/structure/contract';
+import type { WallDirAxis } from './blankSlice';
 import { voxelMetaAt, type PaletteStateMeta } from './paletteMeta';
-
-interface GableWallDir {
-  readonly dir: CardinalFacing;
-  readonly ox: number;
-  readonly oz: number;
-  readonly alongX: boolean;
-}
 
 interface BlankGableStats {
   readonly area: number;
@@ -31,7 +23,7 @@ const isRoofSlopeAt = (
 const hasGableRoofFlank = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
-  axis: GableWallDir,
+  axis: WallDirAxis,
   v: number,
   u: number,
   y: number,
@@ -53,20 +45,16 @@ const hasGableRoofFlank = (
 const rowHasGableOpening = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
-  axis: GableWallDir,
+  axis: WallDirAxis,
   v: number,
   u0: number,
   u1: number,
   y: number,
 ): boolean => {
-  const [w, h, d] = grid.size;
-  if (y < 0 || y >= h) return false;
   for (let u = u0; u <= u1; u += 1) {
     const x = axis.alongX ? u : v;
     const z = axis.alongX ? v : u;
-    if (x < 0 || x >= w || z < 0 || z >= d) continue;
-    const st = readCell(grid.voxels, (y * d + z) * w + x);
-    if (st > 0 && paletteMeta[st]!.isOpening) return true;
+    if (voxelMetaAt(grid, paletteMeta, x, y, z)?.isOpening) return true;
   }
   return false;
 };
@@ -89,7 +77,7 @@ const collectRowBounds = (cells: readonly number[], uLen: number, minY: number, 
 export const detectBlankGable = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
-  axis: GableWallDir,
+  axis: WallDirAxis,
   v: number,
   uLen: number,
   minY: number,
