@@ -292,6 +292,9 @@ fn fragment(v: Varyings) -> @location(0) vec4f {
         @if(BLEND_PREMULTIPLIED_ALPHA) { medium.base_color = vec4f(0.0, 0.0, 0.0, fog.base_color.a); }
         color = atmospheric_fog(medium, color, length(v.eye), vec3f(0.0));
     }
+    let world = (view.world_from_view * vec4f(-v.eye, 1.0)).xyz;
+    @if(BLEND_PREMULTIPLIED_ALPHA) { color = ashfox_air(color, world, 0.0); }
+    @else { color = ashfox_air(color, world, 1.0); }
     @if(TONEMAP_IN_SHADER) { color = tone_mapping(color,view.color_grading); }
     // Bevy routes Add through its premultiplied pipeline. Blend takes straight RGBA.
     @if(BLEND_PREMULTIPLIED_ALPHA) { color = vec4f(color.rgb*color.a*v.copies,0.0); }

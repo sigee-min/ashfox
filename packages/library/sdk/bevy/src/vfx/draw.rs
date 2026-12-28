@@ -31,7 +31,7 @@ pub(super) fn install(app: &mut App) {
         .resource_mut::<Assets<Shader>>()
         .insert(
             SHADER.id(),
-            Shader::from_wesl(include_str!("effect.wgsl"), "ashfox_effect.wesl"),
+            ashfox_bevy_look::post::air_shader(include_str!("effect.wgsl"), "ashfox_effect.wesl"),
         )
         .unwrap();
     Plugin::build(&MaterialPlugin::<EffectMaterial>::default(), app);
@@ -43,7 +43,7 @@ pub(super) fn install(app: &mut App) {
 
 #[derive(Asset, TypePath, AsBindGroup, Clone, Debug)]
 #[bind_group_data(EffectPipeline)]
-struct EffectMaterial {
+struct EffectSurface {
     pipeline: EffectPipeline,
     #[texture(0)]
     #[sampler(1)]
@@ -66,13 +66,16 @@ struct EffectPipeline {
     solid: bool,
 }
 
-impl From<&EffectMaterial> for EffectPipeline {
-    fn from(material: &EffectMaterial) -> Self {
+impl From<&EffectSurface> for EffectPipeline {
+    fn from(material: &EffectSurface) -> Self {
         material.pipeline
     }
 }
 
-impl Material for EffectMaterial {
+type EffectMaterial =
+    bevy::pbr::ExtendedMaterial<EffectSurface, ashfox_bevy_look::post::Air<false>>;
+
+impl Material for EffectSurface {
     fn vertex_shader() -> ShaderRef {
         SHADER.clone().into()
     }
@@ -344,19 +347,22 @@ impl Products<'_> {
             let order = playback.next_order;
             playback.next_order = (order + 1) % MAX_INSTANCES;
             let material = self.effects.add(EffectMaterial {
-                order,
-                pipeline: EffectPipeline {
-                    soft: keys[5] == 1.,
-                    flipbook: keys[3] > 0. && keys[5] == 1.,
-                    erosion: keys[4] > 0.,
-                    solid: keys[6] < 0.,
+                extension: default(),
+                base: EffectSurface {
+                    order,
+                    pipeline: EffectPipeline {
+                        soft: keys[5] == 1.,
+                        flipbook: keys[3] > 0. && keys[5] == 1.,
+                        erosion: keys[4] > 0.,
+                        solid: keys[6] < 0.,
+                    },
+                    image,
+                    keys: self.buffers.add(ShaderBuffer::from(keys)),
+                    clocks: clocks.clone(),
+                    // The glTF alpha factor is the first curve value, not another opacity.
+                    tint: Vec4::new(color.red, color.green, color.blue, layer.count as f32),
+                    blend,
                 },
-                image,
-                keys: self.buffers.add(ShaderBuffer::from(keys)),
-                clocks: clocks.clone(),
-                // The glTF alpha factor is the first curve value, not another opacity.
-                tint: Vec4::new(color.red, color.green, color.blue, layer.count as f32),
-                blend,
             });
             layers.push(Layer {
                 wave: layer.wave,

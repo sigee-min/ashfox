@@ -1,13 +1,13 @@
 //! Bevy 0.20.1 `MaterialExtension` binding `glass.wgsl` onto window glass meshes.
 //!
-//! Uses `ExtendedMaterial<StandardMaterial, AshfoxGlassExtension>` wrapping the single
+//! Uses `ExtendedMaterial<crate::post::AshfoxAirMaterial, AshfoxGlassExtension>` wrapping the single
 //! canonical dielectric glass kernels (`glass.wgsl`, IOR 1.5, zero unlit amber defaults).
 
 use crate::materials::{DIELECTRIC_LIGHTING, GLASS_ROUGHNESS, GLASS_SHADER_WGSL};
 use bevy::asset::{Asset, Handle, uuid_handle};
 use bevy::material::AlphaMode;
 use bevy::math::Vec3;
-use bevy::pbr::{ExtendedMaterial, MaterialExtension, StandardMaterial};
+use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::reflect::TypePath;
 use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::{Shader, ShaderRef};
@@ -59,7 +59,8 @@ impl MaterialExtension for AshfoxGlassExtension {
 }
 
 /// Single-pass dielectric material for glTF primitives marked with `ashfoxPane`.
-pub type AshfoxGlassMaterial = ExtendedMaterial<StandardMaterial, AshfoxGlassExtension>;
+pub type AshfoxGlassMaterial =
+    ExtendedMaterial<crate::post::AshfoxAirMaterial, AshfoxGlassExtension>;
 
 const GLASS_EXT_HEADER: &str = r#"
 import bevy_pbr::render::{
@@ -114,7 +115,7 @@ fn fragment(
     var radiance = resolved + vec4<f32>(light.glint * view.exposure, 0.0);
     // Native fog expects straight color. Restore premultiplication before blending.
     @if(DISTANCE_FOG) { if fog.base_color.a > 0.0 { radiance = vec4<f32>(radiance.rgb / resolved.a, resolved.a); } }
-    out.color = main_pass_post_lighting_processing(pbr_input, radiance);
+    out.color = main_pass_post_lighting_processing(pbr_input, ashfox_air(radiance, in.world_position.xyz, resolved.a));
     @if(DISTANCE_FOG) { if fog.base_color.a > 0.0 { out.color = vec4<f32>(out.color.rgb * resolved.a, resolved.a); } }
     return out;
 }
@@ -125,5 +126,5 @@ pub fn build_glass_extension_shader() -> Shader {
     let source = format!(
         "{GLASS_EXT_HEADER}\n{DIELECTRIC_LIGHTING}\n{GLASS_SHADER_WGSL}\n{GLASS_EXT_ENTRY}"
     );
-    Shader::from_wesl(source, "ashfox://look/glass.wgsl")
+    crate::post::air_shader(&source, "ashfox://look/glass.wgsl")
 }

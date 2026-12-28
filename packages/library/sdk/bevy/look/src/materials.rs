@@ -326,6 +326,7 @@ pub fn calibrate_standard_material(mat: &mut StandardMaterial) {
 
 /// Writes one [`ResolvedPhysicalMaterial`] directly onto a native Bevy [`StandardMaterial`].
 ///
+/// Bind blended results as [`crate::post::AshfoxAirMaterial`] to evaluate height fog before blending.
 /// Contact visibility is not multiplied into `base_color` or `emissive`; bind baked contact AO
 /// through `StandardMaterial::occlusion_texture` so Bevy applies it strictly to indirect light.
 #[cfg(feature = "render")]

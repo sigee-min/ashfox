@@ -573,7 +573,7 @@ impl Picture {
         let mut mask = base.clone();
         mask.base.alpha_mode = AlphaMode::Mask(0.5);
         let mut pane = AshfoxGlassMaterial::default();
-        pane.base.alpha_mode = AlphaMode::Premultiplied;
+        pane.base.base.alpha_mode = AlphaMode::Premultiplied;
         let ground = ecs
             .resource::<Assets<super::material::RegionalTerrainMaterial>>()
             .get(

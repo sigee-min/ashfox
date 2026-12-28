@@ -291,7 +291,7 @@ fn masked_props_share_room_material_without_dressing_foliage() {
             .resource::<Assets<AshfoxGlassMaterial>>()
             .get(glass)
             .unwrap();
-        assert_eq!(material.base.alpha_mode, AlphaMode::Premultiplied);
+        assert_eq!(material.base.base.alpha_mode, AlphaMode::Premultiplied);
         assert!(w.get::<MeshMaterial3d<StandardMaterial>>(pane).is_none());
         let wet = |e| &w.get::<MeshMaterial3d<AshfoxWetMaterial>>(e).unwrap().0;
         assert_eq!(wet(a), wet(b));
@@ -1022,6 +1022,8 @@ fn water_attenuates_the_bed_once_per_channel() {
     let into = (RenderTarget::from(image.clone()), at, Tonemapping::None);
     let eye = (Camera3d::default(), DepthPrepass, Sst::default(), into);
     let eye = w.spawn(eye).id();
+    w.get_mut::<Camera3d>(eye).unwrap().depth_texture_usages.0 |=
+        bevy::render::render_resource::TextureUsages::TEXTURE_BINDING.bits();
     let mut bed = StandardMaterial::from_color(Color::linear_rgb(0.5, 0.5, 0.5));
     bed.unlit = true;
     let bed: Handle<StandardMaterial> = w.add_asset(bed);
@@ -1109,7 +1111,7 @@ fn water_attenuates_the_bed_once_per_channel() {
         .spawn((
             ChildOf(owner),
             GltfMaterialName("renamed".into()),
-            MeshMaterial3d(wall),
+            MeshMaterial3d(wall.clone()),
             bevy::gltf::GltfMaterialExtras {
                 value: r##"{"ashfoxBackingRoom":"hall"}"##.into(),
             },
@@ -1301,12 +1303,12 @@ fn water_attenuates_the_bed_once_per_channel() {
         }
         let floor = shot(&mut a).z;
         let w = a.world();
-        let handle = &w.get::<MeshMaterial3d<StandardMaterial>>(pane).unwrap().0;
+        let handle = &w.get::<MeshMaterial3d<post::AshfoxAirMaterial>>(pane).unwrap().0;
         let backing = w
-            .resource::<Assets<StandardMaterial>>()
+            .resource::<Assets<post::AshfoxAirMaterial>>()
             .get(handle)
             .unwrap();
-        [floor, backing.emissive.blue]
+        [floor, backing.base.emissive.blue]
     });
     for i in 0..2 {
         assert!(
@@ -1426,4 +1428,40 @@ fn water_attenuates_the_bed_once_per_channel() {
     assert!(a.world().get::<Ssao>(meter).is_some());
     assert_eq!(a.world().get::<Msaa>(meter), Some(&Msaa::Off));
     assert!((a.world().get::<Exposure>(meter).unwrap().ev100 - base).abs() < 0.001);
+
+    // A fully covering blended surface must hide fog on the wall behind it.
+    let w = a.world_mut();
+    w.entity_mut(eye).insert((
+        Msaa::Sample4,
+        Exposure { ev100: 0. },
+        Transform::from_xyz(0., 5., 0.),
+        post::AshfoxAerialAgxSettings {
+            fog_color: Vec4::ONE,
+            fog_params: Vec4::new(0.05, 0., 0., 0.),
+            view_params: Vec4::new(0., 40., 1., 1.),
+            ..default()
+        },
+    ));
+    let mesh = w.get::<Mesh3d>(top).unwrap().clone();
+    let at = |d: f32| {
+        Transform::from_xyz(0., 5., -d)
+            .with_scale(Vec3::splat(d))
+            .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
+    };
+    let red: Handle<post::AshfoxAirMaterial> = w.add_asset(post::AshfoxAirMaterial {
+        extension: default(),
+        base: StandardMaterial {
+            base_color: Color::linear_rgb(1., 0., 0.),
+            unlit: true,
+            alpha_mode: AlphaMode::Blend,
+            ..default()
+        },
+    });
+    let pane = w.spawn((mesh.clone(), MeshMaterial3d(red), at(1.))).id();
+    let wall = w.spawn((mesh, MeshMaterial3d(wall), at(8.))).id();
+    let near = shot(&mut a);
+    a.world_mut().entity_mut(wall).insert(at(94.));
+    assert_eq!(near, shot(&mut a));
+    a.world_mut().entity_mut(pane).insert(at(72.));
+    assert!(shot(&mut a).z > near.z);
 }
