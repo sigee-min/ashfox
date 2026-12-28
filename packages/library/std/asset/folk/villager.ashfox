@@ -1,55 +1,165 @@
 ashfox 1
-// A blocky villager with arms and legs that walks, sits and works.
+// A market hand in a knotted scarf, canvas apron and work boots.
 model villager {
   import "std/model/rig/biped" as rig;
   import "std/model/motion/humanoid/tasks" as moves;
-  import "std/model/grain" as grains;
-  style shirt { fill = blue; grain = grains.soft; roughness = 0.88; surface_role = prop_fabric; pattern ao { strength = 0.35; radius = 1u; } }
-  style trousers { fill = brown; grain = grains.soft; roughness = 0.9; surface_role = prop_fabric; pattern ao { strength = 0.35; radius = 1u; } }
-  style skin { fill = peach; grain = grains.soft; roughness = 0.7; surface_role = prop_fabric; pattern ao { strength = 0.25; radius = 1u; } }
-  style hair { fill = dark; grain = grains.soft; roughness = 0.8; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
-  surface VillagerPaint {
+  import "std/core/material/finish" as finish;
+
+  surface MarketHandFinish {
     material opaque { edge_wear = 0; }
-    texture cloth {
-      density = 2; background = blue; background_alpha = 255;
+    texture atlas {
+      density = 2; background = indigo; background_alpha = 255;
       palette {
-        blue = ramp(#4a6386, cool);
-        brown = ramp(#5c4938, warm);
-        peach = ramp(#d0a086, warm);
-        dark = ramp(#3a2a1f, warm);
+        indigo = ramp(#254765, cool);
+        sea = ramp(#358486, cool);
+        linen = ramp(#f6d59e, warm);
+        rust = ramp(#c54e29, warm);
+        hide = ramp(#79422b, warm);
+        sole = ramp(#382939, cool);
+        brass = ramp(#f8ad43, warm);
+        skin = ramp(#e4a17b, warm);
+        nose = ramp(#bc6950, warm);
+        hair = ramp(#4a2930, warm);
+        ink = ramp(#171625, cool);
+        white = ramp(#fff2cb, warm);
       }
-      chart shirt_8x11x4 : shirt {}
-      chart skin_8x7x8 : skin {}
-      chart hair_8x2x8 : hair {}
-      chart shirt_3x10x4 : shirt {}
-      chart trousers_4x11x4 : trousers {}
+      stamp smile {
+        size = (4px, 1px);
+        rect lip { at = (0px, 0px); size = (4px, 1px); fill = hair; }
+      }
+      stamp gaze {
+        size = (3px, 4px);
+        rect iris { at = (0px, 0px); size = (3px, 4px); fill = ink; }
+        dot light { at = (1px, 1px); fill = white; }
+        rect glint { at = (1px, 3px); size = (2px, 1px); fill = sea; }
+      }
+      chart sea_8x9x4 : finish.shaded_cloth { fill = sea; }
+      chart rust_8x2x6 : finish.shaded_cloth { fill = rust; }
+      chart rust_2x2x1 : finish.shaded_cloth { fill = rust; }
+      chart rust_1x3x1 : finish.shaded_cloth { fill = rust; }
+      chart indigo_6x6x1 : finish.shaded_cloth { fill = indigo; }
+      chart hide_8x1x1 : finish.shaded_leather { fill = hide; }
+      chart hide_4x2x1 : finish.shaded_leather { fill = hide; }
+      chart brass_2x1x1 : finish.metal_finish { fill = brass; }
+      chart skin_8x6x7 : finish.skin_finish { fill = skin;
+        face north {
+          stamp gaze { at = (2px, 4px); protect = true; }
+          stamp gaze { at = (11px, 4px); flip = x; protect = true; }
+          stamp smile { at = (6px, 10px); protect = true; }
+        }
+      }
+      chart hair_8x5x1 : finish.fur_finish { fill = hair; }
+      chart hair_8x1x8 : finish.fur_finish { fill = hair; }
+      chart hair_3x1x1 : finish.fur_finish { fill = hair; }
+      chart nose_2x2x1 : finish.skin_finish { fill = nose; }
+      chart indigo_10x1x10 : finish.shaded_cloth { fill = indigo; }
+      chart sea_8x1x8 : finish.shaded_cloth { fill = sea; }
+      chart skin_1x2x2 : finish.skin_finish { fill = skin; }
+      chart hair_1x3x5 : finish.fur_finish { fill = hair; }
+      chart hair_2x1x1 : finish.fur_finish { fill = hair; }
+      chart indigo_1x2x1 : finish.shaded_cloth { fill = indigo; }
+      chart sea_3x6x4 : finish.shaded_cloth { fill = sea; }
+      chart linen_3x2x4 : finish.shaded_cloth { fill = linen; }
+      chart skin_3x3x3 : finish.skin_finish { fill = skin; }
+      chart skin_2x1x1 : finish.skin_finish { fill = skin; }
+      chart indigo_4x7x4 : finish.shaded_cloth { fill = indigo; }
+      chart indigo_1x6x1 : finish.shaded_cloth { fill = indigo; }
+      chart brass_1x1x1 : finish.metal_finish { fill = brass; }
+      chart hide_3x3x4 : finish.shaded_leather { fill = hide; }
+      chart hide_3x1x1 : finish.shaded_leather { fill = hide; }
+      chart sole_3x1x5 : finish.shaded_leather { fill = sole; }
+      chart rust_1x1x1 : finish.shaded_cloth { fill = rust; }
     }
   }
-  component VillagerBody {
-    requires rig person : rig.BipedRig;
-    requires surface paint : VillagerPaint;
-    bind bone root to person.spine;
-    bind bone head to person.head;
-    bind bone arm_l to person.left_arm;
-    bind bone arm_r to person.right_arm;
-    bind bone leg_l to person.left_foot;
-    bind bone leg_r to person.right_foot;
+
+  component MarketHandForm {
+    requires rig frame : rig.BipedRig;
+    requires surface paint : MarketHandFinish;
+    bind bone spine to frame.spine;
+    bind bone chest to frame.chest;
+    bind bone head to frame.head;
+    bind bone left_arm to frame.left_arm;
+    bind bone left_forearm to frame.left_forearm;
+    bind bone left_hand to frame.left_hand;
+    bind bone left_foot to frame.left_foot;
+    bind bone right_arm to frame.right_arm;
+    bind bone right_forearm to frame.right_forearm;
+    bind bone right_hand to frame.right_hand;
+    bind bone right_foot to frame.right_foot;
     geometry {
-      bone root {
-        cube torso { at = (-4u, 11u, -2u); size = (8u, 11u, 4u); surface = paint.shirt_8x11x4; }
+      bone spine {
+        cube tunic { at = (-4u, 11u, -2u); size = (8u, 9u, 4u); surface = paint.sea_8x9x4; }
+        cube apron { at = (-3u, 12u, -3u); size = (6u, 6u, 1u); surface = paint.indigo_6x6x1; }
+        cube strap { at = (-4u, 13u, 2u); size = (8u, 1u, 1u); surface = paint.hide_8x1x1; }
+        cube pocket { at = (-2u, 13u, -4u); size = (4u, 2u, 1u); surface = paint.hide_4x2x1; }
+        cube clasp { at = (-1u, 14u, -5u); size = (2u, 1u, 1u); surface = paint.brass_2x1x1; }
+      }
+      bone chest {
+        cube collar { at = (-4u, 20u, -3u); size = (8u, 2u, 6u); surface = paint.rust_8x2x6; }
+        cube knot { at = (1u, 19u, -4u); size = (2u, 2u, 1u); surface = paint.rust_2x2x1; }
+        cube scarf_end { at = (2u, 16u, -4u); size = (1u, 3u, 1u); surface = paint.rust_1x3x1; }
+        cube bib_l { at = (-3u, 18u, -3u); size = (1u, 2u, 1u); surface = paint.indigo_1x2x1; }
+        cube bib_r { at = (2u, 18u, -3u); size = (1u, 2u, 1u); surface = paint.indigo_1x2x1; }
+        cube strap_l { at = (-3u, 14u, 2u); size = (1u, 6u, 1u); surface = paint.indigo_1x6x1; }
+        cube strap_r { at = (2u, 14u, 2u); size = (1u, 6u, 1u); surface = paint.indigo_1x6x1; }
       }
       bone head {
-        cube face { at = (-4u, 22u, -4u); size = (8u, 7u, 8u); surface = paint.skin_8x7x8; }
-        cube hair { at = (-4u, 29u, -4u); size = (8u, 2u, 8u); surface = paint.hair_8x2x8; }
+        cube face { at = (-4u, 22u, -4u); size = (8u, 6u, 7u); surface = paint.skin_8x6x7; }
+        cube nape { at = (-4u, 23u, 3u); size = (8u, 5u, 1u); surface = paint.hair_8x5x1; }
+        cube hairline { at = (-4u, 28u, -4u); size = (8u, 1u, 8u); surface = paint.hair_8x1x8; }
+        cube fringe { at = (-3u, 27u, -5u); size = (3u, 1u, 1u); surface = paint.hair_3x1x1; }
+        cube nose { at = (-1u, 23u, -5u); size = (2u, 2u, 1u); surface = paint.nose_2x2x1; }
+        cube cap_band { at = (-5u, 29u, -5u); size = (10u, 1u, 10u); surface = paint.indigo_10x1x10; }
+        cube cap { at = (-4u, 30u, -4u); size = (8u, 1u, 8u); surface = paint.sea_8x1x8; }
+        cube ear_l { at = (-5u, 23u, -1u); size = (1u, 2u, 2u); surface = paint.skin_1x2x2; }
+        cube sideburn_l { at = (-5u, 25u, -2u); size = (1u, 3u, 5u); surface = paint.hair_1x3x5; }
+        cube brow_l { at = (-4u, 26u, -5u); size = (2u, 1u, 1u); surface = paint.hair_2x1x1; }
+        cube ear_r { at = (4u, 23u, -1u); size = (1u, 2u, 2u); surface = paint.skin_1x2x2; }
+        cube sideburn_r { at = (4u, 25u, -2u); size = (1u, 3u, 5u); surface = paint.hair_1x3x5; }
+        cube brow_r { at = (2u, 26u, -5u); size = (2u, 1u, 1u); surface = paint.hair_2x1x1; }
+        cube brim { at = (-4u, 29u, -6u); size = (8u, 1u, 1u); surface = paint.hide_8x1x1; }
+        cube adjuster { at = (-1u, 29u, 5u); size = (2u, 1u, 1u); surface = paint.brass_2x1x1; }
+        cube pin { at = (-3u, 30u, -5u); size = (1u, 1u, 1u); surface = paint.brass_1x1x1; }
+        cube curl { at = (2u, 27u, -5u); size = (2u, 1u, 1u); surface = paint.hair_2x1x1; }
+        cube ribbon { at = (-4u, 30u, -5u); size = (1u, 1u, 1u); surface = paint.rust_1x1x1; }
       }
-      bone arm_l { cube sleeve_l { at = (-7u, 12u, -2u); size = (3u, 10u, 4u); surface = paint.shirt_3x10x4; } }
-      bone arm_r { cube sleeve_r { at = (4u, 12u, -2u); size = (3u, 10u, 4u); surface = paint.shirt_3x10x4; } }
-      bone leg_l { cube shank_l { at = (-4u, 0u, -2u); size = (4u, 11u, 4u); surface = paint.trousers_4x11x4; } }
-      bone leg_r { cube shank_r { at = (0u, 0u, -2u); size = (4u, 11u, 4u); surface = paint.trousers_4x11x4; } }
+      bone left_arm {
+        cube sleeve_l { at = (-7u, 16u, -2u); size = (3u, 6u, 4u); surface = paint.sea_3x6x4; }
+      }
+      bone left_forearm {
+        cube cuff_l { at = (-7u, 14u, -2u); size = (3u, 2u, 4u); surface = paint.linen_3x2x4; }
+      }
+      bone left_hand {
+        cube hand_l { at = (-7u, 11u, -1u); size = (3u, 3u, 3u); surface = paint.skin_3x3x3; }
+        cube thumb_l { at = (-6u, 12u, -2u); size = (2u, 1u, 1u); surface = paint.skin_2x1x1; }
+      }
+      bone left_foot {
+        cube trouser_l { at = (-4u, 4u, -2u); size = (4u, 7u, 4u); surface = paint.indigo_4x7x4; }
+        cube boot_l { at = (-4u, 1u, -2u); size = (3u, 3u, 4u); surface = paint.hide_3x3x4; }
+        cube toe_l { at = (-4u, 1u, -3u); size = (3u, 1u, 1u); surface = paint.hide_3x1x1; }
+        cube sole_l { at = (-4u, 0u, -3u); size = (3u, 1u, 5u); surface = paint.sole_3x1x5; }
+      }
+      bone right_arm {
+        cube sleeve_r { at = (4u, 16u, -2u); size = (3u, 6u, 4u); surface = paint.sea_3x6x4; }
+      }
+      bone right_forearm {
+        cube cuff_r { at = (4u, 14u, -2u); size = (3u, 2u, 4u); surface = paint.linen_3x2x4; }
+      }
+      bone right_hand {
+        cube hand_r { at = (4u, 11u, -1u); size = (3u, 3u, 3u); surface = paint.skin_3x3x3; }
+        cube thumb_r { at = (4u, 12u, -2u); size = (2u, 1u, 1u); surface = paint.skin_2x1x1; }
+      }
+      bone right_foot {
+        cube trouser_r { at = (0u, 4u, -2u); size = (4u, 7u, 4u); surface = paint.indigo_4x7x4; }
+        cube boot_r { at = (1u, 1u, -2u); size = (3u, 3u, 4u); surface = paint.hide_3x3x4; }
+        cube toe_r { at = (1u, 1u, -3u); size = (3u, 1u, 1u); surface = paint.hide_3x1x1; }
+        cube sole_r { at = (1u, 0u, -3u); size = (3u, 1u, 5u); surface = paint.sole_3x1x5; }
+      }
     }
   }
+
   settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 15; }
   motions = [idle = moves.look_around, walk = moves.short_walk, sit = moves.straight_sit, work = moves.hand_work];
   skeleton = rig.CompactBiped;
-  use shape : VillagerBody { person = rig.BipedRig; paint = VillagerPaint; }
+  use shape : MarketHandForm { frame = rig.BipedRig; paint = MarketHandFinish; }
 }

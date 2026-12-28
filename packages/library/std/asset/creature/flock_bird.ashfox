@@ -1,55 +1,132 @@
 ashfox 1
-// A small voxel seabird that flies in flocks.
+// A black-capped tern with a forked tail and pointed wings.
 model flock_bird {
   import "std/model/rig/winged" as rig;
   import "std/model/motion/flight" as moves;
   import "std/model/motion/winged" as soar;
-  import "std/model/grain" as grains;
-  style feather { fill = white; grain = grains.soft; roughness = 0.72; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
-  style tip { fill = slate; grain = grains.soft; roughness = 0.75; surface_role = prop_fabric; pattern ao { strength = 0.35; radius = 1u; } }
-  style bill { fill = amber; grain = grains.soft; roughness = 0.55; surface_role = prop_wood; pattern ao { strength = 0.3; radius = 1u; } }
-  surface BirdPaint {
+  import "std/core/material/finish" as finish;
+
+  surface TernFinish {
     material opaque { edge_wear = 0; }
-    texture plumage {
-      density = 2; background = slate; background_alpha = 255;
-      palette { white = ramp(#e8e6e0, warm); slate = ramp(#596273, cool); amber = ramp(#d9a33c, warm); }
-      chart feather_4x3x7 : feather {}
-      chart tip_2x1x2 : tip {}
-      chart bill_2x1x2 : bill {}
-      chart feather_5x1x4 : feather {}
-      chart tip_4x1x2 : tip {}
+    texture atlas {
+      density = 2; background = snow; background_alpha = 255;
+      palette {
+        snow = ramp(#f7f2dd, warm);
+        mist = ramp(#97b2bf, cool);
+        slate = ramp(#536d88, cool);
+        ink = ramp(#1b2339, cool);
+        eye = ramp(#130f21, cool);
+        coral = ramp(#df4b29, warm);
+        glint = ramp(#fff6cd, warm);
+      }
+      stamp eye_stripe {
+        size = (2px, 2px);
+        rect iris { at = (0px, 0px); size = (2px, 2px); fill = eye; }
+      }
+      stamp gaze {
+        size = (3px, 3px);
+        rect iris { at = (0px, 0px); size = (3px, 3px); fill = eye; }
+        dot light { at = (1px, 0px); fill = glint; }
+      }
+      chart slate_4x1x5 : finish.shaded_cloth { fill = slate; }
+      chart snow_4x1x1 : finish.shaded_cloth { fill = snow; }
+      chart snow_4x3x2 : finish.shaded_cloth { fill = snow;
+        face north {
+          stamp eye_stripe { at = (0px, 1px); protect = true; }
+          stamp eye_stripe { at = (6px, 1px); flip = x; protect = true; }
+        }
+        face west { stamp eye_stripe { at = (0px, 1px); protect = true; } }
+        face east { stamp gaze { at = (1px, 0px); flip = x; protect = true; } }
+      }
+      chart ink_4x1x3 : finish.fur_finish { fill = ink; }
+      chart coral_2x1x2 : finish.shaded_leather { fill = coral; }
+      chart ink_1x1x2 : finish.fur_finish { fill = ink; }
+      chart slate_5x1x2 : finish.shaded_cloth { fill = slate; }
+      chart mist_5x1x1 : finish.shaded_cloth { fill = mist; }
+      chart snow_3x1x1 : finish.shaded_cloth { fill = snow; }
+      chart ink_2x1x2 : finish.fur_finish { fill = ink; }
+      chart ink_2x1x1 : finish.fur_finish { fill = ink; }
+      chart snow_2x1x1 : finish.shaded_cloth { fill = snow; }
+      chart mist_3x1x1 : finish.shaded_cloth { fill = mist; }
+      chart snow_4x2x4 : finish.shaded_cloth { fill = snow; }
+      chart snow_4x1x2 : finish.shaded_cloth { fill = snow; }
+      chart snow_2x1x2 : finish.shaded_cloth { fill = snow; }
+      chart coral_1x1x2 : finish.shaded_leather { fill = coral; }
     }
   }
-  component BirdBody {
-    requires rig bird : rig.WingedRig;
-    requires surface paint : BirdPaint;
-    bind bone root to bird.torso;
-    bind bone wing_l to bird.left_wing;
-    bind bone wing_r to bird.right_wing;
-    bind bone tip_l to bird.left_wing_tip;
-    bind bone tip_r to bird.right_wing_tip;
+
+  component TernForm {
+    requires rig frame : rig.WingedRig;
+    requires surface paint : TernFinish;
+    bind bone torso to frame.torso;
+    bind bone neck to frame.neck;
+    bind bone head to frame.head;
+    bind bone bill to frame.bill;
+    bind bone tail to frame.tail;
+    bind bone tail_tip to frame.tail_tip;
+    bind bone left_wing to frame.left_wing;
+    bind bone left_wing_tip to frame.left_wing_tip;
+    bind bone right_wing to frame.right_wing;
+    bind bone right_wing_tip to frame.right_wing_tip;
+    bind bone left_leg to frame.left_leg;
+    bind bone right_leg to frame.right_leg;
     geometry {
-      bone root {
-        cube torso { at = (-2u, 0u, -4u); size = (4u, 3u, 7u); surface = paint.feather_4x3x7; }
-        cube tail { at = (-1u, 1u, 3u); size = (2u, 1u, 2u); surface = paint.tip_2x1x2; }
-        cube beak { at = (-1u, 1u, -6u); size = (2u, 1u, 2u); surface = paint.bill_2x1x2; }
+      bone torso {
+        cube mantle { at = (-2u, 2u, -2u); size = (4u, 1u, 5u); surface = paint.slate_4x1x5; }
+        cube bib { at = (-1u, 0u, -4u); size = (2u, 1u, 1u); surface = paint.snow_2x1x1; }
+        cube keel { at = (-2u, 0u, -3u); size = (4u, 2u, 4u); surface = paint.snow_4x2x4; }
+        cube flank { at = (-2u, 1u, 1u); size = (4u, 1u, 2u); surface = paint.snow_4x1x2; }
+        cube belly { at = (-1u, 0u, 1u); size = (2u, 1u, 2u); surface = paint.snow_2x1x2; }
       }
-      bone wing_l {
-        cube inner_l { at = (-7u, 2u, -2u); size = (5u, 1u, 4u); surface = paint.feather_5x1x4; }
+      bone neck {
+        cube breast { at = (-2u, 2u, -3u); size = (4u, 1u, 1u); surface = paint.snow_4x1x1; }
       }
-      bone tip_l {
-        cube outer_l { at = (-11u, 2u, -1u); size = (4u, 1u, 2u); surface = paint.tip_4x1x2; }
+      bone head {
+        cube cheeks { at = (-2u, 1u, -5u); size = (4u, 3u, 2u); surface = paint.snow_4x3x2; }
+        cube crown { at = (-2u, 4u, -5u); size = (4u, 1u, 3u); surface = paint.ink_4x1x3; }
+        cube cap_tip { at = (-1u, 4u, -2u); size = (2u, 1u, 1u); surface = paint.ink_2x1x1; }
       }
-      bone wing_r {
-        cube inner_r { at = (2u, 2u, -2u); size = (5u, 1u, 4u); surface = paint.feather_5x1x4; }
+      bone bill {
+        cube bill { at = (-1u, 2u, -7u); size = (2u, 1u, 2u); surface = paint.coral_2x1x2; }
       }
-      bone tip_r {
-        cube outer_r { at = (7u, 2u, -1u); size = (4u, 1u, 2u); surface = paint.tip_4x1x2; }
+      bone tail {
+        cube rump { at = (-2u, 1u, 3u); size = (4u, 1u, 1u); surface = paint.snow_4x1x1; }
+      }
+      bone tail_tip {
+        cube streamer_l { at = (-2u, 1u, 4u); size = (1u, 1u, 2u); surface = paint.ink_1x1x2; }
+        cube streamer_r { at = (1u, 1u, 4u); size = (1u, 1u, 2u); surface = paint.ink_1x1x2; }
+      }
+      bone left_wing {
+        cube leading_l { at = (-7u, 2u, -2u); size = (5u, 1u, 2u); surface = paint.slate_5x1x2; }
+        cube coverts_l { at = (-7u, 2u, 0u); size = (5u, 1u, 1u); surface = paint.mist_5x1x1; }
+        cube trailing_l { at = (-5u, 2u, 1u); size = (3u, 1u, 1u); surface = paint.snow_3x1x1; }
+        cube stripe_l { at = (-5u, 2u, 2u); size = (3u, 1u, 1u); surface = paint.mist_3x1x1; }
+      }
+      bone left_wing_tip {
+        cube primaries_l { at = (-9u, 2u, -1u); size = (2u, 1u, 2u); surface = paint.ink_2x1x2; }
+        cube point_l { at = (-11u, 2u, 0u); size = (2u, 1u, 1u); surface = paint.ink_2x1x1; }
+      }
+      bone right_wing {
+        cube leading_r { at = (2u, 2u, -2u); size = (5u, 1u, 2u); surface = paint.slate_5x1x2; }
+        cube coverts_r { at = (2u, 2u, 0u); size = (5u, 1u, 1u); surface = paint.mist_5x1x1; }
+        cube trailing_r { at = (2u, 2u, 1u); size = (3u, 1u, 1u); surface = paint.snow_3x1x1; }
+        cube stripe_r { at = (2u, 2u, 2u); size = (3u, 1u, 1u); surface = paint.mist_3x1x1; }
+      }
+      bone right_wing_tip {
+        cube primaries_r { at = (7u, 2u, -1u); size = (2u, 1u, 2u); surface = paint.ink_2x1x2; }
+        cube point_r { at = (9u, 2u, 0u); size = (2u, 1u, 1u); surface = paint.ink_2x1x1; }
+      }
+      bone left_leg {
+        cube web_l { at = (-2u, 0u, 1u); size = (1u, 1u, 2u); surface = paint.coral_1x1x2; }
+      }
+      bone right_leg {
+        cube web_r { at = (1u, 0u, 1u); size = (1u, 1u, 2u); surface = paint.coral_1x1x2; }
       }
     }
   }
+
   settings { density = 16; forward = north; profile = prop; crowd = true; crowd_fps = 15; }
   motions = [glide = soar.wing_glide, flap = moves.flap];
   skeleton = rig.ShortWing;
-  use shape : BirdBody { bird = rig.WingedRig; paint = BirdPaint; }
+  use shape : TernForm { frame = rig.WingedRig; paint = TernFinish; }
 }
