@@ -386,9 +386,24 @@ export async function run(atmosphere) {
   const mkChunk = (cx: number, r: THREE.Object3D): Phase2VoxelGiChunkInput => ({ key: cx + '_0', cx, cz: 0, boundsMin: [cx * 8, 0, 0], boundsMax: [cx * 8 + 8, 8, 8], root: r, meta: { cx, cz: 0, boundsMin: [cx * 8, 0, 0], boundsMax: [cx * 8 + 8, 8, 8] }, worldMatrix: new THREE.Matrix4(), readBytes: async () => undefined });
   const giScene = new THREE.Scene(); const giMat = new THREE.ShaderMaterial({ uniforms: { uAshfoxGiPacked: { value: null }, uAshfoxGiReady: { value: 0 }, uAshfoxGiBrickKeys: { value: [] } } });
   giScene.add(new THREE.Mesh(new THREE.BoxGeometry(), giMat));
+  const initialPrograms = renderer.info.programs!.length;
   const giNoProd = createPhase2FrameController({ root: giScene, renderer, tier: 'balanced' });
   await giNoProd.whenGiSettled(giScene); const giNoProdReady = giNoProd.giUniforms.uAshfoxGiReady.value;
+  for (const separated of [false, true]) {
+    for (let i = 0; i < 12; i++) {
+      giNoProd.setTier('mobile');
+      if (separated) await new Promise(requestAnimationFrame);
+      giNoProd.setTier('balanced');
+    }
+    const tierError = gl.getError();
+    if (tierError) throw new Error('GI tier change GL error ' + tierError);
+  }
+  const sunWarm = giNoProd.sunVisibility.prewarm(renderer, 64, 64);
   giNoProd.dispose();
+  await sunWarm;
+  const deadline = performance.now() + 5000;
+  while (renderer.info.programs!.length > initialPrograms && performance.now() < deadline) await new Promise(requestAnimationFrame);
+  const retiredPrograms = renderer.info.programs!.length - initialPrograms;
   const deferred = new Map<string, { res: (v: readonly Phase2VoxelGiBrick[]) => void; rej: (e: unknown) => void }[]>();
   const giFix = mkGiFixture((inp) => new Promise((res, rej) => { const list = deferred.get(inp.key) ?? []; list.push({ res, rej }); deferred.set(inp.key, list); }));
   const giCtrl = createPhase2FrameController({ root: giScene, renderer, tier: 'balanced' });
@@ -426,7 +441,7 @@ export async function run(atmosphere) {
   const giLate = [lateFix.gi.activeBrickCount(), lateFix.uploaded[0]];
   lateCtrl.onChunkCommit(mkChunk(2, giScene)); const dispWait = lateCtrl.whenGiSettled(giScene);
   lateCtrl.dispose(); await dispWait; lateFix.gi.dispose(); giMat.dispose();
-  const giRes = { giNoProdReady, giPendingBefore, giProps: [giProps1, giPropsAfter], giKeys, giUploaded: giFix.uploaded, giBound, giCaught, giStaleIgnored, giUnloadCount, giMobileReady, giLate };
+  const giRes = { retiredPrograms, giNoProdReady, giPendingBefore, giProps: [giProps1, giPropsAfter], giKeys, giUploaded: giFix.uploaded, giBound, giCaught, giStaleIgnored, giUnloadCount, giMobileReady, giLate };
   const cDef = new Map<string, { res: (v: readonly Phase2VoxelGiBrick[]) => void; rej: (e: unknown) => void }[]>();
   const cFix = mkGiFixture((inp) => new Promise((res, rej) => { const l = cDef.get(inp.key) ?? []; l.push({ res, rej }); cDef.set(inp.key, l); }));
   const cCtrl = createPhase2FrameController({ root: giScene, renderer, tier: 'balanced' });
@@ -899,6 +914,7 @@ const runSkyWebgl = async (): Promise<void> => {
     cThrow: boolean[];
     cReuse: number[][];
     giRes: {
+      retiredPrograms: number;
       giNoProdReady: number;
       giPendingBefore: boolean;
       giProps: [number, number];
@@ -1091,6 +1107,7 @@ const runSkyWebgl = async (): Promise<void> => {
   assert.deepEqual(
     r.giRes,
     {
+      retiredPrograms: 0,
       giNoProdReady: 0,
       giPendingBefore: true,
       giProps: [1, 1],
