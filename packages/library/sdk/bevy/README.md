@@ -26,6 +26,8 @@ dependency graph with a renderer-free server profile and an optional native clie
 > `init_asset::<Image>()` does not reset `TonemappingLuts` placeholders created by
 > `CorePipelinePlugin`.
 
+Host-created Bevy `StandardMaterial` surfaces use native shading, so wrap blended surfaces in `ashfox_bevy_look::post::AshfoxAirMaterial` to receive Ashfox height fog at their own depth.
+
 ## Schedule Order
 
 In `Update`, explicit `ApplyDeferred` barriers separate every stage so deferred spawns commit

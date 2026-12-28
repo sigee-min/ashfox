@@ -32,7 +32,7 @@ use bevy::{
 };
 use bevy::{
     color::{Alpha, LinearRgba},
-    pbr::{MeshMaterial3d, StandardMaterial},
+    pbr::MeshMaterial3d,
 };
 use std::f32::consts::PI;
 use std::sync::Arc;
@@ -662,10 +662,10 @@ pub(crate) struct RoomBindings<'w, 's> {
         's,
         (
             &'static mut Backing,
-            &'static MeshMaterial3d<StandardMaterial>,
+            &'static MeshMaterial3d<crate::post::AshfoxAirMaterial>,
         ),
     >,
-    materials: ResMut<'w, Assets<StandardMaterial>>,
+    materials: ResMut<'w, Assets<crate::post::AshfoxAirMaterial>>,
     surfaces: Query<'w, 's, (Entity, &'static FixtureSurface, Option<&'static MeshTag>)>,
     added: Query<'w, 's, (), bevy::ecs::query::Added<FixtureSurface>>,
     pub(crate) fields: ResMut<'w, RoomFields>,
@@ -718,13 +718,14 @@ impl RoomBindings<'_, '_> {
                 continue;
             }
             if let Some(mut mat) = self.materials.get_mut(&material.0) {
-                mat.base_color
+                mat.base
+                    .base_color
                     .set_alpha(opacity.map_or(1., |alpha| alpha.0));
                 if !relight {
                     continue;
                 }
                 let rgb = building.radiance(&building.rooms[pane.room], &at, plan);
-                mat.emissive = LinearRgba::new(rgb.x, rgb.y, rgb.z, 1.);
+                mat.base.emissive = LinearRgba::new(rgb.x, rgb.y, rgb.z, 1.);
                 pane.revision = Some(plan.revision);
             }
         }

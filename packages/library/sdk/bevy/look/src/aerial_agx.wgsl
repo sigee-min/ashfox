@@ -50,15 +50,19 @@ struct FullscreenVertexOutput {
     @location(0) uv: vec2<f32>,
 }
 
-@group(1) @binding(0) var screen_texture: texture_2d<f32>;
-@group(1) @binding(1) var cloud_sampler: sampler;
-@group(1) @binding(2) var clouds: texture_2d<f32>;
-@group(0) @binding(0) var<uniform> settings: AshfoxAerialAgxSettings;
-@if(MULTISAMPLED)
-@group(0) @binding(1) var depth_texture: texture_depth_multisampled_2d;
+@if(ASHFOX_TRANSPARENT)
+@group(3) @binding(101) var<uniform> settings: AshfoxAerialAgxSettings;
 @else
-@group(0) @binding(1) var depth_texture: texture_depth_2d;
+@group(0) @binding(0) var<uniform> settings: AshfoxAerialAgxSettings;
+@if(!ASHFOX_TRANSPARENT)
 @group(0) @binding(2) var<uniform> view: AshfoxView;
+@if(!ASHFOX_TRANSPARENT && MULTISAMPLED)
+@group(0) @binding(1) var depth_texture: texture_depth_multisampled_2d;
+@if(!ASHFOX_TRANSPARENT && !MULTISAMPLED)
+@group(0) @binding(1) var depth_texture: texture_depth_2d;
+@if(!ASHFOX_TRANSPARENT && !AIR) @group(1) @binding(0) var screen_texture: texture_2d<f32>;
+@if(!ASHFOX_TRANSPARENT) @group(1) @binding(0) var cloud_sampler: sampler;
+@if(!ASHFOX_TRANSPARENT) @group(1) @binding(1) var clouds: texture_2d<f32>;
 
 // Closed-form exponential height-fog optical depth matching `shader-core/aerial.core.glsl`.
 fn ashfox_height_fog_optical_depth(
@@ -148,6 +152,7 @@ fn ashfox_sky_scatter(dir: vec3<f32>) -> vec3<f32> {
 
 // Bilinear reconstruction uses texel i for full-size pixels 2i-1 through 2i+2.
 // Use the same reverse-Z sample as the aerial pass, including at MSAA silhouettes.
+@if(!ASHFOX_TRANSPARENT)
 fn ashfox_needs_cloud(origin: vec2<i32>, size: vec2<i32>) -> bool {
     let lo = max(origin - 1, vec2<i32>(0));
     let hi = min(origin + 3, size);
@@ -161,6 +166,7 @@ fn ashfox_needs_cloud(origin: vec2<i32>, size: vec2<i32>) -> bool {
     return false;
 }
 
+@if(!ASHFOX_TRANSPARENT)
 @fragment
 fn cloud_fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let origin = vec2<i32>(in.position.xy) * 2;
@@ -208,6 +214,7 @@ fn cloud_along(dir: vec3<f32>) -> vec4<f32> {
     );
 }
 
+@if(!ASHFOX_TRANSPARENT)
 fn ashfox_eval_sky_background(pixel: vec2<f32>, dir_in: vec3<f32>) -> vec3<f32> {
     let dir = normalize(dir_in);
     // Ceil-sized targets pad odd dimensions by one pixel. Keep the 2x lattice fixed.
@@ -292,66 +299,73 @@ fn shock_pixel(px: vec2<i32>, uv: vec2<f32>) -> vec2<i32> {
 
 // Blend 1-T against the attachment with the camera's scatter as the
 // constant factor. No scene color read or second full-size image.
+@if(!ASHFOX_TRANSPARENT)
 @fragment
-fn water_path(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
-    let depth = textureLoad(depth_texture, vec2<i32>(in.position.xy), 0);
+fn water_path(in: FullscreenVertexOutput, @if(MULTISAMPLED) @builtin(sample_index) sample: u32) -> @location(0) vec4<f32> {
+    @if(!MULTISAMPLED) let sample = 0u;
+    let depth = textureLoad(depth_texture, vec2<i32>(in.position.xy), i32(sample));
     if depth <= 0.0 { return vec4<f32>(1.0); }
     let h = view.world_from_clip * vec4<f32>(in.uv * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0), depth, 1.0);
     let tr = exp(-settings.water_extinction.rgb * distance(h.xyz / h.w, view.world_position));
     return vec4<f32>(1.0 - tr, 0.0);
 }
 
+fn fog_coverage(pos: vec3<f32>) -> f32 {
+    if settings.fog_color.w <= 0.5 || settings.water_extinction.w != 0.0 { return 0.0; }
+    return ashfox_eval_aerial_fog_alpha(
+        distance(pos, view.world_position), view.world_position.y, pos.y,
+        settings.view_params.x, settings.fog_params.x, settings.fog_params.y,
+        settings.fog_params.z, settings.fog_params.w, settings.view_params.y,
+    );
+}
+
+fn fog_radiance(dir: vec3<f32>) -> vec3<f32> {
+    if settings.sky_extra.y <= 0.5 { return settings.fog_color.rgb * view.exposure; }
+    let horizon = normalize(vec3<f32>(dir.x, max(dir.y, 0.02), dir.z));
+    let sky = ashfox_sky_scatter(horizon);
+    let storm = clamp(settings.sky_zenith.w, 0.0, 1.0);
+    if storm <= 0.001 { return sky * view.exposure; }
+    let luma = dot(sky, vec3<f32>(0.2126, 0.7152, 0.0722));
+    return mix(sky, vec3<f32>(luma), storm * 0.78) * view.exposure;
+}
+
+// Straight radiance takes the full veil. Premultiplied radiance takes its
+// covered fraction and additive light receives transmittance alone.
+@if(ASHFOX_TRANSPARENT)
+fn ashfox_air(color: vec4<f32>, pos: vec3<f32>, coverage: f32) -> vec4<f32> {
+    let veil = fog_coverage(pos);
+    if veil <= 0.0 { return color; }
+    var scatter = vec3<f32>(0.0);
+    if coverage > 0.0 { scatter = fog_radiance(normalize(pos - view.world_position)) * coverage; }
+    return vec4<f32>(mix(color.rgb, scatter, veil), color.a);
+}
+
+@if(AIR)
+@fragment
+fn air_path(in: FullscreenVertexOutput, @if(MULTISAMPLED) @builtin(sample_index) sample: u32) -> @location(0) vec4<f32> {
+    @if(!MULTISAMPLED) let sample = 0u;
+    let depth = textureLoad(depth_texture, vec2<i32>(in.position.xy), i32(sample));
+    if depth <= 0.0 {
+        if settings.sky_extra.y <= 0.5 { discard; }
+        let dir = ashfox_ray_dir_from_uv(in.uv);
+        return vec4<f32>(ashfox_eval_sky_background(in.position.xy, dir) * view.exposure, 1.0);
+    }
+    let h = view.world_from_clip * vec4<f32>(in.uv * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0), depth, 1.0);
+    if abs(h.w) <= 1e-6 { discard; }
+    let pos = h.xyz / h.w;
+    let coverage = fog_coverage(pos);
+    if coverage <= 0.0 { discard; }
+    return vec4<f32>(fog_radiance(normalize(pos - view.world_position)), coverage);
+}
+
+@if(!AIR && !ASHFOX_TRANSPARENT)
 @fragment
 fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     @if(SHOCKS)
     let hdr = textureLoad(screen_texture, shock_pixel(vec2<i32>(in.position.xy), in.uv), 0);
     @else
     let hdr = textureLoad(screen_texture, vec2<i32>(in.position.xy), 0);
-    var lit = max(hdr.rgb, vec3<f32>(0.0));
-    let has_depth = settings.view_params.w > 0.5;
-    let has_sky = settings.sky_extra.y > 0.5;
-    if has_depth && settings.water_extinction.w == 0.0 {
-        let px = vec2<i32>(in.position.xy);
-        let depth = textureLoad(depth_texture, px, 0);
-        let ray_dir = ashfox_ray_dir_from_uv(in.uv);
-        // Bevy uses infinite reverse-Z: depth <= 0.0 is sky/far background.
-        if depth <= 0.0 {
-            if has_sky {
-                lit = ashfox_eval_sky_background(in.position.xy, ray_dir) * view.exposure;
-            }
-        } else if settings.fog_color.w > 0.5 {
-            let ndc = vec4<f32>(in.uv.x * 2.0 - 1.0, 1.0 - in.uv.y * 2.0, depth, 1.0);
-            let world_h = view.world_from_clip * ndc;
-            if abs(world_h.w) > 1e-6 {
-                let world_pos = world_h.xyz / world_h.w;
-                let dist = length(world_pos - view.world_position);
-                let alpha = ashfox_eval_aerial_fog_alpha(
-                    dist,
-                    view.world_position.y,
-                    world_pos.y,
-                    settings.view_params.x,
-                    settings.fog_params.x,
-                    settings.fog_params.y,
-                    settings.fog_params.z,
-                    settings.fog_params.w,
-                    settings.view_params.y,
-                );
-                if alpha > 0.0 {
-                    var scatter = settings.fog_color.rgb;
-                    if has_sky {
-                        let horiz_dir = normalize(vec3<f32>(ray_dir.x, max(ray_dir.y, 0.02), ray_dir.z));
-                        scatter = ashfox_sky_scatter(horiz_dir);
-                        let storm = clamp(settings.sky_zenith.w, 0.0, 1.0);
-                        if storm > 0.001 {
-                            let luma = dot(scatter, vec3<f32>(0.2126, 0.7152, 0.0722));
-                            scatter = mix(scatter, vec3<f32>(luma), storm * 0.78);
-                        }
-                    }
-                    lit = mix(lit, scatter * view.exposure, alpha);
-                }
-            }
-        }
-    }
+    let lit = max(hdr.rgb, vec3<f32>(0.0));
     // Bevy PBR already applies `view.exposure`; sky and fog scatter are already in the same linear scale.
     let out_lin = ashfox_agx_linear(lit, settings.view_params.z);
     let graded = clamp(

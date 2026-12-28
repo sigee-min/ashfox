@@ -4,6 +4,7 @@ mod draw;
 
 use crate::{AshfoxAnimationCue, AshfoxGameManifest, AshfoxPostSet, AshfoxWorldPhase, CueKind};
 use ashfox_bevy_foundation::{GameAssetEntry, resolve_manifest_relative};
+use ashfox_bevy_look::post::AshfoxAirMaterial;
 use bevy::{
     asset::{DependencyLoadState, LoadState, RecursiveDependencyLoadState},
     prelude::*,
@@ -777,7 +778,7 @@ fn draw_surfaces(
     mut effects: Query<(&Playing, &AshfoxEffect, &mut Stroke)>,
     transforms: Query<&GlobalTransform>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut materials: ResMut<Assets<AshfoxAirMaterial>>,
 ) {
     use bevy::mesh::{PrimitiveTopology, VertexAttributeValues};
     for (playing, fx, mut stroke) in &mut effects {
@@ -791,12 +792,15 @@ fn draw_surfaces(
     }
     let (_, handle) = batch.mesh.get_or_insert_with(|| {
         let mesh = meshes.add(Mesh::new(PrimitiveTopology::TriangleList, default()));
-        let material = materials.add(StandardMaterial {
-            unlit: true,
-            alpha_mode: AlphaMode::Blend,
-            cull_mode: None,
-            depth_bias: 1.,
-            ..default()
+        let material = materials.add(AshfoxAirMaterial {
+            extension: default(),
+            base: StandardMaterial {
+                unlit: true,
+                alpha_mode: AlphaMode::Blend,
+                cull_mode: None,
+                depth_bias: 1.,
+                ..default()
+            },
         });
         let entity = commands
             .spawn((

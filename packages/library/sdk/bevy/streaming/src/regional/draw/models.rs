@@ -562,6 +562,7 @@ pub(super) fn remember_switches(
 type ScenePart = (
     &'static Mesh3d,
     Option<&'static MeshMaterial3d<StandardMaterial>>,
+    Option<&'static MeshMaterial3d<ashfox_bevy_look::post::AshfoxAirMaterial>>,
     Option<&'static MeshMaterial3d<AshfoxWetMaterial>>,
     Option<&'static MeshMaterial3d<AshfoxGlassMaterial>>,
     Option<&'static MeshMaterial3d<AshfoxWaterMaterial>>,
@@ -614,13 +615,14 @@ impl Scenes<'_, '_> {
     }
 
     fn wait_for_part(&self, entity: Entity, waiting: &mut Waiting) {
-        let Ok((mesh, plain, wet, glass, water)) = self.meshes.get(entity) else {
+        let Ok((mesh, plain, air, wet, glass, water)) = self.meshes.get(entity) else {
             return;
         };
         waiting.meshes.push(mesh.id());
         waiting.materials.extend(
             [
                 plain.map(|m| m.0.id().untyped()),
+                air.map(|m| m.0.id().untyped()),
                 wet.map(|m| m.0.id().untyped()),
                 glass.map(|m| m.0.id().untyped()),
                 water.map(|m| m.0.id().untyped()),

@@ -30,12 +30,14 @@ use bevy::render::render_resource::binding_types::{
     sampler, texture_2d, texture_depth_2d, texture_depth_2d_multisampled, uniform_buffer,
 };
 use bevy::render::render_resource::{
-    BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries,
-    CachedRenderPipelineId, Canonical, ColorTargetState, ColorWrites, Extent3d, FilterMode,
-    FragmentState, Operations, PipelineCache, RenderPassColorAttachment, RenderPassDescriptor,
-    RenderPipeline, RenderPipelineDescriptor, Sampler, SamplerBindingType, SamplerDescriptor,
-    ShaderStages, ShaderType, Specializer, SpecializerKey, TextureDescriptor, TextureDimension,
-    TextureFormat, TextureSampleType, TextureUsages, TextureView, TextureViewDescriptor, Variants,
+    AsBindGroup, AsBindGroupError, BindGroup, BindGroupBuilder, BindGroupEntries, BindGroupLayout,
+    BindGroupLayoutDescriptor, BindGroupLayoutEntries, BindGroupLayoutEntry,
+    CachedRenderPipelineId, Canonical, ColorTargetState, ColorWrites, DynamicUniformBuffer,
+    Extent3d, FilterMode, FragmentState, Operations, PipelineCache, RenderPassColorAttachment,
+    RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor, Sampler, SamplerBindingType,
+    SamplerDescriptor, ShaderStages, ShaderType, Specializer, SpecializerKey, TextureDescriptor,
+    TextureDimension, TextureFormat, TextureSampleType, TextureUsages, TextureView,
+    TextureViewDescriptor, UnpreparedBindingResource, Variants,
 };
 use bevy::render::render_resource::{
     BlendComponent, BlendFactor, BlendOperation, BlendState, Buffer, BufferDescriptor, BufferUsages,
@@ -193,6 +195,7 @@ struct AerialAgxPipeline {
     waves: BindGroupLayoutDescriptor,
     layout_single: BindGroupLayoutDescriptor,
     layout_msaa: BindGroupLayoutDescriptor,
+    air: BindGroupLayoutDescriptor,
     composite: BindGroupLayoutDescriptor,
     sampler: Sampler,
     fallback_depth: TextureView,
@@ -202,17 +205,26 @@ struct AerialAgxPipeline {
 
 struct AerialAgxSpecializer {
     waves: BindGroupLayoutDescriptor,
+    air: BindGroupLayoutDescriptor,
     composite: BindGroupLayoutDescriptor,
     layout_single: BindGroupLayoutDescriptor,
     layout_msaa: BindGroupLayoutDescriptor,
 }
 
+#[derive(PartialEq, Eq, Hash, Clone, Copy)]
+enum Pass {
+    Cloud,
+    Water,
+    Air,
+    Display,
+}
+
 #[derive(PartialEq, Eq, Hash, Clone, Copy, SpecializerKey)]
 struct AerialAgxKey {
     waves: bool,
-    composite_format: Option<TextureFormat>,
-    multisampled: bool,
-    water: bool,
+    format: TextureFormat,
+    samples: u32,
+    pass: Pass,
 }
 
 impl Specializer<RenderPipeline> for AerialAgxSpecializer {
@@ -223,16 +235,21 @@ impl Specializer<RenderPipeline> for AerialAgxSpecializer {
         key: Self::Key,
         descriptor: &mut RenderPipelineDescriptor,
     ) -> Result<Canonical<Self::Key>, BevyError> {
-        descriptor.layout = vec![if key.multisampled {
+        descriptor.layout = vec![if key.samples > 1 {
             self.layout_msaa.clone()
         } else {
             self.layout_single.clone()
         }];
-        if key.composite_format.is_some() && !key.water {
+        if key.pass == Pass::Air {
+            descriptor.layout.push(self.air.clone());
+        } else if key.pass == Pass::Display {
             descriptor.layout.push(self.composite.clone());
         }
         if key.waves {
             descriptor.layout.push(self.waves.clone());
+        }
+        if matches!(key.pass, Pass::Air | Pass::Water) {
+            descriptor.multisample.count = key.samples;
         }
         let fragment = descriptor.fragment_mut()?;
         if key.waves {
@@ -240,18 +257,16 @@ impl Specializer<RenderPipeline> for AerialAgxSpecializer {
                 .shader_defs
                 .push(ShaderDefVal::Bool("SHOCKS".into(), true));
         }
-        fragment.entry_point = Some(if key.water {
-            "water_path".into()
-        } else if key.composite_format.is_some() {
-            "fragment".into()
-        } else {
-            "cloud_fragment".into()
-        });
-        fragment.set_target(
-            0,
-            ColorTargetState {
-                format: key.composite_format.unwrap_or(TextureFormat::Rgba16Float),
-                blend: key.water.then_some(BlendState {
+        let (entry, blend) = match key.pass {
+            Pass::Cloud => ("cloud_fragment", None),
+            Pass::Display => ("fragment", None),
+            Pass::Air => {
+                fragment.shader_defs.push("AIR".into());
+                ("air_path", Some(BlendState::ALPHA_BLENDING))
+            }
+            Pass::Water => (
+                "water_path",
+                Some(BlendState {
                     color: BlendComponent {
                         src_factor: BlendFactor::Constant,
                         dst_factor: BlendFactor::OneMinusSrc,
@@ -259,14 +274,22 @@ impl Specializer<RenderPipeline> for AerialAgxSpecializer {
                     },
                     alpha: BlendComponent::REPLACE,
                 }),
-                write_mask: if key.water {
+            ),
+        };
+        fragment.entry_point = Some(entry.into());
+        fragment.set_target(
+            0,
+            ColorTargetState {
+                format: key.format,
+                blend,
+                write_mask: if blend.is_some() {
                     ColorWrites::COLOR
                 } else {
                     ColorWrites::ALL
                 },
             },
         );
-        if key.multisampled {
+        if key.samples > 1 {
             fragment.shader_defs.push(ShaderDefVal::Bool(
                 std::borrow::Cow::Borrowed("MULTISAMPLED"),
                 true,
@@ -278,10 +301,11 @@ impl Specializer<RenderPipeline> for AerialAgxSpecializer {
 
 #[derive(Component)]
 struct AerialAgxView {
+    offset: u32,
     waves: Option<(CachedRenderPipelineId, BindGroup, u32)>,
     id: CachedRenderPipelineId,
     cloud_id: CachedRenderPipelineId,
-    water_id: CachedRenderPipelineId,
+    medium_id: CachedRenderPipelineId,
     shared: BindGroup,
     clouds: TextureView,
 }
@@ -311,7 +335,7 @@ pub(crate) fn finish_post_plugin(app: &mut App) {
         app.add_plugins(BloomPlugin);
     }
     bevy::app::Plugin::build(&ExtractComponentPlugin::<CameraMedium>::default(), app);
-    bevy::app::Plugin::build(&UniformComponentPlugin::<AerialUniform>::default(), app);
+
     bevy::app::Plugin::build(&ExtractComponentPlugin::<SkyProbe>::default(), app);
     bevy::app::Plugin::build(&ExtractComponentPlugin::<AshfoxShockWaves>::default(), app);
     bevy::app::Plugin::build(&UniformComponentPlugin::<AshfoxShockWaves>::default(), app);
@@ -326,11 +350,13 @@ pub(crate) fn finish_post_plugin(app: &mut App) {
         )
         .add_systems(
             Core3d,
-            (update_sky_probe, begin_water_capture).before(Core3dSystems::MainPass),
+            (bind_camera_air, update_sky_probe, begin_water_capture)
+                .chain()
+                .before(Core3dSystems::MainPass),
         )
         .add_systems(
             Core3d,
-            finish_water_capture
+            (finish_water_capture, air_pass)
                 .in_set(Core3dSystems::MainPass)
                 .after(main_transmissive_pass_3d)
                 .before(main_transparent_pass_3d),
@@ -354,7 +380,7 @@ fn make_layout(label: &'static str, multisampled: bool) -> BindGroupLayoutDescri
         &BindGroupLayoutEntries::sequential(
             ShaderStages::FRAGMENT,
             (
-                uniform_buffer::<AerialUniform>(true),
+                uniform_buffer::<AerialUniform>(false),
                 if multisampled {
                     texture_depth_2d_multisampled()
                 } else {
@@ -376,15 +402,21 @@ fn init_aerial_agx_pipeline(
 ) {
     let layout_single = make_layout("ashfox_aerial_agx_layout", false);
     let layout_msaa = make_layout("ashfox_aerial_agx_layout_msaa", true);
-    let composite = BindGroupLayoutDescriptor::new(
-        "ashfox_aerial_composite",
+    let air = BindGroupLayoutDescriptor::new(
+        "ashfox_air",
         &BindGroupLayoutEntries::sequential(
             ShaderStages::FRAGMENT,
             (
-                texture_2d(TextureSampleType::Float { filterable: false }),
                 sampler(SamplerBindingType::Filtering),
                 texture_2d(TextureSampleType::Float { filterable: true }),
             ),
+        ),
+    );
+    let composite = BindGroupLayoutDescriptor::new(
+        "ashfox_display",
+        &BindGroupLayoutEntries::single(
+            ShaderStages::FRAGMENT,
+            texture_2d(TextureSampleType::Float { filterable: false }),
         ),
     );
     let sampler = render_device.create_sampler(&SamplerDescriptor {
@@ -413,7 +445,7 @@ fn init_aerial_agx_pipeline(
         &BindGroupLayoutEntries::with_indices(
             ShaderStages::COMPUTE,
             (
-                (0, uniform_buffer::<AerialUniform>(true)),
+                (0, uniform_buffer::<AerialUniform>(false)),
                 (2, uniform_buffer::<ViewUniform>(true)),
                 (
                     3,
@@ -454,6 +486,15 @@ fn init_aerial_agx_pipeline(
             uniform_buffer::<AshfoxShockWaves>(true),
         ),
     );
+    let mut staging = DynamicUniformBuffer::default();
+    staging.add_usages(BufferUsages::COPY_SRC);
+    commands.insert_resource(AirStaging(staging));
+    commands.insert_resource(AirUniform(render_device.create_buffer(&BufferDescriptor {
+        label: Some("ashfox_camera_air"),
+        size: AerialUniform::min_size().get(),
+        usage: BufferUsages::COPY_DST | BufferUsages::UNIFORM,
+        mapped_at_creation: false,
+    })));
     fog.gpu_fogs.add_usages(BufferUsages::COPY_SRC);
     commands.insert_resource(AerialAgxPipeline {
         fog_slot: render_device.create_buffer(&BufferDescriptor {
@@ -467,12 +508,14 @@ fn init_aerial_agx_pipeline(
         waves: waves.clone(),
         layout_single: layout_single.clone(),
         layout_msaa: layout_msaa.clone(),
+        air: air.clone(),
         composite: composite.clone(),
         sampler,
         fallback_depth,
         variants: Variants::new(
             AerialAgxSpecializer {
                 waves,
+                air,
                 composite,
                 layout_single,
                 layout_msaa,
@@ -501,51 +544,57 @@ type AerialAgxViews<'w, 's> = Query<
 
 fn prepare_aerial_agx(
     mut commands: Commands,
-    pipeline_cache: Res<PipelineCache>,
-    mut aerial_pipeline: ResMut<AerialAgxPipeline>,
-    (settings_uniforms, view_uniforms, wave_uniforms): (
-        Res<ComponentUniforms<AerialUniform>>,
-        Res<ViewUniforms>,
-        Res<ComponentUniforms<AshfoxShockWaves>>,
-    ),
-    render_device: Res<RenderDevice>,
+    (pipeline_cache, mut aerial_pipeline): (Res<PipelineCache>, ResMut<AerialAgxPipeline>),
+    (mut stage, air): (ResMut<AirStaging>, Res<AirUniform>),
+    (view_uniforms, wave_uniforms): (Res<ViewUniforms>, Res<ComponentUniforms<AshfoxShockWaves>>),
+    (render_device, queue): (Res<RenderDevice>, Res<bevy::render::renderer::RenderQueue>),
     mut textures: ResMut<TextureCache>,
     views: AerialAgxViews,
 ) -> Result<(), BevyError> {
-    let Some(settings_binding) = settings_uniforms.uniforms().binding() else {
-        return Ok(());
-    };
+    stage.0.clear();
     let Some(view_binding) = view_uniforms.uniforms.binding() else {
         return Ok(());
     };
     for (entity, view_target, msaa, visible, settings, shock) in &views {
-        if settings.is_none() {
+        let Some(settings) = settings else {
             commands.entity(entity).remove::<AerialAgxView>();
             continue;
-        }
+        };
         // The opaque prepass is the bed seen by transmission. The main depth attachment
         // includes the frontmost transmissive surface, including water over sky.
         let depth = visible.map(|v| &v.attachment.texture.default_view);
-        let multisampled = depth.is_some() && msaa.is_some_and(|m| m.samples() > 1);
-        let mut specialize = |composite_format, waves, water| {
+        let samples = if depth.is_some() {
+            msaa.map_or(1, Msaa::samples)
+        } else {
+            1
+        };
+        let mut specialize = |format, waves, pass| {
             aerial_pipeline.variants.specialize(
                 &pipeline_cache,
                 AerialAgxKey {
                     waves,
-                    composite_format,
-                    multisampled,
-                    water,
+                    format,
+                    samples,
+                    pass,
                 },
             )
         };
-        let cloud_id = specialize(None, false, false)?;
-        let format = Some(view_target.main_texture_format());
-        let id = specialize(format, false, false)?;
-        let water_id = specialize(format, false, true)?;
+        let cloud_id = specialize(TextureFormat::Rgba16Float, false, Pass::Cloud)?;
+        let format = view_target.main_texture_format();
+        let id = specialize(format, false, Pass::Display)?;
+        let medium_id = specialize(
+            format,
+            false,
+            if settings.water_extinction.w == 0. {
+                Pass::Air
+            } else {
+                Pass::Water
+            },
+        )?;
         let waves = if let (Some((_, idx)), Some(_), Some(binding)) =
             (shock, depth, wave_uniforms.uniforms().binding())
         {
-            let variant = specialize(format, true, false)?;
+            let variant = specialize(format, true, Pass::Display)?;
             let group = render_device.create_bind_group(
                 "ashfox_shock_waves",
                 &pipeline_cache.get_bind_group_layout(&aerial_pipeline.waves),
@@ -556,7 +605,7 @@ fn prepare_aerial_agx(
             None
         };
         let depth_view = depth.unwrap_or(&aerial_pipeline.fallback_depth);
-        let layout_desc = if multisampled {
+        let layout_desc = if samples > 1 {
             &aerial_pipeline.layout_msaa
         } else {
             &aerial_pipeline.layout_single
@@ -566,7 +615,7 @@ fn prepare_aerial_agx(
             "ashfox_aerial_shared",
             &layout,
             &BindGroupEntries::sequential((
-                settings_binding.clone(),
+                air.0.as_entire_binding(),
                 depth_view,
                 view_binding.clone(),
             )),
@@ -590,15 +639,46 @@ fn prepare_aerial_agx(
             },
         );
         commands.entity(entity).insert(AerialAgxView {
+            offset: stage.0.push(settings),
             waves,
             id,
             cloud_id,
-            water_id,
+            medium_id,
             shared,
             clouds: clouds.default_view,
         });
     }
+    stage.0.write_buffer(&render_device, &queue);
     Ok(())
+}
+
+#[derive(Resource)]
+struct AirStaging(DynamicUniformBuffer<AerialUniform>);
+
+/// A single camera uniform shared by the sky, opaque and transparent passes.
+#[derive(Resource)]
+pub struct AirUniform(Buffer);
+
+// Core3d records a whole view at a time. The material bind groups stay stable
+// across cameras and frames. Clear the slot for cameras without a look.
+fn bind_camera_air(
+    view: ViewQuery<Option<&AerialAgxView>>,
+    stage: Res<AirStaging>,
+    air: Res<AirUniform>,
+    mut ctx: RenderContext,
+) {
+    let encoder = ctx.command_encoder();
+    if let Some(view) = view.into_inner() {
+        encoder.copy_buffer_to_buffer(
+            stage.0.buffer().unwrap(),
+            view.offset.into(),
+            &air.0,
+            0,
+            air.0.size(),
+        );
+    } else {
+        encoder.clear_buffer(&air.0, 0, None);
+    }
 }
 
 // Core3d records one view at a time. Save just that view's native fog uniform
@@ -629,7 +709,6 @@ fn begin_water_capture(
 
 type AerialPassView = (
     &'static ViewTarget,
-    &'static DynamicUniformIndex<AerialUniform>,
     &'static ViewUniformOffset,
     &'static AerialAgxView,
     &'static AerialUniform,
@@ -648,8 +727,7 @@ fn finish_water_capture(
     cache: Res<PipelineCache>,
     mut ctx: RenderContext,
 ) {
-    let ((target, settings_idx, view_idx, prepared, settings), Some(slot), Some(medium)) =
-        view.into_inner()
+    let ((target, view_idx, prepared, settings), Some(slot), Some(medium)) = view.into_inner()
     else {
         return;
     };
@@ -664,7 +742,7 @@ fn finish_water_capture(
         slot.offset.into(),
         aerial.fog_slot.size(),
     );
-    let Some(pipeline) = cache.get_render_pipeline(prepared.water_id) else {
+    let Some(pipeline) = cache.get_render_pipeline(prepared.medium_id) else {
         return;
     };
     let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
@@ -674,11 +752,59 @@ fn finish_water_capture(
     });
     pass.set_pipeline(pipeline);
     pass.set_blend_constant(medium.color.to_linear().into());
-    pass.set_bind_group(
-        0,
-        &prepared.shared,
-        &[settings_idx.index(), view_idx.offset],
+    pass.set_bind_group(0, &prepared.shared, &[view_idx.offset]);
+    pass.draw(0..3, 0..1);
+}
+
+fn air_pass(
+    view: ViewQuery<AerialPassView>,
+    aerial: Res<AerialAgxPipeline>,
+    cache: Res<PipelineCache>,
+    mut ctx: RenderContext,
+) {
+    let (target, view_idx, prepared, settings) = view.into_inner();
+    if settings.water_extinction.w != 0. || settings.sky.view_params.w <= 0. {
+        return;
+    }
+    let (Some(cloud), Some(air)) = (
+        cache.get_render_pipeline(prepared.cloud_id),
+        cache.get_render_pipeline(prepared.medium_id),
+    ) else {
+        return;
+    };
+    let offsets = [view_idx.offset];
+    if settings.sky.sky_extra.y > 0.5 {
+        let mut pass = ctx
+            .command_encoder()
+            .begin_render_pass(&RenderPassDescriptor {
+                label: Some("ashfox_cloud_pass"),
+                color_attachments: &[Some(RenderPassColorAttachment {
+                    view: &prepared.clouds,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: Operations::default(),
+                })],
+                ..Default::default()
+            });
+        pass.set_pipeline(cloud);
+        pass.set_bind_group(0, &prepared.shared, &offsets);
+        pass.draw(0..3, 0..1);
+    }
+    let clouds = ctx.render_device().create_bind_group(
+        "ashfox_air",
+        &cache.get_bind_group_layout(&aerial.air),
+        &BindGroupEntries::sequential((&aerial.sampler, &prepared.clouds)),
     );
+    let mut pass = ctx
+        .command_encoder()
+        .begin_render_pass(&RenderPassDescriptor {
+            label: Some("ashfox_air"),
+            color_attachments: &[Some(target.get_color_attachment())],
+            ..Default::default()
+        });
+    pass.set_pipeline(air);
+    pass.set_bind_group(0, &prepared.shared, &offsets);
+    pass.set_bind_group(1, &clouds, &[]);
     pass.draw(0..3, 0..1);
 }
 
@@ -689,82 +815,56 @@ fn aerial_agx_pass(
     aerial: Res<AerialAgxPipeline>,
     mut ctx: RenderContext,
 ) {
-    let (view_target, settings_idx, view_idx, prepared, settings) = view.into_inner();
+    let (view_target, view_idx, prepared, _) = view.into_inner();
     let Some(pipeline) = pipeline_cache.get_render_pipeline(prepared.id) else {
         return;
     };
-    let Some(cloud_pipeline) = pipeline_cache.get_render_pipeline(prepared.cloud_id) else {
-        return;
-    };
+
     let wave = prepared.waves.as_ref().and_then(|(id, group, index)| {
         pipeline_cache
             .get_render_pipeline(*id)
             .map(|p| (p, group, *index))
     });
-    let offsets = [settings_idx.index(), view_idx.offset];
-    let mut draw = |label,
-                    destination: &TextureView,
-                    pipeline: &RenderPipeline,
-                    composite: Option<&BindGroup>| {
-        let desc = RenderPassDescriptor {
-            label: Some(label),
+    let post = view_target.post_process_write();
+    let composite = device.create_bind_group(
+        "ashfox_display",
+        &pipeline_cache.get_bind_group_layout(&aerial.composite),
+        &BindGroupEntries::single(post.source),
+    );
+    let mut pass = ctx
+        .command_encoder()
+        .begin_render_pass(&RenderPassDescriptor {
+            label: Some("ashfox_display"),
             color_attachments: &[Some(RenderPassColorAttachment {
-                view: destination,
+                view: post.destination,
                 depth_slice: None,
                 resolve_target: None,
                 ops: Operations::default(),
             })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        };
-        let mut pass = ctx.command_encoder().begin_render_pass(&desc);
-        pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, &prepared.shared, &offsets);
-        if let Some(group) = composite {
-            pass.set_bind_group(1, group, &[]);
-            if let Some((_, waves, index)) = wave {
-                pass.set_bind_group(2, waves, &[index]);
-            }
-        }
-        pass.draw(0..3, 0..1);
-    };
-    if settings.water_extinction.w == 0. {
-        draw("ashfox_cloud_pass", &prepared.clouds, cloud_pipeline, None);
+            ..Default::default()
+        });
+    pass.set_pipeline(wave.map_or(pipeline, |(p, _, _)| p));
+    pass.set_bind_group(0, &prepared.shared, &[view_idx.offset]);
+    pass.set_bind_group(1, &composite, &[]);
+    if let Some((_, waves, index)) = wave {
+        pass.set_bind_group(2, waves, &[index]);
     }
-    let post = view_target.post_process_write();
-    let composite = device.create_bind_group(
-        "ashfox_aerial_composite",
-        &pipeline_cache.get_bind_group_layout(&aerial.composite),
-        &BindGroupEntries::sequential((post.source, &aerial.sampler, &prepared.clouds)),
-    );
-    draw(
-        "ashfox_aerial_agx_pass",
-        post.destination,
-        wave.map_or(pipeline, |(p, _, _)| p),
-        Some(&composite),
-    );
+    pass.draw(0..3, 0..1);
 }
 
 fn update_sky_probe(
-    view: ViewQuery<(
-        &SkyProbe,
-        &DynamicUniformIndex<AerialUniform>,
-        &ViewUniformOffset,
-    )>,
-    sky: Res<ComponentUniforms<AerialUniform>>,
+    view: ViewQuery<(&SkyProbe, &ViewUniformOffset)>,
+    sky: Res<AirUniform>,
     views: Res<ViewUniforms>,
     images: Res<RenderAssets<GpuImage>>,
     cache: Res<PipelineCache>,
     aerial: Res<AerialAgxPipeline>,
     mut ctx: RenderContext,
 ) {
-    let (probe, index, offset) = view.into_inner();
-    let (Some(image), Some(pipeline), Some(settings), Some(camera)) = (
+    let (probe, offset) = view.into_inner();
+    let (Some(image), Some(pipeline), Some(camera)) = (
         images.get(&probe.0),
         cache.get_compute_pipeline(aerial.probe),
-        sky.uniforms().binding(),
         views.uniforms.binding(),
     ) else {
         return;
@@ -777,7 +877,11 @@ fn update_sky_probe(
     let group = ctx.render_device().create_bind_group(
         "ashfox_sky_probe",
         &cache.get_bind_group_layout(&aerial.probe_layout),
-        &BindGroupEntries::with_indices(((0, settings), (2, camera), (3, &texture))),
+        &BindGroupEntries::with_indices((
+            (0, sky.0.as_entire_binding()),
+            (2, camera),
+            (3, &texture),
+        )),
     );
     let mut pass = ctx
         .command_encoder()
@@ -786,7 +890,88 @@ fn update_sky_probe(
             ..Default::default()
         });
     pass.set_pipeline(pipeline);
-    pass.set_bind_group(0, &group, &[index.index(), offset.offset]);
+    pass.set_bind_group(0, &group, &[offset.offset]);
     let side = image.texture_descriptor.size.width.div_ceil(8);
     pass.dispatch_workgroups(side, side, 6);
+}
+
+/// Adds the shared camera uniform to a Bevy material. Standard surfaces use
+/// the native PBR lighting functions, custom shaders provide their own entry.
+#[derive(bevy::asset::Asset, bevy::reflect::TypePath, Clone, Copy, Debug, Default)]
+pub struct Air<const STANDARD: bool>;
+
+impl<const STANDARD: bool> AsBindGroup for Air<STANDARD> {
+    type Param = Res<'static, AirUniform>;
+    type Data = ();
+    fn label() -> &'static str {
+        "ashfox_air"
+    }
+    fn bind_group_data(&self) {}
+    fn build_bind_group(
+        &self,
+        _: &BindGroupLayout,
+        _: &RenderDevice,
+        air: &mut bevy::ecs::system::SystemParamItem<'_, '_, Self::Param>,
+        _: bool,
+        out: &mut BindGroupBuilder,
+    ) -> Result<(), AsBindGroupError> {
+        out.push((101, UnpreparedBindingResource::Buffer(air.0.clone())));
+        Ok(())
+    }
+    fn bind_group_layout_entries(_: &RenderDevice, _: bool) -> Vec<BindGroupLayoutEntry> {
+        BindGroupLayoutEntries::with_indices(
+            ShaderStages::FRAGMENT,
+            ((101, uniform_buffer::<AerialUniform>(false)),),
+        )
+        .to_vec()
+    }
+}
+impl<const STANDARD: bool> bevy::pbr::MaterialExtension for Air<STANDARD> {
+    fn fragment_shader() -> bevy::shader::ShaderRef {
+        if STANDARD {
+            AIR_SHADER.clone().into()
+        } else {
+            bevy::shader::ShaderRef::Default
+        }
+    }
+}
+
+/// Standard lighting with per-fragment height fog for blended SDK surfaces.
+pub type AshfoxAirMaterial = bevy::pbr::ExtendedMaterial<bevy::pbr::StandardMaterial, Air<true>>;
+pub(crate) const AIR_SHADER: Handle<Shader> =
+    bevy::asset::uuid_handle!("46b675ee-e720-439d-9e85-7e7313d62da8");
+
+/// Attach the identical camera atmosphere to a transparent material shader.
+pub fn air_shader(source: &str, path: &str) -> Shader {
+    let mut shader = Shader::from_wesl(format!("{source}\n{ASHFOX_AERIAL_AGX_WGSL}"), path);
+    shader.shader_defs.push("ASHFOX_TRANSPARENT".into());
+    shader
+}
+
+pub(crate) fn standard_shader() -> Shader {
+    air_shader(
+        r#"
+import bevy_pbr::render::{
+    forward_io::{VertexOutput,FragmentOutput}, mesh_view_bindings::view,
+    pbr_fragment::pbr_input_from_standard_material,
+    pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
+    pbr_types::{STANDARD_MATERIAL_FLAGS_UNLIT_BIT,STANDARD_MATERIAL_FLAGS_ALPHA_MODE_RESERVED_BITS,STANDARD_MATERIAL_FLAGS_ALPHA_MODE_ADD,STANDARD_MATERIAL_FLAGS_ALPHA_MODE_PREMULTIPLIED},
+};
+@fragment
+fn fragment(in:VertexOutput, @builtin(front_facing) front:bool)->FragmentOutput {
+    let pbr = pbr_input_from_standard_material(in, front);
+    var color = pbr.material.base_color;
+    if (pbr.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
+        color = apply_pbr_lighting(pbr);
+    }
+    let mode = pbr.material.flags & STANDARD_MATERIAL_FLAGS_ALPHA_MODE_RESERVED_BITS;
+    let weight = select(1.0, color.a, mode == STANDARD_MATERIAL_FLAGS_ALPHA_MODE_PREMULTIPLIED);
+    let scatter = select(weight, 0.0, mode == STANDARD_MATERIAL_FLAGS_ALPHA_MODE_ADD);
+    var out:FragmentOutput;
+    out.color = main_pass_post_lighting_processing(pbr, ashfox_air(color, in.world_position.xyz, scatter));
+    return out;
+}
+"#,
+        "ashfox_air.wesl",
+    )
 }

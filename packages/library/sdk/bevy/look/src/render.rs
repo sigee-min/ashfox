@@ -22,7 +22,7 @@ use crate::materials::{
     GLASS_IOR, GLASS_PANE_ALPHA, GLASS_ROUGHNESS, bevy_reflectance_from_ior,
     calibrate_standard_material,
 };
-use crate::post::{AshfoxAerialAgxSettings, CameraMedium, install_post_plugin};
+use crate::post::{AshfoxAerialAgxSettings, AshfoxAirMaterial, CameraMedium, install_post_plugin};
 use crate::water_material::{
     AshfoxWaterExtension, AshfoxWaterMaterial, AshfoxWaterParams, WATER_EXT_SHADER_HANDLE,
     build_water_extension_shader,
@@ -320,8 +320,8 @@ struct WaterMesh<'a> {
     surface: bool,
 }
 
-struct CachedGlass {
-    handle: Handle<AshfoxGlassMaterial>,
+struct CachedSurface<M: bevy::asset::Asset> {
+    handle: Handle<M>,
     base_emissive: LinearRgba,
 }
 
@@ -331,7 +331,8 @@ struct CachedGlass {
 pub struct AshfoxMaterialCache {
     materials: HashMap<MaterialCacheKey, CachedMaterial>,
     water_materials: HashMap<WaterCacheKey, Handle<AshfoxWaterMaterial>>,
-    glass_materials: HashMap<MaterialCacheKey, CachedGlass>,
+    glass_materials: HashMap<MaterialCacheKey, CachedSurface<AshfoxGlassMaterial>>,
+    blended: HashMap<MaterialCacheKey, CachedSurface<AshfoxAirMaterial>>,
     wet_materials: HashMap<MaterialCacheKey, Handle<AshfoxWetMaterial>>,
     owned_std_ids: HashSet<AssetId<StandardMaterial>>,
     sky_cubemaps: HashMap<AssetKey, (Handle<Image>, Handle<Image>, u64)>,
@@ -512,12 +513,15 @@ impl AshfoxMaterialCache {
             ..Default::default()
         };
         let handle = glass_materials.add(AshfoxGlassMaterial {
-            base,
+            base: AshfoxAirMaterial {
+                base,
+                extension: Default::default(),
+            },
             extension: AshfoxGlassExtension { params },
         });
         self.glass_materials.insert(
             cache_key,
-            CachedGlass {
+            CachedSurface {
                 handle: handle.clone(),
                 base_emissive,
             },
@@ -674,6 +678,9 @@ impl AshfoxMaterialCache {
                 true
             }
         });
+        removed += self.blended.len();
+        self.blended.retain(|ck, _| ck.key() != key);
+        removed -= self.blended.len();
         self.glass_materials.retain(|gk, _| {
             if gk.key() == key {
                 removed += 1;
@@ -813,6 +820,9 @@ pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) 
     {
         app.init_asset::<bevy::shader::Shader>();
     }
+    if !app.world().contains_resource::<Assets<AshfoxAirMaterial>>() {
+        app.init_asset::<AshfoxAirMaterial>();
+    }
     let water = WATER_EXT_SHADER_HANDLE.clone();
     let glass = GLASS_EXT_SHADER_HANDLE.clone();
     let wet = WET_EXT_SHADER_HANDLE.clone();
@@ -880,6 +890,7 @@ pub(crate) fn finish_render_plugin(app: &mut App) {
                 build_water_extension_shader as fn() -> _,
             ),
             (&GLASS_EXT_SHADER_HANDLE, build_glass_extension_shader),
+            (&crate::post::AIR_SHADER, crate::post::standard_shader),
             (&WET_EXT_SHADER_HANDLE, build_wet_extension_shader),
             (
                 &crate::wet_material::FLORA_VERTEX,
@@ -904,6 +915,7 @@ pub(crate) fn finish_render_plugin(app: &mut App) {
     );
     register_material_plugin::<AshfoxWaterMaterial>(app);
     register_material_plugin::<AshfoxGlassMaterial>(app);
+    register_material_plugin::<AshfoxAirMaterial>(app);
     register_material_plugin::<AshfoxWetMaterial>(app);
 }
 
@@ -1297,15 +1309,23 @@ fn sync_water_materials(
 fn sync_glass_materials(
     registry: Res<AshfoxLookRegistry>,
     mut glass_materials: ResMut<Assets<AshfoxGlassMaterial>>,
+    mut blended: ResMut<Assets<AshfoxAirMaterial>>,
     cache: Res<AshfoxMaterialCache>,
 ) {
+    for (ck, entry) in &cache.blended {
+        if let Some(plan) = registry.get(ck.key())
+            && let Some(mut mat) = blended.get_mut(&entry.handle)
+        {
+            mat.base.emissive = scale_emissive(entry.base_emissive, plan.emissive.stage_gain);
+        }
+    }
     for (ck, entry) in &cache.glass_materials {
         let Some(plan) = registry.get(ck.key()) else {
             continue;
         };
         if let Some(mut mat) = glass_materials.get_mut(&entry.handle) {
             let em = scale_emissive(entry.base_emissive, plan.emissive.stage_gain);
-            mat.base.emissive = em;
+            mat.base.base.emissive = em;
             mat.extension.params.emissive_linear = Vec3::new(em.red, em.green, em.blue);
         }
     }
@@ -1361,6 +1381,7 @@ fn on_world_instance_ready(
     mut std_materials: ResMut<Assets<StandardMaterial>>,
     mut water_materials: ResMut<Assets<AshfoxWaterMaterial>>,
     mut glass_materials: ResMut<Assets<AshfoxGlassMaterial>>,
+    mut blended: ResMut<Assets<AshfoxAirMaterial>>,
     mut wet_materials: ResMut<Assets<AshfoxWetMaterial>>,
     mut cache: ResMut<AshfoxMaterialCache>,
     mut stats: ResMut<AshfoxLookRenderStats>,
@@ -1443,18 +1464,22 @@ fn on_world_instance_ready(
         if let Some(pane) =
             building.and_then(|b| b.backing(extras.ashfox_backing_room.as_deref()?, ready.entity))
         {
-            let handle = std_materials.add(StandardMaterial {
-                // Bevy multiplies emissive light by base alpha in the PBR pass.
-                // Composite that result once, before the glass.
-                base_color: Color::BLACK,
-                alpha_mode: AlphaMode::Premultiplied,
-                depth_bias: -1.,
-                reflectance: 0.,
-                emissive_exposure_weight: 1.,
-                ..Default::default()
+            let handle = blended.add(AshfoxAirMaterial {
+                extension: Default::default(),
+                base: StandardMaterial {
+                    // Bevy multiplies emissive light by base alpha in the PBR pass.
+                    // Composite that result once, before the glass.
+                    base_color: Color::BLACK,
+                    alpha_mode: AlphaMode::Premultiplied,
+                    depth_bias: -1.,
+                    reflectance: 0.,
+                    emissive_exposure_weight: 1.,
+                    ..Default::default()
+                },
             });
             commands
                 .entity(entity)
+                .remove::<MeshMaterial3d<StandardMaterial>>()
                 .insert((MeshMaterial3d(handle), AshfoxBoundMaterial, pane));
             continue;
         }
@@ -1537,6 +1562,38 @@ fn on_world_instance_ready(
                             },
                         ));
                 }
+            }
+            Surface::Standard
+                if matches!(
+                    alpha,
+                    AlphaMode::Blend | AlphaMode::Premultiplied | AlphaMode::Add
+                ) =>
+            {
+                let entry = match cache.blended.entry(ck) {
+                    bevy::platform::collections::hash_map::Entry::Occupied(entry) => {
+                        stats.materials_reused += 1;
+                        entry.into_mut()
+                    }
+                    bevy::platform::collections::hash_map::Entry::Vacant(entry) => {
+                        let Some(mut base) = build() else { continue };
+                        base.emissive_exposure_weight = 1.;
+                        calibrate_standard_material(&mut base);
+                        let base_emissive = base.emissive;
+                        base.emissive = scale_emissive(base_emissive, gain);
+                        stats.materials_created += 1;
+                        entry.insert(CachedSurface {
+                            handle: blended.add(AshfoxAirMaterial {
+                                base,
+                                extension: Default::default(),
+                            }),
+                            base_emissive,
+                        })
+                    }
+                };
+                commands
+                    .entity(entity)
+                    .remove::<MeshMaterial3d<StandardMaterial>>()
+                    .insert((MeshMaterial3d(entry.handle.clone()), AshfoxBoundMaterial));
             }
             Surface::Standard => {
                 let handle = if let Some(src) = gltf_src_opt {
