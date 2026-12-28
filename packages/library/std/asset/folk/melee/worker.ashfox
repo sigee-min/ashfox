@@ -95,31 +95,25 @@ model worker {
     bind bone pelvis to frame.pelvis;
     geometry {
       bone head {
-        bone head_gear {
-          cube brim { at = (-7u, 30u, -4u); size = (3u, 1u, 8u); mirror_x = brim_r; surface = finish_map.brim; collision { mode = exclude; } }
-          cube crown { at = (-5.5u, 31u, -3.5u); size = (2u, 1u, 7u); mirror_x = crown_r; surface = finish_map.crown; collision { mode = exclude; } }
-          cube brow { at = (-4.5u, 30.5u, -4.125u); size = (9u, 1u, 1u); surface = finish_map.brow; collision { mode = exclude; } }
-          cube strap { at = (-5u, 27u, -2u); size = (1u, 3u, 3u); mirror_x = strap_r; surface = finish_map.strap; collision { mode = exclude; } }
-        }
+        cube brim { at = (-7u, 30u, -4u); size = (3u, 1u, 8u); mirror_x = brim_r; surface = finish_map.brim; collision { mode = exclude; } }
+        cube crown { at = (-5.5u, 31u, -3.5u); size = (2u, 1u, 7u); mirror_x = crown_r; surface = finish_map.crown; collision { mode = exclude; } }
+        cube brow { at = (-4.5u, 30.5u, -4.125u); size = (9u, 1u, 1u); surface = finish_map.brow; collision { mode = exclude; } }
+        cube strap { at = (-5u, 27u, -2u); size = (1u, 3u, 3u); mirror_x = strap_r; surface = finish_map.strap; collision { mode = exclude; } }
       }
       bone chest {
-        bone chest_gear {
-          cube strap_front { at = (-3.5u, 20u, -3u); size = (1u, 4u, 1u); mirror_x = strap_front_r; surface = finish_map.strap_front; collision { mode = exclude; } }
-          cube bib { at = (-3.5u, 17u, -3u); size = (7u, 3u, 1u); surface = finish_map.bib; collision { mode = exclude; } }
-          cube stud { at = (-3.5u, 20u, -4u); size = (1u, 1u, 1u); mirror_x = stud_r; surface = finish_map.stud; collision { mode = exclude; } }
-          cube brace { at = (-3.5u, 18u, 2u); size = (1u, 6u, 1u); mirror_x = brace_r; surface = finish_map.brace; collision { mode = exclude; } }
-        }
+        cube strap_front { at = (-3.5u, 20u, -3u); size = (1u, 4u, 1u); mirror_x = strap_front_r; surface = finish_map.strap_front; collision { mode = exclude; } }
+        cube bib { at = (-3.5u, 17u, -3u); size = (7u, 3u, 1u); surface = finish_map.bib; collision { mode = exclude; } }
+        cube stud { at = (-3.5u, 20u, -4u); size = (1u, 1u, 1u); mirror_x = stud_r; surface = finish_map.stud; collision { mode = exclude; } }
+        cube brace { at = (-3.5u, 18u, 2u); size = (1u, 6u, 1u); mirror_x = brace_r; surface = finish_map.brace; collision { mode = exclude; } }
       }
       bone pelvis {
-        bone pelvis_gear {
-          cube apron { at = (-3.5u, 10u, -3u); size = (7u, 7u, 1u); surface = finish_map.apron; collision { mode = exclude; } }
-          cube pocket { at = (-2.5u, 12u, -4u); size = (5u, 3u, 1u); surface = finish_map.pocket; collision { mode = exclude; } }
-          cube rule { at = (0.5u, 15u, -4u); size = (1u, 2u, 1u); surface = finish_map.rule; collision { mode = exclude; } }
-          cube satchel { at = (-4u, 13u, 2u); size = (8u, 3u, 2u); surface = finish_map.satchel; collision { mode = exclude; } }
-          cube loop { at = (-5u, 13u, 2u); size = (1u, 2u, 2u); surface = finish_map.loop; collision { mode = exclude; } }
-          cube handle { at = (-6u, 8u, 2u); size = (1u, 7u, 1u); surface = finish_map.handle; collision { mode = exclude; } }
-          cube mallet { at = (-7u, 15u, 2u); size = (3u, 2u, 2u); surface = finish_map.mallet; collision { mode = exclude; } }
-        }
+        cube apron { at = (-3.5u, 10u, -3u); size = (7u, 7u, 1u); surface = finish_map.apron; collision { mode = exclude; } }
+        cube pocket { at = (-2.5u, 12u, -4u); size = (5u, 3u, 1u); surface = finish_map.pocket; collision { mode = exclude; } }
+        cube rule { at = (0.5u, 15u, -4u); size = (1u, 2u, 1u); surface = finish_map.rule; collision { mode = exclude; } }
+        cube satchel { at = (-4u, 13u, 2u); size = (8u, 3u, 2u); surface = finish_map.satchel; collision { mode = exclude; } }
+        cube loop { at = (-5u, 13u, 2u); size = (1u, 2u, 2u); surface = finish_map.loop; collision { mode = exclude; } }
+        cube handle { at = (-6u, 8u, 2u); size = (1u, 7u, 1u); surface = finish_map.handle; collision { mode = exclude; } }
+        cube mallet { at = (-7u, 15u, 2u); size = (3u, 2u, 2u); surface = finish_map.mallet; collision { mode = exclude; } }
       }
     }
   }

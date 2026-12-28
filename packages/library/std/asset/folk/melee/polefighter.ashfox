@@ -90,43 +90,33 @@ model polefighter {
     bind bone right_forearm to frame.right_forearm;
     geometry {
       bone head {
-        bone head_gear {
-          cube cheek { at = (-5u, 25u, -3u); size = (1u, 5u, 4u); mirror_x = cheek_r; surface = finish_map.cheek; collision { mode = exclude; } }
-          cube crest { at = (-6u, 29u, -2u); size = (1u, 3u, 3u); mirror_x = crest_r; surface = finish_map.crest; collision { mode = exclude; } }
-          cube flare { at = (-7u, 30u, -1u); size = (1u, 2u, 2u); mirror_x = flare_r; surface = finish_map.flare; collision { mode = exclude; } }
-          cube rail { at = (-5u, 30u, -3u); size = (1u, 2u, 6u); mirror_x = rail_r; surface = finish_map.rail; collision { mode = exclude; } }
-          cube brow { at = (-4.5u, 31u, -4.125u); size = (9u, 1u, 1u); surface = finish_map.brow; collision { mode = exclude; } }
-        }
+        cube cheek { at = (-5u, 25u, -3u); size = (1u, 5u, 4u); mirror_x = cheek_r; surface = finish_map.cheek; collision { mode = exclude; } }
+        cube crest { at = (-6u, 29u, -2u); size = (1u, 3u, 3u); mirror_x = crest_r; surface = finish_map.crest; collision { mode = exclude; } }
+        cube flare { at = (-7u, 30u, -1u); size = (1u, 2u, 2u); mirror_x = flare_r; surface = finish_map.flare; collision { mode = exclude; } }
+        cube rail { at = (-5u, 30u, -3u); size = (1u, 2u, 6u); mirror_x = rail_r; surface = finish_map.rail; collision { mode = exclude; } }
+        cube brow { at = (-4.5u, 31u, -4.125u); size = (9u, 1u, 1u); surface = finish_map.brow; collision { mode = exclude; } }
       }
       bone chest {
-        bone chest_gear {
-          cube collar { at = (-4u, 22u, -3u); size = (8u, 1u, 6u); surface = finish_map.collar; collision { mode = exclude; } }
-          cube brigandine { at = (-3.5u, 18u, -3u); size = (7u, 4u, 1u); surface = finish_map.brigandine; collision { mode = exclude; } }
-          cube stave { at = (-3u, 18u, -4u); size = (2u, 4u, 1u); mirror_x = stave_r; surface = finish_map.stave; collision { mode = exclude; } }
-          cube backplate { at = (-3.5u, 18u, 2u); size = (7u, 4u, 1u); surface = finish_map.brigandine; collision { mode = exclude; } }
-          cube sling { at = (3.5u, 17u, 2u); size = (4u, 2u, 1u); surface = finish_map.sling; collision { mode = exclude; } }
-          cube standard { at = (6.5u, 4u, 3u); size = (1u, 27u, 1u); surface = finish_map.standard; collision { mode = exclude; } }
-          cube pennon { at = (4.5u, 26u, 3u); size = (2u, 5u, 1u); surface = finish_map.pennon; collision { mode = exclude; } }
-          cube finial { at = (6.5u, 31u, 3u); size = (1u, 1u, 1u); surface = finish_map.finial; collision { mode = exclude; } }
-        }
+        cube collar { at = (-4u, 22u, -3u); size = (8u, 1u, 6u); surface = finish_map.collar; collision { mode = exclude; } }
+        cube brigandine { at = (-3.5u, 18u, -3u); size = (7u, 4u, 1u); surface = finish_map.brigandine; collision { mode = exclude; } }
+        cube stave { at = (-3u, 18u, -4u); size = (2u, 4u, 1u); mirror_x = stave_r; surface = finish_map.stave; collision { mode = exclude; } }
+        cube backplate { at = (-3.5u, 18u, 2u); size = (7u, 4u, 1u); surface = finish_map.brigandine; collision { mode = exclude; } }
+        cube sling { at = (3.5u, 17u, 2u); size = (4u, 2u, 1u); surface = finish_map.sling; collision { mode = exclude; } }
+        cube standard { at = (6.5u, 4u, 3u); size = (1u, 27u, 1u); surface = finish_map.standard; collision { mode = exclude; } }
+        cube pennon { at = (4.5u, 26u, 3u); size = (2u, 5u, 1u); surface = finish_map.pennon; collision { mode = exclude; } }
+        cube finial { at = (6.5u, 31u, 3u); size = (1u, 1u, 1u); surface = finish_map.finial; collision { mode = exclude; } }
       }
       bone pelvis {
-        bone pelvis_gear {
-          cube fauld { at = (-3u, 11u, -3u); size = (6u, 4u, 1u); surface = finish_map.fauld; collision { mode = exclude; } }
-          cube hem { at = (-3u, 10u, -3u); size = (6u, 1u, 1u); surface = finish_map.hem; collision { mode = exclude; } }
-        }
+        cube fauld { at = (-3u, 11u, -3u); size = (6u, 4u, 1u); surface = finish_map.fauld; collision { mode = exclude; } }
+        cube hem { at = (-3u, 10u, -3u); size = (6u, 1u, 1u); surface = finish_map.hem; collision { mode = exclude; } }
       }
       bone right_arm {
-        bone right_arm_gear {
-          cube guard { at = (4.5u, 20u, -3u); size = (3u, 4u, 6u); surface = finish_map.guard; collision { mode = exclude; } }
-          cube edge { at = (4.5u, 19u, -3u); size = (3u, 1u, 6u); surface = finish_map.edge; collision { mode = exclude; } }
-        }
+        cube guard { at = (4.5u, 20u, -3u); size = (3u, 4u, 6u); surface = finish_map.guard; collision { mode = exclude; } }
+        cube edge { at = (4.5u, 19u, -3u); size = (3u, 1u, 6u); surface = finish_map.edge; collision { mode = exclude; } }
       }
       bone right_forearm {
-        bone right_forearm_gear {
-          cube brace { at = (4.5u, 13u, -2u); size = (3u, 3u, 4u); surface = finish_map.brace; collision { mode = exclude; } }
-          cube splint { at = (4.5u, 13u, -3u); size = (3u, 3u, 1u); surface = finish_map.splint; collision { mode = exclude; } }
-        }
+        cube brace { at = (4.5u, 13u, -2u); size = (3u, 3u, 4u); surface = finish_map.brace; collision { mode = exclude; } }
+        cube splint { at = (4.5u, 13u, -3u); size = (3u, 3u, 1u); surface = finish_map.splint; collision { mode = exclude; } }
       }
     }
   }
