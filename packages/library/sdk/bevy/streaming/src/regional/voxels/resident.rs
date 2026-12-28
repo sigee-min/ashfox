@@ -85,8 +85,10 @@ impl Input {
             .map(Vec::capacity)
             .sum::<usize>();
         let directory = layout.tiles.len() * (size_of::<super::core::Tile>() + size_of::<u32>());
+        let ids =
+            layout.tiles.iter().filter(|t| t.base.is_some()).count() * size_of::<[u16; CELLS]>();
         let scratch = BUDGET.pages * (PAGE_BYTES + BUDGET.quads * size_of::<super::core::Quad>());
-        payload + directory + scratch
+        payload + directory + ids + scratch
     }
 
     async fn read(
@@ -244,21 +246,10 @@ pub(crate) struct Cover {
     pub eye: [i32; 3],
     pub keys: BTreeSet<TileKey>,
 }
-fn pages(world: &World, layout: &Layout) -> usize {
-    let quads = layout
-        .tiles
-        .iter()
-        .enumerate()
-        .filter(|(_, t)| t.draw)
-        .filter_map(|(i, _)| world.geometry(i))
-        .map(|(_, q)| size_of_val(q))
-        .sum::<usize>();
-    world.resident() * PAGE_BYTES + quads
-}
 impl Resident {
     fn bytes(&self) -> usize {
         let layout = self.borrow_layout();
-        self.borrow_input().bytes(layout) + pages(self.borrow_world(), layout)
+        self.borrow_input().bytes(layout) + self.borrow_world().page_bytes()
     }
 
     pub(crate) fn load(
@@ -306,12 +297,15 @@ impl Resident {
                                 .transpose()?;
                             let old = prior.as_ref().map(|p| p.borrow_world());
                             let held = prior.as_ref().map_or(0, |p| p.bytes());
-                            let remaining = WORKING_BYTES
-                                .checked_sub(held)
-                                .and_then(|b| b.checked_sub(i.bytes(l)))
+                            // Each published cover must fit even after edits. Only charge
+                            // actual backing during overlap, with scratch for both transactions.
+                            let single = WORKING_BYTES
+                                .checked_sub(i.bytes(l))
                                 .ok_or(Error::Capacity)?;
+                            let remaining = single.checked_sub(held).ok_or(Error::Capacity)?;
                             let budget = Budget {
-                                resident: remaining / PAGE_BYTES,
+                                resident: (single / PAGE_BYTES)
+                                    .min(remaining / (2 * CELLS + 2 * CELLS / 8)),
                                 ..BUDGET
                             };
                             let (cut, changes) = if let Some(w) = old {
@@ -325,7 +319,7 @@ impl Resident {
                             drop(prior);
                             let world = World::open(revision, &c.blocks, &l.tiles, budget)?
                                 .resume(revision, cut, &changes, &mut || false)?;
-                            if pages(&world, l) > remaining {
+                            if world.page_bytes() > remaining {
                                 return Err(Error::Capacity);
                             }
                             Ok(world)

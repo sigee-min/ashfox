@@ -343,6 +343,43 @@ impl<'a> World<'a> {
     pub fn resident(&self) -> usize {
         self.live.data.len()
     }
+    /// Storage actually retained by live pages. The caller owns the immutable
+    /// IDs, baked slices, directory and the transaction scratch reservation.
+    pub fn page_bytes(&self) -> usize {
+        fn owned<T: Clone>(data: &Cow<'_, [T]>) -> usize {
+            match data {
+                Cow::Borrowed(_) => 0,
+                Cow::Owned(values) => values.capacity() * size_of::<T>(),
+            }
+        }
+        self.live
+            .data
+            .iter()
+            .map(|page| {
+                let palette = &page.brick.palette;
+                size_of::<Page>()
+                    + size_of::<Grid>()
+                    + size_of::<Palette>()
+                    + palette.fractions.capacity() * size_of::<f32>()
+                    + palette.faces.capacity() * size_of::<Face>()
+                    + palette.states.capacity() * size_of::<State>()
+                    + palette
+                        .states
+                        .iter()
+                        .map(|s| s.boxes.capacity() * size_of::<Cuboid>())
+                        .sum::<usize>()
+                    + page.mapping.capacity() * size_of::<(u16, u16)>()
+                    + page.quads.capacity() * size_of::<Quad>()
+                    + owned(&page.ids)
+                    + owned(&page.sky)
+                    + owned(&page.light)
+                    + page
+                        .ground
+                        .as_ref()
+                        .map_or(0, |g| g.capacity() * size_of::<u16>())
+            })
+            .sum()
+    }
     pub fn revision(&self) -> Revision<'a> {
         self.revision
     }

@@ -897,7 +897,10 @@ impl RegionalStream {
             budget_blocked: self.blocked.is_some(),
             settled: self.shown.len() == self.target.len()
                 && self.shown.iter().all(|key| self.target.contains(key)),
-            voxel_pages:0,voxel_gpu_bytes:0,voxel_upload_peak:0,shown: self.shown.len(),
+            voxel_pages: 0,
+            voxel_gpu_bytes: 0,
+            voxel_upload_peak: 0,
+            shown: self.shown.len(),
             ready: self.nodes.values().filter(ready).count(),
             loading: self.loading,
             failed,
