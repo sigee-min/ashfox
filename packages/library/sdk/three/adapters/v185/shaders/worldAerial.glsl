@@ -636,9 +636,7 @@ varying float vAshfoxSkyExposure;
 varying vec3 vAshfoxWetPos;
 varying vec3 vAshfoxWetNorm;
 uniform float uAshfoxRainIntensity;
-#ifndef OPAQUE
 uniform bool uAshfoxOpenAir;
-#endif
 uniform float uAshfoxSurfaceWetness;
 uniform float uAshfoxSnowIntensity;
 uniform float uAshfoxPuddleCoverage;
@@ -884,12 +882,9 @@ void ashfoxApplyWetnessPbr(inout vec3 albedo, inout float roughness, inout vec3 
 vec3 ashfoxRoomN = normalize(mat3(uAshfoxLampFrame) * vAshfoxWetNorm) * (gl_FrontFacing ? 1.0 : -1.0);
 vec3 ashfoxReceiver = (uAshfoxLampFrame * vec4(vAshfoxWetPos, 1.0)).xyz + ashfoxRoomN * (uAshfoxRoomCell * 0.00025);
 float ashfoxRoomWeight = 0.0;
-#ifdef ASHFOX_OPEN_AIR
 int ashfoxRoom = 0;
-#elif !defined(OPAQUE)
-int ashfoxRoom = uAshfoxOpenAir ? 0 : ashfoxReceiverRoom(ashfoxReceiver, ashfoxRoomN, ashfoxRoomWeight);
-#else
-int ashfoxRoom = ashfoxReceiverRoom(ashfoxReceiver, ashfoxRoomN, ashfoxRoomWeight);
+#ifndef ASHFOX_TERRAIN_TILE
+if (!uAshfoxOpenAir) ashfoxRoom = ashfoxReceiverRoom(ashfoxReceiver, ashfoxRoomN, ashfoxRoomWeight);
 #endif
 #ifdef ASHFOX_VOXEL_SHELL
 float ashfoxExposure = voxelExposure();
