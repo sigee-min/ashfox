@@ -141,11 +141,15 @@ const bakeWindow = (
   });
 };
 
-export function bakeTile(
-  windows: LocalVolume,
-  context: RegionalContext,
-  scratch?: ReturnType<typeof createVoxelScratch>,
-): Bake {
+// Leaf jobs mesh synchronously. Reuse the dense bounce cache for the next
+// tile on this worker, releasing it with the world that sized it.
+const scratchByContext = new WeakMap<RegionalContext, ReturnType<typeof createVoxelScratch>>();
+export function bakeTile(windows: LocalVolume, context: RegionalContext): Bake {
+  let scratch = scratchByContext.get(context);
+  if (!scratch) {
+    scratch = createVoxelScratch(65535);
+    scratchByContext.set(context, scratch);
+  }
   const bakes = windows.map((w, i) => bakeWindow(w, context, i === 0 ? scratch : undefined));
   if (bakes.length === 1) return createBake(bakes[0]!);
   return createBake((corners, at, normal) => {

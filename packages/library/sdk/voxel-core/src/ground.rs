@@ -136,23 +136,29 @@ pub fn diffuse_sky(data: &mut [u8], side: usize, height: usize) -> Result<(), Er
             }
         })
         .collect();
+    let ceiling = tops.iter().copied().max().unwrap_or(0);
     // Ascending bands keep unread occupancy above the output intact.
     for y in (0..height).step_by(32) {
-        for (i, c) in cells.chunks_exact(height).enumerate() {
-            let mut mask = 0;
-            for (b, &v) in c[y..].iter().take(64).enumerate() {
-                mask |= u64::from(v != 0) << b;
+        if y < ceiling {
+            for (i, c) in cells.chunks_exact(height).enumerate() {
+                let mut mask = 0;
+                for (b, &v) in c[y..].iter().take(64).enumerate() {
+                    mask |= u64::from(v != 0) << b;
+                }
+                cols[i] = Column::new(mask, tops[i] > y + 64);
             }
-            cols[i] = Column::new(mask, tops[i] > y + 64);
         }
         let n = (height - y).min(32);
         for i in 0..area {
             let out = &mut cells[i * height + y..][..n];
             if !(RADIUS..side - RADIUS).contains(&(i % side))
                 || !(RADIUS..side - RADIUS).contains(&(i / side))
-                || cols[i].solid as u32 == u32::MAX
+                || (y < ceiling && cols[i].solid as u32 == u32::MAX)
             {
                 out.fill(0);
+            } else if y >= ceiling {
+                // No ray can reach a blocker above the highest occupied tick.
+                out.fill(255);
             } else {
                 out.copy_from_slice(&visibility(&cols, side, i)[..n]);
             }
@@ -442,6 +448,10 @@ impl World<'_> {
         Ok(mask)
     }
 
+    fn outside_ground(&self, p: Tick) -> bool {
+        !self.leaves.is_empty() && self.air_owner(address_tick(p).0).is_none()
+    }
+
     fn sky_column(
         &self,
         [x, y, z]: Tick,
@@ -449,7 +459,7 @@ impl World<'_> {
         left: &mut usize,
     ) -> Result<Column, Error> {
         let (a, b) = (x >> 4, z >> 4);
-        if !self.leaves.is_empty() && self.air_owner(Cell(0, [a, y >> 5, b])).is_none() {
+        if self.outside_ground([x, y, z]) {
             return Ok(Column::new(u64::MAX, true));
         }
         let j = ((z & 15) * 16 + (x & 15)) as usize;
@@ -536,6 +546,11 @@ impl World<'_> {
     }
 
     fn air_light(&self, [x, y, z]: Tick, pending: bool) -> Result<(u16, u16), Error> {
+        // Every direction starts in the origin column. Outside the published
+        // leaves that sample is solid, so no other page can affect the result.
+        if self.outside_ground([x, y, z]) {
+            return Ok((0, 0));
+        }
         let mut left = self.budget.steps;
         let cols = self.sky_window(
             [
