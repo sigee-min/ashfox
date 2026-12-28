@@ -2,10 +2,130 @@ ashfox 1
 model sentinel {
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
-  import "std/model/anatomy/expedition" as kit;
+  import "std/core/material/finish" as finish;
   import "std/model/motion/humanoid/locomotion" as move;
   import "std/model/motion/humanoid/lifecycle" as life;
   import "std/model/motion/humanoid/impacts" as impact;
+
+  surface Watch : human.HumanBodySurface {
+    material = double;
+    texture uniform {
+      density = 2; background = boot; background_alpha = 255;
+      palette {
+        k = #191923; w = #fff3d5; i = #54322c;
+        coat = ramp(#20446d, cool);
+        cloth = ramp(#455d77, cool);
+        hide = ramp(#624531, warm);
+        trim = ramp(#eab45b, warm);
+        hair = ramp(#202535, warm);
+        skin = ramp(#935837, warm);
+        boot = ramp(#232634, cool);
+      }
+      chart pelvis : finish.shaded_cloth { fill = cloth; }
+      chart belt : finish.shaded_leather { fill = hide; }
+      chart waist : finish.shaded_cloth { fill = trim; }
+      chart chest : finish.shaded_cloth { fill = coat; }
+      chart chest_detail : finish.shaded_cloth { fill = cloth; }
+      chart shoulder : finish.shaded_cloth { fill = coat; }
+      chart neck : finish.skin_finish { fill = skin; }
+      chart head : finish.skin_finish {
+        fill = cloth;
+        face north { fill = skin; }
+      }
+      chart jaw : finish.skin_finish { fill = skin; }
+      chart brow : finish.shaded_cloth { fill = hair; }
+      chart ear : finish.skin_finish { fill = skin; }
+      chart upper_arm : finish.shaded_cloth { fill = coat; }
+      chart forearm : finish.shaded_leather { fill = hide; }
+      chart hand : finish.skin_finish { fill = skin; }
+      chart thumb : finish.skin_finish { fill = skin; }
+      chart thigh : finish.shaded_cloth { fill = cloth; }
+      chart shin : finish.shaded_cloth { fill = cloth; }
+      chart boot_cuff : finish.shaded_leather { fill = hide; }
+      chart boot : finish.shaded_leather { fill = boot; }
+      chart sole : finish.shaded_leather { fill = boot; }
+    }
+  }
+
+  surface Equipment {
+    material = double;
+    texture details {
+      density = 2; background = boot; background_alpha = 255;
+      palette {
+        coat = ramp(#20446d, cool);
+        trim = ramp(#eab45b, warm);
+        boot = ramp(#232634, cool);
+        steel = ramp(#95b7ca, cool);
+        ivory = ramp(#f7edd2, warm);
+      }
+      stamp watch_cross {
+        size = (8px, 14px);
+        rect spine { at = (3px, 1px); size = (2px, 12px); fill = trim; }
+        rect arms { at = (0px, 5px); size = (8px, 2px); fill = trim; }
+        rect boss { at = (2px, 4px); size = (4px, 4px); fill = ivory; }
+      }
+      chart kettle : finish.metal_finish { fill = steel; }
+      chart cap : finish.shaded_leather { fill = boot; }
+      chart guard : finish.metal_finish { fill = steel; }
+      chart brow : finish.shaded_cloth { fill = trim; }
+      chart gorget : finish.metal_finish { fill = steel; }
+      chart tabard : finish.shaded_cloth { fill = coat; }
+      chart star : finish.shaded_cloth { fill = trim; }
+      chart cloak : finish.shaded_cloth { fill = coat; }
+      chart mantle : finish.shaded_leather { fill = boot; }
+      chart flange : finish.metal_finish { fill = steel; }
+      chart rivet : finish.shaded_cloth { fill = trim; }
+      chart border : finish.leather_finish { fill = ivory; }
+      chart shield : finish.shaded_leather { fill = boot; }
+      chart field : finish.shaded_cloth { fill = coat;
+        face north { stamp watch_cross { at = (0px, 0px); protect = true; } }
+      }
+      chart toe : finish.metal_finish { fill = steel; }
+    }
+  }
+
+  component WatchKit {
+    requires rig frame : rig.BipedRig;
+    requires surface finish_map : Equipment;
+    bind bone head to frame.head;
+    bind bone chest to frame.chest;
+    bind bone pelvis to frame.pelvis;
+    bind bone left_forearm to frame.left_forearm;
+    geometry {
+      bone head {
+        bone head_gear {
+          cube kettle { at = (-6u, 29u, -3.5u); size = (2u, 2u, 7u); mirror_x = kettle_r; surface = finish_map.kettle; collision { mode = exclude; } }
+          cube cap { at = (-5u, 31u, -3u); size = (1u, 1u, 6u); mirror_x = cap_r; surface = finish_map.cap; collision { mode = exclude; } }
+          cube guard { at = (-5u, 25u, -3u); size = (1u, 4u, 5u); mirror_x = guard_r; surface = finish_map.guard; collision { mode = exclude; } }
+          cube brow { at = (-4.5u, 31u, -4.125u); size = (9u, 1u, 1u); surface = finish_map.brow; collision { mode = exclude; } }
+        }
+      }
+      bone chest {
+        bone chest_gear {
+          cube gorget { at = (-4u, 22u, -3.125u); size = (8u, 2u, 6u); surface = finish_map.gorget; collision { mode = exclude; } }
+          cube tabard { at = (-3u, 17u, -3u); size = (6u, 5u, 1u); surface = finish_map.tabard; collision { mode = exclude; } }
+          cube star { at = (-1u, 19u, -4u); size = (2u, 3u, 1u); surface = finish_map.star; collision { mode = exclude; } }
+          cube cloak { at = (-4u, 20u, 1.5u); size = (8u, 2u, 1u); surface = finish_map.cloak; collision { mode = exclude; } }
+          cube mantle { at = (-7u, 22u, -2.5u); size = (3u, 2u, 5u); mirror_x = mantle_r; surface = finish_map.mantle; collision { mode = exclude; } }
+          cube flange { at = (-7u, 24u, -2.5u); size = (2u, 2u, 5u); mirror_x = flange_r; surface = finish_map.flange; collision { mode = exclude; } }
+          cube rivet { at = (-7u, 24u, -3.5u); size = (2u, 1u, 1u); mirror_x = rivet_r; surface = finish_map.rivet; collision { mode = exclude; } }
+        }
+      }
+      bone pelvis {
+        bone pelvis_gear {
+          cube skirt { at = (-3u, 10u, -3u); size = (6u, 5u, 1u); surface = finish_map.tabard; collision { mode = exclude; } }
+          cube border { at = (-3u, 9u, -3u); size = (6u, 1u, 1u); surface = finish_map.border; collision { mode = exclude; } }
+        }
+      }
+      bone left_forearm {
+        bone left_forearm_gear {
+          cube shield { at = (-7.5u, 17u, -2.25u); size = (4u, 1u, 1u); surface = finish_map.shield; collision { mode = exclude; } }
+          cube field { at = (-7.5u, 10u, -2.25u); size = (4u, 7u, 1u); surface = finish_map.field; collision { mode = exclude; } }
+          cube toe { at = (-7u, 9u, -2.25u); size = (3u, 1u, 1u); surface = finish_map.toe; collision { mode = exclude; } }
+        }
+      }
+    }
+  }
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
@@ -33,5 +153,6 @@ model sentinel {
     death_front = life.biped_death_front,
     death_back = life.biped_death_back
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = Watch; }
+  use kit : WatchKit { frame = rig.BipedRig; finish_map = Equipment; }
 }

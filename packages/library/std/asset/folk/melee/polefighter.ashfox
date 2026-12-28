@@ -2,11 +2,134 @@ ashfox 1
 model polefighter {
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
-  import "std/model/anatomy/expedition" as kit;
+  import "std/core/material/finish" as finish;
   import "std/model/motion/humanoid/twohand_melee" as heavy;
   import "std/model/motion/humanoid/polearm_melee" as shaft;
   import "std/model/motion/humanoid/melee_footwork" as stance;
   import "std/model/motion/humanoid/locomotion" as travel;
+
+  surface PikeGuard : human.HumanBodySurface {
+    material = double;
+    texture uniform {
+      density = 2; background = boot; background_alpha = 255;
+      palette {
+        k = #191923; w = #fff3d5; i = #54322c;
+        coat = ramp(#9f392d, cool);
+        cloth = ramp(#34394c, cool);
+        hide = ramp(#663622, warm);
+        trim = ramp(#f1b44f, warm);
+        hair = ramp(#382336, warm);
+        skin = ramp(#cf9068, warm);
+        boot = ramp(#241e2a, cool);
+      }
+      chart pelvis : finish.shaded_cloth { fill = cloth; }
+      chart belt : finish.shaded_leather { fill = hide; }
+      chart waist : finish.shaded_cloth { fill = trim; }
+      chart chest : finish.shaded_cloth { fill = coat; }
+      chart chest_detail : finish.shaded_cloth { fill = cloth; }
+      chart shoulder : finish.shaded_cloth { fill = coat; }
+      chart neck : finish.skin_finish { fill = skin; }
+      chart head : finish.skin_finish {
+        fill = boot;
+        face north { fill = skin; }
+      }
+      chart jaw : finish.skin_finish { fill = skin; }
+      chart brow : finish.shaded_cloth { fill = hair; }
+      chart ear : finish.skin_finish { fill = skin; }
+      chart upper_arm : finish.shaded_cloth { fill = coat; }
+      chart forearm : finish.shaded_leather { fill = hide; }
+      chart hand : finish.skin_finish { fill = skin; }
+      chart thumb : finish.skin_finish { fill = skin; }
+      chart thigh : finish.shaded_cloth { fill = cloth; }
+      chart shin : finish.shaded_cloth { fill = cloth; }
+      chart boot_cuff : finish.shaded_leather { fill = hide; }
+      chart boot : finish.shaded_leather { fill = boot; }
+      chart sole : finish.shaded_leather { fill = boot; }
+    }
+  }
+
+  surface Equipment {
+    material = double;
+    texture details {
+      density = 2; background = boot; background_alpha = 255;
+      palette {
+        coat = ramp(#9f392d, cool);
+        hide = ramp(#663622, warm);
+        trim = ramp(#f1b44f, warm);
+        boot = ramp(#241e2a, cool);
+        steel = ramp(#b9ced3, cool);
+      }
+      chart cheek : finish.metal_finish { fill = steel; }
+      chart crest : finish.shaded_cloth { fill = coat; }
+      chart flare : finish.shaded_cloth { fill = trim; }
+      chart rail : finish.shaded_leather { fill = boot; }
+      chart brow : finish.shaded_cloth { fill = trim; }
+      chart collar : finish.shaded_cloth { fill = trim; }
+      chart brigandine : finish.shaded_leather { fill = boot; }
+      chart stave : finish.metal_finish { fill = steel; }
+      chart sling : finish.shaded_leather { fill = hide; }
+      chart standard : finish.shaded_leather { fill = hide; }
+      chart pennon : finish.shaded_cloth { fill = coat; }
+      chart finial : finish.shaded_cloth { fill = trim; }
+      chart fauld : finish.shaded_cloth { fill = coat; }
+      chart hem : finish.shaded_cloth { fill = trim; }
+      chart guard : finish.metal_finish { fill = steel; }
+      chart edge : finish.shaded_cloth { fill = trim; }
+      chart brace : finish.shaded_leather { fill = boot; }
+      chart splint : finish.metal_finish { fill = steel; }
+    }
+  }
+
+  component PikeGuardKit {
+    requires rig frame : rig.BipedRig;
+    requires surface finish_map : Equipment;
+    bind bone head to frame.head;
+    bind bone chest to frame.chest;
+    bind bone pelvis to frame.pelvis;
+    bind bone right_arm to frame.right_arm;
+    bind bone right_forearm to frame.right_forearm;
+    geometry {
+      bone head {
+        bone head_gear {
+          cube cheek { at = (-5u, 25u, -3u); size = (1u, 5u, 4u); mirror_x = cheek_r; surface = finish_map.cheek; collision { mode = exclude; } }
+          cube crest { at = (-6u, 29u, -2u); size = (1u, 3u, 3u); mirror_x = crest_r; surface = finish_map.crest; collision { mode = exclude; } }
+          cube flare { at = (-7u, 30u, -1u); size = (1u, 2u, 2u); mirror_x = flare_r; surface = finish_map.flare; collision { mode = exclude; } }
+          cube rail { at = (-5u, 30u, -3u); size = (1u, 2u, 6u); mirror_x = rail_r; surface = finish_map.rail; collision { mode = exclude; } }
+          cube brow { at = (-4.5u, 31u, -4.125u); size = (9u, 1u, 1u); surface = finish_map.brow; collision { mode = exclude; } }
+        }
+      }
+      bone chest {
+        bone chest_gear {
+          cube collar { at = (-4u, 22u, -3u); size = (8u, 1u, 6u); surface = finish_map.collar; collision { mode = exclude; } }
+          cube brigandine { at = (-3.5u, 18u, -3u); size = (7u, 4u, 1u); surface = finish_map.brigandine; collision { mode = exclude; } }
+          cube stave { at = (-3u, 18u, -4u); size = (2u, 4u, 1u); mirror_x = stave_r; surface = finish_map.stave; collision { mode = exclude; } }
+          cube backplate { at = (-3.5u, 18u, 2u); size = (7u, 4u, 1u); surface = finish_map.brigandine; collision { mode = exclude; } }
+          cube sling { at = (3.5u, 17u, 2u); size = (4u, 2u, 1u); surface = finish_map.sling; collision { mode = exclude; } }
+          cube standard { at = (6.5u, 4u, 3u); size = (1u, 27u, 1u); surface = finish_map.standard; collision { mode = exclude; } }
+          cube pennon { at = (4.5u, 26u, 3u); size = (2u, 5u, 1u); surface = finish_map.pennon; collision { mode = exclude; } }
+          cube finial { at = (6.5u, 31u, 3u); size = (1u, 1u, 1u); surface = finish_map.finial; collision { mode = exclude; } }
+        }
+      }
+      bone pelvis {
+        bone pelvis_gear {
+          cube fauld { at = (-3u, 11u, -3u); size = (6u, 4u, 1u); surface = finish_map.fauld; collision { mode = exclude; } }
+          cube hem { at = (-3u, 10u, -3u); size = (6u, 1u, 1u); surface = finish_map.hem; collision { mode = exclude; } }
+        }
+      }
+      bone right_arm {
+        bone right_arm_gear {
+          cube guard { at = (4.5u, 20u, -3u); size = (3u, 4u, 6u); surface = finish_map.guard; collision { mode = exclude; } }
+          cube edge { at = (4.5u, 19u, -3u); size = (3u, 1u, 6u); surface = finish_map.edge; collision { mode = exclude; } }
+        }
+      }
+      bone right_forearm {
+        bone right_forearm_gear {
+          cube brace { at = (4.5u, 13u, -2u); size = (3u, 3u, 4u); surface = finish_map.brace; collision { mode = exclude; } }
+          cube splint { at = (4.5u, 13u, -3u); size = (3u, 3u, 1u); surface = finish_map.splint; collision { mode = exclude; } }
+        }
+      }
+    }
+  }
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
@@ -26,5 +149,6 @@ model polefighter {
     axe_chop = shaft.axe_chop,
     hammer_slam = shaft.hammer_slam
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = PikeGuard; }
+  use kit : PikeGuardKit { frame = rig.BipedRig; finish_map = Equipment; }
 }

@@ -2,9 +2,123 @@ ashfox 1
 model trail_scout {
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
-  import "std/model/anatomy/expedition" as kit;
+  import "std/core/material/finish" as finish;
   import "std/model/motion/humanoid/locomotion" as locomotion;
   import "std/model/motion/humanoid/gesture" as gesture;
+
+  surface Wayfinder : human.HumanBodySurface {
+    material = double;
+    texture uniform {
+      density = 2; background = boot; background_alpha = 255;
+      palette {
+        k = #191923; w = #fff3d5; i = #54322c;
+        coat = ramp(#426d43, cool);
+        cloth = ramp(#364639, cool);
+        hide = ramp(#8a4c29, warm);
+        trim = ramp(#d7732f, warm);
+        hair = ramp(#4b3130, warm);
+        skin = ramp(#d59b6e, warm);
+        boot = ramp(#292331, cool);
+      }
+      chart pelvis : finish.shaded_cloth { fill = cloth; }
+      chart belt : finish.shaded_leather { fill = hide; }
+      chart waist : finish.shaded_cloth { fill = trim; }
+      chart chest : finish.shaded_cloth { fill = coat; }
+      chart chest_detail : finish.shaded_cloth { fill = cloth; }
+      chart shoulder : finish.shaded_cloth { fill = coat; }
+      chart neck : finish.skin_finish { fill = skin; }
+      chart head : finish.skin_finish {
+        fill = coat;
+        face north { fill = skin; }
+      }
+      chart jaw : finish.skin_finish { fill = skin; }
+      chart brow : finish.shaded_cloth { fill = hair; }
+      chart ear : finish.shaded_cloth { fill = coat; }
+      chart upper_arm : finish.shaded_cloth { fill = coat; }
+      chart forearm : finish.shaded_leather { fill = hide; }
+      chart hand : finish.skin_finish { fill = skin; }
+      chart thumb : finish.skin_finish { fill = skin; }
+      chart thigh : finish.shaded_cloth { fill = cloth; }
+      chart shin : finish.shaded_cloth { fill = cloth; }
+      chart boot_cuff : finish.shaded_leather { fill = hide; }
+      chart boot : finish.shaded_leather { fill = boot; }
+      chart sole : finish.shaded_leather { fill = boot; }
+    }
+  }
+
+  surface Equipment {
+    material = double;
+    texture details {
+      density = 2; background = boot; background_alpha = 255;
+      palette {
+        coat = ramp(#426d43, cool);
+        cloth = ramp(#364639, cool);
+        hide = ramp(#8a4c29, warm);
+        trim = ramp(#d7732f, warm);
+        boot = ramp(#292331, cool);
+        ivory = ramp(#f5dba1, warm);
+      }
+      chart hood : finish.shaded_cloth { fill = coat; }
+      chart fold : finish.shaded_cloth { fill = cloth; }
+      chart bill : finish.shaded_cloth { fill = cloth; }
+      chart mantle : finish.shaded_cloth { fill = cloth; }
+      chart kerchief : finish.shaded_cloth { fill = trim; }
+      chart compass : finish.leather_finish { fill = ivory; }
+      chart pack : finish.shaded_leather { fill = hide; }
+      chart flap : finish.shaded_cloth { fill = coat; }
+      chart strap : finish.shaded_leather { fill = boot; }
+      chart bedroll : finish.leather_finish { fill = ivory; }
+      chart tube : finish.shaded_leather { fill = boot; }
+      chart map : finish.leather_finish { fill = ivory; }
+      chart cap : finish.shaded_cloth { fill = trim; }
+      chart belt_bag : finish.shaded_leather { fill = hide; }
+      chart stud : finish.shaded_cloth { fill = trim; }
+      chart wrap : finish.shaded_cloth { fill = coat; }
+    }
+  }
+
+  component WayfinderKit {
+    requires rig frame : rig.BipedRig;
+    requires surface finish_map : Equipment;
+    bind bone head to frame.head;
+    bind bone chest to frame.chest;
+    bind bone pelvis to frame.pelvis;
+    bind bone left_forearm to frame.left_forearm;
+    geometry {
+      bone head {
+        bone head_gear {
+          cube hood { at = (-5u, 25u, -3.5u); size = (1u, 7u, 7u); mirror_x = hood_r; surface = finish_map.hood; collision { mode = exclude; } }
+          cube fold { at = (-6u, 25u, -1u); size = (1u, 3u, 4u); mirror_x = fold_r; surface = finish_map.fold; collision { mode = exclude; } }
+          cube bill { at = (-4.5u, 30.9u, -4.125u); size = (9u, 1u, 1u); surface = finish_map.bill; collision { mode = exclude; } }
+        }
+      }
+      bone chest {
+        bone chest_gear {
+          cube mantle { at = (-6u, 22u, -3u); size = (12u, 2u, 5u); surface = finish_map.mantle; collision { mode = exclude; } }
+          cube kerchief { at = (-3u, 21u, -4u); size = (6u, 2u, 1u); surface = finish_map.kerchief; collision { mode = exclude; } }
+          cube compass { at = (1u, 20u, -4u); size = (2u, 1u, 1u); surface = finish_map.compass; collision { mode = exclude; } }
+          cube pack { at = (-4u, 18u, 1.25u); size = (8u, 3u, 1u); surface = finish_map.pack; collision { mode = exclude; } }
+          cube flap { at = (-4u, 21u, 1.75u); size = (8u, 1u, 1u); surface = finish_map.flap; collision { mode = exclude; } }
+          cube strap { at = (-3u, 19u, 1.5u); size = (1u, 1u, 1u); mirror_x = strap_r; surface = finish_map.strap; collision { mode = exclude; } }
+          cube bedroll { at = (-7u, 22.125u, 1.875u); size = (14u, 2u, 1u); surface = finish_map.bedroll; collision { mode = exclude; } }
+          cube tube { at = (6u, 20u, -2u); size = (1u, 5u, 2u); surface = finish_map.tube; collision { mode = exclude; } }
+          cube map { at = (6.5u, 25u, -2u); size = (1u, 5u, 1u); surface = finish_map.map; collision { mode = exclude; } }
+          cube cap { at = (5.5u, 30u, -2u); size = (2u, 1u, 1u); surface = finish_map.cap; collision { mode = exclude; } }
+        }
+      }
+      bone pelvis {
+        bone pelvis_gear {
+          cube belt_bag { at = (0.5u, 12u, -3u); size = (4u, 3u, 2u); surface = finish_map.belt_bag; collision { mode = exclude; } }
+          cube stud { at = (2u, 13u, -4u); size = (1u, 1u, 1u); surface = finish_map.stud; collision { mode = exclude; } }
+        }
+      }
+      bone left_forearm {
+        bone left_forearm_gear {
+          cube wrap { at = (-7.5u, 13u, -2u); size = (3u, 3u, 4u); surface = finish_map.wrap; collision { mode = exclude; } }
+        }
+      }
+    }
+  }
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
@@ -26,5 +140,6 @@ model trail_scout {
     point_command = gesture.biped_point_command,
     war_cry = gesture.biped_war_cry
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = Wayfinder; }
+  use kit : WayfinderKit { frame = rig.BipedRig; finish_map = Equipment; }
 }
