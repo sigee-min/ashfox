@@ -6,7 +6,7 @@ module loft_cottage {
   import "std/structure/block/trees" as trees;
   import "std/asset/furniture/double_bed" as f_double_bed;
   import "std/asset/furniture/fireplace" as f_fireplace;
-  import "std/asset/furniture/handled_jug" as f_handled_jug;
+  import "std/asset/furniture/display_jug" as f_display_jug;
   import "std/asset/furniture/linen_grain_sacks" as f_linen_grain_sacks;
   import "std/asset/furniture/oak_chair" as f_oak_chair;
   import "std/asset/furniture/oak_sconce" as f_oak_sconce;

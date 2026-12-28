@@ -9,7 +9,7 @@ structure chandler_hall {
   import "std/asset/furniture/desk_set" as f_set;
   import "std/asset/furniture/barrel" as f_barrel;
   import "std/asset/furniture/candle" as f_candle;
-  import "std/asset/furniture/counter" as f_counter;
+  import "std/asset/furniture/market_counter" as f_counter;
   import "std/asset/furniture/desk_lamp" as f_desk_lamp;
   import "std/asset/furniture/fireplace" as f_fireplace;
   import "std/asset/furniture/oak_chair" as f_chair;

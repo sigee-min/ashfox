@@ -5,14 +5,12 @@ structure carousel_pavilion {
   import "std/structure/block/solids" as solids;
   import "std/structure/block/trees" as trees;
   import "std/structure/style/interiors" as styles;
-  import "std/asset/furniture/brass_tankard" as f_brass_tankard;
   import "std/asset/furniture/cabinet" as f_cabinet;
   import "std/asset/furniture/display_case" as f_display_case;
   import "std/asset/furniture/floor_cushion" as f_floor_cushion;
   import "std/structure/arrangement/groups" as groups;
-  import "std/asset/furniture/low_table" as f_low_table;
+  import "std/asset/furniture/tea_set" as f_tea_set;
   import "std/asset/furniture/pendant" as f_pendant;
-  import "std/asset/furniture/handled_pitcher" as f_handled_pitcher;
   import "std/structure/room/programs" as rooms;
   import "../module/quay/quay.ashfox" as quay;
   seed = 993; density = 2; traits { tags = [hall]; }
@@ -53,7 +51,7 @@ structure carousel_pavilion {
       interior {
         dna { arch = japanese; mood = zen_daylight; }
         architecture { ceiling = coffered; baseboard = trim; }
-        place platform { asset = f_low_table; group = groups.TeaCeremony; at = (6, 1, 6); facing = south; }
+        place platform { asset = f_tea_set; group = groups.TeaCeremony; at = (6, 1, 6); facing = south; }
         place porcelain { asset = f_cabinet; at = (6, 1, 4); facing = south; }
         place prizes { asset = f_display_case; at = (10, 1, 9); facing = west; }
         place light { asset = f_pendant; }

@@ -6,7 +6,7 @@ module street_house {
   import "std/structure/block/lighting" as lighting;
   import "std/structure/block/trees" as trees;
   import "std/asset/furniture/birch_planter" as f_birch_planter;
-  import "std/asset/furniture/counter" as f_counter;
+  import "std/asset/furniture/market_counter" as f_counter;
   import "std/asset/furniture/potted_bonsai" as f_potted_bonsai;
   import "std/asset/furniture/tap_stool" as f_tap_stool;
   import "std/asset/furniture/double_bed" as f_double_bed;

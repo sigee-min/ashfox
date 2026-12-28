@@ -202,6 +202,57 @@ module vessel {
       }
     }
   }
+  export component DisplayJugFoot {
+    param offset : unit = 0u;
+    requires rig frame : rigid.RigidRig;
+    requires surface skin : VesselSurface;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube foot {
+          collision {
+            mode = proxy;
+            box { from = (-1u, 0u, -1u); to = (4u, 7u, 3u); }
+          }
+          at = (-1u, 0u, -1u + offset); size = (2u, 1u, 2u); surface = skin.foot;
+        }
+      }
+    }
+  }
+  export component DisplayCarafeFoot {
+    param offset : unit = 0u;
+    requires rig frame : rigid.RigidRig;
+    requires surface skin : VesselSurface;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube foot {
+          collision {
+            mode = proxy;
+            box { from = (-0.5u, 0u, -0.5u); to = (4.5u, 6u, 3.5u); }
+          }
+          at = (-1.5u, 0u, -1.5u + offset); size = (3u, 1u, 3u); surface = skin.foot;
+        }
+      }
+    }
+  }
+  export component DisplayVaseFoot {
+    param offset : unit = 0u;
+    requires rig frame : rigid.RigidRig;
+    requires surface skin : VesselSurface;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube foot {
+          collision {
+            mode = proxy;
+            box { from = (-1u, 0u, -1u); to = (3u, 6u, 3u); }
+          }
+          at = (-1u, 0u, -1u + offset); size = (2u, 1u, 2u); surface = skin.foot;
+        }
+      }
+    }
+  }
   export component Vessel {
     param offset : unit = 0u;
     param height : unit = 4u;
@@ -233,6 +284,7 @@ module vessel {
     }
   }
   export component HandledVessel {
+    param lift : unit = 0u;
     param offset : unit = 0u;
     param height : unit = 4u;
     param depth : unit = 4u;
@@ -245,20 +297,20 @@ module vessel {
     bind bone root to frame.root;
     geometry {
       bone root {
-        cube belly { collision { mode = exclude; } at = (-2u, 1u, -depth / 2 + offset); size = (4u, 1u, depth); surface = skin.bottom; }
-        cube front { collision { mode = exclude; } at = (-shoulder / 2, 2u, -2u + offset); size = (shoulder, height - 1u, 1u); surface = skin.side; }
-        cube back { collision { mode = exclude; } at = (-shoulder / 2, 2u, 1u + offset); size = (shoulder, height - 1u, 1u); surface = skin.side; }
-        cube west { collision { mode = exclude; } at = (-2u, 2u, -1u + offset); size = (1u, height - 1u, 2u); mirror_x = east; surface = skin.end; }
-        cube rim { collision { mode = exclude; } at = (-mouth / 2, height + 1u, -mouth / 2 + offset); size = (mouth, 1u, 1u); surface = skin.rim; }
-        cube rear { collision { mode = exclude; } at = (-mouth / 2, height + 1u, mouth / 2 - 1u + offset); size = (mouth, 1u, 1u); surface = skin.rim; }
-        cube lip { collision { mode = exclude; } at = (-mouth / 2 - spout, height + 1u, 1u - mouth / 2 + offset); size = (1u, 1u, mouth - 2u); surface = skin.lip; }
-        cube returnLip { collision { mode = exclude; } at = (1u - spout, height + 1u, 1u - mouth / 2 + offset); size = (1u, 1u, mouth - 2u); surface = skin.lip; }
-        cube lower { collision { mode = exclude; } at = (2u, height - 3u, -0.5u + offset); size = (1u, 1u, 1u); surface = hardware.grip; }
-        cube heel { collision { mode = exclude; } at = (2.25u, height - 2.25u, -0.5u + offset); size = (1u, 1u, 1u); inflate = -0.25u; surface = hardware.grip; }
-        cube grip { collision { mode = exclude; } at = (2.25u, height - 1.75u, -0.5u + offset); size = (1u, 1u, 1u); inflate = -0.25u; surface = hardware.grip; }
-        cube stem { collision { mode = exclude; } at = (2.25u, height - 1.25u, -0.5u + offset); size = (1u, 1u, 1u); inflate = -0.25u; surface = hardware.grip; }
-        cube bend { collision { mode = exclude; } at = (2.25u, height - 0.75u, -0.5u + offset); size = (1u, 1u, 1u); inflate = -0.25u; surface = hardware.grip; }
-        cube upper { collision { mode = exclude; } at = (2u, height, -0.5u + offset); size = (1u, 1u, 1u); surface = hardware.grip; }
+        cube belly { collision { mode = exclude; } at = (-2u, 1u + lift, -depth / 2 + offset); size = (4u, 1u, depth); surface = skin.bottom; }
+        cube front { collision { mode = exclude; } at = (-shoulder / 2, 2u + lift, -2u + offset); size = (shoulder, height - 1u, 1u); surface = skin.side; }
+        cube back { collision { mode = exclude; } at = (-shoulder / 2, 2u + lift, 1u + offset); size = (shoulder, height - 1u, 1u); surface = skin.side; }
+        cube west { collision { mode = exclude; } at = (-2u, 2u + lift, -1u + offset); size = (1u, height - 1u, 2u); mirror_x = east; surface = skin.end; }
+        cube rim { collision { mode = exclude; } at = (-mouth / 2, height + 1u + lift, -mouth / 2 + offset); size = (mouth, 1u, 1u); surface = skin.rim; }
+        cube rear { collision { mode = exclude; } at = (-mouth / 2, height + 1u + lift, mouth / 2 - 1u + offset); size = (mouth, 1u, 1u); surface = skin.rim; }
+        cube lip { collision { mode = exclude; } at = (-mouth / 2 - spout, height + 1u + lift, 1u - mouth / 2 + offset); size = (1u, 1u, mouth - 2u); surface = skin.lip; }
+        cube returnLip { collision { mode = exclude; } at = (1u - spout, height + 1u + lift, 1u - mouth / 2 + offset); size = (1u, 1u, mouth - 2u); surface = skin.lip; }
+        cube lower { collision { mode = exclude; } at = (2u, height - 3u + lift, -0.5u + offset); size = (1u, 1u, 1u); surface = hardware.grip; }
+        cube heel { collision { mode = exclude; } at = (2.25u, height - 2.25u + lift, -0.5u + offset); size = (1u, 1u, 1u); inflate = -0.25u; surface = hardware.grip; }
+        cube grip { collision { mode = exclude; } at = (2.25u, height - 1.75u + lift, -0.5u + offset); size = (1u, 1u, 1u); inflate = -0.25u; surface = hardware.grip; }
+        cube stem { collision { mode = exclude; } at = (2.25u, height - 1.25u + lift, -0.5u + offset); size = (1u, 1u, 1u); inflate = -0.25u; surface = hardware.grip; }
+        cube bend { collision { mode = exclude; } at = (2.25u, height - 0.75u + lift, -0.5u + offset); size = (1u, 1u, 1u); inflate = -0.25u; surface = hardware.grip; }
+        cube upper { collision { mode = exclude; } at = (2u, height + lift, -0.5u + offset); size = (1u, 1u, 1u); surface = hardware.grip; }
       }
     }
   }

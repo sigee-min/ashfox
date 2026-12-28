@@ -1,0 +1,52 @@
+ashfox 1
+model tea_set {
+  import "std/model/rig/rigid" as rigid;
+  import "std/asset/furniture/finishes" as finishes;
+
+  import "std/model/prop/vessel" as vessel;
+  import "std/asset/furniture/decor_finishes" as decor;
+
+  import "std/asset/furniture/tableware" as ware;
+
+  traits { tags = [table, low_table, tea_set]; access = [north]; activities = [dine]; contact = wood; }
+  anchor use_point : std.station { at = (6u, 8u, 0u); facing = north; station_kind = "dine"; }
+  component LowTable {
+    requires rig rigging : rigid.RigidRig;
+    requires surface skin : finishes.TapStoolFinish;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube leftFront { collision { mode = exclude; } at = (-4u, 0u, -6u); size = (2u, 6u, 2u); surface = skin.spruce1; }
+        cube leftRear { collision { mode = exclude; } at = (-4u, 0u, 4u); size = (2u, 6u, 2u); surface = skin.spruce1; }
+        cube rightFront { collision { mode = exclude; } at = (14u, 0u, -6u); size = (2u, 6u, 2u); surface = skin.spruce1; }
+        cube rightRear { collision { mode = exclude; } at = (14u, 0u, 4u); size = (2u, 6u, 2u); surface = skin.spruce1; }
+        cube top { collision { mode = proxy; box { from = (0u, -6u, 0u); to = (24u, 2u, 16u); } } at = (-6u, 6u, -8u); size = (24u, 2u, 16u); surface = skin.oak1; }
+        cube apron { collision { mode = exclude; } at = (-2u, 3u, -6u); size = (16u, 3u, 2u); surface = skin.birch1; }
+      }
+    }
+  }
+  component PitcherBase {
+    requires rig rigging : rigid.RigidRig;
+    requires surface skin : vessel.VesselSurface;
+    requires surface cup : decor.BrassTankardFinish;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube cupFoot { collision { mode = exclude; } at = (-5u, 8u, -7.5u); size = (2u, 1u, 2u); surface = cup.spruce1; }
+        cube foot {
+          collision { mode = proxy; box { from = (-4.5u, 0u, -0.5u); to = (4.5u, 6u, 3.5u); } }
+          at = (-1.5u, 8u, -7.5u); size = (3u, 1u, 3u); surface = skin.foot;
+        }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = rigid.RigidRoot;
+  use body : LowTable { rigging = rigid.RigidRig; skin = finishes.TapStoolFinish; }
+  use cup : ware.BrassTankard { lift = 8u; rigging = rigid.RigidRig; skin = decor.BrassTankardFinish; }
+  use base : PitcherBase { cup = decor.BrassTankardFinish; rigging = rigid.RigidRig; skin = decor.HandledPitcherFinish; }
+  use shell : vessel.HandledVessel {
+    frame = rigid.RigidRig; skin = decor.HandledPitcherFinish; hardware = vessel.GripFinish;
+    lift = 8u; offset = -6u;
+  }
+}

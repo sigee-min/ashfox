@@ -33,11 +33,9 @@ ashfox 1 module groups {
     ];
   }
   export design TeaCeremony : arrangement {
-    anchor = { query = { all = [low_table]; }; };
+    anchor = { query = { all = [tea_set]; }; };
     items = [
-      { query = { all = [cushion]; }; at = beside; count = (2, 2); facing = anchor; },
-      { query = { all = [cup]; }; at = on_top; },
-      { query = { all = [pitcher]; }; at = on_top; }
+      { query = { all = [cushion]; }; at = beside; count = (2, 2); facing = anchor; }
     ];
   }
 }

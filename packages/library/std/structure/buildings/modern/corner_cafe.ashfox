@@ -8,11 +8,11 @@ module corner_cafe {
   import "std/asset/furniture/birch_planter" as f_birch_planter;
   import "std/asset/furniture/potted_bonsai" as f_potted_bonsai;
   import "std/asset/furniture/tap_stool" as f_tap_stool;
-  import "std/asset/furniture/counter" as f_counter;
+  import "std/asset/furniture/market_counter" as f_counter;
   import "std/asset/furniture/display_case" as f_display_case;
   import "std/asset/furniture/double_bed" as f_double_bed;
   import "std/asset/furniture/fruit_bowl" as f_fruit_bowl;
-  import "std/asset/furniture/handled_carafe" as f_handled_carafe;
+  import "std/asset/furniture/display_carafe" as f_display_carafe;
   import "std/asset/furniture/oak_chair" as f_oak_chair;
   import "std/asset/furniture/oak_sconce" as f_oak_sconce;
   import "std/asset/furniture/parlor_sofa" as f_parlor_sofa;

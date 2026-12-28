@@ -5,7 +5,7 @@ module artisan_shop {
   import "std/structure/block/solids" as solids;
   import "std/structure/block/trees" as trees;
   import "std/asset/furniture/balance_scales" as f_balance_scales;
-  import "std/asset/furniture/counter" as f_counter;
+  import "std/asset/furniture/market_counter" as f_counter;
   import "std/asset/furniture/display_case" as f_display_case;
   import "std/asset/furniture/fireplace" as f_fireplace;
   import "std/asset/furniture/oak_chair" as f_oak_chair;

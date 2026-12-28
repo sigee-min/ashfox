@@ -1,0 +1,28 @@
+ashfox 1
+model bread_set {
+  import "std/model/rig/rigid" as rigid;
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/decor_finishes" as finishes;
+
+  import "std/asset/furniture/tableware" as ware;
+
+  traits { tags = [bread_set, bread_loaf, bread, food]; access = [north]; activities = [eat]; contact = wood; mount = surface; }
+  anchor inspect : frame.Examine { at = (-2u, 2u, -6u); action = "eat"; }
+  component OakTrencher {
+    requires rig rigging : rigid.RigidRig;
+    requires surface skin : finishes.OakTrencherFinish;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube base { collision { mode = proxy; box { from = (0u, 0u, 0u); to = (6u, 2u, 4u); } } at = (-2u, 0u, -8u); size = (6u, 1u, 4u); surface = skin.birch1; }
+        cube left { collision { mode = exclude; } at = (-2u, 1u, -8u); size = (1u, 1u, 4u); surface = skin.oak1; }
+        cube right { collision { mode = exclude; } at = (3u, 1u, -8u); size = (1u, 1u, 4u); surface = skin.oak1; }
+
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = rigid.RigidRoot;
+  use body : ware.ScoredLoaf { across = -5u; depth = -6u; rigging = rigid.RigidRig; skin = finishes.ScoredLoafFinish; detail = ware.Detail; }
+  use plate : OakTrencher { rigging = rigid.RigidRig; skin = finishes.OakTrencherFinish; }
+}

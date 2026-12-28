@@ -1,0 +1,18 @@
+ashfox 1
+model baking_set {
+  import "std/model/rig/rigid" as rigid;
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/decor_finishes" as finishes;
+
+  import "std/asset/furniture/tableware" as ware;
+
+  import "std/model/prop/vessel" as vessel;
+
+  traits { tags = [baking_set]; access = [north]; activities = [eat]; contact = wood; mount = surface; }
+  anchor inspect : frame.Examine { at = (-2u, 2u, -6u); action = "eat"; }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = rigid.RigidRoot;
+  use body : ware.ScoredLoaf { across = -5u; depth = -6u; rigging = rigid.RigidRig; skin = finishes.ScoredLoafFinish; detail = ware.Detail; }
+  use foot : vessel.DisplayCarafeFoot { frame = rigid.RigidRig; skin = finishes.HandledPitcherFinish; offset = -6u; }
+  use shell : vessel.HandledVessel { offset = -6u; frame = rigid.RigidRig; skin = finishes.HandledPitcherFinish; hardware = vessel.GripFinish; }
+}
