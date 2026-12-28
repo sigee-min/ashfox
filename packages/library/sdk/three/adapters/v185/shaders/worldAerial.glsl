@@ -519,7 +519,8 @@ vec4 worldFog(vec3 worldPos, float access) {
 
 // @section vert_body
 #include <worldpos_vertex>
-#ifdef ASHFOX_HAS_SKY_ACCESS
+// Structure light is already baked. Its sky byte drives surface weathering only.
+#if defined(ASHFOX_HAS_SKY_ACCESS) && !defined(ASHFOX_ARCHETYPE_ARRAY) && !defined(ASHFOX_ATLAS_COUNT)
 vAshfoxSkyAccess = clamp(_sky_edge.x, 0.0, 1.0);
 #else
 vAshfoxSkyAccess = 1.0;
