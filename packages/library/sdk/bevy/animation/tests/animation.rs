@@ -78,10 +78,30 @@ fn step(app: &mut App, dt: f32) -> String {
 
 #[test]
 fn parity_layers_cues_rejection_sockets_and_1000_handles() {
-    let mut w = World::new();
+    use bevy::prelude::{GlobalTransform, TransformPlugin};
+    let mut scene = App::new();
+    scene.add_plugins(TransformPlugin);
+    let w = scene.world_mut();
     w.init_resource::<Log>();
-    w.add_observer(|e: On<AshfoxAnimationCue>, mut log: ResMut<Log>| log.0.push(e.name.clone()));
     let root = w.spawn_empty().id();
+    w.add_observer(
+        move |e: On<AshfoxAnimationCue>,
+              mut log: ResMut<Log>,
+              mut transforms: Query<&mut Transform>| {
+            assert_eq!((e.instance, e.target), (root, Some(root)));
+            let expected = match log.0.len() / 2 {
+                0 => None,
+                1 => Some(Transform::from_xyz(1., 0., 0.)),
+                _ => Some(Transform::from_xyz(5., 0., 0.).with_scale(Vec3::splat(2.))),
+            };
+            assert_eq!(e.world_position, expected.map(|t| t.translation));
+            assert_eq!(e.world_transform, expected.map(GlobalTransform::from));
+            if log.0.len() == 4 {
+                transforms.get_mut(root).unwrap().translation = Vec3::ZERO;
+            }
+            log.0.push(e.name.clone());
+        },
+    );
     let part = w.spawn(Transform::default()).id();
     let states = r#"{"initial":2,"parts":[{"joint":"panel","motion":"slide_x"}],
     "poses":[{"name":"a","code":2,"values":[0]},{"name":"b","code":5,"values":[8]}],
@@ -90,22 +110,32 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
     let bind = |w: &mut World| {
         AshfoxStateBinding::bind(w, root, std::sync::Arc::clone(&table), |_| Some(part)).unwrap()
     };
-    let mut model = bind(&mut w);
-    assert!(model.change(&mut w, 5));
-    model.update(&mut w, 0.125);
+    let mut model = bind(w);
+    assert!(model.change(w, 5));
+    model.update(w, 0.125);
     let x = |w: &World| w.get::<Transform>(part).unwrap().translation.x;
-    assert_eq!(x(&w), 0.25);
-    assert!(!model.change(&mut w, 5) && !model.change(&mut w, 7));
-    assert!(model.change(&mut w, 2));
-    model.update(&mut w, 2.);
-    assert_eq!(x(&w), 0.);
-    model.seek(&mut w, 5);
-    assert_eq!(x(&w), 0.5);
-    let mut rebound = bind(&mut w);
-    assert_eq!(x(&w), 0.);
-    rebound.seek(&mut w, 5);
-    assert_eq!(x(&w), 0.5);
-    assert_eq!(w.resource::<Log>().0, ["hit", "spark"]);
+    assert_eq!(x(w), 0.25);
+    assert!(!model.change(w, 5) && !model.change(w, 7));
+    assert!(model.change(w, 2));
+    model.update(w, 2.);
+    assert_eq!(x(w), 0.);
+    model.seek(w, 5);
+    assert_eq!(x(w), 0.5);
+    let mut rebound = bind(w);
+    assert_eq!(x(w), 0.);
+    rebound.seek(w, 5);
+    assert_eq!(x(w), 0.5);
+    let parent = w.spawn(Transform::IDENTITY).id();
+    w.entity_mut(root)
+        .insert((Transform::from_xyz(1., 0., 0.), ChildOf(parent)));
+    w.run_schedule(bevy::app::PostUpdate);
+    let baseline = w.get::<GlobalTransform>(root).unwrap();
+    assert_eq!(baseline.translation(), Vec3::X);
+    assert!(rebound.seek(w, 2) && rebound.change(w, 5));
+    w.entity_mut(parent)
+        .insert(Transform::from_xyz(3., 0., 0.).with_scale(Vec3::splat(2.)));
+    assert!(rebound.seek(w, 2) && rebound.change(w, 5));
+    assert_eq!(w.resource::<Log>().0, ["hit", "spark"].repeat(3));
     let pack = serde_json::json!({"format":"ashfox-game-assets","version":1,"assets":[{
         "id":"gate","kind":"model","model":"gate.glb","coordinateSystem":"gltf2",
         "unitsPerMeter":1,"clips":[],"requiredExtensions":[],"states":serde_json::from_str::<serde_json::Value>(states).unwrap(),

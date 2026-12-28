@@ -1,6 +1,7 @@
 use super::{ActorLayer, AshfoxAnimationCue, CueKind};
 use ashfox_bevy_foundation::assets::game::{ModelStates, StateCueKind};
-use bevy::prelude::{Component, Entity, GlobalTransform, Quat, Transform, Vec3, World};
+use bevy::ecs::system::SystemState;
+use bevy::prelude::{Component, Entity, Quat, Transform, TransformHelper, Vec3, World};
 
 #[derive(Component)]
 struct StateRest(Transform);
@@ -99,8 +100,14 @@ impl AshfoxStateBinding {
         self.elapsed = 0.;
         self.generation += 1;
         self.apply(world);
-        let transform = world.get::<GlobalTransform>(self.root).copied();
-        for cue in edge.into_iter().flat_map(|e| &e.cues) {
+        let Some(edge) = edge.filter(|e| !e.cues.is_empty()) else {
+            return true;
+        };
+        let transform = SystemState::<TransformHelper>::new(world)
+            .get(world)
+            .ok()
+            .and_then(|helper| helper.compute_global_transform(self.root).ok());
+        for cue in &edge.cues {
             let (kind, semantic) = match cue.kind {
                 StateCueKind::Sound => (CueKind::Sound, CueSemantic::SoundCue),
                 StateCueKind::Vfx => (CueKind::Vfx, CueSemantic::VfxTrigger),
