@@ -3,6 +3,7 @@
  * tile by tile. The datum and `at` of the terrain are applied here, once: X and Z stay counted
  * from the terrain centre, and world-framed coordinates are shifted by `offsetX` and `offsetZ`.
  */
+import { terrainAxis } from '../../../math/terrainAxis';
 import type { TerrainSource } from '../regions/types';
 import type { WorldIntent, WorldBlockIntent } from '../../../project/world/intent';
 import type { Bounds2, UsableGrid } from '../frontage';
@@ -61,38 +62,6 @@ function presetOf(
   };
 }
 
-// Catmull-Rom interpolates the authored positions. Linear attributes prevent
-// overshoot of positive widths and exponents between controls.
-function axisOf(block: Terrain) {
-  const axis: TerrainSource['axis'][number][] = [];
-  const n = block.axis_x?.length ?? 0;
-  for (let i = 1; i < n; i++) {
-    for (let j = i === 1 ? 0 : 1; j <= 8; j++) {
-      const t = j / 8;
-      const cubic = (row: readonly number[]) => {
-        const a = row[Math.max(0, i - 2)]!,
-          b = row[i - 1]!,
-          c = row[i]!,
-          d = row[Math.min(n - 1, i + 1)]!;
-        return b + t * 0.5 * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
-      };
-      const mix = (row: readonly number[]) => row[i - 1]! + (row[i]! - row[i - 1]!) * t;
-      const x = cubic(block.axis_x!),
-        z = cubic(block.axis_z!);
-      const last = axis.at(-1);
-      if (last?.x === x && last.z === z) continue;
-      axis.push({
-        x,
-        z,
-        radius: mix(block.width!),
-        relief: 2 * mix(block.relief!),
-        falloff: mix(block.falloff!),
-      });
-    }
-  }
-  return axis;
-}
-
 function sourceOf(
   block: Terrain,
   domain: Terrain,
@@ -135,7 +104,11 @@ function sourceOf(
     erosion: block.erosion ?? 0,
     terrace: block.terrace ?? 0,
     phase: block.phase ?? 0,
-    axis: axisOf(block),
+    axis: terrainAxis(block.axis_x ?? [], block.axis_z ?? [], (mix) => ({
+      radius: mix(block.width!),
+      relief: 2 * mix(block.relief!),
+      falloff: mix(block.falloff!),
+    })),
   };
 }
 

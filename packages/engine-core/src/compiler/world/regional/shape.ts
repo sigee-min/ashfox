@@ -97,9 +97,7 @@ const bearingOf = (grid: StructureShapeGrid): StructureShape['bearing'] => {
 type Ticks = readonly [number, number];
 
 /** The ticks that the block in a cell fills for a walker, or null. */
-const solidTicks = (grid: StructureShapeGrid, x: number, y: number, z: number): Ticks | null => {
-  const [sizeX, , sizeZ] = grid.size;
-  const index = readCell(grid.voxels, (y * sizeZ + z) * sizeX + x);
+const solidTicks = (grid: StructureShapeGrid, index: number, y: number): Ticks | null => {
   if (index <= 0) return null;
   const state = grid.states[index]!;
   const { shape, passable } = state.descriptor;
@@ -118,14 +116,21 @@ const stepTo = (
   from: number,
   headroom: number,
 ): number | null => {
-  let surface = 0;
+  let surface = -Infinity;
+  let ground = 0;
+  const [width, height, depth] = grid.size;
   const column: Ticks[] = [];
-  for (let y = 0; y < grid.size[1]; y += 1) {
-    const ticks = solidTicks(grid, x, y, z);
+  for (let y = 0; y < height; y += 1) {
+    const index = readCell(grid.voxels, (y * depth + z) * width + x);
+    // Explicit air excavates the column too. Unwritten cells leave the terrain intact.
+    if (index >= 0) ground = Math.min(ground, 2 * (y + (grid.originY ?? 0)));
+    const ticks = solidTicks(grid, index, y);
     if (!ticks) continue;
     column.push(ticks);
     if (ticks[1] <= from + 1) surface = Math.max(surface, ticks[1]);
   }
+  if (ground > from + 1) return null;
+  surface = Math.max(surface, ground);
   const blocked = column.some((ticks) => ticks[0] < surface + headroom && ticks[1] > surface);
   return blocked || surface < from - 1 ? null : surface;
 };

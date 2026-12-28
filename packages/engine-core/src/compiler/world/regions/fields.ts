@@ -1,3 +1,4 @@
+import { projectSegment } from '../../../math/terrainAxis';
 import { fbm2d } from '../../../math/noise';
 import type { NormalizedTerrain, TerrainSource } from './types';
 
@@ -40,11 +41,8 @@ function profile({ axis }: TerrainSource, x: number, z: number) {
     delta = 0;
   for (let i = 1; i < axis.length; i++) {
     const a = axis[i - 1]!,
-      b = axis[i]!,
-      dx = b.x - a.x,
-      dz = b.z - a.z;
-    const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
-    const distance = Math.hypot(x - a.x - dx * t, z - a.z - dz * t);
+      b = axis[i]!;
+    const { t, distance } = projectSegment(a, b, x, z);
     if (distance >= nearest) continue;
     nearest = distance;
     const radius = a.radius + (b.radius - a.radius) * t;

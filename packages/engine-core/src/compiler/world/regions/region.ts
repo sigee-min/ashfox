@@ -615,7 +615,7 @@ export interface WaterSpan {
 }
 interface Projection {
   readonly floor: number;
-  readonly height: (x: number, z: number) => number | undefined;
+  readonly height: (x: number, z: number, eyeTick?: number) => number | undefined;
   readonly water: ReadonlyMap<string, WaterSpan>;
   readonly ceiling: (x: number, z: number) => number;
 }
@@ -729,12 +729,18 @@ export function floodCuts(
 
 function projectGround(square: PaddedTile, minX: number, minZ: number, projection: Projection) {
   const { size, heights, waterKinds, waterLevels, flows, lakeRoots } = square;
+  let surface: Int32Array | undefined;
   for (let i = 0; i < heights.length; i++) {
     const x = minX + (i % size) - 1,
       z = minZ + Math.floor(i / size) - 1;
     const h = projection.height(x, z);
     if (h === undefined && !projection.water.size) continue;
-    if (h !== undefined) heights[i] = h;
+    if (h !== undefined) {
+      heights[i] = h;
+      const roof = projection.height(x, z, Infinity)!;
+      if (roof !== h) surface ??= heights.slice();
+      if (surface) surface[i] = roof;
+    }
     const kind = waterKinds[i]! as WaterKind;
     const water = held(
       projection,
@@ -748,6 +754,17 @@ function projectGround(square: PaddedTile, minX: number, minZ: number, projectio
     flows[i] = water?.flow ?? 0;
     lakeRoots[i] = water?.root ?? -1;
   }
+  return surface;
+}
+
+function stepAt(heights: Int32Array, i: number, size: number) {
+  const h = heights[i]!;
+  return Math.max(
+    Math.abs(h - heights[i - 1]!),
+    Math.abs(h - heights[i + 1]!),
+    Math.abs(h - heights[i - size]!),
+    Math.abs(h - heights[i + size]!),
+  );
 }
 
 /** Distances to water; cells around the tile are read as their own tiles would make them. */
@@ -810,8 +827,9 @@ export const region = (
     buffer,
     computeBanks(buffer.level, size),
   );
-  if (projection) projectGround(padded, minX, minZ, projection);
+  const surface = projection && projectGround(padded, minX, minZ, projection);
   const n = T * T;
+  const surfaceSlope = surface && new Uint16Array(n);
   const [heights, waterKind, waterLevelTicks] = [
     new Int32Array(n),
     new Uint8Array(n),
@@ -830,12 +848,8 @@ export const region = (
       waterLevelTicks[i] = padded.waterLevels[pi]!;
       flow[i] = padded.flows[pi]!;
       if (padded.lakeRoots[pi]! >= 0) roots.add(padded.lakeRoots[pi]!);
-      const ms = Math.max(
-        Math.abs(h - padded.heights[pi - 1]!),
-        Math.abs(h - padded.heights[pi + 1]!),
-        Math.abs(h - padded.heights[pi - padded.size]!),
-        Math.abs(h - padded.heights[pi + padded.size]!),
-      );
+      const ms = stepAt(padded.heights, pi, padded.size);
+      if (surfaceSlope) surfaceSlope[i] = stepAt(surface!, pi, padded.size);
       slope[i] = Math.min(65535, ms);
       buildable[i] =
         h !== projection?.floor &&
@@ -861,6 +875,7 @@ export const region = (
     waterLevelTicks,
     waterDistance: shoreSamples(s, terrain, tile, band, waterKind, projection),
     slope,
+    ...(surfaceSlope && { surfaceSlope }),
     buildable,
     flow,
     lakeOwners: Object.freeze([...roots].sort((a, b) => a - b).map((r) => lakeAt(s, r))),

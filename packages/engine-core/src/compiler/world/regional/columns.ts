@@ -184,6 +184,7 @@ function choose(
   z: number,
   high: number,
   low: number,
+  upper: number,
   samples: ReturnType<typeof contributors>,
 ): GroundChoice {
   let family = plan.ground.domain;
@@ -200,8 +201,13 @@ function choose(
     return mix.layers.length > 1 ? mixLayer(plan.seed, mix, x, z, 0) : 0;
   };
   const base = high === terrain.heights[at];
-  let role: GroundRole =
-    base && rockSlope !== undefined && terrain.slope[at]! / 2 >= rockSlope ? 'rock' : 'top';
+  const slope =
+    high === upper
+      ? (terrain.surfaceSlope?.[at] ?? terrain.slope[at]!)
+      : base
+        ? terrain.slope[at]!
+        : 0;
+  let role: GroundRole = rockSlope !== undefined && slope / 2 >= rockSlope ? 'rock' : 'top';
   if (base && terrain.waterDistance[at]! <= shoreBlocks) role = 'shore';
   if (base && terrain.waterKind[at]) role = 'bed';
   const rock = pick(rockId);
@@ -247,7 +253,9 @@ export const tileColumns = (
     const z = minZ + Math.floor(at / tileBlocks) * stride;
     const samples = sources?.length ? contributors(sources, x, z, plan.seed) : empty;
     const top = terrain.heights[at]!;
-    const choice = choose(plan, terrain, at, x, z, top, top - terrain.slope[at]!, samples);
+    const runs = rows?.get(at);
+    const upper = runs?.at(-1)?.high ?? top;
+    const choice = choose(plan, terrain, at, x, z, top, top - terrain.slope[at]!, upper, samples);
     if (choice.beds) strata.set(at, new Map([[top, choice]]));
     for (const key of [
       'surface',
@@ -260,11 +268,10 @@ export const tileColumns = (
       'soilDepth',
     ] as const)
       columns[key][at] = choice[key];
-    if (!samples.length) continue;
-    for (const { low, high } of rows?.get(at) ?? []) {
+    for (const { low, high } of runs ?? []) {
       if (high === terrain.heights[at]) continue;
       if (!strata.has(at)) strata.set(at, new Map());
-      strata.get(at)!.set(high, choose(plan, terrain, at, x, z, high, low, samples));
+      strata.get(at)!.set(high, choose(plan, terrain, at, x, z, high, low, upper, samples));
     }
   }
   // A bridge deck stands over its column; every other constructed surface is the column's skin.
