@@ -11,6 +11,7 @@ import {
 } from '../../../../packages/library/sdk/spec/camera';
 import type { DeclaredPreviewSpec } from '@ashfox/engine-core';
 import { environment } from '../../../library/sdk/spec/ambient';
+import type { ExposureMode } from '../../../library/sdk/spec/post';
 import type { WorldTimeStage } from '../../../library/sdk/spec/timeStages';
 
 export interface ViewOptions {
@@ -157,6 +158,7 @@ export const DEFAULT_VIEW: ViewOptions = {
 };
 
 export interface StudioOptions {
+  readonly exposureMode?: ExposureMode;
   readonly resolvedCamera?: ResolvedCamera;
   readonly quality: LookQualityTier;
   readonly backdrop: 'sky' | 'neutral';

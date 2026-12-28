@@ -91,11 +91,24 @@ test('studio environment renders matching lighting across capture, dev, landing 
     };
     cases[`${quality}_night`] = { ...cap, look: night };
   }
+  const custom = {
+    ...noon,
+    preset: 'local.Day',
+    grade: { ...noon.grade, saturation: 0 },
+  };
+  cases.custom_capture = { ...cases.balanced_capture!, look: custom };
+  cases.inspection_capture = {
+    ...cases.balanced_capture!,
+    look: { ...noon, preset: 'inspection' },
+  };
   const results = await runBrowserModule<Record<string, any>>(
     BROWSER_STUDIO_RIG,
     cases,
     path.resolve(__dirname, '../../../../packages/engine-core/tests/support'),
   );
+  const day = results.balanced_capture.neutralRgb;
+  assert.notDeepEqual(results.custom_capture.neutralRgb, day, 'custom grade affects the subject');
+  assert.notDeepEqual(results.inspection_capture.neutralRgb, day, 'inspection retains Neutral');
   for (const [key, r] of Object.entries(results)) {
     assert.deepEqual(
       [

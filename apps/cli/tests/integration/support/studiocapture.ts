@@ -56,7 +56,11 @@ function checkForeground(pixels: Buffer, background: Buffer | undefined) {
     bright = Math.max(bright, value / 3);
     dark = Math.min(dark, value / 3);
   }
-  assert.ok(visible > 100 && bright - dark > 10, 'visible, nonuniform foreground');
+  // A moonlit shadow can have less than ten levels of total signal.
+  assert.ok(
+    visible > 100 && bright - dark > Math.min(10, bright / 10),
+    'visible, nonuniform foreground',
+  );
 }
 
 export const inlineBoxSource = `ashfox 1

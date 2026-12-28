@@ -603,6 +603,8 @@ export async function run(atmosphere) {
     vs.children.reverse(); b.position.set(1.08, 0.04, 0); vg.render(vs, cam, velOpts); frames.push(snap());
     a.position.set(-1, 0, 0); vg.render(vs, cam, { ...velOpts, cameraCut: true }); frames.push(snap());
     a.material = mC; a.position.set(-0.92, 0.04, 0); vg.render(vs, cam, velOpts); frames.push(snap());
+    vg.render(vs, cam, { effectWeight: 0 });
+    a.position.set(-1, 0, 0); vg.render(vs, cam, velOpts); frames.push(snap());
     let threw = false;
     renderer.render = (sc, cm) => { if (sc === vs) throw new Error('gbuf fail'); return origRender(sc, cm); };
     try { vg.render(vs, cam, velOpts); } catch { threw = true; } finally { renderer.render = origRender; }
@@ -640,16 +642,16 @@ export async function run(atmosphere) {
   renderer.resetState();
   const aeGeo = new THREE.PlaneGeometry(8, 8), aeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.02, 0.02, 0.02) });
   const aeSc = new THREE.Scene().add(new THREE.Mesh(aeGeo, aeMat));
-  const aeRun = (ev: number, minEv: number, maxEv: number) => {
+  const aeRun = (ev: number, minEv: number, maxEv: number, gap = false) => {
     const out: number[][] = [];
     for (const [c, dt, cut] of [[0.02, 0.5, true], [4, 0.5, false], [4, 0.25, false], [4, 1 / 60, true]] as const) {
       aeMat.color.setRGB(c, c, c);
-      graph.render(aeSc, cam, { exposureMode: 'auto', autoExposure: { minEv, maxEv }, exposureEv: ev, taa: false, cameraCut: cut, dtSeconds: dt, passes: { gtao: false, ssr: false, bloom: false, agx: false } });
+      graph.render(aeSc, cam, { effectWeight: gap && out.length < 2 ? 0 : 1, exposureMode: 'auto', autoExposure: { minEv, maxEv }, exposureEv: ev, taa: false, cameraCut: cut, dtSeconds: dt, passes: { gtao: false, ssr: false, bloom: false, agx: false } });
       const s = graph.readExposureState()!; out.push([s.adaptedEv, s.targetEv, s.exposureMul, s.prevExposureMul]);
     }
     return out;
   };
-  const aeLive = aeRows.map(([ev, lo, hi]) => [ev, lo, hi, aeRun(ev, lo, hi), aeRun(Math.min(hi, Math.max(lo, ev)), lo, hi)]);
+  const aeLive = aeRows.map(([ev, lo, hi]) => [ev, lo, hi, aeRun(ev, lo, hi), aeRun(Math.min(hi, Math.max(lo, ev)), lo, hi, true)]);
   aeMat.color.setRGB(0.1, 0.1, 0.1);
   const aeMan = [0, 1].map((ev) => { graph.render(aeSc, cam, { exposureMode: 'manual', exposureEv: ev, taa: false, cameraCut: true, passes: { gtao: false, ssr: false, bloom: false, agx: false } }); const st = graph.getStats(); return [st.exposureMode, st.exposureEv, mRead(16, 12)[0]!]; });
   aeGeo.dispose(); aeMat.dispose();
@@ -1242,8 +1244,8 @@ const runSkyWebgl = async (): Promise<void> => {
   const zero = [0, 0, 0, 255];
   assert.deepEqual(vS!.frames, vE!.frames, `shared vs separate: ${JSON.stringify(r.velRes)}`);
   assert.deepEqual(
-    [vS!.ok, vE!.frames[0], vE!.frames[3], vE!.frames[4]],
-    [[true, true, 0, 0, 12, 12], [zero, zero], [zero, zero], vE!.frames[1]],
+    [vS!.ok, vE!.frames[0], vE!.frames[3], vE!.frames[4], vE!.frames[5]],
+    [[true, true, 0, 0, 15, 15], [zero, zero], [zero, zero], vE!.frames[1], [zero, zero]],
   );
   assert.ok(vE!.frames[1]![0]![0]! > 0 && vE!.frames[1]![1]![0] === 0, `move A: ${vE!.frames[1]}`);
   assert.ok(vE!.frames[2]![0]![0] === 0 && vE!.frames[2]![1]![0]! > 0, `rev B: ${vE!.frames[2]}`);
