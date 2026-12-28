@@ -290,7 +290,6 @@ export function createAshfoxWaterMaterial(
       uSceneProjection: { value: new THREE.Matrix4() },
       uSceneProjectionInverse: { value: new THREE.Matrix4() },
       uResolution: { value: new THREE.Vector2(1, 1) },
-      uIsUnderwater: { value: 0 },
       uHasDepth: { value: hasDepth ? 1 : 0 },
       uHasSkyAccess: { value: hasSkyAccess ? 1 : 0 },
       uHasSkyExposure: { value: hasSkyExposure ? 1 : 0 },

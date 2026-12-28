@@ -85,7 +85,6 @@ const WATER_TUNING_DATA = {
   cascadeCoreAlphaMin: 0.54,
   cascadeCoreAlphaMax: 0.66,
   bloomSafeMaxLum: 8.0,
-  underwaterTint: rgb(0.025, 0.19, 0.27),
   toksvigDistMeters: 38.0,
   toksvigRoughnessGain: 0.28,
   pomMidTierMaxM: 120.0,

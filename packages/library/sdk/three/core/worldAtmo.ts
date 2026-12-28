@@ -3,7 +3,7 @@ import { createRegionalPrograms, verifyWorldPrograms } from './regionalPrograms'
 import { ART_DIRECTION_STAGES } from '../../spec/artDirection';
 import { WORLD_ATMO_TUNING, type AtmoTuningSpec } from '../../spec/atmo';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
-import { WORLD_WATER_TUNING, type WaterTuningSpec } from '../../spec/water';
+import type { WaterTuningSpec } from '../../spec/water';
 import {
   DEFAULT_WETNESS_STATE,
   WETNESS_TUNING,
@@ -49,6 +49,7 @@ import type {
   AshfoxWorldTimeStage,
 } from './worldTypes';
 import { syncWorldFloraSunDir } from './worldFlora';
+import { createWaterMedium } from './worldUnderwater';
 import { createWorldMaterialStore } from './worldAtmoMaterials';
 import { createWorldShoreStore } from './worldShore';
 import { bindWorldRootPom } from './worldWaterPom';
@@ -1115,26 +1116,15 @@ function updateWaterLight(
   water.sunColor.copy(sun).multiplyScalar(p.sun.sunIntensity / Math.PI);
 }
 
-export interface AshfoxAerialUniforms {
-  readonly uAerialHorizonBase: { value: THREE.Vector3 };
-  readonly uAerialHorizonRayleigh: { value: THREE.Vector3 };
-  readonly uAerialHorizonMie: { value: THREE.Vector3 };
-  readonly uAerialUpperRayleigh: { value: THREE.Vector3 };
-  readonly uAerialSunDir: { value: THREE.Vector3 };
-  readonly uAerialFogDensity: { value: number };
-  readonly uAerialHeightFalloff: { value: number };
-  readonly uAerialRefY: { value: number };
-  readonly uAerialMistAltitude: { value: number };
-  readonly uAerialMistDensity: { value: number };
-  readonly uCameraSubterraneanFactor: { value: number };
-  readonly uAshfoxUnderwater: { value: number };
-  readonly uAshfoxUnderwaterDensity: { value: number };
-  readonly uAshfoxUnderwaterTint: { value: THREE.Vector3 };
-}
+export type AshfoxAerialUniforms = NonNullable<AshfoxWorldWaterEnv['aerial']> &
+  ReturnType<typeof createWaterMedium>;
 
 const uVal = <T>(value: T): { value: T } => ({ value });
 
-export function createAerialUniforms(t: AtmoTuningSpec): AshfoxAerialUniforms {
+export function createAerialUniforms(
+  t: AtmoTuningSpec,
+  medium = createWaterMedium(),
+): AshfoxAerialUniforms {
   const sunDir = new THREE.Vector3(0.45, 0.78, -0.42).normalize();
   // No air until a stage is applied: the fog colour comes from that stage's sky table.
   const a: AshfoxAerialUniforms = {
@@ -1149,9 +1139,7 @@ export function createAerialUniforms(t: AtmoTuningSpec): AshfoxAerialUniforms {
     uAerialMistAltitude: uVal(0),
     uAerialMistDensity: uVal(0),
     uCameraSubterraneanFactor: uVal(0),
-    uAshfoxUnderwater: uVal(0),
-    uAshfoxUnderwaterDensity: uVal(0),
-    uAshfoxUnderwaterTint: uVal(new THREE.Vector3(...WORLD_WATER_TUNING.underwaterTint)),
+    ...medium,
   };
   return a;
 }
@@ -1697,7 +1685,8 @@ export function createAshfoxWorldAtmosphere(
   const tuning = options?.tuning ?? WORLD_ATMO_TUNING;
   const tier: LookQualityTier = options?.quality ?? 'balanced';
   const qualitySpec: LookQualitySpec = LOOK_QUALITY_TIERS[tier];
-  const aerial = createAerialUniforms(tuning);
+  const medium = createWaterMedium();
+  const aerial = createAerialUniforms(tuning, medium);
   const sunVisUniforms = createSunVisUniforms(SUN_VISIBILITY_TIERS[tier]);
   const lampHazeUniforms = createLampHazeUniforms();
   const cloudVolumeUniforms = createCloudVolumeUniforms(tier);
@@ -1723,8 +1712,7 @@ export function createAshfoxWorldAtmosphere(
     uAerialFogDensity: uVal(tuning.fallbackFogDensity),
     uAerialHeightFalloff: aerial.uAerialHeightFalloff,
     uAerialRefY: aerial.uAerialRefY,
-    uAshfoxUnderwater: aerial.uAshfoxUnderwater,
-    uAshfoxUnderwaterTint: aerial.uAshfoxUnderwaterTint,
+    ...medium,
     ...createSkyPrecomputedUniforms(),
   };
   const skyLut = createWorldSkyLut(skyU, aerial, () => lighting.clear());

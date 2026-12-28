@@ -441,9 +441,7 @@ uniform float uAerialRefY;
 uniform float uAerialMistAltitude;
 uniform float uAerialMistDensity;
 uniform float uCameraSubterraneanFactor;
-uniform float uAshfoxUnderwater;
-uniform float uAshfoxUnderwaterDensity;
-uniform vec3 uAshfoxUnderwaterTint;
+
 
 // @ashfox:generated-start aerial
 // Generated from packages/library/sdk/shader-core/aerial.core.glsl (glsl); do not edit.
@@ -1054,8 +1052,10 @@ reflectedLight.indirectSpecular *= ashfoxSkyAtten;
 
 // @section frag_body
 #ifdef USE_FOG
-  vec4 fog = worldFog(vAshfoxWetPos, ashfoxSkyAtten);
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, fog.rgb, fog.a);
+  if (uAshfoxUnderwater == 0.0) {
+    vec4 fog = worldFog(vAshfoxWetPos, ashfoxSkyAtten);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, fog.rgb, fog.a);
+  }
 #endif
 // Extinction-bounded analytical point-light haze clamped strictly inside each lamp's local sphere
 // so warm lanterns cast tight HDR halos without washing distant hills or flat midtones yellow.
@@ -1104,13 +1104,18 @@ reflectedLight.indirectSpecular *= ashfoxSkyAtten;
   }
 }
 #endif
-if (uAshfoxUnderwater > 0.001) {
-  float uwDist = length(vAshfoxWetPos - cameraPosition);
-  float uwFog = 1.0 - exp(-uwDist * uAshfoxUnderwaterDensity);
-  vec3 uwCol = mix(
-    gl_FragColor.rgb * vec3(0.45, 0.88, 0.96),
-    uAshfoxUnderwaterTint * 1.35,
-    clamp(0.26 + uwFog * 0.68, 0.0, 0.94)
-  );
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, uwCol, uAshfoxUnderwater);
+if (uAshfoxUnderwater > 0.0 && !uAshfoxWaterCapture) {
+  gl_FragColor.rgb = ashfoxWaterPath(gl_FragColor.rgb, length(vViewPosition), 1.0);
+}
+
+// @section water_medium
+uniform float uAshfoxUnderwater;
+uniform bool uAshfoxWaterCapture;
+uniform vec3 uAshfoxWaterExtinction;
+uniform vec3 uAshfoxWaterScatter;
+
+// Straight alpha gets coverage from the blend unit. Additive light has no scattering term.
+vec3 ashfoxWaterPath(vec3 radiance, float meters, float scatterWeight) {
+  vec3 tr = exp(-uAshfoxWaterExtinction * meters);
+  return mix(uAshfoxWaterScatter * scatterWeight, radiance, tr);
 }

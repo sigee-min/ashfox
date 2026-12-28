@@ -1,3 +1,4 @@
+uniform float uIsAdditive;
 #include <fog_pars_fragment>
 uniform vec3 uTint;
 uniform bool uBurst;
@@ -109,7 +110,11 @@ void main(){
   float h=vRadiance.y;
   vec3 rgb=h<1.0 ? mix(color.rgb,color.brg,h) : h<2.0 ? mix(color.brg,color.gbr,h-1.0) : mix(color.gbr,color.rgb,h-2.0);
   gl_FragColor=vec4(rgb*vRadiance.x,color.a);
+  if (uAshfoxUnderwater > 0.0 && !uAshfoxWaterCapture)
+    gl_FragColor.rgb = ashfoxWaterPath(gl_FragColor.rgb, length(vView), 1.0 - uIsAdditive);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
-  #include <fog_fragment>
+  if (uAshfoxUnderwater == 0.0) {
+    #include <fog_fragment>
+  }
 }

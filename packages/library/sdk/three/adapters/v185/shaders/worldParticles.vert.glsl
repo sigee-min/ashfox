@@ -19,6 +19,7 @@ varying float vSoftFade;
 varying float vPixelRadius;
 uniform vec3 uSkyTint;
 
+varying vec3 vWaterView;
 #include <fog_pars_vertex>
 
 // @ashfox:generated-start noise
@@ -276,5 +277,6 @@ void main() {
   mvPosition.xy += corner * effSize * step(0.003, finalAlpha);
 
   gl_Position = projectionMatrix * mvPosition;
+  vWaterView = mvPosition.xyz;
   #include <fog_vertex>
 }

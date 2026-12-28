@@ -4,7 +4,9 @@ use crate::AERIAL_CLEAR_AIR_M;
 use crate::atmosphere::SKY_TABLE_TEXELS;
 use bevy::app::App;
 use bevy::asset::{Assets, Handle};
+use bevy::camera::Exposure;
 use bevy::core_pipeline::FullscreenShader;
+use bevy::core_pipeline::core_3d::main_transparent_pass_3d;
 use bevy::core_pipeline::schedule::{Core3d, Core3dSystems};
 use bevy::core_pipeline::tonemapping::tonemapping;
 use bevy::ecs::component::Component;
@@ -16,6 +18,7 @@ use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::system::{Commands, Query, Res, ResMut};
 use bevy::image::Image;
 use bevy::math::Vec4;
+use bevy::pbr::{DistanceFog, FogMeta, GpuFog, ViewFogUniformOffset, main_transmissive_pass_3d};
 use bevy::post_process::bloom::{BloomPlugin, bloom as bloom_pass};
 use bevy::render::camera::ExtractedCamera;
 use bevy::render::extract_component::{
@@ -33,6 +36,9 @@ use bevy::render::render_resource::{
     RenderPipeline, RenderPipelineDescriptor, Sampler, SamplerBindingType, SamplerDescriptor,
     ShaderStages, ShaderType, Specializer, SpecializerKey, TextureDescriptor, TextureDimension,
     TextureFormat, TextureSampleType, TextureUsages, TextureView, TextureViewDescriptor, Variants,
+};
+use bevy::render::render_resource::{
+    BlendComponent, BlendFactor, BlendOperation, BlendState, Buffer, BufferDescriptor, BufferUsages,
 };
 use bevy::render::render_resource::{
     CachedComputePipelineId, ComputePassDescriptor, ComputePipelineDescriptor,
@@ -108,7 +114,7 @@ impl Default for AshfoxAerialAgxSettings {
 }
 
 // The camera medium accompanies the existing sky uniform only in the render world.
-#[derive(Component, Clone, Copy, Default, ShaderType)]
+#[derive(Component, Clone, Copy, Default)]
 pub(crate) struct CameraMedium {
     pub(crate) extinction: Vec4,
     pub(crate) albedo: Vec4,
@@ -117,25 +123,53 @@ pub(crate) struct CameraMedium {
 #[derive(Component, Clone, ShaderType)]
 pub(crate) struct AerialUniform {
     sky: AshfoxAerialAgxSettings,
-    medium: CameraMedium,
+    water_extinction: Vec4,
 }
 
 impl bevy::render::sync_component::SyncComponent<RenderApp> for CameraMedium {
-    type Target = AerialUniform;
+    type Target = (AerialUniform, DistanceFog);
 }
 
 impl ExtractComponent<RenderApp> for CameraMedium {
-    type QueryData = (Option<&'static AshfoxAerialAgxSettings>, &'static Self);
+    type QueryData = (
+        Option<&'static AshfoxAerialAgxSettings>,
+        &'static Self,
+        Option<&'static Exposure>,
+    );
     type QueryFilter = ();
-    type Out = AerialUniform;
+    type Out = (AerialUniform, DistanceFog);
 
     fn extract_component(
-        (sky, medium): (Option<&AshfoxAerialAgxSettings>, &Self),
+        (sky, medium, exposure): (Option<&AshfoxAerialAgxSettings>, &Self, Option<&Exposure>),
     ) -> Option<Self::Out> {
-        Some(AerialUniform {
-            sky: *sky?,
-            medium: *medium,
-        })
+        let sky = *sky?;
+        let sun = sky.direct_normal.truncate() * (sky.sky_sun_dir.y.max(0.) / std::f32::consts::PI);
+        let scatter = medium.albedo.truncate()
+            * (sky.sky_mean.truncate() + sun)
+            * exposure.map_or(1., Exposure::exposure);
+        let extinction = medium.extinction.truncate();
+        // Keep the mesh key stable from loading through the first dive. Dry
+        // cameras have zero extinction and zero fog coverage in the render world.
+        let fog = DistanceFog {
+            color: bevy::color::Color::linear_rgba(
+                scatter.x,
+                scatter.y,
+                scatter.z,
+                medium.extinction.w,
+            ),
+            falloff: bevy::pbr::FogFalloff::Atmospheric {
+                extinction,
+                inscattering: extinction,
+            },
+            ..Default::default()
+        };
+        Some((
+            AerialUniform {
+                sky,
+                water_extinction: medium.extinction,
+            },
+            fog,
+        ))
     }
 }
 
@@ -162,6 +196,7 @@ struct AerialAgxPipeline {
     composite: BindGroupLayoutDescriptor,
     sampler: Sampler,
     fallback_depth: TextureView,
+    fog_slot: Buffer,
     variants: Variants<RenderPipeline, AerialAgxSpecializer>,
 }
 
@@ -177,6 +212,7 @@ struct AerialAgxKey {
     waves: bool,
     composite_format: Option<TextureFormat>,
     multisampled: bool,
+    water: bool,
 }
 
 impl Specializer<RenderPipeline> for AerialAgxSpecializer {
@@ -192,7 +228,7 @@ impl Specializer<RenderPipeline> for AerialAgxSpecializer {
         } else {
             self.layout_single.clone()
         }];
-        if key.composite_format.is_some() {
+        if key.composite_format.is_some() && !key.water {
             descriptor.layout.push(self.composite.clone());
         }
         if key.waves {
@@ -204,7 +240,9 @@ impl Specializer<RenderPipeline> for AerialAgxSpecializer {
                 .shader_defs
                 .push(ShaderDefVal::Bool("SHOCKS".into(), true));
         }
-        fragment.entry_point = Some(if key.composite_format.is_some() {
+        fragment.entry_point = Some(if key.water {
+            "water_path".into()
+        } else if key.composite_format.is_some() {
             "fragment".into()
         } else {
             "cloud_fragment".into()
@@ -213,8 +251,19 @@ impl Specializer<RenderPipeline> for AerialAgxSpecializer {
             0,
             ColorTargetState {
                 format: key.composite_format.unwrap_or(TextureFormat::Rgba16Float),
-                blend: None,
-                write_mask: ColorWrites::ALL,
+                blend: key.water.then_some(BlendState {
+                    color: BlendComponent {
+                        src_factor: BlendFactor::Constant,
+                        dst_factor: BlendFactor::OneMinusSrc,
+                        operation: BlendOperation::Add,
+                    },
+                    alpha: BlendComponent::REPLACE,
+                }),
+                write_mask: if key.water {
+                    ColorWrites::COLOR
+                } else {
+                    ColorWrites::ALL
+                },
             },
         );
         if key.multisampled {
@@ -232,6 +281,7 @@ struct AerialAgxView {
     waves: Option<(CachedRenderPipelineId, BindGroup, u32)>,
     id: CachedRenderPipelineId,
     cloud_id: CachedRenderPipelineId,
+    water_id: CachedRenderPipelineId,
     shared: BindGroup,
     clouds: TextureView,
 }
@@ -270,8 +320,21 @@ pub(crate) fn finish_post_plugin(app: &mut App) {
     };
     render_app
         .insert_resource(AerialAgxShader(shader_handle))
-        .add_systems(RenderStartup, init_aerial_agx_pipeline)
-        .add_systems(Core3d, update_sky_probe.before(Core3dSystems::MainPass))
+        .add_systems(
+            RenderStartup,
+            init_aerial_agx_pipeline.after(bevy::render::init_gpu_resource::<FogMeta>),
+        )
+        .add_systems(
+            Core3d,
+            (update_sky_probe, begin_water_capture).before(Core3dSystems::MainPass),
+        )
+        .add_systems(
+            Core3d,
+            finish_water_capture
+                .in_set(Core3dSystems::MainPass)
+                .after(main_transmissive_pass_3d)
+                .before(main_transparent_pass_3d),
+        )
         .add_systems(
             Render,
             prepare_aerial_agx.in_set(RenderSystems::PrepareBindGroups),
@@ -308,6 +371,7 @@ fn init_aerial_agx_pipeline(
     render_device: Res<RenderDevice>,
     fullscreen_shader: Res<FullscreenShader>,
     aerial_shader: Res<AerialAgxShader>,
+    mut fog: ResMut<FogMeta>,
     cache: Res<PipelineCache>,
 ) {
     let layout_single = make_layout("ashfox_aerial_agx_layout", false);
@@ -390,7 +454,14 @@ fn init_aerial_agx_pipeline(
             uniform_buffer::<AshfoxShockWaves>(true),
         ),
     );
+    fog.gpu_fogs.add_usages(BufferUsages::COPY_SRC);
     commands.insert_resource(AerialAgxPipeline {
+        fog_slot: render_device.create_buffer(&BufferDescriptor {
+            label: Some("ashfox_transparent_fog"),
+            size: GpuFog::min_size().get(),
+            usage: BufferUsages::COPY_SRC | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        }),
         probe_layout,
         probe,
         waves: waves.clone(),
@@ -456,23 +527,25 @@ fn prepare_aerial_agx(
         // includes the frontmost transmissive surface, including water over sky.
         let depth = visible.map(|v| &v.attachment.texture.default_view);
         let multisampled = depth.is_some() && msaa.is_some_and(|m| m.samples() > 1);
-        let mut specialize = |composite_format, waves| {
+        let mut specialize = |composite_format, waves, water| {
             aerial_pipeline.variants.specialize(
                 &pipeline_cache,
                 AerialAgxKey {
                     waves,
                     composite_format,
                     multisampled,
+                    water,
                 },
             )
         };
-        let cloud_id = specialize(None, false)?;
+        let cloud_id = specialize(None, false, false)?;
         let format = Some(view_target.main_texture_format());
-        let id = specialize(format, false)?;
+        let id = specialize(format, false, false)?;
+        let water_id = specialize(format, false, true)?;
         let waves = if let (Some((_, idx)), Some(_), Some(binding)) =
             (shock, depth, wave_uniforms.uniforms().binding())
         {
-            let variant = specialize(format, true)?;
+            let variant = specialize(format, true, false)?;
             let group = render_device.create_bind_group(
                 "ashfox_shock_waves",
                 &pipeline_cache.get_bind_group_layout(&aerial_pipeline.waves),
@@ -520,6 +593,7 @@ fn prepare_aerial_agx(
             waves,
             id,
             cloud_id,
+            water_id,
             shared,
             clouds: clouds.default_view,
         });
@@ -527,19 +601,95 @@ fn prepare_aerial_agx(
     Ok(())
 }
 
+// Core3d records one view at a time. Save just that view's native fog uniform
+// while capturing raw radiance, including host materials with fog enabled.
+fn begin_water_capture(
+    view: ViewQuery<(Option<&ViewFogUniformOffset>, Option<&AerialUniform>)>,
+    fog: Res<FogMeta>,
+    aerial: Res<AerialAgxPipeline>,
+    mut ctx: RenderContext,
+) {
+    let (Some(slot), Some(settings)) = view.into_inner() else {
+        return;
+    };
+    if settings.water_extinction.w == 0. {
+        return;
+    }
+    let buffer = fog.gpu_fogs.buffer().unwrap();
+    let encoder = ctx.command_encoder();
+    encoder.copy_buffer_to_buffer(
+        buffer,
+        slot.offset.into(),
+        &aerial.fog_slot,
+        0,
+        aerial.fog_slot.size(),
+    );
+    encoder.clear_buffer(buffer, slot.offset.into(), Some(aerial.fog_slot.size()));
+}
+
+type AerialPassView = (
+    &'static ViewTarget,
+    &'static DynamicUniformIndex<AerialUniform>,
+    &'static ViewUniformOffset,
+    &'static AerialAgxView,
+    &'static AerialUniform,
+);
+
+type WaterPassView = (
+    AerialPassView,
+    Option<&'static ViewFogUniformOffset>,
+    Option<&'static DistanceFog>,
+);
+
+fn finish_water_capture(
+    view: ViewQuery<WaterPassView>,
+    fog: Res<FogMeta>,
+    aerial: Res<AerialAgxPipeline>,
+    cache: Res<PipelineCache>,
+    mut ctx: RenderContext,
+) {
+    let ((target, settings_idx, view_idx, prepared, settings), Some(slot), Some(medium)) =
+        view.into_inner()
+    else {
+        return;
+    };
+    if settings.water_extinction.w == 0. {
+        return;
+    }
+    let encoder = ctx.command_encoder();
+    encoder.copy_buffer_to_buffer(
+        &aerial.fog_slot,
+        0,
+        fog.gpu_fogs.buffer().unwrap(),
+        slot.offset.into(),
+        aerial.fog_slot.size(),
+    );
+    let Some(pipeline) = cache.get_render_pipeline(prepared.water_id) else {
+        return;
+    };
+    let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+        label: Some("ashfox_water_camera_path"),
+        color_attachments: &[Some(target.get_color_attachment())],
+        ..Default::default()
+    });
+    pass.set_pipeline(pipeline);
+    pass.set_blend_constant(medium.color.to_linear().into());
+    pass.set_bind_group(
+        0,
+        &prepared.shared,
+        &[settings_idx.index(), view_idx.offset],
+    );
+    pass.draw(0..3, 0..1);
+}
+
 fn aerial_agx_pass(
-    view: ViewQuery<(
-        &ViewTarget,
-        &DynamicUniformIndex<AerialUniform>,
-        &ViewUniformOffset,
-        &AerialAgxView,
-    )>,
+    view: ViewQuery<AerialPassView>,
     pipeline_cache: Res<PipelineCache>,
     device: Res<RenderDevice>,
     aerial: Res<AerialAgxPipeline>,
     mut ctx: RenderContext,
 ) {
-    let (view_target, settings_idx, view_idx, prepared) = view.into_inner();
+    let (view_target, settings_idx, view_idx, prepared, settings) = view.into_inner();
     let Some(pipeline) = pipeline_cache.get_render_pipeline(prepared.id) else {
         return;
     };
@@ -580,7 +730,9 @@ fn aerial_agx_pass(
         }
         pass.draw(0..3, 0..1);
     };
-    draw("ashfox_cloud_pass", &prepared.clouds, cloud_pipeline, None);
+    if settings.water_extinction.w == 0. {
+        draw("ashfox_cloud_pass", &prepared.clouds, cloud_pipeline, None);
+    }
     let post = view_target.post_process_write();
     let composite = device.create_bind_group(
         "ashfox_aerial_composite",

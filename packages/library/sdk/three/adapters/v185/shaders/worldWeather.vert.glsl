@@ -23,6 +23,7 @@ varying vec3 vColor;
 varying float vAlpha;
 varying float vPhase;
 
+varying vec3 vWaterView;
 #include <fog_pars_vertex>
 
 // @ashfox:generated-start particleSurface
@@ -192,7 +193,8 @@ void main() {
     vAlpha = uAlpha * env.y * camFade * clamp(uIntensity, 0.0, 1.0) * 0.72;
     vPhase = samp.z;
     gl_Position = projectionMatrix * mvPosition;
-    #include <fog_vertex>
+    vWaterView = mvPosition.xyz;
+  #include <fog_vertex>
     return;
   }
 
@@ -277,5 +279,6 @@ void main() {
   vAlpha = clamp(baseAlpha, 0.0, 0.92) * edgeFade * camFade * clamp(uIntensity, 0.0, 1.0);
   vPhase = seed.w;
   gl_Position = projectionMatrix * mvPosition;
+  vWaterView = mvPosition.xyz;
   #include <fog_vertex>
 }

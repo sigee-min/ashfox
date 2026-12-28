@@ -16,6 +16,7 @@ varying float vEmissive;
 varying float vViewDepth;
 varying float vSoftFade;
 varying float vPixelRadius;
+varying vec3 vWaterView;
 #include <fog_pars_fragment>
 
 // @ashfox:generated-start particleIds
@@ -98,7 +99,9 @@ void main() {
   if (alpha <= 0.002) discard;
 
   vec3 color = vColor * sprite.rgb * ashfoxParticleGain(uIsAdditive > 0.5, vEmissive, vCorner.y);
-  if (uIsAdditive > 0.5) {
+  if (uAshfoxUnderwater > 0.0) {
+    if (!uAshfoxWaterCapture) color = ashfoxWaterPath(color, length(vWaterView), 1.0 - uIsAdditive);
+  } else if (uIsAdditive > 0.5) {
     #ifdef USE_FOG
       #ifdef FOG_EXP2
         float fogFactor = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
@@ -107,11 +110,13 @@ void main() {
       #endif
       color *= 1.0 - clamp(fogFactor, 0.0, 1.0);
     #endif
-    gl_FragColor = vec4(color, alpha);
-  } else {
-    gl_FragColor = vec4(color, alpha);
+  }
+  gl_FragColor = vec4(color, alpha);
+  if (uIsAdditive <= 0.5) {
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
-    #include <fog_fragment>
+    if (uAshfoxUnderwater == 0.0) {
+      #include <fog_fragment>
+    }
   }
 }

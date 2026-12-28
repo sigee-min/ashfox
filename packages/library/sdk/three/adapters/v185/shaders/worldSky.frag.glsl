@@ -22,8 +22,7 @@ uniform float uRainHaze;
 uniform float uAerialFogDensity;
 uniform float uAerialHeightFalloff;
 uniform float uAerialRefY;
-uniform float uAshfoxUnderwater;
-uniform vec3 uAshfoxUnderwaterTint;
+
 uniform vec3 uCloudSunVis;
 #ifdef ASHFOX_CLOUD_PASS
 varying vec3 vNear;
@@ -829,8 +828,8 @@ void main() {
     float band = exp(-max(h, 0.0) * mix(5.6, 3.8, storm));
     col = mix(col, mistCol, clamp(uRainHaze * 0.62 * band, 0.0, 0.72));
   }
-  if (uAshfoxUnderwater > 0.001) {
-    col = mix(col, uAshfoxUnderwaterTint * 1.35, clamp(uAshfoxUnderwater * 0.92, 0.0, 0.92));
+  if (uAshfoxUnderwater > 0.0 && !uAshfoxWaterCapture) {
+    col = uAshfoxWaterScatter;
   }
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>

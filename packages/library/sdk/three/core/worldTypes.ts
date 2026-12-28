@@ -49,7 +49,6 @@ export interface AshfoxWorldWaterEnv {
   readonly sunColor: THREE.Color;
   readonly skyColor: THREE.Color;
   readonly horizonColor: THREE.Color;
-  // Structural match to AshfoxAerialUniforms until worldAtmo.ts moves it to a leaf.
   readonly aerial: {
     readonly uAerialHorizonBase: { value: THREE.Vector3 };
     readonly uAerialHorizonRayleigh: { value: THREE.Vector3 };
@@ -62,9 +61,6 @@ export interface AshfoxWorldWaterEnv {
     readonly uAerialMistAltitude: { value: number };
     readonly uAerialMistDensity: { value: number };
     readonly uCameraSubterraneanFactor: { value: number };
-    readonly uAshfoxUnderwater: { value: number };
-    readonly uAshfoxUnderwaterDensity: { value: number };
-    readonly uAshfoxUnderwaterTint: { value: THREE.Vector3 };
   } | null;
   readonly skyIrradiance: THREE.Color;
   readonly daylight: number;

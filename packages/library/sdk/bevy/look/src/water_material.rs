@@ -287,10 +287,32 @@ fn scene_pixel(p: vec3<f32>, extend: bool, bed: bool) -> vec3<f32> {
     return vec3<f32>(view.viewport.xy + pixel, ndc.z);
 }
 
+// A cone in world space projected at the reflected hit. Keep every tap
+// on the submerged side, including when the footprint touches the sky.
+@if(DEPTH_PREPASS && VIEW_TRANSMISSION_TEXTURE)
+fn bed_reflection(pixel: vec2<f32>, depth: f32, height: f32, travel: f32, cone: f32) -> vec3<f32> {
+    let radius = clamp(cone * travel * abs(view.clip_from_view[1].y) * view.viewport.w
+        / max(-2.0 * depth_ndc_to_view_z(depth), 0.001), 0.5, 12.0);
+    var sum = textureLoad(view_transmission_texture, vec2<i32>(pixel), 0).rgb;
+    var weight = 1.0;
+    for (var i = 0; i < 8; i++) {
+        let angle = f32(i) * 2.399963;
+        let xy = pixel + vec2<f32>(cos(angle), sin(angle)) * sqrt((f32(i) + 0.5) / 8.0) * radius;
+        if any(xy < view.viewport.xy) || any(xy >= view.viewport.xy + view.viewport.zw) { continue; }
+        let tap = vec4<f32>(xy, 0.0, 1.0);
+        let z = prepass_depth(tap, 0u);
+        if z > 0.0 && position_ndc_to_world(vec3<f32>(frag_coord_to_ndc(tap).xy, z)).y < height {
+            sum += textureLoad(view_transmission_texture, vec2<i32>(xy), 0).rgb;
+            weight += 1.0;
+        }
+    }
+    return sum / weight;
+}
+
 // Only the first front-to-back crossing can be visible. A silhouette jump
 // larger than the refined interval is an occluder, not a reflection.
 @if(DEPTH_PREPASS && VIEW_TRANSMISSION_TEXTURE)
-fn reflected_scene(p: vec3<f32>, r: vec3<f32>, env: vec3<f32>, footprint: f32) -> vec4<f32> {
+fn reflected_scene(p: vec3<f32>, r: vec3<f32>, env: vec3<f32>, footprint: f32, cone: f32) -> vec4<f32> {
     var near = 0.0;
     var far = max(0.12, 2.0 * footprint);
     for (var i = 0; i < 12; i++) {
@@ -312,6 +334,11 @@ fn reflected_scene(p: vec3<f32>, r: vec3<f32>, env: vec3<f32>, footprint: f32) -
             }
             let error = depth_ndc_to_view_z(depth) - depth_ndc_to_view_z(hit.z);
             if error > far - near + 0.05 || far < footprint { break; }
+            if cone > 0.0 {
+                let point = position_ndc_to_world(vec3<f32>(frag_coord_to_ndc(vec4<f32>(hit, 1.0)).xy, depth));
+                if point.y >= p.y { break; }
+                return vec4<f32>(bed_reflection(hit.xy, depth, p.y, far, cone), far);
+            }
             return vec4<f32>(textureLoad(view_transmission_texture, vec2<i32>(hit.xy), 0).rgb, far);
         }
         near = far;
@@ -364,11 +391,15 @@ fn fragment(in: WaterSurface) -> FragmentOutput {
         let r = reflect(-v, n);
         let env = light.sky * (view.exposure * in.sky.x);
         var reflection = env;
-        if r.y > 0.0 && !below { reflection = reflected_scene(p, r, env, footprint).rgb; }
+        if r.y > 0.0 && !below { reflection = reflected_scene(p, r, env, footprint, 0.0).rgb; }
 
-        let direction = refract(-v, normalize(mix(face, n, optics.refraction_strength)), select(1.0 / ASHFOX_WATER_IOR, ASHFOX_WATER_IOR, below));
+        let refr_n = normalize(mix(face, n, optics.refraction_strength));
+        let incident = dot(v, refr_n);
+        let critical = sqrt(1.0 - 1.0 / (ASHFOX_WATER_IOR * ASHFOX_WATER_IOR));
+        let cone = 2.0 * sqrt(rough * rough * rough * rough + dot(slope, slope));
+        let width = clamp(fwidth(incident) + footprint / max(distance(view.world_position, p), 0.001) + cone, 0.005, 0.08);
+        let direction = refract(-v, refr_n, select(1.0 / ASHFOX_WATER_IOR, ASHFOX_WATER_IOR, below));
         let tir = dot(direction, direction) == 0.0;
-        let fresnel = select(ashfox_water_fresnel(cos_view), 1.0, tir);
         let d = prepass_depth(in.pixel, 0u);
         var vertical = in.channels.x / 64.0;
         var bed = vec3<f32>(0.0);
@@ -401,26 +432,15 @@ fn fragment(in: WaterSurface) -> FragmentOutput {
             }
         }
         let sun_ray = refract(-water.sun_dir, vec3<f32>(0.0, 1.0, 0.0), 1.0 / ASHFOX_WATER_IOR);
-        let sun_path = vertical / max(abs(sun_ray.y), 0.001);
-        let shore = select(vertical, in.channels.x / 64.0, in.channels.x > 0.0);
-        let ext = mix(optics.shore_extinction_rgb, optics.extinction_rgb, smoothstep(0.35, 3.2, shore));
-        let transmit = ashfox_water_transmittance(ext, path, sun_path);
-        if valid && !below && !sheet && optics.caustic_strength > 0.0 && water.sun_dir.y > 0.0 && footprint < 0.25 {
-            let at = bed_p.xz - sun_ray.xz * sun_path;
-            let focus = cell_edge(at * 1.7, t) * cell_edge(at * 3.4, -t * 1.4);
-            bed *= 1.0 + focus * optics.caustic_strength * optics.clarity * light.sun_visibility * smoothstep(0.0, 0.06, vertical);
-        }
-        var body = ashfox_water_body(bed, optics.scatter_albedo, sun, sky, transmit);
-        if !valid { body = optics.scatter_albedo * (sun + sky); }
-        var color = mix(body, reflection, fresnel) + light.glint * view.exposure;
+        var color: vec3<f32>;
         if below {
             let distance_m = distance(view.world_position, p);
             let ray = ashfox_water_smooth_grad(p.xz + vec2<f32>(t * 0.08));
             let shafts = sun * optics.god_ray_strength * exp(-distance_m * (1.0 - optics.underwater_clarity)) * dot(ray, ray);
-            // The aerial pass owns camera-to-surface extinction. Only the
-            // reflected leg travels through additional water here.
+            // The main depth pass owns the camera segment.
+            let ext = optics.extinction_rgb;
             let scatter = optics.scatter_albedo * (sun + sky);
-            let bounce = reflected_scene(p, r, scatter, footprint);
+            let bounce = reflected_scene(p, r, scatter, footprint, cone);
             let depth = in.channels.x / 64.0;
             var travel = bounce.w;
             var bottom = bounce.rgb;
@@ -434,7 +454,7 @@ fn fragment(in: WaterSurface) -> FragmentOutput {
                 if pixel.z > 0.0 {
                     let z = prepass_depth(vec4<f32>(pixel, 1.0), 0u);
                     if z > 0.0 && position_ndc_to_world(vec3<f32>(frag_coord_to_ndc(vec4<f32>(pixel, 1.0)).xy, z)).y < p.y {
-                        bottom = textureLoad(view_transmission_texture, vec2<i32>(pixel.xy), 0).rgb;
+                        bottom = bed_reflection(pixel.xy, z, p.y, travel, cone);
                     }
                 }
             }
@@ -448,26 +468,42 @@ fn fragment(in: WaterSurface) -> FragmentOutput {
                     transmitted = compute_radiances(layer, &ranges, p, false).radiance * (view.exposure * in.sky.x);
                 }
             }
-            color = mix(transmitted, reflected, fresnel) + shafts;
-        }
-        let band = max(0.001, optics.foam_band_width_m);
-        let contact = (1.0 - smoothstep(0.0, band, in.surface.x)) * (1.0 - smoothstep(0.0, 2.0 * band, shore));
-        let surf = in.surface.y * smoothstep(0.0, band, optics.wave_amplitude_m) * select(1.0, 2.0, optics.foam_style == 2.0);
-        let energy = max(surf, min(1.0, length(flow)));
-        let crest = max(in.channels.y, in.channels.w);
-        let foam_time = t / max(0.001, optics.foam_persistence_s);
-        var foam_p = (p.xz - flow * t) * 4.0 + vec2<f32>(foam_time);
-        if sheet {
-            // Stretch the foam along the fall and advect it down the face.
-            let across = dot(p.xz, vec2<f32>(base.z, -base.x));
-            let along = in.surface.x - foam_time;
-            let eddy = ashfox_water_smooth_grad(vec2<f32>(across * 3.0, along * 1.7));
-            foam_p = vec2<f32>(across * 23.0, along * 3.0 + across * 5.0) + eddy * 0.65;
-        }
-        let noise = ashfox_water_smooth_grad(foam_p);
-        let coverage = max(crest, contact * energy) * smoothstep(0.02, 0.7, dot(noise, noise));
-        if optics.foam_style > 0.0 && !below {
-            color = mix(color, optics.foam_color * (sun + sky), saturate(coverage * optics.foam_strength));
+            let window = smoothstep(critical, critical + width, incident)
+                * (1.0 - ashfox_water_fresnel(dot(direction, -refr_n)));
+            color = mix(reflected, transmitted, window) + shafts;
+        } else {
+            let sun_path = vertical / max(abs(sun_ray.y), 0.001);
+            let shore = select(vertical, in.channels.x / 64.0, in.channels.x > 0.0);
+            let ext = mix(optics.shore_extinction_rgb, optics.extinction_rgb, smoothstep(0.35, 3.2, shore));
+            let transmit = ashfox_water_transmittance(ext, path, sun_path);
+            if valid && !sheet && optics.caustic_strength > 0.0 && water.sun_dir.y > 0.0 && footprint < 0.25 {
+                let at = bed_p.xz - sun_ray.xz * sun_path;
+                let focus = cell_edge(at * 1.7, t) * cell_edge(at * 3.4, -t * 1.4);
+                bed *= 1.0 + focus * optics.caustic_strength * optics.clarity * light.sun_visibility * smoothstep(0.0, 0.06, vertical);
+            }
+            var body = ashfox_water_body(bed, optics.scatter_albedo, sun, sky, transmit);
+            if !valid { body = optics.scatter_albedo * (sun + sky); }
+            color = mix(body, reflection, ashfox_water_fresnel(cos_view)) + light.glint * view.exposure;
+
+            let band = max(0.001, optics.foam_band_width_m);
+            let contact = (1.0 - smoothstep(0.0, band, in.surface.x)) * (1.0 - smoothstep(0.0, 2.0 * band, shore));
+            let surf = in.surface.y * smoothstep(0.0, band, optics.wave_amplitude_m) * select(1.0, 2.0, optics.foam_style == 2.0);
+            let energy = max(surf, min(1.0, length(flow)));
+            let crest = max(in.channels.y, in.channels.w);
+            let foam_time = t / max(0.001, optics.foam_persistence_s);
+            var foam_p = (p.xz - flow * t) * 4.0 + vec2<f32>(foam_time);
+            if sheet {
+                // Stretch the foam along the fall and advect it down the face.
+                let across = dot(p.xz, vec2<f32>(base.z, -base.x));
+                let along = in.surface.x - foam_time;
+                let eddy = ashfox_water_smooth_grad(vec2<f32>(across * 3.0, along * 1.7));
+                foam_p = vec2<f32>(across * 23.0, along * 3.0 + across * 5.0) + eddy * 0.65;
+            }
+            let noise = ashfox_water_smooth_grad(foam_p);
+            let coverage = max(crest, contact * energy) * smoothstep(0.02, 0.7, dot(noise, noise));
+            if optics.foam_style > 0.0 {
+                color = mix(color, optics.foam_color * (sun + sky), saturate(coverage * optics.foam_strength));
+            }
         }
         out.color = vec4<f32>(color, 1.0);
     }

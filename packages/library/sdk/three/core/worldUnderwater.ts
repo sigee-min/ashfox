@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { refreshWorldTransform } from './worldFrame';
-import { WORLD_WATER_TUNING, type WaterTuningSpec } from '../../spec/water';
 import {
   WATER_GRID_CELL_M,
   WATER_GRID_MAX_DIM,
@@ -45,26 +44,42 @@ interface Skirt {
 
 const DRY: Skirt = { y: -Infinity, body: 0 };
 
-interface UnderwaterAerial {
-  readonly uAshfoxUnderwater?: { value: number };
-  readonly uAshfoxUnderwaterDensity?: { value: number };
-  readonly uAshfoxUnderwaterTint?: { value: THREE.Vector3 };
+export function createWaterMedium() {
+  return {
+    uAshfoxUnderwater: { value: 0 },
+    uAshfoxWaterCapture: { value: false },
+    uAshfoxWaterExtinction: { value: new THREE.Vector3() },
+    uAshfoxWaterScatter: { value: new THREE.Vector3() },
+  };
 }
 
-interface UnderwaterOwner {
-  readonly scene: THREE.Scene;
-  readonly fog: THREE.Scene['fog'];
-  aerial: UnderwaterAerial | null;
+type WaterMedium = ReturnType<typeof createWaterMedium>;
+
+export function sceneWaterMedium(scene: THREE.Scene): WaterMedium | undefined {
+  return scene.userData.__ashfoxWaterMedium;
 }
 
-const readAerial = (scene: THREE.Scene): UnderwaterAerial | null =>
-  (scene.userData as { __ashfoxAerial?: UnderwaterAerial }).__ashfoxAerial ?? null;
+export function bindWaterMedium(u: Record<string, THREE.IUniform>, medium?: WaterMedium) {
+  u.uAshfoxUnderwater!.value = medium?.uAshfoxUnderwater.value ?? 0;
+  if (!medium) return;
+  u.uAshfoxWaterCapture!.value = medium.uAshfoxWaterCapture.value;
+  u.uAshfoxWaterExtinction!.value = medium.uAshfoxWaterExtinction.value;
+  u.uAshfoxWaterScatter!.value = medium.uAshfoxWaterScatter.value;
+}
 
-const resetAerial = (aerial: UnderwaterAerial | null): void => {
-  if (!aerial) return;
-  if (aerial.uAshfoxUnderwater) aerial.uAshfoxUnderwater.value = 0;
-  if (aerial.uAshfoxUnderwaterDensity) aerial.uAshfoxUnderwaterDensity.value = 0;
-};
+function updateWaterMedium(medium: WaterMedium, body: number, u: Record<string, THREE.IUniform>) {
+  const ext: THREE.Vector4 = u.uBodyAbsorb!.value[body];
+  const albedo: THREE.Vector4 = u.uBodyShallow!.value[body];
+  const sky: THREE.Color = u.uSkyIrradiance!.value;
+  const sun: THREE.Color = u.uSunColor!.value;
+  const cosine = Math.max(0, u.uSunDir!.value.y);
+  medium.uAshfoxWaterExtinction.value.set(ext.x, ext.y, ext.z);
+  medium.uAshfoxWaterScatter.value.set(
+    albedo.x * (sky.r + sun.r * cosine),
+    albedo.y * (sky.g + sun.g * cosine),
+    albedo.z * (sky.b + sun.b * cosine),
+  );
+}
 
 const BOX = new THREE.Box3();
 const V0 = new THREE.Vector3(),
@@ -197,10 +212,7 @@ const stampValid = (hit: MeshStamp | undefined, m: THREE.Mesh): hit is MeshStamp
   );
 };
 
-export function createAshfoxUnderwaterController(
-  waterTuning: WaterTuningSpec = WORLD_WATER_TUNING,
-  fixedBounds?: WaterGridBounds,
-) {
+export function createAshfoxUnderwaterController(fixedBounds?: WaterGridBounds) {
   let grid = createEmptyElevationGrid(-1, -1, 1, 1);
   let scratch: AshfoxWaterElevationGrid | null = null;
   let layoutKey = '';
@@ -208,23 +220,20 @@ export function createAshfoxUnderwaterController(
   const touched: number[] = [];
   let seaFallback = 0;
   const camPos = new THREE.Vector3();
-  const uwColor = new THREE.Color(...waterTuning.underwaterTint);
-  let owner: UnderwaterOwner | null = null;
-  const uwFog = new THREE.FogExp2(uwColor.clone(), 0);
+  let owner: THREE.Scene | null = null;
   const sample = { waterY: 0, submerged: false, uwY: 0, body: 0 };
   const lastCamWorld = new THREE.Matrix4();
   let sampleValid = false;
   let uwBlend = 0;
 
   const releaseOwner = (mats?: Set<THREE.ShaderMaterial>): void => {
-    if (mats) for (const m of mats) m.uniforms.uIsUnderwater!.value = 0;
+    if (mats) for (const m of mats) m.uniforms.uAshfoxUnderwater!.value = 0;
     if (!owner) return;
-    const prev = owner;
+    const medium = sceneWaterMedium(owner);
+    if (medium) medium.uAshfoxUnderwater.value = 0;
+    delete owner.userData.__ashfoxWaterMedium;
+    owner.userData.__ashfoxUnderwater = 0;
     owner = null;
-    resetAerial(prev.aerial);
-    const ud = prev.scene.userData as { __ashfoxUnderwater?: number };
-    if (ud.__ashfoxUnderwater !== undefined) ud.__ashfoxUnderwater = 0;
-    if (prev.scene.fog === uwFog) prev.scene.fog = prev.fog;
   };
 
   return {
@@ -304,10 +313,9 @@ export function createAshfoxUnderwaterController(
       scene: THREE.Scene | null,
       camera: THREE.Camera | undefined,
       mats: Set<THREE.ShaderMaterial>,
-      clarityOf: (body: number) => number,
     ) {
       if (!scene || !camera) {
-        if (owner && owner.scene !== scene) releaseOwner(mats);
+        if (owner && owner !== scene) releaseOwner(mats);
         return 0;
       }
       refreshWorldTransform(camera);
@@ -318,31 +326,19 @@ export function createAshfoxUnderwaterController(
         lastCamWorld.copy(camera.matrixWorld);
         sampleValid = true;
       }
-      for (const m of mats) m.uniforms.uIsUnderwater!.value = uwBlend;
-      if (uwBlend > 0.01) {
-        if (owner && owner.scene !== scene) releaseOwner();
-        const aerial = readAerial(scene);
-        if (!owner) owner = { scene, fog: scene.fog, aerial };
-        else if (owner.aerial !== aerial) {
-          resetAerial(owner.aerial);
-          owner.aerial = aerial;
-        }
-        const baseCol = owner.fog && 'color' in owner.fog ? owner.fog.color : uwColor;
-        const baseDen = owner.fog instanceof THREE.FogExp2 ? owner.fog.density : 0.0012;
-        const uwClarity = clarityOf(sample.body);
-        uwFog.color.copy(baseCol).lerp(uwColor, uwBlend);
-        uwFog.density =
-          baseDen + (0.075 - Math.max(0, Math.min(1, uwClarity)) * 0.045 - baseDen) * uwBlend;
-        scene.fog = uwFog;
-        if (aerial) {
-          if (aerial.uAshfoxUnderwater) aerial.uAshfoxUnderwater.value = uwBlend;
-          if (aerial.uAshfoxUnderwaterDensity)
-            aerial.uAshfoxUnderwaterDensity.value = uwFog.density;
-          if (aerial.uAshfoxUnderwaterTint) {
-            aerial.uAshfoxUnderwaterTint.value.set(uwColor.r, uwColor.g, uwColor.b);
-          }
-        }
-      } else releaseOwner();
+      if (owner && owner !== scene) releaseOwner();
+      const source = mats.values().next().value;
+      // Contact remains continuous for callers. Optical paths use the side
+      // containing the eye, with the dry side owning the exact plane.
+      if (sample.submerged && camPos.y < sample.uwY && source) {
+        owner = scene;
+        const medium: WaterMedium =
+          scene.userData.__ashfoxAerial ?? sceneWaterMedium(scene) ?? createWaterMedium();
+        scene.userData.__ashfoxWaterMedium = medium;
+        medium.uAshfoxUnderwater.value = 1;
+        updateWaterMedium(medium, sample.body, source.uniforms);
+        for (const m of mats) bindWaterMedium(m.uniforms, medium);
+      } else releaseOwner(mats);
       return uwBlend;
     },
     dispose(_scene?: THREE.Scene | null) {

@@ -749,7 +749,6 @@ export function createWorldParticlesController(
       uEmitterTex: uniforms.emitterTex,
       uEmitterTexSize: uniforms.emitterTexSize,
       uSpriteShape: { value: AMBIENT_SPRITE_SHAPES.indexOf(spec.sprite) },
-      uIsAdditive: { value: isAdditive ? 1 : 0 },
       uParticleAtlas: { value: atlas },
     });
     buckets.push({

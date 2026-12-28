@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bindWaterMedium, createWaterMedium, sceneWaterMedium } from './worldUnderwater';
 import { ASHFOX_VFX_BLENDING } from './glbPrepare';
 
 export function particleQuad(): THREE.InstancedBufferGeometry {
@@ -36,6 +37,8 @@ export function particleMesh(
     uniforms: Object.assign(
       material.uniforms,
       {
+        ...createWaterMedium(),
+        uIsAdditive: { value: additive ? 1 : 0 },
         uHasSceneDepth: { value: 0 },
         uSceneDepthTex: { value: null },
         uSceneProjectionInverse: { value: new THREE.Matrix4() },
@@ -50,6 +53,9 @@ export function particleMesh(
     depthWrite: false,
     ...ASHFOX_VFX_BLENDING[additive ? 'additive' : 'blend'],
   });
+  material.onBeforeRender = (_, scene) => {
+    bindWaterMedium(material.uniforms, sceneWaterMedium(scene));
+  };
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = name;
   mesh.frustumCulled = mesh.visible = mesh.userData.ashfoxCastShadow = false;

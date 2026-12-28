@@ -316,6 +316,7 @@ const patchScatterGrid: ThreeShaderBridge['patchScatterGrid'] = (shader, grid) =
 };
 
 const AERIAL_SECTIONS = parseGlslSections(worldAerialGlsl);
+const waterMedium = AERIAL_SECTIONS.water_medium! + '\n';
 const FLORA_SECTIONS = parseGlslSections(worldFloraGlsl);
 const ATLAS_SECTIONS = parseGlslSections(atlasPomGlsl);
 const POM_SECTIONS = parseGlslSections(worldPomGlsl);
@@ -341,7 +342,7 @@ const SNOW_DEFINES = [
   `#define ASHFOX_SNOW_ROUGHNESS ${SNOW_MAT.roughness.toFixed(4)}`,
   `#define ASHFOX_WET_FLOOR ${fmtFloat(WETNESS_TUNING.wetRoughnessFloor)}`,
 ].join('\n');
-export const WORLD_AERIAL_FRAG_PARS = `${fog}${SHARED_SURFACE_FILM}\n${SNOW_DEFINES}\n${AERIAL_SECTIONS.room_lookup!}\n${AERIAL_SECTIONS.frag_pars!}`;
+export const WORLD_AERIAL_FRAG_PARS = `${waterMedium}${fog}${SHARED_SURFACE_FILM}\n${SNOW_DEFINES}\n${AERIAL_SECTIONS.room_lookup!}\n${AERIAL_SECTIONS.frag_pars!}`;
 export const WORLD_AERIAL_WETNESS_BODY = AERIAL_SECTIONS.wetness_body!;
 export const WORLD_AERIAL_LIGHTS_BODY = AERIAL_SECTIONS.lights_body!;
 export const WORLD_AERIAL_FRAG_BODY = AERIAL_SECTIONS.frag_body!;
@@ -472,17 +473,18 @@ const SHADOW_BAKE_PCSS_WITH_CLOUDS = SHADOW_BAKE_SECTIONS.pcss_pars!.replace(
 export const THREE_V185_SHADERS: ThreeShaderBridge = Object.freeze({
   crowdSkin: crowdSkinGlsl,
   worldSkyVert: worldSkyVertGlsl,
-  worldSkyFrag: WORLD_SKY_FRAG_WITH_CLOUDS,
+  worldSkyFrag: waterMedium + WORLD_SKY_FRAG_WITH_CLOUDS,
   worldWaterVert: regionalNormal + worldWaterVertGlsl,
-  worldWaterFrag: fog + cloudDensityGlsl + '\n' + worldWaterFragGlsl,
+  worldWaterFrag: waterMedium + fog + cloudDensityGlsl + '\n' + worldWaterFragGlsl,
   effectVert,
-  effectFrag,
+  effectFrag: waterMedium + effectFrag,
   worldParticlesVert: worldParticlesVertGlsl,
-  worldParticlesFrag: worldParticlesFragGlsl,
+  worldParticlesFrag: waterMedium + worldParticlesFragGlsl,
   worldWeatherVert: worldWeatherVertGlsl,
-  worldWeatherFrag: worldWeatherFragGlsl,
+  worldWeatherFrag: waterMedium + worldWeatherFragGlsl,
   patchScatterGrid,
   aerial: Object.freeze({
+    waterMedium,
     surfaceFilm: SHARED_SURFACE_FILM,
     vertPars: WORLD_AERIAL_VERT_PARS,
     vertBody: WORLD_AERIAL_VERT_BODY,

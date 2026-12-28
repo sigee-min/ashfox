@@ -119,6 +119,57 @@ function mergeSharedSamplers(
   }
 }
 
+function aerialMaterialState(mat: THREE.Material) {
+  const state = mat.userData as AerialMaterialState;
+  if (!state.__ashfoxBaseCompile) {
+    const base = threeAdapter().materialHooks.read(mat);
+    state.__ashfoxBaseCompile = base.compile;
+    state.__ashfoxBaseKey = base.cacheKey;
+  }
+  return state;
+}
+
+function usesUnlitWaterPath(mat: THREE.Material) {
+  return mat instanceof THREE.MeshBasicMaterial
+    ? mat.transparent
+    : (mat as THREE.MeshStandardMaterial).isMeshStandardMaterial && isAdditiveMaterial(mat);
+}
+
+// Backing-room radiance and additive meshes bypass lit aerial shading.
+// Give them the same camera path before output encoding and blending.
+function bindUnlitWaterPath(mat: THREE.Material, aerial: object) {
+  const { materialHooks, shaders } = threeAdapter();
+  const state = aerialMaterialState(mat);
+  const additive = isAdditiveMaterial(mat);
+  materialHooks.install(mat, {
+    cacheKey: () => `${state.__ashfoxBaseKey?.call(mat)}|medium:${additive}`,
+    compile(shader, renderer) {
+      state.__ashfoxBaseCompile?.call(mat, shader, renderer);
+      Object.assign(shader.uniforms, aerial);
+      shader.vertexShader =
+        'varying vec3 vWaterView;\n' +
+        shader.vertexShader.replace(
+          '#include <project_vertex>',
+          '#include <project_vertex>\nvWaterView = mvPosition.xyz;',
+        );
+      shader.fragmentShader =
+        shaders.aerial.waterMedium +
+        'varying vec3 vWaterView;\n' +
+        shader.fragmentShader
+          .replace(
+            '#include <opaque_fragment>',
+            `#include <opaque_fragment>
+          if (uAshfoxUnderwater > 0.0 && !uAshfoxWaterCapture)
+            gl_FragColor.rgb = ashfoxWaterPath(gl_FragColor.rgb, length(vWaterView), ${additive ? '0.0' : '1.0'});`,
+          )
+          .replace(
+            '#include <fog_fragment>',
+            'if (uAshfoxUnderwater == 0.0) {\n#include <fog_fragment>\n}',
+          );
+    },
+  });
+}
+
 function bindAerialWorldMaterial(
   mat: THREE.Material,
   csm: ThreeCsm | null,
@@ -130,19 +181,15 @@ function bindAerialWorldMaterial(
   usePcss: boolean,
 ): void {
   const std = mat as THREE.MeshStandardMaterial;
+  if (usesUnlitWaterPath(mat)) return bindUnlitWaterPath(mat, uniforms.aerial);
   if (
     !std?.isMeshStandardMaterial ||
     std.name === 'world_water' ||
     std.name === 'world_water_cascade'
   )
     return;
-  const ud = std.userData as AerialMaterialState;
+  const ud = aerialMaterialState(std);
   const hooks = threeAdapter().materialHooks;
-  if (!ud.__ashfoxBaseCompile) {
-    const authored = hooks.read(std);
-    ud.__ashfoxBaseCompile = authored.compile;
-    ud.__ashfoxBaseKey = authored.cacheKey;
-  }
   const scatter = std.userData.ashfoxScatterGrid;
   const sig = `${usePcss ? 'pcss' : 'pcf'}|${std.defines?.ASHFOX_HAS_LIGHT_BAKE ? 'bake' : 'nobake'}`;
   if (
@@ -429,10 +476,9 @@ export function createWorldMaterialStore(
         if ('envMapIntensity' in std) {
           std.envMapIntensity = /terrain|road/i.test(std.name) ? ENV_MAP_TERRAIN : ENV_MAP_DEFAULT;
         }
-        if (!isAdditiveMaterial(m) && !bound.has(m)) {
-          bound.add(m);
-          bindAerialWorldMaterial(m, csm, uniforms, usePcss);
-        }
+        if (bound.has(m)) continue;
+        bound.add(m);
+        bindAerialWorldMaterial(m, csm, uniforms, usePcss);
       }
     },
     releaseRoot(ownerRoot: THREE.Object3D): void {
