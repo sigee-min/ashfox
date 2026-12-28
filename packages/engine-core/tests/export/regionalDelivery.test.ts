@@ -1584,21 +1584,21 @@ const run = async (root: string): Promise<void> => {
         : access.read(virtualLibraryLogicalPath('std/asset/street/' + id))!,
     ]),
   );
-  const pack = KIT.replace(
-    'export prop post = "./post.ashfox";',
-    posts.map((id) => `export prop ${id} = "./${id}.ashfox";`).join(' '),
-  );
-  const street = WORLD.replace(
-    /populate lamps [^}]+}/,
-    posts.map((id) => `populate ${id} { in = core; use = k.${id}; count = 32; }`).join(' '),
-  );
+  const pack = `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
+    export terrain land { base = 7m; relief = 1m; sea = 0m; top = ground.GrassTopSurface; }
+    export curve inner { distance = [0b]; cover = [0.6]; between = step; }
+    ${posts.map((id) => `export prop ${id} = "./${id}.ashfox";`).join(' ')} }`;
+  const street = `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 1m;
+    eye_above = 32m; travel = (32m, 32m); projection_scale = 1;
+    terrain ground { preset = k.land; size = (32m, 32m); }
+    zone core { on = ground; scale = small; density = k.inner; }
+    ${posts.map((id) => `populate ${id} { in = core; use = k.${id}; count = 32; }`).join(' ')}
+    preview gate { at = (16m, 30m, 16m); target = (0m, 10m, 0m); } }`;
   const town = compiler
     .openRegionalWorld(
       regionalSource({
         'a/kit.ashfox': pack,
         'a/w.ashfox': street,
-        'a/kiln.ashfox': access.read('a/kiln.ashfox')!.replace('./quay/', './'),
-        'a/quay.ashfox': access.read('a/quay/quay.ashfox')!,
         ...lampFiles,
       }),
       worldContent(),
@@ -1609,14 +1609,14 @@ const run = async (root: string): Promise<void> => {
     compiler.writeRegional({
       ...world,
       ...town,
-      archetypeOf: (id) =>
-        id === 'kit.hall'
-          ? world.archetypeOf(id)
-          : regionalModel(cache, town.objectOf(id).object, false),
+      archetypeOf: (id) => regionalModel(cache, town.objectOf(id).object, false),
     }),
   );
   const { header: road, tiles: roadTiles } = spec.readRegionalIndex(
     readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8'),
+  );
+  const placements = [...roadTiles.values()].flatMap((tile) =>
+    tile.level ? [] : placementsOf(directory, tile),
   );
   for (const id of posts) {
     const kind = road.archetypes.find((k) => k.id === 'kit.' + id)!;
@@ -1637,21 +1637,18 @@ const run = async (root: string): Promise<void> => {
     const [x, , z] = node.translation!;
     assert.deepEqual(kind.pivot, [x, z]);
     const turns = new Set<number>();
-    for (const tile of roadTiles.values()) {
-      if (tile.level) continue;
-      for (const p of placementsOf(directory, tile)) {
-        if (road.archetypes[p.archetype] !== kind) continue;
-        turns.add(p.turn);
-        const place = (v: THREE.Vector3) =>
-          v
-            .applyAxisAngle(new THREE.Vector3(0, 1, 0), (p.turn * Math.PI) / 2)
-            .add(new THREE.Vector3(p.x, p.y / 2, p.z));
-        assert.ok(
-          place(head.clone().sub(new THREE.Vector3(x, 0, z))).distanceTo(
-            place(new THREE.Vector3(...light.position)),
-          ) < 0.01,
-        );
-      }
+    for (const p of placements) {
+      if (road.archetypes[p.archetype] !== kind) continue;
+      turns.add(p.turn);
+      const place = (v: THREE.Vector3) =>
+        v
+          .applyAxisAngle(new THREE.Vector3(0, 1, 0), (p.turn * Math.PI) / 2)
+          .add(new THREE.Vector3(p.x, p.y / 2, p.z));
+      assert.ok(
+        place(head.clone().sub(new THREE.Vector3(x, 0, z))).distanceTo(
+          place(new THREE.Vector3(...light.position)),
+        ) < 0.01,
+      );
     }
     assert.equal(turns.size, 4, id);
   }
