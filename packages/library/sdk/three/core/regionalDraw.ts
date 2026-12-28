@@ -468,7 +468,7 @@ async function exteriorParts(
   signal: AbortSignal,
 ) {
   const inside = !!fragment?.id.startsWith('interior/');
-  const batch = inside ? undefined : archetype.batch;
+  const batch = !fragment || fragment.id.startsWith('distant/') ? archetype.batch : undefined;
   const motion = propMotion(gltf);
   const voxel = !!archetype.voxels && !fragment?.id.startsWith('distant/');
 

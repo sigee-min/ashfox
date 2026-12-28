@@ -529,6 +529,7 @@ export function regionalFragmentView(
   inside = true,
   ahead?: FragmentPoint,
 ) {
+  if (design.batch) return [];
   const list = design.fragments!;
   const [ox, oy, oz] = regionalGridOrigin(design, p);
   const world = ([x, y, z]: FragmentPoint): FragmentPoint => {

@@ -239,7 +239,7 @@ fn start(
     } else {
         return Model::Missing("missing model geometry".into());
     };
-    let batch = a.batch.clone();
+    let batch = a.batch.clone().filter(|_| near.is_none());
     let id = fragment.map(|f| f.id.clone());
     let targets = a
         .targets

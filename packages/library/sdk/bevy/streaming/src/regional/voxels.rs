@@ -495,11 +495,9 @@ impl Instances {
             decor.extend(
                 rows.iter()
                     .filter(|p| {
-                        index
-                            .header
-                            .archetypes
-                            .get(p.archetype)
-                            .is_some_and(|a| a.fragments.is_some() && a.voxels.is_none())
+                        index.header.archetypes.get(p.archetype).is_some_and(|a| {
+                            a.fragments.is_some() && a.voxels.is_none() && a.batch.is_none()
+                        })
                     })
                     .cloned(),
             );
