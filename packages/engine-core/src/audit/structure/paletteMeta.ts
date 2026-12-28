@@ -65,7 +65,7 @@ export const voxelMetaAt = (
 ): PaletteStateMeta | null => {
   const [w, h, d] = grid.size;
   if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return null;
-  const st = readCell(grid.voxels,(y * d + z) * w + x);
+  const st = readCell(grid.voxels, (y * d + z) * w + x);
   return st > 0 ? paletteMeta[st]! : null;
 };
 

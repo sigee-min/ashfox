@@ -1,4 +1,4 @@
-import { cellIndices,readCell } from '../../compiler/structure/bricks';
+import { cellIndices, readCell } from '../../compiler/structure/bricks';
 
 import {
   DEFAULT_AUDIT_THRESHOLD,
@@ -52,14 +52,14 @@ const collectMaterialCounts = (
   const shapes = new Set<string>();
   const customAliases = new Set<string>();
 
-  for (const i of cellIndices(grid.voxels,1)) {
-    const v = readCell(grid.voxels,i);
+  for (const i of cellIndices(grid.voxels, 1)) {
+    const v = readCell(grid.voxels, i);
     if (v <= 0) continue;
     const meta = paletteMeta[v]!;
     materials.add(meta.baseId);
     shapes.add(meta.descriptor.shape);
     if (meta.descriptor.furniture) furnitureCount += 1;
-    const tag = (grid.customTags.get(i) ?? null);
+    const tag = grid.customTags.get(i) ?? null;
     if (tag) {
       customAliases.add(tag);
       furnitureCount += 1;

@@ -1,4 +1,4 @@
-import { readCell,type BrickField } from '../../compiler/structure/bricks';
+import { readCell, type planeRows, type BrickField } from '../../compiler/structure/bricks';
 
 import type { CardinalFacing } from '../../project/structure/contract';
 import type { StructureGrid } from '../../compiler/structure/contract';
@@ -52,8 +52,8 @@ const readBlankCellGroup = (
 ): { readonly group: string; readonly isLight: boolean } | null => {
   const [w, _h, d] = grid.size;
   const idx = (y * d + z) * w + x;
-  const st = readCell(grid.voxels,idx);
-  if (st <= 0 || (grid.customTags.get(idx) ?? null) !== null) return null;
+  const st = readCell(grid.voxels, idx);
+  if (st <= 0 || grid.customTags.has(idx)) return null;
   const meta = paletteMeta[st]!;
   const desc = meta.descriptor;
   if (!desc.solidOpaque || desc.framing || desc.light || meta.isOpening) return null;
@@ -102,6 +102,7 @@ export interface CompBounds {
 }
 
 export interface SliceBuffers {
+  readonly active: number[];
   readonly groups: string[];
   readonly isLight: Uint8Array;
   readonly nearOpen: Uint8Array;
@@ -115,6 +116,7 @@ export interface SliceBuffers {
 export const createSliceBuffers = (uLen: number, h: number): SliceBuffers => {
   const len = uLen * h;
   return {
+    active: [],
     groups: new Array<string>(len).fill(''),
     isLight: new Uint8Array(len),
     nearOpen: new Uint8Array(len),
@@ -160,19 +162,23 @@ export const fillSlice = (
   h: number,
   buf: SliceBuffers,
   beltYSet: ReadonlySet<number>,
+  rows: ReturnType<typeof planeRows>,
 ): boolean => {
-  buf.groups.fill('');
-  buf.isLight.fill(0);
-  buf.nearOpen.fill(0);
-  buf.seen.fill(0);
-  let any = false;
+  for (const i of buf.active) {
+    buf.groups[i] = '';
+    buf.nearOpen[i] = 0;
+    buf.seen[i] = 0;
+  }
+  buf.active.length = 0;
   for (let y = 1; y < h; y += 1) {
     if (beltYSet.has(y)) continue;
-    for (let u = 0; u < uLen; u += 1) {
-      if (fillSliceCell(grid, paletteMeta, outdoorMask, axis, v, u, y, uLen, buf)) any = true;
-    }
+    for (const start of rows(v, y))
+      for (let u = start; u < Math.min(uLen, start + 16); u++) {
+        if (fillSliceCell(grid, paletteMeta, outdoorMask, axis, v, u, y, uLen, buf))
+          buf.active.push(y * uLen + u);
+      }
   }
-  return any;
+  return !!buf.active.length;
 };
 
 const pushNeighbor = (

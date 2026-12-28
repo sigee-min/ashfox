@@ -1,4 +1,4 @@
-import { cellIndices,readCell } from '../bricks';
+import { cellIndices, readCell } from '../bricks';
 
 import { type LocalBoxSpec, type OrientedPrismQuad } from '../mesh/shapes';
 import { buildBottomStairMask, buildMaskByPredicate, type MeshCtx } from '../mesh/batch';
@@ -114,12 +114,12 @@ function indexEdges(layer: FaceRows, grid: TrimCtx['ctx']['grid'], i: number) {
   const [w, , d] = grid.size;
   const x = i % w,
     z = Math.floor(i / w) % d;
-  const left = x > 0 && readCell(grid.voxels,i - 1) > 0;
-  const north = z > 0 && readCell(grid.voxels,i - w) > 0;
-  if(!left)addFace(layer,'west',x,z);
- if(!north)addFace(layer,'north',z,x);
- if(x===w-1||readCell(grid.voxels,i+1)<=0)addFace(layer,'east',x,z);
- if(z===d-1||readCell(grid.voxels,i+w)<=0)addFace(layer,'south',z,x);
+  const left = x > 0 && readCell(grid.voxels, i - 1) > 0;
+  const north = z > 0 && readCell(grid.voxels, i - w) > 0;
+  if (!left) addFace(layer, 'west', x, z);
+  if (!north) addFace(layer, 'north', z, x);
+  if (x === w - 1 || readCell(grid.voxels, i + 1) <= 0) addFace(layer, 'east', x, z);
+  if (z === d - 1 || readCell(grid.voxels, i + w) <= 0) addFace(layer, 'south', z, x);
 }
 
 function visitLayers(
@@ -130,14 +130,14 @@ function visitLayers(
   roof: boolean,
   addRoof: (i: number, y: number, state: number) => void,
 ) {
-  if(!roof&&!plinth.size)return;
- for(const i of cellIndices(grid.voxels,1)){
- const y=Math.floor(i/plane);
- if(y>=limit)break;
- const layer=plinth.get(y);
- if(layer)indexEdges(layer,grid,i);
- if(roof&&y>0)addRoof(i,y,readCell(grid.voxels,i));
- }
+  if (!roof && !plinth.size) return;
+  for (const i of cellIndices(grid.voxels, 1)) {
+    const y = Math.floor(i / plane);
+    if (y >= limit) break;
+    const layer = plinth.get(y);
+    if (layer) indexEdges(layer, grid, i);
+    if (roof && y > 0) addRoof(i, y, readCell(grid.voxels, i));
+  }
 }
 export function indexTrimCandidates(
   ctx: TrimCtx['ctx'],
@@ -158,7 +158,7 @@ export function indexTrimCandidates(
   const plane = w * d;
   const limit = Math.min(maxY, h);
   const addRoof = (i: number, y: number, state: number) => {
-    if ((grid.customTags.get(i) ?? null) !== null || (!slopes[state] && !bricks[state])) return;
+    if (grid.customTags.has(i) || (!slopes[state] && !bricks[state])) return;
     const x = i % w;
     const z = Math.floor(i / w) % d;
     if (slopes[state]) addSlope(index, ctx, x, y, z);

@@ -156,7 +156,8 @@ const openCeiling = (
     if (value <= 0) continue;
     if (!hangsBelow(state, x, y, z)) {
       const index = (y * d + z) * w + x;
-      if (!readCell(state.protectedAir,index) && !(state.customTags.get(index) ?? null)) removed.set(index, value);
+      if (!readCell(state.protectedAir, index) && !(state.customTags.get(index) ?? null))
+        removed.set(index, value);
       putVoxel(state, ownerPath, [x, y, z], AIR_STATE, null, true);
       continue;
     }

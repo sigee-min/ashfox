@@ -1,4 +1,4 @@
-import { readCell,type BrickField } from '../bricks';
+import { readCell, type BrickField } from '../bricks';
 import {
   reflectState,
   turnState,
@@ -59,9 +59,9 @@ const canPlaceRoofCell = (
   if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return true;
   const prev = roofMaxY.get(z * w + x) ?? -1;
   if (kind === 'soffit')
-    return prev < y && readCell(voxels,(y * d + z) * w + x) <= 0 && !isRoomInterior(x, y, z);
+    return prev < y && readCell(voxels, (y * d + z) * w + x) <= 0 && !isRoomInterior(x, y, z);
   if (kind === 'gable') return prev < y && !isRoomInterior(x, y, z);
-  return prev < y || (prev === y && readCell(voxels,(y * d + z) * w + x) <= 0);
+  return prev < y || (prev === y && readCell(voxels, (y * d + z) * w + x) <= 0);
 };
 
 const readRoofVoxelAt = (
@@ -72,7 +72,7 @@ const readRoofVoxelAt = (
 ): BlockState | null => {
   const [w, h, d] = state.size;
   if (wx < 0 || wx >= w || wy < 0 || wy >= h || wz < 0 || wz >= d) return null;
-  const v = readCell(state.voxels,(wy * d + wz) * w + wx);
+  const v = readCell(state.voxels, (wy * d + wz) * w + wx);
   if (v <= 0) return null;
   const raw = state.states[v]!;
   if (worldPlaced) return raw;
@@ -80,7 +80,11 @@ const readRoofVoxelAt = (
   return frame.mirrorX ? reflectState(unrot, 'x') : unrot;
 };
 
-const stageRoofGuard = (state: EvalState, toW: (c: IntVec3) => IntVec3, roofMaxY: Map<number, number>) => {
+const stageRoofGuard = (
+  state: EvalState,
+  toW: (c: IntVec3) => IntVec3,
+  roofMaxY: Map<number, number>,
+) => {
   const pending = new Map<number, number>();
   const canPlace: RoofVoxelAccess['canPlace'] = (x, y, z, kind) => {
     const world = toW([x, y, z]);
@@ -95,7 +99,7 @@ const stageRoofGuard = (state: EvalState, toW: (c: IntVec3) => IntVec3, roofMaxY
   return {
     canPlace,
     commit: () => {
-      for (const [col, y] of pending) roofMaxY.set(col,y);
+      for (const [col, y] of pending) roofMaxY.set(col, y);
       pending.clear();
     },
   };
@@ -215,6 +219,7 @@ const emitRoom = (
   const { bounds, edges } = expandRoomForJetty(footprint, envelope, floor.jetty);
   if (bounds !== footprint) assertRoomBounds(ctx, op.name, bounds);
   if (state.rooms.has(op.name)) ctx.fail('structure.duplicate-room', `Duplicate room "${op.name}"`);
+  state.budget.visit(bounds.to.reduce<number>((n, v, i) => n * (v - bounds.from[i]! + 1), 1));
   const prev = state.overlappingRoom(bounds);
   if (prev) ctx.fail('structure.room-overlap', `Room "${op.name}" overlaps room "${prev.name}"`);
   const meta = emitRoomShell(ctx, op, bounds);

@@ -219,7 +219,12 @@ export const parseOpenTruss = (
 const coordinate = (f: Field) => {
   const v = int(f);
   if (v < 0 || v > STRUCTURE_COORDINATE_LIMIT)
-    failAst(f.file, f.owner, `partition ${f.name} within 0..${STRUCTURE_COORDINATE_LIMIT}`, String(v));
+    failAst(
+      f.file,
+      f.owner,
+      `partition ${f.name} within 0..${STRUCTURE_COORDINATE_LIMIT}`,
+      String(v),
+    );
   return v;
 };
 const partition = fields({

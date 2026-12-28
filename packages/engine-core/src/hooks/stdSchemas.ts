@@ -154,13 +154,7 @@ export const STD_DOOR_SLIDE_SCHEMA = stdSchema(
   'door_slide',
   ['anchor'],
   [
-    field(
-      'travel',
-      { kind: 'float', min: 0.1, max: 96 },
-      true,
-      numVal(1, 'block'),
-      'block',
-    ),
+    field('travel', { kind: 'float', min: 0.1, max: 96 }, true, numVal(1, 'block'), 'block'),
     field('target_id', { kind: 'string' }, true),
     field('connects_a', { kind: 'string' }, true),
     field('connects_b', { kind: 'string' }, true),

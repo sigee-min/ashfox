@@ -320,5 +320,5 @@ export interface RegionalTile {
   /** Flocks whose home lies in this tile. */
   readonly flights: readonly FlightGroup[];
   /** Placements owned elsewhere that overlap this tile. */
-  readonly references: readonly (PlacedStructure|PlacedObject)[];
+  readonly references: readonly (PlacedStructure | PlacedObject)[];
 }

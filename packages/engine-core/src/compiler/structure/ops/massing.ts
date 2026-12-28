@@ -154,7 +154,13 @@ const jettyDirStrips = (
 const isGridEmpty = (state: EvalState, x: number, y: number, z: number): boolean => {
   const [w, h, d] = state.size;
   return (
-    x >= 0 && x < w && y >= 0 && y < h && z >= 0 && z < d && readCell(state.voxels,(y * d + z) * w + x) <= 0
+    x >= 0 &&
+    x < w &&
+    y >= 0 &&
+    y < h &&
+    z >= 0 &&
+    z < d &&
+    readCell(state.voxels, (y * d + z) * w + x) <= 0
   );
 };
 

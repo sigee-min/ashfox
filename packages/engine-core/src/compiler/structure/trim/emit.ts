@@ -7,7 +7,10 @@ import {
 } from '../mesh/batch';
 import { type LocalBoxSpec } from '../mesh/shapes';
 import { computeFaceShade, SHARED_FACE_SHADE } from '../mesh/lightBake';
-import { STRUCTURE_COORDINATE_LIMIT, type CardinalFacing } from '../../../project/structure/contract';
+import {
+  STRUCTURE_COORDINATE_LIMIT,
+  type CardinalFacing,
+} from '../../../project/structure/contract';
 import { CARDINALS, OPPOSITE, DIRS6, OUTWARD, voxelAt } from '../spatial';
 import { type TrimProfile } from './profile';
 import { resolveTrimProfileAt, type TrimCtx, type TrimStrutEmitter, type V3 } from './context';

@@ -33,4 +33,4 @@ export {
   checkRegionalGround,
   type RegionalGroundCheck,
 } from '../export/targets/gltf/world/regional/check';
-export { regionalModelDraws,structureLayers } from '../export/targets/gltf/world/regional/maps';
+export { regionalModelDraws, structureLayers } from '../export/targets/gltf/world/regional/maps';

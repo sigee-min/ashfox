@@ -1,5 +1,5 @@
 import { skyValue } from '../../../../../compiler/structure/mesh/lighting';
-import { brickOrigin,readCell } from '../../../../../compiler/structure/bricks';
+import { brickOrigin, readCell } from '../../../../../compiler/structure/bricks';
 
 import {
   isPaneTile,
@@ -23,7 +23,7 @@ import { sha256Digest } from '../../../../../provenance/digest';
 import { stateKey } from '../../../../../project/structure/block';
 import type { Vec3 } from '../../../../../model/identity';
 import type { StructureArchetype } from '../../structure/structureArchetype';
-import type { Grid,CellState,voxelSection } from './voxelSection';
+import type { Grid, CellState, voxelSection } from './voxelSection';
 
 const directions = ['west', 'east', 'down', 'up', 'north', 'south'] as const;
 const full: LocalBoxSpec = { from: [0, 0, 0], to: [16, 16, 16] };
@@ -138,14 +138,15 @@ function structureCells(
   const occupancy = gridOccupancyQuery(grid);
   const [w, h, d] = grid.size;
   const coverage = buildWindowCoverage(grid, h);
-  const fullStates=new Map<number,CellState>();
+  const fullStates = new Map<number, CellState>();
   return function cell(v: number, x: number, y: number, z: number) {
-    const known=fullStates.get(v);if(known)return known;
+    const known = fullStates.get(v);
+    if (known) return known;
     const desc = descriptors[v]!;
     const parsed = parsedStates[v]!;
 
     const specs = desc.shape === 'full' ? [full] : partitionBoxes(lookup(v, x, y, z));
-    const covered = readCell(coverage,(y * d + z) * w + x) === 1 && isGlazedPane(desc);
+    const covered = readCell(coverage, (y * d + z) * w + x) === 1 && isGlazedPane(desc);
     const boxes = specs.map(
       boxOf(id, model, layers, section, v, blockNames[v]!, x, y, z, parsed, covered),
     );
@@ -170,8 +171,8 @@ function structureCells(
         (Number(emissive) << 6),
     });
     const transmission = section.transmission(desc.foliage ? 0.34 : desc.solidOpaque ? 0 : 1);
-    const result={boxes,collision,transmission};
-    if(desc.shape==='full'&&!emissive&&!isGlazedPane(desc))fullStates.set(v,result);
+    const result = { boxes, collision, transmission };
+    if (desc.shape === 'full' && !emissive && !isGlazedPane(desc)) fullStates.set(v, result);
     return result;
   };
 }
@@ -201,38 +202,46 @@ function anchorsOf({ grid, props }: StructureArchetype, order: readonly number[]
     return { prop, occurrence, on, cell, loss: 'detach' as const };
   });
 }
+function* structurePages(
+  grid: StructureArchetype['grid'],
+  cell: ReturnType<typeof structureCells>,
+): Generator<Grid> {
+  const {
+    voxels,
+    size: [w, h, d],
+  } = grid;
+  for (const key of [...voxels.pages.keys()].sort((a, b) => a - b)) {
+    const [ox, oy, oz] = brickOrigin(voxels, key);
+    const cells: CellState[] = [];
+    for (let y = oy; y < Math.min(h, oy + 16); y++)
+      for (let z = oz; z < Math.min(d, oz + 16); z++)
+        for (let x = ox; x < Math.min(w, ox + 16); x++) {
+          const i = (y * d + z) * w + x,
+            v = readCell(voxels, i);
+          if (v <= 0 || grid.customTags.has(i) || grid.leafCells?.[i]) continue;
+          cells[(y - oy) * 256 + (z - oz) * 16 + x - ox] = cell(v, x, y, z);
+        }
+    if (cells.length) yield { at: [ox >> 4, oy >> 4, oz >> 4], cells };
+  }
+}
 export function voxelStructure(
   id: string,
   model: StructureArchetype,
   layers: readonly number[],
   order: readonly number[],
-  section:ReturnType<typeof voxelSection>,
+  section: ReturnType<typeof voxelSection>,
 ) {
   const { grid } = model;
-  const { size, voxels, originY = 0 } = grid;
+  const { size, originY = 0 } = grid;
   const [w, h, d] = size;
   const cell = structureCells(id, model, layers, section);
-  function* pages():Generator<Grid>{
-   for(const key of [...voxels.pages.keys()].sort((a,b)=>a-b)){
-    const [ox,oy,oz]=brickOrigin(voxels,key);
-    const cells:CellState[]=[];
-    for(let y=oy;y<Math.min(h,oy+16);y++)
-     for(let z=oz;z<Math.min(d,oz+16);z++)
-      for(let x=ox;x<Math.min(w,ox+16);x++){
-       const i=(y*d+z)*w+x,v=readCell(voxels,i);
-       if(v<=0||grid.customTags.has(i)||grid.leafCells?.[i])continue;
-       cells[(y-oy)*256+(z-oz)*16+x-ox]=cell(v,x,y,z);
-      }
-    if(cells.length)yield {at:[ox>>4,oy>>4,oz>>4],cells};
-   }
-  }
   return section.finish(
     ([bx, by, bz]) => {
       const sky = Uint8Array.from({ length: 4096 }, (_, i) => {
         const x = bx * 16 + (i & 15),
           y = by * 16 + (i >> 8),
           z = bz * 16 + ((i >> 4) & 15);
-        return x < w && y < h && z < d ? skyValue(model.sky,(y * d + z) * w + x) : 255;
+        return x < w && y < h && z < d ? skyValue(model.sky, (y * d + z) * w + x) : 255;
       });
       return sky.every((n) => n === sky[0]) ? sky.slice(0, 1) : sky;
     },
@@ -240,6 +249,7 @@ export function voxelStructure(
       size,
       originY,
       anchors: anchorsOf(model, order),
-    },pages,
+    },
+    () => structurePages(grid, cell),
   );
 }

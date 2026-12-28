@@ -1,4 +1,10 @@
-import { brickField,cellIndices,readCell,writeCell,type BrickField } from '../../compiler/structure/bricks';
+import {
+  brickField,
+  cellIndices,
+  readCell,
+  writeCell,
+  type BrickField,
+} from '../../compiler/structure/bricks';
 
 import { round2, round4 } from '@ashfox/internal-contracts';
 import type { StructureGrid } from '../../compiler/structure/contract';
@@ -60,7 +66,7 @@ const isPassableAt = (
 ): boolean => {
   const [w, h, d] = grid.size;
   if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return false;
-  const st = readCell(grid.voxels,voxelIdx(grid, x, y, z));
+  const st = readCell(grid.voxels, voxelIdx(grid, x, y, z));
   return st <= 0 || paletteMeta[st]!.isPassable;
 };
 
@@ -69,8 +75,8 @@ const isConnectorBlock = (meta: PaletteStateMeta | undefined): boolean =>
 
 const enqueueCell = (s: GridBfsState, x: number, y: number, z: number): void => {
   const next = voxelIdx(s.grid, x, y, z);
-  if (readCell(s.visited,next) !== 0) return;
-  writeCell(s.visited,next,1);
+  if (readCell(s.visited, next) !== 0) return;
+  writeCell(s.visited, next, 1);
   s.queue.push(next);
 };
 
@@ -83,12 +89,13 @@ const isInsideEnclosedEnvelope = (grid: StructureGrid, x: number, y: number, z: 
   );
 
 const isDoorAt = (s: GridBfsState, x: number, y: number, z: number): boolean => {
-  const st = readCell(s.grid.voxels,voxelIdx(s.grid, x, y, z));
+  const st = readCell(s.grid.voxels, voxelIdx(s.grid, x, y, z));
   return st > 0 && s.paletteMeta[st]!.isDoor;
 };
 
 const isExteriorCell = (s: GridBfsState, x: number, y: number, z: number): boolean =>
-  readCell(s.interiorMask,voxelIdx(s.grid, x, y, z)) === 0 && !isInsideEnclosedEnvelope(s.grid, x, y, z);
+  readCell(s.interiorMask, voxelIdx(s.grid, x, y, z)) === 0 &&
+  !isInsideEnclosedEnvelope(s.grid, x, y, z);
 
 const isOpenGround = (s: GridBfsState, x: number, z: number): boolean => {
   const [w, h, d] = s.grid.size;
@@ -133,9 +140,9 @@ const isStepUpAllowed = (
   nz: number,
 ): boolean => {
   if (!isPassableAt(s.grid, s.paletteMeta, cx, cy + 2, cz)) return false;
-  const st = readCell(s.grid.voxels,voxelIdx(s.grid, nx, cy, nz));
+  const st = readCell(s.grid.voxels, voxelIdx(s.grid, nx, cy, nz));
   if (st <= 0) return false;
-  if (s.paletteMeta[st]!.isLadder || readCell(s.interiorMask,voxelIdx(s.grid, cx, cy, cz)) === 0)
+  if (s.paletteMeta[st]!.isLadder || readCell(s.interiorMask, voxelIdx(s.grid, cx, cy, cz)) === 0)
     return true;
   return stepRise(s.grid, s.descs, s.states, [cx, cy, cz], nx, nz, 1) <= MAX_STEP_HEIGHT;
 };
@@ -185,7 +192,7 @@ const expandCapsuleNeighbors = (s: GridBfsState, cur: number): void => {
   const cx = cur % w;
   const cz = ((cur / w) | 0) % d;
   const cy = (cur / (w * d)) | 0;
-  const curSt = readCell(s.grid.voxels,cur);
+  const curSt = readCell(s.grid.voxels, cur);
   const isLadder = curSt > 0 && s.paletteMeta[curSt]!.isLadder;
   if (isLadder) {
     if (isStandCell(s.grid, s.descs, cx, cy + 1, cz)) enqueueCell(s, cx, cy + 1, cz);
@@ -241,14 +248,14 @@ const isNarrowCeilingBeam = (
   z: number,
 ): boolean => {
   if (y <= 1) return false;
-  const st = readCell(grid.voxels,voxelIdx(grid, x, y, z));
-  const below = readCell(grid.voxels,voxelIdx(grid, x, y - 1, z));
+  const st = readCell(grid.voxels, voxelIdx(grid, x, y, z));
+  const below = readCell(grid.voxels, voxelIdx(grid, x, y - 1, z));
   if (isConnectorBlock(paletteMeta[st]) || isConnectorBlock(paletteMeta[below])) return false;
   if (grid.floors.length > 0) return !grid.floors.some((f) => y === f.y + 1);
   const [w, , d] = grid.size;
   const slab = (sx: number, sz: number) => {
     if (sx < 0 || sx >= w || sz < 0 || sz >= d) return false;
-    const v = readCell(grid.voxels,voxelIdx(grid, sx, y - 1, sz));
+    const v = readCell(grid.voxels, voxelIdx(grid, sx, y - 1, sz));
     return v > 0 && paletteMeta[v]!.canStandOn;
   };
   return !((slab(x - 1, z) || slab(x + 1, z)) && (slab(x, z - 1) || slab(x, z + 1)));
@@ -266,8 +273,8 @@ const isRoomReachable = (
       for (let x = Math.max(0, room.from[0]); x <= Math.min(w - 1, room.to[0]); x += 1) {
         const idx = voxelIdx(grid, x, y, z);
         if (
-          readCell(walkableMask,idx) === 1 &&
-          readCell(visited,idx) === 1 &&
+          readCell(walkableMask, idx) === 1 &&
+          readCell(visited, idx) === 1 &&
           classifyRoomCell(room, x, y, z) === 'interior'
         )
           return true;
@@ -286,7 +293,7 @@ const isFloorReachable = (
   const [w, h, d] = grid.size;
   for (let y = Math.max(1, floor.y + 1); y <= Math.min(h - 2, floor.y + floor.height - 1); y += 1) {
     for (let i = y * w * d; i < (y + 1) * w * d; i += 1) {
-      if (readCell(walkableMask,i) === 1 && readCell(visited,i) === 1) return true;
+      if (readCell(walkableMask, i) === 1 && readCell(visited, i) === 1) return true;
     }
   }
   return false;
@@ -393,7 +400,7 @@ const isWalkableInteriorCell = (
   z: number,
   idx: number,
 ): boolean =>
-  readCell(interiorMask,idx) === 1 &&
+  readCell(interiorMask, idx) === 1 &&
   isStandCell(grid, descs, x, y, z) &&
   !isNarrowCeilingBeam(grid, paletteMeta, x, y, z);
 
@@ -408,18 +415,21 @@ const scanWalkableStats = (
   let walkableCells = 0;
   let headroomSum = 0;
   let verticalConnectors = 0;
-  for(const idx of cellIndices(grid.voxels,1)){
- const y=Math.floor(idx/(w*d));
- if(y>0&&y<h-1&&isConnectorBlock(paletteMeta[readCell(grid.voxels,idx)]))verticalConnectors++;
- }
- for(const idx of cellIndices(interiorMask,1)){
- const x=idx%w,y=Math.floor(idx/(w*d)),z=Math.floor(idx/w)%d;
- if(!isWalkableInteriorCell(grid,paletteMeta,descs,interiorMask,x,y,z,idx))continue;
- writeCell(walkableMask,idx,1);
- walkableCells++;
- headroomSum+=computeHeadroom(grid,paletteMeta,x,y,z);
- }
- return { walkableCells, headroomSum, verticalConnectors };
+  for (const idx of cellIndices(grid.voxels, 1)) {
+    const y = Math.floor(idx / (w * d));
+    if (y > 0 && y < h - 1 && isConnectorBlock(paletteMeta[readCell(grid.voxels, idx)]))
+      verticalConnectors++;
+  }
+  for (const idx of cellIndices(interiorMask, 1)) {
+    const x = idx % w,
+      y = Math.floor(idx / (w * d)),
+      z = Math.floor(idx / w) % d;
+    if (!isWalkableInteriorCell(grid, paletteMeta, descs, interiorMask, x, y, z, idx)) continue;
+    writeCell(walkableMask, idx, 1);
+    walkableCells++;
+    headroomSum += computeHeadroom(grid, paletteMeta, x, y, z);
+  }
+  return { walkableCells, headroomSum, verticalConnectors };
 };
 
 const isLowerDoorPortal = (
@@ -429,10 +439,10 @@ const isLowerDoorPortal = (
   idx: number,
   layerSize: number,
 ): boolean => {
-  const st = readCell(grid.voxels,idx);
+  const st = readCell(grid.voxels, idx);
   if (st <= 0 || lowerDoorMask[st] !== 1) return false;
   if (idx < layerSize) return true;
-  const below = readCell(grid.voxels,idx - layerSize);
+  const below = readCell(grid.voxels, idx - layerSize);
   return !(below > 0 && paletteMeta[below]!.isDoor);
 };
 
@@ -452,9 +462,9 @@ const tallyReachedAndDoors = (
   }
   let reachableCells = 0;
   const accessibleDoorwayIds: string[] = [];
-  for(const idx of cellIndices(visited,1)){
-    if (readCell(visited,idx) !== 1) continue;
-    if (readCell(walkableMask,idx) === 1) reachableCells += 1;
+  for (const idx of cellIndices(visited, 1)) {
+    if (readCell(visited, idx) !== 1) continue;
+    if (readCell(walkableMask, idx) === 1) reachableCells += 1;
     if (isLowerDoorPortal(grid, paletteMeta, lowerDoorMask, idx, layerSize)) {
       accessibleDoorwayIds.push(
         `door(${idx % w},${Math.floor(idx / layerSize) + originY},${Math.floor(idx / w) % d})`,
@@ -514,7 +524,7 @@ export const analyzeCirculation = (
       y < h &&
       z >= 0 &&
       z < d &&
-      readCell(visited,voxelIdx(grid, x, y, z)) === 1,
+      readCell(visited, voxelIdx(grid, x, y, z)) === 1,
   );
   return {
     walkableCells: scan.walkableCells,

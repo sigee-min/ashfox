@@ -307,11 +307,18 @@ export const regionalSourceOf = (
   evaluateStructureAudit: evaluateStructureQuality,
 });
 
-const snapshotWorld = (snapshot: Snapshot, settings?: NodeBuildOptions['settings']) => {
+const snapshotWorld = (
+  snapshot: Snapshot,
+  settings?: NodeBuildOptions['settings'],
+  signal?: AbortSignal,
+) => {
   const entryPath = path.relative(snapshot.root, snapshot.input).split(path.sep).join('/');
   return {
     entryPath,
-    world: openRegionalWorld(regionalSourceOf(snapshot, entryPath, settings), worldContent()),
+    world: openRegionalWorld(
+      { ...regionalSourceOf(snapshot, entryPath, settings), signal },
+      worldContent(),
+    ),
   };
 };
 
@@ -323,7 +330,7 @@ export const buildRegionalWorld = async (
   /** Refuses the build for what its plan warns of, before the generation is named. */
   accept?: (warnings: Warnings) => void,
 ): Promise<RegionalBuildResult> => {
-  const { entryPath, world } = snapshotWorld(snapshot, options?.settings);
+  const { entryPath, world } = snapshotWorld(snapshot, options?.settings, signal);
   const { name } = world;
   const output = `${snapshot.config.build.directory}/worlds/${name}`;
   const root = contained(snapshot.root, output);

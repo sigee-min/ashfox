@@ -50,14 +50,22 @@ const span = (points: readonly Point[], axis: 0 | 1 | 2) => {
 };
 
 /** Each contiguous column run has the same extrema and lowest contact as its cells. */
-const gridSolids=(grid:StructureShapeGrid):Point[][]=>{
- const [w]=grid.size,origin=grid.originY??0;
- const solids:Point[][]=[];
- for(const [col,runs] of solidColumns(grid.voxels)){
- const x=col%w,z=Math.floor(col/w);
- for(const {low,high} of runs)solids.push([[x,low+origin,z],[x+1,low+origin,z+1],[x,high+origin,z],[x+1,high+origin,z+1]]);
- }
- return solids;
+const gridSolids = (grid: StructureShapeGrid): Point[][] => {
+  const [w] = grid.size,
+    origin = grid.originY ?? 0;
+  const solids: Point[][] = [];
+  for (const [col, runs] of solidColumns(grid.voxels)) {
+    const x = col % w,
+      z = Math.floor(col / w);
+    for (const { low, high } of runs)
+      solids.push([
+        [x, low + origin, z],
+        [x + 1, low + origin, z + 1],
+        [x, high + origin, z],
+        [x + 1, high + origin, z + 1],
+      ]);
+  }
+  return solids;
 };
 
 /** The corners of every filled cell or model part, one list per cell or part. */

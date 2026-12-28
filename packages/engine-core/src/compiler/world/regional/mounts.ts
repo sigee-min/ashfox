@@ -62,7 +62,7 @@ const columnsOf = (
 const blockAt = ({ house: { grid }, x, z }: Column, up: number) => {
   const [sizeX, sizeY, sizeZ] = grid.size;
   const y = up - (grid.originY ?? 0);
-  const index = y < 0 || y >= sizeY ? 0 : readCell(grid.voxels,(y * sizeZ + z) * sizeX + x);
+  const index = y < 0 || y >= sizeY ? 0 : readCell(grid.voxels, (y * sizeZ + z) * sizeX + x);
   return index > 0 ? grid.states[index]!.descriptor : null;
 };
 

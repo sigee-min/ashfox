@@ -1,4 +1,4 @@
-import { brickField,fillBox,type BrickField } from '../bricks';
+import { brickField, fillBox, type BrickField } from '../bricks';
 import { addScaled3, normalize3 } from '../../../math/vec3';
 import type { Vec3 } from '../../../model/identity';
 import { CUBE_FACE_FRAMES } from '../../../model/scene';
@@ -41,13 +41,17 @@ const addPane = (coverage: BrickField, size: IntVec3, box: SubVoxelBoxIR): void 
   const z1 = endCell(tz, d);
   if (!(x0 < x1 && y0 < y1 && z0 < z1)) return;
 
-  fillBox(coverage,[x0,y0,z0],[x1-1,y1-1,z1-1],1);
+  fillBox(coverage, [x0, y0, z0], [x1 - 1, y1 - 1, z1 - 1], 1);
 };
-export const buildWindowCoverage=(grid:Pick<StructureGrid,'size'|'openings'>,maxY:number)=>{
- const [w,,d]=grid.size;
- const coverage=brickField([w,Math.ceil(maxY),d]);
- for(const {glazing} of grid.openings)for(const box of glazing?.boxes??[])addPane(coverage,coverage.size,box);
- return coverage;
+export const buildWindowCoverage = (
+  grid: Pick<StructureGrid, 'size' | 'openings'>,
+  maxY: number,
+) => {
+  const [w, , d] = grid.size;
+  const coverage = brickField([w, Math.ceil(maxY), d]);
+  for (const { glazing } of grid.openings)
+    for (const box of glazing?.boxes ?? []) addPane(coverage, coverage.size, box);
+  return coverage;
 };
 
 type HorizontalAxis = 0 | 2;
@@ -101,8 +105,7 @@ const isReplaceable = (grid: StructureGrid, x: number, y: number, z: number): bo
   if (v <= 0) return false;
   const [w, , d] = grid.size;
   return (
-    (grid.customTags.get((y * d + z) * w + x) ?? null) === null &&
-    isGlazedPane(describeBlockState(grid.states[v]!))
+    !grid.customTags.has((y * d + z) * w + x) && isGlazedPane(describeBlockState(grid.states[v]!))
   );
 };
 

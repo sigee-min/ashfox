@@ -49,18 +49,39 @@ export const buildWeatheringExclusions = (
     const empty = () => false;
     return { isRoomInterior: empty, blocksBreach: empty, blocksVinesOrRubble: empty };
   }
-  const boxes:{from:IntVec3;to:IntVec3;bit:number}[]=[];
- const mark=(bit:number)=>(from:IntVec3,to:IntVec3)=>{boxes.push({from,to,bit})};
+  const boxes: { from: IntVec3; to: IntVec3; bit: number }[] = [];
+  const mark = (bit: number) => (from: IntVec3, to: IntVec3) => {
+    boxes.push({ from, to, bit });
+  };
   if (rooms.size > 0) {
     for (const room of rooms.values()) visitRoomInteriorBoxes(room, [-1, d], mark(ROOM_INTERIOR));
     for (const room of rooms.values()) addBreachProtection(mark(BREACH_PROTECTION), room, h);
   }
   if (openings?.length) {
     for (const { from, to } of openings)
-      mark(PADDED_OPENING)([from[0] - 1, from[1] - 1, from[2] - 1], [to[0] + 1, to[1] + 1, to[2] + 1]);
+      mark(PADDED_OPENING)(
+        [from[0] - 1, from[1] - 1, from[2] - 1],
+        [to[0] + 1, to[1] + 1, to[2] + 1],
+      );
   }
-  const has=(x:number,y:number,z:number,flag:number)=>x>=-1&&x<=w&&y>=0&&y<h&&z>=-1&&z<=d&&boxes.some(({from,to,bit})=>(bit&flag)!==0&&x>=from[0]&&x<=to[0]&&y>=from[1]&&y<=to[1]&&z>=from[2]&&z<=to[2]);
- return {
+  const has = (x: number, y: number, z: number, flag: number) =>
+    x >= -1 &&
+    x <= w &&
+    y >= 0 &&
+    y < h &&
+    z >= -1 &&
+    z <= d &&
+    boxes.some(
+      ({ from, to, bit }) =>
+        (bit & flag) !== 0 &&
+        x >= from[0] &&
+        x <= to[0] &&
+        y >= from[1] &&
+        y <= to[1] &&
+        z >= from[2] &&
+        z <= to[2],
+    );
+  return {
     isRoomInterior: (x, y, z) => has(x, y, z, ROOM_INTERIOR),
     blocksBreach: (x, y, z) => has(x, y, z, BREACH_PROTECTION | PADDED_OPENING),
     blocksVinesOrRubble: (x, y, z) => has(x, y, z, ROOM_INTERIOR | PADDED_OPENING),

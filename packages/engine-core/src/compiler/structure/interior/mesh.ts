@@ -49,8 +49,8 @@ const isSolidOpaqueVoxel = (
   if (x < 0 || x >= w || y < 0 || y >= maxY || z < 0 || z >= d) return false;
   const idx = (y * d + z) * w + x;
   reads?.add(idx);
-  const v = readCell(grid.voxels,idx);
-  return v > 0 && (grid.customTags.get(idx) ?? null) === null && grid.states[v]!.descriptor.solidOpaque;
+  const v = readCell(grid.voxels, idx);
+  return v > 0 && !grid.customTags.has(idx) && grid.states[v]!.descriptor.solidOpaque;
 };
 
 const isRotatedDownOccluded = (ctx: RoomMeshCtx, box: SubVoxelBoxIR): boolean => {
@@ -522,7 +522,8 @@ function sameBox(
     previous.sky.get(box) !== current.sky.get(box)
   )
     return false;
-  for (const at of mesh.reads) if (readCell(base.voxels,at) !== readCell(grid.voxels,at)) return false;
+  for (const at of mesh.reads)
+    if (readCell(base.voxels, at) !== readCell(grid.voxels, at)) return false;
   for (const key of mesh.faces) {
     const a = old.neighbors.get(key);
     const b = next.neighbors.get(key);

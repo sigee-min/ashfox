@@ -15,11 +15,15 @@ import type { InteriorRoomOp } from './interiorDef';
 export const STRUCTURE_COORDINATE_LIMIT = 0x7fff;
 export const MAX_SCATTER_COUNT = 96;
 export const DEFAULT_DATA_VERSION = 3955;
-export const STRUCTURE_BOUNDS_EXPECTED = 'positive signed grid coordinates and addressable 16-block bricks';
+export const STRUCTURE_BOUNDS_EXPECTED =
+  'positive signed grid coordinates and addressable 16-block bricks';
 export const computeValidatedStructureVolume = (size: IntVec3): number | null => {
- if (!size.every(n=>Number.isSafeInteger(n) && n>=1 && n<=STRUCTURE_COORDINATE_LIMIT))return null;
- const [w,h,d]=size;
- return Math.ceil(w/16)*Math.ceil(h/16)*Math.ceil(d/16)<=0x100000000?w*h*d:null;
+  if (!size.every((n) => Number.isSafeInteger(n) && n >= 1 && n <= STRUCTURE_COORDINATE_LIMIT))
+    return null;
+  const [w, h, d] = size;
+  return Math.ceil(w / 16) * Math.ceil(h / 16) * Math.ceil(d / 16) <= 0x100000000
+    ? w * h * d
+    : null;
 };
 
 const SOCKET_SCHEMAS = ['std.entry', 'std.road', 'std.wall_join', 'std.courtyard'] as const;

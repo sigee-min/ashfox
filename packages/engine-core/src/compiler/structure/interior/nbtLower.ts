@@ -49,8 +49,8 @@ interface LowerCtx {
   readonly h: number;
   readonly d: number;
   readonly off: IntVec3;
-  readonly cells: Map<number,BlockState>;
-  readonly protectedClear:Set<number>;
+  readonly cells: Map<number, BlockState>;
+  readonly protectedClear: Set<number>;
   readonly pal: ArchVanillaPalette;
   readonly room: InteriorRoomInput;
 }
@@ -100,23 +100,24 @@ const setCell = (c: LowerCtx, lx: number, ly: number, lz: number, state: BlockSt
   if (!inBounds(c, lx, ly, lz)) return;
   const i = idxOf(c, lx, ly, lz);
   if (c.protectedClear.has(i) && !isPassableVanillaState(c, state)) return;
-  c.cells.set(i,state);
+  c.cells.set(i, state);
 };
 
 const fillShellCell = (c: LowerCtx, lx: number, ly: number, lz: number): void => {
   const perim = lx === 0 || lx === c.w - 1 || lz === 0 || lz === c.d - 1;
   const corner = (lx === 0 || lx === c.w - 1) && (lz === 0 || lz === c.d - 1);
-  if (ly === 0) c.cells.set(idxOf(c, lx, ly, lz),corner ? c.pal.trim : c.pal.floor);
+  if (ly === 0) c.cells.set(idxOf(c, lx, ly, lz), corner ? c.pal.trim : c.pal.floor);
   else if (ly === c.h - 1)
-    c.cells.set(idxOf(c, lx, ly, lz),c.room.kind === 'courtyard' ? AIR_STATE : c.pal.trim);
-  else if (perim) c.cells.set(idxOf(c, lx, ly, lz),corner ? c.pal.trim : c.pal.wall);
+    c.cells.set(idxOf(c, lx, ly, lz), c.room.kind === 'courtyard' ? AIR_STATE : c.pal.trim);
+  else if (perim) c.cells.set(idxOf(c, lx, ly, lz), corner ? c.pal.trim : c.pal.wall);
 };
 
 const fillBaseShell = (c: LowerCtx): void => {
   for (let ly = 0; ly < c.h; ly += 1) {
     for (let lz = 0; lz < c.d; lz += 1) {
-      const step=ly===0||ly===c.h-1||lz===0||lz===c.d-1?1:Math.max(1,c.w-1);
- for (let lx = 0; lx < c.w; lx += step) fillShellCell(c, lx, ly, lz);
+      const step =
+        ly === 0 || ly === c.h - 1 || lz === 0 || lz === c.d - 1 ? 1 : Math.max(1, c.w - 1);
+      for (let lx = 0; lx < c.w; lx += step) fillShellCell(c, lx, ly, lz);
     }
   }
 };
@@ -132,19 +133,22 @@ const applyOpeningCell = (
   if (!inBounds(c, lx, ly, lz)) return;
   const idx = idxOf(c, lx, ly, lz);
   if (op.kind === 'window' || op.kind === 'bay_window') {
-    c.cells.set(idx,defaultBlock(c.blocks, 'glazing'));
+    c.cells.set(idx, defaultBlock(c.blocks, 'glazing'));
   } else {
     const isDoor = op.kind === 'door' && ly <= y0 + 1;
     const half = ly === y0 ? 'lower' : 'upper';
-    c.cells.set(idx,isDoor
-      ? {
-          ...c.pal.door,
-          facing: op.wall,
-          properties: { half },
-          hinge: op.hinge ?? 'left',
-          open: false,
-        }
-      : AIR_STATE);
+    c.cells.set(
+      idx,
+      isDoor
+        ? {
+            ...c.pal.door,
+            facing: op.wall,
+            properties: { half },
+            hinge: op.hinge ?? 'left',
+            open: false,
+          }
+        : AIR_STATE,
+    );
     c.protectedClear.add(idx);
   }
   const [ox, oz] = OUTWARD[op.wall];
@@ -152,7 +156,7 @@ const applyOpeningCell = (
   if (inBounds(c, lx + ix, ly, lz + iz)) {
     const inIdx = idxOf(c, lx + ix, ly, lz + iz);
     c.protectedClear.add(inIdx);
-    c.cells.set(inIdx,AIR_STATE);
+    c.cells.set(inIdx, AIR_STATE);
   }
 };
 
@@ -172,40 +176,49 @@ const hasHorizontalSupport = (c: LowerCtx, lx: number, ly: number, lz: number): 
   DIRS4.some(([dx, dz]) => {
     const nx = lx + dx;
     const nz = lz + dz;
-    return inBounds(c, nx, ly, nz) && !isPassableVanillaState(c, (c.cells.get(idxOf(c, nx, ly, nz))??AIR_STATE));
+    return (
+      inBounds(c, nx, ly, nz) &&
+      !isPassableVanillaState(c, c.cells.get(idxOf(c, nx, ly, nz)) ?? AIR_STATE)
+    );
   });
 
 const pruneFloatingCell = (c: LowerCtx, lx: number, ly: number, lz: number): boolean => {
   const i = idxOf(c, lx, ly, lz);
-  const s = (c.cells.get(i)??AIR_STATE);
+  const s = c.cells.get(i) ?? AIR_STATE;
   if (s === AIR_STATE) return false;
-  const below = (c.cells.get(idxOf(c, lx, ly - 1, lz))??AIR_STATE);
-  const above = (c.cells.get(idxOf(c, lx, ly + 1, lz))??AIR_STATE);
+  const below = c.cells.get(idxOf(c, lx, ly - 1, lz)) ?? AIR_STATE;
+  const above = c.cells.get(idxOf(c, lx, ly + 1, lz)) ?? AIR_STATE;
   const supported =
     below !== AIR_STATE ||
     (isHangingState(c, s) && above !== AIR_STATE) ||
     (isWallMountableState(c, s) && hasHorizontalSupport(c, lx, ly, lz));
   if (supported) return false;
-  c.cells.set(i,AIR_STATE);
+  c.cells.set(i, AIR_STATE);
   return true;
 };
 
-function* interiorCells(c:LowerCtx):Generator<IntVec3>{
- for(const i of [...c.cells.keys()].sort((a,b)=>a-b)){
- const x=i%c.w,z=Math.floor(i/c.w)%c.d,y=Math.floor(i/(c.w*c.d));
- if(x>0&&x<c.w-1&&z>0&&z<c.d-1&&y>0&&y<c.h-1)yield [x,y,z];
- }
+function* interiorCells(c: LowerCtx): Generator<IntVec3> {
+  for (const i of [...c.cells.keys()].sort((a, b) => a - b)) {
+    const x = i % c.w,
+      z = Math.floor(i / c.w) % c.d,
+      y = Math.floor(i / (c.w * c.d));
+    if (x > 0 && x < c.w - 1 && z > 0 && z < c.d - 1 && y > 0 && y < c.h - 1) yield [x, y, z];
+  }
 }
 const runFloatingPrunePass = (c: LowerCtx): boolean => {
   let changed = false;
-  for(const [lx,ly,lz] of interiorCells(c))if(pruneFloatingCell(c,lx,ly,lz))changed=true;
- return changed;
+  for (const [lx, ly, lz] of interiorCells(c)) if (pruneFloatingCell(c, lx, ly, lz)) changed = true;
+  return changed;
 };
 
 const columnHeadroom = (c: LowerCtx, lx: number, lz: number): number => {
-  if (!isPassableVanillaState(c, (c.cells.get(idxOf(c, lx, 1, lz))??AIR_STATE))) return c.h;
+  if (!isPassableVanillaState(c, c.cells.get(idxOf(c, lx, 1, lz)) ?? AIR_STATE)) return c.h;
   let run = 0;
-  for (let ly = 1; ly < c.h && isPassableVanillaState(c, (c.cells.get(idxOf(c, lx, ly, lz))??AIR_STATE)); ly += 1)
+  for (
+    let ly = 1;
+    ly < c.h && isPassableVanillaState(c, c.cells.get(idxOf(c, lx, ly, lz)) ?? AIR_STATE);
+    ly += 1
+  )
     run += 1;
   return run;
 };
@@ -220,17 +233,17 @@ const computeMinHeadroom = (c: LowerCtx): number => {
 const countBlockedProtected = (c: LowerCtx): number => {
   let blocked = 0;
   for (const i of c.protectedClear)
-    if (!isPassableVanillaState(c, (c.cells.get(i)??AIR_STATE))) blocked += 1;
+    if (!isPassableVanillaState(c, c.cells.get(i) ?? AIR_STATE)) blocked += 1;
   return blocked;
 };
 
 /** The shell and air are clearance workspace, not retained interior additions. */
 const collectInteriorBlocks = (ctx: LowerCtx): VanillaNbtLoweringIR['blocks'] => {
   const blocks: { readonly pos: IntVec3; readonly state: string }[] = [];
-  for(const [lx,ly,lz] of interiorCells(ctx)){
-        const state = (ctx.cells.get(idxOf(ctx, lx, ly, lz))??AIR_STATE);
-        if (state !== AIR_STATE) blocks.push({ pos: [lx, ly, lz], state: vanillaLiteral(state) });
-      }
+  for (const [lx, ly, lz] of interiorCells(ctx)) {
+    const state = ctx.cells.get(idxOf(ctx, lx, ly, lz)) ?? AIR_STATE;
+    if (state !== AIR_STATE) blocks.push({ pos: [lx, ly, lz], state: vanillaLiteral(state) });
+  }
   return blocks;
 };
 
@@ -302,7 +315,7 @@ const applyAlcoveVolume = (c: LowerCtx, vol: AlcoveVolumeSpec): void => {
   for (let du = 0; du < vol.width_b; du += 1) {
     for (let dy = 0; dy < vol.height_b; dy += 1) {
       const [lx, ly, lz] = alongX ? [u0 + du, 1 + dy, fixed] : [fixed, 1 + dy, u0 + du];
-      if (inBounds(c, lx, ly, lz)) c.cells.set(idxOf(c, lx, ly, lz),stateAt(dy));
+      if (inBounds(c, lx, ly, lz)) c.cells.set(idxOf(c, lx, ly, lz), stateAt(dy));
     }
   }
 };
@@ -360,7 +373,7 @@ const lowerCeilingFixture = (c: LowerCtx, lx: number, ly: number, lz: number): v
   if (!inBounds(c, lx, ly, lz) || ly < 1 || ly >= c.h - 1) return;
   for (let y = ly; y < c.h - 1; y++) {
     const index = idxOf(c, lx, y, lz);
-    if ((c.cells.get(index)??AIR_STATE) !== AIR_STATE || c.protectedClear.has(index)) return;
+    if ((c.cells.get(index) ?? AIR_STATE) !== AIR_STATE || c.protectedClear.has(index)) return;
   }
   const lightState: BlockState = isHangingState(c, c.pal.light)
     ? c.pal.light

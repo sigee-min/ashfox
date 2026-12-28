@@ -52,10 +52,7 @@ function carriers(grid: StructureGrid) {
 
 // Run lengths include unowned gaps (set zero), so the last run must end
 // exactly at the delivered primitive's final index, even after meshopt.
-export function packedTrim(
-  doc: GltfDocument,
-  grid: StructureGrid,
-) {
+export function packedTrim(doc: GltfDocument, grid: StructureGrid) {
   const { sets, data, index } = carriers(grid);
   const groups: number[] = [];
   let n = 0;

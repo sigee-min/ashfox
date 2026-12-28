@@ -108,7 +108,9 @@ export const regionalTile = (plan: RegionalPlan, tile: SignedTile): RegionalTile
   const owned = (item: { readonly origin: { readonly x: number; readonly z: number } }) =>
     inTile(item.origin);
   const flights = content?.flights ?? [];
-  const references = [...(content?.structures ?? []), ...(content?.objects ?? [])].filter(item=>!owned(item));
+  const references = [...(content?.structures ?? []), ...(content?.objects ?? [])].filter(
+    (item) => !owned(item),
+  );
   const columns = tileColumns(plan, terrain, content);
   return {
     tile: terrain.tile,

@@ -1,4 +1,4 @@
-import { readCell,type BrickField } from '../bricks';
+import { readCell, type BrickField } from '../bricks';
 import { shapeBoxSpecs } from '../mesh/subvoxel';
 import type { Vec3 } from '../../../model/identity';
 import { stateParts } from '../../../project/structure/block';
@@ -73,7 +73,7 @@ const inBoundsBlockAt = (
   z: number,
 ): CellBlock => {
   const [w, , d] = grid.size;
-  const v = readCell(grid.voxels,(y * d + z) * w + x);
+  const v = readCell(grid.voxels, (y * d + z) * w + x);
   return v > 0 ? descriptors[v] : undefined;
 };
 
@@ -86,7 +86,7 @@ export const cellCollisionBoxes = (
   z: number,
 ): readonly LocalBox16[] => {
   const [w, , d] = grid.size;
-  const v = readCell(grid.voxels,(y * d + z) * w + x);
+  const v = readCell(grid.voxels, (y * d + z) * w + x);
   return v <= 0 ? [] : blockCollisionBoxes(descriptors[v]!, states[v]!);
 };
 

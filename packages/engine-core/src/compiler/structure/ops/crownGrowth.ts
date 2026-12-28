@@ -1,4 +1,4 @@
-import { readCell,writeCell } from '../bricks';
+import { readCell, writeCell } from '../bricks';
 import { worldBlockHash } from '../../../math/blockHash';
 import type { BlockState } from '../../../project/structure/block';
 import { internGridState, resolveGridState } from '../tiles';
@@ -67,7 +67,7 @@ const axisOf = (a: Vec3Tuple, b: Vec3Tuple): 'x' | 'y' | 'z' => {
 const isBarkVoxel = (state: EvalState, gx: number, gy: number, gz: number): boolean => {
   const [w, h, d] = state.size;
   if (gx < 0 || gx >= w || gy < 0 || gy >= h || gz < 0 || gz >= d) return false;
-  const v = readCell(state.voxels,(gy * d + gz) * w + gx);
+  const v = readCell(state.voxels, (gy * d + gz) * w + gx);
   return v > 0 && state.states[v]!.descriptor.bark;
 };
 
@@ -81,8 +81,8 @@ const tryEnterWoodVoxel = (
   const [w, h, d] = state.size;
   if (gx < 0 || gx >= w || gy < 0 || gy >= h || gz < 0 || gz >= d) return false;
   const cell = (gy * d + gz) * w + gx;
-  if (readCell(state.carvedAir,cell) || readCell(state.protectedAir,cell)) return false;
-  const existing = readCell(state.voxels,cell);
+  if (readCell(state.carvedAir, cell) || readCell(state.protectedAir, cell)) return false;
+  const existing = readCell(state.voxels, cell);
   if (existing > 0) {
     const desc = state.states[existing]!.descriptor;
     // Existing bark is already face-connected wood; preserve it and allow continuing through it.
@@ -90,7 +90,7 @@ const tryEnterWoodVoxel = (
     // Wood priority: bark overwrites leaves and air, never authored non-leaf solids.
     if (!desc.foliage) return false;
   }
-  writeCell(state.voxels,cell,idx,state.budget);
+  writeCell(state.voxels, cell, idx, state.budget);
   state.customTags.delete(cell);
   return true;
 };

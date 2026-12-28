@@ -143,6 +143,7 @@ const finalizeEvalResult = (
   originY: number,
   fail: (fault: StructureFault) => never,
 ): EvaluatedStructureResult => {
+  state.budget.admitMesh(state.voxels);
   solveBlockConnections(
     state.catalog.blocks,
     state.voxels,
@@ -210,14 +211,16 @@ const evaluateResolvedStructure = (
   rootPath: string,
   { units: resolvedUnits, usedImports: designUsedImports }: ResolvedStructureDesigns,
   relative: (owner: string, specifier: string) => string,
+  signal?: AbortSignal,
 ): EvaluatedStructureResult => {
+  signal?.throwIfAborted();
   const root = resolvedUnits.get(rootPath)!;
   let originY = root.originY ?? 0;
   for (const op of root.ops)
     if (op.op === 'floor')
       originY = Math.min(originY, evaluateScalarInt(op.y, root.params, rootPath));
   const start = (dispatch: typeof dispatchOp) => {
-    const state = createEvalState(catalog, rootPath, resolvedUnits, relative, originY);
+    const state = createEvalState(catalog, rootPath, resolvedUnits, relative, originY, signal);
     for (const [owner, aliases] of designUsedImports) {
       const target = state.usedImports.get(owner);
       if (target) for (const a of aliases) target.add(a);
@@ -233,12 +236,12 @@ const evaluateResolvedStructure = (
     let [index, last] = [0, -1];
     const { state, context } = start((ctx, op) => {
       dispatchOp(ctx, op);
-      if (readCell(ctx.state.voxels,index) === last) return;
-      last = readCell(ctx.state.voxels,index);
+      if (readCell(ctx.state.voxels, index) === last) return;
+      last = readCell(ctx.state.voxels, index);
       found = { file: ctx.ownerPath, span: op.span };
     });
     index = (y * state.size[2] + z) * state.size[0] + x;
-    last = readCell(state.voxels,index);
+    last = readCell(state.voxels, index);
     for (const op of root.ops) context.evalOp(op);
     throw new StructureInputError({
       file: rootPath,
@@ -291,8 +294,12 @@ const evaluateStructure = (
   units: ReadonlyMap<string, StructureSourceUnit>,
   relative: (owner: string, specifier: string) => string,
   evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
+  signal?: AbortSignal,
 ): EvaluatedStructureResult => {
-  const cache = readonlyCache(evaluatedGridCache, (result) => Array.from(result.grid.voxels.pages.values(),p=>publishReadonly(p)));
+  signal?.throwIfAborted();
+  const cache = readonlyCache(evaluatedGridCache, (result) =>
+    Array.from(result.grid.voxels.pages.values(), (p) => publishReadonly(p)),
+  );
   const cached = readProvenanceEntry<EvaluatedStructureResult, StructureEvalProof>(
     evaluatedGridCache,
     rootPath,
@@ -304,6 +311,7 @@ const evaluateStructure = (
     rootPath,
     resolveStructureUnitDesigns(units, relative, catalog),
     relative,
+    signal,
   );
   if (!evaluatedGridCache) return result;
   const frozen = deepFreeze(result);
@@ -463,13 +471,14 @@ export const compileStructureUnits = (
   profileId = rootPath,
   measureProp: ReturnType<typeof createPropMeasure> = createPropMeasure(),
   blockSettings: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
+  signal?: AbortSignal,
 ): StructureProduct => {
   const root = requireStructureEntry(rootPath, units);
   return compileEvaluatedStructure(
     catalog,
     rootPath,
     root,
-    evaluateStructure(catalog, rootPath, units, relative, evaluatedGridCache),
+    evaluateStructure(catalog, rootPath, units, relative, evaluatedGridCache, signal),
     customModels,
     evaluateAudit,
     resolveHooks,
@@ -546,6 +555,7 @@ export const compileStructureDesignVariants = (
   profileId = rootPath,
   measureProp: ReturnType<typeof createPropMeasure> = createPropMeasure(),
   blockSettings: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
+  signal?: AbortSignal,
 ): ReadonlyMap<string, StructureProduct> => {
   const out = new Map<string, StructureProduct>();
   for (const [designName, variant] of designVariants(catalog, rootPath, units, relative)) {
@@ -555,7 +565,7 @@ export const compileStructureDesignVariants = (
         catalog,
         rootPath,
         requireStructureEntry(rootPath, variant.units),
-        evaluateResolvedStructure(catalog, rootPath, variant, relative),
+        evaluateResolvedStructure(catalog, rootPath, variant, relative, signal),
         customModels,
         evaluateAudit,
         resolveHooks,

@@ -6,10 +6,11 @@ import { readFileSync } from 'node:fs';
 import { parseGlbContainer } from '@ashfox/engine-core/exports/atlas';
 import {
   checkRegionalGround,
-  regionalModelDraws,structureLayers,
+  regionalModelDraws,
+  structureLayers,
   waitForMeshoptEncoder,
 } from '@ashfox/engine-core/exports/regional';
-import {checkRegionalGeometry} from '../../../../library/sdk/spec/regionalIndex';
+import { checkRegionalGeometry } from '../../../../library/sdk/spec/regionalIndex';
 import type {
   RegionalDecoration,
   RegionalHeader,
@@ -144,29 +145,21 @@ const modelDraws = (
   model: RegionalHeader['archetypes'][number],
   read: (path: string) => Uint8Array,
 ) => {
-  const {files,fragments,batch,behaviour,interior}=model;
-  if(fragments){
-    const totals={groups:new Set<string>(),relief:new Set<string>(),instances:0,flat:0};
-    for(const role of ['exterior','interior','distant'] as const){
-      for(const {id,file,layers} of fragments[role]){
-        const bytes=read(file.path);
-        const {gltf}=readGlb(file.path,bytes);
-        checkRegionalGeometry(model,role==='interior',gltf,id);
-        const used=structureLayers(bytes);
-        if(used.length!==layers.length||used.some(i=>!layers.includes(i)))refuseWorld(id+' invalid layer references');
-        if(role!=='exterior')continue;
-        const draws=regionalModelDraws(bytes)??refuseWorld(id+' invalid geometry');
-        totals.instances+=draws.instances;
-        totals.flat+=draws.flat;
-      }
-    }
-    return totals;
-  }
+  const { files, fragments, batch, behaviour, interior } = model;
+  if (
+    batch &&
+    (behaviour ||
+      interior?.rooms.length ||
+      interior?.shell ||
+      interior?.props.length ||
+      model.voxels ||
+      model.leaves?.length)
+  )
+    return refuseWorld(model.id + ' cannot be batched');
+  if (fragments) return fragmentDraws(model, fragments, read);
   const { path } = files.find(({ role }) => role === 'exterior.glb')!;
   const bytes = read(path);
   readGlb(path, bytes);
-  if (batch && (behaviour || interior?.rooms.length || interior?.shell || interior?.props.length))
-    return refuseWorld(`${path} cannot be batched`);
   try {
     const draws = regionalModelDraws(bytes, batch);
     if (draws) return draws;
@@ -175,6 +168,34 @@ const modelDraws = (
   }
   return refuseWorld(`${path} has inconsistent prop runs`);
 };
+function fragmentDraws(
+  model: RegionalHeader['archetypes'][number],
+  fragments: NonNullable<typeof model.fragments>,
+  read: (path: string) => Uint8Array,
+) {
+  const { batch } = model;
+  const totals = { groups: new Set<string>(), relief: new Set<string>(), instances: 0, flat: 0 };
+  for (const role of ['exterior', 'interior', 'distant'] as const) {
+    for (const { id, file, layers } of fragments[role]) {
+      const bytes = read(file.path);
+      const { gltf } = readGlb(file.path, bytes);
+      checkRegionalGeometry(model, role === 'interior', gltf, id);
+      const used = structureLayers(bytes);
+      if (used.length !== layers.length || used.some((i) => !layers.includes(i)))
+        refuseWorld(id + ' invalid layer references');
+      if (batch && role === 'distant') {
+        const runs =
+          regionalModelDraws(bytes, batch) ?? refuseWorld(id + ' has inconsistent prop runs');
+        return runs;
+      }
+      if (role !== 'exterior') continue;
+      const draws = regionalModelDraws(bytes) ?? refuseWorld(id + ' invalid geometry');
+      totals.instances += draws.instances;
+      totals.flat += draws.flat;
+    }
+  }
+  return totals;
+}
 
 const propDraws = (
   parts: readonly ReturnType<typeof modelDraws>[],

@@ -1,4 +1,4 @@
-import { brickField,cellIndices,readCell,writeCell,type BrickField } from '../bricks';
+import { brickField, cellIndices, readCell, writeCell, type BrickField } from '../bricks';
 
 import { rotatedBoxBounds16 } from '../interior/propFootprint';
 import type { Vec3 } from '../../../model/identity';
@@ -254,7 +254,7 @@ const isOccludedSolidVoxel = (
   const [w, h, d] = grid.size;
   if (x <= 0 || x + 1 >= w || y <= 0 || y + 1 >= h || z <= 0 || z + 1 >= d) return false;
   const solid = (nx: number, ny: number, nz: number) => {
-    const v = readCell(grid.voxels,(ny * d + nz) * w + nx);
+    const v = readCell(grid.voxels, (ny * d + nz) * w + nx);
     return v > 0 && mats[v] !== null;
   };
   return (
@@ -279,7 +279,12 @@ const spanMatches = (
     for (let z = b[2]; z < b[5]; z += 1) {
       for (let x = b[0]; x < b[3]; x += 1) {
         const i = (y * d + z) * w + x;
-        if (readCell(visited,i) || readCell(grid.voxels,i) <= 0 || mats[readCell(grid.voxels,i)] !== mat) return false;
+        if (
+          readCell(visited, i) ||
+          readCell(grid.voxels, i) <= 0 ||
+          mats[readCell(grid.voxels, i)] !== mat
+        )
+          return false;
       }
     }
   }
@@ -341,7 +346,7 @@ const expandColliderBox = (
   }
   for (let y = best[1]; y < best[4]; y += 1)
     for (let z = best[2]; z < best[5]; z += 1)
-      for (let x = best[0]; x < best[3]; x += 1) writeCell(visited,(y * d + z) * w + x,1);
+      for (let x = best[0]; x < best[3]; x += 1) writeCell(visited, (y * d + z) * w + x, 1);
   return best;
 };
 
@@ -375,8 +380,8 @@ const shapedColliders = (
   const [hw, hd] = [w / 2, d / 2];
   const states = physicsStates(grid.states);
   const out: PlayableCollider[] = [];
-  for (const idx of cellIndices(grid.voxels,1)) {
-    const v = readCell(grid.voxels,idx);
+  for (const idx of cellIndices(grid.voxels, 1)) {
+    const v = readCell(grid.voxels, idx);
     if (v <= 0 || (!descriptors[v]!.collision && descriptors[v]!.shape === 'full')) continue;
     const [x, z, y] = [idx % w, Math.floor(idx / w) % d, Math.floor(idx / (w * d))];
     for (const box of cellCollisionBoxes(grid, descriptors, states, x, y, z)) {
@@ -404,8 +409,8 @@ const collectFullBlockColliders = (
   const [w, , d] = grid.size;
   const [hw, hd] = [w / 2, d / 2];
   const colliders: PlayableCollider[] = [];
-  for (const idx of cellIndices(grid.voxels,1)) {
-    const v = readCell(visited,idx) ? 0 : readCell(grid.voxels,idx);
+  for (const idx of cellIndices(grid.voxels, 1)) {
+    const v = readCell(visited, idx) ? 0 : readCell(grid.voxels, idx);
     const mat = v > 0 ? mats[v]! : null;
     if (!mat) continue;
     const [x, z, y] = [idx % w, Math.floor(idx / w) % d, Math.floor(idx / (w * d))];

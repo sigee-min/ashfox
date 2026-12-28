@@ -184,8 +184,8 @@ export const isSolidOpaqueAt = (
   const s = grid.size;
   if (x < 0 || x >= s[0] || y < 0 || y >= s[1] || z < 0 || z >= s[2]) return false;
   const idx = (y * s[2] + z) * s[0] + x;
-  const v = readCell(grid.voxels,idx);
-  return v > 0 && (grid.customTags.get(idx) ?? null) === null && descriptors[v]!.solidOpaque;
+  const v = readCell(grid.voxels, idx);
+  return v > 0 && !grid.customTags.has(idx) && descriptors[v]!.solidOpaque;
 };
 
 export const isTrueAirAt = (
@@ -198,8 +198,8 @@ export const isTrueAirAt = (
   const s = grid.size;
   if (x < 0 || x >= s[0] || y < 0 || y >= s[1] || z < 0 || z >= s[2]) return true;
   const i = (y * s[2] + z) * s[0] + x;
-  if ((grid.customTags.get(i) ?? null) !== null) return false;
-  const v = readCell(grid.voxels,i);
+  if (grid.customTags.has(i)) return false;
+  const v = readCell(grid.voxels, i);
   return v <= 0 || !descriptors[v]!.solidOpaque;
 };
 

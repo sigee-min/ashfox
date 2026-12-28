@@ -64,7 +64,12 @@ const tamper = (directory: string, path: string, section: string, edit: Edit): v
     Object.assign(record.pack, named(next));
   } else {
     next = Buffer.from(edit(next));
-    const files = record.archetypes.flatMap((a: spec.RegionalArchetype) => a.files);
+    const files = record.archetypes.flatMap((a: spec.RegionalArchetype) => [
+      ...a.files,
+      ...Object.values(a.fragments ?? {})
+        .flat()
+        .map((f) => f.file),
+    ]);
     for (const file of files) if (file.path === path) Object.assign(file, named(next));
   }
   lines[at] = JSON.stringify(record);
@@ -75,9 +80,9 @@ const tamper = (directory: string, path: string, section: string, edit: Edit): v
 const limits = async (published: string, root: string): Promise<void> => {
   const read = readFileSync(join(published, spec.REGIONAL_INDEX_FILE), 'utf8');
   const { header, tiles } = spec.readRegionalIndex(read);
-  const fileOf = (kind: string, role: string) =>
-    header.archetypes.find(({ id }) => id === kind)!.files.find((file) => file.role === role)!.path;
-  const model = fileOf('kit.post', 'exterior.glb');
+  const fileOf = (kind: string, role: keyof spec.RegionalFragments) =>
+    header.archetypes.find(({ id }) => id === kind)!.fragments![role][0]!.file.path;
+  const model = fileOf('kit.post', 'distant');
   const tile = 'tiles/0_0_0.pack';
   const placed = 'tiles/0_-2_-1.pack';
   const { mesh, height, nav, sub } = tiles.get(spec.regionalTileKey(0, 0, 0))!.sections;
@@ -119,7 +124,7 @@ const limits = async (published: string, root: string): Promise<void> => {
     ),
     [
       /kit.hall has invalid bricks/,
-      fileOf('kit.hall', 'exterior.glb'),
+      fileOf('kit.hall', 'exterior'),
       '',
       inGlb((g) => (g.meshes[0].extras.ashfoxTrim = named(pack).sha256.slice(7))),
     ],
@@ -152,7 +157,7 @@ const limits = async (published: string, root: string): Promise<void> => {
     ],
     [
       /conflicting material capabilities/,
-      fileOf('kit.hall', 'exterior.glb'),
+      fileOf('kit.hall', 'exterior'),
       '',
       inGlb((g) => {
         const pane = g.materials.find((m: { alphaMode?: string }) => m.alphaMode === 'BLEND');
@@ -161,7 +166,7 @@ const limits = async (published: string, root: string): Promise<void> => {
     ],
     [/not quantized/, tile, 'mesh', inGlb((g) => (g.extensionsUsed = []))],
     [/not meshopt/, tile, 'mesh', inGlb((g) => (g.extensionsUsed = ['KHR_mesh_quantization']))],
-    ...['exterior.glb', 'interior.glb'].map(
+    ...(['exterior', 'interior'] as const).map(
       (role) =>
         [
           /float32/,
@@ -250,7 +255,7 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
   const floor = -912;
   const ring = exteriorOf({ ...plan, field: { ...plan.field, floor } }, context, 2 * side * cell);
   // A cliff with one half-block of soil and partial bricks at both ends.
-  const input = { ...cutLeaf([0, 0], ring.slice, context, new Set()), bare: false };
+  const input = { ...cutLeaf([0, 0], ring.slice, context), bare: false };
   const { ground, pad, lip, soil, rock, surface } = input.columns;
   const { skins } = context.ground;
   const grass = skins[context.ground.rock]![0]!;

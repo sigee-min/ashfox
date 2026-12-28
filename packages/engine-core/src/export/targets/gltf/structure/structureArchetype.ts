@@ -5,7 +5,8 @@
  */
 import type {
   RegionalLayer,
-  RegionalFragment, RegionalFragments,
+  RegionalFragment,
+  RegionalFragments,
   RegionalMaterialExtras,
 } from '../../../../../../../packages/library/sdk/spec/regionalIndex';
 import { resolveStructureLayerMaterial } from '../../../../compiler/structure';
@@ -86,9 +87,13 @@ export interface StructureArchetype {
     readonly min: readonly [number, number, number];
     readonly max: readonly [number, number, number];
   };
-  readonly fragments: readonly (Pick<RegionalFragment,'id'|'min'|'max'> & {
-    role:keyof RegionalFragments;
-    encode:(layers:readonly number[],editable:boolean)=>Promise<{bytes:Uint8Array;targets: RegionalTarget[];trim?:Uint8Array}>;
+  readonly staticShell: boolean;
+  readonly fragments: readonly (Pick<RegionalFragment, 'id' | 'min' | 'max'> & {
+    role: keyof RegionalFragments;
+    encode: (
+      layers: readonly number[],
+      editable: boolean,
+    ) => Promise<{ bytes: Uint8Array; targets: RegionalTarget[]; trim?: Uint8Array }>;
   })[];
   readonly props: readonly StructureProp[];
 }
@@ -479,8 +484,12 @@ const trackQuads = (faces: MaterialFaces, batch: StructureBakedBatch, quads: rea
 };
 
 /** Assign shared layers before the writer requests either GLB. Keep only source quad references. */
-const planFaces = (product:StructureProduct,tiles:ReturnType<typeof createTiles>,mesh:StructureProduct['bakedMesh']) => {
-  const {textures}=mesh;
+const planFaces = (
+  product: StructureProduct,
+  tiles: ReturnType<typeof createTiles>,
+  mesh: StructureProduct['bakedMesh'],
+) => {
+  const { textures } = mesh;
   const exterior: FaceGroup[] = [];
   const interior: FaceGroup[] = [];
   const positions: number[] = [];
@@ -516,7 +525,9 @@ export type FaceGroup = ReturnType<typeof lookOf> & {
 };
 
 const expandFaces = (
-  sampleLight:ReturnType<typeof prepareStructureLightBake>,sampleFaces:ReturnType<typeof structureFaceSampler>, distant:boolean,
+  sampleLight: ReturnType<typeof prepareStructureLightBake>,
+  sampleFaces: ReturnType<typeof structureFaceSampler>,
+  distant: boolean,
   groups: readonly FaceGroup[],
   tiles: readonly ArrayTile[],
 ) => {
@@ -525,7 +536,7 @@ const expandFaces = (
     const { foliage } = look;
     const part = select(batch, source, own);
     const faces = facesOf(materials, policy, foliage);
-    if(!distant)trackQuads(faces, batch, own);
+    if (!distant) trackQuads(faces, batch, own);
     faces.glows ||= look.glows;
     const uvs = fromZero(part.uvs);
     // Relief may not leave its face, however many times the face repeats the tile.
@@ -812,7 +823,9 @@ const writeGlb = async (
   { id, hooks, grid }: Pick<StructureProduct, 'id' | 'hooks' | 'grid'>,
   materials: readonly MaterialFaces[],
   layers: readonly number[],
-  fragment:string,role:keyof RegionalFragments,editable:boolean,
+  fragment: string,
+  role: keyof RegionalFragments,
+  editable: boolean,
   backings: readonly Backing[] = [],
   buriedLights?: readonly string[],
 ) => {
@@ -820,9 +833,12 @@ const writeGlb = async (
   const compiled = structureGeometry(id, materials, layers, backings);
   const document = appendHooksToGltfDocument(compiled.document, hooks, { unitScale: 1 });
   const packed = compressGltfWithMeshoptSync({ ...compiled, document });
-  const targets=role==='distant'?[]:packedTargets(packed.document,role,buriedLights).map(t=>({...t,fragment}));
-  const trim=editable&&role!=='distant'?packedTrim(packed.document,grid):undefined;
-  return {bytes:encodeRegionalGlb(packed),targets,trim};
+  const targets =
+    role === 'distant'
+      ? []
+      : packedTargets(packed.document, role, buriedLights).map((t) => ({ ...t, fragment }));
+  const trim = editable && role !== 'distant' ? packedTrim(packed.document, grid) : undefined;
+  return { bytes: encodeRegionalGlb(packed), targets, trim };
 };
 
 /** The models the structure places, each by the file it comes from. */
@@ -841,14 +857,34 @@ export const structureArchetype = (
   product: StructureProduct,
   sources: Readonly<Record<string, string>>,
 ): StructureArchetype => {
-  const atlas=createTiles();
-  const {tiles,exterior,interior,bounds:{center,halfExtent}}=planFaces(product,atlas,product.bakedMesh);
-  const lod=product.lodLevels?.lod1;
-  if(!lod) throw new Error(product.id+' missing distant mesh');
-  const distant=planFaces(product,atlas,lod).exterior;
-  const {bins,leaves}=partitionFaces(product.grid,{exterior,interior,distant},backingsOf(product));
-  const sampleFaces=structureFaceSampler(product);
-  let sampleLight:ReturnType<typeof prepareStructureLightBake>|undefined;
+  const atlas = createTiles();
+  const {
+    tiles,
+    exterior,
+    interior,
+    bounds: { center, halfExtent },
+  } = planFaces(product, atlas, product.bakedMesh);
+  const lod = product.lodLevels?.lod1;
+  if (!lod) throw new Error(product.id + ' missing distant mesh');
+  const distant = planFaces(product, atlas, lod).exterior;
+  const { bins, leaves } = partitionFaces(
+    product.grid,
+    { exterior, interior, distant },
+    backingsOf(product),
+  );
+  // Static block decorations are batched at every distance. The distant draw must
+  // include the same surfaces as the exterior, including emissive caps.
+  const staticShell =
+    !product.hooks &&
+    !interior.length &&
+    !leaves?.length &&
+    !product.bakedMesh.instances.length &&
+    bins.filter((b) => b.role === 'exterior').length === 1 &&
+    product.grid.states
+      .slice(1)
+      .every((s) => s.descriptor.shape === 'full' && !s.descriptor.foliage);
+  const sampleFaces = structureFaceSampler(product);
+  let sampleLight: ReturnType<typeof prepareStructureLightBake> | undefined;
   return {
     tiles,
     grid: product.grid,
@@ -860,12 +896,29 @@ export const structureArchetype = (
       min: [center[0] - halfExtent[0], center[1] - halfExtent[1], center[2] - halfExtent[2]],
       max: [center[0] + halfExtent[0], center[1] + halfExtent[1], center[2] + halfExtent[2]],
     },
-    fragments:bins.map(({role,id,min,max,groups,backings},index)=>({
-      role,id,min,max,
-      encode:(layers,editable)=>writeGlb(
-        index===0?product:{id:product.id+'_'+id,grid:product.grid},
-        expandFaces(sampleLight??=prepareStructureLightBake(product),sampleFaces,role==='distant',groups,tiles),
-        layers,id,role,editable,backings,index===0?product.bakedMesh.buriedLights:undefined),
+    staticShell,
+    fragments: bins.map(({ role, id, min, max, groups, backings }, index) => ({
+      role,
+      id,
+      min,
+      max,
+      encode: (layers, editable) =>
+        writeGlb(
+          index === 0 ? product : { id: product.id, grid: product.grid },
+          expandFaces(
+            (sampleLight ??= prepareStructureLightBake(product)),
+            sampleFaces,
+            role === 'distant',
+            role === 'distant' && staticShell && !editable ? exterior : groups,
+            tiles,
+          ),
+          layers,
+          id,
+          role,
+          editable,
+          backings,
+          index === 0 ? product.bakedMesh.buriedLights : undefined,
+        ),
     })),
     props: propsOf(product, sources),
   };

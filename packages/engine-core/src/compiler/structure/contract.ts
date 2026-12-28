@@ -125,7 +125,7 @@ export interface StructureGrid {
   /** XYZ-indexed voxel states (-1 = untouched outside air, 0 = carved air, >=1 = state index). */
   readonly voxels: BrickField;
   /** Asset alias tag per voxel index when placed via an `asset` palette entry, else null. */
-  readonly customTags: ReadonlyMap<number,string>;
+  readonly customTags: ReadonlyMap<number, string>;
   readonly customPlacements: readonly StructureCustomPlacement[];
   readonly floors: readonly StructureFloorMeta[];
   readonly rooms: readonly StructureRoomMeta[];
@@ -158,7 +158,10 @@ export interface DecodedStructureNbt {
 /** Per-cell sky visibility (0..255); block and interior light are runtime light descriptors. */
 export interface StructureLightingField {
   readonly size: IntVec3;
-  readonly sky: { readonly columns:ReadonlyMap<number,readonly number[]>; readonly diffuse:BrickField };
+  readonly sky: {
+    readonly columns: ReadonlyMap<number, readonly number[]>;
+    readonly diffuse: BrickField;
+  };
 }
 
 export interface AtlasRepeat {
@@ -322,7 +325,6 @@ export type StructureAuditEvaluator = (
   mesh: StructureBakedMesh,
   lights: readonly PlayableLight[],
 ) => StructureAuditReport;
-
 
 export interface EvaluatedStructureResult {
   readonly unit: StructureSourceUnit;

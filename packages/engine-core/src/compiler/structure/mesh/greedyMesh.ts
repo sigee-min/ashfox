@@ -1,6 +1,13 @@
-import { planeRows,brickField,cellIndices,readCell,writeCell,type BrickField } from '../bricks';
+import {
+  planeRows,
+  brickOrigin,
+  brickField,
+  cellIndices,
+  readCell,
+  writeCell,
+  type BrickField,
+} from '../bricks';
 import { skyValue } from './lighting';
-
 
 import { emissionEmitsPointLight } from '../../../project/program/syntax/emission';
 import { cellLightId } from './lighting';
@@ -14,7 +21,7 @@ import {
   copySpanColors,
   createShapeLookup,
   emitBoxSpecFaces,
-  ensureSliceScratch,
+  sliceScratch,
   samePerpNeighbors,
   shiftInstanceOriginY,
   type SliceDims,
@@ -72,8 +79,8 @@ const isFaceCulled = (
   const d = size[2];
   if (nx < 0 || nx >= w || ny < 0 || ny >= g.ctx.maxY || nz < 0 || nz >= d) return false;
   const nIdx = (ny * d + nz) * w + nx;
-  const nv = readCell(g.ctx.grid.voxels,nIdx);
-  if (nv <= 0 || (g.ctx.grid.customTags.get(nIdx) ?? null) !== null) return false;
+  const nv = readCell(g.ctx.grid.voxels, nIdx);
+  if (nv <= 0 || g.ctx.grid.customTags.has(nIdx)) return false;
   if (g.tiles.isOpaque[nv] === 1) return true;
   return ownDesc.material === 'glass' && nv === ownIdx;
 };
@@ -101,13 +108,22 @@ const gridPlanes = new WeakMap<StructureGrid, PlaneSource>();
 
 // A full face reads its own voxel and the adjacent plane for occlusion,
 // corner AO and sky. A greedy rectangle can run to either edge of its plane.
+function* haloIndices(a: BrickField, b: BrickField) {
+  const [w, h, d] = a.size;
+  for (const key of new Set([...a.pages.keys(), ...b.pages.keys()])) {
+    const [x0, y0, z0] = brickOrigin(a, key);
+    for (let y = Math.max(0, y0 - 1); y < Math.min(h, y0 + 17); y++)
+      for (let z = Math.max(0, z0 - 1); z < Math.min(d, z0 + 17); z++)
+        for (let x = Math.max(0, x0 - 1); x < Math.min(w, x0 + 17); x++) yield (y * d + z) * w + x;
+  }
+}
 function affectedPlanes(g: GreedyState, base: StructureGrid, lighting: StructureLightingField) {
   const { grid, lighting: next } = g.ctx;
   const [w, , d] = grid.size;
   const dirty = DIRS6.map(() => new Set<number>());
-  for (let i = 0; i < grid.size[0]*grid.size[1]*grid.size[2]; i++) {
-    const voxel = readCell(base.voxels,i) !== readCell(grid.voxels,i);
-    if (!voxel && skyValue(lighting.sky,i) === skyValue(next.sky,i)) continue;
+  for (const i of haloIndices(base.voxels, grid.voxels)) {
+    const voxel = readCell(base.voxels, i) !== readCell(grid.voxels, i);
+    if (!voxel && skyValue(lighting.sky, i) === skyValue(next.sky, i)) continue;
     const pos = [i % w, Math.floor(i / (w * d)), Math.floor(i / w) % d];
     DIRS6.forEach((dir, k) => {
       const { normal } = FACE_BASIS[dir];
@@ -136,11 +152,11 @@ interface GreedyState {
   readonly capTileFor?: (tileId: string) => string;
 }
 
-function* activeRow(starts:readonly number[],limit:number){
- for(const start of starts)for(let i=start;i<Math.min(limit,start+16);i++)yield i;
+function* activeRow(starts: readonly number[], limit: number) {
+  for (const start of starts) for (let i = start; i < Math.min(limit, start + 16); i++) yield i;
 }
 const fillSliceRow = (
- starts:readonly number[],
+  starts: readonly number[],
   g: GreedyState,
   dir: CubeFaceDirection,
   dirIdx: number,
@@ -169,15 +185,10 @@ const fillSliceRow = (
   let minU = -1;
   let maxU = -1;
   let rowFaces = 0;
-  for(const u of activeRow(starts,dims.uLen)){
- const vIdx=start+u*vStep;
-    const voxel = readCell(voxels,vIdx);
-    if (
-      voxel <= 0 ||
-      isFull[voxel] === 0 ||
-      descriptors[voxel]!.foliage ||
-      (customTags.get(vIdx) ?? null) !== null
-    )
+  for (const u of activeRow(starts, dims.uLen)) {
+    const vIdx = start + u * vStep;
+    const voxel = readCell(voxels, vIdx);
+    if (voxel <= 0 || isFull[voxel] === 0 || descriptors[voxel]!.foliage || customTags.has(vIdx))
       continue;
     const x = x0 + u * uX;
     const z = z0 + u * uZ;
@@ -359,7 +370,14 @@ const emitMergedSliceQuads = (
         const u = (wi << 5) + 31 - Math.clz32(word & -word);
         const cellIdx = rowBase + u;
         const m = meta[cellIdx]!;
-        const packed = consumeGreedyRectangle(meta, uLen, cellIdx, Math.min(255,uLen - u), Math.min(255,vLen - v), keys);
+        const packed = consumeGreedyRectangle(
+          meta,
+          uLen,
+          cellIdx,
+          Math.min(255, uLen - u),
+          Math.min(255, vLen - v),
+          keys,
+        );
         const mw = packed >>> 16;
         const mh = packed & 0xffff;
         copySpanColors(slice.colors, cellIdx, basis, mw, mh, uLen, g.scratch.colors);
@@ -395,7 +413,7 @@ const emitMergedSliceQuads = (
 };
 
 function meshPlane(
- rows:ReturnType<typeof planeRows>,
+  rows: ReturnType<typeof planeRows>,
   g: GreedyState,
   dirIdx: number,
   s: number,
@@ -407,7 +425,7 @@ function meshPlane(
   let minV = dims.vLen;
   let maxV = -1;
   for (let v = 0; v < dims.vLen; v += 1) {
-    const rowFaces = fillSliceRow(rows(s,v),g, dir, dirIdx, s, v, dims, slice);
+    const rowFaces = fillSliceRow(rows(s, v), g, dir, dirIdx, s, v, dims, slice);
     if (rowFaces > 0) {
       rawFaces += rowFaces;
       if (g.plane) g.plane.raw += rowFaces;
@@ -445,9 +463,9 @@ const greedyMeshFullBlocks = (g: GreedyState, base?: StructureGrid) => {
   let mergedQuads = 0;
   for (let dirIdx = 0; dirIdx < 6; dirIdx += 1) {
     const dir = DIRS6[dirIdx]!;
-    const rows=planeRows(grid.voxels,FACE_BASIS[dir].axes);
+    const rows = planeRows(grid.voxels, FACE_BASIS[dir].axes);
     const dims = sliceDimsFor(dir, w, g.ctx.maxY, d);
-    const slice = ensureSliceScratch(dims.uLen, dims.vLen);
+    const slice = sliceScratch(dims.uLen, dims.vLen);
     slice.meta.fill(0, 0, dims.uLen * dims.vLen);
     slice.rowBits.fill(0, 0, dims.vLen * slice.wordsPerRow);
     for (let s = 0; s < dims.sliceLen; s += 1) {
@@ -463,7 +481,7 @@ const greedyMeshFullBlocks = (g: GreedyState, base?: StructureGrid) => {
         g.plane = { raw: 0, spans: [], culled: [] };
         capture[dirIdx]!.push(g.plane);
       }
-      const counts = meshPlane(rows,g, dirIdx, s, dims, slice);
+      const counts = meshPlane(rows, g, dirIdx, s, dims, slice);
       rawFaces += counts.rawFaces;
       mergedQuads += counts.mergedQuads;
     }
@@ -494,12 +512,16 @@ const scanGridShapeRun = (
   const [cx, cz] = [axis === 0 ? 0 : 1, axis === 0 ? 1 : 0];
   const baseIdx = (y * d + z) * w + x;
   let len = 1;
-  while (len < Math.min(limit,255)) {
+  while (len < Math.min(limit, 255)) {
     const nIdx = baseIdx + len * stride;
-    if (readCell(visited,nIdx) !== 0 || readCell(ctx.grid.voxels,nIdx) !== v || (ctx.grid.customTags.get(nIdx) ?? null) !== null)
+    if (
+      readCell(visited, nIdx) !== 0 ||
+      readCell(ctx.grid.voxels, nIdx) !== v ||
+      ctx.grid.customTags.has(nIdx)
+    )
       break;
     if (!samePerpNeighbors(ctx, cx, cz, x, y, z, x + len * stepX, z + len * stepZ)) break;
-    writeCell(visited,nIdx,1);
+    writeCell(visited, nIdx, 1);
     len += 1;
   }
   return { axis, len };
@@ -537,17 +559,18 @@ const emitNonFullBlocks = (
   );
   const { voxels, customTags } = ctx.grid;
   let count = 0;
-  for(const idx of cellIndices(voxels,1)){if(idx>=total)break;
-    if (readCell(visited,idx) !== 0) continue;
-    const v = readCell(voxels,idx);
-    if (v <= 0 || g.tiles.isFull[v] === 1 || (customTags.get(idx) ?? null) !== null) continue;
+  for (const idx of cellIndices(voxels, 1)) {
+    if (idx >= total) break;
+    if (readCell(visited, idx) !== 0) continue;
+    const v = readCell(voxels, idx);
+    if (v <= 0 || g.tiles.isFull[v] === 1 || customTags.has(idx)) continue;
     const [x, row] = [idx % w, (idx / w) | 0];
     const [z, y] = [row % d, (row / d) | 0];
     const desc = ctx.descriptors[v]!;
     const cached = ctx.parsedStates[v]!;
     const interior = isInteriorVoxelDescriptor(desc);
     if (desc.shape === 'stair' || desc.shape === 'slab') {
-      writeCell(visited,idx,1);
+      writeCell(visited, idx, 1);
       const run = scanGridShapeRun(ctx, visited, v, desc, cached, x, y, z);
       count += emitCulledGridShape(
         ctx,
@@ -562,7 +585,7 @@ const emitNonFullBlocks = (
       );
       continue;
     }
-    if (readCell(g.windowCoverage,idx) === 1 && isGlazedPane(desc)) continue;
+    if (readCell(g.windowCoverage, idx) === 1 && isGlazedPane(desc)) continue;
     const targetBatches = interior ? g.intBatches : ctx.batches;
     for (const spec of boxesAt(v, x, y, z)) {
       count += emitBoxSpecFaces(ctx, boxesAt, targetBatches, desc, cached, spec, x, y, z, scratch);

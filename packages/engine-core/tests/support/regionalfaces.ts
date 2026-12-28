@@ -356,12 +356,13 @@ export const insides = (
 ): readonly spec.RegionalArchetype[] => {
   const hall = header.archetypes.find(({ id }) => id === 'kit.hall')!;
   const roles = hall.files.map(({ role }) => role);
-  assert.deepEqual(roles, ['exterior.glb', 'interior.glb', 'spatial.json']);
+  assert.deepEqual(roles, ['spatial.json']);
+  assert.ok(hall.fragments!.exterior.length > 1 && hall.fragments!.interior.length);
   const brick = hall.voxels!;
   assert.equal(brick.anchors!.length, hall.interior!.props.length);
   assert.ok(brick.anchors!.every((a) => a.loss === 'detach'));
   assert.ok(brick.collisions.some((c) => c.flags & 16));
-  const { doc } = parseGlb(readFileSync(join(directory, hall.files[0]!.path)));
+  const { doc } = parseGlb(readFileSync(join(directory, hall.fragments!.exterior[0]!.file.path)));
   const panes = doc.materials!.filter((m) => m.alphaMode === 'BLEND');
   assert.equal(panes.length, 1);
   assert.ok(!panes[0]!.pbrMetallicRoughness?.baseColorTexture);

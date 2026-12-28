@@ -1,4 +1,4 @@
-import { cellIndices,readCell,type BrickField } from '../bricks';
+import { cellIndices, readCell, type BrickField } from '../bricks';
 
 import type { IntVec3 } from '../../../project/structure/contract';
 import { DIR_OFFSETS6 } from '../spatial';
@@ -150,9 +150,9 @@ const includesCell = (cells: RemovalCells, cell: number): boolean =>
 export class SupportTracker {
   private readonly forest: PathForest;
   private readonly ground: number;
-  private readonly nodes=new Map<number,number>();
- private readonly cells:number[]=[-1];
- private readonly solid: Uint8Array;
+  private readonly nodes = new Map<number, number>();
+  private readonly cells: number[] = [-1];
+  private readonly solid: Uint8Array;
   private readonly branches: Uint8Array;
   private readonly laterSteps = new Map<number, number[]>();
   private solidCount = 0;
@@ -163,21 +163,23 @@ export class SupportTracker {
     private readonly footprints: readonly (number | readonly number[])[],
     firstStep = 0,
   ) {
-    const add=(cell:number)=>{if(!this.nodes.has(cell))this.nodes.set(cell,this.cells.push(cell)-1)};
- for(const i of cellIndices(grid.voxels,1))add(i);
- for(let k=firstStep;k<footprints.length;k++){
- const footprint=footprints[k]!;
- if(typeof footprint==='number')add(footprint);
- else for(const cell of footprint)add(cell);
- }
- const total=this.nodes.size;
+    const add = (cell: number) => {
+      if (!this.nodes.has(cell)) this.nodes.set(cell, this.cells.push(cell) - 1);
+    };
+    for (const i of cellIndices(grid.voxels, 1)) add(i);
+    for (let k = firstStep; k < footprints.length; k++) {
+      const footprint = footprints[k]!;
+      if (typeof footprint === 'number') add(footprint);
+      else for (const cell of footprint) add(cell);
+    }
+    const total = this.nodes.size;
     this.ground = total + 1;
     this.forest = new PathForest(this.ground);
     this.solid = new Uint8Array(total + 2);
     this.solid[this.ground] = 1;
     this.branches = new Uint8Array(total + 2);
     this.scheduleFootprints(firstStep);
-    for(const cell of this.nodes.keys())this.sync(cell);
+    for (const cell of this.nodes.keys()) this.sync(cell);
   }
 
   canRemove(step: number, cells: RemovalCells): boolean {
@@ -202,7 +204,7 @@ export class SupportTracker {
 
   sync(cell: number): void {
     const node = this.nodes.get(cell)!;
-    const solid = readCell(this.grid.voxels,cell) > 0 ? 1 : 0;
+    const solid = readCell(this.grid.voxels, cell) > 0 ? 1 : 0;
     if (this.solid[node] === solid) return;
     this.solid[node] = solid;
     if (solid === 1) {
@@ -252,7 +254,7 @@ export class SupportTracker {
     let count = 0;
     for (let dir = 0; dir < DIR_OFFSETS6.length; dir += 1) {
       if (!this.hasBranch(this.nodes.get(cell)!, dir)) continue;
-      const other=this.cells[this.neighbor(this.nodes.get(cell)!,dir)]??Infinity;
+      const other = this.cells[this.neighbor(this.nodes.get(cell)!, dir)] ?? Infinity;
       if (other > cell || !includesCell(removed, other)) count += 1;
     }
     return count;
@@ -267,7 +269,7 @@ export class SupportTracker {
     const y = Math.floor(cell / (w * d)) + dy;
     if (y < 0) return this.ground;
     if (x < 0 || x >= w || y >= h || z < 0 || z >= d) return NO_NODE;
-    return this.nodes.get((y*d+z)*w+x)??NO_NODE;
+    return this.nodes.get((y * d + z) * w + x) ?? NO_NODE;
   }
 
   private hasBranch(node: number, dir: number): boolean {

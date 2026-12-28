@@ -1,4 +1,4 @@
-import { cellIndices,readCell } from '../bricks';
+import { cellIndices, readCell } from '../bricks';
 
 import type { RegionalLeaf } from '../../../../../library/sdk/spec/regionalIndex';
 import type { Vec3 } from '../../../model/identity';
@@ -43,7 +43,7 @@ function columnBinder(
   return (x: number, y: number, z: number, height: number, slide: boolean, lid = false) => {
     const cell: Vec3 = [x, y, z];
     const start = (y * d + z) * w + x;
-    const lower = states[readCell(grid.voxels,start)]!;
+    const lower = states[readCell(grid.voxels, start)]!;
     const invalid = (row: number) =>
       fail({
         cell: [x, row, z],
@@ -52,19 +52,19 @@ function columnBinder(
       });
     for (let k = 0; k < height; k++) {
       const i = start + k * w * d;
-      const block = grid.states[readCell(grid.voxels,i)];
+      const block = grid.states[readCell(grid.voxels, i)];
       if (
         leafCells[i] ||
         (grid.customTags.get(i) ?? null) != null ||
         block?.descriptor.shape !== (lid ? 'trapdoor' : 'door')
       )
         return invalid(y + k);
-      const state = states[readCell(grid.voxels,i)]!;
+      const state = states[readCell(grid.voxels, i)]!;
       const p = state.parsed.properties;
       if (
         !lid &&
         ((p.half === 'upper') !== Boolean(k) ||
-          block.block !== grid.states[readCell(grid.voxels,start)]!.block ||
+          block.block !== grid.states[readCell(grid.voxels, start)]!.block ||
           lower.facing !== state.facing ||
           p.hinge !== lower.parsed.properties.hinge ||
           p.open !== lower.parsed.properties.open)
@@ -73,9 +73,9 @@ function columnBinder(
     }
     const leaf = movingBlock(cell, lower, lid, slide);
     const column = Array.from({ length: height }, (_, k) => start + k * w * d);
-    const cover = column.some((i) => grid.states[readCell(grid.voxels,i)]!.collision)
+    const cover = column.some((i) => grid.states[readCell(grid.voxels, i)]!.collision)
       ? column.flatMap((i, k) => {
-          const v = readCell(grid.voxels,i);
+          const v = readCell(grid.voxels, i);
           const { parsed, facing } = states[v]!;
           const offset = sub3(scale3([x, y + k, z], 16), leaf.pivot);
           return shapeBoxSpecs(grid.states[v]!.descriptor, parsed, facing).map(
@@ -110,12 +110,17 @@ export function bindLeaves(
       for (let z = op.from[2]; z <= op.to[2]; z++)
         bind(x, op.from[1], z, op.to[1] - op.from[1] + 1, sliding.has(op.room));
   }
-  for (const i of cellIndices(grid.voxels,1)) {
-    const shape = grid.states[readCell(grid.voxels,i)]?.descriptor.shape;
-    if ((shape !== 'trapdoor' && shape !== 'door') || leafCells[i] || (grid.customTags.get(i) ?? null) != null)
+  for (const i of cellIndices(grid.voxels, 1)) {
+    const shape = grid.states[readCell(grid.voxels, i)]?.descriptor.shape;
+    if (
+      (shape !== 'trapdoor' && shape !== 'door') ||
+      leafCells[i] ||
+      (grid.customTags.get(i) ?? null) != null
+    )
       continue;
     const pair =
-      shape === 'door' && states[readCell(grid.voxels,i + w * d)]?.parsed.properties.half === 'upper';
+      shape === 'door' &&
+      states[readCell(grid.voxels, i + w * d)]?.parsed.properties.half === 'upper';
     bind(
       i % w,
       Math.floor(i / (w * d)),

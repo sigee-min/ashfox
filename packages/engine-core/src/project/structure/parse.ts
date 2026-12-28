@@ -146,7 +146,12 @@ const SCALAR_HANDLERS: Readonly<
     if (draft.originY !== null) failAst(draft.file, stmt.span, 'single origin_y', stmt.path);
     const val = exprToNumber(stmt.value, draft.file);
     if (!Number.isSafeInteger(val) || val > 0 || val < -STRUCTURE_COORDINATE_LIMIT) {
-      failAst(draft.file, stmt.span, `integer origin_y in -${STRUCTURE_COORDINATE_LIMIT}b..0b`, String(val));
+      failAst(
+        draft.file,
+        stmt.span,
+        `integer origin_y in -${STRUCTURE_COORDINATE_LIMIT}b..0b`,
+        String(val),
+      );
     }
     draft.originY = val;
   },

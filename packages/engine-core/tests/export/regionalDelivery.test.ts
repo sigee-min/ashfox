@@ -39,7 +39,6 @@ import {
 import { measureAcousticRoom, roomObstruction } from '../../../library/sdk/spec/acoustics';
 import vectors from '../../../library/sdk/spec/regionalVectors.json';
 import { createRegionalBricks } from '../../../library/sdk/three/core/regionalBricks';
-import { createRegionalInteriors } from '../../../library/sdk/three/core/regionalInteriors';
 import { createRegionalDraw } from '../../../library/sdk/three/core/regionalDraw';
 import { createRegionalShore } from '../../../library/sdk/three/core/regionalShore';
 import { EntitySimulation } from '../../../library/sdk/three/adapters/v185';
@@ -89,9 +88,9 @@ import {
 
 /** What a regional world delivers, and how the runtime reads and streams it (#3720). */
 // Every block is drawn, also one tagged for interiors such as the lantern on this post.
-const { bounds: lit, interior: outdoors } = structureOf('a/beacon.ashfox');
+const { bounds: lit, fragments: outdoors } = structureOf('a/beacon.ashfox');
 assert.equal(lit.max[1] - lit.min[1], 2);
-assert.ok(!outdoors, 'a lamp out of doors loads as an inside');
+assert.ok(!outdoors.some((f) => f.role === 'interior'), 'a lamp out of doors loads as an inside');
 const checkLid = async (
   source: RegionalSource,
   tile: spec.RegionalTileRecord,
@@ -275,9 +274,9 @@ const readBack = async (root: string): Promise<void> => {
     flip = true;
     await assert.rejects(reader.ring([0, 0, 0]), /index.jsonl/);
     flip = false;
-    const shell = hall.files.find((f) => f.role === 'interior.glb')!;
+    const shell = hall.fragments!.interior[0]!.file;
     const inside = new Set([source.index.header.archetypes.indexOf(hall)]);
-    const room = await reader.ring([0, 0, 0], { inside });
+    const room = await reader.ring([home!.x, home!.y / 2, home!.z], { inside });
     assert.ok(room.refs.has(shell.path) && room.furniture.size);
     if (ranges) {
       const [tile] = source.index.tiles.values();
@@ -786,243 +785,6 @@ const bricksInWindow = (): void => {
   assert.deepEqual(numbers(shown(first.grid)), [1, 2, 3, 4]);
   assert.deepEqual(shown(first.grid), after([2, 3, 1], 4).cells, 'the path of the eye');
 };
-/** A hall with one chair in it, held against the budget of a real stream of the vector tiles. */
-const furnishing = async ({ header, tiles, budget }: typeof vectors.residency) => {
-  const file = (role: string, bytes: number) => ({ role, path: role, bytes, sha256: '' });
-  const bounds = { min: [-1, 0, -1], max: [1, 2, 1] };
-  const room = budget.residentBytes * 0.75;
-  const chair = { archetype: 1, position: [1, 1, 0], rotation: 90 };
-  const chairFile = file('exterior.glb', 5);
-  const house = {
-    id: 'hall',
-    pivot: [2, 0],
-    bounds,
-    files: [file('interior.glb', room - chairFile.bytes)],
-    interior: { shell: true, rooms: [], origin: [0, 0, 0], props: [chair] },
-  };
-  const bare = { ...house.interior, shell: false, props: [] };
-  const world = {
-    blockMeters: 1,
-    archetypes: [
-      house,
-      { id: 'chair', pivot: [1, 0], bounds, files: [chairFile] },
-      { ...house, id: 'other' },
-      { ...house, files: [], interior: { ...bare, rooms: gridOf('a/kiln.ashfox').roomRecords } },
-      { ...house, files: [], interior: bare },
-    ],
-  } as unknown as spec.RegionalHeader;
-  const index = { header, tiles: new Map(tiles.map((tile) => [tile.key, tile])) };
-  const host = {
-    requestBytes: () => 1,
-    load: async (tile: spec.RegionalTileRecord) => tile,
-    residentBytes: () => 10,
-    mount: (tile: spec.RegionalTileRecord) => tile,
-    show: () => undefined,
-    release: () => undefined,
-  };
-  let opacity: ReadonlyMap<string, number> = new Map();
-  const run = async (lost?: number, pair?: 'shared' | 'swap' | 'empty' | 'neighbours') => {
-    const swap = pair === 'swap';
-    const drops: number[] = [];
-    const stream = createRegionalStream(
-      index as unknown as spec.RegionalIndex,
-      host,
-      swap || pair === 'neighbours'
-        ? { ...budget, residentBytes: budget.residentBytes * 2 }
-        : budget,
-    );
-    const present = new Map([0, 2, 3, 4].map((key) => [key, null as never] as const));
-    const requests: number[] = [];
-    const errors = new Map<number, string>();
-    let spots: ReadonlyMap<number, readonly { elements: number[] }[]> = new Map();
-    let standing: readonly string[] = [];
-    let lit: string[] = [];
-    const interiors = createRegionalInteriors(world, {
-      hidden: new Set(),
-      stream,
-      draw: {
-        cover: (next) => (opacity = next),
-        furnish: (next, rooms) => ((spots = next), (standing = [...rooms])),
-        forget: (key) => {
-          assert.ok(!spots.has(key), 'backing before release');
-        },
-      },
-      models: {
-        models: present,
-        errors,
-        loadInside: async (key) => {
-          requests.push(key);
-          await Promise.resolve();
-          if (key === lost) errors.set(key, 'lost');
-          else present.set(key, null as never);
-        },
-        drop: (key) => {
-          drops.push(key);
-          if (errors.delete(key)) lost = undefined;
-          return present.delete(key);
-        },
-      },
-    });
-    const events: Parameters<typeof interiors.update>[2] = [];
-    const placements: spec.RegionalPlacement[] = [
-      { id: 'h', archetype: pair === 'empty' ? 3 : 0, ...ANCHOR },
-    ];
-    if (pair === 'empty') {
-      placements.push(
-        { ...placements[0]!, id: 'second', turn: 1, x: 8 },
-        { ...placements[0]!, id: 'outdoors', archetype: 4 },
-      );
-    } else if (pair)
-      placements.push({
-        ...placements[0]!,
-        id: 'second',
-        ...(swap && { x: 150, archetype: 2 }),
-        ...(pair === 'neighbours' && { archetype: 2 }),
-      });
-    const ground = [{ tile: tiles[0] as unknown as spec.RegionalTileRecord, placements }];
-    const eye = (x: number) => ({ x, y: 0, z: 0 }) as Parameters<typeof interiors.update>[1];
-    const see = async (x: number, accept = true) => {
-      interiors.update(ground, eye(x), events, (next) => {
-        if (accept) lit = next.map(({ id }) => id);
-        return accept;
-      });
-      assert.deepEqual([...standing, ...opacity.keys()].sort(), [...lit].sort());
-      await interiors.loading();
-      return [...spots.keys()].sort();
-    };
-    const standingNow = () => standing;
-    return {
-      requests,
-      present,
-      errors,
-      drops,
-      stream,
-      see,
-      events,
-      standingNow,
-      spot: () => spots.get(1)![0]!.elements,
-    };
-  };
-
-  const outside = await run(undefined, 'neighbours');
-  outside.present.delete(0);
-  outside.errors.set(0, 'unavailable');
-  for (const x of [0, 0, 0, 100, 0, 0]) {
-    const spots = await outside.see(x);
-    assert.ok(!spots.includes(-1));
-    assert.equal(outside.stream.stats().residentBytes, x ? 0 : room);
-  }
-  assert.deepEqual(outside.requests, [-3, 1, -3, 1]);
-  assert.deepEqual(outside.standingNow(), ['second']);
-  assert.deepEqual(
-    outside.events.map((e) => e.type === 'failed' && e.reason),
-    ['exterior of h: unavailable'],
-  );
-  outside.errors.clear();
-  await outside.see(0);
-  assert.deepEqual(outside.standingNow(), ['second'], 'still loading');
-  outside.present.set(0, null as never);
-  await outside.see(0);
-  assert.deepEqual(await outside.see(0), [-1, -3, 1]);
-  assert.equal(outside.stream.stats().residentBytes, room * 2 - chairFile.bytes);
-  outside.present.delete(0);
-  outside.errors.set(0, 'unavailable');
-  assert.deepEqual(await outside.see(0), [-3, 1]);
-  assert.equal(outside.events.length, 2);
-  assert.deepEqual(outside.drops.slice(-1), [-1]);
-  assert.equal(outside.stream.stats().residentBytes, room);
-  await outside.see(100);
-  assert.equal(outside.stream.stats().residentBytes, 0);
-  const missing = await run(undefined, 'shared');
-  missing.present.delete(0);
-  missing.errors.set(0, 'lost');
-  for (const x of [0, 100, 0]) assert.deepEqual(await missing.see(x), []);
-  assert.deepEqual(missing.requests, []);
-  assert.deepEqual(
-    missing.events.map((e) => e.type === 'failed' && e.reason),
-    ['exterior of h: lost', 'exterior of second: lost'],
-  );
-  const empty = await run(undefined, 'empty');
-  for (const x of [0, 150, 0]) {
-    assert.deepEqual(await empty.see(x), []);
-    assert.deepEqual(empty.standingNow(), x ? [] : ['h', 'second']);
-    assert.equal(empty.stream.stats().residentBytes, 0);
-  }
-  assert.deepEqual(empty.drops, []);
-  for (const x of [62, 65, 68, 65, 65, 62]) {
-    await empty.see(x);
-    const fade = opacity;
-    assert.ok(fade.get('h')! > 0 && fade.get('h')! < 1);
-    assert.ok((fade.get('second') ?? 0) < fade.get('h')!);
-    assert.equal(empty.stream.stats().residentBytes, 0);
-  }
-  const swap = await run(undefined, 'swap');
-  const both = room * 2 - chairFile.bytes;
-  for (const [x, accept, shell, bytes] of [
-    [0, true, 0, room],
-    [0, true, -1, room],
-    [88, true, -1, both],
-    [90, false, -1, both],
-    [90, false, -1, both],
-    [0, true, -1, room],
-    [88, true, -1, both],
-    [90, false, -1, both],
-    [90, true, -3, room],
-    [250, true, 0, 0],
-  ] as const) {
-    assert.deepEqual(await swap.see(x, accept), shell ? [shell, 1] : []);
-    assert.deepEqual(swap.standingNow(), shell ? [shell === -1 ? 'h' : 'second'] : []);
-    assert.equal(swap.stream.stats().residentBytes, bytes);
-  }
-  assert.deepEqual(swap.events, []);
-  assert.deepEqual(swap.drops.sort(), [-1, -3, -3, 1]);
-  const pair = await run(undefined, 'shared');
-  await Promise.all([pair.see(10), pair.see(100)]);
-  assert.equal(pair.stream.stats().residentBytes, 0);
-  await pair.see(10);
-  assert.deepEqual(await pair.see(10), [-1, 1]);
-  assert.deepEqual(pair.standingNow(), ['h', 'second']);
-  assert.equal(pair.stream.stats().residentBytes, room);
-  await pair.see(100);
-  assert.equal(pair.stream.stats().residentBytes, 0);
-  const { stream, see, events, standingNow, spot } = await run();
-  assert.deepEqual(await see(73.5), [], 'loads past 72 m');
-  assert.deepEqual(await see(73), []);
-  assert.deepEqual(await see(73), [-1, 1]);
-  assert.deepEqual(standingNow(), ['h'], 'its windows lose their backing');
-  // Turned a quarter, a point a block toward +Z from the pivot of the chair stands toward +X.
-  const [m0, m1, m2, , , , , , m8, m9, m10, , m12, m13, m14] = spot();
-  const at = [m0! + m8! + m12!, m1! + m9! + m13!, m2! + m10! + m14!].map(Math.round);
-  assert.deepEqual(at, [2, 1, 0]);
-  assert.deepEqual(await see(89), [-1, 1], 'kept for 16 m more');
-  assert.deepEqual(await see(90), []);
-  assert.deepEqual(standingNow(), [], 'and have it again');
-  await see(10);
-  for (let frame = 0; frame < 20; frame += 1) {
-    stream.step((tile) => tile.z);
-    await new Promise((done) => setImmediate(done));
-  }
-  assert.ok(stream.stats().ready > 0, 'a tile waits for an interior');
-  assert.deepEqual([await see(10), await see(10)], [[], []], 'tiles come first');
-  assert.deepEqual(
-    events.map((event) => event.type === 'failed' && event.reason),
-    ['interior of h: the memory budget has no room for it'],
-  );
-  for (const lost of [1, -1]) {
-    const broken = await run(lost);
-    assert.deepEqual([await broken.see(10), await broken.see(10)], [[], []]);
-    assert.deepEqual(broken.standingNow(), [], 'an incomplete room keeps its backing');
-    assert.equal(broken.stream.stats().residentBytes, 0);
-    assert.deepEqual(
-      broken.events.map((e) => e.type === 'failed' && e.reason),
-      ['interior of h: lost'],
-    );
-    await broken.see(100);
-    assert.deepEqual(await broken.see(10), []);
-    assert.deepEqual(await broken.see(10), [-1, 1]);
-  }
-};
-const ANCHOR = { x: 0, y: 0, z: 0, turn: 0 } as const;
 
 const run = async (root: string): Promise<void> => {
   const { selection, movement } = vectors;
@@ -1548,7 +1310,6 @@ const run = async (root: string): Promise<void> => {
   }
   await residency(vectors.residency);
   await residency(vectors.residency, '0/0/0');
-  await furnishing(vectors.residency);
   banked();
   buried();
   const chestPath = 'std/asset/furniture/spruce_chest';
@@ -1734,6 +1495,11 @@ const run = async (root: string): Promise<void> => {
   assert.deepEqual(opening.leafIds, [doorLeaf!.id]);
   reject(opening, { ...opening, leafIds: [] }, /leaf binding/);
   reject(hall, { ...hall, leaves: [doorLeaf, doorLeaf] }, /invalid leaf/);
+  const face = hall.fragments!.exterior[0]!;
+  reject(face, { ...face, max: face.min }, /fragment/i);
+  reject(doorLeaf!, { ...doorLeaf, fragment: 'absent' }, /leaf|fragment/i);
+  reject(hall.fragments!, { ...hall.fragments, exterior: [face, face] }, /fragment/i);
+  reject(face, { ...face, trim: -1 }, /trim|fragment/i);
   const [x, y, z, u, v] = opening.rect;
   for (const [degrees, travel] of [
     [0, 0],
@@ -1788,7 +1554,10 @@ const run = async (root: string): Promise<void> => {
   ];
   reject(local, { ...local, faces: overlap }, /unordered/);
   const badJoint = { ...hall, targets: [{ ...local, joints: [0], faces: [], exclude: [] }] };
-  assert.throws(() => spec.checkRegionalGeometry(badJoint, false, {}), /joint/);
+  assert.throws(
+    () => spec.checkRegionalGeometry(badJoint, local.role === 'interior', {}, local.fragment),
+    /joint/,
+  );
   const lamps = hall.lights!.filter((l) => l.room && l.id.startsWith('light_'));
   assert.equal(lamps.length, 8);
   const cells = lamps.flatMap((l) => l.members);

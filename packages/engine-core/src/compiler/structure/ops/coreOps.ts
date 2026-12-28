@@ -126,7 +126,7 @@ export const createOpContext = (
       putUnprotected(state, ownerPath, pos, blockState, assetAlias),
     fail: (code, message, o = ownerPath) => failEval(o, code, message),
     evalOp: (op) => {
-      state.budget.check('recursion depth',depth,24);
+      state.budget.check('recursion depth', depth, 24);
       state.budget.expand(1);
       state.opCount++;
       if (!visit) return dispatchOp(ctx, op);
@@ -156,12 +156,18 @@ const regionLayer = (kind: RegionOp['op'], end: boolean): 'solid' | 'perimeter' 
       ? 'perimeter'
       : 'solid';
 
-const slices = (a:number,b:number,split:boolean) => !split||a===b ? [[a,b,true] as const] :
-  [[a,a,true] as const,...(b>a+1?[[a+1,b-1,false] as const]:[]),[b,b,true] as const];
+const slices = (a: number, b: number, split: boolean) =>
+  !split || a === b
+    ? [[a, b, true] as const]
+    : [
+        [a, a, true] as const,
+        ...(b > a + 1 ? [[a + 1, b - 1, false] as const] : []),
+        [b, b, true] as const,
+      ];
 
-const makeRegionWriter = (ctx:StructureOpContext,mat:(pos:IntVec3)=>PaletteResolution) => {
+const makeRegionWriter = (ctx: StructureOpContext, mat: (pos: IntVec3) => PaletteResolution) => {
   const cache = new Map<BlockState, BlockState>();
-  return (pos:IntVec3) => {
+  return (pos: IntVec3) => {
     const res = mat(pos);
     let tx = cache.get(res.state);
     if (!tx) {
@@ -172,6 +178,27 @@ const makeRegionWriter = (ctx:StructureOpContext,mat:(pos:IntVec3)=>PaletteResol
   };
 };
 
+function* regionBoxes(
+  op: RegionOp,
+  [x0, y0, z0]: IntVec3,
+  [x1, y1, z1]: IntVec3,
+): Generator<[IntVec3, IntVec3]> {
+  const shell = op.op === 'walls' || op.op === 'frame' || op.op === 'hollow';
+  for (const [y, top, end] of slices(y0, y1, shell && op.op !== 'walls')) {
+    const layer = regionLayer(op.op, end);
+    for (const [z, back, edge] of slices(z0, z1, layer !== 'solid')) {
+      if (layer === 'corners' && !edge) continue;
+      const split = layer === 'corners' || (layer === 'perimeter' && !edge);
+      for (const [x, right, side] of slices(x0, x1, split)) {
+        if (!side) continue;
+        yield [
+          [x, y, z],
+          [right, top, back],
+        ];
+      }
+    }
+  }
+}
 const handleRegionOp = (ctx: StructureOpContext, op: RegionOp): void => {
   const [fMin, fMax] = [ctx.evalVec3(op.from), ctx.evalVec3(op.to)];
   const [x0, y0, z0] = [
@@ -184,25 +211,22 @@ const handleRegionOp = (ctx: StructureOpContext, op: RegionOp): void => {
     Math.max(fMin[1], fMax[1]),
     Math.max(fMin[2], fMax[2]),
   ];
-  const mat=op.op==='carve'?null:preparePaletteEntry(ctx.state,op.block,ctx.ownerPath);
-  if(typeof mat!=='function'){
-    const block=mat?transformBlockState(mat.state,ctx.frame):CARVED_AIR;
-    const shell=op.op==='walls'||op.op==='frame'||op.op==='hollow';
-    for(const [y,top,end] of slices(y0,y1,shell&&op.op!=='walls')){
-      const layer=regionLayer(op.op,end);
-      for(const [z,back,edge] of slices(z0,z1,layer!=='solid')){
-        if(layer==='corners'&&!edge)continue;
-        const split=layer==='corners'||(layer==='perimeter'&&!edge);
-        for(const [x,right,side] of slices(x0,x1,split)){
-          if(!side)continue;
-          putBox(ctx.state,ctx.ownerPath,applyFrameScalars(x,y,z,ctx.frame),applyFrameScalars(right,top,back,ctx.frame),block,mat?.assetAlias??null);
-        }
-      }
-    }
+  const mat = op.op === 'carve' ? null : preparePaletteEntry(ctx.state, op.block, ctx.ownerPath);
+  if (typeof mat !== 'function') {
+    const block = mat ? transformBlockState(mat.state, ctx.frame) : CARVED_AIR;
+    for (const [low, high] of regionBoxes(op, [x0, y0, z0], [x1, y1, z1]))
+      putBox(
+        ctx.state,
+        ctx.ownerPath,
+        applyFrame(low, ctx.frame),
+        applyFrame(high, ctx.frame),
+        block,
+        mat?.assetAlias ?? null,
+      );
     return;
   }
   // Mixed palettes intern on first encounter in the authored frame.
-  const write = makeRegionWriter(ctx,mat);
+  const write = makeRegionWriter(ctx, mat);
   const [xEnds, zEnds] = [Math.max(1, x1 - x0), Math.max(1, z1 - z0)];
   for (let y = y0; y <= y1; y++) {
     const layer = regionLayer(op.op, y === y0 || y === y1);

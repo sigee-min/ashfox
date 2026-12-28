@@ -1,4 +1,4 @@
-import { readCell,type BrickField } from './bricks';
+import { readCell, type BrickField } from './bricks';
 
 import type { CompiledAnchor, HooksDocument } from '../../hooks/contract';
 import {
@@ -132,15 +132,15 @@ export const voxelAt = (
 ): number => {
   const [w, h, d] = grid.size;
   if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return -1;
-  return readCell(grid.voxels,(y * d + z) * w + x);
+  return readCell(grid.voxels, (y * d + z) * w + x);
 };
 
 export const nativeVoxelAt = (grid: StructureGrid, x: number, y: number, z: number): number => {
-  if (!Number.isInteger(x)||!Number.isInteger(y)||!Number.isInteger(z)) return 0;
+  if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(z)) return 0;
   const v = voxelAt(grid, x, y, z);
   if (v <= 0) return v;
   const [w, , d] = grid.size;
-  return (grid.customTags.get((y * d + z) * w + x) ?? null) === null ? v : 0;
+  return !grid.customTags.has((y * d + z) * w + x) ? v : 0;
 };
 
 export const gableCellKey = (dir: CardinalFacing, v: number, y: number, u: number): GableCellKey =>
@@ -441,24 +441,38 @@ export const PERP_DIRS = mapCardinals((dir) => {
 export const ROOM_INSIDE = 1;
 export const ROOM_NEAR = 2;
 const ROOM_AIR = 4;
-interface RoomBounds {room:StructureRoomMeta;from:IntVec3;to:IntVec3}
-const enclosedRooms=new WeakMap<StructureGrid,RoomBounds[]>();
-export const roomFlagsAt=(grid:StructureGrid,x:number,y:number,z:number)=>{
-const [w,h,d]=grid.size;
-if(x<0||x>=w||y<0||y>=h||z<0||z>=d)return 0;
-let boxes=enclosedRooms.get(grid);
-if(!boxes){
- boxes=[];
- for(const room of grid.rooms)if(room.enclosed)visitFootprintBoxes(room,(from,to)=>boxes!.push({room,from,to}));
- enclosedRooms.set(grid,boxes);
+interface RoomBounds {
+  room: StructureRoomMeta;
+  from: IntVec3;
+  to: IntVec3;
 }
-let flags=0;
-for(const {room,from,to} of boxes){
- if(y<room.from[1]-1||y>room.to[1]+1||x<from[0]-1||x>to[0]+1||z<from[2]-1||z>to[2]+1)continue;
- const role=classifyRoomCell(room,x,y,z);
- flags|=ROOM_NEAR|(role==='outside'?0:ROOM_INSIDE)|(role==='interior'?ROOM_AIR:0);
-}
-return flags;
+const enclosedRooms = new WeakMap<StructureGrid, RoomBounds[]>();
+export const roomFlagsAt = (grid: StructureGrid, x: number, y: number, z: number) => {
+  const [w, h, d] = grid.size;
+  if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return 0;
+  let boxes = enclosedRooms.get(grid);
+  if (!boxes) {
+    boxes = [];
+    for (const room of grid.rooms)
+      if (room.enclosed) visitFootprintBoxes(room, (from, to) => boxes!.push({ room, from, to }));
+    enclosedRooms.set(grid, boxes);
+  }
+  let flags = 0;
+  for (const { room, from, to } of boxes) {
+    if (
+      y < room.from[1] - 1 ||
+      y > room.to[1] + 1 ||
+      x < from[0] - 1 ||
+      x > to[0] + 1 ||
+      z < from[2] - 1 ||
+      z > to[2] + 1
+    )
+      continue;
+    const role = classifyRoomCell(room, x, y, z);
+    flags |=
+      ROOM_NEAR | (role === 'outside' ? 0 : ROOM_INSIDE) | (role === 'interior' ? ROOM_AIR : 0);
+  }
+  return flags;
 };
 
 export const isInteriorRoomAirCell = (

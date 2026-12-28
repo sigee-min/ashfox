@@ -41,10 +41,17 @@ export const regionalModel = async (
     const structure = structureArchetype(product, modelSources);
     const key = identify?.(object);
     return {
-      structure:{
+      structure: {
         ...structure,
-        fragments:structure.fragments.map(part=>({...part,
-          encode:(layers,editable)=>reuse('archetype',[key,part.id,layers,editable],()=>part.encode(layers,editable),value=>value.bytes.length+(value.trim?.length??0)),
+        fragments: structure.fragments.map((part) => ({
+          ...part,
+          encode: (layers, editable) =>
+            reuse(
+              'archetype',
+              [key, part.id, layers, editable],
+              () => part.encode(layers, editable),
+              (value) => value.bytes.length + (value.trim?.length ?? 0),
+            ),
         })),
       },
       volumes: product.hooks?.volumes,

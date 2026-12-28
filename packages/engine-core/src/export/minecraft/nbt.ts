@@ -1,4 +1,4 @@
-import { cellIndices,readCell,StructureBudget } from '../../compiler/structure/bricks';
+import { cellIndices, readCell, StructureBudget } from '../../compiler/structure/bricks';
 import type { StructureProduct } from '../../compiler/structure/contract';
 import { compareText, crc32, encodeUtf8 } from '@ashfox/internal-contracts';
 import type { HooksDocument } from '../../hooks/contract';
@@ -21,7 +21,7 @@ export { decodeStructureNbt } from '../../compiler/structure';
 const MAX_STRING_BYTES = 0xffff;
 
 class NbtWriter {
- constructor(private readonly budget:StructureBudget){}
+  constructor(private readonly budget: StructureBudget) {}
   private buf = new Uint8Array(4096);
   private view = new DataView(this.buf.buffer);
   private pos = 0;
@@ -30,7 +30,7 @@ class NbtWriter {
     if (this.pos + extra <= this.buf.length) return;
     let nextCap = this.buf.length * 2;
     while (nextCap < this.pos + extra) nextCap *= 2;
-    this.budget.check('NBT emitted bytes',this.pos+extra,1<<27);
+    this.budget.check('NBT emitted bytes', this.pos + extra, 1 << 27);
     const next = new Uint8Array(nextCap);
     next.set(this.buf.subarray(0, this.pos));
     this.buf = next;
@@ -140,8 +140,8 @@ const reconcileSuspensions = (
   for (const { light, ceiling, trussState } of grid.nbtSuspensions ?? []) {
     const lamp = overrides.get(light);
     if (!lamp || !lamp.includes('hanging=true')) continue;
-    const occupied = readCell(grid.voxels,ceiling) > 0;
-    const support = grid.states[occupied ? readCell(grid.voxels,ceiling) : (trussState ?? 0)];
+    const occupied = readCell(grid.voxels, ceiling) > 0;
+    const support = grid.states[occupied ? readCell(grid.voxels, ceiling) : (trussState ?? 0)];
     if (
       !overrides.has(ceiling) &&
       support?.descriptor.shape === 'full' &&
@@ -187,7 +187,7 @@ const collectOverrides = (
     const [ox, oy, oz] = room.input.bounds_from;
     for (const cell of room.nbt_lowering.blocks) {
       const idx = inBounds(grid.size, ox + cell.pos[0], oy + cell.pos[1], oz + cell.pos[2]);
-      if (idx < 0 || readCell(grid.voxels,idx) > 0) continue;
+      if (idx < 0 || readCell(grid.voxels, idx) > 0) continue;
       let resolved = roomStateCache.get(cell.state);
       if (resolved === undefined) {
         resolved = formatBlockState(
@@ -214,7 +214,7 @@ const collectOverrides = (
       name: resourceLocation(socket.id),
       target: socket.target ? resourceLocation(socket.target) : 'minecraft:empty',
       pool: socket.pool ? resourceLocation(socket.pool) : 'minecraft:empty',
-      finalState: grid.states[Math.max(0, readCell(grid.voxels,idx))]!,
+      finalState: grid.states[Math.max(0, readCell(grid.voxels, idx))]!,
       joint:
         socket.schema === 'std.road' || socket.schema === 'std.courtyard' ? 'rollable' : 'aligned',
     });
@@ -238,11 +238,11 @@ const collectOverrides = (
 
 // Untouched (-1) voxels inside the lowered room previously emitted explicit air,
 // unlike untouched exterior voxels. Keep that coverage as row spans, not cell records.
-type RoomAirRows = Map<number,IntVec2[]>;
+type RoomAirRows = Map<number, IntVec2[]>;
 
 const collectRoomAirRows = (grid: StructureGrid): RoomAirRows => {
   const [w, h, d] = grid.size;
-  const rows: RoomAirRows=new Map();
+  const rows: RoomAirRows = new Map();
   for (const interior of grid.interiors ?? []) {
     const [ox, oy, oz] = interior.input.bounds_from;
     const [rw, rh, rd] = interior.nbt_lowering.size;
@@ -250,31 +250,39 @@ const collectRoomAirRows = (grid: StructureGrid): RoomAirRows => {
     if (span[0] > span[1]) continue;
     for (let y = Math.max(0, oy + 1); y <= Math.min(h - 1, oy + rh - 2); y += 1) {
       for (let z = Math.max(0, oz + 1); z <= Math.min(d - 1, oz + rd - 2); z += 1) {
-        const row=y*d+z;let spans=rows.get(row);if(!spans)rows.set(row,spans=[]);spans.push(span);
+        const row = y * d + z;
+        let spans = rows.get(row);
+        if (!spans) rows.set(row, (spans = []));
+        spans.push(span);
       }
     }
   }
   return rows;
 };
 
-function* roomAir(grid:StructureGrid){
- const rows=collectRoomAirRows(grid);
- for(const row of [...rows.keys()].sort((a,b)=>a-b)){
- let next=0;
- for(const [lo,hi] of rows.get(row)!.sort(([a],[b])=>a-b)){
-  for(let x=Math.max(next,lo);x<=hi;x++)yield row*grid.size[0]+x;
-  next=Math.max(next,hi+1);
- }
- }
+function* roomAir(grid: StructureGrid) {
+  const rows = collectRoomAirRows(grid);
+  for (const row of [...rows.keys()].sort((a, b) => a - b)) {
+    let next = 0;
+    for (const [lo, hi] of rows.get(row)!.sort(([a], [b]) => a - b)) {
+      for (let x = Math.max(next, lo); x <= hi; x++) yield row * grid.size[0] + x;
+      next = Math.max(next, hi + 1);
+    }
+  }
 }
 
-function* blockIndices(grid:StructureGrid,overrides:ReadonlyMap<number,string>){
- const sources=[cellIndices(grid.voxels),roomAir(grid),[...overrides.keys()].sort((a,b)=>a-b).values()];
- const next=sources.map(source=>source.next().value??Infinity);
- for(let i=Math.min(...next);i!==Infinity;i=Math.min(...next)){
- yield i;
- for(let k=0;k<next.length;k++)if(next[k]===i)next[k]=sources[k]!.next().value??Infinity;
- }
+function* blockIndices(grid: StructureGrid, overrides: ReadonlyMap<number, string>) {
+  const sources = [
+    cellIndices(grid.voxels),
+    roomAir(grid),
+    [...overrides.keys()].sort((a, b) => a - b).values(),
+  ];
+  const next = sources.map((source) => source.next().value ?? Infinity);
+  for (let i = Math.min(...next); i !== Infinity; i = Math.min(...next)) {
+    yield i;
+    for (let k = 0; k < next.length; k++)
+      if (next[k] === i) next[k] = sources[k]!.next().value ?? Infinity;
+  }
 }
 
 const writeBlocks = (
@@ -286,11 +294,13 @@ const writeBlocks = (
   indices: ReadonlyMap<string, number>,
 ): number => {
   const [width, , depth] = grid.size;
-  let count=0;
-  for(const i of blockIndices(grid,overrides)){
-  const x=i%width,row=Math.floor(i/width);
-  const override=overrides.get(i);
-  const state=override===undefined?Math.max(0,readCell(grid.voxels,i)):indices.get(override)!;
+  let count = 0;
+  for (const i of blockIndices(grid, overrides)) {
+    const x = i % width,
+      row = Math.floor(i / width);
+    const override = overrides.get(i);
+    const state =
+      override === undefined ? Math.max(0, readCell(grid.voxels, i)) : indices.get(override)!;
     w.int3List('pos', x, Math.floor(row / depth), row % depth);
     w.intField('state', state);
     const nbt = jigsaws.get(i);

@@ -16,7 +16,14 @@ import {
   type BlockState,
 } from '../../../project/structure/block';
 import type { InteriorRoomOp } from '../../../project/structure/interiorDef';
-import { brickField, fillBox, StructureBudget, writeCell, readCell,type BrickField } from '../bricks';
+import {
+  brickField,
+  fillBox,
+  StructureBudget,
+  writeCell,
+  readCell,
+  type BrickField,
+} from '../bricks';
 import type {
   NbtSuspension,
   StructureCustomPlacement,
@@ -117,7 +124,10 @@ const createRoomIndex = (size: IntVec3): RoomIndex => {
       y < h &&
       z >= 0 &&
       z < d &&
-      (buckets.get(packVoxelKey(bucket(x),bucket(y),bucket(z)))?.some(({room})=>classifyRoomCell(room,x,y,z)==='interior') ?? false),
+      (buckets
+        .get(packVoxelKey(bucket(x), bucket(y), bucket(z)))
+        ?.some(({ room }) => classifyRoomCell(room, x, y, z) === 'interior') ??
+        false),
     registerRoom(room) {
       const entry = { room, order: rooms.size };
       for (const key of roomBuckets(room)) {
@@ -281,7 +291,7 @@ export interface EvalState extends RoomIndex {
   readonly size: IntVec3;
   readonly budget: StructureBudget;
   readonly voxels: BrickField;
-  readonly customTags: Map<number,string>;
+  readonly customTags: Map<number, string>;
   readonly carvedAir: BrickField;
   readonly nbtSuspensions: NbtSuspension[];
   readonly protectedAir: BrickField;
@@ -354,8 +364,8 @@ export const createEvalState = (
     seed: root.seed,
     groundY: -originY,
     size,
-    budget:new StructureBudget(rootPath,signal),
-    voxels: brickField(size,-1),
+    budget: new StructureBudget(rootPath, signal),
+    voxels: brickField(size, -1),
     customTags: new Map(),
     carvedAir: brickField(size),
     nbtSuspensions: [],
@@ -391,23 +401,35 @@ export const isEmptyWrite = (
 ): blockState is typeof CARVED_AIR | (BlockState & { block: 'air' }) =>
   blockState === CARVED_AIR || blockState.block === 'air';
 
-export function putBox(state:EvalState,owner:string,a:IntVec3,b:IntVec3,block:VoxelWrite,alias:string|null) {
-  const error=voxelBoundsError(state.size,a)??voxelBoundsError(state.size,b);
-  if(error)failEval(owner,'structure.out-of-bounds',error);
-  const lo:IntVec3=[Math.min(a[0],b[0]),a[1],Math.min(a[2],b[2])];
-  const hi:IntVec3=[Math.max(a[0],b[0]),b[1],Math.max(a[2],b[2])];
-  const count=(hi[0]-lo[0]+1)*(hi[1]-lo[1]+1)*(hi[2]-lo[2]+1);
+export function putBox(
+  state: EvalState,
+  owner: string,
+  a: IntVec3,
+  b: IntVec3,
+  block: VoxelWrite,
+  alias: string | null,
+) {
+  const error = voxelBoundsError(state.size, a) ?? voxelBoundsError(state.size, b);
+  if (error) failEval(owner, 'structure.out-of-bounds', error);
+  const lo: IntVec3 = [Math.min(a[0], b[0]), a[1], Math.min(a[2], b[2])];
+  const hi: IntVec3 = [Math.max(a[0], b[0]), b[1], Math.max(a[2], b[2])];
+  const count = (hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) * (hi[2] - lo[2] + 1);
   state.budget.visit(count);
-  const v=isEmptyWrite(block)?0:internGridState(state.catalog.blocks,state.states,state.stateToIdx,block);
-  fillBox(state.carvedAir,lo,hi,Number(block===CARVED_AIR),state.budget);
-  fillBox(state.voxels,lo,hi,v,state.budget);
-  if(!alias&&!state.customTags.size)return;
-  if(alias)state.budget.reserve(count*48);
-  const [w,,d]=state.size;
-  for(let y=lo[1];y<=hi[1];y++)for(let z=lo[2];z<=hi[2];z++)for(let x=lo[0];x<=hi[0];x++){
-    const i=(y*d+z)*w+x;
-    if(alias&&v)state.customTags.set(i,alias);else state.customTags.delete(i);
-  }
+  const v = isEmptyWrite(block)
+    ? 0
+    : internGridState(state.catalog.blocks, state.states, state.stateToIdx, block);
+  fillBox(state.carvedAir, lo, hi, Number(block === CARVED_AIR), state.budget);
+  fillBox(state.voxels, lo, hi, v, state.budget);
+  if (!alias && !state.customTags.size) return;
+  if (alias) state.budget.reserve(count * 48);
+  const [w, , d] = state.size;
+  for (let y = lo[1]; y <= hi[1]; y++)
+    for (let z = lo[2]; z <= hi[2]; z++)
+      for (let x = lo[0]; x <= hi[0]; x++) {
+        const i = (y * d + z) * w + x;
+        if (alias && v) state.customTags.set(i, alias);
+        else state.customTags.delete(i);
+      }
 }
 
 export const putVoxel = (
@@ -424,20 +446,21 @@ export const putVoxel = (
   if (error) failEval(ownerPath, 'structure.out-of-bounds', error);
   const index = (y * d + z) * w + x;
   state.budget.visit(1);
-  writeCell(state.carvedAir,index,blockState === CARVED_AIR ? 1 : 0,state.budget);
+  writeCell(state.carvedAir, index, blockState === CARVED_AIR ? 1 : 0, state.budget);
   if (isEmptyWrite(blockState)) {
-    writeCell(state.voxels,index,0,state.budget);
+    writeCell(state.voxels, index, 0, state.budget);
     state.customTags.delete(index);
-    if (protectAir) writeCell(state.protectedAir,index,1,state.budget);
+    if (protectAir) writeCell(state.protectedAir, index, 1, state.budget);
     return;
   }
-  writeCell(state.voxels,index,internGridState(
-    state.catalog.blocks,
-    state.states,
-    state.stateToIdx,
-    blockState,
-  ),state.budget);
-  if(assetAlias)state.customTags.set(index,assetAlias);else state.customTags.delete(index);
+  writeCell(
+    state.voxels,
+    index,
+    internGridState(state.catalog.blocks, state.states, state.stateToIdx, blockState),
+    state.budget,
+  );
+  if (assetAlias) state.customTags.set(index, assetAlias);
+  else state.customTags.delete(index);
 };
 
 export const putUnprotected = (
@@ -448,7 +471,7 @@ export const putUnprotected = (
   assetAlias: string | null,
 ): void => {
   const [w, , d] = state.size;
-  if (!readCell(state.protectedAir,(pos[1] * d + pos[2]) * w + pos[0]))
+  if (!readCell(state.protectedAir, (pos[1] * d + pos[2]) * w + pos[0]))
     putVoxel(state, ownerPath, pos, blockState, assetAlias);
 };
 
@@ -549,12 +572,12 @@ const buildCustomPlacementsFromTags = (
   size: IntVec3,
   voxels: BrickField,
   states: readonly GridState[],
-  customTags: ReadonlyMap<number,string>,
+  customTags: ReadonlyMap<number, string>,
 ): readonly StructureCustomPlacement[] => {
   const [w, , d] = size;
   const placements: StructureCustomPlacement[] = [];
-  for (const [idx,alias] of [...customTags].sort(([a],[b])=>a-b)) {
-    const state = states[readCell(voxels,idx)]!;
+  for (const [idx, alias] of [...customTags].sort(([a], [b]) => a - b)) {
+    const state = states[readCell(voxels, idx)]!;
     placements.push({
       x: idx % w,
       y: Math.floor(idx / (w * d)),

@@ -262,6 +262,7 @@ export const compileDirectoryStructure = (
   cache?: StructureCache,
   profileId = entryPath,
   blockSettings: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
+  signal?: AbortSignal,
 ) => {
   const { units, customModels, profiles, customModelPaths, modelSources } = collectStructureGraph(
     entryPath,
@@ -328,6 +329,7 @@ export const compileDirectoryStructure = (
     profileId,
     measureProp,
     blockSettings,
+    signal,
   );
   const variants: Readonly<Record<string, StructureProduct>> = Object.fromEntries(
     compileStructureDesignVariants(
@@ -342,6 +344,7 @@ export const compileDirectoryStructure = (
       profileId,
       measureProp,
       blockSettings,
+      signal,
     ),
   );
   const hookSet = hookPaths.filter((p) => !customModelPaths.has(p));

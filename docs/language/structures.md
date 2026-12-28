@@ -17,9 +17,9 @@ Use the shared `ashfox 1` header with an entry `structure` or a reusable `module
 - Declare [placement traits](model.md#placement-traits) once per structure when needed.
 - `density = 1 | 2;`: procedural multi-tile texture resolution (`16px` at `1`, `32px` at `2`, defaults to `2`).
 - `seed = 101;`: deterministic PRNG seed for `mix(...)` palettes, weathering, and surface grain.
-- `size = (9b, 13b, 9b);`: integer voxel dimensions (`1b..96b`, total volume `<= 131072`).
+- `size = (9b, 13b, 9b);`: positive integer dimensions up to `32767b` per axis, including the space below ground. The grid must fit unsigned 32-bit brick addresses. Compilation budgets account for expanded operations, cell work, resident memory and output bytes. Empty space needs no voxel pages.
 - `outputs { java_structure data_version = 3955; }`: Minecraft Java DataVersion written to `.nbt` (defaults to `3955`, Minecraft 1.21). Declare it at most once per structure.
-- `origin_y = -2;`: integer `-96b..0b` grid floor below ground. Author `y = origin_y` maps to the grid floor, so buried roots and basements sit under `y = 0` (floors with a negative `y` lower it further).
+- `origin_y = -2;`: integer `-32767b..0b` grid floor below ground. Author `y = origin_y` maps to the grid floor, so buried roots and basements sit under `y = 0` (floors with a negative `y` lower it further).
 - `params { w = 13; half = floor(w / 2); }`: typed scalar parameters and math helpers (`floor`, `ceil`, `round`, `min`, `max`, `abs`, `clamp`) usable in expressions and `(x, z)` / `(x, y, z)` coordinates.
 - Coordinates `(x, y, z)` are `0`-indexed voxels where `+y` is up and `-z` is north (`forward = north`).
 
