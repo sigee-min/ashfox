@@ -538,6 +538,7 @@ export type TypedSocketBinding = Readonly<{
 export type GeometryNodeKind =
   'bone' | 'cube' | 'plane' | 'taper' | 'wedge' | 'cylinder' | 'locator' | 'face';
 export type TypedGeometryBlock = Readonly<{
+  collision?: import('../../../model/identity').CollisionBoxes;
   patches?: readonly AssetFacePatch[];
   kind: 'typed-geometry-block';
   keyword: GeometryNodeKind;
@@ -752,6 +753,7 @@ export type InstantiatedGeometrySurface = Readonly<{
   span: SourceSpan;
 }>;
 export type InstantiatedGeometryNode = Readonly<{
+  collision?: import('../../../model/identity').CollisionBoxes;
   patches?: readonly AssetFacePatch[];
   kind: GeometryNodeKind;
   id: string;

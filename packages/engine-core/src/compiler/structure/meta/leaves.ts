@@ -1,11 +1,11 @@
 import type { EvaluatedGrid } from '../contract';
 import type { RegionalLeaf } from '../../../../../library/sdk/spec/regionalIndex';
 import type { Vec3 } from '../../../model/identity';
-import { add3, scale3 } from '../../../math/vec3';
+import { add3, scale3, sub3 } from '../../../math/vec3';
 import type { StructureGrid } from '../contract';
 import type { StructureCatalog } from '../tiles';
 import type { StructureFault } from '../interior/bearing';
-import { doorHingeCorner, trapdoorPivot } from '../mesh/subvoxel';
+import { doorHingeCorner, trapdoorPivot, shapeBoxSpecs } from '../mesh/subvoxel';
 import { cacheBlockState } from '../mesh/atlasTiles';
 import { OUTWARD } from '../spatial';
 
@@ -71,8 +71,19 @@ function columnBinder(
         return invalid(y + k);
     }
     const leaf = movingBlock(cell, lower, lid, slide);
-    leaves.set(leaf.id, leaf);
-    for (let k = 0; k < height; k++) leafCells[start + k * w * d] = leaf.id;
+    const column = Array.from({ length: height }, (_, k) => start + k * w * d);
+    const cover = column.some((i) => grid.states[grid.voxels[i]!]!.collision)
+      ? column.flatMap((i, k) => {
+          const v = grid.voxels[i]!;
+          const { parsed, facing } = states[v]!;
+          const offset = sub3(scale3([x, y + k, z], 16), leaf.pivot);
+          return shapeBoxSpecs(grid.states[v]!.descriptor, parsed, facing).map(
+            (b) => [...add3(offset, b.from), ...add3(offset, b.to)] as const,
+          );
+        })
+      : undefined;
+    leaves.set(leaf.id, cover ? { ...leaf, cover } : leaf);
+    for (const i of column) leafCells[i] = leaf.id;
   };
 }
 

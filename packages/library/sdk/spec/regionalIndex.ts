@@ -113,6 +113,8 @@ export interface RegionalVoxelDirectory {
   uv: number[][];
   collisions: {
     material: string;
+    /** Explicit physical boxes in cell sixteenths, independent of rendered faces. */
+    boxes?: readonly Box16[];
     /** AO, sky blocker, foliage, own sky sample, solid, raised barrier, emissive. */
     flags: number;
     climbable?: boolean;
@@ -692,6 +694,8 @@ export interface RegionalInterior {
 /** The spatial frame and the GLB moving node share id. Pivot in room grid sixteenths.
  * Rest is the authored value in degrees or sixteenths along the signed axis. Closed is zero. */
 export interface RegionalLeaf {
+  /** Visual opening coverage when collision differs from the rendered leaf. */
+  readonly cover?: readonly Box16[];
   readonly id: string;
   readonly pivot: RegionalPoint;
   readonly axis: RegionalPoint;
@@ -1569,6 +1573,7 @@ const checkLeaves = ({ id, leaves = [], interior, files, batch }: RegionalArchet
         pivot: wireRequired('vec3'),
         axis: wireRequired('vec3'),
         motion: wireRequired('enum', ['hinge', 'slide']),
+        cover: wireOptional('list'),
         rest: wireRequired('finite'),
         role: wireRequired('enum', ['exterior', 'interior']),
       },
@@ -1577,6 +1582,7 @@ const checkLeaves = ({ id, leaves = [], interior, files, batch }: RegionalArchet
     if (
       batch ||
       ids.has(leaf.id) ||
+      (leaf.cover && (!leaf.cover.length || !leaf.cover.every(validBox))) ||
       Math.hypot(...leaf.axis) !== 1 ||
       !files.some((f) => f.role === leaf.role + '.glb')
     )

@@ -599,6 +599,7 @@ pub trait SpatialVoxels: Send + Sync {
         &self,
         min: V,
         max: V,
+        displacement: V,
         movement: bool,
         limit: usize,
         visit: &mut dyn FnMut(VoxelBox) -> Option<()>,
@@ -941,6 +942,7 @@ impl SpatialWorld {
                 let cost = voxels.visit(
                     cast.min,
                     cast.max,
+                    cast.direction * cast.travel,
                     !matches!(q.probe, Probe::Point),
                     s.remaining,
                     &mut |b| {

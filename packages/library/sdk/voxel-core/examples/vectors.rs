@@ -105,6 +105,32 @@ fn main() -> Result<(), Error> {
         revision: 0,
     };
     let mut terrain = tiles;
+    let proxy = Block::resolved("wall", &pal, 1, 1, light, [0, 0], Surface::default())?
+        .with_boxes(&[[-8., -8., -8., 24., 24., 24.]])?;
+    let rows = [proxy];
+    let flat = [Tile {
+        placement: Placement::decode(&[0; 21])?,
+        ..tiles[0]
+    }];
+    let world = World::new(expected, &rows, &flat, budget)?;
+    let diagonal = [64. / 3f64.sqrt(); 3];
+    assert_eq!(world.ray([2.; 3], diagonal, 1)?, None);
+    let hit = world.ray([-36.5; 3], diagonal, 1)?.unwrap();
+    assert_eq!(hit.time, 36. / diagonal[0]);
+    assert_eq!(hit.normal, [-1, 0, 0]);
+    for axis in 0..3 {
+        for sign in [-1, 1] {
+            let mut origin = [-0.5; 3];
+            origin[axis] = 0.5 + 2. * f64::from(sign);
+            let mut normal = [0; 3];
+            normal[axis] = sign;
+            let v = normal.map(|n| -2. * f64::from(n));
+            let h = world.ray(origin, v, 1)?.unwrap();
+            assert_eq!((h.cell, h.time, h.normal), (Cell(0, [0; 3]), 0.5, normal));
+            let inside = world.ray([1.25; 3], v, 1)?.unwrap();
+            assert_eq!((inside.time, inside.normal), (0., [0; 3]));
+        }
+    }
     terrain[0].lighting = Lighting::Ground(&[0, 0]);
     for (state, phase) in [(1, 0), (5, 128)] {
         let rows = [Block::link("wall", &pal, state, &[1], &[light], [0, 0])?];

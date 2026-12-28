@@ -182,20 +182,29 @@ const resolvePalette = (
 ): ResolvedStructureUnit['palette'] => {
   const out: Record<string, StructurePaletteEntry> = {};
   for (const [key, entry] of Object.entries(unit.palette)) {
+    const collision = unit.collisions?.[key];
+    const resolve = (state: BlockState) =>
+      collision ? { ...scope.block(state), collision } : scope.block(state);
     if (entry.kind === 'design-ref') {
       const block = resolveMat(scope, key, entry);
       if (!/^[a-z][a-z0-9_]*$/u.test(block))
         return failAst(scope.file, entry.span, 'block reference', block);
-      out[key] = { kind: 'block', state: { block } };
+      out[key] = { kind: 'block', state: { block, collision } };
     } else if (entry.kind === 'mix') {
       out[key] = {
         kind: 'mix',
-        entries: entry.entries.map(({ state, weight }) => ({ state: scope.block(state), weight })),
+        entries: entry.entries.map(({ state, weight }) => ({
+          state: resolve(state),
+          weight,
+        })),
       };
     } else if (entry.kind === 'asset') {
-      out[key] = { ...entry, fallback: scope.block(entry.fallback) };
+      out[key] = {
+        ...entry,
+        fallback: { ...scope.block(entry.fallback), mountCollision: collision },
+      };
     } else {
-      out[key] = { kind: 'block', state: scope.block(entry.state) };
+      out[key] = { kind: 'block', state: resolve(entry.state) };
     }
   }
   return out;

@@ -50,6 +50,7 @@ const blockSolidBoxes = (desc: BlockDescriptor, state: PhysicsState): readonly L
 };
 
 const blockCollisionBoxes = (desc: BlockDescriptor, state: PhysicsState): readonly LocalBox16[] => {
+  if (desc.collision) return desc.collision;
   const solids = blockSolidBoxes(desc, state);
   return desc.shape === 'fence' || desc.shape === 'wall' ? raiseBarrier(solids) : solids;
 };
@@ -109,8 +110,11 @@ export const evaluationBlockAt = (
 export const hasStandSupport = (below: CellBlock, feet: CellBlock): boolean =>
   below?.standable === true || feet?.climbable === true;
 
+const obstructs = (block: CellBlock) =>
+  block && (block.collision ? block.collision.length > 0 : !block.passable);
+
 export const bodyObstruction = (feet: CellBlock, head: CellBlock): 0 | 1 | undefined =>
-  feet && !feet.passable ? 0 : head && !head.passable ? 1 : undefined;
+  obstructs(feet) ? 0 : obstructs(head) ? 1 : undefined;
 
 export const gridOccupancyQuery = (
   grid: PhysicsVoxelGrid & { readonly states: readonly GridState[] },
@@ -121,7 +125,9 @@ export const gridOccupancyQuery = (
   return {
     solidAt: (x, y, z) => {
       const v = voxelAt(grid, x, y, z);
-      return v <= 0 ? [] : blockSolidBoxes(descriptors[v]!, states[v]!);
+      return v <= 0
+        ? []
+        : (descriptors[v]!.collision ?? blockSolidBoxes(descriptors[v]!, states[v]!));
     },
     collisionAt: (x, y, z) => {
       const v = voxelAt(grid, x, y, z);

@@ -1,3 +1,4 @@
+import type { Box16 } from '../../../spec/regionalIndex';
 import { checkVoxel, type VoxelTileBounds } from '../../../spec/regionalVoxels';
 import { readVoxelRecords, voxelPlacement } from '../../../spec/voxelRecords';
 import { VoxelRuntime, type VoxelGeneration, type VoxelPoint } from './runtime';
@@ -20,9 +21,11 @@ interface VoxelResident {
 interface VoxelBlockRow {
   layer: number;
   name: string;
+  material: string;
   palette: number;
   state: number;
   solid: boolean;
+  boxes?: readonly Box16[];
   loss: number;
   emission: number;
   flags: number;
@@ -77,10 +80,12 @@ function voxelCatalog(
       const source = material.emission?.source;
       blocks.push({
         name: material.block,
+        material: collision.material,
         layer: material.layer ?? 0,
         palette: id,
         state: i + 1,
         solid: !!(collision.flags & 16),
+        boxes: collision.boxes,
         flags: collision.flags,
         albedo: material.albedo ?? [0, 0, 0],
         loss: Math.max(1, Math.round(255 * (1 - transmission))),
@@ -155,6 +160,7 @@ function linkVoxelBlocks(runtime: VoxelRuntime, blocks: VoxelBlockRow[]) {
       b.solid ? 0 : 63,
       b.flags,
       b.albedo,
+      b.boxes,
     );
   }
 }

@@ -69,6 +69,7 @@ export const collectPropInstances = (
     .filter((cp) => cp.y < maxY && Boolean(customModels[cp.assetAlias]))
     .map((cp) => ({
       assetKey: cp.assetAlias,
+      collision: grid.states[grid.voxels[(cp.y * d + cp.z) * w + cp.x]!]!.mountCollision,
       translation: [cp.x - w / 2 + 0.5, cp.y + originY, cp.z - d / 2 + 0.5] as const,
       rotation: northForwardInstanceYaw(cp.facing),
     }));

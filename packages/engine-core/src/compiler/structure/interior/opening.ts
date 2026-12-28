@@ -10,6 +10,13 @@ import { boxCellRange16, modelPivot, rotatedBoxBounds16, turnAngle } from './pro
 import { packCellKey } from '../spatial';
 import type { StructuralOccupancy } from './shellTypes';
 
+function physicalBounds(parts: ReturnType<typeof measureModelPhysics>['parts']) {
+  if (parts.some((p) => p.proxies))
+    return parts.flatMap(
+      (p) => p.proxies?.map((proxy) => proxy.box) ?? (p.node.kind === 'plane' ? [] : [p.box]),
+    );
+}
+
 export function measureFurniture(model: CompiledModel) {
   const { parts, colliders } = measureModelPhysics(model);
   const { leaves } = spatialModel(model.scene, colliders);
@@ -39,7 +46,7 @@ export function measureFurniture(model: CompiledModel) {
       max: scale3(box.max, 16),
       travel: paths.get(node.parentId!),
     }));
-  return { parts, furniture };
+  return { parts, furniture, collisionBoxes: physicalBounds(parts) };
 }
 
 // All distances below use sixteenths of a block, in the room frame.

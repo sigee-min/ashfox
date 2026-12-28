@@ -75,6 +75,28 @@ palette {
 - `asset(alias, fallback)` places an imported `.ashfox` model (`model Name { … }`) as an instanced mesh in GLB and `render` previews while writing the specified Minecraft fallback state into `.nbt`.
 - Block names must be in the closed structure block catalog. Any other name, including every `mix` option and `asset` fallback, fails with `structure.unknown-block` and a nearest-name suggestion; Ashfox never guesses a substitute block.
 
+### Collision by palette key
+
+Put one `collision` block per overridden key beside its `palette`. It applies to
+every use, including each outcome of a `mix`. For an exception, declare another
+key for the same material. Unknown, repeated or ambiguous targets are errors.
+
+```text
+palette { trim = stone_bricks; wall = stone_bricks; }
+collision trim { mode = exclude; }
+collision wall {
+  mode = proxy;
+  box { from = (0b, 0b, 0b); to = (1b, 0.5b, 1b); }
+}
+```
+
+Omission preserves the default solids. `exclude` takes no boxes and keeps the cell
+visible. `proxy` replaces the solids with one or more boxes. Measure in `b` from
+the minimum cell corner or the mounted asset's placement origin before rotation.
+Bounds are geometric. From `0b` to `1b` spans one block. Use finite coordinates
+with positive length on all three axes. A mount override leaves the imported model
+unchanged. Physics, sweeps, navigation and edits use the compiled shapes.
+
 ## Semantic layout and architectural ops
 
 Inside `prefab Name { … }` (or `export prefab Name { … }` in a `module`) and at the top level of `structure`, compose buildings using `{ key = value; }` blocks:

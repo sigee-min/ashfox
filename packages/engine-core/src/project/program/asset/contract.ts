@@ -217,6 +217,7 @@ export interface AssetFacePatch {
 }
 
 export interface AssetGeometryBlock {
+  readonly collision?: import('../../../model/identity').CollisionBoxes;
   readonly patches?: readonly AssetFacePatch[];
   readonly kind: 'geometry-block';
   readonly keyword: keyof typeof import('./geometryKinds').geometryKinds;

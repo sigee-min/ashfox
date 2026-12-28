@@ -72,6 +72,29 @@ const structure = compileStructureUnits(
   {},
   relativePosix,
 );
+{
+  const source = MULTI_LAYER_SOURCE.replace('oak_planks', 'stone_bricks').replace(
+    '  box',
+    `
+  collision oak { mode = exclude; }
+  collision glass { mode = proxy; box { from = (0b,0b,0b); to = (1b,0.5b,1b); } }
+  box`,
+  );
+  const parse = (s: string) => parseStructureSource(s, 'keep.ashfox');
+  for (const key of ['absent', 'glass'])
+    assert.throws(() => parse(source.replace('collision oak', 'collision ' + key)), /collision/);
+  const result = compileStructureUnits(
+    testStructureCatalog,
+    'keep.ashfox',
+    new Map([['keep.ashfox', parse(source)]]),
+    {},
+    relativePosix,
+  );
+  const boxes = result.playableMeta.colliders;
+  assert.ok(!boxes.some((b) => b.to[2] > 2 && b.to[1] > 1));
+  assert.ok(boxes.some((b) => b.from[0] === -1 && b.to[0] === 1 && b.to[1] === 2.5));
+  assert.ok(boxes.some((b) => b.to[1] === 5));
+}
 const glbA = buildStructureGlbBytes(structure, { includeLods: true });
 const glbB = buildStructureGlbBytes(structure, { includeLods: true });
 assert.equal(Buffer.from(glbA).subarray(0, 4).toString('utf8'), 'glTF');

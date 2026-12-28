@@ -20,7 +20,8 @@ import {
 
 const BASE_REQUIRED = ['id', 'kind', 'name', 'parentId', 'transform', 'visible'];
 const BASE_OPTIONAL = ['tags'];
-const CUBE_OPTIONAL = [...BASE_OPTIONAL, 'uvOffset', 'rescale', 'shade', 'lightEmission'];
+const PART_OPTIONAL = [...BASE_OPTIONAL, 'collision'];
+const CUBE_OPTIONAL = [...PART_OPTIONAL, 'uvOffset', 'rescale', 'shade', 'lightEmission'];
 const CUBE_SHAPE_KEYS = ['inflate', 'mirror', 'boxUv', 'faces'];
 const ORIENTED_BOX_KEYS = [
   'unrotatedFrom',
@@ -154,16 +155,16 @@ const NODE_SPECS: Readonly<Record<string, readonly [readonly string[], readonly 
   locator: [BASE_REQUIRED, [...BASE_OPTIONAL, 'ignoreInheritedScale', 'patch']],
   taper: [
     [...BASE_REQUIRED, 'bounds', 'topScale', 'axis', 'inflate', 'mirror', 'faces'],
-    [...BASE_OPTIONAL, 'reversed'],
+    [...PART_OPTIONAL, 'reversed'],
   ],
-  wedge: [[...BASE_REQUIRED, 'bounds', 'slope', 'inflate', 'mirror', 'faces'], BASE_OPTIONAL],
+  wedge: [[...BASE_REQUIRED, 'bounds', 'slope', 'inflate', 'mirror', 'faces'], PART_OPTIONAL],
   cylinder: [
     [...BASE_REQUIRED, 'origin', 'radius', 'radiusTop', 'height', 'sides', 'axis', 'faces'],
-    BASE_OPTIONAL,
+    PART_OPTIONAL,
   ],
   plane: [
     [...BASE_REQUIRED, 'size', 'sidedness', 'coverageId', 'faces'],
-    [...BASE_OPTIONAL, 'basis'],
+    [...PART_OPTIONAL, 'basis'],
   ],
 };
 
@@ -248,6 +249,13 @@ const validateLocatorFields = (record: ContractRecord, path: string, context: Co
     expectBoolean(record.ignoreInheritedScale, `${path}.ignoreInheritedScale`, context);
 };
 
+function validateCollisionBounds(record: ContractRecord, path: string, context: ContractContext) {
+  if (hasOwn(record, 'collision'))
+    expectArray(record.collision, path + '.collision', context)?.forEach((box, i) =>
+      validateAxisBounds(box, path + '.collision[' + i + ']', context),
+    );
+}
+
 const validateSceneNode = (value: unknown, path: string, context: ContractContext): void => {
   if (!isClosedContractRecord(value)) {
     reject(context, path, `${path} must be a scene node object.`);
@@ -289,6 +297,7 @@ const validateSceneNode = (value: unknown, path: string, context: ContractContex
     reject(context, `${path}.kind`, `Unsupported scene node kind "${kind}".`, 'scene.invalid_kind');
   }
   if (!record) return;
+  validateCollisionBounds(record, path, context);
   expectString(record.id, `${path}.id`, context);
   expectString(record.name, `${path}.name`, context);
   expectNullableString(record.parentId, `${path}.parentId`, context);

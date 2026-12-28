@@ -129,7 +129,11 @@ export function bindLeafPalette(
       const offset = 16 * (i * count + j);
       if (pose) {
         matrix.multiplyMatrices(spot, pose.matrix).multiply(quantization).toArray(data, offset);
-        box.union(pose.bounds.clone().applyMatrix4(spot));
+        box.union(
+          pose.boxes.length
+            ? pose.bounds.clone().applyMatrix4(spot)
+            : mesh.geometry.boundingBox!.clone().applyMatrix4(matrix),
+        );
       } else matrix.multiplyMatrices(spot, quantization).toArray(data, offset);
       history.changed(i * count + j);
       texture.addUpdateRange(offset, 16);

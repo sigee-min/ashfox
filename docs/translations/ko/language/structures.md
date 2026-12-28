@@ -55,6 +55,21 @@
 - `asset(alias, fallback)`은 GLB·`render` 미리보기에서는 import한 커스텀 `.ashfox` 모델(`model Name { … }`)을 인스턴싱 배치하고 `.nbt`에서는 지정한 Minecraft 폴백 상태로 기록합니다.
 - 블록 이름은 닫힌 구조물 블록 카탈로그에 있어야 합니다. 그 밖의 이름은 `mix` 항목과 `asset` 폴백을 포함해 모두 `structure.unknown-block` 진단과 가장 가까운 이름 제안으로 실패하며, Ashfox는 대체 블록을 추측하지 않습니다.
 
+### 팔레트 키별 충돌
+
+`palette`와 같은 범위에 바꿀 키마다 `collision` 블록을 하나 둡니다. `mix`의 모든 결과를 포함해 해당 키를 쓰는 모든 곳에 적용됩니다. 예외가 필요하면 같은 재질에 다른 키를 지정하세요. 없거나 중복되거나 모호한 대상은 오류입니다.
+
+```text
+palette { trim = stone_bricks; wall = stone_bricks; }
+collision trim { mode = exclude; }
+collision wall {
+  mode = proxy;
+  box { from = (0b, 0b, 0b); to = (1b, 0.5b, 1b); }
+}
+```
+
+생략하면 기본 충돌체를 유지합니다. `exclude`는 상자 없이 쓰며 셀은 그대로 보입니다. `proxy`는 하나 이상의 상자로 충돌체를 대체합니다. 회전 전 셀의 최소 모서리 또는 장착한 에셋의 배치 원점에서 `b` 단위로 측정합니다. 끝점은 기하학적 경계이므로 `0b`부터 `1b`까지가 한 블록입니다. 좌표는 유한해야 하고 세 축 모두 길이가 양수여야 합니다. 장착된 에셋의 충돌체를 바꿔도 가져온 모델은 그대로입니다. 물리 판정, 스윕, 경로 탐색과 편집은 컴파일된 형상을 사용합니다.
+
 ## 시맨틱 레이아웃과 건축 연산
 
 `prefab Name { … }`(모듈에서는 `export prefab Name { … }`)와 `structure` 최상위에서 `{ key = value; }` 블록으로 건축을 구성합니다.

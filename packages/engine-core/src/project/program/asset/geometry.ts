@@ -1,3 +1,5 @@
+import type { CollisionBoxes } from '../../../model/identity';
+import { readCollision } from '../syntax/collision';
 import { readFacePatch } from './patch';
 import { freeze } from '../../../immutable';
 import { join, readBraced, readProperty, type AssetReader, type Token } from './parserSupport';
@@ -26,12 +28,31 @@ const readGeometrySurfaceBinding = (reader: AssetReader): AssetGeometrySurfaceBi
   });
 };
 
-const statements = (reader: AssetReader, cube = false) => {
+const statements = (reader: AssetReader, kind?: AssetGeometryBlock['keyword']) => {
+  let collision: CollisionBoxes | undefined;
   const patches: ReturnType<typeof readFacePatch>[] = [];
   const items: AssetGeometryStatement[] = [];
   const close = readBraced(reader, 'geometry', () => {
     const token = reader.current();
-    if (cube && reader.checkWord('patch')) patches.push(readFacePatch(reader));
+    if (kind && geometryKinds[kind].role === 'primitive' && reader.checkWord('collision')) {
+      const stmt = reader.namedBlock();
+      if (collision || stmt.name !== null) {
+        reader.fail(
+          'asset.invalid-geometry-property',
+          'Expected one unnamed collision block per part.',
+          token,
+        );
+        reader.abort();
+      }
+      collision = readCollision(stmt, '', 'unit', (_, span, expected, actual) => {
+        reader.failSpan(
+          'asset.invalid-geometry-property',
+          `Expected ${expected}, got ${actual}.`,
+          span,
+        );
+        return reader.abort();
+      });
+    } else if (kind === 'cube' && reader.checkWord('patch')) patches.push(readFacePatch(reader));
     else if (reader.checkWord('surface')) items.push(readGeometrySurfaceBinding(reader));
     else if (reader.assignment())
       items.push(freeze({ ...readProperty(reader), kind: 'geometry-property' as const }));
@@ -42,14 +63,14 @@ const statements = (reader: AssetReader, cube = false) => {
       reader.recover();
     }
   });
-  return { statements: freeze(items), patches, close };
+  return { statements: freeze(items), patches, collision, close };
 };
 
 const block = (reader: AssetReader): AssetGeometryBlock => {
   const start = reader.take();
   const keyword = start.value as AssetGeometryBlock['keyword'];
   const id = reader.id('Expected a geometry node name.').value;
-  const body = statements(reader, keyword === 'cube');
+  const body = statements(reader, keyword);
   const props = body.statements.filter((s) => s.kind === 'geometry-property');
   const schema = declarationSchemas.geometry[keyword]!;
   readFields(
@@ -62,6 +83,7 @@ const block = (reader: AssetReader): AssetGeometryBlock => {
   );
   return freeze({
     kind: 'geometry-block',
+    ...(body.collision && { collision: body.collision }),
     ...(body.patches.length ? { patches: body.patches } : {}),
     keyword,
     id,

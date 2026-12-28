@@ -1,3 +1,4 @@
+import { readCollision } from '../program/syntax/collision';
 import { bindFields, openExpressions } from '../program/syntax/domainFields';
 import { SourceFailureError } from '../source/failure';
 import { readAssetTraits } from '../program/syntax/designReader';
@@ -59,6 +60,7 @@ interface StructureDraft {
   readonly records: Record<string, import('../program/syntax/schemas').TypedDesign>;
   readonly rawDesigns: Record<string, Record<string, AshfoxExpr>>;
   readonly designChecks: Record<string, readonly DesignCheck[]>;
+  readonly collisions: Map<string, AshfoxNamedBlock>;
   readonly palette: Record<string, StructurePaletteEntry | StructureDesignRef>;
   readonly prefabs: StructurePrefab<StructureDesignRef>[];
   readonly prefabNames: Set<string>;
@@ -186,6 +188,12 @@ const readNamedDecl = (stmt: AshfoxNamedBlock, exported: boolean, draft: Structu
   if (!exported && stmt.blockKind === 'palette' && stmt.name === null) {
     return readPalette(stmt.block, draft);
   }
+  if (!exported && stmt.blockKind === 'collision') {
+    if (!stmt.name || draft.collisions.has(stmt.name))
+      return failAst(draft.file, stmt.span, 'unique collision palette key', stmt.name ?? 'missing');
+    draft.collisions.set(stmt.name, stmt);
+    return;
+  }
   if (exported || draft.kind === 'module') {
     failAst(draft.file, stmt.span, 'export prefab declaration', stmt.blockKind);
   }
@@ -217,6 +225,7 @@ const readEntryBlock = (stmt: AshfoxNamedBlock, draft: StructureDraft): void => 
     'prefab',
     'params',
     'palette',
+    'collision',
     'outputs',
     'preview',
     'look',
@@ -286,6 +295,7 @@ const createStructureDraft = (file: string, kind: 'structure' | 'module'): Struc
   rawDesigns: {},
   designChecks: {},
   palette: {},
+  collisions: new Map(),
   prefabs: [],
   prefabNames: new Set(),
   ops: [],
@@ -304,6 +314,13 @@ const buildStructureUnit = (
   hookAliases: readonly string[],
   look: StructureSourceUnit['look'],
 ): StructureSourceUnit => {
+  const collisions = Object.fromEntries(
+    [...draft.collisions].map(([key, stmt]) => {
+      if (!Object.hasOwn(draft.palette, key))
+        return failAst(draft.file, stmt.span, 'declared collision palette key', key);
+      return [key, readCollision(stmt, draft.file, 'block', failAst)];
+    }),
+  );
   const paramSources = nonEmptyRecord(draft.paramSources);
   const rawDesigns = nonEmptyRecord(draft.rawDesigns);
   const designChecks = nonEmptyRecord(draft.designChecks);
@@ -328,6 +345,7 @@ const buildStructureUnit = (
     ...(draft.originY !== null && draft.originY < 0 ? { originY: draft.originY } : {}),
     dataVersion: javaDataVersion(draft.outputs, draft.file) ?? DEFAULT_DATA_VERSION,
     palette: draft.palette,
+    ...(draft.collisions.size && { collisions }),
     prefabs: draft.prefabs,
     ops: draft.ops,
   });

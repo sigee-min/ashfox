@@ -1,3 +1,4 @@
+import type { Box16 } from '../../../spec/regionalIndex';
 import type { DeltaCell } from '../../../spec/gameplay/delta';
 import {
   voxelRange,
@@ -40,6 +41,7 @@ interface VoxelAbi extends VoxelRecordAbi {
     r: number,
     g: number,
     b: number,
+    nameLength: number,
   ): number;
   tile(
     x: number,
@@ -251,9 +253,19 @@ class VoxelRuntime {
     navigation: number,
     flags: number,
     albedo: VoxelPoint,
+    boxes?: readonly Box16[],
   ) {
+    const text = this.encoder.encode(name);
+    const bytes = boxes ? new Uint8Array(text.length + 48 * boxes.length) : text;
+    if (boxes) {
+      bytes.set(text);
+      const view = new DataView(bytes.buffer, text.length);
+      boxes.forEach((box, i) =>
+        box.forEach((value, j) => view.setFloat64(i * 48 + j * 8, value, true)),
+      );
+    }
     const id = voxelResult(
-      voxelInput(this.abi, this.encoder.encode(name)).block(
+      voxelInput(this.abi, bytes).block(
         palette,
         state,
         mask,
@@ -265,6 +277,7 @@ class VoxelRuntime {
         albedo[0],
         albedo[1],
         albedo[2],
+        text.length,
       ),
     );
     this.names[id] = name;

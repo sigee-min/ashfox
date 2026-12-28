@@ -204,7 +204,11 @@ export const solveBlockConnections = (
             entry.sourceNamespace,
           )
         : resolveConnState(orig, palette, size, x, y, z, entry, shape);
-    voxels[idx] = internGridState(blocks, states, stateToIdx, next);
+    voxels[idx] = internGridState(blocks, states, stateToIdx, {
+      ...next,
+      collision: states[v]!.collision,
+      mountCollision: states[v]!.mountCollision,
+    });
   }
 };
 

@@ -138,26 +138,22 @@ const resolvePlacement = (
     });
   }
   const { parts, colliders } = measureModelPhysics(model, authored);
-  const hooks =
-    colliders.colliders.length === 0 && model.damageState === undefined
-      ? framedHooks
-      : {
-          ...(framedHooks ?? emptyHooksDocument(model.name)),
-          ...(colliders.colliders.length > 0 ? { colliders } : {}),
-          ...(model.damageState ? { damageState: model.damageState } : {}),
-        };
-  const grip = hooks?.anchors.find((a) => a.props.hand === 'main');
+  const hooks = {
+    ...(framedHooks ?? emptyHooksDocument(model.name)),
+    colliders,
+    ...(model.damageState ? { damageState: model.damageState } : {}),
+  };
+  const grip = hooks.anchors.find((a) => a.props.hand === 'main');
   return {
     parts,
     hooks,
-    telemetry:
-      authored && hooks
-        ? {
-            ...authored,
-            armor: hooks.meta.some((m) => isArmorPieceMetaSchema(m.schema)),
-            ...(grip && { grip: { origin: grip.position, normal: grip.normal } }),
-          }
-        : authored,
+    telemetry: authored
+      ? {
+          ...authored,
+          armor: hooks.meta.some((m) => isArmorPieceMetaSchema(m.schema)),
+          ...(grip && { grip: { origin: grip.position, normal: grip.normal } }),
+        }
+      : authored,
   };
 };
 

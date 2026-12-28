@@ -110,7 +110,9 @@ const checkLid = async (
     layers: ['model'],
     limit: 1,
   } as const;
-  assert.equal(spatial.query(sight).hits[0]?.frame, 'lid');
+  const hit = spatial.query(sight).hits[0]!;
+  assert.equal(hit.frame, 'lid');
+  assert.ok(Math.abs(hit.fraction * 1.25 - (1.5 - 13 / 16)) < 1e-6);
   assert.equal(spatial.poseLeaf(pose), 1);
   assert.equal(spatial.query(sight).status, 'miss');
   spatial.evict(tile.x, tile.z);
@@ -1390,7 +1392,17 @@ const run = async (root: string): Promise<void> => {
   const kit = BANDED.replace('export prop', `export prop chest = "${chestPath}"; export prop`);
   const crates = 'populate crates { along = main; use = k.chest; count = 1; }';
   const village = WORLD.replace('preview gate', crates + ' preview gate');
-  const workspace = openWorkspace(regionalSource({ 'a/kit.ashfox': kit, 'a/w.ashfox': village }));
+  const chestSource = readFileSync(
+    join(__dirname, '../../../library', chestPath + '.ashfox'),
+    'utf8',
+  );
+  const lid = 'collision { mode = proxy; box { from = (0u,0u,0u); to = (14u,3u,8u); } }';
+  const workspace = openWorkspace(
+    regionalSource(
+      { 'a/kit.ashfox': kit, 'a/w.ashfox': village },
+      new Map([[chestPath, chestSource.replace('cube lid {', 'cube lid { ' + lid)]]),
+    ),
+  );
   const file = virtualLibraryLogicalPath(chestPath);
   const crate = workspace.compile(file);
   assert.equal(crate.kind, 'model');

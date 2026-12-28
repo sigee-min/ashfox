@@ -20,6 +20,7 @@ export type ProfileSocket = CompiledAnchor;
 export interface AssetProfile extends AssetTraits {
   readonly id: string;
   readonly bounds: Aabb;
+  readonly collisionBoxes?: readonly Aabb[];
   readonly furniture?: readonly (Aabb & { readonly travel?: PartTravel })[];
   readonly footprint: CellMask;
   readonly supportSurfaces: readonly SupportRect[];

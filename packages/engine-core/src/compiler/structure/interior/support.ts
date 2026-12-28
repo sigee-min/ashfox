@@ -467,7 +467,10 @@ export const buildCustomMounts = (
   const { profile, material } = spec;
   const colliders =
     profile && material && profile.collision !== 'none' && profile.collision !== 'flat'
-      ? modelVolumes(profile, spec, at_16).map((box) => ({ ...box, material }))
+      ? modelVolumes(profile, spec, at_16, true).map((box) => ({
+          ...box,
+          material,
+        }))
       : undefined;
   return [
     {

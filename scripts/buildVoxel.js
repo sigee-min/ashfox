@@ -61,7 +61,7 @@ function instantiate(bytes, arena) {
     summary: 0,
     grid: 7,
     placement: 0,
-    block: 11,
+    block: 12,
     tile: 8,
     open: 6,
     support: 4,
@@ -150,7 +150,8 @@ function replay(bytes, [palette, ...steps]) {
   input(palette);
   assert.equal(api.palette(0, -1), 0);
   input(Buffer.from('wall'));
-  for (const state of [1, 2]) assert.equal(api.block(0, state, 1, 4, 255, 0, 0, 0, 0, 0, 0), state);
+  for (const state of [1, 2])
+    assert.equal(api.block(0, state, 1, 4, 255, 0, 0, 0, 0, 0, 0, 4), state);
   const tile = Buffer.alloc(21 + 512 + 4096 * 2 + 2);
   tile[21] = tile[21 + 512] = tile[tile.length - 2] = 1;
   tile[12] = 17;

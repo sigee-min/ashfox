@@ -69,6 +69,23 @@ impl Bounds {
             .then_some((enter.max(0.), if enter < 0. { [0; 3] } else { normal }))
     }
 }
+impl Block<'_> {
+    fn bounds(&self, index: usize) -> Option<Bounds> {
+        if !self.boxes.is_empty() {
+            let b = self.boxes.get(index)?;
+            return Some(Bounds {
+                min: core::array::from_fn(|i| b[i] / 16.),
+                max: core::array::from_fn(|i| b[i + 3] / 16.),
+            });
+        }
+        let shape = self.palette.state(self.state)?.boxes().get(index)?;
+        let point = |r: [u8; 3]| r.map(|rank| f64::from(fraction(self.palette, rank)));
+        Some(Bounds {
+            min: point(shape.low),
+            max: point(shape.high),
+        })
+    }
+}
 impl World<'_> {
     /// Local solid bounds for exact shape queries in an engine's spatial index.
     pub fn cell_box(&self, cell: Cell, index: usize) -> Result<Option<Bounds>, Error> {
@@ -79,12 +96,7 @@ impl World<'_> {
         if block.mask == 0 {
             return Ok(None);
         }
-        let state = block.palette.state(block.state).ok_or(Error::Palette)?;
-        let point = |r: [u8; 3]| r.map(|rank| f64::from(fraction(block.palette, rank)));
-        Ok(state.boxes().get(index).map(|shape| Bounds {
-            min: point(shape.low),
-            max: point(shape.high),
-        }))
+        Ok(block.bounds(index))
     }
     fn intersect(
         &self,
@@ -102,18 +114,22 @@ impl World<'_> {
         if b.mask & mask == 0 {
             return;
         }
-        let point =
-            |r: [u8; 3]| core::array::from_fn(|a| p.1[a] as f64 + fraction(b.palette, r[a]) as f64);
-        for shape in b.palette.state(b.state).unwrap().boxes() {
-            let mut solid = Bounds {
-                min: point(shape.low),
-                max: point(shape.high),
-            };
+        let mut index = 0;
+        while let Some(mut solid) = b.bounds(index) {
+            index += 1;
+            for a in 0..3 {
+                solid.min[a] += f64::from(p.1[a]);
+                solid.max[a] += f64::from(p.1[a]);
+            }
             if b.surface.flags & 32 != 0 && bounds.min != bounds.max {
                 solid.max[1] = p.1[1] as f64 + 1.5;
             }
             if let Some((time, normal)) = bounds.contact(v, solid)
-                && best.is_none_or(|h| time < h.time)
+                && best.is_none_or(|h| {
+                    // Equal contacts follow the exhaustive sweep's row order.
+                    let row = |Cell(_, [x, y, z])| (y, z, x);
+                    time < h.time || (time == h.time && row(p) < row(h.cell))
+                })
             {
                 *best = Some(Hit {
                     cell: p,
@@ -183,6 +199,8 @@ impl World<'_> {
             if hi[a] as f64 == bounds.max[a] + v[a].max(0.) && v[a] == 0. {
                 hi[a] -= 1;
             }
+            lo[a] = lo[a].saturating_sub(self.overhang[a]);
+            hi[a] = hi[a].saturating_add(self.overhang[a]);
         }
         let mut best = None;
         let mut credit = self.budget.steps;
@@ -226,35 +244,59 @@ impl World<'_> {
         self.closest(|f| self.ray_local(f.id, f.local(origin), f.inverse_vector(v), mask))
     }
     fn ray_local(&self, id: u64, origin: Point, v: Point, mask: u32) -> Result<Option<Hit>, Error> {
+        let point = Bounds {
+            min: origin,
+            max: origin,
+        };
+        let mut hit = None;
+        let mut credit = self.budget.steps;
         let mut cell = start(origin)?;
         let step = v.map(|x| if x > 0. { 1 } else { -1 });
-        let mut next = [f64::INFINITY; 3];
-        for a in 0..3 {
-            if v[a] != 0. {
-                next[a] = (cell[a] as f64 + if step[a] > 0 { 1. } else { 0. } - origin[a]) / v[a];
+        let entry = |a: usize, coordinate: i32| {
+            if v[a] == 0. {
+                return f64::INFINITY;
             }
-        }
-        for _ in 0..self.budget.steps {
-            let mut hit = None;
-            self.intersect(
-                self.cell(Cell(id, cell))?,
-                Cell(id, cell),
-                Bounds {
-                    min: origin,
-                    max: origin,
-                },
-                v,
-                mask,
-                &mut hit,
-            );
+            (f64::from(coordinate) + if step[a] > 0 { 1. } else { 0. } - origin[a]) / v[a]
+        };
+        let mut next: Point = core::array::from_fn(|a| entry(a, cell[a]));
+        while credit > 0 {
+            credit -= 1;
+            let owner = Cell(id, cell);
+            let block = self.cell(owner)?;
+            if block != 0 {
+                self.intersect(block, owner, point, v, mask, &mut hit);
+            }
+            if self.overhang != [0; 3] {
+                let range = |a: usize| {
+                    cell[a].saturating_sub(self.overhang[a])
+                        ..=cell[a].saturating_add(self.overhang[a])
+                };
+                for y in range(1) {
+                    for z in range(2) {
+                        for x in range(0) {
+                            let p = Cell(id, [x, y, z]);
+                            if p == owner {
+                                continue;
+                            }
+                            credit = credit.checked_sub(1).ok_or(Error::Capacity)?;
+                            let block = self.cell(p)?;
+                            if block != 0 && !self.blocks[block as usize - 1].boxes.is_empty() {
+                                self.intersect(block, p, point, v, mask, &mut hit);
+                            }
+                        }
+                    }
+                }
+            }
+            // The neighbourhood already covers the full reach at this entry.
+            // A proxy may hit beyond the cell, where a closer solid can still win.
             let t = next[0].min(next[1]).min(next[2]);
-            if hit.is_some() || t > 1. {
+            if t > 1. || hit.is_some_and(|h| t > h.time) {
                 return Ok(hit);
             }
             for a in 0..3 {
                 if next[a] == t {
                     cell[a] = cell[a].checked_add(step[a]).ok_or(Error::Coordinate)?;
-                    next[a] += 1. / v[a].abs();
+                    next[a] = entry(a, cell[a]);
                 }
             }
         }

@@ -11,8 +11,11 @@ export const withBlockFacing = (state: import('./block').BlockState, facing: Car
 export const withBlockProperties = (
   state: import('./block').BlockState,
   patch: Readonly<Record<string, string>>,
-) =>
-  toBlockState(
+) => ({
+  collision: state.collision,
+  mountCollision: state.mountCollision,
+  ...toBlockState(
     { name: state.block, properties: { ...blockProperties(state), ...patch } },
     state.sourceNamespace,
-  );
+  ),
+});

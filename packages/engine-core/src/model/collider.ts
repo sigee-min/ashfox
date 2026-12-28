@@ -1,5 +1,5 @@
 import { freeze } from '../immutable';
-import { scale3, sub3 } from '../math/vec3';
+import { add3, scale3, sub3 } from '../math/vec3';
 import { effectivelyVisibleGraphNodeIds } from '../sceneVisibility';
 import { compareText } from '@ashfox/internal-contracts';
 import type { GameSolid, GameSpace } from '../../../library/sdk/spec/gameNested';
@@ -7,7 +7,13 @@ import type { CompiledModel } from './compiled';
 import { buildHitZoneGeometry, type CompiledHitZone, type ModelHitZone } from './hitzone';
 import type { Vec3 } from './identity';
 import { localCorners, restPoint } from './measurement/geometry';
-import { nodeOrigin, type SceneGraph, type SceneNode } from './scene';
+import {
+  cubeGeometryPivot,
+  cubeUnrotatedBounds,
+  nodeOrigin,
+  type SceneGraph,
+  type SceneNode,
+} from './scene';
 import type { AssetAuthoringTelemetry } from './telemetry';
 
 export interface ModelAabb {
@@ -30,6 +36,7 @@ export interface MeasuredPart {
   readonly box: ModelAabb;
   readonly vertices: readonly Vec3[];
   readonly local: readonly Vec3[];
+  readonly proxies?: readonly { local: readonly Vec3[]; box: ModelAabb }[];
 }
 
 export const partBounds = (points: readonly Vec3[]): ModelAabb => {
@@ -42,6 +49,38 @@ export const partBounds = (points: readonly Vec3[]): ModelAabb => {
     }
   return points.length ? { min, max } : { min: [0, 0, 0], max: [0, 0, 0] };
 };
+const proxyCorners = (node: SceneNode, point: (p: Vec3) => Vec3) => {
+  if (!node.collision || node.kind === 'bone' || node.kind === 'locator') return;
+  const origin =
+    node.kind === 'cube'
+      ? cubeUnrotatedBounds(node).from
+      : node.kind === 'cylinder'
+        ? node.origin
+        : node.kind === 'plane'
+          ? ([0, 0, 0] as const)
+          : node.bounds.from;
+  const offset = sub3(
+    origin,
+    node.kind === 'cube' ? cubeGeometryPivot(node) : node.transform.pivot,
+  );
+  return node.collision.map(({ from, to }) => {
+    const points: Vec3[] = [];
+    for (const x of [from[0], to[0]])
+      for (const y of [from[1], to[1]])
+        for (const z of [from[2], to[2]]) {
+          const p = add3(offset, [x, y, z]);
+          if (node.kind !== 'plane') points.push(point(p));
+          else {
+            const { uAxis, vAxis, normal } = node.basis;
+            points.push(
+              point(add3(add3(scale3(uAxis, p[0]), scale3(vAxis, p[1])), scale3(normal, p[2]))),
+            );
+          }
+        }
+    return points;
+  });
+};
+
 const measurePart = (
   node: SceneNode,
   nodes: Readonly<Record<string, SceneNode>>,
@@ -57,9 +96,15 @@ const measurePart = (
     owner = parent.parentId;
   }
   const origin: Vec3 = chain[0] ? nodeOrigin(chain[0]) : [0, 0, 0];
-  const local = verts.map((v) => sub3(restPoint(v, [node]), origin));
-  const vertices = local.map((v) => scale3(restPoint(v, chain), unitScale));
-  return { node, vertices, local, box: partBounds(vertices) };
+  const point = (v: Vec3) => sub3(restPoint(v, [node]), origin);
+  const local = verts.map(point);
+  const world = (v: Vec3) => scale3(restPoint(v, chain), unitScale);
+  const proxies = proxyCorners(node, point)?.map((local) => ({
+    local,
+    box: partBounds(local.map(world)),
+  }));
+  const vertices = local.map(world);
+  return { node, vertices, local, proxies, box: partBounds(vertices) };
 };
 
 type Box = Extract<ModelCollider, { shape: 'box' }>;
@@ -95,17 +140,19 @@ const mergeRows = (boxes: readonly Box[], axis: 0 | 1 | 2): Box[] => {
 const solids = (parts: readonly MeasuredPart[]): ModelCollider[] => {
   let boxes: Box[] = [];
   const hulls: ModelCollider[] = [];
-  for (const { node, local } of parts) {
-    if (node.kind === 'plane') continue;
-    const bone = node.parentId ?? node.id;
-    const vertices = local.map((v) => scale3(v, MODEL_UNIT_METERS));
-    const bounds = partBounds(vertices);
-    if (
-      node.kind === 'cube' &&
-      vertices.every((v) => axes.every((i) => v[i] === bounds.min[i] || v[i] === bounds.max[i]))
-    )
-      boxes.push({ shape: 'box', bone, ...bounds });
-    else hulls.push({ shape: 'convex', bone, vertices });
+  for (const part of parts) {
+    const { node, proxies } = part;
+    for (const { local } of proxies ?? (node.kind === 'plane' ? [] : [part])) {
+      const bone = node.parentId ?? node.id;
+      const vertices = local.map((v) => scale3(v, MODEL_UNIT_METERS));
+      const bounds = partBounds(vertices);
+      if (
+        (proxies || node.kind === 'cube') &&
+        vertices.every((v) => axes.every((i) => v[i] === bounds.min[i] || v[i] === bounds.max[i]))
+      )
+        boxes.push({ shape: 'box', bone, ...bounds });
+      else hulls.push({ shape: 'convex', bone, vertices });
+    }
   }
   let count;
   do {

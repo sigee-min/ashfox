@@ -205,6 +205,7 @@ export interface StructureBakedBatch {
 }
 
 export interface StructurePropInstance {
+  readonly collision?: import('../../model/identity').CollisionBoxes;
   readonly occurrence?: string;
   readonly assetKey: string;
   readonly translation: Vec3;
@@ -390,6 +391,7 @@ export type BlockInteractKind =
   Exclude<BlockDefinition['interact'], 'sleep' | 'repair' | undefined> | 'bed' | 'anvil' | null;
 
 export interface BlockDescriptor extends BlockPhysicsFlags {
+  readonly collision?: import('../../model/identity').CollisionBoxes;
   readonly boxes: BlockDefinition['boxes'];
   readonly overlay: boolean;
   readonly clinging: boolean;

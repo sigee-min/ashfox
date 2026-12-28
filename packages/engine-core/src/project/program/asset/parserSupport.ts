@@ -28,6 +28,7 @@ export type Token = ProgramToken;
 export class ParserAbort extends Error {}
 
 export interface AssetReader {
+  readonly namedBlock: () => import('../syntax/blockAst').AshfoxNamedBlock;
   readonly source: string;
   readonly current: () => Token;
   readonly end: () => boolean;

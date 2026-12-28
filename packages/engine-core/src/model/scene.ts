@@ -10,6 +10,7 @@ export interface Transform {
 }
 
 interface NodeBase {
+  collision?: import('./identity').CollisionBoxes;
   id: EntityId;
   name: string;
   parentId: EntityId | null;

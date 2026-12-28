@@ -254,12 +254,17 @@ export class Parser implements AssetReader {
     };
   }
 
-  private traits(kind: AssetSourceUnit['kind'], decls: UnitDeclarations): void {
-    if (kind !== 'asset' || decls.traits)
-      this.fail('asset.invalid-declaration', 'Expected a single traits block on a model.');
+  namedBlock = () => {
     const state = this.blockState(new Set());
     const stmt = parseNamedBlock(state);
     this.index = state.index;
+    return stmt;
+  };
+
+  private traits(kind: AssetSourceUnit['kind'], decls: UnitDeclarations): void {
+    if (kind !== 'asset' || decls.traits)
+      this.fail('asset.invalid-declaration', 'Expected a single traits block on a model.');
+    const stmt = this.namedBlock();
     stmt.block.statements.forEach(() => this.count());
     decls.traits = readAssetTraits(stmt, this.path, (message, span) => {
       this.failSpan('asset.invalid-traits', message, span);

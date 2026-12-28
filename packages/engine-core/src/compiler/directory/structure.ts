@@ -136,7 +136,7 @@ const compileImportedModel = (
     packages,
   );
   if (resolved.failure) throw new SourceFailureError(resolved.failure.diagnostics);
-  const { parts, furniture } = measureFurniture(compiled.model);
+  const { parts, furniture, collisionBoxes } = measureFurniture(compiled.model);
   const profile = buildAssetProfile(
     assetProfileId(entry),
     entryUnit.traits,
@@ -153,7 +153,7 @@ const compileImportedModel = (
     modelPath,
     Object.freeze({
       model: compiled.model,
-      profile: deepFreeze({ ...profile, furniture }),
+      profile: deepFreeze({ ...profile, furniture, collisionBoxes }),
       closurePaths,
     }),
     { packagesKey, sources: new Map(closurePaths.map((p) => [p, closure.get(p)!.source])) },

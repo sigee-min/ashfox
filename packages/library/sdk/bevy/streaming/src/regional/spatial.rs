@@ -280,8 +280,12 @@ impl OpenWorld {
                             .spawn(async move {
                                 let mut body = read_spatial(&data).map_err(|e| e.to_string())?;
                                 if editable {
-                                    body.boxes
-                                        .retain(|b| b.0 != Layer::Structure || b.8.is_some());
+                                    body.boxes.retain(|b| {
+                                        b.0 != Layer::Structure
+                                            || b.8
+                                                .as_ref()
+                                                .is_some_and(|key| !key.starts_with("cell/"))
+                                    });
                                 }
                                 Ok(body)
                             })
@@ -407,6 +411,7 @@ impl SpatialVoxels for Cells {
         &self,
         min: DVec3,
         max: DVec3,
+        displacement: DVec3,
         movement: bool,
         limit: usize,
         visit: &mut dyn FnMut(VoxelBox) -> Option<()>,
@@ -419,34 +424,62 @@ impl SpatialVoxels for Cells {
         for &(p, size) in &self.frames {
             let [tx, ty, tz] = p.translation.map(f64::from);
             let origin = DVec3::new(tx, ty * 0.5, tz);
-            let local = |v: DVec3| {
-                let mut a = v / self.meters - origin;
+            let local = |mut a: DVec3| {
                 for _ in 0..p.yaw() {
                     a = DVec3::new(a.z, a.y, -a.x)
                 }
                 a
             };
-            let (a, b) = (local(min), local(max));
-            let mut low = (a.min(b) - DVec3::Y * if movement { 0.5 } else { 0. })
-                .ceil()
-                .as_ivec3()
-                .saturating_sub(bevy::math::IVec3::ONE);
-            let mut high = a.max(b).floor().as_ivec3();
-            if let Some(size) = size {
-                low = low.max(bevy::math::IVec3::ZERO);
-                high = high.min(bevy::math::IVec3::from_array(size) - bevy::math::IVec3::ONE);
-            }
-            if low.cmpgt(high).any() {
+            let a = local(min / self.meters - origin);
+            let b = local(max / self.meters - origin);
+            let delta = local(displacement / self.meters);
+            let extra = DVec3::from_array(world.overhang.map(f64::from));
+            let low = a.min(b) - extra - DVec3::Y * if movement { 0.5 } else { 0. };
+            let high = a.max(b) + extra;
+            // Clip each slab on the longest axis to the time the probe occupies it.
+            // Each owner occurs once, including when contact spans several cells.
+            let axis = delta.abs().max_position();
+            let u = (axis + 1) % 3;
+            let v = (axis + 2) % 3;
+            let range = |i: usize, enter: f64, leave: f64| {
+                let d = delta[i];
+                let first = low[i] + d.max(0.) * enter - d.min(0.) * (1. - leave);
+                let last = high[i] + d.min(0.) * enter - d.max(0.) * (1. - leave);
+                let mut lo = (first.ceil() as i32).saturating_sub(1);
+                let mut hi = last.floor() as i32;
+                if let Some(size) = size {
+                    lo = lo.max(0);
+                    hi = hi.min(size[i] - 1);
+                }
+                lo..=hi
+            };
+            if (0..3).any(|i| range(i, 0., 1.).is_empty()) {
                 continue;
             }
-            for y in low.y..=high.y {
-                for z in low.z..=high.z {
-                    for x in low.x..=high.x {
+            for slab in range(axis, 0., 1.) {
+                let d = delta[axis];
+                let (enter, leave) = if d == 0. {
+                    (0., 1.)
+                } else {
+                    let first = (f64::from(slab) - high[axis] + d.max(0.)) / d;
+                    let last = (f64::from(slab) + 1. - low[axis] + d.min(0.)) / d;
+                    (first.min(last).max(0.), first.max(last).min(1.))
+                };
+                let columns = range(v, enter, leave);
+                if columns.is_empty() {
+                    continue;
+                }
+                let mut cell = [0; 3];
+                cell[axis] = slab;
+                for row in range(u, enter, leave) {
+                    cell[u] = row;
+                    for column in columns.clone() {
                         cost += 1;
                         if cost > limit {
                             return None;
                         }
-                        let cell = [x, y, z];
+                        cell[v] = column;
+                        let [x, y, z] = cell;
                         let id = world.cell(Cell(p.id, cell)).ok()?;
                         if id == 0 {
                             continue;

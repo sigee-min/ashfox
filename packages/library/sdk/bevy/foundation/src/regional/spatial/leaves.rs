@@ -46,18 +46,19 @@ impl StructureLeaves {
         let mut frames = BTreeMap::new();
         for spec in leaves {
             let rest = *body.frames.get(&spec.id)?;
-            let boxes: Vec<_> = body
-                .boxes
-                .iter()
-                .filter_map(|SpatialBox(layer, _, x, y, z, u, v, w, key)| {
-                    (*layer == Layer::Door && key.as_ref() == Some(&spec.id))
-                        .then_some([*x, *y, *z, *u, *v, *w])
-                })
-                .collect();
+            let boxes: Vec<_> = spec.cover.clone().unwrap_or_else(|| {
+                body.boxes
+                    .iter()
+                    .filter_map(|SpatialBox(layer, _, x, y, z, u, v, w, key)| {
+                        (*layer == Layer::Door && key.as_ref() == Some(&spec.id))
+                            .then_some([*x, *y, *z, *u, *v, *w])
+                    })
+                    .collect()
+            });
             let model = body.solids.iter().any(|s| match s {
                 GameSolid::Box { bone, .. } | GameSolid::Convex { bone, .. } => bone == &spec.id,
             });
-            if boxes.is_empty() != model {
+            if !boxes.is_empty() && model {
                 return None;
             }
             frames.insert(

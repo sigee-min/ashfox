@@ -17,6 +17,7 @@ import { cellLightId } from '../../../../../compiler/structure/mesh/lighting';
 import { partitionBoxes, type LocalBoxSpec } from '../../../../../compiler/structure/mesh/shapes';
 import { gridOccupancyQuery } from '../../../../../compiler/structure/meta/physics';
 import { resolveStructureTrimProfile } from '../../../../../compiler/structure/trim/context';
+import { sha256Digest } from '../../../../../provenance/digest';
 import { stateKey } from '../../../../../project/structure/block';
 import type { Vec3 } from '../../../../../model/identity';
 import type { StructureArchetype } from '../../structure/structureArchetype';
@@ -60,6 +61,7 @@ function boxOf(
   layers: readonly number[],
   section: ReturnType<typeof voxelSection>,
   v: number,
+  block: string,
   x: number,
   y: number,
   z: number,
@@ -68,7 +70,6 @@ function boxOf(
 ) {
   const { grid, tiles, surfaces } = model;
   const desc = grid.states[v]!.descriptor;
-  const block = stateKey(grid.states[v]!);
   return (spec: LocalBoxSpec) => {
     const mode = spec.layer ?? (spec.emissive ? 'emissive' : desc.layer);
     const faces = directions.map((dir) => {
@@ -120,6 +121,13 @@ function structureCells(
   const { grid } = model;
   const { states } = grid;
   const parsedStates = states.map(cacheBlockState);
+  const blockNames = states.map((state) =>
+    state.collision
+      ? stateKey({ ...state, collision: undefined, mountCollision: undefined }) +
+        '#' +
+        sha256Digest(JSON.stringify(state.collision)).slice(-64)
+      : stateKey(state),
+  );
   const descriptors = states.map((s) => s.descriptor);
   const lookup = createShapeLookup(
     { grid, parsedStates, descriptors },
@@ -134,21 +142,27 @@ function structureCells(
 
     const specs = desc.shape === 'full' ? [full] : partitionBoxes(lookup(v, x, y, z));
     const covered = coverage?.[(y * d + z) * w + x] === 1 && isGlazedPane(desc);
-    const boxes = specs.map(boxOf(id, model, layers, section, v, x, y, z, parsed, covered));
+    const boxes = specs.map(
+      boxOf(id, model, layers, section, v, blockNames[v]!, x, y, z, parsed, covered),
+    );
     const { material, standable, climbable } = desc;
+    const proxy = states[v]!.collision;
     const solid = occupancy.solidAt(x, y, z).length > 0;
     const emissive = desc.layer === 'emissive';
     const collision = section.collision({
       material,
       standable,
       climbable,
+      ...(proxy?.length && {
+        boxes: proxy.map(({ from, to }) => [...from, ...to] as const),
+      }),
       flags:
         Number(desc.solidOpaque && !emissive && !desc.emissive) |
         (Number(desc.solidOpaque) << 1) |
         (Number(desc.foliage || desc.clinging) << 2) |
         (Number(desc.shape !== 'full') << 3) |
         (Number(solid) << 4) |
-        (Number(desc.shape === 'fence' || desc.shape === 'wall') << 5) |
+        (Number(!proxy && (desc.shape === 'fence' || desc.shape === 'wall')) << 5) |
         (Number(emissive) << 6),
     });
     const transmission = section.transmission(desc.foliage ? 0.34 : desc.solidOpaque ? 0 : 1);

@@ -16,7 +16,22 @@ function checkVoxelTables(d: RegionalVoxelDirectory, layers: number) {
   for (const row of d.uv) checkVoxel(row.length === 6 && row.every(Number.isFinite));
   for (const value of d.transmissions)
     checkVoxel(Number.isFinite(value) && value >= 0 && value <= 1);
-  for (const { material, flags } of d.collisions) {
+  for (const { material, flags, boxes } of d.collisions) {
+    if (boxes !== undefined)
+      checkVoxel(
+        Array.isArray(boxes) &&
+          boxes.length &&
+          flags & 16 &&
+          !(flags & 32) &&
+          boxes.every(
+            (b) =>
+              b.length === 6 &&
+              b.every(Number.isFinite) &&
+              b[0] < b[3] &&
+              b[1] < b[4] &&
+              b[2] < b[5],
+          ),
+      );
     checkVoxel(voxelIndex(flags, 128));
     checkVoxel(typeof material === 'string' && material.length);
   }

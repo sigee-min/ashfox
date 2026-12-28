@@ -63,6 +63,7 @@ export interface ArrayTile {
 
 /** A model standing in a structure, in the frame of the structure's own files. */
 export interface StructureProp {
+  readonly collision?: import('../../../../model/identity').CollisionBoxes;
   readonly occurrence?: string;
   /** The file of the model. */
   readonly source: string;
@@ -820,10 +821,10 @@ const propsOf = (
   { bakedMesh }: StructureProduct,
   sources: Readonly<Record<string, string>>,
 ): readonly StructureProp[] =>
-  bakedMesh.instances.map(({ assetKey, occurrence, translation, rotation }) => {
+  bakedMesh.instances.map(({ assetKey, occurrence, translation, rotation, collision }) => {
     const source = sources[assetKey];
     if (!source) throw new Error(`Structure places "${assetKey}" from no file`);
-    return { source, occurrence, position: translation, rotation };
+    return { source, occurrence, position: translation, rotation, collision };
   });
 
 /** A structure's blocks and models, and the surface tiles its blocks show. */

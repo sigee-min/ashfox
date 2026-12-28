@@ -27,17 +27,13 @@ export async function regionalBody(source: RegionalSource, index: number, signal
 let epoch = 0;
 
 function bindLeaf(leaf: RegionalLeaf, body: SpatialBody, meters: number) {
-  const boxes: Box16[] = [];
+  const boxes: Box16[] = [...(leaf.cover ?? [])];
   for (const [layer, , x, y, z, u, v, w, key] of body.boxes)
-    if (layer === 'door' && key === leaf.id) boxes.push([x, y, z, u, v, w]);
+    if (!leaf.cover && layer === 'door' && key === leaf.id) boxes.push([x, y, z, u, v, w]);
   const rest = body.frames[leaf.id]!;
   const bounds = new THREE.Box3();
-  for (const solid of body.solids) {
-    if (solid.bone !== leaf.id) continue;
-    for (const p of solid.shape === 'box' ? [solid.min, solid.max] : solid.vertices)
-      bounds.expandByPoint(new THREE.Vector3(...p));
-  }
-  if (Boolean(boxes.length) !== bounds.isEmpty()) throw new Error('Invalid leaf solids');
+  if (boxes.length && body.solids.some((solid) => solid.bone === leaf.id))
+    throw new Error('Invalid leaf solids');
   // Model coordinates are metres. Grid geometry is in blocks.
   const unit = boxes.length ? meters : 1;
   for (const box of boxes) {
