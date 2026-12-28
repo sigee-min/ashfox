@@ -102,7 +102,12 @@ impl Runtime {
     }
     fn cell(&self, tile: usize, x: i32, y: i32, z: i32) -> Result<Cell, Error> {
         Ok(Cell(
-            self.tiles.get(tile).ok_or(Error::Coordinate)?.placement.id,
+            self.tiles
+                .get(tile)
+                .or_else(|| self.world.as_ref()?.tile(tile))
+                .ok_or(Error::Coordinate)?
+                .placement
+                .id,
             [x, y, z],
         ))
     }
