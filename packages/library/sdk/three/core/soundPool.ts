@@ -392,9 +392,10 @@ export function createSoundService(
     return () => mixer.release(v);
   }
   return {
-    ambience: listener
-      ? createAmbiencePool(listener, mixer, getManifest, cache, opts.manifestUrl, live)
-      : undefined,
+    ambience:
+      listener && (opts.manifest || opts.manifestUrl)
+        ? createAmbiencePool(listener, mixer, getManifest, cache, opts.manifestUrl, live)
+        : undefined,
     play,
     live,
     retire: (owner: object) => {
