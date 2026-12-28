@@ -34,6 +34,8 @@ use std::sync::Arc;
 /// and cancels a replacement that has not arrived.
 #[derive(Resource, Debug, Clone)]
 pub struct AshfoxRegionalWorld {
+    /// Immutable block models from the selected game pack.
+    pub blocks: ashfox_bevy_foundation::assets::game::PackBlocks,
     /// The key of the load.
     pub key: AssetKey,
     /// The `current.json` of the published world.
@@ -47,6 +49,7 @@ impl AshfoxRegionalWorld {
     pub fn of(key: AssetKey, entry: &AshfoxWorldEntry) -> Self {
         Self {
             key,
+            blocks: entry.blocks.clone(),
             current: entry.current.clone(),
             sha256: Some(entry.sha256.clone()),
         }
@@ -419,12 +422,21 @@ fn follow_request(
                 state.entry = Entry::Waiting;
             }
             let shown = state.open.as_ref();
-            if shown.is_some_and(|o| o.source.is(current, &found.name)) {
+            if shown.is_some_and(|o| {
+                o.source.is(current, &found.name)
+                    && (world.blocks.is_empty() && o.source.blocks.is_empty()
+                        || std::sync::Arc::ptr_eq(&world.blocks, &o.source.blocks))
+            }) {
                 return;
             }
             let server = AssetServer::clone(&server);
-            let source =
-                RegionalSource::new(config.budget, server, current.clone(), found.name.clone());
+            let source = RegionalSource::new(
+                config.budget,
+                server,
+                current.clone(),
+                found.name.clone(),
+                world.blocks.clone(),
+            );
             #[cfg(feature = "render")]
             let look = match ashfox_bevy_look::LookManifestSection::from_regional_json(&found.scene)
             {

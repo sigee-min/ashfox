@@ -127,7 +127,6 @@ pub extern "C" fn block(
 ) -> i32 {
     run(|s| {
         s.building()?;
-        let &p = s.palettes.get(index).ok_or(Error::Palette)?;
         let (text, data) = s.input.split_at_checked(name_length).ok_or(Error::Length)?;
         let name = std::str::from_utf8(text)
             .map_err(|_| Error::Invalid)?
@@ -148,19 +147,23 @@ pub extern "C" fn block(
             })
             .collect::<Vec<_>>()
             .leak();
-        let linked = Block::resolved(
-            name,
-            p,
-            state,
-            mask,
-            Light { emission, loss },
-            [openings, navigation],
-            Surface {
-                flags,
-                albedo: [r, g, b],
-            },
-        )?
-        .with_boxes(boxes)?;
+        let linked = if state == 0 {
+            Block::custom(name, mask.try_into().map_err(|_| Error::Palette)?, boxes)?
+        } else {
+            Block::resolved(
+                name,
+                *s.palettes.get(index).ok_or(Error::Palette)?,
+                state,
+                mask,
+                Light { emission, loss },
+                [openings, navigation],
+                Surface {
+                    flags,
+                    albedo: [r, g, b],
+                },
+            )?
+            .with_boxes(boxes)?
+        };
         s.blocks.push(linked);
         s.names.push(name);
         Ok(s.blocks.len())

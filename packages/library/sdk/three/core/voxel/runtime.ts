@@ -1,3 +1,4 @@
+import type { ModelBlock, ModelStates } from '../../../spec/gameNested';
 import type { Box16 } from '../../../spec/regionalIndex';
 import type { DeltaCell } from '../../../spec/gameplay/delta';
 import {
@@ -149,7 +150,14 @@ interface VoxelBudget {
   edits: number;
   steps: number;
 }
+export interface VoxelModelBlock {
+  name: string;
+  model: string;
+  states?: ModelStates;
+  block: ModelBlock;
+}
 interface VoxelGeneration extends VoxelBudget {
+  blocks?: readonly VoxelModelBlock[];
   world: string;
   digest: string;
   generation: number;
@@ -321,7 +329,7 @@ class VoxelRuntime {
       ),
     );
     this.names[id] = name;
-    if (!this.ids.has(name)) this.ids.set(name, id);
+    if (state && !this.ids.has(name)) this.ids.set(name, id);
     return id;
   }
   tile(

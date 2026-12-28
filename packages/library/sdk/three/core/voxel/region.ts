@@ -164,9 +164,23 @@ function voxelTileBytes(brick: VoxelBrick, ids: Uint16Array) {
   }
   return out;
 }
-function linkVoxelBlocks(runtime: VoxelRuntime, blocks: VoxelBlockRow[]) {
+function linkVoxelBlocks(
+  runtime: VoxelRuntime,
+  rows: VoxelBlockRow[],
+  models: NonNullable<VoxelGeneration['blocks']>,
+) {
+  const blocks: (
+    | VoxelBlockRow
+    | ((typeof models)[number] & { material: string; layer: number; emission: number })
+  )[] = rows;
+  for (const m of models) blocks.push({ ...m, material: m.name, layer: 0, emission: 0 });
   blocks.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  for (const b of blocks) {
+  for (const [i, b] of blocks.entries()) {
+    if ('block' in b) {
+      checkVoxel(blocks[i - 1]?.name !== b.name && blocks[i + 1]?.name !== b.name);
+      runtime.block(b.name, 0, 0, b.block.mask, 0, 1, 0, 0, 0, [0, 0, 0], b.block.boxes);
+      continue;
+    }
     const mask = Number(b.solid);
     b.ids[b.state - 1] = runtime.block(
       b.name,
@@ -182,6 +196,7 @@ function linkVoxelBlocks(runtime: VoxelRuntime, blocks: VoxelBlockRow[]) {
       b.boxes,
     );
   }
+  return blocks;
 }
 function linkVoxelAnchors(runtime: VoxelRuntime, arena: VoxelArena, bricks: VoxelBrick[]) {
   for (const [tile, { trim }] of bricks.entries()) {
@@ -559,7 +574,7 @@ async function openVoxelRegion(
   previous?: VoxelRuntime,
 ) {
   const faces: VoxelFace[] = [],
-    blocks: VoxelBlockRow[] = [],
+    rows: VoxelBlockRow[] = [],
     bricks: VoxelBrick[] = [];
   const mapping = new Map<number, Uint16Array>();
   const arena = new VoxelArena(mount, faces, generation.quads);
@@ -597,12 +612,12 @@ async function openVoxelRegion(
           if (!demands.some((d) => d[i] === 2)) continue;
           for (const layer of section.palettes.get(palette)!.layers) layers.add(layer);
         }
-        voxelCatalog(section, faces, blocks, mapping);
+        voxelCatalog(section, faces, rows, mapping);
         const trims = await voxelPlacementTrims(input, section, models, cover, demands);
         voxelBricks(runtime, input, section, bricks, arena, demands, trims);
       },
     );
-    linkVoxelBlocks(runtime, blocks);
+    const blocks = linkVoxelBlocks(runtime, rows, generation.blocks ?? []);
     bindVoxelDirectory(bricks, runtime, arena, mapping);
     for (const data of held) data.length = 0;
     // The static entry cover can finish later or omit layers used by editable pages.

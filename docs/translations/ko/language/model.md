@@ -247,16 +247,16 @@ model spruce_chest {
     bind bone lid to rigging.lid;
     geometry {
       bone root {
-        cube base { at = (-9u, 1u, -5u); size = (18u, 1u, 9u); surface = skin.spruce1; }
-        cube frontFoot { at = (-9u, 0u, -5u); size = (3u, 1u, 2u); mirror_x = frontFootRight; surface = joinery.foot; }
-        cube rearFoot { at = (-9u, 0u, 3u); size = (3u, 1u, 2u); mirror_x = rearFootRight; surface = joinery.foot; }
-        cube bodyBand { at = (-7u, 2u, -6u); size = (1u, 5u, 1u); mirror_x = bodyBandRight; surface = joinery.bodyBand; }
-        cube boxFront { at = (-8u, 2u, -5u); size = (16u, 5u, 1u); surface = skin.oak1; }
-        cube boxBack { at = (-8u, 2u, 3u); size = (16u, 5u, 1u); surface = skin.oak1; }
-        cube boxLeft { at = (-8u, 2u, -4u); size = (1u, 5u, 7u); surface = joinery.end; }
-        cube boxRight { at = (7u, 2u, -4u); size = (1u, 5u, 7u); surface = joinery.end; }
-        cube skirtBack { at = (-8u, 7u, 3u); size = (16u, 2u, 1u); surface = joinery.trim; }
-        cube hingeRail { at = (-9u, 9u, 3u); size = (18u, 1u, 1u); surface = joinery.rail; }
+        cube base { collision { mode = proxy; box { from = (0u,-1u,-1u); to = (18u,6u,10u); } } at = (-9u, 1u, -5u); size = (18u, 1u, 9u); surface = skin.spruce1; }
+        cube frontFoot { collision { mode = exclude; } at = (-9u, 0u, -5u); size = (3u, 1u, 2u); mirror_x = frontFootRight; surface = joinery.foot; }
+        cube rearFoot { collision { mode = exclude; } at = (-9u, 0u, 3u); size = (3u, 1u, 2u); mirror_x = rearFootRight; surface = joinery.foot; }
+        cube bodyBand { collision { mode = exclude; } at = (-7u, 2u, -6u); size = (1u, 5u, 1u); mirror_x = bodyBandRight; surface = joinery.bodyBand; }
+        cube boxFront { collision { mode = exclude; } at = (-8u, 2u, -5u); size = (16u, 5u, 1u); surface = skin.oak1; }
+        cube boxBack { collision { mode = exclude; } at = (-8u, 2u, 3u); size = (16u, 5u, 1u); surface = skin.oak1; }
+        cube boxLeft { collision { mode = exclude; } at = (-8u, 2u, -4u); size = (1u, 5u, 7u); surface = joinery.end; }
+        cube boxRight { collision { mode = exclude; } at = (7u, 2u, -4u); size = (1u, 5u, 7u); surface = joinery.end; }
+        cube skirtBack { collision { mode = exclude; } at = (-8u, 7u, 3u); size = (16u, 2u, 1u); surface = joinery.trim; }
+        cube hingeRail { collision { mode = exclude; } at = (-9u, 9u, 3u); size = (18u, 1u, 1u); surface = joinery.rail; }
         locator store {
           role = "cargo"; at = (0u, 2u, -2u);
           capacity = (14u, 5u, 4u); load = (4u, 3u, 4u);
@@ -265,13 +265,13 @@ model spruce_chest {
         }
       }
       bone lid {
-        cube skirtFront { at = (-8u, 7u, -5u); size = (16u, 2u, 1u); surface = joinery.trim; }
-        cube skirtLeft { at = (-8u, 7u, -4u); size = (1u, 2u, 7u); surface = joinery.trimEnd; }
-        cube skirtRight { at = (7u, 7u, -4u); size = (1u, 2u, 7u); surface = joinery.trimEnd; }
-        cube lining { at = (-9u, 9u, -5u); size = (18u, 1u, 8u); surface = joinery.lining; }
-        cube lid { at = (-7u, 10u, -4u); size = (14u, 1u, 8u); surface = joinery.top; }
-        cube lidBand { at = (-7u, 7u, -6u); size = (1u, 3u, 1u); mirror_x = lidBandRight; surface = joinery.lidBand; }
-        cube lock { at = (-1u, 7u, -6u); size = (2u, 3u, 1u); surface = skin.brass1; }
+        cube skirtFront { collision { mode = exclude; } at = (-8u, 7u, -5u); size = (16u, 2u, 1u); surface = joinery.trim; }
+        cube skirtLeft { collision { mode = exclude; } at = (-8u, 7u, -4u); size = (1u, 2u, 7u); surface = joinery.trimEnd; }
+        cube skirtRight { collision { mode = exclude; } at = (7u, 7u, -4u); size = (1u, 2u, 7u); surface = joinery.trimEnd; }
+        cube lining { collision { mode = exclude; } at = (-9u, 9u, -5u); size = (18u, 1u, 8u); surface = joinery.lining; }
+        cube lid { collision { mode = proxy; box { from = (-2u,-3u,-2u); to = (16u,1u,8u); } } at = (-7u, 10u, -4u); size = (14u, 1u, 8u); surface = joinery.top; }
+        cube lidBand { collision { mode = exclude; } at = (-7u, 7u, -6u); size = (1u, 3u, 1u); mirror_x = lidBandRight; surface = joinery.lidBand; }
+        cube lock { collision { mode = exclude; } at = (-1u, 7u, -6u); size = (2u, 3u, 1u); surface = skin.brass1; }
       }
     }
   }
@@ -306,7 +306,7 @@ model signal_panel {
     bind bone root to frame.root;
     bind bone panel to frame.panel;
     geometry {
-      bone root { cube stop { at = (-8u,1u,-2u); size = (1u,2u,4u); surface = skin.spruce1; } cube rail { at = (-8u,0u,-2u); size = (16u,1u,4u); surface = skin.oak1; } }
+      bone root { cube stop { collision { mode = exclude; } at = (-8u,1u,-2u); size = (1u,2u,4u); surface = skin.spruce1; } cube rail { collision { mode = proxy; box { from = (0u,0u,0u); to = (16u,1u,4u); } } at = (-8u,0u,-2u); size = (16u,1u,4u); surface = skin.oak1; } }
       bone panel { cube sign { at = (-7u,1u,-1u); size = (6u,8u,2u); surface = skin.brass1; } }
     }
   }

@@ -200,6 +200,7 @@ pub(crate) fn prefix_bytes(tile: &RegionalTileRecord, names: &[&str]) -> u64 {
 /// One generation of a world.
 #[derive(Clone)]
 pub(crate) struct RegionalSource {
+    pub(crate) blocks: ashfox_bevy_foundation::assets::game::PackBlocks,
     #[cfg(feature = "render")]
     pub(crate) formats: bevy::image::CompressedImageFormats,
     cache: Arc<Mutex<Cache>>,
@@ -214,8 +215,10 @@ impl RegionalSource {
         server: AssetServer,
         current: AssetPath<'static>,
         generation: String,
+        blocks: ashfox_bevy_foundation::assets::game::PackBlocks,
     ) -> Self {
         Self {
+            blocks,
             #[cfg(feature = "render")]
             formats: bevy::image::CompressedImageFormats::NONE,
             cache: Arc::new(Mutex::new(Cache {

@@ -32,7 +32,10 @@ impl<'a> World<'a> {
         self.blocks[i..]
             .iter()
             .take_while(|b| b.name == name)
-            .position(|b| !b.palette.state(b.state).unwrap().covered)
+            .position(|b| {
+                b.palette
+                    .is_some_and(|p| !p.state(b.state).unwrap().covered)
+            })
             .map(|offset| (i + offset + 1) as u16)
             .ok_or(Error::Palette)
     }

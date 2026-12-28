@@ -1,3 +1,4 @@
+import type { VoxelModelBlock } from './runtime';
 import * as THREE from 'three';
 import { threeAdapter, sdkModuleBaseUrl } from '../adapter';
 import { checkVoxel } from '../../../spec/regionalVoxels';
@@ -299,6 +300,7 @@ async function loadRegionalVoxels(
   initial: () => Set<string>,
   models: FragmentModels,
   publish: (cover: RegionalFragmentCover) => void,
+  blocks?: readonly VoxelModelBlock[],
 ) {
   const spawn = sight();
   const file = 'ashfox-voxel.wasm';
@@ -337,6 +339,7 @@ async function loadRegionalVoxels(
           world,
           digest,
           generation,
+          blocks,
           pages: 32,
           quads: 4096,
           edits: 4096,

@@ -54,6 +54,7 @@ impl Payload {
     }
 }
 pub(crate) struct Input {
+    blocks: ashfox_bevy_foundation::assets::game::PackBlocks,
     leaves: Vec<GroundLeaf>,
     halo: BTreeSet<[i32; 3]>,
     ground: Vec<(TileKey, Payload)>,
@@ -251,6 +252,7 @@ impl Input {
             );
         }
         Ok(Self {
+            blocks: source.blocks,
             leaves: owners,
             frames,
             demands,
@@ -268,7 +270,10 @@ impl Input {
         &self,
         h: &ashfox_bevy_foundation::regional::RegionalHeader,
     ) -> Result<Linked<'_>, Error> {
-        let mut data = Generation::default();
+        let mut data = Generation {
+            blocks: &self.blocks,
+            ..Default::default()
+        };
         let mut owners = BTreeMap::new();
         let mut instances = Vec::new();
         let mut ground = Vec::new();

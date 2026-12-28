@@ -639,6 +639,7 @@ fn start(
         AshfoxLookSun { key },
     ));
     commands.insert_resource(AshfoxRegionalWorld {
+        blocks: Default::default(),
         key: AssetKey::new("harbor").unwrap(),
         current: "current.json".into(),
         sha256: None,

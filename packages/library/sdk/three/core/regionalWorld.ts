@@ -1,3 +1,4 @@
+import type { VoxelModelBlock } from './voxel/runtime';
 /**
  * A regional world in a three.js scene: it streams tiles around the camera and runs sky, water,
  * weather and light over them.
@@ -94,6 +95,7 @@ export interface AshfoxRegionalWorldOptions extends AshfoxRegionalWorldLoadOptio
   readonly url: string;
   /** What a package manifest records of that file; any other bytes are refused. */
   readonly sha256?: string;
+  readonly blocks?: readonly VoxelModelBlock[];
   readonly scene: THREE.Scene;
   /** Picks the compressed format of the textures and takes their upload. */
   readonly renderer: THREE.WebGLRenderer;
@@ -596,6 +598,7 @@ class RegionalWorld {
           () => this.stream.coverage(),
           this.models,
           (cover) => this.draw.publishFragments(cover),
+          options.blocks,
         ),
         entry,
         skyLinks,

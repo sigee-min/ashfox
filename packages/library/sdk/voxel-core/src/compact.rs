@@ -98,16 +98,16 @@ impl Page<'_> {
         for &id in self.ids.iter() {
             if !self.mapping.iter().any(|p| p.0 == id) {
                 let b = blocks[id as usize - 1];
-                collect(
-                    &mut out.fractions,
-                    b.palette,
-                    b.palette.state(b.state).unwrap(),
-                )?;
+                let palette = b.palette.ok_or(Error::Palette)?;
+                collect(&mut out.fractions, palette, palette.state(b.state).unwrap())?;
                 self.mapping.push((id, 0));
             }
         }
         let ranks = if let Some(base) = self.section_state.checked_sub(1) {
-            blocks[base as usize].palette.fractions()
+            blocks[base as usize]
+                .palette
+                .ok_or(Error::Palette)?
+                .fractions()
         } else if self.ground.is_some() {
             &[0.5][..]
         } else {
@@ -123,7 +123,8 @@ impl Page<'_> {
         }
         for (id, key) in self.mapping.iter_mut().skip(1) {
             let b = blocks[*id as usize - 1];
-            *key = intern(&mut out, b.palette, b.palette.state(b.state).unwrap())?;
+            let palette = b.palette.ok_or(Error::Palette)?;
+            *key = intern(&mut out, palette, palette.state(b.state).unwrap())?;
         }
         self.brick = Brick::empty(Arc::new(out));
         for (i, &id) in self.ids.iter().enumerate() {

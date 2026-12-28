@@ -30,6 +30,17 @@ export const LEAF_MOTIONS = [
   'slide_z',
 ] as const;
 
+/** Mesh, primitive, first index, index count and rigid part (zero is fixed).
+ * Boxes are grouped by ascending legal code in cell sixteenths. */
+export interface ModelBlock {
+  readonly mask: number;
+  readonly cues: readonly (readonly number[])[];
+  /** Column-major bind frames in part order and dequantization per distinct mesh in run order. */
+  readonly frames: readonly (readonly number[])[];
+  readonly meshes: readonly (readonly number[])[];
+  readonly boxes: readonly (readonly [number, number, number, number, number, number])[];
+  readonly runs: readonly [number, number, number, number, number][];
+}
 export interface ModelStates {
   readonly initial: number;
   readonly parts: readonly {
