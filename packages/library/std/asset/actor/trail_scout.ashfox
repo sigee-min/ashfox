@@ -167,6 +167,9 @@ model trail_scout {
     fall = locomotion.biped_fall,
     land = locomotion.biped_land,
     sit = locomotion.biped_sit,
+    ride = locomotion.biped_ride,
+    mount = locomotion.biped_mount,
+    dismount = locomotion.biped_dismount,
     dodge_roll = locomotion.biped_dodge_roll,
     point_command = gesture.biped_point_command,
     war_cry = gesture.biped_war_cry

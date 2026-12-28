@@ -1124,6 +1124,28 @@ for (const [name, rise, beats] of [
   assert.ok(Math.abs(Math.max(...y) - Math.min(...y) - rise) < 0.001, name);
 }
 
+assert.ok(!canine!.hooks!.anchors.some((a) => a.id === 'stirrup_l'));
+for (const [path, actions] of [
+  ['creature/classic/bay_courser', ['idle', 'walk', 'trot', 'gallop']],
+  ['actor/trail_scout', ['ride', 'mount', 'dismount']],
+] as const) {
+  const name = path.split('/').at(-1)!;
+  const [actor] = compileActors({ [name]: loadStdLibsCached().get(`std/asset/${path}`)! });
+  const bound = Object.values(actor!.model.animations).flatMap((clip) => clip.actions);
+  for (const action of actions) assert.ok(bound.includes(action), action);
+  if (name === 'bay_courser') {
+    const { anchors, colliders } = actor!.hooks!;
+    const seat = colliders!.spaces!.find((space) => space.role === 'seat')!;
+    assert.deepEqual(seat.origin, [0, 3 / 16, 0]);
+    const sockets = anchors.filter((a) => a.schema === 'rig.socket' && a.bone === seat.bone);
+    for (const id of ['saddle', 'stirrup_l', 'stirrup_r', 'rein_l', 'rein_r'])
+      assert.ok(
+        sockets.some((socket) => socket.id === id),
+        id,
+      );
+  }
+}
+
 // Gait-driven biped locomotion (#3438): 14 states x 5 rigs, cues, neutrality, break-once checks.
 const GAIT_CLIPS =
   'idle:0,walk:2,run:2,sprint:2,crouch_idle:0,crouch_walk:2,strafe_left:2,strafe_right:2,backpedal:2,jump:0,fall:0,land:2,sit:0,dodge_roll:2'

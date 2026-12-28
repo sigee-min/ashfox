@@ -10,6 +10,10 @@ model bay_courser {
     texture coat_hair {
       density = 2; background = black; background_alpha = 0;
       palette { k = #241923; w = #ffe7bd; a = #754526;
+        hide = ramp(#482632, warm);
+        seat = ramp(#92472a, warm);
+        trim = ramp(#edb24e, warm);
+        wool = ramp(#206275, cool);
         bay = ramp(#984426, warm);
         copper = ramp(#bb6530, warm);
         black = ramp(#291b23, cool);
@@ -31,6 +35,31 @@ model bay_courser {
       chart tail_base { layout = box; fill = black; }
       chart tail_mid { layout = box; fill = black; }
       chart tail_tip { layout = box; fill = black; }
+      chart pad { layout = box; fill = wool; pattern gradient { to = hide; axis = y; soft = 0.25; } }
+      chart skirt { layout = box; fill = wool; pattern gradient { to = hide; axis = y; soft = 0.25; } }
+      chart hem { layout = box; fill = trim; pattern gradient { to = seat; axis = y; soft = 0.25; } }
+      chart diamond { layout = box; fill = trim; pattern gradient { to = seat; axis = y; soft = 0.25; } }
+      chart girth { layout = box; fill = hide; pattern gradient { to = seat; axis = y; soft = 0.2; } }
+      chart belly { layout = box; fill = hide; pattern gradient { to = seat; axis = y; soft = 0.2; } }
+      chart buckle { layout = box; fill = trim; pattern gradient { to = seat; axis = y; soft = 0.25; } }
+      chart tree_base { layout = box; fill = hide; pattern gradient { to = seat; axis = y; soft = 0.2; } }
+      chart seat { layout = box; fill = seat; pattern gradient { axis = y; to = hide; soft = 0.35; } }
+      chart cantle { layout = box; fill = hide; pattern gradient { to = seat; axis = y; soft = 0.2; } }
+      chart rim { layout = box; fill = trim; pattern gradient { to = seat; axis = y; soft = 0.25; } }
+      chart pommel { layout = box; fill = hide; pattern gradient { to = seat; axis = y; soft = 0.2; } }
+      chart strap { layout = box; fill = hide; pattern gradient { to = seat; axis = y; soft = 0.2; } }
+      chart iron { layout = box; fill = trim; pattern gradient { to = seat; axis = y; soft = 0.25; } }
+      chart bow { layout = box; fill = trim; pattern gradient { to = seat; axis = y; soft = 0.25; } }
+      chart arch { layout = box; fill = hide; pattern gradient { to = seat; axis = y; soft = 0.2; } }
+      chart suspension { layout = box; fill = hide; pattern gradient { to = seat; axis = y; soft = 0.2; } }
+      chart keeper { layout = box; fill = hide; pattern gradient { to = seat; axis = y; soft = 0.2; } }
+      chart grip { layout = box; fill = trim; pattern gradient { to = seat; axis = y; soft = 0.25; } }
+      chart brow { layout = box; fill = hide; pattern gradient { to = seat; axis = y; soft = 0.2; } }
+      chart cheek { layout = box; fill = hide; pattern gradient { to = seat; axis = y; soft = 0.2; } }
+      chart crown { layout = box; fill = hide; pattern gradient { to = seat; axis = y; soft = 0.2; } }
+      chart noseband { layout = box; fill = hide; pattern gradient { to = seat; axis = y; soft = 0.2; } }
+      chart bit { layout = box; fill = trim; pattern gradient { to = seat; axis = y; soft = 0.25; } }
+      chart rein { layout = box; fill = hide; pattern gradient { to = seat; axis = y; soft = 0.2; } }
       chart tuft {
         layout = flat; fill = white;
         mask { rect patch { at = (0px, 0px); size = (3px, 3px); } }
@@ -38,12 +67,69 @@ model bay_courser {
     }
   }
 
+  component Saddle {
+    requires socket tree : rig.SaddleMount;
+    requires surface tack : coat.EquineCoatSurface;
+    bind socket tree to bone tree {
+      frame { at = (0,0,0); x_axis = (1,0,0); y_axis = (0,1,0); z_axis = (0,0,1); }
+    }
+    geometry {
+      bone tree {
+        cube pad { at = (-6u, 0, -3u); size = (12u, 1u, 9u); surface = tack.pad; }
+        cube skirt { at = (-6.5u, -3.5u, -3.1u); size = (1u, 4u, 9u); mirror_x = skirt_r; surface = tack.skirt; }
+        cube hem { at = (-6.6u, -3.3u, -3.05u); size = (1u, 1u, 9u); mirror_x = hem_r; surface = tack.hem; }
+        cube diamond { at = (-6.8u, -2u, 3.5u); size = (1u, 1u, 1u); mirror_x = diamond_r; pivot = (-6u,-1.5u,4u); rotate = (45deg,0,0); surface = tack.diamond; }
+        cube girth { at = (-6.75u, -10.6u, -1.8u); size = (1u, 11u, 2u); mirror_x = girth_r; surface = tack.girth; }
+        cube belly { at = (-6.5u, -11u, -1.75u); size = (13u, 1u, 2u); surface = tack.belly; }
+        cube buckle { at = (-6.95u, -5u, -1.85u); size = (1u, 1u, 2u); mirror_x = buckle_r; surface = tack.buckle; }
+        cube tree_base { at = (-4.5u, 1u, -2.75u); size = (9u, 1u, 7u); surface = tack.tree_base; }
+        cube seat { at = (-4u, 2u, -2.5u); size = (8u, 1u, 5u); surface = tack.seat; }
+        cube cantle { at = (-4.5u, 2u, 2.5u); size = (9u, 2u, 1u); surface = tack.cantle; }
+        cube rim { at = (-4u, 4u, 2.5u); size = (8u, 1u, 1u); surface = tack.rim; }
+        cube pommel { at = (-1.5u, 1.25u, -3.75u); size = (3u, 2u, 1u); surface = tack.pommel; }
+        cube strap { at = (-6.6u, -0.5u, -4.925u); size = (1u, 3u, 1u); mirror_x = strap_r; pivot = (-6.1u,-0.5u,-4.4u); rotate = (0,0,-42deg); surface = tack.strap; }
+        cube iron { at = (-10.5u, -0.959u, -5.65u); size = (5u, 1u, 1u); mirror_x = iron_r; pivot = (-7.451u,0.041u,-5.187u); rotate = (6deg,0,-12.5deg); surface = tack.iron; }
+        cube bow { at = (-10.55u, 0.05u, -5.35u); size = (1u, 3u, 1u); mirror_x = bow_r; surface = tack.bow; }
+        cube arch { at = (-10.25u, 2.55u, -4.85u); size = (5u, 1u, 1u); mirror_x = arch_r; surface = tack.arch; }
+        cube suspension { at = (-6.25u, 1.25u, -4.875u); size = (2u, 2u, 1u); mirror_x = suspension_r; surface = tack.suspension; }
+        cube keeper { at = (-4.85u, 9.25u, -11u); size = (1u, 1u, 5u); mirror_x = keeper_r; surface = tack.keeper; }
+        cube grip { at = (-4.85u, 9.25u, -6u); size = (1u, 1u, 1u); mirror_x = grip_r; surface = tack.grip; }
+      }
+    }
+  }
+
+  component Bridle {
+    requires rig frame : rig.QuadrupedRig;
+    requires surface tack : coat.EquineCoatSurface;
+    bind bone head to frame.head;
+    geometry {
+      bone head {
+        cube brow { at = (-3u, 29.25u, -12.75u); size = (6u, 2u, 1u); surface = tack.brow; }
+        cube cheek { at = (-3.15u, 26.15u, -18.25u); size = (1u, 1u, 6u); mirror_x = cheek_r; surface = tack.cheek; }
+        cube crown { at = (-3.2u, 26.25u, -12.9u); size = (1u, 4u, 1u); mirror_x = crown_r; surface = tack.crown; }
+        cube noseband { at = (-2.5u, 24.4u, -19.5u); size = (5u, 5u, 1u); surface = tack.noseband; }
+        cube bit { at = (-3.5u, 26u, -18.75u); size = (7u, 1u, 1u); surface = tack.bit; }
+        cube rein { at = (-3.65u, 26.1u, -18.25u); size = (1u, 1u, 11u); mirror_x = rein_r; pivot = (-3.2u,26.575u,-18.25u); rotate = (-21deg,-7deg,0); surface = tack.rein; }
+      }
+    }
+  }
+
+  motion listen : rig.QuadrupedRig {
+    purpose = rest; duration = 2s; fps = 24; loop = loop;
+    track ear_l.rotation { key 0s = (0,0,0) smooth; key 1s = (-9deg,0,-8deg) smooth; key 2s = (0,0,0) smooth; }
+    track tail_base.rotation { key 0s = (0,-5deg,0) smooth; key 1s = (0,5deg,0) smooth; key 2s = (0,-5deg,0) smooth; }
+  }
+
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.Courser;
-  motions = [ambient = coat.rest_lids, gallop = move.quad_gallop, pounce = move.quad_pounce];
+  motions = [ambient = coat.rest_lids, idle = listen, walk = move.quad_walk,
+    trot = move.quad_trot, gallop = move.quad_gallop, pounce = move.quad_pounce];
   use body : anatomy.EquineBody {
     skeleton = rig.QuadrupedRig;
     skin = Bay;
     leg_ext = 4u;
   }
+  use saddle : Saddle { tack = Bay; }
+  connect body.saddle_mount -> saddle.tree;
+  use bridle : Bridle { frame = rig.QuadrupedRig; tack = Bay; }
 }

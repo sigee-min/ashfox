@@ -9,6 +9,7 @@ provides socket saddle_mount:q.SaddleMount capacity=one;
 bind bone root to skeleton.root;
 bind bone pelvis to skeleton.pelvis;
 bind bone spine to skeleton.spine;
+bind bone tack to skeleton.tack;
 bind bone chest to skeleton.chest;
 bind bone neck to skeleton.neck;
 bind bone head to skeleton.head;
@@ -30,14 +31,21 @@ bind bone back_left_paw to skeleton.back_left_paw;
 bind bone back_right_thigh to skeleton.back_right_thigh;
 bind bone back_right_hock to skeleton.back_right_hock;
 bind bone back_right_paw to skeleton.back_right_paw;
-bind socket saddle_mount to bone spine{
-frame{at=(0,5u,0);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
+bind socket saddle_mount to bone tack{
+frame{at=(0,0,0);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 }
 geometry{
 bone root{
 bone pelvis{
 cube pelvis_block{at=(-5.5u,6.4u+leg_ext,4u);size=(11u,10u,7u);surface=skin.pelvis;}
 bone spine{
+bone tack {
+locator rider {
+  role = "seat"; frame = "saddle";
+  capacity = (8u, 18u, 4u); load = (7u, 16u, 4u);
+  entry = (-14u, 0, 0); exit = (-14u, 0, 0); lift = 3u;
+}
+}
 cube spine_block{at=(-5.5u,6.4u+leg_ext,-4u);size=(11u,10u,8u);surface=skin.spine;}
 bone chest{
 cube chest_block{at=(-5.5u,6.4u+leg_ext,-11u);size=(11u,10u,7u);surface=skin.chest;}
@@ -59,7 +67,7 @@ surface=skin.accent;
 bone head{
 cube head_block{at=(-2.5u,22u+leg_ext,-17.5u);size=(5u,5u,7u);surface=skin.head;
 patch face {
-  face = east; at = (7px, 3px); initial = neutral;
+  face = east; at = (8px, 1px); initial = neutral;
   variant neutral { rows = [".kkk.", "kwakk", "kaakk", ".kkk."]; }
   variant lowered { rows = [".....", "kkkkk", "kwakk", ".kkk."]; }
   variant half { rows = [".....", ".....", "kkkkk", ".aak."]; }
@@ -68,7 +76,7 @@ patch face {
   variant alert { rows = ["kkkkk", "kwakk", "kaaak", "kkkkk"]; }
 }
 patch face {
-  face = west; at = (2px, 3px); initial = neutral; paired = second;
+  face = west; at = (1px, 1px); initial = neutral; paired = second;
   variant neutral { rows = [".kkk.", "kwakk", "kaakk", ".kkk."]; }
   variant lowered { rows = [".....", "kkkkk", "kwakk", ".kkk."]; }
   variant half { rows = [".....", ".....", "kkkkk", ".aak."]; }

@@ -3,6 +3,7 @@ module quadruped{
 import "std/model/armor/slots" as armor;
 export resource SaddleMount : socket_contract{
 }
+export resource RiderContact : socket_contract {}
 export resource QuadrupedRig : rig_contract{
   hitzone pelvis { bone = pelvis; }
   hitzone torso { bone = spine; }
@@ -33,6 +34,7 @@ mask upper{joints=(spine,chest,neck,head,jaw,ear_l,ear_r);priority=1;}
 joint root{parent=none;role=root;locomotion=quadruped;channels=(rotation,scale);}
 joint pelvis{parent=root;role=hips;side=none;channels=(position,rotation);}
 joint spine{parent=pelvis;role=spine;channels=rotation;}
+optional joint tack { parent = spine; role = prop; attachment = ornament; channels = rotation; }
 joint chest{parent=spine;role=chest;channels=rotation;}
 joint neck{parent=chest;role=neck;channels=rotation;}
 joint head{parent=neck;role=head;channels=rotation;}
@@ -62,7 +64,26 @@ chain tail_chain=[tail_base,tail_mid,tail_tip];
 anchor claw{joint=front_right_paw;offset=(0,-2u,-2u);}
 anchor nose{joint=head;offset=(0,0,-6u);}
 anchor tail_end{joint=tail_tip;offset=(0,0,5u);}
-socket saddle:SaddleMount{joint=spine;capacity=one;}
+socket saddle : SaddleMount {
+  joint = tack; capacity = one;
+  frame { at = (0, 3u, 0); x_axis = (1,0,0); y_axis = (0,1,0); z_axis = (0,0,1); }
+}
+socket stirrup_l : RiderContact {
+  joint = tack; capacity = one;
+  frame { at = (-7.451u, 0.041u, -5.187u); x_axis = (1,0,0); y_axis = (0,1,0); z_axis = (0,0,1); }
+}
+socket stirrup_r : RiderContact {
+  joint = tack; capacity = one;
+  frame { at = (7.451u, 0.041u, -5.187u); x_axis = (1,0,0); y_axis = (0,1,0); z_axis = (0,0,1); }
+}
+socket rein_l : RiderContact {
+  joint = tack; capacity = one;
+  frame { at = (-4.351u, 10.218u, -8.642u); x_axis = (1,0,0); y_axis = (0,1,0); z_axis = (0,0,1); }
+}
+socket rein_r : RiderContact {
+  joint = tack; capacity = one;
+  frame { at = (4.306u, 9.764u, -8.437u); x_axis = (1,0,0); y_axis = (0,1,0); z_axis = (0,0,1); }
+}
 socket armor_head:armor.ArmorSlot{
 joint=head;
 capacity=one;
@@ -221,6 +242,7 @@ bind back_right_paw{parent_origin=(0,-3.5u,-1.3u);}
     bind root { parent_origin = (0, 0, 0); }
     bind pelvis { parent_origin = (0, 15.4u, 7.9u); }
     bind spine { parent_origin = (0, 0, -7.9u); }
+    bind tack { parent_origin = (0, 5u, 0); }
     bind chest { parent_origin = (0, 0, -8.7u); }
     bind neck { parent_origin = (0, 4.1u, -0.8u); }
     bind head { parent_origin = (0, 8.5u, -5.5u); }

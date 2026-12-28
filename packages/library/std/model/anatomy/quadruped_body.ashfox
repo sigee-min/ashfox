@@ -41,6 +41,31 @@ chart tail_base { layout = box;}
 chart tail_mid { layout = box;}
 chart tail_tip { layout = box;}
 chart tuft { layout = flat;coverage=binary;}
+chart pad { layout = box;}
+chart skirt { layout = box;}
+chart hem { layout = box;}
+chart diamond { layout = box;}
+chart girth { layout = box;}
+chart belly { layout = box;}
+chart buckle { layout = box;}
+chart tree_base { layout = box;}
+chart seat { layout = box;}
+chart cantle { layout = box;}
+chart rim { layout = box;}
+chart pommel { layout = box;}
+chart strap { layout = box;}
+chart iron { layout = box;}
+chart bow { layout = box;}
+chart arch { layout = box;}
+chart suspension { layout = box;}
+chart keeper { layout = box;}
+chart grip { layout = box;}
+chart brow { layout = box;}
+chart cheek { layout = box;}
+chart crown { layout = box;}
+chart noseband { layout = box;}
+chart bit { layout = box;}
+chart rein { layout = box;}
 material=double;
 }
 export surface wolf_coat:QuadrupedCoatSurface{
