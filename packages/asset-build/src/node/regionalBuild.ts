@@ -175,10 +175,10 @@ const prepareWorld = async (
   await waitForMeshoptEncoder();
   assertNotAborted(signal);
   const { input, plan, surfaces, scene, revision, objectOf, modelAt } = world.layOut();
-  const built = new Map<string, ReturnType<typeof regionalModel>>();
   const work = regionalCache(cache, signal);
   const encoder = createRegionalEncoder(work, signal);
   const modelOf = (
+    built: Map<string, ReturnType<typeof regionalModel>>,
     file: string,
     object: ReturnType<typeof modelAt>,
     actions?: Readonly<Record<string, string>>,
@@ -202,11 +202,11 @@ const prepareWorld = async (
     surfaces,
     scene,
     revision,
-    archetypeOf: async (id) => {
+    archetypeOf: async (id, models) => {
       const { file, object, actions } = objectOf(id);
-      return modelOf(file, object, actions);
+      return modelOf(models, file, object, actions);
     },
-    propOf: async (file) => modelOf(file, modelAt(file)),
+    propOf: async (file, models) => modelOf(models, file, modelAt(file)),
     encode: encoder.encode,
     poolOf: (context, inline) =>
       cachedTiles(work, context, jobs.size > 1 ? tilePool(jobs)(context) : inline),

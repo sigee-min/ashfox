@@ -63,6 +63,8 @@ export type RegionalModel = { readonly volumes?: Parameters<typeof spatialVolume
       }
   );
 
+type ArchetypeModels = Map<string, Promise<RegionalModel>>;
+
 export interface RegionalWrite {
   readonly input: RegionalInput;
   readonly plan: RegionalPlan;
@@ -72,9 +74,9 @@ export interface RegionalWrite {
   /** Digest of the sources, from `collectWorldDependencies`. */
   readonly revision: string;
   /** The model of a placed structure, prop or actor. */
-  readonly archetypeOf: (packId: string) => Promise<RegionalModel>;
+  readonly archetypeOf: (packId: string, models: ArchetypeModels) => Promise<RegionalModel>;
   /** The model in a file that a structure places. */
-  readonly propOf: (file: string) => Promise<RegionalModel>;
+  readonly propOf: (file: string, models: ArchetypeModels) => Promise<RegionalModel>;
   /** Makes the KTX2 file of an array or of a map. */
   readonly encode: RegionalEncoder;
   /** Workers for this context; without it tiles are built here, one after the other. */
@@ -125,9 +127,10 @@ const pivotOf = ({ size, pivot }: Solid, structure: boolean): readonly [number, 
 /** The model of one kind. A kind that cannot be built fails under its own name. */
 const modelOf = async (
   archetypeOf: RegionalWrite['archetypeOf'],
+  models: ArchetypeModels,
   id: string,
 ): Promise<RegionalModel> => {
-  const model = await archetypeOf(id).catch((cause: unknown) => {
+  const model = await archetypeOf(id, models).catch((cause: unknown) => {
     const detail = cause instanceof Error ? ' — ' + cause.message : '';
     throw new Error(`Archetype "${id}" cannot be built${detail}`, { cause });
   });
@@ -253,7 +256,11 @@ const singleFileDigest = (model: RegionalModel): string | null =>
  * draws each file. A model is stored once however many files or buildings bring it, and in the
  * order of its content; motion is not drawn, so only its `exterior.glb` goes in.
  */
-const propKinds = async (write: RegionalWrite, planned: readonly Kind[]) => {
+const propKinds = async (
+  write: RegionalWrite,
+  models: ArchetypeModels,
+  planned: readonly Kind[],
+) => {
   type Prop = StructureArchetype['props'][number];
   const key = ({ source, collision }: Prop) =>
     collision ? source + '#' + sha256ByteDigest(jsonLine(collision)) : source;
@@ -271,7 +278,7 @@ const propKinds = async (write: RegionalWrite, planned: readonly Kind[]) => {
   const digests = new Map<string, string>();
   for (const file of [...files.keys()].sort(compareText)) {
     const { source, collision } = files.get(file)!;
-    const whole = await modelOf(write.propOf, source);
+    const whole = await modelOf(write.propOf, models, source);
     if ('structure' in whole) throw new Error(`A structure cannot stand in another: ${file}`);
     const model = {
       physics:
@@ -426,12 +433,14 @@ async function* writeArchetypes(
   const structures = new Map(
     plan.zones.flatMap((zone) => zone.structures.map((s) => [s.packId, {} as TrimTables] as const)),
   );
+  // Only this stage needs the model closures and their mesh buffers.
+  const models: ArchetypeModels = new Map();
   const own: Kind[] = [];
   for (const id of ids) {
-    const model = await modelOf(write.archetypeOf, id);
+    const model = await modelOf(write.archetypeOf, models, id);
     own.push({ id, model, pivot: pivotOf(context.solids.get(id)!, structures.has(id)) });
   }
-  const props = await propKinds(write, own);
+  const props = await propKinds(write, models, own);
   const kinds = [...own, ...props.kinds];
   const tiles = kinds.map(({ model }) => ('structure' in model ? model.structure.tiles : []));
   const array = archetypeArray(tiles.flat(), write.input.intent.sourcePath);
