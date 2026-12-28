@@ -2,10 +2,100 @@ ashfox 1
 model sapper {
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
-  import "std/model/anatomy/expedition" as kit;
+  import "std/core/material/finish" as finish;
   import "std/model/motion/humanoid/shooter/field" as field;
   import "std/model/motion/humanoid/locomotion" as move;
   import "std/model/motion/humanoid/impacts" as impact;
+
+  surface Blaster : human.HumanBodySurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { k = #191923; w = #fff3d5; i = #70412d;
+        void = #151e2c; coat = ramp(#cb7627, cool); canvas = ramp(#4b4c4b, cool);
+        hide = ramp(#70412d, warm); gold = ramp(#ffd35a, warm); hair = ramp(#48424a, warm);
+        skin = ramp(#88a657, warm); boot = ramp(#34303a, cool);
+      }
+      chart pelvis : finish.shaded_cloth { fill = canvas; }
+      chart belt : finish.shaded_leather { fill = hide; }
+      chart waist : finish.shaded_cloth { fill = gold; }
+      chart chest : finish.shaded_cloth { fill = coat; }
+      chart chest_detail : finish.shaded_cloth { fill = gold; }
+      chart shoulder : finish.shaded_cloth { fill = coat; }
+      chart neck : finish.skin_finish { fill = skin; }
+      chart head : finish.skin_finish {
+        fill = hair;
+        face north { fill = skin; }
+      }
+      chart jaw : finish.skin_finish { fill = skin; }
+      chart brow : finish.shaded_cloth { fill = coat; }
+      chart ear : finish.skin_finish { fill = skin; }
+      chart upper_arm : finish.shaded_cloth { fill = coat; }
+      chart forearm : finish.shaded_leather { fill = hide; }
+      chart hand : finish.skin_finish { fill = skin; }
+      chart thumb : finish.skin_finish { fill = skin; }
+      chart thigh : finish.shaded_cloth { fill = canvas; }
+      chart shin : finish.shaded_cloth { fill = canvas; }
+      chart boot_cuff : finish.shaded_leather { fill = hide; }
+      chart boot : finish.shaded_leather { fill = boot; }
+      chart sole : finish.shaded_leather { fill = boot; }
+    }
+  }
+
+  surface BlasterGear {
+    material opaque { edge_wear = 0; }
+    texture trim {
+      density = 2; atlas = (128px, 128px); background = boot; background_alpha = 255;
+      palette {
+        hide = ramp(#70412d, warm);
+        gold = ramp(#ffd35a, warm);
+        hair = ramp(#48424a, cool);
+        skin = ramp(#88a657, cool);
+        boot = ramp(#34303a, cool);
+      }
+      chart ear : finish.shaded_cloth { fill = skin; }
+      chart tip : finish.shaded_cloth { fill = skin; }
+      chart cup : finish.shaded_leather { fill = boot; }
+      chart goggle : finish.shaded_leather { fill = boot; }
+      chart band : finish.leather_finish { fill = gold; }
+      chart apron : finish.shaded_leather { fill = hide; }
+      chart pocket : finish.shaded_leather { fill = boot; }
+      chart bolt : finish.leather_finish { fill = gold; }
+      chart tank : finish.shaded_leather { fill = hide; pattern border { paint = boot; width = 2px; edges = bottom; } }
+      chart loop_band : finish.leather_finish { fill = gold; }
+      chart shaft : finish.shaded_leather { fill = hide; }
+      chart hammer : finish.metal_finish { fill = hair; }
+    }
+  }
+
+  component BlasterKit {
+    requires rig frame : rig.BipedRig;
+    requires surface skin : BlasterGear;
+    bind bone head to frame.head;
+    bind bone chest to frame.chest;
+    geometry {
+      bone head {
+        bone head_gear {
+          cube ear { at = (4u, 26.5u, -1.5u); size = (2u, 2u, 3u); mirror_x = ear_pair; surface = skin.ear; collision { mode = exclude; } }
+          cube tip { at = (6u, 27.5u, -1.5u); size = (1u, 2u, 2u); mirror_x = tip_pair; surface = skin.tip; collision { mode = exclude; } }
+          cube cup { at = (4u, 26.5u, -3.5u); size = (1u, 3u, 2u); mirror_x = cup_pair; surface = skin.cup; collision { mode = exclude; } }
+          cube goggle { at = (1u, 30.25u, -4.125u); size = (2u, 2u, 2u); mirror_x = goggle_pair; surface = skin.goggle; collision { mode = exclude; } }
+          cube band { at = (4u, 30.5u, -3.5u); size = (1u, 1u, 7u); mirror_x = band_pair; surface = skin.band; collision { mode = exclude; } }
+        }
+      }
+      bone chest {
+        bone chest_gear {
+          cube apron { at = (-3u, 15u, -3u); size = (6u, 5u, 1u); surface = skin.apron; collision { mode = exclude; } }
+          cube pocket { at = (-2.5u, 16u, -4u); size = (5u, 2u, 1u); surface = skin.pocket; collision { mode = exclude; } }
+          cube bolt { at = (1u, 18u, -4u); size = (1u, 1u, 1u); mirror_x = bolt_pair; surface = skin.bolt; collision { mode = exclude; } }
+          cube tank { at = (-3.5u, 16u, 2u); size = (7u, 7u, 2u); surface = skin.tank; collision { mode = exclude; } }
+          cube loop_band { at = (3.5u, 20u, 2u); size = (3u, 2u, 2u); surface = skin.loop_band; collision { mode = exclude; } }
+          cube shaft { at = (5u, 18.25u, 2.5u); size = (1u, 7u, 1u); surface = skin.shaft; collision { mode = exclude; } }
+          cube hammer { at = (4.5u, 25.25u, 2u); size = (3u, 2u, 2u); surface = skin.hammer; collision { mode = exclude; } }
+        }
+      }
+    }
+  }
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.GoblinBipedSkeleton;
@@ -15,5 +105,6 @@ model sapper {
     walk = move.biped_walk,
     hit_torso = impact.hit_torso
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = Blaster; }
+  use clothing : BlasterKit { frame = rig.BipedRig; skin = BlasterGear; }
 }

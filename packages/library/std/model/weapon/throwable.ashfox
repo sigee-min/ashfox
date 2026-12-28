@@ -1,14 +1,19 @@
 ashfox 1
-module throwable{
-import "std/model/prop/weapon" as arms;
-export resource PipeBombSurface : surface_contract{
-chart casing { layout = box;}
-chart endcap { layout = box;}
-chart timer { layout = box;}
-chart beacon { layout = box;}
-chart fuse { layout = box;}
-material=double;
-}
+module throwable {
+  import "std/model/prop/weapon" as arms;
+
+  export resource PipeBombSurface : surface_contract {
+    chart foot { layout = box; }
+    chart housing { layout = box; }
+    chart receiver { layout = box; }
+    chart hinge { layout = box; }
+    chart post { layout = box; }
+    chart handle { layout = box; }
+    chart beacon { layout = box; }
+    chart catch { layout = box; }
+    chart latch { layout = box; }
+    material = double;
+  }
 
   export component SignalCharge {
     requires rig frame : arms.GripPropRig;
@@ -16,11 +21,15 @@ material=double;
     bind bone root to frame.root;
     geometry {
       bone root {
-        cube case_body { at = (-1.5u, 0, -1.5u); size = (3u, 3u, 3u); surface = skin.casing; }
-        cube collar { at = (-1u, 3u, -1u); size = (2u, 1u, 2u); surface = skin.endcap; }
-        cube lever { at = (0, 4u, -1u); size = (1u, 1u, 2u); surface = skin.timer; }
-        cube stripe { at = (-1.5u, 1u, -2.5u); size = (3u, 1u, 1u); surface = skin.beacon; }
-        cube pin { at = (-2u, 3u, -0.5u); size = (1u, 1u, 1u); surface = skin.fuse; }
+        cube base { at = (-1.5u, 0, -1.5u); size = (3u, 1u, 3u); surface = skin.foot; }
+        cube body { at = (-1.5u, 1u, -1.5u); size = (3u, 2u, 3u); surface = skin.housing; }
+        cube collar { at = (0, 3u, -1u); size = (1u, 1u, 2u); surface = skin.receiver; collision { mode = proxy; box { from = (-1u, 0u, 0u); to = (1u, 1u, 2u); } } }
+        cube hinge { at = (0, 4u, -1u); size = (1u, 1u, 2u); surface = skin.hinge; }
+        cube post { at = (-2u, 3u, -0.5u); size = (1u, 1u, 1u); surface = skin.post; }
+        cube handle { at = (-2u, 4u, -0.5u); size = (2u, 1u, 1u); surface = skin.handle; collision { mode = exclude; } }
+        cube signal { at = (-0.5u, 1u, -2.5u); size = (2u, 1u, 1u); surface = skin.beacon; }
+        cube switch { at = (-1.5u, 1u, -2.5u); size = (1u, 1u, 1u); surface = skin.catch; }
+        cube latch { at = (-1.5u, 2u, -2.5u); size = (1u, 1u, 1u); surface = skin.latch; collision { mode = exclude; } }
       }
     }
   }

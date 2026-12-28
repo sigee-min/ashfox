@@ -2,10 +2,106 @@ ashfox 1
 model pathfinder {
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
-  import "std/model/anatomy/expedition" as kit;
+  import "std/core/material/finish" as finish;
   import "std/model/motion/humanoid/bow" as bow;
   import "std/model/motion/humanoid/locomotion" as travel;
   import "std/model/weapon/bow" as gear;
+
+  surface Wayfarer : human.HumanBodySurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { k = #191923; w = #fff3d5; i = #80452e;
+        void = #151e2c; coat = ramp(#226e6d, cool); canvas = ramp(#374d56, cool);
+        hide = ramp(#80452e, warm); gold = ramp(#e29d4b, warm); hair = ramp(#293d46, warm);
+        skin = ramp(#e4a379, warm); boot = ramp(#342a32, cool);
+      }
+      chart pelvis : finish.shaded_cloth { fill = canvas; }
+      chart belt : finish.shaded_leather { fill = hide; }
+      chart waist : finish.shaded_cloth { fill = gold; }
+      chart chest : finish.shaded_cloth { fill = coat; }
+      chart chest_detail : finish.shaded_cloth { fill = gold; }
+      chart shoulder : finish.shaded_cloth { fill = coat; }
+      chart neck : finish.skin_finish { fill = skin; }
+      chart head : finish.skin_finish {
+        fill = hair;
+        face north { fill = skin; }
+      }
+      chart jaw : finish.skin_finish { fill = skin; }
+      chart brow : finish.shaded_cloth { fill = coat; }
+      chart ear : finish.skin_finish { fill = skin; }
+      chart upper_arm : finish.shaded_cloth { fill = coat; }
+      chart forearm : finish.shaded_leather { fill = hide; }
+      chart hand : finish.skin_finish { fill = skin; }
+      chart thumb : finish.skin_finish { fill = skin; }
+      chart thigh : finish.shaded_cloth { fill = canvas; }
+      chart shin : finish.shaded_cloth { fill = canvas; }
+      chart boot_cuff : finish.shaded_leather { fill = hide; }
+      chart boot : finish.shaded_leather { fill = boot; }
+      chart sole : finish.shaded_leather { fill = boot; }
+    }
+  }
+
+  surface WayfarerGear {
+    material opaque { edge_wear = 0; }
+    texture trim {
+      density = 2; atlas = (128px, 128px); background = boot; background_alpha = 255;
+      palette {
+        coat = ramp(#226e6d, cool);
+        canvas = ramp(#374d56, cool);
+        hide = ramp(#80452e, warm);
+        gold = ramp(#e29d4b, warm);
+        boot = ramp(#342a32, cool);
+      }
+      chart hood : finish.shaded_cloth { fill = coat; }
+      chart fold : finish.shaded_cloth { fill = canvas; }
+      chart wing : finish.leather_finish { fill = gold; }
+      chart plume : finish.shaded_cloth { fill = hide; }
+      chart feather : finish.shaded_cloth { fill = gold; }
+      chart brow : finish.shaded_cloth { fill = coat; }
+      chart veil : finish.shaded_cloth { fill = canvas; }
+      chart scarf : finish.shaded_leather { fill = hide; }
+      chart tail : finish.shaded_leather { fill = hide; }
+      chart buckle : finish.leather_finish { fill = gold; }
+      chart strap_top : finish.shaded_leather { fill = boot; }
+      chart harness : finish.shaded_leather { fill = hide; }
+      chart arrow : finish.leather_finish { fill = gold; }
+      chart flight : finish.shaded_leather { fill = hide; }
+    }
+  }
+
+  component WayfarerKit {
+    requires rig frame : rig.BipedRig;
+    requires surface skin : WayfarerGear;
+    bind bone head to frame.head;
+    bind bone chest to frame.chest;
+    geometry {
+      bone head {
+        bone head_gear {
+          cube hood { at = (4u, 24.5u, -3.5u); size = (1u, 7u, 7u); mirror_x = hood_pair; surface = skin.hood; collision { mode = exclude; } }
+          cube fold { at = (5u, 25u, -2u); size = (1u, 3u, 5u); mirror_x = fold_pair; surface = skin.fold; collision { mode = exclude; } }
+          cube wing { at = (5u, 28u, -1u); size = (2u, 1u, 2u); mirror_x = wing_pair; surface = skin.wing; collision { mode = exclude; } }
+          cube plume { at = (-7u, 29u, 0); size = (1u, 1u, 1u); surface = skin.plume; collision { mode = exclude; } }
+          cube feather { at = (-7.5u, 30u, -0.5u); size = (2u, 2u, 2u); surface = skin.feather; collision { mode = exclude; } }
+          cube brow { at = (-4.5u, 30.9u, -4.125u); size = (9u, 1u, 1u); surface = skin.brow; collision { mode = exclude; } }
+          cube veil { at = (-4.5u, 24.75u, -4.125u); size = (9u, 2u, 1u); surface = skin.veil; collision { mode = exclude; } }
+        }
+      }
+      bone chest {
+        bone chest_gear {
+          cube scarf { at = (-4.5u, 22.5u, -3u); size = (9u, 2u, 5u); surface = skin.scarf; collision { mode = exclude; } }
+          cube tail { at = (-3u, 15.5u, -3u); size = (2u, 7u, 1u); surface = skin.tail; collision { mode = exclude; } }
+          cube buckle { at = (-3u, 20u, -4u); size = (2u, 2u, 1u); surface = skin.buckle; collision { mode = exclude; } }
+          cube strap_top { at = (1u, 20.5u, -3u); size = (2u, 2u, 1u); surface = skin.strap_top; collision { mode = exclude; } }
+          cube strap_mid { at = (0, 18.5u, -3u); size = (2u, 2u, 1u); surface = skin.strap_top; collision { mode = exclude; } }
+          cube strap_low { at = (-1u, 16.5u, -3u); size = (2u, 2u, 1u); surface = skin.strap_top; collision { mode = exclude; } }
+          cube harness { at = (1u, 17u, 2u); size = (4u, 6u, 2u); surface = skin.harness; collision { mode = exclude; } }
+          cube arrow { at = (5u, 25u, 4u); size = (1u, 5u, 1u); surface = skin.arrow; collision { mode = exclude; } }
+          cube flight { at = (5u, 30u, 3u); size = (1u, 2u, 3u); surface = skin.flight; collision { mode = exclude; } }
+        }
+      }
+    }
+  }
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
@@ -21,6 +117,7 @@ model pathfinder {
     aim_hold = bow.biped_bow_aim_hold,
     release = bow.biped_bow_release
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = Wayfarer; }
+  use clothing : WayfarerKit { frame = rig.BipedRig; skin = WayfarerGear; }
   use quiver : gear.Quiver { frame = rig.BipedRig; skin = gear.QuiverHide; }
 }

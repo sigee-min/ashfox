@@ -2,12 +2,102 @@ ashfox 1
 model responder {
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
-  import "std/model/anatomy/expedition" as kit;
+  import "std/core/material/finish" as finish;
   import "std/model/motion/humanoid/shooter/throwing" as throwing;
   import "std/model/motion/humanoid/shooter/field" as field;
   import "std/model/motion/humanoid/locomotion" as move;
   import "std/model/motion/humanoid/melee_footwork" as step;
   import "std/model/motion/humanoid/impacts" as impact;
+
+  surface Lifeline : human.HumanBodySurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      palette { k = #191923; w = #fff3d5; i = #c74733;
+        void = #151e2c; coat = ramp(#e8e0ca, cool); canvas = ramp(#305761, cool);
+        hide = ramp(#c74733, warm); gold = ramp(#42acaa, warm); hair = ramp(#49333c, warm);
+        skin = ramp(#864631, warm); boot = ramp(#273342, cool);
+      }
+      chart pelvis : finish.shaded_cloth { fill = canvas; }
+      chart belt : finish.shaded_leather { fill = hide; }
+      chart waist : finish.shaded_cloth { fill = gold; }
+      chart chest : finish.shaded_cloth { fill = coat; }
+      chart chest_detail : finish.shaded_cloth { fill = gold; }
+      chart shoulder : finish.shaded_cloth { fill = coat; }
+      chart neck : finish.skin_finish { fill = skin; }
+      chart head : finish.skin_finish {
+        fill = hair;
+        face north { fill = skin; }
+      }
+      chart jaw : finish.skin_finish { fill = skin; }
+      chart brow : finish.shaded_cloth { fill = coat; }
+      chart ear : finish.skin_finish { fill = skin; }
+      chart upper_arm : finish.shaded_cloth { fill = coat; }
+      chart forearm : finish.shaded_leather { fill = hide; }
+      chart hand : finish.skin_finish { fill = skin; }
+      chart thumb : finish.skin_finish { fill = skin; }
+      chart thigh : finish.shaded_cloth { fill = canvas; }
+      chart shin : finish.shaded_cloth { fill = canvas; }
+      chart boot_cuff : finish.shaded_leather { fill = hide; }
+      chart boot : finish.shaded_leather { fill = boot; }
+      chart sole : finish.shaded_leather { fill = boot; }
+    }
+  }
+
+  surface LifelineGear {
+    material opaque { edge_wear = 0; }
+    texture trim {
+      density = 2; atlas = (128px, 128px); background = boot; background_alpha = 255;
+      palette {
+        coat = ramp(#e8e0ca, cool);
+        hide = ramp(#c74733, warm);
+        gold = ramp(#42acaa, warm);
+        boot = ramp(#273342, cool);
+      }
+      chart cap : finish.shaded_cloth { fill = coat; }
+      chart band : finish.shaded_cloth { fill = coat; }
+      chart headset : finish.shaded_leather { fill = hide; }
+      chart mic : finish.shaded_leather { fill = boot; }
+      chart radio : finish.shaded_leather { fill = boot; }
+      chart antenna : finish.shaded_leather { fill = boot; }
+      chart flag : finish.leather_finish { fill = gold; }
+      chart case : finish.shaded_cloth { fill = coat; }
+      chart sash : finish.shaded_leather { fill = hide; }
+      chart cross_bar : finish.shaded_cloth { fill = coat; }
+      chart tab : finish.leather_finish { fill = gold; }
+      chart cross_up : finish.shaded_cloth { fill = coat; }
+    }
+  }
+
+  component LifelineKit {
+    requires rig frame : rig.BipedRig;
+    requires surface skin : LifelineGear;
+    bind bone head to frame.head;
+    bind bone chest to frame.chest;
+    geometry {
+      bone head {
+        bone head_gear {
+          cube cap { at = (4u, 29.25u, -3u); size = (1u, 3u, 6u); mirror_x = cap_pair; surface = skin.cap; collision { mode = exclude; } }
+          cube band { at = (-5u, 30.9u, -4.125u); size = (10u, 1u, 1u); surface = skin.band; collision { mode = exclude; } }
+          cube headset { at = (4u, 26u, -1.5u); size = (2u, 3u, 3u); surface = skin.headset; collision { mode = exclude; } }
+          cube mic { at = (4.75u, 25.25u, -4u); size = (1u, 1u, 4u); surface = skin.mic; collision { mode = exclude; } }
+        }
+      }
+      bone chest {
+        bone chest_gear {
+          cube radio { at = (-7.25u, 20u, 1.5u); size = (3u, 5u, 2u); surface = skin.radio; collision { mode = exclude; } }
+          cube antenna { at = (-7u, 25u, 2u); size = (1u, 6u, 1u); surface = skin.antenna; collision { mode = exclude; } }
+          cube flag { at = (-7u, 31u, 2u); size = (1u, 1u, 1u); surface = skin.flag; collision { mode = exclude; } }
+          cube case { at = (-4u, 15.5u, 2u); size = (8u, 8u, 2u); surface = skin.case; collision { mode = exclude; } }
+          cube sash { at = (-3.5u, 18.5u, -3u); size = (7u, 5u, 1u); surface = skin.sash; collision { mode = exclude; } }
+          cube cross_bar { at = (-2.5u, 20.5u, -4u); size = (5u, 1u, 1u); surface = skin.cross_bar; collision { mode = exclude; } }
+          cube tab { at = (2u, 16.5u, -3u); size = (1u, 2u, 1u); mirror_x = tab_pair; surface = skin.tab; collision { mode = exclude; } }
+          cube cross_up { at = (-0.5u, 21.5u, -4u); size = (1u, 2u, 1u); surface = skin.cross_up; collision { mode = exclude; } }
+          cube cross_down { at = (-0.5u, 18.5u, -4u); size = (1u, 2u, 1u); surface = skin.cross_up; collision { mode = exclude; } }
+        }
+      }
+    }
+  }
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
@@ -22,5 +112,6 @@ model responder {
     lunge = step.lunge,
     hit_torso = impact.hit_torso
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = Lifeline; }
+  use clothing : LifelineKit { frame = rig.BipedRig; skin = LifelineGear; }
 }
