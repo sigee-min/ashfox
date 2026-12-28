@@ -106,7 +106,7 @@ const limits = async (published: string, root: string): Promise<void> => {
   assert.equal(section('nav')[cell >> 3]! & (1 << (cell % 8)), 0);
   assert.equal(
     readAsubSubData(section('sub'), (_, _flags, _sky, floor) => floor)?.byCell.get(cell)?.[0],
-    (entry.y / 2 - 2) * header.blockMeters,
+    (entry.y / 2 - 3) * header.blockMeters,
   );
   const higher = heights(() => 1);
   const pack = readFileSync(join(published, tile));
