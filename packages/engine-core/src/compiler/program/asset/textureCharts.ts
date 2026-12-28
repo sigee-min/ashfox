@@ -24,9 +24,12 @@ import {
 import type { PreparedChart } from './textureCompose';
 import { readPbrProperties, type ChartPbrSettings } from './texturePbr';
 import { boxRegions, type FacePaint, type TextureRegion, type TextureStamp } from './textureRaster';
-import type { CollectedUsage } from './textureUsage';
+import type { CollectedUsage } from './textureScene';
 
 // ── Atlas packing & overlap detection ────────────────────────────────────────────────────────
+
+const nextAtlasDim = (v: number): number =>
+  Math.min(TEXTURE_MAX_RESOLUTION, 2 ** Math.ceil(Math.log2(Math.max(16, v))));
 
 export const packChartRects = (
   charts: readonly PreparedChart[],
@@ -57,10 +60,7 @@ export const packChartRects = (
     if (extra.length !== items.length) return null;
     const rects = [...prefix, ...extra];
     const extent = (axis: 'x' | 'y', dim: 'width' | 'height') =>
-      2 **
-      Math.ceil(
-        Math.log2(Math.max(16, ...rects.map((r) => r[axis] + r[dim] + ('id' in r ? pad : 0)))),
-      );
+      nextAtlasDim(Math.max(16, ...rects.map((r) => r[axis] + r[dim] + ('id' in r ? pad : 0))));
     return {
       placements: new Map(extra.map((p) => [p.id, p])),
       width: explicitAtlas?.[0] ?? extent('x', 'width'),
@@ -337,16 +337,11 @@ const finalizeChartPlacement = (
       'Each chart needs a unique paint key within its texture.',
     );
   if (hasAuto) return packChartRects(sorted, explicitAtlas, payloadSpan, report);
-  const pow2 = (v: number) => {
-    let s = 16;
-    while (s < v && s < TEXTURE_MAX_RESOLUTION) s *= 2;
-    return s;
-  };
   const originals = sorted.filter((c) => !c.copy);
   const maxRight = Math.max(...originals.map((c) => c.origin[0] + c.abiWidth), 16);
   const maxBottom = Math.max(...originals.map((c) => c.origin[1] + c.abiHeight), 16);
   const atlas: readonly [number, number] =
-    explicitAtlas ?? ([pow2(maxRight), pow2(maxBottom)] as const);
+    explicitAtlas ?? ([nextAtlasDim(maxRight), nextAtlasDim(maxBottom)] as const);
   if (
     maxRight > TEXTURE_MAX_RESOLUTION ||
     maxBottom > TEXTURE_MAX_RESOLUTION ||

@@ -26,7 +26,7 @@ export const COMPARISON_OPS = new Set<ProgramBinaryOperator>(['==', '!=', '<', '
 export const ARITHMETIC_OPS = new Set<ProgramBinaryOperator>(['+', '-', '*', '/', '%']);
 export const MEMBER_INDEX: Readonly<Record<string, 0 | 1 | 2>> = { x: 0, y: 1, z: 2 };
 
-export type ExprNumber = Readonly<{
+type ExprNumber = Readonly<{
   kind: 'exact';
   value: AssetExactNumber;
 }>;

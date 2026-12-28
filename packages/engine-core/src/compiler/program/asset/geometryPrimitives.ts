@@ -32,14 +32,17 @@ import {
   type CanonicalBoundary,
 } from './value';
 import {
+  geometrySizeMessage,
   lowerAssetFrameToBoneTransform,
+  positiveIntegral,
+  readCylinderDimensions,
   type AssetExactFrame,
   type AssetExactUnitVector,
   type AssetIssue,
   type InstantiatedAssetIr,
   type InstantiatedGeometryNode,
 } from './ir';
-import type { AssetTextureChartPlan, AssetTexturePlan } from './textureRaster';
+import { boxNetFaces, type AssetTextureChartPlan, type AssetTexturePlan } from './textureRaster';
 
 interface PropertyEntry {
   readonly value: AssetValue;
@@ -69,14 +72,6 @@ const POS_BOUND: CanonicalBoundary = { minimum: 1e-4, maximum: MAX_SAFE, integra
 const NON_NEG_BOUND: CanonicalBoundary = { minimum: 0, maximum: MAX_SAFE, integral: false };
 const ZERO_VEC3: Vec3 = [0, 0, 0];
 const ONE_VEC3: Vec3 = [1, 1, 1];
-
-const capKind = (kind: string): string => `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`;
-
-export const positiveIntegral = (entries: readonly AssetExactNumber[]): boolean =>
-  entries.every((e) => e.denominator === 1n && e.numerator > 0n && e.unit !== 'plain');
-
-export const geometrySizeMessage = (kind: string): string =>
-  `${capKind(kind)} size must contain positive integral unit components.`;
 
 const shiftVec3 = (
   vec: readonly AssetExactNumber[],
@@ -218,22 +213,15 @@ export const nodeReader = (ctx: GeometryContext, node: InstantiatedGeometryNode)
 
 const cubeUv = (
   [ox, oy]: readonly [number, number],
-  [x, y, z]: readonly [number, number, number],
+  size: readonly [number, number, number],
 ): CubeUvs => {
-  const rect = (l: number, t: number, w: number, h: number): UvRect => [
-    ox + l,
-    oy + t,
-    ox + l + w,
-    oy + t + h,
-  ];
-  return {
-    west: rect(0, z, z, y),
-    north: rect(z, z, x, y),
-    east: rect(z + x, z, z, y),
-    south: rect(z + x + z, z, x, y),
-    up: rect(z, 0, x, z),
-    down: rect(z + x, 0, x, z),
-  };
+  const rects = new Map(
+    boxNetFaces(size).map(([dir, l, t, w, h]): [CubeFaceDirection, UvRect] => [
+      dir,
+      [ox + l, oy + t, ox + l + w, oy + t + h],
+    ]),
+  );
+  return mapCubeFaces((dir) => rects.get(dir)!);
 };
 
 const mirroredCubeUvs = (uv: CubeUvs): CubeUvs =>
@@ -319,7 +307,7 @@ const readBoxGeometry = (
     return ctx.fail(
       node,
       'asset.geometry-size',
-      `${capKind(node.kind)} bounds exceed the exact arithmetic budget.`,
+      `${node.kind.charAt(0).toUpperCase()}${node.kind.slice(1)} bounds exceed the exact arithmetic budget.`,
       sizeEntry.span,
     );
   }
@@ -464,33 +452,21 @@ const lowerCylinder = (
   const r = nodeReader(ctx, node);
   const origEx = r.vec(r.props.get('at'), 'vec3<unit>');
   const origin = origEx ? r.vec3(shiftVec3(origEx, offset)) : null;
-  const radius = r.num(r.props.get('radius'), 'unit', NON_NEG_BOUND, node.span);
-  const height = r.num(r.props.get('height'), 'unit', POS_BOUND, node.span);
-  const topEntry = r.props.get('radius_top');
-  const radiusTop = topEntry ? r.num(topEntry, 'unit', NON_NEG_BOUND, node.span) : radius;
   const sidesEntry = r.props.get('sides');
   const sidesNum = sidesEntry ? r.num(sidesEntry, 'plain', INTEGER_BOUNDARY, sidesEntry.span) : 8;
   const sides = sidesNum === 6 || sidesNum === 8 || sidesNum === 12 ? sidesNum : null;
   if (sidesEntry && sides === null && sidesNum !== null)
     ctx.fail(node, 'asset.geometry-value', 'Cylinder sides must be 6, 8, or 12.', sidesEntry.span);
-  if (radius !== null && radiusTop !== null && radius <= 0 && radiusTop <= 0)
-    return ctx.fail(
-      node,
-      'asset.geometry-value',
-      'Cylinder requires at least one positive end radius.',
-    );
+  const dims = readCylinderDimensions(
+    (name, min) => r.num(r.props.get(name), 'unit', min > 0 ? POS_BOUND : NON_NEG_BOUND, node.span),
+    r.props.has('radius_top'),
+    () =>
+      ctx.fail(node, 'asset.geometry-value', 'Cylinder requires at least one positive end radius.'),
+  );
   const transform = r.transform(true, 'offset', null, offset);
   const surface = surfacePlan(node, state, 'box');
-  if (
-    !origin ||
-    radius === null ||
-    height === null ||
-    radiusTop === null ||
-    sides === null ||
-    !transform ||
-    !surface
-  )
-    return null;
+  if (!origin || !dims || sides === null || !transform || !surface) return null;
+  const [radius, radiusTop, height] = dims;
   const d = surface.chart.density;
   const [bw, bh, bd] = cylinderChartBox(radius, radiusTop, height);
   return {
@@ -679,6 +655,25 @@ const patchTargets = (
   return targets;
 };
 
+type NodeLowerer = (
+  node: InstantiatedGeometryNode,
+  parentId: string,
+  offset: AssetExactUnitVector | null,
+  state: PrimitiveState,
+  connFrame: AssetExactFrame | null,
+  connSpan: SourceSpan | null,
+) => SceneNode | null;
+
+const NODE_LOWERERS: Readonly<Partial<Record<InstantiatedGeometryNode['kind'], NodeLowerer>>> = {
+  bone: (n, p, o, s, cf, cs) => lowerBoneOrLocator(n, p, o, cf, cs, s.context),
+  locator: (n, p, o, s, cf, cs) => lowerBoneOrLocator(n, p, o, cf, cs, s.context),
+  cube: lowerCube,
+  plane: lowerPlane,
+  cylinder: lowerCylinder,
+  taper: lowerTaperOrWedge,
+  wedge: lowerTaperOrWedge,
+};
+
 export const lowerGeometryNode = (
   node: InstantiatedGeometryNode,
   parentId: string,
@@ -687,14 +682,8 @@ export const lowerGeometryNode = (
   connFrame: AssetExactFrame | null,
   connSpan: SourceSpan | null,
 ): readonly SceneNode[] => {
-  let one: SceneNode | null = null;
-  if (node.kind === 'bone' || node.kind === 'locator')
-    one = lowerBoneOrLocator(node, parentId, offset, connFrame, connSpan, state.context);
-  else if (node.kind === 'cube') one = lowerCube(node, parentId, offset, state);
-  else if (node.kind === 'plane') one = lowerPlane(node, parentId, offset, state);
-  else if (node.kind === 'cylinder') one = lowerCylinder(node, parentId, offset, state);
-  else if (node.kind === 'taper' || node.kind === 'wedge')
-    one = lowerTaperOrWedge(node, parentId, offset, state);
+  const one =
+    NODE_LOWERERS[node.kind]?.(node, parentId, offset, state, connFrame, connSpan) ?? null;
   if (!one) return [];
   if (node.collision) one.collision = node.collision;
   const contact = state.context.props.get(node)?.get('grip_contact')?.value;

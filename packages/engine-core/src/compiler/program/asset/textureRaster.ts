@@ -246,22 +246,32 @@ export const shiftRampTone = (
     Math.max(0, Math.min(4, grid.tones[idx]! + delta)) as PaintTone,
   );
 
+export const boxNetFaces = ([w, h, d]: readonly [number, number, number]): readonly (readonly [
+  FaceDirection,
+  number,
+  number,
+  number,
+  number,
+])[] => [
+  ['north', d, d, w, h],
+  ['south', d + w + d, d, w, h],
+  ['east', d + w, d, d, h],
+  ['west', 0, d, d, h],
+  ['up', d, 0, w, d],
+  ['down', d + w, 0, w, d],
+];
+
 export const boxRegions = (
   size: readonly [number, number, number],
   density: 1 | 2 | 4,
 ): readonly TextureRegion[] | null => {
   if (size.length !== 3 || !size.every((v) => Number.isSafeInteger(v) && v > 0)) return null;
-  const [w, h, d] = [size[0] * density, size[1] * density, size[2] * density];
-  const texels: readonly [number, number, number] = [w, h, d];
-  const faces: readonly (readonly [FaceDirection, number, number, number, number])[] = [
-    ['north', d, d, w, h],
-    ['south', d + w + d, d, w, h],
-    ['east', d + w, d, d, h],
-    ['west', 0, d, d, h],
-    ['up', d, 0, w, d],
-    ['down', d + w, 0, w, d],
+  const texels: readonly [number, number, number] = [
+    size[0] * density,
+    size[1] * density,
+    size[2] * density,
   ];
-  return faces.map(([direction, x, y, width, height]) => ({
+  return boxNetFaces(texels).map(([direction, x, y, width, height]) => ({
     x,
     y,
     width,

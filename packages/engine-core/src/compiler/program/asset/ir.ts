@@ -26,6 +26,7 @@ import type {
   AssetPortDecl,
   AssetValueType,
 } from '../../../project/program/asset/contract';
+import { geometryKinds } from '../../../project/program/asset/geometryKinds';
 import type {
   ProgramExpr,
   ProgramProperty,
@@ -405,7 +406,7 @@ export type AssetTexelValue = TypedNum<'texel'>;
 export type TypedFrame = AssetExactFrame;
 type MotionVec = TypedVec<'vec3<unit>'> | TypedVec<'vec3<degree>'> | TypedVec<'vec3<ratio>'>;
 
-export type TypedRigChain = Readonly<{
+type TypedRigChain = Readonly<{
   id: string;
   minimum?: number;
   joints: readonly string[];
@@ -420,7 +421,7 @@ export type TypedRigIkLimb = Readonly<{
   mirror: string | null;
   span: SourceSpan;
 }>;
-export type TypedRigAnchor = Readonly<{
+type TypedRigAnchor = Readonly<{
   role?: 'seat';
   id: string;
   joint: string;
@@ -433,7 +434,7 @@ export type TypedSocketContract = Readonly<{
   frame: TypedFrame;
   span: SourceSpan;
 }>;
-export type TypedRigSocket = Readonly<{
+type TypedRigSocket = Readonly<{
   chain?: string;
   assist?: string;
   contract: AssetSymbolId;
@@ -479,7 +480,7 @@ export type TypedSkeleton = Readonly<{
   binds: Readonly<Record<string, TypedFrame>>;
   span: SourceSpan;
 }>;
-export type TypedChartAbi = Readonly<{
+type TypedChartAbi = Readonly<{
   id: string;
   layout: 'box' | 'flat';
   width: AssetTexelValue | null;
@@ -535,8 +536,35 @@ export type TypedSocketBinding = Readonly<{
   frame: TypedFrame;
   span: SourceSpan;
 }>;
-export type GeometryNodeKind =
-  'bone' | 'cube' | 'plane' | 'taper' | 'wedge' | 'cylinder' | 'locator' | 'face';
+type GeometryNodeKind = keyof typeof geometryKinds;
+const BOX_GEOMETRY_KINDS = new Set<GeometryNodeKind>(
+  (Object.keys(geometryKinds) as GeometryNodeKind[]).filter(
+    (k) => geometryKinds[k].fields.size === 'vec3<unit>',
+  ),
+);
+export const isBoxGeometryKind = (kind: GeometryNodeKind): boolean => BOX_GEOMETRY_KINDS.has(kind);
+export const isSurfaceGeometryKind = (kind: GeometryNodeKind): boolean =>
+  geometryKinds[kind].role === 'primitive';
+export const geometryProp = (
+  props: readonly InstantiatedGeometryProperty[],
+  name: string,
+): AssetValue | undefined => props.find((p) => p.name === name)?.value;
+export const positiveIntegral = (entries: readonly AssetExactNumber[]): boolean =>
+  entries.every((e) => e.denominator === 1n && e.numerator > 0n && e.unit !== 'plain');
+export const geometrySizeMessage = (kind: string): string =>
+  `${kind.charAt(0).toUpperCase()}${kind.slice(1)} size must contain positive integral unit components.`;
+export const readCylinderDimensions = (
+  readDim: (name: 'radius' | 'height' | 'radius_top', min: number) => number | null,
+  hasTop: boolean,
+  onNonPositive: () => null,
+): readonly [number, number, number] | null => {
+  const radius = readDim('radius', 0);
+  const height = readDim('height', 1e-4);
+  if (radius === null || height === null) return null;
+  const radiusTop = hasTop ? readDim('radius_top', 0) : radius;
+  if (radiusTop === null) return null;
+  return radius <= 0 && radiusTop <= 0 ? onNonPositive() : [radius, radiusTop, height];
+};
 export type TypedGeometryBlock = Readonly<{
   collision?: import('../../../model/identity').CollisionBoxes;
   patches?: readonly AssetFacePatch[];

@@ -3,13 +3,7 @@ import { deepFreeze } from '../../../immutable';
 import type { AssetId, TextureAsset } from '../../../model';
 import { sealCanonicalTextureRaster } from '../../../model/texture';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';
-import type {
-  ProgramProperty,
-  ProgramTextureDecl,
-  ProgramTextureGrain,
-  ProgramTexturePalette,
-  ProgramTextureStampDecl,
-} from '../../../project/program/syntax/contract';
+import type { ProgramProperty, ProgramTextureDecl } from '../../../project/program/syntax/contract';
 import { NEUTRAL_GRAIN } from '../../../project/program/syntax/contract';
 import { modelSchemas } from '../../../project/program/syntax/modelSchema';
 import type { SourceSpan } from '../../../project/source/contract';
@@ -47,8 +41,12 @@ import { identOption, packChartRects, prepareCharts } from './textureCharts';
 import { composeTextureCharts, type PreparedChart, type PreparedTexture } from './textureCompose';
 import { DEFAULT_CHART_PBR, readPbrProperties } from './texturePbr';
 import { prepareStamps, type AssetTexturePlan, type TextureSceneContext } from './textureRaster';
-import { buildTextureSceneContext } from './textureScene';
-import { collectGeometryUsages, compareUsage, type CollectedUsage } from './textureUsage';
+import {
+  buildTextureSceneContext,
+  collectGeometryUsages,
+  compareUsage,
+  type CollectedUsage,
+} from './textureScene';
 
 // ── Texture header & preparation ─────────────────────────────────────────────────────────────
 
@@ -99,20 +97,18 @@ const readTextureMode = (
   return renderMode && { renderMode };
 };
 
-const partitionTextureStatements = (payload: ProgramTextureDecl) => {
-  const topProps: ProgramProperty[] = [];
-  const palettes: ProgramTexturePalette[] = [];
-  const grains: ProgramTextureGrain[] = [];
-  const tones: Extract<ProgramTextureDecl['statements'][number], { kind: 'tone' }>[] = [];
-  const stampDecls: ProgramTextureStampDecl[] = [];
-  for (const s of payload.statements) {
-    if (s.kind === 'property') topProps.push(s);
-    else if (s.kind === 'palette') palettes.push(s);
-    else if (s.kind === 'grain') grains.push(s);
-    else if (s.kind === 'tone') tones.push(s);
-    else if (s.kind === 'stamp-decl') stampDecls.push(s);
-  }
-  return { topProps, palettes, grains, tones, stampDecls };
+const textureStatements = (payload: ProgramTextureDecl) => {
+  const of = <K extends ProgramTextureDecl['statements'][number]['kind']>(kind: K) =>
+    payload.statements.filter(
+      (s): s is Extract<ProgramTextureDecl['statements'][number], { kind: K }> => s.kind === kind,
+    );
+  return {
+    topProps: of('property'),
+    palettes: of('palette'),
+    grains: of('grain'),
+    tones: of('tone'),
+    stampDecls: of('stamp-decl'),
+  };
 };
 
 const readExplicitAtlas = (
@@ -138,7 +134,7 @@ const prepareTexture = (
   materialProperties: readonly ProgramProperty[] | undefined,
 ): PreparedTexture | null => {
   const { report } = context;
-  const { topProps, palettes, grains, tones, stampDecls } = partitionTextureStatements(payload);
+  const { topProps, palettes, grains, tones, stampDecls } = textureStatements(payload);
   const materialPbr = materialProperties?.length
     ? readPbrProperties(
         new Map(materialProperties.map((p) => [p.name, p])),
