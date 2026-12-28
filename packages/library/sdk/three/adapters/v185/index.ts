@@ -1,6 +1,10 @@
 // Canonical Three.js r185 runtime entrypoint: binds the r185 bridge first, then exposes the
 // version-agnostic Layer 2 runtime. Every consumer imports the Three.js SDK through this file.
-export { THREE_V185_ADAPTER } from './adapter';
+export {
+  ASHFOX_WATER_COMPOSITE_LAYER,
+  CONTINUATION_LAYER_BIT,
+  THREE_V185_ADAPTER,
+} from './adapter';
 export * from './shaderAdapter';
 export * from '../../core/actor';
 export * from '../../core/adapter';

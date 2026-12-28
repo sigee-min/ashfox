@@ -12,7 +12,6 @@ import { bindCrowdSkin, crowdSkins } from '../crowdUpdates';
 import { threeAdapter, withRenderState } from '../adapter';
 
 const ID_MODULUS = 16777215; // 2^24 - 1 (0 is reserved for sky/clear).
-const MOTION_LAYER_BIT = 1 << 29;
 const NOOP_RENDER = () => {};
 
 interface MotionRecord {
@@ -925,6 +924,7 @@ export class PostMotionPass {
     camera: THREE.Camera,
     included: ReadonlySet<THREE.Object3D> | null,
   ): number {
+    const motionBit = 1 << threeAdapter().layers.motion;
     const prevCamMask = camera.layers.mask;
     const visit = (obj: THREE.Object3D): void => {
       if (!obj.visible) return;
@@ -937,7 +937,7 @@ export class PostMotionPass {
         (obj.layers.mask & prevCamMask) !== 0 &&
         (!isDrawable || (included ? included.has(obj) : true));
       const prev = obj.layers.mask;
-      const next = keep ? prev | MOTION_LAYER_BIT : prev & ~MOTION_LAYER_BIT;
+      const next = keep ? prev | motionBit : prev & ~motionBit;
       if (next !== prev) {
         this.savedLayerObjs.push(obj);
         this.savedLayerMasks.push(prev);
@@ -946,7 +946,7 @@ export class PostMotionPass {
       for (let i = 0; i < obj.children.length; i += 1) visit(obj.children[i]!);
     };
     for (let i = 0; i < scene.children.length; i += 1) visit(scene.children[i]!);
-    camera.layers.mask = MOTION_LAYER_BIT;
+    camera.layers.mask = motionBit;
     return prevCamMask;
   }
 

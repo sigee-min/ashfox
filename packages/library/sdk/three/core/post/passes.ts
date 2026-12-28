@@ -2,6 +2,7 @@
  * Stateless post-processing traversal, continuation overlay, and pooled pass executor.
  */
 import * as THREE from 'three';
+import { threeAdapter } from '../adapter';
 import { compileWorldPass } from '../regionalPrograms';
 import type { LookQualityTier } from '../../../spec/look';
 import {
@@ -26,7 +27,6 @@ import { isWorldWaterMesh } from '../worldWaterMount';
 import { PostMotionPass, isDynamicMotionMesh } from './motion';
 import { PostScreenLightingPass } from './screenLighting';
 import {
-  CONTINUATION_LAYER_BIT,
   DEBUG_VIEW_INDEX,
   bindFilmGradeUniforms,
   createPostPassMaterials,
@@ -118,6 +118,7 @@ export function renderWaterDepthPass(
   savedMasks: number[],
   savedDepthWrite: boolean[],
 ): void {
+  const continuationBit = 1 << threeAdapter().layers.continuation;
   const [prevBg, prevAuto, prevShadowAuto, prevShadowNeeds, prevCamMask] = [
     scene.background,
     renderer.autoClear,
@@ -136,7 +137,7 @@ export function renderWaterDepthPass(
       obj instanceof THREE.Points;
     const keep = (obj.layers.mask & prevCamMask) !== 0 && (!isDrawable || waterSet.has(obj));
     const prev = obj.layers.mask;
-    const next = keep ? prev | CONTINUATION_LAYER_BIT : prev & ~CONTINUATION_LAYER_BIT;
+    const next = keep ? prev | continuationBit : prev & ~continuationBit;
     if (next !== prev) {
       savedObjs.push(obj);
       savedMasks.push(prev);
@@ -149,7 +150,7 @@ export function renderWaterDepthPass(
     renderer.autoClear = renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false;
     for (let i = 0; i < waterMats.length; i += 1) waterMats[i]!.depthWrite = true;
     for (let i = 0; i < scene.children.length; i += 1) visit(scene.children[i]!);
-    camera.layers.mask = CONTINUATION_LAYER_BIT;
+    camera.layers.mask = continuationBit;
     renderer.render(scene, camera);
   } finally {
     camera.layers.mask = prevCamMask;
@@ -176,6 +177,7 @@ export function renderContinuationPass(
   savedObjs: THREE.Object3D[],
   savedMasks: number[],
 ): void {
+  const continuationBit = 1 << threeAdapter().layers.continuation;
   const [prevBg, prevAuto, prevShadowAuto, prevShadowNeeds, prevCamMask] = [
     scene.background,
     renderer.autoClear,
@@ -195,7 +197,7 @@ export function renderContinuationPass(
       (obj.layers.mask & prevCamMask) !== 0 &&
       (!isDrawable || (uiOnly ? nextInUi : !waterSet.has(obj) && blends(obj as THREE.Mesh)));
     const prev = obj.layers.mask;
-    const next = keep ? prev | CONTINUATION_LAYER_BIT : prev & ~CONTINUATION_LAYER_BIT;
+    const next = keep ? prev | continuationBit : prev & ~continuationBit;
     if (next !== prev) {
       savedObjs.push(obj);
       savedMasks.push(prev);
@@ -207,7 +209,7 @@ export function renderContinuationPass(
     scene.background = null;
     renderer.autoClear = renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false;
     for (let i = 0; i < scene.children.length; i += 1) visit(scene.children[i]!, false);
-    camera.layers.mask = CONTINUATION_LAYER_BIT;
+    camera.layers.mask = continuationBit;
     renderer.render(scene, camera);
   } finally {
     camera.layers.mask = prevCamMask;

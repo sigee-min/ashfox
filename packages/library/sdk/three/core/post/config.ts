@@ -70,8 +70,6 @@ export const DEBUG_VIEW_INDEX: Readonly<Record<PostDebugView, number>> = {
   reactive: 12,
 };
 
-export const CONTINUATION_LAYER_BIT = 1 << 30;
-
 export const createQuadGeometry = (): THREE.BufferGeometry => {
   const geo = new THREE.BufferGeometry();
   const pos = new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3);

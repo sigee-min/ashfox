@@ -22,12 +22,9 @@ export type WaterBodyKind = (typeof WATER_BODY_KINDS)[number];
 export const WATER_FOAM_STYLES = ['none', 'contact', 'surf', 'rapids'] as const;
 export type WaterFoamStyle = (typeof WATER_FOAM_STYLES)[number];
 
-/** Three.js layer index dedicated to water composite rendering (`1 << 2`). */
-export const ASHFOX_WATER_COMPOSITE_LAYER = 2;
-
 /**
  * Single cross-engine tuning authority for water look, flow, and restrained foam
- * across Three.js GLSL, glTF water look, and landing viewer.
+ * for runtime shading and exported materials.
  */
 const WATER_TUNING_DATA = {
   defaultFlowSpeed: 1.0,
@@ -112,53 +109,6 @@ export const WORLD_WATER_DEFAULT_SETTINGS = Object.freeze({
   godRayStrength: WORLD_WATER_TUNING.defaultGodRayStrength,
   underwaterClarity: WORLD_WATER_TUNING.defaultUnderwaterClarity,
 });
-
-export type WaterShaderValue = number | LinearRgb;
-
-/** Canonical cross-engine water shader constants derived once from {@link WaterTuningSpec}. */
-export function waterShaderValues(t: WaterTuningSpec = WORLD_WATER_TUNING) {
-  return {
-    WATER_UV_METRES: t.uvMetres,
-    FLOW_PHASE_RATE: t.flowPhaseRate,
-    FLOW_ALONG_FREQ: t.flowAlongFreq,
-    FLOW_ACROSS_FREQ: t.flowAcrossFreq,
-    FLOW_STRIDE_M: t.flowStrideMeters,
-    TOKSVIG_DIST_M: t.toksvigDistMeters,
-    FALL_VERT_MIN: t.fallVertMin,
-    FALL_VERT_MAX: t.fallVertMax,
-    DEFAULT_CAUSTICS_STRENGTH: t.defaultCausticsStrength,
-    DEFAULT_GOD_RAY_STRENGTH: t.defaultGodRayStrength,
-    WATER_F0: ((t.ior - 1) / (t.ior + 1)) ** 2,
-    WATER_MIN_ALPHA: t.minSurfaceAlpha,
-    WATER_ROUGHNESS: t.roughness,
-    WATER_EXTINCTION_RGB: t.extinctionPerMeter,
-    WATER_MARINE_EXTINCTION_RGB: t.marineExtinctionPerMeter,
-    WATER_SHALLOW_SCATTER_RGB: t.shallowScatter,
-    WATER_DEEP_SCATTER_RGB: t.deepScatter,
-    WATER_SSS_TINT_RGB: t.sssTint,
-    DEFAULT_CLARITY: t.defaultClarity,
-    TOKSVIG_ROUGHNESS_GAIN: t.toksvigRoughnessGain,
-    STREAK_ALONG_FREQ: t.streakAlongFreq,
-    STREAK_ACROSS_FREQ: t.streakAcrossFreq,
-    STREAK_HIGHLIGHT_GAIN: t.streakHighlightGain,
-    RAPIDS_SLOPE_MIN: t.rapidsSlopeMin,
-    RAPIDS_SLOPE_MAX: t.rapidsSlopeMax,
-    RAPIDS_FLOW_MIN: t.rapidsFlowMin,
-    RAPIDS_FLOW_MAX: t.rapidsFlowMax,
-    RAPIDS_MACRO_FREQ: t.rapidsMacroFreq,
-    RAPIDS_DETAIL_FREQ: t.rapidsDetailFreq,
-    RAPIDS_THRESHOLD_MIN: t.rapidsThresholdMin,
-    RAPIDS_THRESHOLD_MAX: t.rapidsThresholdMax,
-    CONTACT_FOAM_DEPTH_M: t.contactFoamDepthM,
-    DEFAULT_FOAM_STRENGTH: t.defaultFoamStrength,
-    CASCADE_CORE_ALPHA_MIN: t.cascadeCoreAlphaMin,
-    CASCADE_CORE_ALPHA_MAX: t.cascadeCoreAlphaMax,
-    WATER_IOR: t.ior,
-    BLOOM_SAFE_MAX_LUM: t.bloomSafeMaxLum,
-  } as const;
-}
-
-export type WaterShaderKey = keyof ReturnType<typeof waterShaderValues>;
 
 /** Shared tint and block-light range derivations for light-bake shaders. */
 export function deriveLightBakeRanges(bake: WorldLightBakeSpec) {

@@ -1,6 +1,5 @@
 import { atlasMaterialKey, shareWorldAtlas } from './atlasPom';
 import { WEATHER_TUNING } from '../../spec/ambient';
-import { foliageSampler } from '../../spec/foliage';
 import type { LookQualitySpec } from '../../spec/look';
 import * as THREE from 'three';
 import { isSharedTexture } from './assets';
@@ -29,19 +28,6 @@ import {
 
 const asMats = (m: THREE.Material | THREE.Material[]): THREE.Material[] =>
   Array.isArray(m) ? m : [m];
-
-const patchFoliageMap = (shader: THREE.WebGLProgramParametersWithUniforms): void => {
-  if (typeof shader.fragmentShader !== 'string') return;
-  shader.fragmentShader = shader.fragmentShader
-    .replace(
-      '#include <map_pars_fragment>',
-      `#include <map_pars_fragment>\n#ifdef USE_MAP\n${foliageSampler()}\n#endif`,
-    )
-    .replace(
-      '#include <map_fragment>',
-      '\n#ifdef USE_MAP\n diffuseColor *= ashfoxFoliageSample(vMapUv);\n#endif',
-    );
-};
 
 const FLORA_MATS = new Set(['world_flora_mask', 'world_leaf_block', 'world_scatter']);
 const isFloraMaterial = (m?: THREE.Material | null): m is THREE.Material =>
@@ -182,7 +168,7 @@ function installFloraDepthHook(
       }
       if (arrayCut) patchArrayCutout(shader, arrayCut);
       if (leafArr) patchLeafDepthShader(shader, leafArr);
-      else if (patchMap) patchFoliageMap(shader);
+      else if (patchMap) threeAdapter().shaders.flora.patchMap(shader);
     },
   });
 }
@@ -308,7 +294,7 @@ function patchLeafBlockCompile(
   leafSssBody: string,
 ): void {
   if (typeof shader.fragmentShader !== 'string') return;
-  if (!leafArr) patchFoliageMap(shader);
+  if (!leafArr) threeAdapter().shaders.flora.patchMap(shader);
   Object.assign(shader.uniforms, {
     uSunDir: sunRef,
     uLeafSunColor: environment?.sunColor ?? { value: new THREE.Color(1, 1, 1) },
@@ -396,7 +382,7 @@ function prepareFloraMaterialClone(
       }
       const flora = threeAdapter().shaders.flora;
       if (!isScatter && typeof shader.fragmentShader === 'string') {
-        patchFoliageMap(shader);
+        flora.patchMap(shader);
         Object.assign(shader.uniforms, {
           uSunDir: sunRef,
           uFloraSunColor: environment?.sunColor ?? { value: new THREE.Color(1, 1, 1) },

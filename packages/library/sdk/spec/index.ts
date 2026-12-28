@@ -36,7 +36,6 @@ export {
   type PointShadowFaceJob,
 } from './pointShadows.ts';
 export {
-  ASHFOX_WATER_COMPOSITE_LAYER,
   WATER_BODY_KINDS,
   WATER_FOAM_STYLES,
   WORLD_WATER_DEFAULT_SETTINGS,
@@ -68,14 +67,9 @@ export {
   type AshfoxActorHost,
   type AshfoxAtmosphereHost,
   type AshfoxLodPolicy,
-  type AshfoxMaterialHookAdapter,
-  type AshfoxRendererAdapter,
-  type AshfoxShaderDialect,
-  type AshfoxUniformValue,
   type AshfoxWaterOpticalHost,
   type AshfoxWetnessHost,
   type AshfoxWorldStreamHost,
-  type ThreeVersionAdapter,
 } from './runtime.ts';
 export { VFX_RUNTIME_BLEND, type VfxRuntimeBlend, type VfxRuntimeBlendMode } from './vfx.ts';
 export {
