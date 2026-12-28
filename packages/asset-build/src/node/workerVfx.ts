@@ -1,6 +1,9 @@
 import { vfxExportWarnings, exportPreparedVfx } from '@ashfox/engine-core/exports/nonWorld';
-import type { NonWorldWorkerTaskInput, NonWorldWorkerTaskResult } from './workerCore';
-import { projectCheckReply } from './checkReply';
+import {
+  projectCheckReply,
+  type NonWorldWorkerTaskInput,
+  type NonWorldWorkerTaskResult,
+} from './workerCore';
 import { compileChecked } from '../bundle/compileCore';
 import {
   NON_WORLD_DELIVERY_REGISTRY,
@@ -8,7 +11,7 @@ import {
   prepareNonWorldDelivery,
 } from '../bundle/delivery/nonWorld';
 
-export const runBuildVfxTask = async (
+const runBuildVfxTask = async (
   task: Extract<NonWorldWorkerTaskInput, { kind: 'build-vfx' }>,
 ): Promise<NonWorldWorkerTaskResult> => {
   const product = compileChecked(() => exportPreparedVfx(task.prepared));
@@ -31,3 +34,5 @@ export const runBuildVfxTask = async (
     targets: delivered.map((d) => ({ targetName: d.targetName, files: d.result.files })),
   };
 };
+
+export const vfxBuild = { 'build-vfx': runBuildVfxTask };

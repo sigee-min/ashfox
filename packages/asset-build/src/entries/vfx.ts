@@ -1,9 +1,7 @@
 export { checkNodeSnapshot, compileNodeBundle } from '../node/compile';
 export { DISK_CACHE_TOUCH_LOG_ENV, diskCacheBudgetBytes } from '../node/diskCache';
 export { readSnapshot } from '../node/snapshot';
-import { createNonWorldWorker, bindVfxBuild } from '../node/workerNonWorld';
-import { runBuildVfxTask } from '../node/workerVfx';
+import { createWorker } from '../node/workerCore';
+import { vfxBuild } from '../node/workerVfx';
 
-export const { executeWorkerTask, startPoolWorker } = createNonWorldWorker(
-  bindVfxBuild(runBuildVfxTask),
-);
+export const { executeWorkerTask, startPoolWorker } = createWorker(vfxBuild);
