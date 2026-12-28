@@ -15,7 +15,7 @@ interface VoxelTrimSource {
   points: THREE.DataTexture;
   triangles: number;
   bounds: THREE.Box3;
-  rows: (VoxelTrim & { panes: number; opaque: number })[];
+  rows: (VoxelTrim & { panes: number; opaque: number; shadowBounds: THREE.Box3 })[];
 }
 
 // GLTFLoader keeps the quantization transform on joint zero for leaf rigs.
@@ -66,6 +66,7 @@ function writeVoxelTrim(
   count: number,
   id: number,
   bounds: THREE.Box3,
+  shadowBounds: THREE.Box3,
 ) {
   const { geometry, transform, normal, pane, point, n, t } = part;
   const a = geometry.attributes,
@@ -75,6 +76,7 @@ function writeVoxelTrim(
     const j = index.getX(i);
     point.fromBufferAttribute(a.position!, j).applyMatrix4(transform);
     bounds.expandByPoint(point);
+    if (!pane) shadowBounds.expandByPoint(point);
     if (a.normal!.itemSize === 1) {
       const code = a.normal!.getX(j) - 8;
       n.set(0, 0, 0).setComponent(code >> 1, code & 1 ? -1 : 1);
@@ -139,12 +141,13 @@ async function voxelTrims(d: RegionalVoxelDirectory, tables: VoxelTrimTables, mo
       parts.set(ref.meshes * 65536 + ref.primitives, voxelTrimPart(mesh, origin));
     });
     const base = rows.length;
-    for (const row of table.rows) rows.push({ ...row, panes: 0, opaque: 0 });
+    for (const row of table.rows)
+      rows.push({ ...row, panes: 0, opaque: 0, shadowBounds: new THREE.Box3() });
     voxelTrimRuns(table, model.parser.json, (key, start, n, id) => {
       const part = parts.get(key);
       checkVoxel(part);
       rows[base + id]![part.pane ? 'panes' : 'opaque'] += n / 3;
-      k = writeVoxelTrim(data, k, part, start, n, base + id, bounds);
+      k = writeVoxelTrim(data, k, part, start, n, base + id, bounds, rows[base + id]!.shadowBounds);
     });
   }
   const points = new THREE.DataTexture(data, 1024, height, THREE.RGBAFormat, THREE.FloatType);
@@ -156,7 +159,7 @@ class VoxelTrimPlacement {
   readonly hidden: Uint32Array;
   panes = 0;
   opaque = 0;
-  changed?: () => void;
+  changed?: (bounds: THREE.Box3) => void;
   constructor(readonly source: VoxelTrimSource) {
     for (const row of source.rows) {
       this.panes += row.panes;
@@ -177,7 +180,7 @@ class VoxelTrimPlacement {
       this.opaque += shown ? row.opaque : -row.opaque;
       if (missing) this.hidden[word]! |= bit;
       else this.hidden[word]! &= ~bit;
-      this.changed?.();
+      this.changed?.(row.shadowBounds);
     };
   }
 }

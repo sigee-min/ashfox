@@ -478,7 +478,7 @@ export async function run() {
     const mkPass = () => {
       const p = new SunVisibilityPass('high'), g = new THREE.Group(), s = new THREE.Scene();
       p.attachToGroup(g); s.add(g);
-      p.updateFromAtmosphere(csm, 0b11, new THREE.Vector3(0, 1, 0), new THREE.Color(1, 1, 1), 1, { altitudeM: 100, coverage: 0, density: 0, storm: 0, clockS: 0, windScaleX: 1, windScaleZ: 1, cloudLayers: 1 }, renderer);
+      p.updateFromAtmosphere(csm, new THREE.Vector3(0, 1, 0), new THREE.Color(1, 1, 1), 1, { altitudeM: 100, coverage: 0, density: 0, storm: 0, clockS: 0, windScaleX: 1, windScaleZ: 1, cloudLayers: 1 }, renderer);
       return { p, s, mesh: g.getObjectByName('ashfoxSunShaftsComposite') as THREE.Mesh };
     };
     const a = mkPass(), b = mkPass(), persp = new THREE.PerspectiveCamera(45, 1, 0.25, 100);
@@ -490,16 +490,16 @@ export async function run() {
     renderer.autoClear = false;
     try {
       fillD(m0, 0.2); fillD(m1, 0.7); fillD(sc, 0.7);
-      for (const x of [a, b]) { renderer.setScissorTest(false); x.p.syncCascadeDepth(renderer, csm, 0b11); renderer.setRenderTarget(sc); runScene(x); }
+      for (const x of [a, b]) { renderer.setScissorTest(false); x.p.syncCascadeDepth(renderer, csm); renderer.setRenderTarget(sc); runScene(x); }
       fillD(m0, 0.9); fillD(m1, 0.3); fillD(sc, 0.3);
-      renderer.setScissorTest(false); a.p.syncCascadeDepth(renderer, csm, 0b10); renderer.setRenderTarget(sc); runScene(a);
+      renderer.setScissorTest(false); a.p.syncCascadeDepth(renderer, csm); renderer.setRenderTarget(sc); runScene(a);
       const ctrlT0 = readD(a.p.uniforms.uAshfoxSunDepthAtlas.value, 0.25, 0.5);
       const ctrlT1 = readD(a.p.uniforms.uAshfoxSunDepthAtlas.value, 0.75, 0.5);
       const ctrlSc = readD((a.mesh.material as THREE.ShaderMaterial).uniforms.uDepthTex!.value, 0.75, 0.75);
       sc.scissorTest = true; sc.scissor.set(0, 0, 2, 2); renderer.setRenderTarget(sc);
       const prevRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
       const prevDraw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-      b.p.syncCascadeDepth(renderer, csm, 0b10);
+      b.p.syncCascadeDepth(renderer, csm);
       const afterC = snap(true, [0, 0, 2, 2], prevRead, prevDraw);
       runScene(b);
       const afterS = snap(true, [0, 0, 2, 2], prevRead, prevDraw);
@@ -511,17 +511,17 @@ export async function run() {
       const origBlit = gl.blitFramebuffer.bind(gl);
       gl.blitFramebuffer = () => { renderer.state.scissor(new THREE.Vector4(0, 0, 1, 1)); throw new Error('blit boom'); };
       let threwC = false, threwS = false;
-      try { b.p.syncCascadeDepth(renderer, csm, 0b10); } catch { threwC = true; }
+      try { b.p.syncCascadeDepth(renderer, csm); } catch { threwC = true; }
       const trC = snap(true, [1, 1, 3, 3], prevRead, prevDraw);
       try { runScene(b); } catch { threwS = true; }
       const trS = snap(true, [1, 1, 3, 3], prevRead, prevDraw);
       gl.blitFramebuffer = origBlit;
       sc.scissorTest = false; renderer.setRenderTarget(sc);
-      b.p.syncCascadeDepth(renderer, csm, 0b10); const offC = !gl.isEnabled(gl.SCISSOR_TEST);
+      b.p.syncCascadeDepth(renderer, csm); const offC = !gl.isEnabled(gl.SCISSOR_TEST);
       runScene(b); const offS = !gl.isEnabled(gl.SCISSOR_TEST);
       const m1b = mkRt(128, 128); fillD(m1b, 0.4); csm.lights[1]!.shadow.map = m1b;
       sc.scissorTest = true; sc.scissor.set(2, 2, 3, 3); renderer.setRenderTarget(sc);
-      b.p.syncCascadeDepth(renderer, csm, 0b10);
+      b.p.syncCascadeDepth(renderer, csm);
       const rawOk = snap(true, [2, 2, 3, 3], prevRead, prevDraw);
       renderer.setScissorTest(false); const rawCache = !gl.isEnabled(gl.SCISSOR_TEST);
       const rawT1 = readD(b.p.uniforms.uAshfoxSunDepthAtlas.value, 0.75, 0.5);

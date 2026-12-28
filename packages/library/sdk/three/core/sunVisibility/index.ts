@@ -17,6 +17,7 @@ import {
   type SunVisibilityTierSpec,
 } from '../../../spec/sunVisibility/index';
 import type { ThreeCsm } from '../adapter';
+import { sunDepthRevision } from '../worldCascades';
 import {
   ensureTargetFramebuffer,
   resolveTargetFramebuffer,
@@ -268,12 +269,12 @@ export class SunVisibilityPass {
   private atlasW = 0;
   private atlasH = 0;
   private boundRenderer: THREE.WebGLRenderer | null = null;
-  private depthSyncedOnce = false;
+  private readonly copiedRevisions = new Float64Array(SUN_VIS_MAX_CASCADES);
   private syncedMaps: (THREE.RenderTarget | null)[] = Array.from(
     { length: SUN_VIS_MAX_CASCADES },
     () => null,
   );
-  private srcFbos = new WeakMap<THREE.RenderTarget, WebGLFramebuffer>();
+  private verifiedDepth = new WeakSet<WebGLFramebuffer>();
   private verifiedSceneMaps = new WeakSet<THREE.RenderTarget>();
   private contextCanvas: EventTarget | null = null;
   private contextLost = false;
@@ -293,7 +294,6 @@ export class SunVisibilityPass {
   private cloudFieldBakeCount = 0;
   private resizes = 0;
   private lastCsm: ThreeCsm | null = null;
-  private pendingDirtyMask = 0b1111;
   private inShaftPass = false;
   private shaftIntensity = 0.85;
   private cloudFieldTarget: THREE.WebGLRenderTarget | null = null;
@@ -348,9 +348,7 @@ export class SunVisibilityPass {
       if (!this.active) return;
       this.bakeCloudField(renderer);
       if (!this.lastCsm) return;
-      if (this.syncCascadeDepth(renderer, this.lastCsm, this.pendingDirtyMask) > 0) {
-        this.pendingDirtyMask = 0;
-      }
+      this.syncCascadeDepth(renderer, this.lastCsm);
     };
 
     const data = new Uint8Array([255, 255, 255, 255]);
@@ -499,7 +497,7 @@ export class SunVisibilityPass {
     this.contextGen += 1;
     this.prewarmPromise = null;
     this.prewarmKey = '';
-    this.srcFbos = new WeakMap();
+    this.verifiedDepth = new WeakSet();
     this.verifiedSceneMaps = new WeakSet();
     this.disposeAtlas();
     this.disposeSceneDepthCopy();
@@ -509,7 +507,6 @@ export class SunVisibilityPass {
     this.shaftW = 0;
     this.shaftH = 0;
     this.upsampleMat.uniforms.uShaftTex!.value = this.fallbackDepth;
-    this.pendingDirtyMask = 0b1111;
   }
 
   private ensureCloudFieldResources(renderer: THREE.WebGLRenderer): boolean {
@@ -661,15 +658,12 @@ export class SunVisibilityPass {
     });
     this.uniforms.uAshfoxSunDepthAtlas.value = depthTex;
     this.uniforms.uAshfoxSunVisTier.value.w = cascades;
-    this.depthSyncedOnce = false;
-    this.pendingDirtyMask = (1 << cascades) - 1;
     this.syncedMaps.fill(null);
   }
 
-  /** Updates cascade matrices/ortho/splits and cloud/sun uniforms with zero allocations. */
+  /** The split transforms are published later, together with the rendered depth. */
   updateFromAtmosphere(
     csm: ThreeCsm | null,
-    dirtyMask: number,
     sunDir: THREE.Vector3,
     sunColor: THREE.Color,
     sunIntensity: number,
@@ -712,22 +706,6 @@ export class SunVisibilityPass {
     if (renderer) this.ensureAtlas(renderer, csm);
     const count = Math.min(SUN_VIS_MAX_CASCADES, csm.lights.length);
     this.uniforms.uAshfoxSunVisTier.value.w = count;
-    const splits = this.uniforms.uAshfoxCascadeSplits.value;
-    const splitArr = [splits.x, splits.y, splits.z, splits.w];
-    for (let i = 0; i < count; i++) {
-      const light = csm.lights[i]!;
-      const cam = light.shadow.camera;
-      this.uniforms.uAshfoxCascadeOrtho.value[i]!.set(
-        Math.abs(cam.right - cam.left),
-        Math.abs(cam.top - cam.bottom),
-        cam.near,
-        cam.far,
-      );
-      const frac = csm.breaks[i];
-      if (typeof frac === 'number') splitArr[i] = frac * csm.maxFar;
-    }
-    splits.set(splitArr[0]!, splitArr[1]!, splitArr[2]!, splitArr[3]!);
-    this.pendingDirtyMask |= dirtyMask | (this.depthSyncedOnce ? 0 : (1 << count) - 1);
   }
 
   private blitCascadeDepths(
@@ -736,27 +714,24 @@ export class SunVisibilityPass {
     csm: ThreeCsm,
     atlasFbo: WebGLFramebuffer,
     count: number,
-    dirtyMask: number,
   ): number {
     let synced = 0;
     for (let i = 0; i < count; i++) {
       const shadow = csm.lights[i]!.shadow;
       const srcMap = shadow.map;
       if (!(srcMap instanceof THREE.WebGLRenderTarget)) continue;
-      const need =
-        !this.depthSyncedOnce || this.syncedMaps[i] !== srcMap || (dirtyMask & (1 << i)) !== 0;
-      if (!need) continue;
-      let srcFbo = this.srcFbos.get(srcMap) ?? null;
-      if (!srcFbo) {
-        const candidate = ensureTargetFramebuffer(renderer, srcMap);
-        if (!candidate) continue;
+      const revision = sunDepthRevision(shadow);
+      if (revision && this.syncedMaps[i] === srcMap && this.copiedRevisions[i] === revision)
+        continue;
+      const srcFbo = ensureTargetFramebuffer(renderer, srcMap);
+      if (!srcFbo) continue;
+      if (!this.verifiedDepth.has(srcFbo)) {
         const ok = withRenderPassState(renderer, () => {
-          renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, candidate);
+          renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, srcFbo);
           return gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
         });
         if (!ok) continue;
-        this.srcFbos.set(srcMap, candidate);
-        srcFbo = candidate;
+        this.verifiedDepth.add(srcFbo);
       }
       const dstX = i * this.atlasTileSize;
       withDepthBlitState(renderer, gl, srcFbo, atlasFbo, () => {
@@ -775,6 +750,15 @@ export class SunVisibilityPass {
       });
       // Three updates the matrix during the shadow pass. Keep it with the depth we sampled.
       this.cascadeMatrices[i]!.copy(shadow.matrix);
+      const cam = shadow.camera;
+      this.uniforms.uAshfoxCascadeOrtho.value[i]!.set(
+        Math.abs(cam.right - cam.left),
+        Math.abs(cam.top - cam.bottom),
+        cam.near,
+        cam.far,
+      );
+      this.uniforms.uAshfoxCascadeSplits.value.setComponent(i, csm.breaks[i]! * csm.maxFar);
+      this.copiedRevisions[i] = revision;
       this.syncedMaps[i] = srcMap;
       synced += 1;
     }
@@ -782,11 +766,7 @@ export class SunVisibilityPass {
   }
 
   /** Blits dirty cascade depth buffers into the preallocated raw non-compare atlas. */
-  syncCascadeDepth(
-    renderer: THREE.WebGLRenderer,
-    csm: ThreeCsm,
-    dirtyMask = this.pendingDirtyMask,
-  ): number {
+  syncCascadeDepth(renderer: THREE.WebGLRenderer, csm: ThreeCsm): number {
     if (!this.active || this.trackContext(renderer)) return 0;
     const gl = renderer.getContext() as WebGL2RenderingContext;
     if (typeof gl.blitFramebuffer !== 'function') return 0;
@@ -795,16 +775,12 @@ export class SunVisibilityPass {
       const atlasFbo = this.atlasFbo;
       if (!atlasFbo || !this.atlasTarget) return 0;
       const count = Math.min(SUN_VIS_MAX_CASCADES, csm.lights.length, this.atlasCascades);
-      return this.blitCascadeDepths(renderer, gl, csm, atlasFbo, count, dirtyMask);
+      return this.blitCascadeDepths(renderer, gl, csm, atlasFbo, count);
     });
     if (synced > 0) {
-      this.depthSyncedOnce = true;
       this.depthSyncCount += synced;
       this.uniforms.uAshfoxSunVisReady.value = 1;
-      if (this.uniformMirror) {
-        this.uniformMirror.uAshfoxSunDepthAtlas.value = this.uniforms.uAshfoxSunDepthAtlas.value;
-        this.uniformMirror.uAshfoxSunVisReady.value = 1;
-      }
+      if (this.uniformMirror) syncSunVisUniformValues(this.uniformMirror, this.uniforms);
     }
     return synced;
   }
@@ -1105,7 +1081,6 @@ export class SunVisibilityPass {
     this.atlasCascades = 0;
     this.atlasW = 0;
     this.atlasH = 0;
-    this.depthSyncedOnce = false;
     this.syncedMaps.fill(null);
   }
 

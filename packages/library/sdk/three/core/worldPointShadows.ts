@@ -9,7 +9,7 @@ import {
 import { threeAdapter, type ThreePointShadowCaster } from './adapter';
 import { resolveTargetFramebuffer, withRenderPassState } from './depthSurface/index';
 import { appendPointCaster, pointSources } from './regionalCasters';
-import { createPointCasterIndex, isPointCaster } from './shadowCasters';
+import { createShadowCasterIndex, isShadowCaster } from './shadowCasters';
 
 interface MutablePointShadowLight {
   position: [number, number, number];
@@ -103,7 +103,7 @@ const resetPointShadowState = (
   faceRenderer: { releaseCube(light: THREE.PointLight): void },
   shapeBuffers: Map<number, LightShapeBuffer>,
   activeShapes: Map<number, unknown>,
-  index: ReturnType<typeof createPointCasterIndex>,
+  index: ReturnType<typeof createShadowCasterIndex>,
 ): void => {
   for (const light of active.values()) {
     schedule.deactivate(light.id);
@@ -487,7 +487,7 @@ const compileNewCasters = (
   if (!light || !renderer.shadowMap.enabled) return;
   const casters: ThreePointShadowCaster[] = [];
   root.traverse((object) => {
-    if (isPointCaster(object)) casters.push(object);
+    if (isShadowCaster(object)) casters.push(object);
   });
   if (casters.length === 0) return;
   if (!light.shadow.map) faceRenderer.prepareCube(renderer, light);
@@ -504,7 +504,7 @@ function fadeShadow(light: THREE.PointLight, activation: number, step?: number) 
 
 export function createWorldPointShadows(budget: number) {
   const schedule = createPointShadowSchedule();
-  const index = createPointCasterIndex();
+  const index = createShadowCasterIndex('point');
   const active = new Map<number, THREE.PointLight>();
   const pooledSlots = new Set<THREE.PointLight>();
   const shapeBuffers = new Map<number, LightShapeBuffer>();

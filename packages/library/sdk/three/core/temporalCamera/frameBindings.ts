@@ -710,7 +710,6 @@ export function createPhase2FrameController(
       !disposed &&
       runtime.sunVisibility?.updateFromAtmosphere(
         csm,
-        0b1111,
         sunDir,
         sunColor,
         sunIntensity,

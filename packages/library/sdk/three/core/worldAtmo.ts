@@ -1815,7 +1815,7 @@ export function createAshfoxWorldAtmosphere(
   let worldRoot: THREE.Object3D | null = null;
   let sunIntensity = 0;
   let environmentIntensity = 0;
-  const cascades = new WorldCascades();
+  const cascades = new WorldCascades(renderer);
   const syncSunVisibility = (): void => {
     const sunVis = visibility.resolve(worldRoot);
     if (!sunVis) return;
@@ -1824,7 +1824,6 @@ export function createAshfoxWorldAtmosphere(
     sunVis.uniforms.uAshfoxShaftParams.value.x = Math.max(0, fogExt);
     sunVis.updateFromAtmosphere(
       csm,
-      cascades.getDirtyMask(),
       lightDir,
       sunColor,
       sunIntensity,
@@ -1904,17 +1903,13 @@ export function createAshfoxWorldAtmosphere(
     });
     csm.fade = true;
     csmProjection.copy(camera.projectionMatrix);
-    csm.lights.forEach((l, idx) => {
+    csm.lights.forEach((l) => {
       l.shadow.normalBias = CSM_SHADOW_NORMAL_BIAS;
       l.shadow.radius = CSM_SHADOW_RADIUS;
       l.color.copy(sunColor);
       l.intensity = sunIntensity;
-      if (idx > 0) {
-        l.shadow.autoUpdate = false;
-        l.shadow.needsUpdate = true;
-      }
     });
-    cascades.reset();
+    cascades.attach(csm, scene);
     const sunVis = visibility.resolve(worldRoot);
     if (renderer && sunVis) sunVis.ensureAtlas(renderer, csm);
     syncSunVisibility();
@@ -1961,12 +1956,10 @@ export function createAshfoxWorldAtmosphere(
     if (attached && enabled && lighting.texture) scene.environmentIntensity = environmentIntensity;
     if (csm) {
       csm.lightDirection.copy(lightDir).negate();
-      csm.lights.forEach((l, idx) => {
+      csm.lights.forEach((l) => {
         l.color.copy(sunColor);
         l.intensity = sunIntensity;
-        if (idx > 0) l.shadow.needsUpdate = true;
       });
-      cascades.invalidate();
     }
     if (sunLight) ensureUnshadowedSun();
     updateWaterLight(waterLight, skyU, sunColor, lampHazeUniforms.uAshfoxRoomSky.value, p);
@@ -2125,6 +2118,7 @@ export function createAshfoxWorldAtmosphere(
       delete sceneUd.__ashfoxPreExposure;
       skyLut.dispose();
       visibility.detach(csm);
+      cascades.dispose();
       csm?.remove();
       for (const light of csm?.lights ?? []) light.dispose();
       csm?.dispose();

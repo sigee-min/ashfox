@@ -197,18 +197,13 @@ export interface Phase2SunVisibilityProducer {
   readonly ensureAtlas: (renderer: THREE.WebGLRenderer, csm: ThreeCsm) => void;
   readonly updateFromAtmosphere: (
     csm: ThreeCsm | null,
-    dirtyMask: number,
     sunDir: THREE.Vector3,
     sunColor: THREE.Color,
     sunIntensity: number,
     clouds: Phase2SunCloudInput,
     renderer?: THREE.WebGLRenderer,
   ) => void;
-  readonly syncCascadeDepth: (
-    renderer: THREE.WebGLRenderer,
-    csm: ThreeCsm,
-    dirtyMask?: number,
-  ) => number;
+  readonly syncCascadeDepth: (renderer: THREE.WebGLRenderer, csm: ThreeCsm) => number;
   readonly renderShafts: (
     renderer: THREE.WebGLRenderer,
     camera: THREE.PerspectiveCamera,
