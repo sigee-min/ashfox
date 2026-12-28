@@ -286,15 +286,11 @@ const readDynamicHuff = (
   };
 };
 
-const appendInflateByte = (r: InflateBitReader, buf: InflateOut, byte: number): void => {
-  if (buf.len >= buf.maxBytes) r.fail('budget', 'PNG DEFLATE output exceeds expected size.');
-  if (buf.len >= buf.data.length) {
-    const nextCap = Math.min(buf.maxBytes, Math.max(buf.len + 1, buf.data.length * 2));
-    const next = new Uint8Array(nextCap);
-    next.set(buf.data);
-    buf.data = next;
-  }
-  buf.data[buf.len++] = byte;
+const growInflateOut = (buf: InflateOut, needed: number): void => {
+  const nextCap = Math.min(buf.maxBytes, Math.max(needed, buf.data.length * 2));
+  const next = new Uint8Array(nextCap);
+  next.set(buf.data);
+  buf.data = next;
 };
 
 const inflateBackRef = (
@@ -311,10 +307,15 @@ const inflateBackRef = (
   const dSym = decodeHuffSym(r, dist);
   if (dSym >= DEFLATE_DIST_BASE.length) r.fail('corrupt', 'Invalid PNG DEFLATE distance code.');
   const distance = DEFLATE_DIST_BASE[dSym]! + readInflateBits(r, DEFLATE_DIST_EXTRA[dSym]!);
-  if (distance <= 0 || distance > out.len || out.len + length > out.maxBytes) {
+  const nextLen = out.len + length;
+  if (distance <= 0 || distance > out.len || nextLen > out.maxBytes) {
     r.fail('corrupt', 'Invalid PNG DEFLATE back-reference.');
   }
-  for (let k = 0; k < length; k += 1) appendInflateByte(r, out, out.data[out.len - distance]!);
+  if (nextLen > out.data.length) growInflateOut(out, nextLen);
+  const data = out.data;
+  let pos = out.len;
+  for (let k = 0; k < length; k += 1) data[pos] = data[pos++ - distance]!;
+  out.len = pos;
 };
 
 const inflateHuffmanBlock = (
@@ -326,8 +327,11 @@ const inflateHuffmanBlock = (
   while (true) {
     const sym = decodeHuffSym(r, lit);
     if (sym === 256) break;
-    if (sym < 256) appendInflateByte(r, out, sym);
-    else inflateBackRef(r, dist, out, sym);
+    if (sym < 256) {
+      if (out.len >= out.maxBytes) r.fail('budget', 'PNG DEFLATE output exceeds expected size.');
+      if (out.len >= out.data.length) growInflateOut(out, out.len + 1);
+      out.data[out.len++] = sym;
+    } else inflateBackRef(r, dist, out, sym);
   }
 };
 
@@ -336,13 +340,18 @@ const inflateStoredBlock = (r: InflateBitReader, out: InflateOut): void => {
   r.bitCount = 0;
   const len = readInflateByte(r) | (readInflateByte(r) << 8);
   const nlen = readInflateByte(r) | (readInflateByte(r) << 8);
-  if ((len ^ nlen) !== 0xffff || out.len + len > out.maxBytes) {
+  const nextLen = out.len + len;
+  if ((len ^ nlen) !== 0xffff || nextLen > out.maxBytes) {
     r.fail('corrupt', 'Corrupted PNG DEFLATE stored block.');
   }
-  for (let i = 0; i < len; i += 1) appendInflateByte(r, out, readInflateByte(r));
+  if (nextLen > out.data.length) growInflateOut(out, nextLen);
+  const data = out.data;
+  let pos = out.len;
+  for (let i = 0; i < len; i += 1) data[pos++] = readInflateByte(r);
+  out.len = pos;
 };
 
-/** Inflate concatenated zlib-wrapped DEFLATE chunks with bounded progressive output growth. */
+/** Inflate concatenated zlib-wrapped DEFLATE chunks with exact or progressive output allocation. */
 export const inflateZlibParts = (
   parts: readonly Uint8Array[],
   maxBytes: number,
@@ -352,7 +361,14 @@ export const inflateZlibParts = (
   const fail = (kind: DeflateErrorKind, message: string): never => {
     throw onError(kind, message);
   };
-  const reader: InflateBitReader = { parts, partIdx: 0, partPos: 0, bitBuf: 0, bitCount: 0, fail };
+  const reader: InflateBitReader = {
+    parts,
+    partIdx: 0,
+    partPos: 0,
+    bitBuf: 0,
+    bitCount: 0,
+    fail,
+  };
   const cmf = readInflateByte(reader);
   const flg = readInflateByte(reader);
   if (
@@ -361,8 +377,12 @@ export const inflateZlibParts = (
   ) {
     fail('corrupt', 'Invalid PNG zlib stream header.');
   }
-  const data = new Uint8Array(Math.min(1024, Math.max(1, maxBytes)));
-  const out: InflateOut = { data, len: 0, maxBytes };
+  const initialCap = options.exactBytes ? maxBytes : Math.min(1024, Math.max(1, maxBytes));
+  const out: InflateOut = {
+    data: new Uint8Array(initialCap),
+    len: 0,
+    maxBytes,
+  };
   let final = 0;
   while (final === 0) {
     final = readInflateBit(reader);
@@ -377,7 +397,7 @@ export const inflateZlibParts = (
   if (options.exactBytes && out.len !== maxBytes) {
     fail('corrupt', 'PNG scanline byte count mismatch.');
   }
-  return out.data.subarray(0, out.len);
+  return out.len === out.data.length ? out.data : out.data.subarray(0, out.len);
 };
 
 const paethPred = (a: number, b: number, c: number): number => {
