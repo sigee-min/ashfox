@@ -154,6 +154,7 @@ pub fn read_spatial(bytes: &[u8]) -> Result<SpatialBody, RegionalError> {
             GameSolid::Box { bone, min, max } => has(bone) && valid(*min, *max),
             GameSolid::Convex { bone, vertices } => has(bone) && vertices.len() >= 4,
         })
+        || !GameSpace::valid_list(&b.sockets)
         || !b.sockets.iter().all(|s| has(&s.bone))
         || !b.ports.iter().all(|p| {
             !p.id.is_empty()

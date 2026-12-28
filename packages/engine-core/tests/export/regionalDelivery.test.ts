@@ -28,7 +28,12 @@ import {
   VOXEL_RAY_TIERS,
 } from '../../../library/sdk/spec/voxelGi';
 import { answerRegionalCase } from '../../../library/sdk/spec/regionalMovement';
-import { querySpatial, readSpatial, type SpatialInstance } from '../../../library/sdk/spec/spatial';
+import {
+  querySpatial,
+  readSpatial,
+  spatialSockets,
+  type SpatialInstance,
+} from '../../../library/sdk/spec/spatial';
 import { measureAcousticRoom, roomObstruction } from '../../../library/sdk/spec/acoustics';
 import vectors from '../../../library/sdk/spec/regionalVectors.json';
 import { createRegionalBricks } from '../../../library/sdk/three/core/regionalBricks';
@@ -201,7 +206,12 @@ const readBack = async (root: string): Promise<void> => {
       generation = spatial.revision.generation;
     const hall = source.index.header.archetypes[home!.archetype]!;
     const file = hall.files.find((f) => f.role === 'spatial.json')!;
-    const [port] = readSpatial(await source.file(file)).ports;
+    const exported = await source.file(file);
+    const {
+      ports: [port],
+      sockets,
+    } = readSpatial(exported);
+    assert.deepEqual(sockets, []);
     assert.deepEqual(
       [port!.id, port!.schema, port!.position, port!.normal],
       ['entrance', 'std.entry', [0, 1, 3.5], 'south'],
@@ -1050,6 +1060,37 @@ const run = async (root: string): Promise<void> => {
     root: JSON.parse(JSON.stringify(frame)),
     body: decoded,
   };
+  const seat = {
+    bone: 'shell',
+    capacity: [1, 1, 1],
+    entry: [1, 0, 0],
+    exit: [0, 1, 0],
+    id: 's',
+    lift: 0,
+    load: [1, 1, 1],
+    mirror: false,
+    origin: [1, 0, 0],
+    role: 'seat',
+    rotation: [0, 90, 0],
+    time: 0,
+  };
+  const cargo = { ...seat, id: 'c', role: 'cargo', clip: 'open', time: 1 };
+  const decode = (sockets: unknown[]) =>
+    readSpatial(Buffer.from(JSON.stringify({ ...body, sockets })));
+  const active = { ...entity, body: decode([seat, cargo]) };
+  for (const patch of [
+    { load: [2, 1, 1] },
+    { bone: 'missing' },
+    { entry: [1, 1, 0] },
+    { time: 1 },
+    { role: 'other' },
+    { clip: null },
+  ])
+    assert.throws(() => decode([{ ...seat, ...patch }, cargo]));
+  assert.throws(() => decode([{ bone: 'shell', origin: [0, 0, 0] }]));
+  const points = spatialSockets(active);
+  assert.deepEqual(points[0]!.origin, [4, 0, -1]);
+  assert.deepEqual(points[1]!.socket, cargo);
   for (const row of queries) {
     const chunk = (key: string) => ('missing' in row && key === row.missing ? undefined : [entity]);
     const snapshot = { revision, blockMeters: 1, tileBlocks: 64, chunk };

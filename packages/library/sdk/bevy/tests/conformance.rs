@@ -407,6 +407,35 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
         default(),
     )
     .unwrap();
+    let seat = serde_json::json!({"bone":"shell","capacity":[1,1,1],"entry":[1,0,0],"exit":[0,1,0],"id":"s","lift":0,"load":[1,1,1],"mirror":false,"origin":[1,0,0],"role":"seat","rotation":[0,90,0],"time":0});
+    let mut body = v["spatial"]["body"].clone();
+    let decode = |body: &serde_json::Value| read_spatial(body.to_string().as_bytes());
+    let mut cargo = seat.clone();
+    cargo["id"] = "c".into();
+    cargo["role"] = "cargo".into();
+    cargo["clip"] = "open".into();
+    cargo["time"] = 1.into();
+    body["sockets"] = serde_json::json!([seat, cargo]);
+    let active = decode(&body).unwrap();
+    for (key, value) in [
+        ("load", serde_json::json!([2, 1, 1])),
+        ("bone", "missing".into()),
+        ("entry", serde_json::json!([1, 1, 0])),
+        ("time", 1.into()),
+        ("role", "other".into()),
+        ("clip", serde_json::Value::Null),
+    ] {
+        body["sockets"][0] = seat.clone();
+        body["sockets"][0][key] = value;
+        assert!(decode(&body).is_err(), "{key}");
+    }
+    body["sockets"] = serde_json::json!([{"bone":"shell","origin":[0,0,0]}]);
+    assert!(decode(&body).is_err());
+    let placed = Instance::new("test".into(), &active, Frame::IDENTITY);
+    let points = placed.sockets().collect::<Vec<_>>();
+    assert_eq!(points[0].1, DVec3::new(4., 0., -1.));
+    assert_eq!(points[1].0.clip.as_deref(), Some("open"));
+    assert_eq!(points[1].0.time, 1.);
     let floor=read_spatial(br#"{"boxes":[["structure","oak",0,-16,-16,16,0,16]],"frames":{},"solids":[],"sockets":[],"ports":[]}"#).unwrap();
     for z in [-1, 0] {
         let tile = lane.request(TileKey::new(0, 0, z));
