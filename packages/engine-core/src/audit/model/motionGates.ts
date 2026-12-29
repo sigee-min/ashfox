@@ -1,22 +1,18 @@
 import type { BakedClip, Quat } from '../../animation/contract';
+import { deathPartition, isDeathCollapseClip } from '../../animation/deathPin';
 import { EPS } from '../../animation/footLock';
-import { prepareBakedChannels } from '../../animation/numericChannel';
 import { quatAngleDeg, rotateVec3ByQuat } from '../../animation/quat';
 import {
   buildChannelLookup,
-  poseBonesAt,
-  prepareBakedWorldSampler,
   prepareBonePoseSampler,
+  type BonePoseSampler,
   type WorldPose,
 } from '../../animation/worldPose';
 import { createLazyValue } from '../../lazy';
-import {
-  checkDeathGroundContact,
-  motionBones,
-  minSkinY,
-  type MotionGateContext,
-  type MotionClipPoses,
-} from './motionDeathGate';
+import type { CompiledModel } from '../../model/compiled';
+import type { AnimationClip } from '../../model/motion';
+import type { BoneNode } from '../../model/scene';
+import type { AuditObb } from './geometry';
 import { transformObb } from './poseObb';
 import { checksAim, MAX_STANCE_TIP_BACKWARD_Z } from './weaponGripAxis';
 
@@ -27,22 +23,19 @@ const MAX_ANGULAR_VEL_DEG_S = 1800;
 /** Stance foot ground contact bounds: [-0.02m, +0.025m] = [-0.32u, +0.40u]. */
 const MIN_FOOT_Y_U = -0.32;
 const MAX_FOOT_Y_U = 0.4;
+/** Max allowed upward pelvis pop above rest during death/collapse (+0.02m = +0.32u). */
+const MAX_DEATH_PELVIS_POP_U = 0.32;
+/** Settled death clip posed minY bounds and core/levitation thresholds (in Ashfox units). */
+const MIN_DEATH_FINAL_Y_U = -0.16;
+const MIN_DEATH_MID_Y_U = -0.25;
+const MAX_DEATH_CORE_Y_U = 1.2;
+const DEATH_LEVITATION_DELTA_U = 0.35;
+const MIN_DEATH_LEVITATION_FLOOR_U = 0.5;
 
-const sampleMinAcrossSteps = (duration: number, sampleY: (time: number) => number): number => {
-  let minY = Infinity;
-  for (let s = 0; s <= 32; s += 1) {
-    const y = sampleY((s / 32) * duration);
-    if (y < minY) minY = y;
-  }
-  return minY;
-};
-
-const checkRotationContinuity = (clip: BakedClip, failures: string[]): void => {
+const hasRotationContinuityFailure = (clip: BakedClip): boolean => {
   const frameDt = 1 / Math.max(1, clip.fps);
   for (const ch of clip.channels) {
     if (ch.property !== 'rotation' || ch.keys.length < 2) continue;
-    let maxFrameDeg = 0;
-    let maxVel = 0;
     for (let i = 1; i < ch.keys.length; i += 1) {
       const a = ch.keys[i - 1]!;
       const b = ch.keys[i]!;
@@ -51,123 +44,154 @@ const checkRotationContinuity = (clip: BakedClip, failures: string[]): void => {
       const deg = quatAngleDeg(a.value as Quat, b.value as Quat);
       const vel = deg / dt;
       const stepDeg = dt <= frameDt + 1e-4 ? deg : vel * frameDt;
-      if (stepDeg > maxFrameDeg) maxFrameDeg = stepDeg;
-      if (vel > maxVel) maxVel = vel;
-    }
-    if (maxFrameDeg > MAX_FRAME_JUMP_DEG || maxVel > MAX_ANGULAR_VEL_DEG_S) {
-      failures.push(
-        `rotation_continuity(${clip.name}.${ch.jointId}): jump=${maxFrameDeg.toFixed(1)}deg, vel=${maxVel.toFixed(0)}deg/s`,
-      );
+      if (stepDeg > MAX_FRAME_JUMP_DEG || vel > MAX_ANGULAR_VEL_DEG_S) return true;
     }
   }
+  return false;
 };
 
-const checkFootGroundContact = (
-  feet: ReadonlySet<string>,
-  clip: BakedClip,
-  ctx: MotionGateContext,
-  restWorld: ReadonlyMap<string, WorldPose> | null,
-  failures: string[],
-  poses: MotionClipPoses,
-): void => {
+const hasFootGroundFailure = (
+  footObbs: readonly AuditObb[],
+  duration: number,
+  restWorld: ReadonlyMap<string, WorldPose>,
+  samplePose: BonePoseSampler,
+): boolean => {
+  if (footObbs.length === 0) return false;
   let minFootY = Infinity;
-  if (ctx.obbs && restWorld && poses.source) {
-    const footObbs = ctx.obbs.filter((o) => o.parentId && feet.has(o.parentId));
-    const src = poses.source;
-    minFootY = sampleMinAcrossSteps(src.duration, (t) => {
-      const posed = src.sample(t);
-      let minY = Infinity;
-      for (const obb of footObbs) {
-        const y = transformObb(obb, restWorld, posed).aabbMin[1];
-        if (y < minY) minY = y;
-      }
-      return minY;
-    });
-  } else if (ctx.skinBounds && poses.baked) {
-    const footBounds = ctx.skinBounds.filter((b) => feet.has(b.boneId));
-    const bk = poses.baked;
-    if (footBounds.length > 0) {
-      minFootY = sampleMinAcrossSteps(clip.duration, (t) => minSkinY(footBounds, bk(t)));
+  for (let s = 0; s <= 32; s += 1) {
+    const posed = samplePose((s / 32) * duration);
+    for (const obb of footObbs) {
+      const y = transformObb(obb, restWorld, posed).aabbMin[1];
+      if (y < minFootY) minFootY = y;
     }
   }
-  if (Number.isFinite(minFootY) && (minFootY < MIN_FOOT_Y_U || minFootY > MAX_FOOT_Y_U)) {
-    failures.push(
-      `foot_ground_contact(${clip.name}): minFootY=${minFootY.toFixed(2)}u outside [${MIN_FOOT_Y_U}, ${MAX_FOOT_Y_U}]u`,
-    );
-  }
+  return Number.isFinite(minFootY) && (minFootY < MIN_FOOT_Y_U || minFootY > MAX_FOOT_Y_U);
 };
 
-const checkWeaponStanceAimForward = (
-  clip: BakedClip,
+const hasWeaponAimFailure = (
+  purpose: AnimationClip['purpose'],
+  duration: number,
   held: string | undefined,
-  failures: string[],
-  poses: MotionClipPoses,
-): void => {
-  if (!held || !checksAim(clip.purpose)) return;
-  const ids = [held];
-  let worstZ = -Infinity;
-  let worstT = 0;
+  samplePose: BonePoseSampler,
+): boolean => {
+  if (!held || !checksAim(purpose)) return false;
   for (let s = 0; s <= 16; s += 1) {
-    const t = (s / 16) * clip.duration;
-    const pose = poses.source?.sample(t).get(held) ?? poses.baked?.(t, ids).get(held);
-    if (!pose) continue;
-    const dz = rotateVec3ByQuat([0, 0, -1], pose.quat)[2];
-    if (dz > worstZ) {
-      worstZ = dz;
-      worstT = t;
+    const pose = samplePose((s / 16) * duration).get(held);
+    if (pose && rotateVec3ByQuat([0, 0, -1], pose.quat)[2] > MAX_STANCE_TIP_BACKWARD_Z + 1e-4) {
+      return true;
     }
   }
-  if (worstZ > MAX_STANCE_TIP_BACKWARD_Z + 1e-4) {
-    failures.push(
-      `weapon_forward_direction(${clip.name}@${worstT.toFixed(2)}s): dir.z=${worstZ.toFixed(2)} (> +${MAX_STANCE_TIP_BACKWARD_Z.toFixed(2)})`,
-    );
-  }
+  return false;
 };
 
-/** Evaluate hard motion physics and biomechanical gates across all clips. */
-export const evaluateHardMotionGates = (
-  ctx: MotionGateContext,
-  samplers = prepareBakedChannels(ctx.clips.flatMap((clip) => clip.channels)),
-): readonly string[] => {
-  const failures: string[] = [];
-  const restWorld =
-    ctx.restWorld ?? (ctx.model ? poseBonesAt(ctx.model.scene.nodes, new Map(), 0) : null);
-  const bones = motionBones(ctx);
+const maxPelvisRelY = (animClip: AnimationClip, hipId: string | undefined): number => {
+  const ch = Object.values(animClip.channels).find(
+    (c) => c.targetNodeId === hipId && c.property === 'position',
+  );
+  return ch && ch.keys.length > 0
+    ? Math.max(...ch.keys.map((k) => (typeof k.value[1] === 'number' ? k.value[1] : 0)))
+    : 0;
+};
+
+const sampleObbFrameMetrics = (
+  obbs: readonly AuditObb[],
+  restWorld: ReadonlyMap<string, WorldPose>,
+  posed: ReadonlyMap<string, WorldPose>,
+  roles: ReturnType<typeof deathPartition>,
+  hasBody: boolean,
+  hasCore: boolean,
+) => {
+  let minAll = Infinity;
+  let minBody = Infinity;
+  let minCore = Infinity;
+  for (const obb of obbs) {
+    const pid = obb.parentId ?? '';
+    const obbMinY = transformObb(obb, restWorld, posed).aabbMin[1];
+    if (obbMinY < minAll) minAll = obbMinY;
+    if ((!hasBody || !roles.isGear(pid)) && obbMinY < minBody) minBody = obbMinY;
+    if (hasCore && roles.isCore(pid) && obbMinY < minCore) minCore = obbMinY;
+  }
+  return { minAll, minBody, minCore };
+};
+
+const hasDeathGroundFailure = (
+  animClip: AnimationClip,
+  bones: readonly BoneNode[],
+  obbs: readonly AuditObb[],
+  restWorld: ReadonlyMap<string, WorldPose>,
+  samplePose: BonePoseSampler,
+): boolean => {
+  if (!isDeathCollapseClip(animClip.purpose, animClip.loop)) return false;
+  const hipId = bones.find((b) => b.role === 'hips')?.id;
+  if (maxPelvisRelY(animClip, hipId) > MAX_DEATH_PELVIS_POP_U + 1e-4) return true;
+  if (obbs.length === 0) return false;
+  const roles = deathPartition(bones);
+  const hasCore = obbs.some((o) => roles.isCore(o.parentId ?? ''));
+  const hasBody = obbs.some((o) => !roles.isGear(o.parentId ?? ''));
+  const frameAt = (posed: ReadonlyMap<string, WorldPose>) =>
+    sampleObbFrameMetrics(obbs, restWorld, posed, roles, hasBody, hasCore);
+  const restMinBodyY = frameAt(restWorld).minBody;
+  let globalMinAllY = Infinity;
+  let maxMidBodyY = -Infinity;
+  let finalMinAllY = Infinity;
+  let finalMinCoreY = Infinity;
+  const steps = 40;
+  for (let s = 0; s <= steps; s += 1) {
+    const frame = frameAt(samplePose((s / steps) * animClip.durationSeconds));
+    if (frame.minAll < globalMinAllY) globalMinAllY = frame.minAll;
+    if (frame.minBody > maxMidBodyY) maxMidBodyY = frame.minBody;
+    if (s === steps) {
+      finalMinAllY = frame.minAll;
+      finalMinCoreY = frame.minCore;
+    }
+  }
+  const levLimit = Math.max(restMinBodyY + DEATH_LEVITATION_DELTA_U, MIN_DEATH_LEVITATION_FLOOR_U);
+  return (
+    finalMinAllY < MIN_DEATH_FINAL_Y_U ||
+    globalMinAllY < MIN_DEATH_MID_Y_U ||
+    (Number.isFinite(finalMinCoreY) && finalMinCoreY > MAX_DEATH_CORE_Y_U) ||
+    (Number.isFinite(maxMidBodyY) && maxMidBodyY > levLimit + 1e-4)
+  );
+};
+
+/** Return true if any clip violates hard motion physics or biomechanical gates. */
+export const hasHardMotionGateFailure = (
+  model: CompiledModel,
+  clips: readonly BakedClip[],
+  bones: readonly BoneNode[],
+  obbs: readonly AuditObb[],
+  restWorld: ReadonlyMap<string, WorldPose>,
+): boolean => {
   const hasLocomotionFeet = bones.some(
     (b) => b.locomotion === 'quadruped' || b.locomotion === 'biped',
   );
-  const feet = new Set<string>(
+  const feet = new Set(
     bones.filter((b) => b.limb === 'leg' && b.role === 'end_limb').map((b) => b.id),
   );
+  const footObbs =
+    hasLocomotionFeet && feet.size > 0
+      ? obbs.filter((o) => o.parentId !== null && feet.has(o.parentId))
+      : [];
   const held = bones.find((b) => b.role === 'prop' && b.attachment === 'held')?.id;
-  for (const clip of ctx.clips) {
-    const animClip = ctx.model?.animations[clip.id];
-    const source =
-      ctx.model && animClip
-        ? createLazyValue(() =>
-            prepareBonePoseSampler(ctx.model!.scene.nodes, buildChannelLookup(animClip)),
-          )
-        : null;
-    const baked = ctx.joints
-      ? createLazyValue(() => prepareBakedWorldSampler(ctx.joints!, clip.channels, samplers))
-      : null;
-    const poses: MotionClipPoses = {
-      source:
-        source && animClip
-          ? { duration: animClip.durationSeconds, sample: (t) => source()(t) }
-          : null,
-      baked: baked ? (t, ids) => baked()(t, ids) : null,
-    };
-    checkRotationContinuity(clip, failures);
-    checkDeathGroundContact(clip, ctx, restWorld, failures, poses, samplers);
-    checkWeaponStanceAimForward(clip, held, failures, poses);
+  for (const clip of clips) {
+    if (hasRotationContinuityFailure(clip)) return true;
+    const animClip = model.animations[clip.id];
+    if (!animClip) continue;
+    const sample = createLazyValue(() =>
+      prepareBonePoseSampler(model.scene.nodes, buildChannelLookup(animClip)),
+    );
+    const samplePose: BonePoseSampler = (t) => sample()(t);
+    if (hasDeathGroundFailure(animClip, bones, obbs, restWorld, samplePose)) return true;
+    if (hasWeaponAimFailure(animClip.purpose, animClip.durationSeconds, held, samplePose)) {
+      return true;
+    }
     if (
-      hasLocomotionFeet &&
-      feet.size > 0 &&
-      (clip.purpose === 'symmetric_stride' || clip.purpose === 'stride')
+      footObbs.length > 0 &&
+      (clip.purpose === 'symmetric_stride' || clip.purpose === 'stride') &&
+      hasFootGroundFailure(footObbs, animClip.durationSeconds, restWorld, samplePose)
     ) {
-      checkFootGroundContact(feet, clip, ctx, restWorld, failures, poses);
+      return true;
     }
   }
-  return failures;
+  return false;
 };
