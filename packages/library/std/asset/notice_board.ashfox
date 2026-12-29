@@ -3,16 +3,16 @@ model notice_board {
   import "std/core/palette/ramps" as ramps;
   import "std/model/rig/rigid" as rigid;
 
-  style cedar { fill = cedar; surface_role = prop_wood_plank; roughness = 0.77;
+  style cedar { fill = cedar; roughness = 0.77;
     pattern gradient { to = amber; axis = y; space = local; soft = 0.35; }
     pattern border { paint = seam; width = 1px; edges = all; } }
-  style cork { fill = cork; surface_role = prop_wood_plank; roughness = 0.88;
+  style cork { fill = cork; roughness = 0.88;
     pattern gradient { to = seam; axis = y; space = local; soft = 0.35; }
     pattern ao { strength = 0.37; radius = 0.75u; } }
-  style paper { fill = paper; surface_role = prop_fabric; roughness = 0.92;
+  style paper { fill = paper; roughness = 0.92;
     pattern gradient { to = cream; axis = y; space = local; soft = 0.35; }
     pattern ao { strength = 0.37; radius = 0.75u; } }
-  style seal { fill = seal; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+  style seal { fill = seal; roughness = 0.36; metallic = 0.45;
     pattern gradient { to = wax; axis = y; space = local; soft = 0.35; }
     pattern ao { strength = 0.37; radius = 0.75u; } }
   surface Finish {

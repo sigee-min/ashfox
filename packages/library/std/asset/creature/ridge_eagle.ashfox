@@ -5,10 +5,10 @@ model ridge_eagle {
   import "std/model/rig/winged" as rig;
   import "std/model/motion/winged" as moves;
 
-  style dark { fill = dark; grain = grain.soft; roughness = 0.72; surface_role = prop_fabric; pattern ao { strength = 0.4; radius = 2u; } }
-  style cream { fill = cream; grain = grain.soft; roughness = 0.72; surface_role = prop_fabric; pattern ao { strength = 0.4; radius = 2u; } }
-  style umber { fill = umber; grain = grain.soft; roughness = 0.72; surface_role = prop_fabric; pattern ao { strength = 0.4; radius = 2u; } }
-  style gold { fill = gold; grain = grain.soft; roughness = 0.72; surface_role = prop_fabric; pattern ao { strength = 0.4; radius = 2u; } }
+  style dark { fill = dark; grain = grain.soft; roughness = 0.72; pattern ao { strength = 0.4; radius = 2u; } }
+  style cream { fill = cream; grain = grain.soft; roughness = 0.72; pattern ao { strength = 0.4; radius = 2u; } }
+  style umber { fill = umber; grain = grain.soft; roughness = 0.72; pattern ao { strength = 0.4; radius = 2u; } }
+  style gold { fill = gold; grain = grain.soft; roughness = 0.72; pattern ao { strength = 0.4; radius = 2u; } }
   surface Paint {
     material opaque { edge_wear = 0; }
     texture coat {

@@ -9,10 +9,10 @@ model wall_lantern {
   // The cage bars stand around the light and would shade what it lights.
   anchor glow : std.toggle_light { at = (0u, 45u, -5u); emission = lantern; intensity = 12; radius = 6; color = "#ffd080"; }
 
-  style patina { fill = patina; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+  style patina { fill = patina; roughness = 0.36; metallic = 0.45;
     pattern gradient { to = verdigris; axis = y; space = local; soft = 0.35; }
     pattern border { paint = seam; width = 1px; edges = all; } }
-  style gilt { fill = gilt; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+  style gilt { fill = gilt; roughness = 0.36; metallic = 0.45;
     pattern gradient { to = buff; axis = y; space = local; soft = 0.35; }
     pattern ao { strength = 0.36; radius = 0.8u; } }
   surface Finish {

@@ -157,8 +157,8 @@ model mark {
     texture sheet {
       density = 1; atlas = (128px, 128px); background = b; background_alpha = 255;
       palette { b = ramp(#355473, ramps.cool); a = #ffc43b; w = ramp(#fdfbf0, ramps.warm); }
-      chart shell { layout = box; fill = b; surface_role = prop_cloth; pattern ao { strength = 0.36; radius = 0.7u; } pattern gradient { to = w; axis = y; soft = 0.2; } }
-      chart stud { layout = box; fill = w; surface_role = prop_metal; pattern border { paint = b; width = 1px; edges = bottom; } }
+      chart shell { layout = box; fill = b; pattern ao { strength = 0.36; radius = 0.7u; } pattern gradient { to = w; axis = y; soft = 0.2; } }
+      chart stud { layout = box; fill = w; pattern border { paint = b; width = 1px; edges = bottom; } }
     }
   }
   component Badge {

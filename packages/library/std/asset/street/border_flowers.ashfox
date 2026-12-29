@@ -4,14 +4,14 @@ model border_flowers {
   import "std/model/rig/rigid" as rigid;
   import "std/model/grain" as grains;
   traits { tags = [flora, flower]; }
-  style stem { fill = stem; grain = grains.soft; roughness = 0.8; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
-  style leaf { fill = leaf; grain = grains.soft; roughness = 0.8; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
-  style shade { fill = shade; grain = grains.soft; roughness = 0.8; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
-  style rose { fill = rose; grain = grains.soft; roughness = 0.8; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
-  style cream { fill = cream; grain = grains.soft; roughness = 0.8; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
-  style lilac { fill = lilac; grain = grains.soft; roughness = 0.8; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
-  style gold { fill = gold; grain = grains.soft; roughness = 0.8; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
-  style pollen { fill = pollen; grain = grains.soft; roughness = 0.8; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
+  style stem { fill = stem; grain = grains.soft; roughness = 0.8; pattern ao { strength = 0.3; radius = 1u; } }
+  style leaf { fill = leaf; grain = grains.soft; roughness = 0.8; pattern ao { strength = 0.3; radius = 1u; } }
+  style shade { fill = shade; grain = grains.soft; roughness = 0.8; pattern ao { strength = 0.3; radius = 1u; } }
+  style rose { fill = rose; grain = grains.soft; roughness = 0.8; pattern ao { strength = 0.3; radius = 1u; } }
+  style cream { fill = cream; grain = grains.soft; roughness = 0.8; pattern ao { strength = 0.3; radius = 1u; } }
+  style lilac { fill = lilac; grain = grains.soft; roughness = 0.8; pattern ao { strength = 0.3; radius = 1u; } }
+  style gold { fill = gold; grain = grains.soft; roughness = 0.8; pattern ao { strength = 0.3; radius = 1u; } }
+  style pollen { fill = pollen; grain = grains.soft; roughness = 0.8; pattern ao { strength = 0.3; radius = 1u; } }
   surface Paint {
     material opaque { edge_wear = 0; }
     texture tones {

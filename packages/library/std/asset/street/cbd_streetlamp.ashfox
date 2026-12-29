@@ -7,13 +7,13 @@ model cbd_streetlamp {
 
   traits { tags = [cbd_streetlamp, street]; contact = metal; }
 
-  style enamel { fill = enamel; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+  style enamel { fill = enamel; roughness = 0.36; metallic = 0.45;
     pattern gradient { to = seam; axis = y; space = local; soft = 0.35; }
     pattern border { paint = seam; width = 1px; edges = all; } }
-  style steel { fill = steel; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+  style steel { fill = steel; roughness = 0.36; metallic = 0.45;
     pattern gradient { to = silver; axis = y; space = local; soft = 0.35; }
     pattern ao { strength = 0.36; radius = 0.8u; } }
-  style bronze { fill = bronze; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+  style bronze { fill = bronze; roughness = 0.36; metallic = 0.45;
     pattern gradient { to = honey; axis = y; space = local; soft = 0.35; }
     pattern ao { strength = 0.36; radius = 0.8u; } }
   export resource CbdStreetlampFrame : surface_contract {

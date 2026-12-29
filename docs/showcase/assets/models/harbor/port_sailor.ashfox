@@ -21,7 +21,6 @@ model port_sailor {
     metallic = 0.42;
     roughness_variation = 0.08;
     normal_strength = 0.2;
-    surface_role = prop_metal;
   }
 
   surface SailorSkin : body_kit.HumanBodySurface {

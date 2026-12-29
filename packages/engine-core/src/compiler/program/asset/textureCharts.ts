@@ -133,19 +133,6 @@ interface ChartPlanEnv {
   readonly defaultPbr: ChartPbrSettings;
 }
 
-export const identOption = (
-  entry: ProgramProperty | undefined,
-  code: string,
-  msg: string,
-  report: TextureReporter,
-  nonEmpty = false,
-): string | undefined | null =>
-  entry === undefined
-    ? undefined
-    : entry.value.kind === 'name' && (!nonEmpty || entry.value.value.length > 0)
-      ? entry.value.value
-      : report.fail(entry.value.span, code, msg);
-
 const resolveChartRegions = (
   chart: ProgramTextureChart,
   abi: TypedSurfaceContract['charts'][string],
@@ -236,19 +223,18 @@ const readChartOriginAndFill = (
     );
   const selected = readRole(fillEntry.value, palette, true, report, fillEntry.span);
   const pbr = readPbrProperties(entries, defaultPbr, context);
-  const paintKeyRaw = identOption(
-    entries.get('paint_key'),
-    'asset.texture.invalid-paint-key',
-    'A paint key must be an identifier.',
-    report,
-  );
-  const surfaceRole = identOption(
-    entries.get('surface_role'),
-    'asset.texture.invalid-surface-role',
-    'A surface_role must be an identifier.',
-    report,
-  );
-  if (!selected || !pbr || paintKeyRaw === null || surfaceRole === null) return null;
+  const paintKeyProp = entries.get('paint_key');
+  const paintKeyRaw =
+    paintKeyProp === undefined
+      ? undefined
+      : paintKeyProp.value.kind === 'name'
+        ? paintKeyProp.value.value
+        : report.fail(
+            paintKeyProp.value.span,
+            'asset.texture.invalid-paint-key',
+            'A paint key must be an identifier.',
+          );
+  if (!selected || !pbr || paintKeyRaw === null) return null;
   const originEntry = entries.get('at');
   let origin: readonly [number, number] | null = null;
   let originSpan = chart.span;

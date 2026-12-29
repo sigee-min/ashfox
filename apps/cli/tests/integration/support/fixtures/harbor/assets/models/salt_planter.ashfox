@@ -7,7 +7,7 @@ model salt_planter {
   import "hull/enamel" as ink;
 
   traits { tags = [coastal_station, flora]; }
-  style blade { fill = jade; grain = grains.soft; roughness = 0.7; surface_role = prop_leaf_broad; }
+  style blade { fill = jade; grain = grains.soft; roughness = 0.7; }
   surface finish {
     material opaque { edge_wear = 0.04; }
     texture shell {
