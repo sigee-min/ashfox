@@ -1,4 +1,3 @@
-import type { AuditSubmetricShape } from '@ashfox/internal-contracts';
 import type { GaitProfile } from './gaitProfiles';
 import type { JointBinding } from '../model/joint';
 import type { Vec3 } from '../model/identity';
@@ -300,7 +299,6 @@ export interface ClipSpec {
   readonly secondaries?: readonly SecondarySpec[];
   readonly combat?: CombatOps;
   readonly cues?: readonly CueEvent[];
-  readonly skinBounds?: readonly SkinBonePoints[];
 }
 
 export interface BakedClip {
@@ -315,14 +313,4 @@ export interface BakedClip {
   readonly channels: readonly BakedChannel[];
   readonly cues: readonly CueEvent[];
   readonly sampledFrames: number;
-}
-
-export type MotionAuditMetric = AuditSubmetricShape;
-
-export interface MotionAuditReport {
-  readonly schemaVersion: 1;
-  readonly passed: boolean;
-  readonly score: number;
-  readonly metrics: readonly MotionAuditMetric[];
-  readonly deductions: readonly string[];
 }
