@@ -52,7 +52,7 @@ import { compressGltfWithMeshoptSync, waitForMeshoptEncoder } from '../mesh/mesh
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
 import { panelBlocks } from './panels';
-import { occupiedBricks, partitionFaces, lookOf, type FaceGroup, type Backing } from './fragments';
+import { occupiedBricks, partitionFaces, type FaceGroup, type Backing } from './fragments';
 
 /**
  * The `uvScale` of the array: TEXCOORD_0 is a normalized uint16 whose step is 1/256 of a tile.
@@ -232,7 +232,8 @@ const within = ([x, y, w, h]: SurfaceTile['rect'], u: number, v: number): boolea
   u >= x && v >= y && u <= x + w && v <= y + h;
 
 /** The quads of a batch by the tile they show, their UVs counting that tile. */
-const isPanel = (key: unknown) => !!key && typeof key === 'object' && 'panel' in key;
+const isPanel = (key: unknown): key is { readonly panel: true } =>
+  !!key && typeof key === 'object' && 'panel' in key;
 const quadsByTile = (
   batch: StructureBakedBatch,
   texture: TextureAsset,
@@ -296,49 +297,44 @@ const fromZero = (uvs: readonly number[]): number[] => {
   });
 };
 
-/** Some quads of a batch as a batch of their own. */
-const select = (
-  batch: StructureBakedBatch,
-  uvs: Float64Array,
-  quads: readonly number[],
-): StructureBakedBatch => {
-  const out = {
-    positions: [] as number[],
-    normals: [] as number[],
-    uvs: [] as number[],
-    uv1: [] as number[],
-    colors: [] as number[],
-    indices: [] as number[],
-  };
-  for (const quad of quads) {
-    const base = out.positions.length / 3;
-    for (let vertex = quad * 4; vertex < quad * 4 + 4; vertex += 1) {
-      for (let axis = 0; axis < 3; axis += 1) {
-        out.positions.push(batch.positions[vertex * 3 + axis]!);
-        out.normals.push(batch.normals[vertex * 3 + axis]!);
-        out.colors.push(batch.colors.length ? batch.colors[vertex * 3 + axis]! : 1);
-      }
-      for (let axis = 0; axis < 2; axis += 1) {
-        out.uvs.push(uvs[vertex * 2 + axis]!);
-        if (batch.uv1) out.uv1.push(batch.uv1[vertex * 2 + axis]!);
-      }
+const appendQuads = (
+  faces: MaterialFaces,
+  { batch, uvs: source, tile, own }: FaceGroup,
+  omitted: number,
+  distant: boolean,
+  relief: boolean,
+) => {
+  const positions: number[] = [],
+    normals: number[] = [],
+    uvs: number[] = [],
+    uv1: number[] = [];
+  for (const quad of own) {
+    if (omitted && omitted & quadSide(batch, quad)) continue;
+    if (!distant && !faces.foliage) trackQuad(faces, batch, quad);
+    const base = (faces.positions.length + positions.length) / 3;
+    for (let i = quad * 12; i < quad * 12 + 12; i++) {
+      positions.push(batch.positions[i]!);
+      normals.push(batch.normals[i]!);
+      faces.colors.push(batch.colors.length ? batch.colors[i]! : 1);
     }
-    for (let i = quad * 6; i < quad * 6 + 6; i += 1)
-      out.indices.push(batch.indices[i]! - quad * 4 + base);
+    for (let i = quad * 8; i < quad * 8 + 8; i++) {
+      uvs.push(source[i]!);
+      if (batch.uv1) uv1.push(batch.uv1[i]!);
+    }
+    for (let i = quad * 6; i < quad * 6 + 6; i++)
+      faces.indices.push(batch.indices[i]! - quad * 4 + base);
+    faces.tiles.push(tile, tile, tile, tile);
   }
-  return { ...batch, ...out, repeats: undefined, pomBounds: [] };
+  const local = fromZero(uvs);
+  const bounds: number[] = [];
+  if (relief) appendRepeatBounds(bounds, local);
+  join(faces, bounds, 'bounds', positions.length / 3);
+  join(faces, uv1, 'uv1', positions.length / 3);
+  append(faces.positions, positions);
+  append(faces.normals, normals);
+  append(faces.uvs, local);
+  return { positions, normals, uvs };
 };
-
-/** How the faces of one batch draw, and what that asks of their tiles. */
-
-/** The tile a face shows, or -1 for a pane, which shows none. */
-const faceTile = (
-  tiles: ReturnType<typeof createTiles>,
-  texture: TextureAsset,
-  at: number,
-  look: ReturnType<typeof lookOf>['look'],
-  { color }: MaterialPolicy,
-): number => (color ? -1 : tiles.tileOf(texture, at, look));
 
 /** The faces that share the material of a policy. */
 const facesOf = (
@@ -384,15 +380,14 @@ const withinRooms = (
   { color }: MaterialPolicy,
 ) => {
   const inside = batch.role === 'interior' && batch.layer !== 'emissive' && !color;
-  const [hw, hd] = [grid.size[0] / 2, grid.size[2] / 2];
-  const origin = [hw, -(grid.originY ?? 0), hd];
+  const origin = structureFrameOffset(grid);
   return (quad: number): boolean => {
     if (!inside) return false;
     const owner = [0, 1, 2].map((axis) => {
       let middle = 0;
       for (let v = quad * 4; v < quad * 4 + 4; v += 1) middle += batch.positions[v * 3 + axis]! / 4;
       // Half a texel behind the face lies the block it belongs to.
-      return Math.floor(middle - batch.normals[quad * 12 + axis]! / 32 + origin[axis]!);
+      return Math.floor(middle - batch.normals[quad * 12 + axis]! / 32 - origin[axis]!);
     });
     return grid.rooms.some(({ from, to }) =>
       owner.every((cell, axis) => cell >= from[axis]! && cell <= to[axis]!),
@@ -455,8 +450,7 @@ const joinCutouts = (
   const threshold = Math.ceil(cut.policy.alphaCutoff! * 255);
   if (![...new Set(whole.tiles)].every((tile) => solid(tiles[tile]!, threshold)))
     return [...materials];
-  const joined = facesOf(new Map(), { ...cut.policy, doubleSided: false }, false);
-  addFaces(joined, whole);
+  const joined = { ...whole, policy: { ...cut.policy, doubleSided: false } };
   addFaces(joined, cut);
   if (cut.policy.doubleSided) {
     joined.back = joined.positions.length / 3;
@@ -473,21 +467,17 @@ const tangentsOf = ({ positions, normals, uvs, indices, back }: MaterialFaces): 
   return tangents;
 };
 
-const trackQuads = (faces: MaterialFaces, batch: StructureBakedBatch, quads: readonly number[]) => {
-  if (faces.foliage) return;
-  for (const [offset, quad] of quads.entries()) {
-    const key = batch.owners?.[quad];
-    if (!key) throw new Error('Unowned structure quad ' + batch.textureId + ' ' + quad);
-    if (key === true) continue;
-    if (typeof key === 'object' && 'panel' in key) continue;
-    const owner =
-      typeof key === 'string'
-        ? { key, emits: batch.layer === 'emissive', exclude: true }
-        : { key: key.fixture ?? '', trim: key.trim, emits: !!key.fixture, exclude: !!key.fixture };
-    const t = faces.indices.length / 3 + 2 * offset;
-    (faces.owners ??= [])[t] = owner;
-    faces.owners[t + 1] = owner;
-  }
+const trackQuad = (faces: MaterialFaces, batch: StructureBakedBatch, quad: number) => {
+  const key = batch.owners?.[quad];
+  if (!key) throw new Error('Unowned structure quad ' + batch.textureId + ' ' + quad);
+  if (key === true || isPanel(key)) return;
+  const owner =
+    typeof key === 'string'
+      ? { key, emits: batch.layer === 'emissive', exclude: true }
+      : { key: key.fixture ?? '', trim: key.trim, emits: !!key.fixture, exclude: !!key.fixture };
+  const t = faces.indices.length / 3;
+  (faces.owners ??= [])[t] = owner;
+  faces.owners[t + 1] = owner;
 };
 
 const layerKey = (surface: string, glow: boolean) => [surface, glow].join();
@@ -555,29 +545,26 @@ const planFaces = (product: RegionalStructure) => {
   const { textures } = mesh;
   const exterior: FaceGroup[] = [];
   const interior: FaceGroup[] = [];
-  const positions: number[] = [];
   for (const batch of mesh.batches) {
     if (batch.indices.length === 0) continue;
     const texture = textures[batch.textureId];
     if (!texture) throw new Error(`Missing structure texture ${batch.textureId}`);
-    const { policy, look } = lookOf(batch, texture);
+    const policy = resolveStructureLayerMaterial(batch.layer, texture);
+    const masked = policy.alphaMode === 'MASK' ? policy.alphaCutoff : undefined;
+    const look = {
+      glows: !batch.isFoliage && policy.emissiveFactor !== undefined,
+      cutoff: batch.isFoliage ? buildTreeLeafBlockMaterial(0).alphaCutoff : masked,
+    };
     const hidden = withinRooms(product, batch, policy);
     const { uvs, byTile } = quadsByTile(batch, texture, hidden);
     for (const [at, [outside, within]] of byTile) {
-      const tile = faceTile(tiles, texture, at, look, policy);
-      const group = { batch, uvs, tile, look, policy };
+      const tile = policy.color ? -1 : tiles.tileOf(texture, at, look);
+      const group = { batch, uvs, tile, policy };
       if (within.length) interior.push({ ...group, own: within });
       if (outside.length) exterior.push({ ...group, own: outside });
-      for (const quad of outside)
-        for (let i = quad * 12; i < quad * 12 + 12; i++) positions.push(batch.positions[i]!);
     }
   }
-  return {
-    tiles: tiles.tiles,
-    exterior,
-    interior,
-    bounds: computePositionsBounds([positions]),
-  };
+  return { tiles: tiles.tiles, exterior, interior };
 };
 
 /** The foliage mesher emits one full quad per exposed cell side. */
@@ -586,7 +573,7 @@ function leafCube(grid: RegionalStructure['grid'], groups: readonly FaceGroup[])
     !grid.originY &&
     grid.size.every((n) => n === 1) &&
     groups.length === 1 &&
-    groups[0]!.look.foliage &&
+    !!groups[0]!.batch.isFoliage &&
     groups[0]!.own.length === 6
   );
 }
@@ -606,27 +593,13 @@ const expandFaces = (
   omitted: number,
 ) => {
   const materials = new Map<string, MaterialFaces>();
-  for (const { batch, uvs: source, tile, own: quads, look, policy } of groups) {
-    const own = omitted ? quads.filter((q) => !(omitted & quadSide(batch, q))) : quads;
-    const { foliage } = look;
-    const part = select(batch, source, own);
-    const faces = facesOf(materials, policy, foliage);
-    if (!distant) trackQuads(faces, batch, own);
-    faces.glows ||= look.glows;
-    const uvs = fromZero(part.uvs);
-    // Relief may not leave its face, however many times the face repeats the tile.
-    const bounds: number[] = [];
-    if (tiles[tile]?.layer.reliefDepthM) appendRepeatBounds(bounds, uvs);
-    join(faces, bounds, 'bounds', part.positions.length / 3);
-    join(faces, part.uv1 ?? [], 'uv1', part.positions.length / 3);
-    const base = faces.positions.length / 3;
-    for (const index of part.indices) faces.indices.push(index + base);
-    append(faces.positions, part.positions);
-    append(faces.normals, part.normals);
-    append(faces.uvs, uvs);
-    append(faces.colors, part.colors);
-    for (let i = 0; i < part.positions.length / 3; i += 1) faces.tiles.push(tile);
-    if (foliage) continue;
+  for (const group of groups) {
+    const { batch, tile, policy } = group;
+    const faces = facesOf(materials, policy, !!batch.isFoliage);
+    const surface = tiles[tile];
+    faces.glows ||= surface?.glows ?? false;
+    const part = appendQuads(faces, group, omitted, distant, !!surface?.layer.reliefDepthM);
+    if (faces.foliage) continue;
     append(faces.light, sampleLight(part));
     const data = sampleFaces(part);
     append(faces.access, data.access);
@@ -880,12 +853,12 @@ export const structureArchetype = (
   product: RegionalStructure,
   sources: Readonly<Record<string, string>>,
 ): StructureArchetype => {
-  const {
-    tiles,
-    exterior,
-    interior,
-    bounds: { center, halfExtent },
-  } = planFaces(product);
+  const { tiles, exterior, interior } = planFaces(product);
+  const positions: number[] = [];
+  for (const { batch, own } of exterior)
+    for (const quad of own)
+      for (let i = quad * 12; i < quad * 12 + 12; i++) positions.push(batch.positions[i]!);
+  const { center, halfExtent } = computePositionsBounds([positions]);
   const panels = panelBlocks(product);
   const props = propsOf(product, sources);
   const bricks = occupiedBricks(product.grid, [...props, ...panels.cells]);

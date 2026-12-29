@@ -1,30 +1,16 @@
 import { cellIndices, readCell, brickOrigin } from '../../../../compiler/structure/bricks';
 import type { RegionalFragments } from '../../../../../../library/sdk/spec/regionalIndex';
-import type { StructureGrid } from '../../../../compiler/structure/contract';
+import type { StructureBakedBatch, StructureGrid } from '../../../../compiler/structure/contract';
 import { structureFrameOffset } from '../../../../compiler/structure/spatial';
-import { resolveStructureLayerMaterial } from '../../../../compiler/structure';
-import type { StructureBakedBatch } from '../../../../compiler/structure/contract';
-import type { TextureAsset } from '../../../../model/texture';
-import { buildTreeLeafBlockMaterial } from '../material/material';
+import type { MaterialPolicy } from '../../../../model/materialPolicy';
 
-export const lookOf = (batch: StructureBakedBatch, texture: TextureAsset) => {
-  const policy = resolveStructureLayerMaterial(batch.layer, texture);
-  const foliage = Boolean(batch.isFoliage);
-  const masked = policy.alphaMode === 'MASK' ? policy.alphaCutoff : undefined;
-  const look = {
-    glows: !foliage && policy.emissiveFactor !== undefined,
-    cutoff: foliage ? buildTreeLeafBlockMaterial(0).alphaCutoff : masked,
-    foliage,
-  };
-  return { policy, look };
-};
-
-export type FaceGroup = ReturnType<typeof lookOf> & {
+export interface FaceGroup {
+  readonly policy: MaterialPolicy;
   readonly batch: StructureBakedBatch;
   readonly uvs: Float64Array;
   readonly tile: number;
   readonly own: readonly number[];
-};
+}
 
 /** The openings of one room that show the same thing while its inside does not stand. */
 export interface Backing {
