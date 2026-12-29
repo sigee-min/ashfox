@@ -530,7 +530,16 @@ fn main() -> Result<(), Error> {
         let mut absent = sparse;
         absent[1].base = None;
         let cold = World::open(expected, &blocks, &absent, budget)?;
-        assert_eq!(cold.ray(min, down, 1), Err(Error::Unavailable));
+        for max in [None, Some([probe.max])] {
+            let casts = Casts {
+                min: &[min],
+                max: max.as_ref().map(|m| m.as_slice()),
+                displacement: &[down],
+                mask: &[1],
+            };
+            assert_eq!(casts.at(&cold, 0), Err(Error::Unavailable));
+            assert_eq!(casts.at(&local, 0)?.unwrap().time, 30.5 / 200.);
+        }
         assert_eq!(cold.ray(min, [0., -10., 0.], 1)?, None);
         assert_eq!(cold.sweep(probe, down, 1), Err(Error::Unavailable));
         assert_eq!(cold.sweep(probe, [0., -10., 0.], 1)?, None);

@@ -581,10 +581,8 @@ export class EntitySimulation {
         this.world?.invalidateMotion();
       }
     }
-    if (this.world) {
-      this.world.frame();
-      this.world.batch(this.simulate);
-    } else this.simulate();
+    this.world?.frame();
+    this.simulate();
     for (let i = 0; i < this.order.length; i++) {
       const slot = this.order[i]!;
       if (slot.resident && slot.status === 'active' && slot.publish()) {

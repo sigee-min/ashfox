@@ -47,189 +47,11 @@ impl Default for SpatialBudget {
     }
 }
 
-// A directed edge and the opposite vertex on each incident triangle.
-// Grow the local hull once at insertion. Visible faces cancel their shared
-// edges, leaving only the horizon to join to the new point.
-type Edge = [usize; 4];
-fn topology(points: &[V]) -> Vec<Edge> {
-    let a = points[0];
-    let farthest = |score: &dyn Fn(V) -> f64| {
-        (1..points.len())
-            .max_by(|&i, &j| score(points[i] - a).total_cmp(&score(points[j] - a)))
-            .unwrap()
-    };
-    let b = farthest(&V::length_squared);
-    let ab = points[b] - a;
-    let c = farthest(&|p| ab.cross(p).length_squared());
-    let Some(normal) = ab.cross(points[c] - a).try_normalize() else {
-        let end = (0..points.len())
-            .min_by(|&i, &j| ab.dot(points[i]).total_cmp(&ab.dot(points[j])))
-            .unwrap();
-        return vec![[end, b, end, b]];
-    };
-    // Seed a volume before processing coplanar vertices. For a flat input,
-    // discard the temporary apex and keep both sides of the base.
-    let d = farthest(&|p| normal.dot(p).abs());
-    let flat = normal.dot(points[d] - a).abs() <= EPS;
-    let first = if flat { points.len() } else { d };
-    let vertex = |i: usize| {
-        if i == points.len() {
-            a + normal
-        } else {
-            points[i]
-        }
-    };
-    let mut faces = vec![[0, b, c], [0, c, b]];
-    let mut edges = BTreeMap::new();
-    let sides = |[i, j, k]: [usize; 3]| [(i, j, k), (j, k, i), (k, i, j)];
-    for index in std::iter::once(first).chain(0..points.len()) {
-        let p = vertex(index);
-        faces.retain(|&face| {
-            let [u, v, w] = face.map(vertex);
-            let n = (v - u).cross(w - u);
-            if n.dot(p - u) <= EPS * n.length() {
-                return true;
-            }
-            for (i, j, _) in sides(face) {
-                if edges.remove(&(j, i)).is_none() {
-                    edges.insert((i, j), index);
-                }
-            }
-            false
-        });
-        faces.extend(edges.keys().map(|&(i, j)| [i, j, index]));
-        edges.clear();
-    }
-    if flat {
-        faces.retain(|f| !f.contains(&first));
-        for i in 0..faces.len() {
-            let [a, b, c] = faces[i];
-            faces.push([a, c, b]);
-        }
-    }
-    let mut hull = Vec::with_capacity(faces.len() * 3 / 2);
-    for (i, j, k) in faces.into_iter().flat_map(sides) {
-        if let Some(l) = edges.remove(&(j, i)) {
-            hull.push([i, j, k, l]);
-        } else {
-            edges.insert((i, j), k);
-        }
-    }
-    hull
-}
+#[path = "read.rs"]
+mod read;
+pub use read::*;
 
-// Clip the centre line against the faces of the Minkowski sum. Besides
-// the two sets of face normals, only silhouette edges can supply a plane
-// when the solid is extruded along a box axis.
-fn convex_box(points: &[V], edges: &[Edge], frame: Frame, cast: &Cast) -> Option<Contact> {
-    let half = cast.offsets[0].abs();
-    let point = |i: usize| frame.point(points[i]);
-    let mut near = f64::NEG_INFINITY;
-    let mut far = cast.travel;
-    let mut inner = None;
-    let mut normal = V::ZERO;
-    let mut plane = |n: V, p: V| {
-        let depth = n.dot(p) + n.abs().dot(half);
-        let speed = n.dot(cast.direction);
-        if depth >= 0. {
-            better(
-                &mut inner,
-                Contact {
-                    distance: 0.,
-                    normal: n,
-                    point: V::ZERO,
-                    depth,
-                },
-            );
-        } else if speed >= 0. {
-            return None;
-        }
-        if speed < 0. {
-            let t = depth / speed;
-            if t > near || t == near && n.to_array() < normal.to_array() {
-                near = t;
-                normal = n;
-            }
-        } else if speed > 0. {
-            far = far.min(depth / speed);
-        }
-        (near <= far).then_some(())
-    };
-    let (mut lo, mut hi) = (V::INFINITY, V::NEG_INFINITY);
-    for &p in points {
-        let p = frame.point(p);
-        lo = lo.min(p);
-        hi = hi.max(p);
-    }
-    for axis in V::AXES {
-        plane(-axis, lo)?;
-        plane(axis, hi)?;
-    }
-    let winding = DMat3::from_cols_array_2d(&frame.basis)
-        .determinant()
-        .signum();
-    for &[i, j, k, l] in edges {
-        let a = point(i);
-        let edge = point(j) - a;
-        let left = edge.cross(point(k) - a);
-        let right = (point(l) - a).cross(edge);
-        // Visit each outward triangle once, at its least index.
-        if i < j
-            && i < k
-            && let Some(n) = left.try_normalize()
-        {
-            plane(n * winding, a)?;
-        }
-        if j < i
-            && j < l
-            && let Some(n) = right.try_normalize()
-        {
-            plane(n * winding, a)?;
-        }
-        for axis in V::AXES {
-            let side = left.dot(axis);
-            if side * right.dot(axis) < 0. {
-                plane(edge.cross(axis).normalize() * side.signum(), a)?;
-            } else if k == i
-                && l == j
-                && let Some(n) = edge.cross(axis).try_normalize()
-            {
-                plane(n, a)?;
-                plane(-n, a)?;
-            }
-        }
-    }
-    let mut hit = if near > 0. {
-        Contact {
-            distance: near,
-            normal,
-            point: V::ZERO,
-            depth: 0.,
-        }
-    } else {
-        inner?
-    };
-    let center = cast.direction * hit.distance + hit.normal * hit.depth;
-    // At contact either a solid edge intersects the box or the supporting
-    // box feature lies entirely in a solid face. Recover a solid witness.
-    hit.point = center
-        - V::select(
-            hit.normal.cmpeq(V::ZERO),
-            V::ZERO,
-            hit.normal.signum() * half,
-        );
-    for &[i, j, _, _] in edges {
-        let a = point(i);
-        let delta = point(j) - a;
-        let gap = center - a;
-        if let Some((start, end, _)) = slab(gap - half, gap + half, delta, 1., EPS) {
-            hit.point = a + delta * ((start + end) * 0.5);
-            break;
-        }
-    }
-    Some(hit)
-}
-
+#[derive(Clone)]
 struct Feature<P = Vec<V>> {
     min: V,
     max: V,
@@ -273,6 +95,7 @@ impl Feature {
         true
     }
 }
+#[derive(Clone)]
 struct Node {
     min: V,
     max: V,
@@ -280,7 +103,7 @@ struct Node {
     end: usize,
     range: std::ops::Range<usize>,
 }
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Tree {
     features: Vec<Feature>,
     nodes: Vec<Node>,
@@ -367,123 +190,6 @@ impl Tree {
             self.features.push(feature);
         });
     }
-}
-
-// Sweep the probe centre against the expanded solid, then return the witness
-// on the original solid. All bounds here are relative to the query origin.
-fn box_contact(min: V, max: V, cast: &Cast) -> Option<Contact> {
-    let extent = cast.offsets[0].abs();
-    let (lo, hi) = (min - extent, max + extent);
-    let nearest = V::ZERO.clamp(lo, hi);
-    let gap = nearest.length();
-    let mut hit = if gap == 0. {
-        let mut best = None;
-        for i in 0..3 {
-            for (face, sign) in [(lo[i], -1.), (hi[i], 1.)] {
-                let axis = V::AXES[i];
-                better(
-                    &mut best,
-                    Contact {
-                        distance: 0.,
-                        point: axis * face,
-                        normal: axis * sign,
-                        depth: face.abs(),
-                    },
-                );
-            }
-        }
-        best?
-    } else if gap <= cast.radius {
-        Contact {
-            distance: 0.,
-            point: nearest,
-            normal: -nearest / gap,
-            depth: gap,
-        }
-    } else if cast.travel == 0. {
-        return None;
-    } else if cast.radius > 0. {
-        rounded_box(lo, hi, cast)?
-    } else {
-        let (distance, _, normal) = slab(lo, hi, cast.direction, cast.travel, 0.)?;
-        Contact {
-            distance,
-            normal,
-            point: cast.direction * distance,
-            depth: 0.,
-        }
-    };
-    hit.point = hit.point.clamp(min, max);
-    Some(hit)
-}
-
-fn slab(lo: V, hi: V, direction: V, mut far: f64, tolerance: f64) -> Option<(f64, f64, V)> {
-    let mut distance = f64::NEG_INFINITY;
-    let mut normal = V::ZERO;
-    for i in 0..3 {
-        let v = direction[i];
-        if v == 0. {
-            if lo[i] > tolerance || hi[i] < -tolerance {
-                return None;
-            }
-            continue;
-        }
-        let (a, b) = (lo[i] / v, hi[i] / v);
-        let entry = a.min(b);
-        far = far.min(a.max(b));
-        let n = V::AXES[i] * -v.signum();
-        if entry > distance || entry == distance && n.to_array() < normal.to_array() {
-            distance = entry;
-            normal = n;
-        }
-    }
-    let start = distance.max(0.);
-    (start <= far + tolerance).then_some((start, far, normal))
-}
-
-// Between slab crossings the clamped axes are constant, so squared
-// distance to the expanded box is a single quadratic on each interval.
-fn rounded_box(lo: V, hi: V, cast: &Cast) -> Option<Contact> {
-    let mut cuts = [0.; 8];
-    let mut count = 1;
-    let dir = cast.direction;
-    for i in 0..3 {
-        if dir[i] != 0. {
-            for t in [lo[i] / dir[i], hi[i] / dir[i]] {
-                if t > 0. && t < cast.travel {
-                    cuts[count] = t;
-                    count += 1;
-                }
-            }
-        }
-    }
-    cuts[count] = cast.travel;
-    cuts[..=count].sort_unstable_by(f64::total_cmp);
-    for &[a, b] in cuts[..=count].array_windows() {
-        let mid = dir * (a + (b - a) * 0.5);
-        let bound = mid.clamp(lo, hi);
-        let outside = mid.cmpne(bound);
-        let Some(t) = entry(
-            V::select(outside, bound, V::ZERO),
-            V::select(outside, dir, V::ZERO),
-            cast.radius,
-        ) else {
-            continue;
-        };
-        if t < 0. || t < a - EPS || t > b + EPS {
-            continue;
-        }
-        let distance = t.clamp(a, b);
-        let center = dir * distance;
-        let point = center.clamp(lo, hi);
-        return Some(Contact {
-            distance,
-            point,
-            normal: (center - point).normalize(),
-            depth: 0.,
-        });
-    }
-    None
 }
 
 /// Non-cloneable work credit. Split in logical order before dispatch, then
@@ -634,7 +340,13 @@ impl SpatialScratch {
             // four transforms, two incident faces, three silhouette tests,
             // then two transforms and three slabs for the witness.
             self.charge(6 + points.len() + 14 * edges.len())?;
-            convex_box(points, edges, frame, &relative)
+            convex_box(
+                points,
+                edges,
+                DMat3::from_cols_array_2d(&frame.basis),
+                frame.pos.into(),
+                &relative,
+            )
         } else {
             let n = points.len().checked_mul(cast.count)?;
             let cost = n.checked_mul(n.checked_add(1)?)?;
@@ -781,7 +493,7 @@ pub trait SpatialVoxels: Send + Sync {
 
 /// Logical collision residency. Insert as a resource on either client or server.
 /// Use `Commands::queue` in StreamDiff to publish loads before SpawnBudget.
-/// Hold `Res<SpatialWorld>` until all batches join, before any exclusive writes.
+/// Capture a read handle before launching tasks that may outlive a frame.
 #[derive(Resource)]
 pub struct SpatialWorld {
     epoch: u64,
@@ -792,12 +504,13 @@ pub struct SpatialWorld {
     budget: SpatialBudget,
     owner: Arc<()>,
     frame: u64,
-    leaves: BTreeMap<TileKey, SpatialLeaf>,
+    pins: Arc<std::sync::atomic::AtomicUsize>,
+    leaves: Arc<BTreeMap<TileKey, Arc<SpatialLeaf>>>,
     pending: BTreeMap<TileKey, Arc<()>>,
     voxels: Option<Arc<dyn SpatialVoxels>>,
-    moving: Tree,
-    rotations: BTreeMap<Arc<str>, RigidVelocity>,
-    overrides: HashSet<String>,
+    moving: Arc<Tree>,
+    rotations: Arc<BTreeMap<Arc<str>, RigidVelocity>>,
+    overrides: Arc<HashSet<String>>,
     seconds: f64,
 }
 
@@ -863,12 +576,13 @@ impl SpatialWorld {
             budget,
             owner: Arc::new(()),
             frame: 0,
-            leaves: BTreeMap::new(),
+            pins: Arc::default(),
+            leaves: Arc::default(),
             pending: BTreeMap::new(),
             voxels: None,
-            moving: Tree::default(),
-            rotations: BTreeMap::new(),
-            overrides: HashSet::new(),
+            moving: Arc::default(),
+            rotations: Arc::default(),
+            overrides: Arc::default(),
             seconds: 0.,
         };
         let credit = world.allowance();
@@ -930,7 +644,7 @@ impl SpatialWorld {
         }
         self.epoch += 1;
         self.evict(tile);
-        self.leaves.insert(tile, leaf);
+        Arc::make_mut(&mut self.leaves).insert(tile, Arc::new(leaf));
         true
     }
     pub(in crate::regional) fn acoustic_space<'a>(
@@ -954,7 +668,7 @@ impl SpatialWorld {
     /// Release a logical leaf and all pending reads. Render eviction does not call this.
     pub fn evict(&mut self, tile: TileKey) {
         self.pending.remove(&tile);
-        if self.leaves.remove(&tile).is_some() {
+        if Arc::make_mut(&mut self.leaves).remove(&tile).is_some() {
             self.epoch += 1;
         }
     }
@@ -967,15 +681,16 @@ impl SpatialWorld {
         velocity: impl Fn(&str, Option<&str>) -> V,
     ) {
         let mut tree = Tree::default();
-        self.overrides.clear();
-        self.rotations.clear();
+        let overrides = Arc::make_mut(&mut self.overrides);
+        overrides.clear();
+        Arc::make_mut(&mut self.rotations).clear();
         for e in items {
-            self.overrides.insert(e.id.clone());
+            overrides.insert(e.id.clone());
             tree.insert(e, self.scale, seconds, |key| velocity(&e.id, key));
         }
         tree.build(0..tree.features.len());
         self.epoch += 1;
-        self.moving = tree;
+        self.moving = Arc::new(tree);
         self.seconds = seconds;
     }
     /// Update existing parts in place each simulation step. Supply the world transform and
@@ -988,7 +703,9 @@ impl SpatialWorld {
     ) {
         let mut changed = self.seconds != seconds;
         self.seconds = seconds;
-        for feature in &mut self.moving.features {
+        let moving = Arc::make_mut(&mut self.moving);
+        let rotations = Arc::make_mut(&mut self.rotations);
+        for feature in &mut moving.features {
             let (frame, motion) = sample(&feature.hit.entity, feature.hit.frame.as_deref());
             let motion = motion.into();
             let was_active = feature.min != V::INFINITY;
@@ -999,16 +716,16 @@ impl SpatialWorld {
             changed |= was_active != active || (active && moved);
             let entity = &feature.hit.entity;
             if active && motion.angular_velocity != V::ZERO {
-                changed |= self.rotations.insert(entity.clone(), motion) != Some(motion);
-            } else if !self.rotations.is_empty() {
-                changed |= self.rotations.remove(entity).is_some();
+                changed |= rotations.insert(entity.clone(), motion) != Some(motion);
+            } else if !rotations.is_empty() {
+                changed |= rotations.remove(entity).is_some();
             }
         }
         if changed {
             self.epoch += 1;
         }
         // Reuse the existing preorder layout. Children immediately follow their parent.
-        let nodes = &mut self.moving.nodes;
+        let nodes = &mut moving.nodes;
         for i in (0..nodes.len()).rev() {
             let range = nodes[i].range.clone();
             let (min, max) = if range.is_empty() {
@@ -1016,7 +733,7 @@ impl SpatialWorld {
                 let b = &nodes[a.end];
                 (a.min.min(b.min), a.max.max(b.max))
             } else {
-                self.moving.features[range]
+                moving.features[range]
                     .iter()
                     .fold((V::INFINITY, V::NEG_INFINITY), |(lo, hi), f| {
                         (lo.min(f.min), hi.max(f.max))

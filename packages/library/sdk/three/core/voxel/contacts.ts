@@ -1,10 +1,5 @@
 import { fixtureOwners, lightOwnerId, type FixtureOwners } from '../regionalSource';
-import type {
-  SpatialBox,
-  SpatialInstance,
-  SpatialPoint,
-  SpatialSweep,
-} from '../../../spec/spatial';
+import type { SpatialBox, SpatialInstance, SpatialPoint } from '../../../spec/spatial';
 import {
   effectiveOpening,
   type RegionalArchetype,
@@ -281,24 +276,8 @@ class VoxelContacts {
       for (const i of slots) lights[i] = { ...lights[i]!, intensity: lights[i]!.intensity * scale };
     }
   }
-  covers(
-    { bounds: { min, max }, direction, travel, count, radius }: SpatialSweep,
-    meters: number,
-    stop: number,
-  ) {
-    return this.linked.runtime.abi.known(
-      min[0] / meters,
-      min[1] / meters,
-      min[2] / meters,
-      max[0] / meters,
-      max[1] / meters,
-      max[2] / meters,
-      (direction[0] * travel) / meters,
-      (direction[1] * travel) / meters,
-      (direction[2] * travel) / meters,
-      count !== 1 || radius > 0,
-      stop,
-    );
+  get runtime() {
+    return this.linked.runtime;
   }
   private boxes(
     at: { tile: number; x: number; y: number; z: number },

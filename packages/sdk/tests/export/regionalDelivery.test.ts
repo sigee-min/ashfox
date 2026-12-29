@@ -1,3 +1,4 @@
+import { installTestPoseModule } from '../support/pose';
 import assert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';
 import { readFileSync } from 'node:fs';
@@ -50,6 +51,7 @@ assert.equal(lit.max[1] - lit.min[1], 2);
 assert.ok(!outdoors.some((f) => f.role === 'interior'), 'a lamp out of doors loads as an inside');
 
 const readBack = async (root: string): Promise<void> => {
+  installTestPoseModule();
   let flip = false;
   for (const ranges of [true, false]) {
     let stall = 0;
@@ -157,8 +159,12 @@ const readBack = async (root: string): Promise<void> => {
     const beforeReload = reads;
     await spatial.load(-1, -1);
     assert.equal(reads, beforeReload);
-    assert.throws(() => spatial.batch(() => spatial.evict(-1, -1)));
-    assert.equal(spatial.query(ground).status, 'hit');
+    const held = spatial.pin();
+    spatial.evict(-1, -1);
+    assert.equal(held.query(ground).status, 'hit');
+    assert.equal(spatial.query(ground).status, 'unknown');
+    held.release();
+    assert.throws(() => held.query(ground));
     const pending = spatial.load(-1, -1);
     spatial.dispose();
     await assert.rejects(pending);

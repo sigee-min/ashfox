@@ -1,6 +1,6 @@
 import { voxelResidents } from './resident';
 import { loadPoseModule } from '../actorPose';
-import { requirePoseModule } from '../pose';
+import { requireSimulationModule } from '../../../spec/simulation';
 import type { VoxelModelBlock } from './runtime';
 import * as THREE from 'three';
 import { threeAdapter } from '../adapter';
@@ -270,7 +270,7 @@ async function loadRegionalVoxels(
   const spawn = sight();
   await loadPoseModule(fetchFn);
   signal.throwIfAborted();
-  const module = requirePoseModule();
+  const module = requireSimulationModule();
   const data = await voxelResidents(source, signal);
   const { residents, sources, decks } = data;
   const { world, baseDigest: digest, generation } = spatial.revision;

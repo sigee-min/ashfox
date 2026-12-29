@@ -195,12 +195,23 @@ registerTest(
     const zones = actors.get('bipedskeleton')!.hooks!.colliders!.hitzones!;
     installTestPoseModule();
     const model = sampler.readPoseRig(footman.bytes, zones);
-    const [late, early, repeat] = await Promise.all(
-      [0.35, 0.1, 0.35].map(async (t) => sampler.evaluatePose(model, 'biped_walk', t)),
+    const seconds = new Float64Array([0.35, 0.1, 0.35]);
+    const clip = model.clips.findIndex(
+      (c) => c.name === 'biped_walk' || c.actions.includes('biped_walk'),
     );
-    assert.deepEqual(late!.world, repeat!.world);
-    assert.notDeepEqual(late!.world, early!.world);
     const instance = [2, 0, 0, 0, 0, 3, 0, 0, 0, 0, 1, 0, 4, 1, 0, 1];
+    const rows = model.samples(
+      new Uint32Array(3).fill(clip),
+      seconds,
+      new Float32Array([...instance, ...instance, ...instance]),
+    );
+    for (const [i, t] of seconds.entries()) {
+      const pose = sampler.evaluatePose(model, 'biped_walk', t);
+      const hit = sampler.hitzonesAt(pose, instance).flatMap((z) => z.transform);
+      const expected = new Float32Array([...pose.local, ...pose.world, ...hit]);
+      assert.deepEqual(rows.subarray(i * expected.length, (i + 1) * expected.length), expected);
+    }
+    const late = sampler.evaluatePose(model, 'biped_walk', seconds[0]!);
     for (const { transform } of sampler.hitzonesAt(late!, instance))
       assert.ok(sampler.poseHit(late!, instance, transform.slice(12, 15)));
     assert.throws(() =>

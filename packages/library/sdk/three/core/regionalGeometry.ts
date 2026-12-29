@@ -1,3 +1,4 @@
+import { simulationBudget } from './batch';
 /** Regional meshopt views have mixed component types. Three uploads a whole view for
  * each type. Transfer ownership once and bind tightly packed native component planes. */
 import * as THREE from 'three';
@@ -240,6 +241,7 @@ class RegionalGeometryQueue<T> {
     private readonly decode: (job: RegionalGeometryJob<T>) => Promise<T>,
   ) {}
 
+  private readonly resume = () => this.pump();
   private pump() {
     while (this.queue[0]?.publish) {
       const job = this.queue.shift()!;
@@ -254,9 +256,12 @@ class RegionalGeometryQueue<T> {
     while (this.active < limit && this.active < this.queue.length) {
       const job = this.queue[this.active]!;
       if (this.active && this.used + job.bytes.byteLength > REGIONAL_REQUEST_BYTES) break;
+      const lease = simulationBudget.tryAcquire(this.resume);
+      if (!lease) break;
       this.used += job.bytes.byteLength;
       this.active++;
       const finish = (publish: () => void) => {
+        lease.release();
         job.publish = publish;
         this.pump();
       };

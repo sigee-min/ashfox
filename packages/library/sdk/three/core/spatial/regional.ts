@@ -1,3 +1,4 @@
+import { voxelResult } from '../../../spec/voxelRecords';
 import type { VoxelContacts } from '../voxel/contacts';
 import type { SpatialInstance } from '../../../spec/spatial';
 import {
@@ -8,7 +9,7 @@ import {
 import { readSpatial, spatialLeaf, spatialOwners, type SpatialBody } from '../../../spec/spatial';
 import { regionalPlacements, type RegionalSource } from '../regionalSource';
 import { combineTrees, type SpatialTree } from './tree';
-import { SpatialWorld, type SpatialBudget } from './world';
+import { SpatialWorld, terrainCoverage, type SpatialBudget } from './world';
 
 async function regionalBody(source: RegionalSource, index: number, signal: AbortSignal) {
   const file = source.index.header.archetypes[index]?.files.find((f) => f.role === 'spatial.json');
@@ -30,7 +31,27 @@ export class RegionalSpatial extends SpatialWorld {
   private contacts?: VoxelContacts;
   reindex(contacts: VoxelContacts) {
     this.contacts = contacts;
-    this.available = (sweep, stop) => contacts.covers(sweep, this.blockMeters, stop);
+    const runtime = contacts.runtime,
+      meters = this.blockMeters;
+    this.available = (sweep, stop) => terrainCoverage(runtime.abi, sweep, meters, stop);
+    this.captureCoverage = () => {
+      const api = runtime.abi;
+      const pin = voxelResult(api.pin());
+      try {
+        const revision = runtime.pinQueries();
+        return {
+          read: (sweep, stop) => terrainCoverage(api, sweep, meters, stop, pin),
+          revision,
+          release: () => {
+            api.release(pin);
+            revision.release();
+          },
+        };
+      } catch (error) {
+        api.release(pin);
+        throw error;
+      }
+    };
     for (const refresh of this.installed.values()) refresh();
   }
   private closed = false;

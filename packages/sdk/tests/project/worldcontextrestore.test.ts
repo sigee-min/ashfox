@@ -19,7 +19,11 @@ const simulation = regionalFixture().then(async (fixture) => {
  export async function replay(url,fixture){
    const s=await import(url), {files,fetchFn}=await regionalPage(fixture);
    const bytes=files.get('ashfox-voxel.wasm'), module=new WebAssembly.Module(bytes);
-   s.installPoseModule(module);
+   const cold=new s.SpatialWorld({world:'w',generation:1,revision:0,baseDigest:''},1,64);
+   const q={origin:[1,1,1],probe:{kind:'point'},path:{kind:'overlap'},limit:1};
+   try{cold.query(q);throw Error('cold read')}catch(e){if(!String(e).includes('installSimulationModule'))throw e}
+   s.installSimulationModule(module);
+   if(cold.query(q).status!=='unknown')throw Error('missing terrain');
    const model=[...files].find(([key])=>key.includes('_exterior/')&&key.endsWith('.glb'))[1];
    const pose=s.readPoseRig(model).sample([]).world;
    const open=()=>s.openVoxelWorld('current.json','w',module,{keys:new Set(['0/0/0']),eye:[0,0,0]},{fetchFn});
@@ -27,10 +31,35 @@ const simulation = regionalFixture().then(async (fixture) => {
    await spatial.load(0,0);
    const at={tile:0,x:2,y:14,z:2}, cell=[2,14,2], origin=[2.5,14.5,.5], travel=[0,0,3];
    const pin=r.pin(), old=spatial.revision, first=r.abi.memory.buffer;
+   const ports=[new MessageChannel(),new MessageChannel()];
+   for(const {port2} of ports)s.serveSimulation(port2);
+   const dispatch=ports[0].port2.postMessage.bind(ports[0].port2);
+   ports[0].port2.postMessage=(...args)=>setTimeout(()=>dispatch(...args),10);
+   const pool=n=>new s.SimulationWorkers(ports.slice(0,n).map(p=>p.port1),new s.SimulationBudget(n));
+   const batch={kind:'ray',min:new Float64Array([...origin,50,-3,50]),mask:new Uint32Array([1,1]),
+     displacement:new Float64Array([...travel,...travel])};
+   const before=r.pinQueries(), parallel=pool(2), expected=await parallel.run(before,batch);
+   const reader=spatial.pin(), frozen=reader.workers(), probe={...q,origin,path:{kind:'cast',direction:[0,0,1],travel:3}};
+   const initial=reader.query(probe).status, pending=parallel.run(before,batch);
+   before.release();
    r.abi.memory.grow(1);
    const edit={cell,blockId:o.blockId('terrain.GrassTopSurface'),facing:0,state:0};
    const change=o.submit(old,[edit]), cut=o.save();
-   const held=pin.sample(at);
+   const held=pin.sample(at), after=r.pinQueries(), equal=(a,b)=>a.length===b.length&&a.every((x,i)=>x===b[i]);
+   if(!equal(await pending,expected)||batch.min[0]!==origin[0])throw Error('mixed revision');
+   const contacts=await parallel.run(frozen,{kind:'contacts',origins:new Float64Array(origin),directions:new Float64Array([0,0,1]),
+     travel:new Float64Array([3]),shapes:new Float64Array(3),radii:new Float64Array(1),limit:1});
+   if(reader.query(probe).status!==initial||initial!=='miss'||contacts[0]!==0||spatial.query(probe).status!=='hit')throw Error('mixed spatial revision');
+   reader.release();frozen.release();
+   const current=await parallel.run(after,batch);
+   const stop=new AbortController(), cancelled=parallel.run(after,batch,stop.signal);
+   stop.abort();
+   if(await cancelled.then(()=>true,()=>false))throw Error('accepted cancellation');
+   if(await parallel.run(before,batch).then(()=>true,()=>false))throw Error('released revision');
+   if(!equal(await pool(1).run(after,batch),current)||current[0]!==r.trace(origin,undefined,travel,1)
+      ||current[0]===expected[0]||current[9]!==-8)throw Error('parallel ray mismatch');
+   after.release();
+   for(const {port1,port2} of ports){port1.close();port2.close()}
    pin.release();
    const rejected=fn=>{try{fn();return false}catch{return true}};
    const results=[spatial instanceof s.SpatialWorld,spatial.resident===1,r instanceof s.VoxelRuntime,
@@ -59,13 +88,14 @@ const simulation = regionalFixture().then(async (fixture) => {
       (async inputs=>{
         const blob=text=>URL.createObjectURL(new Blob([text],{type:'text/javascript'}));
         const worker=new Worker(blob('self.onmessage=({data:[test,...args]})=>import(test).then(m=>m.replay(...args)).then(v=>postMessage(v),e=>postMessage(String(e)))'));
-        try{return await new Promise((resolve,reject)=>{
+        const page=await (await import(inputs[0])).replay(...inputs.slice(1));
+        try{return [page,await new Promise((resolve,reject)=>{
           worker.onmessage=e=>resolve(e.data);worker.onerror=e=>reject(Error(e.message));worker.postMessage(inputs);
-        })} finally {worker.terminate()}
+        })]} finally {worker.terminate()}
       })(${JSON.stringify(inputs)})
     `),
   );
-  assert.deepEqual(worker, node);
+  assert.deepEqual(worker, [node, node]);
 });
 
 /** A night world whose atmosphere is switched off while the context is away. */

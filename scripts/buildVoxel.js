@@ -52,6 +52,11 @@ function instantiate(bytes) {
   const api = new WebAssembly.Instance(module).exports;
   assert(api.memory instanceof WebAssembly.Memory);
   const arity = {
+    spatial_input: 0,
+    spatial_prepare: 0,
+    spatial_tiles: 1,
+    spatial_contact: 1,
+    pose_batch: 2,
     pose_open: 2,
     pose_bytes: 1,
     pose_input: 1,
@@ -86,7 +91,7 @@ function instantiate(bytes) {
     page: 1,
     room_view: 4,
     in_view: 6,
-    known: 11,
+    known: 12,
     inspect: 4,
     cell_box: 5,
     attachment: 2,

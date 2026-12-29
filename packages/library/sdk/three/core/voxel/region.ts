@@ -1,3 +1,4 @@
+import type { SimulationInput } from '../../../spec/simulation';
 import {
   regionalTileKey,
   type RegionalFragment,
@@ -12,12 +13,7 @@ import {
   type VoxelResident,
   type VoxelSection,
 } from './resident';
-import {
-  type SimulationInput,
-  VoxelRuntime,
-  type VoxelGeneration,
-  type VoxelPoint,
-} from './runtime';
+import { VoxelRuntime, type VoxelGeneration, type VoxelPoint } from './runtime';
 import {
   voxelTrims,
   type VoxelModels,

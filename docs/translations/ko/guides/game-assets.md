@@ -82,11 +82,12 @@ Three.js에서는 `actor.colliders?.spaces`, Bevy에서는 `GameAssetEntry::Mode
 병렬로 읽을 때는 고정된 게임 ID 순으로 배치를 정렬하고 각 배치의 쿼리를 시뮬레이션 순서대로 처리합니다. 동시에 읽는 작업마다 `world.scratch()`를 미리 할당합니다. 풀 크기와 관계없이 실행 전에 예산을 나눕니다. 가중치가 같은 두 배치라면 다음과 같이 남은 예산을 나눌 수 있습니다.
 
 ```rust
-let world = &*world;
+let revision = world.pin()?;
+let world = &*revision;
 let total = frame.remaining();
 let first = frame.split(total.div_ceil(2));
 let second = frame.split(total / 2);
-let unused = ComputeTaskPool::get().scope(|scope| {
+let unused = AsyncComputeTaskPool::get().scope(|scope| {
     for ((queries, scratch), mut share) in batches.into_iter().zip([first, second]) {
         scope.spawn(async move {
             for q in queries {
@@ -102,7 +103,7 @@ for share in unused {
 }
 ```
 
-작업을 합칠 때까지 월드의 공유 참조를 유지합니다. 편집 반영, 포즈 갱신, 원점 이동, 리프 해제는 그 후에 실행합니다. 스크래치를 재사용하기 전에 충돌 결과를 처리합니다. `miss`만 빈 공간을 보장합니다. 다른 월드나 이전 프레임의 예산을 쓰면 `invalid`, 작업 예산이나 스크래치가 부족하면 `truncated`가 반환됩니다.
+작업을 합칠 때까지 리비전 가드를 유지하세요. 작업이 고정된 상태를 읽는 동안에도 편집 반영, 포즈 갱신, 원점 이동, 리프 해제를 진행할 수 있습니다. 가드를 해제하면 예약한 공간이 반환됩니다. 복셀 충돌 및 경로 조회에는 `AshfoxRegionalState::pin_voxels()`로 상주 테이블과 해당 셀 리비전을 함께 유지하세요. 스크래치를 재사용하기 전에 충돌 결과를 처리합니다. `miss`만 빈 공간을 보장합니다. 다른 월드나 이전 프레임의 예산을 쓰면 `invalid`, 작업 예산이나 스크래치가 부족하면 `truncated`가 반환됩니다.
 
 ### 속이 빈 모델 만들기와 적재
 

@@ -84,13 +84,13 @@ impl Collision {
                 )
                 .map_err(|e| e.to_string())?,
             );
-            if let Some(cells) = &open.voxels {
-                self.staged.as_mut().unwrap().0.bind_voxels(cells.clone());
-            }
         }
         let world = current
             .or_else(|| self.staged.as_mut().map(|(w, _)| w))
             .unwrap();
+        if let Some(cells) = &open.voxels {
+            world.bind_voxels(cells.pin());
+        }
         self.pending.retain(|k, (ticket, _)| {
             if wanted.contains(k) {
                 return true;
@@ -354,9 +354,21 @@ impl Cells {
         })
     }
 }
-impl SpatialVoxels for Cells {
+struct CellRead {
+    source: Arc<Cells>,
+    data: crate::batch::VoxelRead,
+}
+impl Cells {
+    pub(crate) fn pin(self: &Arc<Self>) -> Arc<dyn SpatialVoxels> {
+        Arc::new(CellRead {
+            source: self.clone(),
+            data: crate::batch::VoxelRead::capture(self.live.load_full(), self.meters),
+        })
+    }
+}
+impl SpatialVoxels for CellRead {
     fn detached(&self) -> Arc<BTreeSet<String>> {
-        self.live.load().snapshot().lost.clone()
+        self.data.published().lost.clone()
     }
     fn visit(
         &self,
@@ -367,12 +379,12 @@ impl SpatialVoxels for Cells {
         stop: f64,
         visit: &mut dyn FnMut(VoxelBox) -> Option<f64>,
     ) -> Option<(usize, f64)> {
-        let live = self.live.load();
+        let live = self.data.cover();
         let catalogue = live.borrow_catalogue();
         let linked = live.borrow_linked();
-        let world = live.snapshot();
+        let world = self.data.published();
         let mut path = Traversal::new(stop, movement, limit);
-        for &(p, size) in &self.frames {
+        for &(p, size) in &self.source.frames {
             if p.id != 0 && world.lost.contains(&linked.owners[&p.id].1) {
                 continue;
             }
@@ -384,16 +396,16 @@ impl SpatialVoxels for Cells {
                 }
                 a
             };
-            let a = local(min / self.meters - origin);
-            let b = local(max / self.meters - origin);
-            let delta = local(displacement / self.meters);
+            let a = local(min / self.source.meters - origin);
+            let b = local(max / self.source.meters - origin);
+            let delta = local(displacement / self.source.meters);
             let bounds = Bounds {
                 min: a.min(b).to_array(),
                 max: a.max(b).to_array(),
             }
             .initial(delta.to_array());
             path.visit(
-                &world,
+                world,
                 p.id,
                 bounds,
                 delta.to_array(),
@@ -409,8 +421,12 @@ impl SpatialVoxels for Cells {
                     }
                     let (owner, layer) = if p.id == 0 {
                         (
-                            self.ground
-                                .get(&[x.div_euclid(self.side), z.div_euclid(self.side)])
+                            self.source
+                                .ground
+                                .get(&[
+                                    x.div_euclid(self.source.side),
+                                    z.div_euclid(self.source.side),
+                                ])
                                 .ok_or(Error::Invalid)?,
                             Layer::Terrain,
                         )
@@ -425,7 +441,7 @@ impl SpatialVoxels for Cells {
                         for _ in 0..p.yaw() {
                             a = DVec3::new(-a.z, a.y, a.x)
                         }
-                        (a + origin) * self.meters
+                        (a + origin) * self.source.meters
                     };
                     for part in 0.. {
                         let Some(shape) = world.cell_box(Cell(p.id, cell), part)? else {
@@ -434,7 +450,7 @@ impl SpatialVoxels for Cells {
                         let (lo, hi) = (corner(shape.min), corner(shape.max));
                         let mut top = lo.max(hi);
                         if movement && flags & 32 != 0 {
-                            top.y = (origin.y + f64::from(y) + 1.5) * self.meters
+                            top.y = (origin.y + f64::from(y) + 1.5) * self.source.meters
                         }
                         let bottom = lo.min(hi);
                         if bottom.cmple(max).all() && top.cmpge(min).all() {
@@ -459,14 +475,21 @@ impl SpatialVoxels for Cells {
     }
 }
 impl Collision {
-    pub(crate) fn publish(&mut self, ecs: &mut bevy::prelude::World, r: &RegionalRevision) {
+    pub(crate) fn publish(
+        &mut self,
+        ecs: &mut bevy::prelude::World,
+        r: &RegionalRevision,
+        cells: Arc<dyn SpatialVoxels>,
+    ) {
         self.pending.clear();
         if let Some((s, _)) = &mut self.staged {
+            s.bind_voxels(cells.clone());
             s.publish_voxels(r);
         }
         if let Some(mut s) = ecs.get_resource_mut::<SpatialWorld>()
             && s.revision().generation == r.generation
         {
+            s.bind_voxels(cells.clone());
             s.publish_voxels(r);
         }
     }

@@ -95,30 +95,41 @@ fn shapes<'a>(
     world: Mat4,
     zones: &'a [GameHitZone],
 ) -> Result<Vec<WorldZone<'a>>> {
+    visit_shapes(pose, world, zones)?.collect()
+}
+pub(super) fn zone_matrices(pose: &Pose<'_>, world: Mat4, output: &mut [f32]) -> Result<()> {
+    for (shape, row) in visit_shapes(pose, world, &pose.rig.zones)?.zip(output.chunks_exact_mut(16))
+    {
+        row.copy_from_slice(&shape?.transform.to_cols_array());
+    }
+    Ok(())
+}
+fn visit_shapes<'a>(
+    pose: &Pose<'_>,
+    world: Mat4,
+    zones: &'a [GameHitZone],
+) -> Result<impl Iterator<Item = Result<WorldZone<'a>>>> {
     if !world.is_finite() || world.row(3) != Vec4::W || world.determinant() == 0. {
         return Err("invalid instance transform".into());
     }
-    zones
-        .iter()
-        .map(|zone| {
-            let j = *pose.rig.bindings.get(&zone.bone).ok_or("unbound zone")?;
-            let transform = world
-                * *pose.world.get(j).ok_or("missing joint")?
-                * Mat4::from_translation(Vec3::from_array(zone.local_center.map(|x| x as f32)));
-            if transform.determinant() == 0. {
-                return Err("singular shape".into());
-            }
-            let inverse = transform.inverse();
-            if !inverse.is_finite() {
-                return Err("invalid shape".into());
-            }
-            Ok(WorldZone {
-                zone,
-                transform,
-                inverse,
-            })
+    Ok(zones.iter().map(move |zone| {
+        let j = *pose.rig.bindings.get(&zone.bone).ok_or("unbound zone")?;
+        let transform = world
+            * *pose.world.get(j).ok_or("missing joint")?
+            * Mat4::from_translation(Vec3::from_array(zone.local_center.map(|x| x as f32)));
+        if transform.determinant() == 0. {
+            return Err("singular shape".into());
+        }
+        let inverse = transform.inverse();
+        if !inverse.is_finite() {
+            return Err("invalid shape".into());
+        }
+        Ok(WorldZone {
+            zone,
+            transform,
+            inverse,
         })
-        .collect()
+    }))
 }
 impl WorldZone<'_> {
     pub fn contains(&self, point: Vec3) -> bool {

@@ -1,5 +1,6 @@
+import { requireSimulationModule } from '../../spec/simulation';
 import { templatePoses } from './actorPose';
-import { requirePoseModule, poseTime, type AshfoxPoseRig } from './pose';
+import { poseTime, type AshfoxPoseRig } from './pose';
 import {
   createCrowdLayer,
   bindPaintTracks,
@@ -844,7 +845,7 @@ export function createCrowdGroup(
   opts?: Pick<AshfoxCrowdOptions, 'defaultClip' | 'individualCapacity' | 'onCue'>,
   host?: CrowdHost,
 ): AshfoxCrowdHandle {
-  requirePoseModule();
+  requireSimulationModule();
   const capacity = Math.max(0, Math.floor(maxCount));
   const handle = new BatCrowd(id, template, crowd, batWords, capacity, opts, host);
   parent.add(handle.root);

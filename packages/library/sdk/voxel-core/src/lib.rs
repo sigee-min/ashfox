@@ -4,6 +4,11 @@
 
 extern crate alloc;
 
+mod batch;
+#[cfg(feature = "spatial")]
+pub mod contact;
+pub use batch::*;
+
 #[cfg(feature = "projection")]
 mod compact;
 mod delta;

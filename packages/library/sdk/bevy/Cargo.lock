@@ -220,6 +220,7 @@ name = "ashfox-bevy-foundation"
 version = "0.1.0"
 dependencies = [
  "ashfox-pose",
+ "ashfox-voxel-core",
  "bevy",
  "futures-lite",
  "meshopt-pure",
@@ -268,6 +269,10 @@ dependencies = [
 [[package]]
 name = "ashfox-voxel-core"
 version = "0.1.0"
+dependencies = [
+ "glam",
+ "libm",
+]
 
 [[package]]
 name = "assert_type_match"

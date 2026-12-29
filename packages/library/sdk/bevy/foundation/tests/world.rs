@@ -453,7 +453,14 @@ fn regional_vectors_select_and_walk_alike() {
     }
     let tile = TileKey::new(0, 0, 0);
     let stale = world.request(tile);
+    let held = world.pin().unwrap();
     world.evict(tile);
+    let ray: SpatialQuery = from_value(s["cases"][0]["query"].clone()).unwrap();
+    assert_eq!(held.query(&ray, &mut scratch, &mut credit).status, "hit");
+    assert_eq!(
+        world.query(&ray, &mut scratch, &mut credit).status,
+        "unknown"
+    );
     let current = world.request(tile);
     assert!(!world.publish(stale.prepare(&e)));
     assert!(world.publish(current.prepare(&e)));
