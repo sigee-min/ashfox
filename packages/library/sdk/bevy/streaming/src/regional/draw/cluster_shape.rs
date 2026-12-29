@@ -22,6 +22,7 @@ pub(super) struct Surface {
 }
 pub(super) struct Row {
     pub tag: u32,
+    pub source: Option<usize>,
     pub driver: Option<usize>,
     pub bounds: Aabb,
     pub surface: Surface,
@@ -312,6 +313,7 @@ impl Shape {
             self.rows.push(Row {
                 tag,
                 driver,
+                source: None,
                 bounds: Aabb::from_min_max(min, max),
                 surface: points.surface,
                 shadow: shadow && !points.surface.blend,
@@ -353,6 +355,7 @@ pub(super) fn decode(
     bytes: &[u8],
     batch: &RegionalBatch,
     block: Option<&PackBlock>,
+    cuts: &super::lamps::Exclusions,
 ) -> Option<Shape> {
     let glb = gltf::Gltf::from_slice_without_validation(bytes).ok()?;
     let bin = glb.blob.as_deref()?;
@@ -377,23 +380,20 @@ pub(super) fn decode(
         for p in mesh.primitives() {
             let index = p.index();
             let held = points(p, bin, &matrices, batch)?;
-            let mut groups = Vec::<(Option<usize>, Vec<u32>)>::new();
+            let mut groups = std::collections::BTreeMap::<_, Vec<u32>>::new();
             let mut next = 0;
             let mut append = |first: u32, count: u32, driver: Option<usize>| {
                 if first != next {
                     return None;
                 }
                 next = first.checked_add(count)?;
-                let group = groups
-                    .iter()
-                    .position(|g| g.0 == driver)
-                    .unwrap_or_else(|| {
-                        groups.push((driver, Vec::new()));
-                        groups.len() - 1
-                    });
-                groups[group]
-                    .1
-                    .extend_from_slice(held.indices.get(first as usize..next as usize)?);
+                let part = (mesh.index(), index);
+                for i in (first as usize..next as usize).step_by(3) {
+                    groups
+                        .entry((driver, cuts.owner(part, i)))
+                        .or_default()
+                        .extend_from_slice(held.indices.get(i..i + 3)?);
+                }
                 Some(())
             };
             if let Some(b) = block {
@@ -417,13 +417,17 @@ pub(super) fn decode(
             if next as usize != held.indices.len() {
                 return None;
             }
-            for (driver, indices) in groups {
+            for ((driver, source), indices) in groups {
                 let local = if let Some(d) = driver.filter(|_| block.is_none()) {
                     scene.matrices.get(&d)?.inverse()
                 } else {
                     Mat4::IDENTITY
                 };
+                let start = shape.rows.len();
                 shape.append(&held, &indices, driver, local, scene.shadows[&node.index()])?;
+                for row in &mut shape.rows[start..] {
+                    row.source = source;
+                }
             }
         }
     }

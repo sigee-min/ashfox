@@ -1,5 +1,9 @@
 import * as THREE from 'three';
-import type { RegionalVoxelDirectory, RegionalFragment } from '../../../spec/regionalIndex';
+import type {
+  RegionalVoxelDirectory,
+  RegionalFragment,
+  RegionalArchetype,
+} from '../../../spec/regionalIndex';
 import {
   checkVoxel,
   voxelTrimDigest,
@@ -8,6 +12,7 @@ import {
   type VoxelTrim,
 } from '../../../spec/regionalVoxels';
 import type { ThreeGltf } from '../adapter';
+import { casterRanges } from '../regionalCasters';
 import { verifiedRegionalFile } from '../regionalSource';
 
 type VoxelModels = ReadonlyMap<RegionalFragment, ThreeGltf>;
@@ -23,12 +28,17 @@ interface VoxelTrimSource {
 }
 
 // GLTFLoader keeps the quantization transform on joint zero for leaf rigs.
-function voxelTrimPart(mesh: THREE.Mesh, origin: THREE.Matrix4) {
+function voxelTrimPart(
+  mesh: THREE.Mesh,
+  origin: THREE.Matrix4,
+  cuts: ReturnType<typeof casterRanges>,
+) {
   const skin = (mesh as THREE.SkinnedMesh).skeleton;
   const transform = origin.clone();
   if (skin) transform.multiply(skin.bones[0]!.matrixWorld).multiply(skin.boneInverses[0]!);
   else transform.multiply(mesh.matrixWorld);
   return {
+    cuts,
     point: new THREE.Vector3(),
     n: new THREE.Vector3(),
     t: new THREE.Vector3(),
@@ -105,6 +115,23 @@ function writeVoxelTrim(
   return k;
 }
 
+function writeTrimSlots(
+  data: Float32Array,
+  k: number,
+  part: ReturnType<typeof voxelTrimPart>,
+  start: number,
+  n: number,
+  sources: ReadonlyMap<number, number>,
+) {
+  for (const cut of part.cuts ?? []) {
+    const first = Math.max(start, cut.first),
+      end = Math.min(start + n, cut.end);
+    if (first >= end) continue;
+    const slot = data.length - k / 60;
+    data.fill(sources.get(cut.target) ?? 0, slot - (end - start) / 3, slot - (first - start) / 3);
+  }
+}
+
 // Upload one immutable view of just the authored trim ranges for all occurrences.
 // The existing opaque draw pulls a triangle with a degenerate fourth corner.
 async function voxelTrims(
@@ -113,6 +140,7 @@ async function voxelTrims(
   models: VoxelModels,
   fragments: readonly RegionalFragment[],
   owner?: readonly [number, number, number],
+  design?: RegionalArchetype,
 ) {
   const rows: VoxelTrimSource['rows'] = [];
   let count = 0;
@@ -135,7 +163,12 @@ async function voxelTrims(
   }
   if (!count) return;
   checkVoxel(owner);
-  const height = Math.ceil((count * 5) / 1024);
+  // The end of the same texture holds one local fixture slot per retained triangle.
+  const sources = new Map<number, number>();
+  design?.lights?.forEach((light, i) => {
+    for (const member of light.members) sources.set(member.target, i + 1);
+  });
+  const height = Math.ceil((count * 5 + (design ? Math.ceil(count / 12) : 0)) / 1024);
   const data = new Float32Array(height * 4096),
     bounds = new THREE.Box3();
   let k = 0;
@@ -151,7 +184,15 @@ async function voxelTrims(
         meshes: number;
         primitives: number;
       };
-      parts.set(ref.meshes * 65536 + ref.primitives, voxelTrimPart(mesh, origin));
+      const cuts = casterRanges(
+        design?.targets,
+        f.id.startsWith('interior/'),
+        ref.meshes,
+        ref.primitives,
+        'exclude',
+        f.id,
+      );
+      parts.set(ref.meshes * 65536 + ref.primitives, voxelTrimPart(mesh, origin, cuts));
     });
     const base = rows.length;
     for (const row of table.rows)
@@ -165,6 +206,7 @@ async function voxelTrims(
       const part = parts.get(key);
       checkVoxel(part);
       rows[base + id]![part.pane ? 'panes' : 'opaque'] += n / 3;
+      writeTrimSlots(data, k, part, start, n, sources);
       k = writeVoxelTrim(data, k, part, start, n, base + id, bounds, rows[base + id]!.shadowBounds);
     });
   }

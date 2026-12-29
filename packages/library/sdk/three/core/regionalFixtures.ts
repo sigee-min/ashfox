@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 
+import { lightOwnerId } from './regionalCasters';
 import type { VoxelContacts } from './voxel/contacts';
 import type { RegionalHeader, RegionalLight, RegionalPlacement } from '../../spec/regionalIndex';
 import { regionalPlacementMatrix } from './regionalDraw';
@@ -79,7 +80,7 @@ export const regionalFixtures = (
       design.lights,
       contacts,
     )) {
-      const id = `${placement.id}/${light.id}`;
+      const id = lightOwnerId(placement.id, light.id);
       const source = design.interior?.rooms
         .find((r) => r.id === light.room)
         ?.emitters.find((e) => e.id === light.id);

@@ -2,7 +2,7 @@
 //! and placement determine the pose even on the frame a room comes back into range.
 use ashfox_bevy_foundation::regional::RegionalTarget;
 use ashfox_bevy_look::{
-    impact_lights::FixtureCaster,
+    impact_lights::{FixtureCaster, LightInstance, LightOwnerId},
     interiors::{FixtureSurface, RoomLighting},
     render::AshfoxLookCamera,
 };
@@ -288,6 +288,7 @@ pub(super) struct Fixtures {
     pub building: Entity,
     pub fragment: Option<String>,
     pub targets: Vec<RegionalTarget>,
+    pub caster: Option<(LightInstance, super::lamps::Exclusions)>,
 }
 
 #[derive(Component)]
@@ -347,31 +348,17 @@ type FixtureAssets<'w> = (
 pub(super) fn bind_fixtures(
     ready: On<WorldInstanceReady>,
     mut commands: Commands,
-    (roots, lights, casters): (
-        Query<&Fixtures>,
-        Query<&RoomLighting>,
-        Query<&FixtureCaster>,
-    ),
+    (roots, lights): (Query<&Fixtures>, Query<&RoomLighting>),
     (files, parts, skins, nodes): FixtureAssets,
     mut shapes: ResMut<Assets<Mesh>>,
     (children, meshes): (Query<&Children>, Query<(&Mesh3d, Option<&SkinnedMesh>)>),
     (joints, parents): (Query<(&Transform, &AnimatedBy)>, Query<&ChildOf>),
 ) {
-    if let Ok(caster) = casters.get(ready.entity) {
-        for child in children.iter_descendants::<Children>(ready.entity) {
-            if meshes.contains(child) {
-                commands.entity(child).insert(*caster);
-            }
-        }
-        return;
-    }
     let Ok(binding) = roots.get(ready.entity) else {
         return;
     };
     let building = binding.building;
-    let Ok(owner) = lights.get(building) else {
-        return;
-    };
+    let owner = lights.get(building).ok();
     let Some(file) = files.get(&binding.file) else {
         return;
     };
@@ -381,7 +368,7 @@ pub(super) fn bind_fixtures(
         if t.fragment != binding.fragment {
             continue;
         }
-        let source = owner.source(target);
+        let source = owner.and_then(|room| room.source(target));
         for &[m, p, first, count] in &t.faces {
             let part = &parts
                 .get(&file.meshes[m as usize])
@@ -414,7 +401,9 @@ pub(super) fn bind_fixtures(
         let Ok((mesh, skin)) = meshes.get(child) else {
             continue;
         };
-        if let Some(cuts) = ranges.get(&mesh.id()) {
+        if let Some(owner) = owner
+            && let Some(cuts) = ranges.get(&mesh.id())
+        {
             let Some(targets) = surface_slots(&mut shapes, mesh, cuts) else {
                 continue;
             };
@@ -426,6 +415,25 @@ pub(super) fn bind_fixtures(
                 commands
                     .entity(child)
                     .insert(FixtureSurface { building, sources });
+            }
+        }
+        if let Some((instance, cuts)) = &binding.caster {
+            for part in file.meshes.iter().filter_map(|handle| parts.get(handle)) {
+                if let Some(p) = part.primitives.iter().find(|p| p.mesh.id() == mesh.id()) {
+                    let key = (part.index, p.index);
+                    if cuts.contains(key) {
+                        bind_casters(
+                            &mut commands,
+                            child,
+                            &mut shapes,
+                            mesh,
+                            instance.clone(),
+                            key,
+                            cuts,
+                        );
+                    }
+                    break;
+                }
             }
         }
         if driven.is_empty() {
@@ -486,6 +494,57 @@ pub(crate) fn switch_joints(
         } else if player.is_some() {
             commands.entity(entity).remove::<AnimatedBy>();
             *transform = joint.rest;
+        }
+    }
+}
+
+fn bind_casters(
+    commands: &mut Commands,
+    child: Entity,
+    shapes: &mut Assets<Mesh>,
+    mesh: &Mesh3d,
+    instance: LightInstance,
+    key: (usize, usize),
+    cuts: &super::lamps::Exclusions,
+) {
+    let original = shapes.get(mesh.id()).expect("loaded primitive");
+    let mut groups = std::collections::BTreeMap::<_, Vec<u32>>::new();
+    if let Some(ix) = original.indices() {
+        for (i, index) in ix.iter().enumerate() {
+            groups
+                .entry(cuts.owner(key, i))
+                .or_default()
+                .push(index as u32);
+        }
+    } else {
+        for i in 0..original.count_vertices() {
+            groups.entry(cuts.owner(key, i)).or_default().push(i as u32);
+        }
+    }
+    if groups.len() == 1 {
+        if let Some(Some(source)) = groups.keys().next() {
+            commands
+                .entity(child)
+                .insert(FixtureCaster(LightOwnerId(instance, *source)));
+        }
+        return;
+    }
+    let original = original.clone();
+    let mut root = commands.entity(child);
+    while let Some((source, indices)) = groups.pop_last() {
+        let part = shapes.add(
+            original
+                .clone()
+                .with_inserted_indices(bevy::mesh::Indices::U32(indices)),
+        );
+        let mut entity = if groups.is_empty() {
+            root.reborrow()
+        } else {
+            root.clone_and_spawn()
+        };
+        entity.insert(Mesh3d(part));
+        if let Some(source) = source {
+            entity.insert(FixtureCaster(LightOwnerId(instance.clone(), source)));
         }
     }
 }

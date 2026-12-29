@@ -608,6 +608,7 @@ async function voxelPlacementTrims(
   models: VoxelModels,
   cover: VoxelCover,
   demands: Uint8Array[],
+  sources: VoxelMount['sources'],
 ) {
   const { directory } = input;
   const trims = new Map<DataView, { source: VoxelTrimSource; at: VoxelPoint }>();
@@ -618,7 +619,17 @@ async function voxelPlacementTrims(
     const first = directory.bricks.find((_, index) => demands[i]![index] === 2);
     const key = JSON.stringify([first?.at, rows.map((f) => f.id)]);
     if (!shared.has(key))
-      shared.set(key, await voxelTrims(directory, section.trim, models, rows, first?.at));
+      shared.set(
+        key,
+        await voxelTrims(
+          directory,
+          section.trim,
+          models,
+          rows,
+          first?.at,
+          sources.get(transform.getBigUint64(0, true))?.design,
+        ),
+      );
     const source = shared.get(key);
     if (source) trims.set(transform, { source, at: first!.at });
   }
@@ -673,7 +684,14 @@ async function openVoxelRegion(
         for (const palette of section.palettes.values())
           for (const layer of palette.layers) layers.add(layer);
         voxelCatalog(section, faces, rows, links, mapping);
-        const trims = await voxelPlacementTrims(input, section, models, cover, demands);
+        const trims = await voxelPlacementTrims(
+          input,
+          section,
+          models,
+          cover,
+          demands,
+          mount.sources,
+        );
         voxelBricks(runtime, input, section, bricks, arena, demands, trims);
       },
     );

@@ -8,7 +8,7 @@ use super::{
 };
 use ashfox_bevy_foundation::{FloatingOriginRoot, GridCell, normalize_cell_local};
 use ashfox_bevy_look::{
-    impact_lights::{Fitting, FixtureCaster},
+    impact_lights::{FixtureCaster, LightInstance, LightOwnerId},
     layers::AshfoxLayerArrays,
     wet_material::{AshfoxLayerParams, AshfoxWetExtension, AshfoxWetMaterial},
 };
@@ -349,7 +349,9 @@ impl Clusters {
             bones.push(self.shapes[at].rig.spawn(root, commands));
         }
         for part in &tile.draws {
-            let Some((i, d)) = part.driver else { continue };
+            let Some((i, d, source)) = part.driver else {
+                continue;
+            };
             let block = &self.blocks[part.span.block];
             let mut entity = commands.spawn((
                 Mesh3d(self.mesh.clone().unwrap()),
@@ -361,8 +363,8 @@ impl Clusters {
             ));
             if !block.shadow {
                 entity.insert(NotShadowCaster);
-            } else if let Some(owner) = tile.moving[i].3 {
-                entity.insert(FixtureCaster(owner));
+            } else if let Some((instance, source)) = tile.moving[i].3.clone().zip(source) {
+                entity.insert(FixtureCaster(LightOwnerId(instance, source)));
             }
         }
     }
@@ -453,7 +455,9 @@ impl Clusters {
                                 .push((
                                     place,
                                     row,
-                                    (bits & 128 != 0).then_some(Fitting::Cell(root, cell)),
+                                    row.source.filter(|_| bits & 128 != 0).map(|source| {
+                                        LightOwnerId(LightInstance::Cell(root, cell), source)
+                                    }),
                                     ((bits as u32 >> 8) << 7)
                                         | (if bits & 64 == 0 {
                                             0
@@ -474,7 +478,7 @@ impl Clusters {
                     let Some(shape) = self.shapes.get(at) else {
                         return true;
                     };
-                    groups.add(*at, shape, *place, id.take(), *fixture);
+                    groups.add(*at, shape, *place, id.take(), fixture.take());
                     false
                 });
                 tile.plants.retain(|(at, places)| {
@@ -517,7 +521,7 @@ impl Clusters {
             // flora_position applies wind in world axes after the row rotation.
             let mut sway = Vec3::new(0.82 + 0.57 * 0.22, 0.12 * 0.22, 0.57 + 0.82 * 0.22)
                 * (0.75 * f32::from_bits(surface.flora[0]).max(0.));
-            if let Some((i, joint)) = driver
+            if let Some((i, joint, _)) = driver
                 && sway != Vec3::ZERO
             {
                 let (at, place, ..) = &groups.moving[i];
@@ -562,7 +566,8 @@ impl Clusters {
                 let mut min = Vec3::splat(f32::INFINITY);
                 let mut max = Vec3::splat(f32::NEG_INFINITY);
                 let mut ranges = Vec::new();
-                for &(place, row, fixture, state, binding) in ordered.by_ref().take(block.len()) {
+                for &(place, row, ref fixture, state, binding) in ordered.by_ref().take(block.len())
+                {
                     // Stereographic projection keeps all three rotation axes in the
                     // existing row, including half turns without cancellation.
                     let q = place.rotation;
@@ -578,7 +583,7 @@ impl Clusters {
                     max = max.max(center + half);
                     if shadow && driver.is_none() {
                         let region = ((origin + place.translation.as_dvec3()) / 64.).floor();
-                        ShadowRange::append(&mut ranges, region, center, half, fixture);
+                        ShadowRange::append(&mut ranges, region, center, half, fixture.clone());
                     }
                     if let Some((cell, part, base)) = binding {
                         animated.push((
@@ -640,7 +645,7 @@ impl Clusters {
                             visibility,
                             ChildOf(*entity),
                         ));
-                        if let Some(owner) = range.fixture {
+                        if let Some(owner) = range.fixture.clone() {
                             caster.insert(FixtureCaster(owner));
                         }
                         // Cameras queue meshes through VisibilityClass. Bevy's
@@ -691,7 +696,7 @@ impl Clusters {
 
 const BLOCK: usize = 128;
 type Slot = [[f32; 4]; 2];
-type Driver = Option<(usize, usize)>;
+type Driver = Option<(usize, usize, Option<usize>)>;
 fn storage(
     handle: &mut Option<Handle<ShaderBuffer>>,
     assets: &mut ClusterAssets,
@@ -755,7 +760,7 @@ impl Span {
 }
 const SHADOW_ROWS: usize = 32;
 struct ShadowRange {
-    fixture: Option<Fitting>,
+    fixture: Option<LightOwnerId>,
     region: DVec3,
     min: Vec3,
     max: Vec3,
@@ -767,7 +772,7 @@ impl ShadowRange {
         region: DVec3,
         center: Vec3,
         half: Vec3,
-        fixture: Option<Fitting>,
+        fixture: Option<LightOwnerId>,
     ) {
         if let Some(last) = ranges.last_mut()
             && last.region == region
@@ -805,7 +810,7 @@ pub(super) struct TileRows {
 type Entries<'a> = Vec<(
     Transform,
     &'a super::cluster_shape::Row,
-    Option<Fitting>,
+    Option<LightOwnerId>,
     u32,
     Option<([i32; 3], usize, Transform)>,
 )>;
@@ -821,14 +826,14 @@ impl<'a> Groups<'a> {
         shape: &'a Shape,
         place: Transform,
         id: Option<String>,
-        fixture: Option<Fitting>,
+        fixture: Option<LightInstance>,
     ) {
         let index = self.moving.len();
         if shape.rows.iter().any(|r| r.driver.is_some()) {
-            self.moving.push((at, place, id, fixture));
+            self.moving.push((at, place, id, fixture.clone()));
         }
         for row in &shape.rows {
-            let driver = row.driver.map(|d| (index, d));
+            let driver = row.driver.map(|d| (index, d, row.source));
             self.rows
                 .entry((row.surface, row.shadow, driver))
                 .or_default()
@@ -839,7 +844,10 @@ impl<'a> Groups<'a> {
                         place
                     },
                     row,
-                    fixture,
+                    fixture
+                        .clone()
+                        .zip(row.source)
+                        .map(|(instance, source)| LightOwnerId(instance, source)),
                     255 << 7,
                     None,
                 ));

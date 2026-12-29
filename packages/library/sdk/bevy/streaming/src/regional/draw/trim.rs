@@ -71,13 +71,14 @@ impl MaterialExtension for VisibilityPage {
 impl Section<'_> {
     /// Consume the decoded primitive once, keeping only the articulated parts
     /// and the exact final indices of non-cell details. No per-placement mesh.
-    pub fn retained(
+    fn retained(
         &self,
-        mut mesh: Mesh,
+        mesh: &Mesh,
         fragment: &str,
         m: usize,
         p: usize,
-    ) -> Result<Option<Mesh>, Error> {
+        cuts: &super::lamps::Exclusions,
+    ) -> Result<Vec<(Option<usize>, Mesh)>, Error> {
         let ix = mesh.indices().ok_or(Error::Invalid)?;
         let mut owner = vec![0; ix.len()];
         self.trim.owners(fragment, (m, p), &mut owner)?;
@@ -87,8 +88,7 @@ impl Section<'_> {
             None => None,
             _ => return Err(Error::Invalid),
         };
-        let mut indices = Vec::new();
-        let mut ids = Vec::new();
+        let mut groups = std::collections::BTreeMap::<_, (Vec<u32>, Vec<u32>)>::new();
         for (i, id) in ix.iter().enumerate() {
             if id >= vertices {
                 return Err(Error::Length);
@@ -98,23 +98,27 @@ impl Section<'_> {
                 return Err(Error::Invalid);
             }
             if moving || owner[i] != 0 {
+                let (indices, ids) = groups.entry(cuts.owner((m, p), i)).or_default();
                 indices.push(id as u32);
                 ids.push(owner[i]);
             }
         }
-        if indices.is_empty() {
-            return Ok(None);
-        }
-        if !indices.len().is_multiple_of(3) {
-            return Err(Error::Invalid);
-        }
-        mesh.insert_indices(Indices::U32(indices));
-        mesh.duplicate_vertices();
-        if !mesh.contains_attribute(Mesh::ATTRIBUTE_UV_1) {
-            mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, vec![[0.0f32; 2]; ids.len()]);
-        }
-        mesh.insert_attribute(ORDINAL, ids);
-        Ok(Some(mesh))
+        groups
+            .into_iter()
+            .map(|(source, (indices, ids))| {
+                let mut mesh = mesh.clone();
+                if !indices.len().is_multiple_of(3) {
+                    return Err(Error::Invalid);
+                }
+                mesh.insert_indices(Indices::U32(indices));
+                mesh.duplicate_vertices();
+                if !mesh.contains_attribute(Mesh::ATTRIBUTE_UV_1) {
+                    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, vec![[0.0f32; 2]; ids.len()]);
+                }
+                mesh.insert_attribute(ORDINAL, ids);
+                Ok((source, mesh))
+            })
+            .collect()
     }
 }
 
@@ -283,7 +287,7 @@ struct Bound<M: Material> {
 // Reloading a GLB can give it fresh Bevy asset IDs. Its verified primitive
 // identity and ownership runs stay fixed for the lifetime of the generation.
 pub(super) type Retained =
-    std::collections::HashMap<(usize, String, usize, usize), Option<Handle<Mesh>>>;
+    std::collections::HashMap<(usize, String, usize, usize), Vec<(Option<usize>, Handle<Mesh>)>>;
 type BoundQuery<M> = QueryState<(&'static Bound<M>, &'static mut MeshMaterial3d<M>)>;
 pub(super) struct Bindings {
     details: BoundQuery<Detail>,
@@ -353,9 +357,12 @@ pub(super) fn partition(
     live: &crate::regional::voxels::Resident,
     root: Entity,
     file: &Handle<Gltf>,
-    (at, fragment): (usize, &str),
-    name: &str,
+    (building, fragment): (&super::models::Building, &str),
+    design: &ashfox_bevy_foundation::regional::RegionalArchetype,
 ) -> Result<(), Error> {
+    use ashfox_bevy_look::impact_lights::{FixtureCaster, LightOwnerId};
+    let mut cuts = None;
+    let (at, name, instance) = (building.at, &building.name, &building.instance);
     let linked = live.borrow_linked();
     let generation = live.snapshot().revision().generation;
     let Some((&owner, (_, _, section))) = linked.owners.iter().find(|(_, (_, n, _))| n == name)
@@ -412,26 +419,41 @@ pub(super) fn partition(
             std::collections::hash_map::Entry::Occupied(held) => held.into_mut(),
             std::collections::hash_map::Entry::Vacant(entry) => {
                 let mut shapes = ecs.resource_mut::<Assets<Mesh>>();
-                let original = shapes.get(key).ok_or(Error::Unavailable)?.clone();
+                let original = shapes.get(key).ok_or(Error::Unavailable)?;
+                let cuts = cuts
+                    .get_or_insert_with(|| super::lamps::Exclusions::new(design, Some(fragment)));
                 entry.insert(
                     section
-                        .retained(original, fragment, m, p)?
-                        .map(|m| shapes.add(m)),
+                        .retained(original, fragment, m, p, cuts)?
+                        .into_iter()
+                        .map(|(source, m)| (source, shapes.add(m)))
+                        .collect(),
                 )
             }
         };
-        let Some(handle) = retained else {
+        if retained.is_empty() {
             ecs.entity_mut(entity).remove::<Mesh3d>();
             continue;
         };
-        ecs.entity_mut(entity).insert(Mesh3d(handle.clone()));
-        if ecs
-            .get::<MeshMaterial3d<AshfoxGlassMaterial>>(entity)
-            .is_some()
-        {
-            bind::<AshfoxGlassMaterial>(ecs, entity, generation, owner, banks, *slot)?;
-        } else {
-            bind::<AshfoxWetMaterial>(ecs, entity, generation, owner, banks, *slot)?;
+        for (i, (source, handle)) in retained.iter().enumerate() {
+            let entity = if i + 1 == retained.len() {
+                entity
+            } else {
+                ecs.entity_mut(entity).clone_and_spawn()
+            };
+            ecs.entity_mut(entity).insert(Mesh3d(handle.clone()));
+            if let Some((instance, source)) = instance.clone().zip(*source) {
+                ecs.entity_mut(entity)
+                    .insert(FixtureCaster(LightOwnerId(instance, source)));
+            }
+            if ecs
+                .get::<MeshMaterial3d<AshfoxGlassMaterial>>(entity)
+                .is_some()
+            {
+                bind::<AshfoxGlassMaterial>(ecs, entity, generation, owner, banks, *slot)?;
+            } else {
+                bind::<AshfoxWetMaterial>(ecs, entity, generation, owner, banks, *slot)?;
+            }
         }
     }
     Ok(())

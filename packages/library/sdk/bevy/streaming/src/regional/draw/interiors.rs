@@ -526,7 +526,15 @@ fn furnish_world(
                 heads: Vec::new(),
             },
         };
-        sources.placements(&tile.ground.placements);
+        sources.placements(
+            &tile.ground.placements,
+            open.base.generation,
+            open.voxels
+                .as_ref()
+                .map(|v| v.live.load())
+                .as_deref()
+                .map(|v| v.as_ref()),
+        );
         if let Some(batch) = terrain {
             sources.cells(batch);
         }

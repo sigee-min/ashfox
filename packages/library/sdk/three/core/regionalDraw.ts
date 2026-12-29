@@ -25,7 +25,7 @@ import {
   casterRanges,
   partitionCuts,
   bindCasterSlots,
-  bindCellCasters,
+  type FixtureOwners,
 } from './regionalCasters';
 import {
   bindEmission,
@@ -1368,7 +1368,7 @@ class RegionalDraw {
       if (list.length && mesh.material instanceof THREE.MeshStandardMaterial)
         mesh.material.userData.__ashfoxOpenAir = list.every((spot) => closed.has(spot));
       this.fill(mesh, model.parts[at]!, list);
-      bindCasterSlots(mesh, model.parts[at]!.cuts, list);
+      bindCasterSlots(mesh, model.parts[at]!.cuts, list.entries());
       updateEmission(mesh, list);
     };
     set.meshes.forEach((mesh, at) => {
@@ -1400,10 +1400,12 @@ class RegionalDraw {
           mesh.material.needsUpdate = true;
         }
       }
+      const compact: (FixtureOwners | undefined)[] | undefined = part.cuts && [];
       let count = 0;
       for (let j = 0; j < packed.length; j += 4) {
         const bits = packed[j + 3]!;
         if (part.emissionTarget !== undefined && bits & 64) continue;
+        compact?.push(casters?.get(j / 4));
         light.setX(count, bits >>> 8);
         spot
           .makeRotationY((-(bits & 3) * Math.PI) / 2)
@@ -1418,7 +1420,7 @@ class RegionalDraw {
         );
       }
       light.needsUpdate = true;
-      if (casters && mesh.castShadow) bindCellCasters(mesh, casters);
+      bindCasterSlots(mesh, part.cuts, compact?.entries());
       if (part.emissionTarget === undefined) updateEmission(mesh, undefined, packed);
       this.visibility.bind(mesh, count, part);
       mesh.count = count;

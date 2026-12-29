@@ -183,8 +183,8 @@ function roomInstances(rows: RegionalBlockBatches, available: boolean, active: r
       if (!target) packed.set(key, (target = { values: [] }));
       if (casters) {
         const base = target.values.length / 4;
-        for (const [source, slot] of casters)
-          (target.casters ??= new Map()).set(source, base + slot);
+        for (const [slot, source] of casters)
+          (target.casters ??= new Map()).set(base + slot, source);
       }
       for (const value of values) target.values.push(value);
     }

@@ -499,22 +499,22 @@ fn follow(
         if dynamic {
             draw.lamp_updates.insert(key);
         }
-        let wanted = tile
-            .ground
-            .placements
-            .iter()
-            .enumerate()
-            .filter_map(|(index, p)| {
-                let fixture = lamps::fitting(header, root, index, p);
-                if header.archetypes[p.archetype].behaviour.is_some() {
-                    return None;
-                }
-                let at = p.archetype;
-                draw.models.request(source, &header.archetypes, at);
-                let anchor = anchor_of(header, p, picture.origin);
-                let place = stand(header, p.archetype, anchor, p.turn);
-                Some((at, place, Some(p.id.clone()), fixture))
+        let wanted = tile.ground.placements.iter().filter_map(|p| {
+            let fixture = (!header.archetypes[p.archetype].lights.is_empty()).then(|| {
+                ashfox_bevy_look::impact_lights::LightInstance::Placement(
+                    open.base.generation,
+                    p.id.as_str().into(),
+                )
             });
+            if header.archetypes[p.archetype].behaviour.is_some() {
+                return None;
+            }
+            let at = p.archetype;
+            draw.models.request(source, &header.archetypes, at);
+            let anchor = anchor_of(header, p, picture.origin);
+            let place = stand(header, p.archetype, anchor, p.turn);
+            Some((at, place, Some(p.id.clone()), fixture))
+        });
         let wanted = wanted.collect();
         let side = header.tile_blocks;
         let corner = [key.x, key.z].map(|at| f64::from(at) * f64::from(side));
