@@ -139,22 +139,9 @@ impl AssetLoader for AshfoxRegionalGenerationLoader {
                 return Err(invalid("game manifest length"));
             }
             let pack = load_bound_pack(&bytes, &at, load_context).await?;
-            let files = index
+            index
                 .header
-                .archetypes
-                .iter()
-                .flat_map(|a| &a.files)
-                .map(|file| (file.path.as_str(), file))
-                .collect::<std::collections::HashMap<_, _>>();
-            for record in pack.assets.iter().flat_map(|entry| entry.files()) {
-                let path = format!("game-assets/{}", record.path);
-                if files.get(path.as_str()).is_none_or(|file| {
-                    file.bytes != record.byte_length
-                        || file.sha256.strip_prefix("sha256:") != Some(&record.sha256)
-                }) {
-                    return Err(invalid(format!("invalid regional game file {path}")));
-                }
-            }
+                .verify_pack_files(pack.assets.iter().flat_map(|entry| entry.files()))?;
             let blocks = pack.blocks.clone();
             Some((load_context.add_labeled_asset("blocks", pack), blocks))
         } else {

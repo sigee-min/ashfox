@@ -1,5 +1,7 @@
+use crate::{RegionalError, RegionalHeader, fail};
 use serde::{Deserialize, Deserializer};
 use std::collections::HashSet;
+use std::sync::Arc;
 pub fn present<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
     d: D,
 ) -> std::result::Result<Option<T>, D::Error> {
@@ -179,6 +181,12 @@ pub enum StateCueKind {
     /// Visual effect.
     Vfx,
 }
+impl StateCueKind {
+    /// A loop cannot be bound as an edge-triggered cue.
+    pub fn one_shot(variants: &[Value]) -> bool {
+        !variants.is_empty() && variants.iter().all(|v| v["playback"]["kind"] == "oneshot")
+    }
+}
 /// Delivered once when a change commits.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -220,11 +228,7 @@ pub struct ModelBlock {
 }
 
 impl ModelBlock {
-    pub fn valid(
-        &self,
-        states: Option<&ModelStates>,
-        matches: impl Fn(usize, &str) -> bool,
-    ) -> bool {
+    fn valid(&self, states: Option<&ModelStates>, matches: impl Fn(usize, &str) -> bool) -> bool {
         let mask = states.map_or(1, |s| s.poses.iter().fold(0u16, |m, p| m | (1 << p.code)));
         let parts = states.map_or(0, |s| s.parts.len());
         let count = mask.count_ones() as usize;
@@ -286,25 +290,60 @@ pub struct PackBlock {
     /// File within the pack.
     pub model: String,
     /// Resolved geometry.
-    pub definition: std::sync::Arc<ModelBlock>,
+    pub definition: Arc<ModelBlock>,
     switch_bound: bool,
     /// Shared held endpoints.
-    pub states: Option<std::sync::Arc<ModelStates>>,
+    pub states: Option<Arc<ModelStates>>,
 }
 impl PackBlock {
-    pub fn new(
-        name: String,
-        model: String,
-        definition: std::sync::Arc<ModelBlock>,
-        states: Option<std::sync::Arc<ModelStates>>,
-    ) -> Self {
-        Self {
-            name,
-            model,
-            definition,
-            states,
-            switch_bound: false,
+    /// Resolve a model against the same ordered pack used by the compiler.
+    pub fn resolve(
+        name: &str,
+        model: &str,
+        profile: &ColliderProfile,
+        definition: Option<&Arc<ModelBlock>>,
+        states: Option<&Arc<ModelStates>>,
+        matches: impl Fn(usize, &str) -> bool,
+        bound: impl Fn(&StateCue) -> bool,
+    ) -> Result<Option<Self>, RegionalError> {
+        if states.is_some_and(|table| !table.valid()) {
+            return fail(format!("{name} invalid held pose table"));
         }
+        if let Some(table) = states {
+            for edge in &table.transitions {
+                if let Some(cue) = edge.cues.iter().find(|c| !bound(c)) {
+                    let pose = |code| &table.poses.iter().find(|p| p.code == code).unwrap().name;
+                    let kind = match cue.kind {
+                        StateCueKind::Sound => "sound",
+                        StateCueKind::Vfx => "vfx",
+                    };
+                    return fail(format!(
+                        "{} {} -> {}: unresolved one-shot {kind} {}",
+                        name,
+                        pose(edge.from),
+                        pose(edge.to),
+                        cue.name
+                    ));
+                }
+            }
+        }
+        let required = states.is_some() || matches!(profile, ColliderProfile::Block);
+        if required != definition.is_some() {
+            return fail("Missing or unexpected block definition");
+        }
+        let Some(definition) = definition else {
+            return Ok(None);
+        };
+        if !definition.valid(states.map(Arc::as_ref), matches) {
+            return fail("Invalid block definition");
+        }
+        Ok(Some(Self {
+            name: name.to_owned(),
+            model: model.to_owned(),
+            definition: definition.clone(),
+            states: states.cloned(),
+            switch_bound: false,
+        }))
     }
     pub fn bind_switch(&mut self, bytes: &[u8]) -> bool {
         self.switch_bound = self
@@ -319,7 +358,7 @@ impl PackBlock {
     }
 }
 /// Immutable block definitions shared by the worlds of a pack.
-pub type PackBlocks = std::sync::Arc<[PackBlock]>;
+pub type PackBlocks = Arc<[PackBlock]>;
 
 /// Immutable model state definition.
 #[derive(Clone, Debug, Deserialize)]
@@ -434,4 +473,29 @@ pub enum ColliderProfile {
     Prop,
     /// Block model.
     Block,
+}
+
+impl RegionalHeader {
+    /// A bound manifest must name the exact files in this generation.
+    pub fn verify_pack_files<'a>(
+        &self,
+        records: impl Iterator<Item = &'a GameFileRecord>,
+    ) -> Result<(), RegionalError> {
+        let files = self
+            .archetypes
+            .iter()
+            .flat_map(|a| &a.files)
+            .map(|file| (file.path.as_str(), file))
+            .collect::<std::collections::HashMap<_, _>>();
+        for record in records {
+            let path = format!("game-assets/{}", record.path);
+            if files.get(path.as_str()).is_none_or(|file| {
+                file.bytes != record.byte_length
+                    || file.sha256.strip_prefix("sha256:") != Some(&record.sha256)
+            }) {
+                return fail(format!("invalid regional game file {path}"));
+            }
+        }
+        Ok(())
+    }
 }

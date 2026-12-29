@@ -710,9 +710,7 @@ fn check_state_links(assets: &[GameAssetEntry]) -> Result<PackBlocks, AshfoxMani
     let mut bindings = HashMap::new();
     for a in assets {
         let kind = match a {
-            GameAssetEntry::Sound { variants, .. }
-                if variants.iter().all(|v| v["playback"]["kind"] == "oneshot") =>
-            {
+            GameAssetEntry::Sound { variants, .. } if StateCueKind::one_shot(variants) => {
                 StateCueKind::Sound
             }
             GameAssetEntry::Vfx { loop_mode, .. } if loop_mode == "once" => StateCueKind::Vfx,
@@ -731,48 +729,15 @@ fn check_state_links(assets: &[GameAssetEntry]) -> Result<PackBlocks, AshfoxMani
         else {
             continue;
         };
-        if let Some(table) = states {
-            if !table.valid() {
-                return Err(invalid(format!("{} invalid held pose table", asset.id())));
-            }
-            for edge in &table.transitions {
-                if let Some(cue) = edge
-                    .cues
-                    .iter()
-                    .find(|c| bindings.get(c.name.as_str()) != Some(&c.kind))
-                {
-                    let pose = |code| &table.poses.iter().find(|p| p.code == code).unwrap().name;
-                    let kind = match cue.kind {
-                        StateCueKind::Sound => "sound",
-                        StateCueKind::Vfx => "vfx",
-                    };
-                    return Err(invalid(format!(
-                        "{} {} -> {}: unresolved one-shot {kind} {}",
-                        asset.id(),
-                        pose(edge.from),
-                        pose(edge.to),
-                        cue.name
-                    )));
-                }
-            }
-        }
-        let required = states.is_some() || matches!(colliders.profile, ColliderProfile::Block);
-        if required != block.is_some() {
-            return Err(invalid("Missing or unexpected block definition"));
-        }
-        if let Some(definition) = block {
-            if !definition.valid(states.as_deref(), |i, name| {
-                assets.get(i).is_some_and(|a| a.id().as_str() == name)
-            }) {
-                return Err(invalid("Invalid block definition"));
-            }
-            blocks.push(PackBlock::new(
-                asset.id().as_str().to_owned(),
-                model.clone(),
-                definition.clone(),
-                states.clone(),
-            ));
-        }
+        blocks.extend(PackBlock::resolve(
+            asset.id().as_str(),
+            model,
+            &colliders.profile,
+            block.as_ref(),
+            states.as_ref(),
+            |i, name| assets.get(i).is_some_and(|a| a.id().as_str() == name),
+            |c| bindings.get(c.name.as_str()) == Some(&c.kind),
+        )?);
         for name in colliders.spaces.iter().filter_map(|s| s.state.as_ref()) {
             if !states
                 .as_ref()
