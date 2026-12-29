@@ -6,6 +6,8 @@ import type { MotionCue, TransformChannelProperty } from '../model/motion';
 
 export type Quat = readonly [number, number, number, number];
 
+export const MOTION_JOINT_SAMPLE_BUDGET = 65_536;
+
 export const CURVE_KINDS = [
   'linear',
   'step',

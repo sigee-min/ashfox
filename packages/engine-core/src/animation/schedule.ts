@@ -1,8 +1,13 @@
 import { TRANSFORM_CHANNELS } from '../model/motion';
-import { ASSET_BUDGET } from '../compiler/program/asset/ir';
 import { SPRING_SUBSTEP_HZ } from './spring';
 import { cleanZero } from '../math/vec3';
-import type { ClipSpec, LayerSpec, MotionPose, RigJoint } from './contract';
+import {
+  MOTION_JOINT_SAMPLE_BUDGET,
+  type ClipSpec,
+  type LayerSpec,
+  type MotionPose,
+  type RigJoint,
+} from './contract';
 import { collectCombatTransitions, evaluateHitstop, type CombatTransition } from './combat';
 import { ikLimbDependencies } from './ik';
 import { isRootOrHipsRole, resolveTrackSource, sampleLayerTracks, trackKey } from './layerSample';
@@ -38,7 +43,7 @@ const addScheduleTime = (state: ScheduleBuilder, t: number): void => {
   if (!Number.isFinite(t) || t < 0 || t > state.duration || state.times.has(t)) return;
   if (state.times.size >= state.maxTimes) {
     throw new MotionBakeBudgetError(
-      `Motion bake exceeds ${ASSET_BUDGET.motionJointSamples} joint samples (at most ${state.maxTimes} distinct times for this rig).`,
+      `Motion bake exceeds ${MOTION_JOINT_SAMPLE_BUDGET} joint samples (at most ${state.maxTimes} distinct times for this rig).`,
     );
   }
   state.times.add(t);
@@ -245,7 +250,7 @@ export const buildTransitionSchedule = (
   const state: ScheduleBuilder = {
     duration: clip.duration,
     frozenAt: (time) => evaluateHitstop(clip.combat?.hitstops, time).frozen,
-    maxTimes: Math.floor(ASSET_BUDGET.motionJointSamples / Math.max(1, clip.rig.joints.length)),
+    maxTimes: Math.floor(MOTION_JOINT_SAMPLE_BUDGET / Math.max(1, clip.rig.joints.length)),
     times: new Set<number>(),
     jumpsByChannel: new Map<string, Set<number>>(),
     trailingStepChannels: new Set<string>(),

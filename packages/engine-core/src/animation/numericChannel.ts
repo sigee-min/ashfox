@@ -1,3 +1,4 @@
+import { eulerXYZFromLinear, linearFromQuatScale } from '../math/affine';
 import type { AnimationVec3, TransformChannel } from '../model';
 import type { BakedChannel, CurveSpec, Quat } from './contract';
 import {
@@ -190,23 +191,8 @@ export const sampleNumericTransformChannel = (
       null)
     : null;
 
-export const quaternionToEulerXyzDegrees = (quaternion: Quat): NumericAnimationVec3 => {
-  const [x, y, z, w] = quaternion;
-  const m11 = 1 - 2 * (y * y + z * z);
-  const m12 = 2 * (x * y - z * w);
-  const m13 = 2 * (x * z + y * w);
-  const m22 = 1 - 2 * (x * x + z * z);
-  const m23 = 2 * (y * z - x * w);
-  const m32 = 2 * (y * z + x * w);
-  const m33 = 1 - 2 * (x * x + y * y);
-  const singular = Math.abs(m13) >= 0.9999999;
-  const deg = 180 / Math.PI;
-  return [
-    (singular ? Math.atan2(m32, m22) : Math.atan2(-m23, m33)) * deg,
-    Math.asin(Math.max(-1, Math.min(1, m13))) * deg,
-    (singular ? 0 : Math.atan2(-m12, m11)) * deg,
-  ];
-};
+export const quaternionToEulerXyzDegrees = (quaternion: Quat): NumericAnimationVec3 =>
+  eulerXYZFromLinear(linearFromQuatScale(quaternion, [1, 1, 1]));
 
 /**
  * Prepares a unit-quaternion sampler for a rotation `TransformChannel` composed onto

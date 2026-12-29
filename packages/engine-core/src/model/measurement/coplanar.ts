@@ -68,13 +68,13 @@ const extend = (bounds: ReturnType<typeof emptyBounds>, min: Vec3, max: Vec3): v
 };
 
 const restBox = (scene: SceneGraph, cube: CubeNode): Box | null | undefined => {
-  const result = buildParentChain(scene.nodes, cube, cube.id);
-  if (!result.ok) return undefined;
-  if (result.chain.some((n) => !n.visible)) return null;
-  if (result.chain.some((n) => n.transform.scale.includes(0))) return undefined;
+  const chain = buildParentChain(scene.nodes, cube);
+  if (!chain) return undefined;
+  if (chain.some((n) => !n.visible)) return null;
+  if (chain.some((n) => n.transform.scale.includes(0))) return undefined;
   const local = cubeLocalCorners(cube);
-  const edges = [4, 2, 1].map((i) => restVector(sub3(local[i]!, local[0]!), result.chain));
-  const corners = local.map((p) => restPoint(p, result.chain));
+  const edges = [4, 2, 1].map((i) => restVector(sub3(local[i]!, local[0]!), chain));
+  const corners = local.map((p) => restPoint(p, chain));
   if (!corners.every((p) => p.every(Number.isFinite))) return undefined;
   const faces = CUBE_FACE_DIRECTIONS.filter((d) => cube.faces[d].enabled).map((d) =>
     makeFace(corners, edges, d),

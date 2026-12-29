@@ -1,13 +1,14 @@
 import { compareText, diagnosticDetails, type DiagnosticDetails } from '@ashfox/internal-contracts';
-import type {
-  CombatOps,
-  CueEvent,
-  CurveSpec,
-  GaitSpec,
-  JointLimits,
-  LayerBlendMode,
-  SecondarySpec,
-  WaveSpec,
+import {
+  MOTION_JOINT_SAMPLE_BUDGET,
+  type CombatOps,
+  type CueEvent,
+  type CurveSpec,
+  type GaitSpec,
+  type JointLimits,
+  type LayerBlendMode,
+  type SecondarySpec,
+  type WaveSpec,
 } from '../../../animation/contract';
 import { deepFreeze, freeze } from '../../../immutable';
 import { cross3, dot3 } from '../../../math/vec3';
@@ -64,7 +65,7 @@ export const ASSET_BUDGET = Object.freeze({
   motionFps: 240,
   motionFrames: 300,
   motionKeys: 65_536,
-  motionJointSamples: 65_536,
+  motionJointSamples: MOTION_JOINT_SAMPLE_BUDGET,
 });
 
 export const withinFrameBudget = (duration: AssetExactNumber, fps: AssetExactNumber): boolean =>

@@ -10,7 +10,6 @@ import {
 } from '../scene';
 import { primitiveLocalVertices } from '../primitives';
 import { canonicalRotatePoint } from '../transform';
-import type { MeasurementResult } from './contract';
 
 export const cubeLocalCorners = (
   node: Extract<SceneNode, { kind: 'cube' }>,
@@ -55,36 +54,15 @@ export const localCorners = (node: SceneNode, bakeOrientedBox = false): readonly
   return [];
 };
 
-const measurementFail = (
-  nodeId: string,
-  reason: Extract<MeasurementResult, { ok: false }>['reason'],
-  path = `scene.nodes.${nodeId}`,
-): MeasurementResult => ({ ok: false, reason, path });
-
 export const buildParentChain = (
   nodesById: ProjectDocument['scene']['nodes'],
   node: SceneNode,
-  requestNodeId: string,
-):
-  | { readonly ok: true; readonly chain: readonly SceneNode[]; readonly seen: ReadonlySet<string> }
-  | { readonly ok: false; readonly failure: MeasurementResult } => {
+): readonly SceneNode[] | null => {
   const chain: SceneNode[] = [];
   const seen = new Set<string>();
   let current: SceneNode | undefined = node;
   while (current) {
-    if (seen.has(current.id)) {
-      return {
-        ok: false,
-        failure: measurementFail(
-          requestNodeId,
-          'invalid_geometry',
-          `scene.nodes.${node.id}.parentId`,
-        ),
-      };
-    }
-    if (chain.length >= 128) {
-      return { ok: false, failure: measurementFail(requestNodeId, 'budget_exceeded') };
-    }
+    if (seen.has(current.id) || chain.length >= 128) return null;
     seen.add(current.id);
     chain.push(current);
     if (current.parentId === null) break;
@@ -92,18 +70,9 @@ export const buildParentChain = (
     current = Object.prototype.hasOwnProperty.call(nodesById, parentId)
       ? nodesById[parentId]
       : undefined;
-    if (!current || current.kind !== 'bone') {
-      return {
-        ok: false,
-        failure: measurementFail(
-          requestNodeId,
-          'invalid_geometry',
-          `scene.nodes.${node.id}.parentId`,
-        ),
-      };
-    }
+    if (!current || current.kind !== 'bone') return null;
   }
-  return { ok: true, chain, seen };
+  return chain;
 };
 
 const transformVector = (vector: Vec3, owner: SceneNode): Vec3 =>

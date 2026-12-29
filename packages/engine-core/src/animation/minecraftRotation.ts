@@ -68,9 +68,6 @@ interface RotationSample {
   readonly target: Triple;
 }
 
-// The Euler value is the key's authority; its quaternion mirror is derived.
-const canonicalQuat = (value: Triple): Quat => [...canonicalQuaternionFromEuler(value)] as Quat;
-
 const GIMBAL_COSINE = 0.0001;
 
 /**
@@ -151,7 +148,9 @@ const convertEnvelope = (
   reference: Triple,
 ): AnimationVec3 | undefined => {
   const triple = numericTriple(value);
-  return triple === null ? value : vectorOf(toTarget(canonicalQuat(triple), reference));
+  return triple === null
+    ? value
+    : vectorOf(toTarget(canonicalQuaternionFromEuler(triple), reference));
 };
 
 const keyTriples = (key: TransformKeyframe): readonly (AnimationVec3 | undefined)[] => [
@@ -196,7 +195,7 @@ export const targetRotationChannel = (channel: TransformChannel): TargetRotation
   const impreciseKeyIds: string[] = [];
   let previous: RotationSample | null = null;
   channel.keys.forEach((key, index) => {
-    const canonical = canonicalQuat(numericTriple(key.value)!);
+    const canonical = canonicalQuaternionFromEuler(numericTriple(key.value)!);
     const sample: RotationSample = {
       timeSeconds: key.timeSeconds,
       canonical,

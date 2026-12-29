@@ -7,8 +7,6 @@ import { canonicalRotatePoint } from '../model/transform';
 import type { SkinBonePoints } from './contract';
 import { localVectorOf, poseBonesAt, type WorldPose } from './worldPose';
 
-export { nodeOrigin } from '../model/scene';
-
 const nodeGeometryRotation = (node: SceneNode): Vec3 =>
   node.kind === 'plane' ? [0, 0, 0] : node.transform.rotation;
 

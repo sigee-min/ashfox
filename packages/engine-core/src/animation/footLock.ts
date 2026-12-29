@@ -3,7 +3,7 @@ import type { Vec3 } from '../model/identity';
 import type { BakedClip, FootLockWindow, IkLimbSpec, Quat, RigJoint } from './contract';
 import { clampCos, computeSoftReach, orthogonalPole } from './ellipsoidReach';
 import { prepareBakedChannels } from './numericChannel';
-import { IDENTITY_QUAT, quatBetweenVectors } from './quat';
+import { quatBetweenVectors } from './quat';
 import { buildRigJointIndex, computeRestWorldTransforms, type RigJointIndex } from './rigIndex';
 import { prepareBakedWorldSampler, type BakedWorldSampler, type WorldPose } from './worldPose';
 
@@ -50,15 +50,12 @@ interface TwoBoneIkResult {
   readonly poleUsed: Vec3;
 }
 
-const isFiniteVec3 = (v: Vec3): boolean =>
-  Number.isFinite(v[0]) && Number.isFinite(v[1]) && Number.isFinite(v[2]);
-
 /**
  * Deterministic 2-bone analytical Law-of-Cosines IK with pole projection and optional Soft-IK.
  * Defaults to exact reach (`softScale = 1`) so locked contacts incur zero pull-back drift.
  */
 export const solveTwoBoneIk = (input: TwoBoneIkInput): TwoBoneIkResult => {
-  if (!isFiniteVec3(input.poleDir) || length3(input.poleDir) <= EPS) {
+  if (!input.poleDir.every(Number.isFinite) || length3(input.poleDir) <= EPS) {
     const side = input.side ?? 'limb';
     throw new IkConstraintError(
       'asset.invalid-ik-pole',
@@ -99,8 +96,8 @@ export const solveTwoBoneIk = (input: TwoBoneIkInput): TwoBoneIkResult => {
     endPos,
     upperDir,
     lowerDir,
-    upperDeltaQuat: quatBetweenVectors(restUpper, upperDir) ?? IDENTITY_QUAT,
-    lowerDeltaQuat: quatBetweenVectors(restLower, lowerDir) ?? IDENTITY_QUAT,
+    upperDeltaQuat: quatBetweenVectors(restUpper, upperDir),
+    lowerDeltaQuat: quatBetweenVectors(restLower, lowerDir),
     softClamped: clamped,
     poleUsed: pole,
   };
