@@ -3,6 +3,7 @@ import { isAdditiveMaterial } from './glbPrepare';
 import { WORLD_LIGHT_ST_ATTRIBUTE, WORLD_SKY_EDGE_ATTRIBUTE } from '../../spec/lightBake';
 import { threeAdapter, type ThreeCsm } from './adapter';
 import { installVariantHooks } from './atlasPom';
+import { bindForwardExposure } from './regionalPrograms';
 import { splitAerialMaterialState, type AshfoxAerialMaterialState } from './helpers';
 import type { AshfoxWetnessUniforms } from './worldTypes';
 import type { AshfoxEntityWetExposureRef } from './worldWetExposure';
@@ -466,6 +467,7 @@ export function createWorldMaterialStore(
         if (bound.has(m)) continue;
         bound.add(m);
         bindAerialWorldMaterial(m, csm, uniforms, usePcss);
+        bindForwardExposure(m);
       }
     },
     releaseRoot(ownerRoot: THREE.Object3D): void {

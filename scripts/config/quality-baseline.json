@@ -257,7 +257,7 @@
       "cognitive": 29
     },
     "packages/library/sdk/three/core/worldAtmo.ts::createAshfoxWorldAtmosphere": {
-      "lines": 526,
+      "lines": 524,
       "cognitive": 154
     },
     "packages/library/sdk/three/core/worldAtmoMaterials.ts::bindAerialWorldMaterial": {

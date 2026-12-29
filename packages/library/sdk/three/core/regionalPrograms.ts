@@ -14,7 +14,7 @@ import { threeAdapter, withRenderState } from './adapter';
 // Three uploads toneMappingExposure for each program, including linear targets.
 // Keep the display shader's own exposure when rendering directly to the canvas.
 const forwardPrograms = new WeakSet<THREE.Material['onBeforeCompile']>();
-function bindForwardExposure(material: THREE.Material) {
+export function bindForwardExposure(material: THREE.Material) {
   const hooks = threeAdapter().materialHooks;
   const { compile, cacheKey } = hooks.read(material);
   if (
