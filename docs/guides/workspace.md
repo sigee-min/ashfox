@@ -28,6 +28,12 @@ dependencies. The corresponding `check` reports `result.kind` and writes no prod
 Pass the workspace file to `check` to validate every entry. A declared export or pack
 keeps the grouped build. Direct world builds still publish their regional generation.
 
+Registering entries makes them available to `check`. To deliver assets with
+`ashfox build .ashfoxworkspace`, configure `exports` or `packs`. If the build plans
+neither and no SDK is selected, it publishes only bundle metadata and warns
+(`build.noTargets`). With `--strict`, it exits with status 3 before replacing
+previous outputs. Use `ashfox check .ashfoxworkspace` for source validation alone.
+
 ## Select libraries
 
 An omitted `libraries` list selects no providers. For standard imports and presets,

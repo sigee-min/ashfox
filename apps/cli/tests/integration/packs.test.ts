@@ -100,6 +100,13 @@ void withTempDir('ashfox-packs-', async (temp) => {
   const original = readJson(config);
   const write = (v: unknown) => fs.writeFileSync(config, JSON.stringify(v));
 
+  const packOnly = { ...original.packs[0], icon: null, models: [], items: [] };
+  write({ ...original, exports: [], packs: [packOnly] });
+  const delivery = await workspaceReport('build', config);
+  assert.equal(success(delivery).exports[0].id, packOnly.name);
+  assert.deepEqual(delivery.diagnostics, []);
+  write(original);
+
   // 1. Java resource pack ZIP + mirror + block/item/texture isolation + animated GeckoLib/Bedrock exports.
   const first = success(await workspaceReport('build', config));
   const pack = first.exports.find((e: { id: string }) => e.id === 'game_pack');
@@ -279,7 +286,9 @@ void withTempDir('ashfox-packs-', async (temp) => {
     const build = async (side: number, edit = '') => {
       writeFiles(harbor, world(gate, side, edit, Number(jobs)));
       const env = { ...process.env, ASHFOX_JOBS: jobs };
-      const result = success(await workspaceReport('build', file, env));
+      const regional = await workspaceReport('build', file, env);
+      assert.doesNotMatch(JSON.stringify(regional.diagnostics), /build\.noTargets/);
+      const result = success(regional);
       const header = fs
         .readFileSync(path.join(result.directory, 'index.jsonl'), 'utf8')
         .split('\n')[0]!;

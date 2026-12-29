@@ -291,6 +291,19 @@ export const compileNodeBundle = async (
   const finalized = attachNodeBundleExtras(bundle, effectiveSdk, plan.hookSchemas);
   pruneDiskCache(cache);
   const allWarnings = [...warnings, ...collectExportWarnings(plan.entries, resolved)];
+  if (
+    !snapshot.input.endsWith('.ashfox') &&
+    !plan.config.exports.length &&
+    !plan.config.packs?.length &&
+    !effectiveSdk.length
+  ) {
+    allWarnings.push({
+      severity: 'warning',
+      code: 'build.noTargets',
+      message: 'This workspace build has no delivery targets.',
+      hint: 'Configure exports or packs, run ashfox build <entry.ashfox> directly, or use ashfox check for source validation.',
+    });
+  }
   return allWarnings.length > 0 ? { ...finalized, warnings: allWarnings } : finalized;
 };
 
