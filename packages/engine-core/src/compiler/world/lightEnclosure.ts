@@ -40,9 +40,13 @@ export const indexLightEnclosures = (grid: StructureGrid) => {
   const bins = new WorldSpatialBins<{ box: FrameBox; enclosed: boolean }>(
     Math.max(8, ...grid.size.map((n) => n / 16)),
   );
-  const zones = grid.rooms.map((room, at) => ({
+  let at = 0;
+  const zones = grid.rooms.map((room) => ({
     enclosed: room.enclosed,
-    box: { ...zoneFrameBox(grid, room), room: grid.roomRecords?.[at]?.id },
+    box: {
+      ...zoneFrameBox(grid, room),
+      room: room.enclosed ? grid.roomRecords?.[at++]?.id : undefined,
+    },
   }));
   zones.sort((a, b) => frameBoxVolume(a.box) - frameBoxVolume(b.box));
   for (const zone of zones) {
