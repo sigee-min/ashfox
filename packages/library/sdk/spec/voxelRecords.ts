@@ -40,11 +40,16 @@ class VoxelPageError extends Error {
 }
 
 function voxelPageResult(abi: VoxelRecordAbi, result: number, owner?: string) {
-  if (result !== -11) return voxelResult(result);
+  if (result !== -11 && result !== -12) return voxelResult(result);
   const row = new Float64Array(abi.memory.buffer, abi.refused(), 10);
-  const stage = ['reservation', 'meshing', 'edge finishing'][row[4]!];
   const placement = BigInt(row[8]!) + (BigInt(row[9]!) << 32n);
   const name = owner ?? (placement ? 'placement ' + placement : 'terrain');
+  if (result === -12)
+    throw new VoxelPageError(
+      `${name} brick [${row.subarray(0, 3)}] missing sky sample [${row.subarray(3, 6)}]`,
+      true,
+    );
+  const stage = ['reservation', 'meshing', 'edge finishing'][row[4]!];
   const limit = row[7] === 0;
   const units = row[7] === 2 ? 'transaction pages' : 'records';
   throw new VoxelPageError(

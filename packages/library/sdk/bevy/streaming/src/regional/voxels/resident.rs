@@ -291,17 +291,18 @@ impl Input {
                                 .any(|eye| (0..3).all(|i| b.at[i].abs_diff(eye[i]) <= 1)),
                     })
                     .collect();
-                let mut plan = structure_demand(&rows, &view.eyes)
-                    .map_err(|e| format!("invalid structure cover: {e:?}"))?;
+                let mut plan =
+                    structure_demand(&rows, &view.eyes, &plan.sky, frames.0[&id].2, size)
+                        .map_err(|e| format!("invalid structure cover: {e:?}"))?;
                 if view.fragments.is_empty() {
-                    for demand in &mut plan.baked {
+                    for demand in &mut plan {
                         *demand = (*demand).min(Demand::Halo);
                     }
                 }
-                for (required, &level) in joined.iter_mut().zip(&plan.baked) {
+                for (required, &level) in joined.iter_mut().zip(&plan) {
                     *required = (*required).max(level);
                 }
-                demands.insert(id, plan.baked);
+                demands.insert(id, plan);
             }
             structures.insert(
                 at,

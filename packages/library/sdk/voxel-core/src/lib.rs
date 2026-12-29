@@ -74,6 +74,11 @@ pub enum Error {
     Stale,
     Invalid,
     Unavailable,
+    MissingSky {
+        owner: u64,
+        brick: [i32; 3],
+        sample: [i32; 3],
+    },
     Obstructed,
     Cancelled,
     BrickCapacity {

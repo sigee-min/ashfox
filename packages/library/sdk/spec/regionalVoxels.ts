@@ -145,6 +145,7 @@ export interface VoxelInput {
   data: readonly (DataView | undefined)[];
   fragments?: readonly RegionalFragment[];
   selected?: ReadonlySet<number>;
+  masks?: ReadonlySet<number>;
 }
 function checkVoxelLight(values: DataView, terrain: boolean) {
   if (terrain) {
@@ -153,7 +154,7 @@ function checkVoxelLight(values: DataView, terrain: boolean) {
   } else checkVoxel(values.byteLength === 1 || values.byteLength === 4096);
 }
 function regionalVoxelSection(
-  { directory, data, selected, fragments = [] }: VoxelInput,
+  { directory, data, selected, masks, fragments = [] }: VoxelInput,
   layers: number,
   terrain: boolean,
 ) {
@@ -183,7 +184,7 @@ function regionalVoxelSection(
     locations.add(at.join());
     slice(palette);
     if (selected && !selected.has(i)) continue;
-    if (!seen.has(light)) {
+    if (!masks?.has(i) && !seen.has(light)) {
       checkVoxelLight(slice(light), terrain);
       seen.add(light);
     }
