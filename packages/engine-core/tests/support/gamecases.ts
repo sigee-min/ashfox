@@ -339,6 +339,7 @@ const boundaryFailures = (): readonly (readonly [string, Doc, RegExp])[] => [
   ],
   ['legacy panel ring', crowdWith({ schemaVersion: 1 }), /schemaVersion/],
   ['unknown panel layout', crowdWith({ schemaVersion: 3 }), /schemaVersion/],
+  ['crowd zero frames', crowdClipWith({ frameCount: 0 }), /frameCount is not a valid count/],
   ['crowd unsafe count', crowdWith({ height: MAX + 1 }), /height is not a valid count/],
   [
     'crowd clip unsafe index',
@@ -450,6 +451,7 @@ export const manifestCases = (): readonly ManifestCase[] => [
   ...(
     [
       ['structure max safe dimension', withAsset(2, { size: [MAX, 6, 4] })],
+      ['crowd last row', crowdClipWith({ startRow: 7, frameCount: 1 })],
       ['crowd max safe count', crowdWith({ height: MAX })],
       ['crowd clip max safe index', crowdClipWith({ id: MAX })],
       ['crowd clip max safe count', crowdClipWith({ frameCount: MAX }, { height: MAX })],

@@ -192,7 +192,7 @@ pub enum GameAssetEntry {
         armor: Option<Value>,
         /// Optional crowd BAT payload.
         #[serde(default)]
-        crowd: Option<Value>,
+        crowd: Option<Box<GameCrowd>>,
     },
     /// Exported structure asset.
     #[serde(rename_all = "camelCase")]
@@ -430,51 +430,151 @@ fn validate_files(
     Ok(out)
 }
 
-fn validate_crowd(raw: &Value, label: &str) -> Result<(), AshfoxManifestError> {
-    let obj = raw
-        .as_object()
-        .ok_or_else(|| invalid(format!("{label} must be an object")))?;
-    if obj.get("schemaVersion").and_then(Value::as_u64) != Some(u64::from(CROWD_BAT_VERSION)) {
-        return Err(invalid(format!(
-            "{label}.schemaVersion must be {CROWD_BAT_VERSION}"
-        )));
+/// A game manifest adds the two delivery paths to the BAT sidecar.
+#[derive(Debug, Clone, Deserialize)]
+pub struct GameCrowd {
+    /// Texture payload path.
+    pub texture: String,
+    /// Metadata sidecar path.
+    pub meta: String,
+    /// The manifest supports the full safe integer range.
+    #[serde(flatten)]
+    pub bat: BatMetadata<u64>,
+}
+
+/// One action's contiguous rows in the bone animation texture.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BatClip {
+    /// Animation index.
+    pub id: usize,
+    /// Exported animation name.
+    pub clip_id: String,
+    /// First row.
+    pub start_row: u64,
+    /// Number of rows.
+    pub frame_count: u64,
+    /// Clip duration.
+    pub duration_seconds: f64,
+    /// Playback mode.
+    pub r#loop: String,
+}
+
+impl BatClip {
+    /// Fractional row at the given local time.
+    pub fn frame(&self, time: f32) -> f32 {
+        let last = (self.frame_count - 1) as f32;
+        self.start_row as f32
+            + last * (time / (self.duration_seconds as f32).max(0.0001)).clamp(0., 1.)
     }
-    let bone_count = obj.get("boneCount").and_then(Value::as_u64).unwrap_or(0);
-    let texels = obj
-        .get("texelsPerBone")
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
-    let width = obj.get("width").and_then(Value::as_u64).unwrap_or(0);
-    let height = obj.get("height").and_then(Value::as_u64).unwrap_or(0);
-    let fps = obj.get("fps").and_then(Value::as_u64).unwrap_or(0);
-    if bone_count == 0
-        || texels != u64::from(CROWD_TEXELS_PER_BONE)
-        || width != bone_count * u64::from(CROWD_TEXELS_PER_BONE)
-        || height == 0
-        || fps == 0
-        || fps > u64::from(CROWD_MAX_FPS)
-    {
-        return Err(invalid(format!(
-            "{label} has invalid BAT dimensions or fps"
-        )));
-    }
-    let clips = obj
-        .get("clips")
-        .and_then(Value::as_object)
-        .ok_or_else(|| invalid(format!("{label}.clips must be an object")))?;
-    for (name, clip) in clips {
-        let start = clip
-            .get("startRow")
-            .and_then(Value::as_u64)
-            .unwrap_or(u64::MAX);
-        let frames = clip.get("frameCount").and_then(Value::as_u64).unwrap_or(0);
-        if frames == 0 || start > height.saturating_sub(frames) {
-            return Err(invalid(format!(
-                "{label}.clips.{name} exceeds BAT height {height}"
-            )));
+}
+
+/// BAT header with dimensions in manifest or device units.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BatMetadata<T> {
+    schema_version: u32,
+    /// Joints per frame.
+    pub bone_count: T,
+    texels_per_bone: u32,
+    /// Texels per frame.
+    pub width: T,
+    /// Total rows.
+    pub height: T,
+    /// Sampling frequency.
+    pub fps: u32,
+    format: String,
+    /// Skin normal correction.
+    pub normal_scale: Option<[f32; 3]>,
+    /// Action to frame range.
+    pub clips: HashMap<String, BatClip>,
+}
+
+impl<T: Into<u64> + Copy> BatMetadata<T> {
+    fn validate(&self, label: &str) -> Result<(), String> {
+        const MAX: u64 = 9_007_199_254_740_991;
+        if self.schema_version != CROWD_BAT_VERSION {
+            return Err(format!("{label}.schemaVersion must be {CROWD_BAT_VERSION}"));
         }
+        if self.texels_per_bone != CROWD_TEXELS_PER_BONE {
+            return Err(format!(
+                "{label}.texelsPerBone must be {CROWD_TEXELS_PER_BONE}"
+            ));
+        }
+        if self.format != "rgba16f" {
+            return Err(format!("{label}.format must be rgba16f"));
+        }
+        let width = self.width.into();
+        let height = self.height.into();
+        if !(1..=MAX).contains(&width)
+            || self
+                .bone_count
+                .into()
+                .checked_mul(u64::from(CROWD_TEXELS_PER_BONE))
+                != Some(width)
+        {
+            return Err(format!(
+                "{label}.width must equal boneCount * {CROWD_TEXELS_PER_BONE}"
+            ));
+        }
+        if !(1..=MAX).contains(&height) {
+            return Err(format!("{label}.height is not a valid count"));
+        }
+        if !(1..=CROWD_MAX_FPS).contains(&self.fps) {
+            return Err(format!("{label}.fps must be in 1..={CROWD_MAX_FPS}"));
+        }
+        if self
+            .normal_scale
+            .is_some_and(|s| s.iter().any(|v| !v.is_finite() || *v < 0.))
+        {
+            return Err(format!(
+                "{label}.normalScale must be finite and non-negative"
+            ));
+        }
+        for (name, clip) in &self.clips {
+            if clip.id as u64 > MAX {
+                return Err(format!("{label}.clips.{name}.id is not a valid index"));
+            }
+            if clip.clip_id.is_empty() {
+                return Err(format!("{label}.clips.{name}.clipId is empty"));
+            }
+            if !clip.duration_seconds.is_finite() || clip.duration_seconds < 0. {
+                return Err(format!("{label}.clips.{name}.durationSeconds is invalid"));
+            }
+            if !matches!(clip.r#loop.as_str(), "loop" | "once" | "hold_on_last_frame") {
+                return Err(format!("{label}.clips.{name}.loop is invalid"));
+            }
+            if clip.frame_count == 0 || clip.frame_count > MAX {
+                return Err(format!(
+                    "{label}.clips.{name}.frameCount is not a valid count"
+                ));
+            }
+            if clip.start_row > MAX {
+                return Err(format!(
+                    "{label}.clips.{name}.startRow is not a valid index"
+                ));
+            }
+            if clip
+                .start_row
+                .checked_add(clip.frame_count)
+                .is_none_or(|end| end > height)
+            {
+                return Err(format!(
+                    "{label}.clips.{name} exceeds BAT texture height {height}"
+                ));
+            }
+        }
+        Ok(())
     }
-    Ok(())
+}
+
+impl BatMetadata<u32> {
+    /// Read a regional BAT sidecar before requesting its texture payload.
+    pub fn read(bytes: &[u8]) -> Result<Self, String> {
+        let meta: Self = serde_json::from_slice(bytes).map_err(|e| format!("BAT metadata: {e}"))?;
+        meta.validate("BAT")?;
+        Ok(meta)
+    }
 }
 
 fn validate_sound_variants(
@@ -576,7 +676,9 @@ fn validate_entry(
                 check_non_empty(ext, &format!("{label}.requiredExtensions[]"))?;
             }
             if let Some(c) = crowd {
-                validate_crowd(c, &format!("{label}.crowd"))?;
+                check_non_empty(&c.texture, &format!("{label}.crowd.texture"))?;
+                check_non_empty(&c.meta, &format!("{label}.crowd.meta"))?;
+                c.bat.validate(&format!("{label}.crowd")).map_err(invalid)?;
             }
         }
         GameAssetEntry::Structure {

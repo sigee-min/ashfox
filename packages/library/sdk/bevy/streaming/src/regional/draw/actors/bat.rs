@@ -1,6 +1,7 @@
 //! BAT rows address the rigid GLB skin in export order. Check the pair before
 //! handing either file to the renderer. No per-actor decoding or second bake.
 use crate::regional::source::RegionalSource;
+use ashfox_bevy_foundation::assets::game::BatMetadata;
 use ashfox_bevy_foundation::regional::{RegionalArchetype, RegionalFileRef};
 use bevy::{
     asset::RenderAssetUsages,
@@ -8,42 +9,7 @@ use bevy::{
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
 use bevy::{camera::primitives::Aabb, prelude::*};
-use serde::Deserialize;
 use serde_json::Value;
-use std::collections::HashMap;
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct Clip {
-    id: usize,
-    clip_id: String,
-    start_row: u32,
-    frame_count: u32,
-    duration_seconds: f64,
-    r#loop: String,
-}
-
-impl Clip {
-    pub fn frame(&self, time: f32) -> f32 {
-        let last = (self.frame_count - 1) as f32;
-        self.start_row as f32
-            + last * (time / (self.duration_seconds as f32).max(0.0001)).clamp(0., 1.)
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct Meta {
-    schema_version: u32,
-    pub bone_count: u32,
-    texels_per_bone: u32,
-    pub width: u32,
-    pub height: u32,
-    fps: u32,
-    format: String,
-    pub normal_scale: Option<[f32; 3]>,
-    pub clips: HashMap<String, Clip>,
-}
 
 pub(in crate::regional::draw) struct Files {
     meta: RegionalFileRef,
@@ -77,23 +43,13 @@ impl Files {
         let texture = self.texture.clone();
         let (meta, size) = bevy::tasks::AsyncComputeTaskPool::get()
             .spawn(async move {
-                let meta: Meta =
-                    serde_json::from_slice(&raw).map_err(|e| format!("BAT metadata: {e}"))?;
+                let meta = BatMetadata::read(&raw)?;
                 let limit = 16384;
-                if meta.schema_version != 2
-                    || meta.texels_per_bone != 3
-                    || meta.format != "rgba16f"
-                    || !(1..=120).contains(&meta.fps)
-                    || !(1..=limit).contains(&meta.width)
-                    || !(1..=limit).contains(&meta.height)
-                    || meta.bone_count.checked_mul(3) != Some(meta.width)
-                    || meta
-                        .normal_scale
-                        .is_some_and(|s| s.iter().any(|v| !v.is_finite() || *v <= 0.))
+                if meta.width > limit
+                    || meta.height > limit
+                    || meta.normal_scale.is_some_and(|s| s.contains(&0.))
                 {
-                    return Err(
-                        "invalid BAT format, dimensions, normal scale or device limit".into(),
-                    );
+                    return Err("invalid BAT normal scale or device limit".into());
                 }
                 let size = u64::from(meta.width) * u64::from(meta.height) * 8;
                 if size > 64 * 1024 * 1024 || size != self.texture.bytes {
@@ -133,13 +89,12 @@ impl Files {
     }
 }
 
-impl Meta {
+impl Bat {
     pub(super) fn validate(
         &self,
         rig: &ashfox_bevy_animation::evaluation::Rig,
-        actions: &Value,
     ) -> Result<(), String> {
-        if rig.skin.len() != self.bone_count as usize {
+        if rig.skin.len() != self.meta.bone_count as usize {
             return Err("BAT skin size mismatch".into());
         }
         let mut previous = "";
@@ -152,7 +107,7 @@ impl Meta {
         }
         let mut clips = rig.clips.iter().collect::<Vec<_>>();
         clips.sort_by_key(|c| &c.name);
-        let mut rows = 0;
+        let mut rows = 0u32;
         let mut count = 0;
         for (id, animation) in clips.into_iter().enumerate() {
             let duration = animation.duration;
@@ -160,36 +115,37 @@ impl Meta {
             let frames = if rigid || duration <= 1e-6 {
                 1
             } else {
-                ((duration * self.fps as f64 - 1e-6).ceil() as u32).saturating_add(1)
+                ((duration * self.meta.fps as f64 - 1e-6).ceil() as u32)
+                    .checked_add(1)
+                    .ok_or("BAT frame count overflow")?
             };
             for key in &animation.actions {
                 let clip = self
+                    .meta
                     .clips
                     .get(key)
                     .ok_or_else(|| format!("missing BAT action {key}"))?;
                 if clip.id != id
                     || animation.name != clip.clip_id
-                    || clip.start_row != rows
-                    || clip.frame_count != frames
-                    || duration < 0.
+                    || clip.start_row != u64::from(rows)
+                    || clip.frame_count != u64::from(frames)
                     || duration != clip.duration_seconds
                     || animation.extras["ashfoxLoop"] != clip.r#loop
-                    || !matches!(clip.r#loop.as_str(), "loop" | "once" | "hold_on_last_frame")
                 {
                     return Err(format!("invalid BAT clip or range for {key}"));
                 }
                 count += 1;
             }
-            rows = rows.saturating_add(frames);
+            rows = rows.checked_add(frames).ok_or("BAT row overflow")?;
         }
-        let wanted = actions.as_object().ok_or("missing regional actions")?;
-        if count != self.clips.len()
+        let wanted = self.actions.as_object().ok_or("missing regional actions")?;
+        if count != self.meta.clips.len()
             || rows == 0
-            || rows != self.height
+            || rows != self.meta.height
             || wanted.is_empty()
             || wanted
                 .iter()
-                .any(|(key, id)| self.clips.get(key).is_none_or(|c| *id != c.clip_id))
+                .any(|(key, id)| self.meta.clips.get(key).is_none_or(|c| *id != c.clip_id))
         {
             return Err("BAT actions or rows disagree with GLB".into());
         }
@@ -198,10 +154,10 @@ impl Meta {
 }
 
 pub(in crate::regional::draw) struct Bat {
-    pub(super) meta: Meta,
+    pub(super) meta: BatMetadata<u32>,
     pub(super) image: Image,
     pub(super) bounds: Aabb,
-    pub(super) actions: Value,
+    actions: Value,
 }
 
 pub(super) fn texel(image: &Image, at: u32) -> Vec4 {
