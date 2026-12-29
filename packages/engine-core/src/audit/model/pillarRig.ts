@@ -17,13 +17,14 @@ export const evaluateRigPillar = (
   scene: AuditSceneGeometry,
   raster: AuditRasterStats,
   restWorld: ReadonlyMap<string, WorldPose>,
+  held: string | undefined,
 ): { readonly pillar: AuditPillarReport; readonly deductions: readonly AuditDeduction[] } => {
   const w = PROFILE_WEIGHTS[profile];
   let ratio: number;
   let rigDetail: string;
   if (profile === 'creature') {
     const clipCount = Object.keys(model.animations).length;
-    const motionScore = evaluateMotionScore(model, scene.obbs, restWorld);
+    const motionScore = evaluateMotionScore(model, scene.obbs, restWorld, held);
     const skeletonRatio = 0.7 * ramp(scene.boneCount, 3, 9) + 0.3 * ramp(scene.maxBoneDepth, 1, 3);
     ratio = 0.4 * skeletonRatio + 0.6 * (clipCount === 0 ? 0 : motionScore / 100);
     rigDetail = `${scene.boneCount} bones (depth ${scene.maxBoneDepth}), motionAudit=${motionScore}/100, clips=${clipCount}.`;

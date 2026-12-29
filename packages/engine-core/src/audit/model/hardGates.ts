@@ -12,7 +12,7 @@ import { findEnclosingOpaqueSolid, findFloatingComponents, findBuriedCubes } fro
 import { inverseObbOriginDelta } from './poseObb';
 import { evaluateVehicleCabinGates } from './vehicleCabin';
 import { evaluateHandheldGripGate } from './weaponGrip';
-import { gripSocket } from './weaponGripAxis';
+import type { Equipment } from './weaponGripAxis';
 
 const buildGroundSuggestedFix = (
   scene: AuditSceneGeometry,
@@ -92,10 +92,9 @@ const groundContactGate = (
 };
 
 const spatialGates = (
-  profile: AssetQualityProfile,
+  socketMounted: boolean,
   scene: AuditSceneGeometry,
   restWorld: ReadonlyMap<string, WorldPose>,
-  rawTelemetry?: AssetAuthoringTelemetry,
 ): readonly AuditGateResult[] => {
   const floating = findFloatingComponents(scene.broadPhase, 0.15);
   const buried = findBuriedCubes(scene.broadPhase);
@@ -156,9 +155,6 @@ const spatialGates = (
           })();
   }
 
-  const socketMounted =
-    profile === 'prop' &&
-    Boolean(rawTelemetry?.armor || rawTelemetry?.grip || gripSocket(rawTelemetry));
   return [
     {
       id: 'visible_geometry',
@@ -211,6 +207,7 @@ export const evaluateHardGates = (
   raster: AuditRasterStats,
   model: CompiledModel,
   rawTelemetry: AssetAuthoringTelemetry | undefined,
+  equipment: Equipment,
   restWorld: ReadonlyMap<string, WorldPose>,
 ): readonly AuditGateResult[] => {
   const issue = firstSurfaceIssue(model.scene);
@@ -245,8 +242,8 @@ export const evaluateHardGates = (
       issue?.targets ?? [],
       'Partition shared exterior surfaces and verify rest transforms.',
     ),
-    ...spatialGates(profile, scene, restWorld, rawTelemetry),
-    evaluateHandheldGripGate(model, scene, rawTelemetry, restWorld),
+    ...spatialGates(equipment.mounted, scene, restWorld),
+    evaluateHandheldGripGate(model, scene, equipment, restWorld),
     ...evaluateVehicleCabinGates(model, scene, rawTelemetry, restWorld),
     evaluateJointIntegrityGate(model, scene, restWorld),
     makeAuditGate(

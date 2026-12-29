@@ -1,11 +1,10 @@
-import { compareText, round2 } from '@ashfox/internal-contracts';
+import { round2 } from '@ashfox/internal-contracts';
 import type { WorldPose } from '../../animation/worldPose';
 import { closestPointOnObb, nearestObb } from '../../math/obb';
 import { dot3 } from '../../math/vec3';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
 import type { BoneNode, SceneNode } from '../../model/scene';
-import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import { rotateVec3ByQuat } from '../../model/transform';
 import {
   makeAuditGate,
@@ -27,23 +26,8 @@ import {
 import {
   checkStandaloneWeaponAxis,
   checkWeaponForwardInStanceClips,
-  findWeaponAimBoneId,
-  isPrimaryAxisMainHandWeapon,
-  type HandheldSocket,
+  type Equipment,
 } from './weaponGripAxis';
-
-const collectHandheldSockets = (
-  nodes: Readonly<Record<string, SceneNode>>,
-  rawTelemetry?: AssetAuthoringTelemetry,
-): readonly HandheldSocket[] => {
-  const sockets: HandheldSocket[] = [];
-  for (const socket of rawTelemetry?.sockets ?? []) {
-    const bone = nodes[socket.boneId];
-    if (bone?.kind === 'bone' && socket.role === 'grip')
-      sockets.push({ bone, fromPort: socket.fromPort, toPort: socket.toPort });
-  }
-  return sockets.sort((a, b) => compareText(a.bone.id, b.bone.id));
-};
 
 const resolveHandOwnerId = (
   bone: BoneNode,
@@ -118,13 +102,12 @@ const checkSocketDorsalAlign = (
 };
 
 const checkHandleAndHandAlignment = (
-  socket: HandheldSocket,
+  bone: BoneNode,
   nodes: Readonly<Record<string, SceneNode>>,
   solids: readonly AuditObb[],
   boneParents: ReadonlyMap<string, string | null>,
   restWorld: ReadonlyMap<string, WorldPose>,
 ): AuditGateIssue | null => {
-  const { bone } = socket;
   const weaponSolids = solids.filter((s) => boneIsOrDescendsFrom(s.parentId, bone.id, boneParents));
   if (weaponSolids.length === 0) return null;
   const socketPos = restWorld.get(bone.id)?.pos ?? bone.transform.pivot;
@@ -168,12 +151,12 @@ const bodyJoint = (n: SceneNode) =>
 
 const checkWeaponBodyClearance = (
   model: CompiledModel,
-  sockets: readonly HandheldSocket[],
+  sockets: readonly BoneNode[],
   solids: readonly AuditObb[],
   boneParents: ReadonlyMap<string, string | null>,
   restWorld: ReadonlyMap<string, WorldPose>,
 ): AuditGateIssue | null => {
-  const weaponRootIds = sockets.map((s) => s.bone.id);
+  const weaponRootIds = sockets.map((s) => s.id);
   const weaponObbs = solids.filter((s) => boneOwnedByAny(s.parentId, weaponRootIds, boneParents));
   const nodes = Object.values(model.scene.nodes);
   const propIds = nodes.filter((n) => n.kind === 'bone' && n.role === 'prop').map((n) => n.id);
@@ -204,12 +187,23 @@ const checkWeaponBodyClearance = (
 export const evaluateHandheldGripGate = (
   model: CompiledModel,
   scene: AuditSceneGeometry,
-  rawTelemetry: AssetAuthoringTelemetry | undefined,
+  equipment: Equipment,
   restWorld: ReadonlyMap<string, WorldPose>,
 ): AuditGateResult => {
-  const sockets = collectHandheldSockets(model.scene.nodes, rawTelemetry);
+  const { sockets, aimBone } = equipment;
   const solids = scene.obbs.filter((o) => !o.isPlane);
   const issues: AuditGateIssue[] = [];
+  if (equipment.conflict) {
+    issues.push({
+      message:
+        'An armor piece cannot also declare a main weapon grip. Remove the main grip anchor or export the weapon separately.',
+      suggestedFix: {
+        target: 'root',
+        field: 'anchor',
+        hint: 'Declare a main grip only on the handheld export.',
+      },
+    });
+  }
   for (const socket of sockets) {
     const alignIssue = checkHandleAndHandAlignment(
       socket,
@@ -230,16 +224,11 @@ export const evaluateHandheldGripGate = (
     );
     if (clearanceIssue) issues.push(clearanceIssue);
   }
-  const axisIssue = checkStandaloneWeaponAxis(model, sockets, solids, restWorld, rawTelemetry);
+  const axisIssue = checkStandaloneWeaponAxis(model, equipment, scene, restWorld);
   if (axisIssue) issues.push(axisIssue);
-  const aimIssue = checkWeaponForwardInStanceClips(model, sockets);
+  const aimIssue = checkWeaponForwardInStanceClips(model, aimBone);
   if (aimIssue) issues.push(aimIssue);
-  const weaponBone = findWeaponAimBoneId(model, sockets);
-  if (
-    sockets.length === 0 &&
-    !isPrimaryAxisMainHandWeapon(model, sockets, rawTelemetry) &&
-    !weaponBone
-  ) {
+  if (!sockets.length && !equipment.standalone && !aimBone && !issues.length) {
     return makeAuditGate(
       'handheld_grip_alignment',
       true,

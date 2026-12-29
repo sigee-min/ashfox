@@ -160,6 +160,7 @@ export const hasHardMotionGateFailure = (
   bones: readonly BoneNode[],
   obbs: readonly AuditObb[],
   restWorld: ReadonlyMap<string, WorldPose>,
+  held: string | undefined,
 ): boolean => {
   const hasLocomotionFeet = bones.some(
     (b) => b.locomotion === 'quadruped' || b.locomotion === 'biped',
@@ -171,7 +172,6 @@ export const hasHardMotionGateFailure = (
     hasLocomotionFeet && feet.size > 0
       ? obbs.filter((o) => o.parentId !== null && feet.has(o.parentId))
       : [];
-  const held = bones.find((b) => b.role === 'prop' && b.attachment === 'held')?.id;
   for (const clip of clips) {
     if (hasRotationContinuityFailure(clip)) return true;
     const animClip = model.animations[clip.id];
