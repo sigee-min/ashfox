@@ -311,8 +311,6 @@ const createEnclosedRig = (
   sky: THREE.Mesh,
   quality: LookQualityTier,
 ) => {
-  if (!(sky.material instanceof THREE.ShaderMaterial)) throw new Error('Missing sky shader');
-  const cloudEye: THREE.Vector3 = sky.material.uniforms.uCloudCamPos!.value;
   const shadowMaps = Math.max(1, renderer.capabilities.maxTextures - RESERVED_SAMPLERS);
   const budget = Math.min(LAMPS_PER_PASS, shadowMaps);
   const linear = { type: THREE.HalfFloatType };
@@ -324,7 +322,7 @@ const createEnclosedRig = (
   const unlit = new THREE.Data3DTexture(new Uint8Array(4), 1, 1, 1);
   unlit.needsUpdate = true;
   const subjects = new WeakMap<THREE.Object3D, EnclosedSubject>();
-  let paneSky = scene.environment;
+  let probeSky = scene.environment;
   // One probe volume lives in the scene, so no earlier subject lights the next bake.
   let baked: { subject: EnclosedSubject; key: string; grid: LightProbeGrid } | undefined;
   const discardProbes = (): void => {
@@ -341,33 +339,24 @@ const createEnclosedRig = (
     scene.add(grid);
     // The probes' diffuse stand-ins leave room for every shadow map at once.
     showLamps(subject.lights, 0, shadowMaps);
-    // LightProbeGrid freezes scene transforms. Each cube face must draw the sky from
-    // its probe's eye, independently of the view that first requested this bake.
-    const beforeSky = sky.onBeforeRender;
-    const skyPosition = sky.position.clone();
-    const viewer = cloudEye.clone();
-    sky.onBeforeRender = (...args) => {
-      args[2].getWorldPosition(cloudEye);
-      atmosphere.worldToLocal(sky.position.copy(cloudEye));
-      sky.updateMatrixWorld();
-      beforeSky.apply(sky, args);
-    };
+    // Use the studio's linear indirect sky at mip zero. Three centres the background on
+    // each probe, while the room geometry still occludes it and the sun lights it separately.
     const skyShown = sky.visible;
     const background = scene.background;
-    sky.visible = true;
-    scene.background = null;
+    const intensity = scene.backgroundIntensity;
+    sky.visible = false;
+    scene.background = probeSky;
+    // Match the dome on linear targets. The shared sky itself stays unexposed.
+    scene.backgroundIntensity = renderer.toneMappingExposure;
     add.visible = false;
     try {
       withDiffuseStandIns(subject.root, () =>
         grid.bake(renderer, scene, { cubemapSize: 8, near: 0.05, far: 5000, bounces: 0 }),
       );
     } finally {
-      sky.onBeforeRender = beforeSky;
-      sky.position.copy(skyPosition);
-      sky.updateMatrixWorld();
-      cloudEye.copy(viewer);
       sky.visible = skyShown;
       scene.background = background;
+      scene.backgroundIntensity = intensity;
       showLamps(subject.lights, 0, budget);
     }
   };
@@ -432,10 +421,11 @@ const createEnclosedRig = (
       const sun = atmosphere.getObjectByName('ashfoxWorldSunLight') as THREE.DirectionalLight;
       if (!subject) throw new Error('Enclosed rendering needs a prepared subject in the scene');
       fitSunShadow(sun, subject.bounds, LOOK_QUALITY_TIERS[quality].csmMapSize);
-      paneSky = bindEnclosedSky(scene, subject, paneSky);
+      probeSky = bindEnclosedSky(scene, subject, probeSky);
       // A build replay moves its cut; the occluders are baked again every four blocks of it.
       const plane = subject.materials[0]?.clippingPlanes?.[0];
-      const key = `${scene.userData.__ashfoxStage}/${plane ? Math.floor(plane.constant / 4) : ''}`;
+      const cut = plane ? Math.floor(plane.constant / 4) : '';
+      const key = `${probeSky?.id}/${scene.userData.__ashfoxStage}/${cut}`;
       if (baked?.subject !== subject || baked.key !== key) bake(subject, key);
       addOverflow(subject, sun, view);
     },
