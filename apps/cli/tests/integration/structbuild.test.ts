@@ -1,5 +1,8 @@
 import {
   checkOutput,
+  exportSpec,
+  pkgSpec,
+  writeWorkspace,
   commandOutput,
   REPO_ROOT,
   runJson,
@@ -223,6 +226,58 @@ const testStandaloneStructureChecks = async (temp: string): Promise<void> => {
   const { audit } = (await check(file, {})).result;
   assert.equal(audit.passed, true);
   assert.equal(audit.metrics.walkableCells, 18);
+
+  const arcade = `ashfox 1 structure arcade {
+    import "std/structure/block/solids" as s; import "std/structure/block/fixtures" as t; import "std/structure/block/shapes" as f;
+    enclosure = open; size = (9b,8b,3b);
+    palette { stand = t.block_lectern; wood = s.block_oak_planks; rock = s.block_stone; step = f.block_oak_stairs(facing = east); }
+    floor grade { at = 0b; height = 3b; room base { kind = courtyard; from = (0b,0b); size = (3b,3b); floor = wood; } }
+    floor upper { at = 1b; height = 3b; room deck { kind = courtyard; from = (3b,0b); size = (6b,3b); floor = wood; } }
+    box { from = (3b,0b,0b); to = (8b,0b,2b); block = rock; }
+    staircase { style = straight; at = (3b,1b); y_from = 0b; y_to = 1b; facing = east; stair = step; }
+    anchor entry : std.entry { at = (0b,1b,1b); normal = west; }
+    set { at = (0b,1b,0b); block = rock; }
+    box { from = (4b,2b,0b); to = (8b,2b,0b); block = wood; }
+    box { from = (8b,3b,0b); to = (8b,5b,0b); block = wood; }
+    box { from = (4b,5b,0b); to = (8b,5b,2b); block = wood; }
+    box { from = (0b,1b,2b); to = (2b,1b,2b); block = stand; }
+    box { from = (3b,2b,2b); to = (8b,2b,2b); block = stand; }
+  }`;
+  const gap = 'carve { from = (6b,1b,1b); to = (6b,1b,1b); }';
+  const stairs = /staircase .+|import "std\/structure\/block\/shapes".+|step = f.+?;/g;
+  for (const [source, failure] of [
+    [arcade, undefined],
+    [arcade.replace(stairs, ''), 'playable_circulation'],
+    [arcade.replace('(0b,1b,0b)', '(0b,1b,1b)'), 'open_access'],
+    [arcade.replace('anchor entry', gap + ' anchor entry'), 'playable_circulation'],
+  ] as const) {
+    fs.writeFileSync(file, source);
+    const { audit } = (await check(file, {})).result;
+    assert.equal(audit.passed, !failure);
+    assert.equal(audit.hardGates.find((g: { passed: boolean }) => !g.passed)?.id, failure);
+    if (!failure) assert.equal(audit.metrics.walkableCells, 12);
+  }
+  const cfg = writeWorkspace(path.join(temp, 'arcade'), {
+    name: 'arcade',
+    packages: [pkgSpec({ name: 'structures', root: 'assets/structures', entries: ['arcade'] })],
+    files: { 'assets/structures/arcade.ashfox': arcade },
+    exports: [exportSpec('arcade', 'structures', 'arcade', 'glb', 'dist/arcade')],
+  });
+  const built = (await runJson('build', cfg, '--json')).result;
+  const out = built.exports[0].directory;
+  const meta = JSON.parse(fs.readFileSync(path.join(out, 'arcade.structure.json'), 'utf8'));
+  assert.equal(meta.navigation.walkableCellCount, 12);
+  assert.deepEqual(meta.navigation.floorLevels, [0, 1]);
+  for (const point of [
+    [-4, 1.5, -1],
+    [0, 2.5, -1],
+    [2, 5.5, 0],
+  ])
+    assert.ok(
+      meta.colliders.some((c: { from: number[]; to: number[] }) =>
+        point.every((n, i) => c.from[i]! < n && n < c.to[i]!),
+      ),
+    );
 };
 
 const testRejectsInvalidInteriorTargets = async (temp: string, seed: string): Promise<void> => {
