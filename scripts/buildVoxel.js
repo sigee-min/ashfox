@@ -89,6 +89,7 @@ function instantiate(bytes) {
     known: 11,
     inspect: 4,
     cell_box: 5,
+    attachment: 2,
     trace: 11,
     route: 9,
     visit: 1,

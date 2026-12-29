@@ -691,6 +691,7 @@ pub(crate) struct Picture {
     materials: Vec<u32>,
     surfaces: Vec<Surface>,
     owners: Vec<Option<TileKey>>,
+    detached: std::collections::BTreeSet<u64>,
     shadow_only: Arc<std::collections::BTreeSet<[i32; 3]>>,
     side: i32,
     draws: Vec<[Option<Entity>; GROUPS]>,
@@ -881,6 +882,7 @@ impl Picture {
             materials,
             surfaces,
             owners,
+            detached: Default::default(),
             shadow_only: cover.shadow_only.clone(),
             retained: HashMap::new(),
             bindings: super::trim::Bindings::new(ecs),
@@ -897,6 +899,7 @@ impl Picture {
         meters: f64,
         shown: bool,
     ) -> Result<(), Error> {
+        let shown = shown && !self.detached.contains(&tile.placement.id);
         let draw = self.arena.active[i];
         if !tile.draw {
             return Ok(());
@@ -1207,7 +1210,11 @@ pub(super) fn sync(ecs: &mut Ecs) {
                         .write(draw.bank, draw.shore as usize, table.as_flattened());
                 }
             }
-            if !swapped && open.step.show.is_empty() && open.step.hide.is_empty() {
+            let changed = pages.detached != snapshot.detached;
+            if changed {
+                pages.detached.clone_from(&snapshot.detached);
+            }
+            if !swapped && !changed && open.step.show.is_empty() && open.step.hide.is_empty() {
                 continue;
             }
             for i in 0..pages.owners.len() {

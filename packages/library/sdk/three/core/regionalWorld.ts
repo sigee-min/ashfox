@@ -671,13 +671,16 @@ class RegionalWorld {
         skyLinks,
         this.preparation,
       ]);
+      this.draw.attachments(this.voxels.contacts.lost);
       this.stream.pages = this.voxels;
       this.voxels.show(this.stream.shown());
       this.compile(this.voxels.entryMeshes());
       this.voxels.operations.subscribe((_, cues) => {
         this.playBlockCues(cues);
         if (this.voxels!.contacts.fixturesChanged) {
-          this.syncLights(this.draw.placements());
+          this.draw.attachments(this.voxels!.contacts.lost);
+          if (this.draw.flush()) this.syncShown();
+          else this.syncLights(this.draw.placements());
           this.furnish();
         }
         this.weather.markOcclusionDirty();
@@ -1204,7 +1207,12 @@ class RegionalWorld {
   private furnish(still = true, insideOnly = false): void {
     const ground = this.stream.shown().map((tile) => {
       const key = regionalTileKey(tile.level, tile.x, tile.z);
-      return { tile, placements: this.stream.mountedOf(key)!.placements };
+      return {
+        tile,
+        placements: this.stream
+          .mountedOf(key)!
+          .placements.filter((p) => !this.voxels?.contacts.lost.has(p.id)),
+      };
     });
     const { header } = this.source.index;
     const bm = header.blockMeters;

@@ -363,8 +363,54 @@ pub(crate) const BUDGET: Budget = Budget {
     steps: 1 << 20,
 };
 
+pub(crate) struct Published<'a> {
+    world: Snapshot<'a>,
+    pub(crate) detached: BTreeSet<u64>,
+    pub(crate) lost: Arc<BTreeSet<String>>,
+}
+impl<'a> std::ops::Deref for Published<'a> {
+    type Target = Snapshot<'a>;
+    fn deref(&self) -> &Self::Target {
+        &self.world
+    }
+}
+impl<'a> Published<'a> {
+    pub(super) fn new(world: Snapshot<'a>, input: &Input) -> Self {
+        let absent = world
+            .changes()
+            .filter(|e| e.after == 0)
+            .map(|e| e.cell)
+            .collect::<BTreeSet<_>>();
+        let mut lost = BTreeSet::new();
+        if !absent.is_empty() {
+            let frames = &input.frames;
+            for (id, cells) in &frames.2 {
+                if cells.iter().all(|cell| {
+                    absent.contains(cell)
+                        || frames
+                            .0
+                            .get(&cell.0)
+                            .is_some_and(|(_, p, _)| lost.contains(&p.id))
+                }) {
+                    lost.insert(id.clone());
+                }
+            }
+        }
+        let detached = input
+            .frames
+            .0
+            .iter()
+            .filter_map(|(&id, (_, p, _))| lost.contains(&p.id).then_some(id))
+            .collect();
+        Self {
+            world,
+            detached,
+            lost: Arc::new(lost),
+        }
+    }
+}
 pub(crate) struct State<'a> {
-    pub(crate) root: arc_swap::ArcSwap<World<'a>>,
+    pub(crate) root: arc_swap::ArcSwap<Published<'a>>,
     #[cfg(feature = "render")]
     pub(crate) projection: std::sync::Mutex<Option<Box<super::core::Projection<'a>>>>,
 }
@@ -411,7 +457,7 @@ impl Cover {
     }
 }
 impl Resident {
-    pub(crate) fn snapshot(&self) -> Snapshot<'_> {
+    pub(crate) fn snapshot(&self) -> Arc<Published<'_>> {
         self.with(|r| r.state.root.load_full())
     }
 
@@ -494,7 +540,10 @@ impl Resident {
                                 .with_ground(i.leaves.clone())?
                                 .resume(revision, cut, &changes, &i.halo, &mut || false)?;
                             Ok(State {
-                                root: arc_swap::ArcSwap::from_pointee(world),
+                                root: arc_swap::ArcSwap::from_pointee(Published::new(
+                                    Arc::new(world),
+                                    i,
+                                )),
                                 #[cfg(feature = "render")]
                                 projection: std::sync::Mutex::default(),
                             })

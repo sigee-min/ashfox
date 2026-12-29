@@ -1,18 +1,14 @@
 /** Join final GLB element runs to the same placement-qualified ids used by regionalFixtures. */
 import { fixtureOwners, type FixtureOwners, type LightOwnerId } from './regionalSource';
 import * as THREE from 'three';
-import type {
-  RegionalArchetype,
-  RegionalPlacement,
-  RegionalTarget,
-} from '../../spec/regionalIndex';
+import type { RegionalArchetype, RegionalSpot, RegionalTarget } from '../../spec/regionalIndex';
 import type { ThreePointShadowCaster } from './adapter';
 
 export type CasterCut = { first: number; end: number; target: number };
 export const owners = new WeakMap<THREE.Matrix4, FixtureOwners>();
 export const pointSources = new WeakMap<THREE.Camera, LightOwnerId>();
 
-export function casterSpot(spot: THREE.Matrix4, design: RegionalArchetype, at: RegionalPlacement) {
+export function casterSpot(spot: THREE.Matrix4, design: RegionalArchetype, at: RegionalSpot) {
   if (design.lights?.length) owners.set(spot, fixtureOwners(at.id, design.lights));
   return spot;
 }

@@ -355,6 +355,9 @@ impl Cells {
     }
 }
 impl SpatialVoxels for Cells {
+    fn detached(&self) -> Arc<BTreeSet<String>> {
+        self.live.load().snapshot().lost.clone()
+    }
     fn visit(
         &self,
         [min, max]: [DVec3; 2],
@@ -370,6 +373,9 @@ impl SpatialVoxels for Cells {
         let world = live.snapshot();
         let mut path = Traversal::new(stop, movement, limit);
         for &(p, size) in &self.frames {
+            if p.id != 0 && world.lost.contains(&linked.owners[&p.id].1) {
+                continue;
+            }
             let [tx, ty, tz] = p.translation.map(f64::from);
             let origin = DVec3::new(tx, ty * 0.5, tz);
             let local = |mut a: DVec3| {

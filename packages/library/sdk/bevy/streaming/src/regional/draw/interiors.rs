@@ -528,6 +528,7 @@ fn furnish_world(
         };
         sources.placements(
             &tile.ground.placements,
+            &open.picture.lost,
             open.base.generation,
             open.voxels
                 .as_ref()
@@ -539,6 +540,9 @@ fn furnish_world(
             sources.cells(batch);
         }
         for p in &tile.ground.placements {
+            if open.picture.lost.contains(&p.id) {
+                continue;
+            }
             if let Some(batch) = inside.batches.get(&(key, p.id.clone())) {
                 sources.cells(batch);
             }
@@ -574,6 +578,9 @@ fn furnish_world(
                 near.push((0., key, root, origin, None, id));
             }
             for p in &tile.ground.placements {
+                if open.picture.lost.contains(&p.id) {
+                    continue;
+                }
                 let archetype = &header.archetypes[p.archetype];
                 if archetype.interior.as_ref().is_none_or(|i| {
                     i.rooms.is_empty()

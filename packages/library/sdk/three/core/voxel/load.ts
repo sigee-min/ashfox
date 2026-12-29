@@ -271,7 +271,8 @@ async function loadRegionalVoxels(
   await loadPoseModule(fetchFn);
   signal.throwIfAborted();
   const module = requirePoseModule();
-  const { residents, names, sources, decks, removed } = await voxelResidents(source, signal);
+  const data = await voxelResidents(source, signal);
+  const { residents, sources, decks } = data;
   const { world, baseDigest: digest, generation } = spatial.revision;
   const { blockMeters: meters, tileBlocks } = source.index.header;
   const current = () =>
@@ -340,7 +341,7 @@ async function loadRegionalVoxels(
   };
   const linked = await open(active, current, signal);
   linked.publish();
-  const { contacts, operations } = bindVoxelOperations(linked, spatial, source, names, removed);
+  const { contacts, operations } = bindVoxelOperations(linked, spatial, source, data);
   return {
     operations,
     primary: voxelPrimary(linked, operations, meters),

@@ -127,7 +127,14 @@ impl AshfoxRegionalState {
         let resident = open.voxels.as_ref().ok_or(Error::Unavailable)?.live.load();
         let world = resident.snapshot();
         let scale = |v: f64| v / open.index.header.block_meters;
-        let Some(hit) = world.ray(origin.map(scale), displacement.map(scale), u32::MAX)? else {
+        let Some(hit) = world.cast(
+            origin.map(scale),
+            None,
+            displacement.map(scale),
+            u32::MAX,
+            |id| !world.detached.contains(&id),
+        )?
+        else {
             return Ok(None);
         };
         Ok(Some(DeltaCell {
@@ -363,7 +370,12 @@ fn publish(
                         )?
                     }
                 };
-                r.state.root.store(commit.snapshot);
+                r.state
+                    .root
+                    .store(std::sync::Arc::new(super::resident::Published::new(
+                        commit.snapshot,
+                        r.input,
+                    )));
                 Ok(commit.diff)
             })?;
             open.base.revision = diff.result;

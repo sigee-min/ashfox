@@ -17,6 +17,7 @@ struct Runtime {
     blocks: Vec<Block<'static>>,
     leaves: Vec<GroundLeaf>,
     decks: Vec<[i32; 6]>,
+    lost: std::collections::BTreeSet<u64>,
     halo: std::collections::BTreeSet<[i32; 3]>,
     tiles: Vec<Tile<'static>>,
     anchors: Vec<Anchor>,

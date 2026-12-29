@@ -713,8 +713,8 @@ export async function regionalPlacements(
       const bytes = (await source.sections(tile, ['placements'], scope)).get('placements');
       if (!bytes) throw new Error('Missing placement range');
       const { rows } = await source.residency.decoder.list({ bytes: bytes.slice() }, scope);
-      for (const p of rows) checkRegionalSupport(p.support);
-      return rows;
+      for (const p of rows) checkRegionalSupport((p as RegionalPlacement).support);
+      return rows as RegionalPlacement[];
     },
   );
   if (rows.length !== tile.placements) throw new Error('Incomplete placement range');

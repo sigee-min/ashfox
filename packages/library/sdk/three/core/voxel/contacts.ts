@@ -10,6 +10,7 @@ import {
   type RegionalArchetype,
   type RegionalLight,
   type RegionalHeader,
+  type RegionalPlacement,
   type Box16,
   regionalChunkKey,
 } from '../../../spec/regionalIndex';
@@ -77,6 +78,7 @@ class VoxelContacts {
   constructor(
     private readonly linked: Awaited<ReturnType<typeof openVoxelData>>,
     private readonly names: ReadonlyMap<bigint, string>,
+    private readonly order: readonly RegionalPlacement[],
     private readonly header: RegionalHeader,
     private readonly side: number,
     private readonly floor: number,
@@ -104,6 +106,7 @@ class VoxelContacts {
     const meters = this.header.blockMeters;
     const frame = bricks[tile]?.frame;
     const owner = frame?.id ? this.names.get(frame.id)! : '';
+    if (this.lost.has(owner)) return;
     const yaw = frame?.yaw ?? 0;
     const cells = new Uint16Array(runtime.abi.memory.buffer, offset, 4096);
     const group = this.batches.get(owner) ?? new Map<number, RegionalCellRows>();
@@ -319,6 +322,42 @@ class VoxelContacts {
       ]);
     }
   }
+  // Committed absences survive page eviction. Rebuild from the full cut on restore or cover change.
+  private readonly absent = new Set<string>();
+  lost: ReadonlySet<string> = new Set();
+  private resolveLoss() {
+    const next = new Set<string>();
+    if (this.absent.size)
+      for (const { support, id } of this.order) {
+        if (
+          support.mode === 'contact' &&
+          support.cells.every((cell) => next.has(cell[0]) || this.absent.has(cell.join('/')))
+        )
+          next.add(id);
+      }
+    return next;
+  }
+  private attachments(cells: readonly VoxelDeltaCell[], reset: boolean) {
+    const { absent, lost, names } = this;
+    if (reset) absent.clear();
+    for (const { placement, cell, after, before } of cells) {
+      const key = (placement ? names.get(placement)! : '') + '/' + cell.join('/');
+      if (after || after === before) absent.delete(key);
+      else absent.add(key);
+    }
+    if (!absent.size && !lost.size) return;
+    const next = this.resolveLoss();
+    const removed = [...lost].filter((id) => !next.has(id));
+    const added = [...next].filter((id) => !lost.has(id));
+    if (!reset && !removed.length && !added.length) return;
+    for (const id of removed) this.touched.add(id);
+    for (const id of added) this.touched.add(id);
+    const changed = new Map<bigint, boolean>();
+    for (const [key, id] of names)
+      if (lost.has(id) !== next.has(id) || (reset && next.has(id))) changed.set(key, !next.has(id));
+    if (changed.size) this.linked.runtime.supportChanged(changed);
+    this.lost = next;
+  }
   refresh(owners: ReadonlyMap<bigint, number>, streaming: boolean) {
     this.terrainTile = owners.get(0n);
     this.fixturesChanged = this.columns.size > 0 || this.proxies.size > 0;
@@ -332,6 +371,7 @@ class VoxelContacts {
       this.columns.clear();
     }
     const { world, cells } = this.linked.runtime.save(!streaming);
+    this.attachments(cells, streaming);
     this.readModels(world);
     if (streaming) for (const id of this.proxies.keys()) this.touched.add(id);
     for (const row of cells) this.updateCell(world, owners, prior, row);
@@ -395,27 +435,29 @@ class VoxelContacts {
     return data.some(({ id }) => this.touched.has(id));
   }
   active(id: string, member: { id: string; prop?: number }) {
-    return !this.removed.has(id + '/' + member.id);
+    return !this.lost.has(id) && !this.removed.has(id + '/' + member.id);
   }
   instances(data: readonly SpatialInstance[]) {
-    return data.map((item) => {
-      const changes = this.changes.get(item.id)?.values(),
-        proxies = this.proxies.get(item.id);
-      if (!changes && !proxies) return item;
-      const rows = Array.from(changes ?? []);
-      let boxes = item.body.boxes;
-      for (const change of rows) boxes = boxes.flatMap((box) => cutVoxelContact(box, change));
-      return {
-        ...item,
-        body: {
-          ...item.body,
-          boxes: boxes.concat(
-            rows.flatMap((c) => c.boxes),
-            proxies ?? [],
-          ),
-        },
-      };
-    });
+    return data
+      .filter((item) => !this.lost.has(item.id))
+      .map((item) => {
+        const changes = this.changes.get(item.id)?.values(),
+          proxies = this.proxies.get(item.id);
+        if (!changes && !proxies) return item;
+        const rows = Array.from(changes ?? []);
+        let boxes = item.body.boxes;
+        for (const change of rows) boxes = boxes.flatMap((box) => cutVoxelContact(box, change));
+        return {
+          ...item,
+          body: {
+            ...item.body,
+            boxes: boxes.concat(
+              rows.flatMap((c) => c.boxes),
+              proxies ?? [],
+            ),
+          },
+        };
+      });
   }
   // Sweep at the higher support so both cells share the full headroom.
   crossing([x, z, a]: RegionalCell, [u, v, b]: RegionalCell) {

@@ -842,8 +842,10 @@ export function checkRegionalSupport(s: RegionalSupport) {
  * any of it: among the tiles shown exactly one has each placement, however far it reaches past the
  * square of that tile.
  */
-export interface RegionalPlacement {
+export interface RegionalPlacement extends RegionalSpot {
   readonly support: RegionalSupport;
+}
+export interface RegionalSpot {
   readonly id: string;
   readonly archetype: number;
   /** Anchor in blocks; the centre of a cell or of a footprint. */

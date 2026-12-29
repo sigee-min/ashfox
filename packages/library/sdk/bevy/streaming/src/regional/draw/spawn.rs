@@ -58,9 +58,11 @@ pub(super) struct Resident {
     pub origin: DVec3,
     pub root: Option<Entity>,
     pub rows: Option<super::clusters::TileRows>,
+    pub(super) placements: HashMap<String, Entity>,
 }
 #[derive(Default)]
 pub(crate) struct WorldPicture {
+    pub(super) lost: std::sync::Arc<std::collections::BTreeSet<String>>,
     pub(crate) pages: Option<super::voxel::Picture>,
     pub(super) presented: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub(super) surfaces: Option<Surfaces>,
@@ -379,6 +381,26 @@ fn follow(
     uploads: &Uploads,
 ) {
     let draw = &mut open.picture;
+    if let Some(cells) = &open.voxels {
+        let lost = cells.live.load().snapshot().lost.clone();
+        if lost != draw.lost {
+            for (&key, tile) in &draw.resident {
+                draw.clusters
+                    .attachments(tile.rows.as_ref(), &lost, &draw.lost, changes);
+                for id in lost.symmetric_difference(&draw.lost) {
+                    if let Some(&entity) = tile.placements.get(id) {
+                        commands.entity(entity).insert(if lost.contains(id) {
+                            Visibility::Hidden
+                        } else {
+                            Visibility::Inherited
+                        });
+                    }
+                }
+                draw.lamp_updates.insert(key);
+            }
+            draw.lost = lost;
+        }
+    }
     for key in &open.step.release {
         uploads.forget((open.base.generation, *key));
         draw.shown.remove(key);
@@ -494,6 +516,7 @@ fn follow(
                     .into_iter()
                     .collect(),
                 rows: None,
+                placements: HashMap::new(),
             },
         );
         if dynamic {
