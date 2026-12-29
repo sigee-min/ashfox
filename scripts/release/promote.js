@@ -4,26 +4,28 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { readStable, sync } = require('./stable');
-const { repository, assetUrl } = require('./repository');
+const {
+  repository,
+  assetUrl,
+  compare,
+  assets,
+  cli,
+  starter,
+  isStrictSemVer,
+} = require('../../apps/cli/src/upgrade/contract.ts');
 const { hash } = require('./artifacts');
-const { isStrictSemVer } = require('./validate');
+
 const root = path.resolve(__dirname, '../..');
 const promote = async ({ directory = root, version, release, download }) => {
   if (!isStrictSemVer(version) || version.includes('+')) throw new Error('Invalid release version');
   if (version.includes('-')) return;
   const stable = readStable(directory);
-  const compare = (left, right) => {
-    const a = left.split('.').map(BigInt),
-      b = right.split('.').map(BigInt);
-    for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] - b[i];
-    return 0;
-  };
   if (compare(version, stable.version) < 0) throw new Error('Cannot move stable release backwards');
   if (release.isDraft !== false || release.isPrerelease !== false)
     throw new Error('Stable release is not public');
   if (release.tagName !== `v${version}`) throw new Error('Unexpected release tag');
   if (release.isImmutable !== true) throw new Error('Stable release must be immutable');
-  for (const name of ['ashfox-cli.tgz', 'starter.zip', 'SHA256SUMS']) {
+  for (const name of assets) {
     const asset = release.assets.find((asset) => asset.name === name);
     if (!asset) throw new Error(`Missing public asset: ${name}`);
     const expected = assetUrl(`v${version}`, name);
@@ -35,8 +37,8 @@ const promote = async ({ directory = root, version, release, download }) => {
   // Render and validate the complete next documentation before advancing its authority.
   sync(false, directory, {
     version,
-    cli: assetUrl(`v${version}`, 'ashfox-cli.tgz'),
-    starter: assetUrl(`v${version}`, 'starter.zip'),
+    cli: assetUrl(`v${version}`, cli),
+    starter: assetUrl(`v${version}`, starter),
     onboarding: true,
     grouped: version !== '1.0.0',
   });

@@ -5,6 +5,7 @@ import { runDocsCommand, runSkillsCommand } from '../docs/cli';
 import { runLibraryCommand } from '../library/cli';
 import { runMediaCommand } from '../observe/cli';
 import { runDoctorCommand, runHelpOrVersion, runInitCommand } from '../onboarding/cli';
+import { runUpgrade } from '../upgrade/cli';
 import { runBakeCommand } from './bake';
 import { runBuildCommand } from './build';
 import { runCheckCommand } from './check';
@@ -20,6 +21,8 @@ interface CliCommandContext {
 type CliCommandHandler = (context: CliCommandContext) => Promise<void> | void;
 
 const CLI_COMMANDS: Readonly<Record<CliVerb, CliCommandHandler>> = Object.freeze({
+  upgrade: runUpgrade,
+  'install-direct': runUpgrade,
   init: ({ args }) => runInitCommand(args),
   doctor: ({ args }) => runDoctorCommand(args),
   check: ({ args, executable, signal }) => runCheckCommand(args, executable, signal),
@@ -48,7 +51,10 @@ export const dispatchCliCommand = async (context: CliCommandContext): Promise<vo
   // A later -h can be an option value (for example, render --output -h).
   const shortHelp =
     context.args[1] === '-h' || (context.command === 'init' && context.args.includes('-h'));
-  if (shortHelp || context.args.includes('--help')) {
+  if (
+    (shortHelp || context.args.includes('--help')) &&
+    (!['upgrade', 'install-direct'].includes(context.command) || context.args.length === 2)
+  ) {
     process.stdout.write(formatVerbHelp(context.command));
     return;
   }

@@ -2,7 +2,12 @@
 
 // Shared first-run copy for pinned documentation and newly built releases.
 const commands = (lines) => '```sh\n' + lines.join('\n') + '\n```';
-const instructions = ({ cli, starter, onboarding, grouped = false }) => ({
+const instructions = ({ cli, starter, onboarding, grouped = false, tag }) => ({
+  direct: tag
+    ? 'For a separate private installation, run `npx --no-install ashfox install-direct --version ' +
+      tag +
+      '` with a trusted CLI supporting direct installs. Use `node ~/.ashfox-direct/ashfox.cjs upgrade --check` to compare versions. Omit `--check` to upgrade. Keep using npm for project dependencies.'
+    : '',
   install: commands([
     `npm install --save-dev ${cli}`,
     `npx --no-install ashfox ${onboarding ? '--version' : 'doctor --json'}`,

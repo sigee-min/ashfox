@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { isStrictSemVer, releaseValidationFailures, versionPolicyFailures } = require('./validate');
+const { isStrictSemVer } = require('../../apps/cli/src/upgrade/contract.ts');
+const { releaseValidationFailures, versionPolicyFailures } = require('./validate');
 const { readDevelopmentManifest } = require('../quality/manifest');
 
 const repoRoot = path.resolve(__dirname, '..', '..');

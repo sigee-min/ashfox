@@ -34,6 +34,7 @@ const loadLibraryCatalog = () => {
 
 const commandGlobals = (version = productVersion) => ({
   ASHFOX_VERSION: version,
+  ASHFOX_LAUNCHER: fs.readFileSync(path.join(__dirname, 'src/upgrade/launcher.cjs'), 'utf8'),
   ASHFOX_STARTER: require('../../scripts/release/project').projectFiles(repoRoot),
   ASHFOX_DOCS: zlib.deflateRawSync(JSON.stringify(buildCatalogue(version))).toString('base64'),
   ASHFOX_LIBRARY_CATALOG: loadLibraryCatalog(),

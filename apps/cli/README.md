@@ -26,6 +26,14 @@ GLB/PNG/WAV/OGG exports require no external tools.
 Use `ASHFOX_CHROME_PATH` to select Chrome or Chromium when needed.
 See [installation and platform notes](https://ashfox.io/docs/guides/install/).
 
+## Upgrade
+
+Use `npx --no-install ashfox upgrade --check` to compare with the latest stable release.
+Update project installs through npm. For a separate, user-owned installation,
+run `npx --no-install ashfox install-direct --version <tag>` with a published tag.
+Then run `node ~/.ashfox-direct/ashfox.cjs upgrade` or add `--version <tag>` to roll back.
+See the [CLI guide](https://ashfox.io/docs/guides/cli/) for verification and skill replacement.
+
 ## Work in memory
 
 With `render`, omit `--output` to receive binary media on stdout. Errors go to

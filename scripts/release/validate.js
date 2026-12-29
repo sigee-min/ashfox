@@ -8,23 +8,7 @@ const { readDevelopmentManifest } = require('../quality/manifest');
 const readText = (repoRoot, relativePath) =>
   fs.readFileSync(path.join(repoRoot, relativePath), 'utf8');
 
-const isStrictSemVer = (value) => {
-  if (typeof value !== 'string') return false;
-  const match = value.match(
-    /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/,
-  );
-  if (!match) return false;
-  for (const identifier of match.slice(1, 4)) {
-    if (identifier.length > 1 && identifier.startsWith('0')) return false;
-  }
-  if (!match[4]) return true;
-  return match[4]
-    .split('.')
-    .every(
-      (identifier) =>
-        !/^\d+$/.test(identifier) || identifier === '0' || !identifier.startsWith('0'),
-    );
-};
+const { isStrictSemVer } = require('../../apps/cli/src/upgrade/contract.ts');
 
 const readDeclaredVersion = (repoRoot, relativePath, sourceOfTruth) => {
   const text = readText(repoRoot, relativePath);
@@ -189,7 +173,6 @@ const main = () => {
 };
 
 module.exports = {
-  isStrictSemVer,
   releaseValidationFailures,
   versionPolicyFailures,
 };
