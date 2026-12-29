@@ -30,7 +30,7 @@ import { baseAtmosphere } from '../support/worldatmo';
 const BROWSER_SKY = `
 import * as THREE from 'three';
 import { POST_QUALITY_TIERS, TEMPORAL_CAMERA_TIERS, planPostTargets } from './packages/library/sdk/spec/post';
-import { mountWater } from './packages/engine-core/tests/support/watermount';
+import { mountWater } from './packages/sdk/tests/support/watermount';
 import { renderSky, skyModes } from './packages/sdk/tests/support/skypixels';
 import { registerWorldSunVisibilityPass } from './packages/library/sdk/three/core/sunVisibility';
 import { ThreeWaterSnapshotPool } from './packages/library/sdk/three/core/depthSurface';

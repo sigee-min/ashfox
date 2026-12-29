@@ -1,5 +1,5 @@
 import { type AshfoxTemplate, type AshfoxTemplateCache } from './assets';
-import { resolveRelUrl } from './helpers';
+import { resolveRelUrl } from './assetUrl';
 import { createSoundService } from './soundPool';
 import type {
   AshfoxManifest,

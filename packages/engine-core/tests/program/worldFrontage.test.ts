@@ -7,7 +7,12 @@ import { readSpatial } from '../../../library/sdk/spec/spatial';
 import { writeRegional } from '../../src/exports/regional';
 import { decodePrimitive, parseGlb } from '../support/glb';
 import { registerTest } from '../support/pending';
-import { deliveryWorld, KIT, NEAR, placementsOf } from '../support/regionaldelivery';
+import {
+  deliveryWorld,
+  KIT,
+  NEAR,
+  placementsOf,
+} from '../../../sdk/tests/support/regionaldelivery';
 import { withDelivery } from '../support/regionalfaces';
 import { resolveAccessBatch, type AccessRequest } from '../../src/compiler/world/access';
 import * as F from '../../src/compiler/world/frontage';

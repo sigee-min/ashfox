@@ -8,7 +8,7 @@ import {
 } from '../../../asset-build/src/node/regionalArchetype';
 import { regionalCache } from '../../../asset-build/src/node/regionalCache';
 import { createDiskCache } from '../../../asset-build/src/node/diskCache';
-import { readRegionalWorld } from '../../src/compiler/directory/regionalWorld';
+import { readRegionalWorld } from '../../../engine-core/src/compiler/directory/regionalWorld';
 import * as rw from './regionalworld';
 import { loadVoxelModule } from '../../../asset-build/src/bundle/sdk';
 import assert from 'node:assert/strict';
@@ -21,14 +21,14 @@ import {
   createAshfoxRuntime,
 } from '../../../library/sdk/three/adapters/v185';
 import { bindKtx2Reader } from '../../../library/sdk/three/core/regionalTextures';
-import * as regional from '../../src/compiler/world/regional';
-import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
-import * as delivery from '../../src/export/targets/gltf/world/regional';
-import { createRecordScope } from '../../src/project/stdlib/records';
-import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
-import * as wi from '../../src/project/world/intent';
-import { glbDecoderReady } from './glb';
-import { loadStdLibsCached, standardFixture } from './stdlibs';
+import * as regional from '../../../engine-core/src/compiler/world/regional';
+import { waitForMeshoptEncoder } from '../../../engine-core/src/export/targets/gltf/mesh/meshopt';
+import * as delivery from '../../../engine-core/src/export/targets/gltf/world/regional';
+import { createRecordScope } from '../../../engine-core/src/project/stdlib/records';
+import { virtualLibraryLogicalPath } from '../../../engine-core/src/project/stdlib/resolve';
+import * as wi from '../../../engine-core/src/project/world/intent';
+import { glbDecoderReady } from '../../../engine-core/tests/support/glb';
+import { loadStdLibsCached, standardFixture } from '../../../engine-core/tests/support/stdlibs';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
 
 // Nine lamps over each other, each by its own statement: one more than a merged group holds.

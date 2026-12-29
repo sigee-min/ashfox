@@ -1,3 +1,4 @@
+import { resolveRelUrl } from './assetUrl';
 import type { ModelStates } from '../../spec/gameNested';
 import { validModelStates } from '../../spec/gameManifest';
 import {
@@ -29,7 +30,6 @@ import {
   collectAnchors,
   createGenerationTracker,
   holdPosedLod,
-  resolveRelUrl,
   resolveSocketMount,
   resolveWorldPos,
 } from './helpers';

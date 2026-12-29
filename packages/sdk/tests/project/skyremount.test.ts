@@ -14,11 +14,7 @@ import {
   sharedFixtureAsync,
 } from '../../../engine-core/tests/support/fixturecache';
 import { registerTest } from '../../../engine-core/tests/support/pending';
-import {
-  regionalSource,
-  REGIONAL_PAGE,
-  type RegionalFixture,
-} from '../../../engine-core/tests/support/regionalworld';
+import { regionalSource, REGIONAL_PAGE, type RegionalFixture } from '../support/regionalworld';
 import { testCamera } from '../support/worldatmo';
 
 const BASIS = join(__dirname, '../../../../node_modules/three/examples/jsm/libs/basis');

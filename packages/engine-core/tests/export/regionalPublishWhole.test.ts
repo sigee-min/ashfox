@@ -3,7 +3,7 @@ import { publishRegional } from '../../../asset-build/src/bundle/regional/publis
 import * as spec from '../../../library/sdk/spec/regionalIndex';
 import * as compiler from '../../src/exports/regional';
 import { registerTest } from '../support/pending';
-import { BANDED, deliveryWorld, WORLD } from '../support/regionaldelivery';
+import { BANDED, deliveryWorld, WORLD } from '../../../sdk/tests/support/regionaldelivery';
 import { checkDelivery, withDelivery } from '../support/regionalfaces';
 import { inParts } from '../../../sdk/tests/support/regionalparts';
 

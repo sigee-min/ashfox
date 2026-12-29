@@ -16,7 +16,7 @@ import { runBrowserModule } from '../../../engine-core/tests/support/chromeHarne
 import { ambientSpec } from '../../../engine-core/tests/support/defaults';
 import { repoSource, testWorldAmbient } from '../../../engine-core/tests/support/look';
 import { registerTest } from '../../../engine-core/tests/support/pending';
-import { regionalSource } from '../../../engine-core/tests/support/regionalworld';
+import { regionalSource } from '../support/regionalworld';
 import {
   ALL_STD_PRESETS,
   STD_AMBIENT_PATH,

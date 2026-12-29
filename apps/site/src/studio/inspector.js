@@ -1,7 +1,7 @@
 import { catalogFilePath } from './artifactPaths.js';
 import { createCameraPanel } from './camera.js';
 import { formatByteSize } from '../../../../scripts/landing/build/specs.js';
-import { downloadRegionalZip } from '../../../../packages/library/sdk/three/core/regionalZip.ts';
+import { assembleRegionalZip } from '../../../../packages/library/sdk/three/archive.ts';
 import { galleryDomain } from '../../../../scripts/landing/domains.js';
 import { genreLabel } from './app/header.js';
 import { entryFacts, entryName } from './facts.js';
@@ -121,14 +121,22 @@ const createDownload = (link, copy) => {
     let failed = false;
     try {
       // The entries lie where the snippets look for them: under the path of the live preview.
-      await downloadRegionalZip(entry.outputHref, {
+      const blob = await assembleRegionalZip(entry.outputHref, {
         prefix: catalogFilePath(entry).replace(/\/current\.json$/u, ''),
-        filename: `${entry.id.replaceAll('_', '-')}.zip`,
         signal: controller.signal,
         onProgress: (ratio) => {
           if (abort === controller) link.textContent = `${label()} ${Math.round(ratio * 100)}%`;
         },
       });
+      if (abort !== controller) return;
+      const anchor = document.createElement('a');
+      const href = URL.createObjectURL(blob);
+      anchor.href = href;
+      anchor.download = `${entry.id.replaceAll('_', '-')}.zip`;
+      document.body.append(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(href), 10_000);
     } catch {
       failed = true;
     }

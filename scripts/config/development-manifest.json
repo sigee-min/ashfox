@@ -123,8 +123,14 @@
       {
         "source": "apps/site/",
         "extensions": [
+          ".ts",
+          ".tsx",
+          ".mts",
+          ".cts",
           ".js",
-          ".mjs"
+          ".jsx",
+          ".mjs",
+          ".cjs"
         ],
         "allowedExternalImports": [
           "@ashfox/internal-contracts"
@@ -137,7 +143,13 @@
           "three"
         ],
         "forbiddenRelativeTargets": [
-          "packages/engine-core/"
+          "packages/engine-core/",
+          "packages/library/sdk/three/core/",
+          "packages/library/sdk/three/adapters/",
+          "packages/library/sdk/three/examples/",
+          "packages/library/sdk/bevy/",
+          "packages/library/sdk/voxel-core/",
+          "packages/library/sdk/content/"
         ]
       },
       {
@@ -192,6 +204,34 @@
           "packages/library/sdk/three/core/",
           "packages/library/sdk/three/adapters/",
           "packages/library/sdk/three/examples/",
+          "packages/library/sdk/bevy/",
+          "packages/library/sdk/voxel-core/",
+          "packages/library/sdk/content/"
+        ]
+      },
+      {
+        "source": "packages/engine-core/",
+        "extensions": [
+          ".ts",
+          ".tsx",
+          ".mts",
+          ".cts",
+          ".js",
+          ".jsx",
+          ".mjs",
+          ".cjs"
+        ],
+        "allowedExternalImports": [],
+        "forbiddenExternalPrefixes": [
+          "@ashfox/three/",
+          "@ashfox/bevy/"
+        ],
+        "forbiddenExternalPackageRoots": [
+          "@ashfox/three",
+          "@ashfox/bevy"
+        ],
+        "forbiddenRelativeTargets": [
+          "packages/library/sdk/three/",
           "packages/library/sdk/bevy/",
           "packages/library/sdk/voxel-core/",
           "packages/library/sdk/content/"

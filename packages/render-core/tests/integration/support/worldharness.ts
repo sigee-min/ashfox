@@ -13,7 +13,7 @@ import {
 import { LookPostOutput } from '../../../../../packages/render-core/src/lookPost';
 import { WorldObservationRenderer } from '../../../../../packages/render-core/src/worldRender';
 import { renderSky, skyModes } from '../../../../sdk/tests/support/skypixels';
-import { mountWater } from '../../../../../packages/engine-core/tests/support/watermount';
+import { mountWater } from '../../../../sdk/tests/support/watermount';
 
 export { verifyTerrainPixels } from '../../../../sdk/tests/support/terrainpixels';
 export { createAshfoxRuntime } from '../../../../library/sdk/three/observation';

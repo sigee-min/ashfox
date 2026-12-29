@@ -16,14 +16,7 @@ import { VoxelRayGridResidency } from '../../../library/sdk/three/core/voxelGi/r
 import { regionalTile } from '../../../engine-core/src/compiler/world/regional';
 import * as delivery from '../../../engine-core/src/export/targets/gltf/world/regional';
 import { registerTest } from '../../../engine-core/tests/support/pending';
-import {
-  KIT,
-  NEAR,
-  WORLD,
-  deliveryWorld,
-  ready,
-  structureOf,
-} from '../../../engine-core/tests/support/regionaldelivery';
+import { KIT, NEAR, WORLD, deliveryWorld, ready, structureOf } from '../support/regionaldelivery';
 
 // A cut crosses a river and the z = -64 tile edge. Only the connected hollow fills.
 const checkHollow = (): void => {

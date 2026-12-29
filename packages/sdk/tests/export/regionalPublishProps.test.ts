@@ -16,9 +16,9 @@ import { virtualLibraryLogicalPath } from '../../../engine-core/src/project/stdl
 import { DEFAULT_ASHFOX_SETTINGS } from '../../../engine-core/src/settings';
 import { decodePrimitive, parseGlb } from '../../../engine-core/tests/support/glb';
 import { registerTest } from '../../../engine-core/tests/support/pending';
-import * as rd from '../../../engine-core/tests/support/regionaldelivery';
+import * as rd from '../support/regionaldelivery';
 import { withDelivery } from '../../../engine-core/tests/support/regionalfaces';
-import { quaySource, regionalSource } from '../../../engine-core/tests/support/regionalworld';
+import { quaySource, regionalSource } from '../support/regionalworld';
 import { loadStdLibsCached } from '../../../engine-core/tests/support/stdlibs';
 
 registerTest(

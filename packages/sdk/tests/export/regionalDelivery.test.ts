@@ -39,9 +39,9 @@ import {
   propCache,
   scope,
   structureOf,
-} from '../../../engine-core/tests/support/regionaldelivery';
+} from '../support/regionaldelivery';
 import { insides, withDelivery } from '../../../engine-core/tests/support/regionalfaces';
-import { regionalSource } from '../../../engine-core/tests/support/regionalworld';
+import { regionalSource } from '../support/regionalworld';
 
 /** What a regional world delivers, and how the runtime reads and streams it (#3720). */
 // Every block is drawn, also one tagged for interiors such as the lantern on this post.

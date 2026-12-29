@@ -12,10 +12,17 @@ import { loadVoxelModule } from '../../../asset-build/src/bundle/sdk';
 import { worldGenerationFiles } from '../../../asset-build/src/node/regionalBuild';
 import { loadLibraryCatalog } from '../../../asset-build/src/node/stdlib';
 import { environment } from '../../../library/sdk/spec/ambient';
-import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
-import { openRegionalWorld } from '../../src/export/targets/gltf/world/regional/open';
-import { runBrowserModule, THREE_TEST_PRELUDE } from './chromeHarness';
-import { fixtureCompilerHash, fixtureKey, sharedFixtureAsync } from './fixturecache';
+import { evaluateStructureQuality } from '../../../engine-core/src/audit/structure/evaluate';
+import { openRegionalWorld } from '../../../engine-core/src/export/targets/gltf/world/regional/open';
+import {
+  runBrowserModule,
+  THREE_TEST_PRELUDE,
+} from '../../../engine-core/tests/support/chromeHarness';
+import {
+  fixtureCompilerHash,
+  fixtureKey,
+  sharedFixtureAsync,
+} from '../../../engine-core/tests/support/fixturecache';
 /** What a gravel kit states for the density of its zones, its streets and its squares. */
 export const STREETS = `
   export curve inner { distance = [0b]; cover = [0.6]; between = step; }

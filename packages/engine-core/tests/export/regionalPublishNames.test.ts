@@ -9,9 +9,9 @@ import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { minimalRootRig } from '../audit/harness';
 import { exportModelProductToGlb } from '../project/harness';
 import { registerTest } from '../support/pending';
-import * as rd from '../support/regionaldelivery';
+import * as rd from '../../../sdk/tests/support/regionaldelivery';
 import { withDelivery } from '../support/regionalfaces';
-import { regionalSource } from '../support/regionalworld';
+import { regionalSource } from '../../../sdk/tests/support/regionalworld';
 
 /** Every name a world and its pack give, changed; strings keep their paths. */
 const renamed = (text: string): string => {

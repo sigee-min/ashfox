@@ -1,12 +1,11 @@
 /**
- * One ZIP of a published regional world (#3720) as it lies on disk: `current.json` and every file
- * of its generation, in parts where they lie so.
+ * Archive `current.json` and every file in its generation as published, preserving parts.
  *
- * Owner: three/core. Guarantees: every file matched its digest before it went in; the same world
- * gives the same bytes (STORE, DOS time `1980-01-01 00:00:00`).
+ * Each file must match its digest. Identical input produces identical ZIP bytes
+ * (STORE, DOS time `1980-01-01 00:00:00`).
  */
-import { regionalGenerationFiles, regionalPartPaths } from '../../spec/regionalIndex';
-import { openRegionalSource } from './regionalSource';
+import { regionalGenerationFiles, regionalPartPaths } from '../spec/regionalIndex';
+import { openRegionalSource } from './core/regionalSource';
 
 interface RegionalZipOptions {
   readonly fetchFn?: typeof fetch;
@@ -131,20 +130,4 @@ export const assembleRegionalZip = async (
   }
   signal?.throwIfAborted();
   return zip.close();
-};
-
-/** Saves the ZIP of a published world as a download of the page. */
-export const downloadRegionalZip = async (
-  url: string,
-  { filename, ...options }: RegionalZipOptions & { readonly filename: string },
-): Promise<void> => {
-  const blob = await assembleRegionalZip(url, options);
-  const href = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = href;
-  link.download = filename;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(href), 10_000);
 };

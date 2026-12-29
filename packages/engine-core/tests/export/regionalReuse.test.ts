@@ -3,7 +3,12 @@ import { publishRegional } from '../../../asset-build/src/bundle/regional/publis
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { registerTest } from '../support/pending';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
-import { COMPACT, COMPACT_KIT, deliveryWorld, readIndex } from '../support/regionaldelivery';
+import {
+  COMPACT,
+  COMPACT_KIT,
+  deliveryWorld,
+  readIndex,
+} from '../../../sdk/tests/support/regionaldelivery';
 import { workspace } from '../support/regionalbuild';
 import { withDelivery } from '../support/regionalfaces';
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { generateRuntimeSdk } from '../../../engine-core/src';
 import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 import { runBrowserModule, voxelModuleUrl } from '../../../engine-core/tests/support/chromeHarness';
-import { REGIONAL_PAGE } from '../../../engine-core/tests/support/regionalworld';
+import { REGIONAL_PAGE } from '../support/regionalworld';
 import { registerTest } from '../../../engine-core/tests/support/pending';
 import { soundVariant as variant } from '../../../engine-core/tests/project/harness';
 

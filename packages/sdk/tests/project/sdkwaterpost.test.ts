@@ -6,7 +6,7 @@ import {
   createAshfoxWorldAtmosphere,
   resolveCameraWaterSample,
 } from '../../../library/sdk/three/adapters/v185';
-import { mountWater as mountWorldWater } from '../../../engine-core/tests/support/watermount';
+import { mountWater as mountWorldWater } from '../support/watermount';
 
 const mkW = (name: string, y: number) => {
   const m = new THREE.Mesh(

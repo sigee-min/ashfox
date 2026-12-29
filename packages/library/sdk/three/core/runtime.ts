@@ -1,3 +1,4 @@
+import { resolveRelUrl } from './assetUrl';
 import { loadPoseModule } from './pose';
 import { actorRigPlugin } from './actorPose';
 import type * as THREE from 'three';
@@ -6,13 +7,7 @@ import { bindModelStates, actorEngines, createActorInstance, updateUnmanagedActo
 import { threeAdapter, type AshfoxGltfLoaderLike } from './adapter';
 import { cloneAshfoxScene, createInstancedGroup, createTemplateCache } from './assets';
 import { createCrowdGroup } from './crowd';
-import {
-  verifyGameBytes,
-  applySpawnTransform,
-  CAM_SCRATCH,
-  resolveRelUrl,
-  resolveWorldPos,
-} from './helpers';
+import { verifyGameBytes, applySpawnTransform, CAM_SCRATCH, resolveWorldPos } from './helpers';
 import { createHotReloadHandle } from './hotReload';
 import { readImpactMatrix, type ImpactMatrix } from '../../spec/impact';
 import { createSpriteHandlers } from './sprite';

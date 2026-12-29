@@ -157,28 +157,33 @@ try {
     `quality: apps/bad.js imports private engine module ${engine}/model; use the public engine barrel`,
   ]);
 
-  const rule = manifest.architecture.sourceImportBoundaries.find(
-    (r) => r.source === 'packages/render-core/',
-  );
-  const consumer = path.join(ctxFixture, rule.source, 'src');
-  fs.mkdirSync(consumer, { recursive: true });
-  fs.writeFileSync(
-    path.join(consumer, 'probe.ts'),
-    [
-      "import type { X } from '../../library/sdk/spec/look';",
-      "import { observation } from '../../library/sdk/three/observation';",
-      "readEmbeddedSource('three/core/actor.ts');",
-      "export * from '@ashfox/library/sdk/three/core/runtime';",
-      "type T = import('../../library/sdk/spec/../content/worldLife').T;",
-      "require(/* native */ '@ashfox/sdk/bevy/look');",
-      'import(`../../library/sdk/three/adapters/v185`);',
-    ].join('\n'),
-  );
-  const failures = repositoryPolicyViolations(ctxFixture, {
-    ...scriptPolicy,
-    sourceImportBoundaries: [rule],
-  });
-  assert.equal(failures.filter((message) => message.includes('probe.ts')).length, 4);
+  for (const owner of ['apps/site/', 'packages/render-core/', 'packages/engine-core/']) {
+    const rule = manifest.architecture.sourceImportBoundaries.find((r) => r.source === owner);
+    const consumer = path.join(ctxFixture, owner, 'src');
+    fs.mkdirSync(consumer, { recursive: true });
+    fs.writeFileSync(
+      path.join(consumer, 'probe.ts'),
+      [
+        "import type { X } from '../../../packages/library/sdk/spec/look';",
+        "import { observation } from '../../../packages/library/sdk/three/observation';",
+        "readEmbeddedSource('three/core/actor.ts');",
+        "export * from '@ashfox/library/sdk/three/core/runtime';",
+        "type T = import('../../../packages/library/sdk/spec/../content/worldLife').T;",
+        "require(/* native */ '@ashfox/sdk/bevy/look');",
+        "require(path.join(repoRoot, 'packages/library/sdk/three/core/actor.ts'));",
+        'import(`../../../packages/library/sdk/three/adapters/v185`);',
+      ].join('\n'),
+    );
+    const failures = repositoryPolicyViolations(ctxFixture, {
+      ...scriptPolicy,
+      sourceImportBoundaries: [rule],
+    });
+    assert.equal(
+      failures.filter((message) => message.includes('probe.ts')).length,
+      owner === 'packages/engine-core/' ? 6 : 5,
+      owner,
+    );
+  }
 
   fs.mkdirSync(path.join(ctxFixture, 'docs/showcase/dist'), { recursive: true });
   fs.writeFileSync(path.join(ctxFixture, 'docs/showcase/a.ashfox'), 'model "a" {}\n');

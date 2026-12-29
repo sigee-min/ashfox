@@ -8,7 +8,13 @@ import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { withDelivery } from '../support/regionalfaces';
 import { registerTest } from '../support/pending';
-import { BANDED, KIT, deliveryWorld, NEAR, poolOf } from '../support/regionaldelivery';
+import {
+  BANDED,
+  KIT,
+  deliveryWorld,
+  NEAR,
+  poolOf,
+} from '../../../sdk/tests/support/regionaldelivery';
 
 /** A publication of a regional world is atomic, and the same input gives the same bytes (#3720). */
 const unread = encodeGlbContainer({}, new Uint8Array(0)).subarray(1);

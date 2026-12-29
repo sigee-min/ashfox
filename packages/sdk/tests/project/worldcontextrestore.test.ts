@@ -1,6 +1,6 @@
 import { contextRestore } from '../../../engine-core/tests/support/contextrestore';
 import * as browser from '../../../engine-core/tests/support/chromeHarness';
-import { regionalFixture, REGIONAL_PAGE } from '../../../engine-core/tests/support/regionalworld';
+import { regionalFixture, REGIONAL_PAGE } from '../support/regionalworld';
 import { registerTest } from '../../../engine-core/tests/support/pending';
 
 /** A night world whose atmosphere is switched off while the context is away. */

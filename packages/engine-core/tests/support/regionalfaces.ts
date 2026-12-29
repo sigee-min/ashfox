@@ -6,7 +6,7 @@ import * as spec from '../../../library/sdk/spec/regionalIndex';
 import { ASUB_WIRE } from '../../../library/sdk/spec/worldWire';
 import * as regional from '../../src/compiler/world/regional';
 import { decodePrimitive, parseGlb, readAccessor } from './glb';
-import { built, ready } from './regionaldelivery';
+import { built, ready } from '../../../sdk/tests/support/regionaldelivery';
 
 // Each axis is queried on several borders. Keep its extent and the first corner.
 type Face = { min: number; max: number; low: number; high: number; first: number }[];

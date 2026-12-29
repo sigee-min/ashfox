@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { registerTest } from '../support/pending';
-import { BANDED, deliveryWorld, hosted, resolveScene, WORLD } from '../support/regionaldelivery';
+import {
+  BANDED,
+  deliveryWorld,
+  hosted,
+  resolveScene,
+  WORLD,
+} from '../../../sdk/tests/support/regionaldelivery';
 import { checkDelivery, withDelivery } from '../support/regionalfaces';
 
 registerTest(

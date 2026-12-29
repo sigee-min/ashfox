@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import type { GameFileWire } from '../../spec/gameManifest';
 import { createSpriteBatch, createSpriteScreen } from './spritePlayback';
 import { threeAdapter } from './adapter';
-import { resolveRelUrl, verifyGameBytes } from './helpers';
+import { verifyGameBytes } from './helpers';
+import { resolveRelUrl } from './assetUrl';
 import { readSpriteAtlas, type SpriteAtlasWire } from '../../spec/spriteAtlas';
 import type {
   AshfoxSprite,
