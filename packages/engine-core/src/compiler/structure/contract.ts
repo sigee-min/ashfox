@@ -119,7 +119,11 @@ export interface StructurePanel {
   /** Signed endpoint in degrees or sixteenths of a block, as in the model state table. */
   readonly travel: number;
   readonly opening?: StructureOpeningMeta;
-  readonly source: number | SubVoxelBoxIR;
+  readonly source:
+    | number
+    | (Pick<NonNullable<SubVoxelBoxIR['panel']>, 'profile' | 'axis' | 'offset'> & {
+        readonly boxes: readonly SubVoxelBoxIR[];
+      });
 }
 
 export interface StructureGrid {

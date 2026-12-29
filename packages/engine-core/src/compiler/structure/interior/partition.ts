@@ -46,7 +46,9 @@ const emitPartition = (c: VolCtx, spec: PartitionVolumeSpec): void => {
     c.boxes.push(...clipByColumns(solid, (x, z) => inDoorway(ax ? x : z)));
   }
   if (!spec.doorway_width) return;
-  const leaf = partBoxes(spec.profile.parts, [U, cy - fy, 0]).find((b) => b.part.role === 'door');
+  const parts = partBoxes(spec.profile.parts, [U, cy - fy, 0]).filter(
+    (b) => b.part.role === 'door',
+  );
   // The doorway is already clipped. Round to the nearest sixteenth, ties toward open.
   const travel = spec.doorway_width * U;
   const offset = Math.round(Math.max(0, Math.min(1, spec.open_ratio ?? 0.4)) * travel);
@@ -54,15 +56,24 @@ const emitPartition = (c: VolCtx, spec: PartitionVolumeSpec): void => {
   for (let u = from; u < to; u++) {
     const cell: IntVec3 = ax ? [u, fy / U, spec.at_pos] : [spec.at_pos, fy / U, u];
     c.doorways.push(cell);
-    if (!leaf) continue;
-    const [u0, y0, v0, u1, y1, v1] = leaf.at;
+    const panel: SubVoxelBoxIR['panel'] = {
+      profile: spec.profile.name,
+      cell,
+      axis: spec.axis,
+      travel,
+      offset,
+      state,
+    };
     const start = u * U + offset;
-    const bounds = axialBox(ax, start + u0, fy + y0, fx + v0, start + u1, fy + y1, fx + v1);
-    const id = `pt_${spec.id}_s${u}`;
-    c.boxes.push({
-      ...paintBox(leaf, bounds, c.paint, { id, tag, fixture: 'door', solid: true }),
-      panel: { profile: spec.profile.name, cell, axis: spec.axis, travel, offset, state },
-    });
+    for (const part of parts) {
+      const [u0, y0, v0, u1, y1, v1] = part.at;
+      const bounds = axialBox(ax, start + u0, fy + y0, fx + v0, start + u1, fy + y1, fx + v1);
+      const id = `pt_${spec.id}_s${u}_${part.key}`;
+      c.boxes.push({
+        ...paintBox(part, bounds, c.paint, { id, tag, fixture: 'door' }),
+        panel,
+      });
+    }
   }
 };
 
