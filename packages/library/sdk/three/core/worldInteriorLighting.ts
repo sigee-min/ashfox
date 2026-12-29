@@ -38,7 +38,6 @@ interface Room {
   treadStart: number;
   bounds: THREE.Box3;
   offset: number;
-  capacity: number;
   sky: number;
   surface: number;
   returnGain: number;
@@ -149,11 +148,6 @@ const place = (
         .reduce((bounds, op) => bounds.union(moved(op.rect)), box.clone()),
       portals: [],
       offset: 0,
-      // Each covered slab can split the clear portion of the reveal.
-      capacity: r.openings.reduce(
-        (n, o) => n + (o.kind === 'door' ? 1 + 4 * o.blockers.length : 0),
-        0,
-      ),
       sky: 0,
       surface: 0,
       returnGain: 1,
@@ -254,16 +248,19 @@ const measureRoom = (room: Room) => {
   room.returnGain = 1 / (1 - retained);
 };
 
-const roomLength = (r: Room) => 4 + 3 * r.capacity + 2 * (r.runs.length + r.recesses.length);
-function roomWords(r: Room) {
-  const values: number[] = [];
-  const push = (v: THREE.Vector3, w: number) => values.push(v.x, v.y, v.z, w);
-
+function writeRoom(data: Float32Array, r: Room) {
+  let at = r.offset * 4;
+  const push = (v: THREE.Vector3, w: number) => {
+    v.toArray(data, at);
+    data[at + 3] = w;
+    at += 4;
+  };
   const end = r.offset + 4 + 3 * r.portals.length;
   push(r.box.min, end);
   push(r.box.max, end + 2 * r.runs.length);
-  values.push(r.surface, r.returnGain, r.start, pane);
-  values.push(r.bounds.min.x, r.bounds.min.z, r.bounds.max.x, r.bounds.max.z);
+  data.set([r.surface, r.returnGain, r.start, pane], at);
+  data.set([r.bounds.min.x, r.bounds.min.z, r.bounds.max.x, r.bounds.max.z], at + 4);
+  at += 8;
   for (const p of r.portals) {
     // A positive address links rooms. Exterior panes store the signed split.
     push(p.box.min, p.next?.offset ?? -p.split);
@@ -279,7 +276,10 @@ function roomWords(r: Room) {
     push(b.max, 0);
   }
 
-  return values;
+  r.grid.toArray(data, r.start * 4);
+  const start = 4 * (r.start + 1);
+  data.set(r.masks, start);
+  r.masks = data.subarray(start, start + r.masks.length);
 }
 
 // Each texel is a vec4. The first row indexes eight-block ground cells by
@@ -289,46 +289,33 @@ const pack = (rooms: Room[], cell: number) => {
   let at = 256;
   for (const r of rooms) {
     r.offset = at;
-    r.capacity = Math.max(r.capacity, r.portals.length);
-    at += roomLength(r);
+    at += 4 + 3 * r.portals.length + 2 * (r.runs.length + r.recesses.length);
     for (let x = Math.floor(r.bounds.min.x / cell); x <= Math.floor(r.bounds.max.x / cell); x++)
       for (let z = Math.floor(r.bounds.min.z / cell); z <= Math.floor(r.bounds.max.z / cell); z++)
         buckets[(x + 31 * z) & 255]!.add(r);
   }
-  const values = new Array<number>(256 * 4).fill(0);
+  let count = buckets.reduce((n, bucket) => n + bucket.size, at);
   for (const r of rooms) {
-    for (const value of roomWords(r)) values.push(value);
-    while (values.length < 4 * (r.offset + roomLength(r))) values.push(0);
+    r.start = count + 2 * r.fixtures.length;
+    count = r.start + 1 + r.masks.length / 4;
   }
+  const rows = Math.ceil(count / 256);
+  const data = new Float32Array(rows * 1024);
+  for (const r of rooms) writeRoom(data, r);
+
   // Reject the whole column or a single floor before fetching room geometry.
   buckets.forEach((bucket, i) => {
     if (!bucket.size) return;
-    values[4 * i] = values.length / 4;
+    const start = at;
     let low = Infinity,
       high = -Infinity;
     for (const r of bucket) {
       low = Math.min(low, r.bounds.min.y);
       high = Math.max(high, r.bounds.max.y);
-      values.push(r.offset, r.recesses.length, r.bounds.min.y, r.bounds.max.y);
+      data.set([r.offset, r.recesses.length, r.bounds.min.y, r.bounds.max.y], 4 * at++);
     }
-    values[4 * i + 2] = low;
-    values[4 * i + 3] = high;
-    values[4 * i + 1] = values.length / 4;
+    data.set([start, at, low, high], 4 * i);
   });
-  let count = values.length / 4;
-  for (const room of rooms) {
-    count += 2 * room.fixtures.length;
-    room.start = count;
-    values[room.offset * 4 + 10] = count;
-    count += 1 + room.masks.length / 4;
-  }
-  const rows = Math.ceil(count / 256);
-  const data = new Float32Array(rows * 1024);
-  data.set(values);
-  for (const room of rooms) {
-    room.grid.toArray(data, room.start * 4);
-    data.set(room.masks, 4 * (room.start + 1));
-  }
   const texture = new THREE.DataTexture(data, 256, rows, THREE.RGBAFormat, THREE.FloatType);
   texture.needsUpdate = true;
   // Three applies update ranges even on allocation. Upload the complete room index
@@ -498,10 +485,7 @@ const refresh = (
     if (previous[i]?.source.data.room || slot.entry?.source.data.room) changed = true;
     previous[i] = slot.entry;
     for (const room of rooms)
-      if (transfer(room, slot, i)) {
-        table.data.set(room.masks, 4 * (room.start + 1));
-        table.update(4 * (room.start + 1), room.masks.length);
-      }
+      if (transfer(room, slot, i)) table.update(4 * (room.start + 1), room.masks.length);
   }
   previous.length = slots.length;
   return changed;
