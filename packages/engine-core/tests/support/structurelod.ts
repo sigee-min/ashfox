@@ -5,7 +5,7 @@ import { buildStructureGlbBytes } from '../../src/export/targets/gltf/structure/
 import { assertValidGlb, parseGlbJson } from './glb';
 import { showcaseEntryNames, sliceShowcaseWorkspaceCached } from './showcasecache';
 
-export const assertShowcaseStructureLods = async (scale: boolean): Promise<void> => {
+export const assertShowcaseStructureLods = async (scale: boolean) => {
   const entries = showcaseEntryNames('structures');
   assert.ok(entries.length >= 2);
   const names = scale ? entries.slice(2) : entries.slice(0, 2);
@@ -60,4 +60,5 @@ export const assertShowcaseStructureLods = async (scale: boolean): Promise<void>
 
     await assertValidGlb(glbBytes, s.id, { allowWarnings: false });
   }
+  return products.find((p) => p.entry.entryName === names[0])!;
 };

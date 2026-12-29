@@ -9,8 +9,6 @@ import {
   loadSlicedShowcaseWorkspace,
 } from './showcasecache';
 
-const BATCH = 4;
-
 export const meshVertCount = (doc: GlbDoc, meshIdx: number | undefined): number => {
   if (meshIdx === undefined) return 0;
   return (doc.meshes[meshIdx]?.primitives ?? []).reduce(
@@ -22,7 +20,7 @@ export const meshVertCount = (doc: GlbDoc, meshIdx: number | undefined): number 
 export const testShowcaseInteriorsInGlb = async (
   structures: string[],
   input?: ReturnType<typeof loadShowcaseWorkspaceCached>,
-): Promise<void> => {
+) => {
   const slice = loadSlicedShowcaseWorkspace({ structures }, {}, input);
   const compiled = compileDirectoryDiskCached(slice.cfg, slice.files);
   for (const name of structures) {
@@ -46,13 +44,14 @@ export const testShowcaseInteriorsInGlb = async (
     );
     await assertValidGlb(glb, name, { allowWarnings: false });
   }
+  return compiled.products;
 };
 
 /**
  * Every structure that furnishes a room: the showcase and `trim_room`, which is authored outside std
- * and the showcase. `BATCH` sources per compile bound the time and memory of each step.
+ * and the showcase.
  */
-export const testInteriorLayoutsInGlb = async (): Promise<number> => {
+export const testInteriorLayoutsInGlb = async (group: 'root' | 'nested') => {
   const { cfg, files: showcase } = loadShowcaseWorkspaceCached();
   const authored = ['models/test_plinth', 'structures/trim_room'].map((name) => ({
     path: `assets/${name}.ashfox`,
@@ -67,15 +66,22 @@ export const testInteriorLayoutsInGlb = async (): Promise<number> => {
   const furnished = files
     .filter((f) => f.path.startsWith(`${structures.root}/`) && /^\s*interior \{/m.test(f.source))
     .map((f) => f.path.slice(structures.root.length + 1));
-  const names = furnished.map((file) => path.basename(file, '.ashfox'));
-  structures.manifest.entries = furnished.map((file, i) => ({ name: names[i]!, path: file }));
+  const entries = furnished.map((file) => ({ name: path.basename(file, '.ashfox'), path: file }));
+  structures.manifest.entries = entries;
+  const names = entries
+    .filter((entry) => (entry.path.includes('/') ? 'nested' : 'root') === group)
+    .map((entry) => entry.name);
   structures.manifest.modules = structures.manifest.modules.filter(
     (m: { path: string }) => !furnished.includes(m.path),
   );
   const input = { cfg: JSON.stringify(config), files };
-  for (let i = 0; i < names.length; i += BATCH) {
-    await testShowcaseInteriorsInGlb(names.slice(i, i + BATCH), input);
-  }
+  const products = await testShowcaseInteriorsInGlb(names, input);
+  console.log(`interior GLB ok (${group}: ${names.length} room layouts)`);
+  if (group === 'root') testSplitRails(input);
+  return products;
+};
+
+const testSplitRails = (input: ReturnType<typeof loadShowcaseWorkspaceCached>): void => {
   // Two separated rails turned east between runs of solid wall.
   const slice = loadSlicedShowcaseWorkspace({ structures: ['trim_room'] }, {}, input);
   const split = slice.files.map(({ path, source }) => ({
@@ -107,5 +113,4 @@ export const testInteriorLayoutsInGlb = async (): Promise<number> => {
     [82, 48, 66, 94, 52, 68],
     [80, 64, 64, 96, 80, 80],
   ]);
-  return names.length;
 };

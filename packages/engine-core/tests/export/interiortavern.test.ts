@@ -4,7 +4,6 @@ import { parseGlbJson } from '../support/glb';
 import { testInteriorLayoutsInGlb } from '../support/interiorglb';
 import { testStructureCatalog } from '../support/look';
 import { registerTest } from '../support/pending';
-import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 
 type Playback = { clip: number; duration: number; looping: boolean };
 type Timing = { extras: { ashfoxDurationSeconds: number; ashfoxLoop: string } };
@@ -49,10 +48,9 @@ const testSunShaftOpenings = (): void => {
 };
 
 registerTest(
-  testInteriorLayoutsInGlb().then((layouts) => {
+  testInteriorLayoutsInGlb('root').then((products) => {
     testSunShaftOpenings();
     // Both SDKs start the fireplace and pendant from the placement's GLB extras.
-    const { products } = sliceShowcaseWorkspaceCached({ structures: ['kiln_hall'] });
     const hall = products.find((p) => p.kind === 'structure' && p.entry.entryName === 'kiln_hall');
     assert.ok(hall?.kind === 'structure');
     const doc = parseGlbJson(buildStructureGlbBytes(hall.structure, { includeLods: false }));
@@ -74,6 +72,5 @@ registerTest(
       clips.add(prop.clip);
     }
     assert.equal(clips.size, 2, 'fireplace and pendant must play independently');
-    console.log(`interior GLB ok (${layouts} room layouts)`);
   }),
 );
