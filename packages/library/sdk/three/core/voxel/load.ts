@@ -5,6 +5,7 @@ import type { VoxelModelBlock } from './runtime';
 import * as THREE from 'three';
 import { threeAdapter } from '../adapter';
 import { checkVoxel } from '../../../spec/regionalVoxels';
+import { VoxelPageError } from '../../../spec/voxelRecords';
 import {
   regionalTileKey,
   type RegionalTileRecord,
@@ -107,6 +108,12 @@ async function voxelWaitForFence(
   checkVoxel(available());
 }
 
+function rejectVoxelCover(error: unknown, current: boolean, remember: () => void) {
+  if (!current) return;
+  if (error instanceof VoxelPageError && error.intrinsic) remember();
+  throw error;
+}
+
 function stageVoxelCover(
   linked: VoxelView,
   open: (
@@ -123,6 +130,7 @@ function stageVoxelCover(
   operations: VoxelOperations,
 ) {
   let pending: AbortController | undefined;
+  let rejected: { cover: VoxelCover; revision: number; failure: Promise<void> } | undefined;
   let loading: Promise<void> | undefined,
     requested = active;
   const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -138,6 +146,7 @@ function stageVoxelCover(
     'webglcontextlost',
     () => {
       releaseFence();
+      rejected = undefined;
       pending?.abort();
       linked.arena.dispose();
     },
@@ -182,6 +191,7 @@ function stageVoxelCover(
       linked.publish();
       operations.reindex();
       active = cover;
+      rejected = undefined;
     };
   }
   async function replace(pins: ReadonlySet<string>, scope: AbortSignal) {
@@ -202,14 +212,22 @@ function stageVoxelCover(
     if (loading || !available() || settled()) return loading;
     const cover = requested;
     const revision = linked.runtime.revision;
+    // stage retains the cover identity while its page signature is unchanged.
+    if (rejected?.cover === cover && rejected.revision === revision) return rejected.failure;
     pending = new AbortController();
     const scope = AbortSignal.any([signal, pending.signal]);
     loading = voxelWaitForFence(gl, fence, scope, available)
       .then(() => prepare(cover, scope))
       .then((publish) => publish())
-      .catch((error) => {
-        if (!scope.aborted && available() && revision === linked.runtime.revision) throw error;
-      })
+      .catch((error) =>
+        rejectVoxelCover(
+          error,
+          !scope.aborted && available() && revision === linked.runtime.revision,
+          () => {
+            rejected = { cover, revision, failure: loading! };
+          },
+        ),
+      )
       .finally(() => {
         pending = undefined;
         loading = undefined;
