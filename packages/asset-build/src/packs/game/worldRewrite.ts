@@ -5,6 +5,7 @@ import { align4, clamp01 } from '@ashfox/internal-contracts';
 import {
   accessorByteSpan,
   compactBufferViews,
+  forEachPrimMaterialRef,
   relativePackUri,
   type GlbJson,
   type GlbMaterial,
@@ -290,18 +291,6 @@ const pruneUnusedTexturesAndImages = (gltf: GlbJson): void => {
   gltf.samplers = sampTable.kept;
 };
 
-const forEachPrimMaterialRef = (
-  prim: NonNullable<GlbJson['meshes']>[number]['primitives'][number],
-  visit: (matIndex: number, update: (next: number) => void) => void,
-): void => {
-  if (prim.material !== undefined) visit(prim.material, (next) => (prim.material = next));
-  for (const mapping of prim.extensions?.KHR_materials_variants?.mappings ?? []) {
-    if (typeof mapping.material === 'number') {
-      visit(mapping.material, (next) => (mapping.material = next));
-    }
-  }
-};
-
 const collectUsedMaterialIndices = (gltf: GlbJson): Set<number> => {
   const used = new Set<number>();
   for (const mesh of gltf.meshes ?? []) {
@@ -312,7 +301,7 @@ const collectUsedMaterialIndices = (gltf: GlbJson): Set<number> => {
   return used;
 };
 
-const deduplicateAndPruneMaterials = (gltf: GlbJson): number => {
+const deduplicateAndPruneMaterials = (gltf: GlbJson): void => {
   const usedMatIndices = collectUsedMaterialIndices(gltf);
   const deduped: GlbMaterial[] = [];
   const matKeyToIdx = new Map<string, number>();
@@ -336,7 +325,6 @@ const deduplicateAndPruneMaterials = (gltf: GlbJson): number => {
   }
   gltf.materials = deduped;
   pruneUnusedTexturesAndImages(gltf);
-  return deduped.length;
 };
 
 const pruneExt = (list: readonly string[] | undefined): string[] | undefined => {
@@ -444,17 +432,16 @@ const buildRewrittenMaterial = (
 export const rewritePropGlbInPlace = (
   prop: PropRewriteTarget,
   matPlan: ReadonlyMap<number, MaterialRewritePlan>,
-): number => {
+): void => {
   remapPropUvs(prop, matPlan);
   const ensure = indexAtlasTextures(prop);
   const mats = prop.gltf.materials!;
   for (const [matIndex, plan] of matPlan.entries()) {
     mats[matIndex] = buildRewrittenMaterial(ensure, mats[matIndex]!, plan);
   }
-  const materialsAfter = deduplicateAndPruneMaterials(prop.gltf);
+  deduplicateAndPruneMaterials(prop.gltf);
   stripUnusedTextureTransformExt(prop.gltf);
   prop.dirty = true;
-  return materialsAfter;
 };
 
 /** Compacts retained bufferViews once and encodes a dirty GLB target. */

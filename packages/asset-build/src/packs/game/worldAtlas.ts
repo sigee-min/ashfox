@@ -22,26 +22,8 @@ import {
   type PropRewriteTarget,
 } from './worldRewrite';
 
-interface WorldPropAtlasOptions {
-  readonly enabled?: boolean;
-  readonly propPaths?: ReadonlySet<string>;
-  readonly padding?: number;
-  readonly maxAtlasSize?: number;
-  readonly atlasBasePath?: string;
-  readonly mrAtlasPath?: string;
-  readonly normalAtlasPath?: string;
-}
-
-interface WorldPropAtlasStats {
-  readonly propsPacked: number;
-  readonly texturesMerged: number;
-  readonly materialsBefore: number;
-  readonly materialsAfter: number;
-  readonly atlasWidth: number;
-  readonly atlasHeight: number;
-  readonly hasMrAtlas: boolean;
-  readonly hasNormalAtlas: boolean;
-}
+const PROP_ATLAS_PADDING = 2;
+const PROP_ATLAS_MAX_SIZE = 2048;
 
 type AtlasSlotData = Pick<
   EligibleMaterial,
@@ -117,18 +99,14 @@ const resolveAtlasPaths = (
   idx: number,
   hasMr: boolean,
   hasNormal: boolean,
-  options: WorldPropAtlasOptions,
   occupiedLower: Set<string>,
 ) => {
-  const pref = (suffix: string, override?: string) =>
-    idx === 0
-      ? (override ?? `shared/world_props_${suffix}atlas.png`)
-      : `shared/world_props_${filter}_${suffix}atlas.png`;
+  const prefix = idx === 0 ? 'shared/world_props_' : `shared/world_props_${filter}_`;
   return {
-    basePath: pickUnoccupiedPath(pref('', options.atlasBasePath), occupiedLower),
-    mrPath: hasMr ? pickUnoccupiedPath(pref('mr_', options.mrAtlasPath), occupiedLower) : undefined,
+    basePath: pickUnoccupiedPath(`${prefix}atlas.png`, occupiedLower),
+    mrPath: hasMr ? pickUnoccupiedPath(`${prefix}mr_atlas.png`, occupiedLower) : undefined,
     normalPath: hasNormal
-      ? pickUnoccupiedPath(pref('normal_', options.normalAtlasPath), occupiedLower)
+      ? pickUnoccupiedPath(`${prefix}normal_atlas.png`, occupiedLower)
       : undefined,
   };
 };
@@ -206,7 +184,6 @@ const buildSingleFilterAtlas = (
   filter: 'nearest' | 'linear',
   slotMap: ReadonlyMap<string, AtlasSlotData>,
   idx: number,
-  options: WorldPropAtlasOptions,
   inspection: AtlasInspection,
   occupiedLower: Set<string>,
 ): { readonly atlas: BuiltWorldAtlas; readonly artifacts: Artifact[] } | null => {
@@ -237,7 +214,7 @@ const buildSingleFilterAtlas = (
     );
     blitSlotAuxLayers(data, rect, packed.width, padding, mrRgba, normalRgba);
   }
-  const paths = resolveAtlasPaths(filter, idx, hasMr, hasNormal, options, occupiedLower);
+  const paths = resolveAtlasPaths(filter, idx, hasMr, hasNormal, occupiedLower);
   const artifacts: Artifact[] = [
     { path: paths.basePath, bytes: encodePackPng(packed.width, packed.height, baseRgba) },
   ];
@@ -262,7 +239,6 @@ const buildSingleFilterAtlas = (
 const buildGroupAtlases = (
   eligible: readonly EligibleMaterial[],
   inspection: AtlasInspection,
-  options: WorldPropAtlasOptions,
   occupiedLower: Set<string>,
 ): {
   readonly atlases: Map<'nearest' | 'linear', BuiltWorldAtlas>;
@@ -272,31 +248,13 @@ const buildGroupAtlases = (
   const textures: Artifact[] = [];
   let pageIdx = 0;
   for (const [filter, slotMap] of collectFilterGroups(eligible)) {
-    const built = buildSingleFilterAtlas(
-      filter,
-      slotMap,
-      pageIdx,
-      options,
-      inspection,
-      occupiedLower,
-    );
+    const built = buildSingleFilterAtlas(filter, slotMap, pageIdx, inspection, occupiedLower);
     if (!built) continue;
     atlases.set(filter, built.atlas);
     textures.push(...built.artifacts);
     pageIdx += 1;
   }
   return { atlases, textures: textures.sort((a, b) => compareText(a.path, b.path)) };
-};
-
-const EMPTY_PROP_ATLAS_STATS: WorldPropAtlasStats = {
-  propsPacked: 0,
-  texturesMerged: 0,
-  materialsBefore: 0,
-  materialsAfter: 0,
-  atlasWidth: 0,
-  atlasHeight: 0,
-  hasMrAtlas: false,
-  hasNormalAtlas: false,
 };
 
 const buildMaterialPlans = (
@@ -323,17 +281,12 @@ const buildMaterialPlans = (
   return planByProp;
 };
 
-const prepareAtlases = (
-  props: readonly PropRewriteTarget[],
-  allFilePaths: readonly string[],
-  options: WorldPropAtlasOptions,
-) => {
-  const inspection = createAtlasInspection(options.padding ?? 2, options.maxAtlasSize ?? 2048);
+const prepareAtlases = (props: readonly PropRewriteTarget[], allFilePaths: readonly string[]) => {
+  const inspection = createAtlasInspection(PROP_ATLAS_PADDING, PROP_ATLAS_MAX_SIZE);
   try {
     const eligible = props.flatMap((prop, index) => inspectPropMaterials(prop, index, inspection));
-
     const occupiedLower = new Set(allFilePaths.map((p) => p.toLowerCase()));
-    return { eligible, ...buildGroupAtlases(eligible, inspection, options, occupiedLower) };
+    return { eligible, ...buildGroupAtlases(eligible, inspection, occupiedLower) };
   } finally {
     inspection.clear();
   }
@@ -346,33 +299,13 @@ const prepareAtlases = (
 export const packSharedWorldPropAtlasInPlace = (
   props: readonly PropRewriteTarget[],
   allFilePaths: readonly string[],
-  options: WorldPropAtlasOptions = {},
-): { readonly sharedTextures: readonly Artifact[]; readonly stats: WorldPropAtlasStats } => {
-  if (options.enabled === false || props.length < 2) {
-    return { sharedTextures: [], stats: EMPTY_PROP_ATLAS_STATS };
-  }
-  const { eligible, atlases, textures } = prepareAtlases(props, allFilePaths, options);
-  if (atlases.size === 0) return { sharedTextures: [], stats: EMPTY_PROP_ATLAS_STATS };
+): readonly Artifact[] => {
+  if (props.length < 2) return [];
+  const { eligible, atlases, textures } = prepareAtlases(props, allFilePaths);
+  if (atlases.size === 0) return [];
   const planByProp = buildMaterialPlans(eligible, atlases);
-  let materialsBefore = 0;
-  let materialsAfter = 0;
   for (const [propIndex, matPlan] of planByProp.entries()) {
-    const prop = props[propIndex]!;
-    materialsBefore += prop.gltf.materials?.length ?? 0;
-    materialsAfter += rewritePropGlbInPlace(prop, matPlan);
+    rewritePropGlbInPlace(props[propIndex]!, matPlan);
   }
-  const primaryAtlas = atlases.get('nearest') ?? atlases.values().next().value!;
-  return {
-    sharedTextures: textures,
-    stats: {
-      propsPacked: planByProp.size,
-      texturesMerged: [...atlases.values()].reduce((sum, a) => sum + a.slotByKey.size, 0),
-      materialsBefore,
-      materialsAfter,
-      atlasWidth: primaryAtlas.width,
-      atlasHeight: primaryAtlas.height,
-      hasMrAtlas: [...atlases.values()].some((a) => a.mrPath !== undefined),
-      hasNormalAtlas: [...atlases.values()].some((a) => a.normalPath !== undefined),
-    },
-  };
+  return textures;
 };

@@ -1,17 +1,17 @@
+import { parseGlbContainer } from '@ashfox/engine-core/exports/atlas';
 import { compareText } from '@ashfox/internal-contracts';
 import type { Artifact } from '../../bundle/contract';
 import { digest } from '../../shared/digest';
 import type { GameGlbStageResult } from './contract';
-import { parseGlb, relativePackUri } from './glbCodec';
+import { relativePackUri, type GlbJson } from './glbCodec';
 import { embeddedPngBytes, rangeKey } from './glbView';
 import { packSharedWorldPropAtlasInPlace } from './worldAtlas';
 import { finalizeGlbTarget, type PropRewriteTarget } from './worldRewrite';
 
 const deduplicateParsedGlbTextures = (
   targets: readonly PropRewriteTarget[],
-  enabled = true,
 ): readonly Artifact[] => {
-  if (!enabled || targets.length < 2) return [];
+  if (targets.length < 2) return [];
   const sharedByPath = new Map<string, Uint8Array>();
   for (const target of targets) {
     const { gltf, binChunk } = target;
@@ -54,7 +54,7 @@ const parseGlbStageTargets = (
   const parsedAll: PropRewriteTarget[] = [];
   const staticProps: PropRewriteTarget[] = [];
   for (const { file, fileIndex } of candidates) {
-    const parsed = parseGlb(file.bytes);
+    const parsed = parseGlbContainer<GlbJson>(file.bytes);
     if (!parsed) continue;
     const target: PropRewriteTarget = {
       fileIndex,
@@ -78,16 +78,14 @@ export const defaultGlbStageTransform = (
   if (!deduplicate) return { files, sharedTextures: [] };
   const { parsedAll, staticProps } = parseGlbStageTargets(files, propGlbPaths);
   if (parsedAll.length < 2) return { files, sharedTextures: [] };
-  const atlased =
+  const atlasedTextures =
     packAtlases && staticProps.length >= 2
       ? packSharedWorldPropAtlasInPlace(
           staticProps,
           files.map((f) => f.path),
-          { propPaths: propGlbPaths },
         )
-      : { sharedTextures: [] as readonly Artifact[] };
-  const dedupedTextures = deduplicateParsedGlbTextures(parsedAll, deduplicate);
-  const sharedTextures = [...atlased.sharedTextures, ...dedupedTextures];
+      : [];
+  const sharedTextures = [...atlasedTextures, ...deduplicateParsedGlbTextures(parsedAll)];
   if (!parsedAll.some((target) => target.dirty)) return { files, sharedTextures };
   const outFiles = [...files];
   for (const target of parsedAll) {
