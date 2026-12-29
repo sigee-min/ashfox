@@ -1,14 +1,8 @@
 import { add3, cross3, scale3, sub3 } from '../math/vec3';
 import type { BakedChannel, BakedKey, JointLimits, Quat, SecondarySpec } from './contract';
 import type { Vec3 } from '../model/identity';
-import {
-  IDENTITY_QUAT,
-  conjugateQuat,
-  mulQuat,
-  quatFromRotVec,
-  quatToRotVec,
-  rotateVec3ByQuat,
-} from './quat';
+import { rotateVec3ByQuat } from '../model/transform';
+import { IDENTITY_QUAT, conjugateQuat, mulQuat, quatFromRotVec, quatToRotVec } from './quat';
 
 export const SPRING_SUBSTEP_HZ = 120;
 const STEP_DT = 1 / SPRING_SUBSTEP_HZ;

@@ -1,5 +1,4 @@
 import { compareText, declFailure } from '@ashfox/internal-contracts';
-import { decimateQuatSamples, decimateVec3Samples } from '../../../animation/bake';
 import { pinDeathAnimationsToGround } from '../../../animation/deathPin';
 import { canonicalJsonString } from '../../../canonicalJson';
 import { isArmorPieceMetaSchema, validateArmorClearance } from '../../../hooks/armor/contract';
@@ -712,13 +711,7 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
     rig.expressionSpecsByClipId,
   );
   if (!expressions.ok) return failWith(expressions.diagnostics);
-  const animations = pinDeathAnimationsToGround(
-    rig.bones,
-    geometry.nodes,
-    rig.animations,
-    decimateVec3Samples,
-    decimateQuatSamples,
-  );
+  const animations = pinDeathAnimationsToGround(rig.bones, geometry.nodes, rig.animations);
   const finalized = finalizeCompiledModel(
     instantiated.ir,
     rig.bones,

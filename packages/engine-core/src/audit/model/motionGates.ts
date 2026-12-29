@@ -1,7 +1,7 @@
 import type { BakedClip, Quat } from '../../animation/contract';
 import { deathPartition, isDeathCollapseClip } from '../../animation/deathPin';
 import { EPS } from '../../animation/footLock';
-import { quatAngleDeg, rotateVec3ByQuat } from '../../animation/quat';
+import { quatAngleDeg } from '../../animation/quat';
 import {
   buildChannelLookup,
   prepareBonePoseSampler,
@@ -12,6 +12,7 @@ import { createLazyValue } from '../../lazy';
 import type { CompiledModel } from '../../model/compiled';
 import type { AnimationClip } from '../../model/motion';
 import type { BoneNode } from '../../model/scene';
+import { rotateVec3ByQuat } from '../../model/transform';
 import type { AuditObb } from './geometry';
 import { transformObb } from './poseObb';
 import { checksAim, MAX_STANCE_TIP_BACKWARD_Z } from './weaponGripAxis';

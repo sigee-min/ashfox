@@ -1,5 +1,4 @@
 import { compareText, round2 } from '@ashfox/internal-contracts';
-import { rotateVec3ByQuat } from '../../animation/quat';
 import type { WorldPose } from '../../animation/worldPose';
 import { closestPointOnObb, nearestObb } from '../../math/obb';
 import { dot3 } from '../../math/vec3';
@@ -7,6 +6,7 @@ import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
 import type { BoneNode, SceneNode } from '../../model/scene';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
+import { rotateVec3ByQuat } from '../../model/transform';
 import {
   makeAuditGate,
   makeIssueGate,

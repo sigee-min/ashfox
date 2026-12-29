@@ -1,4 +1,4 @@
-import { compileTimeline } from '../../../../animation/timeline';
+import type { CueBoundary } from '../../../../../../library/sdk/language/motion';
 import { compareText } from '@ashfox/internal-contracts';
 import type { AnimationClip, ProjectDocument, TransformChannel } from '../../../../model';
 import type { ExportAdaptedDocument } from '../../../adapter';
@@ -520,6 +520,25 @@ const emittedChannels = (
 ): readonly PreparedChannel[] => {
   const animated = prepared.filter((entry) => !isPrunableChannel(entry, context));
   return animated.length > 0 ? animated : prepared.slice(0, 1);
+};
+
+const CUE_EDGE_PRIORITY = { close: 0, open: 1, point: 2 } as const;
+
+/** Expand only after retiming. Stable sorting preserves source order even for tied closes. */
+const compileTimeline = ({ durationSeconds, cues }: AnimationClip): CueBoundary[] => {
+  const boundaries: CueBoundary[] = [];
+  for (const { time, endTime, ...event } of cues ?? []) {
+    boundaries.push({
+      ...event,
+      phase: time / durationSeconds,
+      edge: endTime === undefined ? 'point' : 'open',
+    });
+    if (endTime !== undefined)
+      boundaries.push({ ...event, phase: endTime / durationSeconds, edge: 'close' });
+  }
+  return boundaries.sort(
+    (a, b) => a.phase - b.phase || CUE_EDGE_PRIORITY[a.edge] - CUE_EDGE_PRIORITY[b.edge],
+  );
 };
 
 const compileGltfClip = (clip: AnimationClip, context: ClipContext): GltfAnimation | null => {

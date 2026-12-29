@@ -23,8 +23,11 @@ import {
   quatAngleDeg,
   quatFromEulerXyzDeg,
 } from '../../../animation/quat';
-import { IkConstraintError } from '../../../animation/ik';
-import { evaluateFootLockGates, type FootLockGateSpec } from '../../../animation/footLock';
+import {
+  evaluateFootLockGates,
+  IkConstraintError,
+  type FootLockGateSpec,
+} from '../../../animation/footLock';
 import { bindRetarget } from '../../../animation/retarget';
 import { MotionBakeBudgetError } from '../../../animation/schedule';
 import { MotionTimingError } from '../../../animation/timing';

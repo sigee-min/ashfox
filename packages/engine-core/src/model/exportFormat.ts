@@ -132,7 +132,7 @@ export type MinecraftJavaBlockExportProfile = Readonly<
   }
 >;
 
-export type MinecraftActorDeliveryFields = Readonly<{
+type MinecraftActorDeliveryFields = Readonly<{
   namespace: string;
   modelPath: string;
   animationPath: string;

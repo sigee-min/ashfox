@@ -1,4 +1,3 @@
-import { rotateVec3ByQuat } from '../../animation/quat';
 import {
   buildChannelLookup,
   localVectorOf,
@@ -10,6 +9,7 @@ import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
 import type { BoneNode } from '../../model/scene';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
+import { rotateVec3ByQuat } from '../../model/transform';
 import type { AuditGateIssue } from '../contract';
 import type { AuditObb } from './geometry';
 import { collectClipSampleTimes } from './poseObb';

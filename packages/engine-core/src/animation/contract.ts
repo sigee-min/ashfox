@@ -48,7 +48,7 @@ export interface RigJoint extends JointBinding {
   readonly limits?: JointLimits;
 }
 
-export interface ChainSpec {
+interface ChainSpec {
   readonly id: string;
   readonly joints: readonly string[];
 }
@@ -233,7 +233,7 @@ export interface LayerSpec {
 export type CueEvent = Readonly<MotionCue>;
 export type ContactCue = Omit<CueEvent, 'eventId'>;
 
-export interface JointPose {
+interface JointPose {
   readonly position?: Vec3;
   readonly rotationDeg?: Vec3;
   readonly scale?: Vec3;

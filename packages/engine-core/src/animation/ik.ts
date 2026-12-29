@@ -1,5 +1,7 @@
-import { add3, cross3, dot3, length3, mul3, normalize3, scale3, sub3 } from '../math/vec3';
+import { mulMat3Vec3 } from '../math/affine';
+import { add3, cross3, dot3, length3, lerp3, mul3, normalize3, scale3, sub3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
+import { rotateVec3ByQuat } from '../model/transform';
 import type { ClipSpec, IkLimbSpec, Quat, RigJoint } from './contract';
 import type { LimbConstraint } from './layers';
 import {
@@ -13,17 +15,10 @@ import {
   quatBetweenVectors,
   quatFromAxisAngle,
   quatToRotVec,
-  rotateVec3ByQuat,
   slerpQuat,
 } from './quat';
 import { computeRestWorldTransforms, writeWorldTransforms, type RigJointIndex } from './rigIndex';
-import {
-  IDENTITY_WORLD,
-  invertMat3,
-  localVectorOf,
-  mulMat3Vec3,
-  type WorldPose,
-} from './worldPose';
+import { IDENTITY_WORLD, invertMat3, localVectorOf, type WorldPose } from './worldPose';
 import {
   EPS,
   IkConstraintError,
@@ -31,8 +26,6 @@ import {
   solveTwoBoneIk,
   type ResolvedFootLockTarget,
 } from './footLock';
-
-export { IkConstraintError };
 
 const REACH_EPS = 1e-4;
 const REFINE_DRIFT_TOL = 0.00015;
@@ -573,17 +566,9 @@ const lerpPose = (
     const pa = a[id]!;
     const pb = b[id]!;
     out[id] = {
-      position: [
-        pa.position[0] + (pb.position[0] - pa.position[0]) * u,
-        pa.position[1] + (pb.position[1] - pa.position[1]) * u,
-        pa.position[2] + (pb.position[2] - pa.position[2]) * u,
-      ],
+      position: lerp3(pa.position, pb.position, u),
       rotation: slerpQuat(pa.rotation, pb.rotation, u),
-      scale: [
-        pa.scale[0] + (pb.scale[0] - pa.scale[0]) * u,
-        pa.scale[1] + (pb.scale[1] - pa.scale[1]) * u,
-        pa.scale[2] + (pb.scale[2] - pa.scale[2]) * u,
-      ],
+      scale: lerp3(pa.scale, pb.scale, u),
     };
   }
   return out;
@@ -678,12 +663,6 @@ const solveFrameGroup = (
   }
 };
 
-const lerpMidVec3 = (a: Vec3, b: Vec3): Vec3 => [
-  0.5 * (a[0] + b[0]),
-  0.5 * (a[1] + b[1]),
-  0.5 * (a[2] + b[2]),
-];
-
 const midpointLockError = (
   plans: readonly PreparedConstraintPlan[],
   idx: number,
@@ -698,8 +677,7 @@ const midpointLockError = (
     }
     const pos = worldBuf.get(plan.geo.endJoint.id)?.pos;
     if (!pos) continue;
-    const mid = lerpMidVec3(aT.target, bT.target);
-    const d = Math.hypot(pos[0] - mid[0], pos[1] - mid[1], pos[2] - mid[2]);
+    const d = length3(sub3(pos, lerp3(aT.target, bT.target, 0.5)));
     if (d > worst) worst = d;
   }
   return worst;
@@ -780,7 +758,7 @@ const refineNearExtensionMidpoints = (
         activeLocked.push({
           plan,
           sample,
-          target: lerpMidVec3(aT.target, bT.target),
+          target: lerp3(aT.target, bT.target, 0.5),
           weight: 1,
           minReach: bounds.minReach,
           maxReach: bounds.maxReach,
@@ -797,8 +775,8 @@ const refineNearExtensionMidpoints = (
         idx + 1,
         0,
         keepLocked
-          ? { target: lerpMidVec3(aT.target, bT.target), weight: 1, groupIndex: aT.groupIndex }
-          : { target: lerpMidVec3(aT.target, bT.target), weight: 0, groupIndex: -1 },
+          ? { target: lerp3(aT.target, bT.target, 0.5), weight: 1, groupIndex: aT.groupIndex }
+          : { target: lerp3(aT.target, bT.target, 0.5), weight: 0, groupIndex: -1 },
       );
     }
     inserted += 1;

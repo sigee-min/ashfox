@@ -3,15 +3,15 @@ import {
   type GameSpace,
   type ModelStates,
 } from '../../../../../library/sdk/spec/gameNested';
-import { conjugateQuat, quatFromEulerXyzDeg, rotateVec3ByQuat } from '../../../animation/quat';
+import { conjugateQuat, quatFromEulerXyzDeg } from '../../../animation/quat';
 import {
   buildChannelLookup,
   composeWorldPose,
   invertMat3,
-  mulMat3Vec3,
   poseBonesAt,
   worldPointOf,
 } from '../../../animation/worldPose';
+import { mulMat3Vec3 } from '../../../math/affine';
 import { add3, cross3, dot3, scale3, sub3 } from '../../../math/vec3';
 import {
   MODEL_UNIT_METERS,
@@ -23,6 +23,7 @@ import { cubeFaceCorners } from '../../../model/faceTexel';
 import type { Vec3 } from '../../../model/identity';
 import type { AnimationClip } from '../../../model/motion';
 import type { LocatorNode, SceneGraph } from '../../../model/scene';
+import { rotateVec3ByQuat } from '../../../model/transform';
 import { nodeReader, type GeometryContext } from './geometryPrimitives';
 import {
   lowerAssetFrameToBoneTransform,

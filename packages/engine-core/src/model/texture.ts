@@ -131,10 +131,6 @@ export interface SurfaceTile {
   readonly layer: import('../../../library/sdk/spec/surface').SurfaceLayer &
     Readonly<Record<keyof typeof surfaceFlags.fields, boolean>>;
 }
-export interface TextureSurfaceRole {
-  readonly rect: readonly [number, number, number, number];
-  readonly role: string;
-}
 
 export interface TextureAsset {
   readonly paneOptics?: {
@@ -144,8 +140,6 @@ export interface TextureAsset {
   };
   readonly surfaceTiles?: readonly SurfaceTile[];
   readonly materialEffects?: import('../../../library/sdk/spec/materialEffects').MaterialPreset;
-  readonly surfaceRoles?: readonly TextureSurfaceRole[];
-  readonly defaultSurfaceRole?: string;
   id: AssetId;
   name: string;
   width: number;

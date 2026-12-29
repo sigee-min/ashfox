@@ -5,9 +5,7 @@ import type { AnimationPreviewIssue } from './types';
 
 const numericVector = (value: AnimationVec3): boolean => value.every(isNumericAnimationScalar);
 
-export const animationPreviewIssues = (
-  channel: TransformChannel,
-): readonly AnimationPreviewIssue[] => {
+const animationPreviewIssues = (channel: TransformChannel): readonly AnimationPreviewIssue[] => {
   const issues: AnimationPreviewIssue[] = [];
   if (channel.property === 'rotation' && channel.rotationSpace === 'entity') {
     issues.push({

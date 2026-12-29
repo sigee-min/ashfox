@@ -38,7 +38,7 @@ import {
   type TextureReporter,
 } from './textureBinding';
 import { identOption, packChartRects, prepareCharts } from './textureCharts';
-import { composeTextureCharts, type PreparedChart, type PreparedTexture } from './textureCompose';
+import { composeTextureCharts, type PreparedTexture } from './textureCompose';
 import { bindMaterialEffects } from './materialEffects';
 import { DEFAULT_CHART_PBR, readPbrProperties } from './texturePbr';
 import { prepareStamps, type AssetTexturePlan, type TextureSceneContext } from './textureRaster';
@@ -215,14 +215,11 @@ const prepareTexture = (
   const stamps = bgRole ? prepareStamps(stampDecls, palette, report) : null;
   if (!bgRole || !stamps) return null;
   const inline = lowerInlinePaint(payload, palette, context);
-  const surfaceRoleField =
-    defaultSurfaceRole !== undefined ? { defaultSurfaceRole: defaultSurfaceRole! } : {};
   const layout = prepareCharts(inline.payload, contract, explicitAtlas, usages, {
     density: density!,
     context,
     palette: inline.palette,
     defaultPbr: defaultPbr!,
-    ...surfaceRoleField,
   });
   if (layout === null || report.bad) return null;
   return {
@@ -240,7 +237,6 @@ const prepareTexture = (
     grain,
     tone: tones[0]?.mode ?? ('none' as const),
     defaultPbr: defaultPbr!,
-    ...surfaceRoleField,
   };
 };
 
@@ -365,12 +361,6 @@ const materializeSurface = (
     const { byteLength, contentHash } = encodeCanonicalPngSummary(
       rasterizeTextureSpec(width, height, raster),
     );
-    const surfaceRoles = prepared.charts
-      .filter((c): c is PreparedChart & { readonly surfaceRole: string } => Boolean(c.surfaceRole))
-      .map((c) => ({
-        rect: [c.origin[0], c.origin[1], c.abiWidth, c.abiHeight] as const,
-        role: c.surfaceRole,
-      }));
     const texture: TextureAsset = {
       id: textureId as AssetId,
       name: sym.name,
@@ -390,10 +380,6 @@ const materializeSurface = (
       ...(prepared.emissionOnly ? { emissionOnly: prepared.emissionOnly } : {}),
       renderSides: surface.material === 'double' ? 'double' : 'auto',
       ...bindMaterialEffects(surface.materialProperties, context, prepared),
-      ...(surfaceRoles.length > 0 ? { surfaceRoles } : {}),
-      ...(prepared.defaultSurfaceRole !== undefined
-        ? { defaultSurfaceRole: prepared.defaultSurfaceRole }
-        : {}),
       ...(composed.pbr ? { pbr: composed.pbr } : {}),
       raster,
     };

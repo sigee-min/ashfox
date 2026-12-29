@@ -1,11 +1,9 @@
 import type { CurveSpec, Quat } from './contract';
 import type { Vec3 } from '../model/identity';
 import { add3, cross3, scale3 } from '../math/vec3';
-import { canonicalQuaternionFromEuler, rotateVec3ByQuat } from '../model/transform';
+import { canonicalQuaternionFromEuler } from '../model/transform';
 import { evaluateCurve } from './curves';
 import { keySample, trackClock } from './timing';
-
-export { rotateVec3ByQuat };
 
 const EPS = 1e-8;
 const RAD_TO_DEG = 180 / Math.PI;

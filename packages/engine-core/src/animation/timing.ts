@@ -8,7 +8,7 @@ interface ClockSegment {
 /** An authored boundary that cannot be represented even at canonical binary64 precision. */
 export class MotionTimingError extends Error {}
 
-export interface TrackSample {
+interface TrackSample {
   readonly time: number;
   readonly offset: number;
 }

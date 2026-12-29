@@ -6,8 +6,9 @@ import {
   type CardinalFacing,
   type MirrorAxis,
 } from './facings';
-import { VANILLA_NAMESPACE } from '../../model/minecraftFormat';
 import { formatBlockState } from './literal';
+
+export const VANILLA_NAMESPACE = 'minecraft:';
 
 export type BlockId = string;
 export interface BlockState {

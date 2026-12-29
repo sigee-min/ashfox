@@ -72,7 +72,6 @@ export interface PreparedChart {
   readonly regions: readonly TextureRegion[];
   readonly coverage: string | null;
   readonly pbr: ChartPbrSettings;
-  readonly surfaceRole?: string;
 }
 export interface PreparedTexture {
   readonly width: number;
@@ -90,7 +89,6 @@ export interface PreparedTexture {
   readonly grain: Pick<ProgramTextureGrain, 'recipe' | 'seed' | 'span'>;
   readonly tone: 'none' | 'voxel' | 'painterly';
   readonly defaultPbr: ChartPbrSettings;
-  readonly defaultSurfaceRole?: string;
 }
 
 // ── Gutter bleed & cutout masks ──────────────────────────────────────────────────────────────

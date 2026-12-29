@@ -1,17 +1,18 @@
-import { conjugateQuat, quatFromEulerXyzDeg, rotateVec3ByQuat } from '../../animation/quat';
+import { conjugateQuat, quatFromEulerXyzDeg } from '../../animation/quat';
 import {
   buildChannelLookup,
   localVectorOf,
-  mulMat3Vec3,
   prepareBonePoseSampler,
   worldPointOf,
   type WorldPose,
 } from '../../animation/worldPose';
+import { mulMat3Vec3 } from '../../math/affine';
 import { worldAabbFromBasis, type ObbBasis } from '../../math/obb';
 import { length3, scale3, sub3 } from '../../math/vec3';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
 import type { AnimationClip } from '../../model/motion';
+import { rotateVec3ByQuat } from '../../model/transform';
 import type { AuditObb } from './geometry';
 import { obbPenetrationDepth, obbSeparationDelta } from './shearedBox';
 

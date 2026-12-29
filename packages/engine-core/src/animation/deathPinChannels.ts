@@ -1,24 +1,17 @@
 import { freeze } from '../immutable';
+import { cleanVec3, cleanZero } from '../math/vec3';
 import type { ChannelId, KeyframeId, Vec3 } from '../model/identity';
 import type { AnimationClip, TransformChannel, TransformKeyframe } from '../model/motion';
 import type { BoneNode } from '../model/scene';
-import type { BakedKey, Quat } from './contract';
+import { decimateQuatSamples, decimateVec3Samples } from './bakeDecimate';
+import type { Quat } from './contract';
 import type { SprawlFrameState } from './deathSprawl';
 import { quaternionToEulerXyzDegrees } from './numericChannel';
 import { IDENTITY_QUAT, conjugateQuat, mulQuat, normalizeQuat, quatFromEulerXyzDeg } from './quat';
 
 const EPS = 1e-6;
 const STEP_PRE_SAMPLE_SEC = 4e-5;
-
-export type DecimateVec3Fn = (
-  s: readonly { readonly time: number; readonly val: Vec3 }[],
-  stepBounds: readonly number[],
-) => readonly BakedKey[];
-
-export type DecimateQuatFn = (
-  s: readonly { readonly time: number; readonly val: Quat }[],
-  stepBounds: readonly number[],
-) => readonly BakedKey[];
+const CLEAN = { epsilon: 1e-6, decimals: 6 } as const;
 
 const sortedExistingKeys = (ch: TransformChannel | undefined): readonly TransformKeyframe[] =>
   ch ? [...ch.keys].sort((a, b) => a.timeSeconds - b.timeSeconds) : [];
@@ -68,29 +61,25 @@ export const collectClipTimes = (clip: AnimationClip): readonly number[] => {
   return [...times].sort((a, b) => a - b);
 };
 
-const cleanNum = (n: number): number => (Math.abs(n) < 1e-6 ? 0 : Number(n.toFixed(6)));
-
 const buildPinnedPositionChannel = (
   clip: AnimationClip,
   pinBone: BoneNode,
   existing: TransformChannel | undefined,
   samples: readonly { readonly time: number; readonly value: Vec3 }[],
-  decimateFn: DecimateVec3Fn,
 ): TransformChannel => {
   const channelId = (existing?.id ?? `${clip.id}:${pinBone.id}:position`) as ChannelId;
   const existingKeys = sortedExistingKeys(existing);
-  const bakedKeys = decimateFn(
+  const bakedKeys = decimateVec3Samples(
     samples.map((s) => ({ time: s.time, val: s.value })),
     collectStepBounds(existingKeys, clip.durationSeconds),
   );
   const endIsStep = existingKeys.at(-1)?.interpolation === 'step';
   const keys: TransformKeyframe[] = bakedKeys.map((k, idx) => {
-    const v = k.value as Vec3;
     const interp = idx === bakedKeys.length - 1 && endIsStep ? ('step' as const) : k.interpolation;
     return freeze({
       id: `${clip.id}:${channelId}:${idx}` as KeyframeId,
-      timeSeconds: cleanNum(k.time),
-      value: freeze([cleanNum(v[0]), cleanNum(v[1]), cleanNum(v[2])] as const),
+      timeSeconds: cleanZero(k.time, CLEAN),
+      value: cleanVec3(k.value as Vec3, { ...CLEAN, freeze: true }),
       interpolation: interp,
     });
   });
@@ -107,11 +96,10 @@ const buildSprawlRotationChannel = (
   bone: BoneNode,
   existing: TransformChannel | undefined,
   frames: readonly SprawlFrameState[],
-  decimateQuatFn: DecimateQuatFn,
 ): TransformChannel => {
   const channelId = (existing?.id ?? `${clip.id}:${bone.id}:rotation`) as ChannelId;
   const existingKeys = sortedExistingKeys(existing);
-  const bakedKeys = decimateQuatFn(
+  const bakedKeys = decimateQuatSamples(
     frames.map((f) => ({ time: f.time, val: f.localQuat.get(bone.id) ?? IDENTITY_QUAT })),
     collectStepBounds(existingKeys, clip.durationSeconds),
   );
@@ -123,13 +111,13 @@ const buildSprawlRotationChannel = (
     const interp = idx === bakedKeys.length - 1 && endIsStep ? ('step' as const) : k.interpolation;
     return freeze({
       id: `${clip.id}:${channelId}:${idx}` as KeyframeId,
-      timeSeconds: cleanNum(k.time),
-      value: freeze([cleanNum(euler[0]), cleanNum(euler[1]), cleanNum(euler[2])] as const),
+      timeSeconds: cleanZero(k.time, CLEAN),
+      value: cleanVec3(euler, { ...CLEAN, freeze: true }),
       quaternion: freeze([
-        cleanNum(relQuat[0]),
-        cleanNum(relQuat[1]),
-        cleanNum(relQuat[2]),
-        cleanNum(relQuat[3]),
+        cleanZero(relQuat[0], CLEAN),
+        cleanZero(relQuat[1], CLEAN),
+        cleanZero(relQuat[2], CLEAN),
+        cleanZero(relQuat[3], CLEAN),
       ] as const),
       interpolation: interp,
     });
@@ -153,20 +141,12 @@ export const assembleModifiedDeathClip = (opts: {
   readonly stage1Moved: boolean;
   readonly modifiedJoints: ReadonlySet<string>;
   readonly frames: readonly SprawlFrameState[];
-  readonly decimateVec3Fn: DecimateVec3Fn;
-  readonly decimateQuatFn: DecimateQuatFn;
 }): AnimationClip => {
   const { clip, boneMap, chMap, pinBone, posSamples, stage1Moved, modifiedJoints, frames } = opts;
   const nextChannels: Record<string, TransformChannel> = { ...clip.channels };
   if (stage1Moved) {
     const posCh = chMap.get(`${pinBone.id}:position`);
-    const updatedPos = buildPinnedPositionChannel(
-      clip,
-      pinBone,
-      posCh,
-      posSamples,
-      opts.decimateVec3Fn,
-    );
+    const updatedPos = buildPinnedPositionChannel(clip, pinBone, posCh, posSamples);
     nextChannels[updatedPos.id] = updatedPos;
   }
   for (const jointId of modifiedJoints) {
@@ -177,7 +157,6 @@ export const assembleModifiedDeathClip = (opts: {
       bone,
       chMap.get(`${jointId}:rotation`),
       frames,
-      opts.decimateQuatFn,
     );
     nextChannels[updatedRot.id] = updatedRot;
   }

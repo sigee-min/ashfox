@@ -1,15 +1,9 @@
 import { length3, sub3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
 import type { BoneNode } from '../model/scene';
+import { rotateVec3ByQuat } from '../model/transform';
 import type { Quat } from './contract';
-import {
-  IDENTITY_QUAT,
-  conjugateQuat,
-  mulQuat,
-  normalizeQuat,
-  quatFromAxisAngle,
-  rotateVec3ByQuat,
-} from './quat';
+import { IDENTITY_QUAT, conjugateQuat, mulQuat, normalizeQuat, quatFromAxisAngle } from './quat';
 import { composeWorldPose, worldPointOf, worldPoseFromTrs, type WorldPose } from './worldPose';
 
 const SPRAWL_TARGET_Y_U = 0.02;
