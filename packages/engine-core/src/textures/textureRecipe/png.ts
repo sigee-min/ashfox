@@ -9,6 +9,8 @@ import {
   type CanonicalTextureRaster,
 } from './raster';
 
+const PNG_SIG = [137, 80, 78, 71, 13, 10, 26, 10] as const;
+
 const writePngChunk = (
   bytes: Uint8Array,
   view: DataView,
@@ -263,7 +265,7 @@ const assemblePng = (width: number, height: number, layout: PngLayout, idat: Uin
     12;
   const bytes = new Uint8Array(8 + chunksLen);
   const view = new DataView(bytes.buffer);
-  bytes.set([137, 80, 78, 71, 13, 10, 26, 10]);
+  bytes.set(PNG_SIG);
   let offset = writePngChunk(bytes, view, 8, 'IHDR', ihdr);
   if (layout.plte) offset = writePngChunk(bytes, view, offset, 'PLTE', layout.plte);
   if (layout.trns) offset = writePngChunk(bytes, view, offset, 'tRNS', layout.trns);
@@ -402,9 +404,7 @@ export interface DecodedPbrPng {
   readonly rgba: Uint8Array;
 }
 
-const PNG_SIG = [137, 80, 78, 71, 13, 10, 26, 10] as const;
-
-interface ParsedPbrChunks {
+export interface ParsedPngChunks {
   readonly width: number;
   readonly height: number;
   readonly colorType: number;
@@ -413,6 +413,14 @@ interface ParsedPbrChunks {
   readonly plte: Uint8Array | null;
   readonly trns: Uint8Array | null;
   readonly idatParts: readonly Uint8Array[];
+  readonly idatBytes: number;
+}
+
+interface ParsePngOptions {
+  readonly checkCrc?: boolean;
+  readonly requireIend?: boolean;
+  readonly maxIdatChunks?: number;
+  readonly maxIdatBytes?: number;
 }
 
 const checkPngSignature = (bytes: Uint8Array): void => {
@@ -426,19 +434,68 @@ const checkPngSignature = (bytes: Uint8Array): void => {
   }
 };
 
-const parsePbrPngChunks = (bytes: Uint8Array): ParsedPbrChunks => {
+type MutablePngChunks = {
+  -readonly [K in keyof ParsedPngChunks]: K extends 'idatParts' ? Uint8Array[] : ParsedPngChunks[K];
+} & { seenIhdr: boolean };
+
+const applyPngChunk = (
+  state: MutablePngChunks,
+  type: string,
+  payload: Uint8Array,
+  view: DataView,
+  dataOffset: number,
+  options: ParsePngOptions,
+): void => {
+  if (type === 'IHDR') {
+    if (payload.length !== 13 || payload[10] !== 0 || payload[11] !== 0 || payload[12] !== 0) {
+      throw new PbrPngDecodeError('png.format', 'Unsupported PNG IHDR encoding or interlace.');
+    }
+    state.width = view.getUint32(dataOffset);
+    state.height = view.getUint32(dataOffset + 4);
+    state.bitDepth = payload[8]!;
+    state.colorType = payload[9]!;
+    state.seenIhdr = true;
+  } else if (type === 'sRGB') {
+    state.hasSrgbTag = true;
+  } else if (type === 'gAMA' && payload.length === 4) {
+    const gamma = view.getUint32(dataOffset);
+    if (gamma > 40000 && gamma < 50000) state.hasSrgbTag = true;
+  } else if (type === 'PLTE') {
+    state.plte = payload;
+  } else if (type === 'tRNS') {
+    state.trns = payload;
+  } else if (type === 'IDAT') {
+    const nextBytes = state.idatBytes + payload.length;
+    const overChunks =
+      options.maxIdatChunks !== undefined && state.idatParts.length >= options.maxIdatChunks;
+    const overBytes = options.maxIdatBytes !== undefined && nextBytes > options.maxIdatBytes;
+    if (overChunks || overBytes) {
+      throw new PbrPngDecodeError('png.budget', 'PNG IDAT chunk or byte budget exceeded.');
+    }
+    state.idatParts.push(payload);
+    state.idatBytes = nextBytes;
+  }
+};
+
+export const parsePngChunks = (
+  bytes: Uint8Array,
+  options: ParsePngOptions = {},
+): ParsedPngChunks => {
   checkPngSignature(bytes);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let width = 0;
-  let height = 0;
-  let colorType = -1;
-  let bitDepth = 0;
-  let seenIhdr = false;
+  const state: MutablePngChunks = {
+    width: 0,
+    height: 0,
+    colorType: -1,
+    bitDepth: 0,
+    seenIhdr: false,
+    hasSrgbTag: false,
+    plte: null,
+    trns: null,
+    idatParts: [],
+    idatBytes: 0,
+  };
   let seenIend = false;
-  let hasSrgbTag = false;
-  let plte: Uint8Array | null = null;
-  let trns: Uint8Array | null = null;
-  const idatParts: Uint8Array[] = [];
   for (let offset = 8; offset + 12 <= bytes.length;) {
     const len = view.getUint32(offset);
     if (len > bytes.length - offset - 12) {
@@ -450,51 +507,45 @@ const parsePbrPngChunks = (bytes: Uint8Array): ParsedPbrChunks => {
       bytes[offset + 6]!,
       bytes[offset + 7]!,
     );
-    const expectedCrc = view.getUint32(offset + 8 + len);
-    const actualCrc = crc32(bytes, offset + 4, offset + 8 + len);
-    if (actualCrc !== expectedCrc) {
+    const dataOffset = offset + 8;
+    if (
+      options.checkCrc &&
+      crc32(bytes, offset + 4, dataOffset + len) !== view.getUint32(dataOffset + len)
+    ) {
       throw new PbrPngDecodeError('png.crc', `PNG CRC mismatch in chunk ${type}.`);
     }
-    const payload = bytes.subarray(offset + 8, offset + 8 + len);
     offset += 12 + len;
-    if (type === 'IHDR') {
-      if (len !== 13 || payload[10] !== 0 || payload[11] !== 0 || payload[12] !== 0) {
-        throw new PbrPngDecodeError('png.format', 'Unsupported PNG IHDR encoding or interlace.');
-      }
-      width = view.getUint32(8 + 8);
-      height = view.getUint32(8 + 12);
-      bitDepth = payload[8]!;
-      colorType = payload[9]!;
-      seenIhdr = true;
-    } else if (type === 'sRGB') {
-      hasSrgbTag = true;
-    } else if (type === 'gAMA' && len === 4) {
-      const gamma = view.getUint32(offset - 8);
-      if (gamma > 40000 && gamma < 50000) hasSrgbTag = true;
-    } else if (type === 'PLTE') {
-      plte = payload;
-    } else if (type === 'tRNS') {
-      trns = payload;
-    } else if (type === 'IDAT') {
-      idatParts.push(payload);
-    } else if (type === 'IEND') {
+    if (type === 'IEND') {
       seenIend = true;
       break;
     }
+    applyPngChunk(
+      state,
+      type,
+      bytes.subarray(dataOffset, dataOffset + len),
+      view,
+      dataOffset,
+      options,
+    );
   }
-  if (!seenIhdr || !seenIend || idatParts.length === 0) {
+  if (!state.seenIhdr || (options.requireIend && !seenIend) || state.idatParts.length === 0) {
     throw new PbrPngDecodeError('png.corrupt', 'PNG missing required IHDR, IDAT, or IEND chunk.');
   }
-  return { width, height, colorType, bitDepth, hasSrgbTag, plte, trns, idatParts };
+  return state;
 };
 
-const pbrScanlineLayout = (
+export const pngScanlineLayout = (
   colorType: number,
   bitDepth: number,
   width: number,
+  allowGrayscale: boolean,
 ): { readonly rowBytes: number; readonly bpp: number; readonly channels: 1 | 2 | 3 | 4 } => {
-  if (colorType === 0 && bitDepth === 8) return { rowBytes: width, bpp: 1, channels: 1 };
-  if (colorType === 4 && bitDepth === 8) return { rowBytes: width * 2, bpp: 2, channels: 2 };
+  if (allowGrayscale && colorType === 0 && bitDepth === 8) {
+    return { rowBytes: width, bpp: 1, channels: 1 };
+  }
+  if (allowGrayscale && colorType === 4 && bitDepth === 8) {
+    return { rowBytes: width * 2, bpp: 2, channels: 2 };
+  }
   if (colorType === 2 && bitDepth === 8) return { rowBytes: width * 3, bpp: 3, channels: 3 };
   if (colorType === 6 && bitDepth === 8) return { rowBytes: width * 4, bpp: 4, channels: 4 };
   if (colorType === 3 && (bitDepth === 1 || bitDepth === 2 || bitDepth === 4 || bitDepth === 8)) {
@@ -506,70 +557,128 @@ const pbrScanlineLayout = (
   );
 };
 
-const expandPbrRow = (
+const unfilterPngRow = (
+  raw: Uint8Array,
+  rowOffset: number,
+  prev: Uint8Array | null,
+  prevBase: number,
+  out: Uint8Array,
+  outBase: number,
+  rowBytes: number,
+  bpp: number,
+): void => {
+  const predict = pngPredictors[raw[rowOffset]!]!;
+  const inBase = rowOffset + 1;
+  for (let x = 0; x < rowBytes; x += 1) {
+    const a = x >= bpp ? out[outBase + x - bpp]! : 0;
+    const b = prev ? prev[prevBase + x]! : 0;
+    const c = x >= bpp && prev ? prev[prevBase + x - bpp]! : 0;
+    out[outBase + x] = (raw[inBase + x]! + predict(a, b, c)) & 0xff;
+  }
+};
+
+const expandIndexedRow = (
   row: Uint8Array,
   rgba: Uint8Array,
   dstBase: number,
-  parsed: ParsedPbrChunks,
+  parsed: ParsedPngChunks,
 ): void => {
-  const { width, colorType, bitDepth, plte, trns } = parsed;
+  const { width, bitDepth, plte, trns } = parsed;
+  const perByte = 8 / bitDepth;
+  const mask = (1 << bitDepth) - 1;
   for (let x = 0; x < width; x += 1) {
+    const idx = (row[Math.floor(x / perByte)]! >>> (8 - bitDepth * ((x % perByte) + 1))) & mask;
     const dst = dstBase + x * 4;
-    if (colorType === 0) {
-      const v = row[x]!;
-      rgba[dst] = v;
-      rgba[dst + 1] = v;
-      rgba[dst + 2] = v;
-      rgba[dst + 3] = 255;
-    } else if (colorType === 4) {
-      const v = row[x * 2]!;
-      rgba[dst] = v;
-      rgba[dst + 1] = v;
-      rgba[dst + 2] = v;
-      rgba[dst + 3] = row[x * 2 + 1]!;
-    } else if (colorType === 2) {
-      rgba[dst] = row[x * 3]!;
-      rgba[dst + 1] = row[x * 3 + 1]!;
-      rgba[dst + 2] = row[x * 3 + 2]!;
-      rgba[dst + 3] = 255;
-    } else if (colorType === 6) {
-      rgba[dst] = row[x * 4]!;
-      rgba[dst + 1] = row[x * 4 + 1]!;
-      rgba[dst + 2] = row[x * 4 + 2]!;
-      rgba[dst + 3] = row[x * 4 + 3]!;
-    } else {
-      const perByte = 8 / bitDepth;
-      const mask = (1 << bitDepth) - 1;
-      const idx = (row[Math.floor(x / perByte)]! >>> (8 - bitDepth * ((x % perByte) + 1))) & mask;
-      const p = idx * 3;
-      rgba[dst] = plte?.[p] ?? 0;
-      rgba[dst + 1] = plte?.[p + 1] ?? 0;
-      rgba[dst + 2] = plte?.[p + 2] ?? 0;
-      rgba[dst + 3] = trns && idx < trns.length ? trns[idx]! : 255;
-    }
+    const p = idx * 3;
+    rgba[dst] = plte?.[p] ?? 0;
+    rgba[dst + 1] = plte?.[p + 1] ?? 0;
+    rgba[dst + 2] = plte?.[p + 2] ?? 0;
+    rgba[dst + 3] = trns && idx < trns.length ? trns[idx]! : 255;
   }
 };
 
-const unfilterPbrRow = (
+const expandRgbRow = (
+  row: Uint8Array,
+  rgba: Uint8Array,
+  dstBase: number,
+  width: number,
+  trns: Uint8Array | null,
+): void => {
+  const hasKey = trns !== null && trns.byteLength >= 6;
+  const kr = hasKey ? trns[1]! : -1;
+  const kg = hasKey ? trns[3]! : -1;
+  const kb = hasKey ? trns[5]! : -1;
+  for (let x = 0; x < width; x += 1) {
+    const src = x * 3;
+    const dst = dstBase + x * 4;
+    const r = row[src]!;
+    const g = row[src + 1]!;
+    const b = row[src + 2]!;
+    rgba[dst] = r;
+    rgba[dst + 1] = g;
+    rgba[dst + 2] = b;
+    rgba[dst + 3] = hasKey && r === kr && g === kg && b === kb ? 0 : 255;
+  }
+};
+
+const expandGrayRow = (
+  row: Uint8Array,
+  rgba: Uint8Array,
+  dstBase: number,
+  width: number,
+  withAlpha: boolean,
+): void => {
+  const stride = withAlpha ? 2 : 1;
+  for (let x = 0; x < width; x += 1) {
+    const dst = dstBase + x * 4;
+    const v = row[x * stride]!;
+    rgba[dst] = v;
+    rgba[dst + 1] = v;
+    rgba[dst + 2] = v;
+    rgba[dst + 3] = withAlpha ? row[x * stride + 1]! : 255;
+  }
+};
+
+export const decodePngScanlinesToRgba = (
   raw: Uint8Array,
-  base: number,
+  parsed: ParsedPngChunks,
   rowBytes: number,
   bpp: number,
-  hasPrev: boolean,
-  curr: Uint8Array,
-  prev: Uint8Array,
-): void => {
-  const predict = pngPredictors[raw[base]!]!;
-  for (let x = 0; x < rowBytes; x += 1) {
-    const a = x >= bpp ? curr[x - bpp]! : 0;
-    const b = hasPrev ? prev[x]! : 0;
-    const c = x >= bpp && hasPrev ? prev[x - bpp]! : 0;
-    curr[x] = (raw[base + 1 + x]! + predict(a, b, c)) & 0xff;
+  colorKeyRgb: boolean,
+): Uint8Array => {
+  const { width, height, colorType } = parsed;
+  const rgba = new Uint8Array(width * height * 4);
+  const stride = rowBytes + 1;
+  if (colorType === 6) {
+    for (let y = 0; y < height; y += 1) {
+      unfilterPngRow(
+        raw,
+        y * stride,
+        y > 0 ? rgba : null,
+        (y - 1) * rowBytes,
+        rgba,
+        y * rowBytes,
+        rowBytes,
+        bpp,
+      );
+    }
+    return rgba;
   }
+  let curr = new Uint8Array(rowBytes);
+  let prev = height > 1 ? new Uint8Array(rowBytes) : null;
+  for (let y = 0; y < height; y += 1) {
+    unfilterPngRow(raw, y * stride, y > 0 ? prev : null, 0, curr, 0, rowBytes, bpp);
+    const dstBase = y * width * 4;
+    if (colorType === 2) expandRgbRow(curr, rgba, dstBase, width, colorKeyRgb ? parsed.trns : null);
+    else if (colorType === 3) expandIndexedRow(curr, rgba, dstBase, parsed);
+    else expandGrayRow(curr, rgba, dstBase, width, colorType === 4);
+    if (prev) [prev, curr] = [curr, prev];
+  }
+  return rgba;
 };
 
 const assertPbrPngDimensions = (
-  parsed: ParsedPbrChunks,
+  parsed: ParsedPngChunks,
   maxWidth: number,
   maxHeight: number,
   maxPixels: number,
@@ -606,12 +715,13 @@ export const decodePbrPngMap = (
       `PNG exceeds ${maxBytes} byte budget (${bytes.byteLength} bytes).`,
     );
   }
-  const parsed = parsePbrPngChunks(bytes);
+  const parsed = parsePngChunks(bytes, { checkCrc: true, requireIend: true });
   assertPbrPngDimensions(parsed, maxWidth, maxHeight, maxPixels);
-  const { rowBytes, bpp, channels } = pbrScanlineLayout(
+  const { rowBytes, bpp, channels } = pngScanlineLayout(
     parsed.colorType,
     parsed.bitDepth,
     parsed.width,
+    true,
   );
   const stride = rowBytes + 1;
   const raw = inflatePngScanlines(parsed.idatParts, stride * parsed.height, stride, {
@@ -620,14 +730,6 @@ export const decodePbrPngMap = (
     onError: (kind, message) =>
       new PbrPngDecodeError(kind === 'budget' ? 'png.budget' : 'png.corrupt', message),
   });
-  const rgba = new Uint8Array(parsed.width * parsed.height * 4);
-  let curr = new Uint8Array(rowBytes);
-  let prev = new Uint8Array(rowBytes);
-  for (let y = 0; y < parsed.height; y += 1) {
-    unfilterPbrRow(raw, y * stride, rowBytes, bpp, y > 0, curr, prev);
-    expandPbrRow(curr, rgba, y * parsed.width * 4, parsed);
-    [prev, curr] = [curr, prev];
-  }
   return {
     width: parsed.width,
     height: parsed.height,
@@ -635,6 +737,6 @@ export const decodePbrPngMap = (
     bitDepth: parsed.bitDepth,
     channels,
     hasSrgbTag: parsed.hasSrgbTag,
-    rgba,
+    rgba: decodePngScanlinesToRgba(raw, parsed, rowBytes, bpp, false),
   };
 };
