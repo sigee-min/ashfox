@@ -317,10 +317,8 @@ fn main() -> Result<(), Error> {
             assert_eq!(installed.delta().next(), Some(DeltaCell { cell, value }));
             let bounds = installed.cell_box(cell, 0)?.unwrap();
             let [x, y, z] = core::array::from_fn(|i| (bounds.min[i] + bounds.max[i]) / 2.);
-            assert_eq!(
-                installed.ray([x, y, z], [0., 1., 0.], 1)?.unwrap().cell,
-                cell
-            );
+            let hit = installed.ray([x, y, z], [0., 1., 0.], 1)?.unwrap();
+            assert_eq!(hit.cell, cell);
             assert_eq!(installed.ray([0., 0., 0.], [0., 1., 0.], 1)?, None);
         }
     }
@@ -564,10 +562,8 @@ fn main() -> Result<(), Error> {
         let undo = || pin.restore(next, empty(), &[], &mut || false);
         assert_eq!(undo().err(), Some(Error::Capacity));
         assert_eq!(local.cell(edge.cell), Ok(0));
-        assert_eq!(
-            local.cell(Cell(raised.id, [16, 0, 0])),
-            Err(Error::Unavailable)
-        );
+        let missing = Cell(raised.id, [16, 0, 0]);
+        assert_eq!(local.cell(missing), Err(Error::Unavailable));
         assert_eq!(local.cell(Cell(raised.id, [32, 0, 0])), Ok(0));
         drop(local);
         let restored = undo()?;

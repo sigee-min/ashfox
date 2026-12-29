@@ -186,6 +186,8 @@ function replayBrick(bytes, palette, steps, dense, draw = true) {
   assert.equal(api.tile(-1, 0, 0, 0, 1, 0, 0, 0, 0), 0);
   input(tile);
   assert.equal(api.tile(0, 0, 0, 0, 2, 0, 0, 0, 0), 1);
+  input(tile.subarray(0, 21));
+  assert.equal(api.tile(4, 0, 0, -1, 0, 0, 0, 0, 0), 2);
   input(Buffer.from('wd'));
   const result = api.open(1, 1, 2, 2, 4096, 0, 0, 0);
   assert(result > 0);
@@ -209,6 +211,8 @@ function replayBrick(bytes, palette, steps, dense, draw = true) {
     assert.equal(api.apply(seq - 1, -1, 0), -6);
     assert.equal(new Float64Array(api.memory.buffer, result, 16)[14], 1);
     assert.equal(api.pinned(pin, 0, 15, 15, 15), before);
+    assert.equal(api.pinned(pin, 2, 15, 15, 15), before);
+    assert.equal(api.pinned(pin, 2, 64, 0, 0), -8);
     assert.equal(api.release(pin), 0);
     assert.equal(api.pinned(pin, 0, 15, 15, 15), -6);
     assert.equal(api.save(0, 0), after);

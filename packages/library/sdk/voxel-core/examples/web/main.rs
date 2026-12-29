@@ -316,8 +316,7 @@ pub extern "C" fn release(pin: usize) -> i32 {
 pub extern "C" fn pinned(pin: usize, tile: usize, x: i32, y: i32, z: i32) -> i32 {
     run(|s| {
         let w = s.pins.get(&pin).ok_or(Error::Stale)?;
-        let id = w.tile(tile).ok_or(Error::Unavailable)?.placement.id;
-        let value = w.cell(Cell(id, [x, y, z]))?;
+        let value = w.cell(s.cell(tile, x, y, z)?)?;
         s.output[0] = w.revision().revision as f64;
         Ok(value as usize)
     })
