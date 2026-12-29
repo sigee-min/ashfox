@@ -1,4 +1,4 @@
-import { compareText, type DiagnosticDetails } from '@ashfox/internal-contracts';
+import type { DiagnosticDetails } from '@ashfox/internal-contracts';
 import type {
   AssetDeclaration,
   AssetDesignDecl,
@@ -14,12 +14,12 @@ import type { WorkspaceCompilationFile } from '../../../../project/workspace/clo
 import {
   ASSET_BUDGET,
   AssetBudgetAbort,
+  IDENTITY_FRAME,
   createExactFrame,
   exactUnitVector,
-  exactZeroUnitVector,
-  identityTypedFrame,
   nullRecord,
   toFloat,
+  type AssetExactFrame,
   type AssetExactUnitVector,
   type AssetIssue,
   type AssetSignedAxis,
@@ -28,11 +28,9 @@ import {
   type AssetSymbolKind,
   type TypedAssetAssembly,
   type TypedComponent,
-  type TypedFrame,
   type TypedMotion,
   type TypedRigContract,
   type TypedSkeleton,
-  type TypedSocketContract,
   type TypedSurface,
   type TypedSurfaceContract,
 } from '../ir';
@@ -82,7 +80,7 @@ export interface BuildState {
 }
 
 export interface HirTables {
-  readonly socketContracts: Record<string, TypedSocketContract>;
+  readonly socketContracts: Record<string, 'right' | 'left'>;
   readonly rigs: Record<string, TypedRigContract>;
   readonly skeletons: Record<string, TypedSkeleton>;
   readonly surfaceContracts: Record<string, TypedSurfaceContract>;
@@ -244,7 +242,7 @@ const readFrameOrigin = (
   s: FrameScope,
   expr: ProgramExpr | undefined,
 ): AssetExactUnitVector | null => {
-  if (expr === undefined) return exactZeroUnitVector();
+  if (expr === undefined) return IDENTITY_FRAME.origin;
   const val = s.eval(expr, 'vec3<unit>');
   return val === null
     ? null
@@ -259,7 +257,7 @@ const buildTypedFrame = (
   required: boolean,
   ownerSpan: SourceSpan,
   handedness: 'right' | 'left',
-): TypedFrame | null => {
+): AssetExactFrame | null => {
   if (decl === null) {
     if (required)
       return s.fail(
@@ -267,9 +265,9 @@ const buildTypedFrame = (
         'asset.missing-frame',
         'This declaration requires an explicit frame.',
       );
-    if (explicitOrigin === null) return identityTypedFrame();
+    if (explicitOrigin === null) return IDENTITY_FRAME;
     const o = readFrameOrigin(s, explicitOrigin);
-    return o ? { ...identityTypedFrame(), origin: o } : null;
+    return o ? { ...IDENTITY_FRAME, origin: o } : null;
   }
   const props = new Map<string, AssetFrameDecl['properties'][number]>();
   for (const prop of decl.properties) {
@@ -428,14 +426,6 @@ export const collectRecord = <Item extends { readonly id: string; readonly span:
     const built = build(item);
     if (built !== null) out[item.id] = built;
   }
-  return out;
-};
-
-export const sortedRecord = <T>(
-  entries: Iterable<readonly [string, T]>,
-): Readonly<Record<string, T>> => {
-  const out = nullRecord<T>();
-  for (const [k, v] of [...entries].sort(([a], [b]) => compareText(a, b))) out[k] = v;
   return out;
 };
 

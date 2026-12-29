@@ -56,8 +56,6 @@ export interface AssetTextureChartPlan {
   readonly width: number;
   readonly height: number;
   readonly density: 1 | 2 | 4;
-  readonly coverage: string | null;
-  readonly span: SourceSpan;
 }
 export interface AssetTexturePlan {
   readonly surfaceSymbol: AssetSymbolId;

@@ -10,7 +10,7 @@ import {
   type ExactErrorCode,
 } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
-import type { AssetValueType as ContractAssetValueType } from '../../../project/program/asset/contract';
+import type { AssetValueType } from '../../../project/program/asset/contract';
 import type {
   ProgramBinaryOperator,
   ProgramExpr,
@@ -20,21 +20,19 @@ import type { SourceSpan } from '../../../project/source/contract';
 
 // ── Value ABI & canonical scalar/vector types ────────────────────────────────────────────────
 
-export type AssetScalarUnit = ProgramUnit;
 export type AssetScalarValueType = Extract<
-  ContractAssetValueType,
+  AssetValueType,
   'unit' | 'texel' | 'degree' | 'second' | 'ratio' | 'integer'
 >;
-type VecCompType = Extract<ContractAssetValueType, 'unit' | 'texel' | 'degree' | 'ratio'>;
+type VecCompType = Extract<AssetValueType, 'unit' | 'texel' | 'degree' | 'ratio'>;
 type ScalarExprType = AssetScalarValueType | 'plain';
-export type AssetVectorValueType = (typeof ASSET_VECTOR_SHAPES)[number]['type'];
-export type AssetExpressionType = ContractAssetValueType | 'plain';
-export type AssetExpectedType = ContractAssetValueType;
+type AssetVectorValueType = (typeof ASSET_VECTOR_SHAPES)[number]['type'];
+type AssetExpressionType = AssetValueType | 'plain';
 
 export interface AssetExactNumber {
   readonly numerator: bigint;
   readonly denominator: bigint;
-  readonly unit: AssetScalarUnit;
+  readonly unit: ProgramUnit;
 }
 
 export class AssetValueNumericLimitError extends Error {
@@ -49,9 +47,9 @@ export type AssetNumberValue = Readonly<{
   type: AssetScalarValueType;
   value: AssetExactNumber;
 }>;
-export type AssetBooleanValue = Readonly<{ kind: 'boolean'; type: 'bool'; value: boolean }>;
-export type AssetColorValue = Readonly<{ kind: 'color'; type: 'color'; value: string }>;
-export type AssetStringValue = Readonly<{ kind: 'string'; type: 'string'; value: string }>;
+type AssetBooleanValue = Readonly<{ kind: 'boolean'; type: 'bool'; value: boolean }>;
+type AssetColorValue = Readonly<{ kind: 'color'; type: 'color'; value: string }>;
+type AssetStringValue = Readonly<{ kind: 'string'; type: 'string'; value: string }>;
 export type AssetVectorValue = Readonly<{
   kind: 'vector';
   type: AssetVectorValueType;
@@ -63,7 +61,7 @@ export type AssetValue =
 export type AssetExpressionTypeEnvironment = ReadonlyMap<string, AssetExpressionType>;
 type ValueEnv = ReadonlyMap<string, AssetValue>;
 
-export type AssetValueDiagnosticCode =
+type AssetValueDiagnosticCode =
   | 'asset.value.invalid-number'
   | 'asset.value.invalid-vector'
   | 'asset.value.invalid-type'
@@ -84,18 +82,18 @@ export type AssetValueDiagnosticCode =
   | 'asset.value.rational-limit'
   | 'asset.value.non-finite';
 
-export type AssetValueDiagnostic = Readonly<{
+type AssetValueDiagnostic = Readonly<{
   code: AssetValueDiagnosticCode;
   message: string;
   span: SourceSpan;
 }>;
-export type AssetValueResult<T> =
+type AssetValueResult<T> =
   | Readonly<{ ok: true; value: T }>
   | Readonly<{ ok: false; diagnostics: readonly AssetValueDiagnostic[] }>;
 export type AssetExpressionEvaluationResult = AssetValueResult<AssetValue>;
 export type CanonicalBoundary = Readonly<{ minimum: number; maximum: number; integral: boolean }>;
 
-type ScalarInfo = Readonly<{ unit: AssetScalarUnit; integral: boolean; type: ScalarExprType }>;
+type ScalarInfo = Readonly<{ unit: ProgramUnit; integral: boolean; type: ScalarExprType }>;
 type VectorInfo = (typeof ASSET_VECTOR_SHAPES)[number];
 
 export const MAX_SAFE = Number.MAX_SAFE_INTEGER;
@@ -154,7 +152,7 @@ const vectorType = (arity: number, component: VecCompType): AssetVectorValueType
 const typeCompatible = (actual: AssetExpressionType, expected: AssetExpressionType): boolean =>
   actual === expected || (expected === 'plain' && actual === 'integer');
 
-const vecCompUnit = (unit: AssetScalarUnit): VecCompType | null =>
+const vecCompUnit = (unit: ProgramUnit): VecCompType | null =>
   unit === 'unit' || unit === 'texel' || unit === 'degree' || unit === 'ratio' ? unit : null;
 
 const sharedVecComp = (values: readonly ScalarExprType[]): VecCompType | null => {
@@ -177,7 +175,7 @@ export const safeExactQuotient = ({ numerator, denominator }: AssetExactNumber):
     ? Number(numerator) / Number(denominator)
     : null;
 
-const isScalarUnit = (unit: unknown): unit is AssetScalarUnit =>
+const isScalarUnit = (unit: unknown): unit is ProgramUnit =>
   typeof unit === 'string' && unit !== 'integer' && Object.hasOwn(SCALAR_INFOS, unit);
 
 const isExactShape = (v: AssetExactNumber | undefined): v is AssetExactNumber =>
@@ -190,7 +188,7 @@ const isExactShape = (v: AssetExactNumber | undefined): v is AssetExactNumber =>
 export const assetExactNumber = (
   numerator: bigint,
   denominator: bigint,
-  unit: AssetScalarUnit,
+  unit: ProgramUnit,
 ): AssetExactNumber => {
   if (typeof numerator !== 'bigint' || typeof denominator !== 'bigint' || !isScalarUnit(unit))
     throw new Error('Exact number has an invalid numeric shape or unit.');
@@ -226,7 +224,7 @@ export const assetNumberValue = (value: AssetExactNumber): AssetNumberValue => {
   });
 };
 
-export const assetBooleanValue = (value: boolean): AssetBooleanValue =>
+const assetBooleanValue = (value: boolean): AssetBooleanValue =>
   freeze({ kind: 'boolean', type: 'bool', value });
 
 export const assetVectorValue = (
@@ -278,7 +276,7 @@ export const toAssetCanonicalNumber = (
 
 export const readExactScalar = (
   value: AssetValue | undefined,
-  unit: AssetScalarUnit,
+  unit: ProgramUnit,
   boundary: CanonicalBoundary,
   span: SourceSpan,
   invalidCode: string,
@@ -1243,7 +1241,7 @@ const finishFrame = (c: WalkContext, p: WalkFrame): void => {
 const runAssetExpression = <T>(
   root: ProgramExpr,
   context: Pick<WalkContext, 'typeEnv' | 'valueEnv' | 'literalUnit'>,
-  rootExpected: AssetExpectedType | undefined,
+  rootExpected: AssetValueType | undefined,
   extract: (summary: NodeSummary | undefined) => T | undefined,
   fallbackMessage: string,
 ): AssetValueResult<T> => {
@@ -1298,7 +1296,7 @@ const runAssetExpression = <T>(
 export const checkAssetExpression = (
   expression: ProgramExpr,
   environment: AssetExpressionTypeEnvironment,
-  expected?: AssetExpectedType,
+  expected?: AssetValueType,
   literalUnit: 'plain' | 'ratio' = 'plain',
 ): AssetValueResult<AssetExpressionType> =>
   runAssetExpression(
@@ -1312,7 +1310,7 @@ export const checkAssetExpression = (
 export const evaluateAssetExpression = (
   expression: ProgramExpr,
   environment: ValueEnv,
-  expected?: AssetExpectedType,
+  expected?: AssetValueType,
   literalUnit: 'plain' | 'ratio' = 'plain',
 ): AssetExpressionEvaluationResult =>
   runAssetExpression(

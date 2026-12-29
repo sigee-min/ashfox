@@ -1,3 +1,4 @@
+import type { AssetValueType } from '../../../project/program/asset/contract';
 import type { TypedDesign } from '../../../project/program/syntax/schemas';
 import { choices, type DiagnosticDetails } from '@ashfox/internal-contracts';
 import type {
@@ -17,7 +18,6 @@ import type { AssetIssue, AssetTexelValue } from './ir';
 import {
   MAX_SAFE,
   evaluateAssetExpression,
-  type AssetExpectedType,
   type AssetExpressionEvaluationResult,
   type AssetValue,
 } from './value';
@@ -114,7 +114,7 @@ export interface TextureExpressionContext {
     expression: ProgramExpr,
     ...choices: readonly ['ratio', undefined] | readonly ['bool', 'texel']
   ) => AssetValue | null;
-  readonly evaluate: (expression: ProgramExpr, expected?: AssetExpectedType) => AssetValue | null;
+  readonly evaluate: (expression: ProgramExpr, expected?: AssetValueType) => AssetValue | null;
 }
 
 const EMPTY_VALUES: ReadonlyMap<string, AssetValue> = new Map();
@@ -124,7 +124,7 @@ export const createTextureExpressionContext = (
 ): TextureExpressionContext => {
   const attempt = (
     expression: ProgramExpr,
-    expected?: AssetExpectedType,
+    expected?: AssetValueType,
   ): AssetExpressionEvaluationResult | null => {
     try {
       return evaluateAssetExpression(expression, EMPTY_VALUES, expected);

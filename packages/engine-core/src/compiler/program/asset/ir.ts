@@ -46,9 +46,7 @@ import {
   addExact,
   assetExactNumber,
   safeExactQuotient,
-  type AssetBooleanValue,
   type AssetExactNumber,
-  type AssetExpectedType,
   type AssetNumberValue,
   type AssetValue,
   type AssetVectorValue,
@@ -286,14 +284,13 @@ export const createExactFrame = (
 };
 
 const ZERO_UNIT = assetExactNumber(0n, 1n, 'unit');
-const IDENTITY_FRAME: AssetExactFrame = freeze({
+export const IDENTITY_FRAME: AssetExactFrame = freeze({
   origin: freeze([ZERO_UNIT, ZERO_UNIT, ZERO_UNIT]),
   xAxis: freeze([1, 0, 0]),
   yAxis: freeze([0, 1, 0]),
   zAxis: freeze([0, 0, 1]),
   determinant: 1,
 });
-export const identityTypedFrame = (): AssetExactFrame => IDENTITY_FRAME;
 
 export const composeAssetFrames = (
   parent: AssetExactFrame,
@@ -401,14 +398,12 @@ type TypedNum<T extends AssetValueType> = AssetNumberValue & { readonly type: T 
 type TypedVec<T extends AssetValueType> = AssetVectorValue & { readonly type: T };
 export type AssetIntegerValue = TypedNum<'integer'>;
 export type AssetTexelValue = TypedNum<'texel'>;
-export type TypedFrame = AssetExactFrame;
 type MotionVec = TypedVec<'vec3<unit>'> | TypedVec<'vec3<degree>'> | TypedVec<'vec3<ratio>'>;
 
 type TypedRigChain = Readonly<{
   id: string;
   minimum?: number;
   joints: readonly string[];
-  span: SourceSpan;
 }>;
 export type TypedRigIkLimb = Readonly<{
   id: string;
@@ -424,13 +419,6 @@ type TypedRigAnchor = Readonly<{
   id: string;
   joint: string;
   offset: readonly [number, number, number];
-  span: SourceSpan;
-}>;
-export type TypedSocketContract = Readonly<{
-  symbol: AssetSymbolId;
-  handedness: 'right' | 'left';
-  frame: TypedFrame;
-  span: SourceSpan;
 }>;
 type TypedRigSocket = Readonly<{
   chain?: string;
@@ -438,7 +426,7 @@ type TypedRigSocket = Readonly<{
   contract: AssetSymbolId;
   joint: string;
   capacity: 'one' | 'many';
-  frame: TypedFrame;
+  frame: AssetExactFrame;
   span: SourceSpan;
 }>;
 export type TypedRigContract = Readonly<{
@@ -447,7 +435,6 @@ export type TypedRigContract = Readonly<{
   referenceLengths?: Readonly<Record<string, number>>;
   masks: NonNullable<JointBinding['masks']>;
   symbol: AssetSymbolId;
-  frame: TypedFrame;
   handedness: 'right' | 'left';
   joints: Readonly<
     Record<
@@ -457,7 +444,7 @@ export type TypedRigContract = Readonly<{
           id: string;
           optional?: boolean;
           parent: string | null;
-          frame: TypedFrame;
+          frame: AssetExactFrame;
           channels: readonly AssetMotionChannel[];
           mirror: string | null;
           limits: JointLimits | null;
@@ -469,14 +456,12 @@ export type TypedRigContract = Readonly<{
   chains: Readonly<Record<string, TypedRigChain>>;
   ikLimbs: Readonly<Record<string, TypedRigIkLimb>>;
   anchors: Readonly<Record<string, TypedRigAnchor>>;
-  span: SourceSpan;
 }>;
 export type TypedSkeleton = Readonly<{
   reference?: AssetSymbolId;
   symbol: AssetSymbolId;
   rig: TypedRigContract;
-  binds: Readonly<Record<string, TypedFrame>>;
-  span: SourceSpan;
+  binds: Readonly<Record<string, AssetExactFrame>>;
 }>;
 type TypedChartAbi = Readonly<{
   id: string;
@@ -493,7 +478,6 @@ export type TypedSurfaceContract = Readonly<{
   span: SourceSpan;
 }>;
 export type AssetUnloweredTextureSource = Readonly<{
-  kind: 'unlowered-texture-source';
   stylePath: (span: SourceSpan) => string | undefined;
   payload: ProgramTextureDecl;
   span: SourceSpan;
@@ -521,7 +505,6 @@ export type TypedPort = Readonly<{
   id: string;
   type: AssetSymbolId;
   capacity: 'one' | 'many' | null;
-  span: SourceSpan;
 }>;
 export type TypedJointBinding = Readonly<{
   geometryBone: string;
@@ -531,7 +514,7 @@ export type TypedJointBinding = Readonly<{
 export type TypedSocketBinding = Readonly<{
   port: string;
   geometryBone: string;
-  frame: TypedFrame;
+  frame: AssetExactFrame;
   span: SourceSpan;
 }>;
 type GeometryNodeKind = keyof typeof geometryKinds;
@@ -576,7 +559,7 @@ export type TypedGeometryStatement =
   | Readonly<{
       kind: 'typed-geometry-property';
       name: string;
-      type: AssetExpectedType;
+      type: AssetValueType;
       expression: ProgramExpr;
       span: SourceSpan;
     }>
@@ -594,11 +577,6 @@ export type TypedGeometryStatement =
       span: SourceSpan;
     }>
   | TypedGeometryBlock;
-export type TypedGeometryPayload = Readonly<{
-  kind: 'typed-geometry';
-  statements: readonly TypedGeometryStatement[];
-  span: SourceSpan;
-}>;
 export type TypedComponent = Readonly<{
   symbol: AssetSymbolId;
   parameters: Readonly<Record<string, AssetValueType>>;
@@ -606,8 +584,7 @@ export type TypedComponent = Readonly<{
   ports: readonly TypedPort[];
   jointBindings: readonly TypedJointBinding[];
   socketBindings: readonly TypedSocketBinding[];
-  geometry: TypedGeometryPayload;
-  span: SourceSpan;
+  geometry: readonly TypedGeometryStatement[];
 }>;
 export type TypedAssetUse = Readonly<{
   component: AssetSymbolId;
@@ -635,7 +612,6 @@ export type TypedWaveBinding = Readonly<{
   axis: 'x' | 'y' | 'z';
   spec: WaveSpec;
   scale: number;
-  span: SourceSpan;
 }>;
 export type TypedPoseEntry = Readonly<{
   target: string;
@@ -646,7 +622,6 @@ export type TypedPoseEntry = Readonly<{
 export type TypedPose = Readonly<{
   id: string;
   entries: readonly TypedPoseEntry[];
-  span: SourceSpan;
 }>;
 export type TypedPoseKey = Readonly<{
   time: TypedNum<'second'>;
@@ -669,7 +644,6 @@ export type TypedMotionLayer = Readonly<{
 export type TypedMotionIk = Readonly<{
   limb: string;
   footLocks: readonly { readonly start: number; readonly end: number }[];
-  span: SourceSpan;
 }>;
 export type TypedExpressionEntry = Readonly<{
   aperture: Readonly<{
@@ -697,7 +671,6 @@ export type TypedMotion = Readonly<{
   fps: AssetIntegerValue;
   purpose?: MotionPurpose;
   loop: 'once' | 'loop' | 'hold_on_last_frame';
-  restRelative: AssetBooleanValue;
   tracks: readonly TypedMotionTrack[];
   layers: readonly TypedMotionLayer[];
   waves: readonly TypedWaveBinding[];
@@ -729,7 +702,6 @@ export type TypedHitZone = Readonly<{
 export type TypedAssetAssembly = Readonly<{
   symbol: AssetSymbolId;
   settings: Readonly<{
-    density: AssetIntegerValue;
     forward: 'north' | 'south' | 'east' | 'west' | null;
     profile?: AssetQualityProfile | null;
     readonly budgetProfile?: RiggedProfile;
@@ -747,16 +719,11 @@ export type TypedAssetAssembly = Readonly<{
 }>;
 export type TypedAssetModule = Readonly<{
   path: string;
-  id: string;
   imports: Readonly<Record<string, string>>;
-  exports: Readonly<Record<string, AssetSymbolId>>;
-  declarations: readonly AssetSymbolId[];
 }>;
 export type TypedAssetHir = Readonly<{
   rootPath: string;
   modules: Readonly<Record<string, TypedAssetModule>>;
-  symbols: Readonly<Record<string, AssetSymbolId>>;
-  socketContracts: Readonly<Record<string, TypedSocketContract>>;
   rigs: Readonly<Record<string, TypedRigContract>>;
   skeletons: Readonly<Record<string, TypedSkeleton>>;
   surfaceContracts: Readonly<Record<string, TypedSurfaceContract>>;
@@ -775,7 +742,6 @@ export type InstantiatedGeometryProperty = Readonly<{
   span: SourceSpan;
 }>;
 export type InstantiatedGeometrySurface = Readonly<{
-  port: string;
   chart: string;
   surface: AssetSymbolId;
   span: SourceSpan;
@@ -800,24 +766,19 @@ export type InstantiatedComponentInstance = Readonly<{
   component: AssetSymbolId;
   placementAuthority: 'rig' | 'socket';
   placement: AssetExactFrame;
-  parameters: Readonly<Record<string, AssetValue>>;
   geometry: readonly InstantiatedGeometryNode[];
   sourcePath: string;
   span: SourceSpan;
 }>;
 export type InstantiatedSurfaceBinding = Readonly<{
   surface: AssetSymbolId;
-  contract: AssetSymbolId;
   material: 'opaque' | 'cutout' | 'double';
-  charts: readonly string[];
   span: SourceSpan;
 }>;
 export type InstantiatedSocketConnection = Readonly<{
   role?: SocketRole;
   id: string;
-  fromInstance: string;
   fromPort: string;
-  toInstance: string;
   toPort: string;
   targetBoneId: string;
   parentBoneId: string;
@@ -827,14 +788,12 @@ export type InstantiatedSocketConnection = Readonly<{
 export type InstantiatedAssetIr = Readonly<{
   asset: AssetSymbolId;
   settings: Readonly<{
-    density: AssetNumberValue;
     forward: 'north' | 'south' | 'east' | 'west';
     profile?: AssetQualityProfile | null;
     readonly budgetProfile?: RiggedProfile;
     crowd?: boolean;
     crowdFps?: number;
   }>;
-  rig: AssetSymbolId;
   skeleton: AssetSymbolId;
   boneLayouts: ReadonlyMap<string, AssetExactFrame>;
   instances: readonly InstantiatedComponentInstance[];
@@ -864,5 +823,3 @@ export const exactUnitVector = (value: AssetValue): AssetExactUnitVector | null 
         value.values[2]!.value,
       ]) as AssetExactUnitVector)
     : null;
-
-export const exactZeroUnitVector = (): AssetExactUnitVector => IDENTITY_FRAME.origin;

@@ -30,7 +30,6 @@ import {
   type AssetUnloweredTextureSource,
   type TypedComponent,
   type TypedGeometryBlock,
-  type TypedGeometryPayload,
   type TypedGeometryStatement,
   type TypedJointBinding,
   type TypedPort,
@@ -500,7 +499,6 @@ export const buildSurface = (
       return { ...item, source: { ...tpl.body, layers } };
     });
     textureSource = {
-      kind: 'unlowered-texture-source',
       stylePath: resolveChart.stylePath,
       payload: { ...decl.texture, statements },
       span: decl.texture.span,
@@ -780,9 +778,9 @@ const buildSocketBindings = (
   const endpoints = new Set<string>();
   for (const b of decl.socketBindings) {
     const port = portsById.get(b.port);
-    const contract =
+    const handedness =
       port?.domain === 'socket' ? s.tables.socketContracts[port.type.key] : undefined;
-    if (port?.domain !== 'socket' || !contract) {
+    if (port?.domain !== 'socket' || !handedness) {
       s.issue(
         b.span,
         'asset.invalid-socket-binding',
@@ -798,7 +796,7 @@ const buildSocketBindings = (
       'Socket port',
       'bound',
     );
-    const frame = s.frame(b.frame, contract.handedness, b.span);
+    const frame = s.frame(b.frame, handedness, b.span);
     if (frame)
       socketBindings.push({ port: b.port, geometryBone: b.geometryBone, frame, span: b.span });
   }
@@ -907,7 +905,6 @@ export const buildComponent = (s: LowerScope, entry: AssemblyEntry): TypedCompon
       id: port.id,
       type: target.symbol,
       capacity: port.capacity,
-      span: port.span,
     };
     ports.push(typed);
     portsById.set(port.id, typed);
@@ -942,13 +939,8 @@ export const buildComponent = (s: LowerScope, entry: AssemblyEntry): TypedCompon
           : 'Component geometry cannot contain root-level properties.',
       );
   }
-  const geometry: TypedGeometryPayload = {
-    kind: 'typed-geometry',
-    statements,
-    span: decl.geometry.span,
-  };
   const geometryBones = new Set<string>();
-  walkGeometryHierarchy(s, geometry.statements, true, geometryBones, boundBones, anchorBone);
+  walkGeometryHierarchy(s, statements, true, geometryBones, boundBones, anchorBone);
   for (const [list, label] of [
     [jointBindings, 'Joint binding'],
     [socketBindings, 'Socket endpoint'],
@@ -967,7 +959,6 @@ export const buildComponent = (s: LowerScope, entry: AssemblyEntry): TypedCompon
     ports,
     jointBindings,
     socketBindings,
-    geometry,
-    span: decl.span,
+    geometry: statements,
   };
 };

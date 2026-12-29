@@ -5,10 +5,10 @@ import type { SourceSpan } from '../../../project/source/contract';
 import {
   ASSET_BUDGET,
   AssetBudgetAbort,
+  IDENTITY_FRAME,
   abortResult,
   composeAssetFrames,
   geometryProp,
-  identityTypedFrame,
   invertAssetFrame,
   isBoxGeometryKind,
   type AssetExactFrame,
@@ -92,7 +92,6 @@ interface ComponentBindingIndex {
 interface InstantiationSession {
   readonly componentBindings: Map<string, ComponentBindingIndex>;
   readonly hir: TypedAssetHir;
-  readonly diagnostics: AssetDiagnostic[];
   readonly ledger: InstantiationLedger;
   readonly nodeIds: Set<string>;
   readonly pathFor: (symbol: AssetSymbolId) => string;
@@ -269,7 +268,7 @@ const resolveSurface = (
     );
     return null;
   }
-  return { port, chart, surface, span };
+  return { chart, surface, span };
 };
 
 const registerNodeId = (
@@ -477,9 +476,7 @@ const placeConnections = (
       placements.set(toInstance, placement);
       connections.push({
         id: `${conn.fromInstance}.${conn.fromPort}->${toInstance}.${toPort}`,
-        fromInstance: conn.fromInstance,
         fromPort: conn.fromPort,
-        toInstance,
         toPort,
         role: required.socketRole,
         targetBoneId: required.geometryBoneId,
@@ -650,17 +647,15 @@ const addBone = (id: string, ctx: BoneBuildContext): AssetExactFrame | null => {
   const [joint, local] = [ctx.rig.joints[id], ctx.skeleton.binds[id]];
   if (!joint || !local || ctx.active.has(id)) return null;
   ctx.active.add(id);
-  const parentWorld = joint.parent === null ? identityTypedFrame() : addBone(joint.parent, ctx);
+  const parentWorld = joint.parent === null ? IDENTITY_FRAME : addBone(joint.parent, ctx);
   const parentOrigin =
-    joint.parent === null
-      ? identityTypedFrame().origin
-      : (ctx.layouts.get(joint.parent)?.origin ?? null);
+    joint.parent === null ? IDENTITY_FRAME.origin : (ctx.layouts.get(joint.parent)?.origin ?? null);
   const restFrame = parentWorld ? composeAssetFrames(parentWorld, local) : null;
   const layout =
     joint.parent === null
       ? restFrame
       : parentOrigin
-        ? composeAssetFrames({ ...identityTypedFrame(), origin: parentOrigin }, local)
+        ? composeAssetFrames({ ...IDENTITY_FRAME, origin: parentOrigin }, local)
         : null;
   ctx.active.delete(id);
   if (!restFrame || !layout) {
@@ -718,7 +713,7 @@ const buildInstance = (
       surfaceBindings,
       jointBindings: semanticByBone,
     },
-    component.geometry.statements,
+    component.geometry,
     null,
     [],
     geometry,
@@ -727,8 +722,7 @@ const buildInstance = (
     id: use.id,
     component: component.symbol,
     placementAuthority,
-    placement: identityTypedFrame(),
-    parameters: use.parameters,
+    placement: IDENTITY_FRAME,
     geometry,
     sourcePath: session.hir.rootPath,
     span: use.span,
@@ -747,9 +741,7 @@ const collectSelectedSurfaces = (
       if (!surface || !contract || selected.has(symbol.key)) continue;
       selected.set(symbol.key, {
         surface: symbol,
-        contract: contract.symbol,
         material: surface.material,
-        charts: Object.keys(contract.charts).sort(compareText),
         span: surface.span,
       });
     }
@@ -769,7 +761,6 @@ const createSession = (
   const ledger = createLedger(issue);
   return {
     hir,
-    diagnostics,
     ledger,
     componentBindings: new Map(),
     nodeIds: new Set(),
@@ -832,7 +823,6 @@ export const instantiateAsset = (hir: TypedAssetHir): AssetInstantiationResult =
     const ir: InstantiatedAssetIr = {
       asset: asset.symbol,
       settings: {
-        density: asset.settings.density,
         forward,
         profile: asset.settings.profile,
         ...(asset.settings.budgetProfile && { budgetProfile: asset.settings.budgetProfile }),
@@ -840,7 +830,6 @@ export const instantiateAsset = (hir: TypedAssetHir): AssetInstantiationResult =
           ? { crowd: true, crowdFps: asset.settings.crowdFps ?? 30 }
           : {}),
       },
-      rig: rig.symbol,
       skeleton: skeleton.symbol,
       boneLayouts: boneCtx.layouts,
       instances: placed.instances,
