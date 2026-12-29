@@ -114,6 +114,17 @@ const assertStructureOutputs = (nbtExp: Output, glbExp: Output): void => {
   assert.ok(decoded.palette.some((entry) => entry.Name === 'minecraft:jigsaw'));
   assert.ok(decoded.palette.some((entry) => entry.Name === 'minecraft:lantern'));
 
+  if (glbExp.id === 'carousel_pavilion') {
+    const crown = decoded.blocks
+      .filter(({ pos: [x, y, z] }) => x === 7 && z === 7 && y > 5)
+      .sort((a, b) => a.pos[1] - b.pos[1])
+      .map(({ pos, state }) => [pos[1], decoded.palette[state]!.Properties?.type]);
+    assert.deepEqual(crown, [
+      [16, 'top'],
+      [17, 'bottom'],
+    ]);
+  }
+
   const glbMagic = fs
     .readFileSync(path.join(glbExp.directory, `${glbExp.id}.glb`))
     .subarray(0, 4)
