@@ -29,12 +29,9 @@ export const wrapIdx = (value: number, mod: number): number => {
   return ((value % mod) + mod) % mod;
 };
 
-const c4Orbit = (
-  x: number,
-  y: number,
-  rx: number,
-  ry: number,
-): readonly [number, number, number] => {
+const c4OrbitOut = { bx: 0, by: 0, k: 0 };
+
+const c4Orbit = (x: number, y: number, rx: number, ry: number): void => {
   let bx = x;
   let by = y;
   let k = 0;
@@ -53,7 +50,9 @@ const c4Orbit = (
     by = rx;
     k = 3;
   }
-  return [bx, by, k];
+  c4OrbitOut.bx = bx;
+  c4OrbitOut.by = by;
+  c4OrbitOut.k = k;
 };
 
 export const vertexHash = (
@@ -67,71 +66,11 @@ export const vertexHash = (
   if (!c4 || px !== py) return hash2d(ix, iy, seed);
   const x = ix >= 0 && ix < px ? ix : wrapIdx(ix, px);
   const y = iy >= 0 && iy < px ? iy : wrapIdx(iy, px);
-  const [bx, by] = c4Orbit(x, y, x === 0 ? 0 : px - x, y === 0 ? 0 : px - y);
-  return hash2d(bx, by, seed);
+  c4Orbit(x, y, x === 0 ? 0 : px - x, y === 0 ? 0 : px - y);
+  return hash2d(c4OrbitOut.bx, c4OrbitOut.by, seed);
 };
 
-interface TileNoiseRowSlot {
-  px: number;
-  py: number;
-  seed: number;
-  c4: boolean;
-  v: number;
-  sy: number;
-  row0: Float64Array;
-  row1: Float64Array;
-}
-
-const TILE_NOISE_SLOTS = 64;
-const tileNoisePool: TileNoiseRowSlot[] = Array.from({ length: TILE_NOISE_SLOTS }, () => ({
-  px: -1,
-  py: -1,
-  seed: 0,
-  c4: false,
-  v: NaN,
-  sy: 0,
-  row0: new Float64Array(65),
-  row1: new Float64Array(65),
-}));
-
-const tileNoiseBucket = (px: number, py: number, seed: number, c4: boolean): number =>
-  (Math.imul(px ^ (py << 9) ^ (c4 ? 0x5555 : 0), 0x9e3779b1) ^ Math.imul(seed, 0x85ebca6b)) >>> 26;
-
-const fillTileNoiseRows = (
-  slot: TileNoiseRowSlot,
-  v: number,
-  px: number,
-  py: number,
-  seed: number,
-  c4: boolean,
-): void => {
-  const fy = (v - Math.floor(v)) * py;
-  const y0 = Math.floor(fy);
-  const ty = fy - y0;
-  slot.sy = ty * ty * ty * (ty * (ty * 6 - 15) + 10);
-  const iy0 = y0 >= py ? 0 : y0;
-  const iy1 = iy0 + 1 >= py ? 0 : iy0 + 1;
-  const nx = Math.ceil(px);
-  if (slot.row0.length <= nx) {
-    slot.row0 = new Float64Array(nx + 1);
-    slot.row1 = new Float64Array(nx + 1);
-  }
-  const r0 = slot.row0;
-  const r1 = slot.row1;
-  for (let ix = 0; ix < nx; ix += 1) {
-    r0[ix] = vertexHash(ix, iy0, px, py, seed, c4);
-    r1[ix] = vertexHash(ix, iy1, px, py, seed, c4);
-  }
-  r0[nx] = r0[0]!;
-  r1[nx] = r1[0]!;
-  slot.px = px;
-  slot.py = py;
-  slot.seed = seed;
-  slot.c4 = c4;
-  slot.v = v;
-};
-
-/** Fast toroidal value noise in `[0, 1]` with row caching and optional C4 symmetry. */
+/** Fast toroidal value noise in `[0, 1]` with optional C4 symmetry. */
 export const tileNoiseInt = (
   u: number,
   v: number,
@@ -140,29 +79,34 @@ export const tileNoiseInt = (
   seed: number,
   c4 = false,
 ): number => {
-  const bucket = tileNoiseBucket(px, py, seed, c4);
-  let slot = tileNoisePool[bucket]!;
-  if (slot.px !== px || slot.py !== py || slot.seed !== seed || slot.c4 !== c4 || slot.v !== v) {
-    const alt = tileNoisePool[bucket ^ 1]!;
-    if (alt.px === px && alt.py === py && alt.seed === seed && alt.c4 === c4 && alt.v === v) {
-      slot = alt;
-    } else {
-      if (slot.v === v) slot = alt;
-      fillTileNoiseRows(slot, v, px, py, seed, c4);
-    }
-  }
   const fx = (u >= 0 && u < 1 ? u : u - Math.floor(u)) * px;
+  const fy = (v >= 0 && v < 1 ? v : v - Math.floor(v)) * py;
   const x0 = fx | 0;
+  const y0 = fy | 0;
   const tx = fx - x0;
+  const ty = fy - y0;
   const sx = tx * tx * tx * (tx * (tx * 6 - 15) + 10);
+  const sy = ty * ty * ty * (ty * (ty * 6 - 15) + 10);
   const ix0 = x0 >= px ? 0 : x0;
-  const r0 = slot.row0;
-  const r1 = slot.row1;
-  const a = r0[ix0]!;
-  const ab = a + (r0[ix0 + 1]! - a) * sx;
-  const c = r1[ix0]!;
-  const cd = c + (r1[ix0 + 1]! - c) * sx;
-  return ab + (cd - ab) * slot.sy;
+  const ix1 = ix0 + 1 >= px ? 0 : ix0 + 1;
+  const iy0 = y0 >= py ? 0 : y0;
+  const iy1 = iy0 + 1 >= py ? 0 : iy0 + 1;
+  if (!c4 || px !== py) {
+    const a = hash2d(ix0, iy0, seed);
+    const b = hash2d(ix1, iy0, seed);
+    const c = hash2d(ix0, iy1, seed);
+    const d = hash2d(ix1, iy1, seed);
+    const ab = a + (b - a) * sx;
+    const cd = c + (d - c) * sx;
+    return ab + (cd - ab) * sy;
+  }
+  const a = vertexHash(ix0, iy0, px, py, seed, true);
+  const b = vertexHash(ix1, iy0, px, py, seed, true);
+  const c = vertexHash(ix0, iy1, px, py, seed, true);
+  const d = vertexHash(ix1, iy1, px, py, seed, true);
+  const ab = a + (b - a) * sx;
+  const cd = c + (d - c) * sx;
+  return ab + (cd - ab) * sy;
 };
 
 /** Seamless periodic multi-octave fBM in `[0, 1]` (exact C4 symmetry when `c4` is true). */
@@ -175,13 +119,15 @@ export const periodicFbm2 = (
   seed: number,
   c4 = false,
 ): number => {
+  const fu = u >= 0 && u < 1 ? u : u - Math.floor(u);
+  const fv = v >= 0 && v < 1 ? v : v - Math.floor(v);
   let sum = 0;
   let amp = 0.5;
   let norm = 0;
   let px = c4 ? Math.max(1, Math.round(basePeriodX)) : basePeriodX;
   let py = c4 ? Math.max(1, Math.round(basePeriodY)) : basePeriodY;
   for (let o = 0; o < octaves; o += 1) {
-    sum += tileNoiseInt(u, v, px, py, seed + o * 101, c4) * amp;
+    sum += tileNoiseInt(fu, fv, px, py, seed + o * 101, c4) * amp;
     norm += amp;
     amp *= 0.5;
     px *= 2;
@@ -235,7 +181,8 @@ const writeC4VoronoiCell = (
 ): void => {
   const rx0 = cellsX - 1 - ix;
   const ry0 = cellsX - 1 - iy;
-  const [cx, cy, k] = c4Orbit(ix, iy, rx0, ry0);
+  c4Orbit(ix, iy, rx0, ry0);
+  const { bx: cx, by: cy, k } = c4OrbitOut;
   const invTurn = (4 - k) & 3;
   const fixed = ix === rx0 && iy === ry0;
   const jx = fixed ? 0 : (hash2d(cx, cy, seed) - 0.5) * jitter;
@@ -296,22 +243,34 @@ export const getVoronoiGrid = (
   seed: number,
   c4 = false,
 ): VoronoiGrid => {
-  const sym = c4 && cellsX === cellsY;
-  if (lastVoronoiGrid && voronoiGridMatches(lastVoronoiGrid, cellsX, cellsY, jitter, seed, sym)) {
+  const nx = Math.max(1, Math.round(cellsX));
+  const ny = Math.max(1, Math.round(cellsY));
+  const sym = c4 && nx === ny;
+  if (lastVoronoiGrid && voronoiGridMatches(lastVoronoiGrid, nx, ny, jitter, seed, sym)) {
     return lastVoronoiGrid;
   }
-  const hit = voronoiCache.find((e) => voronoiGridMatches(e, cellsX, cellsY, jitter, seed, sym));
+  const hit = voronoiCache.find((e) => voronoiGridMatches(e, nx, ny, jitter, seed, sym));
   if (hit) {
     lastVoronoiGrid = hit;
     return hit;
   }
-  const total = cellsX * cellsY;
+  const total = nx * ny;
   const dxOff = new Float64Array(total);
   const dyOff = new Float64Array(total);
   const h1 = new Float64Array(total);
   const h2 = new Float64Array(total);
-  populateVoronoiCells(cellsX, cellsY, jitter, seed, sym, dxOff, dyOff, h1, h2);
-  const grid: VoronoiGrid = { cellsX, cellsY, jitter, seed, c4: sym, dxOff, dyOff, h1, h2 };
+  populateVoronoiCells(nx, ny, jitter, seed, sym, dxOff, dyOff, h1, h2);
+  const grid: VoronoiGrid = {
+    cellsX: nx,
+    cellsY: ny,
+    jitter,
+    seed,
+    c4: sym,
+    dxOff,
+    dyOff,
+    h1,
+    h2,
+  };
   if (total <= 4096) {
     if (voronoiCache.length >= MAX_VORONOI_CACHE) voronoiCache.shift();
     voronoiCache.push(grid);
@@ -382,8 +341,10 @@ export const evalVoronoiGrid = (
   withF1 = false,
 ): void => {
   const { cellsX, cellsY, dxOff, dyOff } = grid;
-  const gx = (u >= 0 && u < 1 ? u : u - Math.floor(u)) * cellsX;
-  const gy = (v >= 0 && v < 1 ? v : v - Math.floor(v)) * cellsY;
+  const fu = u >= 0 && u < 1 ? u : u - Math.floor(u);
+  const fv = v >= 0 && v < 1 ? v : v - Math.floor(v);
+  const gx = (fu >= 1 ? 0 : fu) * cellsX;
+  const gy = (fv >= 1 ? 0 : fv) * cellsY;
   const cx = gx | 0;
   const cy = gy | 0;
   if (cx <= 0 || cx + 1 >= cellsX || cy <= 0 || cy + 1 >= cellsY) {
