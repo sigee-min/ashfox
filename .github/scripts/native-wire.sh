@@ -28,7 +28,7 @@ sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound
 cargo check --manifest-path "$bevy_manifest" --workspace --all-targets --all-features --locked
 cargo check --manifest-path "$bevy_manifest" --no-default-features --locked
 cargo build --manifest-path "$bevy_manifest" --no-default-features --example headless --locked
-cargo test --manifest-path "$bevy_manifest" --workspace --locked
+VK_DRIVER_FILES=/opt/google/chrome/vk_swiftshader_icd.json cargo test --manifest-path "$bevy_manifest" --workspace --locked
 voxel_manifest="packages/library/sdk/voxel-core/Cargo.toml"
 cargo test --manifest-path "$voxel_manifest"
 cargo build --release --example vectors --target wasm32-unknown-unknown --manifest-path "$voxel_manifest"

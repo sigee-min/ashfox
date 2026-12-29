@@ -62,6 +62,7 @@ bevy = { version = "=0.20.1", default-features = false, features = [
 ] }
 
 [dev-dependencies]
+ashfox-bevy-look = { path = "look", features = ["render"] }
 futures-lite = "2"
 serde_json = "1"
 

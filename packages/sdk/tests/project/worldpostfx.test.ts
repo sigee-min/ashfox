@@ -691,6 +691,48 @@ export async function run(atmosphere) {
   renderer.setSize(64, 48);
   graph.render(aoSc, aoCam, { cameraCut: true, taa: false, passes: { gtao: true, ssr: false, bloom: false, agx: false }, debugView: 'gtao' });
   const aoRes = [mRead(32, 14)[0]!, mRead(8, 14)[0]!, mRead(27, 30)[0]!];
+  // #4673
+  const revision = ${JSON.stringify(process.env.GITHUB_SHA ?? 'local')};
+  // Manual exposure settles on the cut. Equal camera-linear energy at noon
+  // and at +17.5 stops separates loss before fp16 storage from lost diffuse transport.
+  const lamp = new THREE.PointLight(0xffffff);
+  lamp.position.set(-1,1,0); aoSc.add(lamp);
+  const probe = (exposureEv, intensity, gtao, bloom=false, ssr=false) => {
+    lamp.intensity = intensity;
+    graph.render(aoSc, aoCam, { exposureEv, cameraCut:true, taa:false, passes:{gtao, ssr, bloom, agx:false} });
+  };
+  const patch = (ev, power, bounce) => {
+    probe(ev,power,bounce);
+    const { scene, sceneLit } = (graph as any).pipe.targets;
+    const buf = new Uint16Array(16);
+    renderer.readRenderTargetPixels(bounce ? sceneLit : scene,38,8,2,2,buf);
+    const red = [...buf.filter((_,i)=>i%4===0)].map(THREE.DataUtils.fromHalfFloat);
+    ok(red.every(Number.isFinite),'Three cave '+[revision,ev,power,bounce,red]);
+    return red;
+  };
+  const power=2**-17.5, noon=patch(0,1,false), cave=patch(17.5,power,false);
+  const indirect=patch(17.5,power,true), dark=patch(17.5,0,true);
+  ok(cave.every((v,i)=> v === noon[i] && v >= 2**-14 && indirect[i] > v && dark[i] === 0),
+    'Three #4673 floor (38,8) 2x2 expected noon=cave>0, bounce>direct, dark=0 '+JSON.stringify({revision,noon,cave,indirect,dark}));
+  aoMat.roughness=.34;
+  const bulb = new THREE.Mesh(new THREE.BoxGeometry(.25,.25,.25), new THREE.MeshStandardMaterial({emissive:0xffffff,emissiveIntensity:16}));
+  bulb.position.set(-1,1,-2); aoSc.add(bulb);
+  // Three-pixel neighbours clear the 2x2 reflection footprint. Two clean WebGL2 passes:
+  // SwiftShader peak/delta 5/9, Metal 13/9. Unfiltered GGX hit 117/139.
+  for (const bloom of [false,true]) {
+    let prev;
+    for(const x of [0,.04,.08]){
+      aoCam.position.x=x; aoCam.updateMatrixWorld(); probe(0, .3,false,bloom,true);
+      const p=new Uint8Array(64*48*4); gl.readPixels(0,0,64,48,gl.RGBA,gl.UNSIGNED_BYTE,p);
+      const region=Array.from({length:24*12},(_,i)=>4*(5+i%24+64*(3+Math.floor(i/24))));
+      const excess=region.map(i=>p[i]-Math.max(p[i-12],p[i+12],p[i-768],p[i+768]));
+      const delta=prev?Math.max(...excess.map((v,i)=>v-prev[i])):0; prev=excess;
+      const peak=Math.max(...excess);
+      ok(peak<=13 && delta<=9 && region.some(i=>p[i]>0),'Three floor expected peak<=13 delta<=9 '+
+        JSON.stringify({revision,bloom,x,peak,delta,crop:region.map(i=>p[i])}));
+    }
+  }
+  bulb.geometry.dispose();bulb.material.dispose();
   aoFloor.geometry.dispose(); aoPost.geometry.dispose(); aoWall.geometry.dispose(); aoMat.dispose();
   const hbSc = new THREE.Scene();
   const hbGeo = new THREE.PlaneGeometry(0.8, 0.8), hbMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 3, 1.5), toneMapped: false });
@@ -805,9 +847,10 @@ export async function run(atmosphere) {
     .map(rgb => a1Read([...rgb], 4, 'final'));
   const direct = new THREE.MeshStandardMaterial({ color: 0x888888 });
   const key = new THREE.DirectionalLight(0xffffff, 2); key.position.set(0,0,1);
-  const directScene = new THREE.Scene().add(new THREE.Mesh(a1Geo, direct), key);
-  const lit = [false, true, true].map((gtao, i) => {
-    key.visible = i < 2;
+  lamp.position.copy(key.position);
+  const directScene = new THREE.Scene().add(new THREE.Mesh(a1Geo, direct), key, lamp);
+  const lit = [false, true, true, false].map((gtao, i) => {
+    key.visible = i === 3; lamp.intensity = i < 2 ? 2 : 0;
     graph.render(directScene, i === 1 ? a1Cam.clone() : a1Cam, { exposureEv: i === 2 ? 17.5 : 0, taa: true, passes: { gtao, ssr: false, bloom: false, agx: false } });
     return mRead(16,12)[0]!;
   });
@@ -1454,6 +1497,7 @@ const runSkyWebgl = async (): Promise<void> => {
       a1.lit[0]! > 0 &&
       a1.lit[0] === a1.lit[1] &&
       a1.lit[2] === 0 &&
+      a1.lit[3]! > 0 &&
       a1.bloomSamplers <= 16,
     `a1Probe=${JSON.stringify(a1)}`,
   );
