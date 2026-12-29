@@ -31,22 +31,6 @@ function after(offsets: readonly number[], tick: number) {
   return lo;
 }
 
-function* crossed(
-  events: SpriteAtlasClip['events'],
-  offsets: readonly number[],
-  previous: number,
-  loops: number,
-  tick: number,
-) {
-  if (!events.length) return;
-  let index = after(offsets, previous);
-  for (let cycle = 0; cycle < loops; cycle++) {
-    for (; index < events.length; index++) yield events[index]!;
-    index = 0;
-  }
-  for (; index < events.length && offsets[index]! <= tick; index++) yield events[index]!;
-}
-
 function nonnegative(value: number) {
   if (!Number.isFinite(value) || value < 0)
     throw new RangeError('Expected finite nonnegative time or speed');
@@ -63,69 +47,72 @@ function spriteTimeline(atlas: SpriteAtlasWire, id: string) {
   return { clip, duration, ends, offsets, loop };
 }
 
-/** Each advance owns the events in (previous, current], including every seam. */
-function spriteClock({ clip, duration, ends, offsets, loop }: ReturnType<typeof spriteTimeline>) {
-  let tick = 0;
-  let correction = 0;
-  let starting = true;
+function* spriteMarkers(
+  events: SpriteAtlasClip['events'],
+  index: number,
+  loops: number,
+  end: number,
+) {
+  for (let cycle = 0; cycle < loops; cycle++) {
+    for (; index < events.length; index++) yield events[index]!;
+    index = 0;
+  }
+  for (; index < end; index++) yield events[index]!;
+}
 
-  let previous = -1,
-    loops = 0;
-  let frame = clip.frames[0]!.frame;
-  function sample(target: number, seek: boolean) {
+/** Each advance owns the events in (previous, current], including every seam. */
+class SpriteClock {
+  tick = 0;
+  frame: string;
+  private correction = 0;
+  private first = 0;
+  private end = -1;
+  private loops = 0;
+
+  constructor(private readonly timeline: ReturnType<typeof spriteTimeline>) {
+    this.frame = timeline.clip.frames[0]!.frame;
+  }
+  get starting() {
+    return this.end < 0;
+  }
+  get stopped() {
+    return this.tick === this.timeline.duration;
+  }
+  get remaining() {
+    return (this.timeline.duration - this.tick) / this.timeline.clip.ticksPerSecond;
+  }
+  get hasEvents() {
+    return this.loops > 0 || this.first < this.end;
+  }
+  events() {
+    return spriteMarkers(this.timeline.clip.events, this.first, this.loops, this.end);
+  }
+  private sample(target: number, seek: boolean) {
     if (!Number.isFinite(target) || target > Number.MAX_SAFE_INTEGER)
       throw new RangeError('Sprite tick overflow');
-    previous = starting ? -1 : tick;
-    starting = false;
-    loops = loop ? Math.floor(target / duration) : 0;
-    tick = loop ? target % duration : Math.min(target, duration);
-    const stopped = tick === duration;
-    const index = stopped ? ends.length - 1 : after(ends, tick);
-    frame = clip.frames[index]!.frame;
-    if (seek) {
-      previous = tick;
-      loops = 0;
-    }
+    const { clip, duration, ends, offsets, loop } = this.timeline;
+    this.tick = loop ? target % duration : Math.min(target, duration);
+    this.frame = clip.frames[this.stopped ? ends.length - 1 : after(ends, this.tick)]!.frame;
+    this.loops = loop && !seek && offsets.length ? Math.floor(target / duration) : 0;
+    const end = after(offsets, this.tick);
+    this.first = seek ? end : Math.max(0, this.end);
+    this.end = end;
   }
-
-  return {
-    get starting() {
-      return starting;
-    },
-    get frame() {
-      return frame;
-    },
-    get stopped() {
-      return tick === duration;
-    },
-    get remaining() {
-      return (duration - tick) / clip.ticksPerSecond;
-    },
-    get hasEvents() {
-      return offsets.length > 0 && (loops > 0 || after(offsets, previous) !== after(offsets, tick));
-    },
-    events() {
-      return crossed(clip.events, offsets, previous, loops, tick);
-    },
-    snapshot() {
-      return { tick, stopped: this.stopped, frame, events: this.events() };
-    },
-    seek(toTick: number) {
-      sample(nonnegative(toTick), true);
-      correction = 0;
-    },
-    advance(seconds: number, speed = 1) {
-      const delta = nonnegative(seconds) * nonnegative(speed) * clip.ticksPerSecond;
-      if (!delta || tick === duration) return sample(tick, false);
-      // Carry addition error across steps, including a change of speed.
-      const increment = delta - correction;
-      const target = tick + increment;
-      const error = target - tick - increment;
-      sample(target, false);
-      // A rounded seam already emitted tick zero. Never step back across it.
-      correction = Math.min(tick, error);
-    },
-  };
+  seek(toTick: number) {
+    this.sample(nonnegative(toTick), true);
+    this.correction = 0;
+  }
+  advance(seconds: number, speed = 1) {
+    const delta = nonnegative(seconds) * nonnegative(speed) * this.timeline.clip.ticksPerSecond;
+    if (!delta || this.stopped) return this.sample(this.tick, false);
+    // Carry addition error across steps, including a change of speed.
+    const increment = delta - this.correction;
+    const target = this.tick + increment;
+    const error = target - this.tick - increment;
+    this.sample(target, false);
+    // A rounded seam already emitted tick zero. Never step back across it.
+    this.correction = Math.min(this.tick, error);
+  }
 }
 
 function spriteClocks(doc: SpriteAtlasWire) {
@@ -136,7 +123,7 @@ function spriteClocks(doc: SpriteAtlasWire) {
       timeline = spriteTimeline(doc, id);
       timelines.set(id, timeline);
     }
-    return spriteClock(timeline);
+    return new SpriteClock(timeline);
   };
 }
 
@@ -195,7 +182,7 @@ export function createSpriteBatch(atlas: AshfoxSpriteAtlas, capacity: number): A
   mesh.frustumCulled = false;
   const clockFor = spriteClocks(atlas.doc);
   const poses = new Map<string, ReturnType<typeof spritePose>>();
-  const slots = new Map<number, ReturnType<typeof spriteClock>>();
+  const slots = new Map<number, SpriteClock>();
   const shown: (string | undefined)[] = [];
   mesh.count = 0;
   const pending = new Set<number>();
@@ -222,15 +209,16 @@ export function createSpriteBatch(atlas: AshfoxSpriteAtlas, capacity: number): A
     if (!clock) throw new Error('Inactive sprite slot');
     return clock;
   }
-  function show(slot: number, sample: Omit<AshfoxSpriteSample, 'sockets' | 'hitboxes'>) {
-    const id = sample.frame;
-    let pose = poses.get(id);
+  function show(slot: number, clock: SpriteClock): AshfoxSpriteSample {
+    const { frame, tick, stopped } = clock;
+    let pose = poses.get(frame);
     if (!pose) {
-      pose = spritePose(atlas, id);
-      poses.set(id, pose);
+      pose = spritePose(atlas, frame);
+      poses.set(frame, pose);
     }
-    write(slot, atlas.doc.sprites[id]!.trim ? id : undefined, pose.data);
-    return { ...sample, sockets: pose.sockets, hitboxes: pose.hitboxes };
+    const { data, sockets, hitboxes } = pose;
+    write(slot, atlas.doc.sprites[frame]!.trim ? frame : undefined, data);
+    return { tick, stopped, frame, events: clock.events(), sockets, hitboxes };
   }
   return {
     mesh,
@@ -240,17 +228,17 @@ export function createSpriteBatch(atlas: AshfoxSpriteAtlas, capacity: number): A
       const clock = clockFor(id);
       slots.set(slot, clock);
       clock.advance(0);
-      return show(slot, clock.snapshot());
+      return show(slot, clock);
     },
     advance(slot, seconds, speed) {
       const clock = player(slot);
       clock.advance(seconds, speed);
-      return show(slot, clock.snapshot());
+      return show(slot, clock);
     },
     seek(slot, tick) {
       const clock = player(slot);
       clock.seek(tick);
-      return show(slot, clock.snapshot());
+      return show(slot, clock);
     },
     stop(slot) {
       if (!slots.delete(slot)) return;
@@ -477,8 +465,8 @@ function screenLayout(frame: SpriteAtlasFrame, box: AshfoxSpritePlacement) {
 
 type ScreenTrack = {
   state: SpriteState;
-  clock: ReturnType<typeof spriteClock>;
-  next?: ReturnType<typeof spriteClock>;
+  clock: SpriteClock;
+  next?: SpriteClock;
   transient: boolean;
 };
 type SpriteScreenResources = {
@@ -728,10 +716,10 @@ function gaugeWriter(
 
 class ScreenGauge {
   private readonly gauge: ReturnType<typeof spriteGauge>;
-  private readonly fill: ReturnType<typeof spriteClock>;
+  private readonly fill: SpriteClock;
   private writer!: ReturnType<typeof gaugeWriter>;
-  private motion?: ReturnType<typeof spriteClock>;
-  private pulse?: ReturnType<typeof spriteClock>;
+  private motion?: SpriteClock;
+  private pulse?: SpriteClock;
   private warningId?: string;
   private losing = false;
   private reduced = false;
