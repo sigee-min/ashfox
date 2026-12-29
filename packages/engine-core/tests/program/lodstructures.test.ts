@@ -34,6 +34,7 @@ const assertRecessedDoorAndWindowLodContracts = (): void => {
     room: 'r0',
     kind: 'door' as const,
     wall: 'south' as const,
+    side: 'south' as const,
     from: [0, 0, 0] as const,
     to: [0, 1, 0] as const,
   };

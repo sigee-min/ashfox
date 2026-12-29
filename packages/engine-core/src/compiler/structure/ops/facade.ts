@@ -398,6 +398,7 @@ const makeOpeningMeta = (
     kind: spec.kind,
     room: ctx.room.name,
     wall: ctx.wall,
+    side: ctx.wall,
     from: [Math.min(sx0, sx1), y0, Math.min(sz0, sz1)],
     to: [Math.max(sx0, sx1), y0 + spec.height - 1, Math.max(sz0, sz1)],
     ...(spec.hinge ? { hinge: ctx.mirrored ? mirrorHinge(spec.hinge) : spec.hinge } : {}),

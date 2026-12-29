@@ -119,8 +119,34 @@ const solveStructure = (path: string) => (path === 'a/kiln.ashfox' ? kilnGrid : 
 const load = (path: string) =>
   wi.readWorldPack(read(path)!, path, { read, resolve, solveStructure }).pack!;
 put(
+  'a/deck.ashfox',
+  `ashfox 1 structure deck { import "std/structure/block/solids" as s;
+    size = (3b,2b,1b); palette { p = s.block_oak_planks; }
+    box { from = (0b,0b,0b); to = (2b,0b,0b); block = p; } }`,
+);
+for (const [name, face, normal] of [
+  ['hall', 'hall.south', 'south'],
+  ['court', 'court.north', 'south'],
+  ['reversed', 'court.north', 'north'],
+])
+  put(
+    `a/${name}.ashfox`,
+    `ashfox 1 structure ${name} { import "std/structure/block/solids" as s;
+      import "std/structure/block/shapes" as shapes; size = (9b,6b,12b);
+      palette { p = s.block_oak_planks; door = shapes.block_oak_door(facing = south, half = lower, hinge = left, open = false); }
+      floor ground { at = 0b; height = 5b;
+        room hall { from = (1b,1b); size = (7b,7b); kind = hall; wall = p; floor = p; ceiling = p; }
+        room court { from = (1b,7b); size = (7b,5b); kind = courtyard; floor = p; }
+        facade ${face} { door { at = center; size = (3b,2b); block = door; hinge = left; } } }
+      anchor gate : std.entry { at = (4b,1b,7b); normal = ${normal}; } }`,
+  );
+put(
   'a/more.ashfox',
   `ashfox 1 module more { import "std/structure/block/solids" as solids;
+  export structure hall = "./hall.ashfox" { plinth = 0b; vines = []; }
+  export structure court = "./court.ashfox" { plinth = 0b; vines = []; }
+  export structure reversed = "./reversed.ashfox" { plinth = 0b; vines = []; }
+  export structure deck = "./deck.ashfox" { plinth = 0b; vines = []; }
   export surface rubble { layer a { block = solids.block_cobblestone; weight = 1; } }
   export structure unit = "./kiln.ashfox" { plinth = 2b; foundation = rubble; vines = []; } }`,
 );
