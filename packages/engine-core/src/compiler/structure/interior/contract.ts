@@ -333,7 +333,6 @@ export type PlayableInteriorHook =
       position: Vec3;
       color: string;
       default_on: boolean;
-      light_id: string;
       emission: Omit<import('../../../project/program/syntax/emission').EmissionRecord, 'color'>;
     }>
   | Readonly<{

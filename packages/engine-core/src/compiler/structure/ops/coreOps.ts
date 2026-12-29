@@ -1,3 +1,5 @@
+import { STD_SCHEMAS } from '../../../hooks/stdSchemas';
+import { readSocket } from '../../../project/structure/ops';
 import {
   rasterizeCanopyIntoVoxels,
   rasterizeLimbIntoVoxels,
@@ -26,7 +28,7 @@ import {
   type FrameTransform,
 } from './transform';
 import { withBlockFacing } from '../../../project/structure/state';
-import { type StructureRoomMeta, type StructureSocketMeta } from '../contract';
+import { type StructureRoomMeta } from '../contract';
 import { markStaticRefs } from './hygiene';
 import { transformFacing } from '../../../project/structure/facings';
 import { type BlockState } from '../../../project/structure/block';
@@ -279,7 +281,7 @@ const roomWallCenter = (room: StructureRoomMeta, wall: CardinalFacing): IntVec3 
 };
 
 const resolveSocketPosition = (
-  op: Extract<StructureOp, { op: 'anchor' }>,
+  op: { name: string; room?: string },
   at: IntVec3 | null,
   rooms: ReadonlyMap<string, StructureRoomMeta>,
   frame: FrameTransform,
@@ -300,22 +302,6 @@ const resolveSocketPosition = (
   if (op.room === undefined && at) return applyFrame(at, frame);
   return failEval(ownerPath, 'structure.unknown-room', `Unknown room in anchor "${op.name}"`);
 };
-
-const buildSocketMeta = (
-  op: Extract<StructureOp, { op: 'anchor' }>,
-  at: IntVec3 | null,
-  rooms: ReadonlyMap<string, StructureRoomMeta>,
-  frame: FrameTransform,
-  direction: CardinalFacing | undefined,
-  ownerPath: string,
-): StructureSocketMeta => ({
-  id: op.name,
-  position: resolveSocketPosition(op, at, rooms, frame, direction, ownerPath),
-  normal: direction ?? 'south',
-  schema: op.schema,
-  ...(op.pool ? { pool: op.pool } : {}),
-  ...(op.target ? { target: op.target } : {}),
-});
 
 export const handleWeatherOp = (
   ctx: StructureOpContext,
@@ -390,24 +376,50 @@ const handlePlaceOp = (
   for (const child of target.ops) ctx.evalChild(child, sub, target.targetPath);
 };
 
+function socketSchema({ state, ownerPath }: StructureOpContext, ref: string) {
+  const [alias, name] = ref.split('.');
+  const owner = state.units.get(ownerPath);
+  const imp = owner?.imports.find((i) => i.alias === alias);
+  if (!imp)
+    return STD_SCHEMAS.find((s) => s.id === ref) ?? owner?.hookSchemas?.find((s) => s.id === ref);
+  const schema = state.units
+    .get(state.relative(ownerPath, imp.path))
+    ?.hookSchemas?.find((s) => s.exported && s.name === name);
+  if (schema?.capability?.kind === 'entry') state.usedImports.get(ownerPath)?.add(imp.alias);
+  return schema;
+}
+
 const handleAnchorOp = (
   ctx: StructureOpContext,
   op: Extract<StructureOp, { op: 'anchor' }>,
 ): void => {
-  if (ctx.state.socketIds.has(op.name))
+  const schema = socketSchema(ctx, op.schema);
+  const cap = schema?.capability;
+  if (cap?.kind !== 'entry' && !['std.road', 'std.wall_join', 'std.courtyard'].includes(op.schema))
+    return;
+  const { state, ownerPath, frame } = ctx;
+  if (state.socketIds.has(op.name))
     ctx.fail('structure.duplicate-socket', `Duplicate anchor "${op.name}"`);
-  ctx.state.socketIds.add(op.name);
-  const direction = op.facing ?? op.wall;
-  ctx.state.sockets.push(
-    buildSocketMeta(
-      op,
-      op.at ? ctx.evalVec3(op.at) : null,
-      ctx.state.rooms,
-      ctx.frame,
-      direction ? transformFacing(direction, ctx.frame) : undefined,
-      ctx.ownerPath,
+  state.socketIds.add(op.name);
+  const socket = readSocket(op.statement, ownerPath, cap?.kind === 'entry' ? cap.wall : 'wall');
+  const direction = socket.direction ? transformFacing(socket.direction, frame) : undefined;
+  const at = socket.at ? ctx.evalVec3(socket.at) : null;
+  state.sockets.push({
+    id: op.name,
+    position: resolveSocketPosition(
+      { ...socket, name: op.name },
+      at,
+      state.rooms,
+      frame,
+      direction,
+      ownerPath,
     ),
-  );
+    normal: direction ?? 'south',
+    schema: schema?.id ?? op.schema,
+    ...(cap?.kind === 'entry' ? { capability: { kind: cap.kind, target: op.name } } : {}),
+    ...(socket.pool ? { pool: socket.pool } : {}),
+    ...(socket.target ? { target: socket.target } : {}),
+  });
 };
 
 // Tree ops (limb & canopy)

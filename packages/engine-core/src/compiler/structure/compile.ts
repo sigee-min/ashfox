@@ -178,9 +178,19 @@ const finalizeEvalResult = (
     state.interiorSpecs.length > 0
       ? compileEvaluatedInteriors(state, state.interiorSpecs, rooms, openings, stairs)
       : [];
-  // Generated panels bind exported capabilities without a schema reference in the source.
+  // Generated panels and lights bind exported capabilities without a schema reference in the source.
   for (const imp of root.imports)
-    if (state.units.get(state.relative(rootPath, imp.path))?.exportsHookCapability)
+    if (
+      state.units
+        .get(state.relative(rootPath, imp.path))
+        ?.hookSchemas?.some(
+          (s) =>
+            s.exported &&
+            (s.capability?.kind === 'hinge' ||
+              s.capability?.kind === 'slide' ||
+              s.capability?.kind === 'ownership'),
+        )
+    )
       state.usedImports.get(rootPath)!.add(imp.alias);
   verifyReachableHygiene(state);
   const baseGrid = finalizeEvaluatedGrid(

@@ -1,6 +1,6 @@
 import type { LightEmission } from '../../project/structure/interiorKinds';
 import type { BrickField } from './bricks';
-import type { HooksDocument } from '../../hooks/contract';
+import type { EntryBinding, HooksDocument } from '../../hooks/contract';
 import type { CompiledModel } from '../../model/compiled';
 import type { ProjectDocument } from '../../model/document';
 import type { Vec3 } from '../../model/identity';
@@ -84,6 +84,7 @@ export interface StructureRoomMeta {
 }
 
 export interface StructureSocketMeta {
+  readonly capability?: EntryBinding;
   readonly id: string;
   readonly position: Vec3;
   readonly normal: CardinalFacing;

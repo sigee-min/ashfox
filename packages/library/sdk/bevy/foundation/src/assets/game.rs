@@ -1279,10 +1279,12 @@ fn switch_matches(bytes: &[u8], initial: u8) -> bool {
     else {
         return false;
     };
-    let mut lights = anchors.iter().filter(|a| a["schema"] == "std.toggle_light");
+    let mut lights = anchors
+        .iter()
+        .filter(|a| a["capability"]["kind"] == "ownership");
     lights
         .next()
-        .is_some_and(|a| a["props"]["default_on"].as_bool() == Some(initial == 1))
+        .is_some_and(|a| a["capability"]["initial"].as_bool() == Some(initial == 1))
         && lights.next().is_none()
 }
 

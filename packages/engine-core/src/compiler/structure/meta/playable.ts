@@ -41,11 +41,11 @@ export const collectInteriorLights = (
     const start = out.length;
     for (const hook of room.playable_meta.hooks) {
       if (installed && room.anchors?.some((a) => a.id === hook.id)) continue;
-      if (hook.kind !== 'toggle_light' || seen.has(hook.light_id)) continue;
-      seen.add(hook.light_id);
-      if (!hook.default_on) inactive.add(hook.light_id);
+      if (hook.kind !== 'toggle_light' || seen.has(hook.id)) continue;
+      seen.add(hook.id);
+      if (!hook.default_on) inactive.add(hook.id);
       out.push({
-        id: hook.light_id,
+        id: hook.id,
         position: [hook.position[0] + dx, hook.position[1] + dy, hook.position[2] + dz],
         ...hook.emission,
         color: hook.color,
@@ -96,7 +96,11 @@ const buildInteractables = (
   const originY = grid.originY ?? 0;
   const palette = buildInteractablePalette(grid.states, descriptors);
   const panels = new Map(grid.panels?.map((p) => [p.source, p]));
-  const bindings = new Map(hooks?.anchors.filter((a) => a.placement).map((a) => [a.placement, a]));
+  const bindings = new Map(
+    hooks?.anchors
+      .filter((a) => a.capability?.kind === 'hinge' || a.capability?.kind === 'slide')
+      .map((a) => [a.placement, a]),
+  );
   const out: PlayableInteractable[] = [];
   for (const idx of cellIndices(grid.voxels, 1)) {
     const v = readCell(grid.voxels, idx);
@@ -184,11 +188,11 @@ const buildNavigation = (
   }
   if (walkable)
     for (const {
-      schema,
+      capability,
       position: [x, y, z],
     } of grid.sockets)
       if (
-        schema === 'std.entry' &&
+        capability?.kind === 'entry' &&
         !entryCells.some(([a, b, c]) => a === x && b === y + originY && c === z)
       )
         entryCells.push([x, y + originY, z]);

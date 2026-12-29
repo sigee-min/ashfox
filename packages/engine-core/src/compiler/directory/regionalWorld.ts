@@ -123,7 +123,7 @@ export const readRegionalWorld = (source: RegionalWorldSource) => {
       const object = compile(path);
       if (object.kind === 'structure') return object.product.grid;
       const { model, hooks } = object.product;
-      const lightAnchors = hooks?.anchors.filter((a) => a.schema === 'std.toggle_light');
+      const lightAnchors = hooks?.anchors.filter((a) => a.capability?.kind === 'ownership');
       return lightAnchors?.length ? { ...model, lightAnchors } : model;
     },
   };

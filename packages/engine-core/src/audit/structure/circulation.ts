@@ -213,7 +213,7 @@ const seedPerimeterAndSockets = (s: GridBfsState): void => {
   visitPerimeterCols(s.grid.size[0], s.grid.size[2], (x, z) => approachGroundCol(s, x, z, true));
   if (s.navigation) return;
   for (const socket of s.grid.sockets) {
-    if (socket.schema !== 'std.entry') continue;
+    if (socket.capability?.kind !== 'entry') continue;
     const [sx, sy, sz] = socket.position.map(Math.round) as [number, number, number];
     if ([sx, sy, sz].every(Number.isFinite) && isStandCell(s.grid, s.descs, sx, sy, sz))
       enqueueCell(s, sx, sy, sz);
@@ -328,7 +328,7 @@ const evaluateGridStairGates = (
   );
   const hasEntryPortal =
     grid.openings.some((o) => o.kind === 'door' || o.kind === 'arch') ||
-    grid.sockets.some((s) => s.schema === 'std.entry');
+    grid.sockets.some((s) => s.capability?.kind === 'entry');
   for (const st of grid.stairs ?? []) {
     const inRoom = st.inRoom ? grid.rooms.find((r) => r.name === st.inRoom) : undefined;
     const upperRooms = grid.rooms.filter(
@@ -481,7 +481,7 @@ const missingEntries = (
   visited: (x: number, y: number, z: number) => boolean,
 ) => {
   const missing = grid.sockets
-    .filter((s) => s.schema === 'std.entry' && !visited(...s.position))
+    .filter((s) => s.capability?.kind === 'entry' && !visited(...s.position))
     .map((s) => s.id);
   for (const { kind, room, wall, from, to } of grid.openings) {
     if (kind !== 'door' && kind !== 'arch' && kind !== 'arcade') continue;

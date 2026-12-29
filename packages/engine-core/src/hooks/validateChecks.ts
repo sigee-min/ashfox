@@ -24,6 +24,8 @@ import {
   type HookTargetKind,
   type HookValidationOptions,
 } from './contract';
+import { interiorKinds } from '../project/structure/interiorKinds';
+import { CARDINAL_FACINGS } from '../project/structure/facings';
 import { STD_SCHEMAS } from './stdSchemas';
 import { convertHookNumber } from './units';
 
@@ -279,33 +281,87 @@ const hookValues = (
   >;
 };
 
-function validateCapability(ctx: ValidationContext, schema: HookSchemaDecl) {
-  const cap = schema.capability;
-  if (!cap) return;
-  const check = (key: string, kind: HookFieldType['kind'], unit?: HookNumberUnit) => {
+function capabilityField(ctx: ValidationContext, schema: HookSchemaDecl) {
+  return (key: string, kind: HookFieldType['kind'], unit?: HookNumberUnit, optional = false) => {
     const field = schema.fields.find((f) => f.name === key);
     if (
       !field ||
       field.type.kind !== kind ||
       field.unit !== unit ||
-      (field.optional && !field.defaultValue)
+      (!optional && field.optional && !field.defaultValue)
     )
       pushDiag(
         ctx,
         'hooks.invalid-capability',
-        'Expected required ' + (unit ?? kind) + ' field ' + key,
+        'Expected ' + (optional ? '' : 'required ') + (unit ?? kind) + ' field ' + key,
         field?.span ?? schema.span,
         key,
       );
   };
-  if (schema.targets.length !== 1 || schema.targets[0] !== 'anchor')
+}
+
+function validateCapability(ctx: ValidationContext, schema: HookSchemaDecl) {
+  const cap = schema.capability;
+  if (!cap) return;
+  const check = capabilityField(ctx, schema);
+  const target = cap.kind === 'hit_region' ? 'volume' : 'anchor';
+  if (schema.targets.length !== 1 || schema.targets[0] !== target)
     pushDiag(
       ctx,
       'hooks.schema-target-mismatch',
-      'Capability requires an anchor.',
+      'Expected capability target ' + target,
       schema.span,
       schema.id,
     );
+  if (cap.kind === 'hit_region') return check(cap.multiplier, 'float');
+  if (cap.kind === 'ownership') {
+    check(cap.initial, 'bool');
+    check(cap.color, 'string');
+    check(cap.intensity, 'float');
+    check(cap.radius, 'float');
+    check(cap.emits, 'string', undefined, true);
+    check(cap.exclude, 'string', undefined, true);
+    check(cap.emission, 'union', undefined, true);
+    const type = schema.fields.find((f) => f.name === cap.emission)?.type;
+    const allowed: readonly string[] = interiorKinds.emission;
+    const names = [
+      cap.color,
+      cap.initial,
+      cap.intensity,
+      cap.radius,
+      cap.emits,
+      cap.exclude,
+      cap.emission,
+    ];
+    if (
+      new Set(names).size !== names.length ||
+      (type?.kind === 'union' && type.values.some((v) => !allowed.includes(v)))
+    )
+      pushDiag(
+        ctx,
+        'hooks.invalid-capability',
+        'Expected distinct ownership fields and declared emission kinds.',
+        schema.span,
+        schema.id,
+      );
+    return;
+  }
+  if (cap.kind === 'entry') {
+    const type = schema.fields.find((f) => f.name === cap.wall)?.type;
+    if (
+      type?.kind !== 'union' ||
+      type.values.length !== CARDINAL_FACINGS.length ||
+      !CARDINAL_FACINGS.every((d) => type.values.includes(d))
+    )
+      pushDiag(
+        ctx,
+        'hooks.invalid-capability',
+        'Entry wall requires the four cardinal directions.',
+        schema.span,
+        cap.wall,
+      );
+    return;
+  }
   if (cap.kind === 'seat') {
     check(cap.pose, 'union');
     const type = schema.fields.find((f) => f.name === cap.pose)?.type;

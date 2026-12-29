@@ -3,6 +3,7 @@ import type { DiagnosticDetails } from '@ashfox/internal-contracts';
 import type { Vec2, Vec3 } from '../model/identity';
 import { docsHint } from '../project/source/suggest';
 import {
+  CAPABILITY_BINDINGS,
   createHookDiagnostic,
   profileType,
   type SeatProfile,
@@ -465,8 +466,6 @@ const resolveSchemaNames = (raw: string, unitKind: HookUnitKind, unitId: string)
 function readCapability(state: ParseState): HookCapability {
   take(state, 'capability');
   const kind = readIdent(state, 'capability kind').value;
-  if (kind !== 'hinge' && kind !== 'slide' && kind !== 'seat')
-    return fail(state, 'hooks.syntax', 'Unknown hook capability ' + kind);
   take(state, '{');
   const fields = new Map<string, string>();
   while (peek(state).value !== '}') {
@@ -477,23 +476,25 @@ function readCapability(state: ParseState): HookCapability {
     take(state, ';');
   }
   take(state, '}');
-  const target = fields.get('target');
-  if (kind === 'seat') {
-    const pose = fields.get('pose');
-    if (!pose || target !== 'placement' || fields.get('transform') !== 'at' || fields.size !== 3)
-      return fail(state, 'hooks.syntax', 'Expected transform = at, target = placement and pose.');
-    return { kind, transform: 'at', target, pose };
+  if (!Object.hasOwn(CAPABILITY_BINDINGS, kind))
+    return fail(state, 'hooks.syntax', 'Unknown hook capability ' + kind);
+  const result: Record<string, string> = { kind };
+  for (const [key, expected] of Object.entries(
+    CAPABILITY_BINDINGS[kind as HookCapability['kind']],
+  )) {
+    const value = fields.get(key);
+    if (!value || (expected !== null && expected !== value))
+      return fail(
+        state,
+        'hooks.syntax',
+        'Expected binding ' + key + (expected ? ' = ' + expected : ''),
+      );
+    result[key] = value;
+    fields.delete(key);
   }
-  const distance = fields.get(kind === 'hinge' ? 'swing' : 'travel');
-  if (!target || !distance || fields.get('pivot') !== 'at' || fields.size !== 3)
-    return fail(
-      state,
-      'hooks.syntax',
-      'Expected pivot = at, target and ' + (kind === 'hinge' ? 'swing' : 'travel'),
-    );
-  return kind === 'hinge'
-    ? { kind, pivot: 'at', target, swing: distance }
-    : { kind, pivot: 'at', target, travel: distance };
+  if (fields.size)
+    return fail(state, 'hooks.syntax', 'Unexpected binding ' + fields.keys().next().value);
+  return result as HookCapability;
 }
 
 export const parseSchemaDecl = (state: ParseState, exported: boolean): void => {

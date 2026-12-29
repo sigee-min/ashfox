@@ -298,7 +298,7 @@ function validateParts(
   const spans = new Map(unit.anchors.map((a) => [a.id, a.span]));
   for (const anchor of document.anchors) {
     const cap = anchor.capability;
-    if (!cap || cap.kind === 'seat') continue;
+    if (cap?.kind !== 'hinge' && cap?.kind !== 'slide') continue;
     const index = states?.parts.findIndex((part) => part.joint === cap.target) ?? -1;
     const pivot = transformAnchor(
       { ...anchor, parent: { kind: 'bone', id: cap.target }, position: [0, 0, 0] },

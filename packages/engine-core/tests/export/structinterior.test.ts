@@ -82,6 +82,10 @@ const DRAPERY_CHOICES = ['windows', 'doors', 'ceiling_span', 'wall', 'shelf'] as
 const FACING_CHOICES = ['north', 'south', 'east', 'west'] as const;
 
 const ATELIER = `ashfox 1 module atelier {
+  export schema Landing : anchor {
+    field side? : enum(north,south,east,west);
+    capability entry { transform = at; target = socket; wall = side; }
+  }
   export schema Perch : anchor {
     field rest : profile(lean = { offset = (0b,0.25b,0b); rotation = (12deg,0deg,0deg); });
     capability seat { transform = at; target = placement; pose = rest; }
@@ -307,11 +311,24 @@ const testInteriorTargetValidation = (): void => {
     );
   }
   const pair = compileUser(
-    opening(flush, 'place twin { asset = box; at = (2,1,4); facing = east; }').replace(
-      'style = atelier.Atelier;',
-      '',
-    ),
+    opening(
+      flush,
+      'place twin { asset = box; at = (2,1,4); facing = east; }',
+      'anchor gate : atelier.Landing { room = hall; side = south; }',
+    ).replace('style = atelier.Atelier;', ''),
     bench,
+  );
+  const gate = pair.hooks!.anchors.find((a) => a.id === 'gate')!;
+  assert.deepEqual(gate.capability, { kind: 'entry', target: 'gate' });
+  assert.deepEqual(pair.playableMeta.sockets[0]?.position, gate.position);
+  assert.ok(
+    gate.aperture &&
+      pair.playableMeta.interactables.some(
+        ({ panel }) =>
+          panel?.capability?.kind === 'hinge' &&
+          panel.aperture === gate.aperture &&
+          panel.placement === gate.placement,
+      ),
   );
   const seats = pair.hooks!.anchors.filter((a) => a.capability?.kind === 'seat');
   assert.equal(new Set(seats.map((a) => a.placement)).size, 2);

@@ -272,7 +272,7 @@ const resolveRoomLightSources = ({
 }: CompiledInteriorRoom): readonly RoomLightSource[] => {
   const out: RoomLightSource[] = [];
   const mounts = new Map(
-    anchors?.filter((a) => a.schema === 'std.toggle_light').map((a) => [a.id, a.position]),
+    anchors?.filter((a) => a.capability?.kind === 'ownership').map((a) => [a.id, a.position]),
   );
   const positions = [...mounts.values()];
   for (const hook of playable_meta.hooks) {

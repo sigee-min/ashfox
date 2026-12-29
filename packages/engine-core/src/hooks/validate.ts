@@ -1,4 +1,5 @@
 import { compareText, rootDiagnostics } from '@ashfox/internal-contracts';
+import type { LightEmission } from '../project/structure/interiorKinds';
 import type { Vec3 } from '../model/identity';
 import {
   LIGHT_PARTS,
@@ -13,6 +14,7 @@ import {
   type HookMetaDecl,
   type HookParentRef,
   type HooksDocument,
+  type HookSchemaDecl,
   type HookSourceSpan,
   type HookSourceUnit,
   type HookValidationOptions,
@@ -90,12 +92,12 @@ const checkMcBlock = (
 };
 
 const anchorProperties = (
-  schema: string,
+  cap: HookSchemaDecl['capability'],
   values: CompiledAnchor['props'],
   span: HookSourceSpan,
 ) => {
-  if (schema !== 'std.toggle_light') return { props: values };
-  const { emits, exclude, ...props } = values;
+  if (cap?.kind !== 'ownership') return { props: values };
+  const { [cap.emits]: emits, [cap.exclude]: exclude, ...props } = values;
   const paths = (v: unknown) =>
     typeof v === 'string' ? v.trim().split(/\s+/).filter(Boolean) : undefined;
   return { props, [LIGHT_PARTS]: { span, emits: paths(emits), exclude: paths(exclude) } };
@@ -108,7 +110,57 @@ function bindCapability(
 ): CompiledAnchor['capability'] {
   const { schema, props } = compiled;
   const cap = schema?.capability;
-  if (!cap) return;
+  if (!cap || cap.kind === 'hit_region') return;
+  if (cap.kind === 'ownership') {
+    const initial = props[cap.initial],
+      color = props[cap.color],
+      intensity = props[cap.intensity],
+      radius = props[cap.radius],
+      emission = props[cap.emission] as LightEmission | undefined;
+    if (
+      !a.at ||
+      a.space !== '3d' ||
+      typeof initial !== 'boolean' ||
+      typeof color !== 'string' ||
+      typeof intensity !== 'number' ||
+      intensity < 0 ||
+      typeof radius !== 'number' ||
+      radius < 0
+    ) {
+      pushDiag(
+        ctx,
+        'hooks.invalid-capability',
+        'Expected a 3D emitter with initial state, color, intensity and radius.',
+        a.span,
+        a.id,
+      );
+      return;
+    }
+    return {
+      kind: cap.kind,
+      target: a.id,
+      initial,
+      color,
+      intensity,
+      radius,
+      ...(emission ? { emission } : {}),
+    };
+  }
+  if (cap.kind === 'entry') {
+    if (
+      ctx.unit.unitKind !== 'structure' ||
+      (!a.at && a.parent?.kind !== 'room') ||
+      a.space !== '3d'
+    )
+      pushDiag(
+        ctx,
+        'hooks.invalid-capability',
+        'Entry requires a structure socket in block space.',
+        a.span,
+        a.id,
+      );
+    return;
+  }
   if (cap.kind === 'seat') {
     const profile = schema.fields
       .find((f) => f.name === cap.pose)
@@ -177,7 +229,7 @@ const compileAnchor = (
     ...(a.parent ? { parent: a.parent } : {}),
     ...parentTags(a.parent),
     ...(mcBlock ? { mcBlock } : {}),
-    ...anchorProperties(compiled.canonicalSchema, compiled.props, a.span),
+    ...anchorProperties(compiled.schema?.capability, compiled.props, a.span),
   });
 };
 
@@ -191,6 +243,30 @@ const compileVolume = (
   checkParentValid(ctx, v.parent, v.id, v.span);
   const compiled = compilePropsAgainstSchema(ctx, v.schema, 'volume', v.props, v.span);
   const bounds = validateBoxBounds(ctx, v);
+  const cap = compiled.schema?.capability;
+  let capability: CompiledVolume['capability'];
+  if (cap?.kind === 'hit_region') {
+    const multiplier = compiled.props[cap.multiplier];
+    if (
+      ctx.unit.unitKind !== 'model' ||
+      v.parent?.kind !== 'bone' ||
+      v.space !== '3d' ||
+      !v.from ||
+      !v.to ||
+      v.rotate?.some((n) => n !== 0) ||
+      bounds.min.some((n, i) => n >= bounds.max[i]!) ||
+      typeof multiplier !== 'number' ||
+      multiplier <= 0
+    )
+      pushDiag(
+        ctx,
+        'hooks.invalid-capability',
+        'Expected bone-local box bounds and a positive multiplier.',
+        v.span,
+        v.id,
+      );
+    else capability = { kind: cap.kind, target: v.parent.id, multiplier };
+  }
   const obb = buildObbFromBox(bounds.min, bounds.max, v.rotate);
   const aabb = obbToAabb(obb);
   const mcBlock =
@@ -200,6 +276,7 @@ const compileVolume = (
   checkMcBlock(ctx, mcBlock, v.span);
   return Object.freeze({
     id: v.id,
+    ...(capability ? { capability } : {}),
     schema: compiled.canonicalSchema,
     min: aabb.min,
     max: aabb.max,

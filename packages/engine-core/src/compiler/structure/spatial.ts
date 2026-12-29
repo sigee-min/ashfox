@@ -1,5 +1,6 @@
 import { readCell, type BrickField } from './bricks';
 
+import { emptyHooksDocument } from '../../hooks/resolve';
 import type { CompiledAnchor, HooksDocument } from '../../hooks/contract';
 import {
   facingToNormal,
@@ -179,29 +180,49 @@ export const socketFramePoint = (grid: StructureGrid, socket: StructureSocketMet
   return Object.freeze([cell[0] + offset[0], cell[1] + offset[1], cell[2] + offset[2]]);
 };
 
-const socketAnchor = (anchor: CompiledAnchor, socket: StructureSocketMeta): CompiledAnchor =>
-  Object.freeze({
+const socketAnchor = (
+  anchor: CompiledAnchor | undefined,
+  socket: StructureSocketMeta,
+  grid: StructureGrid,
+): CompiledAnchor => {
+  const panel =
+    socket.capability &&
+    grid.panels?.find(
+      (p) => p.opening?.aperture && p.cell.every((x, i) => x === socket.position[i]),
+    );
+  return Object.freeze({
+    ...(panel ? { placement: panel.placement, aperture: panel.opening!.aperture } : {}),
+    id: socket.id,
+    schema: socket.schema,
+    props: {},
+    space: '3d' as const,
     ...anchor,
+    ...(socket.capability ? { capability: socket.capability } : {}),
     position: socketCellPoint(socket),
     normal: facingToNormal(socket.normal),
     rotation: Object.freeze([0, facingToYawDegrees(socket.normal), 0] as const),
   });
+};
 
 export const resolveSocketAnchors = (
   grid: StructureGrid,
   hooks: HooksDocument | undefined,
 ): HooksDocument | undefined => {
-  if (!hooks || grid.sockets.length === 0) return hooks;
+  if (!grid.sockets.length) return hooks;
+  const doc = hooks ?? emptyHooksDocument(grid.id);
   const sockets = new Map(grid.sockets.map((s) => [s.id, s]));
-  return Object.freeze({
-    ...hooks,
-    anchors: Object.freeze(
-      hooks.anchors.map((a) => {
-        const socket = sockets.get(a.id);
-        return socket ? socketAnchor(a, socket) : a;
-      }),
-    ),
+  const anchors = doc.anchors.map((a) => {
+    const socket = sockets.get(a.id);
+    if (!socket) return a;
+    if (socket.schema !== a.schema)
+      throw new Error('Duplicate structure anchor in ' + grid.id + ': ' + a.id);
+    sockets.delete(a.id);
+    return socketAnchor(a, socket, grid);
   });
+  // Prefab sockets belong to the placed structure, outside the root hook declarations.
+  for (const socket of sockets.values())
+    if (socket.capability) anchors.push(socketAnchor(undefined, socket, grid));
+  return Object.freeze({ ...doc, anchors: Object.freeze(anchors) });
 };
 
 export const toStructureFrame = (

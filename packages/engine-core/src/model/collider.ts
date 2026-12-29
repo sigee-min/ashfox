@@ -210,10 +210,10 @@ const fitHitZones = (model: ColliderInput, parts: readonly MeasuredPart[]) => {
     if (row) row.push(box.min, box.max);
     else points.set(node.parentId, [box.min, box.max]);
   }
-  return model.hitzones.map((zone) =>
+  return model.hitzones.map(({ bounds, ...zone }) =>
     buildHitZoneGeometry(
       zone,
-      partBounds(points.get(zone.bone)!),
+      bounds ?? partBounds(points.get(zone.bone)!),
       model.scene.nodes[zone.bone]!,
       MODEL_UNIT_METERS,
     ),

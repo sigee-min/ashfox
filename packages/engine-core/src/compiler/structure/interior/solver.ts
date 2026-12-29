@@ -40,7 +40,7 @@ import type { StructureCatalog } from '../tiles';
 import { scale3 } from '../../../math/vec3';
 import { CARDINAL_FACINGS } from '../../../project/structure/facings';
 import { buildInteriorWallDecor, resolveSurfaces } from './shell';
-import { hangingEmissions, type LightEmission } from '../../../project/structure/interiorKinds';
+import { hangingEmissions } from '../../../project/structure/interiorKinds';
 import type { CompiledAnchor } from '../../../hooks/contract';
 import { facingToNormal, transformAnchor as transformHookAnchor } from '../../../hooks/transform';
 
@@ -415,9 +415,9 @@ const mountAnchors = (
       anchors.push(anchor);
       if (
         hanging &&
-        socket.schema === 'std.toggle_light' &&
-        (socket.props.emission === hangingEmissions.lantern ||
-          socket.props.emission === hangingEmissions.soul)
+        socket.capability?.kind === 'ownership' &&
+        (socket.capability.emission === hangingEmissions.lantern ||
+          socket.capability.emission === hangingEmissions.soul)
       )
         hangingLights.push(anchor.position);
     }
@@ -444,25 +444,8 @@ const sfxHook = (
       ]
     : [];
 
-const lightHook = (
-  id: string,
-  position: Vec3,
-  props: CompiledAnchor['props'],
-): PlayableInteriorHook => ({
-  kind: 'toggle_light',
-  id,
-  position,
-  color: String(props.color),
-  default_on: Boolean(props.default_on),
-  light_id: id,
-  emission: {
-    radius: Number(props.radius),
-    intensity: Number(props.intensity),
-    ...(props.emission ? { kind: props.emission as LightEmission } : {}),
-  },
-});
-
 const interactionForAnchor = ({
+  capability,
   schema,
   id,
   position,
@@ -471,9 +454,20 @@ const interactionForAnchor = ({
 }: CompiledAnchor): PlayableInteriorHook[] => {
   const facing =
     CARDINAL_FACINGS.find((dir) => facingToNormal(dir).every((v, i) => v === normal[i])) ?? 'south';
+  if (capability?.kind === 'ownership') {
+    const { color, initial, radius, intensity, emission } = capability;
+    return [
+      {
+        kind: 'toggle_light',
+        id,
+        position,
+        color,
+        default_on: initial,
+        emission: { radius, intensity, ...(emission ? { kind: emission } : {}) },
+      },
+    ];
+  }
   switch (schema) {
-    case 'std.toggle_light':
-      return [lightHook(id, position, props)];
     case 'std.sfx':
       return sfxHook(id, position, props);
     case 'std.station':
@@ -497,7 +491,6 @@ const mountAnchor = (
     kind: 'rotate',
     degrees: [0, northForwardInstanceYaw(mount.facing, mount.rotation_y_deg), 0],
   } as const;
-  const nextProps = schema === 'std.toggle_light' ? { ...props, light_id: id } : props;
   return transformHookAnchor(
     {
       id,
@@ -509,7 +502,7 @@ const mountAnchor = (
       space,
       room,
       parent: { kind: 'room', id: room },
-      props: nextProps,
+      props,
     },
     {
       postTransforms: [

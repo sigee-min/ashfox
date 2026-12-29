@@ -545,8 +545,8 @@ function validStateEdges(states: ModelStates, codes: Set<number>) {
 export function validSwitchBinding(states: ModelStates | undefined, anchors: unknown) {
   if (!states || states.parts.length) return true;
   if (!Array.isArray(anchors)) return false;
-  const lights = anchors.filter((a) => a?.schema === 'std.toggle_light');
-  return lights.length === 1 && lights[0]?.props?.default_on === (states.initial === 1);
+  const lights = anchors.filter((a) => a?.capability?.kind === 'ownership');
+  return lights.length === 1 && lights[0]?.capability?.initial === (states.initial === 1);
 }
 
 export function validModelStates(value: unknown): value is ModelStates {

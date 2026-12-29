@@ -116,7 +116,7 @@ const collectEntryAprons = (
 ) => {
   const [halfW, halfD] = [w / 2, d / 2];
   const candidates = playableMeta.sockets
-    .filter((s) => s.schema === 'std.entry' && s.position[1] <= 2)
+    .filter((s) => s.capability?.kind === 'entry' && s.position[1] <= 2)
     .map((s) => ({ x: s.position[0], z: s.position[2], facing: s.normal }));
   if (candidates.length === 0) {
     for (const item of playableMeta.interactables) {

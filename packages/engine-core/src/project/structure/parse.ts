@@ -356,9 +356,7 @@ const buildStructureUnit = (
     imports: draft.imports,
     ...(nonEmptyRecord(draft.records) ? { records: draft.records } : {}),
     ...(hookAliases.length > 0 ? { hookAliases } : {}),
-    ...(hooks.schemas.some((s) => s.exported && s.capability)
-      ? { exportsHookCapability: true }
-      : {}),
+    ...(hooks.schemas.length ? { hookSchemas: hooks.schemas } : {}),
     outputs: draft.outputs,
     previews: draft.previews,
     traits: draft.traits ?? DEFAULT_TRAITS,
