@@ -756,6 +756,25 @@ vec4 traceWaterReflection(vec3 worldPos, vec3 reflDir, vec2 screenUv, float cone
   return vec4(0.0);
 }
 
+// A lane has a stable width and phase. Fade each octave before its
+// projected width falls below two pixels, including on grazing faces.
+float waterLane(vec2 p, float scale, float footprint) {
+  float lane = floor(p.x * scale);
+  float seed = ashfoxHash21(vec2(lane, scale));
+  float phase = p.y * (0.65 + seed * 0.4) + seed * 17.0;
+  float envelope = smoothstep(0.0, 0.16, fract(phase)) * (1.0 - smoothstep(0.45, 1.0, fract(phase)));
+  float intensity = ashfoxHash21(vec2(lane, floor(phase)));
+  return mix(0.09, envelope * smoothstep(0.52, 0.98, intensity), 1.0 - smoothstep(0.25, 0.7, footprint * scale));
+}
+
+float waterChurn(vec2 p, float mask, float time, float footprint) {
+  vec2 grid = floor(p * 16.0) / 16.0;
+  float froth = ashfoxValueNoise(grid * 3.5 + vec2(time * 0.7, -time));
+  float bubbles = ashfoxHash21(grid);
+  float patches = smoothstep(0.69, 1.05, mask + 0.65 * (froth - 0.5) + bubbles * 0.26);
+  return mix(patches, smoothstep(0.32, 1.0, mask), smoothstep(0.035, 0.15, footprint));
+}
+
 void main() {
   vec2 screenUv = clamp(gl_FragCoord.xy / max(uResolution, vec2(1.0)), vec2(0.001), vec2(0.999));
   vec3 toCam = cameraPosition - vWorldPos;
@@ -774,9 +793,10 @@ void main() {
   float t = uTime * max(uMotionSpeed, 0.0);
   float distNormFade = 1.0 - smoothstep(uToksvigDistM, uToksvigDistM * 5.0, dist);
   vec2 worldXZ = vWorldPos.xz;
-  float fallUvY = vUv.y * ASHFOX_WATER_UV_METRES;
-  float gravStretch = sqrt(max(1.0 + 19.6 * max(fallUvY, 0.0), 1.0));
-  vec2 fallFlowUv = vec2(vUv.x * ASHFOX_WATER_UV_METRES, fallUvY / (0.85 + 0.22 * gravStretch));
+  float drop = boundaryM * impactMask;
+  float foot = boundaryM * crestMask;
+  float travel = sqrt(1.0 + 2.0 * drop) - 1.0;
+  vec2 fallFlowUv = vec2(vUv.x, travel);
   float fallBlend = smoothstep(0.25, 0.65, isVert);
   vec2 samplePosM = mix(worldXZ, fallFlowUv, fallBlend);
   float footprint = max(length(dFdx(samplePosM)), length(dFdy(samplePosM)));
@@ -808,7 +828,8 @@ void main() {
   vec2 safeRefrUv = screenUv;
   vec3 bedWorldPos = vWorldPos;
   bool bedVisible = false;
-  float vertDepthM = boundaryM;
+  // Packed wall depth is the height of the fall, not its optical thickness.
+  float vertDepthM = mix(boundaryM, min(1.6, boundaryM), fallMask);
   vec3 refrN = normalize(mix(surfN, N, uRefraction));
   bool below = uAshfoxUnderwater > 0.5;
   vec3 ray = refract(-V, below ? -refrN : faceforward(refrN, -V, refrN),
@@ -1005,16 +1026,25 @@ void main() {
     col += sunIrrad * sunGlintGate * (spec * fresnel);
 
     float foamBandM = uFoamBandWidthM;
-    vec2 flowUv = mix(
-      worldXZ - drift * t,
-      vec2(vUv.x * ASHFOX_WATER_UV_METRES * 1.35, fallUvY / (0.85 + 0.25 * gravStretch) - t * 2.15),
-      fallMask
-    );
-    float foamCrest = clamp(max(crestMask, max(fallMask * 0.75, impactMask)), 0.0, 1.0);
-    // Contact belongs to the waterline, independent of which submerged wall a ray hits.
-    float foam = ashfoxWaterFoam(mix(vUv.x, vertDepthM, vCascade.y), flowUv, t, foamCrest, uFoamStyle, uFoamStrength, foamBandM, uFoamPersistenceS) * (0.35 + 0.65 * distNormFade);
-    float motion = max(foamCrest, max(flowSpd * uFlowSpeed, marine * step(1.5, uFoamStyle)));
-    foam *= clamp(motion, 0.0, 1.0) * max(foamCrest, 1.0 - smoothstep(foamBandM, max(0.001, 2.0 * foamBandM), shoreDepthM));
+    float foam;
+    if (fallMask > 0.5) {
+      // Air entrained in the sheet scatters skylight even against a dark bank.
+      vec3 scatter = uFoamColor * ashfoxBeerLambert(extinction, vertDepthM) * ambientIrrad;
+      col = mix(col, scatter, uFoamStrength * 0.48);
+      vec2 lane = vec2(vUv.x, travel - t * uFlowSpeed * 2.8);
+      float ribbons = 0.21 * waterLane(lane, 2.0, footprint)
+                    + 0.39 * waterLane(lane, 5.0, footprint)
+                    + 0.66 * waterLane(lane, 12.0, footprint);
+      float rim = max(1.0 - smoothstep(0.0, 0.55, drop), 1.0 - smoothstep(0.0, 1.6, foot));
+      float churn = waterChurn(vec2(vUv.x, drop), rim, t, footprint);
+      foam = step(0.5, uFoamStyle) * uFoamStrength * (ribbons + rim * 0.32 + churn);
+    } else {
+      float motion = max(flowSpd * uFlowSpeed, marine * step(1.5, uFoamStyle));
+      foam = ashfoxWaterFoam(vUv.x, worldXZ - drift * t, t, crestMask, uFoamStyle, uFoamStrength, foamBandM, uFoamPersistenceS) * (0.35 + 0.65 * distNormFade);
+      foam *= clamp(motion, 0.0, 1.0) * (1.0 - smoothstep(foamBandM, max(0.001, 2.0 * foamBandM), shoreDepthM));
+      float edge = max(impactMask, crestMask * 0.7);
+      if (edge > 0.0 && uFoamStyle > 0.0) foam += uFoamStrength * (0.7 * edge + 2.5 * waterChurn(worldXZ, edge, t, footprint));
+    }
     float foamMix = clamp(foam * 0.68, 0.0, 0.68);
     vec3 foamCol = uFoamColor * ashfoxWaterIrradiance(ambientIrrad, sunIrrad, max(dot(surfN, L), L.y * fallMask));
     col = mix(col, foamCol, foamMix);
@@ -1032,10 +1062,20 @@ void main() {
     // write opaque alpha=1.0 so NormalBlending preserves water and downstream post keeps valid alpha.
     alpha = 1.0;
   }
-  vec2 advected = mix(worldXZ - drift * t, vec2(dot(worldXZ, vec2(surfN.z, -surfN.x)), (vWorldPos.y + t * uFlowSpeed) * 0.32), fallMask);
-  float skin = smoothstep(0.31, 0.62, ashfoxFbm2(advected * 2.2, 0.5));
-  vec3 glow = uBodyEmission[vWaterBody].rgb * ashfoxBeerLambert(uWaterAbsorbCoeff, skin * 0.45);
-  gl_FragColor = vec4(col + glow, alpha);
+  vec3 emission = uBodyEmission[vWaterBody].rgb;
+  if (dot(emission, emission) > 0.0) {
+    // Compression crowds the cooled skin at the outlet. Shear opens fissures at the lip.
+    float compression = 1.0 - smoothstep(0.0, 2.0, foot);
+    vec2 faceUv = vec2(vUv.x, travel * 1.9 - compression * 1.5 - t * uFlowSpeed * 1.5);
+    vec2 film = mix(worldXZ - drift * t, faceUv, fallMask);
+    vec2 cell = floor(film * 16.0) / 16.0;
+    float ridge = ashfoxValueNoise(cell * 1.65) + 0.32 * ashfoxValueNoise(cell * 4.5);
+    float opening = mix(impactMask, 1.0 - smoothstep(0.0, 1.25, drop), fallMask);
+    float crust = smoothstep(0.03, 0.225, abs(ridge - 0.65) - opening * 0.06);
+    vec3 transmission = ashfoxBeerLambert(uWaterAbsorbCoeff, crust * 0.54);
+    col = mix(col, col * sqrt(transmission), minAlpha) + emission * transmission;
+  }
+  gl_FragColor = vec4(col, alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }

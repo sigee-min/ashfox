@@ -361,6 +361,35 @@ fn cell_edge(p: vec2<f32>, t: f32) -> f32 {
     return 1.0 - smoothstep(0.0, 0.11, nearest.y - nearest.x);
 }
 
+fn water_noise(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let u = smoothstep(vec2<f32>(0.0), vec2<f32>(1.0), fract(p));
+    let a = ashfox_water_hash21(i);
+    let b = ashfox_water_hash21(i + vec2<f32>(1.0, 0.0));
+    let c = ashfox_water_hash21(i + vec2<f32>(0.0, 1.0));
+    let d = ashfox_water_hash21(i + vec2<f32>(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+// A lane has a stable width and phase. Fade each octave before its
+// projected width falls below two pixels, including on grazing faces.
+fn water_lane(p: vec2<f32>, scale: f32, footprint: f32) -> f32 {
+    let lane = floor(p.x * scale);
+    let seed = ashfox_water_hash21(vec2<f32>(lane, scale));
+    let phase = p.y * (0.65 + seed * 0.4) + seed * 17.0;
+    let envelope = smoothstep(0.0, 0.16, fract(phase)) * (1.0 - smoothstep(0.45, 1.0, fract(phase)));
+    let intensity = ashfox_water_hash21(vec2<f32>(lane, floor(phase)));
+    return mix(0.09, envelope * smoothstep(0.52, 0.98, intensity), 1.0 - smoothstep(0.25, 0.7, footprint * scale));
+}
+
+fn water_churn(p: vec2<f32>, mask: f32, time: f32, footprint: f32) -> f32 {
+    let grid = floor(p * 16.0) / 16.0;
+    let froth = water_noise(grid * 3.5 + vec2<f32>(time * 0.7, -time));
+    let bubbles = ashfox_water_hash21(grid);
+    let patches = smoothstep(0.69, 1.05, mask + 0.65 * (froth - 0.5) + bubbles * 0.26);
+    return mix(patches, smoothstep(0.32, 1.0, mask), smoothstep(0.035, 0.15, footprint));
+}
+
 @fragment
 fn fragment(in: WaterSurface) -> FragmentOutput {
     var out: FragmentOutput;
@@ -377,7 +406,13 @@ fn fragment(in: WaterSurface) -> FragmentOutput {
         let rain = select(0.0, in.sky.y * water.rain_intensity, water.ripple_rate > 0.0);
         let drops = ashfox_water_smooth_grad(p.xz * 9.0 + vec2<f32>(water.ripple_phase)) * rain * 0.035;
         let base = normalize(in.normal);
-        let sheet = abs(base.y) < 0.5;
+        let sheet = in.channels.z > 0.5;
+        let height = in.channels.x / 64.0;
+        let drop = height * in.channels.w;
+        let foot = height * in.channels.y;
+        let travel = sqrt(1.0 + 2.0 * drop) - 1.0;
+        let across = dot(p.xz, vec2<f32>(base.z, -base.x));
+        let face_width = fwidth(across);
         let below = !sheet && v.y < 0.0;
         let face = select(-base, base, dot(base, v) >= 0.0);
         let slope = rip.xz + drops;
@@ -387,7 +422,10 @@ fn fragment(in: WaterSurface) -> FragmentOutput {
             + smoothstep(0.0, max(0.001, optics.toksvig_dist_meters), distance(view.world_position, p)) * optics.toksvig_roughness_gain * rip.w, 0.045, 1.0);
         let light = surface_light(in.pixel, in.world, n, v, rough, ASHFOX_WATER_F0);
         let sky = light.diffuse * (view.exposure * in.sky.x);
-        let sun = water.sun_color * (view.exposure * light.sun_visibility * max(0.0, water.sun_dir.y) / 3.14159265);
+        // Project the shadowed beam onto the receiving face. Entrained
+        // bubbles scatter the unshadowed environment through the whole sheet.
+        let incidence = select(water.sun_dir.y, dot(face, water.sun_dir), sheet);
+        let sun = water.sun_color * (view.exposure * light.sun_visibility * max(0.0, incidence) / 3.14159265);
         let r = reflect(-v, n);
         let env = light.sky * (view.exposure * in.sky.x);
         var reflection = env;
@@ -401,7 +439,8 @@ fn fragment(in: WaterSurface) -> FragmentOutput {
         let direction = refract(-v, refr_n, select(1.0 / ASHFOX_WATER_IOR, ASHFOX_WATER_IOR, below));
         let tir = dot(direction, direction) == 0.0;
         let d = prepass_depth(in.pixel, 0u);
-        var vertical = in.channels.x / 64.0;
+        // The wall carries fall height, independent of the optical path across it.
+        var vertical = select(height, min(1.6, height), sheet);
         var bed = vec3<f32>(0.0);
         var valid = false;
         if d > 0.0 && d < in.pixel.z {
@@ -483,35 +522,52 @@ fn fragment(in: WaterSurface) -> FragmentOutput {
             }
             var body = ashfox_water_body(bed, optics.scatter_albedo, sun, sky, transmit);
             if !valid { body = optics.scatter_albedo * (sun + sky); }
+            if sheet {
+                let scatter = optics.foam_color * exp(-ext * vertical) * sky;
+                body = mix(body, scatter, optics.foam_strength * 0.38);
+            }
             color = mix(body, reflection, ashfox_water_fresnel(cos_view)) + light.glint * view.exposure;
 
-            let band = max(0.001, optics.foam_band_width_m);
-            let contact = (1.0 - smoothstep(0.0, band, in.surface.x)) * (1.0 - smoothstep(0.0, 2.0 * band, shore));
-            let surf = in.surface.y * smoothstep(0.0, band, optics.wave_amplitude_m) * select(1.0, 2.0, optics.foam_style == 2.0);
-            let energy = max(surf, min(1.0, length(flow)));
-            let crest = max(in.channels.y, in.channels.w);
-            let foam_time = t / max(0.001, optics.foam_persistence_s);
-            var foam_p = (p.xz - flow * t) * 4.0 + vec2<f32>(foam_time);
-            if sheet {
-                // Stretch the foam along the fall and advect it down the face.
-                let across = dot(p.xz, vec2<f32>(base.z, -base.x));
-                let along = in.surface.x - foam_time;
-                let eddy = ashfox_water_smooth_grad(vec2<f32>(across * 3.0, along * 1.7));
-                foam_p = vec2<f32>(across * 23.0, along * 3.0 + across * 5.0) + eddy * 0.65;
-            }
-            let noise = ashfox_water_smooth_grad(foam_p);
-            let coverage = max(crest, contact * energy) * smoothstep(0.02, 0.7, dot(noise, noise));
             if optics.foam_style > 0.0 {
+                var coverage: f32;
+                if sheet {
+                    let lane = vec2<f32>(across, travel - t * optics.flow_speed_mps * 2.8);
+                    let ribbons = 0.21 * water_lane(lane, 2.0, face_width)
+                        + 0.39 * water_lane(lane, 5.0, face_width)
+                        + 0.66 * water_lane(lane, 12.0, face_width);
+                    let rim = max(1.0 - smoothstep(0.0, 0.55, drop), 1.0 - smoothstep(0.0, 1.6, foot));
+                    coverage = ribbons + rim * 0.32 + water_churn(vec2<f32>(across, drop), rim, t, face_width);
+                } else {
+                    let band = max(0.001, optics.foam_band_width_m);
+                    let contact = (1.0 - smoothstep(0.0, band, in.surface.x)) * (1.0 - smoothstep(0.0, 2.0 * band, shore));
+                    let surf = in.surface.y * smoothstep(0.0, band, optics.wave_amplitude_m) * select(1.0, 2.0, optics.foam_style == 2.0);
+                    let energy = max(surf, min(1.0, length(flow)));
+                    let foam_time = t / max(0.001, optics.foam_persistence_s);
+                    let noise = ashfox_water_smooth_grad((p.xz - flow * t) * 4.0 + vec2<f32>(foam_time));
+                    coverage = contact * energy * smoothstep(0.02, 0.7, dot(noise, noise));
+                    let edge = max(in.channels.w, in.channels.y * 0.7);
+                    if edge > 0.0 {
+                        coverage += 0.7 * edge + 2.5 * water_churn(p.xz, edge, t, footprint);
+                    }
+                }
                 color = mix(color, optics.foam_color * (sun + sky), saturate(coverage * optics.foam_strength));
             }
         }
-        let advected = select(p.xz - flow * t, vec2<f32>(dot(p.xz, vec2<f32>(base.z, -base.x)), (p.y + t * optics.flow_speed_mps) * 0.32), sheet);
-        let streak = ashfox_water_smooth_grad(advected * 1.8) + 0.35 * ashfox_water_smooth_grad(advected * 4.2);
-        let skin = smoothstep(0.08, 0.88, length(streak));
-        // For an opaque surface the moving skin also filters the incident light.
-        let attenuation = exp(-optics.extinction_rgb * skin * 0.55);
-        let reflected = color * mix(sqrt(attenuation), vec3<f32>(1.0), transparent);
-        out.color = vec4<f32>(reflected + optics.emission * attenuation * view.exposure, 1.0);
+        if dot(optics.emission, optics.emission) > 0.0 {
+            // Compress the film at the outlet and tear it open over the crest.
+            let compression = 1.0 - smoothstep(0.0, 2.0, foot);
+            let face_uv = vec2<f32>(across, travel * 1.9 - compression * 1.5 - t * optics.flow_speed_mps * 1.5);
+            let film = select(p.xz - flow * t, face_uv, sheet);
+            let cell = floor(film * 16.0) / 16.0;
+            let ridge = water_noise(cell * 1.65) + 0.32 * water_noise(cell * 4.5);
+            let opening = select(in.channels.w, 1.0 - smoothstep(0.0, 1.25, drop), sheet);
+            let crust = smoothstep(0.03, 0.225, abs(ridge - 0.65) - opening * 0.06);
+            let transmission = exp(-optics.extinction_rgb * crust * 0.54);
+            // The scene supplies linear material RGB. Keep bloom in exposed HDR
+            // like StandardMaterial with zero emissive exposure weight.
+            color = mix(color * sqrt(transmission), color, transparent) + optics.emission * transmission * 2.4;
+        }
+        out.color = vec4<f32>(color, 1.0);
     }
     return out;
 }

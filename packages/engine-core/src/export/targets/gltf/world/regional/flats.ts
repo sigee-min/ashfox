@@ -168,6 +168,8 @@ const waterCorner = (columns: Columns, x: number, z: number, level: number, rim?
   const { side } = columns;
   const edge = rim && (x === 0 || z === 0 || x === side || z === side) ? rim : undefined;
   const pad = edge ? 1 : columns.pad;
+  let falls = 0,
+    impacts = 0;
   let depth = 0,
     dx = 0,
     dz = 0;
@@ -176,6 +178,13 @@ const waterCorner = (columns: Columns, x: number, z: number, level: number, rim?
       v = z + (sz - 1) / 2;
     const i = (v + pad) * (side + 2 * pad) + u + pad;
     const run = edge ? undefined : columns.media[i]?.find((r) => r.high === level);
+    // Count incident falling cells. Only the perimeter breaks the surface.
+    if (run?.direction[1] === -1) falls++;
+    if (
+      run &&
+      columns.media[i]?.some((r) => r.low === level && r.direction[1] === -1 && r.outlet === run.id)
+    )
+      impacts++;
     const bed = edge ? edge.heights[i]! : (run?.low ?? level);
     depth += Math.max(0, level - bed);
     const direction = edge ? streamDirection(edge.streamAxis[i]!) : run?.direction;
@@ -184,7 +193,13 @@ const waterCorner = (columns: Columns, x: number, z: number, level: number, rim?
       dz += direction[2];
     }
   }
-  return { ticks: depth / CORNERS.length, heading: headingOf(dx, dz) };
+  const perimeter = (count: number) => Number(count > 0 && count < CORNERS.length);
+  return {
+    ticks: depth / CORNERS.length,
+    heading: headingOf(dx, dz),
+    crest: perimeter(falls),
+    impact: perimeter(impacts),
+  };
 };
 
 /** Distance to the nearest solid at the surface, bounded by the bed and the
@@ -217,7 +232,7 @@ const emitWater = (mesh: TileMesh, columns: Columns, volume?: LocalVolume): void
     if (known !== undefined) return known;
     const index = water.positions.length / 3;
     vertices.set(key, index);
-    const { ticks, heading } = waterCorner(columns, x, z, level, spec.rim);
+    const { ticks, heading, crest, impact } = waterCorner(columns, x, z, level, spec.rim);
     const depth = (ticks * spec.blockMeters) / 2;
     water.positions.push(
       (x - side / 2) * step,
@@ -229,7 +244,7 @@ const emitWater = (mesh: TileMesh, columns: Columns, volume?: LocalVolume): void
     water.uvs.push(Math.round(Math.min(shore, 127) * 64), 0);
     water.uv1!.push(heading, waterSlot(mesh, kind));
     water.depth!.push(packWaterDepth(depth, Number(kind === WATER_OCEAN)));
-    water.cascade!.push(0, 0, 0);
+    water.cascade!.push(crest, 0, impact);
     return index;
   };
   for (let z = 0; z < side; z++) {

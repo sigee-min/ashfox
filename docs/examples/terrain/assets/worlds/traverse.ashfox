@@ -70,11 +70,11 @@ world traverse {
     volume lip { op = subtract; low = (-88b, 31b, 28b); high = (-84b, 33b, 30b); }
     volume vent { op = subtract; low = (-76b, 31b, 24b); high = (-73b, 33b, 30b); }
     volume cavern_lake { op = fill; body = lake; low = (-91b, -6b, 23b); high = (-71b, -2b, 39b); }
-    volume pool { op = fill; body = lake; low = (-92b, 3b, 24b); high = (-80b, 6b, 39b); }
+    volume pool { op = fill; body = lake; effect = splash; low = (-92b, 3b, 24b); high = (-80b, 6b, 39b); }
     volume headwater { op = fill; body = lake; outlet = spout; low = (-91b, 31b, 21b); high = (-81b, 32b, 28b); }
     volume spout { op = fill; body = river; outlet = falls; low = (-88b, 31b, 28b); high = (-84b, 32b, 30b); }
     volume falls { op = fill; body = waterfall; outlet = pool; low = (-88b, 6b, 30b); high = (-84b, 32b, 32b); }
-    volume caldera { op = fill; body = lake; preset = magma; material = campfire; effect = heat; low = (-78b, 4b, 26b); high = (-70b, 6b, 37b); }
+    volume caldera { op = fill; body = lake; preset = magma; material = campfire; effect = ember; low = (-78b, 4b, 26b); high = (-70b, 6b, 37b); }
     volume lava { op = fill; body = waterfall; preset = magma; material = campfire; effect = heat; outlet = caldera; low = (-76b, 6b, 30b); high = (-73b, 32b, 32b); }
     volume fissure { op = fill; body = lake; preset = magma; material = campfire; effect = heat; outlet = lava; low = (-76b, 31b, 24b); high = (-73b, 32b, 30b); }
     volume gorge {

@@ -97,6 +97,8 @@ export interface RegionalContext {
   readonly materials: readonly GltfMaterial[];
   /** Column water kinds in the order of the water bodies of the scene. */
   readonly waterKinds: readonly number[];
+  /** Fill owners with an emissive block material, validated by the scene. */
+  readonly emissiveFills: ReadonlySet<string>;
 }
 
 /** One block of surface covers soil and rock on both brick and mesh sides. */
