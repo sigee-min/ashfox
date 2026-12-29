@@ -98,29 +98,37 @@ export const WORLD = `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; b
   preview gate { at = (48m, 30m, 60m); target = (0m, 10m, 0m); } }`;
 const { packages, read, resolve } = standardFixture(files);
 const hallPath = 'a/kiln.ashfox';
-const sourceWorld = readRegionalWorld(
-  regionalSource(
-    {
-      'a/w.ashfox': WORLD,
-      'a/kit.ashfox': KIT,
-      'a/kiln.ashfox': files.get(hallPath)!.source.replace('./quay/', './'),
-      'a/quay.ashfox': files.get('a/quay/quay.ashfox')!.source,
-      'a/mast.ashfox': files.get('a/mast.ashfox')!.source,
-      'a/beacon.ashfox': files.get('a/beacon.ashfox')!.source,
-      'a/post.ashfox': files.get('a/post.ashfox')!.source,
-    },
-    new Map([['std/asset/furniture/fireplace', files.get(hearth)!.source]]),
-  ),
-);
+let cachedSourceWorld: ReturnType<typeof readRegionalWorld> | undefined;
+const getSourceWorld = () =>
+  (cachedSourceWorld ??= readRegionalWorld(
+    regionalSource(
+      {
+        'a/w.ashfox': WORLD,
+        'a/kit.ashfox': KIT,
+        'a/kiln.ashfox': files.get(hallPath)!.source.replace('./quay/', './'),
+        'a/quay.ashfox': files.get('a/quay/quay.ashfox')!.source,
+        'a/mast.ashfox': files.get('a/mast.ashfox')!.source,
+        'a/beacon.ashfox': files.get('a/beacon.ashfox')!.source,
+        'a/post.ashfox': files.get('a/post.ashfox')!.source,
+      },
+      new Map([['std/asset/furniture/fireplace', files.get(hearth)!.source]]),
+    ),
+  ));
 const compiled = (path: string) => {
-  const object = sourceWorld.compile(path);
+  const object = getSourceWorld().compile(path);
   assert.equal(object.kind, 'structure');
   return object;
 };
 const solveStructure = (path: string) => compiled(path).product.grid;
+const structures = new Map<string, ReturnType<typeof delivery.structureArchetype>>();
 export const structureOf = (path: string) => {
-  const { product, modelSources } = compiled(path);
-  return delivery.structureArchetype(product, modelSources);
+  let cached = structures.get(path);
+  if (!cached) {
+    const { product, modelSources } = compiled(path);
+    cached = delivery.structureArchetype(product, modelSources);
+    structures.set(path, cached);
+  }
+  return cached;
 };
 export const access = { read, resolve, solveStructure };
 export const ground = virtualLibraryLogicalPath('std/world/surface/terrain');
@@ -154,10 +162,13 @@ export const cube = (side: number) => {
   const targets = ['glow', 'light_0_1_0'].map((key) => ({ ...target, key }));
   return { targets, files: [{ role: 'exterior.glb', bytes }] };
 };
-const beacon = structureOf('a/beacon.ashfox');
+let cachedBeacon: ReturnType<typeof structureOf> | undefined;
+const getBeacon = () => (cachedBeacon ??= structureOf('a/beacon.ashfox'));
 const kinds = {
   encode,
-  archetypeOf: async (id: string) => ({ structure: id.startsWith('kit.post') ? beacon : built }),
+  archetypeOf: async (id: string) => ({
+    structure: id.startsWith('kit.post') ? getBeacon() : built,
+  }),
 };
 /** Four workers whose results arrive out of order; they die after `jobs`. */
 export const poolOf = (jobs: number) => (context: delivery.RegionalContext) => {
@@ -396,6 +407,14 @@ export const hosted = async (root: string, banded = false): Promise<void> => {
  * costs. A check that does not ask that builds this world.
  */
 export const NEAR = WORLD.replace('projection_scale = 107', 'projection_scale = 1');
+const propCache = regionalCache(createDiskCache('.', 'memory', { noCache: true }));
+const cachedPropModels = new Map<string, Promise<delivery.RegionalModel>>();
+const loadPropModel = (file: string, object: Parameters<typeof regionalModel>[1]) => {
+  let model = cachedPropModels.get(file);
+  if (!model) cachedPropModels.set(file, (model = regionalModel(propCache, object, false)));
+  return model;
+};
+
 /** The world of these suites, planned and with its scene resolved, as the writer takes it. */
 export const deliveryWorld = (
   source = WORLD,
@@ -410,11 +429,11 @@ export const deliveryWorld = (
   assert.ok(planned.ok, planned.ok ? '' : planned.error.message);
   const { plan } = planned;
   const scene = delivery.resolveRegionalScene(input, plan, { scope, read: access.read, gridOf });
-  const cache = regionalCache(createDiskCache('.', 'memory', { noCache: true }));
+  const sourceWorld = getSourceWorld();
   const blocks = regionalBlockModels(
     { name: sourceWorld.intent.name, cue: sourceWorld.cue },
     sourceWorld.compile,
-    (_, object) => regionalModel(cache, object, false),
+    (file, object) => loadPropModel(file, object),
   );
   const world = {
     input,

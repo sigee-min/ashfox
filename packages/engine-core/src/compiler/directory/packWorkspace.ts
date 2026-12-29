@@ -69,19 +69,30 @@ const compilerOf = (
   const cache = createStructureCache(source.assetModules);
   const kindOf = (path: string) =>
     readTopKind(path, filesByPath.get(path)?.source ?? '', cache.topKinds);
-  const modules = new Map<string, PropModule>();
+  const modelFiles = new Map<string, { packageName: string; relativePath: string }>();
   for (const pkg of packages) {
     for (const declared of [...pkg.manifest.entries, ...pkg.manifest.modules]) {
       const path = joinPackagePath(pkg.root, declared.path);
       if (kindOf(path) !== 'model') continue;
-      const text = filesByPath.get(path)!.source;
-      const entryName = readUnit(cache.assetUnits, parseAssetSource, text, path).unit!.id;
-      const entry = { packageName: pkg.name, entryName };
-      modules.set(path, { entry, path, relativePath: declared.path });
+      modelFiles.set(path, {
+        packageName: pkg.name,
+        relativePath: declared.path,
+      });
     }
   }
+  const moduleOf = (path: string): PropModule | undefined => {
+    const item = modelFiles.get(path);
+    if (!item) return undefined;
+    const text = filesByPath.get(path)!.source;
+    const entryName = readUnit(cache.assetUnits, parseAssetSource, text, path).unit!.id;
+    return {
+      entry: { packageName: item.packageName, entryName },
+      path,
+      relativePath: item.relativePath,
+    };
+  };
   const resources = { cameraFor: createCameraLookup(), cache };
-  const loadModel = createPropLoader({ ...config, packages }, filesByPath, modules, resources);
+  const loadModel = createPropLoader({ ...config, packages }, filesByPath, moduleOf, resources);
   const compiled = new Map<string, CompiledObject>();
   /** `key` is a file, or `file#design` for a named design of a structure file. */
   const compile = (key: string): CompiledObject => {

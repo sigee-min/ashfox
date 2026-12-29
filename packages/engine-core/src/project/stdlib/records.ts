@@ -121,7 +121,10 @@ const readRecords = (
     (prev) => prev === source,
   );
   if (cached.hit) return cached.value;
-  const lexical = source === undefined ? undefined : lexProgramSource(source);
+  const lexical =
+    source !== undefined && source.includes('export') && source.includes('design')
+      ? lexProgramSource(source)
+      : undefined;
   const unit =
     source !== undefined && lexical && declaresRecords(lexical)
       ? readRecordModule(
