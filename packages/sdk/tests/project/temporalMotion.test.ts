@@ -199,15 +199,45 @@ export async function run() {
     pfChecks.push(['per-draw ids+motion rev=' + rev, idA0 > 0 && idB0 > 0 && idA0 !== idB0 && idA === idA0 && idB === idB0 && vA[0]! < -0.02 && vB[0]! > 0.02 && disoc[2]! >= 0.9 && progD === 0, [idA0, idB0, idA, idB, vA[0], vB[0], disoc[2], progD]]);
   }
   const wSc = new THREE.Scene(), wMat = new THREE.ShaderMaterial({ uniforms: { uWaveAmplitude: { value: 0 }, uTime: { value: 0 } } }), wM = new THREE.InstancedMesh(wGeo, wMat, 1); wM.setMatrixAt(0, m4.makeTranslation(0, 0, 0)); wSc.add(wM);
-  const capW = (role: string | null, h: number, t: number) => { wMat.uniforms.uWaveAmplitude!.value = h; wMat.uniforms.uTime!.value = t; if (role) wM.userData.ashfoxRole = role; else delete wM.userData.ashfoxRole; r.setRenderTarget(pdG); r.setClearColor(0, 0); r.clear(true, true, false); pdPass.renderDynamicGbuffer(pdG, wSc, pdCam, 0, 0, 0, 0, 0, 0, true); pdPass.renderIdPass(idCur, wSc, pdCam, 0, 0, true); return { idC: rdCov(idCur, 0), gbC: rdCov(pdG, 0) }; };
+  const coverage = scene => { r.setRenderTarget(pdG); r.setClearColor(0, 0); r.clear(true, true, false); pdPass.renderDynamicGbuffer(pdG, scene, pdCam, 0, 0, 0, 0, 0, 0, true); pdPass.renderIdPass(idCur, scene, pdCam, 0, 0, true); return { idC: rdCov(idCur, 0), gbC: rdCov(pdG, 0) }; };
+  const capW = (role: string | null, h: number, t: number) => { wMat.uniforms.uWaveAmplitude!.value = h; wMat.uniforms.uTime!.value = t; if (role) wM.userData.ashfoxRole = role; else delete wM.userData.ashfoxRole; return coverage(wSc); };
   capW('water', 1.2, 0.98); const memW0 = { g: r.info.memory.geometries, t: r.info.memory.textures };
   const wHi = capW('water', 1.2, 0.98), wT0 = capW('water', 1.2, 0), wZero = capW('water', 0, 0.98), wNon = capW(null, 1.2, 0.98), eqC = (x: number[], y: number[]) => x.every((v, i) => v === y[i]), sumC = (x: number[]) => x.reduce((s, v) => s + v, 0);
   const memD = [r.info.memory.geometries - memW0.g, r.info.memory.textures - memW0.t];
   pfChecks.push(['water disp match + controls', eqC(wHi.idC, wHi.gbC) && !eqC(wHi.idC, wZero.idC) && !eqC(wHi.idC, wT0.idC) && eqC(wZero.idC, wNon.idC) && sumC(wHi.idC) > 0, [sumC(wHi.idC), sumC(wHi.gbC), sumC(wT0.idC), sumC(wZero.idC), sumC(wNon.idC)]], ['per-draw resources stable', memD[0] === 0 && memD[1] === 0 && !gl.getError(), memD]);
+  const plane = new THREE.InstancedMesh(bgGeo, pdMat.clone(), 1); plane.scale.setScalar(0.5);
+  aGeo.setDrawRange(aGeo.groups[4].start, aGeo.groups[4].count);
+  const direct = r.renderBufferDirect.bind(r), live = new Set();
+  r.renderBufferDirect = (...args) => {
+    const mat = args[3];
+    if (!live.has(mat)) mat.addEventListener('dispose', () => live.delete(mat));
+    live.add(mat); direct(...args);
+  };
+  for (const mesh of [plane, actor]) {
+    wSc.clear(); wSc.add(mesh);
+    const src = mesh.material;
+    pdPass.prepareVariants(mesh, []);
+    let pair;
+    for (const [turn, side] of [[0, THREE.FrontSide], [1, THREE.DoubleSide], [1, THREE.FrontSide], [1, THREE.BackSide], [0, THREE.BackSide], [0, THREE.FrontSide]]) {
+      mesh.rotation.y = turn * Math.PI; mesh.updateMatrixWorld(true);
+      src.side = side; src.needsUpdate = true;
+      const cached = coverage(wSc);
+      mesh.material = src.clone();
+      const fresh = coverage(wSc);
+      mesh.material.dispose(); mesh.material = src;
+      ok(eqC(cached.idC, fresh.idC) && eqC(cached.gbC, fresh.gbC), mesh.type + ' culling ' + side);
+      pair ??= [...live];
+      ok(live.size === 2 && pair.every(m => live.has(m)), 'same live pair');
+    }
+    src.dispose();
+    eq(live.size, 0, 'source evicts both proxies');
+  }
+  plane.dispose(); r.renderBufferDirect = direct;
   r.setRenderTarget(null); pdPass.dispose(); pdQM.dispose(); pdMat.dispose(); wMat.dispose(); pGeo.dispose(); bgGeo.dispose(); wGeo.dispose(); idCur.dispose(); idPrv.dispose(); pdG.dispose(); pdP.dispose(); pdV.dispose();
   qGeo.dispose();
   r8T.dispose(); hfT.dispose(); actor.skeleton.dispose(); iGeo.dispose(); iMat.dispose();
-  for (const m of [floor, wall, pillar, actor, lodA, lodB, giWall, lamp]) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
+  aGeo.dispose();
+  for (const m of [floor, wall, pillar, lodA, lodB, giWall, lamp]) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
   graph.dispose(); r.dispose();
   return [
     ['webgl errors', errs.length === 0, errs], ['equal-input determinism', detDiff === 0, detDiff], ['static TAA stability', staticDiff < 2, staticDiff],
