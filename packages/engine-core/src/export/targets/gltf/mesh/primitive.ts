@@ -135,13 +135,6 @@ const preparePrimitiveStreams = (
   return resolved;
 };
 
-type WaterMotion = (
-  x: number,
-  y: number,
-  z: number,
-  packed: number,
-) => readonly [number, number, number, number];
-
 /** Bounds of faces that repeat their tile count whole tiles, so they stay floats. */
 const addPomBounds = (writer: GltfBinaryWriter, bounds: ArrayLike<number>): number => {
   const repeating = writer.repeatingBounds;
@@ -160,7 +153,6 @@ const addPomBounds = (writer: GltfBinaryWriter, bounds: ArrayLike<number>): numb
 const buildPrimitiveAttributes = (
   writer: GltfBinaryWriter,
   s: PrimitiveStreams,
-  motion?: WaterMotion,
   uvScale = 1,
   uvEncoding?: UvEncoding,
 ): GltfPrimitive['attributes'] => {
@@ -194,15 +186,6 @@ const buildPrimitiveAttributes = (
       ? { JOINTS_0: attr.joints, WEIGHTS_0: attr.weights }
       : {}),
   };
-  if (motion && s.waterDepth) {
-    const p = s.positions;
-    const motionOut = new Float32Array(s.waterDepth.length * 4);
-    for (let i = 0; i < s.waterDepth.length; i += 1) {
-      const j = i * 3;
-      motionOut.set(motion(p[j]!, p[j + 1]!, p[j + 2]!, Math.fround(s.waterDepth[i]!)), i * 4);
-    }
-    out._WATER_MOTION = writer.addFloatAccessor(motionOut, 4, false, 34962);
-  }
   if (s.pomBounds) out[POM_BOUNDS_ATTRIBUTE] = addPomBounds(writer, s.pomBounds);
   const { viewByteStride: stride, tintBits } = WORLD_FACE_EDGE;
   const vCount = s.positions.length / 3;
@@ -259,7 +242,6 @@ export const compileGltfPrimitive = (
   pomBounds?: ArrayLike<number>,
   faceEdge?: ArrayLike<number>,
   faceSt?: ArrayLike<number>,
-  motion?: WaterMotion,
   uvScale = 1,
   uvEncoding?: UvEncoding,
 ): GltfPrimitive => {
@@ -289,7 +271,7 @@ export const compileGltfPrimitive = (
   );
   return {
     ...(owners ? { [TRIANGLE_OWNERS]: owners } : {}),
-    attributes: buildPrimitiveAttributes(writer, streams, motion, uvScale, uvEncoding),
+    attributes: buildPrimitiveAttributes(writer, streams, uvScale, uvEncoding),
     indices: writer.addIndexAccessor(streams.indices),
     ...(material !== undefined ? { material } : {}),
     mode: 4,
@@ -352,7 +334,6 @@ export const compileQuantizedGltfPrimitive = (
     pomBounds,
     faceEdge,
     faceSt,
-    undefined,
     packScale,
     uvEncoding,
   );

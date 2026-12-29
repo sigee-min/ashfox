@@ -42,11 +42,11 @@ float ashfoxChop(vec2 p, vec2 axis, float travel, vec3 projection) {
   return projection.x * sin(phase) + dot(axis, projection.yz) * cos(phase);
 }
 
-// _WATER_DEPTH = round(metres * 64) + marine. _WATER_MOTION = length (m) and
+// _WATER_DEPTH = round(metres * 64) + marine. motion = length (m) and
 // amplitude (m) of the swell, its steepness (1 folds the crests) and the ripple
 // slope. Cascade XY carries crest and fall. The two shorter swells keep fixed
 // shares of the longest one's length, the amplitude and the steepness.
-// A vertex that states no wave length (zero) is still water.
+// A body that states no wave length (zero) is still water.
 vec3 ashfoxWaterMotion(vec2 p, vec2 flow, float packedDepth, vec2 cascadeMask, vec4 motion, float seconds, vec3 projection) {
   float marine = fract(packedDepth);
   float shoreDamp = smoothstep(0.05, 0.95, floor(packedDepth) / 64.0);
