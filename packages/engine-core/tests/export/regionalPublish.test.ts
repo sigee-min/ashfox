@@ -8,13 +8,15 @@ import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { withDelivery } from '../support/regionalfaces';
 import { registerTest } from '../support/pending';
-import * as rd from '../../../sdk/tests/support/regionaldelivery';
 import {
   BANDED,
   KIT,
   deliveryWorld,
   NEAR,
   poolOf,
+  readIndex,
+  placementsOf,
+  hosted,
 } from '../../../sdk/tests/support/regionaldelivery';
 
 /** A publication of a regional world is atomic, and the same input gives the same bytes (#3720). */
@@ -259,13 +261,13 @@ registerTest(
     const firstStack = await publishStack(stacked);
     assert.equal((await publishStack(stacked, true)).generation, firstStack.generation);
     const cap = (dir: string) =>
-      [...rd.readIndex(dir).tiles.values()]
-        .flatMap((t) => (t.level ? [] : rd.placementsOf(dir, t)))
+      [...readIndex(dir).tiles.values()]
+        .flatMap((t) => (t.level ? [] : placementsOf(dir, t)))
         .find((p) => p.turn === 1)!;
     const fixed = cap(firstStack.directory);
-    await rd.hosted(root, 'contact');
+    await hosted(root, 'contact');
     const free = await publishStack(stacked.replace('owner = foot', 'mount = floating'));
-    await rd.hosted(root, 'floating');
+    await hosted(root, 'floating');
     assert.equal(fixed.support.mode, 'contact');
     assert.deepEqual(cap(free.directory), { ...fixed, support: { mode: 'floating' } });
     const before = deliveryWorld(plain.replace('terrain ground', source + ' terrain ground'), flat);
