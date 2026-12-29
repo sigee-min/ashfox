@@ -65,10 +65,13 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
     const tile = { tx: minTx + (i % (maxTx - minTx)), tz: minTz + Math.floor(i / (maxTx - minTx)) };
     return regional.regionalTile(plan, tile);
   });
-  const land = new Map<string, number>();
-  for (const { terrain: t, heights } of planned)
+  const land = new Map<string, { grade: number; top: number }>();
+  for (const { terrain: t, heights, solids } of planned)
     heights.forEach((y, i) =>
-      land.set(`${t.minX + (i % t.tileBlocks)},${t.minZ + Math.floor(i / t.tileBlocks)}`, y),
+      land.set(`${t.minX + (i % t.tileBlocks)},${t.minZ + Math.floor(i / t.tileBlocks)}`, {
+        grade: y,
+        top: solids[i]?.at(-1)?.high ?? y,
+      }),
     );
   for (const [key, tile] of tiles) {
     const pack = readFileSync(join(directory, tile.pack.path));
@@ -170,7 +173,6 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
       const on = ([x, z]: readonly [number, number], y: number) =>
         level.has(`${2 * x}/${2 * z}/${y}`);
       const sub = tile.sections.sub ? cut('sub') : pack.subarray(0, 0);
-      const dug = new Set<number>();
       for (let at = ASUB_WIRE.headerBytes; at < sub.length; at += ASUB_WIRE.recordBytes) {
         const cell = sub.readUInt16LE(at + ASUB_WIRE.cellOff);
         const floor = sub.readFloatLE(at + ASUB_WIRE.floorOff) * 2;
@@ -187,13 +189,12 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
           `the cellar at ${column(cell)} in ${key} sees ${lit} of the sky`,
         );
         cellars.push([...column(cell), top]);
-        dug.add(cell);
       }
       for (let cell = 0; cell < side * side; cell += 1) {
         const y = height.readInt16LE(cell * 2);
-        const planned = land.get(String(column(cell)));
+        const { grade, top } = land.get(String(column(cell)))!;
         const [wx, wz] = column(cell);
-        if (!dug.has(cell) && [wx, wz].some((v) => v % side === 0 || (v + 1) % side === 0)) {
+        if (grade === top && [wx, wz].some((v) => v % side === 0 || (v + 1) % side === 0)) {
           for (const wy of [Math.floor((y - 1) / 2), Math.ceil(y / 2)]) {
             const grid = grids.get([wx >> 4, wy >> 4, wz >> 4].join());
             const i = (wx & 15) + 16 * (wz & 15) + 256 * (wy & 15);
@@ -203,8 +204,8 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
             );
           }
         }
-        assert.ok(dug.has(cell) || y === planned, `other ground in ${key} at ${cell}`);
-        assert.ok(dug.has(cell) || on(column(cell), y), `no ground in ${key} at ${cell}`);
+        assert.ok(y === grade, `other ground in ${key} at ${cell}`);
+        assert.ok(on(column(cell), top), `no ground in ${key} at ${cell}`);
         lowest = Math.min(lowest, y);
       }
     }
@@ -224,7 +225,7 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
           { length: wide * wide },
           (_, i) => `${u + (i % wide)},${v + Math.floor(i / wide)}`,
         );
-        const under = columns.flatMap((at) => land.get(at) ?? []);
+        const under = columns.flatMap((at) => land.get(at)?.top ?? []);
         const low = Math.min(...under);
         const stands = Array.from({ length: Math.max(...under) - low + 1 }, (_, i) => low + i);
         const drawn = !under.length || stands.some((y) => flat.has(`${2 * u}/${2 * v}/${y}`));

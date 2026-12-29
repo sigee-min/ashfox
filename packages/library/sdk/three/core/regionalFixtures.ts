@@ -44,6 +44,10 @@ const installedDesign = (
   id: string,
   contacts?: VoxelContacts,
 ) => contacts?.design(id, base) ?? base;
+const fixtureGroup = (lamp: AshfoxWorldNightLight, sheltered: boolean) => {
+  if (sheltered) return 'subterraneanLights';
+  return lamp.room ? 'interiorLights' : 'nightLights';
+};
 export const regionalFixtures = (
   header: RegionalHeader,
   placements: readonly RegionalPlacement[],
@@ -57,13 +61,7 @@ export const regionalFixtures = (
     subterraneanLights: [],
   };
   const add = (lamp: AshfoxWorldNightLight) => {
-    const covered = sheltered(...lamp.position);
-    const group = covered
-      ? lights.subterraneanLights
-      : lamp.room
-        ? lights.interiorLights
-        : lights.nightLights;
-    group.push(lamp);
+    lights[fixtureGroup(lamp, sheltered(...lamp.position))].push(lamp);
   };
   const emitters: WorldAmbientEmitter[] = [];
   const matrix = new THREE.Matrix4();

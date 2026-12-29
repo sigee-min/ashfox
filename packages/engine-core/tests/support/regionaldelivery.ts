@@ -293,6 +293,21 @@ export const hosted = async (root: string, banded = false): Promise<void> => {
     restore(glazed);
     assert.equal(panes(), baseline + 1);
     restore(changed);
+    world.setTimeStage('night');
+    const lamp = world.getActiveNightLights().find((l) => l.id.includes('lamps'))!;
+    const [lx, ly, lz] = lamp.position;
+    await world.streamAround(lamp.position);
+    world.setTimeStage('noon');
+    const covered = () => world.getActiveSubterraneanLights().some((l) => l.id === lamp.id);
+    assert.equal(covered(), false);
+    const roof = {
+      ...place[0],
+      cell: [Math.floor(lx), Math.ceil(ly) + 2, Math.floor(lz)] as const,
+    };
+    apply([roof]);
+    assert.equal(covered(), true);
+    restore(changed);
+    assert.equal(covered(), false);
     const rock = 'terrain.GrassTopSurface';
     // At the tile seam, read both blocks below the lip and the first deep block.
     for (const [z, band] of [

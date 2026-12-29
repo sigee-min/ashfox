@@ -229,8 +229,11 @@ impl AshfoxRegionalGround {
         };
         let mut foot = f64::from(tick) * 0.5;
         if !changes.is_empty() {
-            while changes.get(&((foot * 2.) as i32)) == Some(&true) {
-                foot += 1.;
+            while let Some(base) = [foot, foot.ceil()]
+                .into_iter()
+                .find(|y| changes.get(&((y * 2.) as i32)) == Some(&true))
+            {
+                foot = base + 1.;
             }
             let start = foot + 0.25;
             let depth = start - (f64::from(self.floor_tick) * 0.5).min(foot - 1.);

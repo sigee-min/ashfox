@@ -362,7 +362,11 @@ class VoxelContacts {
       const brick = bricks[tile]!;
       const [wx, , wz] = absoluteVoxelCell(brick, [x, y, z]);
       this.fixturesChanged = true;
-      this.extendColumn(wx + ',' + wz, 2 * y + brick.frame.y, this.supports(at));
+      this.extendColumn(
+        wx + ',' + wz,
+        2 * y + brick.frame.y,
+        value !== undefined && this.supports(at),
+      );
     }
   }
   private detach(id: string, cell: SpatialPoint, before: number, after: number) {
@@ -445,7 +449,8 @@ class VoxelContacts {
     const probe = (base: number) => {
       let foot = base / 2;
       if (changed.size) {
-        while (changed.get(2 * foot)) foot++;
+        while (changed.get(2 * foot) || changed.get(2 * Math.ceil(foot)))
+          foot = (changed.get(2 * foot) ? foot : Math.ceil(foot)) + 1;
         const start = foot + 0.25;
         const hit = trace(start, Math.min(this.floor, foot - 1) - start);
         if (hit == null) return { ticks: null, walkable: hit === null ? false : undefined };
