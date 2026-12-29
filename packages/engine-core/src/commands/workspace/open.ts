@@ -9,7 +9,7 @@ import {
   readCompiledModelAuthority,
   type ModelCompileProduct,
 } from '../../compiler/directory/models';
-import type { CompiledModel } from '../../model/compiled';
+import { resolveModelBudget, type CompiledModel, type ModelBudget } from '../../model/compiled';
 import { compileAssetWorkspaceEntryFromSnapshot } from '../../compiler/program/asset/compile';
 import { canonicalJsonString } from '../../canonicalJson';
 import { sha256Digest } from '../../provenance/digest';
@@ -40,10 +40,12 @@ type OpenAssetProjectResult =
 
 const identityKeys = new Set(['id', 'revision', 'createdAt']);
 const identityKeysWithUpdate = new Set([...identityKeys, 'updatedAt']);
-const openedProjects = new WeakMap<AssetProject, string>();
+const openedProjects = new WeakMap<
+  AssetProject,
+  Readonly<{ digest: string; budget: ModelBudget }>
+>();
 
-export const openedDocumentDigest = (project: AssetProject): string | undefined =>
-  openedProjects.get(project);
+export const openedModel = (project: AssetProject) => openedProjects.get(project);
 
 const rootSourceRef = (
   workspace: AuthoredAssetWorkspace,
@@ -71,10 +73,19 @@ const documentValidationDiagnostics = (
   );
 };
 
-const sealOpenedAssetProject = (project: AssetProject): OpenAssetProjectResult => {
+const sealOpenedAssetProject = (
+  project: AssetProject,
+  budget: ModelBudget,
+): OpenAssetProjectResult => {
   const result = deepFreeze({ ok: true as const, project });
   // Bind mutable native pixel views to their validated contents before publication.
-  openedProjects.set(project, sha256Digest(canonicalJsonString(project.document)));
+  openedProjects.set(
+    project,
+    Object.freeze({
+      digest: sha256Digest(canonicalJsonString(project.document)),
+      budget,
+    }),
+  );
   return result;
 };
 
@@ -144,16 +155,19 @@ const materializeAssetProject = (
     build.path,
   );
   if (diagnostics.length > 0) return deepFreeze({ ok: false as const, diagnostics });
-  return sealOpenedAssetProject({
-    id: document.id,
-    revision: document.revision,
-    createdAt: document.createdAt,
-    updatedAt: document.updatedAt,
-    workspace,
-    entry: { packageName: build.packageName, entryName: build.entryName },
-    build,
-    document,
-  });
+  return sealOpenedAssetProject(
+    {
+      id: document.id,
+      revision: document.revision,
+      createdAt: document.createdAt,
+      updatedAt: document.updatedAt,
+      workspace,
+      entry: { packageName: build.packageName, entryName: build.entryName },
+      build,
+      document,
+    },
+    resolveModelBudget(model),
+  );
 };
 
 /** Build one selected entry into a transient host session. */

@@ -350,6 +350,7 @@ export interface GltfPrimitiveData {
 }
 
 export interface GltfBuildOptions {
+  readonly budget?: import('../../../model/compiled').ModelBudget;
   readonly owners?: ReadonlyMap<string, FaceOwner>;
   readonly preservePartNodes?: boolean;
   readonly deferVertexCache?: boolean;

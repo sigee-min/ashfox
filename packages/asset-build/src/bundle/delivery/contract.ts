@@ -83,7 +83,7 @@ export const evaluateGlbBudget = (
   if (!glb) throw new BuildFailure('export.missing', 'GLB export produced no model binary', 1);
   const report = evaluateGlbPerformance(glb.bytes, budget);
   // Default source checks have always reported violations without enforcing delivery.
-  if (report.passed || (mode === 'check' && !('minJoints' in budget))) return report;
+  if (report.passed || (mode === 'check' && !('enforceLods' in budget))) return report;
   const message = `GLB "${name}" exceeded ${report.kind} performance budget: ${report.violations.map((v) => v.message).join(' ')}`;
   const fixes = report.violations.flatMap((v) => (v.suggestedFix ? [v.suggestedFix.hint] : []));
   throw new BuildFailure(

@@ -21,9 +21,15 @@ import type {
   GltfNode,
   GltfSkin,
 } from '../contract';
-import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
+import { compileGltfPrimitive, compileQuantizedGltfPrimitive } from '../mesh/primitive';
 import { optionalLinearVertexColors } from '../../../../textures/vertexColor';
-import { computePositionsBounds, GltfBinaryWriter, type PositionBounds } from '../mesh/binary';
+import { buildSkinForMesh } from '../mesh/rigid';
+import {
+  normalizePositionsWithBounds,
+  computePositionsBounds,
+  GltfBinaryWriter,
+  type PositionBounds,
+} from '../mesh/binary';
 import { compileGltfScene } from '../scene';
 import { dedupGltfMaterial } from '../structure/structureMat';
 import { emitLod1PropNodes } from '../structure/propNode';
@@ -156,6 +162,7 @@ const buildColorLodMesh = (
   idx: readonly number[],
   col?: readonly number[],
   lightBake?: readonly number[],
+  joints?: readonly number[],
 ): QMesh | undefined => {
   if (idx.length === 0 || p.length === 0) return undefined;
   const mid = dedupGltfMaterial(st.materials, buildLod1BaseMatMap(st.materials), {
@@ -163,15 +170,17 @@ const buildColorLodMesh = (
     pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 0.88 },
   });
   const bounds = computePositionsBounds([p]);
-  const prim = compileQuantizedGltfPrimitive(
+  const prim = compileGltfPrimitive(
     st.writer,
-    p,
+    normalizePositionsWithBounds(p, bounds),
     n,
     undefined,
+    joints,
+    mid,
     idx,
-    bounds,
-    () => mid,
     optionalLinearVertexColors(col, 3),
+    undefined,
+    undefined,
     undefined,
     undefined,
     undefined,
@@ -578,7 +587,7 @@ export const attachModelLods = (
   const l2 = sourceDocument.states ? undefined : buildModelLod2Mesh(sourceDocument, lod, analysis);
   // More isolated islands than the budget can represent. Keep the original geometry.
   if (!sourceDocument.states && !l2) {
-    if (options.budget && 'minJoints' in options.budget)
+    if (options.budget && 'enforceLods' in options.budget)
       throw new Error(
         `${options.budget.kind} cannot represent all groups within ${lod.maxLod2Triangles} LOD2 triangles.`,
       );
@@ -617,14 +626,32 @@ export const attachModelLods = (
         l2.normals,
         l2.indices,
         l2.colors,
+        undefined,
+        l2.skin?.joints,
       );
+  const farSkin =
+    l2Res && l2?.skin
+      ? st.skins.push(
+          buildSkinForMesh(
+            sourceDocument,
+            l2.skin.jointIds,
+            baseById,
+            analysis.worlds,
+            l2Res.bounds,
+            st.writer,
+          ),
+        ) - 1
+      : undefined;
   const l2Idx =
     st.nodes.push({
       name: `${sourceDocument.id}_LOD2`,
       ...(sourceDocument.states
         ? { children: l1Meshes.map((m) => st.nodes.push({ ...m }) - 1) }
         : l2Res
-          ? { mesh: l2Res.meshIdx, ...lodTransformProps(l2Res.bounds) }
+          ? {
+              mesh: l2Res.meshIdx,
+              ...(farSkin === undefined ? lodTransformProps(l2Res.bounds) : { skin: farSkin }),
+            }
           : {}),
       extras: { ashfoxTier: 2, ashfoxCastShadow: false },
     }) - 1;

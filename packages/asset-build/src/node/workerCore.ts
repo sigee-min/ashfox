@@ -243,7 +243,7 @@ export const createWorker = <T extends WorkerTaskInput = EntryWorkerTaskInput>(
   if (!isMainThread) void waitForMeshoptEncoder();
   const runCheckNonWorldTask = async (task: Extract<WorkerTaskInput, { kind: 'check-entry' }>) => {
     const product = checkNonWorldSnapshot(task, task.settings).products[0]!;
-    if (product.kind === 'model' && product.model.riggedBudget)
+    if (product.kind === 'model' && product.model.explicitBudget)
       await inspectModelPerformance(product, LINEAGE_PLACEHOLDER_KEY);
     return projectCheckReply(product);
   };

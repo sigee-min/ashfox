@@ -1,6 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../canonicalJson';
-import { openedDocumentDigest } from '../commands/workspace/open';
+import { openedModel } from '../commands/workspace/open';
 import { isFullyFrozen } from '../immutable';
 import type {
   MinecraftBedrockExportProfile,
@@ -179,16 +179,16 @@ export async function compileProjectBundleResolved(
       'compileProjectBundleResolved expects an AssetProject, adapter input, and options.',
     );
   }
-  const digest = openedDocumentDigest(project);
-  if (digest === undefined) throw new TypeError('Asset export requires an opened project.');
+  const opened = openedModel(project);
+  if (opened === undefined) throw new TypeError('Asset export requires an opened project.');
   const { document, build } = project;
-  if (!isFullyFrozen(document) && sha256Digest(canonicalJsonString(document)) !== digest) {
+  if (!isFullyFrozen(document) && sha256Digest(canonicalJsonString(document)) !== opened.digest) {
     throw new TypeError('Asset project workspace, entry, and document do not agree.');
   }
   const input = readExportAdapterInput(adapter);
   const bundle =
     input.target === 'glb'
-      ? await exportGltfResolved(document, input, build, options)
+      ? await exportGltfResolved(document, input, build, options, opened.budget)
       : input.target === 'java_block'
         ? exportMinecraftJavaBlock(document, input, build)
         : exportMinecraftActor(input.target, document, input, build);

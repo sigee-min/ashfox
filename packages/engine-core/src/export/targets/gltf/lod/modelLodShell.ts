@@ -35,6 +35,7 @@ interface ModelPartSize {
 
   readonly volume: number;
   readonly triCount: number;
+  readonly exposedTriangles?: number;
   /** Collapsed to zero scale at rest, so a static (unskinned) proxy never shows it. */
   readonly restHidden?: boolean;
 }
@@ -48,6 +49,7 @@ export interface ModelBoundsAnalysis {
   readonly lod0TriCount: number;
 }
 export interface ModelLod2Mesh {
+  readonly skin?: { jointIds: string[]; joints: number[] };
   readonly positions: readonly number[];
   readonly normals: readonly number[];
   readonly colors: readonly number[];
@@ -145,6 +147,7 @@ const measureCubeNode = (ctx: BoundsCtx, node: CubeNode, world: Mat4): void => {
     box: partBounds(points),
     volume: vol,
     triCount: faces * 2,
+    exposedTriangles: enabled.length * 2,
   });
   ctx.vol += vol;
   ctx.tris += faces * 2;
@@ -268,16 +271,29 @@ export const computeModelBoundsAndPartSizes = (document: ProjectDocument): Model
 };
 
 /** Unrigged assets retain their authored primitives and established detail cutoff. */
-export const retainedDetails = (a: ModelBoundsAnalysis, budget: number, staticPose = false) => {
+export const retainedDetails = (
+  a: ModelBoundsAnalysis,
+  budget: number,
+  staticPose = false,
+  vehicle = false,
+) => {
   const parts = [...a.parts.values()].filter((p) => !staticPose || !p.restHidden);
-  const significant = parts.filter((p) => p.volume >= a.totalPartVolume * 0.015);
+  const significant = vehicle ? parts : parts.filter((p) => p.volume >= a.totalPartVolume * 0.015);
   const ranked = (significant.length ? significant : parts).sort(
     (x, y) => y.volume - x.volume || compareText(y.id, x.id),
   );
   let count = 0;
   for (const part of ranked) {
-    if (count >= 2 && budget < part.triCount) break;
-    budget -= part.triCount;
+    // Removing a neighbour exposes cube faces. Budget for those and keep
+    // complete rows of repeated details rather than cutting through a row.
+    const cost = vehicle ? (part.exposedTriangles ?? part.triCount) : part.triCount;
+    if ((vehicle || count >= 2) && budget < cost) {
+      if (vehicle && count && ranked[0]!.volume !== part.volume) {
+        while (count && ranked[count - 1]!.volume === part.volume) count--;
+      }
+      break;
+    }
+    budget -= cost;
     count++;
   }
   return new Set(ranked.slice(0, count).map((p) => p.id));

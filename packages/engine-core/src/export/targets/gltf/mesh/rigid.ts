@@ -126,13 +126,13 @@ const compileQuantizedGroups = (
   return { primitives, bounds };
 };
 
-const buildSkinForMesh = (
+export const buildSkinForMesh = (
   doc: ProjectDocument,
   usedJointIds: readonly string[],
   nodeIdx: ReadonlyMap<string, number>,
   worlds: ReadonlyMap<string, Mat4>,
   bounds: PositionBounds,
-  opts: GltfSceneCompileOptions,
+  writer: GltfSceneCompileOptions['writer'],
 ): GltfSkin => {
   const dequant = trsMat4([...bounds.center], [0, 0, 0, 1], [...bounds.halfExtent]);
   const ibmFloats = new GrowableFloat32(usedJointIds.length * 16);
@@ -164,7 +164,7 @@ const buildSkinForMesh = (
     name: `${doc.name}_skin`,
     joints,
     ...(skeleton === undefined ? {} : { skeleton }),
-    inverseBindMatrices: opts.writer.addFloatMatrixAccessor(ibmFloats.subarray()),
+    inverseBindMatrices: writer.addFloatMatrixAccessor(ibmFloats.subarray()),
   };
 };
 
@@ -339,7 +339,7 @@ export const compileMergedModelGltf = (
       opts,
     );
     const skinIdx =
-      skins.push(buildSkinForMesh(doc, usedJointIds, nodeIdx, worlds, bounds, opts)) - 1;
+      skins.push(buildSkinForMesh(doc, usedJointIds, nodeIdx, worlds, bounds, opts.writer)) - 1;
     meshNodes.push(
       ...emitMeshNodes(meshes, primitives, volumes, `${doc.name}_skinned`, `${doc.name}_mesh`, {
         skin: skinIdx,
