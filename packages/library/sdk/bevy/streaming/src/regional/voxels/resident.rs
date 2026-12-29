@@ -37,7 +37,9 @@ impl Payload {
             needed[r.palette] = true;
             if *level != Demand::Absent {
                 needed[r.grid] = true;
-                needed[r.light] = true;
+                if *level != Demand::Sky {
+                    needed[r.light] = true;
+                }
             }
         }
         let mut reusable = Vec::new();
@@ -93,18 +95,29 @@ pub(crate) struct Linked<'a> {
 
 impl Input {
     fn bytes(&self, layout: &Layout) -> usize {
-        let payload = self
+        let sources = self
             .ground
             .iter()
             .map(|r| &r.1)
-            .chain(self.structures.values())
+            .chain(self.structures.values());
+        let payload = sources
+            .clone()
             .flat_map(|p| p.slices.iter().flatten())
             .map(Vec::capacity)
             .sum::<usize>();
         let directory = layout.tiles.len() * (size_of::<super::core::Tile>() + size_of::<u32>());
-        let ids =
-            layout.tiles.iter().filter(|t| t.base.is_some()).count() * size_of::<[u16; CELLS]>();
-        payload + directory + ids
+        // Instances borrow one grid and mask per archetype source.
+        let ids = sources
+            .flat_map(|p| &p.demand)
+            .filter(|&&level| level >= Demand::Simulation)
+            .count();
+        let masks = self
+            .structures
+            .values()
+            .flat_map(|p| &p.demand)
+            .filter(|&&level| level != Demand::Absent)
+            .count();
+        payload + directory + super::core::PinPlan::grid_bytes(ids, masks)
     }
 
     async fn read(
