@@ -81,18 +81,50 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 
 게임에서 스프라이트, 나인슬라이스, 스킨, 토큰과 애니메이션을 직접 사용하세요. 입력, HUD, 이동, 전투와 저장 규칙은 선택 사항인 `examples/`에 있습니다. Three.js 앱은 `ashfox-three.ts`만 가져오고, Bevy 앱은 `bevy/`에 의존합니다. 창과 게임패드 설정은 `bevy/examples/Cargo.toml`에 있습니다.
 
-`fantasy_harbor`를 내보내세요. `current.json`, `generations/`와 같은 위치에 [부두 화면 빌드](sprites.md#play-the-quay-screen)의 `dist/game` 디렉터리를 `ux`라는 이름으로 복사하세요. `ux/manifest.json`, `ux/sprites/`, `ux/models/spruce_chest/`를 함께 두세요. 두 예제는 같은 `harbor.json` 시나리오를 읽습니다.
+`fantasy_harbor`를 내보내세요. `current.json`, `generations/`와 같은 위치에 [부두 화면 빌드](sprites.md#play-the-quay-screen)의 `dist/game` 디렉터리를 `ux`라는 이름으로 복사하세요. 두 앱 모두 부두 팩의 간격 토큰과 한글 대체 글꼴이 있는 본문 비트맵 글꼴을 사용합니다. 상자와 충돌 형태, 소리는 월드가 제공합니다.
 
-- **Three.js** — 생성된 `examples/session.ts`에서 `playHarbor`를 가져오세요. 비어 있는 요소에 `position: relative`를 지정하고 CSS 픽셀 기준으로 320 × 180 이상 확보하세요. 디렉터리 URL 끝에 슬래시를 붙여 `const stop = await playHarbor(element, new URL('/harbor/', location.href), new URL('./examples/harbor.json', import.meta.url))`를 호출하세요. 클릭하면 포인터가 잠깁니다. 메뉴를 닫거나 창으로 돌아왔을 때 잠금이 풀려 있으면 다시 클릭하세요.
-- **Bevy** — 생성된 `bevy/` 디렉터리에서 `ASHFOX_REAL_EXPORT_DIR=/absolute/harbor cargo run --locked --manifest-path examples/Cargo.toml`을 실행하세요. 다른 시나리오 파일은 `ASHFOX_SCENARIO`로 지정합니다. 밤 장면을 보려면 `ASHFOX_STAGE=night`를 설정하거나 브라우저에서 네 번째 인수로 `'night'`를 전달하세요. Linux에서는 게임에서 Bevy의 `bevy_gilrs` 기능을 켜고 libudev 개발 패키지를 설치하거나 다른 백엔드로 Bevy 게임패드 이벤트를 보내세요. 화면에 쓸 언어를 지원하는 시스템 글꼴이 필요합니다.
+- **Three.js** — 설치된 `examples/session.ts`에서 `playHarbor`를 가져오세요. 480 × 300픽셀 이상의 빈 요소에 `const stop = await playHarbor(element, new URL('/harbor/', location.href), new URL('./examples/harbor.json', import.meta.url))`를 호출하세요. 다시 마운트하기 전에 `stop()`을 호출하세요.
+- **Bevy** — 설치된 `bevy/` 디렉터리에서 `ASHFOX_REAL_EXPORT_DIR=/absolute/harbor cargo run --locked --manifest-path examples/Cargo.toml --features audio`를 실행하세요. 다른 시나리오는 `ASHFOX_SCENARIO`로 선택합니다. 밤 장면을 보려면 `ASHFOX_STAGE=night`를 설정하거나 브라우저에서 네 번째 인수로 `'night'`를 전달하세요.
 
-1. 마우스나 오른쪽 스틱으로 문을 조준하고 E나 게임패드의 아래쪽 버튼으로 창고를 여세요. 재료를 모으기 전에 C를 눌러 제작 거절을 확인하세요.
-2. 동전 위에서 F나 게임패드의 위쪽 버튼을 눌러 절반을 집으세요. 오른쪽으로 이동해 스페이스바나 게임패드의 왼쪽 버튼으로 내려놓으세요. 왼쪽으로 돌아가 Q나 오른쪽 범퍼로 나머지를 옮기세요. 열쇠와 손 칸을 차례로 클릭해 장착하세요. C나 왼쪽 범퍼를 누르면 동전 여섯 개로 제작합니다.
-3. 인벤토리를 연 채 P나 Start를 누르고 다른 창으로 전환했다가 돌아오세요. Esc나 게임패드의 오른쪽 버튼으로 한 층씩 닫으세요. R이나 왼쪽 트리거를 누른 채 위를 가리키고 놓으면 배치 미리보기가 나타납니다. E를 두 번 눌러 배치하고 채집하세요. Enter로 채팅을 열고 메시지를 입력한 뒤 Enter로 보내세요. Z나 오른쪽 트리거를 길게 눌러 다시 조준하세요.
+1. **1**로 빈 자리를 선택하고 **P**로 상자를 놓으세요. **E**로 열고 **D**로 아이템 한 개를 넣은 뒤 **E**로 닫으세요. **S**로 저장하고 **X**로 제거한 뒤 **L**로 불러오세요. 다시 열고 **F**로 꺼내세요.
+2. 열린 상태로 저장하고 제거한 뒤 불러오세요. 소리가 반복되지 않고 뚜껑은 열린 채로 유지됩니다. **P**로 교체하거나 **X**로 공기를 쓰면 성공한 뒤에만 내용물이 가방으로 돌아갑니다. **2**로 다락에 미리 놓인 상자를 선택해 같은 과정을 반복하세요.
+3. **O**로 문 위아래의 셀 두 개를 한 번에 변경합니다. 각 셀에는 독립된 주소가 있으며 앱이 두 셀을 모두 직접 지정합니다.
 
-고정 스텝마다 플레이어 입력을 한 번씩 읽고 포커스가 있는 레이어만 각 이벤트를 처리합니다. 호스트는 주문 처리에 `delay`틱을 기다린 뒤 명령 ID와 다음 슬롯 스냅샷을 대조합니다. 배치를 영구 저장하려면 두 예제의 배치 승인 분기에서 `host.placed = true`에 저장 처리를 연결하세요. 예제의 블록은 세션 동안만 유지됩니다. 다시 마운트하기 전에 `stop()`으로 루프, 입력, 아틀라스와 월드를 정리하세요. 네이티브 앱은 창을 닫고 다시 실행하면 초기 상태로 시작합니다.
+`harbor.json`의 `chest`에 `spruce_chest` 같은 월드의 블록 이름을 넣으세요. `(x, y, z)`에 설치하려면 바로 아래 받침 셀을 찾습니다. 한 칸이 1미터인 이 월드에서 그리드 좌표를 사용하세요. Rust에서 광선 좌표는 부동 소수점 값입니다.
 
-두 번째 스킨을 만들려면 `art`가 참조하는 스프라이트 소스를 같은 가문비나무 상자 모델이 있는 사용자 팩에 복사하세요. 모든 스프라이트 ID 앞에 `tide_`를 붙이고 재질의 색상 단계를 바꾼 뒤 최근접 필터로 팩을 다시 빌드해 `ux`에 두세요. 시나리오의 `art` 값을 바꾸되 `tide_slot#focused`처럼 상태 접미사는 유지하세요. `title`에 긴 번역문을 넣어 확인하세요. 입력 바인딩과 세션 코드는 그대로 사용합니다.
+```ts
+const hit = world.pickBlock([x + 0.5, y + 0.95, z + 0.5], [0, -1.95, 0]);
+const blockId = world.blockId(name);
+if (hit && blockId && hit.cell[1] === y - 1) {
+  const result = world.applyEdits(world.revision, [
+    { cell: [hit.cell[0], y, hit.cell[2]], blockId, facing: 2, state: 0 },
+  ]);
+  if ('failure' in result) throw new Error(result.failure);
+}
+```
+
+```rust
+use ashfox_bevy::{AshfoxRegionalState, RegionalVoxels};
+
+let state = world.resource::<AshfoxRegionalState>();
+let base = state.revision().unwrap().clone();
+let id = state.voxels(|w| w.block_id(name)).flatten().unwrap();
+if let Some(mut hit) = state.pick_block([x + 0.5, y + 0.95, z + 0.5], [0., -1.95, 0.]).unwrap()
+    && hit.cell[1] == y as i32 - 1
+{
+    hit.cell[1] += 1;
+    hit.value.block_id = id;
+    hit.value.facing = 2;
+    hit.value.state = 0;
+    world.apply_edits(&base, &[hit], &[]).unwrap();
+}
+```
+
+선택한 상자를 여닫으려면 Three.js에서 상태만 `hit.state ^ 1`로 바꾸거나 Bevy에서 `hit.value.state ^= 1`을 실행한 뒤 현재 리비전으로 쓰세요. 앱은 가방과 월드 내 좌표별 내용물을 관리합니다. 편집이 거절되면 둘 다 유지하세요. 셀 값이 같아도 교체 전 물건이 그대로인지 알 수 없습니다. 자유롭게 움직이는 드롭 아이템은 액터로 유지하세요.
+
+각 세션은 인벤토리 사본과 `world.save()` 바이트를 메모리 슬롯 하나에 함께 보관합니다. 불러올 때는 `world.restore`가 성공한 뒤에만 사본을 적용하세요. 영구 저장할 때도 두 데이터를 함께 기록하고 인벤토리는 AFXD 밖에 두세요.
+
+더 큰 게임에서는 선택 사항인 `examples/session.ts`에서 `PlayerInput`, `InputFocus`, `TextEntry`, `Feedback`, `HoldSelector`, `ContainerPair`, `CraftQueue`를 가져와 사용하세요. Bevy 예제에서는 `view`와 `ux` 모듈에 있습니다.
 
 ## 플레이 세션 저장과 복원
 
