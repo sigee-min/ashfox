@@ -105,7 +105,7 @@ fn visibility(cols: &[Column], side: usize, at: usize, required: u32) -> Result<
             blocked |= (col.solid >> p[1]) as u32;
             missing |= (col.missing >> p[1]) as u32;
         }
-        // A cold shell can only change an otherwise clear ray.
+        // A cold page can only change an otherwise clear ray.
         if missing & required & !blocked != 0 {
             return Err(Error::Unavailable);
         }
@@ -517,6 +517,10 @@ impl World<'_> {
         let mut solid = 0u64;
         let mut above = false;
         let mut missing = 0;
+        // Bit 63 also records unresolved vertical cover above the ray window.
+        let mut cold = |dy: i64, end: i64| {
+            missing |= (u64::MAX >> (64 - end.min(64))) & (u64::MAX << dy.clamp(0, 63));
+        };
         let mut merge = |bits: u32, dy: i64| {
             if bits == 0 {
                 return;
@@ -533,11 +537,13 @@ impl World<'_> {
         };
         for (&[_, _, layer], &i) in self.terrain.range([a, b, y >> 5]..=[a, b, i32::MAX]) {
             spend(left, 1)?;
+            let dy = i64::from(layer) * 32 - i64::from(y);
             let i = i.ok_or(Error::Unavailable)?;
-            merge(
-                self.column_bits(i, j, pending)?,
-                i64::from(layer) * 32 - i64::from(y),
-            );
+            if include_cover && self.tiles[i].base.is_none() {
+                cold(dy, dy + 32);
+            } else {
+                merge(self.column_bits(i, j, pending)?, dy);
+            }
         }
         if !include_cover {
             return Ok(Column::new(solid, above));
@@ -573,8 +579,7 @@ impl World<'_> {
                     };
                     let roof = i64::from(ty) + 2 * i64::from(size[1]) - i64::from(y);
                     if dx < i64::from(size[0]) && dz < i64::from(size[2]) && roof > 0 {
-                        let hi = (dy + 32).min(roof).min(64);
-                        missing |= (u64::MAX >> (64 - hi)) & (u64::MAX << dy.clamp(0, 63));
+                        cold(dy, (dy + 32).min(roof));
                     }
                     continue;
                 }
