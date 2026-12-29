@@ -6,7 +6,7 @@ import {
   readSnapshot,
   type Snapshot,
 } from '@ashfox/asset-build';
-import { compileModelGlbBytes, joinPackagePath } from '@ashfox/engine-core';
+import { compileModelGlbBytes, workspaceEntryDeclarations } from '@ashfox/engine-core';
 import type { ModelEquipmentInput } from '@ashfox/render-core';
 import { assertObservationActive, type SourceInput } from './contract';
 import { collectMemoryDependencies, prepare, sealObservation } from './prepare';
@@ -47,20 +47,13 @@ const compilePreparedEquipment = async (
   };
 };
 
-const findWorkspaceEntryPath = (workspace: Snapshot, target: string): string | undefined => {
-  for (const pkg of workspace.config.packages) {
-    for (const entry of pkg.manifest.entries) {
-      if (
-        entry.name === target ||
-        `${pkg.name}/${entry.name}` === target ||
-        `${pkg.name}.${entry.name}` === target
-      ) {
-        return joinPackagePath(pkg.root, entry.path);
-      }
-    }
-  }
-  return undefined;
-};
+const findWorkspaceEntryPath = (workspace: Snapshot, target: string): string | undefined =>
+  workspaceEntryDeclarations(workspace.config).find(
+    ({ entry }) =>
+      entry.entryName === target ||
+      `${entry.packageName}/${entry.entryName}` === target ||
+      `${entry.packageName}.${entry.entryName}` === target,
+  )?.path;
 
 /** Resolves declarative equipment bindings into canonical compiled GLB payloads for observation. */
 export const resolveRenderEquipment = async (

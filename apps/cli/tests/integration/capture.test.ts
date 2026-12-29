@@ -9,14 +9,13 @@ import {
   decodePngBytesRgba,
 } from '@ashfox/engine-core';
 import { encodeTransportJson } from '@ashfox/internal-contracts';
-import { DEFAULT_VIEW } from '@ashfox/render-core/observation/contract';
+import { captureStudio, DEFAULT_VIEW } from '@ashfox/render-core/observation/contract';
 import { build as esbuild, type BuildOptions } from 'esbuild';
 import { CHROME_COMMAND_TIMEOUT_SECONDS, ChromeRenderer } from '../../src/observe/chrome';
 import { projectStructurePayload } from '@ashfox/render-core/build';
 import { renderMedia } from '../../src/observe/operations';
 import { prepare, sealObservation } from '../../src/observe/prepare';
 import { resolveValidatedPreviewView } from '../../src/observe/viewValidation';
-import { captureStudio } from '../../src/observe/studioLook';
 import {
   testBardingArmorCapture,
   testBardingFlipbookCapture,

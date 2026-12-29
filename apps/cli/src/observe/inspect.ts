@@ -12,9 +12,9 @@ import type { Prepared } from './contract';
 
 /** Telemetry is measured on the real GLB; an export failure fails check instead of reporting 0. */
 const inspectModel = async (asset: Prepared) => {
-  if (asset.product?.kind !== 'model' || !asset.project) return undefined;
+  if (asset.product?.kind !== 'model' || !asset.buildKey) return undefined;
   try {
-    return await inspectModelPerformance(asset.product, asset.project.revision);
+    return await inspectModelPerformance(asset.product, asset.buildKey);
   } catch (error) {
     if (error instanceof BuildFailure && error.code === 'quality.gate') throw error;
     const detail = error instanceof Error ? error.message : String(error);

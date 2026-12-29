@@ -169,3 +169,9 @@ export interface StudioView extends ViewOptions {
   readonly studio: StudioOptions;
   readonly twilight?: StudioOptions['look'];
 }
+
+export const captureStudio = (v: ViewOptions, asset: ResolvedLook): StudioView['studio'] => ({
+  look: v.resolvedLook ?? asset,
+  quality: v.quality ?? RENDER_QUALITY,
+  backdrop: v.background === 'environment' ? 'sky' : 'neutral',
+});

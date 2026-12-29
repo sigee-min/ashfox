@@ -7,11 +7,11 @@ import {
 import { WORLD_TIME_STAGES } from '../../../../packages/library/sdk/spec/timeStages';
 import {
   DEFAULT_VIEW,
+  validateWorldObservationLook,
   type RenderControls,
   type ViewOptions,
 } from '@ashfox/render-core/observation/contract';
 import type { Prepared, PreviewIndex } from './contract';
-import { assertWorldWeatherOptions } from './weather';
 import { buildPreviewView, WORLD_DIRECTIONAL_AZIMUTH } from './worldView';
 
 const MODEL_ONLY_VIEW_KEYS = [
@@ -37,6 +37,28 @@ export const indexPreviews = ({ previews }: Prepared['declarations']): PreviewIn
     if (!index.has(spec.name)) index.set(spec.name, spec);
   }
   return index;
+};
+
+const failOption = (message: string): never => {
+  throw new BuildFailure('observe.option', message, 2);
+};
+
+const assertWorldWeatherOptions = (kind: Prepared['kind'], v: ViewOptions): void => {
+  if (v.quality !== undefined || v.look !== undefined) {
+    if (kind === 'sprite' || kind === 'sound') failOption('look and quality require a 3D source');
+    if (kind === 'world' && v.camera === 'top')
+      failOption('world preview with camera = "top" does not support quality or look');
+  }
+  if (v.weather !== undefined || v.wetness !== undefined || v.rain !== undefined) {
+    if (kind !== 'world') failOption('weather, wetness, and rain require a world source');
+    if (v.camera === 'top')
+      failOption('world preview with camera = "top" does not support weather, wetness, or rain');
+  }
+  try {
+    validateWorldObservationLook(v);
+  } catch (error) {
+    failOption(error instanceof Error ? error.message : String(error));
+  }
 };
 
 const assertWorldRenderOptions = (v: ViewOptions): void => {

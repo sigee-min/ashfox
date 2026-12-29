@@ -1,4 +1,4 @@
-import { renderSoundInspectSheet } from '@ashfox/audio-core';
+import { renderSoundInspectSheet, soundWaveBins } from '@ashfox/audio-core';
 import { projectStructurePayload, projectVfxPayload } from '@ashfox/render-core/build';
 import { BuildFailure } from '@ashfox/asset-build';
 import {
@@ -13,11 +13,11 @@ import {
   encodeCanonicalPng,
   encodeRgbaBufferPng,
   rasterizeTexture,
-  spriteInspectSheetPng,
-  type CanonicalTextureRaster,
   type StructureProduct,
 } from '@ashfox/engine-core';
+import { resolveStudioPresets } from '@ashfox/engine-core/exports/nonWorld';
 import {
+  captureStudio,
   resolveWorldObservationLook,
   type RenderControls,
   type ViewOptions,
@@ -25,35 +25,13 @@ import {
 } from '@ashfox/render-core/observation/contract';
 import type { ChromeRenderer } from './chrome';
 import { assertObservationActive, type Media, type Prepared } from './contract';
-import { captureStudio, resolveStudioPresets } from './studioLook';
 import { traceRender } from './trace';
 import { resolveValidatedPreviewView } from './viewValidation';
 import { startWorldAssetServer } from './worldAssets';
 import { resolveWorldViewCamera, worldIntent } from './worldView';
 
 export const MEDIA_LIMIT_BYTES = 32 * 1024 * 1024;
-const WAV_PCM_HEADER_BYTES = 44;
 const CAPTURE_REPLY_KEYS = new Set(['mime', 'data']);
-
-/** Peak-per-bin waveform of a 16-bit PCM sound; the one waveform authority for capture and dev. */
-export const soundWaveBins = (
-  sound: { readonly wav: Uint8Array; readonly frames: number; readonly channels: number },
-  bins: number,
-): number[] => {
-  const view = new DataView(sound.wav.buffer, sound.wav.byteOffset, sound.wav.byteLength);
-  return Array.from({ length: bins }, (_, x) => {
-    const start = Math.floor((x * sound.frames) / bins);
-    const end = Math.floor(((x + 1) * sound.frames) / bins);
-    let peak = 0;
-    for (let i = start; i < end; i++) {
-      for (let ch = 0; ch < sound.channels; ch++) {
-        const sample = view.getInt16(WAV_PCM_HEADER_BYTES + (i * sound.channels + ch) * 2, true);
-        peak = Math.max(peak, Math.abs(sample / 32768));
-      }
-    }
-    return peak;
-  });
-};
 
 const cutStructureGlb = (structure: StructureProduct, cutawayY?: number): Uint8Array =>
   buildStructureGlbBytes(
@@ -224,20 +202,7 @@ export const renderMedia = async (
     const s = asset.sprite;
     if (s?.kind !== 'inspect-sheet')
       throw new BuildFailure('observe.audit', 'Sprite inspect sheet was not prepared', 2);
-    const raster: CanonicalTextureRaster = {
-      width: s.width,
-      height: s.height,
-      rgba: {
-        length: s.rgba.length,
-        at: (i: number) => s.rgba[i],
-        copy: () => new Uint8Array(s.rgba),
-        [Symbol.iterator]: () => s.rgba[Symbol.iterator](),
-      },
-    };
-    return {
-      mime: 'image/png',
-      bytes: spriteInspectSheetPng({ profile: s.profile, raster }, s.audit),
-    };
+    return { mime: 'image/png', bytes: s.png };
   }
   if (v.sheet === 'inspect' && asset.product?.kind === 'sound') {
     const sheet = renderSoundInspectSheet(asset.product.sounds);

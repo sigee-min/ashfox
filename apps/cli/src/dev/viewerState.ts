@@ -1,6 +1,6 @@
 import * as path from 'node:path';
 import { BuildFailure, type Snapshot } from '@ashfox/asset-build';
-import { evaluateSoundQuality } from '@ashfox/audio-core';
+import { evaluateSoundQuality, soundWaveBins } from '@ashfox/audio-core';
 import {
   buildStructureGlbBytes,
   collectInspectRefs,
@@ -8,7 +8,7 @@ import {
 } from '@ashfox/engine-core';
 import { projectStructurePayload, projectVfxPayload } from '@ashfox/render-core/build';
 import type { DevViewerState } from '@ashfox/render-core';
-import { extractModelGlbMeta, renderMedia, soundWaveBins } from '../observe/operations';
+import { extractModelGlbMeta, renderMedia } from '../observe/operations';
 import { withChromeRenderer } from '../observe/chrome';
 import { assertObservationActive, type Prepared } from '../observe/contract';
 import { prepareObservation, singleWorldEntry } from '../observe/prepare';

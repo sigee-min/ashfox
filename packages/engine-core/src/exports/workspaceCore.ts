@@ -1,7 +1,7 @@
-export { capabilityPath, sourceReader, defaultPaths } from '../project/stdlib/defaults';
+export { sourceReader, defaultPaths } from '../project/stdlib/defaults';
 export { packageSpecifier } from '../project/workspace/graph/resolve';
 export { catalogReader, libraryPackages } from '../project/workspace/graph/libraries';
-export { createCameraResolver } from '../compiler/camera/views';
+export { resolveStudioPresets } from '../compiler/directory/cameraLookup';
 export { createPresetLookResolver } from '../compiler/look/resolve';
 export { providers } from '../project/stdlib/providers';
 export { computeDirectoryBuildIdentity } from '../compiler/directory/workspace';
@@ -38,7 +38,6 @@ export {
   elaborateModelVariants,
   type ElaboratedVariantSource,
 } from '../project/program/asset/variants';
-export type { AssetProject } from '../project/asset';
 export { compiledModelToProjectDocument } from '../project/create';
 export { openAssetProject, openCompiledModelProject } from '../commands/workspace/open';
 export { registerSha256ByteHasher, sha256ByteDigest, sha256Digest } from '../provenance/digest';

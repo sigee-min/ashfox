@@ -6,12 +6,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { decodePngBytesRgba, waitForMeshoptEncoder } from '@ashfox/engine-core';
 import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
-import { DEFAULT_VIEW } from '@ashfox/render-core/observation/contract';
 import { validateSinglePreview } from '../../../../packages/engine-core/src/project/directory/previewDecl';
 import { ChromeRenderer } from '../../src/observe/chrome';
 import { renderMedia } from '../../src/observe/operations';
 import { prepareObservation, sealObservation } from '../../src/observe/prepare';
-import { assertWorldWeatherOptions } from '../../src/observe/weather';
+import { resolveValidatedPreviewView } from '../../src/observe/viewValidation';
 import { writeAssetFixture, writeWorkspace, pkgSpec } from './support/observecheck';
 import { assertWorldPng } from './support/worldframe';
 
@@ -37,11 +36,13 @@ async function run(): Promise<void> {
   // 1. Quality / preview option validation boundaries.
   assert.throws(
     () =>
-      assertWorldWeatherOptions('world', {
-        ...DEFAULT_VIEW,
-        quality: 'high',
-        camera: 'top',
-      }),
+      resolveValidatedPreviewView(
+        'world',
+        { outputs: [], previews: [{ name: 'top', camera: 'top' }] },
+        'top',
+        false,
+        { quality: 'high' },
+      ),
     /does not support quality/,
   );
   const read = (kind: Parameters<typeof validateSinglePreview>[0], quality: unknown) =>

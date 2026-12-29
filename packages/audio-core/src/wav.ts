@@ -180,3 +180,23 @@ export const decodeCanonicalPcm16Wav = (
     channelData: deinterleavePcm16(view, 44, frames, channels),
   };
 };
+
+/** Peak-per-bin waveform of a canonical PCM16 WAV; shared by observation capture and dev viewer. */
+export const soundWaveBins = (
+  sound: { readonly wav: Uint8Array; readonly frames: number; readonly channels: number },
+  bins: number,
+): number[] => {
+  const view = new DataView(sound.wav.buffer, sound.wav.byteOffset, sound.wav.byteLength);
+  return Array.from({ length: bins }, (_, x) => {
+    const start = Math.floor((x * sound.frames) / bins);
+    const end = Math.floor(((x + 1) * sound.frames) / bins);
+    let peak = 0;
+    for (let i = start; i < end; i += 1) {
+      for (let ch = 0; ch < sound.channels; ch += 1) {
+        const sample = view.getInt16(44 + (i * sound.channels + ch) * 2, true);
+        peak = Math.max(peak, Math.abs(sample / 32768));
+      }
+    }
+    return peak;
+  });
+};

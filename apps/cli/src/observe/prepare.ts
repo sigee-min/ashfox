@@ -20,8 +20,9 @@ import {
   workspaceFailures,
   evaluateSpriteQuality,
   inspectNativeSource,
-  joinPackagePath,
   mergeSettingsOverrides,
+  spriteInspectSheetPng,
+  workspaceEntryDeclarations,
   type SpriteProduct,
 } from '@ashfox/engine-core';
 import {
@@ -125,16 +126,13 @@ export const workspaceRelativePath = (snapshot: Snapshot, resolvedFile: string):
 
 /** The only entry of a snapshot, when it is a world. */
 export const singleWorldEntry = (snapshot: Snapshot) => {
-  const entries = snapshot.config.packages.flatMap((pkg) =>
-    pkg.manifest.entries.map((entry) => ({
-      packageName: pkg.name,
-      path: joinPackagePath(pkg.root, entry.path),
-    })),
-  );
-  const [entry] = entries;
-  if (!entry || entries.length !== 1) return undefined;
-  const file = snapshot.files.find((f) => f.path === entry.path);
-  return file && inspectNativeSource(file.source, entry.path).kind === 'world' ? entry : undefined;
+  const entries = workspaceEntryDeclarations(snapshot.config);
+  const [item] = entries;
+  if (!item || entries.length !== 1) return undefined;
+  const file = snapshot.files.find((f) => f.path === item.path);
+  return file && inspectNativeSource(file.source, item.path).kind === 'world'
+    ? { packageName: item.entry.packageName, path: item.path }
+    : undefined;
 };
 
 export const readObservationFileSnapshot = (file: string): Snapshot => {
@@ -283,11 +281,7 @@ export const prepare = (snapshot: Snapshot, options?: PrepareOptions): Prepared 
         if (view.sheet === 'inspect') {
           payload = {
             kind: 'inspect-sheet',
-            profile: s.profile,
-            width: s.raster.width,
-            height: s.raster.height,
-            rgba: s.raster.rgba.copy(),
-            audit: spriteAudit(s, snapshot, options),
+            png: spriteInspectSheetPng(s, spriteAudit(s, snapshot, options)),
           };
         } else if (view.stage === 'final') {
           payload = { kind: 'stage', stage: 'final', png: s.png };
@@ -313,7 +307,7 @@ export const prepare = (snapshot: Snapshot, options?: PrepareOptions): Prepared 
     ...base,
     kind: 'model',
     product,
-    project: opened.project,
+    buildKey: compiled.buildKey,
     document: opened.project.document,
   };
 };

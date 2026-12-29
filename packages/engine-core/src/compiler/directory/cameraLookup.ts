@@ -1,9 +1,11 @@
 /** The camera presets a directory compile reads, and the previews that name their own. */
-import type { DirectoryWorkspace } from '../../project/directory/contract';
+import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { previewCameraAliases, type RawDeclaredPreview } from '../../project/directory/previewDecl';
-import { optionalDefault, capabilityPath } from '../../project/stdlib/defaults';
+import { optionalDefault, capabilityPath, sourceReader } from '../../project/stdlib/defaults';
 import { createRecordScope, type RecordRegistry } from '../../project/stdlib/records';
+import { libraryPackages } from '../../project/workspace/graph/libraries';
 import { inspectionCamera, createCameraResolver, type CameraResolver } from '../camera/views';
+import { createPresetLookResolver } from '../look/resolve';
 import { resolveCachedImport, type FilesByPath, type StructureCache } from './units';
 
 export interface ModelResources {
@@ -64,4 +66,24 @@ export const previewCamera = (
     new Map([[file, { imports }]]),
   );
   return cameraFor(filesByPath, file, scope.records);
+};
+
+/** Validates a requested studio camera preset and/or resolves a look preset from workspace sources. */
+export const resolveStudioPresets = (
+  {
+    files,
+    config,
+  }: { readonly files: readonly DirectoryFile[]; readonly config: DirectoryWorkspace },
+  requester: string,
+  look?: string,
+  camera?: string,
+) => {
+  if (!look && !camera) return;
+  const byPath = new Map(files.map((f) => [f.path, f]));
+  const read = sourceReader(byPath, libraryPackages(config, byPath.keys()));
+  if (camera) {
+    const file = capabilityPath(read, 'camera', requester);
+    createCameraResolver(read(file), file).resolve('model', 0, { preset: camera });
+  }
+  if (look) return createPresetLookResolver(requester, read)(look);
 };
