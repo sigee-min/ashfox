@@ -161,7 +161,7 @@ export interface StructureGrid {
   readonly stairs?: readonly StructureStairMeta[];
   readonly intentionalBreaches?: readonly IntVec3[];
   readonly interiors?: readonly CompiledInteriorRoom[];
-  /** One record for every room of every floor. */
+  /** One record per enclosed room, in authored order. */
   readonly roomRecords?: readonly StructureRoomRecord[];
 }
 

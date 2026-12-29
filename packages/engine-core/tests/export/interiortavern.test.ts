@@ -10,17 +10,19 @@ type Playback = { clip: number; duration: number; looping: boolean };
 type Timing = { extras: { ashfoxDurationSeconds: number; ashfoxLoop: string } };
 
 const testSunShaftOpenings = (): void => {
-  const room = (shaft: string) =>
-    `floor ground { at = 0b; height = 5b; room hall { from = (1b, 1b); size = (7b, 7b); kind = hall; wall = wall; floor = floor; ceiling = floor; interior { dna { arch = rustic; } ${shaft} } } facade hall.south { door { at = center; size = (1b, 2b); block = door; } } facade hall.west { window { at = center; size = (3b, 2b); y_offset = 1b; glass = glass; } } }`;
-  for (const [shaft, rotate, expected] of [
+  const room = (shaft: string, apron = '') =>
+    `floor ground { at = 0b; height = 5b; ${apron} room hall { from = (1b, 1b); size = (7b, 7b); kind = hall; wall = wall; floor = floor; ceiling = floor; interior { dna { arch = rustic; } ${shaft} } } facade hall.south { door { at = center; size = (1b, 2b); block = door; } } facade hall.west { window { at = center; size = (3b, 2b); y_offset = 1b; glass = glass; } } }`;
+  const court = 'room court { from = (1b, 7b); size = (7b, 5b); kind = courtyard; floor = floor; }';
+  for (const [shaft, rotate, expected, apron] of [
     ['sun_shaft { enabled = true; sun_dir = (1, -0.5, 0); }', false, 1],
     ['sun_shaft { enabled = false; sun_dir = (1, -0.5, 0); }', false, 0],
+    ['sun_shaft { enabled = false; sun_dir = (1, -0.5, 0); }', false, 0, court],
     ['sun_shaft { enabled = true; sun_dir = (1, -0.5, 0); }', true, 1],
     ['sun_shaft { enabled = true; sun_dir = (-1, -0.5, 0); }', true, 0],
   ] as const) {
     const body = rotate
       ? `prefab unit { ${room(shaft)} } place unit { at = (8b, 0b, 8b); rotate = 90; }`
-      : room(shaft);
+      : room(shaft, apron);
     const src = `ashfox 1\nstructure shaft_probe { size = (18b, 8b, 18b); palette { wall = stone_bricks; floor = oak_planks; glass = glass_pane; door = oak_door(facing = south, half = lower, hinge = left, open = false); } ${body} }`;
     const compiled = compileStructureUnits(
       testStructureCatalog,
@@ -29,6 +31,19 @@ const testSunShaftOpenings = (): void => {
       {},
       (_o, spec) => spec,
     );
+    if (apron) {
+      assert.deepEqual(
+        compiled.playableMeta.zones.map((z) => z.enclosed),
+        [false, true],
+      );
+      const rooms = compiled.grid.roomRecords!;
+      assert.deepEqual(
+        rooms.map((r) => r.id),
+        ['shaft_probe/ground/hall'],
+      );
+      assert.deepEqual(rooms[0]!.adjacent, []);
+      assert.equal(rooms[0]!.openings.find((o) => o.side === 'south')!.beyond, 'exterior');
+    }
     assert.equal(compiled.grid.interiors![0]!.audit.metrics.sunlit_opening_count, expected);
   }
 };

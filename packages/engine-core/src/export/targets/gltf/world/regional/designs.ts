@@ -96,7 +96,8 @@ const gridDesign = (
     radius: 0.35,
   }));
   const rooms = grid.roomRecords ?? [];
-  if (rooms.length !== grid.rooms.length) throw new Error(`${grid.id} lacks compiled rooms`);
+  if (rooms.length !== grid.rooms.filter((room) => room.enclosed).length)
+    throw new Error(`${grid.id} lacks compiled rooms`);
   return {
     lights: gridLights(grid, all, fixtures),
     emitters,
