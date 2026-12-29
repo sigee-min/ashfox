@@ -4,7 +4,7 @@ import { ART_DIRECTION_CONTACT } from '../../../../../library/sdk/spec/artDirect
 import { WORLD_FACE_EDGE as edge } from '../../../../../library/sdk/spec/lightBake';
 import { classifyContact, packFaceEdgeWord, remapFaceEdgeToUv } from '../../../math/faceEdge';
 import { voxelAoLevel } from '../../../math/voxelAo';
-import { CUBE_FACE_FRAMES, mapCubeFaces } from '../../../model/scene';
+import { CUBE_FACE_FRAMES, mapCubeFaces, type CubeFaceFrame } from '../../../model/scene';
 import type { IntVec3 } from '../../../project/structure/contract';
 import { emissionEmitsPointLight } from '../../../project/program/syntax/emission';
 import { linearRgbToHex } from '../../../textures/colorSpace';
@@ -459,6 +459,65 @@ function lowestLayer(grid: StructureGrid) {
   return 0;
 }
 
+// A face word has one class per side. Cut across a run only at a transition,
+// then check the newly exposed sides too (different states can share a tile).
+export function structureFaceSpans(grid: StructureGrid) {
+  const contact = { ground: lowestLayer(grid), water: -1 };
+  const cell: [number, number, number] = [0, 0, 0];
+  function transition(
+    frame: CubeFaceFrame,
+    along: 1 | 2,
+    start: number,
+    length: number,
+    low: number,
+    breadth: number,
+  ) {
+    if (length === 1) return 0;
+    const axis = frame.axes[along],
+      side = frame.axes[along === 1 ? 2 : 1];
+    const direction: [number, number, number] = [0, 0, 0];
+    let cut = length;
+    for (const sign of [-1, 1]) {
+      direction[side] = sign;
+      cell[side] = sign < 0 ? low : low + breadth - 1;
+      cell[axis] = start;
+      const first = kind(grid, cell, frame.normal, direction, contact);
+      for (let i = 1; i < cut; i++) {
+        cell[axis] = start + i;
+        if (kind(grid, cell, frame.normal, direction, contact) !== first) cut = i;
+      }
+    }
+    return cut === length ? 0 : cut;
+  }
+  return (
+    frame: CubeFaceFrame,
+    s: number,
+    u: number,
+    v: number,
+    width: number,
+    height: number,
+    emit: (u: number, v: number, w: number, h: number) => void,
+  ) => {
+    cell[frame.axes[0]] = s;
+    function visit(x: number, y: number, w: number, h: number): void {
+      const dx = transition(frame, 1, x, w, y, h);
+      if (dx) {
+        visit(x, y, dx, h);
+        visit(x + dx, y, w - dx, h);
+        return;
+      }
+      const dy = transition(frame, 2, y, h, x, w);
+      if (dy) {
+        visit(x, y, w, dy);
+        visit(x, y + dy, w, h - dy);
+        return;
+      }
+      emit(x, y, w, h);
+    }
+    visit(u, v, width, height);
+  };
+}
+
 // Resolve the actual UV axes after rotation, demotion and the final atlas collapse.
 function quad(mesh: Mesh, i: number, origin: P3, grid: StructureGrid, contact: SurfaceContact) {
   const { positions: p, normals: n, uvs: uv } = mesh;
@@ -471,19 +530,20 @@ function quad(mesh: Mesh, i: number, origin: P3, grid: StructureGrid, contact: S
     v = dir(9);
   const span = (b: number) =>
     Math.max(...[0, 1, 2].map((a) => Math.abs(p[k + b + a]! - p[k + a]!)));
+  // The mesher has made each side uniform. Sample just inside its midpoint.
   const sample = (b: number, d: P3) => {
     const cell = (a: number) =>
       Math.floor(
-        p[k + b + a]! -
+        (p[k + b + a]! + p[k + ((b + 3) % 12) + a]!) / 2 -
           origin[a]! -
-          0.001 * (normal[a]! + d[a]! + (b === 0 ? -1 : 1) * (d === u || d === nu ? v : u)[a]!),
+          0.001 * (normal[a]! + d[a]!),
       );
     return kind(grid, [cell(0), cell(1), cell(2)], normal, d, contact);
   };
   const nu: P3 = [-u[0], -u[1], -u[2]],
     nv: P3 = [-v[0], -v[1], -v[2]];
   const rot = uv[j] === uv[j + 2];
-  const word = packFaceEdgeWord(sample(0, nu), sample(6, u), sample(0, nv), sample(6, v));
+  const word = packFaceEdgeWord(sample(9, nu), sample(3, u), sample(0, nv), sample(6, v));
   return remapFaceEdgeToUv(word, span(3), span(9), rot, uv[j + 1]! > uv[j + 7]!);
 }
 

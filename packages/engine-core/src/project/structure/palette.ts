@@ -50,8 +50,16 @@ const readMixEntry = (expr: AshfoxExpr, file: string) => {
 };
 
 export const readPaletteExpr = (expr: AshfoxExpr, file: string): StructurePaletteEntry => {
-  if (expr.kind === 'call' && expr.callee === 'mix' && expr.args.length)
-    return { kind: 'mix', entries: expr.args.map((arg) => readMixEntry(arg, file)) };
+  if (expr.kind === 'call' && expr.callee === 'mix') {
+    const first = expr.args[0];
+    const scaled = first?.kind === 'number';
+    const patch = scaled ? exprToNumber(first, file) : 1;
+    if (scaled && (first.unit !== 'block' || !Number.isSafeInteger(patch) || patch < 1))
+      return failAst(file, first.span, 'positive whole block patch size (b)', String(patch));
+    const entries = scaled ? expr.args.slice(1) : expr.args;
+    if (!entries.length) return failAst(file, expr.span, 'at least one mix entry', 'none');
+    return { kind: 'mix', patch, entries: entries.map((arg) => readMixEntry(arg, file)) };
+  }
   if (expr.kind === 'call' && expr.callee === 'asset') {
     const [alias, fallback] = expr.args;
     if (expr.args.length !== 2 || !fallback)

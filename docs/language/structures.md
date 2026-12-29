@@ -73,7 +73,7 @@ palette {
 - Use a catalog key or an imported record. For example, after `import "std/structure/block/shapes" as shapes;`, write `shapes.block_oak_stairs(facing = east)`. Each form accepts specific named fields. Quoted block IDs produce a syntax error with a suggested replacement. The solver automatically resolves corner stairs (`inner_left|inner_right|outer_left|outer_right`) and connected fence/wall/pane sides (`north|east|south|west`), and emits `minecraft:jigsaw` block entities for `std.entry`, `std.road`, and `std.wall_join` `anchor` connectors in `.nbt`.
 - Each property key may appear only once per block state, including in mix entries and asset fallbacks.
 - `key = alias.Design.field;` takes a block state from an imported `export design` string field (for example `"std/structure/tree/palette"`).
-- `mix(block * weight, ...)` selects deterministic seeded surface variation per voxel (supports decimal ratios or `%`).
+- `mix(stone_bricks * 70%, cobblestone * 30%)` draws once per block using the structure seed. Weights can be ratios or percentages. To draw once per cube, put a positive whole block length first, as in `mix(3b, stone_bricks * 70%, cobblestone * 30%)`. The default is `1b`. Cubes start at multiples of the length on each structure axis, so `-3` through `-1` share a range and `0` starts the next one.
 - `asset(alias, fallback)` places an imported `.ashfox` model (`model Name { … }`) as an instanced mesh in GLB and `render` previews while writing the specified Minecraft fallback state into `.nbt`.
 - Block names must be in the closed structure block catalog. Any other name, including every `mix` option and `asset` fallback, fails with `structure.unknown-block` and a nearest-name suggestion; Ashfox never guesses a substitute block.
 
@@ -125,6 +125,8 @@ A floor's jetty extends the exposed edges of its combined room footprint, includ
 Staircase `facing` takes one cardinal direction and defaults to `north`. The translated base must be inside the grid, with two clear blocks above the last step at the exit. Mirroring reverses the turn, width and rails. Facade offsets and center rounding use the local wall’s increasing X or Z axis before placement. A reflection swaps door hinges.
 
 Roof fields `under_eave` and `battlement` and chimney field `cap` accept the boolean literals `true` and `false`.
+
+In a door’s `porch`, `canopy = timber;` chooses the palette key for the course above the pillars. Omit `canopy` to reuse `floor`. Horizontal lintels, including arcade spans and bay hoods that reuse `sill`, align axis-bearing blocks along the wall (X on north and south, Z on east and west).
 
 Door and window headers show only the exposed ledge between courses in standalone and world meshes. An arched header needs solid support and clear space in front of every block under its keystone. For an even span, both middle blocks must qualify.
 

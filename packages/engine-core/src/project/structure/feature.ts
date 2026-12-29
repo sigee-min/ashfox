@@ -76,7 +76,14 @@ const parseWallRef = (
   };
 };
 
-const porchFields = fields({ depth: int, floor: text, pillars: text, lamps: text, steps: text });
+const porchFields = fields({
+  depth: int,
+  floor: text,
+  canopy: text,
+  pillars: text,
+  lamps: text,
+  steps: text,
+});
 const openingFields = fields({
   at: (f: Field) => (f.value === 'center' ? ('center' as const) : int(f)),
   offset: int,
@@ -110,7 +117,7 @@ const parsePorchBlock = (stmt: AshfoxNamedBlock, file: string): PorchSpec => {
   const { values, required, pick } = porchFields(stmt, file);
   const depth = values.depth ?? 2;
   if (depth < 1 || depth > 6) failAst(file, stmt.span, 'porch depth 1..6', String(depth));
-  return { depth, floor: required('floor'), ...pick('pillars', 'lamps', 'steps') };
+  return { depth, floor: required('floor'), ...pick('canopy', 'pillars', 'lamps', 'steps') };
 };
 const placement = (
   { values: v, pick }: ReturnType<typeof openingFields>,

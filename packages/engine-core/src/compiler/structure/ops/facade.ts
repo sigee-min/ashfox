@@ -60,7 +60,7 @@ const emitPorchPillars = (
   for (let d = 1; d <= porch.depth; d += 1)
     for (let u = uStart; u <= uEnd; u += 1) {
       const [cx, cz] = frame.cellAt(u, d);
-      putResolvedFacade(ctx, cx, yTop + 1, cz, porch.floor);
+      putResolvedFacade(ctx, cx, yTop + 1, cz, porch.canopy ?? porch.floor);
     }
 };
 
@@ -97,6 +97,11 @@ const emitPorchStructure = (
   }
   emitPorchPillars(ctx, frame, uStart, uEnd, yBase, yTop, porch);
 };
+
+const horizontal = (ctx: FacadeEvalContext, state: BlockState): BlockState =>
+  state.axis || ctx.blocks.get(state.block)?.value.pillar
+    ? { ...state, axis: ctx.wall === 'east' || ctx.wall === 'west' ? 'z' : 'x' }
+    : state;
 
 const emitBayColumn = (
   ctx: FacadeEvalContext,
@@ -135,7 +140,7 @@ const emitBayColumn = (
     const hoodState =
       ctx.blocks.get(h.state.block)?.value.form === 'stair'
         ? withBlockProperties(h.state, { facing: OPPOSITE[ctx.wall], half: 'bottom' })
-        : h.state;
+        : horizontal(ctx, h.state);
     ctx.put(bx, y1 + 1, bz, hoodState, h.assetAlias);
   }
 };
@@ -181,19 +186,21 @@ const emitBayWindow = (
   ];
 };
 
-const emitArcadeLintel = (
+const emitLintel = (
   ctx: FacadeEvalContext,
   frame: WallFrame,
   u0: number,
   u1: number,
   yTop: number,
   lintel: string | undefined,
+  depth: number,
 ): void => {
   if (!lintel || yTop > ctx.room.to[1]) return;
   for (let u = u0 - 1; u <= u1 + 1; u += 1) {
     if (u < -1 || u > frame.spanLen) continue;
-    const [bx, bz] = frame.cellAt(u, 1);
-    putResolvedFacade(ctx, bx, yTop, bz, lintel);
+    const [bx, bz] = frame.cellAt(u, depth);
+    const res = ctx.resolve(lintel, ctx.ownerPath, [bx, yTop, bz]);
+    ctx.put(bx, yTop, bz, horizontal(ctx, res.state), res.assetAlias);
   }
 };
 
@@ -236,7 +243,7 @@ const emitArcadeOpening = (
       null,
     );
   }
-  emitArcadeLintel(ctx, frame, u0, u1, y1 + 1, spec.lintel);
+  emitLintel(ctx, frame, u0, u1, y1 + 1, spec.lintel, 1);
 };
 
 const emitSillAndLintel = (
@@ -253,13 +260,7 @@ const emitSillAndLintel = (
       putResolvedFacade(ctx, sx, y0 - 1, sz, spec.sill);
     }
   }
-  if (spec.lintel && y1 + 1 <= ctx.room.to[1]) {
-    for (let u = u0 - 1; u <= u0 + spec.width; u += 1) {
-      if (u < -1 || u > frame.spanLen) continue;
-      const [lx, lz] = frame.cellAt(u, spec.recess ? 0 : 1);
-      putResolvedFacade(ctx, lx, y1 + 1, lz, spec.lintel);
-    }
-  }
+  emitLintel(ctx, frame, u0, u0 + spec.width - 1, y1 + 1, spec.lintel, spec.recess ? 0 : 1);
 };
 
 const emitShuttersAndFrame = (

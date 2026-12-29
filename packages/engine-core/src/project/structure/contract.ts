@@ -56,12 +56,14 @@ export type StructurePaletteEntry =
   | Readonly<{ kind: 'asset'; alias: string; fallback: BlockState }>
   | Readonly<{
       kind: 'mix';
+      patch: number;
       entries: readonly Readonly<{ readonly state: BlockState; readonly weight: number }>[];
     }>;
 
 export interface PorchSpec {
   readonly depth: number;
   readonly floor: string;
+  readonly canopy?: string;
   readonly pillars?: string;
   readonly lamps?: string;
   readonly steps?: string;

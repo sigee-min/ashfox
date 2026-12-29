@@ -192,7 +192,7 @@ const resolvePalette = (
       out[key] = { kind: 'block', state: { block, collision } };
     } else if (entry.kind === 'mix') {
       out[key] = {
-        kind: 'mix',
+        ...entry,
         entries: entry.entries.map(({ state, weight }) => ({
           state: resolve(state),
           weight,

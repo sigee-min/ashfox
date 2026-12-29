@@ -6,7 +6,7 @@ import {
   writeCell,
   type BrickField,
 } from '../bricks';
-import { skyValue } from './lighting';
+import { skyValue, structureFaceSpans } from './lighting';
 
 import {
   type BatchDraft,
@@ -57,6 +57,7 @@ import type { SurfaceCatalog } from '../../surface/surfaceLookup';
 
 type Vec3Mut = [number, number, number];
 interface LodCtx {
+  spans: ReturnType<typeof structureFaceSpans>;
   catalog: SurfaceCatalog;
   grid: StructureGrid;
   strides: readonly [number, number, number];
@@ -335,33 +336,35 @@ const emitSlice = (
       for (let u = start; u < Math.min(start + 16, uLen); u++) {
         const k = mask[rowMask + u]!;
         if (k === 0) continue;
-        const [mw, mh] = takeRectangle(mask, k, u, v, uLen, vLen);
-        pos[uAx] = u;
-        pos[vAx] = v;
-        const layer = ctx.keyLayer[k]!;
-        const tile = ctx.keyTile[k]!;
-        const vox = readCell(voxels, (pos[1] * size[2] + pos[2]) * size[0] + pos[0]);
-        const flip = shadeCell(
-          ctx,
-          pos[0],
-          pos[1],
-          pos[2],
-          dir,
-          tile,
-          descs[vox]!.layer === 'emissive',
-          true,
-        );
-        from[ax] = s + offA;
-        to[ax] = s + 1 + offA;
-        from[uAx] = u + offU;
-        to[uAx] = u + mw + offU;
-        from[vAx] = v + offV;
-        to[vAx] = v + mh + offV;
-        (ctx.keyRot[k] ? writeQuadUvRotated : writeQuadUv)(ctx.uvs, 0, 0, mw, mh);
-        const b = batchFor(ctx, layer, tile, true);
-        if (!ctx.horizon && (mw > 1 || mh > 1)) ctx.rep.add(`${layer}:${b.textureId}`);
-        pushLodQuad(ctx, b, dir, flip);
-        ctx.merged += 1;
+        const [width, height] = takeRectangle(mask, k, u, v, uLen, vLen);
+        ctx.spans(CUBE_FACE_FRAMES[dir], s, u, v, width, height, (u, v, mw, mh) => {
+          pos[uAx] = u;
+          pos[vAx] = v;
+          const layer = ctx.keyLayer[k]!;
+          const tile = ctx.keyTile[k]!;
+          const vox = readCell(voxels, (pos[1] * size[2] + pos[2]) * size[0] + pos[0]);
+          const flip = shadeCell(
+            ctx,
+            pos[0],
+            pos[1],
+            pos[2],
+            dir,
+            tile,
+            descs[vox]!.layer === 'emissive',
+            true,
+          );
+          from[ax] = s + offA;
+          to[ax] = s + 1 + offA;
+          from[uAx] = u + offU;
+          to[uAx] = u + mw + offU;
+          from[vAx] = v + offV;
+          to[vAx] = v + mh + offV;
+          (ctx.keyRot[k] ? writeQuadUvRotated : writeQuadUv)(ctx.uvs, 0, 0, mw, mh);
+          const b = batchFor(ctx, layer, tile, true);
+          if (!ctx.horizon && (mw > 1 || mh > 1)) ctx.rep.add(`${layer}:${b.textureId}`);
+          pushLodQuad(ctx, b, dir, flip);
+          ctx.merged += 1;
+        });
       }
   }
 };
@@ -623,6 +626,7 @@ export const buildStructureLodLevels = (
   const ext = buildExtMask(grid, lighting, hasEnc);
   const vis = brickField(grid.size);
   const ctx: LodCtx = {
+    spans: structureFaceSpans(grid),
     catalog,
     grid,
     strides: [1, layerSize, w],
