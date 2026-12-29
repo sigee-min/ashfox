@@ -270,7 +270,7 @@ export const computeModelBoundsAndPartSizes = (document: ProjectDocument): Model
   };
 };
 
-/** Unrigged assets retain their authored primitives and established detail cutoff. */
+/** The ranked prefix is a starting selection. Only rebuilt indices measure the far mesh. */
 export const retainedDetails = (
   a: ModelBoundsAnalysis,
   budget: number,
@@ -278,8 +278,9 @@ export const retainedDetails = (
   vehicle = false,
 ) => {
   const parts = [...a.parts.values()].filter((p) => !staticPose || !p.restHidden);
-  const significant = vehicle ? parts : parts.filter((p) => p.volume >= a.totalPartVolume * 0.015);
-  const ranked = (significant.length ? significant : parts).sort(
+  const significant = (p: ModelPartSize) => p.volume >= a.totalPartVolume * 0.015;
+  const candidates = vehicle ? parts : parts.filter(significant);
+  const ranked = (candidates.length ? candidates : parts).sort(
     (x, y) => y.volume - x.volume || compareText(y.id, x.id),
   );
   let count = 0;
@@ -296,7 +297,10 @@ export const retainedDetails = (
     budget -= cost;
     count++;
   }
-  return new Set(ranked.slice(0, count).map((p) => p.id));
+  return {
+    kept: new Set(ranked.slice(0, count).map((p) => p.id)),
+    omitted: ranked.slice(count).filter(significant),
+  };
 };
 
 const nodeTextureIds = (node: SceneNode): readonly string[] => {
