@@ -521,11 +521,11 @@ vec4 worldFog(vec3 worldPos, float access) {
 
 // @section vert_body
 #include <worldpos_vertex>
-// Structure light is already baked. Its sky byte drives surface weathering only.
+// Pulled terrain carries committed sky in its corners even on array materials.
 #ifdef ASHFOX_CELL_LIGHT
 vAshfoxSkyAccess = mod(ashfoxCellLight, 256.0) / 255.0;
 vAshfoxCellBlock = floor(ashfoxCellLight / 256.0) / 15.0;
-#elif defined(ASHFOX_HAS_SKY_ACCESS) && !defined(ASHFOX_ARCHETYPE_ARRAY) && !defined(ASHFOX_ATLAS_COUNT)
+#elif defined(ASHFOX_VOXEL_CORNERS) || (defined(ASHFOX_HAS_SKY_ACCESS) && !defined(ASHFOX_ARCHETYPE_ARRAY) && !defined(ASHFOX_ATLAS_COUNT))
 vAshfoxSkyAccess = clamp(_sky_edge.x, 0.0, 1.0);
 #else
 vAshfoxSkyAccess = 1.0;

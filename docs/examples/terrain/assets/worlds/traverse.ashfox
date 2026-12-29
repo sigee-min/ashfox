@@ -48,10 +48,6 @@ world traverse {
       width = [2b, 2b, 2b, 2b, 2b]; floor = [5b, 6b, 8b, 10b, 10b];
       headroom = [3b, 3b, 3b, 3b, 3b]; lining = 1b;
     }
-    volume fissure { op = subtract; shape = shaft; low = (-62b, 9b, 6b); high = (-58b, 33b, 9b); }
-    volume oculus { op = subtract; shape = shaft; low = (-50b, 10b, 7b); high = (-46b, 32b, 11b); }
-    volume chimney { op = subtract; shape = shaft; low = (-44b, 8b, 15b); high = (-41b, 32b, 18b); }
-    volume vent { op = subtract; shape = shaft; low = (-32b, 7b, 4b); high = (-29b, 35b, 7b); }
     volume partition { op = protect; low = (-37b, 5b, 9b); high = (-30b, 9b, 10b); }
     volume geode { op = subtract; shape = chamber; low = (-55b, 5b, 18b); high = (-47b, 12b, 26b); }
     volume relic { op = union; low = (-52b, 8b, 21b); high = (-50b, 10b, 23b); }

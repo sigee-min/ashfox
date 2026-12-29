@@ -64,7 +64,7 @@ if(quad>=voxelCount){
   int k=((quad-voxelCount)*3+min(2,corner))*5;
   vec4 pos=voxelVertexData(k),norm=voxelVertexData(k+1),stId=voxelVertexData(k+3);
   int id=int(stId.z);
-  ivec2 at=ivec2((id&511)*2,id>>9);
+  ivec2 at=ivec2(id&511,id>>9);
   vec4 support=texelFetch(voxelSupport,at,0);
   position=(support.x!=0.||((stId.w<0.)!=VOXEL_PANE))?vec3(0.):pos.xyz;
   normal=norm.xyz;
@@ -81,11 +81,7 @@ if(quad>=voxelCount){
   ashfoxLayer=uint(pos.w);
   uv=stId.xy;
   _pom_bounds=voxelVertexData(k+4);
-  vec3 a=abs(normal);
-  int axis=a.x>=max(a.y,a.z)?0:(a.y>=a.z?1:2);
-  int face=axis*2+int(normal[axis]>0.);
-  float sky=face<2?support[face+2]:texelFetch(voxelSupport,at+ivec2(1,0),0)[face-2];
-  voxelTint=vec4(VOXEL_PANE?_pom_bounds.rgb:vec3(norm.w),-round(sky*255.)/254.);
+  voxelTint=vec4(VOXEL_PANE?_pom_bounds.rgb:vec3(norm.w),-round(support.y*255.)/254.);
 }else
 #endif
 {

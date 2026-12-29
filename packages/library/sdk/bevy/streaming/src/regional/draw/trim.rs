@@ -1,5 +1,5 @@
 //! Keep the ordinary material and one shared primitive for all placements.
-//! A carrier set stores missing supports and the six committed face samples.
+//! A carrier set stores missing supports and the sky of the most exposed support face.
 use super::voxel_material::ORDINAL;
 use crate::regional::voxels::Section;
 use ashfox_bevy_look::{AshfoxGlassMaterial, AshfoxWetMaterial};
@@ -122,8 +122,8 @@ pub(super) struct DetailSet {
     pub(super) placement: u64,
     anchors: Vec<Anchor>,
     pages: [VisibilityPage; 2],
-    records: [Vec<[u8; 8]>; 2],
-    samples: std::sync::Mutex<[Vec<[u8; 6]>; 2]>,
+    records: [Vec<[u8; 4]>; 2],
+    samples: std::sync::Mutex<[Vec<u8>; 2]>,
     dirty: bool,
     active: usize,
 }
@@ -136,7 +136,7 @@ impl DetailSet {
     ) -> Result<(Self, [VisibilityPage; 2]), Error> {
         let mut anchors = Vec::new();
         let words = section.trim.sets as usize + 1;
-        let mut initial = vec![[0u8; 8]; words];
+        let mut initial = vec![[0u8; 4]; words];
         for &(at, id) in &section.trim.cells {
             let support = Cell(placement, at);
             let required = match world.base(support) {
@@ -156,7 +156,7 @@ impl DetailSet {
             });
         }
 
-        let size = words as u64 * 8;
+        let size = words as u64 * 4;
         if size > device.limits().max_storage_buffer_binding_size {
             return Err(Error::Capacity);
         }
@@ -172,9 +172,7 @@ impl DetailSet {
         Ok((
             Self {
                 placement,
-                samples: std::sync::Mutex::new(std::array::from_fn(|_| {
-                    vec![[0; 6]; anchors.len()]
-                })),
+                samples: std::sync::Mutex::new(std::array::from_fn(|_| vec![0; anchors.len()])),
                 dirty: false,
                 anchors,
                 pages: pages.clone(),
@@ -189,10 +187,13 @@ impl DetailSet {
     // The loading jobs can deliver bricks of the same placement in parallel.
     fn sample(&self, bank: usize, key: [i32; 3], bytes: &[u8]) {
         let mut samples = self.samples.lock().unwrap();
-        for (anchor, faces) in self.anchors.iter().zip(&mut samples[bank]) {
+        for (anchor, sky) in self.anchors.iter().zip(&mut samples[bank]) {
             let (brick, j) = ashfox_voxel_core::address(anchor.support.1);
             if brick == key {
-                *faces = std::array::from_fn(|f| bytes[2 * (4096 * f + j)] & 254);
+                *sky = (0..6)
+                    .map(|f| bytes[2 * (4096 * f + j)] & 254)
+                    .max()
+                    .unwrap();
             }
         }
     }
@@ -218,16 +219,15 @@ impl DetailSet {
     fn resolve(&mut self, bank: usize) {
         let rows = &mut self.records[bank];
         for row in &mut *rows {
-            row[2..].fill(0);
+            row[1] = 0;
         }
-        for (a, faces) in self
+        for (a, &sky) in self
             .anchors
             .iter()
             .zip(&self.samples.get_mut().unwrap()[bank])
         {
-            for (v, &open) in rows[a.id as usize][2..].iter_mut().zip(faces) {
-                *v = (*v).max(open);
-            }
+            let open = &mut rows[a.id as usize][1];
+            *open = (*open).max(sky);
         }
     }
     pub(super) fn initialize(&mut self, queue: &RenderQueue) {

@@ -186,22 +186,26 @@ class VoxelTrimPlacement {
     }
     const width = Math.min(512, source.rows.length);
     const height = Math.ceil(source.rows.length / width);
-    this.supports = new THREE.DataTexture(new Uint8Array(width * height * 8), 2 * width, height);
+    this.supports = new THREE.DataTexture(
+      new Uint8Array(width * height * 2),
+      width,
+      height,
+      THREE.RGFormat,
+    );
   }
-  // Each row carries visibility and six sky bytes from the published shell
-  // pages. Pick the most exposed support separately for each outward face.
+  // The open side belongs to the carrier set. A bevel normal can point into
+  // the wall, so use the most exposed published face of the supports.
   resolve() {
     const data = this.supports.image.data!;
     for (const [id, row] of this.source.rows.entries()) {
-      const start = 8 * id + 2;
-      data.fill(0, start, start + 6);
+      let sky = 0;
       for (const [x, y, z] of row.cells) {
         const page = this.pages.get([x >> 4, y >> 4, z >> 4].join());
         if (!page) continue;
         const cell = (x & 15) + 16 * (z & 15) + 256 * (y & 15);
-        for (let f = 0; f < 6; f++)
-          data[start + f] = Math.max(data[start + f]!, page[2 * (4096 * f + cell)]! & 254);
+        for (let f = 0; f < 6; f++) sky = Math.max(sky, page[2 * (4096 * f + cell)]! & 254);
       }
+      data[id * 2 + 1] = sky;
     }
     this.supports.needsUpdate = true;
   }
@@ -214,7 +218,7 @@ class VoxelTrimPlacement {
       const row = this.source.rows[id]!;
       this.panes += shown ? row.panes : -row.panes;
       this.opaque += shown ? row.opaque : -row.opaque;
-      this.supports.image.data![id * 8] = Number(!shown);
+      this.supports.image.data![id * 2] = Number(!shown);
       this.supports.needsUpdate = true;
       this.changed?.(row.shadowBounds);
     };
