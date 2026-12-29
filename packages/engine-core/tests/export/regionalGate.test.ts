@@ -412,6 +412,28 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
 
 registerTest(
   withDelivery(async (root) => {
+    // Keep sixteen blocks under terrain and a solid base under deeper cuts.
+    for (const [centres, floor, volume = ''] of [
+      [[0], -34],
+      [Array.from({ length: 10 }, (_, i) => i * 9 - 41), -34],
+      [[-4, 4], -34],
+      [[0, 3], -40],
+      [[0, 0], -50],
+      [[0], -41, 'volume pit { op = subtract; low = (0b, -20b, 0b); high = (1b, 2b, 1b); }'],
+    ] as const) {
+      const cuts = centres.map(
+        (x, i) => `landform b${i} { kind = basin; at = (${x}m, 0m); radius = 4m; delta = 8m; }`,
+      );
+      const { world } = rd.deliveryWorld(
+        rd.COMPACT.replace(/; }\s+zone core[^]*preview/, `; ${volume} } preview`),
+        rd.KIT.replace(/landform bay [^}]+}/, cuts.join(' ')).replace(
+          'relief = 10m',
+          'relief = 0m',
+        ),
+      );
+      const out = await publishRegional(root, delivery.writeRegional(world));
+      assert.equal(rd.readIndex(out.directory).header.floorTick, floor);
+    }
     const { plan, world } = rd.deliveryWorld(
       rd.COMPACT.replace(
         'size = (96m, 96m); }',
