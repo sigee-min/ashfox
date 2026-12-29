@@ -43,6 +43,7 @@ import type {
   AssetPoseDecl,
   AssetPropertyDecl,
   AssetTrackBindingDecl,
+  AssetTrackBindingEntryDecl,
   AssetTrackDecl,
   AssetValueType,
   AssetWaveBindingDecl,
@@ -114,12 +115,17 @@ const checkJointChannel = (
   target: string,
   prop: AssetMotionChannel,
   span: SourceSpan,
-  missingMsg?: string,
-  rejectSlash = false,
+  track = false,
 ): boolean => {
   const joint = rig.joints[target];
-  if ((rejectSlash && target.includes('/')) || !Object.hasOwn(rig.joints, target) || !joint) {
-    s.issue(span, 'asset.motion-target', missingMsg ?? `Unknown rig joint "${target}".`);
+  if ((track && target.includes('/')) || !Object.hasOwn(rig.joints, target) || !joint) {
+    s.issue(
+      span,
+      'asset.motion-target',
+      track
+        ? 'Reusable motions target one semantic joint in their nominal rig.'
+        : `Unknown rig joint "${target}".`,
+    );
     return false;
   }
   if (!joint.channels.includes(prop))
@@ -875,12 +881,12 @@ const buildWaves = (
   return result;
 };
 
+type Channel = Pick<AssetTrackDecl, 'target' | 'property' | 'span'>;
+
 const claimChannel = (
-  seen: Set<string>,
-  target: string,
-  prop: AssetMotionChannel,
-  span: SourceSpan,
   s: LowerScope,
+  seen: Set<string>,
+  { target, property: prop, span }: Channel,
 ): boolean =>
   s.unique(
     seen,
@@ -890,29 +896,13 @@ const claimChannel = (
     `Channel "${target}.${prop}" can be declared only once per motion, layer or pose.`,
   );
 
-const claimTrackJoint = (
-  m: MotionScope,
-  seen: Set<string>,
-  target: string,
-  prop: AssetMotionChannel,
-  span: SourceSpan,
-): boolean =>
-  claimChannel(seen, target, prop, span, m.s) &&
-  checkJointChannel(
-    m.s,
-    m.rig,
-    target,
-    prop,
-    span,
-    'Reusable motions target one semantic joint in their nominal rig.',
-    true,
-  );
+const KEY_OUTSIDE_DURATION = 'Motion key time must lie within the declared duration.';
 
-const lowerTrackKeys = (
+const lowerTrack = (
   s: LowerScope,
   track: AssetTrackDecl,
   duration: Fraction | null,
-): readonly TypedMotionKey[] => {
+): TypedMotionTrack => {
   const keys: TypedMotionKey[] = [];
   let prev: AssetNumberValue | null = null;
   const failKey = (span: SourceSpan, msg: string) => s.fail(span, 'asset.invalid-motion-key', msg);
@@ -926,9 +916,7 @@ const lowerTrackKeys = (
     if (!inRange)
       failKey(
         key.time.span,
-        duration
-          ? 'Motion key time must lie within the declared duration.'
-          : 'Track key time must be non-negative.',
+        duration ? KEY_OUTSIDE_DURATION : 'Track key time must be non-negative.',
       );
     if (prev && !exactLess(prev.value, time.value))
       failKey(key.time.span, 'Motion key times must be strictly increasing.');
@@ -941,40 +929,27 @@ const lowerTrackKeys = (
     });
   }
   if (keys.length === 0) failKey(track.span, 'Every motion track requires at least one valid key.');
-  return keys;
+  return { target: track.target, property: track.property, keyframes: keys, span: track.span };
 };
 
-const bindSlotTargets = (
-  m: MotionScope,
-  binding: AssetTrackBindingDecl,
-  group: TypedTrackGroup,
-): ReadonlyMap<string, { target: string; span: SourceSpan }> => {
-  const known = new Set(group.slots);
-  const seenSlots = new Set<string>();
-  const targets = new Map<string, { target: string; span: SourceSpan }>();
-  for (const { slot, target, span } of binding.entries) {
-    if (!known.has(slot)) {
-      m.s.badProp(
+const bindSlotTargets = (s: LowerScope, binding: AssetTrackBindingDecl, group: TypedTrackGroup) => {
+  const targets = new Map<string, AssetTrackBindingEntryDecl | undefined>();
+  for (const slot of group.slots) targets.set(slot, undefined);
+  for (const entry of binding.entries) {
+    const { slot, span } = entry;
+    if (!targets.has(slot)) {
+      s.badProp(
         span,
         `Unknown track slot "${slot}" in tracks "${group.symbol.name}".`,
         choices(slot, group.slots),
       );
-      continue;
-    }
-    if (
-      m.s.unique(
-        seenSlots,
-        slot,
-        span,
-        'asset.duplicate-property',
-        `Duplicate track binding for slot "${slot}".`,
-      )
-    )
-      targets.set(slot, { target, span });
+    } else if (targets.get(slot)) {
+      s.issue(span, 'asset.duplicate-property', `Duplicate track binding for slot "${slot}".`);
+    } else targets.set(slot, entry);
   }
-  for (const slot of group.slots)
-    if (!targets.has(slot))
-      m.s.issue(
+  for (const [slot, target] of targets)
+    if (!target)
+      s.issue(
         binding.span,
         'asset.motion-target',
         `Missing target binding for track slot "${slot}" in tracks "${group.symbol.name}".`,
@@ -982,13 +957,16 @@ const bindSlotTargets = (
   return targets;
 };
 
-const appendBoundTracks = (
+const collectMotionTracks = (
   m: MotionScope,
-  bindings: readonly AssetTrackBindingDecl[] | undefined,
-  seen: Set<string>,
-  result: TypedMotionTrack[],
-): void => {
-  for (const binding of bindings ?? []) {
+  { tracks, trackBindings }: AssetMotionDecl | AssetMotionLayerDecl,
+): readonly TypedMotionTrack[] => {
+  const seen = new Set<string>();
+  const result: TypedMotionTrack[] = [];
+  const claim = (channel: Channel) =>
+    claimChannel(m.s, seen, channel) &&
+    checkJointChannel(m.s, m.rig, channel.target, channel.property, channel.span, true);
+  for (const binding of trackBindings ?? []) {
     const group = m.s.resolveIn(
       binding.tracks,
       'tracks',
@@ -996,41 +974,21 @@ const appendBoundTracks = (
       'Referenced tracks group was not lowered.',
     )?.value;
     if (!group) continue;
-    const targets = bindSlotTargets(m, binding, group);
+    const targets = bindSlotTargets(m.s, binding, group);
     for (const track of group.tracks) {
       const bound = targets.get(track.target);
-      if (!bound || !claimTrackJoint(m, seen, bound.target, track.property, bound.span)) continue;
+      if (!bound) continue;
+      const resolved = { ...track, target: bound.target, span: bound.span };
+      if (!claim(resolved)) continue;
       if (
         track.keyframes.some((k) => !withinDuration(k.time.value, k.time.value, m.duration.value))
       )
-        badKey(m, bound.span, 'Motion key time must lie within the declared duration.');
-      result.push({
-        target: bound.target,
-        property: track.property,
-        keyframes: track.keyframes,
-        span: bound.span,
-      });
+        badKey(m, bound.span, KEY_OUTSIDE_DURATION);
+      result.push(resolved);
     }
   }
-};
-
-const collectMotionTracks = (
-  m: MotionScope,
-  tracks: AssetMotionDecl['tracks'],
-  bindings?: readonly AssetTrackBindingDecl[],
-): readonly TypedMotionTrack[] => {
-  const seen = new Set<string>();
-  const result: TypedMotionTrack[] = [];
-  appendBoundTracks(m, bindings, seen, result);
-  for (const track of tracks) {
-    if (!claimTrackJoint(m, seen, track.target, track.property, track.span)) continue;
-    result.push({
-      target: track.target,
-      property: track.property,
-      keyframes: lowerTrackKeys(m.s, track, m.duration.value),
-      span: track.span,
-    });
-  }
+  for (const track of tracks)
+    if (claim(track)) result.push(lowerTrack(m.s, track, m.duration.value));
   return result;
 };
 
@@ -1142,7 +1100,7 @@ const buildLayers = (
       mask: maskProp ? readLayerMask(s, rig, maskProp) : null,
       mirrorMode,
       gait: layer.gait ? buildGaitSpec(m, layer.gait) : null,
-      tracks: collectMotionTracks(m, layer.tracks, layer.trackBindings),
+      tracks: collectMotionTracks(m, layer),
       waves: buildWaves(s, rig, layer.waves),
       poseKeys: buildPoseKeys(m, layer.poseKeys),
     };
@@ -1295,10 +1253,7 @@ const buildPose = (s: LowerScope, rig: TypedRigContract, pose: AssetPoseDecl): T
   const entries: TypedPoseEntry[] = [];
   const seenCh = new Set<string>();
   for (const e of pose.entries) {
-    if (
-      !claimChannel(seenCh, e.target, e.property, e.span, s) ||
-      !checkJointChannel(s, rig, e.target, e.property, e.span)
-    )
+    if (!claimChannel(s, seenCh, e) || !checkJointChannel(s, rig, e.target, e.property, e.span))
       continue;
     const val = evaluateChannelValue(s, e.property, e.value);
     if (val) entries.push({ target: e.target, property: e.property, value: val, span: e.span });
@@ -1332,18 +1287,13 @@ export const buildTrackGroup = (s: LowerScope, entry: AssemblyEntry): TypedTrack
   const slots = new Set<string>();
   const tracks: TypedMotionTrack[] = [];
   for (const track of decl.tracks) {
-    if (!claimChannel(seen, track.target, track.property, track.span, s)) continue;
+    if (!claimChannel(s, seen, track)) continue;
     if (track.target.includes('/')) {
       s.issue(track.span, 'asset.motion-target', 'Shared track slots must be simple identifiers.');
       continue;
     }
     slots.add(track.target);
-    tracks.push({
-      target: track.target,
-      property: track.property,
-      keyframes: lowerTrackKeys(s, track, null),
-      span: track.span,
-    });
+    tracks.push(lowerTrack(s, track, null));
   }
   if (tracks.length === 0)
     s.issue(
@@ -1425,7 +1375,7 @@ export const buildMotion = (
     ...(header.purpose && { purpose: header.purpose }),
     requiredJoints: requiredJoints(s, rig, decl),
     source: readMotionSource(s, rig, props.get('travel')),
-    tracks: collectMotionTracks(m, decl.tracks, decl.trackBindings),
+    tracks: collectMotionTracks(m, decl),
     layers,
     waves: buildWaves(s, rig, decl.waves),
     poses: Object.values(poses),
