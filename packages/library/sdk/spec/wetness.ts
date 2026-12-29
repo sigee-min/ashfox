@@ -355,6 +355,3 @@ export class WetnessController {
     return this.state;
   }
 }
-
-/** Static scatter probes use exported TRS origin, independent of mesh bounds, LOD and scale. */
-export const SCATTER_WET_PROBE_Y = 0.5;

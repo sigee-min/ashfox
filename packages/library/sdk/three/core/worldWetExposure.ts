@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import type { AshfoxCrowdHandle } from './types';
-import { SCATTER_WET_PROBE_Y } from '../../spec/wetness';
 
 /** Samples sky-exposure in `[0, 1]` at world position `(x, y, z)` (`0` sheltered, `1` open sky). */
 export type WorldWetExposureQuery = (x: number, y: number, z: number) => number;
@@ -32,44 +31,6 @@ export function ensureInstancedWetExposureAttr(
   return attr;
 }
 
-/** Visits exported instance origins in the unmounted chunk's authored world coordinates. */
-export function forEachStaticScatter(
-  root: THREE.Object3D,
-  visit: (mesh: THREE.InstancedMesh, probeAt: (index: number) => THREE.Vector3) => void,
-): void {
-  root.updateWorldMatrix(false, true);
-  root.traverse((obj) => {
-    const mesh = obj as THREE.InstancedMesh;
-    if (!mesh.isInstancedMesh || mesh.userData.ashfoxRole !== 'scatter_solid') return;
-    visit(mesh, (index) => {
-      mesh.getMatrixAt(index, SCRATCH_MAT);
-      SCRATCH_MAT.premultiply(mesh.matrixWorld);
-      SCRATCH_POS.setFromMatrixPosition(SCRATCH_MAT);
-      SCRATCH_POS.y += SCATTER_WET_PROBE_Y;
-      return SCRATCH_POS;
-    });
-  });
-}
-
-/** Binds static scatter before mounting, preserving template geometry and the original GLB. */
-export function bindStaticScatterWetExposure(
-  root: THREE.Object3D,
-  query: WorldWetExposureQuery,
-): () => void {
-  const owned: THREE.BufferGeometry[] = [];
-  forEachStaticScatter(root, (mesh, probeAt) => {
-    mesh.geometry = mesh.geometry.clone();
-    owned.push(mesh.geometry);
-    const attr = ensureInstancedWetExposureAttr(mesh);
-    for (let i = 0; i < mesh.count; i++) {
-      const { x, y, z } = probeAt(i);
-      attr.setX(i, query(x, y, z));
-    }
-    attr.needsUpdate = true;
-  });
-  return () => owned.forEach((geometry) => geometry.dispose());
-}
-
 /** Pre-allocates `aAshfoxWetExposure` on every dynamic `InstancedMesh` so shaders never recompile. */
 export function prepareDynamicLifeWetExposure(root: THREE.Object3D): void {
   root.traverse((obj) => {
@@ -88,7 +49,7 @@ export function findEntityWetExposureOwner(node: THREE.Object3D): THREE.Object3D
   return undefined;
 }
 
-export function getEntityWetExposureRef(root: THREE.Object3D): AshfoxEntityWetExposureRef {
+function getEntityWetExposureRef(root: THREE.Object3D): AshfoxEntityWetExposureRef {
   let ref = ENTITY_EXPOSURE_REFS.get(root);
   if (!ref) {
     ref = { value: 1 };
@@ -281,10 +242,6 @@ export function syncDynamicEntityWetExposure(
   }
   const ref = ENTITY_EXPOSURE_REFS.get(root) ?? prepareDynamicEntityWetExposure(root);
   ref.value = clamped;
-  root.updateWorldMatrix(true, true);
-  root.traverseVisible((obj) => {
-    const inst = obj as THREE.InstancedMesh;
-    if (inst.isInstancedMesh && inst.geometry) sampleWetInstances(inst, query);
-  });
+  syncDynamicLifeWetExposure(root, query);
   return clamped;
 }
