@@ -332,6 +332,31 @@ fn regional_vectors_select_and_walk_alike() {
     let budget = spatial::SpatialBudget::default();
     let (mut world, mut credit) = SpatialWorld::new(revision.clone(), 1., 64, budget).unwrap();
     let mut scratch = world.scratch();
+    let a = spatial::SupportSample {
+        revision: &revision,
+        id: "e",
+        frame: Frame::IDENTITY,
+    };
+    let mut b = a;
+    b.frame.pos = [2., 0., 0.];
+    b.frame.basis = [[0., 0., -1.], [0., 1., 0.], [1., 0., 0.]];
+    let carry =
+        |end| world.support_points(DVec3::X, spatial::SupportMotion::Sampled([Some(a), end]));
+    assert_eq!(carry(Some(b)).unwrap(), [DVec3::X, DVec3::new(2., 0., -1.)]);
+    assert!(matches!(carry(None), Err(RegionalError::Unavailable(_))));
+    let stale = RegionalRevision {
+        revision: revision.revision + 1,
+        ..revision.clone()
+    };
+    assert!(matches!(
+        carry(Some(spatial::SupportSample {
+            revision: &stale,
+            ..b
+        })),
+        Err(RegionalError::Stale(_))
+    ));
+    b.frame.basis[0] = [0.; 3];
+    assert!(matches!(carry(Some(b)), Err(RegionalError::Invalid(_))));
     let mut readers = [world.scratch(), world.scratch()];
     let mut prop = s["body"].clone();
     prop["boxes"] = json!([]);

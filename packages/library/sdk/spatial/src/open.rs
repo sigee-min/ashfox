@@ -224,6 +224,18 @@ impl RegionalSnapshot {
     pub fn placements(&self) -> &BTreeMap<String, Frame> {
         &self.placements
     }
+    /// Resolve an authored placement for a static or sampled support.
+    pub fn support(&self, id: &str) -> Result<SupportSample<'_>, RegionalError> {
+        let (id, &frame) = self
+            .placements
+            .get_key_value(id)
+            .ok_or_else(|| RegionalError::Unavailable(id.into()))?;
+        Ok(SupportSample {
+            revision: self.world.revision(),
+            id,
+            frame,
+        })
+    }
     /// Bytes requested from the source, excluding the supplied descriptor.
     pub fn loaded_bytes(&self) -> u64 {
         self.loaded

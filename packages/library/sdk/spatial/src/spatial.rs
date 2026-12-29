@@ -680,3 +680,54 @@ fn neighbourhood(tile: TileKey, b: super::RegionalBounds, r: i32) -> impl Iterat
         },
     )
 }
+
+/// A support root in absolute metres, identified in one published revision.
+#[derive(Clone, Copy)]
+pub struct SupportSample<'a> {
+    pub revision: &'a RegionalRevision,
+    pub id: &'a str,
+    pub frame: Frame,
+}
+
+/// Static is an explicit assertion. A missing moving endpoint is never inferred.
+pub enum SupportMotion<'a> {
+    Static(SupportSample<'a>),
+    Sampled([Option<SupportSample<'a>>; 2]),
+}
+
+impl SpatialWorld {
+    /// Transform the same support-local point at two host-selected instants.
+    /// A stale endpoint, a missing endpoint and a non-rigid pose fail separately.
+    pub fn support_points(
+        &self,
+        local: V,
+        motion: SupportMotion<'_>,
+    ) -> Result<[V; 2], RegionalError> {
+        let [a, b] = match motion {
+            SupportMotion::Static(sample) => [sample; 2],
+            SupportMotion::Sampled([Some(a), Some(b)]) => [a, b],
+            SupportMotion::Sampled(_) => {
+                return Err(RegionalError::Unavailable("support sample".into()));
+            }
+        };
+        if a.revision != self.revision() || b.revision != self.revision() {
+            return Err(RegionalError::Stale("support sample".into()));
+        }
+        if a.id.is_empty() || a.id != b.id {
+            return fail("inconsistent support identity");
+        }
+        let point = |frame: Frame| {
+            let basis = DMat3::from_cols_array_2d(&frame.basis);
+            let p = frame.point(local);
+            if !p.is_finite()
+                || !basis.is_finite()
+                || basis.determinant() <= 0.
+                || !(basis.transpose() * basis).abs_diff_eq(DMat3::IDENTITY, 1e-6)
+            {
+                return fail("invalid rigid support");
+            }
+            Ok(p)
+        };
+        Ok([point(a.frame)?, point(b.frame)?])
+    }
+}
