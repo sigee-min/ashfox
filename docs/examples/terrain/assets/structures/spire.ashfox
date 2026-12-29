@@ -1,13 +1,21 @@
 ashfox 1
 structure spire {
-  import "std/structure/block/solids" as stone;
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/shapes" as shapes;
   seed = 417;
   size = (3b, 3b, 3b);
   palette {
-    base = stone.block_mossy_cobblestone;
-    point = stone.block_calcite;
+    stone = solids.block_tuff;
+    vein = solids.block_andesite;
+    tip = shapes.block_cobblestone_wall;
+    lip = shapes.block_cobblestone_slab(type = bottom);
   }
-  box { from = (0b, 0b, 0b); to = (2b, 0b, 2b); block = base; }
-  box { from = (1b, 0b, 1b); to = (1b, 2b, 1b); block = point; }
-  box { from = (1b, 1b, 0b); to = (1b, 1b, 2b); block = base; }
+  box { from = (0b, 0b, 0b); to = (2b, 0b, 1b); block = stone; }
+  box { from = (1b, 0b, 2b); to = (2b, 0b, 2b); block = vein; }
+  set { at = (0b, 0b, 2b); block = lip; }
+  set { at = (1b, 1b, 1b); block = vein; }
+  set { at = (1b, 1b, 2b); block = lip; }
+  set { at = (0b, 1b, 1b); block = lip; }
+  set { at = (1b, 2b, 1b); block = tip; }
+  set { at = (2b, 1b, 0b); block = tip; }
 }

@@ -60,6 +60,10 @@
             "path": "vault.ashfox"
           },
           {
+            "name": "roots",
+            "path": "roots.ashfox"
+          },
+          {
             "name": "watch",
             "path": "watch.ashfox"
           },

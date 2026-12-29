@@ -50,8 +50,7 @@ world traverse {
     }
     volume cellar { op = subtract; low = (-28b, 4b, 2b); high = (-15b, 15b, 13b); }
     volume foundation { op = union; low = (-28b, 3b, 2b); high = (-15b, 4b, 13b); }
-    volume shelf { op = union; low = (-68b, 34b, -5b); high = (-57b, 37b, 6b); }
-    volume keel { op = union; low = (-66b, 32b, -3b); high = (-59b, 34b, 4b); }
+    volume shelf { op = union; low = (-67b, 36b, -4b); high = (-59b, 37b, 5b); }
     volume alcove { op = subtract; low = (-67b, 5b, -4b); high = (-58b, 14b, 3b); }
     volume terrace { op = union; low = (-67b, 4b, -4b); high = (-58b, 6b, 3b); }
     volume lower_step { op = union; low = (-61b, 6b, -4b); high = (-58b, 7b, 3b); }
@@ -111,8 +110,9 @@ world traverse {
     priority = 4; transition = 10b; altitude = (40b, 62b); depth = (0b, 12b);
   }
   zone keep { on = ground; scale = small; density = p.sparse; at = (-42b, 7b); frame = terrain; size = (58b, 24b); }
-  place outpost { in = keep; use = p.watch; count = 1; at = (-60b, 36b, 3b); turn = 2; search = (-1b, 2b); }
-  place citadel { in = keep; use = p.watch; count = 1; at = (-46b, 37b, -3b); mount = floating; }
+  place outpost { in = keep; use = p.watch; count = 1; at = (-60b, 36b, 4b); turn = 2; search = (-1b, 2b); }
+  place crag { in = keep; use = p.roots; count = 1; at = (-67b, 28b, -4b); mount = ceiling; }
+  place citadel { in = keep; use = p.watch; count = 1; at = (-46b, 37b, -4b); mount = floating; }
   place orchard { in = keep; use = p.garden; count = 1; at = (-45b, 43b, -2b); owner = citadel; }
   place skywalk { in = keep; use = p.deck; count = 1; join = bridge; start = outpost.gate; end = citadel.gate; clearance = 2b; }
   place clipper { in = keep; use = p.airship; count = 1; at = (-37b, 44b, 8b); mount = floating; }

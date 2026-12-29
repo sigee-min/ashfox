@@ -5,6 +5,7 @@ module profiles {
 
   export structure vault = "../structures/vault.ashfox" { plinth = 0b; vines = []; }
   export structure watch = "../structures/watch.ashfox" { plinth = 0b; vines = []; }
+  export structure roots = "../structures/roots.ashfox" { plinth = 0b; vines = []; }
   export structure garden = "../structures/garden.ashfox" { plinth = 0b; vines = []; }
   export structure airship = "../structures/airship.ashfox" { plinth = 0b; vines = []; }
   export structure deck = "../structures/deck.ashfox" { plinth = 0b; vines = []; }

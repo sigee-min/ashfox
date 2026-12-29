@@ -1,29 +1,79 @@
 ashfox 1
 structure airship {
-  import "std/structure/block/solids" as stone;
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/shapes" as shapes;
+  import "std/structure/block/lighting" as lighting;
   seed = 417;
-  size = (13b, 9b, 7b);
+  size = (23b, 16b, 11b);
   palette {
-    canvas = stone.block_white_wool;
-    stripe = stone.block_copper_block;
-    beam = stone.block_dark_oak_planks;
-    plank = stone.block_spruce_planks;
-    lamp = stone.block_sea_lantern;
+    silk = solids.block_white_wool;
+    band = solids.block_oxidized_copper;
+    welt = solids.block_spruce_planks;
+    keel = solids.block_dark_oak_planks;
+    plank = solids.block_oak_planks;
+    rope = shapes.block_oak_fence;
+    rail = shapes.block_dark_oak_fence;
+    canopy = shapes.block_spruce_slab(type = bottom);
+    port = shapes.block_cyan_stained_glass_pane;
+    lamp = lighting.block_lantern(hanging = true);
+    prow = shapes.block_spruce_stairs(facing = west, half = top);
+    stern = shapes.block_spruce_stairs(facing = east, half = top);
   }
-  box { from = (3b, 0b, 2b); to = (9b, 0b, 4b); block = plank; }
-  box { from = (2b, 1b, 2b); to = (10b, 1b, 2b); block = beam; }
-  box { from = (2b, 1b, 4b); to = (10b, 1b, 4b); block = beam; }
-  box { from = (4b, 1b, 3b); to = (4b, 3b, 3b); block = beam; }
-  box { from = (8b, 1b, 3b); to = (8b, 3b, 3b); block = beam; }
-  box { from = (0b, 5b, 2b); to = (12b, 6b, 4b); block = canvas; }
-  box { from = (1b, 4b, 1b); to = (11b, 7b, 5b); block = canvas; }
-  box { from = (3b, 3b, 2b); to = (9b, 8b, 4b); block = canvas; }
-  box { from = (3b, 5b, 0b); to = (9b, 6b, 6b); block = canvas; }
-  box { from = (4b, 3b, 2b); to = (4b, 8b, 4b); block = stripe; }
-  box { from = (4b, 4b, 1b); to = (4b, 7b, 5b); block = stripe; }
-  box { from = (4b, 5b, 0b); to = (4b, 6b, 6b); block = stripe; }
-  box { from = (8b, 3b, 2b); to = (8b, 8b, 4b); block = stripe; }
-  box { from = (8b, 4b, 1b); to = (8b, 7b, 5b); block = stripe; }
-  box { from = (8b, 5b, 0b); to = (8b, 6b, 6b); block = stripe; }
-  box { from = (10b, 1b, 3b); to = (10b, 1b, 3b); block = lamp; }
+
+  // Taper the gasbag towards the nose and the rudder.
+  box { from = (2b, 9b, 4b); to = (21b, 11b, 6b); block = silk; }
+  box { from = (3b, 8b, 4b); to = (21b, 12b, 6b); block = silk; }
+  box { from = (3b, 9b, 3b); to = (21b, 11b, 7b); block = silk; }
+  box { from = (5b, 7b, 3b); to = (20b, 13b, 7b); block = silk; }
+  box { from = (5b, 8b, 2b); to = (20b, 12b, 8b); block = silk; }
+  box { from = (7b, 6b, 3b); to = (18b, 14b, 7b); block = silk; }
+  box { from = (7b, 8b, 1b); to = (18b, 12b, 9b); block = silk; }
+  box { from = (7b, 7b, 2b); to = (18b, 13b, 8b); block = silk; }
+  box { from = (8b, 6b, 3b); to = (8b, 14b, 7b); block = band; }
+  box { from = (8b, 7b, 2b); to = (8b, 13b, 8b); block = band; }
+  box { from = (8b, 8b, 1b); to = (8b, 12b, 9b); block = band; }
+  box { from = (17b, 6b, 3b); to = (17b, 14b, 7b); block = band; }
+  box { from = (17b, 7b, 2b); to = (17b, 13b, 8b); block = band; }
+  box { from = (17b, 8b, 1b); to = (17b, 12b, 9b); block = band; }
+  box { from = (7b, 10b, 1b); to = (18b, 10b, 1b); block = welt; }
+  box { from = (7b, 10b, 9b); to = (18b, 10b, 9b); block = welt; }
+  box { from = (22b, 9b, 4b); to = (22b, 11b, 6b); block = band; }
+
+  // A tall rudder with swept horizontal stabilizers.
+  box { from = (0b, 6b, 5b); to = (4b, 14b, 5b); block = band; }
+  box { from = (0b, 5b, 5b); to = (2b, 15b, 5b); block = band; }
+  box { from = (0b, 5b, 5b); to = (0b, 15b, 5b); block = welt; }
+  box { from = (1b, 10b, 0b); to = (3b, 10b, 10b); block = band; }
+  box { from = (4b, 10b, 1b); to = (5b, 10b, 9b); block = band; }
+  box { from = (1b, 10b, 0b); to = (1b, 10b, 10b); block = welt; }
+
+  // The cabin sits between two pairs of suspension lines.
+  box { from = (8b, 0b, 5b); to = (16b, 0b, 5b); block = keel; }
+  box { from = (7b, 1b, 4b); to = (17b, 1b, 6b); block = plank; }
+  set { at = (6b, 1b, 5b); block = stern; }
+  set { at = (18b, 1b, 5b); block = prow; }
+  box { from = (6b, 2b, 4b); to = (18b, 2b, 6b); block = keel; }
+  set { at = (5b, 2b, 5b); block = keel; }
+  set { at = (19b, 2b, 5b); block = keel; }
+  box { from = (8b, 2b, 3b); to = (16b, 2b, 3b); block = welt; }
+  box { from = (8b, 3b, 3b); to = (16b, 3b, 3b); block = rail; }
+  box { from = (8b, 3b, 3b); to = (8b, 5b, 3b); block = rope; }
+  box { from = (16b, 3b, 3b); to = (16b, 5b, 3b); block = rope; }
+  box { from = (8b, 2b, 7b); to = (16b, 2b, 7b); block = welt; }
+  box { from = (8b, 3b, 7b); to = (16b, 3b, 7b); block = rail; }
+  box { from = (8b, 3b, 7b); to = (8b, 5b, 7b); block = rope; }
+  box { from = (16b, 3b, 7b); to = (16b, 5b, 7b); block = rope; }
+  box { from = (10b, 3b, 4b); to = (14b, 3b, 4b); block = port; }
+  set { at = (10b, 3b, 4b); block = keel; }
+  set { at = (12b, 3b, 4b); block = keel; }
+  set { at = (14b, 3b, 4b); block = keel; }
+  box { from = (10b, 3b, 6b); to = (14b, 3b, 6b); block = port; }
+  set { at = (10b, 3b, 6b); block = keel; }
+  set { at = (12b, 3b, 6b); block = keel; }
+  set { at = (14b, 3b, 6b); block = keel; }
+  set { at = (10b, 3b, 5b); block = port; }
+  set { at = (14b, 3b, 5b); block = port; }
+  box { from = (9b, 4b, 4b); to = (15b, 4b, 6b); block = canopy; }
+  set { at = (5b, 1b, 5b); block = lamp; }
+  set { at = (19b, 1b, 5b); block = lamp; }
 }

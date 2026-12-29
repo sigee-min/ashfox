@@ -1,23 +1,64 @@
 ashfox 1
 structure watch {
-  import "std/structure/block/solids" as stone;
+  import "std/structure/block/solids" as solids;
   import "std/structure/block/shapes" as shapes;
+  import "std/structure/block/trees" as trees;
   seed = 417;
-  size = (7b, 6b, 7b);
+  size = (8b, 6b, 9b);
   palette {
-    stonework = stone.block_stone_bricks;
-    flooring = stone.block_spruce_planks;
-    cap = stone.block_copper_block;
+    stonework = solids.block_stone_bricks;
+    plaster = solids.block_calcite;
+    flooring = solids.block_spruce_planks;
+    post = trees.block_spruce_log(axis = y);
+    glass = shapes.block_glass_pane;
+    sill = shapes.block_spruce_slab(type = top);
     door = shapes.block_oak_door(facing = west, half = lower, hinge = left, open = false);
+    north = shapes.block_deepslate_tile_stairs(facing = south, half = bottom);
+    south = shapes.block_deepslate_tile_stairs(facing = north, half = bottom);
+    east = shapes.block_deepslate_tile_stairs(facing = west, half = bottom);
+    west = shapes.block_deepslate_tile_stairs(facing = east, half = bottom);
+    slate = solids.block_deepslate_tiles;
+    turf = solids.block_grass_block;
   }
   floor main {
     at = 0b; height = 5b;
     room tower {
-      from = (0b, 0b); size = (7b, 7b); kind = hall;
-      floor = flooring; wall = stonework; ceiling = cap;
+      from = (0b, 1b); size = (7b, 7b); kind = hall;
+      floor = flooring; wall = plaster; ceiling = flooring; frame = post;
     }
-    facade tower.west { door { at = center; size = (1b, 2b); block = door; hinge = left; } }
+    facade tower.west { door { at = center; size = (3b, 2b); block = door; hinge = left; } }
+    facade bays {
+      on = [tower.north, tower.south, tower.east];
+      window { at = center; size = (3b, 2b); y_offset = 1b; glass = glass; sill = sill; }
+    }
   }
-  box { from = (0b, 5b, 0b); to = (6b, 5b, 6b); block = cap; }
+  box { from = (0b, 0b, 0b); to = (7b, 0b, 0b); block = turf; }
+  box { from = (0b, 0b, 0b); to = (0b, 1b, 0b); block = stonework; }
+  box { from = (0b, 2b, 0b); to = (0b, 3b, 0b); block = post; }
+  box { from = (6b, 0b, 0b); to = (6b, 1b, 0b); block = stonework; }
+  box { from = (6b, 2b, 0b); to = (6b, 3b, 0b); block = post; }
+  box { from = (1b, 3b, 0b); to = (5b, 3b, 0b); block = sill; }
+  box { from = (0b, 0b, 8b); to = (7b, 0b, 8b); block = turf; }
+  box { from = (0b, 0b, 8b); to = (0b, 1b, 8b); block = stonework; }
+  box { from = (0b, 2b, 8b); to = (0b, 3b, 8b); block = post; }
+  box { from = (6b, 0b, 8b); to = (6b, 1b, 8b); block = stonework; }
+  box { from = (6b, 2b, 8b); to = (6b, 3b, 8b); block = post; }
+  box { from = (1b, 3b, 8b); to = (5b, 3b, 8b); block = sill; }
+  box { from = (7b, 0b, 1b); to = (7b, 0b, 7b); block = turf; }
+  box { from = (7b, 0b, 1b); to = (7b, 1b, 1b); block = stonework; }
+  box { from = (7b, 2b, 1b); to = (7b, 3b, 1b); block = post; }
+  box { from = (7b, 0b, 7b); to = (7b, 1b, 7b); block = stonework; }
+  box { from = (7b, 2b, 7b); to = (7b, 3b, 7b); block = post; }
+  box { from = (7b, 3b, 2b); to = (7b, 3b, 6b); block = sill; }
+
+  // The slate hips leave a five-block terrace for the orchard.
+  box { from = (0b, 4b, 0b); to = (7b, 4b, 0b); block = north; }
+  box { from = (0b, 4b, 8b); to = (7b, 4b, 8b); block = south; }
+  box { from = (7b, 4b, 1b); to = (7b, 4b, 7b); block = east; }
+  box { from = (0b, 5b, 1b); to = (6b, 5b, 1b); block = north; }
+  box { from = (0b, 5b, 7b); to = (6b, 5b, 7b); block = south; }
+  box { from = (6b, 5b, 2b); to = (6b, 5b, 6b); block = east; }
+  box { from = (0b, 5b, 2b); to = (0b, 5b, 6b); block = west; }
+  box { from = (1b, 5b, 2b); to = (5b, 5b, 6b); block = slate; }
   anchor gate : std.entry { room = tower; wall = west; normal = west; }
 }
