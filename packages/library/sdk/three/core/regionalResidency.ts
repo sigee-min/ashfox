@@ -29,7 +29,16 @@ export class RegionalResidency {
   private staging = 0;
   private readonly waiting = new Set<() => boolean>();
   private closed = false;
-  constructor(readonly limit: number) {}
+  constructor(private capacity: number) {}
+
+  get limit() {
+    return this.capacity;
+  }
+
+  resize(limit: number) {
+    this.capacity = limit;
+    this.trim(0);
+  }
 
   get bytes() {
     return this.used;
@@ -84,12 +93,16 @@ export class RegionalResidency {
     entry.controller.abort();
   }
 
-  private reserve(bytes: number) {
-    if (this.closed) throw new Error('Disposed regional residency');
+  private trim(bytes: number) {
     for (const [key, entry] of this.entries) {
       if (this.used + bytes <= this.limit) break;
       if (!entry.pins.size) this.remove(key, entry);
     }
+  }
+
+  private reserve(bytes: number) {
+    if (this.closed) throw new Error('Disposed regional residency');
+    this.trim(bytes);
     if (this.used + bytes > this.limit)
       throw new Error('Regional dependency exceeds resident budget');
     this.used += bytes;
@@ -127,7 +140,8 @@ export class RegionalResidency {
       entry.pins.add(signal);
       const release = () => {
         entry.pins.delete(signal);
-        if ((transient || !entry.ready) && !entry.pins.size) this.remove(key, entry);
+        if ((transient || !entry.ready || this.used > this.limit) && !entry.pins.size)
+          this.remove(key, entry);
       };
       signal.addEventListener('abort', release, { once: true, signal: entry.controller.signal });
     }

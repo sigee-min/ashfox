@@ -29,6 +29,7 @@ import { virtualLibraryLogicalPath } from '../../../engine-core/src/project/stdl
 import * as wi from '../../../engine-core/src/project/world/intent';
 import { glbDecoderReady } from '../../../engine-core/tests/support/glb';
 import { loadStdLibsCached, standardFixture } from '../../../engine-core/tests/support/stdlibs';
+import { STOCK_QUALITY } from '../../../library/sdk/spec/quality';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
 
 // Nine lamps over each other, each by its own statement: one more than a merged group holds.
@@ -214,6 +215,7 @@ export const hosted = async (
   const scene = new THREE.Scene();
   const broken = new Set<string>();
   let stopped = 0;
+  const quality = banded === 'floating' ? 'mobile' : undefined;
   const load = (cancel?: AbortController) => {
     const fetchFn = (async (url: string) => {
       if (cancel && url.includes('tiles/')) {
@@ -233,9 +235,21 @@ export const hosted = async (
     }) as typeof fetch;
     const runtime = createAshfoxRuntime({ scene, fetchFn });
     const options = { renderer: renderer as THREE.WebGLRenderer, enableAtmosphere: false };
-    return runtime.loadWorld('current.json', { ...options, signal: cancel?.signal });
+    return runtime.loadWorld('current.json', { ...options, quality, signal: cancel?.signal });
   };
   const world = await load();
+  const initialLook = quality ?? world.world.quality.look;
+  for (const tier of [undefined, 'ultra', 'mobile', 'ultra', initialLook] as const) {
+    if (tier) world.setQuality(tier);
+    const look = tier ?? initialLook;
+    const limit = STOCK_QUALITY[look].residentMb << 20;
+    const { residentLimit, dependencyLimit, shown } = world.stats();
+    assert.deepEqual(
+      [world.effectiveQuality.look, residentLimit, dependencyLimit],
+      [look, limit, limit],
+    );
+    assert.ok(shown);
+  }
   const resident = world.stats().residentBytes;
   const initial = world.revision,
     empty = world.save();

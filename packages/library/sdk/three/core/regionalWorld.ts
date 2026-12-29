@@ -141,10 +141,15 @@ function voxelShadowInView(
   return true;
 }
 
-const overrideQuality = (
+const applyRegionalQuality = (
+  source: RegionalSource,
   profile: RegionalScene['quality'],
   tier?: LookQualityTier,
-): RegionalScene['quality'] => (tier ? { ...profile, ...resolveQuality(tier) } : profile);
+): RegionalScene['quality'] => {
+  const settings = tier ? { ...profile, ...resolveQuality(tier) } : profile;
+  source.residency.resize(STOCK_QUALITY[settings.look].residentMb << 20);
+  return settings;
+};
 const STREAM_BUDGET = {
   requests: 6,
   requestBytes: REGIONAL_REQUEST_BYTES,
@@ -177,7 +182,6 @@ const createStream = (
   draw: ReturnType<typeof createRegionalDraw>,
   reader: () => ReturnType<typeof createRegionalTileReader>,
   lifetime: AbortSignal,
-  residentBytes: number,
   events: AshfoxTileEvent[],
   behind: ReturnType<typeof createRegionalBricks>['next'],
   linked: (current: () => boolean, data: RegionalTileData, signal: AbortSignal) => Promise<void>,
@@ -228,7 +232,12 @@ const createStream = (
       behind,
       linked,
     },
-    { ...STREAM_BUDGET, residentBytes },
+    {
+      ...STREAM_BUDGET,
+      get residentBytes() {
+        return source.residency.limit;
+      },
+    },
   );
 
 class RegionalWorld {
@@ -439,7 +448,6 @@ class RegionalWorld {
       this.draw,
       () => this.reader!,
       life.signal,
-      STOCK_QUALITY[quality].residentMb << 20,
       this.events,
       this.bricks.next,
       async (current, data, signal) => {
@@ -1240,11 +1248,14 @@ class RegionalWorld {
 
   private stats(): RegionalStreamStats {
     const tiles = this.stream.stats();
+    const pinned = this.source.residency.bytes > this.source.residency.limit;
     const stats = {
       ...tiles,
-      readyForView: tiles.readyForView && this.interiors.readyForView,
+      budgetBlocked: tiles.budgetBlocked || pinned,
+      readyForView: !pinned && tiles.readyForView && this.interiors.readyForView,
       ...this.voxels?.stats(),
       ...this.textures.uploads.stats(),
+      dependencyLimit: this.source.residency.limit,
       dependencyBytes: this.source.residency.bytes,
       retiredSlots: this.draw.slots.retired,
     };
@@ -1468,7 +1479,8 @@ class RegionalWorld {
       this.settings.sampling === tier
     )
       return;
-    this.settings = overrideQuality(this.world.quality, quality);
+    this.settings = applyRegionalQuality(this.source, this.world.quality, quality);
+    this.stream.refreshBudget();
     (this.root.userData.worldMeta as { quality?: LookQualityTier }).quality = quality;
     this.weather.setQuality(quality);
     this.lighting.setQuality(quality, this.options.scene);
@@ -1871,15 +1883,16 @@ export async function loadRegionalWorld(
       fetchFn,
       signal,
       sha256,
-      residentBytes: STOCK_QUALITY[override ?? 'balanced'].residentMb << 20,
+      residentBytes: 0,
     });
-    const localPack = await regionalPack(source, url, signal);
     const sceneFile = await source.file(source.index.header.scene, signal);
     const world = readRegionalScene(sceneFile);
+    const settings = applyRegionalQuality(source, world.quality, override);
+    const localPack = await regionalPack(source, url, signal);
     signal?.throwIfAborted();
     const regional = new RegionalWorld(
       { ...options, localPack, signal },
-      overrideQuality(world.quality, override),
+      settings,
       source,
       world,
       life,

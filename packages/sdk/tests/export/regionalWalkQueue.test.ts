@@ -88,7 +88,8 @@ const residency = async (
   assert.equal(uploads.length, gone.length, 'a load that ends after dispose is mounted');
   if (!lost) {
     assert.deepEqual(uploads, given.uploads, 'tiles take memory in another order');
-    const near = createRegionalStream(index, host, given.budget);
+    const budget = { ...given.budget };
+    const near = createRegionalStream(index, host, budget);
     await near.settle(() => 0);
     near.retarget([given.eye[0]!, given.eye[1]!], given.reach);
     near.step(() => 1);
@@ -128,6 +129,22 @@ const residency = async (
     await near.settle(() => 0);
     assert.equal(uploads.length, count);
     near.free(room);
+    await near.settle(() => 0);
+    assert.equal(near.shown().filter((t) => !t.level).length, 4);
+    const roots = header.roots.length * tileBytes;
+    budget.residentBytes = roots - 1;
+    near.refreshBudget();
+    await near.settle(() => 0);
+    assert.equal(near.stats().budgetBlocked, true);
+    assert.equal(near.stats().residentBytes, roots);
+    assert.equal(near.shown().length, header.roots.length);
+    budget.residentBytes = roots;
+    near.refreshBudget();
+    await near.settle(() => 0);
+    assert.equal(near.stats().budgetBlocked, false);
+    assert.equal(near.hold(tileBytes), false);
+    budget.residentBytes = given.budget.residentBytes;
+    near.refreshBudget();
     await near.settle(() => 0);
     assert.equal(near.shown().filter((t) => !t.level).length, 4);
     near.dispose();
