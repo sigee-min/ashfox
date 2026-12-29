@@ -1,6 +1,10 @@
 //! Live operations run on the current Bevy sample, before global transforms propagate.
-use super::*;
-use bevy::math::Vec2;
+
+use crate::*;
+use bevy::animation::{AnimatedBy, AnimationPlayer, AnimationTargetId};
+use bevy::prelude::{
+    ChildOf, DetectChangesMut, Entity, Has, Query, Res, Transform, Vec2, Vec3,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Live controls a full-body action explicitly allows.
@@ -66,7 +70,7 @@ pub struct PoseControls {
 }
 
 impl PoseControls {
-    pub(super) fn clear_overlays(&mut self) {
+    pub(crate) fn clear_overlays(&mut self) {
         self.aim = Vec2::ZERO;
         self.look = Vec2::ZERO;
         self.reactions.clear();
@@ -76,16 +80,16 @@ impl PoseControls {
 impl AshfoxAnimationActor {
     fn allows(&self, channel: impl FnOnce(&LiveChannels) -> bool) -> bool {
         self.lifecycle == ActorLifecycleState::Alive
-            && (!self.full.owns_full_body() || channel(&self.allow))
+            && (!self.slots[0].owns_full_body() || channel(&self.allow))
     }
+
     fn gripping(&self) -> bool {
         if !self.controls.grip || !self.allows(|l| l.grip) {
             return false;
         }
-        let slot = if self.full.owns_full_body() {
-            &self.full
-        } else if let Some(slot) = self
-            .layers
+        let slot = if self.slots[0].owns_full_body() {
+            &self.slots[0]
+        } else if let Some(slot) = self.slots[1..]
             .iter()
             .rev()
             .find(|s| s.active_node.is_some() && !s.stop_when_weight_zero)
@@ -109,25 +113,7 @@ impl AshfoxAnimationActor {
         }
         !gated || open > 0
     }
-}
 
-pub(super) fn detach(
-    removed: On<bevy::ecs::lifecycle::Remove<AshfoxSocketAttachment>>,
-    items: Query<&AshfoxSocketAttachment>,
-    mut actors: Query<(&mut AshfoxAnimationActor, &AshfoxSocketMap)>,
-    mut commands: Commands,
-) {
-    if let Ok(item) = items.get(removed.entity)
-        && let Ok((mut actor, map)) = actors.get_mut(item.host)
-        && map.pose.sockets.contains_key(item.socket.as_str())
-    {
-        actor.controls.grip = false;
-        actor.controls.reactions.remove("recoil");
-    }
-    commands.entity(removed.entity).try_remove::<ChildOf>();
-}
-
-impl AshfoxAnimationActor {
     /// Sample current slots without advancing cursors or delivering events.
     pub fn evaluate<'a>(
         &self,
@@ -160,7 +146,7 @@ impl AshfoxAnimationActor {
             }
         }
         let mut slots = Vec::new();
-        for (index, slot) in self.layers.iter().chain([&self.full]).enumerate() {
+        for (index, slot) in self.slots[1..].iter().chain([&self.slots[0]]).enumerate() {
             let mask = self.graph_key.masks.get(index);
             let (a, b) = slot.contributions();
             for (name, node, selection, weight) in [
@@ -188,7 +174,7 @@ impl AshfoxAnimationActor {
                         .filter_map(|id| rig.bindings.get(id).copied())
                         .collect::<Vec<_>>()
                 });
-                let clip = rig.clip_index(name).ok_or("unbound action")?;
+                let clip = graph.clip_index(name).ok_or("unbound action")?;
                 slots.push((
                     clip,
                     active.seek_time(),
@@ -223,17 +209,16 @@ type PoseActor = (
     &'static mut AshfoxAnimationActor,
     &'static AnimationPlayer,
     Option<&'static AshfoxSocketMap>,
-    bevy::ecs::query::Has<FixedActor>,
+    Has<FixedActor>,
 );
 
-pub(super) fn sample<const FIXED: bool>(
+pub(crate) fn sample<const FIXED: bool>(
     cache: Res<AshfoxGraphCache>,
     mut actors: Query<PoseActor>,
     items: Query<(&AshfoxSocketAttachment, &AshfoxSocketMap, &ChildOf)>,
-    targets: Query<(Entity, &bevy::animation::AnimatedBy, &AnimationTargetId)>,
+    targets: Query<(Entity, &AnimatedBy, &AnimationTargetId)>,
     mut locals: Query<&mut Transform>,
 ) {
-    use bevy::ecs::change_detection::DetectChangesMut;
     for (entity, mut actor, player, map, fixed) in &mut actors {
         if FIXED && !fixed {
             continue;
