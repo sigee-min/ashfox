@@ -141,15 +141,13 @@ export const roomSchemas = {
   interior_mood: modSchema(
     'interior_mood',
     'Indoor lighting',
-    'fixture_tint = #ffaa77; strip = #ffffff; fire_tint = #ff8800; ember_core = #ffdd00; sun_dir = (0.3,-0.7,0.5); intensity = 0.4; shaft_length_b = 6;',
+    'fixture_tint = #ffaa77; strip = #ffffff; fire_tint = #ff8800; ember_core = #ffdd00; sun_dir = (0.3,-0.7,0.5);',
     {
       fixture_tint: req(T_COLOR, 'Lamp tint.'),
       strip: req(T_COLOR, 'Strip tint.'),
       fire_tint: req(T_COLOR, 'Ember tint.'),
       ember_core: req(T_COLOR, 'Hot fire_tint tint.'),
       sun_dir: req(T_VEC3, 'Default sunlight direction.'),
-      intensity: req(T_RATIO, 'Shaft brightness.'),
-      shaft_length_b: distance('Shaft length in blocks.'),
     },
   ),
   furniture_palette: modSchema(

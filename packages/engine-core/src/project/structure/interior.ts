@@ -1,6 +1,6 @@
 import type { AshfoxNamedBlock, AshfoxStatement } from '../program/syntax/blockAst';
 
-import { type Field, fields, sameFields, optional, bool, num, text, failAst } from './grammar';
+import { type Field, fields, sameFields, bool, num, text, failAst } from './grammar';
 import {
   type InteriorArchAst,
   type InteriorDnaAst,
@@ -65,8 +65,6 @@ const lighting = fields({ contact_ao_strength: num });
 const sunShaft = fields({
   enabled: bool,
   sun_dir: numericVector,
-  intensity: num,
-  shaft_length: num,
 });
 const parseDnaBlock = (stmt: AshfoxNamedBlock, file: string): InteriorDnaAst => {
   const { required, pick } = dna(stmt, file);
@@ -76,13 +74,6 @@ const parseArchBlock = (stmt: AshfoxNamedBlock, file: string): InteriorArchAst =
   ...arch(stmt, file).pick(...PROFILE_KEYS),
   source: { file, span: stmt.span },
 });
-const parseSunShaft = (stmt: AshfoxNamedBlock, file: string): InteriorSunShaftAst => {
-  const { pick, values } = sunShaft(stmt, file);
-  return {
-    ...pick('enabled', 'sun_dir', 'intensity'),
-    ...optional('shaft_length_b', values.shaft_length),
-  };
-};
 const BLOCK_DISPATCH: Readonly<Record<string, (stmt: AshfoxNamedBlock, d: InteriorDraft) => void>> =
   {
     place: (s, d) => {
@@ -115,7 +106,7 @@ const BLOCK_DISPATCH: Readonly<Record<string, (stmt: AshfoxNamedBlock, d: Interi
     },
     sun_shaft: (s, d) => {
       if (d.sunShaft !== undefined) failAst(d.file, s.span, 'single sun_shaft', s.blockKind);
-      d.sunShaft = parseSunShaft(s, d.file);
+      d.sunShaft = sunShaft(s, d.file).pick('enabled', 'sun_dir');
     },
   };
 

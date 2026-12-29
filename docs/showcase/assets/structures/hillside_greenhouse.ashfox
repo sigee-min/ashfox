@@ -54,7 +54,7 @@ structure hillside_greenhouse {
       interior {
         dna { arch = rustic; mood = zen_daylight; }
         architecture { ceiling = slatted; baseboard = trim; }
-        sun_shaft { enabled = true; sun_dir = (0.4, -0.8, 0.45); intensity = 0.6; shaft_length = 8; }
+        sun_shaft { enabled = true; sun_dir = (0.4, -0.8, 0.45); }
         place starts { asset = f_shelving; at = (3, 1, 11); facing = east; }
         place cuttings { asset = f_low_table; at = (9, 1, 11); facing = west; }
         place compost { asset = f_barrel_rack; at = (3, 1, 4); facing = east; }

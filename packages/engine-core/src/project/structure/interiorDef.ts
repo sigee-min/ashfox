@@ -202,8 +202,6 @@ export interface InteriorLightingAst {
 export interface InteriorSunShaftAst {
   readonly enabled?: boolean;
   readonly sun_dir?: readonly [number, number, number];
-  readonly intensity?: number;
-  readonly shaft_length_b?: number;
 }
 
 export type InteriorSubItemAst =

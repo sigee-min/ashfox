@@ -1,23 +1,23 @@
 ashfox 1 module interiors {
   export design zen_daylight : interior_mood {
     fixture_tint = #ffe194; strip = #fff0c2; fire_tint = #ff6e24; ember_core = #ffeb99;
-    sun_dir = (0.3, -0.75, 0.58); intensity = 0.48; shaft_length_b = 6.0;
+    sun_dir = (0.3, -0.75, 0.58);
   }
   export design minimal_bright : interior_mood {
     fixture_tint = #fff1d0; strip = #e8f4ff; fire_tint = #ff7b29; ember_core = #fff0a8;
-    sun_dir = (0.32, -0.76, 0.56); intensity = 0.38; shaft_length_b = 5.5;
+    sun_dir = (0.32, -0.76, 0.56);
   }
   export design cyber_neon : interior_mood {
     fixture_tint = #2de2ff; strip = #4ce8ff; fire_tint = #28c7ff; ember_core = #a6f6ff;
-    sun_dir = (0.4, -0.68, 0.61); intensity = 0.28; shaft_length_b = 4.5;
+    sun_dir = (0.4, -0.68, 0.61);
   }
   export design arcane_dusk : interior_mood {
     fixture_tint = #b97aff; strip = #9b5eff; fire_tint = #d94eff; ember_core = #f0b8ff;
-    sun_dir = (0.38, -0.65, 0.65); intensity = 0.35; shaft_length_b = 5.0;
+    sun_dir = (0.38, -0.65, 0.65);
   }
   export design sunbaked_ochre : interior_mood {
     fixture_tint = #ffa834; strip = #ffd070; fire_tint = #ff6518; ember_core = #ffe07d;
-    sun_dir = (0.25, -0.78, 0.57); intensity = 0.55; shaft_length_b = 6.0;
+    sun_dir = (0.25, -0.78, 0.57);
   }
   export design JapaneseInterior : structure_style {
     architecture = japanese; trim_profile = japanese;
