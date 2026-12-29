@@ -98,8 +98,13 @@ interface LayerSlot {
   sourceClip: THREE.AnimationClip | null;
   action: THREE.AnimationAction | null;
   slotIndex: 0 | 1;
-  outgoingName: string | null;
-  outgoingAction: THREE.AnimationAction | null;
+  outgoing?: {
+    action: THREE.AnimationAction;
+    name: string | null;
+    time: number;
+    weight: number;
+    scale: number;
+  };
   cues: readonly BoundCue[];
   time: number;
   duration: number;
@@ -112,18 +117,9 @@ interface LayerSlot {
   readonly open: Map<string, BoundCue>;
   generation: number;
   weight: number;
-  weightFrom: number;
-  weightTo: number;
-  weightElapsed: number;
-  weightDuration: number;
+  ramp?: { from: number; outFrom: number; to: number; elapsed: number; duration: number };
   fadeElapsed: number;
   fadeDuration: number;
-  inWeight: number;
-  outWeight: number;
-  outgoingTime: number;
-  outStartWeight: number;
-  outScale: number;
-  outScaleFrom: number;
   stopWhenWeightZero: boolean;
 }
 
@@ -261,8 +257,7 @@ const createLayerSlot = (layer: AshfoxActorLayer): LayerSlot => ({
   sourceClip: null,
   action: null,
   slotIndex: 0,
-  outgoingName: null,
-  outgoingAction: null,
+  outgoing: undefined,
   cues: [],
   time: 0,
   duration: 0,
@@ -282,18 +277,9 @@ const createLayerSlot = (layer: AshfoxActorLayer): LayerSlot => ({
   open: new Map(),
   generation: 0,
   weight: 0,
-  weightFrom: 0,
-  weightTo: 0,
-  weightElapsed: 0,
-  weightDuration: 0,
+  ramp: undefined,
   fadeElapsed: 0,
   fadeDuration: 0,
-  inWeight: 0,
-  outWeight: 0,
-  outgoingTime: 0,
-  outStartWeight: 0,
-  outScale: 0,
-  outScaleFrom: 0,
   stopWhenWeightZero: false,
 });
 
@@ -303,7 +289,7 @@ const clearLayerSlot = (eng: LayerEngine, slot: LayerSlot): void => {
   if (revision !== slot.revision) return;
 
   slot.action?.stop().setEffectiveWeight(0);
-  slot.outgoingAction?.stop().setEffectiveWeight(0);
+  slot.outgoing?.action.stop().setEffectiveWeight(0);
   Object.assign(slot, createLayerSlot(slot.layer), { revision });
 };
 
@@ -503,72 +489,69 @@ const setWeightTarget = (
   duration: number,
   stop: boolean,
 ): void => {
-  slot.weightFrom = slot.weight;
-  slot.outScaleFrom = slot.outScale;
-  slot.weightTo = weight;
-  slot.weightElapsed = 0;
-  slot.weightDuration = duration;
   slot.stopWhenWeightZero = stop;
   if (duration === 0) {
+    slot.ramp = undefined;
     slot.weight = weight;
-    slot.outScale = weight;
+    if (slot.outgoing) slot.outgoing.scale = weight;
+  } else {
+    slot.ramp = {
+      from: slot.weight,
+      outFrom: slot.outgoing?.scale ?? 0,
+      to: weight,
+      elapsed: 0,
+      duration,
+    };
   }
 };
 
 const advanceLayerFade = (eng: LayerEngine, slot: LayerSlot, dt: number): void => {
-  if (slot.weightDuration > 0 && slot.weightElapsed < slot.weightDuration) {
-    slot.weightElapsed = Math.min(slot.weightDuration, slot.weightElapsed + dt);
-    const t = slot.weightElapsed / slot.weightDuration;
-    slot.weight = slot.weightFrom + (slot.weightTo - slot.weightFrom) * t;
-    slot.outScale = slot.outScaleFrom + (slot.weightTo - slot.outScaleFrom) * t;
-    if (slot.weightElapsed >= slot.weightDuration) {
-      slot.weight = slot.weightTo;
-      slot.outScale = slot.weightTo;
-      slot.weightDuration = 0;
-      if (slot.stopWhenWeightZero && slot.weight === 0) clearLayerSlot(eng, slot);
+  const { ramp } = slot;
+  if (ramp) {
+    ramp.elapsed += dt;
+    if (ramp.elapsed >= ramp.duration) {
+      setWeightTarget(slot, ramp.to, 0, slot.stopWhenWeightZero);
+      if (slot.stopWhenWeightZero) clearLayerSlot(eng, slot);
+    } else {
+      const t = ramp.elapsed / ramp.duration;
+      slot.weight = ramp.from + (ramp.to - ramp.from) * t;
+      if (slot.outgoing) slot.outgoing.scale = ramp.outFrom + (ramp.to - ramp.outFrom) * t;
     }
   }
-  if (slot.outgoingAction) {
-    const out = slot.outgoingAction,
-      duration = out.getClip().duration;
-    const elapsed = slot.outgoingTime + dt * out.timeScale;
-    slot.outgoingTime = poseTime(elapsed, duration, out.loop === THREE.LoopRepeat)[1]!;
+  const { outgoing } = slot;
+  if (outgoing) {
+    const { action } = outgoing;
+    const elapsed = outgoing.time + dt * action.timeScale;
+    outgoing.time = poseTime(
+      elapsed,
+      action.getClip().duration,
+      action.loop === THREE.LoopRepeat,
+    )[1]!;
   }
-  if (slot.fadeDuration > 0 && slot.fadeElapsed < slot.fadeDuration) {
-    slot.fadeElapsed = Math.min(slot.fadeDuration, slot.fadeElapsed + dt);
-    const t = slot.fadeElapsed / slot.fadeDuration;
-    slot.inWeight = t;
-    slot.outWeight = slot.outStartWeight * (1 - t);
-    if (slot.fadeElapsed >= slot.fadeDuration) {
-      slot.fadeDuration = 0;
-      slot.inWeight = 1;
-      slot.outWeight = 0;
-      slot.outStartWeight = 0;
-      slot.outgoingAction?.stop();
-      slot.outgoingAction?.setEffectiveWeight(0);
-      slot.outgoingAction = null;
-      slot.outgoingName = null;
-    }
+  if (!slot.fadeDuration) return;
+  slot.fadeElapsed = Math.min(slot.fadeDuration, slot.fadeElapsed + dt);
+  if (slot.fadeElapsed >= slot.fadeDuration) {
+    slot.fadeDuration = 0;
+    outgoing?.action.stop().setEffectiveWeight(0);
+    slot.outgoing = undefined;
   }
 };
 
-const slotIncoming = (slot: LayerSlot): number => (slot.action ? slot.weight * slot.inWeight : 0);
-
-const slotOutgoing = (slot: LayerSlot): number =>
-  slot.outgoingAction ? slot.outWeight * slot.outScale : 0;
+const fadeProgress = (slot: LayerSlot) =>
+  slot.fadeDuration ? slot.fadeElapsed / slot.fadeDuration : 1;
+const slotIncoming = (slot: LayerSlot) => (slot.action ? slot.weight * fadeProgress(slot) : 0);
+const slotOutgoing = (slot: LayerSlot) =>
+  slot.outgoing ? slot.outgoing.weight * (1 - fadeProgress(slot)) * slot.outgoing.scale : 0;
+const slotWeight = (slot: LayerSlot) =>
+  Math.min(1, Math.max(0, slotIncoming(slot) + slotOutgoing(slot)));
 
 const applySlotWeights = (slot: LayerSlot, scale: number): void => {
   slot.action?.setEffectiveWeight(slotIncoming(slot) * scale);
-  slot.outgoingAction?.setEffectiveWeight(slotOutgoing(slot) * scale);
-};
-
-const fullBodyOverride = (eng: LayerEngine): number => {
-  const full = eng.layers.full;
-  return Math.min(1, Math.max(0, slotIncoming(full) + slotOutgoing(full)));
+  slot.outgoing?.action.setEffectiveWeight(slotOutgoing(slot) * scale);
 };
 
 const syncAllLayerWeights = (eng: LayerEngine): void => {
-  const override = fullBodyOverride(eng);
+  const override = slotWeight(eng.layers.full);
   applySlotWeights(eng.layers.full, 1);
   for (const mask of eng.skeletonMasks.masks.values()) {
     const slot = eng.layers[mask.id]!;
@@ -641,14 +624,14 @@ function poseContributions(eng: LayerEngine) {
   const layers: AshfoxPoseLayer[] = [];
   if (!rig) return layers;
   const full = eng.layers.full;
-  if (full.action && !full.outgoingAction && full.action.getEffectiveWeight() === 1) {
+  if (full.action && !full.outgoing && full.action.getEffectiveWeight() === 1) {
     const { clip, selection } = poseBindings.get(full.action.getClip())!;
     return [{ clip, selection, seconds: full.time, weight: 1 }];
   }
   for (const [index, key] of eng.order.entries()) {
     const slot = eng.layers[key]!;
     const mask = eng.skeletonMasks.masks.get(key);
-    for (const action of [slot.outgoingAction, slot.action]) {
+    for (const action of [slot.outgoing?.action, slot.action]) {
       if (!action || !action.getEffectiveWeight()) continue;
       const source = action.getClip();
       const { clip, selection } = poseBindings.get(source)!;
@@ -671,7 +654,7 @@ function applyPose(eng: LayerEngine) {
       slot.action.time = slot.time;
       slot.action.paused = !slot.loop && slot.time === slot.duration;
     }
-    if (slot.outgoingAction) slot.outgoingAction.time = slot.outgoingTime;
+    if (slot.outgoing) slot.outgoing.action.time = slot.outgoing.time;
   }
 
   if (eng.paint) {
@@ -1129,24 +1112,19 @@ const validatePlayInputs = (
 };
 
 const prepareSlotTransition = (slot: LayerSlot, transitionDuration: number): void => {
-  const captured = Math.min(1, Math.max(0, slotIncoming(slot) + slotOutgoing(slot)));
-  slot.outgoingAction?.stop().setEffectiveWeight(0);
-  if (transitionDuration > 0 && slot.action !== null) {
-    slot.outgoingAction = slot.action;
-    slot.outgoingTime = slot.time;
-    slot.outgoingName = slot.clipName;
-    slot.outStartWeight = captured;
-    slot.outWeight = captured;
-    slot.inWeight = 0;
-    slot.slotIndex = slot.slotIndex === 0 ? 1 : 0;
+  const captured = slotWeight(slot);
+  slot.outgoing?.action.stop().setEffectiveWeight(0);
+  if (transitionDuration > 0 && slot.action) {
+    slot.outgoing = {
+      action: slot.action,
+      name: slot.clipName,
+      time: slot.time,
+      weight: captured,
+      scale: 1,
+    };
   } else {
-    slot.action?.stop();
-    slot.action?.setEffectiveWeight(0);
-    slot.outgoingAction = null;
-    slot.outgoingName = null;
-    slot.outStartWeight = 0;
-    slot.outWeight = 0;
-    slot.inWeight = transitionDuration > 0 ? 0 : 1;
+    slot.action?.stop().setEffectiveWeight(0);
+    slot.outgoing = undefined;
   }
   slot.fadeElapsed = 0;
   slot.fadeDuration = transitionDuration;
@@ -1314,6 +1292,7 @@ const startEngineClip = (
   if (revision !== slot.revision) return slot.action;
 
   prepareSlotTransition(slot, transitionDuration);
+  slot.slotIndex = index;
   const action = eng.mixer.clipAction(cached);
   applyAshfoxLoop(action, loop);
   action.reset();
@@ -1336,12 +1315,7 @@ const startEngineClip = (
   slot.generation = ++eng.generation;
 
   slot.weight = weight;
-  slot.weightFrom = weight;
-  slot.weightTo = weight;
-  slot.outScale = 1;
-  slot.outScaleFrom = 1;
-  slot.weightElapsed = 0;
-  slot.weightDuration = 0;
+  slot.ramp = undefined;
   slot.stopWhenWeightZero = false;
   syncAllLayerWeights(eng);
   enterActorClip(eng, slot, phaseMatch, revision);
@@ -1352,11 +1326,13 @@ const startEngineClip = (
 const readEngineLayerState = (eng: LayerEngine, layer: AshfoxActorLayer): AshfoxActorLayerState => {
   const slot = eng.layers[layer]!;
   const scale =
-    layer === 'full' ? 1 : (1 - fullBodyOverride(eng)) * eng.skeletonMasks.masks.get(layer)!.weight;
+    layer === 'full'
+      ? 1
+      : (1 - slotWeight(eng.layers.full)) * eng.skeletonMasks.masks.get(layer)!.weight;
   return {
     layer,
     clip: slot.clipName,
-    outgoingClip: slot.outgoingName,
+    outgoingClip: slot.outgoing?.name ?? null,
     time: slot.time,
     duration: slot.duration,
     cycle: slot.cycle,
