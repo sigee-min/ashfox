@@ -1074,7 +1074,8 @@ const missingBinding = (rig: TypedRigContract, motion: TypedMotion) => {
   return null;
 };
 
-const unavailableTarget = (rig: TypedRigContract, motion: TypedMotion) => {
+const unavailableTarget = (s: LowerScope, rig: TypedRigContract, motion: TypedMotion) => {
+  if (rig === s.tables.rigs[rig.symbol.key]) return null;
   const targets = [
     ...(motion.requiredJoints ?? []),
     ...motion.poses.flatMap((p) => p.entries.map((e) => e.target)),
@@ -1097,75 +1098,67 @@ const unavailableTarget = (rig: TypedRigContract, motion: TypedMotion) => {
   return missingBinding(rig, motion);
 };
 
-const selectActionMotions = (
-  s: LowerScope,
-  rigKey: string,
-  required: Readonly<Record<string, Readonly<{ purpose: MotionPurpose; binding?: string }>>>,
-  authored: Readonly<Record<string, TypedMotion>>,
-  span: SourceSpan,
-) => {
-  const actions = nullRecord<string>();
-  const selected = new Map<string, TypedMotion>();
-  let clips: TypedMotion[] | undefined;
-  for (const [action, { purpose, binding }] of Object.entries(required)) {
-    const candidates =
-      binding === undefined
-        ? (clips ??= Object.values(authored)).filter((clip) => clip.purpose === purpose)
-        : Object.hasOwn(authored, binding)
-          ? [authored[binding]!]
-          : [];
-    const matches = candidates.filter(
-      (clip) => clip.rig.key === rigKey && clip.purpose === purpose,
-    );
-    if (matches.length !== 1) {
-      const reason = matches.length ? 'ambiguous' : candidates.length ? 'incompatible' : 'missing';
-      return s.fail(
-        span,
-        `asset.${reason}-action`,
-        `Action "${action}" (${purpose}) is ${reason} on rig "${rigKey}".`,
-      );
-    }
-    const motion = matches[0]!;
-    const id = motionId('clip', motion.symbol.key);
-    actions[action] = id;
-    selected.set(id, motion);
-  }
-  const motions = [...selected.keys()].sort(compareText).map((id) => selected.get(id)!);
-  return { actions, motions };
-};
-
-const bindActions = (s: LowerScope, decl: AssetAssemblyDecl, rig: TypedRigContract) => {
-  const missing = (motion: TypedMotion) =>
-    rig === s.tables.rigs[rig.symbol.key] ? null : unavailableTarget(rig, motion);
-  const required = nullRecord<Readonly<{ purpose: MotionPurpose; binding?: string }>>();
-  const authored = nullRecord<TypedMotion>();
-  for (const entry of s.state.symbols.values()) {
-    const motion = s.tables.motions[entry.symbol.key];
-    if (motion && !missing(motion)) authored[entry.symbol.key] = motion;
-  }
-  const seen = new Set<string>();
+const resolveActions = (s: LowerScope, decl: AssetAssemblyDecl, rig: TypedRigContract) => {
+  const required = nullRecord<{ purpose: MotionPurpose; candidates: TypedMotion[] }>();
+  const implicit = nullRecord<TypedMotion[]>();
+  const bound = new Set<TypedMotion>();
   for (const { action, purpose, binding, span } of decl.motions) {
-    s.uniqueDup(seen, action, span, 'asset.duplicate-action', 'Action');
-    const key = binding ? s.resolve(binding, 'motion')?.symbol.key : undefined;
+    if (required[action]) s.dup(span, 'asset.duplicate-action', 'Action', action);
+    const key = binding && s.resolve(binding, 'motion')?.symbol.key;
     if (binding && !key) return null;
     const motion = key ? s.tables.motions[key] : undefined;
-    if (motion) {
-      const target = missing(motion);
+    if (motion && !bound.has(motion)) {
+      const target = unavailableTarget(s, rig, motion);
       if (target)
         return s.fail(
           span,
           'asset.incompatible-action',
           `Action "${action}" requires unavailable target "${target}".`,
         );
-      authored[motion.symbol.key] = motion;
+      bound.add(motion);
     }
     const role = purpose ?? motion?.purpose;
     if (!role) return s.fail(span, 'asset.missing-purpose', 'A bound motion needs a purpose.');
-    required[action] = { purpose: role, binding: key };
+    const candidates = motion ? [motion] : binding ? [] : (implicit[role] ??= []);
+    required[action] = { purpose: role, candidates };
   }
-  return decl.motions.length
-    ? selectActionMotions(s, rig.symbol.key, required, authored, decl.span)
-    : { actions: nullRecord<string>(), motions: [] as readonly TypedMotion[] };
+  return { required, implicit, bound };
+};
+
+const bindActions = (s: LowerScope, decl: AssetAssemblyDecl, rig: TypedRigContract) => {
+  const resolved = resolveActions(s, decl, rig);
+  if (!resolved) return null;
+  const { required, implicit, bound } = resolved;
+  for (const motion of bound) if (motion.purpose) implicit[motion.purpose]?.push(motion);
+  for (const { symbol } of Object.keys(implicit).length ? s.state.symbols.values() : []) {
+    const motion = s.tables.motions[symbol.key];
+    if (!motion?.purpose || bound.has(motion)) continue;
+    const candidates = implicit[motion.purpose];
+    if (candidates && !unavailableTarget(s, rig, motion)) candidates.push(motion);
+  }
+  const actions = nullRecord<string>();
+  const selected = new Map<string, AssetSymbolId>();
+  for (const [action, { purpose, candidates }] of Object.entries(required)) {
+    const matches = candidates.filter(
+      (motion) => motion.rig.key === rig.symbol.key && motion.purpose === purpose,
+    );
+    if (matches.length !== 1) {
+      const reason = matches.length ? 'ambiguous' : candidates.length ? 'incompatible' : 'missing';
+      return s.fail(
+        decl.span,
+        `asset.${reason}-action`,
+        `Action "${action}" (${purpose}) is ${reason} on rig "${rig.symbol.key}".`,
+      );
+    }
+    const symbol = matches[0]!.symbol;
+    const id = motionId('clip', symbol.key);
+    actions[action] = id;
+    selected.set(id, symbol);
+  }
+  return {
+    actions,
+    motions: [...selected.keys()].sort(compareText).map((id) => selected.get(id)!),
+  };
 };
 
 type StateSource = NonNullable<AssetAssemblyDecl['states']>;
@@ -1293,7 +1286,7 @@ export const buildAssetAssembly = (
     skeleton: skeleton.symbol,
     actions: selection.actions,
     ...(decl.states ? { states: buildStates(s, decl.states, rig) } : {}),
-    motions: selection.motions.map((m) => m.symbol),
+    motions: selection.motions,
     uses: typedUses,
     connections: buildAssemblyConnections(s, decl, instances, rig),
     ...(hitzones.length > 0 ? { hitzones } : {}),
