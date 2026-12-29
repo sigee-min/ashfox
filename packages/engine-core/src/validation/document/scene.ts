@@ -322,7 +322,7 @@ const resolveNodeSpec = (
   value: ContractRecord,
   path: string,
   context: ContractContext,
-): readonly [readonly string[], readonly string[], NodeKindValidator?] | null => {
+): readonly [readonly string[], readonly string[], NodeKindValidator?, string?] | null => {
   const kind = String(value.kind);
   if (kind === 'cube') {
     const bodyKey =
@@ -345,8 +345,7 @@ const resolveNodeSpec = (
     ];
   }
   if (hasOwn(NODE_SPECS, kind)) return NODE_SPECS[kind]!;
-  reject(context, `${path}.kind`, `Unsupported scene node kind "${kind}".`, 'scene.invalid_kind');
-  return [BASE_REQUIRED, BASE_OPTIONAL];
+  return [BASE_REQUIRED, BASE_OPTIONAL, undefined, kind];
 };
 
 const validateSceneNode = (value: unknown, path: string, context: ContractContext): void => {
@@ -356,8 +355,16 @@ const validateSceneNode = (value: unknown, path: string, context: ContractContex
   }
   const spec = resolveNodeSpec(value, path, context);
   if (!spec) return;
-  const [req, opt, validate] = spec;
+  const [req, opt, validate, unsupportedKind] = spec;
   const record = closedRecord(value, path, req, opt, context);
+  if (unsupportedKind !== undefined) {
+    reject(
+      context,
+      `${path}.kind`,
+      `Unsupported scene node kind "${unsupportedKind}".`,
+      'scene.invalid_kind',
+    );
+  }
   if (!record) return;
   validateCollisionBounds(record, path, context);
   expectString(record.id, `${path}.id`, context);
