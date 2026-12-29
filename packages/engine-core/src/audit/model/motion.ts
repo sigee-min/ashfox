@@ -260,6 +260,7 @@ export const evaluateMotionScore = (
   model: CompiledModel,
   obbs: readonly AuditObb[],
   restWorld: ReadonlyMap<string, WorldPose>,
+  held: string | undefined,
 ): number => {
   const clips = Object.values(model.animations).map((clip) => animationClipToBakedClip(clip));
   const bones = Object.values(model.scene.nodes).filter((node) => node.kind === 'bone');
@@ -273,7 +274,7 @@ export const evaluateMotionScore = (
       subScore(evaluateSilhouetteDelta(clips, samplers), 15) +
       subScore(evaluateCueSync(clips), 10),
   );
-  return hasHardMotionGateFailure(model, clips, bones, obbs, restWorld)
+  return hasHardMotionGateFailure(model, clips, bones, obbs, restWorld, held)
     ? Math.min(rawScore, GATE_FAIL_CAP)
     : rawScore;
 };

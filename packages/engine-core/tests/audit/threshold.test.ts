@@ -12,13 +12,14 @@ import { makeDirectoryConfig } from '../project/harness';
 import { loadStdLibsCached } from '../support/stdlibs';
 import { compileDirModel, minimalRootRig } from './harness';
 
-const compileModel = (y: number, waiver = '') => {
+const compileModel = (y: number, extra = '', joint = '', z = -8, mixed = false) => {
+  const rig = joint ? 'b.BipedRig' : 'R';
   const source = `ashfox 1
 model threshold_block {
   import "std/model/grain" as grains;
   import "std/core/palette/ramps" as paints;
-  ${waiver}
-  ${minimalRootRig()}
+  ${extra}
+  ${joint ? 'import "std/model/rig/biped" as b;' : minimalRootRig()}
   resource Skin : surface_contract { chart body { layout = box; coverage = opaque; } material = opaque; }
   surface stone: Skin {
     material = opaque;
@@ -30,19 +31,39 @@ model threshold_block {
     }
   }
   component Body {
-    requires rig skel: R; requires surface skin: Skin; bind bone root to skel.root;
-    geometry { bone root { cube body { at = (-8u, ${y}u, -8u); size = (16u, 16u, 16u); surface = skin.body; } } }
+    requires rig skel: ${rig}; requires surface skin: Skin; bind bone root to skel.${joint || 'root'};
+    ${mixed ? 'bind bone foot to skel.left_foot;' : ''}
+    geometry {
+      ${mixed ? 'bone foot { cube boot { at = (-30u,0u,-40u); size = (16u,16u,16u); surface = skin.body; } }' : ''}
+      bone root { cube body { at = (-8u, ${y}u, ${z}u); size = (16u, 16u, 16u); surface = skin.body; } }
+    }
   }
-  settings { density = 16; forward = north; profile = block; }
-  skeleton = S;
-  use body : Body { skel = R; skin = stone; }
+  settings { density = 16; forward = north; profile = ${joint ? 'prop' : 'block'}; }
+  skeleton = ${joint ? 'b.BipedSkeleton' : 'S'};
+  use body : Body { skel = ${rig}; skin = stone; }
 }`;
-  const product = compileDirModel(source, {
+  return compileDirModel(source, {
     name: 'audit-threshold',
     entryName: 'threshold_block',
   });
-  return { model: product.model, telemetry: product.telemetry };
 };
+
+for (const [joint, z, passes, extra] of [
+  ['left_foot', -8, true],
+  ['right_forearm', -8, true],
+  ['weapon', -17, true],
+  ['weapon', 0, false],
+  ['weapon', 0, false, 'mixed'],
+  ['weapon', -17, true, 'mixed'],
+  ['chest', 0, false, 'anchor'],
+] as const) {
+  const anchor =
+    'import "std/core/hook/combat" as c; anchor grip : c.WeaponGripAnchor { at = (0u,0u,0u); facing = south; hand = main; }';
+  const product = compileModel(3, extra === 'anchor' ? anchor : '', joint, z, extra === 'mixed');
+  const gates = evaluateAssetQuality(product).hardGates;
+  assert.equal(gates.find((g) => g.id === 'handheld_grip_alignment')?.passed, passes, joint);
+  assert.equal(gates.find((g) => g.id === 'ground_contact')?.passed, true, joint);
+}
 
 // Ground contact hard gate + waiver contract + invalid waiver rejection.
 const ungrounded = compileModel(2);

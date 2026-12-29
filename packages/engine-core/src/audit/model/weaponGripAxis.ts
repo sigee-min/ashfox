@@ -1,3 +1,4 @@
+import { compareText } from '@ashfox/internal-contracts';
 import {
   buildChannelLookup,
   localVectorOf,
@@ -8,20 +9,11 @@ import { cross3, normalize3, dot3, sub3 } from '../../math/vec3';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
 import type { BoneNode } from '../../model/scene';
-import type { AssetAuthoringTelemetry } from '../../model/telemetry';
+import type { AssetAuthoringTelemetry, RigSocketAuthoringTelemetry } from '../../model/telemetry';
 import { rotateVec3ByQuat } from '../../model/transform';
 import type { AuditGateIssue } from '../contract';
-import type { AuditObb } from './geometry';
+import { boneIsOrDescendsFrom, type AuditSceneGeometry } from './geometry';
 import { collectClipSampleTimes } from './poseObb';
-
-export interface HandheldSocket {
-  readonly bone: BoneNode;
-  readonly fromPort: string;
-  readonly toPort: string;
-}
-
-export const gripSocket = (telemetry?: AssetAuthoringTelemetry) =>
-  telemetry?.rigSockets?.find((s) => s.role === 'grip');
 
 export const checksAim = (purpose: import('../../model/motion').MotionPurpose | undefined) =>
   purpose === 'aim' || purpose === 'aim_rest';
@@ -41,28 +33,68 @@ const IDENTITY_AXES = {
   zAxis: [0, 0, 1] as Vec3,
 };
 
+export interface Equipment {
+  readonly sockets: readonly BoneNode[];
+  readonly primary: string | undefined;
+  readonly rigGrip: RigSocketAuthoringTelemetry | undefined;
+  readonly grip: AssetAuthoringTelemetry['grip'];
+  readonly standalone: boolean;
+  readonly mounted: boolean;
+  readonly conflict: boolean;
+  readonly aimBone: string | undefined;
+}
+
+export const resolveEquipment = (
+  model: CompiledModel,
+  scene: AuditSceneGeometry,
+  rawTelemetry?: AssetAuthoringTelemetry,
+): Equipment => {
+  const nodes = model.scene.nodes;
+  const sockets: BoneNode[] = [];
+  for (const socket of rawTelemetry?.sockets ?? []) {
+    const bone = nodes[socket.boneId];
+    if (bone?.kind === 'bone' && socket.role === 'grip') sockets.push(bone);
+  }
+  sockets.sort((a, b) => compareText(a.id, b.id));
+  const ownsGeometry = (id: string) =>
+    scene.obbs.some((o) => boneIsOrDescendsFrom(o.parentId, id, scene.boneParents));
+  const held = Object.values(nodes).find(
+    (n) => n.kind === 'bone' && n.role === 'prop' && n.attachment === 'held' && ownsGeometry(n.id),
+  );
+  const rigGrip = rawTelemetry?.rigSockets?.find(
+    (s) => s.role === 'grip' && (held ? s.jointId === held.id : ownsGeometry(s.jointId)),
+  );
+  // An assisting socket can sort before the held item in a two-hand assembly.
+  const mount = held && sockets.find((b) => boneIsOrDescendsFrom(b.id, held.id, scene.boneParents));
+  const primary = mount?.id ?? held?.id ?? sockets[0]?.id ?? rigGrip?.jointId;
+  const standalone = model.profile === 'prop' && Boolean(rawTelemetry?.grip || primary);
+  const worn =
+    rawTelemetry?.armor ||
+    (scene.obbs.length > 0 &&
+      scene.obbs.every((o) => o.jointRole && o.jointRole !== 'root' && o.jointRole !== 'prop'));
+  return {
+    sockets,
+    primary,
+    rigGrip: rigGrip?.jointId === primary ? rigGrip : undefined,
+    grip: rawTelemetry?.grip,
+    standalone,
+    mounted: model.profile === 'prop' && (standalone || worn),
+    conflict: Boolean(rawTelemetry?.armor && rawTelemetry.grip),
+    aimBone: model.profile !== 'prop' && (sockets.length || held) ? primary : undefined,
+  };
+};
+
 const resolveStandaloneGripFrame = (
-  sockets: readonly HandheldSocket[],
-  rawTelemetry: AssetAuthoringTelemetry | undefined,
+  { grip, rigGrip, primary }: Equipment,
   restWorld: ReadonlyMap<string, WorldPose>,
 ): GripFrame => {
-  if (rawTelemetry?.grip) {
-    const { origin, normal } = rawTelemetry.grip;
+  if (grip) {
+    const { origin, normal } = grip;
     const zAxis = normalize3(normal);
     const up: Vec3 = Math.abs(zAxis[1]) > 0.99 ? [0, 0, -1] : [0, 1, 0];
     const xAxis = normalize3(cross3(up, zAxis));
     return { origin, xAxis, yAxis: cross3(zAxis, xAxis), zAxis, jointPose: undefined };
   }
-  if (sockets.length > 0) {
-    const first = sockets[0]!;
-    const jointPose = restWorld.get(first.bone.id);
-    return {
-      origin: jointPose ? [0, 0, 0] : first.bone.transform.pivot,
-      ...IDENTITY_AXES,
-      jointPose,
-    };
-  }
-  const rigGrip = gripSocket(rawTelemetry);
   if (rigGrip) {
     return {
       origin: rigGrip.origin,
@@ -72,33 +104,22 @@ const resolveStandaloneGripFrame = (
       jointPose: restWorld.get(rigGrip.jointId),
     };
   }
-  throw new Error('Standalone item requires a declared grip anchor with an axis.');
+  return { origin: [0, 0, 0], ...IDENTITY_AXES, jointPose: restWorld.get(primary!) };
 };
 
-export const isPrimaryAxisMainHandWeapon = (
-  model: CompiledModel,
-  sockets: readonly HandheldSocket[],
-  rawTelemetry?: AssetAuthoringTelemetry,
-): boolean =>
-  model.profile === 'prop' &&
-  !sockets.some((s) => {
-    const owner = s.bone.parentId && model.scene.nodes[s.bone.parentId];
-    return owner && owner.kind === 'bone' && owner.limb === 'arm';
-  }) &&
-  Boolean(rawTelemetry?.grip || gripSocket(rawTelemetry) || sockets.length);
-
-/** Enforce canonical -Z tip extent in HandGrip space for standalone main-hand weapons. */
+/** Enforce canonical -Z extent on the held subtree, independently of worn geometry. */
 export const checkStandaloneWeaponAxis = (
   model: CompiledModel,
-  sockets: readonly HandheldSocket[],
-  solids: readonly AuditObb[],
+  equipment: Equipment,
+  scene: AuditSceneGeometry,
   restWorld: ReadonlyMap<string, WorldPose>,
-  rawTelemetry?: AssetAuthoringTelemetry,
 ): AuditGateIssue | null => {
-  if (!isPrimaryAxisMainHandWeapon(model, sockets, rawTelemetry) || solids.length === 0) {
-    return null;
-  }
-  const gripFrame = resolveStandaloneGripFrame(sockets, rawTelemetry, restWorld);
+  if (!equipment.standalone) return null;
+  const { primary } = equipment;
+  const solids = scene.obbs.filter(
+    (o) => !o.isPlane && (!primary || boneIsOrDescendsFrom(o.parentId, primary, scene.boneParents)),
+  );
+  const gripFrame = resolveStandaloneGripFrame(equipment, restWorld);
   let maxNegZ = 0;
   let maxPosZ = 0;
   let maxAbsXY = 0;
@@ -128,26 +149,11 @@ export const checkStandaloneWeaponAxis = (
   };
 };
 
-/** Resolve the primary weapon socket/aim bone id for a non-prop character rig. */
-export const findWeaponAimBoneId = (
-  model: CompiledModel,
-  sockets: readonly HandheldSocket[],
-): string | null => {
-  if (model.profile === 'prop') return null;
-  if (sockets.length > 0) return sockets[0]!.bone.id;
-  return (
-    Object.values(model.scene.nodes).find(
-      (n) => n.kind === 'bone' && n.role === 'prop' && n.attachment === 'held',
-    )?.id ?? null
-  );
-};
-
 /** Enforce forward/upright -Z weapon tip orientation (dir.z <= +0.20) in stance/cast/aim clips. */
 export const checkWeaponForwardInStanceClips = (
   model: CompiledModel,
-  sockets: readonly HandheldSocket[],
+  weaponBoneId: string | undefined,
 ): AuditGateIssue | null => {
-  const weaponBoneId = findWeaponAimBoneId(model, sockets);
   if (!weaponBoneId) return null;
   for (const clip of Object.values(model.animations)) {
     if (!checksAim(clip.purpose)) continue;

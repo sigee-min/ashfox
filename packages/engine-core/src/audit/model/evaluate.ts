@@ -1,3 +1,4 @@
+import { resolveEquipment } from './weaponGripAxis';
 import type { AuditWaivers } from '../gates';
 import {
   gradeForAudit,
@@ -41,14 +42,23 @@ export const evaluateAssetQuality = (
   const threshold = options.threshold ?? DEFAULT_AUDIT_THRESHOLD;
   const telemetryAvailable = input.telemetry !== undefined;
   const raster = analyzeRasterStats(scene, model.textures);
-  const measured = evaluateHardGates(profile, scene, raster, model, input.telemetry, restWorld);
+  const equipment = resolveEquipment(model, scene, input.telemetry);
+  const measured = evaluateHardGates(
+    profile,
+    scene,
+    raster,
+    model,
+    input.telemetry,
+    equipment,
+    restWorld,
+  );
   const hardGates = applyWaivers(
     model.profile ? measured : measured.filter((g) => g.id !== 'profile_structural_minimum'),
     input.telemetry?.waivers,
   );
   const form = evaluateFormPillar(profile, scene, anatomy, model.forward);
   const texture = evaluateTexturePillar(profile, input.telemetry, model.forward, raster);
-  const rig = evaluateRigPillar(profile, model, scene, raster, restWorld);
+  const rig = evaluateRigPillar(profile, model, scene, raster, restWorld, equipment.aimBone);
   const rawScore = form.pillar.score + texture.pillar.score + rig.pillar.score;
   const score = Math.max(0, Math.min(100, Math.round(rawScore)));
   const allGatesPassed = hardGates.every((g) => g.passed || !!g.waivedReason);

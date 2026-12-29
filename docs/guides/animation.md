@@ -218,6 +218,13 @@ Add the weighted parent-local sample minus reference translation. Postmultiply
 the current rotation by the shortest weighted inverse-reference times sample
 rotation, then normalize. Keep scale. Remove an interrupted contribution immediately.
 
+For a standalone skinned wearable, use `profile = prop;` and bind the geometry
+to the joints it follows, such as the feet, forearm or chest. Keep the complete
+skeleton and leave unused grip sockets empty. No grip anchor or locomotion clip
+is required. A main grip anchor declares a handheld item and conflicts with
+armour piece metadata. In a mixed prop, bind the weapon to its held joint or
+connect it to the grip so only the weapon contributes to the forward tip check.
+
 Mount equipment at `main_hand` or `off_hand`. Use `armor_shoulder_l`, `armor_shoulder_r`,
 `armor_back` and `armor_waist` for armor. Effect sockets such as `muzzle` and `cast_point`
 and support targets are excluded from equipment slots. In `std/model/prop/weapon`,
