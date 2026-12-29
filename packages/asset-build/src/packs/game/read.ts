@@ -1,7 +1,7 @@
-import { digest } from '../../shared/digest';
+import { decodeStrictUtf8, digest, isSha256Hex } from '../../shared/digest';
 import { BuildFailure } from '../../bundle/contract';
 import type { GameAssetManifest } from './contract';
-import { hasExactContractKeys, isClosedContractRecord } from '@ashfox/internal-contracts';
+import { isClosedContractRecord } from '@ashfox/internal-contracts';
 import {
   isDeliveryPath,
   readImpactMatrix,
@@ -15,21 +15,18 @@ import {
 type GameFileWire = GameAssetWire['files'][number];
 type Reference = (path: unknown, extension: string) => void;
 
-const SHA256_HEX = /^[a-f0-9]{64}$/;
 const ASSET_ID = /^[a-z][a-z0-9_.:/-]{0,127}$/;
 
 const fail = (message: string): never => {
   throw new BuildFailure('output.integrity', 'Game manifest: ' + message, 3);
 };
 
-export const readClosedRecord = (
-  value: unknown,
-  keys: readonly string[],
-  onFail: (message: string) => never,
-): Readonly<Record<string, unknown>> => {
-  if (!isClosedContractRecord(value)) return onFail('Expected record');
-  if (!hasExactContractKeys(value, new Set(keys))) onFail('Unexpected fields');
-  return value;
+const validateFileEntry = (f: GameFileWire, allPaths: Set<string>, label: string): void => {
+  const lower = f.path.toLowerCase();
+  if (!isDeliveryPath(f.path) || allPaths.has(lower) || !isSha256Hex(f.sha256)) {
+    return fail(label);
+  }
+  allPaths.add(lower);
 };
 
 /** File records are closed and typed by the wire schema; this adds pack path and digest rules. */
@@ -40,16 +37,9 @@ const readAssetFilePaths = (
   if (files.length > 8192) return fail('Invalid files');
   const paths = new Map<string, number>();
   for (const f of files) {
-    const lower = f.path.toLowerCase();
-    if (
-      !isDeliveryPath(f.path) ||
-      f.path === 'manifest.json' ||
-      allPaths.has(lower) ||
-      !SHA256_HEX.test(f.sha256)
-    )
-      return fail('Invalid file record');
+    if (f.path === 'manifest.json') return fail('Invalid file record');
+    validateFileEntry(f, allPaths, 'Invalid file record');
     paths.set(f.path, f.byteLength);
-    allPaths.add(lower);
   }
   return paths;
 };
@@ -116,14 +106,6 @@ const validateManifestAsset = (asset: GameAssetWire, allPaths: Set<string>): voi
     fail('Incomplete file references');
 };
 
-const validateFileEntry = (f: GameFileWire, allPaths: Set<string>, label: string): void => {
-  const lower = f.path.toLowerCase();
-  if (!isDeliveryPath(f.path) || allPaths.has(lower) || !SHA256_HEX.test(f.sha256)) {
-    return fail(label);
-  }
-  allPaths.add(lower);
-};
-
 const isSharedTexPath = (p: string) =>
   (p.startsWith('textures/') || p.startsWith('shared/')) && p.endsWith('.png');
 
@@ -167,10 +149,7 @@ export const readGameAssetManifest = (
     if (read) {
       try {
         const bytes = checkedPackBytes(manifest, read);
-        const doc = readSpriteAtlas(
-          JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
-          wire,
-        );
+        const doc = readSpriteAtlas(JSON.parse(decodeStrictUtf8(bytes)), wire);
         const png = checkedPackBytes(image, read);
         const size = readPngBytesDimensions(png);
         if (size?.width !== doc.width || size.height !== doc.height || !validatePngBytes(png))
@@ -194,9 +173,7 @@ function checkImpactFile(
     if (read) {
       try {
         readImpactMatrix(
-          JSON.parse(
-            new TextDecoder('utf-8', { fatal: true }).decode(checkedPackBytes(wire.impacts, read)),
-          ),
+          JSON.parse(decodeStrictUtf8(checkedPackBytes(wire.impacts, read))),
           wire.assets,
         );
       } catch (error) {

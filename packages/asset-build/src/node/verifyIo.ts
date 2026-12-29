@@ -1,9 +1,12 @@
-import { compareText } from '@ashfox/internal-contracts';
+import {
+  compareText,
+  hasExactContractKeys,
+  isClosedContractRecord,
+} from '@ashfox/internal-contracts';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { BuildFailure, type FileRecord } from '../bundle/contract';
-import { readClosedRecord } from '../packs/game/read';
-import { json } from '../shared/digest';
+import { decodeStrictUtf8, json } from '../shared/digest';
 import { noLinks } from './paths';
 
 export const fail = (message: string): never => {
@@ -13,10 +16,11 @@ export const fail = (message: string): never => {
 export const record = (
   value: unknown,
   keys: readonly string[],
-): Readonly<Record<string, unknown>> => readClosedRecord(value, keys, fail);
-
-export const isHash = (value: unknown): value is string =>
-  typeof value === 'string' && /^[0-9a-f]{64}$/u.test(value);
+): Readonly<Record<string, unknown>> => {
+  if (!isClosedContractRecord(value)) return fail('Expected record');
+  if (!hasExactContractKeys(value, new Set(keys))) fail('Unexpected fields');
+  return value;
+};
 
 const shouldCacheBytes = (file: string): boolean =>
   file.endsWith('.wav') || path.basename(file) === 'manifest.json';
@@ -52,15 +56,13 @@ export const sameFileRecords = (
       file.byteLength === right[index]!.byteLength,
   );
 
-const STRICT_UTF8_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-
 export const readJson = (file: string, cache?: Map<string, Buffer>): unknown => {
   noLinks(file);
   if (fs.statSync(file).size > 4 * 1024 * 1024) return fail('Oversized metadata');
   const bytes = cache ? readCachedBytes(file, cache) : fs.readFileSync(file);
   let text: string;
   try {
-    text = STRICT_UTF8_DECODER.decode(bytes);
+    text = decodeStrictUtf8(bytes);
   } catch {
     return fail(`Metadata must be valid UTF-8: ${file}`);
   }

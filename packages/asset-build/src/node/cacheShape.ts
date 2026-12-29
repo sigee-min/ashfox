@@ -1,6 +1,7 @@
 import { isDeliveryPath, type Sha256Digest } from '@ashfox/engine-core/exports/nonWorld';
 import { isClosedContractRecord } from '@ashfox/internal-contracts';
 import { ASSET_BUILD_KINDS } from '../entries/table';
+import { isSha256Hex } from '../shared/digest';
 
 export type Guard<T> = (value: unknown) => value is T;
 type GuardResult<G> = G extends Guard<infer T> ? T : never;
@@ -11,7 +12,6 @@ const number = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value);
 const count = (value: unknown): value is number =>
   number(value) && Number.isSafeInteger(value) && value >= 0;
-const hash = (value: unknown): value is string => text(value) && /^[a-f0-9]{64}$/u.test(value);
 const sha256Digest = (value: unknown): value is Sha256Digest =>
   text(value) && /^sha256:[a-f0-9]{64}$/u.test(value);
 
@@ -32,7 +32,7 @@ const dictionary =
   <T>(check: Guard<T>): Guard<Record<string, T>> =>
   (value): value is Record<string, T> =>
     isClosedContractRecord(value) &&
-    Object.entries(value).every(([key, item]) => hash(key) && check(item));
+    Object.entries(value).every(([key, item]) => isSha256Hex(key) && check(item));
 
 const literal =
   <const T extends readonly (string | number | boolean | null)[]>(...values: T): Guard<T[number]> =>
@@ -67,7 +67,7 @@ export const cacheShape = {
   text,
   number,
   count,
-  hash,
+  hash: isSha256Hex,
   sha256Digest,
   safePath: isDeliveryPath,
   fields,

@@ -18,7 +18,7 @@ import {
 } from '@ashfox/engine-core/exports/nonWorld';
 import { BuildFailure, type Snapshot } from '../bundle/contract';
 import { toBuildFailure } from '../bundle/failure';
-import { digest, json } from '../shared/digest';
+import { decodeStrictUtf8, digest, json } from '../shared/digest';
 import {
   WORKSPACE_CONFIG_FILES,
   isExcludedWorkspaceSubtree,
@@ -65,8 +65,6 @@ const evaluateConfiguration = (file: string): string => {
 
 const EXECUTABLE_WORKSPACE_FILE = '.ashfoxworkspace.mjs';
 
-const STRICT_UTF8_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-
 const readText = (file: string, limit: number): string => {
   noLinks(file);
   const before = fs.statSync(file);
@@ -83,7 +81,7 @@ const readText = (file: string, limit: number): string => {
     ) {
       throw new BuildFailure('source.changed', file);
     }
-    return canonicalSourceNewlines(STRICT_UTF8_DECODER.decode(bytes));
+    return canonicalSourceNewlines(decodeStrictUtf8(bytes));
   } finally {
     fs.closeSync(descriptor);
   }

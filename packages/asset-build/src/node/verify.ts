@@ -10,10 +10,10 @@ import {
   bundleHashOf,
   isBundleEnvelope,
 } from '../bundle/receipt';
-import { digest, json } from '../shared/digest';
+import { digest, isSha256Hex, json } from '../shared/digest';
 import { contained, noLinks } from './paths';
 import { verifyCatalogAsset, verifyReceiptFiles } from './verifyAssets';
-import { fail, isHash, readJson, record, sameTextList } from './verifyIo';
+import { fail, readJson, record, sameTextList } from './verifyIo';
 
 const readValidatedReceipt = (
   directory: string,
@@ -31,8 +31,8 @@ const readValidatedReceipt = (
   if (
     !isBundleEnvelope(r, BUNDLE_RECEIPT) ||
     typeof r.sourceHash !== 'string' ||
-    !isHash(r.requestKey) ||
-    !isHash(r.catalogHash) ||
+    !isSha256Hex(r.requestKey) ||
+    !isSha256Hex(r.catalogHash) ||
     typeof r.toolchain !== 'string' ||
     !Array.isArray(r.files)
   )
@@ -53,7 +53,7 @@ export const verifyBundle = (
   options?: VerifyBundleOptions,
 ): { receipt: Receipt; catalog: Catalog } => {
   noLinks(directory);
-  if (!isHash(hash)) return fail('Invalid bundle hash');
+  if (!isSha256Hex(hash)) return fail('Invalid bundle hash');
   const r = readValidatedReceipt(directory, hash);
   const fileCache = new Map<string, Buffer>();
   const { names, fileRecords } = verifyReceiptFiles(directory, r.files as unknown[], fileCache);
@@ -110,7 +110,7 @@ export const verifyCurrent = (output: string, options?: VerifyBundleOptions) => 
     'version',
     'bundleHash',
   ]);
-  if (!isBundleEnvelope(current, BUNDLE_CURRENT) || !isHash(current.bundleHash))
+  if (!isBundleEnvelope(current, BUNDLE_CURRENT) || !isSha256Hex(current.bundleHash))
     return fail('Invalid pointer');
   const hash = current.bundleHash as string,
     directory = path.join(output, 'bundles', hash);

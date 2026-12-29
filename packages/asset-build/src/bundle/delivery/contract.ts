@@ -11,7 +11,7 @@ import {
   type HooksDocument,
   type NonWorldExportProduct,
 } from '@ashfox/engine-core/exports/nonWorld';
-import { encodeUtf8 } from '@ashfox/internal-contracts';
+import { encodeUtf8, isClosedContractRecord } from '@ashfox/internal-contracts';
 import { json } from '../../shared/digest';
 import {
   BuildFailure,
@@ -110,9 +110,6 @@ export const appendHooksArtifact = (
   return files;
 };
 
-const isJsonRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
 /**
  * Non-error export validation findings (an error finding already aborts the
  * export) become build warnings tagged with the delivery target, so the CLI
@@ -147,7 +144,7 @@ export const collectBundleArtifacts = (
     if (file.kind === 'blob-copy') throw new BuildFailure('export.unresolved', file.path);
     if (extractLineage && file.path === 'ashfox-lineage.json' && file.kind === 'json') {
       const parsed: unknown = JSON.parse(file.text);
-      if (isJsonRecord(parsed)) {
+      if (isClosedContractRecord(parsed)) {
         lineageTemplate = parsed;
         continue;
       }

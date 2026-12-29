@@ -1,3 +1,4 @@
+import { decodeUtf8 } from '@ashfox/internal-contracts';
 import { readGameAssetsManifest } from '../../../../library/sdk/spec/gameManifest';
 import type { ModelBlock } from '../../../../library/sdk/spec/gameNested';
 import {
@@ -13,6 +14,7 @@ import type {
   RegionalFileRef,
   RegionalVoxelDirectory,
 } from '../../../../library/sdk/spec/regionalIndex';
+import { decodeStrictUtf8 } from '../../shared/digest';
 
 export const refuse = (message: string): never => {
   throw new Error(`Regional output refused: ${message}`);
@@ -26,9 +28,7 @@ export function blockMasks(header: RegionalHeader, read: (file: RegionalFileRef)
   const file = manifests[0];
   if (!file) return masks;
   if (manifests.length !== 1 || file.path !== file.role) refuse('ambiguous game manifest');
-  const pack = readGameAssetsManifest(
-    JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(read(file))),
-  );
+  const pack = readGameAssetsManifest(JSON.parse(decodeStrictUtf8(read(file))));
   for (const asset of pack.assets) {
     const { block } = asset as { block?: ModelBlock };
     if (block) masks.set(asset.id, block.mask);
@@ -55,7 +55,7 @@ export const checkWorldFiles = (
 ): void => {
   const textOf = (path: string): string => {
     if (!files.includes(path)) refuse(`${path} is missing`);
-    return Buffer.from(read(path)).toString('utf8');
+    return decodeUtf8(read(path));
   };
   const pointer = JSON.parse(textOf('current.json')) as RegionalPointer;
   const { generation } = pointer;
@@ -66,7 +66,7 @@ export const checkWorldFiles = (
     if (!files.includes(under + path)) refuse(`${under}${path} is missing`);
     return read(under + path);
   };
-  const listed = readRegionalIndex(new TextDecoder().decode(joinRegionalFile(index, part)));
+  const listed = readRegionalIndex(decodeUtf8(joinRegionalFile(index, part)));
   const masks = blockMasks(listed.header, (file) => joinRegionalFile(file, part));
   for (const { voxels } of listed.header.archetypes) if (voxels) checkBlockNames(voxels, masks);
   for (const { voxels } of listed.tiles.values()) if (voxels) checkBlockNames(voxels, masks);
