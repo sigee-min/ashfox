@@ -652,7 +652,7 @@ const solveFrameGroup = (
   }
   for (const item of activeLocked) {
     if (!solveLimbOnFrame(frame, item.plan, item.sample, item.target, 1, 1, worldBuf)) continue;
-    levelEndJointForPlan(frame, item.plan, item.sample.authoredFootWorldQuat, rigIndex, worldBuf);
+    orientEndJointForPlan(frame, item.plan, item.sample.authoredFootWorldQuat, rigIndex, worldBuf);
   }
 };
 
@@ -775,18 +775,32 @@ const refineNearExtensionMidpoints = (
     inserted += 1;
   }
 };
-const levelEndJointForPlan = (
+const orientEndJointForPlan = (
   frame: IkSampledFrame,
   plan: PreparedConstraintPlan,
   authoredFootWorldQuat: Quat,
   rigIndex: RigJointIndex,
   worldBuf: Map<string, WorldPose>,
+  swing = false,
 ): void => {
   if (!plan.geo.endJoint.channels.includes('rotation')) return;
   writeWorldTransforms(rigIndex, frame.pose, worldBuf);
   const lowerWorld = worldBuf.get(plan.geo.lowerJoint.id);
   if (!lowerWorld) return;
-  const targetFootWorld = levelFootWorldQuat(plan.geo, authoredFootWorldQuat);
+  let targetFootWorld = levelFootWorldQuat(plan.geo, authoredFootWorldQuat);
+  if (swing) {
+    const foot = worldBuf.get(plan.geo.endJoint.id)!;
+    const lift = Math.max(0, foot.pos[1] - plan.geo.groundY - plan.geo.soleOffsetY);
+    // IK has no toe marker. Limit the longest standard toe's arc length to the available lift.
+    const limit = lift / Math.hypot(3.25, plan.geo.soleOffsetY);
+    const relative = mulQuat(conjugateQuat(targetFootWorld), foot.quat);
+    const [x, y, z] = rotateVec3ByQuat([0, 0, -1], relative);
+    const pitch = Math.atan2(y, Math.hypot(x, z));
+    targetFootWorld = mulQuat(
+      targetFootWorld,
+      quatFromAxisAngle([1, 0, 0], Math.max(-limit, Math.min(limit, pitch))),
+    );
+  }
   blendRotation(
     frame,
     plan.geo.endJoint.id,
@@ -862,11 +876,10 @@ const solvePlanAtFrame = (
   if (!plan.exactReach) return;
   const { constraint } = plan;
   const indexed = constraint.kind === 'gait' && constraint.bodyId !== undefined;
-  // Traveling feet follow the gait through swing. Only the ground pin ends at toe-off.
-  const traveling = constraint.kind === 'gait' && length3(constraint.groundVelocity) > EPS;
-  if (!indexed && !traveling && target.weight === 0) return;
+  const swing = !indexed && target.weight === 0;
+  if (swing && (constraint.kind !== 'gait' || length3(constraint.groundVelocity) <= EPS)) return;
   markLockedAncestors(plan.geo.endJoint.id, rigIndex, lockedJoints);
-  levelEndJointForPlan(frame, plan, sample.authoredFootWorldQuat, rigIndex, worldBuf);
+  orientEndJointForPlan(frame, plan, sample.authoredFootWorldQuat, rigIndex, worldBuf, swing);
   if (indexed) checkLimbLimits(frame, plan, frameIndex);
 };
 

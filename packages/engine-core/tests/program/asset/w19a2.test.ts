@@ -1366,10 +1366,14 @@ for (const skel of 'Biped,GoblinBiped,DwarfBiped,WarlordBiped,TrollBiped'
     assert.ok(cues.every((c) => c.name === 'footstep_default'));
     if (skel === 'BipedSkeleton' && clip.purpose === 'stride') {
       const sample = prepareBonePoseSampler(prod!.model.scene.nodes, buildChannelLookup(clip));
+      const rolling = new Set<string>();
       for (let ms = 0; ms <= Math.round(clip.durationSeconds * 1000); ms++) {
         const pose = sample(ms / 1000);
         for (const side of ['left', 'right']) {
           const foot = pose.get(side + '_foot')!;
+          const heel = worldPointOf(foot, [0, -1.5, 1.8]);
+          const toe = worldPointOf(foot, [0, -1.5, -2.2]);
+          if (heel[1] - toe[1] > 1) rolling.add(side);
           for (const x of [-1.9, 2.1]) {
             for (const z of [-2.2, -3.25, 1.8]) {
               const [, y] = worldPointOf(foot, [side === 'left' ? -x : x, -1.5, z]);
@@ -1378,6 +1382,7 @@ for (const skel of 'Biped,GoblinBiped,DwarfBiped,WarlordBiped,TrollBiped'
           }
         }
       }
+      assert.equal(rolling.size, 2, `${short} should roll off the toe during swing`);
     }
   }
 }
