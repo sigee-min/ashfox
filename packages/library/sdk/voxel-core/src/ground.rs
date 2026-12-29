@@ -196,7 +196,12 @@ impl World<'_> {
         ]))
     }
     #[inline]
-    fn near_tick(&self, p: Tick, pending: bool, tile: usize) -> Result<Option<(u16, u16)>, Error> {
+    pub(crate) fn near_tick(
+        &self,
+        p: Tick,
+        pending: bool,
+        tile: usize,
+    ) -> Result<Option<(u16, u16)>, Error> {
         let (key, j) = address_tick(p);
         let i = if self.tiles.get(tile).is_some_and(|t| t.key == key.1) {
             tile
@@ -266,6 +271,15 @@ impl World<'_> {
         }
         Ok(())
     }
+    pub(crate) fn terrain_cover(
+        &self,
+        point: Tick,
+        pending: bool,
+        left: &mut usize,
+    ) -> Result<u64, Error> {
+        Ok(self.sky_column(point, pending, left, false)?.covered)
+    }
+
     /// Committed sky and block light at a model, including the terrain at its world cell.
     pub fn model_light(&self, cell: Cell) -> Result<u16, Error> {
         let (key, j) = cell.address();
@@ -278,7 +292,7 @@ impl World<'_> {
         let roof = shift(shift(point, 3)?, 3)?;
         let mut left = self.budget.steps;
         // Above terrain the renderer already has the full outdoor light field.
-        if self.sky_column(roof, false, &mut left, false)?.covered == 0 {
+        if self.terrain_cover(roof, false, &mut left)? == 0 {
             return Ok(255);
         }
         let ground = self.near_tick(point, false, usize::MAX)?.map_or(0, |v| v.0);
@@ -391,7 +405,7 @@ fn affects(old: u16, from: u16, to: u16, loss: u16) -> bool {
 // placement. Keys are independent of draw ownership and directory order.
 #[derive(Default)]
 pub(crate) struct Occluders {
-    placed: BTreeMap<[i32; 2], Vec<usize>>,
+    pub(crate) placed: BTreeMap<[i32; 2], Vec<usize>>,
     pub(crate) decks: BTreeMap<[i32; 2], [i32; 2]>,
 }
 impl Occluders {

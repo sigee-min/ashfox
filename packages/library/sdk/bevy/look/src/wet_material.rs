@@ -401,9 +401,11 @@ fn fragment(
 ) -> FragmentOutput {
     var in = vertex_output;{BEFORE_SAMPLE}
     var here = wet;
+    var sky = 1.;
     @if(ASHFOX_VOXEL_PAGES) {
         let visibility = voxel_visibility(get_tag(in.instance_index), in.color.rgb, u32(round(in.uv_b.y)));
         in.color = vec4<f32>(vec3<f32>(visibility.x), in.color.a);
+        sky = visibility.z;
         here.surface_wetness *= visibility.y;
         here.puddle_coverage *= visibility.y;
         here.rain_intensity *= visibility.y;
@@ -539,10 +541,8 @@ fn fragment(
     }
     pbr_input.N = wet_res.normal;
     @if(ASHFOX_INSTANCE_FACTORS) {
-        let sky = f32(u32(round(in.uv_b.x)) >> 12u) / 255.;
+        sky = f32(u32(round(in.uv_b.x)) >> 12u) / 255.;
         let block = f32(u32(round(in.uv_b.y)) >> 16u) / 15.;
-        pbr_input.diffuse_occlusion *= sky;
-        pbr_input.specular_occlusion *= sky;
         pbr_input.material.emissive += vec4(pbr_input.material.base_color.rgb * (block * block / 3.141593), 0.);
     }
 
@@ -552,6 +552,10 @@ fn fragment(
             let emission = pbr_input.material.emissive;
             out.color = room_light(room,pbr_input,emission.rgb*mix(1.0,view.exposure,emission.a));
         } else {
+            // Only outdoor PBR samples the sky. Room lighting already resolves
+            // its apertures and applies diffuse occlusion to local lamps too.
+            pbr_input.diffuse_occlusion *= sky;
+            pbr_input.specular_occlusion *= sky;
             out.color = apply_pbr_lighting(pbr_input);
         }
     } else {
@@ -570,7 +574,7 @@ fn fragment(
             wet_res.perceptual_roughness,
         ) * view.exposure;
         let fr = clamp(wet_res.pool_mask * ashfox_wet_fresnel(max(dot(v, wet_res.normal), 0.0)), 0.0, 1.0);
-        out.color = vec4<f32>(mix(out.color.rgb, sky_miss, fr), out.color.a);
+        out.color = vec4<f32>(mix(out.color.rgb, sky_miss * sky, fr), out.color.a);
     }
 {AFTER_LIGHTING}    out.color = main_pass_post_lighting_processing(pbr_input, out.color);
     return out;

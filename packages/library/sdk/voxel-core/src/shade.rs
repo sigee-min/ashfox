@@ -16,10 +16,45 @@ fn corners(field: &[u8], p: i32, u: i32, v: i32) -> u8 {
 }
 
 impl World<'_> {
+    // A ground brick supplies samples to the one-cell halo of nearby shells.
+    fn touch_shells(&mut self, [x, y, z]: [i32; 3]) -> Result<(), Error> {
+        for bx in x - 1..=x + 1 {
+            for bz in z - 1..=z + 1 {
+                let key = [bx, bz];
+                let Some(list) = self.occluders.placed.get(&key) else {
+                    continue;
+                };
+                for n in 0..list.len() {
+                    let i = self.occluders.placed[&key][n];
+                    let Some(t) = self
+                        .tile(i)
+                        .filter(|t| t.draw && matches!(t.lighting, Lighting::Structure { .. }))
+                    else {
+                        continue;
+                    };
+                    let a = t.placement.world_cell(t.key.map(|v| v * 16))?;
+                    let b = t.placement.world_cell(t.key.map(|v| v * 16 + 15))?;
+                    if [x, y, z].into_iter().enumerate().all(|(axis, k)| {
+                        let step = if axis == 1 { 2 } else { 1 };
+                        let start = i64::from(k) * 16 * step;
+                        i64::from(a[axis].min(b[axis])) - step < start + 16 * step
+                            && i64::from(a[axis].max(b[axis])) + step >= start
+                    }) {
+                        self.touch(i, false)?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn touch_lattice(&mut self) -> Result<(), Error> {
         let dirty = self.dirty.len();
         for n in 0..dirty {
             let t = self.dirty[n].tile;
+            if matches!(self.tiles[t].lighting, Lighting::Ground(_)) {
+                self.touch_shells(self.tiles[t].key)?;
+            }
             if !matches!(self.tiles[t].lighting, Lighting::Structure { .. }) {
                 continue;
             }
@@ -96,7 +131,36 @@ impl World<'_> {
                         bits[k / 8] |= 1 << (k % 8);
                     }
                 }
-                sky[k] = page.sky[j];
+                // The face byte reserves bit zero for weather. Keep that seed
+                // independent of the diffuse visibility sampled below.
+                let access = page.sky[j];
+                sky[k] = (access & 254) | u8::from(access == 255);
+            }
+        }
+        // A structure-local boundary is open to the sky only above terrain.
+        // One mask covers the whole halo column, including fractional placement heights.
+        let mut left = self.budget.steps;
+        if !self.terrain.is_empty() {
+            for k in 0..324 {
+                let [x, y, z] = origin.1;
+                let mut point = tile.placement.world_cell([
+                    x + (k % 18) as i32 - 1,
+                    y - 1,
+                    z + (k / 18) as i32 - 1,
+                ])?;
+                let mut cover = self.terrain_cover(point, pending, &mut left)?;
+                for seed in sky[k..].iter_mut().step_by(324) {
+                    if cover == 0 {
+                        break;
+                    }
+                    if *seed > 1
+                        && let Some((word, _)) = self.near_tick(point, pending, usize::MAX)?
+                    {
+                        *seed = ((*seed).min(word as u8) & 254) | (*seed & 1);
+                    }
+                    cover >>= 2;
+                    point[1] = point[1].checked_add(2).ok_or(Error::Coordinate)?;
+                }
             }
         }
         for (face, values) in out.chunks_exact_mut(CELLS).enumerate() {
@@ -116,8 +180,8 @@ impl World<'_> {
                 // awning also needs open air above its own cell, or a continuing wall.
                 let above = (i + STRIDE[1]) as usize;
                 let rain = face != 2
-                    && sky[p as usize] == 255
-                    && (face == 3 || flags[above] != 0 || sky[above] == 255);
+                    && sky[p as usize] & 1 != 0
+                    && (face == 3 || flags[above] != 0 || sky[above] & 1 != 0);
                 let (access, ao) = if state == 0 || state & 64 != 0 {
                     (255, 0)
                 } else {

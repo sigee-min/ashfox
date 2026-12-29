@@ -531,6 +531,7 @@ out vec2 vUv;
 out vec2 vTileUv;
 out float vWorldUp;
 out float vSkyExposure;
+out float vFaceSky;
 flat out float vAtlasLayer;
 out vec4 vCurrClip;
 out vec4 vPrevClip;
@@ -594,7 +595,9 @@ void main() {
   vViewPos = viewPos.xyz;
   vViewNormal = normalize(mat3(viewMatrix) * worldNorm);
   vWorldUp = worldNorm.y;
+  vFaceSky = 1.0;
   #ifdef ASHFOX_GBUF_SKY_EDGE
+    vFaceSky = clamp(_sky_edge.x, 0.0, 1.0);
     vSkyExposure = clamp(_sky_edge.y, 0.0, 1.0);
   #elif defined(ASHFOX_GBUF_WET_EXP)
     vSkyExposure = clamp(aAshfoxWetExposure, 0.0, 1.0);
@@ -688,6 +691,7 @@ in vec2 vUv;
 in vec2 vTileUv;
 in float vWorldUp;
 in float vSkyExposure;
+in float vFaceSky;
 flat in float vAtlasLayer;
 #ifdef ASHFOX_WATER_BODIES
 flat in vec3 vWaterSurface;
@@ -974,6 +978,18 @@ void main() {
   outDepthNormal = vec4(n, depthM);
   outMaterial = vec4(rough, puddle, reflectMask, ao);
   outEmissive = vec4(em, emMask);
+  // Velocity alpha in [0,1] carries relief. Negative alpha carries sky minus one.
+  // Motion resolve copies alpha and takes the maximum reactive weight. Fold in
+  // the same relief term as TAA for those faces, keeping emission independent.
+  #ifdef ASHFOX_VOXEL_SHELL
+    float sky = voxelSky();
+  #else
+    float sky = vFaceSky;
+  #endif
+  if (sky < 1.0) {
+    reactiveWeight = max(reactiveWeight, reliefWeight * 0.45);
+    reliefWeight = sky - 1.0;
+  }
   outVelocity = vec4(motionUv, reactiveWeight, reliefWeight);
 }
 
@@ -1182,7 +1198,8 @@ void main() {
   vec3 reflDir = reflect(viewDir, viewNorm);
   vec3 wRefl = ashfoxPostSafeNormalize(mat3(uInvView) * reflDir);
   float effRough = rough;
-  vec3 envMiss = ashfoxPostStormEnvRadiance(
+  float faceSky = 1.0 + min(0.0, texture(uVelocityTex, vUv).a);
+  vec3 envMiss = faceSky * ashfoxPostStormEnvRadiance(
     wRefl,
     uEnvHorizon,
     uEnvZenith,
@@ -1275,7 +1292,7 @@ void main() {
           }
         }
         if (skyW > 0.0) {
-          currColor = skyAcc / skyW;
+          currColor = faceSky * (skyAcc / skyW);
           hitConf = skyFade;
         }
       }

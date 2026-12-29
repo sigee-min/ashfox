@@ -899,10 +899,12 @@ if (!uAshfoxOpenAir) ashfoxRoom = ashfoxReceiverRoom(ashfoxReceiver, ashfoxRoomN
 #endif
 #ifdef ASHFOX_VOXEL_SHELL
 float ashfoxExposure = voxelExposure();
+float ashfoxFaceSky = voxelSky();
 #else
 float ashfoxExposure = vAshfoxSkyExposure;
+float ashfoxFaceSky = vAshfoxSkyAccess;
 #endif
-float ashfoxSkyAtten = vAshfoxSkyAccess;
+float ashfoxSkyAtten = ashfoxFaceSky;
 vec4 ashfoxRoomReturn = vec4(0.0);
 int ashfoxFixtureCount = 0;
 uint ashfoxVisible = 0u, ashfoxPane = 0u;
@@ -931,17 +933,12 @@ if (ashfoxRoom != 0) {
   ashfoxSkyAtten = 0.0;
   if (keyOn || any(greaterThan(uAshfoxRoomSky,vec3(0.0))))
     ashfoxIndirect = ashfoxRoomSky(ashfoxRoom,ashfoxReceiver,ashfoxRoomN,ashfoxRoomReturn.y/ashfoxRoomReturn.x,ashfoxSunRay,ashfoxKey,ashfoxSkyAtten);
-  ashfoxSkyAtten = mix(vAshfoxSkyAccess, ashfoxSkyAtten, ashfoxRoomWeight);
+  ashfoxSkyAtten = mix(ashfoxFaceSky, ashfoxSkyAtten, ashfoxRoomWeight);
   #if NUM_DIR_LIGHTS > 0
     ashfoxRoomSun = keyOn && dot(ashfoxRoomN,ashfoxSunRay) > 0.0 ? ashfoxRoomRay(ashfoxRoom,ashfoxReceiver,ashfoxSunRay*10000.0) : 0.0;
     ashfoxRoomSun = mix(1.0, ashfoxRoomSun, ashfoxRoomWeight);
   #endif
 }
-#ifdef ASHFOX_CELL_LIGHT
-#if NUM_DIR_LIGHTS > 0
-ashfoxRoomSun *= vAshfoxSkyAccess;
-#endif
-#endif
 #if NUM_POINT_LIGHTS > 0
 // A host scene can supply additional lights outside the world pool.
 bool ashfoxHasPointLights = uAshfoxIdlePoolSize != NUM_POINT_LIGHTS;
@@ -1055,7 +1052,7 @@ if (ashfoxRoom != 0) {
     directLight.visible = true;
     RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
   }
-  reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse * vAshfoxSkyAccess,
+  reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse * ashfoxFaceSky,
     ashfoxIndirect * BRDF_Lambert(material.diffuseContribution), ashfoxRoomWeight);
 } else {
   reflectedLight.indirectDiffuse *= ashfoxSkyAtten;

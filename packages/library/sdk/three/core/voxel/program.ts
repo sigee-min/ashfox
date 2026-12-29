@@ -186,7 +186,10 @@ bool voxelFilled(int i){return (voxelByte(i>>3)&(1u<<uint(i&7)))!=0u;}
 float voxelExposure(){
   return voxelTint.a==0.?1.:mod(round(voxelFaceLight().x*255.),2.);
 }
-float voxelVisibility(){
+float voxelSky(){
+  return voxelTint.a==0.?1.:floor(voxelFaceLight().x*127.5+.25)/127.;
+}
+float voxelContact(){
   vec3 n=voxelOutward;
   int axis=n.x!=0.?0:(n.y!=0.?1:2);
   vec3 c=clamp(floor(voxelLocal-n*.0001),vec3(0),vec3(15));
@@ -197,7 +200,7 @@ float voxelVisibility(){
   vec3 q=voxelLocal-vec3(c)-.5;
   vec2 st=clamp(vec2(dot(q,u),dot(q,cross(n,u)))+.5,0.,1.);
   if(ao.x+ao.z>ao.y+ao.w){ao=ao.yxwz;st.x=1.-st.x;}
-  vec4 shade=round(255.*mix(.35,1.,floor(info.x*127.5+.25)/127.)*(1.-ao*(.65/3.)))/255.;
+  vec4 shade=round(255.*(1.-ao*(.65/3.)))/255.;
   return shade.x+(shade.y-shade.x)*st.x+(shade.w-shade.x)*st.y+
     (shade.x+shade.z-shade.y-shade.w)*min(st.x,st.y);
 }
@@ -248,7 +251,7 @@ function bindVoxelProgram(
   const voxelUvScale = { value: getArraySurface(material)?.uvScale ?? 1 };
   const bridge = threeAdapter().materialHooks;
   const lighting = (terrain ? '' : '#define ASHFOX_VOXEL_SHELL\n') + voxelLighting;
-  const visibility = terrain ? '1.' : '(voxelTint.a==0.?1.:voxelVisibility())';
+  const visibility = terrain ? '1.' : '(voxelTint.a==0.?1.:voxelContact())';
   function vertex(
     shader: Pick<THREE.WebGLProgramParametersWithUniforms, 'uniforms' | 'vertexShader'>,
     corners = terrain,
