@@ -294,12 +294,7 @@ export const solveFrontage = (input: FrontageInput): FrontageResult => {
   const network = solveNetwork(input, demand, maxCutFill);
   if (!network.ok) return network;
   const { builder } = network;
-  const doorLog: DoorLog = {
-    blocked: new Map(),
-    housed: new Set(),
-    walks: new Map(),
-    seats: new Map(),
-  };
+  const doorLog: DoorLog = { shapes: new Map(), walks: new Map() };
   let solved = growUntilPlaced(input, builder, doorLog);
   if (!solved.ok) return solved;
   const undo = builder.close();
