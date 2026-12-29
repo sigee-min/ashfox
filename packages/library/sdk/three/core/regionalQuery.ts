@@ -35,6 +35,7 @@ const findSurfacePath = (
   surfaceAt: (wx: number, wz: number) => number | undefined,
   floors: (x: number, z: number) => readonly number[],
   ground: RegionalGround,
+  cross: VoxelContacts['crossing'],
 ): RegionalPathResult => {
   const ends = [from, to].map((point) => {
     const [x, z] = point.length === 2 ? point : [point[0], point[2]];
@@ -48,12 +49,7 @@ const findSurfacePath = (
     return tick === undefined ? undefined : ([bx, bz, tick] as const);
   });
   if (!ends[0] || !ends[1]) return failed('unavailable');
-  const way = findRegionalWay(
-    ground,
-    ends[0],
-    ends[1],
-    ends.some((e) => e?.length === 3) ? floors : undefined,
-  );
+  const way = findRegionalWay(ground, ends[0], ends[1], floors, cross);
   if (way.status !== 'found') return failed(way.status);
   return {
     status: 'found',
@@ -81,9 +77,9 @@ function changedFloors(
   let top = -Infinity;
   for (const r of baked) top = Math.max(top, r.floorY / meters + 1);
   for (const [y, solid] of live.changes) {
-    const tick = 2 * (solid ? y + 1 : y);
+    const tick = solid ? y + 2 : y;
     if (!candidates.has(tick)) candidates.set(tick, undefined);
-    top = Math.max(top, y + 1);
+    top = Math.max(top, y / 2 + 1);
   }
   const floors = new Map<number, AshfoxSubSpanRecord>();
   for (const [tick, record] of candidates) {
@@ -112,7 +108,7 @@ const regionalColumnReader = (
   }: Pick<RegionalHeader, 'blockMeters' | 'tileBlocks' | 'floorTick'>,
   /** `null` where the world has no tile, `undefined` while its finest tile is not loaded. */
   finestAt: (tx: number, tz: number) => RegionalColumnData | null | undefined,
-  changed?: RegionalColumnChange,
+  contacts: () => VoxelContacts | undefined,
 ) => {
   const column = (wx: number, wz: number) => {
     const bx = Math.floor(wx / blockMeters);
@@ -122,7 +118,7 @@ const regionalColumnReader = (
     const data = finestAt(tx, tz);
     const cell = (bz - tz * tileBlocks) * tileBlocks + bx - tx * tileBlocks;
     const base = data?.height?.[cell];
-    const live = base === undefined ? undefined : changed?.(bx, bz, base);
+    const live = base === undefined ? undefined : contacts()?.column(bx, bz, base);
     const ticks =
       live === undefined ? (base === floorTick ? undefined : base) : (live.ticks ?? undefined);
     const baked = data?.sub?.byCell.get(cell);
@@ -150,9 +146,9 @@ export const createRegionalQueries = (
   }: Pick<RegionalHeader, 'blockMeters' | 'tileBlocks' | 'floorTick'>,
   /** `null` where the world has no tile, `undefined` while its finest tile is not loaded. */
   finestAt: (tx: number, tz: number) => RegionalColumnData | null | undefined,
-  changed?: RegionalColumnChange,
+  contacts: () => VoxelContacts | undefined,
 ) => {
-  const column = regionalColumnReader({ blockMeters, tileBlocks, floorTick }, finestAt, changed);
+  const column = regionalColumnReader({ blockMeters, tileBlocks, floorTick }, finestAt, contacts);
   const span = (
     wx: number,
     wz: number,
@@ -183,7 +179,15 @@ export const createRegionalQueries = (
   return {
     /** A way over the surface between two points, in the frame of the world. */
     findPath: (from: Point, to: Point): RegionalPathResult =>
-      findSurfacePath(from, to, blockMeters, (x, z) => column(x, z).surfaceY, levels, ground),
+      findSurfacePath(
+        from,
+        to,
+        blockMeters,
+        (x, z) => column(x, z).surfaceY,
+        levels,
+        ground,
+        (a, b) => contacts()?.crossing(a, b),
+      ),
     ground,
     sampleVerticalSpanAt: (wx: number, wz: number, refY: number) => span(wx, wz, refY, false),
     heightAt: (wx: number, wz: number, refY?: number): number | undefined =>
