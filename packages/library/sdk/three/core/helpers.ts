@@ -58,35 +58,18 @@ export function splitAerialMaterialState(userData: Record<string, unknown>): {
   };
 }
 
-export interface AshfoxLodMeta {
+interface AshfoxLodMeta {
   readonly distances?: readonly number[];
   readonly sphere?: readonly [number, number, number, number];
   readonly hysteresis?: number;
 }
 
-export function readAshfoxLodMeta(obj: THREE.Object3D): AshfoxLodMeta | undefined {
+function readAshfoxLodMeta(obj: THREE.Object3D): AshfoxLodMeta | undefined {
   const direct = (obj.userData as { ashfoxLod?: unknown } | undefined)?.ashfoxLod;
   return direct && typeof direct === 'object' ? (direct as AshfoxLodMeta) : undefined;
 }
 
-export function findAshfoxLodMeta(
-  root: THREE.Object3D,
-  preferred?: THREE.Object3D | null,
-): AshfoxLodMeta | undefined {
-  if (preferred) {
-    const meta = readAshfoxLodMeta(preferred);
-    if (meta) return meta;
-  }
-  const rootMeta = readAshfoxLodMeta(root);
-  if (rootMeta) return rootMeta;
-  let found: AshfoxLodMeta | undefined;
-  root.traverse((obj) => {
-    if (!found) found = readAshfoxLodMeta(obj);
-  });
-  return found;
-}
-
-export function readLodDistances(root: THREE.Object3D): readonly [number, number, number] {
+function readLodDistances(root: THREE.Object3D): readonly [number, number, number] {
   const raw = readAshfoxLodMeta(root)?.distances;
   return [
     raw?.[0] ?? DEFAULT_LOD_DISTANCES[0],
@@ -110,16 +93,10 @@ export function animLodInterval(
   return 1;
 }
 
-export function attachLodTiers(
-  root: THREE.Object3D,
-  options?: { readonly dedupeTiers?: boolean; readonly preferTier0Meta?: boolean },
-): THREE.LOD | undefined {
+export function buildLodGroup(root: THREE.Object3D): THREE.LOD | undefined {
   const tiers: { tier: number; obj: THREE.Object3D; parent: THREE.Object3D }[] = [];
-  const seenTiers = options?.dedupeTiers ? new Set<number>() : undefined;
   visitTierRoots(root, (obj, tier) => {
-    if (!obj.parent || seenTiers?.has(tier)) return;
-    seenTiers?.add(tier);
-    tiers.push({ tier, obj, parent: obj.parent });
+    if (obj.parent) tiers.push({ tier, obj, parent: obj.parent });
   });
   if (tiers.length < 2) return undefined;
   tiers.sort((a, b) => a.tier - b.tier);
@@ -127,8 +104,7 @@ export function attachLodTiers(
   while (owner && owner !== root && !readAshfoxLodMeta(owner)) {
     owner = owner.parent;
   }
-  const metaOwner =
-    options?.preferTier0Meta && readAshfoxLodMeta(tiers[0]!.obj) ? tiers[0]!.obj : (owner ?? root);
+  const metaOwner = readAshfoxLodMeta(tiers[0]!.obj) ? tiers[0]!.obj : (owner ?? root);
   const lodMeta = readAshfoxLodMeta(metaOwner);
   const dists = readLodDistances(metaOwner);
   const hysteresis = typeof lodMeta?.hysteresis === 'number' ? lodMeta.hysteresis : 0.15;
@@ -140,10 +116,6 @@ export function attachLodTiers(
   });
   host.add(lod);
   return lod;
-}
-
-export function buildLodGroup(root: THREE.Object3D): THREE.LOD | undefined {
-  return attachLodTiers(root, { preferTier0Meta: true });
 }
 
 export function holdPosedLod(lod: THREE.LOD | undefined, hold: boolean): void {
