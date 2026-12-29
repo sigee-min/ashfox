@@ -1,3 +1,4 @@
+import { DEFAULT_WORKSPACE_LIMITS, SOUND_WORK_LIMITS } from '../../project/workspace/limits';
 import { AUDIO_POLICY } from '@ashfox/audio-core';
 import { compareText } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../../canonicalJson';
@@ -151,30 +152,28 @@ export const sortDirectoryProducts = <
 
 // --- Budgets, exports, hooks and failure normalization ---
 
-export const assertSoundWorkspaceBudget = (
-  path: string,
-  sources: number,
-  total: {
-    readonly outputFrames: number;
-    readonly eventFrames: number;
-    readonly weightedFrames: number;
-  },
-): void => {
-  if (
-    sources > 64 ||
-    total.outputFrames > 23040000 ||
-    total.eventFrames > 48000000 ||
-    total.weightedFrames > 384000000
-  ) {
-    throw new SourceFailureError([
-      {
-        code: 'sound.budget',
-        file: path,
-        message: `sound workspace budget exceeded: sources=${sources}/64, rawFrames=${total.outputFrames}/23040000, eventFrames=${total.eventFrames}/48000000, weightedFrames=${total.weightedFrames}/384000000`,
-      },
-    ]);
+export class SoundWorkspaceBudget {
+  private readonly total = {
+    outputFrames: 0,
+    eventFrames: 0,
+    weightedFrames: 0,
+  };
+
+  charge(file: string, budget: typeof SOUND_WORK_LIMITS): void {
+    for (const resource of ['outputFrames', 'eventFrames', 'weightedFrames'] as const) {
+      const measured = (this.total[resource] += budget[resource]);
+      const limit = SOUND_WORK_LIMITS[resource];
+      if (measured > limit)
+        throw new SourceFailureError([
+          {
+            code: 'sound.budget',
+            file,
+            message: `${file}: sound workspace budget exceeded: ${resource}=${measured}/${limit}`,
+          },
+        ]);
+    }
   }
-};
+}
 
 export const directoryCompilationExportsCheck = (
   config: DirectoryWorkspace,
@@ -305,6 +304,7 @@ export const prepareWorkspaceInputs = (
         ok: false as const,
         diagnostics: modRes.diagnostics
           .filter((d) => d.severity === 'error')
+          .slice(0, DEFAULT_WORKSPACE_LIMITS.maxDiagnostics)
           .map(hookSourceFailure),
       };
   return {

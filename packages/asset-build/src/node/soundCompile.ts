@@ -1,3 +1,4 @@
+import { SOUND_BATCH_LIMITS } from '@ashfox/engine-core/exports/nonWorld';
 import type { SoundProduct } from '@ashfox/audio-core';
 import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure, type DiskCacheContext } from '../bundle/contract';
@@ -6,6 +7,7 @@ import {
   writeCachedBuildEntry,
   type ResolvedBuildEntry,
 } from './bundleCache';
+import type { NodeBuildOptions } from './diskCache';
 import type { PlannedEntry } from './entryPlan';
 import { entrySelectorKey } from './planLayout';
 import type { WorkerPoolHandle } from './workerPool';
@@ -30,8 +32,7 @@ const collectSoundTasks = (
     readonly task: BuildSoundTaskInput;
   }[] = [];
   for (const entry of entries) {
-    if (entry.kind !== 'sound' || !entry.preparedSound) continue;
-    const { resolvedRecipe, budget } = entry.preparedSound;
+    const { resolvedRecipe, budget } = entry.sound!.prepare();
     const variants = budget.variantWork;
     const entryKey = entrySelectorKey(entry.entry);
     const auditTarget = targetsByEntry?.get(entryKey)?.[0]?.name ?? null;
@@ -67,6 +68,28 @@ const collectSoundTasks = (
   return jobs.sort((a, b) => b.weight - a.weight);
 };
 
+// Bound both the number of prepared recipes and aggregate PCM even with
+// a large worker pool. A larger single recipe always runs by itself.
+export function* soundBatches(entries: readonly PlannedEntry[]) {
+  let batch: PlannedEntry[] = [];
+  let frames = 0;
+  for (const entry of entries) {
+    const next = entry.sound!.budget.outputFrames;
+    if (
+      batch.length &&
+      (batch.length === SOUND_BATCH_LIMITS.recipes ||
+        frames + next > SOUND_BATCH_LIMITS.outputFrames)
+    ) {
+      yield batch;
+      batch = [];
+      frames = 0;
+    }
+    batch.push(entry);
+    frames += next;
+  }
+  if (batch.length) yield batch;
+}
+
 export const compileUncachedSounds = async (
   uncached: readonly PlannedEntry[],
   pool: WorkerPoolHandle,
@@ -74,7 +97,6 @@ export const compileUncachedSounds = async (
   targetsByEntry?: ReadonlyMap<string, readonly TargetExportSpec[]>,
 ): Promise<ReadonlyMap<string, readonly SoundProduct[]>> => {
   const jobs = collectSoundTasks(uncached, targetsByEntry);
-  if (jobs.length === 0) return new Map();
   const replies = await pool.run(
     jobs.map((j) => j.task),
     runBuildSoundTask,
@@ -109,18 +131,20 @@ export const resolveUncachedSoundBuilds = async (
   resolved: Map<string, ResolvedBuildEntry>,
   pool: WorkerPoolHandle,
   signal?: AbortSignal,
+  stageAudio?: NodeBuildOptions['stageAudio'],
 ): Promise<void> => {
-  if (uncachedSounds.length === 0) return;
-  const compiledMap = await compileUncachedSounds(uncachedSounds, pool, signal, targetsByEntry);
-  for (const entry of uncachedSounds) {
-    const key = entrySelectorKey(entry.entry);
-    const sounds = compiledMap.get(key)!;
-    const targets = targetsByEntry.get(key) ?? [];
-    const item: ResolvedBuildEntry =
-      targets.length === 0
-        ? { entry, state: 'checked', productKind: 'sound' }
-        : resolveSoundDeliveryEntry(entry, targets, sounds);
-    resolved.set(key, item);
-    writeCachedBuildEntry(item, targets, cache);
+  for (const batch of soundBatches(uncachedSounds)) {
+    const compiledMap = await compileUncachedSounds(batch, pool, signal, targetsByEntry);
+    for (const entry of batch) {
+      const key = entrySelectorKey(entry.entry);
+      const sounds = compiledMap.get(key)!;
+      const targets = targetsByEntry.get(key) ?? [];
+      const item: ResolvedBuildEntry =
+        targets.length === 0
+          ? { entry, state: 'checked', productKind: 'sound' }
+          : resolveSoundDeliveryEntry(entry, targets, sounds, cache, stageAudio);
+      resolved.set(key, item);
+      if (item.state === 'checked') writeCachedBuildEntry(item, targets, cache);
+    }
   }
 };

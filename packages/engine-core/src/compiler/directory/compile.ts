@@ -32,7 +32,7 @@ import { compileWorkspaceSprite } from './sprite';
 import { compileDirectoryStructure } from './structure';
 import { prepareDirectoryVfx, compilePreparedVfx, vfxExportWarnings } from './vfx';
 import {
-  assertSoundWorkspaceBudget,
+  SoundWorkspaceBudget,
   compileFailure,
   computeDirectoryBuildIdentity,
   createDirectoryWorkspaceCache,
@@ -98,8 +98,6 @@ interface WorldPipelineHooks<TW extends EntryProductBase & { readonly kind: 'wor
     resources: DirectoryResources,
   ) => ModelCompileFailure | null;
 }
-
-type PreparedSound = Parameters<typeof compilePreparedSound>[0];
 
 interface EntryLoopOutput<TW extends EntryProductBase & { readonly kind: 'world' } = never> {
   readonly products: (NonWorldDirectoryProduct | TW)[];
@@ -180,13 +178,32 @@ export const compileVfxEntry = (prepared: PreparedVfxEntry) => ({
   ...compilePreparedVfx(prepared.recipe, prepared.sourcePath),
 });
 
+// The host-independent API exposes synchronous products. Validate each sound
+// before returning, but keep only the most recently requested render alive.
+const directorySoundReader = ({
+  filesByPath,
+  cache,
+}: ReturnType<typeof prepareWorkspaceInputs>) => {
+  let last: { path: string; result: ReturnType<typeof compilePreparedSound> } | undefined;
+  return (path: string) => {
+    if (last?.path !== path) {
+      last = undefined;
+      last = {
+        path,
+        result: compilePreparedSound(prepareDirectorySound(filesByPath, path, cache), path),
+      };
+    }
+    return last.result;
+  };
+};
+
 const compileNonModelProduct = <TW extends EntryProductBase & { readonly kind: 'world' }>(
   kind: NonModelKind,
   entry: DirectoryEntry,
   prep: ReturnType<typeof prepareWorkspaceInputs>,
   evaluateStructureAudit: StructureAuditEvaluator,
-  preparedSounds: ReadonlyMap<string, PreparedSound>,
   output: EntryLoopOutput<TW>,
+  readSound: ReturnType<typeof directorySoundReader>,
   worldHooks?: WorldPipelineHooks<TW>,
 ):
   | { readonly product: NonWorldDirectoryProduct | TW; readonly paths: Iterable<string> }
@@ -295,23 +312,25 @@ const compileNonModelProduct = <TW extends EntryProductBase & { readonly kind: '
       paths,
     };
   }
-  const compiled = compilePreparedSound(preparedSounds.get(entry.path)!, entry.path);
+  const { unit, soundPaths } = readSound(entry.path);
   return {
     product: {
       ...base,
       kind: 'sound',
-      sounds: compiled.sounds,
+      get sounds() {
+        return readSound(entry.path).sounds;
+      },
       declarations: validateEntryDeclarations(
         'sound',
-        compiled.unit.id,
-        compiled.unit.outputs,
-        compiled.unit.previews,
+        unit.id,
+        unit.outputs,
+        unit.previews,
         entry,
         filesByPath,
       ),
       ...hooks,
     },
-    paths: compiled.soundPaths,
+    paths: soundPaths,
   };
 };
 
@@ -386,16 +405,11 @@ const runNonModelEntries = <TW extends EntryProductBase & { readonly kind: 'worl
     modelEntries: [],
     extraFiles: new Map(),
   };
-  const preparedSounds = new Map<string, PreparedSound>();
-  const soundTotal = { outputFrames: 0, eventFrames: 0, weightedFrames: 0 };
+  const readSound = directorySoundReader(prep);
+  const budget = new SoundWorkspaceBudget();
   for (const e of entries) {
-    if (kinds.get(e.path) !== 'sound') continue;
-    const { unit, recipe, soundPaths } = prepareDirectorySound(filesByPath, e.path, cache);
-    preparedSounds.set(e.path, { unit, recipe, soundPaths });
-    soundTotal.outputFrames += recipe.budget.outputFrames;
-    soundTotal.eventFrames += recipe.budget.eventFrames;
-    soundTotal.weightedFrames += recipe.budget.weightedFrames;
-    assertSoundWorkspaceBudget(e.path, preparedSounds.size, soundTotal);
+    if (kinds.get(e.path) === 'sound')
+      budget.charge(e.path, prepareDirectorySound(filesByPath, e.path, cache).budget);
   }
   for (const e of entries) {
     const raw = kinds.get(e.path);
@@ -417,8 +431,8 @@ const runNonModelEntries = <TW extends EntryProductBase & { readonly kind: 'worl
       e,
       prep,
       evaluateStructureAudit,
-      preparedSounds,
       output,
+      readSound,
       worldHooks,
     );
     if ('ok' in built) return built;

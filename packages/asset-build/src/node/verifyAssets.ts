@@ -77,7 +77,6 @@ const verifySoundCoverage = (
   directory: string,
   details: MetadataByKind['sound'],
   assetFiles: readonly FileRecord[],
-  cache: Map<string, Buffer>,
 ): void => {
   const wavFiles = assetFiles.filter((f) => !f.path.endsWith('.hooks.json'));
   const variants = new Set(details.variants.map((v) => v.id));
@@ -97,7 +96,8 @@ const verifySoundCoverage = (
   for (const variant of details.variants) {
     const file = wavByVariant.get(variant.id);
     if (!file) return fail('Missing sound WAV');
-    const pcm = readCachedBytes(contained(directory, file.path), cache);
+    const pcm = fs.readFileSync(contained(directory, file.path));
+    if (digest(pcm) !== file.sha256) fail('Artifact mismatch: ' + file.path);
     const stats = measureVerifiedPcm(pcm, variant.frames, variant.channels);
     for (const key of ['peak', 'rms', 'dc', 'seamDelta', 'maxAdjacentDelta'] as const) {
       if (stats[key] !== variant[key]) fail('Audio statistics do not match PCM');
@@ -229,7 +229,7 @@ export const verifyCatalogAsset = (
     assetFiles.push(match);
   }
   const details = verifyAssetMetadata(asset.kind, asset.metadata);
-  if (details.kind === 'sound') verifySoundCoverage(directory, details.metadata, assetFiles, cache);
+  if (details.kind === 'sound') verifySoundCoverage(directory, details.metadata, assetFiles);
   if (details.kind === 'world')
     verifyWorldFiles(directory, `assets/${asset.id}/`, assetFiles, cache);
   if (details.kind === 'pack')

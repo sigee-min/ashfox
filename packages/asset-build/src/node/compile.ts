@@ -40,7 +40,7 @@ import {
   type WorkspaceExecutionPlan,
 } from './entryPlan';
 import { entrySelectorKey, resolveBuildOptions } from './planLayout';
-import { compileUncachedSounds } from './soundCompile';
+import { compileUncachedSounds, soundBatches } from './soundCompile';
 import { verifyWorkspaceCueLinks } from './verifyMeta';
 import type { WorkerPoolHandle } from './workerPool';
 
@@ -178,8 +178,8 @@ const resolveUncachedCheckSounds = async (
   pool: WorkerPoolHandle,
   signal?: AbortSignal,
 ): Promise<void> => {
-  if (uncachedSounds.length === 0) return;
-  await compileUncachedSounds(uncachedSounds, pool, signal);
+  for (const batch of soundBatches(uncachedSounds))
+    await compileUncachedSounds(batch, pool, signal);
   for (const entry of uncachedSounds) {
     const product: NodeCheckProduct = { kind: 'sound', entry: entry.entry };
     results.set(entrySelectorKey(entry.entry), product);
@@ -287,6 +287,7 @@ export const compileNodeBundle = async (
     signal,
     effectiveOptions.settings,
     worldAmbience,
+    effectiveOptions.stageAudio,
   );
   const finalized = attachNodeBundleExtras(bundle, effectiveSdk, plan.hookSchemas);
   pruneDiskCache(cache);

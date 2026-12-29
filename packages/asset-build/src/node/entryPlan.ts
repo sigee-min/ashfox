@@ -1,6 +1,7 @@
 import { SoundError } from '@ashfox/audio-core';
 import {
-  assertSoundWorkspaceBudget,
+  SoundWorkspaceBudget,
+  DEFAULT_WORKSPACE_LIMITS,
   createBuildModuleGraph,
   compileImpactModule,
   workspaceTarget,
@@ -39,6 +40,7 @@ import {
   requireEntryClosure,
   requireWorkspaceEntries,
   sliceWorkspaceEntry,
+  workspaceVariants,
   validateDeclaredSnapshotFiles,
   type AssetEntryKind,
   type NativeSourceMetadata,
@@ -49,9 +51,8 @@ const checkModularityIncremental = (
   files: readonly DirectoryFile[],
   fileHashByPath: ReadonlyMap<string, string>,
   cache: DiskCacheContext,
-  fallbackCheck: () => boolean,
 ): boolean => {
-  if (!cache.enabled) return fallbackCheck();
+  if (!cache.enabled) return false;
   const indexKey = `mod-files-v3-${cache.fingerprint}`;
   const cached = readCacheJson(cache, indexKey, cacheJson.modularityIndex) ?? {};
   const nextIndex: Record<string, SourceModularitySummary> = {};
@@ -80,7 +81,7 @@ const checkModularityIncremental = (
   if (dirty || Object.keys(cached).length !== Object.keys(nextIndex).length) {
     writeCacheJson(cache, indexKey, nextIndex);
   }
-  return potentialError ? fallbackCheck() : true;
+  return !potentialError;
 };
 
 export interface PlannedEntry {
@@ -93,7 +94,11 @@ export interface PlannedEntry {
   readonly files: readonly DirectoryFile[];
   readonly subConfigJson: string;
   readonly closureHash: string;
-  readonly preparedSound?: PreparedNodeSound;
+  readonly sound?: {
+    readonly budget: PreparedNodeSound['budget'];
+    readonly hooksJson: PreparedNodeSound['hooksJson'];
+    readonly prepare: () => PreparedNodeSound;
+  };
   readonly damageState?: ModelDamageStateMeta;
 }
 
@@ -152,6 +157,20 @@ const prepareEntrySound = (
   }
 };
 
+const planSound = (
+  path: string,
+  name: string,
+  hash: string,
+  files: readonly DirectoryFile[],
+  caches: PlanningCaches,
+  work: SoundWorkspaceBudget,
+) => {
+  const prepare = () => prepareEntrySound(path, name, hash, files, caches);
+  const { budget, hooksJson } = prepare();
+  work.charge(path, budget);
+  return { budget, hooksJson, prepare };
+};
+
 const assertValidPackSoundBinding = (
   packName: string,
   sound: Extract<
@@ -160,13 +179,10 @@ const assertValidPackSoundBinding = (
   >['sounds'][number],
   entry: PlannedEntry | undefined,
 ): void => {
-  if (!entry || entry.kind !== 'sound' || !entry.preparedSound) {
+  if (!entry || entry.kind !== 'sound' || !entry.sound) {
     throw new BuildFailure('pack.source', `Pack sound source kind mismatch: ${sound.source}`);
   }
-  const rawVariants = entry.preparedSound.resolvedRecipe.variants;
-  const available = new Set(
-    Array.isArray(rawVariants) ? rawVariants.map((v) => String((v as { id?: unknown }).id)) : [],
-  );
+  const available = new Set(entry.sound.budget.variantWork.map((v) => v.id));
   if (sound.variants !== 'all' && sound.variants.some((v) => !available.has(v.id))) {
     throw new BuildFailure(
       'pack.variant',
@@ -239,7 +255,7 @@ const planPackBindings = (
       return {
         id,
         kind: entry.kind,
-        variants: entry.preparedSound?.resolvedRecipe.variants,
+        variants: entry.sound?.budget.variantWork,
       };
     });
     const compiled = compileImpactModule(pack.impacts, filesByPath, config, catalog);
@@ -251,8 +267,11 @@ const planPackBindings = (
 
 const resolveAllPlannedEntries = (
   config: DirectoryWorkspace,
-  rawEntries: readonly { readonly entry: WorkspaceEntrySelector; readonly path: string }[],
-  filesByPath: ReadonlyMap<string, DirectoryFile>,
+  rawEntries: readonly {
+    readonly entry: WorkspaceEntrySelector;
+    readonly path: string;
+  }[],
+  filesByPath: ReturnType<typeof validateDeclaredSnapshotFiles>,
   fileHashByPath: ReadonlyMap<string, string>,
   metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
   caches: PlanningCaches,
@@ -262,12 +281,22 @@ const resolveAllPlannedEntries = (
 } => {
   const reachable = new Set<string>();
   const planned: PlannedEntry[] = [];
-  let soundSources = 0;
-  const totals = { outputFrames: 0, eventFrames: 0, weightedFrames: 0 };
+  const budget = new SoundWorkspaceBudget();
+  const variants = workspaceVariants(rawEntries, filesByPath, metaByPath);
   for (const item of rawEntries) {
-    const { kind, paths: closurePaths } = requireEntryClosure(item.path, config, metaByPath);
+    const { kind, paths: closurePaths } = requireEntryClosure(
+      item.path,
+      filesByPath.packages!,
+      metaByPath,
+    );
     for (const path of closurePaths) reachable.add(path);
-    const slices = sliceWorkspaceEntry(config, item, kind, closurePaths, filesByPath);
+    const slices = sliceWorkspaceEntry(
+      config,
+      item,
+      variants.get(item.path),
+      closurePaths,
+      filesByPath,
+    );
     for (const { variantPath, ...slice } of slices) {
       const { entry, files, subConfigJson, damageState } = slice;
       const fileHashes = files.map((file) =>
@@ -276,14 +305,10 @@ const resolveAllPlannedEntries = (
       const closureHash = digest(
         json({ entry, subConfigJson, fileHashes, ...(damageState ? { damageState } : {}) }),
       );
-      let preparedSound: PreparedNodeSound | undefined;
-      if (kind === 'sound') {
-        preparedSound = prepareEntrySound(item.path, entry.entryName, closureHash, files, caches);
-        totals.outputFrames += preparedSound.budget.outputFrames;
-        totals.eventFrames += preparedSound.budget.eventFrames;
-        totals.weightedFrames += preparedSound.budget.weightedFrames;
-        assertSoundWorkspaceBudget(item.path, ++soundSources, totals);
-      }
+      const sound =
+        kind === 'sound'
+          ? planSound(item.path, entry.entryName, closureHash, files, caches, budget)
+          : undefined;
       planned.push({
         ...slice,
         kind,
@@ -295,7 +320,7 @@ const resolveAllPlannedEntries = (
         sourcePath: item.path,
         closurePaths,
         closureHash,
-        preparedSound,
+        sound,
       });
     }
   }
@@ -322,16 +347,11 @@ const assertModularityCached = (
 ): void => {
   const key = `mod-${filesDigest}-${cache.fingerprint}`;
   if (readCacheJson(cache, key, cacheShape.success)?.ok) return;
-  const ok = checkModularityIncremental(
-    files,
-    fileHashByPath,
-    cache,
-    () => checkWorkspaceModularity(files).ok,
-  );
-  if (!ok) {
+  if (!checkModularityIncremental(files, fileHashByPath, cache)) {
     const result = checkWorkspaceModularity(files);
     const errors = result.diagnostics
       .filter((d) => d.severity === 'error')
+      .slice(0, DEFAULT_WORKSPACE_LIMITS.maxDiagnostics)
       .map((d) => ({
         code: d.code,
         file: d.file,
@@ -339,7 +359,7 @@ const assertModularityCached = (
         ...(d.hint !== undefined ? { hint: d.hint } : {}),
         location: { file: d.file, line: d.span.start.line, column: d.span.start.column },
       }));
-    throw failureFromDiagnostics(errors);
+    if (errors.length) throw failureFromDiagnostics(errors);
   }
   writeCacheJson(cache, key, { ok: true });
 };

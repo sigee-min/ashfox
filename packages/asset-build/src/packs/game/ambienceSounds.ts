@@ -25,7 +25,7 @@ type SoundRuntimeDetail = Omit<Extract<RuntimeAsset, { kind: 'sound' }>, 'files'
 interface AmbienceEncodeQueue {
   readonly canEncode: boolean;
   readonly prepare: (
-    data: Uint8Array,
+    load: () => Uint8Array,
     filePath: string,
     loopMeta: LoopAudioMetadata | undefined,
   ) => () => Uint8Array;
@@ -121,8 +121,12 @@ const prepareAmbienceVariant = (
     queue.canEncode,
   );
   const outPath = `${assetId}/${sound.variant}.${codec}`;
-  const read = codec === 'ogg' ? queue.prepare(sound.wav, virtualPath, loopMeta) : () => sound.wav;
-  minimumSoundFiles.push({ path: outPath, bytes: codec === 'ogg' ? EMPTY_BYTES : sound.wav });
+  const read =
+    codec === 'ogg' ? queue.prepare(() => sound.wav, virtualPath, loopMeta) : () => sound.wav;
+  minimumSoundFiles.push({
+    path: outPath,
+    bytes: codec === 'ogg' ? EMPTY_BYTES : sound.wav,
+  });
   return { projected, outPath, transcode, read };
 };
 

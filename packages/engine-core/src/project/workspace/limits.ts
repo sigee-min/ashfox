@@ -19,16 +19,39 @@ export interface WorkspaceLimits {
 
 export const DEFAULT_WORKSPACE_LIMITS: WorkspaceLimits = Object.freeze({
   maxPathCodeUnits: MAX_PATH_CODE_UNITS,
-  maxFiles: 512,
+  maxFiles: 8192,
   maxPackages: 64,
-  maxEntries: 256,
-  maxModules: 512,
+  maxEntries: 4096,
+  maxModules: 8192,
   maxDependencies: 64,
-  maxSourceCodeUnits: 4_000_000,
-  maxSourceBytes: 4 * 1024 * 1024,
-  maxImportEdges: 4096,
+  maxSourceCodeUnits: 32 * 1024 * 1024,
+  maxSourceBytes: 32 * 1024 * 1024,
+  maxImportEdges: 65536,
   maxImportDepth: 64,
   maxDiagnostics: 256,
+});
+
+// A directory can contain more packages than a single sealed model graph.
+// Bound its declarations before slicing, without shrinking that input contract.
+export const DIRECTORY_DECLARATION_LIMITS = Object.freeze({
+  ...DEFAULT_WORKSPACE_LIMITS,
+  maxPackages: DEFAULT_WORKSPACE_LIMITS.maxFiles,
+  maxDependencies: DEFAULT_WORKSPACE_LIMITS.maxFiles,
+});
+
+export const MAX_STD_FILES = 1024;
+export const MAX_DIRECTORY_CONFIG_BYTES = 4 * 1024 * 1024;
+export const MAX_DIRECTORY_FILE_BYTES = 8 * 1024 * 1024;
+
+// Per catalog slot, round the two-variant 600 ms shared foley fixture
+// (57,600 output, 63,360 event, 1,825,920 weighted frames) up to powers of two.
+// Only the sums are limited. Individual recipes retain the audio compiler's limits.
+const slotFrames = 2 ** 16;
+export const SOUND_BATCH_LIMITS = Object.freeze({ recipes: 8, outputFrames: 8 * slotFrames });
+export const SOUND_WORK_LIMITS = Object.freeze({
+  outputFrames: DEFAULT_WORKSPACE_LIMITS.maxEntries * slotFrames,
+  eventFrames: DEFAULT_WORKSPACE_LIMITS.maxEntries * slotFrames,
+  weightedFrames: DEFAULT_WORKSPACE_LIMITS.maxEntries * 2 ** 21,
 });
 
 export type WorkspaceLimitsOverride = Partial<WorkspaceLimits>;

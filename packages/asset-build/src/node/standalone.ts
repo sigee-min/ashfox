@@ -2,6 +2,7 @@ import { narrowSnapshotToEntries } from './planLayout';
 import { compareText } from '@ashfox/internal-contracts';
 import * as path from 'node:path';
 import {
+  DirectorySourceBudget,
   packageSpecifier,
   assertSourceBudget,
   mergeVirtualLibraryFiles,
@@ -50,7 +51,7 @@ interface StandaloneVisitState {
   readonly external: { owner: string; specifier: string }[];
   readonly active: Set<string>;
   readonly metadataByPath: Map<string, ReturnType<typeof inspectNativeSource>>;
-  total: number;
+  readonly budget: DirectorySourceBudget;
 }
 
 const assertChildKind = (childKind: string, parentKind: string, target: string): void => {
@@ -115,9 +116,7 @@ const visitStandaloneModule = (
   if (cached) return cached;
   const source = readImportedSource(state, relative, importer);
   const unit = inspectNativeSource(source, relative);
-  state.total += Buffer.byteLength(source);
-  if (state.total > 8 * 1024 * 1024 || state.files.length >= 512)
-    throw new BuildFailure('source.budget', relative);
+  state.budget.charge(relative, source);
   state.files.push({ path: relative, source });
   state.active.add(relative);
   const entry = importer?.entry ?? unit;
@@ -226,7 +225,7 @@ export const readStandalone = (
     files: [],
     active: new Set<string>(),
     metadataByPath: new Map(),
-    total: 0,
+    budget: new DirectorySourceBudget(),
   };
   const entry = visitStandaloneModule(state, entryPath, 0);
   const configuration = JSON.stringify({

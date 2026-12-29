@@ -26,7 +26,13 @@ import { checkWorldFiles } from '../bundle/regional/files';
 import type { WorldAmbienceAdapter } from '../packs/game/contract';
 import { assertJavaSoundNoLoop } from '../packs/minecraft/compile';
 import { digest, json } from '../shared/digest';
-import { readCacheBinary, readCacheJson, writeCacheBinary, writeCacheJson } from './diskCache';
+import {
+  type NodeBuildOptions,
+  readCacheBinary,
+  readCacheJson,
+  writeCacheBinary,
+  writeCacheJson,
+} from './diskCache';
 import type { PlannedEntry, WorkspaceExecutionPlan } from './entryPlan';
 import {
   checkBuildEntry,
@@ -39,7 +45,7 @@ import {
   type CachedSpriteEntry,
 } from './cacheSchema';
 import { entrySelectorKey } from './planLayout';
-import { compileNodePackWithCache, createLazyVorbisGetter } from './packCache';
+import { hashedArtifact, compileNodePackWithCache, createLazyVorbisGetter } from './packCache';
 import { VORBIS_FINGERPRINT } from './vorbis';
 import type { TargetExportSpec, TargetOutput } from './workerCore';
 
@@ -63,7 +69,7 @@ type ResolvedDeliveryEntry = {
     readonly targets: readonly (Omit<TargetOutput, 'files'> & {
       readonly files: readonly TargetFileWithHash[];
     })[];
-  } & (K extends 'sound' ? { readonly sounds: readonly SoundProduct[] } : {});
+  };
 }[ProductKind];
 
 export type ResolvedBuildEntry = ResolvedCheckEntry | ResolvedDeliveryEntry;
@@ -105,23 +111,38 @@ export const resolveSoundDeliveryEntry = (
   entry: PlannedEntry,
   targets: readonly TargetExportSpec[],
   sounds: readonly SoundProduct[],
+  cache: DiskCacheContext,
+  stageAudio?: NodeBuildOptions['stageAudio'],
   wavHashes?: readonly string[],
 ): Extract<ResolvedDeliveryEntry, { productKind: 'sound' }> => {
-  if (entry.kind !== 'sound' || !entry.preparedSound) {
+  if (entry.kind !== 'sound' || !entry.sound) {
     throw new BuildFailure('build.worker', 'Missing prepared sound for delivery', 3);
   }
-  const hooksJson = entry.preparedSound.hooksJson ?? undefined;
+  const hooksJson = entry.sound.hooksJson ?? undefined;
+  const hashes = wavHashes ?? sounds.map((s) => digest(s.wav));
+  if (!wavHashes && cache.enabled) {
+    const meta: CachedSoundEntry = {
+      sounds: sounds.map(({ wav: _wav, ...rest }) => rest),
+      wavHashes: hashes,
+    };
+    writeCacheBinary(
+      cache,
+      entryCacheKey('b-snd', entry.closureHash, cache),
+      meta,
+      sounds.map((s) => s.wav),
+    );
+  }
   return {
     entry,
     state: 'built',
     productKind: 'sound',
     metadata: buildSoundMetadata(sounds),
-    sounds,
     targets: targets.map((target) => ({
       targetName: target.name,
       files: compileSoundArtifacts(target.name, sounds, hooksJson).map((file, index) => {
-        const sha256 = wavHashes?.[index];
-        return sha256 === undefined ? file : { ...file, sha256 };
+        const sha256 = hashes[index];
+        if (sha256 === undefined) return file;
+        return hashedArtifact(stageAudio?.(file) ?? file, sha256);
       }),
     })),
   };
@@ -131,6 +152,7 @@ const readCachedSoundEntry = (
   entry: PlannedEntry,
   targets: readonly TargetExportSpec[],
   cache: DiskCacheContext,
+  stageAudio?: NodeBuildOptions['stageAudio'],
 ): ResolvedBuildEntry | null => {
   const hit = readCacheBinary<CachedSoundEntry>(
     cache,
@@ -142,6 +164,8 @@ const readCachedSoundEntry = (
     entry,
     targets,
     hit.meta.sounds.map((s, idx) => ({ ...s, wav: hit.blobs[idx]! })),
+    cache,
+    stageAudio,
     hit.meta.wavHashes,
   );
 };
@@ -193,10 +217,11 @@ export const readCachedBuildEntry = (
   entry: PlannedEntry,
   targets: readonly TargetExportSpec[],
   cache: DiskCacheContext,
+  stageAudio?: NodeBuildOptions['stageAudio'],
 ): ResolvedBuildEntry | null => {
   if (targets.length === 0) return readCachedCheckEntry(entry, cache);
   if (entry.kind === 'sprite') return readCachedSpriteEntry(entry, targets, cache);
-  if (entry.kind === 'sound') return readCachedSoundEntry(entry, targets, cache);
+  if (entry.kind === 'sound') return readCachedSoundEntry(entry, targets, cache, stageAudio);
   const prefix = BUILD_CACHE_PREFIX[entry.kind] ?? 'b-mod';
   const hit = readCacheBinary<CachedBuildEntry>(
     cache,
@@ -218,21 +243,6 @@ export const readCachedBuildEntry = (
     state: 'built',
     targets: targetOutputs,
   };
-};
-const writeCachedSoundEntry = (
-  resolved: Extract<ResolvedDeliveryEntry, { productKind: 'sound' }>,
-  cache: DiskCacheContext,
-): void => {
-  const meta: CachedSoundEntry = {
-    sounds: resolved.sounds.map(({ wav: _wav, ...rest }) => rest),
-    wavHashes: resolved.sounds.map((s) => digest(s.wav)),
-  };
-  writeCacheBinary(
-    cache,
-    `b-snd-${resolved.entry.closureHash}-${cache.fingerprint}`,
-    meta,
-    resolved.sounds.map((s) => s.wav),
-  );
 };
 const writeCachedCheckEntry = (resolved: ResolvedCheckEntry, cache: DiskCacheContext): void => {
   const { state: _state, entry: _entry, ...meta } = resolved;
@@ -276,15 +286,12 @@ export const writeCachedBuildEntry = (
   targets: readonly TargetExportSpec[],
   cache: DiskCacheContext,
 ): void => {
-  if (!cache.enabled) return;
+  if (!cache.enabled || (resolved.productKind === 'sound' && resolved.state === 'built')) return;
   if (resolved.state === 'checked') {
     writeCachedCheckEntry(resolved, cache);
     return;
   }
-  if (resolved.productKind === 'sound') {
-    writeCachedSoundEntry(resolved, cache);
-    return;
-  }
+
   if (resolved.productKind === 'sprite') {
     writeCachedSpriteEntry(resolved, cache);
     return;
@@ -393,7 +400,12 @@ const recordAssetFiles = (
       const relative = `assets/${owner}/${file.path}`;
       if (validatePath) assertBundleFileSize(file.bytes.byteLength, relative);
       const sha256 = file.sha256 ?? digest(file.bytes);
-      artifacts.push({ path: relative, bytes: file.bytes });
+      artifacts.push({
+        path: relative,
+        get bytes() {
+          return file.bytes;
+        },
+      });
       hashesByPath.set(relative, sha256);
       return { path: relative, sha256, byteLength: file.bytes.length };
     })
@@ -420,6 +432,7 @@ const compileNodePacks = async (
   cache: DiskCacheContext,
   signal?: AbortSignal,
   worldAmbience?: WorldAmbienceAdapter,
+  stageAudio?: NodeBuildOptions['stageAudio'],
 ): Promise<boolean> => {
   const hasVorbis = requiresVorbisEncoder(snapshot);
   const getEncoder = createLazyVorbisGetter(signal);
@@ -442,6 +455,7 @@ const compileNodePacks = async (
       plan.impacts.get(pack.name),
       plan.fontSources.get(pack.name),
       worldAmbience,
+      stageAudio,
     );
     assets.push({
       id: pack.name,
@@ -473,7 +487,7 @@ const assertBindingNoLoop = (
   const target = config.exports.find((e) => e.name === sourceName);
   const resolved = target ? entriesByKey.get(entrySelectorKey(target.entry)) : undefined;
   if (resolved?.state === 'built' && resolved.productKind === 'sound')
-    assertJavaSoundNoLoop(sourceName, resolved.sounds);
+    assertJavaSoundNoLoop(sourceName, resolved.metadata.variants);
 };
 
 export const assertNoLoopPackBindings = (
@@ -498,6 +512,7 @@ export const finalizeNodeBundle = async (
   signal?: AbortSignal,
   settings?: AshfoxSettingsOverride,
   worldAmbience?: WorldAmbienceAdapter,
+  stageAudio?: NodeBuildOptions['stageAudio'],
 ): Promise<CompiledBundle> => {
   const { assets, artifacts, hashesByPath } = assembleCatalogAndArtifacts(
     plan,
@@ -513,6 +528,7 @@ export const finalizeNodeBundle = async (
     cache,
     signal,
     worldAmbience,
+    stageAudio,
   );
   const effectiveToolchain = hasVorbis
     ? json({ compiler: toolchain, vorbis: VORBIS_FINGERPRINT })

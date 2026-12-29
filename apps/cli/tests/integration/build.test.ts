@@ -57,6 +57,26 @@ withTempDir('ashfox-cli-', async (temp) => {
     assert.doesNotMatch(JSON.stringify(value.diagnostics), /build\.noTargets/);
     return value.result;
   };
+  const hinge = fs.readFileSync(
+    path.join(REPO_ROOT, 'packages/library/std/asset/furniture/hinge_creak.ashfox'),
+    'utf8',
+  );
+  const entries = Array.from({ length: 65 }, (_, i) => 'door_' + i);
+  const bank = writeWorkspace(path.join(temp, 'bank'), {
+    name: 'bank',
+    packages: [pkgSpec({ name: 'sounds', root: 'assets/sounds', entries })],
+    files: Object.fromEntries(
+      entries.map((name, i) => [
+        `assets/sounds/${name}.ashfox`,
+        hinge.replace('sound hinge_creak', 'sound ' + name).replace('490ms', `${490 + i}ms`),
+      ]),
+    ),
+    exports: [exportSpec('last', 'sounds', entries.at(-1)!, 'wav', 'dist/last')],
+  });
+  assert.equal(success(await run('check', bank)).products.length, entries.length);
+  const delivered = success(await run('build', bank));
+  assert.equal(success(await run('build', bank)).bundleHash, delivered.bundleHash);
+
   const lock = path.join(project, 'dist/build/.writer');
   const interrupt = async (change: (child: ChildProcess) => void, jobs = parallelJobs) => {
     const child = spawnCli(['build', config, '--no-cache', '--json'], {
