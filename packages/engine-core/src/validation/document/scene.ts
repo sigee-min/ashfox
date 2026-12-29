@@ -76,7 +76,6 @@ const validateAxisBounds = (value: unknown, path: string, context: ContractConte
 };
 
 const validateCubeNode = (record: ContractRecord, path: string, context: ContractContext): void => {
-  expectString(record.geometryMode, `${path}.geometryMode`, context);
   if (record.geometryMode === 'axis-box') {
     validateAxisBounds(record.bounds, `${path}.bounds`, context);
   } else if (record.geometryMode === 'oriented-box') {
@@ -134,39 +133,10 @@ const validateCubeNode = (record: ContractRecord, path: string, context: Contrac
     expectFiniteNumber(record.lightEmission, `${path}.lightEmission`, context);
 };
 
-const NODE_SPECS: Readonly<Record<string, readonly [readonly string[], readonly string[]]>> = {
-  bone: [
-    BASE_REQUIRED,
-    [
-      ...BASE_OPTIONAL,
-      'canonicalFrame',
-      'role',
-      'masks',
-      'limb',
-      'side',
-      'pair',
-      'locomotion',
-      'attachment',
-      'limits',
-      'aimWeight',
-      'lookWeight',
-      'leaf',
-    ],
-  ],
-  locator: [BASE_REQUIRED, [...BASE_OPTIONAL, 'ignoreInheritedScale', 'patch']],
-  taper: [
-    [...BASE_REQUIRED, 'bounds', 'topScale', 'axis', 'inflate', 'mirror', 'faces'],
-    [...PART_OPTIONAL, 'reversed'],
-  ],
-  wedge: [[...BASE_REQUIRED, 'bounds', 'slope', 'inflate', 'mirror', 'faces'], PART_OPTIONAL],
-  cylinder: [
-    [...BASE_REQUIRED, 'origin', 'radius', 'radiusTop', 'height', 'sides', 'axis', 'faces'],
-    PART_OPTIONAL,
-  ],
-  plane: [
-    [...BASE_REQUIRED, 'size', 'sidedness', 'coverageId', 'faces'],
-    [...PART_OPTIONAL, 'basis'],
-  ],
+const validateBoxMeshTail = (r: ContractRecord, p: string, ctx: ContractContext): void => {
+  expectFiniteNumber(r.inflate, `${p}.inflate`, ctx);
+  expectBoolean(r.mirror, `${p}.mirror`, ctx);
+  validateFaces(r.faces, `${p}.faces`, CUBE_FACE_DIRECTIONS, ctx);
 };
 
 const validateBoneFields = (
@@ -257,46 +227,137 @@ function validateCollisionBounds(record: ContractRecord, path: string, context: 
     );
 }
 
-const validateSceneNode = (value: unknown, path: string, context: ContractContext): void => {
-  if (!isClosedContractRecord(value)) {
-    reject(context, path, `${path} must be a scene node object.`);
-    return;
-  }
+type NodeKindValidator = (r: ContractRecord, p: string, ctx: ContractContext) => void;
+
+const NODE_SPECS: Readonly<
+  Record<string, readonly [readonly string[], readonly string[], NodeKindValidator]>
+> = {
+  bone: [
+    BASE_REQUIRED,
+    [
+      ...BASE_OPTIONAL,
+      'canonicalFrame',
+      'role',
+      'masks',
+      'limb',
+      'side',
+      'pair',
+      'locomotion',
+      'attachment',
+      'limits',
+      'aimWeight',
+      'lookWeight',
+      'leaf',
+    ],
+    validateBoneFields,
+  ],
+  locator: [
+    BASE_REQUIRED,
+    [...BASE_OPTIONAL, 'ignoreInheritedScale', 'patch'],
+    validateLocatorFields,
+  ],
+  taper: [
+    [...BASE_REQUIRED, 'bounds', 'topScale', 'axis', 'inflate', 'mirror', 'faces'],
+    [...PART_OPTIONAL, 'reversed'],
+    (r, p, ctx) => {
+      validateAxisBounds(r.bounds, `${p}.bounds`, ctx);
+      expectNumericTuple(r.topScale, 2, `${p}.topScale`, ctx);
+      expectLiteral(r.axis, ['x', 'y', 'z'], `${p}.axis`, ctx);
+      if (hasOwn(r, 'reversed') && r.reversed !== true)
+        reject(ctx, `${p}.reversed`, `${p}.reversed must be true when present.`);
+      validateBoxMeshTail(r, p, ctx);
+    },
+  ],
+  wedge: [
+    [...BASE_REQUIRED, 'bounds', 'slope', 'inflate', 'mirror', 'faces'],
+    PART_OPTIONAL,
+    (r, p, ctx) => {
+      validateAxisBounds(r.bounds, `${p}.bounds`, ctx);
+      expectLiteral(r.slope, ['north', 'south', 'east', 'west'], `${p}.slope`, ctx);
+      validateBoxMeshTail(r, p, ctx);
+    },
+  ],
+  cylinder: [
+    [...BASE_REQUIRED, 'origin', 'radius', 'radiusTop', 'height', 'sides', 'axis', 'faces'],
+    PART_OPTIONAL,
+    (r, p, ctx) => {
+      expectNumericTuple(r.origin, 3, `${p}.origin`, ctx);
+      for (const k of ['radius', 'radiusTop', 'height'] as const)
+        expectFiniteNumber(r[k], `${p}.${k}`, ctx);
+      expectLiteral(r.sides, [6, 8, 12], `${p}.sides`, ctx);
+      expectLiteral(r.axis, ['x', 'y', 'z'], `${p}.axis`, ctx);
+      validateFaces(r.faces, `${p}.faces`, CUBE_FACE_DIRECTIONS, ctx);
+    },
+  ],
+  plane: [
+    [...BASE_REQUIRED, 'size', 'sidedness', 'coverageId', 'faces'],
+    [...PART_OPTIONAL, 'basis'],
+    (r, p, ctx) => {
+      const bp = `${p}.basis`;
+      const basis = closedRecord(r.basis, bp, ['normal', 'uAxis', 'vAxis', 'orientation'], [], ctx);
+      if (basis) {
+        for (const k of ['normal', 'uAxis', 'vAxis'] as const)
+          expectNumericTuple(basis[k], 3, `${bp}.${k}`, ctx);
+        expectLiteral(
+          basis.orientation,
+          ['normal', 'mirror-u', 'mirror-v', 'rotate-90'],
+          `${bp}.orientation`,
+          ctx,
+        );
+      }
+      expectNumericTuple(r.size, 2, `${p}.size`, ctx);
+      expectLiteral(r.sidedness, ['front', 'double'], `${p}.sidedness`, ctx);
+      expectString(r.coverageId, `${p}.coverageId`, ctx);
+      validateFaces(r.faces, `${p}.faces`, PLANE_FACE_DIRECTIONS, ctx);
+    },
+  ],
+};
+
+const CUBE_MODES: Readonly<Record<string, string>> = {
+  'axis-box': 'bounds',
+  'oriented-box': 'orientedBox',
+};
+
+const resolveNodeSpec = (
+  value: ContractRecord,
+  path: string,
+  context: ContractContext,
+): readonly [readonly string[], readonly string[], NodeKindValidator?] | null => {
   const kind = String(value.kind);
-  let record: ContractRecord | null;
   if (kind === 'cube') {
-    if (value.geometryMode === 'axis-box') {
-      record = closedRecord(
-        value,
-        path,
-        [...BASE_REQUIRED, 'geometryMode', 'bounds', ...CUBE_SHAPE_KEYS],
-        CUBE_OPTIONAL,
-        context,
-      );
-    } else if (value.geometryMode === 'oriented-box') {
-      record = closedRecord(
-        value,
-        path,
-        [...BASE_REQUIRED, 'geometryMode', 'orientedBox', ...CUBE_SHAPE_KEYS],
-        CUBE_OPTIONAL,
-        context,
-      );
-    } else {
+    const bodyKey =
+      typeof value.geometryMode === 'string' && hasOwn(CUBE_MODES, value.geometryMode)
+        ? CUBE_MODES[value.geometryMode]
+        : undefined;
+    if (!bodyKey) {
       reject(
         context,
         `${path}.geometryMode`,
         'Cube geometryMode must be axis-box or oriented-box.',
         'scene.invalid_kind',
       );
-      return;
+      return null;
     }
-  } else if (hasOwn(NODE_SPECS, kind)) {
-    const [req, opt] = NODE_SPECS[kind]!;
-    record = closedRecord(value, path, req, opt, context);
-  } else {
-    record = closedRecord(value, path, BASE_REQUIRED, BASE_OPTIONAL, context);
-    reject(context, `${path}.kind`, `Unsupported scene node kind "${kind}".`, 'scene.invalid_kind');
+    return [
+      [...BASE_REQUIRED, 'geometryMode', bodyKey, ...CUBE_SHAPE_KEYS],
+      CUBE_OPTIONAL,
+      validateCubeNode,
+    ];
   }
+  if (hasOwn(NODE_SPECS, kind)) return NODE_SPECS[kind]!;
+  reject(context, `${path}.kind`, `Unsupported scene node kind "${kind}".`, 'scene.invalid_kind');
+  return [BASE_REQUIRED, BASE_OPTIONAL];
+};
+
+const validateSceneNode = (value: unknown, path: string, context: ContractContext): void => {
+  if (!isClosedContractRecord(value)) {
+    reject(context, path, `${path} must be a scene node object.`);
+    return;
+  }
+  const spec = resolveNodeSpec(value, path, context);
+  if (!spec) return;
+  const [req, opt, validate] = spec;
+  const record = closedRecord(value, path, req, opt, context);
   if (!record) return;
   validateCollisionBounds(record, path, context);
   expectString(record.id, `${path}.id`, context);
@@ -316,60 +377,7 @@ const validateSceneNode = (value: unknown, path: string, context: ContractContex
     }
   }
   if (hasOwn(record, 'tags')) expectStringArray(record.tags, `${path}.tags`, context);
-  if (kind === 'bone') {
-    validateBoneFields(record, path, context);
-  } else if (kind === 'locator') {
-    validateLocatorFields(record, path, context);
-  } else if (kind === 'cube') {
-    validateCubeNode(record, path, context);
-  } else if (kind === 'taper') {
-    validateAxisBounds(record.bounds, `${path}.bounds`, context);
-    expectNumericTuple(record.topScale, 2, `${path}.topScale`, context);
-    expectLiteral(record.axis, ['x', 'y', 'z'], `${path}.axis`, context);
-    if (hasOwn(record, 'reversed') && record.reversed !== true) {
-      reject(context, `${path}.reversed`, `${path}.reversed must be true when present.`);
-    }
-    expectFiniteNumber(record.inflate, `${path}.inflate`, context);
-    expectBoolean(record.mirror, `${path}.mirror`, context);
-    validateFaces(record.faces, `${path}.faces`, CUBE_FACE_DIRECTIONS, context);
-  } else if (kind === 'wedge') {
-    validateAxisBounds(record.bounds, `${path}.bounds`, context);
-    expectLiteral(record.slope, ['north', 'south', 'east', 'west'], `${path}.slope`, context);
-    expectFiniteNumber(record.inflate, `${path}.inflate`, context);
-    expectBoolean(record.mirror, `${path}.mirror`, context);
-    validateFaces(record.faces, `${path}.faces`, CUBE_FACE_DIRECTIONS, context);
-  } else if (kind === 'cylinder') {
-    expectNumericTuple(record.origin, 3, `${path}.origin`, context);
-    expectFiniteNumber(record.radius, `${path}.radius`, context);
-    expectFiniteNumber(record.radiusTop, `${path}.radiusTop`, context);
-    expectFiniteNumber(record.height, `${path}.height`, context);
-    expectLiteral(record.sides, [6, 8, 12], `${path}.sides`, context);
-    expectLiteral(record.axis, ['x', 'y', 'z'], `${path}.axis`, context);
-    validateFaces(record.faces, `${path}.faces`, CUBE_FACE_DIRECTIONS, context);
-  } else if (kind === 'plane') {
-    const bp = `${path}.basis`;
-    const basis = closedRecord(
-      record.basis,
-      bp,
-      ['normal', 'uAxis', 'vAxis', 'orientation'],
-      [],
-      context,
-    );
-    if (basis) {
-      for (const k of ['normal', 'uAxis', 'vAxis'] as const)
-        expectNumericTuple(basis[k], 3, `${bp}.${k}`, context);
-      expectLiteral(
-        basis.orientation,
-        ['normal', 'mirror-u', 'mirror-v', 'rotate-90'],
-        `${bp}.orientation`,
-        context,
-      );
-    }
-    expectNumericTuple(record.size, 2, `${path}.size`, context);
-    expectLiteral(record.sidedness, ['front', 'double'], `${path}.sidedness`, context);
-    expectString(record.coverageId, `${path}.coverageId`, context);
-    validateFaces(record.faces, `${path}.faces`, PLANE_FACE_DIRECTIONS, context);
-  }
+  validate?.(record, path, context);
 };
 
 export const validateScene = (value: unknown, context: ContractContext): void => {
