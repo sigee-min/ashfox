@@ -1,4 +1,4 @@
-use crate::{RegionalError, RegionalHeader, fail};
+use crate::{RegionalError, RegionalHeader, fail, glb};
 use serde::{Deserialize, Deserializer};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -345,12 +345,19 @@ impl PackBlock {
             switch_bound: false,
         }))
     }
-    pub fn bind_switch(&mut self, bytes: &[u8]) -> bool {
-        self.switch_bound = self
+    pub fn bind_switch(&mut self, bytes: &[u8]) -> Result<(), RegionalError> {
+        self.switch_bound = false;
+        let (doc, _) = glb::parse_glb(bytes, glb::MAX_INPUT_BYTES, glb::MAX_JSON_BYTES)
+            .map_err(|e| RegionalError::Invalid(format!("{} ({}): {e}", self.name, self.model)))?;
+        if !self
             .states
             .as_ref()
-            .is_some_and(|s| switch_matches(bytes, s.initial));
-        self.switch_bound
+            .is_some_and(|s| switch_matches(&doc, s.initial))
+        {
+            return fail(format!("invalid switch binding {}", self.name));
+        }
+        self.switch_bound = true;
+        Ok(())
     }
     /// A bare state table cannot authorize a switch without the model's light hook.
     pub fn ready(&self) -> bool {
@@ -417,21 +424,7 @@ impl ModelStates {
     }
 }
 
-fn switch_matches(bytes: &[u8], initial: u8) -> bool {
-    let Some(header) = bytes.get(..20) else {
-        return false;
-    };
-    let word = |i| u32::from_le_bytes(header[i..i + 4].try_into().unwrap()) as usize;
-    if &header[..4] != b"glTF" || word(4) != 2 || word(8) != bytes.len() || &header[16..] != b"JSON"
-    {
-        return false;
-    }
-    let Some(json) = bytes[20..].get(..word(12)) else {
-        return false;
-    };
-    let Ok(doc) = serde_json::from_slice::<Value>(json) else {
-        return false;
-    };
+fn switch_matches(doc: &Value, initial: u8) -> bool {
     let Some(anchors) = doc
         .pointer("/extras/ashfox/hooks/anchors")
         .and_then(Value::as_array)

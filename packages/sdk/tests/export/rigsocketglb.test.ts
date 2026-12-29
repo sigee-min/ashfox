@@ -1,3 +1,5 @@
+import { regionalBlocksFromPack } from '../../../library/sdk/three/core/regionalSource';
+import { encodeGlbContainer } from '../../../engine-core/src/export/targets/gltf/mesh/glb';
 import { installTestPoseModule } from '../support/pose';
 import * as sampler from '../../../library/sdk/three/core/pose';
 import assert from 'node:assert/strict';
@@ -539,6 +541,45 @@ registerTest(
     const manifest = readGameAssetManifest(manifestJson);
     const fixture = manifest.assets.find((a) => a.id === 'fire');
     assert.ok(fixture?.kind === 'model' && fixture.block);
+    assert.ok(fixture.states);
+    const light = (initial: boolean) => ({ capability: { kind: 'ownership', initial } });
+    const metadata = (anchors: unknown[]) =>
+      Buffer.from(
+        encodeGlbContainer(
+          { asset: { version: '2.0' }, extras: { ashfox: { hooks: { anchors } } } },
+          new Uint8Array(4),
+        ),
+      );
+    const on = light(true);
+    const switchGlb = metadata([on]);
+    const end = 20 + switchGlb.readUInt32LE(12);
+    const unaligned = Buffer.concat([switchGlb.subarray(0, end), Buffer.from(' ')]);
+    unaligned.writeUInt32LE(end - 19, 12);
+    for (const [initial, bytes, ready] of [
+      [1, Buffer.from(fire), true],
+      [0, metadata([light(false)]), true],
+      [0, switchGlb, false],
+      [1, metadata([on, on]), false],
+      [1, switchGlb.subarray(0, end + 4), false],
+      [1, switchGlb.subarray(0, end + 8), false],
+      [1, unaligned, false],
+    ] as const) {
+      bytes.writeUInt32LE(bytes.length, 8);
+      const files = [{ path: fixture.model, byteLength: bytes.length, sha256: digest(bytes) }];
+      const assets = [{ ...fixture, files, states: { ...fixture.states, initial } }];
+      let reads = 0;
+      const bound = regionalBlocksFromPack(
+        { ...manifest, assets, baseUrl: 'https://fixture.invalid/' },
+        async () => {
+          reads++;
+          return new Response(new Uint8Array(bytes));
+        },
+        new AbortController().signal,
+      );
+      if (ready) assert.equal((await bound).length, 1);
+      else await assert.rejects(bound, /fire/);
+      assert.equal(reads, 1);
+    }
     const fireRoot = gltf.nodes.find((n) => n.extras?.ashfoxTier === 0)!;
     assert.equal(fireRoot.children!.length, 2);
     assert.deepEqual(

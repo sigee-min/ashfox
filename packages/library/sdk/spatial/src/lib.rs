@@ -2,6 +2,7 @@
 mod arrays;
 mod directory;
 mod game;
+pub mod glb;
 mod index;
 mod movement;
 mod sha256;

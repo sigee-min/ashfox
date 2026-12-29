@@ -1043,9 +1043,9 @@ pub(super) async fn load_bound_pack(
             .find(|f| f.path == block.model)
             .ok_or_else(missing)?;
         let model = verified_model(context, &path, file).await?;
-        if !block.bind_switch(&model) {
-            return Err(missing());
-        }
+        block
+            .bind_switch(&model)
+            .map_err(|e| invalid(e.to_string()))?;
     }
     pack.blocks = blocks.into();
     for entry in pack.worlds.values_mut() {

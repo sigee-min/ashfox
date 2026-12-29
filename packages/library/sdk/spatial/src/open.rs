@@ -172,9 +172,7 @@ impl Reader<'_> {
                 let f = files()
                     .find(|f| f.path == path)
                     .ok_or("missing switch model")?;
-                if !block.bind_switch(&self.file(&path, f.bytes, &f.sha256)?) {
-                    return fail("invalid switch binding");
-                }
+                block.bind_switch(&self.file(&path, f.bytes, &f.sha256)?)?;
             }
             blocks.push(block);
         }

@@ -114,6 +114,58 @@ fn async_manifests_malformed_reload_cancel_and_cleanup() {
             "{p}: ready={ready} {msg}"
         );
     }
+    let bin = b"\x04\0\0\0BIN\0\0\0\0\0";
+    for (i, (initial, owners, tail, ready)) in [
+        (1, vec![true], &bin[..], true),
+        (0, vec![false], &bin[..], true),
+        (1, vec![false], &bin[..], false),
+        (1, vec![true, true], &bin[..], false),
+        (1, vec![true], &bin[..4], false),
+        (1, vec![true], &bin[..8], false),
+        (1, vec![true], &bin[..0], false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let anchors: Vec<_> = owners
+            .iter()
+            .map(|on| json!({"capability":{"kind":"ownership","initial":on}}))
+            .collect();
+        let mut doc =
+            json!({"asset":{"version":"2.0"},"extras":{"ashfox":{"hooks":{"anchors":anchors}}}})
+                .to_string()
+                .into_bytes();
+        doc.resize(doc.len().next_multiple_of(4), b' ');
+        if tail.is_empty() {
+            doc.push(b' ');
+        }
+        let mut bytes = b"glTF\x02\0\0\0\0\0\0\0".to_vec();
+        bytes.extend((doc.len() as u32).to_le_bytes());
+        bytes.extend(b"JSON");
+        bytes.extend(doc);
+        bytes.extend(tail);
+        let len = bytes.len() as u32;
+        bytes[8..12].copy_from_slice(&len.to_le_bytes());
+        let key = k(&format!("fire{i}"));
+        let model = json!({"kind":"model","id":"fire","model":"fire.glb","coordinateSystem":"gltf2",
+            "unitsPerMeter":1,"clips":[],"requiredExtensions":[],"colliders":{"profile":"prop",
+            "colliders":[],"aabb":{"min":[0,0,0],"max":[1,1,1]}},
+            "states":{"initial":initial,"parts":[],"transitions":[],"poses":[{"name":"off","code":0,"values":[]},{"name":"on","code":1,"values":[]}]},
+            "block":{"mask":3,"frames":[],"meshes":[Mat4::IDENTITY.to_cols_array()],"boxes":[[0,0,0,1,1,1],[0,0,0,1,1,1]],"runs":[[0,0,0,3,0]],"cues":[]},
+            "files":[{"path":"fire.glb","sha256":sha256_hex(&bytes),"byteLength":len}]});
+        let mut game: Value = from_str(M).unwrap();
+        game["assets"].as_array_mut().unwrap().push(model);
+        let path = format!("fire{i}/manifest.json");
+        put(&path, &game.to_string());
+        dir.insert_asset(Path::new(&format!("fire{i}/fire.glb")), bytes);
+        let handle = rq::<Gm>(&mut a, &key, &path).handle;
+        wt(&mut a, |x| dn(x, &key));
+        let pack = a.world().resource::<Assets<Gm>>().get(&handle);
+        assert_eq!(pack.is_some(), ready, "{tail:?}: {:?}", st(&a, &key));
+        if let Some(pack) = pack {
+            assert!(matches!(&*pack.worlds[&k("fantasy_harbor")].blocks, [b] if b.ready()));
+        }
+    }
     rq::<Gm>(&mut a, &kc, "manifest.json"); // Cached load settles immediately and emits Ready.
     assert!(matches!(st(&a, &kc), Some(St::Ready { .. })));
     a.update();
