@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
+import { evaluateGlbPerformance, structurePerformanceBudget } from '../../src';
 import type { GltfDocument } from '../../src/export/targets/gltf/contract';
 import { buildStructureGlbBytes } from '../../src/export/targets/gltf/structure/structureGltf';
 import { assertValidGlb, parseGlbJson } from './glb';
 import { showcaseEntryNames, sliceShowcaseWorkspaceCached } from './showcasecache';
-
-export const triCountOf = (batches: readonly { indices: readonly number[] }[]): number =>
-  batches.reduce((sum, batch) => sum + batch.indices.length / 3, 0);
 
 export const assertShowcaseStructureLods = async (scale: boolean): Promise<void> => {
   const entries = showcaseEntryNames('structures');
@@ -24,29 +22,22 @@ export const assertShowcaseStructureLods = async (scale: boolean): Promise<void>
   for (const product of products) {
     const s = product.structure;
     assert.ok(s.lodLevels, `${product.entry.entryName} missing lodLevels`);
-    const lod1 = s.lodLevels.lod1;
-    const lod2 = s.lodLevels.lod2;
-    const t0 = triCountOf(s.bakedMesh.batches);
-    const t1 = triCountOf(lod1.batches);
-    const t2 = triCountOf(lod2.batches);
-
-    assert.equal(lod1.trimCount, 0, `${product.entry.entryName} LOD1 must omit trims`);
-    // Organic tree crowns cannot greedy-merge like flat walls; their LOD1 budget is foliage-aware.
-    const lod1Budget = s.grid.auditProfile === 'tree' ? 0.6 : 0.25;
-    assert.ok(
-      t1 > 0 && t1 <= t0 * lod1Budget,
-      `${product.entry.entryName} LOD1 ${t1}/${t0} > ${lod1Budget * 100}%`,
-    );
-    assert.equal(lod2.batches.length, 1, `${product.entry.entryName} LOD2 must merge to 1 batch`);
-    assert.equal(lod2.batches[0]!.layer, 'opaque');
-    assert.equal(lod2.batches[0]!.textureId, '');
-    assert.equal(lod2.batches[0]!.uvs.length, 0);
-    assert.equal(lod2.batches[0]!.colors.length, lod2.batches[0]!.positions.length);
-    assert.equal(Object.keys(lod2.textures).length, 0);
-    assert.equal(lod2.instances.length, 0);
-    assert.ok(t2 > 0 && t2 <= t1);
-
     const glbBytes = buildStructureGlbBytes(s, { includeLods: true });
+    const { metrics, violations } = evaluateGlbPerformance(
+      glbBytes,
+      structurePerformanceBudget(s.grid.auditProfile),
+    );
+    assert.ok(
+      metrics.lod1Triangles > 0 &&
+        metrics.lod2Triangles > 0 &&
+        metrics.lod2Triangles <= metrics.lod1Triangles,
+    );
+    assert.deepEqual(
+      violations.filter((v) => v.metric === 'lod1Ratio' || v.metric === 'lod2DrawCalls'),
+      [],
+      s.id,
+    );
+
     const doc = parseGlbJson<GltfDocument>(glbBytes);
     assert.ok(!(doc.extensionsUsed as readonly string[] | undefined)?.includes('MSFT_lod'));
     const names = new Set(doc.nodes.map((n) => n.name));

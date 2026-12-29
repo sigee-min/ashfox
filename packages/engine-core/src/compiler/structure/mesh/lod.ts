@@ -19,7 +19,7 @@ import {
 import { computeFaceShade, type MutableFaceShadeInfo } from './lightBake';
 import { type LocalBoxSpec, slabBoxSpec } from './shapes';
 import { packStructureBatches } from './atlasPack';
-import { isBoxBoundaryOccluded, type P3 } from './greedyMask';
+import { isBoxBoundaryOccluded, writeSliceBounds, type P3 } from './greedyMask';
 import type { CompiledModel } from '../../../model/compiled';
 import { CUBE_FACE_FRAMES, type CubeFaceDirection } from '../../../model/scene';
 import type { TextureAsset } from '../../../model/texture';
@@ -44,8 +44,14 @@ import {
   type CachedBlockState,
 } from './atlasTiles';
 import { shapeBoxSpecs, shapeRecipeRequirements } from './subvoxel';
-import { FACE_BASIS, isInsideEnclosedRoom, isNearEnclosedRoom } from './lighting';
-import { CARDINALS, DIRS6, northForwardInstanceYaw } from '../spatial';
+import { FACE_BASIS, isInsideEnclosedRoom } from './lighting';
+import {
+  CARDINALS,
+  DIRS6,
+  isInteriorRoomAirCell,
+  nativeVoxelAt,
+  northForwardInstanceYaw,
+} from '../spatial';
 import { describeBlockState, type BlockDescriptor, type BlockRenderLayer } from '../tiles';
 import {
   buildCoarseLeafCells,
@@ -61,7 +67,6 @@ interface LodCtx {
   catalog: SurfaceCatalog;
   grid: StructureGrid;
   strides: readonly [number, number, number];
-  offs: readonly [number, number, number];
   hasEnc: boolean;
   descs: readonly BlockDescriptor[];
   states: readonly CachedBlockState[];
@@ -85,6 +90,7 @@ interface LodCtx {
   keyLayer: BlockRenderLayer[];
   keyTile: string[];
   keyRot: boolean[];
+  slabs: (LocalBoxSpec | undefined)[];
   raw: number;
   merged: number;
 }
@@ -228,13 +234,23 @@ const resolveKeyId = (ctx: LodCtx, vox: number, dir: CubeFaceDirection, dirIdx: 
   const cached = ctx.voxDirKey[slot]!;
   if (cached !== 0) return cached;
   const desc = ctx.descs[vox]!;
-  if (desc.shape !== 'full' || desc.foliage || desc.furniture || desc.zone === 'interior') {
+  if (
+    (desc.shape !== 'full' && desc.shape !== 'slab') ||
+    desc.foliage ||
+    desc.furniture ||
+    desc.zone === 'interior'
+  ) {
     return (ctx.voxDirKey[slot] = -1);
   }
   const state = ctx.states[vox]!;
-  const tile = tileForFace(desc, dir, state, ctx.grid.auditProfile === 'tree');
+  const slab = desc.shape === 'slab';
+  const tile = slab ? desc.top : tileForFace(desc, dir, state, ctx.grid.auditProfile === 'tree');
   const rotated = !ctx.horizon && isPillarSideRotated(desc, dir, state.axis);
-  const key = ctx.horizon ? tile : `${desc.layer}|${tile}${rotated ? '|r' : ''}`;
+  const key = slab
+    ? `slab:${vox}`
+    : ctx.horizon
+      ? tile
+      : `${desc.layer}|${tile}${rotated ? '|r' : ''}`;
   let id = ctx.keyMap.get(key);
   if (id === undefined) {
     id = ctx.keyLayer.length;
@@ -242,8 +258,33 @@ const resolveKeyId = (ctx: LodCtx, vox: number, dir: CubeFaceDirection, dirIdx: 
     ctx.keyLayer.push(desc.layer);
     ctx.keyTile.push(tile);
     ctx.keyRot.push(rotated);
+    ctx.slabs.push(slab ? slabBoxSpec(state.parsed.properties) : undefined);
   }
   return (ctx.voxDirKey[slot] = id);
+};
+
+// A half slab exposes its inset cap even when the next cell is solid.
+const visibleSlabFace = (ctx: LodCtx, spec: LocalBoxSpec, vox: number, dir: CubeFaceDirection) => {
+  const [x, y, z] = ctx.pos;
+  if (ctx.hasEnc && isInteriorRoomAirCell(ctx.grid, x, y, z)) return false;
+  const frame = CUBE_FACE_FRAMES[dir];
+  if (
+    isBoxBoundaryOccluded(
+      ctx.grid,
+      ctx.descs,
+      ctx.grid.size[1],
+      'slab',
+      null,
+      spec,
+      x,
+      y,
+      z,
+      frame.index,
+    )
+  )
+    return false;
+  const [dx, dy, dz] = frame.normal;
+  return dy !== 0 || nativeVoxelAt(ctx.grid, x + dx, y, z + dz) !== vox;
 };
 
 const fillSlice = (
@@ -278,8 +319,10 @@ const fillSlice = (
         const vox = readCell(voxels, idx);
         const k =
           vox > 0 && (tags.get(idx) ?? null) === null ? resolveKeyId(ctx, vox, dir, dirIdx) : 0;
-        const ok =
-          k > 0 && isExt(ctx, vox, descs[vox]!, pos[0] + n[0], pos[1] + n[1], pos[2] + n[2]);
+        const slab = ctx.slabs[k];
+        const ok = slab
+          ? visibleSlabFace(ctx, slab, vox, dir)
+          : k > 0 && isExt(ctx, vox, descs[vox]!, pos[0] + n[0], pos[1] + n[1], pos[2] + n[2]);
         mask[rowMask + u] = ok ? k : 0;
         if (ok) raw += 1;
       }
@@ -307,7 +350,45 @@ function takeRectangle(
   for (let dy = 0; dy < mh; dy += 1) mask.fill(0, (v + dy) * uLen + u, (v + dy) * uLen + u + mw);
   return [mw, mh] as const;
 }
-/** Greedily merges and emits exterior full-block quads for one slice along `dir`. */
+
+function emitSpan(
+  ctx: LodCtx,
+  dir: CubeFaceDirection,
+  k: number,
+  s: number,
+  u: number,
+  v: number,
+  mw: number,
+  mh: number,
+) {
+  const { pos, from, to } = ctx;
+  const [ax, uAx, vAx] = CUBE_FACE_FRAMES[dir].axes;
+  const slab = ctx.slabs[k];
+  pos[ax] = s;
+  pos[uAx] = u;
+  pos[vAx] = v;
+  const layer = ctx.keyLayer[k]!;
+  const tile = ctx.keyTile[k]!;
+  const flip = shadeCell(ctx, pos[0], pos[1], pos[2], dir, tile, layer === 'emissive', true);
+  writeSliceBounds(ax, s, u, v, mw, mh, ctx.grid.size[0] / 2, ctx.grid.size[2] / 2, from, to);
+  const low = (slab?.from[1] ?? 0) / 16,
+    high = (slab?.to[1] ?? 16) / 16;
+  from[1] += low;
+  to[1] -= 1 - high;
+  (ctx.keyRot[k] ? writeQuadUvRotated : writeQuadUv)(
+    ctx.uvs,
+    0,
+    vAx === 1 ? 1 - high : 0,
+    mw,
+    vAx === 1 ? mh - 1 + high - low : mh,
+  );
+  const b = batchFor(ctx, layer, tile, true);
+  if (!ctx.horizon && (mw > 1 || mh > 1)) ctx.rep.add(`${layer}:${b.textureId}`);
+  pushLodQuad(ctx, b, dir, flip);
+  ctx.merged += 1;
+}
+
+/** Greedily merges and emits exterior block and slab quads for one slice along `dir`. */
 const emitSlice = (
   rows: ReturnType<typeof planeRows>,
   ctx: LodCtx,
@@ -318,52 +399,31 @@ const emitSlice = (
   const raw = fillSlice(rows, ctx, dir, dirIdx, s);
   if (raw === 0) return;
   ctx.raw += raw;
-  const { mask, descs, offs, pos, from, to } = ctx;
-  const { voxels, size } = ctx.grid;
-  const axes = CUBE_FACE_FRAMES[dir].axes;
-  const ax = axes[0];
-  const uAx = axes[1];
-  const vAx = axes[2];
-  const uLen = size[uAx];
-  const vLen = size[vAx];
-  const offA = offs[ax];
-  const offU = offs[uAx];
-  const offV = offs[vAx];
-  pos[ax] = s;
+  const {
+    mask,
+    grid: { size },
+  } = ctx;
+  const [, uAx, vAx] = CUBE_FACE_FRAMES[dir].axes;
+  const uLen = size[uAx],
+    vLen = size[vAx];
   for (let v = 0; v < vLen; v += 1) {
     const rowMask = v * uLen;
     for (const start of rows(s, v))
       for (let u = start; u < Math.min(start + 16, uLen); u++) {
         const k = mask[rowMask + u]!;
         if (k === 0) continue;
-        const [width, height] = takeRectangle(mask, k, u, v, uLen, vLen);
+        const slab = ctx.slabs[k];
+        // Side spans cannot cross the half-block gap between stacked slab rows.
+        const [width, height] = takeRectangle(
+          mask,
+          k,
+          u,
+          v,
+          uLen,
+          slab && vAx === 1 ? v + 1 : vLen,
+        );
         ctx.spans(CUBE_FACE_FRAMES[dir], s, u, v, width, height, (u, v, mw, mh) => {
-          pos[uAx] = u;
-          pos[vAx] = v;
-          const layer = ctx.keyLayer[k]!;
-          const tile = ctx.keyTile[k]!;
-          const vox = readCell(voxels, (pos[1] * size[2] + pos[2]) * size[0] + pos[0]);
-          const flip = shadeCell(
-            ctx,
-            pos[0],
-            pos[1],
-            pos[2],
-            dir,
-            tile,
-            descs[vox]!.layer === 'emissive',
-            true,
-          );
-          from[ax] = s + offA;
-          to[ax] = s + 1 + offA;
-          from[uAx] = u + offU;
-          to[uAx] = u + mw + offU;
-          from[vAx] = v + offV;
-          to[vAx] = v + mh + offV;
-          (ctx.keyRot[k] ? writeQuadUvRotated : writeQuadUv)(ctx.uvs, 0, 0, mw, mh);
-          const b = batchFor(ctx, layer, tile, true);
-          if (!ctx.horizon && (mw > 1 || mh > 1)) ctx.rep.add(`${layer}:${b.textureId}`);
-          pushLodQuad(ctx, b, dir, flip);
-          ctx.merged += 1;
+          emitSpan(ctx, dir, k, s, u, v, mw, mh);
         });
       }
   }
@@ -447,7 +507,7 @@ const isEligibleNonFull = (ctx: LodCtx, idx: number, x: number, y: number, z: nu
   if (v <= 0 || ctx.grid.customTags.has(idx)) return false;
   const desc = ctx.descs[v]!;
   if (desc.shape === 'full' || desc.furniture || desc.zone === 'interior') return false;
-  return !(ctx.hasEnc && isInsideEnclosedRoom(ctx.grid, x, y, z));
+  return !(ctx.hasEnc && isInteriorRoomAirCell(ctx.grid, x, y, z));
 };
 
 const emitStair = (
@@ -544,7 +604,7 @@ const emitCoarseHorizonLeaves = (ctx: LodCtx): void => {
 
 const emitNonFull = (ctx: LodCtx, vis: BrickField, idx: number): void => {
   const v = readCell(ctx.grid.voxels, idx);
-  if (v <= 0 || ctx.descs[v]!.shape === 'full') return;
+  if (v <= 0 || ctx.descs[v]!.shape === 'full' || ctx.descs[v]!.shape === 'slab') return;
   const y = Math.floor(idx / ctx.strides[1]);
   const rem = idx - y * ctx.strides[1];
   const z = Math.floor(rem / ctx.grid.size[0]);
@@ -558,20 +618,9 @@ const emitNonFull = (ctx: LodCtx, vis: BrickField, idx: number): void => {
   const st = ctx.states[v]!;
   let count = 0;
   if (desc.shape === 'pane') {
-    const glow = ctx.hasEnc && desc.glazed && isNearEnclosedRoom(ctx.grid, x, y, z);
-    count = emitQuads(
-      ctx,
-      x,
-      y,
-      z,
-      glow ? 'emissive' : desc.layer,
-      glow ? desc.paneGlow : desc.front,
-      CARDINALS,
-    );
+    count = emitQuads(ctx, x, y, z, desc.layer, desc.front, CARDINALS);
   } else if (desc.shape === 'door') {
     count = emitQuads(ctx, x, y, z, desc.layer, desc.front, [st.facing]);
-  } else if (desc.shape === 'slab') {
-    count = emitQuads(ctx, x, y, z, desc.layer, desc.top, DIRS6, slabBoxSpec(st.parsed.properties));
   } else if (!ctx.horizon && desc.shape !== 'sheet') {
     count = emitSubvoxelBoxes(ctx, x, y, z, desc, st);
   }
@@ -630,7 +679,6 @@ export const buildStructureLodLevels = (
     catalog,
     grid,
     strides: [1, layerSize, w],
-    offs: [-w / 2, 0, -d / 2],
     hasEnc,
     descs,
     states,
@@ -654,6 +702,7 @@ export const buildStructureLodLevels = (
     keyLayer: ['opaque'],
     keyTile: [''],
     keyRot: [false],
+    slabs: [undefined],
     raw: 0,
     merged: 0,
   };
@@ -667,6 +716,7 @@ export const buildStructureLodLevels = (
     ctx.keyLayer.length = 1;
     ctx.keyTile.length = 1;
     ctx.keyRot.length = 1;
+    ctx.slabs.length = 1;
     ctx.raw = 0;
     ctx.merged = 0;
     vis.pages.clear();

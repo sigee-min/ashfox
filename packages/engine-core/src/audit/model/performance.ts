@@ -74,6 +74,10 @@ interface ParsedGltf {
   readonly scenes?: readonly { readonly nodes?: readonly number[] }[];
   readonly nodes?: readonly {
     readonly name?: string;
+    readonly extras?: {
+      readonly ashfoxTier?: number;
+      readonly ashfoxRole?: string;
+    };
     readonly mesh?: number;
     readonly skin?: number;
     readonly children?: readonly number[];
@@ -198,7 +202,7 @@ const primitiveTriangles = (
 };
 
 const readExplicitNodeTier = (node: ParsedNode): 0 | 1 | 2 | undefined => {
-  const rawTier = (node as { extras?: { ashfoxTier?: unknown } }).extras?.ashfoxTier;
+  const rawTier = node.extras?.ashfoxTier;
   return rawTier === 0 || rawTier === 1 || rawTier === 2 ? rawTier : undefined;
 };
 
@@ -227,6 +231,7 @@ interface LodCtx {
   readonly drawCalls: number[];
   readonly triangles: number[];
   readonly hasLod: boolean[];
+  readonly lod1Geometry: Map<string, number>;
   skinned: boolean;
 }
 
@@ -243,12 +248,22 @@ const visitLodNode = (ctx: LodCtx, idx: number, inheritedTier: 0 | 1 | 2): void 
     const instances = nodeInstanceCount(node, ctx.accessors);
     const tris = prims.reduce((sum, p) => sum + primitiveTriangles(p, ctx.accessors), 0);
     ctx.drawCalls[tier] += prims.length;
-    ctx.triangles[tier] += tris * instances;
+    const triangles = tris * instances;
+    ctx.triangles[tier] += triangles;
+    if (tier === 1 && triangles) {
+      const role =
+        node.extras?.ashfoxRole === 'structure_shell'
+          ? 'exterior shell'
+          : node.extras?.ashfoxRole === 'leaf_block'
+            ? 'foliage'
+            : 'props';
+      ctx.lod1Geometry.set(role, (ctx.lod1Geometry.get(role) ?? 0) + triangles);
+    }
   }
   for (const child of node.children ?? []) visitLodNode(ctx, child, tier);
 };
 
-const collectLodStats = (gltf: ParsedGltf): LodCtx => {
+export const collectLodStats = (gltf: ParsedGltf): LodCtx => {
   const nodes = gltf.nodes ?? [];
   const explicitTiers = assignNodeTiers(nodes);
   const ctx: LodCtx = {
@@ -259,6 +274,7 @@ const collectLodStats = (gltf: ParsedGltf): LodCtx => {
     visited: new Set(),
     drawCalls: [0, 0, 0],
     triangles: [0, 0, 0],
+    lod1Geometry: new Map(),
     hasLod: [false, false, false],
     skinned: false,
   };
@@ -292,10 +308,12 @@ const countUnquantizedPrimitives = (gltf: ParsedGltf): number => {
 export const inspectGlbPerformance = (
   bytes: Uint8Array,
   options?: GlbPerformanceOptions,
-): GlbPerformanceMetrics => {
+): GlbPerformanceMetrics => readPerformance(bytes, options).metrics;
+
+const readPerformance = (bytes: Uint8Array, options?: GlbPerformanceOptions) => {
   const { gltf, binChunk } = readGlbOrThrow(bytes);
   const stats = collectLodStats(gltf);
-  return {
+  const metrics: GlbPerformanceMetrics = {
     glbBytes: bytes.byteLength,
     drawCalls: stats.drawCalls[0]!,
     triangles: stats.triangles[0]!,
@@ -312,6 +330,7 @@ export const inspectGlbPerformance = (
     unquantizedPrimitives: countUnquantizedPrimitives(gltf),
     extensionsUsed: [...(gltf.extensionsUsed ?? [])],
   };
+  return { metrics, geometry: stats.lod1Geometry };
 };
 
 export const structurePerformanceBudget = (
@@ -377,24 +396,42 @@ const buildPerfSuggestedFix = (
 /** Models already at or below the 60-triangle LOD2 proxy floor cannot be part-pruned further. */
 const MIN_LOD1_DECIMATION_TRIS = MODEL_LOD.maxLod2Triangles;
 
+export const lod1TriangleTarget = (triangles: number, budget: GlbPerformanceBudget): number =>
+  triangles > MIN_LOD1_DECIMATION_TRIS ? Math.floor(triangles * budget.maxLod1Ratio) : Infinity;
+
 const checkLodViolations = (
   m: GlbPerformanceMetrics,
   b: GlbPerformanceBudget,
+  geometry: ReadonlyMap<string, number>,
 ): GlbPerformanceViolation[] => {
   const { kind } = b;
   const out: GlbPerformanceViolation[] = [];
-  if (m.hasLod1 && ('minJoints' in b || m.triangles > MIN_LOD1_DECIMATION_TRIS)) {
-    const ratio = m.triangles > 0 ? m.lod1Triangles / m.triangles : m.lod1Triangles > 0 ? 1 : 0;
-    if (ratio > b.maxLod1Ratio) {
-      const actual = Math.round(ratio * 1000) / 1000;
-      out.push({
-        metric: 'lod1Ratio',
-        actual,
-        limit: b.maxLod1Ratio,
-        message: `LOD1 ratio ${ratio.toFixed(3)} exceeds ${b.maxLod1Ratio} for ${kind}.`,
-        suggestedFix: buildPerfSuggestedFix('lod1Ratio', actual, b.maxLod1Ratio, kind),
-      });
-    }
+  const target = lod1TriangleTarget(m.triangles, b);
+  const ratio = m.triangles > 0 ? m.lod1Triangles / m.triangles : m.lod1Triangles > 0 ? 1 : 0;
+  const structure = !('minJoints' in b);
+  if (m.hasLod1 && (structure ? m.lod1Triangles > target : ratio > b.maxLod1Ratio)) {
+    const retained = [...geometry].map(([role, n]) => `${role} ${n}`).join(', ');
+    const detail = structure
+      ? ` Automatic LOD1 retains ${m.lod1Triangles} triangles (${retained}) for a target of ${target}.`
+      : '';
+    const actual = Math.round(ratio * 1000) / 1000;
+    out.push({
+      metric: 'lod1Ratio',
+      actual,
+      limit: b.maxLod1Ratio,
+      message: `LOD1 ratio ${ratio.toFixed(3)} exceeds ${b.maxLod1Ratio} for ${kind}.${detail}`,
+      suggestedFix: structure
+        ? {
+            target: `${kind}_LOD1`,
+            field: 'geometry',
+            hint: geometry.has('props')
+              ? 'Use fewer exterior prop instances or simplify their source meshes.'
+              : geometry.has('foliage')
+                ? 'Group scattered leaf blocks into contiguous crowns.'
+                : 'Join isolated exterior runs, simplify stepped trim or use fewer alternating block materials while keeping openings clear.',
+          }
+        : buildPerfSuggestedFix('lod1Ratio', actual, b.maxLod1Ratio, kind),
+    });
   }
   if (m.hasLod2 && m.lod2DrawCalls !== b.requiredLod2DrawCalls) {
     out.push({
@@ -419,7 +456,7 @@ export const evaluateGlbPerformance = (
   budget: GlbPerformanceBudget,
   options?: GlbPerformanceOptions,
 ): GlbPerformanceReport => {
-  const m = inspectGlbPerformance(bytes, options);
+  const { metrics: m, geometry } = readPerformance(bytes, options);
   const { kind, maxTriangles, maxGlbBytes, maxLod1Ratio, requiredLod2DrawCalls } = budget;
   const maxDrawCalls =
     m.skinned && 'maxSkinnedDrawCalls' in budget ? budget.maxSkinnedDrawCalls : budget.maxDrawCalls;
@@ -467,6 +504,12 @@ export const evaluateGlbPerformance = (
         message: `LOD2 triangles ${m.lod2Triangles} exceed ${budget.maxLod2Triangles} for ${kind}.`,
       });
   }
-  violations.push(...checkLodViolations(m, budget));
-  return { kind, passed: violations.length === 0, metrics: m, budget: b, violations };
+  violations.push(...checkLodViolations(m, budget, geometry));
+  return {
+    kind,
+    passed: violations.length === 0,
+    metrics: m,
+    budget: b,
+    violations,
+  };
 };

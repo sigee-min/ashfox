@@ -116,32 +116,52 @@ mesh.material.dispose();
 function checkGlb(glb: Uint8Array, compressed: boolean): void {
   const { doc, bin } = parseGlb(glb);
   const bvCache: BufferViewCache = new Map();
-  let textured = 0;
+  const repeats = new Set<number>();
+  let atlases = 0;
   for (const m of doc.meshes) {
     for (const prim of m.primitives) {
       const id = prim.attributes[POM_BOUNDS_ATTRIBUTE];
-      assert.equal(id !== undefined, Boolean(doc.materials![prim.material!]!.extras?.pomDepthM));
+      const material = doc.materials![prim.material!]!;
+      assert.equal(id !== undefined, Boolean(material.extras?.pomDepthM));
       if (id === undefined) continue;
-      textured++;
+      const tiles = material.extras!.ashfoxTerrainArray!.rects!;
       const accessor = doc.accessors[id]!;
       assert.equal(accessor.type, POM_BOUNDS_LAYOUT.type);
       assert.equal(accessor.componentType, POM_BOUNDS_LAYOUT.componentType);
       assert.equal(accessor.normalized, true);
-      if (compressed) {
-        assert.ok(doc.bufferViews[accessor.bufferView!]!.extensions?.EXT_meshopt_compression);
-      }
       const values = readAccessor(doc, bin, id, bvCache);
       const ids = readAccessor(doc, bin, prim.indices!, bvCache);
       const unique = new Set<string>();
-      for (let i = 0; i < ids.length; i += 3) {
-        const rect = Array.from(values.subarray(ids[i]! * 4, ids[i]! * 4 + 4));
+      for (const vertex of ids) {
+        const rect = Array.from(values.subarray(vertex * 4, vertex * 4 + 4));
         assert.ok(rect[0]! < rect[2]! && rect[1]! < rect[3]!);
         unique.add(rect.join(','));
       }
-      assert.ok(unique.size >= 2);
+      if (tiles.length > 1) {
+        atlases++;
+        if (compressed) {
+          assert.ok(doc.bufferViews[accessor.bufferView!]!.extensions?.EXT_meshopt_compression);
+        }
+        const max = POM_BOUNDS_LAYOUT.max;
+        const expected = tiles.map(([u, v, w, h]) =>
+          [u, v, u + w, v + h].map((x) => Math.round(x * max) / max).join(','),
+        );
+        assert.equal(unique.size, tiles.length);
+        assert.deepEqual(unique, new Set(expected));
+      } else {
+        assert.deepEqual(tiles, [[0, 0, 1, 1]]);
+        assert.deepEqual([...unique], ['0,0,1,1']);
+        const height = material.pbrMetallicRoughness!.metallicRoughnessTexture!;
+        const texture = doc.textures![height.index]!;
+        const sampler = doc.samplers![texture.sampler!]!;
+        assert.deepEqual([sampler.wrapS, sampler.wrapT], [10497, 10497]);
+        assert.ok(readAccessor(doc, bin, prim.attributes.TEXCOORD_0!, bvCache).some((x) => x > 1));
+        repeats.add(texture.source!);
+      }
     }
   }
-  assert.equal(textured, 2);
+  assert.equal(atlases, 1);
+  assert.equal(repeats.size, 2);
 }
 
 checkGlb(buildStructureGlbBytes(product), false);
