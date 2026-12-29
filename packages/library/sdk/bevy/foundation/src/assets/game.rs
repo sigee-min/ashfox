@@ -26,17 +26,7 @@ const CROWD_BAT_VERSION: u32 = 2;
 const CROWD_TEXELS_PER_BONE: u32 = 3;
 const CROWD_MAX_FPS: u32 = 120;
 
-/// File entry shared by `files[]`, `sharedTextures[]`, and `spriteAtlas.*` (`GAME_FILE_WIRE`).
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct GameFileRecord {
-    /// Manifest-relative file path.
-    pub path: String,
-    /// Hex SHA-256 digest.
-    pub sha256: String,
-    /// File size in bytes.
-    pub byte_length: u64,
-}
+pub use ashfox_spatial::GameFileRecord;
 
 /// Files owned by the shared sprite atlas.
 #[derive(Debug, Clone, Deserialize)]
@@ -114,17 +104,7 @@ pub struct GameModelClip {
 
 pub use ashfox_pose::{GameHitZone, HitShape};
 
-/// Model category.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ColliderProfile {
-    /// Creature model.
-    Creature,
-    /// Prop model.
-    Prop,
-    /// Block model.
-    Block,
-}
+pub use ashfox_spatial::ColliderProfile;
 
 /// Asset collision and verified access.
 #[derive(Debug, Clone, Deserialize)]

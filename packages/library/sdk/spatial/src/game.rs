@@ -411,3 +411,27 @@ fn switch_matches(bytes: &[u8], initial: u8) -> bool {
 pub const GAME_ASSETS_FORMAT: &str = "ashfox-game-assets";
 /// Canonical `manifest.json` schema version (`gameManifest.ts`).
 pub const GAME_ASSETS_VERSION: u32 = 1;
+
+/// File entry shared by `files[]`, `sharedTextures[]`, and `spriteAtlas.*` (`GAME_FILE_WIRE`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GameFileRecord {
+    /// Manifest-relative file path.
+    pub path: String,
+    /// Hex SHA-256 digest.
+    pub sha256: String,
+    /// File size in bytes.
+    pub byte_length: u64,
+}
+
+/// Model category.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ColliderProfile {
+    /// Creature model.
+    Creature,
+    /// Prop model.
+    Prop,
+    /// Block model.
+    Block,
+}
