@@ -304,7 +304,19 @@ frames(caster, 40);
 
 ### Three.js
 
-팩에 `export design dusk : quality_profile { base = high; gi = balanced; sampling = ultra; clear_air = 2m; bloom_energy = 0.6; art_policy = warning; }`을 선언하고 월드에서 `quality = kit.dusk;`로 선택합니다. `kit`은 팩의 가져오기 별칭입니다.
+### 렌더링 프로필
+
+팩에서 이름 있는 렌더링 프로필을 내보낼 수 있습니다. 팩을 `kit`으로 가져온 월드에서 `quality = kit.dusk;`로 선택합니다.
+
+```ashfox
+ashfox 1
+module profiles {
+  export design dusk : quality_profile {
+    base = high; gi = balanced; sampling = ultra;
+    clear_air = 2m; bloom_energy = 0.6; art_policy = warning;
+  }
+}
+```
 
 생략한 `look`, `post`, `gi`, `sampling`은 기본 단계에서 가져옵니다. 블룸은 선형 값 `bloom_onset`, `bloom_knee`, `bloom_energy`로 조절합니다. `art_policy`를 생략하면 비금속, 시야 거리, 휘도 목표를 검사하지 않습니다. `warning`은 `world.quality.warnings`와 `AshfoxLookPlan.quality.warnings`에 결과를 기록하고 `error`는 배포를 중단합니다. 물리적 범위는 항상 검사합니다.
 
