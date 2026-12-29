@@ -19,7 +19,6 @@ import type { AshfoxBlockSettings } from '../../../settings/index';
 import { compareText } from '@ashfox/internal-contracts';
 import type { BatchLayer, StructureBakedBatch, StructureGrid } from '../contract';
 import type { BlockRenderLayer } from '../tiles';
-import type { TrimProfileRegistry } from '../trim/profile';
 import { surfaceOf, type SurfaceCatalog } from '../../surface/surfaceLookup';
 import { baseTileId } from '../../../textures/surface/materials/shared';
 
@@ -157,18 +156,16 @@ const buildAtlasBatches = (
   blocks: AshfoxBlockSettings,
   tileTextureCache?: Map<string, TextureAsset>,
   atlasPrefix = 'struct_atlas',
-  profiles?: TrimProfileRegistry,
 ) => {
-  const source = (entry: AtlasTileEntry) => profiles?.tileSource(entry.tileId) ?? entry.tileId;
   const atlas = buildPackedStructureAtlases(
-    atlasEntries.map((entry) => ({ layer: entry.layer, tileId: source(entry) })),
+    atlasEntries.map((entry) => ({ layer: entry.layer, tileId: entry.tileId })),
     catalog,
     blocks,
     atlasPrefix,
   );
   const atlasByLayer = new Map<BlockRenderLayer, BatchDraft>();
   for (const entry of atlasEntries) {
-    const rect = atlas.rects.get(tileLayerKey(entry.layer, source(entry)))!;
+    const rect = atlas.rects.get(tileLayerKey(entry.layer, entry.tileId))!;
     const dst = atlasByLayer.get(entry.layer) ?? createBatchDraft(entry.layer, rect.textureId);
     atlasByLayer.set(entry.layer, dst);
     appendAtlasEntry(dst, entry, rect);
@@ -191,7 +188,6 @@ export const packStructureBatches = (
   tileTextureCache?: Map<string, TextureAsset>,
   atlasPrefix = 'struct_atlas',
   role: 'shell' | 'interior' = 'shell',
-  profiles?: TrimProfileRegistry,
 ): {
   readonly batches: readonly StructureBakedBatch[];
   readonly textures: Readonly<Record<string, TextureAsset>>;
@@ -200,15 +196,12 @@ export const packStructureBatches = (
     return { batches: [], textures: {} };
   }
   const promotedKeys = selectRepeatingBatchKeys(fullBatches, repeatingKeys);
-  const sourceOf = (tile: string) => profiles?.tileSource(tile) ?? tile;
   const plan = collectPackingPlan(
     fullBatches,
     promotedKeys,
-    (tile) => !!surfaceOf(catalog, baseTileId(sourceOf(tile))).value.border,
+    (tile) => !!surfaceOf(catalog, baseTileId(tile)).value.border,
     // Translucent faces blend in an order, and a pane draws by a law of its own.
-    (b) =>
-      b.layer === 'translucent' ||
-      (b.layer !== 'emissive' && isPaneTile(catalog, sourceOf(b.tileId))),
+    (b) => b.layer === 'translucent' || (b.layer !== 'emissive' && isPaneTile(catalog, b.tileId)),
     nonRepeatingBatches,
   );
   const { atlasBatches, textures } = buildAtlasBatches(
@@ -218,7 +211,6 @@ export const packStructureBatches = (
     blocks,
     tileTextureCache,
     atlasPrefix,
-    profiles,
   );
   const originY = grid.originY ?? 0;
   const batches = [...atlasBatches, ...plan.repeatingBatches, ...plan.activeSpecial]
@@ -258,7 +250,6 @@ export const packGreedyMesh = (
   grid: StructureGrid,
   blocks: AshfoxBlockSettings,
   tileTextureCache?: Map<string, TextureAsset>,
-  profiles?: TrimProfileRegistry,
 ) => {
   const shell = packStructureBatches(
     g.fullBatches.batches,
@@ -270,7 +261,6 @@ export const packGreedyMesh = (
     tileTextureCache,
     'struct_atlas',
     'shell',
-    profiles,
   );
   const interior = packStructureBatches(
     g.intFullBatches.batches,

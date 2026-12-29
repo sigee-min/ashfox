@@ -188,7 +188,7 @@ export const emitTrimBox = (
         pos,
         smp,
         spec,
-        spec.tileOverride ?? t.profile.primaryTile,
+        spec.tileOverride ?? t.profile.primary_tile,
         skipMask | (spec.skipMask ?? 0),
         support,
       );
@@ -382,8 +382,8 @@ export const splitTrimRun = (
     profile = profileAt(start);
   for (let u = start + 1; u <= end; u++) {
     const next = profileAt(u);
-    const current = profile.slots[slot];
-    const candidate = next.slots[slot];
+    const current = profile[slot];
+    const candidate = next[slot];
     if (
       current === candidate ||
       Object.keys(current).every((key) => Reflect.get(current, key) === Reflect.get(candidate, key))

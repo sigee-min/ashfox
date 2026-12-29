@@ -200,7 +200,7 @@ function doorPanel(
   const motion = lid ? 'hinge_x' : slide ? 'slide_x' : 'hinge_y';
   const tile = lid
     ? desc.side
-    : (desc.doorParts!.trim ?? resolveTrimProfileAt(grid, ...cell, trim).mullionTile);
+    : (desc.doorParts!.trim ?? resolveTrimProfileAt(grid, ...cell, trim).mullion_tile);
   const key = stateKey({
     block: s.block,
     properties: {

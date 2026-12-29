@@ -65,11 +65,11 @@ const emitPilasterVerticalFin = (
   r: PilasterRun,
   shaftLo: number,
   shaftHi: number,
-  f: TrimProfile['slots']['frame'],
+  f: TrimProfile['frame'],
 ): number => {
-  if (!f.accentTile || shaftHi <= shaftLo) return 0;
-  const d = f.pilasterDepth;
-  const isConduit = f.accentStyle === 'conduit_seam';
+  if (!f.accent_tile || shaftHi <= shaftLo) return 0;
+  const d = f.pilaster_depth;
+  const isConduit = f.accent_style === 'conduit_seam';
   const [px, pz] = isConduit
     ? [r.ox < 0 ? -d - 0.45 : 16, r.oz < 0 ? -d - 0.45 : 16]
     : [r.ox < 0 ? -d - 0.35 : 15.2, r.oz < 0 ? -d - 0.35 : 15.2];
@@ -81,8 +81,8 @@ const emitPilasterVerticalFin = (
     {
       from: [px, shaftLo, pz],
       to: [px + size, shaftHi, pz + size],
-      layer: f.accentLayer,
-      tileOverride: f.accentTile,
+      layer: f.accent_layer,
+      tileOverride: f.accent_tile,
     },
     DIR_BIT.up | DIR_BIT.down,
   );
@@ -134,18 +134,18 @@ const emitPilasterStyleDetail = (
   isTop: boolean,
   prof: TrimProfile,
 ): number => {
-  const f = prof.slots.frame;
-  if (f.accentStyle === 'conduit_seam' || f.accentStyle === 'anodized_reveal') {
+  const f = prof.frame;
+  if (f.accent_style === 'conduit_seam' || f.accent_style === 'anodized_reveal') {
     return emitPilasterVerticalFin(r, shaftLo, shaftHi, f);
   }
   if (!isTop || shaftHi - shaftLo < 4) return 0;
-  const extra = f.accentStyle === 'tie_beam_cap' ? 0.8 : 0.35;
-  const h = f.accentStyle === 'tie_beam_cap' ? 2.6 : 2.2;
-  const outerDepth = f.pilasterDepth + extra;
+  const extra = f.accent_style === 'tie_beam_cap' ? 0.8 : 0.35;
+  const h = f.accent_style === 'tie_beam_cap' ? 2.6 : 2.2;
+  const outerDepth = f.pilaster_depth + extra;
   const yLo = shaftHi - h;
   return (
-    emitPilasterRunBoxes(r, yLo, shaftHi, outerDepth, f.capitalTile, DIR_BIT.up) +
-    emitPilasterLedge(r, yLo, shaftHi, outerDepth, f.pilasterDepth + CAPITAL_EXTRA, f.capitalTile)
+    emitPilasterRunBoxes(r, yLo, shaftHi, outerDepth, f.capital_tile, DIR_BIT.up) +
+    emitPilasterLedge(r, yLo, shaftHi, outerDepth, f.pilaster_depth + CAPITAL_EXTRA, f.capital_tile)
   );
 };
 
@@ -161,8 +161,8 @@ const emitPilasterSegment = (
   beltSet: ReadonlySet<number>,
   prof: TrimProfile,
 ): number => {
-  const f = prof.slots.frame;
-  const p = prof.slots.plinth;
+  const f = prof.frame;
+  const p = prof.plinth;
   const h16 = (y1 - y0 + 1) * 16;
   const run: PilasterRun = {
     t,
@@ -176,20 +176,20 @@ const emitPilasterSegment = (
   const isBase = y0 === room.from[1];
   const isTop = y1 === Math.min(room.to[1], t.ctx.maxY - 1);
   const shoeH = isBase
-    ? Math.min(13, p.height + p.capHeight + 1.5)
+    ? Math.min(13, p.size[1] + p.cap_height + 1.5)
     : beltSet.has(y0)
-      ? f.beltHeight
+      ? f.belt_height
       : 0;
-  const shoeD = Math.max(f.pilasterDepth + 0.7, p.depth + 0.7);
+  const shoeD = Math.max(f.pilaster_depth + 0.7, p.size[0] + 0.7);
   const capLo = isTop ? Math.max(shoeH, h16 - 4) : h16;
   let count =
-    (isBase && shoeH > 0 ? emitPilasterRunBoxes(run, 0, shoeH, shoeD, f.shoeTile, downCap) : 0) +
+    (isBase && shoeH > 0 ? emitPilasterRunBoxes(run, 0, shoeH, shoeD, f.shoe_tile, downCap) : 0) +
     emitPilasterRunBoxes(
       run,
       shoeH,
       capLo,
-      f.pilasterDepth,
-      f.primaryTile,
+      f.pilaster_depth,
+      f.primary_tile,
       (shoeH > 0 ? DIR_BIT.down : downCap) | (isTop ? DIR_BIT.up : upCap),
     );
   if (isTop && capLo < h16) {
@@ -197,8 +197,8 @@ const emitPilasterSegment = (
       run,
       capLo,
       h16,
-      f.pilasterDepth + CAPITAL_EXTRA,
-      f.capitalTile,
+      f.pilaster_depth + CAPITAL_EXTRA,
+      f.capital_tile,
       upCap,
     );
   }
@@ -235,7 +235,7 @@ export const emitCornerPilasters = (t: TrimCtx, beltSet: ReadonlySet<number>): n
     // The paired strips require two perpendicular walls meeting at a box corner.
     if (!r.enclosed || r.shape === 'octagon') continue;
     const prof = resolveRoomTrimProfile(t.ctx.grid, r.name, t.profile);
-    if (!prof.slots.frame.alwaysCornerPilasters && !isTimberRoom(t.ctx.grid, t.ctx.descriptors, r))
+    if (!prof.frame.always_corner_pilasters && !isTimberRoom(t.ctx.grid, t.ctx.descriptors, r))
       continue;
     const xs: readonly [number, -1 | 1][] = [
       [r.from[0], -1],
@@ -265,27 +265,27 @@ const emitBeltRun = (
   const section = (u0: number, u1: number, prof: TrimProfile) => {
     const m = at(Math.floor((u0 + u1) / 2));
 
-    const f = prof.slots.frame;
+    const f = prof.frame;
     const smp: V3 = [m[0] + ox, y, m[2] + oz];
     const wrapStart = ax && trimAir(t, u0 - 1, y, fixed) && trimAir(t, u0 - 1, y, fixed + oz);
     const wrapEnd = ax && trimAir(t, u1 + 1, y, fixed) && trimAir(t, u1 + 1, y, fixed + oz);
-    const uStart = wrapStart ? -f.beltDepth : 0;
-    const uEnd = (u1 - u0 + 1) * 16 + (wrapEnd ? f.beltDepth : 0);
+    const uStart = wrapStart ? -f.belt_depth : 0;
+    const uEnd = (u1 - u0 + 1) * 16 + (wrapEnd ? f.belt_depth : 0);
     const main = emitTrimStrip(
       t,
       at(u0),
       dir,
-      [f.beltDepth, uStart, uEnd, 0, f.beltHeight, f.beltTile],
+      [f.belt_depth, uStart, uEnd, 0, f.belt_height, f.belt_tile],
       smp,
     );
-    if (f.accentStyle === 'conduit_seam' && f.accentTile) {
+    if (f.accent_style === 'conduit_seam' && f.accent_tile) {
       return (
         main +
         emitTrimStrip(
           t,
           at(u0),
           dir,
-          [f.beltDepth + 0.3, uStart, uEnd, 1.2, 2.2, f.accentTile, 0, f.accentLayer],
+          [f.belt_depth + 0.3, uStart, uEnd, 1.2, 2.2, f.accent_tile, 0, f.accent_layer],
           smp,
         )
       );
@@ -318,7 +318,7 @@ const emitCorbelCell = (t: TrimCtx, x: number, y: number, z: number): number => 
   const dir = CARDINALS.find((c) => trimSolid(t, x - OUTWARD[c][0], vy, z - OUTWARD[c][1]));
   if (!dir) return 0;
   const prof = resolveTrimProfileAt(t.ctx.grid, x, y, z, t.profile);
-  const specs = corbelStepSpecs(dir, prof.corbelTile, prof.bracketTile);
+  const specs = corbelStepSpecs(dir, prof.corbel_tile, prof.bracket_tile);
   return emitTrimSpecs(t, [x, vy, z], specs, DIR_BIT[OPPOSITE[dir]] | DIR_BIT.up, undefined, [
     x,
     y,

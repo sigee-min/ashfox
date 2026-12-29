@@ -37,29 +37,29 @@ const emitEaveRunDetail = (
   u1: number,
   prof: TrimProfile,
 ): number => {
-  const c = prof.slots.crown;
+  const c = prof.crown;
   const span = (u1 - u0 + 1) * 16;
-  const { depth, bottom, top } = EAVE_BOARDS[c.eaveStyle];
-  const fascia: StripSpec = [depth, 0, span, bottom, top, c.eaveTile];
-  if (c.eaveStyle === 'sleek_fascia') {
+  const { depth, bottom, top } = EAVE_BOARDS[c.eave_style];
+  const fascia: StripSpec = [depth, 0, span, bottom, top, c.eave_tile];
+  if (c.eave_style === 'sleek_fascia') {
     return (
-      emitTrimStrip(t, at(u0), dir, [1.2, 0, span, 1.5, bottom, c.bracketTile]) +
+      emitTrimStrip(t, at(u0), dir, [1.2, 0, span, 1.5, bottom, c.bracket_tile]) +
       emitTrimStrip(t, at(u0), dir, fascia)
     );
   }
   let sub = emitTrimStrip(t, at(u0), dir, fascia);
-  if (c.eaveStyle === 'dentil_course') {
+  if (c.eave_style === 'dentil_course') {
     for (let k = u0; k <= u1; k += 1) {
       sub +=
-        emitTrimStrip(t, at(k), dir, [1.6, 2, 6, 0, bottom, c.bracketTile, DIR_BIT.up]) +
-        emitTrimStrip(t, at(k), dir, [1.6, 10, 14, 0, bottom, c.bracketTile, DIR_BIT.up]);
+        emitTrimStrip(t, at(k), dir, [1.6, 2, 6, 0, bottom, c.bracket_tile, DIR_BIT.up]) +
+        emitTrimStrip(t, at(k), dir, [1.6, 10, 14, 0, bottom, c.bracket_tile, DIR_BIT.up]);
     }
     return sub;
   }
-  const step = c.eaveStyle === 'armored_eave' ? 3 : 2;
-  const [dTail, uA, uB] = c.eaveStyle === 'armored_eave' ? [2.5, 5, 11] : [3.2, 6, 10];
+  const step = c.eave_style === 'armored_eave' ? 3 : 2;
+  const [dTail, uA, uB] = c.eave_style === 'armored_eave' ? [2.5, 5, 11] : [3.2, 6, 10];
   for (let k = u0; k <= u1; k += step) {
-    sub += emitTrimStrip(t, at(k), dir, [dTail, uA, uB, 0, bottom, c.bracketTile, DIR_BIT.up]);
+    sub += emitTrimStrip(t, at(k), dir, [dTail, uA, uB, 0, bottom, c.bracket_tile, DIR_BIT.up]);
   }
   return sub;
 };
@@ -100,8 +100,8 @@ const emitBargeboardCell = (t: TrimCtx, x: number, y: number, z: number): number
   const occSkip =
     (trimVox(t, x, y - 1, z) > 0 ? DIR_BIT.down : 0) |
     (trimVox(t, x, y + 1, z) > 0 ? DIR_BIT.up : 0);
-  const crown = resolveTrimProfileAt(t.ctx.grid, x, y, z, t.profile).slots.crown;
-  const { depth, bottom, top } = EAVE_BOARDS[crown.eaveStyle];
+  const crown = resolveTrimProfileAt(t.ctx.grid, x, y, z, t.profile).crown;
+  const { depth, bottom, top } = EAVE_BOARDS[crown.eave_style];
   let count = 0;
   for (const perp of PERP_DIRS[OPPOSITE[cached.facing]]) {
     const [px, pz] = OUTWARD[perp];
@@ -112,11 +112,11 @@ const emitBargeboardCell = (t: TrimCtx, x: number, y: number, z: number): number
         16,
         0,
         top - bottom,
-        crown.eaveTile,
+        crown.eave_tile,
         occSkip,
       ]);
       if (trimVox(t, x, y - 1, z) <= 0) {
-        count += emitTrimStrip(t, [x, y, z], perp, [2.8, 5.5, 10.5, 0, 2.6, crown.bracketTile]);
+        count += emitTrimStrip(t, [x, y, z], perp, [2.8, 5.5, 10.5, 0, 2.6, crown.bracket_tile]);
       }
     }
   }
@@ -155,7 +155,7 @@ const emitChimneyCell = (t: TrimCtx, x: number, y: number, z: number): number =>
     t.ctx.descriptors[ab]!.shape === 'slab' &&
     trimVox(t, x, y + 2, z) <= 0;
   if (ab > 0 && !onSlab) return 0;
-  const specs = chimneyCapSpecs(desc.top, t.profile.slots.details.pipeTile, onSlab);
+  const specs = chimneyCapSpecs(desc.top, t.profile.details.pipe_tile, onSlab);
   return emitTrimSpecs(
     t,
     [x, y + 1, z],
@@ -202,8 +202,8 @@ const emitRidgeFinials = (
       {
         from: [axisX ? a0 : 6, yBase + 3.2, axisX ? 6 : a0],
         to: [axisX ? a1 : 10, yBase + 7.4, axisX ? 10 : a1],
-        layer: prof.accentLayer,
-        tileOverride: prof.slots.crown.finialTile,
+        layer: prof.accent_layer,
+        tileOverride: prof.crown.finial_tile,
       },
       DIR_BIT.down,
       p,
@@ -235,7 +235,7 @@ const emitRidgeRun = (
     from: [axisX ? 0 : 4.5, yBase, axisX ? 4.5 : 0],
     to: [axisX ? span : 11.5, yBase + 3.2, axisX ? 11.5 : span],
     layer: 'opaque',
-    tileOverride: prof.slots.crown.ridgeBeamTile,
+    tileOverride: prof.crown.ridge_beam_tile,
   };
   return (
     emitTrimBox(t, [p0[0], emitY, p0[2]], [mid[0], emitY, mid[2]], beamSpec, DIR_BIT.down, p0) +
@@ -351,7 +351,7 @@ const isParapetCandidate = (t: TrimCtx, x: number, y: number, z: number): TrimPr
     if (nv > 0 && t.ctx.descriptors[nv]!.shape === 'stair') return null;
   }
   const prof = resolveTrimProfileAt(t.ctx.grid, x, y, z, t.profile);
-  return prof.slots.crown.parapetStyle === 'none' ? null : prof;
+  return prof.crown.parapet_style === 'none' ? null : prof;
 };
 
 const exposedMask = (t: TrimCtx, x: number, y: number, z: number): number => {
@@ -382,8 +382,8 @@ const emitParapetCornerAccent = (t: TrimCtx, pos: V3, exp: number, prof: TrimPro
   const cornerSpec: LocalBoxSpec = {
     from: [x0, 2.2, z0],
     to: [x1, 4.4, z1],
-    layer: prof.accentLayer,
-    tileOverride: prof.slots.crown.copingAccentTile,
+    layer: prof.accent_layer,
+    tileOverride: prof.crown.coping_accent_tile,
   };
   return emitTrimBox(t, pos, pos, cornerSpec, DIR_BIT.down, [pos[0], pos[1] - 1, pos[2]]);
 };
@@ -398,13 +398,13 @@ const emitParapetCell = (
 ): number => {
   const exp = exposedMask(t, x, y, z);
   if (exp === 0) return 0;
-  const crown = prof.slots.crown;
+  const crown = prof.crown;
   const pos: V3 = [x, y + 1, z];
   const capSpec: LocalBoxSpec = {
     from: [(exp & DIR_BIT.west) !== 0 ? -1.2 : 0, 0, (exp & DIR_BIT.north) !== 0 ? -1.2 : 0],
     to: [(exp & DIR_BIT.east) !== 0 ? 17.2 : 16, 2.2, (exp & DIR_BIT.south) !== 0 ? 17.2 : 16],
     layer: 'opaque',
-    tileOverride: crown.copingTile,
+    tileOverride: crown.coping_tile,
   };
   let skip = DIR_BIT.down;
   for (const dir of CARDINALS) {

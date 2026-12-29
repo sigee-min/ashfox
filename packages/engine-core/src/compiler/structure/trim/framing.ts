@@ -75,16 +75,16 @@ const emitFullHeightStud = (w: WallFrame, u: number): number => {
   const [ox, oz] = OUTWARD[w.dir];
   const pos: V3 = [w.ax ? u : w.fixed, w.yStart, w.ax ? w.fixed : u];
   const smp: V3 = [pos[0] + ox, Math.floor((w.yStart + w.yEnd) / 2), pos[2] + oz];
-  const f = w.prof.slots.frame;
+  const f = w.prof.frame;
   const h16 = (w.yEnd - w.yStart + 1) * 16;
-  const d = Math.max(1.2, f.pilasterDepth - 0.25);
+  const d = Math.max(1.2, f.pilaster_depth - 0.25);
   const skip = DIR_BIT[OPPOSITE[w.dir]] | DIR_BIT.up | DIR_BIT.down;
-  return emitOutwardBox(w.t, pos, w.dir, [0, d, 6.2, 9.8, 0, h16, f.primaryTile, skip], smp);
+  return emitOutwardBox(w.t, pos, w.dir, [0, d, 6.2, 9.8, 0, h16, f.primary_tile, skip], smp);
 };
 
 const hasCornerPilasterAt = (w: WallFrame, uCorner: number, y: number): boolean => {
   if (
-    !w.prof.slots.frame.alwaysCornerPilasters &&
+    !w.prof.frame.always_corner_pilasters &&
     !isTimberRoom(w.t.ctx.grid, w.t.ctx.descriptors, w.r)
   ) {
     return false;
@@ -125,7 +125,7 @@ const emitRailRunBox = (
     startOff + span,
     yLo16,
     yHi16,
-    w.prof.slots.frame.beltTile,
+    w.prof.frame.belt_tile,
     DIR_BIT[OPPOSITE[w.dir]],
   ] as const;
   return emitOutwardBox(w.t, pos, w.dir, spec, smp);
@@ -215,7 +215,7 @@ const emitTieBeamSpan = (
     t,
     pos,
     dir,
-    [0, 1.5, 0, span, 0, 3.2, prof.slots.frame.beltTile, backSkip],
+    [0, 1.5, 0, span, 0, 3.2, prof.frame.belt_tile, backSkip],
     smp,
   );
 };
@@ -244,7 +244,7 @@ export const emitTimberBayFraming = (t: TrimCtx): number => {
   for (const r of t.ctx.grid.rooms) {
     if (!r.enclosed || r.shape === 'octagon') continue;
     const prof = resolveRoomTrimProfile(t.ctx.grid, r.name, t.profile);
-    if (!prof.timberFrame && !isTimberRoom(t.ctx.grid, t.ctx.descriptors, r)) continue;
+    if (!prof.timber_frame && !isTimberRoom(t.ctx.grid, t.ctx.descriptors, r)) continue;
     for (const dir of CARDINALS) {
       count += emitRoomWallBayFraming(t, r, dir, prof);
       count += emitGableTieBeam(t, r, dir, prof);
