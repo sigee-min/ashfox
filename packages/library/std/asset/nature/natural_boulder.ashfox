@@ -15,7 +15,7 @@ structure natural_boulder {
     grey = solids.block_stone;
     scree = solids.block_gravel;
     sand = solids.block_smooth_sandstone;
-    clay = solids.block_terracotta;
+    clay = solids.block_natural_terracotta;
   }
 
   // Mossy outcrop
