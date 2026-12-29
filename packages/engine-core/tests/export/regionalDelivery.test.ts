@@ -1161,14 +1161,15 @@ const run = async (root: string): Promise<void> => {
       assert.equal(wheel.update(focus, time, [x, y], sectors, r)?.action, expected),
     );
   }
-  const harbor: GridFrame = JSON.parse(
-    readFileSync('packages/library/sdk/bevy/examples/harbor.json', 'utf8'),
-  ).grid;
+  const { frame: gridFrame, slots } = JSON.parse(
+    readFileSync('packages/library/sdk/bevy/examples/ux/grid/traces.json', 'utf8'),
+  );
+  const harbor: GridFrame = { ...gridFrame, snapshot: [slots['a-start'], slots['b-start']] };
   const chest = { resource: 'chest', generation: 1 };
   const stores = new ContainerPair('quay', { ...chest, resource: 'bag' }, chest);
   for (const [tick, control, action] of [
-    [1, 'stock', 'secondary'],
-    [2, 'bag', 'primary'],
+    [1, 'b', 'part'],
+    [2, 'a', 'take'],
   ] as const) {
     const step = stores.step(
       {
@@ -1184,7 +1185,7 @@ const run = async (root: string): Promise<void> => {
     );
     assert.deepEqual(step.consumed, [action]);
     assert.equal(step.presentation.focus, control);
-    if (tick === 1) assert.equal(step.presentation.ghost?.quantity, 4);
+    if (tick === 1) assert.equal(step.presentation.ghost?.quantity, 3);
     else
       assert.deepEqual(step.requests, [
         {
@@ -1192,11 +1193,11 @@ const run = async (root: string): Promise<void> => {
           kind: 'commit',
           view: 'quay',
           requestId: 1,
-          slot: 'stock',
+          slot: 'b',
           expectedRevision: 1,
           command: {
             kind: 'transfer',
-            legs: [{ endpoint: harbor.snapshot[1]!.endpoint, operation: 'move', quantity: 4 }],
+            legs: [{ endpoint: harbor.snapshot[0]!.endpoint, operation: 'merge', quantity: 3 }],
           },
         },
       ]);

@@ -164,18 +164,50 @@ let entity = spawn_gltf_instance(
 
 Use sprites, nine-slice panels, skins, tokens and animations directly in your game. Optional `examples/` code handles input, HUD, movement, combat and saves. Import `ashfox-three.ts` or depend on `bevy/`. Only the Bevy example manifest configures windows and gamepads.
 
-Export `fantasy_harbor`. Beside its `current.json` and `generations/`, put the [Quay build](sprites.md#play-the-quay-screen) directory `dist/game` under the name `ux`. Keep the Quay pack’s `ux/manifest.json`, `ux/sprites/` and `ux/models/spruce_chest/` together. Both examples read the same `harbor.json` scenario.
+Export `fantasy_harbor`. Copy the [Quay build](sprites.md#play-the-quay-screen) directory `dist/game` to `ux` beside `current.json` and `generations/`. Both applications use the Quay spacing tokens and bitmap body font with its Korean fallback. The world supplies the chest, collision shapes and sounds.
 
-- **Three.js** — Import `playHarbor` from the emitted `examples/session.ts`. Give an empty, relatively positioned element at least 320 × 180 CSS pixels. Call `const stop = await playHarbor(element, new URL('/harbor/', location.href), new URL('./examples/harbor.json', import.meta.url))` with the served directory URL ending in a slash. Click to capture the pointer. Click again after leaving a menu or regaining focus if capture needs a fresh gesture.
-- **Bevy** — From the emitted `bevy/` directory run `ASHFOX_REAL_EXPORT_DIR=/absolute/harbor cargo run --locked --manifest-path examples/Cargo.toml`. Set `ASHFOX_SCENARIO` to use a different scenario file. Set `ASHFOX_STAGE=night` for night, or pass `'night'` as the fourth browser argument. On Linux, enable Bevy’s `bevy_gilrs` feature in the host game and install the libudev development package, or supply Bevy gamepad events through another backend. Install system fonts covering the languages used in labels.
+- **Three.js** — Import `playHarbor` from the installed `examples/session.ts`. In an empty element at least 480 × 300 pixels, call `const stop = await playHarbor(element, new URL('/harbor/', location.href), new URL('./examples/harbor.json', import.meta.url))`. Call `stop()` before remounting.
+- **Bevy** — In the installed `bevy/` directory run `ASHFOX_REAL_EXPORT_DIR=/absolute/harbor cargo run --locked --manifest-path examples/Cargo.toml --features audio`. Set `ASHFOX_SCENARIO` to select a different scenario. To play at night, set `ASHFOX_STAGE=night` or pass `'night'` as the fourth browser argument.
 
-1. Aim at the door with the mouse or right stick. Press E or the south button to open the stores. Try C before collecting supplies to see a refusal.
-2. Press F or the north button over the coins to take half. Move right and press Space or the west button to deposit them. Return left and press Q or the right bumper to move the rest. Move the key to the hand with two clicks. Press C or the left bumper to craft with six coins.
-3. Press P or Start over the open inventory, switch away and return, then use Escape or the east button to close each layer. Hold R or the left trigger, point up and release to preview placement. Use E twice to place and gather. Enter opens chat and sends the typed message. Hold Z or the right trigger to aim again.
+1. Press **1** for the empty site and **P** to install a chest. Press **E** to open, **D** to deposit one item and **E** to close. Save with **S**, remove with **X** and reload with **L**. Open and press **F** to retrieve.
+2. Save while open, then remove and reload. The lid stays open without repeating the sound. **P** replaces a chest and **X** writes air. Both return the contents to the bag only after success. Try the same sequence at **2**, the prebuilt loft chest.
+3. **O** writes the two door cells together. Each half has its own address. The application chooses both cells explicitly.
 
-Drain the player input once per fixed step. Only the focused layer handles each event. The host waits `delay` ticks for orders and reconciles command IDs with the next slot snapshot. Bind durable placement at `host.placed = true` in each accepted placement branch. The example keeps that block only for the session. Call `stop()` before mounting again to release the loop, input, atlas and world. Close and relaunch the native app to start with fresh state.
+Set `chest` in `harbor.json` to the block name in your world, such as `spruce_chest`. To place it at a site `(x, y, z)`, pick the support below it. Use grid coordinates in this one-metre world and floating-point ray coordinates in Rust.
 
-For a second skin, copy the sprite sources referenced in `art` into a user pack with the same spruce chest model. Prefix every sprite ID with `tide_`, recolour the material ramps and rebuild the nearest-filtered pack as `ux`. Change the `art` values in your scenario to match, keeping the state suffixes (for example `tide_slot#focused`). Change `title` to try a long translated heading. The input bindings and session code stay the same.
+```ts
+const hit = world.pickBlock([x + 0.5, y + 0.95, z + 0.5], [0, -1.95, 0]);
+const blockId = world.blockId(name);
+if (hit && blockId && hit.cell[1] === y - 1) {
+  const result = world.applyEdits(world.revision, [
+    { cell: [hit.cell[0], y, hit.cell[2]], blockId, facing: 2, state: 0 },
+  ]);
+  if ('failure' in result) throw new Error(result.failure);
+}
+```
+
+```rust
+use ashfox_bevy::{AshfoxRegionalState, RegionalVoxels};
+
+let state = world.resource::<AshfoxRegionalState>();
+let base = state.revision().unwrap().clone();
+let id = state.voxels(|w| w.block_id(name)).flatten().unwrap();
+if let Some(mut hit) = state.pick_block([x + 0.5, y + 0.95, z + 0.5], [0., -1.95, 0.]).unwrap()
+    && hit.cell[1] == y as i32 - 1
+{
+    hit.cell[1] += 1;
+    hit.value.block_id = id;
+    hit.value.facing = 2;
+    hit.value.state = 0;
+    world.apply_edits(&base, &[hit], &[]).unwrap();
+}
+```
+
+To toggle a picked chest, change only `hit.state ^ 1` in Three.js or use `hit.value.state ^= 1` in Bevy and submit the hit at the current revision. The application owns the bag and the contents by coordinate within this world. A rejected edit changes neither. Equal cell values cannot tell you whether an item survived replacement. Keep loose drops as actors.
+
+Each session keeps one in-memory slot pairing a copy of the inventory with `world.save()` bytes. On load, publish the copy only after `world.restore` succeeds. For durable storage, persist both together and keep inventory outside AFXD.
+
+For a larger game, the optional `examples/session.ts` also exports `PlayerInput`, `InputFocus`, `TextEntry`, `Feedback`, `HoldSelector`, `ContainerPair` and `CraftQueue`. Their Bevy counterparts live in the example’s `view` and `ux` modules.
 
 ## Save and restore a play session
 
