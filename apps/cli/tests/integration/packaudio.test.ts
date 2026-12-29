@@ -3,13 +3,13 @@ import {
   exportSpec,
   pkgSpec,
   success,
+  withTempDir,
   workspaceReport,
   writeWorkspace,
 } from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import {
   createVorbisEncoder,
   decodeVorbis,
@@ -19,58 +19,53 @@ import {
 import { encodeWav } from '@ashfox/audio-core';
 import { unzipSync } from 'fflate';
 
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-packaudio-'));
-const project = path.join(temp, 'project');
-const config = writeWorkspace(project, {
-  name: 'packaudio-test',
-  packages: [
-    pkgSpec({ name: 'sprites', root: 'assets/sprites', entries: ['seed_pouch'] }),
-    pkgSpec({ name: 'sounds', root: 'assets/sounds', entries: ['leaf_steps'] }),
-  ],
-  exports: [
-    exportSpec('seed_pouch', 'sprites', 'seed_pouch', 'png', 'dist/sprites'),
-    exportSpec('leaf_steps', 'sounds', 'leaf_steps', 'wav', 'dist/sounds'),
-  ],
-  showcaseCopies: ['sprites/seed_pouch.ashfox', 'sounds/leaf_steps.ashfox'],
-});
-const original: Record<string, any> = {
-  ...JSON.parse(fs.readFileSync(config, 'utf8')),
-  packs: [
-    {
-      name: 'game_pack',
-      format: 'minecraft_java',
-      directory: 'dist/pack',
-      minecraftVersion: '26.2',
-      metadata: {
-        format: 'range',
-        minFormat: [88, 0],
-        maxFormat: [88, 0],
-        description: 'Audio pack test',
-      },
-      itemDefinitions: 'modern',
-      archive: true,
-      icon: 'seed_pouch',
-      models: [],
-      items: [{ source: 'seed_pouch', id: 'demo:seed_pouch', parent: 'handheld' }],
-      sounds: [
-        {
-          source: 'leaf_steps',
-          id: 'demo:combat.leaf_steps',
-          replace: true,
-          subtitle: null,
-          volume: 1,
-          pitch: 1,
-          stream: false,
-          channels: 'mono',
-          variants: 'all',
+const main = (temp: string) => async () => {
+  const project = path.join(temp, 'project');
+  const config = writeWorkspace(project, {
+    name: 'packaudio-test',
+    packages: [
+      pkgSpec({ name: 'sprites', root: 'assets/sprites', entries: ['seed_pouch'] }),
+      pkgSpec({ name: 'sounds', root: 'assets/sounds', entries: ['leaf_steps'] }),
+    ],
+    exports: [
+      exportSpec('seed_pouch', 'sprites', 'seed_pouch', 'png', 'dist/sprites'),
+      exportSpec('leaf_steps', 'sounds', 'leaf_steps', 'wav', 'dist/sounds'),
+    ],
+    packs: [
+      {
+        name: 'game_pack',
+        format: 'minecraft_java',
+        directory: 'dist/pack',
+        minecraftVersion: '26.2',
+        metadata: {
+          format: 'range',
+          minFormat: [88, 0],
+          maxFormat: [88, 0],
+          description: 'Audio pack test',
         },
-      ],
-    },
-  ],
-};
-fs.writeFileSync(config, JSON.stringify(original, null, 2));
-
-const main = async () => {
+        itemDefinitions: 'modern',
+        archive: true,
+        icon: 'seed_pouch',
+        models: [],
+        items: [{ source: 'seed_pouch', id: 'demo:seed_pouch', parent: 'handheld' }],
+        sounds: [
+          {
+            source: 'leaf_steps',
+            id: 'demo:combat.leaf_steps',
+            replace: true,
+            subtitle: null,
+            volume: 1,
+            pitch: 1,
+            stream: false,
+            channels: 'mono',
+            variants: 'all',
+          },
+        ],
+      },
+    ],
+    showcaseCopies: ['sprites/seed_pouch.ashfox', 'sounds/leaf_steps.ashfox'],
+  });
+  const original: Record<string, any> = JSON.parse(fs.readFileSync(config, 'utf8'));
   // 1. Minecraft Java mono OGG pack + archive + Vorbis decode verification.
   const built = success(await workspaceReport('build', config));
   const packOut = built.exports.find((e: { id: string }) => e.id === 'game_pack');
@@ -185,9 +180,7 @@ const main = async () => {
     'audio packs: WASM Vorbis decode, gapless loop comments, channel layouts and abort handling ok',
   );
 };
-main()
-  .finally(() => fs.rmSync(temp, { recursive: true, force: true }))
-  .catch((error) => {
-    console.error(error);
-    process.exitCode = 1;
-  });
+withTempDir('ashfox-packaudio-', (temp) => main(temp)()).catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

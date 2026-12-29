@@ -1,14 +1,14 @@
 import { inspect } from './inspect';
 import { runJob, BuildFailure, type Snapshot } from '@ashfox/asset-build';
 import { vfxExportWarnings, type AshfoxSettingsOverride } from '@ashfox/engine-core';
-import { assertObservationActive } from './cancellation';
-import type {
-  ObservationAction,
-  ObservationCheckResult,
-  ObservationJob,
-  Prepared,
-  PrepareOptions,
-  SourceInput,
+import {
+  assertObservationActive,
+  type ObservationAction,
+  type ObservationCheckResult,
+  type ObservationJob,
+  type Prepared,
+  type PrepareOptions,
+  type SourceInput,
 } from './contract';
 import { prepareObservation, readObservationFileSnapshot, sealObservation } from './prepare';
 

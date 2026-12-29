@@ -1,5 +1,4 @@
 import { CdpFrameBuffer } from './cdpFrames';
-import { chromeShutdown } from './shutdown';
 import { traceRender } from './trace';
 export { findChromeExecutable } from '../../../../scripts/shared/chrome';
 import { findChromeExecutable } from '../../../../scripts/shared/chrome';
@@ -50,6 +49,38 @@ interface Waiter<T> {
 const OBSERVER_CSP =
   "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; worker-src blob:; connect-src data: blob: http://127.0.0.1:*; img-src data: blob: http://127.0.0.1:*; media-src data: blob:; style-src 'unsafe-inline'\">";
 const SET_CSP_EXPRESSION = 'document.head.innerHTML = ' + JSON.stringify(OBSERVER_CSP);
+
+const chromeShutdown = (
+  child: ChildProcess,
+  requestClose: () => void,
+  graceMs = 2000,
+): (() => Promise<void>) => {
+  let ended = false;
+  let stopping: Promise<void> | undefined;
+  const closed = new Promise<void>((resolve) =>
+    child.once('close', () => {
+      ended = true;
+      resolve();
+    }),
+  );
+  return () =>
+    (stopping ??= (async () => {
+      if (ended) return;
+      const terminate = setTimeout(() => child.kill('SIGTERM'), graceMs);
+      const force = setTimeout(() => child.kill('SIGKILL'), graceMs * 2);
+      try {
+        try {
+          requestClose();
+        } catch {
+          child.kill('SIGTERM');
+        }
+        await closed;
+      } finally {
+        clearTimeout(terminate);
+        clearTimeout(force);
+      }
+    })());
+};
 
 const rejectWaiters = <K, T>(map: Map<K, Waiter<T>>, error: Error): void => {
   for (const w of map.values()) {
@@ -371,3 +402,19 @@ export class ChromeRenderer {
     return this.closing;
   }
 }
+
+/** Runs one capture callback against a ChromeRenderer bound to an AbortSignal and always closes it. */
+export const withChromeRenderer = async <T>(
+  signal: AbortSignal,
+  run: (renderer: ChromeRenderer) => Promise<T>,
+): Promise<T> => {
+  const renderer = new ChromeRenderer();
+  const interrupt = () => renderer.interrupt();
+  signal.addEventListener('abort', interrupt, { once: true });
+  try {
+    return await run(renderer);
+  } finally {
+    signal.removeEventListener('abort', interrupt);
+    await renderer.close();
+  }
+};

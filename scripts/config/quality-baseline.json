@@ -1,9 +1,6 @@
 {
   "version": 1,
   "functionMetrics": {
-    "apps/cli/src/commands/build.ts::parseBuildArgs": {
-      "cognitive": 26
-    },
     "apps/cli/src/dev/evaluate.ts::createDevEvaluator": {
       "cognitive": 27
     },
@@ -15,12 +12,6 @@
     },
     "apps/cli/src/dev/watch.ts::syncDirectoryWatchers": {
       "cognitive": 27
-    },
-    "apps/cli/src/library/cli.ts::parseLibraryArgs": {
-      "cognitive": 31
-    },
-    "apps/cli/src/observe/cli.ts::parseArgs": {
-      "cognitive": 33
     },
     "apps/cli/src/observe/equipment.ts::resolveRenderEquipment": {
       "cognitive": 34

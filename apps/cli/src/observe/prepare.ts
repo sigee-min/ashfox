@@ -1,6 +1,7 @@
 import { worldContent } from '../../../../packages/library/sdk/content/worldLife';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { BroadcastChannel } from 'node:worker_threads';
 import {
   BuildFailure,
   narrowSnapshotToEntries,
@@ -34,7 +35,6 @@ import { requireChromeExecutable } from './chrome';
 import { memoryKey } from './read';
 import { traceRender } from './trace';
 import { indexPreviews, resolveValidatedPreviewView } from './viewValidation';
-import { notifyRendererWarmup } from './warmup';
 import { buildPreviewView } from './worldView';
 
 interface ViewRequest {
@@ -208,8 +208,14 @@ const prepareWorld = async (
   const request = options?.previewViews !== undefined ? options : { previewViews: [] };
   const { declarations, selections, usesChrome } = resolveViews(source, request);
   const world = openRegionalWorld(source, worldContent());
-  if (options?.previewViews !== undefined && options.warmupChannel && usesChrome)
-    notifyRendererWarmup(options.warmupChannel);
+  if (options?.previewViews !== undefined && options.warmupChannel && usesChrome) {
+    const channel = new BroadcastChannel(options.warmupChannel);
+    try {
+      channel.postMessage(null);
+    } finally {
+      channel.close();
+    }
+  }
   const { files: artifacts, warnings } = await worldGenerationFiles(world, { signal });
   await traceRender('world published');
   const files = new Map(artifacts.map(({ path: name, bytes }) => [name, bytes]));

@@ -1,6 +1,7 @@
 import { suggestionText, type FieldType } from '@ashfox/internal-contracts';
 import { BuildFailure } from '@ashfox/asset-build';
 import { describeLanguage, type LanguageDescription } from '@ashfox/engine-core';
+import { parseCliArgs } from '../commands/args';
 import { formatCliResult } from '../diagnostics';
 
 const unknown = (label: string, name: string, names: readonly string[]): never => {
@@ -78,13 +79,24 @@ const card = (language: LanguageDescription, kind: string): string => {
   return lines.join('\n');
 };
 
+const SCHEMA_USAGE = 'Usage: ashfox docs schema [name] --json | ashfox docs schema --card <kind>';
+
 export const renderSchema = (args: readonly string[]): string => {
+  const { flags, values, positionals } = parseCliArgs(args, {
+    options: { '--card': 's', '--json': 'b' },
+    startIndex: 0,
+    onUnknown: () => SCHEMA_USAGE,
+    onDuplicate: () => SCHEMA_USAGE,
+    onMissing: () => SCHEMA_USAGE,
+  });
   const language = describeLanguage();
-  const [first, second] = args;
-  if (args.length === 2 && first === '--card' && second && !second.startsWith('-'))
-    return card(language, second);
+  const cardKind = values['--card'];
+  const json = flags.has('--json');
+  if (cardKind && !json && positionals.length === 0 && !cardKind.startsWith('-'))
+    return card(language, cardKind);
+  if (!json || cardKind !== undefined) throw new BuildFailure('cli.arguments', SCHEMA_USAGE, 2);
   const { schemaVersion, units, suffixes, declarations } = language;
-  if (args.length === 1 && first === '--json') {
+  if (positionals.length === 0) {
     return formatCliResult('docs', true, {
       schemaVersion,
       units,
@@ -92,19 +104,15 @@ export const renderSchema = (args: readonly string[]): string => {
       declarations: declarations.map(({ id, doc }) => ({ id, doc })),
     });
   }
-  if (args.length === 2 && second === '--json' && first && !first.startsWith('-')) {
-    const decl = declarations.find(({ id }) => id === first);
-    if (!decl)
-      return unknown(
-        'declaration',
-        first,
-        declarations.map(({ id }) => id),
-      );
-    return formatCliResult('docs', true, { schemaVersion, ...decl });
-  }
-  throw new BuildFailure(
-    'cli.arguments',
-    'Usage: ashfox docs schema [name] --json | ashfox docs schema --card <kind>',
-    2,
-  );
+  const target = positionals[0];
+  if (positionals.length !== 1 || args[1] !== '--json' || !target || target.startsWith('-'))
+    throw new BuildFailure('cli.arguments', SCHEMA_USAGE, 2);
+  const decl = declarations.find(({ id }) => id === target);
+  if (!decl)
+    return unknown(
+      'declaration',
+      target,
+      declarations.map(({ id }) => id),
+    );
+  return formatCliResult('docs', true, { schemaVersion, ...decl });
 };

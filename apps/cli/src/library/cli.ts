@@ -16,6 +16,7 @@ import {
   type LibraryAction,
   type LibraryOptionFlag,
 } from '../commands/usage';
+import { parseCliArgs, type CliOptionSpec } from '../commands/args';
 import { emitCliResult } from '../diagnostics';
 import {
   formatModuleListText,
@@ -63,55 +64,44 @@ const resolveLibraryPositionals = (
   return { action, namespace, target };
 };
 
+const LIBRARY_ARG_OPTIONS = Object.fromEntries(
+  (Object.keys(LIBRARY_OPTIONS) as LibraryOptionFlag[]).map((flag) => [
+    flag,
+    LIBRARY_OPTIONS[flag].syntax === flag ? 'b' : LIBRARY_OPTIONS[flag].repeatable ? 's*' : 's',
+  ]),
+) as Readonly<Record<LibraryOptionFlag, CliOptionSpec>>;
+
 const parseLibraryArgs = (args: readonly string[]) => {
-  const supplied = new Set<LibraryOptionFlag>();
-  const workspaces: string[] = [];
-  const positionals: string[] = [];
-  let json = false;
-  let force = false;
-  let toDir = DEFAULT_EJECT_DIR;
-  let domain: string | undefined;
-  let kind: string | undefined;
+  const { flags, values, lists, positionals } = parseCliArgs(args, {
+    options: LIBRARY_ARG_OPTIONS,
+    onUnknown: (flag) => `Unknown option "${flag}" for ashfox library`,
+  });
   let limit = DEFAULT_SEARCH_LIMIT;
-  for (let i = 1; i < args.length; i += 1) {
-    const arg = args[i]!;
-    if (!arg.startsWith('--')) {
-      positionals.push(arg);
-      continue;
-    }
-    if (!Object.hasOwn(LIBRARY_OPTIONS, arg))
-      throw new BuildFailure('cli.arguments', `Unknown option "${arg}" for ashfox library`, 2);
-    const flag = arg as LibraryOptionFlag;
-    if (!LIBRARY_OPTIONS[flag].repeatable && supplied.has(flag))
-      throw new BuildFailure('cli.arguments', `Duplicate ${flag}`, 2);
-    supplied.add(flag);
-    if (flag === '--json') json = true;
-    else if (flag === '--force') force = true;
-    else {
-      const val = args[++i];
-      if (!val || val.startsWith('--'))
-        throw new BuildFailure('cli.arguments', `Missing value after ${flag}`, 2);
-      if (flag === '--to') toDir = val;
-      else if (flag === '--workspace') workspaces.push(val);
-      else if (flag === '--domain') domain = val;
-      else if (flag === '--kind') kind = val;
-      else {
-        limit = Number(val);
-        if (!Number.isInteger(limit) || limit < 1)
-          throw new BuildFailure(
-            'cli.arguments',
-            `Invalid ${flag} value; expected a positive integer`,
-            2,
-          );
-      }
+  if (values['--limit'] !== undefined) {
+    limit = Number(values['--limit']);
+    if (!Number.isInteger(limit) || limit < 1) {
+      throw new BuildFailure(
+        'cli.arguments',
+        'Invalid --limit value; expected a positive integer',
+        2,
+      );
     }
   }
   const resolved = resolveLibraryPositionals(positionals);
   const allowed = LIBRARY_ACTIONS[resolved.action].options;
-  for (const flag of supplied) {
+  for (const flag of flags) {
     if (!allowed.includes(flag)) throw new BuildFailure('cli.arguments', USAGE, 2);
   }
-  return { ...resolved, toDir, force, json, workspaces, domain, kind, limit };
+  return {
+    ...resolved,
+    toDir: values['--to'] ?? DEFAULT_EJECT_DIR,
+    force: flags.has('--force'),
+    json: flags.has('--json'),
+    workspaces: lists['--workspace'] ?? [],
+    domain: values['--domain'],
+    kind: values['--kind'],
+    limit,
+  };
 };
 
 const resolveModuleDescription = (
