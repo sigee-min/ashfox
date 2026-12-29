@@ -1,5 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
+import { dot3 } from '../../../math/vec3';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';
 import type { SourceSpan } from '../../../project/source/contract';
 import {
@@ -8,6 +9,7 @@ import {
   IDENTITY_FRAME,
   abortResult,
   composeAssetFrames,
+  fractionToFloat,
   geometryProp,
   invertAssetFrame,
   isBoxGeometryKind,
@@ -39,7 +41,6 @@ import {
   assetExactNumber,
   assetNumberValue,
   AssetValueNumericLimitError,
-  assetVectorDescriptor,
   assetVectorValue,
   evaluateAssetExpression,
   type AssetNumberValue,
@@ -122,16 +123,14 @@ const negMask = (
   );
 
 const mirrorSpanX = (origin: AssetVectorValue, span: AssetNumberValue): AssetVectorValue =>
-  origin.values.length !== 3
-    ? negMask(origin, [true, false, false])
-    : assetVectorValue(
-        [
-          negNum(assetNumberValue(addExact(origin.values[0]!.value, span.value))),
-          origin.values[1]!,
-          origin.values[2]!,
-        ],
-        origin.type,
-      );
+  assetVectorValue(
+    [
+      negNum(assetNumberValue(addExact(origin.values[0]!.value, span.value))),
+      origin.values[1]!,
+      origin.values[2]!,
+    ],
+    origin.type,
+  );
 
 const mirrorAt = (
   v: AssetVectorValue,
@@ -183,7 +182,7 @@ const reflectCollision = (
   const span =
     size?.values[0]?.value ??
     (node.axis === 'x' && height?.kind === 'number' ? height.value : undefined);
-  const width = span ? Number(span.numerator) / Number(span.denominator) : 0;
+  const width = span ? fractionToFloat(span) : 0;
   return node.collision.map(({ from, to }) => ({
     from: [width - to[0], from[1], from[2]],
     to: [width - from[0], to[1], to[2]],
@@ -251,26 +250,6 @@ const mirrorNode = (
   };
 };
 
-const resolveSurface = (
-  ctx: GeometryWalkContext,
-  port: string,
-  chart: string,
-  span: SourceSpan,
-  prefix: string,
-): InstantiatedGeometrySurface | null => {
-  const surface = ctx.surfaceBindings[port];
-  if (!surface || !ctx.session.hir.surfaces[surface.key]) {
-    ctx.session.issue(
-      ctx.path,
-      span,
-      'asset.missing-surface-binding',
-      `${prefix} "${port}" has no concrete binding.`,
-    );
-    return null;
-  }
-  return { chart, surface, span };
-};
-
 const registerNodeId = (
   ctx: GeometryWalkContext,
   id: string,
@@ -313,13 +292,11 @@ const instantiateBlock = (
     else if (childStmt.kind === 'typed-geometry-mirror') mirrorBind ??= childStmt;
     else if (childStmt.kind === 'typed-geometry-option') opts[childStmt.name] ??= childStmt.value;
     else if (childStmt.kind === 'typed-geometry-surface-bind')
-      surface ??= resolveSurface(
-        ctx,
-        childStmt.surfacePort,
-        childStmt.chart,
-        childStmt.span,
-        'Geometry surface port',
-      );
+      surface ??= {
+        chart: childStmt.chart,
+        surface: ctx.surfaceBindings[childStmt.surfacePort]!,
+        span: childStmt.span,
+      };
     else {
       const res = evaluateAssetExpression(childStmt.expression, ctx.environment, childStmt.type);
       if (res.ok) properties.push({ name: childStmt.name, value: res.value, span: childStmt.span });
@@ -500,9 +477,6 @@ const placeConnections = (
   };
 };
 
-const axisDot = (l: readonly number[], r: readonly number[]): -1 | 0 | 1 =>
-  (l[0]! * r[0]! + l[1]! * r[1]! + l[2]! * r[2]!) as -1 | 0 | 1;
-
 const bindList = <T>(items: readonly T[], bind: (item: T) => T | null): readonly T[] => {
   let changed: T[] | undefined;
   for (const [index, item] of items.entries()) {
@@ -524,8 +498,8 @@ const createFrameMapping = (rig: TypedRigContract, skeleton: TypedSkeleton) => {
     if (!semantic || !concrete) return [];
     const source = [semantic.xAxis, semantic.yAxis, semantic.zAxis];
     const mapping = [concrete.xAxis, concrete.yAxis, concrete.zAxis].map((axis) => {
-      const index = source.findIndex((a) => axisDot(axis, a) !== 0);
-      return { index, sign: axisDot(axis, source[index]!) };
+      const index = source.findIndex((a) => dot3(axis, a) !== 0);
+      return { index, sign: dot3(axis, source[index]!) };
     });
     cache.set(target, mapping);
     return mapping;
@@ -544,8 +518,6 @@ const bindMotionValue = <T extends TypedMotionKey | TypedPoseEntry>(
     const map = mapping(target);
     if (
       map.length &&
-      value.values.length === 3 &&
-      value.values.every((v) => v.type === assetVectorDescriptor(value.type)?.component) &&
       map.every(({ index, sign }, i) => index === i && (property === 'scale' || sign === 1))
     )
       return key;
@@ -676,14 +648,10 @@ const addBone = (id: string, ctx: BoneBuildContext): AssetExactFrame | null => {
 const buildInstance = (
   session: InstantiationSession,
   use: TypedAssetAssembly['uses'][number],
-): InstantiatedComponentInstance | null => {
-  const component = session.hir.components[use.component.key];
-  if (!component) return null;
+): InstantiatedComponentInstance => {
+  const component = session.hir.components[use.component.key]!;
   const componentPath = session.pathFor(component.symbol);
   session.ledger.use('instances', session.hir.rootPath, use.span);
-  const surfaceBindings = Object.create(null) as Record<string, AssetSymbolId>;
-  for (const [port, symbol] of Object.entries(use.portBindings))
-    if (session.hir.surfaces[symbol.key]) surfaceBindings[port] = symbol;
   const { placementAuthority, semanticByBone } = (() => {
     let entry = session.componentBindings.get(component.symbol.key);
     if (!entry) {
@@ -710,7 +678,7 @@ const buildInstance = (
       path: componentPath,
       instanceId: use.id,
       environment: new Map(Object.entries(use.parameters)),
-      surfaceBindings,
+      surfaceBindings: use.portBindings,
       jointBindings: semanticByBone,
     },
     component.geometry,
@@ -737,8 +705,7 @@ const collectSelectedSurfaces = (
   for (const use of asset.uses) {
     for (const symbol of Object.values(use.portBindings)) {
       const surface = hir.surfaces[symbol.key];
-      const contract = surface ? hir.surfaceContracts[surface.contract.key] : undefined;
-      if (!surface || !contract || selected.has(symbol.key)) continue;
+      if (!surface || selected.has(symbol.key)) continue;
       selected.set(symbol.key, {
         surface: symbol,
         material: surface.material,
@@ -769,45 +736,22 @@ const createSession = (
   };
 };
 
-const resolveRootAsset = (session: InstantiationSession) => {
-  const { hir, issue } = session;
+const resolveRootAsset = (hir: TypedAssetHir) => {
   const rootKeys = new Set(
     Object.entries(hir.modules)
       .filter(([, m]) => m.path === hir.rootPath)
       .map(([k]) => k),
   );
-  const matches = Object.values(hir.assets).filter((a) => rootKeys.has(a.symbol.modulePath));
-  const asset = matches.length === 1 ? matches[0]! : null;
-  if (!asset || asset.settings.forward === null) {
-    const owner = asset ?? Object.values(hir.assets)[0];
-    if (!owner) throw new TypeError('Typed HIR has no selected root asset span.');
-    issue(
-      session.pathFor(owner.symbol),
-      owner.span,
-      'asset.root-entry',
-      'Typed HIR must contain one selected root asset.',
-    );
-    throw new AssetBudgetAbort();
-  }
-  const skeleton = hir.skeletons[asset.skeleton.key];
-  const rig = skeleton?.rig;
-  if (!skeleton || !rig) {
-    issue(
-      session.pathFor(asset.symbol),
-      asset.span,
-      'asset.missing-skeleton',
-      'Selected asset requires a complete typed skeleton and rig.',
-    );
-    throw new AssetBudgetAbort();
-  }
-  return { asset, skeleton, rig, forward: asset.settings.forward };
+  const asset = Object.values(hir.assets).find((a) => rootKeys.has(a.symbol.modulePath))!;
+  const skeleton = hir.skeletons[asset.skeleton.key]!;
+  return { asset, skeleton, rig: skeleton.rig, forward: asset.settings.forward! };
 };
 
 export const instantiateAsset = (hir: TypedAssetHir): AssetInstantiationResult => {
   const diagnostics: AssetDiagnostic[] = [];
   const session = createSession(hir, diagnostics);
   try {
-    const { asset, skeleton, rig, forward } = resolveRootAsset(session);
+    const { asset, skeleton, rig, forward } = resolveRootAsset(hir);
     const boneCtx: BoneBuildContext = {
       session,
       rig,
@@ -818,7 +762,7 @@ export const instantiateAsset = (hir: TypedAssetHir): AssetInstantiationResult =
       active: new Set(),
     };
     for (const id of Object.keys(rig.joints).sort(compareText)) addBone(id, boneCtx);
-    const rawInstances = asset.uses.flatMap((use) => buildInstance(session, use) ?? []);
+    const rawInstances = asset.uses.map((use) => buildInstance(session, use));
     const placed = placeConnections(session, asset, rawInstances, boneCtx.world);
     const ir: InstantiatedAssetIr = {
       asset: asset.symbol,

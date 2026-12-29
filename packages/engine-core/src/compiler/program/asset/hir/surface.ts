@@ -1,4 +1,3 @@
-import { choices } from '@ashfox/internal-contracts';
 import type {
   AssetComponentDecl,
   AssetGeometryBlock,
@@ -21,7 +20,6 @@ import {
   type SourceChart,
 } from '../../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../../project/source/contract';
-import { docsHint } from '../../../../project/source/suggest';
 import {
   nullRecord,
   withStyleSources,
@@ -39,11 +37,13 @@ import {
 } from '../ir';
 import {
   checkAssetExpression,
+  evaluateAssetExpression,
   exprChildren,
   type AssetExpressionTypeEnvironment,
   type AssetValue,
 } from '../value';
 import {
+  EMPTY_ENV,
   collectRecord,
   dupMsg,
   exactInt,
@@ -344,19 +344,6 @@ export const buildSurfaceContract = (
     : { symbol: entry.symbol, charts, material: decl.material, span: decl.span };
 };
 
-const readStaticTexelInt = (expr: ProgramExpr): bigint | null => {
-  if (expr.kind === 'unary') {
-    const val = readStaticTexelInt(expr.operand);
-    return val === null ? null : expr.operator === '-' ? -val : val;
-  }
-  if (expr.kind !== 'number' || expr.unit !== 'texel' || expr.denominator === 0n) return null;
-  const [n, d] =
-    expr.denominator < 0n
-      ? [-expr.numerator, -expr.denominator]
-      : [expr.numerator, expr.denominator];
-  return n % d === 0n ? n / d : null;
-};
-
 const readChartOrigin = (
   stmt: ProgramTextureChart,
   issue: (span: SourceSpan, code: string, message: string) => void,
@@ -367,10 +354,11 @@ const readChartOrigin = (
   const originSpan = atProp?.span ?? stmt.span;
   if (!atProp) return { origin: null as readonly [bigint, bigint] | null, originSpan };
   let origin: readonly [bigint, bigint] | null = null;
-  if (atProp.value.kind === 'vector' && atProp.value.values.length === 2) {
+  const res = evaluateAssetExpression(atProp.value, EMPTY_ENV);
+  if (res.ok && res.value.kind === 'vector' && res.value.type === 'vec2<texel>') {
     const [x, y] = [
-      readStaticTexelInt(atProp.value.values[0]!),
-      readStaticTexelInt(atProp.value.values[1]!),
+      exactInt(res.value.values[0]!, 'texel'),
+      exactInt(res.value.values[1]!, 'texel'),
     ];
     if (x !== null && y !== null) origin = [x, y];
   }
@@ -587,15 +575,9 @@ const compileGeomProperty = (
   ctx: GeometryCompileContext,
   typed: TypedGeometryStatement[],
 ): void => {
-  const { fields, role, option } = geometryKinds[stmt.keyword];
+  const { fields, option } = geometryKinds[stmt.keyword];
   if (prop.name === 'mirror_x') {
-    if (role !== 'primitive')
-      ctx.s.issue(
-        prop.span,
-        'asset.invalid-geometry-property',
-        'Property "mirror_x" is allowed only on geometric surface primitives.',
-      );
-    else if (prop.value.kind !== 'name' || !prop.value.value || prop.value.value === stmt.id)
+    if (prop.value.kind !== 'name' || !prop.value.value || prop.value.value === stmt.id)
       ctx.s.issue(
         prop.value.span,
         'asset.invalid-mirror-target',
@@ -604,40 +586,16 @@ const compileGeomProperty = (
     else typed.push({ kind: 'typed-geometry-mirror', targetId: prop.value.value, span: prop.span });
     return;
   }
-  if (option?.name === prop.name) {
-    if (prop.value.kind !== 'name' || !option.allowed.includes(prop.value.value))
-      ctx.s.issue(
-        prop.value.span,
-        'asset.invalid-geometry-property',
-        `Property "${prop.name}" must be one of ${option.allowed.join(', ')}.`,
-        docsHint('model'),
-        prop.value.kind === 'name' ? choices(prop.value.value, option.allowed) : undefined,
-      );
-    else
-      typed.push({
-        kind: 'typed-geometry-option',
-        name: option.name,
-        value: prop.value.value,
-        span: prop.span,
-      });
+  if (option?.name === prop.name && prop.value.kind === 'name') {
+    typed.push({
+      kind: 'typed-geometry-option',
+      name: option.name,
+      value: prop.value.value,
+      span: prop.span,
+    });
     return;
   }
-  const expected = Object.hasOwn(fields, prop.name) ? fields[prop.name] : undefined;
-  if (expected === undefined) {
-    const allowed = [
-      ...Object.keys(fields),
-      ...(role === 'primitive' ? ['mirror_x'] : []),
-      ...(option ? [option.name] : []),
-    ];
-    ctx.s.issue(
-      prop.span,
-      'asset.invalid-geometry-property',
-      `Property "${prop.name}" is not allowed on a ${stmt.keyword}.`,
-      docsHint('model'),
-      choices(prop.name, allowed),
-    );
-    return;
-  }
+  const expected = fields[prop.name]!;
   const res = checkAssetExpression(prop.value, ctx.environment, expected);
   if (res.ok)
     typed.push({
@@ -662,13 +620,7 @@ const compileGeomBlock = (
     if (child.kind === 'geometry-surface-bind') surfaces.push(child);
     else if (child.kind === 'geometry-block') children.push(child);
     else {
-      ctx.s.uniqueDup(
-        names,
-        child.name,
-        child.span,
-        'asset.duplicate-geometry-property',
-        'Geometry property',
-      );
+      names.add(child.name);
       compileGeomProperty(statement, child, ctx, typed);
     }
   }
