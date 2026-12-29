@@ -198,33 +198,40 @@ export const componentRequires = (decl: StdExport, module: StdModule): StdRequir
   return out;
 };
 
-/** Top-level `provides socket <id>: <ref>` statements of an exported component body. */
-export const componentProvides = (decl: StdExport, module: StdModule): [string, StdRef][] => {
-  const out: [string, StdRef][] = [];
-  scanTopLevel(decl.body, (i) => {
-    if (decl.body[i]!.value === 'provides' && decl.body[i + 1]?.value === 'socket') {
-      const [ref] = readRef(decl.body, i + 4);
-      out.push([decl.body[i + 2]!.value, resolveRef(module.spec, module.imports, ref)]);
-    }
-  });
-  return out;
+/** `surfaceSpec#surfaceName#chart` keys referenced by `decl`'s geometry. */
+export const componentUsedCharts = (decl: StdExport, module: StdModule): Set<string> => {
+  const params = new Map(
+    componentRequires(decl, module)
+      .filter((r) => r.role === 'surface')
+      .map((r) => [r.param, `${r.ref.spec}#${r.ref.name}`]),
+  );
+  const used = new Set<string>();
+  for (let i = 0; i + 4 < decl.body.length; i += 1) {
+    const [a, b, c, d, e] = decl.body.slice(i, i + 5).map((t) => t.value);
+    if (a === 'surface' && b === '=' && d === '.' && params.has(c!))
+      used.add(`${params.get(c!)}#${e}`);
+  }
+  return used;
 };
 
-/** `[name, layout, coverage]` per contract chart and the surface_contract's `material`. */
+/** `[name, layout, coverage]` per chart of a surface or surface_contract, plus its `material`. */
 export const surfaceCharts = (decl: StdExport) => {
   const charts: [string, string, string][] = [];
   let material = 'opaque';
   const body = decl.body;
   for (let i = 0; i < body.length; i += 1) {
     const tok = body[i]!.value;
-    if (tok === 'chart' && body[i + 2]?.value === '{') {
-      const close = matchClose(body, i + 2);
-      const inner = body.slice(i + 3, close).map((t) => t.value);
-      const at = inner.indexOf('coverage');
+    if (tok === 'chart') {
+      const open = body[i + 2]?.value === ':' ? readRef(body, i + 3)[1] : i + 2;
+      if (body[open]?.value !== '{') continue;
+      const close = matchClose(body, open);
+      const inner = body.slice(open + 1, close).map((t) => t.value);
+      const layout = inner.indexOf('layout');
+      const cover = inner.indexOf('coverage');
       charts.push([
         body[i + 1]!.value,
-        inner[inner.indexOf('layout') + 2]!,
-        at >= 0 ? inner[at + 2]! : 'opaque',
+        layout >= 0 ? inner[layout + 2]! : 'box',
+        cover >= 0 ? inner[cover + 2]! : 'opaque',
       ]);
       i = close;
     } else if (tok === 'material' && body[i + 1]?.value === '=') material = body[i + 2]!.value;

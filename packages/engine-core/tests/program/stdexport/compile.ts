@@ -2,21 +2,13 @@ import assert from 'node:assert/strict';
 import { compileDirectoryWorkspace, type DirectoryProduct } from '../../../src';
 import { makeDirectoryConfig } from '../../project/harness';
 import { motionCueIds, scanStdLibrary, type StdExport } from './scan';
-import {
-  GATED_KINDS,
-  componentFamily,
-  componentFamilyEntry,
-  seqEntry,
-  synthesizeEntry,
-  type SynthEntry,
-} from './synth';
+import { GATED_KINDS, seqEntry, synthesizeEntry, type SynthEntry } from './synth';
 import { checkStdCues, type CompiledClipCues } from './cues';
 
 // Gate: every exported std recipe, prefab, component, motion and seq compiles
 // (the product oracle only parses std sources), and std motions cue only std-declared ids.
 // A synthesized minimal entry compiles each export. When it fails, the synthesizer adapts
-// once to what the diagnostics ask for (a part family that
-// shares one skin, a loop window for beds).
+// once to what the diagnostics ask for (shared surface charts, cargo floors, a loop window).
 
 const modules = scanStdLibrary();
 
@@ -46,9 +38,8 @@ const compileSingle = (entry: SynthEntry, at: number) => {
     return compileEntries([{ ...entry, source: seqEntry(decl, entry.name, true) }]);
   }
   if (decl.kind !== 'component') return result;
-  if (!/unused-chart/u.test(text(result))) return result;
-  const family = componentFamily(modules, decl);
-  return family.length > 1 ? compileEntries([componentFamilyEntry(modules, family, at)]) : result;
+  if (!/unused-chart|Unsupported floor/u.test(text(result))) return result;
+  return compileEntries([synthesizeEntry(modules, decl, at, true)]);
 };
 
 const collectClips = (
