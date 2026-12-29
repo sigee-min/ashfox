@@ -25,6 +25,7 @@ import {
   glbDecoderReady,
   parseGlb,
   readAccessor,
+  readAccessorBytes,
   type BufferViewCache,
   type GlbDoc,
 } from '../../../engine-core/tests/support/glb';
@@ -806,6 +807,21 @@ structure jamb_cut {
       );
       parseGlb(buildStructureGlbBytes(product));
     }
+    const header =
+      'block = door; lintel = oak_log; recess = 1; porch { depth = 1; floor = floor; pillars = oak_log; canopy = wall; }';
+    for (const [wall, axis, i] of [
+      ['north', 'x', 10],
+      ['south', 'x', 38],
+      ['west', 'z', 22],
+      ['east', 'z', 26],
+    ] as const) {
+      const { grid: g } = jamb(
+        jambSrc.replace('hall.north', 'hall.' + wall).replace('block = door;', header),
+      );
+      const at = (index: number) => g.states[readCell(g.voxels, 3 * 49 + index)]!;
+      assert.equal(at(i).axis, axis);
+      if (wall === 'north') assert.equal(at(3).block, 'stone_bricks');
+    }
     const jambProduct = jamb(jambSrc);
     const gate = jambSrc
       .replace('(1b, 2b)', '(2b, 2b)')
@@ -917,6 +933,44 @@ structure jamb_cut {
       `ashfox 1\nstructure stepped_subvoxel { size = (15b, 14b, 12b); palette { stone = stone_bricks; plaster = oak_planks; board = spruce_planks; post = spruce_log(axis = y); glass = glass_pane; rail = oak_fence; stair = oak_stairs; slab = oak_slab(type = bottom); door = oak_door(facing = south, half = lower, hinge = left, open = false); ${d ? 'wall_rail = cobblestone_wall; lamp = lantern(hanging = true); stand = lantern(hanging = false); rod = chain; lad = ladder(facing = north);' : ''} } floor ground { at = 0b; height = 5b; room hall { from = (2b, 2b); size = (11b, 8b); kind = hall; wall = stone; floor = board; ceiling = board; frame = post; } facade hall.south { door { at = center; size = (1b, 2b); block = door; } } facade hall.east { window { at = center; size = (3b, 2b); y_offset = 1b; glass = glass; } } facade hall.west { arch { at = center; size = (3b, 3b); frame = stone; } } } floor upper { at = 5b; height = 4b; jetty_s = 1; room loft { from = (2b, 2b); size = (11b, 8b); kind = hall; wall = plaster; floor = board; ceiling = board; frame = post; } facade loft.south { window { at = center; size = (3b, 2b); y_offset = 1b; glass = glass; } } } roof { on = loft; style = gable; axis = x; overhang = 1b; stair = stair; ridge = slab; under_eave = true; } staircase { in_room = hall; style = straight; at = (5b, 4b); y_from = 0b; y_to = 5b; facing = east; stair = stair; landing = slab; rail = rail; } ${d ? 'set { at = (5b, 2b, 10b); block = stone; } set { at = (9b, 2b, 10b); block = stone; } set { at = (11b, 2b, 10b); block = stone; } set { at = (7b, 4b, 10b); block = lamp; } set { at = (5b, 2b, 11b); block = stand; } set { at = (9b, 2b, 11b); block = rod; } set { at = (11b, 2b, 11b); block = lad; } box { from = (1b, 1b, 10b); to = (3b, 1b, 10b); block = rail; } box { from = (11b, 1b, 10b); to = (13b, 1b, 10b); block = wall_rail; }' : ''} }`;
     const u = (m: string, f = new Map([['s', parseStructureSource(m, 's')]])) =>
       compileStructureUnits(testStructureCatalog, 's', f, {}, relativePosix);
+    const mix = (scale: string, seed = 7) =>
+      u(`ashfox 1 structure patch { size=(24b,1b,1b); origin_y=-3; seed=${seed};
+      palette { m=mix(${scale} stone_bricks * 60%,oak_planks * 40%); }
+      box {from=(0b,-2b,0b);to=(23b,-1b,0b);block=m;} }`).grid;
+    for (const scale of ['0b', '-1b', '1.5b', '2deg', '2'])
+      assert.throws(() => mix(scale + ','), StructureInputError);
+    const cells = (g: typeof pair.grid) =>
+      Array.from({ length: 48 }, (_, i) => g.states[readCell(g.voxels, i + 24)]!.block);
+    assert.deepEqual(cells(mix('')), cells(mix('1b,')));
+    const patch = cells(mix('2b,'));
+    assert.notDeepEqual(patch, cells(mix('2b,', 8)));
+    assert.ok(patch.every((v, i) => v === patch[(i % 24) & ~1]));
+    for (const [x, expected] of [
+      [-1, '9:6'],
+      [0, '1:3 8:6'],
+      [4, '1:3 4:6 4:6'],
+      [8, '1:3 8:6'],
+      [9, '9:3'],
+    ] as const) {
+      const border =
+        x < 0 ? '' : `box {from=(${x % 9}b,4b,0b);to=(${Math.min(x, 8)}b,4b,0b);block=oak_planks;}`;
+      const wall = u(
+        `ashfox 1 structure wall {size=(9b,5b,1b);box {from=(0b,0b,0b);to=(8b,3b,0b);block=stone_bricks;} ${border}}`,
+      );
+      const { doc, bin } = await delivered(structureArchetype(wall, {}), 'exterior');
+      const a = doc.meshes[0]!.primitives[0]!.attributes;
+      const st = readAccessorBytes(doc, bin, a._LIGHT_ST!),
+        edge = readAccessorBytes(doc, bin, a._SKY_EDGE!),
+        n = readAccessor(doc, bin, a.NORMAL!);
+      const runs = [];
+      for (let i = 0; i < st.length; i += 4)
+        if (st[i + 3] === 4 && n[(i / 4) * 3 + 2]! > 0.9)
+          runs.push(`${st[i + 2]}:${((edge[i + 2]! >> 6) | (edge[i + 3]! << 2)) & 7}`);
+      assert.deepEqual(
+        runs.sort(),
+        expected.split(' ').flatMap((v) => Array(4).fill(v)),
+      );
+    }
     const hedge = structureArchetype(
       u(
         'ashfox 1 structure hedge { size = (1b,1b,1b); palette { leaf = oak_leaves; } set { at = (0b,0b,0b); block = leaf; } }',

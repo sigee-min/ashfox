@@ -7,7 +7,7 @@ import {
   writeCell,
   type BrickField,
 } from '../bricks';
-import { skyValue } from './lighting';
+import { skyValue, structureFaceSpans } from './lighting';
 
 import { emissionEmitsPointLight } from '../../../project/program/syntax/emission';
 import { cellLightId } from './lighting';
@@ -106,8 +106,8 @@ interface PlaneSource {
 // A candidate shares clean planes with its committed grid, without retaining that grid.
 const gridPlanes = new WeakMap<StructureGrid, PlaneSource>();
 
-// A full face reads its own voxel and the adjacent plane for occlusion,
-// corner AO and sky. A greedy rectangle can run to either edge of its plane.
+// A full face reads the front plane for occlusion, AO and sky and the back
+// plane for convex edges. A rectangle can run to either end of its plane.
 function* haloIndices(a: BrickField, b: BrickField) {
   const [w, h, d] = a.size;
   for (const key of new Set([...a.pages.keys(), ...b.pages.keys()])) {
@@ -129,7 +129,10 @@ function affectedPlanes(g: GreedyState, base: StructureGrid, lighting: Structure
       const { normal } = FACE_BASIS[dir];
       const axis = normal[0] ? 0 : normal[1] ? 1 : 2;
       const s = pos[axis]!;
-      if (voxel) dirty[k]!.add(s);
+      if (voxel) {
+        dirty[k]!.add(s);
+        dirty[k]!.add(s + normal[axis]!);
+      }
       dirty[k]!.add(s - normal[axis]!);
     });
   }
@@ -137,6 +140,7 @@ function affectedPlanes(g: GreedyState, base: StructureGrid, lighting: Structure
 }
 
 interface GreedyState {
+  readonly spans: ReturnType<typeof structureFaceSpans>;
   plane?: FacePlane;
   readonly culled: Map<string, number>;
   readonly ctx: MeshCtx;
@@ -380,20 +384,22 @@ const emitMergedSliceQuads = (
         );
         const mw = packed >>> 16;
         const mh = packed & 0xffff;
-        copySpanColors(slice.colors, cellIdx, basis, mw, mh, uLen, g.scratch.colors);
         const owner = sliceOwner(keys[cellIdx]!, axis, s, u, v);
-        const span = {
-          u,
-          v,
-          mw,
-          mh,
-          meta: m,
-          owner,
-          colors: g.scratch.colors,
-        };
-        g.plane?.spans.push({ ...span, colors: span.colors.slice() });
-        emitSpan(g, dir, axis, s, span);
-        merged += 1;
+        g.spans(basis, s, u, v, mw, mh, (x, y, width, height) => {
+          copySpanColors(slice.colors, y * uLen + x, basis, width, height, uLen, g.scratch.colors);
+          const span = {
+            u: x,
+            v: y,
+            mw: width,
+            mh: height,
+            meta: m,
+            owner,
+            colors: g.scratch.colors,
+          };
+          g.plane?.spans.push({ ...span, colors: span.colors.slice() });
+          emitSpan(g, dir, axis, s, span);
+          merged += 1;
+        });
         const nextU = u + mw;
         if (mh > 1) clearRectRowBits(rowBits, wordsPerRow, v + 1, v + mh, u, nextU);
         const nextWi = nextU >>> 5;
@@ -581,7 +587,7 @@ const emitNonFullBlocks = (
         y,
         z,
         scratch,
-        run,
+        { ...run, spans: g.spans },
       );
       continue;
     }
@@ -626,6 +632,7 @@ const initGreedyState = (
   const colors = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   return {
     ctx,
+    spans: structureFaceSpans(grid),
     culled: new Map(),
     tiles: buildTileTable(ctx),
     windowCoverage: buildWindowCoverage(grid, maxY),

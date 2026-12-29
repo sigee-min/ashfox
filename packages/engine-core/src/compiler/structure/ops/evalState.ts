@@ -480,10 +480,12 @@ export const putUnprotected = (
 };
 
 const prepareWeightedPalette = (
-  entries: readonly { readonly state: BlockState; readonly weight: number }[],
-  seed: number,
+  { entries, patch }: Extract<StructurePaletteEntry, { kind: 'mix' }>,
+  { seed, groundY }: EvalState,
   validate: (state: BlockState) => void,
 ): ((pos: IntVec3) => PaletteResolution) => {
+  // Unit sampling keeps its seeded grid address. Larger cubes align to authored Y = 0.
+  const offset = patch === 1 ? 0 : groundY;
   let total = 0;
   const options = entries.map(({ state, weight }) => {
     validate(state);
@@ -499,7 +501,9 @@ const prepareWeightedPalette = (
     return options[options.length - 1]!.material;
   };
   return ([x, y, z]) => {
-    const target = hash3d(x, y, z, seed) * total;
+    const target =
+      hash3d(Math.floor(x / patch), Math.floor((y - offset) / patch), Math.floor(z / patch), seed) *
+      total;
     let [low, high] = [0, options.length - 1];
     while (low < high) {
       const mid = (low + high) >>> 1;
@@ -531,7 +535,7 @@ const prepareNamedEntry = (
     return { state: entry.state, assetAlias: null };
   }
   if (entry.kind === 'mix') {
-    return prepareWeightedPalette(entry.entries, state.seed, (block) =>
+    return prepareWeightedPalette(entry, state, (block) =>
       assertCatalogBlock(state.catalog.blocks, targetOwner, block),
     );
   }

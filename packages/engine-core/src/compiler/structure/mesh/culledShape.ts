@@ -1,3 +1,4 @@
+import type { structureFaceSpans } from './lighting';
 import { readCell } from '../bricks';
 import { shapeBoxSpecs } from './subvoxel';
 import { type LocalBoxSpec } from './shapes';
@@ -121,7 +122,7 @@ interface AxisEmitJob {
   readonly layer: BlockRenderLayer;
   readonly tileId: string;
   readonly scratch: NonFullScratch;
-  readonly run?: GridRunSpan;
+  readonly run: GridRunSpan;
 }
 
 const emitGridRect4 = (
@@ -134,15 +135,14 @@ const emitGridRect4 = (
   shade: ReturnType<typeof computeFaceShade>,
 ): number => {
   const { cfg, run, scratch: sc } = j;
-  const axis = run?.axis ?? cfg.axes[0];
-  const len = run && axis !== cfg.axes[0] ? run.len : 1;
+  const { axis } = run;
+  const len = axis !== cfg.axes[0] ? run.len : 1;
   const alongU = axis === cfg.axes[1];
   // Identical neighbor masks repeat in each cell, but only full-axis spans touch.
   const stretched = len > 1 && (alongU ? mw : mh) === 4;
-  const extension = stretched ? len - 1 : 0;
-  const copies = stretched ? 1 : len;
   writeGridBounds(j, s, u, v, mw, mh);
-  sc.to[axis] += extension;
+  const start = sc.from[axis],
+    end = sc.to[axis];
   const [pu, pv] = faceUvOrigin(
     cfg.direction,
     u * 0.25,
@@ -150,18 +150,17 @@ const emitGridRect4 = (
     v * 0.25,
     (v + mh) * 0.25,
   );
-  writeQuadUv(
-    sc.uvs,
-    pu,
-    pv,
-    mw * 0.25 + (alongU ? extension : 0),
-    mh * 0.25 + (alongU ? 0 : extension),
-  );
-  for (let i = 0; i < copies; i += 1) {
-    if (i > 0) {
-      sc.from[axis] += 1;
-      sc.to[axis] += 1;
-    }
+  let count = 0;
+  const emit = (offset: number, span: number) => {
+    sc.from[axis] = start + offset;
+    sc.to[axis] = end + offset + span - 1;
+    writeQuadUv(
+      sc.uvs,
+      pu,
+      pv,
+      mw * 0.25 + (alongU ? span - 1 : 0),
+      mh * 0.25 + (alongU ? 0 : span - 1),
+    );
     j.emitQuad(
       j.layer,
       j.tileId,
@@ -171,10 +170,23 @@ const emitGridRect4 = (
       sc.uvs,
       shade.colors,
       shade.flip,
-      stretched,
+      span > 1,
     );
-  }
-  return copies;
+    count++;
+  };
+  if (stretched) {
+    const [normal, ua, va] = cfg.axes;
+    run.spans(
+      cfg,
+      j.origin[normal],
+      j.origin[ua],
+      j.origin[va],
+      alongU ? len : 1,
+      alongU ? 1 : len,
+      (x, y, w, h) => emit((alongU ? x : y) - j.origin[axis], alongU ? w : h),
+    );
+  } else for (let i = 0; i < len; i++) emit(i, 1);
+  return count;
 };
 
 const emitCulledSliceQuads4 = (
@@ -194,9 +206,9 @@ const emitCulledSliceQuads4 = (
   return emitted;
 };
 
-const sliceWindow = (cfg: CubeFaceFrame, run?: GridRunSpan) => {
-  const len = run?.len ?? 1;
-  if (!run || len <= 1) return { rAx: -1, shift: 0, s0: 0, s1: 4, mid: 0 };
+const sliceWindow = (cfg: CubeFaceFrame, run: GridRunSpan) => {
+  const { len } = run;
+  if (len <= 1) return { rAx: -1, shift: 0, s0: 0, s1: 4, mid: 0 };
   const cap = cfg.axes[0] === run.axis;
   const shift = cap && cfg.normalSign === 1 ? len - 1 : 0;
   const s0 = !cap ? 0 : cfg.normalSign === -1 ? 0 : 3;
@@ -211,7 +223,7 @@ const emitGridAxisSlices = (
   cfg: CubeFaceFrame,
   pos: readonly [number, number, number],
   scratch: NonFullScratch,
-  run?: GridRunSpan,
+  run: GridRunSpan,
 ): number => {
   const { rAx, shift, s0, s1, mid } = sliceWindow(cfg, run);
   const [ox, oz] = [pos[0] + (rAx === 0 ? shift : 0), pos[2] + (rAx === 2 ? shift : 0)];
@@ -262,7 +274,7 @@ export const emitCulledGridShape = (
   y: number,
   z: number,
   scratch: NonFullScratch,
-  run?: GridRunSpan,
+  run: GridRunSpan,
 ): number => {
   fillVoxelGrid4(shapeBoxSpecs(desc, cached.parsed, cached.facing), SELF_OCC_SCRATCH);
   let count = 0;
@@ -291,6 +303,7 @@ const fillVoxelGrid4 = (specs: readonly LocalBoxSpec[], out: Uint8Array): void =
 };
 
 interface GridRunSpan {
+  readonly spans: ReturnType<typeof structureFaceSpans>;
   readonly axis: 0 | 2;
   readonly len: number;
 }
