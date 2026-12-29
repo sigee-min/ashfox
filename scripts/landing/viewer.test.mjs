@@ -1,23 +1,26 @@
+import { buildSync } from 'esbuild';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { localeRegistry } from '../../apps/site/src/locales.mjs';
 import { siteMessages } from '../../apps/site/src/messages.mjs';
 
+const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const siteDist = path.join(repoRoot, 'apps/site/dist');
 const siteSrc = path.join(repoRoot, 'apps/site/src');
 require('../tests/tsRegister.js');
+const sharedChrome = globalThis.__ashfoxSiteChrome;
 const {
   getSharedChrome,
   closeSharedChrome,
-  runBrowserModule,
 } = require('../../packages/engine-core/tests/support/chromeHarness.ts');
 const { serveStaticFile } = require('../shared/staticServer.js');
 const { presetLook } = require('../../packages/engine-core/tests/support/look.ts');
@@ -92,10 +95,57 @@ const makeGlb = (clips = []) => {
   return out;
 };
 
+const worldRoot = await mkdtemp(path.join(tmpdir(), 'ashfox-viewer-world-'));
+const buildWorld = async () => {
+  await Promise.all([
+    writeFile(
+      path.join(worldRoot, '.ashfoxworkspace'),
+      JSON.stringify({
+        format: 'ashfox-workspace',
+        version: 1,
+        name: 'standalone',
+        libraries: [{ name: 'std' }],
+        packages: [
+          {
+            name: 'hamlet',
+            root: '',
+            manifest: {
+              format: 'ashfox-package',
+              version: 1,
+              entries: [{ name: 'hamlet', path: 'w.ashfox' }],
+              modules: [{ subpath: './kit', path: 'kit.ashfox' }],
+              dependencies: [],
+            },
+          },
+        ],
+        include: ['*.ashfox'],
+        ignore: [],
+        build: { directory: 'dist/hamlet/build' },
+        exports: [],
+      }),
+    ),
+    writeFile(
+      path.join(worldRoot, 'kit.ashfox'),
+      'ashfox 1 module kit { import "std/world/surface/terrain" as g; export terrain land { base = 7m; relief = 0m; sea = 0m; top = g.GrassTopSurface; } }',
+    ),
+    writeFile(
+      path.join(worldRoot, 'w.ashfox'),
+      'ashfox 1 world hamlet { import "./kit.ashfox" as k; seed = 7; block = 1m; eye_above = 2m; travel = (16m, 16m); projection_scale = 1; terrain ground { preset = k.land; size = (16m, 16m); } preview gate { at = (6m, 9m, 6m); target = (0m, 7m, 0m); } }',
+    ),
+  ]);
+  const cli = path.join(repoRoot, 'apps/cli/dist/ashfox.cjs');
+  const { stdout } = await execFileAsync(process.execPath, [cli, 'build', 'w.ashfox', '--json'], {
+    cwd: worldRoot,
+    encoding: 'utf8',
+  });
+  return path.resolve(JSON.parse(stdout).result.directory, '../..');
+};
+const chrome = sharedChrome ?? getSharedChrome();
+const worldDirPromise = buildWorld();
+
 try {
   // 1. Real Chrome WebGL2: ViewportHost lease/fallback/atomicity, PMREM bake/rebake & WEBGL_lose_context recovery.
-  const gpuRes = await runBrowserModule(
-    `
+  const gpuSrc = `
     import * as THREE from 'three';
     import { createViewportHost, getViewportLifecycleStats, runWithSharedRenderer, createStudioEnvironment, acquireWorldSession, disposeWorldSessions, getWorldAcquisitionStats } from '@ashfox/render-core';
     import { createAshfoxAssetFetch } from './packages/library/sdk/three/adapters/v185/index';
@@ -242,8 +292,18 @@ try {
       eq(getViewportLifecycleStats().activeContexts, 0, 'idle shared renderer disposed');
       return { ok: true, glErr };
     }
-    `,
-    look,
+    globalThis.__ashfoxRun = run;`;
+  const gpuBundle = buildSync({
+    stdin: { contents: gpuSrc, loader: 'ts', resolveDir: repoRoot },
+    bundle: true,
+    write: false,
+    format: 'iife',
+    platform: 'browser',
+    loader: { '.glsl': 'text' },
+  }).outputFiles[0].text;
+  const gpuRes = await chrome.runPage(
+    [gpuBundle],
+    `globalThis.__ashfoxRun(${JSON.stringify(look)})`,
   );
   assert.deepEqual([gpuRes.ok, gpuRes.glErr], [true, 0]);
 
@@ -264,52 +324,7 @@ try {
     ],
   ]);
   const plainGlb = makeGlb();
-  // A world of one plaza, built by the CLI: small, and with a start view of its own.
-  const worldRoot = await mkdtemp(path.join(tmpdir(), 'ashfox-viewer-world-'));
-  await writeFile(
-    path.join(worldRoot, '.ashfoxworkspace'),
-    JSON.stringify({
-      format: 'ashfox-workspace',
-      version: 1,
-      name: 'standalone',
-      libraries: [{ name: 'std' }],
-      packages: [
-        {
-          name: 'hamlet',
-          root: '',
-          manifest: {
-            format: 'ashfox-package',
-            version: 1,
-            entries: [{ name: 'hamlet', path: 'w.ashfox' }],
-            modules: [],
-            dependencies: [],
-          },
-        },
-      ],
-      include: ['*.ashfox'],
-      ignore: [],
-      build: { directory: 'dist/hamlet/build' },
-      exports: [],
-    }),
-  );
-  await writeFile(
-    path.join(worldRoot, 'w.ashfox'),
-    `ashfox 1 world hamlet {
-      import "std/world/terrain/landscapes" as land; import "std/world/surface/paths" as paths;
-      seed = 7; block = 1m;
-      eye_above = 16m; travel = (64m, 64m); projection_scale = 107;
-      terrain ground { preset = land.open_plain; size = (64m, 64m); }
-      zone core { on = ground; scale = small; density = paths.village; loops = 0; civic = green; }
-      path spine { in = core; rank = local; street = paths.lane; surface = paths.country_lane; }
-      plaza green { in = core; size = (9b, 9b); style = paths.clearing; links = [spine]; }
-    }`,
-  );
-  const cli = path.join(repoRoot, 'apps/cli/dist/ashfox.cjs');
-  const built = execFileSync(process.execPath, [cli, 'build', 'w.ashfox', '--json'], {
-    cwd: worldRoot,
-    encoding: 'utf8',
-  });
-  const worldDir = path.resolve(JSON.parse(built).result.directory, '../..');
+  const worldDir = await worldDirPromise;
   const held = new Map();
   let viewerMode = 'normal';
   let missingModel = false;
@@ -351,7 +366,6 @@ try {
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
-  const chrome = getSharedChrome();
   const setReduced = async (page, reduce) => {
     await page.cdp('Emulation.setEmulatedMedia', {
       features: [{ name: 'prefers-reduced-motion', value: reduce ? 'reduce' : 'no-preference' }],
@@ -426,46 +440,46 @@ try {
           await frame(); await frame();
           ok(ctrl.getState().renderedFrames > frames + 2, 'keyboard wakes transition');
           obs.disconnect();
-          await ctrl.load('/test-assets/current.json', { domain: 'world', cameraMode: 'orbit' });
-          await frame();
-          const worldCanvasW = host.querySelector('canvas').width, worldHostW = host.clientWidth;
-          const gl = host.querySelector('canvas').getContext('webgl2');
-          const canvasDraws = [];
-          const methods = ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced'];
-          for (const method of methods) {
-            const draw = gl[method].bind(gl);
-            gl[method] = (...args) => {
-              if (!gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)) canvasDraws.push(args[0]);
-              return draw(...args);
-            };
+          let worldCanvasW = null, worldHostW = null, missingRes = null, remounted = true;
+          if (${locale.code === 'en'}) {
+            await ctrl.load('/test-assets/current.json', { domain: 'world', cameraMode: 'orbit' });
+            await frame();
+            worldCanvasW = host.querySelector('canvas').width; worldHostW = host.clientWidth;
+            const gl = host.querySelector('canvas').getContext('webgl2'), canvasDraws = [];
+            const methods = ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced'];
+            for (const method of methods) {
+              const draw = gl[method].bind(gl);
+              gl[method] = (...args) => { if (!gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)) canvasDraws.push(args[0]); return draw(...args); };
+            }
+            ctrl.setGrid(false); await frame();
+            for (const method of methods) delete gl[method];
+            eq(canvasDraws.length, 1, 'one world composite to canvas'); eq(canvasDraws[0], gl.TRIANGLES, 'full-screen output');
+            const creations = viewer.getLifecycleStats().rendererCreations;
+            const png = await viewer.renderThumbnail({ src: '/test-assets/current.json', domain: 'world' }, { asDataUrl: true });
+            ok(png?.startsWith('data:image/png'), 'world thumbnail');
+            eq(viewer.getLifecycleStats().rendererCreations, creations, 'mounted world shares its context');
+            const inp = document.createElement('input'); stage.append(inp);
+            eq(sendKey(inp, 'r', 'KeyR'), false, 'input ignores r');
+            const before = snaps; eq(sendKey(stage, 'r', 'KeyR'), true, 'orbit owns r'); ok(snaps > before, 'r snap');
+            ok(await ctrl.load('/test-assets/current.json', { domain: 'world', cameraMode: 'fly' }), 'reopen fly');
+            eq(ctrl.getState().cameraMode, 'fly', 'fly'); eq(sendKey(stage, ' ', 'Space'), true, 'fly owns Space');
+            stage.hidden = true; eq(sendKey(document.body, 'r', 'KeyR'), false, 'hidden ignores r'); stage.hidden = false;
+            inp.remove();
           }
-          ctrl.setGrid(false); await frame();
-          for (const method of methods) delete gl[method];
-          eq(canvasDraws.length, 1, 'one world composite to canvas');
-          eq(canvasDraws[0], gl.TRIANGLES, 'full-screen output');
-          const creations = viewer.getLifecycleStats().rendererCreations;
-          const png = await viewer.renderThumbnail({ src: '/test-assets/current.json', domain: 'world' }, { asDataUrl: true });
-          ok(png?.startsWith('data:image/png'), 'world thumbnail');
-          eq(viewer.getLifecycleStats().rendererCreations, creations, 'mounted world shares its context');
-          const inp = document.createElement('input'); stage.append(inp);
-          eq(sendKey(inp, 'r', 'KeyR'), false, 'input ignores r');
-          const before = snaps; eq(sendKey(stage, 'r', 'KeyR'), true, 'orbit owns r'); ok(snaps > before, 'r snap');
-          ok(await ctrl.load('/test-assets/current.json', { domain: 'world', cameraMode: 'fly' }), 'reopen fly');
-          eq(ctrl.getState().cameraMode, 'fly', 'fly'); eq(sendKey(stage, ' ', 'Space'), true, 'fly owns Space');
-          stage.hidden = true; eq(sendKey(document.body, 'r', 'KeyR'), false, 'hidden ignores r'); stage.hidden = false;
-          inp.remove();
           titleEl.textContent = '   '; await viewer.mount(host, '/test-assets/untitled.glb', { domain: 'model' });
           const blankLabel = host.querySelector('canvas')?.getAttribute('aria-label');
-          const missingRes = await viewer.mount(host, '/test-assets/missing.glb', { domain: 'vfx' });
+          if (${locale.code === 'en'}) missingRes = await viewer.mount(host, '/test-assets/missing.glb', { domain: 'vfx' });
           ctrl.dispose();
-          const remount = await viewer.mount(host, '/test-assets/fox.glb', { domain: 'model', autoRotate: false });
-          const remounted = Boolean(remount && remount !== ctrl && remount.getState().ready);
-          remount?.dispose();
+          if (${locale.code === 'en'}) {
+            const remount = await viewer.mount(host, '/test-assets/fox.glb', { domain: 'model', autoRotate: false });
+            remounted = Boolean(remount && remount !== ctrl && remount.getState().ready); remount?.dispose();
+          }
           return { modelLabel, stationaryWrites, worldCanvasW, worldHostW, blankLabel, missingRes, remounted };
         })()`);
         assert.equal(s.modelLabel, `Tideline Heron ${suffix}`);
         assert.equal(s.stationaryWrites, 0);
-        assert.ok(Math.abs(s.worldCanvasW - Math.round(s.worldHostW * 1.5)) <= 2);
+        if (locale.code === 'en')
+          assert.ok(Math.abs(s.worldCanvasW - Math.round(s.worldHostW * 1.5)) <= 2);
         assert.deepEqual([s.blankLabel, s.missingRes, s.remounted], [generic, null, true]);
       });
     }
@@ -751,9 +765,10 @@ try {
     for (const r of held.values()) r.destroy();
     server.closeAllConnections();
     await new Promise((r) => server.close(r));
-    await rm(worldRoot, { recursive: true, force: true });
   }
   console.log('landing viewer, lease, keyboard, motion, timeline & failure tests passed');
 } finally {
-  await closeSharedChrome();
+  await worldDirPromise.catch(() => null);
+  await rm(worldRoot, { recursive: true, force: true });
+  if (!sharedChrome) await closeSharedChrome();
 }

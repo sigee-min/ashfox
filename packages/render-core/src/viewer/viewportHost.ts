@@ -234,12 +234,18 @@ const saveRendererState = (r: THREE.WebGLRenderer): SavedRendererState => ({
   outputColorSpace: r.outputColorSpace,
 });
 
-const restoreRendererState = (r: THREE.WebGLRenderer, s: SavedRendererState): void => {
-  if (r.getPixelRatio() !== s.pixelRatio) r.setPixelRatio(s.pixelRatio);
-  if (!r.getSize(new THREE.Vector2()).equals(s.size)) r.setSize(s.size.x, s.size.y, false);
+const restoreRendererState = (
+  r: THREE.WebGLRenderer,
+  s: SavedRendererState,
+  skipRedraw = false,
+): void => {
+  const ratioChanged = r.getPixelRatio() !== s.pixelRatio;
+  if (ratioChanged) r.setPixelRatio(s.pixelRatio);
+  const sizeChanged = !r.getSize(new THREE.Vector2()).equals(s.size);
+  if (sizeChanged) r.setSize(s.size.x, s.size.y, false);
   // Present to the canvas before rebinding the caller's surface, even after a failed capture.
   try {
-    leased?.redrawRestored();
+    if (!skipRedraw || ratioChanged || sizeChanged) leased?.redrawRestored();
   } finally {
     if (!unavailable(r)) {
       r.setViewport(s.viewport);
@@ -275,24 +281,25 @@ export const withViewportRenderer = async <T>(
   }
 };
 
-/**
- * Serializes a synchronous offscreen/thumbnail render on the single shared WebGLRenderer,
- * saving and restoring state and redrawing any visible leased host in the same task.
- */
-export const runWithSharedRenderer = <T>(
+const enqueueSharedRendererBorrow = <T>(
   fn: (renderer: THREE.WebGLRenderer) => T,
-  options?: { readonly createRenderer?: () => THREE.WebGLRenderer },
+  createRenderer: (() => THREE.WebGLRenderer) | undefined,
+  offscreen: boolean,
 ): Promise<T> => {
   const run = () =>
     withViewportRenderer(async (r) => {
       borrowCount++;
       const saved = saveRendererState(r);
+      let threw = false;
       try {
         return fn(r);
+      } catch (error) {
+        threw = true;
+        throw error;
       } finally {
-        if (!unavailable(r)) restoreRendererState(r, saved);
+        if (!unavailable(r)) restoreRendererState(r, saved, offscreen && !threw);
       }
-    }, options?.createRenderer);
+    }, createRenderer);
   const next = borrowChain.then(run, run);
   borrowChain = next.then(
     () => undefined,
@@ -300,6 +307,23 @@ export const runWithSharedRenderer = <T>(
   );
   return next;
 };
+
+/**
+ * Serializes a synchronous offscreen/thumbnail render on the single shared WebGLRenderer,
+ * saving and restoring state and redrawing any visible leased host in the same task.
+ */
+export const runWithSharedRenderer = <T>(
+  fn: (renderer: THREE.WebGLRenderer) => T,
+  options?: { readonly createRenderer?: () => THREE.WebGLRenderer },
+): Promise<T> => enqueueSharedRendererBorrow(fn, options?.createRenderer, false);
+
+/**
+ * Serializes offscreen preparation (shader compilation and private render-target bakes) on the
+ * single shared WebGLRenderer, skipping a live host redraw unless the canvas changed or fn threw.
+ */
+export const runOffscreenWithSharedRenderer = <T>(
+  fn: (renderer: THREE.WebGLRenderer) => T,
+): Promise<T> => enqueueSharedRendererBorrow(fn, undefined, true);
 
 class ViewportHost {
   readonly renderer: THREE.WebGLRenderer;

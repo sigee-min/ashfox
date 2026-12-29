@@ -1,19 +1,16 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
-import chrome from '../shared/chrome.js';
 import staticServer from '../shared/staticServer.js';
-import { buildBaseStaticAssets } from '../../apps/site/scripts/build/assets.mjs';
 import { localeRegistry } from '../../apps/site/src/locales.mjs';
 import { renderAssetsPage } from '../../apps/site/src/templates/assets.mjs';
 
+const require = createRequire(import.meta.url);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const siteSrc = path.join(repoRoot, 'apps/site/src');
+const siteDist = path.join(repoRoot, 'apps/site/dist');
 
 const waitForMutation = (frame, predicate, limit, message) =>
   new Promise((resolve, reject) => {
@@ -86,113 +83,101 @@ const checkStalledViewerPages = async (waitFor) => {
   await fetch('/done', { method: 'POST', body: failure });
 };
 
-const outputRoot = await mkdtemp(path.join(tmpdir(), 'ashfox-startup-'));
+const html = await readFile(path.join(siteDist, 'assets/index.html'), 'utf8');
+const [, css] = html.match(/href="(\/static\/tokens-[^"]+\.css)"/) ?? [];
+const [, js] = html.match(/src="(\/static\/site-[^"]+\.js)"/) ?? [];
+const [, studioJs] = html.match(/src="(\/static\/studio-[^"]+\.js)"/) ?? [];
+assert.ok(css && js && studioJs, 'Built site static assets required; run site:build first');
+const assets = { css, js, studioJs, social: { landing: '/og.png' } };
+const model = {
+  domain: 'model',
+  outputHref: '/media/x.glb',
+  meta: {},
+  id: 'x',
+  sourcePath: 'x.ashfox',
+  sourceHref: '/x',
+};
+const pages = new Map(
+  localeRegistry.locales.map((locale) => [
+    `${locale.prefix}/assets/`,
+    renderAssetsPage({
+      assets: { ...assets, viewerJs: `/static/viewer-${locale.code}.js` },
+      catalog: [model],
+      config: { siteOrigin: '' },
+      locale,
+    }),
+  ]),
+);
+const held = new Map(),
+  requests = [],
+  verdict = Promise.withResolvers();
+const server = createServer(async (req, res) => {
+  const { pathname } = new URL(req.url, 'http://localhost');
+  requests.push(pathname);
+  if (pathname.startsWith('/static/viewer-')) {
+    assert.ok(!held.has(pathname));
+    held.set(pathname, res);
+    return;
+  }
+  if (pathname === '/done') {
+    let body = '';
+    for await (const c of req) body += c;
+    res.end();
+    verdict.resolve(body);
+    return;
+  }
+  if (pathname === '/') {
+    const frames = [...pages.keys()].map((u) => `<iframe data-src="${u}"></iframe>`).join('');
+    res
+      .writeHead(200, { 'Content-Type': 'text/html' })
+      .end(`${frames}<script>(${checkStalledViewerPages})(${waitForMutation})</script>`);
+  } else if (pages.has(pathname)) {
+    res
+      .writeHead(200, { 'Content-Type': 'text/html' })
+      .end(
+        pages.get(pathname) +
+          '<script>frameElement.dispatchEvent(new Event("studio-document"))</script>',
+      );
+  } else {
+    staticServer.serveStaticFile(req, res, { rootDir: siteDist, pathname });
+  }
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const url = `http://127.0.0.1:${server.address().port}/`;
+const sharedChrome = globalThis.__ashfoxSiteChrome;
+let browser = sharedChrome;
+if (!browser) {
+  require('../tests/tsRegister.js').register();
+  browser = new (require('../../apps/cli/src/observe/chrome.ts').ChromeRenderer)({
+    observerBundle: null,
+  });
+}
+const timeout = setTimeout(
+  () => verdict.reject(Error(`No verdict. Requests: ${requests.join(', ')}`)),
+  35000,
+);
 try {
-  const chromePath = chrome.findChromeExecutable();
-  assert.ok(chromePath, 'Chrome/Chromium required');
-  await mkdir(path.join(outputRoot, 'static'));
-  const assets = await buildBaseStaticAssets({
-    sourceRoot: siteSrc,
-    outputRoot,
-  });
-  assets.studioJs = '/static/studio-test.js';
-  await build({
-    entryPoints: [path.join(siteSrc, 'studio/index.js')],
-    bundle: true,
-    platform: 'browser',
-    format: 'iife',
-    outfile: path.join(outputRoot, assets.studioJs),
-  });
-  const model = {
-    domain: 'model',
-    outputHref: '/media/x.glb',
-    meta: {},
-    id: 'x',
-    sourcePath: 'x.ashfox',
-    sourceHref: '/x',
-  };
-  const pages = new Map(
-    localeRegistry.locales.map((locale) => [
-      `${locale.prefix}/assets/`,
-      renderAssetsPage({
-        assets: { ...assets, viewerJs: `/static/viewer-${locale.code}.js` },
-        catalog: [model],
-        config: { siteOrigin: '' },
-        locale,
-      }),
-    ]),
-  );
-  const held = new Map(),
-    requests = [],
-    verdict = Promise.withResolvers();
-  const server = createServer(async (req, res) => {
-    const { pathname } = new URL(req.url, 'http://localhost');
-    requests.push(pathname);
-    if (pathname.startsWith('/static/viewer-')) {
-      assert.ok(!held.has(pathname));
-      held.set(pathname, res);
-      return;
-    }
-    if (pathname === '/done') {
-      let body = '';
-      for await (const c of req) body += c;
-      res.end();
-      verdict.resolve(body);
-      return;
-    }
-    if (pathname === '/') {
-      const frames = [...pages.keys()].map((u) => `<iframe data-src="${u}"></iframe>`).join('');
-      res
-        .writeHead(200, { 'Content-Type': 'text/html' })
-        .end(`${frames}<script>(${checkStalledViewerPages})(${waitForMutation})</script>`);
-    } else if (pages.has(pathname)) {
-      res
-        .writeHead(200, { 'Content-Type': 'text/html' })
-        .end(
-          pages.get(pathname) +
-            '<script>frameElement.dispatchEvent(new Event("studio-document"))</script>',
-        );
-    } else {
-      staticServer.serveStaticFile(req, res, { rootDir: outputRoot, pathname });
-    }
-  });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const browser = spawn(
-    chromePath,
-    chrome.chromeLaunchArgs({
-      profile: path.join(outputRoot, 'profile'),
-      extraArgs: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding'],
+  await browser.withPage(async (page) => {
+    await page.cdp('Emulation.setDeviceMetricsOverride', {
       width: 1280,
       height: 800,
-      url: `http://127.0.0.1:${server.address().port}/`,
-    }),
-    { stdio: ['ignore', 'ignore', 'pipe'] },
-  );
-  let diagnostics = '';
-  browser.stderr.setEncoding('utf8').on('data', (c) => {
-    diagnostics = (diagnostics + c).slice(-2048);
-  });
-  const closed = new Promise((r) => browser.once('close', r));
-  void closed.then(() => verdict.resolve('Browser exited before verdict'));
-  browser.once('error', verdict.reject);
-  const timeout = setTimeout(
-    () => verdict.reject(Error(`No verdict. Requests: ${requests.join(', ')}\n${diagnostics}`)),
-    35000,
-  );
-  try {
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    // The held viewer script intentionally prevents the document load event from firing.
+    await page.cdp('Page.navigate', { url });
     assert.equal(await verdict.promise, '');
-    assert.deepEqual(
-      new Set(held.keys()),
-      new Set(localeRegistry.locales.map(({ code }) => `/static/viewer-${code}.js`)),
-    );
-    assert.ok([...held.values()].every((r) => !r.writableEnded && !r.destroyed));
-  } finally {
-    clearTimeout(timeout);
-    browser.kill('SIGTERM');
-    server.closeAllConnections();
-    await Promise.all([closed, new Promise((r) => server.close(r))]);
-  }
-  console.log('Stalled viewer startup passed for both Studio locales');
+  });
+  assert.deepEqual(
+    new Set(held.keys()),
+    new Set(localeRegistry.locales.map(({ code }) => `/static/viewer-${code}.js`)),
+  );
+  assert.ok([...held.values()].every((r) => !r.writableEnded && !r.destroyed));
 } finally {
-  await rm(outputRoot, { recursive: true, force: true });
+  clearTimeout(timeout);
+  if (!sharedChrome) await browser.close();
+  for (const r of held.values()) r.destroy();
+  server.closeAllConnections();
+  await new Promise((r) => server.close(r));
 }
+console.log('Stalled viewer startup passed for both Studio locales');

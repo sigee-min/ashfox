@@ -19,8 +19,6 @@ const showcase = 'docs/showcase';
 const cli = 'apps/cli/dist/ashfox.cjs';
 const { ASSET_CATALOG } = require('../../../scripts/landing/catalog.js');
 const { DOMAIN_IDS, is3dDomain } = require('../../../scripts/landing/domains.js');
-require('../../../scripts/tests/tsRegister.js').register();
-const { ChromeRenderer } = require('../../cli/src/observe/chrome.ts');
 
 const QUALITY = 0.82;
 const kinds = DOMAIN_IDS.filter(is3dDomain).join('|');
@@ -78,7 +76,22 @@ const encode = (page, png, size) =>
   })()`);
 
 const only = new Set(process.argv.slice(2));
-const jobs = ASSET_CATALOG.filter(({ id }) => !only.size || only.has(id));
+const jobs = [];
+for (const entry of ASSET_CATALOG) {
+  if (only.size && !only.has(entry.id)) continue;
+  const found = readEntry(entry);
+  if (!found) continue;
+  // An effect is shown at its brightest moment.
+  const time = entry.peakTimeSec ? `time = ${entry.peakTimeSec}s; ` : '';
+  const framing = VIEWS[entry.id] ?? KIND_VIEWS[found.kind];
+  if (!framing) throw new Error(`Missing still view for ${entry.id}`);
+  jobs.push({ entry, found, view: time + framing });
+}
+const missing = [...only].filter((id) => !jobs.some(({ entry }) => entry.id === id));
+if (missing.length) throw new Error(`No 3D asset is called ${missing.join(', ')}`);
+
+require('../../../scripts/tests/tsRegister.js').register();
+const { ChromeRenderer } = require('../../cli/src/observe/chrome.ts');
 const workspace = mkdtempSync(path.join(os.tmpdir(), 'ashfox-previews-'));
 const chrome = new ChromeRenderer({ observerBundle: null });
 const rendered = [];
@@ -88,14 +101,8 @@ try {
   cpSync(path.join(repoRoot, showcase), workspace, { recursive: true });
   mkdirSync(path.dirname(recordFile), { recursive: true });
   const renderNext = async () => {
-    for (let entry; (entry = jobs.shift());) {
-      const found = readEntry(entry);
-      if (!found) continue;
-      // An effect is shown at its brightest moment.
-      const time = entry.peakTimeSec ? `time = ${entry.peakTimeSec}s; ` : '';
-      const framing = VIEWS[entry.id] ?? KIND_VIEWS[found.kind];
-      if (!framing) throw new Error(`Missing still view for ${entry.id}`);
-      const view = time + framing;
+    for (let job; (job = jobs.shift());) {
+      const { entry, found, view } = job;
       const input = path.join(workspace, path.relative(showcase, entry.sourcePath));
       const output = path.join(workspace, `${entry.id}.png`);
       writeFileSync(input, withStillView(found, view));
@@ -120,8 +127,6 @@ try {
     }
   };
   await Promise.all([renderNext(), renderNext(), renderNext()]);
-  const missing = [...only].filter((id) => !rendered.some(({ entry }) => entry.id === id));
-  if (missing.length) throw new Error(`No 3D asset is called ${missing.join(', ')}`);
   await chrome.withPage(async (page) => {
     for (const { entry, output } of rendered) {
       const png = readFileSync(output).toString('base64');

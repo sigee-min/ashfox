@@ -39,6 +39,7 @@ import {
 import {
   type ViewportHostOptions,
   createViewportHost,
+  runOffscreenWithSharedRenderer,
   runWithSharedRenderer,
   withViewportRenderer,
 } from './viewportHost';
@@ -678,7 +679,7 @@ export const loadPreview = async (
         look,
         'balanced',
         AbortSignal.any([signal, preparation.signal]),
-        runWithSharedRenderer,
+        runOffscreenWithSharedRenderer,
       ).then((done) => {
         release = done;
       }),
@@ -779,7 +780,7 @@ export const renderThumbnail = async (
         look,
         RENDER_QUALITY,
         new AbortController().signal,
-        runWithSharedRenderer,
+        runOffscreenWithSharedRenderer,
       );
       try {
         await capturePreview(ctx, (renderer) => {
