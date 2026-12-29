@@ -5,7 +5,7 @@ impl<'a> Lighting<'a> {
     pub(crate) fn load(self, page: &mut subscriber::Page<'a>) -> Result<(), Error> {
         match self {
             Self::Unlit => Ok(()),
-            Self::Structure { sky, size } => {
+            Self::Structure { sky, size, .. } => {
                 match sky.len() {
                     1 => page.sky.to_mut().fill(sky[0]),
                     CELLS => page.sky = alloc::borrow::Cow::Borrowed(sky),

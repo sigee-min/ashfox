@@ -443,7 +443,7 @@ export class VoxelRuntime {
     const count = abi.project(Number(initial || !!this.behind));
     voxelPageResult(abi, count);
     for (let i = 0; i < count; i++) {
-      const ptr = voxelResult(abi.page(i));
+      const ptr = voxelPageResult(abi, abi.page(i));
       const v = new Int32Array(abi.memory.buffer, ptr, 16);
       if (!this.upload(v)) throw new Error('Voxel page refused');
     }

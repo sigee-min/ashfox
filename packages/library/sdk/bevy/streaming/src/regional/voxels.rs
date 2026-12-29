@@ -216,9 +216,17 @@ impl<'a> Generation<'a> {
                 *entry = Some(Arc::new(palette));
             }
             let active = demand != core::Demand::Absent;
-            let page = if active { slice(record.light)? } else { &[] };
+            let page = if demand >= core::Demand::Simulation {
+                slice(record.light)?
+            } else {
+                &[]
+            };
             let lighting = match d.size {
-                Some(size) => Lighting::Structure { sky: page, size },
+                Some(size) => Lighting::Structure {
+                    sky: page,
+                    size,
+                    mask: None,
+                },
                 None => Lighting::Ground(page),
             };
             bricks.push(GridSource {
@@ -251,6 +259,8 @@ struct Grid<'a> {
     section: usize,
     key: [i32; 3],
     ids: Option<Box<[u16; CELLS]>>,
+    #[cfg(feature = "render")]
+    mask: Option<Box<core::SkyMask>>,
     demand: core::Demand,
     lighting: Lighting<'a>,
 }
@@ -418,10 +428,20 @@ impl Generation<'_> {
                 } else {
                     None
                 };
+                #[cfg(feature = "render")]
+                let mask = if matches!(source.lighting, Lighting::Structure { .. }) {
+                    ids.as_deref()
+                        .map(|cells| core::SkyMask::new(&blocks, cells).map(Box::new))
+                        .transpose()?
+                } else {
+                    None
+                };
                 Ok(Grid {
                     section,
                     key: source.key,
-                    ids,
+                    #[cfg(feature = "render")]
+                    mask,
+                    ids: ids.filter(|_| source.demand != core::Demand::Sky),
                     lighting: source.lighting,
                     demand: source.demand,
                 })
@@ -461,7 +481,19 @@ impl Catalogue<'_> {
             }
             let plan = demands.get(&placement.id);
             for (index, g) in self.grids[start..end].iter().enumerate() {
-                let demand = plan.map(|d| d[index]);
+                let demand = plan.map_or(g.demand, |d| d[index]);
+                let lighting = g.lighting;
+                #[cfg(feature = "render")]
+                let lighting = match lighting {
+                    Lighting::Structure { sky, size, .. } if demand != core::Demand::Absent => {
+                        Lighting::Structure {
+                            sky,
+                            size,
+                            mask: Some(g.mask.as_deref().ok_or(Error::Unavailable)?),
+                        }
+                    }
+                    value => value,
+                };
                 tiles.push((
                     section,
                     Tile {
@@ -470,9 +502,9 @@ impl Catalogue<'_> {
                         base: g
                             .ids
                             .as_deref()
-                            .filter(|_| demand != Some(core::Demand::Absent)),
-                        demand: demand.unwrap_or(g.demand),
-                        lighting: g.lighting,
+                            .filter(|_| demand >= core::Demand::Simulation),
+                        demand,
+                        lighting,
                     },
                 ));
             }

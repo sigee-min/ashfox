@@ -150,6 +150,7 @@ registerTest(
     ${browser.THREE_TEST_PRELUDE}
     ${REGIONAL_PAGE}
     import { RegionalUploads } from './packages/library/sdk/three/core/regionalUploads';
+    import { VoxelPageError } from './packages/library/sdk/spec/voxelRecords';
     export async function run(fixture) {
       const q = new RegionalUploads(), { signal } = new AbortController();
       let clock = 0, calls = 0;
@@ -177,7 +178,15 @@ registerTest(
         eq((await Promise.all(writes)).join(), 'AbortError,AbortError', 'cancelled');
         eq(calls, 2, 'only live writes');
       } finally { Reflect.deleteProperty(performance, 'now'); }
-      const { fetchFn, transcoder } = await regionalPage(fixture);
+      const { fetchFn: read, transcoder } = await regionalPage(fixture);
+      let refuse = false, refused = 0;
+      const fetchFn = async (...args) => {
+        if (refuse && String(args[0]).includes('/bricks/')) {
+          refused++;
+          throw new VoxelPageError('missing sky sample', true);
+        }
+        return read(...args);
+      };
       const renderer = new THREE.WebGLRenderer(), gl = renderer.getContext();
       renderer.setSize(64, 64, false);
       const cam = new THREE.PerspectiveCamera(60, 1, 0.1, 4000);
@@ -189,11 +198,25 @@ registerTest(
         const key = ({ level, x, z }) => [level, x, z].join();
         const seen = new Set(w.shownTiles().map(key));
         ok(seen.size > 0, 'resident');
+        for (const x of [-90, 90]) {
+          cam.position.set(x, 30, -90); cam.lookAt(0, 10, 0); cam.updateMatrixWorld();
+          refuse = true;
+          const failed = await w.streamAround(cam), count = refused;
+          ok(failed.lastError?.includes('missing sky sample'), 'sky refusal ' + failed.lastError);
+          await w.streamAround(cam);
+          eq(refused, count, 'same rejected cover');
+          refuse = false;
+          if (x < 0) {
+            const cell = [48, Math.ceil(w.heightAt(48, 60)), 60];
+            const blockId = w.blockId('terrain.GrassTopSurface');
+            ok(w.applyEdits(w.revision, [{cell, blockId, facing: 0, state: 0}]).revision, 'published edit');
+            ok((await w.streamAround(cam)).readyForView, 'retry after publication');
+          }
+        }
         const event = (name: string) => new Promise(resolve => renderer.domElement.addEventListener(name, resolve, { once: true }));
         const ext = gl.getExtension('WEBGL_lose_context')!, lost = event('webglcontextlost'), restored = event('webglcontextrestored');
         ext.loseContext(); await lost; await new Promise(requestAnimationFrame);
         ext.restoreContext(); await restored;
-        cam.position.set(-90, 30, -90); cam.lookAt(0, 10, 0); cam.updateMatrixWorld();
         const stats = await w.streamAround(cam);
         ok(stats.readyForView, 'restored view ' + JSON.stringify(stats));
         ok(w.shownTiles().some(tile => !seen.has(key(tile))), 'new tile published ' + [...seen]);

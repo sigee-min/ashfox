@@ -21,6 +21,8 @@ struct Runtime {
     decks: Vec<[i32; 6]>,
     lost: std::collections::BTreeSet<u64>,
     halo: std::collections::BTreeSet<[i32; 3]>,
+    sky: SkyFootprint,
+    masks: std::collections::BTreeMap<(i32, [i32; 3]), &'static SkyMask>,
     tiles: Vec<Tile<'static>>,
     anchors: Vec<Anchor>,
     visibility: Vec<(u64, bool)>,
@@ -62,6 +64,17 @@ fn run(f: impl FnOnce(&mut Runtime) -> Result<usize, Error>) -> i32 {
         Err(Error::Stale) => -6,
         Err(Error::Invalid) => -7,
         Err(Error::Unavailable) => -8,
+        Err(Error::MissingSky {
+            owner,
+            brick,
+            sample,
+        }) => {
+            s.output[..3].copy_from_slice(&brick.map(f64::from));
+            s.output[3..6].copy_from_slice(&sample.map(f64::from));
+            s.output[8] = f64::from(owner as u32);
+            s.output[9] = f64::from((owner >> 32) as u32);
+            -12
+        }
         Err(Error::Obstructed) => -9,
         Err(Error::Cancelled) => -10,
         Err(Error::BrickCapacity {
@@ -250,11 +263,23 @@ pub extern "C" fn regions(leaves: usize, held: usize, bytes: u32, concurrency: u
     })
 }
 
+const DEMANDS: [Demand; 5] = [
+    Demand::Absent,
+    Demand::Simulation,
+    Demand::Halo,
+    Demand::Draw,
+    Demand::Sky,
+];
+
 #[unsafe(no_mangle)]
 pub extern "C" fn demand(count: usize) -> i32 {
     run(|s| {
         s.building()?;
-        let (rows, tail) = s.input.as_chunks::<13>();
+        let (&kind, data) = s.input.split_first().ok_or(Error::Length)?;
+        let (frame, data) = data
+            .split_at_checked(33 * usize::from(kind))
+            .ok_or(Error::Length)?;
+        let (rows, tail) = data.as_chunks::<13>();
         if !tail.is_empty() {
             return Err(Error::Length);
         }
@@ -298,14 +323,27 @@ pub extern "C" fn demand(count: usize) -> i32 {
                 edited: b[12] & 8 != 0,
             })
             .collect();
-        let plan = if split == 0 {
-            structure_demand(&rows, &eyes)?
-        } else {
-            terrain_demand(&rows, real, &eyes)?
+        let plan = match kind {
+            1 if split == 0 => {
+                let placement = Placement::decode(&frame[..21])?;
+                let size = core::array::from_fn(|i| {
+                    i32::from_le_bytes(frame[21 + 4 * i..25 + 4 * i].try_into().unwrap())
+                });
+                structure_demand(&rows, &eyes, &s.sky, placement, size)?
+            }
+            0 => {
+                let plan = terrain_demand(&rows, real, &eyes)?;
+                s.halo = plan.replay;
+                s.sky = plan.sky;
+                plan.baked
+            }
+            _ => return Err(Error::Invalid),
         };
-        s.halo = plan.replay;
         s.input.clear();
-        s.input.extend(plan.baked.into_iter().map(|d| d as u8));
+        s.input.extend(
+            plan.into_iter()
+                .map(|d| DEMANDS.iter().position(|&v| v == d).unwrap() as u8),
+        );
         Ok(s.input.as_ptr() as usize)
     })
 }
@@ -324,7 +362,11 @@ pub extern "C" fn tile(
 ) -> i32 {
     run(|s| {
         s.building()?;
-        if demand > 3 || (index < 0) != (demand == 0) || demand == 0 && length != 0 {
+        let demand = *DEMANDS.get(demand as usize).ok_or(Error::Invalid)?;
+        if (index < 0) != (demand == Demand::Absent)
+            || demand <= Demand::Sky && length != 0
+            || demand == Demand::Sky && w == 0
+        {
             return Err(Error::Invalid);
         }
         let (transform, tail) = s.input.split_at_checked(21).ok_or(Error::Length)?;
@@ -333,13 +375,14 @@ pub extern "C" fn tile(
             .split_at_checked(tail.len().checked_sub(length).ok_or(Error::Length)?)
             .ok_or(Error::Length)?;
         // A cold owner still bounds the terrain sky query, even with no resident sky page.
-        let lighting = if length == 0 && w == 0 {
+        let mut lighting = if length == 0 && w == 0 {
             Lighting::Unlit
         } else if w == 0 {
             Lighting::Ground(page.to_vec().leak())
         } else {
             Lighting::Structure {
                 sky: page.to_vec().leak(),
+                mask: None,
                 size: [w, h, d],
             }
         };
@@ -349,29 +392,41 @@ pub extern "C" fn tile(
             }
             None
         } else {
-            let (bytes, ids) = tail.split_at_checked(BRICK_BYTES).ok_or(Error::Length)?;
-            let &p = s.palettes.get(index as usize).ok_or(Error::Palette)?;
-            let grid = Brick::decode(p.clone(), bytes)?;
-            let mut base = Box::new([0; CELLS]);
-            for (dst, &id) in base.iter_mut().zip(grid.cells()) {
-                if id != 0 {
-                    let start = (id as usize - 1) * 2;
-                    let pair = ids.get(start..start + 2).ok_or(Error::Palette)?;
-                    *dst = u16::from_le_bytes([pair[0], pair[1]]);
-                    if *dst == 0 {
-                        return Err(Error::Palette);
+            let decode = || {
+                let (bytes, ids) = tail.split_at_checked(BRICK_BYTES).ok_or(Error::Length)?;
+                let &p = s.palettes.get(index as usize).ok_or(Error::Palette)?;
+                let grid = Brick::decode(p.clone(), bytes)?;
+                let mut base = Box::new([0; CELLS]);
+                for (dst, &id) in base.iter_mut().zip(grid.cells()) {
+                    if id != 0 {
+                        let start = (id as usize - 1) * 2;
+                        let pair = ids.get(start..start + 2).ok_or(Error::Palette)?;
+                        *dst = u16::from_le_bytes([pair[0], pair[1]]);
+                        if *dst == 0 {
+                            return Err(Error::Palette);
+                        }
                     }
                 }
+                Ok::<_, Error>(base)
+            };
+            if demand == Demand::Sky {
+                let Lighting::Structure { ref mut mask, .. } = lighting else {
+                    return Err(Error::Invalid);
+                };
+                let entry = s.masks.entry((index, [x, y, z]));
+                *mask = Some(match entry {
+                    std::collections::btree_map::Entry::Occupied(e) => *e.get(),
+                    std::collections::btree_map::Entry::Vacant(e) => *e.insert(Box::leak(
+                        Box::new(SkyMask::new(&s.blocks, decode()?.as_ref())?),
+                    )),
+                });
+                None
+            } else {
+                Some(&*Box::leak(decode()?))
             }
-            Some(&*Box::leak(base))
         };
         s.tiles.push(Tile {
-            demand: [
-                Demand::Absent,
-                Demand::Simulation,
-                Demand::Halo,
-                Demand::Draw,
-            ][demand as usize],
+            demand,
             key: [x, y, z],
             placement,
             base,

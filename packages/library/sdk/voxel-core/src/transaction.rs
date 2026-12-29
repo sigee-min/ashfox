@@ -983,7 +983,11 @@ pub struct Surface {
 #[derive(Clone, Copy)]
 pub enum Lighting<'a> {
     Unlit,
-    Structure { sky: &'a [u8], size: [i32; 3] },
+    Structure {
+        sky: &'a [u8],
+        size: [i32; 3],
+        mask: Option<&'a SkyMask>,
+    },
     Ground(&'a [u8]),
 }
 pub(crate) fn fraction(p: &Palette, r: u8) -> f32 {

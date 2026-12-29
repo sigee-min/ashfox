@@ -388,6 +388,51 @@ fn main() -> Result<(), Error> {
         steps: 65536,
         ..budget
     };
+    let row = Coverage {
+        key: [0; 3],
+        solid: false,
+        edited: false,
+        visible: false,
+        reachable: false,
+        pinned: false,
+    };
+    let mut ground = [[0; 3], [1, 1, 0], [1, 3, 0]].map(|key| Coverage { key, ..row });
+    ground[0].visible = true;
+    let plan = terrain_demand(&ground, ground.len(), &[])?;
+    assert!(plan.baked[2] == Demand::Halo);
+    let mask = SkyMask::new(&mixed, &shell)?;
+    placement[0] = 7;
+    placement[12] = 33;
+    for yaw in 0..4 {
+        placement[20] = yaw;
+        placement[8] = 16 * u8::from(matches!(yaw, 1 | 2));
+        placement[16] = 16 * u8::from(yaw >= 2);
+        let frame = Placement::decode(&placement)?;
+        let size = [16; 3];
+        let demand = structure_demand(&[row], &[], &plan.sky, frame, size)?[0];
+        let sample = |demand, base, mask| {
+            let building = Tile {
+                placement: frame,
+                lighting: Lighting::Structure {
+                    sky: &[255],
+                    size,
+                    mask,
+                },
+                demand,
+                base,
+                ..floating[0]
+            };
+            let w = World::open(expected, &mixed, &[floating[0], building], sky_budget)?;
+            Projection::subscribe(&w, &[], sky_budget)?.corner(0, [8, 32, 8], 3)
+        };
+        let reference = sample(Demand::Halo, Some(&shell), None)?;
+        assert!(reference[0] < 255 && demand == Demand::Sky);
+        assert_eq!(sample(demand, None, Some(&mask))?, reference);
+        assert!(matches!(
+            sample(Demand::Absent, None, None),
+            Err(Error::MissingSky { owner: 7, .. })
+        ));
+    }
     let sparse_world = World::open(expected, &mixed, &floating, sky_budget)?.with_ground(
         [[-1, -1], [-1, 0], [0, -1], [0, 0]]
             .map(|at| GroundLeaf {
