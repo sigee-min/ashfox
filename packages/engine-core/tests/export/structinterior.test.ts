@@ -323,11 +323,11 @@ const testInteriorTargetValidation = (): void => {
   assert.deepEqual(pair.playableMeta.sockets[0]?.position, gate.position);
   assert.ok(
     gate.aperture &&
-      pair.hooks!.anchors.some(
-        (a) =>
-          a.capability?.kind === 'hinge' &&
-          a.aperture === gate.aperture &&
-          a.placement === gate.placement,
+      pair.playableMeta.interactables.some(
+        ({ panel }) =>
+          panel?.capability?.kind === 'hinge' &&
+          panel.aperture === gate.aperture &&
+          panel.placement === gate.placement,
       ),
   );
   const seats = pair.hooks!.anchors.filter((a) => a.capability?.kind === 'seat');

@@ -96,7 +96,11 @@ const buildInteractables = (
   const originY = grid.originY ?? 0;
   const palette = buildInteractablePalette(grid.states, descriptors);
   const panels = new Map(grid.panels?.map((p) => [p.source, p]));
-  const bindings = new Map(hooks?.anchors.filter((a) => a.placement).map((a) => [a.placement, a]));
+  const bindings = new Map(
+    hooks?.anchors
+      .filter((a) => a.capability?.kind === 'hinge' || a.capability?.kind === 'slide')
+      .map((a) => [a.placement, a]),
+  );
   const out: PlayableInteractable[] = [];
   for (const idx of cellIndices(grid.voxels, 1)) {
     const v = readCell(grid.voxels, idx);
