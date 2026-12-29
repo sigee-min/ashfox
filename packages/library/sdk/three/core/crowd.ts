@@ -752,8 +752,6 @@ class BatCrowd implements AshfoxCrowdHandle {
       cycle,
       timeScale: speed,
       weight: 1,
-      inWeight: 1,
-      weightTo: 1,
       generation: ++member.generation,
       curve,
       travel: opts?.travel,
