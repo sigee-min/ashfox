@@ -13,7 +13,7 @@ export type PropModule = DirectoryEntry & { readonly relativePath: string };
 export const createPropLoader = (
   config: DirectoryWorkspace,
   filesByPath: FilesByPath,
-  modules: ReadonlyMap<string, PropModule>,
+  moduleOf: (path: string) => PropModule | undefined,
   resources: ModelResources,
   products: readonly ModelCompileProduct[] = [],
   onDeps?: (deps: ReadonlyMap<string, DirectoryFile>) => void,
@@ -44,7 +44,7 @@ export const createPropLoader = (
       if (onDeps && !recorded.has(path)) recordClosure(path);
       return hit;
     }
-    const mod = modules.get(path);
+    const mod = moduleOf(path);
     if (!mod) return [];
     const privateProducts: ModelCompileProduct[] = [];
     const sources = recordClosure(path);

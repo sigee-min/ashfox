@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { registerTest } from '../support/pending';
-import { NEAR, deliveryWorld, ready } from '../support/regionaldelivery';
+import { KIT, NEAR, deliveryWorld, ready, structureOf } from '../support/regionaldelivery';
 
 /**
  * The walk of the tile tree asks its pool ahead (#3721): the output keeps its order however the
@@ -44,10 +44,21 @@ const named = (output: { kind: string; path?: string; bytes: Uint8Array }): stri
 
 const run = async (): Promise<void> => {
   await ready();
-  const { world } = deliveryWorld(NEAR);
+  const compact = NEAR.replaceAll('192m', '96m')
+    .replace('48m, 30m, 60m', '16m, 30m, 16m')
+    .replace('count = 4', 'count = 1');
+  const kit = KIT.replace(/landform bay [^}]+}/, '').replace('./kiln.ashfox', './beacon.ashfox');
+  const beacon = structureOf('a/beacon.ashfox');
+  const { world: base } = deliveryWorld(compact, kit);
+  const world = { ...base, archetypeOf: async () => ({ structure: beacon }) };
+  let rootLevel = 0;
   const drain = async (outputs: ReturnType<typeof delivery.writeRegional>, into: string[]) => {
     let step = await outputs.next();
     while (!step.done) {
+      if (!rootLevel && step.value.kind === 'index')
+        ({ rootLevel } = JSON.parse(new TextDecoder().decode(step.value.bytes)) as {
+          rootLevel: number;
+        });
       into.push(named(step.value));
       step = await outputs.next();
     }
@@ -64,13 +75,6 @@ const run = async (): Promise<void> => {
   );
   assert.deepEqual(written, inline, 'the order in which jobs are answered reached the output');
   assert.equal(reversed.log.asked, tiles);
-  // The first part of the index is the header.
-  let rootLevel = 0;
-  for await (const { kind, bytes } of delivery.writeRegional(world)) {
-    if (kind !== 'index') continue;
-    ({ rootLevel } = JSON.parse(new TextDecoder().decode(bytes)) as { rootLevel: number });
-    break;
-  }
   // Asked, waiting to be given out, and built children of the parents on one path to a root.
   assert.ok(marks.inWork <= SIZE && marks.ready! > 1 && marks.ready! <= SIZE + 1);
   assert.ok(marks.kept! <= 3 * rootLevel + 4, `${marks.kept} built tiles kept`);

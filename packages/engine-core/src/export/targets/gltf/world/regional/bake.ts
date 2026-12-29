@@ -40,17 +40,16 @@ export interface Bake {
 
 /** A bake from its corner light: faces merge by the light of their four corners. */
 export const createBake = (corner: Bake['corner']): Bake => {
-  const classes = new Map<string, number>();
+  const classes = new Map<number, number>();
   return {
     corner,
     classOf: (corners, normal) => {
-      let key = '';
-      for (let vertex = 0; vertex < 4; vertex += 1) {
-        const { light, sky, rain } = corner(corners, vertex * 3, normal);
-        const own = `${light},${sky},${rain}`;
-        if (vertex > 0 && own !== key) return 0;
-        key = own;
+      const { light, sky, rain } = corner(corners, 0, normal);
+      for (let vertex = 1; vertex < 4; vertex += 1) {
+        const next = corner(corners, vertex * 3, normal);
+        if (next.light !== light || next.sky !== sky || next.rain !== rain) return 0;
       }
+      const key = (light >>> 0) * 512 + Math.round(sky * 255) * 2 + rain;
       const known = classes.get(key);
       if (known !== undefined) return known;
       if (classes.size >= CLASSES - 1) return 0;

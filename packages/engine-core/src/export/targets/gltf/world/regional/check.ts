@@ -50,13 +50,14 @@ interface Glb {
 type Span = readonly [number, number];
 
 const COMPONENTS = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
-const READ = {
-  5120: ['getInt8', 1],
-  5121: ['getUint8', 1],
-  5122: ['getInt16', 2],
-  5123: ['getUint16', 2],
-  5125: ['getUint32', 4],
-} as const;
+const COMPONENT_SIZE = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4 } as const;
+
+const readIntegerComponent = (data: DataView, type: number, offset: number): number => {
+  if (type === 5123) return data.getUint16(offset, true);
+  if (type === 5122) return data.getInt16(offset, true);
+  if (type === 5125) return data.getUint32(offset, true);
+  return type === 5121 ? data.getUint8(offset) : data.getInt8(offset);
+};
 
 /** Position and normal often share one compressed, interleaved view. */
 const unpack = (view: Glb['bufferViews'][number], bin: Uint8Array) => {
@@ -76,16 +77,21 @@ const integersOf = (gltf: Glb, bin: Uint8Array, views: Map<number, DataView>, at
   const accessor = gltf.accessors[at]!;
   const view = gltf.bufferViews[accessor.bufferView]!;
   const packed = view.extensions?.EXT_meshopt_compression;
-  const data = views.get(accessor.bufferView) ?? unpack(view, bin);
-  views.set(accessor.bufferView, data);
-  const [get, size] = READ[accessor.componentType as keyof typeof READ];
+  let data = views.get(accessor.bufferView);
+  if (!data) {
+    data = unpack(view, bin);
+    views.set(accessor.bufferView, data);
+  }
+  const type = accessor.componentType;
+  const size = COMPONENT_SIZE[type as keyof typeof COMPONENT_SIZE];
   const width = COMPONENTS[accessor.type];
   const stride = packed?.byteStride ?? view.byteStride ?? width * size;
+  const baseOffset = accessor.byteOffset ?? 0;
   const values = new Int32Array(accessor.count * width);
-  for (let i = 0; i < accessor.count; i += 1) {
-    for (let c = 0; c < width; c += 1) {
-      const offset = (accessor.byteOffset ?? 0) + i * stride + c * size;
-      values[i * width + c] = data[get](offset, true);
+  for (let i = 0, dst = 0; i < accessor.count; i += 1) {
+    let off = baseOffset + i * stride;
+    for (let c = 0; c < width; c += 1, dst += 1, off += size) {
+      values[dst] = readIntegerComponent(data, type, off);
     }
   }
   return { values, width };
@@ -110,31 +116,43 @@ interface Stream {
 
 /** One face of two triangles: its corners, the axis it is level on and the way it looks. */
 const quadOf = (positions: Stream, normals: Stream, corners: Int32Array) => {
-  const at = (vertex: number, axis: number) => positions.values[vertex * positions.width + axis]!;
-  const low = [Infinity, Infinity, Infinity];
-  const high = [-Infinity, -Infinity, -Infinity];
-  for (const vertex of corners) {
-    for (let axis = 0; axis < 3; axis += 1) {
-      const value = at(vertex, axis);
-      low[axis] = Math.min(low[axis]!, value);
-      high[axis] = Math.max(high[axis]!, value);
-    }
+  const pv = positions.values;
+  const pw = positions.width;
+  const c0 = corners[0]! * pw;
+  let lx = pv[c0]!,
+    hx = lx;
+  let ly = pv[c0 + 1]!,
+    hy = ly;
+  let lz = pv[c0 + 2]!,
+    hz = lz;
+  for (let i = 1; i < 6; i += 1) {
+    const base = corners[i]! * pw;
+    const x = pv[base]!,
+      y = pv[base + 1]!,
+      z = pv[base + 2]!;
+    if (x < lx) lx = x;
+    else if (x > hx) hx = x;
+    if (y < ly) ly = y;
+    else if (y > hy) hy = y;
+    if (z < lz) lz = z;
+    else if (z > hz) hz = z;
   }
-  const axis = [0, 1, 2].find((a) => low[a] === high[a]);
-  if (axis === undefined) return 'has a slanted face';
+  const axis = lx === hx ? 0 : ly === hy ? 1 : lz === hz ? 2 : -1;
+  if (axis < 0) return 'has a slanted face';
   const along = normals.values[corners[0]! * normals.width + axis]! > 0;
   // A face wound against its normal is culled from the side it has to be seen from.
   const u = (axis + 1) % 3;
   const v = (axis + 2) % 3;
   for (let first = 0; first < 6; first += 3) {
-    const a = corners[first]!,
-      b = corners[first + 1]!,
-      c = corners[first + 2]!;
+    const a = corners[first]! * pw,
+      b = corners[first + 1]! * pw,
+      c = corners[first + 2]! * pw;
     const turn =
-      (at(b, u) - at(a, u)) * (at(c, v) - at(a, v)) - (at(b, v) - at(a, v)) * (at(c, u) - at(a, u));
+      (pv[b + u]! - pv[a + u]!) * (pv[c + v]! - pv[a + v]!) -
+      (pv[b + v]! - pv[a + v]!) * (pv[c + u]! - pv[a + u]!);
     if (!turn || turn > 0 !== along) return 'has a face turned away';
   }
-  return { low, high, axis, along };
+  return { low: [lx, ly, lz], high: [hx, hy, hz], axis, along };
 };
 
 /** The faces of the ground primitive, six indices each, in columns and ticks. */

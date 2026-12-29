@@ -110,6 +110,18 @@ const writeUint32Field = (
   }
 };
 
+const writeQuantizedScalar = (
+  view: DataView,
+  type: 5120 | 5121 | 5122 | 5123,
+  offset: number,
+  out: number,
+): void => {
+  if (type === 5123) view.setUint16(offset, out, true);
+  else if (type === 5122) view.setInt16(offset, out, true);
+  else if (type === 5121) view.setUint8(offset, out);
+  else view.setInt8(offset, out);
+};
+
 const writeQuantizedField = (
   view: DataView,
   values: ArrayLike<number>,
@@ -125,19 +137,11 @@ const writeQuantizedField = (
   const step = type === 5120 || type === 5121 ? 1 : 2;
   const lo = type === 5122 || type === 5120 ? -1 : 0;
   const scale = type === 5123 ? 65535 : type === 5122 ? 32767 : type === 5121 ? 255 : 127;
-  const setter =
-    type === 5123
-      ? (o: number, val: number) => view.setUint16(o, val, true)
-      : type === 5122
-        ? (o: number, val: number) => view.setInt16(o, val, true)
-        : type === 5121
-          ? (o: number, val: number) => view.setUint8(o, val)
-          : (o: number, val: number) => view.setInt8(o, val);
   for (let v = 0, src = 0; v < count; v += 1) {
     let off = v * rowStride + offset;
     for (let c = 0; c < comps; c += 1, src += 1, off += step) {
       const out = quantizeScalar(values[src]!, norm, lo, scale, valueScale);
-      setter(off, out);
+      writeQuantizedScalar(view, type, off, out);
       if (bounds) updateBounds(bounds, c, out);
     }
   }
