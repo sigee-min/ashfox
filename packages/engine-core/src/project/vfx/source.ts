@@ -2,11 +2,9 @@ import { SourceFailureError } from '../source/failure';
 import type { SourceImport } from '../program/syntax/blockAst';
 import { deepFreeze } from '../../immutable';
 import {
-  DEFAULT_VFX_SCALE_CURVE,
   VFX_KIND,
   VFX_SCHEMA_VERSION,
   type VfxBlendMode,
-  type VfxDissolveSpec,
   type VfxElementSpec,
   type VfxEmitterSpec,
   type VfxPalette,
@@ -30,20 +28,9 @@ import {
 import { extractExportedDesignData, type DesignCheck } from '../program/syntax/designExtract';
 import type { SourceSpan } from '../source/contract';
 import { VfxInputError, type VfxSourceUnit } from './contract';
-import { readVfxEmitter, readVfxPrimitive, VFX_BLENDS, VFX_PRIMITIVES } from './emitters';
-import {
-  asChoice,
-  asColor,
-  asName,
-  asNumber,
-  asNumberCurve,
-  readEmission,
-  asPaletteRole,
-  asRange,
-  asVec3,
-  failVfx,
-  type VfxParamEnv,
-} from './expr';
+import { readVfxEmitter, readVfxPrimitive, VFX_PRIMITIVES } from './emitters';
+import { asChoice, asColor, asName, failVfx, readVfxProps, type VfxParamEnv } from './expr';
+import { VFX_BLENDS, VFX_FIELD_SPECS } from './schema';
 import {
   readVfxAssignments,
   readDissolveMode,
@@ -52,20 +39,10 @@ import {
 } from './declarations';
 import { readLayerTexture, readVfxTextureBody, type VfxTextureLookup } from './texture';
 
-const hasPathPaletteColor = (props: ReadonlyMap<string, AshfoxExpr>): boolean =>
-  ['core', 'mid', 'edge', 'smoke'].some((k) => props.get(k)?.kind === 'path');
+const PALETTE_ROLES = ['core', 'mid', 'edge', 'smoke'] as const;
 
-const readPaletteChannel = (
-  props: ReadonlyMap<string, AshfoxExpr>,
-  key: 'core' | 'mid' | 'edge' | 'smoke',
-  stmt: AshfoxNamedBlock,
-  file: string,
-  env?: VfxParamEnv,
-): string => {
-  const expr = props.get(key);
-  if (!expr) return failVfx(file, stmt.span, `palette channel "${key}"`, 'missing');
-  return asColor(expr, file, env);
-};
+const hasPathPaletteColor = (props: ReadonlyMap<string, AshfoxExpr>): boolean =>
+  PALETTE_ROLES.some((k) => props.get(k)?.kind === 'path');
 
 export const readPaletteBlockWithEnv = (
   stmt: AshfoxNamedBlock,
@@ -73,37 +50,17 @@ export const readPaletteBlockWithEnv = (
   env?: VfxParamEnv,
 ): VfxPalette => {
   const { props } = readVfxBlock(stmt.block, file, ['palette']);
-  return {
-    name: stmt.name ?? 'custom',
-    core: readPaletteChannel(props, 'core', stmt, file, env),
-    mid: readPaletteChannel(props, 'mid', stmt, file, env),
-    edge: readPaletteChannel(props, 'edge', stmt, file, env),
-    smoke: readPaletteChannel(props, 'smoke', stmt, file, env),
-  };
-};
-
-const readPaletteBlock = (stmt: AshfoxNamedBlock, file: string): VfxPalette =>
-  readPaletteBlockWithEnv(stmt, file);
-
-const readElementDissolve = (
-  stmt: AshfoxNamedBlock | undefined,
-  file: string,
-  env?: VfxParamEnv,
-): VfxDissolveSpec | undefined => {
-  if (!stmt) return undefined;
-  const mode = readDissolveMode(stmt, file);
-  const { props } = readVfxBlock(stmt.block, file, ['dissolve']);
-  return {
-    mode,
-    edgeWidth: props.has('edge_width') ? asNumber(props.get('edge_width')!, file, env) : 0.08,
-    edgeGlowRole: props.has('edge_glow')
-      ? asPaletteRole(props.get('edge_glow')!, file, env)
-      : 'core',
-    ...(props.has('seed') ? { seed: asNumber(props.get('seed')!, file, env) } : {}),
-    ...(props.has('direction')
-      ? { directionDeg: asNumber(props.get('direction')!, file, env) }
-      : {}),
-  };
+  const colors = Object.fromEntries(
+    PALETTE_ROLES.map((key) => [
+      key,
+      asColor(
+        props.get(key) ?? failVfx(file, stmt.span, `palette channel "${key}"`, 'missing'),
+        file,
+        env,
+      ),
+    ]),
+  );
+  return { name: stmt.name ?? 'custom', ...colors } as VfxPalette;
 };
 
 /** `null` when the texture lookup deferred the element to the workspace compile. */
@@ -129,14 +86,8 @@ export const readVfxElement = (
     ['texture', 'dissolve'],
   );
   const dissolveBlock = blocks.get('dissolve')?.at(-1);
-  const [startTime, endTime] = props.has('time')
-    ? asRange(props.get('time')!, file, env)
-    : [0, 0.5];
-  const blendMode: VfxBlendMode = props.has('blend')
-    ? asChoice(props.get('blend')!, VFX_BLENDS, file, env)
-    : 'additive';
-  const scaleExpr = props.get('scale');
-  const alphaExpr = props.get('alpha');
+  const blend = props.get('blend');
+  const blendMode: VfxBlendMode = blend ? asChoice(blend, VFX_BLENDS, file, env) : 'additive';
   const texture = readLayerTexture(
     primitive,
     blocks.get('texture') ?? [],
@@ -144,23 +95,21 @@ export const readVfxElement = (
     { stmt, file },
     { env, textures },
   );
+  const dissolve = dissolveBlock && {
+    mode: readDissolveMode(dissolveBlock.stmt, dissolveBlock.file),
+    ...readVfxProps(
+      readVfxBlock(dissolveBlock.stmt.block, dissolveBlock.file, ['dissolve']).props,
+      VFX_FIELD_SPECS.dissolve,
+      dissolveBlock.file,
+      env,
+    ),
+  };
   const element = {
     id,
-    startTime,
-    endTime,
-    ...readEmission(props, file, env),
-    blendMode,
+    ...readVfxProps(props, VFX_FIELD_SPECS.element, file, env),
     primitive: readVfxPrimitive(primitive, props, file, env),
-    ...(dissolveBlock
-      ? { dissolve: readElementDissolve(dissolveBlock.stmt, dissolveBlock.file, env) }
-      : {}),
-    colorRole: props.has('color') ? asPaletteRole(props.get('color')!, file, env) : 'core',
-    ...(props.has('at') ? { position: asVec3(props.get('at')!, file, env) } : {}),
-    ...(props.has('rotate') ? { rotationDeg: asVec3(props.get('rotate')!, file, env) } : {}),
-    ...(props.has('spin') ? { spinDeg: asNumber(props.get('spin')!, file, env) } : {}),
-    scaleCurve: scaleExpr ? asNumberCurve(scaleExpr, file, env) : DEFAULT_VFX_SCALE_CURVE,
-    ...(alphaExpr ? { alphaCurve: asNumberCurve(alphaExpr, file, env) } : {}),
-  };
+    ...(dissolve ? { dissolve } : {}),
+  } as VfxElementSpec;
   return texture && { ...element, texture };
 };
 
@@ -210,7 +159,7 @@ const collectVfxPalette = (stmt: AshfoxNamedBlock, file: string, acc: CollectedV
   if (hasPathPaletteColor(props)) {
     acc.paletteBlocks.set(name, stmt);
   } else {
-    const pal = readPaletteBlock(stmt, file);
+    const pal = readPaletteBlockWithEnv(stmt, file);
     acc.palettes.set(pal.name, pal);
   }
 };
@@ -237,13 +186,15 @@ const collectExportedVfxDecl = (decl: AshfoxNamedBlock, file: string, acc: Colle
     return (decl.typeRef === 'palette' ? collectVfxPalette : collectVfxTexture)(decl, file, acc);
   }
   const id = decl.name ?? failVfx(file, decl.span, `exported ${decl.blockKind} name`, 'anonymous');
-  if (decl.blockKind === 'element') {
-    setUniqueEntry(acc.elementBlocks, id, decl, file, decl.span, 'unique exported element name');
-  } else if (decl.blockKind === 'emitter') {
-    setUniqueEntry(acc.emitterBlocks, id, decl, file, decl.span, 'unique exported emitter name');
-  } else if (decl.blockKind === 'recipe') {
-    validateRecipe(decl, file);
-    setUniqueEntry(acc.recipeBlocks, id, decl, file, decl.span, 'unique exported recipe name');
+  const exportMaps = {
+    element: acc.elementBlocks,
+    emitter: acc.emitterBlocks,
+    recipe: acc.recipeBlocks,
+  } as const;
+  if (Object.hasOwn(exportMaps, decl.blockKind)) {
+    const kind = decl.blockKind as keyof typeof exportMaps;
+    if (kind === 'recipe') validateRecipe(decl, file);
+    setUniqueEntry(exportMaps[kind], id, decl, file, decl.span, `unique exported ${kind} name`);
   } else {
     failVfx(file, decl.span, 'exported palette, element, emitter, or recipe', decl.blockKind);
   }
@@ -294,7 +245,11 @@ const collectVfxStatements = (
     const outputs = lowerOutputsStmt(stmt, file);
     if (outputs !== null) acc.outputs.push(...outputs);
     else if (stmt.kind === 'import')
-      acc.imports.push({ path: stmt.path, alias: stmt.alias, pathSpan: stmt.pathSpan });
+      acc.imports.push({
+        path: stmt.path,
+        alias: stmt.alias,
+        pathSpan: stmt.pathSpan,
+      });
     else if (stmt.kind === 'export') collectExportedVfxDecl(stmt.declaration, file, acc);
     else if (stmt.kind === 'named-block') collectNamedVfxStmt(stmt, file, acc);
     else if (stmt.kind === 'bare' && stmt.stmtKind === 'use') acc.uses.push(stmt);
@@ -358,11 +313,10 @@ export const buildVfxRecipe = (
   schema: VFX_SCHEMA_VERSION,
   kind: VFX_KIND,
   name,
-  durationSeconds: props.has('duration') ? asNumber(props.get('duration')!, file, env) : 0.65,
-  fps: props.has('fps') ? asNumber(props.get('fps')!, file, env) : 30,
-  loop: props.has('loop')
-    ? asChoice(props.get('loop')!, ['once', 'loop'] as const, file, env)
-    : 'once',
+  ...(readVfxProps(props, VFX_FIELD_SPECS.root, file, env) as Pick<
+    VfxRecipe,
+    'durationSeconds' | 'fps' | 'loop'
+  >),
   palette,
   elements,
   emitters,
@@ -375,11 +329,6 @@ const needsDirectoryGraph = (acc: CollectedVfx, paletteRef: string | null): bool
   (paletteRef !== null && Object.hasOwn(acc.designs, paletteRef)) ||
   acc.entryElements.some((el) => el.typeRef?.includes('.') ?? false) ||
   acc.entryEmitters.some((em) => em.typeRef?.includes('.') ?? false);
-
-const readVfxSource = (source: string, file: string): VfxSourceUnit => {
-  const top = parseAshfoxTop(source, file, ['vfx', 'module'], failVfx, 'vfx or module top block');
-  return lowerVfxSource(file, top);
-};
 
 export const lowerVfxSource = (
   file: string,
@@ -452,12 +401,17 @@ export const lowerVfxSource = (
 };
 
 export const parseVfxSource = (source: string, file: string): VfxSourceUnit => {
+  const read = (text: string) =>
+    lowerVfxSource(
+      file,
+      parseAshfoxTop(text, file, ['vfx', 'module'], failVfx, 'vfx or module top block'),
+    );
   try {
-    return readVfxSource(source, file);
+    return read(source);
   } catch (error) {
     if (error instanceof SourceFailureError)
       error.verifyFixes(source, (repaired) => {
-        const unit = readVfxSource(repaired, file);
+        const unit = read(repaired);
         return unit.kind === 'vfx' && !unit.imports.length && !unit.uses.length;
       });
     throw error;
