@@ -58,11 +58,11 @@ export const regionalModel = async (
         ...structure,
         fragments: structure.fragments.map((part) => ({
           ...part,
-          encode: (layers, editable) =>
+          encode: (layers, editable, omitted = 0) =>
             reuse(
               'archetype',
-              [key, part.id, layers, editable],
-              () => part.encode(layers, editable),
+              [key, part.id, layers, editable, omitted],
+              () => part.encode(layers, editable, omitted),
               (value) => value.bytes.length + (value.trim?.length ?? 0),
             ),
         })),

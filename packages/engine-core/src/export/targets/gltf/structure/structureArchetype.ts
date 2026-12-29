@@ -13,6 +13,7 @@ import type {
   StructureBakedBatch,
   StructureProduct,
 } from '../../../../compiler/structure/contract';
+import { lightFace } from '../../../../lighting/voxelLight';
 import { buildPackedStructureAtlases } from '../../../../compiler/structure/mesh/atlasSheet';
 import { isGlazedPane } from '../../../../compiler/structure/tiles';
 import { surfaceOf } from '../../../../compiler/surface/surfaceLookup';
@@ -90,11 +91,13 @@ export interface StructureArchetype {
     readonly max: readonly [number, number, number];
   };
   readonly staticShell: boolean;
+  readonly leafCube: boolean;
   readonly fragments: readonly (Pick<RegionalFragment, 'id' | 'min' | 'max'> & {
     role: keyof RegionalFragments;
     encode: (
       layers: readonly number[],
       editable: boolean,
+      omitted?: number,
     ) => Promise<{ bytes: Uint8Array; targets: RegionalTarget[]; trim?: Uint8Array }>;
   })[];
   readonly panels: ReturnType<typeof panelBlocks>;
@@ -531,15 +534,34 @@ const planFaces = (product: StructureProduct) => {
   };
 };
 
+/** The foliage mesher emits one full quad per exposed cell side. */
+function leafCube(grid: StructureProduct['grid'], groups: readonly FaceGroup[]) {
+  return (
+    !grid.originY &&
+    grid.size.every((n) => n === 1) &&
+    groups.length === 1 &&
+    groups[0]!.look.foliage &&
+    groups[0]!.own.length === 6
+  );
+}
+
+function quadSide(batch: StructureBakedBatch, quad: number) {
+  const i = 12 * quad;
+  const axis = batch.normals[i] ? 0 : batch.normals[i + 1] ? 1 : 2;
+  return lightFace(axis, Number(batch.normals[i + axis]! > 0));
+}
+
 const expandFaces = (
   sampleLight: ReturnType<typeof prepareStructureLightBake>,
   sampleFaces: ReturnType<typeof structureFaceSampler>,
   distant: boolean,
   groups: readonly FaceGroup[],
   tiles: readonly ArrayTile[],
+  omitted: number,
 ) => {
   const materials = new Map<string, MaterialFaces>();
-  for (const { batch, uvs: source, tile, own, look, policy } of groups) {
+  for (const { batch, uvs: source, tile, own: quads, look, policy } of groups) {
+    const own = omitted ? quads.filter((q) => !(omitted & quadSide(batch, q))) : quads;
     const { foliage } = look;
     const part = select(batch, source, own);
     const faces = facesOf(materials, policy, foliage);
@@ -833,12 +855,13 @@ export const structureArchetype = (
       max: [center[0] + halfExtent[0], center[1] + halfExtent[1], center[2] + halfExtent[2]],
     },
     staticShell,
+    leafCube: staticShell && leafCube(product.grid, exterior),
     fragments: bins.map(({ role, id, min, max, groups, backings }, index) => ({
       role,
       id,
       min,
       max,
-      encode: (layers, editable) =>
+      encode: (layers, editable, omitted = 0) =>
         writeGlb(
           index === 0 ? product : { id: product.id, grid: product.grid },
           expandFaces(
@@ -847,6 +870,7 @@ export const structureArchetype = (
             role === 'distant',
             groups,
             tiles,
+            omitted,
           ),
           layers,
           id,

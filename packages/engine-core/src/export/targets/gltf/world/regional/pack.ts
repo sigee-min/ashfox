@@ -49,10 +49,10 @@ export const jsonLine = (record: unknown): Uint8Array =>
 
 const placementRecord = (
   { id, packId, anchor, y, turn }: Placement,
-  archetypeOf: (packId: string) => number,
+  archetypeOf: (packId: string, placement: string) => number,
 ): RegionalPlacement => ({
   id,
-  archetype: archetypeOf(packId),
+  archetype: archetypeOf(packId, id),
   x: anchor[0],
   z: anchor[1],
   y,
@@ -116,7 +116,7 @@ interface PackedTile {
 export const packTile = (
   walked: WalkedTile,
   neighbours: number,
-  archetypeOf: (packId: string) => number,
+  archetypeOf: (packId: string, placement?: string) => number,
 ): PackedTile => {
   const { level, x, z, built, children, placements, decorations } = walked;
   const sections: [string, Uint8Array][] = [['mesh', built.glb]];

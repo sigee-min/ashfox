@@ -1425,14 +1425,16 @@ const run = async (root: string): Promise<void> => {
   // Publish the archive's covered window panes in the same world as the street lights.
   const pack = KIT.replace(/landform bay [^}]+}/, '').replace(
     'export prop post = "./post.ashfox";',
-    posts.map((id) => `export prop ${id} = "./${id}.ashfox";`).join(' '),
+    'export prop hedge = "std/asset/nature/hedge"; ' +
+      posts.map((id) => `export prop ${id} = "./${id}.ashfox";`).join(' '),
   );
   const street = NEAR.replaceAll('192m', '96m')
     .replace('48m, 30m, 60m', '16m, 30m, 16m')
     .replace('count = 4', 'count = 1')
     .replace(
       /populate lamps[^}]+}/,
-      posts.map((id) => `populate ${id} { in = core; use = k.${id}; count = 32; }`).join(' '),
+      'populate hedge { along = main; use = k.hedge; spacing = 1b; } ' +
+        posts.map((id) => `populate ${id} { in = core; use = k.${id}; count = 32; }`).join(' '),
     );
   const streetWorld = compiler.openRegionalWorld(
     regionalSource({
@@ -1489,6 +1491,34 @@ const run = async (root: string): Promise<void> => {
   const placements = [...roadTiles.values()].flatMap((tile) =>
     tile.level ? [] : placementsOf(directory, tile),
   );
+  const hedges = placements.filter((p) => road.archetypes[p.archetype]!.id.startsWith('kit.hedge'));
+  const hedgeCells = new Set(hedges.map((p) => [p.x, p.y, p.z].join()));
+  const sizes = new Set<number>();
+  for (const { x, y, z, turn, archetype } of hedges) {
+    const fragments = road.archetypes[archetype]!.fragments!;
+    const expected = ['0,1', '1,0', '0,-1', '-1,0'];
+    if (hedgeCells.has([x - 1, y, z].join())) expected.pop();
+    if (hedgeCells.has([x, y, z - 1].join())) expected.splice(2, 1);
+    sizes.add(expected.length);
+    for (const { file } of [...fragments.exterior, ...fragments.distant]) {
+      const { doc, bin } = parseGlb(readFileSync(join(directory, file.path)));
+      const { normals } = decodePrimitive(
+        doc,
+        bin,
+        doc.nodes.find((n) => n.mesh === 0)!,
+        0,
+      );
+      const sides = [];
+      for (let i = 0; i < normals.length; i += 12) {
+        const v = new THREE.Vector3()
+          .fromArray(normals, i)
+          .applyAxisAngle(new THREE.Vector3(0, 1, 0), (turn * Math.PI) / 2);
+        if (!v.y) sides.push([Math.round(v.x), Math.round(v.z)].join());
+      }
+      assert.deepEqual(sides.sort(), expected.sort());
+    }
+  }
+  assert.ok(sizes.has(4) && sizes.has(3));
   for (const id of posts) {
     const kind = road.archetypes.find((k) => k.id === 'kit.' + id)!;
     const { doc, bin } = parseGlb(
