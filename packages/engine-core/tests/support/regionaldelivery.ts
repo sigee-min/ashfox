@@ -270,7 +270,7 @@ export const hosted = async (root: string, banded = false): Promise<void> => {
       return draws;
     };
     const baseline = panes();
-    const glass = { ...place[0], blockId: world.blockId('glass')! };
+    const glass = { ...place[0], blockId: world.blockId('structure:glass')! };
     assert.ok('revision' in world.restore(world.revision, empty));
     assert.ok('revision' in world.applyEdits(world.revision, [glass]));
     const glazed = world.save();

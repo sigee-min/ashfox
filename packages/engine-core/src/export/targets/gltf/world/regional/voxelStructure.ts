@@ -128,13 +128,14 @@ function structureCells(
   const { grid } = model;
   const { states } = grid;
   const parsedStates = states.map(cacheBlockState);
-  const blockNames = states.map((state) =>
-    state.collision
+  const blockNames = states.map((state) => {
+    const key = state.collision
       ? stateKey({ ...state, collision: undefined, mountCollision: undefined }) +
         '#' +
         sha256Digest(JSON.stringify(state.collision)).slice(-64)
-      : stateKey(state),
-  );
+      : stateKey(state);
+    return 'structure:' + key;
+  });
   const descriptors = states.map((s) => s.descriptor);
   const lookup = createShapeLookup(
     { grid, parsedStates, descriptors },

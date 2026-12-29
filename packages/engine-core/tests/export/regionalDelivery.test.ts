@@ -16,7 +16,8 @@ import {
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { getEventListeners } from 'node:events';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { checkWorldFiles } from '../../../asset-build/src/bundle/regional/files';
 import { join } from 'node:path';
 import {
   regionalBlockModels,
@@ -1435,12 +1436,17 @@ const run = async (root: string): Promise<void> => {
     );
   const streetWorld = compiler.openRegionalWorld(
     regionalSource({
-      'a/kit.ashfox': pack,
+      'a/kit.ashfox': pack.replace(
+        'module kit {',
+        'module kit { import "std/asset/furniture/barrel" as barrel;',
+      ),
       'a/w.ashfox': street,
       'a/kiln.ashfox': readFileSync(
         join(__dirname, '../../../../docs/showcase/assets/structures/cliff_archive.ashfox'),
         'utf8',
-      ).replace('../module/quay/', './'),
+      )
+        .replace('../module/quay/', './')
+        .replace('solids.block_bookshelf', 'solids.block_barrel'),
       'a/quay.ashfox': access.read('a/quay/quay.ashfox')!,
       ...lampFiles,
     }),
@@ -1452,6 +1458,7 @@ const run = async (root: string): Promise<void> => {
     compiler.writeRegional({
       ...world,
       ...town,
+      placeable: [virtualLibraryLogicalPath('std/asset/furniture/barrel')],
       ...regionalBlockModels(streetWorld, town.modelAt, (_, model) =>
         regionalModel(cache, model, false),
       ),
@@ -1461,7 +1468,24 @@ const run = async (root: string): Promise<void> => {
   const { header: road, tiles: roadTiles } = spec.readRegionalIndex(
     readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8'),
   );
-  assert.ok(road.archetypes.some(({ id }) => id === 'kit.hall'));
+  const archive = road.archetypes.find(({ id }) => id === 'kit.hall')!;
+  assert.ok(archive.voxels!.materials.some(({ block }) => block === 'structure:barrel'));
+  assert.equal(road.archetypes.filter(({ id }) => id === 'barrel').length, 1);
+  const streetRoot = join(root, 'street');
+  const names = readdirSync(streetRoot, { recursive: true, encoding: 'utf8' }).filter((name) =>
+    statSync(join(streetRoot, name)).isFile(),
+  );
+  const read = (name: string) => readFileSync(join(streetRoot, name));
+  checkWorldFiles(names, read);
+  assert.throws(
+    () =>
+      checkWorldFiles(names, (name) =>
+        name.endsWith(spec.REGIONAL_INDEX_FILE)
+          ? Buffer.from(read(name).toString().replace('structure:barrel', 'barrel'))
+          : read(name),
+      ),
+    /ambiguous block barrel/,
+  );
   const placements = [...roadTiles.values()].flatMap((tile) =>
     tile.level ? [] : placementsOf(directory, tile),
   );

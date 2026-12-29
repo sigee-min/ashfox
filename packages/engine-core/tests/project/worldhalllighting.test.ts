@@ -173,7 +173,7 @@ registerTest(
           cam.position.set(0, 30, 12); cam.lookAt(0, 5, 0); await world.streamAround(cam);
           world.updateStill(cam); renderSum(scene, cam);
           const cell = [-1, Math.ceil(world.heightAt(-1, 0)), 0];
-          for (const material of ['terrain.GrassTopSurface', 'bricks']) for (const action of ['place', 'break']) {
+          for (const material of ['terrain.GrassTopSurface', 'structure:bricks']) for (const action of ['place', 'break']) {
             const apply = () => world.applyEdits(world.revision, [{ facing: 0, state: 0, cell, blockId: action === 'break' ? 0 : world.blockId(material) }]);
             let edit = apply();
             // The previous edit's page can still be in use by the GPU.
@@ -186,7 +186,7 @@ registerTest(
             world.root.traverse(o => {
               if (o.visible && o.isMesh && o.geometry.attributes._sky_edge && o.material.name === 'voxel_wall' && o.castShadow) blocks++;
             });
-            eq(blocks, Number(material === 'bricks' && action === 'place'), 'block caster on terrain');
+            eq(blocks, Number(material === 'structure:bricks' && action === 'place'), 'block caster on terrain');
             for (const changed of [true, false]) {
               pages = 0;
               world.update(0, cam); renderSum(scene, cam);
