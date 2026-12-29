@@ -52,6 +52,17 @@ structure cozy_hall {
       (_o, spec) => spec,
     );
   const base = hall(src);
+  for (const [block, height] of [
+    ['lantern(hanging = false)', 2.25],
+    ['lantern(hanging = true)', 2.375],
+    ['soul_lantern(hanging = false)', 2.25],
+    ['soul_lantern(hanging = true)', 2.375],
+    ['furnace(facing = north, lit = true)', 2.5],
+    ['blast_furnace(facing = east, lit = true)', 2.5],
+  ] as const) {
+    const room = hall(src.replace('= torch;', '= ' + block + ';'));
+    assert.deepEqual(room.playableMeta.lights[0]?.position, [0, height, -3], block);
+  }
   for (const facing of FACING_CHOICES) {
     for (const part of ['head', 'foot']) {
       const room = hall(src.replace('north, part = foot', facing + ', part = ' + part));

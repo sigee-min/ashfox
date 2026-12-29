@@ -313,7 +313,8 @@ module solids {
       { from = (0,0,0); to = (16,3,16); role = bottom; layer = opaque; },
       { from = (0,13,0); to = (16,16,16); role = top; layer = opaque; },
       { from = (3,3,4); to = (13,13,16); role = side; layer = opaque; },
-      { from = (3,4,3); to = (13,11,4); role = front; },
+      { from = (3,4,3); to = (13,7,4); role = front; },
+      { from = (3,8,3); to = (13,11,4); role = front; },
       { from = (3,3,0); to = (13,4,4); surface = iron_flue; layer = opaque; },
       { from = (3,11,0); to = (13,13,4); surface = iron_flue; layer = opaque; },
       { from = (0,3,1); to = (3,13,16); role = side; layer = opaque; },
@@ -325,7 +326,7 @@ module solids {
       { from = (4,4,1); to = (5,7,2); surface = iron_flue; layer = opaque; },
       { from = (7,4,1); to = (8,7,2); surface = iron_flue; layer = opaque; },
       { from = (10,4,1); to = (11,7,2); surface = iron_flue; layer = opaque; },
-      { from = (3,7,1); to = (13,8,2); surface = iron_flue; layer = opaque; }
+      { from = (3,7,1); to = (13,8,4); surface = iron_flue; layer = opaque; }
     ];
   }
   export design block_blast_furnace : block {
@@ -341,7 +342,8 @@ module solids {
       { from = (0,0,0); to = (16,3,16); role = bottom; layer = opaque; },
       { from = (0,13,0); to = (16,16,16); role = top; layer = opaque; },
       { from = (3,3,4); to = (13,13,16); role = side; layer = opaque; },
-      { from = (3,4,3); to = (13,11,4); role = front; },
+      { from = (3,4,3); to = (13,7,4); role = front; },
+      { from = (3,8,3); to = (13,11,4); role = front; },
       { from = (3,3,0); to = (13,4,4); surface = iron_flue; layer = opaque; },
       { from = (3,11,0); to = (13,13,4); surface = iron_flue; layer = opaque; },
       { from = (0,3,1); to = (3,13,16); role = side; layer = opaque; },
@@ -353,7 +355,7 @@ module solids {
       { from = (4,4,1); to = (5,7,2); surface = iron_flue; layer = opaque; },
       { from = (7,4,1); to = (8,7,2); surface = iron_flue; layer = opaque; },
       { from = (10,4,1); to = (11,7,2); surface = iron_flue; layer = opaque; },
-      { from = (3,7,1); to = (13,8,2); surface = iron_flue; layer = opaque; }
+      { from = (3,7,1); to = (13,8,4); surface = iron_flue; layer = opaque; }
     ];
   }
   export design block_barrel : block {
