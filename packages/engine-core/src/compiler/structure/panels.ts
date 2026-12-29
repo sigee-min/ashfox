@@ -78,10 +78,10 @@ export function compilePanels(grid: StructureGrid, catalog: StructureCatalog) {
         cell,
         facing,
         rotation: northForwardInstanceYaw(facing),
-        state: state ? state + 1 : 0,
+        state,
         motion: 'slide_x',
         pivot: [8, 0, 8],
-        travel: travel * 16,
+        travel,
       });
     }
   return panels;
