@@ -274,23 +274,8 @@
     "packages/engine-core/src/textures/textureRecipe/raster.ts::assertTextureComposition": {
       "cognitive": 30
     },
-    "packages/engine-core/src/validation/animation/trigger.ts::validateTriggerTracks": {
-      "cognitive": 29
-    },
-    "packages/engine-core/src/validation/document/scene.ts::validateSceneNode": {
-      "cognitive": 28
-    },
-    "packages/engine-core/src/validation/document/textures.ts::validateTexture": {
-      "cognitive": 33
-    },
-    "packages/engine-core/src/validation/document/textures.ts::validateTextureRaster": {
-      "cognitive": 34
-    },
     "packages/engine-core/src/validation/scene/cube.ts::validateFaceRecord": {
       "cognitive": 32
-    },
-    "packages/engine-core/src/validation/scene/validate.ts::validateScene": {
-      "cognitive": 29
     },
     "packages/library/sdk/spec/pointShadows.ts::createPointShadowSchedule": {
       "cognitive": 47

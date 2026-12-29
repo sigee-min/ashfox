@@ -29,6 +29,7 @@ const validateRasterAlpha = (
   soft: boolean,
   context: ContractContext,
 ): void => {
+  expectFiniteNumber(value, path, context);
   if (soft) {
     if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > 255) {
       reject(context, path, `${path} must be an integer 0..255 in soft alphaMode.`);
@@ -74,6 +75,43 @@ const expectBounded = (
   }
 };
 
+const validateAlphaMask = (
+  entry: unknown,
+  mp: string,
+  tw: unknown,
+  th: unknown,
+  ctx: ContractContext,
+): void => {
+  const mask = closedRecord(entry, mp, ['id', 'x', 'y', 'width', 'height', 'bits'], [], ctx);
+  if (!mask) return;
+  expectString(mask.id, `${mp}.id`, ctx);
+  expectString(mask.bits, `${mp}.bits`, ctx);
+  for (const k of ['x', 'y', 'width', 'height'] as const) {
+    expectFiniteNumber(mask[k], `${mp}.${k}`, ctx);
+    if (typeof mask[k] === 'number' && !Number.isSafeInteger(mask[k]))
+      reject(ctx, `${mp}.${k}`, `${mp}.${k} must be an exact integer.`);
+  }
+  for (const k of ['width', 'height'] as const)
+    if (typeof mask[k] === 'number' && mask[k] <= 0)
+      reject(ctx, `${mp}.${k}`, `${mp}.${k} must be positive.`);
+  if (typeof mask.bits === 'string') {
+    if (!/^[01]+$/.test(mask.bits))
+      reject(ctx, `${mp}.bits`, `${mp}.bits must contain only 0 and 1.`);
+    if (
+      isPositiveInt(mask.width) &&
+      isPositiveInt(mask.height) &&
+      mask.bits.length !== mask.width * mask.height
+    )
+      reject(ctx, `${mp}.bits`, `${mp}.bits must exactly fill the mask rectangle.`);
+  }
+  const dims = [tw, th, mask.x, mask.y, mask.width, mask.height];
+  if (dims.every((v): v is number => typeof v === 'number')) {
+    const [w, h, x, y, mw, mh] = dims as [number, number, number, number, number, number];
+    if (x < 0 || y < 0 || x + mw > w || y + mh > h)
+      reject(ctx, mp, `${mp} must stay inside its texture atlas.`);
+  }
+};
+
 const validateTextureRaster = (
   value: unknown,
   path: string,
@@ -93,7 +131,6 @@ const validateTextureRaster = (
   if (hasOwn(record, 'alphaMode'))
     expectLiteral(record.alphaMode, ['binary', 'soft'], `${path}.alphaMode`, context);
   expectString(record.background, `${path}.background`, context);
-  expectFiniteNumber(record.backgroundAlpha, `${path}.backgroundAlpha`, context);
   validateRasterAlpha(record.backgroundAlpha, `${path}.backgroundAlpha`, soft, context);
   const details = expectArray(record.canvasDetails, `${path}.canvasDetails`, context);
   details?.forEach((entry, i) => {
@@ -108,55 +145,14 @@ const validateTextureRaster = (
     if (!d) return;
     expectString(d.id, `${dp}.id`, context);
     expectString(d.color, `${dp}.color`, context);
-    expectFiniteNumber(d.alpha, `${dp}.alpha`, context);
     validateRasterAlpha(d.alpha, `${dp}.alpha`, soft, context);
     for (const k of ['x', 'y', 'width', 'height'] as const)
       expectFiniteNumber(d[k], `${dp}.${k}`, context);
   });
   if (!hasOwn(record, 'alphaMasks')) return;
-  const masks = expectArray(record.alphaMasks, `${path}.alphaMasks`, context);
-  masks?.forEach((entry, i) => {
-    const mp = `${path}.alphaMasks[${i}]`;
-    const mask = closedRecord(entry, mp, ['id', 'x', 'y', 'width', 'height', 'bits'], [], context);
-    if (!mask) return;
-    expectString(mask.id, `${mp}.id`, context);
-    expectString(mask.bits, `${mp}.bits`, context);
-    for (const k of ['x', 'y', 'width', 'height'] as const) {
-      expectFiniteNumber(mask[k], `${mp}.${k}`, context);
-      if (typeof mask[k] === 'number' && !Number.isSafeInteger(mask[k])) {
-        reject(context, `${mp}.${k}`, `${mp}.${k} must be an exact integer.`);
-      }
-    }
-    if (typeof mask.width === 'number' && mask.width <= 0)
-      reject(context, `${mp}.width`, `${mp}.width must be positive.`);
-    if (typeof mask.height === 'number' && mask.height <= 0)
-      reject(context, `${mp}.height`, `${mp}.height must be positive.`);
-    if (typeof mask.bits === 'string') {
-      if (!/^[01]+$/.test(mask.bits))
-        reject(context, `${mp}.bits`, `${mp}.bits must contain only 0 and 1.`);
-      if (
-        isPositiveInt(mask.width) &&
-        isPositiveInt(mask.height) &&
-        mask.bits.length !== mask.width * mask.height
-      ) {
-        reject(context, `${mp}.bits`, `${mp}.bits must exactly fill the mask rectangle.`);
-      }
-    }
-    if (
-      typeof textureWidth === 'number' &&
-      typeof textureHeight === 'number' &&
-      typeof mask.x === 'number' &&
-      typeof mask.y === 'number' &&
-      typeof mask.width === 'number' &&
-      typeof mask.height === 'number' &&
-      (mask.x < 0 ||
-        mask.y < 0 ||
-        mask.x + mask.width > textureWidth ||
-        mask.y + mask.height > textureHeight)
-    ) {
-      reject(context, mp, `${mp} must stay inside its texture atlas.`);
-    }
-  });
+  expectArray(record.alphaMasks, `${path}.alphaMasks`, context)?.forEach((entry, i) =>
+    validateAlphaMask(entry, `${path}.alphaMasks[${i}]`, textureWidth, textureHeight, context),
+  );
 };
 
 const validateTexturePbr = (value: unknown, pp: string, context: ContractContext): void => {
@@ -200,6 +196,37 @@ const validateTextureMode = (
       'Expected a positive integer gain on an emissive texture.',
     );
   expectLiteral(record.renderSides, ['auto', 'front', 'double'], `${path}.renderSides`, context);
+};
+
+const isJsonScalar = (v: unknown): boolean =>
+  typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v));
+
+const validateTextureMetadata = (value: unknown, mp: string, ctx: ContractContext): void => {
+  const meta = closedRecord(
+    value,
+    mp,
+    [],
+    ['previewColor', 'canonicalRgbaSha256', 'canonicalPngSha256', 'ashfoxUnlit', 'ashfoxBlendMode'],
+    ctx,
+  );
+  if (!meta) return;
+  for (const [key, entry] of Object.entries(meta))
+    if (!isJsonScalar(entry))
+      reject(ctx, childPath(mp, key), `${childPath(mp, key)} must be a finite JSON scalar.`);
+};
+
+const validateTextureSurfaceRoles = (value: unknown, rp: string, ctx: ContractContext): void => {
+  expectArray(value, rp, ctx)?.forEach((item, i) => {
+    const ep = `${rp}[${i}]`;
+    const entry = closedRecord(item, ep, ['rect', 'role'], [], ctx);
+    if (!entry) return;
+    const rect = expectArray(entry.rect, `${ep}.rect`, ctx);
+    if (rect) {
+      if (rect.length !== 4) reject(ctx, `${ep}.rect`, `${ep}.rect must contain 4 numbers.`);
+      else rect.forEach((v, j) => expectFiniteNumber(v, `${ep}.rect[${j}]`, ctx));
+    }
+    expectString(entry.role, `${ep}.role`, ctx);
+  });
 };
 
 const validateTexture = (value: unknown, path: string, context: ContractContext): void => {
@@ -247,49 +274,10 @@ const validateTexture = (value: unknown, path: string, context: ContractContext)
   if (hasOwn(record, 'pbr')) validateTexturePbr(record.pbr, `${path}.pbr`, context);
   if (hasOwn(record, 'raster'))
     validateTextureRaster(record.raster, `${path}.raster`, context, record.width, record.height);
-  if (hasOwn(record, 'metadata')) {
-    const mp = `${path}.metadata`;
-    const meta = closedRecord(
-      record.metadata,
-      mp,
-      [],
-      [
-        'previewColor',
-        'canonicalRgbaSha256',
-        'canonicalPngSha256',
-        'ashfoxUnlit',
-        'ashfoxBlendMode',
-      ],
-      context,
-    );
-    if (meta) {
-      for (const [key, entry] of Object.entries(meta)) {
-        if (
-          typeof entry !== 'string' &&
-          typeof entry !== 'boolean' &&
-          !(typeof entry === 'number' && Number.isFinite(entry))
-        ) {
-          const ep = childPath(mp, key);
-          reject(context, ep, `${ep} must be a finite JSON scalar.`);
-        }
-      }
-    }
-  }
-  if (hasOwn(record, 'surfaceRoles')) {
-    const rp = `${path}.surfaceRoles`;
-    const list = expectArray(record.surfaceRoles, rp, context);
-    list?.forEach((item, i) => {
-      const ep = `${rp}[${i}]`;
-      const entry = closedRecord(item, ep, ['rect', 'role'], [], context);
-      if (!entry) return;
-      const rect = expectArray(entry.rect, `${ep}.rect`, context);
-      if (rect) {
-        if (rect.length !== 4) reject(context, `${ep}.rect`, `${ep}.rect must contain 4 numbers.`);
-        else rect.forEach((v, j) => expectFiniteNumber(v, `${ep}.rect[${j}]`, context));
-      }
-      expectString(entry.role, `${ep}.role`, context);
-    });
-  }
+  if (hasOwn(record, 'metadata'))
+    validateTextureMetadata(record.metadata, `${path}.metadata`, context);
+  if (hasOwn(record, 'surfaceRoles'))
+    validateTextureSurfaceRoles(record.surfaceRoles, `${path}.surfaceRoles`, context);
   if (hasOwn(record, 'defaultSurfaceRole'))
     expectString(record.defaultSurfaceRole, `${path}.defaultSurfaceRole`, context);
 };
