@@ -24,10 +24,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use thiserror::Error;
 
-const GLB_MAGIC: u32 = 0x4654_6C67;
-const GLB_VERSION: u32 = 2;
-const CHUNK_JSON: u32 = 0x4E4F_534A;
-const CHUNK_BIN: u32 = 0x004E_4942;
+use ashfox_spatial::glb::{self, CHUNK_BIN, CHUNK_JSON, ContainerError, GLB_MAGIC, GLB_VERSION};
 const READ_CHUNK_BYTES: usize = 64 * 1024;
 
 pub(crate) const EXT_MESHOPT: &str = "EXT_meshopt_compression";
@@ -67,8 +64,8 @@ pub struct GlbDecodeLimits {
 impl Default for GlbDecodeLimits {
     fn default() -> Self {
         Self {
-            max_input_bytes: 64 * 1024 * 1024,
-            max_json_bytes: 32 * 1024 * 1024,
+            max_input_bytes: glb::MAX_INPUT_BYTES,
+            max_json_bytes: glb::MAX_JSON_BYTES,
             max_view_bytes: 64 * 1024 * 1024,
             max_total_decoded_bytes: 256 * 1024 * 1024,
             max_buffer_views: 65_536,
@@ -734,115 +731,6 @@ impl ExpandCtx<'_> {
     }
 }
 
-fn read_u32_le(bytes: &[u8], off: usize, path: &str) -> Result<u32, GlbNormalizeError> {
-    let s = bytes
-        .get(off..off + 4)
-        .ok_or_else(|| invalid_container(path, "unexpected end of GLB container"))?;
-    Ok(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
-}
-
-fn parse_glb<'a>(
-    bytes: &'a [u8],
-    path: &str,
-    limits: &GlbDecodeLimits,
-) -> Result<(Value, &'a [u8]), GlbNormalizeError> {
-    if bytes.len() > limits.max_input_bytes {
-        return Err(limit_err(
-            path,
-            "GLB",
-            format!(
-                "input size {} exceeds limit {}",
-                bytes.len(),
-                limits.max_input_bytes
-            ),
-        ));
-    }
-    if bytes.len() < 20 {
-        return Err(invalid_container(
-            path,
-            "GLB smaller than 20-byte header + JSON chunk",
-        ));
-    }
-    if read_u32_le(bytes, 0, path)? != GLB_MAGIC {
-        return Err(invalid_container(path, "invalid GLB magic"));
-    }
-    let version = read_u32_le(bytes, 4, path)?;
-    if version != GLB_VERSION {
-        return Err(invalid_container(
-            path,
-            format!("unsupported GLB version {version} (expected 2)"),
-        ));
-    }
-    let total_len = read_u32_le(bytes, 8, path)? as usize;
-    if total_len != bytes.len() || total_len < 20 {
-        return Err(invalid_container(
-            path,
-            format!(
-                "declared GLB length {total_len} does not match byte length {}",
-                bytes.len()
-            ),
-        ));
-    }
-    let json_len = read_u32_le(bytes, 12, path)? as usize;
-    let json_type = read_u32_le(bytes, 16, path)?;
-    if json_type != CHUNK_JSON {
-        return Err(invalid_container(path, "first GLB chunk is not JSON"));
-    }
-    if !json_len.is_multiple_of(4) || json_len > limits.max_json_bytes {
-        return Err(limit_err(
-            path,
-            "GLB",
-            format!(
-                "JSON chunk length {json_len} invalid or exceeds limit {}",
-                limits.max_json_bytes
-            ),
-        ));
-    }
-    let json_end = 20usize
-        .checked_add(json_len)
-        .ok_or_else(|| invalid_container(path, "JSON chunk end overflow"))?;
-    let json_bytes = bytes
-        .get(20..json_end)
-        .ok_or_else(|| invalid_container(path, "truncated JSON chunk"))?;
-    let doc: Value = serde_json::from_slice(json_bytes)
-        .map_err(|e| invalid_container(path, format!("invalid JSON chunk: {e}")))?;
-    if !doc.is_object() {
-        return Err(invalid_container(path, "JSON root must be an object"));
-    }
-    let mut bin: &'a [u8] = &[];
-    let mut pos = json_end;
-    if pos < total_len {
-        let bin_hdr_end = pos
-            .checked_add(8)
-            .ok_or_else(|| invalid_container(path, "BIN header overflow"))?;
-        if bin_hdr_end > total_len {
-            return Err(invalid_container(path, "truncated BIN chunk header"));
-        }
-        let bin_len = read_u32_le(bytes, pos, path)? as usize;
-        let bin_type = read_u32_le(bytes, pos + 4, path)?;
-        if bin_type != CHUNK_BIN {
-            return Err(invalid_container(path, "second GLB chunk is not BIN"));
-        }
-        if !bin_len.is_multiple_of(4) {
-            return Err(invalid_container(
-                path,
-                "BIN chunk length not 4-byte aligned",
-            ));
-        }
-        let bin_end = bin_hdr_end
-            .checked_add(bin_len)
-            .ok_or_else(|| invalid_container(path, "BIN chunk end overflow"))?;
-        bin = bytes
-            .get(bin_hdr_end..bin_end)
-            .ok_or_else(|| invalid_container(path, "truncated BIN chunk"))?;
-        pos = bin_end;
-    }
-    if pos != total_len {
-        return Err(invalid_container(path, "unexpected trailing chunks in GLB"));
-    }
-    Ok((doc, bin))
-}
-
 fn check_embedded_bin_limits(
     doc: &Value,
     bin: &[u8],
@@ -957,7 +845,11 @@ fn checked_document<'a>(
     path: &str,
     limits: &GlbDecodeLimits,
 ) -> Result<(Value, &'a [u8], Vec<String>), GlbNormalizeError> {
-    let (doc, orig_bin) = parse_glb(bytes, path, limits)?;
+    let (doc, orig_bin) = glb::parse_glb(bytes, limits.max_input_bytes, limits.max_json_bytes)
+        .map_err(|e| match e {
+            ContainerError::Invalid(reason) => invalid_container(path, reason),
+            ContainerError::Limit(reason) => limit_err(path, "GLB", reason),
+        })?;
 
     let bv_count = doc
         .get("bufferViews")
