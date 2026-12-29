@@ -8,6 +8,7 @@ import { resolveWorldObservationLook } from '@ashfox/render-core/observation/con
 import { prepareObservation, sealObservation } from '../../../src/observe/prepare';
 import { startWorldAssetServer } from '../../../src/observe/worldAssets';
 import { resolveWorldViewCamera, worldIntent } from '../../../src/observe/worldView';
+import { assertPng } from './observecheck';
 import { withWorldHarness } from './observer';
 
 const SHOWCASE = path.resolve(__dirname, '../../../../../docs/showcase');
@@ -94,7 +95,9 @@ export const testWorldHarbor = async (): Promise<void> => {
       const payload = { ...server, ...camera, stage: view.stage, resolvedLook, look };
       const call = `renderWorldObservation(${JSON.stringify(payload)}, 320, 200, ${withoutLife})`;
       const { data } = (await browser.evaluate(`WorldTextureTest.${call}`)) as { data: string };
-      return Buffer.from(data, 'base64');
+      const png = Buffer.from(data, 'base64');
+      assertPng(png, 320, 200);
+      return png;
     };
     const day = grade(await shoot('noon'));
     const dusk = grade(await shoot('golden'));

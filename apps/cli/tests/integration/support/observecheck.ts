@@ -96,12 +96,21 @@ export const runCliAsync = (
     if (options.input !== undefined) child.stdin?.end(options.input);
   });
 
+const evidence = new Map<string, number>();
+
 export const assertPng = (bytes: Buffer, width?: number, height?: number): void => {
   assert.ok(bytes.length > 24);
   assert.deepEqual(bytes.subarray(0, 4), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
   if (width !== undefined && height !== undefined) {
     assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [width, height]);
   }
+  const dir = process.env.ASHFOX_CAPTURE_EVIDENCE?.trim();
+  const group = (process.env.ASHFOX_CAPTURE_GROUP || 'capture').replace(/[^A-Za-z0-9_-]+/g, '_');
+  const next = (evidence.get(group) ?? 0) + 1;
+  if (!dir || next > 4) return;
+  evidence.set(group, next);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${group}-${String(next).padStart(2, '0')}.png`), bytes);
 };
 
 export const showcaseSource = (rel: string): string =>

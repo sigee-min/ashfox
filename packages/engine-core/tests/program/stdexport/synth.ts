@@ -1,7 +1,7 @@
 import { rigPortrait } from '../../support/eyes';
 import {
-  componentProvides,
   componentRequires,
+  componentUsedCharts,
   findExport,
   rigJoint,
   surfaceCharts,
@@ -65,14 +65,12 @@ const skeletonFor = (modules: Modules, rig: StdRef): StdRef => {
 };
 
 // The host supplies the palette for component-authored patch rows.
-const patchPalette = (decls: readonly StdExport[]) => {
+const patchPalette = ({ body }: StdExport) => {
   const rows: string[] = [];
-  for (const { body } of decls) {
-    for (let i = 0; i < body.length; i++) {
-      if (body[i]!.value !== 'rows' || body[i + 2]?.value !== '[') continue;
-      for (let j = i + 3; j < body.length && body[j]!.value !== ']'; j++) {
-        if (body[j]!.kind === 'str') rows.push(body[j]!.value);
-      }
+  for (let i = 0; i < body.length; i++) {
+    if (body[i]!.value !== 'rows' || body[i + 2]?.value !== '[') continue;
+    for (let j = i + 3; j < body.length && body[j]!.value !== ']'; j++) {
+      if (body[j]!.kind === 'str') rows.push(body[j]!.value);
     }
   }
   const keys = new Set(rows.join(''));
@@ -119,14 +117,50 @@ const rigChoice = (
   return { decls: `  skeleton = ${skeleton};\n${portrait}`, rigRef: imports.ref(rig), root };
 };
 
-const hostComponent = (rig: RigChoice, sockets: readonly [string, string][]) => {
-  const provides = sockets.map(([id, ref]) => `provides socket ${id}: ${ref} capacity = one;`);
-  const binds = sockets.map(([id]) => `bind socket ${id} to bone hb { ${FRAME} }`);
+type HostCover = readonly [ref: string, id: string, charts: readonly [string, string][]];
+
+const cargoFloor = ({ body }: StdExport): string | undefined => {
+  const hit = /locator\s+\w+\s*\{[^}]*at\s*=\s*\(([^)]+)\)[^}]*capacity\s*=\s*\(([^)]+)\)/u.exec(
+    body.map((t) => t.value).join(' '),
+  );
+  if (!hit) return undefined;
+  const nums = (s: string) => s.split(',').map((v) => Number(v.replace(/[u\s]/gu, '')));
+  const [[ax, ay, az], [cx, , cz]] = [nums(hit[1]!), nums(hit[2]!)];
+  return `at = (${ax! - cx! / 2}u, ${ay! - 1}u, ${az! - cz! / 2}u); size = (${cx!}u, 1u, ${cz!}u);`;
+};
+
+const hostComponent = (
+  rig: RigChoice,
+  sockets: readonly [string, string][],
+  covers: readonly HostCover[] = [],
+  floor?: string,
+) => {
+  const active: readonly HostCover[] = covers.length
+    ? covers
+    : [['HostSurface', 'host_skin', [['b', 'box']]]];
+  const reqs = [
+    ...active.map(([ref], i) => `requires surface u${i}: ${ref};`),
+    ...sockets.map(([id, ref]) => `provides socket ${id}: ${ref} capacity = one;`),
+  ].join(' ');
+  const binds = sockets.map(([id]) => `bind socket ${id} to bone hb { ${FRAME} }`).join(' ');
+  let n = 0;
+  let box = floor;
+  const prims = active
+    .flatMap(([, , charts], i) =>
+      charts.map(([chart, layout]) => {
+        if (layout === 'flat')
+          return `plane p${n} { at = (${8 + n++ * 6}u, -32u, 0u); size = (4u, 4u); u_axis = (1, 0, 0); v_axis = (0, 1, 0); surface = u${i}.${chart}; }`;
+        const geom =
+          box ?? `at = (${n || covers.length ? 8 + n * 6 : -2}u, -32u, -2u); size = (4u, 4u, 4u);`;
+        box = undefined;
+        return `cube p${n++} { ${geom} surface = u${i}.${chart}; }`;
+      }),
+    )
+    .join(' ');
+  const args = active.map(([, id], i) => `u${i} = ${id};`).join(' ');
   return (
-    `  component Host { requires rig s: ${rig.rigRef}; requires surface u: HostSurface; ${provides.join(' ')} ` +
-    `bind bone hb to s.${rig.root}; ${binds.join(' ')} ` +
-    'geometry { bone hb { cube c { at = (-2u, -32u, -2u); size = (4u, 4u, 4u); surface = u.b; } } } }\n' +
-    `  use host : Host { s = ${rig.rigRef}; u = host_skin; }`
+    `  component Host { requires rig s: ${rig.rigRef}; ${reqs} bind bone hb to s.${rig.root}; ${binds} geometry { bone hb { ${prims} } } }\n` +
+    `  use host : Host { s = ${rig.rigRef}; ${args} }`
   );
 };
 
@@ -141,109 +175,79 @@ const sampleDimensions = new Map([
 
 const refKey = (ref: StdRef) => `${ref.spec}#${ref.name}`;
 
-/**
- * One model using every component in `decls` (a family sharing surface_contracts compiles
- * together so each shared chart gets a geometry usage). A required socket binds to a family
- * member that provides that contract, otherwise to a synthesized host.
- */
-const componentEntry = (modules: Modules, decls: readonly StdExport[], name: string): string => {
-  const imports = new Imports();
-  const parts = decls.map((decl) => {
-    const module = modules.get(decl.spec)!;
-    return {
-      decl,
-      requires: componentRequires(decl, module),
-      provides: componentProvides(decl, module),
-    };
-  });
-  const rigs = new Set(
-    parts.flatMap((p) => p.requires.filter((r) => r.role === 'rig').map((r) => refKey(r.ref))),
+const chartUsedElsewhere = (modules: Modules, decl: StdExport, s: StdExport, chart: string) => {
+  const key = `${s.spec}#${s.name}#${chart}`;
+  const dot = new RegExp(`\\.${chart}\\b`, 'u');
+  return [...modules.values()].some(
+    (m) =>
+      m.exports.some(
+        (d) => d !== decl && d.kind === 'component' && componentUsedCharts(d, m).has(key),
+      ) ||
+      (m.spec !== decl.spec && [...m.imports.values()].includes(s.spec) && dot.test(m.source)),
   );
-  if (rigs.size > 1) throw new Error(`Family needs several rigs: ${[...rigs].join(', ')}`);
-  const rigRef = parts.flatMap((p) => p.requires).find((r) => r.role === 'rig')?.ref;
+};
+
+/**
+ * One model using `decl`; on retry, the synthesized `Host` supplies shared surface charts owned
+ * elsewhere in std and cargo-locator floors.
+ */
+const componentEntry = (modules: Modules, decl: StdExport, name: string, retry = false): string => {
+  const imports = new Imports();
+  const module = modules.get(decl.spec)!;
+  const requires = componentRequires(decl, module);
+  const rigRef = requires.find((r) => r.role === 'rig')?.ref;
   const rig = rigChoice(modules, imports, rigRef);
-  const roles = patchPalette(decls);
-  const surfaces = new Map<string, string>();
+  const roles = patchPalette(decl);
+  const surfaces = new Map<string, [ref: string, id: string, decl: StdExport]>();
   const surfaceDecls: string[] = [];
   const sockets: [string, string][] = [];
-  const free = parts.flatMap((p, at) =>
-    p.provides.map(([id, ref]) => ({ at, id, key: refKey(ref) })),
-  );
-  const uses: string[] = [];
   const connects: string[] = [];
-  parts.forEach(({ decl, requires }, at) => {
-    const args: string[] = [];
-    for (const req of requires) {
-      if (req.role === 'rig') args.push(`${req.param} = ${rig.rigRef};`);
-      else if (req.role === 'surface') {
-        const key = refKey(req.ref);
-        let id = surfaces.get(key);
-        if (!id) {
-          const surface = findExport(modules, req.ref);
-          const bound = surface.kind === 'surface';
-          id = bound ? imports.ref(req.ref) : `sk_${surfaces.size}`;
-          if (!bound) surfaceDecls.push(surfaceInstance(imports, id, surface, roles));
-          surfaces.set(key, id);
-        }
-        args.push(`${req.param} = ${id};`);
-      } else {
-        const slot = free.findIndex((f) => f.at !== at && f.key === refKey(req.ref));
-        if (slot >= 0) {
-          const [hit] = free.splice(slot, 1);
-          connects.push(`  connect c${hit!.at}.${hit!.id} -> c${at}.${req.param};`);
-        } else {
-          const id = `p${sockets.length}`;
-          sockets.push([id, imports.ref(req.ref)]);
-          connects.push(`  connect host.${id} -> c${at}.${req.param};`);
-        }
+  const args: string[] = [];
+  for (const req of requires) {
+    if (req.role === 'rig') args.push(`${req.param} = ${rig.rigRef};`);
+    else if (req.role === 'surface') {
+      const key = refKey(req.ref);
+      let entry = surfaces.get(key);
+      if (!entry) {
+        const s = findExport(modules, req.ref);
+        const ref = imports.ref(req.ref);
+        const id = s.kind === 'surface' ? ref : `sk_${surfaces.size}`;
+        if (s.kind !== 'surface') surfaceDecls.push(surfaceInstance(imports, id, s, roles));
+        surfaces.set(key, (entry = [ref, id, s]));
       }
+      args.push(`${req.param} = ${entry[1]};`);
+    } else {
+      const id = `p${sockets.length}`;
+      sockets.push([id, imports.ref(req.ref)]);
+      connects.push(`  connect host.${id} -> c0.${req.param};`);
     }
-    const units = decl.requiredUnits
-      ?.map((param) => `${param} = ${sampleDimensions.get(param) ?? 12}u`)
-      .join('; ');
-    const params = units ? `${units}; ` : '';
-    uses.push(
-      `  use c${at} : ${imports.ref({ spec: decl.spec, name: decl.name })} { ${params}${args.join(' ')} }`,
-    );
-  });
-  const needsHost = sockets.length > 0 || !rigRef || surfaces.size === 0;
+  }
+  const units = decl.requiredUnits
+    ?.map((p) => `${p} = ${sampleDimensions.get(p) ?? 12}u`)
+    .join('; ');
+  const use = `  use c0 : ${imports.ref(decl)} { ${units ? `${units}; ` : ''}${args.join(' ')} }`;
+  const used = retry ? componentUsedCharts(decl, module) : undefined;
+  const covers: HostCover[] = !used
+    ? []
+    : [...surfaces].flatMap(([key, [ref, id, s]]) => {
+        const charts = surfaceCharts(s)
+          .charts.filter(
+            ([c]) => !used.has(`${key}#${c}`) && chartUsedElsewhere(modules, decl, s, c),
+          )
+          .map(([c, l]): [string, string] => [c, l]);
+        return charts.length ? [[ref, id, charts]] : [];
+      });
+  const floor = retry ? cargoFloor(decl) : undefined;
+  const needsHost = !!(sockets.length || covers.length || floor || !rigRef || !surfaces.size);
   const body = [
     rig.decls,
-    ...(needsHost ? [`  ${hostSurface(imports)}`] : []),
+    ...(needsHost && !covers.length ? [`  ${hostSurface(imports)}`] : []),
     ...surfaceDecls,
-    ...(needsHost ? [hostComponent(rig, sockets)] : []),
-    ...uses,
+    ...(needsHost ? [hostComponent(rig, sockets, covers, floor)] : []),
+    use,
     ...connects,
   ];
   return modelEntry(name, imports, body.join('\n'));
-};
-
-/** Components sharing a resolved surface contract, including imported contracts. */
-export const componentFamily = (modules: Modules, decl: StdExport): StdExport[] => {
-  const skins = (d: StdExport) =>
-    componentRequires(d, modules.get(d.spec)!)
-      .filter((r) => r.role === 'surface')
-      .map((r) => refKey(r.ref));
-  const own = new Set(skins(decl));
-  const others = [...modules.values()]
-    .flatMap((m) => m.exports)
-    .filter((d) => d !== decl && d.kind === 'component' && skins(d).some((k) => own.has(k)));
-  return [decl, ...others];
-};
-
-/** A model entry compiling `decls` together (see `componentEntry`). */
-export const componentFamilyEntry = (
-  modules: Modules,
-  decls: readonly StdExport[],
-  index: number,
-): SynthEntry => {
-  const name = `e${index}`;
-  return {
-    name,
-    path: `models/${name}.ashfox`,
-    source: componentEntry(modules, decls, name),
-    target: decls[0]!,
-  };
 };
 
 const motionEntry = (modules: Modules, decl: StdExport, name: string): string => {
@@ -308,12 +312,17 @@ const DIRS: Record<GatedKind, string> = {
 };
 
 /** Returns the synthesized entry for one gated export. */
-export const synthesizeEntry = (modules: Modules, decl: StdExport, index: number): SynthEntry => {
+export const synthesizeEntry = (
+  modules: Modules,
+  decl: StdExport,
+  index: number,
+  coverSharedCharts = false,
+): SynthEntry => {
   const kind = decl.kind as GatedKind;
   const name = `e${index}`;
   const source =
     kind === 'component'
-      ? componentEntry(modules, [decl], name)
+      ? componentEntry(modules, decl, name, coverSharedCharts)
       : kind === 'motion'
         ? motionEntry(modules, decl, name)
         : kind === 'prefab'
