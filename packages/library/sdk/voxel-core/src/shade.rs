@@ -150,12 +150,23 @@ impl World<'_> {
                     continue;
                 }
                 let mut point = tile.placement.world_cell([x, origin.1[1] - 1, z])?;
-                let mut cover = self.terrain_cover(point, pending, &mut left)?;
-                for seed in sky[k..]
+                let column = sky[k..]
                     .iter_mut()
                     .step_by(324)
-                    .take((size[1] - origin.1[1] + 2) as usize)
-                {
+                    .take((size[1] - origin.1[1] + 2) as usize);
+                let mut cover = match self.terrain_cover(point, pending, &mut left) {
+                    Ok(mask) => mask,
+                    // A placement can cross the edge of the resident terrain.
+                    // Withhold sky on that column until its page is published.
+                    Err(Error::Unavailable) => {
+                        for seed in column {
+                            *seed &= 1;
+                        }
+                        continue;
+                    }
+                    Err(error) => return Err(error),
+                };
+                for seed in column {
                     if cover == 0 {
                         break;
                     }
