@@ -358,11 +358,10 @@ export interface RegionalPropLayer {
   readonly height: number;
 }
 
-export interface RegionalPropPage {
-  readonly base: RegionalArraySlot;
-  readonly mr: RegionalArraySlot;
-  readonly normal: RegionalArraySlot;
-  readonly tilePx: number;
+export interface RegionalPropPage extends Pick<
+  RegionalTextureArray,
+  'base' | 'mr' | 'normal' | 'tilePx'
+> {
   readonly layers: number;
 }
 
@@ -1060,12 +1059,18 @@ const EMISSIVE_WIRE: WireTable = {
   intensity: wireRequired('nonneg'),
 };
 
-const ARRAY_WIRE: WireTable = {
-  tilePx: wireRequired('count'),
-  uvScale: wireRequired('positive'),
+const SLOT_WIRE = {
   base: wireRequired('record'),
   mr: wireRequired('record'),
   normal: wireRequired('record'),
+};
+
+const PAGE_WIRE = { ...SLOT_WIRE, tilePx: wireRequired('count'), layers: wireRequired('count') };
+
+const ARRAY_WIRE: WireTable = {
+  tilePx: PAGE_WIRE.tilePx,
+  uvScale: wireRequired('positive'),
+  ...SLOT_WIRE,
   layers: wireRequired('list'),
 };
 
@@ -1093,9 +1098,15 @@ const checkFile = (value: unknown, label: string, closed = true): RegionalFileRe
   return file;
 };
 
+const regionalTextureSlots = ({ base, mr, normal }: RegionalTextureArray | RegionalPropPage) => [
+  base,
+  mr,
+  normal,
+];
+
 const checkSlots = (array: RegionalTextureArray | RegionalPropPage, label: string) => {
   const count = typeof array.layers === 'number' ? array.layers : array.layers.length;
-  for (const slot of [array.base, array.mr, array.normal]) {
+  for (const slot of regionalTextureSlots(array)) {
     checked(slot, { files: wireRequired('list'), bytes: wireRequired('count') }, label);
     let size = 0;
     for (const file of slot.files) {
@@ -1438,17 +1449,7 @@ const checkInterior = (
 };
 
 const checkPage = (page: RegionalPropPage): void => {
-  checked(
-    page,
-    {
-      base: wireRequired('record'),
-      mr: wireRequired('record'),
-      normal: wireRequired('record'),
-      tilePx: wireRequired('count'),
-      layers: wireRequired('count'),
-    },
-    'prop page',
-  );
+  checked(page, PAGE_WIRE, 'prop page');
   checkSlots(page, 'prop page');
   if (page.tilePx & (page.tilePx - 1) || page.layers > 255) fail('invalid prop page size');
 };
@@ -2076,33 +2077,18 @@ export const readRegionalCatalog = <K extends 'flights' | 'archetypes' | 'propPa
   return rows;
 };
 
-const modelFiles = (
-  arrays: RegionalArrays,
-  props: ReadonlyMap<number, RegionalPropPage>,
+const addRegionalLayer = (
   add: (file?: RegionalFileRef) => void,
-  layer: (array: RegionalTextureArray | RegionalPropPage, index: number) => void,
-  model: RegionalArchetype,
-  selected: readonly RegionalFragment[],
-  prop: boolean,
+  array: RegionalTextureArray | RegionalPropPage,
+  index: number,
 ) => {
-  for (const { file, layers } of selected) {
-    add(file);
-    for (const index of layers) layer(arrays.archetype ?? fail('missing archetype array'), index);
-  }
-  for (const ref of model.files) {
-    add(ref);
-    for (const index of ref.layers ?? [])
-      layer(arrays.archetype ?? fail('missing archetype array'), index);
-  }
-  if (model.batch && !prop)
-    for (const s of model.batch.surfaces)
-      layer(props.get(s.page) ?? fail('missing prop page'), s.layer);
-  else
-    for (const m of model.maps ?? []) {
-      add(m.base);
-      add(m.normal);
-      add(m.mr);
+  for (const slot of regionalTextureSlots(array)) {
+    add(slot.files[index] ?? fail('missing layer'));
+    if (typeof array.layers !== 'number') {
+      const border = array.layers[index]!.borderLayer;
+      if (border >= 0) add(slot.files[border]);
     }
+  }
 };
 
 /** Files required by the selected leaves, including only explicitly requested interiors. */
@@ -2116,23 +2102,33 @@ export const regionalDependencyFiles = (
 ) => {
   props.forEach(checkPage);
   const refs = new Map<string, RegionalFileRef>();
-  const add = (ref?: RegionalFileRef) => {
-    if (ref) refs.set(ref.path, checkFile(ref, 'dependency', false));
+  const add = (ref?: RegionalFileRef) =>
+    ref && refs.set(ref.path, checkFile(ref, 'dependency', false));
+  const addGeometry = (file: RegionalFileRef, layers: readonly number[]) => {
+    add(file);
+    for (const index of layers)
+      addRegionalLayer(add, arrays.archetype ?? fail('missing archetype array'), index);
   };
-  const layer = (array: RegionalTextureArray | RegionalPropPage, index: number) => {
-    for (const slot of [array.base, array.mr, array.normal]) {
-      add(slot.files[index] ?? fail('missing layer'));
-      if (typeof array.layers !== 'number') {
-        const border = array.layers[index]!.borderLayer;
-        if (border >= 0) add(slot.files[border]);
-      }
+  const addModel = (model: RegionalArchetype, batch?: RegionalBatch) => {
+    for (const file of model.files) addGeometry(file, file.layers ?? []);
+    if (batch) {
+      for (const s of batch.surfaces)
+        addRegionalLayer(add, props.get(s.page) ?? fail('missing prop page'), s.layer);
+      return;
+    }
+    for (const m of model.maps ?? []) {
+      add(m.base);
+      add(m.normal);
+      add(m.mr);
     }
   };
   for (const tile of tiles)
-    for (const index of tile.terrainLayers ?? []) layer(arrays.terrain, index);
-  for (const [id, model] of archetypes)
-    modelFiles(arrays, props, add, layer, model, selected.get(id) ?? [], false);
-  for (const model of furniture) modelFiles(arrays, props, add, layer, model, [], true);
+    for (const index of tile.terrainLayers ?? []) addRegionalLayer(add, arrays.terrain, index);
+  for (const [id, model] of archetypes) {
+    for (const { file, layers } of selected.get(id) ?? []) addGeometry(file, layers);
+    addModel(model, model.batch);
+  }
+  for (const model of furniture) addModel(model);
   return refs;
 };
 
@@ -2145,11 +2141,9 @@ export const regionalHeaderFiles = ({
 }: RegionalHeader): readonly RegionalFileRef[] => {
   const refs = [
     scene,
-    ...[...Object.values(arrays), ...propPages].flatMap(({ base, mr, normal }) => [
-      ...base.files,
-      ...mr.files,
-      ...normal.files,
-    ]),
+    ...[...Object.values(arrays), ...propPages]
+      .flatMap(regionalTextureSlots)
+      .flatMap((slot) => slot.files),
     ...archetypes.flatMap(({ files, maps = [], voxels, fragments }) => [
       ...(fragments
         ? [...fragments.exterior, ...fragments.interior, ...fragments.distant].map((f) => f.file)
