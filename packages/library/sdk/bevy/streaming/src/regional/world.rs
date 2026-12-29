@@ -9,6 +9,7 @@ use ashfox_bevy_foundation::regional::{
     RegionalHeader, RegionalIndex, RegionalRevision, RegionalTileRecord, TileKey,
 };
 use ashfox_bevy_foundation::{AshfoxRegionalGeneration, AshfoxWorldPhase};
+use ashfox_spatial::Delivery;
 use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::system::Commands;
@@ -435,7 +436,7 @@ impl OpenWorld {
             .iter()
             .map(|(&id, (_, row, _))| {
                 let model = &self.index.header.archetypes[row.archetype];
-                let view = super::voxels::LocalView::new(
+                let view = super::voxels::local_view(
                     row,
                     model,
                     &self.index.header,
@@ -452,7 +453,7 @@ impl OpenWorld {
         if by.draw {
             for row in &frames.1 {
                 let model = &self.index.header.archetypes[row.archetype];
-                let view = super::voxels::LocalView::new(
+                let view = super::voxels::local_view(
                     row,
                     model,
                     &self.index.header,
@@ -531,7 +532,7 @@ impl OpenWorld {
         if self.cover.as_ref() == Some(&cover) {
             return true;
         }
-        let task = super::voxels::Resident::load(
+        let task = super::voxels::load(
             self.source.clone(),
             self.index.clone(),
             self.base.clone(),

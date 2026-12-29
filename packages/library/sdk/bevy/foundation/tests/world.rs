@@ -536,7 +536,10 @@ fn regional_vectors_select_and_walk_alike() {
     assert!((hit.distance - 0.625).abs() < 1e-10);
     assert_eq!(hit.velocity, -DVec3::X * 2.);
     #[derive(bevy::prelude::Component)]
-    struct Lane<const N: usize>(SpatialAllowance, spatial::SpatialScratch);
+    struct Lane<const N: usize>(
+        ashfox_spatial::spatial::SpatialAllowance,
+        spatial::SpatialScratch,
+    );
     #[derive(Resource)]
     struct Probe(SpatialQuery);
     fn read<const N: usize>(
@@ -615,7 +618,7 @@ fn regional_vectors_select_and_walk_alike() {
     };
     let (world, mut old) = SpatialWorld::new(revision, 1., 64, budget).unwrap();
     assert_eq!(world.query(&q, &mut scratch, &mut credit).status, "invalid");
-    assert!(!old.join(credit));
+    assert!(!old.join(credit.0));
     app.insert_resource(world);
     for _ in 0..3 {
         app.update();
@@ -625,7 +628,7 @@ fn regional_vectors_select_and_walk_alike() {
             .unwrap();
         let world = app.world().resource::<SpatialWorld>();
         assert_eq!(world.query(&q, &mut scratch, &mut old).status, "invalid");
-        assert!(!frame.join(old));
+        assert!(!frame.join(old.0));
         for status in ["unknown", "truncated"] {
             app.world_mut().run_schedule(FixedUpdate);
             let world = app.world().resource::<SpatialWorld>();

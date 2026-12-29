@@ -1,8 +1,5 @@
 //! Atomic regional edits in absolute block coordinates.
-use super::{
-    Layout,
-    core::{self, Bounds, Cell, Command, Edit, Error, Lighting, Revision},
-};
+use super::core::{self, Bounds, Cell, Command, Edit, Error, Revision};
 use crate::{
     delta::{DeltaCell, DeltaDocument, DeltaError},
     regional::AshfoxRegionalState,
@@ -56,55 +53,6 @@ pub trait RegionalVoxels {
         bytes: &[u8],
         occupants: &[Bounds],
     ) -> Result<RegionalRevision>;
-}
-
-impl Layout<'_> {
-    fn local(&self, [x, y, z]: [i32; 3]) -> Result<Cell> {
-        let mut owner = None;
-        let mut tiles = &self.tiles[..];
-        while let Some(t) = tiles.first() {
-            let p = t.placement;
-            tiles = &tiles[tiles.partition_point(|t| t.placement.id == p.id)..];
-            let Lighting::Structure { size, .. } = t.lighting else {
-                continue;
-            };
-            let [tx, ty, tz] = p.translation;
-            let (mut u, mut w) = (i64::from(x) - i64::from(tx), i64::from(z) - i64::from(tz));
-            for _ in 0..p.yaw() {
-                (u, w) = (w, !u)
-            }
-            let local = [u, i64::from(y) - i64::from(ty.div_euclid(2)), w];
-            if local
-                .iter()
-                .zip(size)
-                .all(|(&a, b)| (0..i64::from(b)).contains(&a))
-                && owner.replace(Cell(p.id, local.map(|v| v as i32))).is_some()
-            {
-                return Err(Error::Invalid.into());
-            }
-        }
-        if let Some(cell) = owner {
-            return Ok(cell);
-        }
-        if self.tiles.first().is_none_or(|t| t.placement.id != 0) {
-            return Err(Error::Unavailable.into());
-        }
-        Ok(Cell(0, [x, y, z]))
-    }
-    pub(crate) fn absolute(&self, cell: Cell) -> Result<[i32; 3]> {
-        if cell.0 == 0 {
-            return Ok(cell.1);
-        }
-        let i = self.tiles.partition_point(|t| t.placement.id < cell.0);
-        let p = self
-            .tiles
-            .get(i)
-            .filter(|t| t.placement.id == cell.0)
-            .ok_or(Error::Unavailable)?
-            .placement;
-        let [x, y, z] = p.world_cell(cell.1)?;
-        Ok([x, y.div_euclid(2), z])
-    }
 }
 
 impl AshfoxRegionalState {
@@ -443,7 +391,7 @@ fn publish(
                 };
                 r.state
                     .root
-                    .store(std::sync::Arc::new(super::resident::Published::new(
+                    .store(std::sync::Arc::new(super::Published::new(
                         commit.snapshot,
                         r.input,
                     )));

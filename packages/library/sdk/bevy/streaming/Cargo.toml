@@ -8,7 +8,7 @@ publish = false
 [features]
 default = []
 render = [
-    "ashfox-voxel-core/projection",
+    "ashfox-spatial/projection",
     "ashfox-bevy-animation/client",
     "ashfox-bevy-foundation/client",
     "ashfox-bevy-look/render",
@@ -29,8 +29,7 @@ render = [
 ]
 
 [dependencies]
-arc-swap = "=1.9.5"
-ouroboros = "0.18.5"
+ashfox-spatial = { path = "../../spatial" }
 ashfox-voxel-core = { path = "../../voxel-core" }
 ashfox-bevy-animation = { path = "../animation", optional = true }
 ashfox-bevy-foundation = { path = "../foundation" }

@@ -17,10 +17,7 @@ use bevy::reflect::TypePath;
 use serde::Deserialize;
 use serde_json::Value;
 
-/// Canonical `manifest.json` format discriminator (`gameManifest.ts`).
-pub const GAME_ASSETS_FORMAT: &str = "ashfox-game-assets";
-/// Canonical `manifest.json` schema version (`gameManifest.ts`).
-pub const GAME_ASSETS_VERSION: u32 = 1;
+pub use ashfox_spatial::{GAME_ASSETS_FORMAT, GAME_ASSETS_VERSION};
 
 const SOUND_SAMPLE_RATE: u32 = 48_000;
 const SOUND_MAX_FRAMES: u32 = 1_440_000;
@@ -102,119 +99,7 @@ pub struct GameBounds {
     pub max: [f64; 3],
 }
 
-/// Physical material in the named bone's local metres.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(tag = "shape", rename_all = "lowercase", deny_unknown_fields)]
-pub enum GameSolid {
-    /// Axis-aligned box.
-    Box {
-        /// Owning bone.
-        bone: String,
-        /// Lower corner.
-        min: [f64; 3],
-        /// Upper corner.
-        max: [f64; 3],
-    },
-    /// Convex hull of a rotated box or faceted primitive.
-    Convex {
-        /// Owning bone.
-        bone: String,
-        /// Hull points.
-        vertices: Vec<[f64; 3]>,
-    },
-}
-
-/// Meaning of an attachment.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SpaceRole {
-    /// Seated rider.
-    Seat,
-    /// Removable cargo.
-    Cargo,
-}
-
-/// Verified floor and route at a particular authored pose.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct GameSpace {
-    /// Stable component locator path.
-    pub id: String,
-    /// Parent bone.
-    pub bone: String,
-    /// Occupant category.
-    pub role: SpaceRole,
-    /// Bottom centre in bone-local metres.
-    pub origin: [f64; 3],
-    /// Local XYZ degrees.
-    pub rotation: [f64; 3],
-    /// Reflect local X before rotation.
-    pub mirror: bool,
-    /// Empty dimensions in socket metres.
-    pub capacity: [f64; 3],
-    /// Supported occupied dimensions.
-    pub load: [f64; 3],
-    /// Vertical clearance before moving to a port.
-    pub lift: f64,
-    /// Boarding point relative to the lifted socket in socket axes.
-    pub entry: [f64; 3],
-    /// Dismount point relative to the lifted socket in socket axes.
-    pub exit: [f64; 3],
-    /// Held access pose.
-    #[serde(default, deserialize_with = "sprite::present")]
-    pub state: Option<String>,
-    /// Access clip.
-    #[serde(default, deserialize_with = "sprite::present")]
-    pub clip: Option<String>,
-    /// Access time in seconds.
-    pub time: f64,
-}
-
-impl GameSpace {
-    fn port_valid(&self, v: [f64; 3]) -> bool {
-        let Some(i) = v.iter().position(|x| *x != 0.) else {
-            return false;
-        };
-        if v.iter().filter(|x| **x != 0.).count() != 1 || v[1] < 0. {
-            return false;
-        }
-        if i == 1 {
-            self.lift + v[i] >= self.capacity[i]
-        } else {
-            v[i].abs() >= (self.capacity[i] + self.load[i]) * 0.5
-        }
-    }
-
-    pub(crate) fn valid_list(spaces: &[Self]) -> bool {
-        let mut ids = HashSet::new();
-        spaces
-            .iter()
-            .all(|space| ids.insert(&space.id) && space.valid())
-    }
-
-    fn valid(&self) -> bool {
-        !self.id.is_empty()
-            && !self.bone.is_empty()
-            && self.lift >= 0.
-            && self.time >= 0.
-            && self
-                .state
-                .as_ref()
-                .is_none_or(|name| !name.is_empty() && self.clip.is_none())
-            && self
-                .load
-                .iter()
-                .zip(self.capacity)
-                .all(|(&l, c)| l > 0. && l <= c)
-            && self.port_valid(self.entry)
-            && self.port_valid(self.exit)
-            && self
-                .clip
-                .as_ref()
-                .map_or(self.time == 0., |name| !name.is_empty())
-    }
-}
-
+pub use ashfox_spatial::{GameSolid, GameSpace, SpaceRole};
 /// Animation available for access.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -291,240 +176,10 @@ impl GameColliderSet {
     }
 }
 
-/// A rigid local axis in the skeleton bind frame.
-#[derive(Clone, Copy, Debug, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PartMotion {
-    /// Rotate about X.
-    HingeX,
-    /// Rotate about Y.
-    HingeY,
-    /// Rotate about Z.
-    HingeZ,
-    /// Translate along X.
-    SlideX,
-    /// Translate along Y.
-    SlideY,
-    /// Translate along Z.
-    SlideZ,
-}
-impl PartMotion {
-    /// Axis index and whether the value is a translation in model units.
-    pub fn axis(self) -> (usize, bool) {
-        use PartMotion::*;
-        match self {
-            HingeX => (0, false),
-            HingeY => (1, false),
-            HingeZ => (2, false),
-            SlideX => (0, true),
-            SlideY => (1, true),
-            SlideZ => (2, true),
-        }
-    }
-}
-/// One rigid joint.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct StatePart {
-    /// Stable joint id.
-    pub joint: String,
-    /// Allowed local motion.
-    pub motion: PartMotion,
-}
-/// One held endpoint.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct StatePose {
-    /// Local author name.
-    pub name: String,
-    /// Four-bit state.
-    pub code: u8,
-    /// In part order.
-    pub values: Vec<f64>,
-}
-/// A one-shot asset binding.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Hash, Copy)]
-#[serde(rename_all = "lowercase")]
-pub enum StateCueKind {
-    /// Audio.
-    Sound,
-    /// Visual effect.
-    Vfx,
-}
-/// Delivered once when a change commits.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct StateCue {
-    /// Resource type.
-    pub kind: StateCueKind,
-    /// Manifest ID.
-    pub name: String,
-}
-/// A directed change.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct StateTransition {
-    /// Source code.
-    pub from: u8,
-    /// Destination code.
-    pub to: u8,
-    /// Linear interpolation in seconds.
-    pub duration: f64,
-    /// Root-relative point events in declaration order.
-    pub cues: Vec<StateCue>,
-}
-/// Static geometry shared by every cell of a pack model.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ModelBlock {
-    /// Bit set for each legal pose.
-    pub mask: u16,
-    /// Column-major bind frames in part order, with pivots in cell sixteenths.
-    pub frames: Vec<[f64; 16]>,
-    /// Position decode transforms in distinct mesh order.
-    pub meshes: Vec<[f64; 16]>,
-    /// Local boxes in ascending code order, in sixteenths.
-    pub boxes: Vec<[f64; 6]>,
-    /// Mesh, primitive, first index, index count, rigid part (zero is fixed).
-    pub runs: Vec<[u32; 5]>,
-    /// Pack asset indices for each directed edge, in declaration order.
-    pub cues: Vec<Vec<u32>>,
-}
-
-impl ModelBlock {
-    fn valid(&self, states: Option<&ModelStates>, assets: &[GameAssetEntry]) -> bool {
-        let mask = states.map_or(1, |s| s.poses.iter().fold(0u16, |m, p| m | (1 << p.code)));
-        let parts = states.map_or(0, |s| s.parts.len());
-        let count = mask.count_ones() as usize;
-        let edges = states.map_or(&[][..], |s| s.transitions.as_slice());
-        if self.mask != mask
-            || self.frames.len() != parts
-            || !(self.boxes.len() == count || self.boxes.len() == 2 * count)
-            || self.boxes.iter().any(|b| (0..3).any(|i| b[i] >= b[i + 3]))
-            || !(1..=65535).contains(&self.runs.len())
-            || edges.len() != self.cues.len()
-        {
-            return false;
-        }
-        for (edge, ids) in edges.iter().zip(&self.cues) {
-            if edge.cues.len() != ids.len()
-                || edge.cues.iter().zip(ids).any(|(c, &i)| {
-                    assets
-                        .get(i as usize)
-                        .is_none_or(|a| a.id().as_str() != c.name)
-                })
-            {
-                return false;
-            }
-        }
-        let mut meshes = 0;
-        let mut used = 0u32;
-        let mut last = None;
-        let mut end = 0;
-        for &[mesh, primitive, start, n, id] in &self.runs {
-            let key = Some((mesh, primitive));
-            if key != last {
-                if key < last {
-                    return false;
-                }
-                if last.map(|(m, _)| m) != Some(mesh) {
-                    meshes += 1;
-                }
-                last = key;
-                end = 0;
-            }
-            if start != end || n == 0 || n % 3 != 0 || id as usize > parts {
-                return false;
-            }
-            let Some(next) = start.checked_add(n) else {
-                return false;
-            };
-            end = next;
-            used |= 1 << id;
-        }
-        meshes == self.meshes.len() && used >> 1 == (1 << parts) - 1
-    }
-}
-
-/// A model resolved by the pack, independent of the current resident bricks.
-#[derive(Clone, Debug)]
-pub struct PackBlock {
-    /// Pack ID.
-    pub name: String,
-    /// File within the pack.
-    pub model: String,
-    /// Resolved geometry.
-    pub definition: std::sync::Arc<ModelBlock>,
-    switch_bound: bool,
-    /// Shared held endpoints.
-    pub states: Option<std::sync::Arc<ModelStates>>,
-}
-impl PackBlock {
-    /// A bare state table cannot authorize a switch without the model's light hook.
-    pub fn ready(&self) -> bool {
-        self.states.as_ref().is_none_or(|s| !s.parts.is_empty()) || self.switch_bound
-    }
-}
-/// Immutable block definitions shared by the worlds of a pack.
-pub type PackBlocks = std::sync::Arc<[PackBlock]>;
-
-/// Immutable model state definition.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ModelStates {
-    /// Initial code.
-    pub initial: u8,
-    /// Rigid targets.
-    pub parts: Vec<StatePart>,
-    /// Legal states.
-    pub poses: Vec<StatePose>,
-    /// Only explicitly declared edges.
-    pub transitions: Vec<StateTransition>,
-}
-impl ModelStates {
-    /// Validate the local definition before binding.
-    pub fn valid(&self) -> bool {
-        let mut joints = HashSet::new();
-        let mut names = HashSet::new();
-        let mut codes = HashSet::new();
-        let mut edges = HashSet::new();
-        self.parts.len() <= 16
-            && (!self.parts.is_empty()
-                || (self.poses.len() == 2
-                    && self
-                        .poses
-                        .iter()
-                        .all(|p| matches!((p.name.as_str(), p.code), ("off", 0) | ("on", 1)))))
-            && self
-                .parts
-                .iter()
-                .all(|p| !p.joint.is_empty() && joints.insert(&p.joint))
-            && self.poses.iter().all(|p| {
-                p.code < 16
-                    && codes.insert(p.code)
-                    && !p.name.is_empty()
-                    && names.insert(&p.name)
-                    && p.values.len() == self.parts.len()
-                    && p.values
-                        .iter()
-                        .zip(&self.parts)
-                        .all(|(v, part)| v.abs() <= if part.motion.axis().1 { 256. } else { 180. })
-            })
-            && codes.contains(&self.initial)
-            && self.transitions.iter().all(|e| {
-                let mut kinds = HashSet::new();
-                e.from != e.to
-                    && codes.contains(&e.from)
-                    && codes.contains(&e.to)
-                    && edges.insert((e.from, e.to))
-                    && (0.0..=10.).contains(&e.duration)
-                    && e.cues
-                        .iter()
-                        .all(|c| !c.name.is_empty() && kinds.insert(c.kind))
-            })
-    }
-}
-
+pub use ashfox_spatial::{
+    ModelBlock, ModelStates, PackBlock, PackBlocks, PartMotion, StateCue, StateCueKind, StatePart,
+    StatePose, StateTransition,
+};
 /// Closed per-kind entry inside `manifest.json` (`GAME_ASSET_WIRES`).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
@@ -1126,16 +781,17 @@ fn check_state_links(assets: &[GameAssetEntry]) -> Result<PackBlocks, AshfoxMani
             return Err(invalid("Missing or unexpected block definition"));
         }
         if let Some(definition) = block {
-            if !definition.valid(states.as_deref(), assets) {
+            if !definition.valid(states.as_deref(), |i, name| {
+                assets.get(i).is_some_and(|a| a.id().as_str() == name)
+            }) {
                 return Err(invalid("Invalid block definition"));
             }
-            blocks.push(PackBlock {
-                switch_bound: false,
-                name: asset.id().as_str().to_owned(),
-                model: model.clone(),
-                definition: definition.clone(),
-                states: states.clone(),
-            });
+            blocks.push(PackBlock::new(
+                asset.id().as_str().to_owned(),
+                model.clone(),
+                definition.clone(),
+                states.clone(),
+            ));
         }
         for name in colliders.spaces.iter().filter_map(|s| s.state.as_ref()) {
             if !states
@@ -1269,36 +925,6 @@ pub fn parse_game_manifest(
     })
 }
 
-fn switch_matches(bytes: &[u8], initial: u8) -> bool {
-    let Some(header) = bytes.get(..20) else {
-        return false;
-    };
-    let word = |i| u32::from_le_bytes(header[i..i + 4].try_into().unwrap()) as usize;
-    if &header[..4] != b"glTF" || word(4) != 2 || word(8) != bytes.len() || &header[16..] != b"JSON"
-    {
-        return false;
-    }
-    let Some(json) = bytes[20..].get(..word(12)) else {
-        return false;
-    };
-    let Ok(doc) = serde_json::from_slice::<Value>(json) else {
-        return false;
-    };
-    let Some(anchors) = doc
-        .pointer("/extras/ashfox/hooks/anchors")
-        .and_then(Value::as_array)
-    else {
-        return false;
-    };
-    let mut lights = anchors
-        .iter()
-        .filter(|a| a["capability"]["kind"] == "ownership");
-    lights
-        .next()
-        .is_some_and(|a| a["capability"]["initial"].as_bool() == Some(initial == 1))
-        && lights.next().is_none()
-}
-
 async fn verified_model(
     context: &mut LoadContext<'_>,
     path: &AssetPath<'_>,
@@ -1308,9 +934,7 @@ async fn verified_model(
         .read_asset_bytes(path.clone_owned())
         .await
         .map_err(|e| invalid(format!("{path}: {e}")))?;
-    if bytes.len() as u64 != record.byte_length
-        || super::sha256::sha256_hex(&bytes) != record.sha256
-    {
+    if bytes.len() as u64 != record.byte_length || super::sha256_hex(&bytes) != record.sha256 {
         return Err(invalid(format!("{path}: model integrity")));
     }
     Ok(bytes)
@@ -1364,7 +988,8 @@ pub(super) async fn load_bound_pack(
     }
     let mut blocks = pack.blocks.to_vec();
     for block in blocks.iter_mut().filter(|b| !b.ready()) {
-        let missing = || invalid(format!("invalid switch binding {}", block.name));
+        let name = block.name.clone();
+        let missing = || invalid(format!("invalid switch binding {name}"));
         let entry = pack
             .assets
             .iter()
@@ -1377,10 +1002,9 @@ pub(super) async fn load_bound_pack(
             .find(|f| f.path == block.model)
             .ok_or_else(missing)?;
         let model = verified_model(context, &path, file).await?;
-        if !switch_matches(&model, block.states.as_ref().unwrap().initial) {
+        if !block.bind_switch(&model) {
             return Err(missing());
         }
-        block.switch_bound = true;
     }
     pack.blocks = blocks.into();
     for entry in pack.worlds.values_mut() {
