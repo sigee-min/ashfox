@@ -7,8 +7,7 @@ module masonry {
   export surface foundation {
     patch = 4b;
     layer stone_bricks { block = solids.block_stone_bricks; weight = 8; }
-    layer andesite { block = solids.block_andesite; weight = 3; }
-    layer tuff { block = solids.block_tuff; weight = 1; }
+    layer mossy_stone_bricks { block = solids.block_mossy_stone_bricks; weight = 1; }
   }
 
   export surface retaining {

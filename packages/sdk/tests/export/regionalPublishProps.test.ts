@@ -78,6 +78,7 @@ registerTest(
           'utf8',
         )
           .replace('../module/quay/', './')
+          .replace('solids.block_deepslate_bricks', 'solids.block_terracotta')
           .replace('solids.block_bookshelf', 'solids.block_barrel'),
         'a/quay.ashfox': quaySource(),
         ...lampFiles,
@@ -100,6 +101,17 @@ registerTest(
     const { header: road, tiles: roadTiles } = rd.readIndex(directory);
     const archive = road.archetypes.find(({ id }) => id === 'kit.hall')!;
     assert.ok(archive.voxels!.materials.some(({ block }) => block === 'structure:barrel'));
+    for (const [id, surface] of [
+      ['terracotta', 'ArchTerracottaSurface'],
+      ['stone_bricks', 'ArchStoneBrickSurface'],
+    ]) {
+      const faces = archive.voxels!.materials.filter(({ block }) => block === 'structure:' + id);
+      assert.ok(faces.length);
+      for (const face of faces) {
+        assert.equal(face.surface, surface);
+        assert.equal(road.arrays.archetype!.layers[face.layer!]!.borderLayer, -1);
+      }
+    }
     assert.equal(road.archetypes.filter(({ id }) => id === 'barrel').length, 1);
     const streetRoot = join(root, 'street');
     const names = rd.listFiles(streetRoot);

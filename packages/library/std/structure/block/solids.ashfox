@@ -120,7 +120,7 @@ module solids {
   export design block_terracotta : block {
     palette_key = terracotta;
     defaults = [desert_floor];
-    form = full; surface = terracotta; minecraft = "terracotta";
+    form = full; surface = arch_terracotta; minecraft = "terracotta";
     tags = [masonry, breachable, rustable, stone, plaster, light_wall];
   }
   export design block_calcite : block {
@@ -299,6 +299,11 @@ module solids {
     top = spruce_planks;
     bottom = spruce_planks;
     interact = workstation;
+  }
+  export design block_natural_terracotta : block {
+    palette_key = natural_terracotta;
+    form = full; surface = terracotta; minecraft = "terracotta";
+    tags = [breachable, stone];
   }
   export design block_dirt : block {
     palette_key = dirt;

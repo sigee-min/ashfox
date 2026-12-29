@@ -247,6 +247,15 @@ const run = async (): Promise<void> => {
   ] as const) {
     const file = virtualLibraryLogicalPath('std/world/surface/' + module);
     const surfaces = load(file, files.get(file)!.source).pack!.content;
+    if (module === 'masonry') {
+      const { foundation } = surfaces;
+      assert.ok(foundation?.kind === 'surface');
+      assert.equal(foundation.patchBlocks, 4);
+      assert.deepEqual(
+        foundation.layers.map((layer) => layer.block.name),
+        ['block_stone_bricks', 'block_mossy_stone_bricks'],
+      );
+    }
     for (const [name, block] of Object.entries(paving)) {
       const surface = surfaces[name];
       assert.ok(surface?.kind === 'surface');
