@@ -82,7 +82,7 @@ export const runBuildWorldTask = async (
     const { warnings } = world.layOut().plan;
     return { kind: 'check-entry', productKind: 'world', entry, warnings };
   }
-  const { warnings } = await publishWorld(task.root!, world, {
+  const { warnings } = await publishWorld(task.root, world, {
     cache,
     signal,
     delivered: new Set(),

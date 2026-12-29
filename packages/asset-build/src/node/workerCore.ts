@@ -107,7 +107,7 @@ export interface PreparedStructures {
 export interface BuildWorldTaskInput extends TargetTaskBase {
   readonly structures?: PreparedStructures['products'];
   readonly kind: 'build-world';
-  readonly root?: string;
+  readonly root: string;
   readonly entry: WorkspaceEntrySelector;
   readonly entryPath: string;
   readonly settings?: AshfoxSettingsOverride;
