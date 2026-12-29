@@ -182,37 +182,6 @@ const ridgeTop = (t: TrimCtx, x: number, y: number, z: number) => {
   return box.from[1] === 0 ? y + box.to[1] / 16 : null;
 };
 
-const emitRidgeFinials = (
-  t: TrimCtx,
-  p0: V3,
-  p1: V3,
-  y: number,
-  emitY: number,
-  yBase: number,
-  axisX: boolean,
-  hasEnd: boolean,
-  prof: TrimProfile,
-): number => {
-  const [dx, dz] = [axisX ? 1 : 0, axisX ? 0 : 1];
-  const emit = (p: V3, a0: number, a1: number) =>
-    emitTrimBox(
-      t,
-      [p[0], emitY, p[2]],
-      [p[0], emitY, p[2]],
-      {
-        from: [axisX ? a0 : 6, yBase + 3.2, axisX ? 6 : a0],
-        to: [axisX ? a1 : 10, yBase + 7.4, axisX ? 10 : a1],
-        layer: prof.accent_layer,
-        tileOverride: prof.crown.finial_tile,
-      },
-      DIR_BIT.down,
-      p,
-    );
-  let count = trimVox(t, p0[0] - dx, y, p0[2] - dz) <= 0 ? emit(p0, 1, 5) : 0;
-  if (hasEnd && trimVox(t, p1[0] + dx, y, p1[2] + dz) <= 0) count += emit(p1, 11, 15);
-  return count;
-};
-
 const emitRidgeRun = (
   t: TrimCtx,
   axisX: boolean,
@@ -226,6 +195,10 @@ const emitRidgeRun = (
   const at = (u: number): V3 => [axisX ? u : fixed, y, axisX ? fixed : u];
   const [p0, p1] = [at(u0), at(u1)];
   if (top >= t.ctx.maxY) return 0;
+  const openStart = trimVox(t, ...at(u0 - 1)) <= 0;
+  const openEnd = trimVox(t, ...at(u1 + 1)) <= 0;
+  // An isolated peak has no ridge axis or ends to decorate.
+  if (u0 === u1 && openStart && openEnd) return 0;
   const emitY = Math.floor(top);
   const yBase = (top - emitY) * 16;
   const mid = at(Math.floor((u0 + u1) / 2));
@@ -237,9 +210,24 @@ const emitRidgeRun = (
     layer: 'opaque',
     tileOverride: prof.crown.ridge_beam_tile,
   };
+  const finial = (p: V3, a0: number, a1: number) =>
+    emitTrimBox(
+      t,
+      [p[0], emitY, p[2]],
+      [p[0], emitY, p[2]],
+      {
+        from: [axisX ? a0 : 6, yBase + 3.2, axisX ? 6 : a0],
+        to: [axisX ? a1 : 10, yBase + 7.4, axisX ? 10 : a1],
+        layer: prof.accent_layer,
+        tileOverride: prof.crown.finial_tile,
+      },
+      DIR_BIT.down,
+      p,
+    );
   return (
     emitTrimBox(t, [p0[0], emitY, p0[2]], [mid[0], emitY, mid[2]], beamSpec, DIR_BIT.down, p0) +
-    emitRidgeFinials(t, p0, p1, y, emitY, yBase, axisX, hasEnd, prof)
+    (openStart ? finial(p0, 1, 5) : 0) +
+    (hasEnd && openEnd ? finial(p1, 11, 15) : 0)
   );
 };
 

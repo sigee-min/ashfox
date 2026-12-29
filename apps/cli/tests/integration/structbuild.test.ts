@@ -114,6 +114,8 @@ const assertStructureOutputs = (nbtExp: Output, glbExp: Output): void => {
   assert.ok(decoded.palette.some((entry) => entry.Name === 'minecraft:jigsaw'));
   assert.ok(decoded.palette.some((entry) => entry.Name === 'minecraft:lantern'));
 
+  const glb = fs.readFileSync(path.join(glbExp.directory, `${glbExp.id}.glb`));
+  assert.equal(glb.subarray(0, 4).toString('utf8'), 'glTF');
   if (glbExp.id === 'carousel_pavilion') {
     const crown = decoded.blocks
       .filter(({ pos: [x, y, z] }) => x === 7 && z === 7 && y > 5)
@@ -123,13 +125,11 @@ const assertStructureOutputs = (nbtExp: Output, glbExp: Output): void => {
       [16, 'top'],
       [17, 'bottom'],
     ]);
+    const shell = parseGlb(glb).doc.nodes.find((n) => n.extras?.ashfoxRole === 'structure_shell');
+    assert.ok(shell?.translation && shell.scale);
+    assert.equal(shell.translation[1]! + shell.scale[1]!, 17.5);
   }
 
-  const glbMagic = fs
-    .readFileSync(path.join(glbExp.directory, `${glbExp.id}.glb`))
-    .subarray(0, 4)
-    .toString('utf8');
-  assert.equal(glbMagic, 'glTF');
   const playableMeta = JSON.parse(
     fs.readFileSync(path.join(glbExp.directory, `${glbExp.id}.structure.json`), 'utf8'),
   );
