@@ -13,8 +13,7 @@ import type {
 } from '../contract';
 import type { HooksDocument } from '../../../hooks/contract';
 import {
-  classifyFootprintCell,
-  isEnclosedRoom,
+  visitFootprintBoxes,
   cavityLightScale,
   readFacing,
   socketFramePoint,
@@ -135,18 +134,7 @@ const buildInteractables = (
 const openObstructions = (grid: StructureGrid, interiors: PlayableStructureMeta['colliders']) => {
   const [w, , d] = grid.size;
   const obstacles = new ColliderBoundsIndex(interiors);
-  const rooms = grid.rooms.filter(isEnclosedRoom);
-  const floors = new Set(grid.floors.map((f) => f.y));
   return (x: number, y: number, z: number) => {
-    // A room roof only serves as a deck when the author declares a floor there.
-    if (
-      !floors.has(y - 1) &&
-      rooms.some(
-        (r) => y > r.to[1] && classifyFootprintCell(x, z, r.from, r.to, r.shape) !== 'outside',
-      )
-    )
-      return true;
-    if (!interiors.length) return false;
     const from: IntVec3 = [x - w / 2, y + (grid.originY ?? 0), z - d / 2];
     const to: IntVec3 = [from[0] + 1, from[1] + 2, from[2] + 1];
     return obstacles.some({ from, to }, 0, (i) =>
@@ -155,24 +143,31 @@ const openObstructions = (grid: StructureGrid, interiors: PlayableStructureMeta[
   };
 };
 
-const buildNavigation = (
+// A floor supplies elevation. Its rooms supply the actual footprint, including open courtyards.
+const visitWalkingSurfaces = (
+  grid: StructureGrid,
+  record: (x: number, y: number, z: number) => void,
+) => {
+  const footprint = ([x0, y, z0]: IntVec3, [x1, , z1]: IntVec3) => {
+    for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) record(x, y + 1, z);
+  };
+  for (const room of grid.rooms) visitFootprintBoxes(room, footprint);
+  for (const stair of grid.stairs ?? []) {
+    // Treads and turn landings are supports. Approach cells already describe feet.
+    for (const [x, y, z] of stair.stepCells) record(x, y + 1, z);
+    for (const cell of stair.entryCells) record(...cell);
+    for (const cell of stair.exitCells) record(...cell);
+  }
+};
+
+const scanNavigation = (
   grid: StructureGrid,
   descriptors: readonly BlockDescriptor[],
-  walkable: BrickField | undefined,
-  interiors: PlayableStructureMeta['colliders'],
-): PlayableStructureMeta['navigation'] => {
+  authored: boolean,
+  record: (x: number, y: number, z: number) => void,
+) => {
   const [w, h, d] = grid.size;
-  const originY = grid.originY ?? 0;
   const entryCells: IntVec3[] = [];
-  const floorSet = new Set<number>(grid.floors.map((f) => f.y + originY));
-  let walkableCellCount = 0;
-  const blocked = walkable && openObstructions(grid, interiors);
-  const record = (x: number, y: number, z: number) => {
-    if (!isStandCell(grid, descriptors, x, y, z) || blocked?.(x, y, z)) return;
-    if (walkable) writeCell(walkable, (y * d + z) * w + x, 1);
-    walkableCellCount++;
-    if (!grid.floors.length) floorSet.add(y - 1 + originY);
-  };
   for (const idx of cellIndices(grid.voxels, 1)) {
     const [x, z, y] = [idx % w, Math.floor(idx / w) % d, Math.floor(idx / (w * d))];
     const v = readCell(grid.voxels, idx);
@@ -182,10 +177,40 @@ const buildNavigation = (
       descriptors[v]!.shape === 'door' &&
       grid.states[v]!.properties?.half !== 'upper'
     )
-      entryCells.push([x, y + originY, z]);
-    if (y >= 1 && readCell(grid.voxels, idx - w * d) <= 0) record(x, y, z);
-    record(x, y + 1, z);
+      entryCells.push([x, y, z]);
+    if (authored) {
+      if (descriptors[v]!.climbable) record(x, y, z);
+    } else {
+      if (y >= 1 && readCell(grid.voxels, idx - w * d) <= 0) record(x, y, z);
+      record(x, y + 1, z);
+    }
   }
+  return entryCells;
+};
+
+const buildNavigation = (
+  grid: StructureGrid,
+  descriptors: readonly BlockDescriptor[],
+  walkable: BrickField | undefined,
+  interiors: PlayableStructureMeta['colliders'],
+): PlayableStructureMeta['navigation'] => {
+  const [w, , d] = grid.size;
+  const originY = grid.originY ?? 0;
+  const floorSet = new Set<number>(grid.floors.map((f) => f.y + originY));
+  let walkableCellCount = 0;
+  const authored = walkable !== undefined && grid.rooms.length > 0;
+  const blocked = walkable && interiors.length ? openObstructions(grid, interiors) : undefined;
+  const record = (x: number, y: number, z: number) => {
+    if (!isStandCell(grid, descriptors, x, y, z) || blocked?.(x, y, z)) return;
+    if (walkable) {
+      const idx = (y * d + z) * w + x;
+      if (readCell(walkable, idx)) return;
+      writeCell(walkable, idx, 1);
+    }
+    walkableCellCount++;
+    if (!grid.floors.length) floorSet.add(y - 1 + originY);
+  };
+  const entryCells = scanNavigation(grid, descriptors, authored, record);
   if (walkable)
     for (const {
       capability,
@@ -193,11 +218,19 @@ const buildNavigation = (
     } of grid.sockets)
       if (
         capability?.kind === 'entry' &&
-        !entryCells.some(([a, b, c]) => a === x && b === y + originY && c === z)
+        !entryCells.some(([a, b, c]) => a === x && b === y && c === z)
       )
-        entryCells.push([x, y + originY, z]);
+        entryCells.push([x, y, z]);
+  if (authored) {
+    visitWalkingSurfaces(grid, record);
+    entryCells.forEach((cell) => record(...cell));
+  }
   if (floorSet.size === 0) floorSet.add(originY);
-  return { entryCells, walkableCellCount, floorLevels: [...floorSet].sort((a, b) => a - b) };
+  return {
+    entryCells: entryCells.map(([x, y, z]) => [x, y + originY, z]),
+    walkableCellCount,
+    floorLevels: [...floorSet].sort((a, b) => a - b),
+  };
 };
 
 export const buildPlayableStructureMeta = (
