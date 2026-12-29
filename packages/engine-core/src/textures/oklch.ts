@@ -1,9 +1,7 @@
 import type { TypedDesign } from '../project/program/syntax/schemas';
-import { clamp01 } from '@ashfox/internal-contracts';
-import { parseHexRgb, weightedSrgbLuminance } from './color';
-import { linearChannelToSrgb, srgbChannelToLinear } from './colorSpace';
-
-export { weightedSrgbLuminance };
+import { clamp01, srgbChannelToLinear } from '@ashfox/internal-contracts';
+import { parseHexRgb } from './color';
+import { linearRgbToHex } from './colorSpace';
 
 export interface OklchColor {
   readonly l: number;
@@ -12,18 +10,10 @@ export interface OklchColor {
 }
 
 const ACHROMATIC_CHROMA = 1e-6;
-const HEX_DIGITS = '0123456789abcdef';
 
 /** Parse a #rrggbb hex string to normalized [0..1] RGB triple. */
 const hexToRgb01 = (hex: string): readonly [number, number, number] =>
   parseHexRgb(hex) ?? [0, 0, 0];
-
-const formatHexChannel = (v: number): string => {
-  const n = Math.max(0, Math.min(255, Math.round(clamp01(v) * 255)));
-  return HEX_DIGITS[n >>> 4]! + HEX_DIGITS[n & 15]!;
-};
-
-export const relativeLuminance = (hex: string): number => weightedSrgbLuminance(...hexToRgb01(hex));
 
 export const hexToOklch = (hex: string): OklchColor => {
   const [sr, sg, sb] = hexToRgb01(hex);
@@ -82,13 +72,7 @@ const oklchToHex = (color: OklchColor): string => {
   } else {
     low = high;
   }
-  const [r, g, b] = oklchToLinearRgb({ l, c: low, h: color.h });
-  return (
-    '#' +
-    formatHexChannel(linearChannelToSrgb(r)) +
-    formatHexChannel(linearChannelToSrgb(g)) +
-    formatHexChannel(linearChannelToSrgb(b))
-  );
+  return linearRgbToHex(oklchToLinearRgb({ l, c: low, h: color.h }));
 };
 
 /**
@@ -145,3 +129,15 @@ export const rampFromProfile = (
   });
   return Object.freeze([shadow, baseHex.toLowerCase(), light]);
 };
+
+/** The one 5-tone expansion: OKLab midpoints between [shadow, base, light]. */
+export const expandRampFive = (
+  stops: readonly [string, string, string],
+): readonly [string, string, string, string, string] =>
+  Object.freeze([
+    stops[0],
+    mixOklabHex(stops[0], stops[1], 0.5),
+    stops[1],
+    mixOklabHex(stops[1], stops[2], 0.5),
+    stops[2],
+  ]);

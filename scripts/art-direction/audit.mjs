@@ -127,7 +127,7 @@ const WORKSTREAM_RULES = [
       /^packages\/library\/std\/(world|structure)\/surface\//,
       /^packages\/library\/sdk\/spec\/surface\.ts$/,
       /^packages\/engine-core\/src\/textures\/(surface|textureRecipe|procedural|shape)\//,
-      /^packages\/engine-core\/src\/textures\/(colorSpace|oklch|paletteRamp|normalMap|curvature|vertexColor|color|faceOpacity|limits|pixelfont)\.ts$/,
+      /^packages\/engine-core\/src\/textures\/(colorSpace|oklch|normalMap|curvature|vertexColor|color|faceOpacity|limits|pixelfont)\.ts$/,
       /^packages\/engine-core\/src\/compiler\/program\/asset\/texturePbr\.ts$/,
       /^packages\/engine-core\/src\/compiler\/structure\/mesh\/atlasSheet\.ts$/,
       /^packages\/engine-core\/src\/export\/targets\/gltf\/world\/worldAtlas(Custom|Spec)\.ts$/,

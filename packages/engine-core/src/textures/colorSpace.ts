@@ -1,7 +1,5 @@
 import { linearChannelToSrgb, srgbChannelToLinear } from '@ashfox/internal-contracts';
-import { parseHexRgb, parseSurfaceColor } from './color';
-
-export { linearChannelToSrgb, srgbChannelToLinear };
+import { formatRgbHex, parseHexRgb, parseHexRgbBytes, parseSurfaceColor } from './color';
 
 /**
  * Color-space owner for every value that ends up in a vertex color stream.
@@ -72,6 +70,23 @@ export const linearToSrgbByte = (c: number): number => {
   const cached = LINEAR_TO_SRGB_LUT[(c * SRGB_LUT_SIZE) | 0]!;
   return cached >= 0 ? cached : Math.round(linearChannelToSrgb(c) * 255);
 };
+
+/** Decode a 6-digit `#rrggbb` or `rrggbb` hex string to linear `[0, 1]` RGB, defaulting to white when malformed. */
+export const hexToLinearRgb = (hex: string): readonly [number, number, number] => {
+  const hasHash = hex.charCodeAt(0) === 35;
+  const bytes = hex.length === (hasHash ? 7 : 6) ? parseHexRgbBytes(hex, true) : null;
+  return bytes
+    ? [
+        SRGB_BYTE_TO_LINEAR[bytes[0]]!,
+        SRGB_BYTE_TO_LINEAR[bytes[1]]!,
+        SRGB_BYTE_TO_LINEAR[bytes[2]]!,
+      ]
+    : [1, 1, 1];
+};
+
+/** Encode a linear `[0, 1]` RGB triple as lowercase `#rrggbb` sRGB hex. */
+export const linearRgbToHex = (rgb: readonly [number, number, number]): string =>
+  formatRgbHex(linearToSrgbByte(rgb[0]), linearToSrgbByte(rgb[1]), linearToSrgbByte(rgb[2]));
 
 /** Averages sRGB texel bytes in linear light (decode first, then average). */
 interface SrgbTexelAverage {

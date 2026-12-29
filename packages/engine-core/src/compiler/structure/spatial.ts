@@ -12,7 +12,7 @@ import {
   resolvePaneMaterialPolicy,
   type MaterialPolicy,
 } from '../../model/materialPolicy';
-import { hexToLinearRgb } from '../../project/program/syntax/emission';
+import { hexToLinearRgb } from '../../textures/colorSpace';
 import { CUBE_FACE_DIRECTIONS, CUBE_FACE_FRAMES } from '../../model/scene';
 import type { TextureAsset } from '../../model/texture';
 import {

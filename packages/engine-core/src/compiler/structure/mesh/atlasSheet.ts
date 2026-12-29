@@ -20,6 +20,7 @@ import { sha256ByteDigest } from '../../../provenance/digest';
 import { publishReadonly, readonlyByteCache, readonlyCache } from '../../../readonlyBuffer';
 import { type AshfoxBlockSettings } from '../../../settings/index';
 import { packShelfAtlas } from '../../../textures/atlas/pack';
+import { formatRgbHex } from '../../../textures/color';
 import { clamp01, clampByte, compareText } from '@ashfox/internal-contracts';
 import { layerMetadata } from '../../surface/layer';
 import { surfaceOf, type SurfaceCatalog } from '../../surface/surfaceLookup';
@@ -291,13 +292,8 @@ const paneHue = (tinted: boolean, { rgba }: ReturnType<typeof cachedStructureTil
   const sum = [0, 0, 0];
   for (let i = 0; i < rgba.length; i += 4)
     for (let axis = 0; axis < 3; axis += 1) sum[axis]! += rgba[i + axis]!;
-  return `#${sum
-    .map((n) =>
-      Math.round((n * 4) / rgba.length)
-        .toString(16)
-        .padStart(2, '0'),
-    )
-    .join('')}`;
+  const inv = 4 / rgba.length;
+  return formatRgbHex(sum[0]! * inv, sum[1]! * inv, sum[2]! * inv);
 };
 
 const buildSingleTileTexture = (

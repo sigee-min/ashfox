@@ -19,7 +19,7 @@ import {
   classifyMaterialSymmetry,
   hasMasonryCapSurface,
 } from '../../src/textures/surface/materials/shared';
-import { srgbChannelToLinear } from '../../src/textures/colorSpace';
+import { srgbChannelToLinear } from '@ashfox/internal-contracts';
 import { writeSobelNormal } from '../../src/textures/procedural/noise';
 import {
   emitGlslCore,

@@ -10,7 +10,7 @@ import type { StructureSourceUnit } from '../project/structure';
 
 export { readSpriteRamp } from '../project/sprite/readLayer';
 export { createCanonicalRaster } from '../compiler/sprite/raster';
-export { relativeLuminance, weightedSrgbLuminance } from '../textures/oklch';
+export { relativeLuminance, weightedSrgbLuminance } from '../textures/color';
 export { readSpriteDocument } from '../project/sprite/read';
 export { compileSpriteDocument, spritePreviewPng } from '../compiler/sprite/compile';
 export {

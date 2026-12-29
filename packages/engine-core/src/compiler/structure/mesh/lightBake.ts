@@ -14,10 +14,11 @@ import {
   type VoxelFrame,
 } from '../../../lighting/voxelBounce';
 import { propagateBlockLight, blockReach } from '../../../lighting/voxelLight';
-import { emissionEmitsPointLight, hexToLinearRgb } from '../../../project/program/syntax/emission';
+import { srgbChannelToLinear } from '@ashfox/internal-contracts';
+import { emissionEmitsPointLight } from '../../../project/program/syntax/emission';
 import { aoQuadFlip } from '../../../math/voxelAo';
 import { type CubeFaceDirection } from '../../../model/scene';
-import { srgbChannelToLinear } from '../../../textures/colorSpace';
+import { hexToLinearRgb } from '../../../textures/colorSpace';
 import {
   type StructureBakedBatch,
   type StructureGrid,

@@ -15,10 +15,10 @@ import {
   sampleMineralSurface,
   sampleStratifiedRock,
 } from './rock';
+import { weightedSrgbLuminance } from '../../color';
 import {
   type Layer,
   primaryLayer,
-  rgbLuma,
   classifyMaterialSymmetry,
   type MaterialContext,
   type MaterialSample,
@@ -154,7 +154,8 @@ const builders: Partial<Record<Layer['kernel'], Builder>> = {
           sampleFiberBundles(u, v, p.scale, ctx),
         ),
   speckle: (p, ctx, c4) => {
-    const bright = rgbLuma(ctx.colors[Math.floor(ctx.colors.length / 2)]!) > 0.42;
+    const mid = ctx.colors[Math.floor(ctx.colors.length / 2)]!;
+    const bright = weightedSrgbLuminance(mid[0], mid[1], mid[2]) > 0.42;
     return compose(ctx, c4, natural, (u, v) => sampleSoil(c4, bright, u, v, p.scale, ctx));
   },
   ripples: (p, ctx) => compose(ctx, true, natural, (u, v) => sampleSandRipples(u, v, p.scale, ctx)),

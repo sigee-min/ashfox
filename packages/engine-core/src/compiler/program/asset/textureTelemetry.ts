@@ -1,5 +1,5 @@
 import type { ChartAuthoringTelemetry } from '../../../model/telemetry';
-import { relativeLuminance } from '../../../textures/oklch';
+import { relativeLuminance } from '../../../textures/color';
 import { forEachRect } from '../../rasterKernel';
 import type { FaceDirection, PaintGrid, TextureRegion } from './textureRaster';
 

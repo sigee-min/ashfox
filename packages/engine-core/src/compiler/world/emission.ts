@@ -1,5 +1,5 @@
 import { round2 } from '@ashfox/internal-contracts';
-import { hexToLinearRgb, linearRgbToHex } from '../../project/program/syntax/emission';
+import { hexToLinearRgb, linearRgbToHex } from '../../textures/colorSpace';
 import {
   WORLD_POINT_LIGHT,
   type WorldLightAppearance,

@@ -1,6 +1,6 @@
 import { SpriteInputError, type Plane, type SpriteDocument } from '../../project/sprite/contract';
 import { keySourceSpan } from '../../project/source/spans';
-import { relativeLuminance } from '../../textures/oklch';
+import { relativeLuminance } from '../../textures/color';
 import { sealCanonicalRgba } from '../../textures/textureRecipe/raster';
 import { visitCells } from './rasterCells';
 const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5] as const;

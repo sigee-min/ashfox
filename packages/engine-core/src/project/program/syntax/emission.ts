@@ -1,4 +1,3 @@
-import { linearChannelToSrgb, srgbChannelToLinear } from '@ashfox/internal-contracts';
 import { interiorKinds, type LightEmission } from '../../structure/interiorKinds';
 import { enm, modSchema, num, opt, req } from './schemaDsl';
 
@@ -30,23 +29,6 @@ export const emissionSchema = modSchema(
   },
   { name: 'WarmLantern' },
 );
-
-export const hexToLinearRgb = (hex: string): readonly [number, number, number] => {
-  const clean = hex.startsWith('#') ? hex.slice(1) : hex;
-  if (clean.length !== 6) return [1, 1, 1];
-  const r = Number.parseInt(clean.slice(0, 2), 16) / 255;
-  const g = Number.parseInt(clean.slice(2, 4), 16) / 255;
-  const b = Number.parseInt(clean.slice(4, 6), 16) / 255;
-  return [srgbChannelToLinear(r), srgbChannelToLinear(g), srgbChannelToLinear(b)];
-};
-
-const byteHex = (channel: number): string =>
-  Math.round(Math.max(0, Math.min(1, linearChannelToSrgb(channel))) * 255)
-    .toString(16)
-    .padStart(2, '0');
-
-export const linearRgbToHex = (rgb: readonly [number, number, number]): string =>
-  `#${byteHex(rgb[0])}${byteHex(rgb[1])}${byteHex(rgb[2])}`;
 
 /** Emits any HDR/surface or direct light contribution. */
 export const emissionEmits = (

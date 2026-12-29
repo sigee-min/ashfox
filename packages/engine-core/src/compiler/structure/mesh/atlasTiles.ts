@@ -12,14 +12,10 @@ import {
   type ReadonlyUint8Array,
 } from '../../../readonlyBuffer';
 import { type AshfoxBlockSettings } from '../../../settings/index';
-import {
-  SRGB_BYTE_TO_LINEAR,
-  linearChannelToSrgb,
-  srgbChannelToLinear,
-} from '../../../textures/colorSpace';
+import { SRGB_BYTE_TO_LINEAR } from '../../../textures/colorSpace';
 import { baseTileId, isMasonryCapTile } from '../../../textures/surface/materials/shared';
 import { assertSurfaceTilePx } from '../../../textures/surface/pbrPack';
-import { clamp01 } from '@ashfox/internal-contracts';
+import { clamp01, linearChannelToSrgb, srgbChannelToLinear } from '@ashfox/internal-contracts';
 import type { BatchLayer, UvRemapRect } from '../contract';
 import type { BlockDescriptor, GridState } from '../tiles';
 import { resolveSurfaceDescriptor, resolveSurfaceTile } from '../../surface/layer';
