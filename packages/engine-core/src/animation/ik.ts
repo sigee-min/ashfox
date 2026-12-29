@@ -652,14 +652,7 @@ const solveFrameGroup = (
   }
   for (const item of activeLocked) {
     if (!solveLimbOnFrame(frame, item.plan, item.sample, item.target, 1, 1, worldBuf)) continue;
-    levelEndJointForPlan(
-      frame,
-      item.plan,
-      item.sample.authoredFootWorldQuat,
-      1,
-      rigIndex,
-      worldBuf,
-    );
+    levelEndJointForPlan(frame, item.plan, item.sample.authoredFootWorldQuat, rigIndex, worldBuf);
   }
 };
 
@@ -786,7 +779,6 @@ const levelEndJointForPlan = (
   frame: IkSampledFrame,
   plan: PreparedConstraintPlan,
   authoredFootWorldQuat: Quat,
-  weight: number,
   rigIndex: RigJointIndex,
   worldBuf: Map<string, WorldPose>,
 ): void => {
@@ -799,7 +791,7 @@ const levelEndJointForPlan = (
     frame,
     plan.geo.endJoint.id,
     mulQuat(conjugateQuat(lowerWorld.quat), targetFootWorld),
-    weight,
+    1,
   );
 };
 
@@ -867,17 +859,14 @@ const solvePlanAtFrame = (
   );
   if (!solved) return;
   plan.prevPoleLocal = solved.poleUsedLocal;
-  const indexed = plan.constraint.kind === 'gait' && plan.constraint.bodyId !== undefined;
-  if (!plan.exactReach || (!indexed && target.weight === 0)) return;
+  if (!plan.exactReach) return;
+  const { constraint } = plan;
+  const indexed = constraint.kind === 'gait' && constraint.bodyId !== undefined;
+  // Traveling feet follow the gait through swing. Only the ground pin ends at toe-off.
+  const traveling = constraint.kind === 'gait' && length3(constraint.groundVelocity) > EPS;
+  if (!indexed && !traveling && target.weight === 0) return;
   markLockedAncestors(plan.geo.endJoint.id, rigIndex, lockedJoints);
-  levelEndJointForPlan(
-    frame,
-    plan,
-    sample.authoredFootWorldQuat,
-    indexed ? 1 : target.weight,
-    rigIndex,
-    worldBuf,
-  );
+  levelEndJointForPlan(frame, plan, sample.authoredFootWorldQuat, rigIndex, worldBuf);
   if (indexed) checkLimbLimits(frame, plan, frameIndex);
 };
 

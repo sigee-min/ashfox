@@ -4,6 +4,11 @@ import { ProjectExportError } from '../../../src/export/contract';
 import { buildMinecraftActorAnimation } from '../../../src/export/minecraft/compile';
 import { evaluateAssetQuality, compiledModelToProjectDocument } from '../../../src';
 import { evaluateProductionReadiness } from '../../../src/readiness/evaluate';
+import {
+  buildChannelLookup,
+  prepareBonePoseSampler,
+  worldPointOf,
+} from '../../../src/animation/worldPose';
 import { evaluateWave } from '../../../src/animation/wave';
 
 import { evaluateFootLockGates } from '../../../src/animation/footLock';
@@ -1359,6 +1364,21 @@ for (const skel of 'Biped,GoblinBiped,DwarfBiped,WarlordBiped,TrollBiped'
     const cues = (clip.cues ?? []).filter((c) => c.kind === 'sound');
     assert.ok(cues.length === Number(n) && cues.every((c, i) => !i || c.time >= cues[i - 1]!.time));
     assert.ok(cues.every((c) => c.name === 'footstep_default'));
+    if (skel === 'BipedSkeleton' && clip.purpose === 'stride') {
+      const sample = prepareBonePoseSampler(prod!.model.scene.nodes, buildChannelLookup(clip));
+      for (let ms = 0; ms <= Math.round(clip.durationSeconds * 1000); ms++) {
+        const pose = sample(ms / 1000);
+        for (const side of ['left', 'right']) {
+          const foot = pose.get(side + '_foot')!;
+          for (const x of [-1.9, 2.1]) {
+            for (const z of [-2.2, -3.25, 1.8]) {
+              const [, y] = worldPointOf(foot, [side === 'left' ? -x : x, -1.5, z]);
+              assert.ok(y >= -0.0002, `${short} ${side} sole at ${ms}ms: ${y}`);
+            }
+          }
+        }
+      }
+    }
   }
 }
 const gaitCfg = makeDirectoryConfig({
