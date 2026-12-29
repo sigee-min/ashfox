@@ -1,4 +1,9 @@
-import { isMainThread, parentPort, type MessagePort } from 'node:worker_threads';
+import {
+  isMarkedAsUntransferable,
+  isMainThread,
+  parentPort,
+  type MessagePort,
+} from 'node:worker_threads';
 import { compileSoundRecipe, type SoundProduct } from '@ashfox/audio-core';
 import {
   waitForMeshoptEncoder,
@@ -31,7 +36,6 @@ import type {
 import { inspectModelPerformance } from '../bundle/delivery/model';
 import { assertSoundGate } from '../bundle/delivery/sound';
 import { failureMessage } from '../bundle/failure';
-import { type WorkerEventEmitter, collectOwnedTransfers } from './workerPool';
 import { checkNonWorldSnapshot } from '../bundle/compileCore';
 import './nodeHash';
 import type { GroundReply, GroundTask } from '../bundle/regional/gate';
@@ -103,7 +107,7 @@ export interface PreparedStructures {
 export interface BuildWorldTaskInput extends TargetTaskBase {
   readonly structures?: PreparedStructures['products'];
   readonly kind: 'build-world';
-  readonly stage?: boolean;
+  readonly root: string;
   readonly entry: WorkspaceEntrySelector;
   readonly entryPath: string;
   readonly settings?: AshfoxSettingsOverride;
@@ -127,6 +131,7 @@ type BuildEntryReply = {
 }[WorkerBuildKind];
 
 export type NonWorldWorkerTaskResult =
+  | { readonly kind: 'world-generation'; readonly warnings: readonly FailureDiagnostic[] }
   | {
       readonly kind: 'build-sound';
       readonly sounds: readonly SoundProduct[];
@@ -149,7 +154,7 @@ export interface DomainBuildExecutor {
   readonly workerModulePath: string;
   readonly executeWorkerTask: <T extends EntryWorkerTaskInput | PrepareStructures>(
     task: T,
-    emit?: WorkerEventEmitter,
+    signal?: AbortSignal,
   ) => Promise<Reply<T>>;
 }
 
@@ -226,7 +231,7 @@ type Reply<T extends WorkerTaskInput> = T extends PrepareStructures
         : NonWorldWorkerTaskResult;
 type Handler<T extends WorkerTaskInput> = (
   task: T,
-  emit?: WorkerEventEmitter,
+  signal?: AbortSignal,
 ) => Reply<T> | Promise<Reply<T>>;
 type BuildHandlers = {
   [T in Exclude<WorkerTaskInput, { kind: 'check-entry' }> as T['kind']]: Handler<T>;
@@ -243,13 +248,13 @@ export const createWorker = <T extends WorkerTaskInput = EntryWorkerTaskInput>(
     return projectCheckReply(product);
   };
   const handlers = { ...builds, 'check-entry': runCheckNonWorldTask };
-  const executeWorkerTask = async (task: T, emit?: WorkerEventEmitter): Promise<Reply<T>> => {
+  const executeWorkerTask = async (task: T, signal?: AbortSignal): Promise<Reply<T>> => {
     const kind = task?.kind;
     if (typeof kind !== 'string' || !Object.hasOwn(handlers, kind))
       throw new BuildFailure('build.worker', `Build entry does not support task kind "${kind}"`, 3);
     await waitForMeshoptEncoder();
     const run = handlers[kind] as Handler<T>;
-    return run(task, emit);
+    return run(task, signal);
   };
   const startPoolWorker = () => {
     if (!parentPort) return;
@@ -259,9 +264,7 @@ export const createWorker = <T extends WorkerTaskInput = EntryWorkerTaskInput>(
       async ({ id, payload, port }: { id: number; payload: T; port?: MessagePort }) => {
         const reply = port ?? parent;
         try {
-          const value = await executeWorkerTask(payload, (target, value) =>
-            parent.postMessage({ id, event: { target, value } }),
-          );
+          const value = await executeWorkerTask(payload);
           reply.postMessage({ id, ok: true, value }, collectOwnedTransfers(replyByteViews(value)));
         } catch (error) {
           reply.postMessage({ id, ok: false, ...failureMessage(error) });
@@ -277,8 +280,34 @@ export const createWorker = <T extends WorkerTaskInput = EntryWorkerTaskInput>(
   return Object.freeze({ executeWorkerTask, startPoolWorker });
 };
 
+/**
+ * Collect handoffs from disposable reply views; producers mark retained buffers as untransferable.
+ * Repeated whole views share one handoff, and a partial view vetoes the entire backing store.
+ */
+const collectOwnedTransfers = (views: Iterable<Uint8Array>): ArrayBuffer[] => {
+  const candidates = new Set<ArrayBuffer>();
+  const borrowed = new Set<ArrayBuffer>();
+  for (const view of views) {
+    const buffer = view.buffer;
+    if (
+      !(buffer instanceof ArrayBuffer) ||
+      buffer.byteLength === 0 ||
+      isMarkedAsUntransferable(buffer)
+    )
+      continue;
+    if (view.byteOffset !== 0 || view.byteLength !== buffer.byteLength) {
+      candidates.delete(buffer);
+      borrowed.add(buffer);
+    } else if (!borrowed.has(buffer)) {
+      candidates.add(buffer);
+    }
+  }
+  return [...candidates];
+};
+
 function* replyByteViews(value: Reply<WorkerTaskInput>): IterableIterator<Uint8Array> {
   switch (value.kind) {
+    case 'world-generation':
     case 'prepare-structures':
     case 'check-entry':
     case 'check-regional-ground':

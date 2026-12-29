@@ -4,6 +4,8 @@ import {
   type WorkspaceCueModelTarget,
   type WorkspaceEntrySelector,
 } from '@ashfox/engine-core/exports/nonWorld';
+import { join } from 'node:path';
+import { generationFiles, withWorldDirectory } from './regionalFiles';
 import { compileChecked } from '../bundle/compileCore';
 import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure, type FailureDiagnostic, type DiskCacheContext } from '../bundle/contract';
@@ -28,6 +30,7 @@ import type {
   PrepareStructures,
   DomainBuildExecutor,
   EntryWorkerTaskInput,
+  NonWorldWorkerTaskInput,
   NonWorldWorkerTaskResult,
   TargetExportSpec,
 } from './workerCore';
@@ -93,8 +96,9 @@ export const resolveUncachedCheckOthers = async (
   settings?: AshfoxSettingsOverride,
 ): Promise<void> => {
   if (uncachedOther.length === 0) return;
-  const tasks = uncachedOther.map((e) => buildEntryTask(e, [], cache, settings));
-  const replies = await pool.run(tasks, executeTask, signal);
+  const replies = await withEntryTasks(uncachedOther, cache, settings, (tasks) =>
+    pool.run(tasks, executeTask, signal),
+  );
   uncachedOther.forEach((entry, idx) => {
     const reply = replies[idx];
     if (reply?.kind !== 'check-entry') {
@@ -129,36 +133,52 @@ export const toTargetSpecs = (
   return byEntry;
 };
 
+const entrySnapshot = (entry: PlannedEntry) => ({
+  configuration: entry.subConfigJson,
+  files: entry.files,
+  ...(entry.kind !== 'sprite' && { assetModules: entry.modules.assets(entry.files) }),
+});
+
+const withEntryTasks = <T>(
+  entries: readonly PlannedEntry[],
+  cache: DiskCacheContext,
+  settings: AshfoxSettingsOverride | undefined,
+  run: (tasks: EntryWorkerTaskInput[]) => Promise<T>,
+  targetsByEntry?: ReadonlyMap<string, readonly TargetExportSpec[]>,
+  structures?: ReadonlyMap<string, SharedArrayBuffer>,
+): Promise<T> => {
+  const targets = (entry: PlannedEntry) => targetsByEntry?.get(entrySelectorKey(entry.entry)) ?? [];
+  if (entries[0]?.kind === 'world')
+    return withWorldDirectory((directory) =>
+      run(
+        entries.map((entry, i) => ({
+          kind: 'build-world',
+          ...entrySnapshot(entry),
+          root: join(directory, String(i)),
+          entry: entry.entry,
+          entryPath: entry.sourcePath,
+          targets: targets(entry),
+          cache,
+          structures,
+          settings,
+        })),
+      ),
+    );
+  return run(entries.map((entry) => buildEntryTask(entry, targets(entry), settings)));
+};
+
 const buildEntryTask = (
   entry: PlannedEntry,
   targets: readonly TargetExportSpec[],
-  cache: DiskCacheContext,
   settings?: AshfoxSettingsOverride,
-): EntryWorkerTaskInput => {
+): NonWorldWorkerTaskInput => {
   if (entry.kind === 'vfx') {
     const prepared = compileChecked(() =>
       entry.modules.vfx({ entry: entry.entry, path: entry.sourcePath }),
     );
     return { kind: 'build-vfx', prepared, targets };
   }
-  const base = {
-    configuration: entry.subConfigJson,
-    files: entry.files,
-    ...(entry.kind !== 'sprite' && {
-      assetModules: entry.modules.assets(entry.files),
-    }),
-  };
-  if (entry.kind === 'world') {
-    return {
-      kind: 'build-world',
-      ...base,
-      entry: entry.entry,
-      entryPath: entry.sourcePath,
-      targets,
-      cache,
-      ...(settings && { settings }),
-    };
-  }
+  const base = entrySnapshot(entry);
   if (targets.length === 0) return { kind: 'check-entry', ...base, ...(settings && { settings }) };
   if (entry.kind === 'sprite')
     return {
@@ -366,7 +386,7 @@ const scheduleBuildJobs = (
   outerSignal: AbortSignal | undefined,
   options: NodeBuildOptions | undefined,
 ): Promise<void>[] => {
-  const { settings, stageWorld } = options ?? {};
+  const { settings } = options ?? {};
   const byKind = new Map<AssetBuildKind, PlannedEntry[]>();
   for (const entry of uncached) {
     const list = byKind.get(entry.kind) ?? [];
@@ -386,32 +406,31 @@ const scheduleBuildJobs = (
         batchSignal,
       );
 
-    const tasks = entries.map((e) => {
-      const task = buildEntryTask(
-        e,
-        targetsByEntry.get(entrySelectorKey(e.entry)) ?? [],
-        cache,
-        settings,
+    const build = async (tasks: EntryWorkerTaskInput[]) => {
+      const replies = await pool.run(
+        tasks,
+        (task) => executor.executeWorkerTask(task, batchSignal),
+        batchSignal,
       );
-      return task.kind === 'build-world' ? { ...task, structures, stage: !!stageWorld } : task;
-    });
-    const replies = await pool.run(
-      tasks,
-      (task) => executor.executeWorkerTask(task, stageWorld),
-      batchSignal,
-      undefined,
-      stageWorld,
-    );
-    assertNotAborted(outerSignal);
-    entries.forEach((entry, idx) =>
-      storeBuildReply(
-        entry,
-        replies[idx]! as CompleteReply,
-        targetsByEntry.get(entrySelectorKey(entry.entry)) ?? [],
-        cache,
-        resolved,
-      ),
-    );
+      assertNotAborted(outerSignal);
+      entries.forEach((entry, idx) => {
+        const targets = targetsByEntry.get(entrySelectorKey(entry.entry)) ?? [];
+        let reply = replies[idx]! as CompleteReply;
+        const task = tasks[idx];
+        if (reply.kind === 'world-generation' && task?.kind === 'build-world') {
+          const files = generationFiles(task.root);
+          reply = {
+            kind: 'build-entry',
+            productKind: 'world',
+            metadata: {},
+            warnings: reply.warnings,
+            targets: targets.map(({ name }) => ({ targetName: name, files })),
+          };
+        }
+        storeBuildReply(entry, reply, targets, cache, resolved);
+      });
+    };
+    return withEntryTasks(entries, cache, settings, build, targetsByEntry, structures);
   });
 };
 

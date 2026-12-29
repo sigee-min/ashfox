@@ -314,6 +314,7 @@ const main = async () => {
       const send = Worker.prototype.postMessage;
       const siblings = new Set();
       const nested = new Set();
+      const worldRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-products-'));
       Worker.prototype.postMessage = function (message, ...args) {
         const kind = message.payload?.kind;
         if (kind === 'check-entry') siblings.add(this);
@@ -321,7 +322,10 @@ const main = async () => {
         return send.call(this, message, ...args);
       };
       try {
-        const [built, checked] = await pool.run([worldTask, soundTask], executeWorkerTask);
+        const [, checked] = await pool.run(
+          [{ ...worldTask, root: worldRoot }, soundTask],
+          executeWorkerTask,
+        );
         assert.equal(checked.productKind, 'sound');
         if (jobs === '2') {
           assert.ok(nested.has('build-regional-tile'));
@@ -331,14 +335,10 @@ const main = async () => {
           void sibling.terminate();
           await assert.rejects(reused, /Pool worker exited/);
         }
-        const names = built.targets[0].files.map((file) => file.path);
-        assert.ok(
-          names.some((name) => name.endsWith('current.json')),
-          names.join(),
-        );
+        assert.ok(fs.statSync(path.join(worldRoot, 'current.json')).isFile());
       } finally {
         Worker.prototype.postMessage = send;
-        await pool.close();
+        await pool.close().finally(() => fs.rmSync(worldRoot, { recursive: true, force: true }));
       }
       assert.ok(pool.readPeakWorkers() <= Number(jobs), `peak exceeded ASHFOX_JOBS=${jobs}`);
     }

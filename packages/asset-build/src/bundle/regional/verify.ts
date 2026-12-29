@@ -62,10 +62,7 @@ const claim = (waiting: Set<string>, { level, x, z, children }: RegionalTileReco
   waiting.add(regionalTileKey(level, x, z));
 };
 
-function supportsFor(
-  { tile: { x, z, level }, side }: Omit<GroundTask, 'built'>,
-  built: readonly Built[],
-) {
+function supportsFor({ x, z, level }: RegionalTileRecord, side: number, built: readonly Built[]) {
   if (level !== 0) return [];
   return built.filter(
     ([a, b, u, w]) => a < (x + 1) * side && b < (z + 1) * side && u > x * side && w > z * side,
@@ -91,6 +88,53 @@ const checkTile = (
   return gate?.(tile, pack, input, placements) ?? [];
 };
 
+// The generation is the digest of its index, so that no line changes under its name.
+async function* indexLines(
+  directory: string,
+  index: readonly string[],
+  { generation, indexParts }: Pick<RegionalPointer, 'generation' | 'indexParts'>,
+) {
+  const hash = createHash('sha256');
+  const pieces = function* () {
+    for (const [at, path] of index.entries()) {
+      const piece = readPiece(directory, path, indexParts?.[at]);
+      hash.update(piece);
+      // Bound readline's queued strings even for an unpartitioned index.
+      for (let start = 0; start < piece.length; start += 65536)
+        yield piece.subarray(start, start + 65536);
+    }
+  };
+  yield* createInterface({
+    input: Readable.from(pieces(), { objectMode: false }),
+    crlfDelay: Infinity,
+  });
+  if (hash.digest('hex') !== generation) refuse('the index is not the one its generation names');
+}
+
+async function* groundTasks(
+  directory: string,
+  lines: AsyncGenerator<string>,
+  { tileBlocks: side, floorTick: floor }: RegionalHeader,
+  built: readonly Built[],
+  signal?: AbortSignal,
+): AsyncGenerator<GroundTask> {
+  await lines.next(); // The header passed the gate on the first read.
+  for await (const line of lines) {
+    const record = readRegionalLine(line);
+    if ('end' in record) continue;
+    await nextTurn(undefined, { signal });
+    const { tile } = record;
+    yield {
+      kind: 'check-regional-ground',
+      file: join(directory, tile.pack.path),
+      tile,
+      side,
+      floor,
+      built: supportsFor(tile, side, built),
+    };
+  }
+}
+
 /**
  * Checks every file and tile; returns how many files the index names, itself included.
  * `checkGround` is null only for bytes that have passed the whole gate under the code that runs
@@ -98,24 +142,13 @@ const checkTile = (
  */
 export const verifyGeneration = async (
   directory: string,
-  { generation, indexParts }: Pick<RegionalPointer, 'generation' | 'indexParts'>,
+  pointer: Pick<RegionalPointer, 'generation' | 'indexParts'>,
   checkGround: CheckGround | null = checkGroundHere,
   signal?: AbortSignal,
+  // Without a worker pool, check one sibling group at a time.
+  batchSize = 4,
 ): Promise<number> => {
-  const index = regionalPartPaths(regionalIndexFile({ generation, indexParts }));
-  // The generation is the digest of its index, so that no line changes under its name.
-  const hash = createHash('sha256');
-  const pieces = function* () {
-    for (const [at, path] of index.entries()) {
-      const piece = readPiece(directory, path, indexParts?.[at]);
-      hash.update(piece);
-      yield piece;
-    }
-  };
-  const lines = createInterface({
-    input: Readable.from(pieces(), { objectMode: false }),
-    crlfDelay: Infinity,
-  });
+  const index = regionalPartPaths(regionalIndexFile(pointer));
   let header: RegionalHeader | null = null;
   let tiles = 0;
   let files = index.length;
@@ -130,10 +163,9 @@ export const verifyGeneration = async (
   let ended = false;
   const waiting = new Set<string>();
   let gate: ReturnType<typeof createWorldGate> | undefined;
-  const grounds: Omit<GroundTask, 'built'>[] = [];
   const built: Built[] = [];
   const placements = new Map<string, RegionalPlacement>();
-  for await (const line of lines) {
+  for await (const line of indexLines(directory, index, pointer)) {
     if (ended) refuse('the index goes on after its end record');
     if (!header) {
       header = readRegionalHeader(line);
@@ -151,19 +183,9 @@ export const verifyGeneration = async (
     await nextTurn(undefined, { signal });
     built.push(...checkTile(readFiles(record.tile), record.tile, header.bounds, gate, placements));
     claim(waiting, record.tile);
-    const file = join(directory, record.tile.pack.path);
-    const side = header.tileBlocks;
-    grounds.push({
-      kind: 'check-regional-ground',
-      file,
-      tile: record.tile,
-      side,
-      floor: header.floorTick,
-    });
     tiles += 1;
   }
   if (!header || !ended) return refuse('the index is cut off');
-  if (hash.digest('hex') !== generation) refuse('the index is not the one its generation names');
   const { rootLevel, roots } = header;
   const expected = roots.map(([x, z]) => regionalTileKey(rootLevel, x, z));
   if (waiting.size !== expected.length || !expected.every((key) => waiting.has(key))) {
@@ -171,8 +193,16 @@ export const verifyGeneration = async (
   }
   if (checkGround) {
     regionalSupportOrder(placements, header);
-    const tasks = grounds.map((ground) => ({ ...ground, built: supportsFor(ground, built) }));
-    assertGrounds(tasks, await checkGround(tasks));
+    // A later placement may support an earlier tile. Replay the authenticated index
+    // after collecting supports instead of retaining every tile through both passes.
+    const tasks = groundTasks(
+      directory,
+      indexLines(directory, index, pointer),
+      header,
+      built,
+      signal,
+    );
+    await assertGrounds(tasks, checkGround, batchSize);
   }
   return files;
 };

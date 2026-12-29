@@ -8,20 +8,17 @@ import {
   type MessagePort,
   parentPort,
   isMainThread,
-  isMarkedAsUntransferable,
   workerData,
   type Transferable,
 } from 'node:worker_threads';
-import { type Artifact, BuildFailure } from '../bundle/contract';
+import type { WorkerTaskInput } from './workerCore';
+import { BuildFailure } from '../bundle/contract';
 import { fromFailureMessage, type FailureMessage } from '../bundle/failure';
-
-export type WorkerEventEmitter = (target: string, value: Artifact | string) => void;
 
 interface PoolReply<O> extends Partial<FailureMessage> {
   readonly id: number;
   readonly ok?: boolean;
   readonly value?: O;
-  readonly event?: { target: string; value: Artifact | string };
 }
 
 interface PoolMessage<I> {
@@ -35,37 +32,11 @@ export interface WorkerPoolHandle {
     runLocal: (task: I) => Promise<O> | O,
     signal?: AbortSignal,
     getTransferables?: (task: I) => readonly Transferable[],
-    onEvent?: WorkerEventEmitter,
   ) => Promise<O[]>;
   readonly close: () => Promise<void>;
   readonly readPeakWorkers: () => number;
   readonly resetPeakWorkers: () => void;
 }
-
-/**
- * Collect handoffs from disposable reply views; producers mark retained buffers as untransferable.
- * Repeated whole views share one handoff, and a partial view vetoes the entire backing store.
- */
-export const collectOwnedTransfers = (views: Iterable<Uint8Array>): ArrayBuffer[] => {
-  const candidates = new Set<ArrayBuffer>();
-  const borrowed = new Set<ArrayBuffer>();
-  for (const view of views) {
-    const buffer = view.buffer;
-    if (
-      !(buffer instanceof ArrayBuffer) ||
-      buffer.byteLength === 0 ||
-      isMarkedAsUntransferable(buffer)
-    )
-      continue;
-    if (view.byteOffset !== 0 || view.byteLength !== buffer.byteLength) {
-      candidates.delete(buffer);
-      borrowed.add(buffer);
-    } else if (!borrowed.has(buffer)) {
-      candidates.add(buffer);
-    }
-  }
-  return [...candidates];
-};
 
 const tsBundleCache = new Map<string, string>();
 let registeredWorkerPath: string | null = null;
@@ -144,11 +115,13 @@ const tryCompileTsWorkerBundle = (workerModulePath: string): string | null => {
   }
 };
 
+const limits = { maxOldGenerationSizeMb: 512 };
+
 const createPoolWorker = (workerModulePath: string): Worker => {
   if (!workerModulePath.endsWith('.ts')) {
     return new Worker(workerModulePath, {
       workerData: { ashfoxPoolWorker: true },
-      resourceLimits: { maxOldGenerationSizeMb: 512 },
+      resourceLimits: limits,
     });
   }
   const compiled = tryCompileTsWorkerBundle(workerModulePath);
@@ -159,7 +132,7 @@ const createPoolWorker = (workerModulePath: string): Worker => {
     return new Worker(bootstrap, {
       eval: true,
       workerData: { ashfoxPoolWorker: true, workerModulePath },
-      resourceLimits: { maxOldGenerationSizeMb: 512 },
+      resourceLimits: limits,
     });
   }
   const bootstrap = [
@@ -177,7 +150,7 @@ const createPoolWorker = (workerModulePath: string): Worker => {
   return new Worker(bootstrap, {
     eval: true,
     workerData: { ashfoxPoolWorker: true, workerModulePath },
-    resourceLimits: { maxOldGenerationSizeMb: 512 },
+    resourceLimits: limits,
   });
 };
 
@@ -215,7 +188,6 @@ interface BatchState {
   readonly results: unknown[];
   readonly offset: number;
   readonly getTransferables?: (task: unknown) => readonly Transferable[];
-  readonly onEvent?: WorkerEventEmitter;
   nextIndex: number;
   completed: number;
   settled: boolean;
@@ -229,13 +201,36 @@ interface InFlightSlot {
   readonly index: number;
 }
 
+// Keep only the label for a lent task, never its geometry.
+const taskLabel = (payload: unknown): string => {
+  const task = payload as WorkerTaskInput;
+  switch (task?.kind) {
+    case 'build-regional-tile': {
+      const { job } = task;
+      return job.kind === 'leaf'
+        ? `tile 0/${job.input.tx}/${job.input.tz}`
+        : `tile ${job.level}/${job.x}/${job.z}`;
+    }
+    case 'check-regional-ground':
+      return `ground ${task.tile.pack.path}`;
+    case 'encode-layer':
+      return `terrain layer ${task.image.slot}`;
+    case 'build-world':
+      return `world ${task.entryPath}`;
+    case 'prepare-structures':
+      return `structures ${task.paths.join(', ')}`;
+    default:
+      return task?.kind ?? 'task';
+  }
+};
+
 interface PoolContext {
   readonly workerModulePath: string;
   workers: Worker[] | null;
   idleWorkers: Worker[];
   readonly limit: number;
   readonly pendingBatches: BatchState[];
-  readonly inFlight: Map<Worker, { id: number; slot?: InFlightSlot }>;
+  readonly inFlight: Map<Worker, { id: number; label: string; slot?: InFlightSlot }>;
   closure: {
     readonly reason: unknown;
     readonly completion: Promise<void>;
@@ -273,7 +268,11 @@ const drainPoolQueue = (ctx: PoolContext): void => {
     const worker = ctx.idleWorkers.pop()!;
     const idx = batch.nextIndex++;
     const id = batch.offset + idx;
-    ctx.inFlight.set(worker, { id, slot: { batch, index: idx } });
+    ctx.inFlight.set(worker, {
+      id,
+      label: taskLabel(batch.tasks[idx]),
+      slot: { batch, index: idx },
+    });
     postTaskToWorker(worker, id, batch.tasks[idx], batch.getTransferables);
   }
 };
@@ -319,16 +318,6 @@ const handlePoolReply = (ctx: PoolContext, worker: Worker, reply: PoolReply<unkn
   const current = ctx.inFlight.get(worker);
   if (!current || current.id !== reply.id) return;
   const { slot } = current;
-  if (reply.event !== undefined) {
-    if (slot && !slot.batch.settled && slot.batch.onEvent) {
-      try {
-        slot.batch.onEvent(reply.event.target, reply.event.value);
-      } catch (error) {
-        void closePoolContext(ctx, error);
-      }
-    }
-    return;
-  }
   ctx.inFlight.delete(worker);
   if (!ctx.closure) ctx.idleWorkers.push(worker);
   if (!slot || slot.batch.settled) {
@@ -375,7 +364,7 @@ const lendWorker = (ctx: PoolContext, request: NestedRequest): void => {
       return;
     }
     const id = ctx.nextBatchOffset++;
-    ctx.inFlight.set(worker, { id });
+    ctx.inFlight.set(worker, { id, label: taskLabel(payload) });
     worker.postMessage({ id, payload, port }, [port]);
   } catch (error) {
     port.close();
@@ -393,8 +382,18 @@ const ensurePoolWorkers = (ctx: PoolContext, targetCount: number): number => {
       if ('port' in reply) lendWorker(ctx, reply);
       else handlePoolReply(ctx, worker, reply);
     });
-    worker.once('error', (error) => {
-      void closePoolContext(ctx, error);
+    const thread = worker.threadId;
+    worker.once('error', (error: NodeJS.ErrnoException) => {
+      const current = ctx.inFlight.get(worker);
+      const failure =
+        current && error.code === 'ERR_WORKER_OUT_OF_MEMORY'
+          ? new BuildFailure(
+              'build.worker',
+              `Worker ${thread} exceeded its ${limits.maxOldGenerationSizeMb} MiB old generation budget during ${current.label} (${ctx.inFlight.size} in flight)`,
+              3,
+            )
+          : error;
+      void closePoolContext(ctx, failure);
     });
     worker.once('exit', (code) => {
       if (!ctx.closure) {
@@ -414,7 +413,6 @@ const runPoolBatch = <I, O>(
   tasks: readonly I[],
   signal?: AbortSignal,
   getTransferables?: (task: I) => readonly Transferable[],
-  onEvent?: WorkerEventEmitter,
 ): Promise<O[]> => {
   const batchOffset = ctx.nextBatchOffset;
   ctx.nextBatchOffset += tasks.length;
@@ -433,7 +431,6 @@ const runPoolBatch = <I, O>(
       getTransferables: getTransferables
         ? (task: unknown) => getTransferables(task as I)
         : undefined,
-      onEvent,
       nextIndex: 0,
       completed: 0,
       settled: false,
@@ -470,7 +467,6 @@ export const createWorkerPool = (
       runLocal: (task: I) => Promise<O> | O,
       runSignal?: AbortSignal,
       getTransferables?: (task: I) => readonly Transferable[],
-      onEvent?: WorkerEventEmitter,
     ): Promise<O[]> => {
       const sig = runSignal ?? signal;
       assertNotAborted(sig);
@@ -493,7 +489,7 @@ export const createWorkerPool = (
       if (active === 0) {
         return runSequential(tasks, runLocal, sig);
       }
-      return runPoolBatch<I, O>(ctx, tasks, sig, getTransferables, onEvent);
+      return runPoolBatch<I, O>(ctx, tasks, sig, getTransferables);
     },
     close: () => closePoolContext(ctx, createPoolClosedError()),
     readPeakWorkers: () => peakWorkers,
