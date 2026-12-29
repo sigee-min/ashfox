@@ -677,8 +677,6 @@ export const composeTextureCharts = (
       width: chart.abiWidth,
       height: chart.abiHeight,
       density: prepared.density,
-      coverage: chart.coverage,
-      span: chart.chart.span,
     };
   }
   let unused = false;

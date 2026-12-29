@@ -15,7 +15,6 @@ import {
   indexDesignDecl,
   resolveAssemblySymbol,
   resolveClosureDesigns,
-  sortedRecord,
   uniqueSet,
   type AssemblyContext,
   type AssemblyEntry,
@@ -202,7 +201,6 @@ export const buildAssetHir = (closure: WorkspaceCompilationClosure): AssetHirRes
     const byKind = new Map<AssetSymbolKind, { state: BuildState; entry: AssemblyEntry }[]>();
     const scopes = new Map<BuildState, LowerScope>();
     const modules = nullRecord<TypedAssetModule>();
-    const symbols = nullRecord<AssetSymbolId>();
     for (const state of [...states.values()].sort((a, b) =>
       compareText(a.file.identity.key, b.file.identity.key),
     )) {
@@ -210,30 +208,27 @@ export const buildAssetHir = (closure: WorkspaceCompilationClosure): AssetHirRes
       const sortedEntries = [...state.symbols.values()].sort((a, b) =>
         compareText(a.symbol.key, b.symbol.key),
       );
-      const decls: AssetSymbolId[] = [];
       for (const entry of sortedEntries) {
-        decls.push(entry.symbol);
-        symbols[entry.symbol.key] = entry.symbol;
         const bucket = byKind.get(entry.symbol.kind) ?? [];
         bucket.push({ state, entry });
         byKind.set(entry.symbol.kind, bucket);
       }
       modules[state.file.identity.key] = {
         path: state.path,
-        id: state.file.identity.unitName,
-        imports: sortedRecord(state.imports),
-        exports: sortedRecord([...state.exports].map(([k, v]) => [k, v.symbol] as const)),
-        declarations: decls,
+        imports: Object.assign(
+          nullRecord<string>(),
+          Object.fromEntries([...state.imports].sort(([a], [b]) => compareText(a, b))),
+        ),
       };
     }
-    const fill = <T extends { readonly symbol: AssetSymbolId }>(
+    const fill = <T>(
       kind: AssetSymbolKind,
       target: Record<string, T>,
       build: (s: LowerScope, e: AssemblyEntry) => T | null,
     ) => {
       for (const item of byKind.get(kind) ?? []) {
         const val = build(scopes.get(item.state)!, item.entry);
-        if (val) target[val.symbol.key] = val;
+        if (val !== null) target[item.entry.symbol.key] = val;
       }
     };
     fill('socket-contract', tables.socketContracts, buildSocketContract);
@@ -250,9 +245,10 @@ export const buildAssetHir = (closure: WorkspaceCompilationClosure): AssetHirRes
     fill('motion', tables.motions, (s, e) => buildMotion(s, e, poses));
     fill('asset', tables.assets, buildAssetAssembly);
     if (diagnostics.length > 0) throw new AssetBudgetAbort();
+    const { socketContracts: _, ...hirTables } = tables;
     return freeze({
       ok: true as const,
-      hir: deepFreeze({ rootPath: closure.root.identity.path, modules, symbols, ...tables }),
+      hir: deepFreeze({ rootPath: closure.root.identity.path, modules, ...hirTables }),
     });
   } catch (error) {
     if (!(error instanceof AssetBudgetAbort)) throw error;

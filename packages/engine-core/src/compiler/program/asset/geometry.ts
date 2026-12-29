@@ -21,9 +21,9 @@ import {
   type PrimitiveState,
 } from './geometryPrimitives';
 import {
+  IDENTITY_FRAME,
   checkGraphAcyclic,
   composeAssetFrames,
-  identityTypedFrame,
   resolveChain,
   rootDiagnostic,
   type AssetExactFrame,
@@ -42,7 +42,7 @@ import { addExact } from './value';
 
 // ── Indexed geometry stage ───────────────────────────────────────────────────────────────────
 
-const ZERO_EXACT: AssetExactUnitVector = identityTypedFrame().origin;
+const ZERO_EXACT: AssetExactUnitVector = IDENTITY_FRAME.origin;
 
 const addExactVec = (a: AssetExactUnitVector, b: AssetExactUnitVector): AssetExactUnitVector => [
   addExact(a[0], b[0]),
@@ -104,7 +104,7 @@ const resolveLayout = (start: string, idx: GeometryIndex): Layout | null =>
       const conn = idx.connections.get(id);
       if (conn) {
         const frame = composeAssetFrames(
-          { ...identityTypedFrame(), origin: parent.origin },
+          { ...IDENTITY_FRAME, origin: parent.origin },
           conn.parentPlacement,
         );
         return frame ? { origin: frame.origin, componentOffset: frame.origin } : null;

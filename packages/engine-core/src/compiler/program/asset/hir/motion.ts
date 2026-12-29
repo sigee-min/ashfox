@@ -66,7 +66,6 @@ import {
   type TypedMotionLayer,
   type TypedMotionTrack,
   type TypedPose,
-  type AssetSymbolId,
   type TypedPoseEntry,
   type TypedPoseKey,
   type TypedRigContract,
@@ -74,7 +73,6 @@ import {
 } from '../ir';
 import {
   NUMBER_BOUNDARY,
-  assetBooleanValue,
   evaluateAssetExpression,
   toAssetCanonicalNumber,
   type AssetNumberValue,
@@ -896,7 +894,6 @@ const buildWaves = (
       axis: decl.axis,
       spec: waveSpec,
       scale,
-      span: decl.span,
     });
   }
   return result;
@@ -1093,10 +1090,10 @@ const validateMotionHeader = (s: LowerScope, decl: AssetMotionDecl) => {
   const durVal = req(p.get('duration'), 'second');
   const fpsVal = req(p.get('fps'), 'integer');
   const restField = p.get('rest_relative');
-  const restVal = restField ? req(restField, 'bool') : assetBooleanValue(true);
+  const restVal = restField ? req(restField, 'bool') : null;
   const duration = durVal?.kind === 'number' && durVal.type === 'second' ? durVal : null;
   const fps = fpsVal?.kind === 'number' && fpsVal.type === 'integer' ? fpsVal : null;
-  const restRelative = restVal?.kind === 'boolean' ? restVal : null;
+  const restValid = !restField || (restVal?.kind === 'boolean' && restVal.value === true);
   if (!duration || duration.value.numerator <= 0n)
     s.issue(decl.span, 'asset.invalid-motion-duration', 'Motion duration must be positive.');
   const fpsInt = exactInt(fps, 'integer');
@@ -1106,7 +1103,7 @@ const validateMotionHeader = (s: LowerScope, decl: AssetMotionDecl) => {
       'asset.invalid-motion-fps',
       `Motion fps must be an integer from 1 through ${ASSET_BUDGET.motionFps}.`,
     );
-  if (restRelative?.value !== true)
+  if (!restValid)
     s.issue(
       decl.span,
       'asset.motion-space',
@@ -1125,14 +1122,14 @@ const validateMotionHeader = (s: LowerScope, decl: AssetMotionDecl) => {
       docsHint('animation'),
       loopName ? choices(loopName, allowed) : undefined,
     );
-  if (!duration || !fps || !restRelative || !loop) return null;
+  if (!duration || !fps || (restField && restVal?.kind !== 'boolean') || !loop) return null;
   if (!withinFrameBudget(duration.value, fps.value))
     return s.fail(
       p.get('duration')?.span ?? decl.span,
       'asset.motion-frame-limit',
       `Motion duration at its fps must not exceed ${ASSET_BUDGET.motionFrames} frames.`,
     );
-  return { duration, fps: fps as AssetIntegerValue, loop, purpose, restRelative };
+  return { duration, fps: fps as AssetIntegerValue, loop, purpose };
 };
 
 const readExpressionEntry = (
@@ -1223,11 +1220,10 @@ const buildPose = (s: LowerScope, rig: TypedRigContract, pose: AssetPoseDecl): T
     const val = evaluateChannelValue(s, e.property, e.value);
     if (val) entries.push({ target: e.target, property: e.property, value: val, span: e.span });
   }
-  return { id: pose.id, entries, span: pose.span };
+  return { id: pose.id, entries };
 };
 
 export type ModulePose = {
-  symbol: AssetSymbolId;
   rig: string;
   pose: TypedPose;
 };
@@ -1237,7 +1233,7 @@ export const buildModulePose = (s: LowerScope, entry: AssemblyEntry): ModulePose
   if (decl.kind !== 'pose') return null;
   const rig = readRigContract(s, decl.rig)?.value;
   if (!rig) return null;
-  return { symbol: entry.symbol, rig: rig.symbol.key, pose: buildPose(s, rig, decl) };
+  return { rig: rig.symbol.key, pose: buildPose(s, rig, decl) };
 };
 
 export const buildMotion = (
@@ -1281,7 +1277,7 @@ export const buildMotion = (
         ? [{ start: toFloat(st), end: toFloat(et) }]
         : [];
     });
-    return { limb: ik.limb, footLocks, span: ik.span };
+    return { limb: ik.limb, footLocks };
   });
   const layers = buildLayers(m, decl.layers);
   validateGaitBindings(s, layers, iks);
@@ -1306,7 +1302,6 @@ export const buildMotion = (
     fps: header.fps,
     loop: header.loop,
     ...(header.purpose && { purpose: header.purpose }),
-    restRelative: header.restRelative,
     requiredJoints: requiredJoints(s, rig, decl),
     source: readMotionSource(s, rig, propMap(decl.properties).get('travel')),
     tracks: collectMotionTracks(m, decl.tracks),

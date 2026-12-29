@@ -18,27 +18,19 @@ import {
   fractionToFloat,
   nullRecord,
   resolveChain,
-  type AssetIntegerValue,
+  type AssetExactFrame,
   type AssetSymbolId,
   type TypedAssetAssembly,
   type TypedAssetUse,
   type TypedAssemblyConnection,
   type TypedComponent,
-  type TypedFrame,
   type TypedHitZone,
   type TypedMotion,
   type TypedRigContract,
   type TypedRigIkLimb,
   type TypedSkeleton,
-  type TypedSocketContract,
 } from '../ir';
-import {
-  assetExactNumber,
-  assetNumberValue,
-  dottedExprName,
-  toAssetCanonicalNumber,
-  type AssetValue,
-} from '../value';
+import { dottedExprName, toAssetCanonicalNumber, type AssetValue } from '../value';
 import { buildProfiles } from './motion';
 import {
   collectRecord,
@@ -54,7 +46,7 @@ import {
 export const buildSocketContract = (
   s: LowerScope,
   entry: AssemblyEntry,
-): TypedSocketContract | null => {
+): 'right' | 'left' | null => {
   const decl = entry.declaration as AssetSocketContractDecl;
   const frame = s.frame(decl.frame, decl.handedness, decl.span);
   if (!frame) return null;
@@ -64,7 +56,7 @@ export const buildSocketContract = (
       'asset.socket-contract-origin',
       'Socket contract frames must have an exact zero origin.',
     );
-  return { symbol: entry.symbol, handedness: decl.handedness, frame, span: decl.span };
+  return decl.handedness;
 };
 
 const readJointLimits = (
@@ -321,7 +313,7 @@ type RestFrame = {
   readonly z: readonly [number, number, number];
 };
 
-const composeBindFrame = (parent: RestFrame, bind: TypedFrame): RestFrame => {
+const composeBindFrame = (parent: RestFrame, bind: AssetExactFrame): RestFrame => {
   const ox = fractionToFloat(bind.origin[0]);
   const oy = fractionToFloat(bind.origin[1]);
   const oz = fractionToFloat(bind.origin[2]);
@@ -342,7 +334,7 @@ const composeBindFrame = (parent: RestFrame, bind: TypedFrame): RestFrame => {
 const validateSkeletonIkLimbs = (
   s: LowerScope,
   rig: TypedRigContract,
-  binds: Readonly<Record<string, TypedFrame>>,
+  binds: Readonly<Record<string, AssetExactFrame>>,
   span: SourceSpan,
 ): void => {
   const limbs = Object.values(rig.ikLimbs);
@@ -402,7 +394,6 @@ const buildRigAnchors = (
       ...(a.role && { role: a.role }),
       joint,
       offset: (a.offset && s.vec3(a.offset, 'vec3<unit>')) || ([0, 0, 0] as const),
-      span: a.span,
     };
   });
 
@@ -424,7 +415,7 @@ const buildChains = (
       );
       if (id !== null) ids.push(id);
     }
-    if (!ch.bounds) return { id: ch.id, joints: ids, span: ch.span };
+    if (!ch.bounds) return { id: ch.id, joints: ids };
     const [min, max] = ch.bounds.map((expr) => Number(exactInt(s.num(expr, 'integer'), 'integer')));
     if (!min || min < 1 || min > ids.length || max !== ids.length)
       return s.badProp(ch.span, 'Chain requires 1 <= minimum <= maximum and one joint per slot.');
@@ -437,7 +428,7 @@ const buildChains = (
         );
       bounded.add(id);
     }
-    return { id: ch.id, minimum: min, joints: ids, span: ch.span };
+    return { id: ch.id, minimum: min, joints: ids };
   });
 };
 
@@ -509,7 +500,7 @@ export const buildRigContract = (s: LowerScope, entry: AssemblyEntry): TypedRigC
       'Rig sockets must bind one local semantic joint.',
     );
     if (!res) return null;
-    const lf = s.frame(sk.frame, res.value.handedness, sk.span);
+    const lf = s.frame(sk.frame, res.value, sk.span);
     return lf && joint
       ? {
           contract: res.entry.symbol,
@@ -534,7 +525,6 @@ export const buildRigContract = (s: LowerScope, entry: AssemblyEntry): TypedRigC
   return frame
     ? {
         symbol: entry.symbol,
-        frame,
         handedness: decl.handedness,
         profiles: buildProfiles(s, decl.profiles),
         masks: buildMasks(s, decl, joints),
@@ -544,7 +534,6 @@ export const buildRigContract = (s: LowerScope, entry: AssemblyEntry): TypedRigC
         chains,
         ikLimbs,
         anchors,
-        span: decl.span,
       }
     : null;
 };
@@ -694,7 +683,7 @@ export const buildSkeleton = (s: LowerScope, entry: AssemblyEntry): TypedSkeleto
   const resolved = readRigContract(s, decl.implements);
   if (!resolved) return null;
   const rig = resolved.value;
-  const binds = nullRecord<TypedFrame>();
+  const binds = nullRecord<AssetExactFrame>();
   for (const b of decl.binds) {
     if (binds[b.joint] !== undefined)
       s.dup(b.span, 'asset.duplicate-skeleton-bind', 'Skeleton joint', b.joint, 'bound');
@@ -713,7 +702,7 @@ export const buildSkeleton = (s: LowerScope, entry: AssemblyEntry): TypedSkeleto
   validateSkeletonIkLimbs(s, concrete, binds, decl.span);
   validateGrips(s, concrete, binds);
   const reference = decl.reference && s.resolve(decl.reference, 'skeleton')?.symbol;
-  return { symbol: entry.symbol, rig: concrete, binds, reference, span: decl.span };
+  return { symbol: entry.symbol, rig: concrete, binds, reference };
 };
 
 // ── Asset assembly ───────────────────────────────────────────────────────────────────────────
@@ -1031,9 +1020,6 @@ const buildAssemblySettings = (
     }
   }
   return {
-    density: validDensity
-      ? (density as AssetIntegerValue)
-      : (assetNumberValue(assetExactNumber(0n, 1n, 'plain')) as AssetIntegerValue),
     forward: st?.forward ?? null,
     profile: st?.profile ?? null,
     ...(st?.budgetProfile && { budgetProfile: st.budgetProfile }),
