@@ -803,7 +803,7 @@ export interface RegionalHeader {
 export type RegionalContact = readonly [owner: string, x: number, y: number, z: number];
 export type RegionalSupport =
   { mode: 'floating' } | { mode: 'contact'; cells: readonly RegionalContact[] };
-export const REGIONAL_CONTACT_LIMIT = 100000;
+const REGIONAL_CONTACT_LIMIT = 100000;
 
 export function checkRegionalSupport(s: RegionalSupport) {
   if (s?.mode === 'floating' && Object.keys(s).length === 1) return;
@@ -851,6 +851,67 @@ export interface RegionalPlacement {
   readonly z: number;
   readonly y: number;
   readonly turn: 0 | 1 | 2 | 3;
+}
+
+function regionalPrerequisites(
+  p: RegionalPlacement,
+  placements: ReadonlyMap<string, RegionalPlacement>,
+  header: RegionalHeader,
+) {
+  const owners = new Set<string>();
+  if (p.support.mode === 'floating') return owners;
+  const { minTx, minTz, maxTx, maxTz } = header.bounds;
+  for (const [owner, x, y, z] of p.support.cells) {
+    if (!owner) {
+      const tx = Math.floor(x / header.tileBlocks),
+        tz = Math.floor(z / header.tileBlocks);
+      if (
+        tx < minTx ||
+        tz < minTz ||
+        tx >= maxTx ||
+        tz >= maxTz ||
+        y < Math.floor(header.floorTick / 2) ||
+        y > 16383
+      )
+        throw new Error('Invalid terrain contact for ' + p.id);
+      continue;
+    }
+    const site = placements.get(owner);
+    const size = site && header.archetypes[site.archetype]?.voxels?.size;
+    if (!size || Math.min(x, y, z) < 0 || x >= size[0] || y >= size[1] || z >= size[2])
+      throw new Error('Unknown support for ' + p.id);
+    owners.add(owner);
+  }
+  return owners;
+}
+
+/** Bind against the complete owner set once, before exposing a generation. */
+export function regionalSupportOrder(
+  placements: ReadonlyMap<string, RegionalPlacement>,
+  header: RegionalHeader,
+) {
+  const after = new Map<string, Set<string>>();
+  const waiting = new Map<string, number>();
+  const ready: RegionalPlacement[] = [];
+  for (const p of placements.values()) {
+    const owners = regionalPrerequisites(p, placements, header);
+    for (const owner of owners) {
+      const children = after.get(owner) ?? new Set<string>();
+      children.add(p.id);
+      after.set(owner, children);
+    }
+    const count = owners.size;
+    if (count) waiting.set(p.id, count);
+    else ready.push(p);
+  }
+  for (const p of ready)
+    for (const id of after.get(p.id) ?? []) {
+      const n = waiting.get(id)! - 1;
+      waiting.set(id, n);
+      if (!n) ready.push(placements.get(id)!);
+    }
+  if (ready.length !== placements.size) throw new Error('Cyclic placement support');
+  return ready;
 }
 
 /**

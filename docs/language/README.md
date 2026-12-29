@@ -818,6 +818,13 @@ Buildings on the lots of a zone. A zone that places structures states walk_width
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
+| `mount` | `{"kind":"enum","values":["floor","ceiling","north","east","south","west","floating"]}` | true | — | Contact normal, or floating for an explicit free transform. When written, needs at. |
+| `owner` | `{"kind":"ref","target":"local"}` | true | — | The single placement carrying this contact. When written, needs at. |
+| `search` | `{"kind":"vec2","unit":"block","min":-16383,"max":16383}` | true | — | Inclusive signed vertical offsets from at, in whole blocks. Closest first, lower first on ties. When written, needs at. |
+| `clearance` | `{"kind":"number","unit":"block","min":0,"max":16383}` | true | — | Free height beyond the structure, below for a ceiling mount. |
+| `join` | `{"kind":"enum","values":["bridge","stairs","column","hanging"]}` | true | — | Join two sockets with repeated copies of the structure. When written, needs start and end. |
+| `start` | `{"kind":"tag"}` | true | — | First place.socket of a join. When written, needs join. |
+| `end` | `{"kind":"tag"}` | true | — | Last place.socket of a join. When written, needs join. |
 | `at` | `{"kind":"vec3","unit":"block"}` | true | — | Fixed world origin of one structure, in blocks from the domain centre. |
 | `turn` | `{"kind":"number","integer":true,"unit":"plain","min":0,"max":3}` | true | — | Quarter turns from south towards east. When written, needs at. |
 | `in` | `{"kind":"ref","target":"local"}` | false | — | Local zone block where structures are placed. |

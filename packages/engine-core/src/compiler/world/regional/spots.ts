@@ -1,5 +1,5 @@
 /** Whether a prop or actor fits at a place, and putting it there. */
-import { padBinding } from '../support';
+import { binding } from '../support';
 import type { WorldBlockIntent } from '../../../project/world/intent';
 import { MIN_VANILLA_HEADROOM_BLOCKS } from '../../structure/interior/contract';
 import type { WorldActorBehaviour } from '../../../project/world/intent';
@@ -54,11 +54,15 @@ export const beside = (item: Setting, x: number, z: number, away: CardinalDir): 
 };
 
 /** The record of an item with its footprint from a spot on, at height `y`. */
-export const placed = (item: Setting, spot: Spot, y: number, size: Sides): PlacedObject => {
+export const placed = (
+  item: Setting,
+  spot: Spot,
+  y: number,
+  size: Sides,
+): Omit<PlacedObject, 'binding'> => {
   const { x, z, facing } = spot;
   const hanging = item.hulls ? [] : hangingOf(item.size, facing, size);
   return {
-    binding: padBinding(boxAt(size, x, z), facing, y, item.support, item.size.heightTicks),
     id: `${item.block.symbol}:${x}:${z}`,
     kind: item.kind,
     blockSymbol: item.block.symbol,
@@ -71,6 +75,45 @@ export const placed = (item: Setting, spot: Spot, y: number, size: Sides): Place
     behaviour: item.behaviour,
   };
 };
+
+function grounded(
+  reserved: Reservations,
+  item: Setting,
+  spot: Spot,
+  y: number,
+  size: Sides,
+): PlacedObject {
+  const object = placed(item, spot, y, size);
+  const box = object.footprint,
+    grid = reserved.ground.grid;
+  const cells = [];
+  for (let x = box.minX; x <= box.maxX; x++)
+    for (let z = box.minZ; z <= box.maxZ; z++) {
+      let u = x,
+        v = z,
+        i = reserved.index(u, v);
+      if (item.support === 'shore' && grid.water[i]) {
+        u -= spot.facing.dx;
+        v -= spot.facing.dz;
+        if (u >= box.minX && u <= box.maxX && v >= box.minZ && v <= box.maxZ) continue;
+        i = reserved.index(u, v);
+      }
+      const level = grid.water[i] ? grid.waterLevelTicks[i]! : reserved.level[i]!;
+      cells.push({ x: u, y: Math.floor((level - 1) / 2), z: v });
+    }
+  return {
+    ...object,
+    binding: binding(
+      box,
+      spot.facing,
+      [y, y],
+      item.size.heightTicks,
+      item.support,
+      { x: 0, y: 1, z: 0 },
+      cells,
+    ),
+  };
+}
 
 /** Whether a crown with its underside at this tick leaves a walker room over a cell it reaches. */
 const roomUnder = ({ mask, level, room }: Reservations, at: number, underside: number): boolean =>
@@ -94,7 +137,10 @@ export const objectAt = (
   if (item.hulls) {
     const level = berthLevel(reserved, item.hulls, item.support, spot);
     if (level === null) return null;
-    return { ...placed(item, spot, level, hullOf(item.hulls, facing)), waterline: true };
+    return {
+      ...grounded(reserved, item, spot, level, hullOf(item.hulls, facing)),
+      waterline: true,
+    };
   }
   const size = turned(item.size, facing);
   const y = reservedPatch(reserved, x, z, item.support, open);
@@ -112,7 +158,7 @@ export const objectAt = (
   // A thing of the shore is delivered facing the water, whatever way it was tried.
   const side = item.support === 'shore' ? waterSide(reserved, boxAt(size, x, z)) : facing;
   if (!side) return null;
-  const object = placed(item, { x, z, facing: side }, y, size);
+  const object = grounded(reserved, item, { x, z, facing: side }, y, size);
   const room = object.hanging?.every(([dx, dz, ticks]) =>
     roomUnder(reserved, reserved.index(x + dx, z + dz), y + ticks),
   );

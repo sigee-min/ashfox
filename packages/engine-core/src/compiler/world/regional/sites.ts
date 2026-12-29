@@ -3,7 +3,7 @@ import { OUTWARD } from '../../../project/world/intent/packRead';
 import { cellIndices, readCell } from '../../structure/bricks';
 import type { Bounds2, QuarterTurn } from '../frontage';
 import type { WalkCell } from '../access';
-import { binding, patch } from '../support';
+import { binding, patch, type SupportCell } from '../support';
 import { turnedCell, solidTicks } from './shape';
 import { socket } from './portal';
 import { contentOf } from './lookup';
@@ -15,7 +15,6 @@ import {
   type House,
   type PlacedStructure,
   type RegionalInput,
-  type SupportCell,
   type ZonePlan,
 } from './types';
 
@@ -214,6 +213,7 @@ function resolveSite(
   owner: Owner | undefined,
   id: string,
   ordinal: number,
+  height: number,
 ): PlacedStructure {
   const box = footprint(site, house);
   const normal = mountNormal(block);
@@ -221,20 +221,21 @@ function resolveSite(
   const { rotation, origin } = site;
   const interval = [origin.y + 2 * a, origin.y + 2 * b] as const;
   const clearance = block.clearance ?? 0;
+  const floating = block.mount === 'floating';
+  const below = normal.y < 0 || floating ? clearance : 0;
+  const above = normal.y < 0 ? 0 : clearance;
   const facing = directions[rotation];
   const frame = { interval, clearance, footprint: box, facing };
   const offset = 2 * (house.grid.originY ?? 0);
-  const height = occupiedHeight(house);
   if (!height) reject(block, 'has no occupied cells');
   for (const y of heights(space, owner, block, box, normal, origin, offset, height, interval)) {
     if (y < interval[0] || y > interval[1]) continue;
     const bottomTick = y + offset,
       topTick = bottomTick + height;
-    const low = bottomTick - (normal.y < 0 ? clearance : 0),
-      high = topTick + (normal.y < 0 ? 0 : clearance);
+    const low = bottomTick - below,
+      high = topTick + above;
     if (!free(space, box, low, high)) continue;
     const position = { ...origin, y };
-    const floating = block.mount === 'floating';
     const contacts =
       site.anchors ?? (floating ? [] : supports(space, owner, box, normal, bottomTick, topTick));
     if (!floating && !contacts.length) continue;
@@ -277,6 +278,8 @@ function span(
     const { owner, block: source } = endpoint(ref);
     const port = socket(owner.site, owner.house.grid, source, ref.split('.')[1]!);
     if (!port) return reject(block, 'needs a unique exterior socket at ' + ref);
+    if (!patch(ownerRuns(owner, port.x, port.z), port.y, port.y, false, 0))
+      reject(block, 'requires a solid landing at ' + ref);
     return { ...port, cell: contact(owner, port.x, port.y - 1, port.z) };
   };
   const a = landing(block.start!),
@@ -309,9 +312,11 @@ function span(
   const anchors = [a.cell, b.cell];
   return Array.from({ length: repeats }, (_, i) => {
     const run = vertical ? 1 : 1 + i * step;
+    const sag =
+      block.join === 'hanging' ? Math.min(i, repeats - 1 - i, Math.floor(repeats / 4)) : 0;
     const rise = vertical
       ? Math.min(a.y, b.y) + i * step
-      : a.y + Math.round((dy * i) / Math.max(1, repeats - 1)) - 2 * height;
+      : a.y + Math.round((dy * i) / Math.max(1, repeats - 1)) - 2 * height - sag;
     const x = a.x + run * a.dx - Math.floor(width / 2) * a.dz,
       z = a.z + run * a.dz + Math.floor(width / 2) * a.dx;
     return { origin: { x, z, y: rise - 2 * (house.grid.originY ?? 0) }, rotation, anchors };
@@ -363,6 +368,7 @@ export function resolveSites(
             rotation: (block.turn ?? 0) as QuarterTurn,
           },
         ];
+    const height = occupiedHeight(house);
     sites.forEach((site, i) => {
       const box = footprint(site, house);
       const id = [
@@ -373,7 +379,7 @@ export function resolveSites(
         box.minZ,
         ...(block.join ? [i] : []),
       ].join(':');
-      const result = resolveSite(space, house, block, site, owner, id, i);
+      const result = resolveSite(space, house, block, site, owner, id, i, height);
       structures.push(result);
       remember(result);
     });

@@ -1,6 +1,22 @@
 import type { Bounds2, LotSupport, UsableGrid } from './frontage/types';
 import type { CardinalDir, WalkCell } from './access';
-import type { ResolvedSupport, SupportCell } from './regional/types';
+export type SupportCell = WalkCell & { readonly owner?: string };
+export type ResolvedSupport = {
+  readonly interval: readonly [number, number];
+  readonly facing: CardinalDir;
+  readonly footprint: Bounds2;
+  readonly clearance: number;
+} & (
+  | { readonly mode: 'floating'; readonly origin: WalkCell }
+  | {
+      readonly mode: 'contact';
+      readonly predicate: LotSupport | 'socket';
+      readonly normal: WalkCell;
+      readonly tangent: WalkCell;
+      readonly contacts: readonly [SupportCell, ...SupportCell[]];
+    }
+);
+
 import type { Run } from './regional/volume';
 
 /** A signed contact interval is inclusive. Query the exposed face, never the column maximum. */
@@ -67,17 +83,4 @@ export function binding(
     tangent,
     contacts: [first, ...rest],
   };
-}
-
-export function padBinding(
-  box: Bounds2,
-  facing: CardinalDir,
-  y: number,
-  predicate: LotSupport,
-  height: number,
-) {
-  const cells: SupportCell[] = [];
-  for (let x = box.minX; x <= box.maxX; x++)
-    for (let z = box.minZ; z <= box.maxZ; z++) cells.push({ x, y: Math.floor((y - 1) / 2), z });
-  return binding(box, facing, [y, y], height, predicate, { x: 0, y: 1, z: 0 }, cells);
 }

@@ -106,7 +106,7 @@ X와 Z는 로컬 (0, 0) 칸의 위치이고 Y는 구조물의 기준 높이입�
 높이가 정확히 맞아야 합니다. 지붕이나 벽에 붙일 때는 `owner`에 받칠 구조물 하나를
 지정합니다. 여러 개가 일치하거나 순환 참조가 있으면 빌드가 실패합니다.
 
-```ashfox
+```text
 place orchard {
   in = keep; use = p.garden; count = 1;
   at = (-45b, 43b, -2b); owner = citadel;

@@ -1145,6 +1145,81 @@ pub struct RegionalPlacement {
     pub turn: u8,
 }
 
+impl RegionalHeader {
+    /// Resolve a complete finest-level placement set in prerequisite order.
+    /// The order of tiles, page residency and camera distance play no part.
+    pub fn order_placements(
+        &self,
+        placements: Vec<RegionalPlacement>,
+    ) -> Result<Vec<RegionalPlacement>, RegionalError> {
+        let mut ids = HashMap::with_capacity(placements.len());
+        for (i, p) in placements.iter().enumerate() {
+            if ids.insert(p.id.as_str(), i).is_some() {
+                return fail("duplicate placement");
+            }
+        }
+        let mut after = vec![Vec::new(); placements.len()];
+        let mut waiting = vec![0usize; placements.len()];
+        let mut ready = Vec::new();
+        for (i, p) in placements.iter().enumerate() {
+            if let RegionalSupport::Contact { cells } = &p.support {
+                for (owner, x, y, z) in cells {
+                    if owner.is_empty() {
+                        let side = i64::from(self.tile_blocks);
+                        let tx = i64::from(*x).div_euclid(side);
+                        let tz = i64::from(*z).div_euclid(side);
+                        let b = self.bounds;
+                        if !(i64::from(b.min_tx)..i64::from(b.max_tx)).contains(&tx)
+                            || !(i64::from(b.min_tz)..i64::from(b.max_tz)).contains(&tz)
+                            || !(self.floor_tick.div_euclid(2)..=16383).contains(y)
+                        {
+                            return fail("invalid terrain support");
+                        }
+                        continue;
+                    }
+                    let Some(&source) = ids.get(owner.as_str()) else {
+                        return fail("unknown placement owner");
+                    };
+                    let Some(d) = self
+                        .archetypes
+                        .get(placements[source].archetype)
+                        .and_then(|a| a.voxels.as_ref())
+                    else {
+                        return fail("unknown support grid");
+                    };
+                    if [*x, *y, *z].into_iter().enumerate().any(|(axis, v)| {
+                        v < 0 || i64::from(v) >= d.tables["size"][axis].as_i64().unwrap_or(0)
+                    }) {
+                        return fail("invalid support cell");
+                    }
+                    if after[source].last() != Some(&i) {
+                        after[source].push(i);
+                        waiting[i] += 1;
+                    }
+                }
+            }
+            if waiting[i] == 0 {
+                ready.push(i)
+            }
+        }
+        let mut rows = placements.into_iter().map(Some).collect::<Vec<_>>();
+        let mut ordered = Vec::with_capacity(rows.len());
+        while let Some(i) = ready.pop() {
+            ordered.push(rows[i].take().expect("placement dequeued once"));
+            for &child in &after[i] {
+                waiting[child] -= 1;
+                if waiting[child] == 0 {
+                    ready.push(child)
+                }
+            }
+        }
+        if ordered.len() != rows.len() {
+            return fail("cyclic placement support");
+        }
+        Ok(ordered)
+    }
+}
+
 /// One kind of small plant of a finest tile.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -386,8 +386,10 @@ class VoxelSlot {
       after.call(mesh, ...args);
     };
   }
-  private show() {
-    for (const [surface, mesh] of this.meshes) mesh.visible = this.live.has(surface);
+  private attached = true;
+  show(attached = this.attached) {
+    this.attached = attached;
+    for (const [surface, mesh] of this.meshes) mesh.visible = attached && this.live.has(surface);
   }
   publish() {
     const old = this.live;
@@ -465,6 +467,13 @@ class VoxelArena implements VoxelPageSink {
       throw new Error('Voxel trim capacity exceeded');
     this.trims.add(source);
     return new VoxelTrimPlacement(source);
+  }
+  supportChanged(changed: ReadonlyMap<bigint, boolean>) {
+    for (const slot of this.slots) {
+      if (!slot) continue;
+      const attached = changed.get(slot.draw.frame.id);
+      if (attached !== undefined) slot.show(attached);
+    }
   }
   carriers(placement: VoxelTrimPlacement, id: number) {
     const change = placement.carrier(id);

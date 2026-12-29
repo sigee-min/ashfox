@@ -19,7 +19,7 @@ const FACES = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] } as 
 
 /** The ticks of a face that a thing may hang on. */
 export interface Face {
-  readonly cell: (tick: number) => import('./types').SupportCell;
+  readonly cell: (tick: number) => import('../support').SupportCell;
   readonly low: number;
   readonly high: number;
 }

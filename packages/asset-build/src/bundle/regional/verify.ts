@@ -12,6 +12,7 @@ import {
   regionalIndexFile,
   checkRegionalSections,
   checkRegionalSupport,
+  regionalSupportOrder,
   joinRegionalFile,
   readRegionalHeader,
   readRegionalLine,
@@ -185,46 +186,9 @@ export const verifyGeneration = async (
     refuse('the tiles do not add up to the roots');
   }
   if (checkGround) {
-    verifySupports(placements, header);
+    regionalSupportOrder(placements, header);
     const tasks = grounds.map((ground) => ({ ...ground, built: supportsFor(ground, built) }));
     assertGrounds(tasks, await checkGround(tasks));
   }
   return files;
 };
-
-function verifySupports(
-  placements: ReadonlyMap<string, RegionalPlacement>,
-  header: RegionalHeader,
-) {
-  for (const { id, support } of placements.values()) {
-    if (support.mode !== 'contact') continue;
-    for (const [owner, x, y, z] of support.cells) {
-      if (!owner) {
-        const { minTx, maxTx, minTz, maxTz } = header.bounds;
-        const tx = Math.floor(x / header.tileBlocks),
-          tz = Math.floor(z / header.tileBlocks);
-        if (
-          tx < minTx ||
-          tz < minTz ||
-          tx >= maxTx ||
-          tz >= maxTz ||
-          y < Math.floor(header.floorTick / 2) ||
-          y > 16383
-        )
-          refuse('invalid terrain contact for ' + id);
-        continue;
-      }
-      const site = placements.get(owner);
-      const size = site && header.archetypes[site.archetype]?.voxels?.size;
-      if (
-        !size ||
-        owner === id ||
-        Math.min(x, y, z) < 0 ||
-        x >= size[0] ||
-        y >= size[1] ||
-        z >= size[2]
-      )
-        refuse('unknown support for ' + id);
-    }
-  }
-}

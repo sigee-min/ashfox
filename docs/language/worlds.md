@@ -158,7 +158,7 @@ tries faces within those signed offsets from Y, nearest first and lower first on
 Without a search the height must match exactly. Name one supporting placement with
 `owner` to stand on its roof or hang from its wall. Cycles and ambiguous owners fail.
 
-```ashfox
+```text
 place orchard {
   in = keep; use = p.garden; count = 1;
   at = (-45b, 43b, -2b); owner = citadel;

@@ -2,12 +2,12 @@ ashfox 1
 structure spire {
   import "std/structure/block/solids" as stone;
   seed = 417;
-  size = (3b, 4b, 3b);
+  size = (3b, 3b, 3b);
   palette {
     base = stone.block_mossy_cobblestone;
     point = stone.block_calcite;
   }
   box { from = (0b, 0b, 0b); to = (2b, 0b, 2b); block = base; }
-  box { from = (1b, 0b, 1b); to = (1b, 3b, 1b); block = point; }
+  box { from = (1b, 0b, 1b); to = (1b, 2b, 1b); block = point; }
   box { from = (1b, 1b, 0b); to = (1b, 1b, 2b); block = base; }
 }

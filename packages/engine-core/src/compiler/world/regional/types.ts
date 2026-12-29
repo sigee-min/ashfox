@@ -45,22 +45,7 @@ export type ObjectSource =
     })
   | StructureShapeGrid;
 export type Support = WorldBlockIntent<'place'>['support'];
-export type SupportCell = WalkCell & { readonly owner?: string };
-export type ResolvedSupport = {
-  readonly interval: readonly [number, number];
-  readonly facing: CardinalDir;
-  readonly footprint: Bounds2;
-  readonly clearance: number;
-} & (
-  | { readonly mode: 'floating'; readonly origin: WalkCell }
-  | {
-      readonly mode: 'contact';
-      readonly predicate: Support | 'socket';
-      readonly normal: WalkCell;
-      readonly tangent: WalkCell;
-      readonly contacts: readonly [SupportCell, ...SupportCell[]];
-    }
-);
+import type { ResolvedSupport } from '../support';
 
 export interface RegionalInput {
   readonly intent: WorldIntent;
