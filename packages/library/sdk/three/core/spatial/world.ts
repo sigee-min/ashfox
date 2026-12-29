@@ -270,6 +270,10 @@ export class SpatialWorld {
         check();
         return reader.query(q);
       },
+      mediumAt: (...args: Parameters<SpatialWorld['mediumAt']>) => {
+        check();
+        return reader.mediumAt(...args);
+      },
       workers: () => {
         check();
         const revision = reader.workerRevision(drop, coverage?.revision);
@@ -287,7 +291,7 @@ export class SpatialWorld {
     });
   }
 
-  batch<T>(read: (world: Pick<SpatialWorld, 'query' | 'epoch' | 'revision'>) => T) {
+  batch<T>(read: (world: Pick<SpatialWorld, 'query' | 'mediumAt' | 'epoch' | 'revision'>) => T) {
     const reader = this.pin();
     try {
       return read(reader);
@@ -367,10 +371,7 @@ export class SpatialWorld {
     hit.layer = p.layer;
     hit.frame = p.frame;
     hit.surface = p.surface;
-    hit.medium =
-      p.layer === 'water' && typeof p.surface === 'number'
-        ? p.entity.body.media?.[p.surface]
-        : undefined;
+    hit.medium = p.medium;
     hit.interval = [p.min[1], p.max[1]];
     hit.distance = h.distance;
     hit.startOverlap = h.distance === 0;

@@ -8,7 +8,7 @@ import {
 type Feature = ReturnType<typeof spatialFeatures> extends Generator<infer F> ? F : never;
 type ProxyBounds = { min: [number, number, number]; max: [number, number, number] };
 export interface SpatialProxy
-  extends ProxyBounds, Pick<Feature, 'layer' | 'surface' | 'frame' | 'points'> {
+  extends ProxyBounds, Pick<Feature, 'layer' | 'surface' | 'medium' | 'frame' | 'points'> {
   readonly id: string;
   readonly entity: Pick<SpatialInstance, 'id' | 'velocityAt'>;
   aligned: boolean;
@@ -151,6 +151,7 @@ export function indexInstances(
       proxies.push({
         layer: f.layer,
         surface: f.surface,
+        medium: f.medium,
         frame: f.frame,
         points: fixed && aligned ? emptyCorners : f.points,
         update: fixed ? undefined : f.update,

@@ -487,6 +487,8 @@ export function* spatialFeatures(
       index: i,
       layer,
       surface,
+      medium:
+        layer === 'water' && typeof surface === 'number' ? entity.body.media?.[surface] : undefined,
       frame,
       ...project(corners(scale3([x, y, z], scale), scale3([u, v, w], scale)), frame),
     };
@@ -497,6 +499,7 @@ export function* spatialFeatures(
       index: i + entity.body.boxes.length,
       layer: 'model' as const,
       surface: s.bone,
+      medium: undefined,
       frame: s.bone,
       ...project(points, s.bone),
     };
@@ -531,11 +534,10 @@ function inspect(
       entity: entity.id,
       layer: f.layer,
       surface: f.surface,
-      ...(f.layer === 'water' &&
-        typeof f.surface === 'number' && {
-          medium: entity.body.media?.[f.surface],
-          interval: [points[0]![1] + query.origin[1], points[7]![1] + query.origin[1]] as const,
-        }),
+      ...(f.medium && {
+        medium: f.medium,
+        interval: [points[0]![1], points[7]![1]] as const,
+      }),
       frame: f.frame,
       point,
       distance,
