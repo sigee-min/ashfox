@@ -2,13 +2,12 @@
  * Portable linear Color Script and physical look contract (Layer 1 spec SSOT).
  *
  * Sole authority for the muted palette, stable material IDs, ordered linear
- * luminance bands, 70/20/10 area masks, mip semantics, stage lighting,
+ * luminance bands, 70/20/10 area masks, mip semantics,
  * continuous clear-air atmosphere, contact visibility and moisture
  * response shared by TypeScript and Rust SDKs.
  */
 import { STOCK_ART_TARGETS } from './quality.ts';
 export { STOCK_ART_TARGETS };
-import { WORLD_TIME_STAGES, type WorldTimeStage } from './timeStages.ts';
 import { isWireRecord, wireRecordError, wireRequired, type WireTable } from './wire.ts';
 
 export type ArtDirectionRgb = readonly [number, number, number];
@@ -104,7 +103,6 @@ export const ART_DIRECTION_WIRE_NAMES = Object.freeze({
   areaMasks: 'areaMasks',
   mipSemantics: 'mipSemantics',
   palette: 'palette',
-  stages: 'stages',
   atmosphere: 'atmosphere',
   contact: 'contact',
   moisture: 'moisture',
@@ -156,17 +154,6 @@ export interface ArtDirectionMipSemantics {
   readonly alpha: 'coverage_preserving_mips';
   readonly maxLevelRule: 'floor_log2_max_dim';
   readonly requiresCompleteChain: true;
-}
-
-export interface ArtDirectionStageSpec {
-  readonly skyZenithRadiance: ArtDirectionRgb;
-  readonly skyHorizonRadiance: ArtDirectionRgb;
-  readonly skyIrradiance: ArtDirectionRgb;
-  readonly groundIrradiance: ArtDirectionRgb;
-  readonly directSpectralRatio: ArtDirectionRgb;
-  readonly skySpectralRatio: ArtDirectionRgb;
-  readonly sunElevationDeg: number;
-  readonly sunAzimuthDeg: number;
 }
 
 export interface ArtDirectionAtmosphereLayer {
@@ -224,13 +211,10 @@ export interface ArtDirectionContract {
   readonly areaMasks: ArtDirectionAreaMasks;
   readonly mipSemantics: ArtDirectionMipSemantics;
   readonly palette: readonly ArtDirectionMaterialSpec[];
-  readonly stages: Readonly<Record<WorldTimeStage, ArtDirectionStageSpec>>;
   readonly atmosphere: ArtDirectionAtmosphere;
   readonly contact: ArtDirectionContact;
   readonly moisture: ArtDirectionMoisture;
 }
-
-const ZERO_RGB: ArtDirectionRgb = Object.freeze([0, 0, 0] as const);
 
 export const ART_DIRECTION_LUMINANCE_BANDS: Readonly<Record<ArtDirectionBandId, ArtDirectionBand>> =
   Object.freeze({
@@ -257,63 +241,6 @@ export const ART_DIRECTION_MIP_SEMANTICS: ArtDirectionMipSemantics = Object.free
   maxLevelRule: 'floor_log2_max_dim',
   requiresCompleteChain: true,
 });
-
-const round12 = (value: number): number => Math.round(value * 1e12) / 1e12;
-
-const normalizeRatio = (rgb: ArtDirectionRgb): ArtDirectionRgb => {
-  const maxC = Math.max(rgb[0], rgb[1], rgb[2]);
-  return maxC === 0
-    ? ZERO_RGB
-    : Object.freeze([
-        round12(rgb[0] / maxC),
-        round12(rgb[1] / maxC),
-        round12(rgb[2] / maxC),
-      ] as const);
-};
-
-export const ART_DIRECTION_STAGES: Readonly<Record<WorldTimeStage, ArtDirectionStageSpec>> =
-  Object.freeze({
-    dawn: Object.freeze({
-      skyZenithRadiance: Object.freeze([0.16, 0.22, 0.38] as const),
-      skyHorizonRadiance: Object.freeze([0.62, 0.44, 0.34] as const),
-      skyIrradiance: Object.freeze([0.24, 0.28, 0.42] as const),
-      groundIrradiance: Object.freeze([0.22, 0.17, 0.12] as const),
-      directSpectralRatio: Object.freeze([1, 0.72, 0.46] as const),
-      skySpectralRatio: normalizeRatio([0.24, 0.28, 0.42]),
-      sunElevationDeg: 8,
-      sunAzimuthDeg: 95,
-    }),
-    noon: Object.freeze({
-      skyZenithRadiance: Object.freeze([0.2, 0.38, 0.72] as const),
-      skyHorizonRadiance: Object.freeze([0.62, 0.7, 0.78] as const),
-      skyIrradiance: Object.freeze([0.36, 0.42, 0.52] as const),
-      groundIrradiance: Object.freeze([0.32, 0.27, 0.21] as const),
-      directSpectralRatio: Object.freeze([1, 0.96, 0.9] as const),
-      skySpectralRatio: normalizeRatio([0.36, 0.42, 0.52]),
-      sunElevationDeg: 52,
-      sunAzimuthDeg: 210,
-    }),
-    golden_hour: Object.freeze({
-      skyZenithRadiance: Object.freeze([0.18, 0.26, 0.48] as const),
-      skyHorizonRadiance: Object.freeze([0.78, 0.52, 0.3] as const),
-      skyIrradiance: Object.freeze([0.26, 0.34, 0.52] as const),
-      groundIrradiance: Object.freeze([0.34, 0.24, 0.15] as const),
-      directSpectralRatio: Object.freeze([1, 0.64, 0.34] as const),
-      skySpectralRatio: normalizeRatio([0.26, 0.34, 0.52]),
-      sunElevationDeg: 18,
-      sunAzimuthDeg: 245,
-    }),
-    night: Object.freeze({
-      skyZenithRadiance: Object.freeze([0.015, 0.024, 0.052] as const),
-      skyHorizonRadiance: Object.freeze([0.032, 0.048, 0.088] as const),
-      skyIrradiance: Object.freeze([0.04, 0.06, 0.11] as const),
-      groundIrradiance: Object.freeze([0.028, 0.024, 0.02] as const),
-      directSpectralRatio: Object.freeze([0.76, 0.84, 1] as const),
-      skySpectralRatio: normalizeRatio([0.04, 0.06, 0.11]),
-      sunElevationDeg: 24,
-      sunAzimuthDeg: 315,
-    }),
-  });
 
 export const ART_DIRECTION_ATMOSPHERE: ArtDirectionAtmosphere = Object.freeze({
   clearAirM: STOCK_ART_TARGETS.clearAirMinM,
@@ -369,7 +296,6 @@ export const createArtDirectionContract = (
     areaMasks: ART_DIRECTION_AREA_MASKS,
     mipSemantics: ART_DIRECTION_MIP_SEMANTICS,
     palette,
-    stages: ART_DIRECTION_STAGES,
     atmosphere: ART_DIRECTION_ATMOSPHERE,
     contact: ART_DIRECTION_CONTACT,
     moisture: ART_DIRECTION_MOISTURE,
@@ -386,7 +312,6 @@ const CONTRACT_WIRE = {
   areaMasks: wireRequired('record'),
   mipSemantics: wireRequired('record'),
   palette: wireRequired('list'),
-  stages: wireRequired('record'),
   atmosphere: wireRequired('record'),
   contact: wireRequired('record'),
   moisture: wireRequired('record'),
@@ -407,16 +332,6 @@ const MATERIAL_WIRE = {
   emissionLinear: wireRequired('vec3'),
   ior: wireRequired('positive'),
   transmission: wireRequired('nonneg'),
-} as const;
-const STAGE_WIRE = {
-  skyZenithRadiance: wireRequired('vec3'),
-  skyHorizonRadiance: wireRequired('vec3'),
-  skyIrradiance: wireRequired('vec3'),
-  groundIrradiance: wireRequired('vec3'),
-  directSpectralRatio: wireRequired('vec3'),
-  skySpectralRatio: wireRequired('vec3'),
-  sunElevationDeg: wireRequired('finite'),
-  sunAzimuthDeg: wireRequired('finite'),
 } as const;
 const ATMOSPHERE_LAYER_WIRE = {
   id: wireRequired('text'),
@@ -751,70 +666,6 @@ const checkExactStringList = (got: unknown, expected: readonly string[], label: 
   }
 };
 
-const checkSpectralRatio = (
-  vec: ArtDirectionRgb,
-  source: ArtDirectionRgb | null,
-  label: string,
-): void => {
-  checkVec3Range(vec, 0, 1, label);
-  const maxC = Math.max(vec[0], vec[1], vec[2]);
-  if (source === null) {
-    if (maxC !== 0 && Math.abs(maxC - 1) > 1e-6)
-      failLook(`${label} must normalize max channel to 1`);
-    return;
-  }
-  const srcMax = Math.max(source[0], source[1], source[2]);
-  if (srcMax === 0) {
-    if (maxC !== 0) failLook(`${label} must be [0, 0, 0] when source is zero`);
-    return;
-  }
-  for (let i = 0; i < 3; i += 1) {
-    if (Math.abs(vec[i] - source[i] / srcMax) > 1e-6) failLook(`${label} mismatch with irradiance`);
-  }
-};
-
-const readStage = (raw: unknown, stage: WorldTimeStage): ArtDirectionStageSpec => {
-  const s = checkRecord(raw, STAGE_WIRE, `stages.${stage}`);
-  const readRad = (key: string): ArtDirectionRgb => {
-    const vec = asVec3(s[key], `stages.${stage}.${key}`);
-    checkVec3Range(vec, 0, Number.MAX_VALUE, `stages.${stage}.${key}`);
-    return vec;
-  };
-  const skyIrradiance = readRad('skyIrradiance');
-  const directSpectralRatio = asVec3(s.directSpectralRatio, `stages.${stage}.directSpectralRatio`);
-  const skySpectralRatio = asVec3(s.skySpectralRatio, `stages.${stage}.skySpectralRatio`);
-  checkSpectralRatio(directSpectralRatio, null, `stages.${stage}.directSpectralRatio`);
-  checkSpectralRatio(skySpectralRatio, skyIrradiance, `stages.${stage}.skySpectralRatio`);
-  const sunElevationDeg = Number(s.sunElevationDeg);
-  const sunAzimuthDeg = Number(s.sunAzimuthDeg);
-  checkRange(sunElevationDeg, -90, 90, `stages.${stage}.sunElevationDeg`);
-  checkRange(sunAzimuthDeg, 0, 360, `stages.${stage}.sunAzimuthDeg`);
-  return {
-    skyZenithRadiance: readRad('skyZenithRadiance'),
-    skyHorizonRadiance: readRad('skyHorizonRadiance'),
-    skyIrradiance,
-    groundIrradiance: readRad('groundIrradiance'),
-    directSpectralRatio,
-    skySpectralRatio,
-    sunElevationDeg,
-    sunAzimuthDeg,
-  };
-};
-
-const readStages = (value: unknown): Readonly<Record<WorldTimeStage, ArtDirectionStageSpec>> => {
-  const rec = requireRecord(value, 'stages');
-  if (Object.keys(rec).length !== WORLD_TIME_STAGES.length) failLook('stages key set mismatch');
-  for (const stage of WORLD_TIME_STAGES) {
-    if (!Object.hasOwn(rec, stage)) failLook(`stages missing '${stage}'`);
-  }
-  return {
-    dawn: readStage(rec.dawn, 'dawn'),
-    noon: readStage(rec.noon, 'noon'),
-    golden_hour: readStage(rec.golden_hour, 'golden_hour'),
-    night: readStage(rec.night, 'night'),
-  };
-};
-
 const readAtmosphere = (value: unknown): ArtDirectionAtmosphere => {
   const a = checkRecord(value, ATMOSPHERE_WIRE, 'atmosphere');
   const clearAirM = Number(a.clearAirM);
@@ -924,7 +775,6 @@ export const readArtDirectionContract = (value: unknown): ArtDirectionContract =
     areaMasks: ART_DIRECTION_AREA_MASKS,
     mipSemantics: ART_DIRECTION_MIP_SEMANTICS,
     palette,
-    stages: readStages(doc.stages),
     atmosphere: readAtmosphere(doc.atmosphere),
     contact: readContact(doc.contact),
     moisture: readMoisture(doc.moisture),

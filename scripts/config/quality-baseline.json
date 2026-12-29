@@ -251,7 +251,7 @@
       "cognitive": 29
     },
     "packages/library/sdk/three/core/worldAtmo.ts::createAshfoxWorldAtmosphere": {
-      "lines": 524,
+      "lines": 520,
       "cognitive": 154
     },
     "packages/library/sdk/three/core/worldAtmoMaterials.ts::bindAerialWorldMaterial": {
@@ -259,9 +259,6 @@
     },
     "packages/library/sdk/three/core/worldAtmoMaterials.ts::createWorldMaterialStore": {
       "cognitive": 107
-    },
-    "packages/library/sdk/three/core/worldAtmoMath.ts::resolveWorldAtmoStage": {
-      "cognitive": 26
     },
     "packages/library/sdk/three/core/worldFlora.ts::bindChunkFloraMeshes": {
       "cognitive": 27
@@ -276,15 +273,15 @@
       "cognitive": 42
     },
     "packages/library/sdk/three/core/worldLights.ts::createWorldLighting": {
-      "lines": 211,
+      "lines": 210,
       "cognitive": 99
     },
     "packages/library/sdk/three/core/worldParticles.ts::createWorldParticlesController": {
-      "lines": 341,
-      "cognitive": 102
+      "lines": 336,
+      "cognitive": 92
     },
     "packages/library/sdk/three/core/worldParticles.ts::cullAmbientEmitters": {
-      "cognitive": 93
+      "cognitive": 85
     },
     "packages/library/sdk/three/core/worldPointShadows.ts::createWorldPointShadows": {
       "cognitive": 70
@@ -297,9 +294,6 @@
     },
     "packages/library/sdk/three/core/worldWaterPom.ts::bindWorldRootPom": {
       "cognitive": 75
-    },
-    "packages/library/sdk/three/core/worldWeather.ts::WorldWeatherRuntime/update": {
-      "cognitive": 27
     },
     "packages/render-core/src/devViewer/state.ts::applyViewerState": {
       "cognitive": 28

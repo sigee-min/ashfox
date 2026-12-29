@@ -280,7 +280,7 @@ prop과 actor입니다.
 
 - `camera`: `perspective`, `top`, `front`, `back`, `left`, `right` 가운데 하나입니다.
 - `at`, `target`: 카메라가 선 곳과 바라보는 곳입니다.
-- `stage`: `dawn`, `noon`, `golden_hour`, `night` 가운데 하나입니다.
+- `stage`에는 선택한 룩의 시간 키 ID를 적습니다.
 - `weather`: `clear`, `rain`, `snowstorm`, `ashfall` 가운데 하나입니다. `rain`과 `wetness`는 0에서 1까지입니다.
 - `size`, `look`, `quality`, `background`: 그림 설정입니다.
 - `camera { fov = 56; }` 블록은 렌즈를 정합니다.
@@ -371,7 +371,9 @@ surface는 `patch` 블록 크기의 얼룩으로 layer를 섞습니다.
 ### look과 audio
 
 look은 `preset`에서 시작해 해, 안개, 구름, 날씨를 바꿉니다.
-소리 rule은 적은 조건이 모두 맞는 곳에서 납니다: `near_water`, `above`, `below`, `stages`, `space`.
+`look_preset`에서 `timeline = Cycle;`로 같은 모듈의 `world_timeline`을 선택합니다. `keys`에는 선언 순서로 반복되는 시간 키 1~256개를 적습니다. 각 키에는 고유한 `id`, 초 단위 `duration`, `interpolation`, 해와 하늘, 안개, 색조, 조도(lux), 휘도(cd/m²), 노출(EV100)을 적습니다. `anchor_stage`는 시작할 키입니다. `linear`는 다음 키까지 값을 이어 주고 `hold`는 값을 유지합니다. `emission`은 창과 등의 밝기를, `daylight`는 낮에만 움직이는 대상을 제어합니다.
+
+환경음과 효과의 `stages`에는 키 ID를 적습니다. 각 구간은 시작을 포함하고 끝을 제외하며, 생략하면 모든 구간에서 활성화됩니다. `near_water`, `above`, `below`, `space` 조건도 모두 맞아야 소리가 납니다. 음수 시간은 이전 주기로 돌아갑니다. 건너뛴 소리는 재생하지 않습니다. 시간을 뒤로 옮기거나 0.25초를 초과해 이동하면 재생 중이거나 대기 중인 환경음을 취소합니다. 재시작하면 기록도 비웁니다. 한 번씩 재생하는 레이어는 간격의 최솟값과 최댓값의 평균을 월드 시간 기준 주기로 사용합니다. 각 주기에서 처음으로 조건을 만족할 때 소리가 납니다.
 
 ## 내 건물 쓰기
 

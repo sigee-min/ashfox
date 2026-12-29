@@ -1,4 +1,3 @@
-import { AMBIENT_STAGE_BITS } from '../../../../../packages/library/sdk/spec/ambient';
 import type { AshfoxExpr } from '../../project/program/syntax/blockAst';
 import type { Vec3 } from '../../model/identity';
 import { failWorld } from '../../project/world/failure';
@@ -11,25 +10,6 @@ export const readStr = (fields: Fields, key: string, file: string, design: strin
   if (expr?.kind === 'string') return expr.value;
   const span = expr?.span ?? ZERO_SPAN;
   return failWorld(file, span, design + '.' + key + ' string', expr?.kind ?? 'missing');
-};
-const bits: Readonly<Record<string, number>> = AMBIENT_STAGE_BITS;
-export const stageMaskFor = (
-  stages: string | readonly string[],
-  file: string,
-  label: string,
-  span = ZERO_SPAN,
-) => {
-  const effect = typeof stages === 'string';
-  const tokens = effect ? stages.split(',').map((s) => s.trim()) : stages;
-  const expected = label + (effect ? ' stage token (day|dusk|night)' : ' stage token');
-  let mask = 0;
-  for (const token of tokens) {
-    const allowed = effect ? ['day', 'dusk', 'night'].includes(token) : token !== 'all';
-    if (!allowed || !Number.isInteger(bits[token]))
-      failWorld(file, span, expected, token || (effect ? stages : ''));
-    mask |= bits[token]!;
-  }
-  return mask;
 };
 const decode = (raw: string, file: string, label: string, effects: object) => {
   const [preset, coords] = raw.split(':');

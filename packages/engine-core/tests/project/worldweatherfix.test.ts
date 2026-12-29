@@ -15,7 +15,7 @@ registerTest(
           ];
           for (const [label, pos, look, wind] of poses) {
             cam.position.set(...pos); cam.lookAt(...look); cam.updateMatrixWorld(true);
-            weather.update(0.016, 'noon', wind, cam);
+            weather.update(0.016, [1, 1, 1], wind, cam);
             const mesh = weather.group.getObjectByName('ashfoxWorldWeather_precip') as THREE.Mesh;
             eq((mesh.material as THREE.ShaderMaterial).side, THREE.FrontSide, 'FrontSide culling enabled');
             const r1 = renderSum(scene, cam);

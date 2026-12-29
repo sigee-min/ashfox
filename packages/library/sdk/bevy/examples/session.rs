@@ -234,11 +234,7 @@ fn start(
     server: Res<AssetServer>,
 ) {
     commands.set_state(AshfoxWorldPhase::Active);
-    look.stage = Some(if env::var("ASHFOX_STAGE").as_deref() == Ok("night") {
-        LookStage::Night
-    } else {
-        LookStage::Noon
-    });
+    look.stage = env::var("ASHFOX_STAGE").ok();
     let key = look.key.clone();
     let site = game.view();
     commands.spawn((

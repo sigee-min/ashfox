@@ -38,7 +38,7 @@ module ${id} {
     model = gull; speed = 1; flight_clearance = 4b; }
   export design profile : quality_profile { base = balanced; }
   export look look { preset = sunlit_voxel; }  export audio audio { rule shore { preset = beds.OceanSurf;
-    near_water = 12m; above = -2m; below = 30m; stages = [dusk, night]; space = outside; } }
+    near_water = 12m; above = -2m; below = 30m; stages = [golden_hour, night]; space = outside; } }
   export curve bands { distance = [0b, 40b]; cover = [1, 0.3]; between = step; }
   export street village_lane { width = 3b; bend = 5b; grade = 0.5; headroom = 3b; setback = (0b, 2b);
     shore_limit = 1b; shore_wish = 6b; turn_cost = 7b; span = 24b; crossing_every = 40b; shoulder { width = 1b; surface = lane; }
@@ -112,7 +112,6 @@ const PACK_BAD: [string, string, string][] = [
   ['density = 0.15', 'density = 1.5', 'world.out-of-range'],
   ['kind = basin;', 'kind = ridge;', 'world.retain-water-on-ridge'],
   ['= beds.OceanSurf', '= beds.SoundWaters', 'world.pack-missing-export'],
-  ['[dusk, night]', '[midnight]', 'world.invalid-enum'],
   ['cover = [1, 0.3]', 'cover = [1]', 'world.invalid-curve'],
   ['distance = [0b, 40b]', 'distance = [40b, 0b]', 'world.invalid-curve'],
   ['setback = (0b, 2b)', 'setback = (2b, 0b)', 'world.out-of-range'],
@@ -285,7 +284,7 @@ const run = async (): Promise<void> => {
   const mixed = go(S.replace('kit.unit', '[kit.unit, kit.annex, kit.annex]'), [P]).intent!;
   assert.equal(mixed.places[0]!.use.map((ref) => ref.id).join(), 's.unit,s.annex,s.annex');
   const [bed] = (content.audio as Extract<wi.WorldPackContent, { kind: 'audio' }>).rules;
-  const heard = 'shore OceanSurf 12 -2 30 dusk,night outside';
+  const heard = 'shore OceanSurf 12 -2 30 golden_hour,night outside';
   assert.equal(Object.values({ ...bed!, preset: bed!.preset.name }).join(' '), heard);
   const hops = [P, relay('mid.ashfox', ''), relay('alt.ashfox', 'm_', './mid.ashfox')];
   const drop = (k: string, v: unknown) => (/^(alias|span|fieldSpans)$/.test(k) ? 0 : v);

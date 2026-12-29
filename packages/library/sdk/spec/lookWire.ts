@@ -1,4 +1,5 @@
-import { LOOK_ANCHOR_STAGES, type ResolvedLook } from './look.ts';
+import { worldClock } from './timeStages.ts';
+import type { LookTimeKey, ResolvedLook } from './look.ts';
 import { POST_FILM_GRADE_LIMITS } from './post.ts';
 import {
   isWireRecord,
@@ -75,12 +76,12 @@ export const RESOLVED_LOOK_WIRE = {
   clouds: wireRequired('record'),
   valleyMist: wireOptional('record'),
   weather: wireOptional('record'),
-  photometry: wireRequired('list'),
+  timeline: wireRequired('list'),
   exposureEv: wireRequired('finite'),
   grade: wireRequired('record'),
   blockLightRgb: wireRequired('vec3'),
   nightEmissiveGain: wireRequired('nonneg'),
-  anchorStage: wireRequired('enum', LOOK_ANCHOR_STAGES),
+  anchorStage: wireRequired('text'),
 } as const satisfies WireTable;
 
 const failLookWire = (message: string): never => {
@@ -145,12 +146,55 @@ const STAGE_PHOTOMETRY_WIRE = {
   maxEv100: wireRequired('finite'),
 } as const satisfies WireTable;
 
-function checkPhotometry(rows: unknown) {
-  if (!Array.isArray(rows) || rows.length !== LOOK_ANCHOR_STAGES.length)
-    return failLookWire('look.photometry requires one entry per time stage');
-  for (const [i, row] of rows.entries()) {
-    const name = 'look.photometry.' + LOOK_ANCHOR_STAGES[i];
-    const p = checkLookRecord(row, STAGE_PHOTOMETRY_WIRE, name);
+const TIME_KEY_WIRE = {
+  stage: wireRequired('text'),
+  durationS: wireRequired('finite'),
+  interpolation: wireRequired('enum', ['linear', 'hold']),
+  emission: wireRequired('nonneg'),
+  daylight: wireRequired('flag'),
+  sunElevationDeg: wireRequired('finite'),
+  sunAzimuthDeg: wireRequired('finite'),
+  skyColor: wireRequired('text'),
+  horizonColor: wireRequired('text'),
+  fogColor: wireRequired('text'),
+  fogDensity: wireRequired('nonneg'),
+  ambientRgb: wireRequired('vec3'),
+  weatherTint: wireRequired('vec3'),
+  particleTint: wireRequired('vec3'),
+  groundBounceRgb: wireRequired('vec3'),
+  skyBounceRgb: wireRequired('vec3'),
+  sunKeyRgb: wireRequired('vec3'),
+  photometry: wireRequired('record'),
+} as const satisfies WireTable;
+
+export function readTimeline(
+  rows: unknown,
+  anchor: unknown,
+): asserts rows is readonly LookTimeKey[] {
+  if (!Array.isArray(rows) || typeof anchor !== 'string' || !worldClock(rows).seek(anchor))
+    return failLookWire('Missing anchor stage');
+  for (const row of rows) {
+    const name = 'timeline.' + row.stage;
+    const key = checkLookRecord(row, TIME_KEY_WIRE, name);
+    for (const field of ['skyColor', 'horizonColor', 'fogColor']) readLookHex(key[field], field);
+    checkLookRgb8(key.groundBounceRgb, name + '.groundBounceRgb');
+    for (const field of [
+      'ambientRgb',
+      'weatherTint',
+      'particleTint',
+      'sunKeyRgb',
+      'skyBounceRgb',
+    ]) {
+      if ((key[field] as number[]).some((n) => n < 0)) failLookWire(name + ' invalid ' + field);
+    }
+    if (
+      Number(key.emission) > 1 ||
+      Math.abs(Number(key.sunElevationDeg)) > 90 ||
+      Number(key.sunAzimuthDeg) < 0 ||
+      Number(key.sunAzimuthDeg) > 360
+    )
+      failLookWire(name + ' invalid emission or sun angle');
+    const p = checkLookRecord(key.photometry, STAGE_PHOTOMETRY_WIRE, name);
     const lo = Number(p.minEv100),
       hi = Number(p.maxEv100);
     if (lo < -8 || hi > 18 || lo > Number(p.ev100) || hi < Number(p.ev100))
@@ -160,7 +204,7 @@ function checkPhotometry(rows: unknown) {
 
 function assertResolvedLook(value: unknown): asserts value is ResolvedLook {
   const doc = checkLookRecord(value, RESOLVED_LOOK_WIRE, 'look');
-  checkPhotometry(doc.photometry);
+  readTimeline(doc.timeline, doc.anchorStage);
   const sky = checkLookRecord(doc.sky, LOOK_SKY_WIRE, 'look.sky');
   checkLookRgb8(sky.zenithRgb, 'look.sky.zenithRgb');
   checkLookRgb8(sky.horizonRgb, 'look.sky.horizonRgb');
@@ -199,7 +243,6 @@ export const readResolvedLook = (value: unknown): ResolvedLook => {
 
 /** Typed `atmosphere` record of a world scene. */
 export interface WorldAtmosphereWire {
-  readonly photometry: ResolvedLook['photometry'];
   readonly preset: string;
   readonly sunElevationDeg: number;
   readonly sunAzimuthDeg: number;

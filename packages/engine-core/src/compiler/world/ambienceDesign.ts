@@ -1,5 +1,4 @@
 import { resolveRoomProgram } from './roomProgram';
-import * as attachments from './attachments';
 import { bindAmbienceRules } from './ambienceRules';
 import { presetLabel } from '../look/resolve';
 import { presetScope, ZERO_SPAN } from './presetScope';
@@ -19,8 +18,6 @@ export interface AmbienceLayerSpec extends WorldAmbienceLayerWire {
 export interface AmbiencePresetSpec {
   readonly id: AmbiencePresetId;
   readonly layers: readonly AmbienceLayerSpec[];
-  /** Union of all layer stage masks. */
-  readonly stageMask: number;
 }
 
 export interface ResolvedWorldAmbience {
@@ -52,8 +49,6 @@ const resolveLayer = (
     failWorld(file, ZERO_SPAN, name + ' nonnegative weather', String(layer.weather));
   if (intervalS && (intervalS[0] <= 0 || intervalS[0] >= intervalS[1]))
     failWorld(file, ZERO_SPAN, name + ' increasing positive interval', String(intervalS));
-  if (!stages.length) failWorld(file, ZERO_SPAN, name + ' nonempty stages', '[]');
-  const stageMask = attachments.stageMaskFor(stages, file, name, ZERO_SPAN);
   return Object.freeze({
     modulePath: imports.get(alias!) ?? failWorld(file, ZERO_SPAN, 'declared sound import', sound),
     voice: voice!,
@@ -61,7 +56,7 @@ const resolveLayer = (
     gain,
     innerRadius,
     outerRadius,
-    stageMask,
+    ...(stages ? { stages } : {}),
     rainCoupling,
     windCoupling,
     ...(intervalS ? { intervalS } : {}),
@@ -79,8 +74,7 @@ const parsePresetDesign = (
     design.value.layers.map((layer) => resolveLayer(layer, imports, file, name)),
   );
   if (!layers.length) failWorld(file, ZERO_SPAN, name + '.layers non-empty', '[]');
-  const stageMask = layers.reduce((mask, layer) => mask | layer.stageMask, 0);
-  return Object.freeze({ id, layers, stageMask });
+  return Object.freeze({ id, layers });
 };
 
 const parseAmbienceModule = (
@@ -136,7 +130,7 @@ export const projectAmbienceLayerWire = (layer: AmbienceLayerSpec) => ({
   gain: layer.gain,
   innerRadius: layer.innerRadius,
   outerRadius: layer.outerRadius,
-  stageMask: layer.stageMask,
+  ...(layer.stages ? { stages: layer.stages } : {}),
   rainCoupling: layer.rainCoupling,
   windCoupling: layer.windCoupling,
   ...(layer.intervalS ? { intervalS: layer.intervalS } : {}),

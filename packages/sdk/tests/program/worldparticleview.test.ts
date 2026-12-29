@@ -20,7 +20,6 @@ import {
       max: [12, 8, 12],
       rateScale: 4,
       seed: `vol_${i}`,
-      stageMask: 15,
     })),
     ...Array.from({ length: 10 }, (_, i): WorldAmbientEmitter => ({
       preset: 'ember',
@@ -28,7 +27,6 @@ import {
       position: [i, 1, 0],
       rateScale: 3,
       seed: `prop_${i}`,
-      stageMask: 15,
     })),
   ];
   const ctrl = createWorldParticlesController(new THREE.Group(), emitters, {
@@ -92,7 +90,7 @@ registerTest(
         cam.position.set(0, 4, 20); cam.lookAt(0, 4, 0); cam.updateMatrixWorld(true);
         const emitters: WorldAmbientEmitter[] = Array.from({ length: 200 }, (_, i) => ({
           preset: 'ember', shape: 'point', position: [((i % 20) - 10) * 0.5, 4, (Math.floor(i / 20) - 5) * 0.5],
-          rateScale: 5, seed: 'upgrade_' + i, stageMask: 15,
+          rateScale: 5, seed: 'upgrade_' + i,
         }));
         const readStats = (w = 64, h = 64) => {
           const px = new Uint8Array(w * h * 4);
@@ -126,7 +124,7 @@ registerTest(
             renderer.setPixelRatio(1); renderer.setSize(64, 64, false); renderer.setRenderTarget(null);
             const subScene = new THREE.Scene();
             const sub = createWorldParticlesController(subScene, [{
-              preset: 'sun_dust', shape: 'point', position: [0, 0, 0], radius: 0.01, rateScale: 1, seed: 'sub', stageMask: 15,
+              preset: 'sun_dust', shape: 'point', position: [0, 0, 0], radius: 0.01, rateScale: 1, seed: 'sub',
             }], { quality: 'high', presets: { sun_dust: { ...presets.sun_dust, blend, sizeStart: 0.1, sizeEnd: 0.1, alphaStart: 1, alphaEnd: 1, emissiveGain: 1, buoyancy: 0, curlStrength: 0, windCoupling: 0, lit: false } } });
             const u = (sub.group.getObjectByName('ashfoxWorldParticles_puff_' + blend) as THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>).material.uniforms;
             const shot = (z: number, dt = 0, w = 64, h = 64) => {

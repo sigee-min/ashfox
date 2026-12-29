@@ -4,7 +4,7 @@ import { STOCK_QUALITY } from '../../../library/sdk/spec/look';
 import { createWorldParticlesController } from '../../../library/sdk/three/adapters/v185';
 import { ALL_STD_PRESETS } from '../../../engine-core/tests/support/worldparticles';
 
-// Pure data: emitter softFade packing and tier ambient flags.
+// Public emitter visibility follows authored stage ids.
 {
   const scene = new THREE.Scene();
   const controller = createWorldParticlesController(
@@ -17,7 +17,6 @@ import { ALL_STD_PRESETS } from '../../../engine-core/tests/support/worldparticl
         radius: 0.4,
         seed: 'smoke',
         rateScale: 1,
-        stageMask: 15,
       },
       {
         preset: 'ember',
@@ -25,26 +24,26 @@ import { ALL_STD_PRESETS } from '../../../engine-core/tests/support/worldparticl
         position: [0, 0, 0],
         seed: 'spark',
         rateScale: 1,
-        stageMask: 15,
       },
     ],
-    { quality: 'high', presets: ALL_STD_PRESETS },
+    {
+      quality: 'high',
+      presets: {
+        ...ALL_STD_PRESETS,
+        ember: { ...ALL_STD_PRESETS.ember!, stages: ['polar_night'] },
+      },
+    },
   );
-  controller.update(0, 'night');
-  const meshes = controller.group.children as THREE.Mesh<
-    THREE.BufferGeometry,
-    THREE.ShaderMaterial
-  >[];
+  controller.update(0, 'polar_night');
   assert.equal(controller.getStats().drawCalls, 2);
   assert.ok(ALL_STD_PRESETS.sun_dust!.lit);
-  const data = (meshes[0]!.material.uniforms.uEmitterTex!.value as THREE.DataTexture).image
-    .data as unknown as Float32Array;
-  assert.equal(data[31], Math.fround(ALL_STD_PRESETS.chimney_smoke!.softFade));
-  assert.equal(data[63], Math.fround(-1 - ALL_STD_PRESETS.ember!.softFade));
+  controller.update(1, 'polar_day');
+  controller.update(1, 'polar_day');
+  assert.equal(controller.getStats().drawCalls, 1);
   for (const [name, spec] of Object.entries(STOCK_QUALITY)) {
     assert.equal(spec.ambientSoft, name !== 'mobile');
     assert.equal(spec.ambientLit, name !== 'mobile');
   }
   controller.dispose();
-  console.log('particlepass: emitter packing + tier ambient flags verified');
+  console.log('particlepass: emitter visibility + tier ambient flags verified');
 }

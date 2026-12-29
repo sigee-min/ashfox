@@ -3,10 +3,9 @@
 use super::{
     ART_DIRECTION_SCHEMA_VERSION, ArtDirectionAtmosphere, ArtDirectionBand, ArtDirectionBandId,
     ArtDirectionContact, ArtDirectionContract, ArtDirectionMaterialSpec, ArtDirectionMediaKind,
-    ArtDirectionMipSemantics, ArtDirectionMoisture, ArtDirectionStageSpec,
-    ArtDirectionSurfaceState,
+    ArtDirectionMipSemantics, ArtDirectionMoisture, ArtDirectionSurfaceState,
 };
-use crate::{LookError, LookStage, check_finite, check_range, check_vec3_nonneg};
+use crate::{LookError, check_finite, check_range, check_vec3_nonneg};
 use std::collections::{BTreeMap, HashSet};
 
 const EXPECTED_PRIMARIES: &str = "rec709_linear_rgb";
@@ -65,7 +64,6 @@ const METAL_ROUGHNESS_MIN: f64 = 0.04;
 const GLASS_ROUGHNESS_MAX: f64 = 0.25;
 const WATER_ROUGHNESS_MAX: f64 = 0.3;
 const PHASE_G_ABS_MAX: f64 = 0.99;
-const RATIO_EPS: f64 = 1e-6;
 
 fn invalid(field: &'static str, expected: &'static str) -> LookError {
     LookError::InvalidType { field, expected }
@@ -85,35 +83,6 @@ fn check_exact_strings(
         Ok(())
     } else {
         Err(invalid(field, "the canonical ordered string list"))
-    }
-}
-
-fn check_spectral_ratio(
-    vec: [f64; 3],
-    source: Option<[f64; 3]>,
-    field: &'static str,
-) -> Result<(), LookError> {
-    check_vec3_range(vec, 0.0, 1.0, field)?;
-    let max_c = vec[0].max(vec[1]).max(vec[2]);
-    let Some(src) = source else {
-        return if max_c == 0.0 || (max_c - 1.0).abs() <= RATIO_EPS {
-            Ok(())
-        } else {
-            Err(invalid(field, "[0, 0, 0] or max-channel normalized to 1"))
-        };
-    };
-    let src_max = src[0].max(src[1]).max(src[2]);
-    if src_max == 0.0 {
-        return if max_c == 0.0 {
-            Ok(())
-        } else {
-            Err(invalid(field, "[0, 0, 0] when skyIrradiance is zero"))
-        };
-    }
-    if (0..3).all(|i| (vec[i] - src[i] / src_max).abs() <= RATIO_EPS) {
-        Ok(())
-    } else {
-        Err(invalid(field, "normalized skyIrradiance ratio"))
     }
 }
 
@@ -198,7 +167,6 @@ pub fn validate_art_direction_contract(contract: &ArtDirectionContract) -> Resul
     }
     validate_mip_semantics(&contract.mip_semantics)?;
     validate_palette(&contract.palette)?;
-    validate_stages(&contract.stages)?;
     validate_atmosphere(&contract.atmosphere)?;
     validate_contact(&contract.contact)?;
     validate_moisture(&contract.moisture)?;
@@ -263,35 +231,6 @@ fn validate_palette(palette: &[ArtDirectionMaterialSpec]) -> Result<(), LookErro
         check_range(mat.transmission, 0.0, 1.0, "palette.transmission")?;
         check_vec3_nonneg(mat.emission_linear, "palette.emissionLinear")?;
         check_optics(mat)?;
-    }
-    Ok(())
-}
-
-fn validate_stages(stages: &BTreeMap<LookStage, ArtDirectionStageSpec>) -> Result<(), LookError> {
-    if stages.len() != 4 {
-        return Err(invalid("artDirection.stages", "all 4 diurnal stages"));
-    }
-    for stage in [
-        LookStage::Dawn,
-        LookStage::Noon,
-        LookStage::GoldenHour,
-        LookStage::Night,
-    ] {
-        let Some(s) = stages.get(&stage) else {
-            return Err(invalid("artDirection.stages", "missing stage"));
-        };
-        check_vec3_nonneg(s.sky_zenith_radiance, "stages.skyZenithRadiance")?;
-        check_vec3_nonneg(s.sky_horizon_radiance, "stages.skyHorizonRadiance")?;
-        check_vec3_nonneg(s.sky_irradiance, "stages.skyIrradiance")?;
-        check_vec3_nonneg(s.ground_irradiance, "stages.groundIrradiance")?;
-        check_spectral_ratio(s.direct_spectral_ratio, None, "stages.directSpectralRatio")?;
-        check_spectral_ratio(
-            s.sky_spectral_ratio,
-            Some(s.sky_irradiance),
-            "stages.skySpectralRatio",
-        )?;
-        check_range(s.sun_elevation_deg, -90.0, 90.0, "stages.sunElevationDeg")?;
-        check_range(s.sun_azimuth_deg, 0.0, 360.0, "stages.sunAzimuthDeg")?;
     }
     Ok(())
 }

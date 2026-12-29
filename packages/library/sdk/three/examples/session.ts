@@ -183,7 +183,7 @@ function overlay(ui: AshfoxUi, ribbon: string) {
   };
 }
 
-export async function playHarbor(parent: HTMLElement, root: URL, scenario: URL, stage = 'noon') {
+export async function playHarbor(parent: HTMLElement, root: URL, scenario: URL, stage?: string) {
   const data: Harbor = await (await fetch(scenario)).json();
   const renderer = new THREE.WebGLRenderer({ antialias: false });
   const scene = new THREE.Scene(),
@@ -207,7 +207,7 @@ export async function playHarbor(parent: HTMLElement, root: URL, scenario: URL, 
   const world = await runtime.loadWorld(new URL('current.json', root).href, {
     camera,
   });
-  world.setTimeStage(stage);
+  if (stage !== undefined) world.setTimeStage(stage);
   const ui = await runtime.loadUi();
   if (!ui) throw new Error('Quay UI required');
   const game = new Stores(world, data),

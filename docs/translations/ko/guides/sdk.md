@@ -263,14 +263,14 @@ frames(caster, 40);
 ### Three.js
 
 - `loadWorld(idOrUrl, { lighting: { maxLights, shadowLights }, quality })`로 카메라 주변 조명 풀과 품질 단계(`ultra`, `high`, `balanced`, `mobile`)를 설정합니다.
-- `world.setTimeStage(stage)`와 `world.setWeather(preset)`으로 시간대(`dawn`, `noon`, `golden_hour`, `night`)와 날씨 프리셋을 바꾸고, `world.getActiveNightLights()`로 활성 야간 조명을 가져옵니다.
+- `world.setWorldTime(seconds, origin)`으로 지정한 키부터 지난 시간을 설정합니다. 기준 키를 생략하면 장면의 시작 키를 사용합니다. `world.setTimeStage(id, fraction)`으로 키 안의 위치를 지정합니다. `world.setWeather(preset)`은 날씨를 바꾸고 `world.getActiveNightLights()`는 활성 조명을 돌려줍니다.
 - `world.setWetness(partial)`, `world.getWetness()`, `world.queryWetExposureAt(wx, wy, wz)`로 강우 젖음을 관리합니다. 정적 산포는 내보낸 원점에서 월드 로컬 Y로 0.5 m 위의 노출을 샘플링합니다.
 - `createAshfoxWorldAtmosphere`가 하늘 돔, 구름, Rayleigh/Mie 산란, CSM을 구동하고 `createPostGraph`가 후처리 파이프라인을 실행합니다.
 - 점광원 그림자는 품질 단계별로 프레임당 갱신할 큐브 면 수를 제한합니다(`mobile` 0, `balanced` 2, `high` 3, `ultra` 6). 캐스터가 이동하거나 스트리밍 또는 LOD가 바뀌기 전까지는 정적인 면을 재사용합니다. 렌더링 전에 프레임마다 `world.update(dt, camera)`를 한 번 호출하세요.
 
 ### Bevy 0.20.1
 
-- `plan_world_look_from_json`은 리전 장면 파일의 바이트에서 지정한 `LookStage`(`Dawn`, `Noon`, `GoldenHour`, `Night`)의 검증된 `AshfoxLookPlan`을 만듭니다. 활성 플랜은 `AshfoxLookRegistry`에 저장합니다.
+- `plan_world_look_from_json`으로 리전 장면의 시간 키 ID에 해당하는 `AshfoxLookPlan`을 만들어 `AshfoxLookRegistry`에 저장합니다. `AshfoxRegionalLook.stage`를 생략하면 기본 키를 사용하며 `seconds`는 선택한 키부터 지난 시간입니다. `audio`를 사용하면 `AshfoxSounds`와 `SpatialListener`를 통해 시간과 위치에 맞는 환경음이 재생됩니다.
 - 관리할 엔티티에는 `AshfoxLookCamera`, `AshfoxLookSun`, `AshfoxLookSceneRoot`, 그리고 선택적으로 `AshfoxLookEnvironmentMaps`를 붙입니다.
 - `render` 기능(`client`에 포함)을 켜면 `AshfoxLookPlugin`이 `DirectionalLight`, 물리 하늘/구름 및 지정한 거리(기본 40m)부터 적용되는 높이 안개, 공유 AgX 디스플레이 변환, 가산 HDR 블룸, `Exposure`, Ashfox가 소유한 재질의 발광 배율, 젖음/물웅덩이/물/유리 확장, 전용 카메라 IBL(`AtmosphereIbl` 또는 호출자 제공 큐브맵)을 바인딩합니다.
 - 물은 Bevy의 화면 공간 투과로 뒤쪽 장면을 읽으므로 카메라에 `DepthPrepass`와 `ScreenSpaceTransmission`이 필요합니다. 플러그인은 모든 `AshfoxLookCamera`에 둘 다 추가하며, 직접 설정한 `ScreenSpaceTransmission`은 유지합니다. 둘 중 하나라도 없는 카메라는 물을 그리지 않습니다. 태그가 붙은 카메라는 `AshfoxLookDiagnostics`에 `MissingWaterInput`으로 보고됩니다. 물의 광학값은 각 물 메시가 `bodyIndex`로 가리키는 월드의 `water[]` 레코드에서 옵니다. 레코드가 없는 메시는 그리지 않으며 같은 방식으로 보고됩니다.

@@ -45,8 +45,8 @@ pub use art_direction::{
     ArtDirectionAtmosphere, ArtDirectionAtmosphereLayer, ArtDirectionAtmosphereSample,
     ArtDirectionBand, ArtDirectionBandId, ArtDirectionColorSpace, ArtDirectionContact,
     ArtDirectionContract, ArtDirectionMaterialSpec, ArtDirectionMediaKind,
-    ArtDirectionMipSemantics, ArtDirectionMoisture, ArtDirectionStageSpec,
-    ArtDirectionSurfaceSample, ArtDirectionSurfaceState, area_mask_at, evaluate_atmosphere_segment,
+    ArtDirectionMipSemantics, ArtDirectionMoisture, ArtDirectionSurfaceSample,
+    ArtDirectionSurfaceState, area_mask_at, evaluate_atmosphere_segment,
     evaluate_contact_visibility, evaluate_surface_response, linear_luminance,
     read_art_direction_contract, serialize_art_direction_contract, srgb_to_linear,
     validate_art_direction_contract,
@@ -82,7 +82,8 @@ use bevy::ecs::component::Component;
 use bevy::ecs::resource::Resource;
 use bevy::math::{DVec3, Vec3, Vec4};
 use bevy::platform::collections::HashMap;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+use std::sync::Arc;
 use thiserror::Error;
 
 /// Reference contrast threshold (5% transmittance) for exponential fog visibility distance.
@@ -96,8 +97,6 @@ pub const EARTH_GROUND_ALBEDO: Vec3 = Vec3::splat(0.3);
 
 const MOON_ELEVATION: f64 = 24.0;
 const MOON_SPECTRUM: [f32; 3] = [0.76, 0.84, 1.0];
-const EMISSIVE_GOLDEN_HOUR_GAIN: f64 = 0.25;
-const EMISSIVE_DAWN_GAIN: f64 = 0.2;
 const HEMI_SKY_BOUNCE_MIX: f32 = 0.45;
 const DAY_AMBIENT_CHROMATICITY_MIX: f32 = 0.55;
 const RAYLEIGH_SKY_CHROMATICITY: [f32; 3] = [0.7333, 1.0104, 1.6819];
@@ -108,19 +107,6 @@ const SUN_NIGHT_HEX: &str = "#bcc4d0";
 const FOG_HORIZON_MIX: f64 = 0.32;
 const FALLBACK_SKY_HEX: &str = "#3560a3";
 const FALLBACK_HORIZON_HEX: &str = "#d8e2ec";
-
-/// Non-anchor stage look defaults matching `worldAtmoMath.ts: NON_ANCHOR_STAGE_LOOK`.
-fn non_anchor_stage_look(stage: LookStage) -> Option<([f64; 3], [f64; 3], [u8; 3])> {
-    match stage {
-        LookStage::Dawn => Some(([1.04, 0.78, 0.62], [0.3, 0.34, 0.5], [110, 102, 108])),
-        LookStage::GoldenHour => Some((
-            [1.08, 0.837_019_607_843_137_2, 0.448_941_176_470_588_23],
-            [0.26, 0.35, 0.56],
-            [138, 111, 79],
-        )),
-        _ => None,
-    }
-}
 
 /// Canonical shared AgX WGSL source matching `packages/library/sdk/shader-core/post.core.glsl`.
 pub const ASHFOX_AGX_WGSL: &str = include_str!("agx.wgsl");
@@ -203,7 +189,7 @@ pub enum LookError {
         /// Inclusive upper bound.
         max: f64,
     },
-    /// Stage identifier did not match a [`LookStage`].
+    /// Stage identifier did not match a declared key.
     #[error("unknown diurnal stage '{0}'")]
     UnknownStage(String),
     /// JSON field violated a non-empty or type requirement.
@@ -221,13 +207,6 @@ pub enum LookError {
 pub enum LookDiagnostic {
     /// World manifest omitted `atmosphere`, so canonical `WORLD_ATMO_TUNING` defaults were used.
     MissingAtmosphereFallback,
-    /// Requested diurnal stage was not present in `worldState.timeStages`.
-    MissingStageFallback {
-        /// Stage originally requested.
-        requested: LookStage,
-        /// Stage data actually resolved.
-        used: LookStage,
-    },
     /// `EnvironmentEnergySource::EnvironmentMap` lacked a required diffuse or specular cubemap.
     MissingEnvironmentMap {
         /// Instance asset key.
@@ -257,43 +236,14 @@ pub enum LookDiagnostic {
     },
 }
 
-/// Canonical diurnal stages of a regional scene.
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
-)]
+/// Interpolation to the next key.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
-pub enum LookStage {
-    /// Dawn transition.
-    Dawn,
-    /// Full daylight anchor.
-    #[default]
-    Noon,
-    /// Late-afternoon golden hour.
-    GoldenHour,
-    /// Nighttime moonlight and emissive stage.
-    Night,
-}
-
-impl LookStage {
-    const ALL: [Self; 4] = [Self::Dawn, Self::Noon, Self::GoldenHour, Self::Night];
-
-    /// Parses a wire stage string.
-    pub fn parse(raw: &str) -> Result<Self, LookError> {
-        Self::ALL
-            .into_iter()
-            .find(|s| s.as_str() == raw)
-            .ok_or_else(|| LookError::UnknownStage(raw.to_owned()))
-    }
-
-    /// Canonical wire string.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Dawn => "dawn",
-            Self::Noon => "noon",
-            Self::GoldenHour => "golden_hour",
-            Self::Night => "night",
-        }
-    }
+pub enum TimeInterpolation {
+    /// Sample both endpoints.
+    Linear,
+    /// Keep the opening values for the entire interval.
+    Hold,
 }
 
 /// Closed `atmosphere.clouds` input matching `LOOK_CLOUDS_WIRE`.
@@ -354,7 +304,7 @@ pub struct LookGradeInput {
     pub contrast: Option<f64>,
 }
 
-/// Lighting and adaptation at one of the four authored clock anchors.
+/// Lighting and adaptation at one of the authored clock anchors.
 #[derive(Debug, Default, Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StagePhotometry {
@@ -376,8 +326,6 @@ pub struct StagePhotometry {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LookAtmosphereInput {
-    /// Dawn, noon, golden hour and night, in clock order.
-    pub photometry: [StagePhotometry; 4],
     /// Look preset ID or `<alias>.<Design>`.
     pub preset: String,
     /// Sun elevation angle in degrees.
@@ -418,36 +366,46 @@ pub struct LookAtmosphereInput {
     pub night_emissive_gain: f64,
 }
 
-/// Optional per-stage override inside `worldState.timeStages[]`.
+/// Resolved key inside `worldState.timeStages[]`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LookTimeStageInput {
-    /// Runtime clock position between this anchor and the next.
-    #[serde(skip)]
-    pub fraction: f64,
-    /// Stage identifier (`dawn`, `noon`, `golden_hour`, `night`).
+    /// Stable authored identifier.
     pub stage: String,
-    /// Optional `#RRGGBB` zenith color.
-    #[serde(default)]
-    pub sky_color: Option<String>,
-    /// Optional `#RRGGBB` horizon color.
-    #[serde(default)]
-    pub horizon_color: Option<String>,
-    /// Optional `#RRGGBB` fog color.
-    #[serde(default)]
-    pub fog_color: Option<String>,
-    /// Optional fog density override (`>= 0`).
-    #[serde(default)]
-    pub fog_density: Option<f64>,
-    /// Optional linear ambient RGB override.
-    #[serde(default)]
-    pub ambient_rgb: Option<[f64; 3]>,
-    /// Optional sun azimuth override in degrees.
-    #[serde(default)]
-    pub sun_azimuth_deg: Option<f64>,
-    /// Optional sun elevation override in degrees.
-    #[serde(default)]
-    pub sun_elevation_deg: Option<f64>,
+    /// Width of this interval in seconds.
+    pub duration_s: f64,
+    /// Sampling towards the next key.
+    pub interpolation: TimeInterpolation,
+    /// Window and lamp intensity.
+    pub emission: f64,
+    /// Daytime actor activation.
+    pub daylight: bool,
+    /// Weather tint in linear RGB.
+    pub weather_tint: [f64; 3],
+    /// Particle tint in linear RGB.
+    pub particle_tint: [f64; 3],
+    /// Sun chromaticity.
+    pub sun_key_rgb: [f64; 3],
+    /// Diffuse sky bounce.
+    pub sky_bounce_rgb: [f64; 3],
+    /// Ground sRGB bytes.
+    pub ground_bounce_rgb: [u8; 3],
+    /// Photometric inputs of the key.
+    pub photometry: StagePhotometry,
+    /// `#RRGGBB` zenith color.
+    pub sky_color: String,
+    /// `#RRGGBB` horizon color.
+    pub horizon_color: String,
+    /// `#RRGGBB` fog color.
+    pub fog_color: String,
+    /// fog density override (`>= 0`).
+    pub fog_density: f64,
+    /// linear ambient RGB override.
+    pub ambient_rgb: [f64; 3],
+    /// sun azimuth override in degrees.
+    pub sun_azimuth_deg: f64,
+    /// sun elevation override in degrees.
+    pub sun_elevation_deg: f64,
 }
 
 /// Authored local point light entry inside `worldState.nightLights` / `interiorLights`.
@@ -511,15 +469,35 @@ pub struct LookLightPlan {
 #[derive(Debug, Clone, Default)]
 pub struct LookWorldStateInput {
     /// Default diurnal stage when none is explicitly requested.
-    pub default_stage: Option<LookStage>,
-    /// Whether urban stage lighting fog boost applies.
-    pub urban_stage_lighting: bool,
-    /// Authored stage overrides.
-    pub time_stages: Vec<LookTimeStageInput>,
+    pub default_stage: Option<String>,
+    time_stages: Vec<LookTimeStageInput>,
+    starts: Vec<f64>,
+    offsets: HashMap<String, f64>,
+    period: f64,
+    /// Lowest metering bound of this timeline.
+    pub min_ev100: f32,
     /// Authored outdoor night lights (`street_lamp`, `door_lantern`, etc.).
     pub night_lights: Vec<LookLightInput>,
     /// Authored interior point lights.
     pub interior_lights: Vec<LookLightInput>,
+}
+
+impl LookWorldStateInput {
+    /// Ordered, validated timeline as delivered by the scene.
+    pub fn time_stages(&self) -> &[LookTimeStageInput] {
+        &self.time_stages
+    }
+
+    fn locate(&self, stage: &str, seconds: f64) -> Result<(usize, f64), LookError> {
+        check_finite(seconds, "timeline seconds")?;
+        let offset = self
+            .offsets
+            .get(stage)
+            .ok_or_else(|| LookError::UnknownStage(stage.to_owned()))?;
+        let t = (offset + seconds % self.period).rem_euclid(self.period);
+        let i = self.starts.partition_point(|start| *start <= t) - 1;
+        Ok((i, (t - self.starts[i]) / self.time_stages[i].duration_s))
+    }
 }
 
 struct NativeSettings {
@@ -586,6 +564,8 @@ impl Default for RenderQuality {
 /// Parsed look-relevant sections extracted from a regional scene file.
 #[derive(Debug, Clone, Default)]
 pub struct LookManifestSection {
+    beds: BedSchedule,
+    wind: f32,
     /// Resolved profile.
     pub quality: RenderQuality,
     /// Optional closed `atmosphere` record.
@@ -730,7 +710,21 @@ type Profile = serde_json::Map<String, serde_json::Value>;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct RegionalLife {
-    ambient_presets: Profile,
+    ambient_presets: HashMap<String, AmbientEffect>,
+}
+
+#[derive(Deserialize)]
+struct AmbientEffect {
+    stages: Option<Vec<String>>,
+}
+
+fn valid_stages(list: &Option<Vec<String>>, keys: &[LookTimeStageInput]) -> bool {
+    list.as_ref().is_none_or(|ids| {
+        !ids.is_empty()
+            && ids.len() <= keys.len()
+            && ids.iter().collect::<std::collections::HashSet<_>>().len() == ids.len()
+            && ids.iter().all(|id| keys.iter().any(|k| k.stage == *id))
+    })
 }
 
 #[derive(Deserialize, Default)]
@@ -740,8 +734,6 @@ struct RawWorldState {
     weather_presets: Option<Vec<Profile>>,
     life: Option<RegionalLife>,
     default_stage: Option<String>,
-    #[serde(default)]
-    urban_stage_lighting: Option<bool>,
     #[serde(default)]
     time_stages: Vec<LookTimeStageInput>,
     #[serde(default)]
@@ -768,9 +760,8 @@ struct RegionalStart {
 struct RegionalSound {
     #[serde(rename = "acoustics")]
     _acoustics: ashfox_bevy_foundation::regional::acoustics::RoomProgram,
-    rules: Vec<Profile>,
-    presets: Profile,
-    weather: std::collections::HashMap<String, String>,
+    rules: Vec<BedRule>,
+    presets: std::collections::BTreeMap<String, BedPreset>,
 }
 
 #[derive(Deserialize)]
@@ -788,6 +779,149 @@ struct RawWorldLook {
     #[serde(default)]
     world_state: RawWorldState,
     water: Option<Vec<AshfoxWaterBody>>,
+}
+
+#[derive(Deserialize)]
+struct BedPreset {
+    layers: Vec<BedLayer>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct BedLayer {
+    sound: String,
+    gain: f32,
+    inner_radius: f32,
+    outer_radius: f32,
+    stages: Option<Vec<String>>,
+    rain_coupling: f32,
+    wind_coupling: f32,
+    interval_s: Option<[f64; 2]>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct BedRule {
+    name: String,
+    preset: String,
+    gain_scale: f32,
+    space: Option<String>,
+    above_meters: Option<f64>,
+    below_meters: Option<f64>,
+    near_water_meters: Option<f64>,
+    stages: Option<Vec<String>>,
+    /// Rain-dependent gain, independently of the authored name.
+    rain_bed: bool,
+}
+
+/// A sound layer active for the entire sampled time interval.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActiveBed {
+    /// Identity shared across spatial rules for this preset layer.
+    pub id: usize,
+    /// Delivered sound asset.
+    pub sound: String,
+    /// Bounds for the delay after a one-shot. Loops omit them.
+    pub interval_s: Option<[f64; 2]>,
+    /// Distance to the closest audible surface.
+    pub near_water_meters: Option<f64>,
+    inside: Option<bool>,
+    above: Option<f64>,
+    below: Option<f64>,
+    gain: f32,
+    rain: bool,
+    coupling: [f32; 2],
+}
+impl ActiveBed {
+    /// Half-open interval containing the destination. Loops have one occurrence.
+    pub fn occurrence(&self, seconds: f64) -> i64 {
+        self.interval_s
+            .map_or(0, |[lo, hi]| (seconds / ((lo + hi) * 0.5)).floor() as i64)
+    }
+    /// Evaluate spatial conditions and gain at the listener in world metres.
+    pub fn gain(&self, eye_y: f64, inside: bool, water: f64, rain: f32, wind: f32) -> f32 {
+        if self.inside.is_some_and(|v| v != inside)
+            || self.above.is_some_and(|v| eye_y < v)
+            || self.below.is_some_and(|v| eye_y >= v)
+            || self.near_water_meters.is_some_and(|v| water > v)
+        {
+            return 0.;
+        }
+        let wet = if self.rain { rain } else { 1. };
+        self.gain * wet * (1. + rain * self.coupling[0] + wind * self.coupling[1])
+    }
+}
+type BedSchedule = HashMap<String, Arc<[Arc<ActiveBed>]>>;
+impl RegionalSound {
+    fn resolve(&self, keys: &[LookTimeStageInput], sea: f64) -> Result<BedSchedule, LookError> {
+        let invalid = || LookError::InvalidType {
+            field: "soundscape",
+            expected: "bounded layers and declared time keys",
+        };
+        let mut index: HashMap<_, Vec<_>> =
+            keys.iter().map(|k| (k.stage.clone(), Vec::new())).collect();
+        let mut serial = 0;
+        let mut slots = 0;
+        let mut rules = HashMap::new();
+        for rule in &self.rules {
+            if !valid_stages(&rule.stages, keys)
+                || rule.name.is_empty()
+                || rule.gain_scale < 0.
+                || !matches!(rule.space.as_deref(), None | Some("inside" | "outside"))
+            {
+                return Err(invalid());
+            }
+            rules
+                .entry(&rule.preset)
+                .or_insert_with(Vec::new)
+                .push(rule);
+        }
+        for (name, preset) in &self.presets {
+            if preset.layers.is_empty() || preset.layers.len() > 64 {
+                return Err(invalid());
+            }
+            for layer in &preset.layers {
+                let id = serial;
+                serial += 1;
+                if !valid_stages(&layer.stages, keys)
+                    || layer.sound.is_empty()
+                    || !(0. < layer.inner_radius && layer.inner_radius < layer.outer_radius)
+                    || !(0.0..=1.).contains(&layer.gain)
+                    || layer.interval_s.is_some_and(|[a, b]| a <= 0. || b <= a)
+                    || layer.rain_coupling < 0.
+                    || layer.wind_coupling < 0.
+                {
+                    return Err(invalid());
+                }
+                for rule in rules.get(name).into_iter().flatten() {
+                    let bed = Arc::new(ActiveBed {
+                        id,
+                        sound: layer.sound.clone(),
+                        interval_s: layer.interval_s,
+                        inside: rule.space.as_ref().map(|s| s == "inside"),
+                        above: rule.above_meters.map(|v| v + sea),
+                        below: rule.below_meters.map(|v| v + sea),
+                        near_water_meters: rule.near_water_meters,
+                        gain: layer.gain * rule.gain_scale,
+                        rain: rule.rain_bed,
+                        coupling: [layer.rain_coupling, layer.wind_coupling],
+                    });
+                    for (stage, active) in &mut index {
+                        if [&layer.stages, &rule.stages]
+                            .into_iter()
+                            .all(|s| s.as_ref().is_none_or(|ids| ids.contains(stage)))
+                        {
+                            slots += 1;
+                            if slots > 65536 {
+                                return Err(invalid());
+                            }
+                            active.push(bed.clone());
+                        }
+                    }
+                }
+            }
+        }
+        Ok(index.into_iter().map(|(k, v)| (k, v.into())).collect())
+    }
 }
 
 impl RawWorldLook {
@@ -817,7 +951,6 @@ impl RawWorldLook {
         };
         if id.trim().is_empty()
             || ws.snow_material.is_none_or(|i| i >= art.palette.len())
-            || ws.urban_stage_lighting.is_none()
             || ws.default_stage.is_none()
             || ws.time_stages.is_empty()
             || start.position == start.target
@@ -829,16 +962,14 @@ impl RawWorldLook {
                     .and_then(|v| v.as_str())
                     .is_none_or(str::is_empty)
             })
-            || life.ambient_presets.keys().any(String::is_empty)
+            || life
+                .ambient_presets
+                .iter()
+                .any(|(id, effect)| id.is_empty() || !valid_stages(&effect.stages, &ws.time_stages))
             || sound
-                .weather
-                .values()
-                .any(|preset| !sound.presets.contains_key(preset))
-            || sound.rules.iter().any(|r| {
-                r.get("preset")
-                    .and_then(|s| s.as_str())
-                    .is_none_or(|key| !sound.presets.contains_key(key))
-            })
+                .rules
+                .iter()
+                .any(|r| !sound.presets.contains_key(&r.preset))
         {
             return Err(incomplete());
         }
@@ -857,24 +988,15 @@ struct StartExposure {
 }
 
 impl LookManifestSection {
-    /// Sample the segment from this stage to its following clock anchor.
-    /// Use clock fraction even when two anchors have the same solar elevation.
-    pub fn sample_time(&mut self, stage: LookStage, fraction: f64) -> Result<(), LookError> {
-        check_range(fraction, 0., 1., "stage fraction")?;
-        let i = stage as usize;
-        let j = (i + 1) % LookStage::ALL.len();
-        let stages = &mut self.world_state.time_stages;
-        let Some(end) = stages
-            .iter()
-            .find(|s| s.stage == LookStage::ALL[j].as_str())
-            .cloned()
-        else {
-            return Ok(());
-        };
-        let Some(start) = stages.iter_mut().find(|s| s.stage == stage.as_str()) else {
-            return Ok(());
-        };
-        start.fraction = fraction;
+    /// Seek in cyclic seconds relative to an authored key. A jump visits its destination only.
+    pub fn sample_time(&self, stage: &str, seconds: f64) -> Result<LookTimeStageInput, LookError> {
+        let keys = &self.world_state.time_stages;
+        let (i, fraction) = self.world_state.locate(stage, seconds)?;
+        let mut start = keys[i].clone();
+        if start.interpolation == TimeInterpolation::Hold || fraction == 0. || keys.len() == 1 {
+            return Ok(start);
+        }
+        let end = &keys[(i + 1) % keys.len()];
         let lerp = |a: f64, b: f64| a + fraction * (b - a);
         let blend = |a: f64, b: f64| {
             if a > 0. && b > 0. {
@@ -883,26 +1005,48 @@ impl LookManifestSection {
                 lerp(a, b)
             }
         };
-        if let (Some(a), Some(b)) = (start.sun_azimuth_deg, end.sun_azimuth_deg) {
-            start.sun_azimuth_deg = Some(a + fraction * ((b - a + 180.).rem_euclid(360.) - 180.));
+        let (a, b) = (start.sun_azimuth_deg, end.sun_azimuth_deg);
+        start.sun_azimuth_deg = a + fraction * ((b - a + 180.).rem_euclid(360.) - 180.);
+        start.emission = lerp(start.emission, end.emission);
+        let mix = |a: [f64; 3], b: [f64; 3]| [0, 1, 2].map(|n| lerp(a[n], b[n]));
+        start.sun_key_rgb = mix(start.sun_key_rgb, end.sun_key_rgb);
+        start.sky_bounce_rgb = mix(start.sky_bounce_rgb, end.sky_bounce_rgb);
+        start.ground_bounce_rgb = mix(
+            start.ground_bounce_rgb.map(f64::from),
+            end.ground_bounce_rgb.map(f64::from),
+        )
+        .map(|n| n.round() as u8);
+        start.weather_tint = mix(start.weather_tint, end.weather_tint);
+        start.particle_tint = mix(start.particle_tint, end.particle_tint);
+        start.ambient_rgb = mix(start.ambient_rgb, end.ambient_rgb);
+        start.fog_density = lerp(start.fog_density, end.fog_density);
+        for (color, next) in [
+            (&mut start.sky_color, &end.sky_color),
+            (&mut start.horizon_color, &end.horizon_color),
+            (&mut start.fog_color, &end.fog_color),
+        ] {
+            let [r, g, b] = mix(
+                parse_hex_srgb(color, "key")?.map(f64::from),
+                parse_hex_srgb(next, "key")?.map(f64::from),
+            )
+            .map(|c| c.round() as u8);
+            *color = format!("#{r:02x}{g:02x}{b:02x}");
         }
-        let Some((lo, hi)) = start.sun_elevation_deg.zip(end.sun_elevation_deg) else {
-            return Ok(());
-        };
+        let (lo, hi) = (start.sun_elevation_deg, end.sun_elevation_deg);
         let el = lerp(lo, hi);
-        start.sun_elevation_deg = Some(el);
-        if let Some(a) = &mut self.atmosphere {
-            let (x, y) = (a.photometry[i], a.photometry[j]);
+        start.sun_elevation_deg = el;
+        {
+            let (x, y) = (start.photometry, end.photometry);
             let day = if lo > hi { x } else { y };
             let night = if lo > hi { y } else { x };
-            let crosses = lo.min(hi) < 0. && lo.max(hi) > 0.;
-            a.photometry[i] = StagePhotometry {
-                sun_lux: if crosses {
+            let crosses = lo.min(hi) <= 0. && lo.max(hi) >= 0.;
+            start.photometry = StagePhotometry {
+                sun_lux: if crosses && lo.max(hi) > 0. {
                     day.sun_lux * materials::smoothstep(0., lo.max(hi), el)
                 } else {
                     blend(x.sun_lux, y.sun_lux)
                 },
-                moon_lux: if crosses {
+                moon_lux: if crosses && lo.min(hi) < 0. {
                     night.moon_lux * materials::smoothstep(0., -lo.min(hi), -el)
                 } else {
                     blend(x.moon_lux, y.moon_lux)
@@ -913,7 +1057,7 @@ impl LookManifestSection {
                 max_ev100: lerp(x.max_ev100, y.max_ev100),
             };
         }
-        Ok(())
+        Ok(start)
     }
 
     /// Parses and validates `atmosphere`, `artDirection`, `worldState`, and `water` from
@@ -948,24 +1092,40 @@ impl LookManifestSection {
             a.exposure_ev = camera.target_ev;
         }
         let ws = raw.world_state;
-        let section = Self {
+        let mut section = Self {
+            wind: ws
+                .weather_presets
+                .as_ref()
+                .and_then(|presets| {
+                    let speeds = || presets.iter().filter_map(|p| p.get("windSpeed")?.as_f64());
+                    Some((speeds().next()? / speeds().fold(1., f64::max)) as f32)
+                })
+                .unwrap_or(0.),
+            beds: BedSchedule::default(),
             water: raw.water.unwrap_or_default(),
             atmosphere: raw.atmosphere,
             art_direction: raw.art_direction,
             quality: raw.quality.unwrap_or_default(),
             world_state: LookWorldStateInput {
-                default_stage: ws
-                    .default_stage
-                    .as_deref()
-                    .map(LookStage::parse)
-                    .transpose()?,
-                urban_stage_lighting: ws.urban_stage_lighting.unwrap_or_default(),
+                default_stage: ws.default_stage,
                 time_stages: ws.time_stages,
                 night_lights: ws.night_lights,
                 interior_lights: ws.interior_lights,
+                min_ev100: f32::INFINITY,
+                ..Default::default()
             },
         };
         section.validate()?;
+        let clock = &mut section.world_state;
+        for key in &clock.time_stages {
+            clock.starts.push(clock.period);
+            clock.offsets.insert(key.stage.clone(), clock.period);
+            clock.period += key.duration_s;
+            clock.min_ev100 = clock.min_ev100.min(key.photometry.min_ev100 as f32);
+        }
+        if let Some(sound) = raw.soundscape {
+            section.beds = sound.resolve(&clock.time_stages, raw.sea_level.unwrap_or_default())?;
+        }
         Ok(section)
     }
 
@@ -1001,15 +1161,6 @@ impl LookManifestSection {
                 });
             }
             parse_hex_srgb(&a.fog_color, "atmosphere.fogColor")?;
-            for p in &a.photometry {
-                check_vec3_nonneg(
-                    [p.sun_lux, p.moon_lux, p.sky_cd_m2],
-                    "atmosphere.photometry",
-                )?;
-                check_range(p.min_ev100, -8., 18., "photometry.minEv100")?;
-                check_range(p.max_ev100, p.min_ev100, 18., "photometry.maxEv100")?;
-                check_range(p.ev100, p.min_ev100, p.max_ev100, "photometry.ev100")?;
-            }
             check_vec3_nonneg(a.sun_key_rgb, "atmosphere.sunKeyRgb")?;
             check_vec3_nonneg(a.sky_bounce_rgb, "atmosphere.skyBounceRgb")?;
             check_range(
@@ -1070,31 +1221,66 @@ impl LookManifestSection {
                 }
             }
         }
-        for s in &self.world_state.time_stages {
-            LookStage::parse(&s.stage)?;
+        let keys = &self.world_state.time_stages;
+        if keys.len() > 256
+            || self
+                .world_state
+                .default_stage
+                .as_ref()
+                .is_some_and(|id| !keys.iter().any(|k| k.stage == *id))
+        {
+            return Err(LookError::InvalidType {
+                field: "timeline",
+                expected: "a declared anchor and at most 256 keys",
+            });
+        }
+        let mut ids = std::collections::HashSet::new();
+        for s in keys {
+            if s.stage.is_empty()
+                || s.stage == "final"
+                || !s.stage.bytes().enumerate().all(|(i, c)| {
+                    c == b'_' || c.is_ascii_alphabetic() || i > 0 && c.is_ascii_digit()
+                })
+                || !ids.insert(&s.stage)
+            {
+                return Err(LookError::UnknownStage(s.stage.clone()));
+            }
+            check_range(s.duration_s, 0.001, 86400000., "durationS")?;
+            check_range(s.emission, 0., 1., "emission")?;
+            for v in [
+                s.sun_key_rgb,
+                s.sky_bounce_rgb,
+                s.particle_tint,
+                s.weather_tint,
+            ] {
+                check_vec3_nonneg(v, "stage tint")?;
+            }
+            let p = s.photometry;
+            check_vec3_nonneg([p.sun_lux, p.moon_lux, p.sky_cd_m2], "stage.photometry")?;
+            check_range(p.min_ev100, -8., 18., "photometry.minEv100")?;
+            check_range(p.max_ev100, p.min_ev100, 18., "photometry.maxEv100")?;
+            check_range(p.ev100, p.min_ev100, p.max_ev100, "photometry.ev100")?;
             for (opt, f) in [
                 (&s.sky_color, "worldState.timeStages.skyColor"),
                 (&s.horizon_color, "worldState.timeStages.horizonColor"),
                 (&s.fog_color, "worldState.timeStages.fogColor"),
             ] {
-                if let Some(h) = opt {
-                    parse_hex_srgb(h, f)?;
-                }
+                parse_hex_srgb(opt, f)?;
             }
-            if let Some(amb) = s.ambient_rgb {
-                check_vec3_nonneg(amb, "worldState.timeStages.ambientRgb")?;
-            }
-            if let Some(d) = s.fog_density {
-                check_nonneg(d, "worldState.timeStages.fogDensity")?;
-            }
-            for (opt, f) in [
-                (s.sun_azimuth_deg, "worldState.timeStages.sunAzimuthDeg"),
-                (s.sun_elevation_deg, "worldState.timeStages.sunElevationDeg"),
-            ] {
-                if let Some(x) = opt {
-                    check_finite(x, f)?;
-                }
-            }
+            check_vec3_nonneg(s.ambient_rgb, "worldState.timeStages.ambientRgb")?;
+            check_nonneg(s.fog_density, "worldState.timeStages.fogDensity")?;
+            check_range(
+                s.sun_azimuth_deg,
+                0.,
+                360.,
+                "worldState.timeStages.sunAzimuthDeg",
+            )?;
+            check_range(
+                s.sun_elevation_deg,
+                -90.,
+                90.,
+                "worldState.timeStages.sunElevationDeg",
+            )?;
         }
         Ok(())
     }
@@ -1472,6 +1658,12 @@ fn sealed_rooms(lights: &[LookLightPlan]) -> Result<Vec<SealedRoom>, LookError> 
 /// Complete validated, renderer-free parameter plan produced from an Ashfox world manifest.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AshfoxLookPlan {
+    /// Seconds from the first key, retaining the cycle for one-shot occurrences.
+    pub seconds: f64,
+    /// Relative wind of the selected weather profile.
+    pub wind: f32,
+    /// Resolved ambient layers indexed at scene load.
+    pub beds: Arc<[Arc<ActiveBed>]>,
     /// Authored initial surface weather, before a runtime override.
     pub weather: Option<LookWeatherInput>,
     /// Typed world asset identity.
@@ -1479,7 +1671,9 @@ pub struct AshfoxLookPlan {
     /// Monotonic revision assigned when inserted or updated in [`AshfoxLookRegistry`].
     pub revision: u64,
     /// Active diurnal stage.
-    pub stage: LookStage,
+    pub stage: String,
+    /// Whether daytime schedules run in this interval.
+    pub daylight: bool,
     /// Preset identifier or `"default"`.
     pub preset: String,
     /// Directional light parameters.
@@ -1558,7 +1752,7 @@ pub struct AshfoxLookBinding {
     /// Typed world asset identity.
     pub key: AssetKey,
     /// Active diurnal stage.
-    pub stage: LookStage,
+    pub stage: String,
 }
 
 /// Registers Ashfox look planning in `AshfoxSet::LookBind` (and native render binding under
@@ -1715,9 +1909,9 @@ impl Default for LookInputs<'static> {
 }
 
 impl<'a> LookInputs<'a> {
-    fn from_atmo(a: &'a LookAtmosphereInput, stage: LookStage) -> Self {
+    fn from_atmo(a: &'a LookAtmosphereInput, light: StagePhotometry) -> Self {
         Self {
-            light: a.photometry[stage as usize],
+            light,
             preset: a.preset.clone(),
             sun_az: a.sun_azimuth_deg,
             sun_el: a.sun_elevation_deg,
@@ -1756,7 +1950,7 @@ impl<'a> LookInputs<'a> {
 pub fn plan_world_look_from_json(
     key: AssetKey,
     json_bytes: &[u8],
-    stage: Option<LookStage>,
+    stage: Option<&str>,
     env_source: EnvironmentEnergySource,
 ) -> Result<AshfoxLookPlan, LookError> {
     let section = LookManifestSection::from_world_json(json_bytes)?;
@@ -1767,36 +1961,40 @@ pub fn plan_world_look_from_json(
 pub fn plan_world_look(
     key: AssetKey,
     section: &LookManifestSection,
-    requested_stage: Option<LookStage>,
+    requested_stage: Option<&str>,
     env_source: EnvironmentEnergySource,
 ) -> Result<AshfoxLookPlan, LookError> {
-    section.validate()?;
+    plan_world_time(key, section, requested_stage, 0., env_source)
+}
+
+/// Plan the destination directly, retaining the immutable authored anchors across seeks.
+pub fn plan_world_time(
+    key: AssetKey,
+    section: &LookManifestSection,
+    requested_stage: Option<&str>,
+    seconds: f64,
+    env_source: EnvironmentEnergySource,
+) -> Result<AshfoxLookPlan, LookError> {
     let mut diagnostics = Vec::new();
-    let default_stage = section.world_state.default_stage.unwrap_or(LookStage::Noon);
-    let requested = requested_stage.unwrap_or(default_stage);
-    let find_stage = |s: LookStage| {
-        section
-            .world_state
-            .time_stages
-            .iter()
-            .find(|t| t.stage == s.as_str())
-    };
-    let (stage, stage_override) = match find_stage(requested) {
-        Some(ov) => (requested, Some(ov)),
-        None if requested_stage.is_some() && !section.world_state.time_stages.is_empty() => {
-            diagnostics.push(LookDiagnostic::MissingStageFallback {
-                requested,
-                used: default_stage,
-            });
-            (default_stage, find_stage(default_stage))
-        }
-        None => (requested, None),
-    };
+    let requested = requested_stage
+        .or(section.world_state.default_stage.as_deref())
+        .or_else(|| {
+            section
+                .world_state
+                .time_stages
+                .first()
+                .map(|k| k.stage.as_str())
+        });
+    let sample = requested
+        .map(|id| section.sample_time(id, seconds))
+        .transpose()?;
+    let stage_override = sample.as_ref();
+    let stage = stage_override.map_or("inspection", |s| s.stage.as_str());
     let inputs = match section.atmosphere {
         Some(ref a) => {
             #[cfg(not(feature = "render"))]
             record_unsupported_diagnostics(a, &mut diagnostics);
-            LookInputs::from_atmo(a, stage)
+            LookInputs::from_atmo(a, stage_override.map(|k| k.photometry).unwrap_or_default())
         }
         None => {
             diagnostics.push(LookDiagnostic::MissingAtmosphereFallback);
@@ -1813,6 +2011,7 @@ pub fn plan_world_look(
         diagnostics,
     )?;
     Ok(AshfoxLookPlan {
+        seconds: seconds + requested.map_or(0., |id| section.world_state.offsets[id]),
         weather: section.atmosphere.as_ref().and_then(|a| a.weather.clone()),
         water: section.water.clone(),
         ..plan
@@ -1861,7 +2060,7 @@ fn apply_ambient_chromaticity(
 
 fn build_plan(
     source_key: AssetKey,
-    stage: LookStage,
+    stage: &str,
     inputs: LookInputs<'_>,
     stage_override: Option<&LookTimeStageInput>,
     section: &LookManifestSection,
@@ -1870,27 +2069,25 @@ fn build_plan(
 ) -> Result<AshfoxLookPlan, LookError> {
     let world_state = &section.world_state;
     let (max_point_lights, shadowed_point_lights) = section.quality.look.settings().lights;
-    let urban = world_state.urban_stage_lighting;
     let sun_az = stage_override
-        .and_then(|s| s.sun_azimuth_deg)
+        .map(|s| s.sun_azimuth_deg)
         .unwrap_or(inputs.sun_az);
     let sun_el = stage_override
-        .and_then(|s| s.sun_elevation_deg)
+        .map(|s| s.sun_elevation_deg)
         .unwrap_or(inputs.sun_el);
     let horizon_hex = stage_override
-        .and_then(|s| s.horizon_color.as_deref())
+        .map(|s| s.horizon_color.as_str())
         .unwrap_or(FALLBACK_HORIZON_HEX);
     let sky_hex = stage_override
-        .and_then(|s| s.sky_color.as_deref())
+        .map(|s| s.sky_color.as_str())
         .unwrap_or(FALLBACK_SKY_HEX);
     let fog_hex = stage_override
-        .and_then(|s| s.fog_color.as_deref())
+        .map(|s| s.fog_color.as_str())
         .unwrap_or(inputs.fog_color);
     let fog_density_raw = stage_override
-        .and_then(|s| s.fog_density)
+        .map(|s| s.fog_density)
         .unwrap_or(inputs.fog_density);
 
-    let is_night = sun_el < 0.;
     let daylight = ((sun_el + 6.0) / 24.0).clamp(0.0, 1.0);
     let light = inputs.light;
     let moon = materials::smoothstep(0., 6., -sun_el);
@@ -1898,13 +2095,10 @@ fn build_plan(
     let sky_sun_dir = sun_direction_from_angles(sun_az, sun_el);
     let direction_to_sun = sun_direction_from_angles(sun_az, sun_el.max(MOON_ELEVATION * moon));
     let warmth = 1.0 - ((sun_el - 4.0) / 28.0).clamp(0.0, 1.0);
-    let anchor_look = world_state.default_stage.is_none_or(|d| d == stage);
-    let non_anchor = (!anchor_look)
-        .then(|| non_anchor_stage_look(stage))
-        .flatten();
-    let sun_key_rgb = non_anchor.map_or(inputs.sun_key_rgb, |l| l.0);
-    let sky_bounce_rgb = non_anchor.map_or(inputs.sky_bounce_rgb, |l| l.1);
-    let ground_bounce_rgb = non_anchor.map_or(inputs.ground_bounce_rgb, |l| l.2);
+    let sun_key_rgb = stage_override.map_or(inputs.sun_key_rgb, |s| s.sun_key_rgb);
+    let sky_bounce_rgb = stage_override.map_or(inputs.sky_bounce_rgb, |s| s.sky_bounce_rgb);
+    let ground_bounce_rgb =
+        stage_override.map_or(inputs.ground_bounce_rgb, |s| s.ground_bounce_rgb);
     let key_max = sun_key_rgb.into_iter().fold(0.0_f64, f64::max);
     let rain_haze = inputs.rain.clamp(0.0, 1.0);
     let overcast =
@@ -1913,12 +2107,8 @@ fn build_plan(
     let (beam_spectrum, illuminance_lux) = if key_max <= 0.0 {
         ([1.; 3], 0.) // A dark key leaves the authored diffuse sky independent.
     } else {
-        let noon_weight = if stage == LookStage::Noon {
-            let t = ((sun_el - 24.0) / (CLEAR_DAY_REF_ELEVATION_DEG - 24.0)).clamp(0.0, 1.0);
-            daylight * t * t * (3.0 - 2.0 * t)
-        } else {
-            0.0
-        };
+        let t = ((sun_el - 24.0) / (CLEAR_DAY_REF_ELEVATION_DEG - 24.0)).clamp(0.0, 1.0);
+        let noon_weight = daylight * t * t * (3.0 - 2.0 * t);
         let mut s_rgb = [0, 1, 2]
             .map(|i| sun_key_rgb[i] * (1.0 + (CLEAR_DAY_SOLAR_SPECTRUM[i] - 1.0) * noon_weight));
         // Apply physical atmospheric reddening once for low sun angles (matching `worldAtmoMath.ts`).
@@ -1945,8 +2135,10 @@ fn build_plan(
         }
         let direct = if sun_el < 0. {
             light.moon_lux
-        } else {
+        } else if sun_el > 0. {
             light.sun_lux
+        } else {
+            0.
         };
         (
             normalize_by_luma(col_lin, 1.),
@@ -1962,18 +2154,7 @@ fn build_plan(
         beam_spectrum
     };
 
-    let fog_density = if fog_density_raw <= 0.0 {
-        0.0 // Preserve explicit zero fog density verbatim.
-    } else {
-        let urban_scale = if !urban {
-            1.0
-        } else if is_night {
-            1.18
-        } else {
-            1.08
-        };
-        (fog_density_raw * urban_scale) as f32
-    };
+    let fog_density = fog_density_raw as f32;
     let horizon_linear = srgb_bytes_to_linear(parse_hex_srgb(horizon_hex, "horizonColor")?);
     let zenith_linear = srgb_bytes_to_linear(parse_hex_srgb(sky_hex, "skyColor")?)
         .map(|c| c * atmosphere::sky_zenith_scale());
@@ -1995,15 +2176,7 @@ fn build_plan(
         _ => sky_luminance,
     };
     let ev100 = exposure_ev_to_ev100(inputs.exposure_ev, light.ev100 as f32);
-    let level = |anchor| match anchor {
-        LookStage::Night => 1.,
-        LookStage::GoldenHour => EMISSIVE_GOLDEN_HOUR_GAIN,
-        LookStage::Dawn => EMISSIVE_DAWN_GAIN,
-        LookStage::Noon => 0.,
-    };
-    let next = LookStage::ALL[(stage as usize + 1) % LookStage::ALL.len()];
-    let fraction = stage_override.map_or(0., |s| s.fraction);
-    let emission_level = level(stage) + (level(next) - level(stage)) * fraction;
+    let emission_level = stage_override.map_or(0., |s| s.emission);
     let stage_gain = (emission_level * inputs.night_emissive_gain) as f32;
 
     let sky_ground_mix = (0.35 * (0.25 + 0.75 * daylight)) as f32;
@@ -2014,7 +2187,7 @@ fn build_plan(
     );
     // Match `worldAtmo.ts: updateStageHemiAndSun` sky/ground colors and `worldAtmoMath.ts: hemiIntensity`.
     let ambient_rgb = stage_override
-        .and_then(|s| s.ambient_rgb)
+        .map(|s| s.ambient_rgb)
         .unwrap_or(FALLBACK_AMBIENT_RGB);
     let ambient_f32 = ambient_rgb.map(|c| c as f32);
     let sb_max = sky_bounce_linear.into_iter().fold(1e-4_f32, f32::max);
@@ -2027,14 +2200,12 @@ fn build_plan(
         RAYLEIGH_SKY_CHROMATICITY,
         day_f32 * (1.0 - rain_f32 * 0.85) * 0.72,
     );
-    if stage == LookStage::Noon {
-        hemi_sky_linear = apply_ambient_chromaticity(
-            hemi_sky_linear,
-            ambient_rgb,
-            FALLBACK_AMBIENT_RGB,
-            day_f32 * (1.0 - rain_f32) * DAY_AMBIENT_CHROMATICITY_MIX,
-        );
-    }
+    hemi_sky_linear = apply_ambient_chromaticity(
+        hemi_sky_linear,
+        ambient_rgb,
+        FALLBACK_AMBIENT_RGB,
+        day_f32 * (1.0 - rain_f32) * (1. - emission_level as f32) * DAY_AMBIENT_CHROMATICITY_MIX,
+    );
     hemi_sky_linear = mix_linear_rgb(
         hemi_sky_linear,
         ambient_f32,
@@ -2118,8 +2289,12 @@ fn build_plan(
     Ok(AshfoxLookPlan {
         source_key,
         revision: 0,
+        seconds: 0.,
+        wind: section.wind,
+        beds: section.beds.get(stage).cloned().unwrap_or_default(),
         weather: None,
-        stage,
+        stage: stage.to_owned(),
+        daylight: stage_override.is_none_or(|s| s.daylight),
         preset: inputs.preset,
         sun: SunLightPlan {
             direction_to_sun,

@@ -367,7 +367,7 @@ A named view for pictures. It does not change the world.
 
 - `camera`: `perspective`, `top`, `front`, `back`, `left` or `right`.
 - `at`, `target`: where the camera stands and where it looks.
-- `stage`: `dawn`, `noon`, `golden_hour` or `night`.
+- `stage` names a time key in the selected look.
 - `weather`: `clear`, `rain`, `snowstorm` or `ashfall`. `rain` and `wetness` go from 0 to 1.
 - `size`, `look`, `quality`, `background`: the picture.
 - A `camera { fov = 56; }` block sets the lens.
@@ -498,7 +498,9 @@ A `vehicle` always needs this height. Omit `dwell` and `daylight` for flyers.
 ### look and audio
 
 A look starts from a `preset` and changes the sun, fog, clouds or weather.
-A sound rule plays where all of its conditions hold: `near_water`, `above`, `below`, `stages` and `space`.
+A `look_preset` selects a local `world_timeline` by name with `timeline = Cycle;`. In the timeline, list 1 to 256 entries in `keys`. Give each a unique `id`, a `duration` in seconds and an `interpolation`, along with sun, sky, fog, tints, illuminance in lux, luminance in cd/m² and exposure in EV100. `anchor_stage` selects the initial key. `linear` blends toward the next key and `hold` keeps the current values. `emission` controls windows and lamps. `daylight` activates daytime actors.
+
+Sound rules, layers and effects can list key IDs in `stages`. Each interval includes its start and excludes its end. Omit the list to allow all keys. A sound must also meet every stated `near_water`, `above`, `below` and `space` condition. Time wraps in either direction. Seeking samples only the destination and never replays skipped sounds. Moving backwards or more than 0.25 seconds ahead cancels active and pending ambience. Restarting clears the playback history. For a one-shot layer, the midpoint of the interval bounds sets the period in world seconds. The first eligible sample in each period triggers the sound.
 
 ## Your own buildings
 

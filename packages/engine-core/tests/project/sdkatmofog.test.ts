@@ -31,7 +31,7 @@ const run = async (): Promise<void> => {
           for (const tc of fogCases) {
             const rawStage = { ...NOON, fogColor: tc.fogColor, horizonColor: tc.horizonColor };
             const expected = new THREE.Color(tc.expectedHex);
-            const { skyCdM2, ev100 } = atmosphere.photometry[1];
+            const { skyCdM2, ev100 } = NOON.photometry;
             const y = 0.2126 * expected.r + 0.7152 * expected.g + 0.0722 * expected.b;
             expected.multiplyScalar(skyCdM2 / (1.2 * 2 ** ev100 * y));
             const scene = new THREE.Scene();

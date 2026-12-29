@@ -36,9 +36,6 @@ const run = async () => {
           const scene = new THREE.Scene();
           const root = new THREE.Group();
           root.userData.worldMeta = { size: 64, seaLevel: 12, worldState: { defaultStage: 'noon', timeStages: [NOON, NIGHT] }, atmosphere };
-          const mist = resolveWorldAtmoStage(root.userData.worldMeta.worldState, 'noon', WORLD_ATMO_TUNING, atmosphere);
-          eq(mist.valleyMistAltitude, 18, 'valleyMistAltitude');
-          ok(Math.abs(mist.valleyMistDensity - 0.28 * WORLD_ATMO_TUNING.valleyMistExtinctionScale) < 1e-9, 'valleyMistDensity');
           scene.add(root);
           const cam = new THREE.PerspectiveCamera(46, 1.6, 0.25, 4000);
           const atmo = createAshfoxWorldAtmosphere(scene, renderer, { quality: 'ultra' });

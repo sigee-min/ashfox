@@ -62,7 +62,8 @@ import { createPhase2FrameController } from './temporalCamera/frameBindings';
 import type { Phase2AreaLightInput, Phase2ProducerBundle } from './temporalCamera/frame/contracts';
 import type { createWorldAmbience } from './worldAmbience';
 import { AshfoxPostGraph } from './post';
-import { sampleWorldTime } from './worldAtmoMath';
+import { computeStageEmissionSchedule, sampleWorldTime } from './worldAtmoMath';
+import { worldClock, worldTimeJump } from '../../spec/timeStages';
 import {
   createAshfoxWorldAtmosphere,
   anchorSkyPrograms,
@@ -288,8 +289,9 @@ class RegionalWorld {
   private sky: THREE.Mesh | undefined;
   private releaseSky?: () => void;
 
-  private activeTime: string;
-  private stageFraction = 0;
+  private timeline: ReturnType<typeof worldClock<AshfoxWorldTimeStage>>;
+  private activeTime: AshfoxWorldTimeStage;
+  private seconds: number;
   private profile: AshfoxWorldStateMeta['weatherPresets'][number] | undefined;
   private readonly clock = new WorldFrameClock();
   private readonly sunElevation: { value: number };
@@ -343,13 +345,11 @@ class RegionalWorld {
     this.extent = extentOf(source.index);
     const { bm, heightMin, heightMax, min, max } = this.extent;
     this.root.name = `world_${world.id}`;
-    // The contract names only what selects a stage or a weather; the file holds them whole.
     const { timeStages, weatherPresets } = world.worldState;
     const snow = world.artDirection.palette[world.worldState.snowMaterial]!;
     this.worldState = {
       ...world.worldState,
       snowMaterial: [...snow.albedoLinear, snow.roughness],
-      timeStages: timeStages as readonly (AshfoxWorldTimeStage & (typeof timeStages)[number])[],
       weatherPresets: weatherPresets as readonly AshfoxWorldWeatherPreset[],
       life: undefined,
       nightLights: [],
@@ -372,8 +372,8 @@ class RegionalWorld {
     };
 
     this.particleBudget = createWorldParticleBudget(quality);
-    const darkFloor = world.atmosphere?.photometry?.reduce(
-      (min, stage) => Math.min(min, stage.minEv100),
+    const darkFloor = timeStages.reduce(
+      (min, stage) => Math.min(min, stage.photometry.minEv100),
       Infinity,
     );
     this.lighting = createWorldLighting(this.root, this.worldState, {
@@ -398,7 +398,10 @@ class RegionalWorld {
     });
     this.shore = createRegionalShore(bm, [heightMin, heightMax]);
 
-    this.activeTime = this.worldState.defaultStage;
+    this.timeline = worldClock(timeStages);
+    const anchor = this.timeline.seek(this.worldState.defaultStage)!;
+    this.activeTime = anchor.key;
+    this.seconds = anchor.seconds;
     this.profile = this.worldState.weatherPresets[0];
     this.sunElevation = { value: this.sun.y };
     this.appliedFogMult = this.profile?.fogMultiplier ?? 1;
@@ -714,7 +717,7 @@ class RegionalWorld {
   private async queueEntry() {
     await Promise.all([this.enter(), this.skyReady]);
     this.life.signal.throwIfAborted();
-    this.actors.update(0, this.activeTime);
+    this.actors.update(0, this.activeTime.daylight);
     this.compile(this.root);
   }
 
@@ -1183,7 +1186,7 @@ class RegionalWorld {
     await this.stream.settle(this.rank, () => this.furnish());
     if (this.disposed) return this.stats();
     this.afterSwap();
-    this.actors.update(0, this.activeTime);
+    this.actors.update(0, this.activeTime.daylight);
     await Promise.all(this.reveals);
     // A failed replacement keeps its previous cover and its tile failure report.
     const settled = this.stats();
@@ -1312,20 +1315,21 @@ class RegionalWorld {
     return (this.root.userData.worldMeta as { worldState: AshfoxWorldStateMeta }).worldState;
   }
 
-  private stageNamed(stage: string) {
-    return this.stated().timeStages.find((s) => s.stage === stage);
+  private currentTimeline() {
+    const keys = this.stated().timeStages;
+    if (this.timeline.keys !== keys) this.timeline = worldClock(keys);
+    return this.timeline;
   }
 
   private applyAtmo(bake = false, camera = this.attachedCamera): void {
-    const anchor = this.stageNamed(this.activeTime);
-    if (!anchor) return;
-    const stage = sampleWorldTime(this.stated().timeStages, anchor, this.stageFraction);
+    const stage = this.activeTime;
     this.appliedFogMult = this.fogMultAt(camera);
     if (this.atmosphere) {
       this.atmosphere.setStage(stage, { weatherMultiplier: this.appliedFogMult, bake });
       this.syncWaterAtmo();
       return;
     }
+    this.lighting.setSchedule(computeStageEmissionSchedule(stage));
     const density = stage.fogDensity * this.appliedFogMult;
     this.options.scene.fog = new THREE.FogExp2(stage.fogColor, density);
   }
@@ -1425,15 +1429,24 @@ class RegionalWorld {
   private updateLife(dt: number, camera: THREE.Camera | undefined, still: boolean): void {
     const { activeTime, wind, profile } = this;
     const sky = () => this.atmosphere?.getSkyColor();
-    this.weather.update(dt, activeTime, wind, camera, sky(), profile?.precipKind);
+    this.weather.update(dt, activeTime.weatherTint, wind, camera, sky(), profile?.precipKind);
     this.draw.lightWindows(this.lighting.rooms.windows);
     if (!still) this.voxels?.operations.advance(dt, (name) => this.draw.animateBlock(name));
     this.draw.animate(still ? null : this.clock.value, this.eyePoint);
-    this.actors.update(still ? 0 : dt, activeTime);
+    this.actors.update(still ? 0 : dt, activeTime.daylight);
     if (this.particles) {
       const at =
         camera && this.root.worldToLocal(resolveCameraWorldPosition(camera, this.cameraPosition));
-      this.particles.update(dt, activeTime, wind, at, camera, sky(), profile?.preset);
+      this.particles.update(
+        dt,
+        activeTime.stage,
+        wind,
+        at,
+        camera,
+        sky(),
+        profile?.preset,
+        activeTime.particleTint,
+      );
     }
     this.syncWaterAtmo(!still);
     if (!still) this.updateSound(camera);
@@ -1450,9 +1463,10 @@ class RegionalWorld {
     }
     this.ambience.update(
       camera ?? this.options.camera,
-      this.activeTime,
+      this.activeTime.stage,
       this.wetness.getState().rainIntensity,
       (this.profile?.windSpeed ?? 0) / strongest,
+      this.seconds,
     );
   }
 
@@ -1503,16 +1517,14 @@ class RegionalWorld {
     if (attached) this.attachAtmosphere(this.attachedCamera, enabled);
   }
 
-  private setTimeStage(stage: string, fraction = 0) {
-    const hit = this.stageNamed(stage);
-    if (!hit) return undefined;
-    const next = sampleWorldTime(this.stated().timeStages, hit, fraction);
-    if (this.activeTime === next.stage && this.stageFraction === (next.fraction ?? 0)) return next;
-    this.activeTime = next.stage;
-    this.stageFraction = next.fraction ?? 0;
-    if (!fraction) this.post?.resetHistory();
-    this.lighting.setStage(next.stage);
-    this.applyAtmo(true);
+  private showTime(hit: ReturnType<typeof this.timeline.at>) {
+    const next = sampleWorldTime(hit.key, hit.next, hit.fraction);
+    if (this.seconds === hit.seconds && this.activeTime === next) return next;
+    const cut = worldTimeJump(this.seconds, hit.seconds);
+    this.seconds = hit.seconds;
+    this.activeTime = next;
+    if (cut) this.post?.resetHistory();
+    this.applyAtmo(cut);
     return next;
   }
 
@@ -1754,7 +1766,7 @@ class RegionalWorld {
   private createHandle(): AshfoxRegionalWorldHandle {
     const { world, root, queries, water, weather, clock } = this;
     const state = {
-      time: () => this.activeTime,
+      time: () => this.activeTime.stage,
       weather: () => this.profile?.preset ?? '',
       atmosphere: () => this.atmosphere,
       producers: () => this.producers,
@@ -1823,14 +1835,19 @@ class RegionalWorld {
         this.switches.set(`${placement}/${light}`, enabled);
         this.syncLights(this.draw.placements());
       },
-      setTimeStage: (stage, fraction) => this.setTimeStage(stage, fraction),
+      setWorldTime: (seconds, origin = this.stated().defaultStage) =>
+        this.showTime(this.currentTimeline().at(seconds, origin)),
+      setTimeStage: (stage, fraction) => {
+        const hit = this.currentTimeline().seek(stage, fraction);
+        return hit && this.showTime(hit);
+      },
       setWeather: (preset) => this.setWeather(preset),
       setWetness: (partial) => this.setWetness(partial),
       getWetness: () => this.wetness.getState(),
       queryWetExposureAt: (wx, wy, wz) => this.wetExposureAt(wx, wy, wz),
       bindDynamicEntity: (entity) => this.bindDynamicEntity(entity),
       impacts: this.lighting.impacts,
-      getActiveNightLights: () => (this.activeTime === 'night' ? this.fixtures.nightLights : []),
+      getActiveNightLights: () => (this.activeTime.emission > 0 ? this.fixtures.nightLights : []),
       getActiveSubterraneanLights: () => this.fixtures.subterraneanLights,
       setWaterMaterial: water.setCustomMaterial,
       updateWater: (dt) => {

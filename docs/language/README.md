@@ -139,7 +139,7 @@ Spatial sound
 | `sound` | `{"kind":"ref","target":"export"}` | false | — | Imported voice. |
 | `gain` | `{"kind":"number","unit":"none","min":5e-324,"max":1}` | false | — | Linear gain. |
 | `radius` | `{"kind":"vec2","unit":"none"}` | false | — | Inner and outer radii in metres. |
-| `stages` | `{"kind":"list","of":{"kind":"enum","values":["dawn","noon","golden_hour","night","day","dusk"]},"maxItems":6}` | false | — | Active time stages. |
+| `stages` | `{"kind":"list","of":{"kind":"tag"},"minItems":1,"maxItems":256}` | true | — | Active time stages. |
 | `weather` | `{"kind":"vec2","unit":"none"}` | true | `[0,0]` | Rain and wind coupling. |
 | `interval` | `{"kind":"vec2","unit":"second"}` | true | — | Minimum and maximum delays. Omit to loop. |
 
@@ -213,7 +213,7 @@ Timed particles
 | `lit` | `{"kind":"bool"}` | false | — | Receive scene lighting. |
 | `emissive_gain` | `{"kind":"number","unit":"none","min":0}` | false | — | Emissive gain. |
 | `soft_fade` | `{"kind":"number","unit":"none","min":0}` | false | — | Soft depth range. |
-| `stages` | `{"kind":"list","of":{"kind":"enum","values":["dawn","noon","golden_hour","night","day","dusk"]},"maxItems":4}` | false | — | Active time stages. |
+| `stages` | `{"kind":"list","of":{"kind":"tag"},"minItems":1,"maxItems":256}` | true | — | Active time stages. |
 | `sprite` | `{"kind":"enum","values":["puff","voxel_cube","cross_card","shard"]}` | false | — | Particle shape. |
 | `requires_radius` | `{"kind":"bool"}` | true | `false` | Use a point source with a radius. |
 | `attach_light` | `{"kind":"bool"}` | true | `false` | Use the light at the attachment. |
@@ -315,7 +315,7 @@ rule name { } in an export audio.
 | `near_water` | `{"kind":"number","unit":"metre","min":0,"max":256}` | true | — | Only within this distance of water. |
 | `above` | `{"kind":"number","unit":"metre","min":-1024,"max":1024}` | true | — | Only at this height above sea level or higher. |
 | `below` | `{"kind":"number","unit":"metre","min":-1024,"max":1024}` | true | — | Only lower than this height above sea level. |
-| `stages` | `{"kind":"list","of":{"kind":"enum","values":["dawn","noon","golden_hour","night","day","dusk"]},"maxItems":6}` | true | — | Only at these times of day. |
+| `stages` | `{"kind":"list","of":{"kind":"tag"},"maxItems":256}` | true | — | Only at these times of day. |
 | `space` | `{"kind":"enum","values":["inside","outside"]}` | true | — | Only inside buildings, or only outside them. |
 
 ### `block`
@@ -740,12 +740,7 @@ Look
 | `weather_wetness` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0` | Initial surface wetness. |
 | `weather_puddle_level` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0` | Initial standing puddle level. |
 | `weather_ripple_rate` | `{"kind":"number","unit":"ratio","min":0}` | true | `0` | Surface rain ripple frequency in Hz. |
-| `sun_lux` | `{"kind":"list","of":{"kind":"number","unit":"none","min":0},"minItems":4,"maxItems":4}` | false | — | Direct normal sun illuminance in lux at dawn, noon, golden hour and night. |
-| `moon_lux` | `{"kind":"list","of":{"kind":"number","unit":"none","min":0},"minItems":4,"maxItems":4}` | false | — | Direct normal moon illuminance in lux in stage order. |
-| `sky_cd_m2` | `{"kind":"list","of":{"kind":"number","unit":"none","min":0},"minItems":4,"maxItems":4}` | false | — | Cosine-weighted mean sky luminance in cd/m² excluding discs in stage order. |
-| `ev100` | `{"kind":"list","of":{"kind":"number","unit":"none","min":-8,"max":18},"minItems":4,"maxItems":4}` | false | — | Reference EV100 in stage order. |
-| `min_ev100` | `{"kind":"list","of":{"kind":"number","unit":"none","min":-8,"max":18},"minItems":4,"maxItems":4}` | false | — | Minimum adapted EV100 in stage order. |
-| `max_ev100` | `{"kind":"list","of":{"kind":"number","unit":"none","min":-8,"max":18},"minItems":4,"maxItems":4}` | false | — | Maximum adapted EV100 in stage order. |
+| `timeline` | `{"kind":"asset"}` | false | — | Local world_timeline design. |
 | `exposure_ev` | `{"kind":"number","unit":"ratio"}` | false | — | Camera compensation in stops. |
 | `grade_saturation` | `{"kind":"number","unit":"ratio","min":0,"max":2}` | true | `1` | Display chroma multiplier in [0, 2]. |
 | `grade_shadow_fade` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0` | Low-luminance chroma fade toward charcoal in [0, 1]. |
@@ -753,7 +748,7 @@ Look
 | `grade_contrast` | `{"kind":"number","unit":"ratio","min":0.5,"max":2}` | true | `1` | Black- and white-preserving midtone contrast in [0.5, 2]. |
 | `block_light` | `{"kind":"color"}` | false | — | Block light. |
 | `night_emissive_gain` | `{"kind":"number","unit":"ratio","min":0}` | false | — | Night emissive gain. |
-| `anchor_stage` | `{"kind":"enum","values":["dawn","noon","golden_hour","night"]}` | false | — | Anchor stage. |
+| `anchor_stage` | `{"kind":"tag"}` | false | — | Anchor stage. |
 
 ### `material_family`
 
@@ -890,7 +885,7 @@ A named camera view. at and target come together and are two different points.
 | `at` | `{"kind":"vec3","unit":"block"}` | true | — | Camera point (x, y, z) from the terrain centre, y up. |
 | `target` | `{"kind":"vec3","unit":"block"}` | true | — | Point (x, y, z) that the camera looks at. |
 | `size` | `{"kind":"vec2","unit":"plain"}` | true | — | Picture (width, height) in pixels, 16 to 2048. |
-| `stage` | `{"kind":"enum","values":["dawn","noon","golden_hour","night"]}` | true | — | Time of day. |
+| `stage` | `{"kind":"tag"}` | true | — | Timeline stage identifier. |
 | `weather` | `{"kind":"enum","values":["clear","rain","snowstorm","ashfall"]}` | true | — | Replaces that of the look. |
 | `rain` | `{"kind":"number","unit":"plain"}` | true | — | Rain, 0 to 1; replaces that of the look. |
 | `wetness` | `{"kind":"number","unit":"plain"}` | true | — | Wetness, 0 to 1; replaces that of the look. |
@@ -1243,6 +1238,36 @@ Height response
 | `base` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | false | — | Roughness at zero elevation. |
 | `from_height` | `{"kind":"number","unit":"none","min":-1,"max":1,"integer":false}` | true | `0` | Change across the height interval. |
 
+### `time_key`
+
+Cyclic time key
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `id` | `{"kind":"tag"}` | false | — | Stable stage identifier. |
+| `duration` | `{"kind":"number","unit":"second","min":0.001,"max":86400000}` | false | — | Time to the next key in seconds. |
+| `interpolation` | `{"kind":"enum","values":["linear","hold"]}` | false | — | Progress within the half-open interval. |
+| `emission` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Lamp and window emission. |
+| `daylight` | `{"kind":"bool"}` | false | — | Enable daylight schedules. |
+| `elevation` | `{"kind":"number","unit":"degree","min":-90,"max":90}` | false | — | Solar elevation. |
+| `azimuth` | `{"kind":"number","unit":"degree","min":0,"max":360}` | false | — | Solar azimuth. |
+| `zenith` | `{"kind":"color"}` | false | — | Zenith. |
+| `horizon` | `{"kind":"color"}` | false | — | Horizon. |
+| `fog_color` | `{"kind":"color"}` | false | — | Fog. |
+| `fog_density` | `{"kind":"number","unit":"none","min":0}` | false | — | Fog density. |
+| `ambient` | `{"kind":"vec3","unit":"none"}` | false | — | Ambient RGB. |
+| `weather_tint` | `{"kind":"vec3","unit":"none"}` | false | — | Weather RGB. |
+| `particle_tint` | `{"kind":"vec3","unit":"none"}` | false | — | Particle RGB. |
+| `sun_key` | `{"kind":"vec3","unit":"none"}` | false | — | Direct RGB. |
+| `sky_bounce` | `{"kind":"vec3","unit":"none"}` | false | — | Sky bounce RGB. |
+| `ground_bounce` | `{"kind":"color"}` | false | — | Ground bounce. |
+| `sun_lux` | `{"kind":"number","unit":"none","min":0}` | false | — | Direct normal sun illuminance in lux. |
+| `moon_lux` | `{"kind":"number","unit":"none","min":0}` | false | — | Moon illuminance in lux. |
+| `sky_cd_m2` | `{"kind":"number","unit":"none","min":0}` | false | — | Mean sky luminance in cd/m² excluding discs. |
+| `ev100` | `{"kind":"number","unit":"none","min":-8,"max":18}` | false | — | Reference EV100. |
+| `min_ev100` | `{"kind":"number","unit":"none","min":-8,"max":18}` | false | — | Minimum adapted EV100. |
+| `max_ev100` | `{"kind":"number","unit":"none","min":-8,"max":18}` | false | — | Maximum adapted EV100. |
+
 ### `trim_accent`
 
 Facade detail
@@ -1578,6 +1603,14 @@ Fixture model and its light
 | --- | --- | --- | --- | --- |
 | `asset` | `{"kind":"asset"}` | false | — | Placed model. |
 | `light` | `{"kind":"record","schema":"fixture_light"}` | true | — | Point light. |
+
+### `world_timeline`
+
+Repeating time keys
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `keys` | `{"kind":"list","of":{"kind":"record","schema":"time_key"},"minItems":1,"maxItems":256}` | false | — | Ordered cyclic time keys. |
 
 ### `zone`
 

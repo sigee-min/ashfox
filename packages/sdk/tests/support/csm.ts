@@ -1,16 +1,15 @@
 import assert from 'node:assert/strict';
-import { NOON, makeStreetLamps } from './worldatmo';
+import { NOON, GOLDEN, NIGHT, makeStreetLamps } from './worldatmo';
 import { THREE_TEST_PRELUDE } from '../../../engine-core/tests/support/chromeHarness';
 
 const noon = { ...NOON };
-const golden = { ...NOON, stage: 'golden_hour', sunElevationDeg: 16 };
-const night = { ...NOON, stage: 'night', sunElevationDeg: -14 };
+const golden = { ...GOLDEN, sunElevationDeg: 16 };
+const night = { ...NIGHT, sunElevationDeg: -14 };
 export const worldState = {
   defaultStage: 'golden_hour' as const,
   timeStages: [noon, golden, night],
   weatherPresets: [],
   nightLights: makeStreetLamps(40),
-  urbanStageLighting: true,
   maxPointLights: 32,
 };
 

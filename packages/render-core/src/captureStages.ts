@@ -2,10 +2,7 @@ import { deriveTimeStages } from '../../library/sdk/spec/lookAtmosphere';
 import type { AshfoxWorldStateMeta } from '../../library/sdk/three/observation';
 import type { WorldObservationPayload } from './observation/contract';
 
-type CaptureStages = Pick<
-  AshfoxWorldStateMeta,
-  'defaultStage' | 'timeStages' | 'urbanStageLighting'
->;
+type CaptureStages = Pick<AshfoxWorldStateMeta, 'defaultStage' | 'timeStages'>;
 
 export function captureWorldState<T extends CaptureStages>(
   state: T,
@@ -14,6 +11,6 @@ export function captureWorldState<T extends CaptureStages>(
   return {
     ...state,
     defaultStage: look.anchorStage,
-    timeStages: deriveTimeStages(look, state.urbanStageLighting),
+    timeStages: deriveTimeStages(look),
   };
 }

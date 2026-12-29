@@ -1,4 +1,3 @@
-import { windowNightLevel } from '../../spec/timeStages';
 import { WORLD_POINT_LIGHT } from '../../spec/lightFixtures';
 import * as THREE from 'three';
 import { POINT_SHADOW_MAP_SIZE } from '../../spec/pointShadows';
@@ -313,7 +312,11 @@ const emitAreaLights = (
   slots: readonly PointSlot[],
   visitor: (
     light: THREE.PointLight,
-    meta: { readonly radiusM: number; readonly extentM: number; readonly shadow: boolean },
+    meta: {
+      readonly radiusM: number;
+      readonly extentM: number;
+      readonly shadow: boolean;
+    },
   ) => void,
 ): void => {
   for (const { entry, light } of slots) {
@@ -425,7 +428,7 @@ export function createWorldLighting(
   const nonShadowIdle: IdleCursor = { empty: 0, dropped: 0 };
   const shadowIdle: IdleCursor = { empty: 0, dropped: 0 };
   const { location, ahead, viewFrustum } = lightSelectionView(root);
-  let stage = state?.defaultStage ?? 'noon';
+  const emission = state?.timeStages.find((k) => k.stage === state.defaultStage)?.emission ?? 1;
   let resolvedSchedule: ResolvedLightSchedule | undefined;
   const lightTime = new WorldFrameClock();
   let initial: 'live' | 'still' | undefined = 'live';
@@ -485,8 +488,7 @@ export function createWorldLighting(
       return pointShadows.compile(...args);
     },
     setQuality: rebuildPool,
-    setStage(next: string, schedule?: ResolvedLightSchedule) {
-      stage = next;
+    setSchedule(schedule: ResolvedLightSchedule) {
       resolvedSchedule = schedule;
     },
     /** Start an independent still capture, with a fresh light-slot assignment. */
@@ -499,7 +501,7 @@ export function createWorldLighting(
       if (!camera) return;
       if (dt > 0) lightTime.advance(dt);
       selection.frustum = viewFrustum(camera);
-      const outdoor = resolvedSchedule?.emissionLevel ?? windowNightLevel(stage);
+      const outdoor = resolvedSchedule?.emissionLevel ?? emission;
       const fixtures = index.roomFixtures;
       const residents = count - impactShare(count, options?.reserve);
       selection.roomLighting = rooms.texture !== null;

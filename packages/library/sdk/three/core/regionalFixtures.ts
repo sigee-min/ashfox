@@ -108,7 +108,6 @@ export const regionalFixtures = (
         ...(radius === undefined ? {} : { radius }),
         rateScale: 1,
         seed: placement.id,
-        stageMask: 15,
       });
     }
   }

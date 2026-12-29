@@ -4,6 +4,10 @@
  */
 const ATMO_TUNING_DATA = {
   skyRadius: 2200,
+  nightZenith: Object.freeze([0.015, 0.024, 0.052] as const),
+  nightHorizon: Object.freeze([0.032, 0.048, 0.088] as const),
+  moonSpectrum: Object.freeze([0.76, 0.84, 1] as const),
+  moonElevationDeg: 24,
   hemiGroundFogMix: 0.45,
   hemiGroundWarmWhiteMix: 0.35,
   hemiSkyMixWhite: 0.36,
@@ -16,8 +20,6 @@ const ATMO_TUNING_DATA = {
   sunNightHex: '#bcc4d0',
   fogHorizonMix: 0.32,
   valleyMistExtinctionScale: 0.0005,
-  emissiveGoldenHourGain: 0.25,
-  emissiveDawnGain: 0.2,
   defaultCloudCoverage: 0.32,
   defaultCloudAltitude: 220,
   defaultCloudDensity: 1,

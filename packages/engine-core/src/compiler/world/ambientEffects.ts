@@ -19,14 +19,16 @@ import { presetScope, ZERO_SPAN } from './presetScope';
 import { resolveWeather, orderedRecords, type WorldWeatherPresetSpec } from './weather';
 
 export interface AmbientPresetSpec extends WorldAmbientPreset {
-  readonly motion: { readonly initSpeedY: number; readonly spreadSpeed: number };
+  readonly motion: {
+    readonly initSpeedY: number;
+    readonly spreadSpeed: number;
+  };
   readonly weather: string;
   readonly requiresRadius: boolean;
   readonly attachLight: boolean;
   readonly height: number;
   readonly surface: boolean;
   readonly id: AmbientPresetId;
-  readonly stageMask: number;
 }
 
 export interface AmbientPropRule {
@@ -67,7 +69,7 @@ const projectEffect = (row: RecordEntry<'ambient_effect'>): AmbientPresetSpec =>
     lit: v.lit,
     emissiveGain: v.emissive_gain,
     softFade: v.soft_fade,
-    stageMask: attachments.stageMaskFor(v.stages.join(','), row.file, row.id),
+    stages: v.stages,
     sprite: v.sprite,
   });
 };
@@ -145,6 +147,7 @@ export const pickWorldAmbientPresets = (
             requiresRadius: p.requiresRadius,
             ...(p.weather && { condition: p.weather }),
           }),
+      ...(p.stages ? { stages: p.stages } : {}),
       spawnRate: p.spawnRate,
       lifetime: p.lifetime,
       sizeStart: p.sizeStart,

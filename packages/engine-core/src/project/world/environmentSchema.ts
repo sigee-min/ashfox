@@ -1,9 +1,5 @@
 import type { RegisteredSchema } from '@ashfox/internal-contracts';
-import {
-  AMBIENT_BLEND_MODES,
-  AMBIENT_SPRITE_SHAPES,
-  AMBIENT_STAGE_BITS,
-} from '../../../../library/sdk/spec/ambient';
+import { AMBIENT_BLEND_MODES, AMBIENT_SPRITE_SHAPES } from '../../../../library/sdk/spec/ambient';
 import { WORLD_PRECIP_KINDS } from '../../../../library/sdk/spec/wetness';
 import {
   T_ASSET,
@@ -62,7 +58,7 @@ export const environmentSchemas = {
     lit = false;
     emissive_gain = 1.8;
     soft_fade = 0.25;
-    stages = [day,dusk,night];
+
     sprite = puff;
     attach_light = true;
   } }`,
@@ -88,10 +84,7 @@ export const environmentSchemas = {
       lit: req(T_BOOL, 'Receive scene lighting.'),
       emissive_gain: req(nonNeg, 'Emissive gain.'),
       soft_fade: req(nonNeg, 'Soft depth range.'),
-      stages: req(
-        lst(enm(Object.keys(AMBIENT_STAGE_BITS).filter((s) => s !== 'all')), 4),
-        'Active time stages.',
-      ),
+      stages: opt(lst(T_TAG, 256, 1), 'Active time stages.'),
       sprite: req(enm(AMBIENT_SPRITE_SHAPES), 'Particle shape.'),
       requires_radius: flag('Use a point source with a radius.'),
       attach_light: flag('Use the light at the attachment.'),

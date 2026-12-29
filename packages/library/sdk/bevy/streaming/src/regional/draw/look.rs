@@ -3,7 +3,7 @@
 
 use super::super::plugin::AshfoxRegionalState;
 use ashfox_bevy_foundation::AssetKey;
-use ashfox_bevy_look::{AshfoxLookRegistry, EnvironmentEnergySource, LookStage, plan_world_look};
+use ashfox_bevy_look::{AshfoxLookRegistry, EnvironmentEnergySource, plan_world_time};
 use bevy::ecs::change_detection::DetectChanges;
 use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Local, Res, ResMut};
@@ -15,9 +15,9 @@ pub struct AshfoxRegionalLook {
     /// The key the plan of the scene file is registered under.
     pub key: AssetKey,
     /// The stage of the day; `None` is the default stage of the scene file.
-    pub stage: Option<LookStage>,
-    /// Fraction of the interval to the next anchor in clock order.
-    pub fraction: f64,
+    pub stage: Option<String>,
+    /// Elapsed seconds from the selected key. Negative times wrap.
+    pub seconds: f64,
 }
 
 impl Default for AshfoxRegionalLook {
@@ -25,7 +25,7 @@ impl Default for AshfoxRegionalLook {
         Self {
             key: AssetKey::new("regional").expect("a plain key"),
             stage: None,
-            fraction: 0.,
+            seconds: 0.,
         }
     }
 }
@@ -54,19 +54,15 @@ pub(crate) fn bind_look(
     }
     if let (Some((_, key)), Some(scene)) = (&open, state.open.as_ref().map(|o| &o.look)) {
         let source = EnvironmentEnergySource::default();
-        let plan = if look.fraction == 0. {
-            plan_world_look(key.clone(), scene, look.stage, source)
-        } else {
-            let mut section = scene.clone();
-            let stage = look
-                .stage
-                .or(section.world_state.default_stage)
-                .unwrap_or_default();
-            section
-                .sample_time(stage, look.fraction)
-                .and_then(|()| plan_world_look(key.clone(), &section, look.stage, source))
-        };
+        let plan = plan_world_time(
+            key.clone(),
+            scene,
+            look.stage.as_deref(),
+            look.seconds,
+            source,
+        );
         if let Err(e) = plan.and_then(|plan| registry.set(plan)) {
+            registry.remove(key);
             error!("[ashfox-bevy] the scene file has no look: {e}");
         }
     }
@@ -88,16 +84,7 @@ pub(crate) fn meter_terrain(
     )>,
 ) {
     use ashfox_bevy_look::interiors::ShelteredEye;
-    let floor = state
-        .open
-        .as_ref()
-        .and_then(|o| o.look.atmosphere.as_ref())
-        .map(|a| {
-            a.photometry
-                .iter()
-                .map(|p| p.min_ev100 as f32)
-                .fold(f32::INFINITY, f32::min)
-        });
+    let floor = state.open.as_ref().map(|o| o.look.world_state.min_ev100);
     let origin = anchor.anchor_cell().0.as_dvec3() * anchor.config().cell_size_m;
     for (entity, camera, at, prior) in &cameras {
         let limit = floor.filter(|_| {

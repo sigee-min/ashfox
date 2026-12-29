@@ -37,6 +37,7 @@ import {
   type SpatialInstance,
 } from '../../../library/sdk/spec/spatial';
 import { measureAcousticRoom, roomObstruction } from '../../../library/sdk/spec/acoustics';
+import { worldClock } from '../../../library/sdk/spec/timeStages';
 import vectors from '../../../library/sdk/spec/regionalVectors.json';
 import { propagateBlockLight } from '../../../engine-core/src/lighting/voxelLight';
 import { layerMips } from '../../../engine-core/src/export/targets/gltf/world/regional';
@@ -1213,6 +1214,13 @@ const testGameplayAndUxContracts = (): void => {
   }
   sim.dispose();
   assert.equal(motor.motion, undefined);
+  for (const { count, trace } of vectors.timeline) {
+    const clock = worldClock(
+      Array.from({ length: count }, (_, i) => ({ stage: 'k' + i, durationS: i + 1 })),
+    );
+    for (const [seconds, expected] of trace)
+      assert.equal(clock.at(Number(seconds)).key.stage, expected);
+  }
   const { rule, cases } = vectors.sound;
   for (const { name, heard, plays } of cases) {
     assert.equal(

@@ -124,6 +124,9 @@ export interface AshfoxRegionalWorldHandle {
   readonly producers?: Phase2ProducerBundle;
   /** Set one authored fixture by placement and local light id, including across tile reloads. */
   setLightEnabled(placement: string, light: string, enabled: boolean): void;
+  /** Seconds from the named key or the scene anchor. Negative time wraps. A jump samples only
+   * the destination. Backward steps and gaps over 250 ms cancel pending and playing ambience. */
+  setWorldTime(seconds: number, origin?: string): AshfoxWorldTimeStage;
   setTimeStage(stage: string, fraction?: number): AshfoxWorldTimeStage | undefined;
   setWeather(preset: string): AshfoxWorldWeatherPreset | undefined;
   setWetness(partial: Partial<AshfoxWetnessState>): AshfoxWetnessState;

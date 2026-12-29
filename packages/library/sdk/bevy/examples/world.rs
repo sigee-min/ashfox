@@ -8,7 +8,7 @@
 use ashfox_bevy::{
     AshfoxAssetTracker, AshfoxGameManifest, AshfoxLookCamera, AshfoxLookSun, AshfoxPlugins,
     AshfoxRegionalLook, AshfoxRegionalState, AshfoxRegionalWorld, AshfoxWorldPhase, AssetKey,
-    CellLocalOffset, FloatingOriginObserver, GridCell, LookStage,
+    CellLocalOffset, FloatingOriginObserver, GridCell,
 };
 use bevy::MinimalPlugins;
 use bevy::app::{App, PluginGroup, ScheduleRunnerPlugin, SubApps};
@@ -254,14 +254,13 @@ fn main() {
         place,
     ));
 
-    for (name, stage) in [
-        ("dawn", LookStage::Dawn),
-        ("noon", LookStage::Noon),
-        ("golden_hour", LookStage::GoldenHour),
-        ("night", LookStage::Night),
-    ] {
+    let state = apps.main.world().resource::<AshfoxRegionalState>();
+    let scene =
+        ashfox_bevy::look::LookManifestSection::from_regional_json(state.scene().unwrap()).unwrap();
+    for key in scene.world_state.time_stages() {
+        let name = key.stage.as_str();
         let mut look = apps.main.world_mut().resource_mut::<AshfoxRegionalLook>();
-        look.stage = Some(stage);
+        look.stage = Some(name.to_owned());
         (0..2).for_each(|_| pump(&mut apps));
         pump_until(&mut apps, name, settled);
         let path = out_dir.join(format!("{name}.png"));
@@ -297,7 +296,7 @@ fn main() {
             );
         }
     }
-    println!("Captured four stages to {}", out_dir.display());
+    println!("Captured timeline to {}", out_dir.display());
 }
 
 #[test]

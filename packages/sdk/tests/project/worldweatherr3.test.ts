@@ -105,7 +105,7 @@ const testWeatherCapGpu = async (): Promise<void> => {
       try {
         const runRain = (seed: string) => {
           const scene = new THREE.Scene();
-          const rain = { preset: 'rain', shape: 'box', min: [-8, 0, -8], max: [8, 12, 8], rateScale: 1, seed, stageMask: 15 } as const;
+          const rain = { preset: 'rain', shape: 'box', min: [-8, 0, -8], max: [8, 12, 8], rateScale: 1, seed,  } as const;
           const particles = createWorldParticlesController(scene, [rain], { quality: 'high', presets: p.presets });
           particles.update(10, 'noon', wind, cam.position, cam, undefined, 'rain');
           const out = { count: sumInst(particles.group), px: readPx(scene, cam) };
@@ -122,10 +122,10 @@ const testWeatherCapGpu = async (): Promise<void> => {
         const spec = STOCK_QUALITY.mobile;
         for (const tier of ['mobile', 'high'] as const) {
           const dense: any[] = Array.from({ length: 40 }, (_, i) => ({
-            preset: 'leaf_fall', shape: 'box', min: [-8, 0, -8], max: [8, 8, 8], rateScale: 8, seed: 'dense_leaf_' + i, stageMask: 15,
+            preset: 'leaf_fall', shape: 'box', min: [-8, 0, -8], max: [8, 8, 8], rateScale: 8, seed: 'dense_leaf_' + i,
           }));
           if (tier === 'mobile') {
-            for (let i = 0; i < 20; i += 1) dense.push({ preset: 'ember', shape: 'point', position: [0, 3, 0], rateScale: 4, seed: 'dense_ember_' + i, stageMask: 15 });
+            for (let i = 0; i < 20; i += 1) dense.push({ preset: 'ember', shape: 'point', position: [0, 3, 0], rateScale: 4, seed: 'dense_ember_' + i,  });
           }
           const scene = new THREE.Scene();
           const wetness = new WetnessController();
@@ -143,7 +143,7 @@ const testWeatherCapGpu = async (): Promise<void> => {
           eq(sumInst(weather), 0, 'weather 0 dry');
 
           wetness.setWetness({ rainIntensity: 1 });
-          controller.update(0.016, 'noon', wind, cam);
+          controller.update(0.016, [1, 1, 1], wind, cam);
           const wDrawn = sumInst(weather), aDrawn = sumInst(ambient);
           eq(wDrawn, spec.weatherParticlesMax, 'weather drawn at cap');
           if (tier === 'mobile') eq(sumInst(boxes), 0, 'mobile boxes yielded in rain');
@@ -151,7 +151,7 @@ const testWeatherCapGpu = async (): Promise<void> => {
           ok(readPx(scene, cam).some((v, i) => i % 4 !== 3 && v > 0), 'wet weather rendered lit pixels');
 
           wetness.setWetness({ rainIntensity: 0 });
-          controller.update(0.016, 'noon', wind, cam);
+          controller.update(0.016, [1, 1, 1], wind, cam);
           eq(sumInst(weather), 0, 'dry clears weather');
           eq(sumInst(ambient), spec.ambientParticlesMax, 'dry restores ambient');
           particles.dispose(); controller.dispose();

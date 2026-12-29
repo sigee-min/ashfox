@@ -172,7 +172,8 @@ class ObservationWorld {
     const targetStage = payload.stage ?? this.activeState?.defaultStage ?? '';
     if (targetStage) {
       const stage = this.handle.setTimeStage(targetStage);
-      if (lookChanged && stage) this.handle.atmosphere?.setStage(stage, { bake: true });
+      if (!stage) throw new Error('Unknown stage in the selected look: ' + targetStage);
+      if (lookChanged) this.handle.atmosphere?.setStage(stage, { bake: true });
     }
     const { look } = payload;
     this.handle.setWeather(look.weather);

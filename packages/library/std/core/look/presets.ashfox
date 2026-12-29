@@ -29,6 +29,32 @@ module presets {
     verge: string = "moss";
   }
 
+  export design Cycle : world_timeline { keys = [
+      { id = dawn; duration = 21600s; interpolation = linear; emission = 0.2; daylight = true;
+        elevation = 10deg; azimuth = 95deg; zenith = #6f87b2; horizon = #f2b88a; fog_color = #dfb89c; fog_density = 0.0024;
+        ambient = (0.68, 0.62, 0.72); weather_tint = (0.95, 0.82, 0.74); particle_tint = (0.95, 0.8, 0.72);
+        sun_key = (1.04, 0.78, 0.62); sky_bounce = (0.3, 0.34, 0.5); ground_bounce = #6e666c;
+        sun_lux = 1800; moon_lux = 0; sky_cd_m2 = 180;
+        ev100 = 9; min_ev100 = 4; max_ev100 = 12; },
+      { id = noon; duration = 21600s; interpolation = linear; emission = 0; daylight = true;
+        elevation = 48deg; azimuth = 210deg; zenith = #3560a3; horizon = #d8e2ec; fog_color = #d8e2ec; fog_density = 0.0024;
+        ambient = (0.88, 0.91, 0.96); weather_tint = (1, 1, 1); particle_tint = (1, 1, 1);
+        sun_key = (1, 1.01, 1.04); sky_bounce = (0.36, 0.4, 0.46); ground_bounce = #7d8078;
+        sun_lux = 100000; moon_lux = 0; sky_cd_m2 = 5500;
+        ev100 = 13.5; min_ev100 = 8; max_ev100 = 16; },
+      { id = golden_hour; duration = 21600s; interpolation = linear; emission = 0.25; daylight = true;
+        elevation = 12deg; azimuth = 235deg; zenith = #485c8c; horizon = #ffc280; fog_color = #e8c49e; fog_density = 0.0022;
+        ambient = (0.82, 0.72, 0.62); weather_tint = (1, 0.8, 0.58); particle_tint = (1, 0.78, 0.55);
+        sun_key = (1.08, 0.8370196078431372, 0.44894117647058823); sky_bounce = (0.26, 0.35, 0.56); ground_bounce = #8a6f4f;
+        sun_lux = 38300; moon_lux = 0; sky_cd_m2 = 2504;
+        ev100 = 13; min_ev100 = 5; max_ev100 = 13; },
+      { id = night; duration = 21600s; interpolation = linear; emission = 1; daylight = false;
+        elevation = -16deg; azimuth = 315deg; zenith = #0b0e14; horizon = #181d26; fog_color = #12161d; fog_density = 0.0028;
+        ambient = (0.12, 0.13, 0.16); weather_tint = (0.22, 0.26, 0.36); particle_tint = (0.13, 0.16, 0.24);
+        sun_key = (1, 1.01, 1.04); sky_bounce = (0.36, 0.4, 0.46); ground_bounce = #7d8078;
+        sun_lux = 0; moon_lux = 0.25; sky_cd_m2 = 0.006;
+        ev100 = -2; min_ev100 = -4; max_ev100 = 6; }
+    ]; }
   export design SunlitVoxel : look_preset {
     implicit = true;
     zenith = #3560a3;
@@ -60,12 +86,7 @@ module presets {
     grade_saturation = 1.1;
     grade_shadow_fade = 0.1;
     grade_contrast = 1.3;
-    sun_lux = [1800, 100000, 38300, 0];
-    moon_lux = [0, 0, 0, 0.25];
-    sky_cd_m2 = [180, 5500, 2504, 0.006];
-    ev100 = [9, 13.5, 13, -2];
-    min_ev100 = [4, 8, 5, -4];
-    max_ev100 = [12, 16, 13, 6];
+    timeline = Cycle;
     block_light = #ffc27a;
     night_emissive_gain = 1.1;
     anchor_stage = noon;
@@ -100,12 +121,7 @@ module presets {
     cloud_contrast = 1.3;
     exposure_ev = 0;
     grade_contrast = 1.2;
-    sun_lux = [1800, 100000, 38300, 0];
-    moon_lux = [0, 0, 0, 0.25];
-    sky_cd_m2 = [180, 5500, 2504, 0.006];
-    ev100 = [9, 13.5, 13, -2];
-    min_ev100 = [4, 8, 5, -4];
-    max_ev100 = [12, 16, 13, 6];
+    timeline = Cycle;
     block_light = #ffb46a;
     night_emissive_gain = 1;
     anchor_stage = golden_hour;
@@ -142,12 +158,7 @@ module presets {
     grade_saturation = 1.1;
     grade_shadow_fade = 0.1;
     grade_contrast = 1.3;
-    sun_lux = [1800, 100000, 38300, 0];
-    moon_lux = [0, 0, 0, 0.25];
-    sky_cd_m2 = [180, 5500, 2504, 0.006];
-    ev100 = [9, 13.5, 13, -2];
-    min_ev100 = [4, 8, 5, -4];
-    max_ev100 = [12, 16, 13, 6];
+    timeline = Cycle;
     block_light = #ffe0b0;
     night_emissive_gain = 1.2;
     anchor_stage = noon;
@@ -181,12 +192,7 @@ module presets {
     cloud_density = 1.1;
     cloud_contrast = 1.2;
     exposure_ev = 0.6;
-    sun_lux = [1800, 100000, 38300, 0];
-    moon_lux = [0, 0, 0, 0.25];
-    sky_cd_m2 = [180, 5500, 2504, 0.006];
-    ev100 = [9, 13.5, 13, -2];
-    min_ev100 = [4, 8, 5, -4];
-    max_ev100 = [12, 16, 13, 6];
+    timeline = Cycle;
     block_light = #ffa850;
     night_emissive_gain = 1.6;
     anchor_stage = night;
@@ -221,12 +227,7 @@ module presets {
     cloud_contrast = 1.35;
     exposure_ev = 0.2;
     grade_contrast = 1.2;
-    sun_lux = [1800, 100000, 38300, 0];
-    moon_lux = [0, 0, 0, 0.25];
-    sky_cd_m2 = [180, 5500, 2504, 0.006];
-    ev100 = [9, 13.5, 13, -2];
-    min_ev100 = [4, 8, 5, -4];
-    max_ev100 = [12, 16, 13, 6];
+    timeline = Cycle;
     block_light = #ffc890;
     night_emissive_gain = 1.1;
     anchor_stage = noon;

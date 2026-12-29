@@ -16,7 +16,7 @@ module ambience {
         sound = nature.river_current;
         gain = 0.65;
         radius = (4, 38);
-        stages = [day, dusk, night];
+
         weather = (0.25, 0.08);
       },
     ];
@@ -28,7 +28,7 @@ module ambience {
         sound = nature.stream_trickle;
         gain = 0.52;
         radius = (2, 22);
-        stages = [day, dusk, night];
+
         weather = (0.2, 0.05);
       },
     ];
@@ -40,14 +40,14 @@ module ambience {
         sound = nature.waterfall_surge;
         gain = 0.82;
         radius = (8, 64);
-        stages = [day, dusk, night];
+
         weather = (0.3, 0.1);
       },
       {
         sound = nature.stream_trickle;
         gain = 0.38;
         radius = (4, 32);
-        stages = [day, dusk, night];
+
         weather = (0.2, 0.05);
       },
     ];
@@ -59,7 +59,7 @@ module ambience {
         sound = nature.lake_lap;
         gain = 0.46;
         radius = (3, 28);
-        stages = [day, dusk, night];
+
         weather = (0.15, 0.3);
       },
     ];
@@ -71,7 +71,7 @@ module ambience {
         sound = nature.ocean_wave;
         gain = 0.72;
         radius = (10, 72);
-        stages = [day, dusk, night];
+
         weather = (0.2, 0.35);
       },
     ];
@@ -83,7 +83,7 @@ module ambience {
         sound = nature.fountain_jet;
         gain = 0.5;
         radius = (2, 18);
-        stages = [day, dusk, night];
+
         weather = (0.1, 0.05);
       },
     ];
@@ -95,13 +95,13 @@ module ambience {
         sound = fire.hearth_roar;
         gain = 0.44;
         radius = (1.5, 14);
-        stages = [day, dusk, night];
+
       },
       {
         sound = fire.ember_crackle;
         gain = 0.36;
         radius = (1, 10);
-        stages = [day, dusk, night];
+
       },
     ];
   }
@@ -112,19 +112,19 @@ module ambience {
         sound = fire.hearth_roar;
         gain = 0.52;
         radius = (3, 26);
-        stages = [day, dusk, night];
+
       },
       {
         sound = fire.ember_crackle;
         gain = 0.36;
         radius = (2, 18);
-        stages = [day, dusk, night];
+
       },
       {
         sound = settlement.anvil_ring;
         gain = 0.76;
         radius = (4, 34);
-        stages = [day, dusk];
+        stages = [dawn, noon, golden_hour];
         interval = (1.2s, 5.5s);
       },
     ];
@@ -136,13 +136,13 @@ module ambience {
         sound = settlement.tavern_chatter;
         gain = 0.58;
         radius = (4, 22);
-        stages = [day, dusk, night];
+
       },
       {
         sound = fire.hearth_roar;
         gain = 0.32;
         radius = (2, 14);
-        stages = [day, dusk, night];
+
       },
     ];
   }
@@ -153,13 +153,13 @@ module ambience {
         sound = room.room_bed;
         gain = 0.34;
         radius = (4, 24);
-        stages = [day, dusk, night];
+
       },
       {
         sound = settlement.chapel_bell;
         gain = 0.62;
         radius = (12, 88);
-        stages = [day, dusk];
+        stages = [dawn, noon, golden_hour];
         interval = (120s, 240s);
       },
     ];
@@ -171,7 +171,7 @@ module ambience {
         sound = settlement.plaza_buzz;
         gain = 0.48;
         radius = (6, 34);
-        stages = [day, dusk];
+        stages = [dawn, noon, golden_hour];
         weather = (0, 0.05);
       },
     ];
@@ -183,7 +183,7 @@ module ambience {
         sound = settlement.traffic_flow;
         gain = 0.62;
         radius = (8, 56);
-        stages = [day, dusk, night];
+
         weather = (0.15, 0.05);
       },
     ];
@@ -195,7 +195,7 @@ module ambience {
         sound = settlement.hvac_drone;
         gain = 0.44;
         radius = (10, 64);
-        stages = [day, dusk, night];
+
         weather = (0.05, 0.1);
       },
     ];
@@ -207,14 +207,14 @@ module ambience {
         sound = nature.farm_rustle;
         gain = 0.38;
         radius = (4, 24);
-        stages = [day, dusk];
+        stages = [dawn, noon, golden_hour];
         weather = (0, 0.1);
       },
       {
         sound = nature.farm_cluck;
         gain = 0.5;
         radius = (3, 24);
-        stages = [day, dusk];
+        stages = [dawn, noon, golden_hour];
         interval = (3.5s, 11s);
       },
     ];
@@ -226,14 +226,14 @@ module ambience {
         sound = nature.forest_canopy;
         gain = 0.42;
         radius = (8, 64);
-        stages = [day, dusk, night];
+
         weather = (0.1, 0.45);
       },
       {
         sound = nature.bird_chirp;
         gain = 0.46;
         radius = (6, 48);
-        stages = [day, dusk];
+        stages = [dawn, noon, golden_hour];
         interval = (2.5s, 8.5s);
       },
     ];
@@ -245,7 +245,7 @@ module ambience {
         sound = nature.meadow_crickets;
         gain = 0.4;
         radius = (6, 44);
-        stages = [dusk, night];
+        stages = [golden_hour, night];
         weather = (0, 0.05);
       },
     ];
@@ -269,14 +269,14 @@ module ambience {
         sound = wind.deep_gust;
         gain = 0.46;
         radius = (12, 96);
-        stages = [day, dusk, night];
+
         weather = (0.15, 0.85);
       },
       {
         sound = wind.canopy_howl;
         gain = 0.28;
         radius = (10, 80);
-        stages = [day, dusk, night];
+
         weather = (0.1, 0.75);
       },
     ];
@@ -288,14 +288,14 @@ module ambience {
         sound = storm.heavy_rain;
         gain = 0.68;
         radius = (16, 128);
-        stages = [day, dusk, night];
+
         weather = (1, 0.35);
       },
       {
         sound = storm.distant_thunder;
         gain = 0.56;
         radius = (24, 180);
-        stages = [day, dusk, night];
+
         weather = (0.9, 0.2);
         interval = (14s, 36s);
       },
@@ -308,13 +308,13 @@ module ambience {
         sound = room.room_bed;
         gain = 0.3;
         radius = (2, 16);
-        stages = [day, dusk, night];
+
       },
       {
         sound = room.draft_hiss;
         gain = 0.18;
         radius = (2, 12);
-        stages = [day, dusk, night];
+
         weather = (0.05, 0.15);
       },
     ];
@@ -326,7 +326,7 @@ module ambience {
         sound = room.room_bed;
         gain = 0.28;
         radius = (2, 14);
-        stages = [day, dusk, night];
+
       },
     ];
   }
@@ -337,13 +337,13 @@ module ambience {
         sound = room.room_bed;
         gain = 0.24;
         radius = (1.5, 10);
-        stages = [day, dusk, night];
+
       },
       {
         sound = room.draft_hiss;
         gain = 0.14;
         radius = (1.5, 8);
-        stages = [day, dusk, night];
+
         weather = (0, 0.1);
       },
     ];

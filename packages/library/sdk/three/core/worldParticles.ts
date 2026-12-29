@@ -17,7 +17,6 @@ import {
 } from '../../spec/ambient';
 import { STOCK_QUALITY, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import type { WorldAmbientEmitter } from '../../spec/ambient';
-import { WORLD_TIME_STAGES } from '../../spec/timeStages';
 import { threeAdapter } from './adapter';
 import { lifeHash, type LifeGroundPoint } from './worldLifeWalk';
 import { refreshWorldTransform, WorldFrameClock } from './worldFrame';
@@ -106,6 +105,7 @@ export type WorldLifeUpdateFn = (
   camera?: THREE.Camera,
   skyColor?: THREE.Color,
   weather?: string,
+  tint?: readonly [number, number, number],
 ) => void;
 
 export interface AshfoxWorldParticlesController {
@@ -131,25 +131,20 @@ export interface AshfoxWorldParticlesController {
 const particleTextureRelease = new WeakMap<THREE.Group, () => void>();
 export { particleTextureRelease };
 
-const PARTICLE_TEX_COLS = 8;
+const PARTICLE_TEX_COLS = 7;
 const PARTICLE_TARGET_ROWS = 512;
 const PARTICLE_MAX_EMITTERS_PER_ROW = 512;
 const PARTICLE_STAGE_FADE_S = 2.0;
 const PARTICLE_WIND_BLEND_S = 2.5;
 const PARTICLE_CALM_WIND: LifeGroundPoint = { x: 0.7, z: 0.3 };
-const PARTICLE_DAYLIGHT = [
-  [0.95, 0.8, 0.72],
-  [1, 1, 1],
-  [1, 0.78, 0.55],
-  [0.13, 0.16, 0.24],
-] as const;
 
 interface PackedAmbientEmitter {
   readonly row: number;
   readonly bucketIndex: number;
   readonly priority: 0 | 1;
   readonly weatherGate: string;
-  readonly stageMask: number;
+  readonly stages?: ReadonlySet<string>;
+  level: number;
   readonly baseCount: number;
   readonly distMinX: number;
   readonly distMinY: number;
@@ -179,7 +174,6 @@ interface ParticleBucket {
 
 interface ParticleSharedUniforms {
   readonly time: WorldFrameClock;
-  readonly stage: { readonly value: THREE.Vector4 };
   readonly wind: { readonly value: THREE.Vector2 };
   readonly skyTint: { readonly value: THREE.Vector3 };
   readonly emitterTex: { readonly value: THREE.DataTexture };
@@ -198,7 +192,6 @@ interface ParticleRuntimeScratch {
   readonly lastCameraWorld: THREE.Matrix4;
   readonly lastProjection: THREE.Matrix4;
   readonly lastGroupWorld: THREE.Matrix4;
-  readonly lastStage: THREE.Vector4;
   readonly lastWind: THREE.Vector2;
   lastViewerX: number;
   lastViewerZ: number;
@@ -222,7 +215,6 @@ function packAmbientEmitter(
   const radius = emitter.radius ?? tuning.pointRadiusM;
   const [minX, minY, minZ] = isPoint ? emitter.position : emitter.min;
   const [maxX, maxY, maxZ] = isPoint ? emitter.position : emitter.max;
-  const m = emitter.stageMask;
   const additive = preset.blend === 'additive';
   effectTint(c.set(preset.colorStart), additive);
   const [sr, sg, sb] = [c.r, c.g, c.b];
@@ -253,10 +245,6 @@ function packAmbientEmitter(
       c.g,
       c.b,
       preset.alphaEnd,
-      m & 1 ? 1 : 0,
-      m & 2 ? 1 : 0,
-      m & 4 ? 1 : 0,
-      m & 8 ? 1 : 0,
       kinematics.initSpeedY,
       kinematics.spreadSpeed,
       1,
@@ -298,7 +286,8 @@ function packAmbientEmitter(
       preset.initSpeedY === undefined
         ? effectRules[emitter.preset].weather
         : (preset.condition ?? ''),
-    stageMask: m,
+    stages: preset.stages && new Set(preset.stages),
+    level: 0,
     baseCount: isPoint
       ? Math.max(1, Math.min(tuning.pointParticleCap, Math.round(rawCount)))
       : Math.max(1, Math.min(tuning.volumeParticleCap, Math.round(rawCount * areaScale))),
@@ -436,7 +425,7 @@ function cullAmbientEmitters(
   packed: readonly PackedAmbientEmitter[],
   bucketCount: number,
   group: THREE.Group,
-  stage: THREE.Vector4,
+  stageChanged: boolean,
   wind: THREE.Vector2,
   weather: string,
   maxDist: number,
@@ -454,7 +443,7 @@ function cullAmbientEmitters(
     scratch.lastHasCamera === hasCamera &&
     scratch.lastHasViewer === hasViewer &&
     scratch.lastWeather === weather &&
-    scratch.lastStage.equals(stage) &&
+    !stageChanged &&
     scratch.lastWind.equals(wind) &&
     (!hasViewer || scratch.lastGroupWorld.equals(group.matrixWorld)) &&
     (camera
@@ -467,7 +456,6 @@ function cullAmbientEmitters(
   scratch.lastHasCamera = hasCamera;
   scratch.lastHasViewer = hasViewer;
   scratch.lastWeather = weather;
-  scratch.lastStage.copy(stage);
   scratch.lastWind.copy(wind);
   if (hasViewer) scratch.lastGroupWorld.copy(group.matrixWorld);
   let vx = 0;
@@ -508,12 +496,7 @@ function cullAmbientEmitters(
     const em = packed[i]!;
     scratch.desired[i] = 0;
     scratch.distScale[i] = 0;
-    const m = em.stageMask;
-    const stageWeight =
-      ((m & 1) !== 0 ? stage.x : 0) +
-      ((m & 2) !== 0 ? stage.y : 0) +
-      ((m & 4) !== 0 ? stage.z : 0) +
-      ((m & 8) !== 0 ? stage.w : 0);
+    const stageWeight = em.level;
     if (
       em.bucketIndex >= bucketCount ||
       (em.weatherGate !== '' && em.weatherGate !== weather) ||
@@ -556,7 +539,7 @@ function cullAmbientEmitters(
       }
       if (!inside) continue;
     }
-    scratch.distScale[i] = dScale;
+    scratch.distScale[i] = dScale * em.level;
     scratch.desired[i] = Math.max(1, Math.round(em.baseCount * dScale));
   }
   return true;
@@ -581,7 +564,7 @@ function syncParticleBuckets(
       scratch.prevAlloc[i] = count;
       if (em.bucketIndex < buckets.length) scratch.bucketDirty[em.bucketIndex] = 1;
     }
-    const alphaIdx = i * PARTICLE_TEX_COLS * 4 + 30;
+    const alphaIdx = i * PARTICLE_TEX_COLS * 4 + 26;
     const nextAlpha = count > 0 ? scratch.distScale[i]! : 0;
     if (Math.abs(texData[alphaIdx]! - nextAlpha) > 0.004) {
       texData[alphaIdx] = nextAlpha;
@@ -670,7 +653,6 @@ export function createWorldParticlesController(
   );
   const uniforms: ParticleSharedUniforms = {
     time: new WorldFrameClock(tuning.particlePeriodS),
-    stage: { value: new THREE.Vector4(0, 1, 0, 0) },
     wind: {
       value: new THREE.Vector2(PARTICLE_CALM_WIND.x, PARTICLE_CALM_WIND.z),
     },
@@ -747,7 +729,6 @@ export function createWorldParticlesController(
     );
     Object.assign(mesh.material.uniforms, {
       uTime: uniforms.time,
-      uStage: uniforms.stage,
       uWind: uniforms.wind,
       uSkyTint: uniforms.skyTint,
       uEmitterTex: uniforms.emitterTex,
@@ -780,7 +761,6 @@ export function createWorldParticlesController(
     lastCameraWorld: new THREE.Matrix4(),
     lastProjection: new THREE.Matrix4(),
     lastGroupWorld: new THREE.Matrix4(),
-    lastStage: new THREE.Vector4(),
     lastWind: new THREE.Vector2(),
     lastViewerX: 0,
     lastViewerZ: 0,
@@ -792,6 +772,7 @@ export function createWorldParticlesController(
 
   let snap = true;
   let lastStageName = '';
+  let lastTint: readonly number[] | undefined;
   let stageSettled = false;
   let hadSkyColor = false;
   const lastSkyColor = new THREE.Color();
@@ -852,7 +833,16 @@ export function createWorldParticlesController(
       sharedBudget.setQuality(nextTier);
       syncTier(sharedBudget.tier);
     },
-    update(dt, timeStage, wind = PARTICLE_CALM_WIND, viewer, camera, skyColor, weather = 'clear') {
+    update(
+      dt,
+      timeStage,
+      wind = PARTICLE_CALM_WIND,
+      viewer,
+      camera,
+      skyColor,
+      weather = 'clear',
+      tint,
+    ) {
       if (disposed) return;
       if (sharedBudget.tier !== tier) syncTier(sharedBudget.tier);
       const step = dt > 0 && Number.isFinite(dt) ? (dt > 1 ? 1 : dt) : 0;
@@ -861,16 +851,12 @@ export function createWorldParticlesController(
       if (stageChanged) {
         const delta = snap ? 1 : step / PARTICLE_STAGE_FADE_S;
         stageSettled = true;
-        for (let i = 0; i < WORLD_TIME_STAGES.length; i += 1) {
-          const target = WORLD_TIME_STAGES[i] === timeStage ? 1 : 0;
-          const cur = uniforms.stage.value.getComponent(i);
-          const next = snap
+        for (const em of packed) {
+          const target = !em.stages || em.stages.has(timeStage) ? 1 : 0;
+          em.level = snap
             ? target
-            : cur < target
-              ? Math.min(target, cur + delta)
-              : Math.max(target, cur - delta);
-          if (cur !== next) uniforms.stage.value.setComponent(i, next);
-          if (next !== target) stageSettled = false;
+            : em.level + Math.max(-delta, Math.min(delta, target - em.level));
+          if (em.level !== target) stageSettled = false;
         }
         lastStageName = timeStage;
       }
@@ -881,19 +867,12 @@ export function createWorldParticlesController(
       }
       if (
         stageChanged ||
+        lastTint !== tint ||
         hadSkyColor !== Boolean(skyColor) ||
         (skyColor && !lastSkyColor.equals(skyColor))
       ) {
-        let r = 0;
-        let g = 0;
-        let b = 0;
-        for (let i = 0; i < WORLD_TIME_STAGES.length; i += 1) {
-          const w = uniforms.stage.value.getComponent(i);
-          const day = PARTICLE_DAYLIGHT[i]!;
-          r += day[0] * w;
-          g += day[1] * w;
-          b += day[2] * w;
-        }
+        lastTint = tint;
+        let [r, g, b] = tint ?? [1, 1, 1];
         if (skyColor) {
           const lum = Math.max(0.25, 0.2126 * r + 0.7152 * g + 0.0722 * b);
           r = r * 0.55 + skyColor.r * lum * 0.45;
@@ -912,7 +891,7 @@ export function createWorldParticlesController(
           packed,
           buckets.length,
           group,
-          uniforms.stage.value,
+          stageChanged,
           uniforms.wind.value,
           weather,
           tierSpec.ambientDistanceM,
@@ -928,7 +907,6 @@ export function createWorldParticlesController(
     reset() {
       if (disposed) return;
       uniforms.time.value = 0;
-      uniforms.stage.value.set(0, 1, 0, 0);
       uniforms.wind.value.set(PARTICLE_CALM_WIND.x, PARTICLE_CALM_WIND.z);
       uniforms.skyTint.value.set(1, 1, 1);
       snap = true;

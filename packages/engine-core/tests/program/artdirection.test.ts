@@ -69,7 +69,6 @@ for (let y = 0; y < ART_DIRECTION_AREA_MASKS.tileSpan; y += 1)
     counts[artDirectionAreaMaskAt(x, y)] += 1;
 assert.deepEqual(counts, exp.maskCounts100);
 assert.ok(linearLuminance([0.1, 0.1, 0.1]) < linearLuminance([0.4, 0.4, 0.4]));
-assert.deepEqual(p.stages.dawn.directSpectralRatio, [1, 0.72, 0.46]);
 
 // 3. Fail-closed negative cases: 10/20/70, negative distances, missing/nonfinite fields and bounds.
 const base = JSON.parse(wire);
@@ -88,7 +87,6 @@ const bad: readonly [(d: typeof base) => void, RegExp][] = [
   [(d) => void (d.atmosphere.clearAirM = -1), /clearAirM/],
   [(d) => void (d.atmosphere.mediaKind = 'clear'), /must be empty/],
   [(d) => void (d.atmosphere.layers[1].baseHeightM = 100), /vertical gap/],
-  [(d) => void (d.stages.noon.skySpectralRatio = [1, 1, 1]), /skySpectralRatio/],
   [(d) => void (d.palette[0].id = d.palette[1].id), /index\/id error/],
   [(d) => void (d.palette[0].coat = 0.1), /coat must be 0/],
   [(d) => void (d.palette[0].albedoLinear = [-0.02, 0.1, 0.1]), /albedoLinear/],

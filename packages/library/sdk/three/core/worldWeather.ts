@@ -124,7 +124,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
   private visibleParticles = 0;
   private visibleSplashes = 0;
   private drawCalls = 0;
-  private lastTintStage = '';
+  private lastTintStage?: readonly number[];
   private lastTintR = NaN;
   private lastTintG = NaN;
   private lastTintB = NaN;
@@ -255,7 +255,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
 
   update(
     dt: number,
-    timeStage: string,
+    tint: readonly [number, number, number],
     wind: LifeGroundPoint = CALM_WIND,
     camera?: THREE.Camera,
     skyColor?: THREE.Color,
@@ -281,20 +281,12 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
     const g = skyColor ? skyColor.g : NaN;
     const b = skyColor ? skyColor.b : NaN;
     if (
-      timeStage !== this.lastTintStage ||
+      tint !== this.lastTintStage ||
       r !== this.lastTintR ||
       g !== this.lastTintG ||
       b !== this.lastTintB
     ) {
-      const base =
-        timeStage === 'night'
-          ? WEATHER_TUNING.skyTintNightRgb
-          : timeStage === 'dawn'
-            ? WEATHER_TUNING.skyTintDawnRgb
-            : timeStage === 'golden_hour'
-              ? WEATHER_TUNING.skyTintGoldenHourRgb
-              : undefined;
-      let [tr, tg, tb] = base ? [base[0], base[1], base[2]] : [1, 1, 1];
+      let [tr, tg, tb] = tint;
       if (skyColor) {
         const lum = Math.max(
           WEATHER_TUNING.skyTintMinLuma,
@@ -306,7 +298,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
         tb = tb * (1 - k) + skyColor.b * lum * k;
       }
       this.shared.skyTint.value.set(tr, tg, tb);
-      this.lastTintStage = timeStage;
+      this.lastTintStage = tint;
       this.lastTintR = r;
       this.lastTintG = g;
       this.lastTintB = b;

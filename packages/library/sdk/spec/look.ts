@@ -11,7 +11,7 @@
 import { STOCK_QUALITY, type LookQualityTier } from './quality.ts';
 export { STOCK_QUALITY, type LookQualityTier };
 export type { LookQualitySpec } from './quality.ts';
-import { WORLD_TIME_STAGES, type WorldTimeStage } from './timeStages.ts';
+import type { TimeKey, WorldTimeStage } from './timeStages.ts';
 
 export type LookPresetId = string;
 
@@ -57,8 +57,7 @@ export type LookRgb = readonly [number, number, number];
 /** sRGB byte triple (0..255). */
 export type LookRgb8 = readonly [number, number, number];
 
-/** Diurnal stage a look describes; the other stages are derived from it. */
-export const LOOK_ANCHOR_STAGES = WORLD_TIME_STAGES;
+/** Initial key in the authored timeline. */
 export type LookAnchorStage = WorldTimeStage;
 
 export interface StagePhotometry {
@@ -70,10 +69,20 @@ export interface StagePhotometry {
   readonly maxEv100: number;
 }
 
+export interface LookTimeKey extends TimeKey {
+  readonly photometry: StagePhotometry;
+  readonly sunElevationDeg: number;
+  readonly sunAzimuthDeg: number;
+  readonly skyColor: string;
+  readonly horizonColor: string;
+  readonly fogColor: string;
+  readonly fogDensity: number;
+  readonly ambientRgb: LookRgb;
+}
+
 /** A preset design resolved with a source's overrides: the one object every look reader reads. */
 export interface ResolvedLook {
-  /** One entry per WORLD_TIME_STAGES anchor, in clock order. */
-  readonly photometry: readonly StagePhotometry[];
+  readonly timeline: readonly LookTimeKey[];
   /** Std preset id, or `<alias>.<Design>` for an imported user design. */
   readonly preset: string;
   readonly sky: {

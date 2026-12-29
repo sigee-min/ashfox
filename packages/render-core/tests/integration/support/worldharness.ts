@@ -122,9 +122,16 @@ export const verifyFoggedRainCoverage = (): {
   camera.updateProjectionMatrix();
 
   const wetness = new WetnessController(DEFAULT_WETNESS_STATE, WETNESS_DYNAMICS);
-  wetness.setWetness({ rainIntensity: 0.85, surfaceWetness: 0.85, puddleCoverage: 0.5 });
-  const weather = createWorldWeatherController(scene, { quality: 'high', wetness });
-  weather.update(1, 'noon', { x: 4.1, z: 2.85 }, camera, new THREE.Color('#7c98b8'), 'rain');
+  wetness.setWetness({
+    rainIntensity: 0.85,
+    surfaceWetness: 0.85,
+    puddleCoverage: 0.5,
+  });
+  const weather = createWorldWeatherController(scene, {
+    quality: 'high',
+    wetness,
+  });
+  weather.update(1, [1, 1, 1], { x: 4.1, z: 2.85 }, camera, new THREE.Color('#7c98b8'), 'rain');
   const stats = weather.getStats();
   if (stats.visibleParticles <= 0) throw new Error('expected GPU rain particles');
 

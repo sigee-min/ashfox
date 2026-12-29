@@ -12,8 +12,9 @@ import type {
   AshfoxWorldTimeStage,
 } from '../../../library/sdk/three/core/worldTypes';
 
+const { timeline } = resolveLook('sunlit_voxel', 'world.ashfox', repoSource()).look;
 export const NOON: AshfoxWorldTimeStage = {
-  stage: 'noon',
+  ...timeline[1]!,
   sunElevationDeg: 48,
   sunAzimuthDeg: 210,
   skyColor: '#3f78c8',
@@ -24,7 +25,7 @@ export const NOON: AshfoxWorldTimeStage = {
 };
 
 export const GOLDEN: AshfoxWorldTimeStage = {
-  stage: 'golden_hour',
+  ...timeline[2]!,
   sunElevationDeg: 22,
   sunAzimuthDeg: 235,
   skyColor: '#485c8c',
@@ -35,7 +36,7 @@ export const GOLDEN: AshfoxWorldTimeStage = {
 };
 
 export const NIGHT: AshfoxWorldTimeStage = {
-  stage: 'night',
+  ...timeline[3]!,
   sunElevationDeg: -14,
   sunAzimuthDeg: 315,
   skyColor: '#12182b',
@@ -44,8 +45,6 @@ export const NIGHT: AshfoxWorldTimeStage = {
   fogDensity: 0.0028,
   ambientRgb: [0.24, 0.3, 0.46],
 };
-
-const { photometry } = resolveLook('sunlit_voxel', 'world.ashfox', repoSource()).look;
 
 export const baseAtmosphere = (
   overrides: Partial<WorldAtmosphereWire> = {},
@@ -62,7 +61,6 @@ export const baseAtmosphere = (
   clouds: { altitude: 220, coverage: 0.32 },
   alpenglow: 0.25,
   mieHalo: 0.34,
-  photometry,
   exposureEv: 0,
   grade: {},
   blockLightRgb: [255, 194, 122],
