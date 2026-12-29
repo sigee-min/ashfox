@@ -100,6 +100,8 @@ interface VoxelAbi extends VoxelRecordAbi {
     movement: boolean,
     stop: number,
   ): number;
+  room_view(tile: number, x: number, y: number, z: number): number;
+  in_view(x: number, y: number, z: number, a: number, b: number, c: number): number;
   inspect(tile: number, x: number, y: number, z: number): number;
   trace(
     ray: number,

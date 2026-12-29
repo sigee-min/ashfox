@@ -168,6 +168,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'voxel/runtime.ts',
   'voxel/program.ts',
   'voxel/trim.ts',
+  'voxel/visibility.ts',
   'voxel/arena.ts',
   'voxel/region.ts',
   'voxel/contacts.ts',
