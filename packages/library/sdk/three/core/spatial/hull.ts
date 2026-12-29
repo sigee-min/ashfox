@@ -1,8 +1,7 @@
-import * as THREE from 'three';
 import type { SpatialPoint, SpatialSweep } from '../../../spec/spatial';
-import { SweepContact } from './contact';
+import { ContactVector, SweepContact } from './contact';
 
-const vectors = (n: number) => Array.from({ length: n }, () => new THREE.Vector3());
+const vectors = (n: number) => Array.from({ length: n }, () => new ContactVector());
 const capacity = 128;
 const slack = 1e-12;
 
@@ -16,13 +15,13 @@ export class SpatialHull extends SweepContact {
   private readonly horizon = new Uint16Array(12 * capacity);
   private used = 0;
   private edges = 0;
-  private readonly interior = new THREE.Vector3();
-  private readonly ab = new THREE.Vector3();
-  private readonly ac = new THREE.Vector3();
-  private readonly temp = new THREE.Vector3();
-  private readonly projected = new THREE.Vector3();
-  private readonly cross = new THREE.Vector3();
-  private readonly along = new THREE.Vector3();
+  private readonly interior = new ContactVector();
+  private readonly ab = new ContactVector();
+  private readonly ac = new ContactVector();
+  private readonly temp = new ContactVector();
+  private readonly projected = new ContactVector();
+  private readonly cross = new ContactVector();
+  private readonly along = new ContactVector();
 
   private plane(a: number, b: number, c: number) {
     const p = this.vertices[a]!;

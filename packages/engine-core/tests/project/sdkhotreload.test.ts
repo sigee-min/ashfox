@@ -9,7 +9,11 @@ import { exportGltfResolved } from '../../src/export/targets/gltf/exporter';
 import { canonicalTextureBytes } from '../../src/export/bundle';
 import { binaryFiles, exportProject } from '../export/fixture';
 import { VALID_ASSET_SOURCE } from '../program/asset/fixture';
-import { getSharedChrome, THREE_TEST_PRELUDE } from '../support/chromeHarness';
+import {
+  getSharedChrome,
+  resolveSimulationModule,
+  THREE_TEST_PRELUDE,
+} from '../support/chromeHarness';
 import { gameWireFixture, type RuntimeManifestFixture } from '../../../sdk/tests/support/gamewire';
 import { registerTest } from '../support/pending';
 
@@ -310,7 +314,7 @@ const run = async (): Promise<void> => {
   const [glbBytes, wavBytes, clientJs] = [
     await compileLanternGlb(),
     makePingWav(),
-    buildClientBundle(sdkSource),
+    buildClientBundle(resolveSimulationModule(sdkSource)),
   ];
   const manifestJson = JSON.stringify(gameWireFixture(MANIFEST.assets));
 

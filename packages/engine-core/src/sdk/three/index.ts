@@ -16,6 +16,43 @@ import {
 } from '../temporalCamera/discovery';
 import { emitThreeHookSchemas } from './hookSchemas';
 
+// Packaging compiles this graph once, independently of the client revision and shaders.
+export const SIMULATION_MODULES = Object.freeze([
+  'spec/timeStages.ts',
+  'spec/wire.ts',
+  'spec/artDirection.ts',
+  'spec/lightFixtures.ts',
+  'spec/surface.ts',
+  'spec/water.ts',
+  'spec/playback.ts',
+  'spec/worldDelivery.ts',
+  'spec/gameNested.ts',
+  'spec/gameManifest.ts',
+  'spec/regionalIndex.ts',
+  'spec/regionalVoxels.ts',
+  'spec/voxelRecords.ts',
+  'spec/streaming/index.ts',
+  'spec/spatial.ts',
+  'spec/gameplay/delta.ts',
+  'three/core/regionalDecode.ts',
+  'three/core/regionalResidency.ts',
+  'three/core/regionalSource.ts',
+  'three/core/voxel/contacts.ts',
+  'three/core/voxel/operations.ts',
+  'three/core/spatial/regional.ts',
+  'spec/regionalMovement.ts',
+  'spec/gameplay/edits.ts',
+  'three/core/pose.ts',
+  'three/core/voxel/runtime.ts',
+  'three/core/voxel/resident.ts',
+  'three/core/spatial/contact.ts',
+  'three/core/spatial/hull.ts',
+  'three/core/spatial/tree.ts',
+  'three/core/spatial/world.ts',
+  'three/core/gameplay/delta/codec.ts',
+  'three/core/gameplay/delta/index.ts',
+]);
+
 const THREE_MOD = 'three';
 
 const THREE_HEADER = [
@@ -29,10 +66,7 @@ const THREE_HEADER = [
 /** Host-neutral spec modules inlined verbatim ahead of the Three.js runtime modules. */
 const THREE_SPEC_INPUTS = [
   'ambience.ts',
-  'timeStages.ts',
-  'wire.ts',
   'lightBake.ts',
-  'artDirection.ts',
   'ambient.ts',
   'atmo.ts',
   'look.ts',
@@ -41,36 +75,21 @@ const THREE_SPEC_INPUTS = [
 
 const THREE_SPEC_MODULES = [
   'materialEffects.ts',
-  'lightFixtures.ts',
   'pointShadows.ts',
-  'surface.ts',
-  'water.ts',
   'wetness.ts',
   'foliage.ts',
   'vfx.ts',
   'runtime.ts',
   'camera.ts',
   'lookWire.ts',
-  'playback.ts',
   'worldWire.ts',
   'waterWire.ts',
-  'worldDelivery.ts',
-  'gameNested.ts',
-  'gameManifest.ts',
   'impact.ts',
   'spriteAtlas.ts',
   'bitmap.ts',
-  'regionalIndex.ts',
-  'regionalVoxels.ts',
-  'voxelRecords.ts',
-  'streaming/index.ts',
-  'regionalMovement.ts',
-  'spatial.ts',
   'acoustics.ts',
   'gameplay/entities.ts',
   'gameplay/feedback.ts',
-  'gameplay/delta.ts',
-  'gameplay/edits.ts',
   'gameplay/navigation.ts',
 ];
 
@@ -105,7 +124,6 @@ const THREE_CORE_MODULES: readonly string[] = [
   'helpers.ts',
   'worldFrame.ts',
   'glbPrepare.ts',
-  'pose.ts',
   'actorPose.ts',
   'armIk.ts',
   'assets.ts',
@@ -163,18 +181,12 @@ const THREE_CORE_MODULES: readonly string[] = [
   'worldWeatherOcc.ts',
   'worldWeather.ts',
   'worldRayState.ts',
-  'regionalDecode.ts',
-  'regionalResidency.ts',
-  'regionalSource.ts',
   'regionalStream.ts',
-  'voxel/runtime.ts',
   'voxel/program.ts',
   'voxel/trim.ts',
   'voxel/visibility.ts',
   'voxel/arena.ts',
   'voxel/region.ts',
-  'voxel/contacts.ts',
-  'voxel/operations.ts',
   'voxel/load.ts',
   'regionalGeometry.ts',
   'regionalTile.ts',
@@ -194,16 +206,9 @@ const THREE_CORE_MODULES: readonly string[] = [
   'regionalBricks.ts',
   'regionalShore.ts',
   'regionalSound.ts',
-  'spatial/contact.ts',
-  'spatial/hull.ts',
-  'spatial/tree.ts',
-  'spatial/world.ts',
   'gameplay/control/index.ts',
   'gameplay/entities/index.ts',
   'gameplay/feedback/index.ts',
-  'gameplay/delta/codec.ts',
-  'gameplay/delta/index.ts',
-  'spatial/regional.ts',
   'regionalWorld.ts',
   'runtime.ts',
 ];
@@ -462,17 +467,35 @@ export const emitThreeSdk = (options?: SdkGenerationOptions): readonly Generated
       'bindKtx2Reader(createKtx2Reader);',
     ].join('\n'),
   ];
+  const simulation = readEmbeddedSource('ashfox-simulation.mjs');
+  const declarations = readEmbeddedSource('ashfox-simulation.d.mts');
+  const bindings = declarations.slice(declarations.lastIndexOf('export {'));
+  const simulationHeader =
+    bindings.replace('export {', 'import {').replace('};', " } from './ashfox-simulation.mjs';") +
+    "\nexport * from './ashfox-simulation.mjs';";
   const bodyModules = [...shaders.emit(), ...moduleSections];
-  const runtimeReservedTypes = collectTsDeclaredTypes([THREE_HEADER, ...bodyModules]);
+  const runtimeReservedTypes = collectTsDeclaredTypes([
+    THREE_HEADER,
+    simulationHeader,
+    ...bodyModules,
+  ]);
   const hookSchemaSection = emitThreeHookSchemas(
     options?.hookSchemas ?? [],
     { ...(options?.classPrefix ? { classPrefix: options.classPrefix } : {}) },
     runtimeReservedTypes,
   );
-  const sections = [THREE_HEADER, hookSchemaSection, manifestBanner, ...bodyModules];
+  const sections = [
+    THREE_HEADER,
+    simulationHeader,
+    hookSchemaSection,
+    manifestBanner,
+    ...bodyModules,
+  ];
   const content = sections.filter((section) => section.length > 0).join('\n\n') + '\n';
   return Object.freeze([
     Object.freeze({ target: 'three', fileName: 'ashfox-three.ts', content }),
+    Object.freeze({ target: 'three', fileName: 'ashfox-simulation.mjs', content: simulation }),
+    Object.freeze({ target: 'three', fileName: 'ashfox-simulation.d.mts', content: declarations }),
     ...Object.keys(library)
       .filter((key) => key.startsWith('three/examples/') && key.endsWith('.ts'))
       .sort()

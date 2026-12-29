@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 
-import { lightOwnerId } from './regionalCasters';
+import { lightOwnerId } from './regionalSource';
 import type { VoxelContacts } from './voxel/contacts';
 import type { RegionalHeader, RegionalLight, RegionalPlacement } from '../../spec/regionalIndex';
 import { regionalPlacementMatrix } from './regionalDraw';

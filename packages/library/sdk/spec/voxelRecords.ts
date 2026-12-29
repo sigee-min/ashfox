@@ -8,7 +8,7 @@ import {
 } from './regionalVoxels';
 
 interface VoxelRecordAbi {
-  memory: WebAssembly.Memory;
+  memory: { readonly buffer: ArrayBuffer; grow(delta: number): number };
   reserve(size: number): number;
   palette(base: number, first: number): number;
   summary(): number;

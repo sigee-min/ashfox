@@ -1,4 +1,4 @@
-import { fixtureOwners, lightOwnerId, type FixtureOwners } from '../regionalCasters';
+import { fixtureOwners, lightOwnerId, type FixtureOwners } from '../regionalSource';
 import type {
   SpatialBox,
   SpatialInstance,
@@ -15,7 +15,7 @@ import {
 } from '../../../spec/regionalIndex';
 import type { RegionalCell } from '../../../spec/regionalMovement';
 import type { VoxelDeltaCell } from './runtime';
-import { absoluteVoxelCell, type openVoxelRegion } from './region';
+import { absoluteVoxelCell, type openVoxelData } from './resident';
 
 interface VoxelContact {
   origin: SpatialPoint;
@@ -75,7 +75,7 @@ class VoxelContacts {
   private terrainTile?: number;
   private readonly columns = new Map<string, Map<number, boolean>>();
   constructor(
-    private readonly linked: Awaited<ReturnType<typeof openVoxelRegion>>,
+    private readonly linked: Awaited<ReturnType<typeof openVoxelData>>,
     private readonly names: ReadonlyMap<bigint, string>,
     private readonly header: RegionalHeader,
     private readonly side: number,

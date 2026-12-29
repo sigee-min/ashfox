@@ -64,10 +64,96 @@ const addBevyAllowlist = (repoRoot, entries) => {
   }
 };
 
+function readSimulationModules(repoRoot) {
+  const emitter = readText(path.join(repoRoot, 'packages/engine-core/src/sdk/three/index.ts'));
+  const list = /SIMULATION_MODULES = Object.freeze\(\[([\s\S]*?)\]\)/u.exec(emitter);
+  if (!list) throw new Error('Missing simulation module list');
+  return [...list[1].matchAll(/'([^']+)'/gu)].map((m) => m[1]);
+}
+
+// Keep compilation out of registration and non-SDK commands. The CLI serializes
+// both properties together, and the test host reads them on its first Three emit.
+function simulationProducts(repoRoot, files) {
+  const ts = require('typescript');
+  const { buildSync } = require('esbuild');
+  const root = path.join(repoRoot, 'packages/library/sdk');
+  const result = buildSync({
+    absWorkingDir: root,
+    stdin: {
+      contents: files.map((f) => "export * from './" + f + "';").join('\n'),
+      loader: 'ts',
+      resolveDir: root,
+    },
+    bundle: true,
+    write: false,
+    format: 'esm',
+    platform: 'neutral',
+    target: 'es2022',
+    minify: true,
+  });
+  const program = ts.createProgram(
+    files.map((f) => path.join(root, f)),
+    {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.ESNext,
+      moduleResolution: ts.ModuleResolutionKind.Bundler,
+      strict: true,
+      allowImportingTsExtensions: true,
+      types: [],
+      skipLibCheck: true,
+      declaration: true,
+      emitDeclarationOnly: true,
+    },
+  );
+  const checker = program.getTypeChecker();
+  const names = new Set();
+  for (const file of files) {
+    const source = program.getSourceFile(path.join(root, file));
+    for (const symbol of checker.getExportsOfModule(checker.getSymbolAtLocation(source))) {
+      const target =
+        symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+      names.add((target.flags & ts.SymbolFlags.Value ? '' : 'type ') + symbol.name);
+    }
+  }
+  const declarations = [];
+  const output = program.emit(undefined, (_file, text) => {
+    const source = ts.createSourceFile('simulation.d.mts', text, ts.ScriptTarget.Latest, true);
+    for (const statement of source.statements) {
+      if (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) continue;
+      declarations.push(
+        statement
+          .getFullText()
+          .replace(/^export /m, '')
+          .replace(/import\("\.[^"]+"\)\./gu, ''),
+      );
+    }
+  });
+  if (output.emitSkipped || output.diagnostics.length)
+    throw new Error(
+      output.diagnostics.map((d) => ts.flattenDiagnosticMessageText(d.messageText, ' ')).join('\n'),
+    );
+  declarations.push('\nexport { ' + [...names].sort().join(', ') + ' };\n');
+  return {
+    'ashfox-simulation.mjs': result.outputFiles[0].text,
+    'ashfox-simulation.d.mts': declarations.join(''),
+  };
+}
+
 /** Distribution bundle for CLI and runtime packages: public SDKs and the allowlisted Bevy workspace. */
 const loadPublishedLibraryBundle = (repoRoot) => {
   const entries = loadSdkLibraryBundle(repoRoot);
   addBevyAllowlist(repoRoot, entries);
+  const files = readSimulationModules(repoRoot);
+  // Only the compiled module owns these sources in the published bundle.
+  for (const file of files) delete entries[file];
+  let simulation;
+  for (const key of ['ashfox-simulation.mjs', 'ashfox-simulation.d.mts'])
+    Object.defineProperty(entries, key, {
+      enumerable: true,
+      get() {
+        return (simulation ??= simulationProducts(repoRoot, files))[key];
+      },
+    });
   return entries;
 };
 

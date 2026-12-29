@@ -110,24 +110,9 @@ export type AshfoxCueCallback = (cue: AshfoxCueEvent) => void;
 
 export type AshfoxCollider = GameSolid;
 
-type AshfoxHitZoneShape = 'box' | 'capsule' | 'sphere';
 export type AshfoxDamageStateKind = 'intact' | 'damaged' | 'destroyed';
-
-export interface AshfoxHitZone {
-  readonly id: string;
-  readonly bone: string;
-  readonly shape: AshfoxHitZoneShape;
-  readonly multiplier: number;
-  readonly tag: string;
-  readonly center: readonly [number, number, number];
-  readonly localCenter: readonly [number, number, number];
-  readonly size?: readonly [number, number, number];
-  readonly min?: readonly [number, number, number];
-  readonly max?: readonly [number, number, number];
-  readonly radius?: number;
-  readonly height?: number;
-}
-
+import type { AshfoxHitZone } from './pose';
+export type { AshfoxHitZone } from './pose';
 export interface AshfoxDamageStateMeta {
   readonly state: AshfoxDamageStateKind;
   readonly baseId?: string;

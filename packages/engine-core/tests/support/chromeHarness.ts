@@ -1,3 +1,4 @@
+import { readEmbeddedSource } from '../../src/sdk/library';
 import { loadVoxelModule } from '../../../asset-build/src/bundle/sdk';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -75,6 +76,15 @@ const failOnShaderError = (renderer: any) => {
 };
 `;
 
+// Inline the sibling module only in virtual test hosts with no SDK directory.
+export const resolveSimulationModule = (source: string) =>
+  source.replaceAll(
+    './ashfox-simulation.mjs',
+    () =>
+      'data:text/javascript;base64,' +
+      Buffer.from(readEmbeddedSource('ashfox-simulation.mjs')).toString('base64'),
+  );
+
 /**
  * Bundles a browser module (with real `three`, SDK modules, WebGL2, or `OfflineAudioContext`)
  * and runs its exported `run(payload)` inside an isolated tab of the shared headless Chrome.
@@ -88,7 +98,11 @@ export async function runBrowserModule<TResult, TPayload = unknown>(
 ): Promise<TResult> {
   const entry = `${source}\nglobalThis.__ashfoxRun = run;`;
   const bundle = buildSync({
-    stdin: { contents: entry, loader: 'ts', resolveDir },
+    stdin: {
+      contents: resolveSimulationModule(entry),
+      loader: 'ts',
+      resolveDir,
+    },
     bundle: true,
     write: false,
     format: 'iife',

@@ -1,5 +1,5 @@
 import { resolveRelUrl } from './assetUrl';
-import { loadPoseModule } from './pose';
+import { loadPoseModule } from './actorPose';
 import { actorRigPlugin } from './actorPose';
 import type * as THREE from 'three';
 import { registerFeedback } from './gameplay/feedback';

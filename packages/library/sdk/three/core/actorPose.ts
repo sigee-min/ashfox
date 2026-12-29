@@ -1,9 +1,11 @@
+import { sdkModuleBaseUrl } from './adapter';
 import * as THREE from 'three';
 import type { LiveChannel, PoseOwner } from '../../language/poseBindings';
 import type { AshfoxReactionJoint, AshfoxHitZone } from './types';
 import type { ThreeGltfParser, ThreeGltfLoaderPlugin } from './adapter';
 import {
-  loadPoseModule,
+  installedPoseModule,
+  installPoseModule,
   readPoseRig,
   type AshfoxPoseRig,
   type AshfoxPoseReaction,
@@ -314,4 +316,20 @@ export function createActorPose(
       return undefined;
     },
   };
+}
+
+let posePending: Promise<void> | undefined;
+/** Await before synchronous actor, crowd or rig construction. Runtime loaders do this automatically. */
+export async function loadPoseModule(fetchFn: typeof fetch = fetch) {
+  if (installedPoseModule()) return;
+  const file = 'ashfox-voxel.wasm';
+  const url = URL.canParse(file, sdkModuleBaseUrl) ? new URL(file, sdkModuleBaseUrl).href : file;
+  return (posePending ??= fetchFn(url)
+    .then(async (r) => {
+      if (!r.ok) throw new Error('Cannot load ' + url);
+      installPoseModule(await WebAssembly.compile(await r.arrayBuffer()));
+    })
+    .finally(() => {
+      posePending = undefined;
+    }));
 }
