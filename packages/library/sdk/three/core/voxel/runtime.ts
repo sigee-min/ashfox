@@ -24,6 +24,7 @@ interface VoxelPageSink {
     at: VoxelPoint,
     empty: boolean,
     ends: number,
+    capacity: number,
   ): boolean;
   anchor(id: number, visible: boolean): void;
   current(): boolean;
@@ -60,11 +61,11 @@ interface VoxelAbi extends VoxelRecordAbi {
     h: number,
     d: number,
   ): number;
+  refused(): number;
   open(
     split: number,
     generation: number,
     pages: number,
-    quads: number,
     edits: number,
     steps: number,
     sequence: number,
@@ -148,7 +149,6 @@ interface VoxelCut {
 }
 interface VoxelBudget {
   pages: number;
-  quads: number;
   edits: number;
   steps: number;
 }
@@ -259,11 +259,12 @@ class VoxelRuntime {
     z: number,
     empty: number,
     ends: number,
+    capacity: number,
   ) {
     this.refresh();
     const n = this.words.byteLength;
     if (
-      count > this.generation.quads ||
+      count > capacity ||
       ranks > 63 ||
       rows > 2048 ||
       !voxelRange(n, words, count * 8, 4) ||
@@ -291,6 +292,7 @@ class VoxelRuntime {
         [x, y, z],
         !!empty,
         ends,
+        capacity,
       );
     } catch {
       return false;
@@ -385,23 +387,25 @@ class VoxelRuntime {
         voxelResult(this.abi.change(data[0]!, data[1]!, data[2]!, data[3]!, data[4]!, data[5]!, 0));
       }
     }
-    const { world, digest, generation, pages, quads, edits, steps } = this.generation;
-    for (const n of [pages, quads, edits, steps]) voxelInteger(n, 1, 0x7fffffff);
+    const { world, digest, generation, pages, edits, steps } = this.generation;
+    for (const n of [pages, edits, steps]) voxelInteger(n, 1, 0x7fffffff);
     for (const deck of this.generation.decks ?? []) voxelResult(this.abi.deck(...deck));
     const abi = voxelInput(this.abi, this.encoder.encode(world + digest));
-    this.offset = voxelResult(
-      abi.open(
-        this.encoder.encode(world).length,
-        voxelInteger(generation),
-        pages,
-        quads,
-        edits,
-        steps,
-        this.revisionValue,
-        cut,
-        previous?.memoryBytes ?? 0,
-      ),
+    const offset = abi.open(
+      this.encoder.encode(world).length,
+      voxelInteger(generation),
+      pages,
+      edits,
+      steps,
+      this.revisionValue,
+      cut,
+      previous?.memoryBytes ?? 0,
     );
+    if (offset === -11) {
+      const at = new Float64Array(abi.memory.buffer, abi.refused(), 3);
+      throw new Error('Voxel capacity exceeded at brick [' + at.join(',') + ']');
+    }
+    this.offset = voxelResult(offset);
     if (!voxelRange(abi.memory.buffer.byteLength, this.offset, 128, 8) || !this.sink.ready())
       throw new Error('Voxel generation refused');
     this.commitPages();

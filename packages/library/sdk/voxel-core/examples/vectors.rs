@@ -59,17 +59,30 @@ fn main() -> Result<(), Error> {
     let mut out = vec![[0; 2]; 12 * CELLS];
     let mut mesh = Mesher::new(out.len()).unwrap();
     let mut seed = 4265u32;
-    for case in 0..7 {
+    for case in 0..8 {
         let mut b = empty.clone();
         for i in 0..CELLS {
             seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
             let p = (i + i / 16 + i / 256) % 2;
-            let value = [0, 1, p, 1 + p, seed as usize % 7, 3, 4][case];
+            // A partial checkerboard and a three-block corner produce 6,062 quads.
+            let dense = if i < 2016 { p } else { 0 };
+            let value = [0, 1, p, 1 + p, seed as usize % 7, 3, 4, dense][case];
             b.set(i, value as u16).unwrap();
+        }
+        if case == 7 {
+            b.set(3840, 1)?;
+            b.set(3841, 2)?;
+            b.set(3856, 2)?;
         }
         let mut raw = vec![0; BRICK_BYTES];
         b.write(&mut raw).unwrap();
         let restored = Brick::decode(pal.clone(), &raw).unwrap();
+        #[cfg(not(target_arch = "wasm32"))]
+        if trace && case == 7 {
+            let n = mesh.mesh(&b, [None; 6], &mut out)?;
+            assert_eq!(n, 6062);
+            println!("[{raw:?},{:?}]", &out[..n]);
+        }
         raw[0] ^= 1;
         assert!(Brick::decode(pal.clone(), &raw).is_err());
         assert!(Brick::decode(pal.clone(), &raw[1..]).is_err());
@@ -112,6 +125,7 @@ fn main() -> Result<(), Error> {
         resident: 2,
         pages: 1,
         quads: out.len(),
+        dense: 0,
         edits: 2,
         steps: CELLS,
     };

@@ -25,6 +25,7 @@ unsafe extern "C" {
         z: i32,
         empty: bool,
         ends: *const u32,
+        capacity: usize,
     ) -> bool;
     fn anchor(id: u32, visible: bool);
     fn ready() -> bool;
@@ -62,8 +63,26 @@ thread_local! {
 fn run(f: impl FnOnce(&mut Runtime) -> Result<usize, Error>) -> i32 {
     STATE.with_borrow_mut(|s| match f(s) {
         Ok(v) => v as i32,
-        Err(e) => -1 - e as i32,
+        Err(Error::Length) => -1,
+        Err(Error::Palette) => -2,
+        Err(Error::Occupancy) => -3,
+        Err(Error::Coordinate) => -4,
+        Err(Error::Capacity) => -5,
+        Err(Error::Stale) => -6,
+        Err(Error::Invalid) => -7,
+        Err(Error::Unavailable) => -8,
+        Err(Error::Obstructed) => -9,
+        Err(Error::Cancelled) => -10,
+        Err(Error::BrickCapacity(at)) => {
+            s.output[..3].copy_from_slice(&at.map(f64::from));
+            -11
+        }
     })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn refused() -> usize {
+    STATE.with_borrow(|s| s.output.as_ptr() as usize)
 }
 
 impl Runtime {
@@ -290,7 +309,10 @@ pub extern "C" fn tile(
     })
 }
 
+const ORDINARY: usize = 4096;
+
 fn upload(
+    capacity: usize,
     tile: usize,
     [x, y, z]: [i32; 3],
     geometry: Option<Geometry<'_>>,
@@ -333,6 +355,7 @@ fn upload(
             z,
             geometry.is_some_and(|(b, _, _)| b.occupancy().iter().all(|&word| word == 0)),
             geometry.map_or(std::ptr::null(), |(_, _, ends)| ends.as_ptr()),
+            capacity,
         )
     } {
         Ok(())
@@ -346,7 +369,6 @@ pub extern "C" fn open(
     split: usize,
     generation: f64,
     pages: usize,
-    quads: usize,
     edits: usize,
     steps: usize,
     sequence: f64,
@@ -373,24 +395,35 @@ pub extern "C" fn open(
         let scratch = pages.min(resident) as u64;
         let grids = resident as u64 * (CELLS as u64 * 3 + 1024 + CELLS as u64 / 8)
             + scratch * (CELLS as u64 * 10 + 1024);
-        let draws = s.tiles.iter().filter(|t| t.draw).count() as u64;
-        let bytes = (draws + extra as u64 + scratch + 1)
-            .saturating_mul(quads as u64 * 8)
+        let slot = (ORDINARY * size_of::<Quad>()) as u64;
+        let bytes = (extra as u64 + scratch + 1)
+            .saturating_mul(slot)
             .saturating_add(grids)
             .saturating_add(extra as u64 * (CELLS as u64 * 6))
             .saturating_add(steps as u64 * (size_of::<Visit>() + size_of::<(Cell, u16)>()) as u64)
             .saturating_add(edits as u64 * (size_of::<Edit>() * 4 + size_of::<DeltaCell>()) as u64);
-        if bytes
-            > (1u64 << 29)
-                .saturating_sub(held as u64)
-                .saturating_sub(core::arch::wasm32::memory_size(0) as u64 * 65536)
-        {
+        let available = (1u64 << 29)
+            .saturating_sub(held as u64)
+            .saturating_sub(core::arch::wasm32::memory_size(0) as u64 * 65536);
+        let mut slots = available.saturating_sub(bytes) / slot;
+        for tile in s.tiles.iter().filter(|t| t.draw) {
+            slots = slots.checked_sub(1).ok_or(Error::BrickCapacity(tile.key))?;
+        }
+        if bytes > available {
             return Err(Error::Capacity);
         }
+        // Dense draws share a larger mesher and, on terrain, one upload
+        // of four RGBA vertices per quad. Neither grows until needed.
+        let terrain_bytes = if terrain {
+            2 * ORDINARY * 4 * size_of::<[u8; 4]>()
+        } else {
+            0
+        };
         let budget = Budget {
             resident,
             pages,
-            quads,
+            quads: ORDINARY,
+            dense: slots.saturating_sub(1 + terrain_bytes as u64 / slot) as usize,
             edits,
             steps,
         };
@@ -447,6 +480,7 @@ pub extern "C" fn open(
                 Lighting::Unlit => &[],
             };
             upload(
+                w.quad_capacity(),
                 i,
                 tile.key,
                 Some(page),
@@ -575,6 +609,7 @@ pub extern "C" fn apply(revision: f64, cut: f64) -> i32 {
                 &[]
             };
             upload(
+                pending.current().quad_capacity(),
                 d.tile,
                 tile.key,
                 if d.geometry {

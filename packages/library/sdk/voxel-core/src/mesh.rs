@@ -130,6 +130,8 @@ impl<'a> Surface<'a> {
 /// One worker owns one staging buffer. The caller's page is untouched on any refusal.
 pub struct Mesher {
     staged: Vec<Quad>,
+    pub(super) dense: usize,
+    ordinary: usize,
     pub(super) fractions: Vec<f32>,
     keys: [u16; CELLS],
     rows: [u64; 64],
@@ -143,6 +145,8 @@ impl Mesher {
             .map_err(|_| Error::Capacity)?;
         Ok(Self {
             staged,
+            dense: 0,
+            ordinary: capacity,
             fractions: Vec::with_capacity(63),
             keys: [0; CELLS],
             rows: [0; 64],
@@ -177,7 +181,9 @@ impl Mesher {
         neighbors: [Option<&Brick>; 6],
         out: &mut Vec<Quad>,
     ) -> Result<[u32; 13], Error> {
-        let quads = self.build(brick, neighbors)?;
+        self.build(brick, neighbors)?;
+        self.reserve(out, self.staged.len())?;
+        let quads = &self.staged;
         let bucket = |[lo, hi]: Quad| {
             let group = brick.palette.faces[(hi >> 21) as usize].rule.min(2);
             (6 * group
@@ -197,9 +203,6 @@ impl Mesher {
             *end = start;
             start += n;
         }
-        out.clear();
-        out.try_reserve_exact(quads.len())
-            .map_err(|_| Error::Capacity)?;
         out.resize(quads.len(), [0; 2]);
         for &q in quads {
             let cursor = &mut ends[bucket(q)];
@@ -207,6 +210,33 @@ impl Mesher {
             *cursor += 1;
         }
         Ok(ends)
+    }
+
+    pub(super) fn capacity(&self) -> usize {
+        self.staged.capacity()
+    }
+
+    pub(super) fn release(&mut self, out: &mut Vec<Quad>) {
+        if out.capacity() > self.ordinary {
+            *out = Vec::new();
+            self.dense += 1;
+        }
+    }
+
+    // Only a buffer crossing the ordinary tier consumes a second slot.
+    // Exact growth also prevents clone_from from doubling a sparse allocation.
+    pub(super) fn reserve(&mut self, out: &mut Vec<Quad>, count: usize) -> Result<(), Error> {
+        if count <= self.ordinary {
+            self.release(out);
+        }
+        let grow = count > self.ordinary && out.capacity() <= self.ordinary;
+        if grow && self.dense == 0 {
+            return Err(Error::Capacity);
+        }
+        out.clear();
+        out.try_reserve_exact(count).map_err(|_| Error::Capacity)?;
+        self.dense -= usize::from(grow);
+        Ok(())
     }
 
     fn build(&mut self, brick: &Brick, neighbors: [Option<&Brick>; 6]) -> Result<&[Quad], Error> {
@@ -219,7 +249,12 @@ impl Mesher {
 
     fn emit(&mut self, q: Quad) -> Result<(), Error> {
         if self.staged.len() == self.staged.capacity() {
-            return Err(Error::Capacity);
+            if self.dense == 0 || self.staged.len() != self.ordinary {
+                return Err(Error::Capacity);
+            }
+            self.staged
+                .try_reserve_exact(self.ordinary)
+                .map_err(|_| Error::Capacity)?;
         }
         self.staged.push(q);
         Ok(())

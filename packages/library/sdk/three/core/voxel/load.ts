@@ -368,7 +368,6 @@ async function loadRegionalVoxels(
           blocks,
           decks,
           pages: 32,
-          quads: 4096,
           edits: 4096,
           steps: 65536,
         },

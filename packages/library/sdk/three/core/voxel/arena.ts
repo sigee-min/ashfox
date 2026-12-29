@@ -105,6 +105,7 @@ function voxelLayout(capacity: number, draws: readonly VoxelDraw[]) {
   }))
     attributes[name] = new THREE.BufferAttribute(new Float32Array(quads * 4 * size), size);
   return {
+    capacity,
     mask,
     index: new THREE.BufferAttribute(indices, 1),
     attributes,
@@ -252,7 +253,12 @@ class VoxelSlot {
   get spare() {
     return this.reserve!;
   }
-  stage(gl: WebGL2RenderingContext, count: number, first: number) {
+  stage(
+    gl: WebGL2RenderingContext,
+    count: number,
+    first: number,
+    layout: ReturnType<typeof voxelLayout>,
+  ) {
     const bank = this.reserve;
     if (bank) {
       if (!bank.free(gl)) return false;
@@ -269,7 +275,7 @@ class VoxelSlot {
       count,
       first,
       this.draw.terrain,
-      this.layout,
+      layout,
       this.draw.trim,
     );
     return true;
@@ -459,7 +465,6 @@ class VoxelArena implements VoxelPageSink {
   constructor(
     private readonly mount: VoxelMount,
     private readonly faces: readonly VoxelFace[],
-    private readonly capacity: number,
   ) {
     this.gl = mount.renderer.getContext() as WebGL2RenderingContext;
   }
@@ -480,6 +485,11 @@ class VoxelArena implements VoxelPageSink {
       this.visibility.push(0);
     }
   }
+  private layoutFor(capacity: number) {
+    if (!this.layout || capacity > this.layout.capacity)
+      this.layout = voxelLayout(capacity, this.draws);
+    return this.layout;
+  }
   add(draw: VoxelDraw) {
     this.draws.push(draw);
   }
@@ -498,6 +508,7 @@ class VoxelArena implements VoxelPageSink {
     at: VoxelPoint,
     empty: boolean,
     ends: number,
+    capacity: number,
   ) {
     if (this.disposed || this.gl.isContextLost()) return false;
     const draw = this.draws[tile] ?? {
@@ -511,14 +522,14 @@ class VoxelArena implements VoxelPageSink {
     }
     // Buried pages allocate their first texture only on exposure.
     if (draw.terrain && !count && !bytes && !this.slots[tile]) return true;
-    this.layout ??= voxelLayout(this.capacity, this.draws);
+    const layout = this.layoutFor(capacity);
     // A light-only update must match the geometry it will shade.
     const prior = words ? undefined : this.slots[tile]?.live;
     const first = prior?.first ?? 1 + Math.ceil(rows / 64);
     const size = prior ? prior.count - (prior.trim?.source.triangles ?? 0) : count;
     if (!this.slots[tile]) this.created.add(tile);
-    const slot = (this.slots[tile] ??= new VoxelSlot(this.mount, draw, this.layout, size, first));
-    if (!slot.stage(this.gl, size, first)) return false;
+    const slot = (this.slots[tile] ??= new VoxelSlot(this.mount, draw, layout, size, first));
+    if (!slot.stage(this.gl, size, first, layout)) return false;
     const bank = slot.spare;
     slot.geometry = words !== 0;
     this.pending[this.count++] = slot;

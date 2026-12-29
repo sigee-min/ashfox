@@ -190,6 +190,8 @@ pub struct Budget {
     pub resident: usize,
     pub pages: usize,
     pub quads: usize,
+    /// Additional double-sized draw slots, shared by live and pending pages.
+    pub dense: usize,
     pub edits: usize,
     pub steps: usize,
 }
@@ -426,7 +428,11 @@ impl<'a> World<'a> {
                 .collect::<Result<_, _>>()?,
             dirty: Vec::with_capacity(n),
             slots: vec![None; count],
-            mesher: Mesher::new(budget.quads)?,
+            mesher: {
+                let mut mesher = Mesher::new(budget.quads)?;
+                mesher.dense = budget.dense;
+                mesher
+            },
             edits: Vec::new(),
             patch: Vec::new(),
             next: Vec::new(),
@@ -440,6 +446,10 @@ impl<'a> World<'a> {
         }
         world.illuminate(true, &mut || false)?;
         Ok(world)
+    }
+    /// Shared vertex layout for every admitted page of this generation.
+    pub fn quad_capacity(&self) -> usize {
+        self.mesher.capacity()
     }
     pub fn resident(&self) -> usize {
         self.live.data.len()
@@ -599,7 +609,8 @@ impl<'a> World<'a> {
         self.tiles[i].base = None;
         self.tiles[i].draw = false;
         let slot = core::mem::replace(&mut self.live.slots[i], u32::MAX) as usize;
-        self.live.data.swap_remove(slot);
+        self.mesher
+            .release(&mut self.live.data.swap_remove(slot).quads);
         self.slots.swap_remove(slot);
         if slot < self.resident() {
             let old = self.resident() as u32;
@@ -608,7 +619,8 @@ impl<'a> World<'a> {
         }
     }
     fn discard(&mut self) {
-        for d in self.dirty.drain(..) {
+        for (s, d) in self.dirty.drain(..).enumerate() {
+            self.mesher.release(&mut self.staged[s].quads);
             self.slots[self.live.slots[d.tile] as usize] = None;
         }
         while let Some(i) = self.provisional.pop() {
@@ -628,6 +640,9 @@ impl<'a> World<'a> {
         } else {
             let s = self.dirty.len();
             let page = self.staged.get_mut(s).ok_or(Error::Capacity)?;
+            self.mesher
+                .reserve(&mut page.quads, self.live[i].quads.len())
+                .map_err(|_| Error::BrickCapacity(self.tiles[i].key))?;
             page.copy(&self.live[i]);
             self.dirty.push(Dirty {
                 tile: i,
@@ -655,6 +670,13 @@ impl<'a> World<'a> {
             &mut self.staged[self.slots[self.live.slots[i] as usize].unwrap()]
         };
         page.mesh(self.blocks, halos, &mut self.mesher)
+            .map_err(|e| {
+                if e == Error::Capacity {
+                    Error::BrickCapacity(self.tiles[i].key)
+                } else {
+                    e
+                }
+            })
     }
     pub fn stage(
         &mut self,
@@ -810,6 +832,7 @@ impl<'a> Pending<'_, 'a> {
         w.clear(occupants)?;
         for (s, d) in w.dirty.drain(..).enumerate() {
             core::mem::swap(&mut w.live[d.tile], &mut w.staged[s]);
+            w.mesher.release(&mut w.staged[s].quads);
             w.slots[w.live.slots[d.tile] as usize] = None;
         }
         w.provisional.clear();
