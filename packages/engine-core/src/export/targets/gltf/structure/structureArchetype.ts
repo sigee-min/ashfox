@@ -11,7 +11,7 @@ import type {
 } from '../../../../../../../packages/library/sdk/spec/regionalIndex';
 import type {
   StructureBakedBatch,
-  StructureProduct,
+  RegionalStructure,
 } from '../../../../compiler/structure/contract';
 import { lightFace } from '../../../../lighting/voxelLight';
 import { buildPackedStructureAtlases } from '../../../../compiler/structure/mesh/atlasSheet';
@@ -80,10 +80,10 @@ export interface StructureProp {
 }
 
 export interface StructureArchetype {
-  readonly grid: StructureProduct['grid'];
-  readonly sky: StructureProduct['lighting']['sky'];
-  readonly surfaces: StructureProduct['surfaces'];
-  readonly textures: StructureProduct['bakedMesh']['textures'];
+  readonly grid: RegionalStructure['grid'];
+  readonly sky: RegionalStructure['lighting']['sky'];
+  readonly surfaces: RegionalStructure['surfaces'];
+  readonly textures: RegionalStructure['bakedMesh']['textures'];
   readonly tiles: readonly ArrayTile[];
   /** Box of the model in its own frame, in blocks. */
   readonly bounds: {
@@ -368,7 +368,7 @@ const facesOf = (
  * distance.
  */
 const withinRooms = (
-  { grid }: StructureProduct,
+  { grid }: RegionalStructure,
   batch: StructureBakedBatch,
   { color }: MaterialPolicy,
 ) => {
@@ -479,7 +479,7 @@ const trackQuads = (faces: MaterialFaces, batch: StructureBakedBatch, quads: rea
   }
 };
 
-function addPaneLayers(product: StructureProduct, tiles: ReturnType<typeof createTiles>) {
+function addPaneLayers(product: RegionalStructure, tiles: ReturnType<typeof createTiles>) {
   // Room glazing suppresses covered pane quads. Their cells still reference the
   // glowing surface when an adjacent cell changes.
   const missing = new Set<string>();
@@ -502,7 +502,7 @@ function addPaneLayers(product: StructureProduct, tiles: ReturnType<typeof creat
 }
 
 /** Assign shared layers before the writer requests either GLB. Keep only source quad references. */
-const planFaces = (product: StructureProduct) => {
+const planFaces = (product: RegionalStructure) => {
   const tiles = createTiles();
   const mesh = product.bakedMesh;
   const { textures } = mesh;
@@ -535,7 +535,7 @@ const planFaces = (product: StructureProduct) => {
 };
 
 /** The foliage mesher emits one full quad per exposed cell side. */
-function leafCube(grid: StructureProduct['grid'], groups: readonly FaceGroup[]) {
+function leafCube(grid: RegionalStructure['grid'], groups: readonly FaceGroup[]) {
   return (
     !grid.originY &&
     grid.size.every((n) => n === 1) &&
@@ -598,7 +598,7 @@ const DARK_ROOM = [0.02, 0.018, 0.016] as const;
  * A quad facing outward on the inner side of each window opening, one batch a room: two rooms
  * switch their lamps apart, so they share no batch even in one colour.
  */
-const backingsOf = ({ grid }: StructureProduct): readonly Backing[] => {
+const backingsOf = ({ grid }: RegionalStructure): readonly Backing[] => {
   const origin = structureFrameOffset(grid);
   const rooms = new Map<string, Backing>();
   for (const { room, wall, from, to, glazing } of grid.openings) {
@@ -797,7 +797,7 @@ const structureGeometry = (
 };
 
 const writeGlb = async (
-  { id, hooks, grid }: Pick<StructureProduct, 'id' | 'hooks' | 'grid'>,
+  { id, hooks, grid }: Pick<RegionalStructure, 'id' | 'hooks' | 'grid'>,
   materials: readonly MaterialFaces[],
   layers: readonly number[],
   fragment: string,
@@ -820,7 +820,7 @@ const writeGlb = async (
 
 /** The models the structure places, each by the file it comes from. */
 const propsOf = (
-  { bakedMesh }: StructureProduct,
+  { bakedMesh }: RegionalStructure,
   sources: Readonly<Record<string, string>>,
 ): readonly StructureProp[] =>
   bakedMesh.instances.map(({ assetKey, occurrence, translation, rotation, collision }) => {
@@ -831,7 +831,7 @@ const propsOf = (
 
 /** A structure's blocks and models, and the surface tiles its blocks show. */
 export const structureArchetype = (
-  product: StructureProduct,
+  product: RegionalStructure,
   sources: Readonly<Record<string, string>>,
 ): StructureArchetype => {
   const {

@@ -141,20 +141,24 @@ export const runBuildCommand = async (
     writeCliSuccess('build', json, result, warnings);
     return;
   }
-  const { warnings, ...bundleRest } = await withOutputLocks(snapshot, async () => {
-    const bundle = await compileNodeBundle(snapshot, toolchain, signal, {
-      noCache,
-      sdk,
-      ...(settings ? { settings } : {}),
-    });
-    // Yield once so a signal delivered during in-thread compilation (ASHFOX_JOBS=1)
-    // runs its abort listener before outputs are published.
-    await yieldToEventLoop();
-    if (signal.aborted) throw new BuildFailure('build.cancelled', 'Build cancelled', 130);
-    const { warnings: bundleWarnings, ...cleanBundle } = bundle;
-    // --strict fails before publishing, so a warned build never replaces outputs.
-    assertNoStrictWarnings(bundleWarnings ?? [], strict);
-    return { warnings: bundleWarnings, ...(await publishBundle(snapshot, cleanBundle)) };
-  });
-  writeCliSuccess('build', json, bundleRest, warnings ?? []);
+  const bundleRest = await withOutputLocks(snapshot, () =>
+    publishBundle(snapshot, async (stageWorld) => {
+      const bundle = await compileNodeBundle(snapshot, toolchain, signal, {
+        noCache,
+        stageWorld,
+        sdk,
+        ...(settings ? { settings } : {}),
+      });
+      // Yield once so a signal delivered during in-thread compilation (ASHFOX_JOBS=1)
+      // runs its abort listener before outputs are published.
+      await yieldToEventLoop();
+      if (signal.aborted) throw new BuildFailure('build.cancelled', 'Build cancelled', 130);
+
+      // --strict fails before publishing, so a warned build never replaces outputs.
+      assertNoStrictWarnings(bundle.warnings ?? [], strict);
+      return bundle;
+    }),
+  );
+  const { warnings, ...result } = bundleRest;
+  writeCliSuccess('build', json, result, warnings ?? []);
 };

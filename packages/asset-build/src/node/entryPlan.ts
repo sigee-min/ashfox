@@ -90,6 +90,7 @@ export interface PlannedEntry {
   readonly kind: AssetEntryKind;
   readonly entry: WorkspaceEntrySelector;
   readonly sourcePath: string;
+  readonly worldStructures?: readonly string[];
   readonly closurePaths: readonly string[];
   readonly files: readonly DirectoryFile[];
   readonly subConfigJson: string;
@@ -283,6 +284,10 @@ const resolvePlannedEntry = (
   return {
     kind,
     modules: caches.modules,
+    worldStructures:
+      kind === 'world'
+        ? closurePaths.filter((path) => metaByPath.get(path)?.kind === 'structure')
+        : undefined,
     entry: item.entry,
     sourcePath: item.path,
     closurePaths,

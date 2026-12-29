@@ -20,11 +20,15 @@ export interface RegionalTileReply {
   readonly built: BuiltTile;
 }
 
-let held: { readonly key: string; readonly context: RegionalContext } | undefined;
-
+// Interleaved walks can lend the same worker to different contexts.
+// Keep the last pair, independent of the number of worlds in the workspace.
+const held = new Map<string, RegionalContext>();
 export const runRegionalTileTask = (task: RegionalTileTask): RegionalTileReply => {
-  if (held?.key !== task.key) {
-    held = { key: task.key, context: deserialize(new Uint8Array(task.context)) as RegionalContext };
+  let context = held.get(task.key);
+  if (!context) {
+    context = deserialize(new Uint8Array(task.context)) as RegionalContext;
+    if (held.size === 2) held.delete(held.keys().next().value!);
+    held.set(task.key, context);
   }
-  return { kind: task.kind, built: runRegionalJob(task.job, held.context) };
+  return { kind: task.kind, built: runRegionalJob(task.job, context) };
 };

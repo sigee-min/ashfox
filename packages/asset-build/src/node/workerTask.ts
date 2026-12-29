@@ -1,3 +1,4 @@
+import { encodeTerrainLayer } from './terrainEncodeWorker';
 import { runGroundTask } from '../bundle/regional/gate';
 import { runRegionalTileTask } from './regionalTileTask';
 import {
@@ -10,7 +11,7 @@ import {
 import { modelBuild, spriteBuild, structureBuild } from './workerNonWorld';
 import { registerPoolWorkerPath } from './workerPool';
 import { vfxBuild } from './workerVfx';
-import { runBuildWorldTask } from './workerWorld';
+import { prepareStructures, runBuildWorldTask } from './workerWorld';
 
 export type { TargetExportSpec, TargetOutput } from './workerCore';
 
@@ -20,7 +21,9 @@ export const { executeWorkerTask, startPoolWorker } = createWorker<WorkerTaskInp
   ...structureBuild,
   ...soundBuild,
   ...vfxBuild,
+  'prepare-structures': prepareStructures,
   'build-world': runBuildWorldTask,
+  'encode-layer': encodeTerrainLayer,
   'build-regional-tile': runRegionalTileTask,
   'check-regional-ground': runGroundTask,
 });

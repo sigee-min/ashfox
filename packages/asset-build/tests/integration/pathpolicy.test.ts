@@ -137,12 +137,24 @@ try {
     const built = await compileNodeBundle(snapshot, 'path-policy-test', undefined, {
       noCache: true,
     });
-    await withOutputLocks(snapshot, async () => publishBundle(snapshot, built));
+    await withOutputLocks(snapshot, async () => publishBundle(snapshot, async () => built));
     const output = path.join(deliveryRoot, delivery);
     const before = fs.readdirSync(output).sort();
+    const mirror = path.join(deliveryRoot, 'build output/sprites');
+    const mirrors = fs.readdirSync(mirror).sort();
+    await assert.rejects(
+      withOutputLocks(snapshot, () =>
+        publishBundle(snapshot, async (stage) => {
+          stage('seed_pouch', built.artifacts[0]!);
+          throw new Error('compiler failure');
+        }),
+      ),
+      /compiler failure/,
+    );
+    assert.deepEqual(fs.readdirSync(mirror).sort(), mirrors);
     const collision = { ...built, artifacts: [built.artifacts[0]!, ...built.artifacts] };
     await assert.rejects(
-      withOutputLocks(snapshot, () => publishBundle(snapshot, collision)),
+      withOutputLocks(snapshot, () => publishBundle(snapshot, async () => collision)),
       {
         code: 'EEXIST',
       },

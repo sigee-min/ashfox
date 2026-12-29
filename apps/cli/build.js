@@ -81,21 +81,6 @@ const loadKtx2EncoderBundle = () => {
     fs.readFileSync(path.join(pkgRoot, 'LICENSE'), 'utf8'),
     fs.readFileSync(path.join(pkgRoot, 'THIRD_PARTY_NOTICES.md'), 'utf8'),
   ].join('\n---\n');
-  const workerBundle = esbuild.buildSync({
-    entryPoints: [
-      path.resolve(__dirname, '../../packages/asset-build/src/node/terrainEncodeWorker.ts'),
-    ],
-    bundle: true,
-    platform: 'node',
-    target: 'node24',
-    format: 'cjs',
-    write: false,
-    minify: true,
-    define: {
-      ASHFOX_TERRAIN_ENCODE_WORKER_BUNDLE: 'undefined',
-      ASHFOX_LOAD_KTX2_ENCODER: 'undefined',
-    },
-  }).outputFiles[0].text;
   // Function body stays lazily parsed by V8 so commands like `ashfox --help` pay zero inflate/WASM cost.
   const lazyLoaderExpr =
     `(() => { const z = require('node:zlib'); return { encoderId: ${JSON.stringify(encoderId)}, ` +
@@ -109,7 +94,7 @@ const loadKtx2EncoderBundle = () => {
     `{ fileName: ${JSON.stringify(tcJs.fileName)}, content: ${JSON.stringify(tcJs.content)} }, ` +
     `{ fileName: ${JSON.stringify(tcWasm.fileName)}, content: new Uint8Array(z.inflateRawSync(Buffer.from(${JSON.stringify(tcWasmB64)}, 'base64'))) }, ` +
     `{ fileName: ${JSON.stringify(tcNotice.fileName)}, content: ${JSON.stringify(tcNotice.content)} } ]; })`;
-  return { workerBundle, lazyLoaderExpr, lazyTranscoderExpr, notice };
+  return { lazyLoaderExpr, lazyTranscoderExpr, notice };
 };
 
 const buildCli = (output = distOutPath, version = productVersion) => {
@@ -154,7 +139,6 @@ const buildCli = (output = distOutPath, version = productVersion) => {
       ASHFOX_OBSERVER_BUNDLE: JSON.stringify(observerBundle()),
       ASHFOX_DEV_VIEWER_BUNDLE: JSON.stringify(devViewer.outputFiles[0].text),
       ASHFOX_SDK_LIBRARY: JSON.stringify(loadPublishedLibraryBundle(repoRoot)),
-      ASHFOX_TERRAIN_ENCODE_WORKER_BUNDLE: JSON.stringify(ktx2.workerBundle),
       ASHFOX_LOAD_KTX2_ENCODER: '__ashfoxLoadKtx2Encoder',
       ASHFOX_LOAD_VOXEL_MODULE: '__ashfoxLoadVoxelModule',
       ASHFOX_LOAD_THREE_TRANSCODER: '__ashfoxLoadThreeTranscoder',

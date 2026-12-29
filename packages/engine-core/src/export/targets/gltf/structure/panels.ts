@@ -29,7 +29,7 @@ import {
   resolveTrimProfileAt,
   resolveStructureTrimProfile,
 } from '../../../../compiler/structure/trim/context';
-import type { BatchLayer, StructureProduct } from '../../../../compiler/structure/contract';
+import type { BatchLayer, RegionalStructure } from '../../../../compiler/structure/contract';
 import { add3, sub3, scale3 } from '../../../../math/vec3';
 import type { Vec3 } from '../../../../model/identity';
 import type { ModelColliderSet } from '../../../../model/collider';
@@ -77,7 +77,7 @@ function poses({ motion, travel, partition }: Shape): States {
 function panelMaterial(
   writer: GltfBinaryWriter,
   images: GltfImage[],
-  product: StructureProduct,
+  product: RegionalStructure,
   batch: ReturnType<typeof finalizeBatchDraft>,
 ) {
   const { layer, textureId } = batch;
@@ -110,7 +110,7 @@ function panelMaterial(
 const center: Vec3 = [8, 0, 8];
 const metres = (point: Vec3, origin: Vec3) => scale3(sub3(point, origin), 1 / 16);
 export type PanelModel = { bytes: Uint8Array; colliders: ModelColliderSet };
-function encodePanel(product: StructureProduct, id: string, shape: Shape): PanelModel {
+function encodePanel(product: RegionalStructure, id: string, shape: Shape): PanelModel {
   const { pivot, boxes, proxy } = shape;
   const batches = new BatchStore(),
     uv: number[] = [],
@@ -182,7 +182,7 @@ function encodePanel(product: StructureProduct, id: string, shape: Shape): Panel
 }
 
 function doorPanel(
-  grid: StructureProduct['grid'],
+  grid: RegionalStructure['grid'],
   i: number,
   trim: ReturnType<typeof resolveStructureTrimProfile>,
   place: Place,
@@ -236,7 +236,7 @@ function doorPanel(
 }
 
 type Place = (source: string, cell: Vec3, rotation: number, state: number, shape: Shape) => void;
-export function panelBlocks(product: StructureProduct) {
+export function panelBlocks(product: RegionalStructure) {
   const { grid } = product;
   const offset = structureFrameOffset(grid);
   const trim = resolveStructureTrimProfile(grid);
