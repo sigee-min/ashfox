@@ -1,5 +1,4 @@
-import { rampFromProfile } from '../../textures/oklch';
-import { expandRampFive } from '../../textures/paletteRamp';
+import { expandRampFive, rampFromProfile } from '../../textures/oklch';
 import { lowerDesignValue } from '../../project/program/syntax/designBuiltins';
 import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/designResolve';
 import {

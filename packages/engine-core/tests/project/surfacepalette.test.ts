@@ -6,7 +6,7 @@ import {
   type ArtDirectionBandId,
 } from '../../../library/sdk/spec/artDirection';
 import { DEFAULT_ASHFOX_SETTINGS } from '../../src/settings';
-import { srgbChannelToLinear } from '../../src/textures/colorSpace';
+import { srgbChannelToLinear } from '@ashfox/internal-contracts';
 import { bakePbrSurfaceTile } from '../../src/textures/surface/pbrPack';
 
 const recipes = new Map(testSurfaceCatalog.surfaces.map(({ recipe }) => [recipe.id, recipe]));

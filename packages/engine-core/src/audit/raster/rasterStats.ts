@@ -1,5 +1,5 @@
 import type { TextureAsset } from '../../model/texture';
-import { srgbLuma } from '../../textures/color';
+import { weightedSrgbLuminance } from '../../textures/color';
 import {
   canonicalRgbaBackingBuffer,
   rasterizeTextureSpec,
@@ -41,7 +41,7 @@ const rasterizeTextureBuffer = (texture: TextureAsset): RasterBuffer | null => {
   const lumas = new Float64Array(total);
   for (let i = 0, o = 0; i < total; i += 1, o += 4) {
     if (rgba[o + 3] === 255) {
-      lumas[i] = srgbLuma(rgba[o]!, rgba[o + 1]!, rgba[o + 2]!);
+      lumas[i] = weightedSrgbLuminance(rgba[o]!, rgba[o + 1]!, rgba[o + 2]!) / 255;
     }
   }
   return {

@@ -1,7 +1,7 @@
 import { gradeForAudit } from '@ashfox/internal-contracts';
 import type { SpriteProduct } from '../../compiler/sprite/contract';
 import { resolveSettings, type AshfoxSettingsOverride } from '../../settings';
-import { weightedSrgbLuminance } from '../../textures/oklch';
+import { weightedSrgbLuminance } from '../../textures/color';
 type IndexedArt = Pick<
   SpriteProduct,
   'profile' | 'raster' | 'palette' | 'separation' | 'deliberate'

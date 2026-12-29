@@ -1,8 +1,17 @@
+import { clampByte } from '@ashfox/internal-contracts';
+
 export interface RgbColor {
   r: number;
   g: number;
   b: number;
 }
+
+const HEX_DIGITS = '0123456789abcdef';
+
+const byteToHex = (value: number): string => {
+  const byte = clampByte(value);
+  return HEX_DIGITS[byte >>> 4]! + HEX_DIGITS[byte & 15]!;
+};
 
 const hexNibble = (code: number): number => {
   if (code >= 48 && code <= 57) return code - 48;
@@ -47,10 +56,16 @@ export const parseHexRgb = (hex: string | undefined): readonly [number, number, 
   return bytes ? [bytes[0] / 255, bytes[1] / 255, bytes[2] / 255] : null;
 };
 
+/** Format three 8-bit RGB channels `[0..255]` as lowercase `#rrggbb`. */
+export const formatRgbHex = (r: number, g: number, b: number): string =>
+  `#${byteToHex(r)}${byteToHex(g)}${byteToHex(b)}`;
+
 /** Rec. 709 weighted luminance for three normalized RGB channels. */
 export const weightedSrgbLuminance = (r: number, g: number, b: number): number =>
   0.2126 * r + 0.7152 * g + 0.0722 * b;
 
-/** Compute Rec. 709 / sRGB normalized luminance in [0, 1] from 8-bit RGB channels. */
-export const srgbLuma = (r: number, g: number, b: number): number =>
-  weightedSrgbLuminance(r, g, b) / 255;
+/** Rec. 709 weighted luminance of a `#rrggbb` hex color in `[0, 1]`. */
+export const relativeLuminance = (hex: string): number => {
+  const rgb = parseHexRgb(hex);
+  return rgb ? weightedSrgbLuminance(rgb[0], rgb[1], rgb[2]) : 0;
+};

@@ -10,9 +10,9 @@ import type {
 import { PBR_PROPERTY } from '../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../project/source/contract';
 import { docsHint } from '../../../project/source/suggest';
+import { relativeLuminance } from '../../../textures/color';
 import { MAX_TEXTURE_WORK, TEXTURE_MAX_RESOLUTION } from '../../../textures/limits';
-import { rampFromProfile, relativeLuminance } from '../../../textures/oklch';
-import { expandRampFive } from '../../../textures/paletteRamp';
+import { expandRampFive, rampFromProfile } from '../../../textures/oklch';
 import type { AssetIssue, AssetTexelValue } from './ir';
 import {
   MAX_SAFE,

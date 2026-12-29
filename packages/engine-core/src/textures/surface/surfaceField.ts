@@ -404,6 +404,15 @@ const buildOverhangSampler = (
       clampDryRoughness: soilDryRough,
     },
   );
+  const evalTurf = (u: number, v: number, lipY: number): MaterialSample => {
+    const turfPbr = sampleTurf(u, v);
+    const lipCurl = 0.08 * smoothstep(Math.max(0, lipY - 0.05), lipY, v);
+    return {
+      height: Math.min(0.96, 0.44 + 0.48 * clamp01(turfPbr.height + lipCurl)),
+      rgb: turfRgbOf(turfPbr.rgb),
+      roughness: turfPbr.roughness,
+    };
+  };
   const lipCache = new Map<number, number>();
   return (u: number, v: number, size: number = recipe.size) => {
     const fu = fract(u);
@@ -414,16 +423,7 @@ const buildOverhangSampler = (
     }
     const feather = 1.25 / Math.max(1, size);
     const mask = 1 - smoothstep(lipY - feather, lipY + feather, v);
-    if (mask >= 1) {
-      const turfPbr = sampleTurf(u, v);
-      const lipCurl = 0.08 * smoothstep(Math.max(0, lipY - 0.05), lipY, v);
-      const turfOutH = Math.min(0.96, 0.44 + 0.48 * clamp01(turfPbr.height + lipCurl));
-      return {
-        height: turfOutH,
-        rgb: turfRgbOf(turfPbr.rgb),
-        roughness: turfPbr.roughness,
-      };
-    }
+    if (mask >= 1) return evalTurf(u, v, lipY);
     const soil = soilSample(u, v);
     const distBelow = v - lipY;
     const lipShadow = distBelow > 0 ? Math.max(0, 1 - distBelow / 0.06) : 0;
@@ -439,14 +439,11 @@ const buildOverhangSampler = (
         roughness: soil.roughness,
       };
     }
-    const turfPbr = sampleTurf(u, v);
-    const lipCurl = 0.08 * smoothstep(Math.max(0, lipY - 0.05), lipY, v);
-    const turfOutH = Math.min(0.96, 0.44 + 0.48 * clamp01(turfPbr.height + lipCurl));
-    const turfRgb = turfRgbOf(turfPbr.rgb);
+    const turf = evalTurf(u, v, lipY);
     return {
-      height: clamp01(lerp(dirtOutH, turfOutH, mask)),
-      rgb: mixRgb(soilRgb, turfRgb, mask),
-      roughness: clamp01(lerp(soil.roughness, turfPbr.roughness, mask)),
+      height: clamp01(lerp(dirtOutH, turf.height, mask)),
+      rgb: mixRgb(soilRgb, turf.rgb, mask),
+      roughness: clamp01(lerp(soil.roughness, turf.roughness, mask)),
     };
   };
 };

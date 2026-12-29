@@ -1,5 +1,6 @@
 import { surfaceOf } from '../../surface/surfaceLookup';
-import { emissionEmitsPointLight, linearRgbToHex } from '../../../project/program/syntax/emission';
+import { emissionEmitsPointLight } from '../../../project/program/syntax/emission';
+import { linearRgbToHex } from '../../../textures/colorSpace';
 import { boxYawCosSin, rotateBoxCorner } from './propFootprint';
 import { resolvePartitionGeometry } from './partition';
 import type {

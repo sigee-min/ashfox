@@ -6,7 +6,8 @@ import { classifyContact, packFaceEdgeWord, remapFaceEdgeToUv } from '../../../m
 import { voxelAoLevel } from '../../../math/voxelAo';
 import { CUBE_FACE_FRAMES, mapCubeFaces } from '../../../model/scene';
 import type { IntVec3 } from '../../../project/structure/contract';
-import { emissionEmitsPointLight, linearRgbToHex } from '../../../project/program/syntax/emission';
+import { emissionEmitsPointLight } from '../../../project/program/syntax/emission';
+import { linearRgbToHex } from '../../../textures/colorSpace';
 import { clamp01 } from '@ashfox/internal-contracts';
 import {
   type PlayableLight,

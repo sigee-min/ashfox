@@ -1,14 +1,11 @@
 import { filterRelief } from './relief';
-import { clamp01 } from '@ashfox/internal-contracts';
+import { clamp, clamp01 } from '@ashfox/internal-contracts';
 import type { SurfaceTilePx } from '../../../../library/sdk/spec/surface';
 import { hash2d } from '../../math/noise';
 import { linearToSrgbByte } from '../colorSpace';
 import type { LinearTriple, ProceduralSurface, ProceduralTileFn, TexelSample } from './contract';
 
 export const fract = (x: number): number => x - Math.floor(x);
-
-export const clampRange = (v: number, lo: number, hi: number): number =>
-  v < lo ? lo : v > hi ? hi : v;
 
 export const mixRgb = (a: LinearTriple, b: LinearTriple, t: number): LinearTriple => [
   a[0] + (b[0] - a[0]) * t,
@@ -552,7 +549,7 @@ const bakeMultiscaleCavityAo = (
           horizonSin(dzNE, sqNE) +
           horizonSin(dzNW, sqNW)) *
         0.25;
-      ao[rowC + x] = clampRange(1 - occ * aoStrength, CAVITY_AO_FLOOR, 1);
+      ao[rowC + x] = clamp(1 - occ * aoStrength, CAVITY_AO_FLOOR, 1);
     }
   }
   return ao;

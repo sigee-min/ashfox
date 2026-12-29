@@ -1,5 +1,5 @@
 import { clamp01, clampByte } from '@ashfox/internal-contracts';
-import { SRGB_BYTE_TO_LINEAR, linearChannelToSrgb } from '../colorSpace';
+import { SRGB_BYTE_TO_LINEAR, linearToSrgbByte } from '../colorSpace';
 
 /**
  * Complete mip level buffers produced by normal-variance baking.
@@ -235,32 +235,6 @@ const accumulateTexel = (
   }
 };
 
-const reduceBaseToLevel1 = (
-  level0: NormalVarianceMipLevel,
-  dst: Float64Array,
-  dstW: number,
-  dstH: number,
-  stride: number,
-): void => {
-  const { width: srcW, height: srcH, normal, orm, baseColor } = level0;
-  for (let y = 0; y < dstH; y += 1) {
-    const sy0 = y * 2;
-    const sy1 = Math.min(srcH, sy0 + 2);
-    for (let x = 0; x < dstW; x += 1) {
-      const sx0 = x * 2;
-      const sx1 = Math.min(srcW, sx0 + 2);
-      const dstOff = (y * dstW + x) * stride;
-      dst.fill(0, dstOff, dstOff + stride);
-      for (let sy = sy0; sy < sy1; sy += 1) {
-        const rowOff = sy * srcW;
-        for (let sx = sx0; sx < sx1; sx += 1) {
-          accumulateTexel(dst, dstOff, (rowOff + sx) * 4, normal, orm, baseColor);
-        }
-      }
-    }
-  }
-};
-
 const addCell = (
   dst: Float64Array,
   dstOff: number,
@@ -273,14 +247,14 @@ const addCell = (
   }
 };
 
-const reduceSums = (
-  src: Float64Array,
+const reduce2x2 = (
   srcW: number,
   srcH: number,
   dst: Float64Array,
   dstW: number,
   dstH: number,
   stride: number,
+  accum: (dstOff: number, srcIdx: number) => void,
 ): void => {
   for (let y = 0; y < dstH; y += 1) {
     const sy0 = y * 2;
@@ -292,9 +266,7 @@ const reduceSums = (
       dst.fill(0, dstOff, dstOff + stride);
       for (let sy = sy0; sy < sy1; sy += 1) {
         const rowOff = sy * srcW;
-        for (let sx = sx0; sx < sx1; sx += 1) {
-          addCell(dst, dstOff, src, (rowOff + sx) * stride, stride);
-        }
+        for (let sx = sx0; sx < sx1; sx += 1) accum(dstOff, rowOff + sx);
       }
     }
   }
@@ -364,9 +336,9 @@ const emitTexel = (
   orm[o + 3] = clampByte(acc[a + ACC_HEIGHT]! * invW);
 
   if (baseColor) {
-    baseColor[o] = clampByte(linearChannelToSrgb(acc[a + ACC_LIN_R]! * invW) * 255);
-    baseColor[o + 1] = clampByte(linearChannelToSrgb(acc[a + ACC_LIN_G]! * invW) * 255);
-    baseColor[o + 2] = clampByte(linearChannelToSrgb(acc[a + ACC_LIN_B]! * invW) * 255);
+    baseColor[o] = linearToSrgbByte(acc[a + ACC_LIN_R]! * invW);
+    baseColor[o + 1] = linearToSrgbByte(acc[a + ACC_LIN_G]! * invW);
+    baseColor[o + 2] = linearToSrgbByte(acc[a + ACC_LIN_B]! * invW);
     baseColor[o + 3] = count > 0 ? clampByte(acc[a + ACC_ALPHA]! / count) : 0;
   }
 };
@@ -436,12 +408,16 @@ export const bakeNormalVarianceMipChain = (
       let curH = l1H;
       let src = bufA;
       let dst = bufB;
-      reduceBaseToLevel1(level0, src, curW, curH, stride);
+      reduce2x2(tileWidth, tileHeight, src, curW, curH, stride, (dstOff, idx) =>
+        accumulateTexel(src, dstOff, idx * 4, level0.normal, level0.orm, level0.baseColor),
+      );
       levels.push(emitLevel(1, curW, curH, src, stride, hasColor));
       for (let level = 2; curW > 1 || curH > 1; level += 1) {
         const nextW = nextMipDim(curW);
         const nextH = nextMipDim(curH);
-        reduceSums(src, curW, curH, dst, nextW, nextH, stride);
+        reduce2x2(curW, curH, dst, nextW, nextH, stride, (dstOff, idx) =>
+          addCell(dst, dstOff, src, idx * stride, stride),
+        );
         levels.push(emitLevel(level, nextW, nextH, dst, stride, hasColor));
         curW = nextW;
         curH = nextH;

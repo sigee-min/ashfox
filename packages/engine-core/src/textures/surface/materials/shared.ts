@@ -1,11 +1,11 @@
 import type { RecordEntry } from '../../../project/stdlib/records';
 import { reliefLimit } from '../../procedural/relief';
-import { clamp01 } from '@ashfox/internal-contracts';
+import { clamp, clamp01 } from '@ashfox/internal-contracts';
 import { ART_DIRECTION_BOUNDS } from '../../../../../library/sdk/spec/artDirection';
 import { hash2d } from '../../../math/noise';
 import { weightedSrgbLuminance } from '../../color';
 import type { LinearTriple } from '../../procedural/contract';
-import { clampRange, fract, mixRgb, tileNoiseInt, vertexHash } from '../../procedural/noise';
+import { fract, mixRgb, tileNoiseInt, vertexHash } from '../../procedural/noise';
 
 /** Canonical physical repeat extent of one voxel face tile in metres. */
 const TILE_REPEAT_EXTENT_M = 1;
@@ -288,19 +288,19 @@ export const calibrateMicroRoughness = (
   const rSig = signal < -2.2 ? -2.2 : signal > 2.2 ? 2.2 : signal;
   const raw = profile.roughness - rSig * profile.relief_roughness + extraOffset;
   if (profile.state === 'dry') return clampDryRoughness(raw);
-  return clampRange(raw, ART_DIRECTION_BOUNDS.metalRoughnessMin, 1);
+  return clamp(raw, ART_DIRECTION_BOUNDS.metalRoughnessMin, 1);
 };
 
 export const clampDryRoughness = (r: number): number =>
-  clampRange(r, DRY_ROUGHNESS_MIN, DRY_ROUGHNESS_MAX);
+  clamp(r, DRY_ROUGHNESS_MIN, DRY_ROUGHNESS_MAX);
 
 export const isDryNonmetal = (metallic: number, roughness: number): boolean =>
   metallic === 0 && roughness >= DRY_ROUGHNESS_MIN && roughness <= DRY_ROUGHNESS_MAX;
 
 export const clampDryReflectance = (rgb: LinearTriple): LinearTriple => {
-  const r = clampRange(rgb[0], NONMETAL_ALBEDO_MIN, NONMETAL_ALBEDO_MAX);
-  const g = clampRange(rgb[1], NONMETAL_ALBEDO_MIN, NONMETAL_ALBEDO_MAX);
-  const b = clampRange(rgb[2], NONMETAL_ALBEDO_MIN, NONMETAL_ALBEDO_MAX);
+  const r = clamp(rgb[0], NONMETAL_ALBEDO_MIN, NONMETAL_ALBEDO_MAX);
+  const g = clamp(rgb[1], NONMETAL_ALBEDO_MIN, NONMETAL_ALBEDO_MAX);
+  const b = clamp(rgb[2], NONMETAL_ALBEDO_MIN, NONMETAL_ALBEDO_MAX);
   return r === rgb[0] && g === rgb[1] && b === rgb[2] ? rgb : [r, g, b];
 };
 
@@ -309,20 +309,11 @@ export const edgeDist = (x: number): number => Math.abs(fract(x + 0.5) - 0.5);
 export const signedHash = (x: number, y: number, seed: number): number =>
   hash2d(x, y, seed) * 2 - 1;
 
-const clampRgb = (r: number, g: number, b: number): LinearTriple => [
-  clamp01(r),
-  clamp01(g),
-  clamp01(b),
+export const shiftRgbWarmth = (c: LinearTriple, warm: number, value: number): LinearTriple => [
+  clamp01(c[0] * value * (1 + warm * 0.16)),
+  clamp01(c[1] * value * (1 + warm * 0.03)),
+  clamp01(c[2] * value * (1 - warm * 0.14)),
 ];
-
-export const shiftRgbWarmth = (c: LinearTriple, warm: number, value: number): LinearTriple =>
-  clampRgb(
-    c[0] * value * (1 + warm * 0.16),
-    c[1] * value * (1 + warm * 0.03),
-    c[2] * value * (1 - warm * 0.14),
-  );
-
-export const rgbLuma = (c: LinearTriple): number => weightedSrgbLuminance(c[0], c[1], c[2]);
 
 /** Detects neutral high-value multiplier ramps used by vertex-tinted props. */
 export const isNeutralMultiplierRamp = (colors: readonly LinearTriple[]): boolean => {
@@ -331,7 +322,7 @@ export const isNeutralMultiplierRamp = (colors: readonly LinearTriple[]): boolea
     const hi = Math.max(c[0], c[1], c[2]);
     const lo = Math.min(c[0], c[1], c[2]);
     if (hi - lo > 0.012) return false;
-    lumaSum += rgbLuma(c);
+    lumaSum += weightedSrgbLuminance(c[0], c[1], c[2]);
   }
   return lumaSum / Math.max(1, colors.length) > 0.45;
 };

@@ -2,6 +2,7 @@ import { clamp01, smoothstep } from '@ashfox/internal-contracts';
 import { ART_DIRECTION_BOUNDS } from '../../../../library/sdk/spec/artDirection';
 import type { SurfaceTilePx } from '../../../../library/sdk/spec/surface';
 import type { RecordEntry } from '../../project/stdlib/records';
+import { weightedSrgbLuminance } from '../color';
 import { linearToSrgbByte, srgbFromHex, toLinear } from '../colorSpace';
 import type { LinearTriple } from '../procedural/contract';
 import { visitNearest } from '../procedural/cutout';
@@ -10,7 +11,6 @@ import {
   clampDryReflectance,
   clampDryRoughness,
   isDryNonmetal,
-  rgbLuma,
   sampleRamp,
 } from './materials/shared';
 import { sampleLeafBlade, type LeafShapeKind } from './leafShapes';
@@ -47,7 +47,7 @@ const toLinearHex = (hex: string): LinearTriple => toLinear(srgbFromHex(hex));
 
 // Scale the whole blade colour to preserve the hue of shaded greens.
 const leafReflectance = (rgb: LinearTriple): LinearTriple => {
-  const y = rgbLuma(rgb);
+  const y = weightedSrgbLuminance(rgb[0], rgb[1], rgb[2]);
   if (!y) return clampDryReflectance(rgb);
   const gain = Math.min(
     ART_DIRECTION_BOUNDS.nonmetalAlbedoMax / Math.max(...rgb),

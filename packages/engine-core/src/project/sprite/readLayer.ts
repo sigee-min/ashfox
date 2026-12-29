@@ -1,5 +1,5 @@
 import { spriteNineSliceError } from '../../sdk/gameManifest';
-import { relativeLuminance } from '../../textures/oklch';
+import { relativeLuminance } from '../../textures/color';
 import { readShape } from '../../textures/shape/readShape';
 import {
   DEFAULT_SPRITE_SIZE,
