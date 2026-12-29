@@ -220,7 +220,7 @@ const actorRegions = (doc: ProjectDocument, analysis: ModelBoundsAnalysis) => {
 
 // Removing a bridge can detach a small boot just as easily as a large head.
 // Test connectivity only between the neighbours of the candidate.
-const separates = (parts: Region[], candidate: Region) => {
+const separates = (parts: ModelAabb[], candidate: ModelAabb) => {
   const adjacent = parts.filter((p) => p !== candidate && touches(candidate, p));
   if (adjacent.length < 2) return false;
   const remaining = new Set(parts);
@@ -331,11 +331,8 @@ const texturedParts = (
     budget -= parts.get(id)?.triCount ?? 0;
     parts.delete(id);
   }
-  return new Map(
-    [...owners, ...retainedDetails({ ...analysis, parts }, budget, false, isVehicle(lod))].map(
-      (id) => [id, document.scene.nodes[id]!],
-    ),
-  );
+  const { kept } = retainedDetails({ ...analysis, parts }, budget, false, isVehicle(lod));
+  return new Map([...owners, ...kept].map((id) => [id, document.scene.nodes[id]!]));
 };
 
 /** Produces a simplified LOD1 ProjectDocument by pruning small parts and flattening leaf bones. */
@@ -508,8 +505,8 @@ const appendQuadruped = (ctx: Lod2Ctx, legs: Region[][], body: Region[], head: R
   }
 };
 
-const connectedGroups = (parts: Region[]) => {
-  const groups: Region[][] = [];
+const connectedGroups = <T extends ModelAabb>(parts: T[]) => {
+  const groups: T[][] = [];
   const remaining = new Set(parts);
   for (const start of remaining) {
     remaining.delete(start);
@@ -572,7 +569,7 @@ const appendActor = (ctx: Lod2Ctx, parts: Region[], budget: number, lod: typeof 
     feet.every((group) => touches(envelope(group), envelope(body)))
   ) {
     appendQuadruped(ctx, feet, body, head);
-    return true;
+    return;
   }
   const groups = [...feet, [...body, ...arms], head].filter((g) => g.length);
   if (!groups.length) groups.push(parts);
@@ -582,7 +579,7 @@ const appendActor = (ctx: Lod2Ctx, parts: Region[], budget: number, lod: typeof 
   // across a real contact when the relative budget demands it.
   const boxes = groups.flatMap(connectedGroups);
   while (boxes.length > capacity) {
-    if (!mergeContact(boxes)) return false;
+    if (!mergeContact(boxes)) break;
   }
   for (const group of boxes) {
     let box = envelope(group);
@@ -593,7 +590,6 @@ const appendActor = (ctx: Lod2Ctx, parts: Region[], budget: number, lod: typeof 
     }
     boxFaces(ctx, box, regionColor(ctx, group));
   }
-  return true;
 };
 
 const retainedPartsDocument = (
@@ -619,48 +615,97 @@ const bindFarVertices = (
   while (skin.joints.length < ctx.positions.length / 3) skin.joints.push(index);
 };
 
+const detailSelection = (
+  a: ModelBoundsAnalysis,
+  budget: number,
+  staticPose: boolean,
+  vehicle: boolean,
+) => {
+  const { kept, omitted } = retainedDetails(a, budget, staticPose, vehicle);
+  if (!omitted.length) return kept;
+  // A small connector can join two significant parts even when it was itself pruned.
+  const boxes = [...a.parts.values()]
+    .filter((p) => !p.restHidden)
+    .map((p) => ({ ...(p.surface ?? p.box), id: p.id }));
+  for (const group of connectedGroups(boxes)) {
+    if (group.some((p) => kept.has(p.id))) continue;
+    const ids = new Set(group.map((p) => p.id));
+    const largest = omitted.find((p) => ids.has(p.id));
+    if (largest) kept.add(largest.id);
+  }
+  return kept;
+};
+
+const pruneDetail = (a: ModelBoundsAnalysis, kept: Set<string>) => {
+  const parts = Array.from(kept, (id) => {
+    const p = a.parts.get(id)!;
+    return { ...(p.surface ?? p.box), id };
+  }).reverse();
+  const bounds = envelope(parts);
+  for (const p of parts) {
+    if (p.min[1] === bounds.min[1] || !parts.some((q) => p !== q && touches(p, q))) continue;
+    if (separates(parts, p)) continue;
+    const rest = envelope(parts.filter((q) => p !== q));
+    if (axes.every((i) => rest.min[i] === bounds.min[i] && rest.max[i] === bounds.max[i]))
+      return kept.delete(p.id);
+  }
+  return false;
+};
+
+const appendDetails = (
+  ctx: Lod2Ctx,
+  parts: ModelBoundsAnalysis['parts'],
+  kept: ReadonlySet<string>,
+  animated: ReadonlySet<string> | undefined,
+) => {
+  const skin: ModelLod2Mesh['skin'] = animated?.size ? { jointIds: [], joints: [] } : undefined;
+  for (const id of parts.keys()) {
+    const node = ctx.doc.scene.nodes[id]!;
+    if (!kept.has(id) || !isLodPart(node)) continue;
+    appendLod2Prims(ctx, node, ctx.worlds.get(id)!);
+    if (skin && animated) bindFarVertices(ctx, skin, node, animated);
+  }
+  return skin;
+};
+
 /** Builds a baked vertex-colored LOD2 silhouette mesh for a ProjectDocument. */
 export const buildModelLod2Mesh = (
   document: ProjectDocument,
   lod: typeof MODEL_LOD,
   a: ModelBoundsAnalysis,
-): ModelLod2Mesh | undefined => {
+): ModelLod2Mesh | { required: number; budget: number } => {
   const regions = actorRegions(document, a);
-  const budget = Math.min(a.lod0TriCount * lod.targetLod1Ratio, lod.maxLod2Triangles);
-  const animated = isVehicle(lod) ? collectAnimatedNodeIds(document) : undefined;
-  const skin: ModelLod2Mesh['skin'] = animated?.size ? { jointIds: [], joints: [] } : undefined;
+  const target = Math.min(Math.floor(a.lod0TriCount * lod.targetLod1Ratio), lod.maxLod2Triangles);
+  const vehicle = isVehicle(lod);
+  const animated = vehicle ? collectAnimatedNodeIds(document) : undefined;
   const kept = regions
     ? new Set(regions.map((p) => p.node.id))
-    : retainedDetails(a, budget, !skin, isVehicle(lod));
-  // Occlusion runs on the retained part set: a face hidden only by a pruned part stays.
-  const opts = lodGeometryOptions(
-    compileOpaqueCubeFaceOcclusion(retainedPartsDocument(document, kept)),
-  );
-  const ctx: Lod2Ctx = {
-    doc: document,
-    worlds: a.worlds,
-    opts,
-    rasters: new Map(),
-    colorsCache: new Map(),
-    positions: [],
-    normals: [],
-    colors: [],
-    indices: [],
-  };
-  if (regions) {
-    if (!appendActor(ctx, regions, budget, lod)) return;
-  } else
-    for (const id of a.parts.keys()) {
-      const node = document.scene.nodes[id]!;
-      if (!kept.has(id) || !isLodPart(node)) continue;
-      appendLod2Prims(ctx, node, a.worlds.get(id)!);
-      if (skin && animated) bindFarVertices(ctx, skin, node, animated);
-    }
-  return {
-    skin,
-    positions: ctx.positions,
-    normals: ctx.normals,
-    colors: ctx.colors,
-    indices: ctx.indices,
-  };
+    : detailSelection(a, target, !animated?.size, vehicle);
+  const budget = regions ? target : lod.maxLod2Triangles;
+  const rasters: Lod2Ctx['rasters'] = new Map();
+  const colorsCache: Lod2Ctx['colorsCache'] = new Map();
+  // Each retry removes one complete part. Share only caches independent of occlusion.
+  for (;;) {
+    const opts = lodGeometryOptions(
+      compileOpaqueCubeFaceOcclusion(retainedPartsDocument(document, kept)),
+    );
+    const ctx: Lod2Ctx = {
+      doc: document,
+      worlds: a.worlds,
+      opts,
+      rasters,
+      colorsCache,
+      positions: [],
+      normals: [],
+      colors: [],
+      indices: [],
+    };
+    let skin: ModelLod2Mesh['skin'];
+    if (regions) appendActor(ctx, regions, target, lod);
+    else skin = appendDetails(ctx, a.parts, kept, animated);
+    const { positions, normals, colors, indices } = ctx;
+    const required = indices.length / 3;
+    if (required <= budget) return { skin, positions, normals, colors, indices };
+    if (regions || skin || !pruneDetail(a, kept)) return { required, budget };
+  }
 };

@@ -673,6 +673,58 @@ model b {
     const shared = 'hitzone core { bone = root; shape = sphere; multiplier = 2; }';
     const rigZone = (text: string) => custom.replace('rig_contract {', 'rig_contract {' + text);
     const build = (b: string) => compileActors({ b })[0]!;
+    // Removing the cover exposes the plate front. Raising the plate hides its top under the rim.
+    for (const [y, near, far] of [
+      [7, 154, 52],
+      [8, 152, 60],
+      [40, 0, 0],
+    ] as const) {
+      const boxes = [
+        [-19, 5, -16, 38, 12, 32],
+        [-22, 17, -18, 44, 6, 36],
+        [-17, 0, -12, 10, 5, 24],
+        [7, 0, -12, 10, 5, 24],
+        [-10, 23, -5, 20, 7, 12],
+        [-16, y, -18, 32, 9, 2],
+        [-16, y, -19, 32, 9, 1],
+      ];
+      const cubes = boxes.map(
+        ([x, h, z, w, d, l], i) =>
+          `cube p${i} { at=(${y === 40 ? i * 60 : x}u,${h}u,${z}u); size=(${w}u,${d}u,${l}u); surface=sf.p${i}; }`,
+      );
+      let source = custom
+        .replace('locomotion = biped;', '')
+        .replace('profile = creature;', 'profile = creature; budget_profile = rigged_medium;')
+        .replace(/cube c {[^}]+}/, cubes.join(' '));
+      for (const i of boxes.keys()) {
+        const joint = `joint j${i} {parent=root;role=digit;channels=rotation;}`;
+        const stud = `bone j${i} {cube stud {at=(${i * 4 - 13}u,23u,-13u);size=(2u,2u,2u);surface=sf.c;}}`;
+        source = source
+          .replace('rig_contract {', 'rig_contract {' + joint)
+          .replace('bind root {', `bind j${i} {parent_origin=(0,0,0);} bind root {`)
+          .replace('geometry {', `bind bone j${i} to sk.j${i}; geometry { ${stud}`)
+          .replace(/chart c {([^}]+)}/g, `$& chart p${i} {$1}`);
+      }
+      const product = build(source);
+      const emit = async () => (await exportProductGlb(product)).bytes;
+      if (!far) {
+        await assert.rejects(emit, /"b".*LOD2.*72.*rigged_medium.*60/);
+        continue;
+      }
+      const bytes = await emit();
+      assert.deepEqual(await emit(), bytes);
+      const { doc, bin } = parseGlb(bytes);
+      for (const [tier, expected] of [
+        [0, near],
+        [2, far],
+      ]) {
+        const node = doc.nodes.find((n) => n.extras?.ashfoxTier === tier)!;
+        let triangles = 0;
+        for (const i of doc.meshes[node.mesh!]!.primitives.keys())
+          triangles += decodePrimitive(doc, bin, node, i).indices.length / 3;
+        assert.equal(triangles, expected);
+      }
+    }
     for (const gap of [2, 0, 4])
       for (const reverse of [false, true]) {
         const pieces = [

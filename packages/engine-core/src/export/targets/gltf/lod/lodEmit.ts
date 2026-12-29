@@ -585,11 +585,10 @@ export const attachModelLods = (
   const lod = options.budget ?? MODEL_LOD;
   const analysis = computeModelBoundsAndPartSizes(sourceDocument);
   const l2 = sourceDocument.states ? undefined : buildModelLod2Mesh(sourceDocument, lod, analysis);
-  // More isolated islands than the budget can represent. Keep the original geometry.
-  if (!sourceDocument.states && !l2) {
+  if (l2 && 'required' in l2) {
     if (options.budget && 'enforceLods' in options.budget)
       throw new Error(
-        `${options.budget.kind} cannot represent all groups within ${lod.maxLod2Triangles} LOD2 triangles.`,
+        `Model "${sourceDocument.name}" LOD2 requires ${l2.required} triangles for all groups, exceeding the ${options.budget.kind} budget of ${l2.budget}.`,
       );
     return compiled;
   }
