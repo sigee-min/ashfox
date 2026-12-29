@@ -1308,11 +1308,43 @@ assert.ok(!canine!.hooks!.anchors.some((a) => a.id === 'stirrup_l'));
 for (const [path, actions] of [
   ['creature/classic/bay_courser', ['idle', 'walk', 'trot', 'gallop']],
   ['actor/trail_scout', ['ride', 'mount', 'dismount']],
+  ['folk/arcana/field_bow', ['nock', 'draw', 'aim_hold', 'release']],
 ] as const) {
   const name = path.split('/').at(-1)!;
   const [actor] = compileActors({ [name]: loadStdLibsCached().get(`std/asset/${path}`)! });
   const bound = Object.values(actor!.model.animations).flatMap((clip) => clip.actions);
   for (const action of actions) assert.ok(bound.includes(action), action);
+  if (name === 'field_bow') {
+    const parts = Object.values(actor!.model.scene.nodes);
+    const grip = parts.filter((p) => p.name.includes('/grip_'));
+    assert.ok(grip.length);
+    const travel = Object.values(actor!.model.animations).flatMap((clip) => {
+      if (clip.actions?.includes('bow_idle')) return [];
+      const { keys } = Object.values(clip.channels).find((c) => c.targetNodeId === 'nock')!;
+      return clip.actions?.includes('nock') ? keys.slice(-1) : keys;
+    });
+    assert.ok(travel.every(({ value: [x, y] }) => x === 0 && y === 0));
+    const z = travel.map(({ value }) => value[2]);
+    // Sweep the full draw interval, allowing contact with the shelf.
+    for (const id of ['arrow_shaft', 'broadhead']) {
+      const arrow = parts.find((p) => p.name.endsWith('/' + id))!;
+      assert.ok(arrow.kind === 'cube' && arrow.bounds);
+      const { from, to } = arrow.bounds;
+      for (const wrap of grip) {
+        assert.ok(wrap.kind === 'cube' && wrap.bounds);
+        const box = wrap.bounds;
+        assert.ok(
+          from[0] >= box.to[0] ||
+            to[0] <= box.from[0] ||
+            from[1] >= box.to[1] ||
+            to[1] <= box.from[1] ||
+            from[2] + Math.min(...z) >= box.to[2] ||
+            to[2] + Math.max(...z) <= box.from[2],
+          `${id} crosses ${wrap.name}`,
+        );
+      }
+    }
+  }
   if (name === 'bay_courser') {
     const { anchors, colliders } = actor!.hooks!;
     const seat = colliders!.spaces!.find((space) => space.role === 'seat')!;
