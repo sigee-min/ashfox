@@ -18,15 +18,6 @@ const SHADOW_CAST_ROLES = new Set([
   'terrain_lod1',
 ]);
 const NO_SHADOW_ROLES = new Set(['water', 'flora_ground', 'horizon', 'sky', 'vfx', 'canopy_mist']);
-const NO_SHADOW_MATERIALS = new Set([
-  'world_water',
-  'world_water_cascade',
-  'world_flora_mask',
-  'world_sky',
-  'world_canopy',
-  'world_horizon',
-]);
-
 type WetExposureMode = 'none' | 'attr' | 'scatter' | 'inst' | 'dyn';
 
 const WET_MODE_DEFINES: readonly (readonly [Exclude<WetExposureMode, 'none'>, string])[] = [
@@ -182,12 +173,7 @@ function bindAerialWorldMaterial(
 ): void {
   const std = mat as THREE.MeshStandardMaterial;
   if (usesUnlitWaterPath(mat)) return bindUnlitWaterPath(mat, uniforms.aerial);
-  if (
-    !std?.isMeshStandardMaterial ||
-    std.name === 'world_water' ||
-    std.name === 'world_water_cascade'
-  )
-    return;
+  if (!std?.isMeshStandardMaterial || std.userData.ashfoxWater) return;
   const ud = aerialMaterialState(std);
   const hooks = threeAdapter().materialHooks;
   const scatter = std.userData.ashfoxScatterGrid;
@@ -311,7 +297,8 @@ function resolveMeshCastShadow(mesh: THREE.Mesh, mats: readonly THREE.Material[]
         m &&
         (isAdditiveMaterial(m) ||
           (m.transparent && (m.opacity < 0.95 || m.depthWrite === false)) ||
-          NO_SHADOW_MATERIALS.has(m.name)),
+          m.userData.ashfoxWater ||
+          NO_SHADOW_ROLES.has(m.userData.ashfoxRole)),
     )
   )
     return false;
@@ -416,8 +403,7 @@ export function createWorldMaterialStore(
           ? 'dyn'
           : hasSky
             ? 'attr'
-            : (std.name === 'world_scatter' || std.name === 'world_scatter_emissive') &&
-                mesh.geometry?.getAttribute('uv1')
+            : std.userData.ashfoxRole === 'scatter_solid' && mesh.geometry?.getAttribute('uv1')
               ? 'scatter'
               : 'none';
       const sig = `${hasSky ? 1 : 0}|${hasBake ? 1 : 0}|${wetMode}`;
@@ -474,7 +460,8 @@ export function createWorldMaterialStore(
         if (!m) continue;
         const std = m as THREE.MeshStandardMaterial;
         if ('envMapIntensity' in std) {
-          std.envMapIntensity = /terrain|road/i.test(std.name) ? ENV_MAP_TERRAIN : ENV_MAP_DEFAULT;
+          std.envMapIntensity =
+            std.userData.ashfoxArray === 'terrain' ? ENV_MAP_TERRAIN : ENV_MAP_DEFAULT;
         }
         if (bound.has(m)) continue;
         bound.add(m);

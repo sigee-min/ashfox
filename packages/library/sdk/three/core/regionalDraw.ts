@@ -934,7 +934,7 @@ class RegionalVisibility {
       part?.joint ||
       material.transparent ||
       material.userData.ashfoxFlora ||
-      material.name === 'world_water'
+      material.userData.ashfoxWater
     )
       return;
     if (!active) {
@@ -1626,6 +1626,7 @@ class RegionalDraw {
           material.side,
           material.alphaTest,
           castShadow,
+          material.userData.ashfoxRole,
           material.userData.ashfoxFlora,
           material.userData.ashfoxSss,
           geometry.hasAttribute('_sky_edge'),

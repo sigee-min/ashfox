@@ -334,6 +334,7 @@ function drawGroup(p: Primitive, m: GltfMaterial, page: number | undefined, cast
     m.doubleSided ?? false,
     m.alphaMode ?? 'OPAQUE',
     m.alphaCutoff ?? 0.5,
+    m.extras?.ashfoxRole,
     m.extras?.ashfoxFlora,
     m.extras?.ashfoxSss,
     '_SKY_EDGE' in p.attributes,

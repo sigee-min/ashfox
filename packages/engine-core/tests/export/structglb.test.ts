@@ -378,6 +378,10 @@ structure mini_oak {
       const { doc, bin } = parseGlb(treeDef);
       const lNode = doc.nodes.find((n) => n.name?.endsWith('_leaves'))!;
       const prim = doc.meshes[lNode.mesh!]!.primitives[0]!;
+      assert.partialDeepStrictEqual(doc.materials![prim.material!]!, {
+        alphaMode: 'MASK',
+        extras: { ashfoxRole: 'leaf_block' },
+      });
       const attrs = prim.attributes;
       const lPos = applyNodeTransform(readAccessor(doc, bin, attrs.POSITION!, new Map()), lNode);
       const indices = readAccessor(doc, bin, prim.indices!, new Map());
@@ -1001,25 +1005,31 @@ structure jamb_cut {
       const tex = new THREE.DataTexture(new Uint8Array(4), 1, 1);
       const [geo, clk] = [new THREE.BoxGeometry(), { value: 0 }];
       const mk = (
-        name: string,
+        ashfoxRole: string,
         sway: boolean,
         alpha: number,
         sss: number,
         shadowSide: THREE.Side | null,
       ) =>
         Object.assign(
-          new THREE.MeshStandardMaterial({ name, map: tex, alphaTest: alpha, shadowSide }),
+          new THREE.MeshStandardMaterial({
+            name: 'world_water',
+            map: tex,
+            alphaTest: alpha,
+            shadowSide,
+          }),
           {
             userData: {
+              ashfoxRole,
               ashfoxFlora: { windSway: sway },
               ashfoxSss: { grid: [1, 1], transmission: [sss] },
             },
           },
         );
       const ms = [
-        mk('world_leaf_block', false, 0.5, 0.3, THREE.DoubleSide),
-        mk('world_scatter', true, 0.5, 0.3, THREE.DoubleSide),
-        mk('world_leaf_block', true, 0.5, 0.3, THREE.DoubleSide),
+        mk('leaf_block', false, 0.5, 0.3, THREE.DoubleSide),
+        mk('scatter_solid', true, 0.5, 0.3, THREE.DoubleSide),
+        mk('leaf_block', true, 0.5, 0.3, THREE.DoubleSide),
       ].map((m) => new THREE.Mesh(geo, m));
       for (const m of ms) bindChunkFloraMeshes(m, clk, new Map());
       const dLeaf = ms[0]!.customDepthMaterial!;
@@ -1029,7 +1039,7 @@ structure jamb_cut {
         ms[1]!.customDepthMaterial!.customProgramCacheKey(),
         ms[2]!.customDepthMaterial!.customProgramCacheKey(),
       );
-      ms[0]!.material = mk('world_leaf_block', false, 0, 0.3, null);
+      ms[0]!.material = mk('leaf_block', false, 0, 0.3, null);
       bindChunkFloraMeshes(ms[0]!, clk, new Map());
       assert.equal(ms[0]!.customDepthMaterial, undefined);
       const [wRoot, pRoot] = [new THREE.Group(), new THREE.Group()];
@@ -1039,7 +1049,7 @@ structure jamb_cut {
           [0.8, THREE.FrontSide],
           [0.2, THREE.BackSide],
         ] as const
-      ).map(([s, side]) => new THREE.Mesh(geo, mk('world_leaf_block', false, 0.5, s, side)));
+      ).map(([s, side]) => new THREE.Mesh(geo, mk('leaf_block', false, 0.5, s, side)));
       pRoot.add(...dm);
       deduplicateWorldMaterials(pRoot, wRoot);
       assert.ok(dm[0]!.material !== dm[1]!.material && dm[0]!.material !== dm[2]!.material);
@@ -1048,7 +1058,7 @@ structure jamb_cut {
         const view = buf.subarray(off, off + 1024).fill(255);
         for (let i = 3; i < (all ? 1024 : 4); i += 4) view[i] = alpha;
         const map = new THREE.DataTexture(view, 16, 16);
-        const mat = mk('world_leaf_block', false, 0.5, 0.3, THREE.FrontSide);
+        const mat = mk('leaf_block', false, 0.5, 0.3, THREE.FrontSide);
         mat.map = map;
         const disp = { mat: 0, map: 0 };
         mat.addEventListener('dispose', () => (disp.mat += 1));

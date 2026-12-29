@@ -149,13 +149,30 @@ pub struct AshfoxBoundWetMaterial {
     pub key: AssetKey,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum PlantRole {
+    LeafBlock,
+    FloraGround,
+    ScatterSolid,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ArrayBinding {
+    Terrain,
+    Archetype,
+}
+
+/// Material capabilities shared by scene, tile and cluster loading.
 #[derive(Default, serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-struct MaterialExtras {
-    ashfox_pane: bool,
+pub struct MaterialExtras {
+    ashfox_role: Option<PlantRole>,
+    ashfox_pane: Option<bool>,
     ashfox_backing_room: Option<String>,
     ashfox_water: Option<WaterInput>,
-    ashfox_array: Option<String>,
+    ashfox_array: Option<ArrayBinding>,
     #[serde(flatten)]
     flora: crate::layers::Flora,
     ashfox_emission_only: Option<EmissionOnly>,
@@ -176,22 +193,67 @@ enum Surface<'a> {
 }
 
 impl MaterialExtras {
+    /// Refuse ambiguous shader inputs before installing any native material.
+    pub fn checked(self, alpha: AlphaMode) -> Option<Self> {
+        let bindings = [
+            self.ashfox_pane.is_some(),
+            self.ashfox_water.is_some(),
+            self.ashfox_array.is_some(),
+            self.ashfox_backing_room.is_some(),
+            self.ashfox_emission_only.is_some(),
+        ];
+        let count = bindings.into_iter().filter(|v| *v).count();
+        if count > 1
+            || self.ashfox_pane == Some(false)
+            || ((self.ashfox_pane.is_some() || self.ashfox_water.is_some())
+                && alpha != AlphaMode::Blend)
+            || (self.ashfox_role.is_none() && self.flora.present())
+            || (self.ashfox_role.is_some()
+                && count != 0
+                && !matches!(self.ashfox_array, Some(ArrayBinding::Archetype)))
+            || (matches!(
+                self.ashfox_role,
+                Some(PlantRole::LeafBlock | PlantRole::FloraGround)
+            ) && !matches!(alpha, AlphaMode::Mask(_)))
+        {
+            return None;
+        }
+        Some(self)
+    }
+
+    /// True for the ground of a tile, false for its water.
+    pub fn tile_ground(&self) -> Option<bool> {
+        if matches!(self.ashfox_array, Some(ArrayBinding::Terrain)) {
+            Some(true)
+        } else {
+            self.ashfox_water.as_ref().map(|_| false)
+        }
+    }
+
+    /// Wind, scattering and emission of an instanced cluster.
+    pub fn cluster(&self) -> (bevy::math::Vec4, f32) {
+        (
+            self.flora.params(),
+            self.ashfox_emission_only.as_ref().map_or(0., |e| e.gain),
+        )
+    }
+
     fn surface(
         self,
         alpha: AlphaMode,
         vegetation: bool,
         arrays: Option<&AshfoxLayerArrays>,
     ) -> Surface<'_> {
-        if self.ashfox_pane {
+        if self.ashfox_pane.is_some() {
             Surface::Glass
         } else if let Some(water) = self.ashfox_water {
             Surface::Water(water.body_index)
         } else if let Some(arrays) =
-            arrays.filter(|_| self.ashfox_array.as_deref() == Some("archetype"))
+            arrays.filter(|_| matches!(self.ashfox_array, Some(ArrayBinding::Archetype)))
         {
             Surface::Layered(arrays, self.flora.params())
         } else if !vegetation
-            && !self.flora.present()
+            && self.ashfox_role.is_none()
             && self.ashfox_array.is_none()
             && matches!(alpha, AlphaMode::Opaque | AlphaMode::Mask(_))
         {
@@ -1506,9 +1568,17 @@ fn on_world_instance_ready(
         } else {
             continue;
         };
-        let extras = mat_extra_opt
-            .and_then(|e| serde_json::from_str::<MaterialExtras>(&e.value).ok())
-            .unwrap_or_default();
+        let Some(extras) = mat_extra_opt
+            .map(|e| serde_json::from_str::<MaterialExtras>(&e.value))
+            .transpose()
+            .ok()
+            .and_then(|e| e.unwrap_or_default().checked(alpha))
+        else {
+            commands
+                .entity(entity)
+                .remove::<MeshMaterial3d<StandardMaterial>>();
+            continue;
+        };
         let suppress_shadow = eff_cast == Some(false)
             || eff_no_role
             || matches!(alpha, AlphaMode::Blend | AlphaMode::Premultiplied);

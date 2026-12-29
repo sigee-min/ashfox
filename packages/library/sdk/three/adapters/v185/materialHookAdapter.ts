@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { validSurfaceBindings } from '../../../spec/regionalIndex';
 import type { ArtDirectionMaterialSpec } from '../../../spec/artDirection';
 import { CSM } from 'three/examples/jsm/csm/CSM.js';
 import type {
@@ -126,6 +127,13 @@ class EmissionMaterial extends THREE.MeshStandardMaterial {
 
 export const paneMaterialPlugin = (parser: ThreeGltfParser): ThreeGltfLoaderPlugin => ({
   name: 'ashfoxPane',
+  beforeRoot() {
+    for (const [index, { extras, alphaMode }] of (parser.json.materials ?? []).entries()) {
+      if (extras && !validSurfaceBindings(extras, alphaMode))
+        throw new Error(`ashfox: conflicting material capabilities at ${index}`);
+    }
+    return null;
+  },
   getMaterialType(index) {
     const extras = parser.json.materials[index].extras;
     if (extras?.ashfoxEmissionOnly) return EmissionMaterial;

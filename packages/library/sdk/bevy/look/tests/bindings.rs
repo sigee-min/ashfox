@@ -253,7 +253,7 @@ fn masked_props_share_room_material_without_dressing_foliage() {
                 surfaces: default(),
             });
         let plants = [(0., 0.4), (0.2, 0.), (0.2, 0.4)].map(|(amp, strength)| {
-            let value = serde_json::json!({"ashfoxArray":"archetype",
+            let value = serde_json::json!({"ashfoxArray":"archetype","ashfoxRole":"leaf_block",
                 "ashfoxFlora":{"windSway":true,"swayAmplitude":amp,"swayFrequency":1.5},
                 "ashfoxSss":{"strength":strength,"power":2.0}})
             .to_string();
@@ -458,16 +458,27 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         w.spawn((source, foliage.clone(), kid())).id()
     });
     let m3 = w.spawn((Mm(hm.clone()), foliage, kid())).id();
-    let other = w.resource_mut::<Assets<Gm>>().add(Gm::default());
-    let wet = [(gm.clone(), 1), (gm.clone(), 0), (other, 0)].map(|(src, i)| {
+    let [water, other] = [(); 2].map(|_| {
+        w.resource_mut::<Assets<Gm>>().add(Gm {
+            alpha_mode: Am::Blend,
+            ..Default::default()
+        })
+    });
+    let wet = [(water.clone(), 1), (water.clone(), 0), (other, 0)].map(|(src, i)| {
         let value = format!(r#"{{"ashfoxWater":{{"bodyIndex":{i}}}}}"#);
-        let sheet = (MatName("world_water".into()), Extras { value }, kid());
+        let sheet = (MatName("world_leaf_block".into()), Extras { value }, kid());
         w.spawn((AshfoxGltfMaterialSource(src), sheet)).id()
     });
-    let lost = ["{}", r#"{"bodyIndex":2}"#].map(|water| {
-        let value = format!(r#"{{"ashfoxWater":{water}}}"#);
+    let lost = [
+        "{}",
+        r#"{"bodyIndex":2}"#,
+        r#"{"bodyIndex":0},"ashfoxPane":true"#,
+    ]
+    .map(|body| {
+        let value = format!(r#"{{"ashfoxWater":{body}}}"#);
         let sheet = (Extras { value }, Mm(hm.clone()), kid());
-        w.spawn((AshfoxGltfMaterialSource(gm.clone()), sheet)).id()
+        w.spawn((AshfoxGltfMaterialSource(water.clone()), sheet))
+            .id()
     });
     a.update();
     use ashfox_bevy_foundation::assets::game::impact::Flash;

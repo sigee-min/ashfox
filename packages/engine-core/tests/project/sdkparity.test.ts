@@ -769,7 +769,7 @@ registerTest(
           } catch (err) { threwBadDepth = /Invalid terrain layer relief depths/.test(String(err)); }
 
           const env = { windSpeed: 1, sunColor: { value: new THREE.Color(1, 0.6, 0.25) }, alphaToCoverage: floraCoverage(LOOK_QUALITY_TIERS.high, 2) };
-          const mat = new THREE.MeshStandardMaterial({ alphaTest: 0.5, name: 'world_leaf_block' });
+          const mat = new THREE.MeshStandardMaterial({ alphaTest: 0.5, userData: { ashfoxRole: 'leaf_block' } });
           mat.userData.ashfoxFlora = { windSway: true, swayAmplitude: 0.1 };
           mat.userData.ashfoxSss = { grid: [2, 1], transmission: [0.125, 0.75] };
           const mesh = new THREE.Mesh(new THREE.BoxGeometry(), mat);
@@ -916,7 +916,7 @@ registerTest(
           const scene = new THREE.Scene();
           const t = new THREE.DataTexture(new Uint8Array(16).fill(200), 2, 2); t.needsUpdate = true;
           const env = new THREE.DataTexture(new Uint8Array(16).fill(100), 2, 2); env.mapping = THREE.EquirectangularReflectionMapping; env.needsUpdate = true;
-          const mat = new THREE.MeshStandardMaterial({ name: 'world_scatter_emissive', map: t, roughnessMap: t, metalnessMap: t, normalMap: t, emissiveMap: t, aoMap: t, envMap: env });
+          const mat = new THREE.MeshStandardMaterial({ userData: { ashfoxRole: 'scatter_solid' }, map: t, roughnessMap: t, metalnessMap: t, normalMap: t, emissiveMap: t, aoMap: t, envMap: env });
           const geo = new THREE.BoxGeometry(); geo.setAttribute('uv1', geo.getAttribute('uv').clone());
           const mesh = new THREE.Mesh(geo, mat); mesh.receiveShadow = true; scene.add(mesh);
           for (let i = 0; i < 3; i += 1) { const dl = new THREE.DirectionalLight(0xffffff, 1); dl.castShadow = true; scene.add(dl); }
@@ -1205,7 +1205,7 @@ registerTest(
           err = '';
           const lScene = new THREE.Scene();
           const lDir = new THREE.DirectionalLight(0xffffff, 1); lDir.castShadow = true; lScene.add(lDir);
-          const lMat = new THREE.MeshStandardMaterial({ alphaTest: 0.5, name: 'world_leaf_block' });
+          const lMat = new THREE.MeshStandardMaterial({ alphaTest: 0.5, userData: { ashfoxRole: 'leaf_block' } });
           lMat.userData.ashfoxFlora = { windSway: true, swayAmplitude: 0.1 };
           const lGeo = new THREE.BoxGeometry(); lGeo.setAttribute('uv1', lGeo.getAttribute('uv').clone());
           const lMesh = new THREE.Mesh(lGeo, lMat); lMesh.castShadow = true; lScene.add(lMesh);

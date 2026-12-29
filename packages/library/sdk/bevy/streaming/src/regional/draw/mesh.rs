@@ -305,15 +305,16 @@ pub(crate) fn read_meshes(
         let material = &glb.document()["materials"][material];
         let broken = || bad("a primitive is incomplete");
         let mesh = |ground| mesh(&glb, primitive, scale, ground, bodies).ok_or_else(broken);
-        let extras = &material["extras"];
-        match (
-            extras["ashfoxArray"].as_str(),
-            extras["ashfoxWater"].is_object(),
-        ) {
-            (Some("terrain"), false) if terrain.is_none() => {
-                terrain = Some(mesh(Some(record.level))?)
-            }
-            (None, true) if meshes.water.is_none() => meshes.water = Some(mesh(None)?),
+        let alpha = match material["alphaMode"].as_str() {
+            Some("BLEND") => bevy::material::AlphaMode::Blend,
+            None | Some("OPAQUE") => bevy::material::AlphaMode::Opaque,
+            _ => return Err(broken()),
+        };
+        let extras: ashfox_bevy_look::render::MaterialExtras =
+            serde_json::from_value(material["extras"].clone()).map_err(|_| broken())?;
+        match extras.checked(alpha).and_then(|e| e.tile_ground()) {
+            Some(true) if terrain.is_none() => terrain = Some(mesh(Some(record.level))?),
+            Some(false) if meshes.water.is_none() => meshes.water = Some(mesh(None)?),
             _ => return Err(bad("a material no tile has")),
         }
     }

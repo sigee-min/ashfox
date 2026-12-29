@@ -33,13 +33,15 @@ export const createMaterialRegistry = (
   usesTextureTransform: false,
 });
 
-/** Deduplicate a serialized glTF material by its JSON payload. */
+export const materialPayload = ({ name: _label, ...inputs }: GltfMaterial): string =>
+  JSON.stringify(inputs);
+
 export const dedupGltfMaterial = (
   materials: GltfMaterial[],
   cache: Map<string, number>,
   mat: GltfMaterial,
 ): number => {
-  const key = JSON.stringify(mat);
+  const key = materialPayload(mat);
   const hit = cache.get(key);
   if (hit !== undefined) return hit;
   const idx = materials.push(mat) - 1;
@@ -83,7 +85,7 @@ export const getLayerMaterialIndex = (
   uvTransform?: UvTransform,
 ): number => registerMaterial(reg, tex, resolveStructureLayerMaterial(layer, tex), uvTransform);
 
-/** Canonical `world_leaf_block` foliage material index for standalone structure crown batches. */
+/** Leaf material index for standalone structure crown batches. */
 export const getFoliageMaterialIndex = (reg: MaterialRegistry, tex: TextureAsset): number =>
   dedupGltfMaterial(
     reg.materials,

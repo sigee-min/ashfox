@@ -203,7 +203,7 @@ function surfaceOf(mesh: THREE.Mesh, arrays: RegionalArrays) {
     const shared = 'data' in attr;
     const axis =
       name === 'normal' &&
-      (array !== undefined || (mesh.material as THREE.Material).name === 'world_water');
+      (array !== undefined || (mesh.material as THREE.Material).userData.ashfoxWater !== undefined);
     if (!shared && name !== split && !axis) continue;
     planes.push({
       name,

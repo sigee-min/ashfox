@@ -108,7 +108,7 @@ export function isWorldWaterMesh(obj: THREE.Object3D): obj is THREE.Mesh {
   if (!mesh.isMesh) return false;
   if ((mesh.userData as { ashfoxRole?: unknown } | undefined)?.ashfoxRole === 'water') return true;
   return (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).some(
-    (m) => m && (m.name === 'world_water' || m.name === 'world_water_cascade'),
+    (m) => m?.userData.ashfoxWater !== undefined,
   );
 }
 
@@ -151,7 +151,9 @@ export function bindWaterMeshes(
     };
     if (ud.ashfoxIsCascadeWater === undefined) {
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      ud.ashfoxIsCascadeWater = mats.some((m) => m && m.name === 'world_water_cascade');
+      ud.ashfoxIsCascadeWater = mats.some(
+        (m) => m?.userData.ashfoxWater && m.side === THREE.FrontSide,
+      );
     }
     const exported = readMeshWaterConfig(obj);
     if (exported) {

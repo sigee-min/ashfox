@@ -337,6 +337,7 @@ export function createAshfoxWaterMaterial(
   applyWaterUniformConfig(mat.uniforms, cfg, opts?.resolved, opts?.worldFlowSpeed);
   applyWaterEnvMap(mat.uniforms, extractWaterEnvMap(meshes));
   mat.name = 'world_water';
+  mat.userData.ashfoxWater = cfg ?? {};
   return mat;
 }
 
@@ -369,6 +370,7 @@ export function waterMaterialForGeometry(
       },
     });
     variant.onBeforeRender = base.onBeforeRender;
+    variant.userData.ashfoxWater = base.userData.ashfoxWater;
     variant.name = cascade ? 'world_water_cascade' : 'world_water';
     variants.set(key, variant);
   }

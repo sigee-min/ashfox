@@ -1,5 +1,5 @@
 /**
- * Voxel-leaf-only shading chunks for `world_leaf_block` (Three.js).
+ * Shading for materials with the `leaf_block` role.
  * Kept strictly separate from ground-card `worldFlora.glsl` / `flora.core.glsl`.
  * Displacement matches canonical `canopyFoliage.core.glsl` across main, depth, velocity
  * and shadow draws so shared corners and alpha-tested silhouettes stay coherent without cracking.

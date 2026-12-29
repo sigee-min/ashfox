@@ -157,20 +157,20 @@ fn points(
     } else {
         0.
     };
-    let flora = material
+    let alpha = match material.alpha_mode() {
+        gltf::material::AlphaMode::Mask => AlphaMode::Mask(cutoff),
+        gltf::material::AlphaMode::Blend => AlphaMode::Blend,
+        gltf::material::AlphaMode::Opaque => AlphaMode::Opaque,
+    };
+    let (flora, emission) = material
         .extras()
         .as_ref()
-        .map(|s| serde_json::from_str::<ashfox_bevy_look::layers::Flora>(s.get()))
+        .map(|s| serde_json::from_str::<ashfox_bevy_look::render::MaterialExtras>(s.get()))
         .transpose()
         .ok()?
         .unwrap_or_default()
-        .params();
-    let emission = material
-        .extras()
-        .as_ref()
-        .and_then(|s| serde_json::from_str::<serde_json::Value>(s.get()).ok())
-        .and_then(|e| e["ashfoxEmissionOnly"]["gain"].as_f64())
-        .unwrap_or_default() as f32;
+        .checked(alpha)?
+        .cluster();
     let surface = Surface {
         emission: emission.to_bits(),
         flora: flora.to_array().map(f32::to_bits),

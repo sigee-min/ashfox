@@ -199,7 +199,7 @@ impl MaterialExtension for AshfoxWaterExtension {
     }
 }
 
-/// Public extended material alias bound to `world_water` and `world_water_cascade` meshes.
+/// Water surface and cascade material for meshes with `ashfoxWater` data.
 pub type AshfoxWaterMaterial = ExtendedMaterial<StandardMaterial, AshfoxWaterExtension>;
 
 const WATER_EXT_HEADER: &str = r#"
