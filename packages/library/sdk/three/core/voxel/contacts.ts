@@ -12,6 +12,7 @@ import {
   type Box16,
   regionalChunkKey,
 } from '../../../spec/regionalIndex';
+import type { RegionalCell } from '../../../spec/regionalMovement';
 import { absoluteVoxelCell, type openVoxelRegion } from './region';
 
 interface VoxelContact {
@@ -357,8 +358,9 @@ class VoxelContacts {
       const changes = this.changes.get(id) ?? [];
       changes.push({ origin, layer, boxes });
       this.changes.set(id, changes);
-      const [wx, , wz] = absoluteVoxelCell(bricks[tile]!, [x, y, z]);
-      this.extendColumn(wx + ',' + wz, placement, y, after);
+      const brick = bricks[tile]!;
+      const [wx, , wz] = absoluteVoxelCell(brick, [x, y, z]);
+      this.extendColumn(wx + ',' + wz, 2 * y + brick.frame.y, after);
     }
   }
   private detach(id: string, cell: SpatialPoint, before: number, after: number) {
@@ -368,10 +370,10 @@ class VoxelContacts {
       this.removed.add(id + '/light_' + cell.join('_'));
     this.fixturesChanged ||= this.removed.size > 0;
   }
-  private extendColumn(key: string, placement: bigint, y: number, after: number) {
+  private extendColumn(key: string, y: number, after: number) {
     let changes = this.columns.get(key);
     if (!changes) this.columns.set(key, (changes = new Map()));
-    if (!placement) changes.set(y, !!after);
+    changes.set(y, !!after);
   }
   affects(data: readonly SpatialInstance[]) {
     return (
@@ -398,6 +400,17 @@ class VoxelContacts {
       };
     });
   }
+  // Sweep at the higher support so both cells share the full headroom.
+  crossing([x, z, a]: RegionalCell, [u, v, b]: RegionalCell) {
+    const foot = Math.max(a, b) * 0.5;
+    const hit = this.linked.runtime.trace(
+      [x + 0.25, foot + 0.001, z + 0.25],
+      [x + 0.75, foot + 1.999, z + 0.75],
+      [u - x, 0, v - z],
+      1,
+    );
+    return hit === undefined ? undefined : !hit;
+  }
   column(x: number, z: number, ticks: number) {
     const changed = this.columns.get(x + ',' + z);
     if (changed === undefined) return;
@@ -411,13 +424,13 @@ class VoxelContacts {
     const probe = (base: number) => {
       let foot = base / 2;
       if (changed.size) {
-        while (changed.get(Math.ceil(foot))) foot = Math.ceil(foot) + 1;
+        while (changed.get(2 * foot)) foot++;
         const start = foot + 0.25;
         const hit = trace(start, Math.min(this.floor, foot - 1) - start);
         if (hit == null) return { ticks: null, walkable: hit === null ? false : undefined };
         foot = hit;
       }
-      const roof = trace(foot + 0.001, 2);
+      const roof = trace(foot + 0.001, 1.998);
       return {
         ticks: roof === undefined ? null : Math.round(foot * 2),
         walkable: roof === undefined ? undefined : roof === null,
