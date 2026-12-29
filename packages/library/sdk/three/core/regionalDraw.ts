@@ -6,6 +6,7 @@
  * Owner: three/core. A tile is drawn hidden or shown; which one is the stream's decision.
  */
 import * as THREE from 'three';
+import { bindGbufferProgram } from './postGbuffer';
 import type { RegionalCellRows } from './voxel/contacts';
 import { disposeWorldPassMaterial } from './regionalPrograms';
 import type { AshfoxManifestAsset } from './types';
@@ -1392,6 +1393,9 @@ class RegionalDraw {
         mesh.geometry.setAttribute('ashfoxCellLight', light);
         if (mesh.material instanceof THREE.MeshStandardMaterial) {
           mesh.material.defines = { ...mesh.material.defines, ASHFOX_CELL_LIGHT: 1 };
+          bindGbufferProgram(mesh.material, (proxy) => {
+            proxy.defines.ASHFOX_CELL_LIGHT = 1;
+          });
           mesh.material.needsUpdate = true;
         }
       }

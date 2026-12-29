@@ -507,6 +507,9 @@ uniform float uEntityWetExposure;
 uniform float uAtlasUvScale;
 uniform vec4 uTerrainAtlas;
 
+#ifdef ASHFOX_CELL_LIGHT
+attribute float ashfoxCellLight;
+#endif
 #ifdef ASHFOX_GBUF_SKY_EDGE
 attribute vec4 _sky_edge;
 #endif
@@ -603,6 +606,9 @@ void main() {
     vSkyExposure = clamp(aAshfoxWetExposure, 0.0, 1.0);
   #else
     vSkyExposure = clamp(uEntityWetExposure, 0.0, 1.0);
+  #endif
+  #ifdef ASHFOX_CELL_LIGHT
+    vFaceSky = mod(ashfoxCellLight, 256.0) / 255.0;
   #endif
   #ifdef ASHFOX_GBUF_ATLAS_LAYER
     vAtlasLayer = ashfoxAtlasLayer;
