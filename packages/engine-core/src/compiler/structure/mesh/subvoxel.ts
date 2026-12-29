@@ -289,16 +289,6 @@ const toLeafSlot = (spec: LocalBoxSpec): LocalBoxSpec => ({
   to: [spec.to[0], spec.to[1], spec.to[2] + DOOR_LEAF_Z0],
 });
 
-/** Grid-local [0..16] corner of the hinge post of a recessed door, Minecraft `facing`/`hinge`. */
-export const doorHingeCorner = (facing: CardinalFacing, hinge: string | undefined): Vec3 =>
-  rotateBox(
-    {
-      from: [hinge === 'right' ? 16 : 0, 0, DOOR_LEAF_Z1],
-      to: [hinge === 'right' ? 16 : 0, 0, DOOR_LEAF_Z1],
-    },
-    facing,
-  ).from;
-
 const doorParts = (desc: BlockDescriptor) => {
   if (!desc.doorParts)
     throw new SourceFailureError([

@@ -120,7 +120,7 @@ const collectEntryAprons = (
     .map((s) => ({ x: s.position[0], z: s.position[2], facing: s.normal }));
   if (candidates.length === 0) {
     for (const item of playableMeta.interactables) {
-      if (item.kind !== 'door' || item.position[1] > 2) continue;
+      if (!item.panel || item.position[1] > 2) continue;
       const [wx, , wz] = item.position;
       const facing: CardinalFacing =
         Math.abs(wx) / Math.max(1, halfW) > Math.abs(wz) / Math.max(1, halfD)

@@ -5,6 +5,7 @@ import {
   compileStructureUnits,
   parseStructureSource,
 } from '../../src';
+import type { GltfDocument } from '../../src/export/targets/gltf/contract';
 import { structureArchetype } from '../../src/export/targets/gltf/world/regional';
 import { assertValidGlb, parseGlbJson } from '../support/glb';
 import { meshVertCount, testShowcaseInteriorsInGlb } from '../support/interiorglb';
@@ -81,6 +82,10 @@ const DRAPERY_CHOICES = ['windows', 'doors', 'ceiling_span', 'wall', 'shelf'] as
 const FACING_CHOICES = ['north', 'south', 'east', 'west'] as const;
 
 const ATELIER = `ashfox 1 module atelier {
+  export schema Hatch : anchor {
+    field leaf : string; field angle : deg;
+    capability hinge { pivot = at; target = leaf; swing = angle; }
+  }
   export design stacked : arrangement { anchor = { query = { all = [rack]; }; };
     items = [{query = { all = [rack]; }; at = above; facing = outward;}]; }
   export design lattice : interior_profile { layer = floor_pattern; parts = [{u = (1, 15); y = (0, 1); v = (1, 15); tile = primary;}]; }
@@ -238,6 +243,8 @@ const testInteriorTargetValidation = (): void => {
   // The front flap swings past its cell halfway through, then returns inside it.
   const bench = `ashfox 1 model bench {
   import "std/core/palette/ramps" as ramps;
+   import "./atelier.ashfox" as rules;
+   anchor pull : rules.Hatch { at = (0u,12u,7u); leaf = "lid"; angle = 90deg; }
    resource Rig : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
     joint lid { parent = root; leaf = hinge_x; role = prop; channels = rotation; }
@@ -280,6 +287,54 @@ const testInteriorTargetValidation = (): void => {
         JSON.stringify(result.diagnostics),
         new RegExp('bench.*' + obstacle + '|' + obstacle + '.*bench'),
       );
+  }
+  for (const bad of [
+    bench.replace('"lid"', '"absent"'),
+    bench.replace('angle = 90deg', 'angle = 80deg'),
+    bench.replace(
+      'resource Rig',
+      'anchor other : rules.Hatch { at = (0u,12u,7u); leaf = "lid"; angle = 90deg; } resource Rig',
+    ),
+  ]) {
+    const result = compileFiles(opening(flush), bad);
+    assert.ok(
+      !result.ok && result.diagnostics.some((d) => d.code === 'hooks.invalid-part-binding'),
+    );
+  }
+  const pair = compileUser(
+    opening(flush, 'place twin { asset = box; at = (2,1,4); facing = east; }').replace(
+      'style = atelier.Atelier;',
+      '',
+    ),
+    bench,
+  );
+  const hatches = pair.hooks!.anchors.filter((a) => a.schema === 'atelier.Hatch');
+  assert.equal(new Set(hatches.map((a) => a.placement)).size, 4);
+  assert.equal(hatches.filter((a) => a.aperture).length, 2);
+  const lids = hatches.filter((a) => a.capability?.target === 'lid');
+  assert.equal(lids.length, 2);
+  const ids = parseGlbJson<GltfDocument>(buildStructureGlbBytes(pair)).nodes.map(
+    (n) => n.extras?.ashfoxId,
+  );
+  for (const a of lids) assert.ok(ids.includes(a.placement + ':lid'));
+  for (const [facing, axis, sign] of [
+    ['north', 0, -1],
+    ['south', 0, 1],
+    ['east', 2, -1],
+    ['west', 2, 1],
+  ] as const) {
+    const src = interiorSource(
+      `place desk { asset = desk; group = groups.StudyNook; at = (3,1,3); facing = ${facing}; }`,
+    ).replace(
+      'as atelier;',
+      `as atelier;
+      import "std/structure/arrangement/groups" as groups;
+      import "std/asset/furniture/writing_desk" as desk;
+      import "std/asset/furniture/oak_chair" as chair;
+      import "std/asset/furniture/desk_lamp" as lamp;`,
+    );
+    const mounts = compileUser(src).grid.interiors![0]!.custom_mounts;
+    assert.equal(mounts.find((m) => m.id === 'desk:0:0')!.at_16[axis], 64 + sign * 8, facing);
   }
   const auto = opening(rotated.replace('facing = west;', ''));
   const place = () => compileUser(auto, bench).grid.interiors![0]!.custom_mounts[0]!;
@@ -361,6 +416,7 @@ const testInteriorTargetValidation = (): void => {
   const own = compileUser(named.replace('style = atelier.Atelier;', ''));
   assert.ok(own.grid.interiors![0]!.ir.boxes.some((b) => b.semantic_tag === 'floor_lattice'));
   const studio = ATELIER.replace('atelier {', 'studio { import "./atelier.ashfox" as inner;')
+    .replace(/export schema Hatch[^]*?\n  }/, '')
     .replace('architecture = atelier', 'architecture = studio')
     .replace('floor_pattern = lattice', 'floor_pattern = inner.lattice')
     .replace('u = (1, 15)', 'u = (1, 9)')

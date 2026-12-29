@@ -502,11 +502,13 @@ export const resolveRoomGeometry = (
       const record = openingRecord(grid, part, op.wall, peer ? idOf(peer) : EXTERIOR);
       const resolved = resolveRoomGlazing(catalog, grid, owner.room, part, record, !peer);
       owner.openings.push(resolved.record);
-      authored?.push(
-        peer && record.transmits && op.kind !== 'window' && op.kind !== 'bay_window'
-          ? { ...part, connectsRooms: [op.room, peer.name] }
-          : resolved.opening,
-      );
+      authored?.push({
+        ...resolved.opening,
+        aperture: idOf(owner.room) + '/' + record.id,
+        ...(peer && record.transmits && op.kind !== 'window' && op.kind !== 'bay_window'
+          ? { connectsRooms: [op.room, peer.name] as const }
+          : {}),
+      });
       if (peer)
         boundaries
           .get(peer.name)!

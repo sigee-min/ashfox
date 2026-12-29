@@ -6,6 +6,7 @@ import {
   createHookDiagnostic,
   type HookAnchorDecl,
   type HookAstValue,
+  type HookCapability,
   type HookCueDecl,
   type HookDiagnostic,
   type HookFieldType,
@@ -426,16 +427,48 @@ const resolveSchemaNames = (raw: string, unitKind: HookUnitKind, unitId: string)
   return { id: namespace ? `${namespace}.${raw}` : raw, namespace, name: raw };
 };
 
+function readCapability(state: ParseState): HookCapability {
+  take(state, 'capability');
+  const kind = readIdent(state, 'capability kind').value;
+  if (kind !== 'hinge' && kind !== 'slide')
+    return fail(state, 'hooks.syntax', 'Unknown hook capability ' + kind);
+  take(state, '{');
+  const fields = new Map<string, string>();
+  while (peek(state).value !== '}') {
+    const key = readIdent(state, 'binding').value;
+    if (fields.has(key)) return fail(state, 'hooks.duplicate-field', 'Duplicate binding ' + key);
+    take(state, '=');
+    fields.set(key, readIdent(state, 'field name').value);
+    take(state, ';');
+  }
+  take(state, '}');
+  const target = fields.get('target');
+  const distance = fields.get(kind === 'hinge' ? 'swing' : 'travel');
+  if (!target || !distance || fields.get('pivot') !== 'at' || fields.size !== 3)
+    return fail(
+      state,
+      'hooks.syntax',
+      'Expected pivot = at, target and ' + (kind === 'hinge' ? 'swing' : 'travel'),
+    );
+  return kind === 'hinge'
+    ? { kind, pivot: 'at', target, swing: distance }
+    : { kind, pivot: 'at', target, travel: distance };
+}
+
 export const parseSchemaDecl = (state: ParseState, exported: boolean): void => {
   const startTok = take(state, 'schema');
   const raw = readQualified(state, 'schema name').value;
   const targets = readSchemaTargets(state);
   take(state, '{');
   const fields: HookSchemaField[] = [];
+  let capability: HookCapability | undefined;
   let mcBlock: string | undefined;
   while (peek(state).value !== '}' && peek(state).kind !== 'eof') {
     readHookStatement(state, () => {
-      if (peek(state).value === 'target') {
+      if (peek(state).value === 'capability') {
+        if (capability) fail(state, 'hooks.syntax', 'Duplicate schema capability.');
+        capability = readCapability(state);
+      } else if (peek(state).value === 'target') {
         take(state);
         mcBlock = readMinecraftTarget(state, mcBlock);
       } else fields.push(readSchemaField(state));
@@ -451,6 +484,7 @@ export const parseSchemaDecl = (state: ParseState, exported: boolean): void => {
       exported,
       inline: state.unitKind !== 'module',
       targets,
+      ...(capability ? { capability } : {}),
       fields: Object.freeze(fields),
       ...(mcBlock !== undefined ? { mcBlock } : {}),
       span: spanFrom(state, startTok, endTok),

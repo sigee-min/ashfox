@@ -1,7 +1,8 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { packageTarget } from '../project/workspace/graph/libraries';
 import type { Bindings } from '../project/stdlib/defaults';
-import { nodeOrigin, type SceneNode } from '../model/scene';
+import type { CompiledModel } from '../model/compiled';
+import { nodeOrigin } from '../model/scene';
 import {
   createHookDiagnostic,
   HOOKS_DOCUMENT_SCHEMA_VERSION,
@@ -17,7 +18,7 @@ import {
 } from './contract';
 import { normalizeWorkspacePath } from './modularityScan';
 import { parseHooksSource } from './parse';
-import { propagateHooksTransforms } from './transform';
+import { propagateHooksTransforms, transformAnchor } from './transform';
 import { validateHooksUnit } from './validate';
 
 export interface WorkspaceHookFile {
@@ -82,6 +83,7 @@ export const summarizeHookSchemas = (
         exported: schema.exported,
         inline: schema.inline,
         targets: [...schema.targets].sort(compareText),
+        capability: schema.capability ?? null,
         mcBlock: schema.mcBlock ?? null,
         fields: [...schema.fields]
           .sort((a, b) => compareText(a.name, b.name))
@@ -251,9 +253,10 @@ const buildImportedUnitsForEntry = (
 };
 
 /** Build a `HookTransformContext` with bone hierarchy transforms from compiled scene nodes. */
-export const buildHooksBoneContext = (
-  nodes: Readonly<Record<string, SceneNode>>,
-): HookTransformContext => {
+export const buildHooksBoneContext = ({
+  scene: { nodes },
+  states,
+}: CompiledModel): HookTransformContext => {
   const bones: Record<string, HookBoneTransform> = {};
   for (const node of Object.values(nodes)) {
     if (node.kind !== 'bone') continue;
@@ -272,7 +275,7 @@ export const buildHooksBoneContext = (
       scale: node.transform.scale,
     };
   }
-  return { bones };
+  return { bones, states };
 };
 
 const parentIdsFromContext = (context?: HookTransformContext) =>
@@ -283,6 +286,45 @@ const parentIdsFromContext = (context?: HookTransformContext) =>
         ...(context.floors ? { floors: Object.keys(context.floors) } : {}),
       }
     : undefined;
+
+function validateParts(
+  unit: HookSourceUnit,
+  document: HooksDocument,
+  context: HookTransformContext | undefined,
+  diagnostics: HookDiagnostic[],
+) {
+  const bound = new Set<string>();
+  const states = context?.states;
+  const spans = new Map(unit.anchors.map((a) => [a.id, a.span]));
+  for (const anchor of document.anchors) {
+    const cap = anchor.capability;
+    if (!cap) continue;
+    const index = states?.parts.findIndex((part) => part.joint === cap.target) ?? -1;
+    const pivot = transformAnchor(
+      { ...anchor, parent: { kind: 'bone', id: cap.target }, position: [0, 0, 0] },
+      context,
+    ).position;
+    const extent = cap.kind === 'hinge' ? cap.swingDegrees : cap.travelBlocks * 16;
+    if (
+      !states ||
+      bound.has(cap.target) ||
+      !states.parts[index]?.motion.startsWith(cap.kind + '_') ||
+      pivot.some((v, i) => Math.abs(v - anchor.position[i]!) > 1e-6) ||
+      Math.max(...states.poses.map((p) => Math.abs(p.values[index]!))) !== extent
+    )
+      diagnostics.push(
+        createHookDiagnostic(
+          'hooks.invalid-part-binding',
+          'Anchor ' +
+            anchor.id +
+            ' requires a unique movable part matching its pivot, motion and extent.',
+          spans.get(anchor.id)!,
+          cap.target,
+        ),
+      );
+    bound.add(cap.target);
+  }
+}
 
 /**
  * Parse, validate against imported schema modules, and transform hooks for a workspace asset file.
@@ -322,6 +364,7 @@ export const compileHooksForWorkspaceFile = (
     usedAliasesByFile.set(filePath, collectUsedHookAliases(loaded));
   }
   const diagnostics = [...parseDiags, ...validated.diagnostics];
+  if (!diagnostics.length) validateParts(unit, document, context, diagnostics);
   return Object.freeze({
     ok: diagnostics.length === 0,
     unit,

@@ -100,6 +100,7 @@ const buildCustomMaterialMaps = (
 
 const collectCustomModelPrimitives = (
   doc: ProjectDocument,
+  animated: ReadonlySet<string>,
   texRemap: ReadonlyMap<string, string>,
   ctx: StructurePropContext,
 ) => {
@@ -112,10 +113,12 @@ const collectCustomModelPrimitives = (
   const opts = {
     writer: ctx.writer,
     ...maps,
+    normalMaterialIndices: new Set(
+      [...texMetaByMat.keys()].filter((i) => ctx.matReg.materials[i]?.normalTexture !== undefined),
+    ),
     unitScale: GLTF_UNIT_SCALE,
     cubeFaceOcclusion: compileOpaqueCubeFaceOcclusion(doc),
   };
-  const animated = collectAnimatedNodeIds(doc, true);
   const still: TaggedPrimitive[] = [];
   const moving: SceneNode[] = [];
   for (const node of orderedNodes) {
@@ -168,6 +171,7 @@ const bakeCustomModelMesh = (
 };
 
 interface PropInstanceGroup {
+  readonly animated: ReadonlySet<string>;
   readonly model: CompiledModel;
   readonly assetKey: string;
   readonly aliases: Set<string>;
@@ -332,6 +336,7 @@ export const partitionStructureProps = (
         model,
         assetKey: inst.assetKey,
         enabled: !off.has(model),
+        animated: collectAnimatedNodeIds(model, true),
         aliases: new Set(),
         group: [],
       };
@@ -351,7 +356,7 @@ export const partitionStructureProps = (
     const isStaticUnique =
       entry.group.length === 1 &&
       Object.values(entry.model.textures).every(canBakeTexture) &&
-      Object.keys(entry.model.animations).length === 0;
+      entry.animated.size === 0;
     if (isStaticUnique) {
       bakedUniqueModels.add(entry.model);
       const destination = furniture.has(entry.assetKey) ? furniturePrims : bakedStaticPrims;
@@ -365,7 +370,7 @@ export const partitionStructureProps = (
         ),
       );
     } else {
-      if (Object.keys(entry.model.animations).length) bakedUniqueModels.add(entry.model);
+      if (entry.animated.size) bakedUniqueModels.add(entry.model);
       propGroups.push(entry);
     }
   }
@@ -443,10 +448,11 @@ const appendMotion = (
   const offsets = group.map((inst, i) => {
     const offset = nodes.length + 1;
     const name = prefix + '_' + i;
+    const placement = inst.occurrence ?? name;
     children.push(nodes.length);
     nodes.push({
       name,
-      extras: { ashfoxId: name, ...playback },
+      extras: { ashfoxId: placement, ...playback },
       translation: [...inst.translation],
       rotation: canonicalQuaternionFromEuler([0, inst.rotation, 0]),
       children: roots.map((r) => offset + r),
@@ -455,6 +461,7 @@ const appendMotion = (
       nodes.push({
         ...n,
         name: name + '_' + j,
+        extras: { ashfoxId: placement + ':' + joints[j]!.id },
         ...(n.children ? { children: n.children.map((c) => offset + c) } : {}),
       }),
     );
@@ -510,11 +517,11 @@ export const appendCustomInstances = (
       revision: 'prop-1',
       copyTextures: true,
     });
-    const doc = Object.keys(model.animations).length
+    const doc = entry.animated.size
       ? validateExportTarget(original, { target: 'glb', modelPath: 'prop' }, gltfValidationTarget)
           .validation.document
       : original;
-    const parts = collectCustomModelPrimitives(doc, modelTexRemap.get(model)!, ctx);
+    const parts = collectCustomModelPrimitives(doc, entry.animated, modelTexRemap.get(model)!, ctx);
     const { still, animated } = parts;
     if (animated.size) appendMotion(doc, parts, entry, ctx, meshes, nodes, children);
     if (!still?.length) continue;

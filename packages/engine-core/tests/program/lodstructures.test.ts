@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 
 import {
   shapeBoxSpecs,
-  doorHingeCorner,
   isRecessedOpeningShape,
   openingRecessDepth,
 } from '../../src/compiler/structure/mesh/subvoxel';
@@ -55,7 +54,6 @@ const assertRecessedDoorAndWindowLodContracts = (): void => {
     const desc = { ...doorBase, doorOpen: open };
     const boxes = shapeBoxSpecs(desc, state, facing, false, 'oak_planks');
     assert.ok(boxes.length >= 4, `${facing}/${hinge}/${half}/${open} emits multi-part door`);
-    const corner = doorHingeCorner(facing, hinge);
     if (!open) {
       const isZ = facing === 'north' || facing === 'south';
       const axis = isZ ? 2 : 0;
@@ -65,7 +63,6 @@ const assertRecessedDoorAndWindowLodContracts = (): void => {
         const gap = hiSide ? 16 - b.to[axis] : b.from[axis];
         assert.ok(gap >= recess - 1e-6, `${facing}/${hinge}/${half} leaf overlaps reveal (${gap})`);
       }
-      assert.equal(corner[axis], hiSide ? 16 - recess : recess);
     }
     if (half === 'upper') {
       assert.ok(

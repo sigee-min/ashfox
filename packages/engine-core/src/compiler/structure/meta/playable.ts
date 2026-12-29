@@ -9,10 +9,9 @@ import type {
   PlayableStructureMeta,
   PlayableZone,
   StructureGrid,
-  StructureOpeningMeta,
   StructureSocketMeta,
 } from '../contract';
-import { doorHingeCorner } from '../mesh/subvoxel';
+import type { HooksDocument } from '../../../hooks/contract';
 import {
   classifyFootprintCell,
   isEnclosedRoom,
@@ -20,7 +19,6 @@ import {
   readFacing,
   socketFramePoint,
   structureFrameOffset,
-  packVoxelKey,
 } from '../spatial';
 import { stateParts } from '../../../project/structure/block';
 import type { IntVec3 } from '../../../project/structure/contract';
@@ -68,22 +66,6 @@ export const collectInteriorLights = (
   return { all: out, initial: inactive.size ? out.filter((l) => !inactive.has(l.id)) : out };
 };
 
-const indexDoorOpenings = (
-  openings: readonly StructureOpeningMeta[],
-): ReadonlyMap<number, StructureOpeningMeta> => {
-  const byCell = new Map<number, StructureOpeningMeta>();
-  for (const opening of openings) {
-    if (opening.kind !== 'door') continue;
-    for (let y = opening.from[1]; y <= opening.to[1]; y += 1)
-      for (let z = opening.from[2]; z <= opening.to[2]; z += 1)
-        for (let x = opening.from[0]; x <= opening.to[0]; x += 1) {
-          const key = packVoxelKey(x, y, z);
-          byCell.set(key, byCell.get(key) ?? opening);
-        }
-  }
-  return byCell;
-};
-
 const buildInteractablePalette = (
   states: readonly GridState[],
   descriptors: readonly BlockDescriptor[],
@@ -93,7 +75,7 @@ const buildInteractablePalette = (
     const props = stateParts(s).properties;
     const desc = descriptors[idx]!;
     const kind =
-      (desc.interact === 'door' && props.half === 'upper') ||
+      (desc.shape === 'door' && props.half === 'upper') ||
       (desc.interact === 'bed' && props.part === 'foot')
         ? null
         : desc.interact;
@@ -101,7 +83,6 @@ const buildInteractablePalette = (
       ? {
           kind: kind as PlayableInteractable['kind'],
           facing: readFacing(props),
-          hinge: props.hinge,
         }
       : null;
   });
@@ -109,11 +90,13 @@ const buildInteractablePalette = (
 const buildInteractables = (
   grid: StructureGrid,
   descriptors: readonly BlockDescriptor[],
+  hooks: HooksDocument | undefined,
 ): readonly PlayableInteractable[] => {
   const [w, , d] = grid.size;
   const originY = grid.originY ?? 0;
   const palette = buildInteractablePalette(grid.states, descriptors);
-  const doorsByCell = indexDoorOpenings(grid.openings);
+  const panels = new Map(grid.panels?.map((p) => [p.source, p]));
+  const bindings = new Map(hooks?.anchors.filter((a) => a.placement).map((a) => [a.placement, a]));
   const out: PlayableInteractable[] = [];
   for (const idx of cellIndices(grid.voxels, 1)) {
     const v = readCell(grid.voxels, idx);
@@ -121,15 +104,24 @@ const buildInteractables = (
     if (!meta) continue;
     const [x, z, y] = [idx % w, Math.floor(idx / w) % d, Math.floor(idx / (w * d))];
     const [wx, wy, wz] = [x - w / 2 + 0.5, y + originY, z - d / 2 + 0.5];
-    const connectsZones =
-      meta.kind === 'door' ? doorsByCell.get(packVoxelKey(x, y, z))?.connectsRooms : undefined;
-    const [cx, , cz] = meta.kind === 'door' ? doorHingeCorner(meta.facing, meta.hinge) : [0, 0, 0];
+    const panel = panels.get(idx);
+    const binding = panel && bindings.get(panel.placement);
+    const connectsZones = panel?.opening?.connectsRooms;
     out.push({
-      id: `${meta.kind}_${out.length}`,
+      id: binding?.id ?? `${meta.kind}_${out.length}`,
       kind: meta.kind,
       position: [wx, wy, wz],
       facing: meta.facing,
-      ...(meta.kind === 'door' ? { hingePivot: [wx + cx / 16 - 0.5, wy, wz + cz / 16 - 0.5] } : {}),
+      ...(binding
+        ? {
+            panel: {
+              capability: binding.capability,
+              placement: binding.placement,
+              ...(binding.aperture ? { aperture: binding.aperture } : {}),
+              position: binding.position,
+            },
+          }
+        : {}),
       ...(connectsZones ? { connectsZones } : {}),
     });
   }
@@ -208,6 +200,7 @@ export const buildPlayableStructureMeta = (
   catalog: SurfaceCatalog,
   grid: StructureGrid,
   lights: readonly PlayableLight[],
+  hooks: HooksDocument | undefined,
   descriptors: readonly BlockDescriptor[] = grid.states.map(describeBlockState),
 ): { playableMeta: PlayableStructureMeta; walkable: BrickField | undefined } => {
   const [w, h, d] = grid.size;
@@ -244,7 +237,7 @@ export const buildPlayableStructureMeta = (
       colliders: [...mergeGridColliders(grid, descriptors), ...interiors],
       zones,
       lights,
-      interactables: buildInteractables(grid, descriptors),
+      interactables: buildInteractables(grid, descriptors, hooks),
       sockets,
       navigation: buildNavigation(grid, descriptors, walkable, interiors),
       ...(grid.interiors?.length ? { interiors: grid.interiors.map((i) => i.playable_meta) } : {}),

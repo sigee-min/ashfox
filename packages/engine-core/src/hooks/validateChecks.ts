@@ -13,6 +13,7 @@ import {
   type HookAstValue,
   type HookCompiledValue,
   type HookDiagnostic,
+  type HookFieldType,
   type HookNumberUnit,
   type HookParentRef,
   type HookPropAssignment,
@@ -278,6 +279,38 @@ const hookValues = (
   >;
 };
 
+function validateCapability(ctx: ValidationContext, schema: HookSchemaDecl) {
+  const cap = schema.capability;
+  if (!cap) return;
+  const check = (key: string, kind: HookFieldType['kind'], unit?: HookNumberUnit) => {
+    const field = schema.fields.find((f) => f.name === key);
+    if (
+      !field ||
+      field.type.kind !== kind ||
+      field.unit !== unit ||
+      (field.optional && !field.defaultValue)
+    )
+      pushDiag(
+        ctx,
+        'hooks.invalid-capability',
+        'Expected required ' + (unit ?? kind) + ' field ' + key,
+        field?.span ?? schema.span,
+        key,
+      );
+  };
+  if (schema.targets.length !== 1 || schema.targets[0] !== 'anchor')
+    pushDiag(
+      ctx,
+      'hooks.schema-target-mismatch',
+      'Motion requires an anchor.',
+      schema.span,
+      schema.id,
+    );
+  check(cap.target, 'string');
+  if (cap.kind === 'hinge') check(cap.swing, 'float', 'degree');
+  else check(cap.travel, 'float', 'block');
+}
+
 const validateSchemaDecl = (ctx: ValidationContext, schema: HookSchemaDecl): void => {
   if (schema.mcBlock !== undefined && !isValidMcBlockTemplate(schema.mcBlock)) {
     pushDiag(
@@ -288,6 +321,7 @@ const validateSchemaDecl = (ctx: ValidationContext, schema: HookSchemaDecl): voi
       schema.mcBlock,
     );
   }
+  validateCapability(ctx, schema);
   const seenFields = new Set<string>();
   for (const field of schema.fields) {
     if (seenFields.has(field.name)) {
@@ -447,6 +481,7 @@ export const compilePropsAgainstSchema = (
   assignments: readonly HookPropAssignment[],
   span: HookSourceSpan,
 ): {
+  readonly capability?: HookSchemaDecl['capability'];
   readonly canonicalSchema: string;
   readonly schemaMcBlock?: string;
   readonly props: Readonly<Record<string, HookCompiledValue>>;
@@ -478,6 +513,7 @@ export const compilePropsAgainstSchema = (
   const sorted = Object.fromEntries(Object.entries(raw).sort(([a], [b]) => compareText(a, b)));
   return {
     canonicalSchema: schema.id,
+    capability: schema.capability,
     ...(schema.mcBlock !== undefined ? { schemaMcBlock: schema.mcBlock } : {}),
     props: Object.freeze(sorted),
   };

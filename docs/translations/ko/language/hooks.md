@@ -12,6 +12,8 @@ Ashfox 에셋은 `model`, `structure`, `sprite`, `sound` 단위 전반에 걸쳐
 
 {{source-code:0}}
 
+동작 기능은 앵커의 3차원 `at` 위치를 회전축 또는 이동 기준점으로 사용합니다. `leaf`에는 모델 상태에 선언한 고유한 강체 관절을, `angle`에는 최대 각변위의 절댓값을 도 단위로 지정합니다. 직선 이동은 `capability slide`에서 `travel`을 블록 단위의 `b` 필드에 연결합니다. 실제 동작은 상태 표에서 정합니다.
+
 ### 지원되는 필드 타입
 
 - 기본 타입: `string`, `bool`, `number`, `int`, `int(min..max)`, `float`, `float(min..max)`, `asset`

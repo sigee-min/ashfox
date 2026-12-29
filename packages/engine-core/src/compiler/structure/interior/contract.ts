@@ -193,6 +193,7 @@ export interface BayGlazingFootprint {
 }
 
 export interface StructureOpeningMeta {
+  readonly aperture?: string;
   readonly kind: 'door' | 'window' | 'arch' | 'bay_window' | 'arcade';
   readonly room: string;
   readonly wall: CardinalFacing;
@@ -333,15 +334,6 @@ export type PlayableInteriorHook =
       facing: CardinalFacing;
       seat_height_16: number;
       prop_id: string;
-    }>
-  | Readonly<{
-      kind: 'hinge' | 'slide';
-      id: string;
-      position: Vec3;
-      facing: CardinalFacing;
-      pivot: Vec3;
-      travel: number;
-      target_id: string;
     }>
   | Readonly<{
       kind: 'toggle_light';

@@ -61,12 +61,22 @@ export const resolveArrangement = (
   return record.value;
 };
 
-const centered = (low: number, high: number, size: number) =>
-  Math.floor((low + high + 1 - size) / 2);
+const centered = (low: number, high: number, size: number, reversed = false) => {
+  const midpoint = (low + high + 1 - size) / 2;
+  return reversed ? Math.ceil(midpoint) : Math.floor(midpoint);
+};
 
-const beside = (r: ZoneFootprint, w: number, d: number, side: CardinalFacing, n: number) => {
-  const x = centered(r.x0, r.x1, w),
-    z = centered(r.z0, r.z1, d);
+const beside = (
+  r: ZoneFootprint,
+  w: number,
+  d: number,
+  side: CardinalFacing,
+  n: number,
+  facing: CardinalFacing,
+) => {
+  // Half-cell ties go to the lower coordinate in the anchor's local frame.
+  const x = centered(r.x0, r.x1, w, facing === 'south' || facing === 'east'),
+    z = centered(r.z0, r.z1, d, facing === 'south' || facing === 'west');
   const offset = Math.ceil(n / 2) * (n % 2 ? 1 : -1);
   switch (side) {
     case 'north':
@@ -145,7 +155,7 @@ export const relativePlacement = (
   const facing =
     item.facing === 'parallel' ? anchor.facing : item.facing === 'outward' ? side : OPPOSITE[side];
   const [w, d] = projectedSize(child, facing);
-  const [x, z] = beside(r, w, d, side, Math.floor(index / sides.length));
+  const [x, z] = beside(r, w, d, side, Math.floor(index / sides.length), anchor.facing);
   return { ...child, group_id: anchor.id, at: [x, child.at[1], z], facing, facing_explicit: true };
 };
 
