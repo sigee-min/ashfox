@@ -3,6 +3,7 @@
  * that passes one of them by is refused with `quality.gate` and never named.
  */
 import { readFileSync } from 'node:fs';
+import { decodeUtf8 } from '@ashfox/internal-contracts';
 import { parseGlbContainer } from '@ashfox/engine-core/exports/atlas';
 import {
   checkRegionalGround,
@@ -252,8 +253,10 @@ export const createWorldGate = (header: RegionalHeader, read: (path: string) => 
     const terrain = terrainDraws(name, cut('mesh')!);
     if (!voxels) return [];
     checkHeights(name, cut('height')!, header);
-    const list = <T>(section: string): readonly T[] =>
-      JSON.parse(new TextDecoder().decode(cut(section) ?? new TextEncoder().encode('[]'))) as T[];
+    const list = <T>(section: string): readonly T[] => {
+      const bytes = cut(section);
+      return bytes ? (JSON.parse(decodeUtf8(bytes)) as T[]) : [];
+    };
     const placements = list<RegionalPlacement>('placements');
     checkVoxels(tile, voxels, placements);
     const scatter = placements.filter(

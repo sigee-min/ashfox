@@ -6,11 +6,10 @@ import { measureVerifiedPcm, verifyPcm } from '../bundle/audio';
 import type { MetadataByKind, CatalogAsset, FileRecord } from '../bundle/contract';
 import { checkWorldFiles } from '../bundle/regional/files';
 import { readGameAssetManifest } from '../packs/game/read';
-import { digest } from '../shared/digest';
+import { digest, isSha256Hex } from '../shared/digest';
 import { contained, listFiles, noLinks } from './paths';
 import {
   fail,
-  isHash,
   isSortedText,
   readCachedBytes,
   readJson,
@@ -45,7 +44,7 @@ export const verifyReceiptFiles = (
     const file = record(raw, ['path', 'sha256', 'byteLength']);
     if (
       !isDeliveryPath(file.path) ||
-      !isHash(file.sha256) ||
+      !isSha256Hex(file.sha256) ||
       !Number.isSafeInteger(file.byteLength) ||
       (file.byteLength as number) < 0
     )

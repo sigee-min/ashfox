@@ -11,6 +11,7 @@ import {
 } from '@ashfox/engine-core/exports/nonWorld';
 import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure } from '../bundle/contract';
+import { decodeStrictUtf8 } from '../shared/digest';
 import { readRegularFileBounded, type BoundedFile } from './boundedRead';
 import { contained, noLinks } from './paths';
 
@@ -77,9 +78,7 @@ const recordSource = (state: WalkState, relative: string): void => {
     throw new BuildFailure('source.budget', logicalPath);
   }
   assertSourceUnchanged(target, before, file);
-  const source = canonicalSourceNewlines(
-    new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(file.bytes),
-  );
+  const source = canonicalSourceNewlines(decodeStrictUtf8(file.bytes));
   state.normalizedBytes += Buffer.byteLength(source);
   if (state.normalizedBytes > MAX_LIBRARY_BYTES) {
     throw new BuildFailure('source.budget', logicalPath);

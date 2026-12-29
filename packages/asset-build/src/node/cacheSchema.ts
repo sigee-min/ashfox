@@ -8,11 +8,10 @@ import {
   validateAssetDeclarations,
   type NativeSourceMetadata,
   type WorkspaceCueModelTarget,
-  type GlbPerformanceMetrics,
 } from '@ashfox/engine-core/exports/nonWorld';
 import { BuildFailure, type MetadataByKind, type FailureDiagnostic } from '../bundle/contract';
 import type { ProductKind } from '../bundle/delivery/contract';
-import { verifyAssetMetadata } from './verifyMeta';
+import { performanceMetrics, verifyAssetMetadata } from './verifyMeta';
 import { SPRITE_ARTIFACT_SUFFIXES } from '../bundle/delivery/sprite';
 import { ASSET_BUILD_KINDS, type AssetBuildKind } from '../entries/table';
 import { cacheShape, type Guard } from './cacheShape';
@@ -111,24 +110,6 @@ const diagnostic: Guard<FailureDiagnostic> = record({
       span: optional(record({ start: position, end: position })),
     }),
   ),
-});
-const performance: Guard<GlbPerformanceMetrics> = record({
-  ...fields(
-    count,
-    'glbBytes',
-    'drawCalls',
-    'triangles',
-    'lod1Triangles',
-    'lod2Triangles',
-    'lod2DrawCalls',
-    'textureCount',
-    'materialCount',
-    'samplerCount',
-    'estimatedVramBytes',
-    'unquantizedPrimitives',
-  ),
-  ...fields(boolean, 'hasLod1', 'hasLod2', 'skinned'),
-  extensionsUsed: array(text),
 });
 const nullableText = union(text, literal(null));
 const nullableCount = union(count, literal(null));
@@ -230,7 +211,7 @@ const buildEntry = record({
       targetName: text,
       files: array(fileMeta),
       lineageTemplate: optional(lineage),
-      performance: optional(performance),
+      performance: optional(performanceMetrics),
       diagnostics: optional(array(diagnostic)),
     }),
   ),

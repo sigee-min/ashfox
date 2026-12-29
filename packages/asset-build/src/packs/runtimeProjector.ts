@@ -7,7 +7,7 @@ import {
   type ModelColliderSet,
   type ModelDamageStateMeta,
 } from '@ashfox/engine-core/exports/nonWorld';
-import { decodeUtf8 } from '@ashfox/internal-contracts';
+import { decodeUtf8, isClosedContractRecord } from '@ashfox/internal-contracts';
 import { BuildFailure, type CatalogAsset } from '../bundle/contract';
 import type { IndexedCatalogAssetFiles } from './sourceIndex';
 import type { RuntimeAsset } from './game/contract';
@@ -19,6 +19,21 @@ const validateModelMeta = (source: string, extra: Readonly<Record<string, unknow
   if (issue) throw new BuildFailure('pack.source', issue);
 };
 
+const readJsonRecord = (
+  bytes: Uint8Array,
+  malformed: string,
+  invalid: string,
+): Readonly<Record<string, unknown>> => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(decodeUtf8(bytes));
+  } catch {
+    throw new BuildFailure('pack.source', malformed);
+  }
+  if (!isClosedContractRecord(parsed)) throw new BuildFailure('pack.source', invalid);
+  return parsed;
+};
+
 export const readCatalogHooksMeta = (
   hooksPath: string | undefined,
   clips: CatalogAsset<'model'>['metadata']['clips'],
@@ -27,16 +42,11 @@ export const readCatalogHooksMeta = (
   if (!hooksPath) return {};
   const bytes = readBytes(hooksPath);
   if (!bytes) throw new BuildFailure('pack.source', `${hooksPath}: missing hooks input`);
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(decodeUtf8(bytes));
-  } catch {
-    throw new BuildFailure('pack.source', `${hooksPath}: malformed hooks JSON`);
-  }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw new BuildFailure('pack.source', `${hooksPath}: invalid hooks document`);
-  }
-  const record = parsed as Readonly<Record<string, unknown>>;
+  const record = readJsonRecord(
+    bytes,
+    `${hooksPath}: malformed hooks JSON`,
+    `${hooksPath}: invalid hooks document`,
+  );
   const hooks = {
     ...(Object.hasOwn(record, 'colliders') ? { colliders: record.colliders } : {}),
     ...(Object.hasOwn(record, 'damageState') ? { damageState: record.damageState } : {}),
@@ -64,27 +74,23 @@ export const readCatalogCrowdMeta = (
   const jsonBytes = readBytes(batJsonPath);
   if (!binBytes || !jsonBytes)
     throw new BuildFailure('pack.source', `${sourceId}: missing BAT input`);
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(decodeUtf8(jsonBytes));
-  } catch {
-    throw new BuildFailure('pack.source', `${sourceId}: malformed BAT metadata JSON`);
-  }
-  if (
-    typeof parsed !== 'object' ||
-    parsed === null ||
-    Array.isArray(parsed) ||
-    Object.hasOwn(parsed, 'texture') ||
-    Object.hasOwn(parsed, 'meta')
-  ) {
+  const parsed = readJsonRecord(
+    jsonBytes,
+    `${sourceId}: malformed BAT metadata JSON`,
+    `${sourceId}: invalid BAT metadata`,
+  );
+  if (Object.hasOwn(parsed, 'texture') || Object.hasOwn(parsed, 'meta')) {
     throw new BuildFailure('pack.source', `${sourceId}: invalid BAT metadata`);
   }
   const batBinTarget = `${sourceId}.bat.bin`;
   const batJsonTarget = `${sourceId}.bat.json`;
-  validateModelMeta(sourceId, {
-    crowd: { ...parsed, texture: batBinTarget, meta: batJsonTarget },
-  });
-  const meta = parsed as CrowdBatMetadata;
+  function assertCrowdMeta(
+    raw: Readonly<Record<string, unknown>>,
+  ): asserts raw is Readonly<Record<string, unknown>> & CrowdBatMetadata {
+    validateModelMeta(sourceId, { crowd: { ...raw, texture: batBinTarget, meta: batJsonTarget } });
+  }
+  assertCrowdMeta(parsed);
+  const meta: CrowdBatMetadata = parsed;
   const maxAxis = GAME_WIRE_LIMITS.crowdBatMaxAxis;
   const expectedBytes = meta.width * meta.height * GAME_WIRE_LIMITS.crowdBatBytesPerTexel;
   if (
@@ -128,11 +134,11 @@ export const readCatalogVfxSpec = (
   if (!specPath) return undefined;
   const bytes = readBytes(specPath);
   if (!bytes) return undefined;
-  const spec = JSON.parse(decodeUtf8(bytes)) as {
-    loop?: unknown;
-    durationSeconds?: unknown;
-    markStartSeconds?: unknown;
-  };
+  const spec = readJsonRecord(
+    bytes,
+    `${sourceId}: malformed VFX spec JSON`,
+    `${sourceId}: VFX spec lacks loop, durationSeconds or markStartSeconds`,
+  );
   if (
     (spec.loop !== 'once' && spec.loop !== 'loop') ||
     typeof spec.durationSeconds !== 'number' ||

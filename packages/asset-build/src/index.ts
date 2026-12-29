@@ -20,10 +20,8 @@ export {
   readSnapshot,
 } from './node/snapshot';
 export { checkSnapshot } from './bundle/compile';
-export { WORLD_HOSTED_MAX_FILE_BYTES } from '../../library/sdk/spec/worldDelivery';
 export { threeRuntimeFiles } from './bundle/sdk';
 export { verifyBundle, verifyCurrent, type VerifyBundleOptions } from './node/verify';
-export { verifyWorkspaceCueLinks } from './node/verifyMeta';
 export { publishBundle, withOutputLocks } from './node/publish';
 export type { Snapshot, CompiledBundle, FailureDiagnostic } from './bundle/contract';
 
@@ -40,13 +38,6 @@ export const compileNodeBundle = async (
   if (hosted) assertHostedBudget(bundle);
   return bundle;
 };
-export {
-  DOMAIN_BUILD_ENTRIES,
-  DOMAIN_NAME_TO_KIND,
-  FULL_PUBLIC_BUILD_ENTRY,
-  FULL_PUBLIC_ENGINE_ENTRY,
-  resolveDomainBuildEntry,
-} from './entries/table';
 export { DISK_CACHE_TOUCH_LOG_ENV, diskCacheBudgetBytes } from './node/diskCache';
 export const compileGamePack: typeof compilePack = (pack, assets, artifacts, encoder, options) =>
   compilePack(pack, assets, artifacts, encoder, { ...options, worldAmbience });

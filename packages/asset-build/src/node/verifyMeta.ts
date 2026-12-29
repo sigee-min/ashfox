@@ -5,9 +5,9 @@ import {
   SPRITE_CANVAS_MAX,
   validateDirectoryCueLinks,
   type DirectoryWorkspace,
+  type GlbPerformanceMetrics,
   type WorkspaceCueModelTarget,
 } from '@ashfox/engine-core/exports/nonWorld';
-import { isClosedContractRecord } from '@ashfox/internal-contracts';
 import { readPlayback } from '../bundle/audio';
 import {
   BuildFailure,
@@ -15,248 +15,133 @@ import {
   type MetadataByKind,
   type FailureDiagnostic,
 } from '../bundle/contract';
-import type { GlbPerformanceMetrics } from '@ashfox/engine-core/exports/nonWorld';
-import { cacheShape } from './cacheShape';
+import { cacheShape, type Guard } from './cacheShape';
 import { fail, record } from './verifyIo';
 
-const PERF_KEYS = [
-  'glbBytes',
-  'drawCalls',
-  'triangles',
-  'lod1Triangles',
-  'lod2Triangles',
-  'lod2DrawCalls',
-  'hasLod1',
-  'hasLod2',
-  'skinned',
-  'textureCount',
-  'materialCount',
-  'samplerCount',
-  'estimatedVramBytes',
-  'unquantizedPrimitives',
-  'extensionsUsed',
-] as const;
+const {
+  text,
+  number,
+  count,
+  boolean,
+  array,
+  literal,
+  tuple,
+  union,
+  fields,
+  record: shape,
+} = cacheShape;
 
-const isTextArray = cacheShape.array(cacheShape.text);
-const isSpriteProfile = cacheShape.literal(...SPRITE_PROFILES);
+const positiveCount: Guard<number> = (value): value is number => count(value) && value > 0;
+const nonNegativeNumber: Guard<number> = (value): value is number => number(value) && value >= 0;
+const positiveNumber: Guard<number> = (value): value is number => number(value) && value > 0;
+const nonEmptyText: Guard<string> = (value): value is string => text(value) && value.length > 0;
+const isArchiveField: Guard<string | null> = (value): value is string | null =>
+  value === null || (isDeliveryPath(value) && value.endsWith('.zip'));
+const isSpriteAxis: Guard<number> = (value): value is number =>
+  positiveCount(value) && value <= SPRITE_CANVAS_MAX;
 
-const verifyPerformanceMetrics = (value: unknown): GlbPerformanceMetrics => {
-  const r = record(value, PERF_KEYS);
-  const reqInt = (v: unknown): number => {
-    if (!cacheShape.count(v)) return fail('Invalid performance metadata');
-    return v;
-  };
-  const reqBool = (v: unknown): boolean => {
-    if (!cacheShape.boolean(v)) return fail('Invalid performance metadata');
-    return v;
-  };
-  if (!isTextArray(r.extensionsUsed)) return fail('Invalid performance metadata');
-  return {
-    glbBytes: reqInt(r.glbBytes),
-    drawCalls: reqInt(r.drawCalls),
-    triangles: reqInt(r.triangles),
-    lod1Triangles: reqInt(r.lod1Triangles),
-    lod2Triangles: reqInt(r.lod2Triangles),
-    lod2DrawCalls: reqInt(r.lod2DrawCalls),
-    hasLod1: reqBool(r.hasLod1),
-    hasLod2: reqBool(r.hasLod2),
-    skinned: reqBool(r.skinned),
-    textureCount: reqInt(r.textureCount),
-    materialCount: reqInt(r.materialCount),
-    samplerCount: reqInt(r.samplerCount),
-    estimatedVramBytes: reqInt(r.estimatedVramBytes),
-    unquantizedPrimitives: reqInt(r.unquantizedPrimitives),
-    extensionsUsed: r.extensionsUsed,
-  };
+export const performanceMetrics: Guard<GlbPerformanceMetrics> = shape({
+  ...fields(
+    count,
+    'glbBytes',
+    'drawCalls',
+    'triangles',
+    'lod1Triangles',
+    'lod2Triangles',
+    'lod2DrawCalls',
+    'textureCount',
+    'materialCount',
+    'samplerCount',
+    'estimatedVramBytes',
+    'unquantizedPrimitives',
+  ),
+  ...fields(boolean, 'hasLod1', 'hasLod2', 'skinned'),
+  extensionsUsed: array(text),
+});
+
+const packMetadata: Guard<MetadataByKind['pack']> = union(
+  shape({
+    resourceRoot: literal('game-assets'),
+    manifest: literal('manifest.json'),
+    archive: isArchiveField,
+  }),
+  shape({
+    minecraftVersion: nonEmptyText,
+    resourceRoot: literal('resource-pack'),
+    archive: isArchiveField,
+  }),
+);
+
+const modelClip = shape({ name: text, clipId: text, durationSeconds: nonNegativeNumber });
+const modelMetadata: Guard<MetadataByKind['model']> = union(
+  shape({ clips: array(modelClip) }),
+  shape({ clips: array(modelClip), performance: performanceMetrics }),
+);
+
+const structureFields = {
+  size: tuple(positiveCount, positiveCount, positiveCount),
+  ...fields(count, 'blockCount', 'interiorCells', 'zoneCount', 'lightCount', 'interactableCount'),
 };
+const structureMetadata: Guard<MetadataByKind['structure']> = union(
+  shape(structureFields),
+  shape({ ...structureFields, performance: performanceMetrics }),
+);
 
-const isArchiveField = (archive: unknown): archive is string | null =>
-  archive === null || (isDeliveryPath(archive) && archive.endsWith('.zip'));
+const vfxMetadata: Guard<MetadataByKind['vfx']> = shape({
+  durationSeconds: positiveNumber,
+  fps: positiveCount,
+  ...fields(count, 'drawCalls', 'triangles', 'particleCount'),
+});
 
-const verifyPackMetadata = (value: unknown): MetadataByKind['pack'] => {
-  if (isClosedContractRecord(value) && value.resourceRoot === 'game-assets') {
-    const r = record(value, ['resourceRoot', 'manifest', 'archive']);
-    if (r.manifest !== 'manifest.json' || !isArchiveField(r.archive))
-      fail('Invalid game pack metadata');
-    return {
-      resourceRoot: 'game-assets',
-      manifest: 'manifest.json',
-      archive: r.archive as string | null,
-    };
-  }
-  const r = record(value, ['minecraftVersion', 'resourceRoot', 'archive']);
-  if (
-    typeof r.minecraftVersion !== 'string' ||
-    !r.minecraftVersion ||
-    r.resourceRoot !== 'resource-pack' ||
-    !isArchiveField(r.archive)
-  )
-    fail('Invalid pack metadata');
-  return {
-    minecraftVersion: r.minecraftVersion as string,
-    resourceRoot: 'resource-pack',
-    archive: r.archive as string | null,
-  };
-};
+const spriteMetadata: Guard<MetadataByKind['sprite']> = shape({
+  width: isSpriteAxis,
+  height: isSpriteAxis,
+  profile: literal(...SPRITE_PROFILES),
+});
 
-const verifyModelMetadata = (value: unknown): MetadataByKind['model'] => {
-  const hasPerf = isClosedContractRecord(value) && 'performance' in value;
-  const r = record(value, hasPerf ? ['clips', 'performance'] : ['clips']);
-  if (!Array.isArray(r.clips)) return fail('Invalid clips');
-  return {
-    clips: r.clips.map((raw) => {
-      const clip = record(raw, ['name', 'clipId', 'durationSeconds']);
-      if (
-        !cacheShape.text(clip.name) ||
-        !cacheShape.text(clip.clipId) ||
-        !cacheShape.number(clip.durationSeconds) ||
-        clip.durationSeconds < 0
-      )
-        return fail('Invalid clip');
-      return { name: clip.name, clipId: clip.clipId, durationSeconds: clip.durationSeconds };
-    }),
-    ...(hasPerf ? { performance: verifyPerformanceMetrics(r.performance) } : {}),
-  };
-};
+const worldMetadata: Guard<MetadataByKind['world']> = shape({});
 
-const verifyAudioVariantMetadata = (raw: unknown) => {
-  const variant = record(raw, [
-    'id',
-    'frames',
-    'sampleRate',
-    'channels',
-    'playback',
-    'peak',
-    'rms',
-    'dc',
-    'seamDelta',
-    'maxAdjacentDelta',
-  ]);
-  if (
-    !cacheShape.text(variant.id) ||
-    !cacheShape.count(variant.frames) ||
-    variant.frames === 0 ||
-    variant.sampleRate !== 48000 ||
-    (variant.channels !== 1 && variant.channels !== 2)
-  )
-    return fail('Invalid audio metadata');
-  for (const key of ['peak', 'rms', 'dc', 'seamDelta', 'maxAdjacentDelta']) {
-    if (!cacheShape.number(variant[key])) fail('Invalid audio statistics');
-  }
-  return {
-    id: variant.id,
-    frames: variant.frames,
-    sampleRate: 48000 as const,
-    channels: variant.channels as 1 | 2,
-    peak: variant.peak as number,
-    rms: variant.rms as number,
-    dc: variant.dc as number,
-    seamDelta: variant.seamDelta as number,
-    maxAdjacentDelta: variant.maxAdjacentDelta as number,
-    playback: readPlayback(variant.playback, variant.frames),
-  };
-};
+const audioVariantShape = shape({
+  id: text,
+  frames: positiveCount,
+  sampleRate: literal(48000),
+  channels: literal(1, 2),
+  playback: cacheShape.object,
+  ...fields(number, 'peak', 'rms', 'dc', 'seamDelta', 'maxAdjacentDelta'),
+});
 
-const requireNonNegativeInt = (value: unknown): number => {
-  if (!cacheShape.count(value)) return fail('Invalid structure metadata');
-  return value;
-};
-
-const requireNonNegativeInts = <K extends string>(
-  r: Record<string, unknown>,
-  keys: readonly K[],
-): Record<K, number> => {
-  const out = {} as Record<K, number>;
-  for (const k of keys) out[k] = requireNonNegativeInt(r[k]);
-  return out;
-};
-
-const STRUCTURE_INT_KEYS = [
-  'blockCount',
-  'interiorCells',
-  'zoneCount',
-  'lightCount',
-  'interactableCount',
-] as const;
-
-const verifyStructureMetadata = (value: unknown): MetadataByKind['structure'] => {
-  const hasPerf = isClosedContractRecord(value) && 'performance' in value;
-  const keys = ['size', ...STRUCTURE_INT_KEYS];
-  const r = record(value, hasPerf ? [...keys, 'performance'] : keys);
-  if (
-    !Array.isArray(r.size) ||
-    r.size.length !== 3 ||
-    r.size.some((n) => !cacheShape.count(n) || n < 1)
-  ) {
-    fail('Invalid structure metadata');
-  }
-  const s = r.size as [number, number, number];
-  return {
-    size: [s[0], s[1], s[2]],
-    ...requireNonNegativeInts(r, STRUCTURE_INT_KEYS),
-    ...(hasPerf && { performance: verifyPerformanceMetrics(r.performance) }),
-  };
-};
-
-const VFX_INT_KEYS = ['drawCalls', 'triangles', 'particleCount'] as const;
-
-const verifyVfxMetadata = (value: unknown): MetadataByKind['vfx'] => {
-  const r = record(value, ['durationSeconds', 'fps', ...VFX_INT_KEYS]);
-  if (
-    !cacheShape.number(r.durationSeconds) ||
-    r.durationSeconds <= 0 ||
-    !cacheShape.count(r.fps) ||
-    r.fps === 0
-  ) {
-    return fail('Invalid vfx metadata');
-  }
-  return {
-    durationSeconds: r.durationSeconds,
-    fps: r.fps,
-    ...requireNonNegativeInts(r, VFX_INT_KEYS),
-  };
-};
-
-const verifyWorldMetadata = (value: unknown): MetadataByKind['world'] => {
-  record(value, []);
-  return {};
-};
-
-const isSpriteAxis = (value: unknown): value is number =>
-  cacheShape.count(value) && value > 0 && value <= SPRITE_CANVAS_MAX;
-
-const verifySpriteMetadata = (value: unknown): MetadataByKind['sprite'] => {
-  const r = record(value, ['width', 'height', 'profile']);
-  if (!isSpriteAxis(r.width) || !isSpriteAxis(r.height)) {
-    return fail('Invalid sprite dimensions');
-  }
-  if (!isSpriteProfile(r.profile)) {
-    return fail('Invalid sprite profile');
-  }
-  return { width: r.width, height: r.height, profile: r.profile };
-};
+const requireShape = <T>(guard: Guard<T>, value: unknown, message: string): T =>
+  guard(value) ? value : fail(message);
 
 const verifySoundMetadata = (value: unknown): MetadataByKind['sound'] => {
   const r = record(value, ['variants']);
   if (!Array.isArray(r.variants)) return fail('Invalid variants');
-  return { variants: r.variants.map(verifyAudioVariantMetadata) };
+  return {
+    variants: r.variants.map((raw) => {
+      const variant = requireShape(audioVariantShape, raw, 'Invalid audio metadata');
+      return { ...variant, playback: readPlayback(variant.playback, variant.frames) };
+    }),
+  };
 };
 
 /** Validate closed metadata and return its correlated kind. */
 export const verifyAssetMetadata = (kind: unknown, value: unknown): CatalogMetadata => {
   switch (kind) {
     case 'pack':
-      return { kind, metadata: verifyPackMetadata(value) };
+      return { kind, metadata: requireShape(packMetadata, value, 'Invalid pack metadata') };
     case 'sprite':
-      return { kind, metadata: verifySpriteMetadata(value) };
+      return { kind, metadata: requireShape(spriteMetadata, value, 'Invalid sprite metadata') };
     case 'model':
-      return { kind, metadata: verifyModelMetadata(value) };
+      return { kind, metadata: requireShape(modelMetadata, value, 'Invalid model metadata') };
     case 'structure':
-      return { kind, metadata: verifyStructureMetadata(value) };
+      return {
+        kind,
+        metadata: requireShape(structureMetadata, value, 'Invalid structure metadata'),
+      };
     case 'vfx':
-      return { kind, metadata: verifyVfxMetadata(value) };
+      return { kind, metadata: requireShape(vfxMetadata, value, 'Invalid vfx metadata') };
     case 'world':
-      return { kind, metadata: verifyWorldMetadata(value) };
+      return { kind, metadata: requireShape(worldMetadata, value, 'Invalid world metadata') };
     case 'sound':
       return { kind, metadata: verifySoundMetadata(value) };
     default:
