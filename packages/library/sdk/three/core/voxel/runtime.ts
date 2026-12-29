@@ -287,27 +287,23 @@ export class VoxelRuntime {
       !voxelRange(n, shade, bytes, 1)
     )
       return false;
-    try {
-      return this.sink!.page(
-        tile,
-        this.words,
-        words,
-        count,
-        fractions,
-        ranks,
-        faces,
-        rows,
-        light,
-        shade,
-        bytes,
-        [x, y, z],
-        !!empty,
-        ends,
-        capacity,
-      );
-    } catch {
-      return false;
-    }
+    return this.sink!.page(
+      tile,
+      this.words,
+      words,
+      count,
+      fractions,
+      ranks,
+      faces,
+      rows,
+      light,
+      shade,
+      bytes,
+      [x, y, z],
+      !!empty,
+      ends,
+      capacity,
+    );
   }
   block(
     name: string,
@@ -417,44 +413,54 @@ export class VoxelRuntime {
     if (this.sink) this.project(abi, true);
   }
   private anchors = 0;
-  private behind: false | 'retry' | 'blocked' = false;
+  private projection?: { published: number; retry: boolean; error: Error };
+  get projectionError() {
+    return this.projection?.error;
+  }
   supportChanged(changed: ReadonlyMap<bigint, boolean>) {
     for (const [id, present] of changed) this.abi.attachment(id, present);
     this.source?.attachments(changed);
     this.sink?.supportChanged(changed);
   }
   retryProjection() {
-    if (this.behind === 'retry' && this.instance && !this.busy) this.draw(this.instance);
-  }
-  private draw(api: VoxelAbi) {
-    if (!this.sink) return;
-    try {
-      this.project(api);
-    } catch (error) {
-      // A full subscription can free pending slots. Retrying the same rejected
-      // generation every frame cannot change its geometry or storage limit.
-      this.behind =
-        error instanceof VoxelPageError && (error.intrinsic || this.behind) ? 'blocked' : 'retry';
-      this.sink.cancel();
-    }
+    if (this.projection?.retry && this.instance && !this.busy) this.project(this.instance);
   }
   private project(abi: VoxelAbi, initial = false) {
     const sink = this.sink!;
-    const count = abi.project(Number(initial || !!this.behind));
-    voxelPageResult(abi, count);
-    for (let i = 0; i < count; i++) {
-      const ptr = voxelPageResult(abi, abi.page(i));
-      const v = new Int32Array(abi.memory.buffer, ptr, 16);
-      if (!this.upload(v)) throw new Error('Voxel page refused');
+    const full = initial || !!this.projection;
+    let page: Int32Array | undefined;
+    try {
+      const count = voxelPageResult(abi, abi.project(Number(full)));
+      for (let i = 0; i < count; i++) {
+        const ptr = voxelPageResult(abi, abi.page(i));
+        page = new Int32Array(abi.memory.buffer, ptr, 16);
+        if (!this.upload(page)) throw new Error('Voxel page refused');
+        page = undefined;
+      }
+      for (let i = 0; ; i++) {
+        const row = voxelResult(abi.anchor(i));
+        if (!row) break;
+        sink.anchor((row >>> 1) - 1, (row & 1) !== 0);
+      }
+      if (!sink.ready()) throw new Error('Voxel projection refused');
+      if (!initial) sink.publish();
+      this.projection = undefined;
+    } catch (cause) {
+      sink.cancel();
+      if (initial) throw cause;
+      // A full subscription can reclaim pending slots. Only a new edit or
+      // replacement cover can change the inputs after that attempt fails.
+      const retry = !full && !(cause instanceof VoxelPageError && cause.intrinsic);
+      const published = this.projection?.published ?? this.revision - 1;
+      const stage = page ? `upload tile ${page[0]} brick [${page.subarray(10, 13)}]` : 'projection';
+      const error = new Error(
+        `Voxel ${stage} ${retry ? 'pending full refresh' : 'blocked'}: generation ${this.generation.generation}, committed ${this.revision}, published ${published}: ${cause}`,
+        { cause },
+      );
+      this.projection = { published, retry, error };
+      // Report outside the transaction so a listener cannot reject a committed edit.
+      queueMicrotask(() => globalThis.reportError?.(error));
     }
-    for (let i = 0; ; i++) {
-      const row = voxelResult(abi.anchor(i));
-      if (!row) break;
-      sink.anchor((row >>> 1) - 1, (row & 1) !== 0);
-    }
-    if (!sink.ready()) throw new Error('Voxel projection refused');
-    if (!initial) sink.publish();
-    this.behind = false;
   }
   support(c: VoxelCell) {
     voxelAddress(c);
@@ -621,7 +627,7 @@ export class VoxelRuntime {
       const accepted = this.failure >= 0;
       if (accepted) {
         this.revisionValue++;
-        this.draw(api);
+        if (this.sink) this.project(api);
       }
       return accepted;
     } finally {
@@ -643,6 +649,7 @@ export class VoxelRuntime {
     this.source = undefined;
     this.words = new Uint32Array(0);
     this.results = new Float64Array(0);
+    this.projection = undefined;
     this.sink?.dispose();
   }
 }
