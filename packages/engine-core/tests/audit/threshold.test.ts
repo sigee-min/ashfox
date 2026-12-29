@@ -107,6 +107,7 @@ for (const metal of [1, 0.5]) {
       export design ink : surface_texture { size = 16px; seed = 7; profile = tones.warm; ramp = [#d9855a];
         layers = [{ kernel = fbm; scale = 4; }]; roughness = { base = 0.9; }; metallic = 1; }
       export design face : surface { texture = ink; tiles = [sample]; flags = { architecture = true; };
+        contact = ${name === 'iron' ? 'metal' : 'wood'};
         roughness = ${name === 'iron' ? 0.8 : 0.2}; metallic = ${name === 'iron' ? metal : 0}; }
       export design sample : block { form = full; surface = face; minecraft = "stone"; } }`,
     },
