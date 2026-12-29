@@ -151,9 +151,11 @@ locate local cell (0, 0). Y sets the local ground datum. `turn` rotates from sou
 toward east in quarter turns. The footprint must fit its zone. Omit `front` and `side`.
 
 The default `mount = floor` requires a bearing surface under the structure.
+For a terrain floor, use `support = water` to match the waterline at Y or
+`support = shore` to straddle dry ground and water up to one block below Y.
 Use `ceiling` for downward growth or `north`, `east`, `south`, `west` for the
 outward normal of a wall. Carve space before placing a cellar. `clearance` adds free
-height above the asset, or below a ceiling mount. A search such as `search = (-2b, 3b)`
+height above the asset, below a ceiling mount, or on both sides of a floating asset. A search such as `search = (-2b, 3b)`
 tries faces within those signed offsets from Y, nearest first and lower first on ties.
 Without a search the height must match exactly. Name one supporting placement with
 `owner` to stand on its roof or hang from its wall. Cycles and ambiguous owners fail.

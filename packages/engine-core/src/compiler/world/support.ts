@@ -1,5 +1,7 @@
 import type { Bounds2, LotSupport, UsableGrid } from './frontage/types';
 import type { CardinalDir, WalkCell } from './access';
+import type { Run } from './regional/volume';
+
 export type SupportCell = WalkCell & { readonly owner?: string };
 export type ResolvedSupport = {
   readonly interval: readonly [number, number];
@@ -16,8 +18,6 @@ export type ResolvedSupport = {
       readonly contacts: readonly [SupportCell, ...SupportCell[]];
     }
 );
-
-import type { Run } from './regional/volume';
 
 /** A signed contact interval is inclusive. Query the exposed face, never the column maximum. */
 export function patch(

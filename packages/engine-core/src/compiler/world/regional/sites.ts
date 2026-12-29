@@ -3,7 +3,7 @@ import { OUTWARD } from '../../../project/world/intent/packRead';
 import { cellIndices, readCell } from '../../structure/bricks';
 import type { Bounds2, QuarterTurn } from '../frontage';
 import type { WalkCell } from '../access';
-import { binding, patch, type SupportCell } from '../support';
+import { binding, groundPatch, patch, type SupportCell } from '../support';
 import { turnedCell, solidTicks } from './shape';
 import { socket, firstLane } from './portal';
 import { contentOf } from './lookup';
@@ -146,7 +146,7 @@ function routeEnvelope(input: RegionalInput) {
 }
 type Space = ReturnType<typeof reservations>;
 
-function free(space: Space, box: Bounds2, low: number, high: number) {
+function free(space: Space, box: Bounds2, low: number, high: number, waterline: number) {
   if (
     low < -32767 ||
     high > 32767 ||
@@ -164,9 +164,34 @@ function free(space: Space, box: Bounds2, low: number, high: number) {
         space.grid.columns[i]!.some(intersects)
       )
         return false;
-      if (space.grid.water[i] && space.grid.waterLevelTicks[i]! > low) return false;
+      if (space.grid.water[i] && space.grid.waterLevelTicks[i]! > waterline) return false;
     }
   return true;
+}
+
+function bankPatch(
+  space: Space,
+  box: Bounds2,
+  predicate: Place['support'],
+  datum: number,
+  bottom: number,
+) {
+  const cells: SupportCell[] = [];
+  const minWater = predicate === 'water' ? datum : datum - 2;
+  let wet = 0;
+  for (let x = box.minX; x <= box.maxX; x++)
+    for (let z = box.minZ; z <= box.maxZ; z++) {
+      const at = space.index(x, z);
+      const level = groundPatch(space.grid, at, predicate);
+      if (level === null) return [];
+      if (space.grid.water[at]) {
+        if (level > datum || level < minWater) return [];
+        wet++;
+      } else if (level !== bottom) return [];
+      cells.push(contact(undefined, x, level - 1, z));
+    }
+  if (!wet || (predicate === 'shore' && wet === cells.length)) return [];
+  return cells;
 }
 
 function mountNormal(block: Place) {
@@ -182,7 +207,10 @@ function supports(
   normal: WalkCell,
   bottom: number,
   top: number,
+  predicate: Place['support'],
+  datum: number,
 ) {
+  if (predicate !== 'land') return bankPatch(space, box, predicate, datum, bottom);
   const cells: SupportCell[] = [];
   const edge = normal.y < 0 ? top : bottom;
   for (let x = box.minX; x <= box.maxX; x++)
@@ -232,17 +260,17 @@ function resolveSite(
   const facing = directions[rotation];
   const frame = { interval, clearance, footprint: box, facing };
   const offset = 2 * (house.grid.originY ?? 0);
-  if (!height) reject(block, 'has no occupied cells');
   for (const y of heights(space, owner, block, box, normal, origin, offset, height, interval)) {
     if (y < interval[0] || y > interval[1]) continue;
     const bottomTick = y + offset,
       topTick = bottomTick + height;
     const low = bottomTick - below,
       high = topTick + above;
-    if (!free(space, box, low, high)) continue;
+    if (!free(space, box, low, high, block.support === 'land' ? low : y)) continue;
     const position = { ...origin, y };
     const contacts =
-      site.anchors ?? (floating ? [] : supports(space, owner, box, normal, bottomTick, topTick));
+      site.anchors ??
+      (floating ? [] : supports(space, owner, box, normal, bottomTick, topTick, block.support, y));
     if (!floating && !contacts.length) continue;
     space.occupy(box, low, high);
     return {
@@ -373,6 +401,7 @@ export function resolveSites(
           },
         ];
     const height = occupiedHeight(house);
+    if (!height) reject(block, 'has no occupied cells');
     sites.forEach((site, i) => {
       const box = footprint(site, house);
       const id = [
@@ -454,26 +483,29 @@ function heights(
   interval: readonly [number, number],
 ) {
   const candidates = new Set<number>();
-  if (interval[0] === interval[1]) candidates.add(interval[0]);
-  else {
-    const x = (normal.x < 0 ? box.maxX : box.minX) - normal.x,
-      z = (normal.z < 0 ? box.maxZ : box.minZ) - normal.z;
-    const at = space.index(x, z);
-    if (at < 0) reject(block, 'is outside its zone');
-    const runs = owner ? ownerRuns(owner, x, z) : space.grid.columns[at]!;
-    for (const r of runs) {
-      if (normal.y) candidates.add((normal.y < 0 ? r.low - height : r.high) - offset);
-      else
-        candidates.add(
-          Math.max(
-            interval[0],
-            Math.min(
-              interval[1],
-              Math.max(r.low - offset, Math.min(origin.y, r.high - offset - 1)),
-            ),
-          ),
-        );
+  if (interval[0] === interval[1]) return [interval[0]];
+  const x = (normal.x < 0 ? box.maxX : box.minX) - normal.x,
+    z = (normal.z < 0 ? box.maxZ : box.minZ) - normal.z;
+  const at = space.index(x, z);
+  if (at < 0) reject(block, 'is outside its zone');
+  if (block.support !== 'land' && space.grid.water[at]) {
+    const wet = space.grid.waterLevelTicks[at]!;
+    candidates.add(wet);
+    if (block.support === 'shore') {
+      candidates.add(wet + 1);
+      candidates.add(wet + 2);
     }
+  }
+  const runs = owner ? ownerRuns(owner, x, z) : space.grid.columns[at]!;
+  for (const r of runs) {
+    if (normal.y) candidates.add((normal.y < 0 ? r.low - height : r.high) - offset);
+    else
+      candidates.add(
+        Math.max(
+          interval[0],
+          Math.min(interval[1], Math.max(r.low - offset, Math.min(origin.y, r.high - offset - 1))),
+        ),
+      );
   }
   const rank = (y: number) => Math.abs(y - origin.y);
   return [...candidates].sort((u, v) => rank(u) - rank(v) || u - v);

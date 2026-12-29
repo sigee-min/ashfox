@@ -626,6 +626,15 @@ const centralNeedsLargeZone: WorldBlockRule = {
   },
 };
 
+function invalidAnchor(
+  { owner, join, mount, at, search, support }: Readonly<Record<string, unknown>>,
+  explicitSupport: boolean,
+) {
+  if (join) return !!at || explicitSupport;
+  if (mount === 'floating') return !!(owner || search || explicitSupport);
+  return support !== 'land' && (!!owner || (mount ?? 'floor') !== 'floor');
+}
+
 const zoneStates = (
   kind: 'place' | 'path' | 'plaza',
   keys: readonly string[],
@@ -640,9 +649,7 @@ const zoneStates = (
         !Array.isArray(resolved.use) ||
         resolved.use.length !== 1 ||
         resolved.front ||
-        (resolved.join && (resolved.at || resolved.turn !== undefined)) ||
-        (resolved.mount === 'floating' && (resolved.owner || resolved.search || fields.support)) ||
-        resolved.support !== 'land'
+        invalidAnchor(resolved, !!fields.support)
       )
         fail(
           'world.invalid-placement',
