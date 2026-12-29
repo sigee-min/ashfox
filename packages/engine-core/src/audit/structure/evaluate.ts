@@ -12,7 +12,7 @@ import type {
 } from '../../compiler/structure/contract';
 import {
   buildStructureAuditReport,
-  makeStructureGate,
+  makeAuditGate,
   makeStructurePillar,
   scoreStructureSpecs,
 } from '../contract';
@@ -91,7 +91,7 @@ const enclosureGateMessage = (enc: EnclosureResult): string => {
 };
 
 const watertightGate = (water: WatertightResult): StructureAuditGate =>
-  makeStructureGate(
+  makeAuditGate(
     'roof_watertight',
     water.leakCount === 0,
     water.leakCount === 0
@@ -103,7 +103,7 @@ const watertightGate = (water: WatertightResult): StructureAuditGate =>
   );
 
 const buildStairGates = (circ: CirculationResult): readonly StructureAuditGate[] => [
-  makeStructureGate(
+  makeAuditGate(
     'stair_entry_blocked',
     circ.stairEntryBlocked.length === 0,
     circ.stairEntryBlocked.length === 0
@@ -112,7 +112,7 @@ const buildStairGates = (circ: CirculationResult): readonly StructureAuditGate[]
     circ.stairEntryBlocked,
     'Keep >= 2 walkable blocks clear in front of every staircase bottom entry.',
   ),
-  makeStructureGate(
+  makeAuditGate(
     'stair_exit_blocked',
     circ.stairExitBlocked.length === 0,
     circ.stairExitBlocked.length === 0
@@ -121,7 +121,7 @@ const buildStairGates = (circ: CirculationResult): readonly StructureAuditGate[]
     circ.stairExitBlocked,
     'Keep >= 2 walkable blocks clear past every staircase top landing.',
   ),
-  makeStructureGate(
+  makeAuditGate(
     'door_to_stair_disconnected',
     circ.doorToStairDisconnected.length === 0,
     circ.doorToStairDisconnected.length === 0
@@ -137,7 +137,7 @@ const blankWallGate = (facade: ReturnType<typeof analyzeFacade>): StructureAudit
   const failMsg = bw.isBlankGable
     ? `Blank unarticulated ${bw.material} gable triangle (${bw.rectW}x${bw.rectH}, ${bw.area} blocks) on ${bw.direction} elevation.`
     : `Large blank ${bw.material} exterior wall expanse (${bw.rectW}x${bw.rectH} rect, ${bw.area} blocks) on ${bw.direction} elevation.`;
-  return makeStructureGate(
+  return makeAuditGate(
     'max_blank_exterior_wall',
     !bw.exceeded,
     bw.exceeded
@@ -149,7 +149,7 @@ const blankWallGate = (facade: ReturnType<typeof analyzeFacade>): StructureAudit
 };
 
 const envelopeGate = (enc: EnclosureResult): StructureAuditGate =>
-  makeStructureGate(
+  makeAuditGate(
     'exterior_envelope_integrity',
     enc.envelopeBreachCells === 0,
     enc.envelopeBreachCells === 0
@@ -164,7 +164,7 @@ const validPaletteGate = (grid: StructureGrid): StructureAuditGate => {
   const idMsg = validIds
     ? 'All palette states match canonical Minecraft IDs.'
     : 'Invalid Minecraft block state detected.';
-  return makeStructureGate(
+  return makeAuditGate(
     'valid_minecraft_ids',
     validIds,
     idMsg,
@@ -179,15 +179,15 @@ const buildConnectivityGates = (conn: ConnectivityResult): readonly StructureAud
     ? 'All blocks connect continuously to the foundation.'
     : 'Floating disconnected blocks detected.';
   return [
-    makeStructureGate(
+    makeAuditGate(
       'visible_geometry',
       conn.blockCount > 0,
       `Placed ${conn.blockCount} blocks.`,
       [],
       'Add structure geometry.',
     ),
-    makeStructureGate('ground_contact', conn.grounded, groundMsg, [], 'Place foundation on y = 0.'),
-    makeStructureGate(
+    makeAuditGate('ground_contact', conn.grounded, groundMsg, [], 'Place foundation on y = 0.'),
+    makeAuditGate(
       'structural_continuity',
       conn.singleComponent,
       contMsg,
@@ -218,7 +218,7 @@ const buildGates = (
     [
       true,
       () => [
-        makeStructureGate(
+        makeAuditGate(
           'playable_circulation',
           reachable,
           circulationMessage(circ, open),
@@ -232,7 +232,7 @@ const buildGates = (
     [
       open,
       () => [
-        makeStructureGate(
+        makeAuditGate(
           'open_access',
           entries.length === 0 && circ.reachableCells > 0,
           entries.length
@@ -246,7 +246,7 @@ const buildGates = (
     [
       rooms,
       () => [
-        makeStructureGate(
+        makeAuditGate(
           'weatherproof_enclosure',
           enc.roofedInteriorChecked && enc.skyLeakCells === 0,
           enclosureGateMessage(enc),

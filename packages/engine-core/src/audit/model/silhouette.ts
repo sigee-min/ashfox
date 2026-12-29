@@ -1,4 +1,5 @@
 import { compareText } from '@ashfox/internal-contracts';
+import { obbPointMargin } from '../../math/obb';
 import type { ModelViewAxes, ModelViewAxis, Vec3 } from '../../model/identity';
 import { forEachBoxCandidate, forEachCandidatePair, type ObbBroadPhase } from './broadPhase';
 import type { AuditObb } from './geometry';
@@ -75,16 +76,9 @@ const isObbBuriedIn = (inner: AuditObb, outer: AuditObb): boolean => {
   ) {
     return false;
   }
-  return inner.corners.every((corner) => {
-    const dx = corner[0] - outer.center[0];
-    const dy = corner[1] - outer.center[1];
-    const dz = corner[2] - outer.center[2];
-    return (
-      Math.abs(dx * outer.ax[0] + dy * outer.ax[1] + dz * outer.ax[2]) <= outer.half[0] + 0.05 &&
-      Math.abs(dx * outer.ay[0] + dy * outer.ay[1] + dz * outer.ay[2]) <= outer.half[1] + 0.05 &&
-      Math.abs(dx * outer.az[0] + dy * outer.az[1] + dz * outer.az[2]) <= outer.half[2] + 0.05
-    );
-  });
+  return inner.corners.every(
+    (corner) => obbPointMargin(corner[0], corner[1], corner[2], outer) <= 0.05,
+  );
 };
 
 export const findEnclosingOpaqueSolid = (

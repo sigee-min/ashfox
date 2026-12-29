@@ -1,5 +1,6 @@
 import { ramp, round2, type AuditSuggestedFix } from '@ashfox/internal-contracts';
 import { poseBonesAt, type WorldPose } from '../../animation/worldPose';
+import { aabbDisjoint, obbPointMargin } from '../../math/obb';
 import type { CompiledModel } from '../../model/compiled';
 import { forEachCandidatePair } from './broadPhase';
 import type { AuditObb, AuditSceneGeometry } from './geometry';
@@ -13,18 +14,6 @@ export interface AuditAnatomyReport {
   readonly overlapPenalty: number;
   readonly overlapSuggestedFix?: AuditSuggestedFix;
 }
-
-export const pointInsideObb = (px: number, py: number, pz: number, target: AuditObb): boolean => {
-  const dx = px - target.center[0];
-  const dy = py - target.center[1];
-  const dz = pz - target.center[2];
-  const margin = 0.02;
-  return (
-    Math.abs(dx * target.ax[0] + dy * target.ax[1] + dz * target.ax[2]) < target.half[0] - margin &&
-    Math.abs(dx * target.ay[0] + dy * target.ay[1] + dz * target.ay[2]) < target.half[1] - margin &&
-    Math.abs(dx * target.az[0] + dy * target.az[1] + dz * target.az[2]) < target.half[2] - margin
-  );
-};
 
 const cubeContainmentRatio = (small: AuditObb, large: AuditObb): number => {
   const steps = [-0.65, 0, 0.65] as const;
@@ -41,12 +30,12 @@ const cubeContainmentRatio = (small: AuditObb, large: AuditObb): number => {
       const mz = bz + sy * hy * small.ay[2];
       for (const sz of steps) {
         if (
-          pointInsideObb(
+          obbPointMargin(
             mx + sz * hz * small.az[0],
             my + sz * hz * small.az[1],
             mz + sz * hz * small.az[2],
             large,
-          )
+          ) < -0.02
         ) {
           inside += 1;
         }
@@ -59,23 +48,12 @@ const cubeContainmentRatio = (small: AuditObb, large: AuditObb): number => {
 const isDirectBoneParentChild = (
   a: AuditObb,
   b: AuditObb,
-  boneParents?: ReadonlyMap<string, string | null>,
+  boneParents: ReadonlyMap<string, string | null>,
 ): boolean =>
-  Boolean(
-    boneParents &&
-    a.parentId !== null &&
-    b.parentId !== null &&
-    a.parentId !== b.parentId &&
-    (boneParents.get(a.parentId) === b.parentId || boneParents.get(b.parentId) === a.parentId),
-  );
-
-const aabbsDisjoint = (a: AuditObb, b: AuditObb, tol: number): boolean =>
-  a.aabbMax[0] < b.aabbMin[0] - tol ||
-  b.aabbMax[0] < a.aabbMin[0] - tol ||
-  a.aabbMax[1] < b.aabbMin[1] - tol ||
-  b.aabbMax[1] < a.aabbMin[1] - tol ||
-  a.aabbMax[2] < b.aabbMin[2] - tol ||
-  b.aabbMax[2] < a.aabbMin[2] - tol;
+  a.parentId !== null &&
+  b.parentId !== null &&
+  a.parentId !== b.parentId &&
+  (boneParents.get(a.parentId) === b.parentId || boneParents.get(b.parentId) === a.parentId);
 
 const buildOverlapSuggestedFix = (
   a: AuditObb,
@@ -176,7 +154,7 @@ export const analyzeAnatomy = (
       const [lo, hi] = idxA < idxB ? [idxA, idxB] : [idxB, idxA];
       const a = obbs[lo]!;
       const b = obbs[hi]!;
-      if (aabbsDisjoint(a, b, 0.02)) return;
+      if (aabbDisjoint(a, b, 0.02)) return;
       // Direct bone parent-child socket insertion allows up to 72%; unrelated parts stay at 25%.
       const maxRatio = isDirectBoneParentChild(a, b, scene.boneParents) ? 0.72 : 0.25;
       const [small, large] = a.volume <= b.volume ? [a, b] : [b, a];

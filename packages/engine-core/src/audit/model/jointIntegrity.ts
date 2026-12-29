@@ -1,17 +1,15 @@
 import { compareText } from '@ashfox/internal-contracts';
 import {
   buildChannelLookup,
-  poseBonesAt,
   prepareBonePoseSampler,
   type WorldPose,
 } from '../../animation/worldPose';
 import type { CompiledModel } from '../../model/compiled';
 import type { AnimationClip } from '../../model/motion';
 import type { BoneNode } from '../../model/scene';
-import type { AuditGateResult } from '../contract';
-import type { AuditSceneGeometry } from './geometry';
-import type { AuditObb } from './geometry';
-import { collectClipSampleTimes, transformObb } from './poseObb';
+import { makeAuditGate, type AuditGateResult } from '../contract';
+import type { AuditObb, AuditSceneGeometry } from './geometry';
+import { collectClipSampleTimes, transformObb, type PosedObb } from './poseObb';
 import { obbPenetrationDepth, obbsTouchWithin } from './shearedBox';
 
 const MAX_SEAM_GAP = 0.4;
@@ -25,14 +23,6 @@ interface SeamPair {
   readonly parentId: string;
   readonly childId: string;
 }
-
-const skipJointGate = (message: string): AuditGateResult => ({
-  id: 'articulated_joint_integrity',
-  passed: true,
-  message,
-  targets: [],
-  fix: '',
-});
 
 const groupSolidsByBone = (obbs: readonly AuditObb[]): Map<string, AuditObb[]> => {
   const byBone = new Map<string, AuditObb[]>();
@@ -82,15 +72,11 @@ const collectTargetClips = (model: CompiledModel): readonly AnimationClip[] =>
     .filter((c) => Object.values(c.channels).some((ch) => ch.keys.length > 1))
     .sort((a, b) => compareText(a.name, b.name));
 
-const obbWorldMinY = (o: AuditObb): number =>
-  o.center[1] -
-  (Math.abs(o.ax[1]) * o.half[0] + Math.abs(o.ay[1]) * o.half[1] + Math.abs(o.az[1]) * o.half[2]);
-
 const checkLimbAgainstTorso = (
   label: string,
   limbId: string,
-  limbSolids: readonly AuditObb[],
-  torsoEntries: readonly (readonly [string, readonly AuditObb[]])[],
+  limbSolids: readonly PosedObb[],
+  torsoEntries: readonly (readonly [string, readonly PosedObb[]])[],
   parentId: string | null,
 ): string | null => {
   const proximal = torsoEntries.some(([id]) => id === parentId);
@@ -135,8 +121,8 @@ const evaluateFrame = (
   posedWorld: ReadonlyMap<string, WorldPose>,
   ctx: AuditContext,
 ): string | null => {
-  const byBone = new Map<string, AuditObb[]>();
-  const all: AuditObb[] = [];
+  const byBone = new Map<string, PosedObb[]>();
+  const all: PosedObb[] = [];
   for (const [boneId, list] of ctx.solidsByBone) {
     const posedList = list.map((o) => transformObb(o, ctx.restWorld, posedWorld));
     byBone.set(boneId, posedList);
@@ -168,7 +154,7 @@ const evaluateFrame = (
     }
   }
   let minY = Infinity;
-  for (const obb of all) minY = Math.min(minY, obbWorldMinY(obb));
+  for (const obb of all) minY = Math.min(minY, obb.aabbMin[1]);
   if (Number.isFinite(minY) && minY < MIN_FLOOR_Y) {
     return `Floor penetration minY = ${minY.toFixed(2)}u (< ${MIN_FLOOR_Y.toFixed(2)}u) at ${label}.`;
   }
@@ -202,7 +188,7 @@ const findUngroundedPawIssue = (
     if (bone.limb !== 'leg' || bone.role !== 'end_limb') continue;
     const solids = solidsByBone.get(bone.id);
     if (!solids?.length) continue;
-    const footMinY = Math.min(...solids.map(obbWorldMinY));
+    const footMinY = Math.min(...solids.map((o) => o.aabbMin[1]));
     if (footMinY > MAX_PAW_GROUND_Y) {
       return `Leg end "${bone.id}" paw is ungrounded (minY=${footMinY.toFixed(2)}u > ${MAX_PAW_GROUND_Y}u).`;
     }
@@ -212,12 +198,18 @@ const findUngroundedPawIssue = (
 
 /** Evaluate joint-seam continuity, limb-torso clearance, and floor contact across bent frames. */
 export const evaluateJointIntegrityGate = (
-  model: CompiledModel | undefined,
+  model: CompiledModel,
   scene: AuditSceneGeometry,
-  restWorld?: ReadonlyMap<string, WorldPose>,
+  restWorld: ReadonlyMap<string, WorldPose>,
 ): AuditGateResult => {
-  if (!model || model.profile !== 'creature') {
-    return skipJointGate('Articulated joint integrity check applies to multi-segment creatures.');
+  if (model.profile !== 'creature') {
+    return makeAuditGate(
+      'articulated_joint_integrity',
+      true,
+      'Articulated joint integrity check applies to multi-segment creatures.',
+      [],
+      '',
+    );
   }
   const bones = Object.values(model.scene.nodes).filter(
     (n): n is BoneNode => n.kind === 'bone' && scene.visibleNodeIds.has(n.id),
@@ -225,7 +217,13 @@ export const evaluateJointIntegrityGate = (
   const solidsByBone = groupSolidsByBone(scene.obbs);
   const legs = new Set<string>(bones.filter((b) => b.limb === 'leg').map((b) => b.id));
   if (!hasArticulatedChains(bones, solidsByBone, legs)) {
-    return skipJointGate('Non-articulated rig; multi-segment joint integrity check skipped.');
+    return makeAuditGate(
+      'articulated_joint_integrity',
+      true,
+      'Non-articulated rig; multi-segment joint integrity check skipped.',
+      [],
+      '',
+    );
   }
   const clips = collectTargetClips(model);
   const seams = collectSeamPairs(bones, solidsByBone);
@@ -239,19 +237,19 @@ export const evaluateJointIntegrityGate = (
     limbIds,
     torsoIds,
     solidsByBone,
-    restWorld: restWorld ?? poseBonesAt(model.scene.nodes, new Map(), 0),
+    restWorld,
   };
   const issues = collectClipIssues(clips, ctx);
   const pawIssue = findUngroundedPawIssue(bones, solidsByBone);
   if (pawIssue) issues.push(pawIssue);
   const passed = issues.length === 0;
-  return {
-    id: 'articulated_joint_integrity',
+  return makeAuditGate(
+    'articulated_joint_integrity',
     passed,
-    message: passed
+    passed
       ? `Verified ${seams.length} articulated joint seams and floor contact across ${clips.length} motion clip(s).`
       : issues[0]!,
-    targets: issues.slice(0, 6),
-    fix: 'Overlap adjacent bone geometry past joint pivots, keep distal limbs clear of torso solids, and keep posed worldMin[1] >= -0.50u.',
-  };
+    issues.slice(0, 6),
+    'Overlap adjacent bone geometry past joint pivots, keep distal limbs clear of torso solids, and keep posed worldMin[1] >= -0.50u.',
+  );
 };

@@ -10,7 +10,7 @@ import type {
   StructureGrid,
 } from '../../compiler/structure/contract';
 import { voxelAt } from '../../compiler/structure/spatial';
-import { buildStructureAuditReport, makeStructureGate, makeStructurePillar } from '../contract';
+import { buildStructureAuditReport, makeAuditGate, makeStructurePillar } from '../contract';
 import { computeMeshAndSemanticRatios } from './craftScore';
 import { floodSolidVoxels, voxelCoords, voxelIdx } from './paletteMeta';
 
@@ -296,35 +296,35 @@ const buildTreeGates = (
   grid: StructureGrid,
   r: TreeGeometryReport,
 ): readonly StructureAuditGate[] => [
-  makeStructureGate(
+  makeAuditGate(
     'visible_geometry',
     r.partCount > 0,
     `Tree has ${r.partCount} voxel block(s).`,
     [],
     'Author trunk, branch, and canopy voxel elements.',
   ),
-  makeStructureGate(
+  makeAuditGate(
     'tree_grounded',
     (grid.originY ?? 0) <= 0 && r.groundedBark > 0,
     `${r.groundedBark} bark block(s) contact the ground plane (authored y = 0).`,
     r.groundedBark > 0 ? [] : ['y=0'],
     'Carry the trunk and root flares through authored y = 0 (use origin_y for buried roots).',
   ),
-  makeStructureGate(
+  makeAuditGate(
     'tree_trunk_mass',
     r.barkCount > 0,
     `Tree carries ${r.barkCount} species bark block(s).`,
     [],
     'Build the trunk with a species bark log.',
   ),
-  makeStructureGate(
+  makeAuditGate(
     'tree_canopy',
     r.leafCount > 0 || r.deadwoodOnly,
     `Tree carries ${r.leafCount} crown foliage block(s).`,
     [],
     'Add attached canopy lobes of species leaves (only all-deadwood snags may be leafless).',
   ),
-  makeStructureGate(
+  makeAuditGate(
     'tree_species_states',
     r.invalidStates.length === 0,
     r.invalidStates.length === 0
@@ -333,14 +333,14 @@ const buildTreeGates = (
     r.invalidStates,
     'Use only species bark logs, species leaves, or vines in a tree.',
   ),
-  makeStructureGate(
+  makeAuditGate(
     'tree_connected',
     r.connectedRatio >= MIN_CONNECTED_RATIO,
     `${Math.round(r.connectedRatio * 100)}% of voxels connect to grounded bark.`,
     [],
     'Attach every branch to a grounded parent limb and support every canopy lobe with a branch.',
   ),
-  makeStructureGate(
+  makeAuditGate(
     'tree_taper',
     r.trunkTapered && r.taperRatio >= 0.5,
     r.trunkTapered

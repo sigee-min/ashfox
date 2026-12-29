@@ -49,7 +49,7 @@ export const evaluateRigPillar = (
   model: CompiledModel,
   scene: AuditSceneGeometry,
   raster: AuditRasterStats,
-  restWorld?: ReadonlyMap<string, WorldPose>,
+  restWorld: ReadonlyMap<string, WorldPose>,
 ): { readonly pillar: AuditPillarReport; readonly deductions: readonly AuditDeduction[] } => {
   const w = PROFILE_WEIGHTS[profile];
   let ratio: number;

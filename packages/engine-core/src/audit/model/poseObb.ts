@@ -7,12 +7,15 @@ import {
   worldPointOf,
   type WorldPose,
 } from '../../animation/worldPose';
-import { add3, cross3, dot3, scale3, sub3 } from '../../math/vec3';
+import { worldAabbFromBasis, type ObbBasis } from '../../math/obb';
+import { sub3 } from '../../math/vec3';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
 import type { AnimationClip } from '../../model/motion';
-import { obbCornersAndBounds, type AuditObb } from './geometry';
+import type { AuditObb } from './geometry';
 import { obbPenetrationDepth, obbSeparationDelta } from './shearedBox';
+
+export type PosedObb = ObbBasis & { readonly nodeId: string };
 
 const round2Clean = (v: number): number => Math.round(v * 100) / 100 || 0;
 
@@ -67,7 +70,7 @@ export const transformObb = (
   obb: AuditObb,
   restWorld: ReadonlyMap<string, WorldPose>,
   posedWorld: ReadonlyMap<string, WorldPose>,
-): AuditObb => {
+): PosedObb => {
   if (!obb.parentId) return obb;
   const rw = restWorld.get(obb.parentId);
   const pw = posedWorld.get(obb.parentId);
@@ -76,22 +79,15 @@ export const transformObb = (
   const ay = transformBasisAxis(obb.ay, obb.half[1], rw, pw);
   const az = transformBasisAxis(obb.az, obb.half[2], rw, pw);
   const center = worldPointOf(pw, localVectorOf(rw, sub3(obb.center, rw.pos)));
-  const vx = scale3(ax.dir, ax.half * 2);
-  const vy = scale3(ay.dir, ay.half * 2);
-  const vz = scale3(az.dir, az.half * 2);
-  const p000 = sub3(center, scale3(add3(add3(vx, vy), vz), 0.5));
-  const { corners, aabbMin, aabbMax } = obbCornersAndBounds(p000, vx, vy, vz);
+  const half: Vec3 = [ax.half, ay.half, az.half];
   return {
-    ...obb,
+    nodeId: obb.nodeId,
     center,
-    half: [ax.half, ay.half, az.half],
+    half,
     ax: ax.dir,
     ay: ay.dir,
     az: az.dir,
-    corners,
-    aabbMin,
-    aabbMax,
-    volume: Math.abs(dot3(vx, cross3(vy, vz))),
+    ...worldAabbFromBasis(center, ax.dir, ay.dir, az.dir, half),
   };
 };
 
@@ -111,7 +107,7 @@ export const collectClipSampleTimes = (clip: AnimationClip, minSteps = 8): reado
 interface PoseClearanceViolation {
   readonly label: string;
   readonly moving: AuditObb;
-  readonly obstacle: AuditObb;
+  readonly obstacle: PosedObb;
   readonly depth: number;
   readonly delta: readonly [number, number, number];
 }
