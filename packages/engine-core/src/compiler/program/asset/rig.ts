@@ -14,7 +14,10 @@ import type {
   TransformKeyframe as BakeKey,
 } from '../../../animation/contract';
 import { hasLargeEulerStep } from '../../../animation/layerSample';
-import { quaternionToEulerXyzDegrees } from '../../../animation/numericChannel';
+import {
+  animationClipToBakedClip,
+  quaternionToEulerXyzDegrees,
+} from '../../../animation/numericChannel';
 import {
   conjugateQuat,
   IDENTITY_QUAT,
@@ -37,22 +40,21 @@ import { jointBinding } from '../../../model/joint';
 import type {
   AnimationClip,
   AnimationLoopMode,
-  MotionPurpose,
   TransformChannel,
   TransformKeyframe,
 } from '../../../model/motion';
 import { sealCanonicalBoneFrame, type BoneNode } from '../../../model/scene';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';
-import { sha256Digest } from '../../../provenance/digest';
 import {
-  ASSET_BUDGET,
   CHANNEL_UNITS,
   compareDiagnostics,
   fractionToFloat,
   lowerAssetFrameToBoneTransform,
+  motionId,
   nullRecord,
   type AssetExactFrame,
   type InstantiatedAssetIr,
+  type MotionIdKind,
   type TypedAssetHir,
   type TypedMotion,
   type TypedMotionTrack,
@@ -75,14 +77,9 @@ import {
 
 // ── Shared canonical lowering helpers ────────────────────────────────────────────────────────
 
-const MOTION_FPS_BOUNDARY: CanonicalBoundary = freeze({
-  minimum: 1,
-  maximum: ASSET_BUDGET.motionFps,
-  integral: true,
-});
-
 interface RigMotionCtx {
   readonly retarget?: ReturnType<typeof bindRetarget>;
+  readonly referenceLengths?: Readonly<Record<string, number>>;
   readonly rig: TypedRigContract;
   readonly seenIds: Map<string, string>;
   readonly diagnostics: AssetDiagnostic[];
@@ -111,62 +108,6 @@ const canonicalNumber = (
     `Canonical output requires an exact ${unit} number.`,
     (code, msg) => addIssue(diagnostics, loc, code, msg),
   );
-
-type MotionIdKind = 'clip' | 'channel' | 'key';
-const motionId = (kind: MotionIdKind, owner: string) => `${kind}:${sha256Digest(owner)}`;
-
-export type ActionRequirement = Readonly<{
-  purpose: MotionPurpose;
-  /** Qualified motion symbol key resolved in the author's import scope. */
-  binding?: string;
-}>;
-
-/** Resolve before baking. Action aliases share one entry in the rig's sorted clip set. */
-export const resolveMotionActions = (
-  rig: string,
-  required: 'static' | Readonly<Record<string, ActionRequirement>>,
-  authored: TypedAssetHir['motions'],
-) => {
-  const actions = nullRecord<string>();
-  const selected = new Map<string, TypedMotion>();
-  const requests = required === 'static' ? [] : Object.entries(required);
-  if (required !== 'static' && !requests.length)
-    return {
-      ok: false,
-      code: 'asset.missing-action',
-      message: 'Specify actions or static.',
-    } as const;
-  let clips: TypedMotion[] | undefined;
-  for (const [action, { purpose, binding }] of requests) {
-    const candidates =
-      binding === undefined
-        ? (clips ??= Object.values(authored)).filter((clip) => clip.purpose === purpose)
-        : Object.hasOwn(authored, binding)
-          ? [authored[binding]!]
-          : [];
-    const matches = candidates.filter((clip) => clip.rig.key === rig && clip.purpose === purpose);
-    if (matches.length !== 1) {
-      const reason = matches.length ? 'ambiguous' : candidates.length ? 'incompatible' : 'missing';
-      return {
-        ok: false,
-        code: `asset.${reason}-action`,
-        message: `Action "${action}" (${purpose}) is ${reason} on rig "${rig}".`,
-      } as const;
-    }
-    const motion = matches[0]!;
-    const id = motionId('clip', motion.symbol.key);
-    actions[action] = id;
-    selected.set(id, motion);
-  }
-  const clipIds = [...selected.keys()].sort(compareText);
-  return deepFreeze({
-    ok: true,
-    rig,
-    actions,
-    clipIds,
-    motions: clipIds.map((id) => selected.get(id)!),
-  } as const);
-};
 
 const claimId = (
   c: RigMotionCtx,
@@ -338,7 +279,13 @@ const lowerStaticChannel = (
       );
     previousTime = time;
     const keyId = ch.keyId(i, kloc);
-    if (keyId) keys.push({ id: keyId, timeSeconds: time, value, interpolation: key.interpolation });
+    if (keyId)
+      keys.push({
+        id: keyId,
+        timeSeconds: time,
+        value,
+        interpolation: key.curve.kind === 'step' ? 'step' : 'linear',
+      });
   }
   return ch.finish(keys);
 };
@@ -408,6 +355,7 @@ const buildRigSpec = (
   bones: readonly BoneNode[],
   motion: TypedMotion,
   duration: number,
+  referenceLengths?: Readonly<Record<string, number>>,
 ): RigSpec => {
   const nodeById = new Map(bones.map((b) => [b.id as string, b]));
   const toPhase = (s: number) => (duration > 0 ? s / duration : 0);
@@ -434,12 +382,11 @@ const buildRigSpec = (
       const footLockWindows = footLockMap.get(ik.id);
       return {
         id: ik.id,
-        referenceLength: rig.referenceLengths?.[ik.id],
+        referenceLength: referenceLengths?.[ik.id],
         chain: ik.chain,
         endEffectorId: ik.endEffector,
         pole: ik.pole,
         ...(ik.ground !== null ? { ground: ik.ground } : {}),
-        ...(ik.mirror ? { mirror: ik.mirror } : {}),
         ...(footLockWindows ? { footLockWindows } : {}),
       };
     });
@@ -501,8 +448,8 @@ const channelNeedsBake = (ch: TypedMotionTrack): boolean => {
   if (ch.property === 'position') return true;
   if (ch.keyframes.some((k) => k.curve.kind !== 'linear' && k.curve.kind !== 'step')) return true;
   if (ch.keyframes.length === 0) return false;
-  const mode = ch.keyframes[0]!.interpolation;
-  if (ch.keyframes.some((k) => k.interpolation !== mode)) return true;
+  const mode = ch.keyframes[0]!.curve.kind;
+  if (ch.keyframes.some((k) => k.curve.kind !== mode)) return true;
   if (ch.property !== 'rotation' || mode === 'step') return false;
   const scratch: AssetDiagnostic[] = [];
   return hasLargeEulerStep(
@@ -586,23 +533,21 @@ const handleBakeError = (c: RigMotionCtx, error: unknown): null => {
 
 const lowerClipKeyValue = (
   property: JointChannelKind,
-  k: AnimationClip['channels'][string]['keys'][number],
+  k: TransformKeyframe,
   joint: RigJoint | undefined,
 ): Vec3 | Quat => {
-  const v: Vec3 = [
-    typeof k.value[0] === 'number' ? k.value[0] : 0,
-    typeof k.value[1] === 'number' ? k.value[1] : 0,
-    typeof k.value[2] === 'number' ? k.value[2] : 0,
-  ];
   if (property === 'rotation') {
-    return mulQuat(joint?.restRotation ?? IDENTITY_QUAT, k.quaternion ?? quatFromEulerXyzDeg(v));
+    return mulQuat(
+      joint?.restRotation ?? IDENTITY_QUAT,
+      k.quaternion ?? quatFromEulerXyzDeg(k.value),
+    );
   }
   if (property === 'position') {
     const restPos = joint?.restPosition ?? [0, 0, 0];
-    return [restPos[0] + v[0], restPos[1] + v[1], restPos[2] + v[2]];
+    return [restPos[0] + k.value[0], restPos[1] + k.value[1], restPos[2] + k.value[2]];
   }
   const restScale = joint?.restScale ?? [1, 1, 1];
-  return [restScale[0] * v[0], restScale[1] * v[1], restScale[2] * v[2]];
+  return [restScale[0] * k.value[0], restScale[1] * k.value[1], restScale[2] * k.value[2]];
 };
 
 interface FootLockGatePlan {
@@ -647,7 +592,7 @@ const bakeMotion = (
   readonly clip: AnimationClip | null;
   readonly gate?: FootLockGatePlan;
 } => {
-  const rigSpec = buildRigSpec(c.rig, bones, motion, timing.duration);
+  const rigSpec = buildRigSpec(c.rig, bones, motion, timing.duration, c.referenceLengths);
   const layers: LayerSpec[] = [
     ...(motion.tracks.length || motion.waves.length || motion.poseKeys.length
       ? [toLayerSpec('base', 'base', motion, c.loc, c.diagnostics)]
@@ -736,26 +681,9 @@ const verifyFinalFootLockGates = (
   clip: AnimationClip,
 ): void => {
   const jointById = new Map(gate.joints.map((j) => [j.id, j]));
-  const bakedClip: BakedClip = {
-    id: clip.id,
-    name: clip.name,
-    ...(clip.purpose && { purpose: clip.purpose }),
-    duration: clip.durationSeconds,
-    fps: clip.fps,
-    loop: clip.loop === 'loop' ? 'loop' : 'once',
-    loopMode: clip.loop,
-    channels: Object.values(clip.channels).map((ch) => ({
-      jointId: ch.targetNodeId,
-      property: ch.property,
-      keys: ch.keys.map((k) => ({
-        time: k.timeSeconds,
-        value: lowerClipKeyValue(ch.property, k, jointById.get(ch.targetNodeId)),
-        interpolation: k.interpolation === 'step' ? 'step' : 'linear',
-      })),
-    })),
-    cues: clip.cues ?? [],
-    sampledFrames: Math.max(2, Math.round(clip.durationSeconds * clip.fps)),
-  };
+  const bakedClip = animationClipToBakedClip(clip, (ch, k) =>
+    lowerClipKeyValue(ch.property, k, jointById.get(ch.targetNodeId)),
+  );
   for (const failure of evaluateFootLockGates(bakedClip, gate.joints, gate.specs)) {
     addIssue(c.diagnostics, c.loc, 'asset.motion-ik-gate', failure);
   }
@@ -809,9 +737,12 @@ const lowerSingleMotion = (
     c.loc,
     c.diagnostics,
   );
-  const fps = canonicalNumber(motion.fps, 'plain', MOTION_FPS_BOUNDARY, c.loc, c.diagnostics);
-  if (duration === null || fps === null) return null;
-  const timing: MotionTiming = { duration, fps, loop: motion.loop };
+  if (duration === null) return null;
+  const timing: MotionTiming = {
+    duration,
+    fps: Number(motion.fps.value.numerator),
+    loop: motion.loop,
+  };
   const exprSpecs: LocatedExpression[] = [];
   for (const exp of motion.expressions ?? []) {
     const spec = lowerExpressionSchedule(
@@ -870,18 +801,15 @@ export const lowerAssetRigAndMotions = (
         })),
         Object.values(rig.chains).map((chain) => chain.joints),
       );
-    const boundRig = reference
-      ? {
-          ...rig,
-          referenceLengths: Object.fromEntries(
-            Object.values(rig.ikLimbs).map((ik) => [
-              ik.id,
-              Math.hypot(...offset(reference.binds[ik.chain[1]]!)) +
-                Math.hypot(...offset(reference.binds[ik.endEffector]!)),
-            ]),
-          ),
-        }
-      : rig;
+    const referenceLengths = reference
+      ? Object.fromEntries(
+          Object.values(rig.ikLimbs).map((ik) => [
+            ik.id,
+            Math.hypot(...offset(reference.binds[ik.chain[1]]!)) +
+              Math.hypot(...offset(reference.binds[ik.endEffector]!)),
+          ]),
+        )
+      : undefined;
     const seenIds = new Map<string, string>();
     const clips: AnimationClip[] = [];
     const byClip = nullRecord<string[]>();
@@ -891,7 +819,8 @@ export const lowerAssetRigAndMotions = (
     for (const motion of [...ir.motions].sort((a, b) => compareText(a.symbol.key, b.symbol.key))) {
       const clip = lowerSingleMotion(
         {
-          rig: boundRig,
+          rig,
+          referenceLengths,
           retarget,
           seenIds,
           diagnostics,

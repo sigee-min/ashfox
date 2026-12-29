@@ -1,8 +1,8 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import { eulerXYZFromLinear, linearFromQuatScale } from '../math/affine';
 import { lerp3 } from '../math/vec3';
-import type { TransformChannel, Vec3 } from '../model';
-import type { BakedChannel, CurveSpec, Quat } from './contract';
+import type { AnimationClip, TransformChannel, TransformKeyframe, Vec3 } from '../model';
+import type { BakedChannel, BakedClip, CurveSpec, Quat } from './contract';
 import {
   IDENTITY_QUAT,
   mulQuat,
@@ -222,6 +222,33 @@ export interface PreparedBakedChannels {
   readonly sampleQuat: (channel: BakedChannel | undefined, time: number, fallback?: Quat) => Quat;
   readonly sampleVec3: (channel: BakedChannel | undefined, time: number, fallback: Vec3) => Vec3;
 }
+
+export const animationClipToBakedClip = (
+  clip: AnimationClip,
+  mapKey?: (ch: TransformChannel, k: TransformKeyframe) => Vec3 | Quat,
+): BakedClip => ({
+  id: clip.id,
+  name: clip.name,
+  ...(clip.purpose && { purpose: clip.purpose }),
+  duration: clip.durationSeconds,
+  fps: clip.fps,
+  loop: clip.loop === 'loop' ? 'loop' : 'once',
+  channels: Object.values(clip.channels).map((ch) => ({
+    jointId: ch.targetNodeId,
+    property: ch.property,
+    keys: ch.keys.map((k) => ({
+      time: k.timeSeconds,
+      value: mapKey
+        ? mapKey(ch, k)
+        : ch.property === 'rotation'
+          ? (k.quaternion ?? quatFromEulerXyzDeg(k.value))
+          : k.value,
+      interpolation: k.interpolation === 'step' ? 'step' : 'linear',
+    })),
+  })),
+  cues: clip.cues ?? [],
+  sampledFrames: Math.max(2, Math.round(clip.durationSeconds * clip.fps)),
+});
 
 export const prepareBakedChannels = (channels: readonly BakedChannel[]): PreparedBakedChannels => {
   const rotations = new Map<BakedChannel, QuatSampler | null>();

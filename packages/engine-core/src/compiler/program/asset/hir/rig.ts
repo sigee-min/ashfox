@@ -1,8 +1,8 @@
 import { validAimJoint } from '../../../../animation/aim';
-import { resolveMotionActions, type ActionRequirement } from '../rig';
 import { choices, compareText } from '@ashfox/internal-contracts';
 import type { JointLimits } from '../../../../animation/contract';
 import { isMountRole, jointBinding } from '../../../../model/joint';
+import type { MotionPurpose } from '../../../../model/motion';
 import type {
   AssetAssemblyDecl,
   AssetAssemblyUse,
@@ -14,8 +14,11 @@ import type {
 } from '../../../../project/program/asset/contract';
 import type { SourceSpan } from '../../../../project/source/contract';
 import {
+  IDENTITY_FRAME,
   checkGraphAcyclic,
+  composeAssetFrames,
   fractionToFloat,
+  motionId,
   nullRecord,
   resolveChain,
   type AssetExactFrame,
@@ -78,6 +81,26 @@ const readJointLimits = (
     else out[axis] = [min, max];
   }
   return Object.keys(out).length > 0 ? out : null;
+};
+
+const validateMirrorPairs = <
+  T extends { readonly id: string; readonly mirror: string | null; readonly span: SourceSpan },
+>(
+  s: LowerScope,
+  items: Readonly<Record<string, T>>,
+  code: string,
+  label: string,
+  onPair: (item: T, other: T) => void,
+): void => {
+  for (const item of Object.values(items)) {
+    if (item.mirror === null) continue;
+    const other = items[item.mirror];
+    if (item.mirror === item.id)
+      s.issue(item.span, code, `${label} "${item.id}" cannot mirror itself.`);
+    else if (!other || other.mirror !== item.id)
+      s.issue(item.span, code, `${label} "${item.id}" requires a reciprocal mirror pair.`);
+    else if (item.id < other.id) onPair(item, other);
+  }
 };
 
 const readRigJoint = (
@@ -160,27 +183,18 @@ const buildRigJoints = (s: LowerScope, decl: AssetRigContractDecl): TypedRigCont
         `Rig joint "${j.id}" names a missing parent "${j.parent}".`,
       );
     else if (joints[j.parent]?.leaf) s.badProp(j.span, 'A rigid leaf cannot carry another joint.');
-    if (j.mirror === null) continue;
-    const other = joints[j.mirror];
-    if (j.mirror === j.id)
-      s.issue(j.span, 'asset.invalid-joint-mirror', `Rig joint "${j.id}" cannot mirror itself.`);
-    else if (!other || other.mirror !== j.id)
-      s.issue(
-        j.span,
-        'asset.invalid-joint-mirror',
-        `Rig joint "${j.id}" requires a reciprocal mirror pair.`,
-      );
-    else if (
-      j.id < other.id &&
-      (j.channels.length !== other.channels.length ||
-        j.channels.some((c) => !other.channels.includes(c)))
+  }
+  validateMirrorPairs(s, joints, 'asset.invalid-joint-mirror', 'Rig joint', (j, other) => {
+    if (
+      j.channels.length !== other.channels.length ||
+      j.channels.some((c) => !other.channels.includes(c))
     )
       s.issue(
         j.span,
         'asset.mirror-channel-mismatch',
         `Mirrored joints "${j.id}" and "${other.id}" must expose identical channels.`,
       );
-  }
+  });
   if (roots !== 1)
     s.issue(
       decl.span,
@@ -200,12 +214,17 @@ const buildRigJoints = (s: LowerScope, decl: AssetRigContractDecl): TypedRigCont
   return joints;
 };
 
+type CheckedRigIkLimb = TypedRigIkLimb & {
+  readonly mirror: string | null;
+  readonly span: SourceSpan;
+};
+
 const buildRigIkLimb = (
   s: LowerScope,
   ik: AssetRigContractDecl['ikLimbs'][number],
   joints: TypedRigContract['joints'],
   onlyChildren: ReadonlyMap<string, string | null>,
-): TypedRigIkLimb | null => {
+): CheckedRigIkLimb | null => {
   const [upper, lower] = [ik.chain[0].segments[0] ?? '', ik.chain[1].segments[0] ?? ''];
   if (upper === lower || !joints[upper] || joints[lower]?.parent !== upper)
     return s.fail(
@@ -257,37 +276,21 @@ const buildRigIkLimb = (
 
 const validateIkMirrors = (
   s: LowerScope,
-  ikLimbs: TypedRigContract['ikLimbs'],
+  ikLimbs: Readonly<Record<string, CheckedRigIkLimb>>,
   joints: TypedRigContract['joints'],
-): void => {
-  for (const ik of Object.values(ikLimbs)) {
-    if (ik.mirror === null) continue;
-    const other = ikLimbs[ik.mirror];
-    if (ik.mirror === ik.id) {
-      s.issue(ik.span, 'asset.invalid-ik-mirror', `IK limb "${ik.id}" cannot mirror itself.`);
-      continue;
-    }
-    if (!other || other.mirror !== ik.id) {
-      s.issue(
-        ik.span,
-        'asset.invalid-ik-mirror',
-        `IK limb "${ik.id}" requires a reciprocal mirror pair.`,
-      );
-      continue;
-    }
-    if (ik.id > other.id) continue;
+): void =>
+  validateMirrorPairs(s, ikLimbs, 'asset.invalid-ik-mirror', 'IK limb', (ik, other) => {
     const pairs = [
       [ik.chain[0], other.chain[0]],
       [ik.chain[1], other.chain[1]],
       [ik.endEffector, other.endEffector],
     ] as const;
-    if (pairs.some(([a, b]) => joints[a]?.mirror !== b)) {
+    if (pairs.some(([a, b]) => joints[a]?.mirror !== b))
       s.issue(
         ik.span,
         'asset.invalid-ik-mirror',
         `Mirrored IK limbs "${ik.id}" and "${other.id}" must bind reciprocally mirrored joints.`,
       );
-    }
     const aLen = Math.hypot(ik.pole[0], ik.pole[1], ik.pole[2]);
     const bLen = Math.hypot(other.pole[0], other.pole[1], other.pole[2]);
     if (
@@ -296,40 +299,13 @@ const validateIkMirrors = (
         ik.pole[1] / aLen - other.pole[1] / bLen,
         ik.pole[2] / aLen - other.pole[2] / bLen,
       ) > 1e-4
-    ) {
+    )
       s.issue(
         ik.span,
         'asset.invalid-ik-pole',
         `Mirrored IK limbs "${ik.id}" and "${other.id}" must have X-mirrored pole directions.`,
       );
-    }
-  }
-};
-
-type RestFrame = {
-  readonly pos: readonly [number, number, number];
-  readonly x: readonly [number, number, number];
-  readonly y: readonly [number, number, number];
-  readonly z: readonly [number, number, number];
-};
-
-const composeBindFrame = (parent: RestFrame, bind: AssetExactFrame): RestFrame => {
-  const ox = fractionToFloat(bind.origin[0]);
-  const oy = fractionToFloat(bind.origin[1]);
-  const oz = fractionToFloat(bind.origin[2]);
-  const map = (v: readonly [number, number, number]): readonly [number, number, number] => [
-    parent.x[0] * v[0] + parent.y[0] * v[1] + parent.z[0] * v[2],
-    parent.x[1] * v[0] + parent.y[1] * v[1] + parent.z[1] * v[2],
-    parent.x[2] * v[0] + parent.y[2] * v[1] + parent.z[2] * v[2],
-  ];
-  const off = map([ox, oy, oz]);
-  return {
-    pos: [parent.pos[0] + off[0], parent.pos[1] + off[1], parent.pos[2] + off[2]],
-    x: map([bind.xAxis[0], bind.xAxis[1], bind.xAxis[2]]),
-    y: map([bind.yAxis[0], bind.yAxis[1], bind.yAxis[2]]),
-    z: map([bind.zAxis[0], bind.zAxis[1], bind.zAxis[2]]),
-  };
-};
+  });
 
 const validateSkeletonIkLimbs = (
   s: LowerScope,
@@ -339,15 +315,23 @@ const validateSkeletonIkLimbs = (
 ): void => {
   const limbs = Object.values(rig.ikLimbs);
   if (limbs.length === 0) return;
-  const cache = new Map<string, RestFrame | null>();
-  const worldPos = (id: string): readonly [number, number, number] | null =>
-    resolveChain(
+  const cache = new Map<string, AssetExactFrame | null>();
+  const worldPos = (id: string): readonly [number, number, number] | null => {
+    const frame = resolveChain(
       id,
       cache,
       (j) => rig.joints[j]?.parent,
-      (): RestFrame => ({ pos: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }),
-      (j, parent) => (binds[j] ? composeBindFrame(parent, binds[j]!) : null),
-    )?.pos ?? null;
+      () => IDENTITY_FRAME,
+      (j, parent) => (binds[j] ? composeAssetFrames(parent, binds[j]!) : null),
+    );
+    return frame
+      ? [
+          fractionToFloat(frame.origin[0]),
+          fractionToFloat(frame.origin[1]),
+          fractionToFloat(frame.origin[2]),
+        ]
+      : null;
+  };
   for (const ik of limbs) {
     const u = worldPos(ik.chain[0]);
     const l = worldPos(ik.chain[1]);
@@ -382,19 +366,21 @@ const buildRigAnchors = (
 ) =>
   collectRecord(s, decl.anchors, 'asset.duplicate-anchor', 'Rig anchor', (a) => {
     if (sockets[a.id]) s.badProp(a.span, 'Use a distinct anchor ID.');
-    const joint = a.joint.segments[0] ?? '';
-    if (!joints[joint])
-      return s.fail(
-        a.joint.span,
-        'asset.missing-anchor-joint',
-        `Rig anchor "${a.id}" references missing joint "${joint}".`,
-      );
-    return {
-      id: a.id,
-      ...(a.role && { role: a.role }),
-      joint,
-      offset: (a.offset && s.vec3(a.offset, 'vec3<unit>')) || ([0, 0, 0] as const),
-    };
+    const joint = readRigJoint(
+      s,
+      a.joint,
+      joints,
+      'asset.missing-anchor-joint',
+      `Rig anchor "${a.id}" references missing joint "${a.joint.segments[0] ?? ''}".`,
+    );
+    return joint
+      ? {
+          id: a.id,
+          ...(a.role && { role: a.role }),
+          joint,
+          offset: (a.offset && s.vec3(a.offset, 'vec3<unit>')) || ([0, 0, 0] as const),
+        }
+      : null;
   });
 
 const buildChains = (
@@ -517,10 +503,17 @@ export const buildRigContract = (s: LowerScope, entry: AssemblyEntry): TypedRigC
   const onlyChildren = new Map<string, string | null>();
   for (const { id, parent } of decl.ikLimbs.length ? Object.values(joints) : [])
     if (parent !== null) onlyChildren.set(parent, onlyChildren.has(parent) ? null : id);
-  const ikLimbs = collectRecord(s, decl.ikLimbs, 'asset.duplicate-ik-limb', 'Rig ik_limb', (ik) =>
-    buildRigIkLimb(s, ik, joints, onlyChildren),
+  const checkedIkLimbs = collectRecord(
+    s,
+    decl.ikLimbs,
+    'asset.duplicate-ik-limb',
+    'Rig ik_limb',
+    (ik) => buildRigIkLimb(s, ik, joints, onlyChildren),
   );
-  validateIkMirrors(s, ikLimbs, joints);
+  validateIkMirrors(s, checkedIkLimbs, joints);
+  const ikLimbs = nullRecord<TypedRigIkLimb>();
+  for (const [id, { mirror: _, span: __, ...limb }] of Object.entries(checkedIkLimbs))
+    ikLimbs[id] = limb;
   const anchors = buildRigAnchors(s, decl, joints, sockets);
   return frame
     ? {
@@ -1068,10 +1061,47 @@ const unavailableTarget = (rig: TypedRigContract, motion: TypedMotion) => {
   return missingBinding(rig, motion);
 };
 
+const selectActionMotions = (
+  s: LowerScope,
+  rigKey: string,
+  required: Readonly<Record<string, Readonly<{ purpose: MotionPurpose; binding?: string }>>>,
+  authored: Readonly<Record<string, TypedMotion>>,
+  span: SourceSpan,
+) => {
+  const actions = nullRecord<string>();
+  const selected = new Map<string, TypedMotion>();
+  let clips: TypedMotion[] | undefined;
+  for (const [action, { purpose, binding }] of Object.entries(required)) {
+    const candidates =
+      binding === undefined
+        ? (clips ??= Object.values(authored)).filter((clip) => clip.purpose === purpose)
+        : Object.hasOwn(authored, binding)
+          ? [authored[binding]!]
+          : [];
+    const matches = candidates.filter(
+      (clip) => clip.rig.key === rigKey && clip.purpose === purpose,
+    );
+    if (matches.length !== 1) {
+      const reason = matches.length ? 'ambiguous' : candidates.length ? 'incompatible' : 'missing';
+      return s.fail(
+        span,
+        `asset.${reason}-action`,
+        `Action "${action}" (${purpose}) is ${reason} on rig "${rigKey}".`,
+      );
+    }
+    const motion = matches[0]!;
+    const id = motionId('clip', motion.symbol.key);
+    actions[action] = id;
+    selected.set(id, motion);
+  }
+  const motions = [...selected.keys()].sort(compareText).map((id) => selected.get(id)!);
+  return { actions, motions };
+};
+
 const bindActions = (s: LowerScope, decl: AssetAssemblyDecl, rig: TypedRigContract) => {
   const missing = (motion: TypedMotion) =>
     rig === s.tables.rigs[rig.symbol.key] ? null : unavailableTarget(rig, motion);
-  const required = nullRecord<ActionRequirement>();
+  const required = nullRecord<Readonly<{ purpose: MotionPurpose; binding?: string }>>();
   const authored = nullRecord<TypedMotion>();
   for (const entry of s.state.symbols.values()) {
     const motion = s.tables.motions[entry.symbol.key];
@@ -1097,12 +1127,9 @@ const bindActions = (s: LowerScope, decl: AssetAssemblyDecl, rig: TypedRigContra
     if (!role) return s.fail(span, 'asset.missing-purpose', 'A bound motion needs a purpose.');
     required[action] = { purpose: role, binding: key };
   }
-  const result = resolveMotionActions(
-    rig.symbol.key,
-    decl.motions.length ? required : 'static',
-    authored,
-  );
-  return result.ok ? result : s.fail(decl.span, result.code, result.message);
+  return decl.motions.length
+    ? selectActionMotions(s, rig.symbol.key, required, authored, decl.span)
+    : { actions: nullRecord<string>(), motions: [] as readonly TypedMotion[] };
 };
 
 type StateSource = NonNullable<AssetAssemblyDecl['states']>;

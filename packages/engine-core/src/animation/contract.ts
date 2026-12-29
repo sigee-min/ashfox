@@ -65,10 +65,8 @@ export interface IkLimbSpec {
   readonly endEffectorId: string;
   readonly pole: Vec3;
   readonly ground?: number;
-  readonly mirror?: string;
   readonly footLockWindows?: readonly FootLockWindow[];
   readonly groundVelocity?: Vec3;
-  readonly yawRate?: number;
 }
 
 export interface SecondarySpec {
@@ -286,13 +284,11 @@ export type MotionSource =
     };
 export interface ClipSpec {
   readonly source?: MotionSource;
-  readonly purpose?: import('../model/motion').MotionPurpose;
   readonly id: string;
   readonly name: string;
   readonly duration: number;
   readonly fps: number;
   readonly loop: 'once' | 'loop';
-  readonly loopMode?: 'once' | 'loop' | 'hold_on_last_frame';
   readonly rig: RigSpec;
   readonly layers: readonly LayerSpec[];
   readonly poses?: readonly MotionPose[];
@@ -309,7 +305,6 @@ export interface BakedClip {
   readonly duration: number;
   readonly fps: number;
   readonly loop: 'once' | 'loop';
-  readonly loopMode?: 'once' | 'loop' | 'hold_on_last_frame';
   readonly channels: readonly BakedChannel[];
   readonly cues: readonly CueEvent[];
   readonly sampledFrames: number;

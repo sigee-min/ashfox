@@ -533,7 +533,7 @@ const prepareConstraintPlans = (
       );
       const targets = resolveFootLockTargets(samples, constraint.windows, geo.groundY, {
         soleOffsetY: geo.soleOffsetY,
-        yawRate: constraint.kind === 'gait' ? constraint.yawRate : entry.limb.yawRate,
+        yawRate: constraint.kind === 'gait' ? constraint.yawRate : undefined,
         loop,
         side: geo.side,
         limbId: entry.limb.id,

@@ -309,7 +309,7 @@ export const buildFootLockGateSpecs = (
       groundY,
       soleOffsetY: restEndY - groundY,
       windows: constraint.windows,
-      yawRate: constraint.kind === 'gait' ? constraint.yawRate : limb.yawRate,
+      ...(constraint.kind === 'gait' ? { yawRate: constraint.yawRate } : {}),
       ...(constraint.groundVelocity ? { groundVelocity: constraint.groundVelocity } : {}),
     });
   }

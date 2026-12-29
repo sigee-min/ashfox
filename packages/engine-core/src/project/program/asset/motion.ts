@@ -6,7 +6,6 @@ import type {
   AssetCombatOpDecl,
   AssetCueDecl,
   AssetCurveDecl,
-  AssetCurveName,
   AssetExpressionSlotTrackDecl,
   AssetGaitDecl,
   AssetKeyframeDecl,
@@ -87,12 +86,6 @@ const readOptionalCurve = (
   });
 };
 
-const keyInterpolation = (name: AssetCurveName): AssetKeyframeDecl['interpolation'] => {
-  if (name === 'step') return 'step';
-  if (name === 'catmullrom') return 'catmullrom';
-  return 'linear';
-};
-
 const readKeyframe = (reader: AssetReader): AssetKeyframeDecl => {
   const keyStart = reader.expectWord('key', 'Tracks contain key declarations.');
   const time = reader.expression();
@@ -104,7 +97,6 @@ const readKeyframe = (reader: AssetReader): AssetKeyframeDecl => {
     kind: 'keyframe',
     time,
     value,
-    interpolation: keyInterpolation(curve.name),
     curve,
     span: join(keyStart.span, curve.span),
   });

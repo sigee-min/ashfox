@@ -42,6 +42,7 @@ import {
 } from '../../../project/workspace/diagnostic';
 import type { WorkspaceEntryCompilation } from '../../../project/workspace/graph/visit';
 import type { WorkspaceCompilationFile } from '../../../project/workspace/closure';
+import { sha256Digest } from '../../../provenance/digest';
 import {
   addExact,
   assetExactNumber,
@@ -206,6 +207,10 @@ export const resolveChain = <T>(
 };
 
 export const CHANNEL_UNITS = { position: 'unit', rotation: 'degree', scale: 'ratio' } as const;
+
+export type MotionIdKind = 'clip' | 'channel' | 'key';
+export const motionId = (kind: MotionIdKind, owner: string): string =>
+  `${kind}:${sha256Digest(owner)}`;
 
 export type Fraction = Pick<AssetNumberValue['value'], 'numerator' | 'denominator'>;
 export const fractionToFloat = (v: Fraction): number => Number(v.numerator) / Number(v.denominator);
@@ -411,8 +416,6 @@ export type TypedRigIkLimb = Readonly<{
   endEffector: string;
   pole: readonly [number, number, number];
   ground: number | null;
-  mirror: string | null;
-  span: SourceSpan;
 }>;
 type TypedRigAnchor = Readonly<{
   role?: 'seat';
@@ -432,7 +435,6 @@ type TypedRigSocket = Readonly<{
 export type TypedRigContract = Readonly<{
   hitzones: readonly TypedHitZone[];
   profiles: Readonly<Record<string, GaitSpec['profile']>>;
-  referenceLengths?: Readonly<Record<string, number>>;
   masks: NonNullable<JointBinding['masks']>;
   symbol: AssetSymbolId;
   handedness: 'right' | 'left';
@@ -596,7 +598,6 @@ export type TypedAssetUse = Readonly<{
 export type TypedMotionKey = Readonly<{
   time: TypedNum<'second'>;
   value: MotionVec;
-  interpolation: 'linear' | 'step' | 'catmullrom';
   curve: CurveSpec;
   span: SourceSpan;
 }>;
@@ -639,7 +640,6 @@ export type TypedMotionLayer = Readonly<{
   tracks: readonly TypedMotionTrack[];
   waves: readonly TypedWaveBinding[];
   poseKeys: readonly TypedPoseKey[];
-  span: SourceSpan;
 }>;
 export type TypedMotionIk = Readonly<{
   limb: string;

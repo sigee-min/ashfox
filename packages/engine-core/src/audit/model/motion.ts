@@ -1,54 +1,23 @@
 import { clamp01, ramp, round2 } from '@ashfox/internal-contracts';
 import { isRestPurpose } from '../../../../library/sdk/language/motion';
 import type { BakedChannel, BakedClip, Quat } from '../../animation/contract';
-import { prepareBakedChannels, type PreparedBakedChannels } from '../../animation/numericChannel';
+import { isRootOrHipsRole } from '../../animation/layerSample';
 import {
-  conjugateQuat,
-  mulQuat,
-  quatAngleDeg,
-  quatFromEulerXyzDeg,
-  quatToRotVec,
-} from '../../animation/quat';
+  animationClipToBakedClip,
+  prepareBakedChannels,
+  type PreparedBakedChannels,
+} from '../../animation/numericChannel';
+import { conjugateQuat, mulQuat, quatAngleDeg, quatToRotVec } from '../../animation/quat';
 import type { WorldPose } from '../../animation/worldPose';
 import { length3, scale3, sub3 } from '../../math/vec3';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
-import type { AnimationClip } from '../../model/motion';
 import type { BoneNode } from '../../model/scene';
 import type { AuditObb } from './geometry';
 import { hasHardMotionGateFailure } from './motionGates';
 
 const EPS = 1e-6;
 const GATE_FAIL_CAP = 74;
-
-const toBakedClips = (animations: Readonly<Record<string, AnimationClip>>): BakedClip[] =>
-  Object.values(animations).map((clip) => ({
-    id: clip.id,
-    name: clip.name,
-    purpose: clip.purpose,
-    duration: clip.durationSeconds,
-    fps: clip.fps,
-    loop: clip.loop === 'loop' ? 'loop' : 'once',
-    loopMode: clip.loop,
-    channels: Object.values(clip.channels).map((ch) => ({
-      jointId: ch.targetNodeId,
-      property: ch.property,
-      keys: ch.keys.map((k) => {
-        const nums: readonly [number, number, number] = [
-          typeof k.value[0] === 'number' ? k.value[0] : 0,
-          typeof k.value[1] === 'number' ? k.value[1] : 0,
-          typeof k.value[2] === 'number' ? k.value[2] : 0,
-        ];
-        return {
-          time: k.timeSeconds,
-          value: ch.property === 'rotation' ? (k.quaternion ?? quatFromEulerXyzDeg(nums)) : nums,
-          interpolation: k.interpolation === 'step' ? 'step' : 'linear',
-        };
-      }),
-    })),
-    cues: clip.cues ?? [],
-    sampledFrames: Math.max(2, Math.round(clip.durationSeconds * clip.fps)),
-  }));
 
 const evaluateLoopContinuity = (
   clips: readonly BakedClip[],
@@ -77,9 +46,7 @@ const evaluateLoopContinuity = (
 };
 
 const evaluateWeightAndRoot = (clips: readonly BakedClip[], bones: readonly BoneNode[]): number => {
-  const roots = new Set(
-    bones.filter((b) => b.role === 'root' || b.role === 'hips').map((b) => b.id),
-  );
+  const roots = new Set(bones.filter((b) => isRootOrHipsRole(b.role)).map((b) => b.id));
   let maxAmp = 0;
   for (const clip of clips) {
     for (const ch of clip.channels) {
@@ -294,7 +261,7 @@ export const evaluateMotionScore = (
   obbs: readonly AuditObb[],
   restWorld: ReadonlyMap<string, WorldPose>,
 ): number => {
-  const clips = toBakedClips(model.animations);
+  const clips = Object.values(model.animations).map((clip) => animationClipToBakedClip(clip));
   const bones = Object.values(model.scene.nodes).filter((node) => node.kind === 'bone');
   const samplers = prepareBakedChannels(clips.flatMap((clip) => clip.channels));
   const rawScore = round2(
