@@ -1,7 +1,7 @@
 import { CdpFrameBuffer } from './cdpFrames';
 import { traceRender } from './trace';
-export { findChromeExecutable } from '../../../../scripts/shared/chrome';
 import { findChromeExecutable } from '../../../../scripts/shared/chrome';
+export { findChromeExecutable };
 import { spawn, type ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -205,28 +205,40 @@ export class ChromeRenderer {
       'observer',
     );
   }
-  private async navigateIn(sessionId: string, url: string): Promise<void> {
-    await this.call('Page.enable', {}, sessionId, 'navigate');
-    const key = `${sessionId}:Page.loadEventFired`;
-    let clearEvent = (): void => {};
-    const loaded = new Promise<void>((resolve, reject) => {
+  private registerWaiter<K, T>(
+    map: Map<K, Waiter<T>>,
+    key: K,
+    description: string,
+  ): { readonly promise: Promise<T>; readonly abort: (error?: Error) => void } {
+    let abort = (_error?: Error): void => {};
+    const promise = new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
-        this.eventWaiters.delete(key);
+        map.delete(key);
         reject(
           new BuildFailure(
             'capture.timeout',
-            `Chrome event Page.loadEventFired (navigate) exceeded ${CHROME_COMMAND_TIMEOUT_SECONDS} seconds`,
+            `${description} exceeded ${CHROME_COMMAND_TIMEOUT_SECONDS} seconds`,
             3,
           ),
         );
         void this.close();
       }, CHROME_COMMAND_TIMEOUT_SECONDS * 1000);
-      clearEvent = () => {
+      abort = (error?: Error) => {
         clearTimeout(timer);
-        this.eventWaiters.delete(key);
+        map.delete(key);
+        if (error) reject(error);
       };
-      this.eventWaiters.set(key, { resolve, reject, timer });
+      map.set(key, { resolve, reject, timer });
     });
+    return { promise, abort };
+  }
+  private async navigateIn(sessionId: string, url: string): Promise<void> {
+    await this.call('Page.enable', {}, sessionId, 'navigate');
+    const { promise: loaded, abort } = this.registerWaiter(
+      this.eventWaiters,
+      `${sessionId}:Page.loadEventFired`,
+      'Chrome event Page.loadEventFired (navigate)',
+    );
     loaded.catch(() => {});
     try {
       const result = await this.call('Page.navigate', { url }, sessionId, 'navigate');
@@ -238,7 +250,7 @@ export class ChromeRenderer {
         );
       }
     } catch (error) {
-      clearEvent();
+      abort();
       throw error;
     }
     await loaded;
@@ -284,31 +296,19 @@ export class ChromeRenderer {
     if (this.closing || !this.pipe || !this.child) {
       return Promise.reject(new BuildFailure('capture.cancelled', 'Renderer stopped', 130));
     }
-    return new Promise((resolve, reject) => {
-      const id = ++this.serial;
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        reject(
-          new BuildFailure(
-            'capture.timeout',
-            `Chrome command ${method} (${phase}) exceeded ${CHROME_COMMAND_TIMEOUT_SECONDS} seconds`,
-            3,
-          ),
-        );
-        void this.close();
-      }, CHROME_COMMAND_TIMEOUT_SECONDS * 1000);
-      this.pending.set(id, { resolve, reject, timer });
-      this.pipe!.write(
-        JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }) + '\0',
-        (error) => {
-          if (error) {
-            clearTimeout(timer);
-            this.pending.delete(id);
-            reject(error);
-          }
-        },
-      );
-    });
+    const id = ++this.serial;
+    const { promise, abort } = this.registerWaiter(
+      this.pending,
+      id,
+      `Chrome command ${method} (${phase})`,
+    );
+    this.pipe.write(
+      JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }) + '\0',
+      (error) => {
+        if (error) abort(error);
+      },
+    );
+    return promise;
   }
   private async evaluateIn(
     sessionId: string | undefined,

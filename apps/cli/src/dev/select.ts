@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import { BuildFailure, narrowSnapshotToEntries, type Snapshot } from '@ashfox/asset-build';
+import { workspaceEntryDeclarations } from '@ashfox/engine-core';
 import type { DevEntryRef } from '@ashfox/render-core';
 import { workspaceRelativePath } from '../observe/prepare';
 
@@ -7,15 +8,13 @@ export const DEV_TOOLCHAIN = 'ashfox-dev';
 
 /** Every declared entry of the workspace in stable `package/entry` order. */
 export const listDevEntries = (snapshot: Snapshot): readonly DevEntryRef[] =>
-  snapshot.config.packages
-    .flatMap((pkg) =>
-      pkg.manifest.entries.map((entry) => ({
-        id: `${pkg.name}/${entry.name}`,
-        packageName: pkg.name,
-        entryName: entry.name,
-        file: [pkg.root, entry.path].filter(Boolean).join('/'),
-      })),
-    )
+  workspaceEntryDeclarations(snapshot.config)
+    .map(({ entry: { packageName, entryName }, path: file }) => ({
+      id: `${packageName}/${entryName}`,
+      packageName,
+      entryName,
+      file,
+    }))
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
 const unknownEntry = (id: string, entries: readonly DevEntryRef[]): BuildFailure =>

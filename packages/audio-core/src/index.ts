@@ -37,6 +37,7 @@ export {
   encodeWav,
   inspectWav,
   readCanonicalPcm16Header,
+  soundWaveBins,
 } from './wav';
 export { downmixWavToMono } from './downmix';
 export { AUDIO_POLICY } from './random';

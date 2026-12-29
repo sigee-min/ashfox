@@ -4,7 +4,11 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import * as THREE from 'three';
 import { decodePngBytesRgba } from '@ashfox/engine-core';
-import { DEFAULT_VIEW, type StudioOptions } from '@ashfox/render-core/observation/contract';
+import {
+  captureStudio,
+  DEFAULT_VIEW,
+  type StudioOptions,
+} from '@ashfox/render-core/observation/contract';
 import { exportProject } from '../../../../packages/engine-core/tests/export/fixture';
 import {
   closeSharedChrome,
@@ -15,7 +19,6 @@ import { loadModelGlbScene } from '../../../../packages/render-core/src/glbModel
 import { isThreeMesh } from '../../../../packages/render-core/src/threeGuards';
 import { glbLook } from '../../../../packages/render-core/src/viewportEnvironment';
 import { runMediaCommand } from '../../src/observe/cli';
-import { captureStudio } from '../../src/observe/studioLook';
 import { studioPresets } from './support/studiocapture';
 
 const noon = presetLook('sunlit_voxel');

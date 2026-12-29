@@ -1,12 +1,10 @@
 import { BuildFailure, type FailureDiagnostic, type Snapshot } from '@ashfox/asset-build';
 import type {
   AssetDeclarations,
-  AssetProject,
   AshfoxSettingsOverride,
   ProjectDocument,
   DirectoryProduct,
   DirectoryFile,
-  SpriteProfile,
   SpriteProduct,
   evaluateSpriteQuality,
 } from '@ashfox/engine-core';
@@ -61,11 +59,7 @@ type SpritePrepared =
     }
   | {
       readonly kind: 'inspect-sheet';
-      readonly profile: SpriteProfile;
-      readonly width: number;
-      readonly height: number;
-      readonly rgba: Uint8Array;
-      readonly audit: SpriteAudit;
+      readonly png: Uint8Array;
     };
 export type PreviewIndex = ReadonlyMap<string, AssetDeclarations['previews'][number]>;
 interface WorldViewPrepared {
@@ -94,7 +88,7 @@ export interface Prepared {
   readonly warnings?: readonly FailureDiagnostic[];
   readonly product?: DirectoryProduct;
   readonly worldView?: WorldViewPrepared;
-  readonly project?: AssetProject;
+  readonly buildKey?: string;
   readonly document?: ProjectDocument;
   readonly equipment?: Readonly<Record<string, ModelEquipmentInput>>;
   readonly sprite?: SpritePrepared;
