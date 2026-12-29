@@ -568,6 +568,7 @@ impl SpatialScratch {
         cast: &Cast,
         seconds: f64,
         overrides: Option<&HashSet<String>>,
+        detached: Option<&std::collections::BTreeSet<String>>,
     ) -> Option<()> {
         let overlaps = |lo: V, hi: V| lo.cmple(cast.max).all() && hi.cmpge(cast.min).all();
         let mut i = 0;
@@ -584,7 +585,7 @@ impl SpatialScratch {
                 let hit = &feature.hit;
                 if !overlaps(feature.min, feature.max)
                     || q.exclude.as_deref() == Some(&hit.entity)
-                    || overrides.is_some_and(|ids| ids.contains(hit.entity.as_ref()))
+                    || detached.is_some_and(|ids|ids.contains(hit.entity.as_ref()))|| overrides.is_some_and(|ids| ids.contains(hit.entity.as_ref()))
                     || q.layers.as_ref().is_some_and(|l| !l.contains(&hit.layer))
                     || matches!(q.path, Path::Ground { .. })
                         && matches!(hit.layer, Layer::Water | Layer::Trigger)
@@ -759,6 +760,11 @@ pub struct VoxelBox<'a> {
 }
 /// The regional stream supplies live cells while static leaves own props, decks and doors.
 pub trait SpatialVoxels: Send + Sync {
+    /// Owners detached from the committed simulation, including their static parts.
+    /// Standalone terrain readers have no placement owners.
+    fn detached(&self) -> Arc<std::collections::BTreeSet<String>> {
+        Arc::default()
+    }
     /// Visit intersecting solids within the reader's remaining work allowance.
     /// The callback tightens the stop fraction. Return cost and the first unknown
     /// fraction, or infinity when the requested contacts are complete.
@@ -1059,11 +1065,26 @@ impl SpatialWorld {
                     return Some("unknown");
                 }
             }
+            let detached = self.voxels.as_ref().map(|v| v.detached());
             for key in cells() {
                 let tree = &self.leaves[&key];
-                s.visit(&tree.tree, q, &cast, 0., Some(&self.overrides))?;
+                s.visit(
+                    &tree.tree,
+                    q,
+                    &cast,
+                    0.,
+                    Some(&self.overrides),
+                    detached.as_deref(),
+                )?;
             }
-            s.visit(&self.moving, q, &cast, self.seconds, None)?;
+            s.visit(
+                &self.moving,
+                q,
+                &cast,
+                self.seconds,
+                None,
+                detached.as_deref(),
+            )?;
             if let Some(voxels) = &self.voxels {
                 let stop = |s: &SpatialScratch| {
                     if q.limit == 1 || s.truncated {

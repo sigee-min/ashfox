@@ -6,7 +6,11 @@
  */
 import * as THREE from 'three';
 
-import { type RegionalPlacement, type RegionalTileRecord } from '../../spec/regionalIndex';
+import {
+  type RegionalSpot,
+  type RegionalPlacement,
+  type RegionalTileRecord,
+} from '../../spec/regionalIndex';
 import { matNonTexKey } from './worldFlora';
 import { regionalGeometry } from './regionalGeometry';
 import { regionalPlacements, type RegionalSource } from './regionalSource';
@@ -33,7 +37,7 @@ export interface RegionalTileData {
   readonly sub?: AshfoxSubChunkData;
   readonly placements: readonly RegionalPlacement[];
   /** The small plants of the tile, placed like the rest; they shelter nothing. */
-  readonly plants: readonly RegionalPlacement[];
+  readonly plants: readonly RegionalSpot[];
   /** Bytes of the vertex and index buffers, and of the grids kept for queries. */
   readonly bytes: number;
 }

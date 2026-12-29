@@ -5,6 +5,7 @@
  * clearance from both and from what other rules set. A rule of a wall hangs its things on the face
  * of a drop or a house wall (see mounts), stacked from the top or the foot as far as it reaches.
  */
+import { binding } from '../support';
 import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldBlockIntent, WorldContentRef } from '../../../project/world/intent';
 import { blockSalt, worldBlockHash } from '../../../math/blockHash';
@@ -249,6 +250,7 @@ const faced = (setter: Setter, ref: WorldContentRef, anchor: Slot, onHouse: bool
   const object = placed(item, spot, 0, turned(found.size, spot.facing));
   const { minX, minZ, maxX, maxZ } = object.footprint;
   const { mask, index } = context.reserved;
+  const wallsAt: import('./mounts').Face[] = [];
   let [low, high] = [-Infinity, Infinity];
   for (let z = minZ; z <= maxZ; z += 1) {
     for (let x = minX; x <= maxX; x += 1) {
@@ -256,10 +258,11 @@ const faced = (setter: Setter, ref: WorldContentRef, anchor: Slot, onHouse: bool
       if (at < 0 || mask[at]! & RESERVED.taken) return null;
       const face = walls.face({ x, z }, anchor.away, onHouse, from === 'top', clear);
       if (!face) return null;
+      wallsAt.push(face);
       [low, high] = [Math.max(low, face.low), Math.min(high, face.high)];
     }
   }
-  return { object, low, high, heightTicks: found.size.heightTicks };
+  return { object, low, high, wallsAt, heightTicks: found.size.heightTicks };
 };
 
 /**
@@ -283,7 +286,21 @@ const hung = (
     const count = Math.min(Math.floor((high - low) / heightTicks), Math.ceil(drawn / heightTicks));
     return Array.from({ length: Math.max(0, count) }, (_, k) => {
       const y = from === 'top' ? high - (k + 1) * heightTicks : low + k * heightTicks;
-      return { ...object, id: `${object.id}:${k}`, origin: { ...object.origin, y } };
+      const normal = { x: anchor.away.dx, y: 0, z: anchor.away.dz };
+      return {
+        ...object,
+        id: `${object.id}:${k}`,
+        origin: { ...object.origin, y },
+        binding: binding(
+          object.footprint,
+          object.facing,
+          [low, high],
+          heightTicks,
+          'land',
+          normal,
+          face.wallsAt.map((w) => w.cell(y)),
+        ),
+      };
     });
   }
   return [];

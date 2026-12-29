@@ -14,6 +14,9 @@ import {
   deliveryWorld,
   NEAR,
   poolOf,
+  readIndex,
+  placementsOf,
+  hosted,
 } from '../../../sdk/tests/support/regionaldelivery';
 
 /** A publication of a regional world is atomic, and the same input gives the same bytes (#3720). */
@@ -221,6 +224,52 @@ registerTest(
         assert.deepEqual(solids[7], [{ low: -18, high: 2 }]);
       }
     }
+    const posts = flat.replace(
+      'export prop post = "./post.ashfox";',
+      'export structure post = "./beacon.ashfox" { plinth = 0b; vines = []; }',
+    );
+    const stacked = plain
+      .replace(
+        'terrain ground {',
+        'terrain ground { volume lid { op = union; low = (-17b, 14b, -1b); high = (-15b, 16b, 1b); }',
+      )
+      .replace(
+        'preview',
+        `
+      zone stack { on = ground; scale = small; density = k.inner; }
+      place foot { in = stack; use = k.post; count = 1; at = (-16b, 7b, 0b); }
+      place cap { in = stack; use = k.post; count = 1; at = (-16b, 9b, 0b); owner = foot; turn = 1; }
+      place drop { in = stack; use = k.post; count = 1; at = (-16b, 12b, 0b); mount = ceiling; }
+      preview`,
+      );
+    for (const [from, to] of [
+      ['7b, 0b);', '8b, 0b);'],
+      ['7b, 0b);', '7b, 0b); owner = cap;'],
+      ['mount = ceiling', 'mount = floating; clearance = 1b'],
+    ] as const)
+      assert.throws(
+        () => deliveryWorld(stacked.replace(from, to), posts),
+        /supported transform|cyclic support/,
+      );
+    const publishStack = (source: string, parallel = false) => {
+      const { world } = deliveryWorld(source, posts);
+      const output = delivery.writeRegional(
+        parallel ? { ...world, poolOf: poolOf(Infinity) } : world,
+      );
+      return publishRegional(root, output);
+    };
+    const firstStack = await publishStack(stacked);
+    assert.equal((await publishStack(stacked, true)).generation, firstStack.generation);
+    const cap = (dir: string) =>
+      [...readIndex(dir).tiles.values()]
+        .flatMap((t) => (t.level ? [] : placementsOf(dir, t)))
+        .find((p) => p.turn === 1)!;
+    const fixed = cap(firstStack.directory);
+    await hosted(root, 'contact');
+    const free = await publishStack(stacked.replace('owner = foot', 'mount = floating'));
+    await hosted(root, 'floating');
+    assert.equal(fixed.support.mode, 'contact');
+    assert.deepEqual(cap(free.directory), { ...fixed, support: { mode: 'floating' } });
     const before = deliveryWorld(plain.replace('terrain ground', source + ' terrain ground'), flat);
     const after = deliveryWorld(plain.replace('preview', source + ' preview'), flat);
     for (const tx of [0, -1]) {

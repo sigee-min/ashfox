@@ -17,6 +17,7 @@ struct Runtime {
     blocks: Vec<Block<'static>>,
     leaves: Vec<GroundLeaf>,
     decks: Vec<[i32; 6]>,
+    lost: std::collections::BTreeSet<u64>,
     halo: std::collections::BTreeSet<[i32; 3]>,
     tiles: Vec<Tile<'static>>,
     anchors: Vec<Anchor>,
@@ -253,7 +254,8 @@ pub extern "C" fn tile(
         let (tail, page) = tail
             .split_at_checked(tail.len().checked_sub(length).ok_or(Error::Length)?)
             .ok_or(Error::Length)?;
-        let lighting = if length == 0 {
+        // A cold owner still bounds the terrain sky query, even with no resident sky page.
+        let lighting = if length == 0 && w == 0 {
             Lighting::Unlit
         } else if w == 0 {
             Lighting::Ground(page.to_vec().leak())

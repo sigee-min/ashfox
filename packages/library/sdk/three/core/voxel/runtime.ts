@@ -39,6 +39,7 @@ interface VoxelPageSink {
     capacity: number,
   ): boolean;
   anchor(id: number, visible: boolean): void;
+  supportChanged(changed: ReadonlyMap<bigint, boolean>): void;
   ready(): boolean;
   publish(): void;
   cancel(): void;
@@ -122,6 +123,7 @@ interface VoxelAbi extends VoxelRecordAbi {
   room_view(tile: number, x: number, y: number, z: number): number;
   in_view(x: number, y: number, z: number, a: number, b: number, c: number): number;
   inspect(tile: number, x: number, y: number, z: number): number;
+  attachment(id: bigint, present: boolean): void;
   trace(
     ray: number,
     x: number,
@@ -411,6 +413,10 @@ export class VoxelRuntime {
   }
   private anchors = 0;
   private behind = false;
+  supportChanged(changed: ReadonlyMap<bigint, boolean>) {
+    for (const [id, present] of changed) this.abi.attachment(id, present);
+    this.sink?.supportChanged(changed);
+  }
   retryProjection() {
     if (this.behind && this.instance && !this.busy) this.draw(this.instance);
   }

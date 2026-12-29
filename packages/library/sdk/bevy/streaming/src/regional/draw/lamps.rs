@@ -100,12 +100,13 @@ impl Sources<'_> {
     pub fn placements(
         &mut self,
         placements: &[RegionalPlacement],
+        lost: &std::collections::BTreeSet<String>,
         generation: u64,
         live: Option<&crate::regional::voxels::Resident>,
     ) {
         let snapshot = live.map(|v| v.snapshot());
         for p in placements {
-            if !self.header.archetypes[p.archetype].lights.is_empty() {
+            if !lost.contains(&p.id) && !self.header.archetypes[p.archetype].lights.is_empty() {
                 let placement = live.and_then(|v| {
                     v.borrow_linked()
                         .owners

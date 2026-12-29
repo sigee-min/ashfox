@@ -244,7 +244,13 @@ impl AshfoxRegionalGround {
         let world = resident.snapshot();
         let trace = |y, dy| {
             world
-                .ray([bx as f64 + 0.5, y, bz as f64 + 0.5], [0., dy, 0.], 1)
+                .cast(
+                    [bx as f64 + 0.5, y, bz as f64 + 0.5],
+                    None,
+                    [0., dy, 0.],
+                    1,
+                    |id| !world.detached.contains(&id),
+                )
                 .ok()
         };
         let mut foot = f64::from(tick) * 0.5;
@@ -376,7 +382,14 @@ impl AshfoxRegionalGround {
 
     /// The placements of the shown finest tiles, in no order.
     pub fn placements(&self) -> impl Iterator<Item = &RegionalPlacement> {
-        self.tiles.values().flat_map(|t| &t.placements)
+        let lost = self
+            .cells
+            .as_ref()
+            .map(|c| c.live.load().snapshot().lost.clone());
+        self.tiles
+            .values()
+            .flat_map(|t| &t.placements)
+            .filter(move |p| !lost.as_ref().is_some_and(|ids| ids.contains(&p.id)))
     }
 
     /// How far underground a point is, from 0 to 1.
@@ -411,9 +424,15 @@ impl AshfoxRegionalGround {
             max: [x as f64 + 0.75, foot + 1.999, z as f64 + 0.75],
         };
         let resident = self.cells.as_ref()?.live.load();
-        let hit = resident
-            .snapshot()
-            .sweep(bounds, [(u - x) as f64, 0., (v - z) as f64], 1)
+        let world = resident.snapshot();
+        let hit = world
+            .cast(
+                bounds.min,
+                Some(bounds.max),
+                [(u - x) as f64, 0., (v - z) as f64],
+                1,
+                |id| !world.detached.contains(&id),
+            )
             .ok()?;
         Some(hit.is_none())
     }

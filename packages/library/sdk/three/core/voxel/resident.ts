@@ -1,5 +1,6 @@
 import {
   regionalTileKey,
+  regionalSupportOrder,
   type RegionalFragment,
   type RegionalPlacement,
   type RegionalArchetype,
@@ -541,6 +542,7 @@ export async function voxelResidents(source: RegionalSource, signal: AbortSignal
   const { arrays, tileBlocks: side } = header;
   const decks: [number, number, number, number, number, number][] = [];
   const residents: VoxelResident[] = [];
+  const placements = new Map<string, RegionalPlacement>();
   const models = new Map<number, { view: DataView; placement: RegionalPlacement }[]>(),
     names = new Map<bigint, string>();
   const sources = new Map<
@@ -595,6 +597,10 @@ export async function voxelResidents(source: RegionalSource, signal: AbortSignal
       }
       leaf.transforms = data;
       leaf.placed = owned;
+      for (const p of owned) {
+        checkVoxel(!placements.has(p.id));
+        placements.set(p.id, p);
+      }
       for (const { id, transform } of rows) {
         const placement = owned.find((p) => p.id === id)!;
         const { archetype } = placement;
@@ -621,5 +627,12 @@ export async function voxelResidents(source: RegionalSource, signal: AbortSignal
       model: id,
     });
   }
-  return { residents, names, sources, decks, removed };
+  return {
+    residents,
+    names,
+    sources,
+    decks,
+    removed,
+    order: regionalSupportOrder(placements, header),
+  };
 }

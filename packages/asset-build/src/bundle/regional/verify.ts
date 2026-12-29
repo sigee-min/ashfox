@@ -11,6 +11,7 @@ import { setImmediate as nextTurn } from 'node:timers/promises';
 import {
   regionalIndexFile,
   checkRegionalSections,
+  regionalSupportOrder,
   joinRegionalFile,
   readRegionalHeader,
   readRegionalLine,
@@ -22,6 +23,7 @@ import type {
   RegionalFileRef,
   RegionalHeader,
   RegionalPointer,
+  RegionalPlacement,
   RegionalTileRecord,
 } from '../../../../library/sdk/spec/regionalIndex';
 import { voxelInputOf } from './voxels';
@@ -75,6 +77,7 @@ const checkTile = (
   tile: RegionalTileRecord,
   bounds: RegionalHeader['bounds'],
   gate: ReturnType<typeof createWorldGate> | undefined,
+  placements: Map<string, RegionalPlacement>,
 ): Built[] => {
   const pack = named.get(tile.pack.path)!;
   checkRegionalSections(tile, bounds);
@@ -85,7 +88,7 @@ const checkTile = (
   }
   const d = tile.voxels;
   const input = d && voxelInputOf(d, (path) => named.get(path)!);
-  return gate?.(tile, pack, input) ?? [];
+  return gate?.(tile, pack, input, placements) ?? [];
 };
 
 /**
@@ -129,6 +132,7 @@ export const verifyGeneration = async (
   let gate: ReturnType<typeof createWorldGate> | undefined;
   const grounds: Omit<GroundTask, 'built'>[] = [];
   const built: Built[] = [];
+  const placements = new Map<string, RegionalPlacement>();
   for await (const line of lines) {
     if (ended) refuse('the index goes on after its end record');
     if (!header) {
@@ -145,7 +149,7 @@ export const verifyGeneration = async (
     }
     // All of it reads on this thread: a turn per tile lets a cancel arrive.
     await nextTurn(undefined, { signal });
-    built.push(...checkTile(readFiles(record.tile), record.tile, header.bounds, gate));
+    built.push(...checkTile(readFiles(record.tile), record.tile, header.bounds, gate, placements));
     claim(waiting, record.tile);
     const file = join(directory, record.tile.pack.path);
     const side = header.tileBlocks;
@@ -166,6 +170,7 @@ export const verifyGeneration = async (
     refuse('the tiles do not add up to the roots');
   }
   if (checkGround) {
+    regionalSupportOrder(placements, header);
     const tasks = grounds.map((ground) => ({ ...ground, built: supportsFor(ground, built) }));
     assertGrounds(tasks, await checkGround(tasks));
   }

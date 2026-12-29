@@ -4,7 +4,6 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
 import { verifyGeneration } from '../../../asset-build/src/bundle/regional/verify';
-import { createWorldGate } from '../../../asset-build/src/bundle/regional/gate';
 import { readAsubSubData } from '../../../library/sdk/spec/worldWire';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
 import * as regional from '../../src/compiler/world/regional';
@@ -53,6 +52,8 @@ const tamper = (directory: string, path: string, section: string, edit: Edit): v
     const parts = Object.entries<spec.RegionalRange>(record.sections).map(([name, range]) => {
       const old = next.subarray(range.offset, range.offset + range.length);
       const part = name === section ? edit(old) : old;
+      if (name === 'placements' && name === section)
+        record.placements = JSON.parse(Buffer.from(part).toString()).length;
       const { bytes: length, sha256 } = named(part);
       record.sections[name] = { offset, length, sha256 };
       offset += length;
@@ -184,6 +185,20 @@ const limits = async (published: string, root: string): Promise<void> => {
           fileOf('kit.hall', role),
           '',
           inGlb((g, p) => (g.accessors[p.attributes.TEXCOORD_0].componentType = 5126)),
+        ] as const,
+    ),
+    ...[undefined, 0, 2].map(
+      (count) =>
+        [
+          /invalid support/,
+          placed,
+          'placements',
+          (bytes: Buffer) => {
+            const rows = JSON.parse(bytes.toString());
+            const cells = Array(count ?? 0).fill(['', -1, 0, 0]);
+            rows[0].support = count === undefined ? undefined : { mode: 'contact', cells };
+            return Buffer.from(JSON.stringify(rows));
+          },
         ] as const,
     ),
     [/draws 17 times/, placed, 'placements', cubes(17 - baseDraws)],
@@ -348,9 +363,6 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
     );
   }
   const { glb } = delivery.runRegionalJob(ring.jobOf(9, 1, 1), { ...context, floorTick: floor });
-  const header = { archetypes: [] } as unknown as spec.RegionalHeader;
-  const tile = { pack: { path: 'wide' }, sections: { mesh: { offset: 0, length: glb.length } } };
-  createWorldGate(header, () => glb)(tile as unknown as spec.RegionalTileRecord, glb, undefined);
   const closed = checkRegionalGround({ mesh: glb, side, cell });
   assert.ok('floor' in closed, JSON.stringify(closed));
   const { doc, bin } = parseGlb(glb);

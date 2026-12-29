@@ -945,6 +945,14 @@ fn raise(
             picture.arrays.as_ref(),
             !open.announced && open.stream.required(key),
         );
+        if !picture.lost.is_empty() {
+            picture.clusters.attachments(
+                resident.rows.as_ref(),
+                &picture.lost,
+                &Default::default(),
+                &assets.changes,
+            );
+        }
         for (at, place, id, fixture) in tile.wanted.drain(..) {
             let design = &header.archetypes[at];
             let model = match picture.models.settled(at) {
@@ -977,6 +985,10 @@ fn raise(
                 .models
                 .fixtures(&mut entity, design, at, building, None, fixture.clone());
             if let Some(id) = id {
+                resident.placements.insert(id.clone(), entity.id());
+                if picture.lost.contains(&id) {
+                    entity.insert(Visibility::Hidden);
+                }
                 picture.models.play(at, &mut entity, &id, 0);
                 if let Some(inside) = design.interior.as_ref().filter(|i| !i.rooms.is_empty()) {
                     let light = picture.models.lighting.entry(at).or_insert_with(|| {

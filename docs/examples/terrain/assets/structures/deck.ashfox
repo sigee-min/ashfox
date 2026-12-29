@@ -1,0 +1,16 @@
+ashfox 1
+structure deck {
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/shapes" as shapes;
+  seed = 417;
+  size = (3b, 2b, 1b);
+  palette {
+    walk = solids.block_oak_planks;
+    beam = solids.block_dark_oak_planks;
+    rail = shapes.block_spruce_fence(north = true, south = true);
+  }
+  box { from = (0b, 0b, 0b); to = (2b, 0b, 0b); block = beam; }
+  set { at = (1b, 0b, 0b); block = walk; }
+  set { at = (0b, 1b, 0b); block = rail; }
+  set { at = (2b, 1b, 0b); block = rail; }
+}

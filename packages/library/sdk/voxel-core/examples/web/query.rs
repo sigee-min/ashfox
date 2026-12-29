@@ -86,6 +86,16 @@ pub extern "C" fn cell_box(tile: usize, x: i32, y: i32, z: i32, index: usize) ->
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn attachment(id: u64, present: bool) {
+    STATE.with_borrow_mut(|s| {
+        if present {
+            s.lost.remove(&id);
+        } else {
+            s.lost.insert(id);
+        }
+    });
+}
+#[unsafe(no_mangle)]
 pub extern "C" fn trace(
     ray: bool,
     x: f64,
@@ -103,18 +113,10 @@ pub extern "C" fn trace(
         let w = s.world()?;
         let v = [dx, dy, dz];
         let min = [x, y, z];
-        let Some(hit) = (if ray {
-            w.ray(min, v, mask)?
-        } else {
-            w.sweep(
-                Bounds {
-                    min,
-                    max: [a, b, c],
-                },
-                v,
-                mask,
-            )?
-        }) else {
+        let Some(hit) = w.cast(min, (!ray).then_some([a, b, c]), v, mask, |id| {
+            !s.lost.contains(&id)
+        })?
+        else {
             return Ok(0);
         };
         s.output_cell(hit.cell)?;

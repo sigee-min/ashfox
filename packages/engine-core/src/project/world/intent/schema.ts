@@ -260,6 +260,36 @@ const WORLD_FIELD_TABLE = deepFreeze({
     style: packRef(['square'], 'Pack square: its field, rings, centre and surroundings.', true),
   },
   place: {
+    mount: field(
+      {
+        valueKind: 'enum',
+        enumValues: ['floor', 'ceiling', 'north', 'east', 'south', 'west', 'floating'],
+        needs: ['at'],
+      },
+      'Contact normal, or floating for an explicit free transform.',
+    ),
+    owner: field(
+      { valueKind: 'ref', localRefs: ['place'], needs: ['at'] },
+      'The single placement carrying this contact.',
+    ),
+    search: field(
+      { valueKind: 'range', units: ['block'], min: -16383, max: 16383, needs: ['at'] },
+      'Inclusive signed vertical offsets from at, in whole blocks. Closest first, lower first on ties.',
+    ),
+    clearance: field(
+      { valueKind: 'height', units: ['block'], min: 0, max: 16383 },
+      'Free height beyond the structure, below for a ceiling mount.',
+    ),
+    join: field(
+      {
+        valueKind: 'enum',
+        enumValues: ['bridge', 'stairs', 'column', 'hanging'],
+        needs: ['start', 'end'],
+      },
+      'Join two sockets with repeated copies of the structure.',
+    ),
+    start: field({ valueKind: 'ref', needs: ['join'] }, 'First place.socket of a join.'),
+    end: field({ valueKind: 'ref', needs: ['join'] }, 'Last place.socket of a join.'),
     at: field(
       { valueKind: 'coord3', units: ['block'] },
       'Fixed world origin of one structure, in blocks from the domain centre.',
@@ -596,6 +626,15 @@ const centralNeedsLargeZone: WorldBlockRule = {
   },
 };
 
+function invalidAnchor(
+  { owner, join, mount, at, search, support }: Readonly<Record<string, unknown>>,
+  explicitSupport: boolean,
+) {
+  if (join) return !!at || explicitSupport;
+  if (mount === 'floating') return !!(owner || search || explicitSupport);
+  return support !== 'land' && (!!owner || (mount ?? 'floor') !== 'floor');
+}
+
 const zoneStates = (
   kind: 'place' | 'path' | 'plaza',
   keys: readonly string[],
@@ -604,22 +643,29 @@ const zoneStates = (
   kind,
   help,
   check: ({ name, fields, resolved, bySymbol, fail }) => {
-    if (kind === 'place' && resolved.at) {
+    if (kind === 'place' && (resolved.at || resolved.join)) {
       if (
         resolved.count !== 1 ||
         !Array.isArray(resolved.use) ||
         resolved.use.length !== 1 ||
         resolved.front ||
-        resolved.support !== 'land'
+        invalidAnchor(resolved, !!fields.support)
       )
         fail(
           'world.invalid-placement',
           `Place "${name}" needs one structure without a frontage at a fixed origin.`,
-          fields.at!.span,
-          'Use count = 1 and a single land structure.',
+          (fields.at ?? fields.join)!.span,
+          'Use one structure and one anchoring mode. Floating takes no support, owner or search.',
         );
       return;
     }
+    if (kind === 'place' && resolved.clearance !== undefined)
+      fail(
+        'world.invalid-placement',
+        'Clearance needs a fixed placement or join.',
+        fields.clearance!.span,
+        'Set at or join.',
+      );
     const zone = typeof resolved.in === 'string' ? bySymbol.get(resolved.in) : undefined;
     if (!zone) return;
     for (const key of keys) {

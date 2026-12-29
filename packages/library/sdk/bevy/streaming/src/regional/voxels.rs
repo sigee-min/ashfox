@@ -508,6 +508,7 @@ fn grid_origin(row: &RegionalPlacement, model: &RegionalArchetype) -> DVec3 {
 pub(crate) struct Instances(
     pub BTreeMap<u64, (TileKey, RegionalPlacement, Placement)>,
     pub Vec<RegionalPlacement>,
+    Vec<(String, Vec<core::Cell>)>,
 );
 impl Instances {
     pub async fn read(
@@ -516,6 +517,7 @@ impl Instances {
     ) -> Result<Arc<Self>, String> {
         let mut frames = BTreeMap::new();
         let mut decor = Vec::new();
+        let mut owned = Vec::new();
         for (&key, tile) in &index.tiles {
             let Some(d) = &tile.voxels else { continue };
             let transforms: Vec<Instance> = serde_json::from_value(d.tables["placements"].clone())
@@ -538,6 +540,7 @@ impl Instances {
             {
                 return Err("invalid structure placement".into());
             }
+            owned.extend(rows.iter().cloned());
             decor.extend(
                 rows.iter()
                     .filter(|p| {
@@ -574,7 +577,33 @@ impl Instances {
                 }
             }
         }
-        Ok(Arc::new(Self(frames, decor)))
+        let order = index
+            .header
+            .order_placements(owned)
+            .map_err(|e| e.to_string())?;
+        let ids: BTreeMap<_, _> = frames
+            .iter()
+            .map(|(&id, (_, p, _))| (p.id.as_str(), id))
+            .chain([("", 0)])
+            .collect();
+        let mut graph = Vec::new();
+        for row in order {
+            if let ashfox_bevy_foundation::regional::RegionalSupport::Contact { cells } =
+                row.support
+            {
+                let cells = cells
+                    .into_iter()
+                    .map(|(owner, x, y, z)| {
+                        Ok(core::Cell(
+                            *ids.get(owner.as_str()).ok_or("unknown contact owner")?,
+                            [x, y, z],
+                        ))
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
+                graph.push((row.id, cells));
+            }
+        }
+        Ok(Arc::new(Self(frames, decor, graph)))
     }
 }
 

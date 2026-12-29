@@ -7,6 +7,7 @@ import {
   WATER_STREAM,
   type WaterKind,
 } from '../regions';
+import { ordered } from './sites';
 import { proveRoutes } from './portal';
 import { planGround } from './columns';
 import { planFlights, type Flyer } from './flights';
@@ -87,10 +88,10 @@ export const planRegionalWorld = (input: RegionalInput): RegionalResult => {
       skippedSpacings: 0,
     };
     const zones: ZonePlan[] = [];
-    const ordered = [...input.intent.zones].sort((a, b) => (a.symbol < b.symbol ? -1 : 1));
+    const zoneOrder = [...input.intent.zones].sort((a, b) => (a.symbol < b.symbol ? -1 : 1));
     const flyers: Flyer[] = [];
     const heard: RegionalPlan['warnings'][number][] = [];
-    for (const zone of ordered) {
+    for (const zone of ordered(zoneOrder, input.intent.places)) {
       const planned = planZone(input, terrain, zone, zones, stats);
       zones.push(planned.zone);
       flyers.push(...planned.flyers);

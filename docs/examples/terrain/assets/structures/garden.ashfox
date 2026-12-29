@@ -1,0 +1,42 @@
+ashfox 1
+structure garden {
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/shapes" as shapes;
+  import "std/structure/block/trees" as trees;
+  import "std/structure/block/lighting" as lighting;
+  seed = 417;
+  size = (5b, 6b, 5b);
+  palette {
+    rim = solids.block_spruce_planks;
+    grass = solids.block_grass_block;
+    paving = shapes.block_stone_brick_slab(type = bottom);
+    wood = trees.block_cherry_log(axis = y);
+    bloom = trees.block_sakura_leaves;
+    shrub = trees.block_shrub_leaves;
+    berry = trees.block_berry_leaves;
+    rail = shapes.block_spruce_fence;
+    lamp = lighting.block_lantern(hanging = false);
+    seat = shapes.block_spruce_stairs(facing = north, half = bottom);
+  }
+  box { from = (0b, 0b, 0b); to = (4b, 0b, 4b); block = rim; }
+  box { from = (1b, 0b, 0b); to = (3b, 0b, 3b); block = grass; }
+  box { from = (1b, 1b, 2b); to = (3b, 1b, 2b); block = paving; }
+  box { from = (2b, 1b, 3b); to = (2b, 1b, 4b); block = paving; }
+  box { from = (3b, 1b, 1b); to = (3b, 3b, 1b); block = wood; }
+  set { at = (2b, 3b, 1b); block = wood; }
+  box { from = (0b, 3b, 1b); to = (1b, 3b, 1b); block = bloom; }
+  set { at = (1b, 3b, 2b); block = bloom; }
+  box { from = (1b, 4b, 0b); to = (3b, 4b, 1b); block = bloom; }
+  box { from = (2b, 4b, 2b); to = (4b, 4b, 2b); block = bloom; }
+  set { at = (4b, 4b, 1b); block = bloom; }
+  box { from = (4b, 3b, 2b); to = (4b, 3b, 3b); block = bloom; }
+  box { from = (2b, 5b, 0b); to = (3b, 5b, 1b); block = bloom; }
+  box { from = (1b, 1b, 0b); to = (2b, 1b, 0b); block = seat; }
+  box { from = (0b, 1b, 0b); to = (0b, 1b, 2b); block = rail; }
+  box { from = (4b, 1b, 0b); to = (4b, 1b, 3b); block = rail; }
+  set { at = (0b, 2b, 0b); block = lamp; }
+  set { at = (4b, 2b, 3b); block = lamp; }
+  box { from = (0b, 1b, 3b); to = (1b, 1b, 4b); block = shrub; }
+  set { at = (0b, 2b, 4b); block = berry; }
+  box { from = (3b, 1b, 4b); to = (4b, 1b, 4b); block = berry; }
+}

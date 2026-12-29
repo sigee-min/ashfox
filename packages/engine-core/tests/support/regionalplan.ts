@@ -299,7 +299,10 @@ export const checkTown = (seed: number) => {
   const under = new Set(houses.flatMap(({ footprint }) => cellsOf(footprint).map(String)));
   const floors = new Map(
     houses
-      .filter((house) => house.support !== 'water')
+      .filter(
+        (house) =>
+          input.intent.places.find((p) => p.symbol === house.blockSymbol)!.support !== 'water',
+      )
       .flatMap((h) => cellsOf(h.footprint, 1).map((at) => [String(at), h.origin.y] as const)),
   );
   const landings = new Set(houses.flatMap((h) => cellsOf(h.footprint, 2).map(String)));

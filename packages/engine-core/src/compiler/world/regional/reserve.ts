@@ -3,6 +3,7 @@
  * houses, the sight line of each door and junction, the hedge line of each lot and what earlier
  * zones hold. Which of the other cells are free depends on what asks.
  */
+import { groundPatch } from '../support';
 import type { Bounds2 } from '../frontage';
 import { contentOf } from './lookup';
 import type { LotPlan } from './lots';
@@ -62,19 +63,21 @@ export const isWater = (reserved: Reservations, x: number, z: number): boolean =
  * The height at which a cell takes a thing of this support, or null. `open` names the claims that
  * the request may share; shore is a dry cell beside water, water is the surface of the water.
  */
-export const surfaceAt = (
+export const reservedPatch = (
   reserved: Reservations,
   x: number,
   z: number,
   support: Support,
   open: number,
+  clearance = 0,
+  draft = 0,
 ): number | null => {
   const at = reserved.index(x, z);
   if (at < 0 || reserved.mask[at]! & ~open) return null;
-  const { water, usable } = reserved.ground.grid;
-  if (support === 'water') return water[at] ? reserved.ground.grid.waterLevelTicks[at]! : null;
-  if (water[at] || (support === 'land' && !usable[at])) return null;
-  return reserved.level[at]!;
+  const grid = reserved.ground.grid;
+  if (support !== 'water' && (grid.water[at] || (support === 'land' && !grid.usable[at])))
+    return null;
+  return groundPatch(grid, at, support, reserved.level[at], clearance, draft);
 };
 
 /** The side of a footprint that touches water, or null. */

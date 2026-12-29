@@ -5,6 +5,8 @@
  * find no walk turns to its next front port, or leaves its lots to the next house of the block.
  * When nothing fits the build fails with the house, the door and the obstacle.
  */
+import { rotateCardinal } from '../frontage/grid';
+import { binding } from '../support';
 import type { SourceSpan } from '../../../project/source/contract';
 import { hasValidExteriorPort, type WorldBlockIntent } from '../../../project/world/intent';
 import type { WalkCell } from '../access';
@@ -165,10 +167,15 @@ const originOf = (shape: StructureShape, rotation: QuarterTurn, box: Bounds2) =>
   return { x: box.minX - Math.min(first.x, last.x), z: box.minZ - Math.min(first.z, last.z) };
 };
 
-const siteLot = (seed: number, state: BlockState, place: number, lot: LotBoundary): SitedLot => {
+const siteLot = (
+  { input: { seed }, ground: { grid } }: LotContext,
+  state: BlockState,
+  place: number,
+  lot: LotBoundary,
+): SitedLot => {
   const member = memberAt(state, place);
   const { shape, footprints, packId, foundation } = state.members[member]!;
-  const asked = footprints[state.port[member]!]!.doors;
+  const { doors: asked, waterline } = footprints[state.port[member]!]!;
   const doors = asked.map((door) => shape.ports.find((port) => port.portId === door.portId)!);
   const box = lot.footprintBounds;
   const origin = { ...originOf(shape, lot.rotation, box), y: lot.padTick };
@@ -177,7 +184,29 @@ const siteLot = (seed: number, state: BlockState, place: number, lot: LotBoundar
     blockSymbol: state.block.symbol,
     packId,
     ordinal: place,
-    support: state.block.support,
+    binding: binding(
+      box,
+      rotateCardinal({ dx: 0, dz: 1 }, lot.rotation),
+      [origin.y, origin.y],
+      shape.maxTick,
+      state.block.support,
+      { x: 0, y: 1, z: 0 },
+      shape.bearing.flatMap((cell) => {
+        if (
+          waterline &&
+          (cell.x < waterline.minX ||
+            cell.z < waterline.minZ ||
+            cell.x >= waterline.minX + waterline.sizeX ||
+            cell.z >= waterline.minZ + waterline.sizeZ)
+        )
+          return [];
+        const { x, z } = worldCell({ origin, rotation: lot.rotation }, cell);
+        const i = (z - grid.minZ) * grid.sizeX + x - grid.minX;
+        // A shore pile bears on the wet side of the bank at the waterline.
+        const level = grid.water[i] ? grid.waterLevelTicks[i]! : origin.y;
+        return [{ x, z, y: Math.floor((level - 1) / 2) }];
+      }),
+    ),
     origin,
     rotation: lot.rotation,
     footprint: box,
@@ -296,7 +325,7 @@ export const solveLotsAndDoors = (context: LotContext): LotPlan => {
     const sites = frontage.lots.map((lot) => {
       const { symbol, place } = placeOf(lot.sourceId);
       const state = states.find((entry) => entry.block.symbol === symbol)!;
-      return siteLot(context.input.seed, state, place, lot);
+      return siteLot(context, state, place, lot);
     });
     const contacts = contactCells(context.ground, sites, context.input.seed);
     const structures = sites.map((site) => site.structure);

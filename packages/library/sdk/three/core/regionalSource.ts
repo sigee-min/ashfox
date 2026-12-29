@@ -11,6 +11,7 @@ import {
   readRegionalIndex,
   readRegionalLine,
   checkRegionalSections,
+  checkRegionalSupport,
   readRegionalCatalog,
   regionalDependencyFiles,
   readRegionalHeader,
@@ -600,6 +601,7 @@ function regionalEntryFragments(
     const bytes = parts.get('placements');
     if (!bytes) continue;
     for (const p of JSON.parse(decode(bytes)) as RegionalPlacement[]) {
+      checkRegionalSupport(p.support);
       const design = archetypes.get(p.archetype)!;
       if (!design.fragments) continue;
       const needed = selected.get(p.archetype) ?? new Set(design.fragments.distant);
@@ -710,7 +712,9 @@ export async function regionalPlacements(
     async (scope) => {
       const bytes = (await source.sections(tile, ['placements'], scope)).get('placements');
       if (!bytes) throw new Error('Missing placement range');
-      return (await source.residency.decoder.list({ bytes: bytes.slice() }, scope)).rows;
+      const { rows } = await source.residency.decoder.list({ bytes: bytes.slice() }, scope);
+      for (const p of rows) checkRegionalSupport((p as RegionalPlacement).support);
+      return rows as RegionalPlacement[];
     },
   );
   if (rows.length !== tile.placements) throw new Error('Incomplete placement range');

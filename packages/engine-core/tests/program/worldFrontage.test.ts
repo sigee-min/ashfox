@@ -35,7 +35,8 @@ const g = (fn: (x: number, z: number) => number[] = () => [1, 0, 0], n = 48): F.
   const heightTicks = Int32Array.from(at, (v) => v[1]!);
   const water = Uint8Array.from(at, (v) => v[2] ?? 0);
   const box = { minX: -n / 2, minZ: -n / 2, sizeX: n, sizeZ: n };
-  return { ...box, usable, water, heightTicks, waterLevelTicks: heightTicks };
+  const columns = Array.from(heightTicks, (high) => [{ low: -32768, high }]);
+  return { ...box, usable, water, heightTicks, waterLevelTicks: heightTicks, columns };
 };
 /** The cells joined to `from`, a half block at most between neighbours. */
 const flood = <C extends F.WalkCell>(cells: ReadonlyMap<string, C>, from: C) => {

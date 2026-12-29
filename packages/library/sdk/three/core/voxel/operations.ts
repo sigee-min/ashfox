@@ -307,13 +307,13 @@ export function bindVoxelOperations(
   linked: LinkedVoxels,
   spatial: RegionalSpatial,
   source: RegionalSource,
-  names: ReadonlyMap<bigint, string>,
-  removed: Set<string>,
+  { names, order, removed }: Awaited<ReturnType<typeof voxelResidents>>,
 ) {
   const { blockMeters: meters, tileBlocks } = source.index.header;
   const contacts = new VoxelContacts(
     linked,
     names,
+    order,
     source.index.header,
     tileBlocks,
     source.index.header.floorTick / 2,
@@ -350,7 +350,8 @@ export async function openVoxelWorld(
   try {
     const pack = await regionalPack(source, url, signal);
     const blocks = await regionalBlocksFromPack(pack, options.fetchFn, signal);
-    const { residents, names, decks, removed } = await voxelResidents(source, signal);
+    const data = await voxelResidents(source, signal);
+    const { residents, decks } = data;
     const { generation, baseDigest: digest } = spatial.revision;
     const linked = await openVoxelData(
       module,
@@ -360,7 +361,7 @@ export async function openVoxelWorld(
       signal,
     );
     runtime = linked.runtime;
-    const { operations } = bindVoxelOperations(linked, spatial, source, names, removed);
+    const { operations } = bindVoxelOperations(linked, spatial, source, data);
     return { runtime, spatial, operations, dispose };
   } catch (error) {
     dispose();

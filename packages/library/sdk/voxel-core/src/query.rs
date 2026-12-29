@@ -173,29 +173,38 @@ impl World<'_> {
     }
     /// Zero displacement tests overlap. Time is a fraction of the displacement.
     pub fn sweep(&self, bounds: Bounds, v: Point, mask: u32) -> Result<Option<Hit>, Error> {
-        bounds.check()?;
+        self.cast(bounds.min, Some(bounds.max), v, mask, |_| true)
+    }
+    pub fn ray(&self, origin: Point, v: Point, mask: u32) -> Result<Option<Hit>, Error> {
+        self.cast(origin, None, v, mask, |_| true)
+    }
+    /// A ray or box sweep through the placements present at a simulation cut.
+    pub fn cast(
+        &self,
+        min: Point,
+        max: Option<Point>,
+        v: Point,
+        mask: u32,
+        attached: impl Fn(u64) -> bool,
+    ) -> Result<Option<Hit>, Error> {
+        let bounds = Bounds {
+            min,
+            max: max.unwrap_or(min),
+        };
+        if max.is_some() {
+            bounds.check()?;
+        } else if v == [0.; 3] {
+            return Err(Error::Coordinate);
+        }
         if !v.iter().all(|x| x.is_finite()) {
             return Err(Error::Coordinate);
         }
-        self.trace(bounds, v, mask)
-    }
-    pub fn ray(&self, origin: Point, v: Point, mask: u32) -> Result<Option<Hit>, Error> {
-        if !v.iter().all(|x| x.is_finite()) || v == [0.; 3] {
-            return Err(Error::Coordinate);
-        }
-        self.trace(
-            Bounds {
-                min: origin,
-                max: origin,
-            },
-            v,
-            mask,
-        )
-    }
-    fn trace(&self, bounds: Bounds, v: Point, mask: u32) -> Result<Option<Hit>, Error> {
         let mut best = None;
         let mut path = Traversal::new(f64::INFINITY, bounds.min != bounds.max, self.budget.steps);
         for &f in &self.frames {
+            if !attached(f.id) {
+                continue;
+            }
             let b = bounds.local(f);
             let d = f.inverse_vector(v);
             let mut hit = None;

@@ -1,0 +1,27 @@
+ashfox 1
+structure tooth {
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/shapes" as shapes;
+  seed = 417;
+  size = (3b, 4b, 3b);
+  palette {
+    stone = solids.block_tuff;
+    vein = solids.block_cobblestone;
+    slope = shapes.block_cobblestone_stairs(facing = east, half = top);
+    ledge = shapes.block_cobblestone_stairs(facing = north, half = top);
+    tip = shapes.block_cobblestone_wall;
+    lip = shapes.block_cobblestone_slab(type = top);
+  }
+  box { from = (0b, 3b, 0b); to = (2b, 3b, 1b); block = stone; }
+  box { from = (1b, 3b, 2b); to = (2b, 3b, 2b); block = vein; }
+  set { at = (0b, 3b, 2b); block = lip; }
+  box { from = (1b, 2b, 0b); to = (1b, 2b, 1b); block = vein; }
+  set { at = (1b, 1b, 1b); block = stone; }
+  set { at = (0b, 1b, 1b); block = slope; }
+  set { at = (1b, 1b, 2b); block = ledge; }
+  set { at = (1b, 0b, 1b); block = ledge; }
+  box { from = (2b, 1b, 2b); to = (2b, 2b, 2b); block = tip; }
+  set { at = (1b, 2b, 2b); block = vein; }
+  set { at = (0b, 2b, 1b); block = stone; }
+  set { at = (0b, 2b, 0b); block = tip; }
+}

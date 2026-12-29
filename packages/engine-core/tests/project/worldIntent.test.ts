@@ -319,16 +319,22 @@ const run = async (): Promise<void> => {
   }
   const fj = JSON.stringify(go(B, [P, A]).intent);
   assert.equal(go(B.replace('0m;', '-0.5m;'), [P, A]).intent!.terrains[0]!.datum, -1);
+  const anchored = B.replace(
+    'count = 2; front = p; side = water; support = land;',
+    `count = 1; at = (0b, 0b, 0b); }
+     place cap { in = z; use = k.unit; count = 1; at = (-6b, 2b, 1b); turn = 3;
+       mount = west; owner = h; search = (-1b, 2b); }
+     place span { in = z; use = k.unit; count = 1; join = bridge;
+       start = h.gate; end = cap.gate; clearance = 2b;`,
+  );
+  const [cap, base, span] = go(anchored, [P, A]).intent!.places;
+  const fixed = { at: [-6, 4, 1], turn: 3, mount: 'west', owner: base!.symbol, search: [-1, 2] };
+  const joined = { join: 'bridge', start: 'h.gate', end: 'cap.gate', clearance: 4 };
+  assert.partialDeepStrictEqual(cap, fixed);
+  assert.partialDeepStrictEqual(span, joined);
   for (const blk of ['world', ...wi.WORLD_BLOCK_KINDS] as const) {
     for (const [n, sp] of Object.entries(fieldsForBlock(blk))) {
-      if (blk === 'place' && (n === 'at' || n === 'turn')) {
-        const fixed = B.replace(
-          'count = 2; front = p; side = water;',
-          'count = 1; at = (-6b, 2b, 1b); turn = 3;',
-        );
-        assert.deepEqual(go(fixed, [P, A]).intent!.places[0]![n], n === 'at' ? [-6, 4, 1] : 3);
-        continue;
-      }
+      if (blk === 'place' && (n in fixed || n in joined)) continue;
       const re = new RegExp(`(${blk} [^{]+\\{[^}]*?\\b${n}\\s*=\\s*)([^;]+)(;)`);
       const nx = sp.packRefs
         ? B.replace(new RegExp(`\\b${n} = k\\.`), `${n} = a.`)

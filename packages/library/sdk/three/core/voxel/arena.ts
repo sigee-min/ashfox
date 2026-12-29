@@ -386,10 +386,12 @@ class VoxelSlot {
       after.call(mesh, ...args);
     };
   }
-  private show() {
-    for (const [surface, mesh] of this.meshes) mesh.visible = this.live.has(surface);
+  private attached = true;
+  show(attached = this.attached) {
+    this.attached = attached;
+    for (const [surface, mesh] of this.meshes) mesh.visible = attached && this.live.has(surface);
   }
-  publish() {
+  publish(attached: boolean) {
     const old = this.live;
     if (this.geometry) {
       this.live = this.spare;
@@ -404,7 +406,7 @@ class VoxelSlot {
     this.tables.voxelCount.value = this.live.count - (this.live.trim?.source.triangles ?? 0);
     this.tables.voxelRows.value = this.live.rows;
     this.tables.voxelLight.value = this.live.light;
-    this.show();
+    this.show(attached);
     for (const mesh of this.meshes.values()) {
       mesh.geometry = this.live.geometry;
       if (!mesh.parent) this.root.add(mesh);
@@ -465,6 +467,18 @@ class VoxelArena implements VoxelPageSink {
       throw new Error('Voxel trim capacity exceeded');
     this.trims.add(source);
     return new VoxelTrimPlacement(source);
+  }
+  private readonly detached = new Set<bigint>();
+  supportChanged(changed: ReadonlyMap<bigint, boolean>) {
+    for (const [id, present] of changed) {
+      if (present) this.detached.delete(id);
+      else this.detached.add(id);
+    }
+    for (const slot of this.slots) {
+      if (!slot) continue;
+      const attached = changed.get(slot.draw.frame.id);
+      if (attached !== undefined) slot.show(attached);
+    }
   }
   carriers(placement: VoxelTrimPlacement, id: number) {
     const change = placement.carrier(id);
@@ -651,7 +665,7 @@ class VoxelArena implements VoxelPageSink {
     this.previousUpload = this.uploaded;
     for (let i = 0; i < this.count; i++) {
       const slot = this.pending[i]!;
-      slot.publish();
+      slot.publish(!this.detached.has(slot.draw.frame.id));
       const trim = this.details.get(slot.draw.frame.id);
       if (trim) {
         trim.pages.set(slot.draw.at.join(), slot.live.light.image.data as Uint8Array);

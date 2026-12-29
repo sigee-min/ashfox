@@ -1,13 +1,13 @@
 /** Decode placement lists and expand vegetation away from the renderer. The
  * byte views are exact transfers, never a neighbouring section or edit pack. */
-import type { RegionalDecoration, RegionalPlacement } from '../../spec/regionalIndex';
+import type { RegionalDecoration, RegionalSpot } from '../../spec/regionalIndex';
 
 interface RegionalDecodeInput {
   bytes: Uint8Array<ArrayBuffer>;
   grid?: { x: number; z: number; side: number; height: Int16Array<ArrayBuffer> };
 }
 
-function decodeRegionalList({ bytes, grid }: RegionalDecodeInput): RegionalPlacement[] {
+function decodeRegionalList({ bytes, grid }: RegionalDecodeInput): RegionalSpot[] {
   const list = JSON.parse(new TextDecoder().decode(bytes));
   if (!grid) return list;
   const { x, z, side, height } = grid;
@@ -18,14 +18,14 @@ function decodeRegionalList({ bytes, grid }: RegionalDecodeInput): RegionalPlace
       x: x * side + (cell % side) + 0.5,
       y: height[cell]!,
       z: z * side + Math.floor(cell / side) + 0.5,
-      turn: turns[at] as RegionalPlacement['turn'],
+      turn: turns[at] as RegionalSpot['turn'],
     })),
   );
 }
 
 type RegionalListResult = {
   id: number;
-  rows?: RegionalPlacement[];
+  rows?: RegionalSpot[];
   height?: Int16Array<ArrayBuffer>;
   error?: string;
 };

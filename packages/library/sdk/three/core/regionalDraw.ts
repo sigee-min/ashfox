@@ -18,6 +18,7 @@ import {
   type RegionalClusterRun,
   type RegionalFragment,
   type RegionalHeader,
+  type RegionalSpot,
   type RegionalPlacement,
 } from '../../spec/regionalIndex';
 import { casterSpot, casterRanges, partitionCuts, bindCasterSlots } from './regionalCasters';
@@ -164,7 +165,7 @@ export interface RegionalArchetypeModel {
   readonly own: readonly THREE.Texture[];
 }
 
-export type RegionalFragmentCover = ReadonlyMap<number, readonly RegionalPlacement[]>;
+export type RegionalFragmentCover = ReadonlyMap<number, readonly RegionalSpot[]>;
 /** Gives the materials of a model that samples no array the maps that the header lists. */
 const dress = async (
   gltf: ThreeGltf,
@@ -781,7 +782,7 @@ export const createRegionalModels = (
 const lightBacking = (
   mesh: THREE.InstancedMesh,
   design: RegionalArchetype,
-  closed: readonly RegionalPlacement[],
+  closed: readonly RegionalSpot[],
   scale: number,
   lighting: WindowLighting,
   resolve: RegionalDrawDeps['design'],
@@ -793,7 +794,7 @@ const lightBacking = (
   const rest = room;
   const radiance = windowRadiance(design, rest, scale, lighting);
   const color = mesh.geometry.getAttribute('color') as THREE.InstancedBufferAttribute;
-  const write = ({ id, turn }: RegionalPlacement, i: number) => {
+  const write = ({ id, turn }: RegionalSpot, i: number) => {
     const current = resolve(id, design);
     const posed = current.interior?.rooms[index];
     const sample =
@@ -815,14 +816,14 @@ interface InstanceSet {
   spots: readonly THREE.Matrix4[];
   /** The spots of `spots` whose room does not stand: there the backings show. */
   closed: readonly THREE.Matrix4[];
-  closedPlacements: readonly RegionalPlacement[];
+  closedPlacements: readonly RegionalSpot[];
 }
 
 /** Where a placement puts the point `pivot` of its archetype file. */
 export const regionalPlacementMatrix = (
   { blockMeters }: Pick<RegionalHeader, 'blockMeters'>,
   { pivot, fragments }: Pick<RegionalArchetype, 'pivot' | 'fragments'>,
-  { x, y, z, turn }: RegionalPlacement,
+  { x, y, z, turn }: RegionalSpot,
   out: THREE.Matrix4,
 ): THREE.Matrix4 => {
   // Quarter turns about Y; turn 1 carries +Z to +X.
@@ -987,9 +988,9 @@ class RegionalDraw {
   /** Set by a swap: the closing walls of the shown tiles may stand elsewhere now. */
   private moved = false;
   private readonly sets = new Map<number, InstanceSet>();
-  private readonly additions = new Set<RegionalPlacement>();
-  private readonly removals = new Set<RegionalPlacement>();
-  private readonly poses = new Map<RegionalPlacement, PlacementSlot>();
+  private readonly additions = new Set<RegionalSpot>();
+  private readonly removals = new Set<RegionalSpot>();
+  private readonly poses = new Map<RegionalSpot, PlacementSlot>();
   private readonly vacant = new Map<string, Set<PlacementSlot>>();
   private readonly clusters: ClusterDraw[] = [];
   private readonly relief: RegionalRelief;
@@ -1085,11 +1086,26 @@ class RegionalDraw {
     if (shown) this.shownTiles.set(key, data);
     else this.shownTiles.delete(key);
     this.moved = true;
-    this.changeSpots(data.placements, shown);
+    this.changeSpots(
+      data.placements.filter((p) => !this.lost.has(p.id)),
+      shown,
+    );
     this.changeSpots(data.plants, shown);
   }
 
-  private changeSpots(list: readonly RegionalPlacement[], shown: boolean) {
+  private lost: ReadonlySet<string> = new Set();
+  attachments(next: ReadonlySet<string>) {
+    if (this.lost === next) return;
+    for (const data of this.shownTiles.values())
+      for (const p of data.placements) {
+        if (this.lost.has(p.id) === next.has(p.id)) continue;
+        this.changeSpots([p], !next.has(p.id));
+        this.moved = true;
+      }
+    for (const key of this.fragments.keys()) this.dirty.add(key);
+    this.lost = next;
+  }
+  private changeSpots(list: readonly RegionalSpot[], shown: boolean) {
     const include = shown ? this.additions : this.removals;
     const exclude = shown ? this.removals : this.additions;
     for (const p of list) if (!exclude.delete(p)) include.add(p);
@@ -1126,7 +1142,9 @@ class RegionalDraw {
 
   /** What is placed on the shown tiles, plants aside. */
   placements(): readonly RegionalPlacement[] {
-    return [...this.shownTiles.values()].flatMap((data) => data.placements);
+    return [...this.shownTiles.values()].flatMap((data) =>
+      data.placements.filter((p) => !this.lost.has(p.id)),
+    );
   }
 
   /** Update only the moving instances. The far bucket always holds the rest pose. */
@@ -1554,7 +1572,7 @@ class RegionalDraw {
     this.clusters.length = 0;
   }
 
-  private vacancy(p: RegionalPlacement, design: RegionalArchetype) {
+  private vacancy(p: RegionalSpot, design: RegionalArchetype) {
     // Caster runs identify their source by placement id. Only that source can
     // take its rows back. Ordinary vegetation can reuse any slot of its model.
     const key = p.archetype + '/' + (design.lights?.length ? p.id : '');
@@ -1686,13 +1704,20 @@ class RegionalDraw {
     const { design } = model;
     return key < 0
       ? (this.fragments.get(key) ?? []).filter(
-          (p) => !model.fragment!.id.startsWith('interior/') || this.standing.has(p.id),
+          (p) =>
+            !this.lost.has(p.id) &&
+            (!model.fragment!.id.startsWith('interior/') || this.standing.has(p.id)),
         )
       : design.batch
         ? []
         : [...this.shownTiles.values()]
             .flatMap((data) => [...data.placements, ...data.plants])
-            .filter((placement) => placement.archetype === key && !this.near.has(placement.id));
+            .filter(
+              (placement) =>
+                !this.lost.has(placement.id) &&
+                placement.archetype === key &&
+                !this.near.has(placement.id),
+            );
   }
   private rebuild(key: number): void {
     const model = this.models.get(key);
@@ -1727,7 +1752,7 @@ class RegionalDraw {
       if (set.far[i]) set.far[i]!.renderOrder = order;
     });
     set.spots = spots;
-    const closed: RegionalPlacement[] = [];
+    const closed: RegionalSpot[] = [];
     set.closed = outside.filter((_, at) => {
       const placement = placed[at]!;
       if (this.standing.has(placement.id)) return false;

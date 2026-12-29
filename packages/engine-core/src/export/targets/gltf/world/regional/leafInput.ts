@@ -35,8 +35,17 @@ export interface TileSlice {
 const turnOf = ({ dx, dz }: CardinalDir): Placement['turn'] =>
   dz > 0 ? 0 : dx > 0 ? 1 : dz < 0 ? 2 : 3;
 
+function supportOf({ binding }: PlacedStructure | PlacedObject): Placement['support'] {
+  if (binding.mode === 'floating') return { mode: 'floating' };
+  return {
+    mode: 'contact',
+    cells: binding.contacts.map(({ owner, x, y, z }) => [owner ?? '', x, y, z]),
+  };
+}
+
 const structurePlacement = (structure: PlacedStructure): Placement => ({
   id: structure.id,
+  support: supportOf(structure),
   packId: structure.packId,
   kind: 'structure',
   anchor: [structure.origin.x + 0.5, structure.origin.z + 0.5],
@@ -57,6 +66,7 @@ const objectPlacement = (object: PlacedObject, context: RegionalContext): Placem
   const [x, z] = turned(off[0]!, off[1]!, turn);
   return {
     id: object.id,
+    support: supportOf(object),
     packId: object.packId,
     kind: object.kind,
     anchor: [(minX + maxX + 1) / 2 + x, (minZ + maxZ + 1) / 2 + z],

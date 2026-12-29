@@ -16,7 +16,7 @@ import {
   type RegionRevision,
   type RegionTerrainSpec,
 } from '../regions';
-import { terrainField, projectTerrain, type TerrainField } from './volume';
+import { terrainField, projectTerrain, surfaceRuns, type Run, type TerrainField } from './volume';
 import { contentOf } from './lookup';
 import { RegionalFailure, type RegionalPack } from './types';
 
@@ -179,9 +179,14 @@ export const sampleZone = (terrain: WorldTerrain, bounds: Bounds2): ZoneGround =
   const water = new Uint8Array(sizeX * sizeZ);
   const heightTicks = new Int32Array(sizeX * sizeZ);
   const waterLevelTicks = new Int32Array(sizeX * sizeZ);
+  const columns = new Array<readonly Run[]>(sizeX * sizeZ);
+  const surface = surfaceRuns(terrain.field.floor);
+  const projection = projectTerrain(terrain.field, tileBlocks);
+  const missing = terrain.field.clipped ? [] : undefined;
   let tiles = 0;
   for (let tz = floorDiv(minZ, tileBlocks); tz <= floorDiv(maxZ, tileBlocks); tz += 1) {
     for (let tx = floorDiv(minX, tileBlocks); tx <= floorDiv(maxX, tileBlocks); tx += 1) {
+      const rows = terrain.field.tiles.get(tx + ',' + tz);
       const tile = region(
         seed,
         spec,
@@ -189,7 +194,7 @@ export const sampleZone = (terrain: WorldTerrain, bounds: Bounds2): ZoneGround =
         NO_EDITS,
         summary,
         0,
-        projectTerrain(terrain.field, tileBlocks),
+        projection && { ...projection, height: (x, z) => projection.height(x, z) },
       );
       tiles += 1;
       const lastZ = Math.min(maxZ, tile.minZ + tileBlocks - 1);
@@ -198,7 +203,9 @@ export const sampleZone = (terrain: WorldTerrain, bounds: Bounds2): ZoneGround =
         for (let x = Math.max(minX, tile.minX); x <= lastX; x += 1) {
           const from = (z - tile.minZ) * tileBlocks + (x - tile.minX);
           const to = (z - minZ) * sizeX + (x - minX);
-          usable[to] = tile.buildable[from]!;
+          const runs = rows?.get(from) ?? missing;
+          columns[to] = runs ?? surface(tile.heights[from]!);
+          usable[to] = tile.heights[from]! > terrain.field.floor ? tile.buildable[from]! : 0;
           water[to] = tile.waterKind[from]!;
           heightTicks[to] = tile.heights[from]!;
           waterLevelTicks[to] = tile.waterLevelTicks[from]!;
@@ -206,6 +213,6 @@ export const sampleZone = (terrain: WorldTerrain, bounds: Bounds2): ZoneGround =
       }
     }
   }
-  const grid = { minX, minZ, sizeX, sizeZ, usable, water, heightTicks, waterLevelTicks };
+  const grid = { columns, minX, minZ, sizeX, sizeZ, usable, water, heightTicks, waterLevelTicks };
   return { grid, tiles };
 };

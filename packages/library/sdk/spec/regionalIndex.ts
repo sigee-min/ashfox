@@ -136,8 +136,7 @@ export interface RegionalVoxelDirectory {
   /** Definition names addressed by the zero-cuboid entries in a structure palette. */
   blocks?: string[];
   placements?: { id: string; transform: number }[];
-  /** Independent GLBs retain their placement id. Their support is (floor(x), ceil(y/2)-1,
-   * floor(z)) from the placements range. Release actors to the engine on loss of support. */
+  /** Response policy only. The placement owns the resolved support. */
   supportLoss?: { prop: 'detach'; actor: 'release' };
   size?: RegionalPoint;
   originY?: number;
@@ -796,13 +795,57 @@ export interface RegionalHeader {
   readonly flights: readonly RegionalFlight[];
 }
 
+/** Addresses use full blocks. The empty owner is terrain, measured from world zero.
+ * Otherwise use the supporting lot's unturned grid from its lowest local corner.
+ * Turn 1 maps +Z to +X. Never rotate these cells by the dependent's turn.
+ * Retain a placement until every contact is known absent. An unloaded cell is unknown.
+ * Sort by ASCII owner id then numeric X, Y, Z. A 300 by 300 foundation fits. */
+export type RegionalContact = readonly [owner: string, x: number, y: number, z: number];
+export type RegionalSupport =
+  { mode: 'floating' } | { mode: 'contact'; cells: readonly RegionalContact[] };
+const REGIONAL_CONTACT_LIMIT = 100000;
+
+export function checkRegionalSupport(s: RegionalSupport) {
+  if (s?.mode === 'floating' && Object.keys(s).length === 1) return;
+  if (
+    s?.mode !== 'contact' ||
+    Object.keys(s).length !== 2 ||
+    !Array.isArray(s.cells) ||
+    !s.cells.length ||
+    s.cells.length > REGIONAL_CONTACT_LIMIT
+  )
+    throw new Error('Invalid regional support');
+  let previous: RegionalContact | undefined;
+  for (const cell of s.cells) {
+    if (
+      !Array.isArray(cell) ||
+      cell.length !== 4 ||
+      typeof cell[0] !== 'string' ||
+      (cell[0] !== '' && !cell[0].startsWith('lot:')) ||
+      cell.slice(1).some((n) => !Number.isInteger(n) || n < -2147483648 || n > 2147483647)
+    )
+      throw new Error('Invalid support cell');
+    const [owner, x, y, z] = cell;
+    if (
+      previous &&
+      (owner < previous[0] ||
+        (owner === previous[0] && (x - previous[1] || y - previous[2] || z - previous[3]) <= 0))
+    )
+      throw new Error('Unordered support cells');
+    previous = [owner, x, y, z];
+  }
+}
+
 /**
  * One placement in the `placements` section of a tile. The finest tile that owns it holds it, and so
  * does every parent above that tile, with the same id, archetype and transform, and no mesh holds
  * any of it: among the tiles shown exactly one has each placement, however far it reaches past the
  * square of that tile.
  */
-export interface RegionalPlacement {
+export interface RegionalPlacement extends RegionalSpot {
+  readonly support: RegionalSupport;
+}
+export interface RegionalSpot {
   readonly id: string;
   readonly archetype: number;
   /** Anchor in blocks; the centre of a cell or of a footprint. */
@@ -810,6 +853,67 @@ export interface RegionalPlacement {
   readonly z: number;
   readonly y: number;
   readonly turn: 0 | 1 | 2 | 3;
+}
+
+function regionalPrerequisites(
+  p: RegionalPlacement,
+  placements: ReadonlyMap<string, RegionalPlacement>,
+  header: RegionalHeader,
+) {
+  const owners = new Set<string>();
+  if (p.support.mode === 'floating') return owners;
+  const { minTx, minTz, maxTx, maxTz } = header.bounds;
+  for (const [owner, x, y, z] of p.support.cells) {
+    if (!owner) {
+      const tx = Math.floor(x / header.tileBlocks),
+        tz = Math.floor(z / header.tileBlocks);
+      if (
+        tx < minTx ||
+        tz < minTz ||
+        tx >= maxTx ||
+        tz >= maxTz ||
+        y < Math.floor(header.floorTick / 2) ||
+        y > 16383
+      )
+        throw new Error('Invalid terrain contact for ' + p.id);
+      continue;
+    }
+    const site = placements.get(owner);
+    const size = site && header.archetypes[site.archetype]?.voxels?.size;
+    if (!size || Math.min(x, y, z) < 0 || x >= size[0] || y >= size[1] || z >= size[2])
+      throw new Error('Unknown support for ' + p.id);
+    owners.add(owner);
+  }
+  return owners;
+}
+
+/** Bind against the complete owner set once, before exposing a generation. */
+export function regionalSupportOrder(
+  placements: ReadonlyMap<string, RegionalPlacement>,
+  header: RegionalHeader,
+) {
+  const after = new Map<string, Set<string>>();
+  const waiting = new Map<string, number>();
+  const ready: RegionalPlacement[] = [];
+  for (const p of placements.values()) {
+    const owners = regionalPrerequisites(p, placements, header);
+    for (const owner of owners) {
+      const children = after.get(owner) ?? new Set<string>();
+      children.add(p.id);
+      after.set(owner, children);
+    }
+    const count = owners.size;
+    if (count) waiting.set(p.id, count);
+    else ready.push(p);
+  }
+  for (const p of ready)
+    for (const id of after.get(p.id) ?? []) {
+      const n = waiting.get(id)! - 1;
+      waiting.set(id, n);
+      if (!n) ready.push(placements.get(id)!);
+    }
+  if (ready.length !== placements.size) throw new Error('Cyclic placement support');
+  return ready;
 }
 
 /**

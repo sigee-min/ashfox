@@ -292,6 +292,28 @@ impl Clusters {
         }
     }
 
+    pub fn attachments(
+        &self,
+        tile: Option<&TileRows>,
+        lost: &std::collections::BTreeSet<String>,
+        old: &std::collections::BTreeSet<String>,
+        changes: &Changes,
+    ) {
+        let Some(tile) = tile else { return };
+        for id in old.symmetric_difference(lost) {
+            if let Some(rows) = tile.placements.get(id) {
+                for &(offset, flags) in rows {
+                    changes.storage(
+                        self.rows.as_ref().unwrap(),
+                        offset,
+                        if lost.contains(id) { 0u32 } else { flags }
+                            .to_ne_bytes()
+                            .to_vec(),
+                    );
+                }
+            }
+        }
+    }
     pub fn visibility(
         &mut self,
         tile: Option<&mut TileRows>,
@@ -467,6 +489,7 @@ impl Clusters {
                                             1
                                         } << 30),
                                     binding,
+                                    None,
                                 ));
                         }
                     }
@@ -499,6 +522,7 @@ impl Clusters {
 
         let mut draws = Vec::new();
         let mut animated = Vec::new();
+        let mut placements = HashMap::<String, Vec<(u64, u32)>>::new();
         self.retired.retain(|(span, done)| {
             if !done.load(Ordering::Acquire) {
                 return true;
@@ -566,7 +590,8 @@ impl Clusters {
                 let mut min = Vec3::splat(f32::INFINITY);
                 let mut max = Vec3::splat(f32::NEG_INFINITY);
                 let mut ranges = Vec::new();
-                for &(place, row, ref fixture, state, binding) in ordered.by_ref().take(block.len())
+                for &(place, row, ref fixture, state, binding, ref owner) in
+                    ordered.by_ref().take(block.len())
                 {
                     // Stereographic projection keeps all three rotation axes in the
                     // existing row, including half turns without cancellation.
@@ -575,6 +600,12 @@ impl Clusters {
                     // Each span contains at most 127 instances. Store the distance
                     // to its header so moving rows keep both light channels.
                     let flags = slots.len() as u32 | state;
+                    if let Some(id) = owner {
+                        placements
+                            .entry(id.clone())
+                            .or_default()
+                            .push((span.offset() + 32 * slots.len() as u64 + 28, flags));
+                    }
                     let center = place.transform_point(row.bounds.center.into()) + delta;
                     let half = Mat3::from_quat(place.rotation).abs()
                         * Vec3::from(row.bounds.half_extents)
@@ -690,6 +721,7 @@ impl Clusters {
             draws,
             moving: groups.moving,
             animated,
+            placements,
         })
     }
 }
@@ -800,6 +832,7 @@ struct Draw {
     bounds: Aabb,
 }
 pub(super) struct TileRows {
+    placements: HashMap<String, Vec<(u64, u32)>>,
     pub(super) animated: Vec<([i32; 3], usize, Transform, u64, u32, u32)>,
     root: Entity,
     shown: Option<Entity>,
@@ -813,6 +846,7 @@ type Entries<'a> = Vec<(
     Option<LightOwnerId>,
     u32,
     Option<([i32; 3], usize, Transform)>,
+    Option<String>,
 )>;
 #[derive(Default)]
 struct Groups<'a> {
@@ -830,7 +864,7 @@ impl<'a> Groups<'a> {
     ) {
         let index = self.moving.len();
         if shape.rows.iter().any(|r| r.driver.is_some()) {
-            self.moving.push((at, place, id, fixture.clone()));
+            self.moving.push((at, place, id.clone(), fixture.clone()));
         }
         for row in &shape.rows {
             let driver = row.driver.map(|d| (index, d, row.source));
@@ -850,6 +884,7 @@ impl<'a> Groups<'a> {
                         .map(|(instance, source)| LightOwnerId(instance, source)),
                     255 << 7,
                     None,
+                    id.clone(),
                 ));
         }
     }

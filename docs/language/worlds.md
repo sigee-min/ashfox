@@ -144,11 +144,46 @@ The structure supplies its door. Set `lanes` for clear width and `clearance` for
 headroom. Defaults are one cell and two blocks. A step needs this space above
 the higher floor on both sides.
 
-To position a structure precisely, set `count = 1` and `at = (x, y, z)` in blocks
-on its `place`. This places local cell (0, 0) at the given world X and Z with
-ground at Y. Optional `turn` counts quarter turns from south toward east.
-The footprint must fit its zone. Omit `front` and `side`. Written cells, including
-explicit air, replace terrain. Unwritten gaps and protected rock remain.
+#### Choose a support
+
+Give one structure `count = 1` and a world origin `at = (x, y, z)` in blocks. X and Z
+locate local cell (0, 0). Y sets the local ground datum. `turn` rotates from south
+toward east in quarter turns. The footprint must fit its zone. Omit `front` and `side`.
+
+The default `mount = floor` requires a bearing surface under the structure.
+For a terrain floor, use `support = water` to match the waterline at Y or
+`support = shore` to straddle dry ground and water up to one block below Y.
+Use `ceiling` for downward growth or `north`, `east`, `south`, `west` for the
+outward normal of a wall. Carve space before placing a cellar. `clearance` adds free
+height above the asset, below a ceiling mount, or on both sides of a floating asset. A search such as `search = (-2b, 3b)`
+tries faces within those signed offsets from Y, nearest first and lower first on ties.
+Without a search the height must match exactly. Name one supporting placement with
+`owner` to stand on its roof or hang from its wall. Cycles and ambiguous owners fail.
+
+```text
+place orchard {
+  in = keep; use = p.garden; count = 1;
+  at = (-45b, 43b, -2b); owner = citadel;
+}
+place skywalk {
+  in = keep; use = p.deck; count = 1; join = bridge;
+  start = outpost.gate; end = citadel.gate; clearance = 2b;
+}
+```
+
+For a free transform write `mount = floating` with `at`. Omit `owner`, `support` and
+`search`. Bounds and clearance still apply. A failed search stops the build.
+
+A join takes the place of `at` and `turn`. Give `start` and `end` as `place.socket` names
+of exterior entries. The planner aligns the part's +Z axis and repeats it to fill
+the gap exactly. Use `bridge` or `hanging` between opposing level entries, `stairs`
+for a change of at most one block per step, or `column` between vertically aligned
+landings. Keep both landings clear.
+
+A contact records 1 to 100,000 distinct full-block cells sorted by owner ID, X, Y and Z.
+Terrain uses signed world coordinates. A supporting structure uses its unturned grid
+from its lowest corner. Removing the last supporting cell releases the placement.
+Restoring a contact restores support. An unloaded cell is unknown.
 
 #### Blend terrain sources
 
@@ -263,7 +298,7 @@ Structures.
   side is the one nearer water; where neither is nearer, both count as the land side.
 - `support`: `land`, `shore` or `water`. A `shore` structure stands partly over water.
 
-Every outside door gets a walk to the street; a structure without one is only placed.
+For street lots, every outside door gets a walk to the street. A structure without one is only placed.
 A door needs ground in front of it. Give the structure a floor or a step outside the door.
 A structure on water gets no walk.
 
