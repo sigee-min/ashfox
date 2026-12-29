@@ -194,6 +194,8 @@ export interface BayGlazingFootprint {
 
 export interface StructureOpeningMeta {
   readonly aperture?: string;
+  /** Faces out of the enclosed room. The authored wall still identifies the facade. */
+  readonly side: CardinalFacing;
   readonly kind: 'door' | 'window' | 'arch' | 'bay_window' | 'arcade';
   readonly room: string;
   readonly wall: CardinalFacing;

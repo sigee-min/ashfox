@@ -303,9 +303,9 @@ const clipOpening = (
   ];
   if (from.some((n, i) => n > to[i]!)) return;
   const part = { ...op, from, to };
-  return owner.enclosed
-    ? { part, room: owner, peer: wall.peer, side: op.wall }
-    : { part, room: wall.peer, peer: null, side: OPPOSITE[op.wall] };
+  if (owner.enclosed) return { part, room: owner, peer: wall.peer };
+  if (wall.peer) part.side = OPPOSITE[op.wall];
+  return { part, room: wall.peer, peer: null };
 };
 
 // Split only the unoccupied remainder of the slab cell. The solved mesh recipe
@@ -483,12 +483,12 @@ export const resolveRoomGeometry = (
     for (const wall of owner.walls) {
       const opening = clipOpening(owner.room, op, wall);
       if (!opening) continue;
-      const { part, room, peer, side } = opening;
+      const { part, room, peer } = opening;
       if (!room) {
         openings.push(part);
         continue;
       }
-      const record = openingRecord(grid, part, side, peer ? idOf(peer) : EXTERIOR);
+      const record = openingRecord(grid, part, part.side, peer ? idOf(peer) : EXTERIOR);
       const resolved = resolveRoomGlazing(catalog, grid, room, part, record, !peer);
       boundaries.get(room.name)!.openings.push(resolved.record);
       openings.push({
@@ -501,7 +501,7 @@ export const resolveRoomGeometry = (
       if (peer)
         boundaries
           .get(peer.name)!
-          .openings.push(openingRecord(grid, part, OPPOSITE[op.wall], idOf(room)));
+          .openings.push(openingRecord(grid, part, OPPOSITE[part.side], idOf(room)));
     }
   }
   const roomRecords = rooms.map((room): StructureRoomRecord => {

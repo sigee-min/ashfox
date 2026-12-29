@@ -117,10 +117,10 @@ export const OUTWARD: Readonly<Record<string, CardinalDir>> = deepFreeze({
 });
 
 const doorPorts = ({ openings }: WorldSolvedStructure): WorldExteriorPort[] => {
-  const doors = openings
+  return openings
     .filter((opening) => opening.kind === 'door')
-    .map<WorldExteriorPort>(({ room, wall, from, to, connectsRooms }, index) => {
-      const outward = OUTWARD[wall]!;
+    .map<WorldExteriorPort>(({ room, wall, side, from, to, connectsRooms }, index) => {
+      const outward = OUTWARD[side]!;
       // The width runs along (-dz, dx), so the cell is the end where that run starts.
       const x = outward.dz > 0 ? to[0] : from[0];
       const z = outward.dx < 0 ? to[2] : from[2];
@@ -133,7 +133,6 @@ const doorPorts = ({ openings }: WorldSolvedStructure): WorldExteriorPort[] => {
         exterior: !connectsRooms,
       };
     });
-  return doors;
 };
 
 /** "export surface name : type" is a design of an asset module, not an export of a pack. */

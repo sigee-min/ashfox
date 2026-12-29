@@ -305,6 +305,23 @@ const run = async (): Promise<void> => {
     assert.throws(digest, /world\.missing-source|is missing/);
     put(path, source);
   }
+  for (const name of ['hall', 'court', 'reversed']) {
+    const input = inputOf(
+      1,
+      `place a { in = core; use = m.${name}; count = 1; at = (0b, 40b, 4b); turn = 1; mount = floating; }
+      place b { in = core; use = m.${name}; count = 1; at = (24b, 40b, -4b); turn = 3; mount = floating; }
+      place span { in = core; use = m.deck; count = 1; join = bridge; start = a.gate; end = b.gate; }`,
+    );
+    const result = regional.planRegionalWorld(input);
+    if (name === 'reversed')
+      assert.match(result.ok ? '' : result.error.message, /unique exterior socket/);
+    else assert.ok(result.ok, result.ok ? '' : name + ': ' + result.error.message);
+    const ports = input.intent.places.find((p) => p.name === 'a')!.use[0]!.ports!;
+    assert.deepEqual(
+      ports.map((p) => [p.outward, ...p.cell, p.widthBlocks, p.heightTicks]),
+      [[{ dx: 0, dz: 1 }, 5, 2, 7, 3, 4]],
+    );
+  }
 };
 
 registerTest(run());

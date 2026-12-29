@@ -113,6 +113,7 @@ export interface WorldSolvedStructure {
     readonly kind: string;
     readonly room: string;
     readonly wall: CardinalFacing;
+    readonly side: CardinalFacing;
     readonly from: readonly [number, number, number];
     readonly to: readonly [number, number, number];
     readonly connectsRooms?: readonly string[];
