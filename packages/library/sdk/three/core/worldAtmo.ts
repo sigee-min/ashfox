@@ -35,6 +35,7 @@ import { WorldCascades } from './worldCascades';
 import { refreshWorldTransform, resolveCameraWorldPosition, WorldFrameClock } from './worldFrame';
 import {
   blendRainMistInto,
+  cameraScale,
   clamp01,
   computeCsmSplits,
   computeWorldFogDensity,
@@ -1461,9 +1462,9 @@ interface WorldAtmoMeta {
   readonly worldState?: AshfoxWorldStateMeta;
 }
 
-export const sceneExposure = (root: THREE.Object3D | null) => {
-  const base = worldCameraCompensation(root);
-  return base === undefined || !root ? base : base + (getWorldLighting(root)?.rooms.ev ?? 0);
+export const sceneExposure = (root: THREE.Object3D | null, camera?: THREE.Camera, cut = false) => {
+  const base = worldCameraCompensation(root) ?? 0;
+  return base + (root && camera ? (getWorldLighting(root)?.rooms.shift(camera, cut) ?? 0) : 0);
 };
 
 const createSkyPrecomputedUniforms = () => ({
@@ -1733,7 +1734,7 @@ export function createAshfoxWorldAtmosphere(
     (worldRoot?.userData as { worldMeta?: WorldAtmoMeta } | undefined)?.worldMeta;
   const sceneUd = scene.userData as {
     __ashfoxStage?: string;
-    __ashfoxPreExposure?: number;
+    __ashfoxStageEv?: number;
     __ashfoxAtmosphereProfile?: boolean;
     __ashfoxAerial?: AshfoxAerialUniforms;
   };
@@ -1778,9 +1779,9 @@ export function createAshfoxWorldAtmosphere(
     fog: THREE.Scene['fog'];
     host: ReturnType<typeof readHostState> | null;
   } | null = null;
-  const syncExposure = (): void => {
-    const ev = sceneExposure(worldRoot);
-    if (renderer && ev !== undefined) renderer.toneMappingExposure = 2 ** ev;
+  const syncExposure = (camera?: THREE.Camera): void => {
+    const shift = sceneExposure(worldRoot, camera);
+    if (renderer) renderer.toneMappingExposure = cameraScale(sceneUd.__ashfoxStageEv, shift);
   };
   let worldRoot: THREE.Object3D | null = null;
   let sunIntensity = 0;
@@ -1954,8 +1955,7 @@ export function createAshfoxWorldAtmosphere(
       p.horizonDaylight,
       tier,
     );
-    lampHazeUniforms.uAshfoxRoomLight.value.x = p.schedule.preExposure;
-    sceneUd.__ashfoxPreExposure = p.schedule.preExposure;
+    sceneUd.__ashfoxStageEv = p.schedule.stageEv;
     sceneUd.__ashfoxStage = resolved.stage;
     sceneUd.__ashfoxAtmosphereProfile = metaProfile;
     fog = syncFogAndClear(
@@ -1967,6 +1967,7 @@ export function createAshfoxWorldAtmosphere(
       p.rainHaze,
     );
     if (attached && enabled && renderer && !entering) {
+      syncExposure();
       renderer.setClearColor(fog.color, 1);
       skyLut.ensureBaked(renderer);
     }
@@ -2083,7 +2084,7 @@ export function createAshfoxWorldAtmosphere(
       worldRoot = null;
       fog = null;
       lighting.clear();
-      delete sceneUd.__ashfoxPreExposure;
+      delete sceneUd.__ashfoxStageEv;
       skyLut.dispose();
       visibility.detach(csm);
       cascades.dispose();
@@ -2106,8 +2107,7 @@ export function createAshfoxWorldAtmosphere(
         scene.environment = lighting.texture ?? scene.environment;
       }
       if (worldRoot) getWorldLighting(worldRoot)?.update(camera, delta, lampHazeUniforms);
-      syncExposure();
-      dome.expose(renderer);
+      syncExposure(camera);
       skyU.uTime.advance(delta);
       if (ownsWetness && delta > 0) wetness.update(delta);
       syncWetnessUniforms(wetnessUniforms, wetness);

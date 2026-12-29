@@ -18,6 +18,7 @@ uniform vec4 uAshfoxCloudFieldWindow;
 uniform sampler2D uAshfoxCloudFieldTex;
 uniform float uAshfoxCloudFieldReady;
 uniform vec4 uAshfoxSunVisDir;
+uniform float toneMappingExposure;
 uniform vec3 uAshfoxSunVisSunColor;
 uniform vec4 uAshfoxShaftParams;
 uniform mat4 uInvProjection;
@@ -147,5 +148,5 @@ void main() {
   // Preserve foreground/midground silhouette shade contrast while open sky and air gaps hold full shafts.
   float occlDistFade = mix(0.08, 1.0, smoothstep(24.0, 88.0, linearDepthM));
   vec3 radiance = uAshfoxSunVisSunColor * (scatterAcc * 3.4 * occlDistFade) * daylightGate;
-  gl_FragColor = vec4(radiance, linearDepthM);
+  gl_FragColor = vec4(radiance * toneMappingExposure, linearDepthM);
 }

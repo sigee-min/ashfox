@@ -25,10 +25,10 @@ export async function run(arg: { fixture: any; cameraSpawn: any }) {
   const world = exposed.world;
   world.attachAtmosphere(renderer, expCam);
   const stageExposures: number[] = [];
-  for (const stage of ['golden_hour', 'noon', 'night'] as const) {
+  for (const [stage, index] of [['golden_hour', 2], ['noon', 1], ['night', 3]] as const) {
     world.setTimeStage(stage);
     world.render(expCam);
-    stageExposures.push(renderer.toneMappingExposure);
+    stageExposures.push(Math.log2(1.2 * renderer.toneMappingExposure) + world.root.userData.worldMeta.atmosphere.photometry[index].ev100);
   }
   world.dispose();
   const restoredExposure = renderer.toneMappingExposure;
@@ -47,7 +47,7 @@ export async function run(arg: { fixture: any; cameraSpawn: any }) {
 `,
     { fixture: await regionalFixture(), cameraSpawn },
   );
-  assert.deepEqual(res.stageExposures, [2 ** 127, 2 ** 127, 2 ** 127]);
+  eqVec(res.stageExposures, [127, 127, 127], 'stage compensation');
   assert.equal(res.restoredExposure, 1);
   eqVec(res.standalone, [512, 0.4, 0.5, 9, 2, 4, 0.2, 3, 2.5, 1.25, 0.625], 'standalone');
   assert.equal(res.glErr, 0);

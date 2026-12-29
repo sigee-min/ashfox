@@ -211,7 +211,6 @@ function updatePointSlot(
   outdoorLevel: number,
   elapsed: number,
   blend: number,
-  schedule: ResolvedLightSchedule | undefined,
   slotMap: LightKeyTable<PointSlot>,
 ) {
   const entry = slot.entry;
@@ -232,7 +231,7 @@ function updatePointSlot(
   const phase = elapsed * 3.3 + source.phase;
   const flicker = 1 + (data.flicker ?? 0) * (Math.sin(phase) * 0.7 + Math.sin(phase * 2.63) * 0.3);
   lampChromaticity(slot.light.color.set(data.color));
-  slot.light.intensity = data.intensity * slot.power * flicker * (schedule?.preExposure ?? 1);
+  slot.light.intensity = data.intensity * slot.power * flicker;
 }
 
 type WorldLightingOptions = NonNullable<AshfoxRegionalWorldLoadOptions['lighting']> & {
@@ -359,11 +358,6 @@ function reconcilePointSlots(
 export function worldCameraCompensation(root: THREE.Object3D | null): number | undefined {
   const meta = root?.userData.worldMeta;
   return meta?.cameraSpawn?.camera?.exposure.targetEv ?? meta?.atmosphere?.exposureEv;
-}
-
-function peakLightExposure(root: THREE.Object3D, schedule?: ResolvedLightSchedule) {
-  if (!schedule) return 1;
-  return schedule.preExposure * 2 ** (schedule.maxShift + (worldCameraCompensation(root) ?? 0));
 }
 
 function demoteShadowOwner(
@@ -508,9 +502,8 @@ export function createWorldLighting(
       const outdoor = resolvedSchedule?.emissionLevel ?? windowNightLevel(stage);
       const fixtures = index.roomFixtures;
       const residents = count - impactShare(count, options?.reserve);
-      const peak = peakLightExposure(root, resolvedSchedule);
       selection.roomLighting = rooms.texture !== null;
-      const nearby = rankNearbyLights(index, location, ahead, residents, outdoor, selection, peak);
+      const nearby = rankNearbyLights(index, location, ahead, residents, outdoor, selection);
       if (!nearby) return clearSlots();
       resetQueues();
       let nonShadowEmpty = count;
@@ -590,7 +583,7 @@ export function createWorldLighting(
       pointShadows.advance(initial === 'still');
       initial = undefined;
       for (const slot of slots) {
-        updatePointSlot(slot, outdoor, lightTime.value, blend, resolvedSchedule, slotMap);
+        updatePointSlot(slot, outdoor, lightTime.value, blend, slotMap);
         if (slot.shadowSlot) {
           const lit =
             !!slot.ranked && slot.light.intensity > 0 && isShadowEligible(slot.ranked.source);
@@ -599,8 +592,8 @@ export function createWorldLighting(
       }
       impacts.update(slots, location, dt);
       syncLampRooms(slots, lamps);
-      rooms.update(root, location, dt, lamps, fixtures, resolvedSchedule, lightTime.value);
-      impacts.illuminate(resolvedSchedule?.preExposure ?? 1);
+      rooms.update(root, camera, location, dt, lamps, fixtures, resolvedSchedule, lightTime.value);
+      impacts.illuminate();
     },
     dispose() {
       impacts.clear();

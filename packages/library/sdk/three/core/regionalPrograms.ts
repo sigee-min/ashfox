@@ -9,7 +9,69 @@
  * a current program that no longer exists.
  */
 import * as THREE from 'three';
-import { withRenderState } from './adapter';
+import { threeAdapter, withRenderState } from './adapter';
+
+// Three uploads toneMappingExposure for each program, including linear targets.
+// Keep the display shader's own exposure when rendering directly to the canvas.
+const forwardPrograms = new WeakSet<THREE.Material['onBeforeCompile']>();
+function bindForwardExposure(material: THREE.Material) {
+  const hooks = threeAdapter().materialHooks;
+  const { compile, cacheKey } = hooks.read(material);
+  if (
+    (compile && forwardPrograms.has(compile)) ||
+    material instanceof THREE.RawShaderMaterial ||
+    material.userData.ashfoxWater ||
+    material.name === 'world_sky'
+  )
+    return;
+  // GI and relief wrap a prewarmed hook. Keep their composed program key stable.
+  if (cacheKey?.call(material).includes('|camera-linear')) {
+    if (compile) forwardPrograms.add(compile);
+    return;
+  }
+  const base = cacheKey === hooks.readDefaults().cacheKey ? compile?.toString() : undefined;
+  const expose: THREE.Material['onBeforeCompile'] = function (
+    this: THREE.Material,
+    shader,
+    renderer,
+  ) {
+    compile?.call(this, shader, renderer);
+    // Built-in materials write through <opaque_fragment>. The adapter expands
+    // includes after onBeforeCompile, so wrap main, including early returns.
+    shader.fragmentShader = `#ifndef TONE_MAPPING
+uniform float toneMappingExposure;
+#define main ashfoxPhysicalMain
+#endif
+${shader.fragmentShader}
+#ifndef TONE_MAPPING
+#undef main
+void main() {
+  ashfoxPhysicalMain();
+  gl_FragColor.rgb *= toneMappingExposure;
+}
+#endif`;
+  };
+  forwardPrograms.add(expose);
+  hooks.install(material, {
+    compile: expose,
+    cacheKey() {
+      return (base ?? cacheKey?.call(this)) + '|camera-linear';
+    },
+  });
+  material.needsUpdate = true;
+}
+
+export function prepareForwardExposure(obj: THREE.Object3D) {
+  if (
+    obj instanceof THREE.Mesh ||
+    obj instanceof THREE.Points ||
+    obj instanceof THREE.Sprite ||
+    obj instanceof THREE.Line
+  ) {
+    if (Array.isArray(obj.material)) obj.material.forEach(bindForwardExposure);
+    else bindForwardExposure(obj.material);
+  }
+}
 
 /** `COMPLETION_STATUS_KHR` of `KHR_parallel_shader_compile`: whether a link has ended. */
 const COMPLETION_STATUS = 0x91b1;
@@ -369,6 +431,7 @@ class RegionalPrograms {
 
   surface(holder: THREE.Object3D, camera: THREE.Camera) {
     const { renderer, scene } = this;
+    holder.traverse(prepareForwardExposure);
     // Already mounted. Gather the lights from the scene only, without compiling the host's meshes.
     const batch = new THREE.Group();
     batch.visible = false;

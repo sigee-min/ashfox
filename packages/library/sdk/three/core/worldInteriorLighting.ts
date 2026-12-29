@@ -585,15 +585,18 @@ const meter = (
   let energy = 0;
   if (room) {
     const sky = lamps?.uAshfoxRoomSky.value;
-    energy = (room.flux * schedule.preExposure) / room.surface + (sky ? room.sky * luma(sky) : 0);
+    energy = room.flux / room.surface + (sky ? room.sky * luma(sky) : 0);
     for (const { light, entry } of slots)
       if (!entry?.source.data.room && light.visible && room.box.containsPoint(light.position))
         energy += (4 * Math.PI * light.intensity * luma(light.color)) / room.surface;
     energy *= room.returnGain;
   } else energy = incidentAt(eye, slots);
-  const max =
-    floor === undefined ? schedule.maxShift : -Math.log2(1.2 * schedule.preExposure) - floor;
-  return THREE.MathUtils.clamp(Math.log2(Math.PI / energy), schedule.minShift, max);
+  const max = floor === undefined ? schedule.maxShift : schedule.stageEv - floor;
+  return THREE.MathUtils.clamp(
+    schedule.stageEv + Math.log2((1.2 * Math.PI) / energy),
+    schedule.minShift,
+    max,
+  );
 };
 
 export interface RoomPlacement {
@@ -733,7 +736,7 @@ export const windowRadiance = (
           lampChromaticity(tint.set(lamp.color)).multiplyScalar(lamp.intensity * source.fraction),
         );
     }
-    color.multiplyScalar(WALL_CEILING_REFLECTANCE * (schedule?.preExposure ?? 1));
+    color.multiplyScalar(WALL_CEILING_REFLECTANCE);
     if (day) {
       sun.fromArray(day.direction).applyAxisAngle(THREE.Object3D.DEFAULT_UP, (-turn * Math.PI) / 2);
       const projected = openings.reduce((sum, n) => sum + Math.max(0, sun.dot(n)), 0);
@@ -749,6 +752,12 @@ export const windowRadiance = (
   };
 };
 
+function adaptView(ev: number, target: number, dt: number) {
+  if (dt === 0) return target;
+  if (dt > 0) ev = THREE.MathUtils.damp(ev, target, target > ev ? 2 : 4, dt);
+  return Math.abs(ev - target) < 1e-4 ? target : ev;
+}
+
 export const createRoomLight = (
   getSlots: () => Sources,
   darkFloor?: (eye: THREE.Vector3) => number | undefined,
@@ -761,8 +770,7 @@ export const createRoomLight = (
   const previous: (RankedLight | undefined)[] = [];
   let cell = 0;
   let meteredRoom: Room | boolean = false;
-  let ev = 0;
-  let target = 0;
+  const views = new WeakMap<THREE.Camera, { ev: number; target: number }>();
   const frame = new THREE.Matrix4();
   return {
     frame,
@@ -786,14 +794,15 @@ export const createRoomLight = (
     get meteredRoom(): object | boolean {
       return meteredRoom;
     },
-    resetExposure() {
-      ev = target;
-    },
-    get ev() {
-      return ev;
+    shift(camera: THREE.Camera, cut = false) {
+      const view = views.get(camera);
+      if (!view) return 0;
+      if (cut) view.ev = view.target;
+      return view.ev;
     },
     update(
       root: THREE.Object3D,
+      camera: THREE.Camera,
       eye: THREE.Vector3,
       dt: number,
       lamps: LampHazeUniforms | undefined,
@@ -808,7 +817,7 @@ export const createRoomLight = (
       windows.schedule = schedule;
       frame.copy(root.matrixWorld).invert();
       if (lamps) {
-        lamps.uAshfoxRoomLight.value.set(schedule?.preExposure ?? 1, time);
+        lamps.uAshfoxRoomTime.value = time;
         lamps.uAshfoxLampFrame.value = frame;
         lamps.uAshfoxRooms.value = table?.texture ?? null;
         lamps.uAshfoxRoomCell.value = cell;
@@ -816,10 +825,12 @@ export const createRoomLight = (
       const room = rooms.find((r) => insideRoom(r, eye));
       const floor = darkFloor?.(eye);
       meteredRoom = room ?? floor !== undefined;
-      target = meter(room, lamps, slots, eye, floor, schedule);
-      if (dt > 0) ev = THREE.MathUtils.damp(ev, target, target > ev ? 2 : 4, dt);
-      else if (dt === 0) ev = target;
-      if (Math.abs(ev - target) < 1e-4) ev = target;
+      const target = meter(room, lamps, slots, eye, floor, schedule);
+      const view = views.get(camera);
+      if (view) {
+        view.target = target;
+        view.ev = adaptView(view.ev, target, dt);
+      } else views.set(camera, { ev: target, target });
     },
     dispose() {
       table?.texture.dispose();

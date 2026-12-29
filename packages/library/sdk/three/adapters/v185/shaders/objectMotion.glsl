@@ -184,6 +184,8 @@ uniform float uHasRoughnessMap;
 uniform sampler2D uRoughnessMap;
 uniform float uHasEmissiveMap;
 uniform sampler2D uEmissiveMap;
+uniform vec3 uReceiverColor;
+uniform float toneMappingExposure;
 uniform vec3 uEmissiveColor;
 uniform float uEmissiveIntensity;
 uniform float uIsTransparent;
@@ -244,7 +246,10 @@ void main() {
 
   outDepthNormal = vec4(n, depthM);
   outMaterial = vec4(clamp(rough, 0.04, 1.0), puddle, reflectMask, uIsWater > 0.5 ? 0.0 : uStaticAo);
-  outEmissive = vec4(em, emMask);
+  // A receiver never consumes emission as reflectance. Reuse its otherwise empty RGB.
+  vec3 receiver = uReceiverColor;
+  if (uHasMap > 0.5) receiver *= texture(uMap, vUv).rgb;
+  outEmissive = vec4(emMask > 0.5 ? em * toneMappingExposure : receiver, emMask);
   outVelocity = vec4(motionUv, clamp(reactive, 0.0, 1.0), 0.0);
 }
 

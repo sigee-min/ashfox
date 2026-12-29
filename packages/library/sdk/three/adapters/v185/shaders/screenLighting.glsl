@@ -70,6 +70,7 @@ uniform int uAshfoxRayShadowRays;
 uniform int uAshfoxAreaLightCount;
 uniform vec4 uAshfoxAreaLightPosRadius[8];
 uniform vec4 uAshfoxAreaLightColorExt[8];
+uniform float toneMappingExposure;
 uniform vec3 uAshfoxRaySunColor;
 
 in vec2 vUv;
@@ -230,10 +231,6 @@ void main() {
   float areaShadowVis = 1.0;
   float ddaResolvedFrac = 0.0;
   vec3 ddaRad = vec3(0.0);
-  vec3 cBase = max(texture(uSceneColorTex, vUv).rgb, vec3(0.0));
-  float cLum = ashfoxSlLuma(cBase);
-  // Dark-safe receiver reflectance prevents black objects (iron lanterns, railings) from turning silver.
-  vec3 recvAlb = (cLum > 1e-4 ? clamp(cBase / cLum, vec3(0.0), vec3(2.0)) : vec3(0.0)) * min(0.85, cLum * 2.2);
 #ifdef ASHFOX_VOXEL_DDA_AVAILABLE
   if (uAshfoxRayReady > 0.5 && uAshfoxRayMaxSteps > 0) {
     vec3 worldPos = (uInvView * vec4(viewPos, 1.0)).xyz;
@@ -286,15 +283,7 @@ void main() {
       }
       if (resolvedRays > 0.5) {
         ddaResolvedFrac = resolvedRays / float(uAshfoxRayGiRays);
-        ddaRad = giRayAccum / resolvedRays;
-        vec3 probePos = worldPos - worldNorm * 0.35;
-        ivec3 recvCell = ivec3(floor(probePos));
-        ivec3 recvBrick = ivec3(floor(vec3(recvCell) * 0.125));
-        int recvSlot = ashfoxRayBrickLookup(recvBrick);
-        if (recvSlot >= 0) {
-          vec4 recvGeom = texelFetch(uAshfoxRayGeom3D, ashfoxRayPoolTexel(recvSlot, recvCell - recvBrick * 8), 0);
-          if (recvGeom.a >= 0.5) recvAlb = recvGeom.rgb;
-        }
+        ddaRad = toneMappingExposure * giRayAccum / resolvedRays;
       }
     }
     // 2. Finite lantern & window emitter area shadows (top-2 contributing emitters per pixel).
@@ -345,14 +334,15 @@ void main() {
   // Single normalized partition across R3 DDA, confidence-weighted W2-C SSGI, and W1 residual.
   // Identical constant-radiance inputs remain strictly invariant as coverage shifts between estimators.
   vec4 w1Sample = !room && uAshfoxGiReady > 0.5 ? ashfoxSlSampleVoxelGi(viewPos, viewNorm) : vec4(0.0);
-  vec3 w1Rad = w1Sample.rgb * 0.31830989;
-  float wDda = clamp(ddaResolvedFrac, 0.0, 1.0);
-  float remDda = 1.0 - wDda;
-  float wSsgi = remDda * ssgiConf;
-  float wW1 = (remDda - wSsgi) * w1Sample.a;
+  vec3 w1Rad = w1Sample.rgb * (toneMappingExposure * 0.31830989);
+  // A resident voxel hit knows the surface but not its forward lamp lighting.
+  // Give visible hits their measured radiance and trace the missing coverage.
+  float wSsgi = ssgiConf;
+  float wDda = (1.0 - wSsgi) * ddaResolvedFrac;
+  float wW1 = (1.0 - wSsgi - wDda) * w1Sample.a;
   float wTotal = wDda + wSsgi + wW1;
   vec3 indirectIrr = wTotal > 1e-4 ? (ddaRad * wDda + ssgiRad * wSsgi + w1Rad * wW1) / wTotal : vec3(0.0);
-  vec3 ssgi = indirectIrr * recvAlb;
+  vec3 ssgi = indirectIrr * em.rgb;
 
   float contactVis = (1.0 - clamp((contactOcc / dirs) * 1.15, 0.0, 0.75)) * mix(0.28, 1.0, areaShadowVis);
   outScreenLight = vec4(max(ssgi, vec3(0.0)), clamp(contactVis, 0.2, 1.0));
@@ -405,6 +395,7 @@ uniform highp sampler2D uPrevDepthNormalTex;
 uniform highp sampler2D uVelocityTex;
 uniform vec2 uTexelSize;
 uniform float uHistoryValid;
+uniform float uHistoryRatio;
 uniform float uHistoryAlpha;
 
 in vec2 vUv;
@@ -451,7 +442,9 @@ void main() {
   vec4 n3 = texture(uCurrTex, clamp(vUv - oy, vec2(0.0), vec2(1.0)));
   minV = min(minV, min(min(n0, n1), min(n2, n3)));
   maxV = max(maxV, max(max(n0, n1), max(n2, n3)));
-  vec4 hist = clamp(texture(uHistoryTex, prevUv), minV, maxV);
+  vec4 hist = texture(uHistoryTex, prevUv);
+  hist.rgb *= uHistoryRatio;
+  hist = clamp(hist, minV, maxV);
   float alpha = clamp(max(uHistoryAlpha, vel.b * 0.5), 0.08, 1.0);
   outScreenLight = mix(hist, curr, alpha);
 }
@@ -467,7 +460,6 @@ uniform highp sampler2D uGtaoTex;
 uniform vec2 uSsrTexelSize;
 uniform float uSsgiIntensity;
 uniform float uContactStrength;
-uniform float uIndirectShare;
 uniform int uUseGtao;
 
 in vec2 vUv;
@@ -509,11 +501,6 @@ void main() {
   float contactVis = clamp(sl.a, 0.2, 1.0);
   float contactAo = mix(1.0, contactVis, clamp(uContactStrength, 0.0, 1.0));
   float combinedAo = min(macroAo, contactAo);
-  float occFactor = mix(1.0, combinedAo, clamp(uIndirectShare, 0.0, 1.0));
-
-  // Separate emission so contact shadow occlusion never attenuates emissive cores.
-  vec3 emOut = max(em.rgb, vec3(0.0)) * em.a;
-  vec3 nonEmBase = max(base - emOut, vec3(0.0));
   // Suppress diffuse bounce on smooth/metallic/puddle films (SSR handles specular).
   float rough = clamp(mat.r, 0.04, 1.0);
   float specMask = clamp(max(mat.g, mat.b), 0.0, 1.0);
@@ -521,6 +508,6 @@ void main() {
   // The room material already integrated diffuse flux with its own albedo.
   // Reject outdoor GI after upsampling too, including history across an opening.
   sl.rgb *= 1.0 - ashfoxViewRoomWeight(ashfoxSlReconstructView(vUv, dn.a, uInvProj), cNorm);
-  vec3 lit = nonEmBase * occFactor + max(sl.rgb, vec3(0.0)) * (uSsgiIntensity * diffuseMask) + emOut;
+  vec3 lit = base + max(sl.rgb, vec3(0.0)) * (uSsgiIntensity * diffuseMask * combinedAo);
   outSceneLit = vec4(lit * scene.a, scene.a);
 }

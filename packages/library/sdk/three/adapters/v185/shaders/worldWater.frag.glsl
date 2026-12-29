@@ -32,6 +32,12 @@ uniform float uHasEnvMap;
 uniform sampler2D uEnvMap;
 uniform float uEnvMapValidity;
 uniform float uHasSceneDepth;
+#ifndef TONE_MAPPING
+uniform float toneMappingExposure;
+#define ASHFOX_WATER_EXPOSURE toneMappingExposure
+#else
+#define ASHFOX_WATER_EXPOSURE 1.0
+#endif
 uniform sampler2D uSceneColorMap;
 uniform sampler2D uSceneDepthMap;
 uniform float uHasExternalSsr;
@@ -865,10 +871,10 @@ void main() {
     uCloudWindDir,
     uCloudWindSpeed
   );
-  vec3 sunIrrad = uSunColor * skyAccess * waterCloudTrans;
+  vec3 sunIrrad = ASHFOX_WATER_EXPOSURE * uSunColor * skyAccess * waterCloudTrans;
   float rainOvercast = clamp(uRainIntensity * 0.55 + uWetness * 0.15, 0.0, 0.65);
   // Keep indirect hemisphere skylight strictly separate from direct cloud-shadow transmittance.
-  vec3 ambientIrrad = uSkyIrradiance * skyAccess;
+  vec3 ambientIrrad = ASHFOX_WATER_EXPOSURE * uSkyIrradiance * skyAccess;
   vec3 extinction = mix(uWaterShoreAbsorbCoeff, uWaterAbsorbCoeff, smoothstep(0.25, 2.5, shoreDepthM));
   float sinSunSq = max(1.0 - max(L.y, 0.0) * max(L.y, 0.0), 0.0);
   float cosSunWater = sqrt(max(1.0 - sinSunSq / (ASHFOX_WATER_IOR * ASHFOX_WATER_IOR), 0.06));
@@ -896,7 +902,7 @@ void main() {
   vec3 envMiss = vec3(0.0);
   if (below) {
     float travel = boundaryM / max(-R.y, 0.001);
-    envMiss = uAshfoxWaterScatter;
+    envMiss = ASHFOX_WATER_EXPOSURE * uAshfoxWaterScatter;
     if (ssrConf < 0.999 && boundaryM > 0.0 && R.y < 0.0) {
       // No bed texel may be visible when looking steeply up. Estimate
       // diffuse return from the body's albedo and light reaching the bed.
@@ -912,10 +918,10 @@ void main() {
         }
       }
     }
-    envMiss = ashfoxWaterPath(envMiss, travel, 1.0);
-    ssrRgb = ashfoxWaterPath(ssrRgb, hitT, 1.0);
+    envMiss = ashfoxWaterPath(envMiss, travel, ASHFOX_WATER_EXPOSURE);
+    ssrRgb = ashfoxWaterPath(ssrRgb, hitT, ASHFOX_WATER_EXPOSURE);
   } else if (ssrConf < 0.999) {
-    envMiss = ashfoxWaterReflectionMiss(vWorldPos, R, sampleEnvReflection(R) * reflAccess);
+    envMiss = ASHFOX_WATER_EXPOSURE * ashfoxWaterReflectionMiss(vWorldPos, R, sampleEnvReflection(R) * reflAccess);
   }
   vec3 refl = mix(envMiss, ssrRgb, ssrConf);
   float reflWeight = clamp(fresnel, 0.0, 1.0);
@@ -928,28 +934,32 @@ void main() {
     float window = smoothstep(critical, critical + width, incident)
                  * (1.0 - ashfoxSchlickFresnel(dot(ray, refrN), ASHFOX_WATER_F0));
     vec3 surface = refl;
-    if (window > 0.0) surface = mix(refl, bedVisible ? refrBedCol : sampleEnvReflection(ray), window);
+    if (window > 0.0) surface = mix(refl, bedVisible ? refrBedCol : ASHFOX_WATER_EXPOSURE * sampleEnvReflection(ray), window);
     float gain = uGodRayStrength / ASHFOX_DEFAULT_GOD_RAY_STRENGTH;
     float shafts = uDaylight > 0.002 ? waterUnderwaterRays(worldXZ, t, L.y, clearSkyGate * (1.0 - fallMask), gain) : 0.0;
     // Across the air-to-water interface, transmitted radiance scales with n².
     float solarTransmission = 1.0 - ashfoxSchlickFresnel(max(L.y, 0.0), ASHFOX_WATER_F0);
     surface += uWaterShallowCol * sunIrrad * shafts * (0.35 + 0.65 * window)
              * solarTransmission * (ASHFOX_WATER_IOR * ASHFOX_WATER_IOR);
-    col = ashfoxWaterPath(surface, dist, 1.0);
+    col = ashfoxWaterPath(surface, dist, ASHFOX_WATER_EXPOSURE);
   } else {
     vec3 transmit = ashfoxWaterTransmittance(extinction, viewPathM, sunPathM);
     vec3 body = uHasSceneDepth > 0.5 ? ashfoxBeerLambertBody(refrBedCol, inScatter, transmit) : inScatter * (1.0 - transmit);
     float causticDistFade = ashfoxWaterCausticDistanceFade(dist);
     float causticGain = max(uCausticsStrength, 0.0) / ASHFOX_DEFAULT_CAUSTICS_STRENGTH;
     if (uHasSceneDepth > 0.5 && uDaylight > 0.002 && vertDepthM > 0.0 && L.y > 0.0 && causticDistFade > 0.0 && clearSkyGate > 0.002 && fallMask < 0.999 && reflWeight < 0.92) {
-      vec3 causticRgb = transmit * sunIrrad;
+      // Refracted bed samples already carry camera exposure. Focus only the
+      // directional share of incident light, a dimensionless fraction.
+      vec3 beam = uSunColor * waterCloudTrans;
+      vec3 sunShare = beam / max(beam + uSkyIrradiance, vec3(1e-6));
+      vec3 causticRgb = transmit * sunShare * skyAccess;
       float causticVis = max(causticRgb.r, max(causticRgb.g, causticRgb.b)) * (1.0 - reflWeight) * clearSkyGate * (1.0 - fallMask) * causticGain * clamp(L.y, 0.0, 1.0) * causticDistFade;
       if (causticVis > 0.002) {
         float causticOct = dist > 8.0 ? min(uWaterCausticOctaves, 1.0) : uWaterCausticOctaves;
         vec3 rawCaustics = ashfoxWaterSunCaustics(bedWorldPos, vWorldPos.y, L, t, causticGain, extinction, causticOct);
         float causticWeight = clearSkyGate * (1.0 - fallMask) * causticDistFade * smoothstep(0.002, 0.012, causticVis);
         vec3 causticAdd = min(
-          waterBedCausticLight(rawCaustics, sunIrrad, extinction, viewPathM) * refrBedCol,
+          waterBedCausticLight(rawCaustics, sunShare, extinction, viewPathM) * refrBedCol,
           sunIrrad * transmit * 0.65
         );
         body += causticAdd * causticWeight;
@@ -1008,7 +1018,7 @@ void main() {
     alpha = ashfoxWaterCompositeAlpha(mix(max(max(surfaceAlpha, uBodyShallow[vWaterBody].w), foam * 0.52), cascadeSheetAlpha, fallMask), uHasSceneDepth);
 
     vec4 vAshfoxAerial = worldFog(vWorldPos, vSkyAccess);
-    col = mix(col, vAshfoxAerial.rgb, vAshfoxAerial.a);
+    col = mix(col, ASHFOX_WATER_EXPOSURE * vAshfoxAerial.rgb, vAshfoxAerial.a);
   }
 
   col = max(col, vec3(0.0));

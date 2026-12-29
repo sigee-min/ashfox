@@ -78,9 +78,12 @@ export interface ComputedWorldSunParams {
   readonly hemiIntensity: number;
 }
 
+/** A scene without authored photometry is already in unit exposure. */
+export const cameraScale = (stageEv: number | undefined, shift: number) =>
+  stageEv === undefined ? 2 ** shift : 2 ** (shift - stageEv) / 1.2;
+
 export interface ResolvedLightSchedule {
-  /** Stage reference pre-exposure, applied before writing to the half-float scene. */
-  readonly preExposure: number;
+  readonly stageEv: number;
   readonly minShift: number;
   readonly maxShift: number;
   /** Incident daylight at a room opening, before the glass. */
@@ -323,7 +326,7 @@ function computeStageEmissionSchedule({
   const index = LOOK_ANCHOR_STAGES.findIndex((name) => name === stage);
   const next = LOOK_ANCHOR_STAGES[(index + 1) % LOOK_ANCHOR_STAGES.length];
   return {
-    preExposure: 2 ** -photometry.ev100 / 1.2,
+    stageEv: photometry.ev100,
     minShift: photometry.ev100 - photometry.maxEv100,
     maxShift: photometry.ev100 - photometry.minEv100,
     emissionLevel: lerpNum(windowNightLevel(stage), windowNightLevel(next), fraction),
@@ -368,9 +371,8 @@ export function computeWorldSunParams(
   );
   let sunHex = mixSrgbHex(lookSunHex, tuning.sunWarmHex, warmth * tuning.sunWarmMix);
   if (daylight < 1) sunHex = mixSrgbHex(tuning.sunNightHex, sunHex, daylight);
-  const { sunLux, moonLux, skyCdM2, ev100 } = stage.photometry;
-  const exposure = 2 ** -ev100 / 1.2;
-  const sunIntensity = keyMax > 0 ? (elevation < 0 ? moonLux : sunLux) * exposure : 0;
+  const { sunLux, moonLux, skyCdM2 } = stage.photometry;
+  const sunIntensity = keyMax > 0 ? (elevation < 0 ? moonLux : sunLux) : 0;
   return {
     daylight,
     warmth,
@@ -379,7 +381,7 @@ export function computeWorldSunParams(
     sunHex,
     sunIntensity,
     stageLightScale: sunLux > 0 ? daylight : 0,
-    hemiIntensity: stage.skyBounceRgb.some((c) => c > 0) ? Math.PI * skyCdM2 * exposure : 0,
+    hemiIntensity: stage.skyBounceRgb.some((c) => c > 0) ? Math.PI * skyCdM2 : 0,
   };
 }
 

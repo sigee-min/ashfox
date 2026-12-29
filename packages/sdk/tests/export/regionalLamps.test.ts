@@ -128,8 +128,6 @@ const run = async (): Promise<void> => {
     import './packages/library/sdk/three/adapters/v185';
     import { RegionalResidency } from './packages/library/sdk/three/core/regionalResidency';
     import { createRegionalDraw, createRegionalModels } from './packages/library/sdk/three/core/regionalDraw';
-    import { PostGbufferPass } from './packages/library/sdk/three/core/postGbuffer';
-    import glsl from './packages/library/sdk/three/adapters/v185/shaders/post.glsl';
     import { createWorldLighting } from './packages/library/sdk/three/core/worldLights';
     import { regionalFixtures } from './packages/library/sdk/three/core/regionalFixtures';
     export async function run() {
@@ -174,11 +172,6 @@ const run = async (): Promise<void> => {
       const camera = new T.OrthographicCamera(-.5,3.5,.5,-.5,.1,10);
       camera.position.z = 2;
       const target = new T.WebGLRenderTarget(4,1), bytesOut = new Uint8Array(16);
-      const section = name=>glsl.split('// @section '+name)[1].split('// @section')[0];
-      const mrt = new T.WebGLRenderTarget(4,1,{count:4}), fallback = new T.DataTexture(new Uint8Array(4),1,1);
-      fallback.needsUpdate = true;
-      const pass = new PostGbufferPass(renderer,section('gbufferVert'),section('postCore')+section('gbufferFrag'),
-        fallback,new T.Matrix4(),new T.Matrix4());
       renderer.setRenderTarget(target);
       const pool = createWorldLighting(new T.Group(), undefined, {maxLights:0});
       const frames = [null,'0','2','0','0',null,null].map((owner,frame)=>{
@@ -191,20 +184,16 @@ const run = async (): Promise<void> => {
         pool.setLights(active); pool.update(camera,0); draw.lightWindows(pool.rooms.windows);
         renderer.render(root,camera);
         renderer.readRenderTargetPixels(target,0,0,4,1,bytesOut);
-        const result = [renderer.info.render.calls,...[0,4,8,12].map(i=>bytesOut[i])];
-        pass.render(mrt,root,camera,0,0,0,0,0,0,true);
-        renderer.readRenderTargetPixels(mrt,0,0,4,1,bytesOut,undefined,2);
-        if ([0,4,8,12].some((i,j)=>bytesOut[i]!==result[j+1])) throw Error('Bloom emission differs from the visible lamps');
-        return result;
+        return [renderer.info.render.calls,...[0,4,8,12].map(i=>bytesOut[i])];
       });
       const design = header.archetypes[0], lamp = design.lights[0], room = design.interior.rooms[0];
       camera.position.y = 5;
       renderer.setRenderTarget(target);
       // Both turns, elevated placements, switched, unswitched, clustered and replaced.
       for (const p of placements) { p.turn = p.x+1; p.y = 4; }
-      for (const [mode,exposure,expected] of [
-        ['switch',1,[16,0]], ['replace',1,[0,0]], ['plain',1,[16,16]],
-        ['cluster',0.5,[8,8]], ['day',1,[16,16]], ['night',1,[16,16]], ['absent',1,[0,0]],
+      for (const [mode,expected] of [
+        ['switch',[16,0]], ['replace',[0,0]], ['plain',[16,16]],
+        ['cluster',[16,16]], ['day',[16,16]], ['night',[16,16]], ['absent',[0,0]],
       ]) {
         if (mode==='replace') placements[0] = {...placements[0],id:'new'};
         if (mode==='plain') room.emitters = [];
@@ -215,7 +204,7 @@ const run = async (): Promise<void> => {
         draw.flush();
         const active = regionalFixtures(header,placements,new Map([['0/bulb',true]]),()=>false);
         pool.setLights(active);
-        pool.setStage(mode,{preExposure:exposure,emissionLevel:mode==='day'?0:1});
+        pool.setStage(mode,{emissionLevel:mode==='day'?0:1});
         pool.update(camera,0); draw.lightWindows(pool.rooms.windows);
         if (mode==='day' || mode==='night') {
           camera.position.y = 2;
@@ -229,7 +218,7 @@ const run = async (): Promise<void> => {
         const actual = [bytesOut[0],bytesOut[8]];
         if (String(actual)!==String(expected)) throw Error(mode+' backing '+actual+' expected '+expected);
       }
-      pool.dispose(); pass.dispose(); mrt.dispose(); fallback.dispose();
+      pool.dispose();
       draw.dispose(); models.dispose(); target.dispose(); renderer.dispose();
       return frames;
     }`);

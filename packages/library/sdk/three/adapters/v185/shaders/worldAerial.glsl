@@ -654,7 +654,7 @@ uniform float uAshfoxRippleTime;
 uniform vec4 uAshfoxLampHazeParams;
 #define ASHFOX_ROOM_LIGHT
 uniform mat4 uAshfoxLampFrame;
-uniform vec2 uAshfoxRoomLight; // reference pre-exposure, elapsed seconds
+uniform float uAshfoxRoomTime;
 uniform vec3 uAshfoxRoomSky;
 uniform vec3 uAshfoxRoomAlbedo;
 // Isotropic flux is 4πI. Only the room returns after the first pass are
@@ -1042,9 +1042,9 @@ if (ashfoxRoom != 0) {
     int shade = ashfoxRoomShadow(ashfoxRoom, ashfoxReceiver, ray, dot(ashfoxRoomN,ray) > 0.0);
     if (shade == ASHFOX_PARTITION) continue;
     vec4 power = ashfoxRoomData(gridAt - 2*j + 1);
-    float phase = uAshfoxRoomLight.y * 3.3 + lamp.y;
+    float phase = uAshfoxRoomTime * 3.3 + lamp.y;
     float flicker = 1.0 + power.w * (sin(phase)*0.7 + sin(phase*2.63)*0.3);
-    directLight.color = power.rgb * (flicker * getDistanceAttenuation(sqrt(d2), lamp.w, 2.0) * uAshfoxRoomLight.x);
+    directLight.color = power.rgb * (flicker * getDistanceAttenuation(sqrt(d2), lamp.w, 2.0));
     ashfoxIndirect += ashfoxRoomBounce(directLight.color, d2, ashfoxRoomReturn.xy);
     if (shade != 0 || dot(ashfoxRoomN,ray) <= 0.0) continue;
     directLight.color *= ashfoxRoomWeight;
@@ -1059,7 +1059,7 @@ if (ashfoxRoom != 0) {
 }
 reflectedLight.indirectSpecular *= ashfoxSkyAtten;
 #ifdef ASHFOX_CELL_LIGHT
-reflectedLight.indirectDiffuse += BRDF_Lambert(material.diffuseContribution) * (vAshfoxCellBlock * vAshfoxCellBlock * uAshfoxRoomLight.x);
+reflectedLight.indirectDiffuse += BRDF_Lambert(material.diffuseContribution) * (vAshfoxCellBlock * vAshfoxCellBlock);
 #endif
 #include <aomap_fragment>
 

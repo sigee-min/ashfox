@@ -266,7 +266,7 @@ class RegionalWorld {
   private warnedShadows = false;
   private post?: AshfoxPostGraph;
   private frameDelta = 0;
-  private pendingExposureCut = false;
+  private readonly pendingExposureCuts = new WeakSet<THREE.Camera>();
   private lastRoom: object | boolean = false;
   private cadence = 0;
   private slowFrames = 0;
@@ -1637,18 +1637,15 @@ class RegionalWorld {
     const env = this.atmosphere?.getWaterEnv();
     const meta = root.userData.worldMeta as Pick<RegionalScene, 'atmosphere'>;
     const post = this.ensurePost();
-    if (options?.cameraCut) this.pendingExposureCut = true;
-    if (this.pendingExposureCut && this.interiors.readyForView) {
-      this.lighting.rooms.resetExposure();
-      this.pendingExposureCut = false;
-    }
+    if (options?.cameraCut) this.pendingExposureCuts.add(camera);
+    const cut = this.interiors.readyForView && this.pendingExposureCuts.delete(camera);
     const dtSeconds = options?.dtSeconds ?? this.frameDelta;
     const effectWeight = this.adaptPost(camera, dtSeconds, Boolean(options?.cameraCut));
     const frame = {
       effectWeight,
       shaftIntensity: effectWeight,
       producers,
-      exposureEv: sceneExposure(root),
+      exposureEv: sceneExposure(root, camera, cut),
       filmGrade: meta.atmosphere.grade,
       dtSeconds,
       windTime: this.clock.value,

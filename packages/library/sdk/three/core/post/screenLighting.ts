@@ -205,6 +205,7 @@ export class PostScreenLightingPass {
         uVelocityTex: { value: this.fallbackTex },
         uTexelSize: { value: this.ssrTexelTmp },
         uHistoryValid: { value: 0 },
+        uHistoryRatio: { value: 1 },
         uHistoryAlpha: { value: 0.16 },
       },
       depthTest: false,
@@ -229,7 +230,6 @@ export class PostScreenLightingPass {
         uSsrTexelSize: { value: this.ssrTexelTmp },
         uSsgiIntensity: { value: 0.78 },
         uContactStrength: { value: 0.65 },
-        uIndirectShare: { value: 0.85 },
         uUseGtao: { value: 1 },
       },
       depthTest: false,
@@ -313,7 +313,7 @@ export class PostScreenLightingPass {
     useGtao: boolean,
     reset: boolean,
     producers?: Phase2ProducerBundle,
-    indirectShare = 0.85,
+    historyRatio = 1,
     weight = 1,
   ): number {
     const cfg = SCREEN_LIGHT_TIERS[tier];
@@ -359,6 +359,7 @@ export class PostScreenLightingPass {
     eu.uPrevDepthNormalTex!.value = prevDepthNormal.texture;
     eu.uVelocityTex!.value = velocityTex;
     eu.uHistoryValid!.value = reset || !this.historyHasData ? 0 : 1;
+    eu.uHistoryRatio!.value = historyRatio;
     eu.uHistoryAlpha!.value = cfg.historyAlpha;
     this.draw(this.temporalMat, writeSl);
 
@@ -371,7 +372,6 @@ export class PostScreenLightingPass {
     au.uGtaoTex!.value = gtaoTex;
     au.uSsgiIntensity!.value = cfg.ssgiIntensity * weight;
     au.uContactStrength!.value = cfg.contactStrength * weight;
-    au.uIndirectShare!.value = indirectShare * weight;
     au.uUseGtao!.value = useGtao ? 1 : 0;
     this.draw(this.applyMat, sceneLit);
 

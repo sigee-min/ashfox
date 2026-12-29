@@ -34,6 +34,9 @@ layout(location = 1) out highp vec4 ashfoxCodeOut;
 #else
 varying vec3 vDir;
 #endif
+#if defined(ASHFOX_CLOUD_BLOCKS) && !defined(TONE_MAPPING)
+uniform float toneMappingExposure;
+#endif
 #ifdef ASHFOX_CLOUD_BLOCKS
 uniform sampler2D uCloudLow;
 uniform sampler2D uCloudMask;
@@ -781,7 +784,10 @@ void main() {
   // March only the blocks the pass chose; elsewhere its quarter-size clouds stand for the pixel.
   vec2 pixel = gl_FragCoord.xy - uCloudOrigin;
   bool marched = texelFetch(uCloudMask, ivec2(pixel) / 4, 0).r > 0.5;
-  if (!marched && traceClouds) cloud = ashfoxCloudUpsample(pixel);
+  if (!marched && traceClouds) {
+    cloud = ashfoxCloudUpsample(pixel);
+    cloud.rgb /= toneMappingExposure;
+  }
   if (marched && traceClouds) {
 #else
   if (traceClouds) {
@@ -814,7 +820,7 @@ void main() {
 #ifdef ASHFOX_CLOUD_PASS
   // The clouds, and the display codes of the sky with them, by which the blocks are chosen.
   vec3 shown = AgXToneMapping((scatter + sunDisc) * (1.0 - cloud.a) + cloud.rgb);
-  ashfoxCloudOut = cloud;
+  ashfoxCloudOut = vec4(cloud.rgb * toneMappingExposure, cloud.a);
   ashfoxCodeOut = vec4(sRGBTransferOETF(vec4(shown, 1.0)).rgb, 1.0);
 #else
   vec3 col = mix(scatter, mix(effHaze, effGround, 0.45), 1.0 - smoothstep(-0.04, 0.0, h));
@@ -831,6 +837,9 @@ void main() {
   if (uAshfoxUnderwater > 0.0 && !uAshfoxWaterCapture) {
     col = uAshfoxWaterScatter;
   }
+  #if defined(ASHFOX_CLOUD_BLOCKS) && !defined(TONE_MAPPING)
+    col *= toneMappingExposure;
+  #endif
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

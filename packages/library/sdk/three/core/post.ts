@@ -2,6 +2,7 @@
  * Three.js WebGL2 Look C post-processing graph orchestrator.
  */
 import * as THREE from 'three';
+import { cameraScale } from './worldAtmoMath';
 import { sceneWaterMedium } from './worldUnderwater';
 import type { LookQualityTier } from '../../spec/look';
 import {
@@ -25,6 +26,7 @@ import {
   resolveAutoExposureConfig,
   uniformsOf,
   type PostFrameStats,
+  type ExposureFrame,
   type PostRenderOptions,
 } from './post/config';
 import {
@@ -112,6 +114,7 @@ export class AshfoxPostGraph {
   private readonly clearColorTmp = new THREE.Color();
   private readonly savedCameraProj = new THREE.Matrix4();
   private readonly savedCameraInvProj = new THREE.Matrix4();
+  private exposure?: ExposureFrame;
   private readonly readExpBuf = new Uint16Array(4);
   private lastValidW = 0;
   private lastValidH = 0;
@@ -178,6 +181,7 @@ export class AshfoxPostGraph {
 
   resetHistory(): void {
     this.pipe.historyHasData = this.pipe.taaHistoryHasData = this.pipe.exposureHasData = false;
+    this.exposure = undefined;
     this.pipe.frameIndex = 0;
     this.lastSurfaceWetness = 0;
     this.lastPuddleCoverage = 0;
@@ -186,16 +190,44 @@ export class AshfoxPostGraph {
   }
 
   readExposureState() {
-    const rt =
-      this.pipe.exposureRead === 0 ? this.pipe.targets.exposureA : this.pipe.targets.exposureB;
-    if (!rt) return null;
-    this.renderer.readRenderTargetPixels(rt, 0, 0, 1, 1, this.readExpBuf);
-    return {
-      adaptedEv: THREE.DataUtils.fromHalfFloat(this.readExpBuf[0]!),
-      targetEv: THREE.DataUtils.fromHalfFloat(this.readExpBuf[1]!),
-      exposureMul: THREE.DataUtils.fromHalfFloat(this.readExpBuf[2]!),
-      prevExposureMul: THREE.DataUtils.fromHalfFloat(this.readExpBuf[3]!),
-    };
+    return this.exposure ?? null;
+  }
+
+  private freezeExposure(
+    scene: THREE.Scene,
+    ev: number,
+    auto: boolean,
+    ae: ReturnType<typeof resolveAutoExposureConfig>,
+    reset: boolean,
+  ): ExposureFrame {
+    const stage = scene.userData.__ashfoxStageEv as number | undefined;
+    const anchor = auto && stage === undefined ? THREE.MathUtils.clamp(ev, ae.minEv, ae.maxEv) : ev;
+    let adaptedEv = anchor;
+    let targetEv = anchor;
+    // Only the completed previous view can drive this frame. The first view
+    // after a cut starts at the authored or physically metered anchor.
+    if (auto && !reset && this.pipe.exposureHasData) {
+      const rt =
+        this.pipe.exposureRead === 0 ? this.pipe.targets.exposureA! : this.pipe.targets.exposureB!;
+      this.renderer.readRenderTargetPixels(rt, 0, 0, 1, 1, this.readExpBuf);
+      const offset = stage === undefined ? 0 : anchor;
+      adaptedEv = offset + THREE.DataUtils.fromHalfFloat(this.readExpBuf[0]!);
+      targetEv = offset + THREE.DataUtils.fromHalfFloat(this.readExpBuf[1]!);
+    }
+    const exposureMul = cameraScale(stage, adaptedEv);
+    if (!Number.isFinite(exposureMul) || exposureMul <= 0) throw new RangeError('Invalid exposure');
+    const previous = reset ? undefined : this.exposure;
+    const prevExposureMul = previous?.exposureMul ?? exposureMul;
+    const meterEv = stage === undefined ? anchor : 0;
+    const meterScale = cameraScale(stage, stage === undefined ? 0 : anchor) / exposureMul;
+    return Object.freeze({
+      adaptedEv,
+      targetEv,
+      exposureMul,
+      prevExposureMul,
+      meterEv,
+      meterScale,
+    });
   }
 
   private renderMainScene(
@@ -355,15 +387,10 @@ export class AshfoxPostGraph {
     this.lastValidEv = ev;
   }
 
-  private renderBypassComposite(
-    ev: number,
-    exposure: THREE.Texture | undefined,
-    options?: PostRenderOptions,
-  ): void {
+  private renderBypassComposite(options?: PostRenderOptions): void {
     const cu = uniformsOf(this.pipe.mats.composite);
     cu.uSceneColorTex!.value = this.pipe.targets.scene!.texture;
     cu.uEmissiveTex!.value = this.pipe.emptyEmissiveTex;
-    cu.uExposureMul!.value = Math.pow(2, ev);
     cu.uVignetteStrength!.value = 0;
     cu.uUseGtao!.value =
       cu.uUseSsr!.value =
@@ -371,8 +398,6 @@ export class AshfoxPostGraph {
       cu.uUseTaa!.value =
       cu.uUseShafts!.value =
         0;
-    cu.uUseAutoExposure!.value = exposure ? 1 : 0;
-    cu.uExposureTex!.value = exposure ?? this.pipe.fallbackTex;
     cu.uUseAgx!.value = (options?.passes?.agx ?? DEFAULT_POST_PASS_FLAGS.agx) ? 1 : 0;
     bindFilmGradeUniforms(cu, options?.filmGrade);
     cu.uDebugView!.value = DEBUG_VIEW_INDEX[options?.debugView ?? 'final'];
@@ -385,8 +410,11 @@ export class AshfoxPostGraph {
     useAutoExp: boolean,
     resized: boolean,
     worldChanged: boolean,
+    scene: THREE.Scene,
+    ae: ReturnType<typeof resolveAutoExposureConfig>,
     options?: PostRenderOptions,
   ): {
+    readonly exposure: ExposureFrame;
     readonly frameReset: boolean;
     readonly ssrReset: boolean;
     readonly taaReset: boolean;
@@ -405,11 +433,21 @@ export class AshfoxPostGraph {
       worldChanged,
       invalidHistory: Boolean(options?.invalidHistory),
     });
-    if (frameReset) {
+    const exposure = this.freezeExposure(
+      scene,
+      options?.exposureEv ?? 0,
+      useAutoExp,
+      ae,
+      frameReset,
+    );
+    const ratio = exposure.exposureMul / exposure.prevExposureMul;
+    const resetRadiance = frameReset || ratio > 4 || ratio < 0.25;
+    this.pipe.historyRatio = resetRadiance ? 1 : ratio;
+    if (resetRadiance) {
       if (this.pipe.historyHasData || this.pipe.taaHistoryHasData || this.pipe.exposureHasData)
         this.historyResets += 1;
     }
-    if (frameReset || !runScreenPasses) {
+    if (resetRadiance || !runScreenPasses) {
       this.pipe.historyHasData = this.pipe.taaHistoryHasData = false;
       this.pipe.invalidateTemporal();
     }
@@ -420,7 +458,7 @@ export class AshfoxPostGraph {
     const ssrReset = !this.pipe.historyHasData;
     const taaReset = !this.pipe.taaHistoryHasData;
     const resetMotion = this.pipe.motionNeedsReset();
-    return { frameReset, ssrReset, taaReset, resetMotion };
+    return { exposure, frameReset, ssrReset, taaReset, resetMotion };
   }
 
   private recordWetState(options?: PostRenderOptions): void {
@@ -500,12 +538,14 @@ export class AshfoxPostGraph {
     );
     const useAutoExp = usesAutoExposure(this.tier, options);
     const ae = resolveAutoExposureConfig(options?.autoExposure);
-    const { frameReset, ssrReset, taaReset, resetMotion } = this.prepareFrameResets(
+    const { exposure, frameReset, ssrReset, taaReset, resetMotion } = this.prepareFrameResets(
       runScreenPasses,
       useTaa,
       useAutoExp,
       resized,
       worldChanged,
+      scene,
+      ae,
       options,
     );
     const jitterIndex = useTaa ? this.pipe.frameIndex : 0;
@@ -524,7 +564,6 @@ export class AshfoxPostGraph {
         camera,
         width,
         height,
-        ev,
         runScreenPasses,
         camSpec.jitterFrames,
         ae,
@@ -535,6 +574,7 @@ export class AshfoxPostGraph {
         taaReset,
         resetMotion,
         jitterIndex,
+        exposure,
         producers,
         options,
       ),
@@ -548,7 +588,6 @@ export class AshfoxPostGraph {
     camera: THREE.PerspectiveCamera,
     width: number,
     height: number,
-    ev: number,
     runScreenPasses: boolean,
     jitterFrames: number,
     ae: ReturnType<typeof resolveAutoExposureConfig>,
@@ -559,6 +598,7 @@ export class AshfoxPostGraph {
     taaReset: boolean,
     resetMotion: boolean,
     jitterIndex: number,
+    exposure: ExposureFrame,
     producers: Phase2ProducerBundle | undefined,
     options?: PostRenderOptions,
   ): void {
@@ -578,7 +618,7 @@ export class AshfoxPostGraph {
         resolveUiObjects(scene, this.uiObjects, this.uiRoots);
         for (let i = 0; i < this.uiObjects.length; i += 1) this.uiObjects[i]!.visible = false;
         this.renderer.toneMapping = THREE.NoToneMapping;
-        this.renderer.toneMappingExposure = 1;
+        this.renderer.toneMappingExposure = exposure.exposureMul;
         if (producers && !producers.isDisposed()) {
           producers.syncGi(scene);
           producers.syncSun(this.renderer, scene, options?.csm ?? null);
@@ -603,7 +643,7 @@ export class AshfoxPostGraph {
             this.tier,
             width,
             height,
-            ev,
+            exposure,
             this.savedCameraProj,
             this.savedCameraInvProj,
             ae,
@@ -622,16 +662,16 @@ export class AshfoxPostGraph {
             hasWater,
           );
         } else {
-          const exposure = useAutoExp
+          const meterPasses = useAutoExp
             ? this.pipe.runAutoExposure(
                 ae,
                 this.pipe.targets.scene!.texture,
-                ev,
+                exposure,
                 frameReset,
                 options?.dtSeconds,
               )
-            : undefined;
-          this.renderBypassComposite(ev, exposure?.tex, options);
+            : 0;
+          this.renderBypassComposite(options);
           this.stats = makePostStats(
             this.pipe.targets.memory,
             this.tier,
@@ -639,20 +679,22 @@ export class AshfoxPostGraph {
             height,
             this.historyResets,
             this.targetAllocations,
-            2 + (exposure?.passes ?? 0),
-            ev,
+            2 + meterPasses,
+            exposure.adaptedEv,
             0,
             0,
             0,
             useAutoExp,
           );
         }
+        this.exposure = exposure;
         this.lastCamera = camera;
         this.lastScene = scene;
         this.lastWorldKey = options?.worldKey;
         this.lastProducers = producers;
         this.recordWetState(options);
       } catch (err) {
+        this.exposure = undefined;
         this.pipe.onRenderFailed();
         this.historyResets += 1;
         throw err;

@@ -174,11 +174,11 @@ export class AshfoxImpactLights {
   }
 
   /** Room masks are ready. Keep transient flux out of the exposure meter and lamp ranking. */
-  illuminate(preExposure: number) {
+  illuminate() {
     for (const pulse of this.pulses) {
       if (!pulse.slot) continue;
       pulse.slot.entry = undefined;
-      pulse.slot.light.power = pulse.power * (1 - pulse.age / pulse.duration) ** 2 * preExposure;
+      pulse.slot.light.power = pulse.power * (1 - pulse.age / pulse.duration) ** 2;
     }
   }
 }

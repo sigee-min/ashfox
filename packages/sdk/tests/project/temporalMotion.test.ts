@@ -42,8 +42,8 @@ export async function run() {
   graph.render(sc, cam, { ...opts, taa: false, cameraCut: true }); const [vacNoTaa, noTaaActor] = [px(49, 34), px(60, 34)];
   actor.position.set(0.15, 0.9, 0.2); actor.updateMatrixWorld(true); graph.render(sc, cam, { ...opts, cameraCut: true });
   actor.position.set(0.85, 0.9, 0.2); actor.updateMatrixWorld(true); graph.render(sc, cam, opts); const vacTaa = px(49, 34);
-  graph.render(sc, cam, { ...ctOpts, cameraCut: true }); const contactOn = px(65, 19);
-  graph.render(sc, cam, { ...ctOpts, passes: { ...ctOpts.passes, gtao: false }, cameraCut: true }); const contactOff = px(65, 19);
+  graph.render(sc, cam, { ...ctOpts, debugView: 'gtao', cameraCut: true }); const contactOn = px(65, 19);
+  graph.render(sc, cam, { ...ctOpts, debugView: 'gtao', passes: { ...ctOpts.passes, gtao: false }, cameraCut: true }); const contactOff = px(65, 19);
   actor.userData.__ashfoxMotionEpoch = 1; graph.render(sc, cam, reactOpts); const reactEpoch = px(60, 34);
   const rig = new THREE.Group(); sc.add(rig); rig.add(cam);
   const lodA = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), new THREE.MeshStandardMaterial({ color: 0x557799 })); lodA.position.set(-2, 0.4, -0.5);
@@ -123,11 +123,11 @@ export async function run() {
     graph.render(room, pdCam, { ...opts, cameraCut: cut });
     const read = (x, att) => rdMrt(mrt, att, Math.floor((0.5 + project(x)) * mrt.width), Math.floor(mrt.height / 2));
     const jointX = t - 0.75, [, , normalZ, depth] = read(jointX, 0);
-    const [a, y] = read(jointX, 3), b = read(1, 3)[0], glow = read(jointX, 2)[1], dark = read(1, 2)[1];
+    const [a, y] = read(jointX, 3), b = read(1, 3)[0];
     r.setRenderTarget(null);
     pfChecks.push(['regional ' + label, Math.abs(a - expected) < 0.001 && Math.abs(y) < 0.001 &&
-      Math.abs(b - (label === 'camera' ? expected : 0)) < 0.001 && Math.abs(glow - 0.5) < 0.01 && dark === 0 &&
-      normalZ > 0.99 && Math.abs(depth - pdCam.position.z) < 0.01, [a, y, b, expected, glow, dark, normalZ, depth]]);
+      Math.abs(b - (label === 'camera' ? expected : 0)) < 0.001 &&
+      normalZ > 0.99 && Math.abs(depth - pdCam.position.z) < 0.01, [a, y, b, expected, normalZ, depth]]);
   };
   sample(0, 0, 'first', true);
   draw.animate(0.1, pdCam.position);

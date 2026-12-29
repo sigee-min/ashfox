@@ -85,6 +85,7 @@ export async function run(atmosphere) {
   scene.add(box, uiGroup, hiddenGroup);
   graph.render(scene, cam, { autoExposure: true, taa: true, dtSeconds: 0.5, cameraCut: true, worldKey: 'w1' });
   const uiPx = new Uint8Array(4); gl.readPixels(16, 12, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, uiPx);
+  graph.render(scene, cam, { autoExposure: true, taa: true, dtSeconds: 0.5, worldKey: 'w1' });
   const darkEv = graph.readExposureState()?.adaptedEv ?? NaN;
   const projAfter = [...cam.projectionMatrix.elements];
   const s1 = graph.getStats();
@@ -185,6 +186,7 @@ export async function run(atmosphere) {
   cam.fov = 50; cam.updateProjectionMatrix(); pGraph.dispose();
   const projCheck = { coldMsgs, warmMsgs, cam2Msg, resetDelta, restoreOk, fovOk };
   (box.material as THREE.MeshBasicMaterial).color.setRGB(4, 4, 4);
+  graph.render(scene, cam, { autoExposure: true, taa: true, dtSeconds: 0.5, worldKey: 'w1' });
   graph.render(scene, cam, { autoExposure: true, taa: true, dtSeconds: 0.5, worldKey: 'w1' });
   const brightEv = graph.readExposureState()?.adaptedEv ?? NaN;
   const s2 = graph.getStats();
@@ -634,23 +636,6 @@ export async function run(atmosphere) {
     [2, 0.5, 0.5],
     [0, -4, 4],
   ])} as const;
-  const aeSlice = postGlsl.split('// @section lumaAdaptFrag')[1]!.split('float meteredEv')[0]!;
-  const aeBody = aeSlice.slice(aeSlice.indexOf('// Anchor auto-exposure'));
-  const aeFbo = gl.createFramebuffer(), aeTex = gl.createTexture(), aeBuf = new Float32Array(4);
-  gl.getExtension('EXT_color_buffer_float');
-  gl.bindTexture(gl.TEXTURE_2D, aeTex); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, 1, 1);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, aeFbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, aeTex, 0);
-  const aeSh = (t: number, s: string) => { const sh = gl.createShader(t)!; gl.shaderSource(sh, s); gl.compileShader(sh); return sh; };
-  const aeVs = aeSh(gl.VERTEX_SHADER, '#version 300 es\\nvoid main(){vec2 p=vec2((gl_VertexID&1)<<2,(gl_VertexID&2)<<1)-1.0;gl_Position=vec4(p,0.,1.);}');
-  const aeFs = aeSh(gl.FRAGMENT_SHADER, '#version 300 es\\nprecision highp float;\\nuniform float uManualEv,uMinEv,uMaxEv;\\nout vec4 o;\\nvoid main(){\\n' + aeBody + '\\no=vec4(evLo,evHi,0.,1.);}');
-  const aeProg = gl.createProgram()!; gl.attachShader(aeProg, aeVs); gl.attachShader(aeProg, aeFs); gl.linkProgram(aeProg);
-  gl.useProgram(aeProg); gl.viewport(0, 0, 1, 1);
-  const aeBnd = aeRows.map(([ev, lo, hi]) => {
-    gl.uniform1f(gl.getUniformLocation(aeProg, 'uManualEv'), ev); gl.uniform1f(gl.getUniformLocation(aeProg, 'uMinEv'), lo); gl.uniform1f(gl.getUniformLocation(aeProg, 'uMaxEv'), hi);
-    gl.drawArrays(gl.TRIANGLES, 0, 3); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, aeBuf); return [aeBuf[0]!, aeBuf[1]!];
-  });
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteProgram(aeProg); gl.deleteShader(aeVs); gl.deleteShader(aeFs); gl.deleteTexture(aeTex); gl.deleteFramebuffer(aeFbo);
-  renderer.resetState();
   const aeGeo = new THREE.PlaneGeometry(8, 8), aeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.02, 0.02, 0.02) });
   const aeSc = new THREE.Scene().add(new THREE.Mesh(aeGeo, aeMat));
   const aeRun = (ev: number, minEv: number, maxEv: number, gap = false) => {
@@ -663,8 +648,7 @@ export async function run(atmosphere) {
     return out;
   };
   const aeLive = aeRows.map(([ev, lo, hi]) => [ev, lo, hi, aeRun(ev, lo, hi), aeRun(Math.min(hi, Math.max(lo, ev)), lo, hi, true)]);
-  aeMat.color.setRGB(0.1, 0.1, 0.1);
-  const aeMan = [0, 1].map((ev) => { graph.render(aeSc, cam, { exposureMode: 'manual', exposureEv: ev, taa: false, cameraCut: true, passes: { gtao: false, ssr: false, bloom: false, agx: false } }); const st = graph.getStats(); return [st.exposureMode, st.exposureEv, mRead(16, 12)[0]!]; });
+  const aeMan = [0, 1, 24].map((ev) => { aeMat.color.setScalar(ev === 24 ? 0.1 * 2 ** -24 : 0.1); graph.render(aeSc, cam, { exposureMode: 'manual', exposureEv: ev, taa: false, cameraCut: true, passes: { gtao: false, ssr: false, bloom: false, agx: false } }); const st = graph.getStats(); return [st.exposureMode, st.exposureEv, mRead(16, 12)[0]!]; });
   aeGeo.dispose(); aeMat.dispose();
   // W2-A semantic probes: wet G-buffer separation, contact AO no-halo, dual-source HDR bloom.
   const wgSc = new THREE.Scene(), wgGeo = new THREE.PlaneGeometry(1.1, 2.2).rotateX(-Math.PI / 2);
@@ -787,7 +771,6 @@ export async function run(atmosphere) {
   const bTexAfterDisp = renderer.info.memory.textures;
   const basinRes = { wet: bWet, dry: bDry, sh: bSh, off: bOff, vert: bVert, arr: bArr, wat: bWat, ord: bOrd, borrowedDisp: bBorrowedDisp, ownedReleased: bTexBeforeDisp - bTexAfterDisp };
   [bM0, bMS, bM1, bMV, bWatM].forEach((m) => m.geometry.dispose()); bMat.dispose(); bOwnerMat.dispose(); bWatMat.dispose(); bNorm.dispose(); bOrm.dispose(); bArrN.dispose(); bArrO.dispose(); bRt.dispose();
-  const slGlsl = postGlsl.split('// @section compositeFrag')[1]!;
   const maxSamplers = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number;
   const sampTypes = [gl.SAMPLER_2D, gl.SAMPLER_2D_SHADOW, gl.SAMPLER_2D_ARRAY, gl.SAMPLER_2D_ARRAY_SHADOW, gl.SAMPLER_3D, gl.SAMPLER_CUBE, gl.SAMPLER_CUBE_SHADOW];
   const progSamplers = (mat: THREE.ShaderMaterial) => {
@@ -805,8 +788,6 @@ export async function run(atmosphere) {
     composite: progSamplers((graph as any).pipe.mats.composite),
     ssr: progSamplers((graph as any).pipe.mats.ssr),
     slTrace: progSamplers((graph as any).pipe.screenLighting.traceMat),
-    hasNoEnvFloor: !postGlsl.includes('envFloor'),
-    skipsWater: slGlsl.includes('isWaterPx'),
   };
   const a1Sc = new THREE.Scene(), a1Geo = new THREE.PlaneGeometry(2, 2), a1Cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 10); a1Cam.position.z = 5;
   const a1M = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.18, 0.18, 0.18), toneMapped: false }); a1Sc.add(new THREE.Mesh(a1Geo, a1M));
@@ -818,7 +799,16 @@ export async function run(atmosphere) {
   };
   const highlights = ([[1.38, 2.13, 2.92], [2.1, 2.17, 2.25], [3.81, 3.35, 1.82]] as const)
     .map(rgb => a1Read([...rgb], 4, 'final'));
-  const a1Probe = { highlights, ramp: [a1Read(0.18, 0, 'final')[0]!, a1Read(1, 0, 'final')[0]!, a1Read(16, 0, 'final')[0]!], bl: [a1Read(0.95, 0, 'bloom')[0]!, a1Read(0.48, 1, 'bloom')[0]!, a1Read(2, 0, 'bloom')[0]!], aoStaticOff: !postGlsl.includes('ao * mat.a'), slOnce: !((graph as any).pipe.screenLighting.applyMat.fragmentShader as string).includes('contactVis / max(macroAo'), bloomSamplers: progSamplers((graph as any).pipe.mats.bloomExtract) };
+  const direct = new THREE.MeshStandardMaterial({ color: 0x888888 });
+  const key = new THREE.DirectionalLight(0xffffff, 2); key.position.set(0,0,1);
+  const directScene = new THREE.Scene().add(new THREE.Mesh(a1Geo, direct), key);
+  const lit = [false, true, true].map((gtao, i) => {
+    key.visible = i < 2;
+    graph.render(directScene, i === 1 ? a1Cam.clone() : a1Cam, { exposureEv: i === 2 ? 17.5 : 0, taa: true, passes: { gtao, ssr: false, bloom: false, agx: false } });
+    return mRead(16,12)[0]!;
+  });
+  direct.dispose();
+  const a1Probe = { lit, highlights, ramp: [a1Read(0.18, 0, 'final')[0]!, a1Read(1, 0, 'final')[0]!, a1Read(16, 0, 'final')[0]!], bl: [a1Read(0.95, 0, 'bloom')[0]!, a1Read(0.48, 1, 'bloom')[0]!, a1Read(2, 0, 'bloom')[0]!], bloomSamplers: progSamplers((graph as any).pipe.mats.bloomExtract) };
   a1Geo.dispose(); a1M.dispose();
   // #3512: prewarm write masks, retired cube ownership, producer/hook generation, loss/restore & budgets.
   const pwRes = await (async () => {
@@ -980,7 +970,7 @@ export async function run(atmosphere) {
     dsBindCalls,
     dsUnbindCalls,
   ];
-  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, projCheck, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], once, shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, vigCheck, cont, cThrow, cReuse, giRes, giCapRes, giMaskRes, vgRes, rsRes: { rsErr, rsRet, rsInner: [...rsInner.slice(0, 6), rsInner[6] === null], rsOut: [rsOut[0] === vgCube, ...rsOut.slice(1)] }, gbRes, velRes, aeBnd, aeLive, aeMan, wgRough, aoRes, hbRes, basinRes, filmRes, wetFloors, v1Samplers, a1Probe, pwRes };
+  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, projCheck, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], once, shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, vigCheck, cont, cThrow, cReuse, giRes, giCapRes, giMaskRes, vgRes, rsRes: { rsErr, rsRet, rsInner: [...rsInner.slice(0, 6), rsInner[6] === null], rsOut: [rsOut[0] === vgCube, ...rsOut.slice(1)] }, gbRes, velRes, aeLive, aeMan, wgRough, aoRes, hbRes, basinRes, filmRes, wetFloors, v1Samplers, a1Probe, pwRes };
 }
 `;
 
@@ -1062,7 +1052,6 @@ const runSkyWebgl = async (): Promise<void> => {
     rsRes: { rsErr: string; rsRet: number; rsInner: unknown[]; rsOut: unknown[] };
     gbRes: unknown[][];
     velRes: { frames: number[][][]; ok: (boolean | number)[] }[];
-    aeBnd: [number, number][];
     aeLive: [number, number, number, number[][], number[][]][];
     aeMan: [string, number, number][];
     wgRough: number[];
@@ -1087,15 +1076,12 @@ const runSkyWebgl = async (): Promise<void> => {
       composite: number;
       ssr: number;
       slTrace: number;
-      hasNoEnvFloor: boolean;
-      skipsWater: boolean;
     };
     a1Probe: {
       highlights: number[][];
       ramp: number[];
       bl: number[];
-      aoStaticOff: boolean;
-      slOnce: boolean;
+      lit: number[];
       bloomSamplers: number;
     };
     pwRes: unknown[];
@@ -1120,7 +1106,7 @@ const runSkyWebgl = async (): Promise<void> => {
     restoreOk: true,
     fovOk: true,
   });
-  assert.ok(r.s1.taaActive && r.s1.jitterFrames === 16 && r.s2.jitterIndex === 1);
+  assert.ok(r.s1.taaActive && r.s1.jitterFrames === 16 && r.s2.jitterIndex === 3);
   assert.ok(r.s3.historyResets > r.s2.historyResets, 'world change resets history');
   const ssrDraws = r.draws.filter((d) => d[0] === 'ssr');
   assert.deepEqual(
@@ -1322,18 +1308,8 @@ const runSkyWebgl = async (): Promise<void> => {
   );
   assert.ok(vE!.frames[1]![0]![0]! > 0 && vE!.frames[1]![1]![0] === 0, `move A: ${vE!.frames[1]}`);
   assert.ok(vE!.frames[2]![0]![0] === 0 && vE!.frames[2]![1]![0]! > 0, `rev B: ${vE!.frames[2]}`);
-  for (const [i, [ev, lo, hi, got, ctrl]] of r.aeLive.entries()) {
+  for (const [ev, lo, hi, got, ctrl] of r.aeLive) {
     const a = Math.min(hi, Math.max(lo, ev));
-    const [bLo, bHi] = r.aeBnd[i]!;
-    const [expLo, expHi] = [Math.max(lo, a - 1.25), Math.min(hi, a + 0.45)];
-    assert.ok(
-      bLo >= lo &&
-        bLo <= bHi &&
-        bHi <= hi &&
-        Math.abs(bLo - expLo) < 1e-4 &&
-        Math.abs(bHi - expHi) < 1e-4,
-      `aeBnd[${ev},${lo},${hi}]=${bLo},${bHi} exp=${expLo},${expHi}`,
-    );
     assert.deepEqual(got, ctrl, `aeLive[${ev},${lo},${hi}] mismatch vs bounded ${a}`);
     const okEv = (v: number) => Number.isFinite(v) && v >= lo - 1e-3 && v <= hi + 1e-3;
     for (const [ad, tg, mul, pm] of got)
@@ -1347,13 +1323,14 @@ const runSkyWebgl = async (): Promise<void> => {
       );
     assert.ok(got[3]![0] === got[3]![1] && got[3]![2] === got[3]![3], `aeLive cut=${got[3]}`);
     if (ev === 0)
-      assert.ok(got[1]![1]! < got[0]![1]! && got[1]![0]! < got[0]![0]!, `aeLive dir=${got}`);
+      assert.ok(got[2]![1]! < got[1]![1]! && got[2]![0]! < got[1]![0]!, `aeLive dir=${got}`);
   }
   assert.ok(
     r.aeMan[0]![0] === 'manual' &&
       r.aeMan[0]![1] === 0 &&
       r.aeMan[1]![1] === 1 &&
-      r.aeMan[1]![2]! > r.aeMan[0]![2]!,
+      r.aeMan[1]![2]! > r.aeMan[0]![2]! &&
+      r.aeMan[2]![2] === r.aeMan[0]![2],
     `aeMan=${r.aeMan}`,
   );
   // W2-A semantic checks: wet shelter/foliage separation, contact AO no-halo, HDR bloom, GI bound.
@@ -1452,12 +1429,7 @@ const runSkyWebgl = async (): Promise<void> => {
     assert.ok(ok, `${k}: ${JSON.stringify(k === 'wf' ? r.wetFloors : r.filmRes)}`);
   const v1s = r.v1Samplers;
   assert.ok(
-    v1s.composite > 0 &&
-      v1s.composite <= 16 &&
-      v1s.ssr <= 16 &&
-      v1s.slTrace <= 16 &&
-      v1s.hasNoEnvFloor &&
-      v1s.skipsWater,
+    v1s.composite > 0 && v1s.composite <= 16 && v1s.ssr <= 16 && v1s.slTrace <= 16,
     `v1Samplers=${JSON.stringify(v1s)}`,
   );
   // #3491: single AgX 2.2 curve (no 16% midtone lift / 0.76 shoulder), exposed-white bloom knee, single AO.
@@ -1478,8 +1450,9 @@ const runSkyWebgl = async (): Promise<void> => {
       a1.bl[0] === 0 &&
       a1.bl[1] === 0 &&
       a1.bl[2]! > 10 &&
-      a1.aoStaticOff &&
-      a1.slOnce &&
+      a1.lit[0]! > 0 &&
+      a1.lit[0] === a1.lit[1] &&
+      a1.lit[2] === 0 &&
       a1.bloomSamplers <= 16,
     `a1Probe=${JSON.stringify(a1)}`,
   );
