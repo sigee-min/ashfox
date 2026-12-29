@@ -725,6 +725,20 @@ model b {
         assert.equal(triangles, expected);
       }
     }
+    const [lamp] = compileActors({
+      cross_lamp: loadStdLibsCached().get('std/asset/street/cross_lamp')!,
+    });
+    const { doc: lampDoc, bin } = parseGlb((await exportProductGlb(lamp!)).bytes);
+    const post = lampDoc.nodes.find((n) => n.extras?.ashfoxTier === 2)!;
+    const { positions, indices } = decodePrimitive(lampDoc, bin, post, 0);
+    assert.ok(indices.length <= 60 * 3);
+    const heights = Array.from(indices, (id) => positions[3 * id + 1]!);
+    assert.ok(
+      heights.some((_, i) => {
+        const tri = heights.slice(i, i + 3);
+        return i % 3 === 0 && Math.min(...tri) < 1 && Math.max(...tri) > 2.5;
+      }),
+    );
     for (const gap of [2, 0, 4])
       for (const reverse of [false, true]) {
         const pieces = [

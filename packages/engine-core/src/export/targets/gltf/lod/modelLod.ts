@@ -170,8 +170,11 @@ const area = (box: ModelAabb) => {
   return x * y + y * z + z * x;
 };
 
-interface Region extends ModelAabb {
+interface Detail extends ModelAabb {
   node: LodPartNode;
+}
+
+interface Region extends Detail {
   joint: BoneNode;
   limb?: string;
   tris: number;
@@ -411,7 +414,7 @@ const appendLod2Prims = (ctx: Lod2Ctx, node: LodPartNode, world: Mat4): void => 
   }
 };
 
-const regionColor = (ctx: Lod2Ctx, parts: Region[]): Vec3 => {
+const regionColor = (ctx: Lod2Ctx, parts: Detail[]): Vec3 => {
   let sum: Vec3 = [0, 0, 0],
     total = 0;
   for (const { node } of parts) {
@@ -524,8 +527,8 @@ const connectedGroups = <T extends ModelAabb>(parts: T[]) => {
 
 // Spend contacts away from the feet first, then minimise the added silhouette.
 // Traversal follows the canonical scene order, including equal-cost ties.
-const mergeContact = (groups: Region[][]) => {
-  let best: { into: Region[]; index: number; cost: number; support: boolean } | undefined;
+const mergeContact = <T extends Detail>(groups: T[][], supports: (part: T) => boolean) => {
+  let best: { into: T[]; index: number; cost: number; support: boolean } | undefined;
   const bounds = groups.map(envelope);
   for (const [i, into] of groups.entries()) {
     for (let j = i + 1; j < groups.length; j++) {
@@ -534,7 +537,7 @@ const mergeContact = (groups: Region[][]) => {
       const a = bounds[i]!,
         b = bounds[j]!;
       const cost = area(envelope([a, b])) - area(a) - area(b);
-      const support = [...into, ...other].some((p) => p.joint.limb === 'leg');
+      const support = [...into, ...other].some(supports);
       if (!best || (best.support === support ? cost < best.cost : best.support))
         best = { into, index: j, cost, support };
     }
@@ -579,7 +582,7 @@ const appendActor = (ctx: Lod2Ctx, parts: Region[], budget: number, lod: typeof 
   // across a real contact when the relative budget demands it.
   const boxes = groups.flatMap(connectedGroups);
   while (boxes.length > capacity) {
-    if (!mergeContact(boxes)) break;
+    if (!mergeContact(boxes, (p) => p.joint.limb === 'leg')) break;
   }
   for (const group of boxes) {
     let box = envelope(group);
@@ -636,33 +639,49 @@ const detailSelection = (
   return kept;
 };
 
-const pruneDetail = (a: ModelBoundsAnalysis, kept: Set<string>) => {
-  const parts = Array.from(kept, (id) => {
-    const p = a.parts.get(id)!;
-    return { ...(p.surface ?? p.box), id };
-  }).reverse();
-  const bounds = envelope(parts);
-  for (const p of parts) {
-    if (p.min[1] === bounds.min[1] || !parts.some((q) => p !== q && touches(p, q))) continue;
-    if (separates(parts, p)) continue;
-    const rest = envelope(parts.filter((q) => p !== q));
-    if (axes.every((i) => rest.min[i] === bounds.min[i] && rest.max[i] === bounds.max[i]))
-      return kept.delete(p.id);
+const detailGroups = (doc: ProjectDocument, a: ModelBoundsAnalysis, kept: ReadonlySet<string>) => {
+  const groups: Detail[][] = [];
+  for (const p of a.parts.values()) {
+    const node = doc.scene.nodes[p.id]!;
+    if (kept.has(p.id) && isLodPart(node)) groups.push([{ ...(p.surface ?? p.box), node }]);
   }
-  return false;
+  return groups;
+};
+
+// A short trim plate may go, but never open a new gap through a supporting post.
+const reduceDetails = (groups: Detail[][], kept: Set<string>) => {
+  const bounds = envelope(groups.flat());
+  const supports = (p: Detail) => p.min[1] === bounds.min[1];
+  const parts = groups.flat();
+  for (const id of [...kept].reverse()) {
+    const i = groups.findIndex((g) => g.length === 1 && g[0]!.node.id === id);
+    if (i < 0) continue;
+    const p = groups[i]![0]!;
+    if (supports(p) || separates(parts, p)) continue;
+    const rest = parts.filter((q) => p !== q);
+    if (!rest.some((q) => touches(p, q))) continue;
+    if (
+      !axes.every((axis) =>
+        rest.some((q) => q.min[axis] <= p.min[axis] && q.max[axis] >= p.max[axis]),
+      )
+    )
+      continue;
+    groups.splice(i, 1);
+    return kept.delete(id);
+  }
+  return mergeContact(groups, supports);
 };
 
 const appendDetails = (
   ctx: Lod2Ctx,
-  parts: ModelBoundsAnalysis['parts'],
-  kept: ReadonlySet<string>,
+  groups: Detail[][],
   animated: ReadonlySet<string> | undefined,
 ) => {
   const skin: ModelLod2Mesh['skin'] = animated?.size ? { jointIds: [], joints: [] } : undefined;
-  for (const id of parts.keys()) {
-    const node = ctx.doc.scene.nodes[id]!;
-    if (!kept.has(id) || !isLodPart(node)) continue;
-    appendLod2Prims(ctx, node, ctx.worlds.get(id)!);
+  for (const group of groups) {
+    const { node } = group[0]!;
+    if (group.length > 1) boxFaces(ctx, envelope(group), regionColor(ctx, group));
+    else appendLod2Prims(ctx, node, ctx.worlds.get(node.id)!);
     if (skin && animated) bindFarVertices(ctx, skin, node, animated);
   }
   return skin;
@@ -681,10 +700,11 @@ export const buildModelLod2Mesh = (
   const kept = regions
     ? new Set(regions.map((p) => p.node.id))
     : detailSelection(a, target, !animated?.size, vehicle);
+  const groups = regions ? [] : detailGroups(document, a, kept);
   const budget = regions ? target : lod.maxLod2Triangles;
   const rasters: Lod2Ctx['rasters'] = new Map();
   const colorsCache: Lod2Ctx['colorsCache'] = new Map();
-  // Each retry removes one complete part. Share only caches independent of occlusion.
+  // Each retry removes one complete part or joins two touching groups. Share only caches independent of occlusion.
   for (;;) {
     const opts = lodGeometryOptions(
       compileOpaqueCubeFaceOcclusion(retainedPartsDocument(document, kept)),
@@ -702,10 +722,10 @@ export const buildModelLod2Mesh = (
     };
     let skin: ModelLod2Mesh['skin'];
     if (regions) appendActor(ctx, regions, target, lod);
-    else skin = appendDetails(ctx, a.parts, kept, animated);
+    else skin = appendDetails(ctx, groups, animated);
     const { positions, normals, colors, indices } = ctx;
     const required = indices.length / 3;
     if (required <= budget) return { skin, positions, normals, colors, indices };
-    if (regions || skin || !pruneDetail(a, kept)) return { required, budget };
+    if (regions || skin || !reduceDetails(groups, kept)) return { required, budget };
   }
 };
